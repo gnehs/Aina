@@ -219,6 +219,15 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 78. **密碼正規化。** 密碼在雜湊和比對前都轉成 NFKC，長度限制也用 NFKC 之後的長度。輸入法打出的全形英數字（`ＡＢＣ１２３`）和組合字元（`é` 有兩種編碼）在不同裝置上會變成不同的位元組，NFKC 讓它們相同。NIST SP 800-63B 建議 NFKC 或 NFKD；選 NFKC 是因為它同時折疊全形和半形，這是中文使用者最常遇到的差異。代價是改版前用非 NFKC 字元設的密碼會對不上，要重設；目前還沒有正式使用者，所以不做相容的第二次比對。
 79. **邀請不能用來查帳號名稱。** 原本拿著一張邀請可以無限次呼叫 passkey 的 options 端點問「這個名稱有沒有人用」，邀請也不會用掉。現在 options 不查名稱；只有真的兌換時才回答「已經有人用了」，每次回答記在 `invites.taken_answers`，第 5 次就作廢這張邀請。
 
+80. **衍生表（試算表的公式結果）。** `defineTable({ derived: true })` 宣告不做版本的表：沒有 `_rev`、不記紀錄、不撤銷、不能 `depend`、不能有 `rules` 或搜尋欄位。寫入仍在同一個交易裡，可見範圍照樣檢查（寫到看不到的節點回 `not_found`）。試算表把公式算出的值放在這裡，因為它是內容的函數，撤銷內容後重算即可；放進受追蹤的表會讓每次重算都變成一筆修改，也讓撤銷和重算互相衝突。`tables.test.ts` 也比對衍生表的欄位和 migration。
+81. **每個節點最後被改的時鐘值。** committer 在同一個交易裡維護 `_aina_node_revs(node_id, rev)`，`ReadView.changedAt(node)` 回 `max(rev, floor)`。用途是讓編輯器只問「這個節點變了沒」：試算表每兩秒輪詢一次，比讀整張表便宜。倒回時表跟著 data.db 回去，`floor` 讓讀到的值仍然往前走，所以倒回之後開著的頁面會發現並重新載入。不參與衝突檢查。
+82. **紀錄附帶說明。** `tx.detail(value)` 讓動作在寫入當下替這筆修改留一段 JSON（存在既有的 `detail` 欄），列表原樣回傳。試算表用它記下改到的格子的 A1 位址和插入、刪除了哪些列欄，因為 A1 位址只在寫入當下算得出來（之後列會移動），從列的 id 事後推回去不可靠。說明的形狀是 `core/change.ts` 的 `ChangeDetail` 其中一種（試算表是 `change: 'sheet'`），`detailAudience` 決定 Agent 讀不讀得到；`sheet` 只有這張表自己的格子和列欄，給 `everyone`。同一筆修改若也是 Agent 連帶刪了隱藏節點，`hidden_along` 優先；種類的寫入不會刪節點，兩者實際上不會同時出現。
+83. **寫入可以先準備。** 寫入動作可以有 `prepare(view, input)`，在交易外、可以 `await`；結果傳給同步的 `run(tx, input, prepared)`。`invoke` 先 `gate.open` 和檢查輸入，跑完 `prepare` 後重新 `gate.open` 一次，準備期間被撤銷的權限仍然擋得住寫入；`basis` 比時鐘新的請求在準備前就退回。試算表的 Agent 寫入用它在伺服器上的 headless Univer 執行操作、取得 mutation、重算公式，再在交易裡套用。準備時讀到的狀態若在交易前被別人改過，衝突檢查照常退回，算好的公式結果則標成過期（見下一條）。
+84. **節點的初始內容。** `actions/kinds.ts` 的 `registerNodeInit(kind, init)` 讓種類在 `tree.create_node` 的同一個交易裡放入初始內容（試算表放一個空白分頁和它的列欄配置）。`registry.ts` 註冊，所以 `tree/` 不用認識任何種類。
+85. **試算表的寫入走「回讀」而不是移植 Univer 的規則（15-9 選項二的變形）。** 瀏覽器在每個 mutation 執行後，用 `kinds/sheet/wire.ts` 的 `capture()` 讀回它影響範圍內的完整狀態（格子、列欄設定、整個分頁的合併、分頁設定、分頁順序），連同 mutation 一起送出。伺服器用同一個檔案從 mutation 的參數重算範圍，只接受剛好覆蓋那個範圍的回讀。這樣合併在插入列時怎麼伸縮、公式參照怎麼改寫，都由 Univer 自己決定，伺服器不用重寫一份規則；Univer 自己的測試就是規則的來源。`oracle.test.ts` 對 15-9 的每個操作比對「伺服器從資料表重建的活頁簿」和「Univer 自己的狀態」。Agent 的寫入用伺服器上的 headless Univer 產生同樣的 mutation，走同一段轉換。
+86. **公式結果的新舊。** `calc_state.rev` 記下公式結果對應的時鐘值。Agent 寫入時算好的結果，若準備之後沒有別人改過這個節點，就標成這次寫入的版本；否則標成準備時讀到的版本，`read_sheet` 看到它比 `changedAt` 舊時當場重算（不存）。瀏覽器的寫入不帶公式結果（Univer 把它們標成 `onlyLocal`），瀏覽器載入時一律重算（`CalculationMode.FORCED`）。
+87. **Univer 的 `<style>` 和 CSP。** Univer 會往 `<head>` 加 `<style>`：主題的 CSS 變數、格式刷的游標、文件編輯器的選取樣式，以及它打包的 sonner 在載入時加的一段。CSP 的 `style-src 'self'` 會擋。試算表的 chunk 在 Univer 之前載入 `web/src/ui/kinds/sheet/csp-styles.ts`，把加到 `<head>` 的 `<style>` 改成 constructed style sheet（和 ui-sdk 同一條路），元素本身不進 DOM，`sheet`、`remove()`、之後補上的文字和同 `id` 取代都照 Univer 的預期運作。所以 CSP 不用放寬。實測時沒有看到 Worker、blob URL、`eval` 或 `new Function` 的違規：Univer 的公式引擎在主執行緒跑，沒有用到 `script-src` 之外的東西。
+
 **這一輪沒做的**
 
 24. 搜尋只索引節點標題。單一個中文字的查詢比不到雙字索引，查不到東西，列為已知限制。

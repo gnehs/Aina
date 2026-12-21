@@ -260,6 +260,14 @@ await w.ok(session, 'timemachine.tree_at', { projectId, pointId })
 
 實際程式裡呼叫的是同一個函式 `aina.invoke(def, session, input)`，`w.ok` 和 `w.invoke` 只是依名稱找到 `def`。
 
+### 內容種類常用的幾個擴充
+
+- **要先非同步算好才寫的動作**：寫入動作加 `prepare(view, input)`（可以 `await`，在交易外），回傳值是 `run(tx, input, prepared)` 的第三個參數。試算表的 `edit_sheet` 用它跑伺服器上的 Univer 和重算公式。準備時讀到的東西在交易前被別人改了，衝突檢查照常退回。
+- **算出來的值**（公式結果、縮圖之類）：`defineTable({ derived: true, … })`。沒有版本、不記紀錄、不撤銷，寫入仍受可見範圍檢查。內容撤銷後由種類自己重算。
+- **新節點的初始內容**：`registerNodeInit(kind, (tx, nodeId) => …)`，在 `registry.ts` 註冊，`tree.create_node` 在同一個交易裡呼叫。
+- **紀錄要寫給人看的說明**：`tx.detail({ change: '<種類>', … })`，`history.list_changes` 回傳在 `detail`。種類先加進 `core/change.ts` 的 `ChangeDetail`，並在 `detailAudience` 寫誰讀得到：只談這個節點內容的（試算表的 `sheet`：改了哪些格、插入或刪除哪些列欄）給 `everyone`，看得到這筆修改的 Agent 就讀得到；會帶出別的節點或成員的給 `people`。
+- **編輯器問「變了沒」**：`view.changedAt(nodeId)` 回這個節點最後被改的版本（含倒回）。
+
 ## 撤銷和分組
 
 - 分組：同一個身分、同一個 `task_id`（或都沒帶）的連續修改，每筆和上一筆相隔在 24 小時（沒帶 `task_id` 是 10 分鐘）內就是同一組。兩個 Agent 用同一個 `task_id` 不會併成一組，同一個字串隔超過 24 小時再用也是新的一組。組的編號是 `task:<第一筆修改編號>` 或 `auto:<第一筆修改編號>`，從 `history.list_changes` 拿。
