@@ -251,6 +251,48 @@ export const text = {
       removeTab: (tab: string) => `刪除工作表「${tab}」`,
     },
   },
+  doc: {
+    actions: {
+      read: '把一份文件讀成 Markdown。blocks 是每個頂層區塊的編號和它在 markdown 裡的起訖位置（start、end，字元索引），改某一段時用它指定。回傳的 basis 是之後寫入要帶的版本。',
+      replaceSpan:
+        '把文件裡的一段文字換成另一段（Markdown）。find 必須在 read_doc 讀到的 markdown 裡剛好出現一次，找不到或出現多次都會退回；請多帶一些前後文讓它唯一。只會重寫被 find 碰到的段落，其他段落不動。',
+      insert:
+        '在指定的區塊後面插入新的段落（Markdown）。afterBlockId 是 read_doc 回傳的區塊編號，填 null 表示插在最前面。',
+      replaceBlock: '用新的 Markdown 取代一個區塊（可以變成好幾段）。markdown 填空字串表示刪除這個區塊。',
+      deleteBlocks: '刪除文件裡的一個或多個區塊。可以用 undo 復原。',
+      blocks: '編輯器用：讀文件每個區塊的 JSON 和版本。',
+      putBlocks: '編輯器用：儲存改過的區塊。',
+    },
+    rules: {
+      invalidBlock: '文件區塊的內容不是 Aina 能存的格式',
+    },
+    issues: {
+      notADoc: '這個節點不是文件',
+      blockId: '區塊編號只能用英文字母、數字、- 和 _，最多 64 個字元',
+      noSuchBlock: (id: string) => `文件裡沒有區塊 ${id}，它可能已被刪除。請重新 read_doc 取得最新的區塊編號`,
+      findMissing: '在文件的 Markdown 裡找不到 find 的文字。請重新 read_doc，從回傳的 markdown 原樣複製要換掉的那段',
+      findAmbiguous: (count: number) => `find 的文字在文件裡出現了 ${count} 次。請多帶一些前後文，讓它只出現一次`,
+      putNeedsSomething: '每一筆至少要有 content 或 after 其中一個',
+      newBlockNeedsContent: '新的區塊要附上 content',
+      idMismatch: 'content 裡的 id 必須和 blockId 相同',
+      controlChars: '文字裡不能有控制字元',
+      oneLine: '這裡只能是一行文字',
+      unsafeLink: '連結只能是 http、https、mailto、tel、站內路徑（/ 開頭）、# 或 aina:// 嵌入網址',
+      unsafeImage: '圖片網址只能是 http:// 或 https:// 開頭的網址。上傳圖片要等檔案庫',
+      lang: '程式碼的語言只能用英文字母、數字和 + # . _ -，最多 32 個字元',
+      columnWidth: '表格不能設欄寬，Markdown 表達不了',
+      childrenOnlyInLists: '只有清單項目底下可以有子區塊（縮排）',
+      tooDeep: '清單最多巢狀 6 層',
+      duplicateId: '同一個區塊裡的子區塊編號重複了',
+      blockTooBig: (max: number) => `一個區塊的 JSON 最多 ${max} 個字元，請拆成好幾段`,
+      notJson: 'content 必須是一個區塊的 JSON 字串',
+      unknownType: '不支援這種區塊。只能用標題、段落、清單、待辦、引言、程式碼、表格、分隔線、圖片和嵌入（aina://）',
+      notMarkdown: (allowed: string) => `Markdown 表達不了這個設定，只能是：${allowed}`,
+      unknownKeys: (keys: string) => `Markdown 表達不了這些設定：${keys}`,
+      notAllowedHere: '這裡不能有這個內容',
+      badValue: '值不正確',
+    },
+  },
 } as const
 
 export const roleNames = { view: '檢視', use: '使用', develop: '開發', owner: '擁有者' } as const

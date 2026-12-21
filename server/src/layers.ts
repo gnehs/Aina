@@ -44,6 +44,8 @@ export const packageHomes: Readonly<Record<string, readonly string[]>> = {
   hono: ['adapters/http.ts'],
   '@hono/bun': ['main.ts'],
   '@modelcontextprotocol/sdk': ['adapters/mcp.ts', 'testing/'],
+  '@blocknote/core': ['kinds/doc/markdown.ts'],
+  jsdom: ['kinds/doc/markdown.ts'],
 }
 
 /** Exported names that only some layers may import, even from a layer they may otherwise use. */
