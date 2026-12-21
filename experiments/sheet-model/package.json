@@ -1,0 +1,19 @@
+{
+  "name": "sheet-model",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "all": "bun src/run.ts"
+  },
+  "dependencies": {
+    "@univerjs/core": "1.6.3",
+    "@univerjs/data-validation": "1.6.3",
+    "@univerjs/engine-formula": "1.6.3",
+    "@univerjs/rpc": "1.6.3",
+    "@univerjs/sheets": "1.6.3",
+    "@univerjs/sheets-data-validation": "1.6.3",
+    "@univerjs/sheets-formula": "1.6.3",
+    "@univerjs/sheets-note": "1.6.3",
+    "rxjs": "^7.8.2"
+  }
+}

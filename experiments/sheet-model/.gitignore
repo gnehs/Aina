@@ -1,0 +1,2 @@
+out/*
+!out/report-trip-big.json
