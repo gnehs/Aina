@@ -4,7 +4,7 @@
 server/src/
 ├─ core/         純型別與純函式，沒有 I/O
 │  ├─ ids.ts       有品牌的編號、Rev、newId
-│  ├─ actor.ts     Actor、Via、Session（只有型別，建構子在 auth/）
+│  ├─ actor.ts     Actor、Via、Session，和只給 auth/ 用的 mintSession（執行期登記）
 │  ├─ access.ts    Role、decide()、Visibility
 │  ├─ lifecycle.ts 專案三種狀態的轉換表
 │  ├─ errors.ts    ActionError、Outcome、Abort

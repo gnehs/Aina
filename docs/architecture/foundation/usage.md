@@ -32,6 +32,27 @@ MCP   ─┼→ invoke(def, session, raw) ───┤
 - 改同一列的後者被退回，拿到現在的內容。
 - 倒回後 `floor` 大於任何倒回前讀到的 `basis`，舊版本寫入一定被退回。
 - 定位函式（試算表的 `addressRange`、文件的 `findSpan`、樹的祖先鏈）自動登記依賴，動作作者不用記得。
+- 被刪除的列留著刪除時的版本（`_aina_tombstones`）。用刪除前讀到的 `basis` 寫回同一個主鍵，會和改一列一樣被退回。
+- `basis` 比專案目前的時鐘還新是錯的輸入，回 `invalid`，不會被當成「永遠不衝突」。
+- 寫到或依賴的列只要有一列屬於呼叫者看不到的節點，整次回 `not_found`。這個檢查在衝突檢查之前，所以 `conflict` 的內容一定是呼叫者看得到的列。
+
+## 表的規則
+
+資料一定要成立的條件，寫在 `defineTable` 的 `rules`，由 committer 對每一次寫入檢查：動作、撤銷，和之後任何新的寫入路徑。規則拿到這一列寫入前後的內容和一個讀取器（看得到整個專案寫入後的狀態，不套可見範圍），回傳錯誤訊息或 `null`。任何一列不成立，整次退回 `not_allowed`。
+
+```ts
+// server/src/core/nodes.ts
+function noCycle({ before, after }: NodeChange, read: RuleReader): string | null {
+  if (!after || after.parent_id === null || after.parent_id === before?.parent_id) return null
+  // 從新的父節點往上走，走到自己就是環
+  …
+}
+export const nodesTable = defineTable({ …, rules: [parentExists, noCycle, noOrphans] })
+```
+
+規則要宣告在「哪張表的改變會破壞它」那張表上。刪掉父節點會讓子節點失去父節點，所以「不能留下孤兒」寫在節點被刪除時（`after` 是 `null`）。試算表的「格子的列欄編號必須在配置裡」同理，寫在配置列的規則：配置寫回後消失的編號上還有格子，就不成立。
+
+撤銷時，沒人動過的列因為規則退回，會變成 `undo_conflict` 的一項，帶 `rule` 說明原因，使用者可以選 `keep`。選 `revert` 硬要還原仍然退回 `not_allowed`。
 
 ## 呼叫點 1：改名一個節點，從 HTTP 和 MCP 各呼叫一次
 
@@ -156,11 +177,11 @@ bun run --cwd server login-link ann      # 伺服器執行中也能用，15 分�
 // 讀取：effect 'read'，不開寫入交易。回傳的 basis 是之後寫入要帶的版本
 await w.ok(session, 'projects.get', { projectId })
 
-// 撤銷一筆（changeId）或整組（groupId，例如 'task:rename-pass'）。
+// 撤銷一筆（changeId）或整組（groupId，從 history.list_changes 拿，例如 'task:chg_…'）。
 // 有衝突時不寫入，回 undo_conflict 列出衝突；帶 resolutions 再呼叫一次
-await w.invoke(session, 'history.undo', { projectId, groupId: 'task:rename-pass', reason: '…' })
+await w.invoke(session, 'history.undo', { projectId, groupId, reason: '…' })
 await w.invoke(session, 'history.undo', {
-  projectId, groupId: 'task:rename-pass',
+  projectId, groupId,
   resolutions: [{ table: '_aina_nodes', key: [nodeId], choice: 'keep' }],   // 或 'revert'
 })
 
@@ -172,3 +193,15 @@ await w.ok(session, 'timemachine.tree_at', { projectId, pointId })
 ```
 
 實際程式裡呼叫的是同一個函式 `aina.invoke(def, session, input)`，`w.ok` 和 `w.invoke` 只是依名稱找到 `def`。
+
+## 撤銷和分組
+
+- 分組：同一個身分、同一個 `task_id`（或都沒帶）的連續修改，每筆和上一筆相隔在 24 小時（沒帶 `task_id` 是 10 分鐘）內就是同一組。兩個 Agent 用同一個 `task_id` 不會併成一組，同一個字串隔超過 24 小時再用也是新的一組。組的編號是 `task:<第一筆修改編號>` 或 `auto:<第一筆修改編號>`，從 `history.list_changes` 拿。
+- 撤銷整組時，每一列從最新那筆修改往回逐筆比對：這一列必須剛好是那筆修改留下的內容才往回退一步。別人夾在組內兩筆修改之間的修改也算衝突，不會被默默還原。
+- Agent 撤銷時只看得到、也只會撤銷它看得到的列。看不到的列不出現在 `undo_conflict`，也不會被改。
+
+## 錯誤
+
+- 沒有權限、不存在、身分上限不夠用的動作（例如 Agent 呼叫 `retire_project`），一律回同一個 `not_found`。MCP 工具表只列這個身分的上限用得到的工具。
+- 未預期的例外回 `{ code: 'internal', message: '伺服器發生錯誤' }`，HTTP 500。完整訊息和堆疊只寫在伺服器紀錄，不回給呼叫者。
+- 搜尋的結果先套可見範圍才取 `limit`，回傳不含分數。排序只看標題和查詢字串本身。

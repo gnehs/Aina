@@ -51,9 +51,9 @@ docs/          規格、決定、架構
 1. 在你的資料夾的 `actions.ts` 寫一個 `defineAction` 並匯出。`effect` 是 `read`（拿 `ReadView`）、`write`（拿 `WriteTx`，在交易裡）或 `platform`（拿平台能力）。
 2. 在 `server/src/registry.ts` 的名單加一行。漏加時 `registry.test.ts` 會失敗。
 3. 介面文字加在 `server/src/core/text.ts`。
-4. 寫行為測試，用 `server/src/testing/world.ts` 的 `createWorld()`。契約測試（範例通過 schema、HTTP 和 MCP 各跑一次、沒權限和不存在的回應相同）會自動跑到你的動作。
+4. 寫行為測試，用 `server/src/testing/world.ts` 的 `createWorld()`。`registry.test.ts` 的契約測試會自動跑到你的動作：範例通過 schema、HTTP 和 MCP 各跑一次、沒權限和不存在的回應相同；寫入動作沒有 `basis` 會被 schema 退回、`basis` 比時鐘新會回 `invalid`；Agent 用指向隱藏節點的 id 呼叫，任何回應（含錯誤）都不能出現隱藏節點的標題；需要的角色超過身分上限的動作不出現在工具表。
 
-寫入的 `run` 必須是同步的，裡面不能 `await`。寫入動作的輸入一律有 `basis: BasisSchema`。
+寫入的 `run` 必須是同步的，裡面不能 `await`。寫入動作的輸入一律有 `basis: BasisSchema`，少了會編譯不過。測試裡要把節點設成不給 Agent 看，用 `w.hide(owner, projectId, nodeId)`。
 
 測試裡呼叫動作：`w.ok(session, '動作名', input)` 要求成功，`w.invoke(...)` 拿完整結果，`w.http(...)`、`w.mcp(session)` 走真的轉接器。Agent 的寫入要附 `reason`。
 
@@ -65,6 +65,10 @@ docs/          規格、決定、架構
 2. 在樹上的 kind 把名字加進 `server/src/core/kinds.ts`。表加進 `server/src/registry.ts` 的 `trackedTables`，動作加進同一個檔的 `actions`。
 3. `bun run --cwd server migrations:lock` 發布 migration，`bun run --cwd server schema:doc` 更新 schema.sql。還沒發布前要改自己的 migration：先刪掉 `server/migrations.lock.json` 裡那一行再重跑。
 4. 用位置或文字定位的寫入，一定要用 `tx.depend` 登記依賴，並附「結構改變後舊位置被退回」的測試。
+5. 資料一定要成立的規則（格子的列欄編號在配置裡、父節點存在）寫成表的 `rules`，不要只寫在動作裡。撤銷和之後任何寫入路徑都不會經過你的動作，只會經過 committer。照 `server/src/core/nodes.ts` 抄。
+6. 刪除就用 `tx.del`。committer 會留下刪除時的版本，用刪除前讀到的 `basis` 寫回同一個主鍵會被退回，你不用自己記。
+
+committer 替你擋的事：可見範圍（寫到或依賴的列屬於看不到的節點就回 `not_found`，在衝突檢查之前）、版本衝突（含已刪除的列和比時鐘新的 `basis`）、表的 `rules`、蓋 `_rev`、紀錄、搜尋索引。
 
 ## 不能做的事
 
