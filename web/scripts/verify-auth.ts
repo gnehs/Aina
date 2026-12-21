@@ -327,14 +327,17 @@ try {
   })
 
   await step('bob 登出，按「用 passkey 登入」登入', async () => {
-    // A browser without passkey autofill: only the button is left.
+    // A browser without passkey autofill: only the button is left. The init script applies from the
+    // next document on, so reload before signing out: the current page still offers autofill, and the
+    // virtual authenticator would answer it at once and sign bob straight back in.
     await bob.page.addInitScript(() => {
       Object.defineProperty(PublicKeyCredential, 'getClientCapabilities', {
         value: async () => ({ conditionalGet: false }),
       })
     })
-    await signOut(bob.page)
     await bob.page.reload()
+    await signedIn(bob.page)
+    await signOut(bob.page)
     await bob.page.getByRole('button', { name: '用 passkey 登入' }).click()
     await signedIn(bob.page)
     await signedInAsBob()
