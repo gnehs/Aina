@@ -87,7 +87,7 @@ server/src/
 - `kinds/<a>/` 不能 import `kinds/<b>/`。
 - 動作資料夾不能 import `gate/`、`store/`、`changes/`。它們只透過 `run` 收到的 `ReadView`、`WriteTx` 或平台能力碰資料。
 
-撤銷需要「表名 → TableDef」的對照，但 `changes/` 不能 import `kinds/`。對照由 `app.ts` 從 `kinds/registry.ts` 組出來注入，見 `rationale.md`。
+撤銷需要「表名 → TableDef」的對照，但 `changes/` 不能 import `kinds/`。對照是 `registry.ts` 的 `resolveTable`，由 `app.ts` 注入，見 `rationale.md` Implementation reconciliation 第 22 條。
 
 ## 呼叫鏈
 

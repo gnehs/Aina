@@ -12,7 +12,8 @@
 | `bun run test` | 後端所有測試（`server/`），用真的 SQLite 檔，不啟動 HTTP |
 | `bun run typecheck` | `server/` 和 `web/` 的型別檢查（TypeScript strict） |
 | `bun run lint` | Biome：格式和 lint。`bunx biome check --write .` 自動修 |
-| `bun run build:web` | 建置前端 |
+| `bun run build:web` | 建置前端到 `web/dist`，`server/src/main.ts` 會直接提供這些檔案 |
+| `bun run --cwd server start` | 啟動伺服器（`AINA_DATA` 指定資料夾，`PORT` 預設 3000） |
 | `bun run --cwd server migrations:lock` | 把新的 migration 加進雜湊鎖（發布） |
 | `bun run --cwd server schema:doc` | 從 migration 重新產生 `docs/architecture/foundation/schema.sql` |
 
@@ -51,15 +52,17 @@ docs/          規格、決定、架構
 3. 介面文字加在 `server/src/core/text.ts`。
 4. 寫行為測試，用 `server/src/testing/world.ts` 的 `createWorld()`。契約測試（範例通過 schema、HTTP 和 MCP 各跑一次、沒權限和不存在的回應相同）會自動跑到你的動作。
 
-寫入的 `run` 必須是同步的，裡面不能 `await`。會改到既有內容的寫入要帶 `basis`。
+寫入的 `run` 必須是同步的，裡面不能 `await`。寫入動作的輸入一律有 `basis: BasisSchema`。
+
+測試裡呼叫動作：`w.ok(session, '動作名', input)` 要求成功，`w.invoke(...)` 拿完整結果，`w.http(...)`、`w.mcp(session)` 走真的轉接器。Agent 的寫入要附 `reason`。
 
 ## 新增一種內容（kind）
 
 照 `docs/architecture/foundation/kinds-contract.md`：
 
-1. `server/src/kinds/<name>/`：`tables.ts`（`defineTable`）、`actions.ts`、`index.ts`（`defineKind`）、`migrations/0001_<name>.sql`。
-2. 在 `server/src/kinds/registry.ts` 加一行。
-3. `bun run --cwd server migrations:lock` 發布 migration。
+1. `server/src/kinds/<name>/`：`tables.ts`（`defineTable`）、`actions.ts`、`migrations/0001_<name>.sql`。
+2. 在樹上的 kind 把名字加進 `server/src/core/kinds.ts`。表加進 `server/src/registry.ts` 的 `trackedTables`，動作加進同一個檔的 `actions`。
+3. `bun run --cwd server migrations:lock` 發布 migration，`bun run --cwd server schema:doc` 更新 schema.sql。還沒發布前要改自己的 migration：先刪掉 `server/migrations.lock.json` 裡那一行再重跑。
 4. 用位置或文字定位的寫入，一定要用 `tx.depend` 登記依賴，並附「結構改變後舊位置被退回」的測試。
 
 ## 不能做的事
