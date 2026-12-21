@@ -27,6 +27,13 @@ export type SharingDeps = {
   readonly mcpUrl: string
 }
 
+/**
+ * Adding a member answers whether a username exists, so misses are limited per person: after this
+ * many in the window, every add is refused until the window passes, the ones that would succeed too.
+ * In memory, like the login throttle.
+ */
+const lookupMisses = { limit: 10, windowMs: 10 * 60_000 }
+
 /** Agents never rise above develop, whatever the grant says (core/access.ts). */
 const agentCeiling: GrantRole = 'develop'
 
@@ -36,6 +43,21 @@ const agentCeiling: GrantRole = 'develop'
  */
 export function createSharing(deps: SharingDeps) {
   const { aina, stores, gate } = deps
+  const misses = new Map<UserId, number[]>()
+
+  /** Refuses the caller while they are over the miss limit; otherwise counts this attempt if it misses. */
+  const lookUp = (caller: UserId, username: string) => {
+    const now = Date.now()
+    const recent = (misses.get(caller) ?? []).filter((t) => now - t < lookupMisses.windowMs)
+    if (recent.length >= lookupMisses.limit) {
+      const minutes = Math.ceil(((recent[0] ?? now) + lookupMisses.windowMs - now) / 60_000)
+      fail.notAllowed(text.rules.memberLookupsThrottled(Math.max(1, minutes)))
+    }
+    const user = aina.userByUsername(username)
+    if (user && !user.disabled) return user
+    misses.set(caller, [...recent, now])
+    return fail.notAllowed(text.rules.noSuchUsername)
+  }
 
   /** Records a change of who may get in, in the same aina.db transaction as the change itself. */
   const logged = <T>(project: ProjectId, meta: WriteMeta, detail: ChangeDetail, fn: () => T): T => {
@@ -102,8 +124,7 @@ export function createSharing(deps: SharingDeps) {
      */
     add(h: Handle<'manage', 'owner'>, meta: WriteMeta, input: { username: string; role: GrantRole }) {
       notShareable(h.project)
-      const user = aina.userByUsername(input.username)
-      if (!user || user.disabled) return fail.notAllowed(text.rules.noSuchUsername)
+      const user = lookUp(humanOf(h.session).userId, input.username)
       if (user.id === h.project.owner) return fail.notAllowed(text.rules.ownerIsMember)
       const detail: ChangeDetail = { change: 'member_set', userId: user.id, name: user.name, role: input.role }
       logged(h.project.id, meta, detail, () =>
@@ -163,6 +184,25 @@ export function createSharing(deps: SharingDeps) {
         aina.deleteGrant({ agent: agentId }, h.project.id),
       )
       return members.list(h)
+    },
+
+    /** Projects someone else added the caller to that the caller has not acknowledged yet. */
+    notices(session: Session) {
+      const actor = humanOf(session)
+      const open = new Map(gate.readable(session).map((h) => [h.project.id, h.project]))
+      return {
+        notices: aina.unseenGrants(actor.userId).flatMap((g) => {
+          const project = open.get(g.project)
+          const adder = g.grantedBy.startsWith('user:') ? (g.grantedBy.slice('user:'.length) as UserId) : null
+          if (!project || !adder) return []
+          return [{ projectId: project.id, projectName: project.name, role: g.role, addedBy: person(adder), at: g.at }]
+        }),
+      }
+    },
+
+    dismissNotice(h: Handle) {
+      aina.markGrantSeen(humanOf(h.session).userId, h.project.id)
+      return {}
     },
 
     /** People the caller already shares a project with, to pick from instead of typing a username. */

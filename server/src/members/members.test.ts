@@ -126,6 +126,50 @@ test('a name that is not an account and a disabled account get the same answer',
   w.close()
 })
 
+test('looking up usernames by adding members is slowed after ten misses, and then nobody is added', async () => {
+  const { w, ann, ming, project } = await sharedWorld()
+  for (let i = 0; i < 10; i++) {
+    const miss = await w.http(ann.session, 'members.add', { projectId: project, username: `nobody${i}`, role: 'view' })
+    expect(JSON.parse(miss.body).error.message).toContain('找不到')
+  }
+  const held = await w.http(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'view' })
+  expect(held.status).toBe(409)
+  expect(JSON.parse(held.body).error.message).toContain('太多次')
+  expect(await w.http(ann.session, 'members.add', { projectId: project, username: 'nobody', role: 'view' })).toEqual(
+    held,
+  )
+  expect(await w.invoke(ming.session, 'projects.get', { projectId: project })).toMatchObject({ ok: false })
+  w.close()
+})
+
+test('a person added to a project is told who added them, to which project, until they dismiss it', async () => {
+  const { w, ann, ming, project } = await sharedWorld()
+  expect(await w.ok(ming.session, 'members.notices', {})).toEqual({ notices: [] })
+  await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'use' })
+  const seen = await w.http(ming.session, 'members.notices', {})
+  expect(JSON.parse(seen.body).value).toEqual({
+    notices: [
+      {
+        projectId: project,
+        projectName: '旅行安排',
+        role: 'use',
+        addedBy: { userId: ann.id, username: 'ann', displayName: '小安' },
+        at: expect.any(String),
+      },
+    ],
+  })
+  expect(await w.ok(ann.session, 'members.notices', {})).toEqual({ notices: [] })
+  await w.ok(ming.session, 'members.dismiss_notice', { projectId: project })
+  expect(await w.ok(ming.session, 'members.notices', {})).toEqual({ notices: [] })
+  await w.ok(ming.session, 'members.leave', { projectId: project })
+  expect(await w.invoke(ming.session, 'projects.get', { projectId: project })).toMatchObject({ ok: false })
+
+  await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'view' })
+  await w.ok(ann.session, 'members.transfer', { projectId: project, userId: ming.id })
+  expect(await w.ok(ann.session, 'members.notices', {})).toEqual({ notices: [] })
+  w.close()
+})
+
 test('people to pick from are only those the caller already shares a project with', async () => {
   const { w, ann, ming, project } = await sharedWorld()
   w.user('陌生人', { username: 'stranger' })

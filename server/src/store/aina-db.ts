@@ -1083,6 +1083,28 @@ export function createAinaDb(db: Db) {
       ).changes
     },
 
+    /**
+     * Grants someone else gave the user that the user has not acknowledged yet, oldest first. A grant
+     * the user gave themselves (the old owner after a transfer) is not news.
+     */
+    unseenGrants(user: UserId): { project: ProjectId; role: GrantRole; grantedBy: string; at: string }[] {
+      return db
+        .all<{ project_id: string; role: GrantRole; granted_by: string; created_at: string }>(
+          `SELECT project_id, role, granted_by, created_at FROM grants
+           WHERE subject_kind = 'user' AND subject_id = ?1 AND seen_at IS NULL AND granted_by != 'user:' || ?1
+           ORDER BY created_at, project_id`,
+          [user],
+        )
+        .map((r) => ({ project: r.project_id as ProjectId, role: r.role, grantedBy: r.granted_by, at: r.created_at }))
+    },
+
+    markGrantSeen(user: UserId, project: ProjectId): void {
+      db.run(
+        "UPDATE grants SET seen_at = ? WHERE subject_kind = 'user' AND subject_id = ? AND project_id = ? AND seen_at IS NULL",
+        [now(), user, project],
+      )
+    },
+
     /** Other people the user shares a project with (as owner or member), for picking a name to add. */
     coMembers(userId: UserId): UserFacts[] {
       return db

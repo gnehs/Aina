@@ -10,6 +10,7 @@ import { EmojiPicker } from './EmojiPicker'
 import { useIsWide } from './hooks'
 import { Main } from './main/Main'
 import { setPanel, usePanel } from './overlays'
+import { AddedNotices } from './share/AddedNotices'
 import { RowMenu } from './sidebar/RowMenu'
 import { Sidebar } from './sidebar/Sidebar'
 
@@ -88,6 +89,7 @@ export default function Shell() {
         </>
       )}
       <RowMenu />
+      <AddedNotices />
       <EmojiPicker />
       <OnDemand panel="timeMachine" component={TimeMachine} />
       <OnDemand panel="palette" component={CommandPalette} />
