@@ -9,6 +9,7 @@ const Shell = lazy(() => import('./Shell'))
 const LoginPage = lazy(() => import('./LoginPage'))
 const SettingsPage = lazy(() => import('./account/SettingsPage'))
 const AdminPage = lazy(() => import('./account/AdminPage'))
+const AgentsPage = lazy(() => import('./agents/AgentsPage'))
 
 export function App() {
   const status = useWorkspace((s) => s.status)
@@ -26,6 +27,8 @@ export function App() {
             <SettingsPage />
           ) : page === 'admin' ? (
             <AdminPage />
+          ) : page === 'agents' ? (
+            <AgentsPage />
           ) : (
             <Shell />
           )

@@ -9,6 +9,7 @@ import { failureOf, notify, reportFailure } from '../../state/feedback'
 import { openPage } from '../../state/pages'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
+import { AgentsEntry } from '../agents/AgentsEntry'
 import { absoluteTime, relativeTime } from '../format'
 
 type Security = Output<'account.security'>
@@ -60,6 +61,7 @@ export default function SettingsPage() {
           <p className="muted">{text.settings.loading}</p>
         )}
         <DevicesSection />
+        <AgentsEntry />
       </main>
     </div>
   )

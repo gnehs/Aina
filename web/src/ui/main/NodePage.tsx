@@ -6,6 +6,7 @@ import { InlineRename } from '../InlineRename'
 import { iconOfKind, NodeIcon } from '../icons'
 import { kindViews } from '../kinds/registry'
 import { emojiPicker } from '../overlays'
+import { AgentVisibility } from '../share/AgentVisibility'
 import { RecentChanges } from './RecentChanges'
 
 export function NodePage({ node, project }: { node: TreeNode; project: Project }) {
@@ -58,6 +59,7 @@ export function NodePage({ node, project }: { node: TreeNode; project: Project }
             <KindIcon size={14} strokeWidth={1.75} aria-hidden="true" />
             {isNodeKind(node.kind) ? text.kindName[node.kind] : text.unknownKind}
           </span>
+          <AgentVisibility node={node} project={project} />
         </p>
       </div>
       {View ? (

@@ -27,6 +27,13 @@ export function NodeIcon({ kind, icon, size = 16 }: { kind: string; icon: string
 }
 
 export function ProjectIcon({ project, size = 16 }: { project: Project; size?: number }) {
+  if (project.icon) {
+    return (
+      <span className="node-emoji" aria-hidden="true">
+        {project.icon}
+      </span>
+    )
+  }
   const Icon = project.flavor === 'notes' ? NotebookPen : SquareKanban
   return (
     <span className="node-glyph" data-kind={project.flavor === 'notes' ? 'notes' : 'project'} aria-hidden="true">

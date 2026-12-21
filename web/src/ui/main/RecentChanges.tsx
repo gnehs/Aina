@@ -15,6 +15,7 @@ import { actorName, failureOf, notify, reportFailure } from '../../state/feedbac
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
+import { ChangeReason } from '../share/ChangeReason'
 
 type UndoConflict = Extract<ActionError, { code: 'undo_conflict' }>['conflicts'][number]
 type Target = Omit<Input<'history.undo'>, 'projectId' | 'resolutions'>
@@ -196,6 +197,7 @@ export function RecentChanges({ project, nodeId }: { project: Project; nodeId?: 
                     {text.history.by(actorName(c.actor), relativeTime(c.at))}
                     <span className="muted">（{absoluteTime(c.at)}）</span>
                   </span>
+                  <ChangeReason change={c} />
                 </span>
                 {readOnly ? null : undone.has(c.id) ? (
                   <span className="change-undone">{text.history.undone}</span>
