@@ -76,46 +76,31 @@ defineTable({ name: '_aina_doc_blocks', key: ['node_id', 'block_id'], node: r =>
 
 ## 試算表 `sheet`
 
-格子綁穩定的列欄編號，位置由列欄配置算出。和 Univer、xlsx 的位置轉換以及公式改寫等 `15-6`。
+格子綁穩定的列欄編號，位置由列欄配置算出。和 Univer、xlsx 的位置轉換以及公式改寫等 `15-6`。實作在 `server/src/kinds/sheet/`，表的定義見 `migrations/0001_sheet.sql`：
 
-```sql
-CREATE TABLE _aina_sheet_tabs (
-  node_id TEXT NOT NULL, tab_id TEXT NOT NULL,
-  name    TEXT NOT NULL, pos TEXT NOT NULL,
-  _rev    INTEGER NOT NULL,
-  PRIMARY KEY (node_id, tab_id)
-);
-CREATE TABLE _aina_sheet_layout (        -- 每個分頁一列：列欄的順序
-  node_id TEXT NOT NULL, tab_id TEXT NOT NULL,
-  rows    TEXT NOT NULL,                 -- JSON：列編號陣列，依顯示順序
-  cols    TEXT NOT NULL,                 -- JSON：欄編號陣列
-  _rev    INTEGER NOT NULL,
-  PRIMARY KEY (node_id, tab_id)
-);
-CREATE TABLE _aina_sheet_cells (
-  node_id TEXT NOT NULL, tab_id TEXT NOT NULL,
-  row_id  TEXT NOT NULL, col_id TEXT NOT NULL,
-  value   TEXT NOT NULL,                 -- JSON CellValue
-  format  TEXT,                          -- JSON CellFormat
-  note    TEXT,
-  _rev    INTEGER NOT NULL,
-  PRIMARY KEY (node_id, tab_id, row_id, col_id)
-);
-CREATE TABLE _aina_sheet_merges (
-  node_id TEXT NOT NULL, tab_id TEXT NOT NULL, merge_id TEXT NOT NULL,
-  top_row TEXT NOT NULL, left_col TEXT NOT NULL, bottom_row TEXT NOT NULL, right_col TEXT NOT NULL,
-  _rev    INTEGER NOT NULL,
-  PRIMARY KEY (node_id, tab_id, merge_id)
-);
-```
+| 表 | 主鍵 | 內容 |
+|---|---|---|
+| `_aina_sheet_tabs` | node, tab | 名稱、`pos`、分頁設定（凍結、分頁顏色、格線、預設列高欄寬……，捲動和縮放不存） |
+| `_aina_sheet_layout` | node, tab, axis | 列或欄的穩定編號，依顯示順序，以 `[[起點, 個數], …]` 的區段存；`next` 是下一個新編號 |
+| `_aina_sheet_cells` | node, tab, row_id, col_id | Univer 的 `ICellData`，樣式內嵌，公式格不含算出的值 |
+| `_aina_sheet_merges` | node, tab, 左上的 row_id, col_id | 右下的 row_id、col_id |
+| `_aina_sheet_dims` | node, tab, axis, id | 列高、欄寬、隱藏 |
+| `_aina_sheet_notes` | node, tab, row_id, col_id | 備註 |
+| `_aina_sheet_validations` | node, tab, rule_id | 資料驗證規則，範圍存成編號區段 |
+| `_aina_sheet_calc`、`_aina_sheet_calc_state` | | 衍生表：公式算出的值和它對應的版本（rationale 第 80、86 條） |
 
 | 動作 | MCP 工具 | 角色 | 說明 |
 |---|---|---|---|
-| `sheet.read` | `read_sheet` | view | `{ nodeId, tab, range }`，回傳值、格式、合併和 `basis` |
-| `sheet.edit_range` | `edit_sheet` | use | `{ nodeId, tab, range: 'B3:D4', values, basis }`。`addressRange` 把 A1 轉成穩定編號，並對該分頁的 layout 列呼叫 `tx.depend` |
-| `sheet.insert_rows` / `sheet.delete_rows`（欄同理） | `edit_sheet_structure` | use | 改 layout 列，刪除時一併 `tx.del` 該列的格子 |
+| `sheet.load` | 無 | view | 網頁載入整張表（Univer 的 `IWorkbookData`），回傳 `basis` 和 `version` |
+| `sheet.version` | 無 | view | 這個節點最後被改的版本，網頁每兩秒輪詢 |
+| `sheet.apply` | 無 | use | 網頁送一批 Univer mutation 和它們的回讀（rationale 第 85 條）。一批是一個交易、一筆修改 |
+| `sheet.read` | `read_sheet` | view | 不給 `range` 列出分頁；給 A1 範圍回傳值、公式、合併、備註、底色、驗證、列欄標題和 `basis` |
+| `sheet.edit_range` | `edit_sheet` | use | `{ range: 'B3:D4', values, basis }`，`=` 開頭是公式；寫入後伺服器重算公式 |
+| `sheet.edit_structure` | `edit_sheet_structure` | use | `{ op: 'insert' \| 'delete', at: '5' 或 'C', count }` |
 
-`15-9` 的 `undoGuard`（撤銷插入後，消失的列欄編號上還有別人寫的格子）寫成配置表的規則：配置列改變時，用 `read.list(cellsTable, { node_id, tab_id })` 找出不在新配置裡的編號上的格子，有就回傳訊息。撤銷會把它變成 `undo_conflict` 的一項，不需要在撤銷裡另外處理。
+位置一律經過 layout 列換成編號，並對 layout 列 `tx.depend`，所以別人插入或刪除列欄後，照舊位置寫入會衝突。刪除列欄時，Univer 不會送出格子的刪除，`apply.ts` 自己 `tx.del` 那些編號上的格子、備註和列欄設定。
+
+`15-9` 的 `undoGuard`（撤銷插入後，消失的列欄編號上還有別人寫的格子）寫成配置表的規則 `noStrandedContent`：配置列改變時，找出不在新配置裡的編號上的格子、備註和合併，有就回傳訊息。撤銷會把它變成 `undo_conflict` 的一項，不需要在撤銷裡另外處理。
 
 必須有的測試：兩人改同一張表的不同格不會互相退回；人插入一列後，Agent 用舊位置寫入被退回；插入一列後別人在新列寫字，撤銷插入被列為衝突；刪除一列後用刪除前的 `basis` 寫那一列的格子被退回。
 
