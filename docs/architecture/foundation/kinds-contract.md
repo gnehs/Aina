@@ -40,6 +40,11 @@ kinds/<name>/
 - 用位置或文字定位時，定位函式要呼叫 `tx.depend(table, key)` 登記依賴。每種有位置定位的 kind 必須附一個「結構改變後用舊位置寫入被退回」的測試。
 - 不能 import 別的 kind。
 - 介面文字放 `server/src/core/text.ts`。
+- 資料一定要成立的條件寫在 `defineTable` 的 `rules`，不要只在動作裡檢查。撤銷把舊值寫回去時不經過你的動作，只經過 committer，所以只寫在動作裡的規則會被撤銷繞過（樹的「不能有環」就是這樣出過事）。規則宣告在「哪張表的改變會破壞它」那張表上，寫法見 `usage.md` 的「表的規則」和 `server/src/core/nodes.ts`。
+- 刪除就用 `tx.del`。committer 留下刪除時的版本，用刪除前的 `basis` 寫回同一個主鍵會被退回；倒回時清空，因為 `floor` 已經涵蓋。
+- 寫入動作的輸入 schema 一定要有 `basis: BasisSchema`，沒有會編譯不過，契約測試也會擋。
+
+每個動作自動跑的契約測試（`registry.test.ts`，不用自己列）：範例通過 schema；HTTP 和 MCP 各跑一次不回 500；沒權限和不存在的回應逐位元組相同；寫入動作少了 `basis` 被 schema 退回、`basis` 比時鐘新回 `invalid`；Agent 把範例裡的節點 id 換成隱藏節點和公開節點、`changeId` 換成動過隱藏節點的修改、`groupId` 換成它的組、`pointId` 換成隱藏前的還原點、`query` 換成隱藏節點的標題，HTTP 和 MCP 的任何回應都不能出現那個標題；角色超過 Agent 上限的動作不在它的工具表。範例裡的節點 id 要用 `nd_` 開頭，探測才找得到它。
 
 ## 文件 `doc`
 
@@ -110,7 +115,9 @@ CREATE TABLE _aina_sheet_merges (
 | `sheet.edit_range` | `edit_sheet` | use | `{ nodeId, tab, range: 'B3:D4', values, basis }`。`addressRange` 把 A1 轉成穩定編號，並對該分頁的 layout 列呼叫 `tx.depend` |
 | `sheet.insert_rows` / `sheet.delete_rows`（欄同理） | `edit_sheet_structure` | use | 改 layout 列，刪除時一併 `tx.del` 該列的格子 |
 
-必須有的測試：兩人改同一張表的不同格不會互相退回；人插入一列後，Agent 用舊位置寫入被退回。
+`15-9` 的 `undoGuard`（撤銷插入後，消失的列欄編號上還有別人寫的格子）寫成配置表的規則：配置列改變時，用 `read.list(cellsTable, { node_id, tab_id })` 找出不在新配置裡的編號上的格子，有就回傳訊息。撤銷會把它變成 `undo_conflict` 的一項，不需要在撤銷裡另外處理。
+
+必須有的測試：兩人改同一張表的不同格不會互相退回；人插入一列後，Agent 用舊位置寫入被退回；插入一列後別人在新列寫字，撤銷插入被列為衝突；刪除一列後用刪除前的 `basis` 寫那一列的格子被退回。
 
 ## 資料庫 `database`
 
