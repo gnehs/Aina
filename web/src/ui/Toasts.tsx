@@ -1,14 +1,12 @@
 import { Toast, ToastAction, ToastClose, ToastDescription, ToastRegion, ToastTitle } from '@ui-sdk/react/toast'
 import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from 'lucide-react'
 import { text as t } from '../text'
-import { useIsWide } from './hooks'
 
 const typeIcon = { success: CircleCheck, error: CircleAlert, warning: TriangleAlert } as const
 
 export function Toasts() {
-  const wide = useIsWide()
   return (
-    <ToastRegion className="toast-region" side="top" align="end" maxVisible={wide ? 2 : 1} aria-label={t.toast.region}>
+    <ToastRegion className="toast-region" side="top" align="end" maxVisible={1} aria-label={t.toast.region}>
       {(item) => {
         const Icon = item.type && item.type in typeIcon ? typeIcon[item.type as keyof typeof typeIcon] : Info
         return (
