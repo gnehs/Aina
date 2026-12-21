@@ -24,7 +24,7 @@ server/src/
 ├─ gate/         Gate.open → ReadHandle / WriteHandle；ReadView 套用可見範圍
 ├─ fts/          中文雙字切分、FTS 表的寫入、跨專案搜尋
 ├─ changes/      committer（WriteTx）、暫存紀錄搬移、撤銷、讀紀錄
-├─ snapshots/    還原點：建立、列出、取出唯讀資料、倒回、刪除；保留規則
+├─ snapshots/    還原點：建立、列出、取出唯讀資料、倒回、刪除；切塊儲存、保留規則和排程
 ├─ actions/      defineAction、invoke（唯一的執行流程）、平台能力的注入
 ├─ tree/         樹的動作（範例動作，之後的人照這裡抄）
 ├─ projects/     專案的建立、列出、取得、退休、復職
