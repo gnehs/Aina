@@ -8,6 +8,15 @@ export type Role = (typeof roles)[number]
 /** Roles a grant row can carry. Ownership comes from projects.owner_id, never from a grant. */
 export type GrantRole = Exclude<Role, 'owner'>
 
+/** Every role at or above R, so a handle opened for 'owner' is accepted where 'use' is required. */
+export type AtLeast<R extends Role> = R extends 'view'
+  ? Role
+  : R extends 'use'
+    ? 'use' | 'develop' | 'owner'
+    : R extends 'develop'
+      ? 'develop' | 'owner'
+      : 'owner'
+
 const rank: Record<Role, number> = { view: 0, use: 1, develop: 2, owner: 3 }
 
 export function atLeast(have: Role, need: Role): boolean {

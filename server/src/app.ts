@@ -1,6 +1,11 @@
 import { mkdirSync } from 'node:fs'
+import { createInvoke } from './actions/invoke'
+import { createServices } from './actions/services'
+import { type Authenticate, createHttpApp } from './adapters/http'
+import { agentSessionFromToken } from './auth/session'
 import { createGate } from './gate/gate'
 import { loadMigrations, migrate, preMigrationCopier, srcRoot } from './migrations/migrate'
+import { registry } from './registry'
 import { createAinaDb } from './store/aina-db'
 import { dataPaths } from './store/paths'
 import { createProjectStores } from './store/project-store'
@@ -27,12 +32,25 @@ export function openAina(dataDir: string) {
   })
   stores.drainEvents()
   const gate = createGate({ aina, stores })
+  const services = createServices({ aina, stores, gate })
+  const invoke = createInvoke({ aina, gate, services })
+
+  /** Bearer tokens only, this round. Cookie sessions and OIDC plug in here, each ending in auth/session.ts. */
+  const authenticate: Authenticate = (request, surface) => {
+    const header = request.headers.get('authorization') ?? ''
+    const token = header.match(/^Bearer\s+(\S+)$/i)?.[1]
+    return token ? agentSessionFromToken(aina, token, { kind: surface }) : null
+  }
 
   return {
     paths,
     aina,
     stores,
     gate,
+    services,
+    invoke,
+    registry,
+    http: (auth: Authenticate = authenticate) => createHttpApp({ registry, invoke, authenticate: auth }),
     close() {
       stores.closeAll()
       ainaFile.close()

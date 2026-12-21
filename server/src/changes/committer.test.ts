@@ -44,11 +44,11 @@ const node = (id: NodeId, title: string, extra: Partial<NodeRow> = {}) => ({
   ...extra,
 })
 
-function setup() {
+async function setup() {
   const w = createWorld()
   const ann = w.user('小安')
   const bob = w.user('阿寶')
-  const project = w.seedProject(ann)
+  const project = await w.createProject(ann)
   w.grant(bob, project, 'use', ann)
   const a = newId.node()
   const b = newId.node()
@@ -60,8 +60,8 @@ function setup() {
   return { w, ann, bob, project, a, b, basis: created.receipt?.rev as Rev }
 }
 
-test('a put stamps the new clock value and lands in log.db with before and after', () => {
-  const { w, ann, project, a, basis } = setup()
+test('a put stamps the new clock value and lands in log.db with before and after', async () => {
+  const { w, ann, project, a, basis } = await setup()
   const h = writeHandle(w, ann.session, project)
   const r = commit(h, meta('rename'), basis, (tx) => tx.put(nodesTable, { ...tx.node(a), title: '每日行程' }))
   expect(r.receipt?.rev).toBe((basis + 1) as Rev)
@@ -74,8 +74,8 @@ test('a put stamps the new clock value and lands in log.db with before and after
   expect(logInvariantProblems(h, [eraseTable(nodesTable)])).toEqual([])
 })
 
-test('two identities changing different rows from the same basis both succeed', () => {
-  const { w, ann, bob, project, a, b, basis } = setup()
+test('two identities changing different rows from the same basis both succeed', async () => {
+  const { w, ann, bob, project, a, b, basis } = await setup()
   const first = commit(writeHandle(w, ann.session, project), meta('rename'), basis, (tx) =>
     tx.put(nodesTable, { ...tx.node(a), title: '小安改的' }),
   )
@@ -86,8 +86,8 @@ test('two identities changing different rows from the same basis both succeed', 
   expect(second.receipt).not.toBeNull()
 })
 
-test('the later writer of the same row is rejected and gets what the row holds now', () => {
-  const { w, ann, bob, project, a, basis } = setup()
+test('the later writer of the same row is rejected and gets what the row holds now', async () => {
+  const { w, ann, bob, project, a, basis } = await setup()
   commit(writeHandle(w, ann.session, project), meta('rename'), basis, (tx) =>
     tx.put(nodesTable, { ...tx.node(a), title: '小安改的' }),
   )
@@ -107,8 +107,8 @@ test('the later writer of the same row is rejected and gets what the row holds n
   expect(h.view().node(a).title).toBe('小安改的')
 })
 
-test('a row registered with depend() rejects the write when it changed since basis', () => {
-  const { w, ann, bob, project, a, b, basis } = setup()
+test('a row registered with depend() rejects the write when it changed since basis', async () => {
+  const { w, ann, bob, project, a, b, basis } = await setup()
   commit(writeHandle(w, ann.session, project), meta('rename'), basis, (tx) =>
     tx.put(nodesTable, { ...tx.node(a), title: '動過了' }),
   )
@@ -120,8 +120,8 @@ test('a row registered with depend() rejects the write when it changed since bas
   ).toThrow('conflict')
 })
 
-test('a write that changes nothing, or changes and restores a row, leaves no record and no new version', () => {
-  const { w, ann, project, a, basis } = setup()
+test('a write that changes nothing, or changes and restores a row, leaves no record and no new version', async () => {
+  const { w, ann, project, a, basis } = await setup()
   const h = writeHandle(w, ann.session, project)
   const noop = commit(h, meta('noop'), basis, (tx) => tx.put(nodesTable, tx.node(a)))
   const roundTrip = commit(h, meta('round trip'), basis, (tx) => {
@@ -134,8 +134,8 @@ test('a write that changes nothing, or changes and restores a row, leaves no rec
   expect(h.view().node(a)._rev).toBe(basis)
 })
 
-test('a dry run reports the change and persists nothing', () => {
-  const { w, ann, project, a, basis } = setup()
+test('a dry run reports the change and persists nothing', async () => {
+  const { w, ann, project, a, basis } = await setup()
   const h = writeHandle(w, ann.session, project)
   const r = commit(h, meta('rename', { dryRun: true }), basis, (tx) =>
     tx.put(nodesTable, { ...tx.node(a), title: '試跑' }),
@@ -145,8 +145,8 @@ test('a dry run reports the change and persists nothing', () => {
   expect(storeOf(h).log.get<{ n: number }>('SELECT count(*) AS n FROM changes WHERE action = ?', ['rename'])?.n).toBe(0)
 })
 
-test('an agent cannot write rows of a node it is not allowed to see', () => {
-  const { w, ann, project, basis } = setup()
+test('an agent cannot write rows of a node it is not allowed to see', async () => {
+  const { w, ann, project, basis } = await setup()
   const hidden = newId.node()
   commit(writeHandle(w, ann.session, project), meta('hide'), basis, (tx) =>
     tx.put(nodesTable, node(hidden, '私人', { agent_hidden: 1, pos: 'z' })),
@@ -159,8 +159,8 @@ test('an agent cannot write rows of a node it is not allowed to see', () => {
   expect(() => h.view().node(hidden)).toThrow('not_found')
 })
 
-test('the search index changes in the same transaction as the row', () => {
-  const { w, ann, project, a, basis } = setup()
+test('the search index changes in the same transaction as the row', async () => {
+  const { w, ann, project, a, basis } = await setup()
   const h = writeHandle(w, ann.session, project)
   commit(h, meta('rename'), basis, (tx) => tx.put(nodesTable, { ...tx.node(a), title: '東京飯店清單' }))
   const db = storeOf(h).db
@@ -168,8 +168,8 @@ test('the search index changes in the same transaction as the row', () => {
   expect(queryIndex(db, '行程', 10)).toEqual([])
 })
 
-test('draining the outbox twice never duplicates a record', () => {
-  const { w, ann, project, a, basis } = setup()
+test('draining the outbox twice never duplicates a record', async () => {
+  const { w, ann, project, a, basis } = await setup()
   const h = writeHandle(w, ann.session, project)
   const store = storeOf(h)
   commit(h, meta('rename'), basis, (tx) => tx.put(nodesTable, { ...tx.node(a), title: '新標題' }))

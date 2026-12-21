@@ -1,0 +1,111 @@
+import type { WriteMeta, WriteTx } from '../changes/committer'
+import type { ProjectFacts, Role } from '../core/access'
+import type { Actor, Session } from '../core/actor'
+import type { ProjectId, Rev } from '../core/ids'
+import type { z } from '../core/schema'
+import type { Handle, Mode } from '../gate/gate'
+import type { ReadView } from '../gate/view'
+import type { AccountServices, ProjectServices } from './services'
+
+export type { Handle, Mode, ReadView, WriteMeta, WriteTx }
+
+/**
+ * One definition per action. The HTTP route (POST /api/actions/<name>), the MCP tool, input
+ * validation, the role needed, the reason rule and dry-run support all come from this value.
+ *
+ *   effect 'read'      run(view, input)       content reads, no transaction
+ *   effect 'write'     run(tx, input)         content writes, inside the committer's transaction (sync)
+ *   effect 'platform'  run(ctx, input)        lifecycle, restore points, history: through injected services
+ *   scope 'account'    run(ctx, input)        not bound to one project: create, list, search
+ */
+type ObjectSchema = z.ZodObject
+
+type Common<S extends ObjectSchema> = {
+  readonly name: string
+  readonly summary: string
+  /** MCP tool name, or null for web-only actions (the editor's autosave, for example). */
+  readonly mcp: { readonly tool: string } | null
+  /** Approvals, rewinds and other actions only a person on the web may do (spec §11). */
+  readonly humanOnly?: boolean
+  readonly input: S
+  /** A valid wire input. Shown in errors and checked by the contract test. */
+  readonly example: z.input<S>
+}
+
+type ProjectInput = { readonly projectId: ProjectId }
+type WriteInput = ProjectInput & { readonly basis?: Rev | undefined }
+
+/** What a read action knows about the project besides its content. */
+export type ReadContext = { readonly project: ProjectFacts; readonly role: Role }
+
+export type ReadAction<S extends ObjectSchema = ObjectSchema, O = unknown> = Common<S> & {
+  readonly scope: 'project'
+  readonly effect: 'read'
+  readonly role: Role
+  run(view: ReadView, input: z.output<S> & ProjectInput, ctx: ReadContext): O
+}
+
+export type WriteAction<S extends ObjectSchema = ObjectSchema, O = unknown> = Common<S> & {
+  readonly scope: 'project'
+  readonly effect: 'write'
+  readonly role: Role
+  /** Synchronous: it runs inside the project's single write transaction. Write only via tx.put / tx.del. */
+  run(tx: WriteTx, input: z.output<S> & WriteInput): O
+}
+
+export type ProjectContext<M extends Mode = Mode, R extends Role = Role> = {
+  readonly handle: Handle<M, R>
+  readonly view: ReadView
+  readonly meta: WriteMeta
+  readonly services: ProjectServices
+}
+
+export type PlatformAction<
+  S extends ObjectSchema = ObjectSchema,
+  O = unknown,
+  M extends Mode = Mode,
+  R extends Role = Role,
+> = Common<S> & {
+  readonly scope: 'project'
+  readonly effect: 'platform'
+  readonly mode: M
+  readonly role: R
+  /** Whether it changes anything; mutating actions require `reason` from agents. */
+  readonly mutates: boolean
+  run(ctx: ProjectContext<M, R>, input: z.output<S> & ProjectInput): O | Promise<O>
+}
+
+export type AccountContext = {
+  readonly session: Session
+  readonly meta: WriteMeta
+  readonly services: AccountServices
+}
+
+export type AccountAction<S extends ObjectSchema = ObjectSchema, O = unknown> = Common<S> & {
+  readonly scope: 'account'
+  readonly mutates: boolean
+  /** Hides the action, as not_found and absent from the MCP tool list, from actors it does not apply to. */
+  availableTo?(actor: Actor): boolean
+  run(ctx: AccountContext, input: z.output<S>): O | Promise<O>
+}
+
+export type ActionDef =
+  | ReadAction<ObjectSchema, unknown>
+  | WriteAction<ObjectSchema, unknown>
+  | PlatformAction<ObjectSchema, unknown, Mode, Role>
+  | AccountAction<ObjectSchema, unknown>
+
+export function defineAction<S extends ObjectSchema, O>(def: ReadAction<S, O>): ReadAction<S, O>
+export function defineAction<S extends ObjectSchema, O>(def: WriteAction<S, O>): WriteAction<S, O>
+export function defineAction<S extends ObjectSchema, O, M extends Mode, R extends Role>(
+  def: PlatformAction<S, O, M, R>,
+): PlatformAction<S, O, M, R>
+export function defineAction<S extends ObjectSchema, O>(def: AccountAction<S, O>): AccountAction<S, O>
+export function defineAction(def: ActionDef): ActionDef {
+  return Object.freeze(def)
+}
+
+export function mutates(def: ActionDef): boolean {
+  if (def.scope === 'account') return def.mutates
+  return def.effect === 'write' || (def.effect === 'platform' && def.mutates)
+}

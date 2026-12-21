@@ -1,8 +1,12 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { createMcpServer } from '../adapters/mcp'
 import { type Aina, openAina } from '../app'
 import { agentSessionFromToken, humanSession } from '../auth/session'
 import { issueAgentToken } from '../auth/tokens'
 import type { GrantRole } from '../core/access'
 import type { Session, Via } from '../core/actor'
+import type { Outcome } from '../core/errors'
 import { type AgentId, newId, type ProjectId, type UserId } from '../core/ids'
 import { tempDir } from './tmp'
 
@@ -16,6 +20,13 @@ export type TestAgent = { readonly id: AgentId; readonly owner: UserId }
 export function createWorld(dir: string = tempDir('aina-world')) {
   let aina: Aina = openAina(dir)
   const web: Via = { kind: 'web' }
+
+  const bearer = new Map<string, Session>()
+  const actionByName = (name: string) => {
+    const def = aina.registry.byName(name)
+    if (!def) throw new Error(`no action ${name}`)
+    return def
+  }
 
   const world = {
     dir,
@@ -48,33 +59,59 @@ export function createWorld(dir: string = tempDir('aina-world')) {
       if (!s) throw new Error('token did not authenticate')
       return s
     },
-    /** Inserts a project straight into aina.db. Superseded by the projects.create action in unit 5. */
-    seedProject(owner: TestUser, name = '旅行安排'): ProjectId {
-      const id = newId.project()
-      aina.aina.createProject(
-        { id, name, owner: owner.id, flavor: 'normal', lifecycle: 'active', createdByAgent: null },
-        {
-          id: newId.change(),
-          kind: 'event',
-          rev: 0,
-          at: new Date().toISOString(),
-          actor: { kind: 'human', userId: owner.id, name },
-          actorKey: `user:${owner.id}`,
-          via: web,
-          action: 'projects.create',
-          reason: null,
-          reasonIsClaim: false,
-          model: null,
-          taskId: null,
-          undoes: [],
-          detail: null,
-          rows: [],
-        },
-      )
-      return id
+    async createProject(owner: TestUser | Session, name = '旅行安排'): Promise<ProjectId> {
+      const session = 'session' in owner ? owner.session : owner
+      const p = await world.ok<{ id: ProjectId }>(session, 'projects.create', { name, reason: '測試' })
+      return p.id
     },
     grant(user: TestUser, project: ProjectId, role: GrantRole, by: TestUser): void {
       aina.aina.setGrant({ user: user.id }, project, role, by.id)
+    },
+    /** Calls an action the way every adapter does, through invoke. */
+    invoke(session: Session, action: string, input: unknown): Promise<Outcome<unknown>> {
+      return aina.invoke(actionByName(action), session, input)
+    },
+    /** Same, and fails the test unless it succeeds. */
+    async ok<T = unknown>(session: Session, action: string, input: unknown): Promise<T> {
+      const r = await world.invoke(session, action, input)
+      if (!r.ok) throw new Error(`${action} failed: ${JSON.stringify(r.error)}`)
+      return r.value as T
+    },
+    /** POST /api/actions/<name> through the real Hono app, without a network. */
+    async http(session: Session, action: string, input: unknown): Promise<{ status: number; body: string }> {
+      const token = `test_${newId.token()}`
+      bearer.set(token, session)
+      const app = aina.http(
+        (req) => bearer.get(req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '') ?? null,
+      )
+      const res = await app.request(`/api/actions/${action}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(input),
+      })
+      return { status: res.status, body: await res.text() }
+    },
+    /** An MCP client connected to this session's tool table over the SDK's in-memory transport. */
+    async mcp(session: Session) {
+      const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
+      const server = createMcpServer({ registry: aina.registry, invoke: aina.invoke }, session)
+      await server.connect(serverSide)
+      const client = new Client({ name: 'test', version: '0.0.0' })
+      await client.connect(clientSide)
+      return {
+        async tools(): Promise<string[]> {
+          return (await client.listTools()).tools.map((t) => t.name)
+        },
+        async call(tool: string, args: Record<string, unknown>): Promise<{ isError: boolean; text: string }> {
+          const r = await client.callTool({ name: tool, arguments: args })
+          const content = r.content as { type: string; text: string }[]
+          return { isError: r.isError === true, text: content[0]?.text ?? '' }
+        },
+        async close() {
+          await client.close()
+          await server.close()
+        },
+      }
     },
     unknownProjectId: () => newId.project(),
     unknownNodeId: () => newId.node(),
