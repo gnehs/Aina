@@ -1,6 +1,14 @@
 import type { ActorSnapshot, Via } from '../core/actor'
 import type { ChangeRecord, RowChange } from '../core/change'
-import { Abort, type BrokenRule, type ChangeReceipt, type ConflictRow, notFound, RuleViolation } from '../core/errors'
+import {
+  Abort,
+  type BrokenRule,
+  type ChangeReceipt,
+  type ConflictRow,
+  invalid,
+  notFound,
+  RuleViolation,
+} from '../core/errors'
 import { asRev, type ChangeId, newId, type Rev, type TaskId } from '../core/ids'
 import { nodesTable } from '../core/nodes'
 import {
@@ -68,8 +76,17 @@ type Touched = {
   readonly keyCells: Cell[]
   readonly key: string
   readonly before: Stamped<Row> | null
+  /** The row's version for the conflict check: its _rev, or when it was deleted (tombstone), or 0. */
+  readonly version: number
   written: boolean
 }
+
+/**
+ * What a write is checked against. A Rev is the clock value the caller read; every write action
+ * carries one (invoke requires it, defineAction's types require it in the schema). 'unchecked' skips
+ * the version check and is for undo alone, which compares values instead (changes/history.ts).
+ */
+export type Basis = Rev | 'unchecked'
 
 /** Thrown to roll back a dry run after the receipt is computed. */
 const dryRunRollback = Symbol('dry run')
@@ -90,12 +107,15 @@ const select = (db: Db, t: AnyTable, keyCells: readonly Cell[]) =>
 export function commit<T>(
   handle: WriteHandle,
   meta: WriteMeta,
-  basis: Rev | null,
+  basis: Basis,
   body: (tx: WriteTx, raw: RawWriter) => T,
 ): Committed<T> {
   const store = storeOf(handle)
   const db = store.db
   const { clock, floor } = store.clock()
+  if (basis !== 'unchecked' && basis > clock) {
+    throw new Abort(invalid([{ path: 'basis', message: text.issues.basisFromFuture(clock) }]))
+  }
   const rev = asRev(clock + 1)
   const startView = createView(db, handle.visibility)
   startView.view.nodes()
@@ -107,7 +127,13 @@ export function commit<T>(
     const id = `${table.name}\u0000${key}`
     let t = touched.get(id)
     if (!t) {
-      t = { table, keyCells, key, before: select(db, table, keyCells), written: false }
+      const before = select(db, table, keyCells)
+      const version =
+        before?._rev ??
+        db.get<{ rev: number }>('SELECT rev FROM _aina_tombstones WHERE tbl = ? AND row_key = ?', [table.name, key])
+          ?.rev ??
+        0
+      t = { table, keyCells, key, before, version, written: false }
       touched.set(id, t)
     }
     return t
@@ -209,10 +235,10 @@ export function commit<T>(
       if (!allowed) throw new Abort(notFound)
     }
 
-    if (basis !== null) {
+    if (basis !== 'unchecked') {
       const stale: ConflictRow[] = []
       for (const t of touched.values()) {
-        const effective = Math.max(t.before?._rev ?? 0, floor)
+        const effective = Math.max(t.version, floor)
         if (effective <= basis) continue
         stale.push({
           table: t.table.name,
@@ -237,6 +263,18 @@ export function commit<T>(
     if (first) throw new RuleViolation(first, broken)
 
     db.run('UPDATE _aina_meta SET clock = ? WHERE id = 1', [rev])
+    for (const t of touched.values()) {
+      if (!t.written) continue
+      if (select(db, t.table, t.keyCells)) {
+        db.run('DELETE FROM _aina_tombstones WHERE tbl = ? AND row_key = ?', [t.table.name, t.key])
+      } else {
+        db.run('INSERT OR REPLACE INTO _aina_tombstones (tbl, row_key, rev) VALUES (?, ?, ?)', [
+          t.table.name,
+          t.key,
+          rev,
+        ])
+      }
+    }
     for (const t of touched.values()) {
       if (!t.written || !t.table.searchOf) continue
       const after = select(db, t.table, t.keyCells)

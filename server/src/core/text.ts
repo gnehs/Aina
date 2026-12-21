@@ -40,6 +40,7 @@ export const text = {
     generic: '值不正確',
     titleBlank: '標題不能是空白',
     basis: '請帶上讀取時拿到的 basis（數字）',
+    basisFromFuture: (clock: number) => `basis 比專案目前的版本 ${clock} 還新，請帶讀取時拿到的 basis`,
   },
   actions: {
     createProject: '建立一個新專案。人建立的直接是使用中；有建立權限的 Agent 建立的是草稿，擁有者是 Agent 的主人。',

@@ -76,6 +76,23 @@ describe('contract, for every registered action', () => {
         w.close()
       })
 
+      if (def.scope === 'project' && def.effect === 'write') {
+        test('its wire schema requires basis', () => {
+          const { basis: _, ...rest } = def.example as Record<string, unknown>
+          const r = wireSchema(def).safeParse({ ...rest, reason: '契約測試' })
+          expect(r.success ? [] : r.error.issues.map((i) => i.path.join('.'))).toContain('basis')
+        })
+
+        test('a basis newer than the project clock is invalid', async () => {
+          const w = createWorld()
+          const ann = w.user('小安')
+          const project = await w.createProject(ann)
+          const r = await w.invoke(ann.session, def.name, { ...liveInput(def, project), basis: 1e12 })
+          expect(r).toMatchObject({ ok: false, error: { code: 'invalid', issues: [{ path: 'basis' }] } })
+          w.close()
+        })
+      }
+
       if (def.scope === 'project') {
         test('no access and no such project answer with the same bytes', async () => {
           const w = createWorld()

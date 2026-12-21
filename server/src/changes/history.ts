@@ -200,7 +200,7 @@ export function undo(
   }
 
   try {
-    return commit(h, { ...meta, undoes: undone }, null, (_tx, raw) => {
+    return commit(h, { ...meta, undoes: undone }, 'unchecked', (_tx, raw) => {
       const conflicts: UndoConflict[] = []
       for (const p of plans.values()) {
         const choice = choiceOf(p)

@@ -136,6 +136,8 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date }
       db.tx(() => {
         db.run('UPDATE _aina_meta SET clock = ?, floor = ? WHERE id = 1', [newClock, newClock])
         db.run('DELETE FROM _aina_outbox')
+        // The new floor is above every version anyone read before the rewind, deletion versions included.
+        db.run('DELETE FROM _aina_tombstones')
       })
       db.checkpoint()
     } finally {

@@ -133,7 +133,7 @@ export function createWorld(dir: string = tempDir('aina-world')) {
       const h = aina.gate.open(owner.session, projectId, { mode: 'write', role: 'use' })
       if (!h.ok) throw new Error(`hide: ${h.error.code}`)
       const meta = writeMetaFor(aina.aina, owner.session, 'test.hide', {})
-      commit(h.value, meta, null, (tx) => tx.put(nodesTable, { ...tx.node(nodeId as NodeId), agent_hidden: 1 }))
+      commit(h.value, meta, 'unchecked', (tx) => tx.put(nodesTable, { ...tx.node(nodeId as NodeId), agent_hidden: 1 }))
     },
     unknownProjectId: () => newId.project(),
     unknownNodeId: () => newId.node(),

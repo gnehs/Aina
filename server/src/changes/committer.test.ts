@@ -53,7 +53,7 @@ async function setup() {
   const a = newId.node()
   const b = newId.node()
   const h = writeHandle(w, ann.session, project)
-  const created = commit(h, meta('seed'), null, (tx) => {
+  const created = commit(h, meta('seed'), 'unchecked', (tx) => {
     tx.put(nodesTable, node(a, '行程'))
     tx.put(nodesTable, node(b, '預算', { pos: 'n' }))
   })
@@ -154,7 +154,9 @@ test('an agent cannot write rows of a node it is not allowed to see', async () =
   const agent = w.agent(ann, 'Rakazo', { grants: [{ project, role: 'use' }] })
   const h = writeHandle(w, w.agentSession(agent), project)
   expect(() =>
-    commit(h, meta('rename'), null, (tx) => tx.put(nodesTable, node(hidden, '偷改', { agent_hidden: 1, pos: 'z' }))),
+    commit(h, meta('rename'), 'unchecked', (tx) =>
+      tx.put(nodesTable, node(hidden, '偷改', { agent_hidden: 1, pos: 'z' })),
+    ),
   ).toThrow('not_found')
   expect(() => h.view().node(hidden)).toThrow('not_found')
 })
@@ -206,9 +208,9 @@ test('every write path is held to the table rules: a raw delete of a node with c
   const child = newId.node()
   const h = writeHandle(w, ann.session, project)
   commit(h, meta('seed'), basis, (tx) => tx.put(nodesTable, node(child, '子節點', { parent_id: a })))
-  expect(() => commit(h, meta('raw delete'), null, (tx) => tx.del(nodesTable, { id: a }))).toThrow('not_allowed')
+  expect(() => commit(h, meta('raw delete'), 'unchecked', (tx) => tx.del(nodesTable, { id: a }))).toThrow('not_allowed')
   expect(() =>
-    commit(h, meta('orphan'), null, (tx) => tx.put(nodesTable, { ...tx.node(b), parent_id: newId.node() })),
+    commit(h, meta('orphan'), 'unchecked', (tx) => tx.put(nodesTable, { ...tx.node(b), parent_id: newId.node() })),
   ).toThrow('not_allowed')
   expect(h.view().node(a).title).toBe('行程')
 })
@@ -239,4 +241,28 @@ test('a conflict never describes a row the writer may not see: depending on a hi
   }
   expect((error as Abort).error.code).toBe('not_found')
   expect(JSON.stringify((error as Abort).error)).not.toContain('薪資')
+})
+
+test('a deleted row keeps the version it was deleted at, so writing it back from an older read is a conflict', async () => {
+  const { w, ann, project, a, basis } = await setup()
+  const h = writeHandle(w, ann.session, project)
+  const row = h.view().node(a)
+  commit(h, meta('undo create'), basis, (tx) => tx.del(nodesTable, { id: a }))
+  expect(() => commit(h, meta('stale write'), basis, (tx) => tx.put(nodesTable, { ...row, title: '舊的' }))).toThrow(
+    'conflict',
+  )
+  const fresh = h.view().basis()
+  expect(commit(h, meta('fresh write'), fresh, (tx) => tx.put(nodesTable, row)).receipt?.rows).toEqual([
+    { table: '_aina_nodes', key: [a], op: 'insert' },
+  ])
+})
+
+test('a basis newer than the clock is invalid instead of never conflicting', async () => {
+  const { w, ann, project, a } = await setup()
+  const h = writeHandle(w, ann.session, project)
+  expect(() =>
+    commit(h, meta('rename'), Number.MAX_SAFE_INTEGER as Rev, (tx) =>
+      tx.put(nodesTable, { ...tx.node(a), title: 'x' }),
+    ),
+  ).toThrow('invalid')
 })
