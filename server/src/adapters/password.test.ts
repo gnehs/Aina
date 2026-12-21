@@ -1,7 +1,9 @@
 import { afterEach, expect, test } from 'bun:test'
 import { issueLink } from '../auth/logins'
 import { hashPassword } from '../auth/passwords'
+import type { Session } from '../core/actor'
 import type { UserId } from '../core/ids'
+import { createAuthenticator } from '../testing/authenticator'
 import { browser, site } from '../testing/browser'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld, type World } from '../testing/world'
@@ -9,6 +11,16 @@ import { createWorld, type World } from '../testing/world'
 afterEach(cleanupTempDirs)
 
 const password = '一二三四五六七八九十'
+
+type Options = { challenge: string; rp: { id: string }; user: { id: string } }
+
+/** Gives the account a passkey, made in the test authenticator. */
+async function withPasskey(w: World, session: Session) {
+  const key = createAuthenticator('http://localhost:3000')
+  await w.ok(session, 'account.add_passkey', {
+    credential: await key.create(await w.ok<Options>(session, 'account.passkey_options', {})),
+  })
+}
 
 async function withPassword(w: World, userId: UserId, pw = password) {
   w.aina.aina.setPasswordHash(userId, await hashPassword(pw))
@@ -126,6 +138,8 @@ test('when an admin turns password login off, passwords stop working and one-tim
   const root = w.user('管理員', { admin: true, username: 'root' })
   const ann = w.user('小安', { username: 'ann' })
   await withPassword(w, ann.id)
+  await withPasskey(w, root.session)
+  await withPasskey(w, ann.session)
   await w.ok(root.session, 'admin.update_settings', { passwordLogin: false })
   expect(await (await browser(w).open('/auth/methods')).json()).toEqual({ password: false, passkey: true })
   const refused = await login(browser(w), 'ann', password)
@@ -167,5 +181,58 @@ test('a password works however the keyboard encoded it: composed, decomposed, fu
     expect((await login(browser(w), 'ann', typed)).status).toBe(200)
   }
   expect((await login(browser(w), 'ann', 'Cafe密碼ABC123')).status).toBe(401)
+  w.close()
+})
+
+test('password login cannot be turned off where it would lock someone out', async () => {
+  const lan = createWorld(undefined, { origins: ['http://192.168.1.20:3000'] })
+  const lanRoot = lan.user('管理員', { admin: true })
+  expect(await lan.invoke(lanRoot.session, 'admin.update_settings', { passwordLogin: false })).toMatchObject({
+    ok: false,
+    error: { code: 'not_allowed', message: expect.stringContaining('HTTPS') },
+  })
+  lan.close()
+
+  const w = createWorld()
+  const root = w.user('管理員', { admin: true })
+  const ann = w.user('小安')
+  const off = w.user('停用的人')
+  w.aina.aina.disableUser(off.id)
+  await withPasskey(w, root.session)
+  const refused = await w.invoke(root.session, 'admin.update_settings', { passwordLogin: false })
+  expect(refused).toMatchObject({ ok: false, error: { code: 'not_allowed', message: expect.stringContaining('小安') } })
+  expect(JSON.stringify(refused)).not.toContain('停用的人')
+  expect(w.aina.aina.setting('password_login')).toBe('on')
+  await withPasskey(w, ann.session)
+  expect(await w.invoke(root.session, 'admin.update_settings', { passwordLogin: false })).toMatchObject({ ok: true })
+  w.close()
+})
+
+test('with password login off, invites and reset links offer only a passkey and refuse a password', async () => {
+  const w = createWorld()
+  const root = w.user('管理員', { admin: true, username: 'root' })
+  const ann = w.user('小安', { username: 'ann' })
+  await withPasskey(w, root.session)
+  await withPasskey(w, ann.session)
+  await w.ok(root.session, 'admin.update_settings', { passwordLogin: false })
+  const invite = (await w.ok<{ path: string }>(root.session, 'admin.create_invite', { username: null, isAdmin: false }))
+    .path
+  const reset = (await w.ok<{ path: string }>(root.session, 'admin.create_reset_link', { userId: ann.id })).path
+  for (const path of [invite, reset]) {
+    const html = await (await browser(w).open(path)).text()
+    expect(html).not.toContain('name="password"')
+    expect(html).toContain('id="passkey-button"')
+  }
+  const b = browser(w)
+  const viaInvite = await b.submit(invite, { username: 'bob', displayName: '阿寶', timezone: 'UTC', password })
+  expect(viaInvite.status).toBe(403)
+  expect(w.aina.aina.userByUsername('bob')).toBeNull()
+  const viaReset = await b.submit(reset, { password })
+  expect(viaReset.status).toBe(403)
+  expect(b.cookie).toBeNull()
+  expect(w.aina.aina.passwordHash(ann.id)).toBeNull()
+  // Both links are still unused.
+  expect((await browser(w).open(invite)).status).toBe(200)
+  expect((await browser(w).open(reset)).status).toBe(200)
   w.close()
 })

@@ -541,9 +541,20 @@ export function createServices(deps: ServiceDeps) {
       return { passwordLogin: aina.setting('password_login') === 'on' }
     },
 
+    /**
+     * Turning password login off must not lock anyone out: it needs an address passkeys work on, and
+     * every enabled account to have a passkey already.
+     */
     updateSettings(session: Session, input: { passwordLogin: boolean }) {
       adminOf(session)
-      aina.setSetting('password_login', input.passwordLogin ? 'on' : 'off')
+      aina.transaction(() => {
+        if (!input.passwordLogin) {
+          if (!credentials.passkeys) fail.notAllowed(text.rules.passwordOffNeedsPasskeys)
+          const without = aina.users().filter((u) => !u.disabled && aina.passkeysOf(u.id).length === 0)
+          if (without.length) fail.notAllowed(text.rules.passwordOffWithoutPasskey(without.map((u) => u.name)))
+        }
+        aina.setSetting('password_login', input.passwordLogin ? 'on' : 'off')
+      })
       return admin.settings(session)
     },
   }

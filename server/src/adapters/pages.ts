@@ -168,17 +168,26 @@ export function loginConfirmPage(action: string, displayName: string): string {
   )
 }
 
-const passkeyChoice = (label: string, passkey: boolean, fields: readonly string[]) =>
-  passkey
-    ? `<div class="divider">${esc(text.auth.or)}</div>
+/** Which ways the invite and reset pages offer: passkeys need HTTPS or localhost, passwords need the site setting. */
+export type Ways = { readonly password: boolean; readonly passkey: boolean }
+
+const passwordChoice = (label: string, ways: Ways, issues: readonly Issue[]) =>
+  ways.password
+    ? `<div class="choice">${newPasswordField(issues)}
+<button class="button primary" type="submit">${esc(label)}</button></div>`
+    : ''
+
+const passkeyChoice = (label: string, ways: Ways, fields: readonly string[]) =>
+  ways.passkey
+    ? `${ways.password ? `<div class="divider">${esc(text.auth.or)}</div>` : ''}
 <div class="choice" id="passkey-choice"><button class="button" type="button" id="passkey-button" data-fields="${esc(fields.join(' '))}">${esc(label)}</button></div>
 <p class="notice warn" id="passkey-note" hidden>${esc(text.auth.passkeyHttpNote)}</p>`
-    : `<p class="notice warn" id="passkey-note">${esc(text.auth.passkeyHttpNote)}</p>`
+    : `<p class="notice warn" id="passkey-note">${esc(ways.password ? text.auth.passkeyHttpNote : text.auth.noWayIn)}</p>`
 
 export function invitePage(
   action: string,
   invite: { readonly username: string | null; readonly isAdmin: boolean },
-  passkey: boolean,
+  ways: Ways,
   values: { username?: string; displayName?: string } = {},
   issues: readonly Issue[] = [],
   failure: string | null = null,
@@ -192,9 +201,8 @@ ${invite.isAdmin ? `<p class="notice">${esc(text.auth.inviteAdmin)}</p>` : ''}
 ${usernameField(invite.username ?? values.username ?? '', issues, invite.username !== null)}
 ${displayNameField(values.displayName ?? '', issues)}
 <input type="hidden" name="timezone">
-<div class="choice">${newPasswordField(issues)}
-<button class="button primary" type="submit">${esc(text.auth.createWithPassword)}</button></div>
-${passkeyChoice(text.auth.createWithPasskey, passkey, ['username', 'displayName'])}
+${passwordChoice(text.auth.createWithPassword, ways, issues)}
+${passkeyChoice(text.auth.createWithPasskey, ways, ['username', 'displayName'])}
 <p class="notice${failure ? ' error' : ''}" id="status" role="status">${failure ? esc(failure) : ''}</p>
 </form>
 <p class="notice">${esc(text.auth.hostNotice)}</p>`,
@@ -205,8 +213,9 @@ ${passkeyChoice(text.auth.createWithPasskey, passkey, ['username', 'displayName'
 export function resetPage(
   action: string,
   account: { readonly username: string | null; readonly displayName: string },
-  passkey: boolean,
+  ways: Ways,
   issues: readonly Issue[] = [],
+  failure: string | null = null,
 ): string {
   return page(
     text.auth.resetTitle,
@@ -214,11 +223,10 @@ export function resetPage(
 <p class="login-lead">${esc(text.auth.resetIntro(account.displayName))}</p>
 <form class="form" method="post" action="${esc(action)}" id="account-form">
 <input type="text" name="username" autocomplete="username" value="${esc(account.username ?? '')}" hidden readonly>
-<div class="choice">${newPasswordField(issues)}
-<button class="button primary" type="submit">${esc(text.auth.resetWithPassword)}</button></div>
-${passkeyChoice(text.auth.resetWithPasskey, passkey, [])}
-<p class="notice" id="status" role="status"></p>
+${passwordChoice(text.auth.resetWithPassword, ways, issues)}
+${passkeyChoice(text.auth.resetWithPasskey, ways, [])}
+<p class="notice${failure ? ' error' : ''}" id="status" role="status">${failure ? esc(failure) : ''}</p>
 </form>`,
-    passkey,
+    ways.passkey,
   )
 }
