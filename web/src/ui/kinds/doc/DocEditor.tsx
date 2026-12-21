@@ -1,0 +1,269 @@
+import '@blocknote/mantine/style.css'
+import { filterSuggestionItems } from '@blocknote/core/extensions'
+import { zhTW } from '@blocknote/core/locales'
+import { BlockNoteView, type Theme } from '@blocknote/mantine'
+import {
+  BasicTextStyleButton,
+  BlockTypeSelect,
+  CreateLinkButton,
+  FileCaptionButton,
+  FileReplaceButton,
+  FormattingToolbar,
+  FormattingToolbarController,
+  getDefaultReactSlashMenuItems,
+  NestBlockButton,
+  SuggestionMenuController,
+  UnnestBlockButton,
+  useCreateBlockNote,
+} from '@blocknote/react'
+import { MantineProvider } from '@mantine/core'
+import { type KeyboardEvent, useEffect, useMemo, useRef } from 'react'
+import { workspace } from '../../../state/workspace'
+import { text } from '../../../text'
+import { type Block, coerce, isList, normalize, stable } from './blocks'
+import { placeholders } from './placeholder'
+import { docSchema, type DocEditor as Editor } from './schema'
+import type { DocSession, Surface } from './session'
+
+const t = text.doc.editor
+
+const groupOf = (key: string) =>
+  key.startsWith('heading')
+    ? t.groups.headings
+    : key === 'image'
+      ? t.groups.media
+      : key === 'emoji'
+        ? t.groups.other
+        : t.groups.basic
+const GROUP_ORDER: readonly string[] = [t.groups.headings, t.groups.basic, t.groups.media, t.groups.other]
+
+const placeholderText = { heading: t.heading, bulletListItem: t.list, numberedListItem: t.list, checkListItem: t.list }
+
+const dictionary = {
+  ...zhTW,
+  placeholders: { ...zhTW.placeholders, default: t.placeholder, ...placeholderText },
+  slash_menu: Object.fromEntries(
+    Object.entries(zhTW.slash_menu).map(([key, item]) => [
+      key,
+      { ...item, title: t.items[key] ?? item.title, group: groupOf(key) },
+    ]),
+  ) as typeof zhTW.slash_menu,
+}
+
+/** Aina's own colour tokens, which already switch between light and dark. */
+const theme: Theme = {
+  textColor: {
+    primary: 'var(--ink)',
+    menu: 'var(--ink)',
+    muted: 'var(--ink-muted)',
+    placeholder: 'var(--ink-subtle)',
+  },
+  backgroundColor: {
+    editor: 'var(--paper)',
+    menu: 'var(--paper-raised)',
+    hovered: 'var(--hover-main)',
+    selected: 'var(--accent-soft)',
+  },
+  border: { color: 'var(--line)', colorStrong: 'var(--line-strong)' },
+  focusRing: { color: 'var(--focus)' },
+  accent: { color: 'var(--accent)' },
+  fontFamily: { default: 'var(--font)' },
+  radius: { small: 'var(--radius-s)', medium: 'var(--radius-m)', large: 'var(--radius-l)' },
+  shadow: { default: 'var(--shadow-pop)' },
+}
+
+/** The top-level block that holds `id`. */
+function topOf(editor: Editor, id: string): string {
+  let cur = editor.getBlock(id)
+  for (let parent = cur && editor.getParentBlock(cur); parent; parent = editor.getParentBlock(parent)) cur = parent
+  return cur?.id ?? id
+}
+
+type EditorBlock = Parameters<Editor['insertBlocks']>[0][number]
+
+/**
+ * Blocks arrive as JSON the server checked against the same shapes this schema holds; this is where
+ * they are taken as the editor's own type.
+ */
+function isEditorBlock(b: unknown): b is EditorBlock {
+  return !!b && typeof b === 'object' && 'type' in b && typeof b.type === 'string' && b.type in docSchema.blockSpecs
+}
+const editorBlocks = (bs: readonly Block[]): EditorBlock[] => bs.flatMap((b: unknown) => (isEditorBlock(b) ? [b] : []))
+
+/**
+ * Makes the editor's document equal `next`, replacing only blocks whose content differs and moving or
+ * inserting only those out of place, so the block the person is typing in is left alone.
+ */
+function writeTo(editor: Editor, next: readonly Block[]) {
+  editor.transact(() => {
+    const keep = new Set(next.map((b) => b.id))
+    const gone = editor.document.filter((b) => !keep.has(b.id))
+    if (next.length === 0 || gone.length === editor.document.length) {
+      editor.replaceBlocks(editor.document, next.length ? editorBlocks(next) : [{ type: 'paragraph' }])
+      return
+    }
+    if (gone.length) editor.removeBlocks(gone)
+    const current = new Map(editor.document.map((b) => [b.id, stable(normalize(b))]))
+    for (const b of next) {
+      const had = current.get(b.id)
+      if (had !== undefined && had !== stable(b)) editor.replaceBlocks([b.id], editorBlocks([b]))
+    }
+    let order = editor.document.map((b) => b.id)
+    for (const [i, b] of next.entries()) {
+      const prev = next[i - 1]?.id
+      const at = order.indexOf(b.id)
+      const want = prev ? order.indexOf(prev) + 1 : 0
+      if (at === want) continue
+      if (at >= 0) editor.removeBlocks([b.id])
+      const first = editor.document[0]
+      if (prev) editor.insertBlocks(editorBlocks([b]), prev, 'after')
+      else if (first) editor.insertBlocks(editorBlocks([b]), first.id, 'before')
+      order = editor.document.map((x) => x.id)
+    }
+  })
+}
+
+/** Blocks a list item may hold besides further list items (decision 15-1). */
+const NESTABLE = new Set(['paragraph', 'codeBlock'])
+
+export function DocEditor({
+  session,
+  editable,
+  onEditor,
+}: {
+  session: DocSession
+  editable: boolean
+  onEditor: (editor: Editor | null) => void
+}) {
+  const initial = useMemo(() => session.document(), [session])
+  const editor = useCreateBlockNote(
+    {
+      schema: docSchema,
+      dictionary,
+      tables: { headers: true },
+      // Both of these write inline <style> elements, which the CSP blocks; doc.css and placeholder.ts
+      // carry the same rules instead.
+      disableExtensions: ['placeholder'],
+      extensions: [placeholders(placeholderText, t.placeholder)],
+      _tiptapOptions: { injectCSS: false },
+      ...(initial.length ? { initialContent: editorBlocks(initial) } : {}),
+    },
+    [session],
+  )
+  const composing = useRef(false)
+  const applying = useRef(false)
+
+  useEffect(() => {
+    const apply = (next: readonly Block[]) => {
+      applying.current = true
+      try {
+        writeTo(editor, next)
+      } finally {
+        applying.current = false
+      }
+    }
+    const surface: Surface = {
+      read: () => {
+        const doc = editor.document.map(normalize)
+        const fixed = coerce(doc)
+        if (fixed !== doc) apply(fixed)
+        return [...fixed]
+      },
+      busy: () => (editor.isFocused() ? topOf(editor, editor.getTextCursorPosition().block.id) : null),
+      composing: () => composing.current || !!editor.prosemirrorView?.composing,
+      write: apply,
+    }
+    session.attach(surface)
+    onEditor(editor)
+    return () => {
+      onEditor(null)
+      session.detach()
+    }
+  }, [editor, session, onEditor])
+
+  /** Tab nests only under a list item: Markdown has no indented paragraph, heading or table. */
+  const onKeyDownCapture = (e: KeyboardEvent) => {
+    if (e.key !== 'Tab' || e.shiftKey) return
+    const { block, prevBlock } = editor.getTextCursorPosition()
+    if (block.type === 'table' || block.type === 'codeBlock') return
+    const ok = !!prevBlock && isList(prevBlock) && (isList(block) || NESTABLE.has(block.type))
+    if (!ok) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+  }
+
+  return (
+    <div
+      className="doc-editor"
+      onKeyDownCapture={onKeyDownCapture}
+      onCompositionStartCapture={() => {
+        composing.current = true
+      }}
+      onCompositionEndCapture={() => {
+        composing.current = false
+        session.changed()
+      }}
+    >
+      {/* Without CSS variables or global classes Mantine writes no <style> elements (CSP). */}
+      <MantineProvider withCssVariables={false} withGlobalClasses={false} getRootElement={() => undefined}>
+        <BlockNoteView
+          editor={editor}
+          editable={editable}
+          theme={{ light: theme, dark: theme }}
+          formattingToolbar={false}
+          slashMenu={false}
+          onChange={() => {
+            if (!applying.current && !composing.current) session.changed()
+          }}
+          onSelectionChange={() => session.cursorMoved()}
+        >
+          <FormattingToolbarController
+            formattingToolbar={() => (
+              <FormattingToolbar>
+                <BlockTypeSelect key="type" />
+                <FileCaptionButton key="caption" />
+                <FileReplaceButton key="replace" />
+                <BasicTextStyleButton basicTextStyle="bold" key="bold" />
+                <BasicTextStyleButton basicTextStyle="italic" key="italic" />
+                <BasicTextStyleButton basicTextStyle="strike" key="strike" />
+                <BasicTextStyleButton basicTextStyle="code" key="code" />
+                <NestBlockButton key="nest" />
+                <UnnestBlockButton key="unnest" />
+                <CreateLinkButton key="link" />
+              </FormattingToolbar>
+            )}
+          />
+          <SuggestionMenuController
+            triggerCharacter="/"
+            getItems={async (query) =>
+              filterSuggestionItems(
+                getDefaultReactSlashMenuItems(editor)
+                  .map((item, i) => ({ item, i }))
+                  .sort(
+                    (a, b) =>
+                      GROUP_ORDER.indexOf(a.item.group ?? '') - GROUP_ORDER.indexOf(b.item.group ?? '') || a.i - b.i,
+                  )
+                  .map(({ item }) => item),
+                query,
+              )
+            }
+          />
+        </BlockNoteView>
+      </MantineProvider>
+    </div>
+  )
+}
+
+/** Scrolls to a block from a search hit, puts the cursor at its start and marks it for a moment. */
+export function jumpToBlock(editor: Editor, root: HTMLElement, blockId: string): boolean {
+  const el = root.querySelector(`.bn-block-outer[data-id="${CSS.escape(blockId)}"]`)
+  if (!el || !editor.getBlock(blockId)) return false
+  el.scrollIntoView({ block: 'center' })
+  editor.setTextCursorPosition(blockId, 'start')
+  editor.focus()
+  el.classList.add('doc-jumped')
+  setTimeout(() => el.classList.remove('doc-jumped'), 2400)
+  workspace.clearJump()
+  return true
+}
