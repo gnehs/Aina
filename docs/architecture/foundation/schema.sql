@@ -1,0 +1,188 @@
+-- Aina 底座的資料表。真正的來源是 server/src/migrations/ 底下的 migration，
+-- 這份是它們依序串起來的樣子，由 `bun run schema:doc` 產生，schema-doc.test.ts 檢查兩者一致。
+-- 文件、試算表、資料庫、檔案庫的表見 kinds-contract.md。
+
+-- ===================================================================
+-- aina.db：帳號、Agent、token、專案清單、授權。只有 aina 程序打開。
+-- ===================================================================
+
+-- 每個 .db 檔都有：每套 migration 套到哪裡、套用時的檔案雜湊。
+CREATE TABLE _aina_migrations (
+  set_name   TEXT NOT NULL,
+  version    INTEGER NOT NULL,
+  name       TEXT NOT NULL,
+  sha256     TEXT NOT NULL,
+  applied_at TEXT NOT NULL,
+  PRIMARY KEY (set_name, version)
+);
+
+CREATE TABLE users (
+  id               TEXT PRIMARY KEY,             -- usr_<ulid>
+  name             TEXT NOT NULL,
+  is_admin         INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1)),  -- decide() 從不讀這欄
+  notes_project_id TEXT NOT NULL UNIQUE,         -- 每個帳號建立時就有一個筆記區
+  disabled_at      TEXT,
+  created_at       TEXT NOT NULL
+);
+
+CREATE TABLE agents (
+  id                  TEXT PRIMARY KEY,          -- agt_<ulid>
+  owner_id            TEXT NOT NULL REFERENCES users(id),
+  name                TEXT NOT NULL,
+  can_create_projects INTEGER NOT NULL DEFAULT 0 CHECK (can_create_projects IN (0, 1)),
+  revoked_at          TEXT,
+  created_at          TEXT NOT NULL
+);
+
+CREATE TABLE tokens (
+  id         TEXT PRIMARY KEY,                   -- tok_<ulid>
+  agent_id   TEXT NOT NULL REFERENCES agents(id),
+  hash       TEXT NOT NULL UNIQUE,               -- sha256(token)，原文不存
+  name       TEXT,
+  expires_at TEXT,
+  revoked_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE token_projects (                    -- 沒有列 = 不限定專案
+  token_id   TEXT NOT NULL REFERENCES tokens(id),
+  project_id TEXT NOT NULL,
+  PRIMARY KEY (token_id, project_id)
+);
+
+CREATE TABLE projects (
+  id               TEXT PRIMARY KEY,             -- prj_<ulid>；資料夾 data/projects/<id>
+  name             TEXT NOT NULL,
+  owner_id         TEXT NOT NULL REFERENCES users(id),
+  flavor           TEXT NOT NULL CHECK (flavor IN ('normal', 'notes')),
+  lifecycle        TEXT NOT NULL CHECK (lifecycle IN ('draft', 'active', 'retired')),
+  created_by_agent TEXT REFERENCES agents(id),
+  retired_at       TEXT,
+  created_at       TEXT NOT NULL,
+  CHECK (flavor = 'normal' OR lifecycle = 'active')
+);
+CREATE INDEX projects_owner ON projects(owner_id);
+
+CREATE TABLE grants (                            -- 擁有者不需要列，由 projects.owner_id 推出
+  subject_kind TEXT NOT NULL CHECK (subject_kind IN ('user', 'agent')),
+  subject_id   TEXT NOT NULL,
+  project_id   TEXT NOT NULL REFERENCES projects(id),
+  role         TEXT NOT NULL CHECK (role IN ('view', 'use', 'develop')),
+  granted_by   TEXT NOT NULL,
+  created_at   TEXT NOT NULL,
+  PRIMARY KEY (subject_kind, subject_id, project_id)
+);
+CREATE INDEX grants_project ON grants(project_id);
+
+-- 改 aina.db 的平台動作（建立、退休、復職）在同一個交易寫這裡，再搬到該專案的 log.db。
+CREATE TABLE event_outbox (
+  id         TEXT PRIMARY KEY,                   -- chg_<ulid>，也是 log.db changes 的主鍵
+  project_id TEXT NOT NULL,
+  body       TEXT NOT NULL                       -- JSON LogEvent
+);
+
+-- ===================================================================
+-- projects/<id>/data.db：內容。跟著倒回。平台的表以 _aina_ 開頭。
+-- ===================================================================
+
+-- _aina_migrations 同上。
+
+CREATE TABLE _aina_meta (                        -- 單列
+  id         INTEGER PRIMARY KEY CHECK (id = 1),
+  project_id TEXT NOT NULL,
+  clock      INTEGER NOT NULL,                   -- 專案時鐘，只往前
+  floor      INTEGER NOT NULL DEFAULT 0          -- 倒回時設定；有效版本 = max(_rev, floor)
+);
+
+-- 受追蹤的表：每一列有 _rev，只有 committer 寫。
+CREATE TABLE _aina_nodes (
+  id           TEXT PRIMARY KEY,                 -- nd_<ulid>
+  parent_id    TEXT,                             -- NULL = 專案最頂層
+  kind         TEXT NOT NULL,                    -- 值域由 kinds/registry.ts 決定，SQL 不放 CHECK
+  title        TEXT NOT NULL,
+  icon         TEXT,
+  pos          TEXT NOT NULL,                    -- 分數索引，同一層依字串排序
+  agent_hidden INTEGER NOT NULL DEFAULT 0 CHECK (agent_hidden IN (0, 1)),
+  deleted_at   TEXT,                             -- 軟刪除；子孫跟著看不到，復原時一起回來
+  _rev         INTEGER NOT NULL
+);
+CREATE INDEX _aina_nodes_parent ON _aina_nodes(parent_id, pos);
+
+-- 暫存紀錄表：和內容同一個交易寫入，提交後搬到 log.db 再刪除。
+CREATE TABLE _aina_outbox (
+  change_id TEXT PRIMARY KEY,
+  rev       INTEGER NOT NULL,
+  body      TEXT NOT NULL                        -- JSON Change
+);
+
+-- 全文索引：每個有 search 的受追蹤列一筆，內容先在 JS 切成雙字。
+CREATE VIRTUAL TABLE _aina_fts USING fts5(
+  body,
+  tbl UNINDEXED,
+  row_key UNINDEXED,
+  node_id UNINDEXED,
+  tokenize = 'unicode61'
+);
+
+-- ===================================================================
+-- projects/<id>/log.db：修改紀錄和還原點清單。不跟著倒回，只新增。
+-- ===================================================================
+
+-- _aina_migrations 同上。
+
+CREATE TABLE changes (
+  id              TEXT PRIMARY KEY,              -- 修改編號，搬移時的冪等鍵
+  kind            TEXT NOT NULL CHECK (kind IN ('content', 'event')),
+  rev             INTEGER NOT NULL,              -- 內容修改的時鐘值；事件取發生時的時鐘
+  at              TEXT NOT NULL,
+  actor           TEXT NOT NULL,                 -- JSON ActorSnapshot：名字當下凍結
+  actor_key       TEXT NOT NULL,                 -- 'user:usr_…' / 'agent:agt_…'，篩選用
+  via             TEXT NOT NULL,                 -- JSON Via，例如 {"kind":"app","appId":"…"}
+  action          TEXT NOT NULL,                 -- 'tree.rename_node'
+  reason          TEXT,
+  reason_is_claim INTEGER NOT NULL CHECK (reason_is_claim IN (0, 1)),  -- Agent 自己說的
+  model           TEXT,                          -- Agent 自稱的模型
+  task_id         TEXT,
+  group_id        TEXT NOT NULL,                 -- task_id，或同一個身分 10 分鐘內的連續動作
+  undoes          TEXT,                          -- JSON 修改編號陣列
+  detail          TEXT                           -- 事件的內容，JSON
+);
+CREATE INDEX changes_rev ON changes(rev);
+CREATE INDEX changes_group ON changes(group_id);
+CREATE INDEX changes_actor ON changes(actor_key, at);
+
+CREATE TABLE change_rows (                       -- 每一列的前後內容（不含 _rev）
+  change_id TEXT NOT NULL REFERENCES changes(id),
+  seq       INTEGER NOT NULL,
+  tbl       TEXT NOT NULL,
+  row_key   TEXT NOT NULL,                       -- 主鍵值的 JSON 陣列
+  node_id   TEXT,
+  rev       INTEGER NOT NULL,
+  before    TEXT,                                -- NULL = 新增
+  after     TEXT,                                -- NULL = 刪除
+  PRIMARY KEY (change_id, seq)
+);
+CREATE INDEX change_rows_key ON change_rows(tbl, row_key, rev);
+CREATE INDEX change_rows_node ON change_rows(node_id, rev);
+
+CREATE TABLE restore_points (                    -- 時間軸，存在 data.db 之外
+  id         TEXT PRIMARY KEY,                   -- rp_<ulid>
+  at         TEXT NOT NULL,
+  clock      INTEGER NOT NULL,                   -- 建立時 data.db 的時鐘
+  kind       TEXT NOT NULL CHECK (kind IN ('manual', 'auto')),
+  cause      TEXT NOT NULL,                      -- manual / hourly / before_rewind / before_retire / …
+  name       TEXT,
+  by         TEXT NOT NULL,                      -- JSON ActorSnapshot
+  sha256     TEXT NOT NULL,                      -- 快照檔的雜湊
+  deleted_at TEXT
+);
+
+CREATE TABLE restore_journal (                   -- 換檔的 journal，啟動時用雜湊對帳
+  op_id           TEXT PRIMARY KEY,
+  target_point    TEXT NOT NULL,
+  before_point    TEXT NOT NULL,                 -- 倒回前自動建立的還原點，反悔就倒回它
+  expected_sha256 TEXT NOT NULL,                 -- 準備好的新 data.db 的雜湊
+  new_clock       INTEGER NOT NULL,
+  state           TEXT NOT NULL CHECK (state IN ('prepared', 'done', 'aborted')),
+  at              TEXT NOT NULL
+);
