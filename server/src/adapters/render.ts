@@ -1,9 +1,9 @@
 import type { ActionError, Outcome } from '../core/errors'
 
 /** HTTP status for each outcome. not_found and "no access" are the same object, so the same bytes. */
-export function statusOf(outcome: Outcome<unknown>): 200 | 403 | 404 | 409 | 422 {
+export function statusOf(outcome: Outcome<unknown>): 200 | 403 | 404 | 409 | 422 | 500 {
   if (outcome.ok) return 200
-  const byCode: Record<ActionError['code'], 403 | 404 | 409 | 422> = {
+  const byCode: Record<ActionError['code'], 403 | 404 | 409 | 422 | 500> = {
     not_found: 404,
     forbidden: 403,
     read_only: 409,
@@ -11,6 +11,7 @@ export function statusOf(outcome: Outcome<unknown>): 200 | 403 | 404 | 409 | 422
     invalid: 422,
     conflict: 409,
     undo_conflict: 409,
+    internal: 500,
   }
   return byCode[outcome.error.code]
 }

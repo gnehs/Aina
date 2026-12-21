@@ -43,6 +43,8 @@ export type ActionError =
     }
   | { readonly code: 'conflict'; readonly message: string; readonly basis: Rev; readonly rows: readonly ConflictRow[] }
   | { readonly code: 'undo_conflict'; readonly message: string; readonly conflicts: readonly UndoConflict[] }
+  /** Anything unexpected. The details go to the server log, never to the caller. */
+  | { readonly code: 'internal'; readonly message: string }
 
 /** Returned with every write so the caller can check what actually changed (spec §12). */
 export type ChangeReceipt = {
@@ -81,6 +83,7 @@ export class RuleViolation extends Abort {
 }
 
 export const notFound: ActionError = Object.freeze({ code: 'not_found', message: text.errors.notFound })
+export const internalError: ActionError = Object.freeze({ code: 'internal', message: text.errors.internal })
 
 export const fail = {
   notFound: (): never => {

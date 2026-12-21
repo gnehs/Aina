@@ -1,6 +1,6 @@
 import { commit } from '../changes/committer'
 import type { Session } from '../core/actor'
-import { Abort, invalid, notFound, type Outcome } from '../core/errors'
+import { Abort, internalError, invalid, notFound, type Outcome } from '../core/errors'
 import { BasisSchema, explainIssues, ProjectIdSchema, writeMetaShape, z } from '../core/schema'
 import { text } from '../core/text'
 import type { Gate } from '../gate/gate'
@@ -54,10 +54,17 @@ function split(def: ActionDef, raw: unknown) {
 
 /**
  * The one pipeline every surface calls: HTTP, MCP, tests, and later the SDK and cron. Validation
- * happens once here; authorization is Gate.open; writes go through the committer. Unexpected
- * exceptions are rethrown, never turned into a quiet failure.
+ * happens once here; authorization is Gate.open; writes go through the committer. An unexpected
+ * exception is logged in full and answered with a generic `internal` error, the same on every
+ * surface, so paths, SQL and stack traces never reach the caller.
  */
-export function createInvoke(deps: { aina: AinaDb; gate: Gate; services: Services }): Invoke {
+export function createInvoke(deps: {
+  aina: AinaDb
+  gate: Gate
+  services: Services
+  log?: (message: string, error: unknown) => void
+}): Invoke {
+  const log = deps.log ?? ((message, error) => console.error(message, error))
   return async (def, session, raw) => {
     try {
       if (!availableTo(def, session)) return { ok: false, error: notFound }
@@ -100,7 +107,8 @@ export function createInvoke(deps: { aina: AinaDb; gate: Gate; services: Service
       }
     } catch (e) {
       if (e instanceof Abort) return { ok: false, error: e.error }
-      throw e
+      log(`invoke ${def.name}: unexpected error`, e)
+      return { ok: false, error: internalError }
     }
   }
 }

@@ -10,12 +10,12 @@ export function between(before: string | null, after: string | null): string {
   return midpoint(a, after)
 }
 
-/** Positions for n items appended in order after `last`. */
-export function spread(last: string | null, n: number): string[] {
+/** Positions for n items in order, strictly between `before` and `after` (null: open end). */
+export function spread(before: string | null, after: string | null, n: number): string[] {
   const out: string[] = []
-  let prev = last
+  let prev = before
   for (let i = 0; i < n; i++) {
-    prev = between(prev, null)
+    prev = between(prev, after)
     out.push(prev)
   }
   return out
