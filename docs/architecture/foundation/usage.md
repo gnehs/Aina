@@ -237,6 +237,23 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 
 `mcpUrl` 是 `AINA_ORIGIN` 的第一個網址加 `/mcp`。Token 列表的「最近使用」記錄來源（`MCP` 或 `API`、IP、User-Agent 的第一段），同一個來源十分鐘內只寫一次。
 
+## 文件
+
+Agent 用 Markdown 讀寫，網頁編輯器用區塊 JSON，存在同一張表，每個頂層區塊一列（`kinds-contract.md`）。
+
+```ts
+const doc = await w.ok(agent, 'doc.read', { projectId, nodeId })            // { basis, markdown, blocks: [{ id, start, end }] }
+await w.ok(agent, 'doc.replace_span', { projectId, nodeId, basis: doc.basis,
+  find: '第二天去嵐山。', replace: '第二天去奈良。', reason: '使用者改了行程' })
+await w.ok(agent, 'doc.insert_blocks', { projectId, nodeId, basis: doc.basis,
+  afterBlockId: doc.blocks[0].id, markdown: '## 午餐\n\n吃湯豆腐。', reason: '…' })
+```
+
+- 每塊各自有版本。Agent 拿舊的 `basis` 改別人剛改過的那一塊會回 `conflict`；改另一塊照常成功。
+- 讀了原樣寫回：什麼都不寫、不留紀錄。
+- 用文字或位置找到的區塊會被 `tx.depend`：結構改過（那一塊被刪了）之後，用舊位置插入會被退回。
+- 存不下的形狀（顏色、底線、`javascript:` 連結、太大的區塊）回 `invalid`，`issues` 說明哪裡、為什麼。
+
 ## 其他常見呼叫
 
 ```ts
