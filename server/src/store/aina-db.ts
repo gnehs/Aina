@@ -301,14 +301,18 @@ export function createAinaDb(db: Db) {
     }): TokenId {
       const id = newId.token()
       db.tx(() => {
-        db.run('INSERT INTO tokens (id, agent_id, hash, name, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)', [
-          id,
-          input.agentId,
-          input.hash,
-          input.name,
-          input.expiresAt,
-          now(),
-        ])
+        db.run(
+          'INSERT INTO tokens (id, agent_id, hash, name, expires_at, project_scope, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          [
+            id,
+            input.agentId,
+            input.hash,
+            input.name,
+            input.expiresAt,
+            input.projects === 'all' ? 'all' : 'listed',
+            now(),
+          ],
+        )
         if (input.projects !== 'all') {
           for (const p of input.projects)
             db.run('INSERT INTO token_projects (token_id, project_id) VALUES (?, ?)', [id, p])
@@ -322,16 +326,19 @@ export function createAinaDb(db: Db) {
     },
 
     tokenByHash(hash: string): TokenFacts | null {
-      const r = db.get<{ id: string; agent_id: string; expires_at: string | null; revoked_at: string | null }>(
-        'SELECT id, agent_id, expires_at, revoked_at FROM tokens WHERE hash = ?',
-        [hash],
-      )
+      const r = db.get<{
+        id: string
+        agent_id: string
+        expires_at: string | null
+        revoked_at: string | null
+        project_scope: 'all' | 'listed'
+      }>('SELECT id, agent_id, expires_at, revoked_at, project_scope FROM tokens WHERE hash = ?', [hash])
       if (!r) return null
       const scoped = db.all<{ project_id: string }>('SELECT project_id FROM token_projects WHERE token_id = ?', [r.id])
       return {
         id: r.id as TokenId,
         agentId: r.agent_id as AgentId,
-        projects: scoped.length ? scoped.map((s) => s.project_id as ProjectId) : 'all',
+        projects: r.project_scope === 'all' ? 'all' : scoped.map((s) => s.project_id as ProjectId),
         expiresAt: r.expires_at,
         revoked: r.revoked_at !== null,
       }

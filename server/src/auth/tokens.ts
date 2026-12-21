@@ -1,13 +1,21 @@
 import type { AgentId, ProjectId, TokenId } from '../core/ids'
+import { isValidTime } from '../core/time'
 import type { AinaDb } from '../store/aina-db'
 import { hashToken } from './session'
 
-/** Issues a token for an agent. The secret is returned once and only its hash is stored. */
+/**
+ * Issues a token for an agent. The secret is returned once and only its hash is stored. `projects`
+ * limits it to those projects; an empty list means no project at all, never "all". An `expiresAt`
+ * that is not a time is refused here rather than stored.
+ */
 export function issueAgentToken(
   aina: AinaDb,
   agentId: AgentId,
   opts: { name?: string; projects?: readonly ProjectId[]; expiresAt?: string } = {},
 ): { tokenId: TokenId; token: string } {
+  if (opts.expiresAt !== undefined && !isValidTime(opts.expiresAt)) {
+    throw new Error(`issueAgentToken: expiresAt "${opts.expiresAt}" is not a time`)
+  }
   const bytes = crypto.getRandomValues(new Uint8Array(32))
   const token = `aina_${Buffer.from(bytes).toString('base64url')}`
   const tokenId = aina.insertToken({

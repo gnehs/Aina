@@ -1,6 +1,7 @@
 import type { Session, Via } from '../core/actor'
 import type { UserId } from '../core/ids'
 import { text } from '../core/text'
+import { isPast } from '../core/time'
 import type { AinaDb } from '../store/aina-db'
 import { hashToken, humanSession } from './session'
 
@@ -47,12 +48,13 @@ export function sessionFromLogin(aina: AinaDb, secret: string, via: Via, now: Da
   const login = aina.loginByHash(hashToken(secret))
   if (!login) return null
   const t = now.getTime()
-  if (t >= Date.parse(login.expiresAt) || t - Date.parse(login.lastUsedAt) >= loginPolicy.idleMs) {
+  const lastUsed = Date.parse(login.lastUsedAt)
+  if (isPast(login.expiresAt, t) || isPast(lastUsed + loginPolicy.idleMs, t)) {
     aina.deleteLogin(login.id)
     return null
   }
   const session = humanSession(aina, login, via)
-  if (session && t - Date.parse(login.lastUsedAt) >= loginPolicy.touchEveryMs) aina.touchLogin(login.id, iso(t))
+  if (session && isPast(lastUsed + loginPolicy.touchEveryMs, t)) aina.touchLogin(login.id, iso(t))
   return session
 }
 
@@ -71,7 +73,7 @@ export function issueLink(aina: AinaDb, target: LinkTarget, now: Date = new Date
 
 function usableLink(aina: AinaDb, token: string, purpose: LinkTarget['purpose'], now: Date) {
   const link = aina.loginLinkByHash(hashToken(token))
-  if (!link || link.purpose !== purpose || link.used || now.getTime() >= Date.parse(link.expiresAt)) return null
+  if (!link || link.purpose !== purpose || link.used || isPast(link.expiresAt, now.getTime())) return null
   return link
 }
 
