@@ -58,6 +58,16 @@ export type ChangeDetail =
   | { readonly change: 'member_agents'; readonly allowed: boolean }
   /** A content change by an agent that also took this many nodes it could not see out of people's sight. */
   | { readonly change: 'hidden_along'; readonly nodes: number }
+  /**
+   * A sheet write: its row and column changes in words, and the A1 addresses of the cells it changed
+   * (the rows' stable ids cannot tell a reader where they were). All of it is about the one sheet.
+   */
+  | {
+      readonly change: 'sheet'
+      readonly structure: readonly string[]
+      readonly cells: readonly string[]
+      readonly cellCount: number
+    }
 
 /**
  * Who reads each kind of detail in the history. 'everyone': anyone who may read the history. 'people':
@@ -80,6 +90,7 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: 'everyone
   agent_unblocked: 'people',
   member_agents: 'people',
   hidden_along: 'people',
+  sheet: 'everyone',
 }
 
 const isKnown = (change: unknown): change is ChangeDetail['change'] =>

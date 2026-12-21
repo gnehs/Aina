@@ -6,6 +6,7 @@
  *   - rows the write relies on but does not change are registered with tx.depend
  */
 import { defineAction, type WriteTx } from '../actions/define'
+import { initNode } from '../actions/kinds'
 import { fail } from '../core/errors'
 import { idPrefix, type NodeId, newId } from '../core/ids'
 import { NodeKindSchema } from '../core/kinds'
@@ -83,6 +84,7 @@ export const createNode = defineAction({
       deleted_at: null,
     }
     tx.put(nodesTable, row)
+    initNode(tx, input.kind, row.id)
     return { id: row.id, pos }
   },
 })

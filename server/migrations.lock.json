@@ -8,5 +8,6 @@
   "migrations/aina/0007_sharing_controls.sql": "b3fdb421928ef0cb6cbb7528fcd30a9f5d3cbe1d88083f1e9787ece29d863e47",
   "migrations/log/0001_init.sql": "1559f55ed037fd9daafe3ee45d63442ca7843d6bfbb8414c8d53e8d85db166b5",
   "migrations/project/0001_init.sql": "ba036a5c64c3b62365393fb92b182f68e54f6cf7e2eb0a7974b2ade84ffb6ad3",
-  "migrations/project/0002_tombstones.sql": "7157216f023384b5406e1e65d8c12e877c7bbea1a52a32dc4039c070c51d3fa4"
+  "migrations/project/0002_tombstones.sql": "7157216f023384b5406e1e65d8c12e877c7bbea1a52a32dc4039c070c51d3fa4",
+  "migrations/project/0003_node_revs.sql": "73b02036ac015c43e56bdc43fc60e2c78cc6374f670f21bf18700f4d2db182da"
 }

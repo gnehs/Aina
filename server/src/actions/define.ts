@@ -47,12 +47,18 @@ export type ReadAction<S extends ObjectSchema = ObjectSchema, O = unknown> = Com
   run(view: ReadView, input: z.output<S> & ProjectInput, ctx: ReadContext): O
 }
 
-export type WriteAction<S extends WriteSchema = WriteSchema, O = unknown> = Common<S> & {
+export type WriteAction<S extends WriteSchema = WriteSchema, O = unknown, P = undefined> = Common<S> & {
   readonly scope: 'project'
   readonly effect: 'write'
   readonly role: Role
+  /**
+   * Optional asynchronous work before the transaction, on a read view of the current state (a sheet
+   * runs its formula engine here). Other writes may land while it runs; whatever `run` then writes or
+   * depends on is still checked against `basis`, so a stale preparation ends in a conflict.
+   */
+  prepare?(view: ReadView, input: z.output<S> & WriteInput): Promise<P>
   /** Synchronous: it runs inside the project's single write transaction. Write only via tx.put / tx.del. */
-  run(tx: WriteTx, input: z.output<S> & WriteInput): O
+  run(tx: WriteTx, input: z.output<S> & WriteInput, prepared: P): O
 }
 
 export type ProjectContext<M extends Mode = Mode, R extends Role = Role> = {
@@ -95,12 +101,12 @@ export type AccountAction<S extends ObjectSchema = ObjectSchema, O = unknown> = 
 
 export type ActionDef =
   | ReadAction<ObjectSchema, unknown>
-  | WriteAction<WriteSchema, unknown>
+  | WriteAction<WriteSchema, unknown, unknown>
   | PlatformAction<ObjectSchema, unknown, Mode, Role>
   | AccountAction<ObjectSchema, unknown>
 
 export function defineAction<S extends ObjectSchema, O>(def: ReadAction<S, O>): ReadAction<S, O>
-export function defineAction<S extends WriteSchema, O>(def: WriteAction<S, O>): WriteAction<S, O>
+export function defineAction<S extends WriteSchema, O, P = undefined>(def: WriteAction<S, O, P>): WriteAction<S, O, P>
 export function defineAction<S extends ObjectSchema, O, M extends Mode, R extends Role>(
   def: PlatformAction<S, O, M, R>,
 ): PlatformAction<S, O, M, R>

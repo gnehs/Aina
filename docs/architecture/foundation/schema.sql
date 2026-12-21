@@ -309,6 +309,14 @@ CREATE TABLE _aina_tombstones (
   PRIMARY KEY (tbl, row_key)
 );
 
+-- migrations/project/0003_node_revs.sql
+-- 每個節點最後一次被寫到的時鐘值，committer 在同一個交易裡更新。不是版本單位，不參與衝突檢查；
+-- 編輯器輪詢它，知道別人或 Agent 改過這個節點。倒回時跟著 data.db 回去，讀取時再取 max(rev, floor)。
+CREATE TABLE _aina_node_revs (
+  node_id TEXT PRIMARY KEY,
+  rev     INTEGER NOT NULL
+);
+
 -- ===================================================================
 -- projects/<id>/log.db：修改紀錄和還原點清單。不跟著倒回，只新增。
 -- ===================================================================

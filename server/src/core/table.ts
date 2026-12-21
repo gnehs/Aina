@@ -25,6 +25,11 @@ export type TableDef<R extends Row = Row> = {
   readonly search?: (row: R) => string | null
   /** Rules every write to this table must keep, checked by the committer. See RowRule. */
   readonly rules: readonly RowRule<R>[]
+  /**
+   * A derived table holds values computed from tracked rows (a sheet's formula results). Its rows have
+   * no `_rev`, are not logged, not conflict-checked and not undone; they rewind with data.db.
+   */
+  readonly derived: boolean
 }
 
 /**
@@ -61,6 +66,7 @@ export function defineTable<S extends Shape>(def: {
   readonly node: (row: RowOf<S>) => NodeId | null
   readonly search?: (row: RowOf<S>) => string | null
   readonly rules?: readonly RowRule<RowOf<S>>[]
+  readonly derived?: true
 }): TableDef<RowOf<S>> {
   const columns = Object.keys(def.columns)
   for (const name of [def.name, ...columns]) {
@@ -79,6 +85,10 @@ export function defineTable<S extends Shape>(def: {
     node: def.node,
     ...(def.search ? { search: def.search } : {}),
     rules: def.rules ?? [],
+    derived: def.derived === true,
+  }
+  if (table.derived && (table.rules.length > 0 || table.search)) {
+    throw new Error(`defineTable(${def.name}): a derived table has no rules and no search text`)
   }
   return Object.freeze(table)
 }
@@ -119,6 +129,7 @@ export type AnyTable = {
   readonly parse: (raw: unknown) => Row
   readonly nodeOf: (row: Row) => NodeId | null
   readonly searchOf: ((row: Row) => string | null) | null
+  readonly derived: boolean
   /** The first broken rule's message for this change, or null. */
   readonly brokenRule: (before: Row | null, after: Row | null, read: RuleReader) => string | null
 }
@@ -133,6 +144,7 @@ export function eraseTable<R extends Row>(t: TableDef<R>): AnyTable {
     parse: t.parse,
     nodeOf: (row) => t.node(t.parse(content(t, row))),
     searchOf: search ? (row) => search(t.parse(content(t, row))) : null,
+    derived: t.derived,
     brokenRule(before, after, read) {
       const change = { before: typed(before), after: typed(after) }
       for (const rule of t.rules) {

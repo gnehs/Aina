@@ -23,6 +23,12 @@ export interface ReadView {
   children(parent: NodeId | null): NodeRow[]
   /** Ancestors of a visible node, nearest first. */
   ancestors(id: NodeId): NodeRow[]
+  /**
+   * The clock value of the last committed write that changed any row of this visible node, raised to
+   * the rewind floor. A reader that saw the node at `basis` has seen everything if this is ≤ basis;
+   * editors poll it to notice other people's and agents' writes.
+   */
+  changedAt(id: NodeId): Rev
   get<R extends Row>(table: TableDef<R>, key: KeyOf<R>): Stamped<R> | null
   /** Rows matching every column = value pair in `where`, in key order. */
   list<R extends Row>(table: TableDef<R>, where?: Partial<R>): Stamped<R>[]
@@ -117,6 +123,12 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
         cur = row.parent_id
       }
       return out
+    },
+    changedAt(id) {
+      view.node(id)
+      const at = db.get<{ rev: number }>('SELECT rev FROM _aina_node_revs WHERE node_id = ?', [id])?.rev ?? 0
+      const floor = db.get<{ floor: number }>('SELECT floor FROM _aina_meta WHERE id = 1')?.floor ?? 0
+      return asRev(Math.max(at, floor))
     },
     get<R extends Row>(table: TableDef<R>, key: KeyOf<R>) {
       const cond = table.key.map((k) => `${k} = ?`).join(' AND ')

@@ -274,3 +274,21 @@ test('a basis newer than the clock is invalid instead of never conflicting', asy
     ),
   ).toThrow('invalid')
 })
+
+test('changedAt follows the last write that changed a row of the node, and a detail reaches the log', async () => {
+  const { w, ann, project, a, b, basis } = await setup()
+  const h = writeHandle(w, ann.session, project)
+  expect(h.view().changedAt(a)).toBe(basis)
+  const r = commit(h, meta('rename'), basis, (tx) => {
+    tx.put(nodesTable, { ...tx.node(a), title: '每日行程' })
+    tx.detail({ change: 'sheet', structure: [], cells: ['B3'], cellCount: 1 })
+  })
+  const rev = r.receipt?.rev as Rev
+  expect(h.view().changedAt(a)).toBe(rev)
+  expect(h.view().changedAt(b)).toBe(basis)
+  const unchanged = commit(h, meta('rename'), rev, (tx) => tx.put(nodesTable, { ...tx.node(b) }))
+  expect(unchanged.receipt).toBeNull()
+  expect(h.view().changedAt(b)).toBe(basis)
+  const logged = storeOf(h).log.get<{ detail: string }>('SELECT detail FROM changes WHERE rev = ?', [rev])
+  expect(JSON.parse(logged?.detail ?? 'null')).toEqual({ change: 'sheet', structure: [], cells: ['B3'], cellCount: 1 })
+})
