@@ -340,3 +340,34 @@ test('undoing an undo of a create brings the node back', async () => {
   expect(await titles()).toEqual(['A'])
   w.close()
 })
+
+test('an agent deleting a folder takes hidden nodes along unseen; people see how many, and undo brings them back', async () => {
+  const { w, ann, projectId, read, titles, create } = await setup()
+  const folder = await create('公開資料夾')
+  const plain = await create('另一個資料夾')
+  const secret = await create('薪資SECRET', { parentId: folder })
+  await create('明細SECRET', { parentId: secret })
+  await create('看得到的子節點', { parentId: folder })
+  w.hide(ann, projectId, secret)
+  const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] }))
+  const mcp = await w.mcp(agent)
+  const strip = (s: string) =>
+    s.replace(/(chg|nd)_[0-9A-Z]{26}/g, 'ID').replace(/"(at|rev|basis)":("[^"]*"|\d+)/g, '"$1":X')
+  const del = async (nodeId: string) =>
+    strip((await mcp.call('delete_node', { projectId, basis: (await read()).basis, nodeId, reason: '整理' })).text)
+  expect(await del(folder)).toEqual(await del(plain))
+  const log = JSON.parse((await mcp.call('list_changes', { projectId, limit: 2 })).text).value.changes as {
+    detail: unknown
+  }[]
+  await mcp.close()
+  expect(log.map((c) => c.detail)).toEqual([null, null])
+  expect(JSON.stringify(log)).not.toContain('SECRET')
+
+  const people = (
+    await w.ok<{ changes: { id: string; detail: unknown }[] }>(ann.session, 'history.list_changes', { projectId })
+  ).changes
+  expect(people.map((c) => c.detail).slice(0, 2)).toEqual([null, { change: 'hidden_along', nodes: 2 }])
+  await w.ok(ann.session, 'history.undo', { projectId, changeId: people[1]?.id })
+  expect(await titles()).toEqual(expect.arrayContaining(['公開資料夾', '薪資SECRET', '明細SECRET', '看得到的子節點']))
+  w.close()
+})

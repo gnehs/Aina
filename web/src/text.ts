@@ -193,6 +193,7 @@ export const text = {
       rename: (from: string, to: string) => `把「${from}」改名為「${to}」`,
       move: (title: string) => `搬移「${title}」`,
       delete: (title: string) => `刪除「${title}」`,
+      hiddenAlong: (n: number) => `，連帶 ${n} 個不給 Agent 看的節點（撤銷時一起回來）`,
       restore: (title: string) => `復原「${title}」`,
       icon: (title: string) => `換了「${title}」的圖示`,
       undo: (n: number) => `撤銷 ${n} 筆修改`,

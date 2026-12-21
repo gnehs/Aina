@@ -1,5 +1,5 @@
 import type { ActorSnapshot, Via } from '../core/actor'
-import type { ChangeRecord, RowChange } from '../core/change'
+import type { ChangeDetail, ChangeRecord, RowChange } from '../core/change'
 import {
   Abort,
   type BrokenRule,
@@ -27,7 +27,7 @@ import {
 import { text } from '../core/text'
 import { reindexRow } from '../fts/index'
 import { storeOf, type WriteHandle } from '../gate/gate'
-import { createView, type ReadView, whereOf } from '../gate/view'
+import { createView, type ReadView, type ViewHandle, whereOf } from '../gate/view'
 import { failpoint } from '../store/failpoint'
 import type { Db } from '../store/sqlite'
 
@@ -295,7 +295,7 @@ export function commit<T>(
       model: meta.model,
       taskId: meta.taskId,
       undoes: meta.undoes ?? [],
-      detail: null,
+      detail: handle.visibility.hideAgentHidden ? hiddenAlong(db, touched.values(), startView) : null,
       rows,
     }
     db.run('INSERT INTO _aina_outbox (change_id, rev, body) VALUES (?, ?, ?)', [record.id, rev, JSON.stringify(record)])
@@ -320,4 +320,38 @@ export function commit<T>(
     store.drain()
   }
   return result
+}
+
+/**
+ * When a writer that cannot see agent-hidden nodes trashes a node, everything under it leaves people's
+ * sight too, hidden nodes included. Refusing would tell the agent something is there, so the write
+ * goes through and people's history says how many hidden nodes went along; undoing it brings them back.
+ * Subtrees already in the trash before this write are not counted.
+ */
+function hiddenAlong(db: Db, touched: Iterable<Touched>, writerView: ViewHandle): ChangeDetail | null {
+  const trashed: string[] = []
+  for (const t of touched) {
+    if (!t.written || t.table.name !== nodesTable.name || !t.before || t.before.deleted_at !== null) continue
+    const after = select(db, t.table, t.keyCells)
+    if (after && after.deleted_at !== null) trashed.push(String(after.id))
+  }
+  if (trashed.length === 0) return null
+  const unseen = writerView.unreachable()
+  const kids = new Map<string, { id: string; deleted_at: string | null }[]>()
+  for (const r of db.all<{ id: string; parent_id: string | null; deleted_at: string | null }>(
+    `SELECT id, parent_id, deleted_at FROM ${nodesTable.name} WHERE parent_id IS NOT NULL`,
+  )) {
+    const parent = r.parent_id as string
+    kids.set(parent, [...(kids.get(parent) ?? []), r])
+  }
+  let nodes = 0
+  const walk = (id: string) => {
+    for (const k of kids.get(id) ?? []) {
+      if (k.deleted_at !== null) continue
+      if (unseen.has(k.id)) nodes++
+      walk(k.id)
+    }
+  }
+  for (const id of trashed) walk(id)
+  return nodes > 0 ? { change: 'hidden_along', nodes } : null
 }
