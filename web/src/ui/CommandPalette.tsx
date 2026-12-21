@@ -1,0 +1,168 @@
+import { Command, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList } from '@ui-sdk/react/command'
+import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
+import { FileText, FolderPlus, Plus, Search } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { api } from '../api/client'
+import { isReadOnly, NODE_KINDS, type NodeId, type NodeKind, type ProjectId, type SearchHit } from '../domain'
+import { navigate, useRoute } from '../state/router'
+import { nodeById, useWorkspace, workspace } from '../state/workspace'
+import { text } from '../text'
+import { iconOfKind, NodeIcon, ProjectIcon } from './icons'
+import { setPanel, usePanel } from './overlays'
+
+type SearchState = { query: string; hits: SearchHit[] | null }
+
+/** Search needs two characters: the index is built from pairs of characters. */
+const MIN_QUERY = 2
+
+export default function CommandPalette() {
+  const open = usePanel('palette')
+  const route = useRoute()
+  const projects = useWorkspace((s) => s.projects)
+  const project = route.name === 'home' ? undefined : projects.find((p) => p.id === route.projectId)
+  const [query, setQuery] = useState('')
+  const [search, setSearch] = useState<SearchState>({ query: '', hits: [] })
+  const q = query.trim()
+
+  useEffect(() => {
+    if (q.length < MIN_QUERY) {
+      setSearch({ query: q, hits: [] })
+      return
+    }
+    let live = true
+    setSearch((s) => ({ query: q, hits: s.query === q ? s.hits : null }))
+    const timer = setTimeout(() => {
+      api.call('search.query', { query: q, limit: 20 }).then(
+        (r) => live && setSearch({ query: q, hits: r.hits }),
+        () => live && setSearch({ query: q, hits: [] }),
+      )
+    }, 150)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [q])
+
+  useEffect(() => {
+    if (!open) setQuery('')
+  }, [open])
+
+  const run = async (value: string) => {
+    setPanel('palette', false)
+    setPanel('drawer', false)
+    const [kind = '', a = '', b = ''] = value.split('|')
+    if (kind === 'node') navigate({ name: 'node', projectId: a as ProjectId, nodeId: b as NodeId })
+    else if (kind === 'project') navigate({ name: 'project', projectId: a as ProjectId })
+    else if (kind === 'new-project') setPanel('newProject', true)
+    else if (kind === 'new-node' && project) {
+      const created = await workspace.createNode(project.id, null, a as NodeKind)
+      if (created) {
+        navigate({ name: 'node', projectId: project.id, nodeId: created })
+        workspace.startRename(created, 'title')
+      }
+    }
+  }
+
+  const matches = (label: string) => !q || label.toLowerCase().includes(q.toLowerCase())
+  const shownProjects = projects.filter((p) => matches(p.name))
+  const createItems = [
+    { value: 'new-project|', label: text.palette.newProject, kind: null },
+    ...(project && !isReadOnly(project)
+      ? NODE_KINDS.map((kind) => ({
+          value: `new-node|${kind}`,
+          label: text.palette.newNode(text.kindName[kind], project.name),
+          kind,
+        }))
+      : []),
+  ].filter((c) => matches(c.label))
+  const hits = search.hits ?? []
+  const nothing =
+    q.length >= MIN_QUERY && search.hits !== null && !hits.length && !shownProjects.length && !createItems.length
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => setPanel('palette', o)}>
+      <DialogBackdrop className="dialog-backdrop" />
+      <DialogContent className="dialog palette" initialFocus="auto">
+        <DialogTitle className="visually-hidden">{text.palette.title}</DialogTitle>
+        <Command
+          onAction={(v) => void run(v)}
+          className="command"
+          loop
+          filter={false}
+          query={query}
+          onQueryChange={setQuery}
+        >
+          <div className="command-search">
+            <Search size={17} strokeWidth={1.75} aria-hidden="true" />
+            <CommandInput className="command-input" aria-label={text.palette.input} placeholder={text.palette.input} />
+          </div>
+          <p className="command-status" role="status">
+            {q.length === 1
+              ? text.palette.tooShort
+              : search.hits === null
+                ? text.palette.searching
+                : nothing
+                  ? text.palette.empty
+                  : ''}
+          </p>
+          <CommandList className="command-list">
+            {hits.length ? (
+              <CommandGroup className="command-group">
+                <CommandGroupLabel className="command-group-label">{text.palette.nodes}</CommandGroupLabel>
+                {hits.map((h) => {
+                  const known = nodeById(h.nodeId)
+                  return (
+                    <CommandItem
+                      key={h.nodeId}
+                      value={`node|${h.projectId}|${h.nodeId}`}
+                      label={h.title}
+                      className="command-item"
+                    >
+                      {known ? (
+                        <span className="command-emoji">
+                          <NodeIcon kind={known.kind} icon={known.icon} />
+                        </span>
+                      ) : (
+                        <FileText className="command-icon" size={16} strokeWidth={1.75} aria-hidden="true" />
+                      )}
+                      <span className="command-text">{h.title}</span>
+                      <span className="command-hint">{h.projectName}</span>
+                    </CommandItem>
+                  )
+                })}
+              </CommandGroup>
+            ) : null}
+            {shownProjects.length ? (
+              <CommandGroup className="command-group">
+                <CommandGroupLabel className="command-group-label">{text.palette.projects}</CommandGroupLabel>
+                {shownProjects.map((p) => (
+                  <CommandItem key={p.id} value={`project|${p.id}`} label={p.name} className="command-item">
+                    <span className="command-emoji">
+                      <ProjectIcon project={p} />
+                    </span>
+                    <span className="command-text">{p.name}</span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            ) : null}
+            {createItems.length ? (
+              <CommandGroup className="command-group">
+                <CommandGroupLabel className="command-group-label">{text.palette.create}</CommandGroupLabel>
+                {createItems.map((c) => {
+                  const Icon = c.kind ? iconOfKind(c.kind) : FolderPlus
+                  return (
+                    <CommandItem key={c.value} value={c.value} label={c.label} className="command-item">
+                      {c.kind ? <Plus className="command-icon" size={14} strokeWidth={2} aria-hidden="true" /> : null}
+                      <Icon className="command-icon" size={16} strokeWidth={1.75} aria-hidden="true" />
+                      <span className="command-text">{c.label}</span>
+                    </CommandItem>
+                  )
+                })}
+              </CommandGroup>
+            ) : null}
+          </CommandList>
+        </Command>
+      </DialogContent>
+    </Dialog>
+  )
+}

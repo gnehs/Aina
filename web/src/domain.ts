@@ -1,0 +1,111 @@
+import type { Role } from '../../server/src/core/access'
+import type { ActorSnapshot } from '../../server/src/core/actor'
+import type { NodeId, ProjectId, RestorePointId } from '../../server/src/core/ids'
+import type { NodeKind as ServerNodeKind } from '../../server/src/core/kinds'
+import type { Output } from './api/contract'
+
+export type { ActorSnapshot, NodeId, ProjectId, RestorePointId, Role }
+
+/** The kinds the web can show. The type check below fails if the server gains or loses one. */
+export const NODE_KINDS = ['doc', 'sheet', 'database'] as const
+export type NodeKind = (typeof NODE_KINDS)[number]
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
+const kindsMatchServer: Same<NodeKind, ServerNodeKind> = true
+void kindsMatchServer
+
+export const isNodeKind = (k: string): k is NodeKind => (NODE_KINDS as readonly string[]).includes(k)
+
+export type Me = Output<'account.me'>
+export type Project = Output<'projects.list'>['projects'][number]
+export type RestorePoint = Output<'timemachine.list_restore_points'>['points'][number]
+export type Change = Output<'history.list_changes'>['changes'][number]
+export type Login = Output<'account.list_logins'>['logins'][number]
+export type SearchHit = Output<'search.query'>['hits'][number]
+
+type WireNode = Output<'projects.get'>['tree'][number]
+
+/** A node as the client holds it. `pending` marks one the server has not confirmed yet. */
+export type TreeNode = {
+  readonly id: NodeId
+  readonly projectId: ProjectId
+  readonly parentId: NodeId | null
+  readonly kind: string
+  readonly title: string
+  readonly icon: string | null
+  readonly pos: string
+  readonly pending?: boolean
+}
+
+export function nodeFromWire(projectId: ProjectId, n: WireNode): TreeNode {
+  return {
+    id: n.id as NodeId,
+    projectId,
+    parentId: n.parentId as NodeId | null,
+    kind: n.kind,
+    title: n.title,
+    icon: n.icon,
+    pos: n.pos,
+  }
+}
+
+const roleRank: Record<Role, number> = { view: 0, use: 1, develop: 2, owner: 3 }
+const asRole = (r: string): Role => (r in roleRank ? (r as Role) : 'view')
+
+export function can(project: Project, need: Role): boolean {
+  return roleRank[asRole(project.role)] >= roleRank[need]
+}
+
+/** Retired projects and anything the person may only view take no content writes. */
+export function isReadOnly(project: Project): boolean {
+  return project.lifecycle === 'retired' || !can(project, 'use')
+}
+
+export type SidebarSection = 'notes' | 'mine' | 'shared' | 'drafts' | 'retired'
+
+export function sectionOf(project: Project): SidebarSection {
+  if (project.flavor === 'notes') return 'notes'
+  if (project.lifecycle === 'draft') return 'drafts'
+  if (project.lifecycle === 'retired') return 'retired'
+  return project.role === 'owner' ? 'mine' : 'shared'
+}
+
+const byPos = (a: TreeNode, b: TreeNode) => (a.pos < b.pos ? -1 : a.pos > b.pos ? 1 : a.id < b.id ? -1 : 1)
+
+export function childrenOf(nodes: readonly TreeNode[], parentId: NodeId | null): TreeNode[] {
+  return nodes.filter((n) => n.parentId === parentId).sort(byPos)
+}
+
+export function descendantIds(nodes: readonly TreeNode[], id: NodeId): NodeId[] {
+  const out: NodeId[] = []
+  const walk = (parent: NodeId) => {
+    for (const n of nodes) {
+      if (n.parentId === parent) {
+        out.push(n.id)
+        walk(n.id)
+      }
+    }
+  }
+  walk(id)
+  return out
+}
+
+export function ancestorsOf(nodes: readonly TreeNode[], id: NodeId): TreeNode[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const out: TreeNode[] = []
+  let cur = byId.get(id)?.parentId ?? null
+  while (cur) {
+    const n = byId.get(cur)
+    if (!n) break
+    out.unshift(n)
+    cur = n.parentId
+  }
+  return out
+}
+
+/**
+ * A temporary position that sorts right after `after` (or first), for showing a move before the server
+ * answers with the real one. Server positions never contain U+0000, so nothing sorts between.
+ */
+export function positionAfter(after: TreeNode | undefined): string {
+  return after ? `${after.pos}\u0000` : ''
+}

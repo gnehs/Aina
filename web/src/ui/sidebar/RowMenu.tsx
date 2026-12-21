@@ -1,0 +1,196 @@
+import {
+  Menu,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuItemIcon,
+  MenuSeparator,
+  MenuSub,
+  MenuSubContent,
+  MenuSubTrigger,
+} from '@ui-sdk/react/menu'
+import {
+  Archive,
+  ArchiveRestore,
+  ChevronRight,
+  Pencil,
+  Plus,
+  SmilePlus,
+  SquareArrowOutUpRight,
+  Trash2,
+} from 'lucide-react'
+import { can, isReadOnly, NODE_KINDS, type NodeKind, type Project } from '../../domain'
+import { notify } from '../../state/feedback'
+import { navigate } from '../../state/router'
+import { nodeById, projectById, useWorkspace, workspace } from '../../state/workspace'
+import { text } from '../../text'
+import { iconOfKind } from '../icons'
+import { emojiPicker, type RowMenuPayload, rowMenu, setPanel } from '../overlays'
+import { parseKey } from './rows'
+
+function KindItems() {
+  return NODE_KINDS.map((kind) => {
+    const Icon = iconOfKind(kind)
+    return (
+      <MenuItem key={kind} value={`add:${kind}`} className="menu-item">
+        <MenuItemIcon className="menu-icon">
+          <Icon size={16} strokeWidth={1.75} />
+        </MenuItemIcon>
+        {text.kindName[kind]}
+      </MenuItem>
+    )
+  })
+}
+
+function targetOf(payload: RowMenuPayload | undefined) {
+  if (!payload) return null
+  const ref = parseKey(payload.key)
+  if (ref.kind === 'node') {
+    const node = nodeById(ref.id)
+    const project = node && projectById(node.projectId)
+    return node && project ? { node, project, name: node.title } : null
+  }
+  const project = projectById(ref.id)
+  return project ? { node: undefined, project, name: project.name } : null
+}
+
+const canRetire = (p: Project) => p.flavor !== 'notes' && p.lifecycle === 'active' && can(p, 'owner')
+const canActivate = (p: Project) => p.lifecycle !== 'active' && can(p, 'owner')
+
+export async function changeLifecycle(project: Project, to: 'retired' | 'active') {
+  if (!(await workspace.setLifecycle(project, to))) return
+  if (to === 'retired') {
+    notify(text.projectMenu.retired(project.name), {
+      type: 'success',
+      action: { label: text.projectMenu.activate, onAction: () => void changeLifecycle(project, 'active') },
+    })
+  } else {
+    notify(text.projectMenu.activated(project.name), { type: 'success' })
+  }
+}
+
+export function RowMenu() {
+  useWorkspace((s) => s.trees)
+
+  const onAction = (value: string) => {
+    const target = targetOf(rowMenu.getPayload())
+    if (!target) return
+    const { node, project } = target
+    if (value === 'open') {
+      navigate(
+        node ? { name: 'node', projectId: project.id, nodeId: node.id } : { name: 'project', projectId: project.id },
+      )
+      setPanel('drawer', false)
+    } else if (value === 'rename' && node) {
+      workspace.startRename(node.id, 'tree')
+    } else if (value === 'icon' && node) {
+      const row = document.querySelector<HTMLElement>(`[data-row-key="n:${CSS.escape(node.id)}"]`)
+      void emojiPicker.open({ payload: { id: node.id }, anchor: row ?? undefined })
+    } else if (value === 'delete' && node) {
+      void workspace.remove(node.id)
+    } else if (value === 'retire') {
+      void changeLifecycle(project, 'retired')
+    } else if (value === 'activate') {
+      void changeLifecycle(project, 'active')
+    } else if (value.startsWith('add:')) {
+      const kind = value.slice(4) as NodeKind
+      void workspace.createNode(project.id, node ? node.id : null, kind).then((created) => {
+        if (created) workspace.startRename(created, 'tree')
+      })
+    }
+  }
+
+  return (
+    <Menu controller={rowMenu} onAction={onAction}>
+      <MenuContent<RowMenuPayload> className="menu" align="start" sideOffset={4}>
+        {(state) => {
+          const target = targetOf(state.payload)
+          if (!target) return null
+          const readOnly = isReadOnly(target.project)
+          if (state.payload?.mode === 'add') {
+            return (
+              <MenuGroup>
+                <MenuGroupLabel className="menu-label">{text.sidebar.addChild(target.name)}</MenuGroupLabel>
+                <KindItems />
+              </MenuGroup>
+            )
+          }
+          return (
+            <>
+              <MenuItem value="open" className="menu-item">
+                <MenuItemIcon className="menu-icon">
+                  <SquareArrowOutUpRight size={16} strokeWidth={1.75} />
+                </MenuItemIcon>
+                {text.nodeMenu.open}
+              </MenuItem>
+              {!readOnly && target.node ? (
+                <>
+                  <MenuItem value="rename" className="menu-item">
+                    <MenuItemIcon className="menu-icon">
+                      <Pencil size={16} strokeWidth={1.75} />
+                    </MenuItemIcon>
+                    {text.nodeMenu.rename}
+                    <kbd className="menu-shortcut">F2</kbd>
+                  </MenuItem>
+                  <MenuItem value="icon" className="menu-item">
+                    <MenuItemIcon className="menu-icon">
+                      <SmilePlus size={16} strokeWidth={1.75} />
+                    </MenuItemIcon>
+                    {text.nodeMenu.changeIcon}
+                  </MenuItem>
+                </>
+              ) : null}
+              {!readOnly ? (
+                <MenuSub>
+                  <MenuSubTrigger className="menu-item">
+                    <MenuItemIcon className="menu-icon">
+                      <Plus size={16} strokeWidth={1.75} />
+                    </MenuItemIcon>
+                    {text.nodeMenu.addChild}
+                    <ChevronRight className="menu-sub-chevron" size={14} aria-hidden="true" />
+                  </MenuSubTrigger>
+                  <MenuSubContent className="menu">
+                    <KindItems />
+                  </MenuSubContent>
+                </MenuSub>
+              ) : null}
+              {!target.node && (canRetire(target.project) || canActivate(target.project)) ? (
+                <>
+                  <MenuSeparator className="menu-separator" />
+                  {canRetire(target.project) ? (
+                    <MenuItem value="retire" className="menu-item">
+                      <MenuItemIcon className="menu-icon">
+                        <Archive size={16} strokeWidth={1.75} />
+                      </MenuItemIcon>
+                      {text.projectMenu.retire}
+                    </MenuItem>
+                  ) : (
+                    <MenuItem value="activate" className="menu-item">
+                      <MenuItemIcon className="menu-icon">
+                        <ArchiveRestore size={16} strokeWidth={1.75} />
+                      </MenuItemIcon>
+                      {target.project.lifecycle === 'draft' ? text.projectMenu.keepDraft : text.projectMenu.activate}
+                    </MenuItem>
+                  )}
+                </>
+              ) : null}
+              {!readOnly && target.node ? (
+                <>
+                  <MenuSeparator className="menu-separator" />
+                  <MenuItem value="delete" destructive className="menu-item">
+                    <MenuItemIcon className="menu-icon">
+                      <Trash2 size={16} strokeWidth={1.75} />
+                    </MenuItemIcon>
+                    {text.nodeMenu.delete}
+                    <kbd className="menu-shortcut">Del</kbd>
+                  </MenuItem>
+                </>
+              ) : null}
+            </>
+          )
+        }}
+      </MenuContent>
+    </Menu>
+  )
+}
