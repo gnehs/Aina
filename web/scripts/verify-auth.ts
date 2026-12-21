@@ -157,6 +157,17 @@ async function checkIconsOpaque(page: Page): Promise<string[]> {
   })
 }
 
+/** One notification shows at a time and older ones wait their turn, so close each as it comes forward. */
+async function dismissToasts(page: Page) {
+  for (let left = 10; left > 0; left--) {
+    const front = await page.$('.toast:not([data-ending-style])')
+    if (!front) break
+    await (await front.$('.toast-close'))?.click()
+    await front.waitForElementState('hidden')
+  }
+  assert((await page.locator('.toast').count()) === 0, 'every notification closed and left the page')
+}
+
 async function signedIn(page: Page) {
   await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
 }
@@ -357,8 +368,7 @@ try {
     assert(reset.includes('/auth/reset/'), 'a reset link')
     const bad = await checkIconsOpaque(admin.page)
     assert(bad.length === 0, bad.join('; '))
-    for (const close of await admin.page.locator('.toast button').all()) await close.click()
-    await admin.page.locator('.toast').first().waitFor({ state: 'detached' })
+    await dismissToasts(admin.page)
     await row.scrollIntoViewIfNeeded()
     await shot(admin.page, 'admin-users')
   })
