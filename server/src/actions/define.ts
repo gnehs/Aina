@@ -88,6 +88,8 @@ export type AccountAction<S extends ObjectSchema = ObjectSchema, O = unknown> = 
   readonly mutates: boolean
   /** Hides the action, as not_found and absent from the MCP tool list, from actors it does not apply to. */
   availableTo?(actor: Actor): boolean
+  /** Only an enabled admin sees it; to anyone else it does not exist, whatever input they send. */
+  readonly adminOnly?: boolean
   run(ctx: AccountContext, input: z.output<S>): O | Promise<O>
 }
 

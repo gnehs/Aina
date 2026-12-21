@@ -40,6 +40,14 @@ export function availableTo(def: ActionDef, session: Session): boolean {
   return true
 }
 
+/** availableTo, plus the admin flag, which lives in aina.db rather than on the actor. */
+export function visibleTo(def: ActionDef, session: Session, aina: Pick<AinaDb, 'user'>): boolean {
+  if (!availableTo(def, session)) return false
+  if (def.scope !== 'account' || !def.adminOnly) return true
+  const user = session.actor.kind === 'human' ? aina.user(session.actor.userId) : null
+  return user?.isAdmin === true && !user.disabled
+}
+
 export type Invoke = (def: ActionDef, session: Session, raw: unknown) => Promise<Outcome<unknown>>
 
 function split(def: ActionDef, raw: unknown) {
@@ -59,10 +67,12 @@ function split(def: ActionDef, raw: unknown) {
 }
 
 /**
- * The one pipeline every surface calls: HTTP, MCP, tests, and later the SDK and cron. Validation
- * happens once here; authorization is Gate.open; writes go through the committer. An unexpected
- * exception is logged in full and answered with a generic `internal` error, the same on every
- * surface, so paths, SQL and stack traces never reach the caller.
+ * The one pipeline every surface calls: HTTP, MCP, tests, and later the SDK and cron. Who may reach
+ * the action, and for a project action who may reach that project, is settled before the input is
+ * read: a caller who cannot use it gets not_found whatever it sent, so errors never describe an
+ * action or a project it cannot see. Then validation, once; then the committer for writes. An
+ * unexpected exception is logged in full and answered with a generic `internal` error, the same on
+ * every surface, so paths, SQL and stack traces never reach the caller.
  */
 export function createInvoke(deps: {
   aina: AinaDb
@@ -71,46 +81,65 @@ export function createInvoke(deps: {
   log?: (message: string, error: unknown) => void
 }): Invoke {
   const log = deps.log ?? ((message, error) => console.error(message, error))
+
+  function validate(def: ActionDef, session: Session, raw: unknown) {
+    const parsed = split(def, raw)
+    if (parsed.error) return { error: parsed.error }
+    const { input, wire } = parsed
+    if (mutates(def) && session.actor.kind !== 'human' && !wire.reason) {
+      return { error: invalid([{ path: 'reason', message: text.errors.reasonRequired }], def.example) }
+    }
+    if (wire.dry_run && !(def.scope === 'project' && def.effect === 'write')) {
+      return { error: invalid([{ path: 'dry_run', message: text.errors.dryRunUnsupported }]) }
+    }
+    return { input, meta: writeMetaFor(deps.aina, session, def.name, wire) }
+  }
+
   return async (def, session, raw) => {
     try {
       assertSession(session)
-      if (!availableTo(def, session)) return { ok: false, error: notFound }
-      const parsed = split(def, raw)
-      if (parsed.error) return { ok: false, error: parsed.error }
-      const { input, wire } = parsed
-      if (mutates(def) && session.actor.kind !== 'human' && !wire.reason) {
-        return { ok: false, error: invalid([{ path: 'reason', message: text.errors.reasonRequired }], def.example) }
-      }
-      if (wire.dry_run && !(def.scope === 'project' && def.effect === 'write')) {
-        return { ok: false, error: invalid([{ path: 'dry_run', message: text.errors.dryRunUnsupported }]) }
-      }
-      const meta = writeMetaFor(deps.aina, session, def.name, wire)
+      if (!visibleTo(def, session, deps.aina)) return { ok: false, error: notFound }
 
       if (def.scope === 'account') {
-        return { ok: true, value: await def.run({ session, meta, services: deps.services.account }, input) }
+        const v = validate(def, session, raw)
+        if (v.error) return { ok: false, error: v.error }
+        return { ok: true, value: await def.run({ session, meta: v.meta, services: deps.services.account }, v.input) }
       }
 
-      const { projectId } = projectKeys.parse(input)
-      const scoped = { ...input, projectId }
+      // A projectId that is not even well formed names no project; validation explains it.
+      const target = projectKeys.safeParse(raw)
+      if (!target.success) {
+        const v = validate(def, session, raw)
+        return { ok: false, error: v.error ?? invalid([{ path: 'projectId', message: text.issues.required }]) }
+      }
+      const { projectId } = target.data
       switch (def.effect) {
         case 'read': {
           const h = deps.gate.open(session, projectId, { mode: 'read', role: def.role })
           if (!h.ok) return h
+          const v = validate(def, session, raw)
+          if (v.error) return { ok: false, error: v.error }
+          const scoped = { ...v.input, projectId }
           return { ok: true, value: def.run(h.value.view(), scoped, { project: h.value.project, role: h.value.role }) }
         }
         case 'write': {
           const h = deps.gate.open(session, projectId, { mode: 'write', role: def.role })
           if (!h.ok) return h
-          const { basis } = writeKeys.parse(input)
-          const { value, receipt } = commit(h.value, meta, basis, (tx) => def.run(tx, { ...scoped, basis }))
-          if (receipt) deps.services.project.lifecycle.keepEditedDraft(session, projectId, meta)
+          const v = validate(def, session, raw)
+          if (v.error) return { ok: false, error: v.error }
+          const { basis } = writeKeys.parse(v.input)
+          const scoped = { ...v.input, projectId, basis }
+          const { value, receipt } = commit(h.value, v.meta, basis, (tx) => def.run(tx, scoped))
+          if (receipt) deps.services.project.lifecycle.keepEditedDraft(session, projectId, v.meta)
           return receipt ? { ok: true, value, change: receipt } : { ok: true, value }
         }
         case 'platform': {
           const h = deps.gate.open(session, projectId, { mode: def.mode, role: def.role })
           if (!h.ok) return h
-          const ctx = { handle: h.value, view: h.value.view(), meta, services: deps.services.project }
-          return { ok: true, value: await def.run(ctx, scoped) }
+          const v = validate(def, session, raw)
+          if (v.error) return { ok: false, error: v.error }
+          const ctx = { handle: h.value, view: h.value.view(), meta: v.meta, services: deps.services.project }
+          return { ok: true, value: await def.run(ctx, { ...v.input, projectId }) }
         }
       }
     } catch (e) {

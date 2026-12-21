@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
 import type { ActionDef } from './actions/define'
-import { wireSchema } from './actions/invoke'
+import { visibleTo, wireSchema } from './actions/invoke'
 import { statusOf } from './adapters/render'
 import type { Outcome } from './core/errors'
 import { idPrefix } from './core/ids'
@@ -40,6 +40,12 @@ test('every exported action in an actions.ts file is in the registry', async () 
     }
   }
   expect(missing).toEqual([])
+})
+
+test('an admin-only action is human-only and has no MCP tool', () => {
+  for (const a of actions) {
+    if (a.scope === 'account' && a.adminOnly) expect([a.name, a.humanOnly, a.mcp]).toEqual([a.name, true, null])
+  }
 })
 
 test('action names and MCP tool names are unique', () => {
@@ -124,7 +130,37 @@ describe('contract, for every registered action', () => {
         })
       }
 
+      test('to a caller it is hidden from, any input, malformed or not, answers like no such action', async () => {
+        const w = createWorld()
+        w.user('管理員', { admin: true })
+        const ann = w.user('小安')
+        const project = await w.createProject(ann)
+        const callers = [w.user('路人').session, w.agentSession(w.agent(ann, 'Rakazo'))]
+        for (const session of callers) {
+          if (visibleTo(def, session, w.aina.aina)) continue
+          const absent = await w.http(session, 'no.such_action', {})
+          for (const input of [liveInput(def, project), { ...liveInput(def, project), bogus: 1 }, { bogus: 1 }, []]) {
+            expect(await w.http(session, def.name, input)).toEqual(absent)
+          }
+        }
+        w.close()
+      })
+
       if (def.scope === 'project') {
+        test('to someone without access, malformed input answers the same as for a project that does not exist', async () => {
+          const w = createWorld()
+          const ann = w.user('小安')
+          const outsider = w.user('路人')
+          const project = await w.createProject(ann)
+          for (const extra of [{ bogus: 1 }, { reason: '', basis: -1 }]) {
+            const real = await w.http(outsider.session, def.name, { projectId: project, ...extra })
+            const ghost = await w.http(outsider.session, def.name, { projectId: w.unknownProjectId(), ...extra })
+            expect(real).toEqual(ghost)
+            expect(real.status).toBe(statusOf({ ok: false, error: { code: 'not_found', message: '' } }))
+          }
+          w.close()
+        })
+
         test('no access and no such project answer with the same bytes', async () => {
           const w = createWorld()
           const ann = w.user('小安')
