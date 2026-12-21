@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "aina",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["run", "--cwd", "server", "start"],
+      "port": 3000
+    }
+  ]
+}
