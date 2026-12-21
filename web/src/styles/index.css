@@ -1734,7 +1734,8 @@ textarea {
   /* Under the title bar, never over its buttons or the controls lower on the page. */
   position: fixed;
   top: calc(max(6px, env(safe-area-inset-top)) + 52px);
-  right: max(16px, env(safe-area-inset-right));
+  left: 50%;
+  translate: -50% 0;
   z-index: 50;
   pointer-events: none;
   display: grid;
@@ -1750,6 +1751,7 @@ textarea {
     right: 12px;
     left: 12px;
     width: auto;
+    translate: none;
   }
 }
 
