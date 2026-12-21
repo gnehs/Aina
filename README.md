@@ -35,7 +35,7 @@ Aina 還在早期開發。現在能用的有這些：
    AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d --build
    ```
 
-   把 `192.168.1.10:3000` 換成你在瀏覽器打開 Aina 的位址。第一次建置要幾分鐘。
+   把 `192.168.1.10:3000` 換成你在瀏覽器打開 Aina 的位址。第一次建置要幾分鐘。只在這台機器上用 `http://localhost:3000` 開的話，可以省略 `AINA_ORIGIN=…`。
 2. 等容器變成 healthy，再看紀錄：
 
    ```sh
@@ -59,11 +59,27 @@ docker build -t aina .
 docker run -d --name aina -p 3000:3000 -e AINA_ORIGIN=http://192.168.1.10:3000 -v aina-data:/data aina
 ```
 
+### 從別的裝置連線要設 `AINA_ORIGIN`
+
+Aina 只回應 `AINA_ORIGIN` 列出的網址。沒設時，只回應這台機器自己的名稱：`http://localhost:<埠>`、`http://127.0.0.1:<埠>`、`http://[::1]:<埠>`，埠是伺服器實際監聽的連接埠。用區網 IP、主機名稱或網域打開的請求，包括只是讀取的請求，一律回 403，回應內容說明要設什麼。啟動紀錄也會印出一行說明目前只能從哪裡連線。
+
+這是為了擋 DNS rebinding：別人的網站可以讓自己的網域解析到你的機器，瀏覽器就會帶著 Aina 的登入 cookie 去讀寫。Aina 只認得你設定的網址，所以這種請求一定被拒絕。
+
+以前沒設 `AINA_ORIGIN` 也能用區網 IP 打開，現在不行。最短的設定是把你在瀏覽器輸入的網址告訴 Aina：
+
+```sh
+AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d
+```
+
+用好幾個網址開的話，全部列出來，用逗號分隔，例如 `AINA_ORIGIN=https://aina.example.com,http://192.168.1.10:3000`。用 Docker 而且對外的連接埠不是 3000 時（例如 `-p 8080:3000`），容器內的伺服器不知道對外的連接埠，即使只在本機用 `http://localhost:8080` 開，也要設 `AINA_ORIGIN=http://localhost:8080`。Compose 沒設 `AINA_ORIGIN` 時預設是 `http://localhost:<AINA_PORT>`。
+
+`/healthz` 不檢查網址，Docker 的健康檢查和監控程式可以用任何位址連。
+
 ## 設定
 
 | 變數 | 預設 | 說明 |
 |---|---|---|
-| `AINA_ORIGIN` | 空 | 你在瀏覽器輸入的位址，例如 `http://192.168.1.10:3000` 或 `https://aina.example.com`。紀錄和 `login-link` 印出的連結用它的第一個值。網頁寫入只接受這些來源，用逗號分隔可以列多個。沒設時，連結會寫成 `http://localhost:<容器內的連接埠>`，從別台機器打不開。 |
+| `AINA_ORIGIN` | 空 | 你在瀏覽器輸入的位址，例如 `http://192.168.1.10:3000` 或 `https://aina.example.com`，用逗號分隔可以列多個。Aina 只回應這些網址，紀錄和 `login-link` 印出的連結用第一個。沒設時只回應 `http://localhost:<容器內的連接埠>`（和 `127.0.0.1`、`[::1]`），見上面的「從別的裝置連線要設 `AINA_ORIGIN`」。 |
 | `AINA_TRUSTED_PROXIES` | 空 | 前面有反向代理時才設，見下面的「放在反向代理後面」。可以是代理的層數（`1`），或代理的 IP 和網段，用逗號分隔（`172.18.0.0/16`）。沒設時 Aina 不讀 `X-Forwarded-For`。 |
 | `PORT` | `3000` | 容器內的連接埠。要換對外的連接埠，改 `ports` 的左邊那個數字，不要改這個。 |
 | `AINA_DATA` | `/data` | 資料夾位置。映像已經設好，不用動。 |
@@ -75,7 +91,7 @@ docker run -d --name aina -p 3000:3000 -e AINA_ORIGIN=http://192.168.1.10:3000 -
 
 ### 放在反向代理後面
 
-把 `AINA_ORIGIN` 設成使用者實際輸入的 HTTPS 位址，例如 `https://aina.example.com`。反向代理要原樣轉送 `Host` 標頭。登入 cookie 是否標成只走加密連線，看的是瀏覽器自己用的網址，不用另外送 `X-Forwarded-Proto`。
+把 `AINA_ORIGIN` 設成使用者實際輸入的 HTTPS 位址，例如 `https://aina.example.com`。反向代理要原樣轉送 `Host` 標頭：Aina 用它判斷請求是不是打到你設定的網址，`Host` 不在 `AINA_ORIGIN` 裡就回 403。Aina 不讀 `X-Forwarded-Host`，設了 `AINA_TRUSTED_PROXIES` 也一樣。Caddy 和 Traefik 預設就原樣轉送；nginx 要加 `proxy_set_header Host $host;`。登入 cookie 是否標成只走加密連線，看的是瀏覽器自己用的網址，不用另外送 `X-Forwarded-Proto`。
 
 再設 `AINA_TRUSTED_PROXIES` 告訴 Aina 前面有誰，它才會從 `X-Forwarded-For` 取得使用者的位址：
 

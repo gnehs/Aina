@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { issueLink } from '../auth/logins'
 import { cleanupTempDirs } from '../testing/tmp'
-import { createWorld } from '../testing/world'
+import { createWorld, type World } from '../testing/world'
 
 afterEach(cleanupTempDirs)
 
@@ -19,8 +19,9 @@ test('an agent token works end to end over the production HTTP and MCP paths', a
   const agent = w.agent(ann, 'Rakazo', { grants: [{ project: p, role: 'use' }] })
   const token = w.agentToken(agent)
   const app = w.aina.http()
+  const base = 'http://localhost:3000'
 
-  const http = await app.request('/api/actions/projects.get', {
+  const http = await app.request(`${base}/api/actions/projects.get`, {
     method: 'POST',
     headers: headers(token),
     body: JSON.stringify({ projectId: p }),
@@ -28,7 +29,7 @@ test('an agent token works end to end over the production HTTP and MCP paths', a
   expect(http.status).toBe(200)
   expect(await http.json()).toMatchObject({ ok: true, value: { project: { id: p, role: 'use' } } })
 
-  const init = await app.request('/mcp', {
+  const init = await app.request(`${base}/mcp`, {
     method: 'POST',
     headers: headers(token),
     body: rpc('initialize', {
@@ -38,7 +39,7 @@ test('an agent token works end to end over the production HTTP and MCP paths', a
     }),
   })
   expect(init.status).toBe(200)
-  const call = await app.request('/mcp', {
+  const call = await app.request(`${base}/mcp`, {
     method: 'POST',
     headers: headers(token),
     body: rpc('tools/call', { name: 'get_project', arguments: { projectId: p } }, 2),
@@ -47,7 +48,7 @@ test('an agent token works end to end over the production HTTP and MCP paths', a
   expect(body.result.isError).toBe(false)
   expect(JSON.parse(body.result.content[0]?.text ?? '')).toMatchObject({ ok: true, value: { project: { id: p } } })
 
-  const bad = await app.request('/api/actions/projects.list', {
+  const bad = await app.request(`${base}/api/actions/projects.list`, {
     method: 'POST',
     headers: headers('aina_nope'),
     body: '{}',
@@ -59,7 +60,7 @@ test('an agent token works end to end over the production HTTP and MCP paths', a
 test('every route that can change state refuses a browser from another site, or one that names no site', async () => {
   const w = createWorld()
   w.user('管理員', { admin: true, username: 'root' })
-  const app = w.aina.http()
+  const app = w.aina.http({ origins: ['http://aina.test'] })
   const writes = [
     ...new Set(app.routes.filter((r) => r.method !== 'GET' && r.path !== '*' && r.path !== '/*').map((r) => r.path)),
   ]
@@ -86,7 +87,7 @@ test('every route that can change state refuses a browser from another site, or 
 test('a first-admin form posted from another site creates nobody and sets no cookie', async () => {
   const w = createWorld()
   const link = w.aina.setupLink('http://aina.test') ?? ''
-  const res = await w.aina.http().request(link, {
+  const res = await w.aina.http({ origins: ['http://aina.test'] }).request(link, {
     method: 'POST',
     headers: { origin: 'https://evil.example' },
     body: new URLSearchParams({ username: 'root', displayName: '管理員', timezone: 'UTC' }),
@@ -100,7 +101,7 @@ test('a first-admin form posted from another site creates nobody and sets no coo
 test('every answer carries the security headers, and no page runs or styles anything inline', async () => {
   const w = createWorld()
   const ann = w.user('小安')
-  const app = w.aina.http()
+  const app = w.aina.http({ origins: ['http://aina.test'] })
   const setup = new URL(w.aina.setupLink('http://aina.test') ?? 'http://aina.test/auth/setup/x').pathname
   const login = `/auth/login/${issueLink(w.aina.aina, { purpose: 'login', userId: ann.id })}`
   for (const path of [setup, login, '/auth/reset/nope', '/auth/invite/nope', '/auth/methods', '/healthz']) {
@@ -125,5 +126,76 @@ test('every answer carries the security headers, and no page runs or styles anyt
   })
   expect(redeemed.status).toBe(303)
   expect(redeemed.headers.get('referrer-policy')).toBe('no-referrer')
+  w.close()
+})
+
+/** A request as a browser sends it: Host and Origin both name the address it opened. */
+const opened = (app: ReturnType<World['aina']['http']>, at: string, path: string, init: RequestInit = {}) => {
+  const url = new URL(path, at)
+  const headers = new Headers(init.headers)
+  headers.set('host', url.host)
+  if (init.method === 'POST') headers.set('origin', url.origin)
+  return app.request(url.href, { ...init, headers })
+}
+const post = { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }
+
+test('without AINA_ORIGIN, a name rebound to this machine reads and writes nothing; localhost on the port works', async () => {
+  const w = createWorld()
+  const ann = w.user('小安', { username: 'ann' })
+  const app = w.aina.http()
+  const link = `/auth/login/${issueLink(w.aina.aina, { purpose: 'login', userId: ann.id })}`
+  for (const [path, init] of [
+    ['/', {}],
+    ['/auth/methods', {}],
+    [link, {}],
+    ['/api/actions/account.me', post],
+    ['/auth/password', { ...post, body: JSON.stringify({ username: 'ann', password: 'x'.repeat(12) }) }],
+    [link, { method: 'POST' }],
+  ] as const) {
+    for (const at of [
+      'http://evil.example',
+      'http://evil.example:3000',
+      'http://192.168.1.10:3000',
+      'http://localhost:4000',
+    ]) {
+      const res = await opened(app, at, path, init)
+      expect([at, path, res.status]).toEqual([at, path, 403])
+      expect(res.headers.get('set-cookie')).toBeNull()
+      expect(await res.text()).toContain('AINA_ORIGIN')
+    }
+  }
+  expect(w.aina.aina.loginsOf(ann.id)).toHaveLength(1)
+  for (const at of ['http://localhost:3000', 'http://127.0.0.1:3000', 'http://[::1]:3000']) {
+    expect([at, (await opened(app, at, '/auth/methods')).status]).toEqual([at, 200])
+  }
+  const redeemed = await opened(app, 'http://localhost:3000', link, { method: 'POST' })
+  expect(redeemed.status).toBe(303)
+  expect(await (await opened(app, 'http://evil.example', '/healthz')).text()).toBe('ok')
+  w.close()
+})
+
+test('with AINA_ORIGIN, only the hosts it names are served', async () => {
+  const w = createWorld(undefined, { origins: ['https://aina.example', 'http://192.168.1.10:3000'] })
+  const app = w.aina.http()
+  for (const at of ['https://aina.example', 'http://192.168.1.10:3000']) {
+    expect([at, (await opened(app, at, '/auth/methods')).status]).toEqual([at, 200])
+    expect([at, (await opened(app, at, '/api/actions/account.me', post)).status]).toEqual([at, 401])
+  }
+  for (const at of [
+    'http://evil.example',
+    'http://localhost:3000',
+    'http://192.168.1.10:8080',
+    'https://aina.example.evil',
+  ]) {
+    const res = await opened(app, at, '/auth/methods')
+    expect([at, res.status]).toEqual([at, 403])
+    expect(await res.text()).toContain('https://aina.example')
+  }
+  // Behind a proxy the Host is what counts; a forwarded host never stands in for it.
+  const forwarded = await app.request('http://127.0.0.1:3000/auth/methods', {
+    headers: { host: '127.0.0.1:3000', 'x-forwarded-host': 'aina.example' },
+  })
+  expect(forwarded.status).toBe(403)
+  expect((await opened(app, 'http://127.0.0.1:3000', '/healthz')).status).toBe(200)
   w.close()
 })

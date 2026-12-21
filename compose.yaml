@@ -8,10 +8,12 @@ services:
       # host:container. Change the left number to use another port on the host.
       - "${AINA_PORT:-3000}:3000"
     environment:
-      # The address you type into the browser. Aina prints login links with it and only
-      # accepts cookie writes from it. Use the host's LAN IP or domain, not localhost, if you
-      # open Aina from another device. Several origins can be listed, separated by commas.
-      AINA_ORIGIN: "${AINA_ORIGIN:-http://localhost:3000}"
+      # The address you type into the browser. Aina answers only requests to these addresses
+      # (anything else gets 403, reads included) and prints login links with the first one.
+      # The default works only from this machine. To open Aina from another device, set the
+      # host's LAN IP or domain, e.g. AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d.
+      # Several origins can be listed, separated by commas.
+      AINA_ORIGIN: "${AINA_ORIGIN:-http://localhost:${AINA_PORT:-3000}}"
       # Port inside the container. Leave it at 3000 and change `ports` instead.
       PORT: "3000"
       # Owner of the files in /data. On Unraid this is usually 99 and 100 (nobody:users).
@@ -19,7 +21,8 @@ services:
       PGID: "${PGID:-1000}"
       # Behind a reverse proxy that terminates HTTPS, set the public address instead:
       # AINA_ORIGIN: "https://aina.example.com"
-      # and have the proxy pass the original Host header. The login cookie is marked Secure
+      # and have the proxy pass the original Host header: Aina checks it against AINA_ORIGIN and
+      # never reads X-Forwarded-Host. The login cookie is marked Secure
       # from the address the browser used, so X-Forwarded-Proto is not needed.
       # Then say who the proxy is, so Aina reads the client's address from X-Forwarded-For:
       # the number of proxies in front of Aina, or their addresses and ranges.

@@ -99,11 +99,14 @@ export function createWorld(dir: string = tempDir('aina-world'), site: SiteOptio
       const app = aina.http({
         authenticate: (req) => bearer.get(req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '') ?? null,
       })
-      const res = await app.request(`/api/actions/${action}`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify(input),
-      })
+      const res = await app.request(
+        `${site.origins?.[0] ?? `http://localhost:${site.port ?? 3000}`}/api/actions/${action}`,
+        {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+          body: JSON.stringify(input),
+        },
+      )
       return { status: res.status, body: await res.text() }
     },
     /** An MCP client connected to this session's tool table over the SDK's in-memory transport. */

@@ -39,13 +39,22 @@ export type Authenticate = (request: Request, surface: 'web' | 'mcp') => Session
 export type { WebAuth }
 
 export type HttpConfig = {
-  /** Origins allowed to send cookie-authenticated writes (AINA_ORIGIN). null: only the request's own Host. */
+  /**
+   * Where people open Aina (AINA_ORIGIN). Requests must name one of these hosts, and cookie writes one
+   * of these origins. null: only this machine's own names on `port`.
+   */
   readonly origins: readonly string[] | null
+  /** The port the server listens on. */
+  readonly port: number
   /** Proxies whose X-Forwarded-For says who the client is (AINA_TRUSTED_PROXIES). */
   readonly trustedProxies: TrustedProxies
   /** Told once when requests look proxied but no proxy is declared. */
   readonly warn?: (message: string) => void
 }
+
+/** Where Aina may be opened without AINA_ORIGIN: this machine's own names on the port it listens on. */
+export const localOrigins = (port: number): string[] =>
+  ['localhost', '127.0.0.1', '[::1]'].map((host) => `http://${host}:${port}`)
 
 const loginCookie = 'aina_login'
 /** The browser's device tokens, '.'-joined (auth/devices.ts). Sent only to /auth, where logins happen. */
@@ -128,17 +137,24 @@ export function createHttpApp(deps: {
    */
   const isHttps = (request: Request) => request.headers.get('origin')?.startsWith('https://') ?? false
 
-  /** App subdomains share the site, so SameSite does not stop them: cookie writes must name an allowed Origin. */
-  const originAllowed = (request: Request) => {
-    const origin = request.headers.get('origin')
-    if (!origin) return false
-    if (deps.config.origins) return deps.config.origins.includes(origin)
-    try {
-      return new URL(origin).host === (request.headers.get('host') ?? new URL(request.url).host)
-    } catch {
-      return false
-    }
+  const origins = deps.config.origins ?? localOrigins(deps.config.port)
+  const sites = origins.flatMap((o) => (URL.canParse(o) ? [new URL(o)] : []))
+
+  /**
+   * A site whose name resolves to this machine (DNS rebinding) makes the browser send its own name as
+   * both Host and Origin, so matching one against the other proves nothing. The Host must be one Aina
+   * is opened at. Proxies must pass the Host on; X-Forwarded-Host is never read.
+   */
+  const hostAllowed = (request: Request) => {
+    const host = request.headers.get('host') ?? new URL(request.url).host
+    if (!/^[A-Za-z0-9.:[\]-]+$/.test(host)) return false
+    return sites.some(
+      (u) => URL.canParse(`${u.protocol}//${host}`) && new URL(`${u.protocol}//${host}`).host === u.host,
+    )
   }
+
+  /** App subdomains share the site, so SameSite does not stop them: cookie writes must name an allowed Origin. */
+  const originAllowed = (request: Request) => origins.includes(request.headers.get('origin') ?? '')
 
   type Who = { session: Session } | { error: Response }
   const identify = (c: Context<Env>, surface: 'web' | 'mcp'): Who => {
@@ -162,6 +178,15 @@ export function createHttpApp(deps: {
     for (const [name, value] of Object.entries(securityHeaders)) {
       if (!c.res.headers.has(name)) c.res.headers.set(name, value)
     }
+  })
+
+  /** Every request, reads included: a rebound name could otherwise read whatever a login cookie opens. */
+  app.use('*', async (c, next) => {
+    if (c.req.path === '/healthz' || hostAllowed(c.req.raw)) return next()
+    const why = deps.config.origins
+      ? text.errors.unknownHost(origins[0] ?? '')
+      : text.errors.localOnly(deps.config.port)
+    return new Response(why, { status: 403, headers: { 'content-type': 'text/plain; charset=utf-8' } })
   })
 
   /**

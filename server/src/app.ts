@@ -191,6 +191,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         staticFiles?: StaticHandler[]
         origins?: readonly string[]
         trustedProxies?: TrustedProxies
+        /** The port actually bound, when it differs from the configured one (PORT=0). */
+        port?: number
       } = {},
     ) =>
       createHttpApp({
@@ -200,6 +202,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         auth: webAuth,
         config: {
           origins: opts.origins ?? site.origins ?? null,
+          port: opts.port ?? site.port ?? 3000,
           trustedProxies: opts.trustedProxies ?? site.trustedProxies ?? { kind: 'none' },
           warn: (message) => console.warn(message),
         },

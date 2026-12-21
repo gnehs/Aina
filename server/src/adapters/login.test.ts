@@ -40,7 +40,7 @@ test('a login link gives a cookie that calls actions; without it the caller is n
 test('the cookie is Secure when the browser came over HTTPS', async () => {
   const w = createWorld()
   const ann = w.user('小安')
-  const res = await w.aina.http().request(`https://aina.test${linkFor(w, ann.id)}`, {
+  const res = await w.aina.http({ origins: ['https://aina.test'] }).request(`https://aina.test${linkFor(w, ann.id)}`, {
     method: 'POST',
     headers: { origin: 'https://aina.test' },
   })
@@ -110,8 +110,8 @@ test('a cookie write from another origin is refused; a Bearer request is not che
 
   const configured = browser(w, { origins: ['https://aina.example'] })
   configured.cookie = b.cookie
-  expect((await configured.action('projects.list')).status).toBe(403)
-  expect((await configured.action('projects.list', {}, { origin: 'https://aina.example' })).status).toBe(200)
+  expect((await configured.action('projects.list', {}, { origin: site })).status).toBe(403)
+  expect((await configured.action('projects.list')).status).toBe(200)
 
   const agent = w.agent(ann, 'Rakazo', { canCreateProjects: true })
   const bearer = await b.app.request(`${site}/api/actions/projects.list`, {
