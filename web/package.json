@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "verify": "vite build && bun scripts/verify.ts && bun scripts/verify-auth.ts"
+    "verify": "vite build && bun scripts/verify.ts && bun scripts/verify-auth.ts && bun scripts/verify-members.ts"
   },
   "dependencies": {
     "@ui-sdk/core": "0.1.0-beta.26",
@@ -15,6 +15,7 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@types/bun": "1.5.0",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
