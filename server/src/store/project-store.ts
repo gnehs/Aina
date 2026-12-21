@@ -1,0 +1,145 @@
+import { existsSync, mkdirSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import type { ChangeRecord } from '../core/change'
+import { asRev, type ProjectId, type Rev } from '../core/ids'
+import type { AinaDb } from './aina-db'
+import { failpoint } from './failpoint'
+import { removeWalFiles, replaceFile, sha256File } from './files'
+import { appendRecord, drainOutbox } from './outbox'
+import type { DataPaths } from './paths'
+import { type Db, openDb } from './sqlite'
+
+/** Runs a database's migrations; injected so store/ does not depend on migrations/. */
+export type Migrator = (db: Db, kind: 'project' | 'log', label: string) => void
+
+/**
+ * Every open file of one project. One connection to data.db and one to log.db per process: writes are
+ * synchronous transactions on Bun's single thread, so this connection is the only writer.
+ * Reachable only through gate/'s storeOf, by changes/, snapshots/ and fts/.
+ */
+export type ProjectStore = {
+  readonly id: ProjectId
+  readonly paths: ReturnType<DataPaths['project']>
+  readonly db: Db
+  readonly log: Db
+  clock(): { clock: Rev; floor: Rev }
+  drain(): number
+  /**
+   * Replaces data.db with a prepared, migrated file whose journal row is already 'prepared'.
+   * Synchronous end to end, so no request runs in the middle.
+   */
+  swapDataFile(prepared: string, opId: string): void
+}
+
+type Journal = { op_id: string; expected_sha256: string; event: string }
+
+export function createProjectStores(deps: { paths: DataPaths; aina: AinaDb; migrate: Migrator }) {
+  const open = new Map<ProjectId, ProjectStore & { close(): void }>()
+  const opens = new Map<ProjectId, number>()
+
+  function finishJournal(log: Db, j: Journal) {
+    log.tx(() => {
+      log.run("UPDATE restore_journal SET state = 'done' WHERE op_id = ?", [j.op_id])
+      appendRecord(log, JSON.parse(j.event) as ChangeRecord)
+    })
+  }
+
+  /** A swap interrupted by a crash either happened or not; the file hash tells which. */
+  function reconcile(id: ProjectId, log: Db) {
+    const p = deps.paths.project(id)
+    for (const j of log.all<Journal>(
+      "SELECT op_id, expected_sha256, event FROM restore_journal WHERE state = 'prepared'",
+    )) {
+      if (existsSync(p.dataDb) && sha256File(p.dataDb) === j.expected_sha256) {
+        finishJournal(log, j)
+      } else {
+        log.run("UPDATE restore_journal SET state = 'aborted' WHERE op_id = ?", [j.op_id])
+        rmSync(join(p.incoming, `${j.op_id}.db`), { force: true })
+      }
+    }
+  }
+
+  function openStore(id: ProjectId): ProjectStore & { close(): void } {
+    const p = deps.paths.project(id)
+    for (const d of [p.dir, p.snapshots, p.blobs, p.incoming]) mkdirSync(d, { recursive: true })
+    const log = openDb(p.logDb)
+    deps.migrate(log, 'log', `${id}-log`)
+    reconcile(id, log)
+    let db = openDb(p.dataDb)
+    deps.migrate(db, 'project', `${id}-data`)
+    db.run('INSERT OR IGNORE INTO _aina_meta (id, project_id, clock, floor) VALUES (1, ?, 0, 0)', [id])
+
+    const store = {
+      id,
+      paths: p,
+      get db() {
+        return db
+      },
+      log,
+      clock() {
+        const r = db.get<{ clock: number; floor: number }>('SELECT clock, floor FROM _aina_meta WHERE id = 1')
+        if (!r) throw new Error(`${p.dataDb}: _aina_meta is missing`)
+        return { clock: asRev(r.clock), floor: asRev(r.floor) }
+      },
+      drain() {
+        return drainOutbox(db, log)
+      },
+      swapDataFile(prepared: string, opId: string) {
+        const j = log.get<Journal>(
+          "SELECT op_id, expected_sha256, event FROM restore_journal WHERE op_id = ? AND state = 'prepared'",
+          [opId],
+        )
+        if (!j) throw new Error(`swapDataFile: no prepared journal entry ${opId}`)
+        drainOutbox(db, log)
+        db.checkpoint()
+        db.close()
+        removeWalFiles(p.dataDb)
+        failpoint('swap.before_rename')
+        replaceFile(prepared, p.dataDb)
+        failpoint('swap.after_rename')
+        db = openDb(p.dataDb)
+        finishJournal(log, j)
+      },
+      close() {
+        db.close()
+        log.close()
+      },
+    }
+    drainOutbox(db, log)
+    opens.set(id, (opens.get(id) ?? 0) + 1)
+    return store
+  }
+
+  const stores = {
+    /** Opens the project's files on first use. Callers: gate only, after decide() allowed it. */
+    get(id: ProjectId): ProjectStore {
+      let s = open.get(id)
+      if (!s) {
+        s = openStore(id)
+        open.set(id, s)
+      }
+      return s
+    },
+    /** How many times this process opened the project's files. Tests use it to prove isolation. */
+    openCount(id: ProjectId): number {
+      return opens.get(id) ?? 0
+    },
+    /** Moves platform events from aina.db into each project's log.db. Safe to rerun. */
+    drainEvents(): void {
+      const pending = deps.aina.pendingEvents()
+      if (pending.length === 0) return
+      for (const e of pending) {
+        const s = stores.get(e.projectId)
+        s.log.tx(() => appendRecord(s.log, JSON.parse(e.body) as ChangeRecord))
+      }
+      deps.aina.deleteEvents(pending.map((e) => e.id))
+    },
+    closeAll(): void {
+      for (const s of open.values()) s.close()
+      open.clear()
+    },
+  }
+  return stores
+}
+
+export type ProjectStores = ReturnType<typeof createProjectStores>

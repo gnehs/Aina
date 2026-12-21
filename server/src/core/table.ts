@@ -70,16 +70,41 @@ export function rowKey<R extends Row>(table: TableDef<R>, row: KeyOf<R>): string
 }
 
 /** The row's declared columns only, in declaration order, without `_rev`. */
-export function content<R extends Row>(table: TableDef<R>, row: Row): R {
+export function content(table: { readonly columns: readonly string[] }, row: Row): Row {
   const out: Record<string, Cell> = {}
   for (const c of table.columns) out[c] = row[c] ?? null
-  return out as R
+  return out
 }
 
-export function sameContent(table: TableDef, a: Row | null, b: Row | null): boolean {
+export function sameContent(table: { readonly columns: readonly string[] }, a: Row | null, b: Row | null): boolean {
   if (a === null || b === null) return a === b
   return table.columns.every((c) => (a[c] ?? null) === (b[c] ?? null))
 }
 
-/** Looks up a table definition by its SQL name. Built at assembly from the platform and kind tables. */
-export type TableResolver = (name: string) => TableDef | null
+/**
+ * A table with its row type erased, for code that handles rows of many tables at once (the committer,
+ * undo). Every row going in is parsed by the table's own schema first, so nothing is trusted blindly.
+ */
+export type AnyTable = {
+  readonly name: string
+  readonly key: readonly string[]
+  readonly columns: readonly string[]
+  readonly parse: (raw: unknown) => Row
+  readonly nodeOf: (row: Row) => NodeId | null
+  readonly searchOf: ((row: Row) => string | null) | null
+}
+
+export function eraseTable<R extends Row>(t: TableDef<R>): AnyTable {
+  const search = t.search
+  return {
+    name: t.name,
+    key: t.key,
+    columns: t.columns,
+    parse: t.parse,
+    nodeOf: (row) => t.node(t.parse(content(t, row))),
+    searchOf: search ? (row) => search(t.parse(content(t, row))) : null,
+  }
+}
+
+/** Looks up a table by its SQL name. Built at assembly from the platform and kind tables. */
+export type TableResolver = (name: string) => AnyTable | null
