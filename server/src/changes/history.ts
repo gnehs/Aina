@@ -1,4 +1,5 @@
 import type { ActorSnapshot, Via } from '../core/actor'
+import { type ChangeDetail, detailAudience, readDetail } from '../core/change'
 import { Abort, fail, RuleViolation, type UndoConflict } from '../core/errors'
 import type { ChangeId } from '../core/ids'
 import { type AnyTable, type Cell, type Row, sameContent, type TableResolver } from '../core/table'
@@ -21,7 +22,7 @@ export type ChangeSummary = {
   readonly taskId: string | null
   readonly groupId: string
   readonly undoes: readonly string[]
-  readonly detail: unknown
+  readonly detail: ChangeDetail | null
   readonly rows: readonly {
     table: string
     key: unknown[]
@@ -95,7 +96,21 @@ function historyView(h: Handle) {
   }
 }
 
-/** The project's history, newest first, as historyView shows it: changes with no visible row are left out. */
+/**
+ * The detail this handle may read: all of it for people; for agents and automations only details
+ * whose kind is for everyone (core/change.ts detailAudience). An unrecognised detail is for people.
+ */
+function detailFor(h: Handle, stored: string | null): { detail: ChangeDetail | null; withheld: boolean } {
+  const detail = readDetail(parse(stored))
+  if (h.session.actor.kind === 'human') return { detail, withheld: false }
+  const open = detail !== null && detailAudience[detail.change] === 'everyone'
+  return open ? { detail, withheld: false } : { detail: null, withheld: stored !== null }
+}
+
+/**
+ * The project's history, newest first, as historyView shows it: changes with no visible row are left
+ * out, and so are events whose detail this handle may not read.
+ */
 export function listChanges(h: Handle, opts: { limit: number; groupId?: string | undefined }): ChangeSummary[] {
   const history = historyView(h)
   const out: ChangeSummary[] = []
@@ -103,6 +118,8 @@ export function listChanges(h: Handle, opts: { limit: number; groupId?: string |
     if (out.length >= opts.limit) break
     const rows = history.rows([c.id])
     if (c.kind === 'content' && rows.length === 0) continue
+    const { detail, withheld } = detailFor(h, c.detail)
+    if (c.kind === 'event' && withheld) continue
     out.push({
       id: c.id,
       kind: c.kind,
@@ -117,7 +134,7 @@ export function listChanges(h: Handle, opts: { limit: number; groupId?: string |
       taskId: c.task_id,
       groupId: c.group_id,
       undoes: parse<string[]>(c.undoes) ?? [],
-      detail: parse(c.detail),
+      detail,
       rows: rows.map((r) => ({
         table: r.tbl,
         key: JSON.parse(r.row_key) as unknown[],

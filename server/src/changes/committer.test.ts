@@ -220,7 +220,7 @@ test('a parent chain that loops in stored data is reported as an error instead o
   const h = writeHandle(w, ann.session, project)
   storeOf(h).db.run('UPDATE _aina_nodes SET parent_id = ? WHERE id = ?', [b, a])
   storeOf(h).db.run('UPDATE _aina_nodes SET parent_id = ? WHERE id = ?', [a, b])
-  const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project, role: 'view' }] }))
+  const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project, role: 'use' }] }))
   const http = await w.http(agent, 'history.list_changes', { projectId: project })
   expect(http).toEqual({
     status: 500,

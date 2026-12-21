@@ -198,6 +198,48 @@ test('sharing changes are logged in the project, by whom and what', async () => 
   w.close()
 })
 
+test('an agent reading the log over MCP learns nothing about members or other agents; people see it all', async () => {
+  const { w, ann, ming, project } = await sharedWorld()
+  await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'use' })
+  const mings = w.agent(ming, '小明的私人助理')
+  await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'develop' })
+  w.aina.aina.setGrant({ agent: mings.id }, project, 'use', ming.id)
+  await w.ok(ann.session, 'members.remove_agent', { projectId: project, agentId: mings.id })
+  await w.ok(ann.session, 'projects.rename', { projectId: project, name: '東京賞櫻' })
+  const reader = w.agent(ann, 'Rakazo', { grants: [{ project, role: 'use' }] })
+  const mcp = await w.mcp(w.agentSession(reader))
+  const seen = await mcp.call('list_changes', { projectId: project })
+  await mcp.close()
+  expect(seen.isError).toBe(false)
+  for (const secret of ['小明', ming.id, mings.id, '私人助理', 'member_', 'agent_'])
+    expect(seen.text).not.toContain(secret)
+  expect(seen.text).toContain('東京賞櫻')
+
+  const people = await w.http(ming.session, 'history.list_changes', { projectId: project })
+  expect(people.status).toBe(200)
+  for (const shown of ['member_set', mings.id, '東京賞櫻']) expect(people.body).toContain(shown)
+  w.close()
+})
+
+test('a view member cannot read the history (spec §11): not the log, not the restore points', async () => {
+  const { w, ann, ming, project } = await sharedWorld()
+  await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'view' })
+  const point = await w.ok<{ id: string }>(ann.session, 'timemachine.create_restore_point', { projectId: project })
+  for (const [name, input] of [
+    ['history.list_changes', {}],
+    ['timemachine.list_restore_points', {}],
+    ['timemachine.tree_at', { pointId: point.id }],
+  ] as const) {
+    const r = await w.http(ming.session, name, { projectId: project, ...input })
+    expect([name, r.status, JSON.parse(r.body).error?.code]).toEqual([name, 403, 'forbidden'])
+  }
+  const viewer = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project, role: 'view' }] }))
+  const mcp = await w.mcp(viewer)
+  expect(await mcp.call('list_changes', { projectId: project })).toMatchObject({ isError: true })
+  await mcp.close()
+  w.close()
+})
+
 test('an admin gets nothing about other people’s projects from the sharing actions', async () => {
   const { w, project } = await sharedWorld()
   const admin = w.user('管理員', { admin: true, username: 'root' })

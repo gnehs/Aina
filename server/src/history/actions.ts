@@ -13,7 +13,7 @@ export const listChanges = defineAction({
   scope: 'project',
   effect: 'platform',
   mode: 'read',
-  role: 'view',
+  role: 'use',
   mutates: false,
   input: z.object({
     projectId: ProjectIdSchema,
