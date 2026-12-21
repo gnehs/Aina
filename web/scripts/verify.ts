@@ -47,6 +47,11 @@ const PUBLISH: Record<string, string> = {
   'mobile-light/04-drawer': 'web-shell-mobile-drawer',
   'mobile-dark/18-node': 'web-shell-mobile-node-dark',
   'mobile-light/13-time-machine': 'web-shell-mobile-time-machine',
+  'desktop-light/16-group-undo': 'web-polish-group-undo',
+  'mobile-light/16-group-undo': 'web-polish-mobile-group-undo',
+  'mobile-light/08b-mobile-rows': 'web-polish-mobile-rows',
+  'desktop-dark/13-time-machine': 'web-polish-time-machine-toast',
+  'desktop-light/11b-restored-in-place': 'web-polish-restored-in-place',
 }
 
 /** Statuses the app gets on purpose (no login yet, a refused stale write). Chromium logs each one. */
@@ -177,6 +182,30 @@ async function checkIconsOpaque(page: Page): Promise<string[]> {
     }
     return [...new Set(bad)]
   })
+}
+
+/** Notifications must never sit over a control: every visible control is checked against every toast. */
+async function assertNothingCovered(page: Page) {
+  const covered = await page.evaluate(() => {
+    const toasts = [...document.querySelectorAll('.toast')].map((t) => t.getBoundingClientRect())
+    const hits: string[] = []
+    const modal = document.querySelector('[aria-modal="true"]')
+    for (const el of document.querySelectorAll('button, a[href], [role="treeitem"], input')) {
+      if (el.closest('.toast, .toast-region') || !el.checkVisibility()) continue
+      if (modal && !modal.contains(el)) continue
+      const r = el.getBoundingClientRect()
+      if (!r.width || !r.height) continue
+      for (const t of toasts) {
+        if (r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top)
+          hits.push(
+            `${el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 20)}"`,
+          )
+      }
+    }
+    return { toasts: toasts.length, hits: [...new Set(hits)] }
+  })
+  assert(covered.toasts >= 1, `a notification is showing: ${covered.toasts}`)
+  assert(covered.hits.length === 0, `notifications cover controls: ${covered.hits.join(', ')}`)
 }
 
 async function shot(page: Page, run: Run, name: string) {
@@ -547,6 +576,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await panel.getByRole('button', { name: '建立還原點' }).click()
     await panel.getByText('改之前', { exact: true }).waitFor()
     await page.waitForTimeout(300)
+    await assertNothingCovered(page)
     await shot(page, run, '13-time-machine')
     await page.keyboard.press('Escape')
     await panel.waitFor({ state: 'hidden' })
@@ -652,24 +682,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     const fullWidth = await page.evaluate(() => /[０-９]/.test(document.body.textContent ?? ''))
     assert(!fullWidth, 'no full-width digits anywhere on the page')
     await page.waitForTimeout(300)
-    const covered = await page.evaluate(() => {
-      const toasts = [...document.querySelectorAll('.toast')].map((t) => t.getBoundingClientRect())
-      const hits: string[] = []
-      for (const el of document.querySelectorAll('button, a[href], [role="treeitem"], input')) {
-        if (el.closest('.toast, .toast-region') || !el.checkVisibility()) continue
-        const r = el.getBoundingClientRect()
-        if (!r.width || !r.height) continue
-        for (const t of toasts) {
-          if (r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top)
-            hits.push(
-              `${el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 20)}"`,
-            )
-        }
-      }
-      return { toasts: toasts.length, hits: [...new Set(hits)] }
-    })
-    assert(covered.toasts >= 1, `a notification is showing: ${covered.toasts}`)
-    assert(covered.hits.length === 0, `notifications cover controls: ${covered.hits.join(', ')}`)
+    await assertNothingCovered(page)
     await shot(page, run, '16-group-undo')
     await dialog.getByRole('button', { name: '取消' }).click()
     await dialog.waitFor({ state: 'hidden' })
