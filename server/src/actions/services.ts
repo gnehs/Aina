@@ -137,6 +137,33 @@ export function createServices(deps: ServiceDeps) {
     },
   }
 
+  /** Account actions are humanOnly; this narrows the actor for them. */
+  const humanOf = (session: Session) => (session.actor.kind === 'human' ? session.actor : fail.notFound())
+
+  const me = (session: Session) => {
+    const user = aina.user(humanOf(session).userId) ?? fail.notFound()
+    return { username: user.username, displayName: user.name, isAdmin: user.isAdmin, timezone: user.timezone }
+  }
+
+  const logins = {
+    list(session: Session) {
+      const actor = humanOf(session)
+      return aina.loginsOf(actor.userId).map((l) => ({
+        id: l.id,
+        device: l.device,
+        ip: l.ip,
+        createdAt: l.createdAt,
+        lastUsedAt: l.lastUsedAt,
+        current: l.id === actor.loginId,
+      }))
+    },
+    logout: (session: Session) => aina.deleteLogin(humanOf(session).loginId),
+    logoutOthers(session: Session): number {
+      const actor = humanOf(session)
+      return aina.deleteOtherLogins(actor.userId, actor.loginId)
+    },
+  }
+
   const search = {
     query: (session: Session, query: string, limit: number) => searchProjects(gate.readable(session), query, limit),
   }
@@ -165,7 +192,7 @@ export function createServices(deps: ServiceDeps) {
 
   return {
     project: { lifecycle, history, restorePoints },
-    account: { projects, search },
+    account: { projects, search, me, logins },
   }
 }
 

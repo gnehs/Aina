@@ -1,7 +1,16 @@
 import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { createInvoke } from './actions/invoke'
 import { createServices } from './actions/services'
-import { type Authenticate, createHttpApp, type StaticHandler } from './adapters/http'
+import { type Authenticate, createHttpApp, type StaticHandler, type WebAuth } from './adapters/http'
+import {
+  completeSetup,
+  firstRunSetupLink,
+  loginPolicy,
+  redeemLoginLink,
+  sessionFromLogin,
+  setupLinkUsable,
+} from './auth/logins'
 import { agentSessionFromToken } from './auth/session'
 import { createGate } from './gate/gate'
 import { loadMigrations, migrate, preMigrationCopier, srcRoot } from './migrations/migrate'
@@ -11,6 +20,34 @@ import { createAinaDb } from './store/aina-db'
 import { dataPaths } from './store/paths'
 import { createProjectStores } from './store/project-store'
 import { openDb } from './store/sqlite'
+
+/** Everything read from the environment, in one place. main.ts and cli.ts share it. */
+export function configFromEnv(env: Record<string, string | undefined> = process.env) {
+  const origins = (env.AINA_ORIGIN ?? '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean)
+  const port = Number(env.PORT ?? 3000)
+  return {
+    dataDir: env.AINA_DATA ?? join(import.meta.dir, '..', '..', 'data'),
+    port,
+    /** Allowed origins for cookie writes; the first is the public URL printed in links. */
+    origins: origins.length ? origins : null,
+  }
+}
+
+export type Config = ReturnType<typeof configFromEnv>
+
+/** Where people open Aina: the first AINA_ORIGIN, else localhost on the port actually bound. */
+export function publicUrl(config: Config, port: number = config.port): string {
+  return config.origins?.[0] ?? `http://localhost:${port}`
+}
+
+/** The pages a one-time link opens; adapters/http.ts serves them. */
+export const linkUrl = {
+  login: (base: string, token: string) => `${base}/auth/login/${token}`,
+  setup: (base: string, token: string) => `${base}/auth/setup/${token}`,
+}
 
 /**
  * Assembly: aina.db → project stores → gate. Everything that needs a connection gets it injected here.
@@ -40,11 +77,18 @@ export function openAina(dataDir: string) {
   const services = createServices({ aina, stores, gate, snapshots, tables: resolveTable })
   const invoke = createInvoke({ aina, gate, services })
 
-  /** Bearer tokens only, this round. Cookie sessions and OIDC plug in here, each ending in auth/session.ts. */
+  /** Bearer tokens → agents. People come in through `webAuth` (cookies), which every login ceremony feeds. */
   const authenticate: Authenticate = (request, surface) => {
     const header = request.headers.get('authorization') ?? ''
     const token = header.match(/^Bearer\s+(\S+)$/i)?.[1]
     return token ? agentSessionFromToken(aina, token, { kind: surface }) : null
+  }
+  const webAuth: WebAuth = {
+    session: (secret) => sessionFromLogin(aina, secret, { kind: 'web' }),
+    redeemLoginLink: (token, client) => redeemLoginLink(aina, token, client),
+    setupLinkUsable: (token) => setupLinkUsable(aina, token),
+    completeSetup: (token, profile, client) => completeSetup(aina, token, profile, client),
+    cookieMaxAge: Math.floor(loginPolicy.absoluteMs / 1000),
   }
 
   return {
@@ -55,13 +99,20 @@ export function openAina(dataDir: string) {
     services,
     invoke,
     registry,
-    http: (opts: { authenticate?: Authenticate; staticFiles?: StaticHandler[] } = {}) =>
+    http: (opts: { authenticate?: Authenticate; staticFiles?: StaticHandler[]; origins?: readonly string[] } = {}) =>
       createHttpApp({
         registry,
         invoke,
         authenticate: opts.authenticate ?? authenticate,
+        auth: webAuth,
+        config: { origins: opts.origins ?? null },
         staticFiles: opts.staticFiles ?? [],
       }),
+    /** On a fresh data folder, the link that creates the first admin; null once any account exists. */
+    setupLink(base = 'http://localhost'): string | null {
+      const token = firstRunSetupLink(aina)
+      return token ? linkUrl.setup(base, token) : null
+    },
     close() {
       stores.closeAll()
       ainaFile.close()

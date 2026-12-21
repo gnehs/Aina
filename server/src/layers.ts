@@ -8,7 +8,7 @@ export type Layer = {
   readonly mayImport: readonly string[] | 'all'
 }
 
-const actionFolders = ['tree/', 'projects/', 'history/', 'timemachine/', 'search/', 'kinds/']
+const actionFolders = ['account/', 'tree/', 'projects/', 'history/', 'timemachine/', 'search/', 'kinds/']
 
 export const layers: readonly Layer[] = [
   { name: 'testing', paths: ['testing/'], mayImport: 'all' },
@@ -24,7 +24,7 @@ export const layers: readonly Layer[] = [
   { name: 'features', paths: actionFolders, mayImport: ['core', 'actions'] },
   { name: 'registry', paths: ['registry.ts'], mayImport: ['core', 'actions', 'features'] },
   { name: 'adapters', paths: ['adapters/'], mayImport: ['core', 'actions', 'auth', 'registry'] },
-  { name: 'app', paths: ['app.ts', 'main.ts', 'layers.ts'], mayImport: 'all' },
+  { name: 'app', paths: ['app.ts', 'main.ts', 'cli.ts', 'layers.ts'], mayImport: 'all' },
 ]
 
 /** Packages that may be imported only from the listed files or folders. */
