@@ -50,14 +50,63 @@ export type AgentFacts = {
   readonly name: string
   readonly canCreateProjects: boolean
   readonly revoked: boolean
+  readonly createdAt: string
 }
+type AgentRow = {
+  id: string
+  owner_id: string
+  name: string
+  can_create_projects: number
+  revoked_at: string | null
+  created_at: string
+}
+const agentCols = 'id, owner_id, name, can_create_projects, revoked_at, created_at'
+const toAgent = (r: AgentRow): AgentFacts => ({
+  id: r.id as AgentId,
+  owner: r.owner_id as UserId,
+  name: r.name,
+  canCreateProjects: r.can_create_projects === 1,
+  revoked: r.revoked_at !== null,
+  createdAt: r.created_at,
+})
+
 export type TokenFacts = {
   readonly id: TokenId
   readonly agentId: AgentId
+  readonly name: string | null
   readonly projects: 'all' | readonly ProjectId[]
   readonly expiresAt: string | null
   readonly revoked: boolean
+  readonly createdAt: string
+  readonly lastUsedAt: string | null
+  readonly lastUsedFrom: string | null
 }
+type TokenRow = {
+  id: string
+  agent_id: string
+  name: string | null
+  expires_at: string | null
+  revoked_at: string | null
+  project_scope: 'all' | 'listed'
+  created_at: string
+  last_used_at: string | null
+  last_used_from: string | null
+  /** Comma-separated project ids, null when there are none. */
+  scoped: string | null
+}
+const tokenCols = `id, agent_id, name, expires_at, revoked_at, project_scope, created_at, last_used_at, last_used_from,
+  (SELECT group_concat(project_id) FROM token_projects WHERE token_id = tokens.id) AS scoped`
+const toToken = (r: TokenRow): TokenFacts => ({
+  id: r.id as TokenId,
+  agentId: r.agent_id as AgentId,
+  name: r.name,
+  projects: r.project_scope === 'all' ? 'all' : (r.scoped?.split(',') ?? []).map((p) => p as ProjectId),
+  expiresAt: r.expires_at,
+  revoked: r.revoked_at !== null,
+  createdAt: r.created_at,
+  lastUsedAt: r.last_used_at,
+  lastUsedFrom: r.last_used_from,
+})
 export type Subject = { readonly user: UserId } | { readonly agent: AgentId }
 
 type UserRow = {
@@ -190,7 +239,10 @@ type ProjectRow = {
   owner_id: string
   flavor: 'normal' | 'notes'
   lifecycle: ProjectLifecycle
+  icon: string | null
+  created_by_agent: string | null
 }
+const projectCols = 'id, name, owner_id, flavor, lifecycle, icon, created_by_agent'
 
 const subjectCols = (s: Subject): [string, string] => ('user' in s ? ['user', s.user] : ['agent', s.agent])
 const now = () => new Date().toISOString()
@@ -207,12 +259,14 @@ export function createAinaDb(db: Db) {
     owner: r.owner_id as UserId,
     flavor: r.flavor,
     lifecycle: r.lifecycle,
+    icon: r.icon,
+    createdByAgent: r.created_by_agent as AgentId | null,
   })
 
-  const insertProject = (p: ProjectFacts & { createdByAgent: AgentId | null }) =>
+  const insertProject = (p: ProjectFacts & { createdReason: string | null }) =>
     db.run(
-      'INSERT INTO projects (id, name, owner_id, flavor, lifecycle, created_by_agent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [p.id, p.name, p.owner, p.flavor, p.lifecycle, p.createdByAgent, now()],
+      'INSERT INTO projects (id, name, owner_id, flavor, lifecycle, icon, created_by_agent, created_reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [p.id, p.name, p.owner, p.flavor, p.lifecycle, p.icon, p.createdByAgent, p.createdReason, now()],
     )
 
   const queueEvent = (project: ProjectId, event: ChangeRecord) =>
@@ -266,7 +320,9 @@ export function createAinaDb(db: Db) {
           owner: userId,
           flavor: 'notes',
           lifecycle: 'active',
+          icon: null,
           createdByAgent: null,
+          createdReason: null,
         })
       })
       return { userId, notesProjectId }
@@ -565,22 +621,8 @@ export function createAinaDb(db: Db) {
     },
 
     agent(id: AgentId): AgentFacts | null {
-      const r = db.get<{
-        id: string
-        owner_id: string
-        name: string
-        can_create_projects: number
-        revoked_at: string | null
-      }>('SELECT id, owner_id, name, can_create_projects, revoked_at FROM agents WHERE id = ?', [id])
-      return r
-        ? {
-            id: r.id as AgentId,
-            owner: r.owner_id as UserId,
-            name: r.name,
-            canCreateProjects: r.can_create_projects === 1,
-            revoked: r.revoked_at !== null,
-          }
-        : null
+      const r = db.get<AgentRow>(`SELECT ${agentCols} FROM agents WHERE id = ?`, [id])
+      return r ? toAgent(r) : null
     },
 
     insertToken(input: {
@@ -617,26 +659,12 @@ export function createAinaDb(db: Db) {
     },
 
     tokenByHash(hash: string): TokenFacts | null {
-      const r = db.get<{
-        id: string
-        agent_id: string
-        expires_at: string | null
-        revoked_at: string | null
-        project_scope: 'all' | 'listed'
-      }>('SELECT id, agent_id, expires_at, revoked_at, project_scope FROM tokens WHERE hash = ?', [hash])
-      if (!r) return null
-      const scoped = db.all<{ project_id: string }>('SELECT project_id FROM token_projects WHERE token_id = ?', [r.id])
-      return {
-        id: r.id as TokenId,
-        agentId: r.agent_id as AgentId,
-        projects: r.project_scope === 'all' ? 'all' : scoped.map((s) => s.project_id as ProjectId),
-        expiresAt: r.expires_at,
-        revoked: r.revoked_at !== null,
-      }
+      const r = db.get<TokenRow>(`SELECT ${tokenCols} FROM tokens WHERE hash = ?`, [hash])
+      return r ? toToken(r) : null
     },
 
     project(id: ProjectId): ProjectFacts | null {
-      const r = db.get<ProjectRow>('SELECT id, name, owner_id, flavor, lifecycle FROM projects WHERE id = ?', [id])
+      const r = db.get<ProjectRow>(`SELECT ${projectCols} FROM projects WHERE id = ?`, [id])
       return r ? toFacts(r) : null
     },
 
@@ -670,7 +698,7 @@ export function createAinaDb(db: Db) {
       return rows.map((r) => r.id as ProjectId)
     },
 
-    createProject(p: ProjectFacts & { createdByAgent: AgentId | null }, event: ChangeRecord, agentGrant?: GrantRole) {
+    createProject(p: ProjectFacts & { createdReason: string | null }, event: ChangeRecord, agentGrant?: GrantRole) {
       db.tx(() => {
         insertProject(p)
         if (p.createdByAgent && agentGrant) {
@@ -706,6 +734,161 @@ export function createAinaDb(db: Db) {
       db.tx(() => {
         for (const id of ids) db.run('DELETE FROM event_outbox WHERE id = ?', [id])
       })
+    },
+
+    /** Runs `fn` and queues the project's log event in one transaction, so the change and its record agree. */
+    withEvent<T>(project: ProjectId, event: ChangeRecord, fn: () => T): T {
+      return transaction(() => {
+        const value = fn()
+        queueEvent(project, event)
+        return value
+      })
+    },
+
+    setProjectName(id: ProjectId, name: string): void {
+      db.run('UPDATE projects SET name = ? WHERE id = ?', [name, id])
+    },
+
+    setProjectIcon(id: ProjectId, icon: string | null): void {
+      db.run('UPDATE projects SET icon = ? WHERE id = ?', [icon, id])
+    },
+
+    setProjectOwner(id: ProjectId, owner: UserId): void {
+      db.run('UPDATE projects SET owner_id = ? WHERE id = ?', [owner, id])
+    },
+
+    /** The reason an agent gave when it created this draft; null for projects people created. */
+    createdReason(id: ProjectId): string | null {
+      return db.get<{ r: string | null }>('SELECT created_reason AS r FROM projects WHERE id = ?', [id])?.r ?? null
+    },
+
+    /** Drafts the agent created that are still drafts: the per-agent cap counts these. */
+    draftCountOf(agent: AgentId): number {
+      return (
+        db.get<{ n: number }>("SELECT count(*) AS n FROM projects WHERE created_by_agent = ? AND lifecycle = 'draft'", [
+          agent,
+        ])?.n ?? 0
+      )
+    },
+
+    deleteGrant(subject: Subject, project: ProjectId): boolean {
+      const [kind, id] = subjectCols(subject)
+      return (
+        db.run('DELETE FROM grants WHERE subject_kind = ? AND subject_id = ? AND project_id = ?', [kind, id, project])
+          .changes === 1
+      )
+    },
+
+    /** People holding a grant on the project, oldest grant first. The owner holds none. */
+    memberGrants(project: ProjectId): { user: UserFacts; role: GrantRole }[] {
+      return db
+        .all<UserRow & { role: GrantRole }>(
+          `SELECT ${userCols}, g.role AS role
+           FROM users JOIN (
+             SELECT subject_id, role, created_at AS granted_at FROM grants WHERE subject_kind = 'user' AND project_id = ?
+           ) AS g ON g.subject_id = users.id
+           ORDER BY g.granted_at, id`,
+          [project],
+        )
+        .map((r) => ({ user: toUser(r), role: r.role }))
+    },
+
+    /** Agents holding a grant on the project, revoked ones left out. */
+    agentGrants(project: ProjectId): { agent: AgentFacts; role: GrantRole }[] {
+      return db
+        .all<AgentRow & { role: GrantRole }>(
+          `SELECT agents.id, agents.owner_id, agents.name, agents.can_create_projects, agents.revoked_at, agents.created_at,
+                  grants.role AS role
+           FROM grants JOIN agents ON agents.id = grants.subject_id
+           WHERE grants.subject_kind = 'agent' AND grants.project_id = ? AND agents.revoked_at IS NULL
+           ORDER BY grants.created_at, agents.id`,
+          [project],
+        )
+        .map((r) => ({ agent: toAgent(r), role: r.role }))
+    },
+
+    /** Every grant the agent holds, oldest first. */
+    grantsOfAgent(agent: AgentId): { project: ProjectId; role: GrantRole }[] {
+      return db
+        .all<{ project_id: string; role: GrantRole }>(
+          "SELECT project_id, role FROM grants WHERE subject_kind = 'agent' AND subject_id = ? ORDER BY created_at, project_id",
+          [agent],
+        )
+        .map((r) => ({ project: r.project_id as ProjectId, role: r.role }))
+    },
+
+    /** Removes the grants that `owner`'s agents hold on the project: they leave with their person. */
+    deleteAgentGrantsOf(owner: UserId, project: ProjectId): number {
+      return db.run(
+        `DELETE FROM grants WHERE subject_kind = 'agent' AND project_id = ?
+           AND subject_id IN (SELECT id FROM agents WHERE owner_id = ?)`,
+        [project, owner],
+      ).changes
+    },
+
+    /** Other people the user shares a project with (as owner or member), for picking a name to add. */
+    coMembers(userId: UserId): UserFacts[] {
+      return db
+        .all<UserRow>(
+          `WITH mine AS (
+             SELECT id AS project_id FROM projects WHERE owner_id = ?1
+             UNION SELECT project_id FROM grants WHERE subject_kind = 'user' AND subject_id = ?1
+           ), people AS (
+             SELECT owner_id AS user_id FROM projects WHERE id IN (SELECT project_id FROM mine)
+             UNION SELECT subject_id FROM grants WHERE subject_kind = 'user' AND project_id IN (SELECT project_id FROM mine)
+           )
+           SELECT ${userCols} FROM users WHERE id IN (SELECT user_id FROM people) AND id != ?1 AND disabled_at IS NULL
+           ORDER BY name, id`,
+          [userId],
+        )
+        .map(toUser)
+    },
+
+    /** The person's agents that are not revoked, oldest first. */
+    agentsOf(owner: UserId): AgentFacts[] {
+      return db
+        .all<AgentRow>(
+          `SELECT ${agentCols} FROM agents WHERE owner_id = ? AND revoked_at IS NULL ORDER BY created_at, id`,
+          [owner],
+        )
+        .map(toAgent)
+    },
+
+    updateAgent(id: AgentId, input: { name: string; canCreateProjects: boolean }): void {
+      db.run('UPDATE agents SET name = ?, can_create_projects = ? WHERE id = ?', [
+        input.name,
+        input.canCreateProjects ? 1 : 0,
+        id,
+      ])
+    },
+
+    /** Revoking an agent is final: its grants go and every token it holds stops working. */
+    revokeAgent(id: AgentId): void {
+      transaction(() => {
+        const at = now()
+        db.run('UPDATE agents SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL', [at, id])
+        db.run('UPDATE tokens SET revoked_at = ? WHERE agent_id = ? AND revoked_at IS NULL', [at, id])
+        db.run("DELETE FROM grants WHERE subject_kind = 'agent' AND subject_id = ?", [id])
+      })
+    },
+
+    token(id: TokenId): TokenFacts | null {
+      const r = db.get<TokenRow>(`SELECT ${tokenCols} FROM tokens WHERE id = ?`, [id])
+      return r ? toToken(r) : null
+    },
+
+    /** The agent's tokens that are not revoked, newest first. Expired ones are included; the caller marks them. */
+    tokensOf(agent: AgentId): TokenFacts[] {
+      return db
+        .all<TokenRow>(
+          `SELECT ${tokenCols} FROM tokens WHERE agent_id = ? AND revoked_at IS NULL ORDER BY created_at DESC, id DESC`,
+          [agent],
+        )
+        .map(toToken)
+    },
+
+    touchToken(id: TokenId, at: string, from: string): void {
+      db.run('UPDATE tokens SET last_used_at = ?, last_used_from = ? WHERE id = ?', [at, from, id])
     },
 
     /** Admin view: names and owners only. Returns no handle, so no content is reachable from here. */

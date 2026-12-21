@@ -1,0 +1,147 @@
+import { afterEach, expect, test } from 'bun:test'
+import { cleanupTempDirs } from '../testing/tmp'
+import { createWorld } from '../testing/world'
+
+afterEach(cleanupTempDirs)
+
+type Project = { id: string; name: string; lifecycle: string; icon: string | null; createdByAgent: string | null }
+
+async function draftWorld() {
+  const w = createWorld()
+  const ann = w.user('小安', { username: 'ann' })
+  const agentFacts = w.agent(ann, 'Rakazo', { canCreateProjects: true })
+  const agent = w.agentSession(agentFacts)
+  return { w, ann, agent, agentId: agentFacts.id }
+}
+
+test('an agent’s project is a draft owned by its person, with the reason it gave', async () => {
+  const { w, ann, agent, agentId } = await draftWorld()
+  const draft = await w.ok<Project>(agent, 'projects.create', { name: '京都行程', reason: '把討論變成專案' })
+  expect(draft).toMatchObject({ lifecycle: 'draft', createdByAgent: agentId })
+  const listed = await w.ok<{ projects: (Project & { draft: unknown })[] }>(ann.session, 'projects.list', {})
+  expect(listed.projects.find((p) => p.id === draft.id)).toMatchObject({
+    lifecycle: 'draft',
+    role: 'owner',
+    draft: { agentName: 'Rakazo', reason: '把討論變成專案' },
+  })
+  w.close()
+})
+
+test('an agent is shown similar projects it can see before it makes a new one, and never ones it cannot', async () => {
+  const { w, ann, agent, agentId } = await draftWorld()
+  const seen = await w.createProject(ann, '東京旅行')
+  await w.createProject(ann, '東京旅遊')
+  w.aina.aina.setGrant({ agent: agentId }, seen, 'view', ann.id)
+  const refused = await w.invoke(agent, 'projects.create', { name: '東京旅程', reason: '整理行程' })
+  expect(refused).toMatchObject({ ok: false, error: { code: 'not_allowed' } })
+  const message = refused.ok ? '' : refused.error.message
+  expect(message).toContain(`「東京旅行」（${seen}）`)
+  expect(message).not.toContain('東京旅遊')
+  expect(
+    await w.invoke(agent, 'projects.create', { name: '東京旅程', reason: '整理行程', ignoreSimilar: true }),
+  ).toMatchObject({ ok: true })
+  w.close()
+})
+
+test('one agent has at most five drafts open; the sixth is refused with an explanation', async () => {
+  const { w, agent } = await draftWorld()
+  for (const name of ['甲案', '乙案', '丙案', '丁案', '戊案']) {
+    await w.ok(agent, 'projects.create', { name, reason: '測試', ignoreSimilar: true })
+  }
+  const sixth = await w.invoke(agent, 'projects.create', { name: '己案', reason: '測試', ignoreSimilar: true })
+  expect(sixth).toMatchObject({
+    ok: false,
+    error: { code: 'not_allowed', message: expect.stringContaining('5 個草稿') },
+  })
+  w.close()
+})
+
+test('the owner editing a draft keeps it; the owner only reading it does not', async () => {
+  const { w, ann, agent } = await draftWorld()
+  const draft = await w.ok<Project>(agent, 'projects.create', { name: '京都行程', reason: '測試' })
+  await w.ok(ann.session, 'projects.get', { projectId: draft.id })
+  await w.ok(agent, 'tree.create_node', {
+    projectId: draft.id,
+    basis: 0,
+    parentId: null,
+    kind: 'doc',
+    title: 'Agent 寫的',
+    reason: '測試',
+  })
+  expect(w.aina.aina.project(draft.id as never)?.lifecycle).toBe('draft')
+  const { basis } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: draft.id })
+  await w.ok(ann.session, 'tree.create_node', {
+    projectId: draft.id,
+    basis,
+    parentId: null,
+    kind: 'doc',
+    title: '我寫的',
+  })
+  expect(w.aina.aina.project(draft.id as never)?.lifecycle).toBe('active')
+  w.close()
+})
+
+test('sharing a draft keeps it', async () => {
+  const { w, ann, agent } = await draftWorld()
+  w.user('小明', { username: 'ming' })
+  const draft = await w.ok<Project>(agent, 'projects.create', { name: '京都行程', reason: '測試' })
+  await w.ok(ann.session, 'members.add', { projectId: draft.id, username: 'ming', role: 'view' })
+  expect(w.aina.aina.project(draft.id as never)?.lifecycle).toBe('active')
+  w.close()
+})
+
+test('an agent renames and retires only the draft it created', async () => {
+  const { w, ann, agent } = await draftWorld()
+  const other = w.agentSession(w.agent(ann, '另一個', { canCreateProjects: true }))
+  const draft = await w.ok<Project>(agent, 'projects.create', { name: '京都行程', reason: '測試' })
+  w.aina.aina.setGrant(
+    { agent: (other.actor as { agentId: string }).agentId as never },
+    draft.id as never,
+    'develop',
+    ann.id,
+  )
+  expect(await w.invoke(other, 'projects.rename', { projectId: draft.id, name: '改名', reason: '試' })).toMatchObject({
+    ok: false,
+    error: { code: 'not_allowed' },
+  })
+  expect(
+    await w.ok(agent, 'projects.rename', { projectId: draft.id, name: '京都五日', reason: '名稱更清楚' }),
+  ).toMatchObject({ name: '京都五日' })
+  expect(await w.invoke(other, 'projects.retire_draft', { projectId: draft.id, reason: '試' })).toMatchObject({
+    ok: false,
+    error: { code: 'not_allowed' },
+  })
+  expect(await w.ok(agent, 'projects.retire_draft', { projectId: draft.id, reason: '不需要了' })).toMatchObject({
+    lifecycle: 'retired',
+  })
+  expect(await w.invoke(ann.session, 'projects.activate', { projectId: draft.id })).toMatchObject({ ok: true })
+  expect(await w.invoke(agent, 'projects.rename', { projectId: draft.id, name: '再改', reason: '試' })).toMatchObject({
+    ok: false,
+    error: { code: 'not_allowed' },
+  })
+  w.close()
+})
+
+test('only the owner renames a project or changes its icon; a developer member cannot', async () => {
+  const { w, ann } = await draftWorld()
+  const ming = w.user('小明', { username: 'ming' })
+  const project = await w.createProject(ann, '旅行安排')
+  await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'develop' })
+  expect(await w.ok(ann.session, 'projects.set_icon', { projectId: project, icon: '🌸' })).toMatchObject({ icon: '🌸' })
+  expect(await w.ok(ann.session, 'projects.rename', { projectId: project, name: '東京賞櫻' })).toMatchObject({
+    name: '東京賞櫻',
+  })
+  expect(await w.ok(ming.session, 'projects.get', { projectId: project })).toMatchObject({
+    project: { name: '東京賞櫻', icon: '🌸' },
+  })
+  for (const [name, input] of [
+    ['projects.rename', { name: '偷改' }],
+    ['projects.set_icon', { icon: null }],
+  ] as const) {
+    expect(await w.invoke(ming.session, name, { projectId: project, ...input })).toMatchObject({
+      ok: false,
+      error: { code: 'not_allowed' },
+    })
+  }
+  w.close()
+})

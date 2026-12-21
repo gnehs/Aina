@@ -22,11 +22,39 @@ import {
   siteSettings,
   updateSiteSettings,
 } from './admin/actions'
+import {
+  createAgent,
+  issueToken,
+  listAgents,
+  revokeAgent,
+  revokeToken,
+  setAgentGrant,
+  updateAgent,
+} from './agents/actions'
 import { nodesTable } from './core/nodes'
 import type { z } from './core/schema'
 import { type AnyTable, eraseTable, type TableResolver } from './core/table'
 import { listChanges, undo } from './history/actions'
-import { activateProject, createProject, getProject, listProjects, retireProject } from './projects/actions'
+import {
+  addMember,
+  leaveProject,
+  listMembers,
+  memberCandidates,
+  removeMember,
+  removeProjectAgent,
+  setMemberRole,
+  transferProject,
+} from './members/actions'
+import {
+  activateProject,
+  createProject,
+  getProject,
+  listProjects,
+  renameProject,
+  retireDraft,
+  retireProject,
+  setProjectIcon,
+} from './projects/actions'
 import { search } from './search/actions'
 import {
   createRestorePoint,
@@ -36,6 +64,7 @@ import {
   treeAtRestorePoint,
 } from './timemachine/actions'
 import { createNode, deleteNode, moveNode, renameNode, restoreNode } from './tree/actions'
+import { setAgentHidden } from './tree/hide-actions'
 import { setNodeIcon } from './tree/icon-actions'
 
 /**
@@ -81,6 +110,25 @@ export const actions: readonly ActionDef[] = [
   setAdmin,
   siteSettings,
   updateSiteSettings,
+  renameProject,
+  setProjectIcon,
+  retireDraft,
+  setAgentHidden,
+  listMembers,
+  addMember,
+  setMemberRole,
+  removeMember,
+  leaveProject,
+  transferProject,
+  removeProjectAgent,
+  memberCandidates,
+  listAgents,
+  createAgent,
+  updateAgent,
+  revokeAgent,
+  setAgentGrant,
+  issueToken,
+  revokeToken,
 ]
 
 const byName = new Map(actions.map((a) => [a.name, a]))
@@ -142,6 +190,25 @@ export const contracted = {
   'admin.set_admin': setAdmin,
   'admin.settings': siteSettings,
   'admin.update_settings': updateSiteSettings,
+  'projects.rename': renameProject,
+  'projects.set_icon': setProjectIcon,
+  'projects.retire_draft': retireDraft,
+  'tree.set_agent_hidden': setAgentHidden,
+  'members.list': listMembers,
+  'members.add': addMember,
+  'members.set_role': setMemberRole,
+  'members.remove': removeMember,
+  'members.leave': leaveProject,
+  'members.transfer': transferProject,
+  'members.remove_agent': removeProjectAgent,
+  'members.candidates': memberCandidates,
+  'agents.list': listAgents,
+  'agents.create': createAgent,
+  'agents.update': updateAgent,
+  'agents.revoke': revokeAgent,
+  'agents.set_grant': setAgentGrant,
+  'agents.issue_token': issueToken,
+  'agents.revoke_token': revokeToken,
 } as const
 
 type Contracted = typeof contracted

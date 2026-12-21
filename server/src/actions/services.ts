@@ -17,11 +17,13 @@ import { type InviteId, newId, type PasskeyId, type ProjectId, type RestorePoint
 import { canTransition, type ProjectLifecycle } from '../core/lifecycle'
 import type { TableResolver } from '../core/table'
 import { text } from '../core/text'
+import { tokens as bigrams } from '../fts/bigram'
 import { searchProjects } from '../fts/search'
 import type { Gate, Handle, WriteHandle } from '../gate/gate'
 import type { Snapshots } from '../snapshots/engine'
 import type { AinaDb } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
+import { createSharing, type TokenIssuer } from './sharing'
 
 /**
  * Platform capabilities handed to `platform` and `account` actions. Each function takes the handle it
@@ -51,6 +53,7 @@ export type CredentialOps = {
   } | null
   issueInvite(by: UserId, opts: { username: string | null; isAdmin: boolean }): { token: string; expiresAt: string }
   issueResetLink(userId: UserId): { token: string; expiresAt: string }
+  issueToken: TokenIssuer
 }
 
 export type ServiceDeps = {
@@ -60,6 +63,8 @@ export type ServiceDeps = {
   readonly snapshots: Snapshots
   readonly tables: TableResolver
   readonly credentials: CredentialOps
+  /** Where people and agents reach this Aina (AINA_ORIGIN, else localhost), without a trailing slash. */
+  readonly siteUrl: string
 }
 
 export function snapshotOf(aina: AinaDb, actor: Actor): ActorSnapshot {
@@ -123,7 +128,12 @@ export function eventRecord(meta: WriteMeta, rev: number, detail: unknown): Chan
   }
 }
 
-export type ProjectSummary = ProjectFacts & { readonly role: string }
+/** Who made a draft and why, for the drafts area of the sidebar (spec §3). null once it is kept. */
+export type DraftInfo = { readonly agentName: string; readonly reason: string | null } | null
+export type ProjectSummary = ProjectFacts & { readonly role: string; readonly draft: DraftInfo }
+
+/** Drafts one agent may have open at once (spec §3). */
+export const draftLimit = 5
 
 export function createServices(deps: ServiceDeps) {
   const { aina, stores, gate, snapshots, tables, credentials } = deps
@@ -139,15 +149,73 @@ export function createServices(deps: ServiceDeps) {
       stores.drainEvents()
       return aina.project(now.id) ?? fail.notFound()
     },
+
+    /** A draft becomes a real project once its owner works in it or shares it; only looking does not count. */
+    keepDraft(h: Handle<'manage', 'owner'>, meta: WriteMeta): void {
+      if (h.session.actor.kind !== 'human' || aina.project(h.project.id)?.lifecycle !== 'draft') return
+      lifecycle.transition(h, meta, 'active')
+    },
+
+    /** keepDraft after a content write, which runs with a write handle: the owner's edit keeps the draft. */
+    keepEditedDraft(session: Session, projectId: ProjectId, meta: WriteMeta): void {
+      if (session.actor.kind !== 'human' || meta.dryRun) return
+      if (aina.project(projectId)?.lifecycle !== 'draft') return
+      const h = gate.open(session, projectId, { mode: 'manage', role: 'owner' })
+      if (h.ok) lifecycle.keepDraft(h.value, meta)
+    },
+
+    /** An agent retires a draft it created itself (spec §3); a person, any draft they own. */
+    retireDraft(h: Handle<'manage', AtLeast<'develop'>>, meta: WriteMeta): ProjectFacts {
+      const now = aina.project(h.project.id) ?? fail.notFound()
+      const actor = h.session.actor
+      const mine =
+        now.lifecycle === 'draft' &&
+        (actor.kind === 'human' ? h.role === 'owner' : actor.kind === 'agent' && now.createdByAgent === actor.agentId)
+      if (!mine) fail.notAllowed(text.rules.draftOnly)
+      snapshots.create(h, { kind: 'auto', cause: 'before_retire', by: meta.actor })
+      aina.setLifecycle(now.id, 'retired', eventRecord(meta, 0, { from: now.lifecycle, to: 'retired' }))
+      stores.drainEvents()
+      return aina.project(now.id) ?? fail.notFound()
+    },
+  }
+
+  const draftOf = (p: ProjectFacts): DraftInfo =>
+    p.lifecycle === 'draft' && p.createdByAgent
+      ? { agentName: aina.agent(p.createdByAgent)?.name ?? p.createdByAgent, reason: aina.createdReason(p.id) }
+      : null
+
+  /** Projects whose names share at least half their bigrams with `name`, among those the session can read. */
+  const similarTo = (session: Session, name: string) => {
+    const mine = new Set(bigrams(name))
+    if (mine.size === 0) return []
+    return gate
+      .readable(session)
+      .map((h) => h.project)
+      .filter((p) => {
+        const theirs = new Set(bigrams(p.name))
+        const shared = [...mine].filter((t) => theirs.has(t)).length
+        return theirs.size > 0 && shared / Math.min(mine.size, theirs.size) >= 0.5
+      })
   }
 
   const projects = {
     /** Humans create active projects; agents with the permission create drafts owned by their person. */
-    create(session: Session, meta: WriteMeta, input: { name: string }): ProjectFacts {
+    create(
+      session: Session,
+      meta: WriteMeta,
+      input: { name: string; ignoreSimilar?: boolean | undefined },
+    ): ProjectFacts {
       assertSession(session)
       const actor = session.actor
       if (actor.kind === 'automation' || (actor.kind === 'agent' && !actor.canCreateProjects)) {
         fail.notAllowed(text.rules.agentCannotCreateProjects)
+      }
+      if (actor.kind === 'agent') {
+        if (aina.draftCountOf(actor.agentId) >= draftLimit) fail.notAllowed(text.rules.draftLimit(draftLimit))
+        const similar = input.ignoreSimilar ? [] : similarTo(session, input.name)
+        if (similar.length) {
+          fail.notAllowed(text.rules.similarProjects(similar.map((p) => `「${p.name}」（${p.id}）`).join('、')))
+        }
       }
       const id: ProjectId = newId.project()
       const facts: ProjectFacts = {
@@ -156,9 +224,11 @@ export function createServices(deps: ServiceDeps) {
         owner: principalOf(actor),
         flavor: 'normal',
         lifecycle: actor.kind === 'agent' ? 'draft' : 'active',
+        icon: null,
+        createdByAgent: actor.kind === 'agent' ? actor.agentId : null,
       }
       aina.createProject(
-        { ...facts, createdByAgent: actor.kind === 'agent' ? actor.agentId : null },
+        { ...facts, createdReason: actor.kind === 'agent' ? meta.reason : null },
         eventRecord(meta, 0, { name: input.name, lifecycle: facts.lifecycle }),
         'develop',
       )
@@ -166,7 +236,7 @@ export function createServices(deps: ServiceDeps) {
       return facts
     },
     list(session: Session): ProjectSummary[] {
-      return gate.readable(session).map((h) => ({ ...h.project, role: h.role }))
+      return gate.readable(session).map((h) => ({ ...h.project, role: h.role, draft: draftOf(h.project) }))
     },
   }
 
@@ -407,9 +477,27 @@ export function createServices(deps: ServiceDeps) {
     remove: (h: Handle<'manage', 'owner'>, id: string) => snapshots.remove(h, id),
   }
 
+  const sharing = createSharing({
+    aina,
+    stores,
+    gate,
+    issueToken: credentials.issueToken,
+    mcpUrl: `${deps.siteUrl}/mcp`,
+  })
+
   return {
-    project: { lifecycle, history, restorePoints },
-    account: { projects, search, me, logins, profile, security, admin },
+    project: { lifecycle, history, restorePoints, members: sharing.members, settings: sharing.settings },
+    account: {
+      projects,
+      search,
+      me,
+      logins,
+      profile,
+      security,
+      admin,
+      members: { candidates: sharing.members.candidates },
+      agents: sharing.agents,
+    },
   }
 }
 

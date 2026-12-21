@@ -1,5 +1,5 @@
 import { type Actor, principalOf } from './actor'
-import type { ProjectId, UserId } from './ids'
+import type { AgentId, ProjectId, UserId } from './ids'
 import type { ProjectFlavor, ProjectLifecycle } from './lifecycle'
 
 /** Project roles, spec §11, in increasing order. */
@@ -48,6 +48,10 @@ export type ProjectFacts = {
   readonly owner: UserId
   readonly flavor: ProjectFlavor
   readonly lifecycle: ProjectLifecycle
+  /** An emoji or short text shown before the name; null shows the default icon. */
+  readonly icon: string | null
+  /** The agent that created this project as a draft, or null when a person created it. */
+  readonly createdByAgent: AgentId | null
 }
 
 /** What a session may see inside one project. Computed once per handle, applied by every read. */

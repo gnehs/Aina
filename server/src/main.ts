@@ -12,7 +12,13 @@ const aina = openAina(config.dataDir, config)
 const app = aina.http({
   staticFiles: [serveStatic({ root: webDist }), serveStatic({ root: webDist, path: 'index.html' })],
 })
-const server = Bun.serve({ port: config.port, fetch: app.fetch })
+const server = Bun.serve({
+  port: config.port,
+  fetch(request, bun) {
+    aina.rememberClientIp(request, bun.requestIP(request)?.address ?? null)
+    return app.fetch(request, bun)
+  },
+})
 console.log(`aina listening on http://localhost:${server.port} (data: ${config.dataDir})`)
 
 const setup = aina.setupLink(publicUrl(config, server.port))
