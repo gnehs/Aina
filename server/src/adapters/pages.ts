@@ -12,7 +12,8 @@ import { text } from '../core/text'
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c)
 
-const style = `
+/** Served at /auth/page.css. A file, not a <style> element, so the CSP needs no 'unsafe-inline'. */
+export const pageStyle = `
 :root{color-scheme:light dark;--paper:light-dark(#fff,#191919);--paper-sidebar:light-dark(#f8f7f4,#202020);
 --paper-raised:light-dark(#fff,#262626);--ink:light-dark(#2b2a27,#e7e6e2);--ink-muted:light-dark(#6f6d68,#a19f9a);
 --ink-subtle:light-dark(#97958f,#7d7b76);--line:light-dark(#e8e6e1,#303030);--line-strong:light-dark(#d6d3cc,#3e3e3e);
@@ -55,11 +56,12 @@ h1,h2,p{margin:0}
 [hidden]{display:none!important}
 `
 
-const page = (title: string, body: string, script = '') => `<!doctype html>
+const page = (title: string, body: string, script = false) => `<!doctype html>
 <html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${esc(title)} · Aina</title>
-<style>${style}</style></head><body><main class="login"><div class="login-card">
-<div class="login-brand" aria-hidden="true">🌱</div>${body}</div></main>${script ? `<script>${script}</script>` : ''}</body></html>`
+<link rel="stylesheet" href="${pageAssets.style}">${script ? `<script src="${pageAssets.script}" defer></script>` : ''}</head>
+<body><main class="login"><div class="login-card">
+<div class="login-brand" aria-hidden="true">🌱</div>${body}</div></main></body></html>`
 
 const errorOf = (issues: readonly Issue[], field: string, id: string) => {
   const m = issues.find((i) => i.path === field)?.message
@@ -84,21 +86,25 @@ const newPasswordField = (issues: readonly Issue[]) =>
  aria-describedby="password-hint"${invalidAttrs(issues, 'password', 'password')}>
 <small class="field-hint" id="password-hint">${esc(text.auth.newPasswordHint(passwordRules.min))}</small>${errorOf(issues, 'password', 'password')}</div>`
 
-/** Fills the hidden time zone from the browser, so a new account starts in the person's own zone. */
-const timezoneScript = `document.querySelectorAll('input[name=timezone]').forEach(function(i){i.value=Intl.DateTimeFormat().resolvedOptions().timeZone})`
+/** Where the pages' stylesheet and script are served; adapters/http.ts routes them. */
+export const pageAssets = { style: '/auth/page.css', script: '/auth/page.js' } as const
 
 /**
- * The passkey half of the invite and reset pages. Hidden unless the server has a relying party and
- * this page is a secure context with JSON WebAuthn support; then it asks the server for options,
- * lets the browser create the passkey and sends credential.toJSON() back.
+ * Served at /auth/page.js, one file for every page. It fills the hidden time zone from the browser,
+ * so a new account starts in the person's own zone. On a page with a passkey button it runs the
+ * passkey half of the invite and reset pages: hidden unless this page is a secure context with JSON
+ * WebAuthn support; then it asks the server for options, lets the browser create the passkey and
+ * sends credential.toJSON() back. The button's data-fields names the form fields to send first.
  */
-const passkeyScript = (fields: readonly string[]) => `
+export const pageScript = `
+document.querySelectorAll('input[name=timezone]').forEach(function(i){i.value=Intl.DateTimeFormat().resolvedOptions().timeZone});
 (function(){
 var box=document.getElementById('passkey-choice'),note=document.getElementById('passkey-note'),btn=document.getElementById('passkey-button'),
 status=document.getElementById('status'),form=document.getElementById('account-form');
+if(!btn)return;
 var P=window.PublicKeyCredential;
 if(!box||!window.isSecureContext||!P||!P.parseCreationOptionsFromJSON){if(box)box.hidden=true;if(note)note.hidden=false;return}
-var fields=${JSON.stringify(fields)};
+var fields=(btn.dataset.fields||'').split(' ').filter(Boolean);
 function say(m){status.textContent=m;status.className='notice error'}
 btn.addEventListener('click',async function(){
   for(var i=0;i<fields.length;i++){var el=form.elements.namedItem(fields[i]);if(el&&!el.reportValidity())return}
@@ -142,7 +148,7 @@ ${displayNameField(values.displayName ?? '', issues)}
 <input type="hidden" name="timezone">
 <button class="button primary" type="submit">${esc(text.auth.setupSubmit)}</button>
 </form>`,
-    timezoneScript,
+    true,
   )
 }
 
@@ -162,10 +168,10 @@ export function loginConfirmPage(action: string, displayName: string): string {
   )
 }
 
-const passkeyChoice = (label: string, passkey: boolean) =>
+const passkeyChoice = (label: string, passkey: boolean, fields: readonly string[]) =>
   passkey
     ? `<div class="divider">${esc(text.auth.or)}</div>
-<div class="choice" id="passkey-choice"><button class="button" type="button" id="passkey-button">${esc(label)}</button></div>
+<div class="choice" id="passkey-choice"><button class="button" type="button" id="passkey-button" data-fields="${esc(fields.join(' '))}">${esc(label)}</button></div>
 <p class="notice warn" id="passkey-note" hidden>${esc(text.auth.passkeyHttpNote)}</p>`
     : `<p class="notice warn" id="passkey-note">${esc(text.auth.passkeyHttpNote)}</p>`
 
@@ -188,11 +194,11 @@ ${displayNameField(values.displayName ?? '', issues)}
 <input type="hidden" name="timezone">
 <div class="choice">${newPasswordField(issues)}
 <button class="button primary" type="submit">${esc(text.auth.createWithPassword)}</button></div>
-${passkeyChoice(text.auth.createWithPasskey, passkey)}
+${passkeyChoice(text.auth.createWithPasskey, passkey, ['username', 'displayName'])}
 <p class="notice${failure ? ' error' : ''}" id="status" role="status">${failure ? esc(failure) : ''}</p>
 </form>
 <p class="notice">${esc(text.auth.hostNotice)}</p>`,
-    `${timezoneScript};${passkey ? passkeyScript(['username', 'displayName']) : ''}`,
+    true,
   )
 }
 
@@ -210,9 +216,9 @@ export function resetPage(
 <input type="text" name="username" autocomplete="username" value="${esc(account.username ?? '')}" hidden readonly>
 <div class="choice">${newPasswordField(issues)}
 <button class="button primary" type="submit">${esc(text.auth.resetWithPassword)}</button></div>
-${passkeyChoice(text.auth.resetWithPasskey, passkey)}
+${passkeyChoice(text.auth.resetWithPasskey, passkey, [])}
 <p class="notice" id="status" role="status"></p>
 </form>`,
-    passkey ? passkeyScript([]) : '',
+    passkey,
   )
 }
