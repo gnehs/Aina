@@ -21,6 +21,9 @@ export type RestorePoint = Output<'timemachine.list_restore_points'>['points'][n
 export type Change = Output<'history.list_changes'>['changes'][number]
 export type Login = Output<'account.list_logins'>['logins'][number]
 export type SearchHit = Output<'search.query'>['hits'][number]
+export type SecurityEvent = Output<'account.security_log'>['events'][number]
+export type SecurityEventKind = SecurityEvent['kind']
+export type SecurityActor = SecurityEvent['by']
 
 type WireNode = Output<'projects.get'>['tree'][number]
 

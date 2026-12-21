@@ -257,6 +257,7 @@ export function createServices(deps: ServiceDeps) {
 
   /** How the web shows a security record entry: an admin by name, never by account id. */
   const shown = (e: SecurityEvent) => ({
+    id: e.id,
     kind: e.kind,
     by: e.by.kind === 'admin' ? { kind: 'admin' as const, name: e.by.name } : e.by,
     device: e.device,
