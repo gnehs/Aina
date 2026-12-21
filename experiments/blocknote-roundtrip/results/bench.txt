@@ -1,0 +1,3 @@
+60 blocks, 1480 chars: parse 40ms, read_doc 26ms (BlockNote whole-doc export 10ms), edit_doc 20ms ok=true
+600 blocks, 14891 chars: parse 67ms, read_doc 85ms (BlockNote whole-doc export 55ms), edit_doc 62ms ok=true
+1500 blocks, 37391 chars: parse 165ms, read_doc 165ms (BlockNote whole-doc export 150ms), edit_doc 149ms ok=true

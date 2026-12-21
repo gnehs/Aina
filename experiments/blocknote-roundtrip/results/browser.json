@@ -1,0 +1,72 @@
+{
+  "browserServerMarkdownMismatches": [],
+  "imeCdpKeyCode229Enter": [
+    [
+      "paragraph",
+      "前文"
+    ],
+    [
+      "paragraph",
+      "飯"
+    ]
+  ],
+  "imeSyntheticIsComposingEnter": {
+    "isComposingSeen": true,
+    "blocks": [
+      [
+        "paragraph",
+        "前文"
+      ],
+      [
+        "paragraph",
+        "飯"
+      ]
+    ]
+  },
+  "controlPlainEnterSplits": [
+    [
+      "paragraph",
+      "前文"
+    ],
+    [
+      "paragraph",
+      "飯店"
+    ],
+    [
+      "paragraph",
+      ""
+    ]
+  ],
+  "slashMenuItems": [
+    "Heading 1Top-level heading⌘-Alt-1",
+    "Heading 2Key section heading⌘-Alt-2",
+    "Heading 3Subsection and group heading⌘-Alt-3",
+    "QuoteQuote or excerpt",
+    "Numbered ListList with ordered items⌘-Shift-7",
+    "Bullet ListList with unordered items⌘-Shift-8",
+    "Check ListList with checkboxes⌘-Shift-9",
+    "ParagraphThe body of your document⌘-Alt-0",
+    "Code BlockCode block with syntax highlighting⌘-Alt-c",
+    "DividerVisually divide blocks",
+    "TableTable with editable cells",
+    "ImageResizable image with caption",
+    "Heading 4Minor subsection heading⌘-Alt-4",
+    "Heading 5Small subsection heading⌘-Alt-5",
+    "Heading 6Lowest-level heading⌘-Alt-6",
+    "EmojiSearch for and insert an emoji"
+  ],
+  "formattingToolbarButtons": [
+    "Paragraph",
+    "Bold",
+    "Italic",
+    "Strike",
+    "Code",
+    "Align text left",
+    "Align text center",
+    "Align text right",
+    "Nest block",
+    "Unnest block",
+    "Create link"
+  ],
+  "pageErrors": []
+}
