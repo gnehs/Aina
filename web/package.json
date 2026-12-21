@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "verify": "vite build && bun scripts/verify.ts && bun scripts/verify-auth.ts && bun scripts/verify-members.ts"
+    "verify": "vite build && bun scripts/verify.ts && bun scripts/verify-auth.ts && bun scripts/verify-members.ts && bun scripts/verify-sheet.ts"
   },
   "dependencies": {
     "@ui-sdk/core": "0.1.0-beta.26",
