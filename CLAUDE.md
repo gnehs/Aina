@@ -13,7 +13,8 @@
 | `bun run typecheck` | `server/` 和 `web/` 的型別檢查（TypeScript strict） |
 | `bun run lint` | Biome：格式和 lint。`bunx biome check --write .` 自動修 |
 | `bun run build:web` | 建置前端到 `web/dist`，`server/src/main.ts` 會直接提供這些檔案 |
-| `bun run --cwd server start` | 啟動伺服器（`AINA_DATA` 指定資料夾，`PORT` 預設 3000） |
+| `bun run --cwd server start` | 啟動伺服器（`AINA_DATA` 指定資料夾，`PORT` 預設 3000，`AINA_ORIGIN` 是對外網址）。全新資料夾會在啟動紀錄印出建立第一個管理員的連結 |
+| `bun run --cwd server login-link <帳號名稱>` | 印出一次性登入連結，伺服器執行中也能用。新指令加在 `server/src/cli.ts` 的指令表 |
 | `bun run --cwd server migrations:lock` | 把新的 migration 加進雜湊鎖（發布） |
 | `bun run --cwd server schema:doc` | 從 migration 重新產生 `docs/architecture/foundation/schema.sql` |
 
@@ -32,7 +33,7 @@ server/src/
   snapshots/   還原點和倒回
   fts/         中文雙字切分和搜尋
   actions/     defineAction 和 invoke
-  tree/ projects/ history/ timemachine/ search/   動作
+  account/ tree/ projects/ history/ timemachine/ search/   動作
   kinds/       內容種類，一種一個資料夾
   registry.ts  動作名單
   adapters/    HTTP（Hono）和 MCP

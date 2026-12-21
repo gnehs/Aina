@@ -124,11 +124,29 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 
 22. 原設計的 `kinds/registry.ts` 拆成兩處。`core/kinds.ts` 的 `nodeKinds` 是樹接受的節點種類，tree 不能 import `kinds/`。`registry.ts` 的 `trackedTables` 是撤銷和 schema 測試用的表清單。沒有做 `defineKind`，因為這一輪沒有任何 kind 實作，留給第一個 kind 的子代理依需要加。doc、sheet、database 已經在 `nodeKinds` 裡，所以 `create_node` 現在就能建這三種節點，只是還沒有內容表。
 
+**登入**
+
+23. 人的身分多一個欄位 `loginId`：human Actor 是 `{ kind: 'human', userId, loginId }`，和 agent 帶 `tokenId` 同一個做法。登出、登入裝置清單、登出其他裝置都要知道目前是哪一個登入狀態，放在 Actor 上就不會出現「Agent 帶著登入代碼」這種不合法的組合。`humanSession(aina, login, via)` 收的是登入狀態，不是使用者編號，所以每個 human Session 都對得到 `logins` 的一列。測試的 `w.humanSession()` 也建立真的登入狀態。
+26. 登入儀式和每個請求分開。儀式（現在只有一次性連結，之後是密碼、passkey、OIDC）驗證憑證後呼叫 `auth/logins.ts` 的 `startLogin()` 建立登入狀態並拿到 cookie 代碼；之後每個請求用 `sessionFromLogin()` 查雜湊、檢查到期，最後進 `humanSession()`。新的登入方式只要寫自己的驗證，結尾呼叫 `startLogin()`。
+27. 一次性連結和登入狀態都是 32 bytes 隨機值，資料庫只存 SHA-256。這些值熵夠高，不需要慢雜湊；密碼才需要 argon2id。`login_links.purpose` 沒有 CHECK，之後的重設連結直接加新的值。
+28. 兌換連結用 GET，直接設定 cookie 並導回首頁。代價是會自動預覽網址的聊天軟體可能先把連結用掉。這個連結是管理員自己從伺服器指令貼到自己的瀏覽器，所以接受。建立管理員的連結 GET 只顯示表單，POST 才用掉。
+29. 建立第一個管理員的表單由伺服器產生 HTML（`adapters/pages.ts`），不靠 `web/`，所以還沒建置前端也能完成第一次設定。文字在 `core/text.ts`。
+30. 用 cookie 的非 GET 請求一律比對 `Origin`，讀取也比對，因為所有動作都是 POST，分讀寫反而要多一張表。沒帶 `Origin` 視同不符。Bearer 請求不比對，因為 token 不會被瀏覽器自動帶上。
+31. `last_used_at` 最多 10 分鐘寫一次，不讓每個讀取都寫 aina.db。裝置清單的「最後使用」因此最多差 10 分鐘。
+32. 來源位址取自連線本身（`Bun.serve` 的 `requestIP`）。放在反向代理後面時看到的是代理的位址，目前不信任 `X-Forwarded-For`。只用來顯示，不參與判斷。
+
+**伺服器指令和 aina.db**
+
+33. `login-link` 這類指令是另一個程序，伺服器可能正在跑。底座的「單一寫入者」指的是每個專案的 `data.db` 只有一條連線，靠同步交易不用鎖。aina.db 不靠這個假設：伺服器不快取 aina.db 的任何東西，每個請求重新讀；寫入一律走 `Db.tx` 的 `BEGIN IMMEDIATE`；連線開 WAL 和 `busy_timeout = 5000`。所以第二個程序寫 aina.db 時由 SQLite 的檔案鎖排隊，伺服器下一個請求就讀得到。指令只寫一列 `login_links`，交易很短。
+34. 指令不開專案檔，不跑 migration，也不建立 aina.db（`app.ts` 的 `inAinaDb()`）。它在同一個 `BEGIN IMMEDIATE` 交易裡先確認 aina.db 沒有待套用的 migration，再寫入。有待套用的就拒絕，請人先用新版本啟動伺服器。這樣指令不會在伺服器升級途中寫進一個結構不對的資料庫；升級前的複製（`VACUUM INTO`）也是在待套用時才做，所以兩者不會同時發生。
+35. 指令分派在 `server/src/cli.ts`，一張指令表，`package.json` 每個指令一行 script 指向同一個入口。之後的重設連結等指令加在表裡。
+36. 連結的網址用 `AINA_ORIGIN` 的第一個值，沒設定時是 `http://localhost:<PORT>`。從別台電腦連線時要設定 `AINA_ORIGIN`，否則印出的連結打不開，cookie 寫入的 `Origin` 比對則退回「和 Host 相同」。
+
 **這一輪沒做的**
 
-23. 只有 Bearer token 的驗證。人登入的入口是 `auth/session.ts` 的 `humanSession()`，passkey 和 OIDC 之後接在這裡。
 24. 搜尋只索引節點標題。單一個中文字的查詢比不到雙字索引，查不到東西，列為已知限制。
 25. Agent 的草稿數量上限沒做。
+37. 只有一次性連結登入。密碼（決定 05）、passkey、OIDC、邀請之後接在 `startLogin()`。
 
 ## Open questions and risks
 

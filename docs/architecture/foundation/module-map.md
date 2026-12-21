@@ -20,7 +20,7 @@ server/src/
 │  ├─ project-store.ts 專案連線池、單一寫入者、換檔、啟動時對帳
 │  └─ failpoint.ts 測試用的強制終止點
 ├─ migrations/   aina/、project/、log/ 三套 .sql，migrate.ts，lock.ts
-├─ auth/         Session 的唯一鑄造處：Bearer token 查雜湊、人的 Session 入口
+├─ auth/         Session 的唯一鑄造處：Bearer token 查雜湊；登入狀態（cookie）和一次性連結（logins.ts）
 ├─ gate/         Gate.open → ReadHandle / WriteHandle；ReadView 套用可見範圍
 ├─ fts/          中文雙字切分、FTS 表的寫入、跨專案搜尋
 ├─ changes/      committer（WriteTx）、暫存紀錄搬移、撤銷、讀紀錄
@@ -31,11 +31,13 @@ server/src/
 ├─ history/      列出修改、撤銷
 ├─ timemachine/  還原點和倒回的動作
 ├─ search/       搜尋動作
+├─ account/      我是誰、登出、登入裝置
 ├─ kinds/        內容種類，一種一個資料夾；registry.ts 是唯一的清單
 ├─ registry.ts   動作名單
-├─ adapters/     http.ts（唯一 import hono 的檔案）、mcp.ts（唯一 import MCP SDK 的檔案）
+├─ adapters/     http.ts（唯一 import hono 的檔案，含登入連結的端點）、mcp.ts（唯一 import MCP SDK 的檔案）、pages.ts（建立管理員的表單）
 ├─ app.ts        組裝：aina.db → 連線池 → Gate → invoke → 轉接器
-├─ main.ts       啟動伺服器（@hono/bun）
+├─ main.ts       啟動伺服器（@hono/bun），全新資料夾時印出建立管理員的連結
+├─ cli.ts        伺服器指令的入口和指令表（login-link）
 ├─ layers.ts     分層規則，資料，由 layers.test.ts 強制
 └─ testing/      createWorld、強制終止的子程序、紀錄不變式
 ```
@@ -72,10 +74,10 @@ server/src/
 | changes | `changes/` | core、store、gate、fts |
 | snapshots | `snapshots/` | core、store、gate、changes、migrations |
 | actions | `actions/` | core、store、gate、fts、changes、snapshots |
-| 動作資料夾 | `tree/`、`projects/`、`history/`、`timemachine/`、`search/`、`kinds/` | core、actions |
+| 動作資料夾 | `account/`、`tree/`、`projects/`、`history/`、`timemachine/`、`search/`、`kinds/` | core、actions |
 | registry | `registry.ts` | core、actions、動作資料夾 |
 | adapters | `adapters/` | core、actions、auth、registry |
-| app | `app.ts`、`main.ts` | 全部 |
+| app | `app.ts`、`main.ts`、`cli.ts` | 全部 |
 | testing | `testing/`、`*.test.ts` | 全部 |
 
 另外幾條：
