@@ -221,7 +221,7 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 | `members.transfer` | `{ projectId, userId }` | `{}`。對方要已經是成員；原擁有者改成「開發」 |
 | `members.remove_agent` | `{ projectId, agentId }` | 同 `members.list`。擁有者把任何人的 Agent 移出自己的專案 |
 | `members.candidates` | `{}` | `{ people: [{ userId, username, displayName }] }`：只列和你共用過專案的人，不列全站帳號 |
-| `projects.rename`、`projects.set_icon` | `{ projectId, name }`、`{ projectId, icon }` | 專案資料。擁有者，或建立這份草稿的 Agent |
+| `projects.rename`、`projects.set_icon` | `{ projectId, name, ignoreSimilar? }`、`{ projectId, icon }` | 專案資料。擁有者，或建立這份草稿的 Agent。Agent 改名和建立草稿用同一個相似名稱檢查（`actions/similar.ts`），排除這份草稿自己 |
 | `projects.retire_draft` | `{ projectId }` | 專案資料。草稿的擁有者或建立它的 Agent |
 | `tree.set_agent_hidden` | `{ projectId, basis, nodeId, hidden }` | `{ id, agentHidden }`。至少「使用」；隱藏的節點和底下的內容 Agent 都讀不到 |
 | `agents.list` | `{}` | `{ mcpUrl, agents: [{ id, name, canCreateProjects, createdAt, grants, tokens }] }`，只有自己的 Agent |

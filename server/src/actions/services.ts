@@ -25,13 +25,13 @@ import {
 import { canTransition, type ProjectLifecycle } from '../core/lifecycle'
 import type { TableResolver } from '../core/table'
 import { text } from '../core/text'
-import { tokens as bigrams } from '../fts/bigram'
 import { searchProjects } from '../fts/search'
 import type { Gate, Handle, WriteHandle } from '../gate/gate'
 import type { Snapshots } from '../snapshots/engine'
 import type { AinaDb, SecurityActor, SecurityEvent, SecurityEventKind } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
 import { createSharing, type TokenIssuer } from './sharing'
+import { refuseSimilarName } from './similar'
 
 /**
  * Platform capabilities handed to `platform` and `account` actions. Each function takes the handle it
@@ -193,20 +193,6 @@ export function createServices(deps: ServiceDeps) {
       ? { agentName: aina.agent(p.createdByAgent)?.name ?? p.createdByAgent, reason: aina.createdReason(p.id) }
       : null
 
-  /** Projects whose names share at least half their bigrams with `name`, among those the session can read. */
-  const similarTo = (session: Session, name: string) => {
-    const mine = new Set(bigrams(name))
-    if (mine.size === 0) return []
-    return gate
-      .readable(session)
-      .map((h) => h.project)
-      .filter((p) => {
-        const theirs = new Set(bigrams(p.name))
-        const shared = [...mine].filter((t) => theirs.has(t)).length
-        return theirs.size > 0 && shared / Math.min(mine.size, theirs.size) >= 0.5
-      })
-  }
-
   const projects = {
     /** Humans create active projects; agents with the permission create drafts owned by their person. */
     create(
@@ -221,10 +207,7 @@ export function createServices(deps: ServiceDeps) {
       }
       if (actor.kind === 'agent') {
         if (aina.draftCountOf(actor.agentId) >= draftLimit) fail.notAllowed(text.rules.draftLimit(draftLimit))
-        const similar = input.ignoreSimilar ? [] : similarTo(session, input.name)
-        if (similar.length) {
-          fail.notAllowed(text.rules.similarProjects(similar.map((p) => `「${p.name}」（${p.id}）`).join('、')))
-        }
+        if (!input.ignoreSimilar) refuseSimilarName(gate, session, input.name, null)
       }
       const id: ProjectId = newId.project()
       const facts: ProjectFacts = {

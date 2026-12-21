@@ -9,6 +9,7 @@ import type { Gate, Handle } from '../gate/gate'
 import type { AgentFacts, AinaDb, TokenFacts } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
 import { eventRecord } from './services'
+import { refuseSimilarName } from './similar'
 
 /** What issuing a token needs from auth/: the secret is made and hashed there, never here. */
 export type TokenIssuer = (
@@ -185,8 +186,14 @@ export function createSharing(deps: SharingDeps) {
       if (!allowed) fail.notAllowed(text.rules.projectSettingsOwnerOnly)
       return project
     },
-    rename(h: Handle<'write', AtLeast<'develop'>>, meta: WriteMeta, name: string) {
+    rename(
+      h: Handle<'write', AtLeast<'develop'>>,
+      meta: WriteMeta,
+      input: { name: string; ignoreSimilar?: boolean | undefined },
+    ) {
       const project = settings.canEdit(h)
+      const { name } = input
+      if (h.session.actor.kind === 'agent' && !input.ignoreSimilar) refuseSimilarName(gate, h.session, name, project.id)
       logged(project.id, meta, { change: 'renamed', from: project.name, to: name }, () =>
         aina.setProjectName(project.id, name),
       )
