@@ -48,31 +48,33 @@ kinds/<name>/
 
 ## 文件 `doc`
 
-依 `docs/decisions/15-1-blocknote-markdown.md`：以 BlockNote JSON 為準，Markdown 是衍生的，每個頂層區塊一列。
+依 `docs/decisions/15-1-blocknote-markdown.md`：以 BlockNote JSON 為準，Markdown 是衍生的，每個頂層區塊一列。已實作在 `server/src/kinds/doc/`。
 
 ```sql
 CREATE TABLE _aina_doc_blocks (
   node_id  TEXT NOT NULL,
   block_id TEXT NOT NULL,       -- BlockNote 的 block id，存檔之間不變
-  pos      TEXT NOT NULL,       -- 分數索引（core/positions.ts），插入不搬動其他區塊
-  content  TEXT NOT NULL,       -- 這個頂層區塊的 BlockNote JSON（含子區塊）
+  pos      TEXT NOT NULL,       -- 分數索引，插入只寫新的那一列
+  content  TEXT NOT NULL,       -- 這個頂層區塊的 JSON（含子區塊），已依 blocks.ts 的形狀檢查過
+  md       TEXT NOT NULL,       -- 這一塊自己的 Markdown，給 read_doc 拼整份和修改紀錄顯示前後
   _rev     INTEGER NOT NULL,
   PRIMARY KEY (node_id, block_id)
 );
 ```
 
-```ts
-defineTable({ name: '_aina_doc_blocks', key: ['node_id', 'block_id'], node: r => r.node_id,
-              columns: …, search: r => plainTextOf(r.content) })
-```
+表的 `rules` 檢查 `content` 是 Aina 接受的形狀、id 和 `block_id` 相同；撤銷和倒回寫回的列也要過。`search` 是區塊的純文字。
 
 | 動作 | MCP 工具 | 角色 | 說明 |
 |---|---|---|---|
-| `doc.read` | `read_doc` | view | 回傳 Markdown、`basis`、每個頂層區塊在 Markdown 裡的起訖位置 |
-| `doc.replace_span` | `edit_doc` | use | `{ nodeId, find, replace, basis }`。`find` 必須剛好出現一次。`findSpan` 對命中的區塊呼叫 `tx.depend`，只重新解析碰到的區塊，內容沒變的區塊沿用原 id |
-| `doc.put_blocks` | 不給 MCP | use | 網頁編輯器逐段自動儲存：`{ nodeId, blocks: [{ blockId, pos, content }], deleted: [blockId], basis }` |
+| `doc.read` | `read_doc` | view | 整份 Markdown、`basis`、每個頂層區塊在 Markdown 裡的起訖位置和 id |
+| `doc.replace_span` | `edit_doc` | use | `{ find, replace }`。`find` 必須剛好出現一次。碰到的區塊都 `tx.depend`；重新解析後 Markdown 一樣的區塊沿用原 id、不寫入，所以原樣寫回不留紀錄 |
+| `doc.insert_blocks` | `insert_doc` | use | 接在 `afterBlockId`（null 是最前面）後面插入 Markdown；依賴那一塊，它被刪掉就退回 |
+| `doc.replace_block` | `replace_doc_block` | use | 用 Markdown 換掉一塊，空字串是刪除 |
+| `doc.delete_blocks` | `delete_doc_blocks` | use | 刪除幾塊 |
+| `doc.blocks` | 不給 MCP | view | 編輯器讀取：整份的 id 和版本，加上 `since` 之後改過的區塊 JSON；時鐘沒動時只回 `unchanged` |
+| `doc.put_blocks` | 不給 MCP | use | 編輯器存檔：`puts: [{ blockId, content?, after? }]`、`deletes`。只送新的、改過的、搬過的區塊；接連的新區塊一起排位置 |
 
-必須有的測試：Agent 用舊版本改人剛改過的段落被退回；同樣的舊版本改另一段通過；在一段前面插入新段落，原本那段的 id 不變。
+測試在 `kinds/doc/doc.test.ts`（行為）和 `kinds/doc/markdown.test.ts`（15-1 實驗搬過來的往返案例）。瀏覽器情境是 `web/scripts/verify-doc.ts`。
 
 ## 試算表 `sheet`
 

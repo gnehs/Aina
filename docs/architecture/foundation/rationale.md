@@ -219,6 +219,8 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 78. **密碼正規化。** 密碼在雜湊和比對前都轉成 NFKC，長度限制也用 NFKC 之後的長度。輸入法打出的全形英數字（`ＡＢＣ１２３`）和組合字元（`é` 有兩種編碼）在不同裝置上會變成不同的位元組，NFKC 讓它們相同。NIST SP 800-63B 建議 NFKC 或 NFKD；選 NFKC 是因為它同時折疊全形和半形，這是中文使用者最常遇到的差異。代價是改版前用非 NFKC 字元設的密碼會對不上，要重設；目前還沒有正式使用者，所以不做相容的第二次比對。
 79. **邀請不能用來查帳號名稱。** 原本拿著一張邀請可以無限次呼叫 passkey 的 options 端點問「這個名稱有沒有人用」，邀請也不會用掉。現在 options 不查名稱；只有真的兌換時才回答「已經有人用了」，每次回答記在 `invites.taken_answers`，第 5 次就作廢這張邀請。
 
+**試算表（sheet）**
+
 80. **衍生表（試算表的公式結果）。** `defineTable({ derived: true })` 宣告不做版本的表：沒有 `_rev`、不記紀錄、不撤銷、不能 `depend`、不能有 `rules` 或搜尋欄位。寫入仍在同一個交易裡，可見範圍照樣檢查（寫到看不到的節點回 `not_found`）。試算表把公式算出的值放在這裡，因為它是內容的函數，撤銷內容後重算即可；放進受追蹤的表會讓每次重算都變成一筆修改，也讓撤銷和重算互相衝突。`tables.test.ts` 也比對衍生表的欄位和 migration。
 81. **每個節點最後被改的時鐘值。** committer 在同一個交易裡維護 `_aina_node_revs(node_id, rev)`，`ReadView.changedAt(node)` 回 `max(rev, floor)`。用途是讓編輯器只問「這個節點變了沒」：試算表每兩秒輪詢一次，比讀整張表便宜。倒回時表跟著 data.db 回去，`floor` 讓讀到的值仍然往前走，所以倒回之後開著的頁面會發現並重新載入。不參與衝突檢查。
 82. **紀錄附帶說明。** `tx.detail(value)` 讓動作在寫入當下替這筆修改留一段 JSON（存在既有的 `detail` 欄），列表原樣回傳。試算表用它記下改到的格子的 A1 位址和插入、刪除了哪些列欄，因為 A1 位址只在寫入當下算得出來（之後列會移動），從列的 id 事後推回去不可靠。說明的形狀是 `core/change.ts` 的 `ChangeDetail` 其中一種（試算表是 `change: 'sheet'`），`detailAudience` 決定 Agent 讀不讀得到；`sheet` 只有這張表自己的格子和列欄，給 `everyone`。同一筆修改若也是 Agent 連帶刪了隱藏節點，`hidden_along` 優先；種類的寫入不會刪節點，兩者實際上不會同時出現。
@@ -228,9 +230,22 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 86. **公式結果的新舊。** `calc_state.rev` 記下公式結果對應的時鐘值。Agent 寫入時算好的結果，若準備之後沒有別人改過這個節點，就標成這次寫入的版本；否則標成準備時讀到的版本，`read_sheet` 看到它比 `changedAt` 舊時當場重算（不存）。瀏覽器的寫入不帶公式結果（Univer 把它們標成 `onlyLocal`），瀏覽器載入時一律重算（`CalculationMode.FORCED`）。
 87. **Univer 的 `<style>` 和 CSP。** Univer 會往 `<head>` 加 `<style>`：主題的 CSS 變數、格式刷的游標、文件編輯器的選取樣式，以及它打包的 sonner 在載入時加的一段。CSP 的 `style-src 'self'` 會擋。試算表的 chunk 在 Univer 之前載入 `web/src/ui/kinds/sheet/csp-styles.ts`，把加到 `<head>` 的 `<style>` 改成 constructed style sheet（和 ui-sdk 同一條路），元素本身不進 DOM，`sheet`、`remove()`、之後補上的文字和同 `id` 取代都照 Univer 的預期運作。所以 CSP 不用放寬。實測時沒有看到 Worker、blob URL、`eval` 或 `new Function` 的違規：Univer 的公式引擎在主執行緒跑，沒有用到 `script-src` 之外的東西。
 
+**文件（doc）**
+
+80. **伺服器自己轉 Markdown，同步地在交易裡做。** BlockNote 的 core 有同步的 `tryParseMarkdownToBlocks` 和 `blocksToMarkdownLossy`，只需要一個 `document`。`kinds/doc/markdown.ts` 用 jsdom 在呼叫期間暫時放上 `document`，呼完拿掉，所以寫入的 `run` 仍是同步的，不需要給 committer 加「交易前先準備」的階段。沒有用 `@blocknote/server-util`：它是同一組函式包成 async，還會帶進 React。`@blocknote/core` 和 `jsdom` 只能由 `markdown.ts` import（`layers.ts` 的 `packageHomes`）。
+81. **伺服器用 BlockNote 預設的 schema，再用 zod 檢查 Aina 的形狀。** 伺服器的 tsconfig 開了 `exactOptionalPropertyTypes`、沒有 DOM lib，BlockNote 自訂 schema 的型別在這裡編不過。所以解析用預設 schema，解析完把 `aina://` 圖片轉成嵌入、拿掉 `isToggleable: false`，再交給 `blocks.ts` 的嚴格 schema。Markdown 表達不了的東西（顏色、底線、對齊、合併儲存格、欄寬、摺疊、影片和檔案、非清單底下的子區塊）一律退回並說明位置和原因，不默默丟掉。和 15-1 實驗不同的地方：實驗裡 `<u>`、顏色的 HTML 會變成純文字，這裡改成退回，因為 Agent 會以為它寫進去了；`javascript:`、`data:` 和中間藏了換行的連結和圖片網址在寫入時就退回，不等到顯示時才擋。
+82. **每塊另存自己的 Markdown（`md` 欄）。** `read_doc` 把各塊的 `md` 依位置串起來，編號清單依前後重新編號；兩千塊約 6 ms。修改紀錄的前後也直接顯示 `md`，不用在讀紀錄時再轉。
+83. **沿用原 id 的規則。** Agent 用 Markdown 改一段時，新解析出來的區塊如果 Markdown 和某個舊區塊一樣，它就是那個舊區塊（不寫）；剩下的依序沿用沒被認領的舊 id，再多出來的才是新區塊。所以在一段前面插入新段落，原本那段 id 不變也不留紀錄；讀了原樣寫回，什麼都不寫。
+84. **位置只寫一列。** 插入一塊只寫那一塊的 `pos`；一次貼上很多塊時，接連的新區塊一起平均分配在同一個空隙（`positions.ts` 的 `keysBetween`），兩百塊的鍵長也不超過 4。搬移時用最長遞增子序列找出沒動的區塊，只重寫搬過的。
+85. **編輯器的同步在前端（`web/src/ui/kinds/doc/blocks.ts`、`session.ts`）。** 前端記著每塊上次確認的內容和版本；存檔只送不一樣的區塊，打字時一次約 0.5 KB。回條的時鐘剛好是 `basis + 1` 才往前推，否則讀一次 `doc.blocks`。別人改的區塊：自己沒改就換上；自己也改了而且不一樣，就變成衝突，那一塊不存，讓人選留哪個版本。游標所在、三秒內還在打字的那一塊先不換，等游標離開或停手再換，所以不會被打斷；這段時間裡如果又打字，那一塊就成為衝突。輸入法組字中不存、也不換任何區塊。倒回會把區塊寫回舊的 `_rev`，`since` 讀不到，所以前端看到版本對不上就整份重讀。離線時的修改留在頁面裡，每隔幾秒重試，`online` 事件時立刻重試；離開頁面前還有沒存的就跳出瀏覽器的確認；切到別的節點時，那份文件的工作留在記憶體裡繼續重試，回來時接著用。
+86. **搜尋索引文件內容（基礎層的小擴充）。** `fts/search.ts` 的 `searchProjects` 多收一個 `TableResolver`，命中的列不是節點表時，用那張表的 `search` 取出文字，回傳 `match: { table, key, snippet }`。標題命中排在前面，內容命中在後，每個節點最多 5 段。可見範圍照舊先用 `findNode` 過濾。兩千多段時搜尋一次 1–2 ms（`testing/doc-bench.ts`）。這取代第 24 條的「只索引標題」；單字查不到的限制還在。
+87. **CSP 和編輯器。** 帶 CSP 的伺服器上實測，BlockNote 有三個 `<style>` 被擋：tiptap 注入的 ProseMirror 基本樣式、BlockNote 的 placeholder 擴充寫規則的 `<style>`、Mantine 的全域 class。處理方式都不放寬 CSP：tiptap 用 `injectCSS: false`，同樣的規則放進 `doc.css`；關掉 BlockNote 的 placeholder 擴充，換成 `placeholder.ts`（同樣的裝飾，規則放在 constructed style sheet）；BlockNote 外面包一層 `withCssVariables={false}`、`withGlobalClasses={false}` 的 `MantineProvider`。`style-src` 和 `script-src` 都沒有改。試算表的 chunk 會把之後加到 `<head>` 的 `<style>` 改成 constructed style sheet，文件這邊不往 `<head>` 加 `<style>`，所以不受影響：`verify-doc.ts` 在同一個分頁先開文件再開試算表、也先開試算表再開文件，文件各元素的計算樣式和單獨打開時相同，兩個編輯器都能存檔，沒有 CSP 違規。
+88. **圖片先顯示成連結卡片。** `img-src` 只允許同源、`data:`、`blob:`。不放寬成任何來源，因為那會讓文件變成追蹤讀者的工具（誰在何時打開了哪份文件），也是把內容帶出去的通道。所以這一輪的圖片區塊存外部網址（只接受 http／https），編輯器裡顯示成一張連結卡片，說明圖片在外部，點了才在新分頁打開；頁面不載入那張圖。等檔案庫做好、圖片存在自己的伺服器上，再直接顯示。
+89. **跳到某一段。** 搜尋結果帶著區塊 id；`workspace.jumpTo` 記下要跳的節點和區塊再導過去，文件打開後捲到那一段、把游標放在開頭並標示一下。`workspace.contentChanged` 讓編輯器自己的存檔也刷新修改紀錄。
+
 **這一輪沒做的**
 
-24. 搜尋只索引節點標題。單一個中文字的查詢比不到雙字索引，查不到東西，列為已知限制。
+24. 搜尋索引節點標題和文件內容（第 86 條）。單一個中文字的查詢比不到雙字索引，查不到東西，列為已知限制。
 37. OIDC 和 SCIM 還沒做。接法見第 53 條。
 
 ## Open questions and risks
