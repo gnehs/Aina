@@ -3,6 +3,7 @@ import { nodesTable } from './core/nodes'
 import { type AnyTable, eraseTable, type TableResolver } from './core/table'
 import { listChanges, undo } from './history/actions'
 import { activateProject, createProject, getProject, listProjects, retireProject } from './projects/actions'
+import { search } from './search/actions'
 import {
   createRestorePoint,
   deleteRestorePoint,
@@ -34,6 +35,7 @@ export const actions: readonly ActionDef[] = [
   treeAtRestorePoint,
   rewind,
   deleteRestorePoint,
+  search,
 ]
 
 const byName = new Map(actions.map((a) => [a.name, a]))

@@ -81,9 +81,9 @@ export function createWorld(dir: string = tempDir('aina-world')) {
     async http(session: Session, action: string, input: unknown): Promise<{ status: number; body: string }> {
       const token = `test_${newId.token()}`
       bearer.set(token, session)
-      const app = aina.http(
-        (req) => bearer.get(req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '') ?? null,
-      )
+      const app = aina.http({
+        authenticate: (req) => bearer.get(req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '') ?? null,
+      })
       const res = await app.request(`/api/actions/${action}`, {
         method: 'POST',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
