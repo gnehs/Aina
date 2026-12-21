@@ -16,7 +16,14 @@ import { hashToken } from './session'
 
 const day = 24 * 60 * 60_000
 
-export const invitePolicy = { lifetimeMs: 7 * day } as const
+export const invitePolicy = {
+  lifetimeMs: 7 * day,
+  /**
+   * "That name is taken" answers one invite gives before it is used up. The answer comes only when
+   * someone tries to redeem it, so holding an invite tells you whether at most this many names exist.
+   */
+  takenAnswers: 5,
+} as const
 
 /** What a person fills in when accepting an invite. */
 export type NewAccount = { readonly username: string; readonly displayName: string; readonly timezone: string }
@@ -94,7 +101,10 @@ export function acceptInvite(
     const invite = openInvite(aina, token, now)
     if (!invite || (opts.inviteId !== undefined && invite.id !== opts.inviteId)) return null
     const username = invite.username ?? account.username
-    if (aina.userByUsername(username)) return { ok: false, reason: 'taken' } as const
+    if (aina.userByUsername(username)) {
+      aina.countTakenAnswer(invite.id, invitePolicy.takenAnswers, now.toISOString())
+      return { ok: false, reason: 'taken' } as const
+    }
     const { userId } = aina.createUser({
       ...(opts.userId ? { id: opts.userId } : {}),
       username,

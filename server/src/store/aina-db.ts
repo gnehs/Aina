@@ -629,6 +629,16 @@ export function createAinaDb(db: Db) {
       )
     },
 
+    /** Counts one "name taken" answer; the answer that reaches `limit` also revokes the invite. */
+    countTakenAnswer(id: InviteId, limit: number, at: string): void {
+      db.run('UPDATE invites SET taken_answers = taken_answers + 1 WHERE id = ?', [id])
+      db.run('UPDATE invites SET revoked_at = ? WHERE id = ? AND taken_answers >= ? AND revoked_at IS NULL', [
+        at,
+        id,
+        limit,
+      ])
+    },
+
     revokeInvite(id: InviteId, at: string): boolean {
       return (
         db.run('UPDATE invites SET revoked_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL', [at, id])
