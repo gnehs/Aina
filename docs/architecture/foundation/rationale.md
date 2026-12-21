@@ -131,9 +131,9 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 27. 一次性連結和登入狀態都是 32 bytes 隨機值，資料庫只存 SHA-256。這些值熵夠高，不需要慢雜湊；密碼才需要 argon2id。`login_links.purpose` 沒有 CHECK，之後的重設連結直接加新的值。
 28. 一次性登入連結的 GET 只顯示確認頁，按「登入」送出 POST 才用掉並設定 cookie，和建立管理員、邀請、重設連結同一個做法。原本 GET 直接兌換，會自動預覽網址的聊天軟體可能先把連結用掉；現在連結會傳給別人（重設連結），這個代價不再能接受。
 29. 建立第一個管理員的表單由伺服器產生 HTML（`adapters/pages.ts`），不靠 `web/`，所以還沒建置前端也能完成第一次設定。文字在 `core/text.ts`。
-30. 用 cookie 的非 GET 請求一律比對 `Origin`，讀取也比對，因為所有動作都是 POST，分讀寫反而要多一張表。沒帶 `Origin` 視同不符。Bearer 請求不比對，因為 token 不會被瀏覽器自動帶上。
+30. 改變狀態的請求（GET、HEAD 以外）沒帶 `Authorization` 的，一律比對 `Origin`，由 `adapters/http.ts` 開頭的一個中介層統一處理，不再逐個路由記得呼叫（第 75 條）。讀取動作也是 POST，所以也比對。沒帶 `Origin` 或 `null` 視同不符。帶 Bearer 的請求不比對，因為 token 不會被瀏覽器自動帶上，跨站頁面也加不了這個標頭。
 31. `last_used_at` 最多 10 分鐘寫一次，不讓每個讀取都寫 aina.db。裝置清單的「最後使用」因此最多差 10 分鐘。
-32. 來源位址取自連線本身（`Bun.serve` 的 `requestIP`）。放在反向代理後面時看到的是代理的位址，目前不信任 `X-Forwarded-For`。只用來顯示，不參與判斷。
+32. 來源位址預設取自連線本身（`Bun.serve` 的 `requestIP`）。放在反向代理後面時要用 `AINA_TRUSTED_PROXIES` 宣告，才會讀 `X-Forwarded-For`（第 70 條）。沒宣告卻收到代理標頭時，位址視為「不知道」：裝置清單不顯示，登入次數也不以位址計，啟動後第一次遇到時在紀錄印一次警告。
 
 **伺服器指令和 aina.db**
 
@@ -171,21 +171,49 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 52. 自動還原點的排程（`snapshots/schedule.ts`）。`main.ts` 啟動時跑一次，之後每 5 分鐘 `tick()`。每個專案：data.db 的時鐘比最新的還原點新，而且最近的 `hourly` 點滿一小時，才建一個 `hourly` 點；接著套用保留規則，刪掉的點立刻回收。判斷用的東西都在 log.db 和 data.db，重啟後照常。時鐘由 `openAina(dir, { now })` 注入，測試不等真的時間。排程是平台自己做事，沒有 Session，所以 `app.ts` 直接把 `stores.get` 交給它，不經過 Gate。一個專案失敗不影響其他專案，錯誤寫進伺服器紀錄。
 53. 密碼、passkey、邀請和重設連結都是登入儀式（第 26 條）：各自驗證，結尾呼叫 `startLogin()`。儀式集中在 `auth/web.ts` 的 `createWebAuth()`，HTTP 轉接器只呼叫它。OIDC 照同樣的方式加一組方法。
 54. 帳號設定和管理動作需要雜湊密碼、驗證 passkey、產生邀請，但 `actions/` 不能 import `auth/`。這些能力用 `actions/services.ts` 的 `CredentialOps` 型別描述，`app.ts` 把 `auth/` 的實作接進去。動作只拿得到這幾個函式，拿不到 aina.db 的憑證欄位。
-55. 密碼登入不論帳號存不存在，都驗證一次 argon2id 雜湊（帳號不存在時用一個固定的誘餌雜湊），回應是同一個 401 `invalid_credentials`，逐位元組相同。停用的帳號也是這個回應。連續失敗的延遲以帳號和來源位址分開計（`auth/throttle.ts`）：帳號前 5 次、位址前 20 次不延遲，之後從 1 秒開始加倍，最多 15 分鐘，安靜超過 15 分鐘就重算。延遲記在記憶體，重啟後歸零。決定 05 沒說要存在哪裡；存進 aina.db 會讓每次失敗都寫檔，而重啟本身就要主機權限，所以接受。改密碼時驗證目前的密碼也走同一個計數。
+55. 密碼登入不論帳號存不存在，都驗證一次 argon2id 雜湊（帳號不存在時用一個固定的誘餌雜湊），回應是同一個 401 `invalid_credentials`，逐位元組相同。停用的帳號也是這個回應。次數限制原本是「失敗後延遲」，在驗證完才記一次，同時送出的幾百個猜測全部被驗證；而且陌生人打錯就能把本人鎖住。現在的設計見第 69 條。
 56. passkey 的 RP ID 是 `AINA_ORIGIN` 中第一個瀏覽器允許 WebAuthn 的網址（HTTPS 或 localhost）的主機名稱，沒有的話 passkey 整個關閉：`/auth/methods` 回 `passkey: false`，所有 passkey 端點回 404，登入頁和設定頁說明原因。挑戰值是 32 bytes 隨機值，資料庫只存雜湊（`passkey_challenges`），5 分鐘到期，用 `DELETE … RETURNING` 取出所以只能用一次。驗證時不要求 user verification，`userVerification: 'preferred'`，因為帳號只有這一個因素時也接受沒有螢幕鎖的安全金鑰。最後一種登入方式不能移除；全站關掉密碼登入時，密碼不算一種登入方式。
-57. 邀請連結和重設連結都只存 SHA-256，只能用一次。邀請 7 天，存在 `invites`；重設連結 24 小時，存在 `login_links`（`purpose = 'reset'`，第 27 條預留的值）。用 passkey 接受邀請時，帳號編號在產生挑戰時就決定並放進挑戰的 payload，因為 passkey 的 user handle 要在建立前給瀏覽器。用 passkey 完成重設是「新增一把 passkey 並結束所有舊登入」，舊的 passkey 留著，讓人自己在設定頁移除；用密碼完成重設則是換掉密碼。兩者都結束所有登入。
+57. 邀請連結和重設連結都只存 SHA-256，只能用一次。邀請 7 天，存在 `invites`；重設連結 24 小時，存在 `login_links`（`purpose = 'reset'`，第 27 條預留的值）。用 passkey 接受邀請時，帳號編號在產生挑戰時就決定並放進挑戰的 payload，因為 passkey 的 user handle 要在建立前給瀏覽器。完成重設時，不論用密碼還是 passkey，原本的密碼、所有 passkey、所有登入和認得的瀏覽器都清掉，只留新設的那一種（第 73 條）。原本 passkey 重設會留下舊 passkey，等於重設沒有收回任何東西。
 58. 停用帳號時同時刪掉這個帳號的所有登入狀態，Agent token 不刪，但每個請求檢查擁有者，擁有者停用期間 token 回 401。重新啟用後 token 恢復，人要重新登入。不能停用自己；取消管理員時至少要留一位啟用中的管理員（同一個交易裡數）。
-59. 管理動作（`admin.*`）是帳號層級的動作，`humanOnly`、不在 MCP 工具表。非管理員呼叫回 `not_found`。它們只讀寫 aina.db 的帳號、邀請和設定，管理員看不到別人的專案內容。全站設定只有 `password_login` 一項，存在 `settings` 表；之後「只允許 SSO」開啟時也要把它關掉。
-60. 伺服器產生的頁面（建立管理員、確認登入、邀請、重設、連結無效）的樣式寫在 `adapters/pages.ts`，顏色對照 `web/` 的變數，不依賴前端建置。頁面不設 `Referrer-Policy: no-referrer`：同源的 POST 會因此帶 `Origin: null`，被第 30 條的比對擋掉。
+59. 管理動作（`admin.*`）是帳號層級的動作，宣告 `adminOnly`，所以 `humanOnly`、不在 MCP 工具表，非管理員呼叫在讀輸入之前就回 `not_found`（第 76 條）。它們只讀寫 aina.db 的帳號、邀請、重設連結和設定。「管理員看不到別人的專案內容」只是介面和動作的邊界，不是安全邊界：管理員可以產生任何帳號的重設連結，用它登入那個帳號。我們能提供的是紀錄，不是阻擋（第 73 條）。全站設定只有 `password_login` 一項，存在 `settings` 表，關掉有前提（第 74 條）；之後「只允許 SSO」開啟時也要把它關掉。
+60. 伺服器產生的頁面（建立管理員、確認登入、邀請、重設、連結無效）的樣式和程式是兩個外部檔（`/auth/page.css`、`/auth/page.js`），由 `adapters/pages.ts` 產生，顏色對照 `web/` 的變數，不依賴前端建置。這樣 CSP 可以是 `script-src 'self'; style-src 'self'`，不需要 nonce（第 77 條）。全站的 `Referrer-Policy` 是 `same-origin`，不是 `no-referrer`：後者會讓同源的 POST 帶 `Origin: null`，被第 30 條的比對擋掉。網址裡帶代碼的頁面本來就只連到同源的資源，`same-origin` 不會把網址送給別站。
 
 61. 成員和 Agent 的管理集中在 `actions/sharing.ts` 的 `createSharing()`，動作只是薄薄一層。它們讀寫 aina.db，沒有專案交易，所以不經過 committer；改動和事件用 `aina.withEvent()` 在同一個交易裡寫進 `event_outbox`，再 `drainEvents()` 搬到專案的 log.db。權限的檢查仍然是 `Gate.open`：管理動作要 `manage` 加 `owner`，讀成員名單用平台讀取。
 62. 加成員只用完全相同的帳號名稱，不存在和停用都回同一個 `not_allowed`（`text.rules.noSuchUsername`），所以不能用它列舉全站帳號。輸入框的建議只來自 `members.candidates`：和你共用過專案的人。規格寫的「邀請連結」由管理員的邀請（決定 05）負責，分享視窗只加已經有帳號的人。
 63. 移除、降級成員時刪掉 grant，不另外處理 Agent：`decide()` 本來就用主人的角色當 Agent 的上限，所以下一個請求 Agent 也跟著降。擁有者用 `members.remove_agent` 把別人的 Agent 移出。管理員沒有特權：成員和 Agent 動作都只看呼叫者自己在專案的角色，`agents.list` 只列自己的 Agent。
 64. 一個 Agent 可以有多把 token，每把有名稱、到期、限定專案。規格寫「每個 Agent 一把 token」；多把是為了讓同一個 Agent 在兩台電腦上各用一把，撤銷其中一把不影響另一把。明文只在 `agents.issue_token` 的回應出現一次，`agents.test.ts` 掃整個資料夾的每個檔確認找不到它。
-65. Token 最近使用的來源需要用戶端 IP，但 Hono 拿不到 Bun 的 socket。`main.ts` 在 `fetch` 裡呼叫 `aina.rememberClientIp(request, ip)`，`app.ts` 用 `WeakMap` 以 request 為鍵記住，驗證 token 時讀出。來源不變時十分鐘內只寫一次 `tokens.last_used_*`，避免每個請求都寫 aina.db。
+65. Token 最近使用的來源需要用戶端 IP，但 Hono 拿不到 Bun 的 socket。`main.ts` 在 `fetch` 裡呼叫 `aina.rememberClientIp(request, ip)`，`app.ts` 用和登入相同的 `clientAddress()`（第 70 條）換成用戶端位址，再用 `WeakMap` 以 request 為鍵記住，驗證 token 時讀出。來源不變時十分鐘內只寫一次 `tokens.last_used_*`，避免每個請求都寫 aina.db。
 66. Agent 建立的專案（規格 §3）：要 `can_create_projects`；草稿最多 5 個（第 25 條）；名稱和看得到的專案的雙字重疊達一半時回 `not_allowed` 列出相似專案，Agent 確認後帶 `ignoreSimilar: true` 再建。建立的理由存在 `projects.created_reason`，草稿頁面顯示並標明是 Agent 自稱。擁有者自己改內容、加成員或按「保留」時轉成使用中；30 天自動退休沒做。
 67. `tree.set_agent_hidden` 要「使用」而不是「開發」：會寫內容的人就該能決定 Agent 看不看得到。它是 `humanOnly`，Agent 不能把自己看不到的東西打開。
 68. 前端新畫面都在新檔案：`ui/share/`（分享視窗、節點頁的 Agent 可見開關、修改紀錄的理由）、`ui/agents/`（Agent 頁），既有頁面只各加一個掛載點。瀏覽器情境在 `web/scripts/verify-members.ts`，用 `@modelcontextprotocol/sdk` 的客戶端走真的 HTTP。
+
+**登入審查後的修正**
+
+登入和帳號管理的安全審查找到 11 個問題。每一條記根本原因和現在的形狀。aina migration 0006 加了這一輪需要的欄位和表。
+
+69. **登入次數限制。** 舊的限制在驗證完才記失敗，所以同時送出的猜測不受限制；而且只以帳號和位址計，陌生人打錯 5 次就能讓本人也等。現在（`auth/limits.ts`、`auth/passwords.ts`）：
+    - 先扣次數再驗證。每個鍵是一個會慢慢補回的桶，嘗試一進來就從它的每個鍵各扣一次，扣不到就回 429，不驗證。成功時還回去。
+    - 鍵依瀏覽器分。登入成功的瀏覽器拿到一個「認得的瀏覽器」cookie（`aina_device`，`HttpOnly`、`SameSite=Strict`、`Path=/auth`，400 天；aina.db 的 `known_devices` 只存 SHA-256），這是 OWASP 的 device cookie 做法。帶著這個帳號的 cookie 的嘗試只算在自己的桶（10 次，每分鐘補 1 次），陌生人用不到。其他瀏覽器算在帳號名稱（10 次，每 3 分鐘補 1 次，不管帳號存不存在）和位址（100 次，每 10 秒補 1 次，位址不明時不算）。所以陌生人耗光的只是「沒登入過的瀏覽器」的份；本人在登入過的瀏覽器照常登入，在新瀏覽器還有 passkey 和 `login-link` 指令。
+    - argon2id 最多同時跑 `min(4, CPU 核心數)` 個，每個 64 MiB。認得的瀏覽器、登入中的人、用連結設新密碼的排在前面；其他的最多 64 個在等，再多就回 429（一秒後重試），也還回次數。成功只清自己這個瀏覽器的桶。
+    - 改密碼時驗證目前的密碼另外計（5 次，每分鐘補 1 次），不和登入共用。
+    - passkey 登入的挑戰不再存在伺服器，也就不需要限制產生挑戰的次數：挑戰是 16 bytes 亂數加到期時間，用 aina.db 裡的伺服器金鑰做 HMAC。驗證時檢查簽章和期限，再寫進 `spent_challenges` 讓同一個挑戰只能用一次。限制的是驗證失敗：同一位址 30 次，每 10 秒補 1 次。
+    - 量測（`adapters/limits.test.ts`，走真的 HTTP 轉接器）：同一個帳號同時 300 個錯誤密碼，驗證了 10 個，290 個回 429；陌生人送 200 個猜測後，本人在登入過的瀏覽器一次就登入，同位址的新瀏覽器回 429；一個位址對 150 個不同帳號噴灑，第 101 個起回 429。
+    - **次數存在記憶體，不存 aina.db。** 存進去會讓每一次失敗都寫一次並 fsync（第 48 條），等於把每個猜測變成一次磁碟寫入，攻擊者可以拿來拖慢伺服器。重啟會清空次數，但重啟要主機權限，有主機權限的人不需要猜密碼。認得的瀏覽器存在 aina.db，因為它要活過重啟。記憶體裡的鍵最多 10 萬個，滿了先丟已補滿的。
+70. **反向代理。** `AINA_TRUSTED_PROXIES` 宣告前面有誰：數字是幾層代理（取 `X-Forwarded-For` 從右數第幾個），或是逗號分隔的 IP／CIDR（從右邊跳過這些位址，取第一個不在清單裡的）。只信任 `X-Forwarded-For`，不信 `Forwarded`、`X-Real-IP`。沒宣告時不讀任何代理標頭；如果收到了，位址當作不知道，位址的桶不算，只剩帳號和瀏覽器的桶。這比把所有人都當成代理的那一個位址好：後者讓一個人就能把所有人的位址桶用光。
+71. **Cookie 的 `Secure`。** 原本依 `AINA_ORIGIN` 的第一個網址決定，用另一個網址（例如區網的 HTTP）連線的瀏覽器會拿到它存不了的 cookie，或在 HTTP 上被送出 HTTPS 的 cookie。現在依這個請求的 `Origin` 是不是 `https://` 決定，登入 cookie 和認得的瀏覽器 cookie 都一樣。
+72. **移除登入方式會結束它開的登入。** `logins.method` 記下這個登入是密碼、哪一把 passkey 還是連結開的。移除密碼時結束所有用密碼開的登入，移除 passkey 時結束用那一把開的，目前這個登入留著（人正在設定頁上）。舊的登入沒有記方法，移除任何方式時都一起結束。
+73. **重設和帳號安全紀錄。** 管理員能接管任何帳號（第 59 條），這是自架的現實，我們不假裝擋得住。我們做的是讓它留下本人看得到、管理員改不了的痕跡：
+    - `security_events` 只新增不修改，記產生和作廢重設連結（誰、何時）、完成重設（用哪個瀏覽器和位址）、新增和移除密碼和 passkey、停用、啟用、設為和取消管理員。本人在帳號設定看得到全部，沒有動作能改或刪。
+    - 重設完成後第一次載入會跳出通知，說是哪個管理員產生的連結；關掉後紀錄還在。
+    - 重設連結和邀請記下產生的人（`login_links.created_by`）。產生的人不再是啟用中的管理員時，他產生的連結和邀請都不能用；停用或取消管理員時直接作廢他產生的重設連結。伺服器指令產生的連結沒有產生者，不受影響。
+    - 管理頁列出所有還沒用掉的重設連結和邀請，任何管理員都能作廢。
+    - 完成重設清掉原本的密碼、所有 passkey、所有登入和認得的瀏覽器（第 57 條）。
+74. **關閉密碼登入的前提。** 原本管理員可以在沒有 passkey 時關掉密碼登入，把自己和所有人鎖在外面；關掉後邀請和重設頁還能設密碼，造出登不進來的帳號。現在關掉前要兩件事：這個網址能用 passkey（HTTPS 或 localhost），而且每個啟用中的帳號都至少有一把 passkey，否則回 `not_allowed` 並列出還沒有的人。關掉之後，邀請和重設頁只提供 passkey，送密碼的請求回 403。伺服器指令的一次性登入連結照常可用。
+75. **Origin 比對變成結構。** 原本每個 `/auth/*` 路由自己呼叫比對，有幾個漏了。現在是 `app.use('*')` 的一個中介層，新的路由不用記得。`adapters/http.test.ts` 列舉 Hono 的所有非 GET 路由，對每一條用跨站、`null`、沒帶三種 `Origin` 送出，全部要回 403 且不設 cookie，所以新加的路由自動被測到。
+76. **先決定誰碰得到，才讀輸入。** 原本 `invoke` 先用 schema 檢查輸入，看不到的動作或專案回的是 `invalid` 和欄位說明，和「不存在」不同。現在的順序是：動作對這個身分存不存在（`visibleTo`：`availableTo` 加上 `adminOnly` 要啟用中的管理員）→ 專案範圍的動作只寬鬆地讀出 `projectId` 並 `gate.open` → 最後才完整驗證輸入。`registry.test.ts` 的契約測試對每個動作檢查：看不到它的身分送任何輸入，回應和不存在的動作相同；沒權限的人送壞掉的輸入，回應和不存在的專案相同。成員和 Agent 的動作也在這張名單裡。
+77. **安全標頭。** 每個回應都帶 `Content-Security-Policy`（`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`）、`X-Content-Type-Options: nosniff` 和 `Referrer-Policy: same-origin`。登入成功的轉址另外帶 `no-referrer`，讓帶代碼的網址不會跟著轉址出去。前端用到的 ui-sdk 會注入 `<style>`，`web/index.html` 放一個沒有 nonce 的 `<meta property="csp-nonce">`，ui-sdk 就改用 constructed style sheets，CSP 不擋。`bun run --cwd web verify` 把任何 CSP 違規當成主控台錯誤，整個情境失敗。
+78. **密碼正規化。** 密碼在雜湊和比對前都轉成 NFKC，長度限制也用 NFKC 之後的長度。輸入法打出的全形英數字（`ＡＢＣ１２３`）和組合字元（`é` 有兩種編碼）在不同裝置上會變成不同的位元組，NFKC 讓它們相同。NIST SP 800-63B 建議 NFKC 或 NFKD；選 NFKC 是因為它同時折疊全形和半形，這是中文使用者最常遇到的差異。代價是改版前用非 NFKC 字元設的密碼會對不上，要重設；目前還沒有正式使用者，所以不做相容的第二次比對。
+79. **邀請不能用來查帳號名稱。** 原本拿著一張邀請可以無限次呼叫 passkey 的 options 端點問「這個名稱有沒有人用」，邀請也不會用掉。現在 options 不查名稱；只有真的兌換時才回答「已經有人用了」，每次回答記在 `invites.taken_answers`，第 5 次就作廢這張邀請。
 
 **這一輪沒做的**
 

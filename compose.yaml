@@ -19,7 +19,13 @@ services:
       PGID: "${PGID:-1000}"
       # Behind a reverse proxy that terminates HTTPS, set the public address instead:
       # AINA_ORIGIN: "https://aina.example.com"
-      # and have the proxy send X-Forwarded-Proto: https and the original Host header.
+      # and have the proxy pass the original Host header. The login cookie is marked Secure
+      # from the address the browser used, so X-Forwarded-Proto is not needed.
+      # Then say who the proxy is, so Aina reads the client's address from X-Forwarded-For:
+      # the number of proxies in front of Aina, or their addresses and ranges.
+      # Without it Aina ignores X-Forwarded-For and treats the address as unknown.
+      # AINA_TRUSTED_PROXIES: "1"
+      # AINA_TRUSTED_PROXIES: "172.18.0.0/16"
     volumes:
       # The only data volume. On Unraid or a NAS, replace it with a path on a cache pool or a
       # local disk, such as /mnt/cache/appdata/aina:/data, not a /mnt/user share.
