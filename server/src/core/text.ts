@@ -20,6 +20,7 @@ export const text = {
     nodeIntoItself: '不能把節點搬到它自己或它的子孫底下',
     nodeNotDeleted: '這個節點沒有被刪除，不需要復原',
     parentDeleted: '要放進去的位置已經被刪除',
+    afterNotSibling: 'afterId 必須是新父節點底下的節點，或填 null 排第一個',
     agentCannotCreateProjects: '這個 Agent 沒有建立專案的權限',
     restorePointGone: '這個還原點已被刪除',
   },
