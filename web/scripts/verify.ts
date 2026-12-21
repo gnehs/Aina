@@ -412,6 +412,29 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     })
   }
 
+  await step('鍵盤：聚焦但沒打開的節點，用 Shift+F10 打開它自己的選單', async () => {
+    await openSidebar(page, run)
+    const target = await row(page, n.sheet)
+    const here = page.url()
+    await target.focus()
+    await page.keyboard.press('Shift+F10')
+    const menu = page.getByRole('menu')
+    await menu.waitFor()
+    for (const item of ['打開', '改名', '換圖示', '新增子節點', '刪除'])
+      await menu.getByRole('menuitem', { name: item }).waitFor()
+    await menu.getByRole('menuitem', { name: '改名' }).click()
+    const input = page.getByRole('tree', { name: tree }).getByRole('textbox', { name: '名稱' })
+    await input.waitFor()
+    assert(
+      (await input.inputValue()) === n.sheet,
+      `rename opened on the focused row, not the open page: ${await input.inputValue()}`,
+    )
+    assert(page.url() === here, 'the page did not change')
+    await input.press('Escape')
+    await input.waitFor({ state: 'hidden' })
+    await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'treeitem')
+  })
+
   await step('改名：輸入法組字時按 Enter 不會送出', async () => {
     await openSidebar(page, run)
     const db = await row(page, n.database)
@@ -691,9 +714,10 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
 
   await step('搜尋結果的圖示不用等那個專案的樹先載入', async () => {
     await openSidebar(page, run)
-    await page.evaluate(() => localStorage.setItem('aina-expanded', '[]'))
     await (await row(page, '筆記')).click()
     await closeSidebar(page, run)
+    await page.waitForTimeout(200)
+    await page.evaluate(() => localStorage.setItem('aina-expanded', '[]'))
     await page.reload()
     await page.getByRole('heading', { level: 1 }).first().waitFor()
     assert((await page.getByRole('treeitem', { name: n.database, exact: true }).count()) === 0, 'tree not loaded')
