@@ -60,14 +60,17 @@ export const DisplayNameSchema = z.string().trim().min(1, { message: text.auth.d
 
 export const passwordRules = { min: 10, max: 256 } as const
 
+/** Characters as people count them, after the NFKC fold auth/passwords.ts applies before hashing. */
+const passwordLength = (p: string) => [...p.normalize('NFKC')].length
+
 /**
  * A new password: only its length counts (decision 05), in characters as people count them, so ten
  * Chinese characters are enough. Never trimmed: spaces are part of a password.
  */
 export const NewPasswordSchema = z
   .string()
-  .refine((p) => [...p].length >= passwordRules.min, { message: text.auth.passwordTooShort(passwordRules.min) })
-  .refine((p) => [...p].length <= passwordRules.max, { message: text.auth.passwordTooLong(passwordRules.max) })
+  .refine((p) => passwordLength(p) >= passwordRules.min, { message: text.auth.passwordTooShort(passwordRules.min) })
+  .refine((p) => passwordLength(p) <= passwordRules.max, { message: text.auth.passwordTooLong(passwordRules.max) })
 
 /** A password being checked. Bounded so a huge body cannot make argon2id hash megabytes. */
 export const PasswordSchema = z
