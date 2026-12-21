@@ -41,7 +41,7 @@ export function describe(c: Change): string {
     case 'tree.move_node':
       return d.move(title)
     case 'tree.delete_node':
-      return d.delete(title)
+      return d.delete(title) + (c.detail?.change === 'hidden_along' ? d.hiddenAlong(c.detail.nodes) : '')
     case 'tree.restore_node':
       return d.restore(title)
     case 'tree.set_icon':

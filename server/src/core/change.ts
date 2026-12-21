@@ -54,6 +54,8 @@ export type ChangeDetail =
   | { readonly change: 'owner_transferred'; readonly from: string; readonly to: string; readonly name: string }
   | { readonly change: 'agent_set'; readonly agentId: string; readonly name: string; readonly role: GrantRole }
   | { readonly change: 'agent_removed'; readonly agentId: string; readonly name: string }
+  /** A content change by an agent that also took this many nodes it could not see out of people's sight. */
+  | { readonly change: 'hidden_along'; readonly nodes: number }
 
 /**
  * Who reads each kind of detail in the history. 'everyone': anyone who may read the history. 'people':
@@ -73,6 +75,7 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: 'everyone
   owner_transferred: 'people',
   agent_set: 'people',
   agent_removed: 'people',
+  hidden_along: 'people',
 }
 
 const isKnown = (change: unknown): change is ChangeDetail['change'] =>
