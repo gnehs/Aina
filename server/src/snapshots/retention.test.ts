@@ -36,3 +36,10 @@ test('the day boundary follows the time zone the caller passes', () => {
   expect(retentionDrops(points, now)).toEqual([])
   expect(retentionDrops(points, now, taipei)).toEqual(['b'])
 })
+
+test('two auto points from the same millisecond: the later id is the one kept, whatever order they come in', () => {
+  const a = auto('rp_01A', 72)
+  const b = auto('rp_01B', 72)
+  expect(retentionDrops([a, b], now)).toEqual(['rp_01A'])
+  expect(retentionDrops([b, a], now)).toEqual(['rp_01A'])
+})
