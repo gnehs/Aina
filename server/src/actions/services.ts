@@ -592,7 +592,7 @@ export function createServices(deps: ServiceDeps) {
       security,
       securityLog,
       admin,
-      members: { candidates: sharing.members.candidates },
+      members: { candidates: sharing.members.candidates, notices: sharing.members.notices },
       agents: sharing.agents,
     },
   }

@@ -121,6 +121,33 @@ export const removeProjectAgent = defineAction({
   run: (ctx, input) => ctx.services.members.removeAgent(ctx.handle, ctx.meta, input.agentId),
 })
 
+export const memberNotices = defineAction({
+  name: 'members.notices',
+  summary: text.actions.memberNotices,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: false,
+  input: z.object({}),
+  example: {},
+  run: (ctx) => ctx.services.members.notices(ctx.session),
+})
+
+export const dismissMemberNotice = defineAction({
+  name: 'members.dismiss_notice',
+  summary: text.actions.dismissMemberNotice,
+  mcp: null,
+  humanOnly: true,
+  scope: 'project',
+  effect: 'platform',
+  mode: 'read',
+  role: 'view',
+  mutates: true,
+  input: z.object({ projectId: ProjectIdSchema }),
+  example: { projectId: exampleProject },
+  run: (ctx) => ctx.services.members.dismissNotice(ctx.handle),
+})
+
 export const memberCandidates = defineAction({
   name: 'members.candidates',
   summary: text.actions.memberCandidates,

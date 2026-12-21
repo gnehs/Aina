@@ -215,11 +215,13 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 | 動作 | 輸入 | 輸出 |
 |---|---|---|
 | `members.list` | `{ projectId }` | `{ you, owner, members: [{ userId, username, displayName, role }], agents: [{ agentId, name, owner, role, effectiveRole }] }`。成員都看得到 |
-| `members.add` | `{ projectId, username, role }` | 同 `members.list`。只有擁有者；帳號名稱要完全相同，不存在和停用的帳號回同一個 `not_allowed` |
+| `members.add` | `{ projectId, username, role }` | 同 `members.list`。只有擁有者；帳號名稱要完全相同，不存在和停用的帳號回同一個 `not_allowed`。十分鐘內試錯 10 個名稱後，所有加成員都先退回 |
 | `members.set_role`、`members.remove` | `{ projectId, userId, role? }` | 同 `members.list`。下一個請求生效，包括這個人的 Agent |
 | `members.leave` | `{ projectId }` | `{}`。擁有者不能離開，要先移交 |
 | `members.transfer` | `{ projectId, userId }` | `{}`。對方要已經是成員；原擁有者改成「開發」 |
 | `members.remove_agent` | `{ projectId, agentId }` | 同 `members.list`。擁有者把任何人的 Agent 移出自己的專案 |
+| `members.notices` | `{}` | `{ notices: [{ projectId, projectName, role, addedBy, at }] }`：別人把你加進、你還沒按「知道了」的專案。移交後原擁有者自己的那筆不算 |
+| `members.dismiss_notice` | `{ projectId }` | `{}` |
 | `members.candidates` | `{}` | `{ people: [{ userId, username, displayName }] }`：只列和你共用過專案的人，不列全站帳號 |
 | `projects.rename`、`projects.set_icon` | `{ projectId, name, ignoreSimilar? }`、`{ projectId, icon }` | 專案資料。擁有者，或建立這份草稿的 Agent。Agent 改名和建立草稿用同一個相似名稱檢查（`actions/similar.ts`），排除這份草稿自己 |
 | `projects.retire_draft` | `{ projectId }` | 專案資料。草稿的擁有者或建立它的 Agent |

@@ -232,6 +232,12 @@ CREATE INDEX security_events_user ON security_events(user_id, id);
 -- 所以拿著一張邀請只能確認少數幾個名稱是否存在。
 ALTER TABLE invites ADD COLUMN taken_answers INTEGER NOT NULL DEFAULT 0;
 
+-- migrations/aina/0007_sharing_controls.sql
+-- 被加進專案的人第一次看到「誰把你加進哪個專案」並按下知道了的時間。NULL = 還沒看到。
+-- 升級前就在的成員不再提醒。
+ALTER TABLE grants ADD COLUMN seen_at TEXT;
+UPDATE grants SET seen_at = created_at WHERE subject_kind = 'user';
+
 -- ===================================================================
 -- projects/<id>/data.db：內容。跟著倒回。平台的表以 _aina_ 開頭。
 -- ===================================================================

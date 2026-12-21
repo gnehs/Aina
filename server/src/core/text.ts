@@ -44,6 +44,8 @@ export const text = {
     resetDisabledUser: '這個帳號已停用。請先啟用再產生重設連結',
     notesCannotShare: '筆記區只有你自己看得到，不能分享給別人，也不能移交',
     noSuchUsername: '找不到這個帳號名稱。請確認拼字，或請管理員先邀請對方加入 Aina',
+    memberLookupsThrottled: (minutes: number) =>
+      `找不到的帳號名稱試了太多次，請 ${minutes} 分鐘後再加成員。可以從和你共用過專案的人裡直接選`,
     ownerIsMember: '對方已經是這個專案的擁有者',
     ownerCannotLeave: '擁有者不能離開專案。請先把擁有權移交給其他成員',
     projectSettingsOwnerOnly: '只有擁有者能改專案的名稱和圖示。Agent 只能改它自己建立、還是草稿的專案',
@@ -124,6 +126,8 @@ export const text = {
     transferProject: '把專案的擁有權移交給一位成員，你自己改成開發者。',
     removeProjectAgent: '把一個 Agent 移出專案。',
     memberCandidates: '列出和你共用過專案的人，加成員時可以直接選。',
+    memberNotices: '列出別人把你加進、你還沒看過的專案：哪個專案、誰加的、什麼權限。',
+    dismissMemberNotice: '把「你被加進這個專案」的提醒標成看過了。',
     listAgents: '列出我的 Agent、它們能進的專案和還有效的 token。',
     createAgent: '建立一個 Agent。',
     updateAgent: '改 Agent 的名稱，以及能不能主動建立專案。',

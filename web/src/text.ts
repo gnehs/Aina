@@ -510,6 +510,9 @@ export const text = {
     hiddenLead: '所有 Agent 都讀不到這些節點和它們底下的內容，連標題和搜尋結果都不出現。在節點頁上切換。',
     hiddenEmpty: '沒有。',
     notesNotice: '筆記區只有你看得到，不能分享。要讓 Agent 讀寫，到「Agent」頁授權給它。',
+    addedNotice: (by: string, project: string) => `${by}把你加進了「${project}」`,
+    addedNoticeBody: (role: string) => `你的角色是「${role}」。不想參加的話，在專案的「成員與分享」可以離開。`,
+    addedNoticeAck: '知道了',
   },
 
   agentHidden: {
