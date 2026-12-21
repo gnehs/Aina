@@ -35,6 +35,9 @@ export type AccountServices = ReturnType<typeof createServices>['account']
  * Credential work that lives in auth/ (hashing, WebAuthn, one-time links), handed in by app.ts because
  * actions may not import auth/.
  */
+/** Aina asks for no extensions; leaving the field out keeps the type close to the browser's own JSON shape. */
+export type PasskeyCreationOptions = Omit<PublicKeyCredentialCreationOptionsJSON, 'extensions'>
+
 export type CredentialOps = {
   hashPassword(password: string): Promise<string>
   /** The account's current password, counted by the login throttle. */
@@ -42,11 +45,7 @@ export type CredentialOps = {
   /** null when this Aina's address cannot use passkeys (plain HTTP that is not localhost). */
   readonly passkeys: {
     readonly rpId: string
-    options(account: {
-      userId: UserId
-      username: string
-      displayName: string
-    }): Promise<PublicKeyCredentialCreationOptionsJSON>
+    options(account: { userId: UserId; username: string; displayName: string }): Promise<PasskeyCreationOptions>
     /** Verifies a registration for this account and stores the passkey. False when it does not verify. */
     register(userId: UserId, response: unknown, name: string): Promise<boolean>
   } | null

@@ -1,0 +1,271 @@
+/* Login, account settings and admin pages. Every color is opaque, mixed against its surface. */
+
+.auth-form {
+  gap: 14px;
+}
+
+.login-loading {
+  justify-self: center;
+  font-size: 14px;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ink-subtle);
+
+  &::before,
+  &::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid var(--line);
+  }
+}
+
+.auth-error {
+  font-size: 14px;
+  color: var(--danger);
+
+  &:empty {
+    display: none;
+  }
+}
+
+.notice-box {
+  padding: 8px 12px;
+  border-radius: var(--radius-m);
+  background: var(--paper-sidebar);
+  color: var(--ink-muted);
+  font-size: 13px;
+
+  &.warn {
+    background: color-mix(in oklab, var(--warning) 12%, var(--paper));
+    color: color-mix(in oklab, var(--warning) 80%, var(--ink));
+  }
+}
+
+.login-help {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  color: var(--ink-muted);
+
+  & > summary {
+    cursor: pointer;
+    color: var(--ink);
+    font-weight: 500;
+  }
+
+  &[open] > summary {
+    margin-bottom: 4px;
+  }
+}
+
+/* Account pages */
+
+.account-page {
+  min-height: 100%;
+  background: var(--paper-sidebar);
+  overflow-y: auto;
+  height: 100%;
+}
+
+.account-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px max(16px, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.account-header h1 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.account-body {
+  display: grid;
+  gap: 20px;
+  width: min(720px, 100%);
+  margin: 0 auto;
+  padding: 24px 16px 64px;
+}
+
+.account-section {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--paper);
+
+  & > h2 {
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  & > .lead {
+    margin-top: -8px;
+    font-size: 14px;
+    color: var(--ink-muted);
+  }
+}
+
+.account-form {
+  display: grid;
+  gap: 14px;
+  max-width: 420px;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.field-hint {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.select {
+  appearance: none;
+  padding-inline-end: 28px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--icon) 50%),
+    linear-gradient(135deg, var(--icon) 50%, transparent 50%);
+  background-position:
+    calc(100% - 14px) 50%,
+    calc(100% - 9px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+
+.item-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 0;
+
+  & + & {
+    border-top: 1px solid var(--line);
+  }
+}
+
+.item-main {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.item-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.item-meta {
+  font-size: 13px;
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.item-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-m);
+  background: var(--paper-sidebar);
+  color: var(--icon-strong);
+  flex: none;
+}
+
+.badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: color-mix(in oklab, var(--accent) 80%, var(--ink));
+  font-size: 12px;
+  font-weight: 400;
+
+  &.muted {
+    background: var(--paper-sidebar);
+    color: var(--ink-muted);
+  }
+
+  &.danger {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+}
+
+.link-result {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid color-mix(in oklab, var(--accent) 35%, var(--paper));
+  border-radius: var(--radius-m);
+  background: var(--accent-soft);
+
+  & .link-row {
+    display: flex;
+    gap: 6px;
+  }
+
+  & .input {
+    flex: 1;
+    min-width: 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13px;
+  }
+
+  & p {
+    font-size: 13px;
+    color: var(--ink-muted);
+  }
+}
+
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+
+  & input {
+    width: 18px;
+    height: 18px;
+    margin: 2px 0 0;
+    flex: none;
+  }
+
+  & span {
+    display: grid;
+    gap: 2px;
+  }
+}

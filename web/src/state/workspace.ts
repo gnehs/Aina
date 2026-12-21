@@ -243,6 +243,11 @@ export const workspace = {
     }
   },
 
+  /** After the person edits their own profile. */
+  setMe(me: Me) {
+    set({ me })
+  },
+
   async refreshProjects() {
     try {
       const { projects } = await api.call('projects.list', {})
