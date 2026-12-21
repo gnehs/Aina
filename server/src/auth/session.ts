@@ -1,5 +1,6 @@
 import { mintSession, type Session, type Via } from '../core/actor'
 import type { LoginId, UserId } from '../core/ids'
+import { isPast } from '../core/time'
 import type { AinaDb } from '../store/aina-db'
 import { sha256Text } from '../store/files'
 
@@ -27,7 +28,7 @@ export function hashToken(token: string): string {
 export function agentSessionFromToken(aina: AinaDb, token: string, via: Via, now: Date = new Date()): Session | null {
   const t = aina.tokenByHash(hashToken(token))
   if (!t || t.revoked) return null
-  if (t.expiresAt !== null && Date.parse(t.expiresAt) <= now.getTime()) return null
+  if (t.expiresAt !== null && isPast(t.expiresAt, now.getTime())) return null
   const agent = aina.agent(t.agentId)
   if (!agent || agent.revoked) return null
   const owner = aina.user(agent.owner)
@@ -39,7 +40,8 @@ export function agentSessionFromToken(aina: AinaDb, token: string, via: Via, now
       owner: agent.owner,
       tokenId: t.id,
       tokenProjects: t.projects === 'all' ? 'all' : new Set(t.projects),
-      canCreateProjects: agent.canCreateProjects,
+      // A token limited to some projects cannot reach beyond them, so it cannot start a new one either.
+      canCreateProjects: agent.canCreateProjects && t.projects === 'all',
     },
     via,
   )
