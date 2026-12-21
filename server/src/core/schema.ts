@@ -1,6 +1,16 @@
 import { z } from 'zod'
 import type { Issue } from './errors'
-import { idPrefix, type NodeId, type ProjectId, type RestorePointId, type Rev, type TaskId } from './ids'
+import {
+  type InviteId,
+  idPrefix,
+  type NodeId,
+  type PasskeyId,
+  type ProjectId,
+  type RestorePointId,
+  type Rev,
+  type TaskId,
+  type UserId,
+} from './ids'
 import { text } from './text'
 
 export { z }
@@ -14,6 +24,9 @@ const prefixed = <T>(prefix: string) =>
 export const ProjectIdSchema = prefixed<ProjectId>(idPrefix.project)
 export const NodeIdSchema = prefixed<NodeId>(idPrefix.node)
 export const RestorePointIdSchema = prefixed<RestorePointId>(idPrefix.restorePoint)
+export const UserIdSchema = prefixed<UserId>(idPrefix.user)
+export const PasskeyIdSchema = prefixed<PasskeyId>(idPrefix.passkey)
+export const InviteIdSchema = prefixed<InviteId>(idPrefix.invite)
 export const ChangeIdSchema = z.string().min(1)
 export const TaskIdSchema = z
   .string()
@@ -38,6 +51,23 @@ export const UsernameSchema = z
   .regex(/^[a-z0-9][a-z0-9._-]{1,31}$/, { message: text.auth.usernameInvalid })
 
 export const DisplayNameSchema = z.string().trim().min(1, { message: text.auth.displayNameBlank }).max(64)
+
+export const passwordRules = { min: 10, max: 256 } as const
+
+/**
+ * A new password: only its length counts (decision 05), in characters as people count them, so ten
+ * Chinese characters are enough. Never trimmed: spaces are part of a password.
+ */
+export const NewPasswordSchema = z
+  .string()
+  .refine((p) => [...p].length >= passwordRules.min, { message: text.auth.passwordTooShort(passwordRules.min) })
+  .refine((p) => [...p].length <= passwordRules.max, { message: text.auth.passwordTooLong(passwordRules.max) })
+
+/** A password being checked. Bounded so a huge body cannot make argon2id hash megabytes. */
+export const PasswordSchema = z
+  .string()
+  .min(1)
+  .max(passwordRules.max * 4)
 
 const isTimeZone = (tz: string) => {
   try {

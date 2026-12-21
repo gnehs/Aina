@@ -1,0 +1,142 @@
+import { afterEach, expect, test } from 'bun:test'
+import { issueLink } from '../auth/logins'
+import { browser, site } from '../testing/browser'
+import { cleanupTempDirs } from '../testing/tmp'
+import { createWorld } from '../testing/world'
+
+afterEach(cleanupTempDirs)
+
+const adminActions: [string, Record<string, unknown>][] = [
+  ['admin.list_users', {}],
+  ['admin.create_invite', { username: null, isAdmin: true }],
+  ['admin.revoke_invite', { inviteId: 'inv_01J00000000000000000000000' }],
+  ['admin.create_reset_link', { userId: 'usr_01J00000000000000000000000' }],
+  ['admin.set_disabled', { userId: 'usr_01J00000000000000000000000', disabled: true }],
+  ['admin.set_admin', { userId: 'usr_01J00000000000000000000000', isAdmin: true }],
+  ['admin.settings', {}],
+  ['admin.update_settings', { passwordLogin: false }],
+]
+
+test('to anyone but an admin, every admin action answers like an action that does not exist', async () => {
+  const w = createWorld()
+  w.user('管理員', { admin: true })
+  const ann = w.user('小安')
+  const ghost = await w.http(ann.session, 'admin.no_such_action', {})
+  for (const [name, input] of adminActions) {
+    expect(await w.http(ann.session, name, input)).toEqual(ghost)
+  }
+  const agent = w.agentSession(w.agent(ann, 'Rakazo'))
+  const mcp = await w.mcp(agent)
+  expect((await mcp.tools()).filter((t) => t.includes('admin') || t.includes('invite'))).toEqual([])
+  await mcp.close()
+  expect(w.aina.aina.setting('password_login')).toBe('on')
+  w.close()
+})
+
+test('disabling someone ends their browser and their agent token on the next request; enabling lets them back', async () => {
+  const w = createWorld()
+  const root = w.user('管理員', { admin: true })
+  const ann = w.user('小安', { username: 'ann' })
+  const b = browser(w)
+  await b.redeem(`/auth/login/${issueLink(w.aina.aina, { purpose: 'login', userId: ann.id })}`)
+  const token = w.agentToken(w.agent(ann, 'Rakazo'))
+  const bearer = () =>
+    b.app.request(`${site}/api/actions/projects.list`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: '{}',
+    })
+  expect((await b.action('projects.list')).status).toBe(200)
+  expect((await bearer()).status).toBe(200)
+
+  await w.ok(root.session, 'admin.set_disabled', { userId: ann.id, disabled: true })
+  expect((await b.action('projects.list')).status).toBe(401)
+  expect((await bearer()).status).toBe(401)
+  expect(await w.ok(root.session, 'admin.list_users', {})).toMatchObject({
+    users: [{ username: 'user1' }, { username: 'ann', disabled: true }],
+  })
+  expect(await w.invoke(root.session, 'admin.create_reset_link', { userId: ann.id })).toMatchObject({
+    ok: false,
+    error: { code: 'not_allowed' },
+  })
+
+  await w.ok(root.session, 'admin.set_disabled', { userId: ann.id, disabled: false })
+  expect((await bearer()).status).toBe(200)
+  // Their browser logins were ended when they were disabled; they log in again.
+  expect((await b.action('projects.list')).status).toBe(401)
+  w.close()
+})
+
+test('an admin cannot disable themselves, and the last admin cannot be demoted', async () => {
+  const w = createWorld()
+  const root = w.user('管理員', { admin: true })
+  const ann = w.user('小安')
+  expect(await w.invoke(root.session, 'admin.set_disabled', { userId: root.id, disabled: true })).toMatchObject({
+    ok: false,
+    error: { code: 'not_allowed' },
+  })
+  expect(await w.invoke(root.session, 'admin.set_admin', { userId: root.id, isAdmin: false })).toMatchObject({
+    ok: false,
+    error: { code: 'not_allowed' },
+  })
+  await w.ok(root.session, 'admin.set_admin', { userId: ann.id, isAdmin: true })
+  await w.ok(ann.session, 'admin.set_admin', { userId: root.id, isAdmin: false })
+  expect(await w.invoke(ann.session, 'admin.set_admin', { userId: ann.id, isAdmin: false })).toMatchObject({
+    ok: false,
+    error: { code: 'not_allowed' },
+  })
+  expect(await w.invoke(root.session, 'admin.list_users', {})).toMatchObject({
+    ok: false,
+    error: { code: 'not_found' },
+  })
+  w.close()
+})
+
+test('being an admin shows no project content: the account list has no project names and projects stay not_found', async () => {
+  const w = createWorld()
+  const root = w.user('管理員', { admin: true })
+  const ann = w.user('小安')
+  const secret = await w.createProject(ann, '薪資機密專案')
+  await w.ok(ann.session, 'tree.create_node', {
+    projectId: secret,
+    basis: 0,
+    parentId: null,
+    kind: 'doc',
+    title: '薪資機密文件',
+  })
+
+  for (const [name, input] of adminActions) {
+    const r = await w.http(root.session, name, { ...input, ...(input.userId ? { userId: ann.id } : {}) })
+    expect(r.body).not.toContain('薪資機密')
+  }
+  expect(await w.http(root.session, 'projects.get', { projectId: secret })).toEqual(
+    await w.http(root.session, 'projects.get', { projectId: w.unknownProjectId() }),
+  )
+  const found = await w.ok<{ hits: unknown[] }>(root.session, 'search.query', { query: '薪資機密' })
+  expect(found.hits).toEqual([])
+  w.close()
+})
+
+test('invites list until used or revoked; an invite cannot name a taken account', async () => {
+  const w = createWorld()
+  const root = w.user('管理員', { admin: true, username: 'root' })
+  expect(await w.invoke(root.session, 'admin.create_invite', { username: 'root', isAdmin: false })).toMatchObject({
+    ok: false,
+    error: { code: 'not_allowed' },
+  })
+  const made = await w.ok<{ path: string; expiresAt: string }>(root.session, 'admin.create_invite', {
+    username: 'bob',
+    isAdmin: false,
+  })
+  expect(made.path).toMatch(/^\/auth\/invite\/[A-Za-z0-9_-]{43}$/)
+  const listed = await w.ok<{ invites: { id: string; username: string | null }[] }>(
+    root.session,
+    'admin.list_users',
+    {},
+  )
+  expect(listed.invites.map((i) => i.username)).toEqual(['bob'])
+  await w.ok(root.session, 'admin.revoke_invite', { inviteId: listed.invites[0]?.id })
+  expect(await w.ok(root.session, 'admin.list_users', {})).toMatchObject({ invites: [] })
+  expect((await browser(w).open(made.path)).status).toBe(404)
+  w.close()
+})

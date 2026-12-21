@@ -61,7 +61,8 @@ test('a login link printed by the command while the server runs is redeemed by t
   const link = printed.out.match(/http:\/\/\S+\/auth\/login\/\S+/)?.[0] ?? ''
   expect(link.startsWith(`${server.base}/auth/login/`)).toBe(true)
 
-  const redeemed = await fetch(link, { redirect: 'manual' })
+  expect((await fetch(link)).status).toBe(200)
+  const redeemed = await fetch(link, { method: 'POST', redirect: 'manual' })
   expect(redeemed.status).toBe(303)
   const me = await fetch(`${server.base}/api/actions/account.me`, {
     method: 'POST',
@@ -70,6 +71,24 @@ test('a login link printed by the command while the server runs is redeemed by t
   })
   expect(await me.json()).toMatchObject({ ok: true, value: { username: 'ann', isAdmin: true } })
   expect((await fetch(link, { redirect: 'manual' })).status).toBe(404)
+
+  const reset = command(dir, server.base, 'reset-link', 'ann')
+  expect({ code: reset.code, err: reset.err }).toEqual({ code: 0, err: '' })
+  const resetLink = reset.out.match(/http:\/\/\S+\/auth\/reset\/\S+/)?.[0] ?? ''
+  expect(resetLink.startsWith(`${server.base}/auth/reset/`)).toBe(true)
+  const replaced = await fetch(resetLink, {
+    method: 'POST',
+    body: new URLSearchParams({ password: '一二三四五六七八九十' }),
+    redirect: 'manual',
+  })
+  expect(replaced.status).toBe(303)
+  const old = await fetch(`${server.base}/api/actions/account.me`, {
+    method: 'POST',
+    headers: { cookie: cookieOf(redeemed), origin: server.base, 'content-type': 'application/json' },
+    body: '{}',
+  })
+  expect(old.status).toBe(401)
+  expect(command(dir, server.base, 'reset-link', 'nobody').code).toBe(1)
 
   expect(command(dir, server.base, 'login-link', 'nobody').code).toBe(1)
   expect(command(dir, server.base, 'login-link').code).toBe(2)

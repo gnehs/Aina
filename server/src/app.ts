@@ -1,17 +1,16 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInvoke } from './actions/invoke'
+import type { CredentialOps } from './actions/services'
 import { createServices } from './actions/services'
-import { type Authenticate, createHttpApp, type StaticHandler, type WebAuth } from './adapters/http'
-import {
-  completeSetup,
-  firstRunSetupLink,
-  loginPolicy,
-  redeemLoginLink,
-  sessionFromLogin,
-  setupLinkUsable,
-} from './auth/logins'
+import { type Authenticate, createHttpApp, type StaticHandler } from './adapters/http'
+import { issueInvite, issueResetLink } from './auth/invites'
+import { firstRunSetupLink } from './auth/logins'
+import { registrationOptions, relyingParty, verifyRegistration } from './auth/passkeys'
+import { checkPassword, hashPassword } from './auth/passwords'
 import { agentSessionFromToken } from './auth/session'
+import { createThrottle } from './auth/throttle'
+import { createWebAuth } from './auth/web'
 import { text } from './core/text'
 import { createGate } from './gate/gate'
 import { loadMigrations, migrate, migrationState, preMigrationCopier, srcRoot } from './migrations/migrate'
@@ -48,16 +47,20 @@ export function publicUrl(config: Config, port: number = config.port): string {
 /** The pages a one-time link opens; adapters/http.ts serves them. */
 export const linkUrl = {
   login: (base: string, token: string) => `${base}/auth/login/${token}`,
+  reset: (base: string, token: string) => `${base}/auth/reset/${token}`,
   setup: (base: string, token: string) => `${base}/auth/setup/${token}`,
 }
 
 /**
  * Assembly: aina.db → project stores → gate. Everything that needs a connection gets it injected here.
  * Opening runs pending migrations (with the pre-migration copy) and moves any events or outbox rows a
- * crash left behind.
+ * crash left behind. `origins` are where people open Aina (AINA_ORIGIN, else localhost on `port`);
+ * passkeys belong to the first of them a browser allows WebAuthn on.
  */
-export function openAina(dataDir: string, opts: { now?: () => Date } = {}) {
-  const now = opts.now ?? (() => new Date())
+export type SiteOptions = { origins?: readonly string[] | null; port?: number; now?: () => Date }
+
+export function openAina(dataDir: string, site: SiteOptions = {}) {
+  const now = site.now ?? (() => new Date())
   const paths = dataPaths(dataDir)
   mkdirSync(paths.root, { recursive: true })
   const ainaFile = openDb(paths.ainaDb)
@@ -89,7 +92,25 @@ export function openAina(dataDir: string, opts: { now?: () => Date } = {}) {
     store: (id) => stores.get(id),
     now,
   })
-  const services = createServices({ aina, stores, gate, snapshots, tables: resolveTable })
+  const rp = relyingParty(site.origins ?? [`http://localhost:${site.port ?? 3000}`])
+  const throttle = createThrottle()
+  const credentials: CredentialOps = {
+    hashPassword,
+    checkPassword: (userId, password) => checkPassword(aina, throttle, userId, password),
+    passkeys: rp && {
+      rpId: rp.id,
+      options: (account) => registrationOptions(aina, rp, account, 'register', null),
+      async register(userId, response, name) {
+        const verified = await verifyRegistration(aina, rp, response, 'register')
+        if (!verified || verified.challenge.userId !== userId) return false
+        aina.insertPasskey({ ...verified.passkey, userId, name, at: now().toISOString() })
+        return true
+      },
+    },
+    issueInvite: (by, opts) => issueInvite(aina, by, opts),
+    issueResetLink: (userId) => issueResetLink(aina, userId),
+  }
+  const services = createServices({ aina, stores, gate, snapshots, tables: resolveTable, credentials })
   const invoke = createInvoke({ aina, gate, services })
 
   /** Bearer tokens → agents. People come in through `webAuth` (cookies), which every login ceremony feeds. */
@@ -98,13 +119,7 @@ export function openAina(dataDir: string, opts: { now?: () => Date } = {}) {
     const token = header.match(/^Bearer\s+(\S+)$/i)?.[1]
     return token ? agentSessionFromToken(aina, token, { kind: surface }) : null
   }
-  const webAuth: WebAuth = {
-    session: (secret) => sessionFromLogin(aina, secret, { kind: 'web' }),
-    redeemLoginLink: (token, client) => redeemLoginLink(aina, token, client),
-    setupLinkUsable: (token) => setupLinkUsable(aina, token),
-    completeSetup: (token, profile, client) => completeSetup(aina, token, profile, client),
-    cookieMaxAge: Math.floor(loginPolicy.absoluteMs / 1000),
-  }
+  const webAuth = createWebAuth(aina, { rp, throttle })
 
   return {
     paths,
@@ -121,7 +136,7 @@ export function openAina(dataDir: string, opts: { now?: () => Date } = {}) {
         invoke,
         authenticate: opts.authenticate ?? authenticate,
         auth: webAuth,
-        config: { origins: opts.origins ?? null },
+        config: { origins: opts.origins ?? site.origins ?? null },
         staticFiles: opts.staticFiles ?? [],
       }),
     /** On a fresh data folder, the link that creates the first admin; null once any account exists. */

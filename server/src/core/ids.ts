@@ -11,6 +11,8 @@ export type TaskId = Brand<string, 'TaskId'>
 export type RestorePointId = Brand<string, 'RestorePointId'>
 export type LoginId = Brand<string, 'LoginId'>
 export type LoginLinkId = Brand<string, 'LoginLinkId'>
+export type PasskeyId = Brand<string, 'PasskeyId'>
+export type InviteId = Brand<string, 'InviteId'>
 
 /** A value of the project clock. Strictly increasing per project, including across rewinds. */
 export type Rev = Brand<number, 'Rev'>
@@ -25,6 +27,8 @@ export const idPrefix = {
   restorePoint: 'rp_',
   login: 'lgn_',
   loginLink: 'lnk_',
+  passkey: 'pk_',
+  invite: 'inv_',
 } as const
 
 const crockford = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
@@ -53,6 +57,8 @@ export const newId = {
   restorePoint: () => `${idPrefix.restorePoint}${ulid()}` as RestorePointId,
   login: () => `${idPrefix.login}${ulid()}` as LoginId,
   loginLink: () => `${idPrefix.loginLink}${ulid()}` as LoginLinkId,
+  passkey: () => `${idPrefix.passkey}${ulid()}` as PasskeyId,
+  invite: () => `${idPrefix.invite}${ulid()}` as InviteId,
 }
 
 /** The only place a plain number becomes a Rev outside schema parsing: values read back from the clock. */

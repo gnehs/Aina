@@ -8,10 +8,9 @@ import { text } from './core/text'
 const config = configFromEnv()
 const webDist = join(import.meta.dir, '..', '..', 'web', 'dist')
 
-const aina = openAina(config.dataDir)
+const aina = openAina(config.dataDir, config)
 const app = aina.http({
   staticFiles: [serveStatic({ root: webDist }), serveStatic({ root: webDist, path: 'index.html' })],
-  ...(config.origins ? { origins: config.origins } : {}),
 })
 const server = Bun.serve({ port: config.port, fetch: app.fetch })
 console.log(`aina listening on http://localhost:${server.port} (data: ${config.dataDir})`)

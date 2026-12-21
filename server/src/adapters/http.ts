@@ -1,14 +1,23 @@
 import { type Context, Hono, type MiddlewareHandler } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
 import type { Invoke } from '../actions/invoke'
-import type { Client, Profile } from '../auth/logins'
+import type { Client } from '../auth/logins'
+import type { WebAuth } from '../auth/web'
 import type { Session } from '../core/actor'
 import { notFound } from '../core/errors'
-import { DisplayNameSchema, explainIssues, TimeZoneSchema, UsernameSchema, z } from '../core/schema'
+import {
+  DisplayNameSchema,
+  explainIssues,
+  NewPasswordSchema,
+  PasswordSchema,
+  TimeZoneSchema,
+  UsernameSchema,
+  z,
+} from '../core/schema'
 import { text } from '../core/text'
 import type { Registry } from '../registry'
 import { handleMcpRequest } from './mcp'
-import { linkInvalidPage, setupPage } from './pages'
+import { invitePage, linkInvalidPage, loginConfirmPage, resetPage, setupPage } from './pages'
 import { renderOutcome, statusOf } from './render'
 
 export type StaticHandler = MiddlewareHandler
@@ -16,15 +25,7 @@ export type StaticHandler = MiddlewareHandler
 /** Bearer token → Session, or null. Cookies are handled here through `WebAuth`. */
 export type Authenticate = (request: Request, surface: 'web' | 'mcp') => Session | null
 
-/** The login operations the web needs. Built in app.ts from auth/logins.ts; every one is synchronous. */
-export type WebAuth = {
-  session(secret: string): Session | null
-  redeemLoginLink(token: string, client: Client): string | null
-  setupLinkUsable(token: string): boolean
-  completeSetup(token: string, profile: Profile, client: Client): string | null
-  /** Seconds a login cookie may live in the browser; the server enforces the real limits. */
-  readonly cookieMaxAge: number
-}
+export type { WebAuth }
 
 export type HttpConfig = {
   /** Origins allowed to send cookie-authenticated writes (AINA_ORIGIN). null: only the request's own Host. */
@@ -37,6 +38,9 @@ const loginCookie = 'aina_login'
 type Env = { Bindings: { requestIP?(request: Request): { address: string } | null } }
 
 const setupForm = z.object({ username: UsernameSchema, displayName: DisplayNameSchema, timezone: TimeZoneSchema })
+const passwordLoginBody = z.object({ username: UsernameSchema, password: PasswordSchema })
+const accountForm = setupForm.extend({ password: NewPasswordSchema })
+const passwordForm = z.object({ password: NewPasswordSchema })
 
 /**
  * One generic route for every action, the MCP endpoint, and the thin login endpoints that run before
@@ -123,7 +127,7 @@ export function createHttpApp(deps: {
     return handleMcpRequest(deps, who.session, c.req.raw)
   })
 
-  const startSession = (c: Context<Env>, secret: string) => {
+  const setLoginCookie = (c: Context<Env>, secret: string) => {
     setCookie(c, loginCookie, secret, {
       path: '/',
       httpOnly: true,
@@ -132,10 +136,82 @@ export function createHttpApp(deps: {
       maxAge: deps.auth.cookieMaxAge,
     })
     c.header('cache-control', 'no-store')
+  }
+  const startSession = (c: Context<Env>, secret: string) => {
+    setLoginCookie(c, secret)
     return c.redirect('/', 303)
   }
 
+  /** Ceremony answers in JSON. Failures share one shape, so equal failures are equal bytes. */
+  const loggedIn = (c: Context<Env>, secret: string) => {
+    setLoginCookie(c, secret)
+    return c.json({ ok: true }, 200)
+  }
+  const refused = (c: Context<Env>) =>
+    originAllowed(c.req.raw) ? null : failure('bad_origin', text.errors.badOrigin, 403)
+  const readJson = async (c: Context<Env>): Promise<unknown> => {
+    try {
+      return await c.req.json()
+    } catch {
+      return null
+    }
+  }
+  const formValues = (form: Record<string, unknown>) => ({
+    username: String(form.username ?? ''),
+    displayName: String(form.displayName ?? ''),
+  })
+  const throttled = (retryAfterMs: number) => {
+    const seconds = Math.max(1, Math.ceil(retryAfterMs / 1000))
+    const res = failure('throttled', text.auth.throttled(seconds), 429)
+    res.headers.set('retry-after', String(seconds))
+    return res
+  }
+  const passwordOff = () => failure('password_login_disabled', text.auth.passwordLoginDisabled, 403)
+  const invalidCredentials = () => failure('invalid_credentials', text.auth.invalidCredentials, 401)
+
+  app.get('/auth/methods', (c) => {
+    c.header('cache-control', 'no-store')
+    return c.json(deps.auth.methods())
+  })
+
+  app.post('/auth/password', async (c) => {
+    const bad = refused(c)
+    if (bad) return bad
+    const parsed = passwordLoginBody.safeParse(await readJson(c))
+    // A malformed name cannot belong to any account; the answer is the same as a wrong password.
+    if (!parsed.success) return deps.auth.methods().password ? invalidCredentials() : passwordOff()
+    const r = await deps.auth.passwordLogin(parsed.data, clientOf(c))
+    if (r.ok) return loggedIn(c, r.secret)
+    if (r.reason === 'throttled') return throttled(r.retryAfterMs)
+    if (r.reason === 'disabled') return passwordOff()
+    return invalidCredentials()
+  })
+  app.post('/auth/passkey/options', async (c) => {
+    const bad = refused(c)
+    if (bad) return bad
+    const options = await deps.auth.passkeyLoginOptions(clientOf(c))
+    if (options === null) return failure('passkey_unavailable', text.auth.passkeyUnavailable, 404)
+    if (options === 'throttled') return throttled(60_000)
+    c.header('cache-control', 'no-store')
+    return c.json({ ok: true, options })
+  })
+
+  app.post('/auth/passkey', async (c) => {
+    const bad = refused(c)
+    if (bad) return bad
+    const r = await deps.auth.passkeyLogin(await readJson(c), clientOf(c))
+    if (r.ok) return loggedIn(c, r.secret)
+    return r.reason === 'unknown_credential'
+      ? failure('unknown_credential', text.auth.unknownPasskey, 404)
+      : failure('passkey_failed', text.auth.passkeyFailed, 401)
+  })
+
   app.get('/auth/login/:token', (c) => {
+    const name = deps.auth.loginLinkName(c.req.param('token'))
+    return name === null ? linkInvalid() : html(loginConfirmPage(c.req.path, name), 200)
+  })
+
+  app.post('/auth/login/:token', (c) => {
     const secret = deps.auth.redeemLoginLink(c.req.param('token'), clientOf(c))
     return secret ? startSession(c, secret) : linkInvalid()
   })
@@ -150,12 +226,99 @@ export function createHttpApp(deps: {
     if (!deps.auth.setupLinkUsable(token)) return linkInvalid()
     const form = await c.req.parseBody()
     const parsed = setupForm.safeParse(form)
-    if (!parsed.success) {
-      const values = { username: String(form.username ?? ''), displayName: String(form.displayName ?? '') }
-      return html(setupPage(c.req.path, values, explainIssues(parsed.error.issues)), 422)
-    }
+    if (!parsed.success) return html(setupPage(c.req.path, formValues(form), explainIssues(parsed.error.issues)), 422)
     const secret = deps.auth.completeSetup(token, parsed.data, clientOf(c))
     return secret ? startSession(c, secret) : linkInvalid()
+  })
+
+  const passkeyOn = () => deps.auth.methods().passkey
+
+  app.get('/auth/invite/:token', (c) => {
+    const invite = deps.auth.invite(c.req.param('token'))
+    return invite ? html(invitePage(c.req.path, invite, passkeyOn()), 200) : linkInvalid()
+  })
+
+  app.post('/auth/invite/:token', async (c) => {
+    const token = c.req.param('token')
+    const invite = deps.auth.invite(token)
+    if (!invite) return linkInvalid()
+    const form = await c.req.parseBody()
+    const parsed = accountForm.safeParse({ ...form, ...(invite.username ? { username: invite.username } : {}) })
+    if (!parsed.success) {
+      const page = invitePage(c.req.path, invite, passkeyOn(), formValues(form), explainIssues(parsed.error.issues))
+      return html(page, 422)
+    }
+    const { password, ...account } = parsed.data
+    const r = await deps.auth.acceptInviteWithPassword(token, account, password, clientOf(c))
+    if (!r) return linkInvalid()
+    if (!r.ok) {
+      const issues = [{ path: 'username', message: text.auth.usernameTaken }]
+      return html(invitePage(c.req.path, invite, passkeyOn(), formValues(form), issues), 422)
+    }
+    return startSession(c, r.secret)
+  })
+
+  app.post('/auth/invite/:token/passkey/options', async (c) => {
+    const bad = refused(c)
+    if (bad) return bad
+    const token = c.req.param('token')
+    const invite = deps.auth.invite(token)
+    if (!invite) return failure('not_found', text.auth.linkInvalid, 404)
+    const body = await readJson(c)
+    const parsed = setupForm.safeParse({
+      ...(typeof body === 'object' && body !== null ? body : {}),
+      ...(invite.username ? { username: invite.username } : {}),
+    })
+    if (!parsed.success) {
+      const issues = explainIssues(parsed.error.issues)
+      return failure('invalid', issues[0]?.message ?? text.errors.invalid, 422)
+    }
+    const r = await deps.auth.invitePasskeyOptions(token, parsed.data, clientOf(c))
+    if (!r) return failure('passkey_unavailable', text.auth.passkeyUnavailable, 404)
+    if (!r.ok) return r.reason === 'taken' ? failure('taken', text.auth.usernameTaken, 409) : throttled(60_000)
+    return c.json({ ok: true, options: r.options })
+  })
+
+  app.post('/auth/invite/:token/passkey', async (c) => {
+    const bad = refused(c)
+    if (bad) return bad
+    const r = await deps.auth.acceptInviteWithPasskey(c.req.param('token'), await readJson(c), clientOf(c))
+    if (!r) return failure('passkey_failed', text.auth.passkeyFailed, 400)
+    if (!r.ok) return failure('taken', text.auth.usernameTaken, 409)
+    return loggedIn(c, r.secret)
+  })
+
+  app.get('/auth/reset/:token', (c) => {
+    const account = deps.auth.resetAccount(c.req.param('token'))
+    return account ? html(resetPage(c.req.path, account, passkeyOn()), 200) : linkInvalid()
+  })
+
+  app.post('/auth/reset/:token', async (c) => {
+    const token = c.req.param('token')
+    const account = deps.auth.resetAccount(token)
+    if (!account) return linkInvalid()
+    const parsed = passwordForm.safeParse(await c.req.parseBody())
+    if (!parsed.success) {
+      return html(resetPage(c.req.path, account, passkeyOn(), explainIssues(parsed.error.issues)), 422)
+    }
+    const secret = await deps.auth.resetWithPassword(token, parsed.data.password, clientOf(c))
+    return secret ? startSession(c, secret) : linkInvalid()
+  })
+
+  app.post('/auth/reset/:token/passkey/options', async (c) => {
+    const bad = refused(c)
+    if (bad) return bad
+    const options = await deps.auth.resetPasskeyOptions(c.req.param('token'), clientOf(c))
+    if (options === null) return failure('not_found', text.auth.linkInvalid, 404)
+    if (options === 'throttled') return throttled(60_000)
+    return c.json({ ok: true, options })
+  })
+
+  app.post('/auth/reset/:token/passkey', async (c) => {
+    const bad = refused(c)
+    if (bad) return bad
+    const secret = await deps.auth.resetWithPasskey(c.req.param('token'), await readJson(c), clientOf(c))
+    return secret ? loggedIn(c, secret) : failure('passkey_failed', text.auth.passkeyFailed, 400)
   })
 
   app.get('/healthz', (c) => c.text('ok'))

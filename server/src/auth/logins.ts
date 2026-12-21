@@ -17,16 +17,24 @@ export const loginPolicy = {
   /** last_used_at is rewritten at most this often, so reads don't each write aina.db. */
   touchEveryMs: 10 * minute,
   linkMs: 15 * minute,
+  /** A reset link is handed from an admin to its owner, often through another channel, so it lasts longer. */
+  resetLinkMs: day,
 } as const
 
 /** What the HTTP adapter knows about the browser. Shown in the device list. */
 export type Client = { readonly userAgent: string | null; readonly ip: string | null }
 
-export type LinkTarget = { readonly purpose: 'login'; readonly userId: UserId } | { readonly purpose: 'setup' }
+export type LinkTarget =
+  | { readonly purpose: 'login'; readonly userId: UserId }
+  | { readonly purpose: 'reset'; readonly userId: UserId }
+  | { readonly purpose: 'setup' }
+
+const lifetimeOf = (purpose: LinkTarget['purpose']) =>
+  purpose === 'reset' ? loginPolicy.resetLinkMs : loginPolicy.linkMs
 
 export type Profile = { readonly username: string; readonly displayName: string; readonly timezone: string }
 
-const randomSecret = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url')
+export const randomSecret = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url')
 const iso = (t: number) => new Date(t).toISOString()
 
 /** Starts a login and returns the cookie secret. Only its hash is stored. */
@@ -58,23 +66,30 @@ export function sessionFromLogin(aina: AinaDb, secret: string, via: Via, now: Da
   return session
 }
 
-/** Issues a one-time link token, valid for loginPolicy.linkMs. Only its hash is stored. */
+/** Issues a one-time link token, valid for loginPolicy.linkMs (resetLinkMs for a reset). Only its hash is stored. */
 export function issueLink(aina: AinaDb, target: LinkTarget, now: Date = new Date()): string {
   const token = randomSecret()
   aina.insertLoginLink({
     purpose: target.purpose,
-    userId: target.purpose === 'login' ? target.userId : null,
+    userId: target.purpose === 'setup' ? null : target.userId,
     hash: hashToken(token),
     at: now.toISOString(),
-    expiresAt: iso(now.getTime() + loginPolicy.linkMs),
+    expiresAt: iso(now.getTime() + lifetimeOf(target.purpose)),
   })
   return token
 }
 
-function usableLink(aina: AinaDb, token: string, purpose: LinkTarget['purpose'], now: Date) {
+export function usableLink(aina: AinaDb, token: string, purpose: LinkTarget['purpose'], now: Date) {
   const link = aina.loginLinkByHash(hashToken(token))
   if (!link || link.purpose !== purpose || link.used || isPast(link.expiresAt, now.getTime())) return null
   return link
+}
+
+/** The active account a login or reset link is for, or null when the link is not usable. GET pages ask this. */
+export function linkAccount(aina: AinaDb, token: string, purpose: 'login' | 'reset', now: Date = new Date()) {
+  const link = usableLink(aina, token, purpose, now)
+  const user = link?.userId ? aina.user(link.userId) : null
+  return link && user && !user.disabled ? { link, user } : null
 }
 
 /**
@@ -83,11 +98,9 @@ function usableLink(aina: AinaDb, token: string, purpose: LinkTarget['purpose'],
  */
 export function redeemLoginLink(aina: AinaDb, token: string, client: Client, now: Date = new Date()): string | null {
   return aina.transaction(() => {
-    const link = usableLink(aina, token, 'login', now)
-    const user = link?.userId ? aina.user(link.userId) : null
-    if (!link || !user || user.disabled) return null
-    if (!aina.useLoginLink(link.id, now.toISOString())) return null
-    return startLogin(aina, user.id, client, now)
+    const found = linkAccount(aina, token, 'login', now)
+    if (!found || !aina.useLoginLink(found.link.id, now.toISOString())) return null
+    return startLogin(aina, found.user.id, client, now)
   })
 }
 

@@ -1,3 +1,4 @@
+import type { PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/server'
 import type { WriteMeta } from '../changes/committer'
 import { listChanges, type UndoResolution, type UndoTarget, undo } from '../changes/history'
 import type { AtLeast, ProjectFacts } from '../core/access'
@@ -12,7 +13,7 @@ import {
 } from '../core/actor'
 import type { ChangeRecord } from '../core/change'
 import { fail } from '../core/errors'
-import { newId, type ProjectId, type RestorePointId } from '../core/ids'
+import { type InviteId, newId, type PasskeyId, type ProjectId, type RestorePointId, type UserId } from '../core/ids'
 import { canTransition, type ProjectLifecycle } from '../core/lifecycle'
 import type { TableResolver } from '../core/table'
 import { text } from '../core/text'
@@ -30,12 +31,36 @@ import type { ProjectStores } from '../store/project-store'
 export type ProjectServices = ReturnType<typeof createServices>['project']
 export type AccountServices = ReturnType<typeof createServices>['account']
 
+/**
+ * Credential work that lives in auth/ (hashing, WebAuthn, one-time links), handed in by app.ts because
+ * actions may not import auth/.
+ */
+export type CredentialOps = {
+  hashPassword(password: string): Promise<string>
+  /** The account's current password, counted by the login throttle. */
+  checkPassword(userId: UserId, password: string): Promise<'ok' | 'wrong' | { readonly retryAfterMs: number }>
+  /** null when this Aina's address cannot use passkeys (plain HTTP that is not localhost). */
+  readonly passkeys: {
+    readonly rpId: string
+    options(account: {
+      userId: UserId
+      username: string
+      displayName: string
+    }): Promise<PublicKeyCredentialCreationOptionsJSON>
+    /** Verifies a registration for this account and stores the passkey. False when it does not verify. */
+    register(userId: UserId, response: unknown, name: string): Promise<boolean>
+  } | null
+  issueInvite(by: UserId, opts: { username: string | null; isAdmin: boolean }): { token: string; expiresAt: string }
+  issueResetLink(userId: UserId): { token: string; expiresAt: string }
+}
+
 export type ServiceDeps = {
   readonly aina: AinaDb
   readonly stores: ProjectStores
   readonly gate: Gate
   readonly snapshots: Snapshots
   readonly tables: TableResolver
+  readonly credentials: CredentialOps
 }
 
 export function snapshotOf(aina: AinaDb, actor: Actor): ActorSnapshot {
@@ -102,7 +127,7 @@ export function eventRecord(meta: WriteMeta, rev: number, detail: unknown): Chan
 export type ProjectSummary = ProjectFacts & { readonly role: string }
 
 export function createServices(deps: ServiceDeps) {
-  const { aina, stores, gate, snapshots, tables } = deps
+  const { aina, stores, gate, snapshots, tables, credentials } = deps
 
   const lifecycle = {
     transition(h: Handle<'manage', 'owner'>, meta: WriteMeta, to: ProjectLifecycle): ProjectFacts {
@@ -176,6 +201,187 @@ export function createServices(deps: ServiceDeps) {
     },
   }
 
+  const profile = {
+    update(session: Session, input: { displayName: string; timezone: string }) {
+      aina.updateProfile(humanOf(session).userId, { name: input.displayName, timezone: input.timezone })
+      return me(session)
+    },
+  }
+
+  /** How many ways the person could log in with today, not counting one-time links. */
+  const loginMethods = (userId: UserId) =>
+    aina.passkeysOf(userId).length + (aina.user(userId)?.hasPassword && aina.setting('password_login') === 'on' ? 1 : 0)
+
+  const security = {
+    read(session: Session) {
+      const user = aina.user(humanOf(session).userId) ?? fail.notFound()
+      return {
+        hasPassword: user.hasPassword,
+        passwordLogin: aina.setting('password_login') === 'on',
+        /** null when passkeys cannot be used at this address. */
+        rpId: credentials.passkeys?.rpId ?? null,
+        /** The WebAuthn user handle, base64url, for the browser's credential-sync signals. */
+        userHandle: Buffer.from(user.id).toString('base64url'),
+        passkeys: aina.passkeysOf(user.id).map((p) => ({
+          id: p.id,
+          credentialId: p.credentialId,
+          name: p.name,
+          createdAt: p.createdAt,
+          lastUsedAt: p.lastUsedAt,
+        })),
+      }
+    },
+
+    async setPassword(session: Session, input: { currentPassword?: string | undefined; newPassword: string }) {
+      const actor = humanOf(session)
+      const user = aina.user(actor.userId) ?? fail.notFound()
+      if (user.hasPassword) {
+        if (!input.currentPassword) fail.notAllowed(text.rules.currentPasswordRequired)
+        const check = await credentials.checkPassword(user.id, input.currentPassword ?? '')
+        if (check === 'wrong') fail.notAllowed(text.rules.wrongPassword)
+        if (typeof check === 'object')
+          fail.notAllowed(text.rules.passwordThrottled(Math.ceil(check.retryAfterMs / 1000)))
+      }
+      const hash = await credentials.hashPassword(input.newPassword)
+      return aina.transaction(() => {
+        aina.setPasswordHash(user.id, hash)
+        return { ended: aina.deleteOtherLogins(user.id, actor.loginId) }
+      })
+    },
+
+    removePassword(session: Session) {
+      const userId = humanOf(session).userId
+      aina.transaction(() => {
+        if (aina.passkeysOf(userId).length === 0) fail.notAllowed(text.rules.lastLoginMethod)
+        aina.setPasswordHash(userId, null)
+      })
+      return security.read(session)
+    },
+
+    passkeyOptions(session: Session) {
+      const user = aina.user(humanOf(session).userId) ?? fail.notFound()
+      const passkeys = credentials.passkeys ?? fail.notAllowed(text.rules.passkeysUnavailable)
+      return passkeys.options({ userId: user.id, username: user.username ?? user.id, displayName: user.name })
+    },
+
+    async addPasskey(session: Session, response: unknown) {
+      const actor = humanOf(session)
+      const passkeys = credentials.passkeys ?? fail.notAllowed(text.rules.passkeysUnavailable)
+      const device = aina.loginsOf(actor.userId).find((l) => l.id === actor.loginId)?.device ?? text.auth.unknownDevice
+      if (!(await passkeys.register(actor.userId, response, device)))
+        fail.notAllowed(text.rules.passkeyRegistrationFailed)
+      return security.read(session)
+    },
+
+    removePasskey(session: Session, passkeyId: PasskeyId) {
+      const userId = humanOf(session).userId
+      aina.transaction(() => {
+        if (!aina.passkeysOf(userId).some((p) => p.id === passkeyId)) fail.notFound()
+        if (loginMethods(userId) <= 1) fail.notAllowed(text.rules.lastLoginMethod)
+        aina.deletePasskey(userId, passkeyId)
+      })
+      return security.read(session)
+    },
+  }
+
+  /**
+   * Server administration. Anyone else gets not_found, the same as an action that does not exist.
+   * Nothing here opens a project handle: an admin sees accounts and links, never project content.
+   */
+  const adminOf = (session: Session) => {
+    const actor = humanOf(session)
+    const user = aina.user(actor.userId)
+    return user?.isAdmin && !user.disabled ? actor : fail.notFound()
+  }
+  const targetOf = (userId: UserId) => aina.user(userId) ?? fail.notFound()
+
+  const admin = {
+    users(session: Session) {
+      adminOf(session)
+      const now = Date.now()
+      return {
+        users: aina.users().map((u) => ({
+          id: u.id,
+          username: u.username,
+          displayName: u.name,
+          isAdmin: u.isAdmin,
+          disabled: u.disabled,
+          hasPassword: u.hasPassword,
+          passkeys: aina.passkeysOf(u.id).length,
+          createdAt: u.createdAt,
+          lastSeenAt: aina.loginsOf(u.id)[0]?.lastUsedAt ?? null,
+        })),
+        invites: aina.openInvites().map((i) => ({
+          id: i.id,
+          username: i.username,
+          isAdmin: i.isAdmin,
+          createdBy: aina.user(i.createdBy)?.name ?? i.createdBy,
+          createdAt: i.createdAt,
+          expiresAt: i.expiresAt,
+          expired: Date.parse(i.expiresAt) <= now,
+        })),
+      }
+    },
+
+    createInvite(session: Session, input: { username: string | null; isAdmin: boolean }) {
+      const actor = adminOf(session)
+      if (input.username && aina.userByUsername(input.username)) fail.notAllowed(text.rules.usernameTaken)
+      const { token, expiresAt } = credentials.issueInvite(actor.userId, input)
+      return { path: `/auth/invite/${token}`, expiresAt }
+    },
+
+    revokeInvite(session: Session, inviteId: InviteId) {
+      adminOf(session)
+      if (!aina.revokeInvite(inviteId, new Date().toISOString())) fail.notFound()
+      return {}
+    },
+
+    resetLink(session: Session, userId: UserId) {
+      adminOf(session)
+      const target = targetOf(userId)
+      if (target.disabled) fail.notAllowed(text.rules.resetDisabledUser)
+      const { token, expiresAt } = credentials.issueResetLink(target.id)
+      return { path: `/auth/reset/${token}`, expiresAt }
+    },
+
+    setDisabled(session: Session, userId: UserId, disabled: boolean) {
+      const actor = adminOf(session)
+      const target = targetOf(userId)
+      if (disabled && target.id === actor.userId) fail.notAllowed(text.rules.cannotDisableSelf)
+      aina.transaction(() => {
+        if (disabled) {
+          aina.disableUser(target.id)
+          // Logins end now; agent tokens stay but fail while the owner is disabled (auth/session.ts).
+          aina.deleteLoginsOf(target.id)
+        } else {
+          aina.enableUser(target.id)
+        }
+      })
+      return {}
+    },
+
+    setAdmin(session: Session, userId: UserId, isAdmin: boolean) {
+      adminOf(session)
+      const target = targetOf(userId)
+      aina.transaction(() => {
+        aina.setAdmin(target.id, isAdmin)
+        if (aina.activeAdminCount() === 0) fail.notAllowed(text.rules.lastAdmin)
+      })
+      return {}
+    },
+
+    settings(session: Session) {
+      adminOf(session)
+      return { passwordLogin: aina.setting('password_login') === 'on' }
+    },
+
+    updateSettings(session: Session, input: { passwordLogin: boolean }) {
+      adminOf(session)
+      aina.setSetting('password_login', input.passwordLogin ? 'on' : 'off')
+      return admin.settings(session)
+    },
+  }
+
   const search = {
     query: (session: Session, query: string, limit: number) => searchProjects(gate.readable(session), query, limit),
   }
@@ -204,7 +410,7 @@ export function createServices(deps: ServiceDeps) {
 
   return {
     project: { lifecycle, history, restorePoints },
-    account: { projects, search, me, logins },
+    account: { projects, search, me, logins, profile, security, admin },
   }
 }
 
