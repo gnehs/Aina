@@ -1,6 +1,7 @@
 import { listLogins, logout, logoutOthers, me } from './account/actions'
 import type { ActionDef } from './actions/define'
 import { nodesTable } from './core/nodes'
+import type { z } from './core/schema'
 import { type AnyTable, eraseTable, type TableResolver } from './core/table'
 import { listChanges, undo } from './history/actions'
 import { activateProject, createProject, getProject, listProjects, retireProject } from './projects/actions'
@@ -13,6 +14,7 @@ import {
   treeAtRestorePoint,
 } from './timemachine/actions'
 import { createNode, deleteNode, moveNode, renameNode, restoreNode } from './tree/actions'
+import { setNodeIcon } from './tree/icon-actions'
 
 /**
  * The single list of actions. HTTP routes and MCP tools are derived from it. registry.test.ts imports
@@ -29,6 +31,7 @@ export const actions: readonly ActionDef[] = [
   moveNode,
   deleteNode,
   restoreNode,
+  setNodeIcon,
   listChanges,
   undo,
   createRestorePoint,
@@ -58,3 +61,45 @@ export type Registry = typeof registry
 export const trackedTables: readonly AnyTable[] = [eraseTable(nodesTable)]
 const tableByName = new Map(trackedTables.map((t) => [t.name, t]))
 export const resolveTable: TableResolver = (name) => tableByName.get(name) ?? null
+
+/**
+ * The same actions keyed by name, for the web client's types (web/src/api/contract.ts imports them
+ * with `import type`, so nothing here is bundled). contract.test.ts checks it matches `actions`.
+ */
+export const contracted = {
+  'projects.create': createProject,
+  'projects.list': listProjects,
+  'projects.get': getProject,
+  'projects.retire': retireProject,
+  'projects.activate': activateProject,
+  'tree.create_node': createNode,
+  'tree.rename_node': renameNode,
+  'tree.move_node': moveNode,
+  'tree.delete_node': deleteNode,
+  'tree.restore_node': restoreNode,
+  'tree.set_icon': setNodeIcon,
+  'history.list_changes': listChanges,
+  'history.undo': undo,
+  'timemachine.create_restore_point': createRestorePoint,
+  'timemachine.list_restore_points': listRestorePoints,
+  'timemachine.tree_at': treeAtRestorePoint,
+  'timemachine.rewind': rewind,
+  'timemachine.delete_restore_point': deleteRestorePoint,
+  'search.query': search,
+  'account.me': me,
+  'account.logout': logout,
+  'account.list_logins': listLogins,
+  'account.logout_others': logoutOthers,
+} as const
+
+type Contracted = typeof contracted
+
+/** What each action takes on the wire and what its `value` is on success. */
+export type ActionContract = {
+  readonly [K in keyof Contracted]: {
+    readonly input: z.input<Contracted[K]['input']>
+    readonly output: Awaited<ReturnType<Contracted[K]['run']>>
+  }
+}
+
+export type { ActionError, ChangeReceipt, Outcome } from './core/errors'
