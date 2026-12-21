@@ -1050,7 +1050,7 @@ export function createAinaDb(db: Db) {
           `SELECT agents.id, agents.owner_id, agents.name, agents.can_create_projects, agents.revoked_at, agents.created_at
            FROM agent_blocks JOIN agents ON agents.id = agent_blocks.agent_id
            WHERE agent_blocks.project_id = ? AND agents.revoked_at IS NULL
-           ORDER BY agent_blocks.created_at, agents.id`,
+           ORDER BY agent_blocks.created_at, agent_blocks.rowid`,
           [project],
         )
         .map(toAgent)
@@ -1088,9 +1088,10 @@ export function createAinaDb(db: Db) {
         .all<UserRow & { role: GrantRole }>(
           `SELECT ${userCols}, g.role AS role
            FROM users JOIN (
-             SELECT subject_id, role, created_at AS granted_at FROM grants WHERE subject_kind = 'user' AND project_id = ?
+             SELECT subject_id, role, created_at AS granted_at, rowid AS seq FROM grants
+             WHERE subject_kind = 'user' AND project_id = ?
            ) AS g ON g.subject_id = users.id
-           ORDER BY g.granted_at, id`,
+           ORDER BY g.granted_at, g.seq`,
           [project],
         )
         .map((r) => ({ user: toUser(r), role: r.role }))
@@ -1104,7 +1105,7 @@ export function createAinaDb(db: Db) {
                   grants.role AS role
            FROM grants JOIN agents ON agents.id = grants.subject_id
            WHERE grants.subject_kind = 'agent' AND grants.project_id = ? AND agents.revoked_at IS NULL
-           ORDER BY grants.created_at, agents.id`,
+           ORDER BY grants.created_at, grants.rowid`,
           [project],
         )
         .map((r) => ({ agent: toAgent(r), role: r.role }))
@@ -1114,7 +1115,7 @@ export function createAinaDb(db: Db) {
     grantsOfAgent(agent: AgentId): { project: ProjectId; role: GrantRole }[] {
       return db
         .all<{ project_id: string; role: GrantRole }>(
-          "SELECT project_id, role FROM grants WHERE subject_kind = 'agent' AND subject_id = ? ORDER BY created_at, project_id",
+          "SELECT project_id, role FROM grants WHERE subject_kind = 'agent' AND subject_id = ? ORDER BY created_at, rowid",
           [agent],
         )
         .map((r) => ({ project: r.project_id as ProjectId, role: r.role }))
@@ -1138,7 +1139,7 @@ export function createAinaDb(db: Db) {
         .all<{ project_id: string; role: GrantRole; granted_by: string; created_at: string }>(
           `SELECT project_id, role, granted_by, created_at FROM grants
            WHERE subject_kind = 'user' AND subject_id = ?1 AND seen_at IS NULL AND granted_by != 'user:' || ?1
-           ORDER BY created_at, project_id`,
+           ORDER BY created_at, rowid`,
           [user],
         )
         .map((r) => ({ project: r.project_id as ProjectId, role: r.role, grantedBy: r.granted_by, at: r.created_at }))

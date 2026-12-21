@@ -18,7 +18,7 @@ export function retentionDrops(
 ): string[] {
   const drop: string[] = []
   const keptDays = new Set<string>()
-  const newestFirst = [...points].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+  const newestFirst = [...points].sort((a, b) => (a.at === b.at ? (a.id < b.id ? 1 : -1) : a.at < b.at ? 1 : -1))
   for (const p of newestFirst) {
     if (p.kind === 'manual') continue
     const at = new Date(p.at)

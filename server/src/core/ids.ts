@@ -33,18 +33,33 @@ export const idPrefix = {
 
 const crockford = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
-/** ULID: 48-bit millisecond time + 80 random bits, Crockford base32. Sortable by creation time. */
+/** The last id's time and random digits (base32 values), so ids made in one millisecond keep their order. */
+let last = { time: -1, random: [] as number[] }
+
+/**
+ * Monotonic ULID: 48-bit millisecond time + 80 random bits, Crockford base32. Within one millisecond
+ * (or if the clock steps back) the next id is the previous one plus one, so in this process an id made
+ * later always sorts after one made earlier. Lists that break time ties by id rely on that.
+ */
 export function ulid(now: number = Date.now()): string {
+  if (now > last.time) {
+    const bytes = crypto.getRandomValues(new Uint8Array(16))
+    last = { time: now, random: Array.from(bytes, (b) => b % 32) }
+  } else {
+    const random = [...last.random]
+    let i = random.length - 1
+    while (i >= 0 && random[i] === 31) random[i--] = 0
+    if (i < 0) return ulid(last.time + 1)
+    random[i] = (random[i] ?? 0) + 1
+    last = { time: last.time, random }
+  }
   let time = ''
-  let t = now
+  let t = last.time
   for (let i = 0; i < 10; i++) {
     time = crockford.charAt(t % 32) + time
     t = Math.floor(t / 32)
   }
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  let random = ''
-  for (const b of bytes) random += crockford.charAt(b % 32)
-  return time + random
+  return time + last.random.map((d) => crockford.charAt(d)).join('')
 }
 
 export const newId = {
