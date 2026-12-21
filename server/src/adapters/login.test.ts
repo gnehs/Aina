@@ -3,42 +3,11 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { issueLink, loginPolicy } from '../auth/logins'
 import type { UserId } from '../core/ids'
+import { browser, site } from '../testing/browser'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld, type World } from '../testing/world'
 
 afterEach(cleanupTempDirs)
-
-const site = 'http://aina.test'
-
-/** A browser: keeps the login cookie and sends the site's own Origin, like fetch() from the web app. */
-function browser(w: World, opts: { origins?: string[] } = {}) {
-  const app = w.aina.http(opts.origins ? { origins: opts.origins } : {})
-  let cookie: string | null = null
-  const send = async (path: string, init: RequestInit = {}) => {
-    const headers = new Headers(init.headers)
-    if (cookie && !headers.has('cookie')) headers.set('cookie', cookie)
-    const res = await app.request(`${site}${path}`, { ...init, headers })
-    const set = res.headers.get('set-cookie')?.match(/aina_login=([^;]*)/)?.[1]
-    if (set !== undefined) cookie = set ? `aina_login=${set}` : null
-    return res
-  }
-  return {
-    app,
-    get cookie() {
-      return cookie
-    },
-    set cookie(v: string | null) {
-      cookie = v
-    },
-    open: (path: string) => send(path),
-    action: (name: string, input: unknown = {}, headers: Record<string, string> = { origin: site }) =>
-      send(`/api/actions/${name}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', ...headers },
-        body: JSON.stringify(input),
-      }),
-  }
-}
 
 const linkFor = (w: World, userId: UserId, now?: Date) =>
   `/auth/login/${issueLink(w.aina.aina, { purpose: 'login', userId }, now)}`
@@ -47,7 +16,8 @@ test('a login link gives a cookie that calls actions; without it the caller is n
   const w = createWorld()
   const ann = w.user('小安', { username: 'ann' })
   const b = browser(w)
-  const redeemed = await b.open(linkFor(w, ann.id))
+  expect(await (await b.open(linkFor(w, ann.id))).text()).toContain('method="post"')
+  const redeemed = await b.redeem(linkFor(w, ann.id))
   expect(redeemed.status).toBe(303)
   expect(redeemed.headers.get('location')).toBe('/')
   const setCookie = redeemed.headers.get('set-cookie') ?? ''
@@ -70,7 +40,7 @@ test('a login link gives a cookie that calls actions; without it the caller is n
 test('the cookie is Secure when the browser came over HTTPS', async () => {
   const w = createWorld()
   const ann = w.user('小安')
-  const res = await w.aina.http().request(`https://aina.test${linkFor(w, ann.id)}`)
+  const res = await w.aina.http().request(`https://aina.test${linkFor(w, ann.id)}`, { method: 'POST' })
   expect(res.headers.get('set-cookie')).toContain('Secure')
   w.close()
 })
@@ -80,7 +50,7 @@ test('a used, an expired and an unknown link answer with the same bytes', async 
   const ann = w.user('小安')
   const b = browser(w)
   const once = linkFor(w, ann.id)
-  expect((await b.open(once)).status).toBe(303)
+  expect((await b.redeem(once)).status).toBe(303)
   const expired = linkFor(w, ann.id, new Date(Date.now() - loginPolicy.linkMs - 1000))
 
   const answers = await Promise.all(
@@ -98,7 +68,7 @@ test('disabling an account ends its existing cookie on the next request', async 
   const w = createWorld()
   const ann = w.user('小安')
   const b = browser(w)
-  await b.open(linkFor(w, ann.id))
+  await b.redeem(linkFor(w, ann.id))
   expect((await b.action('projects.list')).status).toBe(200)
   w.aina.aina.disableUser(ann.id)
   const after = await b.action('projects.list')
@@ -111,7 +81,7 @@ test('a cookie write from another origin is refused; a Bearer request is not che
   const w = createWorld()
   const ann = w.user('小安')
   const b = browser(w)
-  await b.open(linkFor(w, ann.id))
+  await b.redeem(linkFor(w, ann.id))
 
   const app = { origin: 'http://app1.aina.test' }
   const evil = await b.action('projects.create', { name: '偷建' }, app)
@@ -143,7 +113,7 @@ test('logout ends this cookie; logging out other devices ends the rest and keeps
   const w = createWorld()
   const ann = w.user('小安')
   const [laptop, phone, tablet] = [browser(w), browser(w), browser(w)]
-  for (const b of [laptop, phone, tablet]) await b.open(linkFor(w, ann.id))
+  for (const b of [laptop, phone, tablet]) await b.redeem(linkFor(w, ann.id))
 
   const listed = (await (await laptop.action('account.list_logins')).json()) as {
     value: { logins: { current: boolean }[] }
@@ -203,7 +173,7 @@ test('aina.db holds no login or link secret in the clear', async () => {
   const link = issueLink(w.aina.aina, { purpose: 'login', userId: ann.id })
   const unused = issueLink(w.aina.aina, { purpose: 'login', userId: ann.id })
   const setup = issueLink(w.aina.aina, { purpose: 'setup' })
-  await b.open(`/auth/login/${link}`)
+  await b.redeem(`/auth/login/${link}`)
   const cookie = b.cookie?.replace('aina_login=', '') ?? ''
   expect(cookie.length).toBeGreaterThan(20)
   const secrets = [link, unused, setup, cookie]

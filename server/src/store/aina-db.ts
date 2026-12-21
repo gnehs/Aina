@@ -2,9 +2,11 @@ import type { GrantRole, ProjectFacts } from '../core/access'
 import type { ChangeRecord } from '../core/change'
 import {
   type AgentId,
+  type InviteId,
   type LoginId,
   type LoginLinkId,
   newId,
+  type PasskeyId,
   type ProjectId,
   type TokenId,
   type UserId,
@@ -23,6 +25,8 @@ export type UserFacts = {
   readonly disabled: boolean
   /** IANA time zone, for example Asia/Taipei. */
   readonly timezone: string
+  readonly hasPassword: boolean
+  readonly createdAt: string
 }
 export type LoginFacts = {
   readonly id: LoginId
@@ -63,8 +67,11 @@ type UserRow = {
   is_admin: number
   disabled_at: string | null
   timezone: string
+  has_password: number
+  created_at: string
 }
-const userCols = 'id, username, name, is_admin, disabled_at, timezone'
+const userCols =
+  'id, username, name, is_admin, disabled_at, timezone, password_hash IS NOT NULL AS has_password, created_at'
 const toUser = (r: UserRow): UserFacts => ({
   id: r.id as UserId,
   username: r.username,
@@ -72,7 +79,90 @@ const toUser = (r: UserRow): UserFacts => ({
   isAdmin: r.is_admin === 1,
   disabled: r.disabled_at !== null,
   timezone: r.timezone,
+  hasPassword: r.has_password === 1,
+  createdAt: r.created_at,
 })
+
+export type PasskeyFacts = {
+  readonly id: PasskeyId
+  readonly userId: UserId
+  /** base64url, as the browser reports it. */
+  readonly credentialId: string
+  /** COSE public key, base64url. */
+  readonly publicKey: string
+  readonly counter: number
+  readonly transports: readonly string[]
+  readonly name: string
+  readonly createdAt: string
+  readonly lastUsedAt: string | null
+}
+type PasskeyRow = {
+  id: string
+  user_id: string
+  credential_id: string
+  public_key: string
+  counter: number
+  transports: string
+  name: string
+  created_at: string
+  last_used_at: string | null
+}
+const passkeyCols = 'id, user_id, credential_id, public_key, counter, transports, name, created_at, last_used_at'
+const toPasskey = (r: PasskeyRow): PasskeyFacts => ({
+  id: r.id as PasskeyId,
+  userId: r.user_id as UserId,
+  credentialId: r.credential_id,
+  publicKey: r.public_key,
+  counter: r.counter,
+  transports: JSON.parse(r.transports) as string[],
+  name: r.name,
+  createdAt: r.created_at,
+  lastUsedAt: r.last_used_at,
+})
+
+export type ChallengePurpose = 'login' | 'register' | 'invite' | 'reset'
+export type ChallengeFacts = {
+  readonly purpose: ChallengePurpose
+  readonly userId: UserId | null
+  readonly payload: string | null
+  readonly expiresAt: string
+}
+
+export type InviteFacts = {
+  readonly id: InviteId
+  readonly username: string | null
+  readonly isAdmin: boolean
+  readonly createdBy: UserId
+  readonly expiresAt: string
+  readonly used: boolean
+  readonly revoked: boolean
+  readonly createdAt: string
+}
+type InviteRow = {
+  id: string
+  username: string | null
+  is_admin: number
+  created_by: string
+  expires_at: string
+  used_at: string | null
+  revoked_at: string | null
+  created_at: string
+}
+const inviteCols = 'id, username, is_admin, created_by, expires_at, used_at, revoked_at, created_at'
+const toInvite = (r: InviteRow): InviteFacts => ({
+  id: r.id as InviteId,
+  username: r.username,
+  isAdmin: r.is_admin === 1,
+  createdBy: r.created_by as UserId,
+  expiresAt: r.expires_at,
+  used: r.used_at !== null,
+  revoked: r.revoked_at !== null,
+  createdAt: r.created_at,
+})
+
+/** Site-wide settings and their values when no row exists. */
+export const siteSettingDefaults = { password_login: 'on' } as const
+export type SiteSetting = keyof typeof siteSettingDefaults
 
 type LoginRow = {
   id: string
@@ -139,17 +229,36 @@ export function createAinaDb(db: Db) {
     db,
     transaction,
 
-    /** A new account always comes with its notes project, in the same transaction. */
-    createUser(input: { username: string; name: string; isAdmin?: boolean; timezone?: string }): {
+    /**
+     * A new account always comes with its notes project, in the same transaction. `id` is given when a
+     * passkey ceremony had to name the account before it existed.
+     */
+    createUser(input: {
+      id?: UserId
+      username: string
+      name: string
+      isAdmin?: boolean
+      timezone?: string
+      passwordHash?: string
+    }): {
       userId: UserId
       notesProjectId: ProjectId
     } {
-      const userId = newId.user()
+      const userId = input.id ?? newId.user()
       const notesProjectId = newId.project()
       transaction(() => {
         db.run(
-          'INSERT INTO users (id, username, name, is_admin, timezone, notes_project_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          [userId, input.username, input.name, input.isAdmin ? 1 : 0, input.timezone ?? 'UTC', notesProjectId, now()],
+          'INSERT INTO users (id, username, name, is_admin, timezone, notes_project_id, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          [
+            userId,
+            input.username,
+            input.name,
+            input.isAdmin ? 1 : 0,
+            input.timezone ?? 'UTC',
+            notesProjectId,
+            input.passwordHash ?? null,
+            now(),
+          ],
         )
         insertProject({
           id: notesProjectId,
@@ -165,6 +274,188 @@ export function createAinaDb(db: Db) {
 
     disableUser(id: UserId): void {
       db.run('UPDATE users SET disabled_at = ? WHERE id = ? AND disabled_at IS NULL', [now(), id])
+    },
+
+    enableUser(id: UserId): void {
+      db.run('UPDATE users SET disabled_at = NULL WHERE id = ?', [id])
+    },
+
+    setAdmin(id: UserId, isAdmin: boolean): void {
+      db.run('UPDATE users SET is_admin = ? WHERE id = ?', [isAdmin ? 1 : 0, id])
+    },
+
+    /** Admins whose account is not disabled. */
+    activeAdminCount(): number {
+      return db.get<{ n: number }>('SELECT count(*) AS n FROM users WHERE is_admin = 1 AND disabled_at IS NULL')?.n ?? 0
+    },
+
+    /** Oldest first. */
+    users(): UserFacts[] {
+      return db.all<UserRow>(`SELECT ${userCols} FROM users ORDER BY created_at, id`).map(toUser)
+    },
+
+    updateProfile(id: UserId, profile: { name: string; timezone: string }): void {
+      db.run('UPDATE users SET name = ?, timezone = ? WHERE id = ?', [profile.name, profile.timezone, id])
+    },
+
+    /** The argon2id hash, or null when the account has no password. */
+    passwordHash(id: UserId): string | null {
+      return db.get<{ h: string | null }>('SELECT password_hash AS h FROM users WHERE id = ?', [id])?.h ?? null
+    },
+
+    setPasswordHash(id: UserId, hash: string | null): void {
+      db.run('UPDATE users SET password_hash = ? WHERE id = ?', [hash, id])
+    },
+
+    /** Ends every login of the user. Returns how many ended. */
+    deleteLoginsOf(userId: UserId): number {
+      return db.run('DELETE FROM logins WHERE user_id = ?', [userId]).changes
+    },
+
+    insertPasskey(input: {
+      userId: UserId
+      credentialId: string
+      publicKey: string
+      counter: number
+      transports: readonly string[]
+      deviceType: 'singleDevice' | 'multiDevice'
+      backedUp: boolean
+      name: string
+      at: string
+    }): PasskeyId {
+      const id = newId.passkey()
+      db.run(
+        `INSERT INTO passkeys (id, user_id, credential_id, public_key, counter, transports, device_type, backed_up, name, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          id,
+          input.userId,
+          input.credentialId,
+          input.publicKey,
+          input.counter,
+          JSON.stringify(input.transports),
+          input.deviceType,
+          input.backedUp ? 1 : 0,
+          input.name,
+          input.at,
+        ],
+      )
+      return id
+    },
+
+    /** Oldest first. */
+    passkeysOf(userId: UserId): PasskeyFacts[] {
+      return db
+        .all<PasskeyRow>(`SELECT ${passkeyCols} FROM passkeys WHERE user_id = ? ORDER BY created_at, id`, [userId])
+        .map(toPasskey)
+    },
+
+    passkeyByCredentialId(credentialId: string): PasskeyFacts | null {
+      const r = db.get<PasskeyRow>(`SELECT ${passkeyCols} FROM passkeys WHERE credential_id = ?`, [credentialId])
+      return r ? toPasskey(r) : null
+    },
+
+    touchPasskey(id: PasskeyId, counter: number, at: string): void {
+      db.run('UPDATE passkeys SET counter = ?, last_used_at = ? WHERE id = ?', [counter, at, id])
+    },
+
+    /** Removes one of the user's passkeys. False when the user has no such passkey. */
+    deletePasskey(userId: UserId, id: PasskeyId): boolean {
+      return db.run('DELETE FROM passkeys WHERE id = ? AND user_id = ?', [id, userId]).changes === 1
+    },
+
+    insertChallenge(input: {
+      hash: string
+      purpose: ChallengePurpose
+      userId: UserId | null
+      payload: string | null
+      expiresAt: string
+      now: string
+    }): void {
+      transaction(() => {
+        db.run('DELETE FROM passkey_challenges WHERE expires_at <= ?', [input.now])
+        db.run('INSERT INTO passkey_challenges (hash, purpose, user_id, payload, expires_at) VALUES (?, ?, ?, ?, ?)', [
+          input.hash,
+          input.purpose,
+          input.userId,
+          input.payload,
+          input.expiresAt,
+        ])
+      })
+    },
+
+    /** Removes and returns a challenge: each one is good for a single verification attempt. */
+    takeChallenge(hash: string): ChallengeFacts | null {
+      const r = db.get<{
+        purpose: ChallengePurpose
+        user_id: string | null
+        payload: string | null
+        expires_at: string
+      }>('DELETE FROM passkey_challenges WHERE hash = ? RETURNING purpose, user_id, payload, expires_at', [hash])
+      return r
+        ? { purpose: r.purpose, userId: r.user_id as UserId | null, payload: r.payload, expiresAt: r.expires_at }
+        : null
+    },
+
+    insertInvite(input: {
+      hash: string
+      username: string | null
+      isAdmin: boolean
+      createdBy: UserId
+      at: string
+      expiresAt: string
+    }): InviteId {
+      const id = newId.invite()
+      db.run(
+        'INSERT INTO invites (id, hash, username, is_admin, created_by, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [id, input.hash, input.username, input.isAdmin ? 1 : 0, input.createdBy, input.expiresAt, input.at],
+      )
+      return id
+    },
+
+    inviteByHash(hash: string): InviteFacts | null {
+      const r = db.get<InviteRow>(`SELECT ${inviteCols} FROM invites WHERE hash = ?`, [hash])
+      return r ? toInvite(r) : null
+    },
+
+    /** Unused and unrevoked invites, newest first. Expired ones are included; the caller shows them as such. */
+    openInvites(): InviteFacts[] {
+      return db
+        .all<InviteRow>(
+          `SELECT ${inviteCols} FROM invites WHERE used_at IS NULL AND revoked_at IS NULL ORDER BY created_at DESC, id DESC`,
+        )
+        .map(toInvite)
+    },
+
+    /** Marks an invite used by the new account. False when it already was used or revoked. */
+    useInvite(id: InviteId, userId: UserId, at: string): boolean {
+      return (
+        db.run('UPDATE invites SET used_at = ?, used_by = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL', [
+          at,
+          userId,
+          id,
+        ]).changes === 1
+      )
+    },
+
+    revokeInvite(id: InviteId, at: string): boolean {
+      return (
+        db.run('UPDATE invites SET revoked_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL', [at, id])
+          .changes === 1
+      )
+    },
+
+    setting(key: SiteSetting): string {
+      return (
+        db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', [key])?.value ?? siteSettingDefaults[key]
+      )
+    },
+
+    setSetting(key: SiteSetting, value: string): void {
+      db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', [
+        key,
+        value,
+      ])
     },
 
     user(id: UserId): UserFacts | null {

@@ -1,19 +1,131 @@
 import type { Issue } from '../core/errors'
+import { passwordRules } from '../core/schema'
 import { text } from '../core/text'
+
+/**
+ * Server-rendered pages for the steps that run before there is a login: first admin, one-time login
+ * link, invite, reset, and the one "link unusable" answer. They work before web/ is built, so the
+ * look of the web app's login card is restated here in plain CSS: same colors, type and radii,
+ * light and dark. Every color is opaque.
+ */
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c)
 
-const page = (title: string, body: string) => `<!doctype html>
+const style = `
+:root{color-scheme:light dark;--paper:light-dark(#fff,#191919);--paper-sidebar:light-dark(#f8f7f4,#202020);
+--paper-raised:light-dark(#fff,#262626);--ink:light-dark(#2b2a27,#e7e6e2);--ink-muted:light-dark(#6f6d68,#a19f9a);
+--ink-subtle:light-dark(#97958f,#7d7b76);--line:light-dark(#e8e6e1,#303030);--line-strong:light-dark(#d6d3cc,#3e3e3e);
+--accent:light-dark(#2f6bd0,#78a8f2);--accent-ink:light-dark(#fff,#10213d);
+--accent-soft:color-mix(in oklab,var(--accent) 13%,var(--paper));--danger:light-dark(#c8423a,#f07a70);
+--danger-soft:color-mix(in oklab,var(--danger) 13%,var(--paper));--warning:light-dark(#8a5300,#e9b45a);
+--warning-soft:color-mix(in oklab,var(--warning) 12%,var(--paper));
+--font:"PingFang TC","Noto Sans TC","Microsoft JhengHei",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+accent-color:var(--accent)}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{font-family:var(--font);font-size:15px;line-height:1.6;color:var(--ink);background:var(--paper-sidebar);-webkit-font-smoothing:antialiased}
+h1,h2,p{margin:0}
+.login{display:grid;place-items:center;min-height:100dvh;padding:24px}
+.login-card{display:grid;gap:14px;width:min(460px,100%);padding:36px 28px 28px;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:0 1px 2px rgb(0 0 0/.04)}
+.login-brand{justify-self:center;font-size:40px;line-height:1;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
+.login-title{justify-self:center;font-size:20px;font-weight:700}
+.login-lead{font-size:14px;color:var(--ink-muted)}
+.form{display:grid;gap:16px}
+.field{display:grid;gap:6px}
+.field-label{font-size:13px;font-weight:500;color:var(--ink-muted)}
+.field-hint{font-size:12px;color:var(--ink-muted)}
+.field-error{font-size:13px;color:var(--danger)}
+.input{width:100%;min-height:38px;padding:0 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit;font-size:16px}
+.input:focus-visible{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.input[aria-invalid]{border-color:var(--danger)}
+.input[readonly]{background:var(--paper-sidebar);color:var(--ink-muted)}
+.button{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:40px;padding:0 12px;border:1px solid var(--line-strong);border-radius:6px;background:var(--paper-raised);color:var(--ink);font:inherit;font-size:14px;font-weight:500;cursor:pointer}
+.button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.button:disabled{cursor:default;opacity:1;color:var(--ink-subtle);background:var(--paper)}
+@media (hover:hover) and (pointer:fine){.button:hover:not(:disabled){background:color-mix(in oklab,var(--ink) 5%,var(--paper))}
+.button.primary:hover:not(:disabled){background:color-mix(in oklab,var(--accent) 88%,var(--ink))}}
+.choice{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:8px}
+.divider{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--ink-subtle)}
+.divider::before,.divider::after{content:"";flex:1;border-top:1px solid var(--line)}
+.notice{padding:8px 12px;border-radius:8px;font-size:13px;background:var(--paper-sidebar);color:var(--ink-muted)}
+.notice.warn{background:var(--warning-soft);color:var(--warning)}
+.notice.error{background:var(--danger-soft);color:var(--danger)}
+.notice:empty{display:none}
+[hidden]{display:none!important}
+`
+
+const page = (title: string, body: string, script = '') => `<!doctype html>
 <html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>${esc(title)}</title>
-<style>body{font-family:system-ui,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem;line-height:1.6}
-label{display:block;margin-top:1rem}input{width:100%;font-size:1rem;padding:.4rem;box-sizing:border-box}
-small{color:#555}.error{color:#b00020}button{margin-top:1.5rem;font-size:1rem;padding:.5rem 1rem}</style>
-</head><body>${body}</body></html>`
+<meta name="robots" content="noindex"><title>${esc(title)} · Aina</title>
+<style>${style}</style></head><body><main class="login"><div class="login-card">
+<div class="login-brand" aria-hidden="true">🌱</div>${body}</div></main>${script ? `<script>${script}</script>` : ''}</body></html>`
+
+const errorOf = (issues: readonly Issue[], field: string, id: string) => {
+  const m = issues.find((i) => i.path === field)?.message
+  return m ? `<div class="field-error" id="${id}-error">${esc(m)}</div>` : ''
+}
+const invalidAttrs = (issues: readonly Issue[], field: string, id: string) =>
+  issues.some((i) => i.path === field) ? ` aria-invalid="true" aria-describedby="${id}-error"` : ''
+
+const usernameField = (value: string, issues: readonly Issue[], fixed: boolean) =>
+  `<div class="field"><label class="field-label" for="username">${esc(text.auth.usernameLabel)}</label>
+<input class="input" id="username" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required
+ value="${esc(value)}"${fixed ? ' readonly' : ''}${invalidAttrs(issues, 'username', 'username')} aria-describedby="username-hint">
+<small class="field-hint" id="username-hint">${esc(fixed ? text.auth.usernameFixed : text.auth.usernameHint)}</small>${errorOf(issues, 'username', 'username')}</div>`
+
+const displayNameField = (value: string, issues: readonly Issue[]) =>
+  `<div class="field"><label class="field-label" for="displayName">${esc(text.auth.displayNameLabel)}</label>
+<input class="input" id="displayName" name="displayName" autocomplete="name" required value="${esc(value)}"${invalidAttrs(issues, 'displayName', 'displayName')}>${errorOf(issues, 'displayName', 'displayName')}</div>`
+
+const newPasswordField = (issues: readonly Issue[]) =>
+  `<div class="field"><label class="field-label" for="password">${esc(text.auth.passwordLabel)}</label>
+<input class="input" type="password" id="password" name="password" autocomplete="new-password" required minlength="${passwordRules.min}" maxlength="${passwordRules.max}"
+ aria-describedby="password-hint"${invalidAttrs(issues, 'password', 'password')}>
+<small class="field-hint" id="password-hint">${esc(text.auth.newPasswordHint(passwordRules.min))}</small>${errorOf(issues, 'password', 'password')}</div>`
+
+/** Fills the hidden time zone from the browser, so a new account starts in the person's own zone. */
+const timezoneScript = `document.querySelectorAll('input[name=timezone]').forEach(function(i){i.value=Intl.DateTimeFormat().resolvedOptions().timeZone})`
+
+/**
+ * The passkey half of the invite and reset pages. Hidden unless the server has a relying party and
+ * this page is a secure context with JSON WebAuthn support; then it asks the server for options,
+ * lets the browser create the passkey and sends credential.toJSON() back.
+ */
+const passkeyScript = (fields: readonly string[]) => `
+(function(){
+var box=document.getElementById('passkey-choice'),note=document.getElementById('passkey-note'),btn=document.getElementById('passkey-button'),
+status=document.getElementById('status'),form=document.getElementById('account-form');
+var P=window.PublicKeyCredential;
+if(!box||!window.isSecureContext||!P||!P.parseCreationOptionsFromJSON){if(box)box.hidden=true;if(note)note.hidden=false;return}
+var fields=${JSON.stringify(fields)};
+function say(m){status.textContent=m;status.className='notice error'}
+btn.addEventListener('click',async function(){
+  for(var i=0;i<fields.length;i++){var el=form.elements.namedItem(fields[i]);if(el&&!el.reportValidity())return}
+  var body={};fields.concat(['timezone']).forEach(function(f){var el=form.elements.namedItem(f);if(el)body[f]=el.value});
+  btn.disabled=true;var label=btn.textContent;btn.textContent=${JSON.stringify(text.auth.working)};status.textContent='';
+  try{
+    var r=await fetch(location.pathname+'/passkey/options',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+    var data=await r.json();
+    if(!r.ok){say(data.error&&data.error.message||${JSON.stringify(text.auth.passkeyFailed)});return}
+    var cred;
+    try{cred=await navigator.credentials.create({publicKey:P.parseCreationOptionsFromJSON(data.options)})}
+    catch(e){if(e.name!=='NotAllowedError'&&e.name!=='AbortError')say(${JSON.stringify(text.auth.passkeyFailed)});return}
+    var json=cred.toJSON();
+    var v=await fetch(location.pathname+'/passkey',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(json)});
+    if(v.ok){location.assign('/');return}
+    if(P.signalUnknownCredential){try{await P.signalUnknownCredential({rpId:data.options.rp.id,credentialId:json.id})}catch(e){console.warn(e)}}
+    var err=await v.json().catch(function(){return {}});say(err.error&&err.error.message||${JSON.stringify(text.auth.passkeyFailed)});
+  }catch(e){say(${JSON.stringify(text.auth.networkError)})}
+  finally{btn.disabled=false;btn.textContent=label}
+});
+})();`
 
 /** The one answer for every unusable link: unknown, used, expired, or no longer applicable. */
-export const linkInvalidPage = page(text.auth.pageTitle, `<p>${esc(text.auth.linkInvalid)}</p>`)
+export const linkInvalidPage = page(
+  text.auth.pageTitle,
+  `<h1 class="login-title">${esc(text.auth.pageTitle)}</h1><p class="login-lead">${esc(text.auth.linkInvalid)}</p>`,
+)
 
 /** The form that creates the first admin. Server-rendered so a fresh install works before the web app is built. */
 export function setupPage(
@@ -21,20 +133,86 @@ export function setupPage(
   values: { username?: string; displayName?: string },
   issues: readonly Issue[] = [],
 ): string {
-  const errorOf = (field: string) => {
-    const m = issues.find((i) => i.path === field)?.message
-    return m ? `<div class="error">${esc(m)}</div>` : ''
-  }
   return page(
     text.auth.setupTitle,
-    `<h1>${esc(text.auth.setupTitle)}</h1><p>${esc(text.auth.setupIntro)}</p>
-<form method="post" action="${esc(action)}">
-<label>${esc(text.auth.usernameLabel)}<input name="username" autocomplete="username" required value="${esc(values.username ?? '')}"></label>
-<small>${esc(text.auth.usernameHint)}</small>${errorOf('username')}
-<label>${esc(text.auth.displayNameLabel)}<input name="displayName" autocomplete="name" required value="${esc(values.displayName ?? '')}"></label>${errorOf('displayName')}
-<input type="hidden" name="timezone" id="tz">
-<button type="submit">${esc(text.auth.setupSubmit)}</button>
+    `<h1 class="login-title">${esc(text.auth.setupTitle)}</h1><p class="login-lead">${esc(text.auth.setupIntro)}</p>
+<form class="form" method="post" action="${esc(action)}">
+${usernameField(values.username ?? '', issues, false)}
+${displayNameField(values.displayName ?? '', issues)}
+<input type="hidden" name="timezone">
+<button class="button primary" type="submit">${esc(text.auth.setupSubmit)}</button>
+</form>`,
+    timezoneScript,
+  )
+}
+
+/**
+ * GET on a one-time login link shows this and spends nothing; the button POSTs and logs in. Link
+ * previews in chat apps only GET, so they no longer use the link up.
+ */
+export function loginConfirmPage(action: string, displayName: string): string {
+  return page(
+    text.auth.loginConfirmTitle,
+    `<h1 class="login-title">${esc(text.auth.loginConfirmTitle)}</h1>
+<p class="login-lead">${esc(text.auth.loginConfirmIntro(displayName))}</p>
+<form class="form" method="post" action="${esc(action)}">
+<button class="button primary" type="submit">${esc(text.auth.loginConfirmSubmit)}</button>
 </form>
-<script>document.getElementById('tz').value=Intl.DateTimeFormat().resolvedOptions().timeZone</script>`,
+<p class="notice">${esc(text.auth.loginConfirmWhy)}</p>`,
+  )
+}
+
+const passkeyChoice = (label: string, passkey: boolean) =>
+  passkey
+    ? `<div class="divider">${esc(text.auth.or)}</div>
+<div class="choice" id="passkey-choice"><button class="button" type="button" id="passkey-button">${esc(label)}</button></div>
+<p class="notice warn" id="passkey-note" hidden>${esc(text.auth.passkeyHttpNote)}</p>`
+    : `<p class="notice warn" id="passkey-note">${esc(text.auth.passkeyHttpNote)}</p>`
+
+export function invitePage(
+  action: string,
+  invite: { readonly username: string | null; readonly isAdmin: boolean },
+  passkey: boolean,
+  values: { username?: string; displayName?: string } = {},
+  issues: readonly Issue[] = [],
+  failure: string | null = null,
+): string {
+  return page(
+    text.auth.inviteTitle,
+    `<h1 class="login-title">${esc(text.auth.inviteTitle)}</h1>
+<p class="login-lead">${esc(text.auth.inviteIntro)}</p>
+${invite.isAdmin ? `<p class="notice">${esc(text.auth.inviteAdmin)}</p>` : ''}
+<form class="form" method="post" action="${esc(action)}" id="account-form">
+${usernameField(invite.username ?? values.username ?? '', issues, invite.username !== null)}
+${displayNameField(values.displayName ?? '', issues)}
+<input type="hidden" name="timezone">
+<div class="choice">${newPasswordField(issues)}
+<button class="button primary" type="submit">${esc(text.auth.createWithPassword)}</button></div>
+${passkeyChoice(text.auth.createWithPasskey, passkey)}
+<p class="notice${failure ? ' error' : ''}" id="status" role="status">${failure ? esc(failure) : ''}</p>
+</form>
+<p class="notice">${esc(text.auth.hostNotice)}</p>`,
+    `${timezoneScript};${passkey ? passkeyScript(['username', 'displayName']) : ''}`,
+  )
+}
+
+export function resetPage(
+  action: string,
+  account: { readonly username: string | null; readonly displayName: string },
+  passkey: boolean,
+  issues: readonly Issue[] = [],
+): string {
+  return page(
+    text.auth.resetTitle,
+    `<h1 class="login-title">${esc(text.auth.resetTitle)}</h1>
+<p class="login-lead">${esc(text.auth.resetIntro(account.displayName))}</p>
+<form class="form" method="post" action="${esc(action)}" id="account-form">
+<input type="text" name="username" autocomplete="username" value="${esc(account.username ?? '')}" hidden readonly>
+<div class="choice">${newPasswordField(issues)}
+<button class="button primary" type="submit">${esc(text.auth.resetWithPassword)}</button></div>
+${passkeyChoice(text.auth.resetWithPasskey, passkey)}
+<p class="notice" id="status" role="status"></p>
+</form>`,
+    passkey ? passkeyScript([]) : '',
   )
 }

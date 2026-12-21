@@ -1,5 +1,27 @@
-import { listLogins, logout, logoutOthers, me } from './account/actions'
+import {
+  addPasskey,
+  listLogins,
+  logout,
+  logoutOthers,
+  me,
+  passkeyOptions,
+  removePasskey,
+  removePassword,
+  security,
+  setPassword,
+  updateProfile,
+} from './account/actions'
 import type { ActionDef } from './actions/define'
+import {
+  createInvite,
+  createResetLink,
+  listUsers,
+  revokeInvite,
+  setAdmin,
+  setDisabled,
+  siteSettings,
+  updateSiteSettings,
+} from './admin/actions'
 import { nodesTable } from './core/nodes'
 import type { z } from './core/schema'
 import { type AnyTable, eraseTable, type TableResolver } from './core/table'
@@ -44,6 +66,21 @@ export const actions: readonly ActionDef[] = [
   logout,
   listLogins,
   logoutOthers,
+  updateProfile,
+  security,
+  setPassword,
+  removePassword,
+  passkeyOptions,
+  addPasskey,
+  removePasskey,
+  listUsers,
+  createInvite,
+  revokeInvite,
+  createResetLink,
+  setDisabled,
+  setAdmin,
+  siteSettings,
+  updateSiteSettings,
 ]
 
 const byName = new Map(actions.map((a) => [a.name, a]))
@@ -90,6 +127,21 @@ export const contracted = {
   'account.logout': logout,
   'account.list_logins': listLogins,
   'account.logout_others': logoutOthers,
+  'account.update_profile': updateProfile,
+  'account.security': security,
+  'account.set_password': setPassword,
+  'account.remove_password': removePassword,
+  'account.passkey_options': passkeyOptions,
+  'account.add_passkey': addPasskey,
+  'account.remove_passkey': removePasskey,
+  'admin.list_users': listUsers,
+  'admin.create_invite': createInvite,
+  'admin.revoke_invite': revokeInvite,
+  'admin.create_reset_link': createResetLink,
+  'admin.set_disabled': setDisabled,
+  'admin.set_admin': setAdmin,
+  'admin.settings': siteSettings,
+  'admin.update_settings': updateSiteSettings,
 } as const
 
 type Contracted = typeof contracted

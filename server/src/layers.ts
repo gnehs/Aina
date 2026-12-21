@@ -8,7 +8,7 @@ export type Layer = {
   readonly mayImport: readonly string[] | 'all'
 }
 
-const actionFolders = ['account/', 'tree/', 'projects/', 'history/', 'timemachine/', 'search/', 'kinds/']
+const actionFolders = ['account/', 'admin/', 'tree/', 'projects/', 'history/', 'timemachine/', 'search/', 'kinds/']
 
 export const layers: readonly Layer[] = [
   { name: 'testing', paths: ['testing/'], mayImport: 'all' },

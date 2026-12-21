@@ -2,7 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { writeMetaFor } from '../actions/services'
 import { createMcpServer } from '../adapters/mcp'
-import { type Aina, openAina } from '../app'
+import { type Aina, openAina, type SiteOptions } from '../app'
 import { type Client as Browser, sessionFromLogin, startLogin } from '../auth/logins'
 import { agentSessionFromToken } from '../auth/session'
 import { issueAgentToken } from '../auth/tokens'
@@ -21,8 +21,8 @@ export type TestAgent = { readonly id: AgentId; readonly owner: UserId }
  * Real Aina minus the network: a temp data dir with real aina.db, data.db and log.db files, the real
  * gate, committer and outbox. Sessions come from the same auth functions the adapters use.
  */
-export function createWorld(dir: string = tempDir('aina-world'), opts: { now?: () => Date } = {}) {
-  let aina: Aina = openAina(dir, opts)
+export function createWorld(dir: string = tempDir('aina-world'), site: SiteOptions = {}) {
+  let aina: Aina = openAina(dir, site)
   const web: Via = { kind: 'web' }
 
   const bearer = new Map<string, Session>()
@@ -141,7 +141,7 @@ export function createWorld(dir: string = tempDir('aina-world'), opts: { now?: (
     /** Closes every connection and opens the same data dir again, as a restart would. */
     reopen(): void {
       aina.close()
-      aina = openAina(dir, opts)
+      aina = openAina(dir, site)
     },
     close(): void {
       aina.close()
