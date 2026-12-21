@@ -1,0 +1,31 @@
+services:
+  aina:
+    # Build from this checkout. To use a published image instead, replace `build` with `image:`.
+    build: .
+    image: aina:local
+    restart: unless-stopped
+    ports:
+      # host:container. Change the left number to use another port on the host.
+      - "${AINA_PORT:-3000}:3000"
+    environment:
+      # The address you type into the browser. Aina prints login links with it and only
+      # accepts cookie writes from it. Use the host's LAN IP or domain, not localhost, if you
+      # open Aina from another device. Several origins can be listed, separated by commas.
+      AINA_ORIGIN: "${AINA_ORIGIN:-http://localhost:3000}"
+      # Port inside the container. Leave it at 3000 and change `ports` instead.
+      PORT: "3000"
+      # Owner of the files in /data. On Unraid this is usually 99 and 100 (nobody:users).
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      # Behind a reverse proxy that terminates HTTPS, set the public address instead:
+      # AINA_ORIGIN: "https://aina.example.com"
+      # and have the proxy send X-Forwarded-Proto: https and the original Host header.
+    volumes:
+      # The only data volume. On Unraid or a NAS, replace it with a path on a cache pool or a
+      # local disk, such as /mnt/cache/appdata/aina:/data, not a /mnt/user share.
+      - aina-data:/data
+    # Time Docker waits after SIGTERM before it sends SIGKILL.
+    stop_grace_period: 20s
+
+volumes:
+  aina-data:
