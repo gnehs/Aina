@@ -81,9 +81,9 @@ const select = (db: Db, t: AnyTable, keyCells: readonly Cell[]) =>
 /**
  * Runs one write body in one synchronous SQLite transaction on the project's only connection.
  * In order: run the body (put/del apply immediately), drop rows that ended where they started,
- * check conflicts on everything written or depended on, check every written row belongs to a node
- * this handle may see, check every changed row against its table's rules, advance the clock, update
- * the search index, write the outbox record.
+ * check every row written or depended on belongs to a node this handle may see, check conflicts on
+ * those rows, check every changed row against its table's rules, advance the clock, update the
+ * search index, write the outbox record.
  * Applying before checking means rows written as a side effect are checked too; a conflict rolls
  * everything back. After COMMIT the outbox is drained into log.db.
  */
@@ -193,6 +193,22 @@ export function commit<T>(
     }
     if (rows.length === 0) return { value, receipt: null }
 
+    // Visibility comes first, so nothing below (conflict rows, rule messages) can describe a row this
+    // handle may not see. A row may be changed or depended on only if its node was reachable before
+    // the write (trash counts, agent-hidden does not); a new row only if it lands on a visible node.
+    const endView = createView(db, handle.visibility).view
+    for (const t of touched.values()) {
+      const node = t.before
+        ? t.table.nodeOf(t.before)
+        : (() => {
+            const after = select(db, t.table, t.keyCells)
+            return after ? t.table.nodeOf(after) : null
+          })()
+      if (node === null) continue
+      const allowed = t.before ? startView.reachable(node) : endView.findNode(node) !== null
+      if (!allowed) throw new Abort(notFound)
+    }
+
     if (basis !== null) {
       const stale: ConflictRow[] = []
       for (const t of touched.values()) {
@@ -207,22 +223,6 @@ export function commit<T>(
         })
       }
       if (stale.length) throw new Abort({ code: 'conflict', message: text.errors.conflict, basis, rows: stale })
-    }
-
-    // A row may change only if its node was reachable before the write (trash counts, agent-hidden does
-    // not); a new row only if it lands on a visible node.
-    const endView = createView(db, handle.visibility).view
-    for (const t of touched.values()) {
-      if (!t.written) continue
-      const node = t.before
-        ? t.table.nodeOf(t.before)
-        : (() => {
-            const after = select(db, t.table, t.keyCells)
-            return after ? t.table.nodeOf(after) : null
-          })()
-      if (node === null) continue
-      const allowed = t.before ? startView.reachable(node) : endView.findNode(node) !== null
-      if (!allowed) throw new Abort(notFound)
     }
 
     const broken: BrokenRule[] = []

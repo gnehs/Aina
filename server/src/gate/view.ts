@@ -38,10 +38,18 @@ export type ViewHandle = {
    * ancestor is agent_hidden. Deleted state is ignored, so trash can be restored. For the committer.
    */
   reachable(id: string): boolean
+  /** Every node that exists but this handle may not reach. Old restore points hide these too. */
+  unreachable(): ReadonlySet<string>
 }
 
-export function createView(db: Db, visibility: Visibility): ViewHandle {
+/**
+ * `alsoHidden` hides more nodes than `visibility` would: a restore point's view passes the nodes that
+ * are hidden now, so marking a node agent_hidden also hides it in every older point.
+ */
+export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlySet<string> = new Set()): ViewHandle {
   let tree: Tree | null = null
+
+  const hidden = (r: NodeRow) => (visibility.hideAgentHidden && r.agent_hidden === 1) || alsoHidden.has(r.id)
 
   const load = (): Tree => {
     if (tree) return tree
@@ -57,8 +65,7 @@ export function createView(db: Db, visibility: Visibility): ViewHandle {
     const order: NodeRow[] = []
     const walk = (parent: string | null) => {
       for (const r of kids.get(parent) ?? []) {
-        if (r.deleted_at !== null) continue
-        if (visibility.hideAgentHidden && r.agent_hidden === 1) continue
+        if (r.deleted_at !== null || hidden(r)) continue
         visible.set(r.id, r)
         order.push(r)
         walk(r.id)
@@ -89,7 +96,7 @@ export function createView(db: Db, visibility: Visibility): ViewHandle {
       const t = load()
       const row = t.all.get(id)
       if (!row || row.deleted_at === null) return fail.notFound()
-      if (visibility.hideAgentHidden && row.agent_hidden === 1) return fail.notFound()
+      if (hidden(row)) return fail.notFound()
       if (row.parent_id !== null && !t.visible.has(row.parent_id)) return fail.notFound()
       return row
     },
@@ -134,11 +141,26 @@ export function createView(db: Db, visibility: Visibility): ViewHandle {
       while (cur) {
         if (seen.has(cur.id)) throw new Error(`corrupt tree: parent chain of ${id} loops at ${cur.id}`)
         seen.add(cur.id)
-        if (visibility.hideAgentHidden && cur.agent_hidden === 1) return false
+        if (hidden(cur)) return false
         if (cur.parent_id === null) return true
         cur = all.get(cur.parent_id)
       }
       return false
+    },
+    unreachable() {
+      const t = load()
+      const kids = new Map<string | null, NodeRow[]>()
+      for (const r of t.all.values()) kids.set(r.parent_id, [...(kids.get(r.parent_id) ?? []), r])
+      const reached = new Set<string>()
+      const walk = (parent: string | null) => {
+        for (const r of kids.get(parent) ?? []) {
+          if (hidden(r)) continue
+          reached.add(r.id)
+          walk(r.id)
+        }
+      }
+      walk(null)
+      return new Set([...t.all.keys()].filter((id) => !reached.has(id)))
     },
   }
 }

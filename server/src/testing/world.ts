@@ -1,14 +1,17 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { writeMetaFor } from '../actions/services'
 import { createMcpServer } from '../adapters/mcp'
 import { type Aina, openAina } from '../app'
 import { type Client as Browser, sessionFromLogin, startLogin } from '../auth/logins'
 import { agentSessionFromToken } from '../auth/session'
 import { issueAgentToken } from '../auth/tokens'
+import { commit } from '../changes/committer'
 import type { GrantRole } from '../core/access'
 import type { Session, Via } from '../core/actor'
 import type { Outcome } from '../core/errors'
-import { type AgentId, newId, type ProjectId, type UserId } from '../core/ids'
+import { type AgentId, type NodeId, newId, type ProjectId, type UserId } from '../core/ids'
+import { nodesTable } from '../core/nodes'
 import { tempDir } from './tmp'
 
 export type TestUser = { readonly id: UserId; readonly notes: ProjectId; readonly session: Session }
@@ -124,6 +127,13 @@ export function createWorld(dir: string = tempDir('aina-world')) {
           await server.close()
         },
       }
+    },
+    /** Marks a node agent_hidden, as the owner would on the web (there is no action for it yet). */
+    hide(owner: TestUser, projectId: ProjectId, nodeId: NodeId | string): void {
+      const h = aina.gate.open(owner.session, projectId, { mode: 'write', role: 'use' })
+      if (!h.ok) throw new Error(`hide: ${h.error.code}`)
+      const meta = writeMetaFor(aina.aina, owner.session, 'test.hide', {})
+      commit(h.value, meta, null, (tx) => tx.put(nodesTable, { ...tx.node(nodeId as NodeId), agent_hidden: 1 }))
     },
     unknownProjectId: () => newId.project(),
     unknownNodeId: () => newId.node(),

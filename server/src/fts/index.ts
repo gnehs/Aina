@@ -13,16 +13,19 @@ export type FtsHit = {
   readonly table: string
   readonly key: string
   readonly node: NodeId | null
-  readonly score: number
 }
 
-export function queryIndex(db: Db, query: string, limit: number): FtsHit[] {
+/**
+ * Every indexed row matching the query, unranked and uncounted: the caller filters by visibility
+ * before it limits or orders anything.
+ */
+export function queryIndex(db: Db, query: string): FtsHit[] {
   const match = matchQuery(query)
   if (match === null) return []
   return db
-    .all<{ tbl: string; row_key: string; node_id: NodeId | null; score: number }>(
-      'SELECT tbl, row_key, node_id, bm25(_aina_fts) AS score FROM _aina_fts WHERE _aina_fts MATCH ? ORDER BY score LIMIT ?',
-      [match, limit],
+    .all<{ tbl: string; row_key: string; node_id: NodeId | null }>(
+      'SELECT tbl, row_key, node_id FROM _aina_fts WHERE _aina_fts MATCH ?',
+      [match],
     )
-    .map((r) => ({ table: r.tbl, key: r.row_key, node: r.node_id, score: r.score }))
+    .map((r) => ({ table: r.tbl, key: r.row_key, node: r.node_id }))
 }

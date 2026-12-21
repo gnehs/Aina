@@ -245,3 +245,64 @@ test('undoing a group does not quietly revert what someone else did between two 
   expect((await read()).tree.find((n) => n.id === x)).toMatchObject({ title: 'X2', parentId: q })
   w.close()
 })
+
+test('an agent undoing a group that also touched a hidden node undoes only what it can see, and learns nothing about the rest', async () => {
+  const { w, ann, bob, projectId, read, changes, create } = await setup()
+  const open = await create('公開')
+  const secret = await create('薪資表')
+  const meta = { task_id: 'pass' }
+  await w.ok(ann.session, 'tree.rename_node', {
+    projectId,
+    basis: (await read()).basis,
+    nodeId: open,
+    title: '公開二',
+    ...meta,
+  })
+  await w.ok(ann.session, 'tree.rename_node', {
+    projectId,
+    basis: (await read()).basis,
+    nodeId: secret,
+    title: '薪資表二',
+    ...meta,
+  })
+  w.hide(ann, projectId, secret)
+  await w.ok(bob.session, 'tree.rename_node', {
+    projectId,
+    basis: (await read()).basis,
+    nodeId: secret,
+    title: '裁員名單',
+  })
+  const group = (await changes()).find((c) => c.action === 'tree.rename_node' && c.groupId.startsWith('task:'))?.groupId
+
+  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] })
+  const s = w.agentSession(agent)
+  const http = await w.http(s, 'history.undo', { projectId, groupId: group, reason: '撤銷' })
+  const mcp = await w.mcp(s)
+  const viaMcp = await mcp.call('undo', { projectId, groupId: group, reason: '撤銷' })
+  await mcp.close()
+  for (const body of [http.body, viaMcp.text]) expect(body).not.toMatch(/薪資|裁員/)
+  expect(http.status).toBe(200)
+  const titles = (await read()).tree.map((n) => n.title)
+  expect(titles).toEqual(['公開', '裁員名單'])
+  w.close()
+})
+
+test('listing history with a limit counts only changes the caller can see', async () => {
+  const { w, ann, projectId, read, create } = await setup()
+  await create('公開')
+  const secret = await create('私人')
+  w.hide(ann, projectId, secret)
+  await w.ok(ann.session, 'tree.rename_node', {
+    projectId,
+    basis: (await read()).basis,
+    nodeId: secret,
+    title: '私人二',
+  })
+  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'view' }] })
+  const latest = await w.ok<{ changes: { action: string }[] }>(w.agentSession(agent), 'history.list_changes', {
+    projectId,
+    limit: 1,
+  })
+  expect(latest.changes.map((c) => c.action)).toEqual(['tree.create_node'])
+  w.close()
+})

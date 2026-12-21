@@ -71,3 +71,26 @@ test('a retired project is still searchable', async () => {
   expect(await find(w, ann.session, '飯店')).toEqual(['飯店收據'])
   w.close()
 })
+
+test('the limit counts only nodes the caller can see, and hidden nodes do not change the answer', async () => {
+  const w = createWorld()
+  const ann = w.user('小安')
+  const p = await w.createProject(ann, '旅行安排')
+  await node(w, ann.session, p, '第三季的營運檢討與報告整理備忘')
+  for (let i = 0; i < 3; i++) {
+    const gone = await node(w, ann.session, p, '報告 報告 報告')
+    const { basis } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: p })
+    await w.ok(ann.session, 'tree.delete_node', { projectId: p, basis, nodeId: gone })
+  }
+  const one = await w.ok<{ hits: Hit[] }>(ann.session, 'search.query', { query: '報告', limit: 1 })
+  expect(one.hits.map((h) => h.title)).toEqual(['第三季的營運檢討與報告整理備忘'])
+  expect(Object.keys(one.hits[0] ?? {}).sort()).toEqual(['nodeId', 'projectId', 'projectName', 'title'])
+
+  const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project: p, role: 'use' }] }))
+  const before = await w.ok(agent, 'search.query', { query: '營運' })
+  const secret = await node(w, ann.session, p, '營運 營運 機密')
+  w.hide(ann, p, secret)
+  expect(await w.ok(agent, 'search.query', { query: '營運' })).toEqual(before)
+  expect(await w.ok(agent, 'search.query', { query: '營運', limit: 1 })).toEqual(before)
+  w.close()
+})

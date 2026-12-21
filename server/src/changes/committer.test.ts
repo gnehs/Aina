@@ -164,8 +164,8 @@ test('the search index changes in the same transaction as the row', async () => 
   const h = writeHandle(w, ann.session, project)
   commit(h, meta('rename'), basis, (tx) => tx.put(nodesTable, { ...tx.node(a), title: '東京飯店清單' }))
   const db = storeOf(h).db
-  expect(queryIndex(db, '飯店', 10).map((hit) => hit.node)).toEqual([a])
-  expect(queryIndex(db, '行程', 10)).toEqual([])
+  expect(queryIndex(db, '飯店').map((hit) => hit.node)).toEqual([a])
+  expect(queryIndex(db, '行程')).toEqual([])
 })
 
 test('draining the outbox twice never duplicates a record', async () => {
@@ -219,4 +219,24 @@ test('a parent chain that loops in stored data is reported as an error instead o
   storeOf(h).db.run('UPDATE _aina_nodes SET parent_id = ? WHERE id = ?', [b, a])
   storeOf(h).db.run('UPDATE _aina_nodes SET parent_id = ? WHERE id = ?', [a, b])
   await expect(w.invoke(ann.session, 'history.list_changes', { projectId: project })).rejects.toThrow('corrupt tree')
+})
+
+test('a conflict never describes a row the writer may not see: depending on a hidden row is not_found', async () => {
+  const { w, ann, project, a, b, basis } = await setup()
+  commit(writeHandle(w, ann.session, project), meta('rename'), basis, (tx) =>
+    tx.put(nodesTable, { ...tx.node(a), title: '薪資表', agent_hidden: 1 }),
+  )
+  const agent = w.agent(ann, 'Rakazo', { grants: [{ project, role: 'use' }] })
+  const h = writeHandle(w, w.agentSession(agent), project)
+  let error: unknown
+  try {
+    commit(h, meta('rename'), basis, (tx) => {
+      tx.depend(nodesTable, { id: a })
+      tx.put(nodesTable, { ...tx.node(b), title: '依賴 a' })
+    })
+  } catch (e) {
+    error = e
+  }
+  expect((error as Abort).error.code).toBe('not_found')
+  expect(JSON.stringify((error as Abort).error)).not.toContain('薪資')
 })
