@@ -189,10 +189,13 @@ export function RecentChanges({ project, nodeId }: { project: Project; nodeId?: 
               </AlertDialogDescription>
               {dialog.changes ? (
                 <ol className="undo-preview">
-                  {dialog.changes.map((c) => (
+                  {dialog.changes.map((c, i) => (
                     <li key={c.id}>
-                      {describe(c)}
-                      <span className="muted"> · {relativeTime(c.at)}</span>
+                      <span className="undo-index">{i + 1}</span>
+                      <span>
+                        {describe(c)}
+                        <span className="muted"> · {relativeTime(c.at)}</span>
+                      </span>
                     </li>
                   ))}
                 </ol>

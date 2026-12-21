@@ -79,6 +79,8 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   font-feature-settings: "palt" 0;
+  /* One rule for the gap between CJK text and half-width letters or digits, in every browser that has it. */
+  text-autospace: normal;
 }
 
 #root {
@@ -2074,9 +2076,25 @@ fieldset.add-row {
   gap: 4px;
   max-height: 40vh;
   margin: 0 0 8px;
-  padding-inline-start: 1.4em;
+  padding: 0;
   overflow-y: auto;
   font-size: 14px;
+  list-style: none;
+
+  & li {
+    display: grid;
+    grid-template-columns: 2.4ch 1fr;
+    column-gap: 0.6em;
+  }
+}
+
+/* The number is real text, not a list marker, so it keeps half-width digits whatever font the marker would pick. */
+.undo-index {
+  font-variant-numeric: tabular-nums;
+  font-variant-east-asian: proportional-width;
+  font-feature-settings: "fwid" 0;
+  text-align: end;
+  color: var(--ink-muted);
 }
 
 .undo-conflicts {
