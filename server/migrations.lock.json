@@ -1,4 +1,5 @@
 {
+  "kinds/doc/migrations/0001_doc.sql": "7e729cf3e15b53e3fae7c516ceda79c0136792548d36114480db520930cac457",
   "kinds/sheet/migrations/0001_sheet.sql": "e20b5ebd73216cddf4545ebfd67e71930ea2941e651ce0a7617046bd1fe5fc59",
   "migrations/aina/0001_init.sql": "2b16c7646b1727c4dc28ac83671d0cbbcfb142e697609ee4b28b99a0ccbbd068",
   "migrations/aina/0002_logins.sql": "1d7dee2e81cf1baaac60f90d967f70352662596d40a019965463fb50e9c62fc3",

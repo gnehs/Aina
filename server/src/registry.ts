@@ -39,6 +39,16 @@ import { nodesTable } from './core/nodes'
 import type { z } from './core/schema'
 import { type AnyTable, eraseTable, type TableResolver } from './core/table'
 import { listChanges, undo } from './history/actions'
+import {
+  deleteBlocks,
+  docBlocks,
+  insertBlocks,
+  putBlocks,
+  readDoc,
+  replaceBlock,
+  replaceSpan,
+} from './kinds/doc/actions'
+import { docBlocksTable } from './kinds/doc/tables'
 import { applyMutations, editSheet, editStructure, loadWorkbook, readSheet, sheetVersion } from './kinds/sheet/actions'
 import { initSheet } from './kinds/sheet/snapshot'
 import { derivedSheetTables, sheetTables } from './kinds/sheet/tables'
@@ -153,6 +163,13 @@ export const actions: readonly ActionDef[] = [
   readSheet,
   editSheet,
   editStructure,
+  readDoc,
+  replaceSpan,
+  insertBlocks,
+  replaceBlock,
+  deleteBlocks,
+  docBlocks,
+  putBlocks,
 ]
 
 registerNodeInit('sheet', initSheet)
@@ -169,7 +186,7 @@ export const registry = {
 export type Registry = typeof registry
 
 /** Every tracked table, for undo and the schema test. Kinds add theirs here. */
-export const trackedTables: readonly AnyTable[] = [eraseTable(nodesTable), ...sheetTables]
+export const trackedTables: readonly AnyTable[] = [eraseTable(nodesTable), ...sheetTables, eraseTable(docBlocksTable)]
 /** Tables of computed values: no _rev, no log, no undo. The schema test checks them too. */
 export const derivedTables: readonly AnyTable[] = derivedSheetTables
 const tableByName = new Map(trackedTables.map((t) => [t.name, t]))
@@ -250,6 +267,13 @@ export const contracted = {
   'sheet.read': readSheet,
   'sheet.edit_range': editSheet,
   'sheet.edit_structure': editStructure,
+  'doc.read': readDoc,
+  'doc.replace_span': replaceSpan,
+  'doc.insert_blocks': insertBlocks,
+  'doc.replace_block': replaceBlock,
+  'doc.delete_blocks': deleteBlocks,
+  'doc.blocks': docBlocks,
+  'doc.put_blocks': putBlocks,
 } as const
 
 type Contracted = typeof contracted

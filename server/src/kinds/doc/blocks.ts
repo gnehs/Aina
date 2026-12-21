@@ -1,0 +1,295 @@
+/**
+ * The shape of a stored doc block (decision 15-1): BlockNote JSON cut down to what Markdown can hold.
+ * Every block that reaches a row passes this schema, whether a person's editor sent it or the server
+ * parsed it from an agent's Markdown, so a row never holds a colour, an alignment, a merged cell, a
+ * `javascript:` link or an image from an unsafe address. Anything else is refused, never cleaned up.
+ */
+import { z } from '../../core/schema'
+import { text } from '../../core/text'
+
+/** One top-level block's JSON, children included. A long table fits; a pasted novel in one cell does not. */
+export const MAX_BLOCK_JSON = 100_000
+/** Nested list levels below a top-level block. */
+const MAX_DEPTH = 6
+
+export const EMBED_KINDS = ['sheet', 'database', 'dashboard', 'app'] as const
+export type EmbedKind = (typeof EMBED_KINDS)[number]
+
+const EMBED_URL = /^aina:\/\/(sheet|database|dashboard|app)\/([A-Za-z0-9_-]{1,64})(?:\?view=([A-Za-z0-9_-]{1,64}))?$/
+
+export function parseEmbedUrl(url: string): { kind: EmbedKind; target: string; view: string } | null {
+  const m = EMBED_URL.exec(url)
+  const kind = EMBED_KINDS.find((k) => k === m?.[1])
+  return m?.[2] && kind ? { kind, target: m[2], view: m[3] ?? '' } : null
+}
+
+export const embedUrl = (p: { kind: EmbedKind; target: string; view: string }) =>
+  `aina://${p.kind}/${p.target}${p.view ? `?view=${p.view}` : ''}`
+
+/** Whether `s` holds a control character (or a space) other than those in `allowed`. */
+function hasControl(s: string, allowed: string): boolean {
+  for (const ch of s) {
+    const c = ch.codePointAt(0) ?? 0
+    if ((c < 0x20 || c === 0x7f) && !allowed.includes(ch)) return true
+  }
+  return false
+}
+
+/** Spaces and control characters, and the backslash browsers read as a slash in URLs. */
+const unsafeUrl = (s: string) => s.includes(' ') || s.includes('\\') || hasControl(s, '')
+
+/**
+ * Where a link may point: the web, mail, phone, a path on this Aina, a fragment, or an embed address.
+ * Browsers drop tabs and newlines inside URLs, so `java\nscript:` is refused for its characters before
+ * the scheme is even looked at.
+ */
+export function isSafeHref(href: string): boolean {
+  if (href.length === 0 || href.length > 2000 || unsafeUrl(href)) return false
+  return /^(?:https?:\/\/|mailto:|tel:|\/(?!\/)|#)/i.test(href) || parseEmbedUrl(href) !== null
+}
+
+/** Images load from the web only. Uploads belong to the file library, which is not built yet. */
+export function isSafeImageUrl(url: string): boolean {
+  return url.length <= 2000 && !unsafeUrl(url) && /^https?:\/\/[^/]/i.test(url)
+}
+
+const plainText = z.string().refine((s) => !hasControl(s, '\t\n\r'), { message: text.doc.issues.controlChars })
+const oneLine = z
+  .string()
+  .max(500)
+  .refine((s) => !hasControl(s, ''), { message: text.doc.issues.oneLine })
+
+const BlockIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, { message: text.doc.issues.blockId })
+
+const yes = z.literal(true).exactOptional()
+const StyledText = z.strictObject({
+  type: z.literal('text'),
+  text: plainText,
+  styles: z.strictObject({ bold: yes, italic: yes, strike: yes, code: yes }),
+})
+const Link = z.strictObject({
+  type: z.literal('link'),
+  href: z.string().refine(isSafeHref, { message: text.doc.issues.unsafeLink }),
+  content: z.array(StyledText),
+})
+const Inline = z.array(z.union([StyledText, Link]))
+
+/** Colour, background and alignment exist on BlockNote's blocks but not in Markdown: only defaults pass. */
+const colour = { textColor: z.literal('default'), backgroundColor: z.literal('default') }
+const textProps = { ...colour, textAlignment: z.literal('left') }
+
+const CellProps = z.strictObject({
+  colspan: z.literal(1),
+  rowspan: z.literal(1),
+  ...textProps,
+})
+const TableContent = z.strictObject({
+  type: z.literal('tableContent'),
+  columnWidths: z.array(z.null({ message: text.doc.issues.columnWidth })),
+  headerRows: z.literal(1).exactOptional(),
+  rows: z
+    .array(
+      z.strictObject({
+        cells: z.array(z.strictObject({ type: z.literal('tableCell'), content: Inline, props: CellProps })),
+      }),
+    )
+    .min(1),
+})
+
+const leaf = <T extends string, P extends z.ZodRawShape>(type: T, props: P) => ({
+  id: BlockIdSchema,
+  type: z.literal(type),
+  props: z.strictObject(props),
+})
+const noChildren = { children: z.array(z.never()).max(0, { message: text.doc.issues.childrenOnlyInLists }) }
+
+const Paragraph = z.strictObject({ ...leaf('paragraph', textProps), content: Inline, ...noChildren })
+const Heading = z.strictObject({
+  ...leaf('heading', { ...textProps, level: z.number().int().min(1).max(6) }),
+  content: Inline,
+  ...noChildren,
+})
+const Quote = z.strictObject({ ...leaf('quote', colour), content: Inline, ...noChildren })
+const Code = z.strictObject({
+  ...leaf('codeBlock', { language: z.string().regex(/^[A-Za-z0-9+#._-]{0,32}$/, { message: text.doc.issues.lang }) }),
+  content: z.array(z.strictObject({ type: z.literal('text'), text: plainText, styles: z.strictObject({}) })),
+  ...noChildren,
+})
+const Divider = z.strictObject({ ...leaf('divider', {}), ...noChildren })
+const Table = z.strictObject({
+  ...leaf('table', { textColor: z.literal('default') }),
+  content: TableContent,
+  ...noChildren,
+})
+const Image = z.strictObject({
+  ...leaf('image', {
+    textAlignment: z.literal('left'),
+    backgroundColor: z.literal('default'),
+    name: oneLine,
+    url: z.string().refine(isSafeImageUrl, { message: text.doc.issues.unsafeImage }),
+    caption: oneLine,
+    showPreview: z.literal(true).exactOptional(),
+  }),
+  ...noChildren,
+})
+const Embed = z.strictObject({
+  ...leaf('embed', {
+    kind: z.enum(EMBED_KINDS),
+    target: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    view: z.string().regex(/^[A-Za-z0-9_-]{0,64}$/),
+    title: oneLine.max(200),
+  }),
+  ...noChildren,
+})
+
+type ListChild = z.infer<typeof Paragraph> | z.infer<typeof Code> | ListItem
+export type ListItem =
+  | { id: string; type: 'bulletListItem'; props: z.infer<typeof BulletProps>; content: Inline; children: ListChild[] }
+  | {
+      id: string
+      type: 'numberedListItem'
+      props: z.infer<typeof NumberedProps>
+      content: Inline
+      children: ListChild[]
+    }
+  | { id: string; type: 'checkListItem'; props: z.infer<typeof CheckProps>; content: Inline; children: ListChild[] }
+type Inline = z.infer<typeof Inline>
+
+const BulletProps = z.strictObject(textProps)
+const NumberedProps = z.strictObject({ ...textProps, start: z.number().int().min(0).max(1_000_000).exactOptional() })
+const CheckProps = z.strictObject({ ...textProps, checked: z.boolean() })
+
+/** List items may hold paragraphs, code and further list items; the Aina serializer indents them (15-1). */
+function listItem(depth: number): z.ZodType<ListItem> {
+  const children =
+    depth >= MAX_DEPTH
+      ? z.array(z.never()).max(0, { message: text.doc.issues.tooDeep })
+      : z.array(z.union([Paragraph, Code, z.lazy(() => listItem(depth + 1))]))
+  const item = <T extends string, P extends z.ZodType>(type: T, props: P) =>
+    z.strictObject({ id: BlockIdSchema, type: z.literal(type), props, content: Inline, children })
+  return z.union([
+    item('bulletListItem', BulletProps),
+    item('numberedListItem', NumberedProps),
+    item('checkListItem', CheckProps),
+  ])
+}
+
+export const DocBlockSchema = z.union([Paragraph, Heading, Quote, Code, Divider, Table, Image, Embed, listItem(1)])
+export type DocBlock = z.infer<typeof DocBlockSchema>
+export type DocBlockType = DocBlock['type']
+
+export const LIST_TYPES: ReadonlySet<string> = new Set(['bulletListItem', 'numberedListItem', 'checkListItem'])
+export const isListItem = (b: { type: string }): b is ListItem => LIST_TYPES.has(b.type)
+
+/** Every id in the block and its children, which must not repeat. */
+function ids(block: DocBlock | ListChild, out: string[] = []): string[] {
+  out.push(block.id)
+  if ('children' in block) for (const c of block.children) ids(c as DocBlock | ListChild, out)
+  return out
+}
+
+export type BlockIssue = { readonly path: string; readonly message: string }
+
+/**
+ * A block from its stored or sent JSON text, or the reasons it is refused. The JSON that is stored is
+ * the parsed value re-serialized, so key order is the schema's and equal blocks are equal strings.
+ */
+export function parseBlock(
+  json: string,
+): { ok: true; block: DocBlock; json: string } | { ok: false; issues: BlockIssue[] } {
+  if (json.length > MAX_BLOCK_JSON)
+    return { ok: false, issues: [{ path: '', message: text.doc.issues.blockTooBig(MAX_BLOCK_JSON) }] }
+  let raw: unknown
+  try {
+    raw = JSON.parse(json)
+  } catch {
+    return { ok: false, issues: [{ path: '', message: text.doc.issues.notJson }] }
+  }
+  return checkBlock(raw)
+}
+
+export function checkBlock(
+  raw: unknown,
+): { ok: true; block: DocBlock; json: string } | { ok: false; issues: BlockIssue[] } {
+  const r = DocBlockSchema.safeParse(raw)
+  if (!r.success) return { ok: false, issues: blockIssues(r.error.issues) }
+  const all = ids(r.data)
+  if (new Set(all).size !== all.length)
+    return { ok: false, issues: [{ path: 'id', message: text.doc.issues.duplicateId }] }
+  const json = JSON.stringify(r.data)
+  if (json.length > MAX_BLOCK_JSON)
+    return { ok: false, issues: [{ path: '', message: text.doc.issues.blockTooBig(MAX_BLOCK_JSON) }] }
+  return { ok: true, block: r.data, json }
+}
+
+/**
+ * A union reports every branch's complaint; the one worth showing is the branch whose `type` matched.
+ * Zod puts those under `errors`, one list per branch; the branch with the fewest issues is the closest.
+ */
+function blockIssues(issues: readonly z.core.$ZodIssue[]): BlockIssue[] {
+  const flat: BlockIssue[] = []
+  const walk = (list: readonly z.core.$ZodIssue[], prefix: readonly PropertyKey[]) => {
+    for (const i of list) {
+      const path = [...prefix, ...i.path]
+      if (i.code === 'invalid_union' && i.errors.length > 0) {
+        const typed = i.errors.filter((branch) => !branch.some((e) => e.path.length === 1 && e.path[0] === 'type'))
+        const pool = typed.length > 0 ? typed : i.errors
+        const best = pool.reduce((a, b) => (b.length < a.length ? b : a))
+        if (typed.length === 0) flat.push({ path: path.map(String).join('.'), message: text.doc.issues.unknownType })
+        else walk(best, path)
+        continue
+      }
+      flat.push({ path: path.map(String).join('.'), message: describeIssue(i) })
+    }
+  }
+  walk(issues, [])
+  return flat.slice(0, 20)
+}
+
+function describeIssue(i: z.core.$ZodIssue): string {
+  if (/[\u3400-\u9fff]/.test(i.message)) return i.message
+  switch (i.code) {
+    case 'invalid_value':
+      return text.doc.issues.notMarkdown(i.values.map(String).join('、'))
+    case 'unrecognized_keys':
+      return text.doc.issues.unknownKeys(i.keys.join('、'))
+    case 'too_big':
+      return text.doc.issues.notAllowedHere
+    default:
+      return text.doc.issues.badValue
+  }
+}
+
+/** The words in a block and its children, for search and short previews. */
+export function plainTextOf(block: DocBlock | ListChild): string {
+  const parts: string[] = []
+  const inline = (content: Inline) => {
+    for (const c of content) {
+      if (c.type === 'text') parts.push(c.text)
+      else for (const t of c.content) parts.push(t.text)
+    }
+  }
+  const walk = (b: DocBlock | ListChild) => {
+    switch (b.type) {
+      case 'table':
+        for (const row of b.content.rows) for (const cell of row.cells) inline(cell.content)
+        break
+      case 'image':
+        parts.push(b.props.name, b.props.caption)
+        break
+      case 'embed':
+        parts.push(b.props.title)
+        break
+      case 'divider':
+        break
+      case 'codeBlock':
+        for (const t of b.content) parts.push(t.text)
+        break
+      default:
+        inline(b.content)
+    }
+    if ('children' in b) for (const c of b.children) walk(c as ListChild)
+  }
+  walk(block)
+  return parts.filter(Boolean).join(' ')
+}
