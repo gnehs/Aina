@@ -4,7 +4,9 @@
  * limited to that project, and an MCP client from @modelcontextprotocol/sdk connects over HTTP with it,
  * lists tools, reads the tree and creates a node with a reason. The browser shows the node and the
  * agent's reason in the change list; a node hidden from agents disappears from MCP; a revoked token
- * fails on the next call; a removed member loses the project on the next action. Screenshots go to
+ * fails on the next call; a removed member loses the project on the next action. 小明 is told who added
+ * him; he cannot bring his own agent until 小安 allows member agents, nor bring it back after 小安 takes
+ * it out; the agent reading the log over MCP gets no member's name. Screenshots go to
  * web/out/members/, the chosen ones to docs/decisions/assets/members-*.png. The MCP calls and answers
  * are written to web/out/members/mcp.log. Exits non-zero on any failed step or console error.
  *
@@ -23,7 +25,7 @@ const REPO = join(WEB, '..')
 const OUT = join(WEB, 'out', 'members')
 const MCP_LOG = join(OUT, 'mcp.log')
 const ASSETS = join(REPO, 'docs/decisions/assets')
-const PORT = 3920
+const PORT = Number(process.env.VERIFY_PORT ?? 3917) + 3
 const BASE = `http://localhost:${PORT}`
 // Test values for a throwaway data folder.
 const MING = { username: 'ming', displayName: '小明', password: 'verify-only-password-3' }
@@ -35,6 +37,8 @@ const EXPECTED_HTTP = /Failed to load resource: the server responded with a stat
 
 const PUBLISH: Record<string, string> = {
   'share-dialog': 'members-share',
+  'ming-added-notice': 'members-added-notice',
+  'share-removed-agent': 'members-removed-agent',
   'ming-view-only': 'members-view-only',
   'agents-issued': 'members-token-issued',
   'agents-tokens': 'members-tokens',
@@ -315,9 +319,22 @@ try {
     await shot(ann.page, 'share-dialog')
   })
 
-  await step('小明看得到專案，但不能改', async () => {
+  await step('小明下次打開時看到誰把他加進哪個專案，按知道了就不再出現', async () => {
     await ming.page.reload()
     await signedIn(ming.page)
+    const notice = ming.page.locator('.toast').filter({ hasText: `小安把你加進了「${PROJECT}」` })
+    await notice.waitFor()
+    await notice.getByText('你的角色是「檢視」').waitFor()
+    await shot(ming.page, 'ming-added-notice')
+    await notice.getByRole('button', { name: '知道了' }).click()
+    await notice.waitFor({ state: 'detached' })
+    await ming.page.reload()
+    await signedIn(ming.page)
+    await ming.page.waitForTimeout(800)
+    assert((await ming.page.locator('.toast').filter({ hasText: '把你加進了' }).count()) === 0, 'notice gone')
+  })
+
+  await step('小明看得到專案，但不能改', async () => {
     await ming.page.getByRole('treeitem', { name: PROJECT }).first().click()
     await ming.page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor()
     await ming.page.getByText('你只能檢視').waitFor()
@@ -352,6 +369,67 @@ try {
     await title.fill('小明的備忘')
     await title.press('Enter')
     await ming.page.getByRole('heading', { name: '小明的備忘', level: 1 }).waitFor()
+  })
+
+  const mingsAgent = '小明的助理'
+  const mingGrants = async (expectRefusal: string | null) => {
+    const section = ming.page.locator('.agent-section').filter({ hasText: mingsAgent })
+    await section.getByRole('combobox', { name: `${mingsAgent}：專案` }).selectOption({ label: PROJECT })
+    await section.getByRole('combobox', { name: `${mingsAgent}：角色` }).selectOption('use')
+    await section.getByRole('button', { name: '授權' }).click()
+    if (expectRefusal) {
+      await ming.page.locator('.toast').filter({ hasText: expectRefusal }).first().waitFor()
+      await dismissToasts(ming.page)
+    } else {
+      await section
+        .getByRole('list', { name: `${mingsAgent}：能進的專案` })
+        .getByText(PROJECT)
+        .waitFor()
+    }
+  }
+
+  await step('擁有者沒開放前，小明帶不進自己的 Agent，分享視窗和錯誤都說明找誰', async () => {
+    await ming.page.goto(projectUrl)
+    await openShare(ming.page)
+    await shareDialog(ming.page).getByText('擁有者小安還沒開放成員帶自己的 Agent 進來').waitFor()
+    await shot(ming.page, 'ming-agents-closed')
+    await shareDialog(ming.page).getByRole('button', { name: '關閉' }).click()
+    await accountMenu(ming.page, '帳號設定')
+    await ming.page.getByRole('button', { name: '管理 Agent' }).click()
+    await ming.page.getByRole('heading', { name: 'Agent', level: 1 }).waitFor()
+    await ming.page.getByLabel('名稱').fill(mingsAgent)
+    await ming.page.getByRole('button', { name: '建立', exact: true }).click()
+    await ming.page
+      .locator('.agent-section')
+      .filter({ hasText: mingsAgent })
+      .getByRole('heading', { name: mingsAgent })
+      .waitFor()
+    await mingGrants('成員可以帶自己的 Agent 進來')
+  })
+
+  await step('小安打開「成員可以帶自己的 Agent 進來」，小明就能帶進來', async () => {
+    await ann.page.goto(projectUrl)
+    await openShare(ann.page)
+    const dialog = shareDialog(ann.page)
+    await dialog.getByRole('checkbox', { name: /成員可以帶自己的 Agent 進來/ }).click()
+    await ann.page.getByText('成員現在可以帶自己的 Agent 進來').first().waitFor()
+    await dialog.getByRole('button', { name: '關閉' }).click()
+    await mingGrants(null)
+    await openShare(ann.page)
+    await shareDialog(ann.page).getByRole('list', { name: '進得來的 Agent' }).getByText('成員帶進來的').waitFor()
+  })
+
+  await step('小安移出小明的 Agent，小明自己加不回來', async () => {
+    const dialog = shareDialog(ann.page)
+    await dialog.getByRole('button', { name: `把 ${mingsAgent} 移出專案` }).click()
+    await dialog.getByRole('list', { name: '擁有者移出的 Agent' }).getByText(`${mingsAgent}（小明的）`).waitFor()
+    await dismissToasts(ann.page)
+    await dialog.getByRole('list', { name: '擁有者移出的 Agent' }).scrollIntoViewIfNeeded()
+    await shot(ann.page, 'share-removed-agent')
+    await dialog.getByRole('button', { name: '關閉' }).click()
+    await ming.page.reload()
+    await ming.page.getByRole('heading', { name: 'Agent', level: 1 }).waitFor()
+    await mingGrants('小安把這個 Agent 移出了這個專案')
   })
 
   await step('小安建立 Agent、授權專案、發只限這個專案的 token', async () => {
@@ -411,6 +489,12 @@ try {
     assert(!read.isError, 'read the tree')
     const titles = read.outcome.value.tree.map((n: { title: string }) => n.title)
     assert(titles.includes('行程') && titles.includes('私人筆記'), `tree: ${titles}`)
+    const changes = await tool(mcp, 'list_changes', { projectId })
+    assert(!changes.isError, 'the agent reads the log')
+    const seen = JSON.stringify(changes.outcome)
+    for (const secret of ['"ming"', 'member_set', 'agent_set', '小明的助理']) {
+      assert(!seen.includes(secret), `the agent's log has no membership event: found ${secret}`)
+    }
     const made = await tool(mcp, 'create_node', {
       projectId,
       basis: read.outcome.value.basis,
@@ -504,7 +588,7 @@ try {
     const ghost = await call(ming.page, 'projects.get', { projectId: 'prj_00000000000000000000000000' })
     assert(r.status === 404 && r.status === ghost.status, `removed answers not found: ${r.status} ${r.body}`)
     assert(r.body === ghost.body, `same bytes as a project that does not exist: ${r.body} / ${ghost.body}`)
-    await ming.page.reload()
+    await ming.page.goto(BASE)
     await signedIn(ming.page)
     await ming.page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor({ state: 'detached' })
     assert(
