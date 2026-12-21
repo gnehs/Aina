@@ -250,6 +250,10 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 112. 搜尋索引節點標題和文件內容（第 108 條）。單一個中文字的查詢比不到雙字索引，查不到東西，列為已知限制。
 113. OIDC 和 SCIM 還沒做。接法見第 63 條。
 
+**啟動和關閉**
+
+114. **只回應設定的網址（取代第 41 條的 Origin 退路）。** 原本沒設 `AINA_ORIGIN` 時，cookie 寫入的 `Origin` 只要和請求的 `Host` 相同就接受。DNS rebinding 讓攻擊者的網域解析到這台機器，瀏覽器送出的 `Host` 和 `Origin` 都是攻擊者的網域，比對照樣通過，讀取更是完全不檢查。現在每個請求（GET 也是）的 `Host` 都要是 Aina 被打開的網址之一：`AINA_ORIGIN` 列出的主機，沒設時是 `localhost`、`127.0.0.1`、`[::1]` 加上實際監聽的埠。`Origin` 也只比對同一份清單。不符回 403 和說明要設 `AINA_ORIGIN` 的純文字，啟動紀錄也印出目前只能從哪裡連。`/healthz` 不檢查，因為 Docker 的 HEALTHCHECK 用 `127.0.0.1` 連，而它只回 `ok`。`X-Forwarded-Host` 不讀，設了 `AINA_TRUSTED_PROXIES` 也一樣：反向代理本來就被要求原樣轉送 `Host`，多一個來源只會多一個要判斷該信誰的地方。代價是以前不設也能從區網 IP 連，現在一定要設；Docker 對外的連接埠和容器內不同時，連本機也要設。
+
 ## Open questions and risks
 
 - 建立還原點會卡住事件迴圈：1 GiB 專案第一個點約 8 秒，之後約 1.5 秒（第 61 條）。倒回整個 1 GiB 專案沒有量。要縮短得把切塊移到 worker，那需要第二條連線讀 data.db。

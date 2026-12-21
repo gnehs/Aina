@@ -18,8 +18,9 @@ export function browser(
     headers?: Record<string, string>
   } = {},
 ) {
+  const base = opts.origins?.[0] ?? site
   const app = w.aina.http({
-    ...(opts.origins ? { origins: opts.origins } : {}),
+    origins: opts.origins ?? [site],
     ...(opts.trustedProxies ? { trustedProxies: opts.trustedProxies } : {}),
   })
   const env = opts.ip ? { requestIP: () => ({ address: opts.ip ?? '' }) } : undefined
@@ -28,7 +29,7 @@ export function browser(
     const headers = new Headers(init.headers)
     for (const [k, v] of Object.entries(opts.headers ?? {})) if (!headers.has(k)) headers.set(k, v)
     if (jar.size && !headers.has('cookie')) headers.set('cookie', [...jar].map(([k, v]) => `${k}=${v}`).join('; '))
-    const res = await app.request(`${site}${path}`, { ...init, headers }, env)
+    const res = await app.request(`${base}${path}`, { ...init, headers }, env)
     for (const set of res.headers.getSetCookie()) {
       const [, name = '', value = ''] = set.match(/^([^=]+)=([^;]*)/) ?? []
       if (/Max-Age=0/.test(set) || !value) jar.delete(name)
@@ -36,7 +37,7 @@ export function browser(
     }
     return res
   }
-  const postJson = (path: string, body: unknown, headers: Record<string, string> = { origin: site }) =>
+  const postJson = (path: string, body: unknown, headers: Record<string, string> = { origin: base }) =>
     send(path, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...headers },
@@ -60,12 +61,12 @@ export function browser(
     },
     open: (path: string) => send(path),
     /** Presses the button on a one-time link's confirm page. */
-    redeem: (path: string) => send(path, { method: 'POST', headers: { origin: site } }),
+    redeem: (path: string) => send(path, { method: 'POST', headers: { origin: base } }),
     /** Submits a server-rendered form. */
     submit: (path: string, fields: Record<string, string>) =>
-      send(path, { method: 'POST', headers: { origin: site }, body: new URLSearchParams(fields) }),
+      send(path, { method: 'POST', headers: { origin: base }, body: new URLSearchParams(fields) }),
     postJson,
-    action: (name: string, input: unknown = {}, headers: Record<string, string> = { origin: site }) =>
+    action: (name: string, input: unknown = {}, headers: Record<string, string> = { origin: base }) =>
       postJson(`/api/actions/${name}`, input, headers),
   }
 }

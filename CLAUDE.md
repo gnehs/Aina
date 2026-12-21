@@ -15,7 +15,7 @@
 | `bun run build:web` | 建置前端到 `web/dist`，`server/src/main.ts` 會直接提供這些檔案 |
 | `bun run --cwd server start` | 啟動伺服器（`AINA_DATA` 指定資料夾，`PORT` 預設 3000，`AINA_ORIGIN` 是對外網址）。全新資料夾會在啟動紀錄印出建立第一個管理員的連結 |
 | `bun run --cwd server login-link <帳號名稱>` | 印出一次性登入連結，伺服器執行中也能用。新指令加在 `server/src/cli.ts` 的指令表 |
-| `bun run --cwd web dev` | Vite 開發伺服器（http://localhost:5173），把 `/api`、`/auth`、`/mcp`、`/healthz` 轉給 `AINA_BACKEND`（預設 http://localhost:3000）。後端用 `AINA_ORIGIN=http://localhost:5173 bun run --cwd server start` 起，印出的登入連結才會指到開發伺服器 |
+| `bun run --cwd web dev` | Vite 開發伺服器（http://localhost:5173），把 `/api`、`/auth`、`/mcp`、`/healthz` 轉給 `AINA_BACKEND`（預設 http://localhost:3000）。後端一定要用 `AINA_ORIGIN=http://localhost:5173 bun run --cwd server start` 起：伺服器只回應 `AINA_ORIGIN` 的網址（沒設時只有 `localhost:<PORT>`），印出的登入連結也才會指到開發伺服器 |
 | `bun run --cwd web verify` | 建置前端，用全新的暫存資料夾啟動真的伺服器，以 headless Chromium 跑完整流程（桌面和手機、淺色和深色、兩個瀏覽器的版本衝突）。截圖在 `web/out/`，挑過的複製到 `docs/decisions/assets/web-shell-*.png`。第一次先 `bunx playwright install chromium` |
 | `bun run --cwd server migrations:lock` | 把新的 migration 加進雜湊鎖（發布） |
 | `bun run --cwd server schema:doc` | 從 migration 重新產生 `docs/architecture/foundation/schema.sql` |

@@ -13,6 +13,10 @@ export const text = {
     internal: '伺服器發生錯誤',
     unknownAction: '沒有這個動作',
     badOrigin: '請求的來源網站不符，已拒絕。請從 Aina 的網址操作',
+    localOnly: (port: number) =>
+      `這台 Aina 沒有設定 AINA_ORIGIN，只接受在伺服器這台機器上用 http://localhost:${port} 開啟。要從別的裝置或網域開啟，請把 AINA_ORIGIN 設成你在瀏覽器輸入的網址（例如 http://192.168.1.10:${port}），再重新啟動伺服器。`,
+    unknownHost: (first: string) =>
+      `這個網址不在 Aina 的 AINA_ORIGIN 設定裡。請用 ${first} 開啟，或把你在瀏覽器輸入的網址加進 AINA_ORIGIN（用逗號分隔），再重新啟動伺服器。`,
   },
   rules: {
     notesCannotRetire: '筆記區不能退休、刪除或整個分享',
@@ -206,6 +210,10 @@ export const text = {
     resetLinkUsage: '用法：bun run --cwd server reset-link <帳號名稱>',
     resetLinkFor: (username: string, hours: number) =>
       `給 ${username} 的一次性重設連結，${hours} 小時內有效，只能用一次。打開後可以設新密碼或新 passkey，原本的登入全部失效：`,
+    localOnly: (port: number) =>
+      `沒有設定 AINA_ORIGIN：目前只能在這台機器上用 http://localhost:${port} 連線，其他網址（區網 IP、網域名稱）的請求一律拒絕。` +
+      `要從別的裝置或網域連線，把 AINA_ORIGIN 設成你在瀏覽器輸入的網址，例如 AINA_ORIGIN=http://192.168.1.10:${port}。` +
+      '在 Docker 裡對外的連接埠和容器內不同時，也要設定 AINA_ORIGIN，填對外的網址。',
     setupLink: (minutes: number) =>
       `還沒有任何帳號。用下面的連結建立第一個管理員（${minutes} 分鐘內有效，過期就重新啟動伺服器）：`,
   },

@@ -193,7 +193,7 @@ test('the token list says when and from where each token was last used', async (
   await w.ok(ann.session, 'agents.set_grant', { agentId, projectId: travel, role: 'view' })
   const issued = await issue(w, ann, { agentId })
   const app = w.aina.http()
-  const request = new Request('http://localhost/api/actions/projects.list', {
+  const request = new Request('https://aina.example/api/actions/projects.list', {
     method: 'POST',
     headers: {
       authorization: `Bearer ${issued.token}`,

@@ -9,9 +9,8 @@ const config = configFromEnv()
 const webDist = join(import.meta.dir, '..', '..', 'web', 'dist')
 
 const aina = openAina(config.dataDir, config)
-const app = aina.http({
-  staticFiles: [serveStatic({ root: webDist }), serveStatic({ root: webDist, path: 'index.html' })],
-})
+// Requests are handled after this module has run, so `app` exists by the first one; it needs the
+// port actually bound (PORT=0 picks one) to know this machine's own addresses.
 const server = Bun.serve({
   port: config.port,
   fetch(request, bun) {
@@ -19,9 +18,15 @@ const server = Bun.serve({
     return app.fetch(request, bun)
   },
 })
-console.log(`aina listening on http://localhost:${server.port} (data: ${config.dataDir})`)
+const port = server.port ?? config.port
+const app = aina.http({
+  staticFiles: [serveStatic({ root: webDist }), serveStatic({ root: webDist, path: 'index.html' })],
+  port,
+})
+console.log(`aina listening on http://localhost:${port} (data: ${config.dataDir})`)
+if (!config.origins) console.log(text.cli.localOnly(port))
 
-const setup = aina.setupLink(publicUrl(config, server.port))
+const setup = aina.setupLink(publicUrl(config, port))
 if (setup) console.log(`${text.cli.setupLink(loginPolicy.linkMs / 60_000)}\n${setup}`)
 
 // Automatic restore points. The schedule keeps its state in each project's log.db, so a restart picks up
