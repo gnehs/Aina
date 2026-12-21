@@ -17,7 +17,7 @@ const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
 const OUT = join(WEB, 'out')
 const ASSETS = join(REPO, 'docs/decisions/assets')
-const PORT = 3917
+const PORT = Number(process.env.VERIFY_PORT ?? 3917)
 const BASE = `http://localhost:${PORT}`
 /** `VERIFY_ONLY=desktop-light,mobile-dark` runs just those while iterating; the full run is the gate. */
 const ONLY = process.env.VERIFY_ONLY
@@ -322,13 +322,14 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
       await shot(page, run, '07-dragging')
       await page.mouse.up()
     } else {
-      const g = await sheet.locator('.tree-grip').boundingBox()
-      assert(g, 'grip is visible on touch')
+      const g = await sheet.locator('.tree-label').boundingBox()
+      assert(g, 'the row label is visible on touch')
       const cdp = await context.newCDPSession(page)
-      const x = g.x + g.width / 2
+      const x = g.x + Math.min(g.width / 2, 40)
       const y0 = g.y + g.height / 2
       const y1 = to.y + to.height / 2 - 8
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y0 }] })
+      await page.waitForTimeout(550)
       for (let i = 1; i <= 12; i++) {
         await cdp.send('Input.dispatchTouchEvent', {
           type: 'touchMove',
@@ -344,6 +345,28 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     const after = await labels(page, tree)
     assert(index(after, n.sheet) < index(after, n.doc), `sheet moved above the doc: ${after.join(', ')}`)
   })
+
+  if (run.mobile) {
+    await step('手機：每列只有一個夠大的「⋯」，沒有拖拉把手', async () => {
+      await openSidebar(page, run)
+      const rows = await page.getByRole('tree', { name: tree }).getByRole('treeitem').all()
+      assert(rows.length >= 3, 'rows are listed')
+      for (const r of rows) {
+        const shown = await r.evaluate((el) =>
+          [...el.querySelectorAll('button, .tree-grip')]
+            .filter((b) => b.checkVisibility())
+            .map((b) => {
+              const box = b.getBoundingClientRect()
+              return `${b.className}:${Math.round(box.width)}x${Math.round(box.height)}`
+            }),
+        )
+        assert(shown.length === 1, `one visible control per row, got ${shown.join(' | ')}`)
+        const [w, h] = (shown[0]?.split(':')[1] ?? '0x0').split('x').map(Number)
+        assert((w ?? 0) >= 44 && (h ?? 0) >= 44, `touch target is 44px: ${shown[0]}`)
+      }
+      await shot(page, run, '08b-mobile-rows')
+    })
+  }
 
   await step('鍵盤排序：空白鍵拿起、下鍵、空白鍵放下', async () => {
     await openSidebar(page, run)
