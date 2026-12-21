@@ -8,13 +8,7 @@ const typeIcon = { success: CircleCheck, error: CircleAlert, warning: TriangleAl
 export function Toasts() {
   const wide = useIsWide()
   return (
-    <ToastRegion
-      className="toast-region"
-      side="bottom"
-      align="end"
-      maxVisible={wide ? 3 : 2}
-      aria-label={t.toast.region}
-    >
+    <ToastRegion className="toast-region" side="top" align="end" maxVisible={wide ? 2 : 1} aria-label={t.toast.region}>
       {(item) => {
         const Icon = item.type && item.type in typeIcon ? typeIcon[item.type as keyof typeof typeIcon] : Info
         return (
