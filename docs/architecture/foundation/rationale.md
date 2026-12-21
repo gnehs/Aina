@@ -178,10 +178,18 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 59. 管理動作（`admin.*`）是帳號層級的動作，`humanOnly`、不在 MCP 工具表。非管理員呼叫回 `not_found`。它們只讀寫 aina.db 的帳號、邀請和設定，管理員看不到別人的專案內容。全站設定只有 `password_login` 一項，存在 `settings` 表；之後「只允許 SSO」開啟時也要把它關掉。
 60. 伺服器產生的頁面（建立管理員、確認登入、邀請、重設、連結無效）的樣式寫在 `adapters/pages.ts`，顏色對照 `web/` 的變數，不依賴前端建置。頁面不設 `Referrer-Policy: no-referrer`：同源的 POST 會因此帶 `Origin: null`，被第 30 條的比對擋掉。
 
+61. 成員和 Agent 的管理集中在 `actions/sharing.ts` 的 `createSharing()`，動作只是薄薄一層。它們讀寫 aina.db，沒有專案交易，所以不經過 committer；改動和事件用 `aina.withEvent()` 在同一個交易裡寫進 `event_outbox`，再 `drainEvents()` 搬到專案的 log.db。權限的檢查仍然是 `Gate.open`：管理動作要 `manage` 加 `owner`，讀成員名單用平台讀取。
+62. 加成員只用完全相同的帳號名稱，不存在和停用都回同一個 `not_allowed`（`text.rules.noSuchUsername`），所以不能用它列舉全站帳號。輸入框的建議只來自 `members.candidates`：和你共用過專案的人。規格寫的「邀請連結」由管理員的邀請（決定 05）負責，分享視窗只加已經有帳號的人。
+63. 移除、降級成員時刪掉 grant，不另外處理 Agent：`decide()` 本來就用主人的角色當 Agent 的上限，所以下一個請求 Agent 也跟著降。擁有者用 `members.remove_agent` 把別人的 Agent 移出。管理員沒有特權：成員和 Agent 動作都只看呼叫者自己在專案的角色，`agents.list` 只列自己的 Agent。
+64. 一個 Agent 可以有多把 token，每把有名稱、到期、限定專案。規格寫「每個 Agent 一把 token」；多把是為了讓同一個 Agent 在兩台電腦上各用一把，撤銷其中一把不影響另一把。明文只在 `agents.issue_token` 的回應出現一次，`agents.test.ts` 掃整個資料夾的每個檔確認找不到它。
+65. Token 最近使用的來源需要用戶端 IP，但 Hono 拿不到 Bun 的 socket。`main.ts` 在 `fetch` 裡呼叫 `aina.rememberClientIp(request, ip)`，`app.ts` 用 `WeakMap` 以 request 為鍵記住，驗證 token 時讀出。來源不變時十分鐘內只寫一次 `tokens.last_used_*`，避免每個請求都寫 aina.db。
+66. Agent 建立的專案（規格 §3）：要 `can_create_projects`；草稿最多 5 個（第 25 條）；名稱和看得到的專案的雙字重疊達一半時回 `not_allowed` 列出相似專案，Agent 確認後帶 `ignoreSimilar: true` 再建。建立的理由存在 `projects.created_reason`，草稿頁面顯示並標明是 Agent 自稱。擁有者自己改內容、加成員或按「保留」時轉成使用中；30 天自動退休沒做。
+67. `tree.set_agent_hidden` 要「使用」而不是「開發」：會寫內容的人就該能決定 Agent 看不看得到。它是 `humanOnly`，Agent 不能把自己看不到的東西打開。
+68. 前端新畫面都在新檔案：`ui/share/`（分享視窗、節點頁的 Agent 可見開關、修改紀錄的理由）、`ui/agents/`（Agent 頁），既有頁面只各加一個掛載點。瀏覽器情境在 `web/scripts/verify-members.ts`，用 `@modelcontextprotocol/sdk` 的客戶端走真的 HTTP。
+
 **這一輪沒做的**
 
 24. 搜尋只索引節點標題。單一個中文字的查詢比不到雙字索引，查不到東西，列為已知限制。
-25. Agent 的草稿數量上限沒做。
 37. OIDC 和 SCIM 還沒做。接法見第 53 條。
 
 ## Open questions and risks
