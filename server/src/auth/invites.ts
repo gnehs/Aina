@@ -1,6 +1,6 @@
 import type { UserId } from '../core/ids'
 import { isPast } from '../core/time'
-import type { AinaDb, InviteFacts } from '../store/aina-db'
+import type { AinaDb, InviteFacts, LoginMethod } from '../store/aina-db'
 import { type Client, issueLink, linkAccount, loginPolicy, randomSecret, startLogin } from './logins'
 import type { NewPasskey } from './passkeys'
 import { hashToken } from './session'
@@ -19,9 +19,14 @@ export type FirstCredential =
 
 const iso = (t: number) => new Date(t).toISOString()
 
-function addCredential(aina: AinaDb, userId: UserId, credential: FirstCredential, now: Date) {
-  if (credential.kind === 'password') aina.setPasswordHash(userId, credential.hash)
-  else aina.insertPasskey({ ...credential.passkey, userId, name: credential.name, at: now.toISOString() })
+/** Stores the credential; the login this ceremony starts counts as opened by it. */
+function addCredential(aina: AinaDb, userId: UserId, credential: FirstCredential, now: Date): LoginMethod {
+  if (credential.kind === 'password') {
+    aina.setPasswordHash(userId, credential.hash)
+    return { kind: 'password' }
+  }
+  const passkeyId = aina.insertPasskey({ ...credential.passkey, userId, name: credential.name, at: now.toISOString() })
+  return { kind: 'passkey', passkeyId }
 }
 
 /** An invite link token. Only its hash is stored; it works once, for invitePolicy.lifetimeMs. */
@@ -79,9 +84,9 @@ export function acceptInvite(
       timezone: account.timezone,
       isAdmin: invite.isAdmin,
     })
-    addCredential(aina, userId, credential, now)
+    const method = addCredential(aina, userId, credential, now)
     if (!aina.useInvite(invite.id, userId, now.toISOString())) return null
-    return { ok: true, secret: startLogin(aina, userId, client, now) } as const
+    return { ok: true, secret: startLogin(aina, userId, method, client, now) } as const
   })
 }
 
@@ -116,8 +121,8 @@ export function completeReset(
     if (opts.linkId !== undefined && found.link.id !== opts.linkId) return null
     if (opts.userId !== undefined && found.user.id !== opts.userId) return null
     if (!aina.useLoginLink(found.link.id, now.toISOString())) return null
-    addCredential(aina, found.user.id, credential, now)
+    const method = addCredential(aina, found.user.id, credential, now)
     aina.deleteLoginsOf(found.user.id)
-    return startLogin(aina, found.user.id, client, now)
+    return startLogin(aina, found.user.id, method, client, now)
   })
 }

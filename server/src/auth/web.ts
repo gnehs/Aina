@@ -94,7 +94,10 @@ export function createWebAuth(
       if (!r.ok) return r
       const user = aina.user(r.passkey.userId)
       if (!user || user.disabled) return { ok: false, reason: 'invalid' } as const
-      return { ok: true, secret: startLogin(aina, user.id, client) } as const
+      return {
+        ok: true,
+        secret: startLogin(aina, user.id, { kind: 'passkey', passkeyId: r.passkey.id }, client),
+      } as const
     },
 
     /** What the invite page shows, or null for an unusable invite. */

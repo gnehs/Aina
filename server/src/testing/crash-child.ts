@@ -9,7 +9,7 @@ if (!dir || !json) throw new Error('usage: crash-child.ts <dataDir> <json>')
 const { userId, action, input } = JSON.parse(json) as { userId: UserId; action: string; input: unknown }
 
 const aina = openAina(dir)
-const login = startLogin(aina.aina, userId, { userAgent: null, ip: null })
+const login = startLogin(aina.aina, userId, { kind: 'link' }, { userAgent: null, ip: null })
 const session = sessionFromLogin(aina.aina, login, { kind: 'web' })
 const def = aina.registry.byName(action)
 if (!session || !def) throw new Error('no session or no such action')

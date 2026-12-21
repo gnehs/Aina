@@ -173,6 +173,13 @@ CREATE INDEX agents_owner ON agents(owner_id);
 CREATE INDEX tokens_agent ON tokens(agent_id);
 CREATE INDEX grants_subject ON grants(subject_kind, subject_id);
 
+-- migrations/aina/0006_auth_hardening.sql
+-- 登入狀態是用什麼開啟的。移除一種登入方式時，用它開啟的登入狀態跟著結束。
+-- method：'password'、'passkey'（passkey_id 是那一把）、'link'（一次性連結、建立第一個管理員）。
+-- 這次之前建立的列是 NULL：不知道用什麼開啟，移除任何一種方式時都結束。
+ALTER TABLE logins ADD COLUMN method TEXT CHECK (method IN ('password', 'passkey', 'link'));
+ALTER TABLE logins ADD COLUMN passkey_id TEXT;
+
 -- ===================================================================
 -- projects/<id>/data.db：內容。跟著倒回。平台的表以 _aina_ 開頭。
 -- ===================================================================

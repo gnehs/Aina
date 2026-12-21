@@ -24,12 +24,12 @@ test('a login ends after the idle limit and after the absolute limit, even when 
   const ann = w.user('小安')
   const t0 = new Date()
 
-  const idle = startLogin(w.aina.aina, ann.id, browser, t0)
+  const idle = startLogin(w.aina.aina, ann.id, { kind: 'link' }, browser, t0)
   expect(sessionFromLogin(w.aina.aina, idle, web, later(t0, loginPolicy.idleMs - 1))).not.toBeNull()
   const usedAt = later(t0, loginPolicy.idleMs - 1)
   expect(sessionFromLogin(w.aina.aina, idle, web, later(usedAt, loginPolicy.idleMs))).toBeNull()
 
-  const busy = startLogin(w.aina.aina, ann.id, browser, t0)
+  const busy = startLogin(w.aina.aina, ann.id, { kind: 'link' }, browser, t0)
   for (let t = 0; t < loginPolicy.absoluteMs; t += loginPolicy.idleMs / 2) {
     expect(sessionFromLogin(w.aina.aina, busy, web, later(t0, t))).not.toBeNull()
   }

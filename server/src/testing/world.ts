@@ -49,7 +49,7 @@ export function createWorld(dir: string = tempDir('aina-world'), site: SiteOptio
     },
     /** Starts a real login, as a redeemed link would, and returns its cookie secret. */
     login(userId: UserId, client: Browser = { userAgent: 'test', ip: null }): string {
-      return startLogin(aina.aina, userId, client)
+      return startLogin(aina.aina, userId, { kind: 'link' }, client)
     },
     /** A Session from a fresh real login. */
     humanSession(userId: UserId, via: Via = web): Session {
