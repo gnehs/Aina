@@ -146,16 +146,26 @@ test('只授權 A 的 token 讀 B 的節點，回應和專案不存在逐位元�
 
 | 端點 | 做什麼 |
 |---|---|
-| `GET /auth/login/<代碼>` | 兌換一次性登入連結，設定 cookie，303 導回 `/` |
+| `GET /auth/methods` | `{ password, passkey }`：全站有沒有開密碼登入、這個網址能不能用 passkey |
+| `POST /auth/password` | `{ username, password }`。成功 200 並設定 cookie；帳號不存在、密碼錯、帳號停用都回同一個 401 `invalid_credentials`；連續失敗回 429 `throttled` 加 `Retry-After`；全站關掉密碼登入回 403 `password_login_disabled` |
+| `POST /auth/passkey/options` | passkey 登入的挑戰（`PublicKeyCredentialRequestOptionsJSON`），5 分鐘內有效。不能用 passkey 時 404 |
+| `POST /auth/passkey` | 瀏覽器的 `credential.toJSON()`。成功 200 並設定 cookie；不認得的 passkey 404 `unknown_credential`；驗證失敗 401 `passkey_failed` |
+| `GET /auth/login/<代碼>` | 一次性登入連結的確認頁，不會用掉連結 |
+| `POST /auth/login/<代碼>` | 用掉連結，設定 cookie，303 導回 `/` |
 | `GET /auth/setup/<代碼>` | 建立第一個管理員的表單（伺服器產生的 HTML） |
 | `POST /auth/setup/<代碼>` | 表單送出：`username`、`displayName`、`timezone`（選填）。成功時設定 cookie，303 導回 `/`；欄位錯誤回 422 和附錯誤說明的表單 |
+| `GET /auth/invite/<代碼>` | 接受邀請的表單：顯示名稱，加上密碼或 passkey 其中一種 |
+| `POST /auth/invite/<代碼>` | 用密碼接受：`username`（邀請沒指定時）、`displayName`、`password`、`timezone`。成功 303 導回 `/`，新帳號自動有筆記專案 |
+| `POST /auth/invite/<代碼>/passkey/options`、`…/passkey` | 用 passkey 接受：先拿建立 passkey 的挑戰（帶帳號欄位），再送 `credential.toJSON()` |
+| `GET /auth/reset/<代碼>`、`POST /auth/reset/<代碼>` | 重設連結：設新密碼（`password`），或走 `…/passkey/options` 和 `…/passkey` 新增一把 passkey。完成後這個帳號所有舊登入失效 |
 
-連結無效、已用過、過期，或建立管理員時已經有帳號，回應都是同一個 404 頁面，逐位元組相同。
+連結無效、已用過、過期，或建立管理員時已經有帳號，回應都是同一個 404 頁面，逐位元組相同。這些端點都比對 `Origin`，passkey 挑戰和密碼登入有連續失敗的延遲（`auth/throttle.ts`）。
 
 產生連結：
 
 ```sh
 bun run --cwd server login-link ann      # 伺服器執行中也能用，15 分鐘內有效，只能用一次
+bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，只能用一次
 ```
 
 全新的資料夾第一次啟動時，啟動紀錄會印出建立管理員的連結。已經有帳號之後不再印。
@@ -168,6 +178,25 @@ bun run --cwd server login-link ann      # 伺服器執行中也能用，15 分�
 | `account.logout` | `{}` | `{}`，目前這個 cookie 失效 |
 | `account.list_logins` | `{}` | `{ logins: [{ id, device, ip, createdAt, lastUsedAt, current }] }`，最近用過的在前 |
 | `account.logout_others` | `{}` | `{ ended }`，目前這個以外的登入全部失效 |
+| `account.update_profile` | `{ displayName, timezone }` | 同 `account.me` |
+| `account.security` | `{}` | `{ hasPassword, passwordLogin, rpId, userHandle, passkeys: [{ id, credentialId, name, createdAt, lastUsedAt }] }`；`rpId` 是 null 時這個網址不能用 passkey |
+| `account.set_password` | `{ currentPassword?, newPassword }` | `{ ended }`。已經有密碼時要附目前的密碼；其他裝置的登入全部失效 |
+| `account.remove_password` | `{}` | 同 `account.security`。最後一種登入方式不能移除 |
+| `account.passkey_options` | `{}` | 建立 passkey 的挑戰 |
+| `account.add_passkey` | `{ credential }`（`credential.toJSON()`） | 同 `account.security`，名稱是目前登入的裝置 |
+| `account.remove_passkey` | `{ passkeyId }` | 同 `account.security` |
+
+管理動作（`admin.*`，只有人能用，非管理員回 `not_found`；看不到任何專案內容）：
+
+| 動作 | 輸入 | 輸出 |
+|---|---|---|
+| `admin.list_users` | `{}` | `{ users: [{ id, username, displayName, isAdmin, disabled, hasPassword, passkeys, createdAt, lastSeenAt }], invites: [...] }` |
+| `admin.create_invite` | `{ username: string \| null, isAdmin }` | `{ path, expiresAt }`，`path` 只回這一次，7 天內有效 |
+| `admin.revoke_invite` | `{ inviteId }` | `{}` |
+| `admin.create_reset_link` | `{ userId }` | `{ path, expiresAt }`，24 小時內有效。停用的帳號不能產生 |
+| `admin.set_disabled` | `{ userId, disabled }` | `{}`。停用時登入立刻失效，Agent token 在停用期間回 401；不能停用自己 |
+| `admin.set_admin` | `{ userId, isAdmin }` | `{}`。至少留一位啟用中的管理員 |
+| `admin.settings`、`admin.update_settings` | `{}`、`{ passwordLogin }` | `{ passwordLogin }`。關掉後伺服器指令的一次性連結仍然可以用 |
 
 測試裡的 `w.user()` 和 `w.humanSession()` 會建立真的登入狀態，`w.login(userId)` 回傳 cookie 代碼。
 

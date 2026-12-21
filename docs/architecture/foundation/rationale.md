@@ -129,7 +129,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 23. 人的身分多一個欄位 `loginId`：human Actor 是 `{ kind: 'human', userId, loginId }`，和 agent 帶 `tokenId` 同一個做法。登出、登入裝置清單、登出其他裝置都要知道目前是哪一個登入狀態，放在 Actor 上就不會出現「Agent 帶著登入代碼」這種不合法的組合。`humanSession(aina, login, via)` 收的是登入狀態，不是使用者編號，所以每個 human Session 都對得到 `logins` 的一列。測試的 `w.humanSession()` 也建立真的登入狀態。
 26. 登入儀式和每個請求分開。儀式（現在只有一次性連結，之後是密碼、passkey、OIDC）驗證憑證後呼叫 `auth/logins.ts` 的 `startLogin()` 建立登入狀態並拿到 cookie 代碼；之後每個請求用 `sessionFromLogin()` 查雜湊、檢查到期，最後進 `humanSession()`。新的登入方式只要寫自己的驗證，結尾呼叫 `startLogin()`。
 27. 一次性連結和登入狀態都是 32 bytes 隨機值，資料庫只存 SHA-256。這些值熵夠高，不需要慢雜湊；密碼才需要 argon2id。`login_links.purpose` 沒有 CHECK，之後的重設連結直接加新的值。
-28. 兌換連結用 GET，直接設定 cookie 並導回首頁。代價是會自動預覽網址的聊天軟體可能先把連結用掉。這個連結是管理員自己從伺服器指令貼到自己的瀏覽器，所以接受。建立管理員的連結 GET 只顯示表單，POST 才用掉。
+28. 一次性登入連結的 GET 只顯示確認頁，按「登入」送出 POST 才用掉並設定 cookie，和建立管理員、邀請、重設連結同一個做法。原本 GET 直接兌換，會自動預覽網址的聊天軟體可能先把連結用掉；現在連結會傳給別人（重設連結），這個代價不再能接受。
 29. 建立第一個管理員的表單由伺服器產生 HTML（`adapters/pages.ts`），不靠 `web/`，所以還沒建置前端也能完成第一次設定。文字在 `core/text.ts`。
 30. 用 cookie 的非 GET 請求一律比對 `Origin`，讀取也比對，因為所有動作都是 POST，分讀寫反而要多一張表。沒帶 `Origin` 視同不符。Bearer 請求不比對，因為 token 不會被瀏覽器自動帶上。
 31. `last_used_at` 最多 10 分鐘寫一次，不讓每個讀取都寫 aina.db。裝置清單的「最後使用」因此最多差 10 分鐘。
@@ -169,12 +169,20 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
     - **舊格式轉換，不拒絕**。開啟專案時，log.db 列出、points.db 沒有、`snapshots/<id>.db` 還在的點，照原樣切塊存進 points.db。完整複本本身就是資料庫影像，雜湊和 log.db 記的相同，不用改 log.db。雜湊不符或檔案不見的點從清單移除（舊引擎本來就取不出它們），伺服器紀錄寫一行說明。每一步都能重跑，轉到一半當機，下次開啟接著做。選轉換是因為目前只有開發者的資料，轉換的程式碼和建立還原點共用 `ingest`，多出來的只有十幾行。
     量測（M5 Pro、APFS、load average 3.7 到 4.6，`experiments/restore-points/engine-1gb.ts`，每一步各自一個程序，`/usr/bin/time -l` 的 maximum resident set size）：1 GiB 的資料庫（26 萬列，一半隨機十六進位一半重複文字），第一個還原點 8.4 秒、峰值 71 MiB、points.db 323 MiB；改 100 列後的下一個點 1.5 到 1.7 秒、峰值 62 MiB、多 1.3 MiB；取出 1.8 秒、峰值 69 MiB；串流算整個檔的雜湊 0.38 秒、峰值 20 MiB。同一個檔案用 `serialize()` 要 0.23 秒、峰值 1052 MiB。測試裡的小專案（4.6 MiB 的 data.db）連續 30 個改一個節點的還原點，snapshots/ 共 3.0 MiB。
 52. 自動還原點的排程（`snapshots/schedule.ts`）。`main.ts` 啟動時跑一次，之後每 5 分鐘 `tick()`。每個專案：data.db 的時鐘比最新的還原點新，而且最近的 `hourly` 點滿一小時，才建一個 `hourly` 點；接著套用保留規則，刪掉的點立刻回收。判斷用的東西都在 log.db 和 data.db，重啟後照常。時鐘由 `openAina(dir, { now })` 注入，測試不等真的時間。排程是平台自己做事，沒有 Session，所以 `app.ts` 直接把 `stores.get` 交給它，不經過 Gate。一個專案失敗不影響其他專案，錯誤寫進伺服器紀錄。
+53. 密碼、passkey、邀請和重設連結都是登入儀式（第 26 條）：各自驗證，結尾呼叫 `startLogin()`。儀式集中在 `auth/web.ts` 的 `createWebAuth()`，HTTP 轉接器只呼叫它。OIDC 照同樣的方式加一組方法。
+54. 帳號設定和管理動作需要雜湊密碼、驗證 passkey、產生邀請，但 `actions/` 不能 import `auth/`。這些能力用 `actions/services.ts` 的 `CredentialOps` 型別描述，`app.ts` 把 `auth/` 的實作接進去。動作只拿得到這幾個函式，拿不到 aina.db 的憑證欄位。
+55. 密碼登入不論帳號存不存在，都驗證一次 argon2id 雜湊（帳號不存在時用一個固定的誘餌雜湊），回應是同一個 401 `invalid_credentials`，逐位元組相同。停用的帳號也是這個回應。連續失敗的延遲以帳號和來源位址分開計（`auth/throttle.ts`）：帳號前 5 次、位址前 20 次不延遲，之後從 1 秒開始加倍，最多 15 分鐘，安靜超過 15 分鐘就重算。延遲記在記憶體，重啟後歸零。決定 05 沒說要存在哪裡；存進 aina.db 會讓每次失敗都寫檔，而重啟本身就要主機權限，所以接受。改密碼時驗證目前的密碼也走同一個計數。
+56. passkey 的 RP ID 是 `AINA_ORIGIN` 中第一個瀏覽器允許 WebAuthn 的網址（HTTPS 或 localhost）的主機名稱，沒有的話 passkey 整個關閉：`/auth/methods` 回 `passkey: false`，所有 passkey 端點回 404，登入頁和設定頁說明原因。挑戰值是 32 bytes 隨機值，資料庫只存雜湊（`passkey_challenges`），5 分鐘到期，用 `DELETE … RETURNING` 取出所以只能用一次。驗證時不要求 user verification，`userVerification: 'preferred'`，因為帳號只有這一個因素時也接受沒有螢幕鎖的安全金鑰。最後一種登入方式不能移除；全站關掉密碼登入時，密碼不算一種登入方式。
+57. 邀請連結和重設連結都只存 SHA-256，只能用一次。邀請 7 天，存在 `invites`；重設連結 24 小時，存在 `login_links`（`purpose = 'reset'`，第 27 條預留的值）。用 passkey 接受邀請時，帳號編號在產生挑戰時就決定並放進挑戰的 payload，因為 passkey 的 user handle 要在建立前給瀏覽器。用 passkey 完成重設是「新增一把 passkey 並結束所有舊登入」，舊的 passkey 留著，讓人自己在設定頁移除；用密碼完成重設則是換掉密碼。兩者都結束所有登入。
+58. 停用帳號時同時刪掉這個帳號的所有登入狀態，Agent token 不刪，但每個請求檢查擁有者，擁有者停用期間 token 回 401。重新啟用後 token 恢復，人要重新登入。不能停用自己；取消管理員時至少要留一位啟用中的管理員（同一個交易裡數）。
+59. 管理動作（`admin.*`）是帳號層級的動作，`humanOnly`、不在 MCP 工具表。非管理員呼叫回 `not_found`。它們只讀寫 aina.db 的帳號、邀請和設定，管理員看不到別人的專案內容。全站設定只有 `password_login` 一項，存在 `settings` 表；之後「只允許 SSO」開啟時也要把它關掉。
+60. 伺服器產生的頁面（建立管理員、確認登入、邀請、重設、連結無效）的樣式寫在 `adapters/pages.ts`，顏色對照 `web/` 的變數，不依賴前端建置。頁面不設 `Referrer-Policy: no-referrer`：同源的 POST 會因此帶 `Origin: null`，被第 30 條的比對擋掉。
 
 **這一輪沒做的**
 
 24. 搜尋只索引節點標題。單一個中文字的查詢比不到雙字索引，查不到東西，列為已知限制。
 25. Agent 的草稿數量上限沒做。
-37. 只有一次性連結登入。密碼（決定 05）、passkey、OIDC、邀請之後接在 `startLogin()`。
+37. OIDC 和 SCIM 還沒做。接法見第 53 條。
 
 ## Open questions and risks
 
