@@ -67,10 +67,12 @@ test('undoing a task group reverts every change in it, and only those', async ()
   })
   await w.ok(s, 'tree.rename_node', { projectId, basis: (await read()).basis, nodeId: made.id, title: '嵐山', ...meta })
   expect(await titles()).toEqual(['原本就有', '嵐山'])
-  const agentChange = (await changes())[0]
-  expect(agentChange).toMatchObject({ groupId: 'task:trip-1', reason: '整理行程', reasonIsClaim: true })
+  const [rename, made2] = await changes()
+  expect(rename).toMatchObject({ reason: '整理行程', reasonIsClaim: true })
+  expect(rename?.groupId).toStartWith('task:')
+  expect(made2?.groupId).toBe(rename?.groupId)
 
-  await w.ok(ann.session, 'history.undo', { projectId, groupId: 'task:trip-1' })
+  await w.ok(ann.session, 'history.undo', { projectId, groupId: rename?.groupId })
   expect(await titles()).toEqual(['原本就有'])
   w.close()
 })
@@ -93,8 +95,9 @@ test('a target changed later is listed as a conflict and not overwritten until t
     title: '小安也改了',
     task_id: 'pass',
   })
-  const group = (await changes())[0]?.groupId
-  expect(group).toBe('task:pass')
+  const [renameB, renameA] = await changes()
+  const group = renameB?.groupId
+  expect(renameA?.groupId).toBe(group)
   await w.ok(bob.session, 'tree.rename_node', {
     projectId,
     basis: (await read()).basis,
@@ -304,5 +307,23 @@ test('listing history with a limit counts only changes the caller can see', asyn
     limit: 1,
   })
   expect(latest.changes.map((c) => c.action)).toEqual(['tree.create_node'])
+  w.close()
+})
+
+test('two agents using the same task_id get separate groups, so undoing one leaves the other', async () => {
+  const { w, ann, projectId, read, titles, changes, create } = await setup()
+  const a = await create('A')
+  const b = await create('B')
+  const grants = { grants: [{ project: projectId, role: 'use' as const }] }
+  const one = w.agentSession(w.agent(ann, '甲', grants))
+  const two = w.agentSession(w.agent(ann, '乙', grants))
+  const meta = { reason: '整理', task_id: 'cleanup' }
+  await w.ok(one, 'tree.rename_node', { projectId, basis: (await read()).basis, nodeId: a, title: '甲改的', ...meta })
+  await w.ok(two, 'tree.rename_node', { projectId, basis: (await read()).basis, nodeId: b, title: '乙改的', ...meta })
+  const [byTwo, byOne] = await changes()
+  expect(byTwo?.groupId).not.toBe(byOne?.groupId)
+
+  await w.ok(ann.session, 'history.undo', { projectId, groupId: byOne?.groupId })
+  expect(await titles()).toEqual(['A', '乙改的'])
   w.close()
 })

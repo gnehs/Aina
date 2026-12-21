@@ -2,23 +2,30 @@ import type { ChangeRecord } from '../core/change'
 import { failpoint } from './failpoint'
 import type { Db } from './sqlite'
 
-const autoGroupGapMs = 10 * 60 * 1000
+/**
+ * How changes are grouped for "undo the whole group". A group is one actor's run of consecutive
+ * changes with the same task_id (or none), each within the gap of the one before. The key always
+ * includes the actor, so two agents reusing a task_id never share a group, and a task_id reused after
+ * the gap starts a new one.
+ */
+export const grouping = { autoGapMs: 10 * 60 * 1000, taskGapMs: 24 * 60 * 60 * 1000 } as const
 
 /**
  * Appends one record to log.db. Idempotent: the change id is the primary key, and a record that is
  * already there is skipped whole, rows included. Must run inside a log.db transaction.
- * Without a task id, consecutive changes by the same actor within 10 minutes share a group.
  */
 export function appendRecord(log: Db, r: ChangeRecord): void {
   if (log.get('SELECT 1 AS x FROM changes WHERE id = ?', [r.id])) return
-  let group = r.taskId ? `task:${r.taskId}` : `auto:${r.id}`
-  if (!r.taskId) {
+  const prefix = r.taskId ? 'task' : 'auto'
+  let group = `${prefix}:${r.id}`
+  if (r.kind === 'content') {
     const last = log.get<{ group_id: string; at: string }>(
-      `SELECT group_id, at FROM changes WHERE actor_key = ? AND task_id IS NULL AND kind = 'content'
+      `SELECT group_id, at FROM changes WHERE actor_key = ? AND task_id IS ? AND kind = 'content'
        ORDER BY at DESC, rev DESC LIMIT 1`,
-      [r.actorKey],
+      [r.actorKey, r.taskId],
     )
-    if (last && r.kind === 'content' && Date.parse(r.at) - Date.parse(last.at) < autoGroupGapMs) group = last.group_id
+    const gap = r.taskId ? grouping.taskGapMs : grouping.autoGapMs
+    if (last && Date.parse(r.at) - Date.parse(last.at) < gap) group = last.group_id
   }
   log.run(
     `INSERT INTO changes (id, kind, rev, at, actor, actor_key, via, action, reason, reason_is_claim, model, task_id,
