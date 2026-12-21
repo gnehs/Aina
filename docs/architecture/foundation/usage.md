@@ -200,6 +200,31 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 
 測試裡的 `w.user()` 和 `w.humanSession()` 會建立真的登入狀態，`w.login(userId)` 回傳 cookie 代碼。
 
+## 成員、Agent 和 token
+
+`members.*`、`agents.*` 和 `tree.set_agent_hidden` 都是 `humanOnly`、不在 MCP 工具表；`projects.rename`、`projects.set_icon`、`projects.retire_draft` 在 MCP 上，給建立草稿的 Agent 用。沒有權限、專案不存在、看不到的 Agent 一律回 `not_found`。這些動作只讀寫 aina.db，每一筆改動在同一個交易裡排進 `event_outbox`，之後寫進專案的 log.db，所以專案紀錄看得到誰加了誰、改了什麼角色。
+
+| 動作 | 輸入 | 輸出 |
+|---|---|---|
+| `members.list` | `{ projectId }` | `{ you, owner, members: [{ userId, username, displayName, role }], agents: [{ agentId, name, owner, role, effectiveRole }] }`。成員都看得到 |
+| `members.add` | `{ projectId, username, role }` | 同 `members.list`。只有擁有者；帳號名稱要完全相同，不存在和停用的帳號回同一個 `not_allowed` |
+| `members.set_role`、`members.remove` | `{ projectId, userId, role? }` | 同 `members.list`。下一個請求生效，包括這個人的 Agent |
+| `members.leave` | `{ projectId }` | `{}`。擁有者不能離開，要先移交 |
+| `members.transfer` | `{ projectId, userId }` | `{}`。對方要已經是成員；原擁有者改成「開發」 |
+| `members.remove_agent` | `{ projectId, agentId }` | 同 `members.list`。擁有者把任何人的 Agent 移出自己的專案 |
+| `members.candidates` | `{}` | `{ people: [{ userId, username, displayName }] }`：只列和你共用過專案的人，不列全站帳號 |
+| `projects.rename`、`projects.set_icon` | `{ projectId, name }`、`{ projectId, icon }` | 專案資料。擁有者，或建立這份草稿的 Agent |
+| `projects.retire_draft` | `{ projectId }` | 專案資料。草稿的擁有者或建立它的 Agent |
+| `tree.set_agent_hidden` | `{ projectId, basis, nodeId, hidden }` | `{}`。至少「使用」；隱藏的節點和底下的內容 Agent 都讀不到 |
+| `agents.list` | `{}` | `{ mcpUrl, agents: [{ id, name, canCreateProjects, createdAt, grants, tokens }] }`，只有自己的 Agent |
+| `agents.create`、`agents.update` | `{ name, canCreateProjects }`（`update` 多 `agentId`） | `{ id }`、`{}` |
+| `agents.revoke` | `{ agentId }` | `{}`。所有 token 失效、授權全部移除 |
+| `agents.set_grant` | `{ agentId, projectId, role \| null }` | `{}`。角色不能高於你自己在那個專案的角色；`null` 取消 |
+| `agents.issue_token` | `{ agentId, name, projects: 'all' \| ProjectId[], expiresAt }` | `{ tokenId, token, mcpUrl }`，`token` 只回這一次，資料庫只存雜湊 |
+| `agents.revoke_token` | `{ tokenId }` | `{}`，下一個請求就回 401 |
+
+`mcpUrl` 是 `AINA_ORIGIN` 的第一個網址加 `/mcp`。Token 列表的「最近使用」記錄來源（`MCP` 或 `API`、IP、User-Agent 的第一段），同一個來源十分鐘內只寫一次。
+
 ## 其他常見呼叫
 
 ```ts
