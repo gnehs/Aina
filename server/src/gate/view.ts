@@ -74,21 +74,6 @@ export function createView(db: Db, visibility: Visibility): ViewHandle {
     return node === null || load().visible.has(node)
   }
 
-  const where = <R extends Row>(table: TableDef<R>, filter: Partial<R>) => {
-    const clauses: string[] = []
-    const params: Param[] = []
-    for (const [col, value] of Object.entries(filter) as [string, Cell | undefined][]) {
-      if (value === undefined) continue
-      if (!(table.columns as readonly string[]).includes(col)) throw new Error(`${table.name}: no column "${col}"`)
-      if (value === null) clauses.push(`${col} IS NULL`)
-      else {
-        clauses.push(`${col} = ?`)
-        params.push(value)
-      }
-    }
-    return { sql: clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '', params }
-  }
-
   const view: ReadView = {
     basis() {
       const r = db.get<{ clock: number }>('SELECT clock FROM _aina_meta WHERE id = 1')
@@ -132,7 +117,7 @@ export function createView(db: Db, visibility: Visibility): ViewHandle {
       return row && rowVisible(table, row) ? row : null
     },
     list<R extends Row>(table: TableDef<R>, filter: Partial<R> = {}) {
-      const w = where(table, filter)
+      const w = whereOf(table, filter)
       const rows = db.all<Stamped<R>>(`SELECT * FROM ${table.name}${w.sql} ORDER BY ${table.key.join(', ')}`, w.params)
       return rows.filter((r) => rowVisible(table, r))
     },
@@ -144,8 +129,11 @@ export function createView(db: Db, visibility: Visibility): ViewHandle {
     },
     reachable(id) {
       const all = load().all
+      const seen = new Set<string>()
       let cur = all.get(id)
       while (cur) {
+        if (seen.has(cur.id)) throw new Error(`corrupt tree: parent chain of ${id} loops at ${cur.id}`)
+        seen.add(cur.id)
         if (visibility.hideAgentHidden && cur.agent_hidden === 1) return false
         if (cur.parent_id === null) return true
         cur = all.get(cur.parent_id)
@@ -153,4 +141,20 @@ export function createView(db: Db, visibility: Visibility): ViewHandle {
       return false
     },
   }
+}
+
+/** `WHERE col = ? AND …` for a filter on declared columns; undefined values are skipped. */
+export function whereOf<R extends Row>(table: TableDef<R>, filter: Partial<R>): { sql: string; params: Param[] } {
+  const clauses: string[] = []
+  const params: Param[] = []
+  for (const [col, value] of Object.entries(filter) as [string, Cell | undefined][]) {
+    if (value === undefined) continue
+    if (!(table.columns as readonly string[]).includes(col)) throw new Error(`${table.name}: no column "${col}"`)
+    if (value === null) clauses.push(`${col} IS NULL`)
+    else {
+      clauses.push(`${col} = ?`)
+      params.push(value)
+    }
+  }
+  return { sql: clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '', params }
 }

@@ -4,7 +4,7 @@ import { createWorld } from '../testing/world'
 
 afterEach(cleanupTempDirs)
 
-type Tree = { basis: number; tree: { id: string; title: string }[] }
+type Tree = { basis: number; tree: { id: string; parentId: string | null; title: string }[] }
 type Change = {
   id: string
   action: string
@@ -140,5 +140,71 @@ test('choosing revert on a conflict overwrites it with the state before the undo
     resolutions: [{ table: '_aina_nodes', key: [a], choice: 'revert' }],
   })
   expect(await titles()).toEqual(['第一天'])
+  w.close()
+})
+
+test('undoing a move that would now put a node under its own descendant is a conflict, and the tree stays a tree', async () => {
+  const { w, ann, bob, projectId, read, changes, create } = await setup()
+  const p = await create('P')
+  const x = await create('X', { parentId: p })
+  await w.ok(ann.session, 'tree.move_node', {
+    projectId,
+    basis: (await read()).basis,
+    nodeId: x,
+    parentId: null,
+    afterId: null,
+  })
+  const move = (await changes())[0]
+  await w.ok(bob.session, 'tree.move_node', {
+    projectId,
+    basis: (await read()).basis,
+    nodeId: p,
+    parentId: x,
+    afterId: null,
+  })
+
+  const r = await w.invoke(ann.session, 'history.undo', { projectId, changeId: move?.id })
+  expect(r).toMatchObject({
+    ok: false,
+    error: {
+      code: 'undo_conflict',
+      conflicts: [{ table: '_aina_nodes', key: [x], rule: '不能把節點搬到它自己或它的子孫底下' }],
+    },
+  })
+  const tree = (await read()).tree
+  expect(tree.map((n) => [n.id, n.parentId])).toEqual([
+    [x, null],
+    [p, x],
+  ])
+  expect((await changes()).length).toBeGreaterThan(0)
+  w.close()
+})
+
+test('undoing a create is a conflict while someone else has put a node under it', async () => {
+  const { w, ann, bob, projectId, read, titles, changes, create } = await setup()
+  const a = await create('A')
+  const createA = (await changes())[0]
+  await w.ok(bob.session, 'tree.create_node', {
+    projectId,
+    basis: (await read()).basis,
+    parentId: a,
+    kind: 'doc',
+    title: '阿寶加的',
+  })
+
+  const r = await w.invoke(ann.session, 'history.undo', { projectId, changeId: createA?.id })
+  expect(r).toMatchObject({
+    ok: false,
+    error: { code: 'undo_conflict', conflicts: [{ key: [a], rule: '這個節點底下還有其他節點，不能整個移除' }] },
+  })
+  expect(await titles()).toEqual(['A', '阿寶加的'])
+
+  const forced = await w.invoke(ann.session, 'history.undo', {
+    projectId,
+    changeId: createA?.id,
+    resolutions: [{ table: '_aina_nodes', key: [a], choice: 'revert' }],
+  })
+  expect(forced).toMatchObject({ ok: false, error: { code: 'not_allowed' } })
+  expect(await titles()).toEqual(['A', '阿寶加的'])
   w.close()
 })

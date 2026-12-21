@@ -19,6 +19,9 @@ export const text = {
     lifecycleTransition: (from: string, to: string) =>
       `專案目前是「${lifecycleNames[from as keyof typeof lifecycleNames] ?? from}」，不能改成「${lifecycleNames[to as keyof typeof lifecycleNames] ?? to}」`,
     nodeIntoItself: '不能把節點搬到它自己或它的子孫底下',
+    parentMissing: '要放進去的父節點不存在',
+    nodeHasChildren: '這個節點底下還有其他節點，不能整個移除',
+    treeCorrupt: '樹的結構已損壞（父節點形成循環），請倒回到較早的還原點',
     nodeNotDeleted: '這個節點沒有被刪除，不需要復原',
     parentDeleted: '要放進去的位置已經被刪除',
     afterNotSibling: 'afterId 必須是新父節點底下的節點，或填 null 排第一個',

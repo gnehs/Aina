@@ -1,6 +1,6 @@
 import type { ActorSnapshot, Via } from '../core/actor'
 import type { ChangeRecord, RowChange } from '../core/change'
-import { Abort, type ChangeReceipt, type ConflictRow, notFound } from '../core/errors'
+import { Abort, type BrokenRule, type ChangeReceipt, type ConflictRow, notFound, RuleViolation } from '../core/errors'
 import { asRev, type ChangeId, newId, type Rev, type TaskId } from '../core/ids'
 import { nodesTable } from '../core/nodes'
 import {
@@ -11,6 +11,7 @@ import {
   type KeyOf,
   keyValues,
   type Row,
+  type RuleReader,
   type Stamped,
   sameContent,
   type TableDef,
@@ -18,7 +19,7 @@ import {
 import { text } from '../core/text'
 import { reindexRow } from '../fts/index'
 import { storeOf, type WriteHandle } from '../gate/gate'
-import { createView, type ReadView } from '../gate/view'
+import { createView, type ReadView, whereOf } from '../gate/view'
 import { failpoint } from '../store/failpoint'
 import type { Db } from '../store/sqlite'
 
@@ -81,7 +82,8 @@ const select = (db: Db, t: AnyTable, keyCells: readonly Cell[]) =>
  * Runs one write body in one synchronous SQLite transaction on the project's only connection.
  * In order: run the body (put/del apply immediately), drop rows that ended where they started,
  * check conflicts on everything written or depended on, check every written row belongs to a node
- * this handle may see, advance the clock, update the search index, write the outbox record.
+ * this handle may see, check every changed row against its table's rules, advance the clock, update
+ * the search index, write the outbox record.
  * Applying before checking means rows written as a side effect are checked too; a conflict rolls
  * everything back. After COMMIT the outbox is drained into log.db.
  */
@@ -151,6 +153,17 @@ export function commit<T>(
     },
   }
 
+  const ruleReader: RuleReader = {
+    get(table, key) {
+      const row = select(db, eraseTable(table), keyValues(table, key))
+      return row ? table.parse(content(table, row)) : null
+    },
+    list(table, filter) {
+      const w = whereOf(table, filter)
+      return db.all<Row>(`SELECT * FROM ${table.name}${w.sql}`, w.params).map((r) => table.parse(content(table, r)))
+    },
+  }
+
   let dry: Committed<T> | null = null
   const finish = (value: T): Committed<T> => {
     const rows: RowChange[] = []
@@ -211,6 +224,17 @@ export function commit<T>(
       const allowed = t.before ? startView.reachable(node) : endView.findNode(node) !== null
       if (!allowed) throw new Abort(notFound)
     }
+
+    const broken: BrokenRule[] = []
+    for (const t of touched.values()) {
+      if (!t.written) continue
+      const after = select(db, t.table, t.keyCells)
+      const before = t.before ? content(t.table, t.before) : null
+      const message = t.table.brokenRule(before, after ? content(t.table, after) : null, ruleReader)
+      if (message !== null) broken.push({ table: t.table.name, key: t.keyCells, message })
+    }
+    const [first] = broken
+    if (first) throw new RuleViolation(first, broken)
 
     db.run('UPDATE _aina_meta SET clock = ? WHERE id = 1', [rev])
     for (const t of touched.values()) {
