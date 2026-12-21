@@ -220,12 +220,13 @@ test('a parent chain that loops in stored data is reported as an error instead o
   const h = writeHandle(w, ann.session, project)
   storeOf(h).db.run('UPDATE _aina_nodes SET parent_id = ? WHERE id = ?', [b, a])
   storeOf(h).db.run('UPDATE _aina_nodes SET parent_id = ? WHERE id = ?', [a, b])
-  const http = await w.http(ann.session, 'history.list_changes', { projectId: project })
+  const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project, role: 'view' }] }))
+  const http = await w.http(agent, 'history.list_changes', { projectId: project })
   expect(http).toEqual({
     status: 500,
     body: JSON.stringify({ ok: false, error: { code: 'internal', message: '伺服器發生錯誤' } }),
   })
-  const mcp = await w.mcp(ann.session)
+  const mcp = await w.mcp(agent)
   expect(await mcp.call('list_changes', { projectId: project })).toEqual({ isError: true, text: http.body })
   await mcp.close()
 })

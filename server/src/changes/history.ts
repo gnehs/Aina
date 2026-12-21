@@ -61,7 +61,9 @@ const parse = <T>(s: string | null): T | null => (s === null ? null : (JSON.pars
 /**
  * The log as this handle may see it, the one way history is read for a response. Rows of nodes the
  * handle cannot reach (agent-hidden subtrees, for agents) are not there at all, so listing, undoing
- * and the conflicts an undo reports are all decided by visible rows only.
+ * and the conflicts an undo reports are all decided by visible rows only. People see every row,
+ * including rows of nodes that no longer exist (an undone create); for an agent such a node's
+ * visibility cannot be checked, so its rows stay out.
  */
 function historyView(h: Handle) {
   const log = storeOf(h).log
@@ -74,7 +76,7 @@ function historyView(h: Handle) {
           `SELECT * FROM change_rows WHERE change_id IN (${changeIds.map(() => '?').join(', ')}) ORDER BY rev, seq`,
           changeIds,
         )
-        .filter((r) => r.node_id === null || reach.reachable(r.node_id))
+        .filter((r) => r.node_id === null || !h.visibility.hideAgentHidden || reach.reachable(r.node_id))
     },
     /** Changes newest first, `limit` of them counted after hidden-only changes are skipped. */
     *changes(groupId: string | undefined): Generator<ChangeRowDb> {
