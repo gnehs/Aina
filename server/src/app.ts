@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { createInvoke } from './actions/invoke'
 import { createServices } from './actions/services'
-import { type Authenticate, createHttpApp } from './adapters/http'
+import { type Authenticate, createHttpApp, type StaticHandler } from './adapters/http'
 import { agentSessionFromToken } from './auth/session'
 import { createGate } from './gate/gate'
 import { loadMigrations, migrate, preMigrationCopier, srcRoot } from './migrations/migrate'
@@ -55,7 +55,13 @@ export function openAina(dataDir: string) {
     services,
     invoke,
     registry,
-    http: (auth: Authenticate = authenticate) => createHttpApp({ registry, invoke, authenticate: auth }),
+    http: (opts: { authenticate?: Authenticate; staticFiles?: StaticHandler[] } = {}) =>
+      createHttpApp({
+        registry,
+        invoke,
+        authenticate: opts.authenticate ?? authenticate,
+        staticFiles: opts.staticFiles ?? [],
+      }),
     close() {
       stores.closeAll()
       ainaFile.close()

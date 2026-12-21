@@ -12,7 +12,7 @@ export function reindexRow(db: Db, table: string, key: string, node: NodeId | nu
 export type FtsHit = {
   readonly table: string
   readonly key: string
-  readonly node: string | null
+  readonly node: NodeId | null
   readonly score: number
 }
 
@@ -20,7 +20,7 @@ export function queryIndex(db: Db, query: string, limit: number): FtsHit[] {
   const match = matchQuery(query)
   if (match === null) return []
   return db
-    .all<{ tbl: string; row_key: string; node_id: string | null; score: number }>(
+    .all<{ tbl: string; row_key: string; node_id: NodeId | null; score: number }>(
       'SELECT tbl, row_key, node_id, bm25(_aina_fts) AS score FROM _aina_fts WHERE _aina_fts MATCH ? ORDER BY score LIMIT ?',
       [match, limit],
     )

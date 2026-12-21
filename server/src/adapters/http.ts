@@ -7,6 +7,8 @@ import type { Registry } from '../registry'
 import { handleMcpRequest } from './mcp'
 import { renderOutcome, statusOf } from './render'
 
+export type StaticHandler = MiddlewareHandler
+
 /** Turns a request into a Session, or null. Bearer tokens now; cookies and OIDC arrive with the auth work. */
 export type Authenticate = (request: Request, surface: 'web' | 'mcp') => Session | null
 
@@ -18,7 +20,8 @@ export function createHttpApp(deps: {
   registry: Registry
   invoke: Invoke
   authenticate: Authenticate
-  staticFiles?: MiddlewareHandler
+  /** The built web app, served after the API routes; the last handler is the SPA fallback. */
+  staticFiles: readonly StaticHandler[]
 }) {
   const app = new Hono()
   const unauthenticated = () =>
@@ -54,6 +57,6 @@ export function createHttpApp(deps: {
   })
 
   app.get('/healthz', (c) => c.text('ok'))
-  if (deps.staticFiles) app.use('/*', deps.staticFiles)
+  for (const h of deps.staticFiles) app.get('/*', h)
   return app
 }

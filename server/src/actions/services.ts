@@ -8,6 +8,7 @@ import { newId, type ProjectId, type RestorePointId } from '../core/ids'
 import { canTransition, type ProjectLifecycle } from '../core/lifecycle'
 import type { TableResolver } from '../core/table'
 import { text } from '../core/text'
+import { searchProjects } from '../fts/search'
 import type { Gate, Handle, WriteHandle } from '../gate/gate'
 import type { Snapshots } from '../snapshots/engine'
 import type { AinaDb } from '../store/aina-db'
@@ -136,6 +137,10 @@ export function createServices(deps: ServiceDeps) {
     },
   }
 
+  const search = {
+    query: (session: Session, query: string, limit: number) => searchProjects(gate.readable(session), query, limit),
+  }
+
   const history = {
     list: (h: Handle, opts: { limit: number; groupId?: string | undefined }) => listChanges(h, opts),
     undo: (h: WriteHandle, meta: WriteMeta, target: UndoTarget, resolutions: readonly UndoResolution[]) =>
@@ -160,7 +165,7 @@ export function createServices(deps: ServiceDeps) {
 
   return {
     project: { lifecycle, history, restorePoints },
-    account: { projects },
+    account: { projects, search },
   }
 }
 
