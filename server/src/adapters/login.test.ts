@@ -40,7 +40,10 @@ test('a login link gives a cookie that calls actions; without it the caller is n
 test('the cookie is Secure when the browser came over HTTPS', async () => {
   const w = createWorld()
   const ann = w.user('小安')
-  const res = await w.aina.http().request(`https://aina.test${linkFor(w, ann.id)}`, { method: 'POST' })
+  const res = await w.aina.http().request(`https://aina.test${linkFor(w, ann.id)}`, {
+    method: 'POST',
+    headers: { origin: 'https://aina.test' },
+  })
   expect(res.headers.get('set-cookie')).toContain('Secure')
   w.close()
 })
@@ -145,7 +148,7 @@ test('a fresh folder makes a setup link; it creates one admin and no second one'
   expect(await form.text()).toContain('name="username"')
 
   const submit = (path: string, fields: Record<string, string>) =>
-    b.app.request(`${site}${path}`, { method: 'POST', body: new URLSearchParams(fields) })
+    b.app.request(`${site}${path}`, { method: 'POST', headers: { origin: site }, body: new URLSearchParams(fields) })
   const bad = await submit(new URL(first).pathname, { username: '小安', displayName: '小安' })
   expect(bad.status).toBe(422)
 

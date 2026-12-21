@@ -101,11 +101,19 @@ export function createHttpApp(deps: {
       if (secret) res.headers.append('set-cookie', `${loginCookie}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`)
       return { error: res }
     }
-    if (request.method !== 'GET' && request.method !== 'HEAD' && !originAllowed(request)) {
-      return { error: failure('bad_origin', text.errors.badOrigin, 403) }
-    }
     return { session }
   }
+
+  /**
+   * A browser sends cookies with a request another site starts, so every request that may change
+   * state must name an allowed Origin. One rule ahead of every route: a new endpoint has it without
+   * asking. Bearer calls are exempt because a browser never attaches a token by itself.
+   */
+  app.use('*', async (c, next) => {
+    const request = c.req.raw
+    if (request.method === 'GET' || request.method === 'HEAD' || request.headers.has('authorization')) return next()
+    return originAllowed(request) ? next() : failure('bad_origin', text.errors.badOrigin, 403)
+  })
 
   app.post('/api/actions/:name', async (c) => {
     const who = identify(c, 'web')
@@ -147,8 +155,6 @@ export function createHttpApp(deps: {
     setLoginCookie(c, secret)
     return c.json({ ok: true }, 200)
   }
-  const refused = (c: Context<Env>) =>
-    originAllowed(c.req.raw) ? null : failure('bad_origin', text.errors.badOrigin, 403)
   const readJson = async (c: Context<Env>): Promise<unknown> => {
     try {
       return await c.req.json()
@@ -175,8 +181,6 @@ export function createHttpApp(deps: {
   })
 
   app.post('/auth/password', async (c) => {
-    const bad = refused(c)
-    if (bad) return bad
     const parsed = passwordLoginBody.safeParse(await readJson(c))
     // A malformed name cannot belong to any account; the answer is the same as a wrong password.
     if (!parsed.success) return deps.auth.methods().password ? invalidCredentials() : passwordOff()
@@ -187,8 +191,6 @@ export function createHttpApp(deps: {
     return invalidCredentials()
   })
   app.post('/auth/passkey/options', async (c) => {
-    const bad = refused(c)
-    if (bad) return bad
     const options = await deps.auth.passkeyLoginOptions(clientOf(c))
     if (options === null) return failure('passkey_unavailable', text.auth.passkeyUnavailable, 404)
     if (options === 'throttled') return throttled(60_000)
@@ -197,8 +199,6 @@ export function createHttpApp(deps: {
   })
 
   app.post('/auth/passkey', async (c) => {
-    const bad = refused(c)
-    if (bad) return bad
     const r = await deps.auth.passkeyLogin(await readJson(c), clientOf(c))
     if (r.ok) return loggedIn(c, r.secret)
     return r.reason === 'unknown_credential'
@@ -259,8 +259,6 @@ export function createHttpApp(deps: {
   })
 
   app.post('/auth/invite/:token/passkey/options', async (c) => {
-    const bad = refused(c)
-    if (bad) return bad
     const token = c.req.param('token')
     const invite = deps.auth.invite(token)
     if (!invite) return failure('not_found', text.auth.linkInvalid, 404)
@@ -280,8 +278,6 @@ export function createHttpApp(deps: {
   })
 
   app.post('/auth/invite/:token/passkey', async (c) => {
-    const bad = refused(c)
-    if (bad) return bad
     const r = await deps.auth.acceptInviteWithPasskey(c.req.param('token'), await readJson(c), clientOf(c))
     if (!r) return failure('passkey_failed', text.auth.passkeyFailed, 400)
     if (!r.ok) return failure('taken', text.auth.usernameTaken, 409)
@@ -306,8 +302,6 @@ export function createHttpApp(deps: {
   })
 
   app.post('/auth/reset/:token/passkey/options', async (c) => {
-    const bad = refused(c)
-    if (bad) return bad
     const options = await deps.auth.resetPasskeyOptions(c.req.param('token'), clientOf(c))
     if (options === null) return failure('not_found', text.auth.linkInvalid, 404)
     if (options === 'throttled') return throttled(60_000)
@@ -315,8 +309,6 @@ export function createHttpApp(deps: {
   })
 
   app.post('/auth/reset/:token/passkey', async (c) => {
-    const bad = refused(c)
-    if (bad) return bad
     const secret = await deps.auth.resetWithPasskey(c.req.param('token'), await readJson(c), clientOf(c))
     return secret ? loggedIn(c, secret) : failure('passkey_failed', text.auth.passkeyFailed, 400)
   })
