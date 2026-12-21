@@ -5,7 +5,8 @@ import { type Authenticate, createHttpApp } from './adapters/http'
 import { agentSessionFromToken } from './auth/session'
 import { createGate } from './gate/gate'
 import { loadMigrations, migrate, preMigrationCopier, srcRoot } from './migrations/migrate'
-import { registry } from './registry'
+import { registry, resolveTable } from './registry'
+import { createSnapshots } from './snapshots/engine'
 import { createAinaDb } from './store/aina-db'
 import { dataPaths } from './store/paths'
 import { createProjectStores } from './store/project-store'
@@ -32,7 +33,11 @@ export function openAina(dataDir: string) {
   })
   stores.drainEvents()
   const gate = createGate({ aina, stores })
-  const services = createServices({ aina, stores, gate })
+  const snapshots = createSnapshots({
+    // A copied data.db is itself the scratch file; it needs no pre-migration copy of its own.
+    upgrade: (db) => migrate(db, migrations.project, () => db.path),
+  })
+  const services = createServices({ aina, stores, gate, snapshots, tables: resolveTable })
   const invoke = createInvoke({ aina, gate, services })
 
   /** Bearer tokens only, this round. Cookie sessions and OIDC plug in here, each ending in auth/session.ts. */

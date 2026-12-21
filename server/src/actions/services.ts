@@ -1,12 +1,15 @@
 import type { WriteMeta } from '../changes/committer'
+import { listChanges, type UndoResolution, type UndoTarget, undo } from '../changes/history'
 import type { AtLeast, ProjectFacts } from '../core/access'
 import { type Actor, type ActorSnapshot, actorKey, principalOf, type Session, type Via } from '../core/actor'
 import type { ChangeRecord } from '../core/change'
 import { fail } from '../core/errors'
-import { newId, type ProjectId } from '../core/ids'
+import { newId, type ProjectId, type RestorePointId } from '../core/ids'
 import { canTransition, type ProjectLifecycle } from '../core/lifecycle'
+import type { TableResolver } from '../core/table'
 import { text } from '../core/text'
-import type { Gate, Handle } from '../gate/gate'
+import type { Gate, Handle, WriteHandle } from '../gate/gate'
+import type { Snapshots } from '../snapshots/engine'
 import type { AinaDb } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
 
@@ -18,7 +21,13 @@ import type { ProjectStores } from '../store/project-store'
 export type ProjectServices = ReturnType<typeof createServices>['project']
 export type AccountServices = ReturnType<typeof createServices>['account']
 
-export type ServiceDeps = { readonly aina: AinaDb; readonly stores: ProjectStores; readonly gate: Gate }
+export type ServiceDeps = {
+  readonly aina: AinaDb
+  readonly stores: ProjectStores
+  readonly gate: Gate
+  readonly snapshots: Snapshots
+  readonly tables: TableResolver
+}
 
 export function snapshotOf(aina: AinaDb, actor: Actor): ActorSnapshot {
   const nameOf = (id: string) => aina.user(principalOf(actor))?.name ?? id
@@ -84,7 +93,7 @@ export function eventRecord(meta: WriteMeta, rev: number, detail: unknown): Chan
 export type ProjectSummary = ProjectFacts & { readonly role: string }
 
 export function createServices(deps: ServiceDeps) {
-  const { aina, stores, gate } = deps
+  const { aina, stores, gate, snapshots, tables } = deps
 
   const lifecycle = {
     transition(h: Handle<'manage', 'owner'>, meta: WriteMeta, to: ProjectLifecycle): ProjectFacts {
@@ -92,6 +101,7 @@ export function createServices(deps: ServiceDeps) {
       if (now.flavor === 'notes') fail.notAllowed(text.rules.notesCannotRetire)
       if (!canTransition(now.flavor, now.lifecycle, to))
         fail.notAllowed(text.rules.lifecycleTransition(now.lifecycle, to))
+      if (to === 'retired') snapshots.create(h, { kind: 'auto', cause: 'before_retire', by: meta.actor })
       aina.setLifecycle(now.id, to, eventRecord(meta, 0, { from: now.lifecycle, to }))
       stores.drainEvents()
       return aina.project(now.id) ?? fail.notFound()
@@ -126,8 +136,30 @@ export function createServices(deps: ServiceDeps) {
     },
   }
 
+  const history = {
+    list: (h: Handle, opts: { limit: number; groupId?: string | undefined }) => listChanges(h, opts),
+    undo: (h: WriteHandle, meta: WriteMeta, target: UndoTarget, resolutions: readonly UndoResolution[]) =>
+      undo(h, meta, tables, target, resolutions),
+  }
+
+  const restorePoints = {
+    create: (h: Handle<'write', AtLeast<'develop'>>, meta: WriteMeta, name: string | null) =>
+      snapshots.create(h, { kind: 'manual', cause: 'manual', name, by: meta.actor }),
+    list: (h: Handle) => snapshots.list(h),
+    treeAt(h: Handle, id: string) {
+      const at = snapshots.readAt(h, id)
+      try {
+        return at.view.nodes().map((n) => ({ id: n.id, parentId: n.parent_id, kind: n.kind, title: n.title }))
+      } finally {
+        at.close()
+      }
+    },
+    rewind: (h: Handle<'manage', 'owner'>, meta: WriteMeta, id: RestorePointId) => snapshots.rewind(h, meta, id),
+    remove: (h: Handle<'manage', 'owner'>, id: string) => snapshots.remove(h, id),
+  }
+
   return {
-    project: { lifecycle },
+    project: { lifecycle, history, restorePoints },
     account: { projects },
   }
 }

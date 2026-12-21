@@ -1,0 +1,144 @@
+import { afterEach, expect, test } from 'bun:test'
+import { cleanupTempDirs } from '../testing/tmp'
+import { createWorld } from '../testing/world'
+
+afterEach(cleanupTempDirs)
+
+type Tree = { basis: number; tree: { id: string; title: string }[] }
+type Change = {
+  id: string
+  action: string
+  groupId: string
+  undoes: string[]
+  reason: string | null
+  reasonIsClaim: boolean
+}
+
+async function setup() {
+  const w = createWorld()
+  const ann = w.user('小安')
+  const bob = w.user('阿寶')
+  const projectId = await w.createProject(ann)
+  w.grant(bob, projectId, 'use', ann)
+  const read = () => w.ok<Tree>(ann.session, 'projects.get', { projectId })
+  const titles = async () => (await read()).tree.map((n) => n.title)
+  const changes = async () =>
+    (await w.ok<{ changes: Change[] }>(ann.session, 'history.list_changes', { projectId })).changes
+  const create = async (title: string, extra: object = {}) =>
+    (
+      await w.ok<{ id: string }>(ann.session, 'tree.create_node', {
+        projectId,
+        basis: (await read()).basis,
+        parentId: null,
+        kind: 'doc',
+        title,
+        ...extra,
+      })
+    ).id
+  return { w, ann, bob, projectId, read, titles, changes, create }
+}
+
+test('undoing one change puts its rows back and is recorded as an undo', async () => {
+  const { w, ann, projectId, read, titles, changes, create } = await setup()
+  const a = await create('第一天')
+  await w.ok(ann.session, 'tree.rename_node', { projectId, basis: (await read()).basis, nodeId: a, title: '抵達京都' })
+  const [rename] = await changes()
+  expect(rename?.action).toBe('tree.rename_node')
+
+  await w.ok(ann.session, 'history.undo', { projectId, changeId: rename?.id })
+  expect(await titles()).toEqual(['第一天'])
+  expect((await changes())[0]).toMatchObject({ action: 'history.undo', undoes: [rename?.id] })
+  w.close()
+})
+
+test('undoing a task group reverts every change in it, and only those', async () => {
+  const { w, ann, projectId, read, titles, changes, create } = await setup()
+  await create('原本就有')
+  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] })
+  const s = w.agentSession(agent)
+  const meta = { reason: '整理行程', task_id: 'trip-1' }
+  const made = await w.ok<{ id: string }>(s, 'tree.create_node', {
+    projectId,
+    basis: (await read()).basis,
+    parentId: null,
+    kind: 'doc',
+    title: '新的一天',
+    ...meta,
+  })
+  await w.ok(s, 'tree.rename_node', { projectId, basis: (await read()).basis, nodeId: made.id, title: '嵐山', ...meta })
+  expect(await titles()).toEqual(['原本就有', '嵐山'])
+  const agentChange = (await changes())[0]
+  expect(agentChange).toMatchObject({ groupId: 'task:trip-1', reason: '整理行程', reasonIsClaim: true })
+
+  await w.ok(ann.session, 'history.undo', { projectId, groupId: 'task:trip-1' })
+  expect(await titles()).toEqual(['原本就有'])
+  w.close()
+})
+
+test('a target changed later is listed as a conflict and not overwritten until the user chooses', async () => {
+  const { w, ann, bob, projectId, read, titles, changes, create } = await setup()
+  const a = await create('第一天')
+  const b = await create('第二天')
+  await w.ok(ann.session, 'tree.rename_node', {
+    projectId,
+    basis: (await read()).basis,
+    nodeId: a,
+    title: '小安改的',
+    task_id: 'pass',
+  })
+  await w.ok(ann.session, 'tree.rename_node', {
+    projectId,
+    basis: (await read()).basis,
+    nodeId: b,
+    title: '小安也改了',
+    task_id: 'pass',
+  })
+  const group = (await changes())[0]?.groupId
+  expect(group).toBe('task:pass')
+  await w.ok(bob.session, 'tree.rename_node', {
+    projectId,
+    basis: (await read()).basis,
+    nodeId: a,
+    title: '阿寶後來改的',
+  })
+
+  const first = await w.invoke(ann.session, 'history.undo', { projectId, groupId: group })
+  expect(first).toMatchObject({
+    ok: false,
+    error: {
+      code: 'undo_conflict',
+      conflicts: [
+        { table: '_aina_nodes', key: [a], expected: { title: '小安改的' }, current: { title: '阿寶後來改的' } },
+      ],
+    },
+  })
+  expect(await titles()).toEqual(['阿寶後來改的', '小安也改了'])
+
+  await w.ok(ann.session, 'history.undo', {
+    projectId,
+    groupId: group,
+    resolutions: [{ table: '_aina_nodes', key: [a], choice: 'keep' }],
+  })
+  expect(await titles()).toEqual(['阿寶後來改的', '第二天'])
+  w.close()
+})
+
+test('choosing revert on a conflict overwrites it with the state before the undone change', async () => {
+  const { w, ann, bob, projectId, read, titles, changes, create } = await setup()
+  const a = await create('第一天')
+  await w.ok(ann.session, 'tree.rename_node', { projectId, basis: (await read()).basis, nodeId: a, title: '小安改的' })
+  const target = (await changes())[0]?.id
+  await w.ok(bob.session, 'tree.rename_node', {
+    projectId,
+    basis: (await read()).basis,
+    nodeId: a,
+    title: '阿寶後來改的',
+  })
+  await w.ok(ann.session, 'history.undo', {
+    projectId,
+    changeId: target,
+    resolutions: [{ table: '_aina_nodes', key: [a], choice: 'revert' }],
+  })
+  expect(await titles()).toEqual(['第一天'])
+  w.close()
+})
