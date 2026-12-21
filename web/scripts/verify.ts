@@ -603,9 +603,27 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     )
     const wide = numbers.filter((x) => x.width > x.size * 0.75 * x.text.length)
     assert(wide.length === 0, `digits are half-width: ${wide.map((x) => `${x.text}:${x.width}`).join(', ')}`)
-    const fullWidth = await page.evaluate(() => /[０-９]/.test(document.body.innerText))
+    const fullWidth = await page.evaluate(() => /[０-９]/.test(document.body.textContent ?? ''))
     assert(!fullWidth, 'no full-width digits anywhere on the page')
     await page.waitForTimeout(300)
+    const covered = await page.evaluate(() => {
+      const toasts = [...document.querySelectorAll('.toast')].map((t) => t.getBoundingClientRect())
+      const hits: string[] = []
+      for (const el of document.querySelectorAll('button, a[href], [role="treeitem"], input')) {
+        if (el.closest('.toast, .toast-region') || !el.checkVisibility()) continue
+        const r = el.getBoundingClientRect()
+        if (!r.width || !r.height) continue
+        for (const t of toasts) {
+          if (r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top)
+            hits.push(
+              `${el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 20)}"`,
+            )
+        }
+      }
+      return { toasts: toasts.length, hits: [...new Set(hits)] }
+    })
+    assert(covered.toasts >= 1, `a notification is showing: ${covered.toasts}`)
+    assert(covered.hits.length === 0, `notifications cover controls: ${covered.hits.join(', ')}`)
     await shot(page, run, '16-group-undo')
     await dialog.getByRole('button', { name: '取消' }).click()
     await dialog.waitFor({ state: 'hidden' })

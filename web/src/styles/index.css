@@ -1738,10 +1738,12 @@ textarea {
 /* Toasts */
 
 .toast-region {
+  /* Under the title bar, never over its buttons or the controls lower on the page. */
   position: fixed;
+  top: calc(max(6px, env(safe-area-inset-top)) + 52px);
   right: max(16px, env(safe-area-inset-right));
-  bottom: max(16px, env(safe-area-inset-bottom));
   z-index: 50;
+  pointer-events: none;
   display: grid;
   gap: 8px;
   width: min(380px, calc(100vw - 32px));
@@ -1772,10 +1774,12 @@ textarea {
     opacity 200ms ease,
     translate 240ms var(--ease-out);
 
+  pointer-events: auto;
+
   &[data-starting-style],
   &[data-ending-style] {
     opacity: 0;
-    translate: 0 8px;
+    translate: 0 -8px;
   }
 
   &[data-type="error"] .toast-icon {
