@@ -17,7 +17,16 @@ import {
 import { text } from '../core/text'
 import type { Registry } from '../registry'
 import { handleMcpRequest } from './mcp'
-import { invitePage, linkInvalidPage, loginConfirmPage, resetPage, setupPage } from './pages'
+import {
+  invitePage,
+  linkInvalidPage,
+  loginConfirmPage,
+  pageAssets,
+  pageScript,
+  pageStyle,
+  resetPage,
+  setupPage,
+} from './pages'
 import { renderOutcome, statusOf } from './render'
 
 export type StaticHandler = MiddlewareHandler
@@ -33,6 +42,28 @@ export type HttpConfig = {
 }
 
 const loginCookie = 'aina_login'
+
+/**
+ * On every response. Scripts, styles and requests come only from this origin, so injected markup
+ * cannot run or call out; no other site may frame Aina; a browser never guesses a content type.
+ * The Referer leaves only for this origin, so a link token in a page's address never reaches
+ * another site. `same-origin` rather than `no-referrer`: the latter makes the browser send
+ * `Origin: null` on a page's own form posts, which the Origin check refuses.
+ */
+export const securityHeaders: Readonly<Record<string, string>> = {
+  'content-security-policy': [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "img-src 'self' data: blob:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; '),
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'same-origin',
+}
 
 /** Bun.serve passes the server as env; app.request() in tests passes nothing. */
 type Env = { Bindings: { requestIP?(request: Request): { address: string } | null } }
@@ -105,6 +136,13 @@ export function createHttpApp(deps: {
     return { session }
   }
 
+  app.use('*', async (c, next) => {
+    await next()
+    for (const [name, value] of Object.entries(securityHeaders)) {
+      if (!c.res.headers.has(name)) c.res.headers.set(name, value)
+    }
+  })
+
   /**
    * A browser sends cookies with a request another site starts, so every request that may change
    * state must name an allowed Origin. One rule ahead of every route: a new endpoint has it without
@@ -146,8 +184,10 @@ export function createHttpApp(deps: {
     })
     c.header('cache-control', 'no-store')
   }
+  /** The page that posted held a link token in its address; the app it lands on gets no Referer from it. */
   const startSession = (c: Context<Env>, secret: string) => {
     setLoginCookie(c, secret)
+    c.header('referrer-policy', 'no-referrer')
     return c.redirect('/', 303)
   }
 
@@ -175,6 +215,11 @@ export function createHttpApp(deps: {
   }
   const passwordOff = () => failure('password_login_disabled', text.auth.passwordLoginDisabled, 403)
   const invalidCredentials = () => failure('invalid_credentials', text.auth.invalidCredentials, 401)
+
+  const asset = (body: string, type: string) => () =>
+    new Response(body, { headers: { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-cache' } })
+  app.get(pageAssets.style, asset(pageStyle, 'text/css'))
+  app.get(pageAssets.script, asset(pageScript, 'text/javascript'))
 
   app.get('/auth/methods', (c) => {
     c.header('cache-control', 'no-store')

@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
+import { issueLink } from '../auth/logins'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld } from '../testing/world'
 
@@ -93,5 +94,36 @@ test('a first-admin form posted from another site creates nobody and sets no coo
   expect(res.status).toBe(403)
   expect(res.headers.get('set-cookie')).toBeNull()
   expect(w.aina.aina.userCount()).toBe(0)
+  w.close()
+})
+
+test('every answer carries the security headers, and no page runs or styles anything inline', async () => {
+  const w = createWorld()
+  const ann = w.user('小安')
+  const app = w.aina.http()
+  const setup = new URL(w.aina.setupLink('http://aina.test') ?? 'http://aina.test/auth/setup/x').pathname
+  const login = `/auth/login/${issueLink(w.aina.aina, { purpose: 'login', userId: ann.id })}`
+  for (const path of [setup, login, '/auth/reset/nope', '/auth/invite/nope', '/auth/methods', '/healthz']) {
+    const res = await app.request(`http://aina.test${path}`)
+    const csp = res.headers.get('content-security-policy') ?? ''
+    expect([path, csp]).toEqual([path, expect.stringContaining("frame-ancestors 'none'")])
+    expect(csp).toContain("script-src 'self'")
+    expect(csp).not.toContain('unsafe-inline')
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(res.headers.get('referrer-policy')).toBe('same-origin')
+    const body = await res.text()
+    expect(body).not.toMatch(/<style|<script>|<script(?![^>]*\ssrc=)|\sstyle=|\son[a-z]+=/)
+  }
+  const script = await app.request('http://aina.test/auth/page.js')
+  expect(script.headers.get('content-type')).toContain('text/javascript')
+  const style = await app.request('http://aina.test/auth/page.css')
+  expect(style.headers.get('content-type')).toContain('text/css')
+
+  const redeemed = await app.request(`http://aina.test${login}`, {
+    method: 'POST',
+    headers: { origin: 'http://aina.test' },
+  })
+  expect(redeemed.status).toBe(303)
+  expect(redeemed.headers.get('referrer-policy')).toBe('no-referrer')
   w.close()
 })
