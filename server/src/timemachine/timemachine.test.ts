@@ -117,3 +117,31 @@ test('agents cannot rewind: the action does not exist for them', async () => {
   await mcp.close()
   w.close()
 })
+
+test('a node hidden from agents now stays hidden in restore points made before it was hidden', async () => {
+  const w = createWorld()
+  const ann = w.user('小安')
+  const projectId = await w.createProject(ann)
+  const { basis } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId })
+  const salary = await w.ok<{ id: string }>(ann.session, 'tree.create_node', {
+    projectId,
+    basis,
+    parentId: null,
+    kind: 'doc',
+    title: '薪資表',
+  })
+  const point = await w.ok<{ id: string }>(ann.session, 'timemachine.create_restore_point', { projectId })
+  w.hide(ann, projectId, salary.id)
+  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'view' }] })
+  const then = await w.ok<{ tree: unknown[] }>(w.agentSession(agent), 'timemachine.tree_at', {
+    projectId,
+    pointId: point.id,
+  })
+  expect(then.tree).toEqual([])
+  const owner = await w.ok<{ tree: { title: string }[] }>(ann.session, 'timemachine.tree_at', {
+    projectId,
+    pointId: point.id,
+  })
+  expect(owner.tree.map((n) => n.title)).toEqual(['薪資表'])
+  w.close()
+})

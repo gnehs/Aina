@@ -100,12 +100,16 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date }
     return target
   }
 
-  /** The project as it was at a point, read-only and filtered like any other read. Call close() after. */
+  /**
+   * The project as it was at a point, read-only and filtered like any other read. A node this handle
+   * may not reach now stays hidden in the past too. Call close() after.
+   */
   function readAt(h: Handle, id: string): { view: ReadView; close(): void } {
+    const hiddenNow = createView(storeOf(h).db, h.visibility).unreachable()
     const path = scratchCopy(h, id, `read-${newId.change()}`)
     const db = openDb(path, 'readonly')
     return {
-      view: createView(db, h.visibility).view,
+      view: createView(db, h.visibility, hiddenNow).view,
       close() {
         db.close()
         removeDbFiles(path)

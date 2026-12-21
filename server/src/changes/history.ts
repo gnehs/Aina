@@ -59,23 +59,47 @@ type RowDb = {
 const parse = <T>(s: string | null): T | null => (s === null ? null : (JSON.parse(s) as T))
 
 /**
- * The project's history, newest first. Rows of nodes this handle may not reach (agent-hidden
- * subtrees, for agents) are left out, and so are changes that consisted only of such rows.
+ * The log as this handle may see it, the one way history is read for a response. Rows of nodes the
+ * handle cannot reach (agent-hidden subtrees, for agents) are not there at all, so listing, undoing
+ * and the conflicts an undo reports are all decided by visible rows only.
  */
-export function listChanges(h: Handle, opts: { limit: number; groupId?: string | undefined }): ChangeSummary[] {
+function historyView(h: Handle) {
   const log = storeOf(h).log
   const reach = createView(storeOf(h).db, h.visibility)
-  const changes = opts.groupId
-    ? log.all<ChangeRowDb>('SELECT * FROM changes WHERE group_id = ? ORDER BY rev DESC, at DESC LIMIT ?', [
-        opts.groupId,
-        opts.limit,
-      ])
-    : log.all<ChangeRowDb>('SELECT * FROM changes ORDER BY at DESC, rev DESC LIMIT ?', [opts.limit])
+  return {
+    rows(changeIds: readonly string[]): (RowDb & { rev: number })[] {
+      if (changeIds.length === 0) return []
+      return log
+        .all<RowDb & { rev: number }>(
+          `SELECT * FROM change_rows WHERE change_id IN (${changeIds.map(() => '?').join(', ')}) ORDER BY rev, seq`,
+          changeIds,
+        )
+        .filter((r) => r.node_id === null || reach.reachable(r.node_id))
+    },
+    /** Changes newest first, `limit` of them counted after hidden-only changes are skipped. */
+    *changes(groupId: string | undefined): Generator<ChangeRowDb> {
+      const page = 200
+      for (let offset = 0; ; offset += page) {
+        const batch = groupId
+          ? log.all<ChangeRowDb>(
+              'SELECT * FROM changes WHERE group_id = ? ORDER BY rev DESC, at DESC LIMIT ? OFFSET ?',
+              [groupId, page, offset],
+            )
+          : log.all<ChangeRowDb>('SELECT * FROM changes ORDER BY at DESC, rev DESC LIMIT ? OFFSET ?', [page, offset])
+        yield* batch
+        if (batch.length < page) return
+      }
+    },
+  }
+}
+
+/** The project's history, newest first, as historyView shows it: changes with no visible row are left out. */
+export function listChanges(h: Handle, opts: { limit: number; groupId?: string | undefined }): ChangeSummary[] {
+  const history = historyView(h)
   const out: ChangeSummary[] = []
-  for (const c of changes) {
-    const rows = log
-      .all<RowDb>('SELECT * FROM change_rows WHERE change_id = ? ORDER BY seq', [c.id])
-      .filter((r) => r.node_id === null || reach.reachable(r.node_id))
+  for (const c of history.changes(opts.groupId)) {
+    if (out.length >= opts.limit) break
+    const rows = history.rows([c.id])
     if (c.kind === 'content' && rows.length === 0) continue
     out.push({
       id: c.id,
@@ -153,12 +177,9 @@ export function undo(
       ? log.all<{ id: ChangeId }>("SELECT id FROM changes WHERE id = ? AND kind = 'content'", [target.changeId])
       : log.all<{ id: ChangeId }>("SELECT id FROM changes WHERE group_id = ? AND kind = 'content'", [target.groupId])
   ).map((r) => r.id)
-  if (ids.length === 0) fail.notFound()
-
-  const rows = log.all<RowDb & { rev: number }>(
-    `SELECT * FROM change_rows WHERE change_id IN (${ids.map(() => '?').join(', ')}) ORDER BY rev, seq`,
-    ids,
-  )
+  const rows = historyView(h).rows(ids)
+  if (rows.length === 0) fail.notFound()
+  const undone = ids.filter((id) => rows.some((r) => r.change_id === id))
   const plans = new Map<string, Plan>()
   for (const r of rows) {
     const table = tables(r.tbl)
@@ -179,7 +200,7 @@ export function undo(
   }
 
   try {
-    return commit(h, { ...meta, undoes: ids }, null, (_tx, raw) => {
+    return commit(h, { ...meta, undoes: undone }, null, (_tx, raw) => {
       const conflicts: UndoConflict[] = []
       for (const p of plans.values()) {
         const choice = choiceOf(p)
@@ -194,7 +215,7 @@ export function undo(
         else raw.put(p.table, target)
       }
       if (conflicts.length) throw new Abort({ code: 'undo_conflict', message: text.errors.undoConflict, conflicts })
-      return { undone: ids }
+      return { undone }
     })
   } catch (e) {
     // Putting a row back can break a table rule even when nobody touched that row since (its parent is
