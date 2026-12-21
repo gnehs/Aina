@@ -1,0 +1,260 @@
+import type { ActorSnapshot, Via } from '../core/actor'
+import type { ChangeRecord, RowChange } from '../core/change'
+import { Abort, type ChangeReceipt, type ConflictRow, notFound } from '../core/errors'
+import { asRev, type ChangeId, newId, type Rev, type TaskId } from '../core/ids'
+import { nodesTable } from '../core/nodes'
+import {
+  type AnyTable,
+  type Cell,
+  content,
+  eraseTable,
+  type KeyOf,
+  keyValues,
+  type Row,
+  type Stamped,
+  sameContent,
+  type TableDef,
+} from '../core/table'
+import { text } from '../core/text'
+import { reindexRow } from '../fts/index'
+import { storeOf, type WriteHandle } from '../gate/gate'
+import { createView, type ReadView } from '../gate/view'
+import { failpoint } from '../store/failpoint'
+import type { Db } from '../store/sqlite'
+
+/** Who and why, carried by every write into its log record. Built by invoke from the session and wire meta. */
+export type WriteMeta = {
+  readonly action: string
+  readonly actor: ActorSnapshot
+  readonly actorKey: string
+  readonly via: Via
+  readonly reason: string | null
+  readonly reasonIsClaim: boolean
+  readonly taskId: TaskId | null
+  readonly model: string | null
+  readonly dryRun: boolean
+  readonly undoes?: readonly ChangeId[]
+}
+
+/**
+ * What a write action's `run` receives. Reads see this transaction's own writes. The only writes are
+ * put and del on tracked tables; there is no raw SQL here.
+ */
+export interface WriteTx extends ReadView {
+  /** The clock value this transaction stamps on every row it writes. */
+  readonly rev: Rev
+  /** Inserts or replaces a whole row. A `_rev` on the input is ignored: the committer stamps it. */
+  put<R extends Row>(table: TableDef<R>, row: R | Stamped<R>): void
+  del<R extends Row>(table: TableDef<R>, key: KeyOf<R>): void
+  /**
+   * Registers a row this write relies on without writing it, so a change to it since `basis` rejects
+   * the write. Locators call this (an A1 address depends on the sheet layout); action authors rarely do.
+   */
+  depend<R extends Row>(table: TableDef<R>, key: KeyOf<R>): void
+}
+
+/** Row-type-erased writes for changes/ itself (undo replays rows of any table). Same checks as WriteTx. */
+export type RawWriter = {
+  current(table: AnyTable, keyCells: readonly Cell[]): Row | null
+  put(table: AnyTable, row: Row): void
+  del(table: AnyTable, keyCells: readonly Cell[]): void
+}
+
+export type Committed<T> = { readonly value: T; readonly receipt: ChangeReceipt | null }
+
+type Touched = {
+  readonly table: AnyTable
+  readonly keyCells: Cell[]
+  readonly key: string
+  readonly before: Stamped<Row> | null
+  written: boolean
+}
+
+/** Thrown to roll back a dry run after the receipt is computed. */
+const dryRunRollback = Symbol('dry run')
+
+const whereKey = (t: AnyTable) => t.key.map((k) => `${k} = ?`).join(' AND ')
+const select = (db: Db, t: AnyTable, keyCells: readonly Cell[]) =>
+  db.get<Stamped<Row>>(`SELECT * FROM ${t.name} WHERE ${whereKey(t)}`, keyCells)
+
+/**
+ * Runs one write body in one synchronous SQLite transaction on the project's only connection.
+ * In order: run the body (put/del apply immediately), drop rows that ended where they started,
+ * check conflicts on everything written or depended on, check every written row belongs to a node
+ * this handle may see, advance the clock, update the search index, write the outbox record.
+ * Applying before checking means rows written as a side effect are checked too; a conflict rolls
+ * everything back. After COMMIT the outbox is drained into log.db.
+ */
+export function commit<T>(
+  handle: WriteHandle,
+  meta: WriteMeta,
+  basis: Rev | null,
+  body: (tx: WriteTx, raw: RawWriter) => T,
+): Committed<T> {
+  const store = storeOf(handle)
+  const db = store.db
+  const { clock, floor } = store.clock()
+  const rev = asRev(clock + 1)
+  const startView = createView(db, handle.visibility).view
+  startView.nodes()
+  const live = createView(db, handle.visibility)
+  const touched = new Map<string, Touched>()
+
+  const touch = (table: AnyTable, keyCells: Cell[]): Touched => {
+    const key = JSON.stringify(keyCells)
+    const id = `${table.name}\u0000${key}`
+    let t = touched.get(id)
+    if (!t) {
+      t = { table, keyCells, key, before: select(db, table, keyCells), written: false }
+      touched.set(id, t)
+    }
+    return t
+  }
+
+  const raw: RawWriter = {
+    current: (table, keyCells) => {
+      const row = select(db, table, keyCells)
+      return row ? content(table, row) : null
+    },
+    put(table, input) {
+      const parsed = table.parse(content(table, input))
+      const t = touch(
+        table,
+        table.key.map((k) => parsed[k] ?? null),
+      )
+      if (sameContent(table, select(db, table, t.keyCells), parsed)) return
+      const updates = table.columns.filter((c) => !table.key.includes(c)).map((c) => `${c} = excluded.${c}`)
+      db.run(
+        `INSERT INTO ${table.name} (${table.columns.join(', ')}, _rev) VALUES (${table.columns.map(() => '?').join(', ')}, ?)
+         ON CONFLICT (${table.key.join(', ')}) DO UPDATE SET ${[...updates, '_rev = excluded._rev'].join(', ')}`,
+        [...table.columns.map((c) => parsed[c] ?? null), rev],
+      )
+      t.written = true
+      if (table.name === nodesTable.name) live.invalidate()
+    },
+    del(table, keyCells) {
+      const t = touch(table, [...keyCells])
+      if (!select(db, table, t.keyCells)) return
+      db.run(`DELETE FROM ${table.name} WHERE ${whereKey(table)}`, t.keyCells)
+      t.written = true
+      if (table.name === nodesTable.name) live.invalidate()
+    },
+  }
+
+  const tx: WriteTx = {
+    ...live.view,
+    rev,
+    put: (table, row) => raw.put(eraseTable(table), row),
+    del: (table, key) => raw.del(eraseTable(table), keyValues(table, key)),
+    depend: (table, key) => {
+      touch(eraseTable(table), keyValues(table, key))
+    },
+  }
+
+  let dry: Committed<T> | null = null
+  const finish = (value: T): Committed<T> => {
+    const rows: RowChange[] = []
+    const receiptRows: ChangeReceipt['rows'][number][] = []
+    for (const t of touched.values()) {
+      if (!t.written) continue
+      const after = select(db, t.table, t.keyCells)
+      if (sameContent(t.table, t.before, after)) {
+        if (after && t.before)
+          db.run(`UPDATE ${t.table.name} SET _rev = ? WHERE ${whereKey(t.table)}`, [t.before._rev, ...t.keyCells])
+        t.written = false
+        continue
+      }
+      const holder = after ?? t.before
+      rows.push({
+        table: t.table.name,
+        key: t.key,
+        node: holder ? t.table.nodeOf(holder) : null,
+        before: t.before ? content(t.table, t.before) : null,
+        after: after ? content(t.table, after) : null,
+      })
+      receiptRows.push({
+        table: t.table.name,
+        key: t.keyCells,
+        op: !t.before ? 'insert' : !after ? 'delete' : 'update',
+      })
+    }
+    if (rows.length === 0) return { value, receipt: null }
+
+    if (basis !== null) {
+      const stale: ConflictRow[] = []
+      for (const t of touched.values()) {
+        const effective = Math.max(t.before?._rev ?? 0, floor)
+        if (effective <= basis) continue
+        stale.push({
+          table: t.table.name,
+          key: t.keyCells,
+          node: t.before ? t.table.nodeOf(t.before) : null,
+          rev: effective,
+          current: t.before ? { ...content(t.table, t.before), _rev: t.before._rev } : null,
+        })
+      }
+      if (stale.length) throw new Abort({ code: 'conflict', message: text.errors.conflict, basis, rows: stale })
+    }
+
+    // A row may change only if its node was visible before the write; a new row only if it lands visible.
+    const endView = createView(db, handle.visibility).view
+    for (const t of touched.values()) {
+      if (!t.written) continue
+      const node = t.before
+        ? t.table.nodeOf(t.before)
+        : (() => {
+            const after = select(db, t.table, t.keyCells)
+            return after ? t.table.nodeOf(after) : null
+          })()
+      if (node === null) continue
+      const seen = t.before ? startView.findNode(node) : endView.findNode(node)
+      if (seen === null) throw new Abort(notFound)
+    }
+
+    db.run('UPDATE _aina_meta SET clock = ? WHERE id = 1', [rev])
+    for (const t of touched.values()) {
+      if (!t.written || !t.table.searchOf) continue
+      const after = select(db, t.table, t.keyCells)
+      reindexRow(db, t.table.name, t.key, after ? t.table.nodeOf(after) : null, after ? t.table.searchOf(after) : null)
+    }
+
+    const record: ChangeRecord = {
+      id: newId.change(),
+      kind: 'content',
+      rev,
+      at: new Date().toISOString(),
+      actor: meta.actor,
+      actorKey: meta.actorKey,
+      via: meta.via,
+      action: meta.action,
+      reason: meta.reason,
+      reasonIsClaim: meta.reasonIsClaim,
+      model: meta.model,
+      taskId: meta.taskId,
+      undoes: meta.undoes ?? [],
+      detail: null,
+      rows,
+    }
+    db.run('INSERT INTO _aina_outbox (change_id, rev, body) VALUES (?, ?, ?)', [record.id, rev, JSON.stringify(record)])
+    const receipt: ChangeReceipt = { changeId: record.id, rev, dryRun: meta.dryRun, rows: receiptRows }
+    if (meta.dryRun) {
+      dry = { value, receipt }
+      throw dryRunRollback
+    }
+    failpoint('commit.before_commit')
+    return { value, receipt }
+  }
+
+  let result: Committed<T>
+  try {
+    result = db.tx(() => finish(body(tx, raw)))
+  } catch (e) {
+    if (e === dryRunRollback && dry) return dry
+    throw e
+  }
+  if (result.receipt) {
+    failpoint('commit.after_commit')
+    store.drain()
+  }
+  return result
+}

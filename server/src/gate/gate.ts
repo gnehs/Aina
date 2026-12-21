@@ -1,0 +1,146 @@
+import { atLeast, decide, type GrantRole, type ProjectFacts, type Role, type Visibility } from '../core/access'
+import { principalOf, type Session } from '../core/actor'
+import { type ActionError, notFound, type Outcome } from '../core/errors'
+import type { ProjectId } from '../core/ids'
+import { writable } from '../core/lifecycle'
+import { text } from '../core/text'
+import type { AinaDb } from '../store/aina-db'
+import type { ProjectStore, ProjectStores } from '../store/project-store'
+import { createView, type ReadView } from './view'
+
+/**
+ * read:   content reads.
+ * write:  content writes; refused with read_only while the project is retired.
+ * manage: owner-level control of the project itself (retire, reactivate), allowed in any lifecycle.
+ */
+export type Mode = 'read' | 'write' | 'manage'
+export type Need<M extends Mode = Mode, R extends Role = Role> = { readonly mode: M; readonly role: R }
+
+declare const handleBrand: unique symbol
+
+/**
+ * Proof that decide() allowed this session into this project with at least role R. Only Gate.open
+ * creates one, and handles are per call, so a revoked grant takes effect on the very next call.
+ */
+export type Handle<M extends Mode = Mode, R extends Role = Role> = {
+  readonly [handleBrand]: true
+  readonly session: Session
+  readonly project: ProjectFacts
+  readonly mode: M
+  /** The role actually held; at least R. */
+  readonly role: Role
+  readonly minimum: R
+  readonly visibility: Visibility
+  /** A fresh view over the project's current state. Opens the project's files on first use. */
+  view(): ReadView
+}
+export type WriteHandle<R extends Role = Role> = Handle<'write', R>
+
+const storeOfHandle = new WeakMap<Handle, () => ProjectStore>()
+
+/** The connection behind a handle. Reserved for changes/, snapshots/ and fts/ (layers.ts). */
+export function storeOf(h: Handle): ProjectStore {
+  const get = storeOfHandle.get(h)
+  if (!get) throw new Error('storeOf: not a handle from Gate.open')
+  return get()
+}
+
+export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
+  const { aina, stores } = deps
+
+  function grants(
+    session: Session,
+    project: ProjectId,
+  ): { actorGrant: GrantRole | null; principalGrant: GrantRole | null; active: boolean } {
+    const actor = session.actor
+    const principal = aina.user(principalOf(actor))
+    const principalGrant = aina.grant({ user: principalOf(actor) }, project)
+    switch (actor.kind) {
+      case 'human':
+        return { actorGrant: principalGrant, principalGrant, active: principal !== null && !principal.disabled }
+      case 'agent': {
+        const agent = aina.agent(actor.agentId)
+        const active =
+          principal !== null && !principal.disabled && agent !== null && !agent.revoked && agent.owner === actor.owner
+        return { actorGrant: aina.grant({ agent: actor.agentId }, project), principalGrant, active }
+      }
+      case 'automation':
+        return { actorGrant: null, principalGrant, active: principal !== null && !principal.disabled }
+    }
+  }
+
+  function decideFor(session: Session, project: ProjectFacts) {
+    const g = grants(session, project.id)
+    return decide({
+      actor: session.actor,
+      project,
+      actorGrant: g.actorGrant,
+      principalGrant: g.principalGrant,
+      principalActive: g.active,
+    })
+  }
+
+  function mint<M extends Mode, R extends Role>(
+    session: Session,
+    project: ProjectFacts,
+    need: Need<M, R>,
+    role: Role,
+    visibility: Visibility,
+  ): Handle<M, R> {
+    const store = () => stores.get(project.id)
+    const handle = {
+      session,
+      project,
+      mode: need.mode,
+      role,
+      minimum: need.role,
+      visibility,
+      view: () => createView(store().db, visibility).view,
+    } as Handle<M, R>
+    storeOfHandle.set(handle, store)
+    return handle
+  }
+
+  return {
+    /**
+     * The single door to project data. Unknown project and no access return the same frozen
+     * not_found, and in neither case are the project's files opened.
+     */
+    open<M extends Mode, R extends Role>(session: Session, id: ProjectId, need: Need<M, R>): Outcome<Handle<M, R>> {
+      const project = aina.project(id)
+      if (!project) return { ok: false, error: notFound }
+      const d = decideFor(session, project)
+      if (!d.allow) return { ok: false, error: notFound }
+      if (!atLeast(d.role, need.role)) return { ok: false, error: forbidden(need.role) }
+      if (need.mode === 'write' && !writable(project.lifecycle)) {
+        return { ok: false, error: { code: 'read_only', message: text.errors.readOnly } }
+      }
+      return { ok: true, value: mint(session, project, need, d.role, d.visibility) }
+    },
+
+    /** Every project this session can read, as read handles. Projects it cannot read are never opened. */
+    readable(session: Session): Handle<'read', 'view'>[] {
+      const actor = session.actor
+      const candidates =
+        actor.kind === 'agent'
+          ? aina.projectIdsFor({ agent: actor.agentId })
+          : actor.kind === 'automation'
+            ? [actor.project]
+            : aina.projectIdsFor({ user: actor.userId })
+      const out: Handle<'read', 'view'>[] = []
+      for (const id of candidates) {
+        const project = aina.project(id)
+        if (!project) continue
+        const d = decideFor(session, project)
+        if (d.allow) out.push(mint(session, project, { mode: 'read', role: 'view' }, d.role, d.visibility))
+      }
+      return out
+    },
+  }
+}
+
+export type Gate = ReturnType<typeof createGate>
+
+function forbidden(need: Role): ActionError {
+  return { code: 'forbidden', message: text.errors.forbidden(need), need }
+}

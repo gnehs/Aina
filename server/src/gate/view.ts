@@ -1,0 +1,136 @@
+import type { Visibility } from '../core/access'
+import { fail } from '../core/errors'
+import { asRev, type NodeId, type Rev } from '../core/ids'
+import { type NodeRow, nodesTable } from '../core/nodes'
+import { type Cell, type KeyOf, keyValues, type Row, type Stamped, type TableDef } from '../core/table'
+import type { Db, Param } from '../store/sqlite'
+
+/**
+ * The only way action bodies read project content. Every read is filtered by the handle's visibility:
+ * a node that is deleted, under a deleted node, or (for agents) marked agent_hidden or under one does
+ * not exist here, and neither do the rows that belong to it.
+ */
+export interface ReadView {
+  /** The clock value now. A later write that carries it as `basis` conflicts with anything changed since. */
+  basis(): Rev
+  /** The node, or Abort(not_found). */
+  node(id: NodeId): NodeRow
+  findNode(id: NodeId): NodeRow | null
+  /** A deleted node whose ancestors are all visible (so it can be restored), or Abort(not_found). */
+  trashedNode(id: NodeId): NodeRow
+  /** Every visible node, parents before children, siblings by position. */
+  nodes(): NodeRow[]
+  children(parent: NodeId | null): NodeRow[]
+  /** Ancestors of a visible node, nearest first. */
+  ancestors(id: NodeId): NodeRow[]
+  get<R extends Row>(table: TableDef<R>, key: KeyOf<R>): Stamped<R> | null
+  /** Rows matching every column = value pair in `where`, in key order. */
+  list<R extends Row>(table: TableDef<R>, where?: Partial<R>): Stamped<R>[]
+}
+
+type Tree = { visible: Map<string, NodeRow>; order: NodeRow[]; all: Map<string, NodeRow> }
+
+export function createView(db: Db, visibility: Visibility): { view: ReadView; invalidate(): void } {
+  let tree: Tree | null = null
+
+  const load = (): Tree => {
+    if (tree) return tree
+    const rows = db.all<NodeRow>(`SELECT * FROM ${nodesTable.name} ORDER BY parent_id, pos, id`)
+    const all = new Map(rows.map((r) => [r.id, r]))
+    const kids = new Map<string | null, NodeRow[]>()
+    for (const r of rows) {
+      const list = kids.get(r.parent_id) ?? []
+      list.push(r)
+      kids.set(r.parent_id, list)
+    }
+    const visible = new Map<string, NodeRow>()
+    const order: NodeRow[] = []
+    const walk = (parent: string | null) => {
+      for (const r of kids.get(parent) ?? []) {
+        if (r.deleted_at !== null) continue
+        if (visibility.hideAgentHidden && r.agent_hidden === 1) continue
+        visible.set(r.id, r)
+        order.push(r)
+        walk(r.id)
+      }
+    }
+    walk(null)
+    tree = { visible, order, all }
+    return tree
+  }
+
+  const rowVisible = <R extends Row>(table: TableDef<R>, row: R) => {
+    const node = table.node(row)
+    return node === null || load().visible.has(node)
+  }
+
+  const where = <R extends Row>(table: TableDef<R>, filter: Partial<R>) => {
+    const clauses: string[] = []
+    const params: Param[] = []
+    for (const [col, value] of Object.entries(filter) as [string, Cell | undefined][]) {
+      if (value === undefined) continue
+      if (!(table.columns as readonly string[]).includes(col)) throw new Error(`${table.name}: no column "${col}"`)
+      if (value === null) clauses.push(`${col} IS NULL`)
+      else {
+        clauses.push(`${col} = ?`)
+        params.push(value)
+      }
+    }
+    return { sql: clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '', params }
+  }
+
+  const view: ReadView = {
+    basis() {
+      const r = db.get<{ clock: number }>('SELECT clock FROM _aina_meta WHERE id = 1')
+      return asRev(r?.clock ?? 0)
+    },
+    node(id) {
+      return view.findNode(id) ?? fail.notFound()
+    },
+    findNode(id) {
+      return load().visible.get(id) ?? null
+    },
+    trashedNode(id) {
+      const t = load()
+      const row = t.all.get(id)
+      if (!row || row.deleted_at === null) return fail.notFound()
+      if (visibility.hideAgentHidden && row.agent_hidden === 1) return fail.notFound()
+      if (row.parent_id !== null && !t.visible.has(row.parent_id)) return fail.notFound()
+      return row
+    },
+    nodes() {
+      return [...load().order]
+    },
+    children(parent) {
+      return load().order.filter((r) => r.parent_id === parent)
+    },
+    ancestors(id) {
+      const t = load()
+      const out: NodeRow[] = []
+      let cur = t.visible.get(id)?.parent_id ?? null
+      while (cur !== null) {
+        const row = t.visible.get(cur)
+        if (!row) break
+        out.push(row)
+        cur = row.parent_id
+      }
+      return out
+    },
+    get<R extends Row>(table: TableDef<R>, key: KeyOf<R>) {
+      const cond = table.key.map((k) => `${k} = ?`).join(' AND ')
+      const row = db.get<Stamped<R>>(`SELECT * FROM ${table.name} WHERE ${cond}`, keyValues(table, key))
+      return row && rowVisible(table, row) ? row : null
+    },
+    list<R extends Row>(table: TableDef<R>, filter: Partial<R> = {}) {
+      const w = where(table, filter)
+      const rows = db.all<Stamped<R>>(`SELECT * FROM ${table.name}${w.sql} ORDER BY ${table.key.join(', ')}`, w.params)
+      return rows.filter((r) => rowVisible(table, r))
+    },
+  }
+  return {
+    view,
+    invalidate() {
+      tree = null
+    },
+  }
+}

@@ -1,21 +1,12 @@
--- Aina 底座的資料表。真正的來源是 server/src/migrations/ 底下的 migration，
--- 這份是它們依序串起來的樣子，由 `bun run schema:doc` 產生，schema-doc.test.ts 檢查兩者一致。
+-- Aina 底座的資料表。由 `bun run --cwd server schema:doc` 從 server/src/migrations/ 產生，不要手改。
+-- 每個 .db 檔另有 _aina_migrations（migrate.ts 建立），記錄每套 migration 套到哪裡和檔案雜湊。
 -- 文件、試算表、資料庫、檔案庫的表見 kinds-contract.md。
 
 -- ===================================================================
 -- aina.db：帳號、Agent、token、專案清單、授權。只有 aina 程序打開。
 -- ===================================================================
 
--- 每個 .db 檔都有：每套 migration 套到哪裡、套用時的檔案雜湊。
-CREATE TABLE _aina_migrations (
-  set_name   TEXT NOT NULL,
-  version    INTEGER NOT NULL,
-  name       TEXT NOT NULL,
-  sha256     TEXT NOT NULL,
-  applied_at TEXT NOT NULL,
-  PRIMARY KEY (set_name, version)
-);
-
+-- migrations/aina/0001_init.sql
 CREATE TABLE users (
   id               TEXT PRIMARY KEY,             -- usr_<ulid>
   name             TEXT NOT NULL,
@@ -85,8 +76,7 @@ CREATE TABLE event_outbox (
 -- projects/<id>/data.db：內容。跟著倒回。平台的表以 _aina_ 開頭。
 -- ===================================================================
 
--- _aina_migrations 同上。
-
+-- migrations/project/0001_init.sql
 CREATE TABLE _aina_meta (                        -- 單列
   id         INTEGER PRIMARY KEY CHECK (id = 1),
   project_id TEXT NOT NULL,
@@ -128,8 +118,7 @@ CREATE VIRTUAL TABLE _aina_fts USING fts5(
 -- projects/<id>/log.db：修改紀錄和還原點清單。不跟著倒回，只新增。
 -- ===================================================================
 
--- _aina_migrations 同上。
-
+-- migrations/log/0001_init.sql
 CREATE TABLE changes (
   id              TEXT PRIMARY KEY,              -- 修改編號，搬移時的冪等鍵
   kind            TEXT NOT NULL CHECK (kind IN ('content', 'event')),
@@ -183,6 +172,7 @@ CREATE TABLE restore_journal (                   -- 換檔的 journal，啟動�
   before_point    TEXT NOT NULL,                 -- 倒回前自動建立的還原點，反悔就倒回它
   expected_sha256 TEXT NOT NULL,                 -- 準備好的新 data.db 的雜湊
   new_clock       INTEGER NOT NULL,
+  event           TEXT NOT NULL,                 -- JSON：完成時寫進 changes 的倒回事件
   state           TEXT NOT NULL CHECK (state IN ('prepared', 'done', 'aborted')),
   at              TEXT NOT NULL
 );
