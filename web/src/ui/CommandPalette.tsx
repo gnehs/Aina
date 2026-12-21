@@ -1,11 +1,11 @@
 import { Command, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList } from '@ui-sdk/react/command'
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
-import { FileText, FolderPlus, Plus, Search } from 'lucide-react'
+import { FolderPlus, Plus, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import { isReadOnly, NODE_KINDS, type NodeId, type NodeKind, type ProjectId, type SearchHit } from '../domain'
 import { navigate, useRoute } from '../state/router'
-import { nodeById, useWorkspace, workspace } from '../state/workspace'
+import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
 import { iconOfKind, NodeIcon, ProjectIcon } from './icons'
 import { setPanel, usePanel } from './overlays'
@@ -19,6 +19,7 @@ export default function CommandPalette() {
   const open = usePanel('palette')
   const route = useRoute()
   const projects = useWorkspace((s) => s.projects)
+  const trees = useWorkspace((s) => s.trees)
   const project = route.name === 'home' ? undefined : projects.find((p) => p.id === route.projectId)
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState<SearchState>({ query: '', hits: [] })
@@ -42,6 +43,11 @@ export default function CommandPalette() {
       clearTimeout(timer)
     }
   }, [q])
+
+  useEffect(() => {
+    const wanted = new Set((search.hits ?? []).map((h) => h.projectId as ProjectId))
+    for (const id of wanted) void workspace.ensureTree(id)
+  }, [search.hits])
 
   useEffect(() => {
     if (!open) setQuery('')
@@ -110,7 +116,8 @@ export default function CommandPalette() {
               <CommandGroup className="command-group">
                 <CommandGroupLabel className="command-group-label">{text.palette.nodes}</CommandGroupLabel>
                 {hits.map((h) => {
-                  const known = nodeById(h.nodeId)
+                  const tree = trees[h.projectId]
+                  const known = tree?.status === 'ready' ? tree.nodes.find((n) => n.id === h.nodeId) : undefined
                   return (
                     <CommandItem
                       key={h.nodeId}
@@ -118,13 +125,9 @@ export default function CommandPalette() {
                       label={h.title}
                       className="command-item"
                     >
-                      {known ? (
-                        <span className="command-emoji">
-                          <NodeIcon kind={known.kind} icon={known.icon} />
-                        </span>
-                      ) : (
-                        <FileText className="command-icon" size={16} strokeWidth={1.75} aria-hidden="true" />
-                      )}
+                      <span className="command-emoji">
+                        {known ? <NodeIcon kind={known.kind} icon={known.icon} /> : null}
+                      </span>
                       <span className="command-text">{h.title}</span>
                       <span className="command-hint">{h.projectName}</span>
                     </CommandItem>

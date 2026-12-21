@@ -1540,6 +1540,7 @@ textarea {
 
 .command-emoji {
   width: 20px;
+  min-height: 20px;
   text-align: center;
   font-family: var(--font-emoji);
 }

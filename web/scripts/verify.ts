@@ -666,6 +666,29 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await shot(page, run, '18-node')
   })
 
+  await step('搜尋結果的圖示不用等那個專案的樹先載入', async () => {
+    await openSidebar(page, run)
+    await page.evaluate(() => localStorage.setItem('aina-expanded', '[]'))
+    await (await row(page, '筆記')).click()
+    await closeSidebar(page, run)
+    await page.reload()
+    await page.getByRole('heading', { level: 1 }).first().waitFor()
+    assert((await page.getByRole('treeitem', { name: n.database, exact: true }).count()) === 0, 'tree not loaded')
+    if (run.mobile) {
+      await openSidebar(page, run)
+      await page.getByRole('button', { name: '搜尋與指令' }).click()
+    } else {
+      await page.keyboard.press('ControlOrMeta+K')
+    }
+    const input = page.getByRole('combobox', { name: '搜尋節點、專案或指令' })
+    await input.fill(n.database)
+    const hit = page.getByRole('option', { name: n.database }).first()
+    await hit.waitFor()
+    await hit.locator('.node-glyph[data-kind="database"]').waitFor({ timeout: 5000 })
+    await input.press('Enter')
+    await page.getByRole('heading', { name: n.database, level: 1 }).waitFor()
+  })
+
   await step('圖示沒有半透明', async () => {
     await openSidebar(page, run)
     const bad = await checkIconsOpaque(page)
