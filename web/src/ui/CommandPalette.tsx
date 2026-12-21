@@ -58,6 +58,7 @@ export default function CommandPalette() {
     setPanel('drawer', false)
     const [kind = '', a = '', b = ''] = value.split('|')
     if (kind === 'node') navigate({ name: 'node', projectId: a as ProjectId, nodeId: b as NodeId })
+    else if (kind === 'block') workspace.jumpTo(a as ProjectId, b as NodeId, value.split('|')[3] ?? '')
     else if (kind === 'project') navigate({ name: 'project', projectId: a as ProjectId })
     else if (kind === 'new-project') setPanel('newProject', true)
     else if (kind === 'new-node' && project) {
@@ -81,9 +82,14 @@ export default function CommandPalette() {
         }))
       : []),
   ].filter((c) => matches(c.label))
-  const hits = search.hits ?? []
+  const all = search.hits ?? []
+  const hits = all.filter((h) => !h.match)
+  const passages = all.flatMap((h) => {
+    const blockId = h.match?.key[1]
+    return h.match && typeof blockId === 'string' ? [{ ...h, blockId, snippet: h.match.snippet }] : []
+  })
   const nothing =
-    q.length >= MIN_QUERY && search.hits !== null && !hits.length && !shownProjects.length && !createItems.length
+    q.length >= MIN_QUERY && search.hits !== null && !all.length && !shownProjects.length && !createItems.length
 
   return (
     <Dialog open={open} onOpenChange={(o) => setPanel('palette', o)}>
@@ -133,6 +139,26 @@ export default function CommandPalette() {
                     </CommandItem>
                   )
                 })}
+              </CommandGroup>
+            ) : null}
+            {passages.length ? (
+              <CommandGroup className="command-group">
+                <CommandGroupLabel className="command-group-label">{text.palette.content}</CommandGroupLabel>
+                {passages.map((h) => (
+                  <CommandItem
+                    key={`${h.nodeId}:${h.blockId}`}
+                    value={`block|${h.projectId}|${h.nodeId}|${h.blockId}`}
+                    label={h.snippet}
+                    className="command-item command-passage"
+                  >
+                    <span className="command-text">
+                      <span className="command-snippet">{h.snippet}</span>
+                      <span className="command-hint">
+                        {h.title} · {h.projectName}
+                      </span>
+                    </span>
+                  </CommandItem>
+                ))}
               </CommandGroup>
             ) : null}
             {shownProjects.length ? (

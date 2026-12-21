@@ -8,6 +8,12 @@
     "verify": "vite build && bun scripts/verify.ts && bun scripts/verify-auth.ts && bun scripts/verify-members.ts && bun scripts/verify-sheet.ts"
   },
   "dependencies": {
+    "@blocknote/core": "0.58.0",
+    "@blocknote/mantine": "0.58.0",
+    "@blocknote/react": "0.58.0",
+    "@mantine/core": "9.9.1",
+    "@mantine/hooks": "9.9.1",
+    "@tiptap/pm": "3.35.3",
     "@ui-sdk/core": "0.1.0-beta.26",
     "@ui-sdk/react": "0.1.0-beta.26",
     "@univerjs/core": "1.6.3",

@@ -38,6 +38,8 @@ export type WorkspaceState = {
   readonly renaming: { readonly id: NodeId; readonly where: 'tree' | 'title' } | null
   /** Bumps after every write, so open lists of changes and restore points read again. */
   readonly revision: number
+  /** A block to scroll to once its doc is open, from a search hit. */
+  readonly jump: { readonly nodeId: NodeId; readonly blockId: string } | null
 }
 
 const EXPANDED_KEY = 'aina-expanded'
@@ -60,6 +62,7 @@ let state: WorkspaceState = {
   expanded: readExpanded(),
   renaming: null,
   revision: 0,
+  jump: null,
 }
 const listeners = new Set<() => void>()
 function set(patch: Partial<WorkspaceState> | ((s: WorkspaceState) => Partial<WorkspaceState>)) {
@@ -420,6 +423,20 @@ export const workspace = {
     if (!done) return
     if (returnTo) navigate({ name: 'node', projectId: node.projectId, nodeId: returnTo })
     notify(text.toast.restored(node.title), { type: 'success' })
+  },
+
+  /** A content editor saved on its own (a doc's blocks): lists of changes read again. */
+  contentChanged() {
+    set((s) => ({ revision: s.revision + 1 }))
+  },
+
+  /** Opens a node at one of its blocks. */
+  jumpTo(projectId: ProjectId, nodeId: NodeId, blockId: string) {
+    set({ jump: { nodeId, blockId } })
+    navigate({ name: 'node', projectId, nodeId })
+  },
+  clearJump() {
+    set({ jump: null })
   },
 
   /** Undo runs through the same queue; the caller handles undo_conflict, which needs the person's choices. */

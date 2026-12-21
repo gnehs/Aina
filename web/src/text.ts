@@ -19,7 +19,7 @@ export const text = {
   kindName,
   newNodeName: (kind: NodeKind) => `新${kindName[kind]}`,
   kindEmpty: {
-    doc: { title: '這份文件還是空的', body: '文件編輯器還在做。做好之後，你和 Agent 會在這裡一起寫。' },
+    doc: { title: '這份文件還是空的', body: '在這裡寫，Agent 也能讀和改同一份文件。' },
     sheet: {
       title: '這張試算表還沒有資料',
       body: '試算表編輯器還在做。之後可以在這裡改格子、貼上 Excel，或讓 Agent 幫你填。',
@@ -201,7 +201,13 @@ export const text = {
       sheetCells: (cells: readonly string[], total: number) =>
         total <= cells.length ? `改了 ${cells.join('、')}` : `改了 ${cells.slice(0, 3).join('、')} 等 ${total} 格`,
       sheetOther: '改了試算表的格式或設定',
+      docBlocks: (added: number, changed: number, removed: number) =>
+        `文件：${[added ? `新增 ${added} 段` : '', changed ? `修改 ${changed} 段` : '', removed ? `刪除 ${removed} 段` : ''].filter(Boolean).join('、') || '調整段落順序'}`,
     },
+    /** One block's text before and after, shown under a doc change. */
+    blockBefore: '原本',
+    blockAfter: '改成',
+    blockEmpty: '（空白段落）',
   },
 
   timeMachine: {
@@ -243,9 +249,10 @@ export const text = {
     title: '搜尋與指令',
     input: '搜尋節點、專案或指令',
     empty: '找不到符合的結果。',
-    tooShort: '輸入兩個字以上搜尋節點標題。',
+    tooShort: '輸入兩個字以上搜尋節點標題和文件內容。',
     searching: '搜尋中…',
     nodes: '節點',
+    content: '文件內容',
     projects: '專案',
     create: '建立',
     newProject: '建立專案',
@@ -297,6 +304,86 @@ export const text = {
     readOnly: '這個專案是唯讀的',
     invalid: '這個動作做不到',
     retry: '再試一次',
+  },
+
+  doc: {
+    label: '文件內容',
+    loading: '正在打開文件…',
+    loadFailed: '文件讀取失敗。',
+    retry: '重試',
+    gone: '這份文件已經不在了，或你沒有權限看。',
+    readOnly: '你只能檢視這份文件。',
+    save: {
+      idle: '',
+      editing: '尚未儲存',
+      saving: '儲存中…',
+      saved: '已儲存',
+      offline: '沒存到：連不上伺服器。連線恢復後會自動再存，先別關掉這頁。',
+      failed: (why: string) => `沒存到：${why}`,
+      retry: '再存一次',
+      conflicts: (n: number) => `有 ${n} 段跟別人的修改衝突，還沒存`,
+    },
+    leaveWarning: '還有修改沒存到伺服器，離開會遺失。',
+    conflict: {
+      title: '這一段你和別人同時改了',
+      body: (who: string | null) =>
+        `${who ?? '別人'}在你存檔之前也改了這一段。兩個版本都還在，選一個留下；沒選之前這一段不會存。`,
+      bodyDeletedTheirs: (who: string | null) =>
+        `${who ?? '別人'}刪掉了你正在改的這一段。要保留你的版本，還是跟著刪掉？`,
+      bodyDeletedMine: (who: string | null) =>
+        `你刪掉的這一段，${who ?? '別人'}剛好也改了。要刪掉，還是留下對方的版本？`,
+      mine: '你的版本',
+      theirs: '對方的版本',
+      deleted: '（已刪除）',
+      keepMine: '保留我的',
+      keepTheirs: '改用對方的',
+      jump: '到這一段',
+    },
+    image: {
+      add: '貼上圖片網址',
+      external: '外部圖片',
+      hint: '圖片在別的網站上，這裡不直接載入。點了會在新分頁打開。',
+      unsafe: '這個圖片網址不能打開',
+    },
+    embed: {
+      kind: { sheet: '試算表', database: '資料庫', dashboard: '儀表板', app: '應用程式' } as Record<string, string>,
+      open: '打開',
+      missing: '找不到這個節點，可能已刪除或你看不到',
+      later: '嵌入的內容之後會直接顯示在這裡',
+      untitled: '（沒有名稱）',
+    },
+    /** Wording over BlockNote's zh-TW dictionary, in the words the rest of Aina uses. */
+    editor: {
+      placeholder: '輸入文字，或輸入「/」插入標題、清單、表格…',
+      heading: '標題',
+      list: '清單',
+      groups: { headings: '標題', basic: '基本', media: '媒體', advanced: '進階', other: '其他' },
+      items: {
+        heading: '標題 1',
+        heading_2: '標題 2',
+        heading_3: '標題 3',
+        heading_4: '標題 4',
+        heading_5: '標題 5',
+        heading_6: '標題 6',
+        quote: '引言',
+        numbered_list: '編號清單',
+        bullet_list: '項目清單',
+        check_list: '待辦清單',
+        paragraph: '段落',
+        code_block: '程式碼',
+        table: '表格',
+        image: '圖片（網址）',
+        emoji: '表情符號',
+        divider: '分隔線',
+      } as Record<string, string>,
+    },
+    toolbar: {
+      bold: '粗體',
+      italic: '斜體',
+      strike: '刪除線',
+      code: '行內程式碼',
+      link: '連結',
+    },
   },
 
   time: {

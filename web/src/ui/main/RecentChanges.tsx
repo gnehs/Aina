@@ -27,11 +27,55 @@ const WIDE_GROUP = 5
 /** The most the server returns for one list; a group this long may continue past what is shown. */
 const GROUP_LIMIT = 500
 
-const titleOf = (row: Row) => (row && typeof row.title === 'string' ? row.title : null)
+/** A doc block's Markdown, cut to one short line. */
+const mdOf = (row: Row) => {
+  if (!row || typeof row.md !== 'string') return null
+  const line = row.md.replace(/\s+/g, ' ').trim()
+  return line.length > 60 ? `${line.slice(0, 60)}…` : line
+}
+const titleOf = (row: Row) => (row && typeof row.title === 'string' ? row.title : mdOf(row))
+const isDocChange = (c: Change) => c.rows.some((r) => r.table === '_aina_doc_blocks')
+
+/** Up to three of a doc change's blocks, each with its text before and after. */
+function DocRows({ change }: { change: Change }) {
+  const rows = change.rows.filter((r) => r.table === '_aina_doc_blocks')
+  const shown = rows.filter((r) => mdOf(r.before) !== mdOf(r.after)).slice(0, 3)
+  if (!shown.length) return null
+  return (
+    <ul className="change-blocks">
+      {shown.map((r) => {
+        const before = r.before ? (mdOf(r.before) ?? '') : null
+        const after = r.after ? (mdOf(r.after) ?? '') : null
+        return (
+          <li key={JSON.stringify(r.key)} className="change-block">
+            {before !== null ? (
+              <del>
+                <span className="change-block-label">{text.history.blockBefore}</span>
+                {before || text.history.blockEmpty}
+              </del>
+            ) : null}
+            {after !== null ? (
+              <ins>
+                <span className="change-block-label">{text.history.blockAfter}</span>
+                {after || text.history.blockEmpty}
+              </ins>
+            ) : null}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
 
 /** One line per change, in words a person reads; built from the rows' before and after values. */
 export function describe(c: Change): string {
   const d = text.history.describe
+  if (c.action !== 'history.undo' && isDocChange(c)) {
+    const added = c.rows.filter((r) => !r.before && r.after).length
+    const removed = c.rows.filter((r) => r.before && !r.after).length
+    const changed = c.rows.filter((r) => r.before && r.after && mdOf(r.before) !== mdOf(r.after)).length
+    return d.docBlocks(added, changed, removed)
+  }
   const first = c.rows[0]
   const title = titleOf(first?.after ?? null) ?? titleOf(first?.before ?? null) ?? text.history.untitledRow
   switch (c.action) {
@@ -211,6 +255,7 @@ export function RecentChanges({ project, nodeId }: { project: Project; nodeId?: 
                     <span className="muted">（{absoluteTime(c.at)}）</span>
                   </span>
                   <ChangeReason change={c} />
+                  {isDocChange(c) ? <DocRows change={c} /> : null}
                 </span>
                 {readOnly ? null : undone.has(c.id) ? (
                   <span className="change-undone">{text.history.undone}</span>
