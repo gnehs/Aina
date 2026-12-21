@@ -149,7 +149,7 @@ docker compose up -d --build
 
 Aina 本身不提供 HTTPS。只用 HTTP 連線時，內容、登入連結和登入 cookie 在網路上都是明文，同一個網路上的人看得到。HTTP 下 cookie 也不能標成只走加密連線。所以 HTTP 只適合你信任的區網，或前面有 VPN、Tailscale 這類加密通道。
 
-現在只有一次性連結登入，所以每個新瀏覽器都要在主機上執行 `login-link`。帳號密碼登入已經決定要做但還沒做，目的是讓只有 HTTP 的人也能日常登入。做好之後，HTTP 的明文風險仍然在，因為那是 HTTP 本身的限制。
+passkey 需要 HTTPS（`localhost` 例外），所以用 HTTP 連線時登入頁只提供帳號密碼。密碼在 HTTP 下同樣以明文經過網路，這是 HTTP 本身的限制，不是密碼登入造成的。
 
 對外開放時，請放在有 HTTPS 的反向代理或隧道後面。
 
