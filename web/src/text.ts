@@ -198,6 +198,9 @@ export const text = {
       icon: (title: string) => `換了「${title}」的圖示`,
       undo: (n: number) => `撤銷 ${n} 筆修改`,
       rows: (n: number) => `改了 ${n} 個地方`,
+      sheetCells: (cells: readonly string[], total: number) =>
+        total <= cells.length ? `改了 ${cells.join('、')}` : `改了 ${cells.slice(0, 3).join('、')} 等 ${total} 格`,
+      sheetOther: '改了試算表的格式或設定',
     },
   },
 
@@ -258,6 +261,19 @@ export const text = {
     create: '建立',
     creating: '建立中…',
     nameRequired: '請輸入專案名稱。',
+  },
+
+  sheet: {
+    label: '試算表',
+    loading: '正在載入試算表…',
+    loadFailed: '試算表載入失敗',
+    retry: '重新載入',
+    conflict: '別人剛改過這張試算表',
+    conflictBody:
+      '你改的格子剛被別人改過，或有人插入、刪除了列欄，所以位置對不上。已經換成最新的內容，你剛才的修改沒有套用，請再改一次。',
+    refused: '這個修改沒有存到',
+    refusedBody: (why: string) => `${why}。已經換成伺服器上的內容。`,
+    updated: '試算表有新的修改，已經更新',
   },
 
   toast: {
