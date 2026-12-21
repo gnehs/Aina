@@ -80,7 +80,7 @@ export function recoverPoints(
     if (/^rp_.*\.db(-wal|-shm)?$/.test(f)) rmSync(join(store.paths.snapshots, f), { force: true })
   }
   const live = new Set<string>(liveRows(store).map((r) => r.id))
-  if ([...stored].some((id) => !live.has(id))) sweep(store.points, live)
+  if (storedPointIds(store.points).some((id) => !live.has(id))) sweep(store.points, live)
   store.points.checkpoint()
   return { converted, lost }
 }
