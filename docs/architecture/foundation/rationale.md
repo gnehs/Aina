@@ -13,7 +13,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 **資料結構先行。** 四個核心型別決定其餘的一切。
 
 1. `Session { actor, via }`：有品牌，只有 `auth/` 造得出來。`Actor` 是 `human`、`agent`（帶 `owner`）、`automation`（帶 `authorizedBy`）的窮舉聯集，每種非人類的身分都綁著一個人，那個人的權限就是上限。app 不是一種 Actor：人透過 app 做事時，actor 是那個人，`via` 是 `{ kind: 'app', appId }`。`invoke`、`Gate.open` 都要求 `Session`，沒帶身分的呼叫寫不出來。
-2. `Handle`：唯一拿得到專案連線的東西，只有 `Gate.open` 產生，內部呼叫純函式 `decide()`。`storeOf` 只開放給 `changes/`、`snapshots/`、`fts/`，由分層測試強制。handle 帶著 `Visibility`，`ReadView` 的每次讀取都經過它，kind 拿不到 raw SQL。需要擁有者的能力要求擁有者的 handle，忘了檢查會編譯不過（實際型別見 Implementation reconciliation 第 1 條）。
+2. `Handle`：唯一拿得到專案連線的東西，只有 `Gate.open` 產生，內部呼叫純函式 `decide()`。`storeOf` 只開放給 `changes/`、`snapshots/`、`fts/`，由分層測試強制。handle 帶著 `Visibility`，`ReadView` 的每次讀取都經過它，kind 拿不到 raw SQL。需要擁有者的能力要求擁有者的 handle，忘了檢查會編譯不過（實際型別見 Implementation reconciliation 第 14 條）。
 3. `TableDef` 和受追蹤的資料列：內容只能經由 `tx.put` 和 `tx.del` 改變。每張表宣告一次主鍵、所屬節點和選用的搜尋文字。committer 是唯一蓋版本的地方：擷取前後內容、蓋 `_rev`、檢查衝突、更新全文索引、寫暫存紀錄表，對所有內容種類只有一份程式。
 4. `Rev` 和 `floor`：版本的單位是受追蹤的列。衝突規則只有一條：寫到的列和登記為依賴的列，任何一個的有效版本 `max(_rev, floor)` 大於 `basis` 就整次退回。倒回把 `floor` 設成新的時鐘值，所以手上拿著倒回前版本的人一定被擋下。
 
@@ -23,11 +23,11 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 
 **崩潰與重複。** 每個中斷點都收斂。提交前當機，什麼都沒寫。提交後當機，暫存紀錄還在，重開時 drain。搬到 log.db 後當機，修改編號是主鍵，重搬被忽略。換檔途中當機，journal 記著準備好的新檔雜湊，啟動時比對 `data.db` 的雜湊判斷換檔是否完成。還原點裡沒有殘留的暫存紀錄，因為建立前先 drain，換檔前再清空一次。
 
-**節點種類。** 新增一種節點是一個資料夾，加上共用清單裡的幾行（實際位置見 Implementation reconciliation 第 22 條）。
+**節點種類。** 新增一種節點是一個資料夾，加上共用清單裡的幾行（實際位置見 Implementation reconciliation 第 35 條）。
 
 **生命週期。** 狀態轉換寫成一張表，筆記區沒有任何出路。退休的專案 `Gate.open(..., { mode: 'write' })` 回 `read_only`，讀取和搜尋照常。改狀態寫 aina.db，事件在同一個交易寫進 aina.db 的 `event_outbox`，再搬到專案的 log.db，和內容修改同一套保證。
 
-**時光機。** 還原點藏在介面後面：建立、列出、取出某個時間點的唯讀資料、倒回、刪除。內容依頁切塊去重加 zstd，存在 `snapshots/points.db`（決定 15-8，實作見 Implementation reconciliation 第 51 條），清單和每個影像的雜湊在 log.db。倒回先建一個 `before_rewind` 還原點，反悔就是倒回到那一點。自動還原點由排程建立和清理（第 52 條）。
+**時光機。** 還原點藏在介面後面：建立、列出、取出某個時間點的唯讀資料、倒回、刪除。內容依頁切塊去重加 zstd，存在 `snapshots/points.db`（決定 15-8，實作見 Implementation reconciliation 第 61 條），清單和每個影像的雜湊在 log.db。倒回先建一個 `before_rewind` 還原點，反悔就是倒回到那一點。自動還原點由排程建立和清理（第 62 條）。
 
 **搜尋。** FTS5 在 data.db，和內容同一個交易更新，跟著倒回一起動。中文在 JS 先做雙字切分，查詢走同一個函式。跨專案搜尋只對 `gate.readable(session)` 的 handle 查詢，看不到的專案不會被打開。「不給 Agent 看」的節點由 handle 的可見範圍過濾，連標題都不出現。
 
@@ -66,7 +66,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 ## Tradeoffs accepted
 
 - 我們接受寫入交易必須同步，換來不需要鎖的單一寫入者。代價是大量匯入會卡住事件迴圈，匯入要分批寫入。
-- 我們接受建立還原點在唯一的連線上同步執行，換來快照和最後一次提交完全一致。1 GiB 的專案第一個還原點約停 8 秒，之後每個約 1.5 秒（第 51 條的量測）。
+- 我們接受建立還原點在唯一的連線上同步執行，換來快照和最後一次提交完全一致。1 GiB 的專案第一個還原點約停 8 秒，之後每個約 1.5 秒（第 61 條的量測）。
 - 我們接受「先套用再檢查」，換來連帶寫到的列也受衝突檢查。代價是衝突時要回滾已經做的寫入，成本只有一次 SQLite 回滾。
 - 我們接受 `basis` 是單一個時鐘值，而不是每列各帶一個版本，換來動作的輸入形狀簡單。效果相同：一列在讀取後被改過，它的 `_rev` 一定大於讀取時的時鐘。
 - 我們接受 log.db 比 data.db 晚一點（drain 在提交後），換來寫入路徑只開一個檔案。
@@ -84,82 +84,84 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 
 實作時每次偏離設計都記在這裡，說明為什麼共用契約仍然成立。程式在 `server/src/`，和這份文件不同時以程式為準。
 
+編號接在 Synthesis decision 的 1 到 13 後面，和它們不重複，引用時寫「第 N 條」。新的一條接在目前最大的編號後面，不要另起一組，也不要重用刪掉的編號。
+
 **型別和授權**
 
-1. `Handle<'owner'>` 改成 `Handle<Mode, Role>`。Mode 有 `read`、`write`、`manage` 三種。`write` 遇到退休專案回 `read_only`。`manage` 是擁有者的控制動作（退休、復職、倒回、刪還原點），不管專案狀態都能開，否則退休的專案沒辦法復職。需要擁有者的服務函式參數寫成 `Handle<'manage','owner'>`，宣告的角色太低會編譯不過，和原設計的保證一樣。
-2. Agent 和自動化的角色上限是 `develop`，只有人能當 `owner`。`decide()` 的窮舉測試在 `core/access.test.ts`，2,000 多種組合。admin 旗標完全不參與授權。
-3. `humanOnly` 的動作（倒回、刪除還原點）對非人類回 `not_found`，也不出現在 MCP 工具清單。帳號層級的動作用 `availableTo(actor)` 做同樣的事，例如沒有建立權限的 Agent 看不到 `create_project`。
-4. 讀取動作的 `run` 多一個參數 `ctx: { project, role }`，`projects.get` 要回傳專案資訊。
+14. `Handle<'owner'>` 改成 `Handle<Mode, Role>`。Mode 有 `read`、`write`、`manage` 三種。`write` 遇到退休專案回 `read_only`。`manage` 是擁有者的控制動作（退休、復職、倒回、刪還原點），不管專案狀態都能開，否則退休的專案沒辦法復職。需要擁有者的服務函式參數寫成 `Handle<'manage','owner'>`，宣告的角色太低會編譯不過，和原設計的保證一樣。
+15. Agent 和自動化的角色上限是 `develop`，只有人能當 `owner`。`decide()` 的窮舉測試在 `core/access.test.ts`，2,000 多種組合。admin 旗標完全不參與授權。
+16. `humanOnly` 的動作（倒回、刪除還原點）對非人類回 `not_found`，也不出現在 MCP 工具清單。帳號層級的動作用 `availableTo(actor)` 做同樣的事，例如沒有建立權限的 Agent 看不到 `create_project`。
+17. 讀取動作的 `run` 多一個參數 `ctx: { project, role }`，`projects.get` 要回傳專案資訊。
 
 **寫入和版本**
 
-5. 一次寫入只帶一個 `basis` 數字，不是每列各帶一個。衝突逐列檢查：每個寫到或依賴的列，`max(_rev, floor) > basis` 就退回。不同列互不影響，所以不需要逐列的 basis。
-6. committer 的可見檢查從「改之前節點看得到」改成「改之前節點**碰得到**」：存在，而且 Agent 的情況下它和祖先都沒有 `agent_hidden`，刪除狀態不算。原本的規則會擋掉 `restore_node`，因為被刪的節點在改之前看不到。新增的列仍要求落在看得到的節點上。
-7. 不追蹤讀取。依賴只有動作或定位函式明確呼叫的 `tx.depend`。`move_node` 依賴新父節點和它整條祖先鏈。
-8. `move_node` 同時處理換父節點和同層排序（`afterId`，null 是排第一個），沒有獨立的 reorder 動作。兩個同時會形成循環的搬移，後到的那個在套用時就看到最新狀態，被「不能搬到自己底下」的規則擋下，不需要靠版本衝突。
-9. `AnyTable` 和 `eraseTable()` 把具體列型別抹掉，給 committer 和撤銷用。這樣不需要變異數轉型（variance cast）。
+18. 一次寫入只帶一個 `basis` 數字，不是每列各帶一個。衝突逐列檢查：每個寫到或依賴的列，`max(_rev, floor) > basis` 就退回。不同列互不影響，所以不需要逐列的 basis。
+19. committer 的可見檢查從「改之前節點看得到」改成「改之前節點**碰得到**」：存在，而且 Agent 的情況下它和祖先都沒有 `agent_hidden`，刪除狀態不算。原本的規則會擋掉 `restore_node`，因為被刪的節點在改之前看不到。新增的列仍要求落在看得到的節點上。
+20. 不追蹤讀取。依賴只有動作或定位函式明確呼叫的 `tx.depend`。`move_node` 依賴新父節點和它整條祖先鏈。
+21. `move_node` 同時處理換父節點和同層排序（`afterId`，null 是排第一個），沒有獨立的 reorder 動作。兩個同時會形成循環的搬移，後到的那個在套用時就看到最新狀態，被「不能搬到自己底下」的規則擋下，不需要靠版本衝突。
+22. `AnyTable` 和 `eraseTable()` 把具體列型別抹掉，給 committer 和撤銷用。這樣不需要變異數轉型（variance cast）。
 
 **紀錄和事件**
 
-10. 平台事件（建立、退休、復職）寫在 aina.db 的 `event_outbox`，和狀態變更同一個交易，再搬進專案的 log.db。這些事件的 `rev` 是 0。倒回事件的 `rev` 是倒回後的新時鐘值。
-11. `restore_journal` 多一欄 `event`，存完成時要寫進 `changes` 的倒回事件。啟動對帳時，若判定換檔已完成，事件和 journal 狀態在同一個 log.db 交易裡寫入。
-12. 分組的鍵是身分加 `task_id`（或沒帶），再加時間：每筆和同一組的上一筆相隔在 10 分鐘（沒帶 `task_id`）或 24 小時（帶了）內。組的編號是 `task:<第一筆修改編號>` 或 `auto:<第一筆修改編號>`，不能從 `task_id` 猜，要從 `list_changes` 拿。原本 `task:<task_id>` 會讓兩個 Agent 用同一個字串、或同一個字串隔月再用，都併成一組。「撤銷整組」仍可能比使用者以為的多，網頁要先列出組內的修改再確認。
-13. 撤銷是一個 `platform` 動作，內部用 `commit(handle, meta, 'unchecked', …)`。不比版本，只比值。修改收據放在回傳值的 `change`。
+23. 平台事件（建立、退休、復職）寫在 aina.db 的 `event_outbox`，和狀態變更同一個交易，再搬進專案的 log.db。這些事件的 `rev` 是 0。倒回事件的 `rev` 是倒回後的新時鐘值。
+24. `restore_journal` 多一欄 `event`，存完成時要寫進 `changes` 的倒回事件。啟動對帳時，若判定換檔已完成，事件和 journal 狀態在同一個 log.db 交易裡寫入。
+25. 分組的鍵是身分加 `task_id`（或沒帶），再加時間：每筆和同一組的上一筆相隔在 10 分鐘（沒帶 `task_id`）或 24 小時（帶了）內。組的編號是 `task:<第一筆修改編號>` 或 `auto:<第一筆修改編號>`，不能從 `task_id` 猜，要從 `list_changes` 拿。原本 `task:<task_id>` 會讓兩個 Agent 用同一個字串、或同一個字串隔月再用，都併成一組。「撤銷整組」仍可能比使用者以為的多，網頁要先列出組內的修改再確認。
+26. 撤銷是一個 `platform` 動作，內部用 `commit(handle, meta, 'unchecked', …)`。不比版本，只比值。修改收據放在回傳值的 `change`。
 
 **時光機**
 
-14. 多一個動作 `timemachine.tree_at`，把「取出某個時間點的唯讀資料」開放成讀整棵樹。還原點複製出來的檔先套用目前的 migration，自己不再做升級前複製，因為它本身就是暫存的複本。
-15. 保留規則是純函式 `snapshots/retention.ts` 的 `retentionDrops(points, now, dayOf)`，「一天」怎麼切由呼叫端傳入，預設 UTC。排程見第 52 條，它用伺服器的時區切日。
-16. 退休前自動建一個 `before_retire` 還原點。
+27. 多一個動作 `timemachine.tree_at`，把「取出某個時間點的唯讀資料」開放成讀整棵樹。還原點複製出來的檔先套用目前的 migration，自己不再做升級前複製，因為它本身就是暫存的複本。
+28. 保留規則是純函式 `snapshots/retention.ts` 的 `retentionDrops(points, now, dayOf)`，「一天」怎麼切由呼叫端傳入，預設 UTC。排程見第 62 條，它用伺服器的時區切日。
+29. 退休前自動建一個 `before_retire` 還原點。
 
 **轉接器和 migration**
 
-17. HTTP 是一條泛用路由 `POST /api/actions/<name>`。回應一律是 `{ ok: true, value, change? }` 或 `{ ok: false, error }`。狀態碼：not_found 404、forbidden 403、invalid 422，其他錯誤 409，沒登入 401。沒權限和不存在用的是同一個凍結物件，位元組完全相同。
-18. MCP 用 SDK 的低階 `Server`，自己處理 ListTools 和 CallTool。工具的 JSON Schema 由 `z.toJSONSchema` 產生，參數原封不動交給 `invoke`，所以 MCP 和 HTTP 的錯誤訊息一樣。正式環境是無狀態的 Streamable HTTP，每個請求建一個 server。
-19. wire 輸入用 strict：多送的欄位會被退回。`reason`、`task_id`、`model`、`dry_run` 只在會修改的動作上接受。`dry_run` 只支援 `write` 類動作。
-20. 升級前複製的資料夾命名是 `data/pre-migration/<時間>-<標籤>/<標籤>.db`，同一個標籤保留 3 份。
-21. 強制終止點的程式在 `store/failpoint.ts`，committer、drain、換檔共用。
+30. HTTP 是一條泛用路由 `POST /api/actions/<name>`。回應一律是 `{ ok: true, value, change? }` 或 `{ ok: false, error }`。狀態碼：not_found 404、forbidden 403、invalid 422，其他錯誤 409，沒登入 401。沒權限和不存在用的是同一個凍結物件，位元組完全相同。
+31. MCP 用 SDK 的低階 `Server`，自己處理 ListTools 和 CallTool。工具的 JSON Schema 由 `z.toJSONSchema` 產生，參數原封不動交給 `invoke`，所以 MCP 和 HTTP 的錯誤訊息一樣。正式環境是無狀態的 Streamable HTTP，每個請求建一個 server。
+32. wire 輸入用 strict：多送的欄位會被退回。`reason`、`task_id`、`model`、`dry_run` 只在會修改的動作上接受。`dry_run` 只支援 `write` 類動作。
+33. 升級前複製的資料夾命名是 `data/pre-migration/<時間>-<標籤>/<標籤>.db`，同一個標籤保留 3 份。
+34. 強制終止點的程式在 `store/failpoint.ts`，committer、drain、換檔共用。
 
 **節點種類**
 
-22. 原設計的 `kinds/registry.ts` 拆成兩處。`core/kinds.ts` 的 `nodeKinds` 是樹接受的節點種類，tree 不能 import `kinds/`。`registry.ts` 的 `trackedTables` 是撤銷和 schema 測試用的表清單。沒有做 `defineKind`，因為這一輪沒有任何 kind 實作，留給第一個 kind 的子代理依需要加。doc、sheet、database 已經在 `nodeKinds` 裡，所以 `create_node` 現在就能建這三種節點，只是還沒有內容表。
+35. 原設計的 `kinds/registry.ts` 拆成兩處。`core/kinds.ts` 的 `nodeKinds` 是樹接受的節點種類，tree 不能 import `kinds/`。`registry.ts` 的 `trackedTables` 是撤銷和 schema 測試用的表清單。沒有做 `defineKind`，因為這一輪沒有任何 kind 實作，留給第一個 kind 的子代理依需要加。doc、sheet、database 已經在 `nodeKinds` 裡，所以 `create_node` 現在就能建這三種節點，只是還沒有內容表。
 
 **登入**
 
-23. 人的身分多一個欄位 `loginId`：human Actor 是 `{ kind: 'human', userId, loginId }`，和 agent 帶 `tokenId` 同一個做法。登出、登入裝置清單、登出其他裝置都要知道目前是哪一個登入狀態，放在 Actor 上就不會出現「Agent 帶著登入代碼」這種不合法的組合。`humanSession(aina, login, via)` 收的是登入狀態，不是使用者編號，所以每個 human Session 都對得到 `logins` 的一列。測試的 `w.humanSession()` 也建立真的登入狀態。
-26. 登入儀式和每個請求分開。儀式（現在只有一次性連結，之後是密碼、passkey、OIDC）驗證憑證後呼叫 `auth/logins.ts` 的 `startLogin()` 建立登入狀態並拿到 cookie 代碼；之後每個請求用 `sessionFromLogin()` 查雜湊、檢查到期，最後進 `humanSession()`。新的登入方式只要寫自己的驗證，結尾呼叫 `startLogin()`。
-27. 一次性連結和登入狀態都是 32 bytes 隨機值，資料庫只存 SHA-256。這些值熵夠高，不需要慢雜湊；密碼才需要 argon2id。`login_links.purpose` 沒有 CHECK，之後的重設連結直接加新的值。
-28. 一次性登入連結的 GET 只顯示確認頁，按「登入」送出 POST 才用掉並設定 cookie，和建立管理員、邀請、重設連結同一個做法。原本 GET 直接兌換，會自動預覽網址的聊天軟體可能先把連結用掉；現在連結會傳給別人（重設連結），這個代價不再能接受。
-29. 建立第一個管理員的表單由伺服器產生 HTML（`adapters/pages.ts`），不靠 `web/`，所以還沒建置前端也能完成第一次設定。文字在 `core/text.ts`。
-30. 改變狀態的請求（GET、HEAD 以外）沒帶 `Authorization` 的，一律比對 `Origin`，由 `adapters/http.ts` 開頭的一個中介層統一處理，不再逐個路由記得呼叫（第 75 條）。讀取動作也是 POST，所以也比對。沒帶 `Origin` 或 `null` 視同不符。帶 Bearer 的請求不比對，因為 token 不會被瀏覽器自動帶上，跨站頁面也加不了這個標頭。
-31. `last_used_at` 最多 10 分鐘寫一次，不讓每個讀取都寫 aina.db。裝置清單的「最後使用」因此最多差 10 分鐘。
-32. 來源位址預設取自連線本身（`Bun.serve` 的 `requestIP`）。放在反向代理後面時要用 `AINA_TRUSTED_PROXIES` 宣告，才會讀 `X-Forwarded-For`（第 70 條）。沒宣告卻收到代理標頭時，位址視為「不知道」：裝置清單不顯示，登入次數也不以位址計，啟動後第一次遇到時在紀錄印一次警告。
+36. 人的身分多一個欄位 `loginId`：human Actor 是 `{ kind: 'human', userId, loginId }`，和 agent 帶 `tokenId` 同一個做法。登出、登入裝置清單、登出其他裝置都要知道目前是哪一個登入狀態，放在 Actor 上就不會出現「Agent 帶著登入代碼」這種不合法的組合。`humanSession(aina, login, via)` 收的是登入狀態，不是使用者編號，所以每個 human Session 都對得到 `logins` 的一列。測試的 `w.humanSession()` 也建立真的登入狀態。
+37. 登入儀式和每個請求分開。儀式（現在只有一次性連結，之後是密碼、passkey、OIDC）驗證憑證後呼叫 `auth/logins.ts` 的 `startLogin()` 建立登入狀態並拿到 cookie 代碼；之後每個請求用 `sessionFromLogin()` 查雜湊、檢查到期，最後進 `humanSession()`。新的登入方式只要寫自己的驗證，結尾呼叫 `startLogin()`。
+38. 一次性連結和登入狀態都是 32 bytes 隨機值，資料庫只存 SHA-256。這些值熵夠高，不需要慢雜湊；密碼才需要 argon2id。`login_links.purpose` 沒有 CHECK，之後的重設連結直接加新的值。
+39. 一次性登入連結的 GET 只顯示確認頁，按「登入」送出 POST 才用掉並設定 cookie，和建立管理員、邀請、重設連結同一個做法。原本 GET 直接兌換，會自動預覽網址的聊天軟體可能先把連結用掉；現在連結會傳給別人（重設連結），這個代價不再能接受。
+40. 建立第一個管理員的表單由伺服器產生 HTML（`adapters/pages.ts`），不靠 `web/`，所以還沒建置前端也能完成第一次設定。文字在 `core/text.ts`。
+41. 改變狀態的請求（GET、HEAD 以外）沒帶 `Authorization` 的，一律比對 `Origin`，由 `adapters/http.ts` 開頭的一個中介層統一處理，不再逐個路由記得呼叫（第 89 條）。讀取動作也是 POST，所以也比對。沒帶 `Origin` 或 `null` 視同不符。帶 Bearer 的請求不比對，因為 token 不會被瀏覽器自動帶上，跨站頁面也加不了這個標頭。
+42. `last_used_at` 最多 10 分鐘寫一次，不讓每個讀取都寫 aina.db。裝置清單的「最後使用」因此最多差 10 分鐘。
+43. 來源位址預設取自連線本身（`Bun.serve` 的 `requestIP`）。放在反向代理後面時要用 `AINA_TRUSTED_PROXIES` 宣告，才會讀 `X-Forwarded-For`（第 84 條）。沒宣告卻收到代理標頭時，位址視為「不知道」：裝置清單不顯示，登入次數也不以位址計，啟動後第一次遇到時在紀錄印一次警告。
 
 **伺服器指令和 aina.db**
 
-33. `login-link` 這類指令是另一個程序，伺服器可能正在跑。底座的「單一寫入者」指的是每個專案的 `data.db` 只有一條連線，靠同步交易不用鎖。aina.db 不靠這個假設：伺服器不快取 aina.db 的任何東西，每個請求重新讀；寫入一律走 `Db.tx` 的 `BEGIN IMMEDIATE`；連線開 WAL 和 `busy_timeout = 5000`。所以第二個程序寫 aina.db 時由 SQLite 的檔案鎖排隊，伺服器下一個請求就讀得到。指令只寫一列 `login_links`，交易很短。
-34. 指令不開專案檔，不跑 migration，也不建立 aina.db（`app.ts` 的 `inAinaDb()`）。它在同一個 `BEGIN IMMEDIATE` 交易裡先確認 aina.db 沒有待套用的 migration，再寫入。有待套用的就拒絕，請人先用新版本啟動伺服器。這樣指令不會在伺服器升級途中寫進一個結構不對的資料庫；升級前的複製（`VACUUM INTO`）也是在待套用時才做，所以兩者不會同時發生。
-35. 指令分派在 `server/src/cli.ts`，一張指令表，`package.json` 每個指令一行 script 指向同一個入口。之後的重設連結等指令加在表裡。
-36. 連結的網址用 `AINA_ORIGIN` 的第一個值，沒設定時是 `http://localhost:<PORT>`。從別台電腦連線時要設定 `AINA_ORIGIN`，否則印出的連結打不開，cookie 寫入的 `Origin` 比對則退回「和 Host 相同」。
+44. `login-link` 這類指令是另一個程序，伺服器可能正在跑。底座的「單一寫入者」指的是每個專案的 `data.db` 只有一條連線，靠同步交易不用鎖。aina.db 不靠這個假設：伺服器不快取 aina.db 的任何東西，每個請求重新讀；寫入一律走 `Db.tx` 的 `BEGIN IMMEDIATE`；連線開 WAL 和 `busy_timeout = 5000`。所以第二個程序寫 aina.db 時由 SQLite 的檔案鎖排隊，伺服器下一個請求就讀得到。指令只寫一列 `login_links`，交易很短。
+45. 指令不開專案檔，不跑 migration，也不建立 aina.db（`app.ts` 的 `inAinaDb()`）。它在同一個 `BEGIN IMMEDIATE` 交易裡先確認 aina.db 沒有待套用的 migration，再寫入。有待套用的就拒絕，請人先用新版本啟動伺服器。這樣指令不會在伺服器升級途中寫進一個結構不對的資料庫；升級前的複製（`VACUUM INTO`）也是在待套用時才做，所以兩者不會同時發生。
+46. 指令分派在 `server/src/cli.ts`，一張指令表，`package.json` 每個指令一行 script 指向同一個入口。之後的重設連結等指令加在表裡。
+47. 連結的網址用 `AINA_ORIGIN` 的第一個值，沒設定時是 `http://localhost:<PORT>`。從別台電腦連線時要設定 `AINA_ORIGIN`，否則印出的連結打不開，cookie 寫入的 `Origin` 比對則退回「和 Host 相同」。
 
 **底座審查後的修正**
 
 獨立審查找到一批真的漏洞。下面每一條記根本原因和現在的形狀，目的是讓之後照範例寫的人也不會犯同一類錯。
 
-38. 規則跟著資料表走。原本「樹不能有環」「不能搬進自己子孫」只寫在 `move_node` 裡，撤銷把舊值寫回去時不經過動作，於是做得出環，之後沿父節點鏈走的程式無限迴圈，單執行緒的伺服器整個停住。現在 `defineTable` 有 `rules`，committer 對每一列改變（插入、修改、刪除）檢查，任何寫入路徑都逃不掉。規則讀到的是寫入後、未套可見範圍的整個專案（`RuleReader`），只回傳 `core/text.ts` 的固定訊息。樹宣告三條：父節點存在、不成環、刪除時不能留下子節點。`move_node` 裡的檢查拿掉，由規則負責。這取代 `15-9` 為試算表另做 `undoGuard` 的想法：它就是配置表的一條規則。
-39. 撤銷遇到規則退回時，沒人動過的列變成 `undo_conflict` 的一項並帶 `rule`，呼叫者可以 `keep`。理由是使用者要的是「能撤銷的都撤銷，不能的告訴我」，而不是整次失敗。呼叫者已經明說 `revert` 的列仍然退回 `not_allowed`。撤銷「建立」遇到別人後來加的子節點，因此是衝突，不會再留下找不到的孤兒。
-40. 沿父節點鏈走的程式（`reachable`）記得走過的節點，遇到環丟出錯誤，由 `invoke` 轉成 `internal`。資料壞了是錯誤，不能讓整個行程停住。規則保證新的寫入不會再做出環，這是給舊資料的保險。
-41. 撤銷整組改成逐筆倒著比對（決定 04 第 8 點的值比較，套用到每一步）。原本同一列只取組內最早的修改前和最晚的修改後，別人夾在中間的修改在最後那筆之前，比對看不到，會被默默還原。
-42. 回應只由呼叫者看得到的資料決定。這是一條原則，不是逐個端點補：committer 先檢查寫到和依賴的每一列都碰得到，才做衝突檢查，所以 `conflict` 的內容不會是隱藏的列；撤銷和修改紀錄經過同一個 `historyView`，看不到的列不存在，Agent 撤銷時只撤銷它看得到的列，`list_changes` 的 `limit` 數的是看得到的修改；還原點的檢視把「現在」碰不到的節點也藏起來；搜尋先套可見範圍才取 `limit`。契約測試對每個動作用 Agent 探測隱藏節點的標題。人看得到所有列，包括已經不存在的節點的列（撤銷「建立」之後），所以「撤銷那次撤銷」做得到；Agent 無法確認不存在的節點當時能不能看，這些列對它不存在，它撤銷不了別人撤銷掉的建立。已知剩下的一點：Agent 撤銷一個節點的建立時，若有人在底下加了隱藏的子節點，回應會說「底下還有其他節點」，Agent 因此知道有隱藏的子節點存在（看不到內容）。
-43. 搜尋不回傳分數，排序只用標題和查詢字串本身（標題裡查詢字詞佔的比例）。bm25 的分數用整個索引的統計算，包含已刪除和隱藏的列，分數或依分數的排序都會隨看不到的內容改變。代價是排序比 bm25 粗。FTS 只負責比對，比對到的全部取出再過濾，標題索引的量撐得住；之後索引文件內容時要重新看這裡。
-44. 版本檢查的三個洞。`basis` 比目前時鐘大是不合法的輸入，在 committer 開頭退回 `invalid`。被刪除的列在 `_aina_tombstones` 留下刪除時的版本，列不存在時用它比對，所以試算表刪列後用舊位置寫回不會被當成新的一列接受；列重新出現時刪掉這筆，倒回時整張清空，因為新的 `floor` 已經大於所有舊版本。這張表會隨刪除一直長，目前接受，每個刪除過的主鍵一列。寫入動作一定有 `basis`：`defineAction` 的型別要求寫入 schema 有 `basis: BasisSchema`（`actions/define.test.ts` 用 `@ts-expect-error` 釘住），`invoke` 執行期也要求，`commit` 的第三個參數是 `Rev | 'unchecked'`，`'unchecked'` 只給撤銷用，沒有「沒帶就跳過」這條路。
-45. 兄弟節點可能共用同一個排序位置：復原和撤銷把節點放回原位，原位可能已經有人。放置節點時，和前一個節點同位置的兄弟一起往後挪，插入不再丟例外；`restore_node` 遇到同位置會給新位置。通用撤銷仍可能留下同位置，排序以 `(pos, id)` 決定，下一次插入時修好。
-46. 未預期的例外在 `invoke` 統一記到伺服器紀錄，回應是固定的 `internal`（HTTP 500）。原本 HTTP 回 500，MCP 卻把例外訊息（含檔案路徑）原樣交給 Agent。
-47. `Session` 和 `Handle` 一樣有執行期登記。`mintSession` 移到 `core/actor.ts`，鑄造時放進 WeakSet，`Gate.open`、`gate.readable`、`invoke` 和帳號層級的服務都檢查。分層規則限制只有 `auth/` 能 import `mintSession`，分層測試現在也看得到 `import * as`、預設匯入、`export *`、`require()` 和反引號的 `import()`，從算出來的路徑載入模組本身就算違規。
-48. `aina.db`、`data.db`、`log.db` 的提交改成 `synchronous = FULL` 加 `fullfsync`。WAL 加 `NORMAL` 的提交不 fsync，斷電後兩個檔各自掉最後幾筆，修改和紀錄對不上，時鐘可能重用同一個 rev。量測：M5 Pro、APFS、系統負載 4 到 5，`createWorld` 裡同一節點連續 `rename_node`（每次經過 invoke，一次寫入有三次提交：data.db、log.db、清暫存紀錄），每種跑 3 次。`NORMAL` 約每秒 4,500 到 5,100 筆，`FULL` 約 2,700 到 3,000 筆，`FULL` 加 `fullfsync` 約 450 到 560 筆。最後一種在 macOS 才真的把磁碟快取寫出去，Linux 忽略 `fullfsync`。強制終止點的 SIGKILL 測不到這件事（作業系統留著已交出的寫入），所以 `crash.test.ts` 直接檢查三個檔的設定。
-49. token 的專案限制和「不限」分開存（aina migration 0003 的 `project_scope`）。空的專案清單是一個專案都不能用，原本會變成不限。限定專案的 token 不能建立專案。到期時間不是合法時間時，建立 token 時就拒絕；讀到不合法的到期時間（token、登入、閒置、一次性連結）一律當作已過期，比較統一走 `core/time.ts` 的 `isPast`。
-50. 每個身分有角色上限（`ceilingOf`：人是 owner，Agent 和自動化是 develop）。需要的角色超過上限的專案動作，對這個身分不存在：不在 MCP 工具表，呼叫回 `not_found`。`decide()` 用同一個函式。
-51. 還原點的儲存換成決定 15-8 的依頁切塊去重加 zstd。和 15-8 不同的地方：
+48. 規則跟著資料表走。原本「樹不能有環」「不能搬進自己子孫」只寫在 `move_node` 裡，撤銷把舊值寫回去時不經過動作，於是做得出環，之後沿父節點鏈走的程式無限迴圈，單執行緒的伺服器整個停住。現在 `defineTable` 有 `rules`，committer 對每一列改變（插入、修改、刪除）檢查，任何寫入路徑都逃不掉。規則讀到的是寫入後、未套可見範圍的整個專案（`RuleReader`），只回傳 `core/text.ts` 的固定訊息。樹宣告三條：父節點存在、不成環、刪除時不能留下子節點。`move_node` 裡的檢查拿掉，由規則負責。這取代 `15-9` 為試算表另做 `undoGuard` 的想法：它就是配置表的一條規則。
+49. 撤銷遇到規則退回時，沒人動過的列變成 `undo_conflict` 的一項並帶 `rule`，呼叫者可以 `keep`。理由是使用者要的是「能撤銷的都撤銷，不能的告訴我」，而不是整次失敗。呼叫者已經明說 `revert` 的列仍然退回 `not_allowed`。撤銷「建立」遇到別人後來加的子節點，因此是衝突，不會再留下找不到的孤兒。
+50. 沿父節點鏈走的程式（`reachable`）記得走過的節點，遇到環丟出錯誤，由 `invoke` 轉成 `internal`。資料壞了是錯誤，不能讓整個行程停住。規則保證新的寫入不會再做出環，這是給舊資料的保險。
+51. 撤銷整組改成逐筆倒著比對（決定 04 第 8 點的值比較，套用到每一步）。原本同一列只取組內最早的修改前和最晚的修改後，別人夾在中間的修改在最後那筆之前，比對看不到，會被默默還原。
+52. 回應只由呼叫者看得到的資料決定。這是一條原則，不是逐個端點補：committer 先檢查寫到和依賴的每一列都碰得到，才做衝突檢查，所以 `conflict` 的內容不會是隱藏的列；撤銷和修改紀錄經過同一個 `historyView`，看不到的列不存在，Agent 撤銷時只撤銷它看得到的列，`list_changes` 的 `limit` 數的是看得到的修改；還原點的檢視把「現在」碰不到的節點也藏起來；搜尋先套可見範圍才取 `limit`。契約測試對每個動作用 Agent 探測隱藏節點的標題。人看得到所有列，包括已經不存在的節點的列（撤銷「建立」之後），所以「撤銷那次撤銷」做得到；Agent 無法確認不存在的節點當時能不能看，這些列對它不存在，它撤銷不了別人撤銷掉的建立。已知剩下的一點：Agent 撤銷一個節點的建立時，若有人在底下加了隱藏的子節點，回應會說「底下還有其他節點」，Agent 因此知道有隱藏的子節點存在（看不到內容）。
+53. 搜尋不回傳分數，排序只用標題和查詢字串本身（標題裡查詢字詞佔的比例）。bm25 的分數用整個索引的統計算，包含已刪除和隱藏的列，分數或依分數的排序都會隨看不到的內容改變。代價是排序比 bm25 粗。FTS 只負責比對，比對到的全部取出再過濾，標題索引的量撐得住；之後索引文件內容時要重新看這裡。
+54. 版本檢查的三個洞。`basis` 比目前時鐘大是不合法的輸入，在 committer 開頭退回 `invalid`。被刪除的列在 `_aina_tombstones` 留下刪除時的版本，列不存在時用它比對，所以試算表刪列後用舊位置寫回不會被當成新的一列接受；列重新出現時刪掉這筆，倒回時整張清空，因為新的 `floor` 已經大於所有舊版本。這張表會隨刪除一直長，目前接受，每個刪除過的主鍵一列。寫入動作一定有 `basis`：`defineAction` 的型別要求寫入 schema 有 `basis: BasisSchema`（`actions/define.test.ts` 用 `@ts-expect-error` 釘住），`invoke` 執行期也要求，`commit` 的第三個參數是 `Rev | 'unchecked'`，`'unchecked'` 只給撤銷用，沒有「沒帶就跳過」這條路。
+55. 兄弟節點可能共用同一個排序位置：復原和撤銷把節點放回原位，原位可能已經有人。放置節點時，和前一個節點同位置的兄弟一起往後挪，插入不再丟例外；`restore_node` 遇到同位置會給新位置。通用撤銷仍可能留下同位置，排序以 `(pos, id)` 決定，下一次插入時修好。
+56. 未預期的例外在 `invoke` 統一記到伺服器紀錄，回應是固定的 `internal`（HTTP 500）。原本 HTTP 回 500，MCP 卻把例外訊息（含檔案路徑）原樣交給 Agent。
+57. `Session` 和 `Handle` 一樣有執行期登記。`mintSession` 移到 `core/actor.ts`，鑄造時放進 WeakSet，`Gate.open`、`gate.readable`、`invoke` 和帳號層級的服務都檢查。分層規則限制只有 `auth/` 能 import `mintSession`，分層測試現在也看得到 `import * as`、預設匯入、`export *`、`require()` 和反引號的 `import()`，從算出來的路徑載入模組本身就算違規。
+58. `aina.db`、`data.db`、`log.db` 的提交改成 `synchronous = FULL` 加 `fullfsync`。WAL 加 `NORMAL` 的提交不 fsync，斷電後兩個檔各自掉最後幾筆，修改和紀錄對不上，時鐘可能重用同一個 rev。量測：M5 Pro、APFS、系統負載 4 到 5，`createWorld` 裡同一節點連續 `rename_node`（每次經過 invoke，一次寫入有三次提交：data.db、log.db、清暫存紀錄），每種跑 3 次。`NORMAL` 約每秒 4,500 到 5,100 筆，`FULL` 約 2,700 到 3,000 筆，`FULL` 加 `fullfsync` 約 450 到 560 筆。最後一種在 macOS 才真的把磁碟快取寫出去，Linux 忽略 `fullfsync`。強制終止點的 SIGKILL 測不到這件事（作業系統留著已交出的寫入），所以 `crash.test.ts` 直接檢查三個檔的設定。
+59. token 的專案限制和「不限」分開存（aina migration 0003 的 `project_scope`）。空的專案清單是一個專案都不能用，原本會變成不限。限定專案的 token 不能建立專案。到期時間不是合法時間時，建立 token 時就拒絕；讀到不合法的到期時間（token、登入、閒置、一次性連結）一律當作已過期，比較統一走 `core/time.ts` 的 `isPast`。
+60. 每個身分有角色上限（`ceilingOf`：人是 owner，Agent 和自動化是 develop）。需要的角色超過上限的專案動作，對這個身分不存在：不在 MCP 工具表，呼叫回 `not_found`。`decide()` 用同一個函式。
+61. 還原點的儲存換成決定 15-8 的依頁切塊去重加 zstd。和 15-8 不同的地方：
     - **倒回照舊換檔**，不用 `sqlite3 .restore`（15-8 最後一節「併入時的補充」）。取出的檔案頁首第 18、19 位元組寫成 1（rollback journal），準備和 migration 都用 `openDb(path, 'scratch')`（`journal_mode = DELETE`），所以 `incoming/` 不再留下 `-wal` 和 `-shm`。開啟專案時在對帳之後清空 `incoming/`。
     - **頁面影像不用 `serialize()`**。建立時先 drain、對 data.db 做完整的 `wal_checkpoint(TRUNCATE)`（`Db.checkpoint()` 沒做完就丟例外），再逐批讀 data.db 檔案本身。這段是同步的，沒有別人寫 data.db，所以檔案就是最後一次提交的一致影像。取出也逐批寫。記憶體和資料庫大小無關。
     - **雜湊放在 log.db**。`restore_points.sha256` 原本是快照檔的雜湊，現在是頁面影像的雜湊。取出時邊寫邊算，不符就刪掉檔案、回 `not_allowed`（`text.rules.restorePointDamaged`）。倒回先取出並驗證目標，才建 `before_rewind`，所以壞掉的點被拒絕時什麼都沒改。log.db 的雜湊和 points.db 的內容分開存，points.db 的清單壞掉也會被抓到。
@@ -168,89 +170,89 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
     - 檔案雜湊（`sha256File`）改成每次讀 1 MiB，倒回和啟動對帳不再把整個 data.db 讀進記憶體。
     - **舊格式轉換，不拒絕**。開啟專案時，log.db 列出、points.db 沒有、`snapshots/<id>.db` 還在的點，照原樣切塊存進 points.db。完整複本本身就是資料庫影像，雜湊和 log.db 記的相同，不用改 log.db。雜湊不符或檔案不見的點從清單移除（舊引擎本來就取不出它們），伺服器紀錄寫一行說明。每一步都能重跑，轉到一半當機，下次開啟接著做。選轉換是因為目前只有開發者的資料，轉換的程式碼和建立還原點共用 `ingest`，多出來的只有十幾行。
     量測（M5 Pro、APFS、load average 3.7 到 4.6，`experiments/restore-points/engine-1gb.ts`，每一步各自一個程序，`/usr/bin/time -l` 的 maximum resident set size）：1 GiB 的資料庫（26 萬列，一半隨機十六進位一半重複文字），第一個還原點 8.4 秒、峰值 71 MiB、points.db 323 MiB；改 100 列後的下一個點 1.5 到 1.7 秒、峰值 62 MiB、多 1.3 MiB；取出 1.8 秒、峰值 69 MiB；串流算整個檔的雜湊 0.38 秒、峰值 20 MiB。同一個檔案用 `serialize()` 要 0.23 秒、峰值 1052 MiB。測試裡的小專案（4.6 MiB 的 data.db）連續 30 個改一個節點的還原點，snapshots/ 共 3.0 MiB。
-52. 自動還原點的排程（`snapshots/schedule.ts`）。`main.ts` 啟動時跑一次，之後每 5 分鐘 `tick()`。每個專案：data.db 的時鐘比最新的還原點新，而且最近的 `hourly` 點滿一小時，才建一個 `hourly` 點；接著套用保留規則，刪掉的點立刻回收。判斷用的東西都在 log.db 和 data.db，重啟後照常。時鐘由 `openAina(dir, { now })` 注入，測試不等真的時間。排程是平台自己做事，沒有 Session，所以 `app.ts` 直接把 `stores.get` 交給它，不經過 Gate。一個專案失敗不影響其他專案，錯誤寫進伺服器紀錄。
-53. 密碼、passkey、邀請和重設連結都是登入儀式（第 26 條）：各自驗證，結尾呼叫 `startLogin()`。儀式集中在 `auth/web.ts` 的 `createWebAuth()`，HTTP 轉接器只呼叫它。OIDC 照同樣的方式加一組方法。
-54. 帳號設定和管理動作需要雜湊密碼、驗證 passkey、產生邀請，但 `actions/` 不能 import `auth/`。這些能力用 `actions/services.ts` 的 `CredentialOps` 型別描述，`app.ts` 把 `auth/` 的實作接進去。動作只拿得到這幾個函式，拿不到 aina.db 的憑證欄位。
-55. 密碼登入不論帳號存不存在，都驗證一次 argon2id 雜湊（帳號不存在時用一個固定的誘餌雜湊），回應是同一個 401 `invalid_credentials`，逐位元組相同。停用的帳號也是這個回應。次數限制原本是「失敗後延遲」，在驗證完才記一次，同時送出的幾百個猜測全部被驗證；而且陌生人打錯就能把本人鎖住。現在的設計見第 69 條。
-56. passkey 的 RP ID 是 `AINA_ORIGIN` 中第一個瀏覽器允許 WebAuthn 的網址（HTTPS 或 localhost）的主機名稱，沒有的話 passkey 整個關閉：`/auth/methods` 回 `passkey: false`，所有 passkey 端點回 404，登入頁和設定頁說明原因。挑戰值是 32 bytes 隨機值，資料庫只存雜湊（`passkey_challenges`），5 分鐘到期，用 `DELETE … RETURNING` 取出所以只能用一次。驗證時不要求 user verification，`userVerification: 'preferred'`，因為帳號只有這一個因素時也接受沒有螢幕鎖的安全金鑰。最後一種登入方式不能移除；全站關掉密碼登入時，密碼不算一種登入方式。
-57. 邀請連結和重設連結都只存 SHA-256，只能用一次。邀請 7 天，存在 `invites`；重設連結 24 小時，存在 `login_links`（`purpose = 'reset'`，第 27 條預留的值）。用 passkey 接受邀請時，帳號編號在產生挑戰時就決定並放進挑戰的 payload，因為 passkey 的 user handle 要在建立前給瀏覽器。完成重設時，不論用密碼還是 passkey，原本的密碼、所有 passkey、所有登入和認得的瀏覽器都清掉，只留新設的那一種（第 73 條）。原本 passkey 重設會留下舊 passkey，等於重設沒有收回任何東西。
-58. 停用帳號時同時刪掉這個帳號的所有登入狀態，Agent token 不刪，但每個請求檢查擁有者，擁有者停用期間 token 回 401。重新啟用後 token 恢復，人要重新登入。不能停用自己；取消管理員時至少要留一位啟用中的管理員（同一個交易裡數）。
-59. 管理動作（`admin.*`）是帳號層級的動作，宣告 `adminOnly`，所以 `humanOnly`、不在 MCP 工具表，非管理員呼叫在讀輸入之前就回 `not_found`（第 76 條）。它們只讀寫 aina.db 的帳號、邀請、重設連結和設定。「管理員看不到別人的專案內容」只是介面和動作的邊界，不是安全邊界：管理員可以產生任何帳號的重設連結，用它登入那個帳號。我們能提供的是紀錄，不是阻擋（第 73 條）。全站設定只有 `password_login` 一項，存在 `settings` 表，關掉有前提（第 74 條）；之後「只允許 SSO」開啟時也要把它關掉。
-60. 伺服器產生的頁面（建立管理員、確認登入、邀請、重設、連結無效）的樣式和程式是兩個外部檔（`/auth/page.css`、`/auth/page.js`），由 `adapters/pages.ts` 產生，顏色對照 `web/` 的變數，不依賴前端建置。這樣 CSP 可以是 `script-src 'self'; style-src 'self'`，不需要 nonce（第 77 條）。全站的 `Referrer-Policy` 是 `same-origin`，不是 `no-referrer`：後者會讓同源的 POST 帶 `Origin: null`，被第 30 條的比對擋掉。網址裡帶代碼的頁面本來就只連到同源的資源，`same-origin` 不會把網址送給別站。
+62. 自動還原點的排程（`snapshots/schedule.ts`）。`main.ts` 啟動時跑一次，之後每 5 分鐘 `tick()`。每個專案：data.db 的時鐘比最新的還原點新，而且最近的 `hourly` 點滿一小時，才建一個 `hourly` 點；接著套用保留規則，刪掉的點立刻回收。判斷用的東西都在 log.db 和 data.db，重啟後照常。時鐘由 `openAina(dir, { now })` 注入，測試不等真的時間。排程是平台自己做事，沒有 Session，所以 `app.ts` 直接把 `stores.get` 交給它，不經過 Gate。一個專案失敗不影響其他專案，錯誤寫進伺服器紀錄。
+63. 密碼、passkey、邀請和重設連結都是登入儀式（第 37 條）：各自驗證，結尾呼叫 `startLogin()`。儀式集中在 `auth/web.ts` 的 `createWebAuth()`，HTTP 轉接器只呼叫它。OIDC 照同樣的方式加一組方法。
+64. 帳號設定和管理動作需要雜湊密碼、驗證 passkey、產生邀請，但 `actions/` 不能 import `auth/`。這些能力用 `actions/services.ts` 的 `CredentialOps` 型別描述，`app.ts` 把 `auth/` 的實作接進去。動作只拿得到這幾個函式，拿不到 aina.db 的憑證欄位。
+65. 密碼登入不論帳號存不存在，都驗證一次 argon2id 雜湊（帳號不存在時用一個固定的誘餌雜湊），回應是同一個 401 `invalid_credentials`，逐位元組相同。停用的帳號也是這個回應。次數限制原本是「失敗後延遲」，在驗證完才記一次，同時送出的幾百個猜測全部被驗證；而且陌生人打錯就能把本人鎖住。現在的設計見第 83 條。
+66. passkey 的 RP ID 是 `AINA_ORIGIN` 中第一個瀏覽器允許 WebAuthn 的網址（HTTPS 或 localhost）的主機名稱，沒有的話 passkey 整個關閉：`/auth/methods` 回 `passkey: false`，所有 passkey 端點回 404，登入頁和設定頁說明原因。挑戰值是 32 bytes 隨機值，資料庫只存雜湊（`passkey_challenges`），5 分鐘到期，用 `DELETE … RETURNING` 取出所以只能用一次。驗證時不要求 user verification，`userVerification: 'preferred'`，因為帳號只有這一個因素時也接受沒有螢幕鎖的安全金鑰。最後一種登入方式不能移除；全站關掉密碼登入時，密碼不算一種登入方式。
+67. 邀請連結和重設連結都只存 SHA-256，只能用一次。邀請 7 天，存在 `invites`；重設連結 24 小時，存在 `login_links`（`purpose = 'reset'`，第 38 條預留的值）。用 passkey 接受邀請時，帳號編號在產生挑戰時就決定並放進挑戰的 payload，因為 passkey 的 user handle 要在建立前給瀏覽器。完成重設時，不論用密碼還是 passkey，原本的密碼、所有 passkey、所有登入和認得的瀏覽器都清掉，只留新設的那一種（第 87 條）。原本 passkey 重設會留下舊 passkey，等於重設沒有收回任何東西。
+68. 停用帳號時同時刪掉這個帳號的所有登入狀態，Agent token 不刪，但每個請求檢查擁有者，擁有者停用期間 token 回 401。重新啟用後 token 恢復，人要重新登入。不能停用自己；取消管理員時至少要留一位啟用中的管理員（同一個交易裡數）。
+69. 管理動作（`admin.*`）是帳號層級的動作，宣告 `adminOnly`，所以 `humanOnly`、不在 MCP 工具表，非管理員呼叫在讀輸入之前就回 `not_found`（第 90 條）。它們只讀寫 aina.db 的帳號、邀請、重設連結和設定。「管理員看不到別人的專案內容」只是介面和動作的邊界，不是安全邊界：管理員可以產生任何帳號的重設連結，用它登入那個帳號。我們能提供的是紀錄，不是阻擋（第 87 條）。全站設定只有 `password_login` 一項，存在 `settings` 表，關掉有前提（第 88 條）；之後「只允許 SSO」開啟時也要把它關掉。
+70. 伺服器產生的頁面（建立管理員、確認登入、邀請、重設、連結無效）的樣式和程式是兩個外部檔（`/auth/page.css`、`/auth/page.js`），由 `adapters/pages.ts` 產生，顏色對照 `web/` 的變數，不依賴前端建置。這樣 CSP 可以是 `script-src 'self'; style-src 'self'`，不需要 nonce（第 91 條）。全站的 `Referrer-Policy` 是 `same-origin`，不是 `no-referrer`：後者會讓同源的 POST 帶 `Origin: null`，被第 41 條的比對擋掉。網址裡帶代碼的頁面本來就只連到同源的資源，`same-origin` 不會把網址送給別站。
 
-61. 成員和 Agent 的管理集中在 `actions/sharing.ts` 的 `createSharing()`，動作只是薄薄一層。它們讀寫 aina.db，沒有專案交易，所以不經過 committer；改動和事件用 `aina.withEvent()` 在同一個交易裡寫進 `event_outbox`，再 `drainEvents()` 搬到專案的 log.db。權限的檢查仍然是 `Gate.open`：管理動作要 `manage` 加 `owner`，讀成員名單用平台讀取。
-62. 加成員只用完全相同的帳號名稱，不存在和停用都回同一個 `not_allowed`（`text.rules.noSuchUsername`）。這擋不住有人用它查某個名稱有沒有帳號：加成功就是有。規格要「分享給已經有帳號的人時，直接選名字」，同一個站的人互相知道帳號名稱本來就是設計的一部分，所以不假裝擋得住，只讓它查得慢、查了會被看見：同一個人十分鐘內試錯 10 個名稱後，所有加成員（包括會成功的）都先退回，直到時間過去（記憶體裡，和登入的節流一樣重開就忘）；查到的人會被加進專案，下次打開 Aina 會看到「誰把你加進哪個專案、什麼角色」（`members.notices`，`grants.seen_at` 記看過沒），按「知道了」才消失，也可以自己離開。輸入框的建議只來自 `members.candidates`：和你共用過專案的人。規格寫的「邀請連結」由管理員的邀請（決定 05）負責，分享視窗只加已經有帳號的人。
-63. 移除、降級成員時刪掉 grant，不另外處理 Agent：`decide()` 本來就用主人的角色當 Agent 的上限，所以下一個請求 Agent 也跟著降。擁有者用 `members.remove_agent` 把別人的 Agent 移出（之後的規則見第 72 條）。管理員沒有特權：成員和 Agent 動作都只看呼叫者自己在專案的角色，`agents.list` 只列自己的 Agent。
-64. 一個 Agent 可以有多把 token，每把有名稱、到期、限定專案。規格寫「每個 Agent 一把 token」；多把是為了讓同一個 Agent 在兩台電腦上各用一把，撤銷其中一把不影響另一把。明文只在 `agents.issue_token` 的回應出現一次，`agents.test.ts` 掃整個資料夾的每個檔確認找不到它。
-65. Token 最近使用的來源需要用戶端 IP，但 Hono 拿不到 Bun 的 socket。`main.ts` 在 `fetch` 裡呼叫 `aina.rememberClientIp(request, ip)`，`app.ts` 用和登入相同的 `clientAddress()`（第 70 條）換成用戶端位址，再用 `WeakMap` 以 request 為鍵記住，驗證 token 時讀出。來源不變時十分鐘內只寫一次 `tokens.last_used_*`，避免每個請求都寫 aina.db。
-66. Agent 建立的專案（規格 §3）：要 `can_create_projects`；草稿最多 5 個（第 25 條）；名稱和看得到的專案的雙字重疊達一半時回 `not_allowed` 列出相似專案，Agent 確認後帶 `ignoreSimilar: true` 再建。建立的理由存在 `projects.created_reason`，草稿頁面顯示並標明是 Agent 自稱。擁有者自己改內容、加成員或按「保留」時轉成使用中；30 天自動退休沒做。
-67. `tree.set_agent_hidden` 要「使用」而不是「開發」：會寫內容的人就該能決定 Agent 看不看得到。它是 `humanOnly`，Agent 不能把自己看不到的東西打開。
-68. 前端新畫面都在新檔案：`ui/share/`（分享視窗、節點頁的 Agent 可見開關、修改紀錄的理由）、`ui/agents/`（Agent 頁），既有頁面只各加一個掛載點。瀏覽器情境在 `web/scripts/verify-members.ts`，用 `@modelcontextprotocol/sdk` 的客戶端走真的 HTTP。
-69. 修改紀錄的 `detail` 有型別：`core/change.ts` 的 `ChangeDetail`，每種用 `change` 區分，`detailAudience` 逐種寫誰讀得到。`everyone` 是建立、狀態、改名、圖示、倒回；`people` 是成員和 Agent 的進出、角色、移交。Agent 和自動化讀 `history.list_changes` 時，`people` 的事件整筆不出現，連做這件事的人也不出現，因為 Agent 本來就不能列出專案裡有誰。表的型別是 `{ [K in ChangeDetail['change']]: … }`，新增一種沒寫進去就編譯不過。舊的事件沒有 `change`，`readDetail` 依形狀認出建立、狀態和倒回，認不出的只給人看。內容修改的 `actor` 照舊給 Agent 看：那是這筆內容是誰改的，和成員名單不同。
-70. 規格的「檢視：看不到歷史」以前沒守住：`history.list_changes`、`timemachine.list_restore_points`、`timemachine.tree_at` 要的是「檢視」。現在三個都要「使用」，網頁對檢視的人不顯示最近修改、還原點和時光機（`domain.ts` 的 `canSeeHistory`）。
-71. Agent 刪除看得到的父節點時，底下隱藏的子樹一起進垃圾桶（審查第 4 項）。拒絕會讓 Agent 知道底下有東西，所以照做。數字由 committer 在寫入時算，不在 `tree.delete_node` 裡算：Agent 的 `tx` 看不到隱藏節點，committer 才看得到整棵樹，而且之後任何把節點丟進垃圾桶的寫入都會經過它。結果記在那筆修改的 `detail`（`hidden_along`，只給人看）。
-72. 規格寫「只有專案擁有者能分享」，Agent 是分享的對象，所以預設只有擁有者的 Agent 進得來（審查第 1 項）。專案多一個擁有者的設定 `projects.member_agents`（預設關）：打開時成員可以從 Agent 頁帶自己的 Agent，角色不超過自己。這條規則寫在 `core/access.ts` 的 `agentRole()`，`decide()`、`members.list`、`agents.list` 都用它，所以關掉設定不刪授權、下一個請求就進不來，再打開就回來。擁有者移出成員的 Agent 時記進 `agent_blocks`，主人自己加不回來，要擁有者用 `members.unblock_agent` 解除。移交和這條合在一起：原擁有者變成「開發」的成員，他的 Agent 就照成員的規則，新擁有者沒打開設定時立刻進不來，打開後回來，上限是原擁有者現在的「開發」。以前「移交後原擁有者的 Agent 降為開發」只是這條規則在設定打開時的樣子。升級時，已經有成員帶 Agent 進來的專案把設定打開，讓那些 Agent 留著，分享視窗用「成員帶進來的」標出來；這個功能剛併入，沒有真的資料要保護，擁有者看到後可以關掉。migration 是 `aina/0007_sharing_controls.sql`，第 62 條的 `grants.seen_at` 也在裡面。
+71. 成員和 Agent 的管理集中在 `actions/sharing.ts` 的 `createSharing()`，動作只是薄薄一層。它們讀寫 aina.db，沒有專案交易，所以不經過 committer；改動和事件用 `aina.withEvent()` 在同一個交易裡寫進 `event_outbox`，再 `drainEvents()` 搬到專案的 log.db。權限的檢查仍然是 `Gate.open`：管理動作要 `manage` 加 `owner`，讀成員名單用平台讀取。
+72. 加成員只用完全相同的帳號名稱，不存在和停用都回同一個 `not_allowed`（`text.rules.noSuchUsername`）。這擋不住有人用它查某個名稱有沒有帳號：加成功就是有。規格要「分享給已經有帳號的人時，直接選名字」，同一個站的人互相知道帳號名稱本來就是設計的一部分，所以不假裝擋得住，只讓它查得慢、查了會被看見：同一個人十分鐘內試錯 10 個名稱後，所有加成員（包括會成功的）都先退回，直到時間過去（記憶體裡，和登入的節流一樣重開就忘）；查到的人會被加進專案，下次打開 Aina 會看到「誰把你加進哪個專案、什麼角色」（`members.notices`，`grants.seen_at` 記看過沒），按「知道了」才消失，也可以自己離開。輸入框的建議只來自 `members.candidates`：和你共用過專案的人。規格寫的「邀請連結」由管理員的邀請（決定 05）負責，分享視窗只加已經有帳號的人。
+73. 移除、降級成員時刪掉 grant，不另外處理 Agent：`decide()` 本來就用主人的角色當 Agent 的上限，所以下一個請求 Agent 也跟著降。擁有者用 `members.remove_agent` 把別人的 Agent 移出（之後的規則見第 82 條）。管理員沒有特權：成員和 Agent 動作都只看呼叫者自己在專案的角色，`agents.list` 只列自己的 Agent。
+74. 一個 Agent 可以有多把 token，每把有名稱、到期、限定專案。規格寫「每個 Agent 一把 token」；多把是為了讓同一個 Agent 在兩台電腦上各用一把，撤銷其中一把不影響另一把。明文只在 `agents.issue_token` 的回應出現一次，`agents.test.ts` 掃整個資料夾的每個檔確認找不到它。
+75. Token 最近使用的來源需要用戶端 IP，但 Hono 拿不到 Bun 的 socket。`main.ts` 在 `fetch` 裡呼叫 `aina.rememberClientIp(request, ip)`，`app.ts` 用和登入相同的 `clientAddress()`（第 84 條）換成用戶端位址，再用 `WeakMap` 以 request 為鍵記住，驗證 token 時讀出。來源不變時十分鐘內只寫一次 `tokens.last_used_*`，避免每個請求都寫 aina.db。
+76. Agent 建立的專案（規格 §3）：要 `can_create_projects`；草稿最多 5 個；名稱和看得到的專案的雙字重疊達一半時回 `not_allowed` 列出相似專案，Agent 確認後帶 `ignoreSimilar: true` 再建。建立的理由存在 `projects.created_reason`，草稿頁面顯示並標明是 Agent 自稱。擁有者自己改內容、加成員或按「保留」時轉成使用中；30 天自動退休沒做。
+77. `tree.set_agent_hidden` 要「使用」而不是「開發」：會寫內容的人就該能決定 Agent 看不看得到。它是 `humanOnly`，Agent 不能把自己看不到的東西打開。
+78. 前端新畫面都在新檔案：`ui/share/`（分享視窗、節點頁的 Agent 可見開關、修改紀錄的理由）、`ui/agents/`（Agent 頁），既有頁面只各加一個掛載點。瀏覽器情境在 `web/scripts/verify-members.ts`，用 `@modelcontextprotocol/sdk` 的客戶端走真的 HTTP。
+79. 修改紀錄的 `detail` 有型別：`core/change.ts` 的 `ChangeDetail`，每種用 `change` 區分，`detailAudience` 逐種寫誰讀得到。`everyone` 是建立、狀態、改名、圖示、倒回；`people` 是成員和 Agent 的進出、角色、移交。Agent 和自動化讀 `history.list_changes` 時，`people` 的事件整筆不出現，連做這件事的人也不出現，因為 Agent 本來就不能列出專案裡有誰。表的型別是 `{ [K in ChangeDetail['change']]: … }`，新增一種沒寫進去就編譯不過。舊的事件沒有 `change`，`readDetail` 依形狀認出建立、狀態和倒回，認不出的只給人看。內容修改的 `actor` 照舊給 Agent 看：那是這筆內容是誰改的，和成員名單不同。
+80. 規格的「檢視：看不到歷史」以前沒守住：`history.list_changes`、`timemachine.list_restore_points`、`timemachine.tree_at` 要的是「檢視」。現在三個都要「使用」，網頁對檢視的人不顯示最近修改、還原點和時光機（`domain.ts` 的 `canSeeHistory`）。
+81. Agent 刪除看得到的父節點時，底下隱藏的子樹一起進垃圾桶（審查第 4 項）。拒絕會讓 Agent 知道底下有東西，所以照做。數字由 committer 在寫入時算，不在 `tree.delete_node` 裡算：Agent 的 `tx` 看不到隱藏節點，committer 才看得到整棵樹，而且之後任何把節點丟進垃圾桶的寫入都會經過它。結果記在那筆修改的 `detail`（`hidden_along`，只給人看）。
+82. 規格寫「只有專案擁有者能分享」，Agent 是分享的對象，所以預設只有擁有者的 Agent 進得來（審查第 1 項）。專案多一個擁有者的設定 `projects.member_agents`（預設關）：打開時成員可以從 Agent 頁帶自己的 Agent，角色不超過自己。這條規則寫在 `core/access.ts` 的 `agentRole()`，`decide()`、`members.list`、`agents.list` 都用它，所以關掉設定不刪授權、下一個請求就進不來，再打開就回來。擁有者移出成員的 Agent 時記進 `agent_blocks`，主人自己加不回來，要擁有者用 `members.unblock_agent` 解除。移交和這條合在一起：原擁有者變成「開發」的成員，他的 Agent 就照成員的規則，新擁有者沒打開設定時立刻進不來，打開後回來，上限是原擁有者現在的「開發」。以前「移交後原擁有者的 Agent 降為開發」只是這條規則在設定打開時的樣子。升級時，已經有成員帶 Agent 進來的專案把設定打開，讓那些 Agent 留著，分享視窗用「成員帶進來的」標出來；這個功能剛併入，沒有真的資料要保護，擁有者看到後可以關掉。migration 是 `aina/0007_sharing_controls.sql`，第 72 條的 `grants.seen_at` 也在裡面。
 
 **登入審查後的修正**
 
 登入和帳號管理的安全審查找到 11 個問題。每一條記根本原因和現在的形狀。aina migration 0006 加了這一輪需要的欄位和表。
 
-69. **登入次數限制。** 舊的限制在驗證完才記失敗，所以同時送出的猜測不受限制；而且只以帳號和位址計，陌生人打錯 5 次就能讓本人也等。現在（`auth/limits.ts`、`auth/passwords.ts`）：
+83. **登入次數限制。** 舊的限制在驗證完才記失敗，所以同時送出的猜測不受限制；而且只以帳號和位址計，陌生人打錯 5 次就能讓本人也等。現在（`auth/limits.ts`、`auth/passwords.ts`）：
     - 先扣次數再驗證。每個鍵是一個會慢慢補回的桶，嘗試一進來就從它的每個鍵各扣一次，扣不到就回 429，不驗證。成功時還回去。
     - 鍵依瀏覽器分。登入成功的瀏覽器拿到一個「認得的瀏覽器」cookie（`aina_device`，`HttpOnly`、`SameSite=Strict`、`Path=/auth`，400 天；aina.db 的 `known_devices` 只存 SHA-256），這是 OWASP 的 device cookie 做法。帶著這個帳號的 cookie 的嘗試只算在自己的桶（10 次，每分鐘補 1 次），陌生人用不到。其他瀏覽器算在帳號名稱（10 次，每 3 分鐘補 1 次，不管帳號存不存在）和位址（100 次，每 10 秒補 1 次，位址不明時不算）。所以陌生人耗光的只是「沒登入過的瀏覽器」的份；本人在登入過的瀏覽器照常登入，在新瀏覽器還有 passkey 和 `login-link` 指令。
     - argon2id 最多同時跑 `min(4, CPU 核心數)` 個，每個 64 MiB。認得的瀏覽器、登入中的人、用連結設新密碼的排在前面；其他的最多 64 個在等，再多就回 429（一秒後重試），也還回次數。成功只清自己這個瀏覽器的桶。
     - 改密碼時驗證目前的密碼另外計（5 次，每分鐘補 1 次），不和登入共用。
     - passkey 登入的挑戰不再存在伺服器，也就不需要限制產生挑戰的次數：挑戰是 16 bytes 亂數加到期時間，用 aina.db 裡的伺服器金鑰做 HMAC。驗證時檢查簽章和期限，再寫進 `spent_challenges` 讓同一個挑戰只能用一次。限制的是驗證失敗：同一位址 30 次，每 10 秒補 1 次。
     - 量測（`adapters/limits.test.ts`，走真的 HTTP 轉接器）：同一個帳號同時 300 個錯誤密碼，驗證了 10 個，290 個回 429；陌生人送 200 個猜測後，本人在登入過的瀏覽器一次就登入，同位址的新瀏覽器回 429；一個位址對 150 個不同帳號噴灑，第 101 個起回 429。
-    - **次數存在記憶體，不存 aina.db。** 存進去會讓每一次失敗都寫一次並 fsync（第 48 條），等於把每個猜測變成一次磁碟寫入，攻擊者可以拿來拖慢伺服器。重啟會清空次數，但重啟要主機權限，有主機權限的人不需要猜密碼。認得的瀏覽器存在 aina.db，因為它要活過重啟。記憶體裡的鍵最多 10 萬個，滿了先丟已補滿的。
-70. **反向代理。** `AINA_TRUSTED_PROXIES` 宣告前面有誰：數字是幾層代理（取 `X-Forwarded-For` 從右數第幾個），或是逗號分隔的 IP／CIDR（從右邊跳過這些位址，取第一個不在清單裡的）。只信任 `X-Forwarded-For`，不信 `Forwarded`、`X-Real-IP`。沒宣告時不讀任何代理標頭；如果收到了，位址當作不知道，位址的桶不算，只剩帳號和瀏覽器的桶。這比把所有人都當成代理的那一個位址好：後者讓一個人就能把所有人的位址桶用光。
-71. **Cookie 的 `Secure`。** 原本依 `AINA_ORIGIN` 的第一個網址決定，用另一個網址（例如區網的 HTTP）連線的瀏覽器會拿到它存不了的 cookie，或在 HTTP 上被送出 HTTPS 的 cookie。現在依這個請求的 `Origin` 是不是 `https://` 決定，登入 cookie 和認得的瀏覽器 cookie 都一樣。
-72. **移除登入方式會結束它開的登入。** `logins.method` 記下這個登入是密碼、哪一把 passkey 還是連結開的。移除密碼時結束所有用密碼開的登入，移除 passkey 時結束用那一把開的，目前這個登入留著（人正在設定頁上）。舊的登入沒有記方法，移除任何方式時都一起結束。
-73. **重設和帳號安全紀錄。** 管理員能接管任何帳號（第 59 條），這是自架的現實，我們不假裝擋得住。我們做的是讓它留下本人看得到、管理員改不了的痕跡：
+    - **次數存在記憶體，不存 aina.db。** 存進去會讓每一次失敗都寫一次並 fsync（第 58 條），等於把每個猜測變成一次磁碟寫入，攻擊者可以拿來拖慢伺服器。重啟會清空次數，但重啟要主機權限，有主機權限的人不需要猜密碼。認得的瀏覽器存在 aina.db，因為它要活過重啟。記憶體裡的鍵最多 10 萬個，滿了先丟已補滿的。
+84. **反向代理。** `AINA_TRUSTED_PROXIES` 宣告前面有誰：數字是幾層代理（取 `X-Forwarded-For` 從右數第幾個），或是逗號分隔的 IP／CIDR（從右邊跳過這些位址，取第一個不在清單裡的）。只信任 `X-Forwarded-For`，不信 `Forwarded`、`X-Real-IP`。沒宣告時不讀任何代理標頭；如果收到了，位址當作不知道，位址的桶不算，只剩帳號和瀏覽器的桶。這比把所有人都當成代理的那一個位址好：後者讓一個人就能把所有人的位址桶用光。
+85. **Cookie 的 `Secure`。** 原本依 `AINA_ORIGIN` 的第一個網址決定，用另一個網址（例如區網的 HTTP）連線的瀏覽器會拿到它存不了的 cookie，或在 HTTP 上被送出 HTTPS 的 cookie。現在依這個請求的 `Origin` 是不是 `https://` 決定，登入 cookie 和認得的瀏覽器 cookie 都一樣。
+86. **移除登入方式會結束它開的登入。** `logins.method` 記下這個登入是密碼、哪一把 passkey 還是連結開的。移除密碼時結束所有用密碼開的登入，移除 passkey 時結束用那一把開的，目前這個登入留著（人正在設定頁上）。舊的登入沒有記方法，移除任何方式時都一起結束。
+87. **重設和帳號安全紀錄。** 管理員能接管任何帳號（第 69 條），這是自架的現實，我們不假裝擋得住。我們做的是讓它留下本人看得到、管理員改不了的痕跡：
     - `security_events` 只新增不修改，記產生和作廢重設連結（誰、何時）、完成重設（用哪個瀏覽器和位址）、新增和移除密碼和 passkey、停用、啟用、設為和取消管理員。本人在帳號設定看得到全部，沒有動作能改或刪。
     - 重設完成後第一次載入會跳出通知，說是哪個管理員產生的連結；關掉後紀錄還在。
     - 重設連結和邀請記下產生的人（`login_links.created_by`）。產生的人不再是啟用中的管理員時，他產生的連結和邀請都不能用；停用或取消管理員時直接作廢他產生的重設連結。伺服器指令產生的連結沒有產生者，不受影響。
     - 管理頁列出所有還沒用掉的重設連結和邀請，任何管理員都能作廢。
-    - 完成重設清掉原本的密碼、所有 passkey、所有登入和認得的瀏覽器（第 57 條）。
-74. **關閉密碼登入的前提。** 原本管理員可以在沒有 passkey 時關掉密碼登入，把自己和所有人鎖在外面；關掉後邀請和重設頁還能設密碼，造出登不進來的帳號。現在關掉前要兩件事：這個網址能用 passkey（HTTPS 或 localhost），而且每個啟用中的帳號都至少有一把 passkey，否則回 `not_allowed` 並列出還沒有的人。關掉之後，邀請和重設頁只提供 passkey，送密碼的請求回 403。伺服器指令的一次性登入連結照常可用。
-75. **Origin 比對變成結構。** 原本每個 `/auth/*` 路由自己呼叫比對，有幾個漏了。現在是 `app.use('*')` 的一個中介層，新的路由不用記得。`adapters/http.test.ts` 列舉 Hono 的所有非 GET 路由，對每一條用跨站、`null`、沒帶三種 `Origin` 送出，全部要回 403 且不設 cookie，所以新加的路由自動被測到。
-76. **先決定誰碰得到，才讀輸入。** 原本 `invoke` 先用 schema 檢查輸入，看不到的動作或專案回的是 `invalid` 和欄位說明，和「不存在」不同。現在的順序是：動作對這個身分存不存在（`visibleTo`：`availableTo` 加上 `adminOnly` 要啟用中的管理員）→ 專案範圍的動作只寬鬆地讀出 `projectId` 並 `gate.open` → 最後才完整驗證輸入。`registry.test.ts` 的契約測試對每個動作檢查：看不到它的身分送任何輸入，回應和不存在的動作相同；沒權限的人送壞掉的輸入，回應和不存在的專案相同。成員和 Agent 的動作也在這張名單裡。
-77. **安全標頭。** 每個回應都帶 `Content-Security-Policy`（`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`）、`X-Content-Type-Options: nosniff` 和 `Referrer-Policy: same-origin`。登入成功的轉址另外帶 `no-referrer`，讓帶代碼的網址不會跟著轉址出去。前端用到的 ui-sdk 會注入 `<style>`，`web/index.html` 放一個沒有 nonce 的 `<meta property="csp-nonce">`，ui-sdk 就改用 constructed style sheets，CSP 不擋。`bun run --cwd web verify` 把任何 CSP 違規當成主控台錯誤，整個情境失敗。
-78. **密碼正規化。** 密碼在雜湊和比對前都轉成 NFKC，長度限制也用 NFKC 之後的長度。輸入法打出的全形英數字（`ＡＢＣ１２３`）和組合字元（`é` 有兩種編碼）在不同裝置上會變成不同的位元組，NFKC 讓它們相同。NIST SP 800-63B 建議 NFKC 或 NFKD；選 NFKC 是因為它同時折疊全形和半形，這是中文使用者最常遇到的差異。代價是改版前用非 NFKC 字元設的密碼會對不上，要重設；目前還沒有正式使用者，所以不做相容的第二次比對。
-79. **邀請不能用來查帳號名稱。** 原本拿著一張邀請可以無限次呼叫 passkey 的 options 端點問「這個名稱有沒有人用」，邀請也不會用掉。現在 options 不查名稱；只有真的兌換時才回答「已經有人用了」，每次回答記在 `invites.taken_answers`，第 5 次就作廢這張邀請。
+    - 完成重設清掉原本的密碼、所有 passkey、所有登入和認得的瀏覽器（第 67 條）。
+88. **關閉密碼登入的前提。** 原本管理員可以在沒有 passkey 時關掉密碼登入，把自己和所有人鎖在外面；關掉後邀請和重設頁還能設密碼，造出登不進來的帳號。現在關掉前要兩件事：這個網址能用 passkey（HTTPS 或 localhost），而且每個啟用中的帳號都至少有一把 passkey，否則回 `not_allowed` 並列出還沒有的人。關掉之後，邀請和重設頁只提供 passkey，送密碼的請求回 403。伺服器指令的一次性登入連結照常可用。
+89. **Origin 比對變成結構。** 原本每個 `/auth/*` 路由自己呼叫比對，有幾個漏了。現在是 `app.use('*')` 的一個中介層，新的路由不用記得。`adapters/http.test.ts` 列舉 Hono 的所有非 GET 路由，對每一條用跨站、`null`、沒帶三種 `Origin` 送出，全部要回 403 且不設 cookie，所以新加的路由自動被測到。
+90. **先決定誰碰得到，才讀輸入。** 原本 `invoke` 先用 schema 檢查輸入，看不到的動作或專案回的是 `invalid` 和欄位說明，和「不存在」不同。現在的順序是：動作對這個身分存不存在（`visibleTo`：`availableTo` 加上 `adminOnly` 要啟用中的管理員）→ 專案範圍的動作只寬鬆地讀出 `projectId` 並 `gate.open` → 最後才完整驗證輸入。`registry.test.ts` 的契約測試對每個動作檢查：看不到它的身分送任何輸入，回應和不存在的動作相同；沒權限的人送壞掉的輸入，回應和不存在的專案相同。成員和 Agent 的動作也在這張名單裡。
+91. **安全標頭。** 每個回應都帶 `Content-Security-Policy`（`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`）、`X-Content-Type-Options: nosniff` 和 `Referrer-Policy: same-origin`。登入成功的轉址另外帶 `no-referrer`，讓帶代碼的網址不會跟著轉址出去。前端用到的 ui-sdk 會注入 `<style>`，`web/index.html` 放一個沒有 nonce 的 `<meta property="csp-nonce">`，ui-sdk 就改用 constructed style sheets，CSP 不擋。`bun run --cwd web verify` 把任何 CSP 違規當成主控台錯誤，整個情境失敗。
+92. **密碼正規化。** 密碼在雜湊和比對前都轉成 NFKC，長度限制也用 NFKC 之後的長度。輸入法打出的全形英數字（`ＡＢＣ１２３`）和組合字元（`é` 有兩種編碼）在不同裝置上會變成不同的位元組，NFKC 讓它們相同。NIST SP 800-63B 建議 NFKC 或 NFKD；選 NFKC 是因為它同時折疊全形和半形，這是中文使用者最常遇到的差異。代價是改版前用非 NFKC 字元設的密碼會對不上，要重設；目前還沒有正式使用者，所以不做相容的第二次比對。
+93. **邀請不能用來查帳號名稱。** 原本拿著一張邀請可以無限次呼叫 passkey 的 options 端點問「這個名稱有沒有人用」，邀請也不會用掉。現在 options 不查名稱；只有真的兌換時才回答「已經有人用了」，每次回答記在 `invites.taken_answers`，第 5 次就作廢這張邀請。
 
 **試算表（sheet）**
 
-80. **衍生表（試算表的公式結果）。** `defineTable({ derived: true })` 宣告不做版本的表：沒有 `_rev`、不記紀錄、不撤銷、不能 `depend`、不能有 `rules` 或搜尋欄位。寫入仍在同一個交易裡，可見範圍照樣檢查（寫到看不到的節點回 `not_found`）。試算表把公式算出的值放在這裡，因為它是內容的函數，撤銷內容後重算即可；放進受追蹤的表會讓每次重算都變成一筆修改，也讓撤銷和重算互相衝突。`tables.test.ts` 也比對衍生表的欄位和 migration。
-81. **每個節點最後被改的時鐘值。** committer 在同一個交易裡維護 `_aina_node_revs(node_id, rev)`，`ReadView.changedAt(node)` 回 `max(rev, floor)`。用途是讓編輯器只問「這個節點變了沒」：試算表每兩秒輪詢一次，比讀整張表便宜。倒回時表跟著 data.db 回去，`floor` 讓讀到的值仍然往前走，所以倒回之後開著的頁面會發現並重新載入。不參與衝突檢查。
-82. **紀錄附帶說明。** `tx.detail(value)` 讓動作在寫入當下替這筆修改留一段 JSON（存在既有的 `detail` 欄），列表原樣回傳。試算表用它記下改到的格子的 A1 位址和插入、刪除了哪些列欄，因為 A1 位址只在寫入當下算得出來（之後列會移動），從列的 id 事後推回去不可靠。說明的形狀是 `core/change.ts` 的 `ChangeDetail` 其中一種（試算表是 `change: 'sheet'`），`detailAudience` 決定 Agent 讀不讀得到；`sheet` 只有這張表自己的格子和列欄，給 `everyone`。同一筆修改若也是 Agent 連帶刪了隱藏節點，`hidden_along` 優先；種類的寫入不會刪節點，兩者實際上不會同時出現。
-83. **寫入可以先準備。** 寫入動作可以有 `prepare(view, input)`，在交易外、可以 `await`；結果傳給同步的 `run(tx, input, prepared)`。`invoke` 先 `gate.open` 和檢查輸入，跑完 `prepare` 後重新 `gate.open` 一次，準備期間被撤銷的權限仍然擋得住寫入；`basis` 比時鐘新的請求在準備前就退回。試算表的 Agent 寫入用它在伺服器上的 headless Univer 執行操作、取得 mutation、重算公式，再在交易裡套用。準備時讀到的狀態若在交易前被別人改過，衝突檢查照常退回，算好的公式結果則標成過期（見下一條）。
-84. **節點的初始內容。** `actions/kinds.ts` 的 `registerNodeInit(kind, init)` 讓種類在 `tree.create_node` 的同一個交易裡放入初始內容（試算表放一個空白分頁和它的列欄配置）。`registry.ts` 註冊，所以 `tree/` 不用認識任何種類。
-85. **試算表的寫入走「回讀」而不是移植 Univer 的規則（15-9 選項二的變形）。** 瀏覽器在每個 mutation 執行後，用 `kinds/sheet/wire.ts` 的 `capture()` 讀回它影響範圍內的完整狀態（格子、列欄設定、整個分頁的合併、分頁設定、分頁順序），連同 mutation 一起送出。伺服器用同一個檔案從 mutation 的參數重算範圍，只接受剛好覆蓋那個範圍的回讀。這樣合併在插入列時怎麼伸縮、公式參照怎麼改寫，都由 Univer 自己決定，伺服器不用重寫一份規則；Univer 自己的測試就是規則的來源。`oracle.test.ts` 對 15-9 的每個操作比對「伺服器從資料表重建的活頁簿」和「Univer 自己的狀態」。Agent 的寫入用伺服器上的 headless Univer 產生同樣的 mutation，走同一段轉換。
-86. **公式結果的新舊。** `calc_state.rev` 記下公式結果對應的時鐘值。Agent 寫入時算好的結果，若準備之後沒有別人改過這個節點，就標成這次寫入的版本；否則標成準備時讀到的版本，`read_sheet` 看到它比 `changedAt` 舊時當場重算（不存）。瀏覽器的寫入不帶公式結果（Univer 把它們標成 `onlyLocal`），瀏覽器載入時一律重算（`CalculationMode.FORCED`）。
-87. **Univer 的 `<style>` 和 CSP。** Univer 會往 `<head>` 加 `<style>`：主題的 CSS 變數、格式刷的游標、文件編輯器的選取樣式，以及它打包的 sonner 在載入時加的一段。CSP 的 `style-src 'self'` 會擋。試算表的 chunk 在 Univer 之前載入 `web/src/ui/kinds/sheet/csp-styles.ts`，把加到 `<head>` 的 `<style>` 改成 constructed style sheet（和 ui-sdk 同一條路），元素本身不進 DOM，`sheet`、`remove()`、之後補上的文字和同 `id` 取代都照 Univer 的預期運作。所以 CSP 不用放寬。實測時沒有看到 Worker、blob URL、`eval` 或 `new Function` 的違規：Univer 的公式引擎在主執行緒跑，沒有用到 `script-src` 之外的東西。
+94. **衍生表（試算表的公式結果）。** `defineTable({ derived: true })` 宣告不做版本的表：沒有 `_rev`、不記紀錄、不撤銷、不能 `depend`、不能有 `rules` 或搜尋欄位。寫入仍在同一個交易裡，可見範圍照樣檢查（寫到看不到的節點回 `not_found`）。試算表把公式算出的值放在這裡，因為它是內容的函數，撤銷內容後重算即可；放進受追蹤的表會讓每次重算都變成一筆修改，也讓撤銷和重算互相衝突。`tables.test.ts` 也比對衍生表的欄位和 migration。
+95. **每個節點最後被改的時鐘值。** committer 在同一個交易裡維護 `_aina_node_revs(node_id, rev)`，`ReadView.changedAt(node)` 回 `max(rev, floor)`。用途是讓編輯器只問「這個節點變了沒」：試算表每兩秒輪詢一次，比讀整張表便宜。倒回時表跟著 data.db 回去，`floor` 讓讀到的值仍然往前走，所以倒回之後開著的頁面會發現並重新載入。不參與衝突檢查。
+96. **紀錄附帶說明。** `tx.detail(value)` 讓動作在寫入當下替這筆修改留一段 JSON（存在既有的 `detail` 欄），列表原樣回傳。試算表用它記下改到的格子的 A1 位址和插入、刪除了哪些列欄，因為 A1 位址只在寫入當下算得出來（之後列會移動），從列的 id 事後推回去不可靠。說明的形狀是 `core/change.ts` 的 `ChangeDetail` 其中一種（試算表是 `change: 'sheet'`），`detailAudience` 決定 Agent 讀不讀得到；`sheet` 只有這張表自己的格子和列欄，給 `everyone`。同一筆修改若也是 Agent 連帶刪了隱藏節點，`hidden_along` 優先；種類的寫入不會刪節點，兩者實際上不會同時出現。
+97. **寫入可以先準備。** 寫入動作可以有 `prepare(view, input)`，在交易外、可以 `await`；結果傳給同步的 `run(tx, input, prepared)`。`invoke` 先 `gate.open` 和檢查輸入，跑完 `prepare` 後重新 `gate.open` 一次，準備期間被撤銷的權限仍然擋得住寫入；`basis` 比時鐘新的請求在準備前就退回。試算表的 Agent 寫入用它在伺服器上的 headless Univer 執行操作、取得 mutation、重算公式，再在交易裡套用。準備時讀到的狀態若在交易前被別人改過，衝突檢查照常退回，算好的公式結果則標成過期（見第 100 條）。
+98. **節點的初始內容。** `actions/kinds.ts` 的 `registerNodeInit(kind, init)` 讓種類在 `tree.create_node` 的同一個交易裡放入初始內容（試算表放一個空白分頁和它的列欄配置）。`registry.ts` 註冊，所以 `tree/` 不用認識任何種類。
+99. **試算表的寫入走「回讀」而不是移植 Univer 的規則（15-9 選項二的變形）。** 瀏覽器在每個 mutation 執行後，用 `kinds/sheet/wire.ts` 的 `capture()` 讀回它影響範圍內的完整狀態（格子、列欄設定、整個分頁的合併、分頁設定、分頁順序），連同 mutation 一起送出。伺服器用同一個檔案從 mutation 的參數重算範圍，只接受剛好覆蓋那個範圍的回讀。這樣合併在插入列時怎麼伸縮、公式參照怎麼改寫，都由 Univer 自己決定，伺服器不用重寫一份規則；Univer 自己的測試就是規則的來源。`oracle.test.ts` 對 15-9 的每個操作比對「伺服器從資料表重建的活頁簿」和「Univer 自己的狀態」。Agent 的寫入用伺服器上的 headless Univer 產生同樣的 mutation，走同一段轉換。
+100. **公式結果的新舊。** `calc_state.rev` 記下公式結果對應的時鐘值。Agent 寫入時算好的結果，若準備之後沒有別人改過這個節點，就標成這次寫入的版本；否則標成準備時讀到的版本，`read_sheet` 看到它比 `changedAt` 舊時當場重算（不存）。瀏覽器的寫入不帶公式結果（Univer 把它們標成 `onlyLocal`），瀏覽器載入時一律重算（`CalculationMode.FORCED`）。
+101. **Univer 的 `<style>` 和 CSP。** Univer 會往 `<head>` 加 `<style>`：主題的 CSS 變數、格式刷的游標、文件編輯器的選取樣式，以及它打包的 sonner 在載入時加的一段。CSP 的 `style-src 'self'` 會擋。試算表的 chunk 在 Univer 之前載入 `web/src/ui/kinds/sheet/csp-styles.ts`，把加到 `<head>` 的 `<style>` 改成 constructed style sheet（和 ui-sdk 同一條路），元素本身不進 DOM，`sheet`、`remove()`、之後補上的文字和同 `id` 取代都照 Univer 的預期運作。所以 CSP 不用放寬。實測時沒有看到 Worker、blob URL、`eval` 或 `new Function` 的違規：Univer 的公式引擎在主執行緒跑，沒有用到 `script-src` 之外的東西。
 
 **文件（doc）**
 
-80. **伺服器自己轉 Markdown，同步地在交易裡做。** BlockNote 的 core 有同步的 `tryParseMarkdownToBlocks` 和 `blocksToMarkdownLossy`，只需要一個 `document`。`kinds/doc/markdown.ts` 用 jsdom 在呼叫期間暫時放上 `document`，呼完拿掉，所以寫入的 `run` 仍是同步的，不需要給 committer 加「交易前先準備」的階段。沒有用 `@blocknote/server-util`：它是同一組函式包成 async，還會帶進 React。`@blocknote/core` 和 `jsdom` 只能由 `markdown.ts` import（`layers.ts` 的 `packageHomes`）。
-81. **伺服器用 BlockNote 預設的 schema，再用 zod 檢查 Aina 的形狀。** 伺服器的 tsconfig 開了 `exactOptionalPropertyTypes`、沒有 DOM lib，BlockNote 自訂 schema 的型別在這裡編不過。所以解析用預設 schema，解析完把 `aina://` 圖片轉成嵌入、拿掉 `isToggleable: false`，再交給 `blocks.ts` 的嚴格 schema。Markdown 表達不了的東西（顏色、底線、對齊、合併儲存格、欄寬、摺疊、影片和檔案、非清單底下的子區塊）一律退回並說明位置和原因，不默默丟掉。和 15-1 實驗不同的地方：實驗裡 `<u>`、顏色的 HTML 會變成純文字，這裡改成退回，因為 Agent 會以為它寫進去了；`javascript:`、`data:` 和中間藏了換行的連結和圖片網址在寫入時就退回，不等到顯示時才擋。
-82. **每塊另存自己的 Markdown（`md` 欄）。** `read_doc` 把各塊的 `md` 依位置串起來，編號清單依前後重新編號；兩千塊約 6 ms。修改紀錄的前後也直接顯示 `md`，不用在讀紀錄時再轉。
-83. **沿用原 id 的規則。** Agent 用 Markdown 改一段時，新解析出來的區塊如果 Markdown 和某個舊區塊一樣，它就是那個舊區塊（不寫）；剩下的依序沿用沒被認領的舊 id，再多出來的才是新區塊。所以在一段前面插入新段落，原本那段 id 不變也不留紀錄；讀了原樣寫回，什麼都不寫。
-84. **位置只寫一列。** 插入一塊只寫那一塊的 `pos`；一次貼上很多塊時，接連的新區塊一起平均分配在同一個空隙（`positions.ts` 的 `keysBetween`），兩百塊的鍵長也不超過 4。搬移時用最長遞增子序列找出沒動的區塊，只重寫搬過的。
-85. **編輯器的同步在前端（`web/src/ui/kinds/doc/blocks.ts`、`session.ts`）。** 前端記著每塊上次確認的內容和版本；存檔只送不一樣的區塊，打字時一次約 0.5 KB。回條的時鐘剛好是 `basis + 1` 才往前推，否則讀一次 `doc.blocks`。別人改的區塊：自己沒改就換上；自己也改了而且不一樣，就變成衝突，那一塊不存，讓人選留哪個版本。游標所在、三秒內還在打字的那一塊先不換，等游標離開或停手再換，所以不會被打斷；這段時間裡如果又打字，那一塊就成為衝突。輸入法組字中不存、也不換任何區塊。倒回會把區塊寫回舊的 `_rev`，`since` 讀不到，所以前端看到版本對不上就整份重讀。離線時的修改留在頁面裡，每隔幾秒重試，`online` 事件時立刻重試；離開頁面前還有沒存的就跳出瀏覽器的確認；切到別的節點時，那份文件的工作留在記憶體裡繼續重試，回來時接著用。
-86. **搜尋索引文件內容（基礎層的小擴充）。** `fts/search.ts` 的 `searchProjects` 多收一個 `TableResolver`，命中的列不是節點表時，用那張表的 `search` 取出文字，回傳 `match: { table, key, snippet }`。標題命中排在前面，內容命中在後，每個節點最多 5 段。可見範圍照舊先用 `findNode` 過濾。兩千多段時搜尋一次 1–2 ms（`testing/doc-bench.ts`）。這取代第 24 條的「只索引標題」；單字查不到的限制還在。
-87. **CSP 和編輯器。** 帶 CSP 的伺服器上實測，BlockNote 有三個 `<style>` 被擋：tiptap 注入的 ProseMirror 基本樣式、BlockNote 的 placeholder 擴充寫規則的 `<style>`、Mantine 的全域 class。處理方式都不放寬 CSP：tiptap 用 `injectCSS: false`，同樣的規則放進 `doc.css`；關掉 BlockNote 的 placeholder 擴充，換成 `placeholder.ts`（同樣的裝飾，規則放在 constructed style sheet）；BlockNote 外面包一層 `withCssVariables={false}`、`withGlobalClasses={false}` 的 `MantineProvider`。`style-src` 和 `script-src` 都沒有改。試算表的 chunk 會把之後加到 `<head>` 的 `<style>` 改成 constructed style sheet，文件這邊不往 `<head>` 加 `<style>`，所以不受影響：`verify-doc.ts` 在同一個分頁先開文件再開試算表、也先開試算表再開文件，文件各元素的計算樣式和單獨打開時相同，兩個編輯器都能存檔，沒有 CSP 違規。
-88. **圖片先顯示成連結卡片。** `img-src` 只允許同源、`data:`、`blob:`。不放寬成任何來源，因為那會讓文件變成追蹤讀者的工具（誰在何時打開了哪份文件），也是把內容帶出去的通道。所以這一輪的圖片區塊存外部網址（只接受 http／https），編輯器裡顯示成一張連結卡片，說明圖片在外部，點了才在新分頁打開；頁面不載入那張圖。等檔案庫做好、圖片存在自己的伺服器上，再直接顯示。
-89. **跳到某一段。** 搜尋結果帶著區塊 id；`workspace.jumpTo` 記下要跳的節點和區塊再導過去，文件打開後捲到那一段、把游標放在開頭並標示一下。`workspace.contentChanged` 讓編輯器自己的存檔也刷新修改紀錄。
+102. **伺服器自己轉 Markdown，同步地在交易裡做。** BlockNote 的 core 有同步的 `tryParseMarkdownToBlocks` 和 `blocksToMarkdownLossy`，只需要一個 `document`。`kinds/doc/markdown.ts` 用 jsdom 在呼叫期間暫時放上 `document`，呼完拿掉，所以寫入的 `run` 仍是同步的，不需要給 committer 加「交易前先準備」的階段。沒有用 `@blocknote/server-util`：它是同一組函式包成 async，還會帶進 React。`@blocknote/core` 和 `jsdom` 只能由 `markdown.ts` import（`layers.ts` 的 `packageHomes`）。
+103. **伺服器用 BlockNote 預設的 schema，再用 zod 檢查 Aina 的形狀。** 伺服器的 tsconfig 開了 `exactOptionalPropertyTypes`、沒有 DOM lib，BlockNote 自訂 schema 的型別在這裡編不過。所以解析用預設 schema，解析完把 `aina://` 圖片轉成嵌入、拿掉 `isToggleable: false`，再交給 `blocks.ts` 的嚴格 schema。Markdown 表達不了的東西（顏色、底線、對齊、合併儲存格、欄寬、摺疊、影片和檔案、非清單底下的子區塊）一律退回並說明位置和原因，不默默丟掉。和 15-1 實驗不同的地方：實驗裡 `<u>`、顏色的 HTML 會變成純文字，這裡改成退回，因為 Agent 會以為它寫進去了；`javascript:`、`data:` 和中間藏了換行的連結和圖片網址在寫入時就退回，不等到顯示時才擋。
+104. **每塊另存自己的 Markdown（`md` 欄）。** `read_doc` 把各塊的 `md` 依位置串起來，編號清單依前後重新編號；兩千塊約 6 ms。修改紀錄的前後也直接顯示 `md`，不用在讀紀錄時再轉。
+105. **沿用原 id 的規則。** Agent 用 Markdown 改一段時，新解析出來的區塊如果 Markdown 和某個舊區塊一樣，它就是那個舊區塊（不寫）；剩下的依序沿用沒被認領的舊 id，再多出來的才是新區塊。所以在一段前面插入新段落，原本那段 id 不變也不留紀錄；讀了原樣寫回，什麼都不寫。
+106. **位置只寫一列。** 插入一塊只寫那一塊的 `pos`；一次貼上很多塊時，接連的新區塊一起平均分配在同一個空隙（`positions.ts` 的 `keysBetween`），兩百塊的鍵長也不超過 4。搬移時用最長遞增子序列找出沒動的區塊，只重寫搬過的。
+107. **編輯器的同步在前端（`web/src/ui/kinds/doc/blocks.ts`、`session.ts`）。** 前端記著每塊上次確認的內容和版本；存檔只送不一樣的區塊，打字時一次約 0.5 KB。回條的時鐘剛好是 `basis + 1` 才往前推，否則讀一次 `doc.blocks`。別人改的區塊：自己沒改就換上；自己也改了而且不一樣，就變成衝突，那一塊不存，讓人選留哪個版本。游標所在、三秒內還在打字的那一塊先不換，等游標離開或停手再換，所以不會被打斷；這段時間裡如果又打字，那一塊就成為衝突。輸入法組字中不存、也不換任何區塊。倒回會把區塊寫回舊的 `_rev`，`since` 讀不到，所以前端看到版本對不上就整份重讀。離線時的修改留在頁面裡，每隔幾秒重試，`online` 事件時立刻重試；離開頁面前還有沒存的就跳出瀏覽器的確認；切到別的節點時，那份文件的工作留在記憶體裡繼續重試，回來時接著用。
+108. **搜尋索引文件內容（基礎層的小擴充）。** `fts/search.ts` 的 `searchProjects` 多收一個 `TableResolver`，命中的列不是節點表時，用那張表的 `search` 取出文字，回傳 `match: { table, key, snippet }`。標題命中排在前面，內容命中在後，每個節點最多 5 段。可見範圍照舊先用 `findNode` 過濾。兩千多段時搜尋一次 1–2 ms（`testing/doc-bench.ts`）。這取代第 112 條的「只索引標題」；單字查不到的限制還在。
+109. **CSP 和編輯器。** 帶 CSP 的伺服器上實測，BlockNote 有三個 `<style>` 被擋：tiptap 注入的 ProseMirror 基本樣式、BlockNote 的 placeholder 擴充寫規則的 `<style>`、Mantine 的全域 class。處理方式都不放寬 CSP：tiptap 用 `injectCSS: false`，同樣的規則放進 `doc.css`；關掉 BlockNote 的 placeholder 擴充，換成 `placeholder.ts`（同樣的裝飾，規則放在 constructed style sheet）；BlockNote 外面包一層 `withCssVariables={false}`、`withGlobalClasses={false}` 的 `MantineProvider`。`style-src` 和 `script-src` 都沒有改。試算表的 chunk 會把之後加到 `<head>` 的 `<style>` 改成 constructed style sheet，文件這邊不往 `<head>` 加 `<style>`，所以不受影響：`verify-doc.ts` 在同一個分頁先開文件再開試算表、也先開試算表再開文件，文件各元素的計算樣式和單獨打開時相同，兩個編輯器都能存檔，沒有 CSP 違規。
+110. **圖片先顯示成連結卡片。** `img-src` 只允許同源、`data:`、`blob:`。不放寬成任何來源，因為那會讓文件變成追蹤讀者的工具（誰在何時打開了哪份文件），也是把內容帶出去的通道。所以這一輪的圖片區塊存外部網址（只接受 http／https），編輯器裡顯示成一張連結卡片，說明圖片在外部，點了才在新分頁打開；頁面不載入那張圖。等檔案庫做好、圖片存在自己的伺服器上，再直接顯示。
+111. **跳到某一段。** 搜尋結果帶著區塊 id；`workspace.jumpTo` 記下要跳的節點和區塊再導過去，文件打開後捲到那一段、把游標放在開頭並標示一下。`workspace.contentChanged` 讓編輯器自己的存檔也刷新修改紀錄。
 
 **這一輪沒做的**
 
-24. 搜尋索引節點標題和文件內容（第 86 條）。單一個中文字的查詢比不到雙字索引，查不到東西，列為已知限制。
-37. OIDC 和 SCIM 還沒做。接法見第 53 條。
+112. 搜尋索引節點標題和文件內容（第 108 條）。單一個中文字的查詢比不到雙字索引，查不到東西，列為已知限制。
+113. OIDC 和 SCIM 還沒做。接法見第 63 條。
 
 ## Open questions and risks
 
-- 建立還原點會卡住事件迴圈：1 GiB 專案第一個點約 8 秒，之後約 1.5 秒（第 51 條）。倒回整個 1 GiB 專案沒有量。要縮短得把切塊移到 worker，那需要第二條連線讀 data.db。
+- 建立還原點會卡住事件迴圈：1 GiB 專案第一個點約 8 秒，之後約 1.5 秒（第 61 條）。倒回整個 1 GiB 專案沒有量。要縮短得把切塊移到 worker，那需要第二條連線讀 data.db。
 - 壞掉的塊只在取出時被發現。建立新點時同樣內容的頁直接沿用舊塊，不重新驗證，所以一個壞塊會讓之後共用它的點都取不出來。回收遇到解不開的清單會整筆失敗，不刪任何塊，但之後也回收不了，要人處理。
 - Unraid 的硬碟上的時間沒量。
 - 試算表公式的 A1 參照在插入列時要不要改寫，等 `15-6`。改寫的話一次插入會碰很多格，這些格都進同一次寫入的紀錄。

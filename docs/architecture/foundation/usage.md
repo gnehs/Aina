@@ -138,7 +138,7 @@ test('只授權 A 的 token 讀 B 的節點，回應和專案不存在逐位元�
 人用 cookie，Agent 用 `Authorization: Bearer`。請求帶 `Authorization` 時只看 token，不看 cookie。`/mcp` 只接受 Bearer。
 
 - 登入狀態存在 aina.db 的 `logins`，cookie `aina_login` 裝的是隨機代碼，資料庫只存雜湊值。cookie 是 `HttpOnly`、`SameSite=Lax`、不設 `Domain`。這個請求的 `Origin` 是 `https://` 時加 `Secure`，所以同一台伺服器用 HTTPS 和區網 HTTP 兩個網址開都能登入。
-- 登入成功時另外設 `aina_device`（`Path=/auth`、`HttpOnly`、`SameSite=Strict`，400 天）：這個瀏覽器登入過哪些帳號。帶著它的密碼嘗試另外計次，陌生人打錯不會讓本人等（rationale 第 69 條）。
+- 登入成功時另外設 `aina_device`（`Path=/auth`、`HttpOnly`、`SameSite=Strict`，400 天）：這個瀏覽器登入過哪些帳號。帶著它的密碼嘗試另外計次，陌生人打錯不會讓本人等（rationale 第 83 條）。
 - 閒置 30 天或登入滿 180 天就失效，數字在 `auth/logins.ts` 的 `loginPolicy`。帳號停用後下一個請求就失效，因為每次都經過 `humanSession()`。
 - GET、HEAD 以外沒帶 `Authorization` 的請求一定要帶 `Origin`，由 `adapters/http.ts` 開頭的中介層統一比對，新路由不用自己做。有設定 `AINA_ORIGIN`（可以用逗號分隔多個）時必須是其中之一，沒設定時必須和請求的 `Host` 相同。不符或沒帶回 403 `bad_origin`。
 - 來源位址預設是連線的位址。放在反向代理後面時設 `AINA_TRUSTED_PROXIES`（幾層代理的數字，或代理的 IP／CIDR 清單），才會讀 `X-Forwarded-For`。
