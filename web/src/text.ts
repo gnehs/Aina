@@ -1,4 +1,4 @@
-import type { NodeKind } from './domain'
+import type { NodeKind, SecurityActor, SecurityEventKind } from './domain'
 
 const kindName: Record<NodeKind, string> = {
   doc: '文件',
@@ -355,6 +355,44 @@ export const text = {
     passkeyInsecure: '目前用 HTTP 連線，瀏覽器不允許 passkey。改用 HTTPS 網址或 localhost 才能新增和使用。',
     passkeyUnsupported: '這個瀏覽器版本不支援 passkey，請更新瀏覽器。',
     devicesTitle: '登入裝置',
+    logTitle: '帳號安全紀錄',
+    logLead:
+      '你的登入方式、重設連結和帳號狀態的每一次變動都記在這裡，包括管理員做的。只有你看得到，管理員不能修改或刪除。',
+    logEmpty: '還沒有紀錄。',
+    logBy: (by: SecurityActor) =>
+      by.kind === 'self' ? '你' : by.kind === 'admin' ? `管理員「${by.name}」` : '伺服器指令',
+    logWhat: (kind: SecurityEventKind, by: string, label: string | null) => {
+      switch (kind) {
+        case 'reset_link_created':
+          return `${by}產生了重設連結`
+        case 'reset_link_revoked':
+          return `${by}作廢了重設連結`
+        case 'reset_completed':
+          return `有人用${by === '你' ? '你' : by}產生的重設連結重設了帳號，原本的密碼、passkey 和登入都清除了`
+        case 'password_set':
+          return `${by}設定了密碼`
+        case 'password_removed':
+          return `${by}移除了密碼`
+        case 'passkey_added':
+          return label ? `${by}新增了 passkey「${label}」` : `${by}新增了 passkey`
+        case 'passkey_removed':
+          return label ? `${by}移除了 passkey「${label}」` : `${by}移除了 passkey`
+        case 'disabled':
+          return `${by}停用了帳號`
+        case 'enabled':
+          return `${by}啟用了帳號`
+        case 'admin_granted':
+          return `${by}把帳號設為管理員`
+        case 'admin_revoked':
+          return `${by}取消了帳號的管理員身分`
+      }
+    },
+    logFrom: (device: string | null, ip: string | null) => [device, ip].filter(Boolean).join(' · '),
+    noticeTitle: '你的帳號剛被重設過',
+    noticeBody: (by: string, when: string) =>
+      `${when}，有人用${by}產生的重設連結重設了你的帳號：原本的密碼、passkey 和所有登入都清除了。如果是你自己用連結重設的，就沒有問題；如果不是，請馬上聯絡其他管理員。`,
+    noticeSeeLog: '查看帳號安全紀錄',
+    noticeOk: '知道了',
   },
 
   admin: {
@@ -380,7 +418,8 @@ export const text = {
     revoke: '作廢',
     revoked: '已作廢邀請',
     usersTitle: '帳號',
-    usersLead: '管理員看得到帳號，看不到別人的專案內容。',
+    usersLead:
+      '介面上看不到別人的專案內容，但管理員能用重設連結接管任何帳號。所以每次重設、停用和啟用都會留在對方看得到的帳號安全紀錄裡。',
     you: '你',
     isAdmin: '管理員',
     disabled: '已停用',
@@ -389,7 +428,13 @@ export const text = {
     lastSeen: (when: string | null) => (when ? `最近使用：${when}` : '目前沒有登入中的裝置'),
     resetLink: '產生重設連結',
     resetReady: (name: string) => `給 ${name} 的重設連結`,
-    resetHint: '對方打開後可以設新密碼或新 passkey，原本的登入會全部失效。',
+    resetHint:
+      '對方打開後設新的密碼或 passkey。設好後原本的密碼、passkey 和所有登入都會清除。產生和使用這個連結都會記在對方的帳號安全紀錄。',
+    resetsTitle: '還沒用掉的重設連結',
+    resetsEmpty: '沒有還沒用掉的重設連結。',
+    resetsFor: (name: string) => `重設「${name}」`,
+    resetsMeta: (by: string | null, when: string) => `${by ?? '伺服器指令'} 產生，${when} 到期`,
+    resetRevoked: '已作廢重設連結',
     makeAdmin: '設為管理員',
     removeAdmin: '取消管理員',
     disable: '停用帳號',

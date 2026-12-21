@@ -2,7 +2,9 @@
  * Daily login in headless Chromium against real servers: the admin invites a second person, who sets a
  * password through the invite link, signs in with it, adds a passkey (a CDP virtual authenticator),
  * signs in with that, is disabled and lands on the sign-in page on the next action, then uses a reset
- * link. A second server whose AINA_ORIGIN is plain HTTP on a non-localhost name checks that passkeys
+ * link, which wipes the passkey, tells bob once, and lands in bob's security record. The admin cannot
+ * turn password login off while accounts have no passkey. Every page runs under the server's CSP; a
+ * blocked resource shows up as a console error and fails the run. A second server whose AINA_ORIGIN is plain HTTP on a non-localhost name checks that passkeys
  * are hidden there. Screenshots go to web/out/auth/; the chosen ones are copied to
  * docs/decisions/assets/auth-*.png. Exits non-zero on any failed step or unexpected console error.
  *
@@ -27,8 +29,11 @@ const HTTP_BASE = `http://aina.test:${HTTP_PORT}`
 const BOB = { username: 'bob', displayName: '小布', password: 'verify-only-password-1' }
 const BOB_RESET = 'verify-only-password-2'
 
-/** Statuses the app gets on purpose: no login yet, a wrong password, a disabled account. */
-const EXPECTED_HTTP = /Failed to load resource: the server responded with a status of (401|404)/
+/**
+ * Statuses the app gets on purpose: no login yet, a wrong password, a disabled account, and (409) the
+ * refused attempt to turn password login off.
+ */
+const EXPECTED_HTTP = /Failed to load resource: the server responded with a status of (401|404|409)/
 
 const PUBLISH: Record<string, string> = {
   'admin-invite': 'auth-admin-invite',
@@ -38,6 +43,8 @@ const PUBLISH: Record<string, string> = {
   'admin-users': 'auth-admin-users',
   'disabled-login': 'auth-disabled',
   'reset-page': 'auth-reset',
+  'reset-notice': 'auth-reset-notice',
+  'security-log': 'auth-security-log',
   'login-http': 'auth-login-http',
   'settings-mobile-dark': 'auth-settings-mobile-dark',
 }
@@ -226,7 +233,9 @@ try {
   let reset = ''
 
   await step('管理員用啟動紀錄的連結建立帳號', async () => {
-    await admin.page.goto(setup)
+    const res = await admin.page.goto(setup)
+    const csp = res?.headers()['content-security-policy'] ?? ''
+    assert(csp.includes("script-src 'self'") && csp.includes("frame-ancestors 'none'"), `CSP: ${csp}`)
     await admin.page.locator('input[name="username"]').fill('ann')
     await admin.page.locator('input[name="displayName"]').fill('小安')
     await admin.page.getByRole('button', { name: '建立並登入' }).click()
@@ -366,6 +375,7 @@ try {
     await row.getByRole('button', { name: '產生重設連結' }).click()
     reset = await issuedLink(admin.page, `給 ${BOB.displayName} 的重設連結`)
     assert(reset.includes('/auth/reset/'), 'a reset link')
+    await admin.page.getByRole('list', { name: '還沒用掉的重設連結' }).getByText(`重設「${BOB.displayName}」`).waitFor()
     const bad = await checkIconsOpaque(admin.page)
     assert(bad.length === 0, bad.join('; '))
     await dismissToasts(admin.page)
@@ -382,6 +392,38 @@ try {
     await signedIn(bob.page)
   })
 
+  await step('bob 登入後看到帳號被重設的通知，打開帳號安全紀錄', async () => {
+    const notice = bob.page.getByRole('alertdialog', { name: '你的帳號剛被重設過' })
+    await notice.getByText(/管理員「小安」產生的重設連結/).waitFor()
+    await shot(bob.page, 'reset-notice')
+    await notice.getByRole('button', { name: '查看帳號安全紀錄' }).click()
+    await bob.page.getByRole('heading', { name: '帳號設定', level: 1 }).waitFor()
+    const log = bob.page.getByRole('list', { name: '帳號安全紀錄' })
+    await log.getByText(/重設了帳號/).waitFor()
+    for (const line of ['管理員「小安」產生了重設連結', '管理員「小安」停用了帳號', '管理員「小安」啟用了帳號']) {
+      assert((await log.getByText(line).count()) === 1, `the record shows: ${line}`)
+    }
+    await log.getByText(/你新增了 passkey/).waitFor()
+    assert((await bob.page.getByText('還沒有 passkey。').count()) === 1, 'the reset removed the old passkey')
+    await log.scrollIntoViewIfNeeded()
+    await shot(bob.page, 'security-log')
+    await bob.page.reload()
+    await bob.page.getByRole('heading', { name: '帳號設定', level: 1 }).waitFor()
+    await bob.page.getByRole('list', { name: '帳號安全紀錄' }).waitFor()
+    assert((await bob.page.getByRole('alertdialog').count()) === 0, 'the notice shows once')
+  })
+
+  await step('重設連結用掉後從管理頁消失；有人沒有 passkey 時不能關閉密碼登入', async () => {
+    await admin.page.reload()
+    await admin.page.getByRole('heading', { name: '管理', level: 1 }).waitFor()
+    await admin.page.getByText('沒有還沒用掉的重設連結。').waitFor()
+    const toggle = admin.page.getByRole('checkbox', { name: /允許用密碼登入/ })
+    await toggle.click()
+    await admin.page.getByText(/這些帳號還沒有 passkey.*小安、小布/).waitFor()
+    assert(await toggle.isChecked(), 'password login stays on')
+    await dismissToasts(admin.page)
+  })
+
   await step('手機深色：帳號設定', async () => {
     const phone = await open(browser, { scheme: 'dark', mobile: true })
     try {
@@ -392,7 +434,7 @@ try {
       await phone.page.getByRole('button', { name: '打開側邊欄' }).waitFor()
       await phone.page.goto(`${BASE}/settings`)
       await phone.page.getByRole('heading', { name: '帳號設定', level: 1 }).waitFor()
-      await phone.page.getByRole('list', { name: 'Passkey' }).getByRole('listitem').first().waitFor()
+      await phone.page.getByRole('list', { name: '帳號安全紀錄' }).getByRole('listitem').first().waitFor()
       const bad = await checkIconsOpaque(phone.page)
       assert(bad.length === 0, bad.join('; '))
       await shot(phone.page, 'settings-mobile-dark')

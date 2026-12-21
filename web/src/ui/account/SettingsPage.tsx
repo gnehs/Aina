@@ -4,7 +4,7 @@ import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from
 import { createPasskey, passkeySupport, syncPasskeys, syncUserDetails } from '../../api/auth'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
-import type { Login } from '../../domain'
+import type { Login, SecurityEvent } from '../../domain'
 import { failureOf, notify, reportFailure } from '../../state/feedback'
 import { openPage } from '../../state/pages'
 import { useWorkspace, workspace } from '../../state/workspace'
@@ -61,6 +61,7 @@ export default function SettingsPage() {
           <p className="muted">{text.settings.loading}</p>
         )}
         <DevicesSection />
+        <SecurityLogSection />
         <AgentsEntry />
       </main>
     </div>
@@ -395,6 +396,41 @@ function DevicesSection() {
           {text.account.logoutOthers}
         </button>
       </div>
+    </section>
+  )
+}
+
+/** The account's own security record: who changed how it logs in, and when. Read-only, for everyone. */
+function SecurityLogSection() {
+  const [events, setEvents] = useState<SecurityEvent[] | null>(null)
+  const id = useId()
+  useEffect(() => {
+    api.call('account.security_log', {}).then(
+      (r) => setEvents(r.events),
+      (error: unknown) => reportFailure(error),
+    )
+  }, [])
+  return (
+    <section className="account-section" aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`}>{text.settings.logTitle}</h2>
+      <p className="lead">{text.settings.logLead}</p>
+      {events === null ? (
+        <p className="muted">{text.settings.loading}</p>
+      ) : events.length === 0 ? (
+        <p className="muted">{text.settings.logEmpty}</p>
+      ) : (
+        <ol className="device-list" aria-label={text.settings.logTitle}>
+          {events.map((e) => (
+            <li key={e.id} className="device" data-kind={e.kind}>
+              <span className="device-name">{text.settings.logWhat(e.kind, text.settings.logBy(e.by), e.label)}</span>
+              <span className="device-meta">
+                <time dateTime={e.at}>{absoluteTime(e.at)}</time>
+                {e.device || e.ip ? ` · ${text.settings.logFrom(e.device, e.ip)}` : null}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
     </section>
   )
 }

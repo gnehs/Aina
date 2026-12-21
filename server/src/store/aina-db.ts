@@ -70,6 +70,8 @@ export type SecurityActor =
 
 /** One line of an account's own security record. Only ever added; nothing changes or removes one. */
 export type SecurityEvent = {
+  /** Increases with each event, so it orders them and keys them. */
+  readonly id: number
   readonly kind: SecurityEventKind
   readonly by: SecurityActor
   /** The browser that did it, when one did. */
@@ -277,6 +279,7 @@ const toLink = (r: LinkRow): LoginLinkFacts => ({
 })
 
 type EventRow = {
+  id: number
   kind: SecurityEventKind
   by_kind: SecurityActor['kind']
   by_user: string | null
@@ -286,8 +289,9 @@ type EventRow = {
   label: string | null
   at: string
 }
-const eventCols = 'kind, by_kind, by_user, by_name, device, ip, label, at'
+const eventCols = 'id, kind, by_kind, by_user, by_name, device, ip, label, at'
 const toEvent = (r: EventRow): SecurityEvent => ({
+  id: r.id,
   kind: r.kind,
   by:
     r.by_kind === 'admin' && r.by_user
@@ -805,7 +809,7 @@ export function createAinaDb(db: Db) {
       db.run('DELETE FROM passkeys WHERE user_id = ?', [userId])
     },
 
-    addSecurityEvent(userId: UserId, event: Omit<SecurityEvent, 'at'>, at: string): void {
+    addSecurityEvent(userId: UserId, event: Omit<SecurityEvent, 'id' | 'at'>, at: string): void {
       const by = event.by
       db.run(
         `INSERT INTO security_events (user_id, kind, by_kind, by_user, by_name, device, ip, label, at)

@@ -35,6 +35,7 @@ export default function AdminPage() {
       <main className="account-body">
         <InviteSection listing={listing} reload={reload} />
         <UsersSection listing={listing} reload={reload} />
+        <ResetLinksSection listing={listing} reload={reload} />
         <SiteSection />
       </main>
     </div>
@@ -278,6 +279,46 @@ function UsersSection({ listing, reload }: { listing: Listing | null; reload: ()
               </li>
             )
           })}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+/** Reset links nobody has used yet. Any admin can revoke one; the account's record notes it. */
+function ResetLinksSection({ listing, reload }: { listing: Listing | null; reload: () => Promise<void> }) {
+  const id = useId()
+  const revoke = async (linkId: Listing['resetLinks'][number]['id']) => {
+    try {
+      await api.call('admin.revoke_reset_link', { linkId })
+      notify(text.admin.resetRevoked, { type: 'success' })
+      await reload()
+    } catch (error) {
+      reportFailure(error)
+    }
+  }
+  return (
+    <section className="account-section" aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`}>{text.admin.resetsTitle}</h2>
+      {listing === null ? (
+        <p className="muted">{text.admin.loading}</p>
+      ) : listing.resetLinks.length === 0 ? (
+        <p className="muted">{text.admin.resetsEmpty}</p>
+      ) : (
+        <ul className="item-list" aria-label={text.admin.resetsTitle}>
+          {listing.resetLinks.map((l) => (
+            <li key={l.id} className="item">
+              <span className="item-main">
+                <span className="item-title">{text.admin.resetsFor(l.displayName)}</span>
+                <span className="item-meta">{text.admin.resetsMeta(l.createdBy, absoluteTime(l.expiresAt))}</span>
+              </span>
+              <span className="item-actions">
+                <button type="button" className="button small" onClick={() => void revoke(l.id)}>
+                  {text.admin.revoke}
+                </button>
+              </span>
+            </li>
+          ))}
         </ul>
       )}
     </section>

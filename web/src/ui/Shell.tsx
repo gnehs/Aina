@@ -5,6 +5,7 @@ import { sectionOf } from '../domain'
 import { navigate, useRoute } from '../state/router'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
+import { ResetNotice } from './account/ResetNotice'
 import { EmojiPicker } from './EmojiPicker'
 import { useIsWide } from './hooks'
 import { Main } from './main/Main'
@@ -92,6 +93,7 @@ export default function Shell() {
       <OnDemand panel="palette" component={CommandPalette} />
       <OnDemand panel="newProject" component={NewProjectDialog} />
       <OnDemand panel="devices" component={DevicesDialog} />
+      <ResetNotice />
     </div>
   )
 }
