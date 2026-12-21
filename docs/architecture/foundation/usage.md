@@ -223,7 +223,7 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 | `members.candidates` | `{}` | `{ people: [{ userId, username, displayName }] }`：只列和你共用過專案的人，不列全站帳號 |
 | `projects.rename`、`projects.set_icon` | `{ projectId, name }`、`{ projectId, icon }` | 專案資料。擁有者，或建立這份草稿的 Agent |
 | `projects.retire_draft` | `{ projectId }` | 專案資料。草稿的擁有者或建立它的 Agent |
-| `tree.set_agent_hidden` | `{ projectId, basis, nodeId, hidden }` | `{}`。至少「使用」；隱藏的節點和底下的內容 Agent 都讀不到 |
+| `tree.set_agent_hidden` | `{ projectId, basis, nodeId, hidden }` | `{ id, agentHidden }`。至少「使用」；隱藏的節點和底下的內容 Agent 都讀不到 |
 | `agents.list` | `{}` | `{ mcpUrl, agents: [{ id, name, canCreateProjects, createdAt, grants, tokens }] }`，只有自己的 Agent |
 | `agents.create`、`agents.update` | `{ name, canCreateProjects }`（`update` 多 `agentId`） | `{ id }`、`{}` |
 | `agents.revoke` | `{ agentId }` | `{}`。所有 token 失效、授權全部移除 |
