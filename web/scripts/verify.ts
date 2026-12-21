@@ -575,6 +575,16 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await dialog.locator('.undo-preview li').first().waitFor()
     const listed = await dialog.locator('.undo-preview li').count()
     assert(listed > 1, `group lists its changes before undoing: ${listed}`)
+    const wideNote = await dialog.getByRole('note').innerText()
+    assert(
+      wideNote.includes('範圍很大') && wideNote.includes(`${listed} 筆`),
+      `a large group is called out: ${wideNote}`,
+    )
+    assert(
+      (await dialog.getByText(`這一組有 ${listed} 筆修改`).count()) === 1,
+      `the dialog counts the changes the server listed: ${listed}`,
+    )
+    await dialog.getByRole('button', { name: `撤銷這 ${listed} 筆` }).waitFor()
     const numbers = await dialog.locator('.undo-index').evaluateAll((els) =>
       els.map((e) => {
         const r = document.createRange()

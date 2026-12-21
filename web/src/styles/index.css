@@ -2097,6 +2097,19 @@ fieldset.add-row {
   color: var(--ink-muted);
 }
 
+.callout {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-m);
+  font-size: 13.5px;
+  line-height: 1.55;
+
+  &.warning {
+    border: 1px solid color-mix(in oklab, var(--warning) 45%, var(--paper));
+    background: color-mix(in oklab, var(--warning) 12%, var(--paper));
+  }
+}
+
 .undo-conflicts {
   display: grid;
   gap: 10px;

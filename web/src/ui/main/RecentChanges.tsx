@@ -20,6 +20,11 @@ type UndoConflict = Extract<ActionError, { code: 'undo_conflict' }>['conflicts']
 type Target = Omit<Input<'history.undo'>, 'projectId' | 'resolutions'>
 type Row = Change['rows'][number]['after']
 
+/** A group of more than this many changes is called out as large before it can be undone. */
+const WIDE_GROUP = 5
+/** The most the server returns for one list; a group this long may continue past what is shown. */
+const GROUP_LIMIT = 500
+
 const titleOf = (row: Row) => (row && typeof row.title === 'string' ? row.title : null)
 
 /** One line per change, in words a person reads; built from the rows' before and after values. */
@@ -51,6 +56,53 @@ type Dialog =
   | { kind: 'group'; target: Target; changes: Change[] | null }
   | { kind: 'conflict'; target: Target; conflicts: readonly UndoConflict[]; choices: ('revert' | 'keep')[] }
 
+function GroupConfirm({
+  changes,
+  busy,
+  onConfirm,
+}: {
+  changes: Change[] | null
+  busy: boolean
+  onConfirm: () => void
+}) {
+  const nodes = changes ? new Set(changes.flatMap((c) => c.rows.flatMap((r) => (r.node ? [r.node] : [])))).size : 0
+  const wide = !!changes && changes.length > WIDE_GROUP
+  const oldest = changes?.at(-1)
+  const newest = changes?.at(0)
+  return (
+    <>
+      <AlertDialogTitle className="dialog-title">{text.history.groupTitle}</AlertDialogTitle>
+      <AlertDialogDescription className="dialog-description">
+        {changes ? text.history.groupBody(changes.length, changes.length >= GROUP_LIMIT) : text.history.groupLoading}
+      </AlertDialogDescription>
+      {changes && wide && oldest && newest ? (
+        <p className="callout warning" role="note">
+          {text.history.groupWide(changes.length, nodes, absoluteTime(oldest.at), absoluteTime(newest.at))}
+        </p>
+      ) : null}
+      {changes ? (
+        <ol className="undo-preview" aria-label={text.history.groupListLabel}>
+          {changes.map((c, i) => (
+            <li key={c.id}>
+              <span className="undo-index">{i + 1}</span>
+              <span>
+                {describe(c)}
+                <span className="muted"> · {relativeTime(c.at)}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      <div className="dialog-actions">
+        <AlertDialogClose className="button">{text.history.cancel}</AlertDialogClose>
+        <button type="button" className="button primary" disabled={!changes || busy} onClick={onConfirm}>
+          {changes ? text.history.confirmGroup(changes.length) : text.history.confirm}
+        </button>
+      </div>
+    </>
+  )
+}
+
 /**
  * The project's (or one node's) latest changes, each undoable. A group is listed in full before it
  * is undone. When later edits stand in the way, the person picks per row: put it back or keep it.
@@ -74,16 +126,21 @@ export function RecentChanges({ project, nodeId }: { project: Project; nodeId?: 
     }
   }, [project.id, revision])
 
-  const { shown, undone, groupSize } = useMemo(() => {
+  const { shown, undone, grouped } = useMemo(() => {
     const list = Array.isArray(changes) ? changes : []
     const undone = new Set(list.flatMap((c) => c.undoes))
-    const groupSize = new Map<string, number>()
-    for (const c of list) if (c.kind === 'content') groupSize.set(c.groupId, (groupSize.get(c.groupId) ?? 0) + 1)
+    const inGroup = new Set<string>()
+    const grouped = new Set<string>()
+    for (const c of list) {
+      if (c.kind !== 'content') continue
+      if (inGroup.has(c.groupId)) grouped.add(c.groupId)
+      inGroup.add(c.groupId)
+    }
     const shown = list
       .filter((c) => c.kind === 'content')
       .filter((c) => !nodeId || c.rows.some((r) => r.node === nodeId))
       .slice(0, 8)
-    return { shown, undone, groupSize }
+    return { shown, undone, grouped }
   }, [changes, nodeId])
 
   const run = async (target: Target, resolutions?: Input<'history.undo'>['resolutions']) => {
@@ -108,7 +165,7 @@ export function RecentChanges({ project, nodeId }: { project: Project; nodeId?: 
     const target = { groupId }
     setDialog({ kind: 'group', target, changes: null })
     try {
-      const r = await api.call('history.list_changes', { projectId: project.id, groupId, limit: 100 })
+      const r = await api.call('history.list_changes', { projectId: project.id, groupId, limit: GROUP_LIMIT })
       setDialog({ kind: 'group', target, changes: r.changes.filter((c) => c.kind === 'content') })
     } catch (error) {
       setDialog(null)
@@ -130,7 +187,6 @@ export function RecentChanges({ project, nodeId }: { project: Project; nodeId?: 
       ) : (
         <ul className="change-list">
           {shown.map((c, i) => {
-            const size = groupSize.get(c.groupId) ?? 1
             const firstOfGroup = shown.findIndex((x) => x.groupId === c.groupId) === i
             return (
               <li key={c.id} className="change">
@@ -155,14 +211,14 @@ export function RecentChanges({ project, nodeId }: { project: Project; nodeId?: 
                       <Undo2 size={14} strokeWidth={1.75} aria-hidden="true" />
                       {text.history.undo}
                     </button>
-                    {size > 1 && firstOfGroup ? (
+                    {grouped.has(c.groupId) && firstOfGroup ? (
                       <button
                         type="button"
                         className="button small ghost"
                         disabled={busy}
                         onClick={() => void openGroup(c.groupId)}
                       >
-                        {text.history.undoGroup(size)}
+                        {text.history.undoGroup}
                       </button>
                     ) : null}
                   </span>
@@ -182,36 +238,7 @@ export function RecentChanges({ project, nodeId }: { project: Project; nodeId?: 
         <AlertDialogBackdrop className="dialog-backdrop" />
         <AlertDialogContent className="dialog confirm">
           {dialog?.kind === 'group' ? (
-            <>
-              <AlertDialogTitle className="dialog-title">{text.history.groupTitle}</AlertDialogTitle>
-              <AlertDialogDescription className="dialog-description">
-                {dialog.changes ? text.history.groupBody(dialog.changes.length) : text.history.groupLoading}
-              </AlertDialogDescription>
-              {dialog.changes ? (
-                <ol className="undo-preview">
-                  {dialog.changes.map((c, i) => (
-                    <li key={c.id}>
-                      <span className="undo-index">{i + 1}</span>
-                      <span>
-                        {describe(c)}
-                        <span className="muted"> · {relativeTime(c.at)}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              ) : null}
-              <div className="dialog-actions">
-                <AlertDialogClose className="button">{text.history.cancel}</AlertDialogClose>
-                <button
-                  type="button"
-                  className="button primary"
-                  disabled={!dialog.changes || busy}
-                  onClick={() => void run(dialog.target)}
-                >
-                  {text.history.confirm}
-                </button>
-              </div>
-            </>
+            <GroupConfirm changes={dialog.changes} busy={busy} onConfirm={() => void run(dialog.target)} />
           ) : dialog?.kind === 'conflict' ? (
             <>
               <AlertDialogTitle className="dialog-title">{text.history.conflictTitle}</AlertDialogTitle>
