@@ -19,6 +19,7 @@ import { text } from '../../text'
 import { absoluteTime, pointTitle, relativeTime } from '../format'
 import { iconOfKind, NodeIcon, ProjectIcon } from '../icons'
 import { setPanel } from '../overlays'
+import { DraftOrigin, ShareButton } from '../share/ShareButton'
 import { changeLifecycle } from '../sidebar/RowMenu'
 import { RecentChanges } from './RecentChanges'
 
@@ -69,12 +70,14 @@ export function ProjectPage({ project, nodes }: { project: Project; nodes: reado
             {status}
           </span>
           <span>{project.flavor === 'notes' ? text.main.notesFlavor : (text.main.role[project.role] ?? '')}</span>
+          <ShareButton project={project} />
         </p>
       </div>
 
       {project.lifecycle === 'draft' ? (
         <div className="notice">
           <p>{text.main.draftNotice}</p>
+          <DraftOrigin project={project} />
           {can(project, 'owner') ? (
             <button type="button" className="button small" onClick={() => void changeLifecycle(project, 'active')}>
               {text.projectMenu.keepDraft}
