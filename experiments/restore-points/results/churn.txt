@@ -1,0 +1,2 @@
+light [["_aina_cells",80],["_aina_paragraphs",14],["_aina_fts_data",13],["bookings_checkin",7],["_aina_fts_docsize",6],["sqlite_autoindex__aina_cells_1",4],["sqlite_schema",1],["_aina_nodes",1],["_aina_paragraphs_doc",1],["_aina_fts_idx",1],["bookings",1],["expenses",1]]
+heavy [["bookings_checkin",930],["_aina_cells",664],["bookings",431],["_aina_fts_data",307],["free/other",116],["_aina_paragraphs",36],["_aina_fts_docsize",11],["_aina_fts_idx",9],["sqlite_autoindex__aina_cells_1",4],["sqlite_schema",1],["_aina_nodes",1],["_aina_paragraphs_doc",1],["expenses",1]]

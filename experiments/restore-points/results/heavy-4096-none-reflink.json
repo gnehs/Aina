@@ -1,0 +1,668 @@
+{
+  "cfg": {
+    "pageSize": 4096,
+    "autoVacuum": "none"
+  },
+  "intensity": "heavy",
+  "points": 76,
+  "scale": 1.18,
+  "liveBytes": 344076288,
+  "check": [
+    1,
+    11,
+    38,
+    48,
+    61,
+    76
+  ],
+  "reflink": {
+    "bytes": 21068156928,
+    "createMs": {
+      "n": 76,
+      "median": 0.26254199999993943,
+      "min": 0.227999999999156,
+      "max": 0.5742089999985183
+    },
+    "materializeMs": {
+      "n": 6,
+      "median": 109.69704099999944,
+      "min": 53.024249999994936,
+      "max": 136.97920799999702
+    },
+    "verified": {
+      "1": true,
+      "11": true,
+      "38": true,
+      "48": true,
+      "61": true,
+      "76": true
+    },
+    "expire": {
+      "points": 20,
+      "removeMs": 172.04416600000695,
+      "collectMs": 0.04179100001056213,
+      "bytesBefore": 21068156928,
+      "bytesAfter": 16547442688,
+      "reclaimedByCollect": 0
+    },
+    "rollbackMs": {
+      "n": 2,
+      "median": 69.27087500000198,
+      "min": 32.634957999995095,
+      "max": 69.27087500000198
+    },
+    "rollbackOk": true,
+    "rollbackUndoOk": true
+  },
+  "fs.usedSinceStart": 1499848704,
+  "timeline": [
+    {
+      "i": 1,
+      "batchMs": 166.927667,
+      "walFrames": 3068,
+      "liveBytes": 205856768,
+      "reflink.bytes": 205856768,
+      "fs.usedSinceStart": 21000192
+    },
+    {
+      "i": 2,
+      "batchMs": 88.83154100000002,
+      "walFrames": 3579,
+      "liveBytes": 209162240,
+      "reflink.bytes": 415019008,
+      "fs.usedSinceStart": 44204032
+    },
+    {
+      "i": 3,
+      "batchMs": 62.55404199999998,
+      "walFrames": 3037,
+      "liveBytes": 210022400,
+      "reflink.bytes": 625041408,
+      "fs.usedSinceStart": 65347584
+    },
+    {
+      "i": 4,
+      "batchMs": 67.95341699999994,
+      "walFrames": 3287,
+      "liveBytes": 213069824,
+      "reflink.bytes": 838111232,
+      "fs.usedSinceStart": 87429120
+    },
+    {
+      "i": 5,
+      "batchMs": 58.43024999999989,
+      "walFrames": 3052,
+      "liveBytes": 214528000,
+      "reflink.bytes": 1052639232,
+      "fs.usedSinceStart": 108081152
+    },
+    {
+      "i": 6,
+      "batchMs": 62.64104099999986,
+      "walFrames": 3075,
+      "liveBytes": 216322048,
+      "reflink.bytes": 1268961280,
+      "fs.usedSinceStart": 129527808
+    },
+    {
+      "i": 7,
+      "batchMs": 66.39075000000003,
+      "walFrames": 3420,
+      "liveBytes": 218595328,
+      "reflink.bytes": 1487556608,
+      "fs.usedSinceStart": 152170496
+    },
+    {
+      "i": 8,
+      "batchMs": 63.94079200000033,
+      "walFrames": 3132,
+      "liveBytes": 220770304,
+      "reflink.bytes": 1708326912,
+      "fs.usedSinceStart": 174034944
+    },
+    {
+      "i": 9,
+      "batchMs": 68.34537499999988,
+      "walFrames": 3363,
+      "liveBytes": 223322112,
+      "reflink.bytes": 1931649024,
+      "fs.usedSinceStart": 196861952
+    },
+    {
+      "i": 10,
+      "batchMs": 63.31687499999998,
+      "walFrames": 3152,
+      "liveBytes": 225091584,
+      "reflink.bytes": 2156740608,
+      "fs.usedSinceStart": 219340800
+    },
+    {
+      "i": 11,
+      "batchMs": 92.2216669999998,
+      "walFrames": 4034,
+      "liveBytes": 228585472,
+      "reflink.bytes": 2385326080,
+      "fs.usedSinceStart": 245256192
+    },
+    {
+      "i": 12,
+      "batchMs": 69.70800000000054,
+      "walFrames": 3133,
+      "liveBytes": 228773888,
+      "reflink.bytes": 2614099968,
+      "fs.usedSinceStart": 267591680
+    },
+    {
+      "i": 13,
+      "batchMs": 63.090124999999716,
+      "walFrames": 3180,
+      "liveBytes": 231157760,
+      "reflink.bytes": 2845257728,
+      "fs.usedSinceStart": 289812480
+    },
+    {
+      "i": 14,
+      "batchMs": 61.06287500000053,
+      "walFrames": 3190,
+      "liveBytes": 232390656,
+      "reflink.bytes": 3077648384,
+      "fs.usedSinceStart": 312643584
+    },
+    {
+      "i": 15,
+      "batchMs": 66.2889580000001,
+      "walFrames": 3286,
+      "liveBytes": 235360256,
+      "reflink.bytes": 3313008640,
+      "fs.usedSinceStart": 335814656
+    },
+    {
+      "i": 16,
+      "batchMs": 60.8080829999999,
+      "walFrames": 3105,
+      "liveBytes": 236843008,
+      "reflink.bytes": 3549851648,
+      "fs.usedSinceStart": 358158336
+    },
+    {
+      "i": 17,
+      "batchMs": 65.64441699999952,
+      "walFrames": 3274,
+      "liveBytes": 239837184,
+      "reflink.bytes": 3789688832,
+      "fs.usedSinceStart": 380784640
+    },
+    {
+      "i": 18,
+      "batchMs": 58.94908400000077,
+      "walFrames": 3041,
+      "liveBytes": 241295360,
+      "reflink.bytes": 4030984192,
+      "fs.usedSinceStart": 402497536
+    },
+    {
+      "i": 19,
+      "batchMs": 58.065459000000374,
+      "walFrames": 3049,
+      "liveBytes": 243298304,
+      "reflink.bytes": 4274282496,
+      "fs.usedSinceStart": 424681472
+    },
+    {
+      "i": 20,
+      "batchMs": 91.69691599999987,
+      "walFrames": 4285,
+      "liveBytes": 246431744,
+      "reflink.bytes": 4520714240,
+      "fs.usedSinceStart": 451694592
+    },
+    {
+      "i": 21,
+      "batchMs": 63.33216699999957,
+      "walFrames": 3101,
+      "liveBytes": 246808576,
+      "reflink.bytes": 4767522816,
+      "fs.usedSinceStart": 474636288
+    },
+    {
+      "i": 22,
+      "batchMs": 67.69525000000067,
+      "walFrames": 3277,
+      "liveBytes": 249458688,
+      "reflink.bytes": 5016981504,
+      "fs.usedSinceStart": 497790976
+    },
+    {
+      "i": 23,
+      "batchMs": 69.77687499999956,
+      "walFrames": 3041,
+      "liveBytes": 250904576,
+      "reflink.bytes": 5267886080,
+      "fs.usedSinceStart": 519806976
+    },
+    {
+      "i": 24,
+      "batchMs": 66.0054999999993,
+      "walFrames": 3325,
+      "liveBytes": 253538304,
+      "reflink.bytes": 5521424384,
+      "fs.usedSinceStart": 543653888
+    },
+    {
+      "i": 25,
+      "batchMs": 60.67333300000064,
+      "walFrames": 3038,
+      "liveBytes": 254685184,
+      "reflink.bytes": 5776109568,
+      "fs.usedSinceStart": 566530048
+    },
+    {
+      "i": 26,
+      "batchMs": 67.20487499999945,
+      "walFrames": 3296,
+      "liveBytes": 257294336,
+      "reflink.bytes": 6033403904,
+      "fs.usedSinceStart": 590086144
+    },
+    {
+      "i": 27,
+      "batchMs": 74.34362499999952,
+      "walFrames": 3067,
+      "liveBytes": 258404352,
+      "reflink.bytes": 6291808256,
+      "fs.usedSinceStart": 613031936
+    },
+    {
+      "i": 28,
+      "batchMs": 85.04608299999927,
+      "walFrames": 3758,
+      "liveBytes": 261935104,
+      "reflink.bytes": 6553743360,
+      "fs.usedSinceStart": 638750720
+    },
+    {
+      "i": 29,
+      "batchMs": 98.42120799999975,
+      "walFrames": 4311,
+      "liveBytes": 263327744,
+      "reflink.bytes": 6817071104,
+      "fs.usedSinceStart": 668164096
+    },
+    {
+      "i": 30,
+      "batchMs": 106.08958399999938,
+      "walFrames": 4653,
+      "liveBytes": 264880128,
+      "reflink.bytes": 7081951232,
+      "fs.usedSinceStart": 698945536
+    },
+    {
+      "i": 31,
+      "batchMs": 104.24433400000089,
+      "walFrames": 4277,
+      "liveBytes": 266555392,
+      "reflink.bytes": 7348506624,
+      "fs.usedSinceStart": 728305664
+    },
+    {
+      "i": 32,
+      "batchMs": 134.88424999999916,
+      "walFrames": 4686,
+      "liveBytes": 267780096,
+      "reflink.bytes": 7616286720,
+      "fs.usedSinceStart": 761171968
+    },
+    {
+      "i": 33,
+      "batchMs": 143.8917079999992,
+      "walFrames": 4713,
+      "liveBytes": 268890112,
+      "reflink.bytes": 7885176832,
+      "fs.usedSinceStart": 795316224
+    },
+    {
+      "i": 34,
+      "batchMs": 126.41666700000133,
+      "walFrames": 4293,
+      "liveBytes": 270090240,
+      "reflink.bytes": 8155267072,
+      "fs.usedSinceStart": 824512512
+    },
+    {
+      "i": 35,
+      "batchMs": 126.27533299999959,
+      "walFrames": 4807,
+      "liveBytes": 271376384,
+      "reflink.bytes": 8426643456,
+      "fs.usedSinceStart": 856592384
+    },
+    {
+      "i": 36,
+      "batchMs": 105.1747090000008,
+      "walFrames": 4151,
+      "liveBytes": 272596992,
+      "reflink.bytes": 8699240448,
+      "fs.usedSinceStart": 884543488
+    },
+    {
+      "i": 37,
+      "batchMs": 93.02379199999996,
+      "walFrames": 4114,
+      "liveBytes": 273973248,
+      "reflink.bytes": 8973213696,
+      "fs.usedSinceStart": 912654336
+    },
+    {
+      "i": 38,
+      "batchMs": 59.86041599999953,
+      "walFrames": 3111,
+      "liveBytes": 274386944,
+      "reflink.bytes": 9247600640,
+      "fs.usedSinceStart": 936292352
+    },
+    {
+      "i": 39,
+      "batchMs": 74.65149999999994,
+      "walFrames": 3276,
+      "liveBytes": 276824064,
+      "reflink.bytes": 9524424704,
+      "fs.usedSinceStart": 959229952
+    },
+    {
+      "i": 40,
+      "batchMs": 72.19550000000163,
+      "walFrames": 3067,
+      "liveBytes": 278491136,
+      "reflink.bytes": 9802915840,
+      "fs.usedSinceStart": 981921792
+    },
+    {
+      "i": 41,
+      "batchMs": 73.72529199999917,
+      "walFrames": 3343,
+      "liveBytes": 280895488,
+      "reflink.bytes": 10083811328,
+      "fs.usedSinceStart": 1005600768
+    },
+    {
+      "i": 42,
+      "batchMs": 69.89208399999916,
+      "walFrames": 3122,
+      "liveBytes": 282382336,
+      "reflink.bytes": 10366193664,
+      "fs.usedSinceStart": 1028194304
+    },
+    {
+      "i": 43,
+      "batchMs": 100.49241699999766,
+      "walFrames": 3225,
+      "liveBytes": 284733440,
+      "reflink.bytes": 10650927104,
+      "fs.usedSinceStart": 1051328512
+    },
+    {
+      "i": 44,
+      "batchMs": 82.48395800000071,
+      "walFrames": 3091,
+      "liveBytes": 285900800,
+      "reflink.bytes": 10936827904,
+      "fs.usedSinceStart": 1074229248
+    },
+    {
+      "i": 45,
+      "batchMs": 125.0902079999978,
+      "walFrames": 4075,
+      "liveBytes": 289243136,
+      "reflink.bytes": 11226071040,
+      "fs.usedSinceStart": 1101189120
+    },
+    {
+      "i": 46,
+      "batchMs": 63.53854200000205,
+      "walFrames": 2962,
+      "liveBytes": 289320960,
+      "reflink.bytes": 11515392000,
+      "fs.usedSinceStart": 1123000320
+    },
+    {
+      "i": 47,
+      "batchMs": 83.54758299999958,
+      "walFrames": 3236,
+      "liveBytes": 291971072,
+      "reflink.bytes": 11807363072,
+      "fs.usedSinceStart": 1145634816
+    },
+    {
+      "i": 48,
+      "batchMs": 70.80166699999972,
+      "walFrames": 3085,
+      "liveBytes": 293138432,
+      "reflink.bytes": 12100501504,
+      "fs.usedSinceStart": 1168732160
+    },
+    {
+      "i": 49,
+      "batchMs": 80.43620899999951,
+      "walFrames": 3241,
+      "liveBytes": 295829504,
+      "reflink.bytes": 12396331008,
+      "fs.usedSinceStart": 1191931904
+    },
+    {
+      "i": 50,
+      "batchMs": 77.71945799999958,
+      "walFrames": 3073,
+      "liveBytes": 296972288,
+      "reflink.bytes": 12693303296,
+      "fs.usedSinceStart": 1214455808
+    },
+    {
+      "i": 51,
+      "batchMs": 73.4320000000007,
+      "walFrames": 3245,
+      "liveBytes": 299626496,
+      "reflink.bytes": 12992929792,
+      "fs.usedSinceStart": 1237471232
+    },
+    {
+      "i": 52,
+      "batchMs": 65.76616600000125,
+      "walFrames": 3095,
+      "liveBytes": 300765184,
+      "reflink.bytes": 13293694976,
+      "fs.usedSinceStart": 1260240896
+    },
+    {
+      "i": 53,
+      "batchMs": 61.42595899999651,
+      "walFrames": 2983,
+      "liveBytes": 302481408,
+      "reflink.bytes": 13596176384,
+      "fs.usedSinceStart": 1281966080
+    },
+    {
+      "i": 54,
+      "batchMs": 102.54512499999691,
+      "walFrames": 4144,
+      "liveBytes": 305664000,
+      "reflink.bytes": 13901840384,
+      "fs.usedSinceStart": 1309356032
+    },
+    {
+      "i": 55,
+      "batchMs": 72.05825000000186,
+      "walFrames": 3024,
+      "liveBytes": 306233344,
+      "reflink.bytes": 14208073728,
+      "fs.usedSinceStart": 1331318784
+    },
+    {
+      "i": 56,
+      "batchMs": 85.47408299999734,
+      "walFrames": 3281,
+      "liveBytes": 308588544,
+      "reflink.bytes": 14516662272,
+      "fs.usedSinceStart": 1354424320
+    },
+    {
+      "i": 57,
+      "batchMs": 74.25733400000172,
+      "walFrames": 3134,
+      "liveBytes": 310038528,
+      "reflink.bytes": 14826700800,
+      "fs.usedSinceStart": 1377710080
+    },
+    {
+      "i": 58,
+      "batchMs": 75.55495800000062,
+      "walFrames": 3202,
+      "liveBytes": 312676352,
+      "reflink.bytes": 15139377152,
+      "fs.usedSinceStart": 1400971264
+    },
+    {
+      "i": 59,
+      "batchMs": 74.7311669999981,
+      "walFrames": 3110,
+      "liveBytes": 313843712,
+      "reflink.bytes": 15453220864,
+      "fs.usedSinceStart": 1423794176
+    },
+    {
+      "i": 60,
+      "batchMs": 101.65141700000095,
+      "walFrames": 3294,
+      "liveBytes": 316579840,
+      "reflink.bytes": 15769800704,
+      "fs.usedSinceStart": 1447333888
+    },
+    {
+      "i": 61,
+      "batchMs": 69.89658299999792,
+      "walFrames": 3064,
+      "liveBytes": 317718528,
+      "reflink.bytes": 16087519232,
+      "fs.usedSinceStart": 1469775872
+    },
+    {
+      "i": 62,
+      "batchMs": 85.31124999999884,
+      "walFrames": 3337,
+      "liveBytes": 320417792,
+      "reflink.bytes": 16407937024,
+      "fs.usedSinceStart": 1493684224
+    },
+    {
+      "i": 63,
+      "batchMs": 135.49150000000373,
+      "walFrames": 4290,
+      "liveBytes": 322588672,
+      "reflink.bytes": 16730525696,
+      "fs.usedSinceStart": 1521795072
+    },
+    {
+      "i": 64,
+      "batchMs": 132.73791700000584,
+      "walFrames": 4753,
+      "liveBytes": 324050944,
+      "reflink.bytes": 17054576640,
+      "fs.usedSinceStart": 1553715200
+    },
+    {
+      "i": 65,
+      "batchMs": 118.7692090000055,
+      "walFrames": 4681,
+      "liveBytes": 325566464,
+      "reflink.bytes": 17380143104,
+      "fs.usedSinceStart": 1585909760
+    },
+    {
+      "i": 66,
+      "batchMs": 80.71341699999903,
+      "walFrames": 3215,
+      "liveBytes": 325607424,
+      "reflink.bytes": 17705750528,
+      "fs.usedSinceStart": 1610260480
+    },
+    {
+      "i": 67,
+      "batchMs": 81.41591699999844,
+      "walFrames": 3304,
+      "liveBytes": 327987200,
+      "reflink.bytes": 18033737728,
+      "fs.usedSinceStart": 1634426880
+    },
+    {
+      "i": 68,
+      "batchMs": 74.10029100000247,
+      "walFrames": 3028,
+      "liveBytes": 329216000,
+      "reflink.bytes": 18362953728,
+      "fs.usedSinceStart": 1657442304
+    },
+    {
+      "i": 69,
+      "batchMs": 84.68154199999844,
+      "walFrames": 3316,
+      "liveBytes": 331841536,
+      "reflink.bytes": 18694795264,
+      "fs.usedSinceStart": 1681219584
+    },
+    {
+      "i": 70,
+      "batchMs": 82.18924999999581,
+      "walFrames": 3096,
+      "liveBytes": 332996608,
+      "reflink.bytes": 19027791872,
+      "fs.usedSinceStart": 1704890368
+    },
+    {
+      "i": 71,
+      "batchMs": 90.88012499999604,
+      "walFrames": 3722,
+      "liveBytes": 336478208,
+      "reflink.bytes": 19364270080,
+      "fs.usedSinceStart": 1730764800
+    },
+    {
+      "i": 72,
+      "batchMs": 80.39624999999796,
+      "walFrames": 3496,
+      "liveBytes": 337629184,
+      "reflink.bytes": 19701899264,
+      "fs.usedSinceStart": 1756131328
+    },
+    {
+      "i": 73,
+      "batchMs": 74.36929199999577,
+      "walFrames": 3264,
+      "liveBytes": 339013632,
+      "reflink.bytes": 20040912896,
+      "fs.usedSinceStart": 1779765248
+    },
+    {
+      "i": 74,
+      "batchMs": 79.67670799999905,
+      "walFrames": 3042,
+      "liveBytes": 340234240,
+      "reflink.bytes": 20381147136,
+      "fs.usedSinceStart": 1802473472
+    },
+    {
+      "i": 75,
+      "batchMs": 81.06166700000176,
+      "walFrames": 3258,
+      "liveBytes": 342933504,
+      "reflink.bytes": 20724080640,
+      "fs.usedSinceStart": 1825624064
+    },
+    {
+      "i": 76,
+      "batchMs": 76.43824999999924,
+      "walFrames": 3110,
+      "liveBytes": 344076288,
+      "reflink.bytes": 21068156928,
+      "fs.usedSinceStart": 1848897536
+    }
+  ]
+}

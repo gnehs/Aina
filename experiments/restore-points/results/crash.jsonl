@@ -1,0 +1,3 @@
+{"kind":"raw","trials":40,"killedIn":{"batch":15,"rollback":11,"create":14},"pointsChecked":288,"pointsWithDigest":221,"bad":[]}
+{"kind":"zstd","trials":40,"killedIn":{"batch":17,"create":11,"rollback":12},"pointsChecked":269,"pointsWithDigest":200,"bad":[]}
+{"kind":"full","trials":40,"killedIn":{"rollback":10,"create":20,"batch":10},"pointsChecked":258,"pointsWithDigest":202,"bad":[]}
