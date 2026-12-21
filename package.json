@@ -1,0 +1,23 @@
+{
+  "name": "aina",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "packageManager": "bun@1.4.4",
+  "engines": {
+    "bun": "1.4.4"
+  },
+  "scripts": {
+    "test": "bun test --cwd server",
+    "typecheck": "tsc -p server && tsc -p web",
+    "lint": "biome check .",
+    "build:web": "bun run --cwd web build"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "typescript": "7.1.2"
+  }
+}

@@ -1,0 +1,75 @@
+# Aina
+
+自架的工作區，讓人和多個 AI Agent 在同一個地方做事。規格在 `docs/AINA-完整構想.md`，`docs/decisions/` 的決定優先於規格。後端底座的設計在 `docs/architecture/foundation/`，先讀 `usage.md`。
+
+## 指令
+
+在 repo 根目錄執行：
+
+| 指令 | 做什麼 |
+|---|---|
+| `bun install` | 安裝依賴。版本全部鎖定，不要改成範圍 |
+| `bun run test` | 後端所有測試（`server/`），用真的 SQLite 檔，不啟動 HTTP |
+| `bun run typecheck` | `server/` 和 `web/` 的型別檢查（TypeScript strict） |
+| `bun run lint` | Biome：格式和 lint。`bunx biome check --write .` 自動修 |
+| `bun run build:web` | 建置前端 |
+| `bun run --cwd server migrations:lock` | 把新的 migration 加進雜湊鎖（發布） |
+| `bun run --cwd server schema:doc` | 從 migration 重新產生 `docs/architecture/foundation/schema.sql` |
+
+交出任何改動前，三個指令（test、typecheck、lint）都要過。
+
+## 資料夾
+
+```
+server/src/
+  core/        純型別和純函式：身分、權限政策、錯誤、受追蹤表的宣告、介面文字（core/text.ts）
+  store/       SQLite 連線（store/sqlite.ts 是唯一 import bun:sqlite 的檔案）、磁碟配置、aina.db
+  migrations/  aina/、project/、log/ 三套 migration 和雜湊鎖
+  auth/        Session 的唯一鑄造處
+  gate/        授權入口 Gate.open 和套用可見範圍的 ReadView
+  changes/     committer、暫存紀錄搬移、撤銷
+  snapshots/   還原點和倒回
+  fts/         中文雙字切分和搜尋
+  actions/     defineAction 和 invoke
+  tree/ projects/ history/ timemachine/ search/   動作
+  kinds/       內容種類，一種一個資料夾
+  registry.ts  動作名單
+  adapters/    HTTP（Hono）和 MCP
+  testing/     createWorld 等測試工具
+web/           Vite + React 19 前端
+docs/          規格、決定、架構
+```
+
+誰可以 import 誰寫在 `server/src/layers.ts`，`layers.test.ts` 強制。違反時改你的程式，不要改規則。
+
+## 新增一個動作
+
+照 `server/src/tree/actions.ts` 抄，那是範例。
+
+1. 在你的資料夾的 `actions.ts` 寫一個 `defineAction` 並匯出。`effect` 是 `read`（拿 `ReadView`）、`write`（拿 `WriteTx`，在交易裡）或 `platform`（拿平台能力）。
+2. 在 `server/src/registry.ts` 的名單加一行。漏加時 `registry.test.ts` 會失敗。
+3. 介面文字加在 `server/src/core/text.ts`。
+4. 寫行為測試，用 `server/src/testing/world.ts` 的 `createWorld()`。契約測試（範例通過 schema、HTTP 和 MCP 各跑一次、沒權限和不存在的回應相同）會自動跑到你的動作。
+
+寫入的 `run` 必須是同步的，裡面不能 `await`。會改到既有內容的寫入要帶 `basis`。
+
+## 新增一種內容（kind）
+
+照 `docs/architecture/foundation/kinds-contract.md`：
+
+1. `server/src/kinds/<name>/`：`tables.ts`（`defineTable`）、`actions.ts`、`index.ts`（`defineKind`）、`migrations/0001_<name>.sql`。
+2. 在 `server/src/kinds/registry.ts` 加一行。
+3. `bun run --cwd server migrations:lock` 發布 migration。
+4. 用位置或文字定位的寫入，一定要用 `tx.depend` 登記依賴，並附「結構改變後舊位置被退回」的測試。
+
+## 不能做的事
+
+- 不要在 `store/sqlite.ts` 以外 import `bun:sqlite`，也不要在動作裡寫 SQL。讀用 `ReadView`，寫用 `tx.put` 和 `tx.del`。
+- 不要自己蓋 `_rev`、寫紀錄或更新搜尋索引。committer 負責。
+- 不要改已發布的 migration（`migrations.lock.json` 裡有的）。要改結構就新增一個。
+- 不要繞過 `Gate.open` 拿專案連線，不要在 `auth/` 以外造 `Session`。
+- 沒有權限一律回 `not_found`，不要另外說明原因。
+- 不要用 `any`、`as unknown as` 或特例分支硬接型別。設計不夠用時，在 `docs/architecture/foundation/rationale.md` 的 Implementation reconciliation 記一筆再擴充。
+- 介面文字一律台灣繁體中文，集中在 `core/text.ts`，不要散在程式裡。
+- 不要做規格「不做」清單和 `docs/decisions/` 取消的東西（解析器、OCR、備份指令等）。
+- 不要 push。commit 用 Conventional Commits。

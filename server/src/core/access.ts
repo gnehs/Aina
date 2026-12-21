@@ -1,0 +1,83 @@
+import { type Actor, principalOf } from './actor'
+import type { ProjectId, UserId } from './ids'
+import type { ProjectFlavor, ProjectLifecycle } from './lifecycle'
+
+/** Project roles, spec §11, in increasing order. */
+export const roles = ['view', 'use', 'develop', 'owner'] as const
+export type Role = (typeof roles)[number]
+/** Roles a grant row can carry. Ownership comes from projects.owner_id, never from a grant. */
+export type GrantRole = Exclude<Role, 'owner'>
+
+const rank: Record<Role, number> = { view: 0, use: 1, develop: 2, owner: 3 }
+
+export function atLeast(have: Role, need: Role): boolean {
+  return rank[have] >= rank[need]
+}
+
+export function meet(a: Role, b: Role): Role {
+  return rank[a] <= rank[b] ? a : b
+}
+
+/** No non-human actor reaches owner, so owner-only actions (rewind, share) stay with people. */
+const nonHumanCeiling: Role = 'develop'
+
+export type ProjectFacts = {
+  readonly id: ProjectId
+  readonly name: string
+  readonly owner: UserId
+  readonly flavor: ProjectFlavor
+  readonly lifecycle: ProjectLifecycle
+}
+
+/** What a session may see inside one project. Computed once per handle, applied by every read. */
+export type Visibility = {
+  /** Agents and automations never see nodes marked agent_hidden, or anything under them. */
+  readonly hideAgentHidden: boolean
+}
+
+export type Decision =
+  { readonly allow: true; readonly role: Role; readonly visibility: Visibility } | { readonly allow: false }
+
+export type DecideInput = {
+  readonly actor: Actor
+  readonly project: ProjectFacts
+  /** Grant held by the actor itself: the user for humans, the agent for agents. Unused for automation. */
+  readonly actorGrant: GrantRole | null
+  /** Grant held by the principal (the human behind the actor). Same as actorGrant for humans. */
+  readonly principalGrant: GrantRole | null
+  /** False when the principal is disabled, or the agent or token is revoked. */
+  readonly principalActive: boolean
+}
+
+/**
+ * The whole authorization policy. Gate loads the facts, this decides. Server admins are not an input:
+ * an admin sees another person's project exactly as much as any other member does.
+ */
+export function decide(input: DecideInput): Decision {
+  const { actor, project } = input
+  if (!input.principalActive) return deny
+  const principal = principalOf(actor)
+  if (project.flavor === 'notes' && principal !== project.owner) return deny
+
+  const principalRole: Role | null = principal === project.owner ? 'owner' : input.principalGrant
+  if (principalRole === null) return deny
+
+  let role: Role | null
+  switch (actor.kind) {
+    case 'human':
+      role = principalRole
+      break
+    case 'agent':
+      if (actor.tokenProjects !== 'all' && !actor.tokenProjects.has(project.id)) return deny
+      role = input.actorGrant === null ? null : meet(meet(input.actorGrant, principalRole), nonHumanCeiling)
+      break
+    case 'automation':
+      if (actor.project !== project.id) return deny
+      role = meet(meet(actor.ceiling, principalRole), nonHumanCeiling)
+      break
+  }
+  if (role === null) return deny
+  return { allow: true, role, visibility: { hideAgentHidden: actor.kind !== 'human' } }
+}
+
+const deny: Decision = Object.freeze({ allow: false })
