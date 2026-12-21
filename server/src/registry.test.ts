@@ -4,6 +4,7 @@ import type { ActionDef } from './actions/define'
 import { wireSchema } from './actions/invoke'
 import { statusOf } from './adapters/render'
 import type { Outcome } from './core/errors'
+import { idPrefix } from './core/ids'
 import { actions } from './registry'
 import { cleanupTempDirs } from './testing/tmp'
 import { createWorld } from './testing/world'
@@ -133,6 +134,114 @@ describe('contract, for every registered action', () => {
           w.close()
         })
       }
+    })
+  }
+})
+
+/**
+ * A project with a node hidden from agents that has history on both sides of being hidden: a restore
+ * point from before, a task group shared with a visible node, and a later edit by someone else.
+ */
+async function hiddenWorld() {
+  const w = createWorld()
+  const ann = w.user('小安')
+  const bob = w.user('阿寶')
+  const project = await w.createProject(ann)
+  w.grant(bob, project, 'use', ann)
+  const basis = async () => (await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })).basis
+  const node = async (title: string) =>
+    (
+      await w.ok<{ id: string }>(ann.session, 'tree.create_node', {
+        projectId: project,
+        basis: await basis(),
+        parentId: null,
+        kind: 'doc',
+        title,
+      })
+    ).id
+  const open = await node('公開節點')
+  const secret = await node(`${secretWord}一`)
+  const point = await w.ok<{ id: string }>(ann.session, 'timemachine.create_restore_point', { projectId: project })
+  for (const [nodeId, title] of [
+    [open, '公開節點二'],
+    [secret, `${secretWord}二`],
+  ]) {
+    await w.ok(ann.session, 'tree.rename_node', {
+      projectId: project,
+      basis: await basis(),
+      nodeId,
+      title,
+      task_id: 'pass',
+    })
+  }
+  w.hide(ann, project, secret)
+  await w.ok(bob.session, 'tree.rename_node', {
+    projectId: project,
+    basis: await basis(),
+    nodeId: secret,
+    title: `${secretWord}三`,
+  })
+  const changes = await w.ok<{ changes: { id: string; groupId: string; rows: { key: unknown[] }[] }[] }>(
+    ann.session,
+    'history.list_changes',
+    { projectId: project },
+  )
+  // The owner's rename of the hidden node, in a task group with a visible rename; bob changed it since.
+  const secretChange = changes.changes.find(
+    (c) => c.groupId.startsWith('task:') && c.rows.some((r) => r.key[0] === secret),
+  )
+  const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project, role: 'develop' }] }))
+  return {
+    w,
+    agent,
+    project,
+    open,
+    secret,
+    point: point.id,
+    change: secretChange?.id,
+    group: secretChange?.groupId,
+    basis,
+  }
+}
+
+const secretWord = '薪資機密'
+
+describe('an agent never reads a hidden node through any action, error responses included', () => {
+  for (const def of actions) {
+    test(def.name, async () => {
+      const h = await hiddenWorld()
+      const example = def.example as Record<string, unknown>
+      const fill = (target: string, basis: number) =>
+        Object.fromEntries(
+          Object.entries(example).map(([k, v]) => {
+            if (k === 'projectId') return [k, h.project]
+            if (k === 'basis') return [k, basis]
+            if (k === 'pointId') return [k, h.point]
+            if (k === 'changeId') return [k, h.change]
+            if (k === 'query') return [k, secretWord]
+            if (typeof v === 'string' && v.startsWith(idPrefix.node)) return [k, target]
+            return [k, v]
+          }),
+        )
+      const variants: Record<string, unknown>[] = []
+      for (const target of [h.secret, h.open]) {
+        for (const basis of [0, await h.basis()]) {
+          const input = fill(target, basis)
+          variants.push(input)
+          if ('changeId' in input) {
+            const { changeId: _, ...rest } = input
+            variants.push({ ...rest, groupId: h.group })
+          }
+        }
+      }
+      const mcp = def.mcp ? await h.w.mcp(h.agent) : null
+      for (const input of variants) {
+        const sent = wireSchema(def).shape.reason ? { ...input, reason: '探測' } : input
+        expect((await h.w.http(h.agent, def.name, sent)).body).not.toContain(secretWord)
+        if (mcp && def.mcp) expect((await mcp.call(def.mcp.tool, sent)).text).not.toContain(secretWord)
+      }
+      await mcp?.close()
+      h.w.close()
     })
   }
 })
