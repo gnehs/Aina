@@ -16,6 +16,7 @@ import {
 } from '../domain'
 import { text } from '../text'
 import { actorName, failureOf, notify, reportFailure } from './feedback'
+import { getRoute, navigate } from './router'
 
 /** One project's tree as last read, with the basis every write to it must carry. */
 export type TreeState =
@@ -386,6 +387,8 @@ export const workspace = {
     const tree = node && readyTree(node.projectId)
     if (!node || !tree) return
     const gone = new Set([id, ...descendantIds(tree.nodes, id)])
+    const route = getRoute()
+    const shown = route.name === 'node' && gone.has(route.nodeId) ? route.nodeId : null
     const done = await mutate(node.projectId, {
       apply: (nodes) => nodes.filter((n) => !gone.has(n.id)),
       send: (basis) => api.commit('tree.delete_node', { projectId: node.projectId, basis, nodeId: id }),
@@ -396,17 +399,22 @@ export const workspace = {
     const others = gone.size - 1
     notify(others > 0 ? text.toast.deletedWithChildren(node.title, others) : text.toast.deleted(node.title), {
       duration: 8000,
-      action: { label: text.toast.restore, onAction: () => void workspace.restore(node) },
+      action: { label: text.toast.restore, onAction: () => void workspace.restore(node, shown) },
     })
   },
 
-  /** The server may give the node a new place among its siblings, so the tree is read again. */
-  async restore(node: TreeNode) {
+  /**
+   * The server may give the node a new place among its siblings, so the tree is read again. `returnTo` is
+   * the page that was open when it was deleted; it is shown again once the node is back.
+   */
+  async restore(node: TreeNode, returnTo: NodeId | null = null) {
     const done = await mutate(node.projectId, {
       send: (basis) => api.commit('tree.restore_node', { projectId: node.projectId, basis, nodeId: node.id }),
       reread: true,
     })
-    if (done) notify(text.toast.restored(node.title), { type: 'success' })
+    if (!done) return
+    if (returnTo) navigate({ name: 'node', projectId: node.projectId, nodeId: returnTo })
+    notify(text.toast.restored(node.title), { type: 'success' })
   },
 
   /** Undo runs through the same queue; the caller handles undo_conflict, which needs the person's choices. */

@@ -1,7 +1,8 @@
 import { MenuTrigger } from '@ui-sdk/react/menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import { History, Menu as MenuIcon, MoreHorizontal } from 'lucide-react'
-import { ancestorsOf, type Project, type TreeNode } from '../../domain'
+import { useEffect, useRef } from 'react'
+import { ancestorsOf, type NodeId, type Project, type TreeNode } from '../../domain'
 import { navigate, type Route } from '../../state/router'
 import { type TreeState, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
@@ -10,6 +11,35 @@ import { rowMenu, setPanel } from '../overlays'
 import { nodeKey, projectKey } from '../sidebar/rows'
 import { NodePage } from './NodePage'
 import { ProjectPage } from './ProjectPage'
+
+/**
+ * When the node being shown disappears (deleted here or by someone else, undone, rewound), go to the
+ * nearest parent still there, or the project. Only for a node this page has shown: a link to something
+ * that never existed keeps the "not found" page.
+ */
+function useLeaveVanishedNode(route: Route, nodes: readonly TreeNode[], ready: boolean) {
+  const seen = useRef<{ id: NodeId; up: NodeId[] } | null>(null)
+  useEffect(() => {
+    if (route.name !== 'node' || !ready) return
+    if (nodes.some((n) => n.id === route.nodeId)) {
+      const up = ancestorsOf(nodes, route.nodeId)
+        .map((a) => a.id)
+        .reverse()
+      seen.current = { id: route.nodeId, up }
+      return
+    }
+    const last = seen.current
+    if (!last || last.id !== route.nodeId) return
+    seen.current = null
+    const parent = last.up.find((id) => nodes.some((n) => n.id === id))
+    navigate(
+      parent
+        ? { name: 'node', projectId: route.projectId, nodeId: parent }
+        : { name: 'project', projectId: route.projectId },
+      { replace: true },
+    )
+  }, [route, nodes, ready])
+}
 
 export function Main({ route, showMenuButton }: { route: Route; showMenuButton: boolean }) {
   const projects = useWorkspace((s) => s.projects)
@@ -20,6 +50,7 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
   const node = route.name === 'node' ? nodes.find((n) => n.id === route.nodeId) : undefined
   const crumbs = node ? ancestorsOf(nodes, node.id) : []
   const actionsName = node ? node.title : project?.name
+  useLeaveVanishedNode(route, nodes, tree?.status === 'ready')
 
   return (
     <main className="main" id="main">

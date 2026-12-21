@@ -19,6 +19,8 @@ const OUT = join(WEB, 'out')
 const ASSETS = join(REPO, 'docs/decisions/assets')
 const PORT = 3917
 const BASE = `http://localhost:${PORT}`
+/** `VERIFY_ONLY=desktop-light,mobile-dark` runs just those while iterating; the full run is the gate. */
+const ONLY = process.env.VERIFY_ONLY
 const USERNAME = 'ann'
 
 type Run = { name: string; width: number; height: number; scheme: 'light' | 'dark'; mobile: boolean }
@@ -451,6 +453,45 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await shot(page, run, '11-restored')
   })
 
+  await step('刪除正在看的節點：回到父節點，復原後回到它', async () => {
+    const openNode = async (name: string) => {
+      await openSidebar(page, run)
+      await (await row(page, name)).click()
+      await closeSidebar(page, run)
+      await page.getByRole('heading', { name, level: 1 }).waitFor()
+    }
+    const deleteShown = async (name: string) => {
+      await openSidebar(page, run)
+      const r = await row(page, name)
+      await r.focus()
+      await page.keyboard.press('Delete')
+      await page.getByText(`已刪除「${name}」`).waitFor()
+      await closeSidebar(page, run)
+    }
+    const stayedOn = async (heading: string) => {
+      await page
+        .getByRole('heading', { name: heading, level: 1 })
+        .waitFor({ timeout: 5000 })
+        .catch(async () => {
+          throw new Error(`no heading ${heading} at ${page.url()}: ${await page.getByRole('main').innerText()}`)
+        })
+      assert((await page.getByText('找不到這個頁面').count()) === 0, `not-found page shown instead of ${heading}`)
+    }
+    await openNode(n.database)
+    await deleteShown(n.database)
+    await stayedOn(n.doc)
+    assert(/\/n\/nd_/.test(page.url()), `moved to the parent node: ${page.url()}`)
+    await page.getByRole('button', { name: '復原', exact: true }).last().click()
+    await stayedOn(n.database)
+    await openNode(n.doc)
+    await deleteShown(n.doc)
+    await stayedOn(projectName)
+    assert(!/\/n\//.test(page.url()), `moved to the project page: ${page.url()}`)
+    await page.getByRole('button', { name: '復原', exact: true }).last().click()
+    await stayedOn(n.doc)
+    await shot(page, run, '11b-restored-in-place')
+  })
+
   await step('建立還原點', async () => {
     await closeSidebar(page, run)
     await page.locator('.titlebar').getByRole('button', { name: '時光機' }).click()
@@ -682,7 +723,9 @@ try {
     }
   }
 
-  for (const [i, run] of RUNS.entries()) {
+  let first = true
+  for (const run of RUNS) {
+    if (ONLY && !ONLY.split(',').includes(run.name)) continue
     const s = await newContext(browser, run)
     const steps: StepResult[] = []
     await flow(
@@ -690,27 +733,30 @@ try {
       s.context,
       run,
       stepper(steps, () => shot(s.page, run, 'xx-failed')),
-      i === 0 ? setup : loginLink(dataDir),
+      first ? setup : loginLink(dataDir),
     )
+    first = false
     await s.context.close()
     report({ run: run.name, steps, consoleErrors: s.consoleErrors, expectedHttp: s.expectedHttp() })
   }
 
-  const conflictSteps: StepResult[] = []
-  const conflictErrors: string[] = []
-  await conflictFlow(
-    browser,
-    dataDir,
-    stepper(conflictSteps, async () => {}),
-    conflictErrors,
-  )
-  report({ run: 'two-browsers', steps: conflictSteps, consoleErrors: conflictErrors, expectedHttp: 0 })
+  if (!ONLY) {
+    const conflictSteps: StepResult[] = []
+    const conflictErrors: string[] = []
+    await conflictFlow(
+      browser,
+      dataDir,
+      stepper(conflictSteps, async () => {}),
+      conflictErrors,
+    )
+    report({ run: 'two-browsers', steps: conflictSteps, consoleErrors: conflictErrors, expectedHttp: 0 })
+  }
 
   await browser.close()
   writeFileSync(join(OUT, 'report.json'), JSON.stringify(results, null, 2))
 
   mkdirSync(ASSETS, { recursive: true })
-  for (const [from, to] of Object.entries(PUBLISH)) {
+  for (const [from, to] of Object.entries(ONLY ? {} : PUBLISH)) {
     const src = join(OUT, `${from}.png`)
     try {
       statSync(src)
