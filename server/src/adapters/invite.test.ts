@@ -49,7 +49,7 @@ test('an invite opens a form, makes an account with its notes, and works once', 
   expect(created.status).toBe(303)
   expect(await (await b.action('account.me')).json()).toEqual({
     ok: true,
-    value: { username: 'bob', displayName: '阿寶', isAdmin: false, timezone: 'Asia/Taipei' },
+    value: { username: 'bob', displayName: '阿寶', isAdmin: false, timezone: 'Asia/Taipei', notice: null },
   })
   const projects = (await (await b.action('projects.list')).json()) as { value: { projects: { flavor: string }[] } }
   expect(projects.value.projects.map((p) => p.flavor)).toEqual(['notes'])
@@ -168,7 +168,7 @@ test('a reset link can add a passkey instead, and lasts a day', async () => {
   const w = createWorld()
   const root = admin(w)
   const ann = w.user('小安', { username: 'ann' })
-  const stale = issueResetLink(w.aina.aina, ann.id, new Date(Date.now() - loginPolicy.resetLinkMs - 1000))
+  const stale = issueResetLink(w.aina.aina, ann.id, null, new Date(Date.now() - loginPolicy.resetLinkMs - 1000))
   expect((await browser(w).open(`/auth/reset/${stale.token}`)).status).toBe(404)
 
   const before = browser(w)

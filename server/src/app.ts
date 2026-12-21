@@ -126,7 +126,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       },
     },
     issueInvite: (by, opts) => issueInvite(aina, by, opts),
-    issueResetLink: (userId) => issueResetLink(aina, userId),
+    issueResetLink: (by, userId) => issueResetLink(aina, userId, by),
     issueToken: (agentId, opts) =>
       issueAgentToken(aina, agentId, {
         ...(opts.name === null ? {} : { name: opts.name }),

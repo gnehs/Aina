@@ -34,7 +34,8 @@ export type Client = {
 
 export type LinkTarget =
   | { readonly purpose: 'login'; readonly userId: UserId }
-  | { readonly purpose: 'reset'; readonly userId: UserId }
+  /** createdBy: the admin who made it, or null for a server command. */
+  | { readonly purpose: 'reset'; readonly userId: UserId; readonly createdBy: UserId | null }
   | { readonly purpose: 'setup' }
 
 const lifetimeOf = (purpose: LinkTarget['purpose']) =>
@@ -87,6 +88,7 @@ export function issueLink(aina: AinaDb, target: LinkTarget, now: Date = new Date
   aina.insertLoginLink({
     purpose: target.purpose,
     userId: target.purpose === 'setup' ? null : target.userId,
+    createdBy: target.purpose === 'reset' ? target.createdBy : null,
     hash: hashToken(token),
     at: now.toISOString(),
     expiresAt: iso(now.getTime() + lifetimeOf(target.purpose)),
@@ -96,15 +98,23 @@ export function issueLink(aina: AinaDb, target: LinkTarget, now: Date = new Date
 
 export function usableLink(aina: AinaDb, token: string, purpose: LinkTarget['purpose'], now: Date) {
   const link = aina.loginLinkByHash(hashToken(token))
-  if (!link || link.purpose !== purpose || link.used || isPast(link.expiresAt, now.getTime())) return null
+  if (!link || link.purpose !== purpose || link.used || link.revoked || isPast(link.expiresAt, now.getTime()))
+    return null
   return link
+}
+
+/** Whether `userId` is an admin whose account is enabled: only their invites and reset links work. */
+export function activeAdmin(aina: AinaDb, userId: UserId): boolean {
+  const user = aina.user(userId)
+  return user?.isAdmin === true && !user.disabled
 }
 
 /** The active account a login or reset link is for, or null when the link is not usable. GET pages ask this. */
 export function linkAccount(aina: AinaDb, token: string, purpose: 'login' | 'reset', now: Date = new Date()) {
   const link = usableLink(aina, token, purpose, now)
   const user = link?.userId ? aina.user(link.userId) : null
-  return link && user && !user.disabled ? { link, user } : null
+  if (!link || !user || user.disabled) return null
+  return link.createdBy === null || activeAdmin(aina, link.createdBy) ? { link, user } : null
 }
 
 /**

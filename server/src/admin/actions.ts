@@ -1,5 +1,5 @@
 import { defineAction } from '../actions/define'
-import { InviteIdSchema, UserIdSchema, UsernameSchema, z } from '../core/schema'
+import { InviteIdSchema, LoginLinkIdSchema, UserIdSchema, UsernameSchema, z } from '../core/schema'
 import { text } from '../core/text'
 
 /**
@@ -59,6 +59,19 @@ export const createResetLink = defineAction({
   input: z.object({ userId: UserIdSchema }),
   example: { userId: exampleUser },
   run: (ctx, input) => ctx.services.admin.resetLink(ctx.session, input.userId),
+})
+
+export const revokeResetLink = defineAction({
+  name: 'admin.revoke_reset_link',
+  summary: text.actions.adminRevokeResetLink,
+  mcp: null,
+  humanOnly: true,
+  adminOnly: true,
+  scope: 'account',
+  mutates: true,
+  input: z.object({ linkId: LoginLinkIdSchema }),
+  example: { linkId: 'lnk_01J00000000000000000000000' },
+  run: (ctx, input) => ctx.services.admin.revokeResetLink(ctx.session, input.linkId),
 })
 
 export const setDisabled = defineAction({

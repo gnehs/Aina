@@ -202,6 +202,32 @@ CREATE TABLE spent_challenges (
   expires_at TEXT NOT NULL
 );
 
+-- 重設連結由誰產生：管理員的帳號編號，伺服器指令產生的是 NULL。撤銷的連結有 revoked_at。
+-- 產生者不再是啟用中的管理員時，他產生、還沒用掉的重設連結和邀請一律撤銷。
+ALTER TABLE login_links ADD COLUMN created_by TEXT REFERENCES users(id);
+ALTER TABLE login_links ADD COLUMN revoked_at TEXT;
+
+-- 帳號自己的安全紀錄，本人在帳號設定頁看得到。只會新增，沒有任何動作能修改或刪除，管理員也不能。
+-- by_kind：self（本人，或拿著重設連結的人）、admin（by_user 是那位管理員）、server（伺服器指令）。
+-- reset_completed 的 by_* 是產生那條重設連結的人；seen_at 是本人看過提示的時間。
+CREATE TABLE security_events (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  kind    TEXT NOT NULL CHECK (kind IN (
+            'reset_link_created', 'reset_link_revoked', 'reset_completed',
+            'password_set', 'password_removed', 'passkey_added', 'passkey_removed',
+            'disabled', 'enabled', 'admin_granted', 'admin_revoked')),
+  by_kind TEXT NOT NULL CHECK (by_kind IN ('self', 'admin', 'server')),
+  by_user TEXT,
+  by_name TEXT,                                  -- 當時的顯示名稱
+  device  TEXT,                                  -- 做這件事的瀏覽器，由 User-Agent 簡化
+  ip      TEXT,
+  label   TEXT,                                  -- passkey 的名稱
+  at      TEXT NOT NULL,
+  seen_at TEXT
+);
+CREATE INDEX security_events_user ON security_events(user_id, id);
+
 -- ===================================================================
 -- projects/<id>/data.db：內容。跟著倒回。平台的表以 _aina_ 開頭。
 -- ===================================================================

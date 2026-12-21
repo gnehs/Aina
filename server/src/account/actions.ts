@@ -146,3 +146,27 @@ export const removePasskey = defineAction({
   example: { passkeyId: 'pk_01J00000000000000000000000' },
   run: (ctx, input) => ctx.services.security.removePasskey(ctx.session, input.passkeyId),
 })
+
+export const securityLog = defineAction({
+  name: 'account.security_log',
+  summary: text.actions.securityLog,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: false,
+  input: z.object({}),
+  example: {},
+  run: (ctx) => ctx.services.securityLog.list(ctx.session),
+})
+
+export const dismissNotice = defineAction({
+  name: 'account.dismiss_notice',
+  summary: text.actions.dismissNotice,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: true,
+  input: z.object({}),
+  example: {},
+  run: (ctx) => ctx.services.securityLog.dismissNotice(ctx.session),
+})
