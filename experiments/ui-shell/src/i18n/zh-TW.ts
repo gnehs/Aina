@@ -1,0 +1,222 @@
+import type { NodeKind } from "../domain"
+
+const kindName: Record<NodeKind, string> = {
+  doc: "文件",
+  sheet: "試算表",
+  database: "資料庫",
+  dashboard: "儀表板",
+  app: "app",
+  window: "視窗",
+}
+
+export const zhTW = {
+  appName: "Aina",
+  kindName,
+  kindEmpty: {
+    doc: { title: "這份文件還是空的", body: "文件編輯器還在做。做好之後，你和 Agent 會在這裡一起寫。" },
+    sheet: { title: "這張試算表還沒有資料", body: "試算表編輯器還在做。之後可以在這裡改格子、貼上 Excel，或讓 Agent 幫你填。" },
+    database: { title: "這個資料庫還沒有欄位", body: "資料庫檢視還在做。之後可以在這裡定義欄位、新增資料列。" },
+    dashboard: { title: "這個儀表板還沒有圖表", body: "儀表板還在做。之後會讀同一個專案的資料畫成圖表。" },
+    app: { title: "這個 app 還沒有程式", body: "請 Agent 開發 app，上線後會在這裡預覽。" },
+    window: { title: "這個視窗還沒有開啟", body: "瀏覽器和終端機視窗還在做。之後可以在這裡看 Agent 操作，也能接手。" },
+  } satisfies Record<NodeKind, { title: string; body: string }>,
+
+  login: {
+    title: "登入 Aina",
+    lead: "打開管理員或朋友傳給你的登入連結，就會直接登入。",
+    redeeming: "正在登入…",
+    passkey: "使用 passkey 登入",
+    sso: "使用公司帳號登入（SSO）",
+    soon: "即將推出",
+    expiredTitle: "這個登入連結已經過期",
+    expiredBody: "登入連結只能在寄出後的一段時間內使用。請向傳連結給你的人要一個新的。",
+    usedTitle: "這個登入連結已經用過了",
+    usedBody: "每個登入連結只能用一次。如果剛才是你自己登入的，直接到首頁就好；不是的話，請向管理員要一個新的連結。",
+    invalidTitle: "這個登入連結無效",
+    invalidBody: "連結可能沒有複製完整。請重新複製整段網址再打開一次。",
+    networkTitle: "連不上 Aina",
+    networkBody: "請確認網路連線後重新整理頁面。",
+    goHome: "回到登入頁",
+    demoHint: "試用版：打開下面的連結就能登入。",
+    demoLink: "用示範帳號登入",
+  },
+
+  sidebar: {
+    label: "側邊欄",
+    open: "打開側邊欄",
+    close: "關閉側邊欄",
+    resize: "調整側邊欄寬度",
+    search: "搜尋與指令",
+    notes: "筆記",
+    mine: "我的專案",
+    shared: "與我共用",
+    drafts: "草稿",
+    retired: "已退休",
+    newProject: "新增專案",
+    emptyMine: "還沒有專案。",
+    emptyShared: "還沒有人和你共用專案。",
+    draftBy: (agent: string) => `${agent} 建立`,
+    treeHelp: "上下鍵移動，左右鍵收合或展開。Enter 打開，F2 改名，Delete 刪除。空白鍵拿起節點，用方向鍵移動，再按一次空白鍵放下，Esc 取消。",
+    dragHandle: (name: string) => `拖拉「${name}」`,
+    more: (name: string) => `「${name}」的更多動作`,
+    addChild: (name: string) => `在「${name}」底下新增`,
+    expand: "展開",
+    collapse: "收合",
+    noChildren: "沒有內容",
+    readOnly: "已退休，唯讀",
+  },
+
+  account: {
+    menu: "帳號選單",
+    signOut: "登出",
+    simulate: "模擬（試用版）",
+    failNext: "下一個動作失敗",
+    conflictNext: "下一個動作遇到別人剛改過",
+    reset: "重設示範資料",
+  },
+
+  nodeMenu: {
+    open: "打開",
+    rename: "改名",
+    changeIcon: "換圖示",
+    addChild: "新增子節點",
+    delete: "刪除",
+    add: (kind: string) => `新增${kind}`,
+  },
+
+  emoji: {
+    label: "選擇圖示",
+    custom: "或輸入任何 emoji",
+    customPlaceholder: "例如 🍙",
+    apply: "套用",
+  },
+
+  rename: {
+    label: "名稱",
+    untitled: "未命名",
+  },
+
+  reorder: {
+    grab: (label: string, level: number, position: number, total: number, parent?: string) =>
+      `拿起「${label}」，第 ${level} 層${parent ? `，在「${parent}」底下` : ""}，第 ${position} 個，共 ${total} 個。`,
+    move: (label: string, level: number, position: number, total: number, parent?: string) =>
+      `「${label}」移到第 ${level} 層${parent ? `，在「${parent}」底下` : ""}，第 ${position} 個，共 ${total} 個。`,
+    drop: (label: string, position: number, total: number, parent?: string) =>
+      `「${label}」放在${parent ? `「${parent}」底下的` : "最上層的"}第 ${position} 個，共 ${total} 個。`,
+    cancel: (label: string) => `「${label}」放回原位。`,
+    crossProject: "第一版不能把節點搬到別的專案。",
+    topLevel: "節點必須放在專案底下。",
+    readOnly: "已退休的專案是唯讀的。",
+  },
+
+  main: {
+    breadcrumb: "所在位置",
+    timeMachine: "時光機",
+    lastEdit: (who: string, when: string) => `${who}於${when}編輯`,
+    projectOverview: "專案總覽",
+    statusDraft: "草稿",
+    statusActive: "使用中",
+    statusRetired: "已退休",
+    owner: (name: string) => `擁有者：${name}`,
+    counts: "內容",
+    topNodes: "專案內容",
+    addNode: "新增",
+    emptyProject: "這個專案還沒有內容，先新增一份文件或試算表吧。",
+    recentPoints: "最近的還原點",
+    seeAll: "打開時光機",
+    nothingSelected: "從左邊選一個專案或節點",
+    nothingSelectedBody: "也可以按 ⌘K 搜尋，或新增一個專案。",
+    notFound: "找不到這個頁面",
+    notFoundBody: "它可能已經被刪除，或你沒有權限看。",
+    draftNotice: (agent: string, reason: string) => `${agent} 建立的草稿：${reason}`,
+    retiredNotice: "這個專案已退休，內容是唯讀的。",
+    keep: "留下",
+  },
+
+  timeMachine: {
+    title: "時光機",
+    description: "還原點同時記住資料、文件和程式。倒回整個專案前會先自動建立一個還原點，所以倒回本身也能再反悔。",
+    close: "關閉時光機",
+    createLabel: "還原點名稱",
+    createPlaceholder: "例如：給朋友看之前",
+    create: "建立還原點",
+    creating: "建立中…",
+    created: (name: string) => `已建立還原點「${name}」`,
+    createdUnnamed: "已建立還原點",
+    list: "還原點",
+    manual: "手動",
+    auto: "自動",
+    rewind: "倒回到這裡",
+    empty: "還沒有還原點。",
+    loading: "正在讀取還原點…",
+    loadFailed: "還原點讀取失敗。",
+    retry: "重試",
+    confirmTitle: (point: string) => `把整個專案倒回${point}？`,
+    pointLabel: (name: string | undefined, at: string) => (name ? `「${name}」（${at}）` : `${at}的版本`),
+    confirmBody:
+      "專案裡的文件、試算表、資料庫、儀表板和 app 程式都會回到那個時間點。修改紀錄會留著，不會跟著倒回。",
+    confirmUndo: "倒回之前會自動建立一個還原點。之後想反悔，從時光機倒回那個點就好。",
+    confirmCancel: "取消",
+    confirmOk: "倒回",
+    rewound: (point: string) => `已倒回${point}`,
+    undoRewind: "反悔",
+    undone: "已回到倒回之前",
+  },
+
+  palette: {
+    title: "搜尋與指令",
+    input: "搜尋節點、專案或指令",
+    empty: "找不到符合的結果。",
+    jump: "跳到",
+    create: "建立",
+    newProject: "建立專案",
+    newNode: (kind: string, project: string) => `在「${project}」新增${kind}`,
+    projects: "專案",
+  },
+
+  newProject: {
+    title: "新增專案",
+    description: "專案是一個獨立的空間，有自己的資料、權限和時光機。",
+    name: "專案名稱",
+    namePlaceholder: "例如：搬家",
+    icon: "圖示",
+    cancel: "取消",
+    create: "建立",
+    creating: "建立中…",
+    nameRequired: "請輸入專案名稱。",
+  },
+
+  toast: {
+    region: "通知",
+    close: "關閉通知",
+    undo: "復原",
+    deleted: (name: string) => `已刪除「${name}」`,
+    deletedWithChildren: (name: string, n: number) => `已刪除「${name}」和底下 ${n} 個節點`,
+    restored: (name: string) => `已復原「${name}」`,
+    created: (name: string) => `已建立「${name}」`,
+    failed: "沒有存到，已經還原",
+    failedBody: "連線不穩或伺服器沒有回應。剛才的修改已經撤回，請再試一次。",
+    conflict: "別人剛改過",
+    conflictBody: (who: string, name: string) => `${who}剛改了「${name}」。已經換成最新的內容，你的修改沒有套用，請再改一次。`,
+    forbidden: "沒有權限",
+    forbiddenBody: "這個專案是唯讀的，或你沒有修改的權限。",
+    invalid: "這個動作做不到",
+    retry: "再試一次",
+  },
+
+  time: {
+    justNow: "剛剛",
+    minutesAgo: (n: number) => `${n} 分鐘前`,
+    hoursAgo: (n: number) => `${n} 小時前`,
+    yesterday: "昨天",
+    daysAgo: (n: number) => `${n} 天前`,
+  },
+
+  actor: {
+    me: "我",
+    agentFor: (agent: string, owner: string) => `${agent}（代表${owner}）`,
+  },
+}
+
+export type Messages = typeof zhTW
+export const t: Messages = zhTW
