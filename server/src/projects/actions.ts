@@ -88,9 +88,10 @@ export const renameProject = defineAction({
   mode: 'write',
   role: 'develop',
   mutates: true,
-  input: z.object({ projectId: ProjectIdSchema, name: TitleSchema }),
+  /** An agent renaming its draft gets the same similar-projects check as creating one, unless ignoreSimilar. */
+  input: z.object({ projectId: ProjectIdSchema, name: TitleSchema, ignoreSimilar: z.boolean().optional() }),
   example: { projectId: 'prj_01JEXAMPLE0000000000000000', name: '東京賞櫻' },
-  run: (ctx, input) => ctx.services.settings.rename(ctx.handle, ctx.meta, input.name),
+  run: (ctx, input) => ctx.services.settings.rename(ctx.handle, ctx.meta, input),
 })
 
 export const setProjectIcon = defineAction({

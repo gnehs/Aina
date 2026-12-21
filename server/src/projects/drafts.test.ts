@@ -43,6 +43,32 @@ test('an agent is shown similar projects it can see before it makes a new one, a
   w.close()
 })
 
+test('an agent renaming its draft gets the same similar-projects check as creating one', async () => {
+  const { w, ann, agent, agentId } = await draftWorld()
+  const seen = await w.createProject(ann, '東京旅行')
+  w.aina.aina.setGrant({ agent: agentId }, seen, 'view', ann.id)
+  const draft = await w.ok<Project>(agent, 'projects.create', { name: '京都行程', reason: '整理行程' })
+  const mcp = await w.mcp(agent)
+  expect(
+    await mcp.call('rename_project', { projectId: draft.id, name: '京都行程表', reason: '只和自己相似' }),
+  ).toMatchObject({ isError: false })
+  const refused = await mcp.call('rename_project', { projectId: draft.id, name: '東京旅程', reason: '改名' })
+  expect(refused.isError).toBe(true)
+  expect(refused.text).toContain(`「東京旅行」（${seen}）`)
+  expect(refused.text).not.toContain(draft.id)
+  expect(w.aina.aina.project(draft.id as never)?.name).toBe('京都行程表')
+  const kept = await mcp.call('rename_project', {
+    projectId: draft.id,
+    name: '東京旅程',
+    reason: '改名',
+    ignoreSimilar: true,
+  })
+  expect(kept.isError).toBe(false)
+  expect(w.aina.aina.project(draft.id as never)?.name).toBe('東京旅程')
+  await mcp.close()
+  w.close()
+})
+
 test('one agent has at most five drafts open; the sixth is refused with an explanation', async () => {
   const { w, agent } = await draftWorld()
   for (const name of ['甲案', '乙案', '丙案', '丁案', '戊案']) {
