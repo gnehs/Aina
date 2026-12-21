@@ -111,13 +111,34 @@ export type UndoResolution = {
   readonly choice: 'revert' | 'keep'
 }
 
-type Plan = { table: AnyTable; keyCells: Cell[]; key: string; before: Row | null; after: Row | null }
+/** One row's part in the undone changes, oldest change first. */
+type Plan = {
+  table: AnyTable
+  keyCells: Cell[]
+  key: string
+  steps: { before: Row | null; after: Row | null }[]
+}
 
 /**
- * Undoes one change or a whole group by comparing values, not versions: for each row the targets
- * touched, the state before the earliest target is put back if the row still holds what the latest
- * target left. Rows changed since are reported as undo_conflict, never overwritten, until the caller
- * answers each with 'revert' or 'keep'. Runs as one ordinary write, so it can be undone too.
+ * Walks a row back through the undone changes, newest first. Each step may be undone only if the row
+ * holds what that change left; anything else means someone changed it in between, even when the
+ * group's last change was made on top of that edit. Returns where the chain broke, or null.
+ */
+function unwind(p: Plan, current: Row | null): { expected: Row | null; found: Row | null } | null {
+  let state = current
+  for (const step of [...p.steps].reverse()) {
+    if (!sameContent(p.table, state, step.after)) return { expected: step.after, found: state }
+    state = step.before
+  }
+  return null
+}
+
+/**
+ * Undoes one change or a whole group by comparing values, not versions. Each row is unwound through
+ * the targets newest first and ends at its state before the earliest target. A row changed by anyone
+ * else since, or between two of the targets, is reported as undo_conflict and never overwritten,
+ * until the caller answers it with 'revert' (back to before the earliest target) or 'keep'. Runs as
+ * one ordinary write, so it can be undone too.
  */
 export function undo(
   h: WriteHandle,
@@ -143,24 +164,17 @@ export function undo(
     const table = tables(r.tbl)
     if (!table) throw new Error(`undo: unknown table ${r.tbl}`)
     const id = `${r.tbl}\u0000${r.row_key}`
-    const prev = plans.get(id)
-    if (prev) prev.after = parse<Row>(r.after)
-    else
-      plans.set(id, {
-        table,
-        keyCells: JSON.parse(r.row_key) as Cell[],
-        key: r.row_key,
-        before: parse<Row>(r.before),
-        after: parse<Row>(r.after),
-      })
+    const plan = plans.get(id) ?? { table, keyCells: JSON.parse(r.row_key) as Cell[], key: r.row_key, steps: [] }
+    plan.steps.push({ before: parse<Row>(r.before), after: parse<Row>(r.after) })
+    plans.set(id, plan)
   }
   const choiceOf = (p: Plan) =>
     resolutions.find((x) => x.table === p.table.name && JSON.stringify(x.key) === p.key)?.choice ?? null
 
-  const conflictOf = (p: Plan, current: Row | null, rule?: string): UndoConflict => {
-    const sample = p.after ?? p.before
+  const conflictOf = (p: Plan, expected: Row | null, current: Row | null, rule?: string): UndoConflict => {
+    const sample = p.steps.at(-1)?.after ?? p.steps[0]?.before ?? null
     const node = sample === null ? null : p.table.nodeOf(sample)
-    const base = { table: p.table.name, key: p.keyCells, node, expected: p.after, current }
+    const base = { table: p.table.name, key: p.keyCells, node, expected, current }
     return rule === undefined ? base : { ...base, rule }
   }
 
@@ -168,16 +182,16 @@ export function undo(
     return commit(h, { ...meta, undoes: ids }, null, (_tx, raw) => {
       const conflicts: UndoConflict[] = []
       for (const p of plans.values()) {
-        const current = raw.current(p.table, p.keyCells)
-        const untouched = sameContent(p.table, current, p.after)
-        const choice = untouched ? 'revert' : choiceOf(p)
-        if (choice === null) {
-          conflicts.push(conflictOf(p, current))
+        const choice = choiceOf(p)
+        if (choice === 'keep') continue
+        const broken = choice === 'revert' ? null : unwind(p, raw.current(p.table, p.keyCells))
+        if (broken) {
+          conflicts.push(conflictOf(p, broken.expected, broken.found))
           continue
         }
-        if (choice === 'keep') continue
-        if (p.before === null) raw.del(p.table, p.keyCells)
-        else raw.put(p.table, p.before)
+        const target = p.steps[0]?.before ?? null
+        if (target === null) raw.del(p.table, p.keyCells)
+        else raw.put(p.table, target)
       }
       if (conflicts.length) throw new Abort({ code: 'undo_conflict', message: text.errors.undoConflict, conflicts })
       return { undone: ids }
@@ -191,7 +205,8 @@ export function undo(
     for (const b of e.broken) {
       const p = plans.get(`${b.table}\u0000${JSON.stringify(b.key)}`)
       if (!p || choiceOf(p) === 'revert') throw e
-      conflicts.push(conflictOf(p, p.after, b.message))
+      const left = p.steps.at(-1)?.after ?? null
+      conflicts.push(conflictOf(p, left, left, b.message))
     }
     throw new Abort({ code: 'undo_conflict', message: text.errors.undoConflict, conflicts })
   }
