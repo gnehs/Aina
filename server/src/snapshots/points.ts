@@ -1,0 +1,199 @@
+import { createHash } from 'node:crypto'
+import { closeSync, fstatSync, fsyncSync, openSync, readSync, rmSync, writeSync } from 'node:fs'
+import { failpoint } from '../store/failpoint'
+import type { Db } from '../store/sqlite'
+
+/**
+ * The page store behind restore points (decision 15-8): a database image cut into its pages, each
+ * page stored once under its SHA-256 and zstd-compressed, and per point only the list of chunk ids.
+ * Pages are read from and written to files in batches, so memory stays flat however large the
+ * database is. This file knows nothing of log.db; the engine decides which points are alive.
+ */
+
+const RAW = 0
+const ZSTD = 1
+const batchPages = 256
+
+export type Extracted = 'ok' | 'missing' | 'damaged'
+
+export function ensurePointSchema(points: Db): void {
+  points.exec(`
+    CREATE TABLE IF NOT EXISTS chunk (
+      id    INTEGER PRIMARY KEY AUTOINCREMENT,
+      hash  BLOB NOT NULL UNIQUE,
+      codec INTEGER NOT NULL,
+      data  BLOB NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS point (
+      id         TEXT PRIMARY KEY,
+      page_size  INTEGER NOT NULL,
+      page_count INTEGER NOT NULL,
+      manifest   BLOB NOT NULL
+    );
+  `)
+}
+
+/** The page size a database file declares in its header (bytes 16–17; 1 means 65536). */
+export function pageSizeOf(file: string): number {
+  const fd = openSync(file, 'r')
+  try {
+    const header = new Uint8Array(100)
+    readSync(fd, header, 0, 100, 0)
+    const size = ((header[16] ?? 0) << 8) | (header[17] ?? 0)
+    return size === 1 ? 65536 : size
+  } finally {
+    closeSync(fd)
+  }
+}
+
+function* pagesOf(file: string, pageSize: number, pageCount: number): Generator<Uint8Array> {
+  const fd = openSync(file, 'r')
+  try {
+    if (fstatSync(fd).size < pageSize * pageCount) throw new Error(`${file}: shorter than ${pageCount} pages`)
+    const buf = new Uint8Array(pageSize * batchPages)
+    for (let first = 0; first < pageCount; first += batchPages) {
+      const n = Math.min(batchPages, pageCount - first)
+      const want = n * pageSize
+      let got = 0
+      while (got < want) got += readSync(fd, buf, got, want - got, first * pageSize + got)
+      for (let i = 0; i < n; i++) yield buf.subarray(i * pageSize, (i + 1) * pageSize)
+    }
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/**
+ * Stores the first `pageCount` pages of `file` as point `id`, new chunks and manifest in one
+ * points.db transaction: a crash leaves either the whole point or nothing. The file must not change
+ * while this runs. Returns the SHA-256 of the image, which the caller keeps outside points.db.
+ */
+export function ingest(points: Db, id: string, file: string, pageSize: number, pageCount: number): string {
+  const image = createHash('sha256')
+  const manifest = new Uint32Array(pageCount)
+  points.tx(() => {
+    let p = 0
+    for (const page of pagesOf(file, pageSize, pageCount)) {
+      image.update(page)
+      const hash = createHash('sha256').update(page).digest()
+      const hit = points.get<{ id: number }>('SELECT id FROM chunk WHERE hash = ?', [hash])
+      if (hit) {
+        manifest[p++] = hit.id
+        continue
+      }
+      const z = Bun.zstdCompressSync(page, { level: 3 })
+      const [codec, data] = z.length < page.length ? [ZSTD, z] : [RAW, page]
+      const row = points.get<{ id: number }>('INSERT INTO chunk (hash, codec, data) VALUES (?, ?, ?) RETURNING id', [
+        hash,
+        codec,
+        data,
+      ])
+      if (!row) throw new Error('chunk insert returned nothing')
+      manifest[p++] = row.id
+    }
+    points.run('INSERT OR REPLACE INTO point (id, page_size, page_count, manifest) VALUES (?, ?, ?, ?)', [
+      id,
+      pageSize,
+      pageCount,
+      Bun.zstdCompressSync(new Uint8Array(manifest.buffer)),
+    ])
+    failpoint('snapshot.before_points_commit')
+  })
+  return image.digest('hex')
+}
+
+function manifestOf(points: Db, id: string): { pageSize: number; ids: Uint32Array } | null {
+  const row = points.get<{ page_size: number; page_count: number; manifest: Uint8Array }>(
+    'SELECT page_size, page_count, manifest FROM point WHERE id = ?',
+    [id],
+  )
+  if (!row) return null
+  const bytes = Bun.zstdDecompressSync(row.manifest)
+  const ids = new Uint32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
+  if (ids.length !== row.page_count) throw new Error(`point ${id}: manifest has ${ids.length} pages`)
+  return { pageSize: row.page_size, ids }
+}
+
+/**
+ * Writes point `id` to `dest` as a database file in rollback-journal mode, so opening it creates no
+ * -wal or -shm. The image must hash to `expected`; otherwise `dest` is removed and 'damaged' returned.
+ */
+export function extract(points: Db, id: string, dest: string, expected: string): Extracted {
+  let m: ReturnType<typeof manifestOf>
+  try {
+    m = manifestOf(points, id)
+  } catch {
+    return 'damaged'
+  }
+  if (!m) return 'missing'
+  const { pageSize, ids } = m
+  const image = createHash('sha256')
+  const fd = openSync(dest, 'w')
+  let complete = false
+  try {
+    points.tx(() => {
+      const buf = new Uint8Array(pageSize * batchPages)
+      for (let first = 0; first < ids.length; first += batchPages) {
+        const n = Math.min(batchPages, ids.length - first)
+        for (let i = 0; i < n; i++) {
+          const c = points.get<{ codec: number; data: Uint8Array }>('SELECT codec, data FROM chunk WHERE id = ?', [
+            ids[first + i] ?? 0,
+          ])
+          if (!c) return
+          const page = c.codec === ZSTD ? Bun.zstdDecompressSync(c.data) : c.data
+          if (page.length !== pageSize) return
+          image.update(page)
+          buf.set(page, i * pageSize)
+        }
+        // Bytes 18–19 are the write and read format versions: 1 is rollback journal, 2 is WAL.
+        if (first === 0) buf.set([1, 1], 18)
+        writeSync(fd, buf, 0, n * pageSize)
+      }
+      complete = true
+    })
+    fsyncSync(fd)
+  } catch {
+    complete = false
+  } finally {
+    closeSync(fd)
+  }
+  if (complete && image.digest('hex') === expected) return 'ok'
+  rmSync(dest, { force: true })
+  return 'damaged'
+}
+
+export function storedPointIds(points: Db): string[] {
+  return points.all<{ id: string }>('SELECT id FROM point').map((r) => r.id)
+}
+
+/**
+ * Mark and sweep: drops every point not in `live`, then every chunk no remaining point uses. One
+ * transaction, so a crash keeps everything as it was. Rerunning it gives the same result.
+ */
+export function sweep(points: Db, live: ReadonlySet<string>): { points: number; chunks: number } {
+  const removed = points.tx(() => {
+    let dropped = 0
+    for (const id of storedPointIds(points)) {
+      if (live.has(id)) continue
+      points.run('DELETE FROM point WHERE id = ?', [id])
+      dropped++
+    }
+    const max = points.get<{ m: number | null }>('SELECT max(id) AS m FROM chunk')?.m ?? 0
+    const used = new Uint8Array(max + 1)
+    for (const id of storedPointIds(points)) {
+      const m = manifestOf(points, id)
+      if (m) for (const c of m.ids) used[c] = 1
+    }
+    let chunks = 0
+    for (const { id } of points.all<{ id: number }>('SELECT id FROM chunk')) {
+      if (used[id]) continue
+      points.run('DELETE FROM chunk WHERE id = ?', [id])
+      chunks++
+    }
+    failpoint('collect.before_commit')
+    return { points: dropped, chunks }
+  })
+  points.run('PRAGMA incremental_vacuum')
+  points.checkpoint()
+  return removed
+}

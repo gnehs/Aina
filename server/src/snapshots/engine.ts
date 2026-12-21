@@ -1,14 +1,18 @@
-import { copyFileSync, existsSync, rmSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { WriteMeta } from '../changes/committer'
 import type { ActorSnapshot } from '../core/actor'
 import type { ChangeRecord } from '../core/change'
 import { fail } from '../core/errors'
 import { asRev, newId, type RestorePointId } from '../core/ids'
+import { text } from '../core/text'
 import { type Handle, storeOf } from '../gate/gate'
 import { createView, type ReadView } from '../gate/view'
+import { failpoint } from '../store/failpoint'
 import { removeDbFiles, sha256File } from '../store/files'
+import type { ProjectStore } from '../store/project-store'
 import { type Db, openDb } from '../store/sqlite'
+import { ensurePointSchema, extract, ingest, pageSizeOf, storedPointIds, sweep } from './points'
 
 export type RestorePointKind = 'manual' | 'auto'
 export type RestorePointCause = 'manual' | 'hourly' | 'before_rewind' | 'before_retire' | 'before_migration'
@@ -25,10 +29,9 @@ export type RestorePoint = {
 
 type PointRow = Omit<RestorePoint, 'by'> & { by: string; sha256: string }
 
-/** Brings a copied data.db up to the current schema. Injected by app.ts so this module never picks migrations. */
+/** Brings an extracted data.db up to the current schema. Injected by app.ts so this module never picks migrations. */
 export type UpgradeCopy = (db: Db) => void
 
-const fileOf = (h: Handle, id: string) => join(storeOf(h).paths.snapshots, `${id}.db`)
 const toPoint = (r: PointRow): RestorePoint => ({
   id: r.id,
   at: r.at,
@@ -39,23 +42,72 @@ const toPoint = (r: PointRow): RestorePoint => ({
   by: JSON.parse(r.by) as ActorSnapshot,
 })
 
+const liveRows = (store: ProjectStore) =>
+  store.log.all<PointRow>('SELECT * FROM restore_points WHERE deleted_at IS NULL ORDER BY at DESC, id DESC')
+
 /**
- * Restore points of one project, as full copies (VACUUM INTO). The list lives in log.db, so it does
- * not rewind with the content. Swapping in a copy goes through a journal in log.db that startup
- * reconciles by file hash (store/project-store.ts).
+ * Brings points.db in line with the list in log.db when a project's files open:
+ *   - a point log.db lists but points.db lacks, stored as a full copy `snapshots/<id>.db` by the
+ *     previous engine, is converted; a full copy is a database image, so its recorded hash still holds
+ *   - a listed point with neither is unreachable and leaves the list
+ *   - points.db entries log.db does not list (a crash between the two writes) are swept
+ * Every step is safe to repeat, so a crash in the middle is finished by the next open.
+ */
+export function recoverPoints(
+  store: ProjectStore,
+  now: () => Date = () => new Date(),
+): { converted: number; lost: number } {
+  ensurePointSchema(store.points)
+  const stored = new Set(storedPointIds(store.points))
+  let converted = 0
+  let lost = 0
+  for (const row of liveRows(store)) {
+    if (stored.has(row.id)) continue
+    const legacy = join(store.paths.snapshots, `${row.id}.db`)
+    if (existsSync(legacy)) {
+      const pageSize = pageSizeOf(legacy)
+      const sha = ingest(store.points, row.id, legacy, pageSize, Math.floor(statSync(legacy).size / pageSize))
+      if (sha === row.sha256) {
+        stored.add(row.id)
+        converted++
+        continue
+      }
+    }
+    store.log.run('UPDATE restore_points SET deleted_at = ? WHERE id = ?', [now().toISOString(), row.id])
+    lost++
+  }
+  for (const f of readdirSync(store.paths.snapshots)) {
+    if (/^rp_.*\.db(-wal|-shm)?$/.test(f)) rmSync(join(store.paths.snapshots, f), { force: true })
+  }
+  const live = new Set<string>(liveRows(store).map((r) => r.id))
+  if ([...stored].some((id) => !live.has(id))) sweep(store.points, live)
+  store.points.checkpoint()
+  return { converted, lost }
+}
+
+/**
+ * Restore points of one project. The pages live in snapshots/points.db (points.ts); the list and each
+ * image's hash live in log.db, so neither rewinds with the content. points.db is written first: a
+ * crash in between leaves an unlisted point that the next sweep removes, never a listed point without
+ * its pages. Swapping a point in goes through a journal in log.db that startup reconciles by file hash
+ * (store/project-store.ts).
  */
 export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date }) {
   const now = deps.now ?? (() => new Date())
 
-  function create(
-    h: Handle,
+  function createIn(
+    store: ProjectStore,
     input: { kind: RestorePointKind; cause: RestorePointCause; name?: string | null; by: ActorSnapshot },
   ): RestorePoint {
-    const store = storeOf(h)
     store.drain()
+    // Nothing else writes data.db while this synchronous function runs, so after the checkpoint the
+    // file itself is a consistent image of the last commit, readable page by page.
+    store.db.checkpoint()
+    const pageSize = store.db.get<{ page_size: number }>('PRAGMA page_size')?.page_size ?? 4096
+    const pageCount = store.db.get<{ page_count: number }>('PRAGMA page_count')?.page_count ?? 0
     const id = newId.restorePoint()
-    const file = fileOf(h, id)
-    store.db.vacuumInto(file)
+    const sha = ingest(store.points, id, store.paths.dataDb, pageSize, pageCount)
+    failpoint('snapshot.after_points_commit')
     const point: RestorePoint = {
       id,
       at: now().toISOString(),
@@ -67,37 +119,56 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date }
     }
     store.log.run(
       'INSERT INTO restore_points (id, at, clock, kind, cause, name, by, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [id, point.at, point.clock, point.kind, point.cause, point.name, JSON.stringify(point.by), sha256File(file)],
+      [id, point.at, point.clock, point.kind, point.cause, point.name, JSON.stringify(point.by), sha],
     )
+    store.points.checkpoint()
     return point
   }
 
-  function list(h: Handle): RestorePoint[] {
-    return storeOf(h)
-      .log.all<PointRow>('SELECT * FROM restore_points WHERE deleted_at IS NULL ORDER BY at DESC, id DESC')
-      .map(toPoint)
+  const listIn = (store: ProjectStore): RestorePoint[] => liveRows(store).map(toPoint)
+
+  function find(store: ProjectStore, id: string): PointRow {
+    return (
+      store.log.get<PointRow>('SELECT * FROM restore_points WHERE id = ? AND deleted_at IS NULL', [id]) ??
+      fail.notFound()
+    )
   }
 
-  function find(h: Handle, id: string): PointRow {
-    const row = storeOf(h).log.get<PointRow>('SELECT * FROM restore_points WHERE id = ? AND deleted_at IS NULL', [id])
-    if (!row || !existsSync(fileOf(h, id))) return fail.notFound()
-    return row
-  }
-
-  /** A migrated scratch copy of a point, for reading or for swapping in. */
-  function scratchCopy(h: Handle, id: string, name: string): string {
-    find(h, id)
-    const target = join(storeOf(h).paths.incoming, `${name}.db`)
+  /**
+   * A point extracted to incoming/ and migrated, for reading or for swapping in. Refuses a point whose
+   * pages no longer hash to what was recorded, so a damaged point is never read or swapped in.
+   */
+  function scratchCopy(store: ProjectStore, row: PointRow, name: string, prepare?: (db: Db) => void): string {
+    const target = join(store.paths.incoming, `${name}.db`)
     removeDbFiles(target)
-    copyFileSync(fileOf(h, id), target)
-    const db = openDb(target)
+    const got = extract(store.points, row.id, target, row.sha256)
+    if (got === 'missing') fail.notFound()
+    if (got === 'damaged') fail.notAllowed(text.rules.restorePointDamaged)
     try {
-      deps.upgrade(db)
-      db.checkpoint()
-    } finally {
-      db.close()
+      const db = openDb(target, 'scratch')
+      try {
+        deps.upgrade(db)
+        prepare?.(db)
+      } finally {
+        db.close()
+      }
+    } catch (e) {
+      removeDbFiles(target)
+      throw e
     }
     return target
+  }
+
+  function collectIn(store: ProjectStore) {
+    return sweep(store.points, new Set<string>(liveRows(store).map((r) => r.id)))
+  }
+
+  function removeIn(store: ProjectStore, ids: readonly string[]): void {
+    for (const id of ids) {
+      find(store, id)
+      store.log.run('UPDATE restore_points SET deleted_at = ? WHERE id = ?', [now().toISOString(), id])
+    }
+    if (ids.length > 0) collectIn(store)
   }
 
   /**
@@ -105,8 +176,9 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date }
    * may not reach now stays hidden in the past too. Call close() after.
    */
   function readAt(h: Handle, id: string): { view: ReadView; close(): void } {
-    const hiddenNow = createView(storeOf(h).db, h.visibility).unreachable()
-    const path = scratchCopy(h, id, `read-${newId.change()}`)
+    const store = storeOf(h)
+    const hiddenNow = createView(store.db, h.visibility).unreachable()
+    const path = scratchCopy(store, find(store, id), `read-${newId.change()}`)
     const db = openDb(path, 'readonly')
     return {
       view: createView(db, h.visibility, hiddenNow).view,
@@ -118,47 +190,54 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date }
   }
 
   /**
-   * Replaces the content with a point. First a point of the current content is made, so the rewind
-   * can itself be rewound. Every row's effective version becomes the new floor, so anything read
-   * before the rewind is rejected afterwards. The rewind event and the journal live in log.db.
+   * Replaces the content with a point. The point is extracted and checked first, so a damaged point is
+   * refused before anything changes. Then a point of the current content is made, so the rewind can
+   * itself be rewound. Every row's effective version becomes the new floor, so anything read before the
+   * rewind is rejected afterwards. The rewind event and the journal live in log.db.
    */
   function rewind(h: Handle<'manage', 'owner'>, meta: WriteMeta, id: RestorePointId) {
     const store = storeOf(h)
-    const target = find(h, id)
-    const before = create(h, { kind: 'auto', cause: 'before_rewind', by: meta.actor })
-    const logMax = store.log.get<{ m: number | null }>('SELECT max(rev) AS m FROM changes')?.m ?? 0
-    const newClock = asRev(Math.max(logMax, store.clock().clock) + 1)
-
+    const target = find(store, id)
     const opId = newId.change()
-    const prepared = scratchCopy(h, id, opId)
-    const db = openDb(prepared)
+    const prepared = scratchCopy(store, target, opId)
+    let event: ChangeRecord
+    let before: RestorePoint
+    let newClock: ReturnType<typeof asRev>
     try {
-      db.tx(() => {
-        db.run('UPDATE _aina_meta SET clock = ?, floor = ? WHERE id = 1', [newClock, newClock])
-        db.run('DELETE FROM _aina_outbox')
-        // The new floor is above every version anyone read before the rewind, deletion versions included.
-        db.run('DELETE FROM _aina_tombstones')
-      })
-      db.checkpoint()
-    } finally {
-      db.close()
-    }
-    const event: ChangeRecord = {
-      id: opId,
-      kind: 'event',
-      rev: newClock,
-      at: now().toISOString(),
-      actor: meta.actor,
-      actorKey: meta.actorKey,
-      via: meta.via,
-      action: meta.action,
-      reason: meta.reason,
-      reasonIsClaim: meta.reasonIsClaim,
-      model: meta.model,
-      taskId: meta.taskId,
-      undoes: [],
-      detail: { to: id, toClock: target.clock, before: before.id },
-      rows: [],
+      before = createIn(store, { kind: 'auto', cause: 'before_rewind', by: meta.actor })
+      const logMax = store.log.get<{ m: number | null }>('SELECT max(rev) AS m FROM changes')?.m ?? 0
+      newClock = asRev(Math.max(logMax, store.clock().clock) + 1)
+      const db = openDb(prepared, 'scratch')
+      try {
+        db.tx(() => {
+          db.run('UPDATE _aina_meta SET clock = ?, floor = ? WHERE id = 1', [newClock, newClock])
+          db.run('DELETE FROM _aina_outbox')
+          // The new floor is above every version anyone read before the rewind, deletion versions included.
+          db.run('DELETE FROM _aina_tombstones')
+        })
+      } finally {
+        db.close()
+      }
+      event = {
+        id: opId,
+        kind: 'event',
+        rev: newClock,
+        at: now().toISOString(),
+        actor: meta.actor,
+        actorKey: meta.actorKey,
+        via: meta.via,
+        action: meta.action,
+        reason: meta.reason,
+        reasonIsClaim: meta.reasonIsClaim,
+        model: meta.model,
+        taskId: meta.taskId,
+        undoes: [],
+        detail: { to: id, toClock: target.clock, before: before.id },
+        rows: [],
+      }
+    } catch (e) {
+      removeDbFiles(prepared)
+      throw e
     }
     store.log.run(
       `INSERT INTO restore_journal (op_id, target_point, before_point, expected_sha256, new_clock, event, state, at)
@@ -169,18 +248,19 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date }
     return { to: id, before: before.id, basis: newClock }
   }
 
-  function remove(h: Handle, id: string): void {
-    find(h, id)
-    storeOf(h).log.run('UPDATE restore_points SET deleted_at = ? WHERE id = ?', [now().toISOString(), id])
-    rmSync(fileOf(h, id), { force: true })
+  return {
+    create: (
+      h: Handle,
+      input: { kind: RestorePointKind; cause: RestorePointCause; name?: string | null; by: ActorSnapshot },
+    ) => createIn(storeOf(h), input),
+    list: (h: Handle) => listIn(storeOf(h)),
+    readAt,
+    rewind,
+    /** Deletes a point and reclaims the pages no other point uses. */
+    remove: (h: Handle, id: string) => removeIn(storeOf(h), [id]),
+    /** Store-level access for the platform's own schedule (schedule.ts), which acts without a session. */
+    platform: { create: createIn, list: listIn, remove: removeIn, collect: collectIn },
   }
-
-  /** Applies a retention decision: deletes the auto points `retention` chose. Scheduling comes later. */
-  function prune(h: Handle, drop: readonly string[]): void {
-    for (const id of drop) remove(h, id)
-  }
-
-  return { create, list, readAt, rewind, remove, prune }
 }
 
 export type Snapshots = ReturnType<typeof createSnapshots>

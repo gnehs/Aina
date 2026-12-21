@@ -16,7 +16,8 @@ import { text } from './core/text'
 import { createGate } from './gate/gate'
 import { loadMigrations, migrate, migrationState, preMigrationCopier, srcRoot } from './migrations/migrate'
 import { registry, resolveTable } from './registry'
-import { createSnapshots } from './snapshots/engine'
+import { createSnapshots, recoverPoints } from './snapshots/engine'
+import { createPointSchedule } from './snapshots/schedule'
 import { type AinaDb, createAinaDb } from './store/aina-db'
 import { dataPaths } from './store/paths'
 import { createProjectStores } from './store/project-store'
@@ -55,7 +56,8 @@ export const linkUrl = {
  * Opening runs pending migrations (with the pre-migration copy) and moves any events or outbox rows a
  * crash left behind.
  */
-export function openAina(dataDir: string) {
+export function openAina(dataDir: string, opts: { now?: () => Date } = {}) {
+  const now = opts.now ?? (() => new Date())
   const paths = dataPaths(dataDir)
   mkdirSync(paths.root, { recursive: true })
   const ainaFile = openDb(paths.ainaDb)
@@ -68,12 +70,24 @@ export function openAina(dataDir: string) {
     migrate: (db, kind, label) => {
       migrate(db, migrations[kind], preMigrationCopier(paths.preMigration, label))
     },
+    onOpen: (store) => {
+      const r = recoverPoints(store, now)
+      if (r.converted || r.lost) console.warn(text.cli.legacyRestorePoints(store.id, r.converted, r.lost))
+    },
   })
   stores.drainEvents()
   const gate = createGate({ aina, stores })
   const snapshots = createSnapshots({
     // A copied data.db is itself the scratch file; it needs no pre-migration copy of its own.
     upgrade: (db) => migrate(db, migrations.project, () => db.path),
+    now,
+  })
+  // The schedule is the platform acting on every project, not a session, so it reaches stores directly.
+  const pointSchedule = createPointSchedule({
+    snapshots,
+    projects: () => aina.projectSummaries().map((p) => p.id),
+    store: (id) => stores.get(id),
+    now,
   })
   const services = createServices({ aina, stores, gate, snapshots, tables: resolveTable })
   const invoke = createInvoke({ aina, gate, services })
@@ -100,6 +114,7 @@ export function openAina(dataDir: string) {
     services,
     invoke,
     registry,
+    pointSchedule,
     http: (opts: { authenticate?: Authenticate; staticFiles?: StaticHandler[]; origins?: readonly string[] } = {}) =>
       createHttpApp({
         registry,
