@@ -743,10 +743,6 @@ textarea {
   height: 24px;
 }
 
-.tree-grip {
-  display: none;
-}
-
 @media (hover: hover) and (pointer: fine) {
   .tree-row:is(:hover, :focus-visible, :has([aria-expanded="true"])) .tree-actions {
     display: flex;
@@ -756,25 +752,22 @@ textarea {
   }
 }
 
+/* Touch: one "⋯" per row (its menu has "add"), and a row is picked up by holding it. */
 @media (pointer: coarse) {
   .tree-actions {
     display: flex;
   }
-  .tree-row:not([data-kind="project"], [data-current]) .tree-actions .tree-action:first-child {
+  .tree-action-add {
     display: none;
   }
   .tree-action {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
+    color: var(--icon-strong);
   }
-  .tree-grip {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 32px;
-    height: 40px;
-    color: var(--icon);
-    touch-action: none;
+  .tree-row {
+    touch-action: pan-y;
+    -webkit-touch-callout: none;
   }
   .tree[data-moving] {
     touch-action: none;
@@ -791,8 +784,7 @@ textarea {
   rotate: 1deg;
   pointer-events: none;
 
-  & .tree-actions,
-  & .tree-grip {
+  & .tree-actions {
     display: none !important;
   }
 
@@ -1927,20 +1919,6 @@ textarea {
 
 .titlebar-more {
   flex: none;
-}
-
-/* The tree's "+" is also in the "⋯" menu; on touch, node rows keep only "⋯" and the grip. */
-@media (pointer: coarse) {
-  .tree-row:not([data-kind="project"]) .tree-action-add {
-    display: none !important;
-  }
-  .tree-action {
-    width: 36px;
-    height: 40px;
-  }
-  .tree-grip {
-    width: 28px;
-  }
 }
 
 fieldset.add-row {

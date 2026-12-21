@@ -1,18 +1,20 @@
 import type { TreeReorderMessage } from '@ui-sdk/core'
 import { MenuContextTrigger, MenuTrigger } from '@ui-sdk/react/menu'
 import { usePart, usePrimitive } from '@ui-sdk/react/primitive'
-import { ChevronRight, GripVertical, MoreHorizontal, Plus } from 'lucide-react'
-import { createContext, useContext, useMemo, useRef } from 'react'
+import { ChevronRight, MoreHorizontal, Plus } from 'lucide-react'
+import { createContext, type PointerEvent, useContext, useMemo, useRef } from 'react'
 import { isReadOnly, type Project, type TreeNode } from '../../domain'
 import { notify } from '../../state/feedback'
 import { navigate } from '../../state/router'
 import { getWorkspace, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { dataAttrs } from '../dom'
+import { useMediaQuery } from '../hooks'
 import { InlineRename } from '../InlineRename'
 import { NodeIcon, ProjectIcon } from '../icons'
 import { rowMenu, setPanel } from '../overlays'
 import { nodeTree, type RowMeta, type RowMoveDetails } from '../tree/node-tree'
+import { holdToDrag } from './long-press'
 import { buildSection, landingOf, parseKey, type SectionModel } from './rows'
 
 type Handle = ReturnType<typeof usePrimitive<typeof nodeTree>>
@@ -202,6 +204,8 @@ export function SectionTree({
 function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
   const ctx = useContext(TreeContext)
   const renaming = useWorkspace((s) => s.renaming)
+  // On touch a hold picks the row up; the "⋯" button is the way to its menu, so the hold-to-open menu is off.
+  const touch = useMediaQuery('(pointer: coarse)')
   if (!ctx) throw new Error('TreeRow outside SectionTree')
   const meta = ctx.model.meta.get(rowKey) ?? { ...emptyMeta, projectId: '', parentKey: null }
   const ref = parseKey(rowKey)
@@ -226,7 +230,16 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
         'data-readonly': readOnly,
       }),
       children: (state) => (
-        <MenuContextTrigger controller={rowMenu} payload={{ key: rowKey, mode: 'all' }} className="tree-row-inner">
+        <MenuContextTrigger
+          controller={rowMenu}
+          payload={{ key: rowKey, mode: 'all' }}
+          className="tree-row-inner"
+          disabled={touch}
+          onPointerDown={(e: PointerEvent<HTMLElement>) => {
+            if (!node || readOnly || isRenaming || (e.target as HTMLElement).closest('[data-no-press]')) return
+            holdToDrag(e.nativeEvent, (down) => ctx.handle.api.reorder.pointerdown(down, rowKey))
+          }}
+        >
           <span className="tree-indent" aria-hidden="true" />
           {meta.branch ? (
             <span
@@ -293,19 +306,6 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
               >
                 <MoreHorizontal size={15} strokeWidth={2} aria-hidden="true" />
               </MenuTrigger>
-            </span>
-          ) : null}
-          {node && !readOnly && !isRenaming ? (
-            <span
-              className="tree-grip"
-              aria-hidden="true"
-              data-no-press=""
-              onPointerDown={(e) => {
-                if (e.pointerType === 'mouse') return
-                ctx.handle.api.reorder.pointerdown(e.nativeEvent, rowKey)
-              }}
-            >
-              <GripVertical size={16} strokeWidth={2} />
             </span>
           ) : null}
         </MenuContextTrigger>
