@@ -9,7 +9,8 @@
  *   people and agents a project has; a push channel can replace the timer later without changing the
  *   rest. The reload waits while a cell is being edited or a batch is pending.
  */
-
+// First: it must be in place before Univer's modules run.
+import './csp-styles'
 import {
   CalculationMode,
   UniverMobileUIPlugin,
@@ -23,7 +24,13 @@ import { UniverSheetsDataValidationPreset } from '@univerjs/preset-sheets-data-v
 import dvZhTW from '@univerjs/preset-sheets-data-validation/locales/zh-TW'
 import { UniverSheetsNotePreset } from '@univerjs/preset-sheets-note'
 import noteZhTW from '@univerjs/preset-sheets-note/locales/zh-TW'
-import { createUniver, type IPresetPlugin, LocaleType, mergeLocales } from '@univerjs/presets'
+import {
+  createUniver,
+  DOCS_NORMAL_EDITOR_UNIT_ID_KEY,
+  type IPresetPlugin,
+  LocaleType,
+  mergeLocales,
+} from '@univerjs/presets'
 import '@univerjs/preset-sheets-core/lib/index.css'
 import '@univerjs/preset-sheets-data-validation/lib/index.css'
 import '@univerjs/preset-sheets-note/lib/index.css'
@@ -106,6 +113,7 @@ export class SheetEditor {
     const { univerAPI } = this.univer
     univerAPI.toggleDarkMode(this.dark.matches)
     this.dark.addEventListener('change', this.onScheme)
+    if (!opts.mobile) opts.container.addEventListener('pointerup', this.onPointerUp)
     univerAPI.addEvent(univerAPI.Event.CommandExecuted, (e) => {
       if (this.quiet || this.disposed || e.type !== 2) return
       const book = univerAPI.getActiveWorkbook()
@@ -146,8 +154,44 @@ export class SheetEditor {
     if (this.poller) clearInterval(this.poller)
     document.removeEventListener('visibilitychange', this.onVisible)
     this.dark.removeEventListener('change', this.onScheme)
+    this.opts.container.removeEventListener('pointerup', this.onPointerUp)
     if (window.ainaSheet === this) window.ainaSheet = undefined
     this.univer.univer.dispose()
+  }
+
+  /**
+   * Univer types into a hidden editor element that it focuses when the selection changes, but only
+   * when it believes no editor has focus. After a load, or after focus went elsewhere on the page (a
+   * button in the change list), it still believes so: a click selects a cell and the typing after it
+   * goes nowhere. Focusing its editor element again restores what Univer expects.
+   */
+  private refocus() {
+    if (this.disposed) return
+    const input = document.getElementById(`__editor_${DOCS_NORMAL_EDITOR_UNIT_ID_KEY}`)
+    if (input && document.activeElement !== input && this.opts.container.contains(input))
+      input.focus({ preventScroll: true })
+  }
+
+  /** After a click on the grid. Clicks on the toolbar keep their own focus. */
+  private readonly onPointerUp = (e: PointerEvent) => {
+    if (e.target instanceof HTMLCanvasElement) setTimeout(() => this.refocus(), 0)
+  }
+
+  /** After a load, once the grid is drawn, unless something else on the page has focus. */
+  private warmFocus() {
+    let tries = 0
+    const wait = () => {
+      if (this.disposed || tries++ > 300) return
+      const drawn = [...this.opts.container.querySelectorAll('canvas')].some(
+        (c) => c.clientWidth > 200 && c.clientHeight > 200,
+      )
+      if (!drawn) return void requestAnimationFrame(wait)
+      setTimeout(() => {
+        const el = document.activeElement
+        if (!el || el === document.body || this.opts.container.contains(el)) this.refocus()
+      }, 100)
+    }
+    wait()
   }
 
   /** Loads the server's sheet, keeping the open tab, the selection and the scroll position. */
@@ -166,16 +210,27 @@ export class SheetEditor {
       // The server's id is the node id; Univer keys units by it.
       const book = univerAPI.createWorkbook(loaded.workbook as Parameters<typeof univerAPI.createWorkbook>[0])
       book.setEditable(!this.opts.readOnly)
-      if (keep && book.getSheetBySheetId(keep.tab)) {
-        const ws = book.setActiveSheet(keep.tab)
-        if (keep.range) ws.setActiveRange(ws.getRange(keep.range))
-        ws.scrollToCell(keep.scroll.sheetViewStartRow, keep.scroll.sheetViewStartColumn, 0)
+      this.basis = loaded.basis
+      this.version = Math.max(loaded.version, this.version)
+      const ws = keep && book.getSheetBySheetId(keep.tab) ? book.setActiveSheet(keep.tab) : null
+      if (ws && keep) {
+        const r = keep.range
+        const rows = ws.getMaxRows()
+        const cols = ws.getMaxColumns()
+        // Rebuilt from numbers: a range object still names the workbook that was just disposed.
+        if (r && r.endRow < rows && r.endColumn < cols) {
+          ws.getRange(r.startRow, r.startColumn, r.endRow - r.startRow + 1, r.endColumn - r.startColumn + 1).activate()
+        }
+        ws.scrollToCell(
+          Math.min(keep.scroll.sheetViewStartRow, rows - 1),
+          Math.min(keep.scroll.sheetViewStartColumn, cols - 1),
+          0,
+        )
       }
+      if (!this.opts.mobile) this.warmFocus()
     } finally {
       this.quiet = false
     }
-    this.basis = loaded.basis
-    this.version = Math.max(loaded.version, this.version)
   }
 
   private enqueue(m: WireMutation) {
