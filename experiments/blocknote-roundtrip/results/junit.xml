@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="bun test" tests="101" assertions="194" failures="0" skipped="0" time="0.372777">
+  <testsuite name="test/docStore.test.ts" file="test/docStore.test.ts" tests="8" assertions="28" failures="0" skipped="0" time="0.265673">
+    <testcase name="agent replace touches only the matched paragraph and keeps every block id" classname="" time="0.021895" file="test/docStore.test.ts" line="7" assertions="3" />
+    <testcase name="inserting a paragraph keeps the id of the paragraph it was inserted next to" classname="" time="0.004576" file="test/docStore.test.ts" line="17" assertions="2" />
+    <testcase name="a stale write to a paragraph the human changed is rejected" classname="" time="0.005769" file="test/docStore.test.ts" line="25" assertions="2" />
+    <testcase name="a stale write to a different paragraph still goes through" classname="" time="0.008074" file="test/docStore.test.ts" line="36" assertions="1" />
+    <testcase name="a write to the paragraph the human is typing in is rejected" classname="" time="0.00247" file="test/docStore.test.ts" line="45" assertions="1" />
+    <testcase name="replace must match exactly once" classname="" time="0.001973" file="test/docStore.test.ts" line="53" assertions="2" />
+    <testcase name="a replacement that introduces a non-Markdown shape is refused by the schema, not stored" classname="" time="0.003224" file="test/docStore.test.ts" line="59" assertions="2" />
+    <testcase name="writes of shapes Markdown cannot express are refused" classname="" time="0.001417" file="test/docStore.test.ts" line="66" assertions="15" />
+  </testsuite>
+  <testsuite name="test/roundtrip.test.ts" file="test/roundtrip.test.ts" tests="44" assertions="110" failures="0" skipped="0" time="0.071317">
+    <testsuite name="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" file="test/roundtrip.test.ts" line="16" tests="27" assertions="81" failures="0" skipped="0" time="0.043">
+      <testcase name="heading reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.003037" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="bulletNested reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.005266" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="orderedNested reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.003561" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="orderedStart reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.001369" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="checklist reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.005629" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="codeWithLang reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.002041" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="codeNoLang reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.000551" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="imageWithAlt reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.003168" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="imageWithTitle reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.000812" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="table reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.004341" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="tableAligned reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.002563" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="tableInline reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.002651" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="quote reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.000948" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="quoteMultiPara reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.001021" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="link reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.006732" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="autolink reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.001588" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="inlineMarks reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.001745" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="hardBreak reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.000592" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="hardBreakSpaces reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.000503" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="cjkMixed reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.000343" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="cjkBoldInside reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.000578" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="cjkBoldPunct reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.000395" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="escapes reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.000425" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="divider reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.001161" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="emptyParagraphs reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.000722" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="paragraphs reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.000628" file="test/roundtrip.test.ts" line="18" assertions="3" />
+      <testcase name="html reaches a fixed point after one pass" classname="Markdown -&gt; blocks -&gt; Markdown -&gt; blocks through the Aina serializer" time="0.003483" file="test/roundtrip.test.ts" line="18" assertions="3" />
+    </testsuite>
+    <testsuite name="what the first parse keeps" file="test/roundtrip.test.ts" line="27" tests="10" assertions="15" failures="0" skipped="0" time="0">
+      <testcase name="checkbox state and nesting" classname="what the first parse keeps" time="0.000862" file="test/roundtrip.test.ts" line="28" assertions="3" />
+      <testcase name="code language" classname="what the first parse keeps" time="0.000237" file="test/roundtrip.test.ts" line="34" assertions="2" />
+      <testcase name="ordered list start number" classname="what the first parse keeps" time="0.00028" file="test/roundtrip.test.ts" line="39" assertions="1" />
+      <testcase name="hard break inside a paragraph" classname="what the first parse keeps" time="0.000158" file="test/roundtrip.test.ts" line="43" assertions="1" />
+      <testcase name="bold that ends in CJK punctuation followed by CJK text" classname="what the first parse keeps" time="0.000141" file="test/roundtrip.test.ts" line="47" assertions="1" />
+      <testcase name="LOSS: table column alignment is dropped" classname="what the first parse keeps" time="0.000578" file="test/roundtrip.test.ts" line="55" assertions="1" />
+      <testcase name="LOSS: image title is dropped (caption stays empty)" classname="what the first parse keeps" time="0.00037" file="test/roundtrip.test.ts" line="60" assertions="1" />
+      <testcase name="LOSS: a multi-paragraph quote becomes one quote block with a line break" classname="what the first parse keeps" time="0.000315" file="test/roundtrip.test.ts" line="64" assertions="2" />
+      <testcase name="LOSS: a list inside a quote becomes plain quote text" classname="what the first parse keeps" time="0.000258" file="test/roundtrip.test.ts" line="69" assertions="2" />
+      <testcase name="LOSS: HTML entities are not decoded" classname="what the first parse keeps" time="0.000375" file="test/roundtrip.test.ts" line="74" assertions="1" />
+    </testsuite>
+    <testsuite name="list items with non-list children" file="test/roundtrip.test.ts" line="80" tests="6" assertions="13" failures="0" skipped="0" time="0.004">
+      <testcase name="listItemWithParagraph is stable through the Aina serializer" classname="list items with non-list children" time="0.001198" file="test/roundtrip.test.ts" line="82" assertions="2" />
+      <testcase name="listItemWithCode is stable through the Aina serializer" classname="list items with non-list children" time="0.001785" file="test/roundtrip.test.ts" line="82" assertions="2" />
+      <testcase name="emptyTodo is stable through the Aina serializer" classname="list items with non-list children" time="0.00074" file="test/roundtrip.test.ts" line="82" assertions="2" />
+      <testcase name="mixedLists is stable through the Aina serializer" classname="list items with non-list children" time="0.001937" file="test/roundtrip.test.ts" line="82" assertions="2" />
+      <testcase name="BlockNote&apos;s own blocksToMarkdownLossy un-nests them and renumbers the list" classname="list items with non-list children" time="0.001864" file="test/roundtrip.test.ts" line="88" assertions="3" />
+      <testcase name="BlockNote&apos;s own exporter turns an empty todo into a bullet with literal [ ]" classname="list items with non-list children" time="0.000996" file="test/roundtrip.test.ts" line="95" assertions="2" />
+    </testsuite>
+    <testcase name="block ids are regenerated on every Markdown parse" classname="" time="0.000304" file="test/roundtrip.test.ts" line="103" assertions="1" />
+  </testsuite>
+  <testsuite name="test/unsupported.test.ts" file="test/unsupported.test.ts" tests="47" assertions="51" failures="0" skipped="0" time="0.029652">
+    <testcase name="every block case is classified" classname="" time="0.000023" file="test/unsupported.test.ts" line="27" assertions="1" />
+    <testsuite name="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" file="test/unsupported.test.ts" line="31" tests="43" assertions="45" failures="0" skipped="0" time="0.009">
+      <testcase name="LOSS textColor" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.003111" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS backgroundColorStyle" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.001385" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS blockTextColor" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000651" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS blockBackground" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000447" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS alignCenter" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000395" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS alignRight" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000239" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS underline" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.00027" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS toggleListItem" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000959" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS toggleHeading" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000704" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS paragraphWithChildren" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000312" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS quoteWithChildren" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000694" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS imageWidth" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000769" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS file" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000575" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS tableMerged" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.001175" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS tableCellColor" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000904" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS tableHeaderCol" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000893" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS tableColumnWidths" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.002104" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS textLeadingSpaces" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000386" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS emptyParagraphBetween" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.00056" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS boldEndsWithSpace" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000429" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="LOSS adjacentNumberedLists" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000792" file="test/unsupported.test.ts" line="33" assertions="1" />
+      <testcase name="kept imageCaption" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000982" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept video" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000786" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept audio" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000512" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept tableNoHeader" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.001003" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept tablePipeInCell" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000654" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept tableBreakInCell" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.00083" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept textLooksLikeHeading" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000281" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept textLooksLikeList" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000288" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept textLooksLikeBullet" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.00017" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept textLooksLikeQuote" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000189" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept textLooksLikeHtml" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000173" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept textWithStars" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000162" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept textDoubleSpaces" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000123" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept codeContainsFence" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000352" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept inlineCodeBacktick" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000247" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept boldPunctBeforeCjk" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000211" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept linkWithBold" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000399" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept listItemHardBreak" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000578" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept checkInBullet" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000812" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept bulletInNumbered" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000551" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="kept emoji" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.000259" file="test/unsupported.test.ts" line="39" assertions="1" />
+      <testcase name="caption, video and audio survive only as raw HTML inside the Markdown" classname="default BlockNote schema: blocks -&gt; Markdown -&gt; blocks" time="0.001028" file="test/unsupported.test.ts" line="44" assertions="3" />
+    </testsuite>
+    <testsuite name="Aina schema" file="test/unsupported.test.ts" line="51" tests="3" assertions="5" failures="0" skipped="0" time="0">
+      <testcase name="drops the blocks and styles Markdown cannot express" classname="Aina schema" time="0.00003" file="test/unsupported.test.ts" line="52" assertions="2" />
+      <testcase name="pasted underline and color HTML arrives as plain text" classname="Aina schema" time="0.000371" file="test/unsupported.test.ts" line="59" assertions="1" />
+      <testcase name="an image caption round-trips (as &lt;figure&gt; HTML)" classname="Aina schema" time="0.000324" file="test/unsupported.test.ts" line="63" assertions="2" />
+    </testsuite>
+  </testsuite>
+  <testsuite name="test/embed.test.ts" file="test/embed.test.ts" tests="2" assertions="5" failures="0" skipped="0" time="0.00356">
+    <testcase name="embed line round-trips unchanged and keeps every prop" classname="" time="0.00279" file="test/embed.test.ts" line="16" assertions="4" />
+    <testcase name="BlockNote&apos;s default link allowlist silently drops aina: links" classname="" time="0.000343" file="test/embed.test.ts" line="25" assertions="1" />
+  </testsuite>
+</testsuites>
