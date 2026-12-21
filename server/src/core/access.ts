@@ -30,6 +30,18 @@ export function meet(a: Role, b: Role): Role {
 /** No non-human actor reaches owner, so owner-only actions (rewind, share) stay with people. */
 const nonHumanCeiling: Role = 'develop'
 
+/** The highest role this actor can hold in any project. Actions above it are never offered to it. */
+export function ceilingOf(actor: Actor): Role {
+  switch (actor.kind) {
+    case 'human':
+      return 'owner'
+    case 'agent':
+      return nonHumanCeiling
+    case 'automation':
+      return meet(actor.ceiling, nonHumanCeiling)
+  }
+}
+
 export type ProjectFacts = {
   readonly id: ProjectId
   readonly name: string
@@ -78,11 +90,11 @@ export function decide(input: DecideInput): Decision {
       break
     case 'agent':
       if (actor.tokenProjects !== 'all' && !actor.tokenProjects.has(project.id)) return deny
-      role = input.actorGrant === null ? null : meet(meet(input.actorGrant, principalRole), nonHumanCeiling)
+      role = input.actorGrant === null ? null : meet(meet(input.actorGrant, principalRole), ceilingOf(actor))
       break
     case 'automation':
       if (actor.project !== project.id) return deny
-      role = meet(meet(actor.ceiling, principalRole), nonHumanCeiling)
+      role = meet(principalRole, ceilingOf(actor))
       break
   }
   if (role === null) return deny

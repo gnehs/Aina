@@ -37,6 +37,25 @@ test('action names and MCP tool names are unique', () => {
   expect(tools.length).toBe(new Set(tools).size)
 })
 
+test("an agent's MCP tool list holds only tools its role ceiling can ever use", async () => {
+  const w = createWorld()
+  const ann = w.user('小安')
+  const project = await w.createProject(ann)
+  const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project, role: 'develop' }] }))
+  const mcp = await w.mcp(agent)
+  const listed = await mcp.tools()
+  await mcp.close()
+  const aboveCeiling = actions.filter((a) => a.mcp && a.scope === 'project' && a.role === 'owner')
+  expect(aboveCeiling.map((a) => a.mcp?.tool)).toContain('retire_project')
+  for (const a of aboveCeiling) {
+    expect(listed).not.toContain(a.mcp?.tool)
+    expect(await w.invoke(agent, a.name, { ...liveInput(a, project), reason: '契約測試' })).toEqual(
+      await w.invoke(agent, a.name, { ...liveInput(a, w.unknownProjectId()), reason: '契約測試' }),
+    )
+  }
+  w.close()
+})
+
 /** Replaces example ids with ones from a real world, so the contract run reaches the action body. */
 function liveInput(def: ActionDef, projectId: string): Record<string, unknown> {
   const example: Record<string, unknown> = { ...(def.example as Record<string, unknown>) }

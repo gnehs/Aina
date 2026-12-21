@@ -1,4 +1,5 @@
 import { commit } from '../changes/committer'
+import { atLeast, ceilingOf } from '../core/access'
 import { assertSession, type Session } from '../core/actor'
 import { Abort, internalError, invalid, notFound, type Outcome } from '../core/errors'
 import { BasisSchema, explainIssues, ProjectIdSchema, writeMetaShape, z } from '../core/schema'
@@ -27,9 +28,14 @@ export function wireSchema(def: ActionDef): z.ZodObject {
   return s
 }
 
-/** Whether a session may see this action at all. Hidden actions answer not_found and are left out of tool lists. */
+/**
+ * Whether a session may see this action at all. Hidden actions answer not_found and are left out of
+ * tool lists: human-only actions, account actions the actor does not qualify for, and project actions
+ * needing a role above the actor's ceiling (an agent never holds owner, so it never sees retire).
+ */
 export function availableTo(def: ActionDef, session: Session): boolean {
   if (def.humanOnly && session.actor.kind !== 'human') return false
+  if (def.scope === 'project' && !atLeast(ceilingOf(session.actor), def.role)) return false
   if (def.scope === 'account' && def.availableTo && !def.availableTo(session.actor)) return false
   return true
 }
