@@ -4,7 +4,7 @@ import type { WriteMeta } from '../changes/committer'
 import type { ActorSnapshot } from '../core/actor'
 import type { ChangeRecord } from '../core/change'
 import { fail } from '../core/errors'
-import { asRev, newId, type RestorePointId, type Rev } from '../core/ids'
+import { asRev, newId, type RestorePointId } from '../core/ids'
 import { type Handle, storeOf } from '../gate/gate'
 import { createView, type ReadView } from '../gate/view'
 import { removeDbFiles, sha256File } from '../store/files'
@@ -160,7 +160,7 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date }
       [opId, id, before.id, sha256File(prepared), newClock, JSON.stringify(event), event.at],
     )
     store.swapDataFile(prepared, opId)
-    return { to: id, before: before.id, basis: newClock as Rev }
+    return { to: id, before: before.id, basis: newClock }
   }
 
   function remove(h: Handle, id: string): void {

@@ -9,7 +9,7 @@ import { defineAction, type WriteTx } from '../actions/define'
 import { fail } from '../core/errors'
 import { idPrefix, type NodeId, newId } from '../core/ids'
 import { NodeKindSchema } from '../core/kinds'
-import { type NodeRow, nodesTable } from '../core/nodes'
+import { type NodeRow, nodeIdOf, nodesTable } from '../core/nodes'
 import { between } from '../core/positions'
 import { BasisSchema, NodeIdSchema, ProjectIdSchema, TitleSchema, z } from '../core/schema'
 import { text } from '../core/text'
@@ -36,7 +36,7 @@ function placeUnder(tx: WriteTx, parent: NodeId | null, afterId: NodeId | null, 
 /** Appends after the last child when `afterId` is omitted. */
 function appendPosition(tx: WriteTx, parent: NodeId | null): string {
   const last = tx.children(parent).at(-1)
-  return placeUnder(tx, parent, last ? (last.id as NodeId) : null, null)
+  return placeUnder(tx, parent, last ? nodeIdOf(last) : null, null)
 }
 
 const shape = (n: NodeRow) => ({ id: n.id, parentId: n.parent_id, kind: n.kind, title: n.title, pos: n.pos })
