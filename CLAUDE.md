@@ -85,5 +85,7 @@ committer 替你擋的事：可見範圍（寫到或依賴的列屬於看不到�
 - 沒有權限一律回 `not_found`，不要另外說明原因。
 - 不要用 `any`、`as unknown as` 或特例分支硬接型別。設計不夠用時，在 `docs/architecture/foundation/rationale.md` 的 Implementation reconciliation 記一筆再擴充。
 - 介面文字一律台灣繁體中文，集中在 `core/text.ts`，不要散在程式裡。
+- 不要對 `data.db` 跑 `VACUUM`。它會重排所有頁，下一個還原點幾乎沒有塊能和之前共用（決定 15-8）。`VACUUM INTO` 只讀來源，可以用。`snapshots/no-vacuum.test.ts` 會擋。
+- 不要直接讀寫 `snapshots/points.db`。還原點一律經過 `snapshots/engine.ts`。
 - 不要做規格「不做」清單和 `docs/decisions/` 取消的東西（解析器、OCR、備份指令等）。
 - 不要 push。commit 用 Conventional Commits。

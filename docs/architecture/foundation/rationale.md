@@ -27,7 +27,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 
 **生命週期。** 狀態轉換寫成一張表，筆記區沒有任何出路。退休的專案 `Gate.open(..., { mode: 'write' })` 回 `read_only`，讀取和搜尋照常。改狀態寫 aina.db，事件在同一個交易寫進 aina.db 的 `event_outbox`，再搬到專案的 log.db，和內容修改同一套保證。
 
-**時光機。** 還原點藏在介面後面：建立、列出、取出某個時間點的唯讀資料、倒回、刪除。第一版實作用 `VACUUM INTO` 完整複製，清單在 log.db。倒回先建一個 `before_rewind` 還原點，反悔就是倒回到那一點。
+**時光機。** 還原點藏在介面後面：建立、列出、取出某個時間點的唯讀資料、倒回、刪除。內容依頁切塊去重加 zstd，存在 `snapshots/points.db`（決定 15-8，實作見 Implementation reconciliation 第 51 條），清單和每個影像的雜湊在 log.db。倒回先建一個 `before_rewind` 還原點，反悔就是倒回到那一點。自動還原點由排程建立和清理（第 52 條）。
 
 **搜尋。** FTS5 在 data.db，和內容同一個交易更新，跟著倒回一起動。中文在 JS 先做雙字切分，查詢走同一個函式。跨專案搜尋只對 `gate.readable(session)` 的 handle 查詢，看不到的專案不會被打開。「不給 Agent 看」的節點由 handle 的可見範圍過濾，連標題都不出現。
 
@@ -66,7 +66,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 ## Tradeoffs accepted
 
 - 我們接受寫入交易必須同步，換來不需要鎖的單一寫入者。代價是大量匯入會卡住事件迴圈，匯入要分批寫入。
-- 我們接受 `VACUUM INTO` 在唯一的連線上同步執行，換來快照和最後一次提交完全一致。專案到幾百 MB 時會有停頓，等 `15-8` 的數字。
+- 我們接受建立還原點在唯一的連線上同步執行，換來快照和最後一次提交完全一致。1 GiB 的專案第一個還原點約停 8 秒，之後每個約 1.5 秒（第 51 條的量測）。
 - 我們接受「先套用再檢查」，換來連帶寫到的列也受衝突檢查。代價是衝突時要回滾已經做的寫入，成本只有一次 SQLite 回滾。
 - 我們接受 `basis` 是單一個時鐘值，而不是每列各帶一個版本，換來動作的輸入形狀簡單。效果相同：一列在讀取後被改過，它的 `_rev` 一定大於讀取時的時鐘。
 - 我們接受 log.db 比 data.db 晚一點（drain 在提交後），換來寫入路徑只開一個檔案。
@@ -109,7 +109,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 **時光機**
 
 14. 多一個動作 `timemachine.tree_at`，把「取出某個時間點的唯讀資料」開放成讀整棵樹。還原點複製出來的檔先套用目前的 migration，自己不再做升級前複製，因為它本身就是暫存的複本。
-15. 保留規則是純函式 `snapshots/retention.ts` 的 `retentionDrops(points, now, dayOf)`，「一天」怎麼切由呼叫端傳入，預設 UTC。排程還沒做，`snapshots.prune(handle, ids)` 已經可以呼叫。
+15. 保留規則是純函式 `snapshots/retention.ts` 的 `retentionDrops(points, now, dayOf)`，「一天」怎麼切由呼叫端傳入，預設 UTC。排程見第 52 條，它用伺服器的時區切日。
 16. 退休前自動建一個 `before_retire` 還原點。
 
 **轉接器和 migration**
@@ -159,6 +159,16 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 48. `aina.db`、`data.db`、`log.db` 的提交改成 `synchronous = FULL` 加 `fullfsync`。WAL 加 `NORMAL` 的提交不 fsync，斷電後兩個檔各自掉最後幾筆，修改和紀錄對不上，時鐘可能重用同一個 rev。量測：M5 Pro、APFS、系統負載 4 到 5，`createWorld` 裡同一節點連續 `rename_node`（每次經過 invoke，一次寫入有三次提交：data.db、log.db、清暫存紀錄），每種跑 3 次。`NORMAL` 約每秒 4,500 到 5,100 筆，`FULL` 約 2,700 到 3,000 筆，`FULL` 加 `fullfsync` 約 450 到 560 筆。最後一種在 macOS 才真的把磁碟快取寫出去，Linux 忽略 `fullfsync`。強制終止點的 SIGKILL 測不到這件事（作業系統留著已交出的寫入），所以 `crash.test.ts` 直接檢查三個檔的設定。
 49. token 的專案限制和「不限」分開存（aina migration 0003 的 `project_scope`）。空的專案清單是一個專案都不能用，原本會變成不限。限定專案的 token 不能建立專案。到期時間不是合法時間時，建立 token 時就拒絕；讀到不合法的到期時間（token、登入、閒置、一次性連結）一律當作已過期，比較統一走 `core/time.ts` 的 `isPast`。
 50. 每個身分有角色上限（`ceilingOf`：人是 owner，Agent 和自動化是 develop）。需要的角色超過上限的專案動作，對這個身分不存在：不在 MCP 工具表，呼叫回 `not_found`。`decide()` 用同一個函式。
+51. 還原點的儲存換成決定 15-8 的依頁切塊去重加 zstd。和 15-8 不同的地方：
+    - **倒回照舊換檔**，不用 `sqlite3 .restore`（15-8 最後一節「併入時的補充」）。取出的檔案頁首第 18、19 位元組寫成 1（rollback journal），準備和 migration 都用 `openDb(path, 'scratch')`（`journal_mode = DELETE`），所以 `incoming/` 不再留下 `-wal` 和 `-shm`。開啟專案時在對帳之後清空 `incoming/`。
+    - **頁面影像不用 `serialize()`**。建立時先 drain、對 data.db 做完整的 `wal_checkpoint(TRUNCATE)`（`Db.checkpoint()` 沒做完就丟例外），再逐批讀 data.db 檔案本身。這段是同步的，沒有別人寫 data.db，所以檔案就是最後一次提交的一致影像。取出也逐批寫。記憶體和資料庫大小無關。
+    - **雜湊放在 log.db**。`restore_points.sha256` 原本是快照檔的雜湊，現在是頁面影像的雜湊。取出時邊寫邊算，不符就刪掉檔案、回 `not_allowed`（`text.rules.restorePointDamaged`）。倒回先取出並驗證目標，才建 `before_rewind`，所以壞掉的點被拒絕時什麼都沒改。log.db 的雜湊和 points.db 的內容分開存，points.db 的清單壞掉也會被抓到。
+    - **先寫 points.db，再寫 log.db**。當機停在中間，points.db 多一個沒列出的點，下次開啟或回收時清掉；不會有列出了卻沒有內容的點。回收以 log.db 的清單為準，同一筆 points.db 交易裡刪掉沒列出的點和沒人用的塊。塊的編號用 `AUTOINCREMENT`，刪掉的編號不會被新塊重用。
+    - **points.db 的快取上限**。預設的 `cache_size`（2000 頁，64 KiB 頁就是 128 MiB）加上 `cache_spill` 預設值，讓 1 GiB 專案的第一個還原點在一筆交易裡留著約 450 MiB 的髒頁。改成 `cache_size = -8192`、`cache_spill = 128`（`openPointsDb`）。
+    - 檔案雜湊（`sha256File`）改成每次讀 1 MiB，倒回和啟動對帳不再把整個 data.db 讀進記憶體。
+    - **舊格式轉換，不拒絕**。開啟專案時，log.db 列出、points.db 沒有、`snapshots/<id>.db` 還在的點，照原樣切塊存進 points.db。完整複本本身就是資料庫影像，雜湊和 log.db 記的相同，不用改 log.db。雜湊不符或檔案不見的點從清單移除（舊引擎本來就取不出它們），伺服器紀錄寫一行說明。每一步都能重跑，轉到一半當機，下次開啟接著做。選轉換是因為目前只有開發者的資料，轉換的程式碼和建立還原點共用 `ingest`，多出來的只有十幾行。
+    量測（M5 Pro、APFS、load average 3.7 到 4.6，`experiments/restore-points/engine-1gb.ts`，每一步各自一個程序，`/usr/bin/time -l` 的 maximum resident set size）：1 GiB 的資料庫（26 萬列，一半隨機十六進位一半重複文字），第一個還原點 8.4 秒、峰值 71 MiB、points.db 323 MiB；改 100 列後的下一個點 1.5 到 1.7 秒、峰值 62 MiB、多 1.3 MiB；取出 1.8 秒、峰值 69 MiB；串流算整個檔的雜湊 0.38 秒、峰值 20 MiB。同一個檔案用 `serialize()` 要 0.23 秒、峰值 1052 MiB。測試裡的小專案（4.6 MiB 的 data.db）連續 30 個改一個節點的還原點，snapshots/ 共 3.0 MiB。
+52. 自動還原點的排程（`snapshots/schedule.ts`）。`main.ts` 啟動時跑一次，之後每 5 分鐘 `tick()`。每個專案：data.db 的時鐘比最新的還原點新，而且最近的 `hourly` 點滿一小時，才建一個 `hourly` 點；接著套用保留規則，刪掉的點立刻回收。判斷用的東西都在 log.db 和 data.db，重啟後照常。時鐘由 `openAina(dir, { now })` 注入，測試不等真的時間。排程是平台自己做事，沒有 Session，所以 `app.ts` 直接把 `stores.get` 交給它，不經過 Gate。一個專案失敗不影響其他專案，錯誤寫進伺服器紀錄。
 
 **這一輪沒做的**
 
@@ -168,7 +178,9 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 
 ## Open questions and risks
 
-- 同步 `VACUUM INTO` 和大量提交在 1 GB 專案上的停頓有多長，等 `15-8`。
+- 建立還原點會卡住事件迴圈：1 GiB 專案第一個點約 8 秒，之後約 1.5 秒（第 51 條）。倒回整個 1 GiB 專案沒有量。要縮短得把切塊移到 worker，那需要第二條連線讀 data.db。
+- 壞掉的塊只在取出時被發現。建立新點時同樣內容的頁直接沿用舊塊，不重新驗證，所以一個壞塊會讓之後共用它的點都取不出來。回收遇到解不開的清單會整筆失敗，不刪任何塊，但之後也回收不了，要人處理。
+- Unraid 的硬碟上的時間沒量。
 - 試算表公式的 A1 參照在插入列時要不要改寫，等 `15-6`。改寫的話一次插入會碰很多格，這些格都進同一次寫入的紀錄。
 - 網頁的人也帶 `basis`，也會被退回。要不要讓網頁對不重疊的列自動重送，等前端動工時決定。
 - 新增類的重送可能重複（沒有防重複寫入的紀錄表），列為已知限制。
