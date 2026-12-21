@@ -48,6 +48,21 @@ test('the cookie is Secure when the browser came over HTTPS', async () => {
   w.close()
 })
 
+test('with an HTTPS and an HTTP address, the cookie is Secure exactly when the browser used HTTPS', async () => {
+  const w = createWorld()
+  const ann = w.user('小安')
+  const app = w.aina.http({ origins: ['https://aina.example', 'http://192.168.1.5:3000'] })
+  const redeem = (origin: string) =>
+    app.request(`${origin}${linkFor(w, ann.id)}`, { method: 'POST', headers: { origin } })
+  const overHttp = await redeem('http://192.168.1.5:3000')
+  expect(overHttp.status).toBe(303)
+  expect(overHttp.headers.get('set-cookie')).not.toContain('Secure')
+  const overHttps = await redeem('https://aina.example')
+  expect(overHttps.status).toBe(303)
+  expect(overHttps.headers.get('set-cookie')).toContain('Secure')
+  w.close()
+})
+
 test('a used, an expired and an unknown link answer with the same bytes', async () => {
   const w = createWorld()
   const ann = w.user('小安')
