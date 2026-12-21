@@ -84,7 +84,7 @@ test('the limit counts only nodes the caller can see, and hidden nodes do not ch
   }
   const one = await w.ok<{ hits: Hit[] }>(ann.session, 'search.query', { query: '報告', limit: 1 })
   expect(one.hits.map((h) => h.title)).toEqual(['第三季的營運檢討與報告整理備忘'])
-  expect(Object.keys(one.hits[0] ?? {}).sort()).toEqual(['nodeId', 'projectId', 'projectName', 'title'])
+  expect(Object.keys(one.hits[0] ?? {}).sort()).toEqual(['match', 'nodeId', 'projectId', 'projectName', 'title'])
 
   const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project: p, role: 'use' }] }))
   const before = await w.ok(agent, 'search.query', { query: '營運' })

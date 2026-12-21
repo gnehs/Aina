@@ -511,6 +511,62 @@ describe('visibility', () => {
   })
 })
 
+describe('search reads doc content', () => {
+  type Hit = { nodeId: string; title: string; match: { key: string[]; snippet: string } | null }
+  test('a word in a paragraph finds the doc, with the paragraph’s block and a snippet; titles come first', async () => {
+    const { w, ann, ids, nodeId, projectId, basis } = await setup()
+    await w.ok(ann.session, 'tree.create_node', {
+      projectId,
+      basis: await basis(),
+      parentId: null,
+      kind: 'doc',
+      title: '嵐山的竹林',
+    })
+    const { hits } = await w.ok<{ hits: Hit[] }>(ann.session, 'search.query', { query: '嵐山' })
+    expect(hits.map((h) => [h.title, h.match?.snippet ?? null])).toEqual([
+      ['嵐山的竹林', null],
+      ['京都行程', '第二天去嵐山。'],
+    ])
+    expect(hits[1]?.match?.key).toEqual([nodeId, (await ids())[2] ?? ''])
+    w.close()
+  })
+
+  test('a sheet in the same project is found by its title only, and does not break the search', async () => {
+    const { w, ann, projectId, basis } = await setup()
+    const { id: sheetId } = await w.ok<{ id: string }>(ann.session, 'tree.create_node', {
+      projectId,
+      basis: await basis(),
+      parentId: null,
+      kind: 'sheet',
+      title: '嵐山的花費',
+    })
+    await w.ok(ann.session, 'sheet.edit_range', {
+      projectId,
+      nodeId: sheetId,
+      basis: await basis(),
+      range: 'A1:A2',
+      values: [['伏見稻荷'], ['=LEN(A1)']],
+    })
+    const { hits } = await w.ok<{ hits: Hit[] }>(ann.session, 'search.query', { query: '嵐山' })
+    expect(hits.map((h) => [h.title, h.match?.snippet ?? null])).toEqual([
+      ['嵐山的花費', null],
+      ['京都行程', '第二天去嵐山。'],
+    ])
+    const inCells = await w.ok<{ hits: Hit[] }>(ann.session, 'search.query', { query: '伏見稻荷' })
+    expect(inCells.hits.map((h) => h.title)).toEqual(['京都行程'])
+    w.close()
+  })
+
+  test('a deleted paragraph and a deleted doc are no longer found', async () => {
+    const { w, ann, read, put, ids, nodeId, projectId } = await setup()
+    value(await put(ann.session, (await read()).basis, [], [(await ids())[2] ?? '']))
+    expect((await w.ok<{ hits: Hit[] }>(ann.session, 'search.query', { query: '嵐山' })).hits).toEqual([])
+    await w.ok(ann.session, 'tree.delete_node', { projectId, basis: (await read()).basis, nodeId })
+    expect((await w.ok<{ hits: Hit[] }>(ann.session, 'search.query', { query: '伏見' })).hits).toEqual([])
+    w.close()
+  })
+})
+
 describe('a member with view', () => {
   test('reads the doc, but cannot write it or read its history', async () => {
     const { w, ann, projectId, nodeId, read, ids, insert, edit, put } = await setup()
