@@ -327,3 +327,16 @@ test('two agents using the same task_id get separate groups, so undoing one leav
   expect(await titles()).toEqual(['A', '乙改的'])
   w.close()
 })
+
+test('undoing an undo of a create brings the node back', async () => {
+  const { w, ann, projectId, titles, changes, create } = await setup()
+  await create('A')
+  const made = (await changes())[0]
+  await w.ok(ann.session, 'history.undo', { projectId, changeId: made?.id })
+  expect(await titles()).toEqual([])
+  const undone = (await changes())[0]
+  expect(undone?.action).toBe('history.undo')
+  await w.ok(ann.session, 'history.undo', { projectId, changeId: undone?.id })
+  expect(await titles()).toEqual(['A'])
+  w.close()
+})
