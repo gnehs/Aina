@@ -27,7 +27,12 @@ export function openDb(path: string, mode: 'readwrite' | 'readonly' = 'readwrite
   const db = mode === 'readonly' ? new Database(path, { readonly: true }) : new Database(path, { create: true })
   if (mode === 'readwrite') {
     db.run('PRAGMA journal_mode = WAL')
-    db.run('PRAGMA synchronous = NORMAL')
+    // Every COMMIT reaches the disk before it returns. With NORMAL, a power cut could drop the last
+    // commits of data.db and log.db independently, so a change and its record would disagree and the
+    // clock could hand out a rev twice. fullfsync makes macOS flush the drive cache too (F_FULLFSYNC);
+    // other systems ignore it.
+    db.run('PRAGMA synchronous = FULL')
+    db.run('PRAGMA fullfsync = ON')
   }
   db.run('PRAGMA busy_timeout = 5000')
   db.run('PRAGMA foreign_keys = ON')
