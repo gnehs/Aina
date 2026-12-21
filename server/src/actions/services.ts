@@ -1,7 +1,15 @@
 import type { WriteMeta } from '../changes/committer'
 import { listChanges, type UndoResolution, type UndoTarget, undo } from '../changes/history'
 import type { AtLeast, ProjectFacts } from '../core/access'
-import { type Actor, type ActorSnapshot, actorKey, principalOf, type Session, type Via } from '../core/actor'
+import {
+  type Actor,
+  type ActorSnapshot,
+  actorKey,
+  assertSession,
+  principalOf,
+  type Session,
+  type Via,
+} from '../core/actor'
 import type { ChangeRecord } from '../core/change'
 import { fail } from '../core/errors'
 import { newId, type ProjectId, type RestorePointId } from '../core/ids'
@@ -112,6 +120,7 @@ export function createServices(deps: ServiceDeps) {
   const projects = {
     /** Humans create active projects; agents with the permission create drafts owned by their person. */
     create(session: Session, meta: WriteMeta, input: { name: string }): ProjectFacts {
+      assertSession(session)
       const actor = session.actor
       if (actor.kind === 'automation' || (actor.kind === 'agent' && !actor.canCreateProjects)) {
         fail.notAllowed(text.rules.agentCannotCreateProjects)
@@ -138,7 +147,10 @@ export function createServices(deps: ServiceDeps) {
   }
 
   /** Account actions are humanOnly; this narrows the actor for them. */
-  const humanOf = (session: Session) => (session.actor.kind === 'human' ? session.actor : fail.notFound())
+  const humanOf = (session: Session) => {
+    assertSession(session)
+    return session.actor.kind === 'human' ? session.actor : fail.notFound()
+  }
 
   const me = (session: Session) => {
     const user = aina.user(humanOf(session).userId) ?? fail.notFound()
