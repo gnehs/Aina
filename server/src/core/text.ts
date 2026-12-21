@@ -50,6 +50,7 @@ export const text = {
     activateProject: '把草稿留下成正式專案，或讓退休的專案復職。',
     createNode: '在專案的樹裡建立一個節點。',
     renameNode: '改一個節點的標題。',
+    setNodeIcon: '換一個節點的圖示（emoji 或短文字）。null 表示用種類的預設圖示。',
     moveNode: '把節點搬到另一個父節點底下，或在同一層換位置。after 是要排在誰後面，null 表示排第一個。',
     deleteNode: '刪除一個節點，它底下的節點一起看不到。可以用 restore_node 復原。',
     restoreNode: '復原一個被刪除的節點，連同它底下的節點。',
