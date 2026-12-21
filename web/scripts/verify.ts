@@ -1,9 +1,9 @@
 /**
  * Drives the built web app against a real server in headless Chromium: a fresh data folder, the
  * first-admin link from the startup log, then the whole first-use flow at desktop and phone widths,
- * light and dark, and a two-browser version conflict. Screenshots go to web/out/<run>/; the chosen
- * ones are copied to docs/decisions/assets/web-shell-*.png. Exits non-zero on any failed step or
- * unexpected console error.
+ * light and dark, a two-browser version conflict, and notifications taking turns and leaving.
+ * Screenshots go to web/out/<run>/; the chosen ones are copied to docs/decisions/assets/web-shell-*.png.
+ * Exits non-zero on any failed step or unexpected console error.
  *
  *   bun run --cwd web verify     build, then check
  */
@@ -815,6 +815,62 @@ async function conflictFlow(browser: Browser, dataDir: string, step: Step, conso
   }
 }
 
+/**
+ * Notifications show one at a time and must each come forward and leave the page, closed or timed
+ * out. The page clock is faked and paused, so timers move only when the step moves them: a hidden or
+ * unfocused headless page cannot stall the check, and nothing waits out a real five seconds.
+ */
+async function notificationFlow(browser: Browser, dataDir: string, step: Step, consoleErrors: string[]) {
+  const run = RUNS[0]
+  assert(run, 'desktop run')
+  const s = await newContext(browser, run)
+  const { page } = s
+  const names = ['通知一', '通知二', '通知三']
+  const shown = () => page.locator('.toast:not([data-ending-style]) .toast-title').allTextContents()
+  const away = () => page.mouse.move(run.width - 5, run.height - 5)
+  try {
+    await step('通知一次一則：關閉的那則離開畫面，排隊的下一則輪到', async () => {
+      await page.clock.install()
+      await page.goto(loginLink(dataDir))
+      await openLoginLink(page)
+      await page.waitForURL(/\/p\/prj_/)
+      await page.bringToFront()
+      for (const name of names) {
+        await page.getByRole('button', { name: '新增專案' }).click()
+        const dialog = page.getByRole('dialog', { name: '新增專案' })
+        await dialog.getByLabel('專案名稱').fill(name)
+        await dialog.getByLabel('專案名稱').press('Enter')
+        await page.getByRole('heading', { name, level: 1 }).waitFor()
+        await dialog.waitFor({ state: 'detached' })
+      }
+      await away()
+      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100)
+      assert((await shown()).join() === '已建立「通知三」', `only the newest shows: ${await shown()}`)
+
+      const front = page.locator('.toast').filter({ hasText: '已建立「通知三」' })
+      await front.getByRole('button', { name: '關閉通知' }).click()
+      await page.clock.runFor(1000)
+      assert((await front.count()) === 0, 'the closed notification left the page')
+      assert((await shown()).join() === '已建立「通知二」', `the next one came forward: ${await shown()}`)
+    })
+
+    await step('通知時間到自己離開：游標停在上面時等待，移開後每一則都輪到並離開', async () => {
+      await page.locator('.toast').hover()
+      await page.clock.runFor(20000)
+      assert((await shown()).join() === '已建立「通知二」', `held under the pointer: ${await shown()}`)
+      await away()
+      await page.clock.runFor(6000)
+      assert((await shown()).join() === '已建立「通知一」', `timed out, the last one came forward: ${await shown()}`)
+      await page.clock.runFor(6000)
+      const left = await page.locator('.toast').count()
+      assert(left === 0, `every notification timed out and left the page: ${left} still there`)
+    })
+  } finally {
+    consoleErrors.push(...s.consoleErrors)
+    await s.context.close()
+  }
+}
+
 const dataDir = mkdtempSync(join(tmpdir(), 'aina-verify-'))
 const server = startServer(dataDir)
 let failed = false
@@ -880,6 +936,16 @@ try {
       conflictErrors,
     )
     report({ run: 'two-browsers', steps: conflictSteps, consoleErrors: conflictErrors, expectedHttp: 0 })
+
+    const notificationSteps: StepResult[] = []
+    const notificationErrors: string[] = []
+    await notificationFlow(
+      browser,
+      dataDir,
+      stepper(notificationSteps, async () => {}),
+      notificationErrors,
+    )
+    report({ run: 'notifications', steps: notificationSteps, consoleErrors: notificationErrors, expectedHttp: 0 })
   }
 
   await browser.close()
