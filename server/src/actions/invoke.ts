@@ -1,5 +1,5 @@
 import { commit } from '../changes/committer'
-import type { Session } from '../core/actor'
+import { assertSession, type Session } from '../core/actor'
 import { Abort, internalError, invalid, notFound, type Outcome } from '../core/errors'
 import { BasisSchema, explainIssues, ProjectIdSchema, writeMetaShape, z } from '../core/schema'
 import { text } from '../core/text'
@@ -67,6 +67,7 @@ export function createInvoke(deps: {
   const log = deps.log ?? ((message, error) => console.error(message, error))
   return async (def, session, raw) => {
     try {
+      assertSession(session)
       if (!availableTo(def, session)) return { ok: false, error: notFound }
       const parsed = split(def, raw)
       if (parsed.error) return { ok: false, error: parsed.error }

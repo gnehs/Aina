@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from 'bun:test'
+import { writeMetaFor } from '../actions/services'
+import type { Session } from '../core/actor'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld } from '../testing/world'
 
@@ -90,5 +92,25 @@ test('agents must give a reason for writes, and see only the tools they may use'
     JSON.stringify({ ok: false, error: { code: 'not_found', message: '找不到' } }),
   )
   await mcpPlain.close()
+  w.close()
+})
+
+test('a Session made by a cast instead of auth/ opens nothing, in a project or across the account', async () => {
+  const w = createWorld()
+  const ann = w.user('小安')
+  const project = await w.createProject(ann)
+  const forged = { actor: ann.session.actor, via: { kind: 'web' } } as Session
+  expect(() => w.aina.gate.open(forged, project, { mode: 'manage', role: 'owner' })).toThrow('not a Session')
+  expect(() => w.aina.gate.readable(forged)).toThrow('not a Session')
+  expect(() =>
+    w.aina.services.account.projects.create(forged, writeMetaFor(w.aina.aina, ann.session, 'x', {}), { name: 'x' }),
+  ).toThrow('not a Session')
+  for (const [action, input] of [
+    ['projects.get', { projectId: project }],
+    ['projects.list', {}],
+    ['search.query', { query: '旅行' }],
+  ] as const) {
+    expect(await w.invoke(forged, action, input)).toMatchObject({ ok: false, error: { code: 'internal' } })
+  }
   w.close()
 })

@@ -41,11 +41,29 @@ export type Via =
 
 declare const sessionBrand: unique symbol
 
-/** Proof that authentication happened. Only auth/session.ts constructs one. */
+/**
+ * Proof that authentication happened. The brand stops accidental construction at compile time; the
+ * registry below stops a cast (`{ actor, via } as Session`) at run time, the same way gate/ registers
+ * every Handle it mints.
+ */
 export type Session = {
   readonly [sessionBrand]: true
   readonly actor: Actor
   readonly via: Via
+}
+
+const minted = new WeakSet<object>()
+
+/** The Session constructor. Reserved for auth/ (layers.ts), which calls it only after checking a credential. */
+export function mintSession(actor: Actor, via: Via): Session {
+  const session = Object.freeze({ actor, via }) as Session
+  minted.add(session)
+  return session
+}
+
+/** Throws unless `session` came from mintSession. Gate.open, gate.readable and invoke call it. */
+export function assertSession(session: Session): void {
+  if (!minted.has(session)) throw new Error('not a Session minted by auth/')
 }
 
 /** The human whose role bounds this actor. */

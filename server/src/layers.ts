@@ -42,5 +42,5 @@ export const restrictedSymbols: readonly {
   readonly allowed: readonly string[]
 }[] = [
   { from: 'gate/gate.ts', name: 'storeOf', allowed: ['gate/', 'changes/', 'snapshots/', 'fts/', 'testing/'] },
-  { from: 'auth/session.ts', name: 'mintSession', allowed: ['auth/'] },
+  { from: 'core/actor.ts', name: 'mintSession', allowed: ['auth/'] },
 ]

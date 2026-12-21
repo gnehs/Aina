@@ -1,12 +1,7 @@
-import type { Actor, Session, Via } from '../core/actor'
+import { mintSession, type Session, type Via } from '../core/actor'
 import type { LoginId, UserId } from '../core/ids'
 import type { AinaDb } from '../store/aina-db'
 import { sha256Text } from '../store/files'
-
-/** The Session constructor. Exported for auth/ only (layers.ts restricts it); nothing else can forge one. */
-export function mintSession(actor: Actor, via: Via): Session {
-  return Object.freeze({ actor, via }) as Session
-}
 
 /**
  * Every login ceremony ends here. A ceremony (one-time link now; password, passkey, OIDC later) verifies

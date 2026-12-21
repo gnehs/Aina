@@ -1,5 +1,5 @@
 import { atLeast, decide, type GrantRole, type ProjectFacts, type Role, type Visibility } from '../core/access'
-import { principalOf, type Session } from '../core/actor'
+import { assertSession, principalOf, type Session } from '../core/actor'
 import { type ActionError, notFound, type Outcome } from '../core/errors'
 import type { ProjectId } from '../core/ids'
 import { writable } from '../core/lifecycle'
@@ -107,6 +107,7 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
      * not_found, and in neither case are the project's files opened.
      */
     open<M extends Mode, R extends Role>(session: Session, id: ProjectId, need: Need<M, R>): Outcome<Handle<M, R>> {
+      assertSession(session)
       const project = aina.project(id)
       if (!project) return { ok: false, error: notFound }
       const d = decideFor(session, project)
@@ -120,6 +121,7 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
 
     /** Every project this session can read, as read handles. Projects it cannot read are never opened. */
     readable(session: Session): Handle<'read', 'view'>[] {
+      assertSession(session)
       const actor = session.actor
       const candidates =
         actor.kind === 'agent'
