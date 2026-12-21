@@ -1,0 +1,35 @@
+{
+  "name": "univer-eval",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "fixture": "bun src/make-fixture.ts && uvx --with openpyxl python -I tools/make_excel_like.py fixtures/excel-like.xlsx",
+    "headless": "bun src/roundtrip.ts",
+    "inspect": "for f in fixtures/trip out/roundtrip-direct out/roundtrip-univer out/roundtrip-sheetjs; do uvx --with openpyxl python -I tools/inspect_xlsx.py $f.xlsx > out/$(basename $f).inspect.json; done; for f in roundtrip-direct roundtrip-univer roundtrip-sheetjs; do python3 -I tools/diff_inspect.py out/trip.inspect.json out/$f.inspect.json > out/$f.diff.json; done",
+    "sheetjs": "bun src/sheetjs-compare.ts",
+    "mutations": "bun src/mutation-ops.ts && bun src/unsupported-formula.ts",
+    "browser": "bunx playwright install chromium && bun src/browser-eval.ts",
+    "all": "bun run fixture && bun run headless && bun run sheetjs && bun run inspect && bun run mutations && bun run browser"
+  },
+  "dependencies": {
+    "@univerjs/core": "1.6.3",
+    "@univerjs/data-validation": "1.6.3",
+    "@univerjs/engine-formula": "1.6.3",
+    "@univerjs/preset-sheets-core": "1.6.3",
+    "@univerjs/preset-sheets-data-validation": "1.6.3",
+    "@univerjs/preset-sheets-note": "1.6.3",
+    "@univerjs/presets": "1.6.3",
+    "@univerjs/rpc": "1.6.3",
+    "@univerjs/sheets": "1.6.3",
+    "@univerjs/sheets-data-validation": "1.6.3",
+    "@univerjs/sheets-formula": "1.6.3",
+    "@univerjs/sheets-note": "1.6.3",
+    "exceljs": "4.4.0",
+    "jszip": "^3.10.2",
+    "playwright": "1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "rxjs": "^7.8.2",
+    "xlsx": "0.18.5"
+  }
+}
