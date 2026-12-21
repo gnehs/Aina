@@ -1,12 +1,17 @@
 import type { Role } from './access'
-import type { AgentId, ProjectId, TokenId, UserId } from './ids'
+import type { AgentId, LoginId, ProjectId, TokenId, UserId } from './ids'
 
 /**
  * Who is acting. Every variant that is not a human names the human whose role is its ceiling.
  * An app is not an actor: a person acting through an app is that person, with `via: { kind: 'app' }`.
  */
 export type Actor =
-  | { readonly kind: 'human'; readonly userId: UserId }
+  | {
+      readonly kind: 'human'
+      readonly userId: UserId
+      /** The login (cookie) this request came with: what logout ends and the device list marks as current. */
+      readonly loginId: LoginId
+    }
   | {
       readonly kind: 'agent'
       readonly agentId: AgentId

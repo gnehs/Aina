@@ -1,5 +1,6 @@
 {
   "migrations/aina/0001_init.sql": "2b16c7646b1727c4dc28ac83671d0cbbcfb142e697609ee4b28b99a0ccbbd068",
+  "migrations/aina/0002_logins.sql": "1d7dee2e81cf1baaac60f90d967f70352662596d40a019965463fb50e9c62fc3",
   "migrations/log/0001_init.sql": "1559f55ed037fd9daafe3ee45d63442ca7843d6bfbb8414c8d53e8d85db166b5",
   "migrations/project/0001_init.sql": "ba036a5c64c3b62365393fb92b182f68e54f6cf7e2eb0a7974b2ade84ffb6ad3"
 }

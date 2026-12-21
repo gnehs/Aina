@@ -1,5 +1,5 @@
 import type { Actor, Session, Via } from '../core/actor'
-import type { UserId } from '../core/ids'
+import type { LoginId, UserId } from '../core/ids'
 import type { AinaDb } from '../store/aina-db'
 import { sha256Text } from '../store/files'
 
@@ -9,14 +9,19 @@ export function mintSession(actor: Actor, via: Via): Session {
 }
 
 /**
- * Every login ceremony ends here: passkey, OIDC, one-time links (all M1, owned by the auth work) verify
- * their credential, then turn the user id into a Session through this function. A disabled or unknown
- * user gets null, so disabling an account takes effect on the next request.
+ * Every login ceremony ends here. A ceremony (one-time link now; password, passkey, OIDC later) verifies
+ * its credential and starts a login (auth/logins.ts); each request then turns that login into a Session
+ * through this function. A disabled or unknown user gets null, so disabling an account takes effect on
+ * the next request.
  */
-export function humanSession(aina: AinaDb, userId: UserId, via: Via): Session | null {
-  const user = aina.user(userId)
+export function humanSession(
+  aina: AinaDb,
+  login: { readonly id: LoginId; readonly userId: UserId },
+  via: Via,
+): Session | null {
+  const user = aina.user(login.userId)
   if (!user || user.disabled) return null
-  return mintSession({ kind: 'human', userId: user.id }, via)
+  return mintSession({ kind: 'human', userId: user.id, loginId: login.id }, via)
 }
 
 export function hashToken(token: string): string {

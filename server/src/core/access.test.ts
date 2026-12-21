@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { atLeast, type DecideInput, decide, type GrantRole, type ProjectFacts, type Role, roles } from './access'
 import type { Actor } from './actor'
-import type { AgentId, ProjectId, TokenId, UserId } from './ids'
+import type { AgentId, LoginId, ProjectId, TokenId, UserId } from './ids'
 import type { ProjectFlavor } from './lifecycle'
 
 const owner = 'usr_OWNER' as UserId
@@ -16,7 +16,7 @@ const project = (flavor: ProjectFlavor = 'normal'): ProjectFacts => ({
   lifecycle: 'active',
 })
 
-const human = (userId: UserId): Actor => ({ kind: 'human', userId })
+const human = (userId: UserId): Actor => ({ kind: 'human', userId, loginId: 'lgn_test' as LoginId })
 const agent = (ownerId: UserId, tokenProjects: 'all' | ProjectId[] = 'all'): Actor => ({
   kind: 'agent',
   agentId: 'agt_A' as AgentId,

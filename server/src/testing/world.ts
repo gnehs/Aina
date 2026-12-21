@@ -2,7 +2,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { createMcpServer } from '../adapters/mcp'
 import { type Aina, openAina } from '../app'
-import { agentSessionFromToken, humanSession } from '../auth/session'
+import { type Client as Browser, sessionFromLogin, startLogin } from '../auth/logins'
+import { agentSessionFromToken } from '../auth/session'
 import { issueAgentToken } from '../auth/tokens'
 import type { GrantRole } from '../core/access'
 import type { Session, Via } from '../core/actor'
@@ -22,6 +23,7 @@ export function createWorld(dir: string = tempDir('aina-world')) {
   const web: Via = { kind: 'web' }
 
   const bearer = new Map<string, Session>()
+  let users = 0
   const actionByName = (name: string) => {
     const def = aina.registry.byName(name)
     if (!def) throw new Error(`no action ${name}`)
@@ -33,12 +35,22 @@ export function createWorld(dir: string = tempDir('aina-world')) {
     get aina() {
       return aina
     },
-    user(name: string, opts: { admin?: boolean } = {}): TestUser {
-      const { userId, notesProjectId } = aina.aina.createUser({ name, isAdmin: opts.admin ?? false })
+    user(name: string, opts: { admin?: boolean; username?: string } = {}): TestUser {
+      users += 1
+      const { userId, notesProjectId } = aina.aina.createUser({
+        username: opts.username ?? `user${users}`,
+        name,
+        isAdmin: opts.admin ?? false,
+      })
       return { id: userId, notes: notesProjectId, session: world.humanSession(userId) }
     },
+    /** Starts a real login, as a redeemed link would, and returns its cookie secret. */
+    login(userId: UserId, client: Browser = { userAgent: 'test', ip: null }): string {
+      return startLogin(aina.aina, userId, client)
+    },
+    /** A Session from a fresh real login. */
     humanSession(userId: UserId, via: Via = web): Session {
-      const s = humanSession(aina.aina, userId, via)
+      const s = sessionFromLogin(aina.aina, world.login(userId), via)
       if (!s) throw new Error(`no active user ${userId}`)
       return s
     },
