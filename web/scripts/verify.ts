@@ -91,6 +91,12 @@ function loginLink(dataDir: string): string {
   return m[0]
 }
 
+/** A login link opens a confirm page; the link is spent only by its button. */
+async function openLoginLink(page: Page) {
+  await page.getByRole('heading', { name: '用一次性連結登入' }).waitFor()
+  await page.getByRole('button', { name: '登入', exact: true }).click()
+}
+
 async function labels(page: Page, tree: string): Promise<string[]> {
   return page
     .getByRole('tree', { name: tree })
@@ -220,6 +226,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
   await step('沒登入時看到登入說明', async () => {
     await page.goto(BASE)
     await page.getByRole('heading', { name: '登入 Aina' }).waitFor()
+    await page.getByText('忘記密碼或沒有登入方式？').click()
     assert(await page.getByText('bun run --cwd server login-link').isVisible(), 'login page shows the command')
     await shot(page, run, '01-login')
   })
@@ -233,6 +240,8 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
         await page.locator('input[name="displayName"]').fill('小安')
         await shot(page, run, '02-setup')
         await page.getByRole('button', { name: '建立並登入' }).click()
+      } else {
+        await openLoginLink(page)
       }
       await page.waitForURL(/\/p\/prj_/)
       await page.getByRole('heading', { level: 1 }).first().waitFor()
@@ -605,6 +614,7 @@ async function conflictFlow(browser: Browser, dataDir: string, step: Step, conso
     await step('兩個瀏覽器：一邊改名後，另一邊用舊版本改會看到衝突說明', async () => {
       for (const s of [a, b]) {
         await s.page.goto(loginLink(dataDir))
+        await openLoginLink(s.page)
         await s.page.waitForURL(/\/p\/prj_/)
       }
       for (const s of [a, b]) {

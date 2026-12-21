@@ -1,9 +1,20 @@
 import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
-import { ChevronDown, ChevronRight, LogOut, MonitorSmartphone, Plus, Search, X } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronRight,
+  LogOut,
+  MonitorSmartphone,
+  Plus,
+  Search,
+  Settings,
+  ShieldCheck,
+  X,
+} from 'lucide-react'
 import { useMemo } from 'react'
 import { type Project, type SidebarSection, sectionOf } from '../../domain'
 import { reportFailure } from '../../state/feedback'
+import { openPage } from '../../state/pages'
 import { navigate, type Route } from '../../state/router'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
@@ -33,7 +44,7 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
   return (
     <nav className="sidebar" aria-label={text.sidebar.label}>
       <div className="sidebar-header">
-        <AccountMenu name={me?.displayName ?? ''} />
+        <AccountMenu name={me?.displayName ?? ''} isAdmin={me?.isAdmin ?? false} />
         <div className="sidebar-header-actions">
           <Tooltip>
             <TooltipTrigger
@@ -134,9 +145,10 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
   )
 }
 
-function AccountMenu({ name }: { name: string }) {
+function AccountMenu({ name, isAdmin }: { name: string; isAdmin: boolean }) {
   const onAction = async (value: string) => {
     if (value === 'devices') setPanel('devices', true)
+    else if (value === 'settings' || value === 'admin') openPage(value)
     else if (value === 'signout') {
       try {
         await workspace.signOut()
@@ -156,6 +168,20 @@ function AccountMenu({ name }: { name: string }) {
         <ChevronDown size={14} strokeWidth={2} aria-hidden="true" className="account-chevron" />
       </MenuTrigger>
       <MenuContent className="menu" align="start" sideOffset={4}>
+        <MenuItem value="settings" className="menu-item">
+          <MenuItemIcon className="menu-icon">
+            <Settings size={16} strokeWidth={1.75} />
+          </MenuItemIcon>
+          {text.settings.menu}
+        </MenuItem>
+        {isAdmin ? (
+          <MenuItem value="admin" className="menu-item">
+            <MenuItemIcon className="menu-icon">
+              <ShieldCheck size={16} strokeWidth={1.75} />
+            </MenuItemIcon>
+            {text.admin.menu}
+          </MenuItem>
+        ) : null}
         <MenuItem value="devices" className="menu-item">
           <MenuItemIcon className="menu-icon">
             <MonitorSmartphone size={16} strokeWidth={1.75} />
