@@ -5,7 +5,7 @@ import { createWorld, type World } from '../testing/world'
 
 afterEach(cleanupTempDirs)
 
-type Tree = { basis: number; tree: { id: string; parentId: string | null; title: string; rev: number }[] }
+type Tree = { basis: number; tree: { id: string; parentId: string | null; title: string; pos: string; rev: number }[] }
 
 async function setup() {
   const w = createWorld()
@@ -173,5 +173,56 @@ test('lifecycle follows the transition table, and notes can never be retired', a
   })
   expect(draft.lifecycle).toBe('draft')
   expect(await w.ok(ann.session, 'projects.activate', { projectId: draft.id })).toMatchObject({ lifecycle: 'active' })
+  w.close()
+})
+
+test('a node restored onto a position someone took meanwhile gets its own, and inserting between them works', async () => {
+  const { w, ann, projectId, basis, create, titles, read } = await setup()
+  await create('A')
+  const b = await create('B')
+  await w.ok(ann.session, 'tree.delete_node', { projectId, basis: await basis(), nodeId: b })
+  await create('C')
+  await w.ok(ann.session, 'tree.restore_node', { projectId, basis: await basis(), nodeId: b })
+  const positions = (await read()).tree.map((n) => n.pos)
+  expect(new Set(positions).size).toBe(positions.length)
+
+  const first = (await read()).tree.find((n) => n.title !== 'A')?.id
+  const res = await w.http(ann.session, 'tree.create_node', {
+    projectId,
+    basis: await basis(),
+    parentId: null,
+    kind: 'doc',
+    title: 'D',
+    afterId: first,
+  })
+  expect(res.status).toBe(200)
+  expect((await titles()).length).toBe(4)
+  w.close()
+})
+
+test('inserting next to two siblings an undo left on the same position keeps the asked order', async () => {
+  const { w, ann, projectId, basis, create, titles } = await setup()
+  await create('A')
+  const b = await create('B')
+  await w.ok(ann.session, 'tree.delete_node', { projectId, basis: await basis(), nodeId: b })
+  await create('C')
+  const changes = await w.ok<{ changes: { id: string; action: string }[] }>(ann.session, 'history.list_changes', {
+    projectId,
+  })
+  const del = changes.changes.find((ch) => ch.action === 'tree.delete_node')
+  await w.ok(ann.session, 'history.undo', { projectId, changeId: del?.id })
+  const [, second = '', third = ''] = await titles()
+  const ids = (await w.ok<Tree>(ann.session, 'projects.get', { projectId })).tree
+  const secondId = ids.find((n) => n.title === second)?.id
+  const r = await w.http(ann.session, 'tree.create_node', {
+    projectId,
+    basis: await basis(),
+    parentId: null,
+    kind: 'doc',
+    title: 'D',
+    afterId: secondId,
+  })
+  expect(r.status).toBe(200)
+  expect(await titles()).toEqual(['A', second, 'D', third])
   w.close()
 })

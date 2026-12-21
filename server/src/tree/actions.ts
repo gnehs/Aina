@@ -9,8 +9,8 @@ import { defineAction, type WriteTx } from '../actions/define'
 import { fail } from '../core/errors'
 import { idPrefix, type NodeId, newId } from '../core/ids'
 import { NodeKindSchema } from '../core/kinds'
-import { type NodeRow, nodeIdOf, nodesTable } from '../core/nodes'
-import { between } from '../core/positions'
+import { type NodeRow, nodeIdOf, nodesTable, parentOf } from '../core/nodes'
+import { between, spread } from '../core/positions'
 import { BasisSchema, NodeIdSchema, ProjectIdSchema, TitleSchema, z } from '../core/schema'
 import { text } from '../core/text'
 
@@ -18,7 +18,12 @@ const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
 const exampleNode = `${idPrefix.node}01JEXAMPLE0000000000000000`
 const target = { projectId: ProjectIdSchema, basis: BasisSchema }
 
-/** A position under `parent` right after `afterId` (null: first). The parent chain is depended on. */
+/**
+ * A position under `parent` right after `afterId` (null: first). The parent chain is depended on.
+ * Two siblings can share a position: restoring or undoing puts a node back where it was, and someone
+ * may have been placed there since. Siblings tied with `afterId` are moved up behind the new position,
+ * so the order asked for holds and the tie is gone.
+ */
 function placeUnder(tx: WriteTx, parent: NodeId | null, afterId: NodeId | null, moving: NodeId | null): string {
   if (parent !== null) {
     const p = tx.node(parent)
@@ -30,7 +35,12 @@ function placeUnder(tx: WriteTx, parent: NodeId | null, afterId: NodeId | null, 
   const i = siblings.findIndex((n) => n.id === afterId)
   const after = siblings[i]
   if (!after) return fail.invalid([{ path: 'afterId', message: text.rules.afterNotSibling }])
-  return between(after.pos, siblings[i + 1]?.pos ?? null)
+  const rest = siblings.slice(i + 1)
+  const firstAbove = rest.findIndex((n) => n.pos > after.pos)
+  const tied = firstAbove === -1 ? rest : rest.slice(0, firstAbove)
+  const [mine = '', ...theirs] = spread(after.pos, rest[tied.length]?.pos ?? null, 1 + tied.length)
+  for (const [k, n] of tied.entries()) tx.put(nodesTable, { ...n, pos: theirs[k] ?? n.pos })
+  return mine
 }
 
 /** Appends after the last child when `afterId` is omitted. */
@@ -145,8 +155,11 @@ export const restoreNode = defineAction({
   run(tx, input) {
     if (tx.findNode(input.nodeId)) fail.notAllowed(text.rules.nodeNotDeleted)
     const node = tx.trashedNode(input.nodeId)
-    if (node.parent_id !== null) tx.depend(nodesTable, { id: node.parent_id })
-    tx.put(nodesTable, { ...node, deleted_at: null })
+    const parent = parentOf(node)
+    if (parent !== null) tx.depend(nodesTable, { id: parent })
+    const taken = tx.children(parent).findLast((n) => n.pos === node.pos)
+    const pos = taken ? placeUnder(tx, parent, nodeIdOf(taken), nodeIdOf(node)) : node.pos
+    tx.put(nodesTable, { ...node, deleted_at: null, pos })
     return shape(tx.node(input.nodeId))
   },
 })
