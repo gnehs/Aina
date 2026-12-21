@@ -6,10 +6,18 @@ import type { Throttle } from './throttle'
 /** argon2id with Bun's defaults (64 MiB, 2 passes). Decision 05. */
 const algorithm = { algorithm: 'argon2id' } as const
 
-export const hashPassword = (password: string): Promise<string> => Bun.password.hash(password, algorithm)
+/**
+ * NFKC before hashing and before comparing (NIST SP 800-63B 5.1.1.2 allows NFKC or NFKD). NFC alone
+ * would make 「é」 typed composed or decomposed the same; the compatibility fold also makes a full-width
+ * 「ＡＢＣ１２３」 from a Chinese input method the same as 「ABC123」, which a person cannot see apart.
+ */
+export const normalizePassword = (password: string) => password.normalize('NFKC')
+
+export const hashPassword = (password: string): Promise<string> =>
+  Bun.password.hash(normalizePassword(password), algorithm)
 
 export const verifyPassword = (password: string, hash: string): Promise<boolean> =>
-  Bun.password.verify(password, hash, 'argon2id')
+  Bun.password.verify(normalizePassword(password), hash, 'argon2id')
 
 /**
  * Verified against when the account does not exist or has no password, so a miss costs one argon2id

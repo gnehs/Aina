@@ -182,3 +182,15 @@ test('a password login from another site is refused before any check', async () 
   )
   w.close()
 })
+
+test('a password works however the keyboard encoded it: composed, decomposed, full-width or half-width', async () => {
+  const w = createWorld()
+  const ann = w.user('小安', { username: 'ann' })
+  const set = 'Café密碼ＡＢＣ１２３'
+  await w.ok(ann.session, 'account.set_password', { newPassword: set })
+  for (const typed of [set, set.normalize('NFD'), 'Café密碼ABC123'.normalize('NFD'), 'Café密碼ABC123']) {
+    expect((await login(browser(w), 'ann', typed)).status).toBe(200)
+  }
+  expect((await login(browser(w), 'ann', 'Cafe密碼ABC123')).status).toBe(401)
+  w.close()
+})
