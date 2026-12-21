@@ -37,7 +37,7 @@ export type ViewHandle = {
    * Whether this handle may touch the node at all: it exists and, for agents, neither it nor an
    * ancestor is agent_hidden. Deleted state is ignored, so trash can be restored. For the committer.
    */
-  reachable(id: NodeId): boolean
+  reachable(id: string): boolean
 }
 
 export function createView(db: Db, visibility: Visibility): ViewHandle {

@@ -25,6 +25,7 @@ export const text = {
     restorePointGone: '這個還原點已被刪除',
   },
   issues: {
+    changeOrGroup: 'changeId 和 groupId 要剛好填一個',
     required: '缺少這個欄位',
     expected: (expected: string) => `型別不對，應該是 ${expected}`,
     tooSmall: '太短或太小',
@@ -51,6 +52,7 @@ export const text = {
     undo: '撤銷一筆修改或整組任務。那些地方之後被改過時不覆蓋，回傳衝突讓你逐一選擇。',
     createRestorePoint: '為整個專案建立一個還原點。',
     listRestorePoints: '列出專案的還原點，新的在前。',
+    treeAt: '看某個還原點當時的整棵樹，唯讀。',
     rewind: '把整個專案倒回某個還原點。倒回前自動建立還原點，反悔就倒回那一點。',
     deleteRestorePoint: '刪除一個還原點。',
     search: '在你看得到的所有專案裡搜尋節點標題。',
