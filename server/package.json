@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "bun src/main.ts",
+    "login-link": "bun src/cli.ts login-link",
     "migrations:lock": "bun src/migrations/lock-cli.ts",
     "schema:doc": "bun src/migrations/schema-doc-cli.ts"
   },

@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInvoke } from './actions/invoke'
 import { createServices } from './actions/services'
@@ -12,11 +12,12 @@ import {
   setupLinkUsable,
 } from './auth/logins'
 import { agentSessionFromToken } from './auth/session'
+import { text } from './core/text'
 import { createGate } from './gate/gate'
-import { loadMigrations, migrate, preMigrationCopier, srcRoot } from './migrations/migrate'
+import { loadMigrations, migrate, migrationState, preMigrationCopier, srcRoot } from './migrations/migrate'
 import { registry, resolveTable } from './registry'
 import { createSnapshots } from './snapshots/engine'
-import { createAinaDb } from './store/aina-db'
+import { type AinaDb, createAinaDb } from './store/aina-db'
 import { dataPaths } from './store/paths'
 import { createProjectStores } from './store/project-store'
 import { openDb } from './store/sqlite'
@@ -121,3 +122,27 @@ export function openAina(dataDir: string) {
 }
 
 export type Aina = ReturnType<typeof openAina>
+
+/**
+ * aina.db for a server command, which may run while the server does. It never migrates or creates
+ * the file, and runs `fn` in one BEGIN IMMEDIATE transaction that first checks the schema is the one
+ * this build expects. See rationale.md, "Server commands and aina.db".
+ */
+export function inAinaDb<T>(
+  dataDir: string,
+  fn: (aina: AinaDb) => T,
+): { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string } {
+  const path = dataPaths(dataDir).ainaDb
+  if (!existsSync(path)) return { ok: false, message: text.cli.noDatabase(path) }
+  const db = openDb(path)
+  try {
+    const aina = createAinaDb(db)
+    return db.tx(() =>
+      migrationState(db, loadMigrations(srcRoot, 'aina')).pending.length > 0
+        ? { ok: false as const, message: text.cli.pendingMigrations }
+        : { ok: true as const, value: fn(aina) },
+    )
+  } finally {
+    db.close()
+  }
+}

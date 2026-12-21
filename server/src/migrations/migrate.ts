@@ -75,16 +75,7 @@ export function migrate(
   db.exec(`CREATE TABLE IF NOT EXISTS _aina_migrations (
     set_name TEXT NOT NULL, version INTEGER NOT NULL, name TEXT NOT NULL,
     sha256 TEXT NOT NULL, applied_at TEXT NOT NULL, PRIMARY KEY (set_name, version))`)
-  const applied = db.all<Applied>('SELECT set_name, version, name, sha256 FROM _aina_migrations')
-  const known = new Map(migrations.map((m) => [`${m.set}#${m.version}`, m]))
-  for (const a of applied) {
-    const m = known.get(`${a.set_name}#${a.version}`)
-    if (!m)
-      throw new Error(`${db.path}: has migration ${a.set_name} ${a.version} (${a.name}) that this build does not know`)
-    if (m.sha256 !== a.sha256) throw new Error(`${db.path}: applied migration ${m.file} was changed after release`)
-  }
-  const done = new Set(applied.map((a) => `${a.set_name}#${a.version}`))
-  const pending = migrations.filter((m) => !done.has(`${m.set}#${m.version}`))
+  const { applied, pending } = migrationState(db, migrations)
   if (pending.length === 0) return { applied: [], backup: null }
 
   const copy = applied.length > 0 ? backup(db, applied) : null
@@ -101,6 +92,24 @@ export function migrate(
     })
   }
   return { applied: pending, backup: copy }
+}
+
+/**
+ * What is applied and what is pending, without changing anything. Throws on a database this build
+ * does not understand, like migrate().
+ */
+export function migrationState(db: Db, migrations: readonly Migration[]) {
+  const tracked = db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = '_aina_migrations'")
+  const applied = tracked ? db.all<Applied>('SELECT set_name, version, name, sha256 FROM _aina_migrations') : []
+  const known = new Map(migrations.map((m) => [`${m.set}#${m.version}`, m]))
+  for (const a of applied) {
+    const m = known.get(`${a.set_name}#${a.version}`)
+    if (!m)
+      throw new Error(`${db.path}: has migration ${a.set_name} ${a.version} (${a.name}) that this build does not know`)
+    if (m.sha256 !== a.sha256) throw new Error(`${db.path}: applied migration ${m.file} was changed after release`)
+  }
+  const done = new Set(applied.map((a) => `${a.set_name}#${a.version}`))
+  return { applied, pending: migrations.filter((m) => !done.has(`${m.set}#${m.version}`)) }
 }
 
 const keepCopies = 3
