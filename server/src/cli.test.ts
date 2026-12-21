@@ -51,6 +51,7 @@ test('a login link printed by the command while the server runs is redeemed by t
   const setup = server.log.match(/http:\/\/localhost:\d+\/auth\/setup\/\S+/)?.[0] ?? ''
   const created = await fetch(setup, {
     method: 'POST',
+    headers: { origin: server.base },
     body: new URLSearchParams({ username: 'ann', displayName: '小安' }),
     redirect: 'manual',
   })
@@ -62,7 +63,7 @@ test('a login link printed by the command while the server runs is redeemed by t
   expect(link.startsWith(`${server.base}/auth/login/`)).toBe(true)
 
   expect((await fetch(link)).status).toBe(200)
-  const redeemed = await fetch(link, { method: 'POST', redirect: 'manual' })
+  const redeemed = await fetch(link, { method: 'POST', headers: { origin: server.base }, redirect: 'manual' })
   expect(redeemed.status).toBe(303)
   const me = await fetch(`${server.base}/api/actions/account.me`, {
     method: 'POST',
@@ -78,6 +79,7 @@ test('a login link printed by the command while the server runs is redeemed by t
   expect(resetLink.startsWith(`${server.base}/auth/reset/`)).toBe(true)
   const replaced = await fetch(resetLink, {
     method: 'POST',
+    headers: { origin: server.base },
     body: new URLSearchParams({ password: '一二三四五六七八九十' }),
     redirect: 'manual',
   })
@@ -101,6 +103,7 @@ test('a restart after the first account exists prints no setup link', async () =
   const setup = first.log.match(/http:\/\/localhost:\d+\/auth\/setup\/\S+/)?.[0] ?? ''
   await fetch(setup, {
     method: 'POST',
+    headers: { origin: first.base },
     body: new URLSearchParams({ username: 'ann', displayName: '小安' }),
     redirect: 'manual',
   })

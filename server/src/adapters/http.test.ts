@@ -54,3 +54,44 @@ test('an agent token works end to end over the production HTTP and MCP paths', a
   expect(bad.status).toBe(401)
   w.close()
 })
+
+test('every route that can change state refuses a browser from another site, or one that names no site', async () => {
+  const w = createWorld()
+  w.user('管理員', { admin: true, username: 'root' })
+  const app = w.aina.http()
+  const writes = [
+    ...new Set(app.routes.filter((r) => r.method !== 'GET' && r.path !== '*' && r.path !== '/*').map((r) => r.path)),
+  ]
+  expect(writes).toContain('/auth/password')
+  expect(writes).toContain('/auth/setup/:token')
+  expect(writes).toContain('/auth/invite/:token')
+  expect(writes).toContain('/auth/reset/:token')
+  expect(writes).toContain('/auth/login/:token')
+  for (const path of writes) {
+    for (const origin of ['https://evil.example', 'null', undefined]) {
+      const res = await app.request(`http://aina.test${path.replaceAll(/:\w+/g, 'x')}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', ...(origin ? { origin } : {}) },
+        body: 'username=root&displayName=x&password=0123456789&timezone=UTC',
+      })
+      expect([path, origin, res.status]).toEqual([path, origin, 403])
+      expect(res.headers.get('set-cookie')).toBeNull()
+      expect(await res.json()).toMatchObject({ ok: false, error: { code: 'bad_origin' } })
+    }
+  }
+  w.close()
+})
+
+test('a first-admin form posted from another site creates nobody and sets no cookie', async () => {
+  const w = createWorld()
+  const link = w.aina.setupLink('http://aina.test') ?? ''
+  const res = await w.aina.http().request(link, {
+    method: 'POST',
+    headers: { origin: 'https://evil.example' },
+    body: new URLSearchParams({ username: 'root', displayName: '管理員', timezone: 'UTC' }),
+  })
+  expect(res.status).toBe(403)
+  expect(res.headers.get('set-cookie')).toBeNull()
+  expect(w.aina.aina.userCount()).toBe(0)
+  w.close()
+})
