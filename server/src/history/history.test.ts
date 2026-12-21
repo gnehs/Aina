@@ -301,7 +301,7 @@ test('listing history with a limit counts only changes the caller can see', asyn
     nodeId: secret,
     title: '私人二',
   })
-  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'view' }] })
+  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] })
   const latest = await w.ok<{ changes: { action: string }[] }>(w.agentSession(agent), 'history.list_changes', {
     projectId,
     limit: 1,

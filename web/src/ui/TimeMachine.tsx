@@ -18,7 +18,7 @@ import { ArrowLeft, Eye, RotateCcw, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import type { Output } from '../api/contract'
-import { can, isReadOnly, type Project, type RestorePoint, type RestorePointId } from '../domain'
+import { can, canSeeHistory, isReadOnly, type Project, type RestorePoint, type RestorePointId } from '../domain'
 import { actorName, notify, reportFailure } from '../state/feedback'
 import { useRoute } from '../state/router'
 import { useWorkspace, workspace } from '../state/workspace'
@@ -38,7 +38,7 @@ export default function TimeMachine() {
   const route = useRoute()
   const projects = useWorkspace((s) => s.projects)
   const project = route.name === 'home' ? undefined : projects.find((p) => p.id === route.projectId)
-  return project ? <Panel key={project.id} project={project} /> : null
+  return project && canSeeHistory(project) ? <Panel key={project.id} project={project} /> : null
 }
 
 function Panel({ project }: { project: Project }) {

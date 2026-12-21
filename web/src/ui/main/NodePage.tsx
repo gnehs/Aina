@@ -1,5 +1,5 @@
 import { Suspense } from 'react'
-import { isNodeKind, isReadOnly, type Project, type TreeNode } from '../../domain'
+import { canSeeHistory, isNodeKind, isReadOnly, type Project, type TreeNode } from '../../domain'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { InlineRename } from '../InlineRename'
@@ -67,7 +67,7 @@ export function NodePage({ node, project }: { node: TreeNode; project: Project }
           <View />
         </Suspense>
       ) : null}
-      <RecentChanges project={project} nodeId={node.id} />
+      {canSeeHistory(project) ? <RecentChanges project={project} nodeId={node.id} /> : null}
     </article>
   )
 }

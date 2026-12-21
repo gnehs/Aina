@@ -1,6 +1,7 @@
 import type { WriteMeta } from '../changes/committer'
 import { type AtLeast, atLeast, type GrantRole, meet, type ProjectFacts, type Role } from '../core/access'
 import { assertSession, type Session } from '../core/actor'
+import type { ChangeDetail } from '../core/change'
 import { fail } from '../core/errors'
 import type { AgentId, ProjectId, TokenId, UserId } from '../core/ids'
 import { text } from '../core/text'
@@ -37,7 +38,7 @@ export function createSharing(deps: SharingDeps) {
   const { aina, stores, gate } = deps
 
   /** Records a change of who may get in, in the same aina.db transaction as the change itself. */
-  const logged = <T>(project: ProjectId, meta: WriteMeta, detail: unknown, fn: () => T): T => {
+  const logged = <T>(project: ProjectId, meta: WriteMeta, detail: ChangeDetail, fn: () => T): T => {
     const value = aina.withEvent(project, eventRecord(meta, 0, detail), fn)
     stores.drainEvents()
     return value
@@ -104,7 +105,7 @@ export function createSharing(deps: SharingDeps) {
       const user = aina.userByUsername(input.username)
       if (!user || user.disabled) return fail.notAllowed(text.rules.noSuchUsername)
       if (user.id === h.project.owner) return fail.notAllowed(text.rules.ownerIsMember)
-      const detail = { change: 'member_set', userId: user.id, name: user.name, role: input.role }
+      const detail: ChangeDetail = { change: 'member_set', userId: user.id, name: user.name, role: input.role }
       logged(h.project.id, meta, detail, () =>
         aina.setGrant({ user: user.id }, h.project.id, input.role, meta.actorKey),
       )
@@ -113,7 +114,7 @@ export function createSharing(deps: SharingDeps) {
 
     setRole(h: Handle<'manage', 'owner'>, meta: WriteMeta, input: { userId: UserId; role: GrantRole }) {
       const user = memberOf(h.project, input.userId)
-      const detail = { change: 'member_set', userId: user.id, name: user.name, role: input.role }
+      const detail: ChangeDetail = { change: 'member_set', userId: user.id, name: user.name, role: input.role }
       logged(h.project.id, meta, detail, () =>
         aina.setGrant({ user: user.id }, h.project.id, input.role, meta.actorKey),
       )

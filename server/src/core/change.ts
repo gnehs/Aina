@@ -1,5 +1,7 @@
+import type { GrantRole } from './access'
 import type { ActorSnapshot, Via } from './actor'
 import type { ChangeId } from './ids'
+import type { ProjectLifecycle } from './lifecycle'
 import type { Row } from './table'
 
 /** One tracked row as it was before and after a change. null before = inserted, null after = deleted. */
@@ -32,6 +34,60 @@ export type ChangeRecord = {
   readonly model: string | null
   readonly taskId: string | null
   readonly undoes: readonly ChangeId[]
-  readonly detail: unknown
+  readonly detail: ChangeDetail | null
   readonly rows: readonly RowChange[]
+}
+
+/**
+ * What a change says beyond its rows: every platform event, and content changes that carried more than
+ * the writer could see. `change` names the kind; detailAudience says who may read each one.
+ */
+export type ChangeDetail =
+  | { readonly change: 'created'; readonly name: string; readonly lifecycle: ProjectLifecycle }
+  | { readonly change: 'lifecycle'; readonly from: ProjectLifecycle; readonly to: ProjectLifecycle }
+  | { readonly change: 'renamed'; readonly from: string; readonly to: string }
+  | { readonly change: 'icon'; readonly from: string | null; readonly to: string | null }
+  | { readonly change: 'rewound'; readonly to: string; readonly toClock: number; readonly before: string }
+  | { readonly change: 'member_set'; readonly userId: string; readonly name: string; readonly role: GrantRole }
+  | { readonly change: 'member_removed'; readonly userId: string; readonly name: string }
+  | { readonly change: 'member_left'; readonly userId: string }
+  | { readonly change: 'owner_transferred'; readonly from: string; readonly to: string; readonly name: string }
+  | { readonly change: 'agent_set'; readonly agentId: string; readonly name: string; readonly role: GrantRole }
+  | { readonly change: 'agent_removed'; readonly agentId: string; readonly name: string }
+
+/**
+ * Who reads each kind of detail in the history. 'everyone': anyone who may read the history. 'people':
+ * agents and automations never get it, and an event carrying it is left out of their history whole,
+ * actor included. Agents cannot list who is in a project, so nothing about members or other agents
+ * reaches them here either. A new kind of detail does not compile until it is listed.
+ */
+export const detailAudience: { readonly [K in ChangeDetail['change']]: 'everyone' | 'people' } = {
+  created: 'everyone',
+  lifecycle: 'everyone',
+  renamed: 'everyone',
+  icon: 'everyone',
+  rewound: 'everyone',
+  member_set: 'people',
+  member_removed: 'people',
+  member_left: 'people',
+  owner_transferred: 'people',
+  agent_set: 'people',
+  agent_removed: 'people',
+}
+
+const isKnown = (change: unknown): change is ChangeDetail['change'] =>
+  typeof change === 'string' && Object.hasOwn(detailAudience, change)
+
+/**
+ * A stored detail, read back. Events written before details named their kind (creation, lifecycle,
+ * rewind) are recognised by shape. Anything else is null, which only people see.
+ */
+export function readDetail(raw: unknown): ChangeDetail | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const d = raw as Record<string, unknown>
+  if (isKnown(d.change)) return raw as ChangeDetail
+  if ('toClock' in d) return { ...(raw as object), change: 'rewound' } as ChangeDetail
+  if ('lifecycle' in d && 'name' in d) return { ...(raw as object), change: 'created' } as ChangeDetail
+  if ('from' in d && 'to' in d) return { ...(raw as object), change: 'lifecycle' } as ChangeDetail
+  return null
 }

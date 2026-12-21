@@ -2,7 +2,7 @@ import { MenuTrigger } from '@ui-sdk/react/menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import { History, Menu as MenuIcon, MoreHorizontal } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import { ancestorsOf, type NodeId, type Project, type TreeNode } from '../../domain'
+import { ancestorsOf, canSeeHistory, type NodeId, type Project, type TreeNode } from '../../domain'
 import { navigate, type Route } from '../../state/router'
 import { type TreeState, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
@@ -78,7 +78,7 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
             <MoreHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />
           </MenuTrigger>
         ) : null}
-        {project ? (
+        {project && canSeeHistory(project) ? (
           <Tooltip>
             <TooltipTrigger
               className="button ghost titlebar-action"

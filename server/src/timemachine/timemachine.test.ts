@@ -133,7 +133,7 @@ test('a node hidden from agents now stays hidden in restore points made before i
   })
   const point = await w.ok<{ id: string }>(ann.session, 'timemachine.create_restore_point', { projectId })
   w.hide(ann, projectId, salary.id)
-  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'view' }] })
+  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] })
   const then = await w.ok<{ tree: unknown[] }>(w.agentSession(agent), 'timemachine.tree_at', {
     projectId,
     pointId: point.id,

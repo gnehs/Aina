@@ -58,6 +58,11 @@ export function can(project: Project, need: Role): boolean {
   return roleRank[asRole(project.role)] >= roleRank[need]
 }
 
+/** Viewers see the content only, not its history: changes and restore points (spec §11). */
+export function canSeeHistory(project: Project): boolean {
+  return can(project, 'use')
+}
+
 /** Retired projects and anything the person may only view take no content writes. */
 export function isReadOnly(project: Project): boolean {
   return project.lifecycle === 'retired' || !can(project, 'use')

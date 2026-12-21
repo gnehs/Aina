@@ -232,7 +232,7 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date }
         model: meta.model,
         taskId: meta.taskId,
         undoes: [],
-        detail: { to: id, toClock: target.clock, before: before.id },
+        detail: { change: 'rewound', to: id, toClock: target.clock, before: before.id },
         rows: [],
       }
     } catch (e) {

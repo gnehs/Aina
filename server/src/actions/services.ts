@@ -11,7 +11,7 @@ import {
   type Session,
   type Via,
 } from '../core/actor'
-import type { ChangeRecord } from '../core/change'
+import type { ChangeDetail, ChangeRecord } from '../core/change'
 import { fail } from '../core/errors'
 import {
   type InviteId,
@@ -117,7 +117,7 @@ export function writeMetaFor(
   }
 }
 
-export function eventRecord(meta: WriteMeta, rev: number, detail: unknown): ChangeRecord {
+export function eventRecord(meta: WriteMeta, rev: number, detail: ChangeDetail): ChangeRecord {
   return {
     id: newId.change(),
     kind: 'event',
@@ -154,7 +154,7 @@ export function createServices(deps: ServiceDeps) {
       if (!canTransition(now.flavor, now.lifecycle, to))
         fail.notAllowed(text.rules.lifecycleTransition(now.lifecycle, to))
       if (to === 'retired') snapshots.create(h, { kind: 'auto', cause: 'before_retire', by: meta.actor })
-      aina.setLifecycle(now.id, to, eventRecord(meta, 0, { from: now.lifecycle, to }))
+      aina.setLifecycle(now.id, to, eventRecord(meta, 0, { change: 'lifecycle', from: now.lifecycle, to }))
       stores.drainEvents()
       return aina.project(now.id) ?? fail.notFound()
     },
@@ -182,7 +182,11 @@ export function createServices(deps: ServiceDeps) {
         (actor.kind === 'human' ? h.role === 'owner' : actor.kind === 'agent' && now.createdByAgent === actor.agentId)
       if (!mine) fail.notAllowed(text.rules.draftOnly)
       snapshots.create(h, { kind: 'auto', cause: 'before_retire', by: meta.actor })
-      aina.setLifecycle(now.id, 'retired', eventRecord(meta, 0, { from: now.lifecycle, to: 'retired' }))
+      aina.setLifecycle(
+        now.id,
+        'retired',
+        eventRecord(meta, 0, { change: 'lifecycle', from: now.lifecycle, to: 'retired' }),
+      )
       stores.drainEvents()
       return aina.project(now.id) ?? fail.notFound()
     },
@@ -221,7 +225,7 @@ export function createServices(deps: ServiceDeps) {
       }
       aina.createProject(
         { ...facts, createdReason: actor.kind === 'agent' ? meta.reason : null },
-        eventRecord(meta, 0, { name: input.name, lifecycle: facts.lifecycle }),
+        eventRecord(meta, 0, { change: 'created', name: input.name, lifecycle: facts.lifecycle }),
         'develop',
       )
       stores.drainEvents()
