@@ -459,6 +459,55 @@ export function createAinaDb(db: Db) {
         : null
     },
 
+    insertKnownDevice(input: { hash: string; userId: UserId; at: string }): void {
+      db.run('INSERT INTO known_devices (hash, user_id, created_at, last_used_at) VALUES (?, ?, ?, ?)', [
+        input.hash,
+        input.userId,
+        input.at,
+        input.at,
+      ])
+    },
+
+    /** The account a device token belongs to, if it was used since `since`. */
+    knownDeviceUser(hash: string, since: string): UserId | null {
+      const r = db.get<{ user_id: string }>('SELECT user_id FROM known_devices WHERE hash = ? AND last_used_at > ?', [
+        hash,
+        since,
+      ])
+      return r ? (r.user_id as UserId) : null
+    },
+
+    touchKnownDevice(hash: string, at: string): void {
+      db.run('UPDATE known_devices SET last_used_at = ? WHERE hash = ?', [at, hash])
+    },
+
+    /** Forgets every device of the account, and any device unused since `staleBefore`. */
+    forgetDevices(userId: UserId | null, staleBefore: string): void {
+      db.run('DELETE FROM known_devices WHERE user_id = ? OR last_used_at <= ?', [userId, staleBefore])
+    },
+
+    /** The named server key, made by `make` the first time it is asked for. */
+    serverKey(name: string, make: () => string): string {
+      const read = () => db.get<{ value: string }>('SELECT value FROM server_keys WHERE name = ?', [name])?.value
+      const found = read()
+      if (found !== undefined) return found
+      db.run('INSERT OR IGNORE INTO server_keys (name, value) VALUES (?, ?)', [name, make()])
+      const made = read()
+      if (made === undefined) throw new Error(`serverKey: ${name} missing after insert`)
+      return made
+    },
+
+    /** Records a challenge as used. False when it already was. */
+    spendChallenge(hash: string, expiresAt: string, now: string): boolean {
+      return transaction(() => {
+        db.run('DELETE FROM spent_challenges WHERE expires_at <= ?', [now])
+        return (
+          db.run('INSERT OR IGNORE INTO spent_challenges (hash, expires_at) VALUES (?, ?)', [hash, expiresAt])
+            .changes === 1
+        )
+      })
+    },
+
     insertInvite(input: {
       hash: string
       username: string | null

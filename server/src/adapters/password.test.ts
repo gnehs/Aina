@@ -82,31 +82,6 @@ test('a login attempt on an account that does not exist still costs one argon2id
   w.close()
 })
 
-test('repeated failures on one account wait before trying again, even with the right password, known or not', async () => {
-  const w = createWorld()
-  const ann = w.user('小安', { username: 'ann' })
-  await withPassword(w, ann.id)
-  for (const username of ['ann', 'ghost']) {
-    const tries = await Promise.all(
-      Array.from({ length: 5 }, (_, i) => login(browser(w, { ip: `10.2.${i}.1` }), username, '錯的密碼錯的密碼錯的')),
-    )
-    for (const t of tries) expect(t.status).toBe(401)
-    const blocked = await login(browser(w, { ip: '10.3.0.1' }), username, password)
-    expect(blocked.status).toBe(429)
-    expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(0)
-    expect(await blocked.json()).toMatchObject({ ok: false, error: { code: 'throttled' } })
-  }
-  w.close()
-})
-
-test('one address failing on many accounts also waits', async () => {
-  const w = createWorld()
-  const b = browser(w, { ip: '10.9.9.9' })
-  for (let i = 0; i < 20; i++) expect((await login(b, `guess${i}`, password)).status).toBe(401)
-  expect((await login(b, 'another', password)).status).toBe(429)
-  w.close()
-})
-
 test('a password needs ten characters, counted as people count them', async () => {
   const w = createWorld()
   const ann = w.user('小安')

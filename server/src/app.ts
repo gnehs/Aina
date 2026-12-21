@@ -3,13 +3,14 @@ import { join } from 'node:path'
 import { createInvoke } from './actions/invoke'
 import type { CredentialOps } from './actions/services'
 import { createServices } from './actions/services'
+import { clientAddress, parseTrustedProxies, type TrustedProxies } from './adapters/address'
 import { type Authenticate, createHttpApp, type StaticHandler } from './adapters/http'
 import { issueInvite, issueResetLink } from './auth/invites'
+import { createLimits } from './auth/limits'
 import { firstRunSetupLink } from './auth/logins'
 import { registrationOptions, relyingParty, verifyRegistration } from './auth/passkeys'
-import { checkPassword, hashPassword } from './auth/passwords'
+import { checkPassword, createArgon2Queue } from './auth/passwords'
 import { agentSessionFromToken } from './auth/session'
-import { createThrottle } from './auth/throttle'
 import { issueAgentToken } from './auth/tokens'
 import { createWebAuth } from './auth/web'
 import type { TokenId } from './core/ids'
@@ -32,11 +33,15 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     .map((o) => o.trim().replace(/\/+$/, ''))
     .filter(Boolean)
   const port = Number(env.PORT ?? 3000)
+  const trustedProxies = parseTrustedProxies(env.AINA_TRUSTED_PROXIES)
+  if (!trustedProxies) throw new Error(text.cli.badTrustedProxies(env.AINA_TRUSTED_PROXIES ?? ''))
   return {
     dataDir: env.AINA_DATA ?? join(import.meta.dir, '..', '..', 'data'),
     port,
     /** Allowed origins for cookie writes; the first is the public URL printed in links. */
     origins: origins.length ? origins : null,
+    /** Proxies allowed to name the client in X-Forwarded-For; none unless declared. */
+    trustedProxies,
   }
 }
 
@@ -64,7 +69,12 @@ export const linkUrl = {
 const clientIps = new WeakMap<Request, string>()
 const tokenTouchEveryMs = 10 * 60_000
 
-export type SiteOptions = { origins?: readonly string[] | null; port?: number; now?: () => Date }
+export type SiteOptions = {
+  origins?: readonly string[] | null
+  port?: number
+  now?: () => Date
+  trustedProxies?: TrustedProxies
+}
 
 export function openAina(dataDir: string, site: SiteOptions = {}) {
   const now = site.now ?? (() => new Date())
@@ -100,10 +110,11 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     now,
   })
   const rp = relyingParty(site.origins ?? [`http://localhost:${site.port ?? 3000}`])
-  const throttle = createThrottle()
+  const limits = createLimits()
+  const argon2 = createArgon2Queue()
   const credentials: CredentialOps = {
-    hashPassword,
-    checkPassword: (userId, password) => checkPassword(aina, throttle, userId, password),
+    hashPassword: argon2.hash,
+    checkPassword: (userId, password) => checkPassword({ aina, limits, argon2 }, userId, password),
     passkeys: rp && {
       rpId: rp.id,
       options: (account) => registrationOptions(aina, rp, account, 'register', null),
@@ -155,7 +166,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     }
     aina.touchToken(t.id, at.toISOString(), from)
   }
-  const webAuth = createWebAuth(aina, { rp, throttle })
+  const webAuth = createWebAuth(aina, { rp, limits, argon2 })
 
   return {
     paths,
@@ -166,17 +177,32 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     invoke,
     registry,
     pointSchedule,
-    /** main.ts tells us each request's address (Bun's requestIP), for the token list's「來源」. */
+    /**
+     * main.ts tells us each request's connection address (Bun's requestIP), for the token list's
+     * 「來源」. Behind a declared proxy it is the client's address; behind an undeclared one, nothing.
+     */
     rememberClientIp(request: Request, ip: string | null) {
-      if (ip) clientIps.set(request, ip)
+      const client = clientAddress(request.headers, ip, site.trustedProxies ?? { kind: 'none' })
+      if (client.known) clientIps.set(request, client.ip)
     },
-    http: (opts: { authenticate?: Authenticate; staticFiles?: StaticHandler[]; origins?: readonly string[] } = {}) =>
+    http: (
+      opts: {
+        authenticate?: Authenticate
+        staticFiles?: StaticHandler[]
+        origins?: readonly string[]
+        trustedProxies?: TrustedProxies
+      } = {},
+    ) =>
       createHttpApp({
         registry,
         invoke,
         authenticate: opts.authenticate ?? authenticate,
         auth: webAuth,
-        config: { origins: opts.origins ?? site.origins ?? null },
+        config: {
+          origins: opts.origins ?? site.origins ?? null,
+          trustedProxies: opts.trustedProxies ?? site.trustedProxies ?? { kind: 'none' },
+          warn: (message) => console.warn(message),
+        },
         staticFiles: opts.staticFiles ?? [],
       }),
     /** On a fresh data folder, the link that creates the first admin; null once any account exists. */

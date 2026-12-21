@@ -1,21 +1,39 @@
+import type { TrustedProxies } from '../adapters/address'
 import type { World } from './world'
 
 export const site = 'http://aina.test'
 
 /**
- * A browser for HTTP tests: keeps the login cookie and sends the site's own Origin, like fetch() from
- * the web app. Runs against the real Hono app without a network.
+ * A browser for HTTP tests: keeps its cookies (the login and the device token) and sends the site's
+ * own Origin, like fetch() from the web app. Runs against the real Hono app without a network.
+ * `ip` is the address the connection comes from; `headers` go on every request, for a proxy's
+ * X-Forwarded-For.
  */
-export function browser(w: World, opts: { origins?: string[]; ip?: string } = {}) {
-  const app = w.aina.http(opts.origins ? { origins: opts.origins } : {})
+export function browser(
+  w: World,
+  opts: {
+    origins?: string[]
+    ip?: string
+    trustedProxies?: TrustedProxies
+    headers?: Record<string, string>
+  } = {},
+) {
+  const app = w.aina.http({
+    ...(opts.origins ? { origins: opts.origins } : {}),
+    ...(opts.trustedProxies ? { trustedProxies: opts.trustedProxies } : {}),
+  })
   const env = opts.ip ? { requestIP: () => ({ address: opts.ip ?? '' }) } : undefined
-  let cookie: string | null = null
+  const jar = new Map<string, string>()
   const send = async (path: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers)
-    if (cookie && !headers.has('cookie')) headers.set('cookie', cookie)
+    for (const [k, v] of Object.entries(opts.headers ?? {})) if (!headers.has(k)) headers.set(k, v)
+    if (jar.size && !headers.has('cookie')) headers.set('cookie', [...jar].map(([k, v]) => `${k}=${v}`).join('; '))
     const res = await app.request(`${site}${path}`, { ...init, headers }, env)
-    const set = res.headers.get('set-cookie')?.match(/aina_login=([^;]*)/)?.[1]
-    if (set !== undefined) cookie = set ? `aina_login=${set}` : null
+    for (const set of res.headers.getSetCookie()) {
+      const [, name = '', value = ''] = set.match(/^([^=]+)=([^;]*)/) ?? []
+      if (/Max-Age=0/.test(set) || !value) jar.delete(name)
+      else jar.set(name, value)
+    }
     return res
   }
   const postJson = (path: string, body: unknown, headers: Record<string, string> = { origin: site }) =>
@@ -26,11 +44,19 @@ export function browser(w: World, opts: { origins?: string[]; ip?: string } = {}
     })
   return {
     app,
+    /** The login cookie as a Cookie header value, or null when logged out. */
     get cookie() {
-      return cookie
+      const login = jar.get('aina_login')
+      return login ? `aina_login=${login}` : null
     },
     set cookie(v: string | null) {
-      cookie = v
+      const login = v?.match(/aina_login=([^;]*)/)?.[1]
+      if (login) jar.set('aina_login', login)
+      else jar.delete('aina_login')
+    },
+    /** Clears every cookie but the device token, like logging out. */
+    forgetLogin() {
+      jar.delete('aina_login')
     },
     open: (path: string) => send(path),
     /** Presses the button on a one-time link's confirm page. */

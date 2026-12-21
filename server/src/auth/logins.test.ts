@@ -16,7 +16,7 @@ import {
 afterEach(cleanupTempDirs)
 
 const web = { kind: 'web' } as const
-const browser = { userAgent: null, ip: null }
+const browser = { userAgent: null, ip: null, devices: [] }
 const later = (from: Date, ms: number) => new Date(from.getTime() + ms)
 
 test('a login ends after the idle limit and after the absolute limit, even when used', () => {

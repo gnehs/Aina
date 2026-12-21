@@ -169,6 +169,10 @@ export const text = {
     networkError: '連不上伺服器，請再試一次',
   },
   cli: {
+    undeclaredProxy: (address: string) =>
+      `收到經過反向代理的請求（連線來自 ${address}），但沒有設定 AINA_TRUSTED_PROXIES。在設定之前，登入的位址限制不會使用這個位址，登入裝置清單也不顯示位址。`,
+    badTrustedProxies: (value: string) =>
+      `AINA_TRUSTED_PROXIES 看不懂：「${value}」。請填代理的層數（例如 1），或用逗號分隔的位址和網段（例如 10.0.0.0/8,::1）`,
     usage: (commands: string) => `用法：bun run --cwd server <指令> [參數]\n指令：${commands}`,
     unknownCommand: (name: string) => `沒有「${name}」這個指令`,
     loginLinkUsage: '用法：bun run --cwd server login-link <帳號名稱>',
