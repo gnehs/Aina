@@ -1,6 +1,7 @@
 import { type Context, Hono, type MiddlewareHandler } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
 import type { Invoke } from '../actions/invoke'
+import { devicePolicy } from '../auth/devices'
 import type { Client } from '../auth/logins'
 import type { WebAuth } from '../auth/web'
 import type { Session } from '../core/actor'
@@ -16,6 +17,7 @@ import {
 } from '../core/schema'
 import { text } from '../core/text'
 import type { Registry } from '../registry'
+import { clientAddress, type TrustedProxies } from './address'
 import { handleMcpRequest } from './mcp'
 import {
   invitePage,
@@ -39,9 +41,15 @@ export type { WebAuth }
 export type HttpConfig = {
   /** Origins allowed to send cookie-authenticated writes (AINA_ORIGIN). null: only the request's own Host. */
   readonly origins: readonly string[] | null
+  /** Proxies whose X-Forwarded-For says who the client is (AINA_TRUSTED_PROXIES). */
+  readonly trustedProxies: TrustedProxies
+  /** Told once when requests look proxied but no proxy is declared. */
+  readonly warn?: (message: string) => void
 }
 
 const loginCookie = 'aina_login'
+/** The browser's device tokens, '.'-joined (auth/devices.ts). Sent only to /auth, where logins happen. */
+const deviceCookie = 'aina_device'
 
 /**
  * On every response. Scripts, styles and requests come only from this origin, so injected markup
@@ -95,10 +103,23 @@ export function createHttpApp(deps: {
     new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
   const linkInvalid = () => html(linkInvalidPage, 404)
 
-  const clientOf = (c: Context<Env>): Client => ({
-    userAgent: c.req.header('user-agent') ?? null,
-    ip: c.env?.requestIP?.(c.req.raw)?.address ?? null,
-  })
+  let warnedProxy = false
+  const clientOf = (c: Context<Env>): Client => {
+    const address = clientAddress(
+      c.req.raw.headers,
+      c.env?.requestIP?.(c.req.raw)?.address ?? null,
+      deps.config.trustedProxies,
+    )
+    if (!address.known && address.ip && !warnedProxy) {
+      warnedProxy = true
+      deps.config.warn?.(text.cli.undeclaredProxy(address.ip))
+    }
+    return {
+      userAgent: c.req.header('user-agent') ?? null,
+      ip: address.known ? address.ip : null,
+      devices: (getCookie(c, deviceCookie) ?? '').split('.').filter((t) => /^[A-Za-z0-9_-]{43}$/.test(t)),
+    }
+  }
 
   /**
    * Whether the browser that sent this request is on HTTPS. Cookies are only set on writes, which the
@@ -174,14 +195,26 @@ export function createHttpApp(deps: {
     return handleMcpRequest(deps, who.session, c.req.raw)
   })
 
+  /** The login cookie, and the device cookie that lets this browser past a stranger's failures next time. */
   const setLoginCookie = (c: Context<Env>, secret: string) => {
+    const secure = isHttps(c.req.raw)
     setCookie(c, loginCookie, secret, {
       path: '/',
       httpOnly: true,
       sameSite: 'Lax',
-      secure: isHttps(c.req.raw),
+      secure,
       maxAge: deps.auth.cookieMaxAge,
     })
+    const devices = deps.auth.rememberDevice(secret, clientOf(c))
+    if (devices) {
+      setCookie(c, deviceCookie, devices.join('.'), {
+        path: '/auth',
+        httpOnly: true,
+        sameSite: 'Strict',
+        secure,
+        maxAge: Math.floor(devicePolicy.unusedMs / 1000),
+      })
+    }
     c.header('cache-control', 'no-store')
   }
   /** The page that posted held a link token in its address; the app it lands on gets no Referer from it. */
@@ -237,9 +270,8 @@ export function createHttpApp(deps: {
     return invalidCredentials()
   })
   app.post('/auth/passkey/options', async (c) => {
-    const options = await deps.auth.passkeyLoginOptions(clientOf(c))
+    const options = await deps.auth.passkeyLoginOptions()
     if (options === null) return failure('passkey_unavailable', text.auth.passkeyUnavailable, 404)
-    if (options === 'throttled') return throttled(60_000)
     c.header('cache-control', 'no-store')
     return c.json({ ok: true, options })
   })
@@ -247,6 +279,7 @@ export function createHttpApp(deps: {
   app.post('/auth/passkey', async (c) => {
     const r = await deps.auth.passkeyLogin(await readJson(c), clientOf(c))
     if (r.ok) return loggedIn(c, r.secret)
+    if (r.reason === 'throttled') return throttled(r.retryAfterMs)
     return r.reason === 'unknown_credential'
       ? failure('unknown_credential', text.auth.unknownPasskey, 404)
       : failure('passkey_failed', text.auth.passkeyFailed, 401)
@@ -317,9 +350,9 @@ export function createHttpApp(deps: {
       const issues = explainIssues(parsed.error.issues)
       return failure('invalid', issues[0]?.message ?? text.errors.invalid, 422)
     }
-    const r = await deps.auth.invitePasskeyOptions(token, parsed.data, clientOf(c))
+    const r = await deps.auth.invitePasskeyOptions(token, parsed.data)
     if (!r) return failure('passkey_unavailable', text.auth.passkeyUnavailable, 404)
-    if (!r.ok) return r.reason === 'taken' ? failure('taken', text.auth.usernameTaken, 409) : throttled(60_000)
+    if (!r.ok) return failure('taken', text.auth.usernameTaken, 409)
     return c.json({ ok: true, options: r.options })
   })
 
@@ -348,9 +381,8 @@ export function createHttpApp(deps: {
   })
 
   app.post('/auth/reset/:token/passkey/options', async (c) => {
-    const options = await deps.auth.resetPasskeyOptions(c.req.param('token'), clientOf(c))
+    const options = await deps.auth.resetPasskeyOptions(c.req.param('token'))
     if (options === null) return failure('not_found', text.auth.linkInvalid, 404)
-    if (options === 'throttled') return throttled(60_000)
     return c.json({ ok: true, options })
   })
 

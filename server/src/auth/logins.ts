@@ -21,8 +21,16 @@ export const loginPolicy = {
   resetLinkMs: day,
 } as const
 
-/** What the HTTP adapter knows about the browser. Shown in the device list. */
-export type Client = { readonly userAgent: string | null; readonly ip: string | null }
+/**
+ * What the HTTP adapter knows about the browser. `ip` is the client's own address, null when it is
+ * not known (behind a proxy that is not declared); it is shown in the device list and keys the
+ * address limits. `devices` are the browser's device tokens (auth/devices.ts).
+ */
+export type Client = {
+  readonly userAgent: string | null
+  readonly ip: string | null
+  readonly devices: readonly string[]
+}
 
 export type LinkTarget =
   | { readonly purpose: 'login'; readonly userId: UserId }

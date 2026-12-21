@@ -2,7 +2,9 @@ import type { Via } from '../core/actor'
 import { newId, type UserId } from '../core/ids'
 import { z } from '../core/schema'
 import type { AinaDb } from '../store/aina-db'
+import { rememberDevice } from './devices'
 import { acceptInvite, completeReset, type NewAccount, openInvite } from './invites'
+import type { Limits } from './limits'
 import {
   type Client,
   completeSetup,
@@ -22,11 +24,8 @@ import {
   verifyAuthentication,
   verifyRegistration,
 } from './passkeys'
-import { hashPassword, passwordLogin, passwordLoginEnabled } from './passwords'
-import { createThrottle, type Throttle } from './throttle'
-
-/** Unauthenticated callers may ask for passkey options this often per address before waiting. */
-const optionsThrottlePolicy = { free: { ip: 60 }, baseMs: 1000, maxMs: 60_000 }
+import { type Argon2Queue, passwordLogin, passwordLoginEnabled } from './passwords'
+import { hashToken } from './session'
 
 const InvitePayload = z.object({
   inviteId: z.string(),
@@ -51,21 +50,15 @@ const parsePayload = <T>(schema: z.ZodType<T>, payload: string | null): T | null
  */
 export function createWebAuth(
   aina: AinaDb,
-  opts: { readonly rp: RelyingParty | null; readonly throttle?: Throttle; readonly via?: Via },
+  opts: {
+    readonly rp: RelyingParty | null
+    readonly limits: Limits
+    readonly argon2: Argon2Queue
+    readonly via?: Via
+  },
 ) {
-  const { rp } = opts
-  const throttle = opts.throttle ?? createThrottle()
-  const optionsThrottle = createThrottle(optionsThrottlePolicy)
+  const { rp, limits, argon2 } = opts
   const via: Via = opts.via ?? { kind: 'web' }
-
-  /** Options cost a row in aina.db, so an address asking too often waits. */
-  const optionsAllowed = (client: Client) => {
-    const keys = client.ip ? [`ip:${client.ip}`] : []
-    const now = Date.now()
-    if (optionsThrottle.wait(keys, now) > 0) return false
-    optionsThrottle.failed(keys, now)
-    return true
-  }
 
   return {
     rp,
@@ -80,20 +73,32 @@ export function createWebAuth(
     completeSetup: (token: string, profile: Profile, client: Client) => completeSetup(aina, token, profile, client),
 
     passwordLogin: (input: { username: string; password: string }, client: Client) =>
-      passwordLogin(aina, throttle, input, client),
+      passwordLogin({ aina, limits, argon2 }, input, client),
 
-    async passkeyLoginOptions(client: Client) {
-      if (!rp) return null
-      if (!optionsAllowed(client)) return 'throttled' as const
-      return authenticationOptions(aina, rp)
+    /**
+     * After any login: what this browser's device cookie should hold, with a token for the account
+     * the login is for (auth/devices.ts). null when the secret names no login.
+     */
+    rememberDevice(secret: string, client: Client): string[] | null {
+      const login = aina.loginByHash(hashToken(secret))
+      return login ? rememberDevice(aina, login.userId, client.devices) : null
     },
 
+    /** Free to ask for: the challenge is signed, not stored (auth/passkeys.ts). */
+    async passkeyLoginOptions() {
+      return rp ? authenticationOptions(aina, rp) : null
+    },
+
+    /** Failed assertions are what one address may only make so many of. */
     async passkeyLogin(raw: unknown, client: Client) {
       if (!rp) return { ok: false, reason: 'invalid' } as const
+      const taken = client.ip ? limits.take([{ kind: 'passkey', id: client.ip }]) : null
+      if (taken && !taken.ok) return { ok: false, reason: 'throttled', retryAfterMs: taken.retryAfterMs } as const
       const r = await verifyAuthentication(aina, rp, raw)
       if (!r.ok) return r
       const user = aina.user(r.passkey.userId)
       if (!user || user.disabled) return { ok: false, reason: 'invalid' } as const
+      taken?.refund()
       return {
         ok: true,
         secret: startLogin(aina, user.id, { kind: 'passkey', passkeyId: r.passkey.id }, client),
@@ -108,16 +113,15 @@ export function createWebAuth(
 
     async acceptInviteWithPassword(token: string, account: NewAccount, password: string, client: Client) {
       if (!openInvite(aina, token)) return null
-      const hash = await hashPassword(password)
+      const hash = await argon2.hash(password)
       return acceptInvite(aina, token, account, { kind: 'password', hash }, client)
     },
 
-    async invitePasskeyOptions(token: string, account: NewAccount, client: Client) {
+    async invitePasskeyOptions(token: string, account: NewAccount) {
       const invite = openInvite(aina, token)
       if (!rp || !invite) return null
       const username = invite.username ?? account.username
       if (aina.userByUsername(username)) return { ok: false, reason: 'taken' } as const
-      if (!optionsAllowed(client)) return { ok: false, reason: 'throttled' } as const
       const userId: UserId = newId.user()
       const payload = JSON.stringify({ inviteId: invite.id, ...account, username })
       const options = await registrationOptions(
@@ -149,14 +153,13 @@ export function createWebAuth(
 
     async resetWithPassword(token: string, password: string, client: Client) {
       if (!linkAccount(aina, token, 'reset')) return null
-      const hash = await hashPassword(password)
+      const hash = await argon2.hash(password)
       return completeReset(aina, token, { kind: 'password', hash }, client)
     },
 
-    async resetPasskeyOptions(token: string, client: Client) {
+    async resetPasskeyOptions(token: string) {
       const found = linkAccount(aina, token, 'reset')
       if (!rp || !found) return null
-      if (!optionsAllowed(client)) return 'throttled' as const
       return registrationOptions(
         aina,
         rp,

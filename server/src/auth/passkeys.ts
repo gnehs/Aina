@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import {
   type AuthenticationResponseJSON,
   generateAuthenticationOptions,
@@ -225,6 +226,50 @@ export async function verifyRegistration(
   }
 }
 
+/**
+ * A login challenge is not stored: it is a nonce and an expiry, signed with a key kept in aina.db.
+ * Anyone may ask for one as often as they like (the login page asks on every load) without writing
+ * a row or using up anything that someone else needs. It becomes a row only when an assertion that
+ * signed it is checked (spendLoginChallenge), so each one still works once.
+ */
+const loginChallengeKey = (aina: AinaDb) =>
+  Buffer.from(
+    aina.serverKey('passkey-login', () =>
+      Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url'),
+    ),
+    'base64url',
+  )
+
+const macOf = (key: Buffer, body: Uint8Array) =>
+  createHmac('sha256', key).update('aina passkey login').update(body).digest().subarray(0, 16)
+
+function signLoginChallenge(aina: AinaDb, now: Date): Uint8Array<ArrayBuffer> {
+  const body = new Uint8Array(24)
+  body.set(crypto.getRandomValues(new Uint8Array(16)))
+  new DataView(body.buffer).setBigUint64(16, BigInt(now.getTime() + passkeyPolicy.challengeMs))
+  const challenge = new Uint8Array(40)
+  challenge.set(body)
+  challenge.set(macOf(loginChallengeKey(aina), body), 24)
+  return challenge
+}
+
+/** The signed challenge's expiry, or null when it is not one this server signed. */
+function loginChallengeExpiry(aina: AinaDb, challenge: string): number | null {
+  const bytes = Buffer.from(challenge, 'base64url')
+  if (bytes.length !== 40) return null
+  const body = bytes.subarray(0, 24)
+  if (!timingSafeEqual(bytes.subarray(24), macOf(loginChallengeKey(aina), body))) return null
+  return Number(body.readBigUInt64BE(16))
+}
+
+/** A login challenge this server signed, unexpired and not used before; it is used up now. */
+function spendLoginChallenge(aina: AinaDb, clientDataJSON: string, now: Date): string | null {
+  const challenge = signedChallenge(clientDataJSON)
+  const expiry = challenge ? loginChallengeExpiry(aina, challenge) : null
+  if (!challenge || expiry === null || expiry <= now.getTime()) return null
+  return aina.spendChallenge(hashToken(challenge), iso(expiry), now.toISOString()) ? challenge : null
+}
+
 export async function authenticationOptions(
   aina: AinaDb,
   rp: RelyingParty,
@@ -235,7 +280,7 @@ export async function authenticationOptions(
     allowCredentials: [],
     userVerification: 'preferred',
     timeout: passkeyPolicy.challengeMs,
-    challenge: issueChallenge(aina, 'login', null, null, now),
+    challenge: signLoginChallenge(aina, now),
   })
 }
 
@@ -255,8 +300,8 @@ export async function verifyAuthentication(
   const parsed = AuthenticationSchema.safeParse(raw)
   if (!parsed.success) return { ok: false, reason: 'invalid' }
   const response = parsed.data
-  const taken = takeChallenge(aina, response.response.clientDataJSON, 'login', now)
-  if (!taken) return { ok: false, reason: 'invalid' }
+  const challenge = spendLoginChallenge(aina, response.response.clientDataJSON, now)
+  if (!challenge) return { ok: false, reason: 'invalid' }
   const passkey = aina.passkeyByCredentialId(response.id)
   if (!passkey) return { ok: false, reason: 'unknown_credential' }
   const handle = response.response.userHandle
@@ -266,7 +311,7 @@ export async function verifyAuthentication(
   try {
     const v = await verifyAuthenticationResponse({
       response,
-      expectedChallenge: taken.challenge,
+      expectedChallenge: challenge,
       expectedOrigin: [...rp.origins],
       expectedRPID: rp.id,
       credential: {
