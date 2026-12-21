@@ -59,7 +59,8 @@ export const renameNode = defineAction({
 
 ```http
 POST /api/actions/tree.rename_node
-Authorization: Bearer <token>
+Cookie: aina_login=<登入代碼>
+Origin: https://aina.example
 Content-Type: application/json
 
 { "projectId": "prj_…", "nodeId": "nd_…", "title": "每日行程", "basis": 12 }
@@ -110,6 +111,44 @@ test('只授權 A 的 token 讀 B 的節點，回應和專案不存在逐位元�
 ```
 
 測試不啟動 HTTP 伺服器。`w.http` 用 Hono 的 `app.request()`，`w.mcp` 用 SDK 的 `InMemoryTransport`，`w.invoke` 直接呼叫轉接器呼叫的同一個函式。資料是暫存資料夾裡真的 SQLite 檔。
+
+## 人怎麼登入
+
+人用 cookie，Agent 用 `Authorization: Bearer`。請求帶 `Authorization` 時只看 token，不看 cookie。`/mcp` 只接受 Bearer。
+
+- 登入狀態存在 aina.db 的 `logins`，cookie `aina_login` 裝的是隨機代碼，資料庫只存雜湊值。cookie 是 `HttpOnly`、`SameSite=Lax`、不設 `Domain`，經 HTTPS（含 `X-Forwarded-Proto: https`，或 `AINA_ORIGIN` 是 https）時加 `Secure`。
+- 閒置 30 天或登入滿 180 天就失效，數字在 `auth/logins.ts` 的 `loginPolicy`。帳號停用後下一個請求就失效，因為每次都經過 `humanSession()`。
+- 用 cookie 的非 GET 請求一定要帶 `Origin`。有設定 `AINA_ORIGIN`（可以用逗號分隔多個）時必須是其中之一，沒設定時必須和請求的 `Host` 相同。不符或沒帶回 403 `bad_origin`。
+- 失效的 cookie 會收到 401 和清除 cookie 的 `Set-Cookie`。
+
+還沒有身分時的端點，在 `adapters/http.ts`，不是動作：
+
+| 端點 | 做什麼 |
+|---|---|
+| `GET /auth/login/<代碼>` | 兌換一次性登入連結，設定 cookie，303 導回 `/` |
+| `GET /auth/setup/<代碼>` | 建立第一個管理員的表單（伺服器產生的 HTML） |
+| `POST /auth/setup/<代碼>` | 表單送出：`username`、`displayName`、`timezone`（選填）。成功時設定 cookie，303 導回 `/`；欄位錯誤回 422 和附錯誤說明的表單 |
+
+連結無效、已用過、過期，或建立管理員時已經有帳號，回應都是同一個 404 頁面，逐位元組相同。
+
+產生連結：
+
+```sh
+bun run --cwd server login-link ann      # 伺服器執行中也能用，15 分鐘內有效，只能用一次
+```
+
+全新的資料夾第一次啟動時，啟動紀錄會印出建立管理員的連結。已經有帳號之後不再印。
+
+帳號的動作（只有人能用，不在 MCP 工具表）：
+
+| 動作 | 輸入 | 輸出 |
+|---|---|---|
+| `account.me` | `{}` | `{ username, displayName, isAdmin, timezone }` |
+| `account.logout` | `{}` | `{}`，目前這個 cookie 失效 |
+| `account.list_logins` | `{}` | `{ logins: [{ id, device, ip, createdAt, lastUsedAt, current }] }`，最近用過的在前 |
+| `account.logout_others` | `{}` | `{ ended }`，目前這個以外的登入全部失效 |
+
+測試裡的 `w.user()` 和 `w.humanSession()` 會建立真的登入狀態，`w.login(userId)` 回傳 cookie 代碼。
 
 ## 其他常見呼叫
 
