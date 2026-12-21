@@ -2,7 +2,7 @@ import type { Session, Via } from '../core/actor'
 import type { UserId } from '../core/ids'
 import { text } from '../core/text'
 import { isPast } from '../core/time'
-import type { AinaDb } from '../store/aina-db'
+import type { AinaDb, LoginMethod } from '../store/aina-db'
 import { hashToken, humanSession } from './session'
 
 const minute = 60_000
@@ -37,14 +37,21 @@ export type Profile = { readonly username: string; readonly displayName: string;
 export const randomSecret = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url')
 const iso = (t: number) => new Date(t).toISOString()
 
-/** Starts a login and returns the cookie secret. Only its hash is stored. */
-export function startLogin(aina: AinaDb, userId: UserId, client: Client, now: Date = new Date()): string {
+/** Starts a login and returns the cookie secret. Only its hash is stored, with what opened it. */
+export function startLogin(
+  aina: AinaDb,
+  userId: UserId,
+  method: LoginMethod,
+  client: Client,
+  now: Date = new Date(),
+): string {
   const secret = randomSecret()
   aina.insertLogin({
     userId,
     hash: hashToken(secret),
     device: describeDevice(client.userAgent),
     ip: client.ip,
+    method,
     at: now.toISOString(),
     expiresAt: iso(now.getTime() + loginPolicy.absoluteMs),
   })
@@ -100,7 +107,7 @@ export function redeemLoginLink(aina: AinaDb, token: string, client: Client, now
   return aina.transaction(() => {
     const found = linkAccount(aina, token, 'login', now)
     if (!found || !aina.useLoginLink(found.link.id, now.toISOString())) return null
-    return startLogin(aina, found.user.id, client, now)
+    return startLogin(aina, found.user.id, { kind: 'link' }, client, now)
   })
 }
 
@@ -126,7 +133,7 @@ export function completeSetup(
       timezone: profile.timezone,
       isAdmin: true,
     })
-    return startLogin(aina, userId, client, now)
+    return startLogin(aina, userId, { kind: 'link' }, client, now)
   })
 }
 

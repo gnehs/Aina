@@ -143,3 +143,39 @@ test('with password login off site-wide, a password does not count as a way in',
   })
   w.close()
 })
+
+test('removing a way to log in ends the logins it opened on other devices, and only those', async () => {
+  const w = createWorld()
+  const ann = w.user('小安', { username: 'ann' })
+  const password = '一二三四五六七八九十'
+  await w.ok(ann.session, 'account.set_password', { newPassword: password })
+  const [keyA, keyB] = [createAuthenticator(origin), createAuthenticator(origin)]
+  for (const key of [keyA, keyB]) {
+    await w.ok(ann.session, 'account.add_passkey', {
+      credential: await key.create(await w.ok<Options>(ann.session, 'account.passkey_options', {})),
+    })
+  }
+  const withPasskey = async (key: typeof keyA) => {
+    const b = browser(w)
+    const request = (await (await b.postJson('/auth/passkey/options', {})).json()) as { options: Options }
+    expect((await b.postJson('/auth/passkey', await key.get(request.options))).status).toBe(200)
+    return b
+  }
+  const phone = browser(w)
+  expect((await phone.postJson('/auth/password', { username: 'ann', password })).status).toBe(200)
+  const tablet = await withPasskey(keyB)
+  const laptop = await withPasskey(keyA)
+  const alive = async () =>
+    Promise.all([phone, tablet, laptop].map(async (b) => (await b.action('projects.list')).status))
+
+  expect((await laptop.action('account.remove_password')).status).toBe(200)
+  expect(await alive()).toEqual([401, 200, 200])
+
+  const security = await w.ok<{ passkeys: { id: string; credentialId: string }[] }>(ann.session, 'account.security', {})
+  const b = security.passkeys.find(
+    (p) => p.credentialId === Buffer.from(keyB.credentials[0]?.id ?? []).toString('base64url'),
+  )
+  expect((await laptop.action('account.remove_passkey', { passkeyId: b?.id })).status).toBe(200)
+  expect(await alive()).toEqual([401, 401, 200])
+  w.close()
+})

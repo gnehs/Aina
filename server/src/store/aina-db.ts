@@ -213,6 +213,12 @@ const toInvite = (r: InviteRow): InviteFacts => ({
 export const siteSettingDefaults = { password_login: 'on' } as const
 export type SiteSetting = keyof typeof siteSettingDefaults
 
+/** What opened a login. Removing a password or a passkey ends the logins it opened. */
+export type LoginMethod =
+  | { readonly kind: 'password' }
+  | { readonly kind: 'passkey'; readonly passkeyId: PasskeyId }
+  | { readonly kind: 'link' }
+
 type LoginRow = {
   id: string
   user_id: string
@@ -533,15 +539,46 @@ export function createAinaDb(db: Db) {
       hash: string
       device: string
       ip: string | null
+      method: LoginMethod
       at: string
       expiresAt: string
     }): LoginId {
       const id = newId.login()
       db.run(
-        'INSERT INTO logins (id, user_id, hash, device, ip, created_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [id, input.userId, input.hash, input.device, input.ip, input.at, input.at, input.expiresAt],
+        `INSERT INTO logins (id, user_id, hash, device, ip, method, passkey_id, created_at, last_used_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          id,
+          input.userId,
+          input.hash,
+          input.device,
+          input.ip,
+          input.method.kind,
+          input.method.kind === 'passkey' ? input.method.passkeyId : null,
+          input.at,
+          input.at,
+          input.expiresAt,
+        ],
       )
       return id
+    },
+
+    /**
+     * Ends the account's logins that `method` opened, and those from before logins recorded their
+     * method, except `keep`. Returns how many ended.
+     */
+    deleteLoginsOpenedBy(userId: UserId, method: Exclude<LoginMethod, { kind: 'link' }>, keep: LoginId): number {
+      const opened =
+        method.kind === 'password'
+          ? db.run("DELETE FROM logins WHERE user_id = ? AND id != ? AND (method IS NULL OR method = 'password')", [
+              userId,
+              keep,
+            ])
+          : db.run(
+              "DELETE FROM logins WHERE user_id = ? AND id != ? AND (method IS NULL OR (method = 'passkey' AND passkey_id = ?))",
+              [userId, keep, method.passkeyId],
+            )
+      return opened.changes
     },
 
     loginByHash(hash: string): LoginFacts | null {

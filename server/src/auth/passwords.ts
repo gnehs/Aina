@@ -72,7 +72,7 @@ export async function passwordLogin(
     return { ok: false, reason: 'invalid' }
   }
   throttle.succeeded(keys)
-  return { ok: true, secret: startLogin(aina, current.id, client, now), userId: current.id }
+  return { ok: true, secret: startLogin(aina, current.id, { kind: 'password' }, client, now), userId: current.id }
 }
 
 export type PasswordCheck = 'ok' | 'wrong' | { readonly retryAfterMs: number }

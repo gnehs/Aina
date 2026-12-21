@@ -318,11 +318,13 @@ export function createServices(deps: ServiceDeps) {
       })
     },
 
+    /** Also ends the logins the password opened on other devices. */
     removePassword(session: Session) {
-      const userId = humanOf(session).userId
+      const { userId, loginId } = humanOf(session)
       aina.transaction(() => {
         if (aina.passkeysOf(userId).length === 0) fail.notAllowed(text.rules.lastLoginMethod)
         aina.setPasswordHash(userId, null)
+        aina.deleteLoginsOpenedBy(userId, { kind: 'password' }, loginId)
       })
       return security.read(session)
     },
@@ -342,12 +344,14 @@ export function createServices(deps: ServiceDeps) {
       return security.read(session)
     },
 
+    /** Also ends the logins this passkey opened on other devices. */
     removePasskey(session: Session, passkeyId: PasskeyId) {
-      const userId = humanOf(session).userId
+      const { userId, loginId } = humanOf(session)
       aina.transaction(() => {
         if (!aina.passkeysOf(userId).some((p) => p.id === passkeyId)) fail.notFound()
         if (loginMethods(userId) <= 1) fail.notAllowed(text.rules.lastLoginMethod)
         aina.deletePasskey(userId, passkeyId)
+        aina.deleteLoginsOpenedBy(userId, { kind: 'passkey', passkeyId }, loginId)
       })
       return security.read(session)
     },
