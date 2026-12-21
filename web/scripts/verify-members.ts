@@ -1,0 +1,580 @@
+/**
+ * Sharing and agents in headless Chromium against a real server, with a real MCP client: 小安 shares a
+ * project with 小明 as 檢視 and then 使用, creates an agent, lets it into the project, issues a token
+ * limited to that project, and an MCP client from @modelcontextprotocol/sdk connects over HTTP with it,
+ * lists tools, reads the tree and creates a node with a reason. The browser shows the node and the
+ * agent's reason in the change list; a node hidden from agents disappears from MCP; a revoked token
+ * fails on the next call; a removed member loses the project on the next action. Screenshots go to
+ * web/out/members/, the chosen ones to docs/decisions/assets/members-*.png. The MCP calls and answers
+ * are written to web/out/members/mcp.log. Exits non-zero on any failed step or console error.
+ *
+ *   bun run --cwd web verify     build, then check (this runs after scripts/verify-auth.ts)
+ */
+import { type ChildProcess, spawn } from 'node:child_process'
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { type Browser, chromium, type Page } from 'playwright'
+
+const WEB = new URL('..', import.meta.url).pathname
+const REPO = join(WEB, '..')
+const OUT = join(WEB, 'out', 'members')
+const MCP_LOG = join(OUT, 'mcp.log')
+const ASSETS = join(REPO, 'docs/decisions/assets')
+const PORT = 3920
+const BASE = `http://localhost:${PORT}`
+// Test values for a throwaway data folder.
+const MING = { username: 'ming', displayName: '小明', password: 'verify-only-password-3' }
+const PROJECT = '家庭旅行'
+const AGENT = 'Rakazo'
+
+/** Statuses the app gets on purpose: no login yet, an unknown username, a viewer's write, a project 小明 can no longer see. */
+const EXPECTED_HTTP = /Failed to load resource: the server responded with a status of (401|403|404|409)/
+
+const PUBLISH: Record<string, string> = {
+  'share-dialog': 'members-share',
+  'ming-view-only': 'members-view-only',
+  'agents-issued': 'members-token-issued',
+  'agents-tokens': 'members-tokens',
+  'changes-agent': 'members-agent-change',
+  'node-hidden': 'members-agent-hidden',
+  'ming-removed': 'members-removed',
+  'share-mobile-dark': 'members-share-mobile-dark',
+  'agents-mobile-dark': 'members-agents-mobile-dark',
+}
+
+type StepResult = { step: string; ok: boolean; detail?: string }
+
+function assert(cond: unknown, message: string): asserts cond {
+  if (!cond) throw new Error(message)
+}
+
+function startServer(dataDir: string): { proc: ChildProcess; setupLink: Promise<string> } {
+  const proc = spawn('bun', ['server/src/main.ts'], {
+    cwd: REPO,
+    env: { ...process.env, AINA_DATA: dataDir, PORT: String(PORT), AINA_ORIGIN: BASE },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let log = ''
+  const setupLink = new Promise<string>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`no setup link in the startup log:\n${log}`)), 15000)
+    const onData = (chunk: Buffer) => {
+      log += chunk.toString()
+      const m = log.match(/https?:\/\/\S+\/auth\/setup\/\S+/)
+      if (m) {
+        clearTimeout(timer)
+        resolve(m[0])
+      }
+    }
+    proc.stdout?.on('data', onData)
+    proc.stderr?.on('data', onData)
+  })
+  return { proc, setupLink }
+}
+
+type Viewer = { page: Page; close: () => Promise<void> }
+const consoleErrors: string[] = []
+let expectedHttp = 0
+
+async function open(browser: Browser, opts: { scheme?: 'light' | 'dark'; mobile?: boolean } = {}): Promise<Viewer> {
+  const mobile = opts.mobile ?? false
+  const context = await browser.newContext({
+    viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 860 },
+    colorScheme: opts.scheme ?? 'light',
+    isMobile: mobile,
+    hasTouch: mobile,
+    deviceScaleFactor: 1,
+    locale: 'zh-TW',
+    timezoneId: 'Asia/Taipei',
+  })
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE })
+  const page = await context.newPage()
+  page.on('console', (m) => {
+    if (m.type() !== 'error' && m.type() !== 'warning') return
+    if (EXPECTED_HTTP.test(m.text())) expectedHttp++
+    else consoleErrors.push(`${m.type()}: ${m.text()}`)
+  })
+  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
+  return { page, close: () => context.close() }
+}
+
+async function shot(page: Page, name: string, opts: { fullPage?: boolean } = {}) {
+  mkdirSync(OUT, { recursive: true })
+  await page.waitForTimeout(250)
+  await page.screenshot({ path: join(OUT, `${name}.png`), fullPage: opts.fullPage ?? false })
+}
+
+async function checkIconsOpaque(page: Page): Promise<string[]> {
+  await page.waitForTimeout(700)
+  return page.evaluate(() => {
+    const bad: string[] = []
+    const alphaOf = (color: string) => {
+      const m = color.match(/rgba?\(([^)]+)\)/)
+      if (m?.[1]) {
+        const parts = m[1].split(/[ ,/]+/).filter(Boolean)
+        return parts.length === 4 ? Number(parts[3]) : 1
+      }
+      const c = color.match(/color\([^)]*\/\s*([\d.]+)\)/)
+      return c?.[1] ? Number(c[1]) : 1
+    }
+    for (const svg of document.querySelectorAll('svg')) {
+      const rect = svg.getBoundingClientRect()
+      if (!rect.width || !svg.checkVisibility()) continue
+      let el: Element | null = svg
+      while (el && el !== document.documentElement) {
+        const cs = getComputedStyle(el)
+        if (Number(cs.opacity) < 1 && !el.matches('[data-starting-style],[data-ending-style]')) {
+          bad.push(`opacity ${cs.opacity} on ${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}`)
+          break
+        }
+        el = el.parentElement
+      }
+      const color = getComputedStyle(svg).color
+      if (alphaOf(color) < 1) bad.push(`translucent icon color ${color} in .${svg.parentElement?.className}`)
+    }
+    return [...new Set(bad)]
+  })
+}
+
+/** No horizontal scrolling at this width: everything wraps inside the viewport. */
+async function checkNoOverflow(page: Page, selector: string): Promise<void> {
+  const over = await page.evaluate((sel) => {
+    const out: string[] = []
+    for (const root of document.querySelectorAll(sel)) {
+      for (const el of root.querySelectorAll('*')) {
+        const r = el.getBoundingClientRect()
+        if (r.width && r.right > window.innerWidth + 1) out.push(`${el.tagName.toLowerCase()}.${el.className}`)
+      }
+    }
+    return out.slice(0, 5)
+  }, selector)
+  assert(over.length === 0, `overflows the viewport: ${over.join(', ')}`)
+}
+
+async function signedIn(page: Page) {
+  await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+}
+
+async function accountMenu(page: Page, item: string) {
+  await page.getByRole('button', { name: /^帳號選單/ }).click()
+  await page.getByRole('menuitem', { name: item }).click()
+}
+
+async function dismissToasts(page: Page) {
+  for (const close of await page.locator('.toast button').all()) await close.click().catch(() => {})
+  await page
+    .locator('.toast')
+    .first()
+    .waitFor({ state: 'detached' })
+    .catch(() => {})
+}
+
+/** One action through the same endpoint the app uses, as the signed-in person. */
+async function call(page: Page, name: string, input: unknown): Promise<{ status: number; body: string }> {
+  return page.evaluate(
+    async ([n, i]) => {
+      const r = await fetch(`/api/actions/${n}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(i),
+      })
+      return { status: r.status, body: await r.text() }
+    },
+    [name, input] as const,
+  )
+}
+
+function logMcp(label: string, value: unknown) {
+  appendFileSync(MCP_LOG, `## ${label}\n${typeof value === 'string' ? value : JSON.stringify(value, null, 2)}\n\n`)
+}
+
+async function connect(url: string, token: string): Promise<Client> {
+  const client = new Client({ name: 'aina-verify', version: '1.0.0' })
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    requestInit: { headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'aina-verify/1.0' } },
+  })
+  await client.connect(transport)
+  return client
+}
+
+type ToolText = { content: { type: string; text: string }[]; isError?: boolean }
+async function tool(client: Client, name: string, args: Record<string, unknown>) {
+  const r = (await client.callTool({ name, arguments: args })) as ToolText
+  const text = r.content.map((c) => c.text).join('')
+  logMcp(`callTool ${name} ${JSON.stringify(args)}`, text)
+  return { isError: r.isError ?? false, outcome: JSON.parse(text) }
+}
+
+const steps: StepResult[] = []
+let broken = false
+async function step(name: string, fn: () => Promise<void>) {
+  if (broken) {
+    steps.push({ step: name, ok: false, detail: 'skipped after an earlier failure' })
+    return
+  }
+  try {
+    await fn()
+    steps.push({ step: name, ok: true })
+  } catch (e) {
+    broken = true
+    steps.push({ step: name, ok: false, detail: (e as Error).message.replace(/\s+/g, ' ').slice(0, 300) })
+  }
+}
+
+const dataDir = mkdtempSync(join(tmpdir(), 'aina-verify-members-'))
+const server = startServer(dataDir)
+let failed = false
+rmSync(OUT, { recursive: true, force: true })
+mkdirSync(OUT, { recursive: true })
+try {
+  const setup = await server.setupLink
+  const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
+  const ann = await open(browser)
+  const ming = await open(browser)
+  let projectId = ''
+  let projectUrl = ''
+  let secretNodeId = ''
+  let mcpUrl = ''
+  let token = ''
+  let mcp: Client | null = null
+
+  const shareDialog = (page: Page) => page.getByRole('dialog', { name: `「${PROJECT}」的成員與分享` })
+  const openShare = async (page: Page) => {
+    await page.getByRole('button', { name: '成員與分享' }).click()
+    await shareDialog(page).getByRole('list', { name: '成員' }).waitFor()
+  }
+
+  await step('小安建立帳號，邀請小明，小明用密碼加入', async () => {
+    await ann.page.goto(setup)
+    await ann.page.locator('input[name="username"]').fill('ann')
+    await ann.page.locator('input[name="displayName"]').fill('小安')
+    await ann.page.getByRole('button', { name: '建立並登入' }).click()
+    await signedIn(ann.page)
+    await accountMenu(ann.page, '管理')
+    await ann.page.getByLabel('帳號名稱（選填）').fill(MING.username)
+    await ann.page.getByRole('button', { name: '產生邀請連結' }).click()
+    const field = ann.page.getByRole('textbox', { name: '邀請連結' })
+    await field.waitFor()
+    const invite = await field.inputValue()
+    await ming.page.goto(invite)
+    await ming.page.locator('input[name="displayName"]').fill(MING.displayName)
+    await ming.page.locator('input[name="password"]').fill(MING.password)
+    await ming.page.getByRole('button', { name: '用密碼建立帳號' }).click()
+    await signedIn(ming.page)
+  })
+
+  await step('小安建立專案和兩個節點', async () => {
+    await ann.page.getByRole('button', { name: '回到工作區' }).click()
+    await signedIn(ann.page)
+    await ann.page.getByRole('button', { name: '新增專案' }).click()
+    const dialog = ann.page.getByRole('dialog', { name: '新增專案' })
+    await dialog.getByLabel('專案名稱').fill(PROJECT)
+    await dialog.getByRole('button', { name: '建立' }).click()
+    await ann.page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor()
+    projectUrl = ann.page.url()
+    projectId = projectUrl.split('/p/')[1]?.split('/')[0] ?? ''
+    assert(projectId.startsWith('prj_'), `project id from the address: ${projectUrl}`)
+    for (const title of ['行程', '私人筆記']) {
+      const got = JSON.parse((await call(ann.page, 'projects.get', { projectId })).body)
+      const r = await call(ann.page, 'tree.create_node', {
+        projectId,
+        basis: got.value.basis,
+        parentId: null,
+        kind: 'doc',
+        title,
+      })
+      assert(r.status === 200, `created ${title}: ${r.body}`)
+      if (title === '私人筆記') secretNodeId = JSON.parse(r.body).value.id
+    }
+    assert(secretNodeId.startsWith('nd_'), `node id: ${secretNodeId}`)
+    await ann.page.reload()
+    await ann.page.getByRole('link', { name: '私人筆記' }).first().waitFor()
+  })
+
+  await step('小安在「成員與分享」把小明加為「檢視」', async () => {
+    await openShare(ann.page)
+    const dialog = shareDialog(ann.page)
+    await dialog.getByRole('combobox', { name: '帳號名稱' }).fill('nobody')
+    await dialog.getByRole('button', { name: '加入' }).click()
+    await ann.page.getByText('找不到這個帳號名稱').first().waitFor()
+    await dismissToasts(ann.page)
+    await dialog.getByRole('combobox', { name: '帳號名稱' }).fill(MING.username)
+    await dialog.getByRole('combobox', { name: '角色' }).selectOption('view')
+    await dialog.getByRole('button', { name: '加入' }).click()
+    const row = dialog.getByRole('list', { name: '成員' }).getByRole('listitem').filter({ hasText: MING.displayName })
+    await row.waitFor()
+    assert(
+      (await row.getByRole('combobox', { name: `${MING.displayName}的角色` }).inputValue()) === 'view',
+      'listed as view',
+    )
+    await dismissToasts(ann.page)
+    const bad = await checkIconsOpaque(ann.page)
+    assert(bad.length === 0, bad.join('; '))
+    await shot(ann.page, 'share-dialog')
+  })
+
+  await step('小明看得到專案，但不能改', async () => {
+    await ming.page.reload()
+    await signedIn(ming.page)
+    await ming.page.getByRole('treeitem', { name: PROJECT }).first().click()
+    await ming.page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor()
+    await ming.page.getByText('你只能檢視').waitFor()
+    assert((await ming.page.getByRole('group', { name: '新增' }).count()) === 0, 'no add buttons for a viewer')
+    const got = JSON.parse((await call(ming.page, 'projects.get', { projectId })).body)
+    const r = await call(ming.page, 'tree.create_node', {
+      projectId,
+      basis: got.value.basis,
+      parentId: null,
+      kind: 'doc',
+      title: '偷改',
+    })
+    assert(r.status !== 200, `a viewer cannot create: ${r.status} ${r.body}`)
+    await openShare(ming.page)
+    const dialog = shareDialog(ming.page)
+    await dialog.getByText('ann · 擁有者').waitFor()
+    assert((await dialog.getByRole('combobox', { name: '帳號名稱' }).count()) === 0, 'only the owner adds people')
+    await shot(ming.page, 'ming-view-only')
+    await dialog.getByRole('button', { name: '關閉' }).click()
+  })
+
+  await step('小安把小明升為「使用」，小明可以新增文件', async () => {
+    const dialog = shareDialog(ann.page)
+    await dialog.getByRole('combobox', { name: `${MING.displayName}的角色` }).selectOption('use')
+    await ann.page.getByText(`${MING.displayName}現在是「使用」`).first().waitFor()
+    await dialog.getByRole('button', { name: '關閉' }).click()
+    await ming.page.reload()
+    await ming.page.getByText('你可以編輯').waitFor()
+    await ming.page.getByRole('group', { name: '新增' }).getByRole('button', { name: '文件' }).click()
+    const title = ming.page.locator('.page-title-input')
+    await title.waitFor()
+    await title.fill('小明的備忘')
+    await title.press('Enter')
+    await ming.page.getByRole('heading', { name: '小明的備忘', level: 1 }).waitFor()
+  })
+
+  await step('小安建立 Agent、授權專案、發只限這個專案的 token', async () => {
+    await accountMenu(ann.page, '帳號設定')
+    await ann.page.getByRole('button', { name: '管理 Agent' }).click()
+    await ann.page.getByRole('heading', { name: 'Agent', level: 1 }).waitFor()
+    await ann.page.getByLabel('名稱').fill(AGENT)
+    await ann.page.getByRole('button', { name: '建立', exact: true }).click()
+    const section = ann.page.locator('.agent-section').filter({ hasText: AGENT })
+    await section.getByRole('heading', { name: AGENT }).waitFor()
+    await section.getByRole('combobox', { name: `${AGENT}：專案` }).selectOption({ label: PROJECT })
+    await section.getByRole('combobox', { name: `${AGENT}：角色` }).selectOption('use')
+    await section.getByRole('button', { name: '授權' }).click()
+    await section
+      .getByRole('list', { name: `${AGENT}：能進的專案` })
+      .getByText(PROJECT)
+      .waitFor()
+    await section.getByLabel('token 名稱（選填）').fill('筆電上的 Claude')
+    await section.getByRole('radio', { name: '只限下面勾選的專案' }).check()
+    await section.getByRole('checkbox', { name: PROJECT }).check()
+    await section.getByLabel('到期').selectOption('30')
+    await section.getByRole('button', { name: '發 token' }).click()
+    const issued = section.getByRole('region', { name: `新的 token：${AGENT}` })
+    await issued.waitFor()
+    token = await issued.getByRole('textbox', { name: 'Token' }).inputValue()
+    mcpUrl = await issued.getByRole('textbox', { name: 'MCP 網址' }).inputValue()
+    assert(mcpUrl === `${BASE}/mcp`, `MCP address from the public URL: ${mcpUrl}`)
+    assert(token.length >= 32, 'a token')
+    const header = await issued.getByRole('textbox', { name: '標頭' }).inputValue()
+    assert(header === `Authorization: Bearer ${token}`, 'the header carries the token')
+    await issued.getByRole('button', { name: '複製設定' }).click()
+    await issued.getByRole('status').filter({ hasText: '已複製' }).first().waitFor()
+    const pasted = JSON.parse(await ann.page.evaluate(() => navigator.clipboard.readText()))
+    assert(pasted.mcpServers.aina.url === mcpUrl, 'copied config has the URL')
+    assert(pasted.mcpServers.aina.headers.Authorization === `Bearer ${token}`, 'copied config has the header')
+    await dismissToasts(ann.page)
+    const bad = await checkIconsOpaque(ann.page)
+    assert(bad.length === 0, bad.join('; '))
+    await issued.scrollIntoViewIfNeeded()
+    await shot(ann.page, 'agents-issued')
+  })
+
+  await step('MCP 客戶端用 token 列出工具、讀樹、帶理由新增節點', async () => {
+    mcp = await connect(mcpUrl, token)
+    const { tools } = await mcp.listTools()
+    const names = tools.map((t) => t.name).sort()
+    logMcp('listTools', names)
+    for (const need of ['get_project', 'create_node', 'list_projects', 'list_changes']) {
+      assert(names.includes(need), `tool ${need} listed`)
+    }
+    for (const forbidden of ['members.add', 'agents.issue_token', 'agents.set_grant', 'tree.set_agent_hidden']) {
+      assert(!names.includes(forbidden), `${forbidden} is not offered to agents`)
+    }
+    const listed = await tool(mcp, 'list_projects', {})
+    assert(JSON.stringify(listed.outcome).includes(PROJECT), 'the granted project is listed')
+    const read = await tool(mcp, 'get_project', { projectId })
+    assert(!read.isError, 'read the tree')
+    const titles = read.outcome.value.tree.map((n: { title: string }) => n.title)
+    assert(titles.includes('行程') && titles.includes('私人筆記'), `tree: ${titles}`)
+    const made = await tool(mcp, 'create_node', {
+      projectId,
+      basis: read.outcome.value.basis,
+      parentId: null,
+      kind: 'doc',
+      title: 'Agent 整理的清單',
+      reason: '把行程拆成待辦清單，方便出發前檢查',
+      model: 'claude-test',
+    })
+    assert(!made.isError, `created over MCP: ${JSON.stringify(made.outcome)}`)
+  })
+
+  await step('瀏覽器看得到新節點，修改紀錄寫著哪個 Agent（誰的）和理由', async () => {
+    await ann.page.goto(projectUrl)
+    await ann.page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor()
+    await ann.page.getByRole('link', { name: 'Agent 整理的清單' }).first().waitFor()
+    const change = ann.page.locator('.change').filter({ hasText: 'Agent 整理的清單' }).first()
+    await change.getByText(`${AGENT}（代表小安）`).first().waitFor()
+    await change.getByText('把行程拆成待辦清單，方便出發前檢查').waitFor()
+    await change.getByText(`${AGENT}（代表小安）自稱的理由`).waitFor()
+    await change.scrollIntoViewIfNeeded()
+    await shot(ann.page, 'changes-agent')
+  })
+
+  await step('小安把「私人筆記」設成不給 Agent 看，MCP 讀不到', async () => {
+    await ann.page.getByRole('link', { name: '私人筆記' }).first().click()
+    await ann.page.getByRole('heading', { name: '私人筆記', level: 1 }).waitFor()
+    await ann.page.getByText('Agent 看得到').waitFor()
+    await ann.page.getByRole('button', { name: '不給 Agent 看' }).click()
+    await ann.page.getByRole('button', { name: '讓 Agent 看得到' }).waitFor()
+    await ann.page.locator('.agent-chip[data-hidden]').waitFor()
+    assert(mcp, 'connected')
+    const read = await tool(mcp, 'get_project', { projectId })
+    const titles = read.outcome.value.tree.map((n: { title: string }) => n.title)
+    assert(!titles.includes('私人筆記'), `hidden node not in the agent's tree: ${titles}`)
+    const search = await tool(mcp, 'search', { query: '私人筆記' })
+    assert(!JSON.stringify(search.outcome).includes(secretNodeId), 'hidden node not in search')
+    const bad = await checkIconsOpaque(ann.page)
+    assert(bad.length === 0, bad.join('; '))
+    await dismissToasts(ann.page)
+    await shot(ann.page, 'node-hidden')
+    await ann.page.goto(projectUrl)
+    await openShare(ann.page)
+    await shareDialog(ann.page).getByRole('list', { name: '不給 Agent 看的節點' }).getByText('私人筆記').waitFor()
+    await shareDialog(ann.page).getByRole('list', { name: '進得來的 Agent' }).getByText(`${AGENT}（小安的）`).waitFor()
+    await shareDialog(ann.page).getByRole('button', { name: '關閉' }).click()
+  })
+
+  await step('Token 列表顯示最近使用和來源，撤銷後 MCP 下一個呼叫失敗', async () => {
+    await ann.page.goto(`${BASE}/agents`)
+    const section = ann.page.locator('.agent-section').filter({ hasText: AGENT })
+    const tokens = section.getByRole('list', { name: `${AGENT}：Token` })
+    const row = tokens.getByRole('listitem').filter({ hasText: '筆電上的 Claude' })
+    await row.getByText(/最近使用：.*MCP · .*aina-verify/).waitFor()
+    await row.getByText(`只限 「${PROJECT}」`).waitFor()
+    await shot(ann.page, 'agents-tokens', { fullPage: true })
+    await row.getByRole('button', { name: '撤銷 token「筆電上的 Claude」' }).click()
+    await ann.page.getByText('已撤銷 token，下一個請求就失效').first().waitFor()
+    await section.getByText('還沒有有效的 token。').waitFor()
+    assert(mcp, 'connected')
+    let refused = ''
+    try {
+      await mcp.listTools()
+    } catch (e) {
+      refused = (e as Error).message
+    }
+    logMcp('listTools after revoking', refused || 'no error')
+    assert(refused, 'a revoked token is refused')
+    let reconnect = ''
+    try {
+      await connect(mcpUrl, token)
+    } catch (e) {
+      reconnect = (e as Error).message
+    }
+    logMcp('connect again after revoking', reconnect || 'no error')
+    assert(reconnect, 'a revoked token cannot reconnect')
+  })
+
+  await step('小安移除小明，小明下一個動作就看不到專案', async () => {
+    await ann.page.goto(projectUrl)
+    await openShare(ann.page)
+    const dialog = shareDialog(ann.page)
+    await dialog.getByRole('button', { name: `移除${MING.displayName}` }).click()
+    await ann.page.getByText(`已把${MING.displayName}移出專案`).first().waitFor()
+    assert(
+      (await dialog.getByRole('list', { name: '成員' }).getByText(MING.displayName).count()) === 0,
+      '小明 is no longer listed',
+    )
+    await dialog.getByRole('button', { name: '關閉' }).click()
+    const r = await call(ming.page, 'projects.get', { projectId })
+    const ghost = await call(ming.page, 'projects.get', { projectId: 'prj_00000000000000000000000000' })
+    assert(r.status === 404 && r.status === ghost.status, `removed answers not found: ${r.status} ${r.body}`)
+    assert(r.body === ghost.body, `same bytes as a project that does not exist: ${r.body} / ${ghost.body}`)
+    await ming.page.reload()
+    await signedIn(ming.page)
+    await ming.page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor({ state: 'detached' })
+    assert(
+      (await ming.page.getByRole('navigation', { name: '側邊欄' }).getByText(PROJECT).count()) === 0,
+      'gone from the sidebar',
+    )
+    await shot(ming.page, 'ming-removed')
+  })
+
+  await step('手機深色：分享視窗和 Agent 頁', async () => {
+    const phone = await open(browser, { scheme: 'dark', mobile: true })
+    try {
+      await phone.page.context().addCookies(await ann.page.context().cookies())
+      await phone.page.goto(projectUrl)
+      await phone.page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor()
+      await openShare(phone.page)
+      await checkNoOverflow(phone.page, '.share-dialog')
+      let bad = await checkIconsOpaque(phone.page)
+      assert(bad.length === 0, bad.join('; '))
+      await shot(phone.page, 'share-mobile-dark')
+      await shareDialog(phone.page).getByRole('button', { name: '關閉' }).click()
+      await phone.page.goto(`${BASE}/agents`)
+      const section = phone.page.locator('.agent-section').filter({ hasText: AGENT })
+      await section.getByLabel('token 名稱（選填）').fill('手機')
+      await section.getByRole('button', { name: '發 token' }).click()
+      await section.getByRole('textbox', { name: 'Token' }).waitFor()
+      await checkNoOverflow(phone.page, '.account-body')
+      bad = await checkIconsOpaque(phone.page)
+      assert(bad.length === 0, bad.join('; '))
+      await dismissToasts(phone.page)
+      await section.getByRole('textbox', { name: 'MCP 網址' }).scrollIntoViewIfNeeded()
+      await shot(phone.page, 'agents-mobile-dark')
+    } finally {
+      await phone.close()
+    }
+  })
+
+  await ann.close()
+  await ming.close()
+  await browser.close()
+
+  const okCount = steps.filter((s) => s.ok).length
+  console.log(
+    `\nmembers: ${okCount}/${steps.length} steps, ${consoleErrors.length} console errors, ${expectedHttp} expected 401/404 responses`,
+  )
+  for (const s of steps) console.log(`  ${s.ok ? 'PASS' : 'FAIL'} ${s.step}${s.detail ? ` (${s.detail})` : ''}`)
+  for (const e of consoleErrors) console.log(`  CONSOLE ${e}`)
+  console.log(`  MCP log: ${MCP_LOG}`)
+  if (okCount !== steps.length || consoleErrors.length) failed = true
+
+  mkdirSync(ASSETS, { recursive: true })
+  for (const [from, to] of Object.entries(PUBLISH)) {
+    const src = join(OUT, `${from}.png`)
+    try {
+      statSync(src)
+    } catch {
+      console.log(`  ASSET missing ${from}.png`)
+      failed = true
+      continue
+    }
+    const dest = join(ASSETS, `${to}.png`)
+    copyFileSync(src, dest)
+    const kb = statSync(dest).size / 1024
+    if (kb > 200) {
+      console.log(`  ASSET ${to}.png is ${kb.toFixed(0)} KB, over the 200 KB limit`)
+      failed = true
+    }
+  }
+} finally {
+  server.proc.kill()
+  rmSync(dataDir, { recursive: true, force: true })
+}
+process.exit(failed ? 1 : 0)
