@@ -69,11 +69,12 @@ export function createHttpApp(deps: {
     ip: c.env?.requestIP?.(c.req.raw)?.address ?? null,
   })
 
-  /** Secure whenever the browser reached us over HTTPS, directly or through a proxy that says so. */
-  const isHttps = (request: Request) =>
-    new URL(request.url).protocol === 'https:' ||
-    request.headers.get('x-forwarded-proto') === 'https' ||
-    (deps.config.origins?.[0]?.startsWith('https://') ?? false)
+  /**
+   * Whether the browser that sent this request is on HTTPS. Cookies are only set on writes, which the
+   * Origin middleware has already matched, so the Origin names the scheme the browser really used,
+   * behind a proxy or not.
+   */
+  const isHttps = (request: Request) => request.headers.get('origin')?.startsWith('https://') ?? false
 
   /** App subdomains share the site, so SameSite does not stop them: cookie writes must name an allowed Origin. */
   const originAllowed = (request: Request) => {
