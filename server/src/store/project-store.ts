@@ -35,6 +35,18 @@ export type ProjectStore = {
 
 type Journal = { op_id: string; expected_sha256: string; event: string }
 
+/**
+ * snapshots/points.db. 64 KiB pages hold a 4 KiB chunk without overflow pages; incremental auto_vacuum
+ * returns swept space. The cache and its spill threshold are capped: with the defaults the first
+ * restore point of a 1 GiB project held about 450 MiB of dirty pages in its one transaction.
+ */
+export function openPointsDb(path: string): Db {
+  const points = openDb(path, 'readwrite', { pageSize: 65536, incrementalVacuum: true })
+  points.run('PRAGMA cache_size = -8192')
+  points.run('PRAGMA cache_spill = 128')
+  return points
+}
+
 /** Runs once each time a project's files are opened, after the journal is reconciled. Injected by app.ts. */
 export type OnOpen = (store: ProjectStore) => void
 
@@ -75,8 +87,7 @@ export function createProjectStores(deps: { paths: DataPaths; aina: AinaDb; migr
     let db = openDb(p.dataDb)
     deps.migrate(db, 'project', `${id}-data`)
     db.run('INSERT OR IGNORE INTO _aina_meta (id, project_id, clock, floor) VALUES (1, ?, 0, 0)', [id])
-    // 64 KiB pages hold a 4 KiB chunk without overflow pages; incremental auto_vacuum returns swept space.
-    const points = openDb(join(p.snapshots, 'points.db'), 'readwrite', { pageSize: 65536, incrementalVacuum: true })
+    const points = openPointsDb(join(p.snapshots, 'points.db'))
 
     const store = {
       id,
