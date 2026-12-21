@@ -354,10 +354,9 @@ export function createHttpApp(deps: {
       const issues = explainIssues(parsed.error.issues)
       return failure('invalid', issues[0]?.message ?? text.errors.invalid, 422)
     }
-    const r = await deps.auth.invitePasskeyOptions(token, parsed.data)
-    if (!r) return failure('passkey_unavailable', text.auth.passkeyUnavailable, 404)
-    if (!r.ok) return failure('taken', text.auth.usernameTaken, 409)
-    return c.json({ ok: true, options: r.options })
+    const options = await deps.auth.invitePasskeyOptions(token, parsed.data)
+    if (!options) return failure('passkey_unavailable', text.auth.passkeyUnavailable, 404)
+    return c.json({ ok: true, options })
   })
 
   app.post('/auth/invite/:token/passkey', async (c) => {

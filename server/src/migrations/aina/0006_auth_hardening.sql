@@ -51,3 +51,7 @@ CREATE TABLE security_events (
   seen_at TEXT
 );
 CREATE INDEX security_events_user ON security_events(user_id, id);
+
+-- 邀請回答過幾次「這個帳號名稱已經有人用了」。只在兌換時回答，回答滿 invitePolicy.takenAnswers 次邀請就作廢，
+-- 所以拿著一張邀請只能確認少數幾個名稱是否存在。
+ALTER TABLE invites ADD COLUMN taken_answers INTEGER NOT NULL DEFAULT 0;

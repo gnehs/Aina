@@ -120,18 +120,11 @@ export function createWebAuth(
     async invitePasskeyOptions(token: string, account: NewAccount) {
       const invite = openInvite(aina, token)
       if (!rp || !invite) return null
+      // Whether the name is taken is answered only on redemption, where acceptInvite counts it.
       const username = invite.username ?? account.username
-      if (aina.userByUsername(username)) return { ok: false, reason: 'taken' } as const
       const userId: UserId = newId.user()
       const payload = JSON.stringify({ inviteId: invite.id, ...account, username })
-      const options = await registrationOptions(
-        aina,
-        rp,
-        { userId, username, displayName: account.displayName },
-        'invite',
-        payload,
-      )
-      return { ok: true, options } as const
+      return registrationOptions(aina, rp, { userId, username, displayName: account.displayName }, 'invite', payload)
     },
 
     async acceptInviteWithPasskey(token: string, raw: unknown, client: Client) {

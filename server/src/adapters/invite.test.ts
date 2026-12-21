@@ -228,3 +228,24 @@ test('aina.db never holds an invite, a reset link or a passkey challenge in the 
     for (const f of files) expect(f.includes(s)).toBe(false)
   }
 })
+
+test('an invite answers whether a name is taken only when it is redeemed, and only a few times', async () => {
+  const w = createWorld()
+  const root = admin(w)
+  w.user('小安', { username: 'ann' })
+  const path = await invite(w, root)
+  const options = async (username: string) => {
+    const res = await browser(w).postJson(`${path}/passkey/options`, { username, displayName: '某人', timezone: 'UTC' })
+    const body = (await res.json()) as { options?: { user?: { name?: string } } }
+    return { status: res.status, ok: body.options?.user?.name === username }
+  }
+  expect(await options('ann')).toEqual(await options('nobody-yet'))
+
+  for (let i = 0; i < invitePolicy.takenAnswers; i++) {
+    expect((await accept(browser(w), path, { username: 'ann' })).status).toBe(422)
+  }
+  expect((await accept(browser(w), path, { username: 'free-name' })).status).toBe(404)
+  expect((await browser(w).open(path)).status).toBe(404)
+  expect(w.aina.aina.userByUsername('free-name')).toBeNull()
+  w.close()
+})
