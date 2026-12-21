@@ -32,6 +32,10 @@ export const text = {
     currentPasswordRequired: '要改密碼，請先輸入目前的密碼',
     passwordThrottled: (seconds: number) => `密碼錯太多次，請 ${seconds} 秒後再試`,
     lastLoginMethod: '這是你最後一種登入方式，移除後就登不進來了。請先新增另一種再移除',
+    passwordOffNeedsPasskeys:
+      '這個 Aina 的網址不能用 passkey（只有 HTTPS 或 localhost 可以），關掉密碼登入後沒有人登得進來。請先改用 HTTPS',
+    passwordOffWithoutPasskey: (names: readonly string[]) =>
+      `這些帳號還沒有 passkey，關掉密碼登入後會登不進來：${names.join('、')}。請他們先在帳號設定新增 passkey`,
     passkeysUnavailable: '這個網址不能用 passkey，需要 HTTPS 或 localhost',
     passkeyRegistrationFailed: 'passkey 註冊失敗，請再試一次',
     cannotDisableSelf: '不能停用自己的帳號',
@@ -163,6 +167,7 @@ export const text = {
     createWithPassword: '用密碼建立帳號',
     createWithPasskey: '用 passkey 建立帳號',
     or: '或',
+    noWayIn: '這個 Aina 關閉了密碼登入，而這個網址不能用 passkey。請用 HTTPS 或 localhost 的網址開啟這個連結',
     passkeyHttpNote: '目前用 HTTP 連線，瀏覽器不允許 passkey，只能設密碼。改用 HTTPS 或 localhost 連線就能用 passkey。',
     resetTitle: '重設登入方式',
     resetIntro: (name: string) => `替「${name}」設定新的登入方式。完成後，所有裝置上原本的登入都會失效。`,

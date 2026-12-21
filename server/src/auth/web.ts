@@ -112,7 +112,7 @@ export function createWebAuth(
     },
 
     async acceptInviteWithPassword(token: string, account: NewAccount, password: string, client: Client) {
-      if (!openInvite(aina, token)) return null
+      if (!passwordLoginEnabled(aina) || !openInvite(aina, token)) return null
       const hash = await argon2.hash(password)
       return acceptInvite(aina, token, account, { kind: 'password', hash }, client)
     },
@@ -152,7 +152,7 @@ export function createWebAuth(
     },
 
     async resetWithPassword(token: string, password: string, client: Client) {
-      if (!linkAccount(aina, token, 'reset')) return null
+      if (!passwordLoginEnabled(aina) || !linkAccount(aina, token, 'reset')) return null
       const hash = await argon2.hash(password)
       return completeReset(aina, token, { kind: 'password', hash }, client)
     },

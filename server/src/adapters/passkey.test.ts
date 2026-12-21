@@ -136,6 +136,11 @@ test('with password login off site-wide, a password does not count as a way in',
     credential: await key.create(await w.ok<Options>(ann.session, 'account.passkey_options', {})),
   })
   await w.ok(ann.session, 'account.set_password', { newPassword: '一二三四五六七八九十' })
+  await w.ok(root.session, 'account.add_passkey', {
+    credential: await createAuthenticator(origin).create(
+      await w.ok<Options>(root.session, 'account.passkey_options', {}),
+    ),
+  })
   await w.ok(root.session, 'admin.update_settings', { passwordLogin: false })
   expect(await w.invoke(ann.session, 'account.remove_passkey', { passkeyId: added.passkeys[0]?.id })).toMatchObject({
     ok: false,

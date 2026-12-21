@@ -310,11 +310,11 @@ export function createHttpApp(deps: {
     return secret ? startSession(c, secret) : linkInvalid()
   })
 
-  const passkeyOn = () => deps.auth.methods().passkey
+  const ways = () => deps.auth.methods()
 
   app.get('/auth/invite/:token', (c) => {
     const invite = deps.auth.invite(c.req.param('token'))
-    return invite ? html(invitePage(c.req.path, invite, passkeyOn()), 200) : linkInvalid()
+    return invite ? html(invitePage(c.req.path, invite, ways()), 200) : linkInvalid()
   })
 
   app.post('/auth/invite/:token', async (c) => {
@@ -322,9 +322,13 @@ export function createHttpApp(deps: {
     const invite = deps.auth.invite(token)
     if (!invite) return linkInvalid()
     const form = await c.req.parseBody()
+    if (!ways().password) {
+      const page = invitePage(c.req.path, invite, ways(), formValues(form), [], text.auth.passwordLoginDisabled)
+      return html(page, 403)
+    }
     const parsed = accountForm.safeParse({ ...form, ...(invite.username ? { username: invite.username } : {}) })
     if (!parsed.success) {
-      const page = invitePage(c.req.path, invite, passkeyOn(), formValues(form), explainIssues(parsed.error.issues))
+      const page = invitePage(c.req.path, invite, ways(), formValues(form), explainIssues(parsed.error.issues))
       return html(page, 422)
     }
     const { password, ...account } = parsed.data
@@ -332,7 +336,7 @@ export function createHttpApp(deps: {
     if (!r) return linkInvalid()
     if (!r.ok) {
       const issues = [{ path: 'username', message: text.auth.usernameTaken }]
-      return html(invitePage(c.req.path, invite, passkeyOn(), formValues(form), issues), 422)
+      return html(invitePage(c.req.path, invite, ways(), formValues(form), issues), 422)
     }
     return startSession(c, r.secret)
   })
@@ -365,16 +369,17 @@ export function createHttpApp(deps: {
 
   app.get('/auth/reset/:token', (c) => {
     const account = deps.auth.resetAccount(c.req.param('token'))
-    return account ? html(resetPage(c.req.path, account, passkeyOn()), 200) : linkInvalid()
+    return account ? html(resetPage(c.req.path, account, ways()), 200) : linkInvalid()
   })
 
   app.post('/auth/reset/:token', async (c) => {
     const token = c.req.param('token')
     const account = deps.auth.resetAccount(token)
     if (!account) return linkInvalid()
+    if (!ways().password) return html(resetPage(c.req.path, account, ways(), [], text.auth.passwordLoginDisabled), 403)
     const parsed = passwordForm.safeParse(await c.req.parseBody())
     if (!parsed.success) {
-      return html(resetPage(c.req.path, account, passkeyOn(), explainIssues(parsed.error.issues)), 422)
+      return html(resetPage(c.req.path, account, ways(), explainIssues(parsed.error.issues)), 422)
     }
     const secret = await deps.auth.resetWithPassword(token, parsed.data.password, clientOf(c))
     return secret ? startSession(c, secret) : linkInvalid()
