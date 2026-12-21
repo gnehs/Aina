@@ -2,7 +2,7 @@
 
 > **這不是目前的開發範圍。** 現在要做的在 `AINA-第一版.md`，兩份不同時以第一版為準。
 
-> **有修訂。** `docs/decisions/` 裡的決定優先於這份文件。`01-design-gaps.md` 改了第 3、10、11、13 節的目錄配置、runner 對外連線、密鑰、備份和 app 身分。
+> **有修訂。** `docs/decisions/` 裡的決定優先於這份文件。`01-design-gaps.md` 改了第 3、10、11、13 節的目錄配置、runner 對外連線、密鑰、備份和 app 身分。`03-design-corrections.md` 改了版本檢查的單位、叫醒 Agent 的做法，並取消第 4 節的文件解析與 OCR。
 
 > **Aina Is Not an Agent**
 > 版本：2026-12-21 第 14 版　讀者：負責實作的 Claude Code
