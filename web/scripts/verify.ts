@@ -39,7 +39,6 @@ const PUBLISH: Record<string, string> = {
   'desktop-light/09-rename-ime': 'web-shell-rename-ime',
   'desktop-light/13-time-machine': 'web-shell-time-machine',
   'desktop-dark/14-rewind-confirm': 'web-shell-rewind-confirm-dark',
-  'desktop-light/16-group-undo': 'web-shell-group-undo',
   'desktop-light/17-palette': 'web-shell-command-palette',
   'desktop-dark/18-node': 'web-shell-node-dark',
   'desktop-light/19-devices': 'web-shell-devices',
