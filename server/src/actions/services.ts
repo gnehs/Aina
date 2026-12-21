@@ -549,7 +549,8 @@ export function createServices(deps: ServiceDeps) {
   }
 
   const search = {
-    query: (session: Session, query: string, limit: number) => searchProjects(gate.readable(session), query, limit),
+    query: (session: Session, query: string, limit: number) =>
+      searchProjects(gate.readable(session), query, limit, tables),
   }
 
   const history = {
