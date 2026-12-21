@@ -222,6 +222,7 @@ export function createServices(deps: ServiceDeps) {
         lifecycle: actor.kind === 'agent' ? 'draft' : 'active',
         icon: null,
         createdByAgent: actor.kind === 'agent' ? actor.agentId : null,
+        memberAgents: false,
       }
       aina.createProject(
         { ...facts, createdReason: actor.kind === 'agent' ? meta.reason : null },

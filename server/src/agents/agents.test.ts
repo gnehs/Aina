@@ -100,6 +100,7 @@ test('an agent never holds more than its person: the grant is capped when given 
   const ming = w.user('小明', { username: 'ming' })
   const shared = await w.createProject(ann, '共用')
   await w.ok(ann.session, 'members.add', { projectId: shared, username: 'ming', role: 'use' })
+  await w.ok(ann.session, 'members.set_member_agents', { projectId: shared, allowed: true })
   const { id: mingsAgent } = await w.ok<{ id: string }>(ming.session, 'agents.create', {
     name: '小明的助手',
     canCreateProjects: false,

@@ -8,7 +8,7 @@ const owner = 'usr_OWNER' as UserId
 const member = 'usr_MEMBER' as UserId
 const here = 'prj_HERE' as ProjectId
 const elsewhere = 'prj_ELSEWHERE' as ProjectId
-const project = (flavor: ProjectFlavor = 'normal'): ProjectFacts => ({
+const project = (flavor: ProjectFlavor = 'normal', memberAgents = false): ProjectFacts => ({
   id: here,
   name: 'p',
   owner,
@@ -16,6 +16,7 @@ const project = (flavor: ProjectFlavor = 'normal'): ProjectFacts => ({
   lifecycle: 'active',
   icon: null,
   createdByAgent: null,
+  memberAgents,
 })
 
 const human = (userId: UserId): Actor => ({ kind: 'human', userId, loginId: 'lgn_test' as LoginId })
@@ -56,8 +57,21 @@ describe('decide: named cases', () => {
     ['disabled owner', input(human(owner), { principalActive: false }), 'deny'],
     ['owner agent, develop grant', input(agent(owner), { actorGrant: 'develop' }), 'develop'],
     ['owner agent, no grant of its own', input(agent(owner)), 'deny'],
-    ['agent capped by its person', input(agent(member), { actorGrant: 'develop', principalGrant: 'view' }), 'view'],
-    ['agent whose person lost access', input(agent(member), { actorGrant: 'use', principalGrant: null }), 'deny'],
+    [
+      'member agent capped by its person',
+      input(agent(member), { project: project('normal', true), actorGrant: 'develop', principalGrant: 'view' }),
+      'view',
+    ],
+    [
+      'member agent while members may not bring agents',
+      input(agent(member), { actorGrant: 'develop', principalGrant: 'develop' }),
+      'deny',
+    ],
+    [
+      'agent whose person lost access',
+      input(agent(member), { project: project('normal', true), actorGrant: 'use', principalGrant: null }),
+      'deny',
+    ],
     ['agent token scoped to another project', input(agent(owner, [elsewhere]), { actorGrant: 'use' }), 'deny'],
     ['agent token scoped to this project', input(agent(owner, [here]), { actorGrant: 'use' }), 'use'],
     ['automation capped by ceiling', input(automation(owner, here, 'use')), 'use'],
@@ -93,10 +107,11 @@ describe('decide: properties over every combination', () => {
   for (const principal of [owner, member])
     for (const actor of actors(principal))
       for (const flavor of ['normal', 'notes'] as const)
-        for (const principalGrant of grants)
-          for (const actorGrant of grants)
-            for (const principalActive of [true, false])
-              all.push({ actor, project: project(flavor), principalGrant, actorGrant, principalActive })
+        for (const memberAgents of [false, true])
+          for (const principalGrant of grants)
+            for (const actorGrant of grants)
+              for (const principalActive of [true, false])
+                all.push({ actor, project: project(flavor, memberAgents), principalGrant, actorGrant, principalActive })
 
   const principalRole = (i: DecideInput): Role | null => {
     const p =
@@ -138,6 +153,13 @@ describe('decide: properties over every combination', () => {
       if (i.actor.kind !== 'agent' || !decide(i).allow) return false
       return i.actorGrant === null || (i.actor.tokenProjects !== 'all' && !i.actor.tokenProjects.has(here))
     })
+    expect(bad).toEqual([])
+  })
+
+  test("a member's agent gets in only while the project lets members bring agents", () => {
+    const bad = all.filter(
+      (i) => i.actor.kind === 'agent' && principalRole(i) !== 'owner' && !i.project.memberAgents && decide(i).allow,
+    )
     expect(bad).toEqual([])
   })
 

@@ -180,7 +180,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 
 61. 成員和 Agent 的管理集中在 `actions/sharing.ts` 的 `createSharing()`，動作只是薄薄一層。它們讀寫 aina.db，沒有專案交易，所以不經過 committer；改動和事件用 `aina.withEvent()` 在同一個交易裡寫進 `event_outbox`，再 `drainEvents()` 搬到專案的 log.db。權限的檢查仍然是 `Gate.open`：管理動作要 `manage` 加 `owner`，讀成員名單用平台讀取。
 62. 加成員只用完全相同的帳號名稱，不存在和停用都回同一個 `not_allowed`（`text.rules.noSuchUsername`）。這擋不住有人用它查某個名稱有沒有帳號：加成功就是有。規格要「分享給已經有帳號的人時，直接選名字」，同一個站的人互相知道帳號名稱本來就是設計的一部分，所以不假裝擋得住，只讓它查得慢、查了會被看見：同一個人十分鐘內試錯 10 個名稱後，所有加成員（包括會成功的）都先退回，直到時間過去（記憶體裡，和登入的節流一樣重開就忘）；查到的人會被加進專案，下次打開 Aina 會看到「誰把你加進哪個專案、什麼角色」（`members.notices`，`grants.seen_at` 記看過沒），按「知道了」才消失，也可以自己離開。輸入框的建議只來自 `members.candidates`：和你共用過專案的人。規格寫的「邀請連結」由管理員的邀請（決定 05）負責，分享視窗只加已經有帳號的人。
-63. 移除、降級成員時刪掉 grant，不另外處理 Agent：`decide()` 本來就用主人的角色當 Agent 的上限，所以下一個請求 Agent 也跟著降。擁有者用 `members.remove_agent` 把別人的 Agent 移出。管理員沒有特權：成員和 Agent 動作都只看呼叫者自己在專案的角色，`agents.list` 只列自己的 Agent。
+63. 移除、降級成員時刪掉 grant，不另外處理 Agent：`decide()` 本來就用主人的角色當 Agent 的上限，所以下一個請求 Agent 也跟著降。擁有者用 `members.remove_agent` 把別人的 Agent 移出（之後的規則見第 72 條）。管理員沒有特權：成員和 Agent 動作都只看呼叫者自己在專案的角色，`agents.list` 只列自己的 Agent。
 64. 一個 Agent 可以有多把 token，每把有名稱、到期、限定專案。規格寫「每個 Agent 一把 token」；多把是為了讓同一個 Agent 在兩台電腦上各用一把，撤銷其中一把不影響另一把。明文只在 `agents.issue_token` 的回應出現一次，`agents.test.ts` 掃整個資料夾的每個檔確認找不到它。
 65. Token 最近使用的來源需要用戶端 IP，但 Hono 拿不到 Bun 的 socket。`main.ts` 在 `fetch` 裡呼叫 `aina.rememberClientIp(request, ip)`，`app.ts` 用和登入相同的 `clientAddress()`（第 70 條）換成用戶端位址，再用 `WeakMap` 以 request 為鍵記住，驗證 token 時讀出。來源不變時十分鐘內只寫一次 `tokens.last_used_*`，避免每個請求都寫 aina.db。
 66. Agent 建立的專案（規格 §3）：要 `can_create_projects`；草稿最多 5 個（第 25 條）；名稱和看得到的專案的雙字重疊達一半時回 `not_allowed` 列出相似專案，Agent 確認後帶 `ignoreSimilar: true` 再建。建立的理由存在 `projects.created_reason`，草稿頁面顯示並標明是 Agent 自稱。擁有者自己改內容、加成員或按「保留」時轉成使用中；30 天自動退休沒做。
@@ -189,6 +189,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 69. 修改紀錄的 `detail` 有型別：`core/change.ts` 的 `ChangeDetail`，每種用 `change` 區分，`detailAudience` 逐種寫誰讀得到。`everyone` 是建立、狀態、改名、圖示、倒回；`people` 是成員和 Agent 的進出、角色、移交。Agent 和自動化讀 `history.list_changes` 時，`people` 的事件整筆不出現，連做這件事的人也不出現，因為 Agent 本來就不能列出專案裡有誰。表的型別是 `{ [K in ChangeDetail['change']]: … }`，新增一種沒寫進去就編譯不過。舊的事件沒有 `change`，`readDetail` 依形狀認出建立、狀態和倒回，認不出的只給人看。內容修改的 `actor` 照舊給 Agent 看：那是這筆內容是誰改的，和成員名單不同。
 70. 規格的「檢視：看不到歷史」以前沒守住：`history.list_changes`、`timemachine.list_restore_points`、`timemachine.tree_at` 要的是「檢視」。現在三個都要「使用」，網頁對檢視的人不顯示最近修改、還原點和時光機（`domain.ts` 的 `canSeeHistory`）。
 71. Agent 刪除看得到的父節點時，底下隱藏的子樹一起進垃圾桶（審查第 4 項）。拒絕會讓 Agent 知道底下有東西，所以照做。數字由 committer 在寫入時算，不在 `tree.delete_node` 裡算：Agent 的 `tx` 看不到隱藏節點，committer 才看得到整棵樹，而且之後任何把節點丟進垃圾桶的寫入都會經過它。結果記在那筆修改的 `detail`（`hidden_along`，只給人看）。
+72. 規格寫「只有專案擁有者能分享」，Agent 是分享的對象，所以預設只有擁有者的 Agent 進得來（審查第 1 項）。專案多一個擁有者的設定 `projects.member_agents`（預設關）：打開時成員可以從 Agent 頁帶自己的 Agent，角色不超過自己。這條規則寫在 `core/access.ts` 的 `agentRole()`，`decide()`、`members.list`、`agents.list` 都用它，所以關掉設定不刪授權、下一個請求就進不來，再打開就回來。擁有者移出成員的 Agent 時記進 `agent_blocks`，主人自己加不回來，要擁有者用 `members.unblock_agent` 解除。移交和這條合在一起：原擁有者變成「開發」的成員，他的 Agent 就照成員的規則，新擁有者沒打開設定時立刻進不來，打開後回來，上限是原擁有者現在的「開發」。以前「移交後原擁有者的 Agent 降為開發」只是這條規則在設定打開時的樣子。升級時，已經有成員帶 Agent 進來的專案把設定打開，讓那些 Agent 留著，分享視窗用「成員帶進來的」標出來；這個功能剛併入，沒有真的資料要保護，擁有者看到後可以關掉。migration 是 `aina/0007_sharing_controls.sql`，第 62 條的 `grants.seen_at` 也在裡面。
 
 **登入審查後的修正**
 

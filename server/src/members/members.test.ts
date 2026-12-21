@@ -72,6 +72,7 @@ test('members see the member list; only the owner changes it', async () => {
 test('removing a person ends their access and their agents’ on the very next request', async () => {
   const { w, ann, ming, project } = await sharedWorld()
   await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'use' })
+  await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: true })
   const agent = w.agentSession(w.agent(ming, 'Rakazo', { grants: [{ project, role: 'use' }] }))
   expect(await w.ok(agent, 'projects.get', { projectId: project })).toMatchObject({ project: { role: 'use' } })
   const seen = await w.ok<Listing>(ann.session, 'members.list', { projectId: project })
@@ -97,6 +98,7 @@ test('removing a person ends their access and their agents’ on the very next r
 test('demoting a person demotes their agents on the next request, whatever the agent’s grant says', async () => {
   const { w, ann, ming, project } = await sharedWorld()
   await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'develop' })
+  await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: true })
   const agent = w.agentSession(w.agent(ming, 'Rakazo', { grants: [{ project, role: 'develop' }] }))
   expect(await w.ok(agent, 'projects.get', { projectId: project })).toMatchObject({ project: { role: 'develop' } })
   await w.ok(ann.session, 'members.set_role', { projectId: project, userId: ming.id, role: 'view' })

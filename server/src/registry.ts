@@ -47,8 +47,10 @@ import {
   memberNotices,
   removeMember,
   removeProjectAgent,
+  setMemberAgents,
   setMemberRole,
   transferProject,
+  unblockAgent,
 } from './members/actions'
 import {
   activateProject,
@@ -129,6 +131,8 @@ export const actions: readonly ActionDef[] = [
   leaveProject,
   transferProject,
   removeProjectAgent,
+  setMemberAgents,
+  unblockAgent,
   memberNotices,
   dismissMemberNotice,
   memberCandidates,
@@ -215,6 +219,8 @@ export const contracted = {
   'members.transfer': transferProject,
   'members.remove_agent': removeProjectAgent,
   'members.candidates': memberCandidates,
+  'members.set_member_agents': setMemberAgents,
+  'members.unblock_agent': unblockAgent,
   'members.notices': memberNotices,
   'members.dismiss_notice': dismissMemberNotice,
   'agents.list': listAgents,

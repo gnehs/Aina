@@ -50,6 +50,10 @@ export const text = {
     ownerCannotLeave: '擁有者不能離開專案。請先把擁有權移交給其他成員',
     projectSettingsOwnerOnly: '只有擁有者能改專案的名稱和圖示。Agent 只能改它自己建立、還是草稿的專案',
     agentAboveOwner: 'Agent 的權限不能超過你自己在這個專案的權限',
+    memberAgentsOff: (owner: string) =>
+      `這個專案的擁有者${owner}還沒開放成員帶自己的 Agent 進來。請${owner}在「成員與分享」打開「成員可以帶自己的 Agent 進來」`,
+    agentRemovedByOwner: (owner: string) =>
+      `${owner}把這個 Agent 移出了這個專案，你不能自己加回來。要請${owner}在「成員與分享」解除`,
     draftLimit: (limit: number) =>
       `這個 Agent 已經有 ${limit} 個草稿專案，到上限了。請主人先留下或退休其中一些，或改用現有的專案`,
     similarProjects: (list: string) =>
@@ -126,6 +130,8 @@ export const text = {
     transferProject: '把專案的擁有權移交給一位成員，你自己改成開發者。',
     removeProjectAgent: '把一個 Agent 移出專案。',
     memberCandidates: '列出和你共用過專案的人，加成員時可以直接選。',
+    setMemberAgents: '擁有者決定成員能不能帶自己的 Agent 進專案。關掉時，成員帶進來的 Agent 下一個請求就進不來。',
+    unblockAgent: '讓被擁有者移出的成員 Agent 可以再由它的主人加回來。',
     memberNotices: '列出別人把你加進、你還沒看過的專案：哪個專案、誰加的、什麼權限。',
     dismissMemberNotice: '把「你被加進這個專案」的提醒標成看過了。',
     listAgents: '列出我的 Agent、它們能進的專案和還有效的 token。',

@@ -1,5 +1,5 @@
 import type { WriteMeta } from '../changes/committer'
-import { type AtLeast, atLeast, type GrantRole, meet, type ProjectFacts, type Role } from '../core/access'
+import { type AtLeast, agentRole, atLeast, type GrantRole, type ProjectFacts, type Role } from '../core/access'
 import { assertSession, type Session } from '../core/actor'
 import type { ChangeDetail } from '../core/change'
 import { fail } from '../core/errors'
@@ -33,9 +33,6 @@ export type SharingDeps = {
  * In memory, like the login throttle.
  */
 const lookupMisses = { limit: 10, windowMs: 10 * 60_000 }
-
-/** Agents never rise above develop, whatever the grant says (core/access.ts). */
-const agentCeiling: GrantRole = 'develop'
 
 /**
  * Who may work in a project and how (spec §11): its members, the agents people let in, and the agents
@@ -80,11 +77,10 @@ export function createSharing(deps: SharingDeps) {
   const roleOf = (project: ProjectFacts, user: UserId): Role | null =>
     project.owner === user ? 'owner' : aina.grant({ user }, project.id)
 
-  /** What an agent can actually do: its grant, bounded by its person and by the agent ceiling. */
-  const agentRole = (project: ProjectFacts, agent: AgentFacts, grant: GrantRole): Role | null => {
+  /** The role of the agent's person here, or null when the person is disabled or not in the project. */
+  const personRole = (project: ProjectFacts, agent: AgentFacts): Role | null => {
     const owner = aina.user(agent.owner)
-    const principal = owner && !owner.disabled ? roleOf(project, agent.owner) : null
-    return principal === null ? null : meet(meet(grant, principal), agentCeiling)
+    return owner && !owner.disabled ? roleOf(project, agent.owner) : null
   }
 
   const notShareable = (project: ProjectFacts) => {
@@ -108,12 +104,26 @@ export function createSharing(deps: SharingDeps) {
           role,
           disabled: user.disabled,
         })),
+        memberAgents: project.memberAgents,
+        /** Agents whose person is still here. effectiveRole is null while members may not bring agents. */
         agents: aina.agentGrants(project.id).flatMap(({ agent, role }) => {
-          const effective = agentRole(project, agent, role)
-          return effective === null
-            ? []
-            : [{ agentId: agent.id, name: agent.name, owner: person(agent.owner), role, effectiveRole: effective }]
+          const principal = personRole(project, agent)
+          if (principal === null) return []
+          return [
+            {
+              agentId: agent.id,
+              name: agent.name,
+              owner: person(agent.owner),
+              role,
+              effectiveRole: agentRole(project, principal, role),
+              byMember: agent.owner !== project.owner,
+            },
+          ]
         }),
+        /** Members' agents the owner took out; only the owner lets them back. */
+        removedAgents: aina
+          .blockedAgents(project.id)
+          .map((agent) => ({ agentId: agent.id, name: agent.name, owner: person(agent.owner) })),
         you: { userId: viewer.userId, role: h.role },
       }
     },
@@ -176,13 +186,40 @@ export function createSharing(deps: SharingDeps) {
       return {}
     },
 
-    /** Takes one agent out of the project, whoever it belongs to. Its person stays. */
+    /**
+     * Takes one agent out of the project, whoever it belongs to. Its person stays. A member's agent
+     * stays out: its person cannot add it back until the owner lets it (unblockAgent).
+     */
     removeAgent(h: Handle<'manage', 'owner'>, meta: WriteMeta, agentId: AgentId) {
       const agent = aina.agent(agentId)
       if (!agent || aina.grant({ agent: agentId }, h.project.id) === null) return fail.notFound()
-      logged(h.project.id, meta, { change: 'agent_removed', agentId, name: agent.name }, () =>
-        aina.deleteGrant({ agent: agentId }, h.project.id),
+      logged(h.project.id, meta, { change: 'agent_removed', agentId, name: agent.name }, () => {
+        aina.deleteGrant({ agent: agentId }, h.project.id)
+        if (agent.owner !== h.project.owner) aina.blockAgent(agentId, h.project.id, meta.actorKey)
+      })
+      return members.list(h)
+    },
+
+    unblockAgent(h: Handle<'manage', 'owner'>, meta: WriteMeta, agentId: AgentId) {
+      const agent = aina.agent(agentId)
+      if (!agent || !aina.isAgentBlocked(agentId, h.project.id)) return fail.notFound()
+      logged(h.project.id, meta, { change: 'agent_unblocked', agentId, name: agent.name }, () =>
+        aina.unblockAgent(agentId, h.project.id),
       )
+      return members.list(h)
+    },
+
+    /**
+     * Whether members may bring their own agents in. Turning it off shuts their agents out on the next
+     * request (core/access.ts agentRole); their grants stay, so turning it on again lets them back.
+     */
+    setMemberAgents(h: Handle<'manage', 'owner'>, meta: WriteMeta, allowed: boolean) {
+      notShareable(h.project)
+      if (h.project.memberAgents !== allowed) {
+        logged(h.project.id, meta, { change: 'member_agents', allowed }, () =>
+          aina.setMemberAgents(h.project.id, allowed),
+        )
+      }
       return members.list(h)
     },
 
@@ -295,7 +332,7 @@ export function createSharing(deps: SharingDeps) {
                 projectId: g.project,
                 projectName: h.project.name,
                 role: g.role,
-                effectiveRole: meet(meet(g.role, h.role), agentCeiling),
+                effectiveRole: agentRole(h.project, h.role, g.role),
               },
             ]
           }),
@@ -325,6 +362,7 @@ export function createSharing(deps: SharingDeps) {
     /**
      * Lets the agent into one of the caller's projects, or (role null) takes it out. The role may not
      * exceed the caller's own; and whatever is stored, decide() bounds it by the caller's role of the day.
+     * A member may bring an agent only while the owner allows it, and never one the owner took out.
      */
     setGrant(
       session: Session,
@@ -341,11 +379,17 @@ export function createSharing(deps: SharingDeps) {
         }
         return {}
       }
+      if (h.role !== 'owner') {
+        const owner = person(h.project.owner).displayName
+        if (aina.isAgentBlocked(agent.id, h.project.id)) fail.notAllowed(text.rules.agentRemovedByOwner(owner))
+        if (!h.project.memberAgents) fail.notAllowed(text.rules.memberAgentsOff(owner))
+      }
       if (!atLeast(h.role, input.role)) fail.notAllowed(text.rules.agentAboveOwner)
       const role = input.role
-      logged(h.project.id, meta, { change: 'agent_set', agentId: agent.id, name: agent.name, role }, () =>
-        aina.setGrant({ agent: agent.id }, h.project.id, role, meta.actorKey),
-      )
+      logged(h.project.id, meta, { change: 'agent_set', agentId: agent.id, name: agent.name, role }, () => {
+        aina.unblockAgent(agent.id, h.project.id)
+        aina.setGrant({ agent: agent.id }, h.project.id, role, meta.actorKey)
+      })
       return {}
     },
 

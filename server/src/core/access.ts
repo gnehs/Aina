@@ -52,6 +52,20 @@ export type ProjectFacts = {
   readonly icon: string | null
   /** The agent that created this project as a draft, or null when a person created it. */
   readonly createdByAgent: AgentId | null
+  /** Whether members may bring their own agents in. Off: only the owner's agents get in. */
+  readonly memberAgents: boolean
+}
+
+/**
+ * What an agent can do in a project: its grant, bounded by its person's role there and by the
+ * non-human ceiling. A member's agent gets in only while the owner lets members bring agents, so
+ * turning that off, or a transfer that makes the agent's person a member, shuts it out on the next
+ * request without touching its grant.
+ */
+export function agentRole(project: ProjectFacts, principalRole: Role, grant: GrantRole | null): Role | null {
+  if (grant === null) return null
+  if (principalRole !== 'owner' && !project.memberAgents) return null
+  return meet(meet(grant, principalRole), nonHumanCeiling)
 }
 
 /** What a session may see inside one project. Computed once per handle, applied by every read. */
@@ -94,7 +108,7 @@ export function decide(input: DecideInput): Decision {
       break
     case 'agent':
       if (actor.tokenProjects !== 'all' && !actor.tokenProjects.has(project.id)) return deny
-      role = input.actorGrant === null ? null : meet(meet(input.actorGrant, principalRole), ceilingOf(actor))
+      role = agentRole(project, principalRole, input.actorGrant)
       break
     case 'automation':
       if (actor.project !== project.id) return deny

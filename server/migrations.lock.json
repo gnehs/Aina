@@ -5,7 +5,7 @@
   "migrations/aina/0004_credentials.sql": "31f5c473c77a0aa63df7e1284943a1678ddb6d795c2fea4da3511322335d8613",
   "migrations/aina/0005_members_agents.sql": "c18d4f965c12461f10e19a3928caf124ad6c1780850124cd1ce4a3b0d61a3cf7",
   "migrations/aina/0006_auth_hardening.sql": "93cb5fe8646e4de6347370811372601ac8c6ead53a8f5b8a57b922ae78970e6b",
-  "migrations/aina/0007_sharing_controls.sql": "b731495b09563e56a809bbbba565941e69ce99510630f6d29be8bda87e756d60",
+  "migrations/aina/0007_sharing_controls.sql": "b3fdb421928ef0cb6cbb7528fcd30a9f5d3cbe1d88083f1e9787ece29d863e47",
   "migrations/log/0001_init.sql": "1559f55ed037fd9daafe3ee45d63442ca7843d6bfbb8414c8d53e8d85db166b5",
   "migrations/project/0001_init.sql": "ba036a5c64c3b62365393fb92b182f68e54f6cf7e2eb0a7974b2ade84ffb6ad3",
   "migrations/project/0002_tombstones.sql": "7157216f023384b5406e1e65d8c12e877c7bbea1a52a32dc4039c070c51d3fa4"
