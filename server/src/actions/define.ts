@@ -2,7 +2,7 @@ import type { WriteMeta, WriteTx } from '../changes/committer'
 import type { ProjectFacts, Role } from '../core/access'
 import type { Actor, Session } from '../core/actor'
 import type { ProjectId, Rev } from '../core/ids'
-import type { z } from '../core/schema'
+import type { BasisSchema, z } from '../core/schema'
 import type { Handle, Mode } from '../gate/gate'
 import type { ReadView } from '../gate/view'
 import type { AccountServices, ProjectServices } from './services'
@@ -19,6 +19,8 @@ export type { Handle, Mode, ReadView, WriteMeta, WriteTx }
  *   scope 'account'    run(ctx, input)        not bound to one project: create, list, search
  */
 type ObjectSchema = z.ZodObject
+/** A write's input schema must declare `basis: BasisSchema`; the committer checks every write against it. */
+type WriteSchema = ObjectSchema & { readonly shape: { readonly basis: typeof BasisSchema } }
 
 type Common<S extends ObjectSchema> = {
   readonly name: string
@@ -33,7 +35,7 @@ type Common<S extends ObjectSchema> = {
 }
 
 type ProjectInput = { readonly projectId: ProjectId }
-type WriteInput = ProjectInput & { readonly basis?: Rev | undefined }
+type WriteInput = ProjectInput & { readonly basis: Rev }
 
 /** What a read action knows about the project besides its content. */
 export type ReadContext = { readonly project: ProjectFacts; readonly role: Role }
@@ -45,7 +47,7 @@ export type ReadAction<S extends ObjectSchema = ObjectSchema, O = unknown> = Com
   run(view: ReadView, input: z.output<S> & ProjectInput, ctx: ReadContext): O
 }
 
-export type WriteAction<S extends ObjectSchema = ObjectSchema, O = unknown> = Common<S> & {
+export type WriteAction<S extends WriteSchema = WriteSchema, O = unknown> = Common<S> & {
   readonly scope: 'project'
   readonly effect: 'write'
   readonly role: Role
@@ -91,12 +93,12 @@ export type AccountAction<S extends ObjectSchema = ObjectSchema, O = unknown> = 
 
 export type ActionDef =
   | ReadAction<ObjectSchema, unknown>
-  | WriteAction<ObjectSchema, unknown>
+  | WriteAction<WriteSchema, unknown>
   | PlatformAction<ObjectSchema, unknown, Mode, Role>
   | AccountAction<ObjectSchema, unknown>
 
 export function defineAction<S extends ObjectSchema, O>(def: ReadAction<S, O>): ReadAction<S, O>
-export function defineAction<S extends ObjectSchema, O>(def: WriteAction<S, O>): WriteAction<S, O>
+export function defineAction<S extends WriteSchema, O>(def: WriteAction<S, O>): WriteAction<S, O>
 export function defineAction<S extends ObjectSchema, O, M extends Mode, R extends Role>(
   def: PlatformAction<S, O, M, R>,
 ): PlatformAction<S, O, M, R>

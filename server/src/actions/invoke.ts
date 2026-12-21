@@ -12,7 +12,9 @@ type Services = ReturnType<typeof createServices>
 
 const metaKeys = Object.keys(writeMetaShape)
 const metaSchema = z.strictObject(writeMetaShape)
-const projectKeys = z.object({ projectId: ProjectIdSchema, basis: BasisSchema.optional() })
+const projectKeys = z.object({ projectId: ProjectIdSchema })
+/** defineAction's types already require basis in every write schema; this states it at runtime too. */
+const writeKeys = z.object({ basis: BasisSchema })
 const wireSchemas = new WeakMap<ActionDef, z.ZodObject>()
 
 /** The input as it arrives on the wire: the action's own fields plus reason, task_id, model, dry_run for writes. */
@@ -74,7 +76,7 @@ export function createInvoke(deps: { aina: AinaDb; gate: Gate; services: Service
         return { ok: true, value: await def.run({ session, meta, services: deps.services.account }, input) }
       }
 
-      const { projectId, basis } = projectKeys.parse(input)
+      const { projectId } = projectKeys.parse(input)
       const scoped = { ...input, projectId }
       switch (def.effect) {
         case 'read': {
@@ -85,7 +87,8 @@ export function createInvoke(deps: { aina: AinaDb; gate: Gate; services: Service
         case 'write': {
           const h = deps.gate.open(session, projectId, { mode: 'write', role: def.role })
           if (!h.ok) return h
-          const { value, receipt } = commit(h.value, meta, basis ?? null, (tx) => def.run(tx, { ...scoped, basis }))
+          const { basis } = writeKeys.parse(input)
+          const { value, receipt } = commit(h.value, meta, basis, (tx) => def.run(tx, { ...scoped, basis }))
           return receipt ? { ok: true, value, change: receipt } : { ok: true, value }
         }
         case 'platform': {
