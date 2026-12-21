@@ -1,0 +1,451 @@
+import { useSyncExternalStore } from 'react'
+import { api, onSignedOut } from '../api/client'
+import type { ChangeReceipt, Input } from '../api/contract'
+import {
+  childrenOf,
+  descendantIds,
+  type Me,
+  type NodeId,
+  type NodeKind,
+  nodeFromWire,
+  type Project,
+  type ProjectId,
+  positionAfter,
+  type RestorePointId,
+  type TreeNode,
+} from '../domain'
+import { text } from '../text'
+import { actorName, failureOf, notify, reportFailure } from './feedback'
+
+/** One project's tree as last read, with the basis every write to it must carry. */
+export type TreeState =
+  | { readonly status: 'loading' }
+  | { readonly status: 'ready'; readonly basis: number; readonly nodes: readonly TreeNode[] }
+  | { readonly status: 'missing' }
+  | { readonly status: 'failed' }
+
+export type WorkspaceState = {
+  readonly status: 'booting' | 'signed-out' | 'offline' | 'ready'
+  /** Set when a login that was working stopped, so the login page can say why. */
+  readonly expired: boolean
+  readonly me: Me | null
+  readonly projects: readonly Project[]
+  readonly trees: Readonly<Record<string, TreeState>>
+  /** Row keys (`p:<id>` or `n:<id>`) open in the sidebar. Kept on this device. */
+  readonly expanded: readonly string[]
+  /** The node whose name is being edited in place, and where. */
+  readonly renaming: { readonly id: NodeId; readonly where: 'tree' | 'title' } | null
+  /** Bumps after every write, so open lists of changes and restore points read again. */
+  readonly revision: number
+}
+
+const EXPANDED_KEY = 'aina-expanded'
+const readExpanded = (): string[] => {
+  try {
+    const raw = localStorage.getItem(EXPANDED_KEY)
+    if (raw) return JSON.parse(raw) as string[]
+  } catch {
+    // Starting with every branch closed is fine.
+  }
+  return []
+}
+
+let state: WorkspaceState = {
+  status: 'booting',
+  expired: false,
+  me: null,
+  projects: [],
+  trees: {},
+  expanded: readExpanded(),
+  renaming: null,
+  revision: 0,
+}
+const listeners = new Set<() => void>()
+function set(patch: Partial<WorkspaceState> | ((s: WorkspaceState) => Partial<WorkspaceState>)) {
+  const prev = state.expanded
+  state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) }
+  if (state.expanded !== prev) {
+    try {
+      localStorage.setItem(EXPANDED_KEY, JSON.stringify(state.expanded))
+    } catch {
+      // Losing the open branches on reload is acceptable.
+    }
+  }
+  for (const l of listeners) l()
+}
+
+export function useWorkspace<T>(select: (s: WorkspaceState) => T): T {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l)
+      return () => listeners.delete(l)
+    },
+    () => select(state),
+  )
+}
+export const getWorkspace = () => state
+
+onSignedOut(() => {
+  if (state.status === 'ready') set({ status: 'signed-out', expired: true, renaming: null })
+})
+
+const setTree = (projectId: ProjectId, tree: TreeState) => set((s) => ({ trees: { ...s.trees, [projectId]: tree } }))
+const readyTree = (projectId: ProjectId) => {
+  const t = state.trees[projectId]
+  return t?.status === 'ready' ? t : null
+}
+const setNodes = (projectId: ProjectId, update: (nodes: readonly TreeNode[]) => readonly TreeNode[]) => {
+  const t = readyTree(projectId)
+  if (t) setTree(projectId, { ...t, nodes: update(t.nodes) })
+}
+const upsert = (nodes: readonly TreeNode[], node: TreeNode) =>
+  nodes.some((n) => n.id === node.id) ? nodes.map((n) => (n.id === node.id ? node : n)) : [...nodes, node]
+
+export function nodeById(id: string): TreeNode | undefined {
+  for (const t of Object.values(state.trees)) {
+    if (t.status !== 'ready') continue
+    const n = t.nodes.find((x) => x.id === id)
+    if (n) return n
+  }
+  return undefined
+}
+export const projectById = (id: ProjectId) => state.projects.find((p) => p.id === id)
+
+/** Writes to one project go out one at a time, so each carries the basis the one before it left. */
+const queues = new Map<ProjectId, Promise<unknown>>()
+function enqueue<T>(projectId: ProjectId, task: () => Promise<T>): Promise<T> {
+  const next = (queues.get(projectId) ?? Promise.resolve()).then(task, task)
+  queues.set(
+    projectId,
+    next.catch(() => undefined),
+  )
+  return next
+}
+
+async function lastWriterOf(projectId: ProjectId, nodes: readonly (string | null)[]): Promise<string | null> {
+  try {
+    const { changes } = await api.call('history.list_changes', { projectId, limit: 20 })
+    const hit = changes.find((c) => c.rows.some((r) => r.node !== null && nodes.includes(r.node)))
+    return hit ? actorName(hit.actor) : null
+  } catch {
+    return null
+  }
+}
+
+type Sent<T> = { value: T; change?: ChangeReceipt }
+
+/**
+ * Runs one content write: shows its result at once, sends it with the tree's basis, and on failure
+ * puts back exactly the nodes it touched. When the receipt shows nobody else wrote in between (the
+ * clock moved by one) and the write touched only the rows expected, the result is folded in locally;
+ * otherwise the tree is read again so the next basis covers what others did.
+ */
+async function mutate<T>(
+  projectId: ProjectId,
+  opts: {
+    apply?: (nodes: readonly TreeNode[]) => readonly TreeNode[]
+    send: (basis: number) => Promise<Sent<T>>
+    settle?: (nodes: readonly TreeNode[], value: T) => readonly TreeNode[]
+    /** Always read the tree again afterwards: the server may place things where we cannot predict. */
+    reread?: boolean
+    retry?: () => void
+  },
+): Promise<T | undefined> {
+  const tree = readyTree(projectId)
+  if (!tree) return undefined
+  const before = tree.nodes
+  const after = opts.apply ? opts.apply(before) : before
+  const beforeById = new Map(before.map((n) => [n.id, n]))
+  const afterIds = new Set(after.map((n) => n.id))
+  const touched = new Set([
+    ...after.filter((n) => beforeById.get(n.id) !== n).map((n) => n.id),
+    ...before.filter((n) => !afterIds.has(n.id)).map((n) => n.id),
+  ])
+  if (after !== before) setTree(projectId, { ...tree, nodes: after })
+
+  return enqueue(projectId, async () => {
+    const current = readyTree(projectId)
+    if (!current) return undefined
+    try {
+      const { value, change } = await opts.send(current.basis)
+      const fresh = readyTree(projectId)
+      if (!opts.reread && fresh && change && change.rev === fresh.basis + 1 && change.rows.length === 1) {
+        setTree(projectId, {
+          status: 'ready',
+          basis: change.rev,
+          nodes: opts.settle ? opts.settle(fresh.nodes, value) : fresh.nodes,
+        })
+      } else {
+        await loadTree(projectId)
+      }
+      set((s) => ({ revision: s.revision + 1 }))
+      return value
+    } catch (error) {
+      setNodes(projectId, (nodes) => [
+        ...nodes.filter((n) => !touched.has(n.id)),
+        ...[...touched].flatMap((id) => {
+          const n = beforeById.get(id)
+          return n ? [n] : []
+        }),
+      ])
+      const f = failureOf(error)
+      if (f.code === 'conflict') {
+        await loadTree(projectId)
+        const who = await lastWriterOf(
+          projectId,
+          f.rows.map((r) => r.node),
+        )
+        notify(text.toast.conflict, { type: 'warning', description: text.toast.conflictBody(who), duration: 9000 })
+      } else if (f.code === 'not_found') {
+        await loadTree(projectId)
+        reportFailure(error)
+      } else {
+        reportFailure(error, opts.retry)
+      }
+      return undefined
+    }
+  })
+}
+
+export async function loadTree(projectId: ProjectId): Promise<void> {
+  if (!state.trees[projectId]) setTree(projectId, { status: 'loading' })
+  try {
+    const r = await api.call('projects.get', { projectId })
+    setTree(projectId, { status: 'ready', basis: r.basis, nodes: r.tree.map((n) => nodeFromWire(projectId, n)) })
+  } catch (error) {
+    setTree(projectId, { status: failureOf(error).code === 'not_found' ? 'missing' : 'failed' })
+  }
+}
+
+const projectKeyOf = (key: string) => (key.startsWith('p:') ? (key.slice(2) as ProjectId) : null)
+
+export const workspace = {
+  async boot() {
+    set({ status: 'booting' })
+    try {
+      const me = await api.call('account.me', {})
+      const { projects } = await api.call('projects.list', {})
+      set({ status: 'ready', expired: false, me, projects })
+      for (const key of state.expanded) {
+        const id = projectKeyOf(key)
+        if (id && projects.some((p) => p.id === id)) void workspace.ensureTree(id)
+      }
+    } catch (error) {
+      set({ status: failureOf(error).code === 'unauthenticated' ? 'signed-out' : 'offline' })
+    }
+  },
+
+  async signOut() {
+    try {
+      await api.call('account.logout', {})
+    } finally {
+      set({ status: 'signed-out', expired: false, me: null, projects: [], trees: {}, renaming: null })
+    }
+  },
+
+  async refreshProjects() {
+    try {
+      const { projects } = await api.call('projects.list', {})
+      set({ projects })
+    } catch (error) {
+      reportFailure(error)
+    }
+  },
+
+  ensureTree(projectId: ProjectId): Promise<void> {
+    const t = state.trees[projectId]
+    if (t && t.status !== 'failed') return Promise.resolve()
+    return loadTree(projectId)
+  },
+  loadTree,
+
+  expand(key: string) {
+    const id = projectKeyOf(key)
+    if (id) void workspace.ensureTree(id)
+    if (!state.expanded.includes(key)) set({ expanded: [...state.expanded, key] })
+  },
+  toggle(key: string) {
+    if (state.expanded.includes(key)) set({ expanded: state.expanded.filter((k) => k !== key) })
+    else workspace.expand(key)
+  },
+  startRename(id: NodeId, where: 'tree' | 'title' = 'tree') {
+    set({ renaming: { id, where } })
+  },
+  stopRename() {
+    set({ renaming: null })
+  },
+
+  async createProject(name: string): Promise<Project | undefined> {
+    try {
+      const created = await api.call('projects.create', { name })
+      await workspace.refreshProjects()
+      return state.projects.find((p) => p.id === created.id)
+    } catch (error) {
+      reportFailure(error)
+      return undefined
+    }
+  },
+
+  async setLifecycle(project: Project, to: 'retired' | 'active'): Promise<boolean> {
+    try {
+      await api.call(to === 'retired' ? 'projects.retire' : 'projects.activate', { projectId: project.id })
+      await workspace.refreshProjects()
+      set((s) => ({ revision: s.revision + 1 }))
+      return true
+    } catch (error) {
+      reportFailure(error)
+      return false
+    }
+  },
+
+  async createNode(projectId: ProjectId, parentId: NodeId | null, kind: NodeKind): Promise<NodeId | undefined> {
+    await workspace.ensureTree(projectId)
+    const title = text.newNodeName(kind)
+    const tempId = `tmp-${crypto.randomUUID()}` as NodeId
+    workspace.expand(parentId ? `n:${parentId}` : `p:${projectId}`)
+    const created = await mutate(projectId, {
+      apply: (nodes) => {
+        const last = childrenOf(nodes, parentId).at(-1)
+        const temp: TreeNode = {
+          id: tempId,
+          projectId,
+          parentId,
+          kind,
+          title,
+          icon: null,
+          pos: last ? `${last.pos}\uffff` : '',
+          pending: true,
+        }
+        return [...nodes, temp]
+      },
+      send: (basis) => api.commit('tree.create_node', { projectId, basis, parentId, kind, title }),
+      settle: (nodes, value) =>
+        upsert(
+          nodes.filter((n) => n.id !== tempId),
+          { id: value.id as NodeId, projectId, parentId, kind, title, icon: null, pos: value.pos },
+        ),
+      retry: () => void workspace.createNode(projectId, parentId, kind),
+    })
+    return created ? (created.id as NodeId) : undefined
+  },
+
+  async rename(id: NodeId, title: string) {
+    const node = nodeById(id)
+    const trimmed = title.trim()
+    if (!node || !trimmed || trimmed === node.title) return
+    await mutate(node.projectId, {
+      apply: (nodes) => nodes.map((n) => (n.id === id ? { ...n, title: trimmed } : n)),
+      send: (basis) => api.commit('tree.rename_node', { projectId: node.projectId, basis, nodeId: id, title: trimmed }),
+      settle: (nodes, value) => nodes.map((n) => (n.id === id ? { ...n, title: value.title } : n)),
+      retry: () => void workspace.rename(id, title),
+    })
+  },
+
+  async setIcon(id: NodeId, icon: string | null) {
+    const node = nodeById(id)
+    if (!node || icon === node.icon) return
+    await mutate(node.projectId, {
+      apply: (nodes) => nodes.map((n) => (n.id === id ? { ...n, icon } : n)),
+      send: (basis) => api.commit('tree.set_icon', { projectId: node.projectId, basis, nodeId: id, icon }),
+      settle: (nodes, value) => nodes.map((n) => (n.id === id ? { ...n, icon: value.icon } : n)),
+      retry: () => void workspace.setIcon(id, icon),
+    })
+  },
+
+  /** Moves `id` under `parentId` to sit at `index` among the siblings it will have there. */
+  async move(id: NodeId, parentId: NodeId | null, index: number) {
+    const node = nodeById(id)
+    const tree = node && readyTree(node.projectId)
+    if (!node || !tree) return
+    const siblings = childrenOf(tree.nodes, parentId).filter((n) => n.id !== id)
+    const after = index > 0 ? siblings[Math.min(index, siblings.length) - 1] : undefined
+    if (parentId) workspace.expand(`n:${parentId}`)
+    await mutate(node.projectId, {
+      apply: (nodes) => nodes.map((n) => (n.id === id ? { ...n, parentId, pos: positionAfter(after) } : n)),
+      send: (basis) =>
+        api.commit('tree.move_node', {
+          projectId: node.projectId,
+          basis,
+          nodeId: id,
+          parentId,
+          afterId: after?.id ?? null,
+        }),
+      settle: (nodes, value) =>
+        nodes.map((n) => (n.id === id ? { ...n, parentId: value.parentId as NodeId | null, pos: value.pos } : n)),
+      retry: () => void workspace.move(id, parentId, index),
+    })
+  },
+
+  async remove(id: NodeId) {
+    const node = nodeById(id)
+    const tree = node && readyTree(node.projectId)
+    if (!node || !tree) return
+    const gone = new Set([id, ...descendantIds(tree.nodes, id)])
+    const done = await mutate(node.projectId, {
+      apply: (nodes) => nodes.filter((n) => !gone.has(n.id)),
+      send: (basis) => api.commit('tree.delete_node', { projectId: node.projectId, basis, nodeId: id }),
+      settle: (nodes) => nodes.filter((n) => !gone.has(n.id)),
+      retry: () => void workspace.remove(id),
+    })
+    if (!done) return
+    const others = gone.size - 1
+    notify(others > 0 ? text.toast.deletedWithChildren(node.title, others) : text.toast.deleted(node.title), {
+      duration: 8000,
+      action: { label: text.toast.restore, onAction: () => void workspace.restore(node) },
+    })
+  },
+
+  /** The server may give the node a new place among its siblings, so the tree is read again. */
+  async restore(node: TreeNode) {
+    const done = await mutate(node.projectId, {
+      send: (basis) => api.commit('tree.restore_node', { projectId: node.projectId, basis, nodeId: node.id }),
+      reread: true,
+    })
+    if (done) notify(text.toast.restored(node.title), { type: 'success' })
+  },
+
+  /** Undo runs through the same queue; the caller handles undo_conflict, which needs the person's choices. */
+  undo(projectId: ProjectId, input: Omit<Input<'history.undo'>, 'projectId'>) {
+    return enqueue(projectId, async () => {
+      try {
+        await api.call('history.undo', { projectId, ...input })
+        await loadTree(projectId)
+        set((s) => ({ revision: s.revision + 1 }))
+        return { ok: true as const }
+      } catch (error) {
+        return { ok: false as const, error }
+      }
+    })
+  },
+
+  async createRestorePoint(projectId: ProjectId, name: string) {
+    try {
+      const trimmed = name.trim()
+      const point = await api.call(
+        'timemachine.create_restore_point',
+        trimmed ? { projectId, name: trimmed } : { projectId },
+      )
+      set((s) => ({ revision: s.revision + 1 }))
+      return point
+    } catch (error) {
+      reportFailure(error)
+      return undefined
+    }
+  },
+
+  /** Rewinds the whole project. Returns the point taken just before, which undoes the rewind. */
+  rewind(projectId: ProjectId, pointId: RestorePointId): Promise<RestorePointId | undefined> {
+    return enqueue(projectId, async () => {
+      try {
+        const r = await api.call('timemachine.rewind', { projectId, pointId })
+        set({ renaming: null })
+        await loadTree(projectId)
+        set((s) => ({ revision: s.revision + 1 }))
+        return r.before
+      } catch (error) {
+        reportFailure(error)
+        return undefined
+      }
+    })
+  },
+}

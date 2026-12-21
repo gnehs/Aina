@@ -1,0 +1,147 @@
+import { MenuTrigger } from '@ui-sdk/react/menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
+import { History, Menu as MenuIcon, MoreHorizontal } from 'lucide-react'
+import { ancestorsOf, type Project, type TreeNode } from '../../domain'
+import { navigate, type Route } from '../../state/router'
+import { type TreeState, useWorkspace, workspace } from '../../state/workspace'
+import { text } from '../../text'
+import { NodeIcon, ProjectIcon } from '../icons'
+import { rowMenu, setPanel } from '../overlays'
+import { nodeKey, projectKey } from '../sidebar/rows'
+import { NodePage } from './NodePage'
+import { ProjectPage } from './ProjectPage'
+
+export function Main({ route, showMenuButton }: { route: Route; showMenuButton: boolean }) {
+  const projects = useWorkspace((s) => s.projects)
+  const trees = useWorkspace((s) => s.trees)
+  const project = route.name === 'home' ? undefined : projects.find((p) => p.id === route.projectId)
+  const tree: TreeState | undefined = project ? trees[project.id] : undefined
+  const nodes = tree?.status === 'ready' ? tree.nodes : []
+  const node = route.name === 'node' ? nodes.find((n) => n.id === route.nodeId) : undefined
+  const crumbs = node ? ancestorsOf(nodes, node.id) : []
+  const actionsName = node ? node.title : project?.name
+
+  return (
+    <main className="main" id="main">
+      <header className="titlebar">
+        {showMenuButton ? (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={text.sidebar.open}
+            onClick={() => setPanel('drawer', true)}
+          >
+            <MenuIcon size={19} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        ) : null}
+        <nav className="breadcrumb" aria-label={text.main.breadcrumb}>
+          {project ? <Crumbs project={project} crumbs={crumbs} node={node} /> : null}
+        </nav>
+        {project && actionsName ? (
+          <MenuTrigger
+            controller={rowMenu}
+            payload={{ key: node ? nodeKey(node.id) : projectKey(project.id), mode: 'all' }}
+            className="icon-button titlebar-more"
+            aria-label={text.nodeMenu.actions(actionsName)}
+          >
+            <MoreHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />
+          </MenuTrigger>
+        ) : null}
+        {project ? (
+          <Tooltip>
+            <TooltipTrigger
+              className="button ghost titlebar-action"
+              aria-label={text.main.timeMachine}
+              onClick={() => setPanel('timeMachine', true)}
+            >
+              <History size={16} strokeWidth={1.75} aria-hidden="true" />
+              <span className="label-wide">{text.main.timeMachine}</span>
+            </TooltipTrigger>
+            <TooltipContent className="tooltip" side="bottom">
+              {text.main.timeMachineHint}
+            </TooltipContent>
+          </Tooltip>
+        ) : null}
+      </header>
+
+      <div className="main-scroll">
+        {route.name === 'home' ? (
+          <EmptyHero title={text.main.nothingSelected} body={text.main.nothingSelectedBody} />
+        ) : !project || tree?.status === 'missing' ? (
+          <EmptyHero title={text.main.notFound} body={text.main.notFoundBody} />
+        ) : tree?.status === 'failed' ? (
+          <div className="page">
+            <p className="muted">
+              {text.main.loadFailed}{' '}
+              <button type="button" className="link-button" onClick={() => void workspace.loadTree(project.id)}>
+                {text.main.retry}
+              </button>
+            </p>
+          </div>
+        ) : tree?.status !== 'ready' ? (
+          <div className="page" aria-busy="true">
+            <p className="muted">{text.main.loading}</p>
+          </div>
+        ) : route.name === 'node' ? (
+          node ? (
+            <NodePage key={node.id} node={node} project={project} />
+          ) : (
+            <EmptyHero title={text.main.notFound} body={text.main.notFoundBody} />
+          )
+        ) : (
+          <ProjectPage project={project} nodes={nodes} />
+        )}
+      </div>
+    </main>
+  )
+}
+
+function Crumbs({ project, crumbs, node }: { project: Project; crumbs: TreeNode[]; node: TreeNode | undefined }) {
+  return (
+    <ol>
+      <li>
+        <a
+          href={`/p/${project.id}`}
+          onClick={(e) => {
+            e.preventDefault()
+            navigate({ name: 'project', projectId: project.id })
+          }}
+          aria-current={!node ? 'page' : undefined}
+        >
+          <ProjectIcon project={project} size={14} /> {project.name}
+        </a>
+      </li>
+      {crumbs.map((c) => (
+        <li key={c.id} className="crumb-mid">
+          <a
+            href={`/p/${project.id}/n/${c.id}`}
+            onClick={(e) => {
+              e.preventDefault()
+              navigate({ name: 'node', projectId: project.id, nodeId: c.id })
+            }}
+          >
+            <NodeIcon kind={c.kind} icon={c.icon} size={14} /> {c.title}
+          </a>
+        </li>
+      ))}
+      {node ? (
+        <li>
+          <span aria-current="page">
+            <NodeIcon kind={node.kind} icon={node.icon} size={14} /> {node.title}
+          </span>
+        </li>
+      ) : null}
+    </ol>
+  )
+}
+
+export function EmptyHero({ title, body }: { title: string; body: string }) {
+  return (
+    <div className="page">
+      <div className="empty-hero">
+        <h1>{title}</h1>
+        <p>{body}</p>
+      </div>
+    </div>
+  )
+}

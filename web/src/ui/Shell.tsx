@@ -1,0 +1,97 @@
+import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from '@ui-sdk/react/drawer'
+import { Resizable, ResizableHandle, ResizablePanel } from '@ui-sdk/react/resizable'
+import { type ComponentType, lazy, Suspense, useEffect, useState } from 'react'
+import { sectionOf } from '../domain'
+import { navigate, useRoute } from '../state/router'
+import { useWorkspace, workspace } from '../state/workspace'
+import { text } from '../text'
+import { EmojiPicker } from './EmojiPicker'
+import { useIsWide } from './hooks'
+import { Main } from './main/Main'
+import { setPanel, usePanel } from './overlays'
+import { RowMenu } from './sidebar/RowMenu'
+import { Sidebar } from './sidebar/Sidebar'
+
+const TimeMachine = lazy(() => import('./TimeMachine'))
+const CommandPalette = lazy(() => import('./CommandPalette'))
+const NewProjectDialog = lazy(() => import('./NewProjectDialog'))
+const DevicesDialog = lazy(() => import('./DevicesDialog'))
+
+/** Loads a panel's code the first time it opens and keeps it mounted after, so closing still animates. */
+function OnDemand({ panel, component: C }: { panel: Parameters<typeof usePanel>[0]; component: ComponentType }) {
+  const open = usePanel(panel)
+  const [wanted, setWanted] = useState(open)
+  useEffect(() => {
+    if (open) setWanted(true)
+  }, [open])
+  return wanted ? (
+    <Suspense fallback={null}>
+      <C />
+    </Suspense>
+  ) : null
+}
+
+export default function Shell() {
+  const route = useRoute()
+  const projects = useWorkspace((s) => s.projects)
+  const wide = useIsWide()
+  const drawerOpen = usePanel('drawer')
+
+  useEffect(() => {
+    if (route.name !== 'home') workspace.expand(`p:${route.projectId}`)
+  }, [route])
+
+  useEffect(() => {
+    if (route.name !== 'home') return
+    const first = projects.find((p) => sectionOf(p) === 'mine') ?? projects.find((p) => sectionOf(p) === 'notes')
+    if (first) navigate({ name: 'project', projectId: first.id }, { replace: true })
+  }, [route, projects])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !e.altKey && !e.shiftKey) {
+        e.preventDefault()
+        setPanel('palette', true)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  useEffect(() => {
+    if (wide) setPanel('drawer', false)
+  }, [wide])
+
+  return (
+    <div className="shell">
+      {wide ? (
+        <Resizable className="split" autoSaveId="aina-sidebar">
+          <ResizablePanel id="sidebar" className="split-sidebar" defaultSize="264px" minSize="208px" maxSize="420px">
+            <Sidebar route={route} />
+          </ResizablePanel>
+          <ResizableHandle className="split-handle" aria-label={text.sidebar.resize} />
+          <ResizablePanel id="content" className="split-main">
+            <Main route={route} showMenuButton={false} />
+          </ResizablePanel>
+        </Resizable>
+      ) : (
+        <>
+          <Main route={route} showMenuButton />
+          <Drawer open={drawerOpen} onOpenChange={(o) => setPanel('drawer', o)} side="left">
+            <DrawerBackdrop className="drawer-backdrop" />
+            <DrawerContent className="nav-drawer" initialFocus="content">
+              <DrawerTitle className="visually-hidden">{text.sidebar.label}</DrawerTitle>
+              <Sidebar route={route} onClose={() => setPanel('drawer', false)} />
+            </DrawerContent>
+          </Drawer>
+        </>
+      )}
+      <RowMenu />
+      <EmojiPicker />
+      <OnDemand panel="timeMachine" component={TimeMachine} />
+      <OnDemand panel="palette" component={CommandPalette} />
+      <OnDemand panel="newProject" component={NewProjectDialog} />
+      <OnDemand panel="devices" component={DevicesDialog} />
+    </div>
+  )
+}
