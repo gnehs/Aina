@@ -15,10 +15,12 @@
 | `bun run build:web` | 建置前端到 `web/dist`，`server/src/main.ts` 會直接提供這些檔案 |
 | `bun run --cwd server start` | 啟動伺服器（`AINA_DATA` 指定資料夾，`PORT` 預設 3000，`AINA_ORIGIN` 是對外網址）。全新資料夾會在啟動紀錄印出建立第一個管理員的連結 |
 | `bun run --cwd server login-link <帳號名稱>` | 印出一次性登入連結，伺服器執行中也能用。新指令加在 `server/src/cli.ts` 的指令表 |
+| `bun run --cwd web dev` | Vite 開發伺服器（http://localhost:5173），把 `/api`、`/auth`、`/mcp`、`/healthz` 轉給 `AINA_BACKEND`（預設 http://localhost:3000）。後端用 `AINA_ORIGIN=http://localhost:5173 bun run --cwd server start` 起，印出的登入連結才會指到開發伺服器 |
+| `bun run --cwd web verify` | 建置前端，用全新的暫存資料夾啟動真的伺服器，以 headless Chromium 跑完整流程（桌面和手機、淺色和深色、兩個瀏覽器的版本衝突）。截圖在 `web/out/`，挑過的複製到 `docs/decisions/assets/web-shell-*.png`。第一次先 `bunx playwright install chromium` |
 | `bun run --cwd server migrations:lock` | 把新的 migration 加進雜湊鎖（發布） |
 | `bun run --cwd server schema:doc` | 從 migration 重新產生 `docs/architecture/foundation/schema.sql` |
 
-交出任何改動前，三個指令（test、typecheck、lint）都要過。
+交出任何改動前，三個指令（test、typecheck、lint）都要過。改到 `web/` 時也要跑 `bun run --cwd web verify`。
 
 ## 資料夾
 
@@ -38,7 +40,11 @@ server/src/
   registry.ts  動作名單
   adapters/    HTTP（Hono）和 MCP
   testing/     createWorld 等測試工具
-web/           Vite + React 19 前端
+web/src/
+  api/         api.call：每個動作一個 POST /api/actions/<名稱>。型別用 import type 從 server/src/registry.ts 的 ActionContract 拿
+  state/       workspace.ts 是唯一的狀態：專案、各專案的樹和 basis、寫入佇列、樂觀更新和還原
+  ui/          畫面。kinds/registry.ts 每種內容一個延遲載入的 chunk，大的編輯器只能加在那裡
+  text.ts      介面文字，全部集中在這裡
 docs/          規格、決定、架構
 ```
 

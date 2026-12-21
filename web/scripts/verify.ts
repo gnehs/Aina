@@ -1,0 +1,724 @@
+/**
+ * Drives the built web app against a real server in headless Chromium: a fresh data folder, the
+ * first-admin link from the startup log, then the whole first-use flow at desktop and phone widths,
+ * light and dark, and a two-browser version conflict. Screenshots go to web/out/<run>/; the chosen
+ * ones are copied to docs/decisions/assets/web-shell-*.png. Exits non-zero on any failed step or
+ * unexpected console error.
+ *
+ *   bun run --cwd web verify     build, then check
+ */
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { type Browser, type BrowserContext, chromium, type Locator, type Page } from 'playwright'
+
+const WEB = new URL('..', import.meta.url).pathname
+const REPO = join(WEB, '..')
+const OUT = join(WEB, 'out')
+const ASSETS = join(REPO, 'docs/decisions/assets')
+const PORT = 3917
+const BASE = `http://localhost:${PORT}`
+const USERNAME = 'ann'
+
+type Run = { name: string; width: number; height: number; scheme: 'light' | 'dark'; mobile: boolean }
+const RUNS: Run[] = [
+  { name: 'desktop-light', width: 1280, height: 800, scheme: 'light', mobile: false },
+  { name: 'desktop-dark', width: 1280, height: 800, scheme: 'dark', mobile: false },
+  { name: 'mobile-light', width: 390, height: 844, scheme: 'light', mobile: true },
+  { name: 'mobile-dark', width: 390, height: 844, scheme: 'dark', mobile: true },
+]
+
+/** `<run>/<shot>` → asset name under docs/decisions/assets/. */
+const PUBLISH: Record<string, string> = {
+  'desktop-light/01-login': 'web-shell-login',
+  'desktop-light/05-new-project': 'web-shell-new-project',
+  'desktop-light/07-dragging': 'web-shell-drag',
+  'desktop-light/09-rename-ime': 'web-shell-rename-ime',
+  'desktop-light/13-time-machine': 'web-shell-time-machine',
+  'desktop-dark/14-rewind-confirm': 'web-shell-rewind-confirm-dark',
+  'desktop-light/16-group-undo': 'web-shell-group-undo',
+  'desktop-light/17-palette': 'web-shell-command-palette',
+  'desktop-dark/18-node': 'web-shell-node-dark',
+  'desktop-light/19-devices': 'web-shell-devices',
+  'desktop-light/30-conflict': 'web-shell-conflict',
+  'mobile-light/04-drawer': 'web-shell-mobile-drawer',
+  'mobile-dark/18-node': 'web-shell-mobile-node-dark',
+  'mobile-light/13-time-machine': 'web-shell-mobile-time-machine',
+}
+
+/** Statuses the app gets on purpose (no login yet, a refused stale write). Chromium logs each one. */
+const EXPECTED_HTTP = /Failed to load resource: the server responded with a status of (401|409)/
+
+type StepResult = { step: string; ok: boolean; detail?: string }
+type RunResult = { run: string; steps: StepResult[]; consoleErrors: string[]; expectedHttp: number }
+
+function assert(cond: unknown, message: string): asserts cond {
+  if (!cond) throw new Error(message)
+}
+
+function startServer(dataDir: string): { proc: ChildProcess; setupLink: Promise<string> } {
+  const proc = spawn('bun', ['server/src/main.ts'], {
+    cwd: REPO,
+    env: { ...process.env, AINA_DATA: dataDir, PORT: String(PORT) },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let log = ''
+  const setupLink = new Promise<string>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`no setup link in the startup log:\n${log}`)), 15000)
+    const onData = (chunk: Buffer) => {
+      log += chunk.toString()
+      const m = log.match(/https?:\/\/\S+\/auth\/setup\/\S+/)
+      if (m) {
+        clearTimeout(timer)
+        resolve(m[0])
+      }
+    }
+    proc.stdout?.on('data', onData)
+    proc.stderr?.on('data', onData)
+  })
+  return { proc, setupLink }
+}
+
+function loginLink(dataDir: string): string {
+  const r = spawnSync('bun', ['run', '--cwd', 'server', 'login-link', USERNAME], {
+    cwd: REPO,
+    env: { ...process.env, AINA_DATA: dataDir, PORT: String(PORT) },
+    encoding: 'utf8',
+  })
+  const m = `${r.stdout}${r.stderr}`.match(/https?:\/\/\S+\/auth\/login\/\S+/)
+  assert(m, `login-link printed no link: ${r.stdout} ${r.stderr}`)
+  return m[0]
+}
+
+async function labels(page: Page, tree: string): Promise<string[]> {
+  return page
+    .getByRole('tree', { name: tree })
+    .getByRole('treeitem')
+    .evaluateAll((els) => els.map((e) => `${e.getAttribute('aria-level')}:${e.getAttribute('aria-label')}`))
+}
+
+async function settle(page: Page) {
+  await page.waitForTimeout(150)
+  await page.waitForFunction(() => !document.querySelector('[data-pending]'))
+}
+
+async function openSidebar(page: Page, run: Run) {
+  if (!run.mobile) return
+  await page.waitForTimeout(100)
+  await page.waitForFunction(
+    () => !document.querySelector('.nav-drawer[data-ending-style], .nav-drawer[data-starting-style]'),
+  )
+  if (await page.getByRole('button', { name: '關閉側邊欄' }).isVisible()) return
+  await page.getByRole('button', { name: '打開側邊欄' }).click()
+  await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+  await page.waitForTimeout(450)
+}
+
+async function closeSidebar(page: Page, run: Run) {
+  if (!run.mobile) return
+  await page.waitForTimeout(100)
+  await page.waitForFunction(
+    () => !document.querySelector('.nav-drawer[data-ending-style], .nav-drawer[data-starting-style]'),
+  )
+  const close = page.getByRole('button', { name: '關閉側邊欄' })
+  if (await close.isVisible()) await close.click()
+  await page.waitForTimeout(100)
+  await page.waitForFunction(() => !document.querySelector('.nav-drawer'))
+}
+
+async function row(page: Page, name: string): Promise<Locator> {
+  const r = page.getByRole('treeitem', { name, exact: true }).first()
+  await r.waitFor()
+  return r
+}
+
+async function rowMenu(page: Page, run: Run, name: string) {
+  const r = await row(page, name)
+  if (!run.mobile) await r.hover()
+  await r.locator('button[aria-label$="的更多動作"]').click()
+}
+
+/** Icons must be fully opaque: no opacity on them or any ancestor, and an opaque stroke color. */
+async function checkIconsOpaque(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const bad: string[] = []
+    const alphaOf = (color: string) => {
+      const m = color.match(/rgba?\(([^)]+)\)/)
+      if (m?.[1]) {
+        const parts = m[1].split(/[ ,/]+/).filter(Boolean)
+        return parts.length === 4 ? Number(parts[3]) : 1
+      }
+      const c = color.match(/color\([^)]*\/\s*([\d.]+)\)/)
+      return c?.[1] ? Number(c[1]) : 1
+    }
+    for (const svg of document.querySelectorAll('svg')) {
+      const rect = svg.getBoundingClientRect()
+      if (!rect.width || !svg.checkVisibility()) continue
+      let el: Element | null = svg
+      while (el && el !== document.documentElement) {
+        const cs = getComputedStyle(el)
+        if (Number(cs.opacity) < 1 && !el.matches('[data-starting-style],[data-ending-style]')) {
+          bad.push(`opacity ${cs.opacity} on ${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}`)
+          break
+        }
+        el = el.parentElement
+      }
+      const color = getComputedStyle(svg).color
+      if (alphaOf(color) < 1) bad.push(`translucent icon color ${color} in .${svg.parentElement?.className}`)
+    }
+    return [...new Set(bad)]
+  })
+}
+
+async function shot(page: Page, run: Run, name: string) {
+  const dir = join(OUT, run.name)
+  mkdirSync(dir, { recursive: true })
+  await page.screenshot({ path: join(dir, `${name}.png`) })
+}
+
+async function renameInTree(page: Page, name: string, to: string) {
+  const r = await row(page, name)
+  await r.focus()
+  await page.keyboard.press('F2')
+  const input = page.getByRole('navigation', { name: '側邊欄' }).getByRole('textbox', { name: '名稱' })
+  await input.fill(to)
+  await input.press('Enter')
+  await row(page, to)
+}
+
+async function newContext(browser: Browser, run: Run) {
+  const context = await browser.newContext({
+    viewport: { width: run.width, height: run.height },
+    colorScheme: run.scheme,
+    isMobile: run.mobile,
+    hasTouch: run.mobile,
+    deviceScaleFactor: 1,
+    locale: 'zh-TW',
+    reducedMotion: 'no-preference',
+  })
+  const page = await context.newPage()
+  const consoleErrors: string[] = []
+  let expectedHttp = 0
+  page.on('console', (m) => {
+    if (m.type() !== 'error' && m.type() !== 'warning') return
+    if (EXPECTED_HTTP.test(m.text())) expectedHttp++
+    else consoleErrors.push(`${m.type()}: ${m.text()}`)
+  })
+  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
+  return { context, page, consoleErrors, expectedHttp: () => expectedHttp }
+}
+
+type Step = (name: string, fn: () => Promise<void>) => Promise<void>
+
+async function flow(page: Page, context: BrowserContext, run: Run, step: Step, firstLink: string) {
+  const tag = `${run.mobile ? 'M' : 'D'}${run.scheme === 'dark' ? '暗' : '亮'}`
+  const projectName = `搬家${tag}`
+  const n = { doc: `清單${tag}`, sheet: `預算${tag}`, database: `家具${tag}` }
+  const tree = '我的專案'
+
+  await step('沒登入時看到登入說明', async () => {
+    await page.goto(BASE)
+    await page.getByRole('heading', { name: '登入 Aina' }).waitFor()
+    assert(await page.getByText('bun run --cwd server login-link').isVisible(), 'login page shows the command')
+    await shot(page, run, '01-login')
+  })
+
+  await step(
+    firstLink.includes('/auth/setup/') ? '用啟動紀錄的連結建立管理員' : '用 login-link 的連結登入',
+    async () => {
+      await page.goto(firstLink)
+      if (firstLink.includes('/auth/setup/')) {
+        await page.locator('input[name="username"]').fill(USERNAME)
+        await page.locator('input[name="displayName"]').fill('小安')
+        await shot(page, run, '02-setup')
+        await page.getByRole('button', { name: '建立並登入' }).click()
+      }
+      await page.waitForURL(/\/p\/prj_/)
+      await page.getByRole('heading', { level: 1 }).first().waitFor()
+      await shot(page, run, '03-home')
+    },
+  )
+
+  await step('側邊欄：筆記區和樹的 ARIA', async () => {
+    await openSidebar(page, run)
+    await page.getByRole('tree', { name: '筆記' }).waitFor()
+    const stops = await page.locator('[role="tree"] [role="treeitem"][tabindex="0"]').count()
+    const trees = await page.getByRole('tree').count()
+    assert(stops === trees, `one tab stop per tree: ${stops} stops, ${trees} trees`)
+    if (run.mobile) await shot(page, run, '04-drawer')
+  })
+
+  await step('新增專案', async () => {
+    await openSidebar(page, run)
+    await page.getByRole('button', { name: '新增專案' }).click()
+    const dialog = page.getByRole('dialog', { name: '新增專案' })
+    await dialog.waitFor()
+    await dialog.getByLabel('專案名稱').fill(projectName)
+    await page.waitForTimeout(250)
+    await shot(page, run, '05-new-project')
+    await dialog.getByLabel('專案名稱').press('Enter')
+    await page.getByRole('heading', { name: projectName, level: 1 }).waitFor()
+  })
+
+  await step('建立文件、試算表，和文件底下的資料庫', async () => {
+    for (const [kind, name] of [
+      ['文件', n.doc],
+      ['試算表', n.sheet],
+    ] as const) {
+      await page.getByRole('group', { name: '新增' }).getByRole('button', { name: kind, exact: true }).click()
+      const input = page.getByRole('main').getByRole('textbox', { name: '名稱' })
+      await input.waitFor()
+      await input.fill(name)
+      await input.press('Enter')
+      await page.getByRole('heading', { name, level: 1 }).waitFor()
+      await page.getByRole('navigation', { name: '所在位置' }).getByRole('link', { name: projectName }).click()
+      await page.getByRole('heading', { name: projectName, level: 1 }).waitFor()
+    }
+    await openSidebar(page, run)
+    await rowMenu(page, run, n.doc)
+    await page.getByRole('menuitem', { name: '新增子節點' }).click()
+    await page.getByRole('menuitem', { name: '資料庫' }).click()
+    const input = page.getByRole('tree', { name: tree }).getByRole('textbox', { name: '名稱' })
+    await input.waitFor()
+    await input.fill(n.database)
+    await input.press('Enter')
+    const db = await row(page, n.database)
+    await settle(page)
+    assert((await db.getAttribute('aria-level')) === '3', 'database was created under the document')
+    await shot(page, run, '06-created')
+  })
+
+  const index = (list: string[], name: string) => list.findIndex((l) => l.endsWith(`:${name}`))
+
+  await step('拖拉排序：試算表拖到文件上面', async () => {
+    await openSidebar(page, run)
+    const sheet = await row(page, n.sheet)
+    const doc = await row(page, n.doc)
+    await sheet.evaluate((e) => e.scrollIntoView({ block: 'center' }))
+    await page.waitForTimeout(100)
+    const from = await sheet.boundingBox()
+    const to = await doc.boundingBox()
+    assert(from && to, 'rows have boxes')
+    if (!run.mobile) {
+      await page.mouse.move(from.x + 60, from.y + from.height / 2)
+      await page.mouse.down()
+      for (let i = 1; i <= 12; i++) {
+        await page.mouse.move(from.x + 60, from.y + from.height / 2 + ((to.y - from.y - 8) * i) / 12)
+        await page.waitForTimeout(16)
+      }
+      await page.waitForTimeout(120)
+      await shot(page, run, '07-dragging')
+      await page.mouse.up()
+    } else {
+      const g = await sheet.locator('.tree-grip').boundingBox()
+      assert(g, 'grip is visible on touch')
+      const cdp = await context.newCDPSession(page)
+      const x = g.x + g.width / 2
+      const y0 = g.y + g.height / 2
+      const y1 = to.y + to.height / 2 - 8
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y0 }] })
+      for (let i = 1; i <= 12; i++) {
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x, y: y0 + ((y1 - y0) * i) / 12 }],
+        })
+        await page.waitForTimeout(16)
+      }
+      await page.waitForTimeout(120)
+      await shot(page, run, '07-dragging')
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    }
+    await settle(page)
+    const after = await labels(page, tree)
+    assert(index(after, n.sheet) < index(after, n.doc), `sheet moved above the doc: ${after.join(', ')}`)
+  })
+
+  await step('鍵盤排序：空白鍵拿起、下鍵、空白鍵放下', async () => {
+    await openSidebar(page, run)
+    const sheet = await row(page, n.sheet)
+    await sheet.focus()
+    await page.keyboard.press('Space')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Space')
+    await settle(page)
+    const after = await labels(page, tree)
+    assert(index(after, n.sheet) > index(after, n.doc), `keyboard moved the sheet below the doc: ${after.join(', ')}`)
+    await shot(page, run, '08-keyboard-moved')
+  })
+
+  await step('排序存到伺服器：重新整理後順序還在', async () => {
+    await page.reload()
+    await openSidebar(page, run)
+    await row(page, n.database)
+    const after = await labels(page, tree)
+    assert(index(after, n.sheet) > index(after, n.doc), `order survived a reload: ${after.join(', ')}`)
+    assert(
+      after.some((l) => l === `3:${n.database}`),
+      `database still under the doc: ${after.join(', ')}`,
+    )
+  })
+
+  if (!run.mobile) {
+    await step('不能放到最上層，樹不變', async () => {
+      const before = await labels(page, tree)
+      const sheet = await row(page, n.sheet)
+      await sheet.focus()
+      await page.keyboard.press('Space')
+      await page.keyboard.press('Home')
+      await page.keyboard.press('Space')
+      await page
+        .getByText('節點必須放在專案底下。')
+        .or(page.getByText('第一版不能把節點搬到別的專案。'))
+        .first()
+        .waitFor()
+      await page.waitForTimeout(300)
+      const after = await labels(page, tree)
+      assert(JSON.stringify(after) === JSON.stringify(before), `rows unchanged: ${after.join(', ')}`)
+    })
+  }
+
+  await step('改名：輸入法組字時按 Enter 不會送出', async () => {
+    await openSidebar(page, run)
+    const db = await row(page, n.database)
+    await db.focus()
+    await page.keyboard.press('F2')
+    const input = page.getByRole('tree', { name: tree }).getByRole('textbox', { name: '名稱' })
+    await input.waitFor()
+    await input.press('ControlOrMeta+A')
+    await page.evaluate(() => {
+      const w = window as unknown as { __imeEnters: boolean[] }
+      w.__imeEnters = []
+      document.addEventListener(
+        'keydown',
+        (e) => {
+          if (e.key === 'Enter' || e.keyCode === 229) w.__imeEnters.push(e.isComposing || e.keyCode === 229)
+        },
+        { capture: true },
+      )
+    })
+    const cdp = await context.newCDPSession(page)
+    await cdp.send('Input.imeSetComposition', { text: 'ㄐㄧㄚ', selectionStart: 3, selectionEnd: 3 })
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(150)
+    const enters = await page.evaluate(() => (window as unknown as { __imeEnters: boolean[] }).__imeEnters)
+    assert(enters.length > 0 && enters.every(Boolean), `Enter reached the page while composing: ${enters}`)
+    assert(await input.isVisible(), 'rename field stays open after Enter during composition')
+    await shot(page, run, '09-rename-ime')
+    await cdp.send('Input.insertText', { text: '傢俱' })
+    await page.waitForTimeout(50)
+    assert((await input.inputValue()) === '傢俱', `composition committed: ${await input.inputValue()}`)
+    await page.keyboard.type(tag)
+    await page.keyboard.press('Enter')
+    n.database = `傢俱${tag}`
+    await row(page, n.database)
+    await settle(page)
+  })
+
+  await step('換圖示', async () => {
+    await openSidebar(page, run)
+    await rowMenu(page, run, n.doc)
+    await page.getByRole('menuitem', { name: '換圖示' }).click()
+    await page.getByRole('button', { name: '⭐' }).click()
+    await settle(page)
+    const emoji = await (await row(page, n.doc)).locator('.tree-emoji').textContent()
+    assert(emoji === '⭐', `node icon changed, got ${emoji}`)
+    await shot(page, run, '10-icon')
+  })
+
+  await step('刪除後從通知復原', async () => {
+    await openSidebar(page, run)
+    const sheet = await row(page, n.sheet)
+    await sheet.focus()
+    await page.keyboard.press('Delete')
+    await page.getByText(`已刪除「${n.sheet}」`).waitFor()
+    assert(
+      (await page.getByRole('treeitem', { name: n.sheet, exact: true }).count()) === 0,
+      'deleted row left the tree',
+    )
+    await page.getByRole('button', { name: '復原', exact: true }).last().click()
+    await page.getByText(`已復原「${n.sheet}」`).waitFor()
+    await row(page, n.sheet)
+    await shot(page, run, '11-restored')
+  })
+
+  await step('建立還原點', async () => {
+    await closeSidebar(page, run)
+    await page.locator('.titlebar').getByRole('button', { name: '時光機' }).click()
+    const panel = page.getByRole('dialog', { name: /時光機/ })
+    await panel.waitFor()
+    await panel.getByLabel('還原點名稱').fill('改之前')
+    await panel.getByRole('button', { name: '建立還原點' }).click()
+    await panel.getByText('改之前', { exact: true }).waitFor()
+    await page.waitForTimeout(300)
+    await shot(page, run, '13-time-machine')
+    await page.keyboard.press('Escape')
+    await panel.waitFor({ state: 'hidden' })
+  })
+
+  await step('再改幾個東西：改名、刪除', async () => {
+    await openSidebar(page, run)
+    await renameInTree(page, n.doc, `待辦${tag}`)
+    await settle(page)
+    const sheet = await row(page, n.sheet)
+    await sheet.focus()
+    await page.keyboard.press('Delete')
+    await page.getByText(`已刪除「${n.sheet}」`).waitFor()
+    await settle(page)
+  })
+
+  await step('看看還原點當時的樹，再倒回整個專案', async () => {
+    await closeSidebar(page, run)
+    await page.locator('.titlebar').getByRole('button', { name: '時光機' }).click()
+    const panel = page.getByRole('dialog', { name: /時光機/ })
+    await panel.waitFor()
+    const point = panel.getByRole('listitem').filter({ hasText: '改之前' })
+    await point.getByRole('button', { name: /^看看當時/ }).click()
+    const past = panel.getByRole('list', { name: /改之前/ })
+    await past.waitFor()
+    assert(await past.getByText(n.sheet, { exact: true }).isVisible(), 'past tree shows the sheet')
+    assert(await past.getByText(n.doc, { exact: true }).isVisible(), 'past tree shows the old doc name')
+    await panel.getByRole('button', { name: '回到還原點列表' }).click()
+    await point.getByRole('button', { name: /^倒回到這裡/ }).click()
+    const confirm = page.getByRole('alertdialog')
+    await confirm.waitFor()
+    assert(await confirm.getByText('倒回之前會自動建立一個還原點').isVisible(), 'confirm says it can be undone')
+    const focused = await page.evaluate(() => document.activeElement?.textContent)
+    assert(focused === '取消', `safe action has focus, got ${focused}`)
+    await page.waitForTimeout(250)
+    await shot(page, run, '14-rewind-confirm')
+    await confirm.getByRole('button', { name: '倒回', exact: true }).click()
+    await page.getByText(/^已倒回/).waitFor()
+    await panel.getByText('倒回前自動建立').first().waitFor()
+    await page.keyboard.press('Escape')
+    await openSidebar(page, run)
+    await row(page, n.sheet)
+    await row(page, n.doc)
+    await shot(page, run, '15-rewound')
+  })
+
+  await step('倒回可以反悔', async () => {
+    await page.getByRole('button', { name: '反悔' }).click()
+    await page.getByText('已回到倒回之前').waitFor()
+    await openSidebar(page, run)
+    await row(page, `待辦${tag}`)
+    assert(
+      (await page.getByRole('treeitem', { name: n.sheet, exact: true }).count()) === 0,
+      'undoing the rewind removed the sheet again',
+    )
+    n.doc = `待辦${tag}`
+  })
+
+  await step('撤銷整組前先列出，再撤銷一筆修改', async () => {
+    await openSidebar(page, run)
+    await (await row(page, projectName)).click()
+    await closeSidebar(page, run)
+    await page.getByRole('heading', { name: projectName, level: 1 }).waitFor()
+    const changes = page
+      .getByRole('region', { name: '最近的修改' })
+      .or(page.locator('section:has(#sec-changes-project)'))
+    const group = changes.getByRole('button', { name: /^撤銷這一組/ }).first()
+    await group.waitFor()
+    await group.click()
+    const dialog = page.getByRole('alertdialog', { name: '撤銷這一組修改？' })
+    await dialog.waitFor()
+    await dialog.locator('.undo-preview li').first().waitFor()
+    const listed = await dialog.locator('.undo-preview li').count()
+    assert(listed > 1, `group lists its changes before undoing: ${listed}`)
+    await page.waitForTimeout(300)
+    await shot(page, run, '16-group-undo')
+    await dialog.getByRole('button', { name: '取消' }).click()
+    await dialog.waitFor({ state: 'hidden' })
+    const latest = changes.locator('.change').first()
+    assert((await latest.textContent())?.includes(`刪除「${n.sheet}」`), `latest change is the delete`)
+    await latest.getByRole('button', { name: /^撤銷：/ }).click()
+    await page.getByText('已撤銷', { exact: true }).first().waitFor()
+    await openSidebar(page, run)
+    await row(page, n.sheet)
+  })
+
+  await step('命令面板搜尋並跳到節點', async () => {
+    await closeSidebar(page, run)
+    if (run.mobile) {
+      await openSidebar(page, run)
+      await page.getByRole('button', { name: '搜尋與指令' }).click()
+    } else {
+      await page.keyboard.press('ControlOrMeta+K')
+    }
+    const input = page.getByRole('combobox', { name: '搜尋節點、專案或指令' })
+    await input.waitFor()
+    await input.fill(n.database)
+    const hit = page.getByRole('option', { name: n.database }).first()
+    await hit.waitFor()
+    await page.waitForTimeout(150)
+    await shot(page, run, '17-palette')
+    await input.press('Enter')
+    await page.getByRole('heading', { name: n.database, level: 1 }).waitFor()
+    assert(/\/n\/nd_/.test(page.url()), `navigated to the node: ${page.url()}`)
+  })
+
+  await step('重新整理後狀態還在', async () => {
+    await page.reload()
+    await page.getByRole('heading', { name: n.database, level: 1 }).waitFor()
+    await openSidebar(page, run)
+    const after = await labels(page, tree)
+    for (const name of [n.doc, n.sheet, n.database]) assert(index(after, name) >= 0, `${name} in the tree after reload`)
+    await closeSidebar(page, run)
+    await page.waitForTimeout(250)
+    await shot(page, run, '18-node')
+  })
+
+  await step('圖示沒有半透明', async () => {
+    await openSidebar(page, run)
+    const bad = await checkIconsOpaque(page)
+    assert(bad.length === 0, bad.join('; '))
+  })
+
+  await step('帳號選單：登入裝置清單', async () => {
+    await openSidebar(page, run)
+    await page.getByRole('button', { name: /^帳號選單/ }).click()
+    await page.getByRole('menuitem', { name: '登入裝置' }).click()
+    const dialog = page.getByRole('dialog', { name: '登入裝置' })
+    await dialog.getByText('這個瀏覽器').waitFor()
+    await page.waitForTimeout(250)
+    await shot(page, run, '19-devices')
+    await dialog.getByRole('button', { name: '關閉' }).click()
+    await dialog.waitFor({ state: 'hidden' })
+  })
+
+  await step('登出後回到登入頁', async () => {
+    await openSidebar(page, run)
+    await page.getByRole('button', { name: /^帳號選單/ }).click()
+    await page.getByRole('menuitem', { name: '登出' }).click()
+    await page.getByRole('heading', { name: '登入 Aina' }).waitFor()
+    await page.reload()
+    await page.getByRole('heading', { name: '登入 Aina' }).waitFor()
+  })
+}
+
+async function conflictFlow(browser: Browser, dataDir: string, step: Step, consoleErrors: string[]) {
+  const run = RUNS[0]
+  assert(run, 'desktop run')
+  const a = await newContext(browser, run)
+  const b = await newContext(browser, run)
+  try {
+    await step('兩個瀏覽器：一邊改名後，另一邊用舊版本改會看到衝突說明', async () => {
+      for (const s of [a, b]) {
+        await s.page.goto(loginLink(dataDir))
+        await s.page.waitForURL(/\/p\/prj_/)
+      }
+      for (const s of [a, b]) {
+        await s.page.goto(BASE)
+        await s.page.getByRole('treeitem', { name: '搬家D亮', exact: true }).first().click()
+        await row(s.page, '待辦D亮')
+      }
+      await renameInTree(a.page, '待辦D亮', 'A 改的名字')
+      await settle(a.page)
+      const r = await row(b.page, '待辦D亮')
+      await r.focus()
+      await b.page.keyboard.press('F2')
+      const input = b.page.getByRole('navigation', { name: '側邊欄' }).getByRole('textbox', { name: '名稱' })
+      await input.fill('B 改的名字')
+      await input.press('Enter')
+      await b.page.getByText('別人剛改過').waitFor()
+      await b.page.getByText(/小安剛改過這裡/).waitFor()
+      await b.page.waitForTimeout(400)
+      await shot(b.page, run, '30-conflict')
+      await row(b.page, 'A 改的名字')
+      assert((await b.page.getByRole('treeitem', { name: 'B 改的名字' }).count()) === 0, 'the stale write did not land')
+    })
+  } finally {
+    consoleErrors.push(...a.consoleErrors, ...b.consoleErrors)
+    await a.context.close()
+    await b.context.close()
+  }
+}
+
+const dataDir = mkdtempSync(join(tmpdir(), 'aina-verify-'))
+const server = startServer(dataDir)
+let failed = false
+rmSync(OUT, { recursive: true, force: true })
+mkdirSync(OUT, { recursive: true })
+try {
+  const setup = await server.setupLink
+  const browser = await chromium.launch()
+  const results: RunResult[] = []
+  const report = (result: RunResult) => {
+    results.push(result)
+    const okCount = result.steps.filter((s) => s.ok).length
+    console.log(
+      `\n${result.run}: ${okCount}/${result.steps.length} steps, ${result.consoleErrors.length} console errors, ${result.expectedHttp} expected 401/409 responses`,
+    )
+    for (const s of result.steps)
+      console.log(`  ${s.ok ? 'PASS' : 'FAIL'} ${s.step}${s.detail ? ` (${s.detail})` : ''}`)
+    for (const e of result.consoleErrors) console.log(`  CONSOLE ${e}`)
+    if (okCount !== result.steps.length || result.consoleErrors.length) failed = true
+  }
+  const stepper = (steps: StepResult[], onFail: () => Promise<void>) => {
+    let broken = false
+    return async (name: string, fn: () => Promise<void>) => {
+      if (broken) {
+        steps.push({ step: name, ok: false, detail: 'skipped after an earlier failure' })
+        return
+      }
+      try {
+        await fn()
+        steps.push({ step: name, ok: true })
+      } catch (e) {
+        broken = true
+        steps.push({ step: name, ok: false, detail: (e as Error).message.replace(/\s+/g, ' ').slice(0, 300) })
+        await onFail().catch(() => {})
+      }
+    }
+  }
+
+  for (const [i, run] of RUNS.entries()) {
+    const s = await newContext(browser, run)
+    const steps: StepResult[] = []
+    await flow(
+      s.page,
+      s.context,
+      run,
+      stepper(steps, () => shot(s.page, run, 'xx-failed')),
+      i === 0 ? setup : loginLink(dataDir),
+    )
+    await s.context.close()
+    report({ run: run.name, steps, consoleErrors: s.consoleErrors, expectedHttp: s.expectedHttp() })
+  }
+
+  const conflictSteps: StepResult[] = []
+  const conflictErrors: string[] = []
+  await conflictFlow(
+    browser,
+    dataDir,
+    stepper(conflictSteps, async () => {}),
+    conflictErrors,
+  )
+  report({ run: 'two-browsers', steps: conflictSteps, consoleErrors: conflictErrors, expectedHttp: 0 })
+
+  await browser.close()
+  writeFileSync(join(OUT, 'report.json'), JSON.stringify(results, null, 2))
+
+  mkdirSync(ASSETS, { recursive: true })
+  for (const [from, to] of Object.entries(PUBLISH)) {
+    const src = join(OUT, `${from}.png`)
+    try {
+      statSync(src)
+    } catch {
+      console.log(`  ASSET missing ${from}.png`)
+      failed = true
+      continue
+    }
+    const dest = join(ASSETS, `${to}.png`)
+    copyFileSync(src, dest)
+    const kb = statSync(dest).size / 1024
+    if (kb > 200) {
+      console.log(`  ASSET ${to}.png is ${kb.toFixed(0)} KB, over the 200 KB limit`)
+      failed = true
+    }
+  }
+} finally {
+  server.proc.kill()
+  rmSync(dataDir, { recursive: true, force: true })
+}
+process.exit(failed ? 1 : 0)
