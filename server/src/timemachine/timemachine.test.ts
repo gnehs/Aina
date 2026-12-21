@@ -1,6 +1,4 @@
 import { afterEach, expect, test } from 'bun:test'
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
 import { trackedTables } from '../registry'
 import { logInvariantProblems } from '../testing/invariant'
 import { cleanupTempDirs } from '../testing/tmp'
@@ -88,7 +86,7 @@ test('the tree at a point can be read without changing anything', async () => {
   w.close()
 })
 
-test('retiring makes a restore point first; deleted points leave the list and the disk', async () => {
+test('retiring makes a restore point first; deleted points leave the list and can no longer be read', async () => {
   const { w, ann, projectId, point } = await setup()
   const manual = await point('手動')
   await w.ok(ann.session, 'projects.retire', { projectId })
@@ -98,7 +96,10 @@ test('retiring makes a restore point first; deleted points leave the list and th
 
   await w.ok(ann.session, 'timemachine.delete_restore_point', { projectId, pointId: manual.id })
   expect((await list()).map((p) => p.cause)).toEqual(['before_retire'])
-  expect(existsSync(join(w.dir, 'projects', projectId, 'snapshots', `${manual.id}.db`))).toBe(false)
+  expect(await w.invoke(ann.session, 'timemachine.tree_at', { projectId, pointId: manual.id })).toMatchObject({
+    ok: false,
+    error: { code: 'not_found' },
+  })
   w.close()
 })
 

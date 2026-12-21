@@ -19,8 +19,17 @@ console.log(`aina listening on http://localhost:${server.port} (data: ${config.d
 const setup = aina.setupLink(publicUrl(config, server.port))
 if (setup) console.log(`${text.cli.setupLink(loginPolicy.linkMs / 60_000)}\n${setup}`)
 
+// Automatic restore points. The schedule keeps its state in each project's log.db, so a restart picks up
+// where it left off; checking every few minutes keeps an hourly point at most a few minutes late.
+const tickPoints = () => {
+  for (const f of aina.pointSchedule.tick().failed) console.error(text.cli.scheduleFailed(f.id), f.error)
+}
+tickPoints()
+const pointTimer = setInterval(tickPoints, 5 * 60_000)
+
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
+    clearInterval(pointTimer)
     server.stop()
     aina.close()
     process.exit(0)

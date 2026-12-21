@@ -4,29 +4,47 @@
 // "one writer per project" true without a lock.
 import { Database } from 'bun:sqlite'
 
-export type Param = string | number | null
+export type Param = string | number | null | Uint8Array
 
 export interface Db {
   readonly path: string
   run(sql: string, params?: readonly Param[]): { changes: number }
   all<R>(sql: string, params?: readonly Param[]): R[]
   get<R>(sql: string, params?: readonly Param[]): R | null
-  /** Several statements at once. Migrations only. */
+  /** Several statements at once. Migrations and fixed schemas only. */
   exec(sql: string): void
   /** BEGIN IMMEDIATE … COMMIT. Throwing inside rolls back and rethrows. fn must be synchronous. */
   tx<T>(fn: () => T): T
   readonly inTransaction: boolean
   /** Consistent copy of the whole database as of the last commit. Not allowed inside a transaction. */
   vacuumInto(path: string): void
-  /** Folds the WAL into the main file, so the file alone holds every committed page. */
+  /**
+   * Folds the WAL into the main file, so the file alone holds every committed page. Throws when a
+   * reader keeps it from finishing, since callers then read or rename the file itself.
+   */
   checkpoint(): void
   close(): void
 }
 
-export function openDb(path: string, mode: 'readwrite' | 'readonly' = 'readwrite'): Db {
+/**
+ * readwrite: a live database in WAL mode.
+ * scratch: a file only this connection touches (a restore point being prepared). Rollback journal,
+ * so closing it leaves no -wal or -shm behind and the file alone is the database.
+ * readonly: no writes, no journal.
+ * `layout` applies only when the file is created: the page size and auto_vacuum cannot change later.
+ */
+export function openDb(
+  path: string,
+  mode: 'readwrite' | 'scratch' | 'readonly' = 'readwrite',
+  layout?: { pageSize: number; incrementalVacuum: boolean },
+): Db {
   const db = mode === 'readonly' ? new Database(path, { readonly: true }) : new Database(path, { create: true })
-  if (mode === 'readwrite') {
-    db.run('PRAGMA journal_mode = WAL')
+  if (layout && (db.query('SELECT count(*) AS n FROM sqlite_schema').get() as { n: number }).n === 0) {
+    db.run(`PRAGMA page_size = ${layout.pageSize}`)
+    db.run(`PRAGMA auto_vacuum = ${layout.incrementalVacuum ? 'INCREMENTAL' : 'NONE'}`)
+  }
+  if (mode !== 'readonly') {
+    db.run(mode === 'scratch' ? 'PRAGMA journal_mode = DELETE' : 'PRAGMA journal_mode = WAL')
     // Every COMMIT reaches the disk before it returns. With NORMAL, a power cut could drop the last
     // commits of data.db and log.db independently, so a change and its record would disagree and the
     // clock could hand out a rev twice. fullfsync makes macOS flush the drive cache too (F_FULLFSYNC);
@@ -72,7 +90,8 @@ export function openDb(path: string, mode: 'readwrite' | 'readonly' = 'readwrite
       db.query('VACUUM INTO ?').run(target)
     },
     checkpoint() {
-      db.run('PRAGMA wal_checkpoint(TRUNCATE)')
+      const r = db.query('PRAGMA wal_checkpoint(TRUNCATE)').get() as { busy: number; log: number; checkpointed: number }
+      if (r.busy !== 0 || r.log !== r.checkpointed) throw new Error(`${path}: checkpoint could not finish`)
     },
     close() {
       db.close()

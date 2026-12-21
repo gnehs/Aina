@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ChangeRecord } from '../core/change'
 import { asRev, type ProjectId, type Rev } from '../core/ids'
@@ -22,6 +22,8 @@ export type ProjectStore = {
   readonly paths: ReturnType<DataPaths['project']>
   readonly db: Db
   readonly log: Db
+  /** snapshots/points.db: the restore points' pages. Its schema and content belong to snapshots/. */
+  readonly points: Db
   clock(): { clock: Rev; floor: Rev }
   drain(): number
   /**
@@ -33,7 +35,10 @@ export type ProjectStore = {
 
 type Journal = { op_id: string; expected_sha256: string; event: string }
 
-export function createProjectStores(deps: { paths: DataPaths; aina: AinaDb; migrate: Migrator }) {
+/** Runs once each time a project's files are opened, after the journal is reconciled. Injected by app.ts. */
+export type OnOpen = (store: ProjectStore) => void
+
+export function createProjectStores(deps: { paths: DataPaths; aina: AinaDb; migrate: Migrator; onOpen?: OnOpen }) {
   const open = new Map<ProjectId, ProjectStore & { close(): void }>()
   const opens = new Map<ProjectId, number>()
 
@@ -65,9 +70,13 @@ export function createProjectStores(deps: { paths: DataPaths; aina: AinaDb; migr
     const log = openDb(p.logDb)
     deps.migrate(log, 'log', `${id}-log`)
     reconcile(id, log)
+    // After reconciling, nothing in incoming/ is needed: a prepared file either became data.db or was aborted.
+    for (const f of readdirSync(p.incoming)) rmSync(join(p.incoming, f), { force: true, recursive: true })
     let db = openDb(p.dataDb)
     deps.migrate(db, 'project', `${id}-data`)
     db.run('INSERT OR IGNORE INTO _aina_meta (id, project_id, clock, floor) VALUES (1, ?, 0, 0)', [id])
+    // 64 KiB pages hold a 4 KiB chunk without overflow pages; incremental auto_vacuum returns swept space.
+    const points = openDb(join(p.snapshots, 'points.db'), 'readwrite', { pageSize: 65536, incrementalVacuum: true })
 
     const store = {
       id,
@@ -76,6 +85,7 @@ export function createProjectStores(deps: { paths: DataPaths; aina: AinaDb; migr
         return db
       },
       log,
+      points,
       clock() {
         const r = db.get<{ clock: number; floor: number }>('SELECT clock, floor FROM _aina_meta WHERE id = 1')
         if (!r) throw new Error(`${p.dataDb}: _aina_meta is missing`)
@@ -103,9 +113,11 @@ export function createProjectStores(deps: { paths: DataPaths; aina: AinaDb; migr
       close() {
         db.close()
         log.close()
+        points.close()
       },
     }
     drainOutbox(db, log)
+    deps.onOpen?.(store)
     opens.set(id, (opens.get(id) ?? 0) + 1)
     return store
   }

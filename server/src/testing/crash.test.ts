@@ -43,6 +43,15 @@ function invariant(w: World, ann: TestUser, projectId: ProjectId) {
   return logInvariantProblems(h.value, trackedTables)
 }
 
+/** No listed point is readable-but-incomplete: every one extracts, passes its hash check and shows its tree. */
+async function everyPointReadable(w: World, ann: TestUser, projectId: ProjectId) {
+  const { points } = await w.ok<{ points: { id: string }[] }>(ann.session, 'timemachine.list_restore_points', {
+    projectId,
+  })
+  for (const p of points) await w.ok(ann.session, 'timemachine.tree_at', { projectId, pointId: p.id })
+  return points.length
+}
+
 async function count(w: World, ann: TestUser, projectId: ProjectId, action: string) {
   const r = await w.ok<{ changes: { action: string }[] }>(ann.session, 'history.list_changes', {
     projectId,
@@ -86,6 +95,7 @@ for (const [point, landed] of [
       landed ? { title: '原本', rewinds: 1 } : { title: '倒回前', rewinds: 0 },
     )
     expect(invariant(w, ann, projectId)).toEqual([])
+    expect(await everyPointReadable(w, ann, projectId)).toBe(2)
 
     const now = await w.ok<Tree>(ann.session, 'projects.get', { projectId })
     const after = await w.invoke(ann.session, 'tree.rename_node', {
@@ -98,6 +108,40 @@ for (const [point, landed] of [
     w.close()
   })
 }
+
+for (const point of ['snapshot.before_points_commit', 'snapshot.after_points_commit'] as const) {
+  test(`killed mid-create at ${point}: the half-made point is not listed and the others still read`, async () => {
+    const { w, ann, projectId, node } = await setup()
+    await w.ok(ann.session, 'timemachine.create_restore_point', { projectId, name: '之前' })
+    const { basis } = await w.ok<Tree>(ann.session, 'projects.get', { projectId })
+    await w.ok(ann.session, 'tree.rename_node', { projectId, basis, nodeId: node, title: '改過' })
+    killAt(w, ann, point, 'timemachine.create_restore_point', { projectId, name: '被打斷' })
+
+    expect(await everyPointReadable(w, ann, projectId)).toBe(1)
+    const h = w.aina.gate.open(ann.session, projectId, { mode: 'read', role: 'view' })
+    if (!h.ok) throw new Error(h.error.code)
+    expect(storeOf(h.value).points.get<{ n: number }>('SELECT count(*) AS n FROM point')?.n).toBe(1)
+    await w.ok(ann.session, 'timemachine.create_restore_point', { projectId, name: '之後' })
+    expect(await everyPointReadable(w, ann, projectId)).toBe(2)
+    w.close()
+  })
+}
+
+test('killed mid-sweep: the deleted point stays deleted and every other point still reads', async () => {
+  const { w, ann, projectId, node } = await setup()
+  const ids: string[] = []
+  for (const title of ['一', '二', '三']) {
+    const { basis } = await w.ok<Tree>(ann.session, 'projects.get', { projectId })
+    await w.ok(ann.session, 'tree.rename_node', { projectId, basis, nodeId: node, title })
+    ids.push((await w.ok<{ id: string }>(ann.session, 'timemachine.create_restore_point', { projectId })).id)
+  }
+  killAt(w, ann, 'collect.before_commit', 'timemachine.delete_restore_point', { projectId, pointId: ids[1] })
+
+  expect(await everyPointReadable(w, ann, projectId)).toBe(2)
+  await w.ok(ann.session, 'timemachine.delete_restore_point', { projectId, pointId: ids[0] })
+  expect(await everyPointReadable(w, ann, projectId)).toBe(1)
+  w.close()
+})
 
 test('aina.db, data.db and log.db all sync every commit to disk, since a killed process cannot show a lost fsync', async () => {
   const { w, ann, projectId } = await setup()

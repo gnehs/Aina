@@ -27,6 +27,7 @@ export const text = {
     afterNotSibling: 'afterId 必須是新父節點底下的節點，或填 null 排第一個',
     agentCannotCreateProjects: '這個 Agent 沒有建立專案的權限',
     restorePointGone: '這個還原點已被刪除',
+    restorePointDamaged: '這個還原點的內容已損毀，無法取出。現有的內容沒有被改動',
   },
   issues: {
     changeOrGroup: 'changeId 和 groupId 要剛好填一個',
@@ -89,6 +90,10 @@ export const text = {
     noSuchUser: (username: string) => `找不到啟用中的帳號「${username}」`,
     noDatabase: (path: string) => `找不到 ${path}。請先啟動一次伺服器`,
     pendingMigrations: '資料庫需要升級。請先用新版本啟動一次伺服器，再執行這個指令',
+    legacyRestorePoints: (project: string, converted: number, lost: number) =>
+      `專案 ${project}：${converted} 個舊格式的還原點已轉成新格式` +
+      (lost ? `，${lost} 個找不到檔案或內容不符，已從清單移除` : ''),
+    scheduleFailed: (project: string) => `專案 ${project} 的自動還原點排程失敗：`,
     setupLink: (minutes: number) =>
       `還沒有任何帳號。用下面的連結建立第一個管理員（${minutes} 分鐘內有效，過期就重新啟動伺服器）：`,
   },

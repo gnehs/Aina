@@ -21,8 +21,8 @@ export type TestAgent = { readonly id: AgentId; readonly owner: UserId }
  * Real Aina minus the network: a temp data dir with real aina.db, data.db and log.db files, the real
  * gate, committer and outbox. Sessions come from the same auth functions the adapters use.
  */
-export function createWorld(dir: string = tempDir('aina-world')) {
-  let aina: Aina = openAina(dir)
+export function createWorld(dir: string = tempDir('aina-world'), opts: { now?: () => Date } = {}) {
+  let aina: Aina = openAina(dir, opts)
   const web: Via = { kind: 'web' }
 
   const bearer = new Map<string, Session>()
@@ -141,7 +141,7 @@ export function createWorld(dir: string = tempDir('aina-world')) {
     /** Closes every connection and opens the same data dir again, as a restart would. */
     reopen(): void {
       aina.close()
-      aina = openAina(dir)
+      aina = openAina(dir, opts)
     },
     close(): void {
       aina.close()

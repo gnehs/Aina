@@ -11,6 +11,9 @@ export const failpoints = [
   'drain.after_log_insert',
   'swap.before_rename',
   'swap.after_rename',
+  'snapshot.before_points_commit',
+  'snapshot.after_points_commit',
+  'collect.before_commit',
 ] as const
 export type Failpoint = (typeof failpoints)[number]
 
