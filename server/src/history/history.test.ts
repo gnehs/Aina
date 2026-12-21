@@ -208,3 +208,40 @@ test('undoing a create is a conflict while someone else has put a node under it'
   expect(await titles()).toEqual(['A', '阿寶加的'])
   w.close()
 })
+
+test('undoing a group does not quietly revert what someone else did between two of its changes', async () => {
+  const { w, ann, bob, projectId, read, changes, create } = await setup()
+  const q = await create('Q')
+  const x = await create('X')
+  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] })
+  const s = w.agentSession(agent)
+  const meta = { reason: '整理', task_id: 'tidy' }
+  await w.ok(s, 'tree.rename_node', { projectId, basis: (await read()).basis, nodeId: x, title: 'X1', ...meta })
+  await w.ok(bob.session, 'tree.move_node', {
+    projectId,
+    basis: (await read()).basis,
+    nodeId: x,
+    parentId: q,
+    afterId: null,
+  })
+  await w.ok(s, 'tree.rename_node', { projectId, basis: (await read()).basis, nodeId: x, title: 'X2', ...meta })
+  const group = (await changes())[0]?.groupId
+
+  const r = await w.invoke(ann.session, 'history.undo', { projectId, groupId: group })
+  expect(r).toMatchObject({
+    ok: false,
+    error: {
+      code: 'undo_conflict',
+      conflicts: [{ key: [x], expected: { title: 'X1', parent_id: null }, current: { title: 'X1', parent_id: q } }],
+    },
+  })
+  expect((await read()).tree.find((n) => n.id === x)).toMatchObject({ title: 'X2', parentId: q })
+
+  await w.ok(ann.session, 'history.undo', {
+    projectId,
+    groupId: group,
+    resolutions: [{ table: '_aina_nodes', key: [x], choice: 'keep' }],
+  })
+  expect((await read()).tree.find((n) => n.id === x)).toMatchObject({ title: 'X2', parentId: q })
+  w.close()
+})
