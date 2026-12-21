@@ -89,13 +89,13 @@ CREATE TABLE _aina_doc_blocks (
 | `_aina_sheet_dims` | node, tab, axis, id | 列高、欄寬、隱藏 |
 | `_aina_sheet_notes` | node, tab, row_id, col_id | 備註 |
 | `_aina_sheet_validations` | node, tab, rule_id | 資料驗證規則，範圍存成編號區段 |
-| `_aina_sheet_calc`、`_aina_sheet_calc_state` | | 衍生表：公式算出的值和它對應的版本（rationale 第 80、86 條） |
+| `_aina_sheet_calc`、`_aina_sheet_calc_state` | | 衍生表：公式算出的值和它對應的版本（rationale 第 94、100 條） |
 
 | 動作 | MCP 工具 | 角色 | 說明 |
 |---|---|---|---|
 | `sheet.load` | 無 | view | 網頁載入整張表（Univer 的 `IWorkbookData`），回傳 `basis` 和 `version` |
 | `sheet.version` | 無 | view | 這個節點最後被改的版本，網頁每兩秒輪詢 |
-| `sheet.apply` | 無 | use | 網頁送一批 Univer mutation 和它們的回讀（rationale 第 85 條）。一批是一個交易、一筆修改 |
+| `sheet.apply` | 無 | use | 網頁送一批 Univer mutation 和它們的回讀（rationale 第 99 條）。一批是一個交易、一筆修改 |
 | `sheet.read` | `read_sheet` | view | 不給 `range` 列出分頁；給 A1 範圍回傳值、公式、合併、備註、底色、驗證、列欄標題和 `basis` |
 | `sheet.edit_range` | `edit_sheet` | use | `{ range: 'B3:D4', values, basis }`，`=` 開頭是公式；寫入後伺服器重算公式 |
 | `sheet.edit_structure` | `edit_sheet_structure` | use | `{ op: 'insert' \| 'delete', at: '5' 或 'C', count }` |
