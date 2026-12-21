@@ -575,6 +575,26 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await dialog.locator('.undo-preview li').first().waitFor()
     const listed = await dialog.locator('.undo-preview li').count()
     assert(listed > 1, `group lists its changes before undoing: ${listed}`)
+    const numbers = await dialog.locator('.undo-index').evaluateAll((els) =>
+      els.map((e) => {
+        const r = document.createRange()
+        r.selectNodeContents(e)
+        return {
+          text: e.textContent ?? '',
+          width: r.getBoundingClientRect().width,
+          size: parseFloat(getComputedStyle(e).fontSize),
+        }
+      }),
+    )
+    assert(numbers.length === listed, `every listed change has a number: ${numbers.length} of ${listed}`)
+    assert(
+      numbers.every((x, i) => x.text === String(i + 1)),
+      `numbers run 1 to ${listed} in half-width digits: ${numbers.map((x) => x.text).join(',')}`,
+    )
+    const wide = numbers.filter((x) => x.width > x.size * 0.75 * x.text.length)
+    assert(wide.length === 0, `digits are half-width: ${wide.map((x) => `${x.text}:${x.width}`).join(', ')}`)
+    const fullWidth = await page.evaluate(() => /[０-９]/.test(document.body.innerText))
+    assert(!fullWidth, 'no full-width digits anywhere on the page')
     await page.waitForTimeout(300)
     await shot(page, run, '16-group-undo')
     await dialog.getByRole('button', { name: '取消' }).click()
