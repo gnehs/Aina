@@ -9,3 +9,4 @@ data/
 coverage/
 playwright-report/
 test-results/
+web/out/
