@@ -25,10 +25,10 @@ const seedMeta = {
   dryRun: false,
 } as const
 
-function setup(): { w: World; ann: TestUser; project: ProjectId; node: NodeId; basis: Rev } {
+async function setup(): Promise<{ w: World; ann: TestUser; project: ProjectId; node: NodeId; basis: Rev }> {
   const w = createWorld()
   const ann = w.user('小安')
-  const project = w.seedProject(ann)
+  const project = await w.createProject(ann)
   const node = newId.node()
   const h = w.aina.gate.open(ann.session, project, { mode: 'write', role: 'use' })
   if (!h.ok) throw new Error(h.error.code)
@@ -71,8 +71,8 @@ for (const [point, landed] of [
   ['commit.after_commit', true],
   ['drain.after_log_insert', true],
 ] as const) {
-  test(`killed at ${point}: every written row has exactly one log record after restart`, () => {
-    const { w, ann, project, node, basis } = setup()
+  test(`killed at ${point}: every written row has exactly one log record after restart`, async () => {
+    const { w, ann, project, node, basis } = await setup()
     killAt(w, point, { userId: ann.id, projectId: project, nodeId: node, basis, title: '改過' })
     const { h, renames } = afterRestart(w, ann, project)
     expect({ title: h.view().node(node).title, renames }).toEqual(
