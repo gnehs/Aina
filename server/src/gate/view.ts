@@ -30,7 +30,17 @@ export interface ReadView {
 
 type Tree = { visible: Map<string, NodeRow>; order: NodeRow[]; all: Map<string, NodeRow> }
 
-export function createView(db: Db, visibility: Visibility): { view: ReadView; invalidate(): void } {
+export type ViewHandle = {
+  readonly view: ReadView
+  invalidate(): void
+  /**
+   * Whether this handle may touch the node at all: it exists and, for agents, neither it nor an
+   * ancestor is agent_hidden. Deleted state is ignored, so trash can be restored. For the committer.
+   */
+  reachable(id: NodeId): boolean
+}
+
+export function createView(db: Db, visibility: Visibility): ViewHandle {
   let tree: Tree | null = null
 
   const load = (): Tree => {
@@ -131,6 +141,16 @@ export function createView(db: Db, visibility: Visibility): { view: ReadView; in
     view,
     invalidate() {
       tree = null
+    },
+    reachable(id) {
+      const all = load().all
+      let cur = all.get(id)
+      while (cur) {
+        if (visibility.hideAgentHidden && cur.agent_hidden === 1) return false
+        if (cur.parent_id === null) return true
+        cur = all.get(cur.parent_id)
+      }
+      return false
     },
   }
 }

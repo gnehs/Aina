@@ -1,0 +1,94 @@
+import { afterEach, expect, test } from 'bun:test'
+import { cleanupTempDirs } from '../testing/tmp'
+import { createWorld } from '../testing/world'
+
+afterEach(cleanupTempDirs)
+
+test('a token scoped to A reads B exactly like a project that does not exist, and B is never opened', async () => {
+  const w = createWorld()
+  const ann = w.user('小安')
+  const a = await w.createProject(ann, '旅行安排')
+  const b = await w.createProject(ann, '資產管理')
+  await w.ok(ann.session, 'tree.create_node', { projectId: b, parentId: null, kind: 'doc', title: '帳戶', basis: 0 })
+  w.reopen()
+
+  // The agent does hold a grant on B; only the token's scope keeps it out.
+  const agent = w.agent(ann, 'Rakazo', {
+    grants: [
+      { project: a, role: 'use' },
+      { project: b, role: 'use' },
+    ],
+  })
+  const scoped = w.agentSession(agent, { projects: [a] })
+  const ghost = w.unknownProjectId()
+
+  expect(await w.invoke(scoped, 'projects.get', { projectId: b })).toEqual(
+    await w.invoke(scoped, 'projects.get', { projectId: ghost }),
+  )
+  expect(await w.http(scoped, 'projects.get', { projectId: b })).toEqual(
+    await w.http(scoped, 'projects.get', { projectId: ghost }),
+  )
+  const mcp = await w.mcp(scoped)
+  expect(await mcp.call('get_project', { projectId: b })).toEqual(await mcp.call('get_project', { projectId: ghost }))
+  await mcp.close()
+
+  expect(await w.invoke(scoped, 'projects.list', {})).toMatchObject({ ok: true, value: { projects: [{ id: a }] } })
+  expect(w.openCount(b)).toBe(0)
+  expect((await w.invoke(scoped, 'projects.get', { projectId: a })).ok).toBe(true)
+  w.close()
+})
+
+test("an admin cannot read another person's project", async () => {
+  const w = createWorld()
+  const admin = w.user('管理員', { admin: true })
+  const ann = w.user('小安')
+  const p = await w.createProject(ann, '資產管理')
+  const asAdmin = await w.invoke(admin.session, 'projects.get', { projectId: p })
+  expect(asAdmin).toEqual(await w.invoke(admin.session, 'projects.get', { projectId: w.unknownProjectId() }))
+  expect(await w.ok(admin.session, 'projects.list', {})).toEqual({
+    projects: [expect.objectContaining({ id: admin.notes })],
+  })
+  w.close()
+})
+
+test('every account has its own notes project that nobody else can open', async () => {
+  const w = createWorld()
+  const ann = w.user('小安')
+  const bob = w.user('阿寶', { admin: true })
+  const agent = w.agent(ann, 'Rakazo')
+  expect(await w.ok(ann.session, 'projects.list', {})).toEqual({
+    projects: [expect.objectContaining({ id: ann.notes, flavor: 'notes', role: 'owner' })],
+  })
+  for (const s of [bob.session, w.agentSession(agent)]) {
+    expect(await w.invoke(s, 'projects.get', { projectId: ann.notes })).toMatchObject({
+      ok: false,
+      error: { code: 'not_found' },
+    })
+  }
+  w.close()
+})
+
+test('agents must give a reason for writes, and see only the tools they may use', async () => {
+  const w = createWorld()
+  const ann = w.user('小安')
+  const plain = w.agent(ann, 'Rakazo')
+  const creator = w.agent(ann, 'Builder', { canCreateProjects: true })
+  const s = w.agentSession(creator)
+  expect(await w.invoke(s, 'projects.create', { name: '草稿' })).toMatchObject({
+    ok: false,
+    error: { code: 'invalid', issues: [{ path: 'reason' }] },
+  })
+  const draft = await w.ok<{ id: string; lifecycle: string; owner: string }>(s, 'projects.create', {
+    name: '草稿',
+    reason: '使用者要我整理旅行討論',
+  })
+  expect(draft).toMatchObject({ lifecycle: 'draft', owner: ann.id })
+
+  const mcpPlain = await w.mcp(w.agentSession(plain))
+  expect(await mcpPlain.tools()).not.toContain('create_project')
+  expect((await mcpPlain.call('create_project', { name: 'x', reason: 'y' })).text).toBe(
+    JSON.stringify({ ok: false, error: { code: 'not_found', message: '找不到' } }),
+  )
+  await mcpPlain.close()
+  w.close()
+})

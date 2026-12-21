@@ -48,3 +48,31 @@ export const getProject = defineAction({
     })),
   }),
 })
+
+export const retireProject = defineAction({
+  name: 'projects.retire',
+  summary: text.actions.retireProject,
+  mcp: { tool: 'retire_project' },
+  scope: 'project',
+  effect: 'platform',
+  mode: 'manage',
+  role: 'owner',
+  mutates: true,
+  input: z.object({ projectId: ProjectIdSchema }),
+  example: { projectId: 'prj_01JEXAMPLE0000000000000000' },
+  run: (ctx) => ctx.services.lifecycle.transition(ctx.handle, ctx.meta, 'retired'),
+})
+
+export const activateProject = defineAction({
+  name: 'projects.activate',
+  summary: text.actions.activateProject,
+  mcp: { tool: 'activate_project' },
+  scope: 'project',
+  effect: 'platform',
+  mode: 'manage',
+  role: 'owner',
+  mutates: true,
+  input: z.object({ projectId: ProjectIdSchema }),
+  example: { projectId: 'prj_01JEXAMPLE0000000000000000' },
+  run: (ctx) => ctx.services.lifecycle.transition(ctx.handle, ctx.meta, 'active'),
+})

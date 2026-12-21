@@ -95,8 +95,8 @@ export function commit<T>(
   const db = store.db
   const { clock, floor } = store.clock()
   const rev = asRev(clock + 1)
-  const startView = createView(db, handle.visibility).view
-  startView.nodes()
+  const startView = createView(db, handle.visibility)
+  startView.view.nodes()
   const live = createView(db, handle.visibility)
   const touched = new Map<string, Touched>()
 
@@ -196,7 +196,8 @@ export function commit<T>(
       if (stale.length) throw new Abort({ code: 'conflict', message: text.errors.conflict, basis, rows: stale })
     }
 
-    // A row may change only if its node was visible before the write; a new row only if it lands visible.
+    // A row may change only if its node was reachable before the write (trash counts, agent-hidden does
+    // not); a new row only if it lands on a visible node.
     const endView = createView(db, handle.visibility).view
     for (const t of touched.values()) {
       if (!t.written) continue
@@ -207,8 +208,8 @@ export function commit<T>(
             return after ? t.table.nodeOf(after) : null
           })()
       if (node === null) continue
-      const seen = t.before ? startView.findNode(node) : endView.findNode(node)
-      if (seen === null) throw new Abort(notFound)
+      const allowed = t.before ? startView.reachable(node) : endView.findNode(node) !== null
+      if (!allowed) throw new Abort(notFound)
     }
 
     db.run('UPDATE _aina_meta SET clock = ? WHERE id = 1', [rev])
