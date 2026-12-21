@@ -10,6 +10,11 @@
   "dependencies": {
     "@ui-sdk/core": "0.1.0-beta.26",
     "@ui-sdk/react": "0.1.0-beta.26",
+    "@univerjs/core": "1.6.3",
+    "@univerjs/preset-sheets-core": "1.6.3",
+    "@univerjs/preset-sheets-data-validation": "1.6.3",
+    "@univerjs/preset-sheets-note": "1.6.3",
+    "@univerjs/presets": "1.6.3",
     "lucide-react": "1.94.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
