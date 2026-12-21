@@ -266,7 +266,7 @@ await w.ok(session, 'timemachine.tree_at', { projectId, pointId })
 - 撤銷整組時，每一列從最新那筆修改往回逐筆比對：這一列必須剛好是那筆修改留下的內容才往回退一步。別人夾在組內兩筆修改之間的修改也算衝突，不會被默默還原。
 - Agent 刪除看得到的節點時，底下不給 Agent 看的節點跟著進垃圾桶。不擋下來，因為擋下來等於告訴 Agent 底下有東西。Agent 的回應和它讀到的紀錄，和刪除一個沒有隱藏子節點的節點完全一樣；人讀到的那筆修改帶 `detail: { change: 'hidden_along', nodes }`，網頁顯示「連帶 N 個不給 Agent 看的節點」。撤銷這筆，整個子樹一起回來。數字在寫入時算（`changes/committer.ts` 的 `hiddenAlong`），早就在垃圾桶裡的不算。
 - 讀修改紀錄、還原點和還原點當時的樹要「使用」以上，「檢視」的人看不到歷史。
-- 事件的 `detail` 用 `change` 區分種類，誰讀得到寫在 `core/change.ts` 的 `detailAudience`。Agent 讀不到成員和 Agent 進出的事件。新增一種事件要在那張表加一行，否則編譯不過。
+- 事件的 `detail` 用 `change` 區分種類，誰讀得到寫在 `core/change.ts` 的 `detailAudience`。Agent 讀不到成員和 Agent 進出的事件。它讀得到的修改仍然寫著是誰改的：看得到內容的 Agent 也看得到那段內容的作者，沒改過內容的成員不會出現。新增一種事件要在那張表加一行，否則編譯不過。
 - Agent 撤銷時只看得到、也只會撤銷它看得到的列。看不到的列不出現在 `undo_conflict`，也不會被改。
 
 ## 錯誤
