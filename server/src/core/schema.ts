@@ -1,0 +1,68 @@
+import { z } from 'zod'
+import type { Issue } from './errors'
+import { idPrefix, type NodeId, type ProjectId, type RestorePointId, type Rev, type TaskId } from './ids'
+import { text } from './text'
+
+export { z }
+
+const prefixed = <T>(prefix: string) =>
+  z
+    .string()
+    .regex(new RegExp(`^${prefix}[0-9A-Z]{26}$`), { message: text.issues.invalidFormat })
+    .transform((s) => s as T)
+
+export const ProjectIdSchema = prefixed<ProjectId>(idPrefix.project)
+export const NodeIdSchema = prefixed<NodeId>(idPrefix.node)
+export const RestorePointIdSchema = prefixed<RestorePointId>(idPrefix.restorePoint)
+export const ChangeIdSchema = z.string().min(1)
+export const TaskIdSchema = z
+  .string()
+  .min(1)
+  .max(200)
+  .transform((s) => s as TaskId)
+
+/** The clock value a read returned. Every write that changes existing content carries one. */
+export const BasisSchema = z
+  .number({ message: text.issues.basis })
+  .int()
+  .nonnegative()
+  .transform((n) => n as Rev)
+
+export const TitleSchema = z.string().trim().min(1, { message: text.issues.titleBlank }).max(200)
+
+/** Fields every mutating action accepts on the wire, on top of its own input. */
+export const writeMetaShape = {
+  reason: z.string().trim().min(1).max(1000).optional(),
+  task_id: TaskIdSchema.optional(),
+  model: z.string().min(1).max(200).optional(),
+  dry_run: z.boolean().optional(),
+}
+
+/** zod issues → "哪裡錯、怎麼改" (spec §12). */
+export function explainIssues(issues: readonly z.core.$ZodIssue[]): Issue[] {
+  return issues.map((issue) => ({ path: issue.path.map(String).join('.') || '(root)', message: explain(issue) }))
+}
+
+const authored = /[\u3400-\u9fff]/
+
+function explain(issue: z.core.$ZodIssue): string {
+  if (authored.test(issue.message)) return issue.message
+  switch (issue.code) {
+    case 'invalid_type':
+      return issue.input === undefined ? text.issues.required : text.issues.expected(issue.expected)
+    case 'too_small':
+      return text.issues.tooSmall
+    case 'too_big':
+      return text.issues.tooBig
+    case 'invalid_format':
+      return text.issues.invalidFormat
+    case 'unrecognized_keys':
+      return issue.keys.map(text.issues.unknownKey).join('；')
+    case 'invalid_value':
+      return text.issues.invalidValue(issue.values.map(String).join('、'))
+    case 'custom':
+      return issue.message || text.issues.generic
+    default:
+      return issue.message || text.issues.generic
+  }
+}

@@ -1,0 +1,32 @@
+import { join } from 'node:path'
+import type { ProjectId } from '../core/ids'
+
+/**
+ * Disk layout, decision 01 §1. Two roots per project:
+ *   projects/<id>/    only the aina service touches it: data.db, log.db, snapshots/, blobs/
+ *   workspaces/<id>/  the only thing the runner mounts (M3): app/, files/, tmp/
+ */
+export type DataPaths = ReturnType<typeof dataPaths>
+
+export function dataPaths(root: string) {
+  return {
+    root,
+    ainaDb: join(root, 'aina.db'),
+    preMigration: join(root, 'pre-migration'),
+    project(id: ProjectId) {
+      const dir = join(root, 'projects', id)
+      return {
+        dir,
+        dataDb: join(dir, 'data.db'),
+        logDb: join(dir, 'log.db'),
+        snapshots: join(dir, 'snapshots'),
+        blobs: join(dir, 'blobs'),
+        incoming: join(dir, 'incoming'),
+      }
+    },
+    workspace(id: ProjectId) {
+      const dir = join(root, 'workspaces', id)
+      return { dir, app: join(dir, 'app'), files: join(dir, 'files'), tmp: join(dir, 'tmp') }
+    },
+  }
+}

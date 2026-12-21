@@ -1,0 +1,19 @@
+{
+  "name": "@aina/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun src/main.ts",
+    "migrations:lock": "bun src/migrations/lock-cli.ts",
+    "schema:doc": "bun src/migrations/schema-doc-cli.ts"
+  },
+  "dependencies": {
+    "@hono/bun": "1.0.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "hono": "5.0.4",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0"
+  }
+}

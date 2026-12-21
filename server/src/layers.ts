@@ -1,0 +1,46 @@
+/**
+ * Module layering as data. layers.test.ts reads every source file's imports and fails on a violation.
+ * Paths are relative to server/src. A file belongs to the first layer whose `paths` entry prefixes it.
+ */
+export type Layer = {
+  readonly name: string
+  readonly paths: readonly string[]
+  readonly mayImport: readonly string[] | 'all'
+}
+
+const actionFolders = ['tree/', 'projects/', 'history/', 'timemachine/', 'search/', 'kinds/']
+
+export const layers: readonly Layer[] = [
+  { name: 'testing', paths: ['testing/'], mayImport: 'all' },
+  { name: 'core', paths: ['core/'], mayImport: [] },
+  { name: 'store', paths: ['store/'], mayImport: ['core'] },
+  { name: 'migrations', paths: ['migrations/'], mayImport: ['core', 'store'] },
+  { name: 'auth', paths: ['auth/'], mayImport: ['core', 'store'] },
+  { name: 'gate', paths: ['gate/'], mayImport: ['core', 'store'] },
+  { name: 'fts', paths: ['fts/'], mayImport: ['core', 'store', 'gate'] },
+  { name: 'changes', paths: ['changes/'], mayImport: ['core', 'store', 'gate', 'fts'] },
+  { name: 'snapshots', paths: ['snapshots/'], mayImport: ['core', 'store', 'gate', 'changes', 'migrations'] },
+  { name: 'actions', paths: ['actions/'], mayImport: ['core', 'store', 'gate', 'fts', 'changes', 'snapshots'] },
+  { name: 'features', paths: actionFolders, mayImport: ['core', 'actions'] },
+  { name: 'registry', paths: ['registry.ts'], mayImport: ['core', 'actions', 'features'] },
+  { name: 'adapters', paths: ['adapters/'], mayImport: ['core', 'actions', 'auth', 'registry'] },
+  { name: 'app', paths: ['app.ts', 'main.ts', 'layers.ts'], mayImport: 'all' },
+]
+
+/** Packages that may be imported only from the listed files or folders. */
+export const packageHomes: Readonly<Record<string, readonly string[]>> = {
+  'bun:sqlite': ['store/sqlite.ts'],
+  hono: ['adapters/http.ts'],
+  '@hono/bun': ['main.ts'],
+  '@modelcontextprotocol/sdk': ['adapters/mcp.ts', 'testing/'],
+}
+
+/** Exported names that only some layers may import, even from a layer they may otherwise use. */
+export const restrictedSymbols: readonly {
+  readonly from: string
+  readonly name: string
+  readonly allowed: readonly string[]
+}[] = [
+  { from: 'gate/gate.ts', name: 'storeOf', allowed: ['gate/', 'changes/', 'snapshots/', 'fts/', 'testing/'] },
+  { from: 'auth/session.ts', name: 'mintSession', allowed: ['auth/'] },
+]
