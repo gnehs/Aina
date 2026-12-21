@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { Issue } from './errors'
 import {
+  type AgentId,
   type InviteId,
   idPrefix,
   type NodeId,
@@ -9,6 +10,7 @@ import {
   type RestorePointId,
   type Rev,
   type TaskId,
+  type TokenId,
   type UserId,
 } from './ids'
 import { text } from './text'
@@ -27,6 +29,10 @@ export const RestorePointIdSchema = prefixed<RestorePointId>(idPrefix.restorePoi
 export const UserIdSchema = prefixed<UserId>(idPrefix.user)
 export const PasskeyIdSchema = prefixed<PasskeyId>(idPrefix.passkey)
 export const InviteIdSchema = prefixed<InviteId>(idPrefix.invite)
+export const AgentIdSchema = prefixed<AgentId>(idPrefix.agent)
+export const TokenIdSchema = prefixed<TokenId>(idPrefix.token)
+/** A project or node icon: one emoji or a few characters. null puts back the default. */
+export const IconSchema = z.string().trim().min(1).max(32).nullable()
 export const ChangeIdSchema = z.string().min(1)
 export const TaskIdSchema = z
   .string()

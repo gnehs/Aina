@@ -10,8 +10,11 @@ import { registrationOptions, relyingParty, verifyRegistration } from './auth/pa
 import { checkPassword, hashPassword } from './auth/passwords'
 import { agentSessionFromToken } from './auth/session'
 import { createThrottle } from './auth/throttle'
+import { issueAgentToken } from './auth/tokens'
 import { createWebAuth } from './auth/web'
+import type { TokenId } from './core/ids'
 import { text } from './core/text'
+import { isPast } from './core/time'
 import { createGate } from './gate/gate'
 import { loadMigrations, migrate, migrationState, preMigrationCopier, srcRoot } from './migrations/migrate'
 import { registry, resolveTable } from './registry'
@@ -57,6 +60,10 @@ export const linkUrl = {
  * crash left behind. `origins` are where people open Aina (AINA_ORIGIN, else localhost on `port`);
  * passkeys belong to the first of them a browser allows WebAuthn on.
  */
+/** Request → client address, filled by main.ts before routing. Requests are dropped with the map entry. */
+const clientIps = new WeakMap<Request, string>()
+const tokenTouchEveryMs = 10 * 60_000
+
 export type SiteOptions = { origins?: readonly string[] | null; port?: number; now?: () => Date }
 
 export function openAina(dataDir: string, site: SiteOptions = {}) {
@@ -109,15 +116,44 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     },
     issueInvite: (by, opts) => issueInvite(aina, by, opts),
     issueResetLink: (userId) => issueResetLink(aina, userId),
+    issueToken: (agentId, opts) =>
+      issueAgentToken(aina, agentId, {
+        ...(opts.name === null ? {} : { name: opts.name }),
+        ...(opts.projects === 'all' ? {} : { projects: opts.projects }),
+        ...(opts.expiresAt === null ? {} : { expiresAt: opts.expiresAt }),
+      }),
   }
-  const services = createServices({ aina, stores, gate, snapshots, tables: resolveTable, credentials })
+  const siteUrl = site.origins?.[0] ?? `http://localhost:${site.port ?? 3000}`
+  const services = createServices({ aina, stores, gate, snapshots, tables: resolveTable, credentials, siteUrl })
   const invoke = createInvoke({ aina, gate, services })
 
   /** Bearer tokens → agents. People come in through `webAuth` (cookies), which every login ceremony feeds. */
   const authenticate: Authenticate = (request, surface) => {
     const header = request.headers.get('authorization') ?? ''
     const token = header.match(/^Bearer\s+(\S+)$/i)?.[1]
-    return token ? agentSessionFromToken(aina, token, { kind: surface }) : null
+    const session = token ? agentSessionFromToken(aina, token, { kind: surface }) : null
+    if (session?.actor.kind === 'agent') noteTokenUse(session.actor.tokenId, request, surface)
+    return session
+  }
+
+  /**
+   * When and from where a token was last used, for its person's token list. Written at most every
+   * ten minutes unless the source changes, so an agent's every call does not write aina.db.
+   */
+  const noteTokenUse = (tokenId: TokenId, request: Request, surface: 'web' | 'mcp') => {
+    const t = aina.token(tokenId)
+    if (!t) return
+    const client = request.headers.get('user-agent')?.split(' ')[0]?.slice(0, 60)
+    const from = [surface === 'mcp' ? 'MCP' : 'API', clientIps.get(request), client].filter(Boolean).join(' · ')
+    const at = now()
+    if (
+      t.lastUsedFrom === from &&
+      t.lastUsedAt &&
+      !isPast(Date.parse(t.lastUsedAt) + tokenTouchEveryMs, at.getTime())
+    ) {
+      return
+    }
+    aina.touchToken(t.id, at.toISOString(), from)
   }
   const webAuth = createWebAuth(aina, { rp, throttle })
 
@@ -130,6 +166,10 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     invoke,
     registry,
     pointSchedule,
+    /** main.ts tells us each request's address (Bun's requestIP), for the token list's「來源」. */
+    rememberClientIp(request: Request, ip: string | null) {
+      if (ip) clientIps.set(request, ip)
+    },
     http: (opts: { authenticate?: Authenticate; staticFiles?: StaticHandler[]; origins?: readonly string[] } = {}) =>
       createHttpApp({
         registry,

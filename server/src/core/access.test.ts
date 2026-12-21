@@ -14,6 +14,8 @@ const project = (flavor: ProjectFlavor = 'normal'): ProjectFacts => ({
   owner,
   flavor,
   lifecycle: 'active',
+  icon: null,
+  createdByAgent: null,
 })
 
 const human = (userId: UserId): Actor => ({ kind: 'human', userId, loginId: 'lgn_test' as LoginId })

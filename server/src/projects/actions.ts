@@ -1,5 +1,5 @@
 import { defineAction } from '../actions/define'
-import { ProjectIdSchema, TitleSchema, z } from '../core/schema'
+import { IconSchema, ProjectIdSchema, TitleSchema, z } from '../core/schema'
 import { text } from '../core/text'
 
 export const createProject = defineAction({
@@ -9,7 +9,8 @@ export const createProject = defineAction({
   scope: 'account',
   mutates: true,
   availableTo: (actor) => actor.kind === 'human' || (actor.kind === 'agent' && actor.canCreateProjects),
-  input: z.object({ name: TitleSchema }),
+  /** Agents get a list of similar projects they can already see instead of a new draft, unless ignoreSimilar. */
+  input: z.object({ name: TitleSchema, ignoreSimilar: z.boolean().optional() }),
   example: { name: '旅行安排' },
   run: (ctx, input) => ctx.services.projects.create(ctx.session, ctx.meta, input),
 })
@@ -45,6 +46,7 @@ export const getProject = defineAction({
       icon: n.icon,
       pos: n.pos,
       rev: n._rev,
+      agentHidden: n.agent_hidden === 1,
     })),
   }),
 })
@@ -75,4 +77,46 @@ export const activateProject = defineAction({
   input: z.object({ projectId: ProjectIdSchema }),
   example: { projectId: 'prj_01JEXAMPLE0000000000000000' },
   run: (ctx) => ctx.services.lifecycle.transition(ctx.handle, ctx.meta, 'active'),
+})
+
+export const renameProject = defineAction({
+  name: 'projects.rename',
+  summary: text.actions.renameProject,
+  mcp: { tool: 'rename_project' },
+  scope: 'project',
+  effect: 'platform',
+  mode: 'write',
+  role: 'develop',
+  mutates: true,
+  input: z.object({ projectId: ProjectIdSchema, name: TitleSchema }),
+  example: { projectId: 'prj_01JEXAMPLE0000000000000000', name: '東京賞櫻' },
+  run: (ctx, input) => ctx.services.settings.rename(ctx.handle, ctx.meta, input.name),
+})
+
+export const setProjectIcon = defineAction({
+  name: 'projects.set_icon',
+  summary: text.actions.setProjectIcon,
+  mcp: { tool: 'set_project_icon' },
+  scope: 'project',
+  effect: 'platform',
+  mode: 'write',
+  role: 'develop',
+  mutates: true,
+  input: z.object({ projectId: ProjectIdSchema, icon: IconSchema }),
+  example: { projectId: 'prj_01JEXAMPLE0000000000000000', icon: '🌸' },
+  run: (ctx, input) => ctx.services.settings.setIcon(ctx.handle, ctx.meta, input.icon),
+})
+
+export const retireDraft = defineAction({
+  name: 'projects.retire_draft',
+  summary: text.actions.retireDraft,
+  mcp: { tool: 'retire_draft' },
+  scope: 'project',
+  effect: 'platform',
+  mode: 'manage',
+  role: 'develop',
+  mutates: true,
+  input: z.object({ projectId: ProjectIdSchema }),
+  example: { projectId: 'prj_01JEXAMPLE0000000000000000' },
+  run: (ctx) => ctx.services.lifecycle.retireDraft(ctx.handle, ctx.meta),
 })

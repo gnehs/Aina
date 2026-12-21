@@ -1,0 +1,340 @@
+import type { WriteMeta } from '../changes/committer'
+import { type AtLeast, atLeast, type GrantRole, meet, type ProjectFacts, type Role } from '../core/access'
+import { assertSession, type Session } from '../core/actor'
+import { fail } from '../core/errors'
+import type { AgentId, ProjectId, TokenId, UserId } from '../core/ids'
+import { text } from '../core/text'
+import { isPast, isValidTime } from '../core/time'
+import type { Gate, Handle } from '../gate/gate'
+import type { AgentFacts, AinaDb, TokenFacts } from '../store/aina-db'
+import type { ProjectStores } from '../store/project-store'
+import { eventRecord } from './services'
+
+/** What issuing a token needs from auth/: the secret is made and hashed there, never here. */
+export type TokenIssuer = (
+  agentId: AgentId,
+  opts: { name: string | null; projects: 'all' | readonly ProjectId[]; expiresAt: string | null },
+) => { readonly tokenId: TokenId; readonly token: string }
+
+export type SharingDeps = {
+  readonly aina: AinaDb
+  readonly stores: ProjectStores
+  readonly gate: Gate
+  readonly issueToken: TokenIssuer
+  /** Where agents reach this Aina: the public address plus /mcp. */
+  readonly mcpUrl: string
+}
+
+/** Agents never rise above develop, whatever the grant says (core/access.ts). */
+const agentCeiling: GrantRole = 'develop'
+
+/**
+ * Who may work in a project and how (spec §11): its members, the agents people let in, and the agents
+ * and tokens each person manages. Every change to who can get in is logged in the project's log.db.
+ */
+export function createSharing(deps: SharingDeps) {
+  const { aina, stores, gate } = deps
+
+  /** Records a change of who may get in, in the same aina.db transaction as the change itself. */
+  const logged = <T>(project: ProjectId, meta: WriteMeta, detail: unknown, fn: () => T): T => {
+    const value = aina.withEvent(project, eventRecord(meta, 0, detail), fn)
+    stores.drainEvents()
+    return value
+  }
+
+  const humanOf = (session: Session) => {
+    assertSession(session)
+    return session.actor.kind === 'human' ? session.actor : fail.notFound()
+  }
+
+  const person = (id: UserId) => {
+    const u = aina.user(id)
+    return { userId: id, username: u?.username ?? null, displayName: u?.name ?? id }
+  }
+
+  /** The role the person holds in the project, or null when they hold none. */
+  const roleOf = (project: ProjectFacts, user: UserId): Role | null =>
+    project.owner === user ? 'owner' : aina.grant({ user }, project.id)
+
+  /** What an agent can actually do: its grant, bounded by its person and by the agent ceiling. */
+  const agentRole = (project: ProjectFacts, agent: AgentFacts, grant: GrantRole): Role | null => {
+    const owner = aina.user(agent.owner)
+    const principal = owner && !owner.disabled ? roleOf(project, agent.owner) : null
+    return principal === null ? null : meet(meet(grant, principal), agentCeiling)
+  }
+
+  const notShareable = (project: ProjectFacts) => {
+    if (project.flavor === 'notes') fail.notAllowed(text.rules.notesCannotShare)
+  }
+
+  /** A member to change: someone holding a grant here, never the owner. */
+  const memberOf = (project: ProjectFacts, userId: UserId) => {
+    if (project.owner === userId || aina.grant({ user: userId }, project.id) === null) fail.notFound()
+    return aina.user(userId) ?? fail.notFound()
+  }
+
+  const members = {
+    list(h: Handle) {
+      const project = aina.project(h.project.id) ?? fail.notFound()
+      const viewer = humanOf(h.session)
+      return {
+        owner: person(project.owner),
+        members: aina.memberGrants(project.id).map(({ user, role }) => ({
+          ...person(user.id),
+          role,
+          disabled: user.disabled,
+        })),
+        agents: aina.agentGrants(project.id).flatMap(({ agent, role }) => {
+          const effective = agentRole(project, agent, role)
+          return effective === null
+            ? []
+            : [{ agentId: agent.id, name: agent.name, owner: person(agent.owner), role, effectiveRole: effective }]
+        }),
+        you: { userId: viewer.userId, role: h.role },
+      }
+    },
+
+    /**
+     * Adds an existing account by its exact username, or changes the role of someone already in. Only
+     * exact names: there is no partial match to walk the account list with. Sharing a draft keeps it.
+     */
+    add(h: Handle<'manage', 'owner'>, meta: WriteMeta, input: { username: string; role: GrantRole }) {
+      notShareable(h.project)
+      const user = aina.userByUsername(input.username)
+      if (!user || user.disabled) return fail.notAllowed(text.rules.noSuchUsername)
+      if (user.id === h.project.owner) return fail.notAllowed(text.rules.ownerIsMember)
+      const detail = { change: 'member_set', userId: user.id, name: user.name, role: input.role }
+      logged(h.project.id, meta, detail, () =>
+        aina.setGrant({ user: user.id }, h.project.id, input.role, meta.actorKey),
+      )
+      return members.list(h)
+    },
+
+    setRole(h: Handle<'manage', 'owner'>, meta: WriteMeta, input: { userId: UserId; role: GrantRole }) {
+      const user = memberOf(h.project, input.userId)
+      const detail = { change: 'member_set', userId: user.id, name: user.name, role: input.role }
+      logged(h.project.id, meta, detail, () =>
+        aina.setGrant({ user: user.id }, h.project.id, input.role, meta.actorKey),
+      )
+      return members.list(h)
+    },
+
+    /** The person and every agent of theirs lose access; their next request is refused. */
+    remove(h: Handle<'manage', 'owner'>, meta: WriteMeta, userId: UserId) {
+      const user = memberOf(h.project, userId)
+      logged(h.project.id, meta, { change: 'member_removed', userId: user.id, name: user.name }, () => {
+        aina.deleteGrant({ user: user.id }, h.project.id)
+        aina.deleteAgentGrantsOf(user.id, h.project.id)
+      })
+      return members.list(h)
+    },
+
+    leave(h: Handle, meta: WriteMeta) {
+      const actor = humanOf(h.session)
+      if (h.project.owner === actor.userId) fail.notAllowed(text.rules.ownerCannotLeave)
+      logged(h.project.id, meta, { change: 'member_left', userId: actor.userId }, () => {
+        aina.deleteGrant({ user: actor.userId }, h.project.id)
+        aina.deleteAgentGrantsOf(actor.userId, h.project.id)
+      })
+      return {}
+    },
+
+    /** The new owner must already be a member. The old owner stays on as a developer. */
+    transfer(h: Handle<'manage', 'owner'>, meta: WriteMeta, userId: UserId) {
+      notShareable(h.project)
+      const user = memberOf(h.project, userId)
+      if (user.disabled) fail.notAllowed(text.rules.noSuchUsername)
+      const from = h.project.owner
+      logged(h.project.id, meta, { change: 'owner_transferred', from, to: user.id, name: user.name }, () => {
+        aina.setProjectOwner(h.project.id, user.id)
+        aina.deleteGrant({ user: user.id }, h.project.id)
+        aina.setGrant({ user: from }, h.project.id, 'develop', meta.actorKey)
+      })
+      return {}
+    },
+
+    /** Takes one agent out of the project, whoever it belongs to. Its person stays. */
+    removeAgent(h: Handle<'manage', 'owner'>, meta: WriteMeta, agentId: AgentId) {
+      const agent = aina.agent(agentId)
+      if (!agent || aina.grant({ agent: agentId }, h.project.id) === null) return fail.notFound()
+      logged(h.project.id, meta, { change: 'agent_removed', agentId, name: agent.name }, () =>
+        aina.deleteGrant({ agent: agentId }, h.project.id),
+      )
+      return members.list(h)
+    },
+
+    /** People the caller already shares a project with, to pick from instead of typing a username. */
+    candidates(session: Session) {
+      const actor = humanOf(session)
+      return aina.coMembers(actor.userId).map((u) => person(u.id))
+    },
+  }
+
+  /**
+   * Project name and icon. People: only the owner. Agents: only the draft they created themselves
+   * (spec §3), so an agent never renames a project someone else depends on.
+   */
+  const settings = {
+    canEdit(h: Handle<'write', AtLeast<'develop'>>) {
+      const actor = h.session.actor
+      const project = aina.project(h.project.id) ?? fail.notFound()
+      const allowed =
+        actor.kind === 'human'
+          ? h.role === 'owner'
+          : actor.kind === 'agent' && project.lifecycle === 'draft' && project.createdByAgent === actor.agentId
+      if (!allowed) fail.notAllowed(text.rules.projectSettingsOwnerOnly)
+      return project
+    },
+    rename(h: Handle<'write', AtLeast<'develop'>>, meta: WriteMeta, name: string) {
+      const project = settings.canEdit(h)
+      logged(project.id, meta, { change: 'renamed', from: project.name, to: name }, () =>
+        aina.setProjectName(project.id, name),
+      )
+      return aina.project(project.id) ?? fail.notFound()
+    },
+    setIcon(h: Handle<'write', AtLeast<'develop'>>, meta: WriteMeta, icon: string | null) {
+      const project = settings.canEdit(h)
+      logged(project.id, meta, { change: 'icon', from: project.icon, to: icon }, () =>
+        aina.setProjectIcon(project.id, icon),
+      )
+      return aina.project(project.id) ?? fail.notFound()
+    },
+  }
+
+  /** One of the caller's own agents. Anyone else's, or a revoked one, does not exist for them. */
+  const ownAgent = (session: Session, agentId: AgentId) => {
+    const actor = humanOf(session)
+    const agent = aina.agent(agentId)
+    return agent && agent.owner === actor.userId && !agent.revoked ? agent : fail.notFound()
+  }
+
+  /** The caller's role in a project, opened through the gate: not_found when they cannot see it. */
+  const readableBy = (session: Session, projectId: ProjectId) => {
+    const h = gate.open(session, projectId, { mode: 'read', role: 'view' })
+    return h.ok ? h.value : fail.notFound()
+  }
+
+  const shapeToken = (t: TokenFacts, names: ReadonlyMap<ProjectId, string>, now: number) => ({
+    id: t.id,
+    name: t.name,
+    projects: t.projects === 'all' ? ('all' as const) : t.projects.map((id) => ({ id, name: names.get(id) ?? null })),
+    expiresAt: t.expiresAt,
+    expired: t.expiresAt !== null && isPast(t.expiresAt, now),
+    createdAt: t.createdAt,
+    lastUsedAt: t.lastUsedAt,
+    lastUsedFrom: t.lastUsedFrom,
+  })
+
+  const agents = {
+    /** The caller's agents, their grants on projects the caller can still see, and their live tokens. */
+    list(session: Session) {
+      const actor = humanOf(session)
+      const visible = new Map(gate.readable(session).map((h) => [h.project.id, h]))
+      const names = new Map([...visible].map(([id, h]) => [id, h.project.name]))
+      const now = Date.now()
+      return {
+        mcpUrl: deps.mcpUrl,
+        agents: aina.agentsOf(actor.userId).map((agent) => ({
+          id: agent.id,
+          name: agent.name,
+          canCreateProjects: agent.canCreateProjects,
+          createdAt: agent.createdAt,
+          grants: aina.grantsOfAgent(agent.id).flatMap((g) => {
+            const h = visible.get(g.project)
+            if (!h) return []
+            return [
+              {
+                projectId: g.project,
+                projectName: h.project.name,
+                role: g.role,
+                effectiveRole: meet(meet(g.role, h.role), agentCeiling),
+              },
+            ]
+          }),
+          tokens: aina.tokensOf(agent.id).map((t) => shapeToken(t, names, now)),
+        })),
+      }
+    },
+
+    create(session: Session, input: { name: string; canCreateProjects: boolean }) {
+      const actor = humanOf(session)
+      const id = aina.createAgent({ owner: actor.userId, ...input })
+      return { id }
+    },
+
+    update(session: Session, input: { agentId: AgentId; name: string; canCreateProjects: boolean }) {
+      const agent = ownAgent(session, input.agentId)
+      aina.updateAgent(agent.id, input)
+      return {}
+    },
+
+    /** Final: the agent's tokens stop working and its grants are gone. */
+    revoke(session: Session, agentId: AgentId) {
+      aina.revokeAgent(ownAgent(session, agentId).id)
+      return {}
+    },
+
+    /**
+     * Lets the agent into one of the caller's projects, or (role null) takes it out. The role may not
+     * exceed the caller's own; and whatever is stored, decide() bounds it by the caller's role of the day.
+     */
+    setGrant(
+      session: Session,
+      meta: WriteMeta,
+      input: { agentId: AgentId; projectId: ProjectId; role: GrantRole | null },
+    ) {
+      const agent = ownAgent(session, input.agentId)
+      const h = readableBy(session, input.projectId)
+      if (input.role === null) {
+        if (aina.grant({ agent: agent.id }, h.project.id) !== null) {
+          logged(h.project.id, meta, { change: 'agent_removed', agentId: agent.id, name: agent.name }, () =>
+            aina.deleteGrant({ agent: agent.id }, h.project.id),
+          )
+        }
+        return {}
+      }
+      if (!atLeast(h.role, input.role)) fail.notAllowed(text.rules.agentAboveOwner)
+      const role = input.role
+      logged(h.project.id, meta, { change: 'agent_set', agentId: agent.id, name: agent.name, role }, () =>
+        aina.setGrant({ agent: agent.id }, h.project.id, role, meta.actorKey),
+      )
+      return {}
+    },
+
+    /**
+     * A new token for the agent. The secret is in this answer and nowhere else: aina.db keeps its hash,
+     * and nothing of it goes into any log.
+     */
+    issueToken(
+      session: Session,
+      input: {
+        agentId: AgentId
+        name: string | null
+        projects: 'all' | readonly ProjectId[]
+        expiresAt: string | null
+      },
+    ) {
+      const agent = ownAgent(session, input.agentId)
+      if (input.projects !== 'all') for (const p of input.projects) readableBy(session, p)
+      if (input.expiresAt !== null && (!isValidTime(input.expiresAt) || isPast(input.expiresAt, Date.now()))) {
+        fail.invalid([{ path: 'expiresAt', message: text.issues.expiryInPast }])
+      }
+      const projects = input.projects === 'all' ? 'all' : [...new Set(input.projects)]
+      const issued = deps.issueToken(agent.id, { name: input.name, projects, expiresAt: input.expiresAt })
+      return { tokenId: issued.tokenId, token: issued.token, mcpUrl: deps.mcpUrl }
+    },
+
+    revokeToken(session: Session, tokenId: TokenId) {
+      const actor = humanOf(session)
+      const token = aina.token(tokenId)
+      const agent = token && !token.revoked ? aina.agent(token.agentId) : null
+      if (!token || !agent || agent.owner !== actor.userId) return fail.notFound()
+      aina.revokeToken(token.id)
+      return {}
+    },
+  }
+
+  return { members, settings, agents }
+}
+
+export type Sharing = ReturnType<typeof createSharing>

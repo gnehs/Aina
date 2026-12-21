@@ -103,6 +103,7 @@ export function createInvoke(deps: {
           if (!h.ok) return h
           const { basis } = writeKeys.parse(input)
           const { value, receipt } = commit(h.value, meta, basis, (tx) => def.run(tx, { ...scoped, basis }))
+          if (receipt) deps.services.project.lifecycle.keepEditedDraft(session, projectId, meta)
           return receipt ? { ok: true, value, change: receipt } : { ok: true, value }
         }
         case 'platform': {
