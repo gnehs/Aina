@@ -13,7 +13,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 **資料結構先行。** 四個核心型別決定其餘的一切。
 
 1. `Session { actor, via }`：有品牌，只有 `auth/` 造得出來。`Actor` 是 `human`、`agent`（帶 `owner`）、`automation`（帶 `authorizedBy`）的窮舉聯集，每種非人類的身分都綁著一個人，那個人的權限就是上限。app 不是一種 Actor：人透過 app 做事時，actor 是那個人，`via` 是 `{ kind: 'app', appId }`。`invoke`、`Gate.open` 都要求 `Session`，沒帶身分的呼叫寫不出來。
-2. `Handle`：唯一拿得到專案連線的東西，只有 `Gate.open` 產生，內部呼叫純函式 `decide()`。`storeOf` 只開放給 `changes/`、`snapshots/`、`fts/`，由分層測試強制。handle 帶著 `Visibility`，`ReadView` 的每次讀取都經過它，kind 拿不到 raw SQL。需要擁有者的能力要求 `Handle<'owner'>`，忘了檢查會編譯不過。
+2. `Handle`：唯一拿得到專案連線的東西，只有 `Gate.open` 產生，內部呼叫純函式 `decide()`。`storeOf` 只開放給 `changes/`、`snapshots/`、`fts/`，由分層測試強制。handle 帶著 `Visibility`，`ReadView` 的每次讀取都經過它，kind 拿不到 raw SQL。需要擁有者的能力要求擁有者的 handle，忘了檢查會編譯不過（實際型別見 Implementation reconciliation 第 1 條）。
 3. `TableDef` 和受追蹤的資料列：內容只能經由 `tx.put` 和 `tx.del` 改變。每張表宣告一次主鍵、所屬節點和選用的搜尋文字。committer 是唯一蓋版本的地方：擷取前後內容、蓋 `_rev`、檢查衝突、更新全文索引、寫暫存紀錄表，對所有內容種類只有一份程式。
 4. `Rev` 和 `floor`：版本的單位是受追蹤的列。衝突規則只有一條：寫到的列和登記為依賴的列，任何一個的有效版本 `max(_rev, floor)` 大於 `basis` 就整次退回。倒回把 `floor` 設成新的時鐘值，所以手上拿著倒回前版本的人一定被擋下。
 
@@ -23,7 +23,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 
 **崩潰與重複。** 每個中斷點都收斂。提交前當機，什麼都沒寫。提交後當機，暫存紀錄還在，重開時 drain。搬到 log.db 後當機，修改編號是主鍵，重搬被忽略。換檔途中當機，journal 記著準備好的新檔雜湊，啟動時比對 `data.db` 的雜湊判斷換檔是否完成。還原點裡沒有殘留的暫存紀錄，因為建立前先 drain，換檔前再清空一次。
 
-**節點種類。** `kinds/registry.ts` 是唯一的清單，節點種類的值域、撤銷用的表名對照、FTS 的表都從它導出。新增一種節點是一個資料夾加這個清單的一行。
+**節點種類。** 新增一種節點是一個資料夾，加上共用清單裡的幾行（實際位置見 Implementation reconciliation 第 22 條）。
 
 **生命週期。** 狀態轉換寫成一張表，筆記區沒有任何出路。退休的專案 `Gate.open(..., { mode: 'write' })` 回 `read_only`，讀取和搜尋照常。改狀態寫 aina.db，事件在同一個交易寫進 aina.db 的 `event_outbox`，再搬到專案的 log.db，和內容修改同一套保證。
 
@@ -82,9 +82,53 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 
 ## Implementation reconciliation
 
-實作時每次偏離設計都記在這裡，說明為什麼共用契約仍然成立。
+實作時每次偏離設計都記在這裡，說明為什麼共用契約仍然成立。程式在 `server/src/`，和這份文件不同時以程式為準。
 
-（實作中，逐條補上。）
+**型別和授權**
+
+1. `Handle<'owner'>` 改成 `Handle<Mode, Role>`。Mode 有 `read`、`write`、`manage` 三種。`write` 遇到退休專案回 `read_only`。`manage` 是擁有者的控制動作（退休、復職、倒回、刪還原點），不管專案狀態都能開，否則退休的專案沒辦法復職。需要擁有者的服務函式參數寫成 `Handle<'manage','owner'>`，宣告的角色太低會編譯不過，和原設計的保證一樣。
+2. Agent 和自動化的角色上限是 `develop`，只有人能當 `owner`。`decide()` 的窮舉測試在 `core/access.test.ts`，2,000 多種組合。admin 旗標完全不參與授權。
+3. `humanOnly` 的動作（倒回、刪除還原點）對非人類回 `not_found`，也不出現在 MCP 工具清單。帳號層級的動作用 `availableTo(actor)` 做同樣的事，例如沒有建立權限的 Agent 看不到 `create_project`。
+4. 讀取動作的 `run` 多一個參數 `ctx: { project, role }`，`projects.get` 要回傳專案資訊。
+
+**寫入和版本**
+
+5. 一次寫入只帶一個 `basis` 數字，不是每列各帶一個。衝突逐列檢查：每個寫到或依賴的列，`max(_rev, floor) > basis` 就退回。不同列互不影響，所以不需要逐列的 basis。
+6. committer 的可見檢查從「改之前節點看得到」改成「改之前節點**碰得到**」：存在，而且 Agent 的情況下它和祖先都沒有 `agent_hidden`，刪除狀態不算。原本的規則會擋掉 `restore_node`，因為被刪的節點在改之前看不到。新增的列仍要求落在看得到的節點上。
+7. 不追蹤讀取。依賴只有動作或定位函式明確呼叫的 `tx.depend`。`move_node` 依賴新父節點和它整條祖先鏈。
+8. `move_node` 同時處理換父節點和同層排序（`afterId`，null 是排第一個），沒有獨立的 reorder 動作。兩個同時會形成循環的搬移，後到的那個在套用時就看到最新狀態，被「不能搬到自己底下」的規則擋下，不需要靠版本衝突。
+9. `AnyTable` 和 `eraseTable()` 把具體列型別抹掉，給 committer 和撤銷用。這樣不需要變異數轉型（variance cast）。
+
+**紀錄和事件**
+
+10. 平台事件（建立、退休、復職）寫在 aina.db 的 `event_outbox`，和狀態變更同一個交易，再搬進專案的 log.db。這些事件的 `rev` 是 0。倒回事件的 `rev` 是倒回後的新時鐘值。
+11. `restore_journal` 多一欄 `event`，存完成時要寫進 `changes` 的倒回事件。啟動對帳時，若判定換檔已完成，事件和 journal 狀態在同一個 log.db 交易裡寫入。
+12. 自動分組是同一個身分 10 分鐘內、沒帶 `task_id` 的連續修改。所以「撤銷整組」可能比使用者以為的多。網頁要先列出組內的修改，再讓使用者確認。人也可以帶 `task_id`。
+13. 撤銷是一個 `platform` 動作，內部用 `commit(handle, meta, null, …)`。不比版本，只比值。修改收據放在回傳值的 `change`。
+
+**時光機**
+
+14. 多一個動作 `timemachine.tree_at`，把「取出某個時間點的唯讀資料」開放成讀整棵樹。還原點複製出來的檔先套用目前的 migration，自己不再做升級前複製，因為它本身就是暫存的複本。
+15. 保留規則是純函式 `snapshots/retention.ts` 的 `retentionDrops(points, now, dayOf)`，「一天」怎麼切由呼叫端傳入，預設 UTC。排程還沒做，`snapshots.prune(handle, ids)` 已經可以呼叫。
+16. 退休前自動建一個 `before_retire` 還原點。
+
+**轉接器和 migration**
+
+17. HTTP 是一條泛用路由 `POST /api/actions/<name>`。回應一律是 `{ ok: true, value, change? }` 或 `{ ok: false, error }`。狀態碼：not_found 404、forbidden 403、invalid 422，其他錯誤 409，沒登入 401。沒權限和不存在用的是同一個凍結物件，位元組完全相同。
+18. MCP 用 SDK 的低階 `Server`，自己處理 ListTools 和 CallTool。工具的 JSON Schema 由 `z.toJSONSchema` 產生，參數原封不動交給 `invoke`，所以 MCP 和 HTTP 的錯誤訊息一樣。正式環境是無狀態的 Streamable HTTP，每個請求建一個 server。
+19. wire 輸入用 strict：多送的欄位會被退回。`reason`、`task_id`、`model`、`dry_run` 只在會修改的動作上接受。`dry_run` 只支援 `write` 類動作。
+20. 升級前複製的資料夾命名是 `data/pre-migration/<時間>-<標籤>/<標籤>.db`，同一個標籤保留 3 份。
+21. 強制終止點的程式在 `store/failpoint.ts`，committer、drain、換檔共用。
+
+**節點種類**
+
+22. 原設計的 `kinds/registry.ts` 拆成兩處。`core/kinds.ts` 的 `nodeKinds` 是樹接受的節點種類，tree 不能 import `kinds/`。`registry.ts` 的 `trackedTables` 是撤銷和 schema 測試用的表清單。沒有做 `defineKind`，因為這一輪沒有任何 kind 實作，留給第一個 kind 的子代理依需要加。doc、sheet、database 已經在 `nodeKinds` 裡，所以 `create_node` 現在就能建這三種節點，只是還沒有內容表。
+
+**這一輪沒做的**
+
+23. 只有 Bearer token 的驗證。人登入的入口是 `auth/session.ts` 的 `humanSession()`，passkey 和 OIDC 之後接在這裡。
+24. 搜尋只索引節點標題。單一個中文字的查詢比不到雙字索引，查不到東西，列為已知限制。
+25. Agent 的草稿數量上限沒做。
 
 ## Open questions and risks
 

@@ -8,12 +8,28 @@
 
 ```
 kinds/<name>/
-├─ index.ts        export const <name>Kind = defineKind({ name, inTree, tables, init? })
 ├─ tables.ts       defineTable(...)，每張受追蹤的表一個
-├─ actions.ts      defineAction(...)，每個動作一個，全部要加進 server/src/registry.ts
+├─ actions.ts      defineAction(...)，每個動作一個
 ├─ migrations/     0001_<name>.sql …，這套 migration 的名稱是 project.<name>
-└─ <name>.test.ts  行為測試
+└─ <name>.test.ts  行為測試，用 testing/world.ts 的 createWorld()
 ```
+
+接上底座要改三個共用檔，各加一行：
+
+1. `server/src/core/kinds.ts` 的 `nodeKinds`：在樹上的 kind 加名字。doc、sheet、database 已經在裡面。檔案庫不在樹上，不加。
+2. `server/src/registry.ts` 的 `trackedTables`：每張表加 `eraseTable(table)`。撤銷靠它找表，`tables.test.ts` 靠它比對 migration 建出來的欄位。
+3. `server/src/registry.ts` 的 `actions`：每個動作加一行。`registry.test.ts` 會掃 `kinds/**/actions.ts`，漏加會失敗。加進去之後，每個動作自動跑契約測試：範例要通過 schema、HTTP 和 MCP 各跑一次、沒權限和不存在的回應位元組相同。
+
+新增 migration 後跑 `bun run --cwd server migrations:lock` 登記雜湊，再跑 `bun run --cwd server schema:doc` 更新 `schema.sql`。沒發布前要改自己的 migration，先刪掉 `server/migrations.lock.json` 裡那一行再重跑。
+
+`defineKind` 還沒有。需要「建立節點時順便建初始資料」之類的掛勾時，由第一個需要它的子代理加，並在 `rationale.md` 記一筆。
+
+動作的寫法照 `server/src/tree/actions.ts`：
+
+- `effect: 'read'` 的 `run(view, input, ctx)` 只讀。
+- `effect: 'write'` 的 `run(tx, input)` 是同步函式，在專案唯一的寫入交易裡跑。輸入一定要有 `basis: BasisSchema`。
+- id 用 `core/schema.ts` 的共用 schema，範例 id 用 `${idPrefix.node}01JEXAMPLE0000000000000000` 這種形式。
+- 規則不成立時呼叫 `fail.notFound()`、`fail.notAllowed(text.rules.…)`、`fail.invalid([...])`。
 
 規則：
 
@@ -129,7 +145,7 @@ CREATE TABLE _aina_db_rows (
 
 ## 檔案庫 `files`
 
-不在樹上（`inTree: false`）。檔案本體依內容雜湊存在 `data/projects/<id>/blobs/<sha256>`，寫入後不改。清單是受追蹤的列，還原點只認清單加 blobs。`data/workspaces/<id>/files/` 是 M3 攤開給 runner 的副本，這一輪不做。
+不在樹上，不加進 `nodeKinds`。表的 `node()` 回傳 `null`。檔案本體依內容雜湊存在 `data/projects/<id>/blobs/<sha256>`，寫入後不改。清單是受追蹤的列，還原點只認清單加 blobs。`data/workspaces/<id>/files/` 是 M3 攤開給 runner 的副本，這一輪不做。
 
 ```sql
 CREATE TABLE _aina_files (

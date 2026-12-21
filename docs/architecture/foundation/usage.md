@@ -45,12 +45,12 @@ export const renameNode = defineAction({
   scope: 'project',
   role: 'use',
   effect: 'write',
-  input: z.object({ projectId: ProjectIdSchema, nodeId: NodeIdSchema, title: TitleSchema, basis: BasisSchema }),
-  example: { projectId: 'prj_01JEXAMPLE', nodeId: 'nd_01JEXAMPLE', title: '每日行程', basis: 12 },
+  input: z.object({ projectId: ProjectIdSchema, basis: BasisSchema, nodeId: NodeIdSchema, title: TitleSchema }),
+  example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, title: '京都行程' },
   run(tx, input) {
     const node = tx.node(input.nodeId)               // 看不到或不存在 → not_found
     tx.put(nodesTable, { ...node, title: input.title })
-    return { nodeId: node.id }
+    return shape(tx.node(input.nodeId))
   },
 })
 ```
@@ -70,7 +70,7 @@ Agent 送出的 MCP 呼叫：
 ```json
 { "name": "rename_node",
   "arguments": { "projectId": "prj_…", "nodeId": "nd_…", "title": "每日行程", "basis": 12,
-                 "reason": "使用者要求改名", "task_id": "tsk_rename", "model": "claude-sonnet-5" } }
+                 "reason": "使用者要求改名", "task_id": "rename-pass", "model": "claude-sonnet-5" } }
 ```
 
 兩邊共用輸入 schema（MCP 的 inputSchema 由它加上 `reason`、`task_id`、`model`、`dry_run` 導出）、權限需求、reason 規則、`invoke` 裡唯一的授權和交易流程、`run` 本體，以及 committer 的版本檢查和紀錄。不同的只有身分從哪裡來和結果怎麼渲染。Agent 少了 `reason` 會在 `invoke` 被擋下，錯誤附上 `example`。
@@ -92,11 +92,11 @@ Agent 送出的 MCP 呼叫：
 
 ```ts
 test('只授權 A 的 token 讀 B 的節點，回應和專案不存在逐位元組相同，B 的檔案沒被打開', async () => {
-  const w = await createWorld()
+  const w = createWorld()
   const ann = w.user('小安')
   const a = await w.createProject(ann, '旅行安排')
   const b = await w.createProject(ann, '資產管理')
-  const secret = await w.createNode(ann, b, { kind: 'doc', title: '帳戶' })
+  await w.ok(ann.session, 'tree.create_node', { projectId: b, basis: 0, parentId: null, kind: 'doc', title: '帳戶' })
   w.reopen()                                          // 關掉所有專案連線，從乾淨的狀態開始數
 
   const agent = w.agent(ann, 'Rakazo', { grants: [{ project: a, role: 'use' }, { project: b, role: 'use' }] })
@@ -115,14 +115,21 @@ test('只授權 A 的 token 讀 B 的節點，回應和專案不存在逐位元�
 
 ```ts
 // 讀取：effect 'read'，不開寫入交易。回傳的 basis 是之後寫入要帶的版本
-await invoke(getProject, session, { projectId })
+await w.ok(session, 'projects.get', { projectId })
 
-// 撤銷整組任務。有衝突時不寫入，列出衝突，帶 resolutions 再呼叫一次
-await invoke(undo, session, { projectId, target: { taskId: 'tsk_rename' }, reason: '…' })
+// 撤銷一筆（changeId）或整組（groupId，例如 'task:rename-pass'）。
+// 有衝突時不寫入，回 undo_conflict 列出衝突；帶 resolutions 再呼叫一次
+await w.invoke(session, 'history.undo', { projectId, groupId: 'task:rename-pass', reason: '…' })
+await w.invoke(session, 'history.undo', {
+  projectId, groupId: 'task:rename-pass',
+  resolutions: [{ table: '_aina_nodes', key: [nodeId], choice: 'keep' }],   // 或 'revert'
+})
 
-// 倒回整個專案：只有擁有者，只有人
-await invoke(rewind, session, { projectId, restorePointId })
+// 倒回整個專案：只有擁有者，只有人。回傳 before，倒回到它就是反悔
+await w.ok(session, 'timemachine.rewind', { projectId, pointId })
 
-// 單節點還原和預覽：取出某個時間點的唯讀資料
-restorePoints.readAt(handle, pointId, view => view.list(nodesTable))
+// 看某個還原點當時的樹（唯讀）
+await w.ok(session, 'timemachine.tree_at', { projectId, pointId })
 ```
+
+實際程式裡呼叫的是同一個函式 `aina.invoke(def, session, input)`，`w.ok` 和 `w.invoke` 只是依名稱找到 `def`。
