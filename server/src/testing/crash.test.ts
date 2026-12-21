@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { join } from 'node:path'
 import type { ProjectId } from '../core/ids'
+import { storeOf } from '../gate/gate'
 import { trackedTables } from '../registry'
 import type { Failpoint } from '../store/failpoint'
 import { logInvariantProblems } from './invariant'
@@ -97,3 +98,15 @@ for (const [point, landed] of [
     w.close()
   })
 }
+
+test('aina.db, data.db and log.db all sync every commit to disk, since a killed process cannot show a lost fsync', async () => {
+  const { w, ann, projectId } = await setup()
+  const h = w.aina.gate.open(ann.session, projectId, { mode: 'read', role: 'view' })
+  if (!h.ok) throw new Error(h.error.code)
+  const store = storeOf(h.value)
+  for (const db of [w.aina.aina.db, store.db, store.log]) {
+    expect(db.get<{ synchronous: number }>('PRAGMA synchronous')?.synchronous).toBe(2)
+    expect(db.get<{ fullfsync: number }>('PRAGMA fullfsync')?.fullfsync).toBe(1)
+  }
+  w.close()
+})
