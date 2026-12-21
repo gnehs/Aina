@@ -121,6 +121,36 @@ export const removeProjectAgent = defineAction({
   run: (ctx, input) => ctx.services.members.removeAgent(ctx.handle, ctx.meta, input.agentId),
 })
 
+export const setMemberAgents = defineAction({
+  name: 'members.set_member_agents',
+  summary: text.actions.setMemberAgents,
+  mcp: null,
+  humanOnly: true,
+  scope: 'project',
+  effect: 'platform',
+  mode: 'manage',
+  role: 'owner',
+  mutates: true,
+  input: z.object({ projectId: ProjectIdSchema, allowed: z.boolean() }),
+  example: { projectId: exampleProject, allowed: true },
+  run: (ctx, input) => ctx.services.members.setMemberAgents(ctx.handle, ctx.meta, input.allowed),
+})
+
+export const unblockAgent = defineAction({
+  name: 'members.unblock_agent',
+  summary: text.actions.unblockAgent,
+  mcp: null,
+  humanOnly: true,
+  scope: 'project',
+  effect: 'platform',
+  mode: 'manage',
+  role: 'owner',
+  mutates: true,
+  input: z.object({ projectId: ProjectIdSchema, agentId: AgentIdSchema }),
+  example: { projectId: exampleProject, agentId: exampleAgent },
+  run: (ctx, input) => ctx.services.members.unblockAgent(ctx.handle, ctx.meta, input.agentId),
+})
+
 export const memberNotices = defineAction({
   name: 'members.notices',
   summary: text.actions.memberNotices,

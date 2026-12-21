@@ -276,7 +276,9 @@ function Grants({ agent, busy, run }: { agent: Agent; busy: boolean; run: Run })
               <li key={g.projectId} className="item">
                 <span className="item-main">
                   <span className="item-title">{g.projectName}</span>
-                  {g.effectiveRole !== g.role ? (
+                  {g.effectiveRole === null ? (
+                    <span className="item-meta">{text.agents.grantShutOut}</span>
+                  ) : g.effectiveRole !== g.role ? (
                     <span className="item-meta">{text.agents.grantLimited(roleOf(g.effectiveRole))}</span>
                   ) : null}
                 </span>

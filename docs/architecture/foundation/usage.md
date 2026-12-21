@@ -214,12 +214,14 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 
 | 動作 | 輸入 | 輸出 |
 |---|---|---|
-| `members.list` | `{ projectId }` | `{ you, owner, members: [{ userId, username, displayName, role }], agents: [{ agentId, name, owner, role, effectiveRole }] }`。成員都看得到 |
+| `members.list` | `{ projectId }` | `{ you, owner, memberAgents, members: [{ userId, username, displayName, role }], agents: [{ agentId, name, owner, role, effectiveRole, byMember }], removedAgents: [{ agentId, name, owner }] }`。成員都看得到。`effectiveRole` 是 `null` 表示成員的 Agent 因為設定關著而進不來 |
 | `members.add` | `{ projectId, username, role }` | 同 `members.list`。只有擁有者；帳號名稱要完全相同，不存在和停用的帳號回同一個 `not_allowed`。十分鐘內試錯 10 個名稱後，所有加成員都先退回 |
 | `members.set_role`、`members.remove` | `{ projectId, userId, role? }` | 同 `members.list`。下一個請求生效，包括這個人的 Agent |
 | `members.leave` | `{ projectId }` | `{}`。擁有者不能離開，要先移交 |
 | `members.transfer` | `{ projectId, userId }` | `{}`。對方要已經是成員；原擁有者改成「開發」 |
-| `members.remove_agent` | `{ projectId, agentId }` | 同 `members.list`。擁有者把任何人的 Agent 移出自己的專案 |
+| `members.remove_agent` | `{ projectId, agentId }` | 同 `members.list`。擁有者把任何人的 Agent 移出自己的專案。成員的 Agent 會記進 `removedAgents`，它的主人不能自己加回來 |
+| `members.unblock_agent` | `{ projectId, agentId }` | 同 `members.list`。擁有者解除，之後主人可以再加 |
+| `members.set_member_agents` | `{ projectId, allowed }` | 同 `members.list`。擁有者決定成員能不能帶自己的 Agent，預設關。關掉時成員的 Agent 下一個請求就被拒，授權留著，再打開就回來 |
 | `members.notices` | `{}` | `{ notices: [{ projectId, projectName, role, addedBy, at }] }`：別人把你加進、你還沒按「知道了」的專案。移交後原擁有者自己的那筆不算 |
 | `members.dismiss_notice` | `{ projectId }` | `{}` |
 | `members.candidates` | `{}` | `{ people: [{ userId, username, displayName }] }`：只列和你共用過專案的人，不列全站帳號 |
@@ -229,7 +231,7 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 | `agents.list` | `{}` | `{ mcpUrl, agents: [{ id, name, canCreateProjects, createdAt, grants, tokens }] }`，只有自己的 Agent |
 | `agents.create`、`agents.update` | `{ name, canCreateProjects }`（`update` 多 `agentId`） | `{ id }`、`{}` |
 | `agents.revoke` | `{ agentId }` | `{}`。所有 token 失效、授權全部移除 |
-| `agents.set_grant` | `{ agentId, projectId, role \| null }` | `{}`。角色不能高於你自己在那個專案的角色；`null` 取消 |
+| `agents.set_grant` | `{ agentId, projectId, role \| null }` | `{}`。角色不能高於你自己在那個專案的角色；`null` 取消。不是擁有者時，要擁有者打開「成員可以帶自己的 Agent 進來」，被擁有者移出的 Agent 也不能自己加回來，兩種都回 `not_allowed` 並說明找誰 |
 | `agents.issue_token` | `{ agentId, name, projects: 'all' \| ProjectId[], expiresAt }` | `{ tokenId, token, mcpUrl }`，`token` 只回這一次，資料庫只存雜湊 |
 | `agents.revoke_token` | `{ tokenId }` | `{}`，下一個請求就回 401 |
 

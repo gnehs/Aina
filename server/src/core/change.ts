@@ -54,6 +54,8 @@ export type ChangeDetail =
   | { readonly change: 'owner_transferred'; readonly from: string; readonly to: string; readonly name: string }
   | { readonly change: 'agent_set'; readonly agentId: string; readonly name: string; readonly role: GrantRole }
   | { readonly change: 'agent_removed'; readonly agentId: string; readonly name: string }
+  | { readonly change: 'agent_unblocked'; readonly agentId: string; readonly name: string }
+  | { readonly change: 'member_agents'; readonly allowed: boolean }
   /** A content change by an agent that also took this many nodes it could not see out of people's sight. */
   | { readonly change: 'hidden_along'; readonly nodes: number }
 
@@ -75,6 +77,8 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: 'everyone
   owner_transferred: 'people',
   agent_set: 'people',
   agent_removed: 'people',
+  agent_unblocked: 'people',
+  member_agents: 'people',
   hidden_along: 'people',
 }
 

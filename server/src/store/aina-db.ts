@@ -331,8 +331,9 @@ type ProjectRow = {
   lifecycle: ProjectLifecycle
   icon: string | null
   created_by_agent: string | null
+  member_agents: number
 }
-const projectCols = 'id, name, owner_id, flavor, lifecycle, icon, created_by_agent'
+const projectCols = 'id, name, owner_id, flavor, lifecycle, icon, created_by_agent, member_agents'
 
 const subjectCols = (s: Subject): [string, string] => ('user' in s ? ['user', s.user] : ['agent', s.agent])
 const now = () => new Date().toISOString()
@@ -351,12 +352,24 @@ export function createAinaDb(db: Db) {
     lifecycle: r.lifecycle,
     icon: r.icon,
     createdByAgent: r.created_by_agent as AgentId | null,
+    memberAgents: r.member_agents === 1,
   })
 
   const insertProject = (p: ProjectFacts & { createdReason: string | null }) =>
     db.run(
-      'INSERT INTO projects (id, name, owner_id, flavor, lifecycle, icon, created_by_agent, created_reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [p.id, p.name, p.owner, p.flavor, p.lifecycle, p.icon, p.createdByAgent, p.createdReason, now()],
+      'INSERT INTO projects (id, name, owner_id, flavor, lifecycle, icon, created_by_agent, member_agents, created_reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        p.id,
+        p.name,
+        p.owner,
+        p.flavor,
+        p.lifecycle,
+        p.icon,
+        p.createdByAgent,
+        p.memberAgents ? 1 : 0,
+        p.createdReason,
+        now(),
+      ],
     )
 
   const queueEvent = (project: ProjectId, event: ChangeRecord) =>
@@ -412,6 +425,7 @@ export function createAinaDb(db: Db) {
           lifecycle: 'active',
           icon: null,
           createdByAgent: null,
+          memberAgents: false,
           createdReason: null,
         })
       })
@@ -1008,6 +1022,38 @@ export function createAinaDb(db: Db) {
 
     setProjectIcon(id: ProjectId, icon: string | null): void {
       db.run('UPDATE projects SET icon = ? WHERE id = ?', [icon, id])
+    },
+
+    setMemberAgents(id: ProjectId, allowed: boolean): void {
+      db.run('UPDATE projects SET member_agents = ? WHERE id = ?', [allowed ? 1 : 0, id])
+    },
+
+    blockAgent(agent: AgentId, project: ProjectId, by: string): void {
+      db.run(
+        'INSERT INTO agent_blocks (agent_id, project_id, blocked_by, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',
+        [agent, project, by, now()],
+      )
+    },
+
+    unblockAgent(agent: AgentId, project: ProjectId): boolean {
+      return db.run('DELETE FROM agent_blocks WHERE agent_id = ? AND project_id = ?', [agent, project]).changes === 1
+    },
+
+    isAgentBlocked(agent: AgentId, project: ProjectId): boolean {
+      return db.get('SELECT 1 AS x FROM agent_blocks WHERE agent_id = ? AND project_id = ?', [agent, project]) !== null
+    },
+
+    /** Agents the owner took out of the project and has not let back, revoked ones left out. */
+    blockedAgents(project: ProjectId): AgentFacts[] {
+      return db
+        .all<AgentRow>(
+          `SELECT agents.id, agents.owner_id, agents.name, agents.can_create_projects, agents.revoked_at, agents.created_at
+           FROM agent_blocks JOIN agents ON agents.id = agent_blocks.agent_id
+           WHERE agent_blocks.project_id = ? AND agents.revoked_at IS NULL
+           ORDER BY agent_blocks.created_at, agents.id`,
+          [project],
+        )
+        .map(toAgent)
     },
 
     setProjectOwner(id: ProjectId, owner: UserId): void {
