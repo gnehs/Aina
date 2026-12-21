@@ -200,3 +200,23 @@ test('draining the outbox twice never duplicates a record', async () => {
   expect(store.log.get<{ n: number }>('SELECT count(*) AS n FROM change_rows')?.n).toBe(body)
   expect(logInvariantProblems(h, [eraseTable(nodesTable)])).toEqual([])
 })
+
+test('every write path is held to the table rules: a raw delete of a node with children is rolled back', async () => {
+  const { w, ann, project, a, b, basis } = await setup()
+  const child = newId.node()
+  const h = writeHandle(w, ann.session, project)
+  commit(h, meta('seed'), basis, (tx) => tx.put(nodesTable, node(child, '子節點', { parent_id: a })))
+  expect(() => commit(h, meta('raw delete'), null, (tx) => tx.del(nodesTable, { id: a }))).toThrow('not_allowed')
+  expect(() =>
+    commit(h, meta('orphan'), null, (tx) => tx.put(nodesTable, { ...tx.node(b), parent_id: newId.node() })),
+  ).toThrow('not_allowed')
+  expect(h.view().node(a).title).toBe('行程')
+})
+
+test('a parent chain that loops in stored data is reported as an error instead of hanging the process', async () => {
+  const { w, ann, project, a, b } = await setup()
+  const h = writeHandle(w, ann.session, project)
+  storeOf(h).db.run('UPDATE _aina_nodes SET parent_id = ? WHERE id = ?', [b, a])
+  storeOf(h).db.run('UPDATE _aina_nodes SET parent_id = ? WHERE id = ?', [a, b])
+  await expect(w.invoke(ann.session, 'history.list_changes', { projectId: project })).rejects.toThrow('corrupt tree')
+})

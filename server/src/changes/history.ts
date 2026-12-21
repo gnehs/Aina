@@ -1,5 +1,5 @@
 import type { ActorSnapshot, Via } from '../core/actor'
-import { Abort, fail, type UndoConflict } from '../core/errors'
+import { Abort, fail, RuleViolation, type UndoConflict } from '../core/errors'
 import type { ChangeId } from '../core/ids'
 import { type AnyTable, type Cell, type Row, sameContent, type TableResolver } from '../core/table'
 import { text } from '../core/text'
@@ -157,23 +157,42 @@ export function undo(
   const choiceOf = (p: Plan) =>
     resolutions.find((x) => x.table === p.table.name && JSON.stringify(x.key) === p.key)?.choice ?? null
 
-  return commit(h, { ...meta, undoes: ids }, null, (_tx, raw) => {
-    const conflicts: UndoConflict[] = []
-    for (const p of plans.values()) {
-      const current = raw.current(p.table, p.keyCells)
-      const untouched = sameContent(p.table, current, p.after)
-      const choice = untouched ? 'revert' : choiceOf(p)
-      if (choice === null) {
-        const sample = p.after ?? p.before
-        const node = sample === null ? null : p.table.nodeOf(sample)
-        conflicts.push({ table: p.table.name, key: p.keyCells, node, expected: p.after, current })
-        continue
+  const conflictOf = (p: Plan, current: Row | null, rule?: string): UndoConflict => {
+    const sample = p.after ?? p.before
+    const node = sample === null ? null : p.table.nodeOf(sample)
+    const base = { table: p.table.name, key: p.keyCells, node, expected: p.after, current }
+    return rule === undefined ? base : { ...base, rule }
+  }
+
+  try {
+    return commit(h, { ...meta, undoes: ids }, null, (_tx, raw) => {
+      const conflicts: UndoConflict[] = []
+      for (const p of plans.values()) {
+        const current = raw.current(p.table, p.keyCells)
+        const untouched = sameContent(p.table, current, p.after)
+        const choice = untouched ? 'revert' : choiceOf(p)
+        if (choice === null) {
+          conflicts.push(conflictOf(p, current))
+          continue
+        }
+        if (choice === 'keep') continue
+        if (p.before === null) raw.del(p.table, p.keyCells)
+        else raw.put(p.table, p.before)
       }
-      if (choice === 'keep') continue
-      if (p.before === null) raw.del(p.table, p.keyCells)
-      else raw.put(p.table, p.before)
+      if (conflicts.length) throw new Abort({ code: 'undo_conflict', message: text.errors.undoConflict, conflicts })
+      return { undone: ids }
+    })
+  } catch (e) {
+    // Putting a row back can break a table rule even when nobody touched that row since (its parent is
+    // gone, or the move would now close a loop). Unless the caller already insisted on reverting it,
+    // that row is a conflict like any other: the caller may keep it as it is now.
+    if (!(e instanceof RuleViolation)) throw e
+    const conflicts: UndoConflict[] = []
+    for (const b of e.broken) {
+      const p = plans.get(`${b.table}\u0000${JSON.stringify(b.key)}`)
+      if (!p || choiceOf(p) === 'revert') throw e
+      conflicts.push(conflictOf(p, p.after, b.message))
     }
-    if (conflicts.length) throw new Abort({ code: 'undo_conflict', message: text.errors.undoConflict, conflicts })
-    return { undone: ids }
-  })
+    throw new Abort({ code: 'undo_conflict', message: text.errors.undoConflict, conflicts })
+  }
 }

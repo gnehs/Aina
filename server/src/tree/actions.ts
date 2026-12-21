@@ -109,13 +109,11 @@ export const moveNode = defineAction({
   example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, parentId: null, afterId: null },
   run(tx, input) {
     const node = tx.node(input.nodeId)
-    if (input.parentId !== null) {
-      const chain = [input.parentId, ...tx.ancestors(input.parentId).map((a) => a.id)]
-      if (chain.includes(node.id)) fail.notAllowed(text.rules.nodeIntoItself)
-    }
     const pos = placeUnder(tx, input.parentId, input.afterId, input.nodeId)
-    tx.put(nodesTable, { ...node, parent_id: input.parentId, pos })
-    return shape(tx.node(input.nodeId))
+    // Moving a node under itself is refused by the table's rules when the write is checked.
+    const moved = { ...node, parent_id: input.parentId, pos }
+    tx.put(nodesTable, moved)
+    return shape(moved)
   },
 })
 

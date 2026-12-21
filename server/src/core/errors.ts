@@ -20,6 +20,8 @@ export type UndoConflict = {
   /** What the undone change left behind, and what is there now. */
   readonly expected: Row | null
   readonly current: Row | null
+  /** Set when the row was not changed since, but putting it back would break a table rule. */
+  readonly rule?: string
 }
 
 export type Issue = { readonly path: string; readonly message: string }
@@ -62,6 +64,19 @@ export type Outcome<T> =
 export class Abort extends Error {
   constructor(readonly error: ActionError) {
     super(error.code)
+  }
+}
+
+/** A table rule (core/table.ts RowRule) a write would break. */
+export type BrokenRule = { readonly table: string; readonly key: readonly unknown[]; readonly message: string }
+
+/** Thrown by the committer when a write breaks table rules; reaches callers as not_allowed. */
+export class RuleViolation extends Abort {
+  constructor(
+    first: BrokenRule,
+    readonly broken: readonly BrokenRule[],
+  ) {
+    super({ code: 'not_allowed', message: first.message })
   }
 }
 

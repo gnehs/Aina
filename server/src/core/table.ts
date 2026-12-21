@@ -6,8 +6,8 @@ export type Cell = string | number | null
 export type Row = { readonly [column: string]: Cell }
 export type Stamped<R extends Row> = R & { readonly _rev: Rev }
 
-type Shape = { readonly [column: string]: z.ZodType<Cell> }
-type RowOf<S extends Shape> = { readonly [K in keyof S]: z.infer<S[K]> }
+export type Shape = { readonly [column: string]: z.ZodType<Cell> }
+export type RowOf<S extends Shape> = { readonly [K in keyof S]: z.infer<S[K]> }
 
 /**
  * A tracked table: every row carries `_rev`, and only the committer writes it. Declare it once and
@@ -23,7 +23,32 @@ export type TableDef<R extends Row = Row> = {
   readonly node: (row: R) => NodeId | null
   /** Plain text to index for search, or null. Tokenized by fts/ before it reaches SQLite. */
   readonly search?: (row: R) => string | null
+  /** Rules every write to this table must keep, checked by the committer. See RowRule. */
+  readonly rules: readonly RowRule<R>[]
 }
+
+/**
+ * Reads for rules: the whole project as the write left it, before visibility filtering. A rule may
+ * read other tables of its own kind (a sheet's cells checking the layout, for example).
+ */
+export type RuleReader = {
+  get<R extends Row>(table: TableDef<R>, key: KeyOf<R>): R | null
+  /** Rows matching every column = value pair in `where`. */
+  list<R extends Row>(table: TableDef<R>, where: Partial<R>): R[]
+}
+
+/**
+ * An invariant that must hold after every write that changes a row of the table: an action, an undo,
+ * or any write path added later. The committer calls it once per changed row with the row before and
+ * after (null for an insert or a delete) and rolls the whole write back when it returns a message.
+ * A rule that depends on other rows must also run when those rows change, so it is declared on
+ * whichever table's change can break it (deleting a parent breaks its children: that rule lives on
+ * the parent's delete).
+ */
+export type RowRule<R extends Row> = (
+  change: { readonly before: R | null; readonly after: R | null },
+  read: RuleReader,
+) => string | null
 
 export type KeyOf<R extends Row> = { readonly [column: string]: Cell } & Partial<R>
 
@@ -35,6 +60,7 @@ export function defineTable<S extends Shape>(def: {
   readonly columns: S
   readonly node: (row: RowOf<S>) => NodeId | null
   readonly search?: (row: RowOf<S>) => string | null
+  readonly rules?: readonly RowRule<RowOf<S>>[]
 }): TableDef<RowOf<S>> {
   const columns = Object.keys(def.columns)
   for (const name of [def.name, ...columns]) {
@@ -52,6 +78,7 @@ export function defineTable<S extends Shape>(def: {
     parse: (raw) => schema.parse(raw) as RowOf<S>,
     node: def.node,
     ...(def.search ? { search: def.search } : {}),
+    rules: def.rules ?? [],
   }
   return Object.freeze(table)
 }
@@ -92,10 +119,13 @@ export type AnyTable = {
   readonly parse: (raw: unknown) => Row
   readonly nodeOf: (row: Row) => NodeId | null
   readonly searchOf: ((row: Row) => string | null) | null
+  /** The first broken rule's message for this change, or null. */
+  readonly brokenRule: (before: Row | null, after: Row | null, read: RuleReader) => string | null
 }
 
 export function eraseTable<R extends Row>(t: TableDef<R>): AnyTable {
   const search = t.search
+  const typed = (row: Row | null) => (row === null ? null : t.parse(content(t, row)))
   return {
     name: t.name,
     key: t.key,
@@ -103,6 +133,14 @@ export function eraseTable<R extends Row>(t: TableDef<R>): AnyTable {
     parse: t.parse,
     nodeOf: (row) => t.node(t.parse(content(t, row))),
     searchOf: search ? (row) => search(t.parse(content(t, row))) : null,
+    brokenRule(before, after, read) {
+      const change = { before: typed(before), after: typed(after) }
+      for (const rule of t.rules) {
+        const broken = rule(change, read)
+        if (broken !== null) return broken
+      }
+      return null
+    },
   }
 }
 
