@@ -30,6 +30,27 @@ export const BasisSchema = z
 
 export const TitleSchema = z.string().trim().min(1, { message: text.issues.titleBlank }).max(200)
 
+/** The login handle: stored lowercase, so 「Ann」 and 「ann」 are one account. */
+export const UsernameSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9._-]{1,31}$/, { message: text.auth.usernameInvalid })
+
+export const DisplayNameSchema = z.string().trim().min(1, { message: text.auth.displayNameBlank }).max(64)
+
+const isTimeZone = (tz: string) => {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: tz })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** IANA time zone from the browser. Anything unrecognized becomes UTC rather than an error the person can't fix. */
+export const TimeZoneSchema = z.string().refine(isTimeZone).catch('UTC')
+
 /** Fields every mutating action accepts on the wire, on top of its own input. */
 export const writeMetaShape = {
   reason: z.string().trim().min(1).max(1000).optional(),

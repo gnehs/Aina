@@ -1,0 +1,146 @@
+import type { Session, Via } from '../core/actor'
+import type { UserId } from '../core/ids'
+import { text } from '../core/text'
+import type { AinaDb } from '../store/aina-db'
+import { hashToken, humanSession } from './session'
+
+const minute = 60_000
+const day = 24 * 60 * minute
+
+/** How long a login and a one-time link last. */
+export const loginPolicy = {
+  /** A login unused this long ends. */
+  idleMs: 30 * day,
+  /** A login ends this long after it started, used or not. */
+  absoluteMs: 180 * day,
+  /** last_used_at is rewritten at most this often, so reads don't each write aina.db. */
+  touchEveryMs: 10 * minute,
+  linkMs: 15 * minute,
+} as const
+
+/** What the HTTP adapter knows about the browser. Shown in the device list. */
+export type Client = { readonly userAgent: string | null; readonly ip: string | null }
+
+export type LinkTarget = { readonly purpose: 'login'; readonly userId: UserId } | { readonly purpose: 'setup' }
+
+export type Profile = { readonly username: string; readonly displayName: string; readonly timezone: string }
+
+const randomSecret = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url')
+const iso = (t: number) => new Date(t).toISOString()
+
+/** Starts a login and returns the cookie secret. Only its hash is stored. */
+export function startLogin(aina: AinaDb, userId: UserId, client: Client, now: Date = new Date()): string {
+  const secret = randomSecret()
+  aina.insertLogin({
+    userId,
+    hash: hashToken(secret),
+    device: describeDevice(client.userAgent),
+    ip: client.ip,
+    at: now.toISOString(),
+    expiresAt: iso(now.getTime() + loginPolicy.absoluteMs),
+  })
+  return secret
+}
+
+/** Cookie secret → Session. Expired logins are deleted; a disabled account fails in humanSession. */
+export function sessionFromLogin(aina: AinaDb, secret: string, via: Via, now: Date = new Date()): Session | null {
+  const login = aina.loginByHash(hashToken(secret))
+  if (!login) return null
+  const t = now.getTime()
+  if (t >= Date.parse(login.expiresAt) || t - Date.parse(login.lastUsedAt) >= loginPolicy.idleMs) {
+    aina.deleteLogin(login.id)
+    return null
+  }
+  const session = humanSession(aina, login, via)
+  if (session && t - Date.parse(login.lastUsedAt) >= loginPolicy.touchEveryMs) aina.touchLogin(login.id, iso(t))
+  return session
+}
+
+/** Issues a one-time link token, valid for loginPolicy.linkMs. Only its hash is stored. */
+export function issueLink(aina: AinaDb, target: LinkTarget, now: Date = new Date()): string {
+  const token = randomSecret()
+  aina.insertLoginLink({
+    purpose: target.purpose,
+    userId: target.purpose === 'login' ? target.userId : null,
+    hash: hashToken(token),
+    at: now.toISOString(),
+    expiresAt: iso(now.getTime() + loginPolicy.linkMs),
+  })
+  return token
+}
+
+function usableLink(aina: AinaDb, token: string, purpose: LinkTarget['purpose'], now: Date) {
+  const link = aina.loginLinkByHash(hashToken(token))
+  if (!link || link.purpose !== purpose || link.used || now.getTime() >= Date.parse(link.expiresAt)) return null
+  return link
+}
+
+/**
+ * Login link → cookie secret, or null. Unknown, used, expired and disabled-account links all give null,
+ * so the caller cannot tell them apart.
+ */
+export function redeemLoginLink(aina: AinaDb, token: string, client: Client, now: Date = new Date()): string | null {
+  return aina.transaction(() => {
+    const link = usableLink(aina, token, 'login', now)
+    const user = link?.userId ? aina.user(link.userId) : null
+    if (!link || !user || user.disabled) return null
+    if (!aina.useLoginLink(link.id, now.toISOString())) return null
+    return startLogin(aina, user.id, client, now)
+  })
+}
+
+/** Whether a setup link would still create the first admin: unused, unexpired, and no account exists yet. */
+export function setupLinkUsable(aina: AinaDb, token: string, now: Date = new Date()): boolean {
+  return usableLink(aina, token, 'setup', now) !== null && aina.userCount() === 0
+}
+
+/** Setup link + profile → the first admin, logged in. null when the link is not usable (see setupLinkUsable). */
+export function completeSetup(
+  aina: AinaDb,
+  token: string,
+  profile: Profile,
+  client: Client,
+  now: Date = new Date(),
+): string | null {
+  return aina.transaction(() => {
+    const link = usableLink(aina, token, 'setup', now)
+    if (!link || aina.userCount() > 0 || !aina.useLoginLink(link.id, now.toISOString())) return null
+    const { userId } = aina.createUser({
+      username: profile.username,
+      name: profile.displayName,
+      timezone: profile.timezone,
+      isAdmin: true,
+    })
+    return startLogin(aina, userId, client, now)
+  })
+}
+
+/** On a fresh data folder, a link that creates the first admin. null once any account exists. */
+export function firstRunSetupLink(aina: AinaDb, now: Date = new Date()): string | null {
+  return aina.userCount() === 0 ? issueLink(aina, { purpose: 'setup' }, now) : null
+}
+
+const browsers: readonly [RegExp, string][] = [
+  [/Edg\//, 'Edge'],
+  [/OPR\//, 'Opera'],
+  [/Firefox\//, 'Firefox'],
+  [/Chrome\//, 'Chrome'],
+  [/Safari\//, 'Safari'],
+  [/^curl\//, 'curl'],
+]
+const systems: readonly [RegExp, string][] = [
+  [/iPhone|iPad|iPod/, 'iOS'],
+  [/Android/, 'Android'],
+  [/Mac OS X|Macintosh/, 'macOS'],
+  [/Windows/, 'Windows'],
+  [/CrOS/, 'ChromeOS'],
+  [/Linux/, 'Linux'],
+]
+
+/** "Safari · iOS" from a User-Agent. Only for people to recognize their devices; never used for decisions. */
+export function describeDevice(userAgent: string | null): string {
+  if (!userAgent) return text.auth.unknownDevice
+  const browser = browsers.find(([re]) => re.test(userAgent))?.[1]
+  const system = systems.find(([re]) => re.test(userAgent))?.[1]
+  return [browser, system].filter(Boolean).join(' · ') || text.auth.unknownDevice
+}

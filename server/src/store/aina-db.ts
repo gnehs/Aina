@@ -1,15 +1,44 @@
 import type { GrantRole, ProjectFacts } from '../core/access'
 import type { ChangeRecord } from '../core/change'
-import { type AgentId, newId, type ProjectId, type TokenId, type UserId } from '../core/ids'
+import {
+  type AgentId,
+  type LoginId,
+  type LoginLinkId,
+  newId,
+  type ProjectId,
+  type TokenId,
+  type UserId,
+} from '../core/ids'
 import type { ProjectLifecycle } from '../core/lifecycle'
 import { text } from '../core/text'
 import type { Db } from './sqlite'
 
 export type UserFacts = {
   readonly id: UserId
+  /** The login handle, lowercase. null only for accounts created before migration aina 0002. */
+  readonly username: string | null
+  /** Display name. */
   readonly name: string
   readonly isAdmin: boolean
   readonly disabled: boolean
+  /** IANA time zone, for example Asia/Taipei. */
+  readonly timezone: string
+}
+export type LoginFacts = {
+  readonly id: LoginId
+  readonly userId: UserId
+  readonly device: string
+  readonly ip: string | null
+  readonly createdAt: string
+  readonly lastUsedAt: string
+  readonly expiresAt: string
+}
+export type LoginLinkFacts = {
+  readonly id: LoginLinkId
+  readonly purpose: string
+  readonly userId: UserId | null
+  readonly expiresAt: string
+  readonly used: boolean
 }
 export type AgentFacts = {
   readonly id: AgentId
@@ -26,6 +55,44 @@ export type TokenFacts = {
   readonly revoked: boolean
 }
 export type Subject = { readonly user: UserId } | { readonly agent: AgentId }
+
+type UserRow = {
+  id: string
+  username: string | null
+  name: string
+  is_admin: number
+  disabled_at: string | null
+  timezone: string
+}
+const userCols = 'id, username, name, is_admin, disabled_at, timezone'
+const toUser = (r: UserRow): UserFacts => ({
+  id: r.id as UserId,
+  username: r.username,
+  name: r.name,
+  isAdmin: r.is_admin === 1,
+  disabled: r.disabled_at !== null,
+  timezone: r.timezone,
+})
+
+type LoginRow = {
+  id: string
+  user_id: string
+  device: string
+  ip: string | null
+  created_at: string
+  last_used_at: string
+  expires_at: string
+}
+const loginCols = 'id, user_id, device, ip, created_at, last_used_at, expires_at'
+const toLogin = (r: LoginRow): LoginFacts => ({
+  id: r.id as LoginId,
+  userId: r.user_id as UserId,
+  device: r.device,
+  ip: r.ip,
+  createdAt: r.created_at,
+  lastUsedAt: r.last_used_at,
+  expiresAt: r.expires_at,
+})
 
 type ProjectRow = {
   id: string
@@ -65,21 +132,25 @@ export function createAinaDb(db: Db) {
       JSON.stringify(event),
     ])
 
+  /** One transaction, joining the caller's when one is already open. */
+  const transaction = <T>(fn: () => T): T => (db.inTransaction ? fn() : db.tx(fn))
+
   return {
     db,
+    transaction,
 
     /** A new account always comes with its notes project, in the same transaction. */
-    createUser(input: { name: string; isAdmin?: boolean }): { userId: UserId; notesProjectId: ProjectId } {
+    createUser(input: { username: string; name: string; isAdmin?: boolean; timezone?: string }): {
+      userId: UserId
+      notesProjectId: ProjectId
+    } {
       const userId = newId.user()
       const notesProjectId = newId.project()
-      db.tx(() => {
-        db.run('INSERT INTO users (id, name, is_admin, notes_project_id, created_at) VALUES (?, ?, ?, ?, ?)', [
-          userId,
-          input.name,
-          input.isAdmin ? 1 : 0,
-          notesProjectId,
-          now(),
-        ])
+      transaction(() => {
+        db.run(
+          'INSERT INTO users (id, username, name, is_admin, timezone, notes_project_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          [userId, input.username, input.name, input.isAdmin ? 1 : 0, input.timezone ?? 'UTC', notesProjectId, now()],
+        )
         insertProject({
           id: notesProjectId,
           name: text.defaults.notesName,
@@ -97,13 +168,97 @@ export function createAinaDb(db: Db) {
     },
 
     user(id: UserId): UserFacts | null {
-      const r = db.get<{ id: string; name: string; is_admin: number; disabled_at: string | null }>(
-        'SELECT id, name, is_admin, disabled_at FROM users WHERE id = ?',
-        [id],
+      const r = db.get<UserRow>(`SELECT ${userCols} FROM users WHERE id = ?`, [id])
+      return r ? toUser(r) : null
+    },
+
+    userByUsername(username: string): UserFacts | null {
+      const r = db.get<UserRow>(`SELECT ${userCols} FROM users WHERE username = ?`, [username])
+      return r ? toUser(r) : null
+    },
+
+    userCount(): number {
+      return db.get<{ n: number }>('SELECT count(*) AS n FROM users')?.n ?? 0
+    },
+
+    insertLogin(input: {
+      userId: UserId
+      hash: string
+      device: string
+      ip: string | null
+      at: string
+      expiresAt: string
+    }): LoginId {
+      const id = newId.login()
+      db.run(
+        'INSERT INTO logins (id, user_id, hash, device, ip, created_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [id, input.userId, input.hash, input.device, input.ip, input.at, input.at, input.expiresAt],
       )
+      return id
+    },
+
+    loginByHash(hash: string): LoginFacts | null {
+      const r = db.get<LoginRow>(`SELECT ${loginCols} FROM logins WHERE hash = ?`, [hash])
+      return r ? toLogin(r) : null
+    },
+
+    /** Newest first. */
+    loginsOf(userId: UserId): LoginFacts[] {
+      return db
+        .all<LoginRow>(`SELECT ${loginCols} FROM logins WHERE user_id = ? ORDER BY last_used_at DESC, id DESC`, [
+          userId,
+        ])
+        .map(toLogin)
+    },
+
+    touchLogin(id: LoginId, at: string): void {
+      db.run('UPDATE logins SET last_used_at = ? WHERE id = ?', [at, id])
+    },
+
+    deleteLogin(id: LoginId): void {
+      db.run('DELETE FROM logins WHERE id = ?', [id])
+    },
+
+    /** Ends every login of the user except `keep`. Returns how many ended. */
+    deleteOtherLogins(userId: UserId, keep: LoginId): number {
+      return db.run('DELETE FROM logins WHERE user_id = ? AND id != ?', [userId, keep]).changes
+    },
+
+    insertLoginLink(input: { purpose: string; userId: UserId | null; hash: string; at: string; expiresAt: string }) {
+      const id = newId.loginLink()
+      db.run('INSERT INTO login_links (id, purpose, user_id, hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)', [
+        id,
+        input.purpose,
+        input.userId,
+        input.hash,
+        input.expiresAt,
+        input.at,
+      ])
+      return id
+    },
+
+    loginLinkByHash(hash: string): LoginLinkFacts | null {
+      const r = db.get<{
+        id: string
+        purpose: string
+        user_id: string | null
+        expires_at: string
+        used_at: string | null
+      }>('SELECT id, purpose, user_id, expires_at, used_at FROM login_links WHERE hash = ?', [hash])
       return r
-        ? { id: r.id as UserId, name: r.name, isAdmin: r.is_admin === 1, disabled: r.disabled_at !== null }
+        ? {
+            id: r.id as LoginLinkId,
+            purpose: r.purpose,
+            userId: r.user_id as UserId | null,
+            expiresAt: r.expires_at,
+            used: r.used_at !== null,
+          }
         : null
+    },
+
+    /** Marks a link used. False when it already was: a link works once, even across processes. */
+    useLoginLink(id: LoginLinkId, at: string): boolean {
+      return db.run('UPDATE login_links SET used_at = ? WHERE id = ? AND used_at IS NULL', [at, id]).changes === 1
     },
 
     createAgent(input: { owner: UserId; name: string; canCreateProjects?: boolean }): AgentId {

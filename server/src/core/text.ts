@@ -12,6 +12,7 @@ export const text = {
     unauthenticated: '需要登入，或 token 無效',
     internal: '伺服器發生錯誤',
     unknownAction: '沒有這個動作',
+    badOrigin: '請求的來源網站不符，已拒絕。請從 Aina 的網址操作',
   },
   rules: {
     notesCannotRetire: '筆記區不能退休、刪除或整個分享',
@@ -56,6 +57,35 @@ export const text = {
     rewind: '把整個專案倒回某個還原點。倒回前自動建立還原點，反悔就倒回那一點。',
     deleteRestorePoint: '刪除一個還原點。',
     search: '在你看得到的所有專案裡搜尋節點標題。',
+    me: '目前登入的人：帳號名稱、顯示名稱、是否管理員、時區。',
+    logout: '登出目前這個瀏覽器。',
+    listLogins: '列出我的登入裝置，標出目前這一個。',
+    logoutOthers: '登出目前這個瀏覽器以外的所有裝置。',
+  },
+  auth: {
+    unknownDevice: '未知裝置',
+    linkInvalid: '這個連結無效、已經用過或已過期。請重新產生一個。',
+    pageTitle: 'Aina',
+    setupTitle: '建立第一個管理員',
+    setupIntro: '這是全新的 Aina。建立第一個帳號，它會是管理員。',
+    usernameLabel: '帳號名稱',
+    usernameHint: '登入用，小寫英文字母、數字和 . _ -，2 到 32 個字元',
+    displayNameLabel: '顯示名稱',
+    setupSubmit: '建立並登入',
+    usernameInvalid: '帳號名稱只能用小寫英文字母、數字和 . _ -，2 到 32 個字元，開頭是字母或數字',
+    displayNameBlank: '顯示名稱不能是空白',
+  },
+  cli: {
+    usage: (commands: string) => `用法：bun run --cwd server <指令> [參數]\n指令：${commands}`,
+    unknownCommand: (name: string) => `沒有「${name}」這個指令`,
+    loginLinkUsage: '用法：bun run --cwd server login-link <帳號名稱>',
+    loginLinkFor: (username: string, minutes: number) =>
+      `給 ${username} 的一次性登入連結，${minutes} 分鐘內有效，只能用一次：`,
+    noSuchUser: (username: string) => `找不到啟用中的帳號「${username}」`,
+    noDatabase: (path: string) => `找不到 ${path}。請先啟動一次伺服器`,
+    pendingMigrations: '資料庫需要升級。請先用新版本啟動一次伺服器，再執行這個指令',
+    setupLink: (minutes: number) =>
+      `還沒有任何帳號。用下面的連結建立第一個管理員（${minutes} 分鐘內有效，過期就重新啟動伺服器）：`,
   },
   defaults: {
     notesName: '筆記',
