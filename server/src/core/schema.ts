@@ -4,6 +4,7 @@ import {
   type AgentId,
   type InviteId,
   idPrefix,
+  type LoginLinkId,
   type NodeId,
   type PasskeyId,
   type ProjectId,
@@ -33,6 +34,7 @@ export const AgentIdSchema = prefixed<AgentId>(idPrefix.agent)
 export const TokenIdSchema = prefixed<TokenId>(idPrefix.token)
 /** A project or node icon: one emoji or a few characters. null puts back the default. */
 export const IconSchema = z.string().trim().min(1).max(32).nullable()
+export const LoginLinkIdSchema = prefixed<LoginLinkId>(idPrefix.loginLink)
 export const ChangeIdSchema = z.string().min(1)
 export const TaskIdSchema = z
   .string()

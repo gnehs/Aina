@@ -41,8 +41,43 @@ export type LoginLinkFacts = {
   readonly id: LoginLinkId
   readonly purpose: string
   readonly userId: UserId | null
+  /** The admin who made it; null when a server command did. */
+  readonly createdBy: UserId | null
+  readonly createdAt: string
   readonly expiresAt: string
   readonly used: boolean
+  readonly revoked: boolean
+}
+
+export type SecurityEventKind =
+  | 'reset_link_created'
+  | 'reset_link_revoked'
+  | 'reset_completed'
+  | 'password_set'
+  | 'password_removed'
+  | 'passkey_added'
+  | 'passkey_removed'
+  | 'disabled'
+  | 'enabled'
+  | 'admin_granted'
+  | 'admin_revoked'
+
+/** Who did it: the account itself, an admin (named as they were then), or a server command. */
+export type SecurityActor =
+  | { readonly kind: 'self' }
+  | { readonly kind: 'admin'; readonly userId: UserId; readonly name: string }
+  | { readonly kind: 'server' }
+
+/** One line of an account's own security record. Only ever added; nothing changes or removes one. */
+export type SecurityEvent = {
+  readonly kind: SecurityEventKind
+  readonly by: SecurityActor
+  /** The browser that did it, when one did. */
+  readonly device: string | null
+  readonly ip: string | null
+  /** A passkey's name. */
+  readonly label: string | null
+  readonly at: string
 }
 export type AgentFacts = {
   readonly id: AgentId
@@ -218,6 +253,51 @@ export type LoginMethod =
   | { readonly kind: 'password' }
   | { readonly kind: 'passkey'; readonly passkeyId: PasskeyId }
   | { readonly kind: 'link' }
+
+type LinkRow = {
+  id: string
+  purpose: string
+  user_id: string | null
+  created_by: string | null
+  created_at: string
+  expires_at: string
+  used_at: string | null
+  revoked_at: string | null
+}
+const linkCols = 'id, purpose, user_id, created_by, created_at, expires_at, used_at, revoked_at'
+const toLink = (r: LinkRow): LoginLinkFacts => ({
+  id: r.id as LoginLinkId,
+  purpose: r.purpose,
+  userId: r.user_id as UserId | null,
+  createdBy: r.created_by as UserId | null,
+  createdAt: r.created_at,
+  expiresAt: r.expires_at,
+  used: r.used_at !== null,
+  revoked: r.revoked_at !== null,
+})
+
+type EventRow = {
+  kind: SecurityEventKind
+  by_kind: SecurityActor['kind']
+  by_user: string | null
+  by_name: string | null
+  device: string | null
+  ip: string | null
+  label: string | null
+  at: string
+}
+const eventCols = 'kind, by_kind, by_user, by_name, device, ip, label, at'
+const toEvent = (r: EventRow): SecurityEvent => ({
+  kind: r.kind,
+  by:
+    r.by_kind === 'admin' && r.by_user
+      ? { kind: 'admin', userId: r.by_user as UserId, name: r.by_name ?? r.by_user }
+      : { kind: r.by_kind === 'server' ? 'server' : 'self' },
+  device: r.device,
+  ip: r.ip,
+  label: r.label,
+  at: r.at,
+})
 
 type LoginRow = {
   id: string
@@ -657,36 +737,113 @@ export function createAinaDb(db: Db) {
       return db.run('DELETE FROM logins WHERE user_id = ? AND id != ?', [userId, keep]).changes
     },
 
-    insertLoginLink(input: { purpose: string; userId: UserId | null; hash: string; at: string; expiresAt: string }) {
+    insertLoginLink(input: {
+      purpose: string
+      userId: UserId | null
+      createdBy: UserId | null
+      hash: string
+      at: string
+      expiresAt: string
+    }) {
       const id = newId.loginLink()
-      db.run('INSERT INTO login_links (id, purpose, user_id, hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)', [
-        id,
-        input.purpose,
-        input.userId,
-        input.hash,
-        input.expiresAt,
-        input.at,
-      ])
+      db.run(
+        'INSERT INTO login_links (id, purpose, user_id, created_by, hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [id, input.purpose, input.userId, input.createdBy, input.hash, input.expiresAt, input.at],
+      )
       return id
     },
 
+    /** Reset links not yet used, revoked or expired, newest first. */
+    openResetLinks(now: string): LoginLinkFacts[] {
+      return db
+        .all<LinkRow>(
+          `SELECT ${linkCols} FROM login_links WHERE purpose = 'reset' AND used_at IS NULL AND revoked_at IS NULL
+           AND expires_at > ? ORDER BY created_at DESC, id DESC`,
+          [now],
+        )
+        .map(toLink)
+    },
+
+    loginLink(id: LoginLinkId): LoginLinkFacts | null {
+      const r = db.get<LinkRow>(`SELECT ${linkCols} FROM login_links WHERE id = ?`, [id])
+      return r ? toLink(r) : null
+    },
+
+    /** False when the link was already used or revoked. */
+    revokeLoginLink(id: LoginLinkId, at: string): boolean {
+      return (
+        db.run('UPDATE login_links SET revoked_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL', [
+          at,
+          id,
+        ]).changes === 1
+      )
+    },
+
+    /** Revokes every unused invite and reset link `userId` made. */
+    revokeLinksBy(userId: UserId, at: string): void {
+      db.run('UPDATE login_links SET revoked_at = ? WHERE created_by = ? AND used_at IS NULL AND revoked_at IS NULL', [
+        at,
+        userId,
+      ])
+      db.run('UPDATE invites SET revoked_at = ? WHERE created_by = ? AND used_at IS NULL AND revoked_at IS NULL', [
+        at,
+        userId,
+      ])
+    },
+
+    deletePasskeysOf(userId: UserId): void {
+      db.run('DELETE FROM passkeys WHERE user_id = ?', [userId])
+    },
+
+    addSecurityEvent(userId: UserId, event: Omit<SecurityEvent, 'at'>, at: string): void {
+      const by = event.by
+      db.run(
+        `INSERT INTO security_events (user_id, kind, by_kind, by_user, by_name, device, ip, label, at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          userId,
+          event.kind,
+          by.kind,
+          by.kind === 'admin' ? by.userId : null,
+          by.kind === 'admin' ? by.name : null,
+          event.device,
+          event.ip,
+          event.label,
+          at,
+        ],
+      )
+    },
+
+    /** The account's record, newest first. */
+    securityEvents(userId: UserId, limit: number): SecurityEvent[] {
+      return db
+        .all<EventRow>(`SELECT ${eventCols} FROM security_events WHERE user_id = ? ORDER BY id DESC LIMIT ?`, [
+          userId,
+          limit,
+        ])
+        .map(toEvent)
+    },
+
+    /** The latest completed reset the account has not acknowledged, or null. */
+    unseenReset(userId: UserId): SecurityEvent | null {
+      const r = db.get<EventRow>(
+        `SELECT ${eventCols} FROM security_events WHERE user_id = ? AND kind = 'reset_completed' AND seen_at IS NULL
+         ORDER BY id DESC LIMIT 1`,
+        [userId],
+      )
+      return r ? toEvent(r) : null
+    },
+
+    markResetsSeen(userId: UserId, at: string): void {
+      db.run(
+        "UPDATE security_events SET seen_at = ? WHERE user_id = ? AND kind = 'reset_completed' AND seen_at IS NULL",
+        [at, userId],
+      )
+    },
+
     loginLinkByHash(hash: string): LoginLinkFacts | null {
-      const r = db.get<{
-        id: string
-        purpose: string
-        user_id: string | null
-        expires_at: string
-        used_at: string | null
-      }>('SELECT id, purpose, user_id, expires_at, used_at FROM login_links WHERE hash = ?', [hash])
-      return r
-        ? {
-            id: r.id as LoginLinkId,
-            purpose: r.purpose,
-            userId: r.user_id as UserId | null,
-            expiresAt: r.expires_at,
-            used: r.used_at !== null,
-          }
-        : null
+      const r = db.get<LinkRow>(`SELECT ${linkCols} FROM login_links WHERE hash = ?`, [hash])
+      return r ? toLink(r) : null
     },
 
     /** Marks a link used. False when it already was: a link works once, even across processes. */

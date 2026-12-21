@@ -53,7 +53,7 @@ const commands: Readonly<Record<string, Command>> = {
   ),
   'reset-link': linkCommand(
     text.cli.resetLinkUsage,
-    (aina, userId) => issueResetLink(aina, userId).token,
+    (aina, userId) => issueResetLink(aina, userId, null).token,
     (username, token, config) => [text.cli.resetLinkFor(username, resetHours), linkUrl.reset(publicUrl(config), token)],
   ),
 }

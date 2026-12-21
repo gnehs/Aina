@@ -13,7 +13,15 @@ import {
 } from '../core/actor'
 import type { ChangeRecord } from '../core/change'
 import { fail } from '../core/errors'
-import { type InviteId, newId, type PasskeyId, type ProjectId, type RestorePointId, type UserId } from '../core/ids'
+import {
+  type InviteId,
+  type LoginLinkId,
+  newId,
+  type PasskeyId,
+  type ProjectId,
+  type RestorePointId,
+  type UserId,
+} from '../core/ids'
 import { canTransition, type ProjectLifecycle } from '../core/lifecycle'
 import type { TableResolver } from '../core/table'
 import { text } from '../core/text'
@@ -21,7 +29,7 @@ import { tokens as bigrams } from '../fts/bigram'
 import { searchProjects } from '../fts/search'
 import type { Gate, Handle, WriteHandle } from '../gate/gate'
 import type { Snapshots } from '../snapshots/engine'
-import type { AinaDb } from '../store/aina-db'
+import type { AinaDb, SecurityActor, SecurityEvent, SecurityEventKind } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
 import { createSharing, type TokenIssuer } from './sharing'
 
@@ -52,7 +60,8 @@ export type CredentialOps = {
     register(userId: UserId, response: unknown, name: string): Promise<boolean>
   } | null
   issueInvite(by: UserId, opts: { username: string | null; isAdmin: boolean }): { token: string; expiresAt: string }
-  issueResetLink(userId: UserId): { token: string; expiresAt: string }
+  /** Also writes the link into the account's security record, naming `by`. */
+  issueResetLink(by: UserId, userId: UserId): { token: string; expiresAt: string }
   issueToken: TokenIssuer
 }
 
@@ -246,9 +255,56 @@ export function createServices(deps: ServiceDeps) {
     return session.actor.kind === 'human' ? session.actor : fail.notFound()
   }
 
+  /** How the web shows a security record entry: an admin by name, never by account id. */
+  const shown = (e: SecurityEvent) => ({
+    kind: e.kind,
+    by: e.by.kind === 'admin' ? { kind: 'admin' as const, name: e.by.name } : e.by,
+    device: e.device,
+    ip: e.ip,
+    label: e.label,
+    at: e.at,
+  })
+
+  /**
+   * The account's own browser, for its security record: the device and address of the login this
+   * session came from.
+   */
+  const record = (session: Session, kind: SecurityEventKind, label: string | null = null) => {
+    const actor = humanOf(session)
+    const login = aina.loginsOf(actor.userId).find((l) => l.id === actor.loginId)
+    const by: SecurityActor = { kind: 'self' }
+    aina.addSecurityEvent(
+      actor.userId,
+      { kind, by, device: login?.device ?? null, ip: login?.ip ?? null, label },
+      new Date().toISOString(),
+    )
+  }
+
+  /** An admin acting on someone else's account, for that account's record. */
+  const recordByAdmin = (adminId: UserId, target: UserId, kind: SecurityEventKind) => {
+    const by: SecurityActor = { kind: 'admin', userId: adminId, name: aina.user(adminId)?.name ?? adminId }
+    aina.addSecurityEvent(target, { kind, by, device: null, ip: null, label: null }, new Date().toISOString())
+  }
+
+  /** `notice`: a reset the account has not acknowledged yet, shown once after it until dismissed. */
   const me = (session: Session) => {
     const user = aina.user(humanOf(session).userId) ?? fail.notFound()
-    return { username: user.username, displayName: user.name, isAdmin: user.isAdmin, timezone: user.timezone }
+    const reset = aina.unseenReset(user.id)
+    return {
+      username: user.username,
+      displayName: user.name,
+      isAdmin: user.isAdmin,
+      timezone: user.timezone,
+      notice: reset ? shown(reset) : null,
+    }
+  }
+
+  const securityLog = {
+    list: (session: Session) => ({ events: aina.securityEvents(humanOf(session).userId, 200).map(shown) }),
+    dismissNotice(session: Session) {
+      aina.markResetsSeen(humanOf(session).userId, new Date().toISOString())
+      return {}
+    },
   }
 
   const logins = {
@@ -314,6 +370,7 @@ export function createServices(deps: ServiceDeps) {
       const hash = await credentials.hashPassword(input.newPassword)
       return aina.transaction(() => {
         aina.setPasswordHash(user.id, hash)
+        record(session, 'password_set')
         return { ended: aina.deleteOtherLogins(user.id, actor.loginId) }
       })
     },
@@ -325,6 +382,7 @@ export function createServices(deps: ServiceDeps) {
         if (aina.passkeysOf(userId).length === 0) fail.notAllowed(text.rules.lastLoginMethod)
         aina.setPasswordHash(userId, null)
         aina.deleteLoginsOpenedBy(userId, { kind: 'password' }, loginId)
+        record(session, 'password_removed')
       })
       return security.read(session)
     },
@@ -341,6 +399,7 @@ export function createServices(deps: ServiceDeps) {
       const device = aina.loginsOf(actor.userId).find((l) => l.id === actor.loginId)?.device ?? text.auth.unknownDevice
       if (!(await passkeys.register(actor.userId, response, device)))
         fail.notAllowed(text.rules.passkeyRegistrationFailed)
+      record(session, 'passkey_added', device)
       return security.read(session)
     },
 
@@ -348,10 +407,11 @@ export function createServices(deps: ServiceDeps) {
     removePasskey(session: Session, passkeyId: PasskeyId) {
       const { userId, loginId } = humanOf(session)
       aina.transaction(() => {
-        if (!aina.passkeysOf(userId).some((p) => p.id === passkeyId)) fail.notFound()
+        const passkey = aina.passkeysOf(userId).find((p) => p.id === passkeyId) ?? fail.notFound()
         if (loginMethods(userId) <= 1) fail.notAllowed(text.rules.lastLoginMethod)
         aina.deletePasskey(userId, passkeyId)
         aina.deleteLoginsOpenedBy(userId, { kind: 'passkey', passkeyId }, loginId)
+        record(session, 'passkey_removed', passkey.name)
       })
       return security.read(session)
     },
@@ -384,6 +444,22 @@ export function createServices(deps: ServiceDeps) {
           createdAt: u.createdAt,
           lastSeenAt: aina.loginsOf(u.id)[0]?.lastUsedAt ?? null,
         })),
+        resetLinks: aina.openResetLinks(new Date(now).toISOString()).flatMap((l) => {
+          const target = l.userId ? aina.user(l.userId) : null
+          if (!target) return []
+          return [
+            {
+              id: l.id,
+              userId: target.id,
+              username: target.username,
+              displayName: target.name,
+              /** null: made by the server command. */
+              createdBy: l.createdBy ? (aina.user(l.createdBy)?.name ?? l.createdBy) : null,
+              createdAt: l.createdAt,
+              expiresAt: l.expiresAt,
+            },
+          ]
+        }),
         invites: aina.openInvites().map((i) => ({
           id: i.id,
           username: i.username,
@@ -410,11 +486,22 @@ export function createServices(deps: ServiceDeps) {
     },
 
     resetLink(session: Session, userId: UserId) {
-      adminOf(session)
+      const actor = adminOf(session)
       const target = targetOf(userId)
       if (target.disabled) fail.notAllowed(text.rules.resetDisabledUser)
-      const { token, expiresAt } = credentials.issueResetLink(target.id)
+      const { token, expiresAt } = credentials.issueResetLink(actor.userId, target.id)
       return { path: `/auth/reset/${token}`, expiresAt }
+    },
+
+    revokeResetLink(session: Session, linkId: LoginLinkId) {
+      const actor = adminOf(session)
+      aina.transaction(() => {
+        const link = aina.loginLink(linkId)
+        const target = link?.purpose === 'reset' ? link.userId : null
+        if (!target || !aina.revokeLoginLink(linkId, new Date().toISOString())) return fail.notFound()
+        recordByAdmin(actor.userId, target, 'reset_link_revoked')
+      })
+      return {}
     },
 
     setDisabled(session: Session, userId: UserId, disabled: boolean) {
@@ -426,19 +513,25 @@ export function createServices(deps: ServiceDeps) {
           aina.disableUser(target.id)
           // Logins end now; agent tokens stay but fail while the owner is disabled (auth/session.ts).
           aina.deleteLoginsOf(target.id)
+          aina.revokeLinksBy(target.id, new Date().toISOString())
         } else {
           aina.enableUser(target.id)
         }
+        recordByAdmin(actor.userId, target.id, disabled ? 'disabled' : 'enabled')
       })
       return {}
     },
 
+    /** Taking admin away also revokes the invites and reset links they made and nobody has used. */
     setAdmin(session: Session, userId: UserId, isAdmin: boolean) {
-      adminOf(session)
+      const actor = adminOf(session)
       const target = targetOf(userId)
       aina.transaction(() => {
         aina.setAdmin(target.id, isAdmin)
         if (aina.activeAdminCount() === 0) fail.notAllowed(text.rules.lastAdmin)
+        if (!isAdmin) aina.revokeLinksBy(target.id, new Date().toISOString())
+        if (target.isAdmin !== isAdmin)
+          recordByAdmin(actor.userId, target.id, isAdmin ? 'admin_granted' : 'admin_revoked')
       })
       return {}
     },
@@ -498,6 +591,7 @@ export function createServices(deps: ServiceDeps) {
       logins,
       profile,
       security,
+      securityLog,
       admin,
       members: { candidates: sharing.members.candidates },
       agents: sharing.agents,

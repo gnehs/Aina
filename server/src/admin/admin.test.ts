@@ -10,6 +10,7 @@ const adminActions: [string, Record<string, unknown>][] = [
   ['admin.list_users', {}],
   ['admin.create_invite', { username: null, isAdmin: true }],
   ['admin.revoke_invite', { inviteId: 'inv_01J00000000000000000000000' }],
+  ['admin.revoke_reset_link', { linkId: 'lnk_01J00000000000000000000000' }],
   ['admin.create_reset_link', { userId: 'usr_01J00000000000000000000000' }],
   ['admin.set_disabled', { userId: 'usr_01J00000000000000000000000', disabled: true }],
   ['admin.set_admin', { userId: 'usr_01J00000000000000000000000', isAdmin: true }],

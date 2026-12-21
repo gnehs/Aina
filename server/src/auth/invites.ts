@@ -1,7 +1,16 @@
 import type { UserId } from '../core/ids'
 import { isPast } from '../core/time'
-import type { AinaDb, InviteFacts, LoginMethod } from '../store/aina-db'
-import { type Client, issueLink, linkAccount, loginPolicy, randomSecret, startLogin } from './logins'
+import type { AinaDb, InviteFacts, LoginMethod, SecurityActor } from '../store/aina-db'
+import {
+  activeAdmin,
+  type Client,
+  describeDevice,
+  issueLink,
+  linkAccount,
+  loginPolicy,
+  randomSecret,
+  startLogin,
+} from './logins'
 import type { NewPasskey } from './passkeys'
 import { hashToken } from './session'
 
@@ -49,11 +58,20 @@ export function issueInvite(
   return { token, expiresAt }
 }
 
-/** The invite behind a token, or null when it is unknown, used, revoked or expired. */
+/**
+ * The invite behind a token, or null when it is unknown, used, revoked or expired, or when whoever
+ * made it is no longer an enabled admin.
+ */
 export function openInvite(aina: AinaDb, token: string, now: Date = new Date()): InviteFacts | null {
   const invite = aina.inviteByHash(hashToken(token))
   if (!invite || invite.used || invite.revoked || isPast(invite.expiresAt, now.getTime())) return null
-  return invite
+  return activeAdmin(aina, invite.createdBy) ? invite : null
+}
+
+/** An admin as the security record names them, or the server command when `by` is null. */
+export function actorOf(aina: AinaDb, by: UserId | null): SecurityActor {
+  if (by === null) return { kind: 'server' }
+  return { kind: 'admin', userId: by, name: aina.user(by)?.name ?? by }
 }
 
 export type Accepted = { readonly ok: true; readonly secret: string } | { readonly ok: false; readonly reason: 'taken' }
@@ -90,22 +108,30 @@ export function acceptInvite(
   })
 }
 
-/** A reset link for an active account, valid for loginPolicy.resetLinkMs. */
+/**
+ * A reset link for an active account, valid for loginPolicy.resetLinkMs. `by` is the admin who asked
+ * for it, or null for the server command; the account's security record says which.
+ */
 export function issueResetLink(
   aina: AinaDb,
   userId: UserId,
+  by: UserId | null,
   now: Date = new Date(),
 ): { token: string; expiresAt: string } {
-  return {
-    token: issueLink(aina, { purpose: 'reset', userId }, now),
-    expiresAt: iso(now.getTime() + loginPolicy.resetLinkMs),
-  }
+  return aina.transaction(() => {
+    const token = issueLink(aina, { purpose: 'reset', userId, createdBy: by }, now)
+    const event = { kind: 'reset_link_created', by: actorOf(aina, by), device: null, ip: null, label: null } as const
+    aina.addSecurityEvent(userId, event, now.toISOString())
+    return { token, expiresAt: iso(now.getTime() + loginPolicy.resetLinkMs) }
+  })
 }
 
 /**
- * Reset link + new credential → every existing login of the account ends, and this browser is logged
- * in. A new password replaces the old one; a new passkey is added beside any others. null when the
- * link is no longer usable.
+ * Reset link + new credential → the account's old password, passkeys, logins and known devices are
+ * all gone, the new credential is its only way in, and this browser is logged in. Whoever held the
+ * link, the owner or the admin who made it, ends up the only one who can log in, and the account's
+ * security record says who made the link and which browser used it. null when the link is no longer
+ * usable.
  */
 export function completeReset(
   aina: AinaDb,
@@ -120,9 +146,24 @@ export function completeReset(
     if (!found) return null
     if (opts.linkId !== undefined && found.link.id !== opts.linkId) return null
     if (opts.userId !== undefined && found.user.id !== opts.userId) return null
+    const userId = found.user.id
     if (!aina.useLoginLink(found.link.id, now.toISOString())) return null
-    const method = addCredential(aina, found.user.id, credential, now)
-    aina.deleteLoginsOf(found.user.id)
-    return startLogin(aina, found.user.id, method, client, now)
+    aina.setPasswordHash(userId, null)
+    aina.deletePasskeysOf(userId)
+    aina.deleteLoginsOf(userId)
+    aina.forgetDevices(userId, new Date(0).toISOString())
+    const method = addCredential(aina, userId, credential, now)
+    aina.addSecurityEvent(
+      userId,
+      {
+        kind: 'reset_completed',
+        by: actorOf(aina, found.link.createdBy),
+        device: describeDevice(client.userAgent),
+        ip: client.ip,
+        label: credential.kind === 'passkey' ? credential.name : null,
+      },
+      now.toISOString(),
+    )
+    return startLogin(aina, userId, method, client, now)
   })
 }

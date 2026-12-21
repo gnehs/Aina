@@ -30,7 +30,7 @@ test('a login link gives a cookie that calls actions; without it the caller is n
   expect(me.status).toBe(200)
   expect(await me.json()).toEqual({
     ok: true,
-    value: { username: 'ann', displayName: '小安', isAdmin: false, timezone: 'UTC' },
+    value: { username: 'ann', displayName: '小安', isAdmin: false, timezone: 'UTC', notice: null },
   })
   const anonymous = await b.action('account.me', {}, { origin: site, cookie: '' })
   expect(anonymous.status).toBe(401)
@@ -172,7 +172,7 @@ test('a fresh folder makes a setup link; it creates one admin and no second one'
   b.cookie = `aina_login=${ok.headers.get('set-cookie')?.match(/aina_login=([^;]*)/)?.[1]}`
   expect(await (await b.action('account.me')).json()).toEqual({
     ok: true,
-    value: { username: 'ann', displayName: '小安', isAdmin: true, timezone: 'Asia/Taipei' },
+    value: { username: 'ann', displayName: '小安', isAdmin: true, timezone: 'Asia/Taipei', notice: null },
   })
   const notes = (await (await b.action('projects.list')).json()) as { value: { projects: { flavor: string }[] } }
   expect(notes.value.projects.map((p) => p.flavor)).toEqual(['notes'])
