@@ -221,6 +221,11 @@ export async function loadTree(projectId: ProjectId): Promise<void> {
 const projectKeyOf = (key: string) => (key.startsWith('p:') ? (key.slice(2) as ProjectId) : null)
 
 export const workspace = {
+  /** A content editor wrote or saw a new version: open lists of changes and restore points read again. */
+  noteChanged() {
+    set((s) => ({ revision: s.revision + 1 }))
+  },
+
   async boot() {
     set({ status: 'booting' })
     try {

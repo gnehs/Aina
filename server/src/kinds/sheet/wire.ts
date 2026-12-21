@@ -378,7 +378,8 @@ type UniverWorksheet = {
   getMergeData(): readonly Range[]
 }
 type UniverWorkbook = {
-  getSheetBySheetId(id: string): UniverWorksheet | null | undefined
+  // biome-ignore lint/suspicious/noConfusingVoidType: Univer's Nullable<T> includes void.
+  getSheetBySheetId(id: string): UniverWorksheet | null | undefined | void
   getStyles(): { getStyleByCell(cell: never): unknown }
   getSheetOrders(): readonly string[]
 }

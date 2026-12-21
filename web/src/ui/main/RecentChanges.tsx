@@ -20,6 +20,7 @@ import { ChangeReason } from '../share/ChangeReason'
 type UndoConflict = Extract<ActionError, { code: 'undo_conflict' }>['conflicts'][number]
 type Target = Omit<Input<'history.undo'>, 'projectId' | 'resolutions'>
 type Row = Change['rows'][number]['after']
+type SheetDetail = Extract<NonNullable<Change['detail']>, { change: 'sheet' }>
 
 /** A group of more than this many changes is called out as large before it can be undone. */
 const WIDE_GROUP = 5
@@ -48,9 +49,21 @@ export function describe(c: Change): string {
       return d.icon(title)
     case 'history.undo':
       return d.undo(c.undoes.length)
+    case 'sheet.apply':
+    case 'sheet.edit_range':
+    case 'sheet.edit_structure':
+      return c.detail?.change === 'sheet' ? describeSheet(c.detail) : d.rows(c.rows.length)
     default:
       return d.rows(c.rows.length)
   }
+}
+
+/** A sheet write's detail, recorded at write time: structure changes and the A1 addresses of cells. */
+function describeSheet({ structure, cells, cellCount }: SheetDetail): string {
+  const parts = [...structure]
+  // Formula references rewritten by a row insert are not news; name cells only for plain edits.
+  if (cells.length && !parts.length) parts.push(text.history.describe.sheetCells(cells, cellCount))
+  return parts.length ? parts.join('；') : text.history.describe.sheetOther
 }
 
 type Dialog =
