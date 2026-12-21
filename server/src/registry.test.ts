@@ -10,7 +10,7 @@ import { createWorld } from './testing/world'
 
 afterEach(cleanupTempDirs)
 
-const actionFolders = ['tree', 'projects', 'history', 'timemachine', 'search', 'kinds']
+const actionFolders = ['account', 'tree', 'projects', 'history', 'timemachine', 'search', 'kinds']
 
 const isAction = (v: unknown): v is ActionDef =>
   typeof v === 'object' && v !== null && 'name' in v && 'scope' in v && 'run' in v && 'input' in v

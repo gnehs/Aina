@@ -1,3 +1,4 @@
+import { listLogins, logout, logoutOthers, me } from './account/actions'
 import type { ActionDef } from './actions/define'
 import { nodesTable } from './core/nodes'
 import { type AnyTable, eraseTable, type TableResolver } from './core/table'
@@ -36,6 +37,10 @@ export const actions: readonly ActionDef[] = [
   rewind,
   deleteRestorePoint,
   search,
+  me,
+  logout,
+  listLogins,
+  logoutOthers,
 ]
 
 const byName = new Map(actions.map((a) => [a.name, a]))
