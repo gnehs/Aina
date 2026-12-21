@@ -14,6 +14,7 @@ import {
   updateProfile,
 } from './account/actions'
 import type { ActionDef } from './actions/define'
+import { registerNodeInit } from './actions/kinds'
 import {
   createInvite,
   createResetLink,
@@ -38,6 +39,9 @@ import { nodesTable } from './core/nodes'
 import type { z } from './core/schema'
 import { type AnyTable, eraseTable, type TableResolver } from './core/table'
 import { listChanges, undo } from './history/actions'
+import { applyMutations, editSheet, editStructure, loadWorkbook, readSheet, sheetVersion } from './kinds/sheet/actions'
+import { initSheet } from './kinds/sheet/snapshot'
+import { derivedSheetTables, sheetTables } from './kinds/sheet/tables'
 import {
   addMember,
   dismissMemberNotice,
@@ -143,7 +147,15 @@ export const actions: readonly ActionDef[] = [
   setAgentGrant,
   issueToken,
   revokeToken,
+  loadWorkbook,
+  sheetVersion,
+  applyMutations,
+  readSheet,
+  editSheet,
+  editStructure,
 ]
+
+registerNodeInit('sheet', initSheet)
 
 const byName = new Map(actions.map((a) => [a.name, a]))
 const byTool = new Map(actions.flatMap((a) => (a.mcp ? [[a.mcp.tool, a] as const] : [])))
@@ -157,7 +169,9 @@ export const registry = {
 export type Registry = typeof registry
 
 /** Every tracked table, for undo and the schema test. Kinds add theirs here. */
-export const trackedTables: readonly AnyTable[] = [eraseTable(nodesTable)]
+export const trackedTables: readonly AnyTable[] = [eraseTable(nodesTable), ...sheetTables]
+/** Tables of computed values: no _rev, no log, no undo. The schema test checks them too. */
+export const derivedTables: readonly AnyTable[] = derivedSheetTables
 const tableByName = new Map(trackedTables.map((t) => [t.name, t]))
 export const resolveTable: TableResolver = (name) => tableByName.get(name) ?? null
 
@@ -230,6 +244,12 @@ export const contracted = {
   'agents.set_grant': setAgentGrant,
   'agents.issue_token': issueToken,
   'agents.revoke_token': revokeToken,
+  'sheet.load': loadWorkbook,
+  'sheet.version': sheetVersion,
+  'sheet.apply': applyMutations,
+  'sheet.read': readSheet,
+  'sheet.edit_range': editSheet,
+  'sheet.edit_structure': editStructure,
 } as const
 
 type Contracted = typeof contracted

@@ -212,6 +212,45 @@ export const text = {
   defaults: {
     notesName: '筆記',
   },
+  sheet: {
+    firstTab: '工作表1',
+    strandedContent: '這些列或欄在那之後被寫進了內容，拿掉它們會讓那些內容找不到位置',
+    notSheet: '這個節點不是試算表',
+    noTab: (name: string, tabs: string) => `找不到工作表「${name}」。這張試算表的工作表有：${tabs}`,
+    badRange: (range: string) => `範圍「${range}」看不懂。請用 A1 寫法，例如 B3 或 B3:D10`,
+    outOfRange: (range: string, rows: number, cols: string) =>
+      `範圍「${range}」超出工作表（目前 ${rows} 列，欄到 ${cols}）。請先插入列或欄，或重新讀取`,
+    valuesShape: (rows: number, cols: number) =>
+      `values 要是 ${rows} 列、每列 ${cols} 個值的二維陣列，和範圍的大小相同`,
+    unknownMutation: (id: string) => `不支援的試算表操作（${id}）。畫面會回到伺服器上的內容`,
+    badReadback: (id: string) => `操作（${id}）附帶的格子內容和它的範圍對不上，請重新載入試算表`,
+    badPosition: (axis: string, pos: number) =>
+      `第 ${pos + 1} ${axis === 'row' ? '列' : '欄'}不在這張工作表裡，請重新載入`,
+    badTabId: '工作表的編號不正確',
+    tabExists: '這個工作表已經存在',
+    lastTab: '至少要留一個工作表',
+    cellTooLarge: '一格的內容太大了',
+    structureCount: '一次最多插入或刪除 1000 列（欄），而且不能把工作表刪到一列（欄）都不剩',
+    badLine: (at: string) => `「${at}」看不懂。插入或刪除列時寫列號（例如 5），欄時寫欄名（例如 C）`,
+    actions: {
+      load: '網頁編輯器載入整張試算表（Univer 的活頁簿格式）。',
+      version: '試算表最後一次被改的版本，網頁編輯器用它發現別人的修改。',
+      apply: '網頁編輯器送出一批 Univer 的修改。',
+      read: '讀試算表。不給 range 時列出每個工作表的大小、用到的範圍和凍結；給 range（A1 寫法，例如 B2:F20）時回傳值、公式、合併、備註、底色、資料驗證，以及對應的列標題和欄標題。回傳的 basis 是之後寫入要帶的版本。',
+      edit: '寫入一個 A1 範圍的值或公式。values 是和範圍同樣大小的二維陣列，字串以 = 開頭就是公式，null 清掉內容。格式、合併和備註保留不動。寫入後伺服器重算公式，回傳算出的值。別人在你讀取後插入或刪除了列欄，或改了同一格，會被退回，請重新讀取再寫。',
+      structure:
+        '插入或刪除列、欄。at 寫列號（例如 5）或欄名（例如 C），insert 插在它前面，delete 從它開始刪 count 個。公式的參照會跟著調整。',
+    },
+    describe: {
+      insertRows: (tab: string, at: number, n: number) => `在「${tab}」第 ${at + 1} 列插入 ${n} 列`,
+      insertCols: (tab: string, at: string, n: number) => `在「${tab}」${at} 欄插入 ${n} 欄`,
+      removeRows: (tab: string, at: number, n: number) => `刪除「${tab}」第 ${at + 1} 列起的 ${n} 列`,
+      removeCols: (tab: string, at: string, n: number) => `刪除「${tab}」${at} 欄起的 ${n} 欄`,
+      move: (tab: string) => `移動「${tab}」的列或欄`,
+      addTab: (tab: string) => `新增工作表「${tab}」`,
+      removeTab: (tab: string) => `刪除工作表「${tab}」`,
+    },
+  },
 } as const
 
 export const roleNames = { view: '檢視', use: '使用', develop: '開發', owner: '擁有者' } as const

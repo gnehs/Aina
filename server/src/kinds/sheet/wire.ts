@@ -1,0 +1,428 @@
+/**
+ * What an editor sends when Univer changes a sheet, shared by the browser editor and the server's own
+ * headless Univer (agent writes and the equivalence tests). This file imports nothing, so the browser
+ * bundles it without pulling in server code.
+ *
+ * Univer reports a change as a mutation whose params are often a patch (set-range-values carries only
+ * the style keys that changed). Instead of re-implementing Univer's merge rules, the editor reads back,
+ * right after each mutation, the full state of what that mutation can touch: its *scope*. The server
+ * computes the same scope from the params and accepts exactly that readback, so a client can only
+ * write where the mutation itself points.
+ */
+
+export type Json = null | boolean | number | string | Json[] | { readonly [k: string]: Json }
+export type JsonObject = { readonly [k: string]: Json }
+export type Range = { startRow: number; endRow: number; startColumn: number; endColumn: number }
+
+/** A cell as stored: Univer's ICellData with the style resolved to an object and empty fields dropped. */
+export type CellJson = JsonObject
+
+export type Scope = {
+  /** The tab the mutation is about. */
+  readonly tab: string
+  readonly cells?: readonly (readonly [tab: string, row: number, col: number])[]
+  /** Every non-empty cell, row and column record of `tab` (a sheet inserted with content). */
+  readonly whole?: true
+  readonly rows?: readonly number[]
+  readonly cols?: readonly number[]
+  readonly merges?: true
+  readonly settings?: true
+  readonly order?: true
+}
+
+/** A captured mutation plus its readback. Positions are as they are right after the mutation ran. */
+export type WireMutation = {
+  readonly id: string
+  readonly params: JsonObject
+  readonly cells?: readonly (readonly [tab: string, row: number, col: number, cell: CellJson | null])[]
+  readonly rows?: readonly (readonly [row: number, data: JsonObject | null])[]
+  readonly cols?: readonly (readonly [col: number, data: JsonObject | null])[]
+  readonly merges?: readonly Range[]
+  readonly tab?: { readonly name: string; readonly settings: JsonObject }
+  readonly order?: readonly string[]
+}
+
+/** How the editor reads Univer's state back. Implemented over Univer in the browser and on the server. */
+export type SheetPort = {
+  cell(tab: string, row: number, col: number): CellJson | null
+  /** Every non-empty cell of a tab. */
+  cells(tab: string): (readonly [row: number, col: number, cell: CellJson])[]
+  rowData(tab: string, row: number): JsonObject | null
+  colData(tab: string, col: number): JsonObject | null
+  rowCount(tab: string): number
+  colCount(tab: string): number
+  merges(tab: string): Range[]
+  settings(tab: string): { name: string; settings: JsonObject } | null
+  order(): string[]
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+const int = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) ? v : -1)
+const keysOf = (v: unknown): number[] => (isObject(v) ? Object.keys(v).map(Number) : [])
+
+function rangeOf(v: unknown): Range | null {
+  if (!isObject(v)) return null
+  const r = {
+    startRow: int(v.startRow),
+    endRow: int(v.endRow),
+    startColumn: int(v.startColumn),
+    endColumn: int(v.endColumn),
+  }
+  return r.startRow >= 0 && r.endRow >= r.startRow && r.startColumn >= 0 && r.endColumn >= r.startColumn ? r : null
+}
+const rangesOf = (v: unknown): Range[] => (Array.isArray(v) ? v.flatMap((r) => rangeOf(r) ?? []) : [])
+const span = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
+
+/** Upper bound on positions one mutation may read back; a paste of a whole 5000 × 20 sheet fits. */
+export const maxScopeCells = 250_000
+
+function cellsIn(tab: string, ranges: readonly Range[]): [string, number, number][] {
+  const out: [string, number, number][] = []
+  for (const r of ranges) {
+    if ((r.endRow - r.startRow + 1) * (r.endColumn - r.startColumn + 1) > maxScopeCells) continue
+    for (let row = r.startRow; row <= r.endRow; row++)
+      for (let col = r.startColumn; col <= r.endColumn; col++) out.push([tab, row, col])
+  }
+  return out
+}
+
+function matrixCells(tab: string, matrix: unknown): [string, number, number][] {
+  if (!isObject(matrix)) return []
+  return Object.entries(matrix).flatMap(([r, row]) =>
+    keysOf(row).map((c) => [tab, Number(r), c] as [string, number, number]),
+  )
+}
+
+const tabOf = (p: JsonObject) => str(p.subUnitId) || str(p.sheetId)
+
+/**
+ * The kinds of mutation the server stores, and what each can touch. `structure` changes the row or
+ * column order; `note` and `validation` carry their whole content in the params; `ignore` leaves no
+ * stored state (popups, filter marks). Anything not listed is refused by the server.
+ */
+export const mutationKinds = {
+  'sheet.mutation.set-range-values': 'cells',
+  'sheet.mutation.move-range': 'cells',
+  'sheet.mutation.reorder-range': 'cells',
+  'sheet.mutation.set.numfmt': 'cells',
+  'sheet.mutation.remove.numfmt': 'cells',
+  'sheet.mutation.insert-row': 'structure',
+  'sheet.mutation.insert-col': 'structure',
+  'sheet.mutation.remove-rows': 'structure',
+  'sheet.mutation.remove-col': 'structure',
+  'sheet.mutation.move-rows': 'structure',
+  'sheet.mutation.move-columns': 'structure',
+  'sheet.mutation.set-worksheet-row-count': 'structure',
+  'sheet.mutation.set-worksheet-column-count': 'structure',
+  'sheet.mutation.add-worksheet-merge': 'merges',
+  'sheet.mutation.remove-worksheet-merge': 'merges',
+  'sheet.mutation.set-worksheet-row-height': 'dims',
+  'sheet.mutation.set-worksheet-row-is-auto-height': 'dims',
+  'sheet.mutation.set-worksheet-row-auto-height': 'dims',
+  'sheet.mutation.set-worksheet-col-width': 'dims',
+  'sheet.mutation.set-row-hidden': 'dims',
+  'sheet.mutation.set-row-visible': 'dims',
+  'sheet.mutation.set-col-hidden': 'dims',
+  'sheet.mutation.set-col-visible': 'dims',
+  'sheet.mutation.set-row-data': 'dims',
+  'sheet.mutation.set-col-data': 'dims',
+  'sheet.mutation.set-frozen': 'settings',
+  'sheet.mutation.set-tab-color': 'settings',
+  'sheet.mutation.set-worksheet-hidden': 'settings',
+  'sheet.mutation.toggle-gridlines': 'settings',
+  'sheet.mutation.set-gridlines-color': 'settings',
+  'sheet.mutation.set-worksheet-default-style': 'settings',
+  'sheet.mutation.set-worksheet-name': 'settings',
+  'sheet.mutation.insert-sheet': 'tabs',
+  'sheet.mutation.remove-sheet': 'tabs',
+  'sheet.mutation.set-worksheet-order': 'tabs',
+  'sheet.mutation.update-note': 'note',
+  'sheet.mutation.remove-note': 'note',
+  'sheet.mutation.update-note-position': 'note',
+  'data-validation.mutation.addRule': 'validation',
+  'data-validation.mutation.removeRule': 'validation',
+  'data-validation.mutation.updateRule': 'validation',
+  'sheet.mutation.toggle-note-popup': 'ignore',
+  'sheet.mutation.mark-dirty-filter-change': 'ignore',
+  'sheet.mutation.empty': 'ignore',
+  'sheet.mutation.copy-worksheet-end': 'ignore',
+  'sheet.mutation.set-worksheet-permission-points': 'ignore',
+  'sheet.mutation.set-workbook-calculation-settings': 'ignore',
+} as const satisfies Record<string, MutationKind>
+
+export type MutationKind =
+  'cells' | 'structure' | 'merges' | 'dims' | 'settings' | 'tabs' | 'note' | 'validation' | 'ignore'
+export type KnownMutation = keyof typeof mutationKinds
+
+export function kindOf(id: string): MutationKind | null {
+  return Object.hasOwn(mutationKinds, id) ? mutationKinds[id as KnownMutation] : null
+}
+
+/** What a mutation can touch, from its params alone. The server calls this too, to check a readback. */
+export function scopeOf(id: string, p: JsonObject): Scope {
+  const scope = paramScope(id, p)
+  if (!scope.cells) return scope
+  // A move onto an overlapping range names some cells twice.
+  const seen = new Set<string>()
+  const cells = scope.cells.filter(([t, r, c]) => {
+    const k = `${t}\u0000${r}\u0000${c}`
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+  return { ...scope, cells }
+}
+
+function paramScope(id: string, p: JsonObject): Scope {
+  const tab = tabOf(p)
+  switch (id) {
+    case 'sheet.mutation.set-range-values':
+      return { tab, cells: matrixCells(tab, p.cellValue) }
+    case 'sheet.mutation.move-range': {
+      const from = isObject(p.from) ? str(p.from.subUnitId) : ''
+      const to = isObject(p.to) ? str(p.to.subUnitId) : ''
+      return {
+        tab: from || to,
+        cells: [...cellsIn(from, rangesOf([p.fromRange])), ...cellsIn(to, rangesOf([p.toRange]))],
+      }
+    }
+    case 'sheet.mutation.reorder-range':
+      return { tab, cells: cellsIn(tab, rangesOf([p.range])) }
+    case 'sheet.mutation.set.numfmt':
+      return {
+        tab,
+        cells: cellsIn(
+          tab,
+          isObject(p.values) ? Object.values(p.values).flatMap((v) => (isObject(v) ? rangesOf(v.ranges) : [])) : [],
+        ),
+      }
+    case 'sheet.mutation.remove.numfmt':
+      return { tab, cells: cellsIn(tab, rangesOf(p.ranges)) }
+    case 'sheet.mutation.insert-row': {
+      const r = rangeOf(p.range)
+      return {
+        tab,
+        rows: r ? span(r.startRow, r.endRow) : [],
+        cells: matrixCells(tab, p.cellValue),
+        merges: true,
+        settings: true,
+      }
+    }
+    case 'sheet.mutation.insert-col': {
+      const r = rangeOf(p.range)
+      return {
+        tab,
+        cols: r ? span(r.startColumn, r.endColumn) : [],
+        cells: matrixCells(tab, p.cellValue),
+        merges: true,
+        settings: true,
+      }
+    }
+    case 'sheet.mutation.remove-rows':
+    case 'sheet.mutation.remove-col':
+    case 'sheet.mutation.move-rows':
+    case 'sheet.mutation.move-columns':
+    case 'sheet.mutation.set-worksheet-row-count':
+    case 'sheet.mutation.set-worksheet-column-count':
+      return { tab, merges: true, settings: true }
+    case 'sheet.mutation.add-worksheet-merge':
+    case 'sheet.mutation.remove-worksheet-merge':
+      return { tab, merges: true }
+    case 'sheet.mutation.set-worksheet-row-height':
+    case 'sheet.mutation.set-worksheet-row-is-auto-height':
+    case 'sheet.mutation.set-row-hidden':
+    case 'sheet.mutation.set-row-visible':
+      return { tab, rows: rangesOf(p.ranges).flatMap((r) => span(r.startRow, r.endRow)) }
+    case 'sheet.mutation.set-worksheet-row-auto-height':
+      return {
+        tab,
+        rows: Array.isArray(p.rowsAutoHeightInfo)
+          ? p.rowsAutoHeightInfo.flatMap((i) => (isObject(i) && int(i.row) >= 0 ? [int(i.row)] : []))
+          : [],
+      }
+    case 'sheet.mutation.set-row-data':
+      return { tab, rows: keysOf(p.rowData) }
+    case 'sheet.mutation.set-worksheet-col-width':
+    case 'sheet.mutation.set-col-hidden':
+    case 'sheet.mutation.set-col-visible':
+      return { tab, cols: rangesOf(p.ranges).flatMap((r) => span(r.startColumn, r.endColumn)) }
+    case 'sheet.mutation.set-col-data':
+      return { tab, cols: keysOf(p.columnData) }
+    case 'sheet.mutation.insert-sheet': {
+      const id = isObject(p.sheet) ? str(p.sheet.id) : ''
+      return { tab: id, whole: true, merges: true, settings: true, order: true }
+    }
+    case 'sheet.mutation.remove-sheet':
+    case 'sheet.mutation.set-worksheet-order':
+      return { tab, order: true }
+    default:
+      return kindOf(id) === 'settings' ? { tab, settings: true } : { tab }
+  }
+}
+
+/** Drops null, undefined and empty-object fields, so equal cells serialize to equal strings. */
+export function compact(value: unknown): Json | undefined {
+  if (value === null || value === undefined) return undefined
+  if (Array.isArray(value)) return value.map((v) => compact(v) ?? null)
+  if (typeof value === 'object') {
+    const out: Record<string, Json> = {}
+    for (const k of Object.keys(value).sort()) {
+      const v = compact((value as Record<string, unknown>)[k])
+      if (v !== undefined) out[k] = v
+    }
+    return Object.keys(out).length ? out : undefined
+  }
+  if (typeof value === 'number' && !Number.isFinite(value)) return undefined
+  return value as Json
+}
+
+/** A cell for storage: compacted, and null when nothing is left. */
+export function normalizeCell(raw: unknown): CellJson | null {
+  const c = compact(raw)
+  return isObject(c) ? (c as CellJson) : null
+}
+
+/**
+ * The mutation with its scope read back, or null when it leaves nothing to store: local-only work
+ * (Univer marks the formula engine's results and per-client bookkeeping `onlyLocal`), formula and
+ * document mutations, and the ignore list. Unknown ids are passed on so the server refuses them.
+ */
+export function capture(id: string, params: unknown, onlyLocal: boolean, port: SheetPort): WireMutation | null {
+  if (onlyLocal || id.startsWith('formula.') || id.startsWith('doc.') || kindOf(id) === 'ignore') return null
+  // Params keep their nulls: a cleared cell is `{ v: null }`, and the scope is read from the keys.
+  const p = JSON.parse(JSON.stringify(params ?? {})) as Json
+  if (!isObject(p)) return { id, params: {} }
+  const scope = scopeOf(id, p)
+  const tab = scope.tab
+  const tabs = new Map<string, boolean>()
+  const exists = (t: string) => {
+    const known = tabs.get(t)
+    if (known !== undefined) return known
+    const e = port.settings(t) !== null
+    tabs.set(t, e)
+    return e
+  }
+  const known = exists(tab)
+  const out: {
+    -readonly [K in keyof WireMutation]: WireMutation[K]
+  } = { id, params: p }
+  if (scope.cells?.length)
+    out.cells = scope.cells.map(([t, r, c]) => [t, r, c, exists(t) ? port.cell(t, r, c) : null] as const)
+  if (scope.whole && known) out.cells = port.cells(tab).map(([r, c, cell]) => [tab, r, c, cell] as const)
+  const rows = scope.whole && known ? span(0, port.rowCount(tab) - 1) : (scope.rows ?? [])
+  const cols = scope.whole && known ? span(0, port.colCount(tab) - 1) : (scope.cols ?? [])
+  if (known && rows.length)
+    out.rows = rows.flatMap((r) => {
+      const d = port.rowData(tab, r)
+      return scope.whole && d === null ? [] : [[r, d] as const]
+    })
+  if (known && cols.length)
+    out.cols = cols.flatMap((c) => {
+      const d = port.colData(tab, c)
+      return scope.whole && d === null ? [] : [[c, d] as const]
+    })
+  if (scope.merges && known) out.merges = port.merges(tab)
+  if (scope.settings && known) {
+    const s = port.settings(tab)
+    if (s) out.tab = s
+  }
+  if (scope.order) out.order = port.order()
+  return out
+}
+
+/**
+ * Worksheet fields that are neither cells nor layout: what a tab's `settings` holds. Scroll position
+ * and zoom are left out: they are each person's view, not the sheet.
+ */
+export const settingsKeys = [
+  'type',
+  'tabColor',
+  'hidden',
+  'freeze',
+  'defaultColumnWidth',
+  'defaultRowHeight',
+  'defaultStyle',
+  'rowHeader',
+  'columnHeader',
+  'showGridlines',
+  'gridlinesColor',
+  'rightToLeft',
+] as const
+
+export function settingsOf(worksheet: Record<string, unknown>): JsonObject {
+  const out: Record<string, unknown> = {}
+  for (const k of settingsKeys) out[k] = worksheet[k]
+  return (compact(out) ?? {}) as JsonObject
+}
+
+/** Column letters for a zero-based index: 0 → A, 26 → AA. */
+export function columnName(col: number): string {
+  let s = ''
+  for (let x = col + 1; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s
+  return s
+}
+
+export const a1 = (row: number, col: number) => `${columnName(col)}${row + 1}`
+
+/** The few Univer model methods the port reads, typed structurally so this file needs no import. */
+type UniverWorksheet = {
+  getName(): string
+  getConfig(): object
+  getCellRaw(row: number, col: number): unknown
+  getCellMatrix(): {
+    forValue(cb: (row: number, col: number, value: unknown) => boolean | undefined): unknown
+  }
+  getRowCount(): number
+  getColumnCount(): number
+  getMergeData(): readonly Range[]
+}
+type UniverWorkbook = {
+  getSheetBySheetId(id: string): UniverWorksheet | null | undefined
+  getStyles(): { getStyleByCell(cell: never): unknown }
+  getSheetOrders(): readonly string[]
+}
+
+/** Reads a Univer workbook model (Workbook from @univerjs/core) the way capture() needs it. */
+export function portOf(workbook: UniverWorkbook): SheetPort {
+  const sheet = (tab: string) => workbook.getSheetBySheetId(tab) ?? null
+  const resolve = (raw: unknown): CellJson | null => {
+    if (!isObject(raw)) return null
+    const style = workbook.getStyles().getStyleByCell(raw as never)
+    return normalizeCell({ ...raw, s: style ?? undefined })
+  }
+  const config = (tab: string) => (sheet(tab)?.getConfig() ?? {}) as Record<string, unknown>
+  const record = (data: unknown, i: number): JsonObject | null => {
+    const v = isObject(data) ? compact(data[i]) : undefined
+    return isObject(v) ? (v as JsonObject) : null
+  }
+  return {
+    cell: (tab, row, col) => resolve(sheet(tab)?.getCellRaw(row, col)),
+    cells(tab) {
+      const out: [number, number, CellJson][] = []
+      sheet(tab)
+        ?.getCellMatrix()
+        .forValue((row, col, value) => {
+          const cell = resolve(value)
+          if (cell) out.push([row, col, cell])
+        })
+      return out
+    },
+    rowData: (tab, row) => record(config(tab).rowData, row),
+    colData: (tab, col) => record(config(tab).columnData, col),
+    rowCount: (tab) => sheet(tab)?.getRowCount() ?? 0,
+    colCount: (tab) => sheet(tab)?.getColumnCount() ?? 0,
+    merges: (tab) =>
+      (sheet(tab)?.getMergeData() ?? []).map((r) => ({
+        startRow: r.startRow,
+        endRow: r.endRow,
+        startColumn: r.startColumn,
+        endColumn: r.endColumn,
+      })),
+    settings(tab) {
+      const ws = sheet(tab)
+      return ws ? { name: ws.getName(), settings: settingsOf(ws.getConfig() as Record<string, unknown>) } : null
+    },
+    order: () => [...workbook.getSheetOrders()],
+  }
+}
