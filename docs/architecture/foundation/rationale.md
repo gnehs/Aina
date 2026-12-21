@@ -253,6 +253,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 **啟動和關閉**
 
 114. **只回應設定的網址（取代第 41 條的 Origin 退路）。** 原本沒設 `AINA_ORIGIN` 時，cookie 寫入的 `Origin` 只要和請求的 `Host` 相同就接受。DNS rebinding 讓攻擊者的網域解析到這台機器，瀏覽器送出的 `Host` 和 `Origin` 都是攻擊者的網域，比對照樣通過，讀取更是完全不檢查。現在每個請求（GET 也是）的 `Host` 都要是 Aina 被打開的網址之一：`AINA_ORIGIN` 列出的主機，沒設時是 `localhost`、`127.0.0.1`、`[::1]` 加上實際監聽的埠。`Origin` 也只比對同一份清單。不符回 403 和說明要設 `AINA_ORIGIN` 的純文字，啟動紀錄也印出目前只能從哪裡連。`/healthz` 不檢查，因為 Docker 的 HEALTHCHECK 用 `127.0.0.1` 連，而它只回 `ok`。`X-Forwarded-Host` 不讀，設了 `AINA_TRUSTED_PROXIES` 也一樣：反向代理本來就被要求原樣轉送 `Host`，多一個來源只會多一個要判斷該信誰的地方。代價是以前不設也能從區網 IP 連，現在一定要設；Docker 對外的連接埠和容器內不同時，連本機也要設。
+115. **正常關閉不留 `-wal`。** 收到 SIGTERM 或 SIGINT 時，伺服器停止接新的連線，等進行中的請求結束，最多 6 秒（Docker 預設 10 秒後強制結束，留時間給下一步），超過就切斷連線。接著關閉每個資料庫：`readwrite` 的連線先做 `wal_checkpoint(TRUNCATE)` 再關。這寫在 `store/sqlite.ts` 的 `close()`，所以 `aina.db`、每個專案的 `data.db`、`log.db` 和 `snapshots/points.db` 都一樣，points.db 的內容仍然只經過 `snapshots/engine.ts`。連線開啟時也關掉 `SQLITE_FCNTL_PERSIST_WAL`：macOS 內建的 SQLite 預設在最後一個連線關閉後留下空的 `-wal` 和 `-shm`，Linux 上 Bun 自帶的 SQLite 不會，關掉後兩邊一樣都刪掉。寫入交易和建立還原點都是同步的，中間沒有 `await`，所以訊號處理只會在兩者之間執行，不需要另外等它們收尾。等請求結束是為了 argon2 這類非同步的步驟，不讓它們在連線關閉後才寫入。
 
 ## Open questions and risks
 

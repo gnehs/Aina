@@ -37,11 +37,21 @@ const tickPoints = () => {
 tickPoints()
 const pointTimer = setInterval(tickPoints, 5 * 60_000)
 
-for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.on(signal, () => {
-    clearInterval(pointTimer)
-    server.stop()
-    aina.close()
-    process.exit(0)
-  })
+/**
+ * Docker sends SIGKILL 10 seconds after SIGTERM by default. Requests still running get most of that,
+ * then lose their connections; closing the databases folds each WAL into its file and takes the -wal
+ * and -shm files away. A write transaction or a restore point never spans an await, so neither is
+ * ever cut in half here: the handler runs between them.
+ */
+const drainMs = 6_000
+let stopping = false
+async function shutdown() {
+  if (stopping) return
+  stopping = true
+  clearInterval(pointTimer)
+  const drained = await Promise.race([server.stop().then(() => true), Bun.sleep(drainMs).then(() => false)])
+  if (!drained) await server.stop(true)
+  aina.close()
+  process.exit(0)
 }
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => void shutdown())
