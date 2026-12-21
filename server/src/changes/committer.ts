@@ -60,6 +60,11 @@ export interface WriteTx extends ReadView {
    * the write. Locators call this (an A1 address depends on the sheet layout); action authors rarely do.
    */
   depend<R extends Row>(table: TableDef<R>, key: KeyOf<R>): void
+  /**
+   * What the change log shows for this write besides its rows, as JSON (a sheet records the A1
+   * addresses it wrote, which the rows' stable ids cannot tell a reader). The last call wins.
+   */
+  detail(value: ChangeDetail): void
 }
 
 /** Row-type-erased writes for changes/ itself (undo replays rows of any table). Same checks as WriteTx. */
@@ -121,6 +126,7 @@ export function commit<T>(
   startView.view.nodes()
   const live = createView(db, handle.visibility)
   const touched = new Map<string, Touched>()
+  let detail: ChangeDetail | null = null
 
   const touch = (table: AnyTable, keyCells: Cell[]): Touched => {
     const key = JSON.stringify(keyCells)
@@ -139,6 +145,12 @@ export function commit<T>(
     return t
   }
 
+  /** Derived rows skip versions, the log and undo, but still only land on nodes this handle may reach. */
+  const reachDerived = (table: AnyTable, row: Row) => {
+    const node = table.nodeOf(row)
+    if (node !== null && !live.reachable(node)) throw new Abort(notFound)
+  }
+
   const raw: RawWriter = {
     current: (table, keyCells) => {
       const row = select(db, table, keyCells)
@@ -146,6 +158,16 @@ export function commit<T>(
     },
     put(table, input) {
       const parsed = table.parse(content(table, input))
+      if (table.derived) {
+        reachDerived(table, parsed)
+        const updates = table.columns.filter((c) => !table.key.includes(c)).map((c) => `${c} = excluded.${c}`)
+        db.run(
+          `INSERT INTO ${table.name} (${table.columns.join(', ')}) VALUES (${table.columns.map(() => '?').join(', ')})
+           ON CONFLICT (${table.key.join(', ')}) DO ${updates.length ? `UPDATE SET ${updates.join(', ')}` : 'NOTHING'}`,
+          table.columns.map((c) => parsed[c] ?? null),
+        )
+        return
+      }
       const t = touch(
         table,
         table.key.map((k) => parsed[k] ?? null),
@@ -161,6 +183,13 @@ export function commit<T>(
       if (table.name === nodesTable.name) live.invalidate()
     },
     del(table, keyCells) {
+      if (table.derived) {
+        const row = select(db, table, keyCells)
+        if (!row) return
+        reachDerived(table, row)
+        db.run(`DELETE FROM ${table.name} WHERE ${whereKey(table)}`, keyCells)
+        return
+      }
       const t = touch(table, [...keyCells])
       if (!select(db, table, t.keyCells)) return
       db.run(`DELETE FROM ${table.name} WHERE ${whereKey(table)}`, t.keyCells)
@@ -175,7 +204,12 @@ export function commit<T>(
     put: (table, row) => raw.put(eraseTable(table), row),
     del: (table, key) => raw.del(eraseTable(table), keyValues(table, key)),
     depend: (table, key) => {
-      touch(eraseTable(table), keyValues(table, key))
+      const erased = eraseTable(table)
+      if (erased.derived) throw new Error(`depend: ${table.name} is derived and has no versions`)
+      touch(erased, keyValues(table, key))
+    },
+    detail: (value) => {
+      detail = value
     },
   }
 
@@ -263,6 +297,12 @@ export function commit<T>(
     if (first) throw new RuleViolation(first, broken)
 
     db.run('UPDATE _aina_meta SET clock = ? WHERE id = 1', [rev])
+    for (const node of new Set(rows.flatMap((r) => (r.node === null ? [] : [r.node])))) {
+      db.run(
+        'INSERT INTO _aina_node_revs (node_id, rev) VALUES (?, ?) ON CONFLICT (node_id) DO UPDATE SET rev = excluded.rev',
+        [node, rev],
+      )
+    }
     for (const t of touched.values()) {
       if (!t.written) continue
       if (select(db, t.table, t.keyCells)) {
@@ -295,7 +335,8 @@ export function commit<T>(
       model: meta.model,
       taskId: meta.taskId,
       undoes: meta.undoes ?? [],
-      detail: handle.visibility.hideAgentHidden ? hiddenAlong(db, touched.values(), startView) : null,
+      // Only a trash records hidden_along and no kind's write trashes nodes, so the two never meet.
+      detail: (handle.visibility.hideAgentHidden ? hiddenAlong(db, touched.values(), startView) : null) ?? detail,
       rows,
     }
     db.run('INSERT INTO _aina_outbox (change_id, rev, body) VALUES (?, ?, ?)', [record.id, rev, JSON.stringify(record)])

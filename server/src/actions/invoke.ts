@@ -123,13 +123,27 @@ export function createInvoke(deps: {
           return { ok: true, value: def.run(h.value.view(), scoped, { project: h.value.project, role: h.value.role }) }
         }
         case 'write': {
-          const h = deps.gate.open(session, projectId, { mode: 'write', role: def.role })
-          if (!h.ok) return h
+          const need = { mode: 'write', role: def.role } as const
+          const early = deps.gate.open(session, projectId, need)
+          if (!early.ok) return early
           const v = validate(def, session, raw)
           if (v.error) return { ok: false, error: v.error }
           const { basis } = writeKeys.parse(v.input)
-          const scoped = { ...v.input, projectId, basis }
-          const { value, receipt } = commit(h.value, v.meta, basis, (tx) => def.run(tx, scoped))
+          const args = { ...v.input, projectId, basis }
+          let prepared: unknown
+          if (def.prepare) {
+            const view = early.value.view()
+            // The committer checks this too, but preparing on a basis from the future would waste the work.
+            const clock = view.basis()
+            if (basis > clock) {
+              return { ok: false, error: invalid([{ path: 'basis', message: text.issues.basisFromFuture(clock) }]) }
+            }
+            prepared = await def.prepare(view, args)
+          }
+          // Opened again after any await, so a grant revoked while preparing still stops the write.
+          const h = def.prepare ? deps.gate.open(session, projectId, need) : early
+          if (!h.ok) return h
+          const { value, receipt } = commit(h.value, v.meta, basis, (tx) => def.run(tx, args, prepared))
           if (receipt) deps.services.project.lifecycle.keepEditedDraft(session, projectId, v.meta)
           return receipt ? { ok: true, value, change: receipt } : { ok: true, value }
         }
