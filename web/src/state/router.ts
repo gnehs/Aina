@@ -53,7 +53,12 @@ export const settingsPaths = {
   secrets: '/settings/secrets',
   people: '/admin',
   site: '/admin/login',
-  tools: '/admin/tools',
+  address: '/admin/address',
+  storage: '/admin/files',
+  browser: '/admin/browser',
+  terminal: '/admin/terminal',
+  network: '/admin/network',
+  other: '/admin/other',
 } as const
 export type SettingsSection = keyof typeof settingsPaths
 

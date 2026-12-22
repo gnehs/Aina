@@ -370,12 +370,13 @@ try {
   })
 
   await step(page, '連不到的網站可以當場允許，內網位址由管理員開放、專案勾選', async () => {
-    await openSettings(page, '瀏覽器和終端機')
+    await openSettings(page, '終端機')
     const dialog = settingsDialog(page)
     await dialog.getByText('可以使用，現在沒有在跑的指令。').waitFor()
     await dialog.getByRole('heading', { name: '終端機', exact: true }).scrollIntoViewIfNeeded()
     await dismissToasts(page)
     await shot(page, 'settings')
+    await openSettings(page, '內網和 DNS')
     const form = dialog.locator('form').filter({ has: page.getByLabel('主機名稱、IP 或網段') })
     for (const use of ['browser', 'terminal']) {
       assert(!(await form.locator(`[name=${use}]`).isChecked()), `${use} is ticked before anyone chose it`)

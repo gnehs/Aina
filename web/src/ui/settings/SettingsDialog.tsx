@@ -2,11 +2,16 @@ import '../../styles/auth.css'
 import '../../styles/settings.css'
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
 import {
+  AppWindow,
   Bot,
+  HardDrive,
   KeyRound,
+  Link2,
   LockKeyhole,
   type LucideIcon,
   MonitorSmartphone,
+  Network,
+  ScrollText,
   ShieldCheck,
   SquareTerminal,
   UserRound,
@@ -21,9 +26,11 @@ import { DeviceSettings, LoginSettings, ProfileSettings } from './AccountSetting
 
 const AgentSettings = lazy(() => import('./AgentSettings'))
 const SecretSettings = lazy(() => import('./SecretSettings'))
+const SignInSettings = lazy(() => import('./SignInSettings'))
 const PeopleSettings = lazy(() => import('./AdminSettings').then((m) => ({ default: m.PeopleSettings })))
-const SiteSettings = lazy(() => import('./AdminSettings').then((m) => ({ default: m.SiteSettings })))
-const ToolSettings = lazy(() => import('./AdminSettings').then((m) => ({ default: m.ToolSettings })))
+type ServerPages = typeof import('./ServerSettings')
+const serverPage = (name: keyof ServerPages) =>
+  lazy(() => import('./ServerSettings').then((m) => ({ default: m[name] })))
 
 type Section = { readonly id: SettingsSection; readonly icon: LucideIcon; readonly component: ComponentType }
 
@@ -42,8 +49,13 @@ const groups: readonly { readonly id: 'account' | 'admin'; readonly sections: re
     id: 'admin',
     sections: [
       { id: 'people', icon: Users, component: PeopleSettings },
-      { id: 'site', icon: ShieldCheck, component: SiteSettings },
-      { id: 'tools', icon: SquareTerminal, component: ToolSettings },
+      { id: 'site', icon: ShieldCheck, component: SignInSettings },
+      { id: 'address', icon: Link2, component: serverPage('AddressSettings') },
+      { id: 'storage', icon: HardDrive, component: serverPage('StorageSettings') },
+      { id: 'browser', icon: AppWindow, component: serverPage('BrowserSettings') },
+      { id: 'terminal', icon: SquareTerminal, component: serverPage('TerminalSettings') },
+      { id: 'network', icon: Network, component: serverPage('NetworkSettings') },
+      { id: 'other', icon: ScrollText, component: serverPage('OtherSettings') },
     ],
   },
 ]
