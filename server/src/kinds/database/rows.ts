@@ -4,7 +4,7 @@ import { fail } from '../../core/errors'
 import { type NodeId, ulid } from '../../core/ids'
 import { text } from '../../core/text'
 import { changeLog } from './describe'
-import { loadColumns, loadRows, putColumn, putRow, type StoredColumn } from './load'
+import { loadColumns, putColumn, putRow, type StoredColumn } from './load'
 import {
   type Cells,
   type CellValue,
@@ -18,7 +18,7 @@ import {
   type TableRow,
   withCells,
 } from './model'
-import { byPos, keysAt } from './positions'
+import { byPos, keysBetween } from './positions'
 import { cellsOf, dbColumnsTable, dbRowsTable } from './tables'
 
 export type RowWrite = {
@@ -31,16 +31,19 @@ export type RowWrite = {
 /** By id, by exact name, then ignoring case and width. */
 export function findColumn<C extends Column>(columns: readonly C[], ref: string): C | undefined {
   const fold = (s: string) => s.normalize('NFKC').trim().toLowerCase()
+  const folded = fold(ref)
   return (
     columns.find((c) => c.id === ref) ??
     columns.find((c) => c.name === ref) ??
-    columns.find((c) => fold(c.name) === fold(ref))
+    columns.find((c) => fold(c.name) === folded)
   )
 }
 
 export function columnOrFail<C extends Column>(columns: readonly C[], ref: string, path: string): C {
+  const column = findColumn(columns, ref)
+  if (column) return column
   const names = columns.map((c) => c.name).join('、')
-  return findColumn(columns, ref) ?? fail.invalid([{ path, message: text.database.issues.noColumn(ref, names) }])
+  return fail.invalid([{ path, message: text.database.issues.noColumn(ref, names) }])
 }
 
 /** Says what was wrong with a value and what would be right. */
@@ -72,31 +75,59 @@ export function withOptions(options: readonly Option[], names: readonly string[]
   return next
 }
 
+/** One row's place, or with no `pos` the edge: before the first row and after the last one. */
+class Place {
+  before: Place = this
+  after: Place = this
+  constructor(readonly pos: string | null) {}
+}
+
 /**
- * Where rows go among the others. Reading every row's place is only needed when something is added or
- * moved, so a cell edit does not pay for it.
+ * Where rows go among the others: the rows as a linked list, so putting a thousand of them each
+ * somewhere else walks the table once. Reading every row's place is only needed when something is
+ * added or moved, so a cell edit does not pay for it.
  */
 function placer(tx: WriteTx, nodeId: NodeId) {
-  let order: { id: string; pos: string }[] | null = null
-  const all = () => {
-    order ??= loadRows(tx, nodeId).map(({ id, pos }) => ({ id, pos }))
-    return order
+  const places = new Map<string, Place>()
+  let edge: Place | null = null
+  const link = (id: string, pos: string, before: Place) => {
+    const place = new Place(pos)
+    place.before = before
+    place.after = before.after
+    before.after.before = place
+    before.after = place
+    places.set(id, place)
+    return place
+  }
+  const load = (): Place => {
+    if (edge) return edge
+    edge = new Place(null)
+    const rows = tx.list(dbRowsTable, { node_id: nodeId }).map((r) => ({ id: r.row_id, pos: r.pos }))
+    for (const r of rows.sort(byPos)) link(r.id, r.pos, edge.before)
+    return edge
   }
   return {
     /** Positions for `ids` in a row after `anchor` (null: first; undefined: last). */
-    place(ids: readonly string[], anchor: string | null | undefined, path: string): string[] {
-      const moving = new Set(ids)
-      const rest = all().filter((r) => !moving.has(r.id))
-      const at = anchor === undefined ? rest.length : rest.findIndex((r) => r.id === anchor) + 1
-      if (typeof anchor === 'string' && at === 0) {
-        fail.invalid([{ path, message: text.database.issues.noRow(anchor) }])
-      }
-      const [first] = ids
-      const now = all().findIndex((r) => r.id === first)
+    place(ids: readonly string[], anchor: string | null | undefined, path: string): readonly string[] {
+      const start = load()
+      const find = () => (anchor === undefined ? start.before : anchor === null ? start : places.get(anchor))
+      const [only] = ids.length === 1 ? ids : []
+      const now = only === undefined ? undefined : places.get(only)
       // Already right there: a repeated request changes nothing.
-      if (ids.length === 1 && now !== -1 && now === at && anchor !== undefined) return [all()[now]?.pos ?? '']
-      const keys = keysAt(rest, at, ids.length)
-      order = [...rest, ...ids.map((id, i) => ({ id, pos: keys[i] ?? '' }))].sort(byPos)
+      if (now?.pos && anchor !== undefined && now.before === find()) return [now.pos]
+      for (const id of ids) {
+        const old = places.get(id)
+        if (!old) continue
+        old.before.after = old.after
+        old.after.before = old.before
+        places.delete(id)
+      }
+      let at = find() ?? fail.invalid([{ path, message: text.database.issues.noRow(anchor ?? '') }])
+      const { pos } = at
+      // An undo can bring back a place that was given out again meanwhile: go behind all rows sharing it.
+      while (pos !== null && at.after.pos !== null && at.after.pos <= pos) at = at.after
+      const keys = keysBetween(pos, at.after.pos, ids.length)
+      for (const [i, id] of ids.entries()) at = link(id, keys[i] ?? '', at)
       return keys
     },
   }
@@ -112,8 +143,11 @@ export function writeRows(
   const depended = new Set<string>()
   const widened = new Set<string>()
 
+  const named = new Map<string, number>()
   const columnFor = (ref: string, path: string): StoredColumn => {
-    const column = columnOrFail(columns, ref, path)
+    const at = named.get(ref)
+    const column = (at === undefined ? undefined : columns[at]) ?? columnOrFail(columns, ref, path)
+    named.set(ref, at ?? columns.indexOf(column))
     if (!depended.has(column.id)) {
       depended.add(column.id)
       tx.depend(dbColumnsTable, { node_id: nodeId, column_id: column.id })
@@ -159,6 +193,10 @@ export function writeRows(
     const cells = withCells(before?.cells ?? {}, patchOf(r.cells, path))
     return { id, before, cells, places: !before || r.after !== undefined, after: r.after }
   })
+  const added = items.filter((x) => !x.before).length
+  if (added > 0 && tx.countOf(dbRowsTable, nodeId) + added - input.deletes.length > limits.rows) {
+    fail.invalid([{ path: 'rows', message: text.database.issues.tooBig }])
+  }
   // Options first, so each row is checked against columns that already have what it uses.
   for (const c of columns) if (widened.has(c.id)) putColumn(tx, nodeId, c)
 

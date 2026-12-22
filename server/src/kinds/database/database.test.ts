@@ -186,6 +186,55 @@ describe('what one request may ask', () => {
   })
 })
 
+describe('a table that is full', () => {
+  /** Rows put in directly: filling a table through the action takes many requests. */
+  const fill = (s: Awaited<ReturnType<typeof setup>>, n: number, words: (i: number) => string) =>
+    s.raw((tx) => {
+      for (let i = 0; i < n; i++) {
+        const pos = `d${(36 ** 3 + i).toString(36)}1`
+        tx.put(dbRowsTable, { node_id: s.nodeId, row_id: `row_${i}`, pos, cells: `{"col_name":"${words(i)}"}` })
+      }
+    })
+
+  test('refuses one more row, takes one for one, and one whole-table change at a time', async () => {
+    const s = await setup()
+    fill(s, 50_000, String)
+    const put = (name: string, after: string) => ({ after, cells: { 名稱: name } })
+    expect(issues(await s.write({ rows: [put('多的', 'row_7')] }))).toContain('50,000')
+    value(await s.write({ rows: [put('換的', 'row_7')], deletes: ['row_8'] }))
+    expect((await s.query({ offset: 7, limit: 3 })).rows.map((r) => r.cells.名稱)).toEqual(['7', '換的', '9'])
+    const back = Array.from({ length: 100 }, (_, i) => ({
+      op: 'retype',
+      column: '名稱',
+      type: i % 2 ? 'text' : 'select',
+    }))
+    expect(issues(await s.schema(back, { discard: true }))).toContain('分成幾次')
+    s.w.close()
+  })
+
+  test('a type change that would make the content too big is refused whole', async () => {
+    const s = await setup()
+    // Each two-character name becomes an option id of thirty.
+    const names = Array.from({ length: 200 }, (_, i) => i.toString(36)).join(',')
+    fill(s, 4000, () => names)
+    const ops = [
+      { op: 'rename', column: '日期', name: '哪天' },
+      { op: 'retype', column: '名稱', type: 'multi' },
+    ]
+    const before = await s.basis()
+    expect(issues(await s.schema(ops))).toContain('2,000 萬字')
+    const { columns, rows } = await s.query({ limit: 1 })
+    expect(columns.map((c) => [c.name, c.type])).toEqual([
+      ['名稱', 'text'],
+      ['日期', 'date'],
+      ['類別', 'select'],
+    ])
+    expect(rows[0]?.cells.名稱).toBe(names)
+    expect(await s.basis()).toBe(before)
+    s.w.close()
+  })
+})
+
 describe('versions', () => {
   test('two people changing different rows never reject each other', async () => {
     const { w, bob, ann, write, add, basis, query } = await setup()
@@ -415,6 +464,33 @@ describe('changing columns', () => {
     w.close()
   })
 
+  test('several changes to one column in one go add up, and undo takes them back together', async () => {
+    const { w, add, schema, query, undoLast, invariant } = await setup()
+    await add([{ 名稱: '景點、ＡＢ' }, { 名稱: 'ab' }, { 名稱: '1200' }])
+    const r = value<Effects>(
+      await schema([
+        { op: 'retype', column: '名稱', type: 'multi' },
+        { op: 'rename', column: '名稱', name: '標籤' },
+        { op: 'retype', column: '標籤', type: 'text' },
+        { op: 'add', name: '名稱', type: 'text', after: null },
+      ]),
+    )
+    expect(r.effects).toMatchObject([
+      { column: '名稱', op: 'retype', filled: 3, rewritten: 1, lost: 0 },
+      { column: '標籤', op: 'retype', filled: 3, rewritten: 0, lost: 0 },
+    ])
+    // Option names that differ only in case and width are one option.
+    expect((await query()).rows.map((x) => x.cells)).toEqual([
+      { 標籤: '景點、ＡＢ' },
+      { 標籤: 'ＡＢ' },
+      { 標籤: '1200' },
+    ])
+    value(await undoLast())
+    expect((await query()).rows.map((x) => x.cells.名稱)).toEqual(['景點、ＡＢ', 'ab', '1200'])
+    expect(invariant()).toEqual([])
+    w.close()
+  })
+
   test('options can be renamed, reordered and removed; a value in use is not dropped silently', async () => {
     const { w, add, schema, query } = await setup()
     await add([
@@ -566,6 +642,35 @@ describe('query', () => {
 })
 
 describe('order', () => {
+  test('many rows put in many places at once each end up where they were put', async () => {
+    const { w, add, write, names } = await setup()
+    const ids = await add(Array.from({ length: 12 }, (_, i) => ({ 名稱: `${i}` })))
+    const expected = Array.from({ length: 12 }, (_, i) => `${i}`)
+    const rows: unknown[] = []
+    let last: { name: string; after: string | null } | null = null
+    const step = (seed: number, n: number) => (seed * 7919 + 13) % n
+    for (let i = 0; i < 60; i++) {
+      const [moving, at] = [i % 3 === 0 && i < 36 ? `${i / 3}` : null, step(i, expected.length + 1)]
+      const name = moving ?? `n${i}`
+      if (moving) expected.splice(expected.indexOf(moving), 1)
+      const after = at === 0 ? null : (expected[Math.min(at, expected.length) - 1] ?? null)
+      // Rows given one after the other for the same place keep the order they were given in.
+      const behind = last && last.after === after ? last.name : after
+      expected.splice(behind === null ? 0 : expected.indexOf(behind) + 1, 0, name)
+      last = { name, after }
+      const idOf = (n: string) => (n.startsWith('n') ? `row_${n}` : ids[Number(n)])
+      rows.push({
+        rowId: idOf(name),
+        create: true,
+        after: after === null ? null : idOf(after),
+        cells: { 名稱: name },
+      })
+    }
+    value(await write({ rows }))
+    expect(await names()).toEqual(expected)
+    w.close()
+  })
+
   test('rows go where they are put, and a run keeps its order', async () => {
     const { w, add, write, names } = await setup()
     const [a, , c] = await add([{ 名稱: '甲' }, { 名稱: '乙' }, { 名稱: '丙' }])
