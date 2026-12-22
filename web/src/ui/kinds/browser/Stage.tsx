@@ -71,10 +71,16 @@ export function Stage({
         />
       ) : null}
       {control ? (
+        <span id="browser-field-hint" className="visually-hidden">
+          {t.fieldHint}
+        </span>
+      ) : null}
+      {control ? (
         <textarea
           ref={field}
           className="browser-field"
           aria-label={t.field}
+          aria-describedby="browser-field-hint"
           autoCapitalize="off"
           autoComplete="off"
           autoCorrect="off"

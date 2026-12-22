@@ -57,6 +57,8 @@ function Body({ live, projectId }: { live: LiveView; projectId: ProjectId }) {
       <h3 className="block-title">{t.log}</h3>
       <Log desk={desk} />
       <div className="browser-foot">
+        <p className="muted">{t.ownTabs}</p>
+        <p className="muted">{t.fieldHint}</p>
         <p className="muted">{t.guardNote}</p>
         <button type="button" className="button small ghost" onClick={() => setWiping(true)}>
           <Trash2 size={15} strokeWidth={1.75} aria-hidden="true" />
