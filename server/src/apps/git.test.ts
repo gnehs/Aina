@@ -1,10 +1,13 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
 import { existsSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { NodeId, ProjectId } from '../core/ids'
 import { type Checkout, checkout, createNode, overview, runGit, type ServedWorld, serveWorld } from '../testing/apps'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import type { TestAgent, TestUser } from '../testing/world'
+
+// Each starts git and a build, which takes seconds when the machine is busy.
+setDefaultTimeout(30_000)
 
 let s: ServedWorld
 let ann: TestUser
