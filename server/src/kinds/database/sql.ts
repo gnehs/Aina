@@ -11,8 +11,9 @@ import type { NodeRow } from '../../core/nodes'
 import { ProjectIdSchema, z } from '../../core/schema'
 import { text } from '../../core/text'
 import { foldName, mentions, type SqlTable, type SqlValue, select } from '../../sql/query'
-import { loadColumns, loadRows, type StoredColumn } from './load'
-import { type CellValue, type Column, type ColumnType, limits, namedValue } from './model'
+import { loadTable } from './links'
+import { loadColumns, type StoredColumn } from './load'
+import { type CellValue, type Column, type ColumnType, idsOf, isBlank, limits, namedValue, refOf } from './model'
 import { dbRowsTable } from './tables'
 
 const t = text.database.sql
@@ -73,11 +74,16 @@ const sqlTypes: { readonly [T in ColumnType]: SqlTable['columns'][number]['type'
   select: 'TEXT',
   multi: 'TEXT',
   url: 'TEXT',
+  file: 'TEXT',
+  relation: 'TEXT',
 }
 
 function sqlValue(value: CellValue | undefined, column: Column): SqlValue {
   if (column.type === 'bool') return value === true ? 1 : 0
-  if (value === undefined) return null
+  if (value === undefined || isBlank(value, column)) return null
+  // Row ids, which are what the other table's _row_id is joined with.
+  if (column.type === 'relation') return JSON.stringify(idsOf(value).filter((id) => refOf(column, id)))
+  if (column.type === 'file') return JSON.stringify(idsOf(value).map((id) => refOf(column, id)?.name ?? id))
   const named = namedValue(value, column)
   if (typeof named === 'object') return JSON.stringify(named)
   return typeof named === 'boolean' ? Number(named) : named
@@ -87,8 +93,10 @@ function sqlValue(value: CellValue | undefined, column: Column): SqlValue {
 function copyOf(view: ReadView, tables: readonly Table[]): SqlTable[] {
   let size = 0
   return tables.map(({ nodeId, name, columns }) => {
-    const rows = loadRows(view, nodeId).map((r) => {
-      const row = [r.id, ...columns.map(({ column }) => sqlValue(r.cells[column.id], column))]
+    const table = loadTable(view, nodeId)
+    const linked = new Map(table.columns.map((c) => [c.id, c]))
+    const rows = table.rows.map((r) => {
+      const row = [r.id, ...columns.map(({ column }) => sqlValue(r.cells[column.id], linked.get(column.id) ?? column))]
       for (const v of row) size += typeof v === 'string' ? v.length : 1
       return row
     })
@@ -130,19 +138,32 @@ export const listTables = defineAction({
   role: 'view',
   input: z.object({ projectId: ProjectIdSchema }),
   example: { projectId: exampleProject },
-  run: (view) => ({
-    basis: view.basis(),
-    tables: tablesOf(view).map(({ nodeId, name, columns }) => ({
-      table: name,
-      nodeId,
-      rows: view.countOf(dbRowsTable, nodeId),
-      columns: columns.map(({ name, column: { type, options } }) => ({
-        name,
-        type,
-        ...(options.length ? { options: options.slice(0, 50).map((o) => o.name) } : {}),
+  run(view) {
+    const tables = tablesOf(view)
+    const nameOf = new Map<string, string>(tables.map((x) => [x.nodeId, x.name]))
+    const relation = tables.flatMap((from) =>
+      from.columns.flatMap(({ name, column }) => {
+        const to = column.type === 'relation' && nameOf.get(column.target ?? '')
+        return to ? [t.join(from.name, name, to)] : []
+      }),
+    )[0]
+    return {
+      basis: view.basis(),
+      tables: tables.map(({ nodeId, name, columns }) => ({
+        table: name,
+        nodeId,
+        rows: view.countOf(dbRowsTable, nodeId),
+        columns: columns.map(({ name, column: { type, options, target } }) => ({
+          name,
+          type,
+          ...(options.length ? { options: options.slice(0, 50).map((o) => o.name) } : {}),
+          // null: deleted, or nothing the caller may see.
+          ...(type === 'relation' ? { linksTo: nameOf.get(target ?? '') ?? null } : {}),
+        })),
       })),
-    })),
-  }),
+      ...(relation ? { join: relation } : {}),
+    }
+  },
 })
 
 export const querySql = defineAction({

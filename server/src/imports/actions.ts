@@ -8,7 +8,7 @@ import { type FileId, idPrefix, type NodeId, newId, type UserId } from '../core/
 import { BasisSchema, FileIdSchema, NodeIdSchema, ProjectIdSchema, TitleSchema, z } from '../core/schema'
 import { text } from '../core/text'
 import { databaseNode, loadColumns, startDatabase } from '../kinds/database/load'
-import { type Column, columnTypes, limits as databaseLimits } from '../kinds/database/model'
+import { type Column, limits as databaseLimits, plainTypes } from '../kinds/database/model'
 import { columnOrFail, writeRows } from '../kinds/database/rows'
 import { searchText } from '../kinds/database/tables'
 import { fileUrl } from '../kinds/doc/blocks'
@@ -43,7 +43,7 @@ const TableSchema = z.strictObject({
       z.strictObject({
         source: Source,
         name: z.string().trim().min(1).max(databaseLimits.name),
-        type: z.enum(columnTypes),
+        type: z.enum(plainTypes),
       }),
     )
     .min(1)

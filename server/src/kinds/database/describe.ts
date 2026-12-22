@@ -1,10 +1,19 @@
 /** What a write says in the history: which row and cell went from what to what, in the table's own words. */
 import type { WriteTx } from '../../actions/define'
 import type { DatabaseCellChange } from '../../core/change'
-import { type Cells, type Column, cellText, sameValue } from './model'
+import { text } from '../../core/text'
+import { type Cells, type CellValue, type Column, cellText, idsOf, sameValue } from './model'
 
 const MAX_SHOWN = 50
 const clip = (s: string) => (s.length > 200 ? `${s.slice(0, 199)}…` : s)
+
+/** Everyone in the project reads the history, so what a relation points at is counted there and not named. */
+const said = (value: CellValue | undefined, column: Column) =>
+  value !== undefined && column.type === 'relation'
+    ? text.database.describe.linked(idsOf(value).length)
+    : value !== undefined && column.type === 'file' && !column.refs
+      ? text.database.describe.files(idsOf(value).length)
+      : cellText(value, column)
 
 export function changeLog() {
   const structure: string[] = []
@@ -13,7 +22,7 @@ export function changeLog() {
   const removed: string[] = []
   const counts = { cells: 0, added: 0, removed: 0 }
   /** Rows go by what is in the table's first column. */
-  const label = (row: Cells, title: Column | undefined) => (title ? clip(cellText(row[title.id], title)) : '')
+  const label = (row: Cells, title: Column | undefined) => (title ? clip(said(row[title.id], title)) : '')
   return {
     structure: (what: string) => structure.push(what),
     added(row: Cells, columns: readonly Column[]) {
@@ -36,8 +45,8 @@ export function changeLog() {
         cells.push({
           row: label(before, title) || label(after, title),
           column: column.name,
-          before: clip(cellText(before[column.id], column)),
-          after: clip(cellText(after[column.id], next)),
+          before: clip(said(before[column.id], column)),
+          after: clip(said(after[column.id], next)),
         })
       }
     },

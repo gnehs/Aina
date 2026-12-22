@@ -12,7 +12,8 @@ import type { NodeRow } from '../core/nodes'
 import { FileIdSchema } from '../core/schema'
 import { text } from '../core/text'
 import type { Losses } from '../imports/shape'
-import { loadColumns, loadRows, loadView } from '../kinds/database/load'
+import { loadTable } from '../kinds/database/links'
+import { loadView } from '../kinds/database/load'
 import { filterRows, fitConfig, sortRows } from '../kinds/database/model'
 import { viewConfigOf } from '../kinds/database/tables'
 import { parseFileUrl } from '../kinds/doc/blocks'
@@ -118,13 +119,15 @@ async function sheet({ view, owner, lost }: Source, node: NodeRow, wanted: Wante
 
 async function database({ view, lost }: Source, node: NodeRow, wanted: Wanted): Promise<Collected> {
   const nodeId = node.id as NodeId
-  const all = loadColumns(view, nodeId)
+  const table = loadTable(view, nodeId)
+  const all = table.columns
   const config = fitConfig(viewConfigOf(loadView(view, nodeId)), all)
-  let rows = loadRows(view, nodeId) as readonly ReturnType<typeof loadRows>[number][]
-  let columns = all
+  let rows: readonly (typeof table.rows)[number][] = table.rows
+  // What other tables say about these rows is in those tables' own files.
+  let columns = all.filter((c) => !c.inverseOf)
   if (wanted.currentView) {
     rows = sortRows(filterRows(rows, all, config.filters, config.match), all, config.sorts)
-    columns = all.filter((c) => !config.hidden.includes(c.id))
+    columns = columns.filter((c) => !config.hidden.includes(c.id))
   }
   if (wanted.format === 'xlsx' && columns.some((c) => c.options.length)) lost.add(t.lost.optionColors)
   const head: Head = { kind: 'database', title: node.title, columns, widths: config.widths }

@@ -10,17 +10,23 @@ import { idPrefix } from '../../core/ids'
 import { BasisSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
 import { text } from '../../core/text'
 import { changeLog } from './describe'
+import { linksOf, linksState, loadTable, rowRefs } from './links'
 import { databaseNode, loadColumns, loadRows, loadView } from './load'
 import {
   type Cells,
   type Column,
+  cellText,
   digestOf,
   type Filter,
   type FilterOp,
   filterOps,
   filterRows,
   fitConfig,
+  fold,
+  isBlank,
+  isLink,
   limits,
+  linkColumns,
   namedValue,
   opNeedsValue,
   sortRows,
@@ -66,7 +72,7 @@ function readFilter(f: z.infer<typeof FilterSchema>, columns: readonly Column[],
   }
   if (!opNeedsValue(f.op)) return { ...at, op: f.op }
   const partial: readonly FilterOp[] = ['contains', 'not_contains']
-  const words = column.type === 'text' || (column.type === 'url' && partial.includes(f.op))
+  const words = column.type === 'text' || isLink(column) || (column.type === 'url' && partial.includes(f.op))
   const value =
     words && typeof f.value !== 'object' ? String(f.value ?? '') : readOrFail(f.value, column, `${path}.value`)
   if (value === null || value === '') return fail.invalid([{ path: `${path}.value`, message: t.filterNeedsValue }])
@@ -77,7 +83,7 @@ const namedCells = (cells: Cells, columns: readonly Column[]) =>
   Object.fromEntries(
     columns.flatMap((c) => {
       const value = cells[c.id]
-      return value === undefined ? [] : [[c.name, namedValue(value, c)] as const]
+      return value === undefined || isBlank(value, c) ? [] : [[c.name, namedValue(value, c)] as const]
     }),
   )
 
@@ -114,7 +120,7 @@ export const queryTable = defineAction({
   },
   run(view, input) {
     const node = databaseNode(view, input.nodeId)
-    const columns = loadColumns(view, input.nodeId)
+    const { columns, rows } = loadTable(view, input.nodeId)
     const filters = (input.filter ?? []).map((f, i) => readFilter(f, columns, `filter.${i}`))
     const sorts = (input.sort ?? []).map((s, i) => ({
       column: columnOrFail(columns, s.column, `sort.${i}.column`).id,
@@ -122,7 +128,7 @@ export const queryTable = defineAction({
     }))
     const shown = input.columns?.map((ref, i) => columnOrFail(columns, ref, `columns.${i}`)) ?? columns
     const wanted = input.rowIds && new Set(input.rowIds)
-    const all = loadRows(view, input.nodeId).filter((r) => !wanted || wanted.has(r.id))
+    const all = rows.filter((r) => !wanted || wanted.has(r.id))
     const found = sortRows(filterRows(all, columns, filters, input.match), columns, sorts)
     const summaries = (input.summaries ?? []).map((s, i) => {
       const column = columnOrFail(columns, s.column, `summaries.${i}.column`)
@@ -132,7 +138,7 @@ export const queryTable = defineAction({
           { path: `summaries.${i}.kind`, message: text.database.issues.noSummary(column.name, kinds.join('、')) },
         ])
       }
-      return { column: column.name, kind: s.kind, value: summarize(found, column.id, s.kind) }
+      return { column: column.name, kind: s.kind, value: summarize(found, column, s.kind) }
     })
     const page = found.slice(input.offset, input.offset + input.limit)
     const next = input.offset + page.length
@@ -174,6 +180,8 @@ export const writeRowsAction = defineAction({
       .default([]),
     deletes: z.array(RowIdSchema).max(5000).default([]),
     addOptions: z.boolean().default(false),
+    /** The web's: it sends ids it read, and a row or file deleted meanwhile is no reason to refuse the rest. */
+    keepMissing: z.boolean().default(false),
   }),
   example: {
     projectId: exampleProject,
@@ -251,7 +259,8 @@ export const setView = defineAction({
     databaseNode(tx, input.nodeId)
     const stored = loadView(tx, input.nodeId)
     const now = viewConfigOf(stored)
-    const columns = loadColumns(tx, input.nodeId)
+    const own = loadColumns(tx, input.nodeId)
+    const columns = linkColumns(own, linksOf(tx, input.nodeId, own, []))
     const { widths, summaries, ...rest } = input.config
     // What a deleted column left in the view may be sent again: it is there for when an undo brings it back.
     const known = new Set([...columns.map((c) => c.id), ...Object.values(columnsNamed(now)).flat()])
@@ -314,25 +323,87 @@ export const tableRows = defineAction({
   scope: 'project',
   effect: 'read',
   role: 'view',
-  input: z.object({ ...target, since: z.number().int().nonnegative().optional() }),
+  input: z.object({
+    ...target,
+    since: z.number().int().nonnegative().optional(),
+    /** The `mark` of the links the reader has: sent again only when they are others. */
+    links: z.string().max(100).optional(),
+  }),
   example: { projectId: exampleProject, nodeId: exampleNode },
   run(view, input) {
     databaseNode(view, input.nodeId)
     const basis = view.basis()
-    if (input.since !== undefined && view.changedAt(input.nodeId) <= input.since) {
+    const columns = loadColumns(view, input.nodeId)
+    const state = linksState(view, input.nodeId, columns)
+    const [shape, content] = input.links?.split('.') ?? []
+    if (
+      input.since !== undefined &&
+      (input.links === undefined ? !state.any : shape === state.shape) &&
+      Math.max(view.changedAt(input.nodeId), state.changedAt) <= input.since
+    ) {
       return { basis, unchanged: true as const }
     }
-    const columns = loadColumns(view, input.nodeId)
     const rows = loadRows(view, input.nodeId)
+    const links = linksOf(view, input.nodeId, columns, rows)
+    const now = state.any ? Bun.hash(JSON.stringify(links)).toString(36) : '0'
     const since = input.since ?? -1
     return {
       basis,
       unchanged: false as const,
       columns: columns.map(({ pos: _, ...c }) => c),
-      config: fitConfig(viewConfigOf(loadView(view, input.nodeId)), columns),
+      links: { mark: `${state.shape}.${now}`, ...(content === now && shape === state.shape ? {} : { now: links }) },
+      config: fitConfig(viewConfigOf(loadView(view, input.nodeId)), linkColumns(columns, links)),
       rows: rows.filter((r) => r.rev > since),
       total: rows.length,
       digest: digestOf(rows.map((r) => [r.id, r.rev])),
+    }
+  },
+})
+
+/** What the web offers when someone looks for a row to link to, or pastes the names of some. */
+export const linkable = defineAction({
+  name: 'database.linkable',
+  summary: text.database.actions.linkable,
+  mcp: null,
+  scope: 'project',
+  effect: 'read',
+  role: 'view',
+  input: z.object({
+    ...target,
+    query: z.string().max(limits.filterValue).default(''),
+    /** Only the rows with exactly one of these names. */
+    named: z.array(z.string().max(limits.text)).max(5000).optional(),
+    limit: z.number().int().min(1).max(200).default(50),
+  }),
+  example: { projectId: exampleProject, nodeId: exampleNode, query: '清水' },
+  run(view, input) {
+    databaseNode(view, input.nodeId)
+    if (input.named) {
+      const names = new Set(input.named.map((n) => fold(n.trim())))
+      const rows = rowRefs(view, input.nodeId, null).filter((r) => names.has(fold(r.name.trim())))
+      return { rows: rows.map((r) => ({ ...r, hint: '' })), total: rows.length }
+    }
+    const words = fold(input.query).split(/\s+/).filter(Boolean)
+    const names = new Map(rowRefs(view, input.nodeId, null).map((r) => [r.id, r]))
+    const found = loadRows(view, input.nodeId).filter((r) => {
+      const name = fold(names.get(r.id)?.name ?? '')
+      return words.every((w) => name.includes(w))
+    })
+    const rest = loadColumns(view, input.nodeId).slice(1)
+    const page = found.slice(0, input.limit)
+    return {
+      total: found.length,
+      rows: page.map((r) => ({
+        id: r.id,
+        name: names.get(r.id)?.name ?? '',
+        /** Tells rows of the same name apart. */
+        hint: rest
+          .filter((c) => !isLink(c) && c.type !== 'bool')
+          .flatMap((c) => cellText(r.cells[c.id], c) || [])
+          .slice(0, 2)
+          .join('・')
+          .slice(0, 100),
+      })),
     }
   },
 })

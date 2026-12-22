@@ -1,4 +1,5 @@
 import type { ReadView } from '../../actions/define'
+import type { FileRef } from '../../actions/file-refs'
 import type { FileVersion } from '../../actions/files'
 import type { ActorSnapshot } from '../../core/actor'
 import { fail } from '../../core/errors'
@@ -95,4 +96,18 @@ export function listFiles(
     })
     .map((f) => describeFile(f, versions.get(`${f.file_id} ${f.version}`) ?? currentVersion(view, f)))
     .sort((a, b) => collator.compare(a.folder, b.folder) || collator.compare(a.name, b.name))
+}
+
+/** Handed to actions/file-refs.ts for the cells that name files. */
+export function refsOfFiles(view: ReadView, ids: ReadonlySet<string> | null): FileRef[] {
+  const few = ids !== null && ids.size <= 300
+  const rows = few
+    ? [...ids].flatMap((file_id) => view.get(filesTable, { file_id }) ?? [])
+    : view.list(filesTable).filter((f) => (ids ? ids.has(f.file_id) : f.deleted_at === null))
+  const versions = new Map(few ? [] : view.list(versionsTable).map((v) => [`${v.file_id} ${v.version}`, v]))
+  return rows.map((f) => {
+    const { mime, size } = versions.get(`${f.file_id} ${f.version}`) ?? currentVersion(view, f)
+    const file = { folder: f.folder, version: f.version, mime, size, gone: f.deleted_at !== null }
+    return { id: f.file_id, name: f.name, file }
+  })
 }

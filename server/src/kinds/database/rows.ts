@@ -5,16 +5,24 @@ import type { NodeId } from '../../core/ids'
 import { text } from '../../core/text'
 import { changeLog } from './describe'
 import { newOptionId, newRowId } from './ids'
+import { linkReader, linksOf } from './links'
 import { loadColumns, putColumn, putRow, type StoredColumn } from './load'
 import {
   type Cells,
   type CellValue,
   type Column,
+  idIn,
+  idsOf,
+  isLink,
+  isLinkValue,
   limits,
   nextColor,
   type Option,
   optionNamed,
+  type Read,
   readCell,
+  refOf,
+  refsNamed,
   splitNames,
   type TableRow,
   withCells,
@@ -51,14 +59,31 @@ export function columnOrFail<C extends Column>(columns: readonly C[], ref: strin
 export function readOrFail(raw: unknown, column: Column, path: string): CellValue | null {
   const r = readCell(raw, column)
   if (r.ok) return r.value
+  return fail.invalid([{ path, message: unread(r, column) }])
+}
+
+function unread(r: Extract<Read, { ok: false }>, column: Column): string {
   const t = text.database.issues
-  const message =
-    r.reason === 'option'
-      ? t.noOption(column.name, r.got, column.options.map((o) => o.name).join('、'))
-      : r.reason === 'tooLong'
-        ? t.tooLong(column.name)
-        : t.badValue[column.type](column.name, r.got)
-  return fail.invalid([{ path, message }])
+  switch (r.reason) {
+    case 'option':
+      return t.noOption(column.name, r.got, column.options.map((o) => o.name).join('、'))
+    case 'tooLong':
+      return isLink(column) ? t.tooManyLinks(column.name) : t.tooLong(column.name)
+    case 'unseen':
+      return t.noTarget(column.name)
+    case 'none':
+      return column.type === 'file'
+        ? t.noFile(column.name, r.got)
+        : t.noLinked(column.name, column.database ?? '', r.got)
+    case 'many': {
+      const ids = refsNamed(column, r.got).map((x) => x.id)
+      return column.type === 'file'
+        ? t.manyFiles(column.name, r.got, ids)
+        : t.manyLinked(column.name, column.database ?? '', r.got, ids)
+    }
+    case 'format':
+      return t.badValue[column.type](column.name, r.got)
+  }
 }
 
 export function withOptions(options: readonly Option[], names: readonly string[], path: string): readonly Option[] {
@@ -135,17 +160,31 @@ function placer(tx: WriteTx, nodeId: NodeId) {
 export function writeRows(
   tx: WriteTx,
   nodeId: NodeId,
-  input: { rows: readonly RowWrite[]; deletes: readonly string[]; addOptions: boolean },
+  input: {
+    rows: readonly RowWrite[]
+    deletes: readonly string[]
+    addOptions: boolean
+    /** Takes row and file ids as they are: one deleted meanwhile stays, unseen, for when it comes back. */
+    keepMissing?: boolean
+  },
 ) {
   const log = changeLog()
   const columns = loadColumns(tx, nodeId)
   const depended = new Set<string>()
   const widened = new Set<string>()
 
+  const notHere = (ref: string, path: string) => {
+    const other = findColumn(linksOf(tx, nodeId, columns, []).inverse, ref)
+    if (other?.inverseOf) {
+      const message = text.database.issues.writeOtherSide(other.name, other.database ?? '', other.inverseOf.name)
+      fail.invalid([{ path, message }])
+    }
+    return columnOrFail(columns, ref, path)
+  }
   const named = new Map<string, number>()
   const columnFor = (ref: string, path: string): StoredColumn => {
     const at = named.get(ref)
-    const column = (at === undefined ? undefined : columns[at]) ?? columnOrFail(columns, ref, path)
+    const column = (at === undefined ? undefined : columns[at]) ?? findColumn(columns, ref) ?? notHere(ref, path)
     named.set(ref, at ?? columns.indexOf(column))
     if (!depended.has(column.id)) {
       depended.add(column.id)
@@ -166,13 +205,33 @@ export function writeRows(
     widened.add(next.id)
     return next
   }
-  const patchOf = (cells: RowWrite['cells'], path: string) => {
+  const links = linkReader(tx)
+  const readLinks = (raw: unknown, stored: StoredColumn, had: CellValue | undefined, at: string): CellValue | null => {
+    if (input.keepMissing && (raw === null || isLinkValue(raw, stored))) return raw
+    const column = links.for(stored, raw)
+    if (column.database === null) fail.invalid([{ path: at, message: text.database.issues.noTarget(column.name) }])
+    const value = readOrFail(raw, column, at)
+    if (value === null) return null
+    const names = (Array.isArray(raw) ? raw : [raw]).filter((n) => typeof n === 'string' && idIn(n) === null)
+    if (names.length && column.target) dependOnTitles(column.target, idsOf(value))
+    // The writer was not shown these, so leaving them out was no decision to take them away.
+    const seen = had === undefined ? stored : links.for(stored, [...idsOf(had)])
+    const unseen = idsOf(had ?? []).filter((id) => !refOf(seen, id))
+    return [...new Set([...idsOf(value), ...unseen])].slice(0, limits.links)
+  }
+  /** A name meant whatever row had it when the caller looked. */
+  const dependOnTitles = (target: string, ids: readonly string[]) => {
+    const [title] = loadColumns(tx, target as NodeId)
+    if (title) tx.depend(dbColumnsTable, { node_id: target, column_id: title.id })
+    for (const row_id of ids) tx.depend(dbRowsTable, { node_id: target, row_id })
+  }
+  const patchOf = (cells: RowWrite['cells'], before: Cells, path: string) => {
     const patch: Record<string, CellValue | null> = {}
     for (const [ref, raw] of Object.entries(cells ?? {})) {
       const at = `${path}.cells.${ref}`
       const column = withMissingOptions(columnFor(ref, at), raw, at)
       if (column.id in patch) fail.invalid([{ path: at, message: text.database.issues.sameColumnTwice(column.name) }])
-      patch[column.id] = readOrFail(raw, column, at)
+      patch[column.id] = isLink(column) ? readLinks(raw, column, before[column.id], at) : readOrFail(raw, column, at)
     }
     return patch
   }
@@ -202,7 +261,7 @@ export function writeRows(
       fail.invalid([{ path: `${path}.rowId`, message: text.database.issues.noRow(id) }])
     }
     const before = stored ? { id, pos: stored.pos, cells: cellsOf(stored) } : null
-    const cells = withCells(before?.cells ?? {}, patchOf(r.cells, path))
+    const cells = withCells(before?.cells ?? {}, patchOf(r.cells, before?.cells ?? {}, path))
     touch(before?.cells ?? {}, cells, path)
     growth += JSON.stringify(cells).length - (stored?.cells.length ?? 0)
     return { id, before, cells, places: !before || r.after !== undefined, after: r.after }

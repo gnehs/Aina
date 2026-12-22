@@ -15,6 +15,7 @@ import {
   updateProfile,
 } from './account/actions'
 import type { ActionDef } from './actions/define'
+import { registerFileRefs } from './actions/file-refs'
 import { registerNodeInit } from './actions/kinds'
 import {
   createInvite,
@@ -68,7 +69,7 @@ import {
   requestHelp,
   setAgentBrowser,
 } from './kinds/browser/actions'
-import { changeSchemaAction, queryTable, setView, tableRows, writeRowsAction } from './kinds/database/actions'
+import { changeSchemaAction, linkable, queryTable, setView, tableRows, writeRowsAction } from './kinds/database/actions'
 import { initDatabase } from './kinds/database/load'
 import { listTables, querySql } from './kinds/database/sql'
 import { dbColumnsTable, dbRowsTable, dbViewsTable } from './kinds/database/tables'
@@ -98,6 +99,7 @@ import {
   tagFiles,
   uploadUrl,
 } from './kinds/files/actions'
+import { refsOfFiles } from './kinds/files/library'
 import { filesTable, versionsTable } from './kinds/files/tables'
 import { applyMutations, editSheet, editStructure, loadWorkbook, readSheet, sheetVersion } from './kinds/sheet/actions'
 import { initSheet } from './kinds/sheet/snapshot'
@@ -230,6 +232,7 @@ export const actions: readonly ActionDef[] = [
   changeSchemaAction,
   setView,
   tableRows,
+  linkable,
   listFiles,
   getFile,
   downloadUrl,
@@ -276,6 +279,7 @@ export const actions: readonly ActionDef[] = [
 registerNodeInit('sheet', initSheet)
 registerNodeInit('database', initDatabase)
 registerNodeInit('app', initApp)
+registerFileRefs(refsOfFiles)
 
 const byName = new Map(actions.map((a) => [a.name, a]))
 const byTool = new Map(actions.flatMap((a) => (a.mcp ? [[a.mcp.tool, a] as const] : [])))
@@ -400,6 +404,7 @@ export const contracted = {
   'database.change_schema': changeSchemaAction,
   'database.set_view': setView,
   'database.rows': tableRows,
+  'database.linkable': linkable,
   'files.list': listFiles,
   'files.get': getFile,
   'files.download_url': downloadUrl,
