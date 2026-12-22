@@ -187,12 +187,12 @@ export const deleteBlocks = defineAction({
   example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, blockIds: [exampleBlock] },
   run(tx, input) {
     docNode(tx, input.nodeId)
-    const doc = loadDoc(tx, input.nodeId)
-    for (const [n, id] of input.blockIds.entries()) {
-      indexOfBlock(doc, id, `blockIds.${n}`)
-      tx.del(docBlocksTable, { node_id: input.nodeId, block_id: id })
-    }
-    return report(tx, input.nodeId, { written: [], removed: [...new Set(input.blockIds)] })
+    const there = new Set(loadDoc(tx, input.nodeId).map((s) => s.row.block_id))
+    const wanted = [...new Set(input.blockIds)]
+    const removed = wanted.filter((id) => there.has(id))
+    const missing = wanted.filter((id) => !there.has(id))
+    for (const id of removed) tx.del(docBlocksTable, { node_id: input.nodeId, block_id: id })
+    return { ...report(tx, input.nodeId, { written: [], removed }), missing }
   },
 })
 

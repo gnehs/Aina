@@ -310,7 +310,8 @@ export const text = {
       insert:
         '在指定的區塊後面插入新的段落（Markdown）。afterBlockId 是 read_doc 回傳的區塊編號，填 null 表示插在最前面。',
       replaceBlock: '用新的 Markdown 取代一個區塊（可以變成好幾段）。markdown 填空字串表示刪除這個區塊。',
-      deleteBlocks: '刪除文件裡的一個或多個區塊。可以用 undo 復原。',
+      deleteBlocks:
+        '刪除文件裡的一個或多個區塊。可以用 undo 復原。已經不在文件裡的區塊列在回傳的 missing，不影響其他區塊的刪除。',
       blocks: '編輯器用：讀文件每個區塊的 JSON 和版本。',
       putBlocks: '編輯器用：儲存改過的區塊。',
     },
