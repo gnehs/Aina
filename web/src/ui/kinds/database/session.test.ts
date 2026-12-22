@@ -394,6 +394,23 @@ describe('one table, step by step', () => {
     close()
   })
 
+  test('someone deleted a column that is in what this person just arranged: the rest of it is saved', async () => {
+    const { open, through, happen, a, close } = await named('清水寺')
+    const b = await open()
+    await through(b.change([{ op: 'delete', column: 'col_date' }]))
+    const filter = { column: 'col_name', op: 'contains', value: '清水' } as const
+    a.setView({
+      filters: [filter, { column: 'col_date', op: 'empty' }],
+      widths: { col_name: 300, col_date: 222 },
+    })
+    await happen(20)
+    await through(a.save())
+    expect(a.snapshot().save).toEqual({ kind: 'saved' })
+    expect(a.unsaved()).toBe(false)
+    expect((await open()).snapshot().config).toMatchObject({ filters: [filter], widths: { col_name: 300 } })
+    close()
+  })
+
   test('what someone filtered while they could only look is not sent once they may change it', async () => {
     const { open, through, happen, a, close } = await named('清水寺')
     a.create(undefined)
