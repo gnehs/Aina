@@ -24,6 +24,8 @@ export const profile = (o: { readonly port: number; readonly read: readonly stri
 (deny file-read* (subpath "/opt/homebrew/var") (subpath "/usr/local/var"))
 (allow file-map-executable (subpath "/usr") (subpath "/opt/homebrew") (subpath ${quoted(developer)}) (subpath "/Library/Developer"))
 (allow file-read* file-write* file-map-executable (subpath (param "HOME")))
+; Not the folder as such: with a link in its place, this program would follow it the next time.
+(deny file-write-unlink file-write-create (literal (param "HOME")))
 (allow file-read* (subpath (param "RUN")))
 (allow file-write* (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/ttys[0-9]+"))
 (allow pseudo-tty)

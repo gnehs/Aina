@@ -8,6 +8,7 @@ import {
   chmodSync,
   chownSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -251,6 +252,23 @@ sys.exit(0 if ctypes.CDLL(None).ptrace(16, pid, 0, 0) == 0 else 1)`,
     test('a project that closed its folder to itself is not locked out', async () => {
       await sh(A, 'chmod 000 ~')
       expect((await sh(A, 'touch still && echo in')).out).toBe('in')
+      await sh(A, 'chmod 000 ~')
+      await ask('stop_project', { project: A })
+      expect((await sh(A, 'touch still && echo in')).out).toBe('in')
+    })
+
+    test('a project cannot put a link to elsewhere in place of its folder', async () => {
+      const linked = idOf(77)
+      const elsewhere = join(t.dir, 'elsewhere')
+      mkdirSync(elsewhere)
+      writeFileSync(join(elsewhere, 'x'), 'secret')
+      await sh(linked, `echo mine > ~/y; cd /; rm -rf ~; rmdir ~; mv ~ ~/z; ln -sfn '${elsewhere}' ~`)
+      expect(lstatSync(join(t.config.workspaces, linked)).isDirectory()).toBe(true)
+      await ask('stop_project', { project: linked })
+      // Still its own to use, and what it was led to is as it was.
+      expect((await sh(linked, 'pwd; echo again > y; cat y')).out).toBe(`${join(t.config.workspaces, linked)}\nagain`)
+      expect(readdirSync(elsewhere)).toEqual(['x'])
+      await ask('keep', { projects: [A, B, C, D] })
     })
 
     test('the texts of commands do not show in the list of processes', async () => {

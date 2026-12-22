@@ -153,6 +153,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     }
     return p
   }
+  const failed = (p: Project) => (e: unknown) => log(`terminal ${p.id}: ${e instanceof Error ? e.message : String(e)}`)
   const running = (p: Project) => [...p.commands.values()].filter((c) => !c.info.end)
   const commandOf = (project: string, id: string): Command => {
     const c = projects.get(project)?.commands.get(id)
@@ -174,7 +175,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       })
       p.place = opening
       opening.catch((e) => {
-        log(`terminal ${p.id}: ${e instanceof Error ? e.message : String(e)}`)
+        failed(p)(e)
         if (p.place === opening) p.place = null
       })
     }
@@ -191,7 +192,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     p.rulesAt = at
     if (same) return
     const place = await p.place?.catch(() => null)
-    await place?.recheck().catch((e) => log(`terminal ${p.id}: ${e instanceof Error ? e.message : String(e)}`))
+    await place?.recheck().catch(failed(p))
   }
 
   async function closeProject(p: Project, why: Why) {
@@ -202,7 +203,8 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       const open = running(p)
       for (const c of open) c.why ??= why
       for (const [id, t] of transfers) if (t.project === p.id) dropTransfer(id)
-      await (await place.catch(() => null))?.close()
+      const opened = await place.catch(() => null)
+      await opened?.close().catch(failed(p))
       await Promise.all(open.map((c) => c.ended))
       p.place = null
       p.usage = { ...p.usage, memoryMb: 0 }
@@ -543,7 +545,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     const wrote = disk ? disk.freeMb - free : 0
     const due = performance.now() - p.measuredAt > Math.max(15_000, (disk?.tookMs ?? 0) * 20)
     if (due || (disk && wrote > 64 && disk.kb / 1024 + wrote > limits.diskMb)) {
-      measureDisk(p, place).catch((e) => log(`terminal ${p.id}: ${e instanceof Error ? e.message : String(e)}`))
+      measureDisk(p, place).catch(failed(p))
     }
 
     const active = p.watched || running(p).some((c) => c.info.kind === 'command')
