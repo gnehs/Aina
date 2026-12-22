@@ -674,7 +674,7 @@ export function createServices(deps: ServiceDeps) {
   }
 
   const history = {
-    list: (h: Handle, opts: { limit: number } & ChangeFilter) => listChanges(h, opts),
+    list: (h: Handle, opts: { limit: number } & ChangeFilter) => listChanges(h, tables, opts),
     undo: (h: WriteHandle, meta: WriteMeta, target: UndoTarget, resolutions: readonly UndoResolution[]) =>
       undo(h, meta, tables, target, resolutions),
   }

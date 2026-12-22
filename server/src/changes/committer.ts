@@ -313,7 +313,9 @@ export function commit<T>(
           key: t.keyCells,
           node: t.before ? t.table.nodeOf(t.before) : null,
           rev: effective,
-          current: t.before ? { ...content(t.table, t.before), _rev: t.before._rev } : null,
+          current: t.before
+            ? { ...t.table.shownTo(content(t.table, t.before), startView.view), _rev: t.before._rev }
+            : null,
         })
       }
       if (stale.length) throw new Abort({ code: 'conflict', message: text.errors.conflict, basis, rows: stale })

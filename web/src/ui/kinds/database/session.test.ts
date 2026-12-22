@@ -93,7 +93,7 @@ async function setup(seed = 1) {
       const known = { ...(since === undefined ? {} : { since }), ...(links ? { links } : {}) }
       return (await send<Output<'database.rows'>>('database.rows', { nodeId, ...known })).value
     },
-    writeRows: async (input) => (await send('database.write_rows', { nodeId, ...input })).changeId,
+    writeRows: async (input) => (await send('database.save_rows', { nodeId, ...input })).changeId,
     setView: async (input) => void (await send('database.set_view', { nodeId, ...input })),
     async changeView(input) {
       const r = await send<Output<'database.change_view'>>('database.change_view', { nodeId, ...input })

@@ -23,12 +23,13 @@ import {
   readCell,
   refOf,
   refsNamed,
+  searchText,
   splitNames,
   type TableRow,
   withCells,
 } from './model'
 import { byPos, keysBetween } from './positions'
-import { cellsOf, dbColumnsTable, dbRowsTable, searchText } from './tables'
+import { cellsOf, dbColumnsTable, dbRowsTable } from './tables'
 
 export type RowWrite = {
   readonly rowId?: string | undefined
@@ -62,6 +63,9 @@ export function readOrFail(raw: unknown, column: Column, path: string): CellValu
   return fail.invalid([{ path, message: unread(r, column) }])
 }
 
+const outOfSight = ({ type, name }: Column) =>
+  type === 'file' ? text.database.issues.filesUnseen(name) : text.database.issues.noTarget(name)
+
 function unread(r: Extract<Read, { ok: false }>, column: Column): string {
   const t = text.database.issues
   switch (r.reason) {
@@ -70,7 +74,7 @@ function unread(r: Extract<Read, { ok: false }>, column: Column): string {
     case 'tooLong':
       return isLink(column) ? t.tooManyLinks(column.name) : t.tooLong(column.name)
     case 'unseen':
-      return t.noTarget(column.name)
+      return outOfSight(column)
     case 'none':
       return column.type === 'file'
         ? t.noFile(column.name, r.got)
@@ -164,8 +168,8 @@ export function writeRows(
     rows: readonly RowWrite[]
     deletes: readonly string[]
     addOptions: boolean
-    /** Takes row and file ids as they are: one deleted meanwhile stays, unseen, for when it comes back. */
-    keepMissing?: boolean
+    /** Takes lists of row and file ids as they are, whether or not there is anything by those ids. */
+    exactLinks?: boolean
   },
 ) {
   const log = changeLog()
@@ -207,17 +211,17 @@ export function writeRows(
   }
   const links = linkReader(tx)
   const readLinks = (raw: unknown, stored: StoredColumn, had: CellValue | undefined, at: string): CellValue | null => {
-    if (input.keepMissing && (raw === null || isLinkValue(raw, stored))) return raw
+    if (input.exactLinks && (raw === null || isLinkValue(raw, stored))) return raw
     const column = links.for(stored, raw)
-    if (column.database === null) fail.invalid([{ path: at, message: text.database.issues.noTarget(column.name) }])
-    const value = readOrFail(raw, column, at)
-    if (value === null) return null
+    if (column.database === null) fail.invalid([{ path: at, message: outOfSight(column) }])
+    const value = idsOf(readOrFail(raw, column, at) ?? [])
     const names = (Array.isArray(raw) ? raw : [raw]).filter((n) => typeof n === 'string' && idIn(n) === null)
-    if (names.length && column.target) dependOnTitles(column.target, idsOf(value))
+    if (value.length && names.length && column.target) dependOnTitles(column.target, value)
     // The writer was not shown these, so leaving them out was no decision to take them away.
     const seen = had === undefined ? stored : links.for(stored, [...idsOf(had)])
     const unseen = idsOf(had ?? []).filter((id) => !refOf(seen, id))
-    return [...new Set([...idsOf(value), ...unseen])].slice(0, limits.links)
+    const ids = [...new Set([...value, ...unseen])].slice(0, limits.links)
+    return ids.length ? ids : null
   }
   /** A name meant whatever row had it when the caller looked. */
   const dependOnTitles = (target: string, ids: readonly string[]) => {

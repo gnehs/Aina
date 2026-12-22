@@ -1,19 +1,26 @@
 import { idPrefix, type NodeId } from '../../core/ids'
+import { nodesTable } from '../../core/nodes'
 import { z } from '../../core/schema'
-import { defineTable, type RowOf, type RowRule, type RuleReader } from '../../core/table'
+import { defineTable, type Reach, type RowOf, type RowRule, type RuleReader } from '../../core/table'
 import { text } from '../../core/text'
+import { inverseSource } from './ids'
 import {
   type Cells,
   type Column,
   columnTypes,
   filterOps,
+  idsOf,
+  isFileId,
   isOptionId,
+  isRowId,
   limits,
   optionColors,
+  searchText,
   summaryKinds,
   typeSpecs,
   type ViewConfig,
   viewTypes,
+  withCells,
 } from './model'
 
 const CellValueSchema = z.union([z.string(), z.number(), z.literal(true), z.array(z.string())])
@@ -102,22 +109,82 @@ export const viewConfigOf = (r: ViewRow): ViewConfig => {
 /**
  * A rule reader sees what one write left behind, and rules run when it is done writing, so the
  * columns are read once however many rows the write changed, and the rows however many columns.
+ * The reach of a reader is made for one response, and is the same for every row in it.
  */
-function oncePerWrite<T>(make: (read: RuleReader, nodeId: string) => T) {
-  const seen = new WeakMap<RuleReader, Map<string, { readonly value: T }>>()
-  return (read: RuleReader, nodeId: string): T => {
-    const byNode = seen.get(read) ?? new Map<string, { readonly value: T }>()
-    seen.set(read, byNode)
-    const made = byNode.get(nodeId) ?? { value: make(read, nodeId) }
-    byNode.set(nodeId, made)
+function oncePer<Reads extends object, T>(make: (read: Reads, key: string) => T) {
+  const seen = new WeakMap<Reads, Map<string, { readonly value: T }>>()
+  return (read: Reads, key: string): T => {
+    const byKey = seen.get(read) ?? new Map<string, { readonly value: T }>()
+    seen.set(read, byKey)
+    const made = byKey.get(key) ?? { value: make(read, key) }
+    byKey.set(key, made)
     return made.value
   }
 }
-const columnsFor = oncePerWrite(
-  (read, nodeId): ReadonlyMap<string, Column> =>
+const columnsFor = oncePer(
+  (read: Pick<RuleReader, 'list'>, nodeId): ReadonlyMap<string, Column> =>
     new Map(read.list(dbColumnsTable, { node_id: nodeId }).map((r) => [r.column_id, toColumn(r)])),
 )
-const rowsFor = oncePerWrite((read, nodeId) => read.list(dbRowsTable, { node_id: nodeId }).map(cellsOf))
+const rowsFor = oncePer((read: RuleReader, nodeId) => read.list(dbRowsTable, { node_id: nodeId }).map(cellsOf))
+
+const seesTarget = ({ target }: Column, to: Reach) => target !== undefined && to.findNode(target as NodeId) !== null
+const seesRow = oncePer((to: Reach, key) => {
+  const [node_id = '', row_id = ''] = key.split(' ')
+  return to.get(dbRowsTable, { node_id, row_id }) !== null
+})
+
+/**
+ * Without the rows and files the reader cannot see. What an id in an old version of a row was of is
+ * known only by the column as it is now, so one that is not there, deleted or not, is left out too.
+ */
+function shownRow(row: DataRow, to: Reach): DataRow {
+  if (!/"(?:row|fl)_/.test(row.cells)) return row
+  const cells = cellsOf(row)
+  const columns = columnsFor(to, row.node_id)
+  const patch: Record<string, readonly string[] | null> = {}
+  for (const [id, value] of Object.entries(cells)) {
+    if (typeof value !== 'object') continue
+    const target = columns.get(id)?.target
+    const seen = idsOf(value).filter((x) =>
+      isRowId(x) ? target !== undefined && seesRow(to, `${target} ${x}`) : !isFileId(x) || to.wholeProject(),
+    )
+    if (seen.length < value.length) patch[id] = seen.length ? seen : null
+  }
+  return { ...row, cells: JSON.stringify(withCells(cells, patch)) }
+}
+
+function shownColumn(row: ColumnRow, to: Reach): ColumnRow {
+  const { target, ...column } = toColumn(row)
+  return target === undefined || seesTarget({ ...column, target }, to) ? row : { ...row, config: configJson(column) }
+}
+
+/** Without the columns other tables add, where those are out of sight, and without the names looked for in a relation. */
+function shownView(row: ViewRow, to: Reach): ViewRow {
+  const config = viewConfigOf(row)
+  const columns = columnsFor(to, row.node_id)
+  const seen = (id: string) => {
+    const source = inverseSource(id)
+    return source === null || to.findNode(source) !== null
+  }
+  const words = ({ column: id }: { readonly column: string }) => {
+    const column = columns.get(id)
+    if (column?.type === 'relation') return seesTarget(column, to)
+    return column?.type === 'file' ? to.wholeProject() : seen(id)
+  }
+  const only = <V>(record: { readonly [id: string]: V }) =>
+    Object.fromEntries(Object.entries(record).filter(([id]) => seen(id)))
+  return {
+    ...row,
+    config: JSON.stringify({
+      ...config,
+      filters: config.filters.filter(words),
+      sorts: config.sorts.filter((s) => seen(s.column)),
+      hidden: config.hidden.filter(seen),
+      widths: only(config.widths),
+      summaries: only(config.summaries),
+    }),
+  }
+}
 
 /** Every value sits in a column that exists and is one that column may hold. Undo and rewind included. */
 const cellsFitColumns: RowRule<DataRow> = ({ after }, read) => {
@@ -171,20 +238,24 @@ const validView: RowRule<ViewRow> = ({ after }) =>
     ? null
     : text.database.rules.badView
 
+/** A database that is there has a view to be opened with. One that goes, as when making it is undone, takes its views along. */
+const notTheLastView: RowRule<ViewRow> = ({ before, after }, read) =>
+  after !== null ||
+  before === null ||
+  read.get(nodesTable, { id: before.node_id }) === null ||
+  read.list(dbViewsTable, { node_id: before.node_id }).length > 0
+    ? null
+    : text.database.rules.lastView
+
 export const dbColumnsTable = defineTable({
   name: '_aina_db_columns',
   key: ['node_id', 'column_id'],
   columns: columnColumns,
   node: (r) => r.node_id as NodeId,
   search: (r) => [r.name, ...toColumn(r).options.map((o) => o.name)].join(' '),
+  shown: shownColumn,
   rules: [validColumn, noOrphanedValues],
 })
-
-/** What a search finds a row by. Option ids are left out: what an option says is searched on its column. */
-export const searchText = (cells: Cells): string =>
-  Object.values(cells)
-    .flatMap((v) => (typeof v === 'number' || (typeof v === 'string' && !isOptionId(v)) ? [String(v)] : []))
-    .join(' ')
 
 export const dbRowsTable = defineTable({
   name: '_aina_db_rows',
@@ -192,6 +263,7 @@ export const dbRowsTable = defineTable({
   columns: rowColumns,
   node: (r) => r.node_id as NodeId,
   search: (r) => searchText(cellsOf(r)) || null,
+  shown: shownRow,
   rules: [cellsFitColumns],
 })
 
@@ -200,5 +272,6 @@ export const dbViewsTable = defineTable({
   key: ['node_id', 'view_id'],
   columns: viewColumns,
   node: (r) => r.node_id as NodeId,
-  rules: [validView],
+  shown: shownView,
+  rules: [validView, notTheLastView],
 })

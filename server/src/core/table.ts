@@ -23,6 +23,11 @@ export type TableDef<R extends Row = Row> = {
   readonly node: (row: R) => NodeId | null
   /** Plain text to index for search, or null. Tokenized by fts/ before it reaches SQLite. */
   readonly search?: (row: R) => string | null
+  /**
+   * The row as this reader may have it. A row on a node they may see can still name what they may not:
+   * a table whose rows name others says here how to leave those out. See `Reach`.
+   */
+  readonly shown?: (row: R, to: Reach) => R
   /** Rules every write to this table must keep, checked by the committer. See RowRule. */
   readonly rules: readonly RowRule<R>[]
   /**
@@ -30,6 +35,16 @@ export type TableDef<R extends Row = Row> = {
    * no `_rev`, are not logged, not conflict-checked and not undone; they rewind with data.db.
    */
   readonly derived: boolean
+}
+
+/** What one reader can see, for `shown` to ask. A gate/view.ts ReadView is one. */
+export type Reach = {
+  get<R extends Row>(table: TableDef<R>, key: KeyOf<R>): R | null
+  list<R extends Row>(table: TableDef<R>, where: Partial<R>): R[]
+  /** null: it is deleted, or they may not see it; which of the two is not said. */
+  findNode(id: NodeId): object | null
+  /** Whether they see the rows that belong to no node, which are the file library's. */
+  wholeProject(): boolean
 }
 
 /**
@@ -75,6 +90,7 @@ export function defineTable<S extends Shape>(def: {
   readonly columns: S
   readonly node: (row: RowOf<S>) => NodeId | null
   readonly search?: (row: RowOf<S>) => string | null
+  readonly shown?: (row: RowOf<S>, to: Reach) => RowOf<S>
   readonly rules?: readonly RowRule<RowOf<S>>[]
   readonly derived?: true
 }): TableDef<RowOf<S>> {
@@ -94,6 +110,7 @@ export function defineTable<S extends Shape>(def: {
     parse: (raw) => schema.parse(raw) as RowOf<S>,
     node: def.node,
     ...(def.search ? { search: def.search } : {}),
+    ...(def.shown ? { shown: def.shown } : {}),
     rules: def.rules ?? [],
     derived: def.derived === true,
   }
@@ -139,13 +156,15 @@ export type AnyTable = {
   readonly parse: (raw: unknown) => Row
   readonly nodeOf: (row: Row) => NodeId | null
   readonly searchOf: ((row: Row) => string | null) | null
+  /** The row for a response. Every whole row that goes out to a caller passes through here. */
+  readonly shownTo: (row: Row, to: Reach) => Row
   readonly derived: boolean
   /** The first broken rule's message for this change, or null. */
   readonly brokenRule: (change: RuleChange<Row>, read: RuleReader) => string | null
 }
 
 export function eraseTable<R extends Row>(t: TableDef<R>): AnyTable {
-  const search = t.search
+  const { search, shown } = t
   const typed = (row: Row | null) => (row === null ? null : t.parse(content(t, row)))
   return {
     name: t.name,
@@ -154,6 +173,7 @@ export function eraseTable<R extends Row>(t: TableDef<R>): AnyTable {
     parse: t.parse,
     nodeOf: (row) => t.node(t.parse(content(t, row))),
     searchOf: search ? (row) => search(t.parse(content(t, row))) : null,
+    shownTo: shown ? (row, to) => shown(t.parse(content(t, row)), to) : (row) => row,
     derived: t.derived,
     brokenRule({ before, after, undoes }, read) {
       const change = { before: typed(before), after: typed(after), undoes }

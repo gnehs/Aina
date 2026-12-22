@@ -1041,7 +1041,7 @@ try {
       const { page } = ming
       const it = await situation(page, '換人登入', [{ 名稱: '清水寺' }])
       await dismissNotice(page)
-      const writes = '**/api/actions/database.write_rows'
+      const writes = '**/api/actions/database.save_rows'
       const login = async (username: string) => {
         await page.locator('input[name="username"]').fill(username)
         await page.locator('input[name="password"]').fill(MING.password)
@@ -1124,7 +1124,7 @@ try {
   await step('新增列後馬上刪掉（慢網路）：那一列不會自己回來', async () => {
     const { page } = ann
     const it = await situation(page, '新增後刪除', [{ 名稱: '清水寺' }])
-    const writes = '**/api/actions/database.write_rows'
+    const writes = '**/api/actions/database.save_rows'
     await page.route(writes, async (r) => {
       await new Promise((x) => setTimeout(x, 900))
       await r.continue()

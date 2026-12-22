@@ -49,7 +49,11 @@ export type Column = {
   readonly options: readonly Option[]
   /** Of a relation: the database its ids are rows of. */
   readonly target?: string
-  /** That database's title. null: it is deleted, or the reader may not see it; which of the two is not said. */
+  /**
+   * That database's title. null, of a file column too: what the ids stand for is out of the reader's sight.
+   * The database is deleted, or they may not see it, which of the two is not said; or the page asking did
+   * not declare the file library.
+   */
   readonly database?: string | null
   /** Of a relation seen from its other side: the column over there. It is worked out, and never stored or written here. */
   readonly inverseOf?: { readonly column: string; readonly name: string }
@@ -90,6 +94,8 @@ export const limits = {
   filterValue: 1000,
   /** Rows or files in one cell. */
   links: 200,
+  /** Of a row's or a file's name with its folder: anything longer is not one. */
+  linkName: 2000,
   views: 50,
   /** Characters of a view's stored settings. */
   view: 200_000,
@@ -297,7 +303,9 @@ function refsOf({ refs = noRefs }: Column): RefIndex {
           fold(r.name.trim()),
           ...(r.file?.folder ? [fold(`${r.file.folder}/${r.name}`)] : []),
         ])) {
-          if (name) named.set(name, [...(named.get(name) ?? []), r])
+          const same = named.get(name)
+          if (same) same.push(r)
+          else if (name) named.set(name, [r])
         }
       }
       return named
@@ -312,18 +320,20 @@ export const refOf = (column: Column, id: string): Ref | undefined => refsOf(col
 
 /** Those that go by this name now. */
 export const refsNamed = (column: Column, name: string): readonly Ref[] =>
-  refsOf(column).named.get(fold(name.trim())) ?? []
+  (name.length <= limits.linkName && refsOf(column).named.get(fold(name.trim()))) || noRefs
 
-/** Written after a name to say which one is meant: 「小王 (row_…)」. */
-const withId = /^(.*?)\s*\(((?:row|fl)_[0-9A-Za-z]{1,40})\)$/s
+/** Written after a name to say which one is meant: 「小王 (row_…)」. Read from the end, so its length does not matter. */
+const idAtEnd = /\(((?:row|fl)_[0-9A-Za-z]{1,40})\)$/
 /** The ids named in what someone wrote, for looking them up before it is read. null: it goes by names. */
 export function idIn(name: string): string | null {
-  const id = withId.exec(name)?.[2] ?? name.trim()
+  const id = idAtEnd.exec(name.slice(-50))?.[1] ?? name.trim()
   return isRowId(id) || isFileId(id) ? id : null
 }
 
 /** Relations and files: lists of ids that mean something only together with the column's `refs`. */
-const linking = (isId: (s: string) => boolean): Omit<TypeSpec, 'blank'> => ({
+const linking = (isId: (s: string) => boolean): TypeSpec => ({
+  /** Nothing is said of what the reader may not see, not even that there is something. */
+  blank: (_, c) => c.database === null,
   valid: (v) =>
     Array.isArray(v) &&
     v.length > 0 &&
@@ -342,7 +352,7 @@ const linking = (isId: (s: string) => boolean): Omit<TypeSpec, 'blank'> => ({
     const ids = new Set<string>()
     for (const name of names) {
       const [ref, ...others] = find(name)
-      if (!ref) return bad(name, 'none')
+      if (!ref) return bad(name.length > limits.linkName ? `${name.slice(0, 40)}…` : name, 'none')
       if (others.length) return bad(name, 'many')
       ids.add(ref.id)
     }
@@ -476,7 +486,7 @@ export const typeSpecs: { readonly [T in ColumnType]: TypeSpec } = {
   },
   file: linking(isFileId),
   /** A deleted file is still shown, as deleted. A deleted row is not. */
-  relation: { ...linking(isRowId), blank: (v, c) => !idsOf(v).some((id) => refOf(c, id)) },
+  relation: { ...linking(isRowId), blank: (v, c) => c.database === null || !idsOf(v).some((id) => refOf(c, id)) },
 }
 
 /** Whether a cell shows nothing: it has no value, or only links to what is not there any more. */
@@ -502,7 +512,7 @@ export function matchNames(words: string, column: Column) {
 
 /** What the ids in a table's cells stand for, and what other tables say about its rows. Worked out for one reader. */
 export type Links = {
-  /** By relation column: the title of the database it points at, as `Column.database`. */
+  /** By relation column, and by file column where that is null: `Column.database`. */
   readonly databases: { readonly [columnId: string]: string | null }
   /** By relation or file column, those a cell names and that are there. */
   readonly refs: { readonly [columnId: string]: readonly Ref[] }
@@ -516,8 +526,9 @@ export function linkColumns<C extends Column>(columns: readonly C[], links: Link
   return [
     ...columns.map((c) => {
       if (!isLink(c)) return c
-      const refs = links.refs[c.id] ?? noRefs
-      return c.type === 'relation' ? { ...c, refs, database: links.databases[c.id] ?? null } : { ...c, refs }
+      const linked = { ...c, refs: links.refs[c.id] ?? noRefs }
+      const database = links.databases[c.id]
+      return c.type === 'relation' || database === null ? { ...linked, database: database ?? null } : linked
     }),
     ...links.inverse,
   ]
@@ -553,6 +564,12 @@ export function readCell(raw: unknown, column: Column): Read {
 export const cellText = (value: CellValue | undefined, column: Column): string =>
   value === undefined ? '' : typeSpecs[column.type].text(value, column)
 
+/** What a search finds a row by. Option ids are left out: what an option says is searched on its column. */
+export const searchText = (cells: Cells): string =>
+  Object.values(cells)
+    .flatMap((v) => (typeof v === 'number' || (typeof v === 'string' && !isOptionId(v)) ? [String(v)] : []))
+    .join(' ')
+
 export function sameValue(a: CellValue | null | undefined, b: CellValue | null | undefined): boolean {
   if (typeof a === 'object' && a !== null && typeof b === 'object' && b !== null) {
     return a.length === b.length && a.every((x, i) => x === b[i])
@@ -582,11 +599,10 @@ export function convertCell(value: CellValue, from: Column, to: Column): { value
     if (to.type === 'multi') return { value: ids, lost: false }
     return { value: ids[0] ?? null, lost: ids.length > 1 }
   }
-  const words = cellText(value, from)
+  const r = readCell(cellText(value, from), to)
   // A row or a file that is not there any more has no name to carry over.
-  if (isLink(from) && words === '') return { value: null, lost: true }
-  const r = readCell(words, to)
-  return r.ok ? { value: r.value, lost: false } : { value: null, lost: true }
+  const unnamed = isLink(from) && idsOf(value).some((id) => !refOf(from, id)?.name)
+  return r.ok ? { value: r.value, lost: unnamed } : { value: null, lost: true }
 }
 
 export type Filter = { readonly column: string; readonly op: FilterOp; readonly value?: CellValue }
