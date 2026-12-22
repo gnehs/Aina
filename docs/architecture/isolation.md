@@ -26,7 +26,7 @@
 | 開發中的 APP | 還沒做。決定 26 設計成終端機裡的 Vite | 專案的使用者 | 設計上沒有 | 和終端機指令相同 |
 | APP 後端 | 還沒做。決定 28 設計成終端機容器裡的程序 | 每個 APP 一個，從 40000 起 | 設計上沒有，金鑰由平台代加 | 設計上沒有網路 |
 | APP 的建置 | aina 的子程序（`apps/build.ts`） | 和 aina 相同，但先鎖住自己（決定 33） | 沒有，環境變數只有 `NODE_ENV` | 不能開 socket |
-| 終端機指令 | 終端機容器裡的程序 | 每個專案一個，從 20000 起 | 沒有。`[work-in-place]` 多一把指令執行期間有效的 git 鑰匙 | 自己的工作資料夾、`/dev/shm`、專案的代理 |
+| 終端機指令 | 終端機容器裡的程序 | 每個專案一個，從 20000 起 | 沒有。多一把指令執行期間有效的 git 鑰匙 | 自己的工作資料夾、`/dev/shm`、專案的代理 |
 | 瀏覽器裡的網頁 | 瀏覽器容器裡 Chromium 的 renderer | 全部人共用 `PUID` | 那個人在各網站的登入狀態 | 每個人一個資料夾，網路只有代理 |
 | 匯入和匯出的檔案 | aina 的子程序（`imports/read.ts`、`exports/actions.ts`） | 同上 | 沒有。這次的檔案由 aina 遞進去 | 不能開 socket |
 | Markdown、公式、SQL | aina 的子程序（`kinds/doc/markdown-worker.ts`、`kinds/sheet/calc.ts`、`sql/query.ts`） | 同上 | 沒有 | 不能開 socket |
@@ -114,8 +114,8 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 
 | 編號 | 誰不能碰到什麼 | 由哪一層擋 | 測試 | 狀態 |
 |---|---|---|---|---|
-| N1 | 指令的 git 不能碰到 Aina 的其他網址 | `[work-in-place] terminal/door.ts` 只收三個 git 路徑 | `[work-in-place] terminal/door.test.ts`「nothing else is behind that name, and nothing else is told to aina」 | 有測試，未併入 |
-| N2 | 指令不能用別的專案的 repo | 鑰匙綁指令和專案，aina 再核對封印和權限 | `[work-in-place] terminal/door.test.ts`「a key opens the repo only while its own command runs, and only from its own project」、`[work-in-place] work-in-place.test.ts`「a command of one project asks nothing of another’s repo, whatever the program says」 | 有測試，未併入 |
+| N1 | 指令的 git 不能碰到 Aina 的其他網址 | `terminal/door.ts` 只收三個 git 路徑 | `terminal/door.test.ts`「nothing else is behind that name, and nothing else is told to aina」 | 有測試 |
+| N2 | 指令不能用別的專案的 repo | 鑰匙綁指令和專案，aina 再核對封印和權限 | `terminal/door.test.ts`「a key opens the repo only while its own command runs, and only from its own project」、`work-in-place.test.ts`「a command of one project asks nothing of another’s repo, whatever the program says」 | 有測試 |
 | N3 | 密鑰不能被 AI 夥伴、成員和紀錄看到 | 平台代發，加密存放 | `automation/secrets.test.ts`「no secret is written anywhere readable: not in a file, a restore point, history, an error or the log」 | 有測試 |
 | N4 | 平台代發的請求不能到內網和 aina | `programs/dial.ts`，和瀏覽器、終端機的代理是同一份 | `actions/outbound.test.ts`「this machine, the network inside, cloud metadata and aina itself are out of reach, by address and by name」 | 有測試 |
 | N5 | AI 夥伴不能從開發者工具看到人控制時的內容 | `[devtools]` | `[devtools] browser/devtools.test.ts`「never lets an agent read what happened while the person was in control」 | 有測試，未併入 |
@@ -135,8 +135,8 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | C3 | APP 上傳的檔案和同源的 `/app/` | HTML 和 SVG 只能下載，不能變成 Aina 來源的網頁。檔案庫的檔案也不會以程式的類型送出，所以 APP 不能把它當程式載入 | 檔案庫的檔案：`adapters/apps.test.ts`「a document, a sheet and a file it declared are read through its own address」。APP 自己上傳的：`[app-data] adapters/app-files.test.ts`「what someone uploaded never runs as the app: only pictures, sound and video are shown」，要用新網址再跑 | 檔案庫的有測試，`[app-data]` 的還沒合起來測 |
 | C4 | 開發模式的 Vite 和終端機使用者 | 同專案的任何指令都能換掉畫面。所以只能讀，只給「開發」以上的人，而且和 APP 用同一套 CSP | dev server 回傳 `Location`、`Set-Cookie`、寬鬆的 CSP 或 `Service-Worker-Allowed` 時都不會送到瀏覽器。一個專案的 dev 網址連不到別的專案的埠 | 還沒做，見 G7 |
 | C5 | 開發模式和分享連結 | 訪客永遠打不開 `dev` | 用分享連結的 token 開 `/app/<名稱>/dev/`，回應和不存在的網址相同 | 還沒做 |
-| C6 | git 通道和 Aina 的其他網址 | `aina.internal` 只有三個 git 路徑。直接連 `AINA_ORIGIN` 仍被擋 | N1 的測試，加上同一個指令用 git 通道成功、連 `AINA_ORIGIN` 失敗 | 前半有測試，後半沒有 |
-| C7 | git 通道和平台代發 | `aina.internal` 一律當成 Aina 自己，查名稱之前就拒絕，管理員開放了也一樣（`programs/reach.ts` 的 `byName`）。`[work-in-place]` 只讓終端機的代理另外認得它（`ProxyOptions.inner`），`programs/dial.ts` 不知道有這扇門 | 瀏覽器：`browser/host.test.ts`「reaches nothing inside the network」。平台代發：`actions/outbound.test.ts`「the name that stands for aina inside a work folder is closed here, wherever it leads and whatever is opened」，`automation/secrets.test.ts`「no secret goes to the name that stands for aina inside a work folder」 | 有測試。`work-in-place` 併入後再跑一次 |
+| C6 | git 通道和 Aina 的其他網址 | `aina.internal` 只有三個 git 路徑。直接連 `AINA_ORIGIN` 仍被擋 | N1 的測試、`terminal/door.test.ts`「git goes through from the very command that cannot reach Aina itself」 | 有測試 |
+| C7 | git 通道和平台代發 | `programs/reach.ts` 的 `byName` 把 `aina.internal` 一律當成 Aina 自己，查名稱之前就拒絕，管理員開放了也一樣。只有終端機的代理另外拿到 `inner`，才會接到 git；`programs/dial.ts` 不知道有這扇門 | 終端機：`programs/proxy.test.ts`「the name for Aina inside a work folder is closed, except where a proxy is told it leads」。瀏覽器：`browser/host.test.ts`「reaches nothing inside the network」。平台代發：`actions/outbound.test.ts`「the name that stands for aina inside a work folder is closed here, wherever it leads and whatever is opened」，`automation/secrets.test.ts`「no secret goes to the name that stands for aina inside a work folder」 | 有測試 |
 | C8 | 套件通道和對外連線 | 走同一扇門的 `/npm/`。只收 GET 和 npm 的兩種路徑，不開放 `registry.npmjs.org` | 發佈、登入、搜尋、查詢字串和其他主機都是 404，aina 沒有送出請求。不存在的名稱每小時最多 30 個 | 還沒做，見 G8 |
 | C9 | 套件和 APP 的建置 | aina 解開別人的壓縮檔。版本和雜湊不符時建置失敗 | 雜湊不符、路徑跳脫、連結和過大的壓縮檔都是建置錯誤，磁碟上沒有新檔案 | 還沒做。建置的子程序已經鎖住（決定 33），壓縮檔要用 `read` 逐一遞進去，不要整個資料夾放進 `folders` |
 | C10 | 套件和工作資料夾 | 套件的 `install` 腳本在終端機裡以專案的使用者執行，和其他指令一樣關著 | 腳本讀不到別的專案，連不到外網 | 還沒做 |
