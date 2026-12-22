@@ -119,4 +119,8 @@
   &[open] > summary {
     margin-bottom: 14px;
   }
+
+  & > .field-hint {
+    margin-bottom: 12px;
+  }
 }

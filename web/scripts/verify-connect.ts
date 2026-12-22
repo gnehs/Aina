@@ -476,8 +476,10 @@ try {
     codes.push(asked.code)
     const phone = await open(browser, { scheme: 'dark', mobile: true })
     await phone.context().addCookies(await ann.context().cookies())
-    await phone.goto(asked.link)
+    // Whoever sends the link can put anything in it; none of it ticks a project.
+    await phone.goto(asked.link.replace('#', `?project=${travel}&projectId=${travel}#`))
     await heading(phone).filter({ hasText: name }).waitFor()
+    assert(!(await phone.getByRole('checkbox', { name: TRAVEL }).isChecked()), 'the link ticked a project')
     assert((await phone.locator('.connect-card img').count()) === 0, 'the name is text')
     await phone.getByRole('checkbox', { name: TRAVEL }).check()
     await checkLooks(phone)
