@@ -70,6 +70,7 @@ export const failureCodes = [
   'no_option',
   'bad_key',
   'no_chooser',
+  'no_paste',
   'approval_changed',
   'too_large',
   'internal',

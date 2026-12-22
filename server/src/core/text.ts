@@ -1060,6 +1060,7 @@ ${example}`,
       no_option: (choices: string) => `沒有這個選項，或格式不對。可以選的有：${choices}`,
       bad_key: (key: string) =>
         `不認得按鍵「${key}」。可以用 Enter、Tab、Escape、Backspace、Delete、Space、方向鍵（ArrowDown 等）、Home、End、PageUp、PageDown、單一英數字，前面可以加 Control+、Shift+、Alt+、Meta+`,
+      no_paste: '不能貼上：剪貼簿裡可能是主人複製的內容。要填文字請用 type',
       no_chooser: (label: string) => `點「${label}」沒有打開選檔視窗。請用 browser_read 找檔案欄位的編號`,
       approval_changed: (label: string) =>
         `核准之後頁面或填的內容改了，所以沒有按「${label}」。請重新用 browser_read 確認，再用 request_approval 要求一次`,
