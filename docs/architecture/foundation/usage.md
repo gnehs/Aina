@@ -177,7 +177,8 @@ test('只授權 A 的 token 讀 B 的節點，回應和專案不存在逐位元�
 | `POST …/_aina/api/<動作>` | 標了 `app` 的動作。`Authorization: Bearer <頁面的憑證>`，回應和 `/api/actions` 相同 |
 | `POST …/_aina/renew` | 換一把新的憑證，回 `{ token, expiresIn, fileKey, page }` |
 | `GET …/_aina/me`、`POST …/_aina/error` | 打開的人是誰；APP 自己回報的錯誤 |
-| `GET …/_aina/file/<頁面>/<期限>/<簽章>/<檔案>/<版本>` | 檔案庫的一個檔案。`?download` 是下載 |
+| `GET …/_aina/file/<頁面>/<期限>/<簽章>/<檔案>/<版本>` | 檔案庫的一個檔案，版本 `0` 是目前的。自己資料夾裡的都可以，其他的要宣告 `files: true`。`?download` 是下載 |
+| `PUT …/_aina/uploads/<上傳>?offset=<位置>` | 上傳的一段，最多 8 MB。由 `files.start_own_upload` 開始，檔案進 APP 自己的資料夾（決定 25） |
 | `GET …/_aina/p/<鑰匙>/<檔案>` | 這一版的程式、樣式和圖片 |
 
 其他路由一律拒絕 `Origin: null`，和不是頁面導覽的跨站請求。每個 `/app/` 的回應都從 `adapters/apps.ts` 的 `handle` 送出並蓋上 `adapters/app-policy.ts` 的標頭，新增路由時不用自己加。
@@ -340,8 +341,7 @@ git clone http://agent:<token>@localhost:3000/git/<專案>.git   # 帳號隨意�
 |---|---|
 | `POST /_aina/api/<動作>` | 標了 `app` 的動作。`projectId` 由伺服器填。`Origin` 一定要是這個網頁自己的網址 |
 | `GET /_aina/me` | 現在是誰、是不是預覽、能不能寫 |
-| `GET /_aina/files/<檔案>[/<版本>]` | 檔案內容，不寫版本就是目前的。APP 自己資料夾裡的都可以，其他的要宣告 `files: true` |
-| `PUT /_aina/uploads/<上傳>?offset=<位置>` | 上傳的一段，最多 8 MB。上傳由 `files.start_own_upload` 開始，檔案進 APP 自己的資料夾（決定 25） |
+| `GET /_aina/files/<檔案>/<版本>` | 檔案庫的檔案，要宣告 `files: true` |
 | `POST /_aina/error` | 執行時的錯誤，`get_app` 看得到 |
 | `GET /_aina/open`、`GET /_aina/enter` | 登入：出發，和帶著代碼回來 |
 | 其他 | 建好的檔案，或網頁的 HTML |
