@@ -8,7 +8,7 @@
 
 - 路徑省略開頭的 `server/src/`。`compose.yaml`、`docker-entrypoint.sh`、`deploy/`、`web/` 從 repo 根目錄算起。
 - 「」裡是測試名稱的原文。
-- 前面有 `[分支]` 的還沒併入，行號會變，所以只寫檔案和測試名稱。`[app-path]` 指 `feat/app-path`，其他相同。用到的有 `app-path`、`work-in-place`、`automation`、`devtools`、`settings`、`app-data`、`app-packages`。
+- 前面有 `[分支]` 的還沒併入，行號會變，所以只寫檔案和測試名稱。`[app-data]` 指 `feat/app-data`，其他相同。用到的有 `work-in-place`、`automation`、`devtools`、`settings`、`app-data`、`app-packages`。
 - 沒有查證的標「推測」。
 - G 開頭的編號指第 6 節的缺口。
 
@@ -22,8 +22,8 @@
 
 | 什麼 | 在哪個程序 | 哪個系統使用者 | 手上有什麼憑證 | 碰得到什麼磁碟和網路 |
 |---|---|---|---|---|
-| APP 前端 | 打開的人的瀏覽器分頁 | 不在伺服器上 | 這個 APP 專用的 cookie。`[app-path]` 改成 15 分鐘的 token | 自己的網址和宣告過的節點 |
-| 開發中的 APP | 還沒做。`[app-path]` 的決定 26 設計成終端機裡的 Vite | 專案的使用者 | 設計上沒有 | 和終端機指令相同 |
+| APP 前端 | 打開的人的瀏覽器分頁，沒有來源（CSP `sandbox`） | 不在伺服器上 | 頁面裡 15 分鐘的 token，每個請求重新檢查登入和權限。沒有 cookie | 自己的 `/app/<名稱>/` 和宣告過的節點 |
+| 開發中的 APP | 還沒做。決定 26 設計成終端機裡的 Vite | 專案的使用者 | 設計上沒有 | 和終端機指令相同 |
 | APP 後端 | 還沒做。決定 28 設計成終端機容器裡的程序 | 每個 APP 一個，從 40000 起 | 設計上沒有，金鑰由平台代加 | 設計上沒有網路 |
 | APP 的建置 | aina 的子程序（`apps/build.ts:10`） | **和 aina 相同** | 沒有，環境變數只有 `NODE_ENV` | 沒有限制，見 G1 |
 | 終端機指令 | 終端機容器裡的程序 | 每個專案一個，從 20000 起 | 沒有。`[work-in-place]` 多一把指令執行期間有效的 git 鑰匙 | 自己的工作資料夾、`/dev/shm`、專案的代理 |
@@ -73,11 +73,11 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 
 | 編號 | 不能碰到什麼 | 由哪一層擋 | 失效時的第二層 | 測試 | 狀態 |
 |---|---|---|---|---|---|
-| A1 | Aina 的登入和 API | 每個 APP 一個來源，自己的 cookie（`adapters/apps.ts:161-163`） | Origin 檢查（`adapters/http.ts:293-299`）和 `__Host-` cookie（`adapters/http.ts:80-83`） | `adapters/apps.test.ts`「its cookie opens neither Aina nor another app」、`web/scripts/verify-apps.ts` 的「惡意 APP」步驟 | 有測試。`[app-path]` 換掉整套機制，見 C1 |
+| A1 | Aina 的登入和 API | 瀏覽器：CSP `sandbox` 沒有 `allow-same-origin`，`connect-src` 只有自己的路徑（`adapters/app-policy.ts` 的 `appPolicy`） | 伺服器：Aina 的路由拒絕 `Origin: null` 和跨站請求，讀和寫都擋（`adapters/http.ts`）。APP 的憑證只在 `/app/<名稱>/_aina/` 有效（`auth/apps.ts`） | `adapters/apps.test.ts`「it loads and reaches its own path, and only Aina frames it」、「nothing at all goes out under /app/ without it」、「Aina answers no page without an origin, to read or to write, not even with the login」，`web/scripts/verify-apps.ts` 的「惡意 APP」步驟（Chromium、WebKit、Firefox） | 有測試 |
 | A2 | 沒宣告的節點和動作 | 表和節點的範圍（`gate/gate.ts:97-103`），動作要標 `app`（`adapters/apps.ts:191`） | 對 AI 夥伴隱藏的節點一律隱藏 | `adapters/apps.test.ts`「everything that is not made for apps does not exist there」、「a node kept from agents is kept from the pages they write, even one declared before」 | 有測試 |
 | A3 | 別的專案 | `gate/gate.ts:101` | 沒有 | `adapters/apps.test.ts`「another project is out of reach even when the visitor owns it」 | 有測試 |
 | A4 | 超過打開的人的權限 | 取兩者較低的（`gate/gate.ts:102`、`core/access.ts:80`） | 每次寫入由 committer 再查 | `adapters/apps.test.ts`「it reads and writes what it declared, as its visitor, and the history says through what」 | 有測試 |
-| A5 | 外部網站 | CSP 和 `Connection-Allowlist`（`adapters/apps.ts:35-59`） | Safari 和 Firefox 沒有，導覽和 WebRTC 擋不住（決定 13）。`[app-path]` 用外框頁擋住導覽（決定 26） | `adapters/apps.test.ts`「every answer keeps the page in: nothing outside to load, to call, or to be framed by」 | Chromium 有測試，其他瀏覽器擋不住 |
+| A5 | 外部網站 | CSP 只准自己的路徑，直接打開時平台的外框頁擋住導覽，`sdk/src/closed.ts` 拿掉 WebRTC | `Connection-Allowlist`，只有 Chromium | `adapters/apps.test.ts`「it loads and reaches its own path, and only Aina frames it」、「listens to the app in its frame and nobody else, and only about places in this app」，`web/scripts/verify-apps.ts` 的「惡意 APP」步驟：三種瀏覽器各 48 種方法，外站收到 0 個請求、0 個 UDP 封包 | 有測試。Safari 的 `preconnect` 擋不住，見第 5 節 |
 | A6 | 建置時執行 repo 裡的程式 | 只轉譯（`apps/bundle.ts:267-288`），設定檔只當檔案 | 沒有 | `apps/build.test.ts`「the tool itself cannot read the disk」、`apps/git.test.ts`「hooks, filters and config inside the repo never run on the server」 | 有測試。esbuild 自己有漏洞時沒有第二層，見 G1 |
 
 ### 平台自己的解析和計算
@@ -108,7 +108,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | N4 | 平台代發的請求不能到內網和 aina | `[automation] programs/dial.ts` | `[automation] actions/outbound.test.ts`「this machine, the network inside, cloud metadata and aina itself are out of reach, by address and by name」 | 有測試，未併入 |
 | N5 | AI 夥伴不能從開發者工具看到人控制時的內容 | `[devtools]` | `[devtools] browser/devtools.test.ts`「never lets an agent read what happened while the person was in control」 | 有測試，未併入 |
 | N6 | AI 夥伴和 APP 不能改伺服器設定 | `[settings]` 只限管理員本人 | `[settings] admin/settings.test.ts`「only an admin, in person: to everyone else the settings do not exist」、「no app a person has open can ask for them」 | 有測試，未併入 |
-| N7 | APP 不能碰到別的 APP 和人的檔案 | `[app-data]` | `[app-data] adapters/app-files.test.ts`「files of people and of other apps are not there to read, list, rename, delete or replace」 | 有測試，未併入 |
+| N7 | APP 不能碰到別的 APP 和人的檔案 | `[app-data]`。要接在 `/app/<名稱>/_aina/` 底下，身分從 `auth/apps.ts` 的憑證來，不再從子網域來 | `[app-data] adapters/app-files.test.ts`「files of people and of other apps are not there to read, list, rename, delete or replace」。檔案的簽章網址只能讀一個檔案、有期限：`adapters/apps.test.ts`「a document, a sheet and a file it declared are read through its own address」 | 有測試，`[app-data]` 未併入 |
 | N8 | 套件的 `install` 腳本不能在伺服器執行 | `[app-packages]` 決定 32，自己讀 lockfile，不跑 pnpm | 沒有 | 還沒做 |
 | N9 | APP 後端 | 決定 28 | 決定 28 的威脅和測試表 | 還沒做 |
 
@@ -118,9 +118,9 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 
 | 編號 | 哪兩個 | 預期結果 | 要有的測試 | 狀態 |
 |---|---|---|---|---|
-| C1 | 同源的 APP 和 Aina 的登入 | APP 在 `/app/<名稱>/`，用 CSP `sandbox` 變成不透明來源。WebKit 仍會帶上 Aina 的 cookie（決定 26），所以 Aina 的所有路由都拒絕 `Origin: null` 和跨站請求 | `[app-path] adapters/apps.test.ts`「Aina answers no page without an origin, to read or to write, not even with the login」。Safari 和 Firefox 的自動測試沒有 | 有測試，未併入，見 G9 |
-| C2 | 同源的 APP 和另一個 APP | token 只能用在自己的 APP 和版本 | `[app-path] adapters/apps.test.ts`「it opens neither Aina, nor another app, nor another version」 | 有測試，未併入 |
-| C3 | APP 上傳的檔案和同源的 `/app/` | HTML 和 SVG 只能下載，不能變成 Aina 來源的網頁 | `[app-data] adapters/app-files.test.ts`「what someone uploaded never runs as the app: only pictures, sound and video are shown」。併入 `app-path` 後要用新網址再跑 | 各自有測試，合起來沒有 |
+| C1 | 同源的 APP 和 Aina 的登入 | APP 在 `/app/<名稱>/`，用 CSP `sandbox` 變成不透明來源。WebKit 仍會帶上 Aina 的 cookie（決定 26），所以 Aina 的所有路由都拒絕 `Origin: null` 和跨站請求。平台自己出錯的 500 也帶同樣的標頭 | `adapters/apps.test.ts`「Aina answers no page without an origin, to read or to write, not even with the login」、「nothing at all goes out under /app/ without it」，`web/scripts/verify-apps.ts` 的「惡意 APP」步驟（三種瀏覽器） | 有測試 |
+| C2 | 同源的 APP 和另一個 APP | 每個 APP 的 CSP 只准自己的路徑，token 只能用在自己的 APP 和版本 | `adapters/apps.test.ts`「it opens neither Aina, nor another app, nor another version」，`web/scripts/verify-apps.ts` 的「惡意 APP」步驟（`other-app`、`other-app-api`） | 有測試 |
+| C3 | APP 上傳的檔案和同源的 `/app/` | HTML 和 SVG 只能下載，不能變成 Aina 來源的網頁。檔案庫的檔案也不會以程式的類型送出，所以 APP 不能把它當程式載入 | 檔案庫的檔案：`adapters/apps.test.ts`「a document, a sheet and a file it declared are read through its own address」。APP 自己上傳的：`[app-data] adapters/app-files.test.ts`「what someone uploaded never runs as the app: only pictures, sound and video are shown」，要用新網址再跑 | 檔案庫的有測試，`[app-data]` 的還沒合起來測 |
 | C4 | 開發模式的 Vite 和終端機使用者 | 同專案的任何指令都能換掉畫面。所以只能讀，只給「開發」以上的人，而且和 APP 用同一套 CSP | dev server 回傳 `Location`、`Set-Cookie`、寬鬆的 CSP 或 `Service-Worker-Allowed` 時都不會送到瀏覽器。一個專案的 dev 網址連不到別的專案的埠 | 還沒做，見 G7 |
 | C5 | 開發模式和分享連結 | 訪客永遠打不開 `dev` | 用分享連結的 token 開 `/app/<名稱>/dev/`，回應和不存在的網址相同 | 還沒做 |
 | C6 | git 通道和 Aina 的其他網址 | `aina.internal` 只有三個 git 路徑。直接連 `AINA_ORIGIN` 仍被擋 | N1 的測試，加上同一個指令用 git 通道成功、連 `AINA_ORIGIN` 失敗 | 前半有測試，後半沒有 |
@@ -133,12 +133,12 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | C13 | 分享連結的訪客和後端密鑰 | 訪客預設叫不到後端。擁有者開啟後，也只能用標為 `project` 的金鑰 | 訪客呼叫後端回 `not_found`。開啟後用到個人金鑰的請求仍被拒絕 | 還沒做 |
 | C14 | 分享連結的訪客和資料庫、檔案 | 只能讀宣告過的節點 | 訪客寫入、讀沒宣告的節點、讀別人在 APP 上傳的檔案都回 `not_found` | 還沒做 |
 | C15 | 瀏覽器登入狀態和 AI 夥伴 | AI 夥伴能用人登入過的網站，看不到密碼，送出要核准 | B4 和 B6 的測試，加上剪貼簿（G2） | 剪貼簿還沒做 |
-| C16 | 瀏覽器和 APP 的網址 | 一般分頁打不開 `/app/`，只有測試分頁可以開自己的 APP | `[devtools] apps/try-out.test.ts`「its address stays closed in every other tab, and its tab is for nothing else」。併入 `app-path` 後要用新網址再跑 | 合起來會壞，見 G6 |
+| C16 | 瀏覽器和 APP 的網址 | 一般分頁打不開 `/app/`，只有測試分頁可以開自己的 APP | `[devtools] apps/try-out.test.ts`「its address stays closed in every other tab, and its tab is for nothing else」。要用新網址再跑 | 合起來會壞，見 G6 |
 | C17 | 開發者工具和密碼 | AI 夥伴讀到的網址、標頭和 console 都遮掉密碼和 token | `[devtools] browser/devtools.test.ts`「tells an agent nothing of what a website sent or was sent」、`[devtools] browser/devtools-mask.test.ts`「a password, however the page wrote it」。APP 的 bearer token 要加進遮罩測試 | 前半有測試，未併入 |
 | C18 | webhook 內容和叫醒 AI 夥伴 | 內容標成外部來源，AI 夥伴的權限不變 | `[automation] automation/webhooks.test.ts`「what arrives is stored before it is answered, and wakes the agent marked as coming from outside」 | 有測試，未併入。提示注入擋不住 |
 | C19 | 主金鑰和解析用的子程序 | 匯入一個檔案不能讀到 `/data/master.key` | 子程序讀 `master.key` 和 `aina.db` 都失敗 | 還沒做，見 G1 |
 | C20 | 在畫面改網址和兩個程式的「不能連 Aina」 | 管理員改網址後，瀏覽器和終端機立刻擋新的，也繼續擋舊的到舊網址失效 | 改 `origins` 後，不重新啟動就連不到新網址。沒找到這個測試 | 有擋但沒測試，見 G10 |
-| C21 | 連接 AI 夥伴的核准頁和 APP | APP 不能替人按核准 | `adapters/connect.test.ts`「a web page an agent made cannot call any of it」。併入 `app-path` 後要用 `Origin: null` 再跑 | 子網域有測試，新網址沒有 |
+| C21 | 連接 AI 夥伴的核准頁和 APP | APP 不能替人按核准，也打不開核准頁 | `adapters/apps.test.ts`「Aina answers no page without an origin, to read or to write, not even with the login」（`/connect`、`agents.open_connection`、`agents.approve_connection`），`adapters/connect.test.ts`「a web page an agent made cannot call any of it」 | 有測試 |
 | C22 | 檔案庫、終端機和瀏覽器上傳 | 指令的成果可以經由檔案庫，由 AI 夥伴在瀏覽器上傳。允許清單管不到這條路 | 上傳後的送出按鈕要核准，`browser/host.test.ts`「holds back buttons that send something, however they are reached」 | 擋不住，只剩核准 |
 
 ## 4. 預設值和失敗時的行為
@@ -157,7 +157,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | aina 的子程序沒有被關住 | 照常執行，也沒有提示 | `isolate/pool.ts:112-119` 沒有自我檢查 | **否**，見 G1 |
 | `aina` 容器沒有額外限制 | 照常啟動 | `compose.yaml:2-59` | **否**，見 G3 |
 | `[automation]` 主金鑰遺失 | 密鑰用不了，伺服器照常啟動 | `store/vault.ts` | 是，只停密鑰 |
-| `[app-path]` 開發模式和分享連結還沒做 | 和不存在的網址相同 | 決定 26 | 是 |
+| APP 的開發模式和分享連結還沒做 | 和不存在的網址相同 | 決定 26 | 是 |
 
 ## 5. 擋不住的，寫給使用者看
 
@@ -166,7 +166,8 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 - **網頁、檔案和 webhook 裡的文字可能騙到 AI 夥伴。** Aina 會標明那是外面來的，但不能保證它不照做。能做的範圍只到它原本的權限，瀏覽器裡的送出要你核准。
 - **同一個專案的指令彼此不隔開。** AI 夥伴寫的程式看得到你在 shell 裡正在處理的東西。不要在那裡輸入密碼。
 - **別的專案看得到正在執行的程式和它的參數。** 密碼請放在檔案或環境變數。
-- **Safari 和 Firefox 比較關不住惡意的 APP。** 它可以把讀得到的資料放進網址送出去。它讀得到的只有上線時列出來的節點。APP 搬到 `/app/` 之後，只剩 Safari 16.3 以前的版本會這樣（決定 26）。
+- **Safari 不能完全關住惡意的 APP。** 它可以要瀏覽器先連到某個主機，用主機名稱夾帶幾十個字出去，多連幾次就能送更多。Chrome 和 Edge 擋得住，Firefox 實測沒有連。DNS 查詢沒有測過。Safari 16.3 以前的版本更關不住：APP 可以把資料放進網址送出去。APP 讀得到的只有上線時列出來的節點。
+- **WebRTC 是平台的程式關掉的，不是瀏覽器的規則。** 只有 Chromium 有規則。Safari 和 Firefox 靠平台放在 APP 最前面的程式把它拿掉，前提是 APP 頁面裡能跑的程式都經過平台打包。
 - **APP 裡的套件和 APP 有一樣的權限。** 上線時會列出套件，但 Aina 不檢查有沒有惡意。
 - **Aina 有另一個公開名稱時，指令連得到那個名稱。** 沒有登入就讀不到資料。
 - **開放整個內網網段時，指令也連得到那裡的其他服務。** 請只開放單一位址和埠。
@@ -185,7 +186,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | G6 | 三條分支接在一起會壞。`devtools` 的測試分頁只轉送五個標頭，會丟掉 `app-path` 的 `Authorization`，而且攔的是 `*.localhost`。`work-in-place` 和 `automation` 都改了 `programs/proxy.ts` | `devtools`、`app-path`、`work-in-place`、`automation` | 後併入的那一條 | 測試分頁改攔 `/app/<名稱>/`，多轉送 `Authorization` 和 `Sec-Fetch-*`。`inner` 只留給終端機的代理 | C7、C16 |
 | G7 | 開發模式還沒做。CSP 的路徑在轉址後不比對，所以 dev server 的轉址可能把畫面帶到 Aina 的其他網址（推測） | `app-path` 之後的段落 | 做開發模式的人 | 走 APP 的同一個出口。只轉送列出的回應標頭，拿掉 `Location` 和 `Set-Cookie` | C4、C5 |
 | G8 | 套件只有設計，終端機那一半要等 `work-in-place` | `app-packages` | 該分支 | 照決定 32 | C8、C9、C10 |
-| G9 | `app-path` 對 Safari 和 Firefox 的保護只用手動測過 | `app-path` | 該分支 | 用 Playwright 的 WebKit 和 Firefox 跑「惡意 APP」步驟 | 三種瀏覽器都拿不到 Aina 的資料 |
+| G9 | 已補上：`verify-apps.ts` 的「惡意 APP」步驟在 Chromium、WebKit、Firefox 都跑。沒裝 WebKit 和 Firefox 時只跑 Chromium，結果會寫明 | main | 升級瀏覽器或改 `app-policy.ts` 的人 | 加 `VERIFY_ENGINES=webkit,firefox` 再跑，少一個就失敗 | 三種瀏覽器都拿不到 Aina 的資料 |
 | G10 | 終端機和瀏覽器不知道 Aina 的網址時，不會停用。改網址後有沒有立刻擋住，也沒有測試 | main 和 `settings` | `settings` | 沒有收到任何網址時，啟動檢查不過 | C20，和「沒有網址時不執行指令」 |
 | G11 | 分享連結和 APP 後端還沒做 | `app-path`、決定 28 | 之後的分支 | 照決定 26 和 28 | C11 到 C14 |
 | G12 | Aina 的公開別名認不出來（`programs/reach.ts:87`）。CONNECT 裡面也不檢查，同一個 CDN 上的其他網站可能連得到（推測） | main | 不修，寫進 README | 改 README | 不用 |
