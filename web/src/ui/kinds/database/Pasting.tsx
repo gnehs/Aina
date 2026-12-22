@@ -35,17 +35,19 @@ type Report = {
   readonly rowIds: readonly string[]
 }
 
-/** The rows of a relation's database, or the files of the library, that go by one of these names. */
+/** The rows of the table a relation points at, or the files of the library, that go by one of these names. */
 async function lookUp(projectId: ProjectId, column: Column, names: ReadonlySet<string>): Promise<readonly Ref[]> {
   if (column.type === 'file') {
     const r = await api.call('files.list', { projectId, limit: 20_000 })
     return r.unchanged ? [] : r.files.map(refOfFile)
   }
+  const { to, target: table } = column
+  if (!to || !table) return []
   const refs: Ref[] = []
   const all = [...names]
   for (let i = 0; i < all.length; i += NAMES) {
     const named = all.slice(i, i + NAMES)
-    const { rows } = await api.call('database.linkable', { projectId, nodeId: column.target ?? '', named })
+    const { rows } = await api.call('database.linkable', { projectId, nodeId: to.node, table, named })
     refs.push(...rows.map(({ id, name }) => ({ id, name })))
   }
   return refs

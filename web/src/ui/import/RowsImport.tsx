@@ -1,15 +1,19 @@
 import { DialogClose, DialogDescription, DialogTitle } from '@ui-sdk/react/dialog'
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { limits } from '../../../../server/src/kinds/database/model'
 import { api } from '../../api/client'
 import type { Input, Output } from '../../api/contract'
 import type { NodeId } from '../../domain'
 import { failureOf, notify } from '../../state/feedback'
-import { closeImport, type ImportRequest } from '../../state/imports'
+import { closeImport, type ImportRequest, type ImportTarget } from '../../state/imports'
+import { recallTable } from '../../state/lastView'
 import { navigate } from '../../state/router'
 import { nodeById, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { sessionFor } from '../kinds/database/sessions'
+import { type TableInfo, useTables } from '../kinds/database/tables'
 import { LostList } from './LostList'
+import { NewImport } from './NewImport'
 import { EncodingSelect, TableSelects, Working } from './parts'
 import { reasonOf, usePreview } from './usePreview'
 
@@ -17,24 +21,91 @@ const t = text.imports
 
 type Encoding = NonNullable<Input<'import.preview_rows'>['encoding']>
 type Place = { tab?: string; headerRow?: number | null }
-/** Which column of the database each column of the file (by its number) goes into; '' is none. */
+/** Which column of the table each column of the file (by its number) goes into; '' is none. */
 type Mapping = Readonly<Record<number, string>>
 type Plan = Output<'import.preview_rows'>
 
 const same = (a: string, b: string) =>
   a.normalize('NFKC').trim().toLowerCase() === b.normalize('NFKC').trim().toLowerCase()
 
-/** Rows of a file into a database that exists: which column goes where, and whether rows are matched. */
-export function RowsImport({
+const NEW = 'new'
+
+/** A file into a database that exists: more rows for one of its tables, or tables of their own. */
+export function IntoDatabase({
+  request,
+  target: { nodeId, tableId },
+  onWriting,
+}: {
+  request: ImportRequest
+  target: Extract<ImportTarget, { kind: 'rows' }>
+  onWriting: (writing: boolean) => void
+}) {
+  const tables = useTables(request.projectId, nodeId)
+  const [chosen, setChosen] = useState<string>()
+  const list = tables.status === 'ready' ? tables.list : []
+  const find = (id: string | null | undefined) => list.find((x) => x.id === id)
+  const table = chosen === NEW ? undefined : (find(chosen) ?? find(tableId ?? recallTable(nodeId)) ?? list[0])
+  const title = nodeById(nodeId)?.title ?? ''
+  if (tables.status !== 'ready') {
+    return (
+      <div className="import-form">
+        <header className="import-head">
+          <DialogTitle className="dialog-title">{t.rowsTitle(title)}</DialogTitle>
+          <DialogDescription className="import-muted">{t.fileName(request.file.name)}</DialogDescription>
+        </header>
+        <div className="import-body">
+          {tables.status === 'loading' ? (
+            <Working label={t.reading} />
+          ) : (
+            <p className="callout warning import-problem" role="alert">
+              {tables.status === 'missing' ? text.database.gone : text.database.loadFailed}
+            </p>
+          )}
+        </div>
+        <footer className="import-foot">
+          <DialogClose className="button">{t.cancel}</DialogClose>
+        </footer>
+      </div>
+    )
+  }
+  const choice = (
+    <label className="field">
+      <span className="field-label">{t.destination}</span>
+      <select className="input select" value={table?.id ?? NEW} onChange={(e) => setChosen(e.currentTarget.value)}>
+        {list.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.name}
+          </option>
+        ))}
+        {list.length < limits.tables ? <option value={NEW}>{t.newTables}</option> : null}
+      </select>
+    </label>
+  )
+  return table ? (
+    <RowsImport key={table.id} {...{ request, nodeId, table, title, choice, onWriting }} />
+  ) : (
+    <NewImport request={request} into={{ nodeId, title, choice }} onWriting={onWriting} />
+  )
+}
+
+/** Rows of a file into a table that exists: which column goes where, and whether rows are matched. */
+function RowsImport({
   request: { key, projectId, file },
   nodeId,
+  table,
+  title,
+  choice,
   onWriting,
 }: {
   request: ImportRequest
   nodeId: NodeId
+  table: TableInfo
+  title: string
+  choice: ReactNode
   onWriting: (writing: boolean) => void
 }) {
-  const session = useMemo(() => sessionFor(projectId, nodeId), [projectId, nodeId])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another name is not another table
+  const session = useMemo(() => sessionFor(projectId, nodeId, table), [projectId, nodeId, table.id])
   useEffect(() => {
     if (session.ready) void session.sync()
     else void session.load()
@@ -82,7 +153,7 @@ export function RowsImport({
   })
   const match = matching ? (candidates.find((c) => c === matchName) ?? candidates[0] ?? null) : null
 
-  const input = { ...at, nodeId, mapping: pairs, match }
+  const input = { ...at, nodeId, intoTable: table.id, mapping: pairs, match }
   const plan = usePreview<{ asked: string; answer: Plan }>(
     fresh && database.phase === 'ready' && pairs.length ? JSON.stringify(input) : null,
     async (signal) => ({
@@ -91,7 +162,6 @@ export function RowsImport({
     }),
   )
   const counts = plan.data?.asked === JSON.stringify(input) && !plan.error ? plan.data.answer : null
-  const title = nodeById(nodeId)?.title ?? ''
 
   /** Columns of the file change with the sheet, the header row and the encoding, and so does the mapping. */
   const relay = (next: Place) => {
@@ -110,7 +180,7 @@ export function RowsImport({
       workspace.contentChanged()
       void session.sync()
       closeImport(key)
-      navigate({ name: 'node', projectId, nodeId })
+      navigate({ name: 'node', projectId, nodeId, tableId: table.id })
       notify(t.rowsDone, { type: 'success', description: t.counts(value.added, value.updated, value.unchanged) })
     } catch (error) {
       if (failureOf(error).code === 'conflict') {
@@ -139,26 +209,29 @@ export function RowsImport({
       </header>
 
       <div className="import-body">
-        {head ? (
-          <div className="import-options">
-            {head.encoding ? (
-              <EncodingSelect
-                value={encoding ?? head.encoding}
-                onChange={(next) => {
-                  setChosen(null)
-                  setEncoding(next)
-                }}
+        <div className="import-options">
+          {choice}
+          {head ? (
+            <>
+              {head.encoding ? (
+                <EncodingSelect
+                  value={encoding ?? head.encoding}
+                  onChange={(next) => {
+                    setChosen(null)
+                    setEncoding(next)
+                  }}
+                />
+              ) : null}
+              <TableSelects
+                tabs={head.tabs}
+                tab={place.tab ?? head.tab}
+                headerRow={place.headerRow !== undefined ? place.headerRow : head.headerRow}
+                onTab={(tab) => relay({ tab })}
+                onHeaderRow={(headerRow) => relay({ tab: place.tab ?? head.tab, headerRow })}
               />
-            ) : null}
-            <TableSelects
-              tabs={head.tabs}
-              tab={place.tab ?? head.tab}
-              headerRow={place.headerRow !== undefined ? place.headerRow : head.headerRow}
-              onTab={(tab) => relay({ tab })}
-              onHeaderRow={(headerRow) => relay({ tab: place.tab ?? head.tab, headerRow })}
-            />
-          </div>
-        ) : null}
+            </>
+          ) : null}
+        </div>
 
         {source.busy || database.phase === 'loading' ? <Working label={head ? t.updating : t.reading} /> : null}
         {problem ? (

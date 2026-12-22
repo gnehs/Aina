@@ -66,7 +66,7 @@ export function sessionFor(projectId: ProjectId, nodeId: NodeId): DocSession {
     session.subscribe(() => {
       title = nodeById(nodeId)?.title ?? title
       const { stranded } = session.snapshot()
-      keepStranded(nodeId, stranded && { nodeId, title, ...stranded, discard: () => session.discard() })
+      keepStranded(nodeId, stranded && { id: nodeId, title, ...stranded, discard: () => session.discard() })
     })
     sessions.set(nodeId, session)
     s = session

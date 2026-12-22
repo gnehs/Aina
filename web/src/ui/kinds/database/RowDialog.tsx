@@ -142,7 +142,7 @@ export function RowDialog({
                   >
                     {name}
                     <span className="db-row-value">
-                      {blank && column.type !== 'bool' && column.database !== null ? (
+                      {blank && column.type !== 'bool' && column.to !== null ? (
                         <span className="db-blank">{t.empty}</span>
                       ) : (
                         <CellContent value={value ?? undefined} column={column} />

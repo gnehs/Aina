@@ -87,7 +87,7 @@ export type Refusal = {
   readonly partly: boolean
 }
 
-type Target = 'projectId' | 'nodeId'
+type Target = 'projectId' | 'nodeId' | 'table'
 /** What a session needs from around it, so its timing can be tested without a network or a clock. */
 export type Link = {
   /** The table, or `unchanged` when nothing in it is newer than `since`. `links`: the mark of the links read before. */
@@ -241,7 +241,7 @@ function withColumns(patch: ViewPatch, known: ReadonlySet<string>): ViewPatch {
 }
 
 /**
- * One open database: the server's rows, columns and view as last read (`basis`), and over them what
+ * One open table: the server's rows, columns and view as last read (`basis`), and over them what
  * the person changed. The screen shows both together at once; saves send only the changes, one at a
  * time. A refused save reads what is there now: changes to other cells are kept and sent again, and
  * only a cell that someone else changed too is put to the person. A session outlives its page while
@@ -253,7 +253,7 @@ export class TableSession {
   /** The columns as they are shown: the stored ones with what their links stand for, then other tables' relations. */
   private columns: readonly Column[] = []
   private stored: Loaded['columns'] = []
-  private links: Links = { databases: {}, refs: {}, inverse: [], inverseCells: {} }
+  private links: Links = { to: {}, refs: {}, inverse: [], inverseCells: {} }
   /** `links.inverseCells`. As a map: every row asks at every edit, and asking an object fifty thousand names it lacks shows. */
   private linkedCells: ReadonlyMap<string, Cells> = new Map()
   private mark: string | undefined

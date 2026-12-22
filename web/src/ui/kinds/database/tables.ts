@@ -1,0 +1,82 @@
+/** Which tables the databases opened in this tab have, and changing that. What is in one is its session's (session.ts). */
+import { useEffect, useSyncExternalStore } from 'react'
+import { ApiError, api } from '../../../api/client'
+import type { Input } from '../../../api/contract'
+import type { NodeId, ProjectId } from '../../../domain'
+import { failureOf, reportFailure } from '../../../state/feedback'
+import { workspace } from '../../../state/workspace'
+
+export type TableInfo = { readonly id: string; readonly name: string }
+export type Tables =
+  | { readonly status: 'loading' | 'missing' | 'failed' }
+  | { readonly status: 'ready'; readonly list: readonly TableInfo[] }
+export type TableOp = Input<'database.change_tables'>['ops'][number]
+
+const loading: Tables = { status: 'loading' }
+const known = new Map<NodeId, Tables>()
+/** What each list was read at: what a change to it is checked against. */
+const basisOf = new Map<NodeId, number>()
+const listeners = new Set<() => void>()
+
+function put(nodeId: NodeId, tables: Tables) {
+  known.set(nodeId, tables)
+  for (const l of listeners) l()
+}
+
+/** A list that came along with something else. One read earlier than what is here says nothing new. */
+export function tookTables(nodeId: NodeId, list: readonly TableInfo[], basis: number) {
+  if (basis < (basisOf.get(nodeId) ?? -1)) return
+  basisOf.set(nodeId, basis)
+  const now = known.get(nodeId)
+  if (now?.status === 'ready' && JSON.stringify(now.list) === JSON.stringify(list)) return
+  put(nodeId, { status: 'ready', list })
+}
+
+export async function readTables(projectId: ProjectId, nodeId: NodeId): Promise<void> {
+  try {
+    const { tables, basis } = await api.call('database.table_names', { projectId, nodeId })
+    const list = tables.map(({ id, name }) => ({ id, name }))
+    tookTables(nodeId, list, basis)
+  } catch (error) {
+    if (failureOf(error).code === 'not_found') put(nodeId, { status: 'missing' })
+    else if (known.get(nodeId)?.status !== 'ready') put(nodeId, { status: 'failed' })
+  }
+}
+
+export function useTables(projectId: ProjectId, nodeId: NodeId): Tables {
+  useEffect(() => {
+    void readTables(projectId, nodeId)
+  }, [projectId, nodeId])
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l)
+      return () => listeners.delete(l)
+    },
+    () => known.get(nodeId) ?? loading,
+  )
+}
+
+/** The table it was about, and the change it became (null: it changed nothing). Null when it did not happen, which was said. */
+export async function changeTables(
+  projectId: ProjectId,
+  nodeId: NodeId,
+  op: TableOp,
+): Promise<{ readonly tableId: string; readonly changeId: string | null } | null> {
+  for (let tries = 0; ; tries++) {
+    try {
+      const input = { projectId, nodeId, basis: basisOf.get(nodeId) ?? 0, ops: [op] }
+      const { value, change } = await api.commit('database.change_tables', input)
+      await readTables(projectId, nodeId)
+      workspace.contentChanged()
+      return { tableId: value.changed[0] ?? '', changeId: change?.changeId ?? null }
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error
+      if (error.code !== 'conflict' || tries === 3) {
+        reportFailure(error)
+        return null
+      }
+      // Someone changed the same table since: this is asked again of what is there now.
+      await readTables(projectId, nodeId)
+    }
+  }
+}

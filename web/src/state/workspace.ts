@@ -40,7 +40,7 @@ export type WorkspaceState = {
   /** Bumps after every write, so open lists of changes and restore points read again. */
   readonly revision: number
   /** A block to scroll to once its doc is open, from a search hit. */
-  readonly jump: { readonly nodeId: NodeId; readonly blockId: string } | null
+  readonly jump: { readonly nodeId: NodeId; readonly blockId: string; readonly tableId?: string } | null
 }
 
 const EXPANDED_KEY = 'aina-expanded'
@@ -265,6 +265,15 @@ export const workspace = {
     })
   },
 
+  /** Tables of a file into a database that is there. */
+  async importTables(projectId: ProjectId, input: Omit<Input<'import.tables'>, 'projectId' | 'basis'>) {
+    const tree = readyTree(projectId)
+    if (!tree) throw new ApiError({ code: 'network', message: 'network' })
+    const { value } = await api.commit('import.tables', { ...input, projectId, basis: tree.basis })
+    workspace.contentChanged()
+    return value
+  },
+
   /** A content editor wrote or saw a new version: open lists of changes and restore points read again. */
   noteChanged() {
     set((s) => ({ revision: s.revision + 1 }))
@@ -486,10 +495,11 @@ export const workspace = {
     set((s) => ({ revision: s.revision + 1 }))
   },
 
-  /** Opens a node at one of its blocks. */
-  jumpTo(projectId: ProjectId, nodeId: NodeId, blockId: string) {
-    set({ jump: { nodeId, blockId } })
-    navigate({ name: 'node', projectId, nodeId })
+  /** Opens a node at one of its blocks. For a row or column of a database, `tableId` is the table it is in. */
+  jumpTo(projectId: ProjectId, nodeId: NodeId, blockId: string, tableId?: string) {
+    const at = { nodeId, ...(tableId ? { tableId } : {}) }
+    set({ jump: { ...at, blockId } })
+    navigate({ name: 'node', projectId, ...at })
   },
   clearJump() {
     set({ jump: null })

@@ -20,7 +20,7 @@ import { appOf, ChangeReason } from '../share/ChangeReason'
 type UndoConflict = Extract<ActionError, { code: 'undo_conflict' }>['conflicts'][number]
 type Target = Omit<Input<'history.undo'>, 'projectId' | 'resolutions'>
 type Row = Change['rows'][number]['after']
-type DatabaseDetail = Extract<NonNullable<Change['detail']>, { change: 'database' }>
+type TableDetail = Omit<Extract<NonNullable<Change['detail']>, { change: 'database' }>, 'change'>
 type SheetDetail = Extract<NonNullable<Change['detail']>, { change: 'sheet' }>
 
 /** A group of more than this many changes is called out as large before it can be undone. */
@@ -85,7 +85,7 @@ function DocRows({ change }: { change: Change }) {
 }
 
 /** Up to three of a database change's cells, each with its value before and after. */
-function DatabaseCells({ detail }: { detail: DatabaseDetail }) {
+function DatabaseCells({ detail }: { detail: TableDetail }) {
   if (detail.structure.length || !detail.cells.length) return null
   const { blockBefore, blockAfter, cellEmpty, cellIn } = text.history
   return (
@@ -165,18 +165,31 @@ export function describe(c: Change): string {
     case 'sheet.edit_structure':
       return c.detail?.change === 'sheet' ? describeSheet(c.detail) : d.rows(c.rows.length)
     default:
-      return c.detail?.change === 'database' ? describeDatabase(c.detail) : d.rows(c.rows.length)
+      if (c.detail?.change === 'database') return describeTable(c.detail, databaseOf(c))
+      if (c.detail?.change === 'database_tables') {
+        const { structure, tables, tableCount } = c.detail
+        const more = tableCount > tables.length ? [d.moreTables(tableCount - tables.length)] : []
+        return [...structure, ...tables.map((x) => describeTable(x, null)), ...more].join('；')
+      }
+      return d.rows(c.rows.length)
   }
 }
 
-function describeDatabase(change: DatabaseDetail): string {
-  const { structure, cells, cellCount, added, addedCount, removed, removedCount } = change
+const databaseOf = (c: Change) => {
+  const node = c.rows[0]?.node
+  return (node && nodeById(node)?.title) ?? null
+}
+
+/** A table that goes by the name of its database is not named again. */
+function describeTable(change: TableDetail, database: string | null): string {
+  const { table, structure, cells, cellCount, added, addedCount, removed, removedCount } = change
   const d = text.history.describe
   const parts = [...structure]
   if (addedCount) parts.push(d.rowsAdded(added, addedCount))
   if (removedCount) parts.push(d.rowsRemoved(removed, removedCount))
   if (cellCount) parts.push(d.cells([...new Set(cells.map((c) => c.row))], cellCount))
-  return parts.length ? parts.join('；') : d.rowsMoved
+  const said = parts.length ? parts.join('；') : d.rowsMoved
+  return table && table !== database ? d.inTable(table, said) : said
 }
 
 /** A file's versions are rows of their own; what happened is told by the files they belong to. */

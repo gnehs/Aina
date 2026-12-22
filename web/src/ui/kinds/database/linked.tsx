@@ -1,4 +1,4 @@
-/** Cells that hold rows of a database or files of the library: showing them, and choosing them. */
+/** Cells that hold rows of a table or files of the library: showing them, and choosing them. */
 import { isComposing } from '@ui-sdk/core'
 import { Command, CommandInput, CommandItem, CommandList } from '@ui-sdk/react/command'
 import { ArrowUpRight, Check, Upload, X } from 'lucide-react'
@@ -54,7 +54,7 @@ const CHIPS = 20
 
 export function RowChips({ value, column }: { value: CellValue | undefined; column: Column }) {
   if (value === undefined) return null
-  if (column.database === null) return <span className="db-unseen">{t.unseen}</span>
+  if (column.to === null) return <span className="db-unseen">{t.unseen}</span>
   if (isBlank(value, column)) return null
   const refs = presentRefs(value, column)
   return (
@@ -144,11 +144,11 @@ const rowLink = (projectId: ProjectId, column: Column, r: Ref) => (
   <button
     type="button"
     className="db-goto"
-    onClick={() => column.target && workspace.jumpTo(projectId, column.target as NodeId, r.id)}
+    onClick={() => column.to && workspace.jumpTo(projectId, column.to.node as NodeId, r.id, column.target)}
   >
     <span className="db-goto-name">{r.name || text.database.untitled}</span>
     <ArrowUpRight size={16} strokeWidth={1.75} aria-hidden="true" />
-    <span className="visually-hidden">{t.goTo(column.database ?? '')}</span>
+    <span className="visually-hidden">{t.goTo(column.to?.label ?? '')}</span>
   </button>
 )
 
@@ -176,8 +176,8 @@ export function LinkedRows({
   }, [shown])
   return (
     <div className="db-panel" data-editor="" ref={panel}>
-      {column.database === null ? <p className="db-note">{t.unseenWhy}</p> : null}
-      {column.database !== null && rows.length === 0 ? <p className="db-note">{t.none}</p> : null}
+      {column.to === null ? <p className="db-note">{t.unseenWhy}</p> : null}
+      {column.to !== null && rows.length === 0 ? <p className="db-note">{t.none}</p> : null}
       <Held items={rows.slice(0, shown).map((r) => ({ ref: r, body: rowLink(projectId, column, r) }))} />
       {rows.length > shown ? (
         <div className="db-held-more">
@@ -188,7 +188,7 @@ export function LinkedRows({
         </div>
       ) : null}
       {column.inverseOf ? (
-        <p className="db-note">{t.changeThere(column.database ?? '', column.inverseOf.name)}</p>
+        <p className="db-note">{t.changeThere(column.to?.label ?? '', column.inverseOf.name)}</p>
       ) : null}
     </div>
   )
@@ -198,14 +198,15 @@ type Candidate = Ref & { readonly hint: string }
 const SEARCH_MS = 150
 
 /** Rows of the target that match, as the server finds them: the other table may be large, and is not open here. */
-function useCandidates(projectId: ProjectId, nodeId: string | undefined, query: string) {
+function useCandidates(projectId: ProjectId, { to, target: table }: Column, query: string) {
+  const nodeId = to?.node
   const [found, setFound] = useState<{ rows: readonly Candidate[]; total: number } | 'failed' | null>(null)
   useEffect(() => {
-    if (!nodeId) return
+    if (!nodeId || !table) return
     let stale = false
     const timer = setTimeout(
       () => {
-        api.call('database.linkable', { projectId, nodeId, query }).then(
+        api.call('database.linkable', { projectId, nodeId, table, query }).then(
           (r) => (stale ? undefined : setFound(r)),
           () => (stale ? undefined : setFound('failed')),
         )
@@ -216,7 +217,7 @@ function useCandidates(projectId: ProjectId, nodeId: string | undefined, query: 
       stale = true
       clearTimeout(timer)
     }
-  }, [projectId, nodeId, query])
+  }, [projectId, nodeId, table, query])
   return found
 }
 
@@ -280,7 +281,7 @@ export function RelationPanel(
 ) {
   const { column, projectId, onPick } = props
   const [query, setQuery] = useState('')
-  const found = useCandidates(projectId, column.target, query.trim())
+  const found = useCandidates(projectId, column, query.trim())
   const { cancel, finish, picked, toggle, visible } = usePicks(props, (id) => refOf(column, id) !== undefined)
   const rows = found && found !== 'failed' ? found.rows : []
   const more = found && found !== 'failed' ? found.total - found.rows.length : 0
@@ -289,7 +290,7 @@ export function RelationPanel(
     if (row) onPick(column.id, [{ id: row.id, name: row.name }])
     toggle(id)
   }
-  const label = t.searchIn(column.database ?? '')
+  const label = t.searchIn(column.to?.label ?? '')
   return (
     <PickPanel cancel={cancel} finish={finish}>
       <Held
@@ -317,7 +318,7 @@ export function RelationPanel(
             : found && rows.length === 0
               ? query.trim()
                 ? t.noRow
-                : t.noRows(column.database ?? '')
+                : t.noRows(column.to?.label ?? '')
               : more > 0
                 ? t.more(more)
                 : ''}

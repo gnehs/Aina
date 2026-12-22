@@ -1,6 +1,6 @@
 import { isComposing } from '@ui-sdk/core'
 import { DialogClose, DialogDescription, DialogTitle } from '@ui-sdk/react/dialog'
-import { useId, useRef, useState } from 'react'
+import { type ReactNode, useId, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { Input, Output } from '../../api/contract'
 import type { NodeId } from '../../domain'
@@ -22,14 +22,14 @@ const t = text.imports
 type Asked = Input<'import.preview'>
 type Kind = NonNullable<Asked['as']>
 type Encoding = NonNullable<Asked['encoding']>
-type TableChoice = { tab?: string; headerRow?: number | null; columns?: readonly ColumnDraft[] }
+/** What the person changed about how one worksheet is read. */
+type TableChoice = { headerRow?: number | null; columns?: readonly ColumnDraft[] }
 type Preview = Output<'import.preview'>
 
-/** The table as the server takes it, or undefined while nothing was changed. */
-function tableOf({ tab, headerRow, columns }: TableChoice): Asked['table'] {
-  if (tab === undefined && headerRow === undefined && !columns) return undefined
+/** A worksheet as the server takes it. */
+function tableOf(tab: string, { headerRow, columns }: TableChoice = {}): NonNullable<Asked['table']> {
   return {
-    ...(tab === undefined ? {} : { tab }),
+    tab,
     ...(headerRow === undefined ? {} : { headerRow }),
     ...(columns
       ? { columns: columns.filter((c) => c.include).map(({ source, name, type }) => ({ source, name, type })) }
@@ -37,35 +37,53 @@ function tableOf({ tab, headerRow, columns }: TableChoice): Asked['table'] {
   }
 }
 
+/** What a file with no worksheets, such as CSV, has in place of a name for its one table. */
+const FIRST = ''
+
 /** Where the person opens the details of the node they are now on. */
 function showDetails() {
   if (matchMedia('(min-width: 1100px)').matches) setPinned(true)
   else setPanel('details', true)
 }
 
-/** A file of the library on its way to becoming a new node: what it will be, and what will be left behind. */
+/**
+ * A file of the library on its way to becoming a new node, or new tables of a database: what it will be,
+ * and what will be left behind.
+ */
 export function NewImport({
   request: { key, projectId, file, origin },
-  place,
+  into,
   onWriting,
 }: {
   request: ImportRequest
-  place: Place
+  /** `choice`: where else in the database it could go. */
+  into: { readonly place: Place } | { readonly nodeId: NodeId; readonly title: string; readonly choice: ReactNode }
   onWriting: (writing: boolean) => void
 }) {
-  const [asked, setAsked] = useState<Kind>()
-  const [table, setTable] = useState<TableChoice>({})
+  const added = 'nodeId' in into ? into : null
+  const [asked, setAsked] = useState<Kind | undefined>(added ? 'database' : undefined)
+  /** The worksheet on screen, and by worksheet what was changed. */
+  const [viewed, setViewed] = useState<string>()
+  const [changed, setChanged] = useState<Readonly<Record<string, TableChoice>>>({})
+  const [picked, setPicked] = useState<Readonly<Record<string, boolean>>>({})
   const [encoding, setEncoding] = useState<Encoding>()
   const [title, setTitle] = useState<string | null>(null)
   const [writing, setWriting] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
   const titleId = useId()
 
+  const table = changed[viewed ?? FIRST] ?? {}
+  const setTable = (tab: string, change: TableChoice) => {
+    setViewed(tab)
+    setChanged((now) => ({ ...now, [tab]: change }))
+  }
+
   /** What decides which columns there are: a change in any of these starts them over. */
-  const layout = JSON.stringify([asked, table.tab, table.headerRow, encoding])
+  const layout = JSON.stringify([asked, viewed, table.headerRow, encoding])
   const problem = table.columns ? nameProblemOf(table.columns) : null
   const resolved = useRef<Kind | undefined>(undefined)
-  const sent = (kind: Kind | undefined) => (kind === 'database' ? tableOf(table) : undefined)
+  const sent = (kind: Kind | undefined) =>
+    kind === 'database' && viewed !== undefined ? tableOf(viewed, table) : undefined
   const preview = usePreview<{ answer: Preview; layout: string }>(
     problem ? null : JSON.stringify([asked, encoding, sent(asked ?? resolved.current)]),
     async (signal) => {
@@ -87,8 +105,9 @@ export function NewImport({
 
   /** The values of each column of the file, kept so a column left out still shows what is in it. */
   const seen = useRef({ layout: '', values: new Map<number, readonly string[]>() })
-  if (shown?.as === 'database' && preview.data) {
-    if (seen.current.layout !== preview.data.layout) seen.current = { layout: preview.data.layout, values: new Map() }
+  if (shown?.as === 'database') {
+    const read = JSON.stringify([shown.encoding, shown.tab, shown.headerRow])
+    if (seen.current.layout !== read) seen.current = { layout: read, values: new Map() }
     for (const [i, c] of shown.columns.entries()) {
       seen.current.values.set(
         c.source,
@@ -102,8 +121,18 @@ export function NewImport({
       ? shown.columns.map(({ source, name, type }) => ({ source, name, type, include: true }))
       : [])
 
+  const tabs = shown?.as === 'database' ? shown.tabs : []
+  const isPicked = (tab: (typeof tabs)[number]) => picked[tab.name] ?? tab.usual
+  const chosen = tabs.filter(isPicked)
+  /** Every worksheet that becomes a table. Left out while it is what the server does by itself. */
+  const wanted =
+    tabs.length > 0 && (Object.keys(changed).length > 0 || Object.keys(picked).length > 0)
+      ? chosen.map((x) => tableOf(x.name, changed[x.name]))
+      : changed[FIRST] && [tableOf(FIRST, changed[FIRST])]
+  const none = tabs.length > 0 && chosen.length === 0 ? t.noTabs : null
+  const elsewhere = chosen.find((x) => changed[x.name]?.columns && nameProblemOf(changed[x.name]?.columns ?? []))
   const name = title ?? answer?.title ?? ''
-  const ready = !!answer && !!kind && !preview.error && !problem
+  const ready = !!answer && !!kind && !preview.error && !problem && !none && !elsewhere
 
   const run = async () => {
     if (!ready || writing) return
@@ -111,19 +140,25 @@ export function NewImport({
     onWriting(true)
     setRefused(null)
     try {
-      const made = await workspace.importFile(projectId, {
-        fileId: file.id,
-        as: kind,
-        table: sent(kind),
-        encoding,
-        title: title?.trim() || undefined,
-        ...place,
-      })
+      const what = { fileId: file.id, encoding, tables: kind === 'database' ? wanted : undefined }
+      const made = added
+        ? await workspace.importTables(projectId, { ...what, nodeId: added.nodeId })
+        : await workspace.importFile(projectId, {
+            ...what,
+            as: kind,
+            title: title?.trim() || undefined,
+            ...(into as { place: Place }).place,
+          })
       closeImport(key)
-      navigate({ name: 'node', projectId, nodeId: made.nodeId as NodeId })
-      notify(t.done(made.title), {
+      const [first] = 'tables' in made ? made.tables : []
+      navigate({
+        ...{ name: 'node', projectId, nodeId: made.nodeId as NodeId },
+        ...(first ? { tableId: first.tableId } : {}),
+      })
+      notify('tables' in made ? t.tablesDone(made.tables.map((x) => x.table)) : t.done(made.title), {
         type: 'success',
-        ...(made.lost.length
+        // Only a new page has these in its details.
+        ...(made.lost.length && !added
           ? { description: t.doneLost, action: { label: t.see, onAction: showDetails }, duration: 9000 }
           : {}),
       })
@@ -143,29 +178,32 @@ export function NewImport({
       }}
     >
       <header className="import-head">
-        <DialogTitle className="dialog-title">{t.title}</DialogTitle>
+        <DialogTitle className="dialog-title">{added ? t.rowsTitle(added.title) : t.title}</DialogTitle>
         <DialogDescription className="import-muted">{t.fileName(file.name)}</DialogDescription>
       </header>
 
       <div className="import-body">
-        {answer ? (
+        {answer || added ? (
           <div className="import-options">
-            <label className="field import-title">
-              <span className="field-label" id={titleId}>
-                {t.pageTitle}
-              </span>
-              <input
-                className="input"
-                aria-labelledby={titleId}
-                value={name}
-                maxLength={200}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && isComposing(e)) e.preventDefault()
-                }}
-                onChange={(e) => setTitle(e.currentTarget.value)}
-              />
-            </label>
-            {answer.choices.length > 1 ? (
+            {added?.choice}
+            {added ? null : (
+              <label className="field import-title">
+                <span className="field-label" id={titleId}>
+                  {t.pageTitle}
+                </span>
+                <input
+                  className="input"
+                  aria-labelledby={titleId}
+                  value={name}
+                  maxLength={200}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && isComposing(e)) e.preventDefault()
+                  }}
+                  onChange={(e) => setTitle(e.currentTarget.value)}
+                />
+              </label>
+            )}
+            {answer && !added && answer.choices.length > 1 ? (
               <fieldset className="field">
                 <legend className="field-label">{t.as}</legend>
                 <span className="import-segmented">
@@ -183,27 +221,55 @@ export function NewImport({
                 value={encoding ?? shown.encoding}
                 onChange={(next) => {
                   setEncoding(next)
-                  setTable(({ tab, headerRow }) => ({ tab, headerRow }))
+                  setChanged({ [FIRST]: { headerRow: table.headerRow } })
                 }}
               />
             ) : null}
             {shown?.as === 'database' ? (
               <TableSelects
-                tabs={shown.tabs}
-                tab={table.tab ?? shown.tab}
+                tabs={tabs.filter((x) => x.name === (viewed ?? shown.tab))}
+                tab={viewed ?? shown.tab}
                 headerRow={table.headerRow !== undefined ? table.headerRow : shown.headerRow}
-                onTab={(tab) => setTable({ tab })}
-                onHeaderRow={(headerRow) => setTable({ tab: table.tab ?? shown.tab, headerRow })}
+                onTab={setViewed}
+                onHeaderRow={(headerRow) => setTable(viewed ?? shown.tab, { headerRow })}
               />
             ) : null}
           </div>
         ) : null}
 
+        {shown?.as === 'database' && tabs.length > 1 ? (
+          <fieldset className="import-section import-tabs" disabled={writing}>
+            <legend>{t.tabsAsTables}</legend>
+            {tabs.map((x) => (
+              <span key={x.name} className="import-tab">
+                <input
+                  type="checkbox"
+                  aria-label={t.includeTab(x.name)}
+                  checked={isPicked(x)}
+                  onChange={(e) => {
+                    const { checked } = e.currentTarget
+                    setPicked((now) => ({ ...now, [x.name]: checked }))
+                    if (checked) setViewed(x.name)
+                  }}
+                />
+                <button
+                  type="button"
+                  className="button small"
+                  aria-pressed={x.name === (viewed ?? shown.tab)}
+                  onClick={() => setViewed(x.name)}
+                >
+                  {x.name}
+                </button>
+              </span>
+            ))}
+          </fieldset>
+        ) : null}
+
         {preview.busy ? <Working label={answer ? t.updating : t.reading} /> : null}
-        {(refused ?? preview.error ?? problem) ? (
+        {(refused ?? preview.error ?? problem ?? none ?? (elsewhere ? t.fixTab(elsewhere.name) : null)) ? (
           <p className="callout warning import-problem" role="alert">
-            {refused ?? preview.error ?? problem}
-            {preview.retry && !problem ? (
+            {refused ?? preview.error ?? problem ?? none ?? (elsewhere ? t.fixTab(elsewhere.name) : null)}
+            {preview.retry && !problem && !refused ? (
               <button type="button" className="button small" onClick={preview.again}>
                 {t.retry}
               </button>
@@ -223,11 +289,10 @@ export function NewImport({
                 rows={shown.sample.length}
                 disabled={!fresh || writing}
                 onChange={(columns) =>
-                  setTable((now) => ({
-                    tab: now.tab ?? shown.tab,
-                    headerRow: now.headerRow !== undefined ? now.headerRow : shown.headerRow,
+                  setTable(viewed ?? shown.tab, {
+                    headerRow: table.headerRow !== undefined ? table.headerRow : shown.headerRow,
                     columns,
-                  }))
+                  })
                 }
               />
             ) : (
@@ -248,7 +313,7 @@ export function NewImport({
         <DialogClose className="button" disabled={writing}>
           {t.cancel}
         </DialogClose>
-        {origin === 'upload' ? (
+        {origin === 'upload' && !added ? (
           <button
             type="button"
             className="button"

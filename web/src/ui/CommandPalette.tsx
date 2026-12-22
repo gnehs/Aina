@@ -71,8 +71,10 @@ export default function CommandPalette() {
     setPanel('drawer', false)
     const [kind = '', a = '', b = ''] = value.split('|')
     if (kind === 'node') navigate({ name: 'node', projectId: a as ProjectId, nodeId: b as NodeId })
-    else if (kind === 'block') workspace.jumpTo(a as ProjectId, b as NodeId, value.split('|')[3] ?? '')
-    else if (kind === 'file') await openFile(a as ProjectId, b)
+    else if (kind === 'block') {
+      const [blockId = '', tableId] = value.split('|').slice(3)
+      workspace.jumpTo(a as ProjectId, b as NodeId, blockId, tableId || undefined)
+    } else if (kind === 'file') await openFile(a as ProjectId, b)
     else if (kind === 'project') navigate({ name: 'project', projectId: a as ProjectId })
     else if (kind === 'new-project') setPanel('newProject', true)
     else if (kind === 'new-node' && project) {
@@ -104,7 +106,9 @@ export default function CommandPalette() {
   })
   const passages = all.flatMap((h) => {
     const blockId = h.match?.key[1]
-    return h.match && typeof blockId === 'string' ? [{ ...h, blockId, snippet: h.match.snippet }] : []
+    return h.match && typeof blockId === 'string'
+      ? [{ ...h, blockId, snippet: h.match.snippet, within: h.match.within }]
+      : []
   })
   const nothing =
     q.length >= MIN_QUERY && search.hits !== null && !all.length && !shownProjects.length && !createItems.length
@@ -184,14 +188,16 @@ export default function CommandPalette() {
                 {passages.map((h) => (
                   <CommandItem
                     key={`${h.nodeId}:${h.blockId}`}
-                    value={`block|${h.projectId}|${h.nodeId}|${h.blockId}`}
+                    value={`block|${h.projectId}|${h.nodeId}|${h.blockId}|${h.within?.id ?? ''}`}
                     label={h.snippet}
                     className="command-item command-passage"
                   >
                     <span className="command-text">
                       <span className="command-snippet">{h.snippet}</span>
                       <span className="command-hint">
-                        {h.title} · {h.projectName}
+                        {[h.title, h.within?.name === h.title ? undefined : h.within?.name, h.projectName]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </span>
                     </span>
                   </CommandItem>

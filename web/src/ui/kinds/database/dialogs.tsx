@@ -19,28 +19,28 @@ import { useId, useState } from 'react'
 import { type Column, nextColor, type OptionColor, optionColors } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
 import type { ColumnOp, Preview } from './session'
-import { type DatabaseChoice, DatabaseSelect } from './Toolbar'
+import { type TableChoice, TableSelect } from './Toolbar'
 import { keepComposing } from './values'
 
 const t = text.database
 
-/** Which database a column turned into a relation points at, or where a relation points instead. */
+/** Which table a column turned into a relation points at, or where a relation points instead. */
 export function RelateDialog({
   column,
-  databases,
+  targets,
   onClose,
   onRelate,
 }: {
   column: Column | null
-  databases: readonly DatabaseChoice[]
+  targets: readonly TableChoice[]
   onClose: () => void
-  onRelate: (column: Column, database: string) => void
+  onRelate: (column: Column, table: string) => void
 }) {
   return (
     <Dialog open={column !== null} onOpenChange={(o) => (o ? undefined : onClose())}>
       <DialogBackdrop className="dialog-backdrop" />
       <DialogContent className="dialog">
-        {column ? <RelateForm key={column.id} column={column} databases={databases} onRelate={onRelate} /> : null}
+        {column ? <RelateForm key={column.id} column={column} targets={targets} onRelate={onRelate} /> : null}
       </DialogContent>
     </Dialog>
   )
@@ -48,24 +48,24 @@ export function RelateDialog({
 
 function RelateForm({
   column,
-  databases,
+  targets,
   onRelate,
 }: Omit<Parameters<typeof RelateDialog>[0], 'column' | 'onClose'> & { column: Column }) {
-  const now = databases.find((d) => d.id === column.target) ?? databases[0]
-  const [database, setDatabase] = useState(now?.id ?? '')
+  const [chosen, setChosen] = useState<string>()
+  const table = chosen ?? (targets.find((c) => c.id === column.target) ?? targets[0])?.id ?? ''
   return (
     <form
       className="form"
       onSubmit={(e) => {
         e.preventDefault()
-        onRelate(column, database)
+        onRelate(column, table)
       }}
     >
       <div>
         <DialogTitle className="dialog-title">{t.links.relateTitle(column.name)}</DialogTitle>
         <DialogDescription className="dialog-description">{t.links.relateHint}</DialogDescription>
       </div>
-      <DatabaseSelect databases={databases} value={database} onChange={setDatabase} />
+      <TableSelect choices={targets} value={table} onChange={setChosen} />
       <div className="dialog-actions">
         <DialogClose className="button">{t.links.cancel}</DialogClose>
         <button type="submit" className="button primary">

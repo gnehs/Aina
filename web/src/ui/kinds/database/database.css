@@ -746,21 +746,32 @@
   text-align: start;
 }
 
-/* Views: the tabs keep to one row and scroll in it. */
+/* Tables: the tabs keep to one row and scroll in it, over everything that is about the one chosen. */
 
-.db-views {
+.db-book {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-block-size: 0;
+  block-size: 100%;
+
+  /* With a single table that may only be looked at there is no row of tabs. */
+  & > .db:first-child {
+    grid-row: 1 / -1;
+  }
+}
+
+.db-tables {
   display: flex;
-  flex: 0 1 auto;
   align-items: center;
   gap: 2px;
-  min-inline-size: 96px;
-  margin-inline-end: 6px;
-  padding-inline-end: 6px;
-  border-inline-end: 1px solid var(--line);
+  min-inline-size: 0;
+  padding-inline: 12px;
+  border-block-end: 1px solid var(--line);
 }
 
 .db-tabs {
   display: flex;
+  flex: 0 1 auto;
   min-inline-size: 0;
   overflow-x: auto;
   overscroll-behavior-x: contain;
@@ -774,10 +785,10 @@
   align-items: center;
   gap: 6px;
   max-inline-size: 200px;
-  min-block-size: 32px;
-  padding: 0 10px;
+  min-block-size: 36px;
+  padding: 0 12px;
   border: 0;
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-s) var(--radius-s) 0 0;
   background: transparent;
   color: var(--ink-muted);
   font-size: 13.5px;
@@ -792,13 +803,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  &[aria-selected="true"] {
+  &[data-current] {
     color: var(--ink);
-    font-weight: 600;
 
-    & svg {
-      color: var(--accent);
-    }
     /* A border, so it still shows where colors are forced. */
     &::after {
       content: "";
@@ -811,6 +818,62 @@
   &:focus-visible {
     outline-offset: -2px;
   }
+  &[data-dragged] {
+    background: var(--hover-main);
+  }
+  /* Where the dragged one goes when it is let go. */
+  &[data-drop]::before {
+    content: "";
+    position: absolute;
+    inset-block: 6px;
+    inset-inline-start: -1px;
+    border-inline-start: 2px solid var(--accent);
+  }
+}
+
+.db-tabs-end {
+  flex: none;
+  align-self: stretch;
+  margin-block: 6px;
+  border-inline-start: 2px solid var(--accent);
+}
+
+.db-tab-name {
+  field-sizing: content;
+  min-inline-size: 72px;
+  max-inline-size: 176px;
+  padding: 2px 4px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+/* The views of a table are one button among its tools, so they are not taken for more tables. */
+
+.db-views {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  margin-inline-end: 6px;
+  padding-inline-end: 6px;
+  border-inline-end: 1px solid var(--line);
+}
+
+.db-view {
+  max-inline-size: min(200px, 100%);
+}
+
+.db-view-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-view-on {
+  display: flex;
+  margin-inline-start: auto;
+  padding-inline-start: 12px;
 }
 
 .db-view-actions {
@@ -1391,7 +1454,7 @@
   .db-event:hover:not([data-carried]) {
     border-color: var(--icon);
   }
-  .db-tab:hover:not([aria-selected="true"]),
+  .db-tab:hover:not([data-current]),
   .db-day-more:hover,
   .db-line-name:hover {
     background: var(--hover-main);
@@ -1517,24 +1580,11 @@ button.db-row-field:not(:disabled) {
 @media (pointer: coarse) {
   .db-row-field,
   .db-tab,
-  .db-views > .icon-button {
+  .db-tables > .icon-button {
     min-block-size: 44px;
   }
-  .db-views > .icon-button {
+  .db-tables > .icon-button {
     min-inline-size: 44px;
-  }
-}
-
-/* The tabs get a row of their own where there is no room beside the tools. */
-@media (max-width: 860px) {
-  .db-toolbar {
-    flex-wrap: wrap;
-  }
-  .db-views {
-    flex: 1 0 100%;
-    margin: 0;
-    padding: 0;
-    border: 0;
   }
 }
 
@@ -2113,6 +2163,15 @@ button.db-goto {
 @media (max-width: 480px) {
   .db-add .db-tool-label {
     display: none;
+  }
+  /* The name of the view is what no icon says. These still have theirs for whoever does not see them. */
+  .db-tool .db-tool-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 

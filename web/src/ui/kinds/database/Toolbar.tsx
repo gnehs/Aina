@@ -320,7 +320,7 @@ function Sorts({
 }
 
 export function Toolbar({
-  tabs,
+  views,
   fields,
   columns,
   config,
@@ -334,7 +334,7 @@ export function Toolbar({
   onUndo,
   status,
 }: {
-  tabs: ReactNode
+  views: ReactNode
   /** Whether hiding columns changes anything in this view. */
   fields: boolean
   columns: readonly Column[]
@@ -351,7 +351,7 @@ export function Toolbar({
 }) {
   return (
     <div className="db-toolbar">
-      {tabs}
+      {views}
       <ToolPopover
         icon={ListFilter}
         label={t.filter.button}
@@ -425,29 +425,52 @@ export function Toolbar({
   )
 }
 
-export type DatabaseChoice = { readonly id: string; readonly title: string }
+export type TableChoice = {
+  readonly id: string
+  readonly name: string
+  readonly nodeId: string
+  readonly database: string
+}
 
-export function DatabaseSelect({
-  databases,
+/** `choices` of one database follow each other; with several databases each has a heading of its own. */
+export function TableSelect({
+  choices,
   value,
   onChange,
 }: {
-  databases: readonly DatabaseChoice[]
+  choices: readonly TableChoice[]
   value: string
   onChange: (id: string) => void
 }) {
   const id = useId()
+  const databases = [...new Map(choices.map((c) => [c.nodeId, c.database]))]
+  const options = (of: readonly TableChoice[]) =>
+    of.map((c) => (
+      <option key={c.id} value={c.id}>
+        {c.name}
+      </option>
+    ))
   return (
     <div className="db-field">
       <label className="field-label" htmlFor={id}>
-        {t.newColumn.database}
+        {t.newColumn.table}
       </label>
       <select id={id} className="input select" value={value} onChange={(e) => onChange(e.currentTarget.value)}>
-        {databases.map((d) => (
-          <option key={d.id} value={d.id}>
-            {d.title}
-          </option>
-        ))}
+        {databases.length > 1
+          ? databases.map(([nodeId, title]) => {
+              const tables = choices.filter((c) => c.nodeId === nodeId)
+              // The only table of a database goes by the database's name, as its links do.
+              return tables.length === 1 ? (
+                <option key={nodeId} value={tables[0]?.id}>
+                  {title}
+                </option>
+              ) : (
+                <optgroup key={nodeId} label={title}>
+                  {options(tables)}
+                </optgroup>
+              )
+            })
+          : options(choices)}
       </select>
     </div>
   )
@@ -455,18 +478,19 @@ export function DatabaseSelect({
 
 /** Name and type of a new column. */
 export function NewColumnForm({
-  databases,
+  targets,
   taken,
   onSubmit,
 }: {
-  /** What a relation can point at; this database itself is the last of them. */
-  databases: readonly DatabaseChoice[]
+  /** What a relation can point at; this table itself is the last of its database. */
+  targets: readonly TableChoice[]
   taken: (name: string) => boolean
-  onSubmit: (column: { name: string; type: Column['type']; database?: string }) => void
+  onSubmit: (column: { name: string; type: Column['type']; table?: string }) => void
 }) {
   const [name, setName] = useState('')
   const [type, setType] = useState<Column['type']>('text')
-  const [database, setDatabase] = useState(databases[0]?.id ?? '')
+  const [chosen, setChosen] = useState<string>()
+  const table = chosen ?? targets[0]?.id ?? ''
   const id = useId()
   const clash = name.trim() !== '' && taken(name.trim())
   return (
@@ -474,7 +498,7 @@ export function NewColumnForm({
       className="db-new-column"
       onSubmit={(e) => {
         e.preventDefault()
-        if (name.trim() && !clash) onSubmit({ name: name.trim(), type, ...(type === 'relation' ? { database } : {}) })
+        if (name.trim() && !clash) onSubmit({ name: name.trim(), type, ...(type === 'relation' ? { table } : {}) })
       }}
     >
       <label className="field-label" htmlFor={`${id}-name`}>
@@ -511,7 +535,7 @@ export function NewColumnForm({
           </label>
         ))}
       </fieldset>
-      {type === 'relation' ? <DatabaseSelect databases={databases} value={database} onChange={setDatabase} /> : null}
+      {type === 'relation' ? <TableSelect choices={targets} value={table} onChange={setChosen} /> : null}
       <button type="submit" className="button primary" disabled={!name.trim() || clash}>
         {t.newColumn.submit}
       </button>
