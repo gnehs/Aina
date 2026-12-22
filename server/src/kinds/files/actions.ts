@@ -8,8 +8,8 @@ import { fail } from '../../core/errors'
 import {
   cleanFolder,
   cleanName,
+  createNamer,
   folderProblem,
-  freeName,
   nameProblem,
   nameRules,
   tagProblem,
@@ -25,6 +25,7 @@ import {
   listFiles as listLibrary,
   liveAt,
   liveFile,
+  liveIn,
   trashedFile,
 } from './library'
 import { type FileRow, filesTable, readTags, versionsTable, writeTags } from './tables'
@@ -306,7 +307,16 @@ export const moveFiles = defineAction({
   role: 'use',
   input: z.object({ ...target, fileIds: FileIdsSchema, folder: FolderSchema }),
   example: { projectId: exampleProject, basis: 0, fileIds: [exampleFile], folder: '合約/2026' },
-  run: (tx, input) => each(tx, input.fileIds, liveFile, (f) => ({ ...f, folder: input.folder })),
+  run(tx, input) {
+    // The table's rule says the same, but asks once per file for every file of that name: with a
+    // thousand files called index.html, a million rows.
+    const holder = new Map(liveIn(tx, input.folder).map((f) => [f.name, f.file_id]))
+    return each(tx, input.fileIds, liveFile, (f) => {
+      if ((holder.get(f.name) ?? f.file_id) !== f.file_id) fail.notAllowed(text.files.rules.nameTaken(f.name))
+      holder.set(f.name, f.file_id)
+      return { ...f, folder: input.folder }
+    })
+  },
 })
 
 /** A folder is the files in it, so renaming or moving one rewrites where they are. */
@@ -379,10 +389,13 @@ export const restoreFiles = defineAction({
   role: 'use',
   input: z.object({ ...target, fileIds: FileIdsSchema }),
   example: { projectId: exampleProject, basis: 0, fileIds: [exampleFile] },
-  run: (tx, input) =>
-    each(tx, input.fileIds, trashedFile, (f) => ({
-      ...f,
-      deleted_at: null,
-      name: freeName(f.name, (name) => liveAt(tx, f.folder, name) !== null),
-    })),
+  run(tx, input) {
+    const namers = new Map<string, (name: string) => string>()
+    const namerFor = (folder: string) => {
+      const known = namers.get(folder) ?? createNamer(liveIn(tx, folder).map((f) => f.name))
+      namers.set(folder, known)
+      return known
+    }
+    return each(tx, input.fileIds, trashedFile, (f) => ({ ...f, deleted_at: null, name: namerFor(f.folder)(f.name) }))
+  },
 })

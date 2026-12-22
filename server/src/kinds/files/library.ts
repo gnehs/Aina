@@ -24,6 +24,9 @@ export function trashedFile(view: ReadView, id: FileId) {
 export const liveAt = (view: ReadView, folder: string, name: string) =>
   view.list(filesTable, { folder, name, deleted_at: null })[0] ?? null
 
+/** The files directly in a folder. For many names at once, this and a Map instead of `liveAt` for each. */
+export const liveIn = (view: ReadView, folder: string) => view.list(filesTable, { folder, deleted_at: null })
+
 export function currentVersion(view: ReadView, file: FileRow): VersionRow {
   const v = versionOf(view, file.file_id, file.version)
   if (!v) throw new Error(`file ${file.file_id}: version ${file.version} has no row`)

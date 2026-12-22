@@ -40,12 +40,17 @@ export function tagProblem(tag: string): string | null {
   return [...tag].length > nameRules.tagChars ? text.files.issues.tagLong : null
 }
 
+/** 'a.txt' → 'a' and '.txt'. What follows the last dot is only an extension when it is short. */
+function splitName(name: string): [stem: string, ext: string] {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 && bytes(name.slice(dot)) <= 32 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
+}
+
 /** Shortens to `max` bytes without cutting a character, keeping the extension. */
 function fit(name: string, max: number): string {
   if (bytes(name) <= max) return name
-  const dot = name.lastIndexOf('.')
-  const ext = dot > 0 && bytes(name.slice(dot)) <= 32 ? name.slice(dot) : ''
-  const chars = [...name.slice(0, ext ? dot : name.length)]
+  const [stem, ext] = splitName(name)
+  const chars = [...stem]
   while (chars.length && bytes(chars.join('')) + bytes(ext) > max) chars.pop()
   return `${chars.join('').trimEnd()}${ext}`
 }
@@ -68,14 +73,29 @@ export function cleanFolder(raw: string): string {
     .join('/')
 }
 
-/** 'a.txt' → 'a (2).txt', the first number `taken` does not know. */
-export function freeName(name: string, taken: (name: string) => boolean): string {
-  if (!taken(name)) return name
-  const dot = name.lastIndexOf('.')
-  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '']
-  for (let n = 2; ; n++) {
-    const suffix = ` (${n})${ext}`
-    const next = `${fit(stem, nameRules.nameBytes - bytes(suffix))}${suffix}`
-    if (!taken(next)) return next
+/** Kept free at the end of a long name for its number, so names cut to the same length share one series. */
+const numberBytes = ' (999999)'.length
+
+/**
+ * Names for many files going to one place, where `taken` are the names already there: each keeps its own,
+ * or 'a.txt' becomes 'a (2).txt'. It remembers what it gave and how far each series got, so a thousand
+ * equal names take a thousand steps, not a million.
+ */
+export function createNamer(taken: Iterable<string>): (name: string) => string {
+  const used = new Set(taken)
+  const reached = new Map<string, number>()
+  return (name) => {
+    let free = name
+    if (used.has(name)) {
+      const [stem, ext] = splitName(name)
+      const start = fit(stem, nameRules.nameBytes - bytes(ext) - numberBytes)
+      const series = `${start}/${ext}`
+      let n = reached.get(series) ?? 1
+      do free = `${start} (${++n})${ext}`
+      while (used.has(free))
+      reached.set(series, n)
+    }
+    used.add(free)
+    return free
   }
 }
