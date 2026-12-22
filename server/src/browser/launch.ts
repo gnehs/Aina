@@ -125,7 +125,7 @@ export const chromiumFlags = (opts: LaunchOptions): string[] => [
   '--disable-blink-features=AutomationControlled',
   `--window-size=${viewport.width},${viewport.height + windowBar}`,
   // Two dots to a pixel, or pictures of a page never have more than one. chrome.ts asks for fewer when it can.
-  '--screen-info={2560x1440 devicePixelRatio=2}',
+  '--screen-info={5120x2880 devicePixelRatio=2}',
   // Every connection goes to the proxy, loopback included, and no name can be resolved around it.
   `--proxy-server=http://127.0.0.1:${opts.proxyPort}`,
   '--proxy-bypass-list=<-loopback>',
@@ -155,6 +155,7 @@ export const chromiumFlags = (opts: LaunchOptions): string[] => [
   '--disable-renderer-backgrounding',
   '--force-color-profile=srgb',
   '--lang=zh-TW',
+  '--accept-lang=zh-TW,zh,en-US,en',
   `--disable-features=${offFeatures.join(',')}`,
   ...opts.graphics,
 ]
@@ -195,7 +196,13 @@ export function launchChromium(exe: string, opts: LaunchOptions): ChildProcess {
   const prefs = join(opts.dir, 'Default', 'Preferences')
   if (!existsSync(prefs)) writeFileSync(prefs, JSON.stringify(preferences), { mode: 0o600 })
   // No environment beyond what Chromium needs: nothing of aina's settings or secrets.
-  const env: Record<string, string> = { LANG: 'zh_TW.UTF-8', TZ: process.env.TZ ?? 'Asia/Taipei' }
+  const env: Record<string, string> = {
+    // A locale the container does not have counts as none, and a file with a Chinese name can then not be
+    // handed to a page. C.UTF-8 is always there; the language comes from LANGUAGE.
+    LC_ALL: 'C.UTF-8',
+    LANGUAGE: 'zh_TW',
+    TZ: process.env.TZ ?? 'Asia/Taipei',
+  }
   for (const name of ['PATH', 'HOME', 'TMPDIR', 'XDG_RUNTIME_DIR', 'FONTCONFIG_PATH', 'LIBVA_DRIVER_NAME']) {
     const value = process.env[name]
     if (value) env[name] = value

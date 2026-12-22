@@ -30,7 +30,8 @@ RUN bun install --frozen-lockfile --production --filter @aina/server --filter @a
 # graphics drivers are packaged for it. The Aina image below stays small and has no Chromium.
 FROM oven/bun:${BUN_VERSION}-slim AS browser
 RUN apt-get update \
-	&& apt-get install -y --no-install-recommends ca-certificates chromium fonts-noto-cjk fonts-noto-color-emoji \
+	&& apt-get install -y --no-install-recommends ca-certificates chromium chromium-l10n fonts-noto-cjk fonts-noto-color-emoji \
+	&& find /usr/lib/chromium/locales -type f ! -name 'zh-TW*' ! -name 'en-US*' -delete \
 	&& rm -rf /var/lib/apt/lists/*
 # A second lock on what the program already refuses.
 COPY deploy/chromium-policy.json /etc/chromium/policies/managed/aina.json
