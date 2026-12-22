@@ -564,6 +564,20 @@ describe('who may', () => {
     h.w.close()
   })
 
+  test('renamed since: it says both names, and goes back under the one it has now, from the trash as well', async () => {
+    const h = await setup()
+    const draft = await h.create('doc', '草稿')
+    const p = await h.point()
+    await h.act('tree.rename_node', { nodeId: draft, title: '定稿' })
+    const names = { ok: true, value: { title: '草稿', titleNow: '定稿' } }
+    expect(await h.lookAt(p, draft)).toMatchObject(names)
+    expect(await h.restore(p, draft)).toMatchObject({ ok: true, value: { placed: 'kept', title: '定稿' } })
+    await h.act('tree.delete_node', { nodeId: draft })
+    expect(await h.lookAt(p, draft)).toMatchObject({ ...names, value: { ...names.value, here: false } })
+    expect(await h.restore(p, draft)).toMatchObject({ ok: true, value: { placed: 'back', title: '定稿' } })
+    h.w.close()
+  })
+
   test('an archived project can be looked at, not put back', async () => {
     const h = await setup()
     const plan = await h.create('doc', '行程')

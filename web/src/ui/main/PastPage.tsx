@@ -2,10 +2,10 @@ import { ArrowLeft, RotateCcw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
-import { isNodeKind, isReadOnly, type Project, type RestorePointId } from '../../domain'
+import { isNodeKind, isReadOnly, type NodeId, type Project, type ProjectId, type RestorePointId } from '../../domain'
 import { failureOf, notify, reportFailure } from '../../state/feedback'
 import { type NodeRoute, navigate } from '../../state/router'
-import { workspace } from '../../state/workspace'
+import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime } from '../format'
 import { fillsMain, kindViews } from '../kinds/registry'
@@ -16,6 +16,13 @@ type Past = Output<'timemachine.node_at'>
 type Load =
   { status: 'loading' } | { status: 'failed'; message: string; again: boolean } | { status: 'ready'; past: Past }
 
+/** What the node is called now: null when it is deleted, undefined while the tree is not read. */
+const useNameNow = (projectId: ProjectId, nodeId: NodeId): string | null | undefined =>
+  useWorkspace((s) => {
+    const tree = s.trees[projectId]
+    return tree?.status === 'ready' ? (tree.nodes.find((n) => n.id === nodeId)?.title ?? null) : undefined
+  })
+
 /**
  * One node as a restore point has it, in its own view and read-only, with the way to put it back. `now` is
  * where the same thing is outside the restore point.
@@ -24,6 +31,9 @@ export function PastPage({ project, now, at }: { project: Project; now: NodeRout
   const { nodeId } = now
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
+  const nameNow = useNameNow(project.id, nodeId)
+
+  useEffect(() => void workspace.refreshTree(project.id), [project.id])
 
   useEffect(() => {
     let live = true
@@ -57,12 +67,15 @@ export function PastPage({ project, now, at }: { project: Project; now: NodeRout
               {t.retry}
             </button>
           ) : null}
-          <BackToNow now={now} here={true} />
+          <BackToNow now={now} here={nameNow !== null} />
         </div>
       </div>
     )
   }
   const { past } = load
+  // Followed while the page is open: it can be renamed or deleted meanwhile, in the sidebar for one.
+  const here = nameNow === undefined ? past.here : nameNow !== null
+  const title = nameNow ?? past.titleNow
   const fills = fillsMain(past.kind)
   const view = isNodeKind(past.kind) ? kindViews[past.kind] : null
   return (
@@ -72,11 +85,13 @@ export function PastPage({ project, now, at }: { project: Project; now: NodeRout
         now={now}
         at={at}
         past={past}
+        title={title}
+        here={here}
         onLookedAgain={(basis) => setLoad({ status: 'ready', past: { ...past, basis } })}
       />
       <article className={fills ? 'page-fill' : 'page'} aria-labelledby="page-title">
         <h1 id="page-title" className={fills ? 'visually-hidden' : 'page-title'}>
-          {past.title}
+          {title}
         </h1>
         {view ? <OnDemand key={past.kind} of={view} fallback={<p className="muted late">{t.loading}</p>} /> : null}
       </article>
@@ -85,12 +100,13 @@ export function PastPage({ project, now, at }: { project: Project; now: NodeRout
 }
 
 function BackToNow({ now, here }: { now: NodeRoute; here: boolean }) {
+  const onClick = () => {
+    navigate(here ? now : { name: 'project', projectId: now.projectId })
+    // Someone may have deleted it meanwhile: with the tree read again, the page moves on to what it was under.
+    if (here) void workspace.refreshTree(now.projectId)
+  }
   return (
-    <button
-      type="button"
-      className="button ghost"
-      onClick={() => navigate(here ? now : { name: 'project', projectId: now.projectId })}
-    >
+    <button type="button" className="button ghost" onClick={onClick}>
       <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
       {here ? t.back : t.backToProject}
     </button>
@@ -102,12 +118,16 @@ function PastBar({
   now,
   at,
   past,
+  title,
+  here,
   onLookedAgain,
 }: {
   project: Project
   now: NodeRoute
   at: RestorePointId
   past: Past
+  title: string
+  here: boolean
   onLookedAgain: (basis: Past['basis']) => void
 }) {
   const { nodeId } = now
@@ -154,12 +174,19 @@ function PastBar({
           {t.contentOf(when)}
         </time>
         <span className="past-note">
-          {past.point.name ? `${past.point.name} · ` : null}
-          {past.here ? t.readOnly : t.goneNow(past.title)}
+          {[
+            past.point.name,
+            here ? null : t.goneNow(title),
+            // Putting it back leaves the name as it is now, so that is the one shown.
+            past.title === title ? null : t.namedThen(past.title),
+            t.readOnly,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         </span>
       </p>
       <div className="past-actions">
-        <BackToNow now={now} here={past.here} />
+        <BackToNow now={now} here={here} />
         {isReadOnly(project) ? null : (
           <button type="button" className="button primary" disabled={busy} onClick={() => void restore()}>
             <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />

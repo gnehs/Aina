@@ -84,6 +84,8 @@ export const nodeAtRestorePoint = defineAction({
         title,
         icon,
         here: now.findNode(input.nodeId) !== null,
+        /** The name it has after being put back, which is the one it has now, in the trash as well. */
+        titleNow: now.storedNode(input.nodeId)?.title ?? title,
       }
     }),
 })
