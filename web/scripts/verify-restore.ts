@@ -120,6 +120,8 @@ try {
       nodeId: ids.places,
       rows: [{ cells: { 名稱: '清水寺' } }, { cells: { 名稱: '嵐山' } }],
     })
+    await act('database.change_tables', { nodeId: ids.places, ops: [{ op: 'add', name: '餐廳' }] })
+    await act('database.write_rows', { nodeId: ids.places, table: '餐廳', rows: [{ cells: { 名稱: '湯豆腐' } }] })
     await call(page, 'timemachine.create_restore_point', { projectId, name: '出發前' })
   })
 
@@ -134,8 +136,9 @@ try {
     await act('sheet.edit_range', { nodeId: ids.budget, tab: '工作表1', range: 'B2', values: [[99999]] })
     await act('database.change_schema', {
       nodeId: ids.places,
-      ops: [{ op: 'rename', column: '名稱', name: '改掉的欄位' }],
+      ...{ table: '資料表 1', ops: [{ op: 'rename', column: '名稱', name: '改掉的欄位' }] },
     })
+    await act('database.change_tables', { nodeId: ids.places, ops: [{ op: 'delete', table: '餐廳' }] })
     await goTo(bob, ids.plan)
     await bob.locator('.doc-editor').getByText('全部改成去大阪。').waitFor()
   })
@@ -245,16 +248,24 @@ try {
     await dismissToasts(page)
   })
 
-  await step(page, '資料庫顯示當時的欄位和列，還原後欄位名稱回來', async () => {
+  await step(page, '資料庫顯示當時的每張資料表、欄位和列，還原後刪掉的表和欄位名稱回來', async () => {
     await goTo(page, ids.places)
     await page.getByRole('columnheader', { name: /改掉的欄位/ }).waitFor()
     await lookAt(page, '出發前')
     await page.getByRole('columnheader', { name: /名稱/ }).waitFor()
     await page.getByText('清水寺').first().waitFor()
     assert((await page.getByRole('button', { name: /新增一列|新增列/ }).count()) === 0, 'no way to add a row')
+    await page.getByRole('tab', { name: '餐廳' }).click()
+    await page.getByText('湯豆腐').first().waitFor()
+    assert(await bar(page).isVisible(), 'still the restore point after going to another table')
+    await page.reload()
+    await page.getByText('湯豆腐').first().waitFor()
     await shot(page, 'database')
     await restore(page).click()
     await toast(page, /^已把「景點」還原成/).waitFor()
+    // The table that was on screen stays there, though it was deleted a moment ago.
+    await page.getByText('湯豆腐').first().waitFor()
+    await page.getByRole('tab', { name: '資料表 1' }).click()
     await page.getByRole('columnheader', { name: /名稱/ }).waitFor()
     await dismissToasts(page)
   })
