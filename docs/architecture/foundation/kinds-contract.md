@@ -37,6 +37,7 @@ kinds/<name>/
 - 讀取只能用 `view.get`、`view.list`、`view.node`。拿不到 raw SQL。需要的查詢形狀不夠時，在 `rationale.md` 記一筆再擴充 `ReadView`，不要繞過。
 - 受追蹤的表的欄位只能是 `string`、`number`、`null`。布林存 0 和 1，JSON 存成字串。每張表一定有 `_rev INTEGER NOT NULL`，主鍵和 `defineTable` 的 `key` 一致。`tables.test.ts` 會比對宣告和 migration 建出來的欄位。
 - `node(row)` 回傳這一列屬於哪個節點，可見範圍和撤銷都靠它。屬於整個專案、不在樹上的列（檔案庫）回傳 `null`。
+- 列的內容會寫著別的節點、別的列或檔案的編號時，在 `defineTable` 寫 `shown`，拿掉讀者看不到的。衝突和修改紀錄會回整列（`usage.md` 的「表的規則」、rationale 248）。
 - 用位置或文字定位時，定位函式要呼叫 `tx.depend(table, key)` 登記依賴。每種有位置定位的 kind 必須附一個「結構改變後用舊位置寫入被退回」的測試。
 - 不能 import 別的 kind。
 - 介面文字放 `server/src/core/text.ts`。
@@ -121,14 +122,15 @@ CREATE TABLE _aina_doc_blocks (
 
 型態有 `text`、`number`、`date`、`bool`、`select`、`multi`、`url`、`relation`、`file`。每種型態的合法值、讀法、文字、比較方式和可用的篩選條件都在 `model.ts` 的 `typeSpecs`，加型態就是在 `columnTypes` 和 `typeSpecs` 各加一項，漏掉會編譯不過。`relation` 和 `file` 存編號的陣列，編號代表什麼由 `links.ts` 依讀的人查出來；反向關聯也在那裡算，不存，欄位帶 `inverseOf`，不能寫。`model.ts` 不 import 任何東西，網頁直接用同一份。
 
-表的 `rules`：值符合欄位型態、選項存在、`cells` 沒有不存在的欄位、欄位名稱不重複、改欄位後不留下放不進去的值。撤銷和倒回也要過。
+表的 `rules`：值符合欄位型態、選項存在、`cells` 沒有不存在的欄位、欄位名稱不重複、改欄位後不留下放不進去的值、至少留一個檢視。撤銷和倒回也要過。
 
 | 動作 | MCP 工具 | 角色 | 說明 |
 |---|---|---|---|
-| `database.query` | `query_table` | view | 依欄位名稱篩選、排序、分頁（一次最多 500 列），小計算符合條件的全部列。回傳欄位定義、`rowId`、值和 `basis`。`rowIds` 直接讀搜尋找到的列 |
+| `database.query` | `query_table` | view | 依欄位名稱篩選、排序、分頁（一次最多 500 列），小計算符合條件的全部列。回傳欄位定義、`rowId`、值和 `basis`。反向關聯一格最多 20 個名稱，多的給 `totals`。`rowIds` 直接讀搜尋找到的列 |
 | `database.tables` | `list_tables` | view | 專案裡每個資料庫的表名、欄位、選項和列數，給 `query_sql` 用 |
 | `database.sql` | `query_sql` | view | 一句唯讀的 SQL，範圍是專案裡看得到的全部資料庫，可以 JOIN。在子程序的記憶體複本上執行（rationale 172–177） |
-| `database.write_rows` | `write_rows` | use | `{ rows: [{ rowId?, after?, cells }], deletes, addOptions }`，整批一起成功或退回，牽涉的文字一次最多 500 萬字。用到的欄位都 `tx.depend` |
+| `database.write_rows` | `write_rows` | use | `{ rows: [{ rowId?, after?, cells }], deletes, addOptions }`，整批一起成功或退回，牽涉的文字一次最多 500 萬字。用到的欄位都 `tx.depend`。呼叫者看不到的關聯和檔案編號會留在格子裡 |
+| `database.save_rows` | 不給 MCP，只有人能用 | use | 網頁自動儲存用：關聯和檔案的編號照原樣寫入（rationale 250） |
 | `database.change_schema` | `change_schema` | use | 新增、改名、改型態、加選項、換整份選項、搬動、刪除欄位，可以一次做好幾件。會清掉值的操作沒帶 `discard: true` 就退回並說明影響幾格；帶了就先建還原點。`dry_run` 只回傳影響 |
 | `database.change_view` | 不給 MCP | use | 新增、改名、搬動、刪除檢視。最後一個不能刪 |
 | `database.linkable` | 不給 MCP | view | 關聯可以選的列：用打的字搜尋，或一次查最多 5,000 個名稱 |
@@ -191,7 +193,7 @@ CREATE TABLE _aina_doc_blocks (
 | `apps.get` | `get_app` | view | repo、資料夾、寫法、最近一次建置、版本、上線版、執行時的錯誤。呼叫者有開發權限時，順便放進範本、補建漏掉的版本 |
 | `apps.request_publish` | `request_app_publish` | develop | 在最新一版留下說明，請人上線 |
 | `apps.publish` | 沒有，只有人能用 | owner | 上線、換回舊版（`buildId`），或下線（`null`） |
-| `apps.versions` | 沒有，網頁用 | view | 節點最後改變的版本 |
+| `apps.versions` | 沒有，網頁用 | view | 節點最後改變的版本。`ifThere` 裡看不到或已刪除的是 `null`，不影響其他節點 |
 
 建置和執行錯誤在 `log.db` 的 `app_builds`、`app_errors`，倒回時不變。
 
