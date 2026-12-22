@@ -40,6 +40,7 @@ import type { NodeId, ProjectId } from '../../../domain'
 import { notify, reportFailure } from '../../../state/feedback'
 import { workspace } from '../../../state/workspace'
 import { text } from '../../../text'
+import { pasteOverride } from './paste'
 import { type Failure, SheetSync } from './sync'
 import { addLosses, earlierEditsSent, holdPage, type Place, placeOf, signedInAt } from './unsaved'
 
@@ -107,6 +108,12 @@ function boot(container: HTMLElement, mobile: boolean): Univer {
       Array.isArray(p) ? ([swap.get(p[0]) ?? p[0], p[1]] as IPresetPlugin) : (swap.get(p) ?? p),
     )
   }
+  // The preset does not pass replacements on, and those given to createUniver only reach Univer's core.
+  core.plugins = core.plugins.map((p) =>
+    Array.isArray(p) && (p[0] === UniverSheetsUIPlugin || p[0] === UniverSheetsMobileUIPlugin)
+      ? ([p[0], { ...p[1], override: pasteOverride }] as IPresetPlugin)
+      : p,
+  )
   return createUniver({
     locale: LocaleType.ZH_TW,
     locales: { [LocaleType.ZH_TW]: mergeLocales(coreZhTW, dvZhTW, noteZhTW) },

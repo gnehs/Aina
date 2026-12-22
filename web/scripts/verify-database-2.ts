@@ -116,9 +116,7 @@ async function open(
   page.setDefaultTimeout(8000)
   page.on('console', (m) => {
     if (m.type() !== 'error' && m.type() !== 'warning') return
-    // The sheet's editor reads styled HTML that is pasted in by putting it in the page: the policy drops the styles.
-    const pasted = /style-src/.test(m.text()) && /\/assets\/sheet-/.test(m.text() + m.location().url)
-    if (EXPECTED.test(m.text()) || pasted) expectedHttp++
+    if (EXPECTED.test(m.text())) expectedHttp++
     else consoleErrors.push(`${m.type()}: ${m.text()}`)
   })
   page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
