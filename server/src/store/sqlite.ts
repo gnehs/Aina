@@ -112,3 +112,41 @@ export function openDb(
   }
   return self
 }
+
+/** A database of its own in memory, for queries somebody else wrote (sql/child.ts). It has no file. */
+export interface MemoryDb {
+  exec(sql: string): void
+  insert(sql: string, rows: readonly (readonly Param[])[]): void
+  /** From here on every write is refused. */
+  readOnly(): void
+  /** Every row as an array, since two columns may have one name. Only the first statement runs. */
+  select(sql: string): { columns: string[]; rows: Param[][] }
+  close(): void
+}
+
+export function openMemory(): MemoryDb {
+  const db = new Database(':memory:')
+  db.run('PRAGMA temp_store = MEMORY')
+  db.run('PRAGMA trusted_schema = OFF')
+  return {
+    exec: (sql) => void db.run(sql),
+    insert(sql, rows) {
+      const one = db.prepare(sql)
+      db.transaction(() => {
+        for (const row of rows) one.run(...(row as Param[]))
+      })()
+      one.finalize()
+    },
+    readOnly: () => void db.run('PRAGMA query_only = ON'),
+    select(sql) {
+      const query = db.prepare(sql)
+      try {
+        const rows = query.values() as Param[][]
+        return { columns: query.columnNames, rows }
+      } finally {
+        query.finalize()
+      }
+    },
+    close: () => db.close(),
+  }
+}

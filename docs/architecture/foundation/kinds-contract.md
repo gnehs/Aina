@@ -126,6 +126,8 @@ CREATE TABLE _aina_doc_blocks (
 | 動作 | MCP 工具 | 角色 | 說明 |
 |---|---|---|---|
 | `database.query` | `query_table` | view | 依欄位名稱篩選、排序、分頁（一次最多 500 列），小計算符合條件的全部列。回傳欄位定義、`rowId`、值和 `basis`。`rowIds` 直接讀搜尋找到的列 |
+| `database.tables` | `list_tables` | view | 專案裡每個資料庫的表名、欄位、選項和列數，給 `query_sql` 用 |
+| `database.sql` | `query_sql` | view | 一句唯讀的 SQL，範圍是專案裡看得到的全部資料庫，可以 JOIN。在子程序的記憶體複本上執行（rationale 172–177） |
 | `database.write_rows` | `write_rows` | use | `{ rows: [{ rowId?, after?, cells }], deletes, addOptions }`，整批一起成功或退回，牽涉的文字一次最多 500 萬字。用到的欄位都 `tx.depend` |
 | `database.change_schema` | `change_schema` | use | 新增、改名、改型態、加選項、換整份選項、搬動、刪除欄位，可以一次做好幾件。會清掉值的操作沒帶 `discard: true` 就退回並說明影響幾格；帶了就先建還原點。`dry_run` 只回傳影響 |
 | `database.set_view` | 不給 MCP | use | 檢視設定，只送改變的部分；欄寬和小計一欄一欄合併。指到不存在的欄位會被退回 |
