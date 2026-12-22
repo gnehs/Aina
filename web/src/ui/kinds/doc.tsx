@@ -34,6 +34,7 @@ function usePolling(session: DocSession) {
     }
     const timer = setInterval(tick, POLL_MS)
     const online = () => session.online()
+    online()
     document.addEventListener('visibilitychange', tick)
     window.addEventListener('focus', tick)
     window.addEventListener('online', online)

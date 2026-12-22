@@ -49,7 +49,14 @@ test('an invite opens a form, makes an account with its notes, and works once', 
   expect(created.status).toBe(303)
   expect(await (await b.action('account.me')).json()).toEqual({
     ok: true,
-    value: { username: 'bob', displayName: '阿寶', isAdmin: false, timezone: 'Asia/Taipei', notice: null },
+    value: {
+      id: expect.any(String),
+      username: 'bob',
+      displayName: '阿寶',
+      isAdmin: false,
+      timezone: 'Asia/Taipei',
+      notice: null,
+    },
   })
   const projects = (await (await b.action('projects.list')).json()) as { value: { projects: { flavor: string }[] } }
   expect(projects.value.projects.map((p) => p.flavor)).toEqual(['notes'])
@@ -71,7 +78,9 @@ test('an invite can name the account and make an admin; the name typed on the fo
   const html = await (await b.open(path)).text()
   expect(html).toContain('value="dora" readonly')
   expect((await accept(b, path, { username: 'someone-else' })).status).toBe(303)
-  expect(await (await b.action('account.me')).json()).toMatchObject({ value: { username: 'dora', isAdmin: true } })
+  expect(await (await b.action('account.me')).json()).toMatchObject({
+    value: { id: expect.any(String), username: 'dora', isAdmin: true },
+  })
   w.close()
 })
 
@@ -135,7 +144,9 @@ test('an invite can be accepted with a passkey instead of a password', async () 
   const login = browser(w)
   const req = (await (await login.postJson('/auth/passkey/options', {})).json()) as { options: Options }
   expect((await login.postJson('/auth/passkey', await key.get(req.options))).status).toBe(200)
-  expect(await (await login.action('account.me')).json()).toMatchObject({ value: { username: 'bob' } })
+  expect(await (await login.action('account.me')).json()).toMatchObject({
+    value: { id: expect.any(String), username: 'bob' },
+  })
   w.close()
 })
 

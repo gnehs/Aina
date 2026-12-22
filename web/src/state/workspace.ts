@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { api, onSignedOut } from '../api/client'
+import { actAs, api, onSignedOut } from '../api/client'
 import type { ChangeReceipt, Input } from '../api/contract'
 import {
   childrenOf,
@@ -248,9 +248,10 @@ export const workspace = {
   async boot() {
     set({ status: 'booting' })
     try {
-      const me = await api.call('account.me', {})
+      const me = await api.whoAmI()
       if (person !== null && person !== me.username) return startOver()
       person = me.username
+      actAs(me.id)
       const { projects } = await api.call('projects.list', {})
       set({ status: 'ready', expired: false, me, projects })
       for (const key of state.expanded) {

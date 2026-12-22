@@ -30,10 +30,29 @@ test('a login link gives a cookie that calls actions; without it the caller is n
   expect(me.status).toBe(200)
   expect(await me.json()).toEqual({
     ok: true,
-    value: { username: 'ann', displayName: '小安', isAdmin: false, timezone: 'UTC', notice: null },
+    value: { id: ann.id, username: 'ann', displayName: '小安', isAdmin: false, timezone: 'UTC', notice: null },
   })
   const anonymous = await b.action('account.me', {}, { origin: site, cookie: '' })
   expect(anonymous.status).toBe(401)
+  w.close()
+})
+
+test('a page of one person does nothing in the name of another who logged in since, and keeps their login', async () => {
+  const w = createWorld()
+  const ann = w.user('小安')
+  const bob = w.user('小明')
+  const { id: p } = await w.ok<{ id: string }>(bob.session, 'projects.create', { name: '小明的專案' })
+  const b = browser(w)
+  await b.redeem(linkFor(w, bob.id))
+  const as = (id: string) => ({ origin: site, 'x-aina-user': id })
+  const rename = { projectId: p, name: '小安的分頁改的' }
+
+  const refused = await b.action('projects.rename', rename, as(ann.id))
+  expect([refused.status, await refused.json()]).toMatchObject([401, { error: { code: 'unauthenticated' } }])
+  expect(refused.headers.get('set-cookie')).toBeNull()
+
+  expect((await b.action('projects.rename', { ...rename, name: '小明改的' }, as(bob.id))).status).toBe(200)
+  expect(await (await b.action('projects.list')).text()).toContain('小明改的')
   w.close()
 })
 
@@ -172,7 +191,14 @@ test('a fresh folder makes a setup link; it creates one admin and no second one'
   b.cookie = `aina_login=${ok.headers.get('set-cookie')?.match(/aina_login=([^;]*)/)?.[1]}`
   expect(await (await b.action('account.me')).json()).toEqual({
     ok: true,
-    value: { username: 'ann', displayName: '小安', isAdmin: true, timezone: 'Asia/Taipei', notice: null },
+    value: {
+      id: expect.any(String),
+      username: 'ann',
+      displayName: '小安',
+      isAdmin: true,
+      timezone: 'Asia/Taipei',
+      notice: null,
+    },
   })
   const notes = (await (await b.action('projects.list')).json()) as { value: { projects: { flavor: string }[] } }
   expect(notes.value.projects.map((p) => p.flavor)).toEqual(['notes'])
