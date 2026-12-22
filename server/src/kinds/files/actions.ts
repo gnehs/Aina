@@ -1,0 +1,386 @@
+/**
+ * The project's file library. These actions arrange the list; the bytes themselves travel over the
+ * HTTP routes in adapters/files.ts and are kept by actions/files.ts. A file enters the list only
+ * through finish_upload, whose `prepare` has the complete content in place before the row is written.
+ */
+import { defineAction, type WriteTx } from '../../actions/define'
+import { fail } from '../../core/errors'
+import {
+  cleanFolder,
+  cleanName,
+  folderProblem,
+  freeName,
+  nameProblem,
+  nameRules,
+  tagProblem,
+} from '../../core/filename'
+import { type FileId, idPrefix, newId } from '../../core/ids'
+import { BasisSchema, FileIdSchema, ProjectIdSchema, UploadIdSchema, z } from '../../core/schema'
+import { text } from '../../core/text'
+import {
+  currentVersion,
+  describeFile,
+  describeVersion,
+  inFolder,
+  listFiles as listLibrary,
+  liveAt,
+  liveFile,
+  trashedFile,
+} from './library'
+import { type FileRow, filesTable, readTags, versionsTable, writeTags } from './tables'
+
+const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
+const exampleFile = `${idPrefix.file}01JEXAMPLE0000000000000000`
+
+const checked = (problem: (s: string) => string | null, clean: (s: string) => string) =>
+  z
+    .string()
+    .max(4000)
+    .transform((raw, ctx) => {
+      const value = clean(raw.normalize('NFC'))
+      const message = problem(value)
+      if (message === null) return value
+      ctx.addIssue({ code: 'custom', message })
+      return z.NEVER
+    })
+const NameSchema = checked(nameProblem, (s) => s.trim())
+/** 「/報告/2026/」 and 「報告/2026」 are the same folder. */
+const FolderSchema = checked(folderProblem, (s) => s.replace(/^\/+|\/+$/g, ''))
+const TagSchema = checked(tagProblem, (s) => s.trim())
+const FileIdsSchema = z.array(FileIdSchema).min(1).max(5000)
+const project = { projectId: ProjectIdSchema }
+const target = { ...project, basis: BasisSchema }
+
+const quoted = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`
+
+export const listFiles = defineAction({
+  name: 'files.list',
+  summary: text.files.actions.list,
+  mcp: { tool: 'list_files' },
+  scope: 'project',
+  effect: 'platform',
+  mode: 'read',
+  role: 'view',
+  mutates: false,
+  input: z.object({
+    ...project,
+    folder: FolderSchema.optional(),
+    query: z.string().max(200).optional(),
+    deleted: z.boolean().optional(),
+    limit: z.number().int().min(1).max(20_000).optional(),
+    offset: z.number().int().min(0).optional(),
+    since: BasisSchema.optional(),
+  }),
+  example: { projectId: exampleProject, folder: '合約', query: '租約' },
+  run({ view, handle, services }, input) {
+    const basis = view.basis()
+    if (input.since === basis) return { basis, unchanged: true as const }
+    const all = listLibrary(view, {
+      deleted: input.deleted ?? false,
+      folder: input.folder ?? '',
+      query: input.query ?? '',
+    })
+    const from = input.offset ?? 0
+    return {
+      basis,
+      unchanged: false as const,
+      total: all.length,
+      files: all.slice(from, from + (input.limit ?? 200)),
+      usage: services.files.limits(handle),
+    }
+  },
+})
+
+export const getFile = defineAction({
+  name: 'files.get',
+  summary: text.files.actions.get,
+  mcp: { tool: 'get_file' },
+  scope: 'project',
+  effect: 'read',
+  role: 'view',
+  input: z.object({ ...project, fileId: FileIdSchema }),
+  example: { projectId: exampleProject, fileId: exampleFile },
+  run(view, input) {
+    const file = liveFile(view, input.fileId)
+    const versions = view.list(versionsTable, { file_id: file.file_id }).map(describeVersion).reverse()
+    return { basis: view.basis(), file: describeFile(file, currentVersion(view, file)), versions }
+  },
+})
+
+export const downloadUrl = defineAction({
+  name: 'files.download_url',
+  summary: text.files.actions.downloadUrl,
+  mcp: { tool: 'get_download_url' },
+  scope: 'project',
+  effect: 'platform',
+  mode: 'read',
+  role: 'view',
+  mutates: false,
+  input: z.object({ ...project, fileId: FileIdSchema, version: z.number().int().positive().optional() }),
+  example: { projectId: exampleProject, fileId: exampleFile },
+  run({ handle, services }, input) {
+    const { url, expiresAt, fileId, version, name, size, mime, sha256 } = services.files.createDownloadUrl(
+      handle,
+      input.fileId,
+      input.version ?? null,
+    )
+    const curl = `curl --fail-with-body -sS -o ${quoted(name)} ${quoted(url)}`
+    return { url, expiresAt, fileId, version, name, size, mime, sha256, curl }
+  },
+})
+
+export const uploadUrl = defineAction({
+  name: 'files.upload_url',
+  summary: text.files.actions.uploadUrl,
+  mcp: { tool: 'create_upload_url' },
+  scope: 'project',
+  effect: 'platform',
+  mode: 'write',
+  role: 'use',
+  mutates: true,
+  input: z.object({
+    ...project,
+    folder: FolderSchema.optional(),
+    name: NameSchema,
+    maxBytes: z.number().int().positive().optional(),
+    sha256: z
+      .string()
+      .regex(/^[0-9a-fA-F]{64}$/, { message: text.files.issues.sha256 })
+      .toLowerCase()
+      .optional(),
+  }),
+  example: { projectId: exampleProject, folder: '報告/2026', name: '七月.pdf', maxBytes: 5_000_000 },
+  run({ view, handle, meta, services }, input) {
+    const folder = input.folder ?? ''
+    const existing = liveAt(view, folder, input.name)
+    const replaces = existing && { fileId: FileIdSchema.parse(existing.file_id), version: existing.version }
+    const made = services.files.createUploadUrl(handle, meta, {
+      folder,
+      name: input.name,
+      maxBytes: input.maxBytes ?? null,
+      sha256: input.sha256 ?? null,
+      replaces,
+    })
+    const curl = `curl --fail-with-body -sS -T ${quoted(text.files.curlSource)} ${quoted(made.url)}`
+    return { ...made, folder, name: input.name, replaces, curl, note: text.files.uploadNote(existing !== null) }
+  },
+})
+
+export const startUpload = defineAction({
+  name: 'files.start_upload',
+  summary: text.files.actions.startUpload,
+  mcp: null,
+  scope: 'project',
+  effect: 'platform',
+  mode: 'write',
+  role: 'use',
+  mutates: true,
+  input: z.object({
+    ...project,
+    folder: z.string().max(4000),
+    name: z.string().max(4000),
+    size: z.number().int().nonnegative(),
+  }),
+  example: { projectId: exampleProject, folder: '', name: '照片.jpg', size: 120_000 },
+  run({ handle, meta, services }, input) {
+    const folder = cleanFolder(input.folder)
+    const problem = folderProblem(folder)
+    if (problem) fail.invalid([{ path: 'folder', message: problem }])
+    return services.files.startUpload(handle, meta, { folder, name: cleanName(input.name), size: input.size })
+  },
+})
+
+export const cancelUpload = defineAction({
+  name: 'files.cancel_upload',
+  summary: text.files.actions.cancelUpload,
+  mcp: null,
+  scope: 'project',
+  effect: 'platform',
+  mode: 'write',
+  role: 'use',
+  mutates: true,
+  input: z.object({ ...project, uploadId: UploadIdSchema }),
+  example: { projectId: exampleProject, uploadId: `${idPrefix.upload}01JEXAMPLE0000000000000000` },
+  async run({ handle, services }, input) {
+    await services.files.cancelUpload(handle, input.uploadId)
+    return {}
+  },
+})
+
+/**
+ * Lists a received file. The same name in the same folder gets a new version; content identical to
+ * the current version changes nothing, so finishing twice is harmless.
+ */
+export const finishUpload = defineAction({
+  name: 'files.upload',
+  summary: text.files.actions.finishUpload,
+  mcp: null,
+  scope: 'project',
+  effect: 'write',
+  role: 'use',
+  input: z.object({ ...target, uploadId: UploadIdSchema }),
+  example: { projectId: exampleProject, basis: 0, uploadId: `${idPrefix.upload}01JEXAMPLE0000000000000000` },
+  prepare: (_view, input, ctx) => ctx.services.files.seal(ctx.handle, input.uploadId),
+  run(tx, _input, received) {
+    const { folder, name, sha256, size, mime } = received
+    const existing = liveAt(tx, folder, name)
+    const { replaces } = received
+    if (replaces !== undefined) {
+      const asPromised = replaces
+        ? existing?.file_id === replaces.fileId && existing.version === replaces.version
+        : existing === null
+      if (!asPromised) fail.notAllowed(text.files.rules.changedSinceLink(name))
+    }
+    if (existing && currentVersion(tx, existing).sha256 === sha256) {
+      return describeFile(existing, currentVersion(tx, existing))
+    }
+    const file = existing ?? { file_id: newId.file(), folder, name, version: 0, tags: '[]', deleted_at: null }
+    return addVersion(tx, file, { sha256, size, mime, created_by: JSON.stringify(received.by) })
+  },
+})
+
+function addVersion(
+  tx: WriteTx,
+  file: FileRow,
+  body: { sha256: string; size: number; mime: string; created_by: string },
+) {
+  const row = { ...file, version: file.version + 1 }
+  const v = { file_id: file.file_id, version: row.version, ...body, created_at: new Date().toISOString() }
+  tx.put(versionsTable, v)
+  tx.put(filesTable, row)
+  return describeFile(row, v)
+}
+
+/** An older version's content becomes the newest version, so nothing in between is lost. */
+export const restoreVersion = defineAction({
+  name: 'files.restore_version',
+  summary: text.files.actions.restoreVersion,
+  mcp: { tool: 'restore_file_version' },
+  scope: 'project',
+  effect: 'write',
+  role: 'use',
+  input: z.object({ ...target, fileId: FileIdSchema, version: z.number().int().positive() }),
+  example: { projectId: exampleProject, basis: 0, fileId: exampleFile, version: 1 },
+  run(tx, input) {
+    const file = liveFile(tx, input.fileId)
+    const old = tx.get(versionsTable, { file_id: file.file_id, version: input.version }) ?? fail.notFound()
+    if (old.sha256 === currentVersion(tx, file).sha256) fail.notAllowed(text.files.rules.alreadyCurrent)
+    const { sha256, size, mime, created_by } = old
+    return addVersion(tx, file, { sha256, size, mime, created_by })
+  },
+})
+
+export const renameFile = defineAction({
+  name: 'files.rename',
+  summary: text.files.actions.rename,
+  mcp: { tool: 'rename_file' },
+  scope: 'project',
+  effect: 'write',
+  role: 'use',
+  input: z.object({ ...target, fileId: FileIdSchema, name: NameSchema }),
+  example: { projectId: exampleProject, basis: 0, fileId: exampleFile, name: '租約（已簽）.pdf' },
+  run(tx, input) {
+    const file = { ...liveFile(tx, input.fileId), name: input.name }
+    tx.put(filesTable, file)
+    return describeFile(file, currentVersion(tx, file))
+  },
+})
+
+const each = (tx: WriteTx, ids: readonly FileId[], find: typeof liveFile, change: (f: FileRow) => FileRow) => {
+  const files = [...new Set(ids)].map((id) => {
+    const file = change(find(tx, id))
+    tx.put(filesTable, file)
+    return { id: file.file_id, folder: file.folder, name: file.name }
+  })
+  return { count: files.length, files }
+}
+
+export const moveFiles = defineAction({
+  name: 'files.move',
+  summary: text.files.actions.move,
+  mcp: { tool: 'move_files' },
+  scope: 'project',
+  effect: 'write',
+  role: 'use',
+  input: z.object({ ...target, fileIds: FileIdsSchema, folder: FolderSchema }),
+  example: { projectId: exampleProject, basis: 0, fileIds: [exampleFile], folder: '合約/2026' },
+  run: (tx, input) => each(tx, input.fileIds, liveFile, (f) => ({ ...f, folder: input.folder })),
+})
+
+/** A folder is the files in it, so renaming or moving one rewrites where they are. */
+export const moveFolder = defineAction({
+  name: 'files.move_folder',
+  summary: text.files.actions.moveFolder,
+  mcp: { tool: 'move_folder' },
+  scope: 'project',
+  effect: 'write',
+  role: 'use',
+  input: z.object({ ...target, from: FolderSchema, to: FolderSchema }),
+  example: { projectId: exampleProject, basis: 0, from: '合約', to: '法務/合約' },
+  run(tx, input) {
+    const { from, to } = input
+    if (from === '') fail.invalid([{ path: 'from', message: text.files.issues.folderBlank }])
+    if (to !== from && inFolder(to, from)) fail.notAllowed(text.files.rules.folderIntoItself)
+    const inside = tx.list(filesTable, { deleted_at: null }).filter((f) => inFolder(f.folder, from))
+    if (inside.length === 0) fail.notFound()
+    for (const f of inside) {
+      const rest = f.folder.slice(from.length)
+      tx.put(filesTable, { ...f, folder: to === '' ? rest.slice(1) : to + rest })
+    }
+    return { count: inside.length }
+  },
+})
+
+export const tagFiles = defineAction({
+  name: 'files.tag',
+  summary: text.files.actions.tag,
+  mcp: { tool: 'tag_files' },
+  scope: 'project',
+  effect: 'write',
+  role: 'use',
+  input: z.object({
+    ...target,
+    fileIds: FileIdsSchema,
+    add: z.array(TagSchema).max(nameRules.tags).optional(),
+    remove: z.array(z.string().max(200)).max(nameRules.tags).optional(),
+  }),
+  example: { projectId: exampleProject, basis: 0, fileIds: [exampleFile], add: ['已簽'], remove: ['待簽'] },
+  run: (tx, input) =>
+    each(tx, input.fileIds, liveFile, (f) => {
+      const kept = readTags(f).filter((t) => !input.remove?.includes(t))
+      return { ...f, tags: writeTags([...kept, ...(input.add ?? [])]) }
+    }),
+})
+
+export const deleteFiles = defineAction({
+  name: 'files.delete',
+  summary: text.files.actions.delete,
+  mcp: { tool: 'delete_files' },
+  scope: 'project',
+  effect: 'write',
+  role: 'use',
+  input: z.object({ ...target, fileIds: FileIdsSchema }),
+  example: { projectId: exampleProject, basis: 0, fileIds: [exampleFile] },
+  run(tx, input) {
+    const at = new Date().toISOString()
+    return each(tx, input.fileIds, liveFile, (f) => ({ ...f, deleted_at: at }))
+  },
+})
+
+/** Back where it was. If its name was taken meanwhile, it comes back as 「名稱 (2)」. */
+export const restoreFiles = defineAction({
+  name: 'files.restore',
+  summary: text.files.actions.restore,
+  mcp: { tool: 'restore_files' },
+  scope: 'project',
+  effect: 'write',
+  role: 'use',
+  input: z.object({ ...target, fileIds: FileIdsSchema }),
+  example: { projectId: exampleProject, basis: 0, fileIds: [exampleFile] },
+  run: (tx, input) =>
+    each(tx, input.fileIds, trashedFile, (f) => ({
+      ...f,
+      deleted_at: null,
+      name: freeName(f.name, (name) => liveAt(tx, f.folder, name) !== null),
+    })),
+})

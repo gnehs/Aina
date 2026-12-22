@@ -47,8 +47,16 @@ export type ReadAction<S extends ObjectSchema = ObjectSchema, O = unknown> = Com
   run(view: ReadView, input: z.output<S> & ProjectInput, ctx: ReadContext): O
 }
 
-/** `principal` is the person the write is for (an agent's owner): whose turn it uses in an isolate. */
-export type PrepareContext = { readonly principal: UserId }
+/**
+ * `principal` is the person the write is for (an agent's owner): whose turn it uses in an isolate.
+ * `handle` and `services` are for a preparation that needs more than the view: an upload moves its
+ * bytes into place here.
+ */
+export type PrepareContext = {
+  readonly principal: UserId
+  readonly handle: Handle<'write'>
+  readonly services: Pick<ProjectServices, 'files'>
+}
 
 export type WriteAction<S extends WriteSchema = WriteSchema, O = unknown, P = undefined> = Common<S> & {
   readonly scope: 'project'

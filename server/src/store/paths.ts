@@ -3,7 +3,7 @@ import type { ProjectId } from '../core/ids'
 
 /**
  * Disk layout, decision 01 §1. Two roots per project:
- *   projects/<id>/    only the aina service touches it: data.db, log.db, snapshots/, blobs/
+ *   projects/<id>/    only the aina service touches it: data.db, log.db, snapshots/, blobs/, uploads/
  *   workspaces/<id>/  the only thing the runner mounts (M3): app/, files/, tmp/
  */
 export type DataPaths = ReturnType<typeof dataPaths>
@@ -22,6 +22,7 @@ export function dataPaths(root: string) {
         snapshots: join(dir, 'snapshots'),
         blobs: join(dir, 'blobs'),
         incoming: join(dir, 'incoming'),
+        uploads: join(dir, 'uploads'),
       }
     },
     workspace(id: ProjectId) {

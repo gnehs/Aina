@@ -1,9 +1,11 @@
 import { afterEach, expect, test } from 'bun:test'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ProjectId } from '../core/ids'
 import { storeOf } from '../gate/gate'
 import { trackedTables } from '../registry'
 import type { Failpoint } from '../store/failpoint'
+import { filesClient } from './files'
 import { logInvariantProblems } from './invariant'
 import { cleanupTempDirs } from './tmp'
 import { createWorld, type TestUser, type World } from './world'
@@ -154,3 +156,36 @@ test('aina.db, data.db and log.db all sync every commit to disk, since a killed 
   }
   w.close()
 })
+
+for (const [point, listed] of [
+  ['blob.before_rename', false],
+  ['blob.after_rename', false],
+  ['commit.before_commit', false],
+  ['commit.after_commit', true],
+] as const) {
+  test(`killed at ${point} while finishing an upload: asking again lists one complete file`, async () => {
+    const { w, ann, projectId } = await setup()
+    const files = filesClient(w, ann, projectId)
+    const { uploadId } = await files.start('報告.txt', 6)
+    await files.send(uploadId, 0, 'abc')
+    w.close()
+    // The last piece is on disk and recorded, and the server dies while turning it into a file.
+    const dir = join(w.dir, 'projects', projectId, 'uploads')
+    const record = JSON.parse(readFileSync(join(dir, `${uploadId}.json`), 'utf8'))
+    writeFileSync(join(dir, `${uploadId}.part`), 'abcdef')
+    writeFileSync(join(dir, `${uploadId}.json`), JSON.stringify({ ...record, state: { kind: 'open', received: 6 } }))
+    w.reopen()
+    const { basis } = await files.list()
+    killAt(w, ann, point, 'files.upload', { projectId, basis, uploadId })
+
+    const before = await files.list()
+    expect(before.total).toBe(listed ? 1 : 0)
+    for (const f of before.files) expect(await files.text(f)).toBe('abcdef')
+    const again = await files.send(uploadId, 6, '')
+    expect(again.body.value).toMatchObject({ name: '報告.txt', version: 1, size: 6 })
+    expect((await files.list()).total).toBe(1)
+    expect(await files.text(again.body.value ?? { id: '', version: 0 })).toBe('abcdef')
+    expect(invariant(w, ann, projectId)).toEqual([])
+    w.close()
+  })
+}

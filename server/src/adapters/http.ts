@@ -1,5 +1,6 @@
 import { type Context, Hono, type MiddlewareHandler } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
+import type { Files } from '../actions/files'
 import type { Invoke } from '../actions/invoke'
 import { devicePolicy } from '../auth/devices'
 import type { Directories } from '../auth/directory'
@@ -19,6 +20,7 @@ import {
 import { text } from '../core/text'
 import type { Registry } from '../registry'
 import { clientAddress, type TrustedProxies } from './address'
+import { createFileRoutes } from './files'
 import { handleMcpRequest } from './mcp'
 import {
   invitePage,
@@ -112,6 +114,7 @@ export function createHttpApp(deps: {
   directories: Directories | null
   /** The address SCIM resources name themselves by. */
   siteUrl: string
+  files: Files['web']
   config: HttpConfig
   /** The built web app, served after the API routes; the last handler is the SPA fallback. */
   staticFiles: readonly StaticHandler[]
@@ -211,11 +214,13 @@ export function createHttpApp(deps: {
   /**
    * A browser sends cookies with a request another site starts, so every request that may change
    * state must name an allowed Origin. One rule ahead of every route: a new endpoint has it without
-   * asking. Bearer calls are exempt because a browser never attaches a token by itself.
+   * asking. Bearer calls are exempt because a browser never attaches a token by itself, and so are
+   * one-time upload addresses: the secret in the path is all they go by, and cookies are not read.
    */
   app.use('*', async (c, next) => {
     const request = c.req.raw
     if (request.method === 'GET' || request.method === 'HEAD' || request.headers.has('authorization')) return next()
+    if (request.method === 'PUT' && c.req.path.startsWith('/api/files/put/')) return next()
     return originAllowed(request) ? next() : failure('bad_origin', text.errors.badOrigin, 403)
   })
 
@@ -232,6 +237,19 @@ export function createHttpApp(deps: {
     const outcome = def ? await deps.invoke(def, who.session, body) : { ok: false as const, error: notFound }
     return json(renderOutcome(outcome), statusOf(outcome))
   })
+
+  const files = createFileRoutes(deps)
+  /** A person's own browser and an agent's token open files the same way; the project decides. */
+  app.get('/api/files/content/:projectId/:fileId/:version', (c) => {
+    const who = identify(c, 'web')
+    return 'error' in who ? who.error : files.content(who.session, c.req.raw, c.req.param())
+  })
+  app.put('/api/files/uploads/:projectId/:uploadId', (c) => {
+    const who = identify(c, 'web')
+    return 'error' in who ? who.error : files.append(who.session, c.req.raw, c.req.param())
+  })
+  app.get('/api/files/get/:token', (c) => files.link(c.req.raw, c.req.param('token')))
+  app.put('/api/files/put/:projectId/:uploadId/:secret', (c) => files.put(c.req.raw, c.req.param()))
 
   app.all('/mcp', async (c) => {
     const who = identify(c, 'mcp')

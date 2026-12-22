@@ -1,0 +1,330 @@
+import { afterEach, expect, test } from 'bun:test'
+import { existsSync, readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { configFromEnv } from '../app'
+import { bytesOf, filesClient } from '../testing/files'
+import { cleanupTempDirs } from '../testing/tmp'
+import { createWorld, type TestUser, type World } from '../testing/world'
+import { withinBodyLimit } from './body'
+import { contentDisposition, parseRange } from './files'
+
+afterEach(cleanupTempDirs)
+
+async function setup(site: Parameters<typeof createWorld>[1] = {}) {
+  const w = createWorld(undefined, site)
+  const ann = w.user('小安')
+  const projectId = await w.createProject(ann)
+  return { w, ann, projectId, files: filesClient(w, ann, projectId) }
+}
+const uploadsOf = (w: World, projectId: string) => {
+  const dir = join(w.dir, 'projects', projectId, 'uploads')
+  return existsSync(dir) ? readdirSync(dir) : []
+}
+type Link = { url: string; expiresAt: string; curl: string }
+const uploadLink = (w: World, who: TestUser, projectId: string, input: object) =>
+  w.ok<Link>(who.session, 'files.upload_url', { projectId, ...input })
+const downloadLink = (w: World, who: TestUser, projectId: string, fileId: string) =>
+  w.ok<Link>(who.session, 'files.download_url', { projectId, fileId })
+
+test('an upload in pieces continues where it stopped, across a restart', async () => {
+  const { w, projectId, files } = await setup()
+  const { uploadId } = await files.start('長檔.bin', 9)
+  expect(await files.send(uploadId, 0, 'abc')).toEqual({ status: 200, body: { ok: true, received: 3 } })
+  w.reopen()
+  // The last answer never arrived, so the browser sends the same piece again and is told where to go on.
+  expect((await files.send(uploadId, 0, 'abc')).body).toMatchObject({ received: 3, error: { code: 'wrong_offset' } })
+  expect((await files.send(uploadId, 3, 'def')).body.received).toBe(6)
+  const done = await files.send(uploadId, 6, 'ghi')
+  expect(done.body.value).toMatchObject({ name: '長檔.bin', version: 1, size: 9 })
+  expect(await files.text({ id: done.body.value?.id ?? '', version: 1 })).toBe('abcdefghi')
+  expect(uploadsOf(w, projectId)).toEqual([])
+  w.close()
+})
+
+test('bytes that arrived before a connection broke are kept, and nothing is listed until all are there', async () => {
+  const { w, files } = await setup()
+  const { uploadId } = await files.start('a.bin', 6)
+  const broken = new ReadableStream<Uint8Array>({
+    start: (c) => c.enqueue(bytesOf('abcd')),
+    pull: (c) => c.error(new Error('gone')),
+  })
+  expect((await files.send(uploadId, 0, broken)).body).toEqual({ ok: true, received: 4 })
+  expect((await files.list()).total).toBe(0)
+  expect((await files.send(uploadId, 4, 'ef')).body.value?.size).toBe(6)
+  w.close()
+})
+
+test('a second connection takes an upload over from one that hangs', async () => {
+  const { w, files } = await setup()
+  const { uploadId } = await files.start('a.bin', 4)
+  const hanging = files.send(uploadId, 0, new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(bytesOf('ab')) }))
+  await Bun.sleep(30)
+  const second = await files.send(uploadId, 2, 'cd')
+  expect(second.body.value?.size).toBe(4)
+  await hanging
+  w.close()
+})
+
+test('a restart trusts only what was recorded as synced', async () => {
+  const { w, projectId, files } = await setup()
+  const { uploadId } = await files.start('a.bin', 6)
+  await files.send(uploadId, 0, 'abc')
+  w.close()
+  writeFileSync(join(w.dir, 'projects', projectId, 'uploads', `${uploadId}.part`), 'abcXX')
+  w.reopen()
+  const done = await files.send(uploadId, 3, 'def')
+  expect(await files.text({ id: done.body.value?.id ?? '', version: 1 })).toBe('abcdef')
+  w.close()
+})
+
+test('an upload longer than announced is refused, an empty file is a file', async () => {
+  const { w, files } = await setup()
+  const { uploadId } = await files.start('a.bin', 3)
+  expect((await files.send(uploadId, 0, 'abcd')).status).toBe(413)
+  expect((await files.upload('空的.txt', '')).size).toBe(0)
+  w.close()
+})
+
+test('only the person who started an upload can send to it, and only while they may still write', async () => {
+  const { w, ann, projectId, files } = await setup()
+  const bob = w.user('小博')
+  w.grant(bob, projectId, 'use', ann)
+  const theirs = filesClient(w, bob, projectId)
+  const { uploadId } = await files.start('a.bin', 3)
+  const missing = await theirs.send(`up_${'0'.repeat(26)}`, 0, 'abc')
+  expect(await theirs.send(uploadId, 0, 'abc')).toEqual(missing)
+  expect(missing.status).toBe(404)
+
+  const own = await theirs.start('b.bin', 6)
+  await theirs.send(own.uploadId, 0, 'abc')
+  await w.ok(ann.session, 'members.remove', { projectId, userId: bob.id })
+  expect(await theirs.send(own.uploadId, 3, 'def')).toEqual(missing)
+  expect((await files.list()).total).toBe(0)
+  w.close()
+})
+
+test('expired uploads and links are cleared with their bytes; running ones stay', async () => {
+  let now = new Date()
+  const { w, ann, projectId, files } = await setup({ now: () => now })
+  const old = await files.start('old.bin', 6)
+  await files.send(old.uploadId, 0, 'abc')
+  await uploadLink(w, ann, projectId, { name: 'x.txt' })
+  now = new Date(now.getTime() + 25 * 3_600_000)
+  const fresh = await files.start('new.bin', 6)
+  await w.aina.sweepUploads()
+  expect(uploadsOf(w, projectId)).toEqual([`${fresh.uploadId}.json`])
+  expect((await files.send(old.uploadId, 3, 'def')).status).toBe(404)
+  w.close()
+})
+
+test('nothing uploaded is ever served as a page: every active type is a sandboxed, nameless download', async () => {
+  const { w, files } = await setup()
+  for (const [name, content] of [
+    ['頁面.html', '<!doctype html><script>alert(1)</script>'],
+    ['圖.svg', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'],
+    ['資料.xml', '<?xml version="1.0"?><x/>'],
+    ['假的.png', '<script>alert(1)</script>'],
+    ['說明.txt', '純文字'],
+    ['腳本.js', 'alert(1)'],
+  ] as const) {
+    const res = await files.content(await files.upload(name, content))
+    const h = res.headers
+    expect({ name, type: h.get('content-type'), as: h.get('content-disposition')?.split(';')[0] }).toEqual({
+      name,
+      type: 'application/octet-stream',
+      as: 'attachment',
+    })
+    expect(h.get('x-content-type-options')).toBe('nosniff')
+    expect(h.get('content-security-policy')).toBe("default-src 'none'; frame-ancestors 'self'; sandbox")
+    expect(await res.text()).toBe(content)
+  }
+  const png = await files.upload('照片.html', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]))
+  const shown = (await files.content(png)).headers
+  expect([shown.get('content-type'), shown.get('content-disposition')?.split(';')[0]]).toEqual(['image/png', 'inline'])
+  expect(shown.get('content-security-policy')).toContain('sandbox')
+  expect((await files.content(png, '?download')).headers.get('content-disposition')).toStartWith('attachment')
+  w.close()
+})
+
+test('a download can be continued, checked and named', async () => {
+  const { w, files } = await setup()
+  const f = await files.upload('七月報告.txt', '0123456789')
+  const get = async (headers: Record<string, string>) => {
+    const res = await files.content(f, '', headers)
+    return [res.status, res.headers.get('content-range'), await res.text()]
+  }
+  expect(await get({ range: 'bytes=2-4' })).toEqual([206, 'bytes 2-4/10', '234'])
+  expect(await get({ range: 'bytes=7-' })).toEqual([206, 'bytes 7-9/10', '789'])
+  expect(await get({ range: 'bytes=-2' })).toEqual([206, 'bytes 8-9/10', '89'])
+  expect(await get({ range: 'bytes=10-' })).toEqual([416, 'bytes */10', ''])
+  expect(await get({ range: 'bytes=0-1,4-5' })).toEqual([200, null, '0123456789'])
+  expect(await get({ range: 'bytes=2-4', 'if-range': '"other"' })).toEqual([200, null, '0123456789'])
+  const whole = await files.content(f)
+  const etag = whole.headers.get('etag') ?? ''
+  expect(whole.headers.get('cache-control')).toBe('private, no-cache')
+  expect(await get({ 'if-none-match': etag })).toEqual([304, null, ''])
+  expect(whole.headers.get('content-disposition')).toBe(
+    `attachment; filename="____.txt"; filename*=UTF-8''${encodeURIComponent('七月報告.txt')}`,
+  )
+  w.close()
+})
+
+test('a file name cannot break out of the Content-Disposition header', () => {
+  expect(contentDisposition('attachment', `a"; filename=b'(1)*%.txt`)).toBe(
+    `attachment; filename="a_; filename=b'(1)*_.txt"; filename*=UTF-8''a%22%3B%20filename%3Db%27%281%29%2A%25.txt`,
+  )
+  expect(parseRange('bytes=5-2', 10)).toBeNull()
+  expect(parseRange('items=0-1', 10)).toBeNull()
+})
+
+test('an agent uploads with nothing but curl’s request, once, to the one name the link is for', async () => {
+  const { w, ann, projectId, files } = await setup()
+  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] })
+  const mcp = await w.mcp(w.agentSession(agent))
+  const made = await mcp.call('create_upload_url', { projectId, folder: '報告', name: '七月.txt', reason: '月報' })
+  const { value } = JSON.parse(made.text) as { value: Link }
+  expect(value.curl).toContain(value.url)
+  const put = (url: string, body: string) => files.curl(url, { method: 'PUT', body })
+  expect((await put(value.url, '內容')).status).toBe(200)
+  expect((await files.list()).files).toMatchObject([
+    { folder: '報告', name: '七月.txt', updatedBy: { kind: 'agent', name: 'Rakazo' } },
+  ])
+  const again = await put(value.url, '別的內容')
+  const madeUp = await put(value.url.replace(/.{4}$/, 'AAAA'), '別的內容')
+  expect([again.status, await again.text()]).toEqual([madeUp.status, await madeUp.text()])
+  expect(again.status).toBe(404)
+  // It reads nothing.
+  expect(await (await files.curl(value.url)).text()).not.toContain('內容')
+
+  const got = await mcp.call('get_download_url', { projectId, fileId: (await files.list()).files[0]?.id })
+  const down = await files.curl((JSON.parse(got.text) as { value: Link }).value.url)
+  expect(await down.text()).toBe('內容')
+  expect(down.headers.get('cache-control')).toBe('private, no-store')
+  expect(down.headers.get('content-disposition')).toStartWith('attachment')
+  const { changes } = await w.ok<{ changes: { action: string; reason: string }[] }>(
+    ann.session,
+    'history.list_changes',
+    { projectId },
+  )
+  expect(changes[0]).toMatchObject({ action: 'files.upload', reason: '月報' })
+  await mcp.close()
+  w.close()
+})
+
+test('a link never replaces a file it was not made for', async () => {
+  const { w, ann, projectId, files } = await setup()
+  const link = await uploadLink(w, ann, projectId, { name: 'a.txt' })
+  await files.upload('a.txt', '後來有人放的')
+  const res = await files.curl(link.url, { method: 'PUT', body: '蓋掉' })
+  expect(res.status).toBe(409)
+  expect((await files.list()).files).toMatchObject([{ version: 1 }])
+  w.close()
+})
+
+test('a link’s size limit and hash are kept; after a wrong hash the right file still goes through', async () => {
+  const { w, ann, projectId, files } = await setup()
+  const right = '正確的內容'
+  const sha256 = new Bun.CryptoHasher('sha256').update(right).digest('hex')
+  const link = await uploadLink(w, ann, projectId, { name: 'a.txt', maxBytes: 50, sha256 })
+  const put = async (body: string) => (await files.curl(link.url, { method: 'PUT', body })).status
+  expect(await put('x'.repeat(51))).toBe(413)
+  expect(await put('錯的')).toBe(409)
+  expect((await files.list()).total).toBe(0)
+  expect(await put(right)).toBe(200)
+  w.close()
+})
+
+test('links stop working the moment their maker loses access, and when they expire', async () => {
+  let now = new Date()
+  const { w, ann, projectId, files } = await setup({ now: () => now })
+  const f = await files.upload('a.txt', '內容')
+  const bob = w.user('小博')
+  const admin = w.user('管理員', { admin: true })
+  const status = async (url: string, init: RequestInit = {}) => (await files.curl(url, init)).status
+  const put = { method: 'PUT', body: 'x' }
+  type Revoke = (session: TestUser['session']) => unknown
+  const ways: Record<string, Revoke> = {
+    'the person leaves the project': () => w.ok(ann.session, 'members.remove', { projectId, userId: bob.id }),
+    'the person logs out': (session) => w.ok(session, 'account.logout', {}),
+    'fifteen minutes pass': () => {
+      now = new Date(now.getTime() + 15 * 60_000)
+    },
+    'the account is disabled': () => w.ok(admin.session, 'admin.set_disabled', { userId: bob.id, disabled: true }),
+  }
+  for (const [why, revoke] of Object.entries(ways)) {
+    const who = { ...bob, session: w.humanSession(bob.id) }
+    w.grant(bob, projectId, 'use', ann)
+    const down = await downloadLink(w, who, projectId, f.id)
+    const up = await uploadLink(w, who, projectId, { name: `${why}.txt` })
+    expect([why, await status(down.url)]).toEqual([why, 200])
+    await revoke(who.session)
+    expect([why, await status(down.url), await status(up.url, put)]).toEqual([why, 404, 404])
+  }
+
+  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] })
+  const down = await w.ok<Link>(w.agentSession(agent), 'files.download_url', { projectId, fileId: f.id })
+  expect(await status(down.url)).toBe(200)
+  await w.ok(ann.session, 'agents.revoke', { agentId: agent.id })
+  expect(await status(down.url)).toBe(404)
+  w.close()
+})
+
+test('a signed download link opens that one version and cannot be altered', async () => {
+  const { w, ann, projectId, files } = await setup()
+  const f = await files.upload('a.txt', '第一版')
+  const secret = await files.upload('b.txt', '別的檔案')
+  const { url } = await downloadLink(w, ann, projectId, f.id)
+  await files.upload('a.txt', '第二版')
+  expect(await (await files.curl(url)).text()).toBe('第一版')
+  const [body = '', mac = ''] = url.split('/').at(-1)?.split('.') ?? []
+  const forged = Buffer.from(Buffer.from(body, 'base64url').toString().replace(f.id, secret.id)).toString('base64url')
+  for (const token of [`${forged}.${mac}`, `${body}.`, body, `${body}.${mac}.x`, 'x.y']) {
+    expect((await files.curl(`http://localhost:3000/api/files/get/${token}`)).status).toBe(404)
+  }
+  await files.write('files.delete', { fileIds: [f.id] })
+  expect((await files.curl(url)).status).toBe(404)
+  w.close()
+})
+
+test('another site cannot start, feed or read uploads with someone’s cookie', async () => {
+  const { w, projectId, files } = await setup()
+  const { uploadId } = await files.start('a.bin', 3)
+  const evil = { origin: 'https://evil.example' }
+  const res = await files.request(`/api/files/uploads/${projectId}/${uploadId}?offset=0`, {
+    method: 'PUT',
+    body: 'abc',
+    headers: evil,
+  })
+  expect(res.status).toBe(403)
+  const f = await files.upload('a.txt', '內容')
+  expect((await files.content(f)).headers.get('cross-origin-resource-policy')).toBe('same-origin')
+  expect((await files.curl(`http://localhost:3000/api/files/content/${projectId}/${f.id}/1`)).status).toBe(401)
+  w.close()
+})
+
+test('requests other than uploads keep the small body limit, counted when no length is given', async () => {
+  const stream = (n: number) =>
+    new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new Uint8Array(n))
+        c.close()
+      },
+    })
+  const url = 'http://localhost:3000/api/actions/x'
+  const outcome = async (body: ReadableStream<Uint8Array> | string, headers = {}) => {
+    const r = await withinBodyLimit(new Request(url, { method: 'POST', body, headers }), 10)
+    return r instanceof Response ? r.status : (await r.arrayBuffer()).byteLength
+  }
+  expect(await outcome(stream(11))).toBe(413)
+  expect(await outcome(stream(10))).toBe(10)
+  expect(await outcome('12345678901', { 'content-length': '11' })).toBe(413)
+})
+
+test('the size limits come from the environment in MB, and a typo stops the start instead of being ignored', () => {
+  const limits = (env: Record<string, string>) => configFromEnv(env).fileLimits
+  expect(limits({}).maxFileBytes).toBe(2048 * 1024 * 1024)
+  expect(limits({ AINA_MAX_FILE_MB: '10' }).maxFileBytes).toBe(10 * 1024 * 1024)
+  expect(limits({ AINA_MAX_PROJECT_FILES_MB: '100' }).maxProjectBytes).toBe(100 * 1024 * 1024)
+  for (const bad of ['0', '-1', '2GB', '1.5'])
+    expect(() => limits({ AINA_MAX_FILE_MB: bad })).toThrow('AINA_MAX_FILE_MB')
+})

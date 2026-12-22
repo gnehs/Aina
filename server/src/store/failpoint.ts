@@ -14,6 +14,8 @@ export const failpoints = [
   'snapshot.before_points_commit',
   'snapshot.after_points_commit',
   'collect.before_commit',
+  'blob.before_rename',
+  'blob.after_rename',
 ] as const
 export type Failpoint = (typeof failpoints)[number]
 

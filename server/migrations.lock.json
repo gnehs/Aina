@@ -4,6 +4,7 @@
   "kinds/doc/migrations/0001_doc.sql": "7e729cf3e15b53e3fae7c516ceda79c0136792548d36114480db520930cac457",
   "kinds/doc/migrations/0002_embed_titles.sql": "140f1fa5dc8b8150c6d0436310e90e8c3f36c5ab26fed4e0346e70e0fb3497d1",
   "kinds/doc/migrations/0003_empty_items.sql": "ac99d7a648ce955e700e136991680b782bca617883cf0bc752c2de31e1b1a0ba",
+  "kinds/files/migrations/0001_files.sql": "9246168c4644f0f57a2bab76b05b9563ba53f918f1870139bbbdf6ecfc3c80da",
   "kinds/sheet/migrations/0001_sheet.sql": "e20b5ebd73216cddf4545ebfd67e71930ea2941e651ce0a7617046bd1fe5fc59",
   "kinds/sheet/migrations/0002_ids.sql": "8ef345e467db1e2715971d1e54b57aedb7e3aba8830b778e5b9cf5de970d27ef",
   "kinds/sheet/migrations/0003_screens.sql": "1023a65da348f61c212e497e845593a1e0b21ae374b1566469e3038186f2e5df",

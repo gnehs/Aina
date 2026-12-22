@@ -3,6 +3,7 @@ import type { Issue } from './errors'
 import { isIcon, similarIcons } from './icons'
 import {
   type AgentId,
+  type FileId,
   type InviteId,
   idPrefix,
   type LoginLinkId,
@@ -13,6 +14,7 @@ import {
   type Rev,
   type TaskId,
   type TokenId,
+  type UploadId,
   type UserId,
 } from './ids'
 import { text } from './text'
@@ -42,6 +44,8 @@ export const IconSchema = z
     if (!isIcon(name)) ctx.addIssue({ code: 'custom', message: text.issues.unknownIcon(similarIcons(name)) })
   })
   .nullable()
+export const FileIdSchema = prefixed<FileId>(idPrefix.file)
+export const UploadIdSchema = prefixed<UploadId>(idPrefix.upload)
 export const LoginLinkIdSchema = prefixed<LoginLinkId>(idPrefix.loginLink)
 export const ChangeIdSchema = z.string().min(1)
 export const TaskIdSchema = z

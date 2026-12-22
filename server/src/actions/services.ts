@@ -33,6 +33,7 @@ import type { Snapshots } from '../snapshots/engine'
 import { activeAdmin, changeAdmin, disableAccount, enableAccount, ssoOnly } from '../store/account-state'
 import type { AinaDb, SecurityActor, SecurityEvent, SecurityEventKind } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
+import type { Files } from './files'
 import { createSharing, type TokenIssuer } from './sharing'
 import { refuseSimilarName } from './similar'
 
@@ -86,6 +87,7 @@ export type ServiceDeps = {
   readonly snapshots: Snapshots
   readonly tables: TableResolver
   readonly credentials: CredentialOps
+  readonly files: Files['project']
   /** Where people and agents reach this Aina (AINA_ORIGIN, else localhost), without a trailing slash. */
   readonly siteUrl: string
 }
@@ -708,7 +710,14 @@ export function createServices(deps: ServiceDeps) {
   })
 
   return {
-    project: { lifecycle, history, restorePoints, members: sharing.members, settings: sharing.settings },
+    project: {
+      lifecycle,
+      history,
+      restorePoints,
+      members: sharing.members,
+      settings: sharing.settings,
+      files: deps.files,
+    },
     account: {
       projects,
       search,
