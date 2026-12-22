@@ -16,6 +16,7 @@ export const kindViews: Record<NodeKind, Chunk> = {
 
 /** What a kind adds to the details column. Most add nothing. */
 export const kindDetails: Partial<Record<NodeKind, Chunk>> = {
+  app: chunk(() => import('./app/details')),
   browser: chunk(() => import('./browser/details')),
   terminal: chunk(() => import('./terminal/details')),
 }
@@ -33,7 +34,7 @@ export const kindLayouts: Record<NodeKind, 'page' | 'fill'> = {
   doc: 'page',
   sheet: 'fill',
   database: 'fill',
-  app: 'page',
+  app: 'fill',
   browser: 'fill',
   terminal: 'fill',
 }
