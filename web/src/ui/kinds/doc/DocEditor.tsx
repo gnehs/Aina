@@ -77,6 +77,26 @@ function topOf(editor: Editor, id: string): string {
   return cur?.id ?? id
 }
 
+/**
+ * Another page's HTML with each picture as a link to it, or nothing: a doc shows the library's pictures
+ * only, and the editor would draw a picture block for each before the save turned it into the same link.
+ */
+function withoutPictures(page: Document): string {
+  for (const image of page.querySelectorAll('img')) {
+    const source = image.getAttribute('src') ?? ''
+    if (!/^https?:\/\//i.test(source)) {
+      image.replaceWith(image.alt)
+      continue
+    }
+    const link = page.createElement('a')
+    link.href = source
+    link.textContent = image.alt || source
+    // A link inside a link is no link at all: one that already is keeps its own address.
+    image.replaceWith(image.closest('a') ? link.textContent : link)
+  }
+  return page.body.innerHTML
+}
+
 type EditorBlock = Parameters<Editor['insertBlocks']>[0][number]
 
 /**
@@ -201,13 +221,21 @@ export function DocEditor({
    * nothing in it. Pasted text that carries a picture of itself (a word processor) stays text.
    */
   const takeFiles = (e: ClipboardEvent | DragEvent, data: DataTransfer | null, after: () => string | null) => {
-    const files = [...(data?.files ?? [])]
-    if (!editable || !data || !files.length) return
+    // Copied from a doc: the editor's own form of it says more than the HTML or a file would.
+    if (!editable || !data || data.types.includes('blocknote/html')) return
     const html = data.getData('text/html')
-    if (html && new DOMParser().parseFromString(html, 'text/html').body.textContent?.trim()) return
+    const page = html ? new DOMParser().parseFromString(html, 'text/html') : null
+    const files = [...data.files]
+    if (files.length && !page?.body.textContent?.trim()) {
+      e.preventDefault()
+      e.stopPropagation()
+      onPictures(files, after())
+      return
+    }
+    if (!page?.querySelector('img') || e.type !== 'paste') return
     e.preventDefault()
     e.stopPropagation()
-    onPictures(files, after())
+    editor.pasteHTML(withoutPictures(page))
   }
 
   return (
