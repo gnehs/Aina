@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { useAccountPage } from '../state/pages'
+import { announceSsoFailure } from '../state/sso'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
 import { Toasts } from './Toasts'
@@ -18,6 +19,9 @@ export function App() {
   useEffect(() => {
     void workspace.boot()
   }, [])
+  useEffect(() => {
+    if (status === 'ready') announceSsoFailure()
+  }, [status])
 
   return (
     <>

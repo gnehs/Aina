@@ -591,6 +591,8 @@ export function createServices(deps: ServiceDeps) {
           group: sso.group,
           adminGroup: sso.adminGroup,
           only: onlySso(),
+          /** Whether this admin's own account is linked; until it is, an SSO login opens some other account. */
+          linked: linkOf(actor.userId) !== null,
           /** Whether this admin just logged in with SSO, so turning SSO-only on cannot shut them out. */
           confirmed: ssoConfirmed(actor),
           /** Enabled accounts that SSO-only would leave without a way in. */

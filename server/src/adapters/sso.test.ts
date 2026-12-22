@@ -461,6 +461,9 @@ test('SSO-only needs an SSO login the admin just made; then passwords and passke
   await link(b, person)
   const turnOn = () => b.action('admin.set_sso_only', { only: true })
   // A link alone proves nothing.
+  expect(await (await b.action('admin.sso')).json()).toMatchObject({
+    value: { sso: { linked: true, confirmed: false } },
+  })
   expect((await turnOn()).status).toBe(409)
   expect(await trip(b, person, '/auth/sso/start', { purpose: 'login', timezone: 'UTC', returnTo: '/admin' })).toBe(
     '/admin',

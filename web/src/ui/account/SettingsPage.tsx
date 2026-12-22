@@ -1,12 +1,13 @@
 import '../../styles/auth.css'
-import { ArrowLeft, KeyRound } from 'lucide-react'
+import { ArrowLeft, KeyRound, Link2 } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from 'react'
-import { createPasskey, passkeySupport, syncPasskeys, syncUserDetails } from '../../api/auth'
+import { CeremonyError, createPasskey, passkeySupport, startSso, syncPasskeys, syncUserDetails } from '../../api/auth'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import type { Login, SecurityEvent } from '../../domain'
 import { failureOf, notify, reportFailure } from '../../state/feedback'
 import { openPage } from '../../state/pages'
+import { ssoFailureText } from '../../state/sso'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { AgentsEntry } from '../agents/AgentsEntry'
@@ -56,6 +57,7 @@ export default function SettingsPage() {
           <>
             <PasswordSection security={security} onChange={setSecurity} />
             <PasskeySection security={security} onChange={setSecurity} />
+            {security.sso ? <SsoSection sso={security.sso} onChange={setSecurity} /> : null}
           </>
         ) : (
           <p className="muted">{text.settings.loading}</p>
@@ -200,7 +202,11 @@ function PasswordSection({ security, onChange }: { security: Security; onChange:
     <section className="account-section" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>{text.settings.passwordTitle}</h2>
       <p className="lead">{security.hasPassword ? text.settings.passwordSet : text.settings.passwordNotSet}</p>
-      {!security.passwordLogin ? <p className="notice-box warn">{text.settings.passwordOffSite}</p> : null}
+      {security.sso?.only ? (
+        <p className="notice-box warn">{text.settings.ssoOnlySite(security.sso.name)}</p>
+      ) : !security.passwordLogin ? (
+        <p className="notice-box warn">{text.settings.passwordOffSite}</p>
+      ) : null}
       <form className="account-form" onSubmit={(e) => void save(e)}>
         <input type="text" name="username" autoComplete="username" value={me?.username ?? ''} readOnly hidden />
         {security.hasPassword ? (
@@ -244,7 +250,7 @@ function PasswordSection({ security, onChange }: { security: Security; onChange:
           <button type="submit" className="button primary" disabled={busy}>
             {security.hasPassword ? text.settings.changePassword : text.settings.savePassword}
           </button>
-          {security.hasPassword && security.passkeys.length > 0 ? (
+          {security.hasPassword && (security.passkeys.length > 0 || security.sso?.link) ? (
             <button type="button" className="button danger" disabled={busy} onClick={() => void remove()}>
               {text.settings.removePassword}
             </button>
@@ -301,6 +307,7 @@ function PasskeySection({ security, onChange }: { security: Security; onChange: 
     <section className="account-section" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>{text.settings.passkeyTitle}</h2>
       <p className="lead">{text.settings.passkeyLead}</p>
+      {security.sso?.only ? <p className="notice-box warn">{text.settings.ssoOnlySite(security.sso.name)}</p> : null}
       {support === 'insecure' ? <p className="notice-box warn">{text.settings.passkeyInsecure}</p> : null}
       {support === 'unsupported' ? <p className="notice-box warn">{text.settings.passkeyUnsupported}</p> : null}
       {security.passkeys.length === 0 ? (
@@ -338,6 +345,74 @@ function PasskeySection({ security, onChange }: { security: Security; onChange: 
           </button>
         </div>
       ) : null}
+    </section>
+  )
+}
+
+/** The account's link to the identity service. Linking leaves for it and comes back to this page. */
+function SsoSection({ sso, onChange }: { sso: NonNullable<Security['sso']>; onChange: (s: Security) => void }) {
+  const [busy, setBusy] = useState(false)
+  const id = useId()
+
+  const link = async () => {
+    setBusy(true)
+    try {
+      await startSso({ purpose: 'link' })
+    } catch (err) {
+      if (err instanceof CeremonyError) notify(ssoFailureText(err.failure.code.replace('sso_', '')), { type: 'error' })
+      else reportFailure(err)
+      setBusy(false)
+    }
+  }
+  const unlink = async () => {
+    setBusy(true)
+    try {
+      onChange(await api.call('account.unlink_sso', {}))
+      notify(text.settings.ssoUnlinked(sso.name), { type: 'success' })
+    } catch (err) {
+      reportFailure(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="account-section" aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`}>{sso.name}</h2>
+      <p className="lead">{text.settings.ssoLead(sso.name)}</p>
+      {sso.link ? (
+        <>
+          <ul className="item-list" aria-label={text.settings.ssoList(sso.name)}>
+            <li className="item">
+              <span className="item-icon" aria-hidden="true">
+                <Link2 size={16} strokeWidth={1.75} />
+              </span>
+              <span className="item-main">
+                <span className="item-title">{sso.link.label}</span>
+                <span className="item-meta">
+                  {text.settings.ssoLinkedAt(absoluteTime(sso.link.linkedAt))} ·{' '}
+                  {sso.link.lastUsedAt
+                    ? text.settings.passkeyUsed(relativeTime(sso.link.lastUsedAt))
+                    : text.settings.passkeyNeverUsed}
+                </span>
+              </span>
+              <span className="item-actions">
+                <button type="button" className="button small danger" disabled={busy} onClick={() => void unlink()}>
+                  {text.settings.unlinkSso}
+                </button>
+              </span>
+            </li>
+          </ul>
+          {sso.link.managed ? <p className="notice-box">{text.settings.ssoManaged(sso.name)}</p> : null}
+        </>
+      ) : (
+        <div className="form-actions">
+          <button type="button" className="button" disabled={busy} onClick={() => void link()}>
+            <Link2 size={16} strokeWidth={1.75} aria-hidden="true" />
+            {text.settings.linkSso(sso.name)}
+          </button>
+        </div>
+      )}
     </section>
   )
 }
