@@ -175,8 +175,11 @@ addEventListener('hashchange',function(){put(here())});
 put(here());
 })();`
 
-/** An app moved by itself and its login did not come along: whoever holds the frame puts it in again. */
-export const appHopScript = `parent.postMessage({aina:'load',path:location.pathname+location.search+location.hash},location.origin)`
+/**
+ * An app moved by itself and its login did not come along: whoever holds the frame puts it in again. A page
+ * that waits for something says after how many milliseconds.
+ */
+export const appHopScript = `setTimeout(function(){parent.postMessage({aina:'load',path:location.pathname+location.search+location.hash},location.origin)},Number(document.currentScript.dataset.after||0))`
 
 const bare = (title: string, head: string, body: string, attributes = '') => `<!doctype html>
 <html lang="zh-Hant-TW"${attributes}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -198,18 +201,19 @@ export const appHopPage: string = bare(text.auth.pageTitle, `<script src="${plat
  * works with (sdk/src/host.ts). crossorigin: to a page with no origin, its own files are a stranger's.
  * The empty nonce tells @ui-sdk/react, under @aina/ui, to add its styles without a <style>, which the policy refuses.
  */
-export function appPage(p: { title: string; files: readonly string[]; program: string; meta: unknown }): string {
-  const named = (kind: string) => p.files.filter((f) => new RegExp(`^app-[A-Z0-9]+\\.${kind}$`).test(f))
-  const at = (f: string) => esc(`${p.program}${f}`)
+export function appPage(p: {
+  title: string
+  styles: readonly string[]
+  scripts: readonly string[]
+  /** What a <style> must carry; null where the policy refuses them all. */
+  nonce: string | null
+  meta: unknown
+}): string {
   return bare(
     p.title,
-    `<meta property="csp-nonce"><meta name="aina-app" content="${esc(JSON.stringify(p.meta))}">
-${named('css')
-  .map((f) => `<link rel="stylesheet" crossorigin href="${at(f)}">`)
-  .join('')}
-${named('js')
-  .map((f) => `<script type="module" crossorigin src="${at(f)}"></script>`)
-  .join('')}`,
+    `<meta property="csp-nonce"${p.nonce ? ` nonce="${esc(p.nonce)}"` : ''}><meta name="aina-app" content="${esc(JSON.stringify(p.meta))}">
+${p.styles.map((at) => `<link rel="stylesheet" crossorigin href="${esc(at)}">`).join('')}
+${p.scripts.map((at) => `<script type="module" crossorigin src="${esc(at)}"></script>`).join('')}`,
     '<div id="root"></div>',
   )
 }
@@ -222,12 +226,13 @@ export const appEnterPage = (to: string): string =>
     `<main class="login"><p class="login-lead"><a href="${esc(to)}">${esc(text.apps.page.entering)}</a></p></main>`,
   )
 
-/** `home`: a way back to Aina, for a page that is not inside Aina already. */
-export const appProblemPage = (p: { title: string; body: string; home: boolean }): string =>
+/** `home`: a way back to Aina, for a page that is not inside Aina already. `again`: it looks again by itself. */
+export const appProblemPage = (p: { title: string; body: string; home: boolean; again?: boolean }): string =>
   page(
     p.title,
     `<h1 class="login-title">${esc(p.title)}</h1><p class="login-lead">${esc(p.body)}</p>
-${p.home ? `<a class="button" href="/">${esc(text.apps.page.open)}</a>` : ''}`,
+${p.home ? `<a class="button" href="/">${esc(text.apps.page.open)}</a>` : ''}
+${p.again ? `<script src="${platformFiles.hop}" data-after="3000"></script>` : ''}`,
     false,
     platformFiles.style,
   )

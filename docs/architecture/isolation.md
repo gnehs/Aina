@@ -23,7 +23,7 @@
 | 什麼 | 在哪個程序 | 哪個系統使用者 | 手上有什麼憑證 | 碰得到什麼磁碟和網路 |
 |---|---|---|---|---|
 | APP 前端 | 打開的人的瀏覽器分頁，沒有來源（CSP `sandbox`） | 不在伺服器上 | 頁面裡 15 分鐘的 token，每個請求重新檢查登入和權限，用分享連結進來的檢查連結。沒有 cookie | 自己的 `/app/<名稱>/` 和宣告過的節點 |
-| 開發中的 APP | 還沒做。決定 26 設計成終端機裡的 Vite | 專案的使用者 | 設計上沒有 | 和終端機指令相同 |
+| 開發中的 APP（決定 38） | 畫面在開發者的瀏覽器，和 APP 前端相同。Vite 在終端機容器裡 | 專案的使用者 | Vite 沒有。頁面的和 APP 前端相同，資料唯讀 | 畫面和 APP 前端相同，Vite 和終端機指令相同。aina 不連進專案，由終端機程式代為讀取 |
 | APP 後端 | 還沒做。決定 28 設計成終端機容器裡的程序 | 每個 APP 一個，從 40000 起 | 設計上沒有，金鑰由平台代加 | 設計上沒有網路 |
 | APP 的建置 | aina 的子程序（`apps/build.ts`） | 和 aina 相同，但先鎖住自己（決定 33） | 沒有，環境變數只有 `NODE_ENV` | 不能開 socket |
 | 終端機指令 | 終端機容器裡的程序 | 每個專案一個，從 20000 起 | 沒有。多一把指令執行期間有效的 git 鑰匙 | 自己的工作資料夾、`/dev/shm`、專案的代理 |
@@ -133,8 +133,8 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | C1 | 同源的 APP 和 Aina 的登入 | APP 在 `/app/<名稱>/`，用 CSP `sandbox` 變成不透明來源。WebKit 仍會帶上 Aina 的 cookie（決定 26），所以 Aina 的所有路由都拒絕 `Origin: null` 和跨站請求。平台自己出錯的 500 也帶同樣的標頭 | `adapters/apps.test.ts`「Aina answers no page without an origin, to read or to write, not even with the login」、「nothing at all goes out under /app/ without it」，`web/scripts/verify-apps.ts` 的「惡意 APP」步驟（三種瀏覽器） | 有測試 |
 | C2 | 同源的 APP 和另一個 APP | 每個 APP 的 CSP 只准自己的路徑，token 只能用在自己的 APP 和版本 | `adapters/apps.test.ts`「it opens neither Aina, nor another app, nor another version」，`web/scripts/verify-apps.ts` 的「惡意 APP」步驟（`other-app`、`other-app-api`） | 有測試 |
 | C3 | APP 上傳的檔案和同源的 `/app/` | HTML 和 SVG 只能下載，不能變成 Aina 來源的網頁。檔案庫的檔案也不會以程式的類型送出，所以 APP 不能把它當程式載入 | 檔案庫的檔案：`adapters/apps.test.ts`「a document, a sheet and a file it declared are read through its own address」。APP 自己上傳的：`[app-data] adapters/app-files.test.ts`「what someone uploaded never runs as the app: only pictures, sound and video are shown」，要用新網址再跑 | 檔案庫的有測試，`[app-data]` 的還沒合起來測 |
-| C4 | 開發模式的 Vite 和終端機使用者 | 同專案的任何指令都能換掉畫面。所以只能讀，只給「開發」以上的人，而且和 APP 用同一套 CSP | dev server 回傳 `Location`、`Set-Cookie`、寬鬆的 CSP 或 `Service-Worker-Allowed` 時都不會送到瀏覽器。一個專案的 dev 網址連不到別的專案的埠 | 還沒做，見 G7 |
-| C5 | 開發模式和分享連結 | 訪客永遠打不開 `dev` | 用分享連結的 token 開 `/app/<名稱>/dev/`，回應和不存在的網址相同 | 還沒做 |
+| C4 | 開發模式的 Vite 和終端機使用者 | 同專案的任何指令都能換掉畫面。所以只能讀，只給可以在終端機執行指令的人，而且和 APP 用同一套 CSP | `adapters/app-dev.test.ts`「a developer sees it in the same confinement as a build, reading only」、「nothing else of what the server says gets through: no page, no redirect, no script by another name」、「its modules come under a key, each after what closes WebRTC, and lead to the others under it」、「all of it ends when …」三項、「when the project is deleted its updates end, and its address is one that never was」。`terminal/host.test.ts`「is asked for a path and says what is there; of its headers only the kind of content comes back」、「another project at the same port of this machine is not taken for it」。真的瀏覽器在 `web/scripts/verify-app-dev.ts` | 有測試 |
+| C5 | 開發模式和分享連結 | 訪客永遠打不開 `dev`，拿分享連結的 token 和鑰匙去也不行 | `adapters/app-dev.test.ts`「to everyone else there is nothing, with the live version and its link open to them too」 | 有測試 |
 | C6 | git 通道和 Aina 的其他網址 | `aina.internal` 只有三個 git 路徑。直接連 `AINA_ORIGIN` 仍被擋 | N1 的測試、`terminal/door.test.ts`「git goes through from the very command that cannot reach Aina itself」 | 有測試 |
 | C7 | git 通道和平台代發 | `programs/reach.ts` 的 `byName` 把 `aina.internal` 一律當成 Aina 自己，查名稱之前就拒絕，管理員開放了也一樣。只有終端機的代理另外拿到 `inner`，才會接到 git；`programs/dial.ts` 不知道有這扇門 | 終端機：`programs/proxy.test.ts`「the name for Aina inside a work folder is closed, except where a proxy is told it leads」。瀏覽器：`browser/host.test.ts`「reaches nothing inside the network」。平台代發：`actions/outbound.test.ts`「the name that stands for aina inside a work folder is closed here, wherever it leads and whatever is opened」，`automation/secrets.test.ts`「no secret goes to the name that stands for aina inside a work folder」 | 有測試 |
 | C8 | 套件通道和對外連線 | 走同一扇門的 `/npm/`。只收 GET 和 npm 的兩種路徑，不開放 `registry.npmjs.org` | 發佈、登入、搜尋、查詢字串和其他主機都是 404，aina 沒有送出請求。不存在的名稱每小時最多 30 個 | 還沒做，見 G8 |
@@ -174,7 +174,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | `aina` 容器沒有額外限制 | 照常啟動 | `compose.yaml:2-59` | **否**，見 G3 |
 | 主金鑰遺失 | 密鑰用不了，伺服器照常啟動 | `store/vault.ts` | 是，只停密鑰 |
 | APP 沒有開放設定，或讀不到 | 只有擁有者和「開發」以上的人能打開 | `store/apps.ts` 的 `access`，沒有紀錄就是 `private` | 是 |
-| APP 的開發模式還沒做 | 和不存在的網址相同 | 決定 26 | 是 |
+| 沒有開終端機、專案封存、沒有開發伺服器 | 前兩種 `/app/<名稱>/dev/` 和不存在的網址相同。第三種只告訴開發者怎麼啟動 | `adapters/app-dev.test.ts`「without a server they are told how to start one」、「all of it ends when …」 | 是 |
 
 ## 5. 擋不住的，寫給使用者看
 
@@ -185,7 +185,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 - **別的專案看得到正在執行的程式和它的參數。** 密碼請放在檔案或環境變數。
 - **Safari 不能完全關住惡意的 APP。** 它可以要瀏覽器先連到某個主機，用主機名稱夾帶幾十個字出去，多連幾次就能送更多。Chrome 和 Edge 擋得住，Firefox 實測沒有連。DNS 查詢沒有測過。Safari 16.3 以前的版本更關不住：APP 可以把資料放進網址送出去。APP 讀得到的只有上線時列出來的節點。
 - **拿到分享連結的人都能打開 APP。** Aina 不知道他是誰，也擋不住他再轉給別人。連結也會留在反向代理的存取紀錄裡。覺得外流了就換一個連結。APP 列出來的資料他全都讀得到，不只畫面上看到的那些。
-- **WebRTC 是平台的程式關掉的，不是瀏覽器的規則。** 只有 Chromium 有規則。Safari 和 Firefox 靠平台放在 APP 最前面的程式把它拿掉，前提是 APP 頁面裡能跑的程式都經過平台打包。
+- **WebRTC 是平台的程式關掉的，不是瀏覽器的規則。** 只有 Chromium 有規則。Safari 和 Firefox 靠平台放在 APP 最前面的程式把它拿掉，前提是 APP 頁面裡能跑的程式都由平台送出：上線版是平台打包的那一支，開發中的每一支前面都加上這段。
 - **APP 裡的套件和 APP 有一樣的權限。** 上線時會列出套件，但 Aina 不檢查有沒有惡意。
 - **Aina 有另一個公開名稱時，指令連得到那個名稱。** 沒有登入就讀不到資料。
 - **開放整個內網網段時，指令也連得到那裡的其他服務。** 請只開放單一位址和埠。
@@ -203,7 +203,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | G4 | 終端機的 Linux 隔離測試不在 `bun run test` 裡，repo 也沒有 CI。amd64 沒跑過。沒有 Chromium 時瀏覽器測試會跳過而不是失敗 | main | 做隔離總檢查的人 | 加一個指令，把所有隔離測試放在一起跑，任何一個跳過就算失敗 | 那個指令在 amd64 容器裡跑過，結果寫進這份文件 |
 | G5 | 瀏覽器容器的使用者、capability、seccomp、唯讀和掛載範圍沒有測試，改壞了不會有人知道 | main | 和 G3 同一條分支 | 只加測試 | 讀 `compose.yaml`，確認只掛 `/data/users`、`cap_drop: ALL` 和 seccomp 檔 |
 | G6 | `automation` 這一半接好了：連線的程式只有 `programs/dial.ts` 一份，匯出 `connectTo` 給 `inner` 用。剩下 `work-in-place` 把 `inner` 接到新的 `proxy.ts` | `work-in-place` | `work-in-place` | `inner` 只留在 `ProxyOptions`，開門用 `connectTo({ path })` | C7 再跑一次 |
-| G7 | 開發模式還沒做。CSP 的路徑在轉址後不比對，所以 dev server 的轉址可能把畫面帶到 Aina 的其他網址（推測） | `app-path` 之後的段落 | 做開發模式的人 | 走 APP 的同一個出口。只轉送列出的回應標頭，拿掉 `Location` 和 `Set-Cookie` | C4、C5 |
+| G7 | 已補上：開發模式只轉送狀態碼、內容種類和內容，轉址變成 502 | 決定 38 | 不用 | 不用 | C4、C5 |
 | G8 | 套件只有設計，終端機那一半要等 `work-in-place` | `app-packages` | 該分支 | 照決定 32 | C8、C9、C10 |
 | G9 | 已補上：`verify-apps.ts` 的「惡意 APP」步驟在 Chromium、WebKit、Firefox 都跑。沒裝 WebKit 和 Firefox 時只跑 Chromium，結果會寫明 | main | 升級瀏覽器或改 `app-policy.ts` 的人 | 加 `VERIFY_ENGINES=webkit,firefox` 再跑，少一個就失敗 | 三種瀏覽器都拿不到 Aina 的資料 |
 | G10 | 終端機和瀏覽器不知道 Aina 的網址時，不會停用。改網址後有沒有立刻擋住，也沒有測試 | main 和 `settings` | `settings` | 沒有收到任何網址時，啟動檢查不過 | C20，和「沒有網址時不執行指令」 |

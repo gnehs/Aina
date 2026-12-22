@@ -21,6 +21,8 @@ export type Place = {
   readonly home: string
   /** What to start so that `argv` runs inside and nowhere else, with `within` given to it alone. */
   enter(argv: readonly string[], within: Within): Promise<Start>
+  /** Where this program reaches the one port of the project that an app is developed at. */
+  readonly dev: { readonly socket: string; readonly port: number }
   /** What the project's own commands are told. */
   readonly env: Readonly<Record<string, string>>
   /** What the folder takes on the disk, also the parts the project closed to itself. */
@@ -58,9 +60,15 @@ export type Sandbox = {
 }
 
 export const bridgePort = 3128
+export const devPort = 5173
 
 /** The same words everywhere: programs disagree on which case they read. */
-export function commonEnv(home: string, proxyPort: number, kit: string | null): Record<string, string> {
+export function commonEnv(
+  home: string,
+  proxyPort: number,
+  devPort: number,
+  kit: string | null,
+): Record<string, string> {
   const proxy = `http://127.0.0.1:${proxyPort}`
   const direct = 'localhost,127.0.0.1,::1'
   return {
@@ -69,6 +77,7 @@ export function commonEnv(home: string, proxyPort: number, kit: string | null): 
     LANG: 'C.UTF-8',
     TERM: 'xterm-256color',
     TMPDIR: `${home}/.tmp`,
+    AINA_DEV_PORT: String(devPort),
     http_proxy: proxy,
     https_proxy: proxy,
     HTTP_PROXY: proxy,
@@ -107,6 +116,9 @@ export function familyOf(roots: ReadonlySet<number>, all: readonly OwnProcess[])
   }
   return all.filter((p) => members.has(p.pid))
 }
+
+/** The platform's own commands for the project, beside the packages they need. */
+export const kitTools = (kit: string) => join(kit, '..', 'bin')
 
 export async function folderKb(du: string, dir: string, { cwd, env }: Within): Promise<number> {
   const job = Bun.spawn([du, '-skx', dir], { cwd, env, stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' })

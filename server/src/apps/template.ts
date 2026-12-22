@@ -145,6 +145,7 @@ APP 開在 \`<Aina 的網址>/app/<名稱>/\`，預覽多一段 \`preview/<第�
 
 1. 有 \`run_command\` 可以用時，直接在 Aina 裡改：這個 repo 就在 \`~/app\`，\`git pull\` 和 \`git push\` 不用登入，也不用安裝套件。沒有時，從 \`get_app\` 的 \`repo\` clone 到自己的電腦。以 \`get_app\` 的 \`howTo\` 為準。
 2. 改程式，\`bun run typecheck\`，\`git commit\`，\`git push\`。push 的輸出會寫建置結果，錯誤附檔案和行號。
+   要讓人邊看邊改時，在 \`~/app/apps/<名稱>\` 跑 \`aina-dev\`，再請他打開 \`get_app\` 的 \`devUrl\`。存檔後他的畫面馬上更新，資料只能讀。改了 \`aina.json\` 要先 push 才算數。設定都是平台的，不要另外寫 \`vite.config\`。
 3. 用 MCP 的 \`get_app\` 看版本、建置錯誤，和 APP 執行時的錯誤。
 4. 自己先試。主人允許你用瀏覽器時，\`browser_open\` 的 \`app\` 填 \`{ "nodeId": "這個 APP 的編號", "version": "preview" }\`，用 \`browser_read\` 看畫面，用 \`browser_devtools\` 看主控台和請求。錯誤的位置是 repo 裡的檔案和行號。有錯就回到第 2 步。
 5. 完成後用 \`request_app_publish\` 請人上線，寫清楚改了什麼。上線一定要由人按。

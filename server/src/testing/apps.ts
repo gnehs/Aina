@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import type { LiveHandler } from '../adapters/live'
 import type { SiteOptions } from '../app'
 import type { AppOverview } from '../apps/service'
 import { fileSignature, type PageKeys } from '../auth/apps'
@@ -17,7 +18,22 @@ export function serveWorld(site: SiteOptions = {}, dir = tempDir('aina-apps')) {
   let ahead = 0
   const world = createWorld(dir, { port, now: () => new Date(Date.now() + ahead), ...site })
   let app = world.aina.http({ port })
-  const server = Bun.serve({ port, idleTimeout: 60, fetch: (r, itself) => app.fetch(r, itself) })
+  const server = Bun.serve({
+    port,
+    idleTimeout: 60,
+    fetch: (request, bun) =>
+      app.fetch(request, {
+        requestIP: (r: Request) => bun.requestIP(r),
+        upgrade: (data: LiveHandler, protocol?: string) =>
+          bun.upgrade(request, { data, headers: protocol ? { 'sec-websocket-protocol': protocol } : {} }),
+      }),
+    websocket: {
+      data: {} as LiveHandler,
+      open: (ws) => ws.data.open(ws),
+      message: (ws, data) => ws.data.message(data),
+      close: (ws) => ws.data.close(),
+    },
+  })
   const address = `http://localhost:${port}`
   return {
     world,

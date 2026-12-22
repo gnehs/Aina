@@ -8,6 +8,7 @@
  */
 import type { Browser } from '../actions/browser'
 import type { Terminal } from '../actions/terminal'
+import type { DevUpdates } from '../actions/terminal-dev'
 import type { Session } from '../core/actor'
 import { findSteps, longest } from '../core/browse-view'
 import type { ProjectId } from '../core/ids'
@@ -136,6 +137,52 @@ export const openBrowserLive = (browser: Browser, session: Session, projectId: s
   open(projectId, browserCommand, (id, sink) => browser.live(session, id, sink))
 export const openTerminalLive = (terminal: Terminal, session: Session, projectId: string) =>
   open(projectId, terminalCommand, (id, sink) => terminal.live(session, id, sink))
+
+/**
+ * What a server in development tells an app's page, and back. `holds`: whether they may still look. null:
+ * no such server. The page is told so by the refusal, and asks again until there is one.
+ */
+export async function openDevLive(
+  listen: (sink: { said(data: string): void; end(why: HangUp): void }) => Promise<DevUpdates | null>,
+  holds: () => boolean,
+): Promise<LiveHandler | null> {
+  let socket: LiveSocket | null = null
+  let ended: HangUp | null = null
+  const waiting: string[] = []
+  const end = (why: HangUp) => {
+    ended ??= why
+    socket?.close(liveClosed[ended].code, liveClosed[ended].reason)
+  }
+  const updates = await listen({ said: (data) => (socket ? socket.send(data) : waiting.push(data)), end })
+  if (!updates) return null
+  const stillAllowed = () => {
+    let why: HangUp = 'not_allowed'
+    try {
+      if (holds()) return true
+    } catch (e) {
+      console.error('dev server: could not ask whether they still may watch', e)
+      why = 'closing'
+    }
+    end(why)
+    return false
+  }
+  let timer: ReturnType<typeof setInterval> | null = null
+  return {
+    open(s) {
+      socket = s
+      if (ended) return end(ended)
+      for (const data of waiting.splice(0)) s.send(data)
+      timer = setInterval(stillAllowed, recheckMs)
+    },
+    message(data) {
+      if (typeof data === 'string' && stillAllowed()) updates.send(data)
+    },
+    close() {
+      if (timer) clearInterval(timer)
+      updates.close()
+    },
+  }
+}
 
 function open<C>(
   projectId: string,

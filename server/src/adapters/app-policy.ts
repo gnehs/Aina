@@ -42,9 +42,10 @@ export const platformFiles = {
 
 /**
  * An app's own page. `hosts` is what this version declared and an owner agreed to; nothing can be
- * agreed to yet, so callers pass none.
+ * agreed to yet, so callers pass none. `nonce`: for a server in development, which puts styles in the
+ * page as <style>. They are held to the same addresses as every other.
  */
-export function appPolicy({ origin, base }: Ground, hosts: readonly OutsideHost[]): Policy {
+export function appPolicy({ origin, base }: Ground, hosts: readonly OutsideHost[], nonce?: string): Policy {
   const own = `${origin}${base}`
   const outside = hosts.map((h) => `https://${h}`)
   const from = (...sources: string[]) => [own, ...sources].join(' ')
@@ -53,7 +54,7 @@ export function appPolicy({ origin, base }: Ground, hosts: readonly OutsideHost[
     'content-security-policy': csp([
       "default-src 'none'",
       `script-src ${from()}`,
-      `style-src ${from()}`,
+      `style-src ${from(...(nonce ? [`'nonce-${nonce}'`] : []))}`,
       `img-src ${from('data:', 'blob:', ...outside)}`,
       `font-src ${from()}`,
       `media-src ${from('blob:', ...outside)}`,

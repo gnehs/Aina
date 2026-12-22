@@ -73,6 +73,9 @@ RUN bun install --frozen-lockfile --filter @aina/app-kit --filter @aina/sdk --fi
 RUN cd ui/node_modules/lucide-react/dist && rm -rf cjs umd && find . -name '*.map' -delete
 COPY sdk/src sdk/src
 COPY ui/src ui/src
+# `aina-dev`, which every project may run.
+COPY app-kit/bin app-kit/bin
+RUN chmod 755 app-kit/bin/*
 
 # The tools agents' commands use, and what the terminal program separates projects with: iproute2,
 # util-linux and procps. `bun run --cwd server test:terminal` runs the tests on this stage.

@@ -457,6 +457,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     guestBudget: site.guestBudget ?? createGuestBudget(),
     registry,
     files: files.web,
+    dev: terminal.dev,
     siteUrl,
   })
   const webAuth = createWebAuth(aina, { rp, limits, argon2, sso })

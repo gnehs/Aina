@@ -10,6 +10,7 @@ import type { Lookup } from '../programs/dial'
 import { createReach, insideName, type OwnName } from '../programs/reach'
 import { type Handlers, serveProgram } from '../programs/serve'
 import { type CheckedOut, checkedOut, checkoutScript } from './checkout'
+import { createDevClient, type DevClient } from './dev'
 import { type Door, gitSettings, openDoor } from './door'
 import { answerBytes, type FileAnswer, type FileJob, readAnswer } from './files'
 import { createOutput, type Output } from './output'
@@ -73,6 +74,7 @@ type Project = {
   stops: number
   place: Promise<Place> | null
   door: Door | null
+  dev: DevClient | null
   /** A key for each command that runs, to what aina noted about it (door.ts). */
   readonly keys: Map<string, string>
   /** ~/app is there and has this commit; null: it is only known to be there; undefined: not even that. */
@@ -161,6 +163,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
         stops: 0,
         place: null,
         door: null,
+        dev: null,
         keys: new Map(),
         current: undefined,
         movedAt: 0,
@@ -228,6 +231,18 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     p.door = door
     return { socket, close: door.close }
   }
+  /** Looking at an app starts nothing: where nothing runs there is no server. */
+  async function devOf(project: string): Promise<DevClient> {
+    const p = projects.get(project)
+    const place = p?.closing ? null : await p?.place?.catch(() => null)
+    if (!p || !place || p.closing) throw new TerminalFailure('no_server')
+    p.dev ??= createDevClient({
+      ...place.dev,
+      onSaid: (socket, data) => emit('dev_said', { project, socket, data }),
+      onGone: (socket) => emit('dev_gone', { project, socket }),
+    })
+    return p.dev
+  }
   const exchangeOf = (project: string, id: string) => {
     const door = projects.get(project)?.door
     if (!door) throw new TerminalFailure('unknown_transfer')
@@ -285,6 +300,8 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       await opened?.close().catch(failed(p))
       p.door?.close()
       p.door = null
+      p.dev?.closeAll()
+      p.dev = null
       await Promise.all(open.map((c) => c.ended))
       p.place = null
       p.usage = { ...p.usage, memoryMb: 0 }
@@ -857,6 +874,21 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       const e = exchangeOf(project, exchange)
       if (body.length) await e.give(body)
       if (last) e.end()
+      return {}
+    },
+    async dev_get({ project, path, accept }) {
+      return (await devOf(project)).get(path, accept)
+    },
+    async dev_open({ project, socket, path, protocol }) {
+      await (await devOf(project)).open(socket, path, protocol)
+      return {}
+    },
+    dev_send({ project, socket, data }) {
+      projects.get(project)?.dev?.send(socket, data)
+      return {}
+    },
+    dev_close({ project, socket }) {
+      projects.get(project)?.dev?.close(socket)
       return {}
     },
     async stop_project({ project }) {

@@ -49,6 +49,7 @@ import type {
 import type { Files } from './files'
 import { type FinishUpload, receiveFile } from './receiving'
 import { eventRecord } from './services'
+import { createDevServers } from './terminal-dev'
 import { cleanOutput, shortened } from './terminal-output'
 
 export const terminalPolicy = {
@@ -378,6 +379,8 @@ export function createTerminal(deps: TerminalDeps) {
   }
   function happened(e: TerminalEvent) {
     if (e.event === 'git') return void serveGit(e.value)
+    if (e.event === 'dev_said') return dev.said(e.value.socket, e.value.data)
+    if (e.event === 'dev_gone') return dev.gone(e.value.socket)
     const desk = desks.get(e.value.project as ProjectId)
     if (!desk) return
     switch (e.event) {
@@ -403,6 +406,8 @@ export function createTerminal(deps: TerminalDeps) {
     }
     changed(desk)
   }
+
+  const dev = createDevServers({ link: async () => ((await check()) === null ? link : null), report })
 
   // ——— git from inside ———
 
@@ -472,6 +477,7 @@ export function createTerminal(deps: TerminalDeps) {
 
   function onClose() {
     known = null
+    dev.allGone()
     for (const desk of desks.values()) {
       desk.loaded = null
       for (const id of desk.commands.keys()) desk.before.add(id)
@@ -1157,6 +1163,7 @@ export function createTerminal(deps: TerminalDeps) {
   function leave() {
     if (timer) clearInterval(timer)
     why = 'closed'
+    dev.allGone()
     for (const desk of desks.values()) {
       for (const v of [...desk.viewers]) v.sink.end('closing')
       desk.viewers.clear()
@@ -1173,6 +1180,7 @@ export function createTerminal(deps: TerminalDeps) {
     },
     account,
     live,
+    dev,
     /** An admin changed what is open inside the network: connections it no longer covers end now. */
     async addressesChanged() {
       await Promise.all([...desks.values()].map(rulesChanged)).catch((e) => report('changed addresses', e))
@@ -1191,6 +1199,7 @@ export function createTerminal(deps: TerminalDeps) {
       const desk = desks.get(projectId)
       for (const v of [...(desk?.viewers ?? [])]) v.sink.end('not_allowed')
       desk?.viewers.clear()
+      dev.forget(projectId)
       if (!(await check())) await link?.ask('keep', { projects: aina.projectSummaries().map((p) => p.id) })
       desks.delete(projectId)
     },

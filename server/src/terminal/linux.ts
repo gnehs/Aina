@@ -20,12 +20,15 @@ import {
 import { join } from 'node:path'
 import { parseStat } from '../programs/processes'
 import { startProxy } from '../programs/proxy'
+import { answerAt, takeSpares } from './dev'
 import { apartProblem, createSteps, findTools, lookAround, system, systemPath, type Tools } from './linux-steps'
 import type { Problem } from './protocol'
 import {
   bridgePort,
   commonEnv,
+  devPort,
   folderKb,
+  kitTools,
   linkKit,
   type OwnProcess,
   type Place,
@@ -143,9 +146,13 @@ export function createLinux(opts: {
       : []
 
   /** Keeps the project's network while nothing else runs in it, and is the bridge to the way out. */
-  function startHolder(uid: number, socket: string): Promise<ChildProcess> {
+  function startHolder(uid: number, socket: string, wayIn: string): Promise<ChildProcess> {
     return new Promise((resolve, reject) => {
-      const { argv, cwd, env } = steps.apart(uid, [...opts.self, '--bridge', socket, String(bridgePort)])
+      const { argv, cwd, env } = steps.apart(uid, [
+        ...[...opts.self, '--bridge'],
+        ...[socket, String(bridgePort)],
+        ...[wayIn, String(devPort)],
+      ])
       const [command = '', ...args] = argv
       const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], detached: true, cwd, env })
       let said = ''
@@ -221,6 +228,17 @@ export function createLinux(opts: {
       const proxy = await startProxy({ ...exit, socket })
       chownSync(socket, uid, uid)
       chmodSync(socket, 0o600)
+      const wayIn = join(run, 'dev.sock')
+      const spares = takeSpares(wayIn)
+      await spares.listen()
+      chownSync(wayIn, uid, uid)
+      const dev = { socket: join(opts.runtime, `${uid}.dev`), port: devPort }
+      const shutDev = await answerAt(dev.socket, spares.dial)
+      const shut = () => {
+        shutDev()
+        spares.close()
+        proxy.stop()
+      }
       open.add(uid)
       runNow(steps.user(uid, [tools.mkdir, '-p', '-m', '700', join(home, '.tmp')]))
 
@@ -234,7 +252,7 @@ export function createLinux(opts: {
         if (child && child.exitCode === null && child.signalCode === null) return child
         // Of the commands that found it gone together, the first starts the new one for all.
         if (holder !== found) return held()
-        const next = startHolder(uid, socket)
+        const next = startHolder(uid, socket, wayIn)
         holder = next
         try {
           const started = await next
@@ -250,7 +268,7 @@ export function createLinux(opts: {
         await held()
       } catch (e) {
         open.delete(uid)
-        proxy.stop()
+        shut()
         throw e
       }
 
@@ -261,13 +279,14 @@ export function createLinux(opts: {
 
       const place: Place = {
         home,
+        dev,
         env: {
-          ...commonEnv(home, bridgePort, opts.kit),
+          ...commonEnv(home, bridgePort, devPort, opts.kit),
           PATH: [
             `${home}/.local/bin`,
             `${home}/.bun/bin`,
             systemPath,
-            ...(opts.kit ? [join(opts.kit, '.bin')] : []),
+            ...(opts.kit ? [join(opts.kit, '.bin'), kitTools(opts.kit)] : []),
           ].join(':'),
         },
         async enter(argv, within) {
@@ -294,7 +313,7 @@ export function createLinux(opts: {
             for (const p of processes()) if (p.uid !== uid) signal(p.pid, 'SIGKILL')
             await endUser(uid)
           }
-          proxy.stop()
+          shut()
           rmSync(run, { recursive: true, force: true })
         },
       }
