@@ -71,6 +71,7 @@ export const failureCodes = [
   'bad_key',
   'no_chooser',
   'approval_changed',
+  'too_large',
   'internal',
 ] as const
 export type FailureCode = (typeof failureCodes)[number]

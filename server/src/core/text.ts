@@ -888,6 +888,7 @@ export const text = {
       not_allowed: (path: string) => `沒有辦法讀寫 ${path}。請用 run_command 執行 ls -l 確認它的權限`,
       unknown_transfer: '傳送中斷了，請再試一次',
       timeout: '終端機太久沒有反應，請再試一次',
+      too_large: '內容太大，一次送不過去。請分成幾個檔案，或用 run_command 在工作資料夾裡產生',
       crashed: '終端機服務中途關閉了，正在跑的指令都停了。請再試一次',
       internal: '終端機發生沒有預期的錯誤，請再試一次',
     },
@@ -1021,6 +1022,7 @@ export const text = {
       no_chooser: (label: string) => `點「${label}」沒有打開選檔視窗。請用 browser_read 找檔案欄位的編號`,
       approval_changed: (label: string) =>
         `核准之後頁面或填的內容改了，所以沒有按「${label}」。請重新用 browser_read 確認，再用 request_approval 要求一次`,
+      too_large: '內容太大，一次送不過去。請分次處理',
       internal: '瀏覽器發生沒有預期的錯誤，請再試一次',
     },
     downloadFolder: '瀏覽器下載',

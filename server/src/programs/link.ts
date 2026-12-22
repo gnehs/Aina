@@ -8,6 +8,7 @@ import {
   type EventOf,
   encodeFrame,
   frameReader,
+  isObject,
   ProgramFailure,
   type RequestTable,
   type Said,
@@ -32,6 +33,11 @@ const requestMs = 55_000
 const gone = () => new ProgramFailure('crashed', 'program')
 export const isGone = (e: unknown): boolean =>
   e instanceof ProgramFailure && e.code === 'crashed' && e.detail === 'program'
+
+const isSaid = (m: Readonly<Record<string, unknown>>) =>
+  'event' in m
+    ? typeof m.event === 'string' && isObject(m.value)
+    : typeof m.id === 'number' && (m.ok === true || (m.ok === false && typeof m.code === 'string'))
 
 export function createLink<R extends RequestTable, E>(
   opts: LinkOptions<R>,
@@ -78,14 +84,22 @@ export function createLink<R extends RequestTable, E>(
   }
 
   function ready(s: Socket): Socket {
-    const read = frameReader<Said<E>>((m, body) => {
+    const read = frameReader<Said<E>>(isSaid, (m, body) => {
       if ('event' in m) return onEvent(m, Buffer.from(body))
       const w = waiting.get(m.id)
       waiting.delete(m.id)
       if (m.ok) w?.resolve({ value: m.value, body: Buffer.from(body) })
-      else w?.reject(new ProgramFailure(m.code, m.detail))
+      else w?.reject(new ProgramFailure(m.code, String(m.detail ?? '')))
     })
-    s.on('data', (chunk: Buffer) => read(chunk))
+    s.on('data', (chunk: Buffer) => {
+      // Thrown from here it would end all of aina. What cannot be understood, or acted on, ends this connection.
+      try {
+        read(chunk)
+      } catch (e) {
+        console.error(`${opts.entry}: ${e instanceof Error ? e.message : String(e)}`)
+        s.destroy()
+      }
+    })
     s.on('error', () => s.destroy())
     s.once('close', () => {
       socket = null
@@ -109,6 +123,7 @@ export function createLink<R extends RequestTable, E>(
     const s = socket
     if (!s) throw gone()
     const id = ++nextId
+    const frame = encodeFrame({ id, name, input }, body)
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         waiting.delete(id)
@@ -124,7 +139,7 @@ export function createLink<R extends RequestTable, E>(
           reject(e)
         },
       })
-      s.write(encodeFrame({ id, name, input }, body))
+      s.write(frame)
     })
   }
 
