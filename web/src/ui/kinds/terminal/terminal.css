@@ -1,0 +1,360 @@
+/* The terminal: tabs, one line about what is shown, and the screen. Everything else is in the details column. */
+.terminal-pane,
+.terminal-details {
+  --terminal-font: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang TC", "Noto Sans TC", monospace;
+}
+
+.terminal-pane {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+.terminal-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 4px 8px 0;
+  border-block-end: 1px solid var(--line);
+}
+
+@property --terminal-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --terminal-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* One row that scrolls. An edge fades while there are more tabs beyond it. */
+.terminal-tabs {
+  --fade: 2rem;
+  display: flex;
+  min-inline-size: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-padding-inline: var(--fade);
+  mask:
+    linear-gradient(black, black) no-clip subtract,
+    linear-gradient(to right, black, transparent) 0 0 / var(--terminal-fade-start) 100% no-repeat no-clip,
+    linear-gradient(to right, transparent, black) 100% 0 / var(--terminal-fade-end) 100% no-repeat no-clip;
+  animation:
+    terminal-fade-start linear both,
+    terminal-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  animation-range:
+    0 var(--fade),
+    calc(100% - var(--fade)) 100%;
+}
+
+@keyframes terminal-fade-start {
+  to {
+    --terminal-fade-start: var(--fade);
+  }
+}
+
+@keyframes terminal-fade-end {
+  from {
+    --terminal-fade-end: var(--fade);
+  }
+}
+
+.terminal-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  max-inline-size: 200px;
+  min-block-size: 34px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  color: var(--ink-muted);
+  cursor: pointer;
+
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+
+  &:hover {
+    color: var(--ink);
+  }
+
+  &[aria-selected="true"] {
+    color: var(--ink);
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset: auto 6px 0;
+      border-block-end: 2px solid var(--accent);
+    }
+  }
+}
+
+.terminal-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.terminal-mark {
+  flex: none;
+  color: var(--icon-strong);
+
+  &[data-now="running"] {
+    color: var(--accent);
+    animation: terminal-turn 1.2s linear infinite;
+  }
+  &[data-now="done"] {
+    color: var(--success);
+  }
+  &[data-now="failed"] {
+    color: var(--danger);
+  }
+}
+
+@keyframes terminal-turn {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .terminal-mark[data-now="running"] {
+    animation: none;
+  }
+}
+
+.terminal-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+.terminal-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: none;
+  padding: 8px 12px 8px 16px;
+  font-size: 13px;
+
+  & .button {
+    flex: none;
+  }
+}
+
+.terminal-bar-text {
+  display: grid;
+  gap: 1px;
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+
+  & code {
+    max-block-size: 4.8em;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    font: 13px/1.6 var(--terminal-font);
+  }
+
+  & strong {
+    font-weight: 600;
+  }
+}
+
+.terminal-screen {
+  position: relative;
+  flex: 1;
+  min-block-size: 0;
+  padding: 4px 0 8px 16px;
+  overflow: hidden;
+  background: var(--paper);
+  touch-action: none;
+
+  & .xterm {
+    block-size: 100%;
+  }
+
+  /* Black by default, and it shows below the last whole row. */
+  & .xterm .xterm-viewport {
+    background: var(--paper);
+  }
+}
+
+.terminal-keys {
+  display: flex;
+  flex: none;
+  min-inline-size: 0;
+  margin: 0;
+  border: 0;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 6px 12px;
+  padding-block-end: max(6px, env(safe-area-inset-bottom));
+  border-block-start: 1px solid var(--line);
+
+  & .button {
+    flex: none;
+    min-inline-size: 44px;
+    justify-content: center;
+  }
+}
+
+.terminal-blocked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  flex: none;
+  padding: 6px 8px 6px 16px;
+  border-block-end: 1px solid var(--line);
+  background: color-mix(in oklab, var(--warning) 9%, var(--paper));
+  font-size: 13px;
+
+  & > svg {
+    flex: none;
+    color: var(--warning);
+  }
+
+  & > span:first-of-type {
+    flex: 1 1 200px;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.terminal-blocked-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.terminal-alone {
+  display: grid;
+  gap: 10px;
+  place-self: center;
+  justify-items: center;
+  max-inline-size: 460px;
+  padding: 24px;
+  text-align: center;
+  text-wrap: pretty;
+
+  & h2 {
+    font-size: 17px;
+    text-wrap: balance;
+  }
+}
+
+/* In the details column */
+
+.terminal-details {
+  display: grid;
+  gap: 20px;
+  margin-block-start: 16px;
+  padding-block-start: 16px;
+  border-block-start: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.6;
+
+  & section {
+    display: grid;
+    gap: 6px;
+    min-inline-size: 0;
+  }
+
+  & h3 {
+    font-size: 13px;
+    font-weight: 600;
+  }
+}
+
+.terminal-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  & li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-block-size: 32px;
+  }
+
+  & li > svg {
+    flex: none;
+    color: var(--icon-strong);
+  }
+}
+
+.terminal-list-name {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.terminal-add {
+  display: flex;
+  gap: 6px;
+
+  & .input {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  & .button {
+    flex: none;
+  }
+}
+
+.terminal-sets {
+  display: flex;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.terminal-older {
+  display: grid;
+  margin: 0 -8px;
+  padding: 0;
+  list-style: none;
+
+  & button {
+    display: grid;
+    inline-size: 100%;
+    padding: 5px 8px;
+    border: 0;
+    border-radius: var(--radius-s);
+    background: none;
+    text-align: start;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--hover-main);
+    }
+  }
+
+  & code {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 12.5px/1.6 var(--terminal-font);
+  }
+}

@@ -30,7 +30,7 @@ import type {
 import { type Grantee, granteeOf, type Session } from '../core/actor'
 import type { BrowserLogEntry, BrowserLogKind, BrowserState } from '../core/browse'
 import { Abort, fail } from '../core/errors'
-import type { AgentId, FileId, ProjectId, UploadId, UserId } from '../core/ids'
+import type { AgentId, FileId, ProjectId, UserId } from '../core/ids'
 import { Picture } from '../core/picture'
 import type { OpenedAddress } from '../core/reach'
 import { text } from '../core/text'
@@ -39,6 +39,7 @@ import { isGone } from '../programs/link'
 import { ProgramFailure } from '../programs/wire'
 import type { AinaDb } from '../store/aina-db'
 import type { Files } from './files'
+import { type FinishUpload, receiveFile } from './receiving'
 import { writeMetaFor } from './services'
 
 export const browserPolicy = {
@@ -177,13 +178,7 @@ export type BrowserDeps = {
   readonly gate: Gate
   readonly files: Files
   readonly resume: (grantee: Grantee) => Session | null
-  /** Lists an upload whose bytes have arrived, through files.upload. */
-  readonly finishUpload: (
-    session: Session,
-    projectId: ProjectId,
-    id: UploadId,
-    reason: string,
-  ) => Promise<string | null>
+  readonly finishUpload: FinishUpload
   /** Holds one folder per person. */
   readonly users: string
   /** Why there is no browser here, or how to reach it. */
@@ -427,24 +422,18 @@ export function createBrowser(deps: BrowserDeps) {
     const h = session && gate.open(session, desk.projectId, { mode: 'write', role: 'use' })
     if (!session || !h?.ok) return fail.notAllowed(text.browser.downloadNoOne)
     const reason = text.browser.downloadReason(host ?? '')
-    const upload = deps.files.project.startUpload(
-      h.value,
-      writeMetaFor(aina, session, 'browser.download', { reason }),
-      { folder: text.browser.downloadFolder, name: d.name, size: d.size },
-    )
     let offset = 0
-    const body = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        const piece = await ask('take_file', { profile: desk.key, id: d.id, offset })
-        if (piece.body.length === 0) return controller.close()
-        offset += piece.body.length
-        controller.enqueue(new Uint8Array(piece.body))
+    return receiveFile(deps, h.value, writeMetaFor(aina, session, 'browser.download', { reason }), {
+      folder: text.browser.downloadFolder,
+      name: d.name,
+      size: d.size,
+      reason,
+      async next() {
+        const { body } = await ask('take_file', { profile: desk.key, id: d.id, offset })
+        offset += body.length
+        return body.length ? body : null
       },
     })
-    const done = await deps.files.web.append(session, desk.projectId, upload.uploadId, 0, body)
-    if (done.kind === 'refused') return fail.notAllowed(done.message)
-    if (done.kind !== 'complete') return fail.notAllowed(text.browser.downloadBroken)
-    return deps.finishUpload(session, desk.projectId, upload.uploadId, reason)
   }
 
   /** Files of the library, copied to where the browser program can hand them to a page. */

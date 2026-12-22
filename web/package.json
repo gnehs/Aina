@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "verify": "vite build && bun scripts/verify.ts && bun scripts/verify-auth.ts && bun scripts/verify-members.ts && bun scripts/verify-sheet.ts && bun scripts/verify-sheet-paste.ts && bun scripts/verify-doc.ts && bun scripts/verify-sso.ts && bun scripts/verify-database.ts && bun scripts/verify-database-2.ts && bun scripts/verify-files.ts && bun scripts/verify-apps.ts && bun scripts/verify-import.ts && bun scripts/verify-export.ts && bun scripts/verify-browser.ts"
+    "verify": "vite build && bun scripts/verify.ts && bun scripts/verify-auth.ts && bun scripts/verify-members.ts && bun scripts/verify-sheet.ts && bun scripts/verify-sheet-paste.ts && bun scripts/verify-doc.ts && bun scripts/verify-sso.ts && bun scripts/verify-database.ts && bun scripts/verify-database-2.ts && bun scripts/verify-files.ts && bun scripts/verify-apps.ts && bun scripts/verify-import.ts && bun scripts/verify-export.ts && bun scripts/verify-browser.ts && bun scripts/verify-terminal.ts"
   },
   "dependencies": {
     "@blocknote/core": "0.58.0",
@@ -21,6 +21,7 @@
     "@univerjs/preset-sheets-data-validation": "1.6.3",
     "@univerjs/preset-sheets-note": "1.6.3",
     "@univerjs/presets": "1.6.3",
+    "@xterm/xterm": "6.0.0",
     "lucide-react": "1.94.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"

@@ -4,6 +4,7 @@ import type { Browser } from '../actions/browser'
 import type { Exports } from '../actions/exports'
 import type { Files } from '../actions/files'
 import type { Invoke } from '../actions/invoke'
+import type { Terminal } from '../actions/terminal'
 import { devicePolicy } from '../auth/devices'
 import type { Directories } from '../auth/directory'
 import type { Client } from '../auth/logins'
@@ -26,7 +27,7 @@ import type { AppSite } from './apps'
 import { bodyLimit, withinBodyLimit } from './body'
 import { createFileRoutes, fileResponse, linkGone } from './files'
 import { gitLoginRequired } from './git'
-import { type LiveHandler, openLive } from './live'
+import { type LiveHandler, openBrowserLive, openTerminalLive } from './live'
 import { handleMcpRequest, type McpDeps } from './mcp'
 import {
   appProblemPage,
@@ -139,6 +140,7 @@ export function createHttpApp(deps: {
   apps: AppSite
   git: (session: Session, request: Request, repo: string, path: string) => Promise<Response>
   browser: Browser
+  terminal: Terminal
   visible: McpDeps['visible']
   config: HttpConfig
   /** The built web app, served after the API routes; the last handler is the SPA fallback. */
@@ -315,19 +317,21 @@ export function createHttpApp(deps: {
   })
 
   /**
-   * A browser opens a WebSocket for any site that asks and sends the cookie along, and an upgrade is a
-   * GET, which the Origin rule above lets by. So this one names its Origin itself.
+   * The live views. A browser opens a WebSocket for any site that asks and sends the cookie along, and an
+   * upgrade is a GET, which the Origin rule above lets by. So these name their Origin themselves.
    */
-  app.get('/api/browser/live/:projectId', (c) => {
+  const live = (c: Context<Env>, open: (session: Session, projectId: string) => LiveHandler | null) => {
     if (!originAllowed(c.req.raw)) return failure('bad_origin', text.errors.badOrigin, 403)
     const who = identify(c, 'web')
     if ('error' in who) return who.error
-    const live = openLive(deps.browser, who.session, c.req.param('projectId'))
-    if (!live) return failure('not_found', text.errors.notFound, 404)
-    if (c.env?.upgrade?.(live)) return new Response(null)
-    live.close()
+    const handler = open(who.session, c.req.param('projectId') ?? '')
+    if (!handler) return failure('not_found', text.errors.notFound, 404)
+    if (c.env?.upgrade?.(handler)) return new Response(null)
+    handler.close()
     return failure('invalid', text.errors.invalid, 426)
-  })
+  }
+  app.get('/api/browser/live/:projectId', (c) => live(c, (s, id) => openBrowserLive(deps.browser, s, id)))
+  app.get('/api/terminal/live/:projectId', (c) => live(c, (s, id) => openTerminalLive(deps.terminal, s, id)))
 
   app.all('/mcp', async (c) => {
     const who = identify(c, 'mcp')

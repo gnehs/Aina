@@ -15,7 +15,7 @@ function Drawn({ size = 16, className, d }: GlyphProps & { d: string }) {
   )
 }
 
-/* Solar Icons (bold): document-text, sheet, database, window-frame, compass, notebook, kanban-square. */
+/* Solar Icons (bold): document-text, sheet, database, window-frame, compass, programming, notebook, kanban-square. */
 const DocGlyph = (p: GlyphProps) => (
   <Drawn
     {...p}
@@ -46,6 +46,12 @@ const BrowserGlyph = (p: GlyphProps) => (
     d="M12 22C17.52 22 22 17.52 22 12C22 6.48 17.52 2 12 2C6.48 2 2 6.48 2 12C2 17.52 6.48 22 12 22ZM13.96 14.09C13.76 14.26 13.52 14.36 13.02 14.56C10.71 15.48 9.56 15.95 8.9 15.5C8.74 15.39 8.61 15.26 8.5 15.1C8.05 14.44 8.52 13.29 9.44 10.98C9.64 10.48 9.74 10.24 9.9 10.04C9.95 9.99 9.99 9.95 10.04 9.9C10.24 9.74 10.48 9.64 10.98 9.44C13.29 8.52 14.44 8.05 15.1 8.5C15.26 8.61 15.39 8.74 15.5 8.9C15.95 9.56 15.48 10.71 14.56 13.02C14.36 13.52 14.26 13.76 14.1 13.96C14.05 14.01 14.01 14.05 13.96 14.09Z"
   />
 )
+const TerminalGlyph = (p: GlyphProps) => (
+  <Drawn
+    {...p}
+    d="M3.46 3.46C2 4.93 2 7.29 2 12C2 16.71 2 19.07 3.46 20.54C4.93 22 7.29 22 12 22C16.71 22 19.07 22 20.54 20.54C22 19.07 22 16.71 22 12C22 7.29 22 4.93 20.54 3.46C19.07 2 16.71 2 12 2C7.29 2 4.93 2 3.46 3.46ZM6.42 9.52C6.69 9.2 7.16 9.16 7.48 9.42L7.76 9.65C8.36 10.16 8.88 10.59 9.23 10.98C9.61 11.4 9.91 11.88 9.91 12.5C9.91 13.12 9.61 13.6 9.23 14.02C8.88 14.41 8.36 14.84 7.76 15.35L7.48 15.58C7.16 15.84 6.69 15.8 6.42 15.48C6.16 15.16 6.2 14.69 6.52 14.42L6.75 14.23C7.41 13.68 7.84 13.32 8.12 13.01C8.38 12.72 8.41 12.59 8.41 12.5C8.41 12.41 8.38 12.28 8.12 11.99C7.84 11.68 7.41 11.32 6.75 10.77L6.52 10.58C6.2 10.31 6.16 9.84 6.42 9.52ZM17.75 15C17.75 15.41 17.41 15.75 17 15.75H12C11.59 15.75 11.25 15.41 11.25 15C11.25 14.59 11.59 14.25 12 14.25H17C17.41 14.25 17.75 14.59 17.75 15Z"
+  />
+)
 const NotesGlyph = (p: GlyphProps) => (
   <Drawn
     {...p}
@@ -65,6 +71,7 @@ const kindIcon: Record<string, Glyph> = {
   database: DatabaseGlyph,
   app: AppGlyph,
   browser: BrowserGlyph,
+  terminal: TerminalGlyph,
 }
 
 export const iconOfKind = (kind: string): Glyph => (isNodeKind(kind) ? (kindIcon[kind] ?? FileQuestion) : FileQuestion)

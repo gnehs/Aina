@@ -138,7 +138,6 @@ export type FailureCode =
   | 'no_file'
   | 'outside'
   | 'not_a_file'
-  | 'too_big'
   | 'not_allowed'
   | 'unknown_transfer'
   | 'timeout'

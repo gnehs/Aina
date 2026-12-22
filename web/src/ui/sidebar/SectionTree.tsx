@@ -8,6 +8,7 @@ import { useBrowserActivity } from '../../state/browsers'
 import { notify } from '../../state/feedback'
 import { receiveFiles } from '../../state/imports'
 import { filesRoute, navigate } from '../../state/router'
+import { terminalActivity } from '../../state/terminals'
 import { getWorkspace, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { dataAttrs } from '../dom'
@@ -261,6 +262,23 @@ export function SectionTree({
   )
 }
 
+/** What agents are doing, on the row it happens in, or on the project's while that row is folded away. */
+function useMark(projectId: string, kind: string | null, expanded: boolean) {
+  const browser = useBrowserActivity(projectId)
+  const running = terminalActivity.use(projectId)
+  const here = (k: string) => (kind === null ? !expanded : kind === k)
+  if (browser && here('browser')) {
+    const is = browser.needs.length ? 'needs' : browser.acting.length ? 'acting' : 'others'
+    if (is !== 'others' || !running) {
+      return { is, badge: text.browser.badge[is], label: text.browser.badgeLabel[is] } as const
+    }
+  }
+  if (running && here('terminal')) {
+    return { is: 'acting', badge: text.terminal.badge, label: text.terminal.badgeLabel } as const
+  }
+  return null
+}
+
 function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
   const ctx = useContext(TreeContext)
   const renaming = useWorkspace((s) => s.renaming)
@@ -274,11 +292,7 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
   const readOnly = !project || isReadOnly(project)
   const name = node ? node.title : (project?.name ?? '')
   const isRenaming = !!node && renaming?.id === node.id && renaming.where === 'tree'
-  // On the browser's own row, or on the project's while that row is folded away.
-  const activity = useBrowserActivity(meta.projectId)
-  const markHere = node ? node.kind === 'browser' : !meta.expanded
-  const now =
-    !activity || !markHere ? null : activity.needs.length ? 'needs' : activity.acting.length ? 'acting' : 'others'
+  const now = useMark(meta.projectId, node?.kind ?? null, meta.expanded)
 
   return usePart(
     ctx.handle,
@@ -286,7 +300,7 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
     { value: rowKey },
     {
       className: 'tree-row',
-      'aria-label': now ? text.browser.badgeLabel[now](name) : name,
+      'aria-label': now ? now.label(name) : name,
       ...dataAttrs({
         'data-row-key': rowKey,
         'data-kind': node ? node.kind : 'project',
@@ -346,8 +360,8 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
             <span className="tree-label">{name}</span>
           )}
           {now ? (
-            <span className="tree-badge" data-now={now}>
-              {text.browser.badge[now]}
+            <span className="tree-badge" data-now={now.is}>
+              {now.badge}
             </span>
           ) : null}
           {project?.lifecycle === 'draft' && !node ? (

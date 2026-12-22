@@ -6,6 +6,7 @@ const kindName: Record<NodeKind, string> = {
   database: '資料庫',
   app: '網頁',
   browser: '瀏覽器',
+  terminal: '終端機',
 }
 
 const causeName = {
@@ -23,6 +24,30 @@ const someRows = (names: readonly string[], total: number) => {
   if (!known.length) return ` ${total} 列`
   return `${known.map((n) => `「${n}」`).join('、')}${total > known.length ? `等 ${total} 列` : ''}`
 }
+
+/** 3.2 秒、2 分 5 秒、1 小時 3 分 */
+function span(from: string, to: string | null): string {
+  const s = Math.max(0, (Date.parse(to ?? new Date().toISOString()) - Date.parse(from)) / 1000)
+  if (s < 10 && to) return `${s.toFixed(1)} 秒`
+  if (s < 60) return `${Math.floor(s)} 秒`
+  if (s < 3600) return `${Math.floor(s / 60)} 分 ${Math.floor(s % 60)} 秒`
+  return `${Math.floor(s / 3600)} 小時 ${Math.floor((s % 3600) / 60)} 分`
+}
+const megabytes = (mb: number) => (mb >= 1024 ? `${Number((mb / 1024).toFixed(1))} GB` : `${mb} MB`)
+const commandEnded = {
+  stopped: '已停止',
+  timeout: '時間到，已停止',
+  memory: '記憶體超過上限，已停止',
+  disk: '空間不夠，已停止',
+  idle: '太久沒人使用，已停止',
+  lost: '服務中斷，已停止',
+} as const
+type CommandEnd = {
+  readonly at: string
+  readonly code: number | null
+  readonly why: keyof typeof commandEnded | 'exited'
+}
+const firstLine = (command: string) => command.trim().split('\n')[0] ?? ''
 
 export const text = {
   appName: 'Aina',
@@ -387,6 +412,22 @@ export const text = {
           : d.before !== null && d.number < d.before
             ? `把「${name}」回到第 ${d.number} 版`
             : `把「${name}」的第 ${d.number} 版上線`,
+      terminal: {
+        command: (d: { text: string; code: number | null; why: string; seconds: number }) => {
+          const how =
+            d.code !== null
+              ? d.code === 0
+                ? '完成'
+                : `失敗，代碼 ${d.code}`
+              : d.why in commandEnded
+                ? commandEnded[d.why as keyof typeof commandEnded]
+                : '已結束'
+          return `執行 ${firstLine(d.text)}（${how}，${d.seconds} 秒）`
+        },
+        shell: (open: boolean) => (open ? '打開 shell' : '關閉 shell'),
+        paused: (name: string, paused: boolean) => (paused ? `暫停 ${name} 使用終端機` : `讓 ${name} 繼續使用終端機`),
+        reach: (what: string, allowed: boolean) => (allowed ? `允許指令連到 ${what}` : `不再允許指令連到 ${what}`),
+      },
     },
     cellIn: (row: string, column: string) => `${row || '沒有名稱的列'}：${column}`,
     cellEmpty: '（空白）',
@@ -1855,6 +1896,96 @@ export const text = {
         gpu_crashed: '顯示卡程序一直當掉，已改用 CPU。重新啟動瀏覽器服務會再試一次。',
       },
       screenNote: '這只加速網頁本身的繪圖。傳到你畫面上的影像仍由 CPU 壓縮。',
+    },
+  },
+
+  terminal: {
+    label: '終端機',
+    loading: '正在連到終端機…',
+    lost: '連線中斷，正在重新連線…',
+    ended: '你不能再看這個終端機了。',
+    unavailable: '終端機現在不能用',
+    quiet: '現在沒有在跑的指令',
+    runningBy: (names: readonly string[]) => `${names.join('、')} 正在跑指令`,
+    developersOnly: '有「開發」權限的成員才能看指令和輸出。',
+    emptyTitle: '還沒有跑過指令',
+    emptyBody: 'Agent 跑的指令和輸出會即時出現在這裡。你也可以自己開一個 shell。',
+
+    tabs: '指令和 shell',
+    openShell: '開一個 shell',
+    shell: '我的 shell',
+    shellNote: '只有你看得到',
+    closeShell: '關閉',
+    stop: '停止',
+    tabName: (c: { kind: 'command' | 'shell'; text: string }) =>
+      c.kind === 'shell' ? '我的 shell' : firstLine(c.text).slice(0, 80),
+    status: (c: { kind: 'command' | 'shell'; startedAt: string; end: CommandEnd | null }) => {
+      const { startedAt, end } = c
+      if (!end) return c.kind === 'shell' ? '' : `執行中，${span(startedAt, null)}`
+      if (c.kind === 'shell') return '已關閉'
+      const how = end.why === 'exited' ? (end.code === 0 ? '完成' : `失敗，代碼 ${end.code}`) : commandEnded[end.why]
+      return `${how}，${span(startedAt, end.at)}`
+    },
+    field: 'shell 輸入。按 F6 離開',
+    output: '指令輸出。按 F6 離開',
+    gap: '〔中間的輸出太長，沒有留下〕',
+    keys: { label: '特殊按鍵', left: '左', up: '上', down: '下', right: '右' },
+
+    blockedNow: (site: string) => `指令連不到 ${site}，因為它不在允許的網站裡。`,
+    allow: '允許',
+    allowOf: (site: string) => `允許 ${site}`,
+    seeAll: '看清單',
+    dismiss: '先不要',
+
+    agents: 'Agent',
+    agentName: (name: string, owner: string | null) => (owner ? `${name}（${owner}）` : name),
+    paused: '已暫停，不能跑新的指令',
+    pause: '暫停',
+    resume: '繼續',
+    pauseOf: (name: string) => `暫停 ${name}`,
+    resumeOf: (name: string) => `讓 ${name} 繼續`,
+
+    sites: '允許的網站',
+    noSites: '還沒有。指令現在連不到任何網站。',
+    addSite: '允許一個網站',
+    addSet: (name: string) => `加入 ${name}`,
+    commonSites: '常用的網站',
+    forbid: (site: string) => `不再允許 ${site}`,
+    sitesNote: '可以寫 *.example.com 或 example.com:8443。允許能上傳的網站，等於允許把工作資料夾的內容送過去。',
+    ownerDecides: '由專案擁有者決定。',
+
+    blocked: '被擋下的連線',
+    blockedWhy: {
+      not_listed: (n: number) => `不在清單裡，${n} 次`,
+      not_opened: (n: number) => `內網的位址，還沒有開放，${n} 次`,
+      aina: (n: number) => `Aina 自己，不能連，${n} 次`,
+      never: (n: number) => `永遠不開放的位址，${n} 次`,
+      stand_in: (n: number) => `網路把它換成了假位址，請管理員設定 AINA_DNS，${n} 次`,
+    },
+
+    addresses: '內網位址',
+    address: (host: string, ports: readonly number[]) => (ports.length ? `${host}，埠 ${ports.join('、')}` : host),
+    addressesNote: '這些是管理員開放給終端機的。勾選後，這個專案的指令才連得到。',
+
+    folder: '工作資料夾',
+    usage: (u: { memoryMb: number; diskMb: number | null }, l: { memoryMb: number; diskMb: number }) =>
+      `${u.diskMb === null ? '' : `用了 ${megabytes(u.diskMb)}，上限 ${megabytes(l.diskMb)}。`}記憶體 ${megabytes(u.memoryMb)}，上限 ${megabytes(l.memoryMb)}。`,
+    folderNote: '這裡的檔案不在還原點裡，倒回專案也不會變。要留的東西請存進檔案庫。',
+    otherShells: (n: number) => `其他人開著 ${n} 個 shell。`,
+    macNote:
+      '這台 Mac 用 sandbox-exec 隔離，比 Linux 的容器弱：指令以你的帳號執行，也沒有程序數的上限。只適合開發和試用。',
+    older: '較早的指令',
+
+    badge: '執行中',
+    badgeLabel: (name: string) => `${name}，Agent 正在跑指令`,
+
+    admin: {
+      title: '終端機',
+      lead: 'Agent 和有「開發」權限的成員，可以在這台伺服器上隔離的地方跑指令。',
+      ready: '可以使用',
+      running: (n: number) => (n ? `現在有 ${n} 個專案在跑指令` : '現在沒有在跑的指令'),
+      limits: (l: { commands: number; memoryMb: number; diskMb: number; maxMinutes: number }) =>
+        `每個專案同時 ${l.commands} 個指令，記憶體 ${megabytes(l.memoryMb)}，工作資料夾 ${megabytes(l.diskMb)}，一個指令最長 ${l.maxMinutes} 分鐘。`,
     },
   },
 }

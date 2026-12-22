@@ -4,6 +4,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DeskState, LiveMessage } from './actions/browser'
 import { findChromium } from './browser/launch'
+import { type LiveServer, startLiveServer, until } from './testing/live-server'
 import { cleanupTempDirs, tempDir } from './testing/tmp'
 import { startWebsites, type Websites } from './testing/websites'
 import { createWorld } from './testing/world'
@@ -11,7 +12,6 @@ import { createWorld } from './testing/world'
 setDefaultTimeout(40_000)
 const password = 'corr3ct-馬-battery'
 
-type Answer<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }
 type Page = {
   tab: string
   page: string
@@ -23,8 +23,7 @@ describe.skipIf(!findChromium(process.env.AINA_CHROMIUM ?? null))('browser, end 
   let sites: Websites
   let dir: string
   let base = ''
-  let server: ReturnType<typeof Bun.spawn>
-  let log = ''
+  let server: LiveServer
   let ids: { project: string; agent: string; token: string; cookie: string; bob: string }
 
   const chromiums = () =>
@@ -34,37 +33,14 @@ describe.skipIf(!findChromium(process.env.AINA_CHROMIUM ?? null))('browser, end 
       .filter((l) => l.includes(`--user-data-dir=${dir}`)).length
 
   async function startServer() {
-    server = Bun.spawn([process.execPath, join(import.meta.dir, 'main.ts')], {
-      env: {
-        ...process.env,
-        AINA_DATA: dir,
-        PORT: '0',
-        AINA_ORIGIN: '',
-        AINA_BROWSER: 'auto',
-        AINA_BROWSER_ALLOW_PRIVATE: sites.allow.join(','),
-      },
-      stdout: 'pipe',
-      stderr: 'pipe',
-    })
-    const read = async (from: ReadableStream<Uint8Array>) => {
-      for await (const chunk of from) log += Buffer.from(chunk).toString()
-    }
-    void read(server.stdout as ReadableStream<Uint8Array>)
-    void read(server.stderr as ReadableStream<Uint8Array>)
-    const from = log.length
-    for (let i = 0; i < 200 && !/listening on (\S+)/.test(log.slice(from)); i++) await Bun.sleep(50)
-    base = log.slice(from).match(/listening on (\S+)/)?.[1] ?? ''
+    server = await startLiveServer(dir, { AINA_BROWSER: 'auto', AINA_BROWSER_ALLOW_PRIVATE: sites.allow.join(',') })
+    base = server.base
   }
-  const call = async <T>(who: 'agent' | 'person', name: string, input: object): Promise<Answer<T>> => {
-    const auth =
-      who === 'agent' ? { authorization: `Bearer ${ids.token}` } : { cookie: `aina_login=${ids.cookie}`, origin: base }
-    const res = await fetch(`${base}/api/actions/${name}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...auth },
-      body: JSON.stringify({ projectId: ids.project, ...input }),
+  const call = <T>(who: 'agent' | 'person', name: string, input: object) =>
+    server.call<T>(who === 'agent' ? { token: ids.token } : { cookie: ids.cookie }, name, {
+      projectId: ids.project,
+      ...input,
     })
-    return (await res.json()) as Answer<T>
-  }
   const ok = async <T = Page>(who: 'agent' | 'person', name: string, input: object): Promise<T> => {
     const r = await call<T>(who, name, input)
     if (!r.ok) throw new Error(`${name}: ${r.error.message}`)
@@ -76,11 +52,6 @@ describe.skipIf(!findChromium(process.env.AINA_CHROMIUM ?? null))('browser, end 
       .split('\n')
       .find((l) => like.test(l))
       ?.match(/\[(e\d+)\]/)?.[1] ?? `none of ${like} in ${page}`
-  const until = async (what: () => boolean | Promise<boolean>, ms = 8_000) => {
-    const end = Date.now() + ms
-    while (!(await what()) && Date.now() < end) await Bun.sleep(20)
-    expect(await what()).toBe(true)
-  }
 
   /** The person's screen. */
   function watch(headers: Record<string, string> = { cookie: `aina_login=${ids.cookie}`, origin: base }) {
@@ -134,8 +105,8 @@ describe.skipIf(!findChromium(process.env.AINA_CHROMIUM ?? null))('browser, end 
     await startServer()
   })
   afterAll(async () => {
-    server.kill('SIGKILL')
-    await server.exited
+    server.proc.kill('SIGKILL')
+    await server.proc.exited
     await sites.stop()
     cleanupTempDirs()
   })
@@ -312,8 +283,8 @@ describe.skipIf(!findChromium(process.env.AINA_CHROMIUM ?? null))('browser, end 
 
   test('neither the data folder nor the server’s output holds the password', async () => {
     await ok('agent', 'browser.open', { url: `${sites.url}/` })
-    server.kill('SIGTERM')
-    await server.exited
+    server.proc.kill('SIGTERM')
+    await server.proc.exited
     expect(chromiums()).toBe(0)
     const needles = [password, encodeURIComponent(password), password.slice(0, 8)].flatMap((s) => [
       Buffer.from(s),
@@ -330,7 +301,7 @@ describe.skipIf(!findChromium(process.env.AINA_CHROMIUM ?? null))('browser, end 
     }
     expect(looked).toBeGreaterThan(20)
     expect(holding).toEqual([])
-    expect(log).not.toContain(password)
+    expect(server.log()).not.toContain(password)
     await startServer()
   })
 
@@ -339,8 +310,8 @@ describe.skipIf(!findChromium(process.env.AINA_CHROMIUM ?? null))('browser, end 
     const tab = state.tabs.find((t) => t.url.endsWith('/account'))?.id ?? ''
     expect((await ok('agent', 'browser.read', { tab })).page).toContain('已登入')
     expect(chromiums()).toBeGreaterThan(0)
-    server.kill('SIGKILL')
-    await server.exited
+    server.proc.kill('SIGKILL')
+    await server.proc.exited
     await until(() => chromiums() === 0, 10_000)
     await startServer()
     expect((await ok('agent', 'browser.read', { tab })).page).toContain('已登入')

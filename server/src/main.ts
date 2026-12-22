@@ -12,7 +12,7 @@ const config = configFromEnv()
 const webDist = join(import.meta.dir, '..', '..', 'web', 'dist')
 
 const sso = ssoFromEnv()
-const aina = openAina(config.dataDir, { ...config, sso, browser: process.env })
+const aina = openAina(config.dataDir, { ...config, sso, browser: process.env, terminal: process.env })
 // Requests are handled after this module has run, so `app` exists by the first one; it needs the
 // port actually bound (PORT=0 picks one) to know this machine's own addresses.
 const server = Bun.serve({
@@ -69,6 +69,7 @@ const sweepUploads = () => aina.sweepUploads().catch((e) => console.error(text.c
 void sweepUploads()
 const sweepTimer = setInterval(sweepUploads, 5 * 60_000)
 void aina.browser.tidy()
+void aina.terminal.tidy()
 
 /**
  * Docker sends SIGKILL 10 seconds after SIGTERM by default. Requests still running get most of that,
@@ -83,11 +84,12 @@ async function shutdown() {
   stopping = true
   clearInterval(pointTimer)
   clearInterval(sweepTimer)
-  // First, and beside the drain: agents' calls end with it, and no Chromium may be left behind.
+  // First, and beside the drain: agents' calls end with it, and no Chromium or command may be left behind.
   const browserGone = aina.browser.stop().catch((e) => console.error(text.cli.browserStopFailed, e))
+  const terminalGone = aina.terminal.stop().catch((e) => console.error(text.cli.terminalStopFailed, e))
   const drained = await Promise.race([server.stop().then(() => true), Bun.sleep(drainMs).then(() => false)])
   if (!drained) await server.stop(true)
-  await browserGone
+  await Promise.all([browserGone, terminalGone])
   aina.close()
   process.exit(0)
 }

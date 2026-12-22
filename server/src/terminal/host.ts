@@ -301,8 +301,9 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     return command
   }
 
+  // No history file: the folder is the whole project's, what a person types in their shell is not.
   const shellRc = (place: Place) =>
-    place.script('shell.rc', "umask 077\nPS1='\\w \\$ '\nPROMPT_DIRTRIM=3\nHISTFILE=~/.shell_history\n")
+    place.script('shell.rc', "umask 077\nPS1='\\w \\$ '\nPROMPT_DIRTRIM=3\nunset HISTFILE\n")
 
   function forgetOld(p: Project) {
     const old = [...p.commands.values()].filter((c) => c.info.end)

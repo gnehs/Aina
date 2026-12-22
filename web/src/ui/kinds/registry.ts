@@ -11,11 +11,13 @@ export const kindViews: Record<NodeKind, Chunk> = {
   database: chunk(() => import('./database')),
   app: chunk(() => import('./app')),
   browser: chunk(() => import('./browser')),
+  terminal: chunk(() => import('./terminal')),
 }
 
 /** What a kind adds to the details column. Most add nothing. */
 export const kindDetails: Partial<Record<NodeKind, Chunk>> = {
   browser: chunk(() => import('./browser/details')),
+  terminal: chunk(() => import('./terminal/details')),
 }
 
 /** Fetches a kind's editor ahead of the click that will most likely follow. */
@@ -33,6 +35,7 @@ export const kindLayouts: Record<NodeKind, 'page' | 'fill'> = {
   database: 'fill',
   app: 'page',
   browser: 'fill',
+  terminal: 'fill',
 }
 
 export const fillsMain = (kind: string) => isNodeKind(kind) && kindLayouts[kind] === 'fill'

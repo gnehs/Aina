@@ -52,7 +52,7 @@ export function createMacos(opts: {
     '-D',
     `HOME=${home}`,
     '-D',
-    `RUN=${join(opts.runtime, home.split('/').at(-1) ?? '')}`,
+    `RUN=${join(realpathSync(opts.runtime), home.split('/').at(-1) ?? '')}`,
     '-p',
     profile({ port, read: [realpathSync(process.execPath), join(import.meta.dir, '..')] }),
     ...argv,
@@ -133,6 +133,7 @@ export function createMacos(opts: {
         env: {
           ...commonEnv(home, proxy.port),
           LANG: 'en_US.UTF-8',
+          BASH_SILENCE_DEPRECATION_WARNING: '1',
           ...(sdk ? { SDKROOT: sdk } : {}),
           PATH: [`${home}/.local/bin`, `${home}/.bun/bin`, ...tools].join(':'),
         },

@@ -1,3 +1,4 @@
+import { atLeast } from '../core/access'
 import type { ActorSnapshot, Via } from '../core/actor'
 import { type ChangeDetail, detailAudience, readDetail } from '../core/change'
 import { Abort, fail, RuleViolation, type UndoConflict } from '../core/errors'
@@ -59,6 +60,7 @@ type RowDb = {
 
 export type ChangeFilter = {
   readonly groupId?: string | undefined
+  readonly kind?: 'content' | 'event' | undefined
   /** Only changes that touched this one row, for things that are not nodes (a file). */
   readonly row?: { readonly table: string; readonly key: readonly Cell[] } | undefined
 }
@@ -86,13 +88,18 @@ function historyView(h: Handle) {
         .filter((r) => r.node_id === null || !h.visibility.hideAgentHidden || reach.reachable(r.node_id))
     },
     /** Changes newest first, `limit` of them counted after hidden-only changes are skipped. */
-    *changes({ groupId, row }: ChangeFilter): Generator<ChangeRowDb> {
+    *changes({ groupId, kind, row }: ChangeFilter): Generator<ChangeRowDb> {
       const page = 200
       const where = [
         ...(groupId ? ['group_id = ?'] : []),
+        ...(kind ? ['kind = ?'] : []),
         ...(row ? ['id IN (SELECT change_id FROM change_rows WHERE tbl = ? AND row_key = ?)'] : []),
       ].join(' AND ')
-      const params = [...(groupId ? [groupId] : []), ...(row ? [row.table, JSON.stringify(row.key)] : [])]
+      const params = [
+        ...(groupId ? [groupId] : []),
+        ...(kind ? [kind] : []),
+        ...(row ? [row.table, JSON.stringify(row.key)] : []),
+      ]
       const order = groupId ? 'rev DESC, at DESC, id DESC' : 'at DESC, rev DESC, id DESC'
       for (let offset = 0; ; offset += page) {
         const batch = log.all<ChangeRowDb>(
@@ -107,13 +114,15 @@ function historyView(h: Handle) {
 }
 
 /**
- * The detail this handle may read: all of it for people; for agents and automations only details
- * whose kind is for everyone (core/change.ts detailAudience). An unrecognised detail is for people.
+ * The detail this handle may read, by who its kind is for (core/change.ts detailAudience). An
+ * unrecognised detail is for people.
  */
 function detailFor(h: Handle, stored: string | null): { detail: ChangeDetail | null; withheld: boolean } {
   const detail = readDetail(parse(stored))
-  if (h.session.actor.kind === 'human') return { detail, withheld: false }
-  const open = detail !== null && detailAudience[detail.change] === 'everyone'
+  const audience = detail ? detailAudience[detail.change] : 'people'
+  const open =
+    audience === 'everyone' ||
+    (audience === 'developers' ? atLeast(h.role, 'develop') : h.session.actor.kind === 'human')
   return open ? { detail, withheld: false } : { detail: null, withheld: stored !== null }
 }
 

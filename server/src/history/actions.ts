@@ -20,6 +20,7 @@ export const listChanges = defineAction({
   input: z.object({
     projectId: ProjectIdSchema,
     groupId: z.string().min(1).optional(),
+    kind: z.enum(['content', 'event']).optional(),
     row: z.object({ table: z.string().min(1), key: rowKey }).optional(),
     limit: z.number().int().min(1).max(500).optional(),
   }),
@@ -28,6 +29,7 @@ export const listChanges = defineAction({
     changes: ctx.services.history.list(ctx.handle, {
       limit: input.limit ?? 50,
       groupId: input.groupId,
+      kind: input.kind,
       row: input.row,
     }),
   }),

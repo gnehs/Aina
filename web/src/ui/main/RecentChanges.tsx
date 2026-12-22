@@ -107,9 +107,27 @@ function DatabaseCells({ detail }: { detail: DatabaseDetail }) {
   )
 }
 
+function describeTerminal(detail: Change['detail']): string | null {
+  const d = text.history.describe.terminal
+  switch (detail?.change) {
+    case 'terminal_command':
+      return d.command(detail)
+    case 'terminal_shell':
+      return d.shell(detail.open)
+    case 'terminal_paused':
+      return d.paused(detail.name, detail.paused)
+    case 'terminal_reach':
+      return d.reach(detail.what, detail.allowed)
+    default:
+      return null
+  }
+}
+
 /** One line per change, in words a person reads; built from the rows' before and after values. */
 export function describe(c: Change): string {
   const d = text.history.describe
+  const ran = describeTerminal(c.detail)
+  if (ran !== null) return ran
   if (c.detail?.change === 'imported') return d.imported(c.detail.name, c.detail.amount, c.detail.kind)
   if (c.action !== 'history.undo' && isDocChange(c)) {
     const added = c.rows.filter((r) => !r.before && r.after).length
@@ -271,19 +289,21 @@ export function RecentChanges({
   const readOnly = isReadOnly(project)
 
   const rowKey = row && JSON.stringify(row)
+  // Commands are listed at the terminal, not among the edits: there can be hundreds in between.
+  const kind = nodeId && nodeById(nodeId)?.kind === 'terminal' ? 'event' : 'content'
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: rowKey stands for row, which is a new object each time
   useEffect(() => {
     let live = true
     void revision
-    api.call('history.list_changes', { projectId: project.id, limit: 100, row }).then(
+    api.call('history.list_changes', { projectId: project.id, limit: 100, kind, row }).then(
       (r) => live && setChanges(r.changes),
       () => live && setChanges('failed'),
     )
     return () => {
       live = false
     }
-  }, [project.id, revision, rowKey])
+  }, [project.id, revision, rowKey, kind])
 
   const { shown, undone, grouped } = useMemo(() => {
     const list = Array.isArray(changes) ? changes : []
@@ -296,11 +316,12 @@ export function RecentChanges({
       inGroup.add(c.groupId)
     }
     const shown = list
-      .filter((c) => c.kind === 'content')
-      .filter((c) => !nodeId || c.rows.some((r) => r.node === nodeId))
+      .filter((c) =>
+        kind === 'event' ? describeTerminal(c.detail) !== null : !nodeId || c.rows.some((r) => r.node === nodeId),
+      )
       .slice(0, 30)
     return { shown, undone, grouped }
-  }, [changes, nodeId])
+  }, [changes, nodeId, kind])
 
   const run = async (target: Target, resolutions?: Input<'history.undo'>['resolutions']) => {
     setBusy(true)
@@ -356,7 +377,7 @@ export function RecentChanges({
                   {isDocChange(c) && c.detail?.change !== 'imported' ? <DocRows change={c} /> : null}
                   {c.detail?.change === 'database' ? <DatabaseCells detail={c.detail} /> : null}
                 </span>
-                {readOnly || isAppChange(c) ? null : undone.has(c.id) ? (
+                {readOnly || isAppChange(c) || c.kind === 'event' ? null : undone.has(c.id) ? (
                   <span className="change-undone">{text.history.undone}</span>
                 ) : (
                   <span className="change-actions">
