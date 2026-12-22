@@ -89,17 +89,23 @@ export const viewConfigOf = (r: ViewRow): ViewConfig => {
 
 /**
  * A rule reader sees what one write left behind, and rules run when it is done writing, so the
- * columns are read once however many rows the write changed.
+ * columns are read once however many rows the write changed, and the rows however many columns.
  */
-const columnsSeen = new WeakMap<RuleReader, Map<string, ReadonlyMap<string, Column>>>()
-function columnsFor(read: RuleReader, nodeId: string): ReadonlyMap<string, Column> {
-  const seen = columnsSeen.get(read) ?? new Map<string, ReadonlyMap<string, Column>>()
-  columnsSeen.set(read, seen)
-  const columns =
-    seen.get(nodeId) ?? new Map(read.list(dbColumnsTable, { node_id: nodeId }).map((r) => [r.column_id, toColumn(r)]))
-  seen.set(nodeId, columns)
-  return columns
+function oncePerWrite<T>(make: (read: RuleReader, nodeId: string) => T) {
+  const seen = new WeakMap<RuleReader, Map<string, { readonly value: T }>>()
+  return (read: RuleReader, nodeId: string): T => {
+    const byNode = seen.get(read) ?? new Map<string, { readonly value: T }>()
+    seen.set(read, byNode)
+    const made = byNode.get(nodeId) ?? { value: make(read, nodeId) }
+    byNode.set(nodeId, made)
+    return made.value
+  }
 }
+const columnsFor = oncePerWrite(
+  (read, nodeId): ReadonlyMap<string, Column> =>
+    new Map(read.list(dbColumnsTable, { node_id: nodeId }).map((r) => [r.column_id, toColumn(r)])),
+)
+const rowsFor = oncePerWrite((read, nodeId) => read.list(dbRowsTable, { node_id: nodeId }).map(cellsOf))
 
 /** Every value sits in a column that exists and is one that column may hold. Undo and rewind included. */
 const cellsFitColumns: RowRule<DataRow> = ({ after }, read) => {
@@ -136,8 +142,8 @@ const noOrphanedValues: RowRule<ColumnRow> = ({ before, after }, read) => {
   const narrower = !after || after.type !== before.type || toColumn(before).options.some((o) => !kept.has(o.id))
   if (!narrower) return null
   const column = after ? toColumn(after) : null
-  const stranded = read.list(dbRowsTable, { node_id: before.node_id }).some((r) => {
-    const value = cellsOf(r)[before.column_id]
+  const stranded = rowsFor(read, before.node_id).some((cells) => {
+    const value = cells[before.column_id]
     return value !== undefined && !(column && typeSpecs[column.type].valid(value, column))
   })
   return stranded ? text.database.rules.stranded(before.name) : null

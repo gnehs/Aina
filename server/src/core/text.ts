@@ -368,6 +368,8 @@ export const text = {
         `「${column}」沒有「${got}」這個選項。${options ? `現有的選項：${options}` : '目前沒有任何選項'}。要新增的話，寫入時加 addOptions: true，或先用 change_schema 的 add_options`,
       tooLong: (column: string) => `「${column}」的內容太長了`,
       tooBig: '一個資料庫最多 50,000 列、全部內容 2,000 萬字。請刪掉不需要的列，或分成幾個資料庫',
+      tooManyRewrites: (rows: number, ops: number) =>
+        `這個資料庫有 ${rows} 列，改型態、換選項和刪除欄位合計一次最多 ${ops} 件，請分成幾次`,
       badValue: {
         text: (column: string, got: string) => `「${column}」是文字欄，不能存「${got}」`,
         number: (column: string, got: string) =>

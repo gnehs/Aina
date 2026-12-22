@@ -5,13 +5,15 @@ import { type NodeId, ulid } from '../../core/ids'
 import { z } from '../../core/schema'
 import { text } from '../../core/text'
 import { changeLog } from './describe'
-import { type LoadedRow, loadColumns, loadRows, putColumn, putRow, type StoredColumn } from './load'
+import { loadColumns, putColumn, putRow, type StoredColumn } from './load'
 import {
+  type Cells,
   type CellValue,
   type Column,
   cellText,
   columnTypes,
   convertCell,
+  fold,
   idsOf,
   limits,
   nextColor,
@@ -23,7 +25,7 @@ import {
 } from './model'
 import { byPos, keysAt } from './positions'
 import { columnOrFail, newOptionId, withOptions } from './rows'
-import { dbColumnsTable } from './tables'
+import { cellsOf, dbColumnsTable, dbRowsTable } from './tables'
 
 const ColumnRef = z.string().min(1).max(limits.name)
 const Name = z.string().trim().min(1).max(limits.name)
@@ -78,6 +80,21 @@ type Effect = {
   readonly samples: readonly string[]
 }
 
+/** A row while the ops go over it. `size`: what it takes up of `limits.size`, give or take a comma. */
+type WorkingRow = { readonly id: string; readonly pos: string; readonly was: Cells; cells: Cells; size: number }
+
+const sizeIn = (columnId: string, value: CellValue | null) =>
+  value === null ? 0 : columnId.length + 4 + JSON.stringify(value).length
+
+const sizeOf = (rows: readonly WorkingRow[]) => rows.reduce((sum, r) => sum + r.size, 0)
+
+const workingRows = (tx: WriteTx, nodeId: NodeId): WorkingRow[] =>
+  tx
+    .list(dbRowsTable, { node_id: nodeId })
+    .map((r) => ({ id: r.row_id, pos: r.pos, was: cellsOf(r), size: r.cells.length }))
+    .map((r) => ({ ...r, cells: r.was }))
+    .sort(byPos)
+
 const isChoice = (c: Column) => c.type === 'select' || c.type === 'multi'
 
 /** The options a column turned into select or multi starts with: the ones asked for, then the values it holds. */
@@ -85,18 +102,21 @@ function optionsFor(
   op: { options?: string[] | undefined },
   to: 'select' | 'multi',
   from: Column,
-  rows: readonly LoadedRow[],
+  rows: readonly WorkingRow[],
 ) {
   const asked = withOptions(isChoice(from) ? from.options : [], op.options ?? [], 'options')
   if (isChoice(from)) return asked
   const next = [...asked]
+  const known = new Set(asked.map((o) => fold(o.name)))
   for (const r of rows) {
     const value = r.cells[from.id]
     if (value === undefined) continue
     const words = cellText(value, from)
     for (const name of to === 'multi' ? splitNames(words) : [words.trim()]) {
-      const fits = name.length <= limits.name && next.length < limits.options
-      if (fits && !optionNamed(next, name)) next.push({ id: newOptionId(), name, color: nextColor(next) })
+      if (next.length >= limits.options) return next
+      if (name.length > limits.name || known.has(fold(name))) continue
+      known.add(fold(name))
+      next.push({ id: newOptionId(), name, color: nextColor(next) })
     }
   }
   return next
@@ -126,11 +146,14 @@ export function changeSchema(tx: WriteTx, nodeId: NodeId, input: { ops: readonly
   const log = changeLog()
   const effects: Effect[] = []
   let columns = loadColumns(tx, nodeId)
-  let rows: LoadedRow[] | null = null
-  const allRows = () => {
-    rows ??= loadRows(tx, nodeId)
-    return rows
+  const rewrites = input.ops.filter(mayLose).length
+  const total = rewrites > 1 ? tx.countOf(dbRowsTable, nodeId) : 0
+  if (total * rewrites > limits.rewrites) {
+    fail.invalid([{ path: 'ops', message: t.issues.tooManyRewrites(total, Math.floor(limits.rewrites / total)) }])
   }
+  // Every op goes over the values in memory; what comes out of all of them is written once.
+  const rows = rewrites > 0 ? workingRows(tx, nodeId) : []
+  const room = Math.max(limits.size, sizeOf(rows))
 
   const save = (c: StoredColumn) => {
     columns = [...columns.filter((x) => x.id !== c.id), c].sort(byPos)
@@ -157,9 +180,13 @@ export function changeSchema(tx: WriteTx, nodeId: NodeId, input: { ops: readonly
   ) => {
     const count = { filled: 0, rewritten: 0, lost: 0 }
     const samples: string[] = []
-    rows = allRows().map((r) => {
+    let size = 0
+    for (const r of rows) {
       const value = r.cells[from.id]
-      if (value === undefined) return r
+      if (value === undefined) {
+        size += r.size
+        continue
+      }
       count.filled++
       const next = turn(value)
       const was = cellText(value, from)
@@ -168,10 +195,13 @@ export function changeSchema(tx: WriteTx, nodeId: NodeId, input: { ops: readonly
         if (samples.length < 3 && !samples.includes(was)) samples.push(was.slice(0, 40))
       } else if (to && cellText(next.value ?? undefined, to) !== was) count.rewritten++
       const cells = withCells(r.cells, { [from.id]: next.value })
-      putRow(tx, nodeId, { ...r, cells })
       if (next.lost || op === 'retype') log.changed(r.cells, cells, [from], { to: [to ?? from], title: columns[0] })
-      return { ...r, cells }
-    })
+      r.cells = cells
+      r.size += sizeIn(from.id, next.value) - sizeIn(from.id, value)
+      size += r.size
+      // Said as soon as it is certain: two-letter names each become an option id of thirty.
+      if (size > room) fail.invalid([{ path: 'ops', message: t.issues.tooBig }])
+    }
     effects.push({ column: from.name, op, ...count, samples })
   }
 
@@ -214,7 +244,7 @@ export function changeSchema(tx: WriteTx, nodeId: NodeId, input: { ops: readonly
         if (op.options?.length && !choice) {
           fail.invalid([{ path: `${path}.options`, message: t.issues.optionsOnlyInChoice }])
         }
-        const options = op.type === 'select' || op.type === 'multi' ? optionsFor(op, op.type, column, allRows()) : []
+        const options = op.type === 'select' || op.type === 'multi' ? optionsFor(op, op.type, column, rows) : []
         const next = { ...column, type: op.type, options }
         rewrite('retype', column, next, (value) => convertCell(value, column, next))
         save(next)
@@ -258,6 +288,7 @@ export function changeSchema(tx: WriteTx, nodeId: NodeId, input: { ops: readonly
   if (losing.length > 0 && !input.discard) {
     fail.invalid(losing.map((e) => ({ path: 'discard', message: t.issues.wouldLose(e.column, e.lost, e.samples) })))
   }
+  for (const r of rows) if (r.cells !== r.was) putRow(tx, nodeId, r)
   log.write(tx)
   return { nodeId, columns: columns.map(columnFacts), effects }
 }

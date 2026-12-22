@@ -50,6 +50,8 @@ export const limits = {
   /** Of one database, since every query reads all of it: rows, and characters of stored cells. */
   rows: 50_000,
   size: 20_000_000,
+  /** Rows times columns one request may retype, delete or take options out of. One column always may. */
+  rewrites: 500_000,
   /** Of one query or view: conditions, columns to sort by, and characters one condition compares with. */
   filters: 20,
   sorts: 5,
@@ -102,7 +104,8 @@ const bad = (raw: unknown, reason: 'format' | 'tooLong' | 'option' = 'format'): 
 })
 
 const collator = new Intl.Collator('zh-TW', { numeric: true, sensitivity: 'base' })
-const fold = (s: string) => s.normalize('NFKC').toLowerCase()
+/** Text as filters and option names compare it: ignoring case and width. */
+export const fold = (s: string) => s.normalize('NFKC').toLowerCase()
 
 /** A plain decimal, with thousands separators and a currency sign allowed. Anything it would round is refused. */
 export function readNumber(raw: string): number | null {
@@ -155,13 +158,31 @@ function isUrl(s: string): boolean {
   return protocol === 'https:' || protocol === 'http:'
 }
 
+type OptionIndex = {
+  readonly byId: ReadonlyMap<string, { readonly option: Option; readonly rank: number }>
+  readonly byName: ReadonlyMap<string, Option>
+  readonly byFolded: ReadonlyMap<string, Option>
+}
+const optionIndexes = new WeakMap<readonly Option[], OptionIndex>()
+
+/** Every cell of a column looks its options up. A list is never changed in place, so it is indexed once. */
+function indexed(options: readonly Option[]): OptionIndex {
+  const known = optionIndexes.get(options)
+  if (known) return known
+  const firstBy = (key: (o: Option) => string) => new Map(options.toReversed().map((o) => [key(o), o]))
+  const index = {
+    byId: new Map(options.map((option, rank) => [option.id, { option, rank }])),
+    byName: firstBy((o) => o.name),
+    byFolded: firstBy((o) => fold(o.name)),
+  }
+  optionIndexes.set(options, index)
+  return index
+}
+
 export function optionNamed(options: readonly Option[], name: string): Option | undefined {
+  const { byId, byName, byFolded } = indexed(options)
   const wanted = name.trim()
-  return (
-    options.find((o) => o.id === wanted) ??
-    options.find((o) => o.name === wanted) ??
-    options.find((o) => fold(o.name) === fold(wanted))
-  )
+  return byId.get(wanted)?.option ?? byName.get(wanted) ?? byFolded.get(fold(wanted))
 }
 
 export const splitNames = (s: string) => [
@@ -174,8 +195,8 @@ export const splitNames = (s: string) => [
 ]
 
 const order = (a: number, b: number) => (a < b ? -1 : a > b ? 1 : 0)
-const rankOf = (column: Column, id: string) => column.options.findIndex((o) => o.id === id)
-const nameOf = (column: Column, id: string) => column.options.find((o) => o.id === id)?.name ?? ''
+const rankOf = (column: Column, id: string) => indexed(column.options).byId.get(id)?.rank ?? -1
+const nameOf = (column: Column, id: string) => indexed(column.options).byId.get(id)?.option.name ?? ''
 
 const equalOps = ['eq', 'neq'] as const
 const emptyOps = ['empty', 'not_empty'] as const
@@ -269,7 +290,7 @@ export const typeSpecs: { readonly [T in ColumnType]: TypeSpec } = {
     test: () => false,
   },
   select: {
-    valid: (v, c) => typeof v === 'string' && c.options.some((o) => o.id === v),
+    valid: (v, c) => typeof v === 'string' && indexed(c.options).byId.has(v),
     read(raw, c) {
       const names = Array.isArray(raw) ? raw : [String(raw)]
       const found = names.length === 1 ? optionNamed(c.options, String(names[0])) : undefined
@@ -285,16 +306,21 @@ export const typeSpecs: { readonly [T in ColumnType]: TypeSpec } = {
       Array.isArray(v) &&
       v.length > 0 &&
       new Set(v).size === v.length &&
-      v.every((id) => c.options.some((o) => o.id === id)),
+      v.every((id) => indexed(c.options).byId.has(id)),
     read(raw, c) {
       const whole = typeof raw === 'string' ? optionNamed(c.options, raw) : undefined
       if (whole) return ok([whole.id])
       const names = Array.isArray(raw) ? raw : splitNames(String(raw))
-      const found = names.map((n) => optionNamed(c.options, n))
-      const missing = names.filter((_, i) => !found[i])
+      const ids = new Set<string>()
+      const missing: string[] = []
+      for (const n of names) {
+        const option = optionNamed(c.options, n)
+        if (option) ids.add(option.id)
+        // A few are enough to say what is wrong, and a long text may hold thousands.
+        else if (missing.push(n) >= 20) break
+      }
       if (missing.length) return bad(missing, 'option')
-      const ids = [...new Set(found.flatMap((o) => (o ? [o.id] : [])))]
-      return ok(ids.length ? ids : null)
+      return ok(ids.size ? [...ids] : null)
     },
     text: (v, c) =>
       idsOf(v)
