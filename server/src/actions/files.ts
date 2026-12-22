@@ -91,7 +91,11 @@ export type AppendResult =
   | { readonly kind: 'complete'; readonly session: Session; readonly upload: UploadRecord }
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
-const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
+/** Lengths are compared in bytes: what a caller sends may have as many characters and still differ there. */
+function same(a: string, b: string): boolean {
+  const [x, y] = [Buffer.from(a), Buffer.from(b)]
+  return x.length === y.length && timingSafeEqual(x, y)
+}
 const base64url = (s: string) => Buffer.from(s).toString('base64url')
 
 /** Who an upload belongs to, as it is stored. null for an automation, which makes none. */
@@ -317,7 +321,10 @@ export function createFiles(deps: FileDeps) {
       const sealed = await uploads.seal(dir, id, async (r, part, save) => {
         let { state } = r
         if (state.kind === 'open') {
-          if (r.size === null || state.received !== r.size) fail.notAllowed(text.files.rules.incomplete)
+          // An empty file is complete only once its empty request has made the .part.
+          if (r.size === null || state.received !== r.size || !existsSync(part)) {
+            fail.notAllowed(text.files.rules.incomplete)
+          }
           const found = await inspectFile(part)
           if (r.sha256 !== null && r.sha256 !== found.sha256) {
             uploads.restart(dir, r)
