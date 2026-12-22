@@ -24,7 +24,7 @@ server/src/
 │  ├─ project-store.ts 專案連線池、單一寫入者、換檔、啟動時對帳
 │  └─ failpoint.ts 測試用的強制終止點
 ├─ migrations/   aina/、project/、log/ 三套 .sql，migrate.ts，lock.ts
-├─ auth/         Session 的唯一鑄造處：Bearer token 查雜湊；登入狀態（cookie）和一次性連結（logins.ts）；OIDC 協定（oidc.ts）、SSO 對帳號的規則（sso.ts）、SCIM 名冊（directory.ts）；存起來的登入或 token 變回現在的 Session（grantee.ts）
+├─ auth/         Session 的唯一鑄造處：Bearer token 查雜湊；登入狀態（cookie）和一次性連結（logins.ts）；OIDC 協定（oidc.ts）、SSO 對帳號的規則（sso.ts）、SCIM 名冊（directory.ts）；存起來的登入或 token 變回現在的 Session（grantee.ts）；Agent 的連接申請（connect.ts）
 ├─ gate/         Gate.open → ReadHandle / WriteHandle；ReadView 套用可見範圍
 ├─ fts/          中文雙字切分、FTS 表的寫入、跨專案搜尋
 ├─ changes/      committer（WriteTx）、暫存紀錄搬移、撤銷、讀紀錄
