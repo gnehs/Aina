@@ -41,6 +41,7 @@ kinds/<name>/
 - 不能 import 別的 kind。
 - 介面文字放 `server/src/core/text.ts`。
 - 資料一定要成立的條件寫在 `defineTable` 的 `rules`，不要只在動作裡檢查。撤銷把舊值寫回去時不經過你的動作，只經過 committer，所以只寫在動作裡的規則會被撤銷繞過（樹的「不能有環」就是這樣出過事）。規則宣告在「哪張表的改變會破壞它」那張表上，寫法見 `usage.md` 的「表的規則」和 `server/src/core/nodes.ts`。
+- 一列的意思要靠別的列才成立時（公式靠它引用的列的順序），撤銷可能放回一個過期的值。規則從 `undoes` 知道這次撤銷退回到哪個版本，用 `read.listSince` 問那之後還有誰改過相關的列。照 `kinds/sheet/tables.ts` 的 `undoneFormulaStillPoints` 抄。
 - 刪除就用 `tx.del`。committer 留下刪除時的版本，用刪除前的 `basis` 寫回同一個主鍵會被退回；倒回時清空，因為 `floor` 已經涵蓋。
 - 寫入動作的輸入 schema 一定要有 `basis: BasisSchema`，沒有會編譯不過，契約測試也會擋。
 

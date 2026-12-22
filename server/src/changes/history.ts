@@ -162,7 +162,7 @@ type Plan = {
   table: AnyTable
   keyCells: Cell[]
   key: string
-  steps: { before: Row | null; after: Row | null }[]
+  steps: { rev: number; before: Row | null; after: Row | null }[]
 }
 
 /**
@@ -208,7 +208,7 @@ export function undo(
     if (!table) throw new Error(`undo: unknown table ${r.tbl}`)
     const id = `${r.tbl}\u0000${r.row_key}`
     const plan = plans.get(id) ?? { table, keyCells: JSON.parse(r.row_key) as Cell[], key: r.row_key, steps: [] }
-    plan.steps.push({ before: parse<Row>(r.before), after: parse<Row>(r.after) })
+    plan.steps.push({ rev: r.rev, before: parse<Row>(r.before), after: parse<Row>(r.after) })
     plans.set(id, plan)
   }
   const choiceOf = (p: Plan) =>
@@ -232,9 +232,10 @@ export function undo(
           conflicts.push(conflictOf(p, broken.expected, broken.found))
           continue
         }
-        const target = p.steps[0]?.before ?? null
-        if (target === null) raw.del(p.table, p.keyCells)
-        else raw.put(p.table, target)
+        const [first] = p.steps
+        const target = first?.before ?? null
+        if (target === null) raw.del(p.table, p.keyCells, first?.rev)
+        else raw.put(p.table, target, first?.rev)
       }
       if (conflicts.length) throw new Abort({ code: 'undo_conflict', message: text.errors.undoConflict, conflicts })
       return { undone }

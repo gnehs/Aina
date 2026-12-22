@@ -1,16 +1,18 @@
 import { z } from 'zod'
 import type { WriteTx } from '../../actions/define'
 import { fail } from '../../core/errors'
-import type { NodeId } from '../../core/ids'
+import type { NodeId, Rev } from '../../core/ids'
 import { between } from '../../core/positions'
 import { text } from '../../core/text'
 import { splitCell, stableJson } from './cell'
 import { type Axis, freshIds, moveBlock } from './layout'
+import { formulaOf, moves, type Ref, refsOf, sharedOf } from './refs'
 import { putLayout } from './snapshot'
 import {
   calcTable,
   cellsTable,
   dimsTable,
+  formulasNaming,
   idsOf,
   layoutTable,
   mergesTable,
@@ -102,7 +104,7 @@ const parse = <T>(schema: z.ZodType<T>, value: unknown, id: string): T => {
 }
 
 type IdRange = [startRow: number, endRow: number, startCol: number, endCol: number]
-type AxisState = { ids: number[]; index: Map<number, number> | null }
+type AxisState = { ids: number[]; index: Map<number, number> | null; readonly was: readonly number[] }
 const indexOf = (s: AxisState): ReadonlyMap<number, number> => {
   s.index ??= new Map(s.ids.map((v, i) => [v, i]))
   return s.index
@@ -116,11 +118,13 @@ const overlap = (a: Range, b: Range) =>
  * built on an older row order conflicts instead of landing on the wrong cells. Each mutation sees the
  * layout the previous one left (15-9 轉換層 1).
  */
-export function sheetWriter(tx: WriteTx, nodeId: NodeId) {
+export function sheetWriter(tx: WriteTx, nodeId: NodeId, basis: Rev) {
   const axes = new Map<string, AxisState>()
   /** Axes whose order changed; written once, in `finish`. */
   const moved = new Set<string>()
   const next = new Map<string, number>()
+  /** Tabs renamed or deleted, with the name they had before this batch. */
+  const renamed = new Map<string, string>()
   let cellsAdded = 0
   const changed: string[] = []
   let changedCount = 0
@@ -138,7 +142,8 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId) {
       const row = tx.get(layoutTable, { ...where(tab), axis: ax })
       if (!row) return fail.invalid([{ path: 'mutations', message: text.sheet.badTabId }])
       tx.depend(layoutTable, { ...where(tab), axis: ax })
-      s = { ids: idsOf(row), index: null }
+      const ids = idsOf(row)
+      s = { ids, index: null, was: ids }
       axes.set(key, s)
     }
     return s
@@ -184,10 +189,89 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId) {
       const json = stableJson(tracked)
       if (existing?.cell === json) return
       if (!existing) cellsAdded += 1
+      dependOnNamed(tab, tracked)
       tx.put(cellsTable, { ...key, cell: json })
     }
     changedCount += 1
     if (changed.length < 50) changed.push(`${tabName(tab)}!${a1(row, col)}`)
+  }
+
+  let ids: ReadonlyMap<string, string> | null = null
+  const idsByName = () => {
+    ids ??= new Map(tx.list(tabsTable, { node_id: nodeId }).map((t) => [t.name, t.tab_id]))
+    return ids
+  }
+  const sharedFormulas = new Map<string, string>()
+
+  /** The formula a filled cell shares: usually written just before it, otherwise already stored. */
+  function shared(tab: string, si: string): string {
+    const key = `${tab}\u0000${si}`
+    if (!sharedFormulas.has(key)) {
+      for (const row of tx.list(cellsTable, where(tab))) {
+        const cell = JSON.parse(row.cell) as CellJson
+        const f = formulaOf(cell)
+        if (f !== null && typeof cell.si === 'string') sharedFormulas.set(`${tab}\u0000${cell.si}`, f)
+      }
+    }
+    const found = sharedFormulas.get(key) ?? ''
+    sharedFormulas.set(key, found)
+    return found
+  }
+
+  /**
+   * A formula names cells by position, in the order its author saw. It depends on the order of every
+   * other tab it names; its own tab's is depended on by writing the cell. A name no tab has now may be
+   * one that was renamed since, so then it depends on all the names.
+   */
+  function dependOnNamed(tab: string, cell: CellJson) {
+    const own = formulaOf(cell)
+    if (own !== null && typeof cell.si === 'string') sharedFormulas.set(`${tab}\u0000${cell.si}`, own)
+    const si = sharedOf(cell)
+    const formula = own ?? (si === null ? null : shared(tab, si))
+    if (formula === null || !formula.includes('!')) return
+    dependOnTabs(formula)
+  }
+
+  function dependOnTabs(formula: string) {
+    for (const name of new Set(refsOf(formula).flatMap((r) => (r.tab === null ? [] : [r.tab])))) {
+      const id = idsByName().get(name)
+      if (id === undefined) for (const t of idsByName().values()) tx.depend(tabsTable, where(t))
+      else for (const ax of ['row', 'col'] as const) axis(id, ax)
+    }
+  }
+
+  /**
+   * Refuses a change of order or name when someone wrote a formula about it that the sender has not
+   * seen: Univer rewrote only the formulas on the sender's screen, so that one would silently point at
+   * other cells. Depending on it makes it a conflict exactly when it is newer than the sender's basis.
+   */
+  function dependOnUnseen() {
+    const tabs = new Set([...moved].map((k) => k.split('\u0000')[0] ?? ''))
+    // The usual case, and the scan below reads every cell of the sheet: nobody wrote since.
+    if ((tabs.size === 0 && renamed.size === 0) || tx.changedAt(nodeId) <= basis) return
+    const cells = tx.listSince(cellsTable, nodeId, basis).filter((c) => c._rev < tx.rev)
+    const rules = tx.listSince(validationsTable, nodeId, basis).filter((v) => v._rev < tx.rev)
+    if (cells.length === 0 && rules.length === 0) return
+    const check = (tab: { tab_id: string; name: string }, test: (ref: Ref) => boolean) => {
+      for (const c of formulasNaming(cells, tab, test)) tx.depend(cellsTable, c)
+      for (const v of rules) {
+        const rule = JSON.parse(v.rule) as { formula1?: unknown; formula2?: unknown }
+        const refs = [rule.formula1, rule.formula2].flatMap((f) =>
+          typeof f === 'string' && f.startsWith('=') ? refsOf(f) : [],
+        )
+        const named = refs.filter((r) => (r.tab === null ? v.tab_id === tab.tab_id : r.tab === tab.name))
+        if (named.some(test)) tx.depend(validationsTable, v)
+      }
+    }
+    for (const tab of tabs) {
+      const [rows, cols] = [axis(tab, 'row'), axis(tab, 'col')]
+      const [was, now] = [
+        { rows: rows.was, cols: cols.was },
+        { rows: rows.ids, cols: cols.ids },
+      ]
+      check({ tab_id: tab, name: renamed.get(tab) ?? tabName(tab) }, (r) => moves(r, was, now))
+    }
+    for (const [tab_id, name] of renamed) check({ tab_id, name }, (r) => r.tab !== null)
   }
 
   function writeDim(tab: string, ax: Axis, p: number, data: JsonObject | null) {
@@ -272,6 +356,11 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId) {
     )
   }
 
+  function rename(tab: string, before: string) {
+    if (!renamed.has(tab)) renamed.set(tab, before)
+    ids = null
+  }
+
   /** Puts one tab where the readback has it. Tabs the sender has not seen keep their place next to it. */
   function placeTab(tab: string, order: readonly string[]) {
     const others = tx
@@ -342,6 +431,7 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId) {
     const key = { ...where(tab), rule_id: parse(RuleIdSchema, rule.uid, 'rule') }
     const at = idRanges(tab, ranges)
     // A rule on no cells is what is left when all its cells were deleted.
+    for (const f of [rest.formula1, rest.formula2]) if (f?.startsWith('=')) dependOnTabs(f)
     if (at.length) tx.put(validationsTable, { ...key, rule: stableJson({ ...rest, ranges: at }) })
     else if (tx.get(validationsTable, key)) tx.del(validationsTable, key)
     if (tx.list(validationsTable, where(tab)).length > limits.rulesPerTab) refuse(text.sheet.tooLarge)
@@ -531,11 +621,12 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId) {
         pos: between(last, null),
         settings: '{}',
       })
+      ids = null
       for (const [ax, n] of [
         ['row', rows],
         ['col', cols],
       ] as const) {
-        axes.set(`${sheet.id}\u0000${ax}`, { ids: [], index: null })
+        axes.set(`${sheet.id}\u0000${ax}`, { ids: [], index: null, was: [] })
         setAxis(sheet.id, ax, fresh(sheet.id, ax, n))
       }
       structure.push(text.sheet.describe.addTab(sheet.name))
@@ -558,6 +649,7 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId) {
         tx.del(layoutTable, { ...where(tab), axis: ax })
       }
       tx.del(tabsTable, row)
+      rename(tab, row.name)
       structure.push(text.sheet.describe.removeTab(row.name))
     }
   }
@@ -592,8 +684,10 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId) {
   function writeTab(m: WireMutation, tab: string, kind: MutationKind) {
     const live = tabRow(tab)
     if (!live || !m.tab) return
-    if (m.id === 'sheet.mutation.set-worksheet-name') tx.put(tabsTable, { ...live, name: m.tab.name })
-    else if (kind === 'structure') {
+    if (m.id === 'sheet.mutation.set-worksheet-name') {
+      tx.put(tabsTable, { ...live, name: m.tab.name })
+      rename(tab, live.name)
+    } else if (kind === 'structure') {
       const settings = JSON.parse(live.settings) as JsonObject
       tx.put(tabsTable, { ...live, settings: stableJson({ ...settings, freeze: m.tab.settings.freeze ?? null }) })
     } else tx.put(tabsTable, { ...live, settings: stableJson(m.tab.settings) })
@@ -627,6 +721,7 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId) {
 
   /** Writes what is held back until the whole batch is known, and checks the size it leaves. */
   function finish() {
+    dependOnUnseen()
     for (const key of moved) {
       const [tab, ax] = key.split('\u0000') as [string, Axis]
       putLayout(tx, { ...where(tab), axis: ax }, axis(tab, ax).ids)

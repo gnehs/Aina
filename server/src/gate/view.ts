@@ -34,6 +34,8 @@ export interface ReadView {
   list<R extends Row>(table: TableDef<R>, where?: Partial<R>): Stamped<R>[]
   /** How many rows of `table` a visible node has. The table must keep its node in `node_id`. */
   countOf<R extends Row & { node_id: string }>(table: TableDef<R>, node: NodeId): number
+  /** The rows of a visible node written after version `rev`: what someone who read at `rev` has not seen. */
+  listSince<R extends Row & { node_id: string }>(table: TableDef<R>, node: NodeId, rev: number): Stamped<R>[]
 }
 
 type Tree = { visible: Map<string, NodeRow>; order: NodeRow[]; all: Map<string, NodeRow> }
@@ -145,6 +147,10 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
     countOf(table, node) {
       view.node(node)
       return db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table.name} WHERE node_id = ?`, [node])?.n ?? 0
+    },
+    listSince<R extends Row & { node_id: string }>(table: TableDef<R>, node: NodeId, rev: number) {
+      view.node(node)
+      return db.all<Stamped<R>>(`SELECT * FROM ${table.name} WHERE node_id = ? AND _rev > ?`, [node, rev])
     },
   }
   return {

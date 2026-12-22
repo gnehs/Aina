@@ -75,8 +75,9 @@ export interface WriteTx extends ReadView {
 /** Row-type-erased writes for changes/ itself (undo replays rows of any table). Same checks as WriteTx. */
 export type RawWriter = {
   current(table: AnyTable, keyCells: readonly Cell[]): Row | null
-  put(table: AnyTable, row: Row): void
-  del(table: AnyTable, keyCells: readonly Cell[]): void
+  /** `undoes` is the version of the earliest change this row goes back past (core/table.ts RuleChange). */
+  put(table: AnyTable, row: Row, undoes?: number): void
+  del(table: AnyTable, keyCells: readonly Cell[], undoes?: number): void
 }
 
 export type Committed<T> = { readonly value: T; readonly receipt: ChangeReceipt | null }
@@ -89,6 +90,7 @@ type Touched = {
   /** The row's version for the conflict check: its _rev, or when it was deleted (tombstone), or 0. */
   readonly version: number
   written: boolean
+  undoes: number | null
 }
 
 /**
@@ -144,7 +146,7 @@ export function commit<T>(
         db.get<{ rev: number }>('SELECT rev FROM _aina_tombstones WHERE tbl = ? AND row_key = ?', [table.name, key])
           ?.rev ??
         0
-      t = { table, keyCells, key, before, version, written: false }
+      t = { table, keyCells, key, before, version, written: false, undoes: null }
       touched.set(id, t)
     }
     return t
@@ -161,7 +163,7 @@ export function commit<T>(
       const row = select(db, table, keyCells)
       return row ? content(table, row) : null
     },
-    put(table, input) {
+    put(table, input, undoes) {
       const parsed = table.parse(content(table, input))
       if (table.derived) {
         reachDerived(table, parsed)
@@ -177,6 +179,7 @@ export function commit<T>(
         table,
         table.key.map((k) => parsed[k] ?? null),
       )
+      t.undoes = undoes ?? null
       if (sameContent(table, select(db, table, t.keyCells), parsed)) return
       const updates = table.columns.filter((c) => !table.key.includes(c)).map((c) => `${c} = excluded.${c}`)
       db.run(
@@ -187,7 +190,7 @@ export function commit<T>(
       t.written = true
       if (table.name === nodesTable.name) live.invalidate()
     },
-    del(table, keyCells) {
+    del(table, keyCells, undoes) {
       if (table.derived) {
         const row = select(db, table, keyCells)
         if (!row) return
@@ -196,6 +199,7 @@ export function commit<T>(
         return
       }
       const t = touch(table, [...keyCells])
+      t.undoes = undoes ?? null
       if (!select(db, table, t.keyCells)) return
       db.run(`DELETE FROM ${table.name} WHERE ${whereKey(table)}`, t.keyCells)
       t.written = true
@@ -228,6 +232,11 @@ export function commit<T>(
     list(table, filter) {
       const w = whereOf(table, filter)
       return db.all<Row>(`SELECT * FROM ${table.name}${w.sql}`, w.params).map((r) => table.parse(content(table, r)))
+    },
+    listSince(table, filter, since) {
+      const w = whereOf(table, filter)
+      const sql = `SELECT * FROM ${table.name}${w.sql || ' WHERE TRUE'} AND _rev >= ? AND _rev < ?`
+      return db.all<Row>(sql, [...w.params, since, rev]).map((r) => table.parse(content(table, r)))
     },
   }
 
@@ -297,7 +306,10 @@ export function commit<T>(
       if (!t.written) continue
       const after = select(db, t.table, t.keyCells)
       const before = t.before ? content(t.table, t.before) : null
-      const message = t.table.brokenRule(before, after ? content(t.table, after) : null, ruleReader)
+      const message = t.table.brokenRule(
+        { before, after: after ? content(t.table, after) : null, undoes: t.undoes },
+        ruleReader,
+      )
       if (message !== null) broken.push({ table: t.table.name, key: t.keyCells, message })
     }
     const [first] = broken
