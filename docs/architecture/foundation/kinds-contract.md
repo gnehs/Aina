@@ -56,25 +56,27 @@ CREATE TABLE _aina_doc_blocks (
   block_id TEXT NOT NULL,       -- BlockNote 的 block id，存檔之間不變
   pos      TEXT NOT NULL,       -- 分數索引，插入只寫新的那一列
   content  TEXT NOT NULL,       -- 這個頂層區塊的 JSON（含子區塊），已依 blocks.ts 的形狀檢查過
-  md       TEXT NOT NULL,       -- 這一塊自己的 Markdown，給 read_doc 拼整份和修改紀錄顯示前後
+  md       TEXT NOT NULL,       -- 這一塊自己的 Markdown，給 read_doc 拼整份和修改紀錄顯示前後；嵌入不含標題
   _rev     INTEGER NOT NULL,
   PRIMARY KEY (node_id, block_id)
 );
 ```
 
-表的 `rules` 檢查 `content` 是 Aina 接受的形狀、id 和 `block_id` 相同；撤銷和倒回寫回的列也要過。`search` 是區塊的純文字。
+表的 `rules` 檢查 `content` 是 Aina 接受的形狀、id 和 `block_id` 相同、區塊編號（含子區塊）在整份文件裡不重複；撤銷和倒回寫回的列也要過。`search` 是區塊的純文字。
 
 | 動作 | MCP 工具 | 角色 | 說明 |
 |---|---|---|---|
 | `doc.read` | `read_doc` | view | 整份 Markdown、`basis`、每個頂層區塊在 Markdown 裡的起訖位置和 id |
-| `doc.replace_span` | `edit_doc` | use | `{ find, replace }`。`find` 必須剛好出現一次。碰到的區塊都 `tx.depend`；重新解析後 Markdown 一樣的區塊沿用原 id、不寫入，所以原樣寫回不留紀錄 |
+| `doc.replace_span` | `edit_doc` | use | `{ find, replace }`。`find` 必須剛好出現一次。碰到的區塊都 `tx.depend`；文字沒變的區塊沿用原 id、不寫入，所以原樣寫回不留紀錄 |
 | `doc.insert_blocks` | `insert_doc` | use | 接在 `afterBlockId`（null 是最前面）後面插入 Markdown；依賴那一塊，它被刪掉就退回 |
-| `doc.replace_block` | `replace_doc_block` | use | 用 Markdown 換掉一塊，空字串是刪除 |
-| `doc.delete_blocks` | `delete_doc_blocks` | use | 刪除幾塊 |
+| `doc.replace_block` | `replace_doc_block` | use | 用 Markdown 換掉一塊，空字串是刪除（本來就是空段落時不變） |
+| `doc.delete_blocks` | `delete_doc_blocks` | use | 刪除幾塊。已經不在的算完成，列在 `missing` |
 | `doc.blocks` | 不給 MCP | view | 編輯器讀取：整份的 id 和版本，加上 `since` 之後改過的區塊 JSON；時鐘沒動時只回 `unchanged` |
 | `doc.put_blocks` | 不給 MCP | use | 編輯器存檔：`puts: [{ blockId, content?, after? }]`、`deletes`。只送新的、改過的、搬過的區塊；接連的新區塊一起排位置 |
 
-測試在 `kinds/doc/doc.test.ts`（行為）和 `kinds/doc/markdown.test.ts`（15-1 實驗搬過來的往返案例）。瀏覽器情境是 `web/scripts/verify-doc.ts`。
+收 Markdown 的動作在 `prepare` 用子程序解析，上限在 `limits.ts`（`rationale.md` 第 131 條）。嵌入的標題在讀取時依讀的人填（第 130 條）。
+
+測試在 `kinds/doc/doc.test.ts`（行為）、`agent-edit.test.ts`（原樣寫回）、`embeds.test.ts`、`markdown-worker.test.ts`和 `kinds/doc/markdown.test.ts`（15-1 實驗搬過來的往返案例）。前端的同步規則在 `web/src/ui/kinds/doc/sync.test.ts` 和 `session.test.ts`。瀏覽器情境是 `web/scripts/verify-doc.ts`。
 
 ## 試算表 `sheet`
 

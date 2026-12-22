@@ -234,12 +234,12 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 
 **文件（doc）**
 
-102. **伺服器自己轉 Markdown，同步地在交易裡做。** BlockNote 的 core 有同步的 `tryParseMarkdownToBlocks` 和 `blocksToMarkdownLossy`，只需要一個 `document`。`kinds/doc/markdown.ts` 用 jsdom 在呼叫期間暫時放上 `document`，呼完拿掉，所以寫入的 `run` 仍是同步的，不需要給 committer 加「交易前先準備」的階段。沒有用 `@blocknote/server-util`：它是同一組函式包成 async，還會帶進 React。`@blocknote/core` 和 `jsdom` 只能由 `markdown.ts` import（`layers.ts` 的 `packageHomes`）。
+102. **伺服器自己轉 Markdown。**（「在交易裡做」這一點已由第 131 條取代：解析移到子程序，在 `prepare` 做。）BlockNote 的 core 有同步的 `tryParseMarkdownToBlocks` 和 `blocksToMarkdownLossy`，只需要一個 `document`。`kinds/doc/markdown.ts` 用 jsdom 在呼叫期間暫時放上 `document`，呼完拿掉，呼叫本身是同步的。沒有用 `@blocknote/server-util`：它是同一組函式包成 async，還會帶進 React。`@blocknote/core` 和 `jsdom` 只能由 `markdown.ts` import（`layers.ts` 的 `packageHomes`）。
 103. **伺服器用 BlockNote 預設的 schema，再用 zod 檢查 Aina 的形狀。** 伺服器的 tsconfig 開了 `exactOptionalPropertyTypes`、沒有 DOM lib，BlockNote 自訂 schema 的型別在這裡編不過。所以解析用預設 schema，解析完把 `aina://` 圖片轉成嵌入、拿掉 `isToggleable: false`，再交給 `blocks.ts` 的嚴格 schema。Markdown 表達不了的東西（顏色、底線、對齊、合併儲存格、欄寬、摺疊、影片和檔案、非清單底下的子區塊）一律退回並說明位置和原因，不默默丟掉。和 15-1 實驗不同的地方：實驗裡 `<u>`、顏色的 HTML 會變成純文字，這裡改成退回，因為 Agent 會以為它寫進去了；`javascript:`、`data:` 和中間藏了換行的連結和圖片網址在寫入時就退回，不等到顯示時才擋。
 104. **每塊另存自己的 Markdown（`md` 欄）。** `read_doc` 把各塊的 `md` 依位置串起來，編號清單依前後重新編號；兩千塊約 6 ms。修改紀錄的前後也直接顯示 `md`，不用在讀紀錄時再轉。
-105. **沿用原 id 的規則。** Agent 用 Markdown 改一段時，新解析出來的區塊如果 Markdown 和某個舊區塊一樣，它就是那個舊區塊（不寫）；剩下的依序沿用沒被認領的舊 id，再多出來的才是新區塊。所以在一段前面插入新段落，原本那段 id 不變也不留紀錄；讀了原樣寫回，什麼都不寫。
+105. **沿用原 id 的規則。**（比對的方式由第 132 條改寫。）Agent 用 Markdown 改一段時，新解析出來的區塊如果 Markdown 和某個舊區塊一樣，它就是那個舊區塊（不寫）；剩下的依序沿用沒被認領的舊 id，再多出來的才是新區塊。所以在一段前面插入新段落，原本那段 id 不變也不留紀錄；讀了原樣寫回，什麼都不寫。
 106. **位置只寫一列。** 插入一塊只寫那一塊的 `pos`；一次貼上很多塊時，接連的新區塊一起平均分配在同一個空隙（`positions.ts` 的 `keysBetween`），兩百塊的鍵長也不超過 4。搬移時用最長遞增子序列找出沒動的區塊，只重寫搬過的。
-107. **編輯器的同步在前端（`web/src/ui/kinds/doc/blocks.ts`、`session.ts`）。** 前端記著每塊上次確認的內容和版本；存檔只送不一樣的區塊，打字時一次約 0.5 KB。回條的時鐘剛好是 `basis + 1` 才往前推，否則讀一次 `doc.blocks`。別人改的區塊：自己沒改就換上；自己也改了而且不一樣，就變成衝突，那一塊不存，讓人選留哪個版本。游標所在、三秒內還在打字的那一塊先不換，等游標離開或停手再換，所以不會被打斷；這段時間裡如果又打字，那一塊就成為衝突。輸入法組字中不存、也不換任何區塊。倒回會把區塊寫回舊的 `_rev`，`since` 讀不到，所以前端看到版本對不上就整份重讀。離線時的修改留在頁面裡，每隔幾秒重試，`online` 事件時立刻重試；離開頁面前還有沒存的就跳出瀏覽器的確認；切到別的節點時，那份文件的工作留在記憶體裡繼續重試，回來時接著用。
+107. **編輯器的同步在前端（`web/src/ui/kinds/doc/sync.ts`、`session.ts`）。** 狀態和不變式見第 135 條。前端記著每塊上次確認的內容和版本；存檔只送不一樣的區塊，打字時一次約 0.5 KB。回條的時鐘剛好是 `basis + 1` 才往前推，否則讀一次 `doc.blocks`。別人改的區塊：自己沒改就換上；自己也改了而且不一樣，就變成衝突，那一塊不存，讓人選留哪個版本。游標所在、三秒內還在打字的那一塊先不換，等游標離開或停手再換，所以不會被打斷；這段時間裡如果又打字，那一塊就成為衝突。輸入法組字中不存、也不換任何區塊，`basis` 也不往前推。倒回會把區塊寫回舊的 `_rev`，`since` 讀不到，所以前端看到版本對不上就整份重讀。離線時的修改留在頁面裡，每隔幾秒重試，`online` 事件時立刻重試；離開頁面前還有沒存的就跳出瀏覽器的確認；切到別的節點時，那份文件的工作留在記憶體裡繼續重試，回來時接著用。
 108. **搜尋索引文件內容（基礎層的小擴充）。** `fts/search.ts` 的 `searchProjects` 多收一個 `TableResolver`，命中的列不是節點表時，用那張表的 `search` 取出文字，回傳 `match: { table, key, snippet }`。標題命中排在前面，內容命中在後，每個節點最多 5 段。可見範圍照舊先用 `findNode` 過濾。兩千多段時搜尋一次 1–2 ms（`testing/doc-bench.ts`）。這取代第 112 條的「只索引標題」；單字查不到的限制還在。
 109. **CSP 和編輯器。** 帶 CSP 的伺服器上實測，BlockNote 有三個 `<style>` 被擋：tiptap 注入的 ProseMirror 基本樣式、BlockNote 的 placeholder 擴充寫規則的 `<style>`、Mantine 的全域 class。處理方式都不放寬 CSP：tiptap 用 `injectCSS: false`，同樣的規則放進 `doc.css`；關掉 BlockNote 的 placeholder 擴充，換成 `placeholder.ts`（同樣的裝飾，規則放在 constructed style sheet）；BlockNote 外面包一層 `withCssVariables={false}`、`withGlobalClasses={false}` 的 `MantineProvider`。`style-src` 和 `script-src` 都沒有改。試算表的 chunk 會把之後加到 `<head>` 的 `<style>` 改成 constructed style sheet，文件這邊不往 `<head>` 加 `<style>`，所以不受影響：`verify-doc.ts` 在同一個分頁先開文件再開試算表、也先開試算表再開文件，文件各元素的計算樣式和單獨打開時相同，兩個編輯器都能存檔，沒有 CSP 違規。
 110. **圖片先顯示成連結卡片。** `img-src` 只允許同源、`data:`、`blob:`。不放寬成任何來源，因為那會讓文件變成追蹤讀者的工具（誰在何時打開了哪份文件），也是把內容帶出去的通道。所以這一輪的圖片區塊存外部網址（只接受 http／https），編輯器裡顯示成一張連結卡片，說明圖片在外部，點了才在新分頁打開；頁面不載入那張圖。等檔案庫做好、圖片存在自己的伺服器上，再直接顯示。
@@ -263,6 +263,20 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
     - 記憶體和「主程序不見了」由子程序裡另一條執行緒每 50 ms 檢查，因為主執行緒可能永遠不讓出。
     - 工作可以先 `emit` 一份中途的結果，之後逾時或當掉時呼叫的人仍拿得到。寫入動作的 `prepare` 多收一個 `ctx.principal`（Agent 的是它的擁有者），用來決定佔誰的名額。
     - `main.ts` 的 `idleTimeout` 改成 60 秒：Bun 預設 10 秒沒有資料就切斷連線，排隊加計算可能超過。
+
+**文件：審查後的修正**
+
+130. **嵌入區塊不存標題。** 原本標題寫在區塊裡，也進了 `md`、紀錄和搜尋索引，看不到那個節點的 Agent 讀文件就讀到它的標題。現在區塊只存種類和目標 id，`md` 是 `![](aina://…)`；讀取時（`doc.read`、`doc.blocks`、修改紀錄）才用讀的人自己的 `ReadView` 填標題，看不到和不存在的寫法完全相同。Agent 寫嵌入時附的標題會被忽略。舊資料由 `doc/0002_embed_titles.sql` 和 `log/0002_doc_embed_titles.sql` 清掉。沒處理的：伺服器在「提交」和「把暫存紀錄搬進 log.db」之間當掉、而且那筆是升級前寫的，暫存紀錄裡的舊標題會照搬過去。
+131. **Agent 的 Markdown 在子程序裡解析（`markdown-worker.ts`，用第 116 條的 `isolate`）。** BlockNote 的解析器遇到特製的文字會跑幾十秒到幾分鐘，或把堆疊用光。分兩層：`limits.ts` 先數長度、行數、區塊、巢狀和表格列數，不解析就能退回；通過的才交給子程序，5 秒沒做完就終止，回 `invalid` 並請 Agent 拆小。上限是 200,000 字元、20,000 行、5,000 塊、每行 20 層、表格 500 列。解析在 `prepare`，交易裡仍然檢查依賴，所以解析期間那一段被改過照樣退回。編輯器存檔的 JSON 轉 Markdown 也可能很慢：總長超過 50,000 字元就交給子程序，一次存檔最多 5,000,000 字元。修改紀錄和搜尋只讀存好的 `md` 和純文字，不解析。
+132. **Agent 沒碰的東西不會因為讀寫而改變（`agent-edit.ts`）。** 讀出的 Markdown 依位置對回區塊，新舊文字一樣的區塊直接沿用，包括編號會隨前後改變的編號清單；Markdown 看不見的空段落不會被當成刪除。編號清單的 `start` 只在清單第一項有效，和編輯器一致。表達不了的情況列在決定 15-1 的已知限制。
+133. **區塊編號整份唯一。** 編號包含清單裡的子區塊，寫成表的 `rules`（`tables.ts` 的 `uniqueIds`），所以撤銷也會檢查。搬進清單的區塊要在同一次存檔裡刪掉原本那一列。刪除已經不在的區塊算成功，`delete_doc_blocks` 用 `missing` 列出來；搬動已經被刪掉的區塊是衝突，不是格式錯誤。
+134. **一次存檔只讀、只驗一次（`save.ts` 的 `applySave`）。** 原本每一塊都重讀整份並各刪一次索引，兩千段全部改一次要 16 秒。現在讀一次、算好所有位置再一起寫，索引用一個 `DELETE` 清掉這次寫入的列（`fts` 的 `reindexRows`），區塊的 schema 改成依 `type` 分辨的 `discriminatedUnion`。同樣的存檔約 0.2 秒。
+135. **同步核心是純函式（`web/src/ui/kinds/doc/sync.ts`），`session.ts` 只決定時機。** 狀態是 `Synced { basis, server, order, clashes, inDoubt }`。
+    - 永遠成立的事：`server` 和 `order` 就是伺服器在 `basis` 時的內容；畫面和它的每個差異，不是自己還沒存的修改，就是一個開著的衝突。所以讀到新內容時，`basis` 和畫面一起動；畫面現在不能動（組字中，或會換掉正在打字的那一塊），就什麼都不記，之後重讀。原本是先推進 `basis` 再等組字結束，下一次存檔就默默蓋掉別人的字。
+    - `inDoubt` 是送出去但沒收到回應的存檔，以整次存檔為單位。伺服器對一次存檔不是全收就是全退，所以要整次都對得上才當成自己的；只看單一區塊會把別人剛好做的同樣修改當成自己的，下一次存檔就弄丟一段。它碰到的區塊只要之後變成別的樣子，這次存檔就不可能再被接受，從 `inDoubt` 拿掉。
+    - 有衝突的區塊不送。和它互相搬過子區塊的區塊也一起留著，否則同一個編號會出現在兩個地方，或都不見。兩個人把同一塊搬到不同清單時兩份都留，後到的那份換新編號。
+    - `session.test.ts` 用固定種子產生隨機的順序（打字、組字、存檔、讀取、回應遺失、解衝突），一個是記憶體裡的伺服器，一個是真的 `createWorld`，檢查最後每個人的畫面都和伺服器一致，而且每個打過的字都還在，除非有人刪掉它或在衝突裡沒選它。
+136. **存不進去的文字留在畫面上。** 被移出專案、節點被刪、或降為只能檢視時，還沒存的文字移到 `state/stranded.ts`，不管現在開的是哪一頁都顯示在主要區域最上面，說明原因並附複製按鈕，直到本人按「不需要了」。放在編輯器外面，是因為失去權限時編輯器那一頁也會消失。重新取得權限後再打開文件，會把那些文字合併回去並存好。
 
 **SSO 和 SCIM**
 
