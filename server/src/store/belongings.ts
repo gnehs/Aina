@@ -2,7 +2,9 @@ import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ProjectId } from '../core/ids'
 import { appRows } from './apps'
+import { automationRows } from './automation'
 import type { DataPaths } from './paths'
+import { secretRows } from './secrets'
 import { terminalRows } from './terminal'
 
 /**
@@ -20,6 +22,8 @@ export type ProjectRows = { readonly table: string; readonly where: string }
 export const projectRows: readonly ProjectRows[] = [
   ...appRows,
   ...terminalRows,
+  ...automationRows,
+  ...secretRows,
   { table: 'browser_log', where: 'project_id = ?' },
   { table: 'agent_blocks', where: 'project_id = ?' },
   { table: 'token_projects', where: 'project_id = ?' },

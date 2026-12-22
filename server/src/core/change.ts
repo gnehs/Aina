@@ -126,6 +126,19 @@ export type ChangeDetail =
   | { readonly change: 'terminal_paused'; readonly agentId: string; readonly name: string; readonly paused: boolean }
   /** A site or an address that commands may now reach, or no longer. */
   | { readonly change: 'terminal_reach'; readonly what: string; readonly allowed: boolean }
+  /** A schedule or a webhook. 'address': its address or its signature was replaced. */
+  | {
+      readonly change: 'trigger'
+      readonly name: string
+      readonly did: 'created' | 'changed' | 'deleted' | 'paused' | 'resumed' | 'address'
+    }
+  | { readonly change: 'automation_paused'; readonly paused: boolean }
+  /** A site that the project's automations may now send to, or no longer. */
+  | { readonly change: 'automation_site'; readonly site: string; readonly allowed: boolean }
+  /** Someone let a trigger wake their agent, or not. */
+  | { readonly change: 'wake_consent'; readonly name: string; readonly agent: string; readonly allowed: boolean }
+  /** A project's secret, by its name. */
+  | { readonly change: 'secret'; readonly name: string; readonly did: 'created' | 'changed' | 'deleted' }
 
 /** What a write did to the columns of a table, and its first rows and cells in words. The counts are of all. */
 export type TableChange = {
@@ -185,6 +198,11 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: Audience 
   terminal_shell: 'developing_people',
   terminal_paused: 'developing_people',
   terminal_reach: 'developing_people',
+  trigger: 'developers',
+  automation_paused: 'developers',
+  automation_site: 'developers',
+  wake_consent: 'developing_people',
+  secret: 'everyone',
 }
 
 const isKnown = (change: unknown): change is ChangeDetail['change'] =>

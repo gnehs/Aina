@@ -20,6 +20,10 @@ export const failpoints = [
   'delete.after_commit',
   'delete.first_file_gone',
   'delete.first_place_gone',
+  'schedule.before_commit',
+  'run.begun',
+  'run.answered',
+  'hook.stored',
 ] as const
 export type Failpoint = (typeof failpoints)[number]
 

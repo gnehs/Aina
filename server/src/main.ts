@@ -1,6 +1,7 @@
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { serveStatic } from '@hono/bun'
+import { outboundFrom } from './actions/outbound'
 import { bodyLimit, isUpload } from './adapters/body'
 import type { LiveHandler } from './adapters/live'
 import { webApp } from './adapters/static'
@@ -18,6 +19,7 @@ const aina = openAina(config.dataDir, {
   ...config,
   sso,
   masterKey: process.env,
+  outbound: outboundFrom(process.env),
   browser: process.env,
   terminal: process.env,
 })
@@ -88,6 +90,17 @@ const deletedTimer = setInterval(clearDeleted, 5 * 60_000)
 void aina.browser.tidy()
 void aina.terminal.tidy()
 
+/** Schedules, and what webhooks and people set off. Its state is in aina.db, so it goes on after a restart. */
+const tickAutomation = () => {
+  try {
+    aina.automation.tick()
+  } catch (e) {
+    console.error(text.cli.automationFailed, e)
+  }
+}
+tickAutomation()
+const automationTimer = setInterval(tickAutomation, 1_000)
+
 /**
  * Docker sends SIGKILL 10 seconds after SIGTERM by default. Requests still running get most of that,
  * then lose their connections; closing the databases folds each WAL into its file and takes the -wal
@@ -102,11 +115,14 @@ async function shutdown() {
   clearInterval(pointTimer)
   clearInterval(sweepTimer)
   clearInterval(deletedTimer)
+  clearInterval(automationTimer)
   // First, and beside the drain: agents' calls end with it, and no Chromium or command may be left behind.
   const browserGone = aina.browser.stop().catch((e) => console.error(text.cli.browserStopFailed, e))
   const terminalGone = aina.terminal.stop().catch((e) => console.error(text.cli.terminalStopFailed, e))
+  const sent = aina.automation.stop()
   const drained = await Promise.race([server.stop().then(() => true), Bun.sleep(drainMs).then(() => false)])
   if (!drained) await server.stop(true)
+  else await Promise.race([sent, Bun.sleep(1_000)])
   await Promise.all([browserGone, terminalGone])
   aina.close()
   process.exit(0)

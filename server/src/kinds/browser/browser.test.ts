@@ -584,7 +584,7 @@ describe('watching live', () => {
     const { w, program } = await desk()
     const root = w.user('管理員', { admin: true })
     const open = (host: string, browser: boolean) =>
-      w.ok(root.session, 'admin.open_address', { host, ports: [], browser, terminal: !browser })
+      w.ok(root.session, 'admin.open_address', { host, ports: [], browser, terminal: !browser, automation: false })
     await open('nas.lan', true)
     await open('192.168.1.0/24', false)
     const told = program.calls.filter((c) => c.name === 'open_addresses').map((c) => c.input.addresses)

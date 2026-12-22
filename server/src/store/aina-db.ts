@@ -16,9 +16,11 @@ import {
 import type { ProjectLifecycle } from '../core/lifecycle'
 import { createAddressTable } from './addresses'
 import { createAppTables } from './apps'
+import { createAutomationTables } from './automation'
 import { projectRows } from './belongings'
 import { failpoint } from './failpoint'
 import { createIdentityTables } from './identities'
+import { createSecretTables } from './secrets'
 import type { Db } from './sqlite'
 import { createTerminalTables } from './terminal'
 
@@ -414,6 +416,9 @@ export function createAinaDb(db: Db) {
     apps: createAppTables(db),
     addresses: createAddressTable(db),
     terminal: createTerminalTables(db),
+    /** Schedules, webhooks and their runs (store/automation.ts), and the sealed keys they send (store/secrets.ts). */
+    automation: createAutomationTables(db),
+    secrets: createSecretTables(db),
 
     /** `id` is given when a passkey ceremony had to name the account before it existed. */
     createUser(input: {
@@ -1048,7 +1053,7 @@ export function createAinaDb(db: Db) {
     },
 
     setLifecycle(id: ProjectId, to: ProjectLifecycle, event: ChangeRecord): void {
-      db.tx(() => {
+      transaction(() => {
         db.run('UPDATE projects SET lifecycle = ?, retired_at = ? WHERE id = ?', [
           to,
           to === 'retired' ? now() : null,
@@ -1351,6 +1356,7 @@ export function createAinaDb(db: Db) {
         db.run('UPDATE agents SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL', [at, id])
         db.run('UPDATE tokens SET revoked_at = ? WHERE agent_id = ? AND revoked_at IS NULL', [at, id])
         db.run("DELETE FROM grants WHERE subject_kind = 'agent' AND subject_id = ?", [id])
+        db.run('DELETE FROM agent_wakes WHERE agent_id = ?', [id])
       })
     },
 

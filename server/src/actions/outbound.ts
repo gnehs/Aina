@@ -1,0 +1,288 @@
+/**
+ * Requests aina itself makes to other services: waking an agent, calling what a trigger names, and
+ * sending with a secret. Bun's own fetch would look the name up by itself and follow HTTP_PROXY, so the
+ * connection is made here from an address that was checked (programs/dial.ts), and HTTP is spoken over it.
+ */
+import { request as httpRequest, type IncomingHttpHeaders } from 'node:http'
+import type { Socket } from 'node:net'
+import { connect as tlsConnect } from 'node:tls'
+import type { SendProblem } from '../core/automation'
+import type { OpenedAddress, Refusal, Target } from '../core/reach'
+import { isPublicAddress } from '../programs/address'
+import { type Env, list, networkFrom } from '../programs/config'
+import { type DialOptions, dial } from '../programs/dial'
+import { createReach } from '../programs/reach'
+import type { Mask } from './mask'
+
+export const outboundPolicy = {
+  /** The whole request, redirects and answer included. */
+  timeoutMs: 30_000,
+  maxRedirects: 5,
+  /** The most of an answer that is read. */
+  readBytes: 256 * 1024,
+} as const
+
+export type OutRequest = {
+  readonly method: string
+  readonly url: string
+  readonly headers: Readonly<Record<string, string>>
+  readonly body: Uint8Array | null
+  /** Goes only to the targets it covers, over HTTPS, or to an address inside the network an admin opened. */
+  readonly secret: { readonly header: string; readonly value: string; covers(target: Target): boolean } | null
+  /** Taken out of everything that comes back. */
+  readonly mask: Mask | null
+  /** Asked before every hop, about the host alone. */
+  mayGo(target: Target): boolean
+  readonly follow: boolean
+}
+export type Answer = {
+  readonly status: number
+  readonly headers: Readonly<Record<string, string>>
+  /** null when it is not text. */
+  readonly text: string | null
+  /** There was more. */
+  readonly cut: boolean
+}
+export type Sent =
+  | ({ readonly ok: true; readonly host: string } & Answer)
+  /** `reached`: the other side may have received it. */
+  | { readonly ok: false; readonly host: string | null; readonly problem: SendProblem; readonly reached: boolean }
+
+class Failed extends Error {
+  constructor(
+    readonly problem: SendProblem,
+    readonly reached: boolean,
+  ) {
+    super(problem)
+  }
+}
+
+const refusalProblem: { readonly [R in Refusal]: SendProblem } = {
+  aina: 'address_never',
+  never: 'address_never',
+  not_opened: 'address_not_opened',
+  not_listed: 'address_not_opened',
+  stand_in: 'address_unknown',
+}
+
+/** Where a URL leads, or null when aina cannot send there. */
+export function readTarget(url: string): { readonly url: URL; readonly target: Target } | null {
+  if (!URL.canParse(url)) return null
+  const u = new URL(url)
+  if ((u.protocol !== 'https:' && u.protocol !== 'http:') || u.username || u.password) return null
+  const host = u.hostname
+    .toLowerCase()
+    .replace(/^\[(.*)\]$/, '$1')
+    .replace(/\.$/, '')
+  return { url: u, target: { host, port: Number(u.port) || (u.protocol === 'https:' ? 443 : 80) } }
+}
+
+/** Headers about the connection itself are this file's to write. */
+export const reservedHeader = (name: string) =>
+  /^(host|content-length|transfer-encoding|connection|keep-alive|upgrade|te|trailer|expect|accept-encoding|proxy-.*)$/i.test(
+    name,
+  )
+export const isHeaderName = (name: string) => /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,100}$/.test(name)
+
+/** Of an answer's headers, the ones that help to understand it. */
+const shownHeaders = ['content-type', 'location', 'link', 'retry-after']
+
+const isCertificate = (e: Error & { code?: string }) =>
+  /CERT|SELF_SIGNED|ALTNAME|UNABLE_TO|certificate/i.test(`${e.code ?? ''} ${e.message}`)
+
+function secured(socket: Socket, servername: string): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    const tls = tlsConnect({ socket, servername, ALPNProtocols: ['http/1.1'] })
+    tls.once('secureConnect', () => resolve(tls))
+    tls.on('error', (e) => {
+      socket.destroy()
+      reject(new Failed(isCertificate(e) ? 'certificate' : 'unreachable', false))
+    })
+  })
+}
+
+function decoded(bytes: Uint8Array, headers: IncomingHttpHeaders, cut: boolean): string | null {
+  // Asked not to pack it, and packed all the same: then it stays unread.
+  if (!/^(identity)?$/i.test(headers['content-encoding']?.trim() ?? '')) return null
+  const charset = headers['content-type']?.match(/charset="?([\w-]+)/i)?.[1] ?? 'utf-8'
+  try {
+    const said = new TextDecoder(charset as Bun.Encoding, { fatal: !cut }).decode(bytes)
+    return said.includes('\0') ? null : said
+  } catch {
+    return null
+  }
+}
+
+type Hop = {
+  readonly method: string
+  readonly url: URL
+  readonly headers: Readonly<Record<string, string>>
+  readonly body: Uint8Array | null
+}
+
+function speak(socket: Socket, hop: Hop, signal: AbortSignal) {
+  type Read = { status: number; headers: IncomingHttpHeaders; bytes: Uint8Array; cut: boolean }
+  return new Promise<Read>((resolve, reject) => {
+    const failed = (problem: SendProblem) => {
+      socket.destroy()
+      reject(new Failed(problem, true))
+    }
+    if (signal.aborted) return failed('timeout')
+    signal.addEventListener('abort', () => failed('timeout'), { once: true })
+    const req = httpRequest(
+      {
+        method: hop.method,
+        host: hop.url.hostname,
+        path: `${hop.url.pathname}${hop.url.search}`,
+        headers: {
+          ...hop.headers,
+          host: hop.url.host,
+          connection: 'close',
+          'accept-encoding': 'identity',
+          ...(hop.body ? { 'content-length': String(hop.body.length) } : {}),
+        },
+        createConnection: () => socket,
+      },
+      (res) => {
+        const parts: Buffer[] = []
+        let size = 0
+        const done = (cut: boolean) => {
+          socket.destroy()
+          const bytes = Buffer.concat(parts).subarray(0, outboundPolicy.readBytes)
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, bytes, cut })
+        }
+        res.on('data', (part: Buffer) => {
+          parts.push(part)
+          size += part.length
+          if (size > outboundPolicy.readBytes) done(true)
+        })
+        res.on('end', () => done(false))
+        res.on('error', () => failed('broken'))
+        res.on('aborted', () => failed('broken'))
+      },
+    )
+    req.on('error', () => failed('broken'))
+    req.end(hop.body ?? undefined)
+  })
+}
+
+/** Where the redirect leads and what goes along. What the caller wrote for one site is not for the next to read. */
+function redirected(from: Omit<Hop, 'url'>, at: URL, to: URL, status: number) {
+  const asGet = status === 303 || (status < 303 && from.method === 'POST')
+  const keeps = Object.entries(from.headers).filter(
+    ([k]) => (to.origin === at.origin || !/^(authorization|cookie)$/i.test(k)) && !(asGet && /^content-/i.test(k)),
+  )
+  return {
+    url: to.href,
+    method: asGet && from.method !== 'HEAD' ? 'GET' : from.method,
+    headers: Object.fromEntries(keeps),
+    body: asGet ? null : from.body,
+  }
+}
+
+export type OutboundOptions = Parameters<typeof createReach>[0] & {
+  readonly opened: () => readonly OpenedAddress[]
+  readonly timeoutMs?: number
+}
+
+/** AINA_AUTOMATION_ALLOW_PRIVATE, like the browser's and the terminal's: `host:port` that beats every rule. */
+export const outboundFrom = (env: Env): Omit<OutboundOptions, 'opened'> => ({
+  ...networkFrom(env),
+  allowPrivate: list(env.AINA_AUTOMATION_ALLOW_PRIVATE),
+})
+
+export function createOutbound(o: OutboundOptions) {
+  const reach = createReach(o)
+  // Any public host may be asked: what a project or a secret allows is `mayGo`, before a name is looked up.
+  const policy = reach.policy({ sites: () => null, opened: o.opened })
+  const way: DialOptions = { ...reach.lookup, policy }
+  /** Without TLS a secret crosses only a network that an admin opened. */
+  const wayInClear: DialOptions = {
+    ...way,
+    policy: {
+      ...policy,
+      async byAddress(target, address) {
+        if (isPublicAddress(address)) throw new Failed('needs_https', false)
+        return policy.byAddress(target, address)
+      },
+    },
+  }
+
+  async function connect(url: URL, target: Target, withSecret: boolean): Promise<Socket> {
+    const secure = url.protocol === 'https:'
+    const dialed = await dial(target, withSecret && !secure ? wayInClear : way).catch((e) => {
+      throw e instanceof Failed ? e : new Failed('unreachable', false)
+    })
+    if (typeof dialed === 'string') throw new Failed(refusalProblem[dialed], false)
+    const { socket } = dialed
+    // Until something listens, an error on it would end the process.
+    socket.on('error', () => undefined)
+    return secure ? secured(socket, target.host) : socket
+  }
+
+  async function send(r: OutRequest): Promise<Sent> {
+    const deadline = new AbortController()
+    const timer = setTimeout(() => deadline.abort(), o.timeoutMs ?? outboundPolicy.timeoutMs)
+    const overdue = new Promise<never>((_, reject) => {
+      deadline.signal.addEventListener('abort', () => reject(new Failed('timeout', false)), { once: true })
+    })
+    overdue.catch(() => undefined)
+    const hide = (s: string) => r.mask?.hide(s) ?? s
+    let host: string | null = null
+    let reached = false
+    let next: Omit<Hop, 'url'> & { readonly url: string } = r
+    try {
+      for (let hops = 0; ; hops++) {
+        const read = readTarget(next.url)
+        if (!read) throw new Failed(hops ? 'redirect_refused' : 'bad_url', false)
+        const { url, target } = read
+        if (!r.mayGo(target)) throw new Failed('redirect_refused', false)
+        host = target.host
+        const secret = r.secret?.covers(target) ? r.secret : null
+        const own = Object.entries(next.headers).filter(([k]) => k.toLowerCase() !== r.secret?.header.toLowerCase())
+        const headers = {
+          'user-agent': 'Aina',
+          ...Object.fromEntries(own),
+          ...(secret ? { [secret.header]: secret.value } : {}),
+        }
+        const connecting = connect(url, target, secret !== null)
+        // Too late for anyone to use it.
+        connecting.then((s) => deadline.signal.aborted && s.destroy()).catch(() => undefined)
+        const socket = await Promise.race([connecting, overdue])
+        reached = true
+        const answer = await speak(socket, { ...next, url, headers }, deadline.signal)
+        const { status, bytes, cut } = answer
+        const { location } = answer.headers
+        if (r.follow && location && [301, 302, 303, 307, 308].includes(status)) {
+          if (hops >= outboundPolicy.maxRedirects) throw new Failed('too_many_redirects', true)
+          if (!URL.canParse(location, url.href)) throw new Failed('broken', true)
+          next = redirected(next, url, new URL(location, url), status)
+          continue
+        }
+        const said = decoded(bytes, answer.headers, cut)
+        const shown = said === null ? null : hide(said)
+        // A cut may go through the middle of the secret, and half of it would not be recognised.
+        const end = cut && shown !== null ? shown.length - (r.mask?.tail ?? 0) : undefined
+        const about = shownHeaders.flatMap((h) => {
+          const v = answer.headers[h]
+          return typeof v === 'string' ? [[h, hide(v)] as const] : []
+        })
+        return { ok: true, host, status, headers: Object.fromEntries(about), text: shown?.slice(0, end) ?? null, cut }
+      }
+    } catch (e) {
+      if (!(e instanceof Failed)) throw e
+      return { ok: false, host, problem: e.problem, reached: e.reached || reached }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  /** An address that no admin can open to it either: worth saying before it is ever tried. */
+  function neverTo(target: Target): boolean {
+    const why = policy.trusts(target) ? null : policy.byName(target)
+    return why === 'aina' || why === 'never'
+  }
+
+  return { send, neverTo }
+}
+export type Outbound = ReturnType<typeof createOutbound>

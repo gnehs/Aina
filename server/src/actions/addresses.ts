@@ -37,6 +37,7 @@ export function createAddresses(aina: AinaDb, onChange: () => void) {
         ports: [...new Set(input.ports)].sort((a, b) => a - b),
         browser: input.browser,
         terminal: input.terminal,
+        automation: input.automation,
         addedBy: userId,
         at: new Date().toISOString(),
       })

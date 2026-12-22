@@ -6,8 +6,8 @@ import { text } from '../../text'
 import { absoluteTime } from '../format'
 
 type Address = Output<'admin.list_open_addresses'>['addresses'][number]
-type Use = Pick<Address, 'browser' | 'terminal'>
-const uses = ['browser', 'terminal'] as const
+const uses = ['browser', 'terminal', 'automation'] as const
+type Use = Pick<Address, (typeof uses)[number]>
 
 /** Splits on anything people put between numbers. null when a part is not a port. */
 export function readPorts(raw: string): number[] | null {
@@ -52,9 +52,11 @@ export function OpenAddresses() {
       formEl.querySelector<HTMLInputElement>('[name=ports]')?.focus()
       return
     }
-    const use = { browser: form.get('browser') === 'on', terminal: form.get('terminal') === 'on' }
-    setUseMissing(!use.browser && !use.terminal)
-    if (!use.browser && !use.terminal) {
+    const on = (u: keyof Use) => form.get(u) === 'on'
+    const use: Use = { browser: on('browser'), terminal: on('terminal'), automation: on('automation') }
+    const missing = !uses.some((u) => use[u])
+    setUseMissing(missing)
+    if (missing) {
       formEl.querySelector<HTMLInputElement>('[name=browser]')?.focus()
       return
     }
@@ -67,8 +69,9 @@ export function OpenAddresses() {
   }
 
   const setUse = (a: Address, use: Partial<Use>) => {
-    const { browser, terminal } = { ...a, ...use }
-    return change(api.call('admin.set_address_use', { addressId: a.id, browser, terminal }), text.admin.saved)
+    const { browser, terminal, automation } = { ...a, ...use }
+    const input = { addressId: a.id, browser, terminal, automation }
+    return change(api.call('admin.set_address_use', input), text.admin.saved)
   }
 
   return (

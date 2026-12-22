@@ -1,12 +1,15 @@
 import { existsSync, mkdirSync, readFileSync, statfsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createAddresses } from './actions/addresses'
+import { createAutomation } from './actions/automation'
 import { type BrowserDeps, createBrowser } from './actions/browser'
 import type { ActionDef } from './actions/define'
 import { createDeletion, nothing } from './actions/deletion'
 import { createExports } from './actions/exports'
 import { createFiles, type FileLimits } from './actions/files'
 import { createInvoke, createVisitorInvoke, visibleTo } from './actions/invoke'
+import { createOutbound, type OutboundOptions } from './actions/outbound'
+import { createSecrets } from './actions/secrets'
 import type { CredentialOps } from './actions/services'
 import { createServices, writeMetaFor } from './actions/services'
 import { createTerminal, type TerminalDeps } from './actions/terminal'
@@ -41,10 +44,12 @@ import { isPast } from './core/time'
 import { createGate } from './gate/gate'
 import { locateFile } from './kinds/files/library'
 import { loadMigrations, migrate, migrationState, preMigrationCopier, srcRoot } from './migrations/migrate'
+import { ownNames } from './programs/reach'
 import { ownSocketPath } from './programs/serve'
 import { registry, resolveTable, visitorReads } from './registry'
 import { createSnapshots, recoverPoints } from './snapshots/engine'
 import { createPointSchedule } from './snapshots/schedule'
+import type { AddressUse } from './store/addresses'
 import { type AinaDb, createAinaDb } from './store/aina-db'
 import { dataPaths, pathsOfExisting } from './store/paths'
 import { createProjectStores } from './store/project-store'
@@ -157,6 +162,8 @@ export type SiteOptions = {
   /** The same two for the terminal. */
   terminal?: Record<string, string | undefined> | null
   terminalLink?: TerminalDeps['connect']
+  /** How automations and secrets reach other services. */
+  outbound?: Partial<Omit<OutboundOptions, 'opened'>>
   /** Free space on the disk holding a folder. Tests give their own. */
   freeBytes?: (dir: string) => number
   /** How much of the server people without an account may take. Tests give less. */
@@ -297,7 +304,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     freeBytes: site.freeBytes ?? diskFree,
     resume: (grantee) => resumeSession(aina, grantee, now()),
   })
-  const openTo = (who: 'browser' | 'terminal') => () =>
+  const openTo = (who: keyof AddressUse) => () =>
     aina.addresses.all().flatMap(({ host, ports, ...use }) => (use[who] ? [{ host, ports }] : []))
   const addresses = createAddresses(aina, () => {
     browser.addressesChanged(openTo('browser')())
@@ -342,6 +349,17 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         terminalLink(site.terminal ?? null, { workspaces: paths.workspaces, siteUrl }, onEvent, onClose)),
     log: (message) => console.error(message),
   })
+  const outbound = createOutbound({
+    allowPrivate: [],
+    ...site.outbound,
+    own: [...(site.outbound?.own ?? []), ...ownNames(siteUrl)],
+    opened: openTo('automation'),
+  })
+  const secrets = createSecrets({ aina, stores, gate, vault, outbound, now })
+  const automation = createAutomation({
+    ...{ aina, stores, gate, vault, secrets, outbound, siteUrl, now },
+    log: (message, error) => console.error(message, error),
+  })
   const deletion = createDeletion({
     aina,
     paths: everywhere,
@@ -356,6 +374,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       aina: nothing,
       addresses: nothing,
       connect: nothing,
+      automation: nothing,
+      secrets: nothing,
       // These work on what the stores hand them, only while they are asked to.
       gate: nothing,
       snapshots: nothing,
@@ -384,6 +404,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     addresses,
     deletion,
     connect: connections.desk,
+    automation,
+    secrets,
   })
   const invoke = createInvoke({ aina, gate, services })
   const visitorInvoke = createVisitorInvoke({ gate, reads: visitorReads })
@@ -445,6 +467,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     registry,
     browser,
     terminal,
+    automation,
     pointSchedule,
     deletion,
     sweepUploads: async () => {
@@ -483,6 +506,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         git: createGitRoutes(apps),
         browser,
         terminal,
+        hook: automation.hook,
         visible,
         config: {
           origins: opts.origins ?? site.origins ?? null,
@@ -499,6 +523,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     },
     close() {
       deletion.close()
+      automation.close()
       browser.close()
       terminal.close()
       stores.closeAll()

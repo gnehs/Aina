@@ -1,5 +1,6 @@
 import { type Context, Hono, type MiddlewareHandler } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
+import { type Automation, automationPolicy } from '../actions/automation'
 import type { Browser } from '../actions/browser'
 import type { Exports } from '../actions/exports'
 import type { Files } from '../actions/files'
@@ -169,6 +170,7 @@ export function createHttpApp(deps: {
   git: (session: Session, request: Request, repo: string, path: string) => Promise<Response>
   browser: Browser
   terminal: Terminal
+  hook: Automation['hook']
   visible: McpDeps['visible']
   config: HttpConfig
   /** The built web app, served after the API routes; the last handler is the SPA fallback. */
@@ -322,14 +324,16 @@ export function createHttpApp(deps: {
    * A browser sends cookies with a request another site starts, so every request that may change
    * state must name an allowed Origin. One rule ahead of every route: a new endpoint has it without
    * asking. Bearer calls are exempt because a browser never attaches a token by itself, and so are
-   * one-time upload addresses: the secret in the path is all they go by, and cookies are not read.
-   * An agent asking to be connected has no token yet and no Origin either; cookies are not read there.
+   * one-time upload addresses and webhooks: the secret in the path is all they go by, and cookies are
+   * not read. An agent asking to be connected has no token yet and no Origin either; cookies are not
+   * read there.
    */
   app.use('*', async (c, next) => {
     const request = c.req.raw
     if (request.method === 'GET' || request.method === 'HEAD' || request.headers.has('authorization')) return next()
     if (request.method === 'PUT' && c.req.path.startsWith('/api/files/put/')) return next()
     if (forAgents.has(c.req.path) && !request.headers.has('origin')) return next()
+    if (request.method === 'POST' && c.req.path.startsWith('/hooks/')) return next()
     return originAllowed(request) ? next() : failure('bad_origin', text.errors.badOrigin, 403)
   })
 
@@ -441,6 +445,22 @@ export function createHttpApp(deps: {
   app.get('/api/exports/get/:token', (c) => {
     const file = deps.exports.serveLink(c.req.param('token'))
     return file ? fileResponse(c.req.raw, file, { inline: false, link: true }) : linkGone()
+  })
+
+  /** What another service sends to a project's webhook. Nothing of it is read unless the address leads somewhere. */
+  app.post('/hooks/:id/:secret', async (c) => {
+    const { id, secret } = c.req.param()
+    const open = deps.hook.open(id, secret)
+    const refused = 'status' in open ? null : await takeBody(c, automationPolicy.hookBytes)
+    if (refused) return refused
+    const answer =
+      'status' in open
+        ? open
+        : deps.hook.receive(id, secret, c.req.raw.headers, new Uint8Array(await c.req.raw.arrayBuffer()))
+    const { status, duplicate } = answer
+    const res = json(JSON.stringify({ ok: status === 200, ...(duplicate ? { duplicate } : {}) }), status)
+    if (status === 429 || status === 503) res.headers.set('retry-after', '60')
+    return res
   })
 
   /**

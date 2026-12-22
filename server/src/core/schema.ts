@@ -14,8 +14,11 @@ import {
   type ProjectId,
   type RestorePointId,
   type Rev,
+  type RunId,
+  type SecretId,
   type TaskId,
   type TokenId,
+  type TriggerId,
   type UploadId,
   type UserId,
 } from './ids'
@@ -50,6 +53,9 @@ export const FileIdSchema = prefixed<FileId>(idPrefix.file)
 export const UploadIdSchema = prefixed<UploadId>(idPrefix.upload)
 export const BuildIdSchema = prefixed<BuildId>(idPrefix.build)
 export const AddressIdSchema = prefixed<AddressId>(idPrefix.address)
+export const TriggerIdSchema = prefixed<TriggerId>(idPrefix.trigger)
+export const RunIdSchema = prefixed<RunId>(idPrefix.run)
+export const SecretIdSchema = prefixed<SecretId>(idPrefix.secret)
 export const LoginLinkIdSchema = prefixed<LoginLinkId>(idPrefix.loginLink)
 export const ChangeIdSchema = z.string().min(1)
 export const TaskIdSchema = z
@@ -120,7 +126,7 @@ export const PasswordSchema = z
   .min(1)
   .max(passwordRules.max * 4)
 
-const isTimeZone = (tz: string) => {
+export const isTimeZone = (tz: string) => {
   try {
     new Intl.DateTimeFormat('en', { timeZone: tz })
     return true

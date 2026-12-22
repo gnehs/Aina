@@ -3,7 +3,8 @@ import { type AddressInfo, connect, createServer, isIP } from 'node:net'
 import { range } from '../core/ip'
 import type { OpenedAddress, Refusal, Target } from '../core/reach'
 import { isPublicAddress, mayBeOpened, readGateways } from './address'
-import { type Lookup, type ProxyServer, startProxy, type Unreachable } from './proxy'
+import type { Lookup, Unreachable } from './dial'
+import { type ProxyServer, startProxy } from './proxy'
 import { createReach, type OwnName, ownNames } from './reach'
 
 describe('isPublicAddress', () => {

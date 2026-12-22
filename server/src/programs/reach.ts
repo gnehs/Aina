@@ -5,7 +5,7 @@
 import { isPublicIp, parseIp, sameIp } from '../core/ip'
 import { type OpenedAddress, opens, siteCovers, type Target } from '../core/reach'
 import { isPublicAddress, mayBeOpened } from './address'
-import { type Lookup, type Policy, resolveWith } from './proxy'
+import { type Lookup, type Policy, resolveWith } from './dial'
 
 /** Aina's own names, and the ports it is opened on. */
 export type OwnName = { readonly host: string; readonly port: number }

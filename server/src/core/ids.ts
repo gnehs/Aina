@@ -22,6 +22,9 @@ export type BuildId = Brand<string, 'BuildId'>
 export type AddressId = Brand<string, 'AddressId'>
 /** One table of a database node. */
 export type TableId = Brand<string, 'TableId'>
+export type TriggerId = Brand<string, 'TriggerId'>
+export type RunId = Brand<string, 'RunId'>
+export type SecretId = Brand<string, 'SecretId'>
 
 /** A value of the project clock. Strictly increasing per project, including across rewinds. */
 export type Rev = Brand<number, 'Rev'>
@@ -46,6 +49,9 @@ export const idPrefix = {
   build: 'bld_',
   address: 'adr_',
   table: 'tbl_',
+  trigger: 'trg_',
+  run: 'run_',
+  secret: 'sec_',
 } as const
 
 const crockford = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
@@ -99,6 +105,9 @@ export const newId = {
   build: () => `${idPrefix.build}${ulid()}` as BuildId,
   address: () => `${idPrefix.address}${ulid()}` as AddressId,
   table: () => `${idPrefix.table}${ulid()}` as TableId,
+  trigger: () => `${idPrefix.trigger}${ulid()}` as TriggerId,
+  run: () => `${idPrefix.run}${ulid()}` as RunId,
+  secret: () => `${idPrefix.secret}${ulid()}` as SecretId,
 }
 
 /** The only place a plain number becomes a Rev outside schema parsing: values read back from the clock. */

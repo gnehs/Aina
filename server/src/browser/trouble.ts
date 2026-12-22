@@ -2,7 +2,7 @@
 
 import { longest, type Trouble, type TroubleKind } from '../core/browse-view'
 import type { Refusal } from '../core/reach'
-import type { Unreachable } from '../programs/proxy'
+import type { Unreachable } from '../programs/dial'
 import { cut } from './shown'
 
 export type NoWay = Refusal | Unreachable

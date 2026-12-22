@@ -180,7 +180,7 @@ export const revokeScimToken = defineAction({
 })
 
 const addresses = { mcp: null, humanOnly: true, adminOnly: true, scope: 'account' } as const
-const use = { browser: z.boolean(), terminal: z.boolean() }
+const use = { browser: z.boolean(), terminal: z.boolean(), automation: z.boolean() }
 
 export const listOpenAddresses = defineAction({
   ...addresses,
@@ -202,7 +202,7 @@ export const openAddress = defineAction({
     ports: z.array(z.number().int().min(1).max(65535)).max(50),
     ...use,
   }),
-  example: { host: '192.168.1.20', ports: [8123], browser: true, terminal: false },
+  example: { host: '192.168.1.20', ports: [8123], browser: true, terminal: false, automation: false },
   run: (ctx, input) => ctx.services.addresses.open(ctx.session, input),
 })
 
@@ -212,7 +212,7 @@ export const setAddressUse = defineAction({
   summary: text.addresses.actions.setUse,
   mutates: true,
   input: z.object({ addressId: AddressIdSchema, ...use }),
-  example: { addressId: exampleAddress, browser: true, terminal: true },
+  example: { addressId: exampleAddress, browser: true, terminal: true, automation: false },
   run: (ctx, { addressId, ...input }) => ctx.services.addresses.setUse(ctx.session, addressId, input),
 })
 

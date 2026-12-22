@@ -22,6 +22,7 @@ const actionFolders = [
   'history',
   'timemachine',
   'search',
+  'automation',
   'kinds',
   'exports',
 ]
