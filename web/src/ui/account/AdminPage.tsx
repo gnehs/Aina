@@ -231,6 +231,13 @@ function UsersSection({ listing, reload }: { listing: Listing | null; reload: ()
       return u.disabled ? text.admin.enabledDone(u.displayName) : text.admin.disabledDone(u.displayName)
     })
 
+  /** The identity service turned this account off and could turn it on again; from now on only an admin can. */
+  const keepDisabled = (u: User) =>
+    run(u, async () => {
+      await api.call('admin.set_disabled', { userId: u.id, disabled: true })
+      return text.admin.keptDisabled(u.displayName)
+    })
+
   return (
     <section className="account-section" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>{text.admin.usersTitle}</h2>
@@ -282,6 +289,16 @@ function UsersSection({ listing, reload }: { listing: Listing | null; reload: ()
                   >
                     {u.isAdmin ? text.admin.removeAdmin : text.admin.makeAdmin}
                   </button>
+                  {u.disabledBy === 'idp' ? (
+                    <button
+                      type="button"
+                      className="button small"
+                      disabled={busy !== null}
+                      onClick={() => void keepDisabled(u)}
+                    >
+                      {text.admin.keepDisabled}
+                    </button>
+                  ) : null}
                   {self ? null : (
                     <button
                       type="button"
@@ -511,6 +528,9 @@ function Scim({ sso, onChange }: SsoPart) {
     <>
       <h3 className="field-label">{text.admin.scimTitle}</h3>
       {scim.refused.length ? <p className="notice-box warn">{text.admin.scimRefused(scim.refused)}</p> : null}
+      {scim.token?.limited ? (
+        <p className="notice-box warn">{text.admin.scimLimited(scim.token.createdBy, sso.name)}</p>
+      ) : null}
       {!scim.token ? (
         <p className="notice-box warn">{text.admin.scimMissing(sso.name)}</p>
       ) : scim.token.lastUsedAt ? (

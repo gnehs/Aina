@@ -490,7 +490,7 @@ export const text = {
     unlinkSso: '解除連結',
     ssoUnlinked: (name: string) => `已解除和 ${name} 的連結`,
     ssoManaged: (name: string) =>
-      `這個身分由 ${name} 管理。它在那邊被停用或移除時，這個帳號和你的 Agent 也會停用，解除連結後也一樣。`,
+      `這個身分由 ${name} 管理。它在那邊被停用或移除時，這個帳號和你的 Agent 也會停用。解除連結或改連別的身分後也一樣。`,
     ssoOnlySite: (name: string) => `管理員設定只允許用 ${name} 登入，這個方式暫時不能用。`,
     devicesTitle: '登入裝置',
     logTitle: '帳號安全紀錄',
@@ -572,6 +572,8 @@ export const text = {
     isAdmin: '管理員',
     disabled: '已停用',
     disabledByIdp: '由身分服務停用',
+    keepDisabled: '改由管理員停用',
+    keptDisabled: (name: string) => `已改由管理員停用「${name}」，身分服務不會再恢復這個帳號`,
     methods: (password: boolean, passkeys: number, sso: boolean) =>
       [password ? '密碼' : null, passkeys ? `passkey ×${passkeys}` : null, sso ? 'SSO' : null]
         .filter(Boolean)
@@ -601,12 +603,14 @@ export const text = {
       '還沒有設定。要用 Pocket ID 之類的身分服務登入，請在伺服器設定 AINA_OIDC_ISSUER 等環境變數，步驟在 README。',
     ssoName: '身分服務',
     ssoGroup: '第一次登入就建立帳號',
-    ssoGroupOf: (group: string | null) => (group ? `群組「${group}」的成員` : '不會，要有邀請或在 SCIM 名冊裡'),
+    ssoGroupOf: (group: string | null) =>
+      group ? `群組「${group}」的成員，離開群組後不能再用 SSO 登入` : '不會，要有邀請或在 SCIM 名冊裡',
     ssoAdminGroup: '管理員群組',
     ssoAdminGroupOf: (group: string | null) =>
       group ? `「${group}」，每次登入更新` : '沒有設定，在上面的帳號清單決定',
     ssoOnly: '只允許 SSO 登入',
-    ssoOnlyHint: '開啟後密碼和 passkey 都不能登入。伺服器指令產生的一次性連結永遠可以用。',
+    ssoOnlyHint:
+      '開啟後密碼和 passkey 都不能登入，已經登入的裝置不會被登出。每個人可以在自己的帳號設定登出其他裝置；停用再啟用一個帳號，會登出它的所有裝置。伺服器指令產生的一次性連結永遠可以用。',
     ssoConfirm: (name: string) => `開啟前要確認你自己進得來：先用 ${name} 登入一次，再於 15 分鐘內開啟。`,
     ssoLinkFirst: (name: string) => `開啟前要確認你自己進得來：先到帳號設定連結 ${name}，再用它登入一次。`,
     ssoOpenSettings: '到帳號設定連結',
@@ -622,6 +626,8 @@ export const text = {
       `最近一次同步：${when}。名冊有 ${people} 人${waiting ? `，其中 ${waiting} 人還沒登入過` : ''}。`,
     scimRefused: (names: readonly string[]) =>
       `身分服務要停用 ${names.join('、')}，但他是最後一位管理員，所以沒有停用。請先設定另一位管理員，下次同步就會停用。`,
+    scimLimited: (by: string, name: string) =>
+      `產生這把 token 的「${by}」已經不是啟用中的管理員，但可能還留著它。所以它現在只能停用帳號，不能恢復或加入任何人。請重新產生 token，再貼到 ${name}。`,
     scimEndpoint: 'SCIM 網址',
     copyEndpoint: '複製網址',
     scimToken: 'SCIM token',
