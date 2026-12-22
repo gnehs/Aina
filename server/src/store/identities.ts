@@ -1,6 +1,12 @@
 import { newId, type ScimGroupId, type ScimUserId, type SsoIdentityId, type UserId } from '../core/ids'
 import type { Db } from './sqlite'
 
+/**
+ * What let someone's first login make their account without anyone acting: the allowed group, the admin
+ * group, or being in the directory. Their later logins have to meet it again (auth/sso.ts).
+ */
+export type JoinedBy = 'group' | 'admin_group' | 'directory'
+
 /** A person at an identity service, linked to an account. `issuer` and `subject` are all that identifies them. */
 export type SsoIdentity = {
   readonly id: SsoIdentityId
@@ -9,6 +15,7 @@ export type SsoIdentity = {
   readonly userId: UserId
   /** Their account name at the identity service, for people to recognize. */
   readonly label: string | null
+  readonly joinedBy: JoinedBy | null
   readonly linkedAt: string
   readonly lastUsedAt: string | null
 }
@@ -18,16 +25,18 @@ type IdentityRow = {
   subject: string
   user_id: string
   label: string | null
+  joined_by: JoinedBy | null
   created_at: string
   last_used_at: string | null
 }
-const identityCols = 'id, issuer, subject, user_id, label, created_at, last_used_at'
+const identityCols = 'id, issuer, subject, user_id, label, joined_by, created_at, last_used_at'
 const toIdentity = (r: IdentityRow): SsoIdentity => ({
   id: r.id as SsoIdentityId,
   issuer: r.issuer,
   subject: r.subject,
   userId: r.user_id as UserId,
   label: r.label,
+  joinedBy: r.joined_by,
   linkedAt: r.created_at,
   lastUsedAt: r.last_used_at,
 })
@@ -127,16 +136,31 @@ export function createIdentityTables(db: Db, transaction: <T>(fn: () => T) => T)
   }
 
   const identities = {
-    /** Fails on the unique indexes when the person or the account already has a current link. */
-    link(input: { issuer: string; subject: string; userId: UserId; label: string | null; at: string }): void {
-      db.run('INSERT INTO sso_identities (id, issuer, subject, user_id, label, created_at) VALUES (?, ?, ?, ?, ?, ?)', [
-        newId.ssoIdentity(),
-        input.issuer,
-        input.subject,
-        input.userId,
-        input.label,
-        input.at,
-      ])
+    /**
+     * `joinedBy` null: someone allowed it by hand. Fails on the unique indexes when the person or the
+     * account already has a current link.
+     */
+    link(input: {
+      issuer: string
+      subject: string
+      userId: UserId
+      label: string | null
+      joinedBy: JoinedBy | null
+      at: string
+    }): void {
+      db.run(
+        'INSERT INTO sso_identities (id, issuer, subject, user_id, label, joined_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [newId.ssoIdentity(), input.issuer, input.subject, input.userId, input.label, input.joinedBy, input.at],
+      )
+    },
+    /** How this person first came to be linked to this account; null when by hand, or never. */
+    joinedBefore(issuer: string, subject: string, userId: UserId): JoinedBy | null {
+      return (
+        db.get<{ joined_by: JoinedBy | null }>(
+          'SELECT joined_by FROM sso_identities WHERE issuer = ? AND subject = ? AND user_id = ? ORDER BY id LIMIT 1',
+          [issuer, subject, userId],
+        )?.joined_by ?? null
+      )
     },
     /** The account a person is linked to now. */
     bySubject(issuer: string, subject: string): SsoIdentity | null {

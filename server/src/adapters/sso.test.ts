@@ -441,8 +441,102 @@ test('the admin group decides who is an admin at every login, but never takes th
   // Withholding the groups scope is being in no group, not keeping what one had.
   await trip(browser(w), idp.addPerson('cat', { groups: [family, admins] }))
   idp.state.withheld = ['groups']
-  await trip(other, bob)
+  // Not in the group that let bob in either, so this login is refused; what he has open is no admin's any more.
+  expect(await trip(other, bob)).toBe('/?sso=not_allowed')
   expect(await me(other)).toMatchObject({ isAdmin: false })
+})
+
+test('an account made by a group opens over SSO only while its person is in it; the account itself stays on', async () => {
+  world({ group: 'family' })
+  w.user('管理員', { admin: true, username: 'root' })
+  const family = idp.addGroup('family')
+  const ann = idp.addPerson('ann', { groups: [family] })
+  const b = browser(w)
+  await trip(b, ann)
+  await b.action('account.set_password', { newPassword: '0123456789ab' })
+
+  ann.groups = []
+  const outside = browser(w)
+  expect(await trip(outside, ann)).toBe('/?sso=not_allowed')
+  expect(outside.cookie).toBeNull()
+  expect(await me(b)).toMatchObject({ username: 'ann' })
+  // Unlinking and linking the same person again is not someone else allowing it.
+  await b.action('account.unlink_sso')
+  expect(await link(b, ann)).toBe('/settings')
+  expect(await trip(browser(w), ann)).toBe('/?sso=not_allowed')
+
+  ann.groups = [family.id]
+  expect(await trip(browser(w), ann)).toBe('/')
+  // Without the setting there is no group to be outside of.
+  ann.groups = []
+  const { dir } = w
+  w.close()
+  w = createWorld(dir, { origins: [site], sso: idp.config() })
+  expect(await trip(browser(w), ann)).toBe('/')
+})
+
+test('someone an invite, a reset link or their own settings let in is not held to the group', async () => {
+  world({ group: 'family' })
+  const root = w.user('管理員', { admin: true, username: 'root' })
+  const guest = idp.addPerson('guest')
+  const { path } = await w.ok<{ path: string }>(root.session, 'admin.create_invite', { username: null, isAdmin: false })
+  const account = { username: 'guest', displayName: '客人', timezone: 'UTC' }
+  expect(await trip(browser(w), guest, `${path}/sso`, account)).toBe('/')
+  expect(await trip(browser(w), guest)).toBe('/')
+
+  const bob = w.user('小布', { username: 'bob' })
+  const robert = idp.addPerson('robert')
+  await link(loggedIn(bob.id), robert)
+  expect(await trip(browser(w), robert)).toBe('/')
+
+  const ann = idp.addPerson('ann', { groups: [idp.addGroup('family')] })
+  await trip(browser(w), ann)
+  ann.groups = []
+  const userId = w.aina.aina.userByUsername('ann')?.id
+  const reset = await w.ok<{ path: string }>(root.session, 'admin.create_reset_link', { userId })
+  expect(await trip(browser(w), ann, `${reset.path}/sso`, {})).toBe('/')
+  expect(await trip(browser(w), ann)).toBe('/')
+})
+
+test('an account made because its person was in the directory opens over SSO only while they are in it', async () => {
+  world()
+  const root = w.user('管理員', { admin: true, username: 'root' })
+  const ann = idp.addPerson('ann')
+  const { token } = await w.ok<{ token: string }>(root.session, 'admin.issue_scim_token', {})
+  const sync = () => idp.sync((path, init) => browser(w).app.request(`${site}${path}`, init), token)
+  await sync()
+  expect(await trip(browser(w), ann)).toBe('/')
+  idp.removePerson(ann)
+  await sync()
+  // An admin turning the account back on opens it for its other ways in, not for this person.
+  await w.ok(root.session, 'admin.set_disabled', { userId: w.aina.aina.userByUsername('ann')?.id, disabled: false })
+  expect(await trip(browser(w), ann)).toBe('/?sso=not_allowed')
+})
+
+test('the first admin, who came in by the admin group alone, gets back in by it', async () => {
+  world({ group: 'family', adminGroup: 'admins' })
+  const admins = idp.addGroup('admins')
+  const boss = idp.addPerson('boss', { groups: [admins] })
+  expect(await trip(browser(w), boss)).toBe('/')
+  expect(await trip(browser(w), boss)).toBe('/')
+  boss.groups = []
+  expect(await trip(browser(w), boss)).toBe('/?sso=not_allowed')
+})
+
+test('a reset finished with SSO follows the admin group like any other SSO login', async () => {
+  world({ group: 'family', adminGroup: 'admins' })
+  const root = w.user('管理員', { admin: true, username: 'root' })
+  const family = idp.addGroup('family')
+  const ann = idp.addPerson('ann', { groups: [family, idp.addGroup('admins')] })
+  const b = browser(w)
+  await trip(b, ann)
+  expect(await me(b)).toMatchObject({ isAdmin: true })
+  ann.groups = [family.id]
+  const userId = w.aina.aina.userByUsername('ann')?.id
+  const { path } = await w.ok<{ path: string }>(root.session, 'admin.create_reset_link', { userId })
+  expect(await trip(b, ann, `${path}/sso`, {})).toBe('/')
+  expect(await me(b)).toMatchObject({ username: 'ann', isAdmin: false })
+  expect((await b.action('admin.list_users')).status).toBe(404)
 })
 
 test('groups named only at the userinfo endpoint count too', async () => {
