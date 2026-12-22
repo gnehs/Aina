@@ -111,15 +111,15 @@ CREATE TABLE _aina_doc_blocks (
 
 ## 資料庫 `database`
 
-欄位、資料列、檢視各是一張受追蹤的靜態表，所有資料庫共用。值存成列上的 JSON，版本單位是列（決定 03）。實作在 `server/src/kinds/database/`，表的定義見 `migrations/0001_database.sql`，設計的理由在 rationale 第 150–159 條。
+欄位、資料列、檢視各是一張受追蹤的靜態表，所有資料庫共用。值存成列上的 JSON，版本單位是列（決定 03）。實作在 `server/src/kinds/database/`，表的定義見 `migrations/0001_database.sql`，設計的理由在 rationale 第 150–159 和 240–247 條，第二輪的決定在 `docs/decisions/14-database-relations-views.md`。
 
 | 表 | 主鍵 | 內容 |
 |---|---|---|
-| `_aina_db_columns` | node, column | 名稱、型態、設定（單選和多選的選項）、`pos` |
+| `_aina_db_columns` | node, column | 名稱、型態、設定（單選和多選的選項，關聯連到的節點 `target`）、`pos` |
 | `_aina_db_rows` | node, row | `cells`：`{ column_id: 值 }`，空白的格子不出現；`pos`（`positions.ts`：往上、往下和同一列後面都用數的，所以一直插在同一個地方也不會越來越長） |
-| `_aina_db_views` | node, view | 名稱、型態（目前只有 `table`）、設定（篩選、排序、欄寬、隱藏的欄位、底部小計）、`pos` |
+| `_aina_db_views` | node, view | 名稱、型態（`table`、`calendar`、`timeline`、`gallery`）、設定（篩選、排序、欄寬、隱藏的欄位、底部小計，加上 `date`、`end`、`cover` 用哪一欄）、`pos` |
 
-型態有 `text`、`number`、`date`、`bool`、`select`、`multi`、`url`。每種型態的合法值、讀法、文字、比較方式和可用的篩選條件都在 `model.ts` 的 `typeSpecs`，加型態就是在 `columnTypes` 和 `typeSpecs` 各加一項，漏掉會編譯不過。`file` 等檔案庫，`relation` 等第二輪。`model.ts` 不 import 任何東西，網頁直接用同一份。
+型態有 `text`、`number`、`date`、`bool`、`select`、`multi`、`url`、`relation`、`file`。每種型態的合法值、讀法、文字、比較方式和可用的篩選條件都在 `model.ts` 的 `typeSpecs`，加型態就是在 `columnTypes` 和 `typeSpecs` 各加一項，漏掉會編譯不過。`relation` 和 `file` 存編號的陣列，編號代表什麼由 `links.ts` 依讀的人查出來；反向關聯也在那裡算，不存，欄位帶 `inverseOf`，不能寫。`model.ts` 不 import 任何東西，網頁直接用同一份。
 
 表的 `rules`：值符合欄位型態、選項存在、`cells` 沒有不存在的欄位、欄位名稱不重複、改欄位後不留下放不進去的值。撤銷和倒回也要過。
 
@@ -130,12 +130,14 @@ CREATE TABLE _aina_doc_blocks (
 | `database.sql` | `query_sql` | view | 一句唯讀的 SQL，範圍是專案裡看得到的全部資料庫，可以 JOIN。在子程序的記憶體複本上執行（rationale 172–177） |
 | `database.write_rows` | `write_rows` | use | `{ rows: [{ rowId?, after?, cells }], deletes, addOptions }`，整批一起成功或退回，牽涉的文字一次最多 500 萬字。用到的欄位都 `tx.depend` |
 | `database.change_schema` | `change_schema` | use | 新增、改名、改型態、加選項、換整份選項、搬動、刪除欄位，可以一次做好幾件。會清掉值的操作沒帶 `discard: true` 就退回並說明影響幾格；帶了就先建還原點。`dry_run` 只回傳影響 |
-| `database.set_view` | 不給 MCP | use | 檢視設定，只送改變的部分；欄寬和小計一欄一欄合併。指到不存在的欄位會被退回 |
+| `database.change_view` | 不給 MCP | use | 新增、改名、搬動、刪除檢視。最後一個不能刪 |
+| `database.linkable` | 不給 MCP | view | 關聯可以選的列：用打的字搜尋，或一次查最多 5,000 個名稱 |
+| `database.set_view` | 不給 MCP | use | 一個檢視的設定，只送改變的部分；欄寬和小計一欄一欄合併。指到不存在的欄位會被退回 |
 | `database.rows` | 不給 MCP | view | 網頁讀取：`since` 之後改過的列、欄位、檢視，加上總列數和摘要，用來發現刪除和倒回；沒動時只回 `unchanged` |
 
 新節點由 `load.ts` 的 `initDatabase` 寫入預設的三欄和一個檢視；在這個種類做好之前建立的節點由 migration `0002_first_columns.sql` 補上一樣的內容，所以每個資料庫都至少有一欄和一個檢視。
 
-測試在 `kinds/database/database.test.ts`，瀏覽器情境是 `web/scripts/verify-database.ts`，一萬列的時間用 `server/src/testing/database-bench.ts` 量，裝滿時最慢的請求用 `server/src/testing/database-limits-bench.ts` 量。各種上限和理由在 rationale 第 154 條。
+測試在 `kinds/database/` 的 `*.test.ts`（關聯和檔案在 `links.test.ts`，檢視在 `views.test.ts`），瀏覽器情境是 `web/scripts/verify-database.ts` 和 `verify-database-2.ts`，一萬列的時間用 `server/src/testing/database-bench.ts` 量，裝滿時最慢的請求用 `server/src/testing/database-limits-bench.ts` 量。各種上限和理由在 rationale 第 154 條。
 
 ## 檔案庫 `files`
 

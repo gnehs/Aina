@@ -843,7 +843,7 @@ export const text = {
       waitingHint: '存好之後再試一次。',
       refused: (deed: string, what: string) => `「${deed}」不能${what}`,
       refusedPartly: (deed: string, what: string) => `「${deed}」只${what}了一部分`,
-      refusedWhy: (who: string) => `${who || '有人'}後來改過同樣的地方，所以沒有動它。`,
+      refusedWhy: (who: string) => `${who || '有人'}後來改過同一列或同一個設定，所以沒有動它。`,
       partly: (who: string) => `有一部分${who || '有人'}後來改過，那些沒有動。`,
       unsure: (deed: string) => `「${deed}」沒有收到伺服器的回覆，不確定做了沒有，不能在這裡復原。請到修改紀錄看看。`,
     },
