@@ -31,10 +31,63 @@ export function scopeOf(project: ProjectId, manifest: AppManifest, preview: bool
   return { project, nodes, files: manifest.files, preview }
 }
 
+/**
+ * Who may open the live version of an app: its project's owner and developers, every member, or anyone
+ * who has the link. Only the owner in person changes it, and every app starts at the first.
+ */
+export const accessLevels = ['private', 'members', 'link'] as const
+export type AccessLevel = (typeof accessLevels)[number]
+export type AppAccess =
+  | { readonly level: 'private' | 'members' }
+  | {
+      readonly level: 'link'
+      readonly link: string
+      /** A later version that declares more shows visitors no more. */
+      readonly agreed: Agreed
+      /** What it goes back to when the link is closed: what it was before. */
+      readonly closesTo: ClosedLevel
+    }
+export type ClosedLevel = Exclude<AccessLevel, 'link'>
+
+/** Something of the project a version reads, as its owner is shown it before letting visitors in. */
+export type Exposed =
+  | { readonly kind: 'database' | 'doc' | 'sheet'; readonly id: NodeId; readonly name: string }
+  | { readonly kind: 'file'; readonly id: 'all'; readonly name: string }
+
+/** What the owner let visitors read. Made from the list they were shown and never from a manifest, which may name more. */
+export type Agreed = { readonly nodes: readonly NodeId[]; readonly library: boolean }
+export const agreedTo = (shown: readonly Exposed[]): Agreed => ({
+  nodes: shown.flatMap((x) => (x.kind === 'file' ? [] : [x.id])),
+  library: shown.some((x) => x.kind === 'file'),
+})
+export const covers = (agreed: Agreed, item: Exposed): boolean =>
+  item.kind === 'file' ? agreed.library : agreed.nodes.includes(item.id)
+
+/**
+ * All a visitor may reach. It is not an AppScope, so whatever an app gets more of later, such as a folder
+ * of files of its own, does not reach visitors along with it: gate/ stops compiling until someone decides.
+ */
+export type VisitorScope = {
+  readonly project: ProjectId
+  readonly nodes: ReadonlyMap<string, 'read'>
+  readonly files: boolean
+  readonly preview: true
+}
+/** What a visitor with the link may read of a version: what it declares and the owner agreed to. Never a write. */
+export function visitorScope(project: ProjectId, manifest: AppManifest, agreed: Agreed): VisitorScope {
+  const declared = new Set([...manifest.read, ...manifest.write])
+  const nodes = new Map(agreed.nodes.filter((id) => declared.has(id)).map((id) => [id, 'read'] as const))
+  return { project, nodes, files: manifest.files && agreed.library, preview: true }
+}
+
 /** One of an app's addresses, under /app/<label>/ on Aina's own. */
 export type AppPlace = {
   readonly label: string
-  readonly at: { readonly kind: 'live' } | { readonly kind: 'preview'; readonly number: number }
+  readonly at:
+    | { readonly kind: 'live' }
+    | { readonly kind: 'preview'; readonly number: number }
+    /** The live version for whoever has the link, logged in or not. */
+    | { readonly kind: 'link'; readonly link: string }
 }
 
 /** Where every app is. Nothing of Aina's own is under it, and Aina's own pages are never served from it. */
@@ -44,7 +97,14 @@ export const platformPath = `${appsPath}_aina/`
 /** Ends in a slash. */
 export function pathOf(place: AppPlace): string {
   const own = `${appsPath}${place.label}/`
-  return place.at.kind === 'live' ? own : `${own}preview/${place.at.number}/`
+  switch (place.at.kind) {
+    case 'live':
+      return own
+    case 'preview':
+      return `${own}preview/${place.at.number}/`
+    case 'link':
+      return `${own}link/${place.at.link}/`
+  }
 }
 
 /** A path under /app/ → which app's address it is and what of the app is asked for. null: no app could have it. */
@@ -52,9 +112,12 @@ export function placeAt(path: string): { place: AppPlace; rest: string | null } 
   const [, label, rest] = path.match(/^\/app\/([a-z0-9][a-z0-9-]{0,62})(\/.*)?$/) ?? []
   if (label === undefined) return null
   const [, number, inPreview] = rest?.match(/^\/preview\/([1-9]\d{0,8})(\/.*)?$/) ?? []
-  return number === undefined
-    ? { place: { label, at: { kind: 'live' } }, rest: rest?.slice(1) ?? null }
-    : { place: { label, at: { kind: 'preview', number: Number(number) } }, rest: inPreview?.slice(1) ?? null }
+  if (number !== undefined) {
+    return { place: { label, at: { kind: 'preview', number: Number(number) } }, rest: inPreview?.slice(1) ?? null }
+  }
+  const [, link, inLink] = rest?.match(/^\/link\/([\w-]{32})(\/.*)?$/) ?? []
+  if (link !== undefined) return { place: { label, at: { kind: 'link', link } }, rest: inLink?.slice(1) ?? null }
+  return { place: { label, at: { kind: 'live' } }, rest: rest?.slice(1) ?? null }
 }
 
 /** Something a build could not accept, said so that whoever wrote the code can fix it. */

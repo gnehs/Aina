@@ -821,6 +821,19 @@ export const text = {
       requestPublish: '請人把一個建置成功的版本上線。只有人能按上線，這個工具只是在 APP 節點上留下你的說明',
       publish: '把一個版本上線、換回舊版，或下線',
       versions: '讀取節點最後改變的版本，用來發現資料有變',
+      setAccess: '改一個 APP 開放給誰：只有擁有者和能開發的人、專案成員，或有連結的人。立刻生效',
+      renewLink: '更換給訪客的連結。舊的立刻失效',
+    },
+    access: {
+      projectNotActive: '專案要在使用中才能開放連結',
+      otherVersion: '上線的版本剛剛換了，請重新打開這一頁，看過它會露出的資料再開放',
+      otherData: '這個 APP 讀得到的資料剛剛變了，請重新打開這一頁，看過再開放',
+      noLink: '這個 APP 沒有開放連結，不能更換',
+      unnamed: '沒有名稱的 APP',
+      allFiles: '檔案庫的所有檔案，包含之後加入的',
+      full: '現在看這個 APP 的人太多了',
+      fullBody: '請過一會兒再打開。',
+      slow: '打開得太頻繁了，請過一會兒再試',
     },
     /** Shown to agents with every get_app: how to write an app here. */
     howTo: (dir: string) =>
@@ -912,7 +925,7 @@ ${example}`,
       loginTitle: '需要登入',
       loginBody: '你的登入已經結束。請重新整理這一頁，再登入一次。',
       notFoundTitle: '找不到這個 APP',
-      notFoundBody: '它可能還沒上線、已經刪除，或你沒有權限。',
+      notFoundBody: '它可能還沒上線、還沒開放給你、連結已經更換，或已經刪除。',
       notReadyTitle: '這個 APP 暫時打不開',
       notReadyBody:
         'Aina 更新後要重新準備這個版本，這次沒有成功。請過一會兒再打開。一直不行的話，請開發者重新推送一次。',

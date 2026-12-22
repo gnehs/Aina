@@ -6,7 +6,8 @@ import type { Link } from '../browser/link'
 import { type BrowserEvent, BrowserFailure, type Events, type RequestName, type Requests } from '../browser/protocol'
 import type { Session } from '../core/actor'
 import type { AgentId } from '../core/ids'
-import { checkout, createNode, metaOf, overview, publish, says, serveWorld, visitor } from '../testing/apps'
+import { text } from '../core/text'
+import { checkout, createNode, metaOf, openTo, overview, publish, says, serveWorld, visitor } from '../testing/apps'
 import { cleanupTempDirs } from '../testing/tmp'
 
 // A test that runs out of time takes the browser program with it, which the tests after it share. So the time
@@ -411,6 +412,26 @@ describe('who answers a page an agent tries out', () => {
     expect(opened).toMatchObject({ ok: false, error: { code: 'invalid' } })
   })
 
+  test('what is live goes by who it is open to, and the link of an app is not for a tab', async () => {
+    const live = await open(m.session, 'live')
+    const { link } = await openTo(m.s.world, m.ann, m.project, m.trip, 'link')
+    const path = new URL(link ?? '').pathname
+    expect((await visitor(m.s, null).open(link ?? '')).meta).not.toBeNull()
+    expect(metaOf((await p.ask(live, { whole: true, path }))?.text ?? '')).toBeNull()
+
+    const grant = (role: string) =>
+      m.s.world.ok(m.ann.session, 'agents.set_grant', { agentId: m.agent.id, projectId: m.project, role })
+    await grant('use')
+    await openTo(m.s.world, m.ann, m.project, m.trip, 'members')
+    expect((await p.ask(live, {}))?.status).toBe(200)
+    await openTo(m.s.world, m.ann, m.project, m.trip, 'private')
+    expect((await p.ask(live, {}))?.status).toBe(401)
+    const wish = { projectId: m.project, app: { nodeId: m.trip, version: 'live' } }
+    const refused = await m.s.world.invoke(m.session, 'browser.open', wish)
+    expect(refused).toMatchObject({ ok: false, error: { message: text.apps.issues.nothingLive } })
+    await grant('develop')
+  })
+
   test('what a tab’s page was given is worth nothing over HTTP or in another tab, nor a person’s in a tab', async () => {
     const [one, two] = [await open(m.session, 'live'), await open(m.session, 'live')]
     expect((await p.ask({ ...one, token: two.token }, {}))?.status).toBe(401)
@@ -533,7 +554,10 @@ describe('who answers a page an agent tries out', () => {
     const ask = (more: object) => w.invoke(session, 'browser.open', { projectId: m.project, ...more })
     const preview = await ask({ app: { nodeId: m.trip, version: 'preview' } })
     expect(preview).toEqual(await ask({ app: { nodeId: w.unknownNodeId(), version: 'preview' } }))
-    expect((await ask({ app: { nodeId: m.trip, version: 'live' } })).ok).toBe(true)
+    const live = () => ask({ app: { nodeId: m.trip, version: 'live' } })
+    expect((await live()).ok).toBe(false)
+    await openTo(w, m.ann, m.project, m.trip, 'members')
+    expect((await live()).ok).toBe(true)
     for (const bad of [
       {},
       { url: 'https://a.test', app: { nodeId: m.trip, version: 'live' } },

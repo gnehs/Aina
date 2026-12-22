@@ -14,7 +14,7 @@ import {
   unlinkSso,
   updateProfile,
 } from './account/actions'
-import type { ActionDef } from './actions/define'
+import type { ActionDef, VisitorRead } from './actions/define'
 import { registerFileRefs } from './actions/file-refs'
 import { registerNodeInit, registerPartName } from './actions/kinds'
 import {
@@ -56,7 +56,7 @@ import { runExport, saveExport } from './exports/actions'
 import { listChanges, undo } from './history/actions'
 import { importFile, importRows, importSource, importTables, previewImport, previewRows } from './imports/actions'
 import { importsTable } from './imports/tables'
-import { getApp, nodeVersions, publish, requestPublish } from './kinds/app/actions'
+import { getApp, nodeVersions, publish, renewLink, requestPublish, setAccess } from './kinds/app/actions'
 import { initApp } from './kinds/app/init'
 import {
   browserAct,
@@ -107,6 +107,7 @@ import {
   cancelUpload,
   deleteFiles,
   downloadUrl,
+  filesForVisitors,
   finishUpload,
   getFile,
   listFiles,
@@ -303,6 +304,8 @@ export const actions: readonly ActionDef[] = [
   getApp,
   requestPublish,
   publish,
+  setAccess,
+  renewLink,
   nodeVersions,
   browserOpen,
   browserRead,
@@ -359,6 +362,20 @@ export const registry = {
 }
 
 export type Registry = typeof registry
+
+/**
+ * All that someone with an app's link may ask for, under the names its page uses. They have no account
+ * and nobody knows them, so before adding one: it reads only, and says nothing about people.
+ */
+export const visitorReads: ReadonlyMap<string, VisitorRead> = new Map<string, VisitorRead>([
+  ['apps.versions', nodeVersions],
+  ['database.tables', listTables],
+  ['database.query', queryTable],
+  ['database.sql', querySql],
+  ['doc.read', readDoc],
+  ['sheet.read', readSheet],
+  ['files.list', filesForVisitors],
+])
 
 /** Every tracked table, for undo and the schema test. Kinds add theirs here. */
 export const trackedTables: readonly AnyTable[] = [
@@ -508,6 +525,8 @@ export const contracted = {
   'apps.get': getApp,
   'apps.request_publish': requestPublish,
   'apps.publish': publish,
+  'apps.set_access': setAccess,
+  'apps.renew_link': renewLink,
   'apps.versions': nodeVersions,
   'browser.open': browserOpen,
   'browser.read': browserRead,

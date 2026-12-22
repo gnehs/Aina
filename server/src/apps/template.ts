@@ -107,6 +107,7 @@ await database(trip).writeTables([
 - 檔案欄位要有 \`files: true\` 才讀得到。\`fileUrl\` 要的 \`version\` 用 \`listFiles\` 查。
 - 讀寫都用打開 APP 的那個人的權限，修改紀錄寫「誰，透過這個 APP」。所以寫入可能被拒絕，錯誤的 \`message\` 可以直接顯示。
 - 預覽還沒上線的版本時只能讀。用 \`me()\` 的 \`canWrite\` 決定要不要顯示寫入的按鈕。
+- 擁有者可以把 APP 開放給有連結的人，不用登入。他們只能讀擁有者同意過的資料，其他的回 \`not_found\`；\`me()\` 的 \`id\` 和 \`name\` 是 null。給人看的說明不要假設一定有名字。
 
 ## 畫面
 
@@ -208,7 +209,7 @@ function App() {
     void me().then(setPerson)
   }, [])
   return (
-    <Page title="新的 APP" description={person ? \`\${person.name}，你好\` : undefined}>
+    <Page title="新的 APP" description={person?.name ? \`\${person.name}，你好\` : undefined}>
       <EmptyState icon={<Sprout />} title="這個 APP 還沒寫好">
         告訴你的 AI 夥伴你想要什麼，寫好後會出現在這裡。
       </EmptyState>

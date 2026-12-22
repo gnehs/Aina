@@ -1,5 +1,5 @@
 import { defineAction } from '../../actions/define'
-import { appsTable } from '../../core/apps'
+import { accessLevels, appsTable } from '../../core/apps'
 import { fail } from '../../core/errors'
 import { idPrefix } from '../../core/ids'
 import { BasisSchema, BuildIdSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
@@ -59,6 +59,43 @@ export const publish = defineAction({
     tx.detail({ change: 'app_published', number: next?.number ?? null, before })
     return { live: next && { buildId: next.id, number: next.number } }
   },
+})
+
+export const setAccess = defineAction({
+  name: 'apps.set_access',
+  summary: t.actions.setAccess,
+  mcp: null,
+  humanOnly: true,
+  scope: 'project',
+  effect: 'platform',
+  mode: 'manage',
+  role: 'owner',
+  mutates: true,
+  input: z.object({
+    ...target,
+    level: z.enum(accessLevels),
+    buildId: BuildIdSchema.nullable().default(null),
+    /** The ids of `access.exposes` in apps.get, as they were on the screen. */
+    shown: z.array(z.string().max(100)).max(1000).default([]),
+  }),
+  example: { projectId: exampleProject, nodeId: exampleNode, level: 'link', buildId: exampleBuild, shown: [] },
+  run: ({ handle, meta, services }, { nodeId, level, ...seen }) =>
+    services.appAccess.set(handle, meta, nodeId, level, seen),
+})
+
+export const renewLink = defineAction({
+  name: 'apps.renew_link',
+  summary: t.actions.renewLink,
+  mcp: null,
+  humanOnly: true,
+  scope: 'project',
+  effect: 'platform',
+  mode: 'manage',
+  role: 'owner',
+  mutates: true,
+  input: z.object(target),
+  example: { projectId: exampleProject, nodeId: exampleNode },
+  run: ({ handle, meta, services }, input) => services.appAccess.renew(handle, meta, input.nodeId),
 })
 
 const Nodes = z.array(NodeIdSchema).max(100).default([])

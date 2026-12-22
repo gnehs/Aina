@@ -1,5 +1,5 @@
 import { type Party, principalOf } from './actor'
-import type { AppScope } from './apps'
+import type { AppAccess, AppScope } from './apps'
 import type { AgentId, ProjectId, UserId } from './ids'
 import type { ProjectLifecycle } from './lifecycle'
 
@@ -121,5 +121,17 @@ export function decide(input: DecideInput): Decision {
   if (role === null) return deny
   return { allow: true, role, visibility: { hideAgentHidden: actor.kind !== 'human', app: null } }
 }
+
+/** Whether someone without an account may open the app at all: its owner, who is still here, said so, and the project is in use. */
+export const linkOpen = (
+  project: ProjectFacts,
+  ownerActive: boolean,
+  access: AppAccess,
+): access is Extract<AppAccess, { level: 'link' }> =>
+  ownerActive && project.lifecycle === 'active' && access.level === 'link'
+
+/** Whether a member with this role may open the app's live version. */
+export const memberOpens = (access: AppAccess, role: Role): boolean =>
+  access.level !== 'private' || atLeast(role, 'develop')
 
 const deny: Decision = Object.freeze({ allow: false })

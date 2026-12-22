@@ -285,7 +285,9 @@ export function createHttpApp(deps: {
         const secret = getCookie(c, names(c.req.raw).login)
         return secret ? deps.auth.session(secret) : null
       }
-      return deps.apps.handle(c.req.raw, siteOf(c.req.raw), login)
+      const client = clientOf(c)
+      const address = client.ip
+      return deps.apps.handle(c.req.raw, siteOf(c.req.raw), { login, address })
     }
     if (c.req.path === '/healthz' || allowed) return next()
     const why = deps.config.origins

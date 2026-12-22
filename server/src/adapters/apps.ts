@@ -1,8 +1,9 @@
 import { type ActionDef, mutates } from '../actions/define'
 import type { Files } from '../actions/files'
-import type { Invoke } from '../actions/invoke'
+import type { Invoke, VisitorInvoke } from '../actions/invoke'
 import type { Apps } from '../apps/service'
 import type { AppPages, Tab } from '../auth/apps'
+import type { Limits } from '../auth/limits'
 import type { Session } from '../core/actor'
 import { isAppAddress } from '../core/app-tab'
 import { type AppPlace, appsPath, pathOf, placeAt } from '../core/apps'
@@ -14,6 +15,7 @@ import type { Registry } from '../registry'
 import { appPolicy, framePolicy, inertPolicy, noticePolicy, type Policy, platformFiles } from './app-policy'
 import { withinBodyLimit } from './body'
 import { fileNotFound, fileResponse } from './files'
+import type { GuestBudget } from './guest-budget'
 import {
   appEnterPage,
   appFramePage,
@@ -28,7 +30,8 @@ import { renderOutcome, statusOf } from './render'
 
 const t = text.apps
 const KB = 1024
-const bodyLimits = { api: 4 * KB * KB, error: 16 * KB } as const
+/** `visitor`: someone without an account only asks. */
+const bodyLimits = { api: 4 * KB * KB, error: 16 * KB, visitor: 64 * KB } as const
 
 /** What an app keeps for itself under its own address; everything else there is the app's. */
 const own = '_aina/'
@@ -63,6 +66,19 @@ const decoded = (path: string) => {
   }
 }
 
+/** Whose browser it is, as far as Aina can tell. */
+type Who = {
+  /** By Aina's login cookie, or the agent a tab belongs to. */
+  readonly login: () => Session | null
+  /** null when it may be a proxy's, which many share. */
+  readonly address: string | null
+  /** The tab of its browser in which an agent tries the app out. */
+  readonly trial: Trial | null
+}
+type Trial = Tab & { readonly mayWrite: boolean }
+type Standing = NonNullable<ReturnType<Apps['web']['at'] | Apps['web']['atLink']>>
+type Ground = Parameters<typeof framePolicy>[0]
+
 type Build = { readonly id: BuildId; readonly number: number }
 /** What goes out, and the policy it goes out with. `sent` is the only place that turns one into a Response. */
 type Answer = {
@@ -96,10 +112,6 @@ const fixed: Readonly<Record<string, readonly [body: string, type: string]>> = {
   [platformFiles.hop]: [appHopScript, 'text/javascript'],
 }
 
-/** Whose browser this is: a person's, by Aina's login cookie, or an agent's, by the tab it tries the app out in. */
-type Who = { readonly login: () => Session | null; readonly trial: Trial | null }
-type Trial = Tab & { readonly mayWrite: boolean }
-
 export const isAppPath = (path: string) => path === appsPath.slice(0, -1) || path.startsWith(appsPath)
 
 /**
@@ -111,13 +123,16 @@ export function createAppSite(deps: {
   apps: Apps
   pages: AppPages
   invoke: Invoke
+  visitorInvoke: VisitorInvoke
+  limits: Limits
+  guestBudget: GuestBudget
   registry: Registry
   files: Files['web']
   /** The address the tabs of agents are at. */
   siteUrl: string
 }) {
   const { apps, pages } = deps
-  const { at } = apps.web
+  const { web } = apps
 
   type Ask = {
     readonly request: Request
@@ -129,8 +144,15 @@ export function createAppSite(deps: {
     readonly who: Who
   }
 
+  /** Whether one more page may open for a visitor. Links in other places are not limited here. */
+  function mayOpen({ place, who }: Ask): boolean {
+    const all = { kind: 'linkOpenAll', id: pathOf(place) } as const
+    return deps.limits.take(who.address === null ? [all] : [{ kind: 'linkOpen', id: who.address }, all]).ok
+  }
+
   /** A browser going to the address, by itself or in a frame. */
-  async function document({ request, url, place, path, origin, who }: Ask): Promise<Answer> {
+  async function document(ask: Ask): Promise<Answer> {
+    const { request, url, place, path, origin, who } = ask
     const site = request.headers.get('sec-fetch-site')
     const mode = request.headers.get('sec-fetch-mode')
     if ((mode !== null && mode !== 'navigate') || /\.[a-z0-9]+$/i.test(path)) return nothing()
@@ -140,6 +162,22 @@ export function createAppSite(deps: {
       body: html(body, status),
       policy: noticePolicy(origin),
     })
+    const problem = (title: string, body: string, status: number, home = false) =>
+      notice(appProblemPage({ title, body, home }), status)
+    const ground = { origin, base: pathOf(place) }
+    if (place.at.kind === 'link') {
+      const tooMuch = () => problem(t.access.slow, t.access.fullBody, 429)
+      const found = await deps.guestBudget.spend(who.address, () => (who.trial ? null : web.atLink(place)))
+      if (!found.ok) return tooMuch()
+      const app = found.value
+      if (!app) return problem(t.page.notFoundTitle, t.page.notFoundBody, 404)
+      // The page around the app loads it from here once more, and that is the one that counts.
+      if (alone) return { body: html(appFramePage(app.title, ground.base), 200), policy: framePolicy(ground) }
+      if (!mayOpen(ask)) return tooMuch()
+      if (!(await app.ready())) return problem(t.page.notReadyTitle, t.page.notReadyBody, 503)
+      const opened = pages.openLink(place, app.build.id)
+      return opened ? itself(app, ground, opened) : problem(t.access.full, t.access.fullBody, 503)
+    }
     const person = who.login()
     if (!person && !who.trial) {
       if (alone) {
@@ -148,35 +186,50 @@ export function createAppSite(deps: {
       }
       // From inside the frame no login comes along, so that says nothing about whether there is one.
       if (site === 'cross-site') return notice(appHopPage, 200)
-      return notice(appProblemPage({ title: t.page.loginTitle, body: t.page.loginBody, home: false }), 401)
+      return problem(t.page.loginTitle, t.page.loginBody, 401)
     }
-    const closed = () => {
-      if (person && apps.web.archived(person, place)) {
-        return notice(appProblemPage({ title: t.page.archivedTitle, body: t.page.archivedBody, home: alone }), 403)
-      }
-      const { notFoundTitle: title, notFoundBody: body } = t.page
-      return notice(appProblemPage({ title, body, home: alone }), 404)
-    }
-    const app = person && at(person, place)
+    const closed = () =>
+      person && web.archived(person, place)
+        ? problem(t.page.archivedTitle, t.page.archivedBody, 403, alone)
+        : problem(t.page.notFoundTitle, t.page.notFoundBody, 404, alone)
+    const app = person && web.at(person, place)
     if (!app) return closed()
-    const ground = { origin, base: pathOf(place) }
     if (alone) return { body: html(appFramePage(app.title, ground.base), 200), policy: framePolicy(ground) }
-    const opened = (await apps.web.ready(person, app)) ? pages.open(person, place, app.build.id, who.trial) : null
+    const opened = (await app.ready()) ? pages.open(person, place, app.build.id, who.trial) : null
+    if (opened) return itself(app, ground, opened)
     // Building it again takes a while, and by then it may be archived or deleted.
-    if (!opened && !at(person, place)) return closed()
-    if (!opened)
-      return notice(appProblemPage({ title: t.page.notReadyTitle, body: t.page.notReadyBody, home: false }), 503)
+    return web.at(person, place) ? problem(t.page.notReadyTitle, t.page.notReadyBody, 503) : closed()
+  }
+
+  /** The app's own page. */
+  function itself(app: Standing, ground: Ground, opened: NonNullable<ReturnType<AppPages['open']>>): Answer {
     const page = appPage({
       title: app.title,
-      files: apps.web.files(person, app),
+      files: app.files(),
       program: `${ground.base}${own}p/${opened.program}/`,
       meta: { ...opened.keys, base: ground.base, now: pages.now() },
     })
     return { body: html(page, 200), policy: appPolicy(ground, []), build: app.build }
   }
 
+  /** What a visitor's page asks for: counted by the time it takes, once all of it is here. */
+  async function visitorService(ask: Ask): Promise<Response> {
+    const taken = await withinBodyLimit(ask.request, bodyLimits.visitor)
+    if (taken instanceof Response) return taken
+    const body = taken.body && (await taken.arrayBuffer().catch(() => null))
+    const { url, method, headers, signal } = taken
+    const request = new Request(url, { method, headers, signal, ...(body ? { body } : {}) })
+    const spent = await deps.guestBudget.spend(ask.who.address, () => service({ ...ask, request }))
+    if (spent.ok) return spent.value
+    const res = failure('not_allowed', t.access.slow, 429)
+    res.headers.set('retry-after', String(Math.max(1, Math.ceil(spent.retryAfterMs / 1000))))
+    return res
+  }
+
   /** What the page asks for once it is open. */
-  async function service({ request, url, place, path, who: { trial } }: Ask): Promise<Response> {
+  async function service(ask: Ask): Promise<Response> {
+    const { request, url, place, path } = ask
+    const { trial } = ask.who
     const refused = () => failure('unauthenticated', text.errors.unauthenticated, 401)
     const [, token = ''] = request.headers.get('authorization')?.match(/^Bearer ([\w-]+)$/) ?? []
     const get = request.method === 'GET' || request.method === 'HEAD'
@@ -184,8 +237,8 @@ export function createAppSite(deps: {
 
     if (get && what === 'p') {
       const [key = '', ...name] = more
-      const visit = pages.program(key, place, at, trial)
-      const file = visit && apps.web.file(visit.session, visit.app, decoded(name.join('/')))
+      const visit = pages.program(key, place, web, trial)
+      const file = visit?.app.file(decoded(name.join('/')))
       if (!file) return failure('not_found', t.http.notFound, 404)
       return new Response(Bun.file(file), {
         headers: {
@@ -202,24 +255,29 @@ export function createAppSite(deps: {
         return fileNotFound()
       }
       const wanted = { page, until: Number(until), mac, file: file.data, version: Number(version) }
-      const visit = pages.file(wanted, place, at, trial)
-      const found = visit?.app.scope.files
-        ? deps.files.serve(visit.session, visit.app.projectId, file.data, wanted.version)
-        : null
+      const visit = pages.file(wanted, place, web, trial)
+      const found =
+        visit?.by === 'visitor'
+          ? deps.files.serveVisitor(visit.visitor, file.data, wanted.version)
+          : visit?.app.scope.files
+            ? deps.files.serve(visit.session, visit.app.projectId, file.data, wanted.version)
+            : null
       return found
         ? fileResponse(request, found, { inline: !url.searchParams.has('download'), link: false })
         : fileNotFound()
     }
 
     if (request.method === 'POST' && what === 'renew') {
-      const keys = pages.renew(token, place, at, trial)
+      const keys = pages.renew(token, place, web, trial)
       return keys ? json(JSON.stringify({ ok: true, value: keys })) : refused()
     }
-    const visit = pages.read(token, place, at, trial)
+    const visit = pages.read(token, place, web, trial)
     if (!visit) return refused()
-    const { session, app } = visit
+    const { app } = visit
     if (get && what === 'me') {
-      return json(JSON.stringify({ ok: true, value: apps.web.me(session, app, place.at.kind === 'preview') }))
+      const nobody = { id: null, name: null, preview: false, canWrite: false }
+      const value = visit.by === 'member' ? web.me(visit.session, app, place.at.kind === 'preview') : nobody
+      return json(JSON.stringify({ ok: true, value }))
     }
     if (request.method !== 'POST' || (what !== 'api' && what !== 'error')) {
       return failure('not_found', t.http.notFound, 404)
@@ -234,14 +292,18 @@ export function createAppSite(deps: {
     }
     if (what === 'error') {
       const e = errorBody.safeParse(body)
-      // An agent reads the console instead: the list is of what went wrong for people.
-      if (e.success && !trial) apps.web.report(session, app, e.data)
+      // A visitor writes nothing, and what they say went wrong could be anything. An agent reads the console instead.
+      if (e.success && visit.by === 'member' && !trial) app.report(e.data)
       return json(JSON.stringify({ ok: true, value: null }))
     }
-    const def = deps.registry.byName(more.join('/'))
     const fields = typeof body === 'object' && body !== null && !Array.isArray(body) ? body : null
     const input = fields && { ...fields, projectId: app.projectId }
-    const outcome = await act(def?.app ? def : null, session, input, trial && { ...trial, app: app.title, place })
+    const name = more.join('/')
+    const def = deps.registry.byName(name)
+    const outcome =
+      visit.by === 'visitor'
+        ? await deps.visitorInvoke(name, visit.visitor, input)
+        : await act(def?.app ? def : null, visit.session, input, trial && { ...trial, app: app.title, place })
     return json(renderOutcome(outcome), statusOf(outcome))
   }
 
@@ -298,7 +360,7 @@ export function createAppSite(deps: {
     if (site === 'same-origin' || site === 'same-site') return nothing()
     const from = request.headers.get('origin')
     if (from !== null && from !== 'null') return inert(failure('bad_origin', t.http.badOrigin, 403))
-    return inert(shared(await service(ask)))
+    return inert(shared(await (place.at.kind === 'link' ? visitorService(ask) : service(ask))))
   }
 
   /** An address no app could have is answered like one that nobody has. */
@@ -320,8 +382,8 @@ export function createAppSite(deps: {
 
   return {
     /** `origin`: the one of Aina's own that this browser has it open at. */
-    handle: async (request: Request, origin: string, login: () => Session | null): Promise<Response> =>
-      (await sent(request, origin, { login, trial: null })).response,
+    handle: async (request: Request, origin: string, who: Omit<Who, 'trial'>): Promise<Response> =>
+      (await sent(request, origin, { ...who, trial: null })).response,
 
     /**
      * The same addresses for an agent that tries the app out in its browser (docs/decisions/17): nobody logs
@@ -345,7 +407,7 @@ export function createAppSite(deps: {
         headers: asked.headers.map(([name, value]): [string, string] => [name, value]),
         ...(method === 'GET' || method === 'HEAD' ? {} : { body: new Uint8Array(body) }),
       })
-      return sent(request, deps.siteUrl, { login: () => mine, trial: { ...tab, session: mine } })
+      return sent(request, deps.siteUrl, { login: () => mine, address: null, trial: { ...tab, session: mine } })
     },
 
     /** What went wrong before the app was even asked, on its way out under /app/ all the same. */

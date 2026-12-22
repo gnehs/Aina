@@ -17,7 +17,7 @@ import { ProgramFailure } from '../programs/wire'
 import type { Failpoint } from '../store/failpoint'
 import type { DataPaths } from '../store/paths'
 import { emptyFor } from '../testing/about-projects'
-import { checkout, createNode, overview, publish, says, serveWorld, visitor } from '../testing/apps'
+import { checkout, createNode, openTo, overview, publish, says, serveWorld, visitor } from '../testing/apps'
 import { filesClient, hangingAfter } from '../testing/files'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import { createWorld, type TestUser, type World } from '../testing/world'
@@ -147,6 +147,7 @@ async function full(s: ReturnType<typeof serveWorld>, ann: TestUser, bob: TestUs
   expect((await repo.push()).code).toBe(0)
   const [version] = (await overview(w, ann.session, project, page)).versions
   await publish(w, ann, project, page, version?.buildId ?? null)
+  const { link: shared } = await openTo(w, ann, project, page, 'link')
   const url = (await overview(w, ann.session, project, page)).live?.url ?? ''
   const visit = visitor(s, w.login(bob.id))
   expect((await visit.open(url)).status).toBe(200)
@@ -177,7 +178,7 @@ async function full(s: ReturnType<typeof serveWorld>, ann: TestUser, bob: TestUs
     false,
   )
   aina.blockAgent(w.agent(bob, '別人的').id, project, `user:${ann.id}`)
-  return { project, agent, token, file, page, url, visit, files, repo }
+  return { project, agent, token, file, page, url, shared: shared ?? '', visit, files, repo }
 }
 
 test('nothing is left: not a file, not a name, not a row, and not a byte in what stays', async () => {
@@ -293,11 +294,14 @@ test('every way in answers as for a project that never was', async () => {
   const s = serveWorld(programs(dir).options, dir)
   const w = s.world
   const [ann, bob] = [w.user('小安'), w.user('阿寶')]
-  const { project, token, file, url, visit, files, agent } = await full(s, ann, bob)
+  const { project, token, file, url, shared, visit, files, agent } = await full(s, ann, bob)
   const link = await w
     .ok<{ url: string }>(w.agentSession(agent), 'files.download_link', { projectId: project, fileId: file.id })
     .catch(() => null)
   const opened = await visit.open(url)
+  const stranger = visitor(s, null)
+  const byLink = await stranger.open(shared)
+  expect([byLink.status, (await byLink.ask('me')).status]).toEqual([200, 200])
   await gone(w, ann, project)
   const never = w.unknownProjectId()
 
@@ -336,7 +340,8 @@ test('every way in answers as for a project that never was', async () => {
     const r = await v.open(url)
     expect([r.status, r.body]).toEqual([404, missing.body])
   }
-  expect((await opened.ask('me')).status).toBe(401)
+  expect((await stranger.open(shared)).status).toBe(404)
+  for (const page of [opened, byLink]) expect((await page.ask('me')).status).toBe(401)
   await s.close()
 })
 

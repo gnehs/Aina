@@ -455,6 +455,10 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 456. **舊版的重建用 `app_builds.format`。** 產物的格式改變時數字加一，第一次打開時用同一個 commit 重建。新檔案寫好、資料列指過去之後才刪掉舊的，中間當機也打得開。
 457. **JS 匯入的檔案網址用 `new URL(路徑, import.meta.url)`。** 每個登入的程式路徑不同，`publicPath` 不能寫死。
 458. **Aina 主站多了 `frame-src`。** `/app/` 給 APP，`/api/files/content/` 給 PDF 預覽，那裡本來就有 iframe，只是以前沒有寫明。`frame-ancestors 'none'` 沒有放寬。
+459. **`Visitor` 是新的 branded type，不是 `Session` 的一種。** 沒有帳號的人塞進 `Session`，每個動作都要記得多檢查一種身分，漏一個就是洞。分開之後，傳錯會編譯不過。只有 `auth/` 能造（`layers.ts`），資料只從 `Gate.visit` 拿，它給的 `ReadView` 只有同意過的節點。
+460. **訪客能呼叫的讀取另外列在 `registry.ts` 的 `visitorReads`。** `app: true` 的意思是「用打開的人的權限執行」，訪客沒有權限可以用。每一項要自己寫怎麼從 `VisitorRead` 讀，所以新的動作不會跟著對訪客開放。`database.sql` 和 `sheet.read` 因此改成 `read`。
+461. **開放設定用 `platform` 動作寫 aina.db，不走 `WriteTx`。** 寫在專案的 `data.db`，撤銷和倒回就能把關掉的 APP 再打開。紀錄用 `withEvent` 和設定在同一個交易。
+462. **刪掉的 APP 由 `closeGone` 收掉設定，每次寫入之後都跑。** 刪除、撤銷和倒回走不同的路，逐一接會漏。它只看這個專案有設定的 APP，通常一個都沒有。
 
 ## Open questions and risks
 

@@ -5,10 +5,11 @@ import { Abort, internalError, invalid, notFound, type Outcome } from '../core/e
 import type { ProjectId } from '../core/ids'
 import { BasisSchema, explainIssues, ProjectIdSchema, writeMetaShape, z } from '../core/schema'
 import { text } from '../core/text'
+import type { Visitor } from '../core/visitor'
 import type { Gate } from '../gate/gate'
 import type { ReadView } from '../gate/view'
 import type { AinaDb } from '../store/aina-db'
-import { type ActionDef, mutates } from './define'
+import { type ActionDef, mutates, type VisitorRead } from './define'
 import { type createServices, writeMetaFor } from './services'
 
 type Services = ReturnType<typeof createServices>
@@ -61,13 +62,13 @@ const holdsIn = (def: ActionDef, { actor }: Session, projectId: ProjectId, aina:
 
 export type Invoke = (def: ActionDef, session: Session, raw: unknown) => Promise<Outcome<unknown>>
 
-function split(def: ActionDef, raw: unknown) {
+function split(def: Pick<ActionDef, 'input' | 'example'>, raw: unknown, takesMeta: boolean) {
   const record =
     raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null
   if (!record) return { error: invalid([{ path: '(root)', message: text.issues.expected('object') }], def.example) }
   const own: Record<string, unknown> = {}
   const meta: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(record)) (metaKeys.includes(k) && mutates(def) ? meta : own)[k] = v
+  for (const [k, v] of Object.entries(record)) (metaKeys.includes(k) && takesMeta ? meta : own)[k] = v
   const input = def.input.strict().safeParse(own)
   const wire = metaSchema.safeParse(meta)
   if (!input.success || !wire.success) {
@@ -94,7 +95,7 @@ export function createInvoke(deps: {
   const log = deps.log ?? ((message, error) => console.error(message, error))
 
   function validate(def: ActionDef, session: Session, raw: unknown) {
-    const parsed = split(def, raw)
+    const parsed = split(def, raw, mutates(def))
     if (parsed.error) return { error: parsed.error }
     const { input, wire } = parsed
     if (mutates(def) && session.actor.kind !== 'human' && !wire.reason) {
@@ -138,7 +139,9 @@ export function createInvoke(deps: {
           const v = validate(def, session, raw)
           if (v.error) return { ok: false, error: v.error }
           const scoped = { ...v.input, projectId }
-          return { ok: true, value: def.run(h.value.view(), scoped, { project: h.value.project, role: h.value.role }) }
+          const { project, role } = h.value
+          const value = await def.run(h.value.view(), scoped, { project, role, payer: principalOf(session.actor) })
+          return { ok: true, value }
         }
         case 'write': {
           if (session.app?.preview) {
@@ -182,7 +185,10 @@ export function createInvoke(deps: {
           const { value, receipt } = guarded
             ? deps.services.project.restorePoints.around(h.value, v.meta, write)
             : write()
-          if (receipt) deps.services.project.lifecycle.keepEditedDraft(session, projectId, v.meta)
+          if (receipt) {
+            deps.services.project.lifecycle.keepEditedDraft(session, projectId, v.meta)
+            deps.services.project.appAccess.closeGone(projectId, v.meta)
+          }
           return receipt ? { ok: true, value, change: receipt } : { ok: true, value }
         }
         case 'platform': {
@@ -191,13 +197,48 @@ export function createInvoke(deps: {
           const v = validate(def, session, raw)
           if (v.error) return { ok: false, error: v.error }
           const ctx = { handle: h.value, view: h.value.view(), meta: v.meta, services: deps.services.project }
-          return { ok: true, value: await def.run(ctx, { ...v.input, projectId }) }
+          const value = await def.run(ctx, { ...v.input, projectId })
+          if (def.mutates) deps.services.project.appAccess.closeGone(projectId, v.meta)
+          return { ok: true, value }
         }
       }
     } catch (e) {
       if (def.scope === 'project' && deletedMeanwhile(raw)) return { ok: false, error: notFound }
       if (e instanceof Abort) return { ok: false, error: e.error }
       log(`invoke ${def.name}: unexpected error`, e)
+      return { ok: false, error: internalError }
+    }
+  }
+}
+
+export type VisitorInvoke = (name: string, visitor: Visitor, raw: unknown) => Promise<Outcome<unknown>>
+
+/** Everyone without an account takes turns as one, so what no one may hold all of is never all theirs. */
+export const visitors = 'visitors'
+
+/**
+ * The same for someone who came with an app's link. `reads` is all there is for them: a name that is not
+ * in it does not exist, and nothing here can write.
+ */
+export function createVisitorInvoke(deps: {
+  gate: Gate
+  reads: ReadonlyMap<string, VisitorRead>
+  log?: (message: string, error: unknown) => void
+}): VisitorInvoke {
+  const log = deps.log ?? ((message, error) => console.error(message, error))
+  return async (name, visitor, raw) => {
+    try {
+      const read = deps.reads.get(name)
+      const open = read && deps.gate.visit(visitor)
+      if (!read || !open) return { ok: false, error: notFound }
+      const parsed = split(read, raw, false)
+      if (parsed.error) return { ok: false, error: parsed.error }
+      const input = { ...parsed.input, projectId: visitor.project }
+      const ctx = { project: open.project, role: 'view', payer: visitors } as const
+      return { ok: true, value: await read.run(open.view, input, ctx) }
+    } catch (e) {
+      if (e instanceof Abort) return { ok: false, error: e.error }
+      log(`visit ${name}: unexpected error`, e)
       return { ok: false, error: internalError }
     }
   }

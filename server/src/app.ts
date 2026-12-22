@@ -6,7 +6,7 @@ import type { ActionDef } from './actions/define'
 import { createDeletion, nothing } from './actions/deletion'
 import { createExports } from './actions/exports'
 import { createFiles, type FileLimits } from './actions/files'
-import { createInvoke, visibleTo } from './actions/invoke'
+import { createInvoke, createVisitorInvoke, visibleTo } from './actions/invoke'
 import type { CredentialOps } from './actions/services'
 import { createServices, writeMetaFor } from './actions/services'
 import { createTerminal, type TerminalDeps } from './actions/terminal'
@@ -14,6 +14,7 @@ import { clientAddress, parseTrustedProxies, type TrustedProxies } from './adapt
 import { createAppSite } from './adapters/apps'
 import { uploadFinisher } from './adapters/files'
 import { createGitRoutes } from './adapters/git'
+import { createGuestBudget, type GuestBudget } from './adapters/guest-budget'
 import { type Authenticate, createHttpApp, type StaticHandler } from './adapters/http'
 import { createApps } from './apps/service'
 import { createAppPages } from './auth/apps'
@@ -21,7 +22,7 @@ import { createConnections } from './auth/connect'
 import { createDirectory } from './auth/directory'
 import { resumeSession } from './auth/grantee'
 import { issueInvite, issueResetLink } from './auth/invites'
-import { createLimits } from './auth/limits'
+import { createLimits, loginLimits } from './auth/limits'
 import { firstRunSetupLink } from './auth/logins'
 import { registrationOptions, relyingParty, verifyRegistration } from './auth/passkeys'
 import { checkPassword, createArgon2Queue } from './auth/passwords'
@@ -41,7 +42,7 @@ import { createGate } from './gate/gate'
 import { locateFile } from './kinds/files/library'
 import { loadMigrations, migrate, migrationState, preMigrationCopier, srcRoot } from './migrations/migrate'
 import { ownSocketPath } from './programs/serve'
-import { registry, resolveTable } from './registry'
+import { registry, resolveTable, visitorReads } from './registry'
 import { createSnapshots, recoverPoints } from './snapshots/engine'
 import { createPointSchedule } from './snapshots/schedule'
 import { type AinaDb, createAinaDb } from './store/aina-db'
@@ -154,6 +155,8 @@ export type SiteOptions = {
   terminalLink?: TerminalDeps['connect']
   /** Free space on the disk holding a folder. Tests give their own. */
   freeBytes?: (dir: string) => number
+  /** How much of the server people without an account may take. Tests give less. */
+  guestBudget?: GuestBudget
 }
 
 const diskFree = (dir: string): number => {
@@ -224,7 +227,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     now,
   })
   const rp = relyingParty(site.origins ?? [`http://localhost:${site.port ?? 3000}`])
-  const limits = createLimits()
+  const limits = createLimits(loginLimits, () => now().getTime())
   const connections = createConnections(aina, { limits, now })
   const argon2 = createArgon2Queue()
   const sso = site.sso
@@ -374,6 +377,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     connect: connections.desk,
   })
   const invoke = createInvoke({ aina, gate, services })
+  const visitorInvoke = createVisitorInvoke({ gate, reads: visitorReads })
   const visible = (def: ActionDef, session: Session) => visibleTo(def, session, aina)
 
   /** Bearer tokens → agents. People come in through `webAuth` (cookies), which every login ceremony feeds. */
@@ -407,7 +411,17 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     aina.touchToken(t.id, at.toISOString(), from)
   }
   const appPages = createAppPages(aina, now)
-  const appSite = createAppSite({ apps, pages: appPages, invoke, registry, files: files.web, siteUrl })
+  const appSite = createAppSite({
+    apps,
+    pages: appPages,
+    invoke,
+    visitorInvoke,
+    limits,
+    guestBudget: site.guestBudget ?? createGuestBudget(),
+    registry,
+    files: files.web,
+    siteUrl,
+  })
   const webAuth = createWebAuth(aina, { rp, limits, argon2, sso })
 
   return {

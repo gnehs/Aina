@@ -20,6 +20,11 @@
  *             does neither and is not counted: any site can send a browser here that way.
  *   connect   requests to connect an agent from one source, which nobody has to log in for
  *             (auth/connect.ts). Those whose address is not known share `connectShared`.
+ *   linkOpen     opening an app by its link from one address, which a whole office may share. In the time a
+ *             page counts as open (auth/apps.ts, `presentMs`) it is less than the places one app has, so
+ *             one address never takes them all.
+ *   linkOpenAll  the same from everyone, for each app. What visitors ask for afterwards is counted by the
+ *             time it takes (adapters/guest-budget.ts).
  *   connectCode  a logged-in person trying connection codes that lead nowhere.
  *
  * Kept in memory. See rationale.md, "Login limits", for why not aina.db.
@@ -36,6 +41,8 @@ export const loginLimits = {
   connect: { size: 10, refillMs: 60_000 },
   connectShared: { size: 60, refillMs: 5_000 },
   connectCode: { size: 10, refillMs: 60_000 },
+  linkOpen: { size: 60, refillMs: 5_000 },
+  linkOpenAll: { size: 200, refillMs: 500 },
 } as const satisfies Record<string, Bucket>
 
 export type LimitKind = keyof typeof loginLimits

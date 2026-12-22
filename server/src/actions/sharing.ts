@@ -177,7 +177,10 @@ export function createSharing(deps: SharingDeps) {
       return {}
     },
 
-    /** The new owner must already be a member. The old owner stays on as a developer. */
+    /**
+     * The new owner must already be a member. The old owner stays on as a developer. The links the old
+     * owner gave out to apps are closed: the new one never agreed to them.
+     */
     transfer(h: Handle<'manage', 'owner'>, meta: WriteMeta, userId: UserId) {
       const user = memberOf(h.project, userId)
       if (user.disabled) fail.notAllowed(text.rules.noSuchUsername)
@@ -186,6 +189,7 @@ export function createSharing(deps: SharingDeps) {
         aina.setProjectOwner(h.project.id, user.id)
         aina.deleteGrant({ user: user.id }, h.project.id)
         aina.setGrant({ user: from }, h.project.id, 'develop', meta.actorKey)
+        aina.apps.closeLinks(h.project.id)
       })
       return {}
     },

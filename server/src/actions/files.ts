@@ -17,6 +17,7 @@ import { type FileId, newId, type ProjectId, type UploadId } from '../core/ids'
 import { FileIdSchema, ProjectIdSchema, z } from '../core/schema'
 import { text } from '../core/text'
 import { isPast } from '../core/time'
+import type { Visitor } from '../core/visitor'
 import type { Gate, Handle, WriteHandle } from '../gate/gate'
 import type { ReadView } from '../gate/view'
 import type { AinaDb } from '../store/aina-db'
@@ -218,6 +219,15 @@ export function createFiles(deps: FileDeps) {
     return found && path ? { ...found, path } : null
   }
 
+  /** The same for someone who came with an app's link: every file of the library as it is now, or none. */
+  function serveVisitor(visitor: Visitor, fileId: FileId, version: number): ServedFile | null {
+    const open = visitor.scope.files ? gate.visit(visitor) : null
+    const current = open && deps.locate(open.view, fileId, null)
+    const found = current?.version === version ? current : null
+    const path = found && blobs.find(dirs(visitor.project).blobs, found.sha256, found.size)
+    return found && path ? { ...found, path } : null
+  }
+
   /** The same read for code in this process. */
   function versionOf(h: Handle, fileId: FileId, version: number | null): FileVersion {
     return deps.locate(h.view(), fileId, version) ?? fail.notFound()
@@ -400,6 +410,7 @@ export function createFiles(deps: FileDeps) {
   /** What the HTTP adapter needs around the bytes themselves. */
   const web = {
     serve,
+    serveVisitor,
 
     /** A signed address → the file, if the login or token that made it could still open it. */
     serveLink(token: string): ServedFile | null {

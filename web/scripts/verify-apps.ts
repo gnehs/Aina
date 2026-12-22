@@ -62,6 +62,12 @@ async function otherEngines(): Promise<{ name: string; browser: Browser }[]> {
 }
 
 const PUBLISH: Record<string, string> = {
+  'access-confirm': 'apps-access-confirm',
+  'access-link': 'apps-access-link',
+  'access-added': 'apps-access-added',
+  'access-more': 'apps-access-more',
+  'access-mobile-dark': 'apps-access-mobile-dark',
+  guest: 'apps-guest',
   empty: 'apps-new',
   request: 'apps-request',
   publish: 'apps-publish',
@@ -623,6 +629,12 @@ try {
     await openDetails()
     await version(page, 1).waitFor()
     await details.getByText('還沒有上線。').waitFor()
+    await details.getByRole('radio', { name: '有連結的人' }).click()
+    const asked = page.getByRole('alertdialog')
+    await asked.getByText('這個 APP 還沒有上線').waitFor()
+    assert(!(await asked.innerText()).includes('不讀'), 'it cannot say yet what the app reads')
+    await asked.getByRole('button', { name: '取消' }).click()
+    await asked.waitFor({ state: 'hidden' })
     await page.getByLabel('Git 位址').waitFor()
     await shot(page, 'empty')
     const tab = await popup(page, () => page.getByRole('link', { name: '預覽第 1 版' }).click())
@@ -791,6 +803,15 @@ try {
     assert(refused === (await bob.page.locator('body').innerText()), 'the same page for both')
     assert(!refused.includes('行程'), refused)
     await call(page, 'members.add', { projectId, username: BOB.username, role: 'use' })
+    // Nor to a member, until the owner opens it to them.
+    await bob.page.goto(live)
+    assert(refused === (await bob.page.locator('body').innerText()), 'the same page while it is not open')
+    await bob.page.goto(nodeUrl())
+    await bob.page.getByText('還沒有開放給你看').waitFor()
+    await page.goto(nodeUrl())
+    await openDetails()
+    await details.getByRole('radio', { name: '專案成員' }).click()
+    await details.getByRole('radio', { name: '專案成員', checked: true }).waitFor()
 
     await bob.page.goto(BASE)
     await call(bob.page, 'account.logout', {})
@@ -812,6 +833,110 @@ try {
     await signIn(bob.page)
     await inApp(bob.page).getByText('小布', { exact: true }).waitFor()
     await bob.context.close()
+  })
+
+  await step(page, '擁有者看過會露出什麼才開放連結；沒有帳號的人看得到、不能改，換掉連結就打不開', async () => {
+    const dialog = page.getByRole('alertdialog')
+    const shared = details.getByRole('textbox', { name: '公開連結' })
+    await page.goto(nodeUrl())
+    await openDetails()
+    await details.getByRole('radio', { name: '有連結的人' }).click()
+    await dialog.getByRole('listitem').filter({ hasText: '行程' }).waitFor()
+    await dialog.getByText('Safari').waitFor()
+    await shot(page, 'access-confirm')
+    await dialog.getByRole('button', { name: '開放', exact: true }).click()
+    const link = await shared.inputValue()
+    assert(link.startsWith(`${live}link/`), link)
+    await shot(page, 'access-link')
+
+    const guest = await open(browser)
+    await guest.page.goto(link)
+    const shown = inApp(guest.page)
+    await shown.getByRole('cell', { name: '清水寺' }).waitFor()
+    assert((await shown.getByRole('button', { name: '新增' }).count()) === 0, 'a guest can add')
+    assert(!(await shown.locator('body').innerText()).includes('小安'), 'a guest sees who the members are')
+    await call(page, 'database.write_rows', {
+      projectId,
+      nodeId: trips,
+      basis: await basis(),
+      rows: [{ cells: { 名稱: '哲學之道', 預算: 0 } }],
+    })
+    await shown.getByRole('cell', { name: '哲學之道' }).waitFor()
+    await shot(guest.page, 'guest')
+    const tryAs = async (action: string, input: object) => {
+      const meta = (await shown.locator('meta[name="aina-app"]').getAttribute('content')) ?? '{}'
+      const { token } = JSON.parse(meta) as { token: string }
+      const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+      const r = await guest.page.request.post(`${link}_aina/api/${action}`, { headers, data: input })
+      return r.status()
+    }
+    assert((await tryAs('database.query', { nodeId: trips })) === 200, 'a guest reads what is open')
+    const row = { nodeId: trips, basis: await basis(), rows: [{ cells: { 名稱: 'x' } }] }
+    for (const [action, input] of [
+      ['database.query', { nodeId: secret }],
+      ['database.write_rows', row],
+      ['members.list', {}],
+      ['history.list_changes', {}],
+      ['account.me', {}],
+    ] as const) {
+      assert((await tryAs(action, input)) === 404, `a guest may ${action}`)
+    }
+    const nowhere = await guest.page.request.get(`${live}link/${'x'.repeat(32)}/`)
+    assert(nowhere.status() === 404, `a made up link gives ${nowhere.status()}`)
+
+    // A version that reads more shows guests no more until the owner has looked at that too.
+    const { folder } = await refresh()
+    const more = JSON.stringify({ read: [secret], write: [trips] })
+    await push({ [`${folder}/aina.json`]: more }, '也讀薪資')
+    const { latest, versions } = await refresh()
+    const publish = async (buildId: string | undefined) =>
+      call(page, 'apps.publish', { projectId, nodeId: node, basis: await basis(), buildId })
+    await publish(versions[0]?.buildId)
+    await liveIs(latest?.number ?? 0)
+    await details.getByText('訪客還看不到新加的資料').waitFor()
+    await dismissToasts(page)
+    await shot(page, 'access-more')
+    await guest.page.reload()
+    await shown.getByRole('cell', { name: '清水寺' }).waitFor()
+    assert((await tryAs('database.query', { nodeId: secret })) === 404, 'a guest reads what nobody agreed to')
+    await details.getByRole('button', { name: '看看是哪些' }).click()
+    await dialog.getByRole('listitem').filter({ hasText: '薪資' }).getByText('新增').waitFor()
+    assert((await dialog.getByText('新增', { exact: true }).count()) === 1, 'only what is new is marked')
+    await shot(page, 'access-added')
+    await dialog.getByRole('button', { name: '取消' }).click()
+    await publish(versions.find((v) => v.number === 2)?.buildId)
+    await liveIs(2)
+
+    const phone = await open(browser, { mobile: true, state: await page.context().storageState() })
+    await phone.page.goto(nodeUrl())
+    await phone.page.getByRole('button', { name: '詳細資訊', exact: true }).tap()
+    await phone.page.getByRole('radio', { name: '有連結的人' }).scrollIntoViewIfNeeded()
+    await shot(phone.page, 'access-mobile-dark')
+    await checkNoOverflow(phone.page, '.main')
+    const icons = await checkIconsOpaque(phone.page)
+    assert(icons.length === 0, icons.join('; '))
+    for (const b of await phone.page.locator('.app-access label, .app-link .button').all()) {
+      const box = await b.boundingBox()
+      assert(!box || box.height >= 44, `${await b.innerText()} is ${box?.height}px high on a phone`)
+    }
+    await phone.context.close()
+
+    await guest.page.reload()
+    await shown.getByRole('cell', { name: '清水寺' }).waitFor()
+    await details.getByRole('button', { name: '更換連結' }).click()
+    await dialog.getByRole('button', { name: '更換連結' }).click()
+    await shown.getByRole('heading', { name: '找不到這個 APP' }).waitFor({ timeout: 20_000 })
+    const second = await shared.inputValue()
+    assert(second !== link && second.startsWith(`${live}link/`), second)
+    await guest.page.goto(second)
+    await shown.getByRole('cell', { name: '清水寺' }).waitFor()
+    await details.getByText('關閉連結後，專案成員還是打得開。').waitFor()
+    await details.getByRole('button', { name: '關閉連結' }).click()
+    await details.getByRole('radio', { name: '專案成員', checked: true }).waitFor()
+    await shown.getByRole('heading', { name: '找不到這個 APP' }).waitFor({ timeout: 20_000 })
+    await guest.context.close()
+    await details.getByRole('radio', { name: '專案成員' }).click()
+    await details.getByRole('radio', { name: '專案成員', checked: true }).waitFor()
   })
 
   await step(page, '惡意 APP：拿不到平台的 cookie 和 API，讀不到沒宣告的和別的專案，外站什麼都沒收到', async () => {

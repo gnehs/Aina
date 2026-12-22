@@ -57,7 +57,7 @@ function keep(nodeId: NodeId, entry: Kept) {
   }
 }
 
-async function calculate(model: SheetModel, owner: UserId): Promise<Kept | FailureReason> {
+async function calculate(model: SheetModel, owner: string): Promise<Kept | FailureReason> {
   const r = await engine.run('recalc', owner, toWorkbook(model))
   if (r.ok) {
     const values = new Map<string, CellJson | null>()
@@ -84,7 +84,7 @@ async function calculate(model: SheetModel, owner: UserId): Promise<Kept | Failu
  * Fills the model's formula cells with values computed for its version. When they cannot be computed the
  * last known ones stay, and the return value says why.
  */
-export async function fillValues(model: SheetModel, owner: UserId): Promise<Calculation | null> {
+export async function fillValues(model: SheetModel, owner: string): Promise<Calculation | null> {
   if (model.calcFresh) return null
   let entry = kept.get(model.nodeId)
   const usable = entry?.version === model.changedAt && (!entry.failed || Date.now() - entry.failed.at < retryAfterMs)

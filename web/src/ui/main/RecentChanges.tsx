@@ -128,6 +128,7 @@ export function describe(c: Change): string {
   const d = text.history.describe
   const ran = describeTerminal(c.detail)
   if (ran !== null) return ran
+  if (c.detail?.change === 'app_access') return d.appAccess(c.detail)
   if (c.detail?.change === 'imported') return d.imported(c.detail.name, c.detail.amount, c.detail.kind)
   if (c.action !== 'history.undo' && isDocChange(c)) {
     const added = c.rows.filter((r) => !r.before && r.after).length

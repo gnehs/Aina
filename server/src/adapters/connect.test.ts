@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { createConnections } from '../auth/connect'
-import { createLimits } from '../auth/limits'
+import { createLimits, loginLimits } from '../auth/limits'
 import type { ProjectId } from '../core/ids'
 import { type Browser, browser, site } from '../testing/browser'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
@@ -337,6 +337,7 @@ describe('many requests', () => {
     const ann = w.user('小安')
     const plenty = { size: 1e6, refillMs: 1 }
     const limits = createLimits({
+      ...loginLimits,
       device: plenty,
       account: plenty,
       address: plenty,

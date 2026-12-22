@@ -11,6 +11,7 @@ import {
   createNode,
   type OpenedApp,
   onward,
+  openTo,
   overview,
   publish,
   type ServedWorld,
@@ -76,6 +77,7 @@ beforeAll(async () => {
   )
   preview = app.versions[0]?.previewUrl ?? ''
   await publish(w, ann, project, page, app.versions[0]?.buildId ?? null)
+  await openTo(w, ann, project, page, 'members')
   app = await overview(w, ann.session, project, page)
   live = app.live?.url ?? ''
 })
@@ -340,9 +342,24 @@ describe('what keeps a page in', () => {
    */
   test('nothing at all goes out under /app/ without it', async () => {
     const w = s.world
+    const opened = await w.createProject(ann, '開放的')
+    const shared = await createNode(w, ann.session, opened, 'app', 'shared')
+    await overview(
+      w,
+      w.agentSession(w.agent(ann, '寫的', { grants: [{ project: opened, role: 'develop' }] })),
+      opened,
+      shared,
+    )
+    const { versions } = await overview(w, ann.session, opened, shared)
+    await publish(w, ann, opened, shared, versions[0]?.buildId ?? null)
+    const link = new URL((await openTo(w, ann, opened, shared, 'link')).link ?? '').pathname
+    const v = await visitor(s, null).open(link)
+    expect(v.status).toBe(200)
     const a = await loginOf(ann).open(live)
     const base = new URL(live).pathname
     const paths = [
+      ...[link, link.slice(0, -1), `${link}list/3`, `${link}_aina/me`, `${link}_aina/api/database.tables`, v.script()],
+      `${link.slice(0, -5)}aaaa/`,
       ...['/app', '/app/', '/app/x', '/app/%', '/app//', '/app/_aina', '/app/_aina/page.css', '/app/_aina/frame.js'],
       ...['/app/_aina/hop.js', '/app/_aina/none.js', '/app/no-such-app/', base.slice(0, -1), base, `${base}list/3`],
       ...[`${base}x.png`, `${base}sw.js`, `${base}preview`, `${base}preview/1`, `${base}preview/1/`, `${base}dev/`],
@@ -364,7 +381,7 @@ describe('what keeps a page in', () => {
       { host: 'evil.example' },
       { connection: 'Upgrade', upgrade: 'websocket' },
     ]
-    const outer = [base, `${base}preview/1/`].map(
+    const outer = [base, `${base}preview/1/`, link].map(
       (at) => framePolicy({ origin: s.site, base: at })['content-security-policy'] ?? '',
     )
     const http = w.aina.http({ port: s.port })
@@ -734,7 +751,7 @@ describe('access is asked again on every request', () => {
     expect([await query(last), await script(last), await last.renew()]).toEqual([401, 404, 401])
   })
 
-  test('an app in the trash closes, and opens again when it is restored', async () => {
+  test('an app in the trash closes, and is not open to others again until its owner says so', async () => {
     const w = s.world
     const b = loginOf(bo)
     const a = await b.open(live)
@@ -742,6 +759,8 @@ describe('access is asked again on every request', () => {
     expect((await a.ask('me')).status).toBe(401)
     expect((await b.open(live)).status).toBe(404)
     await w.ok(ann.session, 'tree.restore_node', { projectId: project, basis: await basis(), nodeId: page })
+    expect([(await b.open(live)).status, (await loginOf(ann).open(live)).status]).toEqual([404, 200])
+    await openTo(w, ann, project, page, 'members')
     expect((await b.open(live)).status).toBe(200)
   })
 
@@ -1044,6 +1063,7 @@ describe('the tables of a database', () => {
       code: 'not_allowed',
     })
     // Someone who may only look can do no more through a page that may write.
+    await openTo(w, ann, p, showing, 'members')
     const looking = await loginOf(bo).open(at)
     expect((await looking.api('database.write_tables', await both('x'))).status).toBe(403)
 

@@ -138,8 +138,9 @@ export type FileInfo = {
 }
 
 export type Me = {
-  id: string
-  name: string
+  /** 用公開連結打開的訪客沒有帳號，id 和 name 都是 null。 */
+  id: string | null
+  name: string | null
   /** 預覽還沒上線的版本時是 true，這時只能讀。 */
   preview: boolean
   /** 這個人在這個專案能不能寫資料。 */

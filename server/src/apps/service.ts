@@ -2,26 +2,29 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { SourceMap } from 'node:module'
 import { join, posix } from 'node:path'
 import { commit, type WriteMeta } from '../changes/committer'
-import type { AtLeast } from '../core/access'
+import { type AtLeast, memberOpens } from '../core/access'
 import { principalOf, type Session } from '../core/actor'
 import {
   type AppBuild,
+  type AppManifest,
   type AppPlace,
-  type AppScope,
   appRepoTable,
   appsTable,
   type BuildIssue,
+  covers,
+  type Exposed,
   isReady,
   mainBranch,
   pathOf,
   type ReadyBuild,
   scopeOf,
+  visitorScope,
 } from '../core/apps'
 import { Abort, fail, RuleViolation } from '../core/errors'
 import { type BuildId, type NodeId, newId, type ProjectId } from '../core/ids'
 import { appsRun } from '../core/lifecycle'
 import { text } from '../core/text'
-import { type Gate, type Handle, storeOf, type WriteHandle } from '../gate/gate'
+import { type Gate, type Handle, type LinkHandle, storeOf, type WriteHandle } from '../gate/gate'
 import type { ReadView } from '../gate/view'
 import type { AinaDb } from '../store/aina-db'
 import type { DataPaths } from '../store/paths'
@@ -240,6 +243,37 @@ export function createApps(deps: AppDeps) {
     return aina.apps.claimHost(h.project.id, node, wanted).label
   }
 
+  /** What a version reads of the project. What is not there now, or in the trash, cannot be shown and so is not agreed to. */
+  const exposed = (view: ReadView, m: AppManifest): Exposed[] => {
+    const list: Exposed[] = []
+    for (const id of new Set([...m.read, ...m.write])) {
+      const n = view.findNode(id)
+      const kind = (['database', 'doc', 'sheet'] as const).find((k) => k === n?.kind)
+      if (n && kind) list.push({ kind, id, name: n.title })
+    }
+    if (m.files) list.push({ kind: 'file', id: 'all', name: t.access.allFiles })
+    return list
+  }
+
+  const describeAccess = (h: Handle, nodeId: NodeId, label: string, live: ReadyBuild | null) => {
+    const access = aina.apps.access(nodeId)
+    const link = access.level === 'link' ? access : null
+    const owner = h.role === 'owner'
+    const exposes = (owner && live ? exposed(h.view(), live.manifest) : []).map((item) => ({
+      ...item,
+      /** Visitors do not get it until the owner agrees. */
+      added: link !== null && !covers(link.agreed, item),
+    }))
+    return {
+      level: access.level,
+      /** Only the owner is given the link, and told what it shows. */
+      link: owner && link ? `${deps.siteUrl}${pathOf({ label, at: { kind: 'link', link: link.link } })}` : null,
+      closesTo: owner && link ? link.closesTo : null,
+      exposes,
+      asksForMore: exposes.some((item) => item.added),
+    }
+  }
+
   const describeBuild = (b: AppBuild) => ({
     buildId: b.id,
     number: b.number,
@@ -275,16 +309,18 @@ export function createApps(deps: AppDeps) {
       const view = h.view()
       const app = appOf(view, nodeId)
       const store = storeOf(h)
-      const latest = builds.latest(store, nodeId)
       const ready = builds.ready(store, nodeId)
-      const live = ready.find((b) => b.id === app.live) ?? null
+      /** To someone it is not open to, an app looks as if nothing of it were live. */
+      const opens = memberOpens(aina.apps.access(nodeId), h.role)
+      const latest = opens ? builds.latest(store, nodeId) : null
+      const live = (opens && ready.find((b) => b.id === app.live)) || null
       const label = labelOf(h, app)
       const nodes = (ids: readonly NodeId[]) =>
         ids.map((id) => {
           const n = view.findNode(id)
           return { nodeId: id, title: n?.title ?? null, kind: n?.kind ?? null }
         })
-      const versions = ready.slice(0, 50).map((b) => ({
+      const versions = (opens ? ready : []).slice(0, 50).map((b) => ({
         ...describeBuild(b),
         live: b.id === app.live,
         read: nodes(b.manifest.read),
@@ -313,7 +349,8 @@ export function createApps(deps: AppDeps) {
           url: `${deps.siteUrl}${pathOf({ label, at: { kind: 'live' } })}`,
         },
         versions,
-        runtimeErrors: builds.errors(store, nodeId).map((e) => ({
+        access: describeAccess(h, nodeId, label, live),
+        runtimeErrors: (opens ? builds.errors(store, nodeId) : []).map((e) => ({
           ...e,
           number: ready.find((b) => b.id === e.buildId)?.number ?? null,
         })),
@@ -333,7 +370,8 @@ export function createApps(deps: AppDeps) {
       if (preview) await catchUp(session, id, appOf(h.view(), nodeId))
       const app = appOf(h.view(), nodeId)
       const store = storeOf(h)
-      const build = preview ? builds.ready(store, nodeId)[0] : builds.find(store, app.live ?? '')
+      const opens = preview || memberOpens(aina.apps.access(nodeId), h.role)
+      const build = preview ? builds.ready(store, nodeId)[0] : opens ? builds.find(store, app.live ?? '') : null
       if (!build || !isReady(build)) return fail.notAllowed(preview ? t.issues.nothingToTry : t.issues.nothingLive)
       const label = labelOf(h, app)
       const latest = preview ? builds.latest(store, nodeId) : null
@@ -345,6 +383,14 @@ export function createApps(deps: AppDeps) {
         title: h.view().node(nodeId).title,
         behind: latest !== null && latest.id !== build.id,
       }
+    },
+
+    /** The live version, and what of the project it shows to whoever may open it. Abort when the node is no app. */
+    showing(h: Handle, nodeId: NodeId): { readonly buildId: BuildId | null; readonly exposes: readonly Exposed[] } {
+      const live = builds.find(storeOf(h), appOf(h.view(), nodeId).live ?? '')
+      return live && isReady(live)
+        ? { buildId: live.id, exposes: exposed(h.view(), live.manifest) }
+        : { buildId: null, exposes: [] }
     },
 
     /** Leaves word on the newest version that it is ready for a person to publish. */
@@ -507,12 +553,17 @@ export function createApps(deps: AppDeps) {
 
   // ---- apps at their addresses ----
 
+  /** Versions that could not be made again, so a minute of people opening one is one try and not a queue of them. */
+  const failedAt = new Map<BuildId, number>()
+
   /**
    * The files of a build made for an older way of serving apps, made again from the same commit. The
    * version keeps its number and its place, since nobody changed what it does. false: not now.
    */
-  function bringUp(h: Handle, app: AppRow, id: BuildId): Promise<boolean> {
+  function bringUp(h: Handle | LinkHandle, app: AppRow, id: BuildId): Promise<boolean> {
     const node = app.node_id as NodeId
+    const before = failedAt.get(id)
+    if (before !== undefined && deps.now().getTime() - before < 60_000) return Promise.resolve(false)
     return inTurn(node, async () => {
       const store = storeOf(h)
       const old = builds.find(store, id)
@@ -521,65 +572,78 @@ export function createApps(deps: AppDeps) {
       const files = await sourcesOf(repoOf(h.project.id), old.commit, app)
       const built = await build(node, { root: folderOf(app), files })
       if (built.ok) builds.replaceFiles(store, id, built)
-      else console.error(`apps: ${id} could not be built again`, built.issues.map(issueLine).join('\n'))
+      else failedAt.set(id, deps.now().getTime())
+      if (!built.ok) console.error(`apps: ${id} could not be built again`, built.issues.map(issueLine).join('\n'))
       return built.ok
     })
   }
 
-  /** What stands at an address for this person, whether or not it runs now. null: nothing they may open. */
-  function standing(session: Session, place: AppPlace) {
+  /**
+   * What stands at an app's address, for as long as one request: the handle in it says who may see it now.
+   * null for everything they may not open, whatever the reason.
+   */
+  function standing(h: Handle | LinkHandle, nodeId: NodeId, number: number | null) {
+    const view = h.view()
+    const node = view.findNode(nodeId)
+    const app = node && view.get(appsTable, { node_id: nodeId })
+    if (!node || !app) return null
+    const store = storeOf(h)
+    const found = number === null ? builds.find(store, app.live ?? '') : builds.numbered(store, nodeId, number)
+    if (!found || found.nodeId !== nodeId || !isReady(found)) return null
+    return {
+      projectId: h.project.id,
+      nodeId,
+      title: node.title,
+      build: found,
+      /** Whether the build can be sent out as it is, building it again first when it is an old one. */
+      async ready(): Promise<boolean> {
+        if (found.format === buildFormat) return true
+        try {
+          return await bringUp(h, app, found.id)
+        } catch (e) {
+          if (aina.wasDeleted(h.project.id)) return false
+          throw e
+        }
+      },
+      file: (path: string) => builds.file(store, found.id, path),
+      files: () => builds.fileNames(store, found.id),
+      /** An error from someone's browser, its places turned back into the source's. */
+      report(e: { message: string; stack: string; path: string }): void {
+        const stack = withoutKeys(originalPlaces(e.stack, builds.map(store, found.id)))
+        const [message, path] = [withoutKeys(e.message), withoutKeys(e.path)]
+        builds.addError(store, nodeId, { buildId: found.id, message, stack, path }, iso())
+      },
+    }
+  }
+
+  /** What stands there for someone with an account, whether or not it runs now. null: nothing they may open. */
+  function standingFor(session: Session, place: AppPlace) {
     const host = aina.apps.host(place.label)
-    if (!host) return null
+    if (!host || place.at.kind === 'link') return null
     const preview = place.at.kind === 'preview'
     const h = gate.open(session, host.projectId, { mode: 'read', role: preview ? 'develop' : 'view' })
-    if (!h.ok) return null
-    const view = h.value.view()
-    const node = view.findNode(host.nodeId)
-    const app = node && view.get(appsTable, { node_id: host.nodeId })
-    const store = storeOf(h.value)
-    const found =
-      app &&
-      (place.at.kind === 'preview'
-        ? builds.numbered(store, host.nodeId, place.at.number)
-        : builds.find(store, app.live ?? ''))
-    if (!node || !found || found.nodeId !== host.nodeId || !isReady(found)) return null
-    const scope: AppScope = scopeOf(host.projectId, found.manifest, preview)
+    if (!h.ok || !(preview || memberOpens(aina.apps.access(host.nodeId), h.value.role))) return null
+    const app = standing(h.value, host.nodeId, place.at.kind === 'preview' ? place.at.number : null)
     const runs = appsRun(h.value.project.lifecycle)
-    return { projectId: host.projectId, nodeId: host.nodeId, title: node.title, build: found, scope, runs }
+    return app && { runs, app: { ...app, scope: scopeOf(host.projectId, app.build.manifest, preview) } }
   }
 
   const web = {
-    /**
-     * What stands at an app's address for this person now. null for everything they may not open, whatever
-     * the reason, and for an app that is stopped because its project is archived.
-     */
+    /** For someone with an account. null as well for an app that is stopped because its project is archived. */
     at(session: Session, place: AppPlace) {
-      const app = standing(session, place)
-      return app?.runs ? app : null
+      const found = standingFor(session, place)
+      return found?.runs ? found.app : null
     },
     /** Whether they may open it and it is only stopped, which is the one reason they are told. */
     archived(session: Session, place: AppPlace): boolean {
-      return standing(session, place)?.runs === false
+      return standingFor(session, place)?.runs === false
     },
-    /** Whether the build at this address can be sent out as it is, building it again first when it is an old one. */
-    async ready(session: Session, at: { projectId: ProjectId; nodeId: NodeId; build: ReadyBuild }): Promise<boolean> {
-      if (at.build.format === buildFormat) return true
-      const h = gate.open(session, at.projectId, { mode: 'read', role: 'view' })
-      if (!h.ok) return false
-      try {
-        return await bringUp(h.value, appOf(h.value.view(), at.nodeId), at.build.id)
-      } catch (e) {
-        if (aina.wasDeleted(at.projectId)) return false
-        throw e
-      }
-    },
-    file(session: Session, at: { projectId: ProjectId; build: ReadyBuild }, path: string): string | null {
-      const h = gate.open(session, at.projectId, { mode: 'read', role: 'view' })
-      return h.ok ? builds.file(storeOf(h.value), at.build.id, path) : null
-    },
-    files(session: Session, at: { projectId: ProjectId; build: ReadyBuild }): string[] {
-      const h = gate.open(session, at.projectId, { mode: 'read', role: 'view' })
-      return h.ok ? builds.fileNames(storeOf(h.value), at.build.id) : []
+    /** For whoever has the link in this address, which is all that is known of them. */
+    atLink(place: AppPlace) {
+      const host = aina.apps.host(place.label)
+      const h = host && place.at.kind === 'link' ? gate.openLink(host.projectId, host.nodeId, place.at.link) : null
+      const app = h && standing(h, h.nodeId, null)
+      return app && { ...app, scope: visitorScope(app.projectId, app.build.manifest, h.agreed) }
     },
     me(session: Session, at: { projectId: ProjectId; build: ReadyBuild }, preview: boolean) {
       const { actor } = session
@@ -597,19 +661,6 @@ export function createApps(deps: AppDeps) {
     places(session: Session, at: { projectId: ProjectId; buildId: BuildId }, said: string): string {
       const h = gate.open(session, at.projectId, { mode: 'read', role: 'view' })
       return h.ok ? originalPlaces(said, builds.map(storeOf(h.value), at.buildId)) : said
-    },
-    /** An error from someone's browser, its places turned back into the source's. */
-    report(
-      session: Session,
-      at: { projectId: ProjectId; nodeId: NodeId; build: ReadyBuild },
-      e: { message: string; stack: string; path: string },
-    ): void {
-      const h = gate.open(session, at.projectId, { mode: 'read', role: 'view' })
-      if (!h.ok) return
-      const store = storeOf(h.value)
-      const stack = withoutKeys(originalPlaces(e.stack, builds.map(store, at.build.id)))
-      const [message, path] = [withoutKeys(e.message), withoutKeys(e.path)]
-      builds.addError(store, at.nodeId, { buildId: at.build.id, message, stack, path }, iso())
     },
   }
 
@@ -648,8 +699,9 @@ export type Apps = ReturnType<typeof createApps>
 export type AppOverview = Awaited<ReturnType<Apps['project']['overview']>>
 export type { AppPlace }
 
-/** The addresses of an app's own files hold a key to them, and whoever reads the error is someone else. */
-const withoutKeys = (s: string) => s.replace(/(_aina\/(?:p|file)\/)[^\s"'<>()/]+(?:[^\s"'<>()]*(?=\/))?/g, '$1…')
+/** The addresses in an error hold keys to the app's files, or the code of its link, and whoever reads it is someone else. */
+const withoutKeys = (s: string) =>
+  s.replace(/(\/link\/)[\w-]{32}/g, '$1…').replace(/(_aina\/(?:p|file)\/)[^\s"'<>()/]+(?:[^\s"'<>()]*(?=\/))?/g, '$1…')
 
 /**
  * `https://…/app/trip/_aina/p/…/app-HASH.js:1:2345` → `apps/trip/src/main.tsx:12:5`. The map stays on the server; where the
