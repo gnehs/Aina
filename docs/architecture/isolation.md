@@ -68,6 +68,10 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | B5 | AI 夥伴拿到人複製的內容 | **沒有。** 整個瀏覽器共用一個剪貼簿，`browser/acting.ts:180-182` 照送 Control+V | 沒有 | `[devtools] browser/host.test.ts`「an agent pastes nothing: the clipboard may hold what the person copied」 | 這條線上還沒做，見 G2 |
 | B6 | AI 夥伴未經同意送出 | 送出類按鈕要核准 | 只有本人能核准 | `browser/host.test.ts`「holds back buttons that send something, however they are reached」、`kinds/browser/browser.test.ts`「nobody but the person can approve」 | 有測試 |
 | B7 | 別人的瀏覽器 | 每個人一個 Chromium 和資料夾，動作查身分 | 沒有。同一個系統使用者 | `browser-live.test.ts`「the live view opens for its own person and no one else」、`kinds/browser/browser.test.ts`「only its own person decides, not the project owner, an admin or another agent」 | 有測試 |
+| B8 | 網站用圖示讓伺服器連到內網、送進檔案，或吃光瀏覽器程式 | Chromium 在另一個空白的 browser context 抓，走同一個代理（`browser/icons.ts`）。每個分頁同時只有一個圖示工作，輪到時分頁已經換頁就丟掉。連結最長 4,000 字，寫在網址裡的圖最長 32,000 字 | 先看檔頭和大小，再畫成 32×32，只拿回像素（`browser/image.ts`） | `browser/view.test.ts`「an icon never leads inside the network and never runs」、「a page that loads again and again leaves one request behind, not one each time」、「the address of an icon has a length」 | 有測試。抓得慢的網站一次最多佔住 8 秒，同一個瀏覽器的其他圖示會晚出現 |
+| B9 | 別人從 `/api/browser/icon/<專案>/<代號>` 知道本人去過哪些網站 | 只給瀏覽器的主人，其他人和 AI 夥伴是 404（`adapters/http.ts`） | 代號加了每次啟動都不同的隨機值，從網址算不出來（`browser/icons.ts`） | `browser-live.test.ts`「the person’s own tabs, and the icons in them, are theirs alone」、`browser/view.test.ts`「an icon is fetched and drawn anew, whatever the site sent」 | 有測試 |
+| B10 | 網頁假造或灌爆游標和連結的回報 | 監聽在隔離的環境，只聽 `isTrusted` 的事件（`browser/hover.ts`），只在本人操作並看著那個分頁時送 | 每個分頁最多每 50 毫秒送一次，只送最後一筆。游標是固定名單，連結 2,000 字 | `browser/view.test.ts`「a page cannot make up where the pointer is」、「of many things said at once only the first and the last are told」、「says what the pointer is over, unseen by the page, and only for the person」 | 有測試 |
+| B11 | AI 夥伴從畫面看到本人在頁面上找過的字 | 交還時先清掉標記和選取，交還期間不接受尋找（`browser/chrome.ts` 的 `giveBack`） | 沒有 | `browser/view.test.ts`「what the person looked for is not on the page an agent gets back」 | 有測試 |
 
 ### APP
 
@@ -140,6 +144,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | C20 | 在畫面改網址和兩個程式的「不能連 Aina」 | 管理員改網址後，瀏覽器和終端機立刻擋新的，也繼續擋舊的到舊網址失效 | 改 `origins` 後，不重新啟動就連不到新網址。沒找到這個測試 | 有擋但沒測試，見 G10 |
 | C21 | 連接 AI 夥伴的核准頁和 APP | APP 不能替人按核准，也打不開核准頁 | `adapters/apps.test.ts`「Aina answers no page without an origin, to read or to write, not even with the login」（`/connect`、`agents.open_connection`、`agents.approve_connection`），`adapters/connect.test.ts`「a web page an agent made cannot call any of it」 | 有測試 |
 | C22 | 檔案庫、終端機和瀏覽器上傳 | 指令的成果可以經由檔案庫，由 AI 夥伴在瀏覽器上傳。允許清單管不到這條路 | 上傳後的送出按鈕要核准，`browser/host.test.ts`「holds back buttons that send something, however they are reached」 | 擋不住，只剩核准 |
+| C23 | 網站圖示的網址和同源的 APP | APP 和 Aina 同一個網址之後，也不能用圖示猜本人去過哪些網站 | 代號猜不出來（B9）。併入 `app-path` 後，還要從 APP 裡載入 `/api/browser/icon/…`，確認拿不到 | 代號有測試，合起來沒有 |
 
 ## 4. 預設值和失敗時的行為
 
