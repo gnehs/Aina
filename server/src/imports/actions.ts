@@ -73,6 +73,15 @@ const titleOf = ({ name }: FileVersion) =>
     .trim()
     .slice(0, 200) || name.trim().slice(0, 200)
 
+/** What a document calls itself, when it opens with that. */
+function headingOf(blocks: readonly Rendered[]): string | null {
+  const first = blocks[0]?.block
+  if (first?.type !== 'heading' || first.props.level !== 1) return null
+  const words = first.content.map((c) => (c.type === 'text' ? c.text : c.content.map((x) => x.text).join('')))
+  const heading = words.join('').replace(/\s+/g, ' ').trim()
+  return heading && heading.length <= 200 ? heading : null
+}
+
 const unfitText = {
   look: t.lost.look,
   link: t.lost.docLink,
@@ -165,7 +174,7 @@ export const previewImport = defineAction({
       choices: choices[opened.source.format],
       title: titleOf(opened.file),
     }
-    const done = (preview: Sample, lost: readonly Lost[]) => ({ ...about, preview, lost })
+    const done = (preview: Sample, lost: readonly Lost[], title = about.title) => ({ ...about, title, preview, lost })
     switch (kind) {
       case 'sheet': {
         const { tabs, lost } = await readSheet(opened.source, owner)
@@ -179,7 +188,8 @@ export const previewImport = defineAction({
         const r = await readDoc(opened.source, owner, () => fileUrl(exampleFile, 1))
         const sample = r.blocks.slice(0, 40).map(({ block, md }) => ({ type: block.type, text: md.slice(0, 500) }))
         const { encoding, pictures, blocks } = r
-        return done({ as: 'doc', encoding, blocks: blocks.length, pictures: pictures.length, sample }, r.lost)
+        const count = { blocks: blocks.length, pictures: pictures.length }
+        return done({ as: 'doc', encoding, ...count, sample }, r.lost, headingOf(blocks) ?? undefined)
       }
     }
   },
@@ -260,7 +270,9 @@ function fill(tx: WriteTx, nodeId: NodeId, title: string, beside: string, conten
       return content.rows.length
     case 'doc': {
       putPictures(tx, beside, title, content.pictures)
-      const items = content.blocks.map((b) => ({ ...b, old: null }))
+      // The page shows its title already; the document would say it a second time.
+      const blocks = headingOf(content.blocks) === title ? content.blocks.slice(1) : content.blocks
+      const items = blocks.map((b) => ({ ...b, old: null }))
       writeRun(tx, nodeId, [], { start: 0, end: 0 }, items)
       return items.length
     }
@@ -290,7 +302,8 @@ export const importFile = defineAction({
   },
   run(tx, input, { file, content, lost }) {
     const original = liveFile(tx, file.fileId)
-    const title = input.title ?? titleOf(file)
+    const heading = content.kind === 'doc' ? headingOf(content.blocks) : null
+    const title = input.title ?? heading ?? titleOf(file)
     const { id } = addNode(tx, { parentId: input.parentId, afterId: input.afterId, kind: content.kind, title })
     const amount = fill(tx, id, title, original.folder, content)
     const { fileId, version, name } = file
@@ -339,10 +352,9 @@ async function readInto(view: ReadView, input: IntoInput, ctx: Parameters<typeof
     })) ?? null
   const options = input.table ?? {}
   const { value, lost } = answered(await child.run('rows', owner, { source: opened.source, options, columns, mapping }))
-  if (value.mapping.length === 0) fail.invalid([{ path: 'mapping', message: t.issues.noMapping }])
   const match = input.match === null ? null : columnOrFail(columns, input.match, 'match')
   if (match?.type === 'bool') fail.invalid([{ path: 'match', message: t.issues.matchBool }])
-  if (match && !value.mapping.some((m) => m.column === match.id)) {
+  if (match && value.mapping.length > 0 && !value.mapping.some((m) => m.column === match.id)) {
     fail.invalid([{ path: 'match', message: t.issues.matchNotMapped(match.name) }])
   }
   return { file: opened.file, read: value, match: match?.id ?? null, columns, lost }
@@ -390,6 +402,7 @@ export const importRows = defineAction({
   prepare: (view, input, ctx) => readInto(view, input, ctx, ctx.principal),
   restorePointBefore: (_view, input) => input.match !== null,
   run(tx, input, { read, match, lost }) {
+    if (read.mapping.length === 0) fail.invalid([{ path: 'mapping', message: t.issues.noMapping }])
     databaseNode(tx, input.nodeId)
     const plan = mergePlan(tx, input.nodeId, read.rows, match)
     writeRows(tx, input.nodeId, { rows: plan.writes, deletes: [], addOptions: true })
