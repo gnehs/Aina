@@ -1,0 +1,7 @@
+{
+  "extends": "../web/tsconfig.json",
+  "compilerOptions": {
+    "paths": { "@aina/sdk": ["./gallery/sdk.ts"] }
+  },
+  "include": ["src", "gallery", "examples"]
+}

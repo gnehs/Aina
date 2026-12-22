@@ -1,0 +1,40 @@
+/* First, so it loads before @ui-sdk/react adds its own: styles outside every layer win over both. */
+@layer ui-sdk, aina;
+@import "./tokens.css";
+
+@layer aina {
+  :root {
+    color-scheme: light dark;
+    accent-color: var(--aina-accent);
+    scrollbar-color: var(--aina-scrollbar) transparent;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--aina-paper);
+    color: var(--aina-ink);
+    font-family: var(--aina-font);
+    font-size: var(--aina-text);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    text-autospace: normal;
+  }
+
+  :where([class*="aina-"], [class*="aina-"] *) {
+    box-sizing: border-box;
+  }
+
+  :where([class*="aina-"]):focus-visible {
+    outline: 2px solid var(--aina-accent);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [class*="aina-"] {
+      transition-duration: 1ms !important;
+      animation-duration: 1ms !important;
+    }
+  }
+}

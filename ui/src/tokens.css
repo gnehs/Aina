@@ -1,0 +1,63 @@
+/*
+ * The design variables of Aina and of the apps made in it. Every color is opaque: muted icons and text
+ * are mixed against their own surface, never drawn with alpha, so overlapping strokes never stack darker.
+ * An app changes the look by setting these on :root in its own CSS; everything mixed from them follows.
+ */
+@layer aina {
+  :root {
+    --aina-paper: light-dark(#ffffff, #191919);
+    --aina-paper-side: light-dark(#f8f7f4, #202020);
+    --aina-paper-raised: light-dark(#ffffff, #262626);
+    --aina-ink: light-dark(#2b2a27, #e7e6e2);
+    --aina-ink-muted: light-dark(#6f6d68, #a19f9a);
+    --aina-ink-subtle: light-dark(#97958f, #7d7b76);
+    --aina-icon: light-dark(#8a8883, #8f8d88);
+    --aina-icon-strong: light-dark(#5d5b56, #b9b7b2);
+    --aina-line: light-dark(#e8e6e1, #303030);
+    --aina-line-strong: light-dark(#d6d3cc, #3e3e3e);
+    --aina-hover: color-mix(in oklab, var(--aina-ink) 5%, var(--aina-paper));
+    --aina-hover-side: color-mix(in oklab, var(--aina-ink) 6%, var(--aina-paper-side));
+    --aina-press: color-mix(in oklab, var(--aina-ink) 10%, var(--aina-paper-side));
+    --aina-current: color-mix(in oklab, var(--aina-ink) 9%, var(--aina-paper-side));
+    --aina-accent: light-dark(#2f6bd0, #78a8f2);
+    --aina-accent-ink: light-dark(#ffffff, #10213d);
+    --aina-accent-soft: color-mix(in oklab, var(--aina-accent) 13%, var(--aina-paper));
+    --aina-danger: light-dark(#c8423a, #f07a70);
+    --aina-danger-soft: color-mix(in oklab, var(--aina-danger) 13%, var(--aina-paper));
+    --aina-warning: light-dark(#b26a00, #e9b45a);
+    --aina-success: light-dark(#2f8a4c, #6cc78c);
+    --aina-backdrop: rgb(0 0 0 / 0.32);
+    --aina-scrollbar: light-dark(#cfccc5, #4a4a4a);
+
+    --aina-font:
+      "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
+      sans-serif;
+    --aina-text: 15px;
+    --aina-text-control: 14px;
+    --aina-text-small: 13px;
+    --aina-text-tiny: 12px;
+    --aina-text-heading: 16px;
+    --aina-text-title: 26px;
+
+    --aina-space-1: 4px;
+    --aina-space-2: 8px;
+    --aina-space-3: 12px;
+    --aina-space-4: 18px;
+    --aina-space-5: 28px;
+
+    --aina-radius-s: 6px;
+    --aina-radius-m: 8px;
+    --aina-radius-l: 12px;
+    --aina-shadow-pop: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 0 0 / 0.12);
+    --aina-shadow-dialog: 0 2px 4px rgb(0 0 0 / 0.08), 0 24px 60px rgb(0 0 0 / 0.22);
+    --aina-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  /* For whoever embeds an app and knows better than the system which one it should be. */
+  :root[data-aina-scheme="light"] {
+    color-scheme: light;
+  }
+  :root[data-aina-scheme="dark"] {
+    color-scheme: dark;
+  }
+}

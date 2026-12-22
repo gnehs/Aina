@@ -1,0 +1,31 @@
+import './base.css'
+import './Overlay.css'
+import {
+  Dialog as Base,
+  DialogClose as BaseClose,
+  DialogBackdrop,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from '@ui-sdk/react/dialog'
+import { Button } from './Button'
+import type { ButtonProps, DialogProps } from './types'
+
+export function Dialog({ trigger, open, onOpenChange, onClosed, title, description, wide, children }: DialogProps) {
+  return (
+    <Base open={open} onOpenChange={(o) => onOpenChange?.(o)} onOpenChangeComplete={(o) => !o && onClosed?.()}>
+      {trigger ? <DialogTrigger render={trigger} /> : null}
+      <DialogBackdrop className="aina-backdrop" />
+      <DialogContent className="aina-dialog" data-wide={wide || undefined}>
+        <DialogTitle className="aina-dialog-title">{title}</DialogTitle>
+        {description ? <DialogDescription className="aina-dialog-description">{description}</DialogDescription> : null}
+        <div className="aina-dialog-body">{children}</div>
+      </DialogContent>
+    </Base>
+  )
+}
+
+export function DialogClose(props: ButtonProps) {
+  return <BaseClose render={<Button {...props} />} />
+}
