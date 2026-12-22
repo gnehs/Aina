@@ -477,7 +477,7 @@ try {
     return tab
   }
 
-  await step(page, '小安建立資料庫，再從專案首頁新增一個網頁，裡面已經有能打開的範本', async () => {
+  await step(page, '小安建立資料庫，再從專案首頁新增一個 APP，裡面已經有能打開的範本', async () => {
     await page.goto(setup)
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
@@ -504,7 +504,7 @@ try {
     secret = await create('database', '薪資')
     await page.goto(`${BASE}/p/${projectId}`)
     await page.getByRole('main').getByRole('button', { name: '新增', exact: true }).click()
-    await page.getByRole('menuitem', { name: '網頁', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'APP', exact: true }).click()
     await page.waitForURL(/\/n\/nd_/)
     node = page.url().split('/n/')[1] ?? ''
     await call(page, 'tree.rename_node', { projectId, nodeId: node, basis: await basis(), title: '行程地圖' })
@@ -514,7 +514,7 @@ try {
     await page.getByLabel('Git 位址').waitFor()
     await shot(page, 'empty')
     const tab = await popup(page, () => page.getByRole('link', { name: '預覽第 1 版' }).click())
-    await tab.getByRole('heading', { name: '小安，這個網頁還沒寫好' }).waitFor()
+    await tab.getByRole('heading', { name: '小安，這個 APP 還沒寫好' }).waitFor()
     await tab.close()
   })
 
@@ -566,7 +566,7 @@ try {
   })
 
   let live = ''
-  await step(page, '上線前看得到它會讀寫什麼；上線後打開，新增一列，修改紀錄寫明是誰透過哪個網頁', async () => {
+  await step(page, '上線前看得到它會讀寫什麼；上線後打開，新增一列，修改紀錄寫明是誰透過哪個 APP', async () => {
     await page
       .getByRole('region', { name: /請你把第 2 版上線/ })
       .getByRole('button', { name: '把第 2 版上線' })
@@ -577,7 +577,7 @@ try {
     await shot(page, 'publish')
     await dialog.getByRole('button', { name: '上線', exact: true }).click()
     await page.getByRole('heading', { name: '上線版：第 2 版' }).waitFor()
-    const tab = await popup(page, () => page.getByRole('link', { name: /^開啟網頁/ }).click())
+    const tab = await popup(page, () => page.getByRole('link', { name: /^開啟 APP/ }).click())
     await tab.getByRole('cell', { name: '清水寺' }).waitFor()
     live = new URL(tab.url()).origin
     assert(live !== BASE && live.endsWith(`.localhost:${PORT}`), live)
@@ -585,7 +585,7 @@ try {
     await tab.getByLabel('要去哪裡').fill('嵐山')
     await tab.getByRole('button', { name: '新增' }).click()
     await tab.getByRole('cell', { name: '嵐山' }).waitFor()
-    measured.push(`網頁裡新增一列到畫面出現：${Math.round(performance.now() - started)} ms`)
+    measured.push(`APP 裡新增一列到畫面出現：${Math.round(performance.now() - started)} ms`)
     await shot(tab, 'app')
     const { changes } = await call<{ changes: { action: string; via: { kind: string; appId?: string } }[] }>(
       page,
@@ -650,7 +650,7 @@ try {
     await p.getByLabel('密碼').fill(BOB.password)
     await p.getByRole('button', { name: '登入', exact: true }).click()
   }
-  await step(page, '小布直接打開網頁的網址，登入後回到它；登出後下一次讀取就要重新登入', async () => {
+  await step(page, '小布直接打開 APP 的網址，登入後回到它；登出後下一次讀取就要重新登入', async () => {
     const invite = await call<{ path: string }>(page, 'admin.create_invite', { username: BOB.username, isAdmin: false })
     const bob = await open(browser)
     await bob.page.goto(`${BASE}${invite.path}`)
@@ -683,7 +683,7 @@ try {
     await bob.context.close()
   })
 
-  await step(page, '惡意網頁：拿不到平台的 cookie 和 API，讀不到沒宣告的和別的專案，外站什麼都沒收到', async () => {
+  await step(page, '惡意 APP：拿不到平台的 cookie 和 API，讀不到沒宣告的和別的專案，外站什麼都沒收到', async () => {
     const other = (await call<{ id: string }>(page, 'projects.create', { name: '別的專案' })).id
     const otherNode = await create('database', '別的', other)
     const bad = await create('app', '抽獎')
@@ -745,10 +745,10 @@ try {
       .catch(() => 0)
     assert(inside === 0, 'an app can be framed by another site')
     await context.close()
-    measured.push(`惡意網頁試了 ${Object.keys(results).length} 種方法，外站收到 0 個請求、${packets} 個 UDP 封包`)
+    measured.push(`惡意 APP 試了 ${Object.keys(results).length} 種方法，外站收到 0 個請求、${packets} 個 UDP 封包`)
   })
 
-  await step(page, '手機、深色：節點頁和網頁都不超出畫面，icon 不透明', async () => {
+  await step(page, '手機、深色：節點頁和 APP 都不超出畫面，icon 不透明', async () => {
     const phone = await open(browser, { mobile: true, state: await ann.context.storageState() })
     const m = phone.page
     await m.goto(nodeUrl())
@@ -761,14 +761,14 @@ try {
       const box = await b.boundingBox()
       assert(!box || box.height >= 44, `a ${box?.height}px button on a phone`)
     }
-    const tab = await popup(m, () => m.getByRole('link', { name: /^開啟網頁/ }).tap())
+    const tab = await popup(m, () => m.getByRole('link', { name: /^開啟 APP/ }).tap())
     await tab.getByRole('cell', { name: '清水寺' }).waitFor()
     await shot(tab, 'mobile-app')
     await checkNoOverflow(tab, 'main')
     await phone.context.close()
   })
 
-  await step(page, '拿掉小布之後，他正開著的網頁下一次讀取就被擋', async () => {
+  await step(page, '拿掉小布之後，他正開著的 APP 下一次讀取就被擋', async () => {
     const context = await browser.newContext()
     const p = await context.newPage()
     await p.goto(live)
@@ -782,11 +782,11 @@ try {
     const id = members.find((x) => x.username === BOB.username)?.userId
     await call(page, 'members.remove', { projectId, userId: id })
     assert((await ask()) === 401, 'and not after')
-    await p.getByRole('heading', { name: '找不到這個網頁' }).waitFor()
+    await p.getByRole('heading', { name: '找不到這個 APP' }).waitFor()
     await context.close()
   })
 
-  await step(page, '關聯連到的資料庫刪掉後，網頁照樣跟著自己的資料更新；救回來也看得到', async () => {
+  await step(page, '關聯連到的資料庫刪掉後，APP 照樣跟著自己的資料更新；救回來也看得到', async () => {
     const towns = await create('database', '城市')
     const act = async (name: string, input: object) => call(page, name, { projectId, basis: await basis(), ...input })
     await act('database.write_rows', { nodeId: towns, rows: [{ cells: { 名稱: '京都' } }] })

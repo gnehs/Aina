@@ -30,7 +30,7 @@ export function sdkDeclaration(): string {
 
 const agents = `# 這個 repo 是什麼
 
-Aina 專案裡的網頁。每個 \`apps/<名稱>/\` 是一個網頁，對應樹上一個「網頁」節點。\`git push\` 到 main 之後，平台自動建成靜態檔；人在 Aina 預覽，按上線後才會給其他人用。
+Aina 專案裡的 APP。每個 \`apps/<名稱>/\` 是一個 APP，對應樹上一個「APP」節點。\`git push\` 到 main 之後，平台自動建成靜態檔；人在 Aina 預覽，按上線後才會給其他人用。
 
 沒有伺服器端程式。資料放在 Aina 的資料庫、文件和試算表，用 \`@aina/sdk\` 讀寫。
 
@@ -39,11 +39,11 @@ Aina 專案裡的網頁。每個 \`apps/<名稱>/\` 是一個網頁，對應樹�
 | 位置 | 用途 |
 |---|---|
 | \`apps/<名稱>/src/main.tsx\` | 進入點。畫面放進 \`<div id="root">\` |
-| \`apps/<名稱>/aina.json\` | 這個網頁要用哪些節點 |
-| \`packages/<名稱>/\` | 幾個網頁共用的程式。用它 package.json 的 name 引用，進入點是 \`src/index.ts\` |
+| \`apps/<名稱>/aina.json\` | 這個 APP 要用哪些節點 |
+| \`packages/<名稱>/\` | 幾個 APP 共用的程式。用它 package.json 的 name 引用，進入點是 \`src/index.ts\` |
 | \`types/aina-sdk.d.ts\` | SDK 的型別和說明，寫之前先看 |
 
-不要改 \`apps/<名稱>/\` 的資料夾名稱，平台靠它找到網頁。
+不要改 \`apps/<名稱>/\` 的資料夾名稱，平台靠它找到 APP。
 
 ## aina.json
 
@@ -55,7 +55,7 @@ Aina 專案裡的網頁。每個 \`apps/<名稱>/\` 是一個網頁，對應樹�
 }
 \`\`\`
 
-- 沒寫的節點，網頁讀不到，也寫不進去。\`write\` 只能放資料庫，寫了就能讀。
+- 沒寫的節點，APP 讀不到，也寫不進去。\`write\` 只能放資料庫，寫了就能讀。
 - 節點編號用 MCP 的 \`get_project\` 查，資料庫的欄位用 \`list_tables\` 查。
 - 要讀檔案庫就把 \`files\` 設成 true。
 
@@ -81,14 +81,14 @@ await database(expenses).insert({ 名稱: '午餐', 金額: 320 })
 - 關聯和檔案欄位讀到的是「名稱 (編號)」的陣列。顯示時用 \`links(r.cells['地點']).map((l) => l.name)\`，寫入時給編號最準。
 - 關聯連到的資料庫也要寫進 \`read\`，不然那一欄是空的。別的資料庫連過來的欄位（\`readOnly\`）不能寫，要改 \`writeTo\` 說的那一欄。
 - 檔案欄位要有 \`files: true\` 才讀得到。\`fileUrl\` 要的 \`version\` 用 \`listFiles\` 查。
-- 讀寫都用打開網頁的那個人的權限，修改紀錄寫「誰，透過這個網頁」。所以寫入可能被拒絕，錯誤的 \`message\` 可以直接顯示。
+- 讀寫都用打開 APP 的那個人的權限，修改紀錄寫「誰，透過這個 APP」。所以寫入可能被拒絕，錯誤的 \`message\` 可以直接顯示。
 - 預覽還沒上線的版本時只能讀。用 \`me()\` 的 \`canWrite\` 決定要不要顯示寫入的按鈕。
 
 ## 可以用什麼
 
 - 套件：\`react\`、\`react-dom\`、\`@aina/sdk\`，和 \`packages/\` 裡自己的。版本由平台決定（React ${reactVersion}），不看 package.json，也不執行任何 script。
 - TypeScript、JSX、CSS（含 \`*.module.css\`）、JSON、圖片、字型、音訊、影片。用相對路徑引用，不支援 tsconfig 的 paths。
-- 不能連外：網頁只連得到 Aina。外部的圖片、字型和程式要放進 repo。外部連結也打不開。
+- 不能連外：APP 只連得到 Aina。外部的圖片、字型和程式要放進 repo。外部連結也打不開。
 - 不能用 worker、service worker、iframe、\`eval\` 和 HTML 裡的行內 script。
 
 ## 上限
@@ -98,7 +98,7 @@ await database(expenses).insert({ 名稱: '午餐', 金額: 320 })
 ## 流程
 
 1. 改程式，\`git commit\`，\`git push\`。push 的輸出會寫建置結果，錯誤附檔案和行號。
-2. 用 MCP 的 \`get_app\` 看版本、建置錯誤，和網頁執行時的錯誤。
+2. 用 MCP 的 \`get_app\` 看版本、建置錯誤，和 APP 執行時的錯誤。
 3. 完成後用 \`request_app_publish\` 請人上線，寫清楚改了什麼。上線一定要由人按。
 
 型別檢查在自己的電腦上做：\`bun install && bun run typecheck\`。平台建置時不檢查型別。
@@ -160,7 +160,7 @@ function App() {
   }, [])
   return (
     <main>
-      <h1>{person ? \`\${person.name}，這個網頁還沒寫好\` : '讀取中…'}</h1>
+      <h1>{person ? \`\${person.name}，這個 APP 還沒寫好\` : '讀取中…'}</h1>
       <p className="muted">程式在 apps/${dir}/，說明在 AGENTS.md。</p>
     </main>
   )

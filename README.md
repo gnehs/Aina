@@ -13,7 +13,7 @@ Aina 還在早期開發，v0.1 還沒完成。現在能用的有這些：
 - **匯入和匯出：** 匯入 xlsx、csv、tsv、docx、md、html 和 txt，匯出 xlsx、csv、docx 和 md。
 - **檔案庫：** 拖入檔案或資料夾、斷線續傳、預覽、標籤、舊版本。Agent 也能列出、下載和上傳檔案。
 - **修改紀錄和資料時光機：** 每一次修改都有紀錄，可以復原一筆或一整組。每小時自動建立還原點，也能手動建立，並把整個專案倒回去。
-- **網頁：** Agent 用 git 寫網頁，推送後自動建置，你預覽、上線、一鍵換回舊版。網頁用打開的人自己的權限讀寫專案資料。
+- **APP：** Agent 用 git 寫 APP，推送後自動建置，你預覽、上線、一鍵換回舊版。APP 用打開的人自己的權限讀寫專案資料。
 - **瀏覽器：** 你允許的 Agent 用真的 Chromium 開網頁，你在旁邊即時看、暫停、接手和核准。預設關閉，要另外啟動，見下面的「瀏覽器」。
 - **終端機：** Agent 跑指令、寫程式、處理檔案，你看著輸出、隨時停止，也能自己開 shell。每個專案各自隔離，預設連不到任何網站。同樣預設關閉，見下面的「終端機」。
 - **搜尋：** 找標題、文件內容、資料庫的列、檔名和標籤。試算表的格子和檔案內容找不到。
@@ -86,7 +86,7 @@ AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d
 | 變數 | 預設 | 說明 |
 |---|---|---|
 | `AINA_ORIGIN` | 空 | 你在瀏覽器輸入的位址，例如 `http://192.168.1.10:3000` 或 `https://aina.example.com`，用逗號分隔可以列多個。Aina 只回應這些網址，紀錄和 `login-link` 印出的連結用第一個。沒設時只回應 `http://localhost:<容器內的連接埠>`（和 `127.0.0.1`、`[::1]`），見上面的「從別的裝置連線要設 `AINA_ORIGIN`」。 |
-| `AINA_APP_ORIGIN` | 空 | Agent 寫的網頁要用什麼網址打開，例如 `https://{app}.apps.example.com`。見下面的「網頁的網址」。只在本機用 `localhost` 開 Aina 時不用設。 |
+| `AINA_APP_ORIGIN` | 空 | Agent 寫的 APP 要用什麼網址打開，例如 `https://{app}.apps.example.com`。見下面的「APP 的網址」。只在本機用 `localhost` 開 Aina 時不用設。 |
 | `AINA_TRUSTED_PROXIES` | 空 | 前面有反向代理時才設，見下面的「放在反向代理後面」。可以是代理的層數（`1`），或代理的 IP 和網段，用逗號分隔（`172.18.0.0/16`）。沒設時 Aina 不讀 `X-Forwarded-For`。 |
 | `PORT` | `3000` | 容器內的連接埠。要換對外的連接埠，改 `ports` 的左邊那個數字，不要改這個。 |
 | `AINA_DATA` | `/data` | 資料夾位置。映像已經設好，不用動。 |
@@ -120,18 +120,18 @@ AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d
 
 `compose.yaml` 裡有註解的範例。
 
-### 網頁的網址
+### APP 的網址
 
-Agent 寫的每個網頁都要有自己的網址，和 Aina 分開。這樣網頁裡的程式才拿不到你在 Aina 的登入。沒設定時網頁可以建置，但打不開。
+Agent 寫的每個 APP 都要有自己的網址，和 Aina 分開。這樣 APP 裡的程式才拿不到你在 Aina 的登入。沒設定時 APP 可以建置，但打不開。
 
-- **只在本機用 `http://localhost:3000`**：不用設。網頁的網址是 `http://<名稱>.localhost:3000`，Chrome、Edge 和 Firefox 會自動連到本機。
-- **有網域**：設 `AINA_APP_ORIGIN=https://{app}.apps.example.com`。`{app}` 會換成每個網頁的名稱，前後可以加字，但只能有一層，例如 `https://{app}-app.example.com` 也可以。要做三件事：
+- **只在本機用 `http://localhost:3000`**：不用設。APP 的網址是 `http://<名稱>.localhost:3000`，Chrome、Edge 和 Firefox 會自動連到本機。
+- **有網域**：設 `AINA_APP_ORIGIN=https://{app}.apps.example.com`。`{app}` 會換成每個 APP 的名稱，前後可以加字，但只能有一層，例如 `https://{app}-app.example.com` 也可以。要做三件事：
   1. DNS 加一筆萬用字元紀錄 `*.apps.example.com`，指到和 Aina 一樣的地方。
   2. 反向代理用 `*.apps.example.com` 的萬用字元憑證，轉到同一個 Aina，原樣轉送 `Host`。
-  3. 每個網頁還有一個預覽用的網址 `<名稱>-preview`，同一筆紀錄和憑證就包含了。
-- **只有 IP**：IP 沒有子網域，網頁打不開。要有一個名稱，內部 DNS 的也可以。
+  3. 每個 APP 還有一個預覽用的網址 `<名稱>-preview`，同一筆紀錄和憑證就包含了。
+- **只有 IP**：IP 沒有子網域，APP 打不開。要有一個名稱，內部 DNS 的也可以。
 
-請用 HTTPS。HTTP 底下，子網域上的網頁能替 Aina 的網址塞一個假的登入 cookie；HTTPS 時 cookie 名稱以 `__Host-` 開頭，瀏覽器不接受。
+請用 HTTPS。HTTP 底下，子網域上的 APP 能替 Aina 的網址塞一個假的登入 cookie；HTTPS 時 cookie 名稱以 `__Host-` 開頭，瀏覽器不接受。
 
 `{app}` 的網域不要和別的服務共用上層的 cookie。最嚴的做法是用一個完全分開的網域。
 
@@ -152,8 +152,8 @@ Agent 寫的每個網頁都要有自己的網址，和 Aina 分開。這樣網�
 | `projects/<專案編號>/log.db` | 專案的修改紀錄 |
 | `projects/<專案編號>/snapshots/` | 資料時光機的還原點 |
 | `projects/<專案編號>/blobs/` | 檔案庫的檔案本體，檔名是內容的雜湊。還原點和舊版本會用到，不要自己刪。刪除檔案目前不會空出空間 |
-| `projects/<專案編號>/app.git/` | 專案裡所有網頁的程式碼，一個 git repo |
-| `projects/<專案編號>/app-builds/` | 建好的網頁，每一版一個資料夾 |
+| `projects/<專案編號>/app.git/` | 專案裡所有 APP 的程式碼，一個 git repo |
+| `projects/<專案編號>/app-builds/` | 建好的 APP，每一版一個資料夾 |
 | `projects/<專案編號>/uploads/` | 上傳到一半的檔案。24 小時沒有動靜就自動刪除 |
 | `users/<帳號編號>/browser/<專案編號>/` | 那個人在那個專案的瀏覽器：登入狀態、分頁清單和下載中的檔案。拿到它就等於拿到那些網站的登入，備份要收好。不在還原點裡。刪掉只會讓瀏覽器變回全新的 |
 | `workspaces/<專案編號>/` | 專案在終端機裡的工作資料夾。擁有者是那個專案自己的系統使用者（編號從 20000 起），不要改。不在還原點裡。現在沒有刪除專案的功能，專案封存後這個資料夾會留著 |
