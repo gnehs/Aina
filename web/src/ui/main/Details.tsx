@@ -1,20 +1,19 @@
 import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from '@ui-sdk/react/drawer'
 import { MenuTrigger } from '@ui-sdk/react/menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
-import { History, MoreHorizontal, PanelRight, X } from 'lucide-react'
+import { MoreHorizontal, PanelRight, X } from 'lucide-react'
 import { type ReactNode, useEffect } from 'react'
 import { canSeeHistory, isNodeKind, isReadOnly, type Project, type TreeNode } from '../../domain'
 import { text } from '../../text'
 import { useIsWide, useMediaQuery } from '../hooks'
 import { iconOfKind, NodeIcon } from '../icons'
-import { detailsLeft, emojiPicker, leaveDetails, rowMenu, setPanel, setPinned, usePanel, usePinned } from '../overlays'
+import { detailsLeft, emojiPicker, rowMenu, setPanel, setPinned, usePanel, usePinned } from '../overlays'
 import { nodeKey } from '../sidebar/rows'
-import { RecentChanges } from './RecentChanges'
 
 const ID = 'node-details'
 
 /**
- * Everything about a node that is not its content: kind, icon, menu, changes. With room it is
+ * Everything about a node that is not its content: kind, icon, menu. With room it is
  * a column beside the content, and whether it is open is remembered; otherwise it is a drawer.
  */
 function useDetails() {
@@ -56,7 +55,7 @@ export function Details({ node, project }: { node: TreeNode; project: Project })
 
   const buttons = (
     <div className="panel-buttons">
-      {isReadOnly(project) ? null : (
+      {canSeeHistory(project) ? (
         <MenuTrigger
           controller={rowMenu}
           payload={{ key: nodeKey(node.id), mode: 'page' }}
@@ -65,7 +64,7 @@ export function Details({ node, project }: { node: TreeNode; project: Project })
         >
           <MoreHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />
         </MenuTrigger>
-      )}
+      ) : null}
       <button type="button" className="icon-button" aria-label={text.details.close} onClick={() => setOpen(false)}>
         <X size={18} strokeWidth={1.75} aria-hidden="true" />
       </button>
@@ -108,20 +107,6 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function TimeMachineButton() {
-  return (
-    <button
-      type="button"
-      className="button ghost small"
-      aria-description={text.main.timeMachineHint}
-      onClick={() => leaveDetails(() => setPanel('timeMachine', true))}
-    >
-      <History size={14} strokeWidth={1.75} aria-hidden="true" />
-      {text.main.timeMachine}
-    </button>
-  )
-}
-
 function DetailsBody({ node, project }: { node: TreeNode; project: Project }) {
   const KindIcon = iconOfKind(node.kind)
   return (
@@ -147,9 +132,6 @@ function DetailsBody({ node, project }: { node: TreeNode; project: Project }) {
           </Field>
         )}
       </dl>
-      {canSeeHistory(project) ? (
-        <RecentChanges project={project} nodeId={node.id} aside={<TimeMachineButton />} />
-      ) : null}
     </div>
   )
 }

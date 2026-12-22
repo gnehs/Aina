@@ -6,27 +6,16 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
 } from '@ui-sdk/react/alert-dialog'
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerClose,
-  DrawerContent,
-  DrawerDescription,
-  DrawerTitle,
-} from '@ui-sdk/react/drawer'
-import { ArrowLeft, Eye, RotateCcw, X } from 'lucide-react'
+import { ArrowLeft, Eye, RotateCcw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import type { Output } from '../api/contract'
-import { can, canSeeHistory, isReadOnly, type Project, type RestorePoint, type RestorePointId } from '../domain'
+import { can, isReadOnly, type Project, type RestorePoint, type RestorePointId } from '../domain'
 import { actorName, notify, reportFailure } from '../state/feedback'
-import { useRoute } from '../state/router'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
 import { absoluteTime, pointTitle, relativeTime } from './format'
-import { useIsWide } from './hooks'
 import { NodeIcon } from './icons'
-import { setPanel, usePanel } from './overlays'
 
 type Load = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; points: RestorePoint[] }
 type PastTree = Output<'timemachine.tree_at'>['tree']
@@ -34,16 +23,8 @@ type Viewing = { point: RestorePoint; tree: PastTree | null }
 
 const labelOf = (p: RestorePoint) => text.timeMachine.pointLabel(p.name, absoluteTime(p.at))
 
-export default function TimeMachine() {
-  const route = useRoute()
-  const projects = useWorkspace((s) => s.projects)
-  const project = route.name === 'home' ? undefined : projects.find((p) => p.id === route.projectId)
-  return project && canSeeHistory(project) ? <Panel key={project.id} project={project} /> : null
-}
-
-function Panel({ project }: { project: Project }) {
-  const open = usePanel('timeMachine')
-  const wide = useIsWide()
+/** A project's restore points: make one, look at the tree it remembers, rewind to it. */
+export function TimeMachine({ project }: { project: Project }) {
   const revision = useWorkspace((s) => s.revision)
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [name, setName] = useState('')
@@ -56,7 +37,6 @@ function Panel({ project }: { project: Project }) {
   const mayRewind = !readOnly && can(project, 'owner')
 
   useEffect(() => {
-    if (!open) return
     let live = true
     void revision
     void attempt
@@ -68,7 +48,7 @@ function Panel({ project }: { project: Project }) {
     return () => {
       live = false
     }
-  }, [open, project.id, revision, attempt])
+  }, [project.id, revision, attempt])
 
   const create = async () => {
     setCreating(true)
@@ -108,114 +88,97 @@ function Panel({ project }: { project: Project }) {
 
   return (
     <>
-      <Drawer open={open} onOpenChange={(o) => setPanel('timeMachine', o)} side={wide ? 'right' : 'bottom'}>
-        <DrawerBackdrop className="drawer-backdrop" />
-        <DrawerContent className="panel time-machine" data-side={wide ? 'right' : 'bottom'}>
-          <div className="panel-head">
-            <DrawerTitle className="panel-title">
-              {text.timeMachine.title}
-              <span className="panel-subtitle">{project.name}</span>
-            </DrawerTitle>
-            <DrawerClose className="icon-button" aria-label={text.timeMachine.close}>
-              <X size={18} strokeWidth={1.75} aria-hidden="true" />
-            </DrawerClose>
-          </div>
-          <div className="panel-body">
-            {viewing ? (
-              <PastTreeView viewing={viewing} onBack={() => setViewing(null)} />
-            ) : (
-              <>
-                <DrawerDescription className="panel-description">{text.timeMachine.description}</DrawerDescription>
-                {mayCreate ? (
-                  <form
-                    className="point-create"
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      if (!creating) void create()
-                    }}
-                  >
-                    <label className="field-label" htmlFor="point-name">
-                      {text.timeMachine.createLabel}
-                    </label>
-                    <div className="field-row">
-                      <input
-                        id="point-name"
-                        className="input"
-                        value={name}
-                        maxLength={100}
-                        placeholder={text.timeMachine.createPlaceholder}
-                        onChange={(e) => setName(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault()
-                        }}
-                      />
-                      <button type="submit" className="button primary" disabled={creating}>
-                        {creating ? text.timeMachine.creating : text.timeMachine.create}
-                      </button>
-                    </div>
-                  </form>
-                ) : null}
+      {viewing ? (
+        <PastTreeView viewing={viewing} onBack={() => setViewing(null)} />
+      ) : (
+        <>
+          <p className="panel-description">{text.timeMachine.description}</p>
+          {mayCreate ? (
+            <form
+              className="point-create"
+              onSubmit={(e) => {
+                e.preventDefault()
+                if (!creating) void create()
+              }}
+            >
+              <label className="field-label" htmlFor="point-name">
+                {text.timeMachine.createLabel}
+              </label>
+              <div className="field-row">
+                <input
+                  id="point-name"
+                  className="input"
+                  value={name}
+                  maxLength={100}
+                  placeholder={text.timeMachine.createPlaceholder}
+                  onChange={(e) => setName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault()
+                  }}
+                />
+                <button type="submit" className="button primary" disabled={creating}>
+                  {creating ? text.timeMachine.creating : text.timeMachine.create}
+                </button>
+              </div>
+            </form>
+          ) : null}
 
-                <h3 className="block-title">{text.timeMachine.list}</h3>
-                {load.status === 'loading' ? (
-                  <p className="muted">{text.timeMachine.loading}</p>
-                ) : load.status === 'failed' ? (
-                  <p className="muted">
-                    {text.timeMachine.loadFailed}{' '}
-                    <button type="button" className="link-button" onClick={() => setAttempt((a) => a + 1)}>
-                      {text.timeMachine.retry}
+          {load.status === 'loading' ? (
+            <p className="muted">{text.timeMachine.loading}</p>
+          ) : load.status === 'failed' ? (
+            <p className="muted">
+              {text.timeMachine.loadFailed}{' '}
+              <button type="button" className="link-button" onClick={() => setAttempt((a) => a + 1)}>
+                {text.timeMachine.retry}
+              </button>
+            </p>
+          ) : load.points.length === 0 ? (
+            <p className="muted">{text.timeMachine.empty}</p>
+          ) : (
+            <ol className="point-list" aria-label={text.timeMachine.list}>
+              {load.points.map((p) => (
+                <li key={p.id} className="point">
+                  <span className="point-badge" data-trigger={p.kind}>
+                    {p.kind === 'manual' ? text.timeMachine.manual : text.timeMachine.auto}
+                  </span>
+                  <span className="point-text">
+                    <span className="point-title">{pointTitle(p)}</span>
+                    {p.name && p.kind === 'auto' ? (
+                      <span className="point-summary">{text.timeMachine.cause[p.cause]}</span>
+                    ) : null}
+                    <span className="point-meta">
+                      {actorName(p.by)} · <time dateTime={p.at}>{relativeTime(p.at)}</time>
+                      <span className="point-abs">（{absoluteTime(p.at)}）</span>
+                    </span>
+                  </span>
+                  <span className="point-actions">
+                    <button
+                      type="button"
+                      className="button small ghost"
+                      aria-label={`${text.timeMachine.view}：${pointTitle(p)}`}
+                      onClick={() => void view(p)}
+                    >
+                      <Eye size={14} strokeWidth={1.75} aria-hidden="true" />
+                      {text.timeMachine.view}
                     </button>
-                  </p>
-                ) : load.points.length === 0 ? (
-                  <p className="muted">{text.timeMachine.empty}</p>
-                ) : (
-                  <ol className="point-list" aria-label={text.timeMachine.list}>
-                    {load.points.map((p) => (
-                      <li key={p.id} className="point">
-                        <span className="point-badge" data-trigger={p.kind}>
-                          {p.kind === 'manual' ? text.timeMachine.manual : text.timeMachine.auto}
-                        </span>
-                        <span className="point-text">
-                          <span className="point-title">{pointTitle(p)}</span>
-                          {p.name && p.kind === 'auto' ? (
-                            <span className="point-summary">{text.timeMachine.cause[p.cause]}</span>
-                          ) : null}
-                          <span className="point-meta">
-                            {actorName(p.by)} · <time dateTime={p.at}>{relativeTime(p.at)}</time>
-                            <span className="point-abs">（{absoluteTime(p.at)}）</span>
-                          </span>
-                        </span>
-                        <span className="point-actions">
-                          <button
-                            type="button"
-                            className="button small ghost"
-                            aria-label={`${text.timeMachine.view}：${pointTitle(p)}`}
-                            onClick={() => void view(p)}
-                          >
-                            <Eye size={14} strokeWidth={1.75} aria-hidden="true" />
-                            {text.timeMachine.view}
-                          </button>
-                          {mayRewind ? (
-                            <button
-                              type="button"
-                              className="button small"
-                              aria-label={`${text.timeMachine.rewind}：${pointTitle(p)}`}
-                              onClick={() => setConfirming(p)}
-                            >
-                              <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />
-                              {text.timeMachine.rewind}
-                            </button>
-                          ) : null}
-                        </span>
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </>
-            )}
-          </div>
-        </DrawerContent>
-      </Drawer>
+                    {mayRewind ? (
+                      <button
+                        type="button"
+                        className="button small"
+                        aria-label={`${text.timeMachine.rewind}：${pointTitle(p)}`}
+                        onClick={() => setConfirming(p)}
+                      >
+                        <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />
+                        {text.timeMachine.rewind}
+                      </button>
+                    ) : null}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </>
+      )}
 
       <AlertDialog
         open={confirming !== null}

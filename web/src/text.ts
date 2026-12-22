@@ -128,8 +128,6 @@ export const text = {
 
   main: {
     breadcrumb: '所在位置',
-    timeMachine: '時光機',
-    timeMachineHint: '還原點和倒回整個專案',
     statusDraft: '草稿',
     statusActive: '使用中',
     statusRetired: '已退休',
@@ -156,14 +154,17 @@ export const text = {
 
   details: {
     title: '詳細資訊',
-    hint: '類型、圖示、最近的修改',
+    hint: '類型、圖示和更多動作',
     close: '關閉詳細資訊',
     kind: '類型',
     icon: '圖示',
   },
 
   history: {
-    title: '最近的修改',
+    title: '修改紀錄',
+    close: '關閉',
+    toPoints: '還原點',
+    back: '回到修改紀錄',
     loading: '正在讀取修改紀錄…',
     loadFailed: '修改紀錄讀取失敗。',
     empty: '還沒有修改。',
@@ -215,9 +216,8 @@ export const text = {
   },
 
   timeMachine: {
-    title: '時光機',
+    title: '還原點',
     description: '還原點記住整個專案當時的樣子。倒回整個專案前會先自動建立一個還原點，所以倒回本身也能再反悔。',
-    close: '關閉時光機',
     createLabel: '還原點名稱（選填）',
     createPlaceholder: '例如：給朋友看之前',
     create: '建立還原點',
@@ -241,7 +241,7 @@ export const text = {
     confirmTitle: (point: string) => `把整個專案倒回${point}？`,
     pointLabel: (name: string | null, at: string) => (name ? `「${name}」（${at}）` : `${at}的版本`),
     confirmBody: '專案裡的每個節點都會回到那個時間點。修改紀錄會留著，不會跟著倒回。',
-    confirmUndo: '倒回之前會自動建立一個還原點。之後想反悔，從時光機倒回那個點就好。',
+    confirmUndo: '倒回之前會自動建立一個還原點。之後想反悔，倒回那個點就好。',
     confirmCancel: '取消',
     confirmOk: '倒回',
     rewound: (point: string) => `已倒回${point}`,
@@ -265,7 +265,7 @@ export const text = {
 
   newProject: {
     title: '新增專案',
-    description: '專案是一個獨立的空間，有自己的資料、權限和時光機。',
+    description: '專案是一個獨立的空間，有自己的資料和權限。',
     name: '專案名稱',
     namePlaceholder: '例如：搬家',
     cancel: '取消',

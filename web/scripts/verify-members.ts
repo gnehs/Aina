@@ -499,12 +499,21 @@ try {
     await ann.page.goto(projectUrl)
     await ann.page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor()
     await ann.page.getByRole('link', { name: 'Agent 整理的清單' }).first().waitFor()
+    await ann.page
+      .locator('.titlebar')
+      .getByRole('button', { name: /的動作$/ })
+      .click()
+    await ann.page.getByRole('menuitem', { name: '修改紀錄' }).click()
     const change = ann.page.locator('.change').filter({ hasText: 'Agent 整理的清單' }).first()
     await change.getByText(`${AGENT}（代表小安）`).first().waitFor()
     await change.getByText('把行程拆成待辦清單，方便出發前檢查').waitFor()
     await change.getByText(`${AGENT}（代表小安）自稱的理由`).waitFor()
     await change.scrollIntoViewIfNeeded()
     await shot(ann.page, 'changes-agent')
+    await ann.page
+      .getByRole('dialog', { name: /^修改紀錄/ })
+      .getByRole('button', { name: '關閉' })
+      .click()
   })
 
   await step('Agent 的權限只在專案設定：頁面上沒有開關，分享視窗列出能進來的 Agent', async () => {
@@ -512,7 +521,7 @@ try {
     await ann.page.getByRole('heading', { name: '私人筆記', level: 1 }).waitFor()
     await ann.page.getByRole('button', { name: '詳細資訊', exact: true }).click()
     const details = ann.page.locator('#node-details')
-    await details.getByText('最近的修改').waitFor()
+    await details.getByText('類型').waitFor()
     assert((await details.locator('dl').getByText(/Agent/).count()) === 0, 'no agent setting on a page')
     const bad = await checkIconsOpaque(ann.page)
     assert(bad.length === 0, bad.join('; '))
