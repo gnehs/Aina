@@ -65,7 +65,11 @@ export function parseRange(header: string | null, size: number): { start: number
  * `private, no-cache`: a browser may keep a copy but must ask before each use, and asking checks the
  * permission again. A signed link's answer is not kept at all.
  */
-export function fileResponse(request: Request, file: ServedFile, opts: { inline: boolean; link: boolean }): Response {
+export function fileResponse(
+  request: Request,
+  file: Omit<ServedFile, 'fileId' | 'version'>,
+  opts: { inline: boolean; link: boolean },
+): Response {
   const etag = `"${file.sha256}"`
   const shown = opts.inline && inlineTypes.has(file.mime)
   const headers = new Headers({

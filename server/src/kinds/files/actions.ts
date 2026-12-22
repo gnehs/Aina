@@ -61,7 +61,7 @@ const quoted = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`
  * The shell looks, not curl: --no-clobber saves under another name without saying so, and before 7.83
  * is an unknown option. -f and not --fail-with-body, which would leave the error in the file.
  */
-function downloadCommand(name: string, url: string): string {
+export function downloadCommand(name: string, url: string): string {
   const to = quoted(`./${name}`)
   const taken = `echo ${quoted(text.files.curlTaken)} >&2; false`
   return `if [ -e ${to} ] || [ -L ${to} ]; then ${taken}; else curl -fsS -o ${to} ${quoted(url)}; fi`

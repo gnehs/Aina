@@ -43,6 +43,7 @@ import {
 import { nodesTable } from './core/nodes'
 import type { z } from './core/schema'
 import { type AnyTable, eraseTable, type TableResolver } from './core/table'
+import { runExport, saveExport } from './exports/actions'
 import { listChanges, undo } from './history/actions'
 import { importFile, importRows, importSource, previewImport, previewRows } from './imports/actions'
 import { importsTable } from './imports/tables'
@@ -227,6 +228,8 @@ export const actions: readonly ActionDef[] = [
   previewRows,
   importRows,
   importSource,
+  runExport,
+  saveExport,
 ]
 
 registerNodeInit('sheet', initSheet)
@@ -372,6 +375,8 @@ export const contracted = {
   'import.preview_rows': previewRows,
   'import.rows': importRows,
   'import.source': importSource,
+  'export.run': runExport,
+  'export.save': saveExport,
 } as const
 
 type Contracted = typeof contracted

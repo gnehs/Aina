@@ -16,6 +16,7 @@ import { AddedNotices } from './share/AddedNotices'
 import { RowMenu } from './sidebar/RowMenu'
 import { Sidebar } from './sidebar/Sidebar'
 
+const ExportDialog = lazy(() => import('./ExportDialog'))
 const ImportDialog = lazy(() => import('./import/ImportDialog'))
 const HistoryPanel = lazy(() => import('./HistoryPanel'))
 const CommandPalette = lazy(() => import('./CommandPalette'))
@@ -98,6 +99,7 @@ export default function Shell() {
       <OnDemand open={uploading} component={UploadTray} />
       <OnDemand open={useImportRequest() !== null} component={ImportDialog} />
       <OnDemand open={usePanel('history')} component={HistoryPanel} />
+      <OnDemand open={usePanel('export')} component={ExportDialog} />
       <OnDemand open={usePanel('palette')} component={CommandPalette} />
       <OnDemand open={usePanel('newProject')} component={NewProjectDialog} />
       <OnDemand open={useSettingsSection() !== null} component={SettingsDialog} />
