@@ -268,7 +268,7 @@ export function textOf(b: Block | null): string {
   } else own = inline(b.content)
   if (!own && isObject(b.props)) {
     const p = b.props
-    own = typeof p.title === 'string' ? p.title : typeof p.url === 'string' ? p.url : ''
+    own = b.type === 'embed' ? `aina://${p.kind}/${p.target}` : typeof p.url === 'string' ? p.url : ''
   }
   const kids = Array.isArray(b.children) ? (b.children as Block[]).map(textOf).filter(Boolean) : []
   return [own, ...kids].join('\n')

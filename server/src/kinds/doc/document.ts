@@ -119,6 +119,7 @@ export function boundsOf(doc: readonly Stored[], region: Region) {
   return { lower, upper: doc[end]?.row.pos ?? null, trailing: doc.slice(region.end, end) }
 }
 
+export type WrittenBlock = { readonly block: DocBlock; readonly row: BlockRow }
 export type Placed = { readonly block: DocBlock; readonly old: Stored | null }
 
 /**
@@ -140,11 +141,11 @@ export function writeRun(
     lower,
     upper,
   )
-  const written: BlockRow[] = []
+  const written: WrittenBlock[] = []
   for (const [i, item] of all.entries()) {
     const pos = positions[i] ?? ''
     if (item.old && item.old.row.pos === pos && item.old.block === item.block) continue
-    written.push(putBlock(tx, nodeId, item.block, pos))
+    written.push({ block: item.block, row: putBlock(tx, nodeId, item.block, pos) })
   }
   const kept = new Set(all.map((p) => p.block.id))
   const removed: string[] = []
