@@ -21,7 +21,9 @@ const accepted = (extensions: readonly string[]) => extensions.map((e) => `.${e}
 /** Where a new node goes. `afterId` left out is last, null is first. */
 export type Place = { readonly parentId: NodeId | null; readonly afterId?: NodeId | null }
 export type ImportTarget =
-  { readonly kind: 'new'; readonly place: Place } | { readonly kind: 'rows'; readonly nodeId: NodeId }
+  | { readonly kind: 'new'; readonly place: Place }
+  /** `tableId`: the table on screen. Left out: the one last looked at. */
+  | { readonly kind: 'rows'; readonly nodeId: NodeId; readonly tableId?: string }
 
 export type ImportRequest = {
   readonly key: number

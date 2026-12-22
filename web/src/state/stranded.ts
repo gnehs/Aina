@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react'
-import type { NodeId } from '../domain'
 
 /** Text someone typed that can no longer be saved, kept until they have copied it. */
 export type StrandedWork = {
-  readonly nodeId: NodeId
+  /** The document, or the table of a database, it was typed in. */
+  readonly id: string
   readonly title: string
   /** `gone`: removed from the project, or the node was deleted. `readOnly`: may read but no longer change it. */
   readonly why: 'gone' | 'readOnly'
@@ -18,11 +18,11 @@ const listeners = new Set<() => void>()
  * What an editor could not save. It lives outside the editors because losing access takes the page the
  * editor is on away too. Null when there is nothing left to keep.
  */
-export function keepStranded(nodeId: NodeId, work: StrandedWork | null) {
-  const had = works.find((w) => w.nodeId === nodeId)
+export function keepStranded(id: string, work: StrandedWork | null) {
+  const had = works.find((w) => w.id === id)
   if (!had && !work) return
   if (had && work && had.text === work.text && had.why === work.why) return
-  works = [...works.filter((w) => w.nodeId !== nodeId), ...(work ? [work] : [])]
+  works = [...works.filter((w) => w.id !== id), ...(work ? [work] : [])]
   for (const l of listeners) l()
 }
 

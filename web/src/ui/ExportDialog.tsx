@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { ApiError, api } from '../api/client'
 import type { Output } from '../api/contract'
 import { notify } from '../state/feedback'
-import { recallView } from '../state/lastView'
+import { recallTable, recallView } from '../state/lastView'
 import { text } from '../text'
 import { type ExportTarget, setPanel, useExportTarget, usePanel } from './overlays'
 
@@ -49,6 +49,9 @@ function ExportForm({ target }: { target: ExportTarget }) {
   const [format, setFormat] = useState<Format>(kind === 'doc' ? 'docx' : 'xlsx')
   const [tabs, setTabs] = useState<readonly string[]>([])
   const [tab, setTab] = useState('')
+  const [tables, setTables] = useState<Output<'database.table_names'>['tables']>([])
+  /** Of a database: '' is all of it. */
+  const [table, setTable] = useState('')
   const [currentView, setCurrentView] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -67,6 +70,21 @@ function ExportForm({ target }: { target: ExportTarget }) {
     return () => stop.abort()
   }, [kind, projectId, nodeId])
 
+  useEffect(() => {
+    if (kind !== 'database') return
+    const stop = new AbortController()
+    api.call('database.table_names', { projectId, nodeId }, { signal: stop.signal }).then(
+      (read) => setTables(read.tables),
+      // Without the list all of it still comes out.
+      () => {},
+    )
+    return () => stop.abort()
+  }, [kind, projectId, nodeId])
+
+  // A CSV file holds one table, and a view is of one: unless it is said, that is the one last looked at.
+  const recalled = tables.find((x) => x.id === recallTable(nodeId)) ?? tables[0]
+  const one = tables.length === 1 ? tables[0]?.id : table || (format === 'csv' ? recalled?.id : undefined)
+
   const submit = async () => {
     setBusy(true)
     setError(null)
@@ -77,9 +95,10 @@ function ExportForm({ target }: { target: ExportTarget }) {
           nodeId,
           format,
           ...(kind === 'sheet' && format === 'csv' && tab ? { tab } : {}),
-          ...(kind === 'database' && currentView ? { currentView, viewId } : {}),
+          ...(one ? { table: one } : {}),
+          ...(one && currentView ? { currentView, viewId } : {}),
         })
-      const viewId = recallView(nodeId) ?? undefined
+      const viewId = (one && recallView(one)) || undefined
       // Someone can have deleted the view last looked at here. The page would show the first one, too.
       const made = await run(viewId).catch((e) => {
         if (viewId !== undefined && viewGone(e)) return run()
@@ -144,7 +163,19 @@ function ExportForm({ target }: { target: ExportTarget }) {
           </Select>
         </Field>
       ) : null}
-      {kind === 'database' ? (
+      {tables.length > 1 ? (
+        <Field label={t.table}>
+          <Select name="table" value={one ?? ''} onChange={(e) => setTable(e.currentTarget.value)}>
+            {format === 'csv' ? null : <option value="">{t.allTables(tables.length)}</option>}
+            {tables.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
+      {kind === 'database' && one ? (
         <RadioGroup
           label={t.rows}
           name="rows"

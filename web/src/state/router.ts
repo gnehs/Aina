@@ -1,11 +1,10 @@
 import { useSyncExternalStore } from 'react'
 import type { NodeId, ProjectId } from '../domain'
 
-export type Route =
-  | { name: 'home' }
-  | { name: 'project'; projectId: ProjectId }
-  | { name: 'node'; projectId: ProjectId; nodeId: NodeId }
-  | FilesRoute
+export type Route = { name: 'home' } | { name: 'project'; projectId: ProjectId } | NodeRoute | FilesRoute
+
+/** `tableId`: the table of a database to show. Left out: the one last looked at. */
+export type NodeRoute = { name: 'node'; projectId: ProjectId; nodeId: NodeId; tableId?: string }
 
 /** A project's file library. `folder` is '' at the top; `fileId` is the file open in the preview. */
 export type FilesRoute = {
@@ -48,7 +47,10 @@ export function parseRoute(path: string, search = ''): Route {
   const parts = path.split('/').filter(Boolean).map(decodeURIComponent)
   if (parts[0] === 'p' && parts[1]) {
     const projectId = parts[1] as ProjectId
-    if (parts[2] === 'n' && parts[3]) return { name: 'node', projectId, nodeId: parts[3] as NodeId }
+    if (parts[2] === 'n' && parts[3]) {
+      const tableId = new URLSearchParams(search).get('table')
+      return { name: 'node', projectId, nodeId: parts[3] as NodeId, ...(tableId ? { tableId } : {}) }
+    }
     if (parts[2] === 'files') {
       const query = new URLSearchParams(search)
       return filesRoute(projectId, parts.slice(3).join('/'), {
@@ -68,7 +70,9 @@ export function hrefOf(route: Route): string {
     case 'project':
       return `/p/${encodeURIComponent(route.projectId)}`
     case 'node':
-      return `/p/${encodeURIComponent(route.projectId)}/n/${encodeURIComponent(route.nodeId)}`
+      return `/p/${encodeURIComponent(route.projectId)}/n/${encodeURIComponent(route.nodeId)}${
+        route.tableId ? `?table=${encodeURIComponent(route.tableId)}` : ''
+      }`
     case 'files': {
       const path = ['p', route.projectId, 'files', ...route.folder.split('/').filter(Boolean)]
       const query = route.trash ? '?trash' : route.fileId ? `?file=${encodeURIComponent(route.fileId)}` : ''

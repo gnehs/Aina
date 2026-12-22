@@ -6,7 +6,7 @@ import { beginEdit, heldLibrary, library, refreshLibrary } from '../../state/fil
 import { closeImport, type ImportRequest, useImportRequest } from '../../state/imports'
 import { text } from '../../text'
 import { NewImport } from './NewImport'
-import { RowsImport } from './RowsImport'
+import { IntoDatabase } from './RowsImport'
 
 /**
  * Giving an import up. A file sent only for it goes to the trash, where it can be brought back. One that
@@ -45,9 +45,9 @@ export default function ImportDialog() {
       <DialogBackdrop className="dialog-backdrop" />
       <DialogContent className="dialog import" initialFocus="content">
         {shown.target.kind === 'new' ? (
-          <NewImport key={shown.key} request={shown} place={shown.target.place} onWriting={setWriting} />
+          <NewImport key={shown.key} request={shown} into={shown.target} onWriting={setWriting} />
         ) : (
-          <RowsImport key={shown.key} request={shown} nodeId={shown.target.nodeId} onWriting={setWriting} />
+          <IntoDatabase key={shown.key} request={shown} target={shown.target} onWriting={setWriting} />
         )}
       </DialogContent>
     </Dialog>

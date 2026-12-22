@@ -126,6 +126,18 @@
   background: var(--accent-soft);
 }
 
+/* Each worksheet with its box, side by side; the legend keeps a line to itself. */
+.import-section.import-tabs {
+  display: flex;
+}
+
+.import-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-end: 8px;
+}
+
 .import-working {
   display: flex;
   align-items: center;

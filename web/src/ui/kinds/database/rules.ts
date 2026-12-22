@@ -11,7 +11,7 @@ import {
 } from '../../../../../server/src/kinds/database/model'
 
 /** Whether what is in the column can be changed here: not when another table fills it, or what it points at is out of reach. */
-export const writable = (c: Column) => !c.inverseOf && c.database !== null
+export const writable = (c: Column) => !c.inverseOf && c.to !== null
 
 export type CellEdit = {
   /** The column as it was when the value was given; the other values here are written for it too. */

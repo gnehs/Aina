@@ -9,7 +9,8 @@ import {
 import { FilePanelExtension } from '@blocknote/core/extensions'
 import { createReactBlockSpec } from '@blocknote/react'
 import { AppWindow, ExternalLink, Image as ImageIcon, ImageOff, LayoutDashboard } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { api } from '../../../api/client'
 import { isNodeKind, type NodeId, type ProjectId } from '../../../domain'
 import { navigate, useRoute } from '../../../state/router'
 import { nodeById } from '../../../state/workspace'
@@ -32,10 +33,27 @@ function parseEmbedUrl(url: string): { kind: EmbedKind; target: string; view: st
 const embedUrl = (p: { kind: string; target: string; view: string }) =>
   `aina://${p.kind}/${p.target}${p.view ? `?view=${p.view}` : ''}`
 
-function EmbedCard({ kind, target }: { kind: string; target: string }) {
+/** What the table an embedded database shows is called, or null: none was said, it is gone, or it is not read yet. */
+function useTableName(kind: string, projectId: string | undefined, nodeId: string, tableId: string) {
+  const [name, setName] = useState<string | null>(null)
+  useEffect(() => {
+    if (kind !== 'database' || !projectId || !tableId) return
+    const stop = new AbortController()
+    api.call('database.table_names', { projectId, nodeId }, { signal: stop.signal }).then(
+      ({ tables }) => setName(tables.find((x) => x.id === tableId)?.name ?? null),
+      () => {},
+    )
+    return () => stop.abort()
+  }, [kind, projectId, nodeId, tableId])
+  return name
+}
+
+function EmbedCard({ kind, target, view }: { kind: string; target: string; view: string }) {
   const node = nodeById(target)
+  const table = useTableName(kind, node?.projectId, target, view)
   const Icon = isNodeKind(kind) ? iconOfKind(kind) : kind === 'dashboard' ? LayoutDashboard : AppWindow
-  const name = node?.title ?? text.doc.embed.untitled
+  const title = node?.title ?? text.doc.embed.untitled
+  const name = table && table !== title ? `${title}・${table}` : title
   return (
     <div className="doc-embed" contentEditable={false} data-embed-kind={kind}>
       <span className="doc-embed-icon" aria-hidden="true">
@@ -51,7 +69,12 @@ function EmbedCard({ kind, target }: { kind: string; target: string }) {
         <button
           type="button"
           className="button small"
-          onClick={() => navigate({ name: 'node', projectId: node.projectId as ProjectId, nodeId: node.id as NodeId })}
+          onClick={() =>
+            navigate({
+              ...{ name: 'node', projectId: node.projectId as ProjectId, nodeId: node.id as NodeId },
+              ...(table ? { tableId: view } : {}),
+            })
+          }
         >
           {text.doc.embed.open}
         </button>
@@ -81,7 +104,7 @@ const embedBlock = createReactBlockSpec(
       return parseEmbedUrl(el.getAttribute('src') ?? '') ?? undefined
     },
     runsBefore: ['image'],
-    render: ({ block }) => <EmbedCard kind={block.props.kind} target={block.props.target} />,
+    render: ({ block }) => <EmbedCard kind={block.props.kind} target={block.props.target} view={block.props.view} />,
     toExternalHTML: ({ block }) => <img src={embedUrl(block.props)} alt={nodeById(block.props.target)?.title ?? ''} />,
   },
 )

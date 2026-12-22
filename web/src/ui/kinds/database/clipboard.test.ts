@@ -16,7 +16,11 @@ const price = column('price', 'number')
 const day = column('day', 'date')
 const kind = column('kind', 'select', { options: [option('opt_a', '景點'), option('opt_b', '美食')] })
 const tags = column('tags', 'multi', { options: [option('opt_c', '早上'), option('opt_d', '付費、預約')] })
-const place = column('place', 'relation', { target: 'nd_1', database: '地點', refs: [{ id: 'row_1', name: '京都' }] })
+const place = column('place', 'relation', {
+  target: 'tbl_1',
+  to: { node: 'nd_1', database: '地點', table: '地點', label: '地點' },
+  refs: [{ id: 'row_1', name: '京都' }],
+})
 const paid = column('paid', 'bool')
 
 const board = () => {

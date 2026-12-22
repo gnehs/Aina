@@ -17,10 +17,11 @@ import {
   slotColumn,
   slotsOf,
 } from '../../../../server/src/kinds/database/model'
+import { api } from '../../api/client'
 import { isReadOnly, type NodeId, type ProjectId } from '../../domain'
-import { notify, takeBack } from '../../state/feedback'
+import { notify, reportFailure, takeBack } from '../../state/feedback'
 import { receiveFiles } from '../../state/imports'
-import { rememberView } from '../../state/lastView'
+import { recallTable, rememberTable, rememberView } from '../../state/lastView'
 import { navigate, useRoute } from '../../state/router'
 import { addUploads, whenUploaded } from '../../state/uploads'
 import { nodeById, useWorkspace, workspace } from '../../state/workspace'
@@ -53,9 +54,11 @@ import {
 } from './database/session'
 import { sessionFor } from './database/sessions'
 import type { Step } from './database/steps'
+import { TableTabs } from './database/TableTabs'
 import { Timeline } from './database/Timeline'
-import { type DatabaseChoice, type Draft, draftFor, draftsOf, NewColumnForm, Toolbar } from './database/Toolbar'
-import { ViewTabs } from './database/ViewTabs'
+import { type Draft, draftFor, draftsOf, NewColumnForm, type TableChoice, Toolbar } from './database/Toolbar'
+import { changeTables, readTables, type TableInfo, type TableOp, useTables } from './database/tables'
+import { ViewMenu } from './database/ViewMenu'
 import { InProject } from './database/values'
 
 const t = text.database
@@ -110,8 +113,24 @@ const deletedNotice = (rowId: string) => `deleted ${rowId}`
 /** The cell an editor is open for, and what was in it when it opened. */
 type Editing = { readonly at: At; readonly column: Column; readonly value: CellValue | null }
 
-function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeId: NodeId; editable: boolean }) {
-  const session = useMemo(() => sessionFor(projectId, nodeId), [projectId, nodeId])
+function OpenTable({
+  projectId,
+  nodeId,
+  table,
+  siblings,
+  panelId,
+  editable,
+}: {
+  projectId: ProjectId
+  nodeId: NodeId
+  table: TableInfo
+  /** The tables of this database, this one included. */
+  siblings: readonly TableInfo[]
+  panelId: string
+  editable: boolean
+}) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another name is not another table
+  const session = useMemo(() => sessionFor(projectId, nodeId, table), [projectId, nodeId, table.id])
   useEffect(() => {
     session.setEditable(editable)
     if (session.ready) void session.sync()
@@ -128,10 +147,13 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
   const view = state.views.find((v) => v.id === state.viewId)?.type ?? 'table'
   const dateColumn = slotsOf[view].includes('date') ? slotColumn('date', config, columns) : undefined
   const endColumn = view === 'timeline' ? slotColumn('end', config, columns) : undefined
-  const panelId = useId()
   useEffect(() => {
-    if (state.viewId) rememberView(nodeId, state.viewId)
-  }, [nodeId, state.viewId])
+    if (state.viewId) rememberView(table.id, state.viewId)
+  }, [table.id, state.viewId])
+  // Someone else may have deleted it: the list, read again, says where to go.
+  useEffect(() => {
+    if (state.phase === 'missing') void readTables(projectId, nodeId)
+  }, [projectId, nodeId, state.phase])
 
   const grid = useRef<GridHandle>(null)
   const [popovers] = useState(() => ({
@@ -155,7 +177,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
   const [renaming, setRenaming] = useState<string | null>(null)
   const [options, setOptions] = useState<string | null>(null)
   const [relating, setRelating] = useState<string | null>(null)
-  const databases = useDatabases(projectId, nodeId)
+  const targets = useTargets(projectId, nodeId, table, siblings)
   const [confirm, setConfirm] = useState<Pending | null>(null)
   const [busy, setBusy] = useState(false)
   const [drafts, setDrafts] = useState<readonly Draft[]>([])
@@ -174,7 +196,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
       const value = row.cells[column.id] ?? null
       if (!editable || !writable(column)) {
         if (value === null || column.type === 'bool') return
-        if (editable ? column.database !== null && isBlank(value, column) : isBlank(value, column)) return
+        if (editable ? column.to !== null && isBlank(value, column) : isBlank(value, column)) return
         setBeside({ at, column, value })
         return void popovers.editor.open({ anchor: element })
       }
@@ -485,7 +507,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
   const jump = useWorkspace((s) => s.jump)
   const ready = state.phase === 'ready'
   useEffect(() => {
-    if (!ready || !jump || jump.nodeId !== nodeId) return
+    if (!ready || !jump || jump.nodeId !== nodeId || (jump.tableId && jump.tableId !== table.id)) return
     workspace.clearJump()
     const [first] = session.snapshot().columns
     if (!jump.blockId.startsWith('row_')) return grid.current?.focus({ row: HEAD, col: jump.blockId })
@@ -493,7 +515,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
     setFlashing(jump.blockId)
     if (view !== 'table') return setOpened({ rowId: jump.blockId, field: null })
     requestAnimationFrame(() => grid.current?.focus({ row: jump.blockId, col: first.id }))
-  }, [jump, nodeId, ready, session, view])
+  }, [jump, nodeId, table.id, ready, session, view])
   useEffect(() => {
     if (!flashing) return
     const timer = setTimeout(() => setFlashing(null), FLASH_MS)
@@ -509,7 +531,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
           column,
           picked.map((p) => p.file),
         )
-      else receiveFiles(projectId, { kind: 'rows', nodeId }, picked)
+      else receiveFiles(projectId, { kind: 'rows', nodeId, tableId: table.id }, picked)
     })
   })
 
@@ -554,14 +576,6 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
     for (let n = 2; names.has(name); n++) name = `${t.types.date} ${n}`
     return session.change([{ op: 'add', name, type: 'date' }])
   }
-  const addDatabase = async () => {
-    const here = nodeById(nodeId)
-    if (!here) return
-    const created = await workspace.createNode(projectId, here.parentId, 'database')
-    if (!created) return
-    navigate({ name: 'node', projectId, nodeId: created })
-    workspace.startRename(created, 'title')
-  }
   return (
     <InProject value={projectId}>
       <section ref={section} className="db" aria-label={t.label} {...fileDrop.props}>
@@ -575,18 +589,16 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
           </div>
         ) : null}
         <Toolbar
-          tabs={
-            <ViewTabs
+          views={
+            <ViewMenu
               views={state.views}
               current={state.viewId}
               columns={columns}
               config={config}
               editable={editable}
-              panelId={panelId}
               onSelect={(viewId) => session.selectView(viewId)}
               onChange={(change) => void changeView(change)}
               onView={(patch) => session.setView(patch)}
-              onNewDatabase={() => void addDatabase()}
             />
           }
           fields={view === 'table' || view === 'gallery'}
@@ -761,7 +773,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
           <PopoverContent className="popover db-popover" align="end" sideOffset={4} initialFocus="input">
             <PopoverTitle className="popover-title">{t.newColumn.title}</PopoverTitle>
             <NewColumnForm
-              databases={databases}
+              targets={targets}
               taken={(name) => columns.some((c) => c.name === name)}
               onSubmit={(column) => {
                 popovers.newColumn.close()
@@ -798,12 +810,12 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
         />
         <RelateDialog
           column={columns.find((c) => c.id === relating) ?? null}
-          databases={databases}
+          targets={targets}
           onClose={() => setRelating(null)}
-          onRelate={(column, database) => {
+          onRelate={(column, target) => {
             setRelating(null)
-            if (database !== column.target)
-              void changeColumn(column, { op: 'retype', column: column.id, type: 'relation', database })
+            if (target !== column.target)
+              void changeColumn(column, { op: 'retype', column: column.id, type: 'relation', table: target })
           }}
         />
         <RowDialog
@@ -827,14 +839,33 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
   )
 }
 
-/** The project's databases, for a relation to point at: this one last, since pointing at itself is the rarer wish. */
-function useDatabases(projectId: ProjectId, nodeId: NodeId): readonly DatabaseChoice[] {
-  const tree = useWorkspace((s) => s.trees[projectId])
+/**
+ * The tables a relation can point at: the others of this database, this one, since pointing at itself is
+ * the rarer wish, and then those of the project's other databases.
+ */
+function useTargets(
+  projectId: ProjectId,
+  nodeId: NodeId,
+  table: TableInfo,
+  siblings: readonly TableInfo[],
+): readonly TableChoice[] {
+  const [all, setAll] = useState<readonly (TableInfo & { readonly nodeId: string })[]>([])
+  const revision = useWorkspace((s) => s.revision)
+  useEffect(() => {
+    void revision
+    api.call('database.table_names', { projectId }).then(
+      (r) => setAll(r.tables),
+      // Those of this database are still there to choose from.
+      () => {},
+    )
+  }, [projectId, revision])
   return useMemo(() => {
-    const all = tree?.status === 'ready' ? tree.nodes.filter((n) => n.kind === 'database') : []
-    return [...all.filter((n) => n.id !== nodeId), ...all.filter((n) => n.id === nodeId)]
-  }, [tree, nodeId])
+    const choice = (of: string) => (t: TableInfo) => ({ id: t.id, name: t.name, nodeId: of, database: titleOf(of) })
+    const own = [...siblings.filter((t) => t.id !== table.id), table].map(choice(nodeId))
+    return [...own, ...all.filter((t) => t.nodeId !== nodeId).map((t) => choice(t.nodeId)(t))]
+  }, [all, nodeId, table, siblings])
 }
+const titleOf = (nodeId: string) => nodeById(nodeId)?.title ?? ''
 
 function CellFiles({
   projectId,
@@ -919,7 +950,127 @@ function useFileDropOnDatabase(editable: boolean, onDrop: (data: DataTransfer, a
   }
 }
 
-/** The database table. Loaded on its own, only when a database is opened. */
+/** The tables of a database, and the one on screen: the one in the address, or the one last looked at here. */
+function Database({
+  projectId,
+  nodeId,
+  asked,
+  editable,
+}: {
+  projectId: ProjectId
+  nodeId: NodeId
+  asked: string | undefined
+  editable: boolean
+}) {
+  const tables = useTables(projectId, nodeId)
+  const panelId = useId()
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const list = tables.status === 'ready' ? tables.list : []
+  const find = (id: string | null | undefined) => list.find((x) => x.id === id)
+  const current = find(asked) ?? find(recallTable(nodeId)) ?? list[0]
+  const currentId = current?.id
+  const show = useCallback(
+    (tableId?: string) => navigate({ name: 'node', projectId, nodeId, tableId }, { replace: true }),
+    [projectId, nodeId],
+  )
+  /** The table asked for that was looked for once more. One just made elsewhere is not in the list yet. */
+  const [sought, setSought] = useState<string>()
+  const seeking = tables.status === 'ready' && asked !== undefined && !find(asked) && sought !== asked
+  useEffect(() => {
+    if (seeking) void readTables(projectId, nodeId).then(() => setSought(asked))
+  }, [seeking, asked, projectId, nodeId])
+  // The address says which one it is, for a link to it and for reloading; with only one there is nothing to say.
+  const addressed = list.length > 1 ? currentId : undefined
+  useEffect(() => {
+    if (!currentId) return
+    rememberTable(nodeId, currentId)
+    if (!seeking && addressed !== asked) show(addressed)
+  }, [nodeId, currentId, addressed, asked, seeking, show])
+
+  /** The table that was on screen, to tell when someone else takes it away. */
+  const seen = useRef<TableInfo | null>(null)
+  useEffect(() => {
+    const was = seen.current
+    if (was && tables.status === 'ready' && !tables.list.some((x) => x.id === was.id)) {
+      notify(t.tables.goneHere(was.name), { type: 'warning' })
+    }
+    seen.current = current ?? null
+  }, [tables, current])
+
+  const change = async (op: TableOp) => {
+    const target = op.op === 'add' ? undefined : find(op.table)
+    // What was typed in it goes with it, and comes back with it.
+    if (target && op.op !== 'rename') await sessionFor(projectId, nodeId, target).save()
+    const at = list.findIndex((x) => x.id === target?.id)
+    const beside = list[at + 1] ?? list[at - 1]
+    const leaving = op.op === 'delete' && target?.id === currentId
+    if (leaving && beside) show(beside.id)
+    const done = await changeTables(projectId, nodeId, op)
+    if (!done) {
+      if (leaving && target) show(target.id)
+      return
+    }
+    if (op.op === 'add' || op.op === 'duplicate') {
+      show(done.tableId)
+      setRenaming(done.tableId)
+    } else if (op.op === 'delete' && target) {
+      const { changeId } = done
+      notify(t.tables.deleted(target.name), {
+        duration: 8000,
+        ...(changeId ? { action: { label: t.row.undo, onAction: () => void restore(target, changeId) } } : {}),
+      })
+    }
+  }
+  const restore = async (table: TableInfo, changeId: string) => {
+    const from = seen.current?.id
+    const done = await workspace.undo(projectId, { changeId })
+    if (!done.ok) return reportFailure(done.error)
+    await readTables(projectId, nodeId)
+    // Whoever went to another table meanwhile stays there.
+    if (seen.current?.id === from) show(table.id)
+    notify(t.tables.restored(table.name), { type: 'success' })
+  }
+
+  if (tables.status !== 'ready' || !current) {
+    return (
+      <p className="page-fill-loading muted">
+        {tables.status === 'missing' ? t.gone : tables.status === 'failed' ? t.loadFailed : t.loading}{' '}
+        {tables.status === 'failed' ? (
+          <button type="button" className="button small" onClick={() => void readTables(projectId, nodeId)}>
+            {t.retry}
+          </button>
+        ) : null}
+      </p>
+    )
+  }
+  return (
+    <div className="db-book">
+      {editable || list.length > 1 ? (
+        <TableTabs
+          tables={list}
+          current={current.id}
+          editable={editable}
+          panelId={panelId}
+          renaming={renaming}
+          onRename={setRenaming}
+          onSelect={show}
+          onChange={(op) => void change(op)}
+        />
+      ) : null}
+      <OpenTable
+        key={current.id}
+        projectId={projectId}
+        nodeId={nodeId}
+        table={current}
+        siblings={list}
+        panelId={panelId}
+        editable={editable}
+      />
+    </div>
+  )
+}
+
+/** A database. Loaded on its own, only when one is opened. */
 export default function View() {
   const route = useRoute()
   const project = useWorkspace((s) =>
@@ -927,6 +1078,12 @@ export default function View() {
   )
   if (route.name !== 'node' || !project) return null
   return (
-    <Database key={route.nodeId} projectId={route.projectId} nodeId={route.nodeId} editable={!isReadOnly(project)} />
+    <Database
+      key={route.nodeId}
+      projectId={route.projectId}
+      nodeId={route.nodeId}
+      asked={route.tableId}
+      editable={!isReadOnly(project)}
+    />
   )
 }

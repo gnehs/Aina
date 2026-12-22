@@ -48,7 +48,7 @@ const t = text.database
 
 type MenuController = NonNullable<Parameters<typeof Menu>[0]['controller']>
 
-function Item({
+export function Item({
   value,
   icon: Icon,
   children,
@@ -115,7 +115,7 @@ export function ColumnMenu({
           return (
             <>
               {column.inverseOf ? (
-                <p className="menu-label db-menu-note">{t.links.from(column.database ?? '')}</p>
+                <p className="menu-label db-menu-note">{t.links.from(column.to?.label ?? '')}</p>
               ) : null}
               {own ? (
                 <>

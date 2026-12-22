@@ -11,7 +11,7 @@ export function Stranded() {
   return (
     <div className="stranded-list" role="alert">
       {works.map((w) => (
-        <section key={w.nodeId} className="stranded" aria-label={t.title(w.title)}>
+        <section key={w.id} className="stranded" aria-label={t.title(w.title)}>
           <h2 className="stranded-title">{t.title(w.title)}</h2>
           <p className="stranded-why">{t.why[w.why]}</p>
           <CopyField label={t.label} value={w.text} copyLabel={t.copy} multiline />
