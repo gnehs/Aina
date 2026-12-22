@@ -162,6 +162,9 @@ export class SheetEditor {
     })
     univerAPI.addEvent(univerAPI.Event.BeforeCommandExecute, (e) => {
       if (this.quiet || this.disposed) return
+      // Univer lets everyone edit a while after a workbook opens, whatever show() said about it.
+      const book = opts.readOnly ? univerAPI.getActiveWorkbook() : null
+      if (book?.getWorkbookPermission().canEdit()) book.setEditable(false)
       const why = unsupported.test(e.id)
         ? text.sheet.unsupported
         : this.sync.status === 'offline' && reordering.test(e.id)
