@@ -1,7 +1,7 @@
 /**
  * What passes from the server to the exporting child: a spool file of JSON lines, a head and then the
- * content in chunks, so neither side ever holds one huge string. The child writes the finished file
- * next to it and answers only with what did not fit.
+ * content in chunks, so neither side ever holds one huge string. The child hands the finished file back
+ * piece by piece (isolate/files.ts) and answers only with what did not fit.
  */
 import type { Lost } from '../imports/shape'
 import type { Column } from '../kinds/database/model'
@@ -53,15 +53,16 @@ export type Item = SheetCell | Readonly<Record<string, unknown>> | { readonly bl
 
 export type ExportJob = {
   readonly spool: string
-  readonly out: string
   readonly format: ExportFormat
   /** Where Aina is opened, to complete links that only work inside it. */
   readonly siteUrl: string
 }
 export type ExportResult = { readonly extension: string; readonly mime: string; readonly lost: readonly Lost[] }
 
-export async function readSpool(path: string): Promise<{ head: Head; items: Item[] }> {
-  const lines = (await Bun.file(path).text()).split('\n')
+export type Spooled = { readonly head: Head; readonly items: Item[] }
+
+export function readSpool(bytes: Buffer): Spooled {
+  const lines = bytes.toString('utf8').split('\n')
   const head = JSON.parse(lines[0] ?? 'null') as Head
   const items: Item[] = []
   for (let i = 1; i < lines.length; i++) {

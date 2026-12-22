@@ -1,9 +1,11 @@
 /** The child process that opens files other people made (read.ts). Nothing here can reach a database. */
 
 import { text } from '../core/text'
+import { readGiven } from '../isolate/files'
 import { serve } from '../isolate/serve'
 import type { Column } from '../kinds/database/model'
 import { limits } from '../kinds/database/model'
+import './exceljs-later'
 import { partsLost, toGrid, toTabs } from './book'
 import { readDocText, readDocx } from './document'
 import { type MappedRow, type Mapping, mapRows } from './mapping'
@@ -35,7 +37,7 @@ async function answer<T>(work: (lost: ReturnType<typeof losses>) => T | Promise<
   }
 }
 
-const bytesOf = (source: Source) => Bun.file(source.path).bytes()
+const bytesOf = (source: Source) => readGiven(source.path)
 
 type Opened = Pick<TableHead, 'encoding' | 'tabs' | 'tab'> & { readonly grid: Grid }
 
@@ -50,10 +52,10 @@ type Book = {
 
 async function bookOf(source: Source, lost: Losses): Promise<Book> {
   if (source.format === 'csv') {
-    const { text: s, encoding } = readText(await bytesOf(source), source.encoding)
+    const { text: s, encoding } = readText(bytesOf(source), source.encoding)
     return { tabs: [], usual: [''], open: () => ({ encoding, tabs: [], tab: '', grid: readRows(s) }) }
   }
-  const book = await openBook(await bytesOf(source))
+  const book = await openBook(bytesOf(source))
   // A hidden tab is often a list the others use.
   const seen = book.sheets.filter((s) => s.ws.state === 'visible' && s.ws.actualRowCount > 0)
   const first = seen[0] ?? book.sheets.find((s) => s.ws.state === 'visible') ?? book.sheets[0]
@@ -149,13 +151,13 @@ const jobs = {
 
   book: (source: Source): Promise<Answer<BookTab[]>> =>
     answer(async (lost) => {
-      if (source.format === 'csv') return [textTab(readRows(readText(await bytesOf(source), source.encoding).text))]
-      return toTabs(await openBook(await bytesOf(source)), lost)
+      if (source.format === 'csv') return [textTab(readRows(readText(bytesOf(source), source.encoding).text))]
+      return toTabs(await openBook(bytesOf(source)), lost)
     }),
 
   document: (source: Source): Promise<Answer<DocSource>> =>
     answer(async (lost) => {
-      const bytes = await bytesOf(source)
+      const bytes = bytesOf(source)
       switch (source.format) {
         case 'docx':
           return readDocx(bytes, lost)
@@ -170,4 +172,4 @@ const jobs = {
 }
 export type ImportJobs = typeof jobs
 
-serve(jobs)
+await serve(jobs)

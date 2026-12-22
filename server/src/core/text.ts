@@ -254,6 +254,26 @@ export const text = {
     externalIdFixed: 'externalId 建立後不能改',
     method: '不支援這個方法',
   },
+  isolate: {
+    /** Said by everything that opens or computes other people's content. */
+    off: '這台伺服器關不住處理檔案、公式和程式的子程序，所以這個功能停用。請管理員看 Aina 的啟動紀錄，裡面有原因和修法',
+    log: (
+      why: 'no_seccomp' | 'seccomp_refused' | 'sandbox_refused' | 'unsupported' | 'no_list' | 'leak' | 'crashed',
+      detail: string,
+    ) =>
+      why === 'crashed'
+        ? `檢查子程序有沒有關住時，子程序沒有回應（${detail}）。下次用到時會再檢查一次，在那之前不處理任何內容。`
+        : `已停用匯入、匯出、APP 建置、SQL、公式計算和文件的 Markdown，其他功能照常。原因：${
+            {
+              no_seccomp: '主機的核心沒有 seccomp。請換成有編入 CONFIG_SECCOMP_FILTER 的核心，或把 Aina 裝在虛擬機器裡',
+              seccomp_refused: `容器不准子程序加上自己的 seccomp 限制（錯誤碼 ${detail}）。請拿掉 compose.yaml 裡自訂的 seccomp 設定，用 Docker 內建的`,
+              sandbox_refused: `macOS 不讓子程序進入沙盒（${detail}）。如果 Aina 本身已經在沙盒裡執行，請改在外面執行`,
+              unsupported: `不支援這種系統（${detail}）。請用 README 的映像`,
+              no_list: `子程序的執行緒太多，做不出限制的清單（${detail}）。請回報給 Aina 的開發者`,
+              leak: `子程序關上之後還是做得到這些事：${detail}。請回報給 Aina 的開發者`,
+            }[why]
+          }。詳細說明在 README「子程序的隔離」。`,
+  },
   cli: {
     undeclaredProxy: (address: string) =>
       `收到經過反向代理的請求（連線來自 ${address}），但沒有設定 AINA_TRUSTED_PROXIES。在設定之前，登入的位址限制不會使用這個位址，登入裝置清單也不顯示位址。`,

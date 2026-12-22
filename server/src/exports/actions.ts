@@ -57,13 +57,14 @@ async function build({ view, handle, services, session }: Source, wanted: Wanted
   const lost = losses()
   const collected = await collect({ view, handle, files: services.files, owner, lost }, wanted)
   await spool(at.input, collected)
-  const r = await child.run('run', owner, {
-    spool: at.input,
-    out: at.output,
-    format: wanted.format,
-    siteUrl: services.exports.siteUrl,
-  })
-  if (!r.ok) return fail.notAllowed(r.why === 'busy' ? t.issues.busy : t.issues.tooLarge)
+  const { head } = collected
+  const pictures = head.kind === 'doc' ? Object.values(head.images).map((i) => i.path) : []
+  const job = { spool: at.input, format: wanted.format, siteUrl: services.exports.siteUrl }
+  const r = await child.run('run', owner, job, { read: [at.input, ...pictures], write: at.output })
+  if (!r.ok) {
+    if (r.why === 'unconfined') return fail.notAllowed(text.isolate.off)
+    return fail.notAllowed(r.why === 'busy' ? t.issues.busy : t.issues.tooLarge)
+  }
   for (const l of r.value.lost) lost.add(l.what, undefined, l.count)
   const where = new Map(r.value.lost.map((l) => [l.what, l.where]))
   return {

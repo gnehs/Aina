@@ -1,7 +1,11 @@
 /** The child process that builds the files (ExcelJS, docx), so a large one never holds up the server. */
+import type { Writable } from 'node:stream'
+import { finished } from 'node:stream/promises'
+import { outputFile, readGiven } from '../isolate/files'
 import { serve } from '../isolate/serve'
+import '../imports/exceljs-later'
 import { writeDocx, writeMarkdown } from './doc'
-import { type ExportJob, type ExportResult, type Item, readSpool, type SheetCell } from './shape'
+import { type ExportJob, type ExportResult, type Item, readSpool, type SheetCell, type Spooled } from './shape'
 import { writeSheetCsv, writeWorkbook } from './sheet'
 import { writeTableCsv, writeTableXlsx } from './table'
 
@@ -11,13 +15,9 @@ const mime = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 } as const
 
-async function run({ spool, out, format, siteUrl }: ExportJob): Promise<ExportResult> {
-  const { head, items } = await readSpool(spool)
-  const made = (extension: keyof typeof mime, lost: ExportResult['lost']) => ({
-    extension,
-    mime: mime[extension],
-    lost,
-  })
+const made = (extension: keyof typeof mime, lost: ExportResult['lost']) => ({ extension, mime: mime[extension], lost })
+
+async function write(out: Writable, { head, items }: Spooled, { format, siteUrl }: ExportJob): Promise<ExportResult> {
   switch (head.kind) {
     case 'sheet': {
       const cells = items as SheetCell[]
@@ -40,7 +40,16 @@ async function run({ spool, out, format, siteUrl }: ExportJob): Promise<ExportRe
   }
 }
 
+async function run(job: ExportJob): Promise<ExportResult> {
+  const out = outputFile()
+  const result = await write(out, readSpool(readGiven(job.spool)), job)
+  // ExcelJS ends it itself when it writes as it goes.
+  if (!out.writableEnded) out.end()
+  await finished(out)
+  return result
+}
+
 const jobs = { run }
 export type ExportJobs = typeof jobs
 
-serve(jobs)
+await serve(jobs)

@@ -26,6 +26,7 @@ const RENDER_HERE = 50_000
 
 function refuse(why: FailureReason, path: string): never {
   if (why === 'busy') return fail.notAllowed(text.doc.issues.busy)
+  if (why === 'unconfined') return fail.notAllowed(text.isolate.off)
   return fail.invalid([{ path, message: text.doc.issues.markdownTooComplex }])
 }
 
@@ -65,7 +66,10 @@ export async function adopted(
   const message = input.format === 'markdown' ? tooMuch(input.body) : null
   if (message) return fail.notAllowed(message)
   const r = await importer.run('adopt', owner, input)
-  if (!r.ok) return fail.notAllowed(r.why === 'busy' ? text.doc.issues.busy : text.imports.unreadable.docTooComplex)
+  if (!r.ok) {
+    if (r.why === 'unconfined') return fail.notAllowed(text.isolate.off)
+    return fail.notAllowed(r.why === 'busy' ? text.doc.issues.busy : text.imports.unreadable.docTooComplex)
+  }
   if (r.value.blocks.length > MAX_BLOCKS) return fail.notAllowed(text.doc.issues.markdownTooManyBlocks(MAX_BLOCKS))
   return r.value
 }

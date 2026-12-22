@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { serveStatic } from '@hono/bun'
 import { bodyLimit, isUpload } from './adapters/body'
@@ -6,6 +7,7 @@ import { webApp } from './adapters/static'
 import { configFromEnv, openAina, publicUrl, ssoFromEnv } from './app'
 import { loginPolicy } from './auth/logins'
 import { text } from './core/text'
+import { isolates } from './isolate/pool'
 
 /** The one process: API, MCP and the built web app (web/dist) on one port. */
 const config = configFromEnv()
@@ -52,6 +54,11 @@ console.log(`aina listening on http://localhost:${port} (data: ${config.dataDir}
 if (!config.origins) console.log(text.cli.localOnly(port))
 if (sso && !/^https:|^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(sso.issuer))
   console.warn(text.cli.insecureOidcIssuer(sso.issuer))
+
+// Whether children that open other people's files can reach ours: the databases and keys next to them. When
+// they can, the features that need them stay off and the log says why. Everything else works.
+const own = readdirSync(config.dataDir, { withFileTypes: true }).filter((f) => f.isFile())
+void isolates.check(own.map((f) => join(config.dataDir, f.name)))
 
 const setup = aina.setupLink(publicUrl(config, port))
 if (setup) console.log(`${text.cli.setupLink(loginPolicy.linkMs / 60_000)}\n${setup}`)

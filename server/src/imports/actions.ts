@@ -31,7 +31,7 @@ import { putSheet, type TabModel } from '../kinds/sheet/snapshot'
 import { addNode } from '../tree/actions'
 import type { Mapping } from './mapping'
 import { mergePlan } from './merge'
-import { answered, child, choices, type Opened, openFile, together } from './read'
+import { answered, child, choices, given, type Opened, openFile, together } from './read'
 import {
   encodings,
   type Source as FileSource,
@@ -99,7 +99,7 @@ async function readTables(
   wanted: readonly WantedTable[] | undefined,
   title: string,
 ): Promise<{ readonly tables: readonly NewTable[]; readonly lost: readonly Lost[] }> {
-  const { value, lost } = answered(await child.run('tables', owner, { source, wanted: wanted ?? null }))
+  const { value, lost } = answered(await child.run('tables', owner, { source, wanted: wanted ?? null }, given(source)))
   const taken: { name: string }[] = []
   let chars = 0
   const tables = value.map((read, n): NewTable => {
@@ -143,7 +143,7 @@ const unfitText = {
 } as const
 
 async function readSheet(source: Opened['source'], owner: UserId) {
-  const book = answered(await child.run('book', owner, source))
+  const book = answered(await child.run('book', owner, source, given(source)))
   const tabs = modelsOf(book.value)
   const { fresh, lost } = await calculated(tabs, owner)
   return { tabs, fresh, lost: together(book.lost, lost) }
@@ -151,7 +151,7 @@ async function readSheet(source: Opened['source'], owner: UserId) {
 
 /** `address` gives each picture the address its block shows it at. */
 async function readDoc(source: Opened['source'], owner: UserId, address: (index: number) => string) {
-  const doc = answered(await child.run('document', owner, source))
+  const doc = answered(await child.run('document', owner, source, given(source)))
   const { body, pictures, encoding } = doc.value
   const images = Object.fromEntries(pictures.map((_, i) => [`aina-picture:${i}`, address(i)]))
   const format = source.format === 'markdown' || source.format === 'text' ? source.format : 'html'
@@ -233,7 +233,9 @@ export const previewImport = defineAction({
         return done({ as: 'sheet', tabs: tabs.map(sampleOf) }, lost)
       }
       case 'database': {
-        const r = answered(await child.run('peek', owner, { source: opened.source, options: input.table ?? {} }))
+        const r = answered(
+          await child.run('peek', owner, { source: opened.source, options: input.table ?? {} }, given(opened.source)),
+        )
         return done({ as: 'database', ...r.value }, r.lost)
       }
       case 'doc': {
@@ -433,7 +435,9 @@ async function readInto(view: ReadView, input: IntoInput, ctx: Parameters<typeof
       column: columnOrFail(view, input.nodeId, columns, m.column, `mapping.${i}.column`).id,
     })) ?? null
   const options = input.table ?? {}
-  const { value, lost } = answered(await child.run('rows', owner, { source: opened.source, options, columns, mapping }))
+  const { value, lost } = answered(
+    await child.run('rows', owner, { source: opened.source, options, columns, mapping }, given(opened.source)),
+  )
   const match = input.match === null ? null : columnOrFail(view, input.nodeId, columns, input.match, 'match')
   if (match?.type === 'bool') fail.invalid([{ path: 'match', message: t.issues.matchBool }])
   if (match && value.mapping.length > 0 && !value.mapping.some((m) => m.column === match.id)) {

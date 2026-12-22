@@ -64,4 +64,4 @@ function select({ tables, ambiguous, sql, limit, chars }: Selection): Selected {
 }
 
 export const jobs = { select }
-serve(jobs)
+await serve(jobs)

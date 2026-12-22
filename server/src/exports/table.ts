@@ -1,4 +1,5 @@
 /** Tables as a workbook with real dates, numbers and booleans, or one as CSV. */
+import type { Writable } from 'node:stream'
 import ExcelJS from 'exceljs'
 import { text } from '../core/text'
 import { type Losses, losses } from '../imports/shape'
@@ -22,10 +23,10 @@ function dateOf(value: string): Date | null {
 }
 
 /** One worksheet to a table. */
-export async function writeTableXlsx(out: string, tables: readonly TableHead[], rows: readonly Cells[]) {
+export async function writeTableXlsx(out: Writable, tables: readonly TableHead[], rows: readonly Cells[]) {
   const lost = losses()
   // Streamed: 50,000 rows of 100 columns would not fit in memory as a whole workbook.
-  const book = new ExcelJS.stream.xlsx.WorkbookWriter({ filename: out, useStyles: true })
+  const book = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: out, useStyles: true })
   const tabs = tabNames(tables.map((t) => t.name))
   let from = 0
   for (const [i, head] of tables.entries()) {
@@ -117,13 +118,12 @@ function writeSheet(
   }
 }
 
-export async function writeTableCsv(out: string, columns: readonly Column[], rows: readonly Cells[]) {
+export async function writeTableCsv(out: Writable, columns: readonly Column[], rows: readonly Cells[]) {
   const lost = losses()
-  const file = Bun.file(out).writer()
-  file.write(BOM)
-  file.write(csvLine(columns.map((c) => c.name)))
-  for (const [i, cells] of rows.entries()) {
-    file.write(
+  out.write(BOM)
+  out.write(csvLine(columns.map((c) => c.name)))
+  for (const cells of rows) {
+    out.write(
       csvLine(
         columns.map((column) => {
           const value = cells[column.id]
@@ -134,8 +134,6 @@ export async function writeTableCsv(out: string, columns: readonly Column[], row
         }),
       ),
     )
-    if (i % 1000 === 0) await file.flush()
   }
-  await file.end()
   return lost.list()
 }

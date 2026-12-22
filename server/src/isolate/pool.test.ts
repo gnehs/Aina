@@ -14,7 +14,7 @@ function isolated(limits: Parameters<typeof createIsolates>[0] = {}, options: { 
   pools.push(pool)
   return {
     pool,
-    box: pool.isolate<typeof jobs>({ entry, timeoutMs: 400, maxMemoryMb: 300, maxChars: 1000, ...options }),
+    box: pool.isolate<typeof jobs>({ entry, timeoutMs: 400, maxMemoryMb: 300, maxBytes: 1000, ...options }),
   }
 }
 
@@ -79,11 +79,16 @@ describe('an isolate', () => {
 
 describe('sharing the slots', () => {
   test('no more than `slots` run at once', async () => {
-    const { box, pool } = isolated({ slots: 2 }, { timeoutMs: 5000 })
-    const all = ['a', 'b', 'c', 'd'].map((who) => box.run('spin', who, 100))
-    await Bun.sleep(50)
-    expect(pool.processes().length).toBe(2)
-    expect((await Promise.all(all)).every((r) => r.ok)).toBe(true)
+    const { box, pool } = isolated({ slots: 2, idle: 0 }, { timeoutMs: 5000 })
+    await pool.check()
+    let most = 0
+    const watch = setInterval(() => {
+      most = Math.max(most, pool.processes().length)
+    }, 5)
+    const all = await Promise.all(['a', 'b', 'c', 'd'].map((who) => box.run('spin', who, 100)))
+    clearInterval(watch)
+    expect(all.every((r) => r.ok)).toBe(true)
+    expect(most).toBe(2)
   })
 
   test("one owner's slow jobs leave a slot for everyone else", async () => {

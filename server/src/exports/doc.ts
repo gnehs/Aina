@@ -1,4 +1,5 @@
 /** A document as Word, or as Markdown with its pictures in a folder beside it. */
+import type { Writable } from 'node:stream'
 import {
   AlignmentType,
   BorderStyle,
@@ -20,6 +21,7 @@ import JSZip from 'jszip'
 import { createNamer } from '../core/filename'
 import { text } from '../core/text'
 import { type Losses, losses } from '../imports/shape'
+import { readGiven } from '../isolate/files'
 import { type DocBlock, type ListItem, parseFileUrl } from '../kinds/doc/blocks'
 import { documentMarkdown } from '../kinds/doc/markdown'
 import { pictureOf } from './image'
@@ -109,7 +111,7 @@ function numberings() {
 
 type Out = (Paragraph | Table)[]
 
-export async function writeDocx(out: string, title: string, doc: Doc, siteUrl: string) {
+export async function writeDocx(out: Writable, title: string, doc: Doc, siteUrl: string) {
   const lost = losses()
   const numbered = numberings()
   let instance = 0
@@ -129,7 +131,7 @@ export async function writeDocx(out: string, title: string, doc: Doc, siteUrl: s
       lost.add(parseFileUrl(url) ? t.missingImage : t.webImage, label || url)
       return asText(parseFileUrl(url) ? null : url)
     }
-    const data = await Bun.file(source.path).bytes()
+    const data = readGiven(source.path)
     const found = pictureOf(data)
     if (!found?.width || !found.height) {
       lost.add(t.imageType, source.name)
@@ -288,7 +290,7 @@ export async function writeDocx(out: string, title: string, doc: Doc, siteUrl: s
     },
     sections: [{ children: top.length ? top : [new Paragraph({})] }],
   })
-  await Bun.write(out, await Packer.toBuffer(file))
+  out.write(await Packer.toBuffer(file))
   return lost.list()
 }
 
@@ -300,7 +302,7 @@ const destination = (path: string) =>
     .join('/')
 
 /** `name` is the Markdown file's name without its extension, used inside a zip. */
-export async function writeMarkdown(out: string, name: string, doc: Doc, siteUrl: string) {
+export async function writeMarkdown(out: Writable, name: string, doc: Doc, siteUrl: string) {
   const lost = losses()
   const namer = createNamer([])
   const pictures: { path: string; source: ImageSource }[] = []
@@ -336,12 +338,12 @@ export async function writeMarkdown(out: string, name: string, doc: Doc, siteUrl
     },
   )
   if (pictures.length === 0) {
-    await Bun.write(out, markdown)
+    out.write(markdown)
     return { extension: 'md', mime: 'text/markdown; charset=utf-8', lost: lost.list() }
   }
   const zip = new JSZip()
   zip.file(`${name}.md`, markdown)
-  for (const p of pictures) zip.file(p.path, await Bun.file(p.source.path).bytes(), { compression: 'STORE' })
-  await Bun.write(out, await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }))
+  for (const p of pictures) zip.file(p.path, readGiven(p.source.path), { compression: 'STORE' })
+  out.write(await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }))
   return { extension: 'zip', mime: 'application/zip', lost: lost.list() }
 }

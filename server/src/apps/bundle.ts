@@ -1,8 +1,10 @@
-import { readFileSync, realpathSync } from 'node:fs'
-import { dirname, join, posix } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { dirname, posix } from 'node:path'
 import * as esbuild from 'esbuild-wasm/esm/browser'
 import type { BuildIssue } from '../core/apps'
 import { text } from '../core/text'
+import { readGiven, resolveGiven } from '../isolate/files'
+import { approved, esbuildWasm, pageStart } from './platform'
 
 /**
  * Turns an app's source into static files, inside the child process (build-child.ts).
@@ -11,6 +13,8 @@ import { text } from '../core/text'
  * file system, so it cannot read the disk whatever the source says: every path it wants comes to the
  * plugin below, which answers from the files the caller read out of git, or from the short list of
  * packages the platform brings. No config file, tsconfig, macro or install script has any meaning here.
+ * The child itself can open nothing either (isolate/confine.ts): the server reads the platform's files for
+ * it, and only those (platform.ts).
  */
 export type SourceFile = { readonly path: string; readonly encoding: 'utf8' | 'base64'; readonly content: string }
 export type BundleInput = {
@@ -24,14 +28,6 @@ export type BundleResult =
   | { readonly ok: false; readonly issues: readonly BuildIssue[] }
 
 const t = text.apps.build
-const src = import.meta.dir
-const packages = join(src, '..', '..', 'node_modules')
-/** The SDK, with the React every app gets among its packages (sdk/package.json). */
-const sdkRoot = join(src, '..', '..', '..', 'sdk')
-const sdk = join(sdkRoot, 'src')
-const brought = join(sdkRoot, 'node_modules')
-const uiRoot = join(src, '..', '..', '..', 'ui')
-
 /**
  * How these files expect to be served. Goes up when a build from before could not run any more; those
  * are then built again from their own commit the first time they are opened (service.ts).
@@ -42,25 +38,13 @@ export const buildFormat = 2
 /** What the browser loads first: error reports, so an app that fails on its first line is still heard of. */
 const first = { path: 'start', namespace: 'aina' }
 
-/** Everything an app may import besides its own files. The versions are the platform's, the same for every app. */
-const approved: Readonly<Record<string, string>> = {
-  react: join(brought, 'react/index.js'),
-  'react/jsx-runtime': join(brought, 'react/jsx-runtime.js'),
-  'react/jsx-dev-runtime': join(brought, 'react/jsx-dev-runtime.js'),
-  'react-dom': join(brought, 'react-dom/index.js'),
-  'react-dom/client': join(brought, 'react-dom/client.js'),
-  '@aina/sdk': join(sdk, 'index.ts'),
-  '@aina/sdk/style.css': join(sdk, 'style.css'),
-  '@aina/ui': join(uiRoot, 'src/index.ts'),
-  'lucide-react': join(uiRoot, 'node_modules/lucide-react/dist/esm/lucide-react.mjs'),
-}
 /** Files that do something by being loaded. The rest of these packages leaves the bundle when nothing uses it. */
 const keepsUnused = (path: string) =>
   path.endsWith('.css') || !/\/(ui\/src|@ui-sdk\/(core|react)|lucide-react)\//.test(path)
 
 /** Packages whose entry is only a list of what each of their files has. */
 const listed: ReadonlyMap<string, string> = new Map(
-  ['@aina/ui', 'lucide-react'].map((name) => [realpathSync(approved[name] ?? name), name]),
+  ['@aina/ui', 'lucide-react'].map((name) => [approved[name] ?? name, name]),
 )
 const nameOf = (exported: string) => exported.trim().split(/\s+/).at(-1) ?? ''
 const exportsOf = (entry: string) =>
@@ -88,7 +72,7 @@ function noExport(message: string): string | null {
   const [, path = '', wanted = ''] = message.match(/^No matching export in "platform:(.+)" for import "(.+)"$/) ?? []
   const name = listed.get(path)
   if (!name) return null
-  const names = exportsOf(readFileSync(path, 'utf8')).flatMap((one) => one.names.map(nameOf))
+  const names = exportsOf(readGiven(path).toString('utf8')).flatMap((one) => one.names.map(nameOf))
   if (names.length < 100) return t.noExport(name, wanted, names)
   const words = wanted.match(/[A-Z][a-z]+|\d+/g) ?? [wanted]
   const alike = (n: string) => words.reduce((sum, w) => sum + (n.includes(w) ? w.length : 0), 0)
@@ -98,9 +82,8 @@ function noExport(message: string): string | null {
   return t.noExport(name, wanted, near.slice(0, 5))
 }
 
-/** What the approved packages import themselves. By real path, so there is one copy of React whoever asks for it. */
-const inner = (path: string, importer: string) =>
-  realpathSync(approved[path] ?? Bun.resolveSync(path, dirname(realpathSync(importer))))
+/** What the approved packages import themselves. */
+const inner = (path: string, importer: string) => approved[path] ?? resolveGiven(path, dirname(importer))
 
 const loaders: Readonly<Record<string, esbuild.Loader>> = {
   '.ts': 'ts',
@@ -147,12 +130,10 @@ const at = (file: string | null, message: string): BuildIssue => ({
   source: null,
 })
 
-let ready: Promise<void> | null = null
-const start = () => {
-  ready ??= WebAssembly.compile(readFileSync(join(packages, 'esbuild-wasm/esbuild.wasm'))).then((wasmModule) =>
-    esbuild.initialize({ wasmModule, worker: false }),
-  )
-  return ready
+/** Once, before the child is locked in. */
+export async function startEsbuild(): Promise<void> {
+  const wasmModule = await WebAssembly.compile(readFileSync(esbuildWasm))
+  await esbuild.initialize({ wasmModule, worker: false })
 }
 
 /** `packages/<name>/` by the name its package.json gives it. */
@@ -190,8 +171,7 @@ function sources(input: BundleInput): esbuild.Plugin {
   const bare = (path: string): esbuild.OnResolveResult => {
     const platform = approved[path]
     if (platform) {
-      const real = realpathSync(platform)
-      return { path: real, namespace: 'platform', sideEffects: keepsUnused(real) }
+      return { path: platform, namespace: 'platform', sideEffects: keepsUnused(platform) }
     }
     const name = path.startsWith('@') ? path.split('/').slice(0, 2).join('/') : (path.split('/')[0] ?? path)
     const mine = own.get(name)
@@ -218,7 +198,7 @@ function sources(input: BundleInput): esbuild.Plugin {
       b.onResolve({ filter: /.*/ }, (a) => {
         if (a.kind === 'entry-point') return first
         if (a.namespace === first.namespace) {
-          if (a.path === 'page') return { path: join(sdk, 'page.ts'), namespace: 'platform' }
+          if (a.path === 'page') return { path: pageStart, namespace: 'platform' }
           return { path: `${input.root}/src/main.tsx`, namespace: 'repo' }
         }
         if (a.namespace === placed) return { path: a.path, namespace: 'repo' }
@@ -258,7 +238,7 @@ function sources(input: BundleInput): esbuild.Plugin {
       })
       b.onLoad({ filter: /.*/, namespace: first.namespace }, () => ({ contents: "import 'page'\nimport 'main'" }))
       b.onLoad({ filter: /.*/, namespace: 'platform' }, (a) => {
-        const contents = readFileSync(a.path, 'utf8')
+        const contents = readGiven(a.path).toString('utf8')
         if (listed.has(a.path)) return { contents: trimmed(contents, input.files), loader: 'js' }
         return { contents, loader: loaders[posix.extname(a.path)] ?? 'js' }
       })
@@ -282,7 +262,6 @@ export const maxIssues = 20
 export async function bundle(input: BundleInput): Promise<BundleResult> {
   const entry = `${input.root}/src/main.tsx`
   if (!input.files.some((f) => f.path === entry)) return { ok: false, issues: [at(entry, t.noEntry)] }
-  await start()
   let built: esbuild.BuildResult<{ write: false }>
   try {
     built = await esbuild.build({

@@ -2,6 +2,7 @@
  * A sheet as an Excel workbook, or one of its tabs as CSV: the other way round from imports/book.ts,
  * so what was brought in comes out as it was.
  */
+import type { Writable } from 'node:stream'
 import ExcelJS from 'exceljs'
 import { text } from '../core/text'
 import { type Losses, losses } from '../imports/shape'
@@ -283,7 +284,7 @@ declare module 'exceljs' {
   }
 }
 
-export async function writeWorkbook(out: string, tabs: readonly SheetTab[], cells: readonly SheetCell[]) {
+export async function writeWorkbook(out: Writable, tabs: readonly SheetTab[], cells: readonly SheetCell[]) {
   const lost = losses()
   const book = new ExcelJS.Workbook()
   const named = tabNames(tabs.map((tab) => tab.name))
@@ -366,7 +367,7 @@ export async function writeWorkbook(out: string, tabs: readonly SheetTab[], cell
     }
   }
   if (tabs.every((tab) => obj(tab.settings).hidden) && sheets[0]) sheets[0].state = 'visible'
-  await book.xlsx.writeFile(out)
+  await book.xlsx.write(out)
   return lost.list()
 }
 
@@ -382,7 +383,7 @@ function shown(value: string | number | boolean | null, cell: CellJson): string 
 }
 
 /** One tab's values. */
-export async function writeSheetCsv(out: string, cells: readonly SheetCell[]) {
+export async function writeSheetCsv(out: Writable, cells: readonly SheetCell[]) {
   const lost = losses()
   const rows: CellJson[][] = []
   let formulas = 0
@@ -393,8 +394,7 @@ export async function writeSheetCsv(out: string, cells: readonly SheetCell[]) {
     if (typeof cell.f === 'string' || typeof cell.si === 'string') formulas++
   }
   const width = rows.reduce((n, r) => Math.max(n, r?.length ?? 0), 0)
-  const file = Bun.file(out).writer()
-  file.write(BOM)
+  out.write(BOM)
   for (let r = 0; r < rows.length; r++) {
     const row = rows[r]
     const line = Array.from({ length: width }, (_, c) => {
@@ -403,10 +403,8 @@ export async function writeSheetCsv(out: string, cells: readonly SheetCell[]) {
       if (cell.p !== undefined) return richOf(cell.p)?.stream ?? null
       return shown(plain(cell, a1(r, c), lost), cell)
     })
-    file.write(csvLine(line))
-    if (r % 1000 === 0) await file.flush()
+    out.write(csvLine(line))
   }
-  await file.end()
   if (formulas) lost.add(t.csvFormulas, undefined, formulas)
   return lost.list()
 }

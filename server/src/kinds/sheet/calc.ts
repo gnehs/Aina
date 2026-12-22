@@ -16,7 +16,7 @@ const engine = isolate<typeof jobs>({ entry: join(import.meta.dir, 'engine-child
 export type Calculation = { readonly status: FailureReason; readonly message: string }
 export const calculationFailed = (why: FailureReason): Calculation => ({
   status: why,
-  message: why === 'busy' ? text.sheet.calc.busy : text.sheet.calc.failed,
+  message: why === 'unconfined' ? text.isolate.off : why === 'busy' ? text.sheet.calc.busy : text.sheet.calc.failed,
 })
 
 /** Every formula of a workbook that is not stored yet, computed once and not kept. */
