@@ -169,6 +169,19 @@ test('every kind of change is in the history and can be undone', async () => {
   w.close()
 })
 
+test('one file’s own history leaves other files’ changes out', async () => {
+  const { w, ann, projectId, files } = await setup()
+  const a = await files.upload('a.txt', 'a')
+  await files.upload('b.txt', 'b')
+  await files.write('files.rename', { fileId: a.id, name: 'c.txt' })
+  const { changes } = await w.ok<{ changes: { action: string }[] }>(ann.session, 'history.list_changes', {
+    projectId,
+    row: { table: '_aina_files', key: [a.id] },
+  })
+  expect(changes.map((c) => c.action)).toEqual(['files.rename', 'files.upload'])
+  w.close()
+})
+
 test('undoing the first upload is refused while a later version stands on it', async () => {
   const { w, ann, projectId, files } = await setup()
   await files.upload('a.txt', '第一版')

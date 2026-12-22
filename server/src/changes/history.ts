@@ -57,6 +57,12 @@ type RowDb = {
   after: string | null
 }
 
+export type ChangeFilter = {
+  readonly groupId?: string | undefined
+  /** Only changes that touched this one row, for things that are not nodes (a file). */
+  readonly row?: { readonly table: string; readonly key: readonly Cell[] } | undefined
+}
+
 const parse = <T>(s: string | null): T | null => (s === null ? null : (JSON.parse(s) as T))
 
 /**
@@ -80,18 +86,19 @@ function historyView(h: Handle) {
         .filter((r) => r.node_id === null || !h.visibility.hideAgentHidden || reach.reachable(r.node_id))
     },
     /** Changes newest first, `limit` of them counted after hidden-only changes are skipped. */
-    *changes(groupId: string | undefined): Generator<ChangeRowDb> {
+    *changes({ groupId, row }: ChangeFilter): Generator<ChangeRowDb> {
       const page = 200
+      const where = [
+        ...(groupId ? ['group_id = ?'] : []),
+        ...(row ? ['id IN (SELECT change_id FROM change_rows WHERE tbl = ? AND row_key = ?)'] : []),
+      ].join(' AND ')
+      const params = [...(groupId ? [groupId] : []), ...(row ? [row.table, JSON.stringify(row.key)] : [])]
+      const order = groupId ? 'rev DESC, at DESC, id DESC' : 'at DESC, rev DESC, id DESC'
       for (let offset = 0; ; offset += page) {
-        const batch = groupId
-          ? log.all<ChangeRowDb>(
-              'SELECT * FROM changes WHERE group_id = ? ORDER BY rev DESC, at DESC, id DESC LIMIT ? OFFSET ?',
-              [groupId, page, offset],
-            )
-          : log.all<ChangeRowDb>('SELECT * FROM changes ORDER BY at DESC, rev DESC, id DESC LIMIT ? OFFSET ?', [
-              page,
-              offset,
-            ])
+        const batch = log.all<ChangeRowDb>(
+          `SELECT * FROM changes ${where ? `WHERE ${where}` : ''} ORDER BY ${order} LIMIT ? OFFSET ?`,
+          [...params, page, offset],
+        )
         yield* batch
         if (batch.length < page) return
       }
@@ -114,10 +121,10 @@ function detailFor(h: Handle, stored: string | null): { detail: ChangeDetail | n
  * The project's history, newest first, as historyView shows it: changes with no visible row are left
  * out, and so are events whose detail this handle may not read.
  */
-export function listChanges(h: Handle, opts: { limit: number; groupId?: string | undefined }): ChangeSummary[] {
+export function listChanges(h: Handle, opts: { limit: number } & ChangeFilter): ChangeSummary[] {
   const history = historyView(h)
   const out: ChangeSummary[] = []
-  for (const c of history.changes(opts.groupId)) {
+  for (const c of history.changes(opts)) {
     if (out.length >= opts.limit) break
     const rows = history.rows([c.id])
     if (c.kind === 'content' && rows.length === 0) continue
