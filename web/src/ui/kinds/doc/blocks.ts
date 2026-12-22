@@ -24,10 +24,49 @@ export const isList = (b: { type: string }) => LISTS.has(b.type)
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
+type Run = { readonly text: string; readonly styles: unknown; readonly href: string | null }
+
+const runsOf = (content: readonly unknown[], href: string | null = null): Run[] =>
+  content.filter(isObject).flatMap((c) =>
+    c.type === 'link' && Array.isArray(c.content)
+      ? runsOf(c.content, String(c.href))
+      : String(c.text)
+          .split(/(\n)/)
+          .filter(Boolean)
+          .map((text) => ({ text, styles: c.styles, href })),
+  )
+
+/**
+ * Text cut into as few runs as say the same, which is how BlockNote gives back whatever it was handed: a
+ * run without text goes, a line break looks like what is before it, and neighbours that look the same
+ * become one. A stored block can be cut finer, and would otherwise count as changed by being opened.
+ */
+function joined(content: readonly unknown[]): unknown[] {
+  const runs: Run[] = []
+  for (const run of runsOf(content)) {
+    const last = runs.at(-1)
+    const { styles, href } = run.text === '\n' ? (last ?? { styles: {}, href: null }) : run
+    if (last && last.href === href && stable(last.styles) === stable(styles))
+      runs[runs.length - 1] = { ...last, text: last.text + run.text }
+    else runs.push({ text: run.text, styles, href })
+  }
+  const out: unknown[] = []
+  let link: { readonly href: string | null; readonly content: unknown[] } = { href: null, content: out }
+  for (const { text, styles, href } of runs) {
+    if (href !== link.href) {
+      link = { href, content: href === null ? out : [] }
+      if (href !== null) out.push({ type: 'link', ...link })
+    }
+    link.content.push({ type: 'text', text, styles })
+  }
+  return out
+}
+
 /**
  * The editor's block in the shape the server stores: BlockNote's own defaults that Markdown cannot say
  * (a heading's `isToggleable: false`, an image's display width) are left out, as the server's
  * Markdown parser leaves them out. Anything else the server refuses is refused there, with a reason.
+ * A stored block goes through this as well, so that the two compare equal until someone types.
  */
 export function normalize(raw: unknown): Block {
   const b: Record<string, unknown> = JSON.parse(JSON.stringify(raw))
@@ -40,8 +79,20 @@ export function normalize(raw: unknown): Block {
     const content = { ...b.content }
     if (content.headerRows === undefined || content.headerRows === 0) delete content.headerRows
     if (content.headerCols === undefined || content.headerCols === 0) delete content.headerCols
+    if (Array.isArray(content.rows)) {
+      content.rows = content.rows.map((r: unknown) =>
+        isObject(r) && Array.isArray(r.cells)
+          ? {
+              ...r,
+              cells: r.cells.map((c: unknown) =>
+                isObject(c) && Array.isArray(c.content) ? { ...c, content: joined(c.content) } : c,
+              ),
+            }
+          : r,
+      )
+    }
     b.content = content
-  }
+  } else if (Array.isArray(b.content)) b.content = joined(b.content)
   b.props = props
   b.children = Array.isArray(b.children) ? b.children.map(normalize) : []
   return b as Block

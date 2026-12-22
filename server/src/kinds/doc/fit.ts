@@ -21,6 +21,21 @@ type Draft = {
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const sameLook = (a: Words, b: Words) => kept.every((k) => a.styles[k] === b.styles[k])
+/**
+ * Neighbours that look the same as one. With a look taken off, what it marked is cut from the words around
+ * it for nothing, and the editor would join them on opening the doc: a change nobody made.
+ */
+function joined<T extends Inline>(runs: readonly T[]): T[] {
+  const out: T[] = []
+  for (const run of runs) {
+    const last = out.at(-1)
+    if (last?.type === 'text' && run.type === 'text' && sameLook(last, run))
+      out[out.length - 1] = { ...last, text: last.text + run.text }
+    else out.push(run)
+  }
+  return out
+}
 const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isObject) : [])
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
@@ -65,15 +80,16 @@ export function fitBlocks(loose: readonly unknown[], images: Readonly<Record<str
   }
 
   function inline(content: unknown): Inline[] {
-    return list(content).flatMap((item): Inline[] => {
+    const runs = list(content).flatMap((item): Inline[] => {
       if (item.type !== 'link') return words(item)
-      const inner = list(item.content).flatMap(words)
+      const inner = joined(list(item.content).flatMap(words))
       if (inner.length === 0) return []
       const href = str(item.href)
       if (isSafeHref(href)) return [{ type: 'link', href, content: inner }]
       lose('link')
       return inner
     })
+    return joined(runs)
   }
 
   function table(content: unknown): Draft[] {

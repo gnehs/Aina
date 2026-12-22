@@ -1,6 +1,7 @@
-import { expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { parseBlock } from '../../../../../server/src/kinds/doc/blocks'
-import { type Block, droppedPictures, imageBlockFor, insertedAfter, linkedExternal } from './blocks'
+import { type Block, droppedPictures, imageBlockFor, insertedAfter, linkedExternal, normalize, stable } from './blocks'
+import { opened } from './testing'
 
 const plain = { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' }
 const line = (id: string, words: string): Block => ({
@@ -41,4 +42,54 @@ test('a picture the library does not have is left as its alt text', () => {
   expect(droppedPictures(doc, new Set([url]))).toMatchObject([
     { id: 'a', type: 'paragraph', content: [{ type: 'text', text: '地圖' }] },
   ])
+})
+
+const props = { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' }
+const paragraph = (content: unknown[]): Block => ({ id: 'a', type: 'paragraph', props, content, children: [] })
+const words = (text: string, styles = {}) => ({ type: 'text', text, styles })
+const link = (href: string, ...content: unknown[]) => ({ type: 'link', href, content })
+
+describe('a stored block reads the same as the editor gives it back', () => {
+  test('neighbours that look the same are one, in text, in a link, in a cell and in what is nested', () => {
+    const cut = [words('one '), words('two'), link('https://a.example/', words('x'), words('y'))]
+    const whole = [words('one two'), link('https://a.example/', words('xy'))]
+    expect(normalize(paragraph(cut)).content).toEqual(whole)
+    expect(normalize({ ...paragraph([]), type: 'bulletListItem', children: [paragraph(cut)] }).children).toEqual([
+      paragraph(whole),
+    ])
+    const table = (content: unknown[]): Block => ({
+      ...{ id: 't', type: 'table', props: { textColor: 'default' }, children: [] },
+      content: {
+        type: 'tableContent',
+        columnWidths: [null],
+        rows: [{ cells: [{ type: 'tableCell', content, props: { ...props, colspan: 1, rowspan: 1 } }] }],
+      },
+    })
+    expect(normalize(table(cut))).toEqual(table(whole))
+    expect(stable(normalize(opened(table(cut))))).toBe(stable(normalize(table(cut))))
+  })
+
+  test('however the text is cut, styled, linked and broken into lines', () => {
+    let seed = 7
+    const random = (n: number) => {
+      seed = (seed * 48271) % 2147483647
+      return seed % n
+    }
+    const run = () =>
+      words(
+        ['', 'a', 'b ', '\n', '\nc', 'd\n', 'e\n\nf'][random(7)] ?? '',
+        [{}, {}, { bold: true }, { code: true }][random(4)],
+      )
+    const some = (n: number) => Array.from({ length: random(n) }, run)
+    for (let i = 0; i < 3000; i++) {
+      const content = Array.from({ length: random(6) }, () =>
+        random(3) ? run() : link(`https://${random(2)}.example/`, ...some(4)),
+      )
+      const b = paragraph(content)
+      const back = opened(b)
+      const said = JSON.stringify(content)
+      expect(stable(normalize(b)), said).toBe(stable(normalize(back)))
+      expect(stable((normalize(back) as Block).content), said).toBe(stable((back as Block).content))
+    }
+  })
 })
