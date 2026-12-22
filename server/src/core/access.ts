@@ -48,7 +48,7 @@ export type ProjectFacts = {
   readonly owner: UserId
   readonly flavor: ProjectFlavor
   readonly lifecycle: ProjectLifecycle
-  /** An emoji or short text shown before the name; null shows the default icon. */
+  /** The name of an icon in the set, shown before the name; null shows the default icon. */
   readonly icon: string | null
   /** The agent that created this project as a draft, or null when a person created it. */
   readonly createdByAgent: AgentId | null

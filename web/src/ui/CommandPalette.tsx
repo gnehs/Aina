@@ -131,7 +131,7 @@ export default function CommandPalette() {
                       label={h.title}
                       className="command-item"
                     >
-                      <span className="command-emoji">
+                      <span className="command-node-icon">
                         {known ? <NodeIcon kind={known.kind} icon={known.icon} /> : null}
                       </span>
                       <span className="command-text">{h.title}</span>
@@ -166,7 +166,7 @@ export default function CommandPalette() {
                 <CommandGroupLabel className="command-group-label">{text.palette.projects}</CommandGroupLabel>
                 {shownProjects.map((p) => (
                   <CommandItem key={p.id} value={`project|${p.id}`} label={p.name} className="command-item">
-                    <span className="command-emoji">
+                    <span className="command-node-icon">
                       <ProjectIcon project={p} />
                     </span>
                     <span className="command-text">{p.name}</span>

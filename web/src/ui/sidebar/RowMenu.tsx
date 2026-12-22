@@ -27,7 +27,7 @@ import { navigate } from '../../state/router'
 import { nodeById, projectById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { iconOfKind } from '../icons'
-import { emojiPicker, leaveDetails, openHistory, type RowMenuPayload, rowMenu, setPanel } from '../overlays'
+import { iconPicker, leaveDetails, openHistory, type RowMenuPayload, rowMenu, setPanel } from '../overlays'
 import { parseKey } from './rows'
 
 function KindItems() {
@@ -94,7 +94,7 @@ export function RowMenu() {
       workspace.startRename(node.id, onPage ? 'title' : 'tree')
     } else if (value === 'icon' && node) {
       const row = document.querySelector<HTMLElement>(`[data-row-key="n:${CSS.escape(node.id)}"]`)
-      void emojiPicker.open({ payload: { id: node.id }, anchor: row ?? undefined })
+      void iconPicker.open({ payload: { id: node.id, icon: node.icon }, anchor: row ?? undefined })
     } else if (value === 'history') {
       openHistory({ projectId: project.id, nodeId: node ? node.id : null })
     } else if (value === 'delete' && node) {

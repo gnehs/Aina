@@ -8,7 +8,7 @@ export type RowMenuPayload = { key: string; mode: 'all' | 'add' | 'page' }
 
 /** One menu and one icon picker serve every row; each trigger passes its row as the payload. */
 export const rowMenu = createMenuController<RowMenuPayload>()
-export const emojiPicker = createPopoverController<{ id: NodeId }>()
+export const iconPicker = createPopoverController<{ id: NodeId; icon: string | null }>()
 
 type Panels = {
   palette: boolean

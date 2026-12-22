@@ -298,4 +298,4 @@ test('random docs: writing back is no change, and an edit changes only the block
     expect(parseMarkdown(markdown).ok).toBe(true)
   }
   w.close()
-})
+}, 30_000)

@@ -317,7 +317,6 @@ function Grants({ agent, busy, run }: { agent: Agent; busy: boolean; run: Run })
           <option value="">{text.agents.chooseProject}</option>
           {open.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.icon ? `${p.icon} ` : ''}
               {p.name}
             </option>
           ))}

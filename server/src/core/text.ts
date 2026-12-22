@@ -70,6 +70,8 @@ export const text = {
   },
   issues: {
     changeOrGroup: 'changeId 和 groupId 要剛好填一個',
+    unknownIcon: (similar: readonly string[]) =>
+      `圖示組裡沒有這個名稱${similar.length ? `，相近的有：${similar.join('、')}` : '。要用 Solar 圖示的英文名稱，例如 home、map-point、suitcase'}`,
     required: '缺少這個欄位',
     expected: (expected: string) => `型別不對，應該是 ${expected}`,
     tooSmall: '太短或太小',
@@ -91,7 +93,8 @@ export const text = {
     activateProject: '把草稿留下成正式專案，或讓退休的專案復職。',
     createNode: '在專案的樹裡建立一個節點。',
     renameNode: '改一個節點的標題。',
-    setNodeIcon: '換一個節點的圖示（emoji 或短文字）。null 表示用種類的預設圖示。',
+    setNodeIcon:
+      '換一個節點的圖示。icon 是 Solar 圖示組的英文名稱，例如 home、map-point、suitcase；沒有那個名稱時會列出相近的。不能用 emoji。null 表示用種類的預設圖示。',
     moveNode: '把節點搬到另一個父節點底下，或在同一層換位置。after 是要排在誰後面，null 表示排第一個。',
     deleteNode: '刪除一個節點，它底下的節點一起看不到。可以用 restore_node 復原。',
     restoreNode: '復原一個被刪除的節點，連同它底下的節點。',
@@ -131,7 +134,8 @@ export const text = {
     adminSettings: '管理員：讀取全站設定。',
     adminUpdateSettings: '管理員：修改全站設定，例如關掉密碼登入。',
     renameProject: '改專案名稱。人只有擁有者能改；Agent 只能改自己建立、還是草稿的專案。',
-    setProjectIcon: '換專案的圖示（emoji 或短文字）。null 表示用預設圖示。',
+    setProjectIcon:
+      '換專案的圖示。icon 是 Solar 圖示組的英文名稱，例如 home、map-point、suitcase；沒有那個名稱時會列出相近的。不能用 emoji。null 表示用預設圖示。',
     retireDraft: '退休你自己建立、還是草稿的專案。退休後內容唯讀，主人隨時可以復職。',
     listMembers: '列出專案的擁有者、成員和進得來的 Agent。',
     addMember: '依帳號名稱把一個人加進專案並指定角色；已經是成員就改成這個角色。',

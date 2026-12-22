@@ -6,8 +6,8 @@ import { navigate, useRoute, useSettingsSection } from '../state/router'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
 import { ResetNotice } from './account/ResetNotice'
-import { EmojiPicker } from './EmojiPicker'
 import { useIsWide } from './hooks'
+import { IconPicker } from './IconPicker'
 import { Main } from './main/Main'
 import { setPanel, usePanel } from './overlays'
 import { AddedNotices } from './share/AddedNotices'
@@ -89,7 +89,7 @@ export default function Shell() {
       )}
       <RowMenu />
       <AddedNotices />
-      <EmojiPicker />
+      <IconPicker />
       <OnDemand open={usePanel('history')} component={HistoryPanel} />
       <OnDemand open={usePanel('palette')} component={CommandPalette} />
       <OnDemand open={usePanel('newProject')} component={NewProjectDialog} />

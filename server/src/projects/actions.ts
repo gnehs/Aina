@@ -103,7 +103,7 @@ export const setProjectIcon = defineAction({
   role: 'develop',
   mutates: true,
   input: z.object({ projectId: ProjectIdSchema, icon: IconSchema }),
-  example: { projectId: 'prj_01JEXAMPLE0000000000000000', icon: '🌸' },
+  example: { projectId: 'prj_01JEXAMPLE0000000000000000', icon: 'suitcase' },
   run: (ctx, input) => ctx.services.settings.setIcon(ctx.handle, ctx.meta, input.icon),
 })
 

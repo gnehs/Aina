@@ -21,12 +21,12 @@ test('a node icon can be set, cleared and undone, and a stale basis conflicts', 
   })
   const stale = (await read()).basis
 
-  await w.ok(ann.session, 'tree.set_icon', { projectId, basis: stale, nodeId: id, icon: '🗺️' })
-  expect(await iconOf(id)).toBe('🗺️')
+  await w.ok(ann.session, 'tree.set_icon', { projectId, basis: stale, nodeId: id, icon: 'map-point' })
+  expect(await iconOf(id)).toBe('map-point')
 
-  const late = await w.invoke(ann.session, 'tree.set_icon', { projectId, basis: stale, nodeId: id, icon: '⭐' })
+  const late = await w.invoke(ann.session, 'tree.set_icon', { projectId, basis: stale, nodeId: id, icon: 'star' })
   expect(late).toMatchObject({ ok: false, error: { code: 'conflict' } })
-  expect(await iconOf(id)).toBe('🗺️')
+  expect(await iconOf(id)).toBe('map-point')
 
   await w.ok(ann.session, 'tree.set_icon', { projectId, basis: (await read()).basis, nodeId: id, icon: null })
   expect(await iconOf(id)).toBeNull()
@@ -34,11 +34,11 @@ test('a node icon can be set, cleared and undone, and a stale basis conflicts', 
   const [latest] = (await w.ok<{ changes: { id: string }[] }>(ann.session, 'history.list_changes', { projectId }))
     .changes
   await w.ok(ann.session, 'history.undo', { projectId, changeId: latest?.id })
-  expect(await iconOf(id)).toBe('🗺️')
+  expect(await iconOf(id)).toBe('map-point')
   w.close()
 })
 
-test('a blank icon is refused', async () => {
+test('a blank icon, an emoji or an unknown name is refused, and close names are listed', async () => {
   const w = createWorld()
   const ann = w.user('小安')
   const projectId = await w.createProject(ann)
@@ -50,7 +50,10 @@ test('a blank icon is refused', async () => {
     kind: 'doc',
     title: '行程',
   })
-  const r = await w.invoke(ann.session, 'tree.set_icon', { projectId, basis: basis + 1, nodeId: id, icon: '  ' })
-  expect(r).toMatchObject({ ok: false, error: { code: 'invalid' } })
+  for (const icon of ['  ', '🗺️', 'map-pin']) {
+    const r = await w.invoke(ann.session, 'tree.set_icon', { projectId, basis: basis + 1, nodeId: id, icon })
+    expect(r).toMatchObject({ ok: false, error: { code: 'invalid' } })
+    if (icon === 'map-pin') expect(JSON.stringify(r)).toContain('map-point')
+  }
   w.close()
 })

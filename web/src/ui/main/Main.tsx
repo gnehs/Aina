@@ -8,7 +8,7 @@ import { text } from '../../text'
 import { InlineRename } from '../InlineRename'
 import { NodeIcon, ProjectIcon } from '../icons'
 import { fillsMain } from '../kinds/registry'
-import { emojiPicker, rowMenu, setPanel } from '../overlays'
+import { iconPicker, rowMenu, setPanel } from '../overlays'
 import { projectKey } from '../sidebar/rows'
 import { Details, DetailsButton } from './Details'
 import { NodePage } from './NodePage'
@@ -173,7 +173,7 @@ function EditableCrumb({ node }: { node: TreeNode }) {
         className="crumb-icon"
         aria-label={text.nodeMenu.changeIcon}
         disabled={node.pending}
-        onClick={(e) => void emojiPicker.open({ payload: { id: node.id }, anchor: e.currentTarget })}
+        onClick={(e) => void iconPicker.open({ payload: { id: node.id, icon: node.icon }, anchor: e.currentTarget })}
       >
         <NodeIcon kind={node.kind} icon={node.icon} size={16} />
       </button>

@@ -12,7 +12,7 @@ import { idPrefix, type NodeId, newId } from '../core/ids'
 import { NodeKindSchema } from '../core/kinds'
 import { type NodeRow, nodeIdOf, nodesTable, parentOf } from '../core/nodes'
 import { between, spread } from '../core/positions'
-import { BasisSchema, NodeIdSchema, ProjectIdSchema, TitleSchema, z } from '../core/schema'
+import { BasisSchema, IconSchema, NodeIdSchema, ProjectIdSchema, TitleSchema, z } from '../core/schema'
 import { text } from '../core/text'
 
 const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
@@ -64,7 +64,7 @@ export const createNode = defineAction({
     parentId: NodeIdSchema.nullable(),
     kind: NodeKindSchema,
     title: TitleSchema,
-    icon: z.string().max(32).nullable().optional(),
+    icon: IconSchema.optional(),
     afterId: NodeIdSchema.nullable().optional(),
   }),
   example: { projectId: exampleProject, basis: 0, parentId: null, kind: 'doc', title: '行程' },

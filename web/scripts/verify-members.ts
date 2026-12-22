@@ -305,6 +305,13 @@ try {
       (await row.getByRole('combobox', { name: `${MING.displayName}的角色` }).inputValue()) === 'view',
       'listed as view',
     )
+    await dialog.getByRole('button', { name: '換專案圖示' }).click()
+    const picker = ann.page.getByRole('dialog', { name: '選擇圖示' })
+    await picker.getByRole('searchbox').fill('行李')
+    await picker.getByRole('group', { name: '搜尋結果' }).getByRole('option', { name: 'suitcase', exact: true }).click()
+    await picker.waitFor({ state: 'hidden' })
+    await dialog.getByRole('button', { name: '儲存' }).click()
+    await ann.page.locator('.tree-row[data-kind="project"] svg[data-icon="suitcase"]').waitFor()
     await dismissToasts(ann.page)
     const bad = await checkIconsOpaque(ann.page)
     assert(bad.length === 0, bad.join('; '))
@@ -602,7 +609,7 @@ try {
       const section = phone.page.locator('.agent-section').filter({ hasText: AGENT })
       await section.getByLabel('token 名稱（選填）').fill('手機')
       await section.getByRole('button', { name: '發 token' }).click()
-      await section.getByRole('textbox', { name: 'Token' }).waitFor()
+      await section.getByRole('textbox', { name: 'Token', exact: true }).waitFor()
       await checkNoOverflow(phone.page, '.settings-body')
       bad = await checkIconsOpaque(phone.page)
       assert(bad.length === 0, bad.join('; '))

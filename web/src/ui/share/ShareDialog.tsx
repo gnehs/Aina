@@ -7,6 +7,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@ui-sdk/react/dialog'
+import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover'
 import { Bot, X } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react'
 import { api } from '../../api/client'
@@ -16,6 +17,8 @@ import { notify, reportFailure } from '../../state/feedback'
 import { navigate } from '../../state/router'
 import { workspace } from '../../state/workspace'
 import { text } from '../../text'
+import { IconPickerBody } from '../IconPicker'
+import { ProjectIcon } from '../icons'
 import { Confirm, type GrantRole, RoleSelect } from './parts'
 
 type Listing = Output<'members.list'>
@@ -423,11 +426,12 @@ function AddMember({
 function SettingsSection({ project }: { project: Project }) {
   const id = useId()
   const [busy, setBusy] = useState(false)
+  const [icon, setIcon] = useState(project.icon)
+  const [picker] = useState(() => createPopoverController())
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
     const name = String(form.get('name') ?? '').trim()
-    const icon = String(form.get('icon') ?? '').trim() || null
     setBusy(true)
     try {
       if (name && name !== project.name) await api.call('projects.rename', { projectId: project.id, name })
@@ -447,18 +451,23 @@ function SettingsSection({ project }: { project: Project }) {
       </h2>
       <form className="share-settings" onSubmit={(e) => void submit(e)}>
         <div className="field share-icon-field">
-          <label className="field-label" htmlFor={`${id}-icon`}>
+          <span className="field-label" aria-hidden="true">
             {text.share.icon}
-          </label>
-          <input
-            className="input share-icon-input"
-            id={`${id}-icon`}
-            name="icon"
-            defaultValue={project.icon ?? ''}
-            maxLength={32}
-            autoComplete="off"
-            aria-describedby={`${id}-icon-hint`}
-          />
+          </span>
+          <Popover controller={picker}>
+            <PopoverTrigger className="button share-icon-button" aria-label={text.share.changeIcon}>
+              <ProjectIcon project={{ flavor: project.flavor, icon }} size={18} />
+            </PopoverTrigger>
+            <PopoverContent className="popover icon-picker" side="bottom" align="start" sideOffset={6}>
+              <IconPickerBody
+                chosen={icon}
+                onPick={(next) => {
+                  setIcon(next)
+                  picker.close()
+                }}
+              />
+            </PopoverContent>
+          </Popover>
         </div>
         <div className="field share-name-field">
           <label className="field-label" htmlFor={`${id}-name`}>
@@ -477,9 +486,6 @@ function SettingsSection({ project }: { project: Project }) {
         <button type="submit" className="button" disabled={busy}>
           {text.share.save}
         </button>
-        <small className="field-hint share-icon-hint" id={`${id}-icon-hint`}>
-          {text.share.iconHint}
-        </small>
       </form>
     </section>
   )

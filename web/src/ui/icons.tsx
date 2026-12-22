@@ -1,43 +1,83 @@
-import { Database, FileQuestion, FileText, type LucideIcon, NotebookPen, Sheet, SquareKanban } from 'lucide-react'
+import { FileQuestion } from 'lucide-react'
+import type { ComponentType } from 'react'
 import { isNodeKind, type Project } from '../domain'
+import solar from '../icons/solar.svg'
 
-const kindIcon: Record<string, LucideIcon> = { doc: FileText, sheet: Sheet, database: Database }
+type GlyphProps = { size?: number; strokeWidth?: number; className?: string }
+type Glyph = ComponentType<GlyphProps>
 
-export const iconOfKind = (kind: string): LucideIcon =>
-  isNodeKind(kind) ? (kindIcon[kind] ?? FileQuestion) : FileQuestion
+/** The defaults are drawn in the page: the tree must not wait for the file with all the others. */
+function Drawn({ size = 16, className, d }: GlyphProps & { d: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d={d} fillRule="evenodd" />
+    </svg>
+  )
+}
 
-/**
- * A node's icon: its emoji when it has one, otherwise its kind's drawn icon in the kind's color.
- * The default is never a grey emoji, which reads as a disabled row.
- */
+/* Solar Icons (bold): document-text, sheet, database, notebook, kanban-square. */
+const DocGlyph = (p: GlyphProps) => (
+  <Drawn
+    {...p}
+    d="M4.17 3.17C3 4.34 3 6.23 3 10V14C3 17.77 3 19.66 4.17 20.83C5.34 22 7.23 22 11 22H13C16.77 22 18.66 22 19.83 20.83C21 19.66 21 17.77 21 14V10C21 6.23 21 4.34 19.83 3.17C18.66 2 16.77 2 13 2H11C7.23 2 5.34 2 4.17 3.17ZM7.25 8C7.25 7.59 7.59 7.25 8 7.25H16C16.41 7.25 16.75 7.59 16.75 8C16.75 8.41 16.41 8.75 16 8.75H8C7.59 8.75 7.25 8.41 7.25 8ZM7.25 12C7.25 11.59 7.59 11.25 8 11.25H16C16.41 11.25 16.75 11.59 16.75 12C16.75 12.41 16.41 12.75 16 12.75H8C7.59 12.75 7.25 12.41 7.25 12ZM8 15.25C7.59 15.25 7.25 15.59 7.25 16C7.25 16.41 7.59 16.75 8 16.75H13C13.41 16.75 13.75 16.41 13.75 16C13.75 15.59 13.41 15.25 13 15.25H8Z"
+  />
+)
+const SheetGlyph = (p: GlyphProps) => (
+  <Drawn
+    {...p}
+    d="M14.58 21.98C13.81 22 12.95 22 12 22C11.05 22 10.19 22 9.42 21.98V16.08H14.58V21.98ZM7.92 21.94C5.77 21.82 4.43 21.5 3.46 20.54C2.5 19.57 2.17 18.23 2.06 16.08H7.92V21.94ZM21.94 16.08C21.82 18.23 21.5 19.57 20.54 20.54C19.57 21.5 18.23 21.82 16.08 21.94V16.08H21.94ZM7.92 14.58H2.02C2 13.81 2 12.95 2 12C2 11.05 2 10.19 2.02 9.42H7.92V14.58ZM14.58 14.58H9.42V9.42H14.58V14.58ZM21.98 9.42C22 10.19 22 11.05 22 12C22 12.95 22 13.81 21.98 14.58H16.08V9.42H21.98ZM12 2C16.71 2 19.07 2 20.54 3.46C21.5 4.43 21.82 5.77 21.94 7.92H2.06C2.18 5.77 2.5 4.43 3.46 3.46C4.93 2 7.29 2 12 2Z"
+  />
+)
+const DatabaseGlyph = (p: GlyphProps) => (
+  <Drawn
+    {...p}
+    d="M20 18C20 20.21 16.42 22 12 22C7.58 22 4 20.21 4 18V13.97C4.5 14.59 5.21 15.1 6.01 15.5C7.58 16.29 9.7 16.75 12 16.75C14.3 16.75 16.42 16.29 17.99 15.5C18.79 15.1 19.5 14.59 20 13.97V18ZM12 10.75C14.3 10.75 16.42 10.29 17.99 9.5C18.79 9.1 19.5 8.59 20 7.97V12C20 12.5 18.21 13.59 17.32 14.16C16 14.82 14.12 15.25 12 15.25C9.88 15.25 8 14.82 6.68 14.16C5.5 13.57 4 12.5 4 12V7.97C4.5 8.59 5.21 9.1 6.01 9.5C7.58 10.29 9.7 10.75 12 10.75ZM17.32 8.16C16 8.82 14.12 9.25 12 9.25C9.88 9.25 8 8.82 6.68 8.16C6.16 7.96 5.01 7.31 4.2 6.28C4.06 6.1 4.01 5.88 4.04 5.66C4.06 5.51 4.09 5.36 4.14 5.26C4.83 3.41 8.09 2 12 2C15.91 2 19.17 3.41 19.86 5.26C19.91 5.36 19.94 5.51 19.96 5.66C19.99 5.88 19.94 6.1 19.8 6.28C18.99 7.31 17.84 7.96 17.32 8.16Z"
+  />
+)
+const NotesGlyph = (p: GlyphProps) => (
+  <Drawn
+    {...p}
+    d="M8.75 2.01V22L15 22C17.83 22 19.24 22 20.12 21.12C21 20.24 21 18.83 21 16V8C21 5.17 21 3.76 20.12 2.88C19.24 2 17.83 2 15 2H9L8.75 2.01ZM10.75 6.5C10.75 6.09 11.09 5.75 11.5 5.75H16.5C16.91 5.75 17.25 6.09 17.25 6.5C17.25 6.91 16.91 7.25 16.5 7.25H11.5C11.09 7.25 10.75 6.91 10.75 6.5ZM10.75 10C10.75 9.59 11.09 9.25 11.5 9.25H16.5C16.91 9.25 17.25 9.59 17.25 10C17.25 10.41 16.91 10.75 16.5 10.75H11.5C11.09 10.75 10.75 10.41 10.75 10ZM3 7.25C3.01 4.91 3.08 3.68 3.88 2.88C4.55 2.2 5.54 2.05 7.25 2.01V21.99C5.54 21.95 4.55 21.8 3.88 21.12C3.08 20.32 3.01 19.09 3 16.75H4C4.41 16.75 4.75 16.41 4.75 16C4.75 15.59 4.41 15.25 4 15.25H3V12.75H4C4.41 12.75 4.75 12.41 4.75 12C4.75 11.59 4.41 11.25 4 11.25H3V8.75H4C4.41 8.75 4.75 8.41 4.75 8C4.75 7.59 4.41 7.25 4 7.25H3ZM3 7.25H2C1.59 7.25 1.25 7.59 1.25 8C1.25 8.41 1.59 8.75 2 8.75H3V8C3 7.74 3 7.49 3 7.25ZM3 12.75H2C1.59 12.75 1.25 12.41 1.25 12C1.25 11.59 1.59 11.25 2 11.25H3V12.75ZM3 15.25H2C1.59 15.25 1.25 15.59 1.25 16C1.25 16.41 1.59 16.75 2 16.75H3C3 16.51 3 16.26 3 16V15.25Z"
+  />
+)
+const ProjectGlyph = (p: GlyphProps) => (
+  <Drawn
+    {...p}
+    d="M12 2C16.71 2 19.07 2 20.54 3.46C22 4.93 22 7.29 22 12C22 16.71 22 19.07 20.54 20.54C19.07 22 16.71 22 12 22C7.29 22 4.93 22 3.46 20.54C2 19.07 2 16.71 2 12C2 7.29 2 4.93 3.46 3.46C4.93 2 7.29 2 12 2ZM17 5.25C16.59 5.25 16.25 5.59 16.25 6V18C16.25 18.41 16.59 18.75 17 18.75C17.41 18.75 17.75 18.41 17.75 18V6C17.75 5.59 17.41 5.25 17 5.25ZM7 5.25C6.59 5.25 6.25 5.59 6.25 6V15C6.25 15.41 6.59 15.75 7 15.75C7.41 15.75 7.75 15.41 7.75 15V6C7.75 5.59 7.41 5.25 7 5.25ZM12 5.25C11.59 5.25 11.25 5.59 11.25 6V11C11.25 11.41 11.59 11.75 12 11.75C12.41 11.75 12.75 11.41 12.75 11V6C12.75 5.59 12.41 5.25 12 5.25Z"
+  />
+)
+
+const kindIcon: Record<string, Glyph> = { doc: DocGlyph, sheet: SheetGlyph, database: DatabaseGlyph }
+
+export const iconOfKind = (kind: string): Glyph => (isNodeKind(kind) ? (kindIcon[kind] ?? FileQuestion) : FileQuestion)
+
+/** One icon of the set by its name. The file with all of them is fetched the first time one is on screen. */
+export function SolarIcon({ name, size = 16 }: { name: string; size?: number }) {
+  return (
+    <svg width={size} height={size} aria-hidden="true" data-icon={name}>
+      <use href={`${solar}#${name}`} />
+    </svg>
+  )
+}
+
+/** Before the set there were emoji, and a restore point can bring one back: those show the default. */
+const named = (icon: string | null): icon is string => icon !== null && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(icon)
+
+/** A node's icon: the one it was given, otherwise its kind's; both in the kind's color. */
 export function NodeIcon({ kind, icon, size = 16 }: { kind: string; icon: string | null; size?: number }) {
-  if (icon) {
-    return (
-      <span className="node-emoji" aria-hidden="true">
-        {icon}
-      </span>
-    )
-  }
   const Icon = iconOfKind(kind)
   return (
     <span className="node-glyph" data-kind={kind} aria-hidden="true">
-      <Icon size={size} strokeWidth={1.75} />
+      {named(icon) ? <SolarIcon name={icon} size={size} /> : <Icon size={size} strokeWidth={1.75} />}
     </span>
   )
 }
 
-export function ProjectIcon({ project, size = 16 }: { project: Project; size?: number }) {
-  if (project.icon) {
-    return (
-      <span className="node-emoji" aria-hidden="true">
-        {project.icon}
-      </span>
-    )
-  }
-  const Icon = project.flavor === 'notes' ? NotebookPen : SquareKanban
+export function ProjectIcon({ project, size = 16 }: { project: Pick<Project, 'icon' | 'flavor'>; size?: number }) {
+  const Icon = project.flavor === 'notes' ? NotesGlyph : ProjectGlyph
   return (
     <span className="node-glyph" data-kind={project.flavor === 'notes' ? 'notes' : 'project'} aria-hidden="true">
-      <Icon size={size} strokeWidth={1.75} />
+      {named(project.icon) ? <SolarIcon name={project.icon} size={size} /> : <Icon size={size} strokeWidth={1.75} />}
     </span>
   )
 }
