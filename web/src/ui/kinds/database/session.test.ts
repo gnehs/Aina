@@ -4,11 +4,12 @@
  * the test's name.
  */
 import { afterAll, describe, expect, test } from 'bun:test'
-import { type CellValue, type Column, sameValue } from '../../../../../server/src/kinds/database/model'
+import { type CellValue, type Column, cellText, sameValue } from '../../../../../server/src/kinds/database/model'
 import { cleanupTempDirs } from '../../../../../server/src/testing/tmp'
 import { createWorld } from '../../../../../server/src/testing/world'
 import { ApiError, type ApiFailure } from '../../../api/client'
 import type { Output } from '../../../api/contract'
+import { fits, judge } from './rules'
 import { type Link, TableSession } from './session'
 
 afterAll(cleanupTempDirs)
@@ -171,6 +172,77 @@ describe('one table, step by step', () => {
     ])
     expect(b.unsaved()).toBe(true)
     close()
+  })
+
+  test.each(['typed before the change was read', 'typed after it, in a cell opened before'])(
+    'someone gave the column another type, %s: words that do not fit are shown as typed',
+    async (when) => {
+      const { open, through, server, a, id, close } = await named('清水寺')
+      await through(a.change([{ op: 'add', name: '備註', type: 'text' }]))
+      const b = await open()
+      const note = b.snapshot().columns.at(-1)
+      if (!note) throw new Error('no column')
+      await through(a.change([{ op: 'retype', column: note.id, type: 'number' }]))
+      if (when.startsWith('typed after')) await through(b.sync())
+      b.edit(id, note, '早上去', null)
+      await through(b.save())
+      const { clashes, save } = b.snapshot()
+      expect(clashes).toMatchObject([{ mine: '早上去', column: { type: 'text' }, theirs: { value: null } }])
+      expect(save).not.toMatchObject({ kind: 'failed' })
+      const [clash] = clashes
+      expect(clash && fits(clash.mine, clash.column, clash.theirs)).toBe(false)
+
+      // What does fit goes in, read as the new type.
+      b.edit(id, note, '1,200', null)
+      await through(b.save())
+      expect((await server()).rows[0]?.cells[note.id]).toBe(1200)
+      close()
+    },
+  )
+
+  test('the option picked was taken away meanwhile: it is shown by its name', async () => {
+    const { open, through, a, id, close } = await named('清水寺')
+    await through(a.change([{ op: 'add', name: '區域', type: 'select', options: ['東山', '嵐山'] }]))
+    const b = await open()
+    const area = b.snapshot().columns.at(-1)
+    const [east, west] = area?.options ?? []
+    if (!area || !east || !west) throw new Error('no options')
+    await through(a.change([{ op: 'set_options', column: area.id, options: [{ name: '嵐山', from: west.id }] }]))
+    b.edit(id, area, east.id, null)
+    await through(b.save())
+    const [clash] = b.snapshot().clashes
+    expect(clash && cellText(clash.mine ?? undefined, clash.column)).toBe('東山')
+    close()
+  })
+
+  test('a third version saved while the person chooses is what they choose against', async () => {
+    const { open, through, server, a, id, cell, close } = await named('清水寺')
+    const b = await open()
+    const name = columnOf(a, 'col_name')
+    a.edit(id, name, '早上', '清水寺')
+    await through(a.save())
+    b.edit(id, name, '晚上', '清水寺')
+    await through(b.save())
+    a.edit(id, name, '中午', '早上')
+    await through(a.save())
+    await through(b.sync())
+    const [clash] = b.snapshot().clashes
+    expect(clash).toMatchObject({ mine: '晚上', theirs: { value: '中午' } })
+    a.edit(id, name, '傍晚', '中午')
+    await through(a.save())
+    if (clash) b.resolve(clash, 'mine')
+    await through(b.save())
+    expect(b.snapshot().clashes).toMatchObject([{ mine: '晚上', theirs: { value: '傍晚' } }])
+    expect(cell(b)).toBe('傍晚')
+    expect((await server()).rows[0]?.cells.col_name).toBe('傍晚')
+    close()
+  })
+
+  test('someone changed the cell after this person had saved it: nothing to choose, they had seen it', () => {
+    const column: Column = { id: 'col_name', name: '名稱', type: 'text', options: [] }
+    const saved = { column, value: '早上', base: '早上', sent: [] }
+    expect(judge(saved, column, { cells: { col_name: '中午' } })).toBe('done')
+    expect(judge({ ...saved, base: '清水寺' }, column, { cells: { col_name: '中午' } })).toMatchObject({ clash: {} })
   })
 
   test('a deleted row comes back where it was, whether or not the deletion had reached the server', async () => {

@@ -1,0 +1,68 @@
+/** What becomes of the person's changes once the table is read again. Pure: session.ts decides when. */
+import {
+  type Cells,
+  type CellValue,
+  type Column,
+  convertCell,
+  idsOf,
+  sameValue,
+  typeSpecs,
+} from '../../../../../server/src/kinds/database/model'
+
+export type CellEdit = {
+  /** The column as it was when the value was given; the other values here are written for it too. */
+  readonly column: Column
+  readonly value: CellValue | null
+  /** What the cell held when the person changed it. */
+  base: CellValue | null
+  /**
+   * Values for this cell that went out and may be on the server: the write is under way, or its
+   * answer never came. Finding one of these there later is the person's own work, not someone else's.
+   */
+  sent: readonly (CellValue | null)[]
+}
+
+/** What is in the cell now, in the column as it is now; `gone` when the row or the column no longer is. */
+export type Theirs = { readonly gone: 'row' | 'column' } | { readonly value: CellValue | null; readonly column: Column }
+
+/** A value as the server has it once its column has become `to`. `lost`: not all of it fits there. */
+export function carry(value: CellValue | null, from: Column, to: Column): { value: CellValue | null; lost: boolean } {
+  if (value === null || (from.type === to.type && typeSpecs[to.type].valid(value, to))) return { value, lost: false }
+  const r = from.type === to.type ? { value, lost: true } : convertCell(value, from, to)
+  if (r.value === null || typeSpecs[to.type].valid(r.value, to)) return { value: r.value, lost: r.lost }
+  // An option that was taken away leaves the cells that had it with their others.
+  const left = to.type === 'multi' ? idsOf(r.value).filter((id) => typeSpecs.multi.valid([id], to)) : []
+  return { value: left.length ? left : null, lost: true }
+}
+
+/**
+ * One waiting change against what was just read. Most still stand on what the person saw and go out
+ * again; one on a cell that now holds something else, or nothing it fits in, is put to the person.
+ */
+export function judge(
+  edit: CellEdit,
+  to: Column | undefined,
+  row: { readonly cells: Cells } | 'new' | 'gone',
+): { readonly keep: CellEdit } | { readonly clash: Theirs } | 'done' {
+  // Already saved, or put back to what it was: whoever changed the cell after that had seen it.
+  const untouched = sameValue(edit.value, edit.base)
+  if (row === 'gone' || !to) {
+    return untouched || edit.value === null ? 'done' : { clash: { gone: row === 'gone' ? 'row' : 'column' } }
+  }
+  const now = row === 'new' ? null : (row.cells[to.id] ?? null)
+  const mine = carry(edit.value, edit.column, to)
+  const carried = (v: CellValue | null) => carry(v, edit.column, to).value
+  if (!mine.lost && sameValue(now, mine.value)) return 'done'
+  if (row === 'new') {
+    if (mine.lost) return untouched ? 'done' : { clash: { value: null, column: to } }
+    return { keep: { column: to, value: mine.value, base: carried(edit.base), sent: edit.sent.map(carried) } }
+  }
+  const own = edit.sent.some((v) => sameValue(now, carried(v)))
+  if (untouched && !own) return 'done'
+  if (mine.lost || (!own && !sameValue(now, carried(edit.base)))) return { clash: { value: now, column: to } }
+  return { keep: { column: to, value: mine.value, base: now, sent: [] } }
+}
+
+/** Whether what the person typed can go in the cell as it is now. */
+export const fits = (mine: CellValue | null, column: Column, theirs: Theirs): boolean =>
+  'column' in theirs && !carry(mine, column, theirs.column).lost

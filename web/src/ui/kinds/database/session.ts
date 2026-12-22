@@ -2,7 +2,6 @@ import {
   type Cells,
   type CellValue,
   type Column,
-  convertCell,
   digestOf,
   emptyConfig,
   filterRows,
@@ -18,6 +17,7 @@ import type { Input, Output } from '../../../api/contract'
 import { failureOf } from '../../../state/feedback'
 import type { StrandedWork } from '../../../state/stranded'
 import { text } from '../../../text'
+import { type CellEdit, carry, judge, type Theirs } from './rules'
 
 type Loaded = Extract<Output<'database.rows'>, { unchanged: false }>
 type ServerRow = Loaded['rows'][number]
@@ -28,12 +28,12 @@ export type Effects = Output<'database.change_schema'>['effects']
 /** A cell someone else changed, or whose row or column is gone, while the person had their own value for it. */
 export type CellClash = {
   readonly rowId: string
+  /** The column as it was when `mine` was typed; it may have another type now. */
   readonly column: Column
   /** The row by its first column, as it was. */
   readonly label: string
   readonly mine: CellValue | null
-  /** What is there now; `gone` when the row or the column no longer is. */
-  readonly theirs: { readonly gone: 'row' | 'column' } | { readonly value: CellValue | null }
+  readonly theirs: Theirs
   readonly who: string | null
 }
 
@@ -88,16 +88,6 @@ type Pending = {
   move: { after: string | null | undefined } | null
   cells: Map<string, CellEdit>
 }
-type CellEdit = {
-  value: CellValue | null
-  base: CellValue | null
-  /**
-   * Values for this cell that went out and may be on the server: the write is under way, or its
-   * answer never came. Finding one of these there later is the person's own work, not someone else's.
-   */
-  sent: readonly (CellValue | null)[]
-}
-
 const RETRY_MS = [2000, 4000, 8000, 15000]
 /** Resizing and typing into a filter send a change per step; the last one a moment later is enough. */
 const VIEW_QUIET_MS = 500
@@ -205,12 +195,9 @@ export class TableSession {
   private strand(why: StrandedWork['why']) {
     const t = text.database.strandedCell
     const lines = [...this.pending].flatMap(([id, p]) =>
-      [...p.cells].flatMap(([columnId, { value }]) => {
-        const column = this.columns.find((c) => c.id === columnId)
-        return column && value !== null
-          ? [t(this.labelOf(id), column.name, typeSpecs[column.type].text(value, column))]
-          : []
-      }),
+      [...p.cells.values()].flatMap(({ value, column }) =>
+        value === null ? [] : [t(this.labelOf(id), column.name, typeSpecs[column.type].text(value, column))],
+      ),
     )
     for (const c of this.state.clashes) {
       if (c.mine !== null) lines.push(t(c.label, c.column.name, typeSpecs[c.column.type].text(c.mine, c.column)))
@@ -386,49 +373,24 @@ export class TableSession {
     else this.arrange()
   }
 
-  /**
-   * Checks each change waiting here against the rows just read. Most still stand on what the person
-   * saw and go out again as they are; one on a cell that now holds something else becomes a clash.
-   */
+  /** Checks each change waiting here, and each one put to the person already, against the rows just read. */
   private rebase(had: ReadonlyMap<string, ServerRow>) {
     const fresh: CellClash[] = []
     const byId = new Map(this.columns.map((c) => [c.id, c]))
-    const old = new Map(this.state.columns.map((c) => [c.id, c]))
     for (const id of this.deletes) if (!this.server.has(id)) this.deletes.delete(id)
     for (const [id, p] of this.pending) {
       const row = this.server.get(id)
       this.touch(id)
       const label = this.labelOf(id, had)
-      const clash = (columnId: string, mine: CellValue | null, theirs: CellClash['theirs']) => {
-        const column = old.get(columnId) ?? byId.get(columnId)
-        if (column) fresh.push({ rowId: id, column, label, mine, theirs, who: null })
-        p.cells.delete(columnId)
-      }
       for (const [columnId, edit] of [...p.cells]) {
-        const column = byId.get(columnId)
-        const was = old.get(columnId)
-        if (!row && !p.create) clash(columnId, edit.value, { gone: 'row' })
-        else if (!column) clash(columnId, edit.value, { gone: 'column' })
-        else {
-          const now = row?.cells[columnId] ?? null
-          let mine = edit.value
-          if (mine !== null && was && !typeSpecs[column.type].valid(mine, column)) {
-            const converted = was.type === column.type ? { value: null, lost: true } : convertCell(mine, was, column)
-            if (converted.lost) {
-              clash(columnId, edit.value, { value: now })
-              continue
-            }
-            mine = converted.value
-            edit.value = mine
-            edit.base = now
-          }
-          if (sameValue(now, mine)) p.cells.delete(columnId)
-          else if (row && ![edit.base, ...edit.sent].some((v) => sameValue(now, v)))
-            clash(columnId, mine, { value: now })
-          else if (row) {
-            edit.base = now
-            edit.sent = []
-          }
+        const verdict = judge(edit, byId.get(columnId), row ?? (p.create ? 'new' : 'gone'))
+        if (typeof verdict === 'object' && 'keep' in verdict) {
+          p.cells.set(columnId, verdict.keep)
+          continue
+        }
+        p.cells.delete(columnId)
+        if (verdict !== 'done') {
+          fresh.push({ rowId: id, column: edit.column, label, mine: edit.value, theirs: verdict.clash, who: null })
         }
       }
       if (row && p.create) {
@@ -442,7 +404,30 @@ export class TableSession {
       }
       if (!p.create && !p.move && p.cells.size === 0) this.pending.delete(id)
     }
+    this.retell()
     if (fresh.length) this.clash(fresh)
+  }
+
+  /** What the person is choosing between has to be what is there: brings open clashes up to date. */
+  private retell() {
+    const next = this.state.clashes.flatMap((c) => {
+      const row = this.server.get(c.rowId)
+      const column = this.columns.find((x) => x.id === c.column.id)
+      const theirs: Theirs =
+        !row && !this.pending.get(c.rowId)?.create
+          ? { gone: 'row' }
+          : !column
+            ? { gone: 'column' }
+            : { value: row?.cells[column.id] ?? null, column }
+      if ('gone' in theirs) return c.mine === null ? [] : 'gone' in c.theirs ? [c] : [{ ...c, theirs, who: null }]
+      const mine = carry(c.mine, c.column, theirs.column)
+      if (!mine.lost && sameValue(mine.value, theirs.value)) return []
+      const told = 'column' in c.theirs && sameValue(c.theirs.value, theirs.value)
+      return told && c.theirs.column === theirs.column ? [c] : [{ ...c, theirs, who: told ? c.who : null }]
+    })
+    if (next.length === this.state.clashes.length && next.every((c, i) => c === this.state.clashes[i])) return
+    this.set({ clashes: next })
+    void this.nameWriters(new Set(next.filter((c) => !c.who).map((c) => c.rowId)))
   }
 
   /** Puts these to the person, each in place of an earlier one about the same cell. */
@@ -482,25 +467,30 @@ export class TableSession {
    */
   edit(rowId: string, column: Column, value: CellValue | null, seen: CellValue | null) {
     if (sameValue(value, seen)) return
-    const columnId = column.id
     const row = this.withEdits(rowId)
-    const now = row?.cells[columnId] ?? null
-    const gone = !row ? 'row' : this.columns.some((c) => c.id === columnId) ? null : 'column'
-    if (gone || (!sameValue(now, seen) && !sameValue(now, value))) {
+    const to = this.columns.find((c) => c.id === column.id)
+    // An option added while its list was open is only in the column as it is now.
+    const from = to?.type === column.type && !carry(value, to, to).lost ? to : column
+    const clash = (theirs: Theirs) => {
       // Emptying a cell that is no longer there leaves nothing to tell.
-      if (gone && value === null) return
-      const theirs: CellClash['theirs'] = gone ? { gone } : { value: now }
-      this.clash([{ rowId, column, label: this.labelOf(rowId), mine: value, theirs, who: null }])
+      if ('gone' in theirs && value === null) return
+      this.clash([{ rowId, column: from, label: this.labelOf(rowId), mine: value, theirs, who: null }])
       this.keep()
-      return
+    }
+    if (!row) return clash({ gone: 'row' })
+    if (!to) return clash({ gone: 'column' })
+    const now = row.cells[to.id] ?? null
+    const mine = carry(value, from, to)
+    if (mine.lost || (!sameValue(now, carry(seen, column, to).value) && !sameValue(now, mine.value))) {
+      return clash({ value: now, column: to })
     }
     const p = this.pendingFor(rowId)
-    const { base, sent } = p.cells.get(columnId) ?? { base: seen, sent: [] }
-    p.cells.set(columnId, { value, base, sent })
+    const { base, sent } = p.cells.get(to.id) ?? { base: now, sent: [] }
+    p.cells.set(to.id, { column: to, value: mine.value, base, sent })
     // Back to what it was: nothing to send, unless a value in between may have reached the server, or did
     // and has not been read back.
-    const known = this.server.get(rowId)?.cells[columnId] ?? null
-    if (sameValue(value, base) && sameValue(base, known) && !p.create && sent.length === 0) p.cells.delete(columnId)
+    const known = this.server.get(rowId)?.cells[to.id] ?? null
+    if (sameValue(mine.value, base) && sameValue(base, known) && !p.create && sent.length === 0) p.cells.delete(to.id)
     if (!p.create && !p.move && p.cells.size === 0) this.pending.delete(rowId)
     this.render()
     this.keep()
@@ -738,10 +728,12 @@ export class TableSession {
 
   /** The person picked a version. Theirs is on screen already; mine goes on top of it. */
   resolve(clash: CellClash, keep: 'mine' | 'theirs') {
-    this.set({ clashes: this.state.clashes.filter((c) => c !== clash) })
-    if (keep === 'theirs' || 'gone' in clash.theirs) return
-    const now = this.withEdits(clash.rowId)?.cells[clash.column.id] ?? null
-    this.edit(clash.rowId, clash.column, clash.mine, now)
+    const { rowId, column, theirs } = clash
+    this.set({ clashes: this.state.clashes.filter((c) => c.rowId !== rowId || c.column.id !== column.id) })
+    if (keep === 'theirs' || 'gone' in theirs) return
+    // What they typed there since then gives way as well: they chose with both in view.
+    const own = this.pending.get(rowId)?.cells.get(column.id)
+    this.edit(rowId, theirs.column, carry(clash.mine, column, theirs.column).value, own ? own.value : theirs.value)
   }
 
   // The view and the columns

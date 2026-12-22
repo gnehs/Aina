@@ -597,6 +597,8 @@ export const text = {
       changed: (who: string | null) => `${who ?? '別人'}在你存檔之前也改了這一格。選一個留下。`,
       rowGone: (who: string | null) => `${who ?? '別人'}已經把這一列刪掉了，你改的內容沒有地方放。`,
       columnGone: '這個欄位已經被刪掉了，你改的內容沒有地方放。',
+      retyped: (type: string) => `這個欄位已經改成${type}，你打的內容放不進去。需要的話先複製。`,
+      optionGone: '你選的選項已經被拿掉了，所以存不進去。',
       mine: '你的版本',
       theirs: '對方的版本',
       keepMine: '保留我的',
