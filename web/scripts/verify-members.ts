@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { type Browser, chromium, type Page } from 'playwright'
+import { type Browser, chromium, type Locator, type Page } from 'playwright'
 import { closeSettings, openSettings, settingsDialog } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
@@ -205,6 +205,10 @@ async function tool(client: Client, name: string, args: Record<string, unknown>)
   logMcp(`callTool ${name} ${JSON.stringify(args)}`, text)
   return { isError: r.isError ?? false, outcome: JSON.parse(text) }
 }
+
+/** Making an agent and its token by hand is behind disclosures: connecting one with a prompt comes first. */
+const byHand = (page: Page) => page.getByText('手動建立', { exact: true }).click()
+const agentDetails = (section: Locator) => section.getByText('詳細資訊和 token').click()
 
 const steps: StepResult[] = []
 let broken = false
@@ -398,6 +402,7 @@ try {
     await shot(ming.page, 'ming-agents-closed')
     await shareDialog(ming.page).getByRole('button', { name: '關閉' }).click()
     await openSettings(ming.page, 'Agent')
+    await byHand(ming.page)
     await ming.page.getByLabel('名稱', { exact: true }).fill(mingsAgent)
     await ming.page.getByRole('button', { name: '建立', exact: true }).click()
     await ming.page
@@ -435,6 +440,7 @@ try {
 
   await step('小安建立 Agent、授權專案、發只限這個專案的 token', async () => {
     await openSettings(ann.page, 'Agent')
+    await byHand(ann.page)
     await ann.page.getByLabel('名稱', { exact: true }).fill(AGENT)
     await ann.page.getByRole('button', { name: '建立', exact: true }).click()
     const section = ann.page.locator('.agent-section').filter({ hasText: AGENT })
@@ -446,6 +452,7 @@ try {
       .getByRole('list', { name: `${AGENT}：能進的專案` })
       .getByText(PROJECT)
       .waitFor()
+    await agentDetails(section)
     await section.getByLabel('token 名稱（選填）').fill('筆電上的 Claude')
     await section.getByRole('radio', { name: '只限下面勾選的專案' }).check()
     await section.locator('.token-projects').getByRole('checkbox', { name: PROJECT }).check()
@@ -545,6 +552,7 @@ try {
   await step('Token 列表顯示最近使用和來源，撤銷後 MCP 下一個呼叫失敗', async () => {
     await ann.page.goto(`${BASE}/agents`)
     const section = ann.page.locator('.agent-section').filter({ hasText: AGENT })
+    await agentDetails(section)
     const tokens = section.getByRole('list', { name: `${AGENT}：Token` })
     const row = tokens.getByRole('listitem').filter({ hasText: '筆電上的 Claude' })
     await row.getByText(/最近使用：.*MCP · .*aina-verify/).waitFor()
@@ -611,6 +619,7 @@ try {
       await shareDialog(phone.page).getByRole('button', { name: '關閉' }).click()
       await phone.page.goto(`${BASE}/agents`)
       const section = phone.page.locator('.agent-section').filter({ hasText: AGENT })
+      await agentDetails(section)
       await section.getByLabel('token 名稱（選填）').fill('手機')
       await section.getByRole('button', { name: '發 token' }).click()
       await section.getByRole('textbox', { name: 'Token', exact: true }).waitFor()

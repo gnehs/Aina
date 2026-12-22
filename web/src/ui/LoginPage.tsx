@@ -11,6 +11,7 @@ import {
   passwordLogin,
   startSso,
 } from '../api/auth'
+import { connectPath } from '../state/connect'
 import { clearSsoFailure, ssoFailure, ssoFailureText } from '../state/sso'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
@@ -144,6 +145,8 @@ export default function LoginPage() {
           <p className="login-expired" role="status">
             {text.login.expired}
           </p>
+        ) : location.pathname === connectPath ? (
+          <p className="login-lead">{text.connect.logInFirst}</p>
         ) : null}
         {methods === null ? (
           <p className="muted login-loading" role="status" aria-busy="true">

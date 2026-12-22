@@ -13,8 +13,9 @@ import { type FormEvent, useCallback, useEffect, useId, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import type { Project } from '../../domain'
+import { rememberConnectProject } from '../../state/connect'
 import { notify, reportFailure } from '../../state/feedback'
-import { navigate } from '../../state/router'
+import { navigate, openSettings } from '../../state/router'
 import { workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { IconPickerBody } from '../IconPicker'
@@ -263,7 +264,7 @@ export default function ShareDialog({
                     </span>
                     <span className="item-main">
                       <span className="item-title">
-                        {text.share.agentOf(a.name, a.owner.displayName)}
+                        {text.share.agentOf(text.agents.label(a.name, a.system), a.owner.displayName)}
                         {a.byMember ? <span className="badge muted">{text.share.byMember}</span> : null}
                       </span>
                       <span className="item-meta">
@@ -292,6 +293,20 @@ export default function ShareDialog({
                 ))}
               </ul>
             )}
+            {listing !== null && (owner || listing.memberAgents) ? (
+              <button
+                type="button"
+                className="button share-connect"
+                onClick={() => {
+                  rememberConnectProject(listing.you.userId, project.id)
+                  onOpenChange(false)
+                  openSettings('agents')
+                }}
+              >
+                <Bot size={15} strokeWidth={1.75} aria-hidden="true" />
+                {text.connect.title}
+              </button>
+            ) : null}
             {listing === null || listing.removedAgents.length === 0 ? null : (
               <>
                 <h3 className="share-subtitle">{text.share.removedAgentsTitle}</h3>
@@ -303,7 +318,9 @@ export default function ShareDialog({
                         <Bot size={16} strokeWidth={1.75} />
                       </span>
                       <span className="item-main">
-                        <span className="item-title">{text.share.agentOf(a.name, a.owner.displayName)}</span>
+                        <span className="item-title">
+                          {text.share.agentOf(text.agents.label(a.name, a.system), a.owner.displayName)}
+                        </span>
                       </span>
                       {owner ? (
                         <span className="item-actions">
