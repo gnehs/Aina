@@ -1,0 +1,964 @@
+/**
+ * Databases in headless Chromium against a real server.
+ */
+import { type ChildProcess, spawn } from 'node:child_process'
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { type Browser, type BrowserContext, chromium, type Locator, type Page } from 'playwright'
+
+const WEB = new URL('..', import.meta.url).pathname
+const REPO = join(WEB, '..')
+const OUT = join(WEB, 'out', 'database')
+const MCP_LOG = join(OUT, 'mcp.log')
+const ASSETS = join(REPO, 'docs/decisions/assets')
+const PORT = Number(process.env.VERIFY_PORT ?? 3940)
+const BASE = `http://localhost:${PORT}`
+const PROJECT = '京都旅行'
+const AGENT = 'Rakazo'
+
+/** Statuses the app gets on purpose: a conflict on save, a request while offline. */
+const EXPECTED = /Failed to load resource: (the server responded with a status of (409)|net::ERR_INTERNET_DISCONNECTED)/
+
+const PUBLISH: Record<string, string> = {}
+
+type StepResult = { step: string; ok: boolean; detail?: string }
+
+function assert(cond: unknown, message: string): asserts cond {
+  if (!cond) throw new Error(message)
+}
+
+function startServer(dataDir: string): { proc: ChildProcess; setupLink: Promise<string> } {
+  const proc = spawn('bun', ['server/src/main.ts'], {
+    cwd: REPO,
+    env: { ...process.env, AINA_DATA: dataDir, PORT: String(PORT), AINA_ORIGIN: BASE },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let log = ''
+  const setupLink = new Promise<string>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`no setup link in the startup log:\n${log}`)), 15000)
+    const onData = (chunk: Buffer) => {
+      log += chunk.toString()
+      const m = log.match(/https?:\/\/\S+\/auth\/setup\/\S+/)
+      if (m) {
+        clearTimeout(timer)
+        resolve(m[0])
+      }
+    }
+    proc.stdout?.on('data', onData)
+    proc.stderr?.on('data', onData)
+  })
+  return { proc, setupLink }
+}
+
+const consoleErrors: string[] = []
+let expectedHttp = 0
+
+type Viewer = { page: Page; context: BrowserContext; close: () => Promise<void> }
+async function open(
+  browser: Browser,
+  opts: {
+    scheme?: 'light' | 'dark'
+    mobile?: boolean
+    state?: Awaited<ReturnType<BrowserContext['storageState']>>
+  } = {},
+): Promise<Viewer> {
+  const mobile = opts.mobile ?? false
+  const context = await browser.newContext({
+    viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 860 },
+    colorScheme: opts.scheme ?? 'light',
+    isMobile: mobile,
+    hasTouch: mobile,
+    deviceScaleFactor: 1,
+    locale: 'zh-TW',
+    timezoneId: 'Asia/Taipei',
+    ...(opts.state ? { storageState: opts.state } : {}),
+  })
+  await context.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (e) => {
+      console.error(
+        `CSP ${e.violatedDirective} blocked ${e.blockedURI || 'inline'} at ${e.sourceFile}:${e.lineNumber} sample=${JSON.stringify(e.sample)}`,
+      )
+    })
+  })
+  const page = await context.newPage()
+  current = page
+  page.setDefaultTimeout(8000)
+  page.on('console', (m) => {
+    if (m.type() !== 'error' && m.type() !== 'warning') return
+    if (EXPECTED.test(m.text())) expectedHttp++
+    else consoleErrors.push(`${m.type()}: ${m.text()}`)
+  })
+  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
+  return { page, context, close: () => context.close() }
+}
+
+async function shot(page: Page, name: string) {
+  // Long enough for a sheet to come to rest.
+  await page.waitForTimeout(600)
+  await page.screenshot({ path: join(OUT, `${name}.png`) })
+}
+
+async function checkIconsOpaque(page: Page): Promise<string[]> {
+  await page.waitForTimeout(700)
+  return page.evaluate(() => {
+    const bad: string[] = []
+    const alphaOf = (color: string) => {
+      const m = color.match(/rgba?\(([^)]+)\)/)
+      if (m?.[1]) {
+        const parts = m[1].split(/[ ,/]+/).filter(Boolean)
+        return parts.length === 4 ? Number(parts[3]) : 1
+      }
+      const c = color.match(/color\([^)]*\/\s*([\d.]+)\)/)
+      return c?.[1] ? Number(c[1]) : 1
+    }
+    for (const svg of document.querySelectorAll('svg')) {
+      const rect = svg.getBoundingClientRect()
+      if (!rect.width || !svg.checkVisibility()) continue
+      let el: Element | null = svg
+      while (el && el !== document.documentElement) {
+        const cs = getComputedStyle(el)
+        if (Number(cs.opacity) < 1 && !el.matches('[data-starting-style],[data-ending-style]')) {
+          bad.push(`opacity ${cs.opacity} on ${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}`)
+          break
+        }
+        el = el.parentElement
+      }
+      const color = getComputedStyle(svg).color
+      if (alphaOf(color) < 1) bad.push(`translucent icon color ${color} in .${svg.parentElement?.className}`)
+    }
+    return [...new Set(bad)]
+  })
+}
+
+async function dismissToasts(page: Page) {
+  for (const close of await page.locator('.toast button').all()) await close.click().catch(() => {})
+}
+
+type Outcome<T> =
+  { ok: true; value: T } | { ok: false; error: { code: string; message: string; issues?: { message: string }[] } }
+
+/** One action through the same endpoint the app uses, as the signed-in person. */
+async function call<T>(page: Page, name: string, input: unknown): Promise<T> {
+  const r = await page.evaluate(
+    async ([n, i]) => {
+      const res = await fetch(`/api/actions/${n}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(i),
+      })
+      return res.text()
+    },
+    [name, input] as const,
+  )
+  const out = JSON.parse(r) as Outcome<T>
+  if (!out.ok) throw new Error(`${name}: ${out.error.code} ${out.error.message}`)
+  return out.value
+}
+
+function logMcp(label: string, value: unknown) {
+  appendFileSync(MCP_LOG, `## ${label}\n${typeof value === 'string' ? value : JSON.stringify(value, null, 2)}\n\n`)
+}
+
+async function connect(url: string, token: string): Promise<Client> {
+  const client = new Client({ name: 'aina-verify', version: '1.0.0' })
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    requestInit: { headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'aina-verify/1.0' } },
+  })
+  await client.connect(transport)
+  return client
+}
+
+type ToolText = { content: { type: string; text: string }[]; isError?: boolean }
+async function tool<T>(client: Client, name: string, args: Record<string, unknown>): Promise<T> {
+  const r = (await client.callTool({ name, arguments: args })) as ToolText
+  const text = r.content.map((c) => c.text).join('')
+  logMcp(`callTool ${name} ${JSON.stringify(args)}`, text)
+  const out = JSON.parse(text) as Outcome<T>
+  if (!out.ok) throw new Error(`${name}: ${JSON.stringify(out.error)}`)
+  return out.value
+}
+
+const steps: StepResult[] = []
+/** The page last opened, for a picture of what went wrong. */
+let current: Page | null = null
+let broken = false
+async function step(name: string, fn: () => Promise<void>) {
+  if (broken) {
+    steps.push({ step: name, ok: false, detail: 'skipped after an earlier failure' })
+    return
+  }
+  try {
+    await fn()
+    steps.push({ step: name, ok: true })
+  } catch (e) {
+    broken = true
+    await current?.screenshot({ path: join(OUT, 'failed.png') }).catch(() => {})
+    steps.push({ step: name, ok: false, detail: (e as Error).message.replace(/\s+/g, ' ').slice(0, 400) })
+  }
+}
+
+type Queried = {
+  basis: number
+  total: number
+  rows: { rowId: string; cells: Record<string, unknown> }[]
+  columns: { name: string; type: string; options?: string[] }[]
+  summaries: { column: string; kind: string; value: number | null }[]
+}
+
+const grid = (page: Page) => page.getByRole('grid', { name: '資料表格' })
+/** A cell by the row's place (1 is the first) and the column's name. */
+async function cell(page: Page, row: number, column: string): Promise<Locator> {
+  const at = await page.getByRole('columnheader', { name: `${column}，` }).getAttribute('aria-colindex')
+  return page.locator(`.db-body [aria-rowindex="${row + 1}"] [aria-colindex="${at}"]`)
+}
+const header = (page: Page, column: string) => page.getByRole('columnheader', { name: `${column}，` })
+const cellText = async (page: Page, row: number, column: string) =>
+  ((await (await cell(page, row, column)).textContent()) ?? '').trim()
+const editor = (page: Page) => page.locator('.db-input textarea')
+const panel = (page: Page) => page.locator('.db-editor')
+const saved = (page: Page) => page.locator('.db-status[data-state="saved"]').waitFor({ timeout: 10000 })
+const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
+
+/** Which cell has the focus, as `row|column name`. */
+const focusedAt = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement?.closest<HTMLElement>('[aria-colindex]')
+    const col = el?.getAttribute('aria-colindex')
+    const line = el?.closest('[role="row"]')?.getAttribute('aria-rowindex')
+    const head = document.querySelector(`.db-head [aria-colindex="${col}"]`)?.getAttribute('aria-label')
+    return `${Number(line) - 1}|${head?.split('，')[0] ?? ''}`
+  })
+
+async function until(what: string, check: () => Promise<boolean>, ms = 8000) {
+  const end = Date.now() + ms
+  while (!(await check())) {
+    if (Date.now() > end) throw new Error(`waited for ${what}`)
+    await new Promise((r) => setTimeout(r, 80))
+  }
+}
+
+async function pick(page: Page, menuItem: string) {
+  await page.getByRole('menuitem', { name: menuItem, exact: true }).click()
+}
+
+const dataDir = mkdtempSync(join(tmpdir(), 'aina-verify-database-'))
+const server = startServer(dataDir)
+let failed = false
+rmSync(OUT, { recursive: true, force: true })
+mkdirSync(OUT, { recursive: true })
+const measured: string[] = []
+try {
+  const setup = await server.setupLink
+  const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
+  const ann = await open(browser)
+  let projectId = ''
+  let tableId = ''
+  let tableUrl = ''
+  let mcp = null as Client | null
+  let second = null as Viewer | null
+  const query = (more: Record<string, unknown> = {}) =>
+    call<Queried>(ann.page, 'database.query', { projectId, nodeId: tableId, ...more })
+  const createNode = async (kind: string, title: string) => {
+    const { basis } = await call<{ basis: number }>(ann.page, 'projects.get', { projectId })
+    return call<{ id: string }>(ann.page, 'tree.create_node', { projectId, basis, parentId: null, kind, title })
+  }
+
+  await step('小安建立帳號、專案和一個資料庫，打開就是一張有欄位的表', async () => {
+    const { page } = ann
+    await page.goto(setup)
+    await page.locator('input[name="username"]').fill('ann')
+    await page.locator('input[name="displayName"]').fill('小安')
+    await page.getByRole('button', { name: '建立並登入' }).click()
+    await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+    projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
+    tableId = (await createNode('database', '景點清單')).id
+    tableUrl = `${BASE}/p/${projectId}/n/${tableId}`
+    await page.goto(tableUrl)
+    await grid(page).waitFor()
+    for (const name of ['名稱', '日期', '類別']) await header(page, name).waitFor()
+    await page.getByText('還沒有資料，從第一列開始吧。').waitFor()
+    await shot(page, 'empty')
+  })
+
+  await step('新增列後直接打字；Tab 一格一格往下填，日期選日曆，類別就地新增選項', async () => {
+    const { page } = ann
+    await page.locator('.db-add').click()
+    await editor(page).waitFor()
+    await page.keyboard.type('伏見稻荷大社')
+    await page.keyboard.press('Tab')
+    await panel(page).getByLabel('日期', { exact: true }).fill('2026-04-01')
+    await shot(page, 'date')
+    await page.keyboard.press('Enter')
+    await until('the date in the cell', async () => (await cellText(page, 1, '日期')) === '2026/4/1 週三')
+    await until('focus back on the cell', async () => (await focusedAt(page)) === '1|日期')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await panel(page).getByRole('combobox').fill('景點')
+    await page.getByRole('option', { name: '新增「景點」' }).waitFor()
+    await shot(page, 'select')
+    await page.keyboard.press('Enter')
+    await until('the option in the cell', async () => (await cellText(page, 1, '類別')) === '景點')
+    await saved(page)
+    const [row] = (await query()).rows
+    assert(
+      JSON.stringify(row?.cells) === JSON.stringify({ 名稱: '伏見稻荷大社', 日期: '2026-04-01', 類別: '景點' }),
+      `the server has the row: ${JSON.stringify(row)}`,
+    )
+  })
+  await step('新增欄位：預算（數字）、去過（勾選）、標籤（多選）、網址，各用各的編輯方式', async () => {
+    const { page } = ann
+    for (const [name, type] of [
+      ['預算', '數字'],
+      ['去過', '勾選'],
+      ['標籤', '多選'],
+      ['官網', '網址'],
+    ] as const) {
+      await page.getByRole('columnheader', { name: '新增欄位' }).click()
+      await page.getByLabel('名稱', { exact: true }).fill(name)
+      await page.locator('.db-type', { hasText: type }).click()
+      if (name === '預算') await shot(page, 'new-column')
+      await page.keyboard.press('Enter')
+      await header(page, name).waitFor()
+    }
+    await (await cell(page, 1, '預算')).click()
+    await page.keyboard.type('一千')
+    await page.keyboard.press('Enter')
+    await page.getByRole('alert').getByText('請只輸入數字').waitFor()
+    await page.keyboard.press(`${mod}+A`)
+    await page.keyboard.type('1,200')
+    await page.keyboard.press('Tab')
+    await until('the number', async () => (await cellText(page, 1, '預算')) === '1,200')
+    await until('focus on the checkbox', async () => (await focusedAt(page)) === '1|去過')
+    await page.keyboard.press('Space')
+    await until('checked', async () => (await cellText(page, 1, '去過')) === '已勾選')
+    await (await cell(page, 1, '標籤')).click()
+    for (const tag of ['神社', '免費']) {
+      await panel(page).getByRole('combobox').fill(tag)
+      await page.getByRole('option', { name: `新增「${tag}」` }).click()
+      await panel(page).locator('.db-picked').getByText(tag).waitFor()
+    }
+    await shot(page, 'multi')
+    await page.keyboard.press('Tab')
+    await editor(page).waitFor()
+    await page.keyboard.type('inari.jp/')
+    await page.keyboard.press('Enter')
+    await until('the address', async () => (await cellText(page, 1, '官網')).startsWith('inari.jp'))
+    const link = (await cell(page, 1, '官網')).getByRole('link')
+    assert((await link.getAttribute('href')) === 'https://inari.jp/', 'the address opens')
+    assert((await link.getAttribute('rel')) === 'noopener noreferrer', 'without handing this page over')
+    await saved(page)
+    const [row] = (await query()).rows
+    const want = { 名稱: '伏見稻荷大社', 日期: '2026-04-01', 類別: '景點', 預算: 1200, 去過: true }
+    const got = JSON.stringify({ ...row?.cells })
+    assert(got === JSON.stringify({ ...want, 標籤: ['神社', '免費'], 官網: 'https://inari.jp/' }), got)
+  })
+
+  await step('真的 MCP 客戶端查和寫：網頁自己出現新的列，錯誤說得出怎麼修', async () => {
+    const { page } = ann
+    const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })
+    await call(page, 'agents.set_grant', { agentId: agent.id, projectId, role: 'use' })
+    const issued = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', {
+      agentId: agent.id,
+      name: null,
+      projects: [projectId],
+      expiresAt: null,
+    })
+    mcp = await connect(issued.mcpUrl, issued.token)
+    const names = (await mcp.listTools()).tools.map((t) => t.name)
+    for (const n of ['query_table', 'write_rows', 'change_schema']) assert(names.includes(n), `tool ${n} is listed`)
+    const at = { projectId, nodeId: tableId }
+    const read = await tool<Queried>(mcp, 'query_table', at)
+    assert(read.rows[0]?.cells.類別 === '景點' && read.columns.length === 7, 'the agent reads names, not ids')
+    const refused = await tool(mcp, 'write_rows', {
+      ...at,
+      basis: read.basis,
+      rows: [{ cells: { 名稱: '錦市場', 類別: '美食' } }],
+      reason: '試試看',
+    }).then(
+      () => null,
+      (e: Error) => e.message,
+    )
+    assert(refused?.includes('美食') && refused.includes('addOptions'), `says how to fix it: ${refused}`)
+    await tool(mcp, 'write_rows', {
+      ...at,
+      basis: read.basis,
+      addOptions: true,
+      reason: '使用者請我把清單排完',
+      rows: [
+        ['錦市場', '2026-04-01', '美食', 3000, ['免費入場']],
+        ['清水寺', '2026-04-02', '景點', 500, ['世界遺產']],
+        ['二條城', '2026-04-02', '景點', 1300, ['世界遺產']],
+        ['嵐山竹林', '2026-04-03', '景點', 0, ['免費']],
+        ['京都站到嵐山', '2026-04-03T09:30', '交通', 240, []],
+        ['鴨川散步', '2026-04-04', '散步', 0, ['免費']],
+      ].map(([名稱, 日期, 類別, 預算, 標籤]) => ({ cells: { 名稱, 日期, 類別, 預算, 標籤 } })),
+    })
+    await grid(page).getByText('嵐山竹林').waitFor()
+    assert((await cellText(page, 6, '日期')) === '2026/4/3 週五 09:30', 'the time as written, in no time zone')
+    const wide = await page.evaluate(() => {
+      const el = document.querySelector('.db-scroll')
+      const budget = document.querySelector('.db-head [aria-label^="預算"]')?.getBoundingClientRect()
+      return {
+        fits: (budget?.right ?? 9999) <= window.innerWidth,
+        scroll: (el?.scrollWidth ?? 0) - (el?.clientWidth ?? 0),
+      }
+    })
+    assert(wide.fits, '景點、日期、類別、預算 all in view at 1280')
+    const bad = await checkIconsOpaque(page)
+    assert(bad.length === 0, bad.join('; '))
+    await page.mouse.move(700, 600)
+    await shot(page, 'table')
+  })
+
+  await step('排序、篩選、小計從欄位選單和工具列設，重新整理後還在，伺服器算的一樣', async () => {
+    const { page } = ann
+    await header(page, '預算').click()
+    await shot(page, 'column-menu')
+    await pick(page, '由大到小排序')
+    await until('sorted', async () => (await cellText(page, 1, '名稱')) === '錦市場')
+    assert((await header(page, '預算').getAttribute('aria-sort')) === 'descending', 'aria-sort')
+    await page.locator('.db-foot [aria-label="「預算」的小計"]').click()
+    await page.getByRole('menuitemradio', { name: '總和' }).click()
+    const foot = page.locator('.db-foot .db-summary')
+    await foot.waitFor()
+    assert(((await foot.textContent()) ?? '') === '總和6,240', `sum: ${await foot.textContent()}`)
+    await header(page, '類別').click()
+    await pick(page, '用這一欄篩選')
+    await page.getByLabel('值', { exact: true }).selectOption({ label: '景點' })
+    await until('filtered', async () => (await grid(page).getAttribute('aria-rowcount')) === '6')
+    assert(((await foot.textContent()) ?? '') === '總和3,000', `sum of the filtered: ${await foot.textContent()}`)
+    await page.getByText('7 列中的 4 列').waitFor()
+    await shot(page, 'filter')
+    await page.keyboard.press('Escape')
+    await saved(page)
+    await page.waitForTimeout(700)
+    await saved(page)
+    await page.reload()
+    await page.getByText('7 列中的 4 列').waitFor()
+    const server = await query({
+      filter: [{ column: '類別', op: 'eq', value: '景點' }],
+      sort: [{ column: '預算', direction: 'desc' }],
+      summaries: [{ column: '預算', kind: 'sum' }],
+    })
+    const onScreen = await Promise.all([1, 2, 3, 4].map((n) => cellText(page, n, '名稱')))
+    assert(
+      JSON.stringify(server.rows.map((r) => r.cells.名稱)) === JSON.stringify(onScreen) &&
+        server.summaries[0]?.value === 3000,
+      `same as the server: ${onScreen}`,
+    )
+    await page.getByRole('button', { name: /^篩選/ }).click()
+    await page.getByRole('button', { name: '移除這個條件' }).click()
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: /^排序/ }).click()
+    await page.getByRole('button', { name: '移除這個排序' }).click()
+    await page.keyboard.press('Escape')
+    await page.getByText('共 7 列').waitFor()
+  })
+
+  await step('只用鍵盤：方向鍵、Enter、Esc、Tab、Home／End、Space、Shift+F10，焦點一直在看得到的格子上', async () => {
+    const { page } = ann
+    await (await cell(page, 1, '去過')).click()
+    await page.keyboard.press('Space')
+    await until('back to checked', async () => (await cellText(page, 1, '去過')) === '已勾選')
+    await page.keyboard.press('Home')
+    assert((await focusedAt(page)) === '1|名稱', `Home: ${await focusedAt(page)}`)
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight')
+    assert((await focusedAt(page)) === '2|預算', `arrows: ${await focusedAt(page)}`)
+    const ring = await page.evaluate(() => getComputedStyle(document.activeElement as Element).outlineStyle)
+    assert(ring === 'solid', 'the focus can be seen')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press(`${mod}+A`)
+    await page.keyboard.type('99')
+    await page.keyboard.press('Escape')
+    assert((await cellText(page, 2, '預算')) === '3,000', 'Escape gives up the edit')
+    assert((await focusedAt(page)) === '2|預算', 'and stays on the cell')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press(`${mod}+A`)
+    await page.keyboard.type('2800')
+    await page.keyboard.press('Shift+Tab')
+    await panel(page).waitFor()
+    await page.keyboard.press('Escape')
+    await panel(page).waitFor({ state: 'detached' })
+    await until('focus on 類別', async () => (await focusedAt(page)) === '2|類別')
+    assert((await cellText(page, 2, '預算')) === '2,800', 'Shift+Tab kept the edit')
+    await page.keyboard.press('Shift+F10')
+    await page.getByRole('menuitem', { name: '下移' }).waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('menu').waitFor({ state: 'detached' })
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Tab')
+    const left = await page.evaluate(() => !document.activeElement?.closest('.db-canvas [data-at]'))
+    assert(left, 'Escape then Tab leaves the table')
+    await saved(page)
+    // Off and on again faster than one save: the last one counts.
+    const [row] = (await query()).rows
+    assert(row?.cells.去過 === true, `still checked on the server: ${JSON.stringify(row?.cells)}`)
+  })
+
+  await step('用輸入法（CDP 組字）打中文：選字的 Enter 不會送出，再按一次才存', async () => {
+    const { page } = ann
+    const cdp = await ann.context.newCDPSession(page)
+    const pickCandidate = async (typed: string, chosen: string) => {
+      await cdp.send('Input.imeSetComposition', {
+        text: typed,
+        selectionStart: typed.length,
+        selectionEnd: typed.length,
+      })
+      await cdp.send('Input.imeSetComposition', {
+        text: chosen,
+        selectionStart: chosen.length,
+        selectionEnd: chosen.length,
+      })
+      const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 }
+      await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...enter })
+      await cdp.send('Input.insertText', { text: chosen })
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter })
+    }
+    await (await cell(page, 7, '名稱')).click()
+    await page.keyboard.press(`${mod}+A`)
+    await pickCandidate('ㄧㄚㄔㄨㄢ', '鴨川')
+    await page.waitForTimeout(200)
+    assert((await editor(page).inputValue()) === '鴨川', `still editing: ${await editor(page).count()}`)
+    await page.keyboard.type('夜散步')
+    await page.keyboard.press('Enter')
+    await until('the name', async () => (await cellText(page, 7, '名稱')) === '鴨川夜散步')
+
+    await (await cell(page, 7, '類別')).click()
+    const before = (await query()).columns.find((c) => c.name === '類別')?.options?.length
+    await panel(page).getByRole('combobox').focus()
+    await pickCandidate('ㄐㄧㄥ', '景')
+    await page.waitForTimeout(400)
+    assert(await panel(page).isVisible(), 'choosing a character does not choose an option')
+    assert((await query()).columns.find((c) => c.name === '類別')?.options?.length === before, 'nor add one')
+    await page.keyboard.press('Escape')
+    await panel(page).waitFor({ state: 'detached' })
+    await saved(page)
+  })
+
+  await step('改型態前先說會影響幾格；取消不動，確定後可以復原，還原點也在', async () => {
+    const { page } = ann
+    const retype = async (column: string, type: string) => {
+      await header(page, column).click()
+      await page.getByRole('menuitem', { name: '改變型態' }).hover()
+      await page.getByRole('menuitem', { name: type, exact: true }).click()
+    }
+    await retype('名稱', '數字')
+    const dialog = page.getByRole('alertdialog')
+    await dialog.waitFor()
+    const words = (await dialog.textContent()) ?? ''
+    assert(words.includes('7 格的內容放不進新的型態') && words.includes('伏見稻荷大社'), words)
+    await shot(page, 'retype')
+    await dialog.getByRole('button', { name: '取消' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    assert((await cellText(page, 1, '名稱')) === '伏見稻荷大社', 'nothing changed')
+    await retype('標籤', '文字')
+    await until('retyped', async () => (await header(page, '標籤').getAttribute('aria-label')) === '標籤，文字欄')
+    assert((await cellText(page, 1, '標籤')) === '神社、免費', `kept as words: ${await cellText(page, 1, '標籤')}`)
+    await page.locator('.toast').getByRole('button', { name: '復原' }).click()
+    await until('back', async () => (await header(page, '標籤').getAttribute('aria-label')) === '標籤，多選欄')
+    assert((await cellText(page, 1, '標籤')) === '神社免費', 'the options are back')
+    await dismissToasts(page)
+
+    await header(page, '預算').click()
+    await pick(page, '刪除欄位')
+    await dialog.waitFor()
+    assert(((await dialog.textContent()) ?? '').includes('這一欄有 7 格有內容'), 'says how many cells go with it')
+    await dialog.getByRole('button', { name: '刪除' }).click()
+    await header(page, '預算').waitFor({ state: 'detached' })
+    const points = await call<{ points: { cause: string }[] }>(page, 'timemachine.list_restore_points', { projectId })
+    assert(
+      points.points.some((p) => p.cause === 'before_schema_change'),
+      'a restore point from before it',
+    )
+    await page.locator('.toast').getByRole('button', { name: '復原' }).click()
+    await header(page, '預算').waitFor()
+    await until('the budget', async () => (await cellText(page, 2, '預算')) === '2,800')
+    await page.locator('.db-foot .db-summary').waitFor()
+    await dismissToasts(page)
+  })
+
+  await step('改選項的名字和順序，用到的格子跟著變；欄位改名', async () => {
+    const { page } = ann
+    await header(page, '類別').click()
+    await pick(page, '編輯選項…')
+    const dialog = page.getByRole('dialog', { name: '「類別」的選項' })
+    await dialog.getByLabel('第 1 個選項的名稱').fill('必去景點')
+    await dialog.getByLabel('「必去景點」的顏色').selectOption('green')
+    await dialog.getByRole('button', { name: '把「必去景點」往下移' }).click()
+    await shot(page, 'options')
+    await dialog.getByRole('button', { name: '儲存' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    await until('the option renamed', async () => (await cellText(page, 1, '類別')) === '必去景點')
+    await header(page, '去過').click()
+    await pick(page, '重新命名')
+    await page.keyboard.type('去過了')
+    await page.keyboard.press('Enter')
+    await header(page, '去過了').waitFor()
+    assert(
+      (await query()).columns.some((c) => c.name === '去過了'),
+      'renamed on the server',
+    )
+  })
+
+  await step('刪除一列後可以復原，回到原本的位置', async () => {
+    const { page } = ann
+    await page.locator('.db-body [aria-rowindex="4"] .db-gutter').click()
+    await shot(page, 'row-menu')
+    await pick(page, '刪除這一列')
+    await until('the row gone', async () => (await cellText(page, 3, '名稱')) === '二條城')
+    await page.locator('.toast').getByText('已刪除「清水寺」').waitFor()
+    await saved(page)
+    const left = await query()
+    assert(left.total === 6, `gone on the server: ${left.total}`)
+    await page.locator('.toast').getByRole('button', { name: '復原' }).click()
+    await until('the row back', async () => (await cellText(page, 3, '名稱')) === '清水寺')
+    assert((await query()).total === 7, 'back on the server')
+    await dismissToasts(page)
+    await page.locator('.db-body [aria-rowindex="4"] .db-gutter').click()
+    await pick(page, '上移')
+    await until('moved up', async () => (await cellText(page, 2, '名稱')) === '清水寺')
+    await saved(page)
+    assert((await query()).rows[1]?.cells.名稱 === '清水寺', 'and on the server')
+  })
+
+  await step('修改紀錄說得出哪一列哪一格從什麼變成什麼，撤銷後回來', async () => {
+    const { page } = ann
+    assert(mcp, 'the agent is connected')
+    const at = { projectId, nodeId: tableId }
+    const read = await tool<Queried>(mcp, 'query_table', {
+      ...at,
+      filter: [{ column: '名稱', op: 'eq', value: '二條城' }],
+    })
+    await tool(mcp, 'write_rows', {
+      ...at,
+      basis: read.basis,
+      rows: [{ rowId: read.rows[0]?.rowId, cells: { 預算: 800, 日期: '2026-04-04' } }],
+      reason: '門票降價了，改到最後一天',
+    })
+    await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
+    const change = page.locator('li.change').filter({ hasText: '門票降價了' }).first()
+    await change.waitFor()
+    const words = (await change.textContent()) ?? ''
+    for (const w of ['改了「二條城」的 2 格', AGENT, '二條城：預算', '1300', '800'])
+      assert(words.includes(w), `${w}: ${words}`)
+    await until('the new price on screen', async () => (await cellText(page, 4, '預算')) === '800')
+    await shot(page, 'history')
+    await change.getByRole('button', { name: /^撤銷：/ }).click()
+    await until('the price back', async () => (await cellText(page, 4, '預算')) === '1,300')
+    await page.getByRole('button', { name: '關閉詳細資訊' }).click()
+    await dismissToasts(page)
+  })
+
+  await step('兩個瀏覽器：同一列的不同格都留下；同一格時後存的人看到兩個版本並選擇', async () => {
+    second = await open(browser, { state: await ann.context.storageState() })
+    const a = ann.page
+    const b = second.page
+    await b.goto(tableUrl)
+    await grid(b).getByText('錦市場').waitFor()
+    const type = async (page: Page, row: number, column: string, words: string) => {
+      await (await cell(page, row, column)).click()
+      await editor(page).waitFor()
+      await page.keyboard.press(`${mod}+A`)
+      await page.keyboard.type(words)
+    }
+    await type(a, 3, '預算', '3500')
+    await type(b, 3, '名稱', '錦市場早午餐')
+    await Promise.all([a.keyboard.press('Enter'), b.keyboard.press('Enter')])
+    for (const page of [a, b]) {
+      await until(
+        'both edits',
+        async () =>
+          (await cellText(page, 3, '預算')) === '3,500' && (await cellText(page, 3, '名稱')) === '錦市場早午餐',
+      )
+    }
+    await Promise.all([saved(a), saved(b)])
+    assert((await a.locator('.db-clash').count()) + (await b.locator('.db-clash').count()) === 0, 'no clash')
+
+    await type(b, 5, '名稱', '嵐山竹林（下午）')
+    await type(a, 5, '名稱', '嵐山竹林（清晨）')
+    await a.keyboard.press('Enter')
+    await saved(a)
+    await b.waitForTimeout(3500)
+    assert((await editor(b).inputValue()) === '嵐山竹林（下午）', 'typing is not interrupted by the other save')
+    await b.keyboard.press('Enter')
+    const clash = b.locator('.db-clash')
+    await clash.waitFor()
+    await clash.getByText('小安在你存檔之前也改了這一格').waitFor()
+    const words = (await clash.textContent()) ?? ''
+    assert(words.includes('（下午）') && words.includes('（清晨）'), `both versions: ${words}`)
+    await shot(b, 'conflict')
+    await clash.getByRole('button', { name: '保留我的' }).click()
+    await clash.waitFor({ state: 'detached' })
+    await until('the chosen one on both', async () => (await cellText(a, 5, '名稱')) === '嵐山竹林（下午）')
+    await second.close()
+    second = null
+  })
+
+  await step('離線時改的格子和新增的列都留著，連線恢復後自動存好', async () => {
+    const { page } = ann
+    await ann.context.setOffline(true)
+    await (await cell(page, 4, '預算')).click()
+    await page.keyboard.press(`${mod}+A`)
+    await page.keyboard.type('1400')
+    await page.keyboard.press('Enter')
+    await page.locator('.db-status[data-state="offline"]').waitFor()
+    await page.locator('.db-add-row').click()
+    await editor(page).waitFor()
+    await page.keyboard.type('離線時想到的抹茶店')
+    await page.keyboard.press('Enter')
+    await grid(page).getByText('離線時想到的抹茶店').waitFor()
+    await shot(page, 'offline')
+    await ann.context.setOffline(false)
+    await saved(page)
+    const now = await query()
+    assert(now.rows[3]?.cells.預算 === 1400 && now.rows[7]?.cells.名稱 === '離線時想到的抹茶店', 'both saved, in place')
+  })
+
+  await step('搜尋得到列的內容，點了跳到那一列，就算它被篩選擋住', async () => {
+    const { page } = ann
+    await header(page, '類別').click()
+    await pick(page, '用這一欄篩選')
+    await page.getByLabel('值', { exact: true }).selectOption({ label: '交通' })
+    await page.getByText('8 列中的 1 列').waitFor()
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(700)
+    await saved(page)
+    await page.goto(`${BASE}/p/${projectId}`)
+    await page.getByRole('button', { name: '搜尋與指令' }).click()
+    await page.getByRole('combobox', { name: '搜尋節點、專案或指令' }).fill('抹茶店')
+    const hit = page.locator('.command-passage').first()
+    await hit.waitFor()
+    await shot(page, 'search')
+    await hit.click()
+    await page.waitForURL(`**/n/${tableId}`)
+    await until('focus on the row', async () =>
+      page.evaluate(() => document.activeElement?.textContent === '離線時想到的抹茶店'),
+    )
+    await page.getByRole('button', { name: /^篩選/ }).click()
+    await page.getByRole('button', { name: '移除這個條件' }).click()
+    await page.keyboard.press('Escape')
+    await saved(page)
+  })
+
+  await step('拖拉和鍵盤調欄寬、隱藏欄位，重新整理後還在', async () => {
+    const { page } = ann
+    const widthOf = async (name: string) => (await header(page, name).boundingBox())?.width ?? 0
+    const before = await widthOf('名稱')
+    const box = await header(page, '名稱').boundingBox()
+    assert(box, 'the header')
+    await page.mouse.move(box.x + box.width - 1, box.y + 12)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width + 39, box.y + 12, { steps: 4 })
+    await page.mouse.up()
+    await until('wider', async () => (await widthOf('名稱')) === before + 40)
+    await header(page, '名稱').focus()
+    await page.keyboard.press('Shift+ArrowLeft')
+    await until('narrower', async () => (await widthOf('名稱')) === before + 20)
+    await header(page, '官網').click()
+    await pick(page, '隱藏')
+    await header(page, '官網').waitFor({ state: 'detached' })
+    await page.waitForTimeout(700)
+    await saved(page)
+    await page.reload()
+    await grid(page).waitFor()
+    assert((await widthOf('名稱')) === before + 20, 'the width is kept')
+    assert((await header(page, '官網').count()) === 0, 'still hidden')
+    await page.getByRole('button', { name: /^欄位/ }).click()
+    await shot(page, 'fields')
+    await page.getByRole('checkbox', { name: '官網' }).click()
+    await page.keyboard.press('Escape')
+    await header(page, '官網').waitFor()
+  })
+
+  await step('手機寬度、深色：橫向捲動、第一欄固定，點格子有大的編輯區', async () => {
+    const phone = await open(browser, { mobile: true, scheme: 'dark', state: await ann.context.storageState() })
+    try {
+      const { page } = phone
+      await page.goto(tableUrl)
+      await grid(page).getByText('錦市場').waitFor()
+      const bad = await checkIconsOpaque(page)
+      assert(bad.length === 0, bad.join('; '))
+      await shot(page, 'mobile-dark')
+      const outside = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      assert(outside <= 0, 'only the table scrolls sideways')
+      await (await cell(page, 1, '名稱')).tap()
+      const field = panel(page).getByRole('textbox')
+      await field.waitFor()
+      const box = await field.boundingBox()
+      assert(box && box.width > 300 && box.height > 100, `room to type: ${JSON.stringify(box)}`)
+      await field.fill('伏見稻荷大社（手機改的）')
+      await shot(page, 'mobile-edit')
+      await panel(page).getByRole('button', { name: '完成' }).tap()
+      await until('the edit', async () => (await cellText(page, 1, '名稱')) === '伏見稻荷大社（手機改的）')
+      await panel(page).waitFor({ state: 'detached' })
+      await (await cell(page, 1, '日期')).tap()
+      await panel(page)
+        .getByRole('button', { name: '2026年4月5日' })
+        .or(panel(page).locator('.db-day', { hasText: /^5$/ }))
+        .first()
+        .tap()
+      await until('the date', async () => (await cellText(page, 1, '日期')) === '2026/4/5 週日')
+      await panel(page).waitFor({ state: 'detached' })
+      await page.locator('.db-scroll').evaluate((el) => el.scrollTo({ left: 260 }))
+      await page.waitForTimeout(150)
+      const first = await (await cell(page, 1, '名稱')).boundingBox()
+      assert(first && Math.abs(first.x) < 2, `the first column stays: ${first?.x}`)
+      await (await cell(page, 1, '類別')).tap()
+      await panel(page).getByRole('option').first().waitFor()
+      await shot(page, 'mobile-select')
+      await page.keyboard.press('Escape')
+      await saved(page)
+      assert((await query()).rows[0]?.cells.名稱 === '伏見稻荷大社（手機改的）', 'saved from the phone')
+    } finally {
+      await phone.close()
+    }
+  })
+
+  await step('一萬列：打開、捲到底、編輯和捲動時的每一格畫面', async () => {
+    const { page } = ann
+    const big = (await createNode('database', '一萬列')).id
+    const at = { projectId, nodeId: big }
+    let { basis } = await call<{ basis: number }>(page, 'database.change_schema', {
+      ...at,
+      basis: (await call<{ basis: number }>(page, 'projects.get', { projectId })).basis,
+      ops: [{ op: 'add', name: '預算', type: 'number' }],
+    }).then(() => call<{ basis: number }>(page, 'database.query', at))
+    const places = ['伏見稻荷', '清水寺', '嵐山', '金閣寺', '錦市場']
+    for (let n = 0; n < 10; n++) {
+      await call(page, 'database.write_rows', {
+        ...at,
+        basis,
+        addOptions: true,
+        rows: Array.from({ length: 1000 }, (_, i) => ({
+          cells: {
+            名稱: `${places[i % 5]} ${n * 1000 + i + 1}`,
+            日期: `2026-04-${String((i % 28) + 1).padStart(2, '0')}`,
+            類別: i % 3 ? '景點' : '美食',
+            預算: (i * 37) % 5000,
+          },
+        })),
+      })
+      basis = (await call<{ basis: number }>(page, 'database.query', { ...at, limit: 1 })).basis
+    }
+    const openTime = async (url: string, first: string) => {
+      const loads: number[] = []
+      for (let i = 0; i < 3; i++) {
+        await page.goto(`${BASE}/p/${projectId}`)
+        await page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor()
+        const t0 = Date.now()
+        await page.goto(url)
+        // Looks every frame; a locator looks again only after up to half a second.
+        await page.waitForFunction(
+          (name) => [...document.querySelectorAll('.db-body .db-text')].some((el) => el.textContent === name),
+          first,
+          { polling: 'raf' },
+        )
+        loads.push(Date.now() - t0)
+      }
+      return loads.sort((x, y) => x - y).join(' / ')
+    }
+    const small = await openTime(tableUrl, '二條城')
+    const large = await openTime(`${BASE}/p/${projectId}/n/${big}`, '伏見稻荷 1')
+    measured.push(`page load to the first rows drawn: ${small} ms with 8 rows, ${large} ms with 10,000`)
+    const drawn = () => page.locator('.db-body .db-row').count()
+    assert((await drawn()) < 60, `only the rows in view are in the page: ${await drawn()}`)
+    const scroll = (step: number) =>
+      page.evaluate(async (px) => {
+        const el = document.querySelector('.db-scroll') as HTMLElement
+        const out: number[] = []
+        let blank = 0
+        let last = performance.now()
+        for (let i = 0; i < 180; i++) {
+          el.scrollTop += px
+          await new Promise((r) => requestAnimationFrame(r))
+          const now = performance.now()
+          out.push(now - last)
+          last = now
+          const box = el.getBoundingClientRect()
+          const hit = document.elementFromPoint(box.left + 400, box.top + box.height / 2)
+          if (!hit?.closest('.db-body .db-row')) blank++
+        }
+        out.sort((a, b) => a - b)
+        return { median: out[90] ?? 0, p95: out[171] ?? 0, max: out[179] ?? 0, blank }
+      }, step)
+    for (const px of [120, 700]) {
+      const f = await scroll(px)
+      measured.push(
+        `scrolling ${px} px a frame for 180 frames: median ${f.median.toFixed(1)} ms, p95 ${f.p95.toFixed(1)} ms, max ${f.max.toFixed(1)} ms, ${f.blank} blank`,
+      )
+      assert(f.blank === 0, `${f.blank} of 180 frames showed no rows at ${px} px a frame`)
+    }
+    await page.locator('.db-scroll').evaluate((el) => el.scrollTo({ top: 0 }))
+    await (await cell(page, 1, '名稱')).click()
+    await page.keyboard.press('Escape')
+    await page.keyboard.press(`${mod}+ArrowDown`)
+    await until('focus on the last row', async () => (await focusedAt(page)) === '10000|名稱')
+    await shot(page, 'ten-thousand')
+    const t0 = Date.now()
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press(`${mod}+A`)
+    await page.keyboard.type('最後第二列')
+    await page.keyboard.press('Enter')
+    await until('the edit', async () => (await cellText(page, 9999, '名稱')) === '最後第二列')
+    const shownAfter = Date.now() - t0
+    await saved(page)
+    measured.push(`editing a cell among 10,000 rows: on screen in ${shownAfter} ms including the typing`)
+    const sort = await page.evaluate(async () => {
+      const t = performance.now()
+      const head = document.querySelector<HTMLElement>('.db-head [aria-label^="預算"]')
+      head?.click()
+      await new Promise((r) => setTimeout(r, 300))
+      const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (x) => x.textContent === '由大到小排序',
+      )
+      const t1 = performance.now()
+      item?.click()
+      while (!document.querySelector('.db-sorted')) await new Promise((r) => requestAnimationFrame(r))
+      return { opened: t1 - t, sorted: performance.now() - t1 }
+    })
+    measured.push(`sorting 10,000 rows in the browser: ${sort.sorted.toFixed(0)} ms to redraw`)
+  })
+
+  await mcp?.close()
+  await second?.close()
+
+  await browser.close()
+} finally {
+  server.proc.kill()
+  rmSync(dataDir, { recursive: true, force: true })
+}
+const okCount = steps.filter((s) => s.ok).length
+console.log(
+  `\ndatabase: ${okCount}/${steps.length} steps, ${consoleErrors.length} console errors, ${expectedHttp} expected`,
+)
+for (const s of steps) console.log(`  ${s.ok ? 'PASS' : 'FAIL'} ${s.step}${s.detail ? ` (${s.detail})` : ''}`)
+for (const e of consoleErrors) console.log(`  CONSOLE ${e}`)
+for (const m of measured) console.log(`  MEASURE ${m}`)
+if (okCount !== steps.length || consoleErrors.length) failed = true
+console.log(`  MCP log: ${MCP_LOG}`)
+mkdirSync(ASSETS, { recursive: true })
+for (const [from, to] of Object.entries(PUBLISH)) {
+  const src = join(OUT, `${from}.png`)
+  try {
+    statSync(src)
+  } catch {
+    console.log(`  ASSET missing ${from}.png`)
+    failed = true
+    continue
+  }
+  const dest = join(ASSETS, `${to}.png`)
+  copyFileSync(src, dest)
+  const kb = statSync(dest).size / 1024
+  if (kb > 200) {
+    console.log(`  ASSET ${to}.png is ${kb.toFixed(0)} KB, over the 200 KB limit`)
+    failed = true
+  }
+}
+process.exit(failed ? 1 : 0)
