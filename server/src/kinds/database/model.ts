@@ -358,6 +358,14 @@ export const typeSpecs: { readonly [T in ColumnType]: TypeSpec } = {
 /** A multi value's ids; a single id reads as a list of one, which filters rely on. */
 export const idsOf = (v: CellValue): readonly string[] => (typeof v === 'object' ? v : typeof v === 'string' ? [v] : [])
 
+/** Option names instead of ids; everything else as stored. */
+export function namedValue(value: CellValue, column: Column): string | number | boolean | string[] {
+  const nameOf = (id: string) => optionNamed(column.options, id)?.name ?? id
+  if (column.type === 'select') return nameOf(String(value))
+  if (column.type === 'multi') return idsOf(value).map(nameOf)
+  return typeof value === 'object' ? [...value] : value
+}
+
 /** What someone gave for a cell. null, an empty string and an empty list clear it, in every type. */
 export function readCell(raw: unknown, column: Column): Read {
   if (raw === null || raw === undefined) return ok(null)

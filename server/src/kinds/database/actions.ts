@@ -13,7 +13,6 @@ import { changeLog } from './describe'
 import { databaseNode, loadColumns, loadRows, loadView } from './load'
 import {
   type Cells,
-  type CellValue,
   type Column,
   digestOf,
   type Filter,
@@ -21,10 +20,9 @@ import {
   filterOps,
   filterRows,
   fitConfig,
-  idsOf,
   limits,
+  namedValue,
   opNeedsValue,
-  optionNamed,
   sortRows,
   summariesOf,
   summarize,
@@ -73,14 +71,6 @@ function readFilter(f: z.infer<typeof FilterSchema>, columns: readonly Column[],
     words && typeof f.value !== 'object' ? String(f.value ?? '') : readOrFail(f.value, column, `${path}.value`)
   if (value === null || value === '') return fail.invalid([{ path: `${path}.value`, message: t.filterNeedsValue }])
   return { ...at, op: f.op, value }
-}
-
-/** Option names instead of ids; everything else as stored. */
-function namedValue(value: CellValue, column: Column): string | number | boolean | string[] {
-  const nameOf = (id: string) => optionNamed(column.options, id)?.name ?? id
-  if (column.type === 'select') return nameOf(String(value))
-  if (column.type === 'multi') return idsOf(value).map(nameOf)
-  return typeof value === 'object' ? [...value] : value
 }
 
 const namedCells = (cells: Cells, columns: readonly Column[]) =>

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ActionDef } from './actions/define'
 import { visibleTo, wireSchema } from './actions/invoke'
@@ -27,10 +28,11 @@ const actionFolders = [
 const isAction = (v: unknown): v is ActionDef =>
   typeof v === 'object' && v !== null && 'name' in v && 'scope' in v && 'run' in v && 'input' in v
 
-test('every exported action in an actions.ts file is in the registry', async () => {
-  const files = actionFolders.flatMap((f) =>
-    [...new Bun.Glob(`${f}/**/actions.ts`).scanSync({ cwd: import.meta.dir })].map((p) => join(import.meta.dir, p)),
-  )
+test('every exported action is in the registry, whatever its file is called', async () => {
+  const files = actionFolders
+    .flatMap((f) => [...new Bun.Glob(`${f}/**/*.ts`).scanSync({ cwd: import.meta.dir })])
+    .map((p) => join(import.meta.dir, p))
+    .filter((p) => !p.endsWith('.test.ts') && readFileSync(p, 'utf8').includes('defineAction('))
   expect(files.length).toBeGreaterThan(0)
   const missing: string[] = []
   for (const file of files) {

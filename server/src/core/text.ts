@@ -341,7 +341,10 @@ export const text = {
     },
     actions: {
       query:
-        '查資料庫：依欄位篩選、排序，一次最多 500 列（預設 100，用 offset 接著讀，nextOffset 是 null 就讀完了）。欄位一律用名稱。回傳欄位定義（單選、多選附選項）、符合的總列數和每一列的 rowId 與值；沒出現在 cells 裡的欄位就是空白（勾選欄是沒勾）。filter 的 op：文字和網址用 contains、not_contains、eq、neq，數字和日期用 eq、neq、gt、gte、lt、lte，單選用 eq、neq，多選用 contains、not_contains，勾選用 eq 配 true 或 false，每種都能用 empty、not_empty。要總和、平均或筆數就用 summaries，會算符合條件的全部列，不只這一頁。先帶 limit: 1 可以只看有哪些欄位。回傳的 basis 是之後寫入要帶的版本。',
+        '查資料庫：依欄位篩選、排序，一次最多 500 列（預設 100，用 offset 接著讀，nextOffset 是 null 就讀完了）。欄位一律用名稱。回傳欄位定義（單選、多選附選項）、符合的總列數和每一列的 rowId 與值；沒出現在 cells 裡的欄位就是空白（勾選欄是沒勾）。filter 的 op：文字和網址用 contains、not_contains、eq、neq，數字和日期用 eq、neq、gt、gte、lt、lte，單選用 eq、neq，多選用 contains、not_contains，勾選用 eq 配 true 或 false，每種都能用 empty、not_empty。要總和、平均或筆數就用 summaries，會算符合條件的全部列，不只這一頁；要分組統計或一次查好幾個資料庫就用 query_sql。先帶 limit: 1 可以只看有哪些欄位。回傳的 basis 是之後寫入要帶的版本。',
+      tables:
+        '列出專案裡能用 SQL 查的資料庫。一個資料庫就是一張表，回傳表名、欄位和型態、選項、列數。寫 query_sql 之前先讀這個。',
+      sql: '用 SQL 查專案裡的資料庫，可以跨資料庫 JOIN、GROUP BY、用子查詢和視窗函式（SQLite 語法）。一個資料庫是一張表，表名和欄位名稱用 list_tables 讀到的，用雙引號包起來，文字用單引號，例如 SELECT "類別", SUM("金額") AS 合計 FROM "開銷" GROUP BY "類別"。同名的資料庫可以改用 nodeId 當表名。數字欄是 REAL，日期是 2026-04-01 或 2026-04-01T09:30 的文字，勾選是 1 或 0，單選是選項名稱，多選是選項名稱的 JSON 陣列（用 json_each 展開），空白是 NULL。每張表都有 _row_id，要修改查到的列，就把它交給 write_rows 的 rowId，basis 用這裡回傳的。只能查，不能寫；一次一句，最多回 500 列，要更多就自己加 LIMIT 和 OFFSET。',
       writeRows:
         '寫入資料庫的列。rows 的每一筆不給 rowId 就是新增一列，給 query_table 讀到的 rowId 就是修改那一列；cells 寫「欄位名稱: 值」，只會改有寫到的欄位，null 清掉那一格。日期寫 2026-04-01 或 2026-04-01T09:30（當地時間，不換時區），數字寫數字，勾選寫 true 或 false，單選寫選項名稱，多選寫選項名稱的陣列。單選、多選的值要是現有的選項，要順便新增沒有的選項時加 addOptions: true。after 指定排在哪一列後面（null 是最前面），不寫就加在最後。deletes 是要刪除的 rowId。整批一起成功或一起退回。有人在你讀取後改了同一列或你用到的欄位時會被退回，請重新 query_table 再寫。',
       changeSchema:
@@ -400,6 +403,26 @@ export const text = {
       lastColumn: '至少要留一個欄位',
       wouldLose: (column: string, lost: number, samples: readonly string[]) =>
         `這會清掉「${column}」裡 ${lost} 格的內容${samples.length ? `（例如：${samples.join('、')}）` : ''}。確定要這樣做，就加上 discard: true 再送一次；會先自動建立還原點`,
+    },
+    sql: {
+      refused: {
+        empty: '沒有寫 SQL',
+        many: '一次只能查一句 SQL，請拿掉分號後面的部分',
+        notRead: '只能查詢，開頭要是 SELECT、WITH 或 VALUES。要改資料請用 write_rows 和 change_schema',
+        parameter: '不支援 ?、:名稱 這類參數，請把值直接寫在 SQL 裡，文字用單引號包起來',
+        forbidden: '不能使用 load_extension 和 fts3_tokenizer',
+        unclosed: '有引號沒有關起來。文字裡的單引號要寫兩個',
+        timeout: '查太久了，已經停止。請先用 WHERE 縮小範圍，並確認 JOIN 有寫 ON',
+        crashed: '這個查詢用掉太多記憶體，已經停止。請先用 WHERE 縮小範圍、加上 LIMIT，並確認 JOIN 有寫 ON',
+        failed: '這個查詢沒辦法執行，請換個寫法',
+        too_large: '查到的內容太多了，請少查幾個欄位或加上 LIMIT',
+      },
+      busy: '現在同時有太多查詢，請過一會再試',
+      tooBig: '這幾個資料庫合起來超過 2,000 萬字，請一次少查幾個',
+      failed: (message: string, known: string) => `SQL 有錯：${message}。欄位和表名用雙引號，文字用單引號。${known}`,
+      table: (name: string, columns: string) => `"${name}"（${columns}）`,
+      known: (tables: string) => `可以查的資料庫：${tables}`,
+      none: '這個專案還沒有資料庫',
     },
     describe: {
       add: (name: string, type: string) => `新增欄位「${name}」（${type}）`,

@@ -46,6 +46,7 @@ import { type AnyTable, eraseTable, type TableResolver } from './core/table'
 import { listChanges, undo } from './history/actions'
 import { changeSchemaAction, queryTable, setView, tableRows, writeRowsAction } from './kinds/database/actions'
 import { initDatabase } from './kinds/database/load'
+import { listTables, querySql } from './kinds/database/sql'
 import { dbColumnsTable, dbRowsTable, dbViewsTable } from './kinds/database/tables'
 import {
   deleteBlocks,
@@ -199,6 +200,8 @@ export const actions: readonly ActionDef[] = [
   docBlocks,
   putBlocks,
   queryTable,
+  listTables,
+  querySql,
   writeRowsAction,
   changeSchemaAction,
   setView,
@@ -336,6 +339,8 @@ export const contracted = {
   'doc.blocks': docBlocks,
   'doc.put_blocks': putBlocks,
   'database.query': queryTable,
+  'database.tables': listTables,
+  'database.sql': querySql,
   'database.write_rows': writeRowsAction,
   'database.change_schema': changeSchemaAction,
   'database.set_view': setView,

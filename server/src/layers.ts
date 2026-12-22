@@ -21,6 +21,11 @@ const actionFolders = [
   'kinds/',
 ]
 
+const openers = [
+  ...['store/', 'migrations/', 'auth/', 'gate/', 'fts/', 'changes/', 'snapshots/', 'actions/', 'testing/'],
+  ...['app.ts', 'main.ts', 'cli.ts'],
+]
+
 export const layers: readonly Layer[] = [
   { name: 'testing', paths: ['testing/'], mayImport: 'all' },
   { name: 'core', paths: ['core/'], mayImport: [] },
@@ -33,7 +38,9 @@ export const layers: readonly Layer[] = [
   { name: 'changes', paths: ['changes/'], mayImport: ['core', 'store', 'gate', 'fts'] },
   { name: 'snapshots', paths: ['snapshots/'], mayImport: ['core', 'store', 'gate', 'changes', 'migrations'] },
   { name: 'actions', paths: ['actions/'], mayImport: ['core', 'store', 'gate', 'fts', 'changes', 'snapshots'] },
-  { name: 'features', paths: actionFolders, mayImport: ['core', 'actions', 'isolate'] },
+  // Runs SQL agents write. It may open a database, but only one in memory (restrictedSymbols).
+  { name: 'sql', paths: ['sql/'], mayImport: ['core', 'store', 'isolate'] },
+  { name: 'features', paths: actionFolders, mayImport: ['core', 'actions', 'isolate', 'sql'] },
   { name: 'registry', paths: ['registry.ts'], mayImport: ['core', 'actions', 'features'] },
   { name: 'adapters', paths: ['adapters/'], mayImport: ['core', 'actions', 'auth', 'registry'] },
   { name: 'app', paths: ['app.ts', 'main.ts', 'cli.ts', 'layers.ts'], mayImport: 'all' },
@@ -56,6 +63,8 @@ export const restrictedSymbols: readonly {
   readonly allowed: readonly string[]
 }[] = [
   { from: 'gate/gate.ts', name: 'storeOf', allowed: ['gate/', 'changes/', 'snapshots/', 'fts/', 'testing/'] },
+  // Whoever runs SQL an agent wrote never holds a way to open a file.
+  { from: 'store/sqlite.ts', name: 'openDb', allowed: openers },
   { from: 'core/actor.ts', name: 'mintSession', allowed: ['auth/'] },
   // Formulas are other people's programs: the server reaches the engine only through the isolate.
   { from: 'kinds/sheet/engine.ts', name: 'openEngine', allowed: ['kinds/sheet/engine-child.ts', 'testing/'] },
