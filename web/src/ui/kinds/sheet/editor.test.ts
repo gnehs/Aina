@@ -113,14 +113,14 @@ beforeEach(async () => {
 })
 
 /** The page opens the sheet: the editor, what it shows, and what it told the page. */
-async function open(s: SheetWorld) {
+async function open(s: SheetWorld, readOnly = false) {
   const saving: string[] = []
   const editor = new mods.Editor({
     container: Object.assign(new EventTarget(), { contains: () => false }) as never,
     projectId: s.project,
     nodeId: s.nodeId as NodeId,
     at: null,
-    readOnly: false,
+    readOnly,
     mobile: true,
     onStatus() {},
     onSaving: (x) => saving.push(x),
@@ -290,4 +290,15 @@ test('edits waiting when the login ends are never written under the name of the 
   const mine = await open(s)
   expect(mine.shown('A1')).toBe('小安寫的')
   mine.editor.dispose()
+})
+
+test('a sheet that can only be looked at sends nothing, whatever Univer lets through, and holds up nothing', async () => {
+  const p = await open(current(), true)
+  p.set('A1', '改了')
+  p.editor.dispose()
+  const asks = !page.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+  await sleep(200)
+  expect(asks).toBe(false)
+  expect(await held(0, 0)).toBe(null)
+  expect(losses()).toEqual([])
 })

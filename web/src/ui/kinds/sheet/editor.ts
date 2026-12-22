@@ -158,7 +158,7 @@ export class SheetEditor {
       const book = univerAPI.getActiveWorkbook()
       if (!book) return
       const m = capture(e.id, e.params, e.options?.onlyLocal === true, portOf(book.getWorkbook()))
-      if (m && !opts.readOnly) this.sync.record(m)
+      if (m) this.sync.record(m)
     })
     univerAPI.addEvent(univerAPI.Event.BeforeCommandExecute, (e) => {
       if (this.quiet || this.disposed) return
@@ -195,21 +195,23 @@ export class SheetEditor {
   private connect() {
     const target = { projectId: this.opts.projectId, nodeId: this.opts.nodeId }
     return new SheetSync<Output<'sheet.load'>['workbook']>({
-      send: async ({ basis, own, batch, mutations }) => {
-        // Not under someone else's name: these wait until the person who made them is back.
-        if (!signedInAt(this.place)) throw new ApiError({ code: 'unauthenticated', message: 'signed out' })
-        const r = await answered(
-          api.call('sheet.apply', {
-            ...target,
-            basis,
-            own: [...own],
-            screen: { id: this.screen, batch },
-            mutations: [...mutations],
-          }),
-        )
-        workspace.noteChanged()
-        return r
-      },
+      send: this.opts.readOnly
+        ? null
+        : async ({ basis, own, batch, mutations }) => {
+            // Not under someone else's name: these wait until the person who made them is back.
+            if (!signedInAt(this.place)) throw new ApiError({ code: 'unauthenticated', message: 'signed out' })
+            const r = await answered(
+              api.call('sheet.apply', {
+                ...target,
+                basis,
+                own: [...own],
+                screen: { id: this.screen, batch },
+                mutations: [...mutations],
+              }),
+            )
+            workspace.noteChanged()
+            return r
+          },
       load: async () => {
         const r = await answered(readScreen(this.opts.at, 'sheet.load', target))
         return { basis: r.basis, version: r.version, content: r.workbook }

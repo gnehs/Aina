@@ -71,8 +71,11 @@ export type DocState = {
 export type Link = {
   /** The doc's blocks as they are now, or null when nothing changed since version `since`. */
   read(since?: number): Promise<Remote | null>
-  /** Sends a save; the version it became, or null when it changed nothing. */
-  write(basis: number, save: Save): Promise<number | null>
+  /**
+   * Sends a save; the version it became, or null when it changed nothing. null for a doc this person can
+   * only look at: a restore point's, an archived project's, or with the role of a viewer. Asked each time.
+   */
+  readonly write: ((basis: number, save: Save) => Promise<number | null>) | null
   /** Who last wrote each of these blocks. */
   writers(ids: readonly string[]): Promise<ReadonlyMap<string, string>>
   /** Of these library picture addresses, the ones this project's library does not have, in the trash either. */
@@ -159,7 +162,24 @@ export class DocSession {
   unsaved(): boolean {
     if (this.synced.basis < 0) return false
     if (this.state.phase === 'missing') return this.state.stranded !== null
+    if (!this.link.write) return this.state.stranded !== null || this.owing()
     return this.synced.clashes.length > 0 || !nothingToSend(toSend(this.synced, this.surface.read()))
+  }
+
+  /** Whether the person did something here that has not been settled with the server, going by what was said of it. */
+  private owing(): boolean {
+    const { kind } = this.state.save
+    return this.synced.clashes.length > 0 || (kind !== 'idle' && kind !== 'saved')
+  }
+
+  /** Without the right to save, nothing is sent. What was typed while there was one is kept to be copied. */
+  private cannotSave(): boolean {
+    if (this.link.write) return false
+    if (this.owing() && !this.state.stranded) {
+      this.strand('readOnly')
+      this.set({ save: { kind: 'idle' } })
+    }
+    return true
   }
 
   private run<T>(task: () => Promise<T>): Promise<T> {
@@ -184,8 +204,10 @@ export class DocSession {
           this.synced = { ...nothingYet, basis: remote.basis, server, order: [...remote.ids] }
           this.surface.write(remote.ids.flatMap((id) => remote.blocks.get(id) ?? []))
         } else this.take(remote)
+        const kept = this.state.stranded
         this.set({ phase: 'ready', stranded: null, loaded: this.state.loaded + 1 })
-        if (this.unsaved()) this.changed()
+        if (kept && !this.link.write) this.strand('readOnly')
+        else if (this.unsaved()) this.changed()
       } catch (error) {
         this.set({ phase: failureOf(error).code === 'not_found' ? 'missing' : 'failed' })
       }
@@ -194,7 +216,7 @@ export class DocSession {
 
   /** The person typed: save once they pause, or after MAX_WAIT_MS of steady typing. */
   changed() {
-    if (this.state.phase !== 'ready') return
+    if (this.state.phase !== 'ready' || !this.link.write) return
     if (this.state.save.kind !== 'offline' && this.state.save.kind !== 'saving') this.set({ save: { kind: 'editing' } })
     const now = this.link.now()
     this.firstEdit ??= now
@@ -230,7 +252,7 @@ export class DocSession {
   }
 
   private async saveNow(): Promise<void> {
-    if (this.state.phase !== 'ready') return
+    if (this.state.phase !== 'ready' || this.cannotSave()) return
     if (this.surface.composing()) return this.saveIn(QUIET_MS)
     this.firstEdit = null
     try {
@@ -249,6 +271,9 @@ export class DocSession {
       }
       this.know(settled(this.synced, doc))
       const save = toSend(this.synced, doc)
+      // Taken here: the right may have gone while that was read.
+      const { write } = this.link
+      if (!write) return void this.cannotSave()
       if (nothingToSend(save)) {
         const { kind } = this.state.save
         if (kind !== 'idle' && kind !== 'saved') this.set({ save: { kind: 'saved', at: this.link.now() } })
@@ -257,7 +282,7 @@ export class DocSession {
       }
       this.set({ save: { kind: 'saving' } })
       this.synced = sending(this.synced, save)
-      const rev = await this.link.write(this.synced.basis, save)
+      const rev = await write(this.synced.basis, save)
       this.retries = 0
       const next = rev === null ? this.synced : saved(this.synced, save, rev)
       if (next !== this.synced) this.know(next)
@@ -346,6 +371,8 @@ export class DocSession {
   sync(): Promise<void> {
     return this.run(async () => {
       if (this.state.phase !== 'ready' || !this.link.inTree()) return
+      // Kept while there was no right to save it; there is one again.
+      if (!this.cannotSave() && this.state.stranded && this.state.save.kind === 'idle') this.again()
       if (this.surface.composing()) {
         this.waiting = true
         return

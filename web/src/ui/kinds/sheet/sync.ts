@@ -28,7 +28,8 @@ export type Batch = {
 }
 
 export type Port<Content> = {
-  send(batch: Batch): Promise<{ readonly rev: number; readonly current: boolean }>
+  /** null for a sheet that can only be looked at: nothing done to it is kept, or sent. */
+  readonly send: ((batch: Batch) => Promise<{ readonly rev: number; readonly current: boolean }>) | null
   load(): Promise<{ readonly basis: number; readonly version: number; readonly content: Content }>
   version(): Promise<number>
   failureOf(error: unknown): Failure
@@ -99,6 +100,7 @@ export class SheetSync<Content> {
   }
 
   record(m: WireMutation) {
+    if (!this.port.send) return
     this.gathering.push(m)
     this.stopGathering?.()
     this.stopGathering = this.port.after(GATHER_MS, () => this.flush())
@@ -166,10 +168,11 @@ export class SheetSync<Content> {
 
   private async send() {
     const s = this.s
-    if (!s?.sending) return
+    const { send } = this.port
+    if (!s?.sending || !send) return
     const { batch, edits } = s.sending
     try {
-      const r = await this.port.send({
+      const r = await send({
         basis: s.basis,
         own: s.own,
         batch,
