@@ -418,6 +418,10 @@ export const text = {
     throttled: (seconds: number) => `嘗試太多次，請 ${seconds} 秒後再試`,
     failed: '登入失敗，請再試一次',
     passwordOff: '管理員已關閉密碼登入。請用 passkey，或請管理員給你一次性登入連結。',
+    passwordOffSso: '管理員已關閉密碼登入，請用下面的方式。',
+    sso: (name: string) => `用 ${name} 登入`,
+    ssoLeaving: (name: string) => `正在前往 ${name}…`,
+    ssoOnly: (name: string) => `這個 Aina 只允許用 ${name} 登入。`,
     passkeyInsecure: '目前用 HTTP 連線，瀏覽器不允許 passkey。請用帳號密碼登入，或改用 HTTPS 網址。',
     passkeyUnsupported: '這個瀏覽器版本不支援 passkey，請更新瀏覽器或用帳號密碼登入。',
     passkeyUnknown: '這把 passkey 已經不在 Aina 裡，可能被移除了。請用其他方式登入。',
@@ -426,6 +430,20 @@ export const text = {
     linkBody:
       '請管理員到「管理」產生重設連結給你。也可以請他在執行 Aina 的電腦上，於專案資料夾執行這個指令，產生一次性登入連結（把 ann 換成你的帳號名稱）：',
     linkOpen: '打開印出來的連結，按「登入」就會登入。連結 15 分鐘內有效，只能用一次。',
+  },
+
+  /** Why an SSO trip failed, by the code the server puts in the address. */
+  sso: {
+    failures: {
+      unavailable: '現在連不上身分服務。請稍後再試，或用其他方式登入。',
+      cancelled: '你在身分服務取消了。',
+      expired: '這次的 SSO 已經過期或用過了，請再按一次。',
+      rejected: '身分服務的回應沒有通過驗證。請再試一次，還是不行就請管理員看伺服器紀錄。',
+      throttled: '嘗試太多次，請稍後再試。',
+      not_allowed: '這個身分不能登入這個 Aina。需要的話，請向管理員索取邀請。',
+      linked_elsewhere: '這個身分已經連結到另一個 Aina 帳號，不能再連結一次。',
+      already_linked: '你的帳號已經連結了另一個身分。請先解除，再連結新的。',
+    },
   },
 
   settings: {
@@ -465,13 +483,28 @@ export const text = {
     passkeyNeverUsed: '還沒用過',
     passkeyInsecure: '目前用 HTTP 連線，瀏覽器不允許 passkey。改用 HTTPS 網址或 localhost 才能新增和使用。',
     passkeyUnsupported: '這個瀏覽器版本不支援 passkey，請更新瀏覽器。',
+    ssoLead: (name: string) => `連結後可以用 ${name} 登入這個帳號。`,
+    ssoList: (name: string) => `已連結的 ${name} 身分`,
+    ssoLinkedAt: (when: string) => `連結於 ${when}`,
+    linkSso: (name: string) => `連結 ${name}`,
+    unlinkSso: '解除連結',
+    ssoUnlinked: (name: string) => `已解除和 ${name} 的連結`,
+    ssoManaged: (name: string) =>
+      `這個身分由 ${name} 管理。它在那邊被停用或移除時，這個帳號和你的 Agent 也會停用，解除連結後也一樣。`,
+    ssoOnlySite: (name: string) => `管理員設定只允許用 ${name} 登入，這個方式暫時不能用。`,
     devicesTitle: '登入裝置',
     logTitle: '帳號安全紀錄',
     logLead:
       '你的登入方式、重設連結和帳號狀態的每一次變動都記在這裡，包括管理員做的。只有你看得到，管理員不能修改或刪除。',
     logEmpty: '還沒有紀錄。',
     logBy: (by: SecurityActor) =>
-      by.kind === 'self' ? '你' : by.kind === 'admin' ? `管理員「${by.name}」` : '伺服器指令',
+      by.kind === 'self'
+        ? '你'
+        : by.kind === 'admin'
+          ? `管理員「${by.name}」`
+          : by.kind === 'idp'
+            ? `身分服務「${by.name}」`
+            : '伺服器指令',
     logWhat: (kind: SecurityEventKind, by: string, label: string | null) => {
       switch (kind) {
         case 'reset_link_created':
@@ -488,6 +521,10 @@ export const text = {
           return label ? `${by}新增了 passkey「${label}」` : `${by}新增了 passkey`
         case 'passkey_removed':
           return label ? `${by}移除了 passkey「${label}」` : `${by}移除了 passkey`
+        case 'sso_linked':
+          return label ? `${by}連結了 SSO 身分「${label}」` : `${by}連結了 SSO 身分`
+        case 'sso_unlinked':
+          return label ? `${by}解除了 SSO 身分「${label}」的連結` : `${by}解除了 SSO 身分的連結`
         case 'disabled':
           return `${by}停用了帳號`
         case 'enabled':
@@ -534,8 +571,11 @@ export const text = {
     you: '你',
     isAdmin: '管理員',
     disabled: '已停用',
-    methods: (password: boolean, passkeys: number) =>
-      [password ? '密碼' : null, passkeys ? `passkey ×${passkeys}` : null].filter(Boolean).join('、') || '沒有登入方式',
+    disabledByIdp: '由身分服務停用',
+    methods: (password: boolean, passkeys: number, sso: boolean) =>
+      [password ? '密碼' : null, passkeys ? `passkey ×${passkeys}` : null, sso ? 'SSO' : null]
+        .filter(Boolean)
+        .join('、') || '沒有登入方式',
     lastSeen: (when: string | null) => (when ? `最近使用：${when}` : '目前沒有登入中的裝置'),
     resetLink: '產生重設連結',
     resetReady: (name: string) => `給 ${name} 的重設連結`,
@@ -556,6 +596,43 @@ export const text = {
     siteTitle: '全站設定',
     passwordLogin: '允許用密碼登入',
     passwordLoginHint: '關掉後只能用 passkey 或一次性登入連結登入。伺服器指令產生的一次性連結永遠可以用。',
+    ssoTitle: 'SSO',
+    ssoOff:
+      '還沒有設定。要用 Pocket ID 之類的身分服務登入，請在伺服器設定 AINA_OIDC_ISSUER 等環境變數，步驟在 README。',
+    ssoName: '身分服務',
+    ssoGroup: '第一次登入就建立帳號',
+    ssoGroupOf: (group: string | null) => (group ? `群組「${group}」的成員` : '不會，要有邀請或在 SCIM 名冊裡'),
+    ssoAdminGroup: '管理員群組',
+    ssoAdminGroupOf: (group: string | null) =>
+      group ? `「${group}」，每次登入更新` : '沒有設定，在上面的帳號清單決定',
+    ssoOnly: '只允許 SSO 登入',
+    ssoOnlyHint: '開啟後密碼和 passkey 都不能登入。伺服器指令產生的一次性連結永遠可以用。',
+    ssoConfirm: (name: string) => `開啟前要確認你自己進得來：先用 ${name} 登入一次，再於 15 分鐘內開啟。`,
+    ssoLinkFirst: (name: string) => `開啟前要確認你自己進得來：先到帳號設定連結 ${name}，再用它登入一次。`,
+    ssoOpenSettings: '到帳號設定連結',
+    ssoConfirmLogin: (name: string) => `用 ${name} 登入`,
+    ssoUnlinked: (names: readonly string[]) =>
+      `還沒連結 SSO 的帳號：${names.join('、')}。開啟後他們要靠你給的重設連結或伺服器的一次性連結才進得來。`,
+    ssoOnlyDone: (on: boolean) => (on ? '現在只允許 SSO 登入' : '密碼和 passkey 可以登入了'),
+    scimTitle: 'SCIM：移除的人自動停用',
+    scimMissing: (name: string) =>
+      `還沒有設定 SCIM。在 ${name} 停用或移除的人，還要到上面的帳號清單手動停用，不然他的登入和 Agent 會繼續有效。`,
+    scimWaiting: (name: string) => `${name} 還沒有連進來過。在它同步之前，那邊移除的人還要到上面的帳號清單手動停用。`,
+    scimActive: (when: string, people: number, waiting: number) =>
+      `最近一次同步：${when}。名冊有 ${people} 人${waiting ? `，其中 ${waiting} 人還沒登入過` : ''}。`,
+    scimRefused: (names: readonly string[]) =>
+      `身分服務要停用 ${names.join('、')}，但他是最後一位管理員，所以沒有停用。請先設定另一位管理員，下次同步就會停用。`,
+    scimEndpoint: 'SCIM 網址',
+    copyEndpoint: '複製網址',
+    scimToken: 'SCIM token',
+    copyToken: '複製 token',
+    scimTokenOnce: '只會顯示這一次。請貼到身分服務的 SCIM 設定。',
+    scimTokenMeta: (by: string, when: string) => `token 由 ${by} 在 ${when} 產生。`,
+    issueToken: '產生 token',
+    replaceToken: '重新產生 token',
+    replaceTokenHint: '重新產生後，舊的 token 立刻失效。',
+    revokeToken: '撤銷 token',
+    tokenRevoked: '已撤銷 SCIM token',
     saved: '已更新全站設定',
     close: '關閉',
   },

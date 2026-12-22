@@ -1,9 +1,12 @@
 import '../../styles/auth.css'
-import { Check, Copy } from 'lucide-react'
+import { Check, Copy, LogIn } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react'
+import { CeremonyError, startSso } from '../../api/auth'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import { notify, reportFailure } from '../../state/feedback'
+import { openPage } from '../../state/pages'
+import { ssoFailureText } from '../../state/sso'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
@@ -37,39 +40,49 @@ export default function AdminPage() {
         <UsersSection listing={listing} reload={reload} />
         <ResetLinksSection listing={listing} reload={reload} />
         <SiteSection />
+        <SsoSection />
       </main>
     </div>
   )
 }
 
-function IssuedLink({ issued }: { issued: Issued }) {
+/** A read-only value with a copy button. */
+function CopyField({ label, value, copyLabel }: { label: string; value: string; copyLabel: string }) {
   const [copied, setCopied] = useState(false)
   const id = useId()
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(issued.url)
+      await navigator.clipboard.writeText(value)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
-      // The link stays selectable in the field.
+      // The value stays selectable in the field.
     }
   }
   return (
-    <div className="link-result" role="status">
+    <div className="field">
       <label className="field-label" htmlFor={id}>
-        {issued.label}
+        {label}
       </label>
       <div className="link-row">
-        <input className="input" id={id} value={issued.url} readOnly onFocus={(e) => e.currentTarget.select()} />
+        <input className="input" id={id} value={value} readOnly onFocus={(e) => e.currentTarget.select()} />
         <button type="button" className="button" onClick={() => void copy()}>
           {copied ? (
             <Check size={15} strokeWidth={2} aria-hidden="true" />
           ) : (
             <Copy size={15} strokeWidth={1.75} aria-hidden="true" />
           )}
-          {copied ? text.admin.copied : text.admin.copy}
+          {copied ? text.admin.copied : copyLabel}
         </button>
       </div>
+    </div>
+  )
+}
+
+function IssuedLink({ issued }: { issued: Issued }) {
+  return (
+    <div className="link-result" role="status">
+      <CopyField label={issued.label} value={issued.url} copyLabel={text.admin.copy} />
       {issued.hint ? <p>{issued.hint}</p> : null}
       <p>{text.admin.linkExpires(absoluteTime(issued.expiresAt))}</p>
     </div>
@@ -239,10 +252,14 @@ function UsersSection({ listing, reload }: { listing: Listing | null; reload: ()
                     {u.displayName}
                     {self ? <span className="badge muted">{text.admin.you}</span> : null}
                     {u.isAdmin ? <span className="badge">{text.admin.isAdmin}</span> : null}
-                    {u.disabled ? <span className="badge danger">{text.admin.disabled}</span> : null}
+                    {u.disabled ? (
+                      <span className="badge danger">
+                        {u.disabledBy === 'idp' ? text.admin.disabledByIdp : text.admin.disabled}
+                      </span>
+                    ) : null}
                   </span>
                   <span className="item-meta">
-                    {u.username ?? '—'} · {text.admin.methods(u.hasPassword, u.passkeys)} ·{' '}
+                    {u.username ?? '—'} · {text.admin.methods(u.hasPassword, u.passkeys, u.sso)} ·{' '}
                     {text.admin.lastSeen(u.lastSeenAt ? relativeTime(u.lastSeenAt) : null)}
                   </span>
                 </span>
@@ -358,5 +375,174 @@ function SiteSection() {
         </span>
       </label>
     </section>
+  )
+}
+
+type SsoStatus = NonNullable<Output<'admin.sso'>['sso']>
+
+/** How this Aina uses its identity service. The connection itself comes from the server's environment. */
+function SsoSection() {
+  const [status, setStatus] = useState<Output<'admin.sso'> | null>(null)
+  const id = useId()
+  useEffect(() => {
+    api.call('admin.sso', {}).then(setStatus, (error: unknown) => reportFailure(error))
+  }, [])
+  const sso = status?.sso ?? null
+  return (
+    <section className="account-section" aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`}>{text.admin.ssoTitle}</h2>
+      {status === null ? (
+        <p className="muted">{text.admin.loading}</p>
+      ) : sso ? (
+        <>
+          <dl className="fact-list">
+            <dt>{text.admin.ssoName}</dt>
+            <dd>
+              {sso.name} · {sso.issuer}
+            </dd>
+            <dt>{text.admin.ssoGroup}</dt>
+            <dd>{text.admin.ssoGroupOf(sso.group)}</dd>
+            <dt>{text.admin.ssoAdminGroup}</dt>
+            <dd>{text.admin.ssoAdminGroupOf(sso.adminGroup)}</dd>
+          </dl>
+          <SsoOnly sso={sso} onChange={setStatus} />
+          <Scim sso={sso} onChange={setStatus} />
+        </>
+      ) : (
+        <p className="muted">{text.admin.ssoOff}</p>
+      )}
+    </section>
+  )
+}
+
+type SsoPart = { sso: SsoStatus; onChange: (s: Output<'admin.sso'>) => void }
+
+function SsoOnly({ sso, onChange }: SsoPart) {
+  const [busy, setBusy] = useState(false)
+  const id = useId()
+  /** What this admin still has to do before SSO-only may be turned on. */
+  const needs = sso.only || sso.confirmed ? null : sso.linked ? 'login' : 'link'
+  const toggle = async (only: boolean) => {
+    setBusy(true)
+    try {
+      onChange(await api.call('admin.set_sso_only', { only }))
+      notify(text.admin.ssoOnlyDone(only), { type: 'success' })
+    } catch (error) {
+      reportFailure(error)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const confirm = async () => {
+    setBusy(true)
+    try {
+      await startSso({ purpose: 'login', returnTo: '/admin' })
+    } catch (error) {
+      if (error instanceof CeremonyError) {
+        notify(ssoFailureText(error.failure.code.replace('sso_', '')), { type: 'error' })
+      } else reportFailure(error)
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={sso.only}
+          disabled={busy || needs !== null}
+          onChange={(e) => void toggle(e.currentTarget.checked)}
+          aria-describedby={`${id}-hint`}
+        />
+        <span>
+          {text.admin.ssoOnly}
+          <small className="field-hint" id={`${id}-hint`}>
+            {text.admin.ssoOnlyHint}
+            {needs === null
+              ? null
+              : needs === 'link'
+                ? text.admin.ssoLinkFirst(sso.name)
+                : text.admin.ssoConfirm(sso.name)}
+          </small>
+        </span>
+      </label>
+      {needs === 'link' ? (
+        <div className="form-actions">
+          <button type="button" className="button" onClick={() => openPage('settings')}>
+            {text.admin.ssoOpenSettings}
+          </button>
+        </div>
+      ) : needs === 'login' ? (
+        <div className="form-actions">
+          <button type="button" className="button" disabled={busy} onClick={() => void confirm()}>
+            <LogIn size={16} strokeWidth={1.75} aria-hidden="true" />
+            {text.admin.ssoConfirmLogin(sso.name)}
+          </button>
+        </div>
+      ) : null}
+      {sso.unlinked.length ? <p className="notice-box warn">{text.admin.ssoUnlinked(sso.unlinked)}</p> : null}
+    </>
+  )
+}
+
+function Scim({ sso, onChange }: SsoPart) {
+  const [busy, setBusy] = useState(false)
+  const [token, setToken] = useState<string | null>(null)
+  const { scim } = sso
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true)
+    try {
+      await work()
+      onChange(await api.call('admin.sso', {}))
+    } catch (error) {
+      reportFailure(error)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const issue = () => run(async () => setToken((await api.call('admin.issue_scim_token', {})).token))
+  const revoke = () =>
+    run(async () => {
+      await api.call('admin.revoke_scim_token', {})
+      setToken(null)
+      notify(text.admin.tokenRevoked, { type: 'success' })
+    })
+  return (
+    <>
+      <h3 className="field-label">{text.admin.scimTitle}</h3>
+      {scim.refused.length ? <p className="notice-box warn">{text.admin.scimRefused(scim.refused)}</p> : null}
+      {!scim.token ? (
+        <p className="notice-box warn">{text.admin.scimMissing(sso.name)}</p>
+      ) : scim.token.lastUsedAt ? (
+        <p className="notice-box">
+          {text.admin.scimActive(relativeTime(scim.token.lastUsedAt), scim.people, scim.waiting)}
+        </p>
+      ) : (
+        <p className="notice-box warn">{text.admin.scimWaiting(sso.name)}</p>
+      )}
+      <CopyField label={text.admin.scimEndpoint} value={scim.endpoint} copyLabel={text.admin.copyEndpoint} />
+      {token ? (
+        <div className="link-result" role="status">
+          <CopyField label={text.admin.scimToken} value={token} copyLabel={text.admin.copyToken} />
+          <p>{text.admin.scimTokenOnce}</p>
+        </div>
+      ) : null}
+      {scim.token ? (
+        <p className="field-hint">
+          {text.admin.scimTokenMeta(scim.token.createdBy, absoluteTime(scim.token.createdAt))}{' '}
+          {text.admin.replaceTokenHint}
+        </p>
+      ) : null}
+      <div className="form-actions">
+        <button type="button" className="button" disabled={busy} onClick={() => void issue()}>
+          {scim.token ? text.admin.replaceToken : text.admin.issueToken}
+        </button>
+        {scim.token ? (
+          <button type="button" className="button danger" disabled={busy} onClick={() => void revoke()}>
+            {text.admin.revokeToken}
+          </button>
+        ) : null}
+      </div>
+    </>
   )
 }

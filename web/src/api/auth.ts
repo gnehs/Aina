@@ -3,7 +3,13 @@
  * Each success sets the login cookie; the caller then boots the workspace.
  */
 
-export type Methods = { readonly password: boolean; readonly passkey: boolean }
+export type Methods = {
+  readonly password: boolean
+  readonly passkey: boolean
+  /** null when this Aina has no identity service. */
+  readonly sso: { readonly name: string } | null
+  readonly ssoOnly: boolean
+}
 
 export type CeremonyFailure = {
   readonly code: string
@@ -20,7 +26,9 @@ export class CeremonyError extends Error {
   }
 }
 
-async function post(path: string, body: unknown): Promise<unknown> {
+type Answer = { readonly options?: unknown; readonly url?: string }
+
+async function post(path: string, body: unknown): Promise<Answer> {
   let res: Response
   try {
     res = await fetch(path, {
@@ -35,6 +43,7 @@ async function post(path: string, body: unknown): Promise<unknown> {
   const parsed = (await res.json().catch(() => null)) as {
     ok?: boolean
     options?: unknown
+    url?: string
     error?: { code: string; message: string }
   } | null
   if (!res.ok || !parsed?.ok) {
@@ -45,7 +54,7 @@ async function post(path: string, body: unknown): Promise<unknown> {
       ...(retry > 0 ? { retryAfter: retry } : {}),
     })
   }
-  return parsed.options
+  return parsed
 }
 
 export async function loginMethods(): Promise<Methods> {
@@ -56,6 +65,19 @@ export async function loginMethods(): Promise<Methods> {
 
 export const passwordLogin = (username: string, password: string) =>
   post('/auth/password', { username, password }).then(() => undefined)
+
+/**
+ * Leaves for the identity service. The server sends the browser back to `returnTo` after a login, and
+ * to the settings page after a link; a failure comes back as ?sso=<code>, read by state/sso.ts.
+ */
+export async function startSso(trip: { purpose: 'login'; returnTo: string } | { purpose: 'link' }): Promise<void> {
+  const { url } = await post(
+    '/auth/sso/start',
+    trip.purpose === 'login' ? { ...trip, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } : trip,
+  )
+  if (!url) throw new CeremonyError({ code: 'network', message: 'no url' })
+  location.assign(url)
+}
 
 /**
  * Whether this page can run passkey ceremonies at all: a secure context (HTTPS or localhost) and a
@@ -76,7 +98,7 @@ const isCancel = (e: unknown) => e instanceof DOMException && (e.name === 'NotAl
 
 /** Passkey login. Resolves false when the person cancelled the browser's prompt. */
 export async function passkeyLogin(opts: { signal?: AbortSignal; conditional?: boolean } = {}): Promise<boolean> {
-  const json = (await post('/auth/passkey/options', {})) as PublicKeyCredentialRequestOptionsJSON
+  const json = (await post('/auth/passkey/options', {})).options as PublicKeyCredentialRequestOptionsJSON
   const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(json)
   let credential: Credential | null
   try {

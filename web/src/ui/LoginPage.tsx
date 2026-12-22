@@ -1,5 +1,5 @@
 import '../styles/auth.css'
-import { Check, Copy, KeyRound } from 'lucide-react'
+import { Check, Copy, KeyRound, LogIn } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import {
   CeremonyError,
@@ -9,13 +9,16 @@ import {
   passkeyLogin,
   passkeySupport,
   passwordLogin,
+  startSso,
 } from '../api/auth'
+import { clearSsoFailure, ssoFailure, ssoFailureText } from '../state/sso'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
 
 function messageOf(error: unknown): string {
   if (!(error instanceof CeremonyError)) return text.signIn.failed
   const f = error.failure
+  if (f.code.startsWith('sso_')) return ssoFailureText(f.code.slice('sso_'.length))
   switch (f.code) {
     case 'invalid_credentials':
       return text.signIn.invalid
@@ -39,17 +42,29 @@ function messageOf(error: unknown): string {
 export default function LoginPage() {
   const expired = useWorkspace((s) => s.expired)
   const [methods, setMethods] = useState<Methods | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState<'password' | 'passkey' | null>(null)
+  const [error, setError] = useState(ssoFailure)
+  const [busy, setBusy] = useState<'password' | 'passkey' | 'sso' | null>(null)
   const autofill = useRef<AbortController | null>(null)
   const support = passkeySupport()
   const passkeyOffered = methods?.passkey === true && support === 'ok'
+  const sso = methods?.sso ?? null
+
+  useEffect(clearSsoFailure, [])
+
+  /** Coming back with the browser's Back button can restore this page as it was left: waiting. */
+  useEffect(() => {
+    const restored = (e: PageTransitionEvent) => {
+      if (e.persisted) setBusy(null)
+    }
+    window.addEventListener('pageshow', restored)
+    return () => window.removeEventListener('pageshow', restored)
+  }, [])
 
   useEffect(() => {
     let live = true
     loginMethods().then(
       (m) => live && setMethods(m),
-      () => live && setMethods({ password: true, passkey: false }),
+      () => live && setMethods({ password: true, passkey: false, sso: null, ssoOnly: false }),
     )
     return () => {
       live = false
@@ -100,6 +115,18 @@ export default function LoginPage() {
     try {
       if (await passkeyLogin()) signedIn()
       else setBusy(null)
+    } catch (err) {
+      setError(messageOf(err))
+      setBusy(null)
+    }
+  }
+
+  const signInWithSso = async () => {
+    autofill.current?.abort()
+    setBusy('sso')
+    setError(null)
+    try {
+      await startSso({ purpose: 'login', returnTo: location.pathname + location.search })
     } catch (err) {
       setError(messageOf(err))
       setBusy(null)
@@ -165,10 +192,10 @@ export default function LoginPage() {
                   {busy === 'password' ? text.signIn.working : text.signIn.submit}
                 </button>
               </form>
-            ) : (
-              <p className="notice-box">{text.signIn.passwordOff}</p>
+            ) : methods.ssoOnly ? null : (
+              <p className="notice-box">{sso ? text.signIn.passwordOffSso : text.signIn.passwordOff}</p>
             )}
-            {passkeyOffered ? (
+            {!passkeyOffered && !methods.password && sso ? null : passkeyOffered ? (
               <>
                 {methods.password ? <div className="auth-divider">{text.signIn.or}</div> : null}
                 <button
@@ -186,6 +213,21 @@ export default function LoginPage() {
             ) : (
               <p className="notice-box">{text.signIn.passkeyUnsupported}</p>
             )}
+            {sso ? (
+              <>
+                {methods.password && !passkeyOffered ? <div className="auth-divider">{text.signIn.or}</div> : null}
+                <button
+                  type="button"
+                  className={methods.ssoOnly ? 'button primary wide' : 'button wide'}
+                  disabled={busy !== null}
+                  onClick={() => void signInWithSso()}
+                >
+                  <LogIn size={16} strokeWidth={1.75} aria-hidden="true" />
+                  {busy === 'sso' ? text.signIn.ssoLeaving(sso.name) : text.signIn.sso(sso.name)}
+                </button>
+              </>
+            ) : null}
+            {methods.ssoOnly && sso ? <p className="notice-box">{text.signIn.ssoOnly(sso.name)}</p> : null}
             <p className="auth-error" role="alert">
               {error}
             </p>
