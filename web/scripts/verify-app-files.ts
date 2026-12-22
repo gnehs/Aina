@@ -10,222 +10,48 @@
  *
  *   VERIFY_PORT=4000 bun scripts/verify-app-files.ts    when the default port is taken
  */
-import { type ChildProcess, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { type Browser, type BrowserContext, chromium, type Page } from 'playwright'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { chromium, type Page } from 'playwright'
+import {
+  assert,
+  call,
+  checkIconsOpaque,
+  checkNoOverflow,
+  connect,
+  createScript,
+  must,
+  setupLink,
+  startServer,
+  stopServer,
+  tool,
+} from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
-const OUT = join(WEB, 'out', 'app-files')
-const ASSETS = join(REPO, 'docs/decisions/assets')
 const PORT = Number(process.env.VERIFY_PORT ?? 3995)
 const BASE = `http://localhost:${PORT}`
 const PROJECT = '京都旅行'
 const AGENT = 'Rakazo'
 
-/** What a page gets on purpose: a browser that is offline, a piece at an old place, and writes that are refused. */
-const EXPECTED =
-  /Failed to load resource: (the server responded with a status of (403|404|409)|net::ERR_INTERNET_DISCONNECTED)|^An iframe which has both allow-scripts and allow-same-origin/
-
-const PUBLISH: Record<string, string> = {
-  wall: 'app-files-page',
-  library: 'app-files-library',
-  'library-dark': 'app-files-library-mobile-dark',
-  'wall-dark': 'app-files-page-mobile-dark',
-}
-
-type StepResult = { step: string; ok: boolean; detail?: string }
-
-function assert(cond: unknown, message: string): asserts cond {
-  if (!cond) throw new Error(message)
-}
-
+const { step, open, openTab, shot, finish } = createScript({
+  name: 'app-files',
+  // On purpose: a browser that is offline, a piece at an old place, and writes that are refused. The rest is
+  // the frame around an app, which the server does not allow while apps have addresses of their own.
+  expected:
+    /Failed to load resource: (the server responded with a status of (403|404|409)|net::ERR_INTERNET_DISCONNECTED)|^An iframe which has both allow-scripts and allow-same-origin|^CSP frame-src blocked http:\/\/[a-z0-9-]+\.localhost|^Framing 'http:\/\/[a-z0-9-]+\.localhost/,
+  pictures: {
+    wall: 'app-files-page',
+    library: 'app-files-library',
+    'library-dark': 'app-files-library-mobile-dark',
+    'wall-dark': 'app-files-page-mobile-dark',
+  },
+})
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-app-files-'))
-const dataDir = join(work, 'data')
-
-type Server = { proc: ChildProcess; log: () => string; ready: Promise<void> }
-function startServer(): Server {
-  const proc = spawn('bun', ['server/src/main.ts'], {
-    cwd: REPO,
-    env: { ...process.env, AINA_DATA: dataDir, PORT: String(PORT), AINA_ORIGIN: BASE },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  let log = ''
-  const ready = new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`the server did not start:\n${log}`)), 15000)
-    const onData = (chunk: Buffer) => {
-      log += chunk.toString()
-      if (!log.includes('listening on')) return
-      clearTimeout(timer)
-      resolve()
-    }
-    proc.stdout?.on('data', onData)
-    proc.stderr?.on('data', onData)
-  })
-  return { proc, log: () => log, ready }
-}
-
-const stopServer = (s: Server) =>
-  new Promise<void>((resolve) => {
-    s.proc.once('exit', () => resolve())
-    s.proc.kill()
-  })
-
-const consoleErrors: string[] = []
-let expectedHttp = 0
-
-type Viewer = { page: Page; context: BrowserContext }
-async function open(
-  browser: Browser,
-  opts: { mobile?: boolean; state?: Awaited<ReturnType<BrowserContext['storageState']>> } = {},
-): Promise<Viewer> {
-  const mobile = opts.mobile ?? false
-  const context = await browser.newContext({
-    viewport: mobile ? { width: 390, height: 844 } : { width: 1360, height: 860 },
-    colorScheme: mobile ? 'dark' : 'light',
-    isMobile: mobile,
-    hasTouch: mobile,
-    deviceScaleFactor: 1,
-    locale: 'zh-TW',
-    timezoneId: 'Asia/Taipei',
-    ...(opts.state ? { storageState: opts.state } : {}),
-  })
-  await context.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      console.error(`CSP ${e.violatedDirective} blocked ${e.blockedURI || 'inline'} at ${e.sourceFile}:${e.lineNumber}`)
-    })
-  })
-  const page = await context.newPage()
-  page.setDefaultTimeout(10000)
-  page.on('console', (m) => {
-    if (m.type() !== 'error' && m.type() !== 'warning') return
-    if (EXPECTED.test(m.text())) expectedHttp++
-    else consoleErrors.push(`${m.type()}: ${m.text()}`)
-  })
-  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
-  return { page, context }
-}
-
-async function shot(page: Page, name: string) {
-  await page.waitForTimeout(350)
-  await page.screenshot({ path: join(OUT, `${name}.png`) })
-}
-
-async function checkIconsOpaque(page: Page): Promise<string[]> {
-  await page.waitForTimeout(700)
-  return page.evaluate(() => {
-    const bad: string[] = []
-    const alphaOf = (color: string) => {
-      const m = color.match(/rgba?\(([^)]+)\)/)
-      if (m?.[1]) {
-        const parts = m[1].split(/[ ,/]+/).filter(Boolean)
-        return parts.length === 4 ? Number(parts[3]) : 1
-      }
-      const c = color.match(/color\([^)]*\/\s*([\d.]+)\)/)
-      return c?.[1] ? Number(c[1]) : 1
-    }
-    for (const svg of document.querySelectorAll('svg')) {
-      const rect = svg.getBoundingClientRect()
-      if (!rect.width || !svg.checkVisibility()) continue
-      let el: Element | null = svg
-      while (el && el !== document.documentElement) {
-        const cs = getComputedStyle(el)
-        if (Number(cs.opacity) < 1 && !el.matches('[data-starting-style],[data-ending-style]')) {
-          bad.push(`opacity ${cs.opacity} on ${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}`)
-          break
-        }
-        el = el.parentElement
-      }
-      const color = getComputedStyle(svg).color
-      if (alphaOf(color) < 1) bad.push(`translucent icon color ${color} in .${svg.parentElement?.className}`)
-    }
-    return [...new Set(bad)]
-  })
-}
-
-async function checkNoOverflow(page: Page, selector: string): Promise<void> {
-  const over = await page.evaluate((sel) => {
-    const out: string[] = []
-    for (const root of document.querySelectorAll(sel)) {
-      for (const el of root.querySelectorAll('*')) {
-        const r = el.getBoundingClientRect()
-        if (r.width && r.right > window.innerWidth + 1) out.push(`${el.tagName.toLowerCase()}.${el.className}`)
-      }
-    }
-    return out.slice(0, 5)
-  }, selector)
-  assert(over.length === 0, `overflows the viewport: ${over.join(', ')}`)
-}
-
-/** One action through the same endpoint the app uses, as the signed-in person. */
-async function call<T>(page: Page, name: string, input: unknown): Promise<T> {
-  const r = await page.evaluate(
-    async ([n, i]) => {
-      const res = await fetch(`/api/actions/${n}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(i),
-      })
-      return res.text()
-    },
-    [name, input] as const,
-  )
-  const out = JSON.parse(r) as Outcome<T>
-  if (!out.ok) throw new Error(`${name}: ${out.error.code} ${out.error.message}`)
-  return out.value
-}
-
-async function connect(url: string, token: string): Promise<Client> {
-  const client = new Client({ name: 'aina-verify', version: '1.0.0' })
-  const transport = new StreamableHTTPClientTransport(new URL(url), {
-    requestInit: { headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'aina-verify/1.0' } },
-  })
-  await client.connect(transport)
-  return client
-}
-
-type Outcome<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }
-type ToolText = { content: { type: string; text: string }[] }
-
-async function tool<T>(client: Client, name: string, args: Record<string, unknown>): Promise<Outcome<T>> {
-  const r = (await client.callTool({ name, arguments: args })) as ToolText
-  return JSON.parse(r.content.map((c) => c.text).join('')) as Outcome<T>
-}
-const must = <T>(o: Outcome<T>): T => {
-  if (!o.ok) throw new Error(`${o.error.code} ${o.error.message}`)
-  return o.value
-}
-
-const steps: StepResult[] = []
-let broken = false
-async function step(page: Page, name: string, fn: () => Promise<void>) {
-  if (broken) {
-    steps.push({ step: name, ok: false, detail: 'skipped after an earlier failure' })
-    return
-  }
-  try {
-    await fn()
-    steps.push({ step: name, ok: true })
-  } catch (e) {
-    broken = true
-    for (const [i, p] of page.context().pages().entries()) await shot(p, `failure-${i}`).catch(() => undefined)
-    steps.push({ step: name, ok: false, detail: (e as Error).message.replace(/\s+/g, ' ').slice(0, 400) })
-  }
-}
 
 type Listed = { files: { id: string; name: string; folder: string; size: number }[]; total: number }
 type Built = { buildId: string; number: number | null; previewUrl: string | null; live: boolean }
@@ -282,17 +108,10 @@ document.body.append(Object.assign(document.createElement('h1'), { textContent: 
 type Sdk = typeof import('../../sdk/src/index')
 declare const sdk: Sdk
 
-const server = startServer()
-let failed = false
-rmSync(OUT, { recursive: true, force: true })
-mkdirSync(OUT, { recursive: true })
+const server = startServer(join(work, 'data'), PORT, {})
 
 try {
-  await server.ready
-  const setupLink = () => server.log().match(/https?:\/\/\S+\/auth\/setup\/\S+/)?.[0]
-  for (let i = 0; i < 50 && !setupLink(); i++) await new Promise((r) => setTimeout(r, 100))
-  const setup = setupLink()
-  assert(setup, 'no setup link in the startup log')
+  const setup = await setupLink(server)
   const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
   const ann = await open(browser)
   const { page } = ann
@@ -328,14 +147,8 @@ try {
     return at
   }
   const visit = async (url: string) => {
-    const p = await ann.context.newPage()
+    const p = await openTab(ann.context)
     p.setDefaultTimeout(15000)
-    p.on('console', (m) => {
-      if (m.type() !== 'error') return
-      if (EXPECTED.test(m.text())) expectedHttp++
-      else consoleErrors.push(`app: ${m.text()}`)
-    })
-    p.on('pageerror', (e) => consoleErrors.push(`app pageerror: ${e.message}`))
     await p.goto(url)
     return p
   }
@@ -557,7 +370,7 @@ try {
   })
 
   await step(page, '手機、深色：檔案庫的標示和 APP 都不超出畫面，icon 不透明', async () => {
-    const phone = await open(browser, { mobile: true, state: await ann.context.storageState() })
+    const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
     const m = phone.page
     await m.goto(`${BASE}/p/${projectId}/files`)
     await m.locator('.files-app').first().waitFor()
@@ -577,29 +390,4 @@ try {
   await stopServer(server)
   rmSync(work, { recursive: true, force: true })
 }
-const okCount = steps.filter((s) => s.ok).length
-console.log(
-  `\napp-files: ${okCount}/${steps.length} steps, ${consoleErrors.length} console errors, ${expectedHttp} expected`,
-)
-for (const s of steps) console.log(`  ${s.ok ? 'PASS' : 'FAIL'} ${s.step}${s.detail ? ` (${s.detail})` : ''}`)
-for (const e of consoleErrors) console.log(`  CONSOLE ${e}`)
-if (okCount !== steps.length || consoleErrors.length) failed = true
-mkdirSync(ASSETS, { recursive: true })
-for (const [from, to] of Object.entries(PUBLISH)) {
-  const src = join(OUT, `${from}.png`)
-  try {
-    statSync(src)
-  } catch {
-    console.log(`  ASSET missing ${from}.png`)
-    failed = true
-    continue
-  }
-  const dest = join(ASSETS, `${to}.png`)
-  copyFileSync(src, dest)
-  const kb = statSync(dest).size / 1024
-  if (kb > 200) {
-    console.log(`  ASSET ${to}.png is ${kb.toFixed(0)} KB, over the 200 KB limit`)
-    failed = true
-  }
-}
-process.exit(failed ? 1 : 0)
+finish()
