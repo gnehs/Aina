@@ -4,7 +4,7 @@ import { createPopoverController, Popover, PopoverContent, PopoverTitle } from '
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { type CellValue, type Column, cellText, type Option } from '../../../../server/src/kinds/database/model'
 import { isReadOnly, type NodeId, type ProjectId } from '../../domain'
-import { notify, reportFailure } from '../../state/feedback'
+import { notify, reportFailure, takeBack } from '../../state/feedback'
 import { useRoute } from '../../state/router'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
@@ -16,7 +16,14 @@ import { ADD, type At, FOOT, Grid, type GridHandle, GUTTER, HEAD } from './datab
 import { layoutFor } from './database/layout'
 import { type ColumnAction, ColumnMenu, type RowAction, RowMenu, SummaryMenu } from './database/menus'
 import { fits } from './database/rules'
-import type { CellClash, ColumnOp, TableSession, TableState } from './database/session'
+import {
+  type CellClash,
+  type ColumnOp,
+  clashKey,
+  type RowClash,
+  type TableSession,
+  type TableState,
+} from './database/session'
 import { sessionFor } from './database/sessions'
 import { type Draft, draftFor, draftsOf, NewColumnForm, Toolbar } from './database/Toolbar'
 
@@ -64,7 +71,7 @@ function Status({ state, editable, onRetry }: { state: TableState; editable: boo
 }
 
 /** What the person may still do with what they typed: put it in the cell, or copy it when it has no place there. */
-function Clash({ clash, session }: { clash: CellClash; session: TableSession }) {
+function CellClashCard({ clash, session }: { clash: CellClash; session: TableSession }) {
   const c = t.clash
   const { theirs, column } = clash
   const show = (v: CellValue | null, of: Column) => cellText(v ?? undefined, of) || t.empty
@@ -112,6 +119,34 @@ function Clash({ clash, session }: { clash: CellClash; session: TableSession }) 
     </li>
   )
 }
+
+function RowClashCard({ clash, onKeep, onDelete }: { clash: RowClash; onKeep: () => void; onDelete: () => void }) {
+  const c = t.clash
+  return (
+    <li className="db-clash">
+      <p className="db-clash-title">{c.rowTitle(clash.label || t.untitled)}</p>
+      <p>{c.rowChanged(clash.who)}</p>
+      <dl className="db-clash-versions">
+        {clash.changed.map(({ column, value }) => (
+          <div key={column.id}>
+            <dt>{c.nowIs(column.name)}</dt>
+            <dd>{cellText(value ?? undefined, column) || t.empty}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="db-clash-actions">
+        <button type="button" className="button small" onClick={onKeep}>
+          {c.keepRow}
+        </button>
+        <button type="button" className="button small db-danger" onClick={onDelete}>
+          {c.deleteRow}
+        </button>
+      </div>
+    </li>
+  )
+}
+
+const deletedNotice = (rowId: string) => `deleted ${rowId}`
 
 /** The cell an editor is open for, and what was in it when it opened. */
 type Editing = { readonly at: At; readonly column: Column; readonly value: CellValue | null }
@@ -217,10 +252,15 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
     const name = title && row ? cellText(row.cells[title.id], title) : ''
     const undo = session.remove(rowId)
     notify(t.row.deleted(name.slice(0, 40)), {
+      id: deletedNotice(rowId),
       duration: 8000,
       action: { label: t.row.undo, onAction: () => void undo() },
     })
   }
+
+  useEffect(() => {
+    for (const c of state.clashes) if (c.kind === 'row') takeBack(deletedNotice(c.rowId))
+  }, [state.clashes])
 
   const undoable = (message: string, changeId: string | null) =>
     notify(message, {
@@ -387,9 +427,18 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
       />
       {state.clashes.length ? (
         <ul className="db-clashes" aria-live="polite">
-          {state.clashes.map((c) => (
-            <Clash key={`${c.rowId}:${c.column.id}`} clash={c} session={session} />
-          ))}
+          {state.clashes.map((c) =>
+            c.kind === 'cell' ? (
+              <CellClashCard key={clashKey(c)} clash={c} session={session} />
+            ) : (
+              <RowClashCard
+                key={clashKey(c)}
+                clash={c}
+                onKeep={() => session.settle(c)}
+                onDelete={() => removeRow(c.rowId)}
+              />
+            ),
+          )}
         </ul>
       ) : null}
       <Grid

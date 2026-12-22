@@ -55,3 +55,6 @@ export function reportFailure(error: unknown, retry?: () => void) {
 export function notify(title: string, options?: Parameters<typeof toast>[1]) {
   toast(title, options)
 }
+
+/** Takes back a notice given with this `id`, once it is no longer true. */
+export const takeBack = (id: string) => toast.dismiss(id)

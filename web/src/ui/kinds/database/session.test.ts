@@ -117,6 +117,8 @@ const columnOf = (s: TableSession, id: string): Column => {
   return column
 }
 
+const cellClashes = (s: TableSession) => s.snapshot().clashes.flatMap((c) => (c.kind === 'cell' ? [c] : []))
+
 const shown = (rows: readonly { id: string; cells: object }[]) => rows.map((r) => [r.id, r.cells])
 
 describe('one table, step by step', () => {
@@ -136,7 +138,7 @@ describe('one table, step by step', () => {
     await through(a.save())
     b.edit(id, columnOf(b, 'col_name'), '清水寺（晚上）', '清水寺')
     await through(b.save())
-    const [clash] = b.snapshot().clashes
+    const [clash] = cellClashes(b)
     expect(clash).toMatchObject({ mine: '清水寺（晚上）', theirs: { value: '清水寺（早上）' } })
     expect(cell(b)).toBe('清水寺（早上）')
     expect(b.unsaved()).toBe(true)
@@ -187,9 +189,9 @@ describe('one table, step by step', () => {
       if (when.startsWith('typed after')) await through(b.sync())
       b.edit(id, note, '早上去', null)
       await through(b.save())
-      const { clashes, save } = b.snapshot()
+      const clashes = cellClashes(b)
       expect(clashes).toMatchObject([{ mine: '早上去', column: { type: 'text' }, theirs: { value: null } }])
-      expect(save).not.toMatchObject({ kind: 'failed' })
+      expect(b.snapshot().save).not.toMatchObject({ kind: 'failed' })
       const [clash] = clashes
       expect(clash && fits(clash.mine, clash.column, clash.theirs)).toBe(false)
 
@@ -211,7 +213,7 @@ describe('one table, step by step', () => {
     await through(a.change([{ op: 'set_options', column: area.id, options: [{ name: '嵐山', from: west.id }] }]))
     b.edit(id, area, east.id, null)
     await through(b.save())
-    const [clash] = b.snapshot().clashes
+    const [clash] = cellClashes(b)
     expect(clash && cellText(clash.mine ?? undefined, clash.column)).toBe('東山')
     close()
   })
@@ -227,7 +229,7 @@ describe('one table, step by step', () => {
     a.edit(id, name, '中午', '早上')
     await through(a.save())
     await through(b.sync())
-    const [clash] = b.snapshot().clashes
+    const [clash] = cellClashes(b)
     expect(clash).toMatchObject({ mine: '晚上', theirs: { value: '中午' } })
     a.edit(id, name, '傍晚', '中午')
     await through(a.save())
@@ -319,6 +321,64 @@ describe('one table, step by step', () => {
     expect(shown((await server()).rows)).toEqual(want)
     const b = await open()
     for (const s of [a, b]) expect(shown(s.snapshot().rows)).toEqual(want)
+    expect(a.snapshot().clashes).toEqual([])
+    close()
+  })
+
+  test('deleting a row someone changed meanwhile asks first, and shows what they changed', async () => {
+    const { open, through, server, a, id, close } = await named('清水寺')
+    const b = await open()
+    const name = columnOf(a, 'col_name')
+    const day = columnOf(a, 'col_date')
+    b.edit(id, day, '2026-04-01', null)
+    await through(b.save())
+    a.edit(id, name, '清水寺（早上）', '清水寺')
+    a.remove(id)
+    await through(a.save())
+    const [ask] = a.snapshot().clashes
+    expect(ask).toMatchObject({
+      kind: 'row',
+      label: '清水寺',
+      changed: [{ column: { name: '日期' }, value: '2026-04-01' }],
+    })
+    // Meanwhile the row is there, with what was typed in it before it was deleted.
+    const both = { col_name: '清水寺（早上）', col_date: '2026-04-01' }
+    expect(shown(a.snapshot().rows)).toEqual([[id, both]])
+    await through(a.save())
+    expect(shown((await server()).rows)).toEqual([[id, both]])
+
+    if (ask) a.settle(ask)
+    a.remove(id)
+    await through(a.save())
+    expect((await server()).rows).toEqual([])
+    expect(a.snapshot().clashes).toEqual([])
+    close()
+  })
+
+  test('undoing a deletion that was called off keeps the row as the other person left it', async () => {
+    const { open, through, server, a, id, close } = await named('清水寺')
+    const b = await open()
+    b.edit(id, columnOf(b, 'col_date'), '2026-04-01', null)
+    await through(b.save())
+    const back = a.remove(id)
+    await through(a.save())
+    await through(back())
+    await through(a.save())
+    expect(a.snapshot()).toMatchObject({ clashes: [], rows: [{ id, cells: { col_date: '2026-04-01' } }] })
+    expect((await server()).rows.map((r) => r.cells)).toEqual([{ col_name: '清水寺', col_date: '2026-04-01' }])
+    close()
+  })
+
+  test('a row that only moved is deleted without asking', async () => {
+    const { open, through, server, a, id, close } = await named('清水寺')
+    const other = a.create(undefined)
+    await through(a.save())
+    const b = await open()
+    b.move(id, other)
+    await through(b.save())
+    a.remove(id)
+    await through(a.save())
+    expect((await server()).rows.map((r) => r.id)).toEqual([other])
     expect(a.snapshot().clashes).toEqual([])
     close()
   })

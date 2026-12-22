@@ -1039,6 +1039,36 @@ try {
     await dismissToasts(page)
   })
 
+  await step('刪掉的那一列別人剛改過：先給看改了什麼，再選要留著還是刪掉', async () => {
+    const { page } = ann
+    const it = await situation(page, '刪除撞到修改', [{ 名稱: '清水寺' }, { 名稱: '嵐山' }])
+    const reads = '**/api/actions/database.rows'
+    const deleteUnread = async (row: number, cells: object) => {
+      await page.route(reads, (r) => r.abort())
+      await it.write({ rows: [{ rowId: it.ids[row - 1], cells }] })
+      await deleteRow(page, row)
+      await page.unroute(reads)
+    }
+    const card = page.locator('.db-clash')
+    await deleteUnread(1, { 日期: '2026-04-01' })
+    await card.waitFor()
+    const words = (await card.textContent()) ?? ''
+    for (const w of ['清水寺', '小安', '日期', '2026-04-01']) assert(words.includes(w), `${w}: ${words}`)
+    await until('the row is back meanwhile', async () => (await cellText(page, 1, '名稱')) === '清水寺')
+    same('and was not deleted', (await it.cells()).length, 2)
+    await page.locator('.toast').waitFor({ state: 'detached' })
+    await shot(page, 'conflict-deleted')
+    await card.getByRole('button', { name: '留著' }).click()
+    await card.waitFor({ state: 'detached' })
+    await dismissToasts(page)
+    await deleteUnread(2, { 日期: '2026-04-02' })
+    await card.getByRole('button', { name: '還是刪掉' }).click()
+    await card.waitFor({ state: 'detached' })
+    await until('deleted', async () => (await it.cells()).length === 1)
+    same('the other stays', await it.cells(), [{ 名稱: '清水寺', 日期: '2026-04-01' }])
+    await dismissToasts(page)
+  })
+
   await step('一萬列：打開、捲到底、編輯和捲動時的每一格畫面', async () => {
     const { page } = ann
     const big = (await createNode('database', '一萬列')).id

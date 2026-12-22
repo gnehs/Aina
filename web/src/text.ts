@@ -605,6 +605,11 @@ export const text = {
       keepTheirs: '改用對方的',
       dismiss: '知道了',
       copy: '複製',
+      rowTitle: (row: string) => `「${row}」還沒刪掉`,
+      rowChanged: (who: string | null) => `你刪除的同時，${who ?? '別人'}改了這一列。看過再決定要不要刪。`,
+      nowIs: (column: string) => `${column}現在是`,
+      keepRow: '留著',
+      deleteRow: '還是刪掉',
     },
     jump: {
       gone: '找不到那一列，它可能已經被刪除。',
