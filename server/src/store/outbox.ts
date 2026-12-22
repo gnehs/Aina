@@ -21,7 +21,7 @@ export function appendRecord(log: Db, r: ChangeRecord): void {
   if (r.kind === 'content') {
     const last = log.get<{ group_id: string; at: string }>(
       `SELECT group_id, at FROM changes WHERE actor_key = ? AND task_id IS ? AND kind = 'content'
-       ORDER BY at DESC, rev DESC LIMIT 1`,
+       ORDER BY at DESC, rev DESC, id DESC LIMIT 1`,
       [r.actorKey, r.taskId],
     )
     const gap = r.taskId ? grouping.taskGapMs : grouping.autoGapMs
