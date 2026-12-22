@@ -1,0 +1,244 @@
+/**
+ * An agent with nothing but Aina's MCP tools makes an APP, start to end: an empty project, a real server,
+ * real commands (macOS's sandbox-exec) and no site opened, so whatever it needs has to be there already.
+ * It adds the two nodes, finds the repo at ~/app, writes code, has its types checked, pushes a mistake and
+ * reads what is wrong in the push itself, mends it, pushes again and asks for it to go live. No tool of its
+ * can do that last part: 小安 previews it and presses the button, on a desktop and on a dark phone.
+ *
+ * Screenshots go to web/out/work-in-place/, the chosen ones to docs/decisions/assets/work-in-place-*.png.
+ * Exits non-zero on any failed step or console error (CSP violations included).
+ *
+ *   bun run --cwd web verify     build, then check
+ *   VERIFY_PORT=4000 bun scripts/verify-work-in-place.ts    when the default port is taken
+ */
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { chromium, type Page } from 'playwright'
+import {
+  assert,
+  call,
+  checkIconsOpaque,
+  checkNoOverflow,
+  connect,
+  createScript,
+  must,
+  setupLink,
+  startServer,
+  stopServer,
+  tool,
+} from './harness'
+
+if (process.platform !== 'darwin') {
+  console.log('\nwork-in-place: skipped, this script runs commands with sandbox-exec, which only macOS has')
+  process.exit(0)
+}
+
+const PORT = Number(process.env.VERIFY_PORT ?? 3988)
+const AGENT = 'Rakazo'
+
+const { step, open, shot, measured, finish } = createScript({
+  name: 'work-in-place',
+  expected: /^An iframe which has both allow-scripts and allow-same-origin/,
+  pictures: {
+    terminal: 'work-in-place-terminal',
+    request: 'work-in-place-request',
+    live: 'work-in-place-live-mobile-dark',
+  },
+})
+
+const work = mkdtempSync(join(tmpdir(), 'aina-verify-inplace-'))
+const server = startServer(join(work, 'data'), PORT, { AINA_BROWSER: 'off', AINA_TERMINAL: 'macos' })
+
+type Ran = { output: string; exitCode?: number | null; repo?: string }
+type Overview = {
+  folder: string
+  howTo: string
+  latest: { ok: boolean; number: number; issues: { text: string }[] } | null
+  live: { number: number } | null
+}
+
+const counter = `import { type Me, me } from '@aina/sdk'
+import '@aina/sdk/style.css'
+import { useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+
+function App() {
+  const [person, setPerson] = useState<Me | null>(null)
+  const [cups, setCups] = useState(0)
+  useEffect(() => {
+    void me().then(setPerson)
+  }, [])
+  return (
+    <main>
+      <h1>今天喝了幾杯水</h1>
+      <p className="muted">{person?.name}</p>
+      <p>{cups} 杯</p>
+      <button type="button" onClick={() => setCups(cups + 1)}>喝一杯</button>
+    </main>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(<App />)
+`
+
+try {
+  const setup = await setupLink(server)
+  const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
+  const ann = await open(browser)
+  const { page } = ann
+  let projectId = ''
+  let node = ''
+  let terminal = ''
+  let main = ''
+  let mcp: Client | null = null
+  const use = async <T = Ran>(name: string, args: Record<string, unknown> = {}) => {
+    assert(mcp, 'no MCP client')
+    return must(await tool<T>(mcp, name, { projectId, ...args }))
+  }
+  const run = (command: string) => use('run_command', { command, reason: '寫喝水的 APP' })
+  const add = async (kind: string, title: string) => {
+    const { basis } = await use<{ basis: number }>('get_project')
+    return (await use<{ id: string }>('create_node', { basis, parentId: null, kind, title, reason: '要用' })).id
+  }
+  const app = () => use<Overview>('get_app', { nodeId: node })
+  const popup = async (p: Page, click: () => Promise<void>) => {
+    const [tab] = await Promise.all([p.waitForEvent('popup'), click()])
+    tab.setDefaultTimeout(10000)
+    // Aina's page around the app holds nothing but the frame.
+    return { tab, app: tab.frameLocator('iframe.app-alone') }
+  }
+  const details = async (p: Page) => {
+    const column = p.locator('#node-details')
+    await p.getByRole('button', { name: '詳細資訊', exact: true }).waitFor()
+    if (!(await column.isVisible())) await p.getByRole('button', { name: '詳細資訊', exact: true }).click()
+    await column.waitFor()
+    return column
+  }
+
+  await step(page, '小安建立空的專案，讓 AI 夥伴加入，之後都是它自己來', async () => {
+    await page.goto(setup)
+    await page.locator('input[name="username"]').fill('ann')
+    await page.locator('input[name="displayName"]').fill('小安')
+    await page.getByRole('button', { name: '建立並登入' }).click()
+    await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+    projectId = (await call<{ id: string }>(page, 'projects.create', { name: '健康' })).id
+    const agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })).id
+    await call(page, 'agents.set_grant', { agentId, projectId, role: 'develop' })
+    const issue = { agentId, name: null, projects: [projectId], expiresAt: null }
+    const { token } = await call<{ token: string }>(page, 'agents.issue_token', issue)
+    mcp = await connect(`http://localhost:${PORT}/mcp`, token)
+  })
+
+  await step(page, '建立 APP 和終端機，get_app 叫它直接在 ~/app 做，repo 已經在那裡', async () => {
+    terminal = await add('terminal', '終端機')
+    node = await add('app', '喝水')
+    const { howTo, folder } = await app()
+    assert(howTo.includes('~/app') && howTo.includes('edit_file'), howTo)
+    main = `app/${folder}/src/main.tsx`
+    const started = performance.now()
+    const guide = await use<{ text: string }>('read_file', { path: 'app/AGENTS.md', limit: 5 })
+    measured.push(`第一次用到，含放好 repo：${Math.round(performance.now() - started)} ms`)
+    assert(guide.text.includes('這個 repo 是什麼'), JSON.stringify(guide))
+    const again = performance.now()
+    const { output } = await run('cd app && git status -sb && git log --format=%an')
+    measured.push(`之後的指令：${Math.round(performance.now() - again)} ms`)
+    assert(output.startsWith('## main...origin/main'), output)
+  })
+
+  await step(page, '寫程式，型別錯誤離線就查得到，改好', async () => {
+    await use('write_file', { path: main, content: counter.replace('cups + 1', "cups + '1'"), reason: '寫 APP' })
+    const wrong = await run('cd app && bun run typecheck')
+    assert(wrong.exitCode !== 0 && /main\.tsx\(\d+,\d+\): error TS/.test(wrong.output), wrong.output)
+    await use('edit_file', { path: main, oldText: "cups + '1'", newText: 'cups + 1', reason: '改型別' })
+    const right = await run('cd app && bun run typecheck')
+    assert(right.exitCode === 0, right.output)
+  })
+
+  await step(page, '推送寫錯的程式，push 的輸出就寫哪個檔案第幾行錯；修好再推就成功', async () => {
+    await use('edit_file', { path: main, oldText: '</main>', newText: '</mian>', reason: '故意寫錯' })
+    const failed = await run('cd app && git add -A && git commit -qm 記錄喝水 && git push')
+    assert(failed.exitCode === 0 && failed.output.includes('main.tsx:18'), failed.output)
+    assert((await app()).latest?.ok === false, 'the build should have failed')
+    await use('edit_file', { path: main, oldText: '</mian>', newText: '</main>', reason: '修好' })
+    const started = performance.now()
+    const built = await run('cd app && git commit -qam 修好標籤 && git push')
+    measured.push(`commit 和 push，含建置：${Math.round(performance.now() - started)} ms`)
+    assert(built.output.includes('建置成功'), built.output)
+    const { latest, live } = await app()
+    assert(latest?.ok && live === null, JSON.stringify({ latest, live }))
+    await page.goto(`http://localhost:${PORT}/p/${projectId}/n/${terminal}`)
+    await page.locator('.xterm-rows', { hasText: '建置成功' }).waitFor()
+    await shot(page, 'terminal')
+  })
+
+  await step(page, '請人上線。工具裡沒有上線，指令也連不到 Aina 其他地方', async () => {
+    assert(mcp, 'no MCP client')
+    const { tools } = await mcp.listTools()
+    assert(!tools.some((t) => /publish/.test(t.name) && t.name !== 'request_app_publish'), 'it can publish')
+    for (const url of [
+      `http://localhost:${PORT}/healthz`,
+      'http://aina.internal/healthz',
+      'http://aina.internal/mcp',
+    ]) {
+      const { output } = await run(`curl -s -m 5 -o /dev/null -w '%{http_code}' ${url} || true`)
+      assert(!output.startsWith('2'), `${url} answered ${output}`)
+    }
+    await use('request_app_publish', { nodeId: node, note: '記錄今天喝了幾杯水。', reason: '做好了' })
+    await page.goto(`http://localhost:${PORT}/p/${projectId}/n/${node}`)
+    const column = await details(page)
+    const asks = page.getByRole('region', { name: new RegExp(`${AGENT} 請你把第 \\d 版上線`) })
+    await asks.waitFor()
+    await shot(page, 'request')
+    const icons = await checkIconsOpaque(page)
+    assert(icons.length === 0, icons.join('; '))
+    const { tab, app } = await popup(page, () =>
+      column
+        .getByRole('link', { name: /^預覽第/ })
+        .first()
+        .click(),
+    )
+    await app.getByRole('button', { name: '喝一杯' }).click()
+    await app.getByText('1 杯').waitFor()
+    await tab.close()
+  })
+
+  await step(page, '小安在手機上按上線，打開來用', async () => {
+    const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
+    const p = phone.page
+    await p.goto(`http://localhost:${PORT}/p/${projectId}/n/${node}`)
+    const column = await details(p)
+    const asks = p.getByRole('region', { name: /請你把第 \d 版上線/ })
+    await asks.getByRole('button', { name: /^把第 \d 版上線/ }).click()
+    await p.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
+    await column.getByRole('heading', { name: /^上線版：第 \d 版/ }).waitFor()
+    await checkNoOverflow(p, 'body')
+    await shot(p, 'live')
+    const opened = await popup(p, () =>
+      column
+        .getByRole('link', { name: /^在新分頁開啟/ })
+        .first()
+        .click(),
+    )
+    await opened.app.getByRole('heading', { name: '今天喝了幾杯水' }).waitFor()
+    assert((await app()).live !== null, 'not live')
+    const { changes } = await call<{ changes: { action: string; actor: { kind: string } }[] }>(
+      page,
+      'history.list_changes',
+      { projectId },
+    )
+    const by = (action: string) => changes.filter((c) => c.action === action).map((c) => c.actor.kind)
+    assert(by('apps.publish').join() === 'human', by('apps.publish').join())
+    assert(
+      by('apps.push').every((k) => k === 'agent'),
+      by('apps.push').join(),
+    )
+  })
+  await (mcp as Client | null)?.close()
+  await browser.close()
+} finally {
+  if (server.proc.exitCode === null) await stopServer(server)
+  rmSync(work, { recursive: true, force: true })
+}
+finish()
