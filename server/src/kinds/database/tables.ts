@@ -1,0 +1,179 @@
+import type { NodeId } from '../../core/ids'
+import { z } from '../../core/schema'
+import { defineTable, type RowOf, type RowRule, type RuleReader } from '../../core/table'
+import { text } from '../../core/text'
+import {
+  type Cells,
+  type Column,
+  columnTypes,
+  filterOps,
+  isOptionId,
+  limits,
+  type Option,
+  optionColors,
+  summaryKinds,
+  typeSpecs,
+  type ViewConfig,
+} from './model'
+
+const CellValueSchema = z.union([z.string(), z.number(), z.literal(true), z.array(z.string())])
+const CellsSchema = z.record(z.string(), CellValueSchema)
+
+const OptionSchema = z.strictObject({
+  id: z.string().refine(isOptionId),
+  name: z.string().min(1).max(limits.name),
+  color: z.enum(optionColors),
+})
+const ConfigSchema = z.strictObject({ options: z.array(OptionSchema).max(limits.options).optional() })
+
+export const ViewConfigSchema = z.strictObject({
+  filters: z
+    .array(z.strictObject({ column: z.string(), op: z.enum(filterOps), value: CellValueSchema.optional() }))
+    .max(50),
+  match: z.enum(['all', 'any']),
+  sorts: z.array(z.strictObject({ column: z.string(), desc: z.boolean() })).max(20),
+  widths: z.record(z.string(), z.number().int().min(40).max(1200)),
+  hidden: z.array(z.string()).max(limits.columns),
+  summaries: z.record(z.string(), z.enum(summaryKinds)),
+})
+
+function json(s: string): unknown {
+  try {
+    return JSON.parse(s)
+  } catch {
+    return undefined
+  }
+}
+
+const columnColumns = {
+  node_id: z.string(),
+  column_id: z.string(),
+  name: z.string(),
+  type: z.enum(columnTypes),
+  config: z.string(),
+  pos: z.string(),
+}
+const rowColumns = { node_id: z.string(), row_id: z.string(), pos: z.string(), cells: z.string() }
+const viewColumns = {
+  node_id: z.string(),
+  view_id: z.string(),
+  name: z.string(),
+  type: z.enum(['table']),
+  config: z.string(),
+  pos: z.string(),
+}
+export type ColumnRow = RowOf<typeof columnColumns>
+export type DataRow = RowOf<typeof rowColumns>
+export type ViewRow = RowOf<typeof viewColumns>
+
+const optionsOf = (config: string): readonly Option[] | null => {
+  const r = ConfigSchema.safeParse(json(config))
+  return r.success ? (r.data.options ?? []) : null
+}
+
+export const toColumn = (r: ColumnRow): Column => ({
+  id: r.column_id,
+  name: r.name,
+  type: r.type,
+  options: optionsOf(r.config) ?? [],
+})
+export const configJson = (options: readonly Option[]) => JSON.stringify(options.length ? { options } : {})
+
+/** The cells of a stored row; its rule has made sure they parse. */
+export const cellsOf = (r: DataRow): Cells => JSON.parse(r.cells)
+
+export const viewConfigOf = (r: ViewRow): ViewConfig => {
+  const { filters, ...rest } = ViewConfigSchema.parse(json(r.config))
+  return { ...rest, filters: filters.map(({ value, ...f }) => (value === undefined ? f : { ...f, value })) }
+}
+
+/**
+ * A rule reader sees what one write left behind, and rules run when it is done writing, so the
+ * columns are read once however many rows the write changed.
+ */
+const columnsSeen = new WeakMap<RuleReader, Map<string, ReadonlyMap<string, Column>>>()
+function columnsFor(read: RuleReader, nodeId: string): ReadonlyMap<string, Column> {
+  const seen = columnsSeen.get(read) ?? new Map<string, ReadonlyMap<string, Column>>()
+  columnsSeen.set(read, seen)
+  const columns =
+    seen.get(nodeId) ?? new Map(read.list(dbColumnsTable, { node_id: nodeId }).map((r) => [r.column_id, toColumn(r)]))
+  seen.set(nodeId, columns)
+  return columns
+}
+
+/** Every value sits in a column that exists and is one that column may hold. Undo and rewind included. */
+const cellsFitColumns: RowRule<DataRow> = ({ after }, read) => {
+  if (!after) return null
+  const parsed = CellsSchema.safeParse(json(after.cells))
+  if (!parsed.success) return text.database.rules.badCells
+  const columns = columnsFor(read, after.node_id)
+  for (const [id, value] of Object.entries(parsed.data)) {
+    const column = columns.get(id)
+    if (!column) return text.database.rules.noColumn
+    if (!typeSpecs[column.type].valid(value, column)) return text.database.rules.badValue(column.name)
+  }
+  return null
+}
+
+const validColumn: RowRule<ColumnRow> = ({ after }, read) => {
+  if (!after) return null
+  const options = optionsOf(after.config)
+  if (options === null || after.name.trim() === '' || after.name.length > limits.name)
+    return text.database.rules.badColumn
+  if (options.length > 0 && after.type !== 'select' && after.type !== 'multi') return text.database.rules.badColumn
+  if (new Set(options.map((o) => o.id)).size < options.length) return text.database.rules.badColumn
+  if (new Set(options.map((o) => o.name)).size < options.length) return text.database.rules.sameOption
+  const twin = [...columnsFor(read, after.node_id).values()].some(
+    (c) => c.id !== after.column_id && c.name === after.name,
+  )
+  return twin ? text.database.rules.sameName(after.name) : null
+}
+
+/** Deleting a column, changing its type or dropping an option leaves no cell holding what no longer fits. */
+const noOrphanedValues: RowRule<ColumnRow> = ({ before, after }, read) => {
+  if (!before) return null
+  const kept = new Set(after ? toColumn(after).options.map((o) => o.id) : [])
+  const narrower = !after || after.type !== before.type || toColumn(before).options.some((o) => !kept.has(o.id))
+  if (!narrower) return null
+  const column = after ? toColumn(after) : null
+  const stranded = read.list(dbRowsTable, { node_id: before.node_id }).some((r) => {
+    const value = cellsOf(r)[before.column_id]
+    return value !== undefined && !(column && typeSpecs[column.type].valid(value, column))
+  })
+  return stranded ? text.database.rules.stranded(before.name) : null
+}
+
+const validView: RowRule<ViewRow> = ({ after }) =>
+  !after || (after.name.trim() !== '' && ViewConfigSchema.safeParse(json(after.config)).success)
+    ? null
+    : text.database.rules.badView
+
+export const dbColumnsTable = defineTable({
+  name: '_aina_db_columns',
+  key: ['node_id', 'column_id'],
+  columns: columnColumns,
+  node: (r) => r.node_id as NodeId,
+  search: (r) => [r.name, ...toColumn(r).options.map((o) => o.name)].join(' '),
+  rules: [validColumn, noOrphanedValues],
+})
+
+export const dbRowsTable = defineTable({
+  name: '_aina_db_rows',
+  key: ['node_id', 'row_id'],
+  columns: rowColumns,
+  node: (r) => r.node_id as NodeId,
+  /** Option ids are left out: what an option says is searched on its column. */
+  search: (r) =>
+    Object.values(cellsOf(r))
+      .flatMap((v) => (typeof v === 'number' || (typeof v === 'string' && !isOptionId(v)) ? [String(v)] : []))
+      .join(' ') || null,
+  rules: [cellsFitColumns],
+})
+
+export const dbViewsTable = defineTable({
+  name: '_aina_db_views',
+  key: ['node_id', 'view_id'],
+  columns: viewColumns,
+  node: (r) => r.node_id as NodeId,
+  rules: [validView],
+})

@@ -1,4 +1,5 @@
 {
+  "kinds/database/migrations/0001_database.sql": "f90d6ccbe5ef07abe77aa51ea19a172c1639844d6139f312ce0ec681d8fe499a",
   "kinds/doc/migrations/0001_doc.sql": "7e729cf3e15b53e3fae7c516ceda79c0136792548d36114480db520930cac457",
   "kinds/doc/migrations/0002_embed_titles.sql": "140f1fa5dc8b8150c6d0436310e90e8c3f36c5ab26fed4e0346e70e0fb3497d1",
   "kinds/doc/migrations/0003_empty_items.sql": "ac99d7a648ce955e700e136991680b782bca617883cf0bc752c2de31e1b1a0ba",
