@@ -12,11 +12,14 @@ export function InlineRename({
   onCommit,
   onCancel,
   className,
+  keepExtension = false,
 }: {
   initial: string
   onCommit: (name: string) => void
   onCancel: () => void
   className?: string
+  /** Selects a file's name up to its extension, so typing keeps what kind of file it is. */
+  keepExtension?: boolean
 }) {
   const [value, setValue] = useState(initial)
   const composing = useRef(false)
@@ -27,8 +30,10 @@ export function InlineRename({
     const el = ref.current
     if (!el) return
     el.focus({ preventScroll: true })
-    el.select()
-  }, [])
+    const dot = keepExtension ? el.value.lastIndexOf('.') : -1
+    if (dot > 0) el.setSelectionRange(0, dot)
+    else el.select()
+  }, [keepExtension])
 
   const finish = (commit: boolean) => {
     if (settled.current) return

@@ -3,6 +3,7 @@ import { Resizable, ResizableHandle, ResizablePanel } from '@ui-sdk/react/resiza
 import { type ComponentType, lazy, Suspense, useEffect, useState } from 'react'
 import { sectionOf } from '../domain'
 import { navigate, useRoute, useSettingsSection } from '../state/router'
+import { useUploads } from '../state/uploads'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
 import { ResetNotice } from './account/ResetNotice'
@@ -16,6 +17,7 @@ import { Sidebar } from './sidebar/Sidebar'
 
 const HistoryPanel = lazy(() => import('./HistoryPanel'))
 const CommandPalette = lazy(() => import('./CommandPalette'))
+const UploadTray = lazy(() => import('./files/UploadTray'))
 const NewProjectDialog = lazy(() => import('./NewProjectDialog'))
 const SettingsDialog = lazy(() => import('./settings/SettingsDialog'))
 
@@ -35,6 +37,7 @@ function OnDemand({ open, component: C }: { open: boolean; component: ComponentT
 export default function Shell() {
   const route = useRoute()
   const projects = useWorkspace((s) => s.projects)
+  const uploading = useUploads().length > 0
   const wide = useIsWide()
   const drawerOpen = usePanel('drawer')
 
@@ -90,6 +93,7 @@ export default function Shell() {
       <RowMenu />
       <AddedNotices />
       <IconPicker />
+      <OnDemand open={uploading} component={UploadTray} />
       <OnDemand open={usePanel('history')} component={HistoryPanel} />
       <OnDemand open={usePanel('palette')} component={CommandPalette} />
       <OnDemand open={usePanel('newProject')} component={NewProjectDialog} />

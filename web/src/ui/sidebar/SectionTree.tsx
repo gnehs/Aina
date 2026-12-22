@@ -1,11 +1,11 @@
 import type { TreeReorderMessage } from '@ui-sdk/core'
 import { MenuContextTrigger, MenuTrigger } from '@ui-sdk/react/menu'
 import { usePart, usePrimitive } from '@ui-sdk/react/primitive'
-import { ChevronRight, MoreHorizontal, Plus } from 'lucide-react'
+import { ChevronRight, Folder, MoreHorizontal, Plus } from 'lucide-react'
 import { createContext, type PointerEvent, useContext, useMemo, useRef } from 'react'
 import { isReadOnly, type Project, type TreeNode } from '../../domain'
 import { notify } from '../../state/feedback'
-import { navigate } from '../../state/router'
+import { filesRoute, navigate } from '../../state/router'
 import { getWorkspace, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { dataAttrs } from '../dom'
@@ -286,6 +286,22 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
             // Buttons inside a treeitem are hidden from screen readers (nested interactive roles). The same
             // actions are on F2, Delete, Shift+F10 and the page header's own actions button.
             <span className="tree-actions" aria-hidden="true" data-no-press="" data-no-drag="">
+              {project && !node ? (
+                <button
+                  type="button"
+                  className="icon-button tree-action tree-action-files"
+                  aria-label={text.files.openFor(name)}
+                  title={text.files.title}
+                  tabIndex={-1}
+                  data-no-press=""
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    navigate(filesRoute(project.id))
+                  }}
+                >
+                  <Folder size={15} strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              ) : null}
               {!readOnly ? (
                 <MenuTrigger
                   controller={rowMenu}

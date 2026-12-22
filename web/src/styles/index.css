@@ -755,7 +755,8 @@ textarea {
   .tree-actions {
     display: flex;
   }
-  .tree-action-add {
+  .tree-action-add,
+  .tree-action-files {
     display: none;
   }
   .tree-action {
@@ -2416,4 +2417,45 @@ fieldset.add-row {
   display: flex;
   justify-content: flex-end;
   margin-top: 8px;
+}
+
+/* Files, outside the library itself (files.css) */
+
+.file-glyph {
+  display: inline-grid;
+  flex: none;
+  color: var(--icon-strong);
+
+  &[data-family="folder"] {
+    color: light-dark(#4d84d6, #82aff0);
+  }
+  &[data-family="image"] {
+    color: light-dark(#3f8f63, #74c295);
+  }
+  &[data-family="video"],
+  &[data-family="audio"] {
+    color: light-dark(#8a5cc4, #b795e6);
+  }
+  &[data-family="pdf"] {
+    color: light-dark(#c4554b, #ea8a80);
+  }
+  &[data-family="office"] {
+    color: light-dark(#a9730f, #dcb060);
+  }
+}
+
+.files-card {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  height: auto;
+}
+
+.files-card-text {
+  display: grid;
+  gap: 2px;
+}
+
+.files-card-go {
+  color: var(--icon);
 }

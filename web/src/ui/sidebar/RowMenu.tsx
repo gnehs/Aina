@@ -14,6 +14,7 @@ import {
   Archive,
   ArchiveRestore,
   ChevronRight,
+  Folder,
   History,
   Pencil,
   Plus,
@@ -23,7 +24,7 @@ import {
 } from 'lucide-react'
 import { can, canSeeHistory, isReadOnly, NODE_KINDS, type NodeKind, type Project } from '../../domain'
 import { notify } from '../../state/feedback'
-import { navigate } from '../../state/router'
+import { filesRoute, navigate } from '../../state/router'
 import { nodeById, projectById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { iconOfKind } from '../icons'
@@ -90,6 +91,9 @@ export function RowMenu() {
         node ? { name: 'node', projectId: project.id, nodeId: node.id } : { name: 'project', projectId: project.id },
       )
       setPanel('drawer', false)
+    } else if (value === 'files') {
+      navigate(filesRoute(project.id))
+      setPanel('drawer', false)
     } else if (value === 'rename' && node) {
       workspace.startRename(node.id, onPage ? 'title' : 'tree')
     } else if (value === 'icon' && node) {
@@ -137,6 +141,14 @@ export function RowMenu() {
                     <SquareArrowOutUpRight size={16} strokeWidth={1.75} />
                   </MenuItemIcon>
                   {text.nodeMenu.open}
+                </MenuItem>
+              )}
+              {target.node ? null : (
+                <MenuItem value="files" className="menu-item">
+                  <MenuItemIcon className="menu-icon">
+                    <Folder size={16} strokeWidth={1.75} />
+                  </MenuItemIcon>
+                  {text.files.menu}
                 </MenuItem>
               )}
               {!readOnly && target.node ? (

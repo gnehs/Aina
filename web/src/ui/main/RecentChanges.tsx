@@ -116,6 +116,7 @@ export function describe(c: Change): string {
   }
   const first = c.rows[0]
   const title = titleOf(first?.after ?? null) ?? titleOf(first?.before ?? null) ?? text.history.untitledRow
+  if (c.action.startsWith('files.')) return describeFiles(c)
   switch (c.action) {
     case 'tree.create_node':
       return d.create(title)
@@ -148,6 +149,37 @@ function describeDatabase(change: DatabaseDetail): string {
   if (removedCount) parts.push(d.rowsRemoved(removed, removedCount))
   if (cellCount) parts.push(d.cells([...new Set(cells.map((c) => c.row))], cellCount))
   return parts.length ? parts.join('；') : d.rowsMoved
+}
+
+/** A file's versions are rows of their own; what happened is told by the files they belong to. */
+function describeFiles(c: Change): string {
+  const d = text.history.describe
+  const files = c.rows.filter((r) => r.table === '_aina_files')
+  const [first] = files
+  const name = titleOf(first?.after ?? null) ?? text.history.untitledRow
+  const what = files.length === 1 ? d.fileOne(name) : d.fileMany(files.length)
+  switch (c.action) {
+    case 'files.upload': {
+      const version = first?.after?.version
+      return typeof version === 'number' && version > 1 ? d.fileVersion(name, version) : d.fileAdded(name)
+    }
+    case 'files.restore_version':
+      return d.fileVersionRestored(name)
+    case 'files.rename':
+      return d.rename(titleOf(first?.before ?? null) ?? name, name)
+    case 'files.move':
+      return d.filesMoved(what, String(first?.after?.folder ?? ''))
+    case 'files.move_folder':
+      return d.folderMoved(files.length)
+    case 'files.tag':
+      return d.filesTagged(what)
+    case 'files.delete':
+      return d.filesDeleted(what)
+    case 'files.restore':
+      return d.filesRestored(what)
+    default:
+      return d.rows(c.rows.length)
+  }
 }
 
 /** A sheet write's detail, recorded at write time: structure changes and the A1 addresses of cells. */
@@ -210,27 +242,38 @@ function GroupConfirm({
 }
 
 /**
- * The project's (or one node's) latest changes, each undoable. A group is listed in full before it
+ * The latest changes of a project, or of one node or row in it, each undoable. A group is listed in full before it
  * is undone. When later edits stand in the way, the person picks per row: put it back or keep it.
  */
-export function RecentChanges({ project, nodeId }: { project: Project; nodeId?: NodeId | undefined }) {
+export function RecentChanges({
+  project,
+  nodeId,
+  row,
+}: {
+  project: Project
+  nodeId?: NodeId | undefined
+  row?: NonNullable<Input<'history.list_changes'>['row']> | undefined
+}) {
   const revision = useWorkspace((s) => s.revision)
   const [changes, setChanges] = useState<Change[] | null | 'failed'>(null)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [busy, setBusy] = useState(false)
   const readOnly = isReadOnly(project)
 
+  const rowKey = row && JSON.stringify(row)
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: rowKey stands for row, which is a new object each time
   useEffect(() => {
     let live = true
     void revision
-    api.call('history.list_changes', { projectId: project.id, limit: 100 }).then(
+    api.call('history.list_changes', { projectId: project.id, limit: 100, row }).then(
       (r) => live && setChanges(r.changes),
       () => live && setChanges('failed'),
     )
     return () => {
       live = false
     }
-  }, [project.id, revision])
+  }, [project.id, revision, rowKey])
 
   const { shown, undone, grouped } = useMemo(() => {
     const list = Array.isArray(changes) ? changes : []

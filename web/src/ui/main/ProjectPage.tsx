@@ -12,6 +12,7 @@ import {
 import { navigate } from '../../state/router'
 import { workspace } from '../../state/workspace'
 import { text } from '../../text'
+import { FilesCard } from '../files/FilesCard'
 import { iconOfKind, NodeIcon, ProjectIcon } from '../icons'
 import { DraftOrigin, ShareButton } from '../share/ShareButton'
 import { changeLifecycle } from '../sidebar/RowMenu'
@@ -127,6 +128,8 @@ export function ProjectPage({ project, nodes }: { project: Project; nodes: reado
           </fieldset>
         ) : null}
       </section>
+
+      <FilesCard project={project} />
     </article>
   )
 }
