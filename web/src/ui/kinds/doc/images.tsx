@@ -1,5 +1,5 @@
 /** A doc's pictures as shown: the block itself, the list of uploads, and the two dialogs. */
-import { Button, Dialog, DialogClose, Field, FileDrop, Form, Inline, Input, Progress, RadioGroup } from '@aina/ui'
+import { Button, Dialog, DialogClose, Field, FileDrop, Form, Inline, Input, RadioGroup } from '@aina/ui'
 import { ImageOff, SlidersHorizontal } from 'lucide-react'
 import { createContext, useContext, useEffect, useState } from 'react'
 import type { ProjectId } from '../../../domain'
@@ -33,12 +33,11 @@ type Host = {
   updateBlock(id: string, update: { props: Record<string, string | number | undefined> }): unknown
 }
 
-function Quiet({ words, children }: { words: string; children?: React.ReactNode }) {
+function Quiet({ words }: { words: string }) {
   return (
     <div className="doc-image-quiet">
       <ImageOff size={18} strokeWidth={1.75} aria-hidden="true" />
       <span>{words}</span>
-      {children}
     </div>
   )
 }
@@ -54,7 +53,10 @@ function roomOf({ previewWidth, naturalWidth, naturalHeight }: ImageBlock['props
   return { width, height: Math.max(1, Math.round((width * naturalHeight) / naturalWidth)) }
 }
 
-/** A picture of the library, or a quiet line when there is none to show. Never the file's name. */
+/**
+ * The version of a library file the block names, or a quiet line when there is none to show. Never the
+ * file's name.
+ */
 export function StoredImage({ block, editor }: { block: ImageBlock; editor: Host }) {
   const route = useRoute()
   return route.name === 'node' ? <Shown projectId={route.projectId} block={block} editor={editor} /> : null
@@ -78,21 +80,11 @@ function Shown({ projectId, block, editor }: { projectId: ProjectId; block: Imag
   const { width, height } = roomOf(block.props)
   const loading = library.status === 'loading' || (unknown && asked !== block.props.url)
   if (!loading && (!file || failed === block.props.url)) return <Quiet words={t.gone} />
-  if (file && file.version !== at.version) {
-    const takeNewVersion = async () => {
-      const url = `aina://file/${at.fileId}/${file.version}`
-      const size = await sizeOf(contentPath(projectId, at.fileId, file.version))
-      editor.updateBlock(block.id, { props: { url, naturalWidth: undefined, naturalHeight: undefined, ...size } })
-    }
-    return (
-      <Quiet words={t.replaced}>
-        {editable ? (
-          <button type="button" className="button small" onClick={() => void takeNewVersion()}>
-            {t.useNew}
-          </button>
-        ) : null}
-      </Quiet>
-    )
+  const newer = file && file.version > at.version ? file.version : null
+  const takeNewVersion = async (version: number) => {
+    const url = `aina://file/${at.fileId}/${version}`
+    const size = await sizeOf(contentPath(projectId, at.fileId, version))
+    editor.updateBlock(block.id, { props: { url, naturalWidth: undefined, naturalHeight: undefined, ...size } })
   }
   return (
     <figure className="doc-image">
@@ -108,6 +100,14 @@ function Shown({ projectId, block, editor }: { projectId: ProjectId; block: Imag
           onError={() => setFailed(block.props.url)}
         />
       )}
+      {editable && newer ? (
+        <p className="doc-image-newer">
+          <span>{t.newer}</span>
+          <button type="button" className="button small" onClick={() => void takeNewVersion(newer)}>
+            {t.useNew}
+          </button>
+        </p>
+      ) : null}
       {block.props.caption ? <figcaption>{block.props.caption}</figcaption> : null}
       {editable ? (
         <button type="button" className="doc-image-edit" aria-label={t.settings} onClick={() => settings(block.id)}>
@@ -118,32 +118,23 @@ function Shown({ projectId, block, editor }: { projectId: ProjectId; block: Imag
   )
 }
 
+/** The ones that did not make it. How the others are getting on is in the upload panel. */
 export function PendingPictures({ uploads }: { uploads: readonly Upload[] }) {
-  if (!uploads.length) return null
+  const failed = uploads.filter((u) => u.status === 'failed')
+  if (!failed.length) return null
   return (
     <ul className="doc-uploads" aria-live="polite">
-      {uploads.map((u) => (
+      {failed.map((u) => (
         <li key={u.id}>
-          {u.status === 'failed' ? (
-            <>
-              <p>{t.failedUpload(u.name, u.problem ?? '')}</p>
-              <Inline>
-                <button type="button" className="button small" onClick={() => retryUploads([u.id])}>
-                  {t.retry}
-                </button>
-                <button type="button" className="button small ghost" onClick={() => dropUploads([u.id])}>
-                  {t.remove}
-                </button>
-              </Inline>
-            </>
-          ) : (
-            <>
-              <Progress label={t.uploading(u.name)} value={u.size ? Math.round((100 * u.sent) / u.size) : null} />
-              <button type="button" className="button small ghost" onClick={() => dropUploads([u.id])}>
-                {t.remove}
-              </button>
-            </>
-          )}
+          <p>{t.failedUpload(u.name, u.problem ?? '')}</p>
+          <Inline>
+            <button type="button" className="button small" onClick={() => retryUploads([u.id])}>
+              {t.retry}
+            </button>
+            <button type="button" className="button small ghost" onClick={() => dropUploads([u.id])}>
+              {t.remove}
+            </button>
+          </Inline>
         </li>
       ))}
     </ul>

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { imageSizeOf } from './image-size'
+import { headerBytes, imageSizeOf } from './image-size'
 
 const bytes = (...parts: (string | number[])[]) =>
   new Uint8Array(parts.flatMap((p) => (typeof p === 'string' ? [...p].map((c) => c.charCodeAt(0)) : p)))
@@ -46,4 +46,21 @@ test('each kind of WebP and an AVIF say their size', () => {
   }
   const avif = bytes(pad(4), 'ftypavif', pad(8), 'ispe', pad(4), be(640, 4), be(480, 4))
   expect(imageSizeOf(avif)).toEqual({ type: 'avif', width: 640, height: 480 })
+})
+
+test('a side no block can hold is no size at all', () => {
+  const png = (w: number, h: number) => bytes([0x89], 'PNG', pad(12), be(w, 4), be(h, 4), pad(4))
+  expect(imageSizeOf(png(999_999, 1))).toMatchObject({ width: 999_999 })
+  for (const b of [png(1_000_000, 1), png(1, 0), png(0xffffffff, 2)]) expect(imageSizeOf(b)).toBeNull()
+})
+
+test('no more than the first 512 KB is read, however long the file', () => {
+  const ispe = (at: number) => {
+    const file = new Uint8Array(at + 100)
+    file.set(bytes(pad(4), 'ftypavif'))
+    file.set(bytes('ispe', pad(4), be(640, 4), be(480, 4)), at)
+    return imageSizeOf(file)
+  }
+  expect(ispe(headerBytes - 16)).toMatchObject({ width: 640, height: 480 })
+  expect(ispe(headerBytes)).toBeNull()
 })

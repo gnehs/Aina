@@ -12,13 +12,17 @@ import {
   NestBlockButton,
   SuggestionMenuController,
   UnnestBlockButton,
+  useComponentsContext,
   useCreateBlockNote,
+  useSelectedBlocks,
 } from '@blocknote/react'
 import { MantineProvider } from '@mantine/core'
-import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useEffect, useMemo, useRef } from 'react'
+import { SlidersHorizontal } from 'lucide-react'
+import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useContext, useEffect, useMemo, useRef } from 'react'
 import { workspace } from '../../../state/workspace'
 import { text } from '../../../text'
-import { type Block, coerce, isList, normalize, stable } from './blocks'
+import { type Block, coerce, isList, normalize, parseStoredImage, stable } from './blocks'
+import { ImageSettings } from './images'
 import { placeholders } from './placeholder'
 import { docSchema, type DocEditor as Editor } from './schema'
 import type { DocSession, Surface } from './session'
@@ -141,6 +145,25 @@ function writeTo(editor: Editor, next: readonly Block[]) {
   })
 }
 
+/** In the formatting toolbar while a picture is selected: the way to its settings without a pointer. */
+function ImageSettingsButton({ editor }: { editor: Editor }) {
+  const Components = useComponentsContext()
+  const settings = useContext(ImageSettings)
+  const [block, ...others] = useSelectedBlocks(editor)
+  if (!Components || !editor.isEditable || others.length || block?.type !== 'image') return null
+  if (!parseStoredImage(block.props.url)) return null
+  const label = text.doc.image.settings
+  return (
+    <Components.FormattingToolbar.Button
+      className="bn-button doc-toolbar-image"
+      label={label}
+      mainTooltip={label}
+      icon={<SlidersHorizontal size={16} strokeWidth={1.75} />}
+      onClick={() => settings(block.id)}
+    />
+  )
+}
+
 /** Blocks a list item may hold besides further list items (decision 15-1). */
 const NESTABLE = new Set(['paragraph', 'codeBlock'])
 
@@ -208,6 +231,14 @@ export function DocEditor({
   const onKeyDownCapture = (e: KeyboardEvent) => {
     if (e.key !== 'Tab' || e.shiftKey) return
     const { block, prevBlock } = editor.getTextCursorPosition()
+    // A selected picture cannot nest: Tab goes on to its button in the toolbar instead.
+    const button = block.type === 'image' ? e.currentTarget.querySelector<HTMLElement>('.doc-toolbar-image') : null
+    if (button) {
+      e.preventDefault()
+      e.stopPropagation()
+      button.focus()
+      return
+    }
     if (block.type === 'table' || block.type === 'codeBlock') return
     const ok = !!prevBlock && isList(prevBlock) && (isList(block) || NESTABLE.has(block.type))
     if (!ok) {
@@ -287,6 +318,7 @@ export function DocEditor({
                 <NestBlockButton key="nest" />
                 <UnnestBlockButton key="unnest" />
                 <CreateLinkButton key="link" />
+                <ImageSettingsButton editor={editor} key="image" />
               </FormattingToolbar>
             )}
           />

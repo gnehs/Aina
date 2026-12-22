@@ -170,9 +170,9 @@ async function doc({ view, handle, files, lost }: Source, node: NodeRow): Promis
     if (block.type === 'image') {
       const at = parseFileUrl(block.props.url)
       const fileId = at && FileIdSchema.safeParse(at.fileId).data
-      // A file that was deleted or has a newer version has no picture to give, as on screen; the child
-      // says it is missing.
-      if (at && fileId && locateFile(view, fileId, null)?.version === at.version) {
+      // The version the doc names, as on screen, whether or not the file has a newer one. A deleted file
+      // has no picture to give; the child says it is missing.
+      if (at && fileId && locateFile(view, fileId, at.version)) {
         const file = files.read(handle, { fileId, version: at.version }, { maxBytes: Number.MAX_SAFE_INTEGER })
         if (!seen.has(file.path)) bytes += file.size
         seen.add(file.path)

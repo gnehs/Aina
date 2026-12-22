@@ -1,5 +1,5 @@
 import { failureOf } from '../../../api/failure'
-import { type Block, imageUrls, insertedAfter, linkedExternal, textOf } from './blocks'
+import { type Block, droppedPictures, imageUrls, insertedAfter, linkedExternal, textOf } from './blocks'
 import {
   type Clash,
   fold,
@@ -75,6 +75,10 @@ export type Link = {
   write(basis: number, save: Save): Promise<number | null>
   /** Who last wrote each of these blocks. */
   writers(ids: readonly string[]): Promise<ReadonlyMap<string, string>>
+  /** Of these library picture addresses, the ones this project's library does not have, in the trash either. */
+  missingPictures(urls: readonly string[]): Promise<ReadonlySet<string>>
+  /** Says that pictures were taken out before saving: another project's, or a file the library no longer has. */
+  lostPictures(why: 'elsewhere' | 'purged'): void
   /** False once the tree, read since, no longer has this doc (deleted here or by someone else). */
   inTree(): boolean
   /** Runs `job` after `ms`; the function returned stops it. */
@@ -83,7 +87,7 @@ export type Link = {
 }
 
 /** A new block id. `crypto.randomUUID` is missing on plain HTTP, which a home server on a LAN may use. */
-const newId = () =>
+export const newId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, '0')).join('')
 
 /** Quiet time after the last keystroke before a save; a save goes out at the latest this long after the first. */
@@ -110,6 +114,8 @@ export class DocSession {
   /** Others' changes were read and could not be shown yet. */
   private waiting = false
   private readonly who = new Map<string, string>()
+  /** Every picture the server has held for this doc while it was open here. */
+  private readonly held = new Set<string>()
   private state: DocState = { phase: 'loading', save: { kind: 'idle' }, clashes: [], stranded: null, loaded: 0 }
   private readonly listeners = new Set<() => void>()
 
@@ -229,12 +235,17 @@ export class DocSession {
     this.firstEdit = null
     try {
       if (this.waiting) await this.readNow()
-      let doc = this.surface.read()
       const served = imageUrls([...this.synced.server.values()].map((k) => k.block))
-      const linked = linkedExternal(doc, served)
-      if (linked !== doc) {
-        this.surface.write(linked)
+      for (const url of served) this.held.add(url)
+      const fresh = [...imageUrls(this.surface.read())].filter((url) => !served.has(url))
+      const missing = fresh.length ? await this.link.missingPictures(fresh) : new Set<string>()
+      if (this.surface.composing()) return this.saveIn(QUIET_MS)
+      let doc = this.surface.read()
+      const kept = droppedPictures(linkedExternal(doc, served), missing)
+      if (kept !== doc) {
+        this.surface.write(kept)
         doc = this.surface.read()
+        for (const url of missing) this.link.lostPictures(this.held.has(url) ? 'purged' : 'elsewhere')
       }
       this.know(settled(this.synced, doc))
       const save = toSend(this.synced, doc)

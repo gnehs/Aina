@@ -574,6 +574,7 @@ export const text = {
       unsafeImage: '圖片網址只能是 http:// 或 https:// 開頭的網址，或檔案庫裡的圖片：aina://file/檔案編號/版本',
       notAPicture: (url: string) =>
         `文件只能放這個專案檔案庫裡的圖片，不能用 ${url}。請先用 create_upload_url 上傳 PNG、JPEG、GIF、WebP 或 AVIF，再寫成 ![替代文字](aina://file/檔案編號/版本)；外部網址請改寫成一般連結`,
+      notAPictureToPerson: () => '有圖片不在這個專案的檔案庫，或不是能顯示的圖片格式。把那張圖片拿掉，再重新上傳',
       lang: '程式碼的語言只能用英文字母、數字和 + # . _ -，最多 32 個字元',
       columnWidth: '表格不能設欄寬，Markdown 表達不了',
       childrenOnlyInLists: '只有清單項目底下可以有子區塊（縮排）',
@@ -807,7 +808,7 @@ export const text = {
       optionColors: '單選、多選的選項顏色',
       oldDate: '1900 年 3 月以前的日期，寫成文字',
       separatorInOption: '名稱裡有分隔符號的多個項目，再匯入會被拆開',
-      missingImage: '檔案已經刪除的圖片',
+      missingImage: '檔案庫裡已經找不到的圖片',
       tooManyImages: '超過大小上限而沒有放進去的圖片',
       webImage: '外部網址的圖片沒有下載，只留連結',
       imageType: 'Word 放不下的圖片格式',

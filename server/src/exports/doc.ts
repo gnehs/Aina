@@ -134,7 +134,7 @@ export async function writeDocx(out: Writable, title: string, doc: Doc, siteUrl:
     const data = readGiven(source.path)
     const found = imageSizeOf(data)
     // Word takes no WebP or AVIF.
-    if (!found?.width || !found.height || found.type === 'webp' || found.type === 'avif') {
+    if (!found || found.type === 'webp' || found.type === 'avif') {
       lost.add(t.imageType, source.name)
       return asText(null)
     }

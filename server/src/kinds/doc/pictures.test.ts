@@ -1,9 +1,17 @@
-import { afterEach, expect, test } from 'bun:test'
+import { afterEach, expect, spyOn, test } from 'bun:test'
 import { filesClient } from '../../testing/files'
 import { cleanupTempDirs } from '../../testing/tmp'
 import { createWorld } from '../../testing/world'
 
 afterEach(cleanupTempDirs)
+
+const imageProps = () => ({
+  textAlignment: 'left',
+  backgroundColor: 'default',
+  name: '',
+  url: 'aina://file/fl_00000000000000000000000000/1',
+  caption: '',
+})
 
 /** A 2×1 PNG. */
 const png = Uint8Array.from(
@@ -79,6 +87,29 @@ test('a picture written without its size gets the size of the file', async () =>
   s.w.close()
 })
 
+test('a file named many times in one write is measured once', async () => {
+  const s = await setup()
+  const f = await s.files.upload('小圖.png', png)
+  const sha256 = new Bun.CryptoHasher('sha256').update(png).digest('hex')
+  const line = `![](aina://file/${f.id}/1)`
+  const read = spyOn(Bun, 'file')
+  const written = await s.insert([line, line, line].join('\n\n'))
+  const times = read.mock.calls.filter(([path]) => String(path).includes(sha256)).length
+  read.mockRestore()
+  expect(written.map((b) => b.markdown.trim())).toEqual(Array(3).fill(`![](aina://file/${f.id}/1?size=2x1)`))
+  expect(times).toBe(1)
+  s.w.close()
+})
+
+test('a person is refused in words for a person', async () => {
+  const s = await setup()
+  const r = await s.put({ id: crypto.randomUUID(), type: 'image', props: imageProps(), children: [] })
+  const said = JSON.stringify(r)
+  expect(said).toContain('重新上傳')
+  expect(said).not.toContain('create_upload_url')
+  s.w.close()
+})
+
 test('no write may bring in a picture from anywhere but the library, and each way of writing says so', async () => {
   const s = await setup()
   const svg = await s.files.upload('x.svg', '<svg xmlns="http://www.w3.org/2000/svg"></svg>')
@@ -139,18 +170,22 @@ test('resizing a picture and editing another paragraph from the same basis both 
   s.w.close()
 })
 
-test('export leaves out a picture whose file has a newer version, as the page does', async () => {
+test('export carries the version the doc names, and nothing for a deleted file', async () => {
   const s = await setup()
   const f = await s.files.upload('a.png', png)
   await s.insert(`![圖](aina://file/${f.id}/1)`)
+  const exported = () =>
+    s.w.ok<{ name: string; lost: { what: string }[] }>(s.ann.session, 'export.run', {
+      projectId: s.projectId,
+      nodeId: s.nodeId,
+      format: 'md',
+    })
   await s.files.upload('a.png', 'different bytes')
-  const out = await s.w.ok<{ name: string; lost: { what: string }[] }>(s.ann.session, 'export.run', {
-    projectId: s.projectId,
-    nodeId: s.nodeId,
-    format: 'md',
-  })
+  expect(await exported()).toMatchObject({ name: '遊記.zip', lost: [] })
+  await s.files.write('files.delete', { fileIds: [f.id] })
+  const out = await exported()
   expect(out.name).toBe('遊記.md')
-  expect(out.lost.map((l) => l.what)).toEqual(['檔案已經刪除的圖片'])
+  expect(out.lost.map((l) => l.what)).toEqual(['檔案庫裡已經找不到的圖片'])
   s.w.close()
 })
 

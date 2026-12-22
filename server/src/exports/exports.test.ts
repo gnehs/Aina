@@ -506,7 +506,7 @@ describe('a document', () => {
     })
     await s.files.write('files.delete', { fileIds: [picture.id] })
     const out = await s.export(id, 'docx')
-    expect(said(out.lost)).toEqual(['檔案已經刪除的圖片'])
+    expect(said(out.lost)).toEqual(['檔案庫裡已經找不到的圖片'])
     s.w.close()
   })
 })

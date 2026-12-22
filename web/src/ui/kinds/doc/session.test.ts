@@ -193,6 +193,8 @@ function linkOver(server: Backend, later: Later, random: (n: number) => number, 
     read: (since) => call(() => server.read(since)),
     write: (basis, save) => call(() => server.write(basis, save)),
     writers: async () => new Map(),
+    missingPictures: async () => new Set<string>(),
+    lostPictures: () => undefined,
     inTree: () => true,
     later(ms, job) {
       const timer = { at: later.time + ms, job }

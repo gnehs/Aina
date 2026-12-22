@@ -9,7 +9,7 @@ import { notify } from '../../../state/feedback'
 import { addUploads, type Upload, useUploads, whenUploaded } from '../../../state/uploads'
 import { text } from '../../../text'
 import { imageBlockFor, type PixelSize } from './blocks'
-import type { DocSession } from './session'
+import { type DocSession, newId } from './session'
 
 const t = text.doc.image
 
@@ -52,7 +52,7 @@ function named(file: File): File {
   const stem = dot > 0 ? file.name.slice(0, dot) : ''
   // What a browser calls a picture on the clipboard.
   const base = stem && stem !== 'image' ? stem.slice(0, 80) : t.pasted
-  const own = `${base}-${crypto.randomUUID().slice(0, 8)}${extension}`
+  const own = `${base}-${newId().slice(0, 8)}${extension}`
   return new File([file], own, { type: file.type })
 }
 
@@ -84,7 +84,7 @@ export function addPictures(
   for (const [i, id] of ids.entries()) {
     void whenUploaded(id).then(async (file) => {
       if (file && PICTURE_TYPES.includes(file.mime)) {
-        const block = imageBlockFor(crypto.randomUUID(), file.id, file.version, await sizeOf(pictures[i] as File))
+        const block = imageBlockFor(newId(), file.id, file.version, await sizeOf(pictures[i] as File))
         const earlier = made.slice(0, i).findLast((b) => b !== undefined)
         made[i] = block.id
         to.session.insert(block, earlier ?? after)

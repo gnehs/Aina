@@ -8,6 +8,11 @@ export type ImageSize = {
   readonly height: number
 }
 
+/** Enough for the header of any picture, a camera's notes and thumbnail ahead of it included. */
+export const headerBytes = 512 * 1024
+/** The most a block may say a side is (kinds/doc/blocks.ts). */
+const longestSide = 999_999
+
 /** The image types a doc may show: what the file library shows in place. SVG is text here, not a picture. */
 export const imageTypes: ReadonlySet<string> = new Set([
   'image/png',
@@ -21,7 +26,14 @@ export const imageTypes: ReadonlySet<string> = new Set([
 
 const ascii = (b: Uint8Array, at: number, n: number) => String.fromCharCode(...b.subarray(at, at + n))
 
-export function imageSizeOf(b: Uint8Array): ImageSize | null {
+/** Reads no further than `headerBytes`, and answers only with sides a block can hold. */
+export function imageSizeOf(bytes: Uint8Array): ImageSize | null {
+  const found = headerSize(bytes.subarray(0, headerBytes))
+  const fits = (n: number) => n >= 1 && n <= longestSide
+  return found && fits(found.width) && fits(found.height) ? found : null
+}
+
+function headerSize(b: Uint8Array): ImageSize | null {
   const view = new DataView(b.buffer, b.byteOffset, b.byteLength)
   if (b.length > 24 && view.getUint32(0) === 0x89504e47) {
     return { type: 'png', width: view.getUint32(16), height: view.getUint32(20) }
@@ -52,8 +64,8 @@ function webp(b: Uint8Array, view: DataView): ImageSize | null {
 /** The `ispe` box says the size. A file holds one for each of its images; the largest is the picture. */
 function avif(b: Uint8Array, view: DataView): ImageSize | null {
   let best: ImageSize | null = null
-  for (let at = 4; at + 16 <= b.length; at++) {
-    if (b[at] !== 0x69 || ascii(b, at, 4) !== 'ispe') continue
+  const all = Buffer.from(b.buffer, b.byteOffset, b.byteLength)
+  for (let at = all.indexOf('ispe', 4); at >= 0 && at + 16 <= all.length; at = all.indexOf('ispe', at + 4)) {
     const width = view.getUint32(at + 8)
     const height = view.getUint32(at + 12)
     if (!best || width * height > best.width * best.height) best = { type: 'avif', width, height }

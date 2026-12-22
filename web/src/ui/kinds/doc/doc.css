@@ -426,3 +426,19 @@ img.ProseMirror-separator {
 .doc-editor .bn-block-content::after {
   color: var(--ink-subtle);
 }
+
+.doc-image-newer {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-start: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--paper-raised);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}

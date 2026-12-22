@@ -193,28 +193,44 @@ export function insertedAfter(doc: readonly Block[], after: string | null, block
 const imageUrl = (b: Block) => (b.type === 'image' && isObject(b.props) ? String(b.props.url ?? '') : null)
 export const imageUrls = (doc: Iterable<Block>): Set<string> => new Set([...doc].flatMap((b) => imageUrl(b) ?? []))
 
-/**
- * A picture pasted from another site becomes a link to it, or goes when there is nothing to link to: a doc
- * shows pictures of the library only, and the server refuses any other. One the server already holds
- * (`served`, from before that was so) stays. Returns the same array when nothing needed changing.
- */
-export function linkedExternal(doc: readonly Block[], served: ReadonlySet<string>): readonly Block[] {
+/** What stands where a picture was: its words, as a link when there is an address to go to. */
+function inWords(b: Block, props: Record<string, unknown>, href: string | null): Block {
+  const words = String(props.name || props.caption || href || '').slice(0, 500)
+  const run = words ? [{ type: 'text', text: words, styles: {} }] : []
+  return {
+    id: b.id,
+    type: 'paragraph',
+    props: { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' },
+    content: href ? [{ type: 'link', href, content: run }] : run,
+    children: [],
+  }
+}
+
+/** Each picture `take` answers for, in its words instead. Returns the same array when none. */
+function pictured(doc: readonly Block[], take: (url: string) => { href: string | null } | null): readonly Block[] {
   let changed = false
   const out = doc.map((b): Block => {
     const url = imageUrl(b)
-    if (url === null || parseStoredImage(url) || served.has(url)) return b
+    const taken = url === null ? null : take(url)
+    if (!taken) return b
     changed = true
-    const props = isObject(b.props) ? b.props : {}
-    const web = /^https?:\/\/\S+$/i.test(url) && url.length <= 2000 && !url.includes('\\')
-    const words = String(props.name || props.caption || (web ? url : '')).slice(0, 500)
-    const run = words ? [{ type: 'text', text: words, styles: {} }] : []
-    return {
-      id: b.id,
-      type: 'paragraph',
-      props: { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' },
-      content: web ? [{ type: 'link', href: url, content: run }] : run,
-      children: [],
-    }
+    return inWords(b, isObject(b.props) ? b.props : {}, taken.href)
   })
   return changed ? out : doc
 }
+
+/**
+ * A picture pasted from another site becomes a link to it, or goes when there is nothing to link to: a doc
+ * shows pictures of the library only, and the server refuses any other. One the server already holds
+ * (`served`, from before that was so) stays.
+ */
+export const linkedExternal = (doc: readonly Block[], served: ReadonlySet<string>): readonly Block[] =>
+  pictured(doc, (url) => {
+    if (parseStoredImage(url) || served.has(url)) return null
+    const web = /^https?:\/\/\S+$/i.test(url) && url.length <= 2000 && !url.includes('\\')
+    return { href: web ? url : null }
+  })
+
+/** A picture this project's library does not have (`missing`) is left as its words, so the doc still saves. */
+export const droppedPictures = (doc: readonly Block[], missing: ReadonlySet<string>): readonly Block[] =>
+  pictured(doc, (url) => (missing.has(url) ? { href: null } : null))
