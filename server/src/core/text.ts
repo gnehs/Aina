@@ -3,7 +3,7 @@ export const text = {
   errors: {
     notFound: '找不到',
     forbidden: (need: string) => `權限不足，這個動作需要「${roleNames[need as keyof typeof roleNames] ?? need}」權限`,
-    readOnly: '這個專案已退休，內容是唯讀的。要修改請先復職',
+    readOnly: '這個專案已封存，內容是唯讀的。要修改請先取消封存',
     invalid: '輸入有誤，請依下面的說明修正後再送一次',
     reasonRequired: 'Agent 的寫入動作必須附上 reason，用一句話說明為什麼要改',
     dryRunUnsupported: '這個動作不支援 dry_run',
@@ -20,7 +20,7 @@ export const text = {
       `這個網址不在 Aina 的 AINA_ORIGIN 設定裡。請用 ${first} 開啟，或把你在瀏覽器輸入的網址加進 AINA_ORIGIN（用逗號分隔），再重新啟動伺服器。`,
   },
   rules: {
-    notesCannotRetire: '筆記區不能退休、刪除或整個分享',
+    notesCannotRetire: '筆記區不能封存、刪除或整個分享',
     lifecycleTransition: (from: string, to: string) =>
       `專案目前是「${lifecycleNames[from as keyof typeof lifecycleNames] ?? from}」，不能改成「${lifecycleNames[to as keyof typeof lifecycleNames] ?? to}」`,
     nodeIntoItself: '不能把節點搬到它自己或它的子孫底下',
@@ -63,10 +63,10 @@ export const text = {
     agentRemovedByOwner: (owner: string) =>
       `${owner}把這個 Agent 移出了這個專案，你不能自己加回來。要請${owner}在「成員與分享」解除`,
     draftLimit: (limit: number) =>
-      `這個 Agent 已經有 ${limit} 個草稿專案，到上限了。請主人先留下或退休其中一些，或改用現有的專案`,
+      `這個 Agent 已經有 ${limit} 個草稿專案，到上限了。請主人先留下或封存其中一些，或改用現有的專案`,
     similarProjects: (list: string) =>
       `你看得到的專案裡已經有相似的：${list}。請優先使用現有的專案；確定要另外建立，再呼叫一次並帶 ignoreSimilar: true`,
-    draftOnly: '只能退休你自己建立、還是草稿的專案。其他專案請請擁有者退休',
+    draftOnly: '只能封存你自己建立、還是草稿的專案。其他專案要由擁有者封存',
   },
   issues: {
     changeOrGroup: 'changeId 和 groupId 要剛好填一個',
@@ -89,8 +89,8 @@ export const text = {
     createProject: '建立一個新專案。人建立的直接是使用中；有建立權限的 Agent 建立的是草稿，擁有者是 Agent 的主人。',
     listProjects: '列出你看得到的專案。',
     getProject: '取得一個專案的資訊和整棵樹。回傳的 basis 是之後寫入要帶的版本。',
-    retireProject: '退休一個專案：停止運作，內容變成唯讀，仍然可以搜尋和檢視。退休前自動建立還原點。',
-    activateProject: '把草稿留下成正式專案，或讓退休的專案復職。',
+    retireProject: '封存一個專案：停止運作，內容變成唯讀，仍然可以搜尋和檢視。封存前自動建立還原點。',
+    activateProject: '把草稿留下成正式專案，或取消封存。',
     createNode: '在專案的樹裡建立一個節點。',
     renameNode: '改一個節點的標題。',
     setNodeIcon:
@@ -137,7 +137,7 @@ export const text = {
     renameProject: '改專案名稱。人只有擁有者能改；Agent 只能改自己建立、還是草稿的專案。',
     setProjectIcon:
       '換專案的圖示。icon 是 Solar 圖示組的英文名稱，例如 home、map-point、suitcase；沒有那個名稱時會列出相近的。不能用 emoji。null 表示用預設圖示。',
-    retireDraft: '退休你自己建立、還是草稿的專案。退休後內容唯讀，主人隨時可以復職。',
+    retireDraft: '封存你自己建立、還是草稿的專案。封存後內容唯讀，主人隨時可以取消封存。',
     listMembers: '列出專案的擁有者、成員和進得來的 Agent。',
     addMember: '依帳號名稱把一個人加進專案並指定角色；已經是成員就改成這個角色。',
     setMemberRole: '改一位成員的角色。',
@@ -939,4 +939,4 @@ function sizeText(bytes: number): string {
 }
 
 export const roleNames = { view: '檢視', use: '使用', develop: '開發', owner: '擁有者' } as const
-export const lifecycleNames = { draft: '草稿', active: '使用中', retired: '退休' } as const
+export const lifecycleNames = { draft: '草稿', active: '使用中', retired: '封存' } as const

@@ -12,7 +12,7 @@ const causeName = {
   manual: '手動建立',
   hourly: '每小時自動建立',
   before_rewind: '倒回前自動建立',
-  before_retire: '退休前自動建立',
+  before_retire: '封存前自動建立',
   before_migration: '升級前自動建立',
   before_schema_change: '改欄位前自動建立',
 } as const
@@ -61,7 +61,7 @@ export const text = {
     mine: '我的專案',
     shared: '與我共用',
     drafts: '草稿',
-    retired: '已退休',
+    retired: '已封存',
     newProject: '新增專案',
     emptyMine: '還沒有專案。',
     emptyShared: '還沒有人和你共用專案。',
@@ -124,10 +124,10 @@ export const text = {
   },
 
   projectMenu: {
-    retire: '退休專案',
-    activate: '復職',
+    retire: '封存專案',
+    activate: '取消封存',
     keepDraft: '留下這份草稿',
-    retired: (name: string) => `已退休「${name}」，內容變成唯讀`,
+    retired: (name: string) => `已封存「${name}」，內容變成唯讀`,
     activated: (name: string) => `「${name}」恢復使用中`,
   },
 
@@ -200,7 +200,7 @@ export const text = {
     breadcrumb: '所在位置',
     statusDraft: '草稿',
     statusActive: '使用中',
-    statusRetired: '已退休',
+    statusRetired: '已封存',
     notesFlavor: '只有你看得到的筆記區',
     role: {
       owner: '你是擁有者',
@@ -219,7 +219,7 @@ export const text = {
     notFound: '找不到這個頁面',
     notFoundBody: '它可能已經被刪除，或你沒有權限看。',
     draftNotice: '這是 Agent 建立的草稿。留下它，它就會變成正式專案。',
-    retiredNotice: '這個專案已退休，內容是唯讀的。',
+    retiredNotice: '這個專案已封存，內容是唯讀的。',
   },
 
   imports: {
@@ -1500,7 +1500,7 @@ export const text = {
     transfer: '移交擁有權',
     transferOf: (name: string) => `把擁有權移交給${name}`,
     transferTitle: (name: string) => `把專案移交給${name}？`,
-    transferBody: '對方會成為擁有者，可以分享、倒回和退休這個專案。你會改成「開發」權限，之後要由對方決定你的權限。',
+    transferBody: '對方會成為擁有者，可以分享、倒回和封存這個專案。你會改成「開發」權限，之後要由對方決定你的權限。',
     transferConfirm: '移交',
     transferred: (name: string) => `${name}現在是擁有者`,
     cancel: '取消',
@@ -1654,7 +1654,7 @@ export const text = {
     screenAlt: '瀏覽器畫面',
     crashed: '瀏覽器關閉了。分頁都還在，重新打開就會回來。',
     reopen: '重新打開',
-    retired: '這個專案已經退休，不能再用瀏覽器。',
+    retired: '這個專案已經封存，不能再用瀏覽器。',
 
     tabs: '分頁',
     untitled: '空白頁',
