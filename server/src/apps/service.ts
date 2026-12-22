@@ -733,8 +733,12 @@ export function createApps(deps: AppDeps) {
     const newest = at.kind === 'dev' ? builds.ready(storeOf(h.value), host.nodeId)[0] : null
     if (newest === undefined) return null
     const app = standing(h.value, host.nodeId, at.kind === 'preview' ? at.number : (newest?.number ?? null), view)
+    if (!app) return null
+    // The app's folder is called this, and agents see the library: a title kept from them stays out of it.
+    const hidden = [view.node(app.nodeId), ...view.ancestors(app.nodeId)].some((n) => n.agent_hidden === 1)
+    const page = { id: app.nodeId, title: hidden ? null : app.title }
     const runs = appsRun(h.value.project.lifecycle)
-    return app && { runs, app: { ...app, scope: scopeOf(host.projectId, app.build.manifest, !live) } }
+    return { runs, app: { ...app, scope: scopeOf(host.projectId, page, app.build.manifest, !live) } }
   }
 
   const web = {
@@ -760,10 +764,7 @@ export function createApps(deps: AppDeps) {
         actor.kind === 'agent'
           ? { id: actor.agentId, name: aina.agent(actor.agentId)?.name ?? '' }
           : { id: principalOf(actor), name: aina.user(principalOf(actor))?.name ?? '' }
-      const canWrite =
-        !preview &&
-        at.build.manifest.write.length > 0 &&
-        gate.open(session, at.projectId, { mode: 'write', role: 'use' }).ok
+      const canWrite = !preview && gate.open(session, at.projectId, { mode: 'write', role: 'use' }).ok
       return { ...who, preview, canWrite }
     },
     /** Places in what a build says, turned back into the source's. */

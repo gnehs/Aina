@@ -1,3 +1,4 @@
+import { fileRefs } from '../../actions/file-refs'
 import { idPrefix, type NodeId } from '../../core/ids'
 import { nodesTable } from '../../core/nodes'
 import { z } from '../../core/schema'
@@ -183,7 +184,9 @@ function shownRow(row: DataRow, to: Reach): DataRow {
     if (typeof value !== 'object') continue
     const target = columns.get(id)?.target
     const seen = idsOf(value).filter((x) =>
-      isRowId(x) ? target !== undefined && seesRow(to, `${target} ${x}`) : !isFileId(x) || to.wholeProject(),
+      isRowId(x)
+        ? target !== undefined && seesRow(to, `${target} ${x}`)
+        : !isFileId(x) || to.wholeProject() || fileRefs(to, new Set([x])).length > 0,
     )
     if (seen.length < value.length) patch[id] = seen.length ? seen : null
   }

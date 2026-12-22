@@ -60,9 +60,8 @@ export type Column = {
   /** Of a relation: the id of the table its ids are rows of. */
   readonly target?: string
   /**
-   * That table. null, of a file column too: what the ids stand for is out of the reader's sight. The table
-   * or its database is deleted, or they may not see it, which of these is not said; or the page asking did
-   * not declare the file library.
+   * That table. null: what the ids stand for is out of the reader's sight. The table or its database is
+   * deleted, or they may not see it, which of these is not said.
    */
   readonly to?: Linked | null
   /** Of a relation seen from its other side: the column over there. It is worked out, and never stored or written here. */
@@ -524,7 +523,7 @@ export function matchNames(words: string, column: Column) {
 
 /** What the ids in a table's cells stand for, and what other tables say about its rows. Worked out for one reader. */
 export type Links = {
-  /** By relation column, and by file column where that is null: `Column.to`. */
+  /** By relation column: `Column.to`. */
   readonly to: { readonly [columnId: string]: Linked | null }
   /** By relation or file column, those a cell names and that are there. */
   readonly refs: { readonly [columnId: string]: readonly Ref[] }

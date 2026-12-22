@@ -35,6 +35,7 @@ import {
   type Links,
   linkColumns,
   type Ref,
+  withCells,
 } from './model'
 import { byPos } from './positions'
 import { cellsOf, dbColumnsTable, toColumn } from './tables'
@@ -75,14 +76,14 @@ const idsIn = (columnId: string, rows: readonly { readonly cells: Cells }[]) => 
   return ids
 }
 
-/** Whether what the ids of a relation or file column stand for is there for this reader. */
-const inSight = (view: ReadView, column: Column): boolean =>
-  column.type === 'relation' ? targetOf(view, column) !== null : view.wholeProject()
+/** What the ids of a relation stand for is out of the reader's sight. Of the files, they see all or an app's own. */
+const outOfSight = (view: ReadView, column: Column): boolean =>
+  column.type === 'relation' && targetOf(view, column) === null
 
 /** The column with what the ids in these rows stand for. */
 export const withRefs = <C extends Column>(view: ReadView, column: C, rows: readonly { readonly cells: Cells }[]): C =>
   isLink(column)
-    ? { ...column, ...(inSight(view, column) ? {} : { to: null }), refs: refsFor(view, column, rows) }
+    ? { ...column, ...(outOfSight(view, column) ? { to: null } : {}), refs: refsFor(view, column, rows) }
     : column
 
 function refsFor(view: ReadView, column: Column, rows: readonly { readonly cells: Cells }[], depth = 0): Ref[] {
@@ -131,8 +132,7 @@ export function linksOf(
   const refs: Record<string, readonly Ref[]> = {}
   for (const c of columns.filter(isLink)) {
     const target = targetOf(view, c)
-    if (target) to[c.id] = linkedFrom(view, table.nodeId, target)
-    else if (!inSight(view, c)) to[c.id] = null
+    if (c.type === 'relation') to[c.id] = target && linkedFrom(view, table.nodeId, target)
     refs[c.id] = refsFor(view, c, rows)
   }
   const inverseCells: Record<string, Record<string, string[]>> = {}
@@ -159,10 +159,29 @@ export function linksOf(
   return { to, refs, inverse, inverseCells }
 }
 
+/**
+ * An app may see only the files of its own folder, and is not told that a cell names others: neither by
+ * its count nor by its not being empty.
+ */
+function withSeenFiles(view: ReadView, columns: readonly Column[], rows: LoadedRow[]): LoadedRow[] {
+  const files = columns.filter((c) => c.type === 'file')
+  if (view.wholeProject() || files.length === 0) return rows
+  const seen = files.map((c) => [c.id, new Set(fileRefs(view, idsIn(c.id, rows)).map((r) => r.id))] as const)
+  return rows.map((r) => {
+    const patch: Record<string, readonly string[] | null> = {}
+    for (const [id, there] of seen) {
+      const value = r.cells[id]
+      const left = value === undefined ? [] : idsOf(value).filter((x) => there.has(x))
+      if (value !== undefined) patch[id] = left.length ? left : null
+    }
+    return { ...r, cells: withCells(r.cells, patch) }
+  })
+}
+
 /** A table as this reader sees it: its own columns, then the ones other tables' relations add. */
 export function loadTable(view: ReadView, table: DbTable) {
   const own = loadColumns(view, table)
-  const stored = loadRows(view, table)
+  const stored = withSeenFiles(view, own, loadRows(view, table))
   const links = linksOf(view, table, own, stored)
   const rows = links.inverse.length
     ? stored.map((r): LoadedRow => ({ ...r, cells: { ...r.cells, ...links.inverseCells[r.id] } }))
@@ -212,7 +231,7 @@ export function linkReader(view: ReadView, from: NodeId) {
     /** The column with the refs that reading `raw` into it needs; null: any name may be asked for. */
     for<C extends Column>(column: C, raw: unknown = null): C {
       if (!isLink(column)) return column
-      if (!inSight(view, column)) return { ...column, to: null, refs: [] }
+      if (outOfSight(view, column)) return { ...column, to: null, refs: [] }
       const target = column.type === 'relation' ? targetOf(view, column) : null
       const names = Array.isArray(raw) ? raw : [raw]
       const ids = names.map((n) => (typeof n === 'string' ? idIn(n) : null))

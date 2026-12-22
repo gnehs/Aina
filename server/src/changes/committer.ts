@@ -1,4 +1,5 @@
 import type { ActorSnapshot, Via } from '../core/actor'
+import { libraryTables } from '../core/apps'
 import type { ChangeDetail, ChangeRecord, RowChange } from '../core/change'
 import {
   Abort,
@@ -104,6 +105,9 @@ type Touched = {
  */
 export type Basis = Rev | 'unchecked'
 
+/** The tables that decide what a view shows of the others. */
+const deciding: ReadonlySet<string> = new Set([nodesTable.name, libraryTables.appFolders])
+
 /** Thrown to roll back a dry run after the receipt is computed. */
 const dryRunRollback = Symbol('dry run')
 
@@ -141,6 +145,7 @@ export function commit<T>(
   const rev = asRev(clock + 1)
   const startView = createView(db, handle.visibility)
   startView.view.nodes()
+  startView.view.appFolder()
   const live = createView(db, handle.visibility)
   const touched = new Map<string, Touched>()
   const own = new Set<number>()
@@ -201,7 +206,7 @@ export function commit<T>(
       )
       t.written = true
       t.after = { ...parsed, _rev: rev }
-      if (table.name === nodesTable.name) live.invalidate()
+      if (deciding.has(table.name)) live.invalidate()
     },
     del(table, keyCells, undoes) {
       if (table.derived) {
@@ -217,7 +222,7 @@ export function commit<T>(
       db.run(`DELETE FROM ${table.name} WHERE ${whereKey(table)}`, t.keyCells)
       t.written = true
       t.after = null
-      if (table.name === nodesTable.name) live.invalidate()
+      if (deciding.has(table.name)) live.invalidate()
     },
   }
 
@@ -297,10 +302,18 @@ export function commit<T>(
     for (const t of touched.values()) {
       const row = t.before ?? t.after
       const node = row ? t.table.nodeOf(row) : null
-      // An app writes only where it declared it would; what belongs to the whole project is never its to write.
-      if (app !== null && t.written && (node === null || app.nodes.get(node) !== 'write')) {
-        const read = node !== null && app.nodes.has(node)
-        throw new Abort(read ? { code: 'not_allowed', message: text.apps.rules.notDeclared } : notFound)
+      // An app writes only where it declared it would, and in the library only from its own folder to it.
+      if (app !== null && t.written && node !== null && app.nodes.get(node) !== 'write') {
+        throw new Abort(app.nodes.has(node) ? { code: 'not_allowed', message: text.apps.rules.notDeclared } : notFound)
+      }
+      if (app !== null && t.written && node === null) {
+        const own = (row: Row | null, view: ReadView) => {
+          const folder = row && t.table.folderOf(row, ruleReader)
+          return row === null || (folder !== null && view.appFolder()?.holds(folder) === true)
+        }
+        if (!own(t.before, startView.view) || !own(t.after, end.view)) {
+          throw new Abort(app.files ? { code: 'not_allowed', message: text.apps.rules.notOwnFile } : notFound)
+        }
       }
       if (node === null) continue
       const allowed = t.before ? startView.reachable(node) : landsOn(node)

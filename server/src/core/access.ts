@@ -1,5 +1,5 @@
 import { type Party, principalOf } from './actor'
-import type { AppAccess, AppScope } from './apps'
+import type { AppAccess, AppScope, VisitorScope } from './apps'
 import type { AgentId, ProjectId, UserId } from './ids'
 import type { ProjectLifecycle } from './lifecycle'
 
@@ -73,7 +73,7 @@ export type Visibility = {
   /** Agents, automations and apps never see nodes marked agent_hidden, or anything under them. */
   readonly hideAgentHidden: boolean
   /** Through an app, only the nodes it declared exist, and project-wide rows only if it declared files. */
-  readonly app: AppScope | null
+  readonly app: AppScope | VisitorScope | null
 }
 
 /** The most anyone does through an app. A preview only reads (docs/decisions/13). */

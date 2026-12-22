@@ -1,4 +1,4 @@
-import type { ReadView } from '../gate/view'
+import type { Reach } from '../core/table'
 
 /** What a cell shows of a library file. `gone`: it is in the trash. */
 export type FileRef = {
@@ -14,10 +14,10 @@ export type FileRef = {
 }
 
 /** The files with these ids, in the trash or not; null: every file that is not in the trash. */
-export type FileRefs = (view: ReadView, ids: ReadonlySet<string> | null) => FileRef[]
+export type FileRefs = (view: Pick<Reach, 'get' | 'list'>, ids: ReadonlySet<string> | null) => FileRef[]
 
 /** The type of one version of a file, in the trash or not; null when there is no such version. */
-export type FileMime = (view: ReadView, fileId: string, version: number) => string | null
+export type FileMime = (view: Pick<Reach, 'get'>, fileId: string, version: number) => string | null
 
 let look: FileRefs | null = null
 let typeOf: FileMime | null = null

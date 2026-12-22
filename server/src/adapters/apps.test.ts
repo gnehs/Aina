@@ -692,8 +692,15 @@ describe('what an app may do', () => {
       'database.write_rows',
       'database.write_tables',
       'doc.read',
+      'files.cancel_upload',
+      'files.delete',
       'files.get',
       'files.list',
+      'files.list_own',
+      'files.rename',
+      'files.start_own_upload',
+      'files.upload',
+      'sheet.edit_range',
       'sheet.read',
     ])
     for (const def of s.world.aina.registry.actions) {
@@ -1115,14 +1122,15 @@ describe('a relation out of the app', () => {
       const r = await a.api(action, input)
       return { status: r.status, body: await r.text() }
     }
-    const linked = async () => {
+    const cellOf = async (column: string) => {
       const { rows } = await w.ok<{ rows: { cells: Record<string, unknown> }[] }>(ann.session, 'database.query', {
         projectId: p,
         nodeId: costs,
         rowIds: [cost],
       })
-      return rows[0]?.cells.地點
+      return rows[0]?.cells[column]
     }
+    const linked = () => cellOf('地點')
 
     const at = await loginOf(ann).open(await declare({ write: [costs] }))
     const write = async (cells: object) => ({
@@ -1167,7 +1175,9 @@ describe('a relation out of the app', () => {
     expect(held[0]?.body).toContain('"total":0')
     expect(held[1]?.body).toMatch(/"收據"[^}]*[:,]0\b/)
     expect(held[2]?.body).toContain('"rows":[[0]]')
-    expect((await ask(at, 'database.write_rows', await write({ 收據: null }))).body).toContain('讀不到檔案庫')
+    // Emptying the cell takes away what it was shown, which is nothing.
+    expect((await ask(at, 'database.write_rows', await write({ 收據: null }))).status).toBe(200)
+    expect(await cellOf('收據')).toEqual([`祕密收據.txt (${receipt.id})`])
     // Saying what someone else changed is a way of reading too.
     const before = await clock()
     await act('database.write_rows', { nodeId: costs, rows: [{ rowId: cost, cells: { 名稱: '票' } }] })

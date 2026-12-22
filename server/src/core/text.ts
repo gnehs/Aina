@@ -490,7 +490,6 @@ export const text = {
       },
       tooManyLinks: (column: string) => `「${column}」一格最多放 200 筆`,
       noTarget: (column: string) => `「${column}」連到的資料表看不到：可能已刪除，或你沒有權限。這一欄現在不能寫`,
-      filesUnseen: (column: string) => `「${column}」是檔案欄，這裡讀不到檔案庫，不能寫`,
       noLinked: (column: string, table: string, got: string) =>
         `「${column}」連到「${table}」，那裡沒有「${got}」這一列。請寫那張表第一欄的文字，或用 query_table 查 rowId；還沒有的話先用 write_rows 新增`,
       manyLinked: (column: string, table: string, got: string, ids: readonly string[]) =>
@@ -746,6 +745,8 @@ export const text = {
       uploadUrl:
         '取得一次性的上傳網址，要在 15 分鐘內開始使用；開始傳之後，只要一直有資料就不會過期。用 PUT 把檔案內容原樣送上去（回傳的 curl 換掉檔案路徑就能執行），傳完就出現在檔案庫。網址只能放進這裡指定的資料夾和檔名，不能讀取任何東西。同名的檔案會多一個新版本，舊版還在。maxBytes 是大小上限；附上 sha256 時，內容不符會被退回。',
       startUpload: '網頁用：開始一個可以分段、可以續傳的上傳。',
+      listOwn: 'APP 用：列出 APP 自己資料夾裡的檔案。',
+      startOwnUpload: 'APP 用：開始一個上傳，檔案會放進 APP 自己的資料夾。',
       cancelUpload: '網頁用：取消一個還沒完成的上傳。',
       finishUpload: '網頁用：把傳完的檔案放進清單。',
       restoreVersion: '把檔案的某個舊版取回來，成為最新的版本。中間的版本都還在。',
@@ -756,6 +757,8 @@ export const text = {
       delete: '刪除一個或多個檔案。可以用 restore_files 復原。',
       restore: '復原被刪除的檔案。原本的名稱已經有人用時，會加上編號。',
     },
+    /** What the folder of an app is called when its title is not for agents to see. */
+    appFolder: 'APP 檔案',
     curlSource: '要上傳的檔案路徑',
     curlTaken: '目前的資料夾已經有同名的檔案，沒有下載',
     uploadNote: (replaces: boolean) =>
@@ -782,6 +785,11 @@ export const text = {
       hasNewerVersions: '這個檔案後來又上傳了新版本，不能整個移除。要拿掉它請直接刪除檔案',
       alreadyCurrent: '這個版本的內容和目前的一樣，不需要取回',
       folderIntoItself: '不能把資料夾搬進它自己裡面',
+      appFolderTaken: (folder: string) => `「${folder}」裡已經有其他檔案，APP 的資料夾不能和它合併。請換一個名稱或位置`,
+      appFolderInUse: 'APP 的資料夾裡還有檔案，不能取消它們的關係',
+      appFolderFull: (max: number) => `這個 APP 的資料夾已經有 ${max} 個檔案，放不下了。請先刪掉一些`,
+      tooManyAppUploads: (max: number) => `你在這個 APP 同時進行的上傳太多了（最多 ${max} 個），請等一些傳完再試`,
+      pieceTooLong: (max: number) => `一次最多送 ${sizeText(max)}，請分段上傳`,
       incomplete: '檔案還沒傳完',
       hashMismatch: (found: string) => `收到的內容和 sha256 不符（實際是 ${found}），請重新上傳`,
       changedSinceLink: (name: string) => `上傳網址產生之後，「${name}」已經被改過或換過。請重新取得上傳網址`,
@@ -902,6 +910,7 @@ ${example}`,
       previewReadOnly: '這是還沒上線的預覽，只能讀資料，不能寫入',
       held: '這個分頁現在由人接手或暫停了，APP 不能寫入',
       notDeclared: '這個 APP 沒有宣告要寫入這個節點。在 aina.json 的 write 加上它的編號，重新推送並上線',
+      notOwnFile: 'APP 只能改自己資料夾裡的檔案',
     },
     git: {
       loginRequired: '需要登入。帳號隨意填，密碼用你的 Aina token\n',
@@ -960,7 +969,7 @@ ${example}`,
       manifestJson: (message: string) => `aina.json 不是正確的 JSON：${message}`,
       manifestShape: (path: string, message: string) => `aina.json 的 ${path}：${message}`,
       nodeMissing: (id: string) => `這個專案沒有節點 ${id}，或你看不到它`,
-      writeDatabaseOnly: (id: string) => `目前只能寫入資料庫，${id} 不是資料庫。只要讀取就放在 read`,
+      notWritable: (id: string) => `只能寫入資料庫和試算表，${id} 兩種都不是。只要讀取就放在 read`,
     },
     /** npm packages an app is built with. `via` is the dependency that brought one nobody added by name. */
     packages: {

@@ -7,28 +7,46 @@ import { text } from './text'
 /** What one app may touch. Declared in its aina.json, so it is part of a build and changes only with one. */
 export type AppManifest = {
   readonly read: readonly NodeId[]
-  /** Databases it may add, change and delete rows of. Reading them is included. */
+  /** Databases and sheets it may change the rows and cells of. Reading them is included. */
   readonly write: readonly NodeId[]
-  /** Whether it may list and open the project's file library. */
+  /** Whether it may list and open all of the project's file library, and not only its own folder. */
   readonly files: boolean
 }
 
+/** The app itself. `title` names its folder in the file library; null when agents may not know it. */
+export type AppPage = { readonly id: NodeId; readonly title: string | null }
+
 /**
  * The limit a person's session carries while they use an app: that project, the nodes the app declared,
- * and never more than the role `use`. gate/ applies it on every open, on top of the person's own role.
+ * its own folder in the file library, and never more than the role `use`. gate/ applies it on every open,
+ * on top of the person's own role.
  */
 export type AppScope = {
   readonly project: ProjectId
+  readonly page: AppPage
   readonly nodes: ReadonlyMap<string, 'read' | 'write'>
   readonly files: boolean
   /** A build nobody has published yet only reads: there is no copy of the data for it to try things on. */
   readonly preview: boolean
 }
 
-export function scopeOf(project: ProjectId, manifest: AppManifest, preview: boolean): AppScope {
+export function scopeOf(project: ProjectId, page: AppPage, manifest: AppManifest, preview: boolean): AppScope {
   const nodes = new Map<string, 'read' | 'write'>(manifest.read.map((id) => [id, 'read']))
   for (const id of manifest.write) nodes.set(id, 'write')
-  return { project, nodes, files: manifest.files, preview }
+  return { project, page, nodes, files: manifest.files, preview }
+}
+
+/** The file library's tables by name, for gate/, which holds an app to its folder and may not import kinds/. */
+export const libraryTables = { files: '_aina_files', appFolders: '_aina_app_folders' } as const
+
+/** An app's own folder in the file library, as things stand now. */
+export type AppFolder = {
+  /** null until it first keeps a file, and while the app is in the trash. */
+  readonly path: string | null
+  /** Whether a folder is this one or in it. One that another app has of its own in there is not. */
+  holds(folder: string): boolean
+  /** Whether anything in the library is under this name at the top, for naming a new one. */
+  taken(name: string): boolean
 }
 
 /**
@@ -69,6 +87,8 @@ export const covers = (agreed: Agreed, item: Exposed): boolean =>
  */
 export type VisitorScope = {
   readonly project: ProjectId
+  /** Whose folder of files they may read. Not even that there is one, while it is null. */
+  readonly page: AppPage | null
   readonly nodes: ReadonlyMap<string, 'read'>
   readonly files: boolean
   readonly preview: true
@@ -77,7 +97,7 @@ export type VisitorScope = {
 export function visitorScope(project: ProjectId, manifest: AppManifest, agreed: Agreed): VisitorScope {
   const declared = new Set([...manifest.read, ...manifest.write])
   const nodes = new Map(agreed.nodes.filter((id) => declared.has(id)).map((id) => [id, 'read'] as const))
-  return { project, nodes, files: manifest.files && agreed.library, preview: true }
+  return { project, page: null, nodes, files: manifest.files && agreed.library, preview: true }
 }
 
 /** One of an app's addresses, under /app/<label>/ on Aina's own. */

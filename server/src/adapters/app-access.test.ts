@@ -475,7 +475,7 @@ test('what visitors may reach is named one by one: files an app keeps for itself
   ])
   const scope = visitorScope(project, { read: [doc, sheet], write: [trips], files: true }, agreed)
   // Whoever gives an app more to reach finds out here whether visitors get it. They do not by themselves.
-  expect(scope).toStrictEqual({ project, nodes: new Map([[doc, 'read']]), files: true, preview: true })
+  expect(scope).toStrictEqual({ project, page: null, nodes: new Map([[doc, 'read']]), files: true, preview: true })
 })
 
 describe('what visitors ask for is counted by the time it takes', () => {

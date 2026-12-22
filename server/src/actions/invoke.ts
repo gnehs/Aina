@@ -132,6 +132,9 @@ export function createInvoke(deps: {
       }
       const { projectId } = target.data
       if (!holdsIn(def, session, projectId, deps.aina)) return { ok: false, error: notFound }
+      if (session.app?.preview && mutates(def)) {
+        return { ok: false, error: { code: 'not_allowed', message: text.apps.rules.previewReadOnly } }
+      }
       switch (def.effect) {
         case 'read': {
           const h = deps.gate.open(session, projectId, { mode: 'read', role: def.role })
@@ -144,9 +147,6 @@ export function createInvoke(deps: {
           return { ok: true, value }
         }
         case 'write': {
-          if (session.app?.preview) {
-            return { ok: false, error: { code: 'not_allowed', message: text.apps.rules.previewReadOnly } }
-          }
           const need = { mode: 'write', role: def.role } as const
           const early = deps.gate.open(session, projectId, need)
           if (!early.ok) return early

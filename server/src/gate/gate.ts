@@ -12,7 +12,7 @@ import {
   type Visibility,
 } from '../core/access'
 import { assertSession, type Party, principalOf, type Session } from '../core/actor'
-import type { Agreed } from '../core/apps'
+import type { Agreed, VisitorScope } from '../core/apps'
 import { type ActionError, notFound, type Outcome } from '../core/errors'
 import type { NodeId, ProjectId } from '../core/ids'
 import type { NodeKind } from '../core/kinds'
@@ -155,7 +155,8 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
     )
       return null
     const store = () => stores.get(id)
-    const alone = { project: id, nodes: new Map([[nodeId, 'read'] as const]), files: false, preview: true }
+    const nodes = new Map([[nodeId, 'read'] as const])
+    const alone: VisitorScope = { project: id, page: null, nodes, files: false, preview: true }
     const handle = {
       project,
       nodeId,
