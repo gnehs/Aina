@@ -63,6 +63,38 @@
   font-weight: 600;
 }
 
+/* In the title bar, beside the details button. */
+.app-public {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--warning) 14%, var(--paper));
+  color: var(--warning);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.app-access {
+  display: grid;
+
+  & label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-block-size: 30px;
+  }
+}
+
+.app-link {
+  display: grid;
+  gap: 8px;
+  margin-block-start: 8px;
+}
+
 /* The details column is narrow: everything stacks. */
 .app-details {
   display: grid;
@@ -274,5 +306,9 @@
 
   .app-more > summary {
     padding-block: 10px;
+  }
+
+  .app-access label {
+    min-block-size: 44px;
   }
 }
