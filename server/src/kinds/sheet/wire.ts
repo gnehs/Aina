@@ -56,42 +56,106 @@ export type SheetPort = {
   order(): string[]
 }
 
+/**
+ * How large a sheet and one request may be (decision 15-9 has the measurements behind them). Past
+ * them the server refuses with an explanation; without them one request could name 10^15 rows.
+ */
+export const limits = {
+  rows: 100_000,
+  columns: 2_000,
+  tabs: 100,
+  /** Stored cells over all tabs of one sheet. */
+  cells: 200_000,
+  mergesPerTab: 5_000,
+  rulesPerTab: 500,
+  notesPerTab: 5_000,
+  /** Cells one request may read back; formatting a whole 5000 × 20 sheet at once fits. */
+  touchedCells: 120_000,
+  mutations: 500,
+  formulaLength: 8_192,
+  /** Cells one read_sheet may return. */
+  readCells: 50_000,
+} as const
+
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
-const int = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) ? v : -1)
-const keysOf = (v: unknown): number[] => (isObject(v) ? Object.keys(v).map(Number) : [])
 
-function rangeOf(v: unknown): Range | null {
-  if (!isObject(v)) return null
-  const r = {
-    startRow: int(v.startRow),
-    endRow: int(v.endRow),
-    startColumn: int(v.startColumn),
-    endColumn: int(v.endColumn),
-  }
-  return r.startRow >= 0 && r.endRow >= r.startRow && r.startColumn >= 0 && r.endColumn >= r.startColumn ? r : null
+/** Thrown while reading a scope out of params that name no real place, or too many of them. */
+const badScope = Symbol('bad scope')
+const bad = (): never => {
+  throw badScope
 }
-const rangesOf = (v: unknown): Range[] => (Array.isArray(v) ? v.flatMap((r) => rangeOf(r) ?? []) : [])
-const span = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
 
-/** Upper bound on positions one mutation may read back; a paste of a whole 5000 × 20 sheet fits. */
-export const maxScopeCells = 250_000
+const index = (v: unknown, max: number): number =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < max ? v : bad()
+const objectOf = (v: unknown): Record<string, unknown> => (isObject(v) ? v : bad())
+const listOf = (v: unknown): readonly unknown[] => (Array.isArray(v) ? v : bad())
+/** Keys of a sparse matrix level: plain decimal positions only, so `__proto__` or `01` names nothing. */
+const keysOf = (v: unknown, max: number): number[] =>
+  Object.keys(objectOf(v)).map((k) => (String(Number(k)) === k ? index(Number(k), max) : bad()))
 
-function cellsIn(tab: string, ranges: readonly Range[]): [string, number, number][] {
-  const out: [string, number, number][] = []
-  for (const r of ranges) {
-    if ((r.endRow - r.startRow + 1) * (r.endColumn - r.startColumn + 1) > maxScopeCells) continue
-    for (let row = r.startRow; row <= r.endRow; row++)
-      for (let col = r.startColumn; col <= r.endColumn; col++) out.push([tab, row, col])
+type Span = readonly [first: number, last: number]
+function spanOf(first: unknown, last: unknown, max: number): Span {
+  const s = [index(first, max), index(last, max)] as const
+  return s[1] >= s[0] ? s : bad()
+}
+const rowsOf = (range: unknown): Span => {
+  const r = objectOf(range)
+  return spanOf(r.startRow, r.endRow, limits.rows)
+}
+const colsOf = (range: unknown): Span => {
+  const r = objectOf(range)
+  return spanOf(r.startColumn, r.endColumn, limits.columns)
+}
+
+const isInverted = (range: unknown): boolean => {
+  const r = objectOf(range)
+  return Number(r.endRow) < Number(r.startRow) || Number(r.endColumn) < Number(r.startColumn)
+}
+
+/** Positions from many spans, refused as soon as they add up to more than one request may touch. */
+function positions(spans: readonly Span[]): number[] {
+  const out: number[] = []
+  for (const [a, b] of spans) {
+    if (out.length + b - a + 1 > limits.touchedCells) bad()
+    for (let i = a; i <= b; i++) out.push(i)
+  }
+  return [...new Set(out)]
+}
+
+type CellAt = readonly [tab: string, row: number, col: number]
+function cellsIn(ranges: readonly (readonly [tab: string, range: unknown])[]): CellAt[] {
+  const out: CellAt[] = []
+  for (const [tab, range] of ranges) {
+    const [r0, r1] = rowsOf(range)
+    const [c0, c1] = colsOf(range)
+    if (out.length + (r1 - r0 + 1) * (c1 - c0 + 1) > limits.touchedCells) bad()
+    for (let row = r0; row <= r1; row++) for (let col = c0; col <= c1; col++) out.push([tab, row, col])
+  }
+  return ranges.length > 1 ? distinct(out) : out
+}
+
+/** A move onto an overlapping range names some cells twice. */
+function distinct(cells: readonly CellAt[]): CellAt[] {
+  const seen = new Set<string>()
+  return cells.filter(([t, r, c]) => {
+    const k = `${t}\u0000${r}\u0000${c}`
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+}
+
+function matrixCells(tab: string, matrix: unknown): CellAt[] {
+  if (matrix === undefined || matrix === null) return []
+  const out: CellAt[] = []
+  for (const row of keysOf(matrix, limits.rows)) {
+    const cols = objectOf(matrix)[row]
+    if (cols === null || cols === undefined) continue
+    for (const col of keysOf(cols, limits.columns)) out.push([tab, row, col])
+    if (out.length > limits.touchedCells) bad()
   }
   return out
-}
-
-function matrixCells(tab: string, matrix: unknown): [string, number, number][] {
-  if (!isObject(matrix)) return []
-  return Object.entries(matrix).flatMap(([r, row]) =>
-    keysOf(row).map((c) => [tab, Number(r), c] as [string, number, number]),
-  )
 }
 
 const tabOf = (p: JsonObject) => str(p.subUnitId) || str(p.sheetId)
@@ -159,19 +223,17 @@ export function kindOf(id: string): MutationKind | null {
   return Object.hasOwn(mutationKinds, id) ? mutationKinds[id as KnownMutation] : null
 }
 
-/** What a mutation can touch, from its params alone. The server calls this too, to check a readback. */
-export function scopeOf(id: string, p: JsonObject): Scope {
-  const scope = paramScope(id, p)
-  if (!scope.cells) return scope
-  // A move onto an overlapping range names some cells twice.
-  const seen = new Set<string>()
-  const cells = scope.cells.filter(([t, r, c]) => {
-    const k = `${t}\u0000${r}\u0000${c}`
-    if (seen.has(k)) return false
-    seen.add(k)
-    return true
-  })
-  return { ...scope, cells }
+/**
+ * What a mutation can touch, from its params alone; null when they name no real place or more than one
+ * request may touch. The server calls this too, to check a readback.
+ */
+export function scopeOf(id: string, p: JsonObject): Scope | null {
+  try {
+    return paramScope(id, p)
+  } catch (e) {
+    if (e === badScope) return null
+    throw e
+  }
 }
 
 function paramScope(id: string, p: JsonObject): Scope {
@@ -180,45 +242,33 @@ function paramScope(id: string, p: JsonObject): Scope {
     case 'sheet.mutation.set-range-values':
       return { tab, cells: matrixCells(tab, p.cellValue) }
     case 'sheet.mutation.move-range': {
-      const from = isObject(p.from) ? str(p.from.subUnitId) : ''
-      const to = isObject(p.to) ? str(p.to.subUnitId) : ''
+      const from = str(objectOf(p.from).subUnitId)
+      const to = str(objectOf(p.to).subUnitId)
+      // Deleting cells with nothing beyond them moves a range that ends before it starts: nothing moves.
+      if (isInverted(p.fromRange) && isInverted(p.toRange)) return { tab: from, cells: [] }
       return {
-        tab: from || to,
-        cells: [...cellsIn(from, rangesOf([p.fromRange])), ...cellsIn(to, rangesOf([p.toRange]))],
+        tab: from,
+        cells: cellsIn([
+          [from, p.fromRange],
+          [to, p.toRange],
+        ]),
       }
     }
     case 'sheet.mutation.reorder-range':
-      return { tab, cells: cellsIn(tab, rangesOf([p.range])) }
+      return { tab, cells: cellsIn([[tab, p.range]]) }
     case 'sheet.mutation.set.numfmt':
       return {
         tab,
         cells: cellsIn(
-          tab,
-          isObject(p.values) ? Object.values(p.values).flatMap((v) => (isObject(v) ? rangesOf(v.ranges) : [])) : [],
+          Object.values(objectOf(p.values)).flatMap((v) => listOf(objectOf(v).ranges).map((r) => [tab, r] as const)),
         ),
       }
     case 'sheet.mutation.remove.numfmt':
-      return { tab, cells: cellsIn(tab, rangesOf(p.ranges)) }
-    case 'sheet.mutation.insert-row': {
-      const r = rangeOf(p.range)
-      return {
-        tab,
-        rows: r ? span(r.startRow, r.endRow) : [],
-        cells: matrixCells(tab, p.cellValue),
-        merges: true,
-        settings: true,
-      }
-    }
-    case 'sheet.mutation.insert-col': {
-      const r = rangeOf(p.range)
-      return {
-        tab,
-        cols: r ? span(r.startColumn, r.endColumn) : [],
-        cells: matrixCells(tab, p.cellValue),
-        merges: true,
-        settings: true,
-      }
-    }
+      return { tab, cells: cellsIn(listOf(p.ranges).map((r) => [tab, r] as const)) }
+    case 'sheet.mutation.insert-row':
+      return { tab, rows: positions([rowsOf(p.range)]), cells: matrixCells(tab, p.cellValue), settings: true }
+    case 'sheet.mutation.insert-col':
+      return { tab, cols: positions([colsOf(p.range)]), cells: matrixCells(tab, p.cellValue), settings: true }
     case 'sheet.mutation.remove-rows':
     case 'sheet.mutation.remove-col':
     case 'sheet.mutation.move-rows':
@@ -233,26 +283,19 @@ function paramScope(id: string, p: JsonObject): Scope {
     case 'sheet.mutation.set-worksheet-row-is-auto-height':
     case 'sheet.mutation.set-row-hidden':
     case 'sheet.mutation.set-row-visible':
-      return { tab, rows: rangesOf(p.ranges).flatMap((r) => span(r.startRow, r.endRow)) }
+      return { tab, rows: positions(listOf(p.ranges).map(rowsOf)) }
     case 'sheet.mutation.set-worksheet-row-auto-height':
-      return {
-        tab,
-        rows: Array.isArray(p.rowsAutoHeightInfo)
-          ? p.rowsAutoHeightInfo.flatMap((i) => (isObject(i) && int(i.row) >= 0 ? [int(i.row)] : []))
-          : [],
-      }
+      return { tab, rows: positions(listOf(p.rowsAutoHeightInfo).map((i) => spanAt(objectOf(i).row, limits.rows))) }
     case 'sheet.mutation.set-row-data':
-      return { tab, rows: keysOf(p.rowData) }
+      return { tab, rows: keysOf(p.rowData, limits.rows) }
     case 'sheet.mutation.set-worksheet-col-width':
     case 'sheet.mutation.set-col-hidden':
     case 'sheet.mutation.set-col-visible':
-      return { tab, cols: rangesOf(p.ranges).flatMap((r) => span(r.startColumn, r.endColumn)) }
+      return { tab, cols: positions(listOf(p.ranges).map(colsOf)) }
     case 'sheet.mutation.set-col-data':
-      return { tab, cols: keysOf(p.columnData) }
-    case 'sheet.mutation.insert-sheet': {
-      const id = isObject(p.sheet) ? str(p.sheet.id) : ''
-      return { tab: id, whole: true, merges: true, settings: true, order: true }
-    }
+      return { tab, cols: keysOf(p.columnData, limits.columns) }
+    case 'sheet.mutation.insert-sheet':
+      return { tab: str(objectOf(p.sheet).id), whole: true, merges: true, settings: true, order: true }
     case 'sheet.mutation.remove-sheet':
     case 'sheet.mutation.set-worksheet-order':
       return { tab, order: true }
@@ -260,6 +303,9 @@ function paramScope(id: string, p: JsonObject): Scope {
       return kindOf(id) === 'settings' ? { tab, settings: true } : { tab }
   }
 }
+const spanAt = (v: unknown, max: number): Span => spanOf(v, v, max)
+
+const count = (n: number) => Array.from({ length: n }, (_, i) => i)
 
 /** Drops null, undefined and empty-object fields, so equal cells serialize to equal strings. */
 export function compact(value: unknown): Json | undefined {
@@ -294,6 +340,8 @@ export function capture(id: string, params: unknown, onlyLocal: boolean, port: S
   const p = JSON.parse(JSON.stringify(params ?? {})) as Json
   if (!isObject(p)) return { id, params: {} }
   const scope = scopeOf(id, p)
+  // Sent without a readback, which the server refuses with an explanation.
+  if (!scope) return { id, params: p }
   const tab = scope.tab
   const tabs = new Map<string, boolean>()
   const exists = (t: string) => {
@@ -310,8 +358,8 @@ export function capture(id: string, params: unknown, onlyLocal: boolean, port: S
   if (scope.cells?.length)
     out.cells = scope.cells.map(([t, r, c]) => [t, r, c, exists(t) ? port.cell(t, r, c) : null] as const)
   if (scope.whole && known) out.cells = port.cells(tab).map(([r, c, cell]) => [tab, r, c, cell] as const)
-  const rows = scope.whole && known ? span(0, port.rowCount(tab) - 1) : (scope.rows ?? [])
-  const cols = scope.whole && known ? span(0, port.colCount(tab) - 1) : (scope.cols ?? [])
+  const rows = scope.whole && known ? count(port.rowCount(tab)) : (scope.rows ?? [])
+  const cols = scope.whole && known ? count(port.colCount(tab)) : (scope.cols ?? [])
   if (known && rows.length)
     out.rows = rows.flatMap((r) => {
       const d = port.rowData(tab, r)

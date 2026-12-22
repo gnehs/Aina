@@ -32,6 +32,8 @@ export interface ReadView {
   get<R extends Row>(table: TableDef<R>, key: KeyOf<R>): Stamped<R> | null
   /** Rows matching every column = value pair in `where`, in key order. */
   list<R extends Row>(table: TableDef<R>, where?: Partial<R>): Stamped<R>[]
+  /** How many rows of `table` a visible node has. The table must keep its node in `node_id`. */
+  countOf<R extends Row & { node_id: string }>(table: TableDef<R>, node: NodeId): number
 }
 
 type Tree = { visible: Map<string, NodeRow>; order: NodeRow[]; all: Map<string, NodeRow> }
@@ -139,6 +141,10 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
       const w = whereOf(table, filter)
       const rows = db.all<Stamped<R>>(`SELECT * FROM ${table.name}${w.sql} ORDER BY ${table.key.join(', ')}`, w.params)
       return rows.filter((r) => rowVisible(table, r))
+    },
+    countOf(table, node) {
+      view.node(node)
+      return db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table.name} WHERE node_id = ?`, [node])?.n ?? 0
     },
   }
   return {
