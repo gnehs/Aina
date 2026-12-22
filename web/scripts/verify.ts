@@ -685,7 +685,10 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await page.waitForTimeout(250)
     await shot(page, run, '14-rewind-confirm')
     await confirm.getByRole('button', { name: '倒回', exact: true }).click()
-    await page.getByText(/^已倒回/).first().waitFor()
+    await page
+      .getByText(/^已倒回/)
+      .first()
+      .waitFor()
     await panel.getByText('倒回前自動建立').first().waitFor()
     await page.keyboard.press('Escape')
     await openSidebar(page, run)
