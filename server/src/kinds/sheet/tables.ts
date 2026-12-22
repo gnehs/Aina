@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { ReadView } from '../../actions/define'
 import type { NodeId } from '../../core/ids'
 import { type AnyTable, defineTable, eraseTable, type RowOf, type RuleReader } from '../../core/table'
 import { text } from '../../core/text'
@@ -20,7 +21,7 @@ export const tabsTable = defineTable({
   rules: [tabLeavesNothing],
 })
 
-const layoutColumns = { ...base, axis: z.enum(['row', 'col']), ids: z.string(), next: id }
+const layoutColumns = { ...base, axis: z.enum(['row', 'col']), ids: z.string() }
 type LayoutRow = RowOf<typeof layoutColumns>
 
 /**
@@ -92,6 +93,18 @@ export const calcStateTable = defineTable({
   derived: true,
 })
 
+/**
+ * The first id an axis has never used. Outside the layout row because undo puts back whole rows: an id
+ * handed out twice would give a new row the height or hidden state left on the old one.
+ */
+export const idsTable = defineTable({
+  name: '_aina_sheet_ids',
+  key: ['node_id', 'tab_id', 'axis'],
+  columns: { ...base, axis: z.enum(['row', 'col']), next: id },
+  node: nodeOf,
+  derived: true,
+})
+
 export const sheetTables: readonly AnyTable[] = [
   eraseTable(tabsTable),
   eraseTable(layoutTable),
@@ -101,7 +114,15 @@ export const sheetTables: readonly AnyTable[] = [
   eraseTable(notesTable),
   eraseTable(validationsTable),
 ]
-export const derivedSheetTables: readonly AnyTable[] = [eraseTable(calcTable), eraseTable(calcStateTable)]
+export const derivedSheetTables: readonly AnyTable[] = [
+  eraseTable(calcTable),
+  eraseTable(calcStateTable),
+  eraseTable(idsTable),
+]
+
+/** The first id never used on an axis. */
+export const nextId = (read: Pick<ReadView, 'get'>, at: { node_id: string; tab_id: string; axis: Axis }): number =>
+  read.get(idsTable, at)?.next ?? 1
 
 export const idsOf = (row: { ids: string }): number[] => decode(JSON.parse(row.ids) as Runs)
 

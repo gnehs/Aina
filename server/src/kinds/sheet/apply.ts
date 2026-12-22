@@ -5,7 +5,8 @@ import type { NodeId } from '../../core/ids'
 import { between, spread } from '../../core/positions'
 import { text } from '../../core/text'
 import { splitCell, stableJson } from './cell'
-import { type Axis, encode, freshIds, moveBlock } from './layout'
+import { type Axis, freshIds, moveBlock } from './layout'
+import { putLayout } from './snapshot'
 import {
   calcTable,
   cellsTable,
@@ -13,6 +14,7 @@ import {
   idsOf,
   layoutTable,
   mergesTable,
+  nextId,
   notesTable,
   tabsTable,
   validationsTable,
@@ -60,7 +62,7 @@ const parse = <T>(schema: z.ZodType<T>, value: unknown, id: string): T => {
 }
 
 type IdRange = [startRow: number, endRow: number, startCol: number, endCol: number]
-type AxisState = { ids: number[]; next: number; index: Map<number, number> | null }
+type AxisState = { ids: number[]; index: Map<number, number> | null }
 
 /**
  * Turns captured Univer mutations into puts and dels on the sheet tables, inside the write's
@@ -85,19 +87,20 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId) {
       const row = tx.get(layoutTable, { ...where(tab), axis: ax })
       if (!row) return fail.invalid([{ path: 'mutations', message: text.sheet.badTabId }])
       tx.depend(layoutTable, { ...where(tab), axis: ax })
-      s = { ids: idsOf(row), next: row.next, index: null }
+      s = { ids: idsOf(row), index: null }
       axes.set(key, s)
     }
     return s
   }
 
-  function setAxis(tab: string, ax: Axis, ids: number[], next: number) {
+  function setAxis(tab: string, ax: Axis, ids: number[]) {
     const s = axis(tab, ax)
     s.ids = ids
-    s.next = next
     s.index = null
-    tx.put(layoutTable, { ...where(tab), axis: ax, ids: JSON.stringify(encode(ids)), next })
+    putLayout(tx, { ...where(tab), axis: ax }, ids)
   }
+
+  const fresh = (tab: string, ax: Axis, n: number) => freshIds(nextId(tx, { ...where(tab), axis: ax }), n)
 
   function idAt(tab: string, ax: Axis, p: number): number {
     const id = axis(tab, ax).ids[p]
@@ -187,7 +190,7 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId) {
     const s = axis(tab, ax)
     if (n < 1 || n > maxStructure || at > s.ids.length)
       fail.invalid([{ path: 'mutations', message: text.sheet.structureCount }])
-    setAxis(tab, ax, [...s.ids.slice(0, at), ...freshIds(s.next, n), ...s.ids.slice(at)], s.next + n)
+    setAxis(tab, ax, [...s.ids.slice(0, at), ...fresh(tab, ax, n), ...s.ids.slice(at)])
   }
 
   function removeAt(tab: string, ax: Axis, from: number, n: number) {
@@ -196,14 +199,13 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId) {
       fail.invalid([{ path: 'mutations', message: text.sheet.structureCount }])
     }
     const gone = s.ids.slice(from, from + n)
-    setAxis(tab, ax, [...s.ids.slice(0, from), ...s.ids.slice(from + n)], s.next)
+    setAxis(tab, ax, [...s.ids.slice(0, from), ...s.ids.slice(from + n)])
     dropIds(tab, ax, gone)
   }
 
   function resize(tab: string, ax: Axis, count: number) {
     const s = axis(tab, ax)
-    if (count > s.ids.length)
-      setAxis(tab, ax, [...s.ids, ...freshIds(s.next, count - s.ids.length)], s.next + count - s.ids.length)
+    if (count > s.ids.length) setAxis(tab, ax, [...s.ids, ...fresh(tab, ax, count - s.ids.length)])
     else if (count < s.ids.length) removeAt(tab, ax, count, s.ids.length - count)
   }
 
@@ -355,7 +357,7 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId) {
         const st = axis(tab, ax)
         if (from + count > st.ids.length || to > st.ids.length)
           fail.invalid([{ path: 'mutations', message: text.sheet.structureCount }])
-        setAxis(tab, ax, moveBlock(st.ids, from, count, to), st.next)
+        setAxis(tab, ax, moveBlock(st.ids, from, count, to))
         structure.push(text.sheet.describe.move(tabName(tab)))
         return
       }
@@ -385,7 +387,7 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId) {
         ['row', rows],
         ['col', cols],
       ] as const) {
-        tx.put(layoutTable, { ...where(sheet.id), axis: ax, ids: JSON.stringify(encode(freshIds(1, n))), next: n + 1 })
+        putLayout(tx, { ...where(sheet.id), axis: ax }, fresh(sheet.id, ax, n))
       }
       structure.push(text.sheet.describe.addTab(sheet.name))
       return

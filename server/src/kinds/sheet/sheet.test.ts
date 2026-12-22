@@ -343,6 +343,18 @@ describe('history and undo on a sheet', () => {
     s.w.close()
   })
 
+  test('a row height left by an undone insert never shows up on a row inserted later', async () => {
+    const s = await seeded()
+    const insert = okOf((await s.step((b) => b.getActiveSheet().insertRowBefore(1))).outcome)
+    okOf((await s.step((b) => b.getActiveSheet().hideRows(1, 1))).outcome)
+    okOf(await undo(s, insert.change?.changeId ?? ''))
+    okOf((await s.step((b) => b.getActiveSheet().insertRowBefore(500))).outcome)
+    const sheet = (await s.load()).workbook.sheets.sheet1 as { rowData: Record<string, unknown> }
+    expect(sheet.rowData[500]).toBeUndefined()
+    expect(sheet.rowData).toEqual({})
+    s.w.close()
+  })
+
   test('rewinding restores the sheet, and a basis read before the rewind cannot write', async () => {
     const s = await seeded()
     const point = await s.w.ok<{ id: string }>(s.ann.session, 'timemachine.create_restore_point', {

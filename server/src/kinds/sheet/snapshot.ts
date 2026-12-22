@@ -3,15 +3,17 @@ import { fail } from '../../core/errors'
 import type { NodeId } from '../../core/ids'
 import { text } from '../../core/text'
 import { stableJson } from './cell'
-import { encode, freshIds } from './layout'
+import { type Axis, encode, freshIds } from './layout'
 import {
   calcStateTable,
   calcTable,
   cellsTable,
   dimsTable,
   idsOf,
+  idsTable,
   layoutTable,
   mergesTable,
+  nextId,
   notesTable,
   tabsTable,
   validationsTable,
@@ -23,20 +25,21 @@ export const defaultSize = { rows: 1000, cols: 20 }
 
 /** What a fresh sheet node holds: one empty tab. Registered as the sheet kind's node initializer. */
 export function initSheet(tx: WriteTx, nodeId: NodeId): void {
-  const tab = 'sheet1'
-  tx.put(tabsTable, { node_id: nodeId, tab_id: tab, name: text.sheet.firstTab, pos: 'm', settings: '{}' })
-  for (const [axis, n] of [
-    ['row', defaultSize.rows],
-    ['col', defaultSize.cols],
-  ] as const) {
-    tx.put(layoutTable, {
-      node_id: nodeId,
-      tab_id: tab,
-      axis,
-      ids: JSON.stringify(encode(freshIds(1, n))),
-      next: n + 1,
-    })
-  }
+  const at = { node_id: nodeId, tab_id: 'sheet1' }
+  tx.put(tabsTable, { ...at, name: text.sheet.firstTab, pos: 'm', settings: '{}' })
+  putLayout(tx, { ...at, axis: 'row' }, freshIds(1, defaultSize.rows))
+  putLayout(tx, { ...at, axis: 'col' }, freshIds(1, defaultSize.cols))
+}
+
+/** Writes an axis and moves its first unused id past every id in it. */
+export function putLayout(
+  tx: WriteTx,
+  at: { node_id: string; tab_id: string; axis: Axis },
+  ids: readonly number[],
+): void {
+  tx.put(layoutTable, { ...at, ids: JSON.stringify(encode(ids)) })
+  const past = ids.reduce((max, i) => Math.max(max, i), 0) + 1
+  if (past > nextId(tx, at)) tx.put(idsTable, { ...at, next: past })
 }
 
 /** One tab as read: its ids in display order and its content by position. */
