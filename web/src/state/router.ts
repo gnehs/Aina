@@ -4,6 +4,24 @@ import type { NodeId, ProjectId } from '../domain'
 export type Route =
   { name: 'home' } | { name: 'project'; projectId: ProjectId } | { name: 'node'; projectId: ProjectId; nodeId: NodeId }
 
+/**
+ * The sections of the settings dialog. Each has an address, so links, reloads and the trip to an identity
+ * service land on the right one. The dialog lies over the workspace: while it is open the address is the
+ * section's, and `route` stays what was on screen.
+ */
+export const settingsPaths = {
+  profile: '/settings',
+  login: '/settings/login',
+  devices: '/settings/devices',
+  agents: '/agents',
+  people: '/admin',
+  site: '/admin/login',
+} as const
+export type SettingsSection = keyof typeof settingsPaths
+
+const sectionOfPath = (path: string): SettingsSection | null =>
+  (Object.keys(settingsPaths) as SettingsSection[]).find((s) => settingsPaths[s] === path) ?? null
+
 export function parseRoute(path: string): Route {
   const parts = path.split('/').filter(Boolean).map(decodeURIComponent)
   if (parts[0] === 'p' && parts[1]) {
@@ -26,14 +44,25 @@ export function hrefOf(route: Route): string {
 }
 
 const listeners = new Set<() => void>()
+let section = sectionOfPath(location.pathname)
 let current = parseRoute(location.pathname)
-const refresh = () => {
-  current = parseRoute(location.pathname)
+const notify = () => {
   for (const l of listeners) l()
+}
+const refresh = () => {
+  section = sectionOfPath(location.pathname)
+  if (section === null) current = parseRoute(location.pathname)
+  notify()
 }
 window.addEventListener('popstate', refresh)
 
 export function navigate(route: Route, { replace = false } = {}) {
+  // A correction of what is under the dialog, such as the first project for "home", does not close it.
+  if (replace && section !== null) {
+    current = route
+    notify()
+    return
+  }
   const href = hrefOf(route)
   if (href === location.pathname) return
   if (replace) history.replaceState(null, '', href)
@@ -41,14 +70,38 @@ export function navigate(route: Route, { replace = false } = {}) {
   refresh()
 }
 
+/** Marks the history entry the dialog added, so closing it goes back to the one before. */
+const OPENED_HERE = 'settings'
+
+export function openSettings(to: SettingsSection) {
+  if (section === to) return
+  // Moving between sections is not a step to go back through.
+  if (section !== null) history.replaceState(history.state, '', settingsPaths[to])
+  else history.pushState(OPENED_HERE, '', settingsPaths[to])
+  refresh()
+}
+
+export function closeSettings() {
+  if (section === null) return
+  if (history.state === OPENED_HERE) history.back()
+  else {
+    history.replaceState(null, '', hrefOf(current))
+    refresh()
+  }
+}
+
 export const getRoute = () => current
 
+const subscribe = (l: () => void) => {
+  listeners.add(l)
+  return () => listeners.delete(l)
+}
+
 export function useRoute(): Route {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l)
-      return () => listeners.delete(l)
-    },
-    () => current,
-  )
+  return useSyncExternalStore(subscribe, () => current)
+}
+
+/** The open section of the settings dialog, or null while it is closed. */
+export function useSettingsSection(): SettingsSection | null {
+  return useSyncExternalStore(subscribe, () => section)
 }

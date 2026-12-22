@@ -1,5 +1,4 @@
 import { lazy, Suspense, useEffect } from 'react'
-import { useAccountPage } from '../state/pages'
 import { announceSsoFailure } from '../state/sso'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
@@ -8,13 +7,9 @@ import { Toasts } from './Toasts'
 /** Each screen is its own chunk: someone signed out never downloads the workspace, and the reverse. */
 const Shell = lazy(() => import('./Shell'))
 const LoginPage = lazy(() => import('./LoginPage'))
-const SettingsPage = lazy(() => import('./account/SettingsPage'))
-const AdminPage = lazy(() => import('./account/AdminPage'))
-const AgentsPage = lazy(() => import('./agents/AgentsPage'))
 
 export function App() {
   const status = useWorkspace((s) => s.status)
-  const page = useAccountPage()
 
   useEffect(() => {
     void workspace.boot()
@@ -27,15 +22,7 @@ export function App() {
     <>
       <Suspense fallback={<Boot />}>
         {status === 'ready' ? (
-          page === 'settings' ? (
-            <SettingsPage />
-          ) : page === 'admin' ? (
-            <AdminPage />
-          ) : page === 'agents' ? (
-            <AgentsPage />
-          ) : (
-            <Shell />
-          )
+          <Shell />
         ) : status === 'signed-out' ? (
           <LoginPage />
         ) : status === 'offline' ? (

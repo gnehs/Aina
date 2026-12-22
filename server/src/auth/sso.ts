@@ -170,7 +170,7 @@ export function createSso(
       case 'login':
         return purpose.returnTo
       case 'link':
-        return '/settings'
+        return '/settings/login'
       case 'invite':
         return `/auth/invite/${purpose.token}`
       case 'reset':

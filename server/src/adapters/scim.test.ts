@@ -54,7 +54,7 @@ const linkTo = async (user: TestUser, person: Person) => {
   const { url } = (await (await b.postJson('/auth/sso/start', { purpose: 'link' })).json()) as { url: string }
   const to = await fetch(url, { redirect: 'manual' })
   const back = await b.open((to.headers.get('location') ?? '').slice(site.length))
-  expect(back.headers.get('location')).toBe('/settings')
+  expect(back.headers.get('location')).toBe('/settings/login')
 }
 /** An agent of theirs, over the real HTTP API, with its own token. */
 const agentOf = (person: Person) => {

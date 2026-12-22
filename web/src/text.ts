@@ -75,9 +75,7 @@ export const text = {
 
   account: {
     menu: '帳號選單',
-    devices: '登入裝置',
     signOut: '登出',
-    devicesTitle: '登入裝置',
     devicesDescription: '這些瀏覽器正登入你的帳號。不認得的裝置，可以一次全部登出。',
     current: '這個瀏覽器',
     lastUsed: (when: string) => `最近使用：${when}`,
@@ -85,8 +83,6 @@ export const text = {
     unknownIp: '未知位置',
     logoutOthers: '登出其他所有裝置',
     loggedOutOthers: (n: number) => (n ? `已登出其他 ${n} 個裝置` : '沒有其他登入中的裝置'),
-    close: '關閉',
-    loading: '讀取中…',
   },
 
   nodeMenu: {
@@ -428,7 +424,7 @@ export const text = {
     passkeyFailed: 'passkey 登入失敗，請再試一次',
     linkTitle: '忘記密碼或沒有登入方式？',
     linkBody:
-      '請管理員到「管理」產生重設連結給你。也可以請他在執行 Aina 的電腦上，於專案資料夾執行這個指令，產生一次性登入連結（把 ann 換成你的帳號名稱）：',
+      '請管理員到「設定」的「帳號和邀請」產生重設連結給你。也可以請他在執行 Aina 的電腦上，於專案資料夾執行這個指令，產生一次性登入連結（把 ann 換成你的帳號名稱）：',
     linkOpen: '打開印出來的連結，按「登入」就會登入。連結 15 分鐘內有效，只能用一次。',
   },
 
@@ -447,9 +443,18 @@ export const text = {
   },
 
   settings: {
-    menu: '帳號設定',
-    title: '帳號設定',
-    back: '回到工作區',
+    title: '設定',
+    close: '關閉設定',
+    sections: '設定的分類',
+    groups: { account: '帳號', admin: '管理' },
+    section: {
+      profile: '個人資料',
+      login: '登入方式',
+      devices: '登入裝置',
+      agents: 'Agent',
+      people: '帳號和邀請',
+      site: '登入設定',
+    },
     loading: '讀取中…',
     profileTitle: '個人資料',
     displayName: '顯示名稱',
@@ -544,9 +549,6 @@ export const text = {
   },
 
   admin: {
-    menu: '管理',
-    title: '管理',
-    back: '回到工作區',
     loading: '讀取中…',
     inviteTitle: '邀請',
     inviteLead: '產生一次性的邀請連結傳給對方。連結 7 天內有效，只能用一次。',
@@ -607,21 +609,21 @@ export const text = {
       group ? `群組「${group}」的成員，離開群組後不能再用 SSO 登入` : '不會，要有邀請或在 SCIM 名冊裡',
     ssoAdminGroup: '管理員群組',
     ssoAdminGroupOf: (group: string | null) =>
-      group ? `「${group}」，每次登入更新` : '沒有設定，在上面的帳號清單決定',
+      group ? `「${group}」，每次登入更新` : '沒有設定，在「帳號和邀請」決定',
     ssoOnly: '只允許 SSO 登入',
     ssoOnlyHint:
-      '開啟後密碼和 passkey 都不能登入，已經登入的裝置不會被登出。每個人可以在自己的帳號設定登出其他裝置；停用再啟用一個帳號，會登出它的所有裝置。伺服器指令產生的一次性連結永遠可以用。',
+      '開啟後密碼和 passkey 都不能登入，已經登入的裝置不會被登出。每個人可以在「設定」的「登入裝置」登出其他裝置；停用再啟用一個帳號，會登出它的所有裝置。伺服器指令產生的一次性連結永遠可以用。',
     ssoConfirm: (name: string) => `開啟前要確認你自己進得來：先用 ${name} 登入一次，再於 15 分鐘內開啟。`,
-    ssoLinkFirst: (name: string) => `開啟前要確認你自己進得來：先到帳號設定連結 ${name}，再用它登入一次。`,
-    ssoOpenSettings: '到帳號設定連結',
+    ssoLinkFirst: (name: string) => `開啟前要確認你自己進得來：先到「登入方式」連結 ${name}，再用它登入一次。`,
+    ssoOpenSettings: '到「登入方式」連結',
     ssoConfirmLogin: (name: string) => `用 ${name} 登入`,
     ssoUnlinked: (names: readonly string[]) =>
       `還沒連結 SSO 的帳號：${names.join('、')}。開啟後他們要靠你給的重設連結或伺服器的一次性連結才進得來。`,
     ssoOnlyDone: (on: boolean) => (on ? '現在只允許 SSO 登入' : '密碼和 passkey 可以登入了'),
     scimTitle: 'SCIM：移除的人自動停用',
     scimMissing: (name: string) =>
-      `還沒有設定 SCIM。在 ${name} 停用或移除的人，還要到上面的帳號清單手動停用，不然他的登入和 Agent 會繼續有效。`,
-    scimWaiting: (name: string) => `${name} 還沒有連進來過。在它同步之前，那邊移除的人還要到上面的帳號清單手動停用。`,
+      `還沒有設定 SCIM。在 ${name} 停用或移除的人，還要到「帳號和邀請」手動停用，不然他的登入和 Agent 會繼續有效。`,
+    scimWaiting: (name: string) => `${name} 還沒有連進來過。在它同步之前，那邊移除的人還要到「帳號和邀請」手動停用。`,
     scimActive: (when: string, people: number, waiting: number) =>
       `最近一次同步：${when}。名冊有 ${people} 人${waiting ? `，其中 ${waiting} 人還沒登入過` : ''}。`,
     scimRefused: (names: readonly string[]) =>
@@ -687,13 +689,13 @@ export const text = {
     leaveBody: '你和你的 Agent 會失去這個專案的權限。要回來需要擁有者再加你一次。',
     left: (name: string) => `已離開「${name}」`,
     addTitle: '加入成員',
-    addLead: '輸入對方的帳號名稱。還沒有帳號的人，請管理員先從「管理」邀請。',
+    addLead: '輸入對方的帳號名稱。還沒有帳號的人，請管理員先從「設定」的「帳號和邀請」邀請。',
     username: '帳號名稱',
     role: '角色',
     add: '加入',
     added: (name: string, role: string) => `已加入${name}，角色是「${role}」`,
     agentsTitle: '進得來的 Agent',
-    agentsEmpty: '還沒有 Agent 能進這個專案。每個人在「Agent」頁把自己的 Agent 加進來。',
+    agentsEmpty: '還沒有 Agent 能進這個專案。每個人在「設定」的「Agent」把自己的 Agent 加進來。',
     agentOf: (agent: string, owner: string) => `${agent}（${owner}的）`,
     agentRole: (role: string, effective: string) =>
       role === effective ? `可以${role}` : `設定是「${role}」，受主人權限限制，目前只能${effective}`,
@@ -701,11 +703,11 @@ export const text = {
     agentRemoved: (name: string) => `已把 ${name} 移出專案`,
     memberAgentsLabel: '成員可以帶自己的 Agent 進來',
     memberAgentsHint:
-      '關著時只有你的 Agent 進得來。打開後，成員可以從「Agent」頁把自己的 Agent 加進來，權限不超過那位成員。再關掉，成員的 Agent 下一個動作就進不來。',
+      '關著時只有你的 Agent 進得來。打開後，成員可以從「設定」的「Agent」把自己的 Agent 加進來，權限不超過那位成員。再關掉，成員的 Agent 下一個動作就進不來。',
     memberAgentsOn: '成員現在可以帶自己的 Agent 進來',
     memberAgentsOff: '成員的 Agent 現在進不來了',
     memberAgentsAllowed:
-      '擁有者開放成員帶自己的 Agent 進來：在「Agent」頁把你的 Agent 加進這個專案，權限不超過你自己。',
+      '擁有者開放成員帶自己的 Agent 進來：在「設定」的「Agent」把你的 Agent 加進這個專案，權限不超過你自己。',
     memberAgentsClosed: (owner: string) =>
       `擁有者${owner}還沒開放成員帶自己的 Agent 進來，所以你的 Agent 進不了這個專案。需要的話，請${owner}在這裡打開「成員可以帶自己的 Agent 進來」。`,
     byMember: '成員帶進來的',
@@ -715,7 +717,7 @@ export const text = {
     unblock: '解除',
     unblockOf: (name: string) => `解除 ${name}，讓它的主人可以再加回來`,
     agentUnblocked: (name: string) => `${name} 的主人現在可以再把它加回來`,
-    notesNotice: '筆記區只有你看得到，不能分享。要讓 Agent 讀寫，到「Agent」頁授權給它。',
+    notesNotice: '筆記區只有你看得到，不能分享。要讓 Agent 讀寫，到「設定」的「Agent」授權給它。',
     addedNotice: (by: string, project: string) => `${by}把你加進了「${project}」`,
     addedNoticeBody: (role: string) => `你的角色是「${role}」。不想參加的話，在專案的「成員與分享」可以離開。`,
     addedNoticeAck: '知道了',
@@ -742,10 +744,6 @@ export const text = {
   },
 
   agents: {
-    menu: 'Agent',
-    title: 'Agent',
-    open: '管理 Agent',
-    settingsLead: '建立 Agent、授權專案、發 token，讓 Claude 之類的工具用 MCP 連進來。',
     loading: '讀取中…',
     createTitle: '建立 Agent',
     createLead: '每個 Agent 都掛在你名下，權限不會超過你自己的權限。',

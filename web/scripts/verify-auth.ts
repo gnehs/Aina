@@ -15,6 +15,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Browser, chromium, type Page } from 'playwright'
+import { closeSettings, openSettings, settingsDialog } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -243,9 +244,8 @@ try {
     await signedIn(admin.page)
   })
 
-  await step('管理員在「管理」產生給 bob 的邀請連結', async () => {
-    await accountMenu(admin.page, '管理')
-    await admin.page.getByRole('heading', { name: '管理', level: 1 }).waitFor()
+  await step('管理員在「設定」產生給 bob 的邀請連結', async () => {
+    await openSettings(admin.page, '帳號和邀請')
     await admin.page.getByLabel('帳號名稱（選填）').fill(BOB.username)
     await admin.page.getByRole('button', { name: '產生邀請連結' }).click()
     invite = await issuedLink(admin.page, '邀請連結')
@@ -290,9 +290,9 @@ try {
   })
 
   await step('bob 在帳號設定新增 passkey', async () => {
-    await accountMenu(bob.page, '帳號設定')
-    await bob.page.getByRole('heading', { name: '帳號設定', level: 1 }).waitFor()
+    await openSettings(bob.page, '個人資料')
     assert((await bob.page.getByLabel('時區').inputValue()) === 'Asia/Taipei', 'the invite saved the browser time zone')
+    await openSettings(bob.page, '登入方式')
     await bob.page.getByRole('button', { name: '新增 passkey' }).click()
     await bob.page.getByText('已新增 passkey').first().waitFor()
     const list = bob.page.getByRole('list', { name: 'Passkey' })
@@ -315,7 +315,7 @@ try {
   }
 
   await step('bob 登出，帳號欄位的自動填入提供 passkey 並登入', async () => {
-    await bob.page.getByRole('button', { name: '回到工作區' }).click()
+    await closeSettings(bob.page)
     await signedIn(bob.page)
     // The virtual authenticator answers the autofill request on its own, as if the person picked it.
     const passkeyLogin = bob.page.waitForResponse(
@@ -346,7 +346,7 @@ try {
 
   await step('管理員停用 bob', async () => {
     await admin.page.reload()
-    await admin.page.getByRole('heading', { name: '管理', level: 1 }).waitFor()
+    await settingsDialog(admin.page).waitFor()
     const row = admin.page
       .getByRole('list', { name: '帳號' })
       .getByRole('listitem')
@@ -401,26 +401,26 @@ try {
     await notice.getByText(/管理員「小安」產生的重設連結/).waitFor()
     await shot(bob.page, 'reset-notice')
     await notice.getByRole('button', { name: '查看帳號安全紀錄' }).click()
-    await bob.page.getByRole('heading', { name: '帳號設定', level: 1 }).waitFor()
+    await settingsDialog(bob.page).waitFor()
     const log = bob.page.getByRole('list', { name: '帳號安全紀錄' })
     await log.getByText(/重設了帳號/).waitFor()
     for (const line of ['管理員「小安」產生了重設連結', '管理員「小安」停用了帳號', '管理員「小安」啟用了帳號']) {
       assert((await log.getByText(line).count()) === 1, `the record shows: ${line}`)
     }
     await log.getByText(/你新增了 passkey/).waitFor()
-    assert((await bob.page.getByText('還沒有 passkey。').count()) === 1, 'the reset removed the old passkey')
     await log.scrollIntoViewIfNeeded()
     await shot(bob.page, 'security-log')
     await bob.page.reload()
-    await bob.page.getByRole('heading', { name: '帳號設定', level: 1 }).waitFor()
     await bob.page.getByRole('list', { name: '帳號安全紀錄' }).waitFor()
     assert((await bob.page.getByRole('alertdialog').count()) === 0, 'the notice shows once')
+    await openSettings(bob.page, '登入方式')
+    await bob.page.getByText('還沒有 passkey。').waitFor()
   })
 
-  await step('重設連結用掉後從管理頁消失；有人沒有 passkey 時不能關閉密碼登入', async () => {
+  await step('重設連結用掉後從清單消失；有人沒有 passkey 時不能關閉密碼登入', async () => {
     await admin.page.reload()
-    await admin.page.getByRole('heading', { name: '管理', level: 1 }).waitFor()
     await admin.page.getByText('沒有還沒用掉的重設連結。').waitFor()
+    await openSettings(admin.page, '登入設定')
     const toggle = admin.page.getByRole('checkbox', { name: /允許用密碼登入/ })
     await toggle.click()
     await admin.page.getByText(/這些帳號還沒有 passkey.*小安、小布/).waitFor()
@@ -428,7 +428,7 @@ try {
     await dismissToasts(admin.page)
   })
 
-  await step('手機深色：帳號設定', async () => {
+  await step('手機深色：設定', async () => {
     const phone = await open(browser, { scheme: 'dark', mobile: true })
     try {
       await phone.page.goto(BASE)
@@ -436,8 +436,7 @@ try {
       await phone.page.getByLabel('密碼').fill(BOB_RESET)
       await phone.page.getByRole('button', { name: '登入', exact: true }).click()
       await phone.page.getByRole('button', { name: '打開側邊欄' }).waitFor()
-      await phone.page.goto(`${BASE}/settings`)
-      await phone.page.getByRole('heading', { name: '帳號設定', level: 1 }).waitFor()
+      await phone.page.goto(`${BASE}/settings/devices`)
       await phone.page.getByRole('list', { name: '帳號安全紀錄' }).getByRole('listitem').first().waitFor()
       const bad = await checkIconsOpaque(phone.page)
       assert(bad.length === 0, bad.join('; '))

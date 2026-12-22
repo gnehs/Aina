@@ -39,7 +39,7 @@ export const text = {
     passwordOffNeedsPasskeys:
       '這個 Aina 的網址不能用 passkey（只有 HTTPS 或 localhost 可以），關掉密碼登入後沒有人登得進來。請先改用 HTTPS',
     passwordOffWithoutPasskey: (names: readonly string[]) =>
-      `這些帳號還沒有 passkey，關掉密碼登入後會登不進來：${names.join('、')}。請他們先在帳號設定新增 passkey`,
+      `這些帳號還沒有 passkey，關掉密碼登入後會登不進來：${names.join('、')}。請他們先在「設定」的「登入方式」新增 passkey`,
     passkeysUnavailable: '這個網址不能用 passkey，需要 HTTPS 或 localhost',
     passkeyRegistrationFailed: 'passkey 註冊失敗，請再試一次',
     ssoNotSetUp: '這個 Aina 沒有設定 SSO。請先設定 AINA_OIDC_ISSUER 等環境變數，再重新啟動伺服器',
@@ -178,7 +178,7 @@ export const text = {
     loginConfirmWhy: '要按一下才登入，是為了避免聊天軟體預覽網址時把連結用掉。',
     loginConfirmSubmit: '登入',
     inviteTitle: '加入 Aina',
-    inviteIntro: '你受邀加入這個 Aina。填好資料，選一種登入方式建立帳號。之後可以在帳號設定再加另一種。',
+    inviteIntro: '你受邀加入這個 Aina。填好資料，選一種登入方式建立帳號。之後可以在「設定」的「登入方式」再加另一種。',
     inviteAdmin: '這個邀請會讓你成為管理員。',
     hostNotice: '先說清楚：能登入這台主機的人，技術上讀得到 Aina 裡所有的資料，因為資料沒有對主機擁有者加密。',
     usernameFixed: '帳號名稱由管理員指定，不能更改',
@@ -212,12 +212,12 @@ export const text = {
     },
   },
   scim: {
-    unauthorized: 'SCIM token 無效或已撤銷。請管理員在 Aina 的管理頁重新產生',
+    unauthorized: 'SCIM token 無效或已撤銷。請管理員在 Aina 的「設定 → 登入設定」重新產生',
     notFound: '找不到',
     exists: '名冊裡已經有這個 externalId',
     lastAdmin: '這是最後一位啟用中的管理員，所以沒有停用。請先在 Aina 設定另一位管理員，下次同步就會停用',
     tokenLimited:
-      '產生這把 SCIM token 的人已經不是啟用中的管理員，所以它只能停用帳號，不能啟用或加入新的人。請管理員在 Aina 的管理頁重新產生 token',
+      '產生這把 SCIM token 的人已經不是啟用中的管理員，所以它只能停用帳號，不能啟用或加入新的人。請管理員在 Aina 的「設定 → 登入設定」重新產生 token',
     unknownMember: '群組裡有名冊沒有的人。請先建立使用者，再放進群組',
     invalidValue: (path: string) => `「${path}」的值不正確`,
     invalidFilter: (attributes: string) => `只支援「屬性 eq "值"」的篩選，屬性可以是 ${attributes}`,

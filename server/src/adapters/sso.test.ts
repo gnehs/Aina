@@ -281,7 +281,7 @@ test('an existing account links by logging in first; the link then opens it, and
   const bob = w.user('小布', { username: 'bob' })
   const person = idp.addPerson('robert')
   const b = loggedIn(bob.id)
-  expect(await link(b, person)).toBe('/settings')
+  expect(await link(b, person)).toBe('/settings/login')
   const other = browser(w)
   expect(await trip(other, person)).toBe('/')
   expect(await me(other)).toMatchObject({ username: 'bob' })
@@ -293,8 +293,8 @@ test('an existing account links by logging in first; the link then opens it, and
   })
   // One person, one account; one account, one person.
   const cat = w.user('小貓', { username: 'cat' })
-  expect(await link(loggedIn(cat.id), person)).toBe('/settings?sso=linked_elsewhere')
-  expect(await link(b, idp.addPerson('someone'))).toBe('/settings?sso=already_linked')
+  expect(await link(loggedIn(cat.id), person)).toBe('/settings/login?sso=linked_elsewhere')
+  expect(await link(b, idp.addPerson('someone'))).toBe('/settings/login?sso=already_linked')
 })
 
 test("nobody can link an identity to someone else's login, or their own identity to a victim's account", async () => {
@@ -318,7 +318,7 @@ test("nobody can link an identity to someone else's login, or their own identity
   const cookie = res.headers.getSetCookie()[0]?.split(';')[0] ?? ''
   const planted = await visit(((await res.json()) as { url: string }).url)
   const answer = await victims.app.request(`${site}${planted}`, { headers: { cookie: `${cookie}; ${victims.cookie}` } })
-  expect(answer.headers.get('location')).toBe('/settings?sso=expired')
+  expect(answer.headers.get('location')).toBe('/settings/login?sso=expired')
   unlinked()
   // Another site cannot start one either.
   for (const purpose of ['link', 'login']) {
@@ -335,7 +335,7 @@ test("nobody can link an identity to someone else's login, or their own identity
   const late = await start(victims, '/auth/sso/start', { purpose: 'link' })
   const lateBack = await visit(late.url ?? '')
   await w.ok(victim.session, 'account.logout_others', {})
-  expect((await victims.open(lateBack)).headers.get('location')).toBe('/settings?sso=expired')
+  expect((await victims.open(lateBack)).headers.get('location')).toBe('/settings/login?sso=expired')
   unlinked()
 })
 
@@ -462,7 +462,7 @@ test('an account made by a group opens over SSO only while its person is in it; 
   expect(await me(b)).toMatchObject({ username: 'ann' })
   // Unlinking and linking the same person again is not someone else allowing it.
   await b.action('account.unlink_sso')
-  expect(await link(b, ann)).toBe('/settings')
+  expect(await link(b, ann)).toBe('/settings/login')
   expect(await trip(browser(w), ann)).toBe('/?sso=not_allowed')
 
   ann.groups = [family.id]

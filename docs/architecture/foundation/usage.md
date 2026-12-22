@@ -164,7 +164,7 @@ test('只授權 A 的 token 讀 B 的節點，回應和專案不存在逐位元�
 | `GET /auth/reset/<代碼>`、`POST /auth/reset/<代碼>` | 重設連結：設新密碼（`password`），或走 `…/passkey/options` 和 `…/passkey` 新增一把 passkey。完成後原本的密碼、所有 passkey、所有 SSO 連結（包括以前解除的）、所有登入和認得的瀏覽器都清掉，只留新設的那一種，並寫進帳號安全紀錄。產生連結的管理員已不是啟用中的管理員時連結失效。關掉密碼登入時只能用 passkey |
 | `POST /auth/sso/start` | `{ purpose: 'login', returnTo?, timezone }`，或 `{ purpose: 'link' }`（要已經登入）。回 `{ ok, url }`，由頁面自己前往 `url`；同時設 10 分鐘的 `aina_sso` cookie（只送到 callback、`SameSite=Lax`）。身分服務連不上回 503 `sso_unavailable`，沒有設定 SSO 回 404 |
 | `POST /auth/invite/<代碼>/sso`、`POST /auth/reset/<代碼>/sso` | 用 SSO 接受邀請（帶帳號欄位）或完成重設，回應同上 |
-| `GET /auth/sso/callback` | 身分服務導回來的網址。成功 303 到 `returnTo`、`/settings`（連結）或 `/`（邀請和重設）。失敗 303 回出發的頁面，帶 `?sso=<原因>`，原因是 `auth/sso.ts` 的 `SsoFailure`。停用、不在群組（包括靠群組建立帳號後離開的人）、被名冊關掉都是同一個 `not_allowed` |
+| `GET /auth/sso/callback` | 身分服務導回來的網址。成功 303 到 `returnTo`、`/settings/login`（連結）或 `/`（邀請和重設）。失敗 303 回出發的頁面，帶 `?sso=<原因>`，原因是 `auth/sso.ts` 的 `SsoFailure`。停用、不在群組（包括靠群組建立帳號後離開的人）、被名冊關掉都是同一個 `not_allowed` |
 
 連結無效、已用過、過期，或建立管理員時已經有帳號，回應都是同一個 404 頁面，逐位元組相同。次數限制的鍵和數字在 `auth/limits.ts`。
 

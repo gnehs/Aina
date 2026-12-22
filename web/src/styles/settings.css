@@ -1,0 +1,168 @@
+/* The settings dialog: sections at the side, or in a row on top when it fills a narrow screen. */
+
+.dialog.settings {
+  display: grid;
+  grid-template: minmax(0, 1fr) / 212px minmax(0, 1fr);
+  width: min(960px, calc(100vw - 48px));
+  height: min(720px, calc(100dvh - 48px));
+  padding: 0;
+  overflow: hidden;
+  background: var(--paper);
+}
+
+.settings-side {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  padding: 18px 10px;
+  border-inline-end: 1px solid var(--line);
+  background: var(--paper-sidebar);
+  overflow-y: auto;
+}
+
+.settings-title {
+  padding: 0 10px 14px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.settings-nav {
+  display: grid;
+  gap: 18px;
+}
+
+.settings-links {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-group-title {
+  padding: 0 10px 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.settings-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: none;
+  color: var(--ink);
+  font-size: 14px;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+
+  & svg {
+    flex: none;
+    color: var(--icon-strong);
+  }
+
+  &[aria-current] {
+    background: var(--current);
+    font-weight: 500;
+  }
+
+  @media (hover: hover) {
+    &:hover:not([aria-current]) {
+      background: var(--hover);
+    }
+  }
+}
+
+.settings-body {
+  min-inline-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 24px 32px 40px;
+}
+
+.settings-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+}
+
+/* One surface: sections are told apart by a line, not by cards inside the dialog. */
+.settings .account-section {
+  & + .account-section {
+    margin-top: 28px;
+    padding-top: 28px;
+    border-top: 1px solid var(--line);
+  }
+
+  &:first-child > :first-child {
+    margin-inline-end: 40px;
+  }
+}
+
+.settings-body > .muted:not(:first-child) {
+  margin-top: 28px;
+}
+
+@media (max-width: 767px) {
+  .dialog.settings {
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+    width: 100vw;
+    height: 100dvh;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .settings-side {
+    padding: max(14px, env(safe-area-inset-top)) 0 0;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--line);
+    overflow: visible;
+  }
+
+  .settings-title {
+    padding: 4px 16px 10px;
+  }
+
+  .settings-nav {
+    display: flex;
+    gap: 6px;
+    padding: 0 10px 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .settings-links {
+    display: flex;
+  }
+
+  .settings-group-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .settings-link {
+    min-height: 40px;
+  }
+
+  .settings-body {
+    padding: 20px 16px max(32px, env(safe-area-inset-bottom));
+  }
+
+  .settings-close {
+    top: max(10px, env(safe-area-inset-top));
+  }
+
+  .settings .account-section:first-child > :first-child {
+    margin-inline-end: 0;
+  }
+}
