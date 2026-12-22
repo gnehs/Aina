@@ -57,4 +57,6 @@ export const restrictedSymbols: readonly {
 }[] = [
   { from: 'gate/gate.ts', name: 'storeOf', allowed: ['gate/', 'changes/', 'snapshots/', 'fts/', 'testing/'] },
   { from: 'core/actor.ts', name: 'mintSession', allowed: ['auth/'] },
+  // Formulas are other people's programs: the server reaches the engine only through the isolate.
+  { from: 'kinds/sheet/engine.ts', name: 'openEngine', allowed: ['kinds/sheet/engine-child.ts', 'testing/'] },
 ]

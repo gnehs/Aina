@@ -229,7 +229,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 97. **寫入可以先準備。** 寫入動作可以有 `prepare(view, input)`，在交易外、可以 `await`；結果傳給同步的 `run(tx, input, prepared)`。`invoke` 先 `gate.open` 和檢查輸入，跑完 `prepare` 後重新 `gate.open` 一次，準備期間被撤銷的權限仍然擋得住寫入；`basis` 比時鐘新的請求在準備前就退回。試算表的 Agent 寫入用它在伺服器上的 headless Univer 執行操作、取得 mutation、重算公式，再在交易裡套用。準備時讀到的狀態若在交易前被別人改過，衝突檢查照常退回，算好的公式結果則標成過期（見第 100 條）。
 98. **節點的初始內容。** `actions/kinds.ts` 的 `registerNodeInit(kind, init)` 讓種類在 `tree.create_node` 的同一個交易裡放入初始內容（試算表放一個空白分頁和它的列欄配置）。`registry.ts` 註冊，所以 `tree/` 不用認識任何種類。
 99. **試算表的寫入走「回讀」而不是移植 Univer 的規則（15-9 選項二的變形）。** 瀏覽器在每個 mutation 執行後，用 `kinds/sheet/wire.ts` 的 `capture()` 讀回它影響範圍內的完整狀態（格子、列欄設定、整個分頁的合併、分頁設定、分頁順序），連同 mutation 一起送出。伺服器用同一個檔案從 mutation 的參數重算範圍，只接受剛好覆蓋那個範圍的回讀。這樣合併在插入列時怎麼伸縮、公式參照怎麼改寫，都由 Univer 自己決定，伺服器不用重寫一份規則；Univer 自己的測試就是規則的來源。`oracle.test.ts` 對 15-9 的每個操作比對「伺服器從資料表重建的活頁簿」和「Univer 自己的狀態」。Agent 的寫入用伺服器上的 headless Univer 產生同樣的 mutation，走同一段轉換。
-100. **公式結果的新舊。** `calc_state.rev` 記下公式結果對應的時鐘值。Agent 寫入時算好的結果，若準備之後沒有別人改過這個節點，就標成這次寫入的版本；否則標成準備時讀到的版本，`read_sheet` 看到它比 `changedAt` 舊時當場重算（不存）。瀏覽器的寫入不帶公式結果（Univer 把它們標成 `onlyLocal`），瀏覽器載入時一律重算（`CalculationMode.FORCED`）。
+100. **公式結果的新舊。** `calc_state.rev` 記下公式結果對應的時鐘值，比 `changedAt` 舊就要重算。Agent 寫入時算好的結果只在準備之後沒有別人改過這個節點時才存，標成這次寫入的版本；寫入的內容和原本一樣、時鐘沒有前進時，標成原本的版本（`WriteTx.changed()` 回答這一點，否則下一筆別人的修改會剛好用到同一個時鐘值，舊結果就被當成新的）。瀏覽器的寫入不帶公式結果（Univer 把它們標成 `onlyLocal`），瀏覽器載入時一律重算（`CalculationMode.FORCED`）。讀取觸發的重算見第 117 條。
 101. **Univer 的 `<style>` 和 CSP。** Univer 會往 `<head>` 加 `<style>`：主題的 CSS 變數、格式刷的游標、文件編輯器的選取樣式，以及它打包的 sonner 在載入時加的一段。CSP 的 `style-src 'self'` 會擋。試算表的 chunk 在 Univer 之前載入 `web/src/ui/kinds/sheet/csp-styles.ts`，把加到 `<head>` 的 `<style>` 改成 constructed style sheet（和 ui-sdk 同一條路），元素本身不進 DOM，`sheet`、`remove()`、之後補上的文字和同 `id` 取代都照 Univer 的預期運作。所以 CSP 不用放寬。實測時沒有看到 Worker、blob URL、`eval` 或 `new Function` 的違規：Univer 的公式引擎在主執行緒跑，沒有用到 `script-src` 之外的東西。
 
 **文件（doc）**
@@ -263,6 +263,12 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
     - 記憶體和「主程序不見了」由子程序裡另一條執行緒每 50 ms 檢查，因為主執行緒可能永遠不讓出。
     - 工作可以先 `emit` 一份中途的結果，之後逾時或當掉時呼叫的人仍拿得到。寫入動作的 `prepare` 多收一個 `ctx.principal`（Agent 的是它的擁有者），用來決定佔誰的名額。
     - `main.ts` 的 `idleTimeout` 改成 60 秒：Bun 預設 10 秒沒有資料就切斷連線，排隊加計算可能超過。
+117. **試算表的公式只在隔離的子程序裡算（`kinds/sheet/calc.ts`、`engine-child.ts`）。** `openEngine` 只有子程序和測試能 import（`layers.ts`）。
+    - 每次計算 8 秒、1 GiB。5000×20、五千個公式的表實測 0.2 秒、250 MB，兩倍大的 0.4 秒、330 MB，所以慢十倍的機器也夠用。
+    - 讀取觸發的結果留在記憶體裡（`calc.ts` 的 `kept`，全部加起來最多 50 萬個值），同一個版本只算一次，同時來的讀取共用同一次計算。`ReadView` 不能寫資料庫，檢視權限的讀取也不該產生寫入，所以不存回 `_aina_sheet_calc`；重新啟動後第一次讀會再算一次。算不完的版本 10 分鐘內不再試，所以貴的表不會每讀一次就佔一次名額。
+    - 算不出來時 `read_sheet` 照常回傳公式文字和上一次的值，加上 `calculation: { status, message, unknown }`，`unknown` 是從來沒有值的格子。範圍裡沒有公式就完全不算。
+    - Agent 的寫入先記下 mutation 並 `emit`，才開始算公式（`HeldCalculation` 讓 Univer 在那之前不算），所以公式算不完時寫入仍然成立，回傳裡有 `calculation`。
+    - 逐一查過 Univer 1.6.3 註冊的 532 個函式名稱：520 個有實作，只有 `IMAGE` 會碰瀏覽器（`new Image()` 載入圖片）；其餘沒有任何一個用到 `fetch`、`XMLHttpRequest`、`WebSocket`、`document`、`eval`。`WEBSERVICE`、`RTD`、`CALL`、`CUBE*` 等 18 個沒有實作，回 `#NAME?`。伺服器拿掉載入圖片的那個控制器，`IMAGE` 的格子保留公式，值是 Univer 自己給的空字串，伺服器不會去連那個網址。
 
 **文件：審查後的修正**
 

@@ -1,5 +1,6 @@
 import {
   CommandType,
+  Disposable,
   ICommandService,
   IUniverInstanceService,
   LocaleType,
@@ -9,12 +10,12 @@ import {
 } from '@univerjs/core'
 import { FUniver } from '@univerjs/core/facade'
 import { UniverDataValidationPlugin } from '@univerjs/data-validation'
-import { UniverFormulaEnginePlugin } from '@univerjs/engine-formula'
+import { FormulaCalculationTriggerService, UniverFormulaEnginePlugin } from '@univerjs/engine-formula'
 import { UniverSheetsPlugin } from '@univerjs/sheets'
 import sheetsZhTW from '@univerjs/sheets/locale/zh-TW'
 import { UniverSheetsDataValidationPlugin } from '@univerjs/sheets-data-validation'
 import dvZhTW from '@univerjs/sheets-data-validation/locale/zh-TW'
-import { UniverSheetsFormulaPlugin } from '@univerjs/sheets-formula'
+import { ImageFormulaCellInterceptorController, UniverSheetsFormulaPlugin } from '@univerjs/sheets-formula'
 import formulaZhTW from '@univerjs/sheets-formula/locale/zh-TW'
 import { UniverSheetsNotePlugin } from '@univerjs/sheets-note'
 import noteZhTW from '@univerjs/sheets-note/locale/zh-TW'
@@ -26,12 +27,38 @@ import '@univerjs/sheets-note/facade'
 import type { WorkbookJson } from './snapshot'
 import { type CellJson, capture, compact, portOf, type WireMutation } from './wire'
 
-/** How long a recalculation may take before the server gives up and keeps the stale values. */
-const calcTimeoutMs = 20_000
+/**
+ * Holds formula calculation until `recalc` asks for it. Univer otherwise starts calculating as soon as a
+ * workbook opens or a cell changes, so recording an edit would wait for every formula in the sheet and
+ * be lost with them when they never finish.
+ */
+class HeldCalculation extends FormulaCalculationTriggerService {
+  private released = false
+  override start() {
+    if (this.released) super.start()
+  }
+  release() {
+    this.released = true
+    super.start()
+  }
+}
 
 /**
- * A headless Univer on the server (decision 15-6 §4): no UI or rendering plugins, the same formula
- * engine and the same mutations as the browser. Used for agent writes and the equivalence tests.
+ * The formula plugin without the controller that loads an IMAGE() formula's picture. It is the only one
+ * of Univer's 520 functions that reaches for the browser (`new Image()`) or the network: the server must
+ * not fetch addresses other people write into cells. The cell keeps Univer's own value for IMAGE, "".
+ */
+class HeadlessFormulas extends UniverSheetsFormulaPlugin {
+  override onStarting() {
+    super.onStarting()
+    this._injector.replace([ImageFormulaCellInterceptorController, { useValue: new Disposable() as never }])
+  }
+}
+
+/**
+ * A headless Univer (decision 15-6 §4): no UI or rendering plugins, the same formula engine and the same
+ * mutations as the browser. Formulas are other people's programs, so the server runs this only in an
+ * isolate (engine-child.ts, layers.ts restrictedSymbols); tests open it directly.
  */
 export function openEngine(workbook: WorkbookJson) {
   const univer = new Univer({
@@ -40,13 +67,14 @@ export function openEngine(workbook: WorkbookJson) {
   })
   univer.registerPlugin(UniverFormulaEnginePlugin)
   univer.registerPlugin(UniverSheetsPlugin)
-  univer.registerPlugin(UniverSheetsFormulaPlugin)
+  univer.registerPlugin(HeadlessFormulas)
   univer.registerPlugin(UniverDataValidationPlugin)
   univer.registerPlugin(UniverSheetsDataValidationPlugin)
   univer.registerPlugin(UniverSheetsNotePlugin)
+  const injector = univer.__getInjector()
+  injector.replace([FormulaCalculationTriggerService, { useClass: HeldCalculation }])
   const api = FUniver.newAPI(univer)
   const book = api.createWorkbook(workbook as never)
-  const injector = univer.__getInjector()
   const model = injector.get(IUniverInstanceService).getUnit<Workbook>(book.getId())
   if (!model) throw new Error('engine: workbook did not load')
   const port = portOf(model as never)
@@ -81,7 +109,7 @@ export function openEngine(workbook: WorkbookJson) {
       }
       return out
     },
-    /** Recomputes every formula and returns each formula cell's value by position. */
+    /** Recomputes every formula, however long it takes, and returns each formula cell's value by position. */
     async recalc(): Promise<Map<string, [row: number, col: number, value: CellJson | null][]>> {
       const out = new Map<string, [number, number, CellJson | null][]>()
       const formulaCells = () => {
@@ -97,7 +125,9 @@ export function openEngine(workbook: WorkbookJson) {
       const before = formulaCells()
       if ([...before.values()].some((l) => l.length)) {
         const formula = api.getFormula()
-        const applied = formula.onCalculationResultApplied(calcTimeoutMs)
+        const applied = formula.onCalculationResultApplied()
+        const held = injector.get(FormulaCalculationTriggerService)
+        if (held instanceof HeldCalculation) held.release()
         formula.executeCalculation()
         await applied
       }

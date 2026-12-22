@@ -4,14 +4,16 @@
  * turns into the same mutations with its own headless Univer, so both paths share one translation.
  */
 import { defineAction, type ReadView, type WriteTx } from '../../actions/define'
+import { principalOf } from '../../core/actor'
 import { fail } from '../../core/errors'
-import { idPrefix, type NodeId, type Rev } from '../../core/ids'
+import { idPrefix, type NodeId, type Rev, type UserId } from '../../core/ids'
 import { BasisSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
 import { text } from '../../core/text'
 import { parseLine, parseRange, type Rect, rectA1 } from './a1'
 import { sheetWriter } from './apply'
+import { type Calculation, fillValues, runEdit } from './calc'
 import { CellSchema, DimSchema, JsonObjectSchema, SettingsSchema } from './cell'
-import { openEngine } from './engine'
+import type { Computed, Edit } from './engine-child'
 import { loadSheet, type SheetModel, type TabModel, toWorkbook, writeCalc } from './snapshot'
 import { calcStateTable } from './tables'
 import { a1, type CellJson, columnName, type WireMutation } from './wire'
@@ -148,23 +150,15 @@ const textOf = (cell: CellJson | undefined): string | number | boolean | null =>
 const overlaps = (a: Rect, b: { startRow: number; endRow: number; startColumn: number; endColumn: number }) =>
   a.r0 <= b.endRow && b.startRow <= a.r1 && a.c0 <= b.endColumn && b.startColumn <= a.c1
 
-/** Values of formula cells computed now, for a model whose stored results are older than its content. */
-async function freshValues(model: SheetModel): Promise<SheetModel> {
-  if (model.calcFresh) return model
-  const engine = openEngine(toWorkbook(model))
-  try {
-    const calc = await engine.recalc()
-    for (const t of model.tabs) {
-      for (const [r, c, value] of calc.get(t.id) ?? []) {
-        const k = `${r},${c}`
-        const cell = t.cells.get(k)
-        if (cell) t.cells.set(k, { ...cell, v: value?.v ?? null, t: value?.t ?? null })
-      }
+/** Formula cells inside the rectangle, as A1. */
+function formulasIn(tab: TabModel, rect: Rect, test: (cell: CellJson) => boolean = () => true): string[] {
+  const out: string[] = []
+  for (let r = rect.r0; r <= rect.r1; r++)
+    for (let c = rect.c0; c <= rect.c1; c++) {
+      const cell = tab.cells.get(`${r},${c}`)
+      if (cell && (typeof cell.f === 'string' || typeof cell.si === 'string') && test(cell)) out.push(a1(r, c))
     }
-    return model
-  } finally {
-    engine.dispose()
-  }
+  return out
 }
 
 function describeRange(tab: TabModel, rect: Rect) {
@@ -264,57 +258,78 @@ export const readSheet = defineAction({
     }
     const tab = pickTab(model, input.tab)
     const rect = rectIn(tab, input.range)
-    await freshValues(model)
-    return { basis, ...describeRange(tab, rect) }
+    if (!formulasIn(tab, rect).length) return { basis, ...describeRange(tab, rect) }
+    const calculation = await fillValues(model, principalOf(ctx.handle.session.actor))
+    return {
+      basis,
+      ...describeRange(tab, rect),
+      ...(calculation
+        ? { calculation: { ...calculation, unknown: formulasIn(tab, rect, (c) => c.v === undefined) } }
+        : {}),
+    }
   },
 })
 
 const ValueSchema = z.union([z.string().max(50_000), z.number(), z.boolean(), z.null()])
 
 type Prepared = {
-  readonly mutations: WireMutation[]
-  readonly calc: Map<string, [number, number, CellJson | null][]>
+  readonly mutations: readonly WireMutation[]
+  /** Every formula's value after the edit, or null when `calculation` says they could not be computed. */
+  readonly computed: Computed | null
+  readonly calculation: Calculation | null
   /** The clock when the sheet was read for the formula engine. */
   readonly readAt: Rev
   readonly tab: string
   readonly rect: Rect | null
 }
 
-/** Records one agent edit on the server's Univer and recomputes every formula. */
+/** Records one agent edit on the server's Univer and recomputes every formula, both in the isolate. */
 async function prepareEdit(
   view: ReadView,
   nodeId: NodeId,
   tabName: string | undefined,
-  act: (engine: ReturnType<typeof openEngine>, tab: TabModel) => Promise<Rect | null>,
+  owner: UserId,
+  plan: (tab: TabModel) => Edit,
 ): Promise<Prepared> {
   const readAt = view.basis()
   const model = loadSheet(view, nodeId, { calc: false })
   const tab = pickTab(model, tabName)
-  const engine = openEngine(toWorkbook(model))
-  try {
-    let rect: Rect | null = null
-    const mutations = await engine.record(async () => {
-      rect = await act(engine, tab)
-    })
-    const calc = await engine.recalc()
-    return { mutations, calc, readAt, tab: tab.id, rect }
-  } finally {
-    engine.dispose()
-  }
+  const edit = plan(tab)
+  const r = await runEdit(model, tab.id, edit, owner)
+  if (!r.ok) return fail.notAllowed(r.why === 'busy' ? text.sheet.calc.busyEdit : text.sheet.calc.editFailed)
+  return { ...r, readAt, tab: tab.id, rect: edit.kind === 'values' ? edit.rect : null }
 }
 
-/** Writes the prepared batch and its formula results, and stamps the results' version. */
+/** Writes the prepared batch and its formula results, and stamps the version the results belong to. */
 function commitEdit(tx: WriteTx, nodeId: NodeId, p: Prepared) {
-  const othersSince = tx.changedAt(nodeId) > p.readAt
+  const before = tx.changedAt(nodeId)
   const w = applyBatch(tx, nodeId, p.mutations)
-  const values: [string, number, number, CellJson | null][] = []
-  for (const [tab, list] of p.calc) {
-    for (const [r, c, v] of list) values.push([tab, w.idAt(tab, 'row', r), w.idAt(tab, 'col', c), v])
+  if (p.computed === null) {
+    // What is stored for these cells belongs to the formulas they held before.
+    if (p.rect)
+      writeCalc(
+        tx,
+        nodeId,
+        cellsOf(p.rect).map(([r, c]) => [p.tab, w.idAt(p.tab, 'row', r), w.idAt(p.tab, 'col', c), null]),
+      )
+  } else if (before <= p.readAt) {
+    // Otherwise someone wrote while the formulas ran, so the results belong to no version that exists.
+    writeCalc(
+      tx,
+      nodeId,
+      p.computed.flatMap(([tab, list]) =>
+        list.map(([r, c, v]) => [tab, w.idAt(tab, 'row', r), w.idAt(tab, 'col', c), v] as const),
+      ),
+    )
+    tx.put(calcStateTable, { node_id: nodeId, rev: tx.changed() ? tx.rev : before })
   }
-  writeCalc(tx, nodeId, values)
-  // Results computed on a state that someone else has since moved past stay marked stale.
-  tx.put(calcStateTable, { node_id: nodeId, rev: othersSince ? p.readAt : tx.rev })
   return w.detail()
+}
+
+const cellsOf = (rect: Rect): [number, number][] => {
+  const out: [number, number][] = []
+  for (let r = rect.r0; r <= rect.r1; r++) for (let c = rect.c0; c <= rect.c1; c++) out.push([r, c])
+  return out
 }
 
 const writeTarget = { ...target, basis: BasisSchema, tab: z.string().min(1).max(100).optional() }
@@ -339,39 +354,36 @@ export const editSheet = defineAction({
     range: 'B2:C2',
     values: [['住宿', '=SUM(D2:D9)']],
   },
-  async prepare(view, input) {
-    return prepareEdit(view, input.nodeId, input.tab, async (engine, tab) => {
+  prepare(view, input, { principal }) {
+    return prepareEdit(view, input.nodeId, input.tab, principal, (tab) => {
       const rect = rectIn(tab, input.range)
       const rows = rect.r1 - rect.r0 + 1
       const cols = rect.c1 - rect.c0 + 1
       if (input.values.length !== rows || input.values.some((r) => r.length !== cols)) {
         fail.invalid([{ path: 'values', message: text.sheet.valuesShape(rows, cols) }])
       }
-      const cells = input.values.map((row) =>
-        row.map((v) =>
-          typeof v === 'string' && v.startsWith('=') && v.length > 1
-            ? { f: v, v: null, p: null, si: null }
-            : { v, f: null, p: null, si: null },
-        ),
+      const values = input.values.map((row) =>
+        row.map((v) => (typeof v === 'string' && v.startsWith('=') && v.length > 1 ? { f: v } : { v })),
       )
-      const sheet = engine.book.getSheetBySheetId(tab.id)
-      await sheet?.getRange(rect.r0, rect.c0, rows, cols).setValues(cells as never)
-      return rect
+      return { kind: 'values', rect, values }
     })
   },
   run(tx, input, prepared) {
     const detail = commitEdit(tx, input.nodeId, prepared)
     const rect = prepared.rect
     const values = new Map<string, CellJson | null>()
-    for (const [r, c, v] of prepared.calc.get(prepared.tab) ?? []) values.set(`${r},${c}`, v)
+    const own = prepared.computed?.find(([tab]) => tab === prepared.tab)
+    for (const [r, c, v] of own?.[1] ?? []) values.set(`${r},${c}`, v)
     return {
       changed: detail.cells,
-      recomputed: [...prepared.calc.values()].reduce((n, l) => n + l.length, 0),
+      recomputed: prepared.computed?.reduce((n, [, list]) => n + list.length, 0) ?? 0,
+      ...(prepared.calculation ? { calculation: prepared.calculation } : {}),
       values:
         rect === null
           ? []
           : input.values.map((row, i) =>
               row.map((v, j) => {
+                if (prepared.computed === null && typeof v === 'string' && v.startsWith('=')) return null
                 const computed = values.get(`${rect.r0 + i},${rect.c0 + j}`)
                 return computed === undefined ? v : (computed?.v ?? null)
               }),
@@ -402,27 +414,23 @@ export const editStructure = defineAction({
     at: '5',
     count: 1,
   },
-  async prepare(view, input) {
-    return prepareEdit(view, input.nodeId, input.tab, async (engine, tab) => {
+  prepare(view, input, { principal }) {
+    return prepareEdit(view, input.nodeId, input.tab, principal, (tab) => {
       const line = parseLine(input.at) ?? fail.invalid([{ path: 'at', message: text.sheet.badLine(input.at) }])
-      const n = input.count ?? 1
+      const count = input.count ?? 1
       const length = line.axis === 'row' ? tab.rows.length : tab.cols.length
-      const limit = input.op === 'insert' ? length : length - n
-      if (line.at > limit || (input.op === 'delete' && line.at + n > length)) {
+      if (line.at > length || (input.op === 'delete' && (line.at + count > length || count === length))) {
         fail.invalid([{ path: 'at', message: text.sheet.structureCount }])
       }
-      const sheet = engine.book.getSheetBySheetId(tab.id)
-      if (!sheet) return null
-      if (line.axis === 'row') {
-        if (input.op === 'insert') await sheet.insertRowsBefore(line.at, n)
-        else await sheet.deleteRows(line.at, n)
-      } else if (input.op === 'insert') await sheet.insertColumnsBefore(line.at, n)
-      else await sheet.deleteColumns(line.at, n)
-      return null
+      return { kind: input.op, axis: line.axis, at: line.at, count }
     })
   },
   run(tx, input, prepared) {
     const detail = commitEdit(tx, input.nodeId, prepared)
-    return { changed: detail.structure, formulasRewritten: detail.cellCount }
+    return {
+      changed: detail.structure,
+      formulasRewritten: detail.cellCount,
+      ...(prepared.calculation ? { calculation: prepared.calculation } : {}),
+    }
   },
 })

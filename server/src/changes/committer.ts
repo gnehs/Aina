@@ -61,6 +61,11 @@ export interface WriteTx extends ReadView {
    */
   depend<R extends Row>(table: TableDef<R>, key: KeyOf<R>): void
   /**
+   * Whether anything this transaction wrote so far differs from what was there before it. A write that
+   * puts back the same content is not a change: the clock does not advance and `rev` is never used.
+   */
+  changed(): boolean
+  /**
    * What the change log shows for this write besides its rows, as JSON (a sheet records the A1
    * addresses it wrote, which the rows' stable ids cannot tell a reader). The last call wins.
    */
@@ -208,6 +213,8 @@ export function commit<T>(
       if (erased.derived) throw new Error(`depend: ${table.name} is derived and has no versions`)
       touch(erased, keyValues(table, key))
     },
+    changed: () =>
+      [...touched.values()].some((t) => t.written && !sameContent(t.table, t.before, select(db, t.table, t.keyCells))),
     detail: (value) => {
       detail = value
     },
