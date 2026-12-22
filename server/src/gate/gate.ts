@@ -1,4 +1,14 @@
-import { atLeast, decide, type GrantRole, type ProjectFacts, type Role, type Visibility } from '../core/access'
+import {
+  appCeiling,
+  atLeast,
+  type Decision,
+  decide,
+  type GrantRole,
+  meet,
+  type ProjectFacts,
+  type Role,
+  type Visibility,
+} from '../core/access'
 import { assertSession, type Party, principalOf, type Session } from '../core/actor'
 import { type ActionError, notFound, type Outcome } from '../core/errors'
 import type { ProjectId } from '../core/ids'
@@ -79,6 +89,15 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
     })
   }
 
+  /** The person's own access, narrowed to what the app they are using declared. */
+  function decideSession(session: Session, project: ProjectFacts): Decision {
+    const d = decideFor(session.actor, project)
+    const { app } = session
+    if (!d.allow || app === null) return d
+    if (app.project !== project.id) return { allow: false }
+    return { allow: true, role: meet(d.role, appCeiling(app)), visibility: { ...d.visibility, app } }
+  }
+
   function mint<M extends Mode, R extends Role>(
     session: Session,
     project: ProjectFacts,
@@ -109,7 +128,7 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
       assertSession(session)
       const project = aina.project(id)
       if (!project) return { ok: false, error: notFound }
-      const d = decideFor(session.actor, project)
+      const d = decideSession(session, project)
       if (!d.allow) return { ok: false, error: notFound }
       if (!atLeast(d.role, need.role)) return { ok: false, error: forbidden(need.role) }
       if (need.mode === 'write' && !writable(project.lifecycle)) {
@@ -142,7 +161,7 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
       for (const id of candidates) {
         const project = aina.project(id)
         if (!project) continue
-        const d = decideFor(actor, project)
+        const d = decideSession(session, project)
         if (d.allow) out.push(mint(session, project, { mode: 'read', role: 'view' }, d.role, d.visibility))
       }
       return out

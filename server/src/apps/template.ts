@@ -1,0 +1,174 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { buildLimits, pushLimits } from './limits'
+
+/**
+ * What a repo starts with. The root files are written once, into an empty repo; each new page gets its
+ * own folder. Agents may change all of it: nothing here is read by the platform except aina.json, the
+ * source under apps/ and packages/, and the names in packages' package.json.
+ */
+export type RepoFile = { readonly path: string; readonly content: string }
+
+const sdk = join(import.meta.dir, '..', '..', '..', 'sdk')
+const sdkTypes = join(sdk, 'src', 'types.ts')
+const sdkPackage: { dependencies: { react: string } } = JSON.parse(readFileSync(join(sdk, 'package.json'), 'utf8'))
+const reactVersion = sdkPackage.dependencies.react
+const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`
+const MB = 1024 * 1024
+
+/** The SDK's own types as a declaration file, with what it exports. */
+export function sdkDeclaration(): string {
+  const types = readFileSync(sdkTypes, 'utf8')
+  const body = types.slice(types.indexOf('*/') + 2).trim()
+  const names = [...(body.match(/export interface Sdk \{[\s\S]*?\n\}/)?.[0] ?? '').matchAll(/^ {2}(\w+)\(/gm)].map(
+    (m) => m[1],
+  )
+  const indented = body.replace(/^(?=.)/gm, '  ')
+  const values = names.map((n) => `  export const ${n}: Sdk['${n}']`).join('\n')
+  return `// 由 Aina 放進來，給編輯器和 tsc 用。改這個檔案不會改變 SDK。\ndeclare module '@aina/sdk' {\n${indented}\n\n${values}\n}\n\ndeclare module '@aina/sdk/style.css'\ndeclare module '*.css'\ndeclare module '*.png'\ndeclare module '*.jpg'\ndeclare module '*.webp'\ndeclare module '*.svg'\n`
+}
+
+const agents = `# 這個 repo 是什麼
+
+Aina 專案裡的網頁。每個 \`apps/<名稱>/\` 是一個網頁，對應樹上一個「網頁」節點。\`git push\` 到 main 之後，平台自動建成靜態檔；人在 Aina 預覽，按上線後才會給其他人用。
+
+沒有伺服器端程式。資料放在 Aina 的資料庫、文件和試算表，用 \`@aina/sdk\` 讀寫。
+
+## 資料夾
+
+| 位置 | 用途 |
+|---|---|
+| \`apps/<名稱>/src/main.tsx\` | 進入點。畫面放進 \`<div id="root">\` |
+| \`apps/<名稱>/aina.json\` | 這個網頁要用哪些節點 |
+| \`packages/<名稱>/\` | 幾個網頁共用的程式。用它 package.json 的 name 引用，進入點是 \`src/index.ts\` |
+| \`types/aina-sdk.d.ts\` | SDK 的型別和說明，寫之前先看 |
+
+不要改 \`apps/<名稱>/\` 的資料夾名稱，平台靠它找到網頁。
+
+## aina.json
+
+\`\`\`json
+{
+  "read": ["nd_只讀的節點"],
+  "write": ["nd_要寫入的資料庫"],
+  "files": false
+}
+\`\`\`
+
+- 沒寫的節點，網頁讀不到，也寫不進去。\`write\` 只能放資料庫，寫了就能讀。
+- 節點編號用 MCP 的 \`get_project\` 查，資料庫的欄位用 \`list_tables\` 查。
+- 要讀檔案庫就把 \`files\` 設成 true。
+
+## 寫資料
+
+\`\`\`tsx
+import { database, useRows } from '@aina/sdk'
+import '@aina/sdk/style.css'
+
+const expenses = 'nd_…'
+
+function Expenses() {
+  const { data, error } = useRows(expenses, { sort: [{ column: '日期', direction: 'desc' }] })
+  if (error) return <p className="error">{error.message}</p>
+  if (!data) return <p>讀取中…</p>
+  return <ul>{data.rows.map((r) => <li key={r.rowId}>{r.cells['名稱']}</li>)}</ul>
+}
+
+await database(expenses).insert({ 名稱: '午餐', 金額: 320 })
+\`\`\`
+
+- 欄位用名稱，不是編號。\`useRows\` 會在資料改變後自動更新。
+- 讀寫都用打開網頁的那個人的權限，修改紀錄寫「誰，透過這個網頁」。所以寫入可能被拒絕，錯誤的 \`message\` 可以直接顯示。
+- 預覽還沒上線的版本時只能讀。用 \`me()\` 的 \`canWrite\` 決定要不要顯示寫入的按鈕。
+
+## 可以用什麼
+
+- 套件：\`react\`、\`react-dom\`、\`@aina/sdk\`，和 \`packages/\` 裡自己的。版本由平台決定（React ${reactVersion}），不看 package.json，也不執行任何 script。
+- TypeScript、JSX、CSS（含 \`*.module.css\`）、JSON、圖片、字型、音訊、影片。用相對路徑引用，不支援 tsconfig 的 paths。
+- 不能連外：網頁只連得到 Aina。外部的圖片、字型和程式要放進 repo。外部連結也打不開。
+- 不能用 worker、service worker、iframe、\`eval\` 和 HTML 裡的行內 script。
+
+## 上限
+
+一次推送 ${pushLimits.packBytes / MB} MB；整個 repo ${pushLimits.files} 個檔案、${pushLimits.treeBytes / MB} MB；單一檔案 ${pushLimits.fileBytes / MB} MB；建置 ${buildLimits.timeoutMs / 1000} 秒。不能有符號連結、submodule 和 Git LFS。只收 main，不收強制推送。
+
+## 流程
+
+1. 改程式，\`git commit\`，\`git push\`。push 的輸出會寫建置結果，錯誤附檔案和行號。
+2. 用 MCP 的 \`get_app\` 看版本、建置錯誤，和網頁執行時的錯誤。
+3. 完成後用 \`request_app_publish\` 請人上線，寫清楚改了什麼。上線一定要由人按。
+
+型別檢查在自己的電腦上做：\`bun install && bun run typecheck\`。平台建置時不檢查型別。
+`
+
+const rootFiles = (): RepoFile[] => [
+  { path: 'AGENTS.md', content: agents },
+  { path: 'CLAUDE.md', content: '@AGENTS.md\n' },
+  {
+    path: 'package.json',
+    content: json({
+      private: true,
+      type: 'module',
+      workspaces: ['apps/*', 'packages/*'],
+      scripts: { typecheck: 'tsc --noEmit' },
+      devDependencies: {
+        '@types/react': '19',
+        '@types/react-dom': '19',
+        react: reactVersion,
+        'react-dom': reactVersion,
+        typescript: '6 || 7',
+      },
+    }),
+  },
+  {
+    path: 'tsconfig.json',
+    content: json({
+      compilerOptions: {
+        target: 'ES2023',
+        module: 'ESNext',
+        moduleResolution: 'bundler',
+        lib: ['ES2023', 'DOM', 'DOM.Iterable'],
+        jsx: 'react-jsx',
+        strict: true,
+        noEmit: true,
+        skipLibCheck: true,
+      },
+      include: ['apps', 'packages', 'types'],
+    }),
+  },
+  { path: 'types/aina-sdk.d.ts', content: sdkDeclaration() },
+  { path: '.gitignore', content: 'node_modules/\ndist/\n' },
+]
+
+const appFiles = (dir: string): RepoFile[] => [
+  { path: `apps/${dir}/aina.json`, content: json({ read: [], write: [], files: false }) },
+  { path: `apps/${dir}/package.json`, content: json({ name: dir, private: true, type: 'module' }) },
+  {
+    path: `apps/${dir}/src/main.tsx`,
+    content: `import { type Me, me } from '@aina/sdk'
+import '@aina/sdk/style.css'
+import { useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+
+function App() {
+  const [person, setPerson] = useState<Me | null>(null)
+  useEffect(() => {
+    void me().then(setPerson)
+  }, [])
+  return (
+    <main>
+      <h1>{person ? \`\${person.name}，這個網頁還沒寫好\` : '讀取中…'}</h1>
+      <p className="muted">程式在 apps/${dir}/，說明在 AGENTS.md。</p>
+    </main>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(<App />)
+`,
+  },
+]
+
+export const templateFor = (dirs: readonly string[], empty: boolean): RepoFile[] => [
+  ...(empty ? rootFiles() : []),
+  ...dirs.flatMap(appFiles),
+]

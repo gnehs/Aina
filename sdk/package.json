@@ -1,0 +1,17 @@
+{
+  "name": "@aina/sdk",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./style.css": "./src/style.css"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "@types/react": "19.3.4"
+  }
+}

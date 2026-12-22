@@ -1,0 +1,79 @@
+import { defineAction } from '../../actions/define'
+import { appsTable } from '../../core/apps'
+import { fail } from '../../core/errors'
+import { idPrefix } from '../../core/ids'
+import { BasisSchema, BuildIdSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
+import { text } from '../../core/text'
+
+const t = text.apps
+const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
+const exampleNode = `${idPrefix.node}01JEXAMPLE0000000000000000`
+const exampleBuild = `${idPrefix.build}01JEXAMPLE0000000000000000`
+const target = { projectId: ProjectIdSchema, nodeId: NodeIdSchema }
+
+export const getApp = defineAction({
+  name: 'apps.get',
+  summary: t.actions.get,
+  mcp: { tool: 'get_app' },
+  scope: 'project',
+  effect: 'platform',
+  mode: 'read',
+  role: 'view',
+  mutates: false,
+  input: z.object(target),
+  example: { projectId: exampleProject, nodeId: exampleNode },
+  run: ({ handle, services }, input) => services.apps.overview(handle, input.nodeId),
+})
+
+export const requestPublish = defineAction({
+  name: 'apps.request_publish',
+  summary: t.actions.requestPublish,
+  mcp: { tool: 'request_app_publish' },
+  scope: 'project',
+  effect: 'platform',
+  mode: 'write',
+  role: 'develop',
+  mutates: true,
+  input: z.object({ ...target, note: z.string().trim().min(1).max(1000) }),
+  example: { projectId: exampleProject, nodeId: exampleNode, note: '新增一欄合計，手機上改成卡片' },
+  run: ({ handle, meta, services }, input) => services.apps.requestPublish(handle, meta, input.nodeId, input.note),
+})
+
+/** Going live, going back to an older version and taking down are one thing: choosing what is live. */
+export const publish = defineAction({
+  name: 'apps.publish',
+  summary: t.actions.publish,
+  mcp: null,
+  humanOnly: true,
+  scope: 'project',
+  effect: 'write',
+  role: 'owner',
+  input: z.object({ ...target, basis: BasisSchema, buildId: BuildIdSchema.nullable() }),
+  example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, buildId: exampleBuild },
+  prepare: async (_view, input, { handle, services }) => services.apps.release(handle, input.nodeId, input.buildId),
+  run(tx, input, { next, before }) {
+    tx.node(input.nodeId)
+    const app = tx.get(appsTable, { node_id: input.nodeId }) ?? fail.notFound()
+    if (app.live === (next?.id ?? null)) fail.notAllowed(next ? t.issues.alreadyLive : t.issues.notLive)
+    tx.put(appsTable, { ...app, live: next?.id ?? null })
+    tx.detail({ change: 'app_published', number: next?.number ?? null, before })
+    return { live: next && { buildId: next.id, number: next.number } }
+  },
+})
+
+/** What an open page asks every few seconds: whether anything it shows has changed. */
+export const nodeVersions = defineAction({
+  name: 'apps.versions',
+  summary: t.actions.versions,
+  mcp: null,
+  app: true,
+  scope: 'project',
+  effect: 'read',
+  role: 'view',
+  input: z.object({ projectId: ProjectIdSchema, nodeIds: z.array(NodeIdSchema).min(1).max(100) }),
+  example: { projectId: exampleProject, nodeIds: [exampleNode] },
+  run: (view, input) => ({
+    basis: view.basis(),
+    changedAt: Object.fromEntries(input.nodeIds.map((id) => [id, view.changedAt(id)])),
+  }),
+})

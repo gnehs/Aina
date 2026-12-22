@@ -1,0 +1,148 @@
+import { useCallback, useEffect, useState } from 'react'
+import { call, get, toAinaError } from './client'
+import type { AinaError, Database, Me, NodeId, QueryOptions, QueryResult, RowsState, Sdk } from './types'
+
+export type * from './types'
+
+const pollMs = 2000
+
+/**
+ * The version of the data this page has seen. A write carries it, so changing a row someone else
+ * changed in between is refused instead of overwriting them.
+ */
+let basis = 0
+const seen = (at: number) => {
+  basis = Math.max(basis, at)
+}
+
+async function versions(nodeIds: readonly NodeId[]) {
+  const { value } = await call('apps.versions', { nodeIds: [...nodeIds] })
+  return value
+}
+
+const visible = () => document.visibilityState === 'visible'
+
+/** Calls back when any of the nodes changed after `from`, for as long as the page is on screen. */
+function follow(nodeIds: readonly NodeId[], onChange: () => void, onError: (e: unknown) => void): () => void {
+  let known: string | null = null
+  let stopped = false
+  let busy = false
+  const tick = async () => {
+    if (busy || stopped || !visible()) return
+    busy = true
+    try {
+      const now = JSON.stringify((await versions(nodeIds)).changedAt)
+      if (known !== null && now !== known && !stopped) onChange()
+      known = now
+    } catch (e) {
+      if (!stopped) onError(e)
+    } finally {
+      busy = false
+    }
+  }
+  const timer = setInterval(tick, pollMs)
+  document.addEventListener('visibilitychange', tick)
+  void tick()
+  return () => {
+    stopped = true
+    clearInterval(timer)
+    document.removeEventListener('visibilitychange', tick)
+  }
+}
+
+function database(nodeId: NodeId): Database {
+  const query = async (options: QueryOptions = {}): Promise<QueryResult> => {
+    const { value } = await call('database.query', { nodeId, ...options })
+    seen(value.basis)
+    const { title, columns, rows, total } = value
+    return { title, columns, rows, total }
+  }
+  const write = async (change: Parameters<Database['write']>[0]) => {
+    if (basis === 0) seen((await versions([nodeId])).basis)
+    const from = basis
+    const { value, change: receipt } = await call('database.write_rows', { nodeId, basis: from, ...change })
+    // Nobody wrote in between, so this page has now seen everything up to its own write.
+    if (receipt && receipt.rev === from + 1) seen(receipt.rev)
+    return value
+  }
+  return {
+    query,
+    async insert(cells) {
+      const { rows } = await write({ rows: [{ cells }] })
+      return rows[0]?.rowId ?? ''
+    },
+    async update(rowId, cells) {
+      await write({ rows: [{ rowId, cells }] })
+    },
+    async remove(rowId) {
+      await write({ deletes: [rowId] })
+    },
+    async write(change) {
+      await write(change)
+    },
+    watch(options, onChange, onError) {
+      let stopped = false
+      const failed = (e: unknown) => {
+        if (!stopped) onError?.(toAinaError(e))
+      }
+      const load = () =>
+        query(options).then((r) => {
+          if (!stopped) onChange(r)
+        }, failed)
+      void load()
+      const stop = follow([nodeId], load, failed)
+      return () => {
+        stopped = true
+        stop()
+      }
+    },
+  }
+}
+
+function useRows(id: NodeId, options: QueryOptions = {}): RowsState {
+  const [data, setData] = useState<QueryResult | null>(null)
+  const [error, setError] = useState<AinaError | null>(null)
+  const [round, setRound] = useState(0)
+  // A new object every render is the same query as long as it says the same.
+  const wanted = JSON.stringify(options)
+  useEffect(() => {
+    void round
+    return database(id).watch(
+      JSON.parse(wanted) as QueryOptions,
+      (r) => {
+        setData(r)
+        setError(null)
+      },
+      setError,
+    )
+  }, [id, wanted, round])
+  return { data, error, refresh: useCallback(() => setRound((n) => n + 1), []) }
+}
+
+const sdk: Sdk = {
+  me: () => get<Me>('/_aina/me'),
+  database,
+  async sql(query) {
+    const { value } = await call('database.sql', { sql: query, limit: 500 })
+    const { columns, rows, total, more } = value
+    return { columns: [...columns], rows: rows.map((r) => [...r]), total, more }
+  },
+  async readDoc(nodeId) {
+    const { value } = await call('doc.read', { nodeId })
+    return { title: value.title, markdown: value.markdown }
+  },
+  async readSheet(nodeId, tab, range) {
+    const { value } = await call('sheet.read', { nodeId, tab, range })
+    return { values: 'values' in value ? value.values : [] }
+  },
+  async listFiles(options = {}) {
+    const { value } = await call('files.list', options)
+    return value.unchanged ? { files: [], total: 0 } : { files: value.files, total: value.total }
+  },
+  fileUrl: (file, options = {}) => `/_aina/files/${file.id}/${file.version}${options.download ? '?download' : ''}`,
+  watch: (ids, onChange) => follow(ids, onChange, () => undefined),
+  useRows,
+}
+
+export const { me, sql, readDoc, readSheet, listFiles, fileUrl, watch } = sdk
+export { database, useRows }

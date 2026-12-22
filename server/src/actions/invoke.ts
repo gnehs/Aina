@@ -30,10 +30,12 @@ export function wireSchema(def: ActionDef): z.ZodObject {
 
 /**
  * Whether a session may see this action at all. Hidden actions answer not_found and are left out of
- * tool lists: human-only actions, account actions the actor does not qualify for, and project actions
- * needing a role above the actor's ceiling (an agent never holds owner, so it never sees retire).
+ * tool lists: human-only actions, account actions the actor does not qualify for, project actions
+ * needing a role above the actor's ceiling (an agent never holds owner, so it never sees retire), and
+ * through an app everything but the few actions made for apps.
  */
 export function availableTo(def: ActionDef, session: Session): boolean {
+  if (session.app && !(def.app === true || (def.app === 'files' && session.app.files))) return false
   if (def.humanOnly && session.actor.kind !== 'human') return false
   if (def.scope === 'project' && !atLeast(ceilingOf(session.actor), def.role)) return false
   if (def.scope === 'account' && def.availableTo && !def.availableTo(session.actor)) return false
@@ -123,6 +125,9 @@ export function createInvoke(deps: {
           return { ok: true, value: def.run(h.value.view(), scoped, { project: h.value.project, role: h.value.role }) }
         }
         case 'write': {
+          if (session.app?.preview) {
+            return { ok: false, error: { code: 'not_allowed', message: text.apps.rules.previewReadOnly } }
+          }
           const need = { mode: 'write', role: def.role } as const
           const early = deps.gate.open(session, projectId, need)
           if (!early.ok) return early

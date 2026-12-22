@@ -37,7 +37,9 @@ export const layers: readonly Layer[] = [
   { name: 'fts', paths: ['fts/'], mayImport: ['core', 'store', 'gate'] },
   { name: 'changes', paths: ['changes/'], mayImport: ['core', 'store', 'gate', 'fts'] },
   { name: 'snapshots', paths: ['snapshots/'], mayImport: ['core', 'store', 'gate', 'changes', 'migrations'] },
-  { name: 'actions', paths: ['actions/'], mayImport: ['core', 'store', 'gate', 'fts', 'changes', 'snapshots'] },
+  // Agents' web pages: their git repo, their builds and what stands at each one's address (docs/decisions/13).
+  { name: 'apps', paths: ['apps/'], mayImport: ['core', 'store', 'gate', 'changes', 'isolate'] },
+  { name: 'actions', paths: ['actions/'], mayImport: ['core', 'store', 'gate', 'fts', 'changes', 'snapshots', 'apps'] },
   // Runs SQL agents write. It may open a database, but only one in memory (restrictedSymbols).
   { name: 'sql', paths: ['sql/'], mayImport: ['core', 'store', 'isolate'] },
   { name: 'features', paths: actionFolders, mayImport: ['core', 'actions', 'isolate', 'sql'] },
@@ -46,7 +48,7 @@ export const layers: readonly Layer[] = [
   // The way back out: reads several kinds. It takes from imports only the shape of what did not fit.
   { name: 'exports', paths: ['exports/'], mayImport: ['core', 'actions', 'isolate', 'features', 'imports'] },
   { name: 'registry', paths: ['registry.ts'], mayImport: ['core', 'actions', 'features', 'imports', 'exports'] },
-  { name: 'adapters', paths: ['adapters/'], mayImport: ['core', 'actions', 'auth', 'registry'] },
+  { name: 'adapters', paths: ['adapters/'], mayImport: ['core', 'actions', 'auth', 'registry', 'apps'] },
   { name: 'app', paths: ['app.ts', 'main.ts', 'cli.ts', 'layers.ts'], mayImport: 'all' },
 ]
 
@@ -64,6 +66,8 @@ export const packageHomes: Readonly<Record<string, readonly string[]>> = {
   jszip: ['imports/zip.ts', 'imports/xlsx.ts', 'exports/doc.ts'],
   // Files are built only in the exporter's child process.
   docx: ['exports/doc.ts'],
+  // Only the child process that builds loads it, and nothing of an app's own code runs even there.
+  'esbuild-wasm': ['apps/bundle.ts'],
 }
 
 /** Exported names that only some layers may import, even from a layer they may otherwise use. */
@@ -72,7 +76,7 @@ export const restrictedSymbols: readonly {
   readonly name: string
   readonly allowed: readonly string[]
 }[] = [
-  { from: 'gate/gate.ts', name: 'storeOf', allowed: ['gate/', 'changes/', 'snapshots/', 'fts/', 'testing/'] },
+  { from: 'gate/gate.ts', name: 'storeOf', allowed: ['gate/', 'changes/', 'snapshots/', 'fts/', 'apps/', 'testing/'] },
   // Whoever runs SQL an agent wrote never holds a way to open a file.
   { from: 'store/sqlite.ts', name: 'openDb', allowed: openers },
   { from: 'core/actor.ts', name: 'mintSession', allowed: ['auth/'] },
