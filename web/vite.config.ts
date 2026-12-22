@@ -57,6 +57,7 @@ export default defineConfig({
       '/mcp': forward,
       '/healthz': forward,
       '/git': forward,
+      '/app/': forward,
       '/connect.md': forward,
     },
   },

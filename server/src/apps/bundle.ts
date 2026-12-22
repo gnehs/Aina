@@ -32,6 +32,13 @@ const sdk = join(sdkRoot, 'src')
 const brought = join(sdkRoot, 'node_modules')
 const uiRoot = join(src, '..', '..', '..', 'ui')
 
+/**
+ * How these files expect to be served. Goes up when a build from before could not run any more; those
+ * are then built again from their own commit the first time they are opened (service.ts).
+ * 2: under /app/<name>/, in a page with no origin, files found from where the script is.
+ */
+export const buildFormat = 2
+
 /** What the browser loads first: error reports, so an app that fails on its first line is still heard of. */
 const first = { path: 'start', namespace: 'aina' }
 
@@ -112,7 +119,10 @@ const loaders: Readonly<Record<string, esbuild.Loader>> = {
     ]),
   ),
 }
-export const isTextSource = (path: string) => !['file', undefined].includes(loaders[posix.extname(path).toLowerCase()])
+const loaderOf = (path: string) => loaders[posix.extname(path).toLowerCase()]
+export const isTextSource = (path: string) => !['file', undefined].includes(loaderOf(path))
+/** A picture or the like as a script imports it: the address of the file. */
+const placed = 'placed'
 
 const extensions = [
   '',
@@ -208,9 +218,10 @@ function sources(input: BundleInput): esbuild.Plugin {
       b.onResolve({ filter: /.*/ }, (a) => {
         if (a.kind === 'entry-point') return first
         if (a.namespace === first.namespace) {
-          if (a.path === 'errors') return { path: join(sdk, 'errors.ts'), namespace: 'platform' }
+          if (a.path === 'page') return { path: join(sdk, 'page.ts'), namespace: 'platform' }
           return { path: `${input.root}/src/main.tsx`, namespace: 'repo' }
         }
+        if (a.namespace === placed) return { path: a.path, namespace: 'repo' }
         if (a.namespace === 'platform') {
           const path = inner(a.path, a.importer)
           return { path, namespace: 'platform', sideEffects: keepsUnused(path) }
@@ -221,9 +232,19 @@ function sources(input: BundleInput): esbuild.Plugin {
         if (a.path.startsWith('/')) return refuse(t.absolute(a.path))
         // In CSS a plain name is a file next to it.
         const css = a.kind === 'url-token' || a.kind === 'import-rule'
-        if (a.path.startsWith('.')) return local(a.path, a.importer)
-        return css && !approved[a.path] && !own.has(a.path) ? local(`./${a.path}`, a.importer) : bare(a.path)
+        const found = a.path.startsWith('.')
+          ? local(a.path, a.importer)
+          : css && !approved[a.path] && !own.has(a.path)
+            ? local(`./${a.path}`, a.importer)
+            : bare(a.path)
+        return !css && found.namespace === 'repo' && loaderOf(found.path ?? '') === 'file'
+          ? { ...found, namespace: placed }
+          : found
       })
+      // CSS finds a file from where the style sheet is. A script would look from the page, so it is told.
+      b.onLoad({ filter: /.*/, namespace: placed }, (a) => ({
+        contents: `import path from ${JSON.stringify(a.path)}\nexport default new URL(path, import.meta.url).href`,
+      }))
       b.onLoad({ filter: /.*/, namespace: 'repo' }, (a) => {
         const file = files.get(a.path)
         const ext = posix.extname(a.path).toLowerCase()
@@ -235,7 +256,7 @@ function sources(input: BundleInput): esbuild.Plugin {
         if (head.startsWith(lfsPointer)) return { errors: [{ text: t.lfs }] }
         return { contents, loader }
       })
-      b.onLoad({ filter: /.*/, namespace: first.namespace }, () => ({ contents: "import 'errors'\nimport 'main'" }))
+      b.onLoad({ filter: /.*/, namespace: first.namespace }, () => ({ contents: "import 'page'\nimport 'main'" }))
       b.onLoad({ filter: /.*/, namespace: 'platform' }, (a) => {
         const contents = readFileSync(a.path, 'utf8')
         if (listed.has(a.path)) return { contents: trimmed(contents, input.files), loader: 'js' }
@@ -269,7 +290,8 @@ export async function bundle(input: BundleInput): Promise<BundleResult> {
       bundle: true,
       write: false,
       outdir: '/',
-      publicPath: '/',
+      // Next to the script and the style sheet, wherever those are served from.
+      publicPath: './',
       entryNames: '[name]-[hash]',
       assetNames: 'assets/[name]-[hash]',
       format: 'esm',

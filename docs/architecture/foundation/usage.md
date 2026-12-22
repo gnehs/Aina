@@ -168,7 +168,19 @@ test('只授權 A 的 token 讀 B 的節點，回應和專案不存在逐位元�
 | `POST /auth/invite/<代碼>/sso`、`POST /auth/reset/<代碼>/sso` | 用 SSO 接受邀請（帶帳號欄位）或完成重設，回應同上 |
 | `GET /auth/sso/callback` | 身分服務導回來的網址。成功 303 到 `returnTo`、`/settings/login`（連結）或 `/`（邀請和重設）。失敗 303 回出發的頁面，帶 `?sso=<原因>`，原因是 `auth/sso.ts` 的 `SsoFailure`。停用、不在群組（包括靠群組建立帳號後離開的人）、被名冊關掉都是同一個 `not_allowed` |
 
-| `GET /auth/app` | 網頁的網址把人送來確認登入。開得了就 303 回網頁，帶一次性代碼；沒登入 303 到 `/open-app`（顯示登入頁）；其他一律同一個 404 |
+
+`/app/<名稱>/` 底下是 Agent 寫的 APP（決定 26）。它不讀登入 cookie，除了發頁面的那一刻：
+
+| 位址 | 用途 |
+|---|---|
+| `GET /app/<名稱>/…`、`GET /app/<名稱>/preview/<第幾版>/…` | APP 的頁面。瀏覽器直接打開時是外框頁，在 iframe 裡時是 APP。沒登入時走 `/open-app?to=<路徑>`，登入後回來 |
+| `POST …/_aina/api/<動作>` | 標了 `app` 的動作。`Authorization: Bearer <頁面的憑證>`，回應和 `/api/actions` 相同 |
+| `POST …/_aina/renew` | 換一把新的憑證，回 `{ token, expiresIn, fileKey, page }` |
+| `GET …/_aina/me`、`POST …/_aina/error` | 打開的人是誰；APP 自己回報的錯誤 |
+| `GET …/_aina/file/<頁面>/<期限>/<簽章>/<檔案>/<版本>` | 檔案庫的一個檔案。`?download` 是下載 |
+| `GET …/_aina/p/<鑰匙>/<檔案>` | 這一版的程式、樣式和圖片 |
+
+其他路由一律拒絕 `Origin: null`，和不是頁面導覽的跨站請求。每個 `/app/` 的回應都從 `adapters/apps.ts` 的 `handle` 送出並蓋上 `adapters/app-policy.ts` 的標頭，新增路由時不用自己加。
 
 Agent 還沒有 token 時用下面三個位址連接（決定 18）。它們不讀 cookie，沒有 `Origin` 也收，因為 `curl` 不會送；瀏覽器送來的 `Origin` 不對時照樣拒絕。內容最大 4 KB。
 

@@ -1123,7 +1123,7 @@ try {
     await address.fill(url)
     await address.press('Enter')
     await page
-      .getByText(/不能連到 .*preview\.localhost/)
+      .getByText(/不能連到 localhost/)
       .first()
       .waitFor()
     expectRefusal()

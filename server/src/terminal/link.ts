@@ -13,7 +13,7 @@ export type LinkOptions = {
   readonly env: Readonly<Record<string, string | undefined>>
 }
 
-const passed = ['PATH', 'HOME', 'TMPDIR', 'TZ', 'AINA_APP_ORIGIN', 'AINA_DNS', 'AINA_BROWSER_DNS', 'AINA_PORT']
+const passed = ['PATH', 'HOME', 'TMPDIR', 'TZ', 'AINA_DNS', 'AINA_BROWSER_DNS', 'AINA_PORT']
 
 export function createLink(
   opts: LinkOptions,

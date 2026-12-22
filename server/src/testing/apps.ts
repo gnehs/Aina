@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { SiteOptions } from '../app'
 import type { AppOverview } from '../apps/service'
+import { fileSignature, type PageKeys } from '../auth/apps'
 import type { Session } from '../core/actor'
 import type { NodeId, ProjectId } from '../core/ids'
 import { tempDir } from './tmp'
@@ -122,45 +123,76 @@ export async function onward(res: Response): Promise<string | null> {
   return res.headers.get('location') ?? refresh?.replaceAll('&amp;', '&') ?? null
 }
 
-/** A person's browser at an app's address: it logs in through Aina the way a real one is sent. */
+/** What a browser says of a request, by where it comes from. */
+export const says = {
+  /** Someone typed the address or followed a link. */
+  opening: { 'sec-fetch-dest': 'document', 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'none' },
+  /** Aina's page, or the page around an app, puts it in a frame. */
+  framing: { 'sec-fetch-dest': 'iframe', 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'same-origin' },
+  /** The app in that frame goes somewhere by itself. */
+  moving: { 'sec-fetch-dest': 'iframe', 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'cross-site' },
+  /** The app's script asks for something. */
+  asking: { origin: 'null', 'sec-fetch-dest': 'empty', 'sec-fetch-mode': 'cors', 'sec-fetch-site': 'cross-site' },
+} as const
+
+type Meta = PageKeys & { readonly base: string; readonly now: number }
+const unescaped = (s: string) => s.replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&amp;', '&')
+
+/** What a page of an app was given to work with. */
+export function metaOf(body: string): Meta | null {
+  const content = body.match(/<meta name="aina-app" content="([^"]+)">/)?.[1]
+  return content ? (JSON.parse(unescaped(content)) as Meta) : null
+}
+
+/** A person's browser. It keeps Aina's login cookie, and sends it where a browser would. */
 export function visitor(s: ServedWorld, loginSecret: string | null) {
-  const jars = new Map<string, Map<string, string>>([
-    [`localhost:${s.port}`, new Map(loginSecret ? [['aina_login', loginSecret]] : [])],
-  ])
-  const jar = (host: string) => jars.get(host) ?? jars.set(host, new Map()).get(host) ?? new Map<string, string>()
-  async function request(url: string, init: RequestInit = {}): Promise<Response> {
-    const { host } = new URL(url)
-    const headers = new Headers(init.headers)
-    headers.set('cookie', [...jar(host)].map(([k, v]) => `${k}=${v}`).join('; '))
-    if (!headers.has('accept')) headers.set('accept', 'text/html')
-    const res = await s.fetch(url, { ...init, headers })
-    for (const c of res.headers.getSetCookie()) {
-      const [name = '', value = ''] = (c.split(';')[0] ?? '').split('=')
-      if (/max-age=0(;|$)/i.test(c)) jar(host).delete(name)
-      else jar(host).set(name, value)
-    }
-    return res
-  }
+  const cookie = loginSecret ? { cookie: `aina_login=${loginSecret}` } : undefined
+  const request = (url: string, init: RequestInit = {}) =>
+    s.fetch(new URL(url, s.site).href, { ...init, headers: { ...cookie, ...(init.headers as Record<string, string>) } })
   return {
     request,
-    cookies: (host: string) => jar(host),
-    /** Follows redirects like a browser. */
-    async open(url: string): Promise<{ url: string; status: number; body: string; headers: Headers }> {
-      let at = url
-      for (let i = 0; i < 10; i++) {
-        const res = await request(at)
-        const to = await onward(res)
-        if (!to) return { url: at, status: res.status, body: await res.text(), headers: res.headers }
-        at = new URL(to, at).href
+    /** The app's page as it stands in a frame, and what its script can do from there. */
+    async open(url: string) {
+      const res = await request(url, { headers: says.framing })
+      const body = await res.text()
+      const meta = metaOf(body)
+      let token = meta?.token ?? 'none'
+      const base = meta?.base ?? new URL(url, s.site).pathname
+      /** No cookie: a page with no origin does not send one. */
+      const ask = (path: string, init: RequestInit = {}) =>
+        s.fetch(new URL(`${base}_aina/${path}`, s.site).href, {
+          ...init,
+          headers: { ...says.asking, authorization: `Bearer ${token}`, ...(init.headers as Record<string, string>) },
+        })
+      return {
+        status: res.status,
+        headers: res.headers,
+        body,
+        meta,
+        base,
+        ask,
+        api: (action: string, input: unknown, headers: Record<string, string> = {}) =>
+          ask(`api/${action}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', ...headers },
+            body: JSON.stringify(input),
+          }),
+        async renew(): Promise<number> {
+          const r = await ask('renew', { method: 'POST' })
+          if (r.ok) token = ((await r.json()) as { value: PageKeys }).value.token
+          return r.status
+        },
+        /** One of the app's own files, as its page names it. */
+        file: (path: string, headers: Record<string, string> = says.asking) =>
+          s.fetch(new URL(path, s.site).href, { headers }),
+        script: () => body.match(/src="([^"]+\/app-[A-Z0-9]+\.js)"/)?.[1] ?? '',
+        /** The signed address of a file in the library, as the SDK makes it. */
+        fileUrl(id: string, version: number, until = (meta?.now ?? 0) + 30 * 60_000) {
+          const mac = fileSignature(meta?.fileKey ?? '', id, version, until)
+          return `${s.site}${base}_aina/file/${meta?.page}/${until}/${mac}/${id}/${version}`
+        },
       }
-      throw new Error(`too many redirects from ${url}`)
-    },
-    api(origin: string, action: string, input: unknown, headers: Record<string, string> = {}) {
-      return request(`${origin}/_aina/api/${action}`, {
-        method: 'POST',
-        headers: { origin, 'content-type': 'application/json', accept: 'application/json', ...headers },
-        body: JSON.stringify(input),
-      })
     },
   }
 }
+export type OpenedApp = Awaited<ReturnType<ReturnType<typeof visitor>['open']>>

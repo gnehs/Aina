@@ -11,6 +11,7 @@ import type { Directories } from '../auth/directory'
 import type { Client } from '../auth/logins'
 import type { WebAuth } from '../auth/web'
 import type { Session } from '../core/actor'
+import { appsPath } from '../core/apps'
 import { connectGuide } from '../core/connect-guide'
 import { notFound } from '../core/errors'
 import {
@@ -27,14 +28,13 @@ import {
 import { text } from '../core/text'
 import type { Registry } from '../registry'
 import { clientAddress, type TrustedProxies } from './address'
-import type { AppSite } from './apps'
+import { type AppSite, isAppPath } from './apps'
 import { bodyLimit, withinBodyLimit } from './body'
 import { createFileRoutes, fileResponse, linkGone } from './files'
 import { gitLoginRequired } from './git'
 import { type LiveHandler, openBrowserLive, openTerminalLive } from './live'
 import { handleMcpRequest, type McpDeps } from './mcp'
 import {
-  appProblemPage,
   invitePage,
   linkInvalidPage,
   loginConfirmPage,
@@ -73,9 +73,8 @@ export const localOrigins = (port: number): string[] =>
   ['localhost', '127.0.0.1', '[::1]'].map((host) => `http://${host}:${port}`)
 
 /**
- * On HTTPS the name starts with __Host-, which a browser takes only from this very host. Agents' web pages
- * live on sibling names, and a page there could otherwise set a cookie for the whole domain and log its
- * visitor in to Aina as someone else.
+ * On HTTPS the name starts with __Host-, which a browser takes only from this very host: a page on a
+ * sibling name could otherwise set a cookie for the whole domain and log its visitor in as someone else.
  */
 const cookieNames = {
   http: { login: 'aina_login', flow: 'aina_sso' },
@@ -86,18 +85,20 @@ const deviceCookie = 'aina_device'
 const ssoCallback = '/auth/sso/callback'
 
 /**
- * On every response. Scripts, styles and requests come only from this origin, so injected markup
- * cannot run or call out; no other site may frame Aina; a browser never guesses a content type.
- * The Referer leaves only for this origin, so a link token in a page's address never reaches
- * another site. `same-origin` rather than `no-referrer`: the latter makes the browser send
+ * On every response of Aina's own; what is under /app/ has its own (adapters/app-policy.ts). Scripts,
+ * styles and requests come only from this origin, so injected markup cannot run or call out; no other
+ * site may frame Aina; a browser never guesses a content type. Frames hold apps, which go nowhere but
+ * under /app/, and files. The Referer leaves only for this origin, so a link token in a page's address
+ * never reaches another site. `same-origin` rather than `no-referrer`: the latter makes the browser send
  * `Origin: null` on a page's own form posts, which the Origin check refuses.
  */
-export const securityHeaders: Readonly<Record<string, string>> = {
+export const securityHeaders = (origins: readonly string[]): Readonly<Record<string, string>> => ({
   'content-security-policy': [
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self'",
     "img-src 'self' data: blob:",
+    `frame-src ${origins.flatMap((o) => [`${o}${appsPath}`, `${o}/api/files/content/`]).join(' ')}`,
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",
@@ -105,7 +106,7 @@ export const securityHeaders: Readonly<Record<string, string>> = {
   ].join('; '),
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'same-origin',
-}
+})
 
 /** Bun.serve passes the server as env; app.request() in tests passes nothing. */
 type Env = {
@@ -155,7 +156,7 @@ export function createHttpApp(deps: {
   siteUrl: string
   files: Files['web']
   exports: Exports['web']
-  /** Agents' web pages, each at an address of its own (adapters/apps.ts). */
+  /** The apps agents write, under /app/ (adapters/apps.ts). */
   apps: AppSite
   git: (session: Session, request: Request, repo: string, path: string) => Promise<Response>
   browser: Browser
@@ -221,7 +222,7 @@ export function createHttpApp(deps: {
     return (at.find((u) => u.protocol === 'https:') ?? at[0])?.origin ?? deps.siteUrl
   }
 
-  /** App subdomains share the site, so SameSite does not stop them: cookie writes must name an allowed Origin. */
+  /** SameSite stops neither a sibling name nor, in Safari, an app's page: cookie writes must name an allowed Origin. */
   const originAllowed = (request: Request) => origins.includes(request.headers.get('origin') ?? '')
 
   /**
@@ -261,26 +262,50 @@ export function createHttpApp(deps: {
     return { session }
   }
 
-  /** First of all: a request for an app's address meets none of Aina's own routes, headers or cookies. */
-  app.use('*', async (c, next) => {
-    const place = deps.apps.placeOf(c.req.raw)
-    return place ? deps.apps.handle(c.req.raw, place) : next()
-  })
-
+  const own = Object.entries(securityHeaders(sites.map((u) => u.origin)))
   app.use('*', async (c, next) => {
     await next()
-    for (const [name, value] of Object.entries(securityHeaders)) {
-      if (!c.res.headers.has(name)) c.res.headers.set(name, value)
-    }
+    if (isAppPath(c.req.path)) return
+    for (const [name, value] of own) if (!c.res.headers.has(name)) c.res.headers.set(name, value)
   })
 
   /** Every request, reads included: a rebound name could otherwise read whatever a login cookie opens. */
   app.use('*', async (c, next) => {
-    if (c.req.path === '/healthz' || hostAllowed(c.req.raw)) return next()
+    const allowed = hostAllowed(c.req.raw)
+    if (allowed && isAppPath(c.req.path)) {
+      const login = () => {
+        const secret = getCookie(c, names(c.req.raw).login)
+        return secret ? deps.auth.session(secret) : null
+      }
+      return deps.apps.handle(c.req.raw, siteOf(c.req.raw), login)
+    }
+    if (c.req.path === '/healthz' || allowed) return next()
     const why = deps.config.origins
       ? text.errors.unknownHost(origins[0] ?? '')
       : text.errors.localOnly(deps.config.port)
-    return new Response(why, { status: 403, headers: { 'content-type': 'text/plain; charset=utf-8' } })
+    const refused = new Response(why, { status: 403, headers: { 'content-type': 'text/plain; charset=utf-8' } })
+    return isAppPath(c.req.path) ? deps.apps.sealed(refused) : refused
+  })
+
+  /**
+   * An app's page shares this host and has no origin. Its own headers keep it from asking for anything
+   * here; this is for when they fail, and for reads, which the next rule lets by. Safari sends the login
+   * cookie even with those. Opening an address in the browser is not asking, so that is let through.
+   */
+  app.use('*', async (c, next) => {
+    const h = c.req.raw.headers
+    const site = h.get('sec-fetch-site')
+    const stranger = h.get('origin') === 'null' || site === 'cross-site' || site === 'same-site'
+    const opening = c.req.method === 'GET' && h.get('sec-fetch-mode') === 'navigate'
+    if (!stranger || opening) return next()
+    // Neither of these goes by a cookie: a token somebody has to hand over, and the secret in an address.
+    if (
+      h.get('origin') !== 'null' &&
+      (h.has('authorization') || /^\/api\/(files|exports)\/(get|put)\//.test(c.req.path))
+    ) {
+      return next()
+    }
+    return failure('bad_origin', text.errors.badOrigin, 403)
   })
 
   /**
@@ -435,20 +460,6 @@ export function createHttpApp(deps: {
   app.all('/git/:repo/:path{.+}', async (c) => {
     const session = c.req.header('authorization') ? deps.authenticate(c.req.raw, 'git') : null
     return session ? deps.git(session, c.req.raw, c.req.param('repo'), c.req.param('path')) : gitLoginRequired()
-  })
-
-  /** An app's address sent someone here to say who they are. Nothing changes but that they get a code. */
-  app.get('/auth/app', (c) => {
-    const who = identify(c, 'web')
-    const query = new URL(c.req.url).searchParams
-    const to = deps.apps.admit('session' in who ? who.session : null, query)
-    c.header('cache-control', 'no-store')
-    c.header('referrer-policy', 'no-referrer')
-    // The web app shows the login page at any address, and comes back here once someone is logged in.
-    if (to === 'login') return c.redirect(`/open-app?${query}`, 303)
-    if (to) return c.redirect(to, 303)
-    const { notFoundTitle: title, notFoundBody: body } = text.apps.page
-    return html(appProblemPage({ title, body, retry: null, home: '', at: 'aina' }), 404)
   })
 
   const loginCookieOptions = (secure: boolean) =>

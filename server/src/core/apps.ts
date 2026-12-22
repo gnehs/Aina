@@ -31,8 +31,31 @@ export function scopeOf(project: ProjectId, manifest: AppManifest, preview: bool
   return { project, nodes, files: manifest.files, preview }
 }
 
-/** An address an app is opened at: the live version's, or the one for previews. */
-export type AppPlace = { readonly label: string; readonly preview: boolean }
+/** One of an app's addresses, under /app/<label>/ on Aina's own. */
+export type AppPlace = {
+  readonly label: string
+  readonly at: { readonly kind: 'live' } | { readonly kind: 'preview'; readonly number: number }
+}
+
+/** Where every app is. Nothing of Aina's own is under it, and Aina's own pages are never served from it. */
+export const appsPath = '/app/'
+/** The platform's own files for the pages of every app. No app's name starts with `_`. */
+export const platformPath = `${appsPath}_aina/`
+/** Ends in a slash. */
+export function pathOf(place: AppPlace): string {
+  const own = `${appsPath}${place.label}/`
+  return place.at.kind === 'live' ? own : `${own}preview/${place.at.number}/`
+}
+
+/** A path under /app/ → which app's address it is and what of the app is asked for. null: no app could have it. */
+export function placeAt(path: string): { place: AppPlace; rest: string | null } | null {
+  const [, label, rest] = path.match(/^\/app\/([a-z0-9][a-z0-9-]{0,62})(\/.*)?$/) ?? []
+  if (label === undefined) return null
+  const [, number, inPreview] = rest?.match(/^\/preview\/([1-9]\d{0,8})(\/.*)?$/) ?? []
+  return number === undefined
+    ? { place: { label, at: { kind: 'live' } }, rest: rest?.slice(1) ?? null }
+    : { place: { label, at: { kind: 'preview', number: Number(number) } }, rest: inPreview?.slice(1) ?? null }
+}
 
 /** Something a build could not accept, said so that whoever wrote the code can fix it. */
 export type BuildIssue = {
@@ -59,6 +82,8 @@ export type AppBuild = {
   readonly manifest: AppManifest | null
   /** It has been live, or was about to be: it is never cleaned up. */
   readonly kept: boolean
+  /** How its files expect to be served (apps/bundle.ts). An older one is built again before it opens. */
+  readonly format: number
   readonly requested: { readonly at: string; readonly note: string; readonly by: ActorSnapshot } | null
 }
 /** A build that can be shown: it has files, a number and a manifest. */

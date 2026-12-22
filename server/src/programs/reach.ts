@@ -7,30 +7,21 @@ import { type OpenedAddress, opens, siteCovers, type Target } from '../core/reac
 import { isPublicAddress, mayBeOpened } from './address'
 import { type Lookup, type Policy, resolveWith } from './proxy'
 
-/** Aina's own names, `*` for any one label or part of it, and the ports it is opened on. */
+/** Aina's own names, and the ports it is opened on. */
 export type OwnName = { readonly host: string; readonly port: number }
 
-/**
- * Those in AINA_ORIGIN, and in AINA_APP_ORIGIN the names of every web page an agent made, with `*` for
- * the part that differs.
- */
+/** Those in AINA_ORIGIN. The apps agents write are at the same names, so this keeps them out of reach too. */
 export const ownNames = (...origins: readonly (string | undefined)[]): OwnName[] =>
   origins
     .flatMap((list) => list?.split(',') ?? [])
     .flatMap((o) => {
-      const url = o.trim().replace('{app}', 'any--app')
+      const url = o.trim()
       if (!URL.canParse(url)) return []
       const u = new URL(url)
       const port = Number(u.port) || (u.protocol === 'https:' ? 443 : 80)
       // An IPv6 address stands in brackets in a URL and nowhere else.
-      return [{ host: u.hostname.replace('any--app', '*').replace(/^\[(.*)\]$/, '$1'), port }]
+      return [{ host: u.hostname.replace(/^\[(.*)\]$/, '$1'), port }]
     })
-
-const isNamed = (name: string, host: string) => {
-  const [before = '', after] = name.split('*')
-  if (after === undefined) return name === host
-  return host.length > name.length - 1 && host.startsWith(before) && host.endsWith(after)
-}
 
 const ownAddressesMs = 60_000
 /** Sooner when a name of Aina's own could not be looked up. */
@@ -55,7 +46,7 @@ export function createReach(
       const round = { until: Date.now() + ownAddressesMs, done: Promise.resolve() }
       round.done = Promise.all(
         [...new Set(opts.own.map((o) => o.host))].map(async (name) => {
-          const found = await resolveWith(opts, name.replace('*', 'any--app')).catch(() => [])
+          const found = await resolveWith(opts, name).catch(() => [])
           if (typeof found !== 'string' && found.length) led.set(name, found)
           else round.until = Date.now() + askAgainMs
         }),
@@ -77,7 +68,7 @@ export function createReach(
       return {
         trusts: (t) => opts.allowPrivate.includes(`${t.host}:${t.port}`),
         byName(t) {
-          if (opts.own.some((o) => isNamed(o.host, t.host))) return 'aina'
+          if (opts.own.some((o) => o.host === t.host)) return 'aina'
           if (listed(t) || may.opened().some((a) => opens(a, t, null))) return null
           const ip = parseIp(t.host)
           return ip && !isPublicIp(ip) ? (mayOpen(t.host) ? 'not_opened' : 'never') : 'not_listed'

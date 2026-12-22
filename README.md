@@ -86,7 +86,6 @@ AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d
 | 變數 | 預設 | 說明 |
 |---|---|---|
 | `AINA_ORIGIN` | 空 | 你在瀏覽器輸入的位址，例如 `http://192.168.1.10:3000` 或 `https://aina.example.com`，用逗號分隔可以列多個。Aina 只回應這些網址，紀錄和 `login-link` 印出的連結用第一個。沒設時只回應 `http://localhost:<容器內的連接埠>`（和 `127.0.0.1`、`[::1]`），見上面的「從別的裝置連線要設 `AINA_ORIGIN`」。 |
-| `AINA_APP_ORIGIN` | 空 | AI 夥伴寫的 APP 要用什麼網址打開，例如 `https://{app}.apps.example.com`。見下面的「APP 的網址」。只在本機用 `localhost` 開 Aina 時不用設。 |
 | `AINA_TRUSTED_PROXIES` | 空 | 前面有反向代理時才設，見下面的「放在反向代理後面」。可以是代理的層數（`1`），或代理的 IP 和網段，用逗號分隔（`172.18.0.0/16`）。沒設時 Aina 不讀 `X-Forwarded-For`。 |
 | `PORT` | `3000` | 容器內的連接埠。要換對外的連接埠，改 `ports` 的左邊那個數字，不要改這個。 |
 | `AINA_DATA` | `/data` | 資料夾位置。映像已經設好，不用動。 |
@@ -122,18 +121,11 @@ AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d
 
 ### APP 的網址
 
-AI 夥伴寫的每個 APP 都要有自己的網址，和 Aina 分開。這樣 APP 裡的程式才拿不到你在 Aina 的登入。沒設定時 APP 可以建置，但打不開。
+AI 夥伴寫的 APP 就在 `AINA_ORIGIN` 底下的 `/app/<名稱>/`，不用另外設定網域、DNS 或憑證。反向代理要把 `/app/` 原樣轉送，也不要改掉 `Content-Security-Policy` 和 `Connection-Allowlist` 這兩個回應標頭：APP 靠它們和你的登入隔開。
 
-- **只在本機用 `http://localhost:3000`**：不用設。APP 的網址是 `http://<名稱>.localhost:3000`，Chrome、Edge 和 Firefox 會自動連到本機。
-- **有網域**：設 `AINA_APP_ORIGIN=https://{app}.apps.example.com`。`{app}` 會換成每個 APP 的名稱，前後可以加字，但只能有一層，例如 `https://{app}-app.example.com` 也可以。要做三件事：
-  1. DNS 加一筆萬用字元紀錄 `*.apps.example.com`，指到和 Aina 一樣的地方。
-  2. 反向代理用 `*.apps.example.com` 的萬用字元憑證，轉到同一個 Aina，原樣轉送 `Host`。
-  3. 每個 APP 還有一個預覽用的網址 `<名稱>-preview`，同一筆紀錄和憑證就包含了。
-- **只有 IP**：IP 沒有子網域，APP 打不開。要有一個名稱，內部 DNS 的也可以。
+請用新版的瀏覽器：Chrome、Edge、Firefox，或 Safari 16.4 以上。
 
-請用 HTTPS。HTTP 底下，子網域上的 APP 能替 Aina 的網址塞一個假的登入 cookie；HTTPS 時 cookie 名稱以 `__Host-` 開頭，瀏覽器不接受。
-
-`{app}` 的網域不要和別的服務共用上層的 cookie。最嚴的做法是用一個完全分開的網域。
+以前設過 `AINA_APP_ORIGIN` 的話可以拿掉，現在沒有作用。舊的子網域網址不能用了，APP 不用重做，第一次打開會慢幾秒。
 
 ### Unraid 和 NAS
 
@@ -335,7 +327,6 @@ COMPOSE_PROFILES=browser AINA_ORIGIN=http://192.168.1.10:3000 docker compose up 
 
 - `/data` 掛的是主機路徑（例如 Unraid）時，把 `browser` 服務的第一個 volume 改成 `- /mnt/cache/appdata/aina/users:/profiles`，舊版 Docker 也適用。
 - `deploy/browser-seccomp.json` 是 Docker 預設的清單，加上 Chromium 自己的沙箱要用的四個系統呼叫（`clone`、`unshare`、`setns`、`chroot`）。少了它 Chromium 不會啟動，畫面會說是沙箱的問題。不要改用 `seccomp=unconfined`、`privileged` 或 `--no-sandbox`，網頁裡的惡意程式就靠沙箱擋。
-- 有設 `AINA_APP_ORIGIN` 的話，`browser` 服務也要設同一個值，瀏覽器才知道那些網址是 Aina 的，不去打開。
 - 主機關掉了 user namespace 也會有同樣的訊息。Debian 系看 `sysctl kernel.unprivileged_userns_clone`，Ubuntu 看 `sysctl kernel.apparmor_restrict_unprivileged_userns`。
 - Chromium 的安全更新要重新建置才會拿到：`docker compose build --pull --no-cache browser`，建議每個月做一次。
 
@@ -423,7 +414,6 @@ COMPOSE_PROFILES=terminal AINA_ORIGIN=http://192.168.1.10:3000 docker compose up
 
 - 和瀏覽器一起用時寫 `COMPOSE_PROFILES=browser,terminal`。
 - `/data` 掛的是主機路徑（例如 Unraid）時，把 `terminal` 服務的第一個 volume 改成 `- /mnt/cache/appdata/aina/workspaces:/workspaces`。
-- 有設 `AINA_APP_ORIGIN` 的話，`terminal` 服務也要設同一個值，指令才連不到 AI 夥伴寫的 APP。
 - 容器用 root 啟動，因為它要替每個專案換成不同的系統使用者。`cap_add` 那七項和 seccomp 清單就是它需要的全部，不要改成 `privileged`，也不要加 `SYS_ADMIN`。隔離有一項不成立時，它不會提供終端機，節點上會寫原因。
 - 只有一個容器的跑法（`--target single` 或 `aina`）沒有終端機。
 - 映像裡工具的安全更新要重新建置才會拿到：`docker compose build --pull --no-cache terminal`。

@@ -13,10 +13,9 @@ import { clientAddress, parseTrustedProxies, type TrustedProxies } from './adapt
 import { createAppSite } from './adapters/apps'
 import { uploadFinisher } from './adapters/files'
 import { createGitRoutes } from './adapters/git'
-import { type Authenticate, createHttpApp, localOrigins, type StaticHandler } from './adapters/http'
+import { type Authenticate, createHttpApp, type StaticHandler } from './adapters/http'
 import { createApps } from './apps/service'
-import { appSitesFor } from './apps/sites'
-import { createAppAuth } from './auth/apps'
+import { createAppPages } from './auth/apps'
 import { createConnections } from './auth/connect'
 import { createDirectory } from './auth/directory'
 import { resumeSession } from './auth/grantee'
@@ -81,8 +80,6 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     origins: origins.length ? origins : null,
     /** Proxies allowed to name the client in X-Forwarded-For; none unless declared. */
     trustedProxies,
-    /** Where agents' web pages are opened, with {app} for each one's name. */
-    appOrigin: env.AINA_APP_ORIGIN?.trim() || null,
     fileLimits: {
       ...defaultFileLimits,
       maxFileBytes: megabytes(env, 'AINA_MAX_FILE_MB', defaultFileLimits.maxFileBytes),
@@ -144,7 +141,6 @@ export type SiteOptions = {
   now?: () => Date
   trustedProxies?: TrustedProxies
   sso?: SsoConfig | null
-  appOrigin?: string | null
   /** Shorter waits for tests. */
   ssoTiming?: Parameters<typeof createSso>[2]['timing']
   fileLimits?: Partial<FileLimits>
@@ -202,11 +198,6 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     paths,
     siteUrl,
     now,
-    sites: appSitesFor(
-      site.appOrigin ?? null,
-      site.origins?.length ? site.origins : localOrigins(site.port ?? 3000),
-      site.port ?? 3000,
-    ),
     metaFor: (session, action, reason) => writeMetaFor(aina, session, action, reason === null ? {} : { reason }),
   })
   try {
@@ -384,8 +375,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     }
     aina.touchToken(t.id, at.toISOString(), from)
   }
-  const appAuth = createAppAuth(aina, now)
-  const appSite = createAppSite({ apps, auth: appAuth, invoke, registry, files: files.web, siteUrl })
+  const appPages = createAppPages(aina, now)
+  const appSite = createAppSite({ apps, pages: appPages, invoke, registry, files: files.web, siteUrl })
   const webAuth = createWebAuth(aina, { rp, limits, argon2, sso })
 
   return {

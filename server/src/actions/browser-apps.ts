@@ -47,8 +47,12 @@ export type AppTabDeps = {
   readonly resume: (grantee: Grantee) => Session | null
   readonly apps: Pick<Apps, 'project' | 'web'>
   readonly tryOut: (
-    session: Session | null,
-    at: { readonly place: AppPlace; readonly buildId: BuildId | null; readonly mayWrite: boolean },
+    tab: {
+      readonly ticket: string
+      readonly session: Session | null
+      readonly place: AppPlace
+      readonly mayWrite: boolean
+    },
     asked: AppRequest,
     body: Buffer,
   ) => Promise<{ response: Response; build: Build | null }>
@@ -82,7 +86,7 @@ export function createAppTabs(deps: AppTabDeps) {
       const facts = { place, title, build, nodeId: wish.nodeId, projectId: h.project.id }
       visits.set(ticket, { ...who, ...facts, grantee, listed: false })
       return {
-        app: { base, ticket, readOnly: place.preview } satisfies AppTicket,
+        app: { base, ticket, readOnly: place.at.kind === 'preview' } satisfies AppTicket,
         url,
         title,
         build,
@@ -92,7 +96,9 @@ export function createAppTabs(deps: AppTabDeps) {
 
     info(ticket: string | null): AppTabInfo | null {
       const v = ticket === null ? undefined : visits.get(ticket)
-      return v ? { nodeId: v.nodeId, title: v.title, number: v.build.number, preview: v.place.preview } : null
+      return v
+        ? { nodeId: v.nodeId, title: v.title, number: v.build.number, preview: v.place.at.kind === 'preview' }
+        : null
     },
 
     /** The same words with places in the build turned into places in the source. */
@@ -112,13 +118,12 @@ export function createAppTabs(deps: AppTabDeps) {
       const state = aina.browserState(v.agentId, v.projectId)
       const session = state === null ? null : deps.resume(v.grantee)
       const { response, build } = await deps.tryOut(
-        session,
         // While the person is in control nothing may be written in the agent's name, and a paused agent rests.
-        { place: v.place, buildId: v.place.preview ? v.build.id : null, mayWrite: state === 'on' },
+        { ticket, session, place: v.place, mayWrite: state === 'on' },
         asked,
         body,
       )
-      if (build && !v.place.preview) v.build = build
+      if (build) v.build = build
       const content = await bytesOf(response, maxAnswerBytes)
       return content && { head: { status: response.status, headers: [...response.headers] }, body: content }
     },

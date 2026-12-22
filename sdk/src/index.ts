@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, call, get, toAinaError } from './client'
+import { fileAddress } from './host'
 import type {
   AinaError,
   CellValue,
@@ -221,7 +222,7 @@ function links(value: CellValue | undefined): Link[] {
 }
 
 const sdk: Sdk = {
-  me: () => get<Me>('/_aina/me'),
+  me: () => get<Me>('me'),
   database,
   links,
   newRowId,
@@ -242,7 +243,7 @@ const sdk: Sdk = {
     const { value } = await call('files.list', options)
     return value.unchanged ? { files: [], total: 0 } : { files: value.files, total: value.total }
   },
-  fileUrl: (file, options = {}) => `/_aina/files/${file.id}/${file.version}${options.download ? '?download' : ''}`,
+  fileUrl: (file, options = {}) => `${fileAddress(file.id, file.version)}${options.download ? '?download' : ''}`,
   watch: (ids, onChange) =>
     follow(
       () => ({ ifThere: ids }),

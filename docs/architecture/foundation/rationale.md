@@ -437,12 +437,24 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 227. **推送先進隔離區檢查。** `index-pack` 有大小和記憶體上限，樹在展開前先數，24 層互相重複的樹會在上限停下，不會列完。通過後把 pack 檔搬進 repo。
 228. **git 一律在 `/` 執行，不讀使用者和系統設定。** 子程序的工作目錄不能在 repo 裡：在惡意資料夾裡啟動 `bun` 時，它的 `bunfig.toml` 會被執行（實測過）。
 229. **平台的 cookie 在 HTTPS 網址改用 `__Host-`。** 名稱看的是伺服器設定的網址，不是請求自己說的。升級後用 HTTPS 的人要重新登入一次。
-230. **沒有登入時回一張會自動前進的頁面，不是 303。** Chromium 的 `Connection-Allowlist` 會擋所有重新導向（`ERR_UNSAFE_REDIRECT`），登入過期的網頁重新載入時會卡住。這張頁面沒有網頁的程式，只有它不帶這個標頭。
+230. **沒有登入時回一張會自動前進的頁面，不是 303。** Chromium 的 `Connection-Allowlist` 會擋所有重新導向（`ERR_UNSAFE_REDIRECT`）。改成路徑後（第 450 條）只有直接打開時才用這張頁面。
 231. **不可信的 `Bun.write(path, Bun.file(p).slice(n))`。** Bun 1.4.4 會忽略位移，寫出整個檔案。拆出 pack 時用 `createReadStream({ start })`。
 232. **`react` 是 `sdk/` 的依賴，不是 `server/` 的。** 伺服器只把它的檔案交給打包器。放在 server 時 Biome 會對後端套用 React 的規則。
 233. **同時建置太多而跳過的，不記下輸入。** 下次打開節點或呼叫 `get_app` 就會再建一次。其他失敗都要改程式才會好，不重試。
 234. **時間（M5 Pro，同時有別的工作在跑）。** `git push` 含檢查和建置約 0.35 秒。換回舊版約 0.1 秒。建置子程序用約 300 MB 記憶體。
 235. **套件只多一個 `esbuild-wasm`（MIT），加上給網頁用的 `react`、`react-dom`（MIT）。** Dockerfile 多裝 `git`。
+
+**APP 的網址改成路徑（決定 26）**
+
+450. **`/app/` 底下的回應只有一個出口。** `adapters/apps.ts` 內部傳的是「內容加標頭政策」，不是 `Response`，只有 `handle` 把兩者合起來。漏掉標頭因此是型別錯誤。host 不對時由 `sealed` 蓋同一份。測試對每一種路徑、方法和標頭組合都打一次。
+451. **標頭由一個函式產生，外部網站的名稱是 branded type。** `appPolicy(ground, hosts)` 產生 CSP 和 `Connection-Allowlist`。`OutsideHost` 只有 `outsideHost()` 造得出來，所以沒檢查過的字串進不了標頭。
+452. **憑證放記憶體，不進 `aina.db`。** 每 15 分鐘換一次，寫進資料庫只會多一堆很快過期的列。重新啟動時頁面自己重新載入。`app_sessions` 整張表拿掉，`app_hosts` 留著，名稱沿用。
+453. **換憑證時，舊的還能用 30 秒。** 換的那一刻可能有請求在路上。過了之後又有人拿舊的來換，表示有兩個人拿著同一份，兩份一起作廢。
+454. **檔案的簽章由頁面自己算。** `fileUrl()` 是同步的，已經寫好的 APP 直接放進 `<img src>`。頁面拿到自己的一把金鑰，用它簽 `檔案/版本/期限`。`crypto.subtle` 是非同步的，所以 `sdk/src/sign.ts` 有一份同步的 HMAC-SHA256，和 `node:crypto` 比對過 200 種長度。
+455. **iframe 和標頭的 sandbox 同一個來源（`core/app-frame.ts`）。** 主畫面、外框和回應標頭都 import 它，上層認訊息的函式也在那裡。外框的程式不能 import，所以把同一個函式的原始碼放進去。
+456. **舊版的重建用 `app_builds.format`。** 產物的格式改變時數字加一，第一次打開時用同一個 commit 重建。新檔案寫好、資料列指過去之後才刪掉舊的，中間當機也打得開。
+457. **JS 匯入的檔案網址用 `new URL(路徑, import.meta.url)`。** 每個登入的程式路徑不同，`publicPath` 不能寫死。
+458. **Aina 主站多了 `frame-src`。** `/app/` 給 APP，`/api/files/content/` 給 PDF 預覽，那裡本來就有 iframe，只是以前沒有寫明。`frame-ancestors 'none'` 沒有放寬。
 
 ## Open questions and risks
 

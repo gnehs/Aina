@@ -1,9 +1,9 @@
 import './app/app.css'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { useDetails } from '../main/Details'
-import { addressOf, frameSandbox } from './app/address'
+import { addressOf, frameAllow, frameMessage, frameSandbox } from './app/address'
 import { OpenLink, useChoosing } from './app/parts'
 import { type App, type Opened, useAppState, useOpened, type Version } from './app/store'
 
@@ -47,7 +47,7 @@ function Stage({ store, developer, owner }: Opened) {
     )
   }
 
-  const src = app.openable ? addressOf(app, preview) : null
+  const src = addressOf(app, preview)
   const shown = preview?.buildId ?? app.live?.buildId
   const broken = developer && !app.building && app.latest !== null && !app.latest.ok
   const problems = (
@@ -94,6 +94,26 @@ function Stage({ store, developer, owner }: Opened) {
 function Frame({ src, title }: { src: string; title: string }) {
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [attempt, setAttempt] = useState(0)
+  /** Where in the app its page is. The frame itself says so, and goes there again when it is put in anew. */
+  const [path, setPath] = useState(src)
+  const frame = useRef<HTMLIFrameElement>(null)
+  const at = useRef(src)
+  const again = useCallback(() => {
+    setPath(at.current)
+    setState('loading')
+    setAttempt((n) => n + 1)
+  }, [])
+  useEffect(() => {
+    const heard = (e: MessageEvent) => {
+      if (e.source === null || e.source !== frame.current?.contentWindow) return
+      const said = frameMessage(e.data, src, location.href)
+      if (!said) return
+      at.current = said.path
+      if (said.aina === 'load') again()
+    }
+    window.addEventListener('message', heard)
+    return () => window.removeEventListener('message', heard)
+  }, [src, again])
   useEffect(() => {
     if (state !== 'loading' || attempt < 0) return
     const timer = setTimeout(() => setState('failed'), FRAME_TIMEOUT_MS)
@@ -103,9 +123,11 @@ function Frame({ src, title }: { src: string; title: string }) {
     <div className="app-frame">
       <iframe
         key={attempt}
-        src={src}
+        ref={frame}
+        src={path}
         title={title}
         sandbox={frameSandbox}
+        allow={frameAllow}
         referrerPolicy="no-referrer"
         onLoad={() => setState('ready')}
       />
@@ -116,14 +138,7 @@ function Frame({ src, title }: { src: string; title: string }) {
       ) : state === 'failed' ? (
         <div className="app-cover">
           <Note title={t.frameFailed}>
-            <button
-              type="button"
-              className="button small"
-              onClick={() => {
-                setState('loading')
-                setAttempt((n) => n + 1)
-              }}
-            >
+            <button type="button" className="button small" onClick={again}>
               {t.retry}
             </button>
             <OpenLink href={src}>{t.openInTab}</OpenLink>
@@ -146,7 +161,6 @@ function Nothing(p: {
   problems: ReactNode
 }) {
   const { app, developer, owner } = p
-  if (!app.openable) return <Note title={t.noAddressTitle} body={t.noAddress} />
   const newest = app.versions[0]
   const takenDown = app.versions.some((v) => v.published)
   if (!developer) return <Note title={takenDown ? t.takenDown : t.notLiveTitle} />

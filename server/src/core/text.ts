@@ -259,8 +259,6 @@ export const text = {
       `收到經過反向代理的請求（連線來自 ${address}），但沒有設定 AINA_TRUSTED_PROXIES。在設定之前，登入的位址限制不會使用這個位址，登入裝置清單也不顯示位址。`,
     badTrustedProxies: (value: string) =>
       `AINA_TRUSTED_PROXIES 看不懂：「${value}」。請填代理的層數（例如 1），或用逗號分隔的位址和網段（例如 10.0.0.0/8,::1）`,
-    badAppOrigin: (value: string) =>
-      `AINA_APP_ORIGIN 看不懂：「${value}」。請填 APP 用的網址，其中一段用 {app} 代替，例如 https://{app}-aina.example.com`,
     browserStopFailed: '關閉瀏覽器時出錯',
     terminalStopFailed: '關閉終端機時出錯',
     sweepFailed: '清除逾期的上傳失敗',
@@ -825,7 +823,6 @@ ${example}`,
       nothingToPublish: '最近一次建置沒有成功，先用 get_app 看錯誤，修好再 push',
       nothingToTry: '還沒有建置成功的版本可以打開。先用 get_app 看錯誤，修好再 push',
       nothingLive: '這個 APP 還沒有上線。要試還沒上線的版本，version 填 preview',
-      notOpenable: '這台伺服器還沒有設定 APP 的網址（AINA_APP_ORIGIN），所以 APP 打不開。請管理員設定',
     },
     rules: {
       liveNotUndoable: '上線的版本不能用撤銷來換。請在 APP 節點的版本清單裡選一版上線',
@@ -886,14 +883,16 @@ ${example}`,
       nodeMissing: (id: string) => `這個專案沒有節點 ${id}，或你看不到它`,
       writeDatabaseOnly: (id: string) => `目前只能寫入資料庫，${id} 不是資料庫。只要讀取就放在 read`,
     },
-    /** Pages shown on an app's own address when the app itself cannot be. */
+    /** Pages shown at an app's address when the app itself cannot be. */
     page: {
       entering: '正在確認你的登入…',
+      loginTitle: '需要登入',
+      loginBody: '你的登入已經結束。請重新整理這一頁，再登入一次。',
       notFoundTitle: '找不到這個 APP',
       notFoundBody: '它可能還沒上線、已經刪除，或你沒有權限。',
-      failedTitle: '沒有登入成功',
-      failedBody: '登入的連結已經用過或過期了。',
-      retry: '再試一次',
+      notReadyTitle: '這個 APP 暫時打不開',
+      notReadyBody:
+        'Aina 更新後要重新準備這個版本，這次沒有成功。請過一會兒再打開。一直不行的話，請開發者重新推送一次。',
       open: '回到 Aina',
     },
     http: {

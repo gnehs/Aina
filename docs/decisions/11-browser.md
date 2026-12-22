@@ -47,7 +47,7 @@ Agent ─MCP─┐                          ┌─ 每個人在每個專案一�
 | 網頁或 Agent 連到內網、本機、雲端 metadata | Chromium 只能經過自己的 proxy。proxy 解析名稱後逐一檢查 IP，再連到**檢查過的那個 IP**，所以換 DNS 答案、轉址、iframe、WebSocket 都經過同一個檢查。只放行公開位址，內嵌 IPv4 的 IPv6 看內嵌的位址，這台機器所在網段的公開 IPv6 也擋 |
 | Chromium 自己解析名稱或直接連線 | `--host-resolver-rules` 讓它解析不了任何名稱，`--proxy-bypass-list=<-loopback>` 讓本機位址也走 proxy，QUIC 關掉 |
 | WebRTC 的 UDP 不走 proxy | `--webrtc-ip-handling-policy=disable_non_proxied_udp`。舊名稱 `--force-webrtc-ip-handling-policy` 在這版不生效，實測 STUN 封包真的打到本機，所以有真的 Chromium 的測試守著 |
-| 在瀏覽器裡登入 Aina，Agent 就能替自己核准 | proxy 依名稱擋掉 `AINA_ORIGIN` 的主機，和 `AINA_APP_ORIGIN` 底下每個 Agent 寫的 APP，不管它解析到哪裡。Agent 測自己寫的 APP 走另一條不連線的路，見[決定 17](17-browser-devtools.md) |
+| 在瀏覽器裡登入 Aina，Agent 就能替自己核准 | proxy 依名稱擋掉 `AINA_ORIGIN` 的主機，不管它解析到哪裡。APP 也在同一個主機上，所以一起擋掉。Agent 測自己寫的 APP 走另一條不連線的路，見[決定 17](17-browser-devtools.md) |
 | 讀本機檔案、設定頁、擴充套件 | 只接受 `http`、`https` 網址；擴充套件關掉；分頁變成其他網址就關掉。上傳只能用檔案庫的檔案 |
 | 別的程式控制瀏覽器 | 除錯介面用 pipe，沒有埠。socket 在 0700 的資料夾 |
 | 頁面攻破 Chromium | 保留 Chromium 的沙箱，不加 `--no-sandbox`。compose 的 `browser` 容器裡沒有 `aina.db`、`projects/` |

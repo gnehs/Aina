@@ -17,8 +17,7 @@ export type LinkOptions = {
 }
 
 const passed = ['PATH', 'HOME', 'TMPDIR', 'TZ', 'XDG_RUNTIME_DIR', 'FONTCONFIG_PATH', 'LIBVA_DRIVER_NAME']
-const settings = (k: string) =>
-  k.startsWith('AINA_BROWSER') || ['AINA_CHROMIUM', 'AINA_APP_ORIGIN', 'AINA_DNS', 'AINA_PORT'].includes(k)
+const settings = (k: string) => k.startsWith('AINA_BROWSER') || ['AINA_CHROMIUM', 'AINA_DNS', 'AINA_PORT'].includes(k)
 
 export function createLink(opts: LinkOptions, onEvent: (e: BrowserEvent, body: Buffer) => void) {
   const env: Record<string, string> = {}

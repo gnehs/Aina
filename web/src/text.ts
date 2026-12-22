@@ -1400,9 +1400,6 @@ export const text = {
     newTab: '（在新分頁開啟）',
     notLive: '還沒有上線。上線之後，看得到這個專案的人都能從這裡打開它。',
     notLiveReader: '這個 APP 還沒有上線。',
-    noAddress:
-      '這個 Aina 還沒有設定 APP 的網址，所以建好的 APP 打不開。請管理員設定 AINA_APP_ORIGIN，做法在 README 的「APP 的網址」。',
-    noAddressTitle: '這個 APP 打不開',
     notLiveTitle: '還沒有上線',
     takenDown: '已下線',
     buildFailed: '最新的程式建置失敗',

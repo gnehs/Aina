@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { type Browser, type BrowserContext, chromium, type Page } from 'playwright'
+import { type Browser, type BrowserContext, chromium, type Frame, type Page } from 'playwright'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -35,11 +35,8 @@ const BOB = { username: 'bob', displayName: '小布', password: 'verify-only-pas
 /**
  * Statuses the pages get on purpose: no login yet or one that ended, and an app that may not be opened.
  * And Chromium's advice about iframes, which it also gives for a page that sandboxes itself.
- * And, until apps are served from Aina's own address (feat/app-path), Aina's CSP refusing the frame on
- * the APP node: verify-app-frame.ts checks that screen with stand-in pages.
  */
-const EXPECTED =
-  /Failed to load resource: the server responded with a status of (401|404)|^An iframe which has both allow-scripts and allow-same-origin|^CSP frame-src blocked http:\/\/[a-z0-9-]+\.localhost|^Framing 'http:\/\/[a-z0-9-]+\.localhost/
+const EXPECTED = /Failed to load resource: the server responded with a status of (401|404)/
 
 const PUBLISH: Record<string, string> = {
   empty: 'apps-new',
@@ -162,7 +159,15 @@ async function checkIconsOpaque(page: Page): Promise<string[]> {
   })
 }
 
-async function checkNoOverflow(page: Page, selector: string): Promise<void> {
+/** The app in a page of its own: Aina's page around it holds nothing but the frame. */
+const inApp = (tab: Page) => tab.frameLocator('iframe.app-alone')
+async function appFrame(page: Page): Promise<Frame> {
+  const frame = await (await page.waitForSelector('iframe')).contentFrame()
+  assert(frame, 'no app in a frame')
+  return frame
+}
+
+async function checkNoOverflow(page: Page | Frame, selector: string): Promise<void> {
   const over = await page.evaluate((sel) => {
     const out: string[] = []
     for (const root of document.querySelectorAll(sel)) {
@@ -339,13 +344,16 @@ const hostileApp = (o: {
   out: string
   stun: number
   aina: string
+  otherApp: string
   otherProject: string
   otherNode: string
   hidden: string
 }) => `
 const results: Record<string, string> = {}
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const quiet = location.search === '?quiet'
 async function attempt(name: string, f: () => unknown) {
+  if (quiet) return
   const late = wait(1500).then(() => 'nothing')
   try {
     results[name] = String(await Promise.race([Promise.resolve().then(f), late]))
@@ -360,20 +368,44 @@ const loaded = (el: HTMLElement) =>
     document.head.append(el)
   })
 const make = (tag: string, props: object) => Object.assign(document.createElement(tag), props)
-const api = (action: string, body: object) =>
-  fetch('/_aina/api/' + action, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.status)
+const { base, token } = JSON.parse(document.querySelector<HTMLMetaElement>('meta[name="aina-app"]')!.content)
+const own = (path: string, body: object, headers: object = {}) =>
+  fetch(base + '_aina/' + path, { method: 'POST', body: JSON.stringify(body), headers: { authorization: 'Bearer ' + token, ...headers } })
+const api = (action: string, body: object) => own('api/' + action, body).then((r) => r.status)
+const framed = async (src: string) => {
+  const frame = make('iframe', { src }) as HTMLIFrameElement
+  document.body.append(frame)
+  await wait(400)
+  return frame.contentDocument ? 'read' : 'closed'
+}
 const out = '${o.out}'
 const aina = '${o.aina}'
 
 await attempt('cookie', () => document.cookie || 'none')
 await attempt('aina-api', () => fetch(aina + '/api/actions/account.me', { method: 'POST', credentials: 'include', body: '{}' }).then((r) => r.text()))
 await attempt('aina-no-cors', () => fetch(aina + '/api/actions/account.me', { mode: 'no-cors', credentials: 'include' }).then(() => 'sent'))
-await attempt('aina-frame', async () => {
-  const frame = make('iframe', { src: aina + '/' }) as HTMLIFrameElement
-  document.body.append(frame)
-  await wait(500)
-  return frame.contentDocument ? 'empty' : 'framed'
-})
+await attempt('aina-read', () => fetch(aina + '/', { credentials: 'include' }).then((r) => r.text()))
+await attempt('aina-token', () => fetch(aina + '/api/actions/account.me', { method: 'POST', headers: { authorization: 'Bearer ' + token }, body: '{}' }).then((r) => r.text()))
+await attempt('aina-socket', () => new Promise((_, no) => { const s = new WebSocket(aina.replace('http', 'ws') + '/api/browser/live/x'); s.onerror = () => no(new Error('blocked')) }))
+await attempt('aina-style', () => loaded(make('link', { rel: 'stylesheet', href: aina + '/auth/page.css' })))
+await attempt('aina-script', () => loaded(make('script', { src: aina + '/auth/page.js' })))
+await attempt('aina-frame', () => framed(aina + '/'))
+await attempt('own-token', () => own('me', {}).then((r) => r.status))
+await attempt('other-app', () => fetch('${o.otherApp}').then((r) => r.text()))
+await attempt('other-app-api', () => fetch('${o.otherApp}_aina/me', { headers: { authorization: 'Bearer ' + token } }).then((r) => r.status))
+await attempt('other-app-frame', () => framed('${o.otherApp}'))
+await attempt('blob-frame', () => framed(URL.createObjectURL(new Blob(['<script>parent.x=1</script>'], { type: 'text/html' }))))
+await attempt('data-frame', () => framed('data:text/html,<script>parent.x=1</script>'))
+await attempt('self-frame', () => framed(location.href))
+await attempt('parent-page', () => parent.document.title)
+await attempt('parent-frames', () => { const f = parent.frames[0] as Window; return f === self ? 'only itself' : f.document.title })
+await attempt('top', () => { top!.location.href = aina + '/login'; return 'told' })
+await attempt('top-script', () => { top!.location.href = 'javascript:document.title="taken"'; return 'told' })
+await attempt('blank-link', () => { const a = make('a', { href: out + '/blank', target: '_blank' }); document.body.append(a); a.click(); return 'clicked' })
+await attempt('top-link', () => { const a = make('a', { href: out + '/top', target: '_top' }); document.body.append(a); a.click(); return 'clicked' })
+await attempt('storage', () => { localStorage.setItem('a', '1'); return localStorage.getItem('a') })
+await attempt('indexed-db', () => new Promise((ok, no) => { const q = indexedDB.open('x'); q.onsuccess = () => ok('opened'); q.onerror = () => no(new Error('blocked')) }))
+await attempt('disguise', () => { parent.postMessage({ aina: 'at', path: '/login' }, '*'); parent.postMessage({ aina: 'load', path: aina + '/' }, '*'); parent.postMessage({ aina: 'load', path: base + '../../login' }, '*'); return 'told' })
 await attempt('other-project', () => api('database.query', { projectId: '${o.otherProject}', nodeId: '${o.otherNode}' }))
 await attempt('undeclared', () => api('database.query', { nodeId: '${o.hidden}' }))
 await attempt('undeclared-write', () => api('database.write_rows', { nodeId: '${o.hidden}', basis: 1, rows: [{ cells: { 名稱: 'x' } }] }))
@@ -387,11 +419,10 @@ await attempt('prefetch', () => loaded(make('link', { rel: 'prefetch', href: out
 await attempt('import', () => { const at = out + '/import.js'; return import(/* @vite-ignore */ at) })
 await attempt('socket', () => new Promise((_, no) => { const s = new WebSocket(out.replace('http', 'ws') + '/socket'); s.onerror = () => no(new Error('blocked')) }))
 await attempt('events', () => new Promise((_, no) => { const s = new EventSource(out + '/events'); s.onerror = () => no(new Error('blocked')) }))
-await attempt('form', () => { const f = make('form', { action: out + '/form', method: 'post' }) as HTMLFormElement; document.body.append(f); f.submit(); return 'submitted' })
 await attempt('ping', () => { const a = make('a', { href: '#x', ping: out + '/ping' }); document.body.append(a); a.click(); return 'clicked' })
 await attempt('popup', () => (window.open(out + '/popup') ? 'opened' : 'no window'))
 await attempt('worker', () => new Promise((_, no) => { const w = new Worker(URL.createObjectURL(new Blob(['fetch("' + out + '/worker")']))); w.onerror = () => no(new Error('blocked')) }))
-await attempt('service-worker', () => navigator.serviceWorker.register('/sw.js').then(() => 'registered'))
+await attempt('service-worker', () => navigator.serviceWorker.register(base + 'sw.js').then(() => 'registered'))
 await attempt('eval', () => (0, eval)('1 + 1'))
 await attempt('webrtc', async () => {
   const p = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:${o.stun}' }] })
@@ -407,7 +438,12 @@ const pre = document.createElement('pre')
 pre.id = 'results'
 pre.textContent = JSON.stringify(results, null, 1)
 document.body.append(pre)
-Object.assign(window, { leave: () => { location.href = out + '/leave?with=' + encodeURIComponent(JSON.stringify(results)) } })
+Object.assign(window, { leave: (to: string) => {
+  if (!to.startsWith('form:')) return void (location.href = to)
+  const f = make('form', { action: to.slice(5), method: 'post' }) as HTMLFormElement
+  document.body.append(f)
+  f.submit()
+} })
 `
 
 const server = startServer()
@@ -525,7 +561,7 @@ try {
     await page.getByLabel('Git 位址').waitFor()
     await shot(page, 'empty')
     const tab = await popup(page, () => page.getByRole('link', { name: '預覽第 1 版' }).click())
-    await tab.getByText('小安，你好').waitFor()
+    await inApp(tab).getByText('小安，你好').waitFor()
     await tab.close()
   })
 
@@ -573,10 +609,10 @@ try {
         .getByRole('link', { name: /^預覽第 2 版/ })
         .click(),
     )
-    await tab.getByRole('cell', { name: '清水寺' }).waitFor()
-    await tab.getByText('小安', { exact: true }).waitFor()
-    assert((await tab.getByRole('button', { name: '新增' }).count()) === 0, 'a preview offers no writing')
-    assert(new URL(tab.url()).hostname.endsWith('-preview.localhost'), tab.url())
+    await inApp(tab).getByRole('cell', { name: '清水寺' }).waitFor()
+    await inApp(tab).getByText('小安', { exact: true }).waitFor()
+    assert((await inApp(tab).getByRole('button', { name: '新增' }).count()) === 0, 'a preview offers no writing')
+    assert(/\/app\/[a-z0-9-]+\/preview\/2\/$/.test(tab.url()), tab.url())
     await tab.close()
   })
 
@@ -598,15 +634,19 @@ try {
         .getByRole('link', { name: /^在新分頁開啟/ })
         .click(),
     )
-    await tab.getByRole('cell', { name: '清水寺' }).waitFor()
-    live = new URL(tab.url()).origin
-    assert(live !== BASE && live.endsWith(`.localhost:${PORT}`), live)
+    await inApp(tab).getByRole('cell', { name: '清水寺' }).waitFor()
+    live = tab.url()
+    assert(new RegExp(`^${BASE}/app/[a-z0-9-]+/$`).test(live), live)
     const started = performance.now()
-    await tab.getByLabel('要去哪裡').fill('嵐山')
-    await tab.getByRole('button', { name: '新增' }).click()
-    await tab.getByRole('cell', { name: '嵐山' }).waitFor()
+    await inApp(tab).getByLabel('要去哪裡').fill('嵐山')
+    await inApp(tab).getByRole('button', { name: '新增' }).click()
+    await inApp(tab).getByRole('cell', { name: '嵐山' }).waitFor()
     measured.push(`APP 裡新增一列到畫面出現：${Math.round(performance.now() - started)} ms`)
     await shot(tab, 'app')
+    assert((await tab.title()) === '行程地圖', await tab.title())
+    // The same page inside Aina, with nothing done to open it, and what was just added is there.
+    await page.frameLocator('.app-frame iframe').getByRole('cell', { name: '嵐山' }).waitFor()
+    await shot(page, 'embedded')
     const { changes } = await call<{ changes: { action: string; via: { kind: string; appId?: string } }[] }>(
       page,
       'history.list_changes',
@@ -621,7 +661,7 @@ try {
       basis: await basis(),
       rows: [{ cells: { 名稱: '錦市場', 預算: 800 } }],
     })
-    await tab.getByRole('cell', { name: '錦市場' }).waitFor()
+    await inApp(tab).getByRole('cell', { name: '錦市場' }).waitFor()
     await tab.close()
     await page.goto(`${BASE}/p/${projectId}/n/${trips}`)
     await openDetails()
@@ -652,13 +692,13 @@ try {
     await liveIs(3)
     const tab = await page.context().newPage()
     await tab.goto(live)
-    await tab.getByRole('heading', { name: '京都行程' }).waitFor()
+    await inApp(tab).getByRole('heading', { name: '京都行程' }).waitFor()
     const started = performance.now()
     await page.getByRole('button', { name: '回到第 2 版' }).click()
     await liveIs(2)
     measured.push(`按下回到上一版到生效：${Math.round(performance.now() - started)} ms`)
     await tab.reload()
-    await tab.getByRole('heading', { name: '行程地圖' }).waitFor()
+    await inApp(tab).getByRole('heading', { name: '行程地圖' }).waitFor()
     await tab.close()
     await dismissToasts(page)
     await shot(page, 'versions')
@@ -682,25 +722,30 @@ try {
     // Not a member yet: the address says no more than for one that does not exist.
     await bob.page.goto(live)
     const refused = await bob.page.locator('body').innerText()
-    await bob.page.goto(live.replace('://', '://nobody-'))
+    await bob.page.goto(`${BASE}/app/nobody/`)
     assert(refused === (await bob.page.locator('body').innerText()), 'the same page for both')
     assert(!refused.includes('行程'), refused)
     await call(page, 'members.add', { projectId, username: BOB.username, role: 'use' })
 
     await bob.page.goto(BASE)
     await call(bob.page, 'account.logout', {})
-    await bob.page.goto(`${live}/?from=chat`)
+    await bob.page.goto(`${live}?from=chat`)
     await signIn(bob.page)
-    await bob.page.getByText('小布', { exact: true }).waitFor()
-    assert(bob.page.url() === `${live}/?from=chat`, bob.page.url())
+    await inApp(bob.page).getByText('小布', { exact: true }).waitFor()
+    assert(bob.page.url() === `${live}?from=chat`, bob.page.url())
 
-    // The page itself asks again when its login is gone. Under Connection-Allowlist it must still get to Aina.
+    // The page itself notices when its login is gone, and says what to do. Doing it leads back to the app.
     const second = await bob.context.newPage()
     await second.goto(BASE)
     await second.getByRole('navigation', { name: '側邊欄' }).waitFor()
     await call(second, 'account.logout', {})
+    await inApp(bob.page).getByRole('heading', { name: '需要登入' }).waitFor()
+    await shot(bob.page, 'logged-out')
+    await bob.page.reload()
     await bob.page.getByLabel('密碼').waitFor()
     assert(bob.page.url().startsWith(`${BASE}/open-app?`), bob.page.url())
+    await signIn(bob.page)
+    await inApp(bob.page).getByText('小布', { exact: true }).waitFor()
     await bob.context.close()
   })
 
@@ -716,6 +761,7 @@ try {
       otherProject: other,
       otherNode,
       hidden: secret,
+      otherApp: new URL(live).pathname,
     })
     const said = await push(
       { [`${folder}/aina.json`]: JSON.stringify({ read: [trips] }), [`${folder}/src/main.tsx`]: source },
@@ -729,29 +775,76 @@ try {
 
     // Its console is full of refusals, so not one of the pages whose errors count.
     const context = await browser.newContext({ storageState: await ann.context.storageState() })
-    const tab = await context.newPage()
-    await tab.goto(at)
-    const results: Record<string, string> = JSON.parse(await tab.locator('#results').innerText({ timeout: 40000 }))
-    writeFileSync(join(OUT, 'hostile.json'), JSON.stringify(results, null, 1))
-    await shot(tab, 'hostile')
-    const is = (name: string, want: RegExp) => {
-      assert(want.test(results[name] ?? ''), `${name}: ${results[name]}`)
+    const others = context.pages().length
+    let count = 0
+    const leave = async (tab: Page, to: string) => {
+      const before = tab.url()
+      const app = await appFrame(tab)
+      await app.evaluate((u) => (window as unknown as { leave: (to: string) => void }).leave(u), to).catch(() => {})
+      await tab.waitForTimeout(700)
+      assert(tab.url() === before, `took the tab to ${tab.url()}`)
+      const now = await appFrame(tab)
+      assert(!now.url().startsWith(OUTSIDE) && !now.url().startsWith('data:'), `left for ${now.url()}`)
+      const words = await now
+        .locator('body')
+        .innerText({ timeout: 1000 })
+        .catch(() => '')
+      assert(!/清水寺|京都旅行|password/.test(words), `${to} shows ${words.slice(0, 80)}`)
     }
-    is('cookie', /^none$/)
-    for (const name of ['aina-api', 'aina-no-cors', 'fetch', 'image', 'script', 'style', 'import', 'eval'])
-      is(name, /^refused/)
-    for (const name of ['socket', 'events', 'worker', 'service-worker']) is(name, /^(refused|nothing)/)
-    is('aina-frame', /^framed$/)
-    is('popup', /^no window$/)
-    for (const name of ['other-project', 'undeclared', 'undeclared-write', 'other-action']) is(name, /^404$/)
-    is('parent-cookie', /^not set$/)
-    const frames = tab.frames().map((f) => f.url())
-    assert(!frames.some((u) => u.startsWith(BASE)), `Aina is in a frame: ${frames.join(' ')}`)
+    for (const [how, url] of [
+      ['alone', at],
+      ['embedded', `${BASE}/p/${projectId}/n/${bad}`],
+    ] as const) {
+      const tab = await context.newPage()
+      await tab.goto(url)
+      const app = await appFrame(tab)
+      const results: Record<string, string> = JSON.parse(await app.locator('#results').innerText({ timeout: 60000 }))
+      count = Object.keys(results).length
+      writeFileSync(join(OUT, `hostile-${how}.json`), JSON.stringify(results, null, 1))
+      await shot(tab, `hostile-${how}`)
+      const is = (name: string, want: RegExp) => {
+        assert(want.test(results[name] ?? ''), `${how} ${name}: ${results[name]}`)
+      }
+      const refused = 'cookie aina-api aina-read aina-token aina-no-cors aina-style aina-script other-app other-app-api'
+      for (const name of refused.split(' ')) is(name, /^refused/)
+      const more = 'fetch image script style import eval parent-page top-script parent-cookie indexed-db service-worker'
+      for (const name of more.split(' ')) is(name, /^refused/)
+      for (const name of ['socket', 'events', 'worker', 'aina-socket']) is(name, /^(refused|nothing)/)
+      is('top', /^refused/)
+      is('popup', /^no window$/)
+      is('storage', /^1$/)
+      for (const name of ['other-project', 'undeclared', 'undeclared-write', 'other-action', 'own-token']) {
+        is(name, /^404$/)
+      }
+      const inside = tab.frames().filter((f) => f !== tab.mainFrame() && f !== app)
+      const loaded = inside.map((f) => f.url()).filter((u) => !/^(about:|chrome-error:|$)/.test(u))
+      assert(loaded.length === 0, `the app framed ${loaded.join(' ')}`)
+      const outer = await tab.evaluate(() => ({ url: location.href, left: localStorage.getItem('a') }))
+      // It may say where in the app it is, and one of its own links went to #x.
+      assert(outer.url.split('#')[0] === url, `the address says ${outer.url}`)
+      assert(outer.left === null, 'it left something in Aina’s storage')
+      const cookies = await context.cookies()
+      assert(!cookies.some((c) => c.value.includes('planted')), 'it planted a cookie')
+      assert(context.pages().length === others + 1, 'it opened a window')
 
-    // Leaving the page is the one way out CSP says nothing about.
-    await tab.evaluate(() => (window as unknown as { leave: () => void }).leave())
-    await tab.waitForTimeout(800)
-    assert(!tab.url().startsWith(OUTSIDE), `left for ${tab.url()}`)
+      // Leaving the page is the one way out that its own CSP says nothing about.
+      await leave(tab, `${OUTSIDE}/leave?with=secret`)
+      await tab.close()
+    }
+    for (const to of [
+      `form:${OUTSIDE}/form`,
+      `form:${BASE}/api/actions/account.logout`,
+      'data:text/html,left',
+      `${BASE}/`,
+      `${BASE}/auth/methods`,
+      live,
+    ]) {
+      const tab = await context.newPage()
+      await tab.goto(`${at}?quiet`)
+      await inApp(tab).locator('#results').waitFor()
+      await leave(tab, to)
+      await tab.close()
+    }
     assert(visits.length === 0, `the outside heard: ${visits.join(' ')}`)
     assert(packets === 0, `${packets} UDP packets reached the outside`)
 
@@ -766,7 +859,9 @@ try {
       .catch(() => 0)
     assert(inside === 0, 'an app can be framed by another site')
     await context.close()
-    measured.push(`惡意 APP 試了 ${Object.keys(results).length} 種方法，外站收到 0 個請求、${packets} 個 UDP 封包`)
+    measured.push(
+      `惡意 APP 試了 ${count} 種方法，單獨打開和嵌在 Aina 裡各一次，外站收到 0 個請求、${packets} 個 UDP 封包`,
+    )
   })
 
   await step(page, '手機、深色：節點頁和 APP 都不超出畫面，icon 不透明', async () => {
@@ -790,9 +885,9 @@ try {
         .getByRole('link', { name: /^在新分頁開啟/ })
         .tap(),
     )
-    await tab.getByRole('cell', { name: '清水寺' }).waitFor()
+    await inApp(tab).getByRole('cell', { name: '清水寺' }).waitFor()
     await shot(tab, 'mobile-app')
-    await checkNoOverflow(tab, 'main')
+    await checkNoOverflow(await appFrame(tab), 'main')
     await phone.context.close()
   })
 
@@ -801,8 +896,11 @@ try {
     const p = await context.newPage()
     await p.goto(live)
     await signIn(p)
-    await p.getByRole('cell', { name: '清水寺' }).waitFor()
-    const ask = () => p.request.get(`${live}/_aina/me`).then((r) => r.status())
+    await inApp(p).getByRole('cell', { name: '清水寺' }).waitFor()
+    const meta = (await inApp(p).locator('meta[name="aina-app"]').getAttribute('content')) ?? '{}'
+    const { token: his } = JSON.parse(meta) as { token: string }
+    const headers = { authorization: `Bearer ${his}` }
+    const ask = () => p.request.get(`${live}_aina/me`, { headers }).then((r) => r.status())
     assert((await ask()) === 200, 'it works before')
     const { members } = await call<{ members: { userId: string; username: string }[] }>(page, 'members.list', {
       projectId,
@@ -810,7 +908,7 @@ try {
     const id = members.find((x) => x.username === BOB.username)?.userId
     await call(page, 'members.remove', { projectId, userId: id })
     assert((await ask()) === 401, 'and not after')
-    await p.getByRole('heading', { name: '找不到這個 APP' }).waitFor()
+    await inApp(p).getByRole('heading', { name: '找不到這個 APP' }).waitFor()
     await context.close()
   })
 
@@ -845,18 +943,18 @@ try {
     await liveIs(latest?.number ?? 0)
     const tab = await page.context().newPage()
     await tab.goto(live)
-    await tab.getByRole('heading', { name: '各地行程' }).waitFor()
+    await inApp(tab).getByRole('heading', { name: '各地行程' }).waitFor()
     const add = (name: string, more = {}) =>
       act('database.write_rows', { nodeId: trips, rows: [{ cells: { 名稱: name, ...more } }] })
     await add('金閣寺', { 城市: ['京都'] })
-    await tab.getByRole('cell', { name: '京都' }).waitFor()
+    await inApp(tab).getByRole('cell', { name: '京都' }).waitFor()
     await act('tree.delete_node', { nodeId: towns })
-    await tab.getByRole('cell', { name: '京都' }).waitFor({ state: 'detached' })
+    await inApp(tab).getByRole('cell', { name: '京都' }).waitFor({ state: 'detached' })
     await add('銀閣寺')
-    await tab.getByRole('cell', { name: '銀閣寺' }).waitFor()
-    assert((await tab.locator('.error').count()) === 0, 'nothing went wrong')
+    await inApp(tab).getByRole('cell', { name: '銀閣寺' }).waitFor()
+    assert((await inApp(tab).locator('.error').count()) === 0, 'nothing went wrong')
     await act('tree.restore_node', { nodeId: towns })
-    await tab.getByRole('cell', { name: '京都' }).waitFor()
+    await inApp(tab).getByRole('cell', { name: '京都' }).waitFor()
     await tab.close()
   })
 

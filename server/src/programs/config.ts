@@ -10,7 +10,7 @@ export const list = (raw: string | undefined) => (raw ?? '').split(',').flatMap(
 
 /** AINA_BROWSER_DNS is what AINA_DNS was called while only the browser had it. */
 export function networkFrom(env: Env): { readonly own: readonly OwnName[]; readonly realDns: readonly string[] } {
-  const own = ownNames(env.AINA_ORIGIN, env.AINA_APP_ORIGIN)
+  const own = ownNames(env.AINA_ORIGIN)
   // Behind a proxy Aina also answers on the port the host publishes.
   const published = Number(env.AINA_PORT)
   return {

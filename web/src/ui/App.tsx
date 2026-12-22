@@ -6,6 +6,12 @@ import { text } from '../text'
 import { chunk, OnDemand } from './OnDemand'
 import { Toasts } from './Toasts'
 
+/** An app's address on this Aina, or Aina itself for anything else someone may have put in the link. */
+function appAddress(to: string | null): string {
+  const url = to !== null && URL.canParse(to, location.origin) ? new URL(to, location.origin) : null
+  return url?.origin === location.origin && url.pathname.startsWith('/app/') ? url.pathname + url.search : '/'
+}
+
 /** Each screen is its own chunk: someone signed out never downloads the workspace, and the reverse. */
 const shell = chunk(() => import('./Shell'))
 const connectPage = chunk(() => import('./ConnectPage'))
@@ -17,10 +23,10 @@ export function App() {
   useEffect(() => {
     void workspace.boot()
   }, [])
-  // Someone came from an agent-made page to log in. Now that they are, the server sends them back to it.
+  // Someone opened an app and had to log in first. Now that they are, they go back to it.
   const passingThrough = status === 'ready' && location.pathname === '/open-app'
   useEffect(() => {
-    if (passingThrough) location.replace(`/auth/app${location.search}`)
+    if (passingThrough) location.replace(appAddress(new URLSearchParams(location.search).get('to')))
     else if (status === 'ready') announceSsoFailure()
   }, [status, passingThrough])
 

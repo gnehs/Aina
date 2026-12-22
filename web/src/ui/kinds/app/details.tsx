@@ -6,6 +6,7 @@ import { useDetails } from '../../main/Details'
 import { CopyField } from '../../share/parts'
 import { AccessSection } from './AccessSection'
 import { useAccess } from './access'
+import { addressOf } from './address'
 import { OpenLink, useChoosing } from './parts'
 import { type Opened, useAppState, useOpened, type Version } from './store'
 
@@ -104,7 +105,7 @@ function Body({ store, developer, owner }: Opened) {
         </p>
         {live ? (
           <div className="app-actions">
-            {live.url ? <OpenLink href={live.url}>{t.openInTab}</OpenLink> : null}
+            <OpenLink href={addressOf(app, null) ?? ''}>{t.openInTab}</OpenLink>
             {owner ? (
               <button type="button" className="button small ghost" disabled={choosing.busy} onClick={choosing.takeDown}>
                 {t.takeDown}
@@ -113,7 +114,6 @@ function Body({ store, developer, owner }: Opened) {
           </div>
         ) : null}
       </section>
-      {app.openable ? null : <p className="callout warning">{t.noAddress}</p>}
       {access ? <AccessSection control={access} owner={owner} /> : null}
 
       {developer ? (

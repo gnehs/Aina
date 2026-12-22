@@ -113,7 +113,7 @@ const focused = (frame: Frame) =>
   frame.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '')
 
 const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
-/** The same as server/src/adapters/apps.ts. */
+/** What server/src/adapters/app-policy.ts lets an app load. */
 const policy = [
   "default-src 'none'",
   "script-src 'self'",
@@ -451,12 +451,21 @@ async function platform(browser: Browser) {
       assert(live, 'not live')
       return live.url
     }
-    const visit = async (view: View, url: string, ready: (p: Page) => Locator, name: string) => {
+    /** The app is in a frame that fills the page Aina puts around it. */
+    const enter = async (view: View, url: string) => {
       const visitor = await open(browser, view, await page.context().storageState())
       await visitor.goto(url)
-      await ready(visitor).waitFor()
+      const app = await (await visitor.waitForSelector('iframe.app-alone')).contentFrame()
+      assert(app, 'no app in the frame')
+      return { visitor, app }
+    }
+    const visit = async (view: View, url: string, ready: (app: Frame) => Locator, name: string) => {
+      const { visitor, app } = await enter(view, url)
+      await ready(app).waitFor()
+      const width = visitor.viewportSize()?.width ?? 0
+      await visitor.setViewportSize({ width, height: await app.evaluate(() => document.documentElement.scrollHeight) })
       await visitor.waitForTimeout(500)
-      const found = await untidy(visitor.mainFrame())
+      const found = await untidy(app)
       assert(!found.length, found.join(', '))
       await visitor.screenshot({ path: join(OUT, `${name}.png`), fullPage: true })
       await visitor.context().close()
@@ -535,16 +544,15 @@ if (root) createRoot(root).render(<Budget />)
       assert(said.includes('建置成功，是第 2 版'), said)
 
       const url = await publish()
-      const total = (p: Page) => p.getByText('$21,600')
+      const total = (app: Frame) => app.getByText('$21,600')
       await visit('light', url, total, 'app-budget')
       await visit('phone-dark', url, (p) => p.getByRole('slider', { name: '每天花費' }), 'app-budget-phone')
-      const visitor = await open(browser, 'light', await page.context().storageState())
-      await visitor.goto(url)
-      const bars = visitor.getByRole('figure', { name: '各類花費' }).getByRole('listitem')
+      const { visitor, app: shown } = await enter('light', url)
+      const bars = shown.getByRole('figure', { name: '各類花費' }).getByRole('listitem')
       await bars.first().waitFor()
       const listed = (await bars.allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())
       assert(listed.join() === '住宿 $14,400,交通 $3,120,餐飲 $2,280,門票 $1,800', listed.join())
-      await visitor.getByText('超過 14%').waitFor()
+      await shown.getByText('超過 14%').waitFor()
       await visitor.context().close()
       const { runtimeErrors } = await overview()
       assert(!runtimeErrors.length, runtimeErrors.map((e) => e.message).join())

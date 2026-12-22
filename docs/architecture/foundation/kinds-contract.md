@@ -202,4 +202,4 @@ CREATE TABLE _aina_doc_blocks (
 
 建置和執行錯誤在 `log.db` 的 `app_builds`、`app_errors`，倒回時不變。
 
-測試在 `apps/build.test.ts`（惡意的建置輸入）、`apps/git.test.ts`（真的 git）、`apps/sites.test.ts`、`adapters/apps.test.ts`（登入、範圍、上線、倒回），瀏覽器情境是 `web/scripts/verify-apps.ts`。
+測試在 `apps/build.test.ts`（惡意的建置輸入）、`apps/git.test.ts`（真的 git）、`adapters/apps.test.ts`（標頭、憑證、範圍、上線、倒回）。瀏覽器情境是 `web/scripts/verify-apps.ts`（流程和惡意 APP）、`verify-app-sdk.ts`（SDK 的每一種讀寫）和 `verify-app-frame.ts`（節點的畫面）。
