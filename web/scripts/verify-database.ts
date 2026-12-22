@@ -678,6 +678,11 @@ try {
       reason: '門票降價了，改到最後一天',
     })
     await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
+    await page
+      .locator('#node-details')
+      .getByRole('button', { name: /的動作$/ })
+      .click()
+    await page.getByRole('menuitem', { name: '修改紀錄' }).click()
     const change = page.locator('li.change').filter({ hasText: '門票降價了' }).first()
     await change.waitFor()
     const words = (await change.textContent()) ?? ''
@@ -687,6 +692,10 @@ try {
     await shot(page, 'history')
     await change.getByRole('button', { name: /^撤銷：/ }).click()
     await until('the price back', async () => (await cellText(page, 4, '預算')) === '1,300')
+    await page
+      .getByRole('dialog', { name: /修改紀錄/ })
+      .getByRole('button', { name: '關閉' })
+      .click()
     await page.getByRole('button', { name: '關閉詳細資訊' }).click()
     await dismissToasts(page)
   })
