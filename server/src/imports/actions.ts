@@ -23,7 +23,7 @@ import type { Mapping } from './mapping'
 import { mergePlan } from './merge'
 import { answered, child, choices, type Opened, openFile, together } from './read'
 import { encodings, type ImportKind, importKinds, type Lost, type TableHead, type TableOptions } from './shape'
-import { calculated, modelsOf } from './sheet'
+import { calculated, modelsOf, shownText } from './sheet'
 import { importsTable, readLost } from './tables'
 
 const t = text.imports
@@ -119,15 +119,6 @@ type SheetSample = {
   readonly columns: number
   readonly sample: string[][]
 }
-
-const shownText = (cell: { readonly v?: unknown; readonly t?: unknown } | undefined) =>
-  cell?.v === undefined || cell.v === null
-    ? ''
-    : cell.t === 3
-      ? cell.v
-        ? 'TRUE'
-        : 'FALSE'
-      : String(cell.v).slice(0, 200)
 
 function sampleOf(tab: TabModel): SheetSample {
   let [rows, columns] = [0, 0]

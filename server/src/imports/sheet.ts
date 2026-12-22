@@ -133,3 +133,25 @@ function settle(tabs: readonly TabModel[], computed: Computed, lost: Losses) {
     }
   }
 }
+
+/** Dates are numbers with a pattern; without it a preview would show 46113 for the first of April. */
+const datePattern = (pattern: string) => /[yd]/i.test(pattern.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, ''))
+const timePattern = (pattern: string) => /h/i.test(pattern.replace(/"[^"]*"|\\.|\[\$[^\]]*\]/g, ''))
+
+/** A cell in a preview: near enough to what the sheet will show. */
+export function shownText(cell: CellJson | undefined): string {
+  if (cell?.v === undefined || cell.v === null) return ''
+  if (cell.t === 3) return cell.v ? 'TRUE' : 'FALSE'
+  const pattern = patternOf(cell)
+  const [date, time] = [datePattern(pattern), timePattern(pattern)]
+  if (typeof cell.v === 'number' && cell.v >= 0 && cell.v < 2_958_466 && (date || time)) {
+    const iso = new Date(Math.round((cell.v - 25569) * 86_400) * 1000).toISOString()
+    return [date ? iso.slice(0, 10) : '', time ? iso.slice(11, 16) : ''].filter(Boolean).join(' ')
+  }
+  return String(cell.v).slice(0, 200)
+}
+
+function patternOf({ s }: CellJson): string {
+  const n = typeof s === 'object' && s !== null && 'n' in s ? s.n : null
+  return typeof n === 'object' && n !== null && 'pattern' in n ? String(n.pattern) : ''
+}
