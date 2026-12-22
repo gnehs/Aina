@@ -14,6 +14,7 @@ import { projectKey } from '../sidebar/rows'
 import { Details, DetailsButton } from './Details'
 import { NodePage } from './NodePage'
 import { ProjectPage } from './ProjectPage'
+import { Stranded } from './Stranded'
 
 /**
  * When the node being shown disappears (deleted here or by someone else, undone, rewound), go to the
@@ -100,6 +101,7 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
 
       <div className="main-body">
         <div className="main-scroll">
+          <Stranded />
           {route.name === 'home' ? (
             <EmptyHero title={text.main.nothingSelected} body={text.main.nothingSelectedBody} />
           ) : !project || tree?.status === 'missing' ? (
