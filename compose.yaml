@@ -29,6 +29,9 @@ services:
       # Without it Aina ignores X-Forwarded-For and treats the address as unknown.
       # AINA_TRUSTED_PROXIES: "1"
       # AINA_TRUSTED_PROXIES: "172.18.0.0/16"
+      # Largest single file, and all files of one project together, in MB.
+      # AINA_MAX_FILE_MB: "2048"
+      # AINA_MAX_PROJECT_FILES_MB: "51200"
       # Log in with an identity service such as Pocket ID. The README has the steps. Keep the
       # secret in an .env file beside this one, or mount it and set AINA_OIDC_CLIENT_SECRET_FILE.
       # AINA_OIDC_ISSUER: "https://id.example.com"

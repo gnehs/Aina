@@ -11,7 +11,8 @@ Aina 還在早期開發。現在能用的有這些：
 - 在專案裡建立文件、試算表、資料庫節點，改名、搬移、換圖示、刪除和還原刪除。
 - 每一次修改都有紀錄，可以復原。
 - 資料時光機：建立還原點、查看還原點當時的樹、倒回。
-- 用標題搜尋節點。
+- 每個專案有檔案庫：拖入檔案或資料夾、斷線續傳、預覽、標籤、舊版本。Agent 也能列出、下載和上傳檔案。
+- 用標題搜尋節點，用檔名和標籤搜尋檔案。
 - 用帳號密碼、passkey 或 OIDC 身分服務（例如 Pocket ID）登入，管理員在「設定 → 帳號和邀請」邀請人和管理帳號。身分服務支援 SCIM 時，在那邊移除的人會自動停用。
 - 網頁介面，以及同一個連接埠上的 API 和 MCP 端點（`/mcp`）。
 
@@ -20,7 +21,7 @@ Aina 還在早期開發。現在能用的有這些：
 - 文件、試算表、資料庫的編輯器。節點可以建立，但打開是空的。
 - 建立 Agent token 的介面。
 - 加密主金鑰。伺服器還不會產生 `master.key`，也還沒有存放密鑰的功能。
-- 檔案庫、runner（執行 app 和指令）、瀏覽器、排程。
+- runner（執行 app 和指令）、瀏覽器、排程。
 - 內建 HTTPS。要加密連線請放在反向代理或 VPN 後面。
 
 ## 用 Docker 啟動
@@ -83,6 +84,8 @@ AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d
 | `AINA_TRUSTED_PROXIES` | 空 | 前面有反向代理時才設，見下面的「放在反向代理後面」。可以是代理的層數（`1`），或代理的 IP 和網段，用逗號分隔（`172.18.0.0/16`）。沒設時 Aina 不讀 `X-Forwarded-For`。 |
 | `PORT` | `3000` | 容器內的連接埠。要換對外的連接埠，改 `ports` 的左邊那個數字，不要改這個。 |
 | `AINA_DATA` | `/data` | 資料夾位置。映像已經設好，不用動。 |
+| `AINA_MAX_FILE_MB` | `2048` | 單一檔案的上限，單位 MB。前面有反向代理時，代理的請求大小上限也要夠：網頁一次送 8 MB，Agent 用一次性網址時整個檔案一次送完。 |
+| `AINA_MAX_PROJECT_FILES_MB` | `51200` | 一個專案所有檔案的總量上限，單位 MB。算的是磁碟上實際的大小，包括舊版本和已刪除的檔案，內容相同的只算一次。 |
 | `AINA_OIDC_ISSUER` | 空 | 身分服務的網址，例如 `https://id.example.com`。設了才有 SSO，步驟見下面的「用 Pocket ID 登入」。 |
 | `AINA_OIDC_CLIENT_ID` | 空 | 身分服務給 Aina 的 client ID。設了 `AINA_OIDC_ISSUER` 就一定要設。 |
 | `AINA_OIDC_CLIENT_SECRET` | 空 | client secret。也可以用 `AINA_OIDC_CLIENT_SECRET_FILE` 指向一個檔案，例如 Docker secret。public client 不用設。 |
@@ -126,7 +129,8 @@ AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d
 | `projects/<專案編號>/data.db` | 專案的樹和內容 |
 | `projects/<專案編號>/log.db` | 專案的修改紀錄 |
 | `projects/<專案編號>/snapshots/` | 資料時光機的還原點 |
-| `projects/<專案編號>/blobs/` | 檔案本體。目前還沒有功能使用它 |
+| `projects/<專案編號>/blobs/` | 檔案庫的檔案本體，檔名是內容的雜湊。還原點和舊版本會用到，不要自己刪。刪除檔案目前不會空出空間 |
+| `projects/<專案編號>/uploads/` | 上傳到一半的檔案。24 小時沒有動靜就自動刪除 |
 | `pre-migration/` | 升級前自動複製的資料庫，見下面的「升級」 |
 | `*.db-wal`、`*.db-shm` | SQLite 的暫存檔，只在伺服器執行中出現。正常關閉時伺服器把內容寫回 `.db` 並刪掉它們。它們和 `.db` 是一組，不要單獨刪除 |
 
