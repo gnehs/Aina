@@ -9,6 +9,7 @@ COPY server/package.json server/
 COPY sdk/package.json sdk/
 COPY ui/package.json ui/
 COPY web/package.json web/
+COPY app-kit/package.json app-kit/
 COPY patches patches
 RUN bun install --frozen-lockfile
 COPY web web
@@ -26,6 +27,7 @@ COPY server/package.json server/
 COPY sdk/package.json sdk/
 COPY ui/package.json ui/
 COPY web/package.json web/
+COPY app-kit/package.json app-kit/
 COPY patches patches
 RUN bun install --frozen-lockfile --production --filter @aina/server --filter @aina/sdk --filter @aina/ui
 # Every icon comes three times over, with source maps. Apps are built from one of them.
@@ -56,6 +58,19 @@ RUN apt-get update \
 	&& rm -rf /var/lib/apt/lists/*
 USER 1000:1000
 
+# What APPs are written with: types, tsc, Vite, React and the SDK. For the kind of machine that runs it.
+FROM oven/bun:${BUN_VERSION}-slim AS app-kit
+WORKDIR /opt/aina/kit
+COPY package.json bun.lock ./
+COPY server/package.json server/
+COPY sdk/package.json sdk/
+COPY ui/package.json ui/
+COPY web/package.json web/
+COPY app-kit/package.json app-kit/
+COPY patches patches
+RUN bun install --frozen-lockfile --production --filter @aina/app-kit --filter @aina/sdk
+COPY sdk/src sdk/src
+
 # The tools agents' commands use, and what the terminal program separates projects with: iproute2,
 # util-linux and procps. `bun run --cwd server test:terminal` runs the tests on this stage.
 FROM oven/bun:${BUN_VERSION}-slim AS terminal-tools
@@ -64,6 +79,9 @@ RUN apt-get update \
 		poppler-utils procps python3 python3-pip python3-venv qpdf util-linux \
 	&& rm -rf /var/lib/apt/lists/* \
 	&& ln -s /usr/local/bin/bun /usr/local/bin/node
+# Every project finds these without a network, and none can write to them (server/src/terminal/sandbox.ts).
+COPY --from=app-kit /opt/aina/kit /opt/aina/kit
+ENV AINA_TERMINAL_KIT=/opt/aina/kit/app-kit/node_modules
 
 # The terminal program, for the `terminal` service in compose.yaml. One bundled file of Aina's, like the
 # browser's. It starts as root because each project is a system user of its own, and keeps only the
