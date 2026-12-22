@@ -408,6 +408,36 @@ describe('proxy', () => {
     expect(said).toEqual(['no_name nowhere.test:443', `no_answer gone.test:${o.port}`])
   })
 
+  test('passes on all of an answer, also to one who reads slower than the other side sends and leaves', async () => {
+    const size = 8_000_000
+    const server = createServer((socket) => {
+      socket.on('error', () => undefined)
+      socket.once('data', () => socket.end(Buffer.alloc(size, 'x')))
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    stops.push(() => server.close())
+    const to = (server.address() as AddressInfo).port
+    const port = await proxy({ allowPrivate: [`big.test:${to}`], resolve: async () => ['127.0.0.1'] })
+    const received = (first: string, then: string) =>
+      new Promise<number>((resolve) => {
+        let got = 0
+        const socket = connect(port, '127.0.0.1', () => socket.write(first))
+        socket.on('error', () => undefined)
+        socket.on('data', (chunk: Buffer) => {
+          if (got === 0 && then && chunk.toString('latin1') === 'HTTP/1.1 200 OK\r\n\r\n')
+            return void socket.write(then)
+          got += chunk.length
+          socket.pause()
+          setTimeout(() => socket.resume(), 1)
+        })
+        socket.once('close', () => resolve(got))
+      })
+    for (let i = 0; i < 5; i++) {
+      expect(await received(`GET http://big.test:${to}/ HTTP/1.1\r\n\r\n`, '')).toBe(size)
+      expect(await received(tunnel(`big.test:${to}`), 'hello')).toBe(size)
+    }
+  })
+
   test('answers nonsense with an error', async () => {
     const port = await proxy({})
     for (const line of [
