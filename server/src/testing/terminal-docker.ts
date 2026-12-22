@@ -11,17 +11,27 @@ import { repoRoot, serviceOf } from './compose'
 
 const image = process.env.AINA_TEST_IMAGE || 'aina-terminal-test:local'
 
-/** Only the stage with the tools: the tests run the program from its source. */
+/** Only the stages with the tools: the tests run the program from its source. */
 function dockerfile(): string {
   const whole = readFileSync(join(repoRoot, 'Dockerfile'), 'utf8')
   const version = whole.match(/^ARG BUN_VERSION=.*$/m)?.[0]
-  const stage = whole.match(/^FROM \S+ AS terminal-tools\n(?:(?!^FROM ).*\n)*/m)?.[0]
-  if (!version || !stage) throw new Error('Dockerfile has no stage terminal-tools')
-  return [version, stage, 'COPY . /aina', 'WORKDIR /aina/server', ''].join('\n')
+  const stages = ['app-kit', 'terminal-tools'].map((name) => {
+    const stage = whole.match(new RegExp(`^FROM \\S+ AS ${name}\\n(?:(?!^FROM ).*\\n)*`, 'm'))?.[0]
+    if (!stage) throw new Error(`Dockerfile has no stage ${name}`)
+    return stage
+  })
+  if (!version) throw new Error('Dockerfile names no version of Bun')
+  return [version, ...stages, 'COPY . /aina', 'WORKDIR /aina/server', ''].join('\n')
 }
 
 async function build() {
-  const sources = ['server/package.json', 'server/tsconfig.json', 'server/src', 'compose.yaml']
+  const packages = [
+    'package.json',
+    'bun.lock',
+    'patches',
+    ...['server', 'sdk', 'web', 'app-kit'].map((p) => `${p}/package.json`),
+  ]
+  const sources = [...packages, 'server/tsconfig.json', 'server/src', 'sdk/src', 'compose.yaml']
   const files = Bun.spawnSync(['git', 'ls-files', '-co', '--exclude-standard', '--deduplicate', ...sources], {
     cwd: repoRoot,
   })
