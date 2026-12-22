@@ -32,8 +32,14 @@ export type NewAccount = { readonly username: string; readonly displayName: stri
 export type FirstCredential =
   | { readonly kind: 'password'; readonly hash: string }
   | { readonly kind: 'passkey'; readonly passkey: NewPasskey; readonly name: string }
+  | { readonly kind: 'sso'; readonly issuer: string; readonly subject: string; readonly label: string | null }
 
 const iso = (t: number) => new Date(t).toISOString()
+
+const credentialLabel = (credential: FirstCredential): string | null => {
+  if (credential.kind === 'passkey') return credential.name
+  return credential.kind === 'sso' ? credential.label : null
+}
 
 /** Stores the credential; the login this ceremony starts counts as opened by it. */
 function addCredential(aina: AinaDb, userId: UserId, credential: FirstCredential, now: Date): LoginMethod {
@@ -41,8 +47,19 @@ function addCredential(aina: AinaDb, userId: UserId, credential: FirstCredential
     aina.setPasswordHash(userId, credential.hash)
     return { kind: 'password' }
   }
+  if (credential.kind === 'sso') {
+    const { issuer, subject, label } = credential
+    aina.identities.link({ issuer, subject, label, userId, at: now.toISOString() })
+    return { kind: 'sso' }
+  }
   const passkeyId = aina.insertPasskey({ ...credential.passkey, userId, name: credential.name, at: now.toISOString() })
   return { kind: 'passkey', passkeyId }
+}
+
+/** Whether the person at the identity service already has an account other than `userId`. */
+const linkedElsewhere = (aina: AinaDb, credential: FirstCredential, userId: UserId | null) => {
+  const holder = credential.kind === 'sso' ? aina.identities.bySubject(credential.issuer, credential.subject) : null
+  return holder !== null && holder.userId !== userId
 }
 
 /** An invite link token. Only its hash is stored; it works once, for invitePolicy.lifetimeMs. */
@@ -81,7 +98,9 @@ export function actorOf(aina: AinaDb, by: UserId | null): SecurityActor {
   return { kind: 'admin', userId: by, name: aina.user(by)?.name ?? by }
 }
 
-export type Accepted = { readonly ok: true; readonly secret: string } | { readonly ok: false; readonly reason: 'taken' }
+/** taken: the account name is. linked: the SSO identity already opens another account. */
+export type Accepted =
+  { readonly ok: true; readonly secret: string } | { readonly ok: false; readonly reason: 'taken' | 'linked' }
 
 /**
  * Invite + account + first credential → a new account with its notes project, logged in. null when the
@@ -100,6 +119,7 @@ export function acceptInvite(
   return aina.transaction(() => {
     const invite = openInvite(aina, token, now)
     if (!invite || (opts.inviteId !== undefined && invite.id !== opts.inviteId)) return null
+    if (linkedElsewhere(aina, credential, null)) return { ok: false, reason: 'linked' } as const
     const username = invite.username ?? account.username
     if (aina.userByUsername(username)) {
       aina.countTakenAnswer(invite.id, invitePolicy.takenAnswers, now.toISOString())
@@ -137,11 +157,11 @@ export function issueResetLink(
 }
 
 /**
- * Reset link + new credential → the account's old password, passkeys, logins and known devices are
- * all gone, the new credential is its only way in, and this browser is logged in. Whoever held the
+ * Reset link + new credential → the account's old password, passkeys, SSO link, logins and known
+ * devices are all gone, the new credential is its only way in, and this browser is logged in. Whoever held the
  * link, the owner or the admin who made it, ends up the only one who can log in, and the account's
  * security record says who made the link and which browser used it. null when the link is no longer
- * usable.
+ * usable, or the new credential is an SSO identity that opens another account.
  */
 export function completeReset(
   aina: AinaDb,
@@ -157,8 +177,10 @@ export function completeReset(
     if (opts.linkId !== undefined && found.link.id !== opts.linkId) return null
     if (opts.userId !== undefined && found.user.id !== opts.userId) return null
     const userId = found.user.id
+    if (linkedElsewhere(aina, credential, userId)) return null
     if (!aina.useLoginLink(found.link.id, now.toISOString())) return null
     aina.setPasswordHash(userId, null)
+    aina.identities.unlink(userId, now.toISOString())
     aina.deletePasskeysOf(userId)
     aina.deleteLoginsOf(userId)
     aina.forgetDevices(userId, new Date(0).toISOString())
@@ -170,7 +192,7 @@ export function completeReset(
         by: actorOf(aina, found.link.createdBy),
         device: describeDevice(client.userAgent),
         ip: client.ip,
-        label: credential.kind === 'passkey' ? credential.name : null,
+        label: credentialLabel(credential),
       },
       now.toISOString(),
     )

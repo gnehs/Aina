@@ -1,17 +1,19 @@
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInvoke } from './actions/invoke'
 import type { CredentialOps } from './actions/services'
 import { createServices } from './actions/services'
 import { clientAddress, parseTrustedProxies, type TrustedProxies } from './adapters/address'
 import { type Authenticate, createHttpApp, type StaticHandler } from './adapters/http'
+import { createDirectory } from './auth/directory'
 import { issueInvite, issueResetLink } from './auth/invites'
 import { createLimits } from './auth/limits'
 import { firstRunSetupLink } from './auth/logins'
 import { registrationOptions, relyingParty, verifyRegistration } from './auth/passkeys'
 import { checkPassword, createArgon2Queue } from './auth/passwords'
 import { agentSessionFromToken } from './auth/session'
-import { issueAgentToken } from './auth/tokens'
+import { createSso, type SsoConfig, ssoPolicy } from './auth/sso'
+import { issueAgentToken, issueScimToken } from './auth/tokens'
 import { createWebAuth } from './auth/web'
 import type { TokenId } from './core/ids'
 import { text } from './core/text'
@@ -45,6 +47,29 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
   }
 }
 
+/**
+ * SSO is set up here and nowhere else: the client secret stays out of aina.db and its copies, and no
+ * answer or log can carry it (rationale.md). Apart from configFromEnv because a server command must
+ * still print a login link when these are wrong. null when AINA_OIDC_ISSUER is not set.
+ */
+export function ssoFromEnv(env: Record<string, string | undefined> = process.env): SsoConfig | null {
+  const value = (name: string) => env[name]?.trim() || null
+  const issuer = value('AINA_OIDC_ISSUER')?.replace(/(\/\.well-known\/openid-configuration)?\/*$/, '')
+  if (!issuer) return null
+  if (!/^https?:\/\//.test(issuer) || !URL.canParse(issuer)) throw new Error(text.cli.badOidcIssuer(issuer))
+  const clientId = value('AINA_OIDC_CLIENT_ID')
+  if (!clientId) throw new Error(text.cli.missingOidcClientId)
+  const secretFile = value('AINA_OIDC_CLIENT_SECRET_FILE')
+  return {
+    issuer,
+    clientId,
+    clientSecret: value('AINA_OIDC_CLIENT_SECRET') ?? (secretFile ? readFileSync(secretFile, 'utf8').trim() : null),
+    name: value('AINA_OIDC_NAME') ?? 'SSO',
+    group: value('AINA_OIDC_GROUP'),
+    adminGroup: value('AINA_OIDC_ADMIN_GROUP'),
+  }
+}
+
 export type Config = ReturnType<typeof configFromEnv>
 
 /** Where people open Aina: the first AINA_ORIGIN, else localhost on the port actually bound. */
@@ -74,6 +99,9 @@ export type SiteOptions = {
   port?: number
   now?: () => Date
   trustedProxies?: TrustedProxies
+  sso?: SsoConfig | null
+  /** Shorter waits for tests. */
+  ssoTiming?: Parameters<typeof createSso>[2]['timing']
 }
 
 export function openAina(dataDir: string, site: SiteOptions = {}) {
@@ -112,6 +140,13 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   const rp = relyingParty(site.origins ?? [`http://localhost:${site.port ?? 3000}`])
   const limits = createLimits()
   const argon2 = createArgon2Queue()
+  const sso = site.sso
+    ? createSso(aina, site.sso, {
+        limits,
+        log: (message) => console.warn(message),
+        ...(site.ssoTiming ? { timing: site.ssoTiming } : {}),
+      })
+    : null
   const credentials: CredentialOps = {
     hashPassword: argon2.hash,
     checkPassword: (userId, password) => checkPassword({ aina, limits, argon2 }, userId, password),
@@ -125,6 +160,14 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         return true
       },
     },
+    sso: sso && {
+      issuer: sso.config.issuer,
+      name: sso.config.name,
+      group: sso.config.group,
+      adminGroup: sso.config.adminGroup,
+      confirmedForMs: ssoPolicy.confirmedForMs,
+    },
+    issueScimToken: (by) => issueScimToken(aina, by),
     issueInvite: (by, opts) => issueInvite(aina, by, opts),
     issueResetLink: (by, userId) => issueResetLink(aina, userId, by),
     issueToken: (agentId, opts) =>
@@ -166,7 +209,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     }
     aina.touchToken(t.id, at.toISOString(), from)
   }
-  const webAuth = createWebAuth(aina, { rp, limits, argon2 })
+  const webAuth = createWebAuth(aina, { rp, limits, argon2, sso })
 
   return {
     paths,
@@ -200,6 +243,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         invoke,
         authenticate: opts.authenticate ?? authenticate,
         auth: webAuth,
+        directory: site.sso ? createDirectory(aina, site.sso, now) : null,
+        siteUrl,
         config: {
           origins: opts.origins ?? site.origins ?? null,
           port: opts.port ?? site.port ?? 3000,

@@ -1,6 +1,7 @@
 import type { Via } from '../core/actor'
-import { newId, type UserId } from '../core/ids'
+import { type LoginId, newId, type UserId } from '../core/ids'
 import { z } from '../core/schema'
+import { ssoOnly } from '../store/account-state'
 import type { AinaDb } from '../store/aina-db'
 import { rememberDevice } from './devices'
 import { acceptInvite, completeReset, type NewAccount, openInvite } from './invites'
@@ -26,6 +27,7 @@ import {
 } from './passkeys'
 import { type Argon2Queue, passwordLogin, passwordLoginEnabled } from './passwords'
 import { hashToken } from './session'
+import { localPath, type Sso, type SsoOutcome, type SsoPurpose, ssoPolicy } from './sso'
 
 const InvitePayload = z.object({
   inviteId: z.string(),
@@ -54,17 +56,30 @@ export function createWebAuth(
     readonly rp: RelyingParty | null
     readonly limits: Limits
     readonly argon2: Argon2Queue
+    /** null when AINA_OIDC_ISSUER is not set. */
+    readonly sso: Sso | null
     readonly via?: Via
   },
 ) {
-  const { rp, limits, argon2 } = opts
+  const { limits, argon2, sso } = opts
   const via: Via = opts.via ?? { kind: 'web' }
+  /** Every ceremony asks these, invites and resets included, so SSO-only closes them all at once. */
+  const onlySso = () => ssoOnly(aina, sso?.config.issuer ?? null)
+  const passwordOn = () => passwordLoginEnabled(aina) && !onlySso()
+  const relyingParty = () => (onlySso() ? null : opts.rp)
+
+  const startSso = async (origin: string, purpose: SsoPurpose) =>
+    sso ? ((await sso.start(purpose, origin)) ?? ('unavailable' as const)) : null
 
   return {
-    rp,
     session: (secret: string) => sessionFromLogin(aina, secret, via),
     /** Which ways of logging in the login page should offer. */
-    methods: () => ({ password: passwordLoginEnabled(aina), passkey: rp !== null }),
+    methods: () => ({
+      password: passwordOn(),
+      passkey: relyingParty() !== null,
+      sso: sso ? { name: sso.config.name } : null,
+      ssoOnly: onlySso(),
+    }),
 
     /** The display name a login link would log in as, for the confirm page; null when unusable. */
     loginLinkName: (token: string) => linkAccount(aina, token, 'login')?.user.name ?? null,
@@ -72,8 +87,10 @@ export function createWebAuth(
     setupLinkUsable: (token: string) => setupLinkUsable(aina, token),
     completeSetup: (token: string, profile: Profile, client: Client) => completeSetup(aina, token, profile, client),
 
-    passwordLogin: (input: { username: string; password: string }, client: Client) =>
-      passwordLogin({ aina, limits, argon2 }, input, client),
+    async passwordLogin(input: { username: string; password: string }, client: Client) {
+      if (!passwordOn()) return { ok: false, reason: 'disabled' } as const
+      return passwordLogin({ aina, limits, argon2 }, input, client)
+    },
 
     /**
      * After any login: what this browser's device cookie should hold, with a token for the account
@@ -86,11 +103,13 @@ export function createWebAuth(
 
     /** Free to ask for: the challenge is signed, not stored (auth/passkeys.ts). */
     async passkeyLoginOptions() {
+      const rp = relyingParty()
       return rp ? authenticationOptions(aina, rp) : null
     },
 
     /** Failed assertions are what one address may only make so many of. */
     async passkeyLogin(raw: unknown, client: Client) {
+      const rp = relyingParty()
       if (!rp) return { ok: false, reason: 'invalid' } as const
       const taken = client.ip ? limits.take([{ kind: 'passkey', id: client.ip }]) : null
       if (taken && !taken.ok) return { ok: false, reason: 'throttled', retryAfterMs: taken.retryAfterMs } as const
@@ -112,12 +131,13 @@ export function createWebAuth(
     },
 
     async acceptInviteWithPassword(token: string, account: NewAccount, password: string, client: Client) {
-      if (!passwordLoginEnabled(aina) || !openInvite(aina, token)) return null
+      if (!passwordOn() || !openInvite(aina, token)) return null
       const hash = await argon2.hash(password)
       return acceptInvite(aina, token, account, { kind: 'password', hash }, client)
     },
 
     async invitePasskeyOptions(token: string, account: NewAccount) {
+      const rp = relyingParty()
       const invite = openInvite(aina, token)
       if (!rp || !invite) return null
       // Whether the name is taken is answered only on redemption, where acceptInvite counts it.
@@ -128,6 +148,7 @@ export function createWebAuth(
     },
 
     async acceptInviteWithPasskey(token: string, raw: unknown, client: Client) {
+      const rp = relyingParty()
       if (!rp || !openInvite(aina, token)) return null
       const verified = await verifyRegistration(aina, rp, raw, 'invite')
       const payload = parsePayload(InvitePayload, verified?.challenge.payload ?? null)
@@ -145,12 +166,13 @@ export function createWebAuth(
     },
 
     async resetWithPassword(token: string, password: string, client: Client) {
-      if (!passwordLoginEnabled(aina) || !linkAccount(aina, token, 'reset')) return null
+      if (!passwordOn() || !linkAccount(aina, token, 'reset')) return null
       const hash = await argon2.hash(password)
       return completeReset(aina, token, { kind: 'password', hash }, client)
     },
 
     async resetPasskeyOptions(token: string) {
+      const rp = relyingParty()
       const found = linkAccount(aina, token, 'reset')
       if (!rp || !found) return null
       return registrationOptions(
@@ -163,6 +185,7 @@ export function createWebAuth(
     },
 
     async resetWithPasskey(token: string, raw: unknown, client: Client) {
+      const rp = relyingParty()
       if (!rp || !linkAccount(aina, token, 'reset')) return null
       const verified = await verifyRegistration(aina, rp, raw, 'reset')
       const userId = verified?.challenge.userId
@@ -171,6 +194,37 @@ export function createWebAuth(
       const credential = { kind: 'passkey', passkey: verified.passkey, name: describeDevice(client.userAgent) } as const
       return completeReset(aina, token, credential, client, { userId, linkId })
     },
+
+    /**
+     * The way to the identity service for each thing SSO can do. null: SSO is not set up, or the invite
+     * or reset link is not usable. 'unavailable': the identity service did not answer.
+     */
+    ssoLogin: (origin: string, input: { returnTo?: string | undefined; timezone: string }) =>
+      startSso(origin, { kind: 'login', returnTo: localPath(input.returnTo), timezone: input.timezone }),
+    ssoLink: (origin: string, loginId: LoginId) => startSso(origin, { kind: 'link', loginId }),
+    async ssoInvite(origin: string, token: string, account: NewAccount) {
+      const invite = openInvite(aina, token)
+      if (!invite) return null
+      return startSso(origin, {
+        kind: 'invite',
+        token,
+        account: { ...account, username: invite.username ?? account.username },
+      })
+    },
+    ssoReset: async (origin: string, token: string) =>
+      linkAccount(aina, token, 'reset') ? startSso(origin, { kind: 'reset', token }) : null,
+
+    /** The answer the identity service sent the browser back with. `login` is the login cookie it has, if any. */
+    async ssoCallback(
+      query: URLSearchParams,
+      browser: { flow: string | null; login: string | null },
+      client: Client,
+    ): Promise<SsoOutcome | null> {
+      const actor = browser.login ? sessionFromLogin(aina, browser.login, via)?.actor : null
+      const login = actor?.kind === 'human' ? { id: actor.loginId, userId: actor.userId } : null
+      return sso ? sso.complete(query, { flow: browser.flow, login, client }) : null
+    },
+    ssoFlowMaxAge: Math.floor(ssoPolicy.flowMs / 1000),
 
     /** Seconds a login cookie may live in the browser; the server enforces the real limits. */
     cookieMaxAge: Math.floor(loginPolicy.absoluteMs / 1000),

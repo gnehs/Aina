@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { serveStatic } from '@hono/bun'
-import { configFromEnv, openAina, publicUrl } from './app'
+import { configFromEnv, openAina, publicUrl, ssoFromEnv } from './app'
 import { loginPolicy } from './auth/logins'
 import { text } from './core/text'
 
@@ -8,7 +8,8 @@ import { text } from './core/text'
 const config = configFromEnv()
 const webDist = join(import.meta.dir, '..', '..', 'web', 'dist')
 
-const aina = openAina(config.dataDir, config)
+const sso = ssoFromEnv()
+const aina = openAina(config.dataDir, { ...config, sso })
 // Requests are handled after this module has run, so `app` exists by the first one; it needs the
 // port actually bound (PORT=0 picks one) to know this machine's own addresses.
 const server = Bun.serve({
@@ -25,6 +26,8 @@ const app = aina.http({
 })
 console.log(`aina listening on http://localhost:${port} (data: ${config.dataDir})`)
 if (!config.origins) console.log(text.cli.localOnly(port))
+if (sso && !/^https:|^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(sso.issuer))
+  console.warn(text.cli.insecureOidcIssuer(sso.issuer))
 
 const setup = aina.setupLink(publicUrl(config, port))
 if (setup) console.log(`${text.cli.setupLink(loginPolicy.linkMs / 60_000)}\n${setup}`)

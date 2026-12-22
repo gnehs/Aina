@@ -56,3 +56,10 @@ export function changeAdmin(aina: AinaDb, id: UserId, isAdmin: boolean, by: Secu
     return 'done'
   })
 }
+
+/**
+ * Whether SSO is the only way in. It was turned on for one issuer and applies only while that issuer is
+ * the configured one: taking AINA_OIDC_ISSUER away, or pointing it elsewhere, brings the other ways back.
+ */
+export const ssoOnly = (aina: AinaDb, issuer: string | null): boolean =>
+  issuer !== null && aina.setting('sso_only') === issuer

@@ -91,13 +91,33 @@ export const pageAssets = { style: '/auth/page.css', script: '/auth/page.js' } a
 
 /**
  * Served at /auth/page.js, one file for every page. It fills the hidden time zone from the browser,
- * so a new account starts in the person's own zone. On a page with a passkey button it runs the
- * passkey half of the invite and reset pages: hidden unless this page is a secure context with JSON
- * WebAuthn support; then it asks the server for options, lets the browser create the passkey and
- * sends credential.toJSON() back. The button's data-fields names the form fields to send first.
+ * so a new account starts in the person's own zone. On the invite and reset pages it also runs the
+ * SSO and passkey buttons; each button's data-fields names the form fields to send first. The SSO one
+ * asks the server where to go and goes there. The passkey one is hidden unless this page is a secure
+ * context with JSON WebAuthn support; it asks the server for options, lets the browser create the
+ * passkey and sends credential.toJSON() back.
  */
 export const pageScript = `
 document.querySelectorAll('input[name=timezone]').forEach(function(i){i.value=Intl.DateTimeFormat().resolvedOptions().timeZone});
+(function(){
+var btn=document.getElementById('sso-button'),status=document.getElementById('status'),form=document.getElementById('account-form');
+if(!btn)return;
+var fields=(btn.dataset.fields||'').split(' ').filter(Boolean);
+function say(m){status.textContent=m;status.className='notice error'}
+btn.addEventListener('click',async function(){
+  for(var i=0;i<fields.length;i++){var el=form.elements.namedItem(fields[i]);if(el&&!el.reportValidity())return}
+  var body={};fields.concat(['timezone']).forEach(function(f){var el=form.elements.namedItem(f);if(el)body[f]=el.value});
+  btn.disabled=true;status.textContent='';
+  try{
+    var r=await fetch(location.pathname+'/sso',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+    var data=await r.json();
+    if(r.ok){location.assign(data.url);return}
+    say(data.error&&data.error.message||${JSON.stringify(text.auth.networkError)});
+  }catch(e){say(${JSON.stringify(text.auth.networkError)})}
+  btn.disabled=false;
+});
+window.addEventListener('pageshow',function(){btn.disabled=false});
+})();
 (function(){
 var box=document.getElementById('passkey-choice'),note=document.getElementById('passkey-note'),btn=document.getElementById('passkey-button'),
 status=document.getElementById('status'),form=document.getElementById('account-form');
@@ -168,8 +188,13 @@ export function loginConfirmPage(action: string, displayName: string): string {
   )
 }
 
-/** Which ways the invite and reset pages offer: passkeys need HTTPS or localhost, passwords need the site setting. */
-export type Ways = { readonly password: boolean; readonly passkey: boolean }
+/** Which ways the invite and reset pages offer: passkeys need HTTPS or localhost, passwords the site setting, SSO an issuer. */
+export type Ways = {
+  readonly password: boolean
+  readonly passkey: boolean
+  readonly sso: { readonly name: string } | null
+  readonly ssoOnly: boolean
+}
 
 const passwordChoice = (label: string, ways: Ways, issues: readonly Issue[]) =>
   ways.password
@@ -177,12 +202,20 @@ const passwordChoice = (label: string, ways: Ways, issues: readonly Issue[]) =>
 <button class="button primary" type="submit">${esc(label)}</button></div>`
     : ''
 
-const passkeyChoice = (label: string, ways: Ways, fields: readonly string[]) =>
-  ways.passkey
+const ssoChoice = (label: (name: string) => string, ways: Ways, fields: readonly string[]) =>
+  ways.sso
+    ? `${ways.password || ways.passkey ? `<div class="divider">${esc(text.auth.or)}</div>` : ''}
+<div class="choice"><button class="button${ways.ssoOnly ? ' primary' : ''}" type="button" id="sso-button" data-fields="${esc(fields.join(' '))}">${esc(label(ways.sso.name))}</button></div>`
+    : ''
+
+const passkeyChoice = (label: string, ways: Ways, fields: readonly string[]) => {
+  if (!ways.passkey && !ways.password && ways.sso) return ''
+  return ways.passkey
     ? `${ways.password ? `<div class="divider">${esc(text.auth.or)}</div>` : ''}
 <div class="choice" id="passkey-choice"><button class="button" type="button" id="passkey-button" data-fields="${esc(fields.join(' '))}">${esc(label)}</button></div>
 <p class="notice warn" id="passkey-note" hidden>${esc(text.auth.passkeyHttpNote)}</p>`
     : `<p class="notice warn" id="passkey-note">${esc(ways.password ? text.auth.passkeyHttpNote : text.auth.noWayIn)}</p>`
+}
 
 export function invitePage(
   action: string,
@@ -203,6 +236,7 @@ ${displayNameField(values.displayName ?? '', issues)}
 <input type="hidden" name="timezone">
 ${passwordChoice(text.auth.createWithPassword, ways, issues)}
 ${passkeyChoice(text.auth.createWithPasskey, ways, ['username', 'displayName'])}
+${ssoChoice(text.auth.createWithSso, ways, ['username', 'displayName'])}
 <p class="notice${failure ? ' error' : ''}" id="status" role="status">${failure ? esc(failure) : ''}</p>
 </form>
 <p class="notice">${esc(text.auth.hostNotice)}</p>`,
@@ -225,8 +259,9 @@ export function resetPage(
 <input type="text" name="username" autocomplete="username" value="${esc(account.username ?? '')}" hidden readonly>
 ${passwordChoice(text.auth.resetWithPassword, ways, issues)}
 ${passkeyChoice(text.auth.resetWithPasskey, ways, [])}
+${ssoChoice(text.auth.resetWithSso, ways, [])}
 <p class="notice${failure ? ' error' : ''}" id="status" role="status">${failure ? esc(failure) : ''}</p>
 </form>`,
-    ways.passkey,
+    ways.passkey || ways.sso !== null,
   )
 }
