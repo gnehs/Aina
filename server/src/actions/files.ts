@@ -1,7 +1,16 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import type { WriteMeta } from '../changes/committer'
-import { type ActorSnapshot, actorKey, type Grantee, granteeOf, type Session } from '../core/actor'
+import {
+  type Actor,
+  type ActorSnapshot,
+  actorKey,
+  type Grantee,
+  granteeOf,
+  type Party,
+  principalOf,
+  type Session,
+} from '../core/actor'
 import { fail } from '../core/errors'
 import { type FileId, newId, type ProjectId, type UploadId } from '../core/ids'
 import { FileIdSchema, ProjectIdSchema, z } from '../core/schema'
@@ -40,6 +49,8 @@ export const filePolicy = {
   uploadIdleMs: 24 * 60 * 60_000,
   /** Unfinished uploads and unused links one project may have at once. */
   maxPending: 1000,
+  /** Of those, one person with their agents. The web sends four files at a time; the rest wait in the browser. */
+  maxPendingPerPerson: 200,
 } as const
 
 export type FileDeps = {
@@ -83,6 +94,22 @@ const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 const base64url = (s: string) => Buffer.from(s).toString('base64url')
 
+/** Who an upload belongs to, as it is stored. null for an automation, which makes none. */
+function holderOf(actor: Actor): UploadRecord['holder'] | null {
+  switch (actor.kind) {
+    case 'human':
+      return { kind: 'human', userId: actor.userId }
+    case 'agent':
+      return { kind: 'agent', agentId: actor.agentId, owner: actor.owner }
+    case 'automation':
+      return null
+  }
+}
+
+/** Any token of the agent may go on with its upload, so no token's own limits apply. */
+const partyOf = ({ holder }: UploadRecord): Party =>
+  holder.kind === 'agent' ? { ...holder, tokenProjects: 'all' } : holder
+
 const linkPayload = z.object({
   p: ProjectIdSchema,
   f: FileIdSchema,
@@ -100,11 +127,31 @@ export function createFiles(deps: FileDeps) {
   const live = (r: UploadRecord | null): r is UploadRecord =>
     r !== null && (uploads.active(r.id) || !isPast(r.expiresAt, now().getTime()))
 
+  const holds = (r: UploadRecord, actor: Actor) => actorKey(partyOf(r)) === actorKey(actor)
+
+  /**
+   * The uploads that may still become files. One whose person or agent has lost the project, or whose
+   * link was made with a login or token that has ended, will not: it takes no room and no place while
+   * it waits to expire. Asked once per holder, because a project may have many.
+   */
+  function pendingIn(projectId: ProjectId): UploadRecord[] {
+    const known = new Map<string, boolean>()
+    const reachable = (r: UploadRecord) => {
+      const key = JSON.stringify([r.holder, r.link?.grantee])
+      let is = known.get(key)
+      if (is === undefined) {
+        is = gate.holds(partyOf(r), projectId, 'use') && (r.link === null || deps.resume(r.link.grantee) !== null)
+        known.set(key, is)
+      }
+      return is
+    }
+    return uploads.list(dirs(projectId).uploads).filter((r) => live(r) && reachable(r))
+  }
+
   /** Bytes this project may still take, counting what other uploads have a claim to. */
   function room(projectId: ProjectId, except: UploadId | null = null): number {
     const dir = dirs(projectId).uploads
-    const pending = uploads.list(dir).filter((r) => r.id !== except && live(r))
-    const claimed = pending.reduce((sum, r) => sum + uploads.claim(dir, r), 0)
+    const claimed = pendingIn(projectId).reduce((sum, r) => sum + (r.id === except ? 0 : uploads.claim(dir, r)), 0)
     return limits.maxProjectBytes - blobs.used(dirs(projectId).blobs) - claimed
   }
 
@@ -121,13 +168,19 @@ export function createFiles(deps: FileDeps) {
     lifeMs: number,
   ): UploadRecord {
     const dir = dirs(h.project.id).uploads
-    if (uploads.list(dir).filter(live).length >= filePolicy.maxPending) {
+    const holder = holderOf(h.session.actor) ?? fail.notFound()
+    const pending = pendingIn(h.project.id)
+    if (pending.length >= filePolicy.maxPending) {
       fail.notAllowed(text.files.rules.tooManyUploads(filePolicy.maxPending))
+    }
+    const person = principalOf(h.session.actor)
+    if (pending.filter((r) => principalOf(partyOf(r)) === person).length >= filePolicy.maxPendingPerPerson) {
+      fail.notAllowed(text.files.rules.tooManyOwnUploads(filePolicy.maxPendingPerPerson))
     }
     return uploads.create(dir, {
       ...r,
       id: newId.upload(),
-      actorKey: actorKey(h.session.actor),
+      holder,
       by: meta.actor,
       meta: { reason: meta.reason, taskId: meta.taskId, model: meta.model },
       expiresAt: new Date(now().getTime() + lifeMs).toISOString(),
@@ -213,7 +266,7 @@ export function createFiles(deps: FileDeps) {
     async cancelUpload(h: WriteHandle, id: UploadId): Promise<void> {
       const dir = dirs(h.project.id).uploads
       const r = uploads.read(dir, id)
-      if (r?.actorKey !== actorKey(h.session.actor)) return
+      if (!r || !holds(r, h.session.actor)) return
       await uploads.remove(dir, id)
     },
 
@@ -260,7 +313,7 @@ export function createFiles(deps: FileDeps) {
     async seal(h: WriteHandle, id: UploadId): Promise<ReceivedFile> {
       const { uploads: dir, blobs: blobDir } = dirs(h.project.id)
       const known = uploads.read(dir, id)
-      if (!live(known) || known.actorKey !== actorKey(h.session.actor) || ended(h.session)) return fail.notFound()
+      if (!live(known) || !holds(known, h.session.actor) || ended(h.session)) return fail.notFound()
       const sealed = await uploads.seal(dir, id, async (r, part, save) => {
         let { state } = r
         if (state.kind === 'open') {
@@ -331,7 +384,7 @@ export function createFiles(deps: FileDeps) {
       body: ReadableStream<Uint8Array> | null,
     ): Promise<AppendResult> {
       const r = uploads.read(dirs(projectId).uploads, id)
-      if (!live(r) || r.link || r.actorKey !== actorKey(session.actor)) return { kind: 'gone' }
+      if (!live(r) || r.link || !holds(r, session.actor)) return { kind: 'gone' }
       if (!gate.open(session, projectId, { mode: 'write', role: 'use' }).ok) return { kind: 'gone' }
       return append(session, projectId, r, offset, body)
     },

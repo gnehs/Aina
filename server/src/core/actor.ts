@@ -29,6 +29,20 @@ export type Actor =
       readonly ceiling: Role
     }
 
+/**
+ * An actor without the login or token it used this time: what the access policy looks at, and what
+ * can be written down to ask later whether they still have access. Every Actor is one.
+ */
+export type Party =
+  | { readonly kind: 'human'; readonly userId: UserId }
+  | {
+      readonly kind: 'agent'
+      readonly agentId: AgentId
+      readonly owner: UserId
+      readonly tokenProjects: 'all' | ReadonlySet<ProjectId>
+    }
+  | Extract<Actor, { kind: 'automation' }>
+
 /** The surface a call came through. Recorded on every change, orthogonal to the actor. */
 export type Via =
   | { readonly kind: 'web' }
@@ -90,7 +104,7 @@ export function granteeOf(session: Session): Grantee | null {
 }
 
 /** The human whose role bounds this actor. */
-export function principalOf(actor: Actor): UserId {
+export function principalOf(actor: Party): UserId {
   switch (actor.kind) {
     case 'human':
       return actor.userId
@@ -101,7 +115,7 @@ export function principalOf(actor: Actor): UserId {
   }
 }
 
-export function actorKey(actor: Actor): string {
+export function actorKey(actor: Party): string {
   switch (actor.kind) {
     case 'human':
       return `user:${actor.userId}`

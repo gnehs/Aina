@@ -261,6 +261,50 @@ test('limits are per file and per project, and a full disk is said plainly witho
   w.close()
 })
 
+test('space promised to someone who can no longer upload is free again', async () => {
+  const w = createWorld(undefined, { fileLimits: { maxProjectBytes: 100 } })
+  const ann = w.user('小安')
+  const admin = w.user('管理員', { admin: true })
+  const bob = w.user('小博')
+  const agent = w.agent(ann, 'Rakazo')
+  type ProjectId = Awaited<ReturnType<World['createProject']>>
+  const ways: Record<string, (projectId: ProjectId) => Promise<unknown>> = {
+    'the person leaves the project': (projectId) => w.ok(ann.session, 'members.remove', { projectId, userId: bob.id }),
+    'the person may only read now': async (projectId) => w.grant(bob, projectId, 'view', ann),
+    'the agent is revoked': () => w.ok(ann.session, 'agents.revoke', { agentId: agent.id }),
+    'the account is disabled': () => w.ok(admin.session, 'admin.set_disabled', { userId: bob.id, disabled: true }),
+  }
+  for (const [why, lose] of Object.entries(ways)) {
+    const projectId = await w.createProject(ann)
+    w.grant(bob, projectId, 'use', ann)
+    w.aina.aina.setGrant({ agent: agent.id }, projectId, 'use', ann.id)
+    const start = async (session: TestUser['session']) =>
+      (await w.invoke(session, 'files.start_upload', { projectId, folder: '', name: 'x', size: 80, reason: '測試' })).ok
+    expect([why, await start(why.includes('agent') ? w.agentSession(agent) : bob.session)]).toEqual([why, true])
+    expect([why, await start(ann.session)]).toEqual([why, false])
+    await lose(projectId)
+    expect([why, await start(ann.session)]).toEqual([why, true])
+  }
+  w.close()
+})
+
+test('one person, with their agents, cannot take every upload a project may have at once', async () => {
+  const { w, ann, projectId, files } = await setup()
+  const bob = w.user('小博')
+  w.grant(bob, projectId, 'use', ann)
+  const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] }))
+  const first = await files.start('0', 1)
+  for (let i = 1; i < 100; i++) await files.start(String(i), 1)
+  for (let i = 0; i < 100; i++) await w.ok(agent, 'files.upload_url', { projectId, name: `${i}.txt`, reason: '測試' })
+  const input = { projectId, folder: '', name: 'x', size: 1 }
+  const refused = await w.invoke(ann.session, 'files.start_upload', input)
+  expect(refused.ok ? '' : refused.error.message).toContain('最多 200 個')
+  expect(await code(w, bob, 'files.start_upload', input)).toBe('ok')
+  await w.ok(ann.session, 'files.cancel_upload', { projectId, uploadId: first.uploadId })
+  expect(await code(w, ann, 'files.start_upload', input)).toBe('ok')
+  w.close()
+})
+
 test('the importer’s read gives one exact version and refuses one larger than it asked for', async () => {
   const { w, ann, projectId, files } = await setup()
   const f = await files.upload('資料.csv', 'a,b\n1,2')

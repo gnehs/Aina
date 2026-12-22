@@ -514,6 +514,8 @@ export const text = {
       projectFull: (max: number) => `這個專案的檔案空間不夠了，上限是 ${sizeText(max)}`,
       diskFull: '伺服器的磁碟空間不夠了，暫時不能上傳。請管理員清出空間後再試',
       tooManyUploads: (max: number) => `這個專案同時進行的上傳太多了（最多 ${max} 個），請等一些傳完再試`,
+      tooManyOwnUploads: (max: number) =>
+        `你和你的 Agent 在這個專案同時進行的上傳太多了（最多 ${max} 個，包括還沒用的上傳網址），請等一些傳完再試`,
       linkTooBig: (max: number) => `內容超過這個上傳網址的上限 ${sizeText(max)}`,
       longerThanSaid: (size: number) => `內容比一開始說的 ${size} 個位元組還長，請重新上傳`,
     },

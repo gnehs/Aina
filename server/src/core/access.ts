@@ -1,4 +1,4 @@
-import { type Actor, principalOf } from './actor'
+import { type Party, principalOf } from './actor'
 import type { AgentId, ProjectId, UserId } from './ids'
 import type { ProjectFlavor, ProjectLifecycle } from './lifecycle'
 
@@ -31,7 +31,7 @@ export function meet(a: Role, b: Role): Role {
 const nonHumanCeiling: Role = 'develop'
 
 /** The highest role this actor can hold in any project. Actions above it are never offered to it. */
-export function ceilingOf(actor: Actor): Role {
+export function ceilingOf(actor: Party): Role {
   switch (actor.kind) {
     case 'human':
       return 'owner'
@@ -78,7 +78,7 @@ export type Decision =
   { readonly allow: true; readonly role: Role; readonly visibility: Visibility } | { readonly allow: false }
 
 export type DecideInput = {
-  readonly actor: Actor
+  readonly actor: Party
   readonly project: ProjectFacts
   /** Grant held by the actor itself: the user for humans, the agent for agents. Unused for automation. */
   readonly actorGrant: GrantRole | null
