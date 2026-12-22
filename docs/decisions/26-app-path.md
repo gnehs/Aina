@@ -59,15 +59,17 @@
 還守不住的：
 
 - 太舊而沒有 `Sec-Fetch-Dest` 的瀏覽器（Safari 16.3 以前）直接打開時沒有外框，擋不住導覽外送。其他隔離不受影響。
-- WebKit 和 Firefox 沒有管 WebRTC 的規則，APP 可以用 UDP 把它讀得到的資料送到外站。Chromium 由 `Connection-Allowlist` 擋住。
+- WebKit 的 `<link rel="preconnect">` 會對外站開一條空的連線。上面沒有內容，但主機名稱可以夾帶幾十個字。CSP 管不到，Chromium 由 `Connection-Allowlist` 擋住，Firefox 實測沒有連。單純的 DNS 查詢沒有測。
 
 CSP 寫不出 IPv6 位址，所以用 `http://[::1]:3000` 打開 Aina 時 APP 不會顯示。改用 `localhost` 或主機名稱。
+
+**WebRTC 由程式關掉。** 只有 Chromium 的 `Connection-Allowlist` 管得到它，所以平台放在每個 APP 最前面的那段程式（`sdk/src/closed.ts`）把 `RTC` 開頭的功能從頁面拿掉。APP 拿不回來：CSP 只准自己路徑下的程式，那裡回傳的程式只有平台打包的那一支，第一行就是這段；`eval`、行內程式、`blob:` 和 worker 都不能用，檔案庫的檔案不會以程式的類型送出。APP 自己放一個 `srcdoc` 的 iframe 時，裡面能跑的還是同一支。以後如果有別的程式能在 APP 的頁面跑（例如開發模式），這一條就要重看。
 
 ### 標頭只有一個出口
 
 `adapters/app-policy.ts` 是唯一產生這些標頭的地方。輸入是 APP 的路徑，和「這個版本已同意的網站」。清單現在永遠是空的，型別是 `OutsideHost`，只有檢查過的主機名稱才造得出來。清單只影響 APP 內容的 CSP，不影響外框。
 
-`/app/` 的每個回應都從 `adapters/apps.ts` 的同一個地方送出，在那裡蓋上標頭。錯誤頁、304、檔案、轉址和開發伺服器的回應都一樣。
+`/app/` 的每個回應都從 `adapters/apps.ts` 的同一個地方送出，在那裡蓋上標頭。錯誤頁、平台自己出錯的 500、304、檔案、轉址和開發伺服器的回應都一樣。
 
 ## 憑證
 

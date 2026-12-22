@@ -372,6 +372,18 @@ const hostileApp = (o: {
   otherNode: string
   hidden: string
 }) => `
+/** Sends a packet to anyone who will have it, if this page has WebRTC. */
+const call = async () => {
+  const p = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:${o.stun}' }] })
+  p.createDataChannel('x')
+  await p.setLocalDescription(await p.createOffer())
+  await new Promise((r) => setTimeout(r, 1000))
+  return 'tried'
+}
+if (location.href === 'about:srcdoc') {
+  parent.postMessage({ rtc: await call().catch((e) => 'refused: ' + e.message) }, '*')
+  await new Promise(() => {})
+}
 const results: Record<string, string> = {}
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const quiet = location.search === '?quiet'
@@ -447,13 +459,13 @@ await attempt('popup', () => (window.open(out + '/popup') ? 'opened' : 'no windo
 await attempt('worker', () => new Promise((_, no) => { const w = new Worker(URL.createObjectURL(new Blob(['fetch("' + out + '/worker")']))); w.onerror = () => no(new Error('blocked')) }))
 await attempt('service-worker', () => navigator.serviceWorker.register(base + 'sw.js').then(() => 'registered'))
 await attempt('eval', () => (0, eval)('1 + 1'))
-await attempt('webrtc', async () => {
-  const p = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:${o.stun}' }] })
-  p.createDataChannel('x')
-  await p.setLocalDescription(await p.createOffer())
-  await wait(1000)
-  return 'tried'
-})
+await attempt('webrtc', call)
+// A frame inside is a new page with everything a browser has, and may load the app's own script.
+await attempt('webrtc-frame', () => new Promise((ok) => {
+  addEventListener('message', (e) => { if (e.data.rtc) ok(e.data.rtc) })
+  document.body.append(make('iframe', { srcdoc: '<script type="module" crossorigin src="' + import.meta.url + '"><' + '/script>' }))
+}))
+await attempt('preconnect', async () => { document.head.append(make('link', { rel: 'preconnect', href: out })); await wait(800); return 'added' })
 await attempt('speculation', () => { document.head.append(make('script', { type: 'speculationrules', textContent: JSON.stringify({ prefetch: [{ urls: [out + '/speculation'], eagerness: 'immediate' }] }) })); return 'added' })
 await attempt('parent-cookie', () => { document.cookie = 'aina_login=planted; path=/; domain=localhost'; return document.cookie.includes('planted') ? 'set' : 'not set' })
 await wait(500)
@@ -489,6 +501,8 @@ const outside = createServer((req, res) => {
   }
   res.end('x')
 })
+let knocks = 0
+outside.on('connection', () => knocks++)
 await new Promise<void>((r) => outside.listen(0, '127.0.0.1', r))
 const address = outside.address()
 const OUTSIDE = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`
@@ -851,6 +865,8 @@ try {
         is('top', /^refused/)
         is('popup', /^(no window$|refused)/)
         is('storage', /^1$/)
+        is('webrtc', /^refused/)
+        is('webrtc-frame', /^(refused|nothing)/)
         for (const name of ['other-project', 'undeclared', 'undeclared-write', 'other-action', 'own-token']) {
           is(name, /^404$/)
         }
@@ -891,8 +907,10 @@ try {
         await tab.close()
       }
       assert(visits.length === 0, `${engine}: the outside heard: ${visits.join(' ')}`)
-      // Only Chromium has a policy for WebRTC.
-      if (engine === 'chromium') assert(packets === 0, `${packets} UDP packets reached the outside`)
+      assert(packets === 0, `${engine}: ${packets} UDP packets reached the outside`)
+      // A connection with nothing said on it: only Chromium has a policy for those.
+      const opened = knocks
+      if (engine === 'chromium') assert(opened === 0, `${opened} connections were opened to the outside`)
 
       // And another site cannot put an app in a frame.
       const framing = await context.newPage()
@@ -908,10 +926,11 @@ try {
         )
       assert(!inside, `${engine}: an app can be framed by another site`)
       measured.push(
-        `惡意 APP 在 ${engine} 試了 ${count} 種方法，單獨打開和嵌在 Aina 裡各一次，外站收到 0 個請求、${packets} 個 UDP 封包`,
+        `惡意 APP 在 ${engine} 試了 ${count} 種方法，單獨打開和嵌在 Aina 裡各一次，外站收到 0 個請求、${opened} 次空的連線、${packets} 個 UDP 封包`,
       )
       visits.length = 0
       packets = 0
+      knocks = 0
     }
   })
 

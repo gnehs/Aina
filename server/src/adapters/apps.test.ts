@@ -22,6 +22,7 @@ import { filesClient } from '../testing/files'
 import { cleanupTempDirs } from '../testing/tmp'
 import type { TestAgent, TestUser } from '../testing/world'
 import { appPolicy, framePolicy, outsideHost } from './app-policy'
+import { appFrameScript } from './pages'
 
 // Every test here builds and pushes for real, which takes a while on a busy machine.
 setDefaultTimeout(30_000)
@@ -226,6 +227,55 @@ describe('the page around an app opened by itself', () => {
     expect(css).toMatch(/\.app-alone\{[^}]*color-scheme:light dark/)
   })
 
+  test('listens to the app in its frame and nobody else, and only about places in this app', () => {
+    const base = '/app/trip/'
+    const inside = {}
+    const put: string[] = []
+    const shown: string[] = []
+    let hear: (e: { source: unknown; data: unknown }) => void = () => undefined
+    const frame = {
+      contentWindow: inside,
+      set src(path: string) {
+        put.push(path)
+      },
+      cloneNode: () => frame,
+      replaceWith: () => undefined,
+    }
+    const page = {
+      document: { documentElement: { dataset: { base } }, querySelector: () => frame },
+      location: { pathname: base, search: '', hash: '', href: `https://aina.test${base}` },
+      history: { replaceState: (_: unknown, __: string, path: string) => shown.push(path) },
+      addEventListener: (name: string, f: typeof hear) => {
+        if (name === 'message') hear = f
+      },
+    }
+    new Function(...Object.keys(page), appFrameScript)(...Object.values(page))
+    expect(put).toEqual([base])
+
+    const forged = [
+      ...['/', '/login', '//evil.example/', 'https://evil.example/', 'javascript:alert(1)', '/app/other/', '/app/trip'],
+      ...[
+        '/app/trip/../../login',
+        '/app/trip/%2e%2e/other/',
+        '/app/trip/..\\..\\login',
+        `/app/trip/${'x'.repeat(5000)}`,
+      ],
+    ]
+    for (const aina of ['at', 'load']) {
+      for (const path of forged) hear({ source: inside, data: { aina, path } })
+      // A frame of another site, or one the app put in itself, says the right words.
+      for (const source of [{}, null, undefined]) hear({ source, data: { aina, path: `${base}list` } })
+    }
+    for (const data of [null, 'at', {}, { aina: 'open', path: base }, { aina: 'at' }, { aina: 'load', path: 3 }]) {
+      hear({ source: inside, data })
+    }
+    expect([put, shown]).toEqual([[base], []])
+
+    hear({ source: inside, data: { aina: 'at', path: `${base}list?a=1#b` } })
+    hear({ source: inside, data: { aina: 'load', path: `${base}list` } })
+    expect([put, shown]).toEqual([[base, `${base}list`], [`${base}list?a=1#b`]])
+  })
+
   test('is given only to a browser that says it opens a page by itself', async () => {
     const { 'sec-fetch-dest': _, ...silent } = says.opening
     const others = ['iframe', 'frame', 'embed', 'object', 'empty', 'Document', 'x'].map((d) => ({
@@ -321,30 +371,58 @@ describe('what keeps a page in', () => {
     const wrong: string[] = []
     let tried = 0
     let around = 0
+    let failed = 0
+    const look = (res: Response, headers: Record<string, string>, asked: string) => {
+      const get = (name: string) => res.headers.get(name) ?? ''
+      const csp = get('content-security-policy')
+      const isOuter = outer.includes(csp)
+      const shared = get('access-control-allow-origin')
+      const fine =
+        (isOuter ? headers['sec-fetch-dest'] === 'document' : /; sandbox( [a-z -]+)?$/.test(csp)) &&
+        csp.startsWith("default-src 'none'; ") &&
+        !csp.includes('allow-same-origin') &&
+        get('x-content-type-options') === 'nosniff' &&
+        !res.headers.has('access-control-allow-credentials') &&
+        res.headers.getSetCookie().length === 0 &&
+        (shared === '' || (shared === '*' && !get('content-type').includes('text/html')))
+      if (!fine) wrong.push(`${res.status} ${asked} ${JSON.stringify(headers)} ${csp}`)
+      if (isOuter) around++
+      tried++
+    }
     for (const path of paths) {
       for (const headers of asks) {
         for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'OPTIONS']) {
           const body = method === 'POST' || method === 'PUT' ? '{}' : null
           const host = new URL(s.site).host
           const res = await http.fetch(new Request(`${s.site}${path}`, { method, body, headers: { host, ...headers } }))
-          const get = (name: string) => res.headers.get(name) ?? ''
-          const csp = get('content-security-policy')
-          const isOuter = outer.includes(csp)
-          const shared = get('access-control-allow-origin')
-          const fine =
-            (isOuter ? headers['sec-fetch-dest'] === 'document' : /; sandbox( [a-z -]+)?$/.test(csp)) &&
-            csp.startsWith("default-src 'none'; ") &&
-            !csp.includes('allow-same-origin') &&
-            get('x-content-type-options') === 'nosniff' &&
-            !res.headers.has('access-control-allow-credentials') &&
-            res.headers.getSetCookie().length === 0 &&
-            (shared === '' || (shared === '*' && !get('content-type').includes('text/html')))
-          if (!fine) wrong.push(`${res.status} ${method} ${path} ${JSON.stringify(headers)} ${csp}`)
-          if (isOuter) around++
-          tried++
+          look(res, headers, `${method} ${path}`)
         }
       }
     }
+    // Nor when Aina itself fails on the way.
+    const h = w.aina.gate.open(ann.session, project, { mode: 'write', role: 'owner' })
+    if (!h.ok) throw new Error('no project')
+    const { log } = storeOf(h.value)
+    log.run('ALTER TABLE app_builds RENAME TO app_builds_away')
+    try {
+      for (const path of [base, a.script(), `${base}_aina/me`, `${base}_aina/renew`]) {
+        for (const headers of [
+          { ...says.opening, ...cookie },
+          { ...says.framing, ...cookie },
+          { ...says.asking, ...token },
+        ]) {
+          const host = new URL(s.site).host
+          const method = path.endsWith('renew') ? 'POST' : 'GET'
+          const res = await http.fetch(new Request(`${s.site}${path}`, { method, headers: { host, ...headers } }))
+          look(res, headers, `failing ${path}`)
+          if (res.status === 500) failed++
+          expect(await res.text()).not.toContain('app_builds')
+        }
+      }
+    } finally {
+      log.run('ALTER TABLE app_builds_away RENAME TO app_builds')
+    }
+    expect(failed).toBeGreaterThan(3)
     expect(wrong).toEqual([])
     expect(around).toBeGreaterThan(0)
     expect(tried).toBeGreaterThan(2000)
@@ -1136,6 +1214,21 @@ test('an error in the page is kept with its place in the source, for the agent t
   expect(runtimeErrors[0]).toMatchObject({ message: 'Error: 壞了', count: 2, number: newest?.number })
   expect(runtimeErrors[0]?.stack).toContain(`${app.folder}/src/main.tsx:3:`)
   expect(runtimeErrors[0]?.stack).not.toContain(import.meta.dir)
+  // What it could not place still names a file, without the key that opens it.
+  const key = a.script().split('/').at(-2) ?? ''
+  await a.ask('error', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      message: `Error: ${s.site}${a.script()} and ${a.fileUrl('file_01JEXAMPLE0000000000000000', 1)}`,
+      stack: `at x (${s.site}${a.script()}:99999:1)\nat ${a.script().replace(/[^/]+$/, 'assets/x.png')}`,
+      path: a.script(),
+    }),
+  })
+  const kept = JSON.stringify((await overview(w, w.agentSession(agent), project, page)).runtimeErrors[0])
+  expect(kept).toContain('_aina/p/…/app-')
+  expect(key.length).toBeGreaterThan(20)
+  for (const secret of [key, a.meta?.page ?? '', a.meta?.token ?? '']) expect(kept).not.toContain(secret)
   for (let i = 0; i < 60; i++) await send(`Error: ${i}`)
   const rows = await overview(w, ann.session, project, page)
   expect(rows.runtimeErrors.length).toBeLessThanOrEqual(20)

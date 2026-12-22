@@ -100,7 +100,7 @@ repo 放在 `projects/` 而不是決定 01 寫的 `workspaces/<id>/app/`。做�
 
 ## 擋不住的
 
-- `Connection-Allowlist` 只有 Chromium 152 以上支援。Safari 和 Firefox 上，惡意的 APP 可以用 WebRTC 把它讀得到的資料送出去。用導覽送出去的路已經由決定 26 的外框擋住。它讀得到的只有宣告過的節點，上線前看得到清單。
+- `Connection-Allowlist` 只有 Chromium 152 以上支援。Safari 和 Firefox 上，WebRTC 由平台的程式拿掉，導覽由外框擋住（決定 26）。剩下 Safari 的 `preconnect`，主機名稱可以夾帶幾十個字。它讀得到的只有宣告過的節點，上線前看得到清單。
 - repo 是整個專案共用的。設成不給 Agent 看的 APP 節點，它的資料夾名稱和程式碼在 repo 裡仍看得到。會不想讓 Agent 看到的內容不要寫進程式。
 - 寫程式的 Agent 本來就能用 MCP 讀專案資料，送到哪裡 Aina 管不到（決定 01 第 2 項）。
 - 同一個網域底下的 HTTP（沒有 TLS）沒有 `__Host-` 可用，子網域能替平台塞 cookie。對外請用 HTTPS。
