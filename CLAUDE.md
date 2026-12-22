@@ -101,6 +101,7 @@ committer 替你擋的事：可見範圍（寫到或依賴的列屬於看不到�
 - 沒有權限一律回 `not_found`，不要另外說明原因。
 - 不要用 `any`、`as unknown as` 或特例分支硬接型別。設計不夠用時，在 `docs/architecture/foundation/rationale.md` 的 Implementation reconciliation 記一筆再擴充。
 - 介面文字一律台灣繁體中文，集中在 `core/text.ts`，不要散在程式裡。
+- 不要在伺服器上執行 `pnpm` 或套件的腳本。npm 套件一律經過 `apps/packages/`（決定 32）。
 - 不要讓平台執行或 checkout 專案 repo 裡的東西，也不要直接呼叫 `git`。一律經過 `apps/git.ts`。
 - `/app/` 底下的回應一律從 `adapters/apps.ts` 的 `handle` 送出。標頭只在 `adapters/app-policy.ts` 產生（決定 26）。
 - 動作要給 APP 用時標 `app: true`（要宣告檔案的標 `'files'`），沒標的 APP 呼叫不到。標之前先想：APP 是 AI 夥伴寫的，會用打開的人的權限執行。
