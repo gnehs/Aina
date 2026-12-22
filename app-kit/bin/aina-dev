@@ -24,6 +24,14 @@ if (!port) {
 const start = '@aina/start'
 const kit = join(import.meta.dir, '..', 'node_modules')
 const sdk = realpathSync(join(kit, '@aina/sdk/src'))
+const ui = realpathSync(join(kit, '@aina/ui/src'))
+/** Every icon AinaIcon can draw. A build has only those the app names (server/src/apps/icons.ts). */
+const drawings = () =>
+  Object.fromEntries(
+    [...readFileSync(join(ui, 'solar.svg'), 'utf8').matchAll(/<symbol id="([^"]+)"[^>]*>(.*?)<\/symbol>/gs)].map(
+      ([, icon, inside]) => [icon, inside],
+    ),
+  )
 
 const packages = join(dirname(dirname(root)), 'packages')
 /** The repo's own packages by the name each gives itself, as a build finds them. */
@@ -85,9 +93,10 @@ const server = await createServer({
         }
         return null
       },
-      load: (id) =>
-        id === `\0${start}`
-          ? `import ${JSON.stringify(join(sdk, 'page.ts'))}
+      load(id) {
+        if (id === join(ui, 'solar.ts')) return `export const solar = ${JSON.stringify(drawings())}`
+        if (id !== `\0${start}`) return null
+        return `import ${JSON.stringify(join(sdk, 'page.ts'))}
 import { injectIntoGlobalHook } from '/@react-refresh'
 injectIntoGlobalHook(window)
 // Vite waits for a restarted server in a worker, and an app may have none. Without this it waits in the page.
@@ -96,7 +105,7 @@ window.$RefreshReg$ = () => {}
 window.$RefreshSig$ = () => (type) => type
 await import('/src/main.tsx')
 `
-          : null,
+      },
     },
   ],
 })

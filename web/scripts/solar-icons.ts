@@ -27,7 +27,7 @@ const symbols = icons.map(({ name }) => {
 })
 const credit = `Solar Icons ${version} (bold). Icons by 480 Design, CC BY 4.0. https://solar-icons.dev`
 await Bun.write(
-  join(import.meta.dir, '../src/icons/solar.svg'),
+  join(import.meta.dir, '../../ui/src/solar.svg'),
   `<!-- ${credit} -->\n<svg xmlns="http://www.w3.org/2000/svg">\n${symbols.join('\n')}\n</svg>\n`,
 )
 

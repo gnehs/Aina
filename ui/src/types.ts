@@ -279,6 +279,13 @@ export type InlineProps = ComponentProps<'div'> & {
   end?: boolean
 }
 
+export type AinaIconProps = Omit<ComponentProps<'svg'>, 'name' | 'children'> & {
+  /** 和 Aina 專案圖示相同的名稱，例如 map-point。直接寫字串，寫錯時建置會列出相近的。 */
+  name: string
+  /** 圖示自己有意思、旁邊沒有字時，讀屏念的名稱。 */
+  label?: string
+}
+
 export interface Ui {
   /** 頁面的外框：標題、右邊的按鈕、側欄和內容。每個 APP 的最外層都用它。
    * @example <Page title="花費" actions={<Button variant="primary">新增</Button>}>…</Page> */
@@ -300,6 +307,9 @@ export interface Ui {
    * @example <Grid><Stat label="總花費" value={12800} format="money" /><Stat label="天數" value={4} /></Grid> */
   Grid(props: GridProps): ReactElement
 
+  /** 實心圖示，代表一個東西：分類、地點、空狀態。按鈕和動作用 lucide-react。
+   * @example <AinaIcon name="map-point" /> */
+  AinaIcon(props: AinaIconProps): ReactElement | null
   /** 按鈕。圖示直接放在字前面。
    * @example <Button variant="primary" onClick={() => {}}><Plus />新增</Button> */
   Button(props: ButtonProps): ReactElement
