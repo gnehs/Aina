@@ -24,6 +24,7 @@ const actionFolders = [
 export const layers: readonly Layer[] = [
   { name: 'testing', paths: ['testing/'], mayImport: 'all' },
   { name: 'core', paths: ['core/'], mayImport: [] },
+  { name: 'isolate', paths: ['isolate/'], mayImport: ['core'] },
   { name: 'store', paths: ['store/'], mayImport: ['core'] },
   { name: 'migrations', paths: ['migrations/'], mayImport: ['core', 'store'] },
   { name: 'auth', paths: ['auth/'], mayImport: ['core', 'store'] },
@@ -32,7 +33,7 @@ export const layers: readonly Layer[] = [
   { name: 'changes', paths: ['changes/'], mayImport: ['core', 'store', 'gate', 'fts'] },
   { name: 'snapshots', paths: ['snapshots/'], mayImport: ['core', 'store', 'gate', 'changes', 'migrations'] },
   { name: 'actions', paths: ['actions/'], mayImport: ['core', 'store', 'gate', 'fts', 'changes', 'snapshots'] },
-  { name: 'features', paths: actionFolders, mayImport: ['core', 'actions'] },
+  { name: 'features', paths: actionFolders, mayImport: ['core', 'actions', 'isolate'] },
   { name: 'registry', paths: ['registry.ts'], mayImport: ['core', 'actions', 'features'] },
   { name: 'adapters', paths: ['adapters/'], mayImport: ['core', 'actions', 'auth', 'registry'] },
   { name: 'app', paths: ['app.ts', 'main.ts', 'cli.ts', 'layers.ts'], mayImport: 'all' },

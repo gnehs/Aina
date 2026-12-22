@@ -14,6 +14,8 @@ const aina = openAina(config.dataDir, { ...config, sso })
 // port actually bound (PORT=0 picks one) to know this machine's own addresses.
 const server = Bun.serve({
   port: config.port,
+  // Bun drops a request that is quiet for 10 seconds; one that waits for an isolate may take longer.
+  idleTimeout: 60,
   fetch(request, bun) {
     aina.rememberClientIp(request, bun.requestIP(request)?.address ?? null)
     return app.fetch(request, bun)

@@ -1,7 +1,7 @@
 import type { WriteMeta, WriteTx } from '../changes/committer'
 import type { ProjectFacts, Role } from '../core/access'
 import type { Actor, Session } from '../core/actor'
-import type { ProjectId, Rev } from '../core/ids'
+import type { ProjectId, Rev, UserId } from '../core/ids'
 import type { BasisSchema, z } from '../core/schema'
 import type { Handle, Mode } from '../gate/gate'
 import type { ReadView } from '../gate/view'
@@ -47,16 +47,19 @@ export type ReadAction<S extends ObjectSchema = ObjectSchema, O = unknown> = Com
   run(view: ReadView, input: z.output<S> & ProjectInput, ctx: ReadContext): O
 }
 
+/** `principal` is the person the write is for (an agent's owner): whose turn it uses in an isolate. */
+export type PrepareContext = { readonly principal: UserId }
+
 export type WriteAction<S extends WriteSchema = WriteSchema, O = unknown, P = undefined> = Common<S> & {
   readonly scope: 'project'
   readonly effect: 'write'
   readonly role: Role
   /**
    * Optional asynchronous work before the transaction, on a read view of the current state (a sheet
-   * runs its formula engine here). Other writes may land while it runs; whatever `run` then writes or
+   * runs its formula engine here, in an isolate). Other writes may land while it runs; whatever `run` then writes or
    * depends on is still checked against `basis`, so a stale preparation ends in a conflict.
    */
-  prepare?(view: ReadView, input: z.output<S> & WriteInput): Promise<P>
+  prepare?(view: ReadView, input: z.output<S> & WriteInput, ctx: PrepareContext): Promise<P>
   /** Synchronous: it runs inside the project's single write transaction. Write only via tx.put / tx.del. */
   run(tx: WriteTx, input: z.output<S> & WriteInput, prepared: P): O
 }

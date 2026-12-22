@@ -1,6 +1,6 @@
 import { commit } from '../changes/committer'
 import { atLeast, ceilingOf } from '../core/access'
-import { assertSession, type Session } from '../core/actor'
+import { assertSession, principalOf, type Session } from '../core/actor'
 import { Abort, internalError, invalid, notFound, type Outcome } from '../core/errors'
 import { BasisSchema, explainIssues, ProjectIdSchema, writeMetaShape, z } from '../core/schema'
 import { text } from '../core/text'
@@ -138,7 +138,7 @@ export function createInvoke(deps: {
             if (basis > clock) {
               return { ok: false, error: invalid([{ path: 'basis', message: text.issues.basisFromFuture(clock) }]) }
             }
-            prepared = await def.prepare(view, args)
+            prepared = await def.prepare(view, args, { principal: principalOf(session.actor) })
           }
           // Opened again after any await, so a grant revoked while preparing still stops the write.
           const h = def.prepare ? deps.gate.open(session, projectId, need) : early
