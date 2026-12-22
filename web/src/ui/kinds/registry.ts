@@ -23,7 +23,7 @@ export const preloadKind = (kind: string) => {
 export const kindLayouts: Record<NodeKind, 'page' | 'fill'> = {
   doc: 'page',
   sheet: 'fill',
-  database: 'page',
+  database: 'fill',
 }
 
 export const fillsMain = (kind: string) => isNodeKind(kind) && kindLayouts[kind] === 'fill'

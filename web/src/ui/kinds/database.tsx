@@ -1,6 +1,544 @@
-import { KindPlaceholder } from './KindPlaceholder'
+import './database/database.css'
+import { createMenuController } from '@ui-sdk/react/menu'
+import { createPopoverController, Popover, PopoverContent, PopoverTitle } from '@ui-sdk/react/popover'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { type CellValue, type Column, cellText, type Option } from '../../../../server/src/kinds/database/model'
+import { isReadOnly, type NodeId, type ProjectId } from '../../domain'
+import { notify, reportFailure } from '../../state/feedback'
+import { useRoute } from '../../state/router'
+import { useWorkspace, workspace } from '../../state/workspace'
+import { text } from '../../text'
+import { useMediaQuery } from '../hooks'
+import { ConfirmChange, OptionsDialog, type Pending } from './database/dialogs'
+import { CellInput, ChoicePanel, DatePanel, isTyped, type Leave, TypedPanel } from './database/editors'
+import { ADD, type At, FOOT, Grid, type GridHandle, GUTTER, HEAD } from './database/Grid'
+import { layoutFor } from './database/layout'
+import { type ColumnAction, ColumnMenu, type RowAction, RowMenu, SummaryMenu } from './database/menus'
+import {
+  anyUnsaved,
+  type CellClash,
+  type ColumnOp,
+  sessionFor,
+  type TableSession,
+  type TableState,
+} from './database/session'
+import { type Draft, draftFor, draftsOf, NewColumnForm, Toolbar } from './database/Toolbar'
 
-/** The database editor goes here. Loaded on its own, only when a database is opened. */
+const t = text.database
+const POLL_MS = 3000
+const FLASH_MS = 2400
+
+/** Asks before closing the tab while any database has work the server has not taken. */
+function onBeforeUnload(e: BeforeUnloadEvent) {
+  if (!anyUnsaved()) return
+  e.preventDefault()
+  e.returnValue = t.leaveWarning
+}
+
+/** Reads others' changes every few seconds while the page is visible, and right after any write here. */
+function usePolling(session: TableSession) {
+  const revision = useWorkspace((s) => s.revision)
+  useEffect(() => {
+    void revision
+    void session.sync()
+  }, [session, revision])
+  useEffect(() => {
+    const tick = () => {
+      if (document.visibilityState === 'visible') void session.sync()
+    }
+    const timer = setInterval(tick, POLL_MS)
+    document.addEventListener('visibilitychange', tick)
+    window.addEventListener('focus', tick)
+    window.addEventListener('online', session.retry)
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', tick)
+      window.removeEventListener('focus', tick)
+      window.removeEventListener('online', session.retry)
+      window.removeEventListener('beforeunload', onBeforeUnload)
+    }
+  }, [session])
+}
+
+function Status({ state, editable, onRetry }: { state: TableState; editable: boolean; onRetry: () => void }) {
+  if (!editable) return <p className="db-status">{t.readOnly}</p>
+  const { save } = state
+  return (
+    <p className="db-status" role="status" data-state={save.kind}>
+      <span className="db-status-text">{save.kind === 'failed' ? t.save.failed(save.message) : t.save[save.kind]}</span>
+      {save.kind === 'failed' || save.kind === 'offline' ? (
+        <button type="button" className="button small ghost" onClick={onRetry}>
+          {t.save.retry}
+        </button>
+      ) : null}
+    </p>
+  )
+}
+
+function Clash({ clash, session }: { clash: CellClash; session: TableSession }) {
+  const c = t.clash
+  const { theirs } = clash
+  const show = (v: CellValue | null) => cellText(v ?? undefined, clash.column) || t.empty
+  const gone = 'gone' in theirs
+  return (
+    <li className="db-clash">
+      <p className="db-clash-title">{c.title(clash.label || t.untitled, clash.column.name)}</p>
+      <p>{!gone ? c.changed(clash.who) : theirs.gone === 'row' ? c.rowGone(clash.who) : c.columnGone}</p>
+      <dl className="db-clash-versions">
+        <div>
+          <dt>{c.mine}</dt>
+          <dd>{show(clash.mine)}</dd>
+        </div>
+        {gone ? null : (
+          <div>
+            <dt>{c.theirs}</dt>
+            <dd>{show(theirs.value)}</dd>
+          </div>
+        )}
+      </dl>
+      <div className="db-clash-actions">
+        <button type="button" className="button small" onClick={() => session.resolve(clash, 'theirs')}>
+          {gone ? c.dismiss : c.keepTheirs}
+        </button>
+        {gone ? null : (
+          <button type="button" className="button small primary" onClick={() => session.resolve(clash, 'mine')}>
+            {c.keepMine}
+          </button>
+        )}
+      </div>
+    </li>
+  )
+}
+
+/** The cell an editor is open for, and what was in it when it opened. */
+type Editing = { readonly at: At; readonly column: Column; readonly value: CellValue | null }
+
+function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeId: NodeId; editable: boolean }) {
+  const session = useMemo(() => sessionFor(projectId, nodeId), [projectId, nodeId])
+  useEffect(() => {
+    session.setEditable(editable)
+    if (session.ready) void session.sync()
+    else void session.load()
+    return () => session.flush()
+  }, [session, editable])
+  usePolling(session)
+  const state = useSyncExternalStore(session.subscribe, session.snapshot)
+  const { columns, config, rows } = state
+  const compact = useMediaQuery('(max-width: 640px), (pointer: coarse)')
+  const layout = useMemo(() => layoutFor(compact), [compact])
+  const shown = useMemo(() => columns.filter((c, i) => i === 0 || !config.hidden.includes(c.id)), [columns, config])
+
+  const grid = useRef<GridHandle>(null)
+  const [popovers] = useState(() => ({
+    editor: createPopoverController(),
+    newColumn: createPopoverController(),
+    filter: createPopoverController(),
+    column: createMenuController(),
+    row: createMenuController(),
+    summary: createMenuController(),
+  }))
+  const [inCell, setInCell] = useState<Editing | null>(null)
+  const [beside, setBeside] = useState<Editing | null>(null)
+  const closing = useRef<(() => void) | null>(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [options, setOptions] = useState<string | null>(null)
+  const [confirm, setConfirm] = useState<Pending | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [drafts, setDrafts] = useState<readonly Draft[]>([])
+  const [flashing, setFlashing] = useState<string | null>(null)
+
+  const openCell = useCallback(
+    (at: At, element: HTMLElement) => {
+      const column = columns.find((c) => c.id === at.col)
+      const row = session.row(at.row)
+      if (!column || !row) return
+      const value = row.cells[column.id] ?? null
+      if (!editable) return
+      if (column.type === 'bool') return session.edit(at.row, column.id, value === true ? null : true, value)
+      const next = { at, column, value }
+      if (isTyped(column) && !compact) return setInCell(next)
+      setBeside(next)
+      void popovers.editor.open({ anchor: element })
+    },
+    [columns, compact, editable, popovers, session],
+  )
+
+  /** Goes to the cell beside one just edited and edits that too, so a row fills in without the mouse. */
+  const leave = (at: At, how: Leave) => {
+    if (how === 'stay') return grid.current?.focus(at)
+    const cells = rows.flatMap((r) => (r.id === at.row ? shown.map((c) => ({ row: r.id, col: c.id })) : []))
+    const line = rows.findIndex((r) => r.id === at.row)
+    const i = cells.findIndex((c) => c.col === at.col) + (how === 'next' ? 1 : -1)
+    const other = rows[line + (how === 'next' ? 1 : -1)]
+    const edge = how === 'next' ? shown[0] : shown.at(-1)
+    const to = cells[i] ?? (other && edge ? { row: other.id, col: edge.id } : at)
+    openAfterMove(to, to !== at)
+  }
+  const openAfterMove = (to: At, open: boolean) => {
+    grid.current?.focus(to)
+    const column = columns.find((c) => c.id === to.col)
+    if (!open || column?.type === 'bool') return
+    // The cell may have to be scrolled into the page before there is an element to open at.
+    requestAnimationFrame(() => {
+      const el = grid.current?.element(to)
+      if (el) openCell(to, el)
+    })
+  }
+
+  const store = (e: Editing, value: CellValue | null) => session.edit(e.at.row, e.column.id, value, e.value)
+  const refused = (typed: string, why: string) =>
+    notify(t.edit.notKept(typed.length > 40 ? `${typed.slice(0, 40)}…` : typed), { type: 'warning', description: why })
+
+  const addRow = (after?: string | null) => {
+    const id = session.create(after)
+    const [first] = shown
+    if (first) requestAnimationFrame(() => openAfterMove({ row: id, col: first.id }, true))
+  }
+
+  const removeRow = (rowId: string) => {
+    const [title] = columns
+    const row = session.row(rowId)
+    const name = title && row ? cellText(row.cells[title.id], title) : ''
+    const undo = session.remove(rowId)
+    notify(t.row.deleted(name.slice(0, 40)), {
+      duration: 8000,
+      action: { label: t.row.undo, onAction: () => void undo() },
+    })
+  }
+
+  const undoable = (message: string, changeId: string | null) =>
+    notify(message, {
+      type: 'success',
+      duration: 8000,
+      ...(changeId
+        ? {
+            action: {
+              label: t.row.undo,
+              onAction: () => {
+                void workspace.undo(projectId, { changeId }).then((r) => (r.ok ? undefined : reportFailure(r.error)))
+              },
+            },
+          }
+        : {}),
+    })
+
+  const apply = async ({ column, op }: Pick<Pending, 'column' | 'op'>, discard: boolean) => {
+    setBusy(true)
+    const done = await session.change([op], discard ? { discard: true } : {})
+    setBusy(false)
+    setConfirm(null)
+    if (!done) return
+    if (op.op === 'retype') undoable(t.columnMenu.retyped(column.name, t.types[op.type]), done.changeId)
+    if (op.op === 'delete') undoable(t.columnMenu.deleted(column.name), done.changeId)
+  }
+
+  /** Changes a column, asking first when that touches what is in it. */
+  const changeColumn = async (column: Column, op: ColumnOp) => {
+    const effects = await session.preview([op])
+    if (!effects) return
+    const [effect] = effects
+    if (effect && (effect.lost > 0 || effect.rewritten > 0)) setConfirm({ column, op, effect })
+    else await apply({ column, op }, false)
+  }
+
+  const onColumn = (action: ColumnAction, column: Column) => {
+    const i = shown.indexOf(column)
+    if (action.startsWith('type:')) {
+      const type = action.slice(5) as Column['type']
+      if (type !== column.type) void changeColumn(column, { op: 'retype', column: column.id, type })
+      return
+    }
+    switch (action) {
+      case 'rename':
+        return setRenaming(column.id)
+      case 'options':
+        return setOptions(column.id)
+      case 'filter':
+        setDrafts([...draftsOf(config), draftFor(column)])
+        void popovers.filter.open()
+        return
+      case 'ascending':
+      case 'descending':
+        return session.setView({ sorts: [{ column: column.id, desc: action === 'descending' }] })
+      case 'left':
+        void session.change([{ op: 'move', column: column.id, after: shown[i - 2]?.id ?? null }])
+        return
+      case 'right':
+        void session.change([{ op: 'move', column: column.id, after: shown[i + 1]?.id ?? null }])
+        return
+      case 'hide':
+        return session.setView({ hidden: [...config.hidden, column.id] })
+      case 'delete':
+        void changeColumn(column, { op: 'delete', column: column.id })
+    }
+  }
+
+  const onRow = (action: RowAction, rowId: string) => {
+    const i = rows.findIndex((r) => r.id === rowId)
+    if (i === -1) return
+    const before = (n: number) => rows[n]?.id ?? null
+    if (action === 'above') addRow(before(i - 1))
+    else if (action === 'below') addRow(rowId)
+    else if (action === 'up' && i > 0) session.move(rowId, before(i - 2))
+    else if (action === 'down' && i < rows.length - 1) session.move(rowId, before(i + 1))
+    else if (action === 'delete') removeRow(rowId)
+  }
+
+  const onOpen = (at: At, element: HTMLElement) => {
+    if (at.row === HEAD && at.col === ADD) void popovers.newColumn.open({ anchor: element })
+    else if (at.row === HEAD) void popovers.column.open({ payload: at.col, anchor: element })
+    else if (at.row === FOOT) {
+      if (editable && at.col !== shown[0]?.id) void popovers.summary.open({ payload: at.col, anchor: element })
+    } else if (at.col === GUTTER) {
+      if (editable) void popovers.row.open({ payload: at.row, anchor: element })
+    } else openCell(at, element)
+  }
+
+  const onRename = (columnId: string, name: string | null) => {
+    setRenaming(null)
+    grid.current?.focus({ row: HEAD, col: columnId })
+    if (!name) return
+    if (columns.some((c) => c.id !== columnId && c.name === name)) {
+      return notify(t.columnMenu.nameTaken(name), { type: 'warning' })
+    }
+    void session.change([{ op: 'rename', column: columnId, name }])
+  }
+
+  const createOption = async (column: Column, name: string): Promise<Option | null> => {
+    const done = await session.change([{ op: 'add_options', column: column.id, options: [name] }])
+    if (!done) return null
+    const now = session.snapshot().columns.find((c) => c.id === column.id)
+    return now?.options.find((o) => o.name === name) ?? null
+  }
+
+  const jump = useWorkspace((s) => s.jump)
+  const ready = state.phase === 'ready'
+  useEffect(() => {
+    if (!ready || !jump || jump.nodeId !== nodeId) return
+    workspace.clearJump()
+    const [first] = session.snapshot().columns
+    if (!jump.blockId.startsWith('row_')) return grid.current?.focus({ row: HEAD, col: jump.blockId })
+    if (!first || !session.reveal(jump.blockId)) return notify(t.jump.gone, { type: 'warning' })
+    setFlashing(jump.blockId)
+    requestAnimationFrame(() => grid.current?.focus({ row: jump.blockId, col: first.id }))
+  }, [jump, nodeId, ready, session])
+  useEffect(() => {
+    if (!flashing) return
+    const timer = setTimeout(() => setFlashing(null), FLASH_MS)
+    return () => clearTimeout(timer)
+  }, [flashing])
+
+  if (state.phase === 'loading') return <p className="page-fill-loading muted">{t.loading}</p>
+  if (state.phase === 'missing') return <p className="page-fill-loading muted">{t.gone}</p>
+  if (state.phase === 'failed')
+    return (
+      <p className="page-fill-loading muted">
+        {t.loadFailed}{' '}
+        <button type="button" className="button small" onClick={() => void session.load()}>
+          {t.retry}
+        </button>
+      </p>
+    )
+
+  // The live column, so an option added while the list is open appears in it.
+  const besideColumn = beside && (columns.find((c) => c.id === beside.column.id) ?? beside.column)
+  const commitBeside = (value: CellValue | null, how: Leave) => {
+    if (!beside) return
+    closing.current = null
+    store(beside, value)
+    popovers.editor.close()
+    leave(beside.at, how)
+  }
+  const filtered = config.filters.length > 0
+  return (
+    <section className="db" aria-label={t.label}>
+      <Toolbar
+        columns={columns}
+        config={config}
+        editable={editable}
+        filterPopover={popovers.filter}
+        drafts={drafts}
+        setDrafts={setDrafts}
+        onView={(patch) => session.setView(patch)}
+        onAddRow={() => addRow()}
+        status={<Status state={state} editable={editable} onRetry={session.retry} />}
+      />
+      {state.clashes.length ? (
+        <ul className="db-clashes" aria-live="polite">
+          {state.clashes.map((c) => (
+            <Clash key={`${c.rowId}:${c.column.id}`} clash={c} session={session} />
+          ))}
+        </ul>
+      ) : null}
+      <Grid
+        handle={grid}
+        columns={shown}
+        rows={rows}
+        total={state.total}
+        config={config}
+        layout={layout}
+        editable={editable}
+        busy={busy}
+        renaming={renaming}
+        flashing={flashing}
+        editing={inCell?.at ?? null}
+        marked={beside?.at ?? null}
+        editor={
+          inCell ? (
+            <CellInput
+              key={`${inCell.at.row}:${inCell.at.col}`}
+              column={inCell.column}
+              value={inCell.value}
+              onCommit={(value, how) => {
+                store(inCell, value)
+                setInCell(null)
+                leave(inCell.at, how)
+              }}
+              onCancel={() => {
+                setInCell(null)
+                grid.current?.focus(inCell.at)
+              }}
+              onRefused={refused}
+            />
+          ) : null
+        }
+        empty={
+          rows.length === 0 ? (
+            <div className="db-empty">
+              <p>{filtered ? t.noMatches : editable ? t.noRows : t.noRowsReadOnly}</p>
+              {filtered ? (
+                <button type="button" className="button small" onClick={() => session.setView({ filters: [] })}>
+                  {t.clearFilters}
+                </button>
+              ) : null}
+            </div>
+          ) : null
+        }
+        onRename={onRename}
+        onOpen={onOpen}
+        onClear={(at) => {
+          const value = session.row(at.row)?.cells[at.col] ?? null
+          if (editable && value !== null) session.edit(at.row, at.col, null, value)
+        }}
+        onAddRow={() => addRow()}
+        onResize={(columnId, width) => session.setView({ widths: { [columnId]: width } })}
+        onMenu={(at, element) => {
+          if (at.row === HEAD || at.row === FOOT) onOpen(at, element)
+          else if (editable) void popovers.row.open({ payload: at.row, anchor: element })
+        }}
+      />
+
+      <Popover
+        controller={popovers.editor}
+        presentation={compact ? 'sheet' : 'popover'}
+        onOpenChange={(open, details) => {
+          if (open) return
+          if (details.reason !== 'escape-key') closing.current?.()
+          closing.current = null
+        }}
+        onOpenChangeComplete={(open) => {
+          if (!open && !popovers.editor.isOpen()) setBeside(null)
+        }}
+      >
+        <PopoverContent
+          className="popover db-editor"
+          align="start"
+          sideOffset={2}
+          initialFocus="input, textarea"
+          finalFocus={() => (beside && grid.current?.element(beside.at)) || null}
+        >
+          {beside && besideColumn ? (
+            <>
+              <PopoverTitle className={compact ? 'popover-title' : 'visually-hidden'}>
+                {t.edit.title(besideColumn.name)}
+              </PopoverTitle>
+              {isTyped(besideColumn) ? (
+                <TypedPanel
+                  key={`${beside.at.row}:${beside.at.col}`}
+                  column={besideColumn}
+                  value={beside.value}
+                  closing={closing}
+                  onCommit={commitBeside}
+                  onCancel={() => {
+                    closing.current = null
+                    popovers.editor.close()
+                  }}
+                  onRefused={refused}
+                />
+              ) : besideColumn.type === 'date' ? (
+                <DatePanel
+                  key={`${beside.at.row}:${beside.at.col}`}
+                  column={besideColumn}
+                  value={beside.value}
+                  closing={closing}
+                  onCommit={commitBeside}
+                />
+              ) : (
+                <ChoicePanel
+                  key={`${beside.at.row}:${beside.at.col}`}
+                  column={besideColumn}
+                  value={beside.value}
+                  closing={closing}
+                  onCommit={commitBeside}
+                  onCreate={(name) => createOption(besideColumn, name)}
+                />
+              )}
+            </>
+          ) : null}
+        </PopoverContent>
+      </Popover>
+
+      <Popover controller={popovers.newColumn} presentation={compact ? 'sheet' : 'popover'}>
+        <PopoverContent className="popover db-popover" align="end" sideOffset={4} initialFocus="input">
+          <PopoverTitle className="popover-title">{t.newColumn.title}</PopoverTitle>
+          <NewColumnForm
+            taken={(name) => columns.some((c) => c.name === name)}
+            onSubmit={(column) => {
+              popovers.newColumn.close()
+              void session.change([{ op: 'add', ...column }]).then((done) => {
+                const added = done && session.snapshot().columns.at(-1)
+                if (added) requestAnimationFrame(() => grid.current?.focus({ row: HEAD, col: added.id }))
+              })
+            }}
+          />
+        </PopoverContent>
+      </Popover>
+
+      <ColumnMenu controller={popovers.column} columns={shown} editable={editable} onAction={onColumn} />
+      <RowMenu controller={popovers.row} sorted={config.sorts.length > 0} onAction={onRow} />
+      <SummaryMenu
+        controller={popovers.summary}
+        columns={shown}
+        chosen={config.summaries}
+        onChoose={(columnId, kind) => session.setView({ summaries: { [columnId]: kind } })}
+      />
+      <OptionsDialog
+        column={columns.find((c) => c.id === options) ?? null}
+        onClose={() => setOptions(null)}
+        onSave={(column, list) => {
+          setOptions(null)
+          void changeColumn(column, { op: 'set_options', column: column.id, options: list })
+        }}
+      />
+      <ConfirmChange
+        pending={confirm}
+        busy={busy}
+        onCancel={() => setConfirm(null)}
+        onConfirm={(p) => void apply(p, true)}
+      />
+    </section>
+  )
+}
+
+/** The database table. Loaded on its own, only when a database is opened. */
 export default function View() {
-  return <KindPlaceholder kind="database" />
+  const route = useRoute()
+  const project = useWorkspace((s) =>
+    route.name === 'node' ? s.projects.find((p) => p.id === route.projectId) : undefined,
+  )
+  if (route.name !== 'node' || !project) return null
+  return (
+    <Database key={route.nodeId} projectId={route.projectId} nodeId={route.nodeId} editable={!isReadOnly(project)} />
+  )
 }
