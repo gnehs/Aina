@@ -60,6 +60,11 @@ export type WriteAction<S extends WriteSchema = WriteSchema, O = unknown, P = un
    * depends on is still checked against `basis`, so a stale preparation ends in a conflict.
    */
   prepare?(view: ReadView, input: z.output<S> & WriteInput, ctx: PrepareContext): Promise<P>
+  /**
+   * Whether to make a restore point of the project as it is before this write, for writes that throw
+   * content away on purpose. The point is dropped again if the write is refused or changes nothing.
+   */
+  restorePointBefore?(view: ReadView, input: z.output<S> & WriteInput): boolean
   /** Synchronous: it runs inside the project's single write transaction. Write only via tx.put / tx.del. */
   run(tx: WriteTx, input: z.output<S> & WriteInput, prepared: P): O
 }

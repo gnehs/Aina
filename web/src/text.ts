@@ -12,6 +12,7 @@ const causeName = {
   before_rewind: '倒回前自動建立',
   before_retire: '退休前自動建立',
   before_migration: '升級前自動建立',
+  before_schema_change: '改欄位前自動建立',
 } as const
 
 export const text = {
