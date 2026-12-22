@@ -313,6 +313,62 @@ describe('a member with view', () => {
   })
 })
 
+describe('one screen writing several times', () => {
+  const cell = (row: number, col: number, v: string): WireMutation => ({
+    id: 'sheet.mutation.set-range-values',
+    params: { subUnitId: 'sheet1', cellValue: { [row]: { [col]: { v } } } },
+    cells: [['sheet1', row, col, { v }]],
+  })
+  const id = '7b0c8f0e-6d5e-4a5f-9c39-0d6b0f6f2a11'
+  type Applied = { rev: number; current: boolean }
+
+  /** What a browser sends: its basis, what it wrote itself since, and which batch this is. */
+  async function browser() {
+    const s = await sheetWorld()
+    const basis = await s.basis()
+    const send = async (batch: number, own: number[], ...mutations: WireMutation[]) =>
+      s.w.invoke(s.ann.session, 'sheet.apply', {
+        projectId: s.project,
+        nodeId: s.nodeId,
+        basis,
+        own,
+        screen: { id, batch },
+        mutations,
+      })
+    return { s, basis, send }
+  }
+
+  test('its own last write does not refuse its next one after someone wrote elsewhere', async () => {
+    const { s, basis, send } = await browser()
+    okOf(await s.apply([cell(8, 8, '別人')], basis))
+    const one = okOf<Applied>(await send(1, [], cell(0, 0, '一'))).value
+    expect(one.current).toBe(false)
+    expect(okOf<Applied>(await send(2, [one.rev], cell(0, 0, '二'))).value.current).toBe(false)
+    expect((await cellAt(s, 'A1')).value).toBe('二')
+    s.w.close()
+  })
+
+  test('someone else’s write on top of its own still refuses it', async () => {
+    const { s, send } = await browser()
+    const one = okOf<Applied>(await send(1, [], cell(0, 0, '一'))).value
+    okOf(await s.apply([cell(0, 0, '別人')], await s.basis()))
+    expect(await send(2, [one.rev], cell(0, 0, '二'))).toMatchObject({ ok: false, error: { code: 'conflict' } })
+    expect((await cellAt(s, 'A1')).value).toBe('別人')
+    s.w.close()
+  })
+
+  test('a batch sent again after its answer was lost is written once and answers the same', async () => {
+    const { s, basis, send } = await browser()
+    okOf(await s.apply([cell(8, 8, '別人')], basis))
+    const first = okOf<Applied>(await send(1, [], cell(0, 0, '一')))
+    const again = okOf<Applied>(await send(1, [], cell(0, 0, '一')))
+    expect(again.value).toEqual(first.value)
+    expect(again.change).toBeUndefined()
+    expect((await changes(s)).changes.filter((c) => c.action === 'sheet.apply')).toHaveLength(2)
+    s.w.close()
+  })
+})
+
 describe('history and undo on a sheet', () => {
   test('undo one cell edit', async () => {
     const s = await seeded()

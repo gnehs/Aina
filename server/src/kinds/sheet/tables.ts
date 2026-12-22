@@ -112,6 +112,21 @@ export const idsTable = defineTable({
   derived: true,
 })
 
+/** The last batch each open screen got through, so a batch sent again after a lost answer is written once. */
+export const screensTable = defineTable({
+  name: '_aina_sheet_screens',
+  key: ['node_id', 'screen'],
+  columns: {
+    node_id: z.string(),
+    screen: z.string(),
+    batch: id,
+    rev: z.number().int().min(0),
+    current: z.union([z.literal(0), z.literal(1)]),
+  },
+  node: nodeOf,
+  derived: true,
+})
+
 export const sheetTables: readonly AnyTable[] = [
   eraseTable(tabsTable),
   eraseTable(layoutTable),
@@ -125,6 +140,7 @@ export const derivedSheetTables: readonly AnyTable[] = [
   eraseTable(calcTable),
   eraseTable(calcStateTable),
   eraseTable(idsTable),
+  eraseTable(screensTable),
 ]
 
 /** The first id never used on an axis. */

@@ -9,6 +9,8 @@
 .sheet-host {
   position: absolute;
   inset: 0;
+  /* Univer layers its canvas and popups among themselves; nothing of it may cover the notices. */
+  isolation: isolate;
 }
 
 .sheet-host[data-status="failed"] {
@@ -24,4 +26,81 @@
   gap: 12px;
   margin: 0;
   background: var(--paper);
+}
+
+/* Over the grid's lower corner: news about saving never takes a row from the sheet. */
+.sheet-notices {
+  position: absolute;
+  inset-block-end: 44px;
+  inset-inline-end: 16px;
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+  max-inline-size: min(420px, calc(100% - 32px));
+}
+
+.sheet-waiting {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in oklab, var(--warning) 45%, var(--paper));
+  border-radius: var(--radius-m);
+  background: color-mix(in oklab, var(--warning) 7%, var(--paper));
+  font-size: 13px;
+}
+
+.sheet-lost {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in oklab, var(--warning) 45%, var(--paper));
+  border-radius: var(--radius-l);
+  background: color-mix(in oklab, var(--warning) 7%, var(--paper));
+  font-size: 14px;
+}
+
+.sheet-lost h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.sheet-lost p {
+  margin: 0;
+  color: var(--ink-muted);
+}
+
+.sheet-lost dl {
+  max-block-size: 200px;
+  margin: 0;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--paper);
+}
+
+.sheet-lost dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 12px;
+  padding: 6px 10px;
+}
+
+.sheet-lost dl > div + div {
+  border-block-start: 1px solid var(--line);
+}
+
+.sheet-lost dt {
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.sheet-lost dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sheet-lost-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }

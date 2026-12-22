@@ -9,7 +9,7 @@
 | 指令 | 做什麼 |
 |---|---|
 | `bun install` | 安裝依賴。版本全部鎖定，不要改成範圍 |
-| `bun run test` | 後端所有測試（`server/`，用真的 SQLite 檔，不啟動 HTTP），再跑前端不需要瀏覽器的測試（`web/`，文件的同步規則） |
+| `bun run test` | 後端所有測試（`server/`，用真的 SQLite 檔，不啟動 HTTP），再跑前端不需要瀏覽器的測試（`web/`，文件和試算表的同步規則） |
 | `bun run typecheck` | `server/` 和 `web/` 的型別檢查（TypeScript strict） |
 | `bun run lint` | Biome：格式和 lint。`bunx biome check --write .` 自動修 |
 | `bun run build:web` | 建置前端到 `web/dist`，`server/src/main.ts` 會直接提供這些檔案 |

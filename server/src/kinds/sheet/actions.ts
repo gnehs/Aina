@@ -15,7 +15,7 @@ import { type Calculation, fillValues, runEdit } from './calc'
 import { CellSchema, DimSchema, JsonObjectSchema, SettingsSchema } from './cell'
 import type { Computed, Edit } from './engine-child'
 import { loadSheet, type SheetModel, type TabModel, toWorkbook, writeCalc } from './snapshot'
-import { calcStateTable } from './tables'
+import { calcStateTable, screensTable } from './tables'
 import { a1, type CellJson, columnName, limits, type WireMutation } from './wire'
 
 const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
@@ -90,6 +90,15 @@ export const sheetVersion = defineAction({
   run: (view, input) => ({ version: view.changedAt(input.nodeId) }),
 })
 
+const keptScreens = 200
+
+/** A screen that was closed never sends again; only the ones that wrote most recently are kept. */
+function forgetScreens(tx: WriteTx, nodeId: NodeId) {
+  const screens = tx.list(screensTable, { node_id: nodeId })
+  if (screens.length <= keptScreens) return
+  for (const s of screens.sort((a, b) => b.rev - a.rev).slice(keptScreens)) tx.del(screensTable, s)
+}
+
 export const applyMutations = defineAction({
   name: 'sheet.apply',
   summary: text.sheet.actions.apply,
@@ -97,7 +106,18 @@ export const applyMutations = defineAction({
   scope: 'project',
   effect: 'write',
   role: 'use',
-  input: z.object({ ...target, basis: BasisSchema, mutations: MutationsSchema }),
+  input: z.object({
+    ...target,
+    basis: BasisSchema,
+    /**
+     * Versions this screen wrote itself after its basis. A row last changed by one of them is what the
+     * screen shows: that write passed the same check, so nobody else's change lies under it.
+     */
+    own: z.array(BasisSchema).max(10_000).optional(),
+    /** Which screen sends this, and its how-many-eth batch: a batch sent again is written once. */
+    screen: z.strictObject({ id: z.uuid(), batch: z.number().int().min(1) }).optional(),
+    mutations: MutationsSchema,
+  }),
   example: {
     projectId: exampleProject,
     basis: 0,
@@ -111,10 +131,29 @@ export const applyMutations = defineAction({
     ],
   },
   run(tx, input) {
-    const before = tx.changedAt(input.nodeId)
-    applyBatch(tx, input.nodeId, input.mutations, input.basis)
-    // Nothing else changed this node since the caller's basis, so its view plus this write is current.
-    return { rev: tx.rev, current: before <= input.basis }
+    const { nodeId, basis, own = [], screen } = input
+    const before = tx.changedAt(nodeId)
+    const last = screen ? tx.get(screensTable, { node_id: nodeId, screen: screen.id }) : null
+    if (screen && last && last.batch >= screen.batch) {
+      return { rev: last.rev, current: last.current === 1 && before === last.rev }
+    }
+    tx.ownRevs(own)
+    applyBatch(tx, nodeId, input.mutations, basis)
+    // A batch that changes nothing leaves the clock where it was.
+    const rev = tx.changed() ? tx.rev : before
+    // Nobody else wrote this node since the caller's basis, so its view plus this write is current.
+    const current = before <= basis
+    if (screen) {
+      tx.put(screensTable, {
+        node_id: nodeId,
+        screen: screen.id,
+        batch: screen.batch,
+        rev,
+        current: current ? 1 : 0,
+      })
+      if (!last) forgetScreens(tx, nodeId)
+    }
+    return { rev, current }
   },
 })
 

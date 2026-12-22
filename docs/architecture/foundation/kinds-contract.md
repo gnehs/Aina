@@ -98,7 +98,7 @@ CREATE TABLE _aina_doc_blocks (
 |---|---|---|---|
 | `sheet.load` | 無 | view | 網頁載入整張表（Univer 的 `IWorkbookData`），回傳 `basis` 和 `version` |
 | `sheet.version` | 無 | view | 這個節點最後被改的版本，網頁每兩秒輪詢 |
-| `sheet.apply` | 無 | use | 網頁送一批 Univer mutation 和它們的回讀（rationale 第 99 條）。一批是一個交易、一筆修改 |
+| `sheet.apply` | 無 | use | 網頁送一批 Univer mutation 和它們的回讀（rationale 第 99 條）。一批是一個交易、一筆修改。`own` 和 `screen` 讓畫面的下一筆不被自己退回、重送不會寫兩次（第 122 條） |
 | `sheet.read` | `read_sheet` | view | 不給 `range` 列出分頁；給 A1 範圍回傳值、公式、合併、備註、底色、驗證、列欄標題和 `basis`；公式算不出來時多一個 `calculation`（rationale 第 117 條） |
 | `sheet.edit_range` | `edit_sheet` | use | `{ range: 'B3:D4', values, basis }`，`=` 開頭是公式；寫入後伺服器重算公式 |
 | `sheet.edit_structure` | `edit_sheet_structure` | use | `{ op: 'insert' \| 'delete', at: '5' 或 'C', count }` |
