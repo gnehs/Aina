@@ -73,6 +73,18 @@ export function createAppAuth(aina: AinaDb, now: () => Date) {
       if (!person || !app) return null
       return { session: mintSession(person.actor, { kind: 'app', appId: app.nodeId }, app.scope), app }
     },
+
+    /** An agent that tries a page out: itself, narrowed to the app the same way a person is. */
+    asAgent<A extends Resolved>(
+      session: Session,
+      label: string,
+      build: BuildId | null,
+      resolve: ResolveApp<A>,
+    ): { session: Session; app: A } | null {
+      const { actor } = session
+      const app = actor.kind === 'agent' ? resolve(session, label, build) : null
+      return app && { session: mintSession(actor, { kind: 'app', appId: app.nodeId }, app.scope), app }
+    },
   }
 }
 export type AppAuth = ReturnType<typeof createAppAuth>

@@ -1,6 +1,6 @@
 /** What an agent is told about a tab's console and requests, as text. */
 import { randomBytes } from 'node:crypto'
-import type { AgentLine, AgentLook, AgentRequest, AgentSeen, From } from '../browser/devtools-types'
+import type { AgentLine, AgentLook, AgentRequest, AgentSeen, Content, From } from '../browser/devtools-types'
 import { text } from '../core/text'
 
 const said = text.browser.devtools
@@ -25,17 +25,32 @@ function requestText(r: AgentRequest): string {
   return `${r.method} ${r.url} ${outcome} ${facts.filter(Boolean).join(', ')}${fromText(r.from)}`
 }
 
-export function devtoolsText(seen: AgentSeen, want: AgentLook) {
+const contentText = (title: string, c: Content) =>
+  `${title}\n${c === null ? said.noContent : 'text' in c ? `${c.text}${c.cut ? `\n${said.cut}` : ''}` : said.binary(c.binary)}`
+
+function linesOf(seen: AgentSeen, show: AgentLook['show']): string[] {
+  if (show === 'console') return seen.lines.map(lineText)
+  const list = seen.requests.map((r) => `${r.n} ${requestText(r)}`)
+  if (show === 'network' || !seen.contents) return list
+  const { request, response } = seen.contents
+  return [...list, contentText(said.sent, request), contentText(said.answered, response)]
+}
+
+/** `inSource` turns places in a page's build into places in its source. */
+export function devtoolsText(seen: AgentSeen, want: AgentLook, inSource: (said: string) => string) {
   const network = want.show === 'network'
-  const lines = network ? seen.requests.map(requestText) : seen.lines.map(lineText)
+  const lines = linesOf(seen, want.show)
   const hints = [
     ...(network && seen.fresh ? [said.fresh] : []),
+    ...(want.show === 'request' && lines.length && !seen.contents ? [said.contentsNotShown] : []),
     ...(seen.omitted ? [said.omitted(seen.omitted)] : []),
     ...(seen.flooded && !network ? [said.flooded] : []),
   ]
   return {
     notice: text.browser.outsideNotice,
-    [want.show]: lines.length ? text.browser.outside(randomBytes(4).toString('hex'), lines.join('\n')) : said.nothing,
+    [want.show]: lines.length
+      ? text.browser.outside(randomBytes(4).toString('hex'), inSource(lines.join('\n')))
+      : said.nothing,
     latest: seen.latest,
     ...(hints.length ? { hint: hints.join('\n') } : {}),
   }

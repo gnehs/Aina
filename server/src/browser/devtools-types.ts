@@ -114,7 +114,9 @@ export type DevtoolsAnswer =
 
 /** What an agent asks about a tab of its own. */
 export type AgentLook = {
-  readonly show: 'console' | 'network'
+  readonly show: 'console' | 'network' | 'request'
+  /** For `request`: which one, by its number in the list. */
+  readonly request: number | null
   /** This and worse. A request that failed, or was answered with 400 and up, is an error; others are info. */
   readonly level: Level
   readonly contains: string
@@ -147,4 +149,6 @@ export type AgentSeen = {
   readonly flooded: boolean
   readonly lines: readonly AgentLine[]
   readonly requests: readonly AgentRequest[]
+  /** What was sent and answered. Only between a page an agent made and its own address; null for any other. */
+  readonly contents: { readonly request: Content; readonly response: Content } | null
 }

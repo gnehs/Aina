@@ -317,6 +317,33 @@ export function createApps(deps: AppDeps) {
       }
     },
 
+    /**
+     * What an agent opens to try the app out: the newest version that was built, or the one that is live.
+     * `behind`: something newer was pushed and could not be built.
+     */
+    async toTry(h: Handle, nodeId: NodeId, version: 'preview' | 'live') {
+      appOf(h.view(), nodeId)
+      const { session } = h
+      const id = h.project.id
+      const preview = version === 'preview'
+      if (preview && !gate.open(session, id, { mode: 'read', role: 'develop' }).ok) return fail.notFound()
+      if (!sites) return fail.notAllowed(t.issues.notOpenable)
+      if (preview) await catchUp(session, id, appOf(h.view(), nodeId))
+      const app = appOf(h.view(), nodeId)
+      const store = storeOf(h)
+      const build = preview ? builds.ready(store, nodeId)[0] : builds.find(store, app.live ?? '')
+      if (!build || !isReady(build)) return fail.notAllowed(preview ? t.issues.nothingToTry : t.issues.nothingLive)
+      const label = addressOf(h, app) ?? ''
+      const latest = preview ? builds.latest(store, nodeId) : null
+      return {
+        place: { label, preview },
+        origin: sites.origin({ label, preview }),
+        build,
+        title: h.view().node(nodeId).title,
+        behind: latest !== null && latest.id !== build.id,
+      }
+    },
+
     /** Leaves word on the newest version that it is ready for a person to publish. */
     requestPublish(h: Handle<'write', AtLeast<'develop'>>, meta: WriteMeta, nodeId: NodeId, note: string) {
       const app = appOf(h.view(), nodeId)
@@ -499,12 +526,21 @@ export function createApps(deps: AppDeps) {
       return h.ok ? builds.fileNames(storeOf(h.value), at.build.id) : []
     },
     me(session: Session, at: { projectId: ProjectId; build: ReadyBuild }, preview: boolean) {
-      const id = principalOf(session.actor)
+      const { actor } = session
+      const who =
+        actor.kind === 'agent'
+          ? { id: actor.agentId, name: aina.agent(actor.agentId)?.name ?? '' }
+          : { id: principalOf(actor), name: aina.user(principalOf(actor))?.name ?? '' }
       const canWrite =
         !preview &&
         at.build.manifest.write.length > 0 &&
         gate.open(session, at.projectId, { mode: 'write', role: 'use' }).ok
-      return { id, name: aina.user(id)?.name ?? '', preview, canWrite }
+      return { ...who, preview, canWrite }
+    },
+    /** Places in what a build says, turned back into the source's. */
+    places(session: Session, at: { projectId: ProjectId; buildId: BuildId }, said: string): string {
+      const h = gate.open(session, at.projectId, { mode: 'read', role: 'view' })
+      return h.ok ? originalPlaces(said, builds.map(storeOf(h.value), at.buildId)) : said
     },
     /** An error from someone's browser, its places turned back into the source's. */
     report(

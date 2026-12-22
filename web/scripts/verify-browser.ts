@@ -4,7 +4,8 @@
  * the picture is live, a ring shows where it presses, a pause holds within a second. The agent asks for a
  * login; she takes over, types with the mouse, the keyboard and an input method, and gives back without
  * the agent ever seeing the password. It asks before paying, and pays once. A download lands in the file
- * library and goes back up through the page's own file field. 阿寶 sees that her agent is at work and
+ * library and goes back up through the page's own file field. The agent writes a web page of its own, finds
+ * out in the console why it does not work, and mends it. 阿寶 sees that her agent is at work and
  * nothing more. Then a phone in the dark theme, and a server that leaves no Chromium behind.
  *
  * No real website is opened. Local addresses are refused by default; this script lets its own site
@@ -17,9 +18,18 @@
  *   VERIFY_PORT=4000 bun scripts/verify-browser.ts    when the default port is taken
  */
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, type BrowserContext, type CDPSession, chromium, type Page } from 'playwright'
@@ -59,6 +69,9 @@ const PUBLISH: Record<string, string> = {
   'devtools-network': 'browser-devtools-network',
   'devtools-dark': 'browser-devtools-dark',
   'mobile-devtools': 'browser-mobile-devtools',
+  'own-page': 'browser-own-page',
+  'own-page-taken': 'browser-own-page-taken',
+  'own-page-mobile': 'browser-own-page-mobile',
   'desktop-dark': 'browser-desktop-dark',
   'mobile-dark': 'browser-mobile-dark',
   'mobile-control': 'browser-mobile-control',
@@ -70,6 +83,33 @@ type StepResult = { step: string; ok: boolean; detail?: string }
 function assert(cond: unknown, message: string): asserts cond {
   if (!cond) throw new Error(message)
 }
+
+/** A page the agent writes. With a column that is not there, adding up the prices goes wrong. */
+const budgetPage = (database: string, column: string) => `import { type Me, me, useRows } from '@aina/sdk'
+import '@aina/sdk/style.css'
+import { useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+
+const lamps = '${database}'
+const price = (name: string) => Number(name.match(/[\\d,]+(?= 元)/)?.[0].replace(',', ''))
+
+function Budget() {
+  const [who, setWho] = useState<Me | null>(null)
+  useEffect(() => void me().then(setWho), [])
+  const { data } = useRows(lamps)
+  if (!data) return <p>讀取中…</p>
+  const names = data.rows.map((r) => r.cells['${column}'] as string)
+  const total = names.reduce((sum, name) => sum + price(name), 0)
+  return (
+    <main>
+      <h1>{who?.name} 的燈具預算</h1>
+      <ul>{names.map((name) => <li key={name}>{name}</li>)}</ul>
+      <p>一共 {total.toLocaleString()} 元</p>
+    </main>
+  )
+}
+createRoot(document.getElementById('root')!).render(<Budget />)
+`
 
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-browser-'))
 const dataDir = join(work, 'data')
@@ -210,6 +250,11 @@ const stopServer = (s: Server) =>
   })
 
 const consoleErrors: string[] = []
+/** A refusal the step itself asked for, which the browser reports as a failed request. */
+const expectRefusal = () => {
+  const at = consoleErrors.findIndex((e) => /status of 409/.test(e))
+  if (at >= 0) consoleErrors.splice(at, 1)
+}
 let expectedHttp = 0
 
 type Viewer = { page: Page; context: BrowserContext; cdp: CDPSession }
@@ -356,7 +401,7 @@ async function step(page: Page, name: string, fn: () => Promise<void>) {
   }
 }
 
-type Read = { tab: string; page: string; title: string }
+type Read = { tab: string; url: string; page: string; title: string }
 const refOf = (r: Read, like: RegExp) => {
   const line = r.page.split('\n').find((l) => like.test(l))
   const ref = line?.match(/\[(e\d+)\]/)?.[1]
@@ -469,6 +514,7 @@ try {
   let projectId = ''
   let mcp: Client | null = null
   let agentId = ''
+  let token = ''
   let tab = ''
   let paneUrl = ''
   const client = () => {
@@ -534,12 +580,14 @@ try {
   await step(page, 'AI 夥伴預設沒有瀏覽器工具，本人在設定裡允許後才有', async () => {
     agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })).id
     await call(page, 'agents.set_grant', { agentId, projectId, role: 'use' })
-    const { token } = await call<{ token: string }>(page, 'agents.issue_token', {
-      agentId,
-      name: null,
-      projects: 'all',
-      expiresAt: null,
-    })
+    token = (
+      await call<{ token: string }>(page, 'agents.issue_token', {
+        agentId,
+        name: null,
+        projects: 'all',
+        expiresAt: null,
+      })
+    ).token
     mcp = await connect(`${BASE}/mcp`, token)
     const names = async () => (await client().listTools()).tools.map((t) => t.name)
     assert(!(await names()).includes('browser_open'), 'listed before it was allowed')
@@ -985,6 +1033,115 @@ try {
     assert(!after.includes(TOKEN) && !after.includes('mine-only'), `the agent sees:\n${after}`)
     await page.keyboard.press('F12')
     // Two windows of one person on the same tab would both set its size: the phone comes next.
+    await page.getByRole('button', { name: /燈光遙控.*我的分頁/ }).click()
+    await bar.getByText('這是你自己的分頁').waitFor()
+  })
+
+  await step(page, 'Agent 測自己寫的網頁：從主控台找到錯在哪一行，修好再試；畫面寫明是誰的身分', async () => {
+    await call(page, 'agents.set_grant', { agentId, projectId, role: 'develop' })
+    type App = { repo: string; folder: string }
+    type Made = { id: string }
+    const basis = async () => (await use<{ basis: number }>('get_project')).basis
+    const create = async (kind: string, title: string) =>
+      (await use<Made>('create_node', { basis: await basis(), parentId: null, kind, title, reason: '算燈具的錢' })).id
+    const lamps = await create('database', '燈具')
+    const rows = [{ cells: { 名稱: '橡木立燈 3,200 元' } }, { cells: { 名稱: '黃銅壁燈 1,850 元' } }]
+    await use('write_rows', { nodeId: lamps, basis: await basis(), rows, reason: '看中的兩盞' })
+    const budget = await create('app', '燈具預算')
+    const { repo, folder } = await use<App>('get_app', { nodeId: budget })
+
+    const home = join(work, 'agent')
+    mkdirSync(home)
+    const person = { NAME: AGENT, EMAIL: 'agent@example.test' }
+    const env = {
+      ...{ PATH: process.env.PATH ?? '', HOME: home, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' },
+      ...Object.fromEntries(
+        ['AUTHOR', 'COMMITTER'].flatMap((w) => Object.entries(person).map(([k, v]) => [`GIT_${w}_${k}`, v])),
+      ),
+    }
+    // Not the synchronous kind: the page this script drives would stand still meanwhile.
+    const git = (...args: string[]) =>
+      new Promise<void>((resolve, reject) => {
+        const proc = spawn('git', args, { cwd: home, env, stdio: 'ignore' })
+        proc.once('close', (code) => (code === 0 ? resolve() : reject(new Error(`git ${args[0]}`))))
+      })
+    const push = async (column: string, message: string) => {
+      const files = {
+        'aina.json': JSON.stringify({ read: [lamps], write: [], files: false }),
+        'src/main.tsx': budgetPage(lamps, column),
+      }
+      for (const [name, body] of Object.entries(files)) {
+        const path = join(home, 'repo', folder, name)
+        mkdirSync(dirname(path), { recursive: true })
+        writeFileSync(path, body)
+      }
+      await git('-C', 'repo', 'add', '-A')
+      await git('-C', 'repo', 'commit', '-qm', message)
+      await git('-C', 'repo', 'push', '-q', 'origin', 'main')
+    }
+    await git('clone', '-q', repo.replace('://', `://agent:${token}@`), 'repo')
+    await push('品名', '列出燈具和總價')
+
+    type Tools = { console: string; network: string; request: string }
+    const app = { nodeId: budget, version: 'preview' }
+    const opened = await use<Read & { version: number }>('browser_open', { app })
+    const own = opened.tab
+    const look = (more: object) => use<Tools>('browser_devtools', { tab: own, ...more })
+    const wrong = (await look({ show: 'console', level: 'error', waitSeconds: 5 })).console
+    assert(/TypeError[\s\S]*main\.tsx:\d+:\d+/.test(wrong), `the agent is not told what is wrong:\n${wrong}`)
+    const list = (await look({ show: 'network' })).network
+    const n = Number(list.match(/(\d+) POST \S+database\.query/)?.[1])
+    assert((await look({ show: 'request', request: n })).request.includes('橡木立燈'), list)
+
+    await push('名稱', '欄位名稱改對')
+    const mended = await use<Read & { version: number }>('browser_open', { app, tab: own })
+    assert(mended.version === opened.version + 1, `version ${mended.version} after ${opened.version}`)
+    let shown = ''
+    for (let i = 0; i < 40 && !shown.includes('5,050'); i++) {
+      shown = (await use<Read>('browser_read', { tab: own })).page
+      await page.waitForTimeout(100)
+    }
+    assert(shown.includes('5,050') && shown.includes(`${AGENT} 的燈具預算`), shown)
+
+    await page.getByRole('button', { name: new RegExp(`燈具預算.*${AGENT}`) }).click()
+    await page.getByRole('img', { name: '瀏覽器畫面：燈具預算' }).waitFor()
+    await bar
+      .getByText(`測試「燈具預算」第 ${mended.version} 版（還沒上線，只能讀取）。網頁把 ${AGENT} 當成登入的人。`)
+      .waitFor()
+    await page.waitForTimeout(600)
+    await shot(page, 'own-page')
+    await detailsOf(page).click()
+    await log.getByText('打開「燈具預算」來測試').first().waitFor()
+    await detailsOf(page).click()
+
+    // Its own address stays closed to the person's tab, which would be them and not the agent.
+    const address = page.getByRole('textbox', { name: '網址' })
+    const url = await address.inputValue()
+    await page.getByRole('button', { name: '開新分頁' }).click()
+    await address.fill(url)
+    await address.press('Enter')
+    await page
+      .getByText(/不能連到 .*preview\.localhost/)
+      .first()
+      .waitFor()
+    expectRefusal()
+    await dismissToasts(page)
+    await page.getByRole('button', { name: new RegExp(`燈具預算.*${AGENT}`) }).click()
+
+    await bar.getByRole('button', { name: `接手 ${AGENT} 的分頁` }).click()
+    await bar.getByText(`網頁把你當成 ${AGENT}，不是你自己。`).waitFor()
+    await page.waitForTimeout(600)
+    await shot(page, 'own-page-taken')
+    const wide = page.viewportSize()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.waitForTimeout(900)
+    await checkNoOverflow(page, '.browser-bar')
+    await shot(page, 'own-page-mobile')
+    if (wide) await page.setViewportSize(wide)
+    await bar.getByRole('button', { name: `交還給 ${AGENT}` }).click()
+    await bar.getByRole('button', { name: '暫停' }).waitFor()
+    assert((await use<Read>('browser_read', { tab: own })).url === mended.url, 'not back where it was')
+    await use('browser_act', { tab: own, action: 'close', reason: '測完了' })
     await page.getByRole('button', { name: /燈光遙控.*我的分頁/ }).click()
     await bar.getByText('這是你自己的分頁').waitFor()
   })

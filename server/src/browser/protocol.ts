@@ -8,6 +8,7 @@
 import type { OpenedAddress } from '../core/reach'
 import { type Asked, type EventOf, ProgramFailure } from '../programs/wire'
 
+import type { AppAnswer, AppRequest, AppTicket } from './app-requests'
 import type { AgentLook, AgentSeen, DevtoolsAnswer, DevtoolsWant } from './devtools-types'
 
 /** `<user id>/<project id>`: one browser, one set of logins, one folder. */
@@ -26,6 +27,8 @@ export type TabInfo = {
   readonly loading: boolean
   /** The tab a link or a page's own script opened it from, while both are open. */
   readonly opener: TabId | null
+  /** It shows a page an agent made, by the ticket aina gave for it. Such a tab shows nothing else, ever. */
+  readonly app: string | null
 }
 
 /** How a page is laid out, in CSS pixels. `touch`: as on a phone. `sharp`: two dots to a pixel. */
@@ -61,6 +64,7 @@ export const failureCodes = [
   'bad_url',
   'refused_address',
   'closed_address',
+  'app_tab',
   'stand_in_address',
   'unreachable',
   'stale_ref',
@@ -185,7 +189,15 @@ export type Requests = {
   /** Opens a new tab, or takes an existing one to another address. */
   navigate: {
     /** `person`: asked for by the person, who may do this in a lane they have taken over. */
-    in: { profile: ProfileKey; lane: LaneId; tab: TabId | null; url: string; person: boolean }
+    /** `app`: the address is a page's an agent made, and aina answers for it. */
+    in: {
+      profile: ProfileKey
+      lane: LaneId
+      tab: TabId | null
+      url: string
+      person: boolean
+      app?: AppTicket
+    }
     out: TabInfo
   }
   read: { in: { profile: ProfileKey; lane: LaneId; tab: TabId; from: number; limit: number }; out: Snapshot }
@@ -202,6 +214,8 @@ export type Requests = {
   }
   /** For the person alone: headers and contents are in it. */
   devtools: { in: { profile: ProfileKey; tab: TabId; want: DevtoolsWant }; out: DevtoolsAnswer }
+  /** What aina says to an `app_request`, with its content. null: nothing, and the request fails. */
+  app_answer: { in: { profile: ProfileKey; ask: number; head: AppAnswer | null }; out: object }
   /** `lane` null: whoever's it is. */
   close_tab: { in: { profile: ProfileKey; lane: LaneId | null; tab: TabId }; out: object }
   close_lane: { in: { profile: ProfileKey; lane: LaneId }; out: object }
@@ -251,6 +265,8 @@ export type Events = {
   frame: { profile: ProfileKey; tab: TabId; width: number; height: number }
   /** The developer tools of a tab have something new for the person who has them open. */
   devtools: { profile: ProfileKey; tab: TabId }
+  /** A page an agent made asks its own address for something. Its content comes with it. */
+  app_request: { profile: ProfileKey; ask: number; app: string; request: AppRequest }
   /** Where an agent is about to press, in the page's CSS pixels. */
   point: { profile: ProfileKey; tab: TabId; x: number; y: number }
   /** The page asks the person watching: an alert, a question, or which file. Only while they are in control. */

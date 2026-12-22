@@ -342,7 +342,7 @@ git clone http://agent:<token>@localhost:3000/git/<專案>.git   # 帳號隨意�
 
 ## 瀏覽器
 
-- Agent 的六個工具是 `browser_open`、`browser_read`、`browser_act`、`browser_screenshot`、`request_help`、`request_approval`。主人沒有允許時工具表裡沒有它們，直接呼叫回 `not_found`。允許用 `agents.set_browser`，只有 Agent 的主人能做。
+- Agent 的七個工具是 `browser_open`、`browser_read`、`browser_act`、`browser_screenshot`、`browser_devtools`、`request_help`、`request_approval`。主人沒有允許時工具表裡沒有它們，直接呼叫回 `not_found`。允許用 `agents.set_browser`，只有 Agent 的主人能做。`browser_open` 的 `app` 用 Agent 自己的身分打開專案裡的網頁（[決定 17](../../decisions/17-browser-devtools.md)）；`/_aina/` 底下的答案和人拿到的是同一段程式（`adapters/apps.ts` 的 `serve`），要改就改那裡。
 - 畫面是 `GET /api/browser/live/<專案>` 的 WebSocket：文字是狀態，二進位是 JPEG。只收人的登入，要有正確的 `Origin`，權限收回就斷線。
 - 瀏覽器只能連公開的網址，和管理員在設定開放的內網位址（`admin.open_address`）。測試用的本機網站從伺服器的 `AINA_BROWSER_ALLOW_PRIVATE` 放行，寫 `主機:埠`。
 - 範圍、威脅和部署見 `docs/decisions/11-browser.md`。

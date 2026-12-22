@@ -252,7 +252,14 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
 
   const allowed = desk.agents.filter((a) => a.state !== null)
   const status = agent ? statusOf(agent) : t.status.own
-  const hint = agent?.state === 'human' ? t.statusHint.human : agent?.state === 'paused' ? t.statusHint.paused : null
+  const hint =
+    agent?.state === 'human'
+      ? tab?.app
+        ? t.statusHint.appHuman
+        : t.statusHint.human
+      : agent?.state === 'paused'
+        ? t.statusHint.paused
+        : null
   /** The developer tools, and what the person's own hand needs: in the bar over an agent's tab, beside the tabs over their own. */
   const handTools = (small: boolean) => {
     const look = small ? 'icon-button' : 'button small'
@@ -346,6 +353,7 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
             </span>
             <div className="browser-bar-text">
               <strong>{status}</strong>
+              {tab.app && agent ? <span>{t.trying(tab.app, agent.name, control)}</span> : null}
               {hint ? <span className="muted">{hint}</span> : null}
             </div>
             <div className="browser-bar-actions">

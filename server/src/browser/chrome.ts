@@ -10,6 +10,7 @@ import type { Readable, Writable } from 'node:stream'
 import type { Refusal } from '../core/reach'
 import { type ProxyOptions, type ProxyServer, startProxy } from '../programs/proxy'
 import { act, entryBeside, inspect, shortcut } from './acting'
+import { type AppAnswer, type AppTicket, createAppRequests } from './app-requests'
 import { type Cast, createCast } from './cast'
 import { type Cdp, type CdpEvent, connectCdp, type Json } from './cdp'
 import { createDevtools, type Devtools } from './devtools'
@@ -74,7 +75,15 @@ export type Tab = {
   dialogOpen: boolean
   /** Made when somebody first asks for them. Until then nothing is collected. */
   tools: Devtools | null
+  /** A page an agent made is all this tab ever shows. In a browser context of its own: no cookies, and
+   * nothing one agent's page keeps is there for another's. */
+  app: AppTicket | null
+  context: string | null
+  /** Where such a tab was when a person took over, and where it is again once they give it back. */
+  back: string
 }
+
+const everything = [{ urlPattern: '*' }]
 
 export const lanePolicy = {
   /** Popups count: a page cannot open windows without end. */
@@ -94,7 +103,7 @@ type Lane = {
   queue: Promise<unknown>
 }
 
-type Emit = <N extends EventName>(name: N, value: Events[N]) => void
+type Emit = <N extends EventName>(name: N, value: Events[N], body?: Uint8Array) => void
 export type ChromeOptions = {
   readonly profile: string
   /** The profile's own folder. */
@@ -191,6 +200,9 @@ export function createChrome(opts: ChromeOptions) {
     chooser: null,
     dialogOpen: false,
     tools: null,
+    app: null,
+    context: null,
+    back: '',
   })
   const saved = readJson<{ next: number; tabs: { id: string; lane: string; url: string; title: string }[] }>(
     paths.tabs,
@@ -211,8 +223,13 @@ export function createChrome(opts: ChromeOptions) {
     title: redact(t.title),
     loading: t.loading,
     opener: t.opener !== null && tabs.has(t.opener) ? t.opener : null,
+    app: t.app?.ticket ?? null,
   })
   const infos = () => [...tabs.values()].map(infoOf)
+  const appRequests = createAppRequests((ask, app, request, body) =>
+    emit('app_request', { profile, ask, app, request }, body),
+  )
+  const saveDownloads = { behavior: 'allowAndName', downloadPath: paths.downloads, eventsEnabled: true }
 
   let changed: ReturnType<typeof setTimeout> | null = null
   /** Told and written down together, at most every 100 ms. */
@@ -229,7 +246,8 @@ export function createChrome(opts: ChromeOptions) {
       paths.tabs,
       JSON.stringify({
         next: nextTab,
-        tabs: [...tabs.values()].map(({ id, lane, url, title }) => ({ id, lane, url, title })),
+        // A page being tried is opened anew: its ticket is not good for longer than aina runs.
+        tabs: [...tabs.values()].filter((t) => !t.app).map(({ id, lane, url, title }) => ({ id, lane, url, title })),
       }),
     )
   }
@@ -298,11 +316,7 @@ export function createChrome(opts: ChromeOptions) {
       const cookies = readJson<Json[]>(paths.cookies, [])
       if (cookies.length) await cdp.send('Storage.setCookies', { cookies }).catch(() => undefined)
       mkdirSync(paths.downloads, { recursive: true, mode: 0o700 })
-      await cdp.send('Browser.setDownloadBehavior', {
-        behavior: 'allowAndName',
-        downloadPath: paths.downloads,
-        eventsEnabled: true,
-      })
+      await cdp.send('Browser.setDownloadBehavior', saveDownloads)
       await cdp.send('Target.setDiscoverTargets', { discover: true })
       await cdp.send('Target.setAutoAttach', {
         autoAttach: true,
@@ -359,6 +373,7 @@ export function createChrome(opts: ChromeOptions) {
     t.sealed.clear()
     t.chooser = null
     t.dialogOpen = false
+    t.context = null
     t.tools?.asleep()
   }
 
@@ -449,6 +464,7 @@ export function createChrome(opts: ChromeOptions) {
       applySize(t, page),
       introduce(t, page.send),
       t.tools?.attach(session, null),
+      t.app && quiet('Fetch.enable', { patterns: everything }),
       quiet('Runtime.runIfWaitingForDebugger'),
     ])
     if (t.watched) await cast(t)
@@ -471,13 +487,44 @@ export function createChrome(opts: ChromeOptions) {
   /** Tabs being created: the next page Chromium attaches by this id belongs to that tab. */
   const expected = new Map<string, { tab: Tab; ready(): void }>()
 
+  const downloadsOf = (t: Tab) => (laneOf(t.lane).human ? { behavior: 'deny' } : saveDownloads)
+  async function contextFor(t: Tab, cdp: Cdp): Promise<Json> {
+    if (!t.app) return {}
+    const { browserContextId } = await cdp.send('Target.createBrowserContext', {})
+    t.context = String(browserContextId)
+    await cdp.send('Browser.setDownloadBehavior', { ...downloadsOf(t), browserContextId })
+    return { browserContextId }
+  }
+
+  /**
+   * The agent wrote the page itself, so it could keep what the person types here and show it afterwards:
+   * nothing it has or saves while they are in control outlives that. Its writes aina refuses meanwhile.
+   */
+  async function holdApp(t: Tab) {
+    if (!t.app) return
+    t.back = t.url
+    const { context } = t
+    if (context) await running?.cdp.send('Browser.setDownloadBehavior', { behavior: 'deny', browserContextId: context })
+  }
+  async function startOver(t: Tab) {
+    const target = t.page?.target
+    const { context } = t
+    asleep(t)
+    Object.assign(t, { url: t.back, title: '', size: null })
+    tabsChanged()
+    if (target) await running?.cdp.send('Target.closeTarget', { targetId: target }).catch(() => undefined)
+    if (context) await dispose(context)
+  }
+  const dispose = (browserContextId: string) =>
+    running?.cdp.send('Target.disposeBrowserContext', { browserContextId }).catch(() => undefined)
+
   async function createPage(t: Tab): Promise<Page> {
     const { cdp } = await ensure()
     if (t.page) return t.page
     // A window of its own, so agents working side by side never hide each other's pages.
     making++
-    const { targetId } = await cdp
-      .send('Target.createTarget', { url: 'about:blank', newWindow: true })
+    const { targetId } = await contextFor(t, cdp)
+      .then((own) => cdp.send('Target.createTarget', { url: 'about:blank', newWindow: true, ...own }))
       .finally(() => making--)
     const target = String(targetId)
     if (!tabByTarget(target)) {
@@ -558,6 +605,12 @@ export function createChrome(opts: ChromeOptions) {
     tabsChanged()
     if (t.page && running)
       await running.cdp.send('Target.closeTarget', { targetId: t.page.target }).catch(() => undefined)
+    await dropContext(t)
+  }
+  async function dropContext(t: Tab) {
+    const { context } = t
+    t.context = null
+    if (context) await dispose(context)
   }
 
   // ——— What Chromium tells ———
@@ -578,6 +631,7 @@ export function createChrome(opts: ChromeOptions) {
       const t = tabByTarget(String(params.targetId))
       if (t && stopping === null) {
         tabs.delete(t.id)
+        void dropContext(t)
         tabsChanged()
       }
       return
@@ -602,7 +656,9 @@ export function createChrome(opts: ChromeOptions) {
       void cdp.send('Page.setInterceptFileChooserDialog', { enabled: true }, session).catch(() => undefined)
       const nested = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: heldTargets }
       void cdp.send('Target.setAutoAttach', nested, session).catch(() => undefined)
-      void tabBySession(parentSession)?.tools?.attach(session, null)
+      const t = tabBySession(parentSession)
+      if (t?.app) void cdp.send('Fetch.enable', { patterns: everything }, session).catch(() => undefined)
+      void t?.tools?.attach(session, null)
       return go()
     }
     if (info.type === 'worker') {
@@ -623,7 +679,11 @@ export function createChrome(opts: ChromeOptions) {
     unclaimed.delete(target)
     const recent = pressed && Date.now() - pressed.at < 3_000 ? tabs.get(pressed.tab) : undefined
     const opener = openerTarget === null ? recent : tabByTarget(openerTarget)
-    if (!opener || [...tabs.values()].filter((t) => t.lane === opener.lane).length >= mostTabs(opener.lane)) {
+    if (
+      !opener ||
+      opener.app ||
+      [...tabs.values()].filter((t) => t.lane === opener.lane).length >= mostTabs(opener.lane)
+    ) {
       void cdp.send('Target.closeTarget', { targetId: target }).catch(() => undefined)
       return
     }
@@ -656,6 +716,9 @@ export function createChrome(opts: ChromeOptions) {
     if (/^(Runtime|Log|Network)\./.test(method)) return t.tools?.event(session, method, params)
     if (page.workers.has(session)) return
     switch (method) {
+      case 'Fetch.requestPaused':
+        if (t.app) void appRequests.paused(t.app, params, (m, p) => page.send(m, p, session))
+        return
       case 'Page.frameStartedLoading':
       case 'Page.frameStoppedLoading':
         if (params.frameId !== page.target) return
@@ -879,7 +942,7 @@ export function createChrome(opts: ChromeOptions) {
       return lane.human && !person && id !== 'owner' ? AbortSignal.abort() : lane.abort.signal
     },
 
-    navigate: (lane: LaneId, turn: AbortSignal, id: TabId | null, url: string) =>
+    navigate: (lane: LaneId, turn: AbortSignal, id: TabId | null, url: string, app: AppTicket | null) =>
       inLane(lane, turn, async (signal): Promise<TabInfo> => {
         if (!webUrl(url) || !URL.canParse(url)) throw new BrowserFailure('bad_url', url.slice(0, 200))
         let t: Tab
@@ -888,12 +951,21 @@ export function createChrome(opts: ChromeOptions) {
           const most = mostTabs(lane)
           if (mine.length >= most) throw new BrowserFailure('too_many_tabs', String(most))
           t = makeTab(`t${nextTab++}`, lane, '', '')
+          t.app = app
           // Laid out like the one the person has now, not redone once they see it.
           if (lane === 'owner') t.size = mine.findLast((x) => x.size)?.size ?? null
           tabs.set(t.id, t)
-        } else t = tabOf(id, lane)
+        } else {
+          t = tabOf(id, lane)
+          // What a tab is for is settled when it opens: nothing it did before may meet a page an agent made.
+          const own = app?.origin ?? t.app?.origin
+          if (own && (t.app?.origin !== own || new URL(url).origin !== own)) throw new BrowserFailure('app_tab')
+          if (app) t.app = app
+        }
         try {
           const page = t.page ?? (await createPage(t))
+          // Before the page is asked for, so that what goes wrong while it loads is there to read.
+          if (t.app) await openTools(t, 'agent')
           if (signal.aborted) throw new BrowserFailure('interrupted')
           const { hostname, protocol, port } = new URL(url)
           const host = hostname.replace(/^\[|\]$/g, '')
@@ -904,7 +976,10 @@ export function createChrome(opts: ChromeOptions) {
           const turnedAway = refused.slice(before)
           // The page itself was refused, or the address it was sent on to: the proxy's 403 is all it shows.
           const own = turnedAway.find((r) => r.target === asked)
-          const why = own ?? (turnedAway.length > 0 && (await emptyPage(t)) ? turnedAway[0] : undefined)
+          // Of a page an agent made only a WebSocket gets as far as the proxy, and that is the page's own mistake.
+          const why = t.app
+            ? undefined
+            : (own ?? (turnedAway.length > 0 && (await emptyPage(t)) ? turnedAway[0] : undefined))
           if (why) throw new BrowserFailure(failureFor[why.why], own ? host : why.target)
           const error = String(r.errorText ?? '')
           if (error && error !== 'net::ERR_ABORTED') throw new BrowserFailure('unreachable', `${host} (${error})`)
@@ -990,7 +1065,8 @@ export function createChrome(opts: ChromeOptions) {
         const fresh = !t.tools?.wanted
         await openTools(t, 'agent')
         await wake(t)
-        const seen = await toolsOf(t).agentLook(want, () => maskFor(secrets, opts.words.hidden), fresh, signal)
+        const mask = () => maskFor(secrets, opts.words.hidden)
+        const seen = await toolsOf(t).agentLook(want, mask, fresh, signal, t.app?.origin ?? null)
         return { tab: infoOf(t), seen }
       }),
 
@@ -1006,6 +1082,8 @@ export function createChrome(opts: ChromeOptions) {
       return toolsOf(t).answer(want, t.page?.session ?? '')
     },
 
+    answerApp: (ask: number, head: AppAnswer | null, body: Buffer) => appRequests.answer(ask, head, body),
+
     closeTab: (id: TabId, lane: LaneId | null) => closeTab(tabOf(id, lane)),
     async closeLane(id: LaneId) {
       laneOf(id).abort.abort()
@@ -1019,6 +1097,7 @@ export function createChrome(opts: ChromeOptions) {
       lane.abort.abort()
       await lane.queue
       lane.abort = new AbortController()
+      if (human && !lane.human) await Promise.all([...tabs.values()].filter((t) => t.lane === id).map(holdApp))
       lane.human = human
       await introduceAll(id)
     },
@@ -1026,6 +1105,7 @@ export function createChrome(opts: ChromeOptions) {
     /** Must finish before the agent may ask anything: everything filled in so far becomes the person's own. */
     async seal(id: LaneId) {
       for (const t of tabs.values()) {
+        if (t.lane === id && t.app) await startOver(t)
         const { page } = t
         if (t.lane !== id || !page) continue
         if (t.dialogOpen) {
@@ -1047,6 +1127,13 @@ export function createChrome(opts: ChromeOptions) {
       // What is still on its way here from before this moment was the person's as well.
       Object.assign(laneOf(id), { human: false, givenBackAt: Date.now() + 1 })
       await introduceAll(id)
+      for (const t of tabs.values()) {
+        if (t.lane === id && t.app && t.watched)
+          void front(t).then(
+            () => cast(t),
+            () => undefined,
+          )
+      }
     },
 
     async watch(id: TabId) {

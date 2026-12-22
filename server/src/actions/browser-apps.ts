@@ -1,0 +1,143 @@
+/**
+ * Pages agents wrote themselves, tried out in their browser tabs (docs/decisions/17). The browser program
+ * hands over what such a page asks of its own address; here is who that is: always the agent the tab was
+ * opened by, asked for again with every request, never anybody the request or the page names.
+ */
+import { randomBytes } from 'node:crypto'
+import type { Apps } from '../apps/service'
+import type { AppAnswer, AppRequest, AppTicket } from '../browser/app-requests'
+import type { ProfileKey } from '../browser/protocol'
+import type { Grantee, Session } from '../core/actor'
+import type { AppPlace } from '../core/apps'
+import { fail } from '../core/errors'
+import type { AgentId, BuildId, NodeId, ProjectId } from '../core/ids'
+import { text } from '../core/text'
+import type { Handle } from '../gate/gate'
+import type { AinaDb } from '../store/aina-db'
+
+const maxAnswerBytes = 32 * 1024 * 1024
+
+export type AppWish = { readonly nodeId: NodeId; readonly version: 'preview' | 'live'; readonly path: string }
+/** What a person is told about such a tab. */
+export type AppTabInfo = {
+  readonly nodeId: NodeId
+  readonly title: string
+  readonly number: number
+  readonly preview: boolean
+}
+
+type Build = { readonly id: BuildId; readonly number: number }
+type Visit = {
+  readonly profile: ProfileKey
+  readonly agentId: AgentId
+  readonly projectId: ProjectId
+  readonly grantee: Grantee
+  readonly place: AppPlace
+  readonly origin: string
+  readonly nodeId: NodeId
+  readonly title: string
+  /** For a preview the one it was opened with, always. The live one may change while the tab is open. */
+  build: Build
+  /** The program has named it among its tabs. */
+  listed: boolean
+}
+
+export type AppTabDeps = {
+  readonly aina: AinaDb
+  readonly resume: (grantee: Grantee) => Session | null
+  readonly apps: Pick<Apps, 'project' | 'web'>
+  readonly tryOut: (
+    session: Session | null,
+    at: { readonly place: AppPlace; readonly buildId: BuildId | null; readonly mayWrite: boolean },
+    asked: AppRequest,
+    body: Buffer,
+  ) => Promise<{ response: Response; build: Build | null }>
+}
+
+/** null when it is longer than that. */
+async function bytesOf(response: Response, max: number): Promise<Buffer | null> {
+  const pieces: Uint8Array[] = []
+  let size = 0
+  for await (const piece of response.body ?? []) {
+    size += piece.length
+    if (size > max) return null
+    pieces.push(piece)
+  }
+  return Buffer.concat(pieces)
+}
+
+export function createAppTabs(deps: AppTabDeps) {
+  const { aina, apps } = deps
+  const visits = new Map<string, Visit>()
+
+  return {
+    async open(h: Handle, by: { profile: ProfileKey; agentId: AgentId; grantee: Grantee | null }, wish: AppWish) {
+      const { grantee, ...who } = by
+      if (!grantee) return fail.notFound()
+      const found = await apps.project.toTry(h, wish.nodeId, wish.version)
+      const url = URL.parse(`${found.origin}${wish.path}`)
+      if (!wish.path.startsWith('/') || url?.origin !== found.origin || url.pathname.startsWith('/_aina/')) {
+        return fail.invalid([{ path: 'app.path', message: text.browser.rules.appPath }])
+      }
+      const ticket = randomBytes(18).toString('base64url')
+      const { place, origin, title, build } = found
+      const facts = { place, origin, title, build, nodeId: wish.nodeId, projectId: h.project.id }
+      visits.set(ticket, { ...who, ...facts, grantee, listed: false })
+      return {
+        app: { origin, ticket, readOnly: place.preview } satisfies AppTicket,
+        url: url.href,
+        title,
+        build,
+        behind: found.behind,
+      }
+    },
+
+    info(ticket: string | null): AppTabInfo | null {
+      const v = ticket === null ? undefined : visits.get(ticket)
+      return v ? { nodeId: v.nodeId, title: v.title, number: v.build.number, preview: v.place.preview } : null
+    },
+
+    /** The same words with places in the build turned into places in the source. */
+    places(session: Session, ticket: string | null, said: string): string {
+      const v = ticket === null ? undefined : visits.get(ticket)
+      return v ? apps.web.places(session, { projectId: v.projectId, buildId: v.build.id }, said) : said
+    },
+
+    async answer(
+      profile: ProfileKey,
+      ticket: string,
+      asked: AppRequest,
+      body: Buffer,
+    ): Promise<{ head: AppAnswer; body: Buffer } | null> {
+      const v = visits.get(ticket)
+      if (!v || v.profile !== profile) return null
+      const state = aina.browserState(v.agentId, v.projectId)
+      const session = state === null ? null : deps.resume(v.grantee)
+      const { response, build } = await deps.tryOut(
+        session,
+        // While the person is in control nothing may be written in the agent's name, and a paused agent rests.
+        { place: v.place, buildId: v.place.preview ? v.build.id : null, mayWrite: state === 'on' },
+        asked,
+        body,
+      )
+      if (build && !v.place.preview) v.build = build
+      const content = await bytesOf(response, maxAnswerBytes)
+      return content && { head: { status: response.status, headers: [...response.headers] }, body: content }
+    },
+
+    /** Forgets the tabs that are gone. One just opened is not on the list yet. */
+    listed(profile: ProfileKey, tickets: ReadonlySet<string>) {
+      for (const [ticket, v] of visits) {
+        if (v.profile !== profile) continue
+        if (tickets.has(ticket)) v.listed = true
+        else if (v.listed) visits.delete(ticket)
+      }
+    },
+    forget(ticket: string) {
+      visits.delete(ticket)
+    },
+    forgetAgent(profile: ProfileKey, agentId: AgentId) {
+      for (const [ticket, v] of visits) if (v.profile === profile && v.agentId === agentId) visits.delete(ticket)
+    },
+  }
+}
