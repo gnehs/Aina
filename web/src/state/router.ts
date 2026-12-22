@@ -2,7 +2,28 @@ import { useSyncExternalStore } from 'react'
 import type { NodeId, ProjectId } from '../domain'
 
 export type Route =
-  { name: 'home' } | { name: 'project'; projectId: ProjectId } | { name: 'node'; projectId: ProjectId; nodeId: NodeId }
+  | { name: 'home' }
+  | { name: 'project'; projectId: ProjectId }
+  | { name: 'node'; projectId: ProjectId; nodeId: NodeId }
+  | FilesRoute
+
+/** A project's file library. `folder` is '' at the top; `fileId` is the file open in the preview. */
+export type FilesRoute = {
+  name: 'files'
+  projectId: ProjectId
+  folder: string
+  trash: boolean
+  fileId: string | null
+}
+
+export const filesRoute = (projectId: ProjectId, folder = '', more: Partial<FilesRoute> = {}): FilesRoute => ({
+  name: 'files',
+  projectId,
+  folder,
+  trash: false,
+  fileId: null,
+  ...more,
+})
 
 /**
  * The sections of the settings dialog. Each has an address, so links, reloads and the trip to an identity
@@ -22,11 +43,18 @@ export type SettingsSection = keyof typeof settingsPaths
 const sectionOfPath = (path: string): SettingsSection | null =>
   (Object.keys(settingsPaths) as SettingsSection[]).find((s) => settingsPaths[s] === path) ?? null
 
-export function parseRoute(path: string): Route {
+export function parseRoute(path: string, search = ''): Route {
   const parts = path.split('/').filter(Boolean).map(decodeURIComponent)
   if (parts[0] === 'p' && parts[1]) {
     const projectId = parts[1] as ProjectId
     if (parts[2] === 'n' && parts[3]) return { name: 'node', projectId, nodeId: parts[3] as NodeId }
+    if (parts[2] === 'files') {
+      const query = new URLSearchParams(search)
+      return filesRoute(projectId, parts.slice(3).join('/'), {
+        trash: query.has('trash'),
+        fileId: query.get('file'),
+      })
+    }
     return { name: 'project', projectId }
   }
   return { name: 'home' }
@@ -40,18 +68,23 @@ export function hrefOf(route: Route): string {
       return `/p/${encodeURIComponent(route.projectId)}`
     case 'node':
       return `/p/${encodeURIComponent(route.projectId)}/n/${encodeURIComponent(route.nodeId)}`
+    case 'files': {
+      const path = ['p', route.projectId, 'files', ...route.folder.split('/').filter(Boolean)]
+      const query = route.trash ? '?trash' : route.fileId ? `?file=${encodeURIComponent(route.fileId)}` : ''
+      return `/${path.map(encodeURIComponent).join('/')}${query}`
+    }
   }
 }
 
 const listeners = new Set<() => void>()
 let section = sectionOfPath(location.pathname)
-let current = parseRoute(location.pathname)
+let current = parseRoute(location.pathname, location.search)
 const notify = () => {
   for (const l of listeners) l()
 }
 const refresh = () => {
   section = sectionOfPath(location.pathname)
-  if (section === null) current = parseRoute(location.pathname)
+  if (section === null) current = parseRoute(location.pathname, location.search)
   notify()
 }
 window.addEventListener('popstate', refresh)
@@ -64,10 +97,26 @@ export function navigate(route: Route, { replace = false } = {}) {
     return
   }
   const href = hrefOf(route)
-  if (href === location.pathname) return
+  if (href === location.pathname + location.search) return
   if (replace) history.replaceState(null, '', href)
   else history.pushState(null, '', href)
   refresh()
+}
+
+const PREVIEW_HERE = 'file'
+
+/** The preview is a step of its own, so Back (and a phone's back gesture) closes it. */
+export function openFile(route: FilesRoute, fileId: string) {
+  const href = hrefOf({ ...route, fileId })
+  if (route.fileId === null) history.pushState(PREVIEW_HERE, '', href)
+  // Going to the next file is not a step to go back through.
+  else history.replaceState(history.state, '', href)
+  refresh()
+}
+
+export function closeFile(route: FilesRoute) {
+  if (history.state === PREVIEW_HERE) history.back()
+  else navigate({ ...route, fileId: null }, { replace: true })
 }
 
 /** Marks the history entry the dialog added, so closing it goes back to the one before. */

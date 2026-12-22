@@ -1,0 +1,326 @@
+import { useSyncExternalStore } from 'react'
+import { api } from '../api/client'
+import type { ProjectId } from '../domain'
+import { text } from '../text'
+import { failureOf } from './feedback'
+import { type FileInfo, noteUploaded } from './files'
+
+/**
+ * Uploads live here and not in a page, so they go on while the person works elsewhere in Aina. Each file
+ * is sent in pieces; the server says how much it has, so a lost connection, a server restart or a
+ * cancelled piece costs at most the piece being sent.
+ */
+export type UploadStatus = 'waiting' | 'sending' | 'offline' | 'done' | 'failed'
+export type Upload = {
+  readonly id: number
+  readonly projectId: ProjectId
+  readonly folder: string
+  readonly name: string
+  readonly size: number
+  readonly status: UploadStatus
+  readonly sent: number
+  /** Why it failed, or null. */
+  readonly problem: string | null
+  readonly result: FileInfo | null
+}
+
+const PARALLEL = 4
+const RETRY_MS = [1000, 2000, 4000, 8000, 15_000] as const
+/** A server that answers with an error, rather than not at all, is asked again only so many times. */
+const SERVER_ERRORS = 5
+const EMIT_MS = 100
+
+type Job = { file: File; uploadId: string | null; chunkBytes: number; abort: AbortController | null }
+const jobs = new Map<number, Job>()
+let uploads: readonly Upload[] = []
+let nextId = 1
+
+const listeners = new Set<() => void>()
+let timer: ReturnType<typeof setTimeout> | null = null
+const changed = new Map<number, Partial<Upload>>()
+/** Progress of many files arrives far faster than anyone reads it, so it is shown in batches. */
+function flush() {
+  if (timer !== null) clearTimeout(timer)
+  timer = null
+  if (changed.size) {
+    uploads = uploads.map((u) => {
+      const patch = changed.get(u.id)
+      return patch ? { ...u, ...patch } : u
+    })
+    changed.clear()
+  }
+  for (const l of listeners) l()
+}
+function update(id: number, patch: Partial<Upload>) {
+  changed.set(id, { ...changed.get(id), ...patch })
+  timer ??= setTimeout(flush, EMIT_MS)
+}
+
+export function useUploads(): readonly Upload[] {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l)
+      return () => listeners.delete(l)
+    },
+    () => uploads,
+  )
+}
+
+export const isActive = (u: Upload) => u.status === 'waiting' || u.status === 'sending' || u.status === 'offline'
+
+const warnBeforeLeaving = (e: BeforeUnloadEvent) => e.preventDefault()
+function syncLeaveWarning() {
+  if (jobs.size) window.addEventListener('beforeunload', warnBeforeLeaving)
+  else window.removeEventListener('beforeunload', warnBeforeLeaving)
+}
+
+export type Picked = { readonly file: File; readonly folder: string }
+
+export function addUploads(projectId: ProjectId, picked: readonly Picked[]) {
+  if (!picked.length) return
+  flush()
+  const added = picked.map(({ file, folder }): Upload => {
+    const id = nextId++
+    jobs.set(id, { file, uploadId: null, chunkBytes: 0, abort: null })
+    queue.push(id)
+    return {
+      id,
+      projectId,
+      folder,
+      name: file.name,
+      size: file.size,
+      status: 'waiting',
+      sent: 0,
+      problem: null,
+      result: null,
+    }
+  })
+  uploads = [...uploads, ...added]
+  flush()
+  pump()
+}
+
+const queue: number[] = []
+let running = 0
+
+function pump() {
+  while (running < PARALLEL) {
+    const id = queue.shift()
+    if (id === undefined) break
+    const job = jobs.get(id)
+    const upload = uploads.find((u) => u.id === id)
+    if (!job || !upload) continue
+    running++
+    job.abort = new AbortController()
+    void send(upload, job, job.abort.signal).finally(() => {
+      running--
+      syncLeaveWarning()
+      pump()
+    })
+  }
+  syncLeaveWarning()
+}
+
+type Answer =
+  | { kind: 'received'; bytes: number }
+  | { kind: 'done'; file: FileInfo }
+  | { kind: 'gone' }
+  | { kind: 'refused'; message: string }
+  | { kind: 'signed-out' }
+  | { kind: 'server-error' }
+  | { kind: 'no-answer' }
+  | { kind: 'cancelled' }
+
+type Wire =
+  | { ok: true; received: number }
+  | { ok: true; value: FileInfo }
+  | { ok: false; error: { code: string; message: string }; received?: number }
+
+function put(url: string, body: Blob, onProgress: (bytes: number) => void, signal: AbortSignal): Promise<Answer> {
+  return new Promise((resolve) => {
+    // fetch() cannot say how much of a request body has left.
+    const xhr = new XMLHttpRequest()
+    const stop = () => xhr.abort()
+    const settle = (answer: Answer) => {
+      signal.removeEventListener('abort', stop)
+      resolve(answer)
+    }
+    signal.addEventListener('abort', stop)
+    xhr.upload.onprogress = (e) => onProgress(e.loaded)
+    xhr.onerror = () => settle({ kind: 'no-answer' })
+    xhr.onabort = () => settle({ kind: 'cancelled' })
+    xhr.onload = () => settle(answerOf(xhr))
+    xhr.open('PUT', url)
+    xhr.setRequestHeader('content-type', 'application/octet-stream')
+    xhr.send(body)
+  })
+}
+
+function answerOf(xhr: XMLHttpRequest): Answer {
+  let body: Wire
+  try {
+    body = JSON.parse(xhr.responseText) as Wire
+  } catch {
+    // A proxy in front of a server that is restarting answers with a page of its own.
+    return { kind: 'no-answer' }
+  }
+  if (body.ok) return 'value' in body ? { kind: 'done', file: body.value } : { kind: 'received', bytes: body.received }
+  if (body.received !== undefined) return { kind: 'received', bytes: body.received }
+  if (xhr.status === 401) return { kind: 'signed-out' }
+  if (xhr.status === 404) return { kind: 'gone' }
+  if (body.error.code === 'internal') return { kind: 'server-error' }
+  return { kind: 'refused', message: body.error.message }
+}
+
+/** Waits for `ms`, or until the browser says the network is back. False when cancelled meanwhile. */
+function pause(ms: number, signal: AbortSignal): Promise<boolean> {
+  return new Promise((resolve) => {
+    const wake = () => {
+      clearTimeout(t)
+      window.removeEventListener('online', wake)
+      signal.removeEventListener('abort', wake)
+      resolve(!signal.aborted)
+    }
+    const t = setTimeout(wake, ms)
+    window.addEventListener('online', wake)
+    signal.addEventListener('abort', wake)
+  })
+}
+
+const readable = (file: File) =>
+  file
+    .slice(0, 1)
+    .arrayBuffer()
+    .then(() => true)
+    .catch(() => false)
+
+async function send(upload: Upload, job: Job, signal: AbortSignal) {
+  const { id, projectId, folder } = upload
+  const { file } = job
+  const fail = (problem: string) => {
+    job.abort = null
+    // Kept for "try again"; a page left with only failed files has nothing running to warn about.
+    parked.set(id, job)
+    jobs.delete(id)
+    update(id, { status: 'failed', problem })
+  }
+  let sent = 0
+  let quiet = 0
+  let serverErrors = 0
+  let restarts = 0
+  /** After trouble, an empty piece asks how much arrived instead of sending bytes the server may have. */
+  let ask = job.uploadId !== null
+
+  const waitForServer = async () => {
+    update(id, { status: 'offline' })
+    const ms = RETRY_MS[Math.min(quiet++, RETRY_MS.length - 1)] ?? 15_000
+    return pause(ms, signal)
+  }
+
+  while (!signal.aborted) {
+    if (job.uploadId === null) {
+      try {
+        const started = await api.call('files.start_upload', { projectId, folder, name: file.name, size: file.size })
+        if (signal.aborted) {
+          abandon(projectId, started.uploadId)
+          return
+        }
+        job.uploadId = started.uploadId
+        job.chunkBytes = started.chunkBytes
+        sent = 0
+        update(id, { status: 'sending', sent, name: started.name, folder: started.folder })
+      } catch (error) {
+        const f = failureOf(error)
+        if (f.code !== 'network') return fail(f.code === 'not_found' ? text.files.upload.noAccess : f.message)
+        if (await waitForServer()) continue
+        return
+      }
+    }
+    const piece = ask ? file.slice(0, 0) : file.slice(sent, sent + job.chunkBytes)
+    const url = `/api/files/uploads/${projectId}/${job.uploadId}?offset=${sent}`
+    const from = sent
+    const answer = await put(url, piece, (n) => update(id, { status: 'sending', sent: from + n }), signal)
+    switch (answer.kind) {
+      case 'cancelled':
+        return
+      case 'done':
+        jobs.delete(id)
+        update(id, { status: 'done', sent: file.size, result: answer.file })
+        noteUploaded(projectId, answer.file)
+        return
+      case 'received': {
+        const moved = answer.bytes !== sent
+        sent = answer.bytes
+        update(id, { status: 'sending', sent })
+        if (moved || ask) {
+          quiet = 0
+          ask = false
+          // The last piece may be in while listing it failed: the server waits for one empty piece to list it.
+          if (sent < file.size || moved) continue
+        }
+        // No progress: another connection of this upload is still being given up on the server's side.
+        if (!(await pause(RETRY_MS[Math.min(quiet++, RETRY_MS.length - 1)] ?? 15_000, signal))) return
+        ask = true
+        continue
+      }
+      case 'gone':
+        // Expired, or belonging to a login that has ended. The file is still here, so it starts over.
+        if (restarts++ >= 2) return fail(text.files.upload.noAccess)
+        job.uploadId = null
+        ask = false
+        continue
+      case 'signed-out':
+        // Any action finds the login gone and brings up the login page.
+        void api.call('account.me', {}).catch(() => undefined)
+        return fail(text.files.upload.signedOut)
+      case 'refused':
+        return fail(answer.message)
+      case 'server-error':
+        if (serverErrors++ >= SERVER_ERRORS) return fail(text.files.upload.serverError)
+        ask = true
+        if (await waitForServer()) continue
+        return
+      case 'no-answer':
+        if (!(await readable(file))) return fail(text.files.upload.unreadable)
+        ask = true
+        if (await waitForServer()) continue
+        return
+    }
+  }
+}
+
+const parked = new Map<number, Job>()
+
+/** The server drops half files by itself after a day; saying so frees the space now. */
+const abandon = (projectId: ProjectId, uploadId: string) =>
+  void api.call('files.cancel_upload', { projectId, uploadId }).catch(() => undefined)
+
+export function retryUploads(ids: readonly number[]) {
+  for (const id of ids) {
+    const job = parked.get(id)
+    if (!job) continue
+    parked.delete(id)
+    jobs.set(id, job)
+    queue.push(id)
+    update(id, { status: 'waiting', problem: null })
+  }
+  flush()
+  pump()
+}
+
+/** Stops what is still running and takes the files off the tray. What the server already listed stays. */
+export function dropUploads(ids: readonly number[]) {
+  const gone = new Set(ids)
+  const dropped = uploads.filter((u) => gone.has(u.id))
+  for (const u of dropped) {
+    const job = jobs.get(u.id) ?? parked.get(u.id)
+    jobs.delete(u.id)
+    parked.delete(u.id)
+    changed.delete(u.id)
+    job?.abort?.abort()
+    if (job?.uploadId) abandon(u.projectId, job.uploadId)
+  }
+  uploads = uploads.filter((u) => !gone.has(u.id))
+  flush()
+  syncLeaveWarning()
+}

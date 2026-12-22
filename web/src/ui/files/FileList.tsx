@@ -1,0 +1,399 @@
+// biome-ignore-all lint/a11y/useSemanticElements: a table cannot draw only the rows in view, so the grid is built from roles
+// biome-ignore-all lint/a11y/useFocusableInteractive: the grid takes the focus and names the active row
+// biome-ignore-all lint/a11y/useKeyWithClickEvents: the grid takes the keys
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { MenuContextTrigger, MenuTrigger } from '@ui-sdk/react/menu'
+import { ArrowDown, ArrowUp, Check, Minus, MoreHorizontal } from 'lucide-react'
+import { type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { text } from '../../text'
+import { dataAttrs } from '../dom'
+import { absoluteTime, fileSize, relativeTime } from '../format'
+import { useMediaQuery } from '../hooks'
+import { InlineRename } from '../InlineRename'
+import { FileIcon } from './fileIcon'
+import { fileMenu } from './fileMenu'
+import type { Row, Sort, SortKey } from './rows'
+
+/** Below this the size and date go under the name, and the rows are tall enough for both. */
+const NARROW = 560
+const ROW = { wide: 40, coarse: 48, narrow: 60 } as const
+const OVERSCAN = 8
+
+export type Selection = { readonly keys: ReadonlySet<string>; readonly active: string | null; readonly anchor: number }
+export const noSelection: Selection = { keys: new Set(), active: null, anchor: 0 }
+
+const rowId = (index: number) => `file-row-${index}`
+
+type ListProps = {
+  rows: readonly Row[]
+  selection: Selection
+  sort: Sort
+  readOnly: boolean
+  trash: boolean
+  /** Whether rows come from many folders, so each says which. */
+  flat: boolean
+  renaming: string | null
+  /** The folder a drag of files is over. */
+  dropFolder: string | null
+  onSelect: (s: Selection) => void
+  onSort: (key: SortKey) => void
+  onOpen: (row: Row) => void
+  onRename: (row: Row, name: string | null) => void
+  onKey: (e: KeyboardEvent) => void
+}
+
+/**
+ * The files as a grid that draws only the rows in view, so ten thousand scroll like ten. Focus stays on the
+ * grid and the active row is named to assistive technology, because the row itself may scroll away.
+ */
+export function FileList(props: ListProps) {
+  const { rows, selection, renaming } = props
+  // Held as state: the menu's trigger can replace the elements inside it, and what is measured must follow.
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
+  const grid = useRef<HTMLDivElement>(null)
+  const [view, setView] = useState({ top: 0, height: 800, width: 0 })
+  const coarse = useMediaQuery('(pointer: coarse)')
+  const narrow = view.width > 0 && view.width < NARROW
+  const rowHeight = narrow ? ROW.narrow : coarse ? ROW.coarse : ROW.wide
+
+  useLayoutEffect(() => {
+    const el = scroller
+    if (!el) return
+    const measure = () => setView({ top: el.scrollTop, height: el.clientHeight, width: el.clientWidth })
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    el.addEventListener('scroll', measure, { passive: true })
+    return () => {
+      observer.disconnect()
+      el.removeEventListener('scroll', measure)
+    }
+  }, [scroller])
+
+  const active = selection.active === null ? -1 : rows.findIndex((r) => r.key === selection.active)
+  // Only a new active row is brought into view. Files arriving above it must not pull the list back to it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: see above
+  useLayoutEffect(() => {
+    const el = scroller
+    if (!el || active < 0) return
+    const top = active * rowHeight
+    if (top < el.scrollTop) el.scrollTop = top
+    else if (top + rowHeight > el.scrollTop + el.clientHeight) el.scrollTop = top + rowHeight - el.clientHeight
+  }, [scroller, selection.active])
+
+  const wasRenaming = useRef(false)
+  useEffect(() => {
+    if (wasRenaming.current && renaming === null) grid.current?.focus({ preventScroll: true })
+    wasRenaming.current = renaming !== null
+  }, [renaming])
+
+  const first = Math.max(0, Math.floor(view.top / rowHeight) - OVERSCAN)
+  const last = Math.min(rows.length, Math.ceil((view.top + view.height) / rowHeight) + OVERSCAN)
+  const shown = Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i)
+  if (active >= 0 && (active < first || active >= last)) shown.push(active)
+
+  const range = (from: number, to: number) =>
+    new Set(rows.slice(Math.min(from, to), Math.max(from, to) + 1).map((r) => r.key))
+  const goTo = (index: number, extend: boolean) => {
+    const to = Math.max(0, Math.min(rows.length - 1, index))
+    const row = rows[to]
+    if (!row) return
+    const anchor = extend ? selection.anchor : to
+    props.onSelect({ keys: extend ? range(anchor, to) : new Set([row.key]), active: row.key, anchor })
+  }
+  const toggle = (index: number) => {
+    const row = rows[index]
+    if (!row) return
+    const keys = new Set(selection.keys)
+    if (!keys.delete(row.key)) keys.add(row.key)
+    props.onSelect({ keys, active: row.key, anchor: index })
+  }
+  const all = rows.length > 0 && selection.keys.size === rows.length
+  const selectAll = () => props.onSelect({ ...selection, keys: all ? new Set() : new Set(rows.map((r) => r.key)) })
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return
+    const page = Math.max(1, Math.floor(view.height / rowHeight) - 1)
+    const moves: Record<string, number> = {
+      ArrowDown: active + 1,
+      ArrowUp: active < 0 ? 0 : active - 1,
+      PageDown: active + page,
+      PageUp: active - page,
+      Home: 0,
+      End: rows.length - 1,
+    }
+    const to = moves[e.key]
+    const current = rows[active]
+    if (to !== undefined) goTo(to, e.shiftKey)
+    else if (e.key === ' ') toggle(active)
+    else if (e.key === 'Enter' && current) props.onOpen(current)
+    else if (e.key.toLowerCase() === 'a' && (e.metaKey || e.ctrlKey)) selectAll()
+    else return props.onKey(e)
+    e.preventDefault()
+  }
+
+  const onClick = (e: MouseEvent, index: number) => {
+    const row = rows[index]
+    if (!row) return
+    if (coarse) props.onOpen(row)
+    else if (e.metaKey || e.ctrlKey) toggle(index)
+    else goTo(index, e.shiftKey)
+  }
+
+  return (
+    <MenuContextTrigger
+      controller={fileMenu}
+      className="files-grid-area"
+      disabled={coarse || !rows.length}
+      onContextMenuCapture={(e: MouseEvent<HTMLElement>) => {
+        const at = (e.target as HTMLElement).closest<HTMLElement>('[data-index]')?.dataset.index
+        const row = at === undefined ? undefined : rows[Number(at)]
+        if (row && !selection.keys.has(row.key)) goTo(Number(at), false)
+        else if (!row && !selection.keys.size) e.stopPropagation()
+      }}
+    >
+      <div
+        ref={grid}
+        role="grid"
+        className="files-grid"
+        {...dataAttrs({ 'data-narrow': narrow })}
+        tabIndex={0}
+        aria-label={props.trash ? text.files.trash : text.files.list}
+        aria-multiselectable="true"
+        aria-rowcount={rows.length + 1}
+        aria-colcount={5}
+        aria-activedescendant={active >= 0 ? rowId(active) : undefined}
+        onKeyDown={onKeyDown}
+        onFocus={(e) => {
+          // A press picks its own row; the keyboard starts from the first one in view.
+          if (e.target !== e.currentTarget || active >= 0 || !e.currentTarget.matches(':focus-visible')) return
+          const index = Math.min(rows.length - 1, Math.ceil(view.top / rowHeight))
+          const row = rows[index]
+          if (row) props.onSelect({ ...selection, active: row.key, anchor: index })
+        }}
+      >
+        <Header {...props} all={all} some={selection.keys.size > 0} onSelectAll={selectAll} />
+        <div ref={setScroller} className="files-scroll" role="rowgroup">
+          <div className="files-space" role="presentation" style={{ blockSize: rows.length * rowHeight }}>
+            {shown.map((index) => {
+              const row = rows[index]
+              return row ? (
+                <FileRowView
+                  key={row.key}
+                  {...props}
+                  row={row}
+                  index={index}
+                  top={index * rowHeight}
+                  height={rowHeight}
+                  selected={selection.keys.has(row.key)}
+                  active={index === active}
+                  onClick={onClick}
+                  onToggle={toggle}
+                  onPick={() => {
+                    if (!selection.keys.has(row.key)) goTo(index, false)
+                  }}
+                />
+              ) : null
+            })}
+          </div>
+        </div>
+      </div>
+    </MenuContextTrigger>
+  )
+}
+
+function Mark({ mixed }: { mixed?: boolean }) {
+  const Icon = mixed ? Minus : Check
+  return (
+    <CheckboxIndicator className="files-check-mark">
+      <Icon size={12} strokeWidth={3} aria-hidden="true" />
+    </CheckboxIndicator>
+  )
+}
+
+function Header({
+  sort,
+  trash,
+  onSort,
+  all,
+  some,
+  onSelectAll,
+}: Pick<ListProps, 'sort' | 'trash' | 'onSort'> & { all: boolean; some: boolean; onSelectAll: () => void }) {
+  const column = (key: SortKey, label: string, className: string) => {
+    const on = sort.key === key
+    const Icon = sort.descending ? ArrowDown : ArrowUp
+    return (
+      <span
+        role="columnheader"
+        className={className}
+        aria-sort={on ? (sort.descending ? 'descending' : 'ascending') : 'none'}
+      >
+        <button type="button" className="files-sort" onClick={() => onSort(key)}>
+          {label}
+          {on ? <Icon size={13} strokeWidth={2} aria-hidden="true" /> : null}
+        </button>
+      </span>
+    )
+  }
+  return (
+    <div role="row" aria-rowindex={1} className="files-head">
+      <span role="columnheader" className="files-cell-check">
+        <Checkbox
+          className="files-check"
+          aria-label={text.files.selectAll}
+          checked={all ? true : some ? 'indeterminate' : false}
+          onCheckedChange={onSelectAll}
+        >
+          <Mark mixed={!all} />
+        </Checkbox>
+      </span>
+      {column('name', text.files.columns.name, 'files-cell-name')}
+      {column('size', text.files.columns.size, 'files-cell-size')}
+      {column('updatedAt', trash ? text.files.field.deleted : text.files.columns.updatedAt, 'files-cell-time')}
+      <span role="columnheader" className="files-cell-more">
+        <span className="visually-hidden">{text.files.columns.actions}</span>
+      </span>
+    </div>
+  )
+}
+
+function FileRowView({
+  row,
+  index,
+  top,
+  height,
+  selected,
+  active,
+  flat,
+  trash,
+  renaming,
+  dropFolder,
+  onClick,
+  onToggle,
+  onPick,
+  onOpen,
+  onRename,
+}: ListProps & {
+  row: Row
+  index: number
+  top: number
+  height: number
+  selected: boolean
+  active: boolean
+  onClick: (e: MouseEvent, index: number) => void
+  onToggle: (index: number) => void
+  onPick: () => void
+}) {
+  const file = row.kind === 'file' ? row.file : null
+  const at = file
+    ? trash
+      ? (file.deletedAt ?? file.updatedAt)
+      : file.updatedAt
+    : row.kind === 'folder' && row.updatedAt
+  const size = fileSize(file ? file.size : row.kind === 'folder' ? row.size : 0)
+  const count = row.kind === 'folder' ? text.files.count(row.count) : null
+  return (
+    <div
+      id={rowId(index)}
+      role="row"
+      aria-rowindex={index + 2}
+      aria-selected={selected}
+      className="files-row"
+      data-index={index}
+      {...dataAttrs({
+        'data-selected': selected,
+        'data-active': active,
+        'data-folder': row.kind === 'folder' ? row.path : undefined,
+        'data-drop': row.kind === 'folder' && dropFolder === row.path,
+      })}
+      style={{ translate: `0 ${top}px`, blockSize: height }}
+      onClick={(e) => {
+        if (!(e.target as HTMLElement).closest('[data-own-press]')) onClick(e, index)
+      }}
+      onDoubleClick={(e) => {
+        if (!(e.target as HTMLElement).closest('[data-own-press]')) onOpen(row)
+      }}
+    >
+      <span role="gridcell" className="files-cell-check" data-own-press="">
+        <Checkbox
+          className="files-check"
+          tabIndex={-1}
+          aria-label={text.files.select(row.name)}
+          checked={selected}
+          onCheckedChange={() => onToggle(index)}
+        >
+          <Mark />
+        </Checkbox>
+      </span>
+      <span role="gridcell" className="files-cell-name">
+        <FileIcon family={file ? file.family : 'folder'} />
+        <span className="files-name-lines">
+          {renaming === row.key ? (
+            <span data-own-press="" className="files-rename-box">
+              <InlineRename
+                className="files-rename"
+                initial={row.name}
+                keepExtension={file !== null}
+                onCommit={(name) => onRename(row, name)}
+                onCancel={() => onRename(row, null)}
+              />
+            </span>
+          ) : (
+            <span className="files-name-line">
+              <FileName name={row.name} />
+              {file?.tags.length ? (
+                <span className="files-tags">
+                  {file.tags.slice(0, 3).map((t) => (
+                    <span key={t} className="file-tag">
+                      {t}
+                    </span>
+                  ))}
+                  {file.tags.length > 3 ? <span className="file-tag">+{file.tags.length - 3}</span> : null}
+                </span>
+              ) : null}
+            </span>
+          )}
+          {file && flat ? <span className="files-where">{file.folder || text.files.top}</span> : null}
+          <span className="files-sub" aria-hidden="true">
+            {count ?? size}
+            {at ? ` · ${relativeTime(at)}` : ''}
+          </span>
+        </span>
+      </span>
+      <span role="gridcell" className="files-cell-size">
+        {count ?? size}
+      </span>
+      <span role="gridcell" className="files-cell-time">
+        {at ? (
+          <time dateTime={at} title={absoluteTime(at)}>
+            {relativeTime(at)}
+          </time>
+        ) : null}
+      </span>
+      <span role="gridcell" className="files-cell-more" data-own-press="">
+        <MenuTrigger
+          controller={fileMenu}
+          className="icon-button"
+          tabIndex={-1}
+          aria-label={text.files.actionsOf(row.name)}
+          onPointerDown={onPick}
+          onClick={onPick}
+        >
+          <MoreHorizontal size={16} strokeWidth={2} aria-hidden="true" />
+        </MenuTrigger>
+      </span>
+    </div>
+  )
+}
+
+/** A long name is cut in the middle: the extension says what the file is, so it always stays. */
+export function FileName({ name }: { name: string }) {
+  const dot = name.lastIndexOf('.')
+  const split = dot > 0 && name.length - dot <= 12
+  return (
+    <span className="file-name" title={name}>
+      <span>{split ? name.slice(0, dot) : name}</span>
+      {split ? name.slice(dot) : null}
+    </span>
+  )
+}

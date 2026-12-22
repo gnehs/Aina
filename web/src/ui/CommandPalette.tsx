@@ -4,11 +4,21 @@ import { FolderPlus, Plus, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import { isReadOnly, NODE_KINDS, type NodeId, type NodeKind, type ProjectId, type SearchHit } from '../domain'
-import { navigate, useRoute } from '../state/router'
+import { filesRoute, navigate, useRoute } from '../state/router'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
+import { FileIcon } from './files/fileIcon'
 import { iconOfKind, NodeIcon, ProjectIcon } from './icons'
 import { setPanel, usePanel } from './overlays'
+
+/** Opens a file in its own folder. When it is gone meanwhile, the library says so. */
+async function openFile(projectId: ProjectId, fileId: string) {
+  const folder = await api.call('files.get', { projectId, fileId }).then(
+    (r) => r.file.folder,
+    () => '',
+  )
+  navigate(filesRoute(projectId, folder, { fileId }))
+}
 
 type SearchState = { query: string; hits: SearchHit[] | null }
 
@@ -59,6 +69,7 @@ export default function CommandPalette() {
     const [kind = '', a = '', b = ''] = value.split('|')
     if (kind === 'node') navigate({ name: 'node', projectId: a as ProjectId, nodeId: b as NodeId })
     else if (kind === 'block') workspace.jumpTo(a as ProjectId, b as NodeId, value.split('|')[3] ?? '')
+    else if (kind === 'file') await openFile(a as ProjectId, b)
     else if (kind === 'project') navigate({ name: 'project', projectId: a as ProjectId })
     else if (kind === 'new-project') setPanel('newProject', true)
     else if (kind === 'new-node' && project) {
@@ -84,6 +95,10 @@ export default function CommandPalette() {
   ].filter((c) => matches(c.label))
   const all = search.hits ?? []
   const hits = all.filter((h) => !h.match)
+  const files = all.flatMap((h) => {
+    const fileId = h.match?.table === '_aina_files' ? h.match.key[0] : null
+    return typeof fileId === 'string' ? [{ ...h, fileId }] : []
+  })
   const passages = all.flatMap((h) => {
     const blockId = h.match?.key[1]
     return h.match && typeof blockId === 'string' ? [{ ...h, blockId, snippet: h.match.snippet }] : []
@@ -139,6 +154,25 @@ export default function CommandPalette() {
                     </CommandItem>
                   )
                 })}
+              </CommandGroup>
+            ) : null}
+            {files.length ? (
+              <CommandGroup className="command-group">
+                <CommandGroupLabel className="command-group-label">{text.palette.files}</CommandGroupLabel>
+                {files.map((h) => (
+                  <CommandItem
+                    key={h.fileId}
+                    value={`file|${h.projectId}|${h.fileId}`}
+                    label={h.title}
+                    className="command-item"
+                  >
+                    <span className="command-emoji">
+                      <FileIcon family="other" size={16} />
+                    </span>
+                    <span className="command-text">{h.title}</span>
+                    <span className="command-hint">{h.projectName}</span>
+                  </CommandItem>
+                ))}
               </CommandGroup>
             ) : null}
             {passages.length ? (

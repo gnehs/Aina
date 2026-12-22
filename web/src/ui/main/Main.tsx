@@ -1,8 +1,9 @@
 import { MenuTrigger } from '@ui-sdk/react/menu'
 import { Menu as MenuIcon, MoreHorizontal } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { ancestorsOf, isReadOnly, type NodeId, type Project, type TreeNode } from '../../domain'
-import { navigate, type Route } from '../../state/router'
+import { baseOf } from '../../state/files'
+import { type FilesRoute, filesRoute, hrefOf, navigate, type Route } from '../../state/router'
 import { type TreeState, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { InlineRename } from '../InlineRename'
@@ -11,9 +12,12 @@ import { fillsMain } from '../kinds/registry'
 import { iconPicker, rowMenu, setPanel } from '../overlays'
 import { projectKey } from '../sidebar/rows'
 import { Details, DetailsButton } from './Details'
+import { EmptyHero } from './EmptyHero'
 import { NodePage } from './NodePage'
 import { ProjectPage } from './ProjectPage'
 import { Stranded } from './Stranded'
+
+const FilesPage = lazy(() => import('../files/FilesPage'))
 
 /**
  * When the node being shown disappears (deleted here or by someone else, undone, rewound), go to the
@@ -52,6 +56,7 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
   const nodes = tree?.status === 'ready' ? tree.nodes : []
   const node = route.name === 'node' ? nodes.find((n) => n.id === route.nodeId) : undefined
   const crumbs = node ? ancestorsOf(nodes, node.id) : []
+  const onProject = project && !node && route.name !== 'files'
   useLeaveVanishedNode(route, nodes, tree?.status === 'ready')
 
   return (
@@ -68,9 +73,11 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
           </button>
         ) : null}
         <nav className="breadcrumb" aria-label={text.main.breadcrumb}>
-          {project ? <Crumbs project={project} crumbs={crumbs} node={node} /> : null}
+          {project ? (
+            <Crumbs project={project} crumbs={crumbs} node={node} files={route.name === 'files' ? route : null} />
+          ) : null}
         </nav>
-        {project && !node ? (
+        {onProject ? (
           <MenuTrigger
             controller={rowMenu}
             payload={{ key: projectKey(project.id), mode: 'all' }}
@@ -81,45 +88,70 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
           </MenuTrigger>
         ) : null}
         {project && node ? <DetailsButton /> : null}
+        {project && route.name === 'files' ? <DetailsButton hint={text.details.filesHint} /> : null}
       </header>
 
       <div className="main-body">
-        <div className="main-scroll">
-          <Stranded />
-          {route.name === 'home' ? (
-            <EmptyHero title={text.main.nothingSelected} body={text.main.nothingSelectedBody} />
-          ) : !project || tree?.status === 'missing' ? (
-            <EmptyHero title={text.main.notFound} body={text.main.notFoundBody} />
-          ) : tree?.status === 'failed' ? (
-            <div className="page">
-              <p className="muted">
-                {text.main.loadFailed}{' '}
-                <button type="button" className="link-button" onClick={() => void workspace.loadTree(project.id)}>
-                  {text.main.retry}
-                </button>
+        {project && route.name === 'files' ? (
+          <Suspense
+            fallback={
+              <p className="page muted" role="status">
+                {text.main.loading}
               </p>
+            }
+          >
+            <FilesPage key={project.id} project={project} route={route} />
+          </Suspense>
+        ) : (
+          <>
+            <div className="main-scroll">
+              <Stranded />
+              {route.name === 'home' ? (
+                <EmptyHero title={text.main.nothingSelected} body={text.main.nothingSelectedBody} />
+              ) : !project || tree?.status === 'missing' ? (
+                <EmptyHero title={text.main.notFound} body={text.main.notFoundBody} />
+              ) : tree?.status === 'failed' ? (
+                <div className="page">
+                  <p className="muted">
+                    {text.main.loadFailed}{' '}
+                    <button type="button" className="link-button" onClick={() => void workspace.loadTree(project.id)}>
+                      {text.main.retry}
+                    </button>
+                  </p>
+                </div>
+              ) : tree?.status !== 'ready' ? (
+                <div className="page" aria-busy="true">
+                  <p className="muted">{text.main.loading}</p>
+                </div>
+              ) : route.name === 'node' ? (
+                node ? (
+                  <NodePage key={node.id} node={node} project={project} />
+                ) : (
+                  <EmptyHero title={text.main.notFound} body={text.main.notFoundBody} />
+                )
+              ) : (
+                <ProjectPage project={project} nodes={nodes} />
+              )}
             </div>
-          ) : tree?.status !== 'ready' ? (
-            <div className="page" aria-busy="true">
-              <p className="muted">{text.main.loading}</p>
-            </div>
-          ) : route.name === 'node' ? (
-            node ? (
-              <NodePage key={node.id} node={node} project={project} />
-            ) : (
-              <EmptyHero title={text.main.notFound} body={text.main.notFoundBody} />
-            )
-          ) : (
-            <ProjectPage project={project} nodes={nodes} />
-          )}
-        </div>
-        {project && node ? <Details key={node.id} node={node} project={project} /> : null}
+            {project && node ? <Details key={node.id} node={node} project={project} /> : null}
+          </>
+        )}
       </div>
     </main>
   )
 }
 
-function Crumbs({ project, crumbs, node }: { project: Project; crumbs: TreeNode[]; node: TreeNode | undefined }) {
+function Crumbs({
+  project,
+  crumbs,
+  node,
+  files,
+}: {
+  project: Project
+  crumbs: TreeNode[]
+  node: TreeNode | undefined
+  files: FilesRoute | null
+}) {
   return (
     <ol>
       <li>
@@ -129,12 +161,13 @@ function Crumbs({ project, crumbs, node }: { project: Project; crumbs: TreeNode[
             e.preventDefault()
             navigate({ name: 'project', projectId: project.id })
           }}
-          aria-current={!node ? 'page' : undefined}
+          aria-current={!node && !files ? 'page' : undefined}
           aria-label={project.name}
         >
           <ProjectIcon project={project} size={14} /> <span className="crumb-name">{project.name}</span>
         </a>
       </li>
+      {files ? <FileCrumbs route={files} /> : null}
       {crumbs.map((c) => (
         <li key={c.id} className="crumb-mid">
           <a
@@ -161,6 +194,35 @@ function Crumbs({ project, crumbs, node }: { project: Project; crumbs: TreeNode[
       ) : null}
     </ol>
   )
+}
+
+function FileCrumbs({ route }: { route: FilesRoute }) {
+  const parts = route.folder.split('/').filter(Boolean)
+  const steps = ['', ...parts.map((_, i) => parts.slice(0, i + 1).join('/'))].map((folder) => ({
+    to: filesRoute(route.projectId, folder),
+    label: folder ? baseOf(folder) : text.files.title,
+  }))
+  if (route.trash) steps.push({ to: filesRoute(route.projectId, '', { trash: true }), label: text.files.trash })
+  return steps.map(({ to, label }, i) => {
+    const last = i === steps.length - 1
+    return (
+      <li key={hrefOf(to)} className={last ? undefined : i === steps.length - 2 ? 'crumb-up' : 'crumb-mid'}>
+        {last ? (
+          <span aria-current="page">{label}</span>
+        ) : (
+          <a
+            href={hrefOf(to)}
+            onClick={(e) => {
+              e.preventDefault()
+              navigate(to)
+            }}
+          >
+            {label}
+          </a>
+        )}
+      </li>
+    )
+  })
 }
 
 /** The name and icon of a node that fills the main area: with no large title below, they are edited here. */
@@ -199,16 +261,5 @@ function EditableCrumb({ node }: { node: TreeNode }) {
         </button>
       )}
     </>
-  )
-}
-
-export function EmptyHero({ title, body }: { title: string; body: string }) {
-  return (
-    <div className="page">
-      <div className="empty-hero">
-        <h1>{title}</h1>
-        <p>{body}</p>
-      </div>
-    </div>
   )
 }

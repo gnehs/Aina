@@ -16,7 +16,7 @@ const ID = 'node-details'
  * Everything about a node that is not its content: kind, icon, menu. With room it is
  * a column beside the content, and whether it is open is remembered; otherwise it is a drawer.
  */
-function useDetails() {
+export function useDetails() {
   const beside = useMediaQuery('(min-width: 1100px)')
   const pinned = usePinned()
   const drawer = usePanel('details')
@@ -25,7 +25,7 @@ function useDetails() {
     : { beside, open: drawer, setOpen: (o: boolean) => setPanel('details', o) }
 }
 
-export function DetailsButton() {
+export function DetailsButton({ hint = text.details.hint }: { hint?: string }) {
   const { open, setOpen } = useDetails()
   return (
     <Tooltip>
@@ -41,13 +41,14 @@ export function DetailsButton() {
         <span className="label-wide">{text.details.title}</span>
       </TooltipTrigger>
       <TooltipContent className="tooltip" side="bottom">
-        {text.details.hint}
+        {hint}
       </TooltipContent>
     </Tooltip>
   )
 }
 
-export function Details({ node, project }: { node: TreeNode; project: Project }) {
+/** The shell around details: a column or a drawer, with a title, what can be done, and a close button. */
+export function DetailsPanel({ actions, children }: { actions?: ReactNode; children: ReactNode }) {
   const { beside, open, setOpen } = useDetails()
   const wide = useIsWide()
 
@@ -55,16 +56,7 @@ export function Details({ node, project }: { node: TreeNode; project: Project })
 
   const buttons = (
     <div className="panel-buttons">
-      {canSeeHistory(project) ? (
-        <MenuTrigger
-          controller={rowMenu}
-          payload={{ key: nodeKey(node.id), mode: 'page' }}
-          className="icon-button"
-          aria-label={text.nodeMenu.actions(node.title)}
-        >
-          <MoreHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />
-        </MenuTrigger>
-      ) : null}
+      {actions}
       <button type="button" className="icon-button" aria-label={text.details.close} onClick={() => setOpen(false)}>
         <X size={18} strokeWidth={1.75} aria-hidden="true" />
       </button>
@@ -79,7 +71,7 @@ export function Details({ node, project }: { node: TreeNode; project: Project })
           </h2>
           {buttons}
         </div>
-        <DetailsBody node={node} project={project} />
+        <div className="panel-body details-body">{children}</div>
       </aside>
     ) : null
   }
@@ -92,13 +84,34 @@ export function Details({ node, project }: { node: TreeNode; project: Project })
           <DrawerTitle className="panel-title">{text.details.title}</DrawerTitle>
           {buttons}
         </div>
-        <DetailsBody node={node} project={project} />
+        <div className="panel-body details-body">{children}</div>
       </DrawerContent>
     </Drawer>
   )
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Details({ node, project }: { node: TreeNode; project: Project }) {
+  return (
+    <DetailsPanel
+      actions={
+        canSeeHistory(project) ? (
+          <MenuTrigger
+            controller={rowMenu}
+            payload={{ key: nodeKey(node.id), mode: 'page' }}
+            className="icon-button"
+            aria-label={text.nodeMenu.actions(node.title)}
+          >
+            <MoreHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />
+          </MenuTrigger>
+        ) : null
+      }
+    >
+      <DetailsBody node={node} project={project} />
+    </DetailsPanel>
+  )
+}
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="details-field">
       <dt>{label}</dt>
@@ -110,30 +123,28 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 function DetailsBody({ node, project }: { node: TreeNode; project: Project }) {
   const KindIcon = iconOfKind(node.kind)
   return (
-    <div className="panel-body details-body">
-      <dl className="details-fields">
-        <Field label={text.details.kind}>
-          <span className="kind-chip">
-            <KindIcon size={14} strokeWidth={1.75} aria-hidden="true" />
-            {isNodeKind(node.kind) ? text.kindName[node.kind] : text.unknownKind}
-          </span>
+    <dl className="details-fields">
+      <Field label={text.details.kind}>
+        <span className="kind-chip">
+          <KindIcon size={14} strokeWidth={1.75} aria-hidden="true" />
+          {isNodeKind(node.kind) ? text.kindName[node.kind] : text.unknownKind}
+        </span>
+      </Field>
+      {isReadOnly(project) ? null : (
+        <Field label={text.details.icon}>
+          <button
+            type="button"
+            className="button ghost small"
+            disabled={node.pending}
+            onClick={(e) =>
+              void iconPicker.open({ payload: { id: node.id, icon: node.icon }, anchor: e.currentTarget })
+            }
+          >
+            <NodeIcon kind={node.kind} icon={node.icon} size={16} />
+            {text.nodeMenu.changeIcon}
+          </button>
         </Field>
-        {isReadOnly(project) ? null : (
-          <Field label={text.details.icon}>
-            <button
-              type="button"
-              className="button ghost small"
-              disabled={node.pending}
-              onClick={(e) =>
-                void iconPicker.open({ payload: { id: node.id, icon: node.icon }, anchor: e.currentTarget })
-              }
-            >
-              <NodeIcon kind={node.kind} icon={node.icon} size={16} />
-              {text.nodeMenu.changeIcon}
-            </button>
-          </Field>
-        )}
-      </dl>
-    </div>
+      )}
+    </dl>
   )
 }

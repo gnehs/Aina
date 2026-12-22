@@ -14,7 +14,7 @@ import { SectionTree } from './SectionTree'
 const HELP_ID = 'tree-help'
 
 function currentKeyOf(route: Route): string | null {
-  if (route.name === 'project') return projectKey(route.projectId)
+  if (route.name === 'project' || route.name === 'files') return projectKey(route.projectId)
   if (route.name === 'node') return nodeKey(route.nodeId)
   return null
 }
