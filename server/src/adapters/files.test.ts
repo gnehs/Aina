@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { existsSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { configFromEnv } from '../app'
-import { bytesOf, filesClient } from '../testing/files'
+import { bytesOf, filesClient, hangingAfter } from '../testing/files'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import { createWorld, type TestUser, type World } from '../testing/world'
 import { contentDisposition, parseRange } from './files'
@@ -56,11 +56,12 @@ test('bytes that arrived before a connection broke are kept, and nothing is list
 test('a second connection takes an upload over from one that hangs', async () => {
   const { w, files } = await setup()
   const { uploadId } = await files.start('a.bin', 4)
-  const hanging = files.send(uploadId, 0, new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(bytesOf('ab')) }))
-  await Bun.sleep(30)
+  const hanging = hangingAfter('ab')
+  const first = files.send(uploadId, 0, hanging.body)
+  await hanging.taken
   const second = await files.send(uploadId, 2, 'cd')
   expect(second.body.value?.size).toBe(4)
-  await hanging
+  await first
   w.close()
 })
 

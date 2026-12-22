@@ -80,8 +80,11 @@ type Live = {
   tail: Promise<unknown>
   /** How many tasks are running or waiting. While there are any, nothing about the upload is idle. */
   turns: number
-  /** Ends the request now writing, when a newer one takes over. */
-  stop: (() => void) | null
+  /**
+   * Ends the newest request sending to it, whether that waits, opens the file or writes. Each newer
+   * request does this to the one before, so all older ones have been told already.
+   */
+  newest: AbortController | null
   received: number
   /** How much of `received` is certain to be on disk. */
   synced: number
@@ -152,7 +155,7 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
       } else {
         received = r.state.size
       }
-      l = { tail: Promise.resolve(), turns: 0, stop: null, received, synced: received }
+      l = { tail: Promise.resolve(), turns: 0, newest: null, received, synced: received }
       live.set(r.id, l)
     }
     return l
@@ -181,26 +184,25 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
     file: FileHandle,
     body: ReadableStream<Uint8Array>,
     limit: () => number,
+    ended: AbortSignal,
   ) {
     const reader = body.getReader()
-    let stopped = false
-    l.stop = () => {
-      stopped = true
-      reader.cancel().catch(() => undefined)
-    }
+    const cancel = () => void reader.cancel().catch(() => undefined)
+    ended.addEventListener('abort', cancel)
+    if (ended.aborted) cancel()
     let allowed = limit()
     let askedAt = l.received
     try {
       while (true) {
         const { value, done } = await reader.read()
-        if (stopped) return 'interrupted'
+        if (ended.aborted) return 'interrupted'
         if (done) return l.received > limit() ? 'too_large' : null
         if (l.received - askedAt > limitEvery) {
           allowed = limit()
           askedAt = l.received
         }
         if (l.received + value.length > allowed) {
-          reader.cancel().catch(() => undefined)
+          cancel()
           return 'too_large'
         }
         sinceCheck += value.length
@@ -216,7 +218,7 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
       if (isDiskFull(e)) return 'disk_full'
       return 'interrupted'
     } finally {
-      l.stop = null
+      ended.removeEventListener('abort', cancel)
     }
   }
 
@@ -241,10 +243,10 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
     active: (id: string): boolean => (live.get(id)?.turns ?? 0) > 0,
 
     /**
-     * Writes `body` at `offset`, which must be where the upload stands (null: start over). A request
-     * still holding the same upload is a connection the sender gave up on, so it is ended first. What
-     * arrived is synced and recorded even when the sender goes away half way, so the next request
-     * continues from there.
+     * Writes `body` at `offset`, which must be where the upload stands (null: start over). Every request
+     * still holding the same upload, or waiting for it, is a connection the sender gave up on, so it is
+     * ended first. What arrived is synced and recorded even when the sender goes away half way, so the
+     * next request continues from there.
      *
      * `limit` is the most the whole file may be. It is asked again on the way and at the end, because
      * other uploads take from the same room. `keepUntil` is asked when bytes start and again when they
@@ -261,10 +263,16 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
       const first = read(dir, id)
       if (!first) return { at: 'gone', received: 0, stop: null }
       const l = liveOf(dir, first)
-      l.stop?.()
+      l.newest?.abort()
+      l.newest = new AbortController()
+      const ended = l.newest.signal
       return inTurn(l, async () => {
         let r = read(dir, id)
         if (!r) return { at: 'gone', received: 0, stop: null }
+        if (ended.aborted) {
+          body?.cancel().catch(() => undefined)
+          return { at: 'written', received: l.received, stop: 'interrupted' }
+        }
         if (r.state.kind !== 'open') return { at: 'elsewhere', received: l.received, stop: null }
         if (offset === null && l.received > 0) {
           truncateSync(partPath(dir, id), 0)
@@ -276,7 +284,7 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
         const file = await open(partPath(dir, id), existsSync(partPath(dir, id)) ? 'r+' : 'w+')
         let stop: Stop
         try {
-          stop = body ? await receive(l, dir, file, body, limit) : null
+          stop = body ? await receive(l, dir, file, body, limit, ended) : null
           // The next request to a link starts over, so what this one brought would only take up space.
           if (r.link && stop !== null) l.received = l.synced = 0
           // A failed write can leave part of a piece past the last whole one.
@@ -317,7 +325,7 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
     /** Forgets an upload and its bytes. One already sealed leaves its blob. */
     async remove(dir: string, id: string): Promise<void> {
       const l = live.get(id)
-      l?.stop?.()
+      l?.newest?.abort()
       await l?.tail
       live.delete(id)
       recordsIn(dir).delete(id)
