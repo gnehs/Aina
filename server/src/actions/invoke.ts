@@ -140,6 +140,7 @@ export function createInvoke(deps: {
             }
             prepared = await def.prepare(view, args, {
               principal: principalOf(session.actor),
+              by: v.meta.actor,
               handle: early.value,
               services: deps.services.project,
             })

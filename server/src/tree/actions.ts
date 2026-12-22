@@ -9,7 +9,7 @@ import { defineAction, type WriteTx } from '../actions/define'
 import { initNode } from '../actions/kinds'
 import { fail } from '../core/errors'
 import { idPrefix, type NodeId, newId } from '../core/ids'
-import { NodeKindSchema } from '../core/kinds'
+import { type NodeKind, NodeKindSchema } from '../core/kinds'
 import { type NodeRow, nodeIdOf, nodesTable, parentOf } from '../core/nodes'
 import { between, spread } from '../core/positions'
 import { BasisSchema, IconSchema, NodeIdSchema, ProjectIdSchema, TitleSchema, z } from '../core/schema'
@@ -18,6 +18,32 @@ import { text } from '../core/text'
 const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
 const exampleNode = `${idPrefix.node}01JEXAMPLE0000000000000000`
 const target = { projectId: ProjectIdSchema, basis: BasisSchema }
+
+/** Puts a new node under `parentId`: after `afterId`, first with null, last without one. Its content is the caller's. */
+export function addNode(
+  tx: WriteTx,
+  n: {
+    readonly parentId: NodeId | null
+    readonly afterId?: NodeId | null | undefined
+    readonly kind: NodeKind
+    readonly title: string
+    readonly icon?: string | null | undefined
+  },
+): { id: NodeId; pos: string } {
+  const pos = n.afterId === undefined ? appendPosition(tx, n.parentId) : placeUnder(tx, n.parentId, n.afterId, null)
+  const id = newId.node()
+  tx.put(nodesTable, {
+    id,
+    parent_id: n.parentId,
+    kind: n.kind,
+    title: n.title,
+    icon: n.icon ?? null,
+    pos,
+    agent_hidden: 0,
+    deleted_at: null,
+  })
+  return { id, pos }
+}
 
 /**
  * A position under `parent` right after `afterId` (null: first). The parent chain is depended on.
@@ -69,23 +95,9 @@ export const createNode = defineAction({
   }),
   example: { projectId: exampleProject, basis: 0, parentId: null, kind: 'doc', title: '行程' },
   run(tx, input) {
-    const pos =
-      input.afterId === undefined
-        ? appendPosition(tx, input.parentId)
-        : placeUnder(tx, input.parentId, input.afterId, null)
-    const row = {
-      id: newId.node(),
-      parent_id: input.parentId,
-      kind: input.kind,
-      title: input.title,
-      icon: input.icon ?? null,
-      pos,
-      agent_hidden: 0 as const,
-      deleted_at: null,
-    }
-    tx.put(nodesTable, row)
-    initNode(tx, input.kind, row.id)
-    return { id: row.id, pos }
+    const node = addNode(tx, input)
+    initNode(tx, input.kind, node.id)
+    return node
   },
 })
 

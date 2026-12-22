@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { WriteMeta } from '../changes/committer'
 import {
   type Actor,
@@ -19,7 +20,7 @@ import { isPast } from '../core/time'
 import type { Gate, Handle, WriteHandle } from '../gate/gate'
 import type { ReadView } from '../gate/view'
 import type { AinaDb } from '../store/aina-db'
-import { createBlobs, inspectFile } from '../store/blobs'
+import { createBlobs, inspectBytes, inspectFile } from '../store/blobs'
 import type { DataPaths } from '../store/paths'
 import { createUploads, type UploadRecord } from '../store/uploads'
 
@@ -352,6 +353,22 @@ export function createFiles(deps: FileDeps) {
         by: r.by,
         ...(r.link ? { replaces: r.link.replaces } : {}),
       }
+    },
+
+    /**
+     * Bytes the server took out of another file (a picture in a document), in place as a blob. Only
+     * after this may a transaction list them; if none does, the blob is what a refused upload leaves.
+     */
+    keep(h: WriteHandle, bytes: Uint8Array): { readonly sha256: string; readonly size: number; readonly mime: string } {
+      const { sha256, size, mime } = inspectBytes(bytes)
+      const { uploads: dir, blobs: blobDir } = dirs(h.project.id)
+      if (blobs.find(blobDir, sha256, size)) return { sha256, size, mime }
+      refuseUnlessFits(h.project.id, size)
+      mkdirSync(dir, { recursive: true })
+      const part = join(dir, `${newId.upload()}.part`)
+      writeFileSync(part, bytes, { flush: true })
+      blobs.adopt(blobDir, part, sha256, size)
+      return { sha256, size, mime }
     },
 
     /**

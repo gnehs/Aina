@@ -227,3 +227,14 @@ export function parseMarkdown(markdown: string): Parsed {
   }
   return issues.length ? { ok: false, issues } : { ok: true, blocks }
 }
+
+/**
+ * A file's text as BlockNote reads it, in its own shape: colours, merged cells, unsafe links and all.
+ * fit.ts makes blocks of it that a doc can hold, and says what did not fit.
+ */
+export function readLoosely(body: string, format: 'markdown' | 'html'): unknown[] {
+  const parsed = withDom(() =>
+    format === 'html' ? editor.tryParseHTMLToBlocks(body) : editor.tryParseMarkdownToBlocks(body),
+  )
+  return JSON.parse(JSON.stringify(ainaShape(parsed)))
+}

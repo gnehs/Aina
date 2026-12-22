@@ -252,7 +252,7 @@ export const finishUpload = defineAction({
   },
 })
 
-function addVersion(
+export function addVersion(
   tx: WriteTx,
   file: FileRow,
   body: { sha256: string; size: number; mime: string; created_by: string },

@@ -68,6 +68,15 @@ export type ChangeDetail =
       readonly cells: readonly string[]
       readonly cellCount: number
     }
+  /** A node made from a file of the library. `amount` counts its cells, rows or blocks. */
+  | {
+      readonly change: 'imported'
+      readonly fileId: string
+      readonly version: number
+      readonly name: string
+      readonly kind: 'sheet' | 'database' | 'doc'
+      readonly amount: number
+    }
   /** A database write: what it did to the columns, and its first rows and cells in words. The counts are of all. */
   | {
       readonly change: 'database'
@@ -110,6 +119,7 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: 'everyone
   member_agents: 'people',
   hidden_along: 'people',
   sheet: 'everyone',
+  imported: 'everyone',
   database: 'everyone',
 }
 

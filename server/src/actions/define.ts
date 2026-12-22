@@ -1,6 +1,6 @@
 import type { WriteMeta, WriteTx } from '../changes/committer'
 import type { ProjectFacts, Role } from '../core/access'
-import type { Actor, Session } from '../core/actor'
+import type { Actor, ActorSnapshot, Session } from '../core/actor'
 import type { ProjectId, Rev, UserId } from '../core/ids'
 import type { BasisSchema, z } from '../core/schema'
 import type { Handle, Mode } from '../gate/gate'
@@ -54,6 +54,8 @@ export type ReadAction<S extends ObjectSchema = ObjectSchema, O = unknown> = Com
  */
 export type PrepareContext = {
   readonly principal: UserId
+  /** The caller by the name they have now, for what a file or a version says about who made it. */
+  readonly by: ActorSnapshot
   readonly handle: Handle<'write'>
   readonly services: Pick<ProjectServices, 'files'>
 }

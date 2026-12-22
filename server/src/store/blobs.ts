@@ -59,6 +59,13 @@ export function createBlobs() {
   return blobs
 }
 
+/** What bytes already in memory are, as `inspectFile` says of a file. */
+export const inspectBytes = (bytes: Uint8Array): Inspected => ({
+  ...detectFileType(bytes.subarray(0, SNIFF_BYTES), bytes.subarray(-SNIFF_BYTES)),
+  sha256: createHash('sha256').update(bytes).digest('hex'),
+  size: bytes.length,
+})
+
 export type Blobs = ReturnType<typeof createBlobs>
 
 export type Inspected = FileType & { readonly sha256: string; readonly size: number }
