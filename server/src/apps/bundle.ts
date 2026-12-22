@@ -30,6 +30,7 @@ const packages = join(src, '..', '..', 'node_modules')
 const sdkRoot = join(src, '..', '..', '..', 'sdk')
 const sdk = join(sdkRoot, 'src')
 const brought = join(sdkRoot, 'node_modules')
+const uiRoot = join(src, '..', '..', '..', 'ui')
 
 /** What the browser loads first: error reports, so an app that fails on its first line is still heard of. */
 const first = { path: 'start', namespace: 'aina' }
@@ -43,7 +44,53 @@ const approved: Readonly<Record<string, string>> = {
   'react-dom/client': join(brought, 'react-dom/client.js'),
   '@aina/sdk': join(sdk, 'index.ts'),
   '@aina/sdk/style.css': join(sdk, 'style.css'),
+  '@aina/ui': join(uiRoot, 'src/index.ts'),
+  'lucide-react': join(uiRoot, 'node_modules/lucide-react/dist/esm/lucide-react.mjs'),
 }
+/** Files that do something by being loaded. The rest of these packages leaves the bundle when nothing uses it. */
+const keepsUnused = (path: string) =>
+  path.endsWith('.css') || !/\/(ui\/src|@ui-sdk\/(core|react)|lucide-react)\//.test(path)
+
+/** Packages whose entry is only a list of what each of their files has. */
+const listed: ReadonlyMap<string, string> = new Map(
+  ['@aina/ui', 'lucide-react'].map((name) => [realpathSync(approved[name] ?? name), name]),
+)
+const nameOf = (exported: string) => exported.trim().split(/\s+/).at(-1) ?? ''
+const exportsOf = (entry: string) =>
+  [...entry.matchAll(/export \{([^}]*)\} from ('[^']*')/g)].map(([, names = '', from = '']) => ({
+    names: names.split(',').filter((n) => n.trim()),
+    from,
+  }))
+
+/**
+ * That entry with only the names that appear in the app, so only their files are read: lucide has some
+ * two thousand icons, and esbuild keeps the CSS of a component it drops. A name too many costs nothing.
+ */
+function trimmed(entry: string, files: readonly SourceFile[]): string {
+  const said = new Set(files.flatMap((f) => (f.encoding === 'utf8' ? (f.content.match(/\w+/g) ?? []) : [])))
+  const kept = exportsOf(entry)
+    .map(({ names, from }) => ({ names: names.filter((n) => said.has(nameOf(n))), from }))
+    .filter(({ names }) => names.length)
+    .map(({ names, from }) => `export {${names.join(',')}} from ${from}`)
+  // With no exports at all, esbuild would take it for a file where any name may exist.
+  return [...kept, 'export {}'].join('\n')
+}
+
+/** What to say when a listed package has no such name: the names it has, or of very many the ones like it. */
+function noExport(message: string): string | null {
+  const [, path = '', wanted = ''] = message.match(/^No matching export in "platform:(.+)" for import "(.+)"$/) ?? []
+  const name = listed.get(path)
+  if (!name) return null
+  const names = exportsOf(readFileSync(path, 'utf8')).flatMap((one) => one.names.map(nameOf))
+  if (names.length < 100) return t.noExport(name, wanted, names)
+  const words = wanted.match(/[A-Z][a-z]+|\d+/g) ?? [wanted]
+  const alike = (n: string) => words.reduce((sum, w) => sum + (n.includes(w) ? w.length : 0), 0)
+  const near = names
+    .filter((n) => alike(n) && !/^Lucide|Icon$/.test(n))
+    .sort((a, b) => alike(b) - alike(a) || a.length - b.length)
+  return t.noExport(name, wanted, near.slice(0, 5))
+}
+
 /** What the approved packages import themselves. By real path, so there is one copy of React whoever asks for it. */
 const inner = (path: string, importer: string) =>
   realpathSync(approved[path] ?? Bun.resolveSync(path, dirname(realpathSync(importer))))
@@ -132,7 +179,10 @@ function sources(input: BundleInput): esbuild.Plugin {
 
   const bare = (path: string): esbuild.OnResolveResult => {
     const platform = approved[path]
-    if (platform) return { path: realpathSync(platform), namespace: 'platform' }
+    if (platform) {
+      const real = realpathSync(platform)
+      return { path: real, namespace: 'platform', sideEffects: keepsUnused(real) }
+    }
     const name = path.startsWith('@') ? path.split('/').slice(0, 2).join('/') : (path.split('/')[0] ?? path)
     const mine = own.get(name)
     if (!mine)
@@ -161,7 +211,10 @@ function sources(input: BundleInput): esbuild.Plugin {
           if (a.path === 'errors') return { path: join(sdk, 'errors.ts'), namespace: 'platform' }
           return { path: `${input.root}/src/main.tsx`, namespace: 'repo' }
         }
-        if (a.namespace === 'platform') return { path: inner(a.path, a.importer), namespace: 'platform' }
+        if (a.namespace === 'platform') {
+          const path = inner(a.path, a.importer)
+          return { path, namespace: 'platform', sideEffects: keepsUnused(path) }
+        }
         if (a.path.startsWith('data:') && a.kind === 'url-token') return { path: a.path, external: true }
         if (a.path.startsWith('#') && a.kind === 'url-token') return { path: a.path, external: true }
         if (/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(a.path)) return refuse(t.remote(a.path))
@@ -183,10 +236,11 @@ function sources(input: BundleInput): esbuild.Plugin {
         return { contents, loader }
       })
       b.onLoad({ filter: /.*/, namespace: first.namespace }, () => ({ contents: "import 'errors'\nimport 'main'" }))
-      b.onLoad({ filter: /.*/, namespace: 'platform' }, (a) => ({
-        contents: readFileSync(a.path, 'utf8'),
-        loader: loaders[posix.extname(a.path)] ?? 'js',
-      }))
+      b.onLoad({ filter: /.*/, namespace: 'platform' }, (a) => {
+        const contents = readFileSync(a.path, 'utf8')
+        if (listed.has(a.path)) return { contents: trimmed(contents, input.files), loader: 'js' }
+        return { contents, loader: loaders[posix.extname(a.path)] ?? 'js' }
+      })
     },
   }
 }
@@ -195,7 +249,7 @@ const issueOf = (m: esbuild.Message): BuildIssue => ({
   file: m.location?.file.replace(/^repo:/, '') ?? null,
   line: m.location?.line ?? null,
   column: m.location ? m.location.column + 1 : null,
-  message: m.text,
+  message: noExport(m.text) ?? m.text,
   source: m.location?.lineText.trim().slice(0, 200) ?? null,
 })
 

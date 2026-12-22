@@ -35,6 +35,7 @@ import { pkt } from './pktline'
 import { inspect } from './receive'
 import type { AppSites } from './sites'
 import { templateFor } from './template'
+import { uiCatalog } from './ui-guide'
 
 const t = text.apps
 type AppRow = { readonly node_id: string; readonly dir: string; readonly live: string | null }
@@ -294,6 +295,7 @@ export function createApps(deps: AppDeps) {
         branch: mainBranch,
         folder: folderOf(app),
         howTo: t.howTo(folderOf(app)),
+        components: uiCatalog,
         head: headOf(view),
         building: running.has(nodeId),
         latest: latest && {

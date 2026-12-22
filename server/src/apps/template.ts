@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { buildLimits, pushLimits } from './limits'
+import { lucideVersion, uiDeclaration } from './ui-guide'
 
 /**
  * What a repo starts with. The root files are written once, into an empty repo; each new page gets its
@@ -42,6 +43,7 @@ Aina 專案裡的 APP。每個 \`apps/<名稱>/\` 是一個 APP，對應樹上�
 | \`apps/<名稱>/aina.json\` | 這個 APP 要用哪些節點 |
 | \`packages/<名稱>/\` | 幾個 APP 共用的程式。用它 package.json 的 name 引用，進入點是 \`src/index.ts\` |
 | \`types/aina-sdk.d.ts\` | SDK 的型別和說明，寫之前先看 |
+| \`types/aina-ui.d.ts\` | 介面元件的型別、用途和範例，寫之前先看 |
 
 不要改 \`apps/<名稱>/\` 的資料夾名稱，平台靠它找到 APP。
 
@@ -63,15 +65,19 @@ Aina 專案裡的 APP。每個 \`apps/<名稱>/\` 是一個 APP，對應樹上�
 
 \`\`\`tsx
 import { database, useRows } from '@aina/sdk'
-import '@aina/sdk/style.css'
+import { List, ListItem, Loading, Notice } from '@aina/ui'
 
 const expenses = 'nd_…'
 
 function Expenses() {
   const { data, error } = useRows(expenses, { sort: [{ column: '日期', direction: 'desc' }] })
-  if (error) return <p className="error">{error.message}</p>
-  if (!data) return <p>讀取中…</p>
-  return <ul>{data.rows.map((r) => <li key={r.rowId}>{r.cells['名稱']}</li>)}</ul>
+  if (error) return <Notice tone="danger">{error.message}</Notice>
+  if (!data) return <Loading />
+  return (
+    <List label="花費">
+      {data.rows.map((r) => <ListItem key={r.rowId} title={r.cells['名稱']} meta={r.cells['日期']} />)}
+    </List>
+  )
 }
 
 await database(expenses).insert({ 名稱: '午餐', 金額: 320 })
@@ -84,9 +90,19 @@ await database(expenses).insert({ 名稱: '午餐', 金額: 320 })
 - 讀寫都用打開 APP 的那個人的權限，修改紀錄寫「誰，透過這個 APP」。所以寫入可能被拒絕，錯誤的 \`message\` 可以直接顯示。
 - 預覽還沒上線的版本時只能讀。用 \`me()\` 的 \`canWrite\` 決定要不要顯示寫入的按鈕。
 
+## 畫面
+
+用 \`@aina/ui\` 的元件，不要自己寫按鈕、表單、對話框、表格和圖表。它和 Aina 的介面是同一套，深色、手機、鍵盤和讀屏都處理好了。元件目錄和一個儀表板的完整範例在 MCP 的 \`get_app\`（\`components\`），每個 props 的說明在 \`types/aina-ui.d.ts\`。
+
+- 最外層用 \`Page\`。樣式會自己載入，不用引用 CSS，也不用再引用 \`@aina/sdk/style.css\`（舊的 APP 照常能用）。
+- 圖示：\`import { Plus } from 'lucide-react'\`，直接放進元件，不用給大小。圖示和裡面的線不要用 \`opacity\` 變淡，改用 \`var(--aina-icon)\`。
+- 自己的 CSS 用 \`--aina-\` 變數：\`--aina-ink\`、\`--aina-ink-muted\`、\`--aina-paper\`、\`--aina-line\`、\`--aina-accent\`、\`--aina-danger\`、\`--aina-space-1\` 到 \`5\`、\`--aina-radius-s\`、\`m\`、\`l\`。深色會自己換。class 不要用 \`aina-\` 開頭。
+- 深淺色跟著 Aina，不要自己做切換。
+- \`alert()\`、\`confirm()\` 和 \`localStorage\` 不能用。用 \`toast()\`、\`ConfirmDialog\`，要記住的東西存進資料庫。
+
 ## 可以用什麼
 
-- 套件：\`react\`、\`react-dom\`、\`@aina/sdk\`，和 \`packages/\` 裡自己的。版本由平台決定（React ${reactVersion}），不看 package.json，也不執行任何 script。
+- 套件：\`react\`、\`react-dom\`、\`@aina/sdk\`、\`@aina/ui\`、\`lucide-react\`，和 \`packages/\` 裡自己的。版本由平台決定（React ${reactVersion}），不看 package.json，也不執行任何 script。
 - TypeScript、JSX、CSS（含 \`*.module.css\`）、JSON、圖片、字型、音訊、影片。用相對路徑引用，不支援 tsconfig 的 paths。
 - 不能連外：APP 只連得到 Aina。外部的圖片、字型和程式要放進 repo。外部連結也打不開。
 - 不能用 worker、service worker、iframe、\`eval\` 和 HTML 裡的行內 script。
@@ -117,6 +133,7 @@ const rootFiles = (): RepoFile[] => [
       devDependencies: {
         '@types/react': '19',
         '@types/react-dom': '19',
+        'lucide-react': lucideVersion,
         react: reactVersion,
         'react-dom': reactVersion,
         typescript: '6 || 7',
@@ -140,6 +157,7 @@ const rootFiles = (): RepoFile[] => [
     }),
   },
   { path: 'types/aina-sdk.d.ts', content: sdkDeclaration() },
+  { path: 'types/aina-ui.d.ts', content: uiDeclaration() },
   { path: '.gitignore', content: 'node_modules/\ndist/\n' },
 ]
 
@@ -149,7 +167,8 @@ const appFiles = (dir: string): RepoFile[] => [
   {
     path: `apps/${dir}/src/main.tsx`,
     content: `import { type Me, me } from '@aina/sdk'
-import '@aina/sdk/style.css'
+import { EmptyState, Page } from '@aina/ui'
+import { Sprout } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
@@ -159,10 +178,11 @@ function App() {
     void me().then(setPerson)
   }, [])
   return (
-    <main>
-      <h1>{person ? \`\${person.name}，這個 APP 還沒寫好\` : '讀取中…'}</h1>
-      <p className="muted">程式在 apps/${dir}/，說明在 AGENTS.md。</p>
-    </main>
+    <Page title="新的 APP" description={person ? \`\${person.name}，你好\` : undefined}>
+      <EmptyState icon={<Sprout />} title="這個 APP 還沒寫好">
+        告訴你的 AI 夥伴你想要什麼，寫好後會出現在這裡。
+      </EmptyState>
+    </Page>
   )
 }
 

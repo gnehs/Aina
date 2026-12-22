@@ -767,7 +767,18 @@ export const text = {
     },
     /** Shown to agents with every get_app: how to write an app here. */
     howTo: (dir: string) =>
-      `先 git clone（帳號隨意填，密碼是你的 Aina token），再改 ${dir}/。完整說明在 repo 根目錄的 AGENTS.md。git push 之後平台會自動建置，push 的輸出和 get_app 都看得到結果。讀寫資料用 @aina/sdk，要用到的節點編號先寫進 ${dir}/aina.json。上線要由人按，做好後用 request_app_publish 說明改了什麼`,
+      `先 git clone（帳號隨意填，密碼是你的 Aina token），再改 ${dir}/。完整說明在 repo 根目錄的 AGENTS.md。git push 之後平台會自動建置，push 的輸出和 get_app 都看得到結果。讀寫資料用 @aina/sdk，畫面用 components 列的 @aina/ui 元件，要用到的節點編號先寫進 ${dir}/aina.json。上線要由人按，做好後用 request_app_publish 說明改了什麼`,
+    /** Also with every get_app: the components an app's screen is made of. */
+    uiCatalog: (lines: string, example: string) =>
+      `import { … } from '@aina/ui'。樣式會自己載入，深色、手機和鍵盤都處理好了，不用另外寫 CSS。
+圖示從 lucide-react 引用，直接放進元件，大小不用給：import { Plus } from 'lucide-react'。名稱和元件相同時（List、Table、Menu）用 ListIcon 這種寫法。
+要換主色，在自己的 CSS 寫 :root { --aina-accent: light-dark(#0f766e, #5eead4); --aina-accent-ink: light-dark(#ffffff, #042f2e) }。自己的樣式永遠蓋得過元件的。
+每個 props 的說明在 types/aina-ui.d.ts。
+
+${lines}
+
+儀表板的完整範例：
+${example}`,
     issues: {
       notAnApp: '這個節點不是 APP',
       noBuild: '找不到這個版本，或它沒有建置成功',
@@ -816,6 +827,8 @@ export const text = {
       otherApp: (path: string) => `「${path}」不在這個 APP 的資料夾裡。共用的程式放在 packages/`,
       absolute: (path: string) => `不能用絕對路徑「${path}」。請用相對路徑`,
       remote: (path: string) => `不能載入外部的「${path}」。把檔案放進 repo 再引用`,
+      noExport: (from: string, name: string, near: readonly string[]) =>
+        `${from} 沒有 ${name}。${near.length ? `可以用：${near.join('、')}。` : ''}`,
       notApproved: (name: string, approved: readonly string[]) =>
         `「${name}」不在核准的套件裡。可以用：${approved.join('、')}，和 packages/ 裡自己的套件`,
       fileType: (ext: string) => `不能引用 ${ext} 檔`,
