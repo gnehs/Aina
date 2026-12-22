@@ -77,7 +77,8 @@ export type WriteAction<S extends WriteSchema = WriteSchema, O = unknown, P = un
   /**
    * Optional asynchronous work before the transaction, on a read view of the current state (a sheet
    * runs its formula engine here, in an isolate). Other writes may land while it runs; whatever `run` then writes or
-   * depends on is still checked against `basis`, so a stale preparation ends in a conflict.
+   * depends on, and what the view here was told it depends on, is still checked against `basis`, so a stale
+   * preparation ends in a conflict.
    */
   prepare?(view: ReadView, input: z.output<S> & WriteInput, ctx: PrepareContext): Promise<P>
   /**

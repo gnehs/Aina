@@ -4,6 +4,7 @@
  * per block (decision 03): two people editing different paragraphs never reject each other.
  */
 import { defineAction, type ReadView, type WriteTx } from '../../actions/define'
+import { titleWithPart } from '../../actions/kinds'
 import { fail } from '../../core/errors'
 import { idPrefix, type NodeId } from '../../core/ids'
 import { BasisSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
@@ -35,8 +36,8 @@ function indexOfBlock(doc: readonly Stored[], blockId: string, path: string): nu
 /** The title of the node an embed points at, for this reader; null for one it cannot see and one that is not there. */
 const titlesIn =
   (view: ReadView): TitleOf =>
-  (nodeId) =>
-    view.findNode(nodeId as NodeId)?.title ?? null
+  (nodeId, part) =>
+    titleWithPart(view, nodeId as NodeId, part)
 
 /** The doc as this reader sees it. */
 const markdownOf = (view: ReadView, doc: readonly Stored[]) =>

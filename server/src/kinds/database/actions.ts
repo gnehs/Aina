@@ -1,18 +1,18 @@
 /**
- * Databases: a typed table people edit cell by cell and agents query and write through MCP. Agents
- * name columns and options by what people see; ids work everywhere a name does. The version check is
+ * Databases: typed tables people edit cell by cell and agents query and write through MCP. Agents name
+ * tables, columns and options by what people see; ids work everywhere a name does. The version check is
  * per row (decision 03), and every column a write goes through is depended on, so a value never lands
  * in a column that was renamed or retyped since the caller read it.
  */
-import { defineAction } from '../../actions/define'
+import { defineAction, type ReadView } from '../../actions/define'
 import { fail } from '../../core/errors'
-import { idPrefix } from '../../core/ids'
+import { idPrefix, type NodeId } from '../../core/ids'
 import { BasisSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
 import { text } from '../../core/text'
-import { changeLog } from './describe'
+import { changeLog, writeAll } from './describe'
 import { newViewId } from './ids'
 import { linksOf, linksState, loadTable, rowRefs } from './links'
-import { databaseNode, loadColumns, loadRows, loadView, loadViews } from './load'
+import { databaseNode, loadColumns, loadRows, loadTables, loadView, loadViews, tableIn } from './load'
 import {
   type Cells,
   type Column,
@@ -44,11 +44,14 @@ import {
 import { keysBetween } from './positions'
 import { columnOrFail, readOrFail, writeRows } from './rows'
 import { ColumnOpSchema, changeSchema, columnFacts, losesSomething } from './structure'
+import { changeTables, TableOpSchema } from './table-ops'
 import { dbViewsTable, ViewConfigSchema, viewConfigOf } from './tables'
 
 const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
 const exampleNode = `${idPrefix.node}01JEXAMPLE0000000000000000`
-const target = { projectId: ProjectIdSchema, nodeId: NodeIdSchema }
+const inDatabase = { projectId: ProjectIdSchema, nodeId: NodeIdSchema }
+/** One table of it, by name or id. May be left out where there is only one (`tableIn` in load.ts). */
+const target = { ...inDatabase, table: z.string().trim().min(1).max(limits.name).optional() }
 
 const ColumnRef = z.string().min(1).max(100)
 const ViewIdSchema = z.string().regex(/^view_[0-9A-Za-z]{1,40}$/)
@@ -67,9 +70,15 @@ const FilterSchema = z.strictObject({
 const NAMED = 20
 
 /** A filter as an agent wrote it, against the column it names. */
-function readFilter(f: z.infer<typeof FilterSchema>, columns: readonly Column[], path: string): Filter {
+function readFilter(
+  view: ReadView,
+  nodeId: NodeId,
+  f: z.infer<typeof FilterSchema>,
+  columns: readonly Column[],
+  path: string,
+): Filter {
   const t = text.database.issues
-  const column = columnOrFail(columns, f.column, `${path}.column`)
+  const column = columnOrFail(view, nodeId, columns, f.column, `${path}.column`)
   const at = { column: column.id }
   if (column.type === 'bool' && (f.op === 'eq' || f.op === 'neq')) {
     const wanted = readOrFail(f.value, column, `${path}.value`) === true
@@ -136,18 +145,20 @@ export const queryTable = defineAction({
   },
   run(view, input) {
     const node = databaseNode(view, input.nodeId)
-    const { columns, rows } = loadTable(view, input.nodeId)
-    const filters = (input.filter ?? []).map((f, i) => readFilter(f, columns, `filter.${i}`))
+    const table = tableIn(view, input.nodeId, input.table)
+    const { columns, rows } = loadTable(view, table)
+    const filters = (input.filter ?? []).map((f, i) => readFilter(view, input.nodeId, f, columns, `filter.${i}`))
     const sorts = (input.sort ?? []).map((s, i) => ({
-      column: columnOrFail(columns, s.column, `sort.${i}.column`).id,
+      column: columnOrFail(view, input.nodeId, columns, s.column, `sort.${i}.column`).id,
       desc: s.direction === 'desc',
     }))
-    const shown = input.columns?.map((ref, i) => columnOrFail(columns, ref, `columns.${i}`)) ?? columns
+    const shown =
+      input.columns?.map((ref, i) => columnOrFail(view, input.nodeId, columns, ref, `columns.${i}`)) ?? columns
     const wanted = input.rowIds && new Set(input.rowIds)
     const all = rows.filter((r) => !wanted || wanted.has(r.id))
     const found = sortRows(filterRows(all, columns, filters, input.match), columns, sorts)
     const summaries = (input.summaries ?? []).map((s, i) => {
-      const column = columnOrFail(columns, s.column, `summaries.${i}.column`)
+      const column = columnOrFail(view, input.nodeId, columns, s.column, `summaries.${i}.column`)
       const kinds = summariesOf(column.type)
       if (!kinds.includes(s.kind)) {
         fail.invalid([
@@ -161,6 +172,8 @@ export const queryTable = defineAction({
     return {
       nodeId: node.id,
       title: node.title,
+      table: table.name,
+      tableId: table.id,
       basis: view.basis(),
       columns: columns.map(columnFacts),
       total: found.length,
@@ -207,8 +220,54 @@ export const writeRowsAction = defineAction({
     rows: [{ cells: { 名稱: '伏見稻荷大社', 日期: '2026-04-01' } }],
   },
   run(tx, input) {
-    databaseNode(tx, input.nodeId)
-    return writeRows(tx, input.nodeId, input)
+    const { log, ...written } = writeRows(tx, tableIn(tx, input.nodeId, input.table), input)
+    log.write(tx)
+    return written
+  },
+})
+
+/**
+ * Rows of several tables of one database in one write, all of them or none: an order and its lines. Only
+ * of one database, because the history says what was written to whoever can see any of it.
+ */
+export const writeTablesAction = defineAction({
+  name: 'database.write_tables',
+  summary: text.database.actions.writeTables,
+  mcp: { tool: 'write_tables' },
+  app: true,
+  scope: 'project',
+  effect: 'write',
+  role: 'use',
+  input: z.object({
+    ...inDatabase,
+    basis: BasisSchema,
+    writes: z
+      .array(z.strictObject({ table: target.table, rows: RowWrites, deletes: RowDeletes }))
+      .min(1)
+      .max(limits.tables),
+    addOptions: z.boolean().default(false),
+  }),
+  example: {
+    projectId: exampleProject,
+    basis: 0,
+    nodeId: exampleNode,
+    writes: [
+      { table: '訂單', rows: [{ rowId: 'row_01JEXAMPLE0000000000000000', create: true, cells: { 名稱: 'A001' } }] },
+      { table: '明細', rows: [{ cells: { 名稱: '抹茶', 訂單: ['row_01JEXAMPLE0000000000000000'] } }] },
+    ],
+  },
+  run(tx, { nodeId, writes, addOptions }) {
+    // In the order given, so a later table can link to rows an earlier one adds.
+    const done = writes.map((w, i) => {
+      const at = `writes.${i}`
+      return writeRows(tx, tableIn(tx, nodeId, w.table, `${at}.table`), { ...w, addOptions, path: `${at}.` })
+    })
+    writeAll(
+      tx,
+      [],
+      done.map((d) => d.log),
+    )
+    return { nodeId, tables: done.map(({ log: _, nodeId: __, ...d }) => d) }
   },
 })
 
@@ -233,8 +292,10 @@ export const saveRows = defineAction({
     rows: [{ rowId: 'row_01JEXAMPLE0000000000000000', create: true, cells: { 名稱: '伏見稻荷大社' } }],
   },
   run(tx, input) {
-    databaseNode(tx, input.nodeId)
-    return writeRows(tx, input.nodeId, { ...input, addOptions: false, exactLinks: true })
+    const table = tableIn(tx, input.nodeId, input.table)
+    const { log, ...written } = writeRows(tx, table, { ...input, addOptions: false, exactLinks: true })
+    log.write(tx)
+    return written
   },
 })
 
@@ -260,8 +321,44 @@ export const changeSchemaAction = defineAction({
   // Without discard, a change that would lose anything is refused, so there is nothing to keep a point for.
   restorePointBefore: (view, input) => input.discard && losesSomething(view, input.nodeId, input.ops),
   run(tx, input) {
+    return changeSchema(tx, tableIn(tx, input.nodeId, input.table), input)
+  },
+})
+
+export const changeTablesAction = defineAction({
+  name: 'database.change_tables',
+  summary: text.database.actions.changeTables,
+  mcp: { tool: 'change_tables' },
+  scope: 'project',
+  effect: 'write',
+  role: 'use',
+  input: z.object({ ...inDatabase, basis: BasisSchema, ops: z.array(TableOpSchema).min(1).max(100) }),
+  example: {
+    projectId: exampleProject,
+    basis: 0,
+    nodeId: exampleNode,
+    ops: [
+      {
+        op: 'add',
+        name: '訂單',
+        columns: [
+          { name: '編號', type: 'text' },
+          { name: '日期', type: 'date' },
+        ],
+      },
+      {
+        op: 'add',
+        name: '明細',
+        columns: [
+          { name: '品項', type: 'text' },
+          { name: '訂單', type: 'relation', table: '訂單' },
+        ],
+      },
+    ],
+  },
+  run(tx, input) {
     databaseNode(tx, input.nodeId)
-    return changeSchema(tx, input.nodeId, input)
+    return changeTables(tx, input.nodeId, input.ops)
   },
 })
 
@@ -304,11 +401,11 @@ export const setView = defineAction({
   }),
   example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, config: { hidden: [] } },
   run(tx, input) {
-    databaseNode(tx, input.nodeId)
-    const stored = loadView(tx, input.nodeId, input.viewId)
+    const table = tableIn(tx, input.nodeId, input.table)
+    const stored = loadView(tx, table, input.viewId)
     const now = viewConfigOf(stored)
-    const own = loadColumns(tx, input.nodeId)
-    const columns = linkColumns(own, linksOf(tx, input.nodeId, own, []))
+    const own = loadColumns(tx, table)
+    const columns = linkColumns(own, linksOf(tx, table, own, []))
     const { widths, summaries, date = now.date, end = now.end, cover = now.cover, ...rest } = input.config
     // What a deleted column left in the view may be sent again: it is there for when an undo brings it back.
     const known = new Set([...columns.map((c) => c.id), ...Object.values(columnsNamed(now)).flat()])
@@ -335,7 +432,7 @@ export const setView = defineAction({
         : whole
     if (config.length > limits.view) fail.invalid([{ path: 'config', message: text.database.issues.viewTooBig }])
     tx.put(dbViewsTable, { ...stored, config })
-    const log = changeLog()
+    const log = changeLog(table.name)
     log.structure(text.database.describe.view(stored.name))
     log.write(tx)
     return { saved: true as const }
@@ -368,11 +465,11 @@ export const changeView = defineAction({
     nodeId: exampleNode,
     change: { op: 'add', name: '行程月曆', type: 'calendar' },
   },
-  run(tx, { nodeId, change }) {
-    databaseNode(tx, nodeId)
+  run(tx, { nodeId, table: ref, change }) {
+    const table = tableIn(tx, nodeId, ref)
     const t = text.database
-    const log = changeLog()
-    const views = loadViews(tx, nodeId)
+    const log = changeLog(table.name)
+    const views = loadViews(tx, table)
     const done = (viewId: string) => {
       log.write(tx)
       return { viewId }
@@ -381,12 +478,13 @@ export const changeView = defineAction({
       if (views.length >= limits.views) fail.invalid([{ path: 'change', message: t.issues.tooManyViews(limits.views) }])
       const viewId = newViewId()
       const [pos = ''] = keysBetween(views.at(-1)?.pos ?? null, null, 1)
-      const config = JSON.stringify(newConfig(change.type, loadColumns(tx, nodeId)))
-      tx.put(dbViewsTable, { node_id: nodeId, view_id: viewId, name: change.name, type: change.type, config, pos })
+      const config = JSON.stringify(newConfig(change.type, loadColumns(tx, table)))
+      const { name, type } = change
+      tx.put(dbViewsTable, { node_id: nodeId, table_id: table.id, view_id: viewId, name, type, config, pos })
       log.structure(t.describe.addView(change.name))
       return done(viewId)
     }
-    const stored = loadView(tx, nodeId, change.viewId)
+    const stored = loadView(tx, table, change.viewId)
     if (change.op === 'rename') {
       tx.put(dbViewsTable, { ...stored, name: change.name })
       log.structure(t.describe.renameView(stored.name, change.name))
@@ -428,9 +526,9 @@ const withoutNulls = <V>(record: { readonly [k: string]: V | null }) =>
   Object.fromEntries(Object.entries(record).filter((e): e is [string, V] => e[1] !== null))
 
 /**
- * What the web keeps on screen: the columns, the view and the rows changed after `since`. `total` and
- * `digest` describe all rows; a reader whose own rows do not add up to them (some were deleted, or a
- * rewind brought back old versions) asks again without `since`.
+ * What the web keeps on screen: the tables there are, and of one of them the columns, the views and the
+ * rows changed after `since`. `total` and `digest` describe all its rows; a reader whose own rows do not
+ * add up to them (some were deleted, or a rewind brought back old versions) asks again without `since`.
  */
 export const tableRows = defineAction({
   name: 'database.rows',
@@ -440,7 +538,9 @@ export const tableRows = defineAction({
   effect: 'read',
   role: 'view',
   input: z.object({
-    ...target,
+    ...inDatabase,
+    /** The id of the one on screen. When it is not there any more, or not given, the answer is about the first. */
+    tableId: z.string().max(100).optional(),
     since: z.number().int().nonnegative().optional(),
     /** The `mark` of the links the reader has: sent again only when they are others. */
     links: z.string().max(100).optional(),
@@ -449,33 +549,59 @@ export const tableRows = defineAction({
   run(view, input) {
     databaseNode(view, input.nodeId)
     const basis = view.basis()
-    const columns = loadColumns(view, input.nodeId)
-    const state = linksState(view, input.nodeId, columns)
-    const [shape, content] = input.links?.split('.') ?? []
+    const tables = loadTables(view, input.nodeId)
+    const asked = tables.find((t) => t.id === input.tableId)
+    const table = asked ?? tables[0] ?? fail.notFound()
+    // What the reader has is of the table it asked for.
+    const have = asked ? { since: input.since, links: input.links } : { since: undefined, links: undefined }
+    const columns = loadColumns(view, table)
+    const state = linksState(view, table, columns)
+    const [shape, content] = have.links?.split('.') ?? []
     if (
-      input.since !== undefined &&
-      (input.links === undefined ? !state.any : shape === state.shape) &&
-      Math.max(view.changedAt(input.nodeId), state.changedAt) <= input.since
+      have.since !== undefined &&
+      (have.links === undefined ? !state.any : shape === state.shape) &&
+      Math.max(view.changedAt(input.nodeId), state.changedAt) <= have.since
     ) {
       return { basis, unchanged: true as const }
     }
-    const rows = loadRows(view, input.nodeId)
-    const links = linksOf(view, input.nodeId, columns, rows)
+    const rows = loadRows(view, table)
+    const links = linksOf(view, table, columns, rows)
     const now = state.any ? Bun.hash(JSON.stringify(links)).toString(36) : '0'
-    const since = input.since ?? -1
+    const since = have.since ?? -1
     const all = linkColumns(columns, links)
     return {
       basis,
       unchanged: false as const,
+      tableId: table.id,
+      tables: tables.map(({ id, name }) => ({ id, name })),
       columns: columns.map(({ pos: _, ...c }) => c),
       links: { mark: `${state.shape}.${now}`, ...(content === now && shape === state.shape ? {} : { now: links }) },
-      views: loadViews(view, input.nodeId).map(
+      views: loadViews(view, table).map(
         (v): View => ({ id: v.view_id, name: v.name, type: v.type, config: fitConfig(viewConfigOf(v), all) }),
       ),
       rows: rows.filter((r) => r.rev > since),
       total: rows.length,
       digest: digestOf(rows.map((r) => [r.id, r.rev])),
     }
+  },
+})
+
+export const tableNames = defineAction({
+  name: 'database.table_names',
+  summary: text.database.actions.tableNames,
+  mcp: null,
+  scope: 'project',
+  effect: 'read',
+  role: 'view',
+  /** `nodeId` left out: every database in the project that the reader can see. */
+  input: z.object({ ...inDatabase, nodeId: NodeIdSchema.optional() }),
+  example: { projectId: exampleProject, nodeId: exampleNode },
+  run(view, { nodeId }) {
+    const databases = nodeId ? [databaseNode(view, nodeId)] : view.nodes().filter((n) => n.kind === 'database')
+    const tables = databases.flatMap((d) =>
+      loadTables(view, d.id as NodeId).map(({ id, name }) => ({ nodeId: d.id, id, name })),
+    )
+    return { basis: view.basis(), tables }
   },
 })
 
@@ -496,19 +622,19 @@ export const linkable = defineAction({
   }),
   example: { projectId: exampleProject, nodeId: exampleNode, query: '清水' },
   run(view, input) {
-    databaseNode(view, input.nodeId)
+    const table = tableIn(view, input.nodeId, input.table)
     if (input.named) {
       const names = new Set(input.named.map((n) => fold(n.trim())))
-      const rows = rowRefs(view, input.nodeId, null).filter((r) => names.has(fold(r.name.trim())))
+      const rows = rowRefs(view, table, null).filter((r) => names.has(fold(r.name.trim())))
       return { rows: rows.map((r) => ({ ...r, hint: '' })), total: rows.length }
     }
     const words = fold(input.query).split(/\s+/).filter(Boolean)
-    const names = new Map(rowRefs(view, input.nodeId, null).map((r) => [r.id, r]))
-    const found = loadRows(view, input.nodeId).filter((r) => {
+    const names = new Map(rowRefs(view, table, null).map((r) => [r.id, r]))
+    const found = loadRows(view, table).filter((r) => {
       const name = fold(names.get(r.id)?.name ?? '')
       return words.every((w) => name.includes(w))
     })
-    const rest = loadColumns(view, input.nodeId).slice(1)
+    const rest = loadColumns(view, table).slice(1)
     const page = found.slice(0, input.limit)
     return {
       total: found.length,

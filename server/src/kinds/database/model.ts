@@ -41,20 +41,30 @@ export type Ref = {
   }
 }
 
+/** The table at the other end of a relation, as this reader knows it. */
+export type Linked = {
+  readonly node: string
+  /** The database's title and the table's name. */
+  readonly database: string
+  readonly table: string
+  /** What it is called from where the column is: one name where that is enough, otherwise both. */
+  readonly label: string
+}
+
 /** `options` is empty for every type but select and multi. */
 export type Column = {
   readonly id: string
   readonly name: string
   readonly type: ColumnType
   readonly options: readonly Option[]
-  /** Of a relation: the database its ids are rows of. */
+  /** Of a relation: the id of the table its ids are rows of. */
   readonly target?: string
   /**
-   * That database's title. null, of a file column too: what the ids stand for is out of the reader's sight.
-   * The database is deleted, or they may not see it, which of the two is not said; or the page asking did
+   * That table. null, of a file column too: what the ids stand for is out of the reader's sight. The table
+   * or its database is deleted, or they may not see it, which of these is not said; or the page asking did
    * not declare the file library.
    */
-  readonly database?: string | null
+  readonly to?: Linked | null
   /** Of a relation seen from its other side: the column over there. It is worked out, and never stored or written here. */
   readonly inverseOf?: { readonly column: string; readonly name: string }
   /** What the ids stand for, looked up by whoever read the column and never stored. An id not in it has no row any more. */
@@ -81,7 +91,9 @@ export const limits = {
   options: 200,
   columns: 100,
   name: 100,
-  /** Of one database, since every query reads all of it: rows, and characters of their cells and places. */
+  /** Of one database. */
+  tables: 50,
+  /** Of one table, since every query reads all of it: rows, and characters of their cells and places. */
   rows: 50_000,
   size: 20_000_000,
   /** Rows times columns one request may retype, delete or take options out of. One column always may. */
@@ -333,7 +345,7 @@ export function idIn(name: string): string | null {
 /** Relations and files: lists of ids that mean something only together with the column's `refs`. */
 const linking = (isId: (s: string) => boolean): TypeSpec => ({
   /** Nothing is said of what the reader may not see, not even that there is something. */
-  blank: (_, c) => c.database === null,
+  blank: (_, c) => c.to === null,
   valid: (v) =>
     Array.isArray(v) &&
     v.length > 0 &&
@@ -341,7 +353,7 @@ const linking = (isId: (s: string) => boolean): TypeSpec => ({
     new Set(v).size === v.length &&
     v.every((id) => typeof id === 'string' && isId(id)),
   read(raw, c) {
-    if (c.database === null) return bad(raw, 'unseen')
+    if (c.to === null) return bad(raw, 'unseen')
     if (typeof raw !== 'string' && typeof raw !== 'object') return bad(raw)
     const find = (name: string) => {
       const id = idIn(name)
@@ -486,7 +498,7 @@ export const typeSpecs: { readonly [T in ColumnType]: TypeSpec } = {
   },
   file: linking(isFileId),
   /** A deleted file is still shown, as deleted. A deleted row is not. */
-  relation: { ...linking(isRowId), blank: (v, c) => c.database === null || !idsOf(v).some((id) => refOf(c, id)) },
+  relation: { ...linking(isRowId), blank: (v, c) => c.to === null || !idsOf(v).some((id) => refOf(c, id)) },
 }
 
 /** Whether a cell shows nothing: it has no value, or only links to what is not there any more. */
@@ -512,8 +524,8 @@ export function matchNames(words: string, column: Column) {
 
 /** What the ids in a table's cells stand for, and what other tables say about its rows. Worked out for one reader. */
 export type Links = {
-  /** By relation column, and by file column where that is null: `Column.database`. */
-  readonly databases: { readonly [columnId: string]: string | null }
+  /** By relation column, and by file column where that is null: `Column.to`. */
+  readonly to: { readonly [columnId: string]: Linked | null }
   /** By relation or file column, those a cell names and that are there. */
   readonly refs: { readonly [columnId: string]: readonly Ref[] }
   /** The relations of other tables that point here, seen from this side. */
@@ -527,8 +539,8 @@ export function linkColumns<C extends Column>(columns: readonly C[], links: Link
     ...columns.map((c) => {
       if (!isLink(c)) return c
       const linked = { ...c, refs: links.refs[c.id] ?? noRefs }
-      const database = links.databases[c.id]
-      return c.type === 'relation' || database === null ? { ...linked, database: database ?? null } : linked
+      const to = links.to[c.id]
+      return c.type === 'relation' || to === null ? { ...linked, to: to ?? null } : linked
     }),
     ...links.inverse,
   ]

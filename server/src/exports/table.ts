@@ -1,11 +1,11 @@
-/** A database as a workbook with real dates, numbers and booleans, or as CSV. */
+/** Tables as a workbook with real dates, numbers and booleans, or one as CSV. */
 import ExcelJS from 'exceljs'
 import { text } from '../core/text'
-import { losses } from '../imports/shape'
+import { type Losses, losses } from '../imports/shape'
 import { type CellValue, type Column, cellText, idsOf, namedValue, refOf } from '../kinds/database/model'
 import { BOM, csvLine } from './csv'
 import { tabNames } from './formula'
-import { xmlSafe } from './shape'
+import { type TableHead, xmlSafe } from './shape'
 
 type Cells = Readonly<Record<string, CellValue>>
 const t = text.exports.lost
@@ -21,17 +21,34 @@ function dateOf(value: string): Date | null {
   return value < excelFrom ? null : new Date(Date.UTC(y, mo - 1, d, h, mi))
 }
 
-export async function writeTableXlsx(
-  out: string,
-  title: string,
-  columns: readonly Column[],
-  widths: Readonly<Record<string, number>>,
-  rows: readonly Cells[],
-) {
+/** One worksheet to a table. */
+export async function writeTableXlsx(out: string, tables: readonly TableHead[], rows: readonly Cells[]) {
   const lost = losses()
   // Streamed: 50,000 rows of 100 columns would not fit in memory as a whole workbook.
   const book = new ExcelJS.stream.xlsx.WorkbookWriter({ filename: out, useStyles: true })
-  const ws = book.addWorksheet(tabNames([title])[0], { views: [{ state: 'frozen', ySplit: 1 }] })
+  const tabs = tabNames(tables.map((t) => t.name))
+  let from = 0
+  for (const [i, head] of tables.entries()) {
+    if (tabs[i] !== head.name) lost.add(t.tabRenamed, head.name)
+    const ws = book.addWorksheet(tabs[i], { views: [{ state: 'frozen', ySplit: 1 }] })
+    writeSheet(ws, head, rows, from, tables.length > 1 ? `${head.name} ` : '', lost)
+    ws.commit()
+    from += head.rows
+  }
+  await book.commit()
+  return lost.list()
+}
+
+/** `from`: where this table's rows start among all of them. `place` goes before every place something is lost at. */
+function writeSheet(
+  ws: ExcelJS.Worksheet,
+  head: TableHead,
+  rows: readonly Cells[],
+  from: number,
+  place: string,
+  lost: Losses,
+): void {
+  const { columns, widths } = head
   ws.columns = columns.map((c) => ({
     width: widths[c.id] ? Math.max(4, ((widths[c.id] ?? 0) - 5) / 7) : c.type === 'text' ? 28 : 16,
   }))
@@ -40,10 +57,11 @@ export async function writeTableXlsx(
     if (safe !== s) lost.add(t.controlChars, where)
     return safe.slice(0, 32_767)
   }
-  const head = ws.addRow(columns.map((c) => words(c.name, c.name)))
-  head.font = { bold: true }
-  head.commit()
-  for (const [i, cells] of rows.entries()) {
+  const titles = ws.addRow(columns.map((c) => words(c.name, `${place}${c.name}`)))
+  titles.font = { bold: true }
+  titles.commit()
+  for (let i = 0; i < head.rows; i++) {
+    const cells = rows[from + i] ?? {}
     const row = ws.addRow([])
     for (const [j, column] of columns.entries()) {
       const value = cells[column.id]
@@ -52,7 +70,7 @@ export async function writeTableXlsx(
         continue
       }
       const cell = row.getCell(j + 1)
-      const where = `${column.name} ${i + 2}`
+      const where = `${place}${column.name} ${i + 2}`
       switch (column.type) {
         case 'number':
         case 'bool':
@@ -97,9 +115,6 @@ export async function writeTableXlsx(
     }
     row.commit()
   }
-  ws.commit()
-  await book.commit()
-  return lost.list()
 }
 
 export async function writeTableCsv(out: string, columns: readonly Column[], rows: readonly Cells[]) {

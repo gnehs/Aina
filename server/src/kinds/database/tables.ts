@@ -9,6 +9,7 @@ import {
   type Column,
   columnTypes,
   filterOps,
+  fold,
   idsOf,
   isFileId,
   isOptionId,
@@ -35,7 +36,7 @@ const ConfigSchema = z.strictObject({
   options: z.array(OptionSchema).max(limits.options).optional(),
   target: z
     .string()
-    .regex(new RegExp(`^${idPrefix.node}[0-9A-Z]{1,40}$`))
+    .regex(new RegExp(`^${idPrefix.table}[0-9A-Z]{1,40}$`))
     .optional(),
 })
 type ColumnConfig = z.infer<typeof ConfigSchema>
@@ -62,23 +63,40 @@ function json(s: string): unknown {
   }
 }
 
+const tableColumns = {
+  table_id: z.string(),
+  node_id: z.string(),
+  name: z.string(),
+  pos: z.string(),
+  /** Soft: its columns, rows and views stay, and come back with it. */
+  deleted_at: z.string().nullable(),
+}
 const columnColumns = {
   node_id: z.string(),
+  table_id: z.string(),
   column_id: z.string(),
   name: z.string(),
   type: z.enum(columnTypes),
   config: z.string(),
   pos: z.string(),
 }
-const rowColumns = { node_id: z.string(), row_id: z.string(), pos: z.string(), cells: z.string() }
+const rowColumns = {
+  node_id: z.string(),
+  table_id: z.string(),
+  row_id: z.string(),
+  pos: z.string(),
+  cells: z.string(),
+}
 const viewColumns = {
   node_id: z.string(),
+  table_id: z.string(),
   view_id: z.string(),
   name: z.string(),
   type: z.enum(viewTypes),
   config: z.string(),
   pos: z.string(),
 }
+export type StoredTable = RowOf<typeof tableColumns>
 export type ColumnRow = RowOf<typeof columnColumns>
 export type DataRow = RowOf<typeof rowColumns>
 export type ViewRow = RowOf<typeof viewColumns>
@@ -106,6 +124,9 @@ export const viewConfigOf = (r: ViewRow): ViewConfig => {
   }
 }
 
+/** Names as people and agents tell tables apart by them. */
+export const tableNameKey = (name: string) => fold(name.trim())
+
 /**
  * A rule reader sees what one write left behind, and rules run when it is done writing, so the
  * columns are read once however many rows the write changed, and the rows however many columns.
@@ -121,16 +142,32 @@ function oncePer<Reads extends object, T>(make: (read: Reads, key: string) => T)
     return made.value
   }
 }
-const columnsFor = oncePer(
-  (read: Pick<RuleReader, 'list'>, nodeId): ReadonlyMap<string, Column> =>
-    new Map(read.list(dbColumnsTable, { node_id: nodeId }).map((r) => [r.column_id, toColumn(r)])),
-)
-const rowsFor = oncePer((read: RuleReader, nodeId) => read.list(dbRowsTable, { node_id: nodeId }).map(cellsOf))
+type InTable = { readonly node_id: string; readonly table_id: string }
+/** By node too: that is how the index over them starts. */
+const keyOf = (r: InTable) => `${r.node_id} ${r.table_id}`
+const placeOf = (key: string): InTable => {
+  const [node_id = '', table_id = ''] = key.split(' ')
+  return { node_id, table_id }
+}
 
-const seesTarget = ({ target }: Column, to: Reach) => target !== undefined && to.findNode(target as NodeId) !== null
+const columnsFor = oncePer(
+  (read: Pick<RuleReader, 'list'>, key): ReadonlyMap<string, Column> =>
+    new Map(read.list(dbColumnsTable, placeOf(key)).map((r) => [r.column_id, toColumn(r)])),
+)
+const rowsFor = oncePer((read: RuleReader, key) => read.list(dbRowsTable, placeOf(key)).map(cellsOf))
+
+/** A table that is there for this reader: neither it nor its database is deleted or out of their sight. */
+export function liveTable(to: Pick<Reach, 'get'>, tableId: string): StoredTable | null {
+  const row = to.get(dbTablesTable, { table_id: tableId })
+  return row?.deleted_at === null ? row : null
+}
+const tableSeen = oncePer((to: Reach, tableId) => liveTable(to, tableId))
+
+const seesTarget = ({ target }: Column, to: Reach) => target !== undefined && tableSeen(to, target) !== null
 const seesRow = oncePer((to: Reach, key) => {
-  const [node_id = '', row_id = ''] = key.split(' ')
-  return to.get(dbRowsTable, { node_id, row_id }) !== null
+  const [table_id = '', row_id = ''] = key.split(' ')
+  const table = tableSeen(to, table_id)
+  return table !== null && to.get(dbRowsTable, { node_id: table.node_id, row_id })?.table_id === table_id
 })
 
 /**
@@ -140,7 +177,7 @@ const seesRow = oncePer((to: Reach, key) => {
 function shownRow(row: DataRow, to: Reach): DataRow {
   if (!/"(?:row|fl)_/.test(row.cells)) return row
   const cells = cellsOf(row)
-  const columns = columnsFor(to, row.node_id)
+  const columns = columnsFor(to, keyOf(row))
   const patch: Record<string, readonly string[] | null> = {}
   for (const [id, value] of Object.entries(cells)) {
     if (typeof value !== 'object') continue
@@ -161,7 +198,7 @@ function shownColumn(row: ColumnRow, to: Reach): ColumnRow {
 /** Without the columns other tables add, where those are out of sight, and without the names looked for in a relation. */
 function shownView(row: ViewRow, to: Reach): ViewRow {
   const config = viewConfigOf(row)
-  const columns = columnsFor(to, row.node_id)
+  const columns = columnsFor(to, keyOf(row))
   const seen = (id: string) => {
     const source = inverseSource(id)
     return source === null || to.findNode(source) !== null
@@ -191,7 +228,7 @@ const cellsFitColumns: RowRule<DataRow> = ({ after }, read) => {
   if (!after) return null
   const parsed = CellsSchema.safeParse(json(after.cells))
   if (!parsed.success) return text.database.rules.badCells
-  const columns = columnsFor(read, after.node_id)
+  const columns = columnsFor(read, keyOf(after))
   for (const [id, value] of Object.entries(parsed.data)) {
     const column = columns.get(id)
     if (!column) return text.database.rules.noColumn
@@ -210,7 +247,7 @@ const validColumn: RowRule<ColumnRow> = ({ after }, read) => {
   if (options.length > 0 && after.type !== 'select' && after.type !== 'multi') return text.database.rules.badColumn
   if (new Set(options.map((o) => o.id)).size < options.length) return text.database.rules.badColumn
   if (new Set(options.map((o) => o.name)).size < options.length) return text.database.rules.sameOption
-  const twin = [...columnsFor(read, after.node_id).values()].some(
+  const twin = [...columnsFor(read, keyOf(after)).values()].some(
     (c) => c.id !== after.column_id && c.name === after.name,
   )
   return twin ? text.database.rules.sameName(after.name) : null
@@ -223,7 +260,7 @@ const noOrphanedValues: RowRule<ColumnRow> = ({ before, after }, read) => {
   const narrower = !after || after.type !== before.type || toColumn(before).options.some((o) => !kept.has(o.id))
   if (!narrower) return null
   const column = after ? toColumn(after) : null
-  const stranded = rowsFor(read, before.node_id).some((cells) => {
+  const stranded = rowsFor(read, keyOf(before)).some((cells) => {
     const value = cells[before.column_id]
     return value !== undefined && !(column && typeSpecs[column.type].valid(value, column))
   })
@@ -238,14 +275,75 @@ const validView: RowRule<ViewRow> = ({ after }) =>
     ? null
     : text.database.rules.badView
 
-/** A database that is there has a view to be opened with. One that goes, as when making it is undone, takes its views along. */
+/** A table that is there has a view to be opened with. One that goes, as when making it is undone, takes its views along. */
 const notTheLastView: RowRule<ViewRow> = ({ before, after }, read) =>
   after !== null ||
   before === null ||
+  read.get(dbTablesTable, { table_id: before.table_id }) === null ||
   read.get(nodesTable, { id: before.node_id }) === null ||
-  read.list(dbViewsTable, { node_id: before.node_id }).length > 0
+  read.list(dbViewsTable, { node_id: before.node_id, table_id: before.table_id }).length > 0
     ? null
     : text.database.rules.lastView
+
+const holds = oncePer((read: RuleReader, key) => {
+  const { node_id, table_id } = placeOf(key)
+  return read.get(dbTablesTable, { table_id })?.node_id === node_id
+})
+/** Columns, rows and views are of one table of their own database, and stay with it. */
+const staysInTable = <R extends InTable>({ before, after }: { before: R | null; after: R | null }, read: RuleReader) =>
+  after === null || (holds(read, keyOf(after)) && (before === null || before.table_id === after.table_id))
+    ? null
+    : text.database.rules.noTable
+
+const validTable: RowRule<StoredTable> = ({ before, after }, read) => {
+  if (!after) return null
+  if (after.name.trim() === '' || [...after.name].length > limits.name) return text.database.rules.badTable
+  if (before && before.node_id !== after.node_id) return text.database.rules.badTable
+  if (after.deleted_at !== null) return null
+  const live = read.list(dbTablesTable, { node_id: after.node_id }).filter((t) => t.deleted_at === null)
+  if (live.length > limits.tables) return text.database.rules.tooManyTables(limits.tables)
+  const key = tableNameKey(after.name)
+  const twin = live.some((t) => t.table_id !== after.table_id && tableNameKey(t.name) === key)
+  return twin ? text.database.rules.sameTable(after.name) : null
+}
+
+/** A database that is there has a table to be opened with. */
+const notTheLastTable: RowRule<StoredTable> = ({ before, after }, read) =>
+  before === null ||
+  before.deleted_at !== null ||
+  after?.deleted_at === null ||
+  read.get(nodesTable, { id: before.node_id }) === null ||
+  read.list(dbTablesTable, { node_id: before.node_id }).some((t) => t.deleted_at === null)
+    ? null
+    : text.database.rules.lastTable
+
+/** Deleting is soft. The row itself goes only when making the table is undone, and by then others may have filled it. */
+const leavesNothing: RowRule<StoredTable> = ({ before, after }, read) => {
+  if (before === null || after !== null || read.get(nodesTable, { id: before.node_id }) === null) return null
+  const place = { node_id: before.node_id, table_id: before.table_id }
+  const left =
+    read.list(dbColumnsTable, place).length +
+    read.list(dbViewsTable, place).length +
+    read.list(dbRowsTable, place).length
+  if (left === 0) return null
+  return text.database.rules.tableHasContent(before.name)
+}
+
+/** Where a row is found: in its table, unless that is in the trash. */
+const inTable = ({ table_id }: InTable, to: Reach) => {
+  const table = tableSeen(to, table_id)
+  return table && { id: table.table_id, name: table.name }
+}
+
+export const dbTablesTable = defineTable({
+  name: '_aina_db_tables',
+  key: ['table_id'],
+  columns: tableColumns,
+  node: (r) => r.node_id as NodeId,
+  search: (r) => r.name,
+  within: inTable,
+  rules: [validTable, notTheLastTable, leavesNothing],
+})
 
 export const dbColumnsTable = defineTable({
   name: '_aina_db_columns',
@@ -254,7 +352,8 @@ export const dbColumnsTable = defineTable({
   node: (r) => r.node_id as NodeId,
   search: (r) => [r.name, ...toColumn(r).options.map((o) => o.name)].join(' '),
   shown: shownColumn,
-  rules: [validColumn, noOrphanedValues],
+  within: inTable,
+  rules: [staysInTable, validColumn, noOrphanedValues],
 })
 
 export const dbRowsTable = defineTable({
@@ -264,7 +363,8 @@ export const dbRowsTable = defineTable({
   node: (r) => r.node_id as NodeId,
   search: (r) => searchText(cellsOf(r)) || null,
   shown: shownRow,
-  rules: [cellsFitColumns],
+  within: inTable,
+  rules: [staysInTable, cellsFitColumns],
 })
 
 export const dbViewsTable = defineTable({
@@ -273,5 +373,5 @@ export const dbViewsTable = defineTable({
   columns: viewColumns,
   node: (r) => r.node_id as NodeId,
   shown: shownView,
-  rules: [validView, notTheLastView],
+  rules: [staysInTable, validView, notTheLastView],
 })

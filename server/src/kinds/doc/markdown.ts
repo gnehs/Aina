@@ -79,11 +79,11 @@ const embedMarkdown = (block: Extract<DocBlock, { type: 'embed' }>, title: strin
  * The title of a node this reader can see, or null when it has none: hidden, deleted or never there,
  * without saying which.
  */
-export type TitleOf = (nodeId: string) => string | null
+export type TitleOf = (nodeId: string, part: string) => string | null
 
 /** A block's stored Markdown as one reader sees it: an embed gets its node's title now, if they may know it. */
 export const readerMarkdown = (block: DocBlock, md: string, titleOf: TitleOf) =>
-  block.type === 'embed' ? embedMarkdown(block, titleOf(block.props.target) ?? '') : md
+  block.type === 'embed' ? embedMarkdown(block, titleOf(block.props.target, block.props.view) ?? '') : md
 
 function renderSelf(block: DocBlock | ListItem['children'][number]): string {
   if (block.type === 'embed') return embedMarkdown(block, '')

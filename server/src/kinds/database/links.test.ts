@@ -16,7 +16,13 @@ type Query = {
   total: number
   rows: { rowId: string; cells: Record<string, unknown>; totals?: Record<string, number> }[]
 }
-type Rows = { basis: number; unchanged: boolean; rows?: { id: string }[]; links?: { mark: string; now?: Links } }
+type Rows = {
+  basis: number
+  tableId?: string
+  unchanged: boolean
+  rows?: { id: string }[]
+  links?: { mark: string; now?: Links }
+}
 
 const relation = (refs: readonly Ref[]): Column => ({
   ...{ id: 'col_r', name: '地點', type: 'relation', options: [], target: 'nd_1', database: '景點', refs },
@@ -236,7 +242,7 @@ describe('a relation', () => {
     expect(await column(costs, '去處')).toEqual([['清水寺', '嵐山'], []])
     expect((await schema(costs, [{ op: 'retype', column: '去處', type: 'text' }])).ok).toBe(true)
     expect((await query(costs)).rows[0]?.cells.去處).toBe('清水寺、嵐山')
-    expect(issues(await schema(costs, [{ op: 'add', name: '甲', type: 'relation' }]))).toContain('要附上 database')
+    expect(issues(await schema(costs, [{ op: 'add', name: '甲', type: 'relation' }]))).toContain('要附上 table')
     expect(issues(await schema(costs, [{ op: 'add', name: '乙', type: 'relation', database: '沒有' }]))).toContain(
       '景點',
     )
@@ -409,18 +415,18 @@ describe('what the web reads', () => {
     const first = await rows(costs)
     const links = first.links?.mark
     expect(Object.values(first.links?.now?.refs ?? {})).toEqual([[{ id: String(spots[0]), name: '清水寺' }]])
-    expect((await rows(costs, { since: first.basis, links })).unchanged).toBe(true)
+    expect((await rows(costs, { tableId: first.tableId, since: first.basis, links })).unchanged).toBe(true)
     await write(places, { rows: [{ rowId: spots[0], cells: { 名稱: '音羽山清水寺' } }] })
-    const second = await rows(costs, { since: first.basis, links })
+    const second = await rows(costs, { tableId: first.tableId, since: first.basis, links })
     expect(second.rows).toEqual([])
     expect(JSON.stringify(second.links?.now)).toContain('音羽山清水寺')
     await write(costs, { rows: [{ cells: { 名稱: '茶' } }] })
-    const third = await rows(costs, { since: second.basis, links: second.links?.mark })
+    const third = await rows(costs, { tableId: first.tableId, since: second.basis, links: second.links?.mark })
     expect(third.rows).toHaveLength(1)
     expect(third.links?.now).toBeUndefined()
     await must(ann.session, 'tree.delete_node', { nodeId: places })
-    const fourth = await rows(costs, { since: third.basis, links: third.links?.mark })
-    expect(fourth.links?.now?.databases).toEqual({ [Object.keys(first.links?.now?.refs ?? {})[0] ?? '']: null })
+    const fourth = await rows(costs, { tableId: first.tableId, since: third.basis, links: third.links?.mark })
+    expect(fourth.links?.now?.to).toEqual({ [Object.keys(first.links?.now?.refs ?? {})[0] ?? '']: null })
   })
 
   test('finds rows to link to, with something to tell them apart', async () => {
@@ -486,12 +492,10 @@ describe('SQL', () => {
   test('joins two databases the way list_tables shows', async () => {
     const { w, agent, projectId, costs, write } = await setup()
     await write(costs, { rows: [{ cells: { 名稱: '票', 地點: ['清水寺', '嵐山'] } }, { cells: { 名稱: '茶' } }] })
-    const { join, tables } = await w.ok<{ join: string; tables: { columns: { linksTo?: string }[] }[] }>(
-      agent,
-      'database.tables',
-      { projectId },
-    )
-    expect(tables.flatMap((x) => x.columns.flatMap((c) => c.linksTo ?? []))).toEqual(['景點'])
+    type Listed = { join: string; databases: { tables: { columns: { linksTo?: string }[] }[] }[] }
+    const { join, databases } = await w.ok<Listed>(agent, 'database.tables', { projectId })
+    const columns = databases.flatMap((d) => d.tables.flatMap((x) => x.columns))
+    expect(columns.flatMap((c) => c.linksTo ?? [])).toEqual(['"景點"'])
     const sql = join.replace(/（.*$/, '').replace('a.*, b.*', 'a."名稱", b."名稱"')
     const r = await w.ok<{ rows: unknown[][] }>(agent, 'database.sql', { projectId, sql })
     expect(r.rows).toEqual([

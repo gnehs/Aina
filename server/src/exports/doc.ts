@@ -259,7 +259,7 @@ export async function writeDocx(out: string, title: string, doc: Doc, siteUrl: s
         top.push(...(await picture(block)))
         break
       case 'embed': {
-        const name = doc.titles[block.props.target] ?? text.exports.hiddenEmbed
+        const name = doc.titles[block.id] ?? text.exports.hiddenEmbed
         top.push(new Paragraph({ heading: HeadingLevel.HEADING_3, children: [new TextRun(xmlSafe(name))] }))
         lost.add(t.embed, name)
         break
@@ -307,7 +307,7 @@ export async function writeMarkdown(out: string, name: string, doc: Doc, siteUrl
   const byFile = new Map<string, string>()
   const blocks = doc.blocks.map(({ block, md }) => {
     if (block.type === 'embed') {
-      const title = doc.titles[block.props.target] ?? text.exports.hiddenEmbed
+      const title = doc.titles[block.id] ?? text.exports.hiddenEmbed
       lost.add(t.embed, title)
       // Stands where the embed was, as a block of its own.
       const props = { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' } as const

@@ -28,8 +28,8 @@ async function run({ spool, out, format, siteUrl }: ExportJob): Promise<ExportRe
     case 'database': {
       const rows = items as Parameters<typeof writeTableCsv>[2]
       return format === 'csv'
-        ? made('csv', await writeTableCsv(out, head.columns, rows))
-        : made('xlsx', await writeTableXlsx(out, head.title, head.columns, head.widths, rows))
+        ? made('csv', await writeTableCsv(out, head.tables[0]?.columns ?? [], rows))
+        : made('xlsx', await writeTableXlsx(out, head.tables, rows))
     }
     case 'doc': {
       const doc = { blocks: items as Extract<Item, { block: unknown }>[], images: head.images, titles: head.titles }

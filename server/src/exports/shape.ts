@@ -26,20 +26,26 @@ export type SheetCell = readonly [tab: number, row: number, col: number, cell: C
 
 export type ImageSource = { readonly path: string; readonly name: string; readonly mime: string }
 
+export type TableHead = {
+  readonly name: string
+  readonly columns: readonly Column[]
+  readonly widths: Readonly<Record<string, number>>
+  readonly rows: number
+}
+
 export type Head =
   | { readonly kind: 'sheet'; readonly tabs: readonly SheetTab[] }
   | {
       readonly kind: 'database'
-      readonly title: string
-      readonly columns: readonly Column[]
-      readonly widths: Readonly<Record<string, number>>
+      /** In the order of the items, `rows` of which are each one's. */
+      readonly tables: readonly TableHead[]
     }
   | {
       readonly kind: 'doc'
       readonly title: string
       /** By block id; absent for a picture whose file is gone. */
       readonly images: Readonly<Record<string, ImageSource>>
-      /** What embedded nodes are called, for this reader. */
+      /** What the node of an embed is called for this reader, by the block's id. */
       readonly titles: Readonly<Record<string, string>>
     }
 /** One item per cell, row or block, in order. */

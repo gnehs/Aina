@@ -5,6 +5,7 @@
  */
 import { open } from 'node:fs/promises'
 import type { Handle, ReadView } from '../actions/define'
+import { titleWithPart } from '../actions/kinds'
 import type { ProjectServices } from '../actions/services'
 import { fail } from '../core/errors'
 import type { NodeId, UserId } from '../core/ids'
@@ -13,15 +14,15 @@ import { FileIdSchema } from '../core/schema'
 import { text } from '../core/text'
 import type { Losses } from '../imports/shape'
 import { loadTable } from '../kinds/database/links'
-import { loadView } from '../kinds/database/load'
-import { filterRows, fitConfig, sortRows } from '../kinds/database/model'
+import { listRows, loadTables, loadView, tableIn } from '../kinds/database/load'
+import { filterRows, fitConfig, limits, sortRows } from '../kinds/database/model'
 import { viewConfigOf } from '../kinds/database/tables'
 import { parseFileUrl } from '../kinds/doc/blocks'
 import { loadDoc } from '../kinds/doc/document'
 import { locateFile } from '../kinds/files/library'
 import { fillValues } from '../kinds/sheet/calc'
 import { loadSheet } from '../kinds/sheet/snapshot'
-import type { ExportFormat, Head, ImageSource, Item, SheetCell, SheetTab } from './shape'
+import type { ExportFormat, Head, ImageSource, Item, SheetCell, SheetTab, TableHead } from './shape'
 
 const t = text.exports
 
@@ -35,6 +36,8 @@ export type Wanted = {
   readonly nodeId: NodeId
   readonly format: ExportFormat
   readonly tab?: string | undefined
+  /** Of a database, by name or id. */
+  readonly table?: string | undefined
   readonly currentView?: boolean | undefined
   /** Which view `currentView` means; the first when left out. */
   readonly viewId?: string | undefined
@@ -74,6 +77,9 @@ export async function collect(from: Source, wanted: Wanted): Promise<Collected> 
   }
   if ((wanted.currentView || wanted.viewId !== undefined) && kind !== 'database') {
     fail.invalid([{ path: 'currentView', message: t.issues.viewOnlyInTables }])
+  }
+  if (wanted.table !== undefined && kind !== 'database') {
+    fail.invalid([{ path: 'table', message: t.issues.tableOnlyInDatabase }])
   }
   return { sheet, database, doc }[kind](from, node, wanted)
 }
@@ -121,19 +127,34 @@ async function sheet({ view, owner, lost }: Source, node: NodeRow, wanted: Wante
 
 async function database({ view, lost }: Source, node: NodeRow, wanted: Wanted): Promise<Collected> {
   const nodeId = node.id as NodeId
-  const table = loadTable(view, nodeId)
-  const all = table.columns
-  const config = fitConfig(viewConfigOf(loadView(view, nodeId, wanted.viewId)), all)
-  let rows: readonly (typeof table.rows)[number][] = table.rows
-  // What other tables say about these rows is in those tables' own files.
-  let columns = all.filter((c) => !c.inverseOf)
-  if (wanted.currentView) {
-    rows = sortRows(filterRows(rows, all, config.filters, config.match), all, config.sorts)
-    columns = columns.filter((c) => !config.hidden.includes(c.id))
-  }
-  if (wanted.format === 'xlsx' && columns.some((c) => c.options.length)) lost.add(t.lost.optionColors)
-  const head: Head = { kind: 'database', title: node.title, columns, widths: config.widths }
-  return { head, items: rows.map((r) => r.cells), name: node.title }
+  const all = loadTables(view, nodeId)
+  // A view is of one table, so with several it has to be said which.
+  const one = wanted.table !== undefined || wanted.currentView || wanted.viewId !== undefined
+  const chosen = one ? [tableIn(view, nodeId, wanted.table)] : wanted.format === 'csv' ? all.slice(0, 1) : all
+  if (wanted.format === 'csv' && !one && all.length > 1) lost.add(t.lost.otherTables, undefined, all.length - 1)
+  let size = 0
+  const items: Item[] = []
+  const tables = chosen.map((table): TableHead => {
+    if (chosen.length > 1) {
+      for (const r of listRows(view, table)) size += r.cells.length
+      if (size > limits.size) fail.notAllowed(t.issues.tooBigTogether)
+    }
+    const loaded = loadTable(view, table)
+    const config = fitConfig(viewConfigOf(loadView(view, table, wanted.viewId)), loaded.columns)
+    let rows: readonly (typeof loaded.rows)[number][] = loaded.rows
+    // What other tables say about these rows is in those tables.
+    let columns = loaded.columns.filter((c) => !c.inverseOf)
+    if (wanted.currentView) {
+      rows = sortRows(filterRows(rows, loaded.columns, config.filters, config.match), loaded.columns, config.sorts)
+      columns = columns.filter((c) => !config.hidden.includes(c.id))
+    }
+    if (wanted.format === 'xlsx' && columns.some((c) => c.options.length)) lost.add(t.lost.optionColors)
+    for (const r of rows) items.push(r.cells)
+    return { name: table.name, columns, widths: config.widths, rows: rows.length }
+  })
+  const [only] = tables
+  const partial = all.length > 1 && tables.length === 1 && only
+  return { head: { kind: 'database', tables }, items, name: partial ? `${node.title} - ${only.name}` : node.title }
 }
 
 async function doc({ view, handle, files, lost }: Source, node: NodeRow): Promise<Collected> {
@@ -143,8 +164,8 @@ async function doc({ view, handle, files, lost }: Source, node: NodeRow): Promis
   let bytes = 0
   const items = loadDoc(view, node.id as NodeId).map(({ block, row }) => {
     if (block.type === 'embed') {
-      const title = view.findNode(block.props.target as NodeId)?.title
-      if (title !== undefined) titles[block.props.target] = title
+      const title = titleWithPart(view, block.props.target as NodeId, block.props.view)
+      if (title !== null) titles[block.id] = title
     }
     if (block.type === 'image') {
       const at = parseFileUrl(block.props.url)

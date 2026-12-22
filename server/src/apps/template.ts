@@ -58,19 +58,22 @@ Aina 專案裡的 APP。每個 \`apps/<名稱>/\` 是一個 APP，對應樹上�
 \`\`\`
 
 - 沒寫的節點，APP 讀不到，也寫不進去。\`write\` 只能放資料庫，寫了就能讀。
-- 節點編號用 MCP 的 \`get_project\` 查，資料庫的欄位用 \`list_tables\` 查。
+- 節點編號用 MCP 的 \`get_project\` 查，資料庫有哪些表和欄位用 \`list_tables\` 查。宣告一個資料庫，裡面的表就都能用。
 - 要讀檔案庫就把 \`files\` 設成 true。
 
-## 寫資料
+## 讀寫資料庫
+
+一個資料庫有一張或很多張資料表，用 \`table('表名')\` 指定。
 
 \`\`\`tsx
-import { database, useRows } from '@aina/sdk'
+import { database, newRowId, useRows } from '@aina/sdk'
 import { List, ListItem, Loading, Notice } from '@aina/ui'
 
-const expenses = 'nd_…'
+const trip = 'nd_…'
 
 function Expenses() {
-  const { data, error } = useRows(expenses, { sort: [{ column: '日期', direction: 'desc' }] })
+  const from = { database: trip, table: '開銷' }
+  const { data, error } = useRows(from, { sort: [{ column: '日期', direction: 'desc' }] })
   if (error) return <Notice tone="danger">{error.message}</Notice>
   if (!data) return <Loading />
   return (
@@ -80,12 +83,27 @@ function Expenses() {
   )
 }
 
-await database(expenses).insert({ 名稱: '午餐', 金額: 320 })
+const expenses = database(trip).table('開銷')
+const rowId = await expenses.insert({ 名稱: '午餐', 金額: 320 })
+await expenses.update(rowId, { 金額: 350 })
+// 新的值要看舊的值時用 change：有人同時在改，會重讀再算一次
+await expenses.change(rowId, (cells) => ({ 金額: Number(cells['金額'] ?? 0) + 30 }))
+
+// 好幾張表一起寫，全部成功或全部不寫。明細要關聯到新的訂單，所以先取好訂單的編號
+const order = newRowId()
+await database(trip).writeTables([
+  { table: '訂單', rows: [{ rowId: order, create: true, cells: { 編號: 'A001' } }] },
+  { table: '明細', rows: [{ cells: { 品項: '抹茶', 訂單: [order] } }] },
+])
 \`\`\`
 
 - 欄位用名稱，不是編號。\`useRows\` 會在資料改變後自動更新。
 - 關聯和檔案欄位讀到的是「名稱 (編號)」的陣列。顯示時用 \`links(r.cells['地點']).map((l) => l.name)\`，寫入時給編號最準。
-- 關聯連到的資料庫也要寫進 \`read\`，不然那一欄是空的。別的資料庫連過來的欄位（\`readOnly\`）不能寫，要改 \`writeTo\` 說的那一欄。
+- \`database(id).tables()\` 列出有哪些表和欄位。APP 不能新增、修改或刪除資料表和欄位，要改就用 MCP 的 \`change_tables\` 和 \`change_schema\`。
+- 有人在這個 APP 讀取之後改過同一列，寫入會丟出 \`code: 'conflict'\`，什麼都不寫。\`useRows\` 和 \`query\` 重新讀到之後就能再試；提醒使用者內容變了，不要默默蓋掉。
+- 不指定表的 \`database(id).query()\` 和 \`useRows(id)\` 用的是建立資料庫時的第一張表。
+- 統計和跨表的查詢用 \`sql()\`，表名用 \`tables()\` 的 \`sql\`。
+- 關聯連到別的資料庫時，那個資料庫也要寫進 \`read\`，不然那一欄是空的。別的表連過來的欄位（\`readOnly\`）不能寫，要改 \`writeTo\` 說的那一欄。
 - 檔案欄位要有 \`files: true\` 才讀得到。\`fileUrl\` 要的 \`version\` 用 \`listFiles\` 查。
 - 讀寫都用打開 APP 的那個人的權限，修改紀錄寫「誰，透過這個 APP」。所以寫入可能被拒絕，錯誤的 \`message\` 可以直接顯示。
 - 預覽還沒上線的版本時只能讀。用 \`me()\` 的 \`canWrite\` 決定要不要顯示寫入的按鈕。

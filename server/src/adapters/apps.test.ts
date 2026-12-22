@@ -278,6 +278,7 @@ describe('what an app may do', () => {
       'database.sql',
       'database.tables',
       'database.write_rows',
+      'database.write_tables',
       'doc.read',
       'files.get',
       'files.list',
@@ -543,6 +544,144 @@ test('a document, a sheet and a file it declared are read through its own addres
   expect((await b.request(url)).status).toBe(404)
   expect((await b.api(at, 'sheet.read', { nodeId: sheet })).status).toBe(404)
   expect((await b.api(at, 'doc.read', { nodeId: doc })).status).toBe(200)
+})
+
+describe('the tables of a database', () => {
+  test('are read and written by name, several at once, and never made or taken away', async () => {
+    const w = s.world
+    const p = await w.createProject(ann, '訂單系統')
+    w.grant(bo, p, 'view', ann)
+    const clock = async () => (await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: p })).basis
+    const act = async <T>(action: string, input: object) =>
+      w.ok<T>(ann.session, action, { projectId: p, basis: await clock(), ...input })
+    const shop = await createNode(w, ann.session, p, 'database', '店面')
+    const other = await createNode(w, ann.session, p, 'database', '祕密帳本')
+    const showing = await createNode(w, ann.session, p, 'app', '點餐')
+    const clone = await checkout(
+      s,
+      p,
+      w.agentToken(w.agent(ann, '寫的', { grants: [{ project: p, role: 'develop' }] })),
+    )
+    const { folder } = await overview(w, ann.session, p, showing)
+    clone.write({ [`${folder}/aina.json`]: JSON.stringify({ write: [shop] }) })
+    expect((await clone.push('宣告')).code).toBe(0)
+    const { versions } = await overview(w, ann.session, p, showing)
+    await publish(w, ann, p, showing, versions[0]?.buildId ?? null)
+    const at = originOf((await overview(w, ann.session, p, showing)).live?.url)
+    const b = loginOf(ann)
+    await b.open(at)
+    const ask = async <T>(action: string, input: object, to = at) => {
+      const r = await b.api(to, action, input)
+      return {
+        status: r.status,
+        body: (await r.json()) as { value: T; error: { code: string; issues: { message: string }[] } },
+      }
+    }
+    const named = async (nodeId: NodeId, table?: string) =>
+      (
+        await ask<{ table: string; rows: { rowId: string; cells: Record<string, unknown> }[] }>('database.query', {
+          nodeId,
+          ...(table ? { table } : {}),
+        })
+      ).body.value
+
+    // Written while there was one table: the page never says which, and goes on meaning that one.
+    await ask('database.write_rows', { nodeId: shop, basis: await clock(), rows: [{ cells: { 名稱: '第一張' } }] })
+    const add = (name: string, columns: object[]) => ({ op: 'add', name, columns, after: null })
+    await act('database.change_tables', {
+      nodeId: shop,
+      ops: [
+        add('明細', [
+          { name: '品項', type: 'text' },
+          { name: '訂單', type: 'relation', table: '訂單' },
+        ]),
+        add('訂單', [{ name: '編號', type: 'text' }]),
+      ],
+    })
+    expect((await named(shop)).rows.map((r) => r.cells.名稱)).toEqual(['第一張'])
+    const { databases } = (
+      await ask<{ databases: { nodeId: string; tables: { table: string; columns: { name: string }[] }[] }[] }>(
+        'database.tables',
+        {},
+      )
+    ).body.value
+    expect(databases.map((d) => [d.nodeId, d.tables.map((t) => t.table)])).toEqual([
+      [shop, ['訂單', '明細', '資料表 1']],
+    ])
+
+    const order = `row_${'a'.repeat(20)}`
+    const both = async (item: string) => ({
+      nodeId: shop,
+      basis: await clock(),
+      writes: [
+        { table: '訂單', rows: [{ rowId: order, create: true, cells: { 編號: 'A001' } }] },
+        { table: '明細', rows: [{ cells: { 品項: item, 訂單: [order] } }] },
+      ],
+    })
+    const bad = await both('抹茶')
+    bad.writes[1]?.rows.push({ cells: { 沒有這一欄: '1' } } as never)
+    expect((await ask('database.write_tables', bad)).status).toBe(422)
+    expect((await named(shop, '訂單')).rows).toEqual([])
+    expect((await ask('database.write_tables', await both('抹茶'))).status).toBe(200)
+    expect((await named(shop, '明細')).rows[0]?.cells).toMatchObject({
+      品項: '抹茶',
+      訂單: [expect.stringContaining('A001')],
+    })
+    const joined = await ask<{ rows: unknown[][] }>('database.sql', {
+      sql: 'SELECT o."編號", d."品項" FROM "訂單" o JOIN "明細" d, json_each(d."訂單") j ON j.value = o."_row_id"',
+    })
+    expect([joined.status, JSON.stringify(joined.body)]).toEqual([200, expect.stringContaining('A001')])
+
+    // Which table that is does not hang on its name or place, so a change of those is no news to the page.
+    const early = await clock()
+    await act('database.change_tables', { nodeId: shop, ops: [{ op: 'rename', table: '資料表 1', name: '留言' }] })
+    const unsaid = { nodeId: shop, basis: early, rows: [{ cells: { 名稱: '第二句' } }] }
+    expect((await ask('database.write_rows', unsaid)).status).toBe(200)
+    await act('database.change_tables', { nodeId: shop, ops: [{ op: 'rename', table: '留言', name: '資料表 1' }] })
+
+    // One that was changed since it was read is refused, and nothing of the write stays.
+    const late = await clock()
+    await act('database.write_rows', { nodeId: shop, table: '訂單', rows: [{ rowId: order, cells: { 編號: 'A002' } }] })
+    const stale = await ask('database.write_tables', {
+      nodeId: shop,
+      basis: late,
+      writes: [
+        { table: '明細', rows: [{ cells: { 品項: '不該留下' } }] },
+        { table: '訂單', rows: [{ rowId: order, cells: { 編號: 'A003' } }] },
+      ],
+    })
+    expect(stale.status).toBe(409)
+    expect((await named(shop, '明細')).rows.map((r) => r.cells.品項)).toEqual(['抹茶'])
+
+    // A database the page did not declare answers like one that is not there; the preview only reads.
+    const nowhere = w.unknownNodeId()
+    const to = async (nodeId: string) => ask('database.write_tables', { ...(await both('x')), nodeId })
+    expect(JSON.stringify(await to(other))).toBe(JSON.stringify(await to(nowhere)))
+    const preview = originOf(versions[0]?.previewUrl)
+    await b.open(preview)
+    expect((await ask('database.query', { nodeId: shop, table: '訂單' }, preview)).status).toBe(200)
+    expect((await ask('database.write_tables', await both('x'), preview)).body.error).toMatchObject({
+      code: 'not_allowed',
+    })
+    // Someone who may only look can do no more through a page that may write.
+    const looking = loginOf(bo)
+    await looking.open(at)
+    expect((await looking.api(at, 'database.write_tables', await both('x'))).status).toBe(403)
+
+    const drop = { nodeId: shop, basis: await clock(), ops: [{ op: 'delete', table: '訂單' }] }
+    for (const action of ['database.change_tables', 'database.change_schema', 'database.table_names']) {
+      expect([action, (await ask(action, drop)).status]).toEqual([action, 404])
+    }
+
+    // The table the page meant without saying so is gone: it is told to say which, not given another.
+    await act('database.change_tables', { nodeId: shop, ops: [{ op: 'delete', table: '資料表 1' }] })
+    const lost = await ask('database.query', { nodeId: shop })
+    expect(lost.status).toBe(422)
+    expect(lost.body.error.issues[0]?.message).toContain('訂單、明細')
+    // Not even when only one other is left.
+    await act('database.change_tables', { nodeId: shop, ops: [{ op: 'delete', table: '明細' }] })
+    expect((await ask('database.query', { nodeId: shop })).status).toBe(422)
+  })
 })
 
 describe('a relation out of the app', () => {

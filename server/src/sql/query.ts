@@ -11,11 +11,23 @@ import { type Refusal, statementOf } from './statement'
 export type SqlValue = string | number | null
 export type SqlTable = {
   readonly name: string
-  /** A second name for the same table. */
-  readonly alias: string
+  /** What goes before the name, as in "a"."b". null: nothing. */
+  readonly database: string | null
+  /** Other names for the same table, used without a database. */
+  readonly aliases: readonly string[]
   readonly columns: readonly { readonly name: string; readonly type: 'TEXT' | 'REAL' | 'INTEGER' }[]
   readonly rows: readonly (readonly SqlValue[])[]
 }
+
+/** What a statement can find. */
+export type SqlTables = {
+  readonly tables: readonly SqlTable[]
+  /** Names of more than one table. Without a database before it, using one is an error and not a guess. */
+  readonly ambiguous: readonly string[]
+}
+
+/** SQLite attaches no more to one connection. */
+export const mostDatabases = 10
 
 const engine = isolate<typeof jobs>({ entry: join(import.meta.dir, 'child.ts'), timeoutMs: 5_000, maxMemoryMb: 768 })
 
@@ -29,21 +41,42 @@ export function mentions(sql: string, ...names: readonly string[]): boolean {
   return names.some((n) => text.includes(bare(n)))
 }
 
+/** Whether the name and a dot come right before one of `tables`, as a database's does, and not only before a column. */
+export function qualifies(sql: string, name: string, tables: readonly string[]): boolean {
+  const text = bare(sql)
+  const word = bare(name)
+  const following = tables.map(bare)
+  for (let i = text.indexOf(word); i >= 0; i = text.indexOf(word, i + 1)) {
+    const after = /^\s*\.\s*/.exec(text.slice(i + word.length))
+    if (after && following.some((t) => text.startsWith(t, i + word.length + after[0].length))) return true
+  }
+  return false
+}
+
 export type SqlAnswer =
   | Extract<Selected, { ok: true }>
   | { readonly ok: false; readonly why: Refusal | FailureReason }
   | { readonly ok: false; readonly why: 'sql'; readonly message: string }
+  | { readonly ok: false; readonly why: 'ambiguous'; readonly name: string }
 
 /** `owner` is whose turn it uses in the isolate. */
 export async function select(
   owner: string,
   sql: string,
-  tables: readonly SqlTable[],
+  { tables, ambiguous }: SqlTables,
   most: { readonly rows: number; readonly chars: number },
 ): Promise<SqlAnswer> {
   const statement = statementOf(sql)
   if (!statement.ok) return statement
-  const r = await engine.run('select', owner, { tables, sql: statement.sql, limit: most.rows, chars: most.chars })
+  const r = await engine.run('select', owner, {
+    tables,
+    ambiguous,
+    sql: statement.sql,
+    limit: most.rows,
+    chars: most.chars,
+  })
   if (!r.ok) return { ok: false, why: r.why }
-  return r.value.ok ? r.value : { ok: false, why: 'sql', message: r.value.message }
+  if (r.value.ok) return r.value
+  if (r.value.ambiguous !== undefined) return { ok: false, why: 'ambiguous', name: r.value.ambiguous }
+  return { ok: false, why: 'sql', message: r.value.message }
 }

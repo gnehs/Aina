@@ -1,9 +1,8 @@
-/** Rows of a file against the rows a database has: which are new, which change, and which already say the same. */
+/** Rows of a file against the rows a table has: which are new, which change, and which already say the same. */
 import type { ReadView } from '../actions/define'
-import type { NodeId } from '../core/ids'
 import { text } from '../core/text'
 import { linkReader } from '../kinds/database/links'
-import { loadColumns, loadRows } from '../kinds/database/load'
+import { type DbTable, loadColumns, loadRows } from '../kinds/database/load'
 import {
   type Column,
   cellText,
@@ -53,10 +52,10 @@ function linked(row: MappedRow, columns: readonly Column[], lost: ReturnType<typ
   return cells
 }
 
-export function mergePlan(view: ReadView, nodeId: NodeId, read: readonly MappedRow[], match: string | null): Plan {
+export function mergePlan(view: ReadView, table: DbTable, read: readonly MappedRow[], match: string | null): Plan {
   const lost = losses()
-  const links = linkReader(view)
-  const columns = new Map(loadColumns(view, nodeId).map((c) => [c.id, links.for(c)]))
+  const links = linkReader(view, table.nodeId)
+  const columns = new Map(loadColumns(view, table).map((c) => [c.id, links.for(c)]))
   const linking = [...columns.values()].filter(isLink)
   const rows =
     linking.length === 0
@@ -69,7 +68,7 @@ export function mergePlan(view: ReadView, nodeId: NodeId, read: readonly MappedR
   }
 
   const existing = new Map<string, ReturnType<typeof loadRows>[number]>()
-  for (const row of loadRows(view, nodeId)) {
+  for (const row of loadRows(view, table)) {
     const key = keyText(cellText(row.cells[by.id], by))
     if (key === '') continue
     if (existing.has(key)) lost.add(text.imports.lost.twins, cellText(row.cells[by.id], by))

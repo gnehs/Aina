@@ -351,7 +351,8 @@ export const text = {
     },
   },
   database: {
-    defaults: { name: '名稱', date: '日期', category: '類別', view: '表格' },
+    defaults: { table: (n: number) => `資料表 ${n}`, name: '名稱', date: '日期', category: '類別', view: '表格' },
+    copyOf: (name: string) => `${name} 副本`,
     types: {
       text: '文字',
       number: '數字',
@@ -365,19 +366,24 @@ export const text = {
     },
     actions: {
       query:
-        '查資料庫：依欄位篩選、排序，一次最多 500 列（預設 100，用 offset 接著讀，nextOffset 是 null 就讀完了）。欄位一律用名稱。回傳欄位定義（單選、多選附選項）、符合的總列數和每一列的 rowId 與值；沒出現在 cells 裡的欄位就是空白（勾選欄是沒勾）。filter 的 op：文字和網址用 contains、not_contains、eq、neq，數字和日期用 eq、neq、gt、gte、lt、lte，單選用 eq、neq，多選、關聯和檔案用 contains、not_contains（關聯和檔案比對名稱的一部分），勾選用 eq 配 true 或 false，每種都能用 empty、not_empty。要總和、平均或筆數就用 summaries，會算符合條件的全部列，不只這一頁；要分組統計或一次查好幾個資料庫就用 query_sql。關聯欄的值是「那一列第一欄的文字 (那一列的 rowId)」，檔案欄是「檔名 (檔案編號)」，原樣寫回去就是同一筆。readOnly 的欄位是別的資料庫關聯過來的，要改就到那個資料庫改；這種欄位一格最多列 20 個，超過時 totals 是那一格的總數，要全部就用 filter 查那個資料庫。先帶 limit: 1 可以只看有哪些欄位。回傳的 basis 是之後寫入要帶的版本。',
+        '查資料庫裡的一張資料表（table 寫表名或編號，資料庫只有一張表時可以不寫；有哪些表用 list_tables 看）。依欄位篩選、排序，一次最多 500 列（預設 100，用 offset 接著讀，nextOffset 是 null 就讀完了）。欄位一律用名稱。回傳欄位定義（單選、多選附選項）、符合的總列數和每一列的 rowId 與值；沒出現在 cells 裡的欄位就是空白（勾選欄是沒勾）。filter 的 op：文字和網址用 contains、not_contains、eq、neq，數字和日期用 eq、neq、gt、gte、lt、lte，單選用 eq、neq，多選、關聯和檔案用 contains、not_contains（關聯和檔案比對名稱的一部分），勾選用 eq 配 true 或 false，每種都能用 empty、not_empty。要總和、平均或筆數就用 summaries，會算符合條件的全部列，不只這一頁；要分組統計或一次查好幾張表就用 query_sql。關聯欄的值是「那一列第一欄的文字 (那一列的 rowId)」，檔案欄是「檔名 (檔案編號)」，原樣寫回去就是同一筆。readOnly 的欄位是別的表關聯過來的，要改就到那張表改；這種欄位一格最多列 20 個，超過時 totals 是那一格的總數，要全部就用 filter 查那張表。先帶 limit: 1 可以只看有哪些欄位。回傳的 basis 是之後寫入要帶的版本。',
       tables:
-        '列出專案裡能用 SQL 查的資料庫。一個資料庫就是一張表，回傳表名、欄位和型態、選項、列數，關聯欄多一個 linksTo 說明連到哪張表，join 是怎麼把它們接起來的例子。寫 query_sql 之前先讀這個。',
-      sql: '用 SQL 查專案裡的資料庫，可以跨資料庫 JOIN、GROUP BY、用子查詢和視窗函式（SQLite 語法）。一個資料庫是一張表，表名和欄位名稱用 list_tables 讀到的，用雙引號包起來，文字用單引號，例如 SELECT "類別", SUM("金額") AS 合計 FROM "開銷" GROUP BY "類別"。同名的資料庫可以改用 nodeId 當表名。數字欄是 REAL，日期是 2026-04-01 或 2026-04-01T09:30 的文字，勾選是 1 或 0，單選是選項名稱，多選是選項名稱的 JSON 陣列（用 json_each 展開），檔案是檔名的 JSON 陣列，關聯是對方 _row_id 的 JSON 陣列（寫法看 list_tables 的 join），空白是 NULL。每張表都有 _row_id，要修改查到的列，就把它交給 write_rows 的 rowId，basis 用這裡回傳的。只能查，不能寫；一次一句，最多回 500 列，要更多就自己加 LIMIT 和 OFFSET。',
+        '列出專案裡的資料庫和裡面的每一張資料表：表名、編號、欄位和型態、選項、列數，關聯欄多一個 linksTo 說明連到哪張表。sql 是那張表在 query_sql 裡要寫的名稱，join 是怎麼把有關聯的表接起來的例子。讀寫資料庫之前先讀這個。',
+      sql: '用 SQL 查專案裡的資料表，同一個資料庫和不同資料庫的表都可以 JOIN、GROUP BY、用子查詢和視窗函式（SQLite 語法）。表名用 list_tables 的 sql，欄位名稱用雙引號包起來，文字用單引號，例如 SELECT "類別", SUM("金額") AS 合計 FROM "開銷" GROUP BY "類別"。好幾個資料庫有同名的表時寫 "資料庫"."表"，也可以用表的編號。數字欄是 REAL，日期是 2026-04-01 或 2026-04-01T09:30 的文字，勾選是 1 或 0，單選是選項名稱，多選是選項名稱的 JSON 陣列（用 json_each 展開），檔案是檔名的 JSON 陣列，關聯是對方 _row_id 的 JSON 陣列（寫法看 list_tables 的 join），空白是 NULL。每張表都有 _row_id，要修改查到的列，就把它交給 write_rows 的 rowId，basis 用這裡回傳的。只能查，不能寫；一次一句，最多回 500 列，要更多就自己加 LIMIT 和 OFFSET。',
       writeRows:
-        '寫入資料庫的列。rows 的每一筆不給 rowId 就是新增一列，給 query_table 讀到的 rowId 就是修改那一列；cells 寫「欄位名稱: 值」，只會改有寫到的欄位，null 清掉那一格。日期寫 2026-04-01 或 2026-04-01T09:30（當地時間，不換時區），數字寫數字，勾選寫 true 或 false，單選寫選項名稱，多選寫選項名稱的陣列。關聯寫對方第一欄的文字或 rowId，檔案寫檔名、「資料夾/檔名」或檔案編號，好幾個就用陣列；有同名的會退回並列出編號。單選、多選的值要是現有的選項，要順便新增沒有的選項時加 addOptions: true。after 指定排在哪一列後面（null 是最前面），不寫就加在最後。deletes 是要刪除的 rowId。整批一起成功或一起退回。有人在你讀取後改了同一列或你用到的欄位時會被退回，請重新 query_table 再寫。',
+        '寫入一張資料表的列。table 寫表名或編號，資料庫只有一張表時可以不寫；要一次寫好幾張表用 write_tables。rows 的每一筆不給 rowId 就是新增一列，給 query_table 讀到的 rowId 就是修改那一列；cells 寫「欄位名稱: 值」，只會改有寫到的欄位，null 清掉那一格。日期寫 2026-04-01 或 2026-04-01T09:30（當地時間，不換時區），數字寫數字，勾選寫 true 或 false，單選寫選項名稱，多選寫選項名稱的陣列。關聯寫對方第一欄的文字或 rowId，檔案寫檔名、「資料夾/檔名」或檔案編號，好幾個就用陣列；有同名的會退回並列出編號。單選、多選的值要是現有的選項，要順便新增沒有的選項時加 addOptions: true。after 指定排在哪一列後面（null 是最前面），不寫就加在最後。deletes 是要刪除的 rowId。整批一起成功或一起退回。有人在你讀取後改了同一列或你用到的欄位時會被退回，請重新 query_table 再寫。',
+      writeTables:
+        '一次寫入同一個資料庫裡好幾張表的列，全部成功或全部退回，例如一張訂單和它的明細。writes 照順序執行，每一筆是 { table, rows, deletes }，寫法和 write_rows 一樣。後面的表要關聯到前面剛新增的列時，前面那一列自己給 rowId（row_ 加 26 個大寫英數字）和 create: true，後面的關聯欄就寫那個 rowId；名稱不重複時也可以直接寫第一欄的文字。',
+      changeTables:
+        '新增、改名、移動、複製或刪除資料庫裡的資料表，一次可以做好幾件，全部成功或全部退回。op：add 新增（name，columns 是欄位，寫法和 change_schema 的 add 一樣，不寫就是名稱、日期、類別三欄；after 指定排在哪張表後面，null 是最前面，不寫就排最後）、rename 改名、move 搬到 after 後面、duplicate 複製欄位和檢視（不含資料）、delete 刪除（裡面的資料一起刪，可以用 undo 整個復原）。同一次新增的表可以互相關聯，關聯欄的 table 直接寫表名。同一個資料庫的表名不能重複，最多 50 張，至少留一張。',
       saveRows: '網頁用：儲存人在表格裡改的格子。',
       changeSchema:
-        '改資料庫的欄位，一次可以做好幾件，照順序執行。op：add 新增（type 是 text、number、date、bool、select、multi、url、file、relation，select 和 multi 可附 options 選項名稱，relation 要附 database：要連到的資料庫的標題或 nodeId，可以是自己）、rename 改名、retype 改型態、add_options 加選項、set_options 換掉整份選項（照給的順序；改名寫 { name: 新名稱, from: 舊名稱 }，沒列到的選項會刪掉）、move 搬到 after 欄位後面（null 是最前面）、delete 刪除。column 和 after 都寫欄位名稱。會清掉格子內容的操作會先被退回並說明影響幾格，確定要做再加 discard: true；想先看影響可以用 dry_run: true 加 discard: true。帶 discard: true 刪除欄位、改型態或換選項之前會自動建立還原點。欄位名稱在同一個資料庫裡不能重複。',
-      changeView: '網頁用：新增、改名、移動或刪除資料庫的檢視。',
-      setView: '網頁用：儲存資料庫的篩選、排序、欄寬、隱藏的欄位和底部小計。',
+        '改一張資料表的欄位（table 寫表名或編號，資料庫只有一張表時可以不寫），一次可以做好幾件，照順序執行。op：add 新增（type 是 text、number、date、bool、select、multi、url、file、relation，select 和 multi 可附 options 選項名稱，relation 要附 table：要連到的表的名稱或編號，可以是自己；在另一個資料庫的話再附 database：那個資料庫的標題或 nodeId）、rename 改名、retype 改型態、add_options 加選項、set_options 換掉整份選項（照給的順序；改名寫 { name: 新名稱, from: 舊名稱 }，沒列到的選項會刪掉）、move 搬到 after 欄位後面（null 是最前面）、delete 刪除。column 和 after 都寫欄位名稱。會清掉格子內容的操作會先被退回並說明影響幾格，確定要做再加 discard: true；想先看影響可以用 dry_run: true 加 discard: true。帶 discard: true 刪除欄位、改型態或換選項之前會自動建立還原點。欄位名稱在同一張表裡不能重複。要新增或刪除整張表用 change_tables。',
+      changeView: '網頁用：新增、改名、移動或刪除資料表的檢視。',
+      setView: '網頁用：儲存資料表的篩選、排序、欄寬、隱藏的欄位和底部小計。',
+      tableNames: '網頁用：資料庫有哪些表。',
       linkable: '網頁用：找可以關聯的列。',
-      rows: '網頁用：讀資料庫的欄位、檢視和某個版本之後改過的列。',
+      rows: '網頁用：讀資料庫有哪些表，和其中一張的欄位、檢視、某個版本之後改過的列。',
     },
     rules: {
       badCells: '資料列的內容不是 Aina 能存的格式',
@@ -389,9 +395,21 @@ export const text = {
       stranded: (column: string) => `「${column}」裡還有值，這樣改會讓那些值找不到位置`,
       badView: '檢視的設定不正確',
       lastView: '這是最後一個檢視，不能刪除',
+      badTable: '資料表的設定不正確',
+      noTable: '要寫入的資料表已經不存在',
+      sameTable: (name: string) => `這個資料庫已經有叫「${name}」的資料表`,
+      tooManyTables: (n: number) => `一個資料庫最多 ${n} 張資料表`,
+      lastTable: '這是最後一張資料表，不能刪除',
+      tableHasContent: (name: string) => `「${name}」已經有別人加的內容，不能當作沒建立過。請改用刪除`,
     },
     issues: {
       notADatabase: '這個節點不是資料庫',
+      whichTable: (names: string) => `這個資料庫有好幾張表，請用 table 指定是哪一張：${names}`,
+      noTable: (ref: string, names: string) =>
+        `這個資料庫沒有「${ref}」這張表。現有的表：${names}。它可能剛被改名或刪除，請用 list_tables 重新讀取`,
+      firstTableGone: (names: string) => `這個資料庫原本的那張表已經刪除了，請用 table 指定要用哪一張：${names}`,
+      tableNameTaken: (name: string) => `這個資料庫已經有叫「${name}」的資料表，請換一個名稱`,
+      tableLimit: (n: number) => `一個資料庫最多 ${n} 張資料表，請先刪掉用不到的`,
       rowId: 'rowId 要用 query_table 讀到的編號（row_ 開頭）',
       noColumn: (name: string, columns: string) =>
         `沒有「${name}」這個欄位。現有的欄位：${columns}。欄位可能剛被改名或刪除，請用 query_table 重新讀取`,
@@ -401,11 +419,11 @@ export const text = {
       noOption: (column: string, got: string, options: string) =>
         `「${column}」沒有「${got}」這個選項。${options ? `現有的選項：${options}` : '目前沒有任何選項'}。要新增的話，寫入時加 addOptions: true，或先用 change_schema 的 add_options`,
       tooLong: (column: string) => `「${column}」的內容太長了`,
-      tooBig: '一個資料庫最多 50,000 列、全部內容 2,000 萬字。請刪掉不需要的列，或分成幾個資料庫',
+      tooBig: '一張資料表最多 50,000 列、全部內容 2,000 萬字。請刪掉不需要的列，或分成幾張表',
       tooMuchAtOnce: '一次寫入牽涉到的內容最多 500 萬字（改到或刪掉的列原本的內容也算），請分成幾次',
       rewritesTooLong: '這些修改合起來要重寫的內容太多，請分成幾次',
       tooManyRewrites: (rows: number, ops: number) =>
-        `這個資料庫有 ${rows} 列，改型態、換選項和刪除欄位合計一次最多 ${ops} 件，請分成幾次`,
+        `這張資料表有 ${rows} 列，改型態、換選項和刪除欄位合計一次最多 ${ops} 件，請分成幾次`,
       badValue: {
         text: (column: string, got: string) => `「${column}」是文字欄，不能存「${got}」`,
         number: (column: string, got: string) =>
@@ -422,20 +440,20 @@ export const text = {
           `「${column}」是關聯欄，不能存「${got}」。請寫對方第一欄的文字或 rowId`,
       },
       tooManyLinks: (column: string) => `「${column}」一格最多放 200 筆`,
-      noTarget: (column: string) => `「${column}」連到的資料庫看不到：可能已刪除，或你沒有權限。這一欄現在不能寫`,
+      noTarget: (column: string) => `「${column}」連到的資料表看不到：可能已刪除，或你沒有權限。這一欄現在不能寫`,
       filesUnseen: (column: string) => `「${column}」是檔案欄，這裡讀不到檔案庫，不能寫`,
-      noLinked: (column: string, database: string, got: string) =>
-        `「${column}」連到「${database}」，那裡沒有「${got}」這一列。請寫那個資料庫第一欄的文字，或用 query_table 查 rowId；還沒有的話先用 write_rows 新增`,
-      manyLinked: (column: string, database: string, got: string, ids: readonly string[]) =>
-        `「${column}」連到的「${database}」裡有 ${ids.length} 列叫「${got}」，請改寫 rowId：${ids.slice(0, 10).join('、')}`,
+      noLinked: (column: string, table: string, got: string) =>
+        `「${column}」連到「${table}」，那裡沒有「${got}」這一列。請寫那張表第一欄的文字，或用 query_table 查 rowId；還沒有的話先用 write_rows 新增`,
+      manyLinked: (column: string, table: string, got: string, ids: readonly string[]) =>
+        `「${column}」連到的「${table}」裡有 ${ids.length} 列叫「${got}」，請改寫 rowId：${ids.slice(0, 10).join('、')}`,
       noFile: (column: string, got: string) =>
         `「${column}」是檔案欄，檔案庫裡沒有「${got}」。請寫檔名、「資料夾/檔名」或檔案編號`,
       manyFiles: (column: string, got: string, ids: readonly string[]) =>
         `「${column}」：檔案庫裡有 ${ids.length} 個檔案叫「${got}」，請寫「資料夾/檔名」或檔案編號：${ids.slice(0, 10).join('、')}`,
-      writeOtherSide: (column: string, database: string, source: string) =>
-        `「${column}」是「${database}」關聯過來的，不能在這裡寫。請改「${database}」的「${source}」`,
-      needsDatabase: '關聯欄要附上 database：要連到的資料庫的標題或 nodeId',
-      databaseOnlyInRelation: '只有關聯欄要附 database',
+      writeOtherSide: (column: string, table: string, source: string) =>
+        `「${column}」是「${table}」關聯過來的，不能在這裡寫。請改「${table}」的「${source}」`,
+      needsTable: '關聯欄要附上 table：要連到的資料表的名稱或編號。在另一個資料庫的話再附 database',
+      targetOnlyInRelation: '只有關聯欄要附 table 和 database',
       noDatabase: (ref: string, titles: readonly string[]) =>
         `這個專案裡沒有「${ref}」這個資料庫。${titles.length ? `現有的資料庫：${titles.join('、')}` : ''}`,
       manyDatabases: (ref: string, ids: readonly string[]) =>
@@ -443,12 +461,12 @@ export const text = {
       noOp: (column: string, type: string, ops: string) => `「${column}」是${type}欄，篩選可以用：${ops}`,
       filterTooLong: '篩選的值最多 1,000 個字',
       noView: '找不到這個檢視，它可能已經被刪除',
-      tooManyViews: (n: number) => `一個資料庫最多 ${n} 個檢視，請先刪掉用不到的`,
+      tooManyViews: (n: number) => `一張資料表最多 ${n} 個檢視，請先刪掉用不到的`,
       viewTooBig: '檢視的設定太多了，請刪掉幾個篩選條件',
       filterNeedsValue: '這個篩選條件要附上 value。要找空白的格子請用 op: empty',
       noSummary: (column: string, kinds: string) => `「${column}」只能算：${kinds}。總和和平均要用數字欄`,
       nameTaken: (name: string) => `已經有叫「${name}」的欄位，請換一個名稱`,
-      columnLimit: '一個資料庫最多 100 個欄位',
+      columnLimit: '一張資料表最多 100 個欄位',
       optionLimit: '一個欄位最多 200 個選項，每個選項的名稱最多 100 個字',
       optionsOnlyInChoice: '只有單選和多選欄有選項',
       sameOption: (name: string) => `選項「${name}」重複了`,
@@ -470,13 +488,16 @@ export const text = {
         too_large: '查到的內容太多了，請少查幾個欄位或加上 LIMIT',
       },
       busy: '現在同時有太多查詢，請過一會再試',
-      tooBig: '這幾個資料庫合起來超過 2,000 萬字，請一次少查幾個',
+      tooBig: '這幾張表合起來超過 2,000 萬字，請一次少查幾張',
       failed: (message: string, known: string) => `SQL 有錯：${message}。欄位和表名用雙引號，文字用單引號。${known}`,
-      table: (name: string, columns: string) => `"${name}"（${columns}）`,
-      known: (tables: string) => `可以查的資料庫：${tables}`,
+      ambiguous: (name: string, tables: string) => `有好幾張表叫「${name}」，請寫清楚是哪一張：${tables}`,
+      tooManyDatabases: (n: number) =>
+        `用「"資料庫"."表"」的寫法，一次最多查 ${n} 個資料庫。名稱沒有重複的表只寫表名就好`,
+      table: (sql: string, columns: string) => `${sql}（${columns}）`,
+      known: (tables: string) => `可以查的表：${tables}`,
       none: '這個專案還沒有資料庫',
       join: (from: string, column: string, to: string) =>
-        `SELECT a.*, b.* FROM "${from}" AS a JOIN json_each(a."${column}") AS j JOIN "${to}" AS b ON b."_row_id" = j.value（沒有關聯的列也要留著，就把兩個 JOIN 都換成 LEFT JOIN）`,
+        `SELECT a.*, b.* FROM ${from} AS a JOIN json_each(a.${column}) AS j JOIN ${to} AS b ON b."_row_id" = j.value（沒有關聯的列也要留著，就把兩個 JOIN 都換成 LEFT JOIN）`,
     },
     describe: {
       add: (name: string, type: string) => `新增欄位「${name}」（${type}）`,
@@ -490,13 +511,19 @@ export const text = {
       renameView: (from: string, to: string) => `檢視「${from}」改名為「${to}」`,
       moveView: (name: string) => `移動檢視「${name}」`,
       removeView: (name: string) => `刪除檢視「${name}」`,
+      addTable: (name: string) => `新增資料表「${name}」`,
+      renameTable: (from: string, to: string) => `資料表「${from}」改名為「${to}」`,
+      moveTable: (name: string) => `移動資料表「${name}」`,
+      copyTable: (from: string, to: string) => `複製資料表「${from}」的欄位成「${to}」`,
+      removeTable: (name: string) => `刪除資料表「${name}」`,
+      importTable: (file: string, name: string, rows: number) => `從「${file}」匯入資料表「${name}」（${rows} 列）`,
       linked: (n: number) => `${n} 筆`,
       files: (n: number) => `${n} 個檔案`,
     },
   },
   doc: {
     actions: {
-      read: '把一份文件讀成 Markdown。blocks 是每個頂層區塊的編號和它在 markdown 裡的起訖位置（start、end，字元索引），改某一段時用它指定；start 和 end 相同的是空白段落。編號清單的數字是依位置算出來的，只有清單第一項的數字會存下來。回傳的 basis 是之後寫入要帶的版本。嵌入是一行 ![標題](aina://sheet/節點編號)，標題是那個節點現在的標題，要改標題請用 rename_node；標題空白表示找不到那個節點，或你看不到它。',
+      read: '把一份文件讀成 Markdown。blocks 是每個頂層區塊的編號和它在 markdown 裡的起訖位置（start、end，字元索引），改某一段時用它指定；start 和 end 相同的是空白段落。編號清單的數字是依位置算出來的，只有清單第一項的數字會存下來。回傳的 basis 是之後寫入要帶的版本。嵌入是一行 ![標題](aina://sheet/節點編號)，標題是那個節點現在的標題，要改標題請用 rename_node；aina://database/節點編號?view=資料表編號 是資料庫裡的某一張資料表，標題會是「資料庫・資料表」；標題空白表示找不到那個節點，或你看不到它。',
       replaceSpan:
         '把文件裡的一段文字換成另一段（Markdown）。find 必須在 read_doc 讀到的 markdown 裡剛好出現一次，找不到或出現多次都會退回；請多帶一些前後文讓它唯一。只會重寫被 find 碰到的段落，其他段落不動。',
       insert:
@@ -549,11 +576,13 @@ export const text = {
   imports: {
     actions: {
       preview:
-        '看檔案庫裡的一個檔案匯入後會是什麼樣子，不會改動任何東西。fileId 用 list_files 查，或先用 create_upload_url 上傳。能匯入：Excel（.xlsx、.xlsm）成試算表或資料庫，CSV 和 TSV 成資料庫或試算表，Word（.docx）、Markdown、HTML、純文字成文件。as 不填就用建議的那種。資料庫的預覽會列出找到的標題列、每一欄的名稱和型態、前 20 列；要改就把 table 傳回來：tab 是工作表名稱，headerRow 是標題在第幾列（從 1 算，null 表示沒有標題列），columns 是要匯入的欄（source 是檔案裡的第幾欄，從 1 算）。中文變亂碼時用 encoding 指定編碼。lost 是不會帶過來的東西，匯入前先告訴使用者。',
-      run: '把檔案庫裡的一個檔案匯入成新的節點，放在 parentId 底下（null 是最上層）。參數和 preview_import 一樣，建議先預覽。原本的檔案留在檔案庫，回傳的 lost 是沒有帶過來的東西，請轉告使用者。',
+        '看檔案庫裡的一個檔案匯入後會是什麼樣子，不會改動任何東西。fileId 用 list_files 查，或先用 create_upload_url 上傳。能匯入：Excel（.xlsx、.xlsm）成試算表或資料庫，CSV 和 TSV 成資料庫或試算表，Word（.docx）、Markdown、HTML、純文字成文件。as 不填就用建議的那種。匯入成資料庫時，一張工作表變成一張資料表，一次預覽一張：回傳 tabs 是檔案裡全部的工作表（usual 是沒指定時會匯入的），以及這一張找到的標題列、每一欄的名稱和型態、前 20 列。要看別張或改讀法就給 table：tab 是工作表名稱，headerRow 是標題在第幾列（從 1 算，null 表示沒有標題列），columns 是要匯入的欄（source 是檔案裡的第幾欄，從 1 算）。中文變亂碼時用 encoding 指定編碼。lost 是不會帶過來的東西，匯入前先告訴使用者。',
+      run: '把檔案庫裡的一個檔案匯入成新的節點，放在 parentId 底下（null 是最上層）。建議先用 preview_import 預覽。匯入成資料庫時，tables 是要匯入的工作表，每一項的 tab、headerRow、columns 和預覽的 table 一樣，另外可以用 name 取資料表的名稱；不寫 tables 就匯入每一張看得到而且有內容的工作表，全部放進同一個資料庫。原本的檔案留在檔案庫，回傳的 lost 是沒有帶過來的東西，請轉告使用者。',
+      tables:
+        '把檔案庫裡的 Excel 或 CSV 匯入現有的資料庫，每一張工作表變成一張新的資料表。tables 的寫法和 import_file 一樣，建議先用 preview_import（as: database）預覽。名稱和現有的表重複時會自動加上編號，自己用 name 指定的則會退回。要把列加進已經有的表，請用 import_rows。',
       previewRows:
-        '看一個檔案匯入現有的資料庫會怎樣，不會改動任何東西。欄位依名稱對應，要自己指定就用 mapping（source 是檔案裡的第幾欄，從 1 算；column 是資料庫的欄位名稱）。match 填一個欄位名稱，就用那一欄比對：值相同的列更新，沒有的新增。回傳會新增、更新和不變的列數；mapping 是空的表示沒有任何一欄對得上，請看 preview.columns 自己指定。',
-      rows: '把檔案裡的列匯入現有的資料庫，參數和 preview_import_rows 一樣。不填 match 就全部加在最後面；填了就用那一欄比對，更新已有的列、新增沒有的列，動手前會自動建立還原點。檔案裡空白的格子不會清掉資料庫裡原本的值。',
+        '看一個檔案匯入現有的資料表會怎樣，不會改動任何東西。nodeId 是資料庫，intoTable 是表名或編號，資料庫只有一張表時可以不寫；table 是要讀檔案裡的哪一張工作表和標題列。欄位依名稱對應，要自己指定就用 mapping（source 是檔案裡的第幾欄，從 1 算；column 是資料表的欄位名稱）。match 填一個欄位名稱，就用那一欄比對：值相同的列更新，沒有的新增。回傳會新增、更新和不變的列數；mapping 是空的表示沒有任何一欄對得上，請看 preview.columns 自己指定。',
+      rows: '把檔案裡的列匯入現有的資料表，參數和 preview_import_rows 一樣。不填 match 就全部加在最後面；填了就用那一欄比對，更新已有的列、新增沒有的列，動手前會自動建立還原點。檔案裡空白的格子不會清掉原本的值。',
       source: '網頁用：這個節點是從哪個檔案匯入的，當時有哪些東西沒帶過來。',
     },
     picture: '圖片',
@@ -564,9 +593,9 @@ export const text = {
     issues: {
       cannot: (kind: string) => `這種檔案不能匯入成${kind}`,
       kinds: { sheet: '試算表', database: '資料庫', doc: '文件' },
-      optionsOnlyInTables: 'table 只有匯入成資料庫時才用得到',
+      optionsOnlyInTables: (field: string) => `${field} 只有匯入成資料庫時才用得到`,
       encodingOnlyInText: '只有文字檔（CSV、Markdown、HTML、純文字）能指定編碼',
-      noMapping: '檔案裡沒有任何一欄對得上這個資料庫的欄位。請用 mapping 指定哪一欄放進哪個欄位',
+      noMapping: '檔案裡沒有任何一欄對得上這張資料表的欄位。請用 mapping 指定哪一欄放進哪個欄位',
       matchNotMapped: (column: string) => `要用「${column}」比對，檔案裡得有一欄對應到它`,
       matchBool: '勾選欄不能拿來比對',
     },
@@ -593,13 +622,17 @@ export const text = {
       tooManyTabs: (max: number) => `工作表太多了，最多 ${max} 個`,
       tooManyCells: (max: number) =>
         `內容太多了，一份試算表最多 ${max.toLocaleString('en-US')} 格。資料多的時候請匯入成資料庫`,
-      tooManyColumns: (found: number, max: number) => `有 ${found} 欄，一個資料庫最多 ${max} 欄。請只選需要的欄位`,
+      tooManyColumns: (found: number, max: number) => `有 ${found} 欄，一張資料表最多 ${max} 欄。請只選需要的欄位`,
       tooManyRows: (found: number, max: number) =>
-        `有 ${found.toLocaleString('en-US')} 列，一個資料庫最多 ${max.toLocaleString('en-US')} 列。請拆成幾個檔案`,
+        `有 ${found.toLocaleString('en-US')} 列，一張資料表最多 ${max.toLocaleString('en-US')} 列。請拆成幾個檔案`,
+      tooManyRowsInAll: (max: number) =>
+        `這些工作表合起來太多列了，一次最多匯入 ${max.toLocaleString('en-US')} 列。請分幾次匯入`,
+      tooManyTables: (found: number, max: number) =>
+        `有 ${found} 張工作表，一個資料庫最多 ${max} 張資料表。請只選需要的`,
       sheetTooBig: (name: string, rows: number, columns: number) =>
         `「${name}」太大了，一個工作表最多 ${rows.toLocaleString('en-US')} 列、${columns.toLocaleString('en-US')} 欄`,
       sheetTooFull: (name: string) => `「${name}」的合併儲存格或備註太多了`,
-      tooMuchText: '內容太多了，一個資料庫一次最多匯入 500 萬字。請拆成幾個檔案，或只選需要的欄位',
+      tooMuchText: '內容太多了，一次最多匯入 500 萬字。請拆成幾個檔案，或只選需要的欄位',
     },
     lost: {
       aboveHeader: '標題列上面的列',
@@ -610,7 +643,7 @@ export const text = {
       noOption: (column: string) => `「${column}」裡放不進選項的值`,
       noLinked: (column: string) => `「${column}」找不到同名的列或檔案`,
       manyLinked: (column: string) => `「${column}」有好幾個同名的列或檔案，不知道是哪一個`,
-      noTarget: (column: string) => `「${column}」連到的資料庫看不到`,
+      noTarget: (column: string) => `「${column}」連到的資料表看不到`,
       formulaError: '計算結果是錯誤的公式',
       uncomputed: '檔案裡沒有存計算結果的公式',
       formulaOutside: '用到其他檔案的公式，只留下計算結果',
@@ -646,7 +679,7 @@ export const text = {
       pictureType: '不支援的圖片格式',
       tooManyPictures: '太多或太大的圖片',
       duplicateKeys: '檔案裡重複的列，用最後一筆',
-      twins: '資料庫裡有好幾列的值相同，只更新第一列',
+      twins: '資料表裡有好幾列的值相同，只更新第一列',
     },
     rules: {
       badSource: '匯入來源的紀錄格式不正確',
@@ -720,7 +753,7 @@ export const text = {
     listTab: '下拉選單清單',
     hiddenEmbed: '嵌入的內容',
     actions: {
-      run: '把試算表、資料庫或文件匯出成一般人能開的檔案，回傳 15 分鐘內有效的下載網址。試算表和資料庫可選 xlsx 或 csv，文件可選 docx 或 md（有圖片時是 zip）。csv 一次一張工作表（tab）。資料庫加 currentView 就照檢視的篩選、排序和隱藏欄（第一個檢視，或 viewId 指定的那個）。lost 列出檔案裡帶不過去的東西',
+      run: '把試算表、資料庫或文件匯出成一般人能開的檔案，回傳 15 分鐘內有效的下載網址。試算表和資料庫可選 xlsx 或 csv，文件可選 docx 或 md（有圖片時是 zip）。csv 一次一張：試算表用 tab 指定工作表，資料庫用 table 指定資料表（表名或編號）。資料庫匯出 xlsx 時每張資料表一個工作表，給 table 就只匯出那一張。加 currentView 就照那張表檢視的篩選、排序和隱藏欄（第一個檢視，或 viewId 指定的那個）。lost 列出檔案裡帶不過去的東西',
       save: '匯出成檔案並直接存進檔案庫的「匯出」資料夾，每次都是新檔案。參數和 export_node 一樣',
     },
     issues: {
@@ -728,6 +761,8 @@ export const text = {
       format: (possible: string) => `這種節點只能匯出成 ${possible}`,
       tabOnlyInCsv: 'tab 只用在試算表匯出 csv',
       viewOnlyInTables: 'currentView 和 viewId 只用在資料庫',
+      tableOnlyInDatabase: 'table 只用在資料庫',
+      tooBigTogether: '這個資料庫太大了，不能一次全部匯出。請用 table 一次匯出一張資料表',
       noTab: (names: string) => `沒有這張工作表。這個試算表有：${names}`,
       busy: '現在有太多匯出在進行，請稍後再試',
       tooLarge: '內容太大或太複雜，沒辦法做成這個格式',
@@ -737,6 +772,7 @@ export const text = {
       csvLooks: 'csv 只保留值，不含樣式、合併和備註',
       csvFormulas: '公式只留下算出的值',
       otherTabs: '沒有放進這個檔案的其他工作表',
+      otherTables: '沒有放進這個檔案的其他資料表',
       tabRenamed: '為了讓 Excel 打得開而改名的工作表',
       controlChars: '拿掉了檔案格式放不下的控制字元',
       longText: '超過一格 32,767 字上限而被截斷的文字',
@@ -767,7 +803,7 @@ export const text = {
     },
     /** Shown to agents with every get_app: how to write an app here. */
     howTo: (dir: string) =>
-      `先 git clone（帳號隨意填，密碼是你的 Aina token），再改 ${dir}/。完整說明在 repo 根目錄的 AGENTS.md。git push 之後平台會自動建置，push 的輸出和 get_app 都看得到結果。讀寫資料用 @aina/sdk，畫面用 components 列的 @aina/ui 元件，要用到的節點編號先寫進 ${dir}/aina.json。建置成功後自己先試：browser_open 的 app 填這個節點和 version: preview，再用 browser_devtools 看主控台，有錯就修（要主人先允許你用瀏覽器）。上線要由人按，做好後用 request_app_publish 說明改了什麼`,
+      `先 git clone（帳號隨意填，密碼是你的 Aina token），再改 ${dir}/。完整說明在 repo 根目錄的 AGENTS.md。git push 之後平台會自動建置，push 的輸出和 get_app 都看得到結果。讀寫資料用 @aina/sdk，畫面用 components 列的 @aina/ui 元件，要用到的節點編號先寫進 ${dir}/aina.json。資料庫的表用 database('節點編號').table('表名') 讀、寫和監看，React 用 useRows({ database, table })，好幾張表要一起成功或失敗用 writeTables，錯誤的 code 是 conflict 就重讀再試；有哪些表和欄位先用 list_tables 查。建置成功後自己先試：browser_open 的 app 填這個節點和 version: preview，再用 browser_devtools 看主控台，有錯就修（要主人先允許你用瀏覽器）。上線要由人按，做好後用 request_app_publish 說明改了什麼`,
     /** Also with every get_app: the components an app's screen is made of. */
     uiCatalog: (lines: string, example: string) =>
       `import { … } from '@aina/ui'。樣式會自己載入，深色、手機和鍵盤都處理好了，不用另外寫 CSS。
