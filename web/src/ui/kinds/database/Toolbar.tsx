@@ -1,5 +1,5 @@
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
-import { ArrowUpDown, Columns3, ListFilter, type LucideIcon, Plus, X } from 'lucide-react'
+import { ArrowUpDown, Columns3, ListFilter, type LucideIcon, Plus, Undo2, X } from 'lucide-react'
 import { type ReactNode, useId, useState } from 'react'
 import {
   type CellValue,
@@ -330,6 +330,8 @@ export function Toolbar({
   setDrafts,
   onView,
   onAddRow,
+  canUndo,
+  onUndo,
   status,
 }: {
   tabs: ReactNode
@@ -343,6 +345,8 @@ export function Toolbar({
   setDrafts: (d: readonly Draft[]) => void
   onView: (patch: ViewPatch) => void
   onAddRow: () => void
+  canUndo: boolean
+  onUndo: () => void
   status: ReactNode
 }) {
   return (
@@ -397,6 +401,18 @@ export function Toolbar({
             ))}
           </ul>
         </ToolPopover>
+      ) : null}
+      {editable ? (
+        <button
+          type="button"
+          className="icon-button db-undo"
+          aria-label={t.undo.button}
+          title={t.undo.keys}
+          disabled={!canUndo}
+          onClick={onUndo}
+        >
+          <Undo2 size={16} strokeWidth={1.75} aria-hidden="true" />
+        </button>
       ) : null}
       {status}
       {editable ? (

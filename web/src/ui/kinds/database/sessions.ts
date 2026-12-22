@@ -33,6 +33,7 @@ function serverLink(projectId: ProjectId, nodeId: NodeId): Link {
     async undo(changeId) {
       const r = await workspace.undo(projectId, { changeId })
       if (!r.ok) throw r.error
+      return r.changeId
     },
     async writers() {
       const { changes } = await api.call('history.list_changes', { projectId, limit: 30 })

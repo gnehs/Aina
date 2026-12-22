@@ -103,7 +103,8 @@ async function setup(seed = 1) {
       const r = await send<Output<'database.change_schema'>>('database.change_schema', { nodeId, ...input })
       return { effects: r.value.effects, changeId: r.changeId }
     },
-    undo: async (changeId) => void (await send('history.undo', { changeId })),
+    undo: async (changeId) =>
+      (await send<Output<'history.undo'>>('history.undo', { changeId })).value.change?.changeId ?? null,
     writers: async () => new Map(),
     inTree: () => true,
     report: (error) => {
@@ -137,16 +138,17 @@ const cellClashes = (s: TableSession) => s.snapshot().clashes.flatMap((c) => (c.
 
 const shown = (rows: readonly { id: string; cells: object }[]) => rows.map((r) => [r.id, r.cells])
 
-describe('one table, step by step', () => {
-  const named = async (words: string) => {
-    const it = await setup()
-    const a = await it.open()
-    const id = a.create(undefined)
-    a.edit(id, columnOf(a, 'col_name'), words, null)
-    await it.through(a.save())
-    return { ...it, a, id, cell: (s: TableSession) => s.row(id)?.cells.col_name }
-  }
+/** One row, saved, with these words in its first column. */
+const named = async (words: string) => {
+  const it = await setup()
+  const a = await it.open()
+  const id = a.create(undefined)
+  a.edit(id, columnOf(a, 'col_name'), words, null)
+  await it.through(a.save())
+  return { ...it, a, id, cell: (s: TableSession) => s.row(id)?.cells.col_name }
+}
 
+describe('one table, step by step', () => {
   test('someone else changed the same cell: both versions are kept until one is picked', async () => {
     const { open, through, server, a, id, cell, close } = await named('清水寺')
     const b = await open()
@@ -619,7 +621,9 @@ describe('one table, step by step', () => {
     net.refusal = { code: 'unauthenticated', message: 'someone else' }
     a.edit(id, columnOf(a, 'col_name'), '清水寺（晚上）', '清水寺')
     const other = a.create(undefined)
-    await through(a.save())
+    // Trying again by itself may be under way.
+    do await through(a.save())
+    while (a.snapshot().save.kind === 'saving')
     expect(a.snapshot()).toMatchObject({ phase: 'ready', save: { kind: 'offline' }, clashes: [] })
     expect(a.unsaved()).toBe(true)
     net.refusal = null
@@ -651,7 +655,170 @@ describe('one table, step by step', () => {
   })
 })
 
+describe('undo', () => {
+  /** What the server has, and what is on screen, which must not differ. */
+  const both = async (a: TableSession, server: () => Promise<Rows>) => {
+    const now = shown([...(await server()).rows].sort((x, y) => (x.pos < y.pos ? -1 : 1)))
+    expect(shown(a.snapshot().rows)).toEqual(now)
+    return now.map(([, cells]) => cells)
+  }
+
+  test('one thing at a time, back to the start and forward again', async () => {
+    const { through, server, a, id, close } = await named('清水寺')
+    const [name, day] = [columnOf(a, 'col_name'), columnOf(a, 'col_date')]
+    const states: unknown[] = [await both(a, server)]
+    const then = async () => {
+      await through(a.save())
+      states.push(await both(a, server))
+    }
+    a.edit(id, name, '清水寺（晚上）', '清水寺')
+    await then()
+    const added = a.create(id)
+    await then()
+    a.edit(added, name, '嵐山', null)
+    await then()
+    a.move(added, null)
+    await then()
+    // Two cells, one thing: a date with its end.
+    const dates = a.step('dates')
+    a.edit(id, day, '2026-04-01', null, dates)
+    a.edit(added, day, '2026-04-02', null, dates)
+    await then()
+    a.remove(id)
+    await then()
+    await through(a.change([{ op: 'delete', column: 'col_type' }]))
+    states.push(await both(a, server))
+
+    for (const wanted of states.slice(0, -1).toReversed()) {
+      expect((await through(a.undo())).kind).toBe('done')
+      await through(a.save())
+      expect(await both(a, server)).toEqual(wanted as never)
+    }
+    for (const wanted of states.slice(1)) {
+      expect((await through(a.redo())).kind).toBe('done')
+      await through(a.save())
+      expect(await both(a, server)).toEqual(wanted as never)
+    }
+    expect(await through(a.redo())).toEqual({ kind: 'nothing' })
+    close()
+  })
+
+  test('what was done while offline is still undone one at a time', async () => {
+    const { through, server, net, a, id, close } = await named('清水寺')
+    const [name, day] = [columnOf(a, 'col_name'), columnOf(a, 'col_date')]
+    net.loss = 1
+    a.edit(id, name, '清水寺（晚上）', '清水寺')
+    const added = a.create(undefined)
+    a.edit(added, name, '嵐山', null)
+    a.edit(id, day, '2026-04-01', null)
+    await through(a.save())
+    expect((await through(a.undo())).kind).toBe('waiting')
+    net.loss = 0
+    a.retry()
+    await through(a.save())
+    expect(await both(a, server)).toEqual([
+      { col_name: '清水寺（晚上）', col_date: '2026-04-01' },
+      { col_name: '嵐山' },
+    ])
+    await through(a.undo())
+    expect(await both(a, server)).toEqual([{ col_name: '清水寺（晚上）' }, { col_name: '嵐山' }])
+    await through(a.undo())
+    expect(await both(a, server)).toEqual([{ col_name: '清水寺（晚上）' }, {}])
+    await through(a.undo())
+    await through(a.undo())
+    expect(await both(a, server)).toEqual([{ col_name: '清水寺' }])
+    close()
+  })
+
+  test('what someone changed since is left alone, and it says so', async () => {
+    const { open, through, server, a, id, close } = await named('清水寺')
+    const name = columnOf(a, 'col_name')
+    const other = a.create(undefined)
+    await through(a.save())
+    a.edit(other, name, '嵐山', null)
+    await through(a.save())
+    a.edit(id, name, '清水寺（晚上）', '清水寺')
+    await through(a.save())
+    const b = await open()
+    b.edit(id, name, '清水寺（早上）', '清水寺（晚上）')
+    await through(b.save())
+    expect(await through(a.undo())).toMatchObject({ kind: 'refused', partly: false })
+    expect((await server()).rows.find((r) => r.id === id)?.cells.col_name).toBe('清水寺（早上）')
+    // It does not stand in the way of what came before it.
+    expect((await through(a.undo())).kind).toBe('done')
+    expect((await server()).rows.find((r) => r.id === other)?.cells).toEqual({})
+    close()
+  })
+
+  test('many cells and new rows in one go are one step', async () => {
+    const { through, server, a, id, close } = await named('清水寺')
+    const [name, day] = [columnOf(a, 'col_name'), columnOf(a, 'col_date')]
+    const paste = a.step('paste')
+    const ids = [id, ...a.append(1200, paste)]
+    a.fill(
+      ids.flatMap((rowId, i) => [
+        { rowId, column: name, value: `景點 ${i}` },
+        { rowId, column: day, value: '2026-04-01' },
+      ]),
+      paste,
+    )
+    await through(a.save())
+    const rows = await both(a, server)
+    expect([rows.length, rows[0], rows[1200]]).toEqual([
+      1201,
+      { col_name: '景點 0', col_date: '2026-04-01' },
+      { col_name: '景點 1200', col_date: '2026-04-01' },
+    ])
+    await through(a.undo())
+    expect(await both(a, server)).toEqual([{ col_name: '清水寺' }])
+    close()
+  })
+})
+
 describe('two people, a bad network', () => {
+  test.each([...Array(40).keys()])('seed %i: undoing and doing again leaves both alike', async (seed) => {
+    const { open, server, net, chance, int, happen, through, close } = await setup(2_000_000 + seed)
+    const [a, b] = [await open(), await open()]
+    for (let i = 0; i < 3; i++) a.create(undefined)
+    await through(a.save())
+    net.loss = 0.2
+    for (let i = 0; i < 80; i++) {
+      const s = chance(0.7) ? a : b
+      const { rows } = s.snapshot()
+      const [row, other] = [rows[int(rows.length)], rows[int(rows.length)]]
+      const what = int(100)
+      if (!row || !other || what < 10) s.create(chance(0.5) ? other?.id : undefined)
+      else if (what < 45) s.edit(row.id, columnOf(s, 'col_name'), `v${i}`, row.cells.col_name ?? null)
+      else if (what < 52 && row !== other) s.move(row.id, other.id)
+      else if (what < 60) void s.remove(row.id)
+      else if (what < 66) {
+        const step = s.step('paste')
+        const added = s.append(2, step)
+        s.fill(
+          added.map((rowId) => ({ rowId, column: columnOf(s, 'col_name'), value: `p${i}` })),
+          step,
+        )
+      } else if (what < 85) void s.undo()
+      else if (what < 92) void s.redo()
+      else void s.sync()
+      await happen(int(6))
+    }
+    net.loss = 0
+    for (let i = 0; i < 40; i++) {
+      for (const s of [a, b]) await through(s.save().then(() => s.sync()))
+      const open = [a, b].filter((s) => s.snapshot().clashes.length)
+      if (i > 3 && open.length === 0) break
+      for (const s of open) for (const c of s.snapshot().clashes) c.kind === 'row' ? s.settle(c) : s.resolve(c, 'mine')
+    }
+    const now = shown([...(await server()).rows].sort((x, y) => (x.pos < y.pos ? -1 : 1)))
+    for (const s of [a, b]) {
+      expect(s.snapshot().save).not.toMatchObject({ kind: 'failed' })
+      expect(s.unsaved()).toBe(false)
+      expect(shown(s.snapshot().rows)).toEqual(now)
+    }
+    close()
+  })
+
   test.each([...Array(60).keys(), 79, 105, 604, 643, 5520])(
     'seed %i: nothing typed is lost and both end up alike',
     async (seed) => {

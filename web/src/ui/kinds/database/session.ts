@@ -26,6 +26,7 @@ import { failureOf } from '../../../state/feedback'
 import type { StrandedWork } from '../../../state/stranded'
 import { text } from '../../../text'
 import { type CellEdit, type CellNow, carry, changedSince, judge, type Theirs } from './rules'
+import { type Deed, type Step, Steps } from './steps'
 
 type Loaded = Extract<Output<'database.rows'>, { unchanged: false }>
 type ServerRow = Loaded['rows'][number]
@@ -82,8 +83,8 @@ export type Link = {
   setView(input: Omit<Input<'database.set_view'>, Target>): Promise<void>
   changeView(input: Omit<Input<'database.change_view'>, Target>): Promise<{ viewId: string; changeId: string | null }>
   changeSchema(input: Omit<Input<'database.change_schema'>, Target> & { dry_run?: boolean }): Promise<SchemaChange>
-  /** Undoes a change in the history. Throws when that was refused or got no answer. */
-  undo(changeId: string): Promise<void>
+  /** Undoes a change in the history; the id is of the change that did it. Throws when that was refused or got no answer. */
+  undo(changeId: string): Promise<string | null>
   /** Who last wrote each row, among the latest changes. */
   writers(): Promise<ReadonlyMap<string, string>>
   /** False once the tree, read since, no longer has this node (deleted here or by someone else). */
@@ -106,6 +107,8 @@ export type TableState = {
   /** The rows to show, in order, with what the person typed already in them. */
   readonly rows: readonly TableRow[]
   readonly total: number
+  readonly canUndo: boolean
+  readonly canRedo: boolean
   /** Set while there are unsaved changes and no right, or nowhere, to save them. */
   readonly stranded: Pick<StrandedWork, 'why' | 'text'> | null
 }
@@ -119,7 +122,30 @@ type Pending = {
   create: null | 'new' | 'sent' | 'made'
   /** Where the row goes: after this one, first (null), or last (undefined, for a new row). */
   move: { after: string | null | undefined } | null
-  cells: Map<string, CellEdit>
+  /** What made or moved it. */
+  by: Step | null
+  cells: Map<string, WaitingCell>
+}
+type WaitingCell = CellEdit & { readonly by: Step }
+
+/** How undoing, or doing again, went. */
+export type Travelled =
+  | { readonly kind: 'done'; readonly step: Step }
+  | { readonly kind: 'nothing' }
+  /** Something has not been saved yet, so what it would go back to is not settled. */
+  | { readonly kind: 'waiting' }
+  | { readonly kind: 'unsure'; readonly step: Step }
+  /** Someone changed it since. `partly`: some of it was put back before that came up. */
+  | { readonly kind: 'refused'; readonly step: Step; readonly who: readonly string[]; readonly partly: boolean }
+
+/** A row's part in one write. */
+type Outgoing = {
+  readonly id: string
+  readonly p: Pending
+  /** Whether the row itself goes: made, or put in its place. */
+  readonly place: boolean
+  readonly after: string | null | undefined
+  readonly cells: ReadonlyMap<string, WaitingCell>
 }
 /** A row the person took away, as it was then with what they had done to it: what "undo" brings back. */
 type Removed = {
@@ -136,6 +162,8 @@ type Removed = {
 const RETRY_MS = [2000, 4000, 8000, 15000]
 /** Resizing and typing into a filter send a change per step; the last one a moment later is enough. */
 const VIEW_QUIET_MS = 500
+/** This many steps go out one by one. Further behind, as after a while offline, the older ones go in one change. */
+const APART = 20
 
 /** Nothing was said about the request itself: it is sent again later, by the same person. */
 export const unanswered = (f: ApiFailure) => f.code === 'network' || f.code === 'unauthenticated'
@@ -203,6 +231,7 @@ export class TableSession {
   /** The view the person chose; the first one while that is not there. */
   private chosen: string | null = null
 
+  private readonly steps = new Steps()
   private pending = new Map<string, Pending>()
   private deletes = new Map<string, Removed>()
   /** Changes to views, by view. */
@@ -231,6 +260,8 @@ export class TableSession {
     config: emptyConfig,
     rows: [],
     total: 0,
+    canUndo: false,
+    canRedo: false,
     stranded: null,
   }
   private readonly listeners = new Set<() => void>()
@@ -391,7 +422,11 @@ export class TableSession {
     const created = [...this.pending].filter(([id, p]) => p.create && !this.server.has(id)).length
     const total = this.server.size + created - [...this.deletes.keys()].filter((id) => this.server.has(id)).length
     const seen = { columns: this.columns, views: this.views, viewId: this.view()?.id ?? '', config: this.shownConfig() }
-    this.set({ rows, total, ...seen, ...patch })
+    this.set({ rows, total, ...seen, ...this.travels(), ...patch })
+  }
+
+  private travels() {
+    return { canUndo: this.steps.done.length > 0, canRedo: this.steps.undone.length > 0 }
   }
 
   row(id: string): TableRow | null {
@@ -568,7 +603,7 @@ export class TableSession {
       for (const [columnId, edit] of [...p.cells]) {
         const verdict = judge(edit, byId.get(columnId), row ?? (p.create ? 'new' : 'gone'))
         if (typeof verdict === 'object' && 'keep' in verdict) {
-          p.cells.set(columnId, verdict.keep)
+          p.cells.set(columnId, { ...verdict.keep, by: edit.by })
           continue
         }
         p.cells.delete(columnId)
@@ -647,29 +682,52 @@ export class TableSession {
   // Changing rows
 
   private pendingFor(id: string): Pending {
-    const p = this.pending.get(id) ?? { create: null, move: null, cells: new Map() }
+    const p = this.pending.get(id) ?? { create: null, move: null, by: null, cells: new Map() }
     this.pending.set(id, p)
     this.touch(id)
     this.pinned.add(id)
     return p
   }
 
+  /** One thing to undo, for a change that takes several calls. It counts from the first that does something. */
+  step = (deed: Deed, at: Step['at'] = null): Step => this.steps.begin(deed, at)
+
   /**
    * One cell. `column` and `seen` are the column and what the cell held when the person started on it:
    * if someone else has changed the cell or taken it away since, that shows up as a clash, with what was
    * typed, instead of being overwritten or dropped.
    */
-  edit(rowId: string, column: Column, value: CellValue | null, seen: CellValue | null) {
+  edit(rowId: string, column: Column, value: CellValue | null, seen: CellValue | null, step?: Step) {
     if (sameValue(value, seen) || column.inverseOf) return
+    if (!this.put(rowId, column, value, seen, step ?? this.step('edit', { row: rowId, col: column.id }))) return
+    this.render()
+    this.keep()
+    void this.save()
+  }
+
+  /** Many cells at once, over whatever is in them now. */
+  fill(cells: readonly { rowId: string; column: Column; value: CellValue | null }[], step: Step) {
+    for (const { rowId, column, value } of cells) {
+      const now = this.withEdits(rowId)?.cells[column.id] ?? null
+      if (!sameValue(value, now)) this.put(rowId, column, value, now, step)
+    }
+    this.render()
+    this.keep()
+    void this.save()
+  }
+
+  /** False when it was put to the person instead. */
+  private put(rowId: string, column: Column, value: CellValue | null, seen: CellValue | null, step: Step): boolean {
     const row = this.withEdits(rowId)
     const to = this.columns.find((c) => c.id === column.id)
     // An option added while its list was open is only in the column as it is now.
     const from = to?.type === column.type && !carry(value, to, to).lost ? to : column
     const clash = (theirs: Theirs) => {
       // Emptying a cell that is no longer there leaves nothing to tell.
-      if ('gone' in theirs && value === null) return
+      if ('gone' in theirs && value === null) return false
       this.clash([{ kind: 'cell', rowId, column: from, label: this.labelOf(rowId), mine: value, theirs, who: null }])
       this.keep()
+      return false
     }
     if (!row) return clash({ gone: 'row' })
     if (!to) return clash({ gone: 'column' })
@@ -680,7 +738,7 @@ export class TableSession {
     }
     const p = this.pendingFor(rowId)
     const { base, sent } = p.cells.get(to.id) ?? { base: now, sent: [] }
-    p.cells.set(to.id, { column: to, value: mine.value, base, sent })
+    p.cells.set(to.id, { column: to, value: mine.value, base, sent, by: this.steps.use(step) })
     // Back to what it was: nothing to send, unless a value in between may have reached the server, or did
     // and has not been read back.
     const known = this.server.get(rowId)?.cells[to.id] ?? null
@@ -688,15 +746,13 @@ export class TableSession {
     if (!p.create && !p.move && p.cells.size === 0) this.pending.delete(rowId)
     // Working on a row they were asked about is choosing to keep it.
     this.settleRow(rowId)
-    this.render()
-    this.keep()
-    void this.save()
+    return true
   }
 
   /** A new row after `after` (null: first; undefined: last), shown at once. Returns its id. */
-  create(after: string | null | undefined): string {
+  create(after: string | null | undefined, step = this.step('add')): string {
     const id = newRowId()
-    this.place(id, { create: 'new', move: { after }, cells: new Map() }, after)
+    this.place(id, { create: 'new', move: { after }, by: this.steps.use(step), cells: new Map() }, after)
     const at = after === undefined ? 0 : after === null ? 0 : this.shown.indexOf(after) + 1
     const known = after === null || at > 0
     this.shown = known ? this.shown.toSpliced(at, 0, id) : [...this.shown, id]
@@ -705,11 +761,27 @@ export class TableSession {
     return id
   }
 
+  /** New rows after all others. */
+  append(count: number, step: Step): string[] {
+    const ids = Array.from({ length: count }, newRowId)
+    for (const id of ids) {
+      this.place(
+        id,
+        { create: 'new', move: { after: undefined }, by: this.steps.use(step), cells: new Map() },
+        undefined,
+      )
+    }
+    this.shown = [...this.shown, ...ids]
+    this.render()
+    void this.save()
+    return ids
+  }
+
   move(rowId: string, after: string | null) {
     const p = this.pendingFor(rowId)
     this.closeGap(rowId)
     this.pending.delete(rowId)
-    this.place(rowId, { ...p, move: { after } }, after)
+    this.place(rowId, { ...p, move: { after }, by: this.steps.use(this.step('move')) }, after)
     this.arrange()
     void this.save()
   }
@@ -776,14 +848,19 @@ export class TableSession {
     // One that never went out is simply forgotten. One that may have arrived is deleted once a read shows it there.
     if (own?.create !== 'new') this.deletes.set(rowId, removed)
     this.set({ clashes: this.state.clashes.filter((c) => c.rowId !== rowId) })
-    this.render()
-    void this.save()
     let asked = false
-    return async () => {
+    const bring = async () => {
       if (asked) return
       asked = true
+      this.steps.forget(step)
+      await this.bringBack(rowId, removed)
+    }
+    const step = this.steps.use(this.steps.begin('delete', null, { bring, again: rowId }))
+    this.render()
+    void this.save()
+    return async () => {
       // In its turn, after the save above: by then the deletion has an answer, or is known to have none.
-      await this.run(() => this.bringBack(rowId, removed))
+      await this.run(bring)
       void this.save()
     }
   }
@@ -802,10 +879,12 @@ export class TableSession {
     // A row that was gone and is back in another way may have come back without what it held.
     const waiting = this.deletes.delete(rowId)
     const intact = undone || waiting
-    const cells = new Map<string, CellEdit>()
+    const cells = new Map<string, WaitingCell>()
+    // Not a step of its own: it is the undoing of one.
+    const by = this.step('delete')
     for (const column of columns) {
       const value = row?.cells[column.id]
-      if (value !== undefined) cells.set(column.id, { column, value, base: value, sent: [] })
+      if (value !== undefined) cells.set(column.id, { column, value, base: value, sent: [], by })
     }
     for (const [id, edit] of own?.cells ?? []) cells.set(id, edit)
     if (!intact) for (const [id, e] of cells) if (sameValue(e.value, e.base)) cells.set(id, { ...e, base: null })
@@ -813,7 +892,7 @@ export class TableSession {
     const since = this.pending.get(rowId)
     for (const [id, edit] of since?.cells ?? []) cells.set(id, edit)
     // As a row to be made: where it turns out to be on the server, only what is not there is left to save.
-    this.place(rowId, { create: since?.create ?? 'new', move: since?.move ?? { after }, cells }, after)
+    this.place(rowId, { create: since?.create ?? 'new', move: since?.move ?? { after }, by, cells }, after)
     this.set({ clashes: [...this.state.clashes, ...clashes] })
     // Others may have been at work in the row since, which comes first. Not while the deletion had no answer:
     // then the row is known as it was, and may be gone.
@@ -847,6 +926,8 @@ export class TableSession {
         this.retries = 0
         if (!(await this.syncNow())) return this.set({ save: { kind: 'idle' } })
         this.render()
+        // Each of the person's steps is a round of its own, and only one that fails counts as a try.
+        tries = -1
       } catch (error) {
         let f = failureOf(error)
         if (f.code === 'conflict' || f.code === 'invalid') {
@@ -873,16 +954,47 @@ export class TableSession {
     if (this.state.save.kind !== 'idle') this.set({ save: { kind: 'saved' } })
   }
 
+  /**
+   * What goes out next. Each thing the person did becomes a change of its own, the earliest first, so
+   * that each can be undone without the others. A row that goes beside another takes that one along.
+   */
+  private due(): Outgoing[] {
+    const placed = (p: Pending) => p.create !== null || p.move !== null
+    const steps = new Set<Step>()
+    for (const p of this.pending.values()) {
+      if (p.by && placed(p)) steps.add(p.by)
+      for (const e of p.cells.values()) steps.add(e.by)
+    }
+    const last = [...steps].sort((a, b) => b.n - a.n)[Math.min(steps.size, APART) - 1]
+    const due = (s: Step | null) => s !== null && last !== undefined && s.n <= last.n
+    const out = this.inOrder()
+    const placing = new Set<string>()
+    for (const [id, p, after] of out.toReversed()) {
+      if (placed(p) && (due(p.by) || (p.create && [...p.cells.values()].some((e) => due(e.by))))) placing.add(id)
+      const beside = placing.has(id) && typeof after === 'string' && this.pending.get(after)
+      if (beside && placed(beside)) placing.add(String(after))
+    }
+    return out.flatMap(([id, p, after]) => {
+      const cells = new Map([...p.cells].filter(([, e]) => due(e.by)))
+      const place = placing.has(id)
+      return place || cells.size ? [{ id, p, place, after: place ? after : undefined, cells }] : []
+    })
+  }
+
   private async sendRows(): Promise<void> {
-    if (this.pending.size) {
-      const sent = this.inOrder()
-        .slice(0, 1000)
-        .map(([id, p, after]) => {
-          for (const e of p.cells.values()) e.sent = [...e.sent, e.value]
-          const { create } = p
-          if (create === 'new') p.create = 'sent'
-          return { id, p, after, create, cells: new Map([...p.cells].map(([c, e]) => [c, e.value])) }
-        })
+    const out = this.due().slice(0, 1000)
+    if (out.length) {
+      const by = new Set<Step>()
+      const sent = out.map(({ id, p, place, after, cells }) => {
+        for (const e of cells.values()) {
+          e.sent = [...e.sent, e.value]
+          by.add(e.by)
+        }
+        if (place && p.by) by.add(p.by)
+        const create = place ? p.create : null
+        if (create === 'new') p.create = 'sent'
+        return { id, p, place, after, create, cells: new Map([...cells].map(([c, e]) => [c, e.value])) }
+      })
       const write = this.link.writeRows({
         basis: this.basis,
         keepMissing: true,
@@ -895,20 +1007,29 @@ export class TableSession {
           ),
         })),
       })
-      await write.catch((error) => {
+      const changeId = await write.catch((error) => {
         // A refusal is an answer: nothing of this write is there.
         if (failureOf(error).code !== 'network') {
-          for (const { p, create } of sent) {
-            p.create = create
-            for (const e of p.cells.values()) e.sent = e.sent.slice(0, -1)
+          for (const { p, create, cells } of sent) {
+            if (create) p.create = create
+            for (const c of cells.keys()) {
+              const e = p.cells.get(c)
+              if (e) e.sent = e.sent.slice(0, -1)
+            }
           }
-        }
+        } else for (const step of by) step.unsure = true
         throw error
       })
+      if (changeId) {
+        for (const step of by) {
+          step.changes.push(changeId)
+          step.unsure = false
+        }
+      }
       // From here on the person's next change to one of these cells is on top of what was just saved.
-      for (const { p, cells } of sent) {
-        if (p.create) p.create = 'made'
-        else p.move = null
+      for (const { p, place, cells } of sent) {
+        if (place && p.create) p.create = 'made'
+        else if (place) p.move = null
         for (const [columnId, value] of cells) {
           const now = p.cells.get(columnId)
           if (now) {
@@ -958,6 +1079,74 @@ export class TableSession {
     if (this.unsaved()) void this.save()
   }
 
+  /** Takes back the newest thing the person did here, or this one, by undoing its changes in the history. */
+  undo = (step?: Step) => {
+    const { done, undone } = this.steps
+    if (step && !done.includes(step)) return Promise.resolve<Travelled>({ kind: 'nothing' })
+    if (step) done.push(...done.splice(done.indexOf(step), 1))
+    return this.travel(done, undone)
+  }
+  /** Does the last undone thing again. */
+  redo = () => this.travel(this.steps.undone, this.steps.done)
+
+  private travel(from: Step[], to: Step[]): Promise<Travelled> {
+    return this.run(async () => {
+      await this.saveNow()
+      if (!this.ready || !this.editable) return { kind: 'nothing' }
+      if (this.pending.size || this.deletes.size) return { kind: 'waiting' }
+      let went: Travelled = { kind: 'nothing' }
+      while (went.kind === 'nothing') {
+        const step = from.pop()
+        if (!step) break
+        if (step.bring) {
+          await step.bring()
+          to.push(this.steps.begin('delete', null, { again: step.again ?? '' }))
+          went = { kind: 'done', step }
+        } else if (step.again !== undefined) {
+          const rest = from.slice()
+          if (!this.withEdits(step.again)) continue
+          this.remove(step.again)
+          from.push(...rest)
+          went = { kind: 'done', step }
+        } else if (step.changes.length) went = await this.reverse(step, from, to)
+        // What came to nothing, or went into a later step, is passed over.
+        else if (step.unsure) went = { kind: 'unsure', step }
+      }
+      await this.syncNow().catch(() => undefined)
+      this.arrange()
+      void this.save()
+      return went
+    })
+  }
+
+  private async reverse(step: Step, from: Step[], to: Step[]): Promise<Travelled> {
+    const back = this.steps.begin(step.deed, step.at)
+    const keep = () => {
+      if (back.changes.length) to.push(back)
+    }
+    for (const changeId of step.changes.toReversed()) {
+      try {
+        const undoing = await this.link.undo(changeId)
+        this.steps.settle(changeId)
+        step.changes = step.changes.filter((id) => id !== changeId)
+        if (undoing) back.changes.push(undoing)
+      } catch (error) {
+        const f = failureOf(error)
+        keep()
+        if (unanswered(f)) {
+          from.push(step)
+          return { kind: 'waiting' }
+        }
+        const rows = new Set(f.code === 'undo_conflict' ? f.conflicts.map((c) => c.key[1]) : [])
+        const who = await this.link.writers().catch(() => new Map<string, string>())
+        const names = new Set([...who].filter(([row]) => rows.has(row)).map(([, name]) => name))
+        return { kind: 'refused', step, who: [...names], partly: back.changes.length > 0 }
+      }
+    }
+    keep()
+    return { kind: 'done', step }
+  }
+
   /** Sends what is still waiting for a quiet moment, for leaving the page. */
   flush() {
     this.viewTimer?.()
@@ -997,12 +1186,13 @@ export class TableSession {
   }
 
   /** Adds, renames, moves or deletes a view; an added one is shown. Null when that did not happen. */
-  changeView(change: ViewChange): Promise<{ changeId: string | null } | null> {
+  changeView(change: ViewChange, step = this.step('view')): Promise<{ changeId: string | null } | null> {
     return this.run(async () => {
       await this.saveNow()
       const done = await this.insist((basis) => this.link.changeView({ basis, change }))
       if (!done) return null
       const { viewId, changeId } = done
+      this.became(step, changeId)
       if (change.op === 'add') this.chosen = viewId
       if (change.op === 'delete') this.viewPatches.delete(viewId)
       await this.syncNow().catch(() => undefined)
@@ -1048,11 +1238,14 @@ export class TableSession {
     })
   }
 
-  /** Changes the columns. These need the server: what they do to ten thousand cells is not guessed here. */
-  change(ops: ColumnOp[]): Promise<SchemaChange | null> {
+  /**
+   * Changes the columns. These need the server: what they do to ten thousand cells is not guessed here.
+   * `step`: what it is part of; null when it is nothing to undo by itself, as an option made while choosing it.
+   */
+  change(ops: ColumnOp[], step: Step | null = this.step('column')): Promise<SchemaChange | null> {
     return this.run(async () => {
       await this.saveNow()
-      return this.insist(async (basis) => this.changed(await this.link.changeSchema({ basis, ops })))
+      return this.insist(async (basis) => this.changed(await this.link.changeSchema({ basis, ops }), step))
     })
   }
 
@@ -1060,12 +1253,12 @@ export class TableSession {
    * Changes them as `agreed`: with what that preview said is lost, and nothing more. `stale` when the
    * values it was about have changed since; then nothing was done, and there is a new preview to agree to.
    */
-  changeAgreed(ops: ColumnOp[], agreed: Preview): Promise<SchemaChange | 'stale' | null> {
+  changeAgreed(ops: ColumnOp[], agreed: Preview, step = this.step('column')): Promise<SchemaChange | 'stale' | null> {
     return this.run(async () => {
       await this.saveNow()
       try {
         const discard = agreed.effects.some((e) => e.lost > 0)
-        return await this.changed(await this.link.changeSchema({ basis: agreed.basis, ops, discard }))
+        return await this.changed(await this.link.changeSchema({ basis: agreed.basis, ops, discard }), step)
       } catch (error) {
         if (failureOf(error).code === 'conflict') return 'stale'
         this.link.report(error)
@@ -1074,7 +1267,12 @@ export class TableSession {
     })
   }
 
-  private async changed(done: SchemaChange): Promise<SchemaChange> {
+  private became(step: Step | null, changeId: string | null) {
+    if (step && changeId) this.steps.use(step).changes.push(changeId)
+  }
+
+  private async changed(done: SchemaChange, step: Step | null): Promise<SchemaChange> {
+    this.became(step, done.changeId)
     // It is done, whether or not it can be read just now; the next read shows it.
     await this.syncNow().catch(() => undefined)
     this.pinned.clear()

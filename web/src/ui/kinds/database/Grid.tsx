@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   memo,
   type PointerEvent,
+  type ClipboardEvent as ReactClipboardEvent,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -46,7 +47,14 @@ const parseAt = (key: string | undefined): At | null => {
   return row && col ? { row, col } : null
 }
 
+/** The cells that are selected: lines of the table from `line` on, and columns next to each other. */
+export type Area = { readonly line: number; readonly rows: readonly TableRow[]; readonly columns: readonly Column[] }
+
 export type GridHandle = {
+  /** What is selected; the one active cell when nothing more is. null on the header, unless `under` it there are no rows. */
+  area(): Area | null
+  /** Selects from the first of these cells to the last. */
+  select(from: At, to: At): void
   /** Moves to a cell: scrolls it into view and puts the focus there. */
   focus(at: At): void
   element(at: At): HTMLElement | null
@@ -73,7 +81,8 @@ type GridProps = {
   readonly onRename: (columnId: string, name: string | null) => void
   /** Enter, F2 or a click: edit a cell, open a header's, a row's or a summary's menu, add a column. */
   readonly onOpen: (at: At, element: HTMLElement) => void
-  readonly onClear: (at: At) => void
+  readonly onClear: (area: Area) => void
+  readonly onClipboard: (what: 'copy' | 'cut' | 'paste', e: ClipboardEvent) => void
   /** A click on a file in a cell, where there is a pointer fine enough to mean just that. */
   readonly onFile: (at: At, fileId: string) => void
   readonly onAddRow: () => void
@@ -94,6 +103,8 @@ const Row = memo(function Row({
   marked,
   editable,
   flash,
+  from,
+  to,
 }: {
   row: TableRow
   index: number
@@ -104,6 +115,9 @@ const Row = memo(function Row({
   marked: string | null
   editable: boolean
   flash: boolean
+  /** The columns of it that are selected with others, -1 for none. */
+  from: number
+  to: number
 }) {
   return (
     <div
@@ -127,6 +141,7 @@ const Row = memo(function Row({
       {columns.map((c, i) => {
         const value = row.cells[c.id]
         const open = editing === c.id
+        const picked = i >= from && i <= to
         return (
           <div
             key={c.id}
@@ -134,7 +149,13 @@ const Row = memo(function Row({
             className="db-cell"
             data-at={keyOf({ row: row.id, col: c.id })}
             data-type={c.type}
-            {...dataAttrs({ 'data-first': i === 0, 'data-open': open, 'data-marked': marked === c.id })}
+            {...dataAttrs({
+              'data-first': i === 0,
+              'data-open': open,
+              'data-marked': marked === c.id,
+              'data-picked': picked,
+            })}
+            aria-selected={picked || undefined}
             tabIndex={active === c.id ? 0 : -1}
             aria-colindex={i + 2}
             aria-readonly={editable && !c.inverseOf ? undefined : true}
@@ -288,6 +309,8 @@ export function Grid(props: GridProps) {
   const canvas = useRef<HTMLDivElement>(null)
   const [viewport, setViewport] = useState({ from: 0, count: 40 })
   const [active, setActive] = useState<At>({ row: HEAD, col: columns[0]?.id ?? GUTTER })
+  /** The other corner of a selection that starts at the active cell. */
+  const [extent, setExtent] = useState<At | null>(null)
   const wantsFocus = useRef(false)
   /** Set by Escape: the next Tab leaves the table instead of going to the next cell. */
   const leaving = useRef(false)
@@ -370,10 +393,49 @@ export function Grid(props: GridProps) {
       wantsFocus.current = true
       reveal(at)
       setActive({ ...at })
+      setExtent(null)
     },
     [reveal],
   )
-  useImperativeHandle(handle, () => ({ focus: go, element, active: () => element(active) }), [go, element, active])
+
+  /** What is selected, by line and by column. */
+  const block = useMemo(() => {
+    const line = indexOf.get(active.row)
+    if (line === undefined) return null
+    const last = columns.length - 1
+    if (active.col === GUTTER) return { lines: [line, line], cols: [0, last] } as const
+    const col = columns.findIndex((c) => c.id === active.col)
+    const [line2 = line, col2 = col] = extent
+      ? [indexOf.get(extent.row), columns.findIndex((c) => c.id === extent.col)]
+      : []
+    if (col < 0 || col2 < 0) return null
+    const [lines, cols] = [
+      [Math.min(line, line2), Math.max(line, line2)],
+      [Math.min(col, col2), Math.max(col, col2)],
+    ] as const
+    return { lines, cols }
+  }, [active, columns, extent, indexOf])
+  const picked = extent && block ? block : null
+
+  const area = (): Area | null => {
+    if (!block) {
+      // Under the last row, and under the header of a table that has none, new ones begin.
+      const under = active.row === FOOT || (active.row === HEAD && rows.length === 0)
+      const col = columns.findIndex((c) => c.id === active.col)
+      return under && col >= 0 ? { line: rows.length, rows: [], columns: columns.slice(col, col + 1) } : null
+    }
+    const { lines, cols } = block
+    return {
+      line: lines[0],
+      rows: rows.slice(lines[0], lines[1] + 1),
+      columns: columns.slice(cols[0], cols[1] + 1),
+    }
+  }
+  const select = (from: At, to: At) => {
+    go(from)
+    if (keyOf(from) !== keyOf(to)) setExtent(to)
+  }
+  useImperativeHandle(handle, () => ({ focus: go, element, active: () => element(active), area, select }))
   useLayoutEffect(() => {
     if (!wantsFocus.current) return
     const el = element(active)
@@ -407,6 +469,10 @@ export function Grid(props: GridProps) {
     return edge ? { row: next < 0 ? HEAD : (rows[next]?.id ?? FOOT), col: edge.id } : null
   }
 
+  const clear = () => {
+    const cells = area()
+    if (cells) props.onClear(cells)
+  }
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement
     if (editing || target.closest('[data-editor], input, textarea') || e.nativeEvent.isComposing) return
@@ -425,7 +491,8 @@ export function Grid(props: GridProps) {
       return
     }
     if (e.key === 'Escape') {
-      leaving.current = true
+      if (extent) setExtent(null)
+      else leaving.current = true
       return
     }
     if (e.shiftKey && editable && active.row === HEAD && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
@@ -443,6 +510,29 @@ export function Grid(props: GridProps) {
       return
     }
     if (e.altKey) return
+    const at = extent ?? active
+    if (e.shiftKey && e.key.startsWith('Arrow') && indexOf.has(at.row) && at.col !== GUTTER) {
+      e.preventDefault()
+      const [line, col] = [indexOf.get(at.row) ?? 0, columns.findIndex((c) => c.id === at.col)]
+      const by = jump ? rows.length + columns.length : 1
+      const down = e.key === 'ArrowDown' ? by : e.key === 'ArrowUp' ? -by : 0
+      const across = e.key === 'ArrowRight' ? by : e.key === 'ArrowLeft' ? -by : 0
+      const row = rows[Math.min(rows.length - 1, Math.max(0, line + down))]
+      const column = columns[Math.min(columns.length - 1, Math.max(0, col + across))]
+      if (row && column) extend({ row: row.id, col: column.id })
+      return
+    }
+    if (jump && e.key.toLowerCase() === 'a') {
+      const [first, last] = [rows[0], rows.at(-1)]
+      const [left, right] = [columns[0], columns.at(-1)]
+      if (!first || !last || !left || !right) return
+      e.preventDefault()
+      // Without scrolling: everything is selected wherever they were looking.
+      wantsFocus.current = true
+      setActive({ row: first.id, col: left.id })
+      setExtent({ row: last.id, col: right.id })
+      return
+    }
     switch (e.key) {
       case 'ArrowDown':
         return move(jump ? { row: rows.at(-1)?.id ?? HEAD, col: active.col } : step(1, 0))
@@ -469,17 +559,93 @@ export function Grid(props: GridProps) {
         return
       case 'Delete':
       case 'Backspace':
-        if (active.row === HEAD || active.row === FOOT || active.col === GUTTER) return
+        if (!indexOf.has(active.row) || active.col === GUTTER) return
         e.preventDefault()
-        props.onClear(active)
+        clear()
         return
     }
   }
+
+  const extend = (to: At) => {
+    reveal(to)
+    setExtent(keyOf(to) === keyOf(active) ? null : to)
+  }
+
+  /** Set once a press on a cell has moved to another: then letting go does not open anything. */
+  const dragged = useRef(false)
+  const bodyCell = (target: Element | null): At | null => {
+    const at = parseAt(target?.closest<HTMLElement>('.db-body [data-at]')?.dataset.at)
+    return at && at.col !== GUTTER && canvas.current?.contains(target) ? at : null
+  }
+  /** Selecting by dragging over cells, going on past the edge while the pointer is held there. */
+  const startSelecting = (e: PointerEvent<HTMLDivElement>) => {
+    const start = bodyCell(e.target as Element)
+    const el = scroller.current
+    if (!start || !el || (e.target as Element).closest('[data-editor], a, input')) return
+    const point = { x: e.clientX, y: e.clientY }
+    const EDGE = 28
+    const pull = (at: number, low: number, high: number) => (at < low ? at - low : at > high ? at - high : 0) / 3
+    const reach = () => {
+      const box = el.getBoundingClientRect()
+      const [top, bottom] = [box.top + layout.headHeight + 2, box.bottom - layout.headHeight - 2]
+      const x = Math.min(box.right - 4, Math.max(box.left + 4, point.x))
+      const y = Math.min(bottom, Math.max(top, point.y))
+      const at = bodyCell(document.elementFromPoint(x, y))
+      if (!at || (!dragged.current && keyOf(at) === keyOf(start))) return
+      dragged.current = true
+      setExtent(keyOf(at) === keyOf(start) ? null : at)
+    }
+    let frame = 0
+    const scroll = () => {
+      const box = el.getBoundingClientRect()
+      if (dragged.current) {
+        el.scrollTop += pull(point.y, box.top + layout.headHeight + EDGE, box.bottom - layout.headHeight - EDGE)
+        el.scrollLeft += pull(point.x, box.left + layout.gutter + (widths[0] ?? 0), box.right - EDGE)
+        reach()
+      }
+      frame = requestAnimationFrame(scroll)
+    }
+    const move = (m: globalThis.PointerEvent) => {
+      point.x = m.clientX
+      point.y = m.clientY
+      if (m.buttons === 0) return done()
+      reach()
+    }
+    const done = () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', done)
+      window.removeEventListener('pointercancel', done)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', done)
+    window.addEventListener('pointercancel', done)
+    frame = requestAnimationFrame(scroll)
+  }
+
+  const onClipboard = (what: 'copy' | 'cut' | 'paste') => (e: ReactClipboardEvent) => {
+    if ((e.target as Element).closest('[data-editor], input, textarea')) return
+    props.onClipboard(what, e.nativeEvent)
+  }
+  useEffect(() => {
+    // Safari offers these three only where something is selected, or where the page says it has them.
+    const el = canvas.current
+    const offer = (e: Event) => {
+      if (!(e.target as Element).closest('[data-editor], input, textarea')) e.preventDefault()
+    }
+    const names = ['beforecopy', 'beforecut', 'beforepaste']
+    for (const name of names) el?.addEventListener(name, offer)
+    return () => {
+      for (const name of names) el?.removeEventListener(name, offer)
+    }
+  }, [])
 
   const clampWidth = (w: number) => Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, w)))
 
   /** Dragging a column's edge writes the widths straight to the page; the view is saved on release. */
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    dragged.current = false
+    if (e.button === 0 && e.pointerType === 'mouse' && !e.shiftKey) startSelecting(e)
     const edge = (e.target as HTMLElement).closest<HTMLElement>('[data-resize]')
     const el = canvas.current
     const id = edge?.dataset.resize
@@ -541,6 +707,7 @@ export function Grid(props: GridProps) {
         aria-rowcount={rows.length + 2}
         aria-colcount={columns.length + (editable ? 2 : 1)}
         aria-busy={props.busy}
+        aria-multiselectable={true}
         aria-readonly={!editable}
         tabIndex={-1}
         style={
@@ -557,13 +724,29 @@ export function Grid(props: GridProps) {
         onFocus={(e) => {
           // Focus can also come from outside, such as a screen reader or a menu that closes.
           const at = parseAt(e.target.closest<HTMLElement>('[data-at]')?.dataset.at)
-          if (at && keyOf(at) !== keyOf(active)) setActive(at)
+          if (!at || keyOf(at) === keyOf(active)) return
+          setActive(at)
+          setExtent(null)
+        }}
+        onCopy={onClipboard('copy')}
+        onCut={onClipboard('cut')}
+        onPaste={onClipboard('paste')}
+        onMouseDown={(e) => {
+          // Shift keeps the active cell where it is, and with it the focus.
+          if (e.shiftKey && e.button === 0 && indexOf.has(active.row) && bodyCell(e.target as Element))
+            e.preventDefault()
         }}
         onPointerDown={onPointerDown}
         onClick={(e) => {
           const hit = cellAt(e.target)
           if (!hit) return
           leaving.current = false
+          if (dragged.current) return
+          if (e.shiftKey && indexOf.has(active.row) && active.col !== GUTTER && bodyCell(e.target as Element)) {
+            // An open editor closes with what is in it.
+            element(active)?.focus({ preventScroll: true })
+            return extend(hit.at)
+          }
           go(hit.at)
           const file = (e.target as HTMLElement).closest<HTMLElement>('[data-file]')?.dataset.file
           if (file && !layout.compact) props.onFile(hit.at, file)
@@ -598,6 +781,8 @@ export function Grid(props: GridProps) {
               marked={props.marked?.row === row.id ? props.marked.col : null}
               editable={editable}
               flash={props.flashing === row.id}
+              from={picked && index >= picked.lines[0] && index <= picked.lines[1] ? picked.cols[0] : -1}
+              to={picked && index >= picked.lines[0] && index <= picked.lines[1] ? picked.cols[1] : -1}
             />
           ))}
         </div>
@@ -621,6 +806,9 @@ export function Grid(props: GridProps) {
           editable={editable}
         />
       </div>
+      <p className="visually-hidden" role="status">
+        {picked ? t.picked(picked.lines[1] - picked.lines[0] + 1, picked.cols[1] - picked.cols[0] + 1) : ''}
+      </p>
     </div>
   )
 }
