@@ -85,7 +85,7 @@ const dry = { discard: true, dry_run: true }
   await t.time('100 type changes', 'database.change_schema', {
     ops: Array.from({ length: 100 }, (_, i) => retype(i % 2 ? 'text' : 'number')),
   })
-  await t.time('10 type changes, checked but not saved', 'database.change_schema', {
+  await t.time('9 type changes, checked but not saved', 'database.change_schema', {
     ...dry,
     ops: Array.from({ length: 9 }, (_, i) => retype(i % 2 ? 'text' : 'number')),
   })
@@ -161,6 +161,21 @@ const dry = { discard: true, dry_run: true }
   await t.time('to a column of several choices, which would be too big', 'database.change_schema', {
     ops: [retype('multi')],
   })
+  t.close()
+}
+{
+  const t = await table(
+    '5,000 rows of 3,900-character addresses',
+    (i) => ({ 名稱: `https://example.com/${i}/${words(3880, i)}` }),
+    5000,
+  )
+  await t.fillUp()
+  for (const n of [1, 100]) {
+    await t.time(`${n} type changes to an address and back, checked but not saved`, 'database.change_schema', {
+      ...dry,
+      ops: Array.from({ length: n }, (_, i) => retype(i % 2 ? 'text' : 'url')),
+    })
+  }
   t.close()
 }
 {
