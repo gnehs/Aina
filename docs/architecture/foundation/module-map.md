@@ -33,7 +33,7 @@ server/src/
 ├─ browser/      瀏覽器程式：啟動 Chromium、當它唯一的出口（proxy.ts、address.ts）、讀頁面和執行操作（chrome.ts、reading.ts、acting.ts）。另一個程序，只 import core；link.ts 是 aina 這端的連線
 ├─ actions/      defineAction、invoke（唯一的執行流程）、平台能力的注入
 ├─ tree/         樹的動作（範例動作，之後的人照這裡抄）
-├─ projects/     專案的建立、列出、取得、退休、復職
+├─ projects/     專案的建立、列出、取得、封存、取消封存
 ├─ history/      列出修改、撤銷
 ├─ timemachine/  還原點和倒回的動作
 ├─ search/       搜尋動作

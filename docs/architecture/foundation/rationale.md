@@ -25,7 +25,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 
 **節點種類。** 新增一種節點是一個資料夾，加上共用清單裡的幾行（實際位置見 Implementation reconciliation 第 35 條）。
 
-**生命週期。** 狀態轉換寫成一張表，筆記區沒有任何出路。退休的專案 `Gate.open(..., { mode: 'write' })` 回 `read_only`，讀取和搜尋照常。改狀態寫 aina.db，事件在同一個交易寫進 aina.db 的 `event_outbox`，再搬到專案的 log.db，和內容修改同一套保證。
+**生命週期。** 狀態轉換寫成一張表，筆記區沒有任何出路。封存的專案 `Gate.open(..., { mode: 'write' })` 回 `read_only`，讀取和搜尋照常。改狀態寫 aina.db，事件在同一個交易寫進 aina.db 的 `event_outbox`，再搬到專案的 log.db，和內容修改同一套保證。
 
 **時光機。** 還原點藏在介面後面：建立、列出、取出某個時間點的唯讀資料、倒回、刪除。內容依頁切塊去重加 zstd，存在 `snapshots/points.db`（決定 15-8，實作見 Implementation reconciliation 第 61 條），清單和每個影像的雜湊在 log.db。倒回先建一個 `before_rewind` 還原點，反悔就是倒回到那一點。自動還原點由排程建立和清理（第 62 條）。
 
@@ -88,7 +88,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 
 **型別和授權**
 
-14. `Handle<'owner'>` 改成 `Handle<Mode, Role>`。Mode 有 `read`、`write`、`manage` 三種。`write` 遇到退休專案回 `read_only`。`manage` 是擁有者的控制動作（退休、復職、倒回、刪還原點），不管專案狀態都能開，否則退休的專案沒辦法復職。需要擁有者的服務函式參數寫成 `Handle<'manage','owner'>`，宣告的角色太低會編譯不過，和原設計的保證一樣。
+14. `Handle<'owner'>` 改成 `Handle<Mode, Role>`。Mode 有 `read`、`write`、`manage` 三種。`write` 遇到封存專案回 `read_only`。`manage` 是擁有者的控制動作（封存、取消封存、倒回、刪還原點），不管專案狀態都能開，否則封存的專案沒辦法取消封存。需要擁有者的服務函式參數寫成 `Handle<'manage','owner'>`，宣告的角色太低會編譯不過，和原設計的保證一樣。
 15. Agent 和自動化的角色上限是 `develop`，只有人能當 `owner`。`decide()` 的窮舉測試在 `core/access.test.ts`，2,000 多種組合。admin 旗標完全不參與授權。
 16. `humanOnly` 的動作（倒回、刪除還原點）對非人類回 `not_found`，也不出現在 MCP 工具清單。帳號層級的動作用 `availableTo(actor)` 做同樣的事，例如沒有建立權限的 Agent 看不到 `create_project`。
 17. 讀取動作的 `run` 多一個參數 `ctx: { project, role }`，`projects.get` 要回傳專案資訊。
@@ -103,7 +103,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 
 **紀錄和事件**
 
-23. 平台事件（建立、退休、復職）寫在 aina.db 的 `event_outbox`，和狀態變更同一個交易，再搬進專案的 log.db。這些事件的 `rev` 是 0。倒回事件的 `rev` 是倒回後的新時鐘值。
+23. 平台事件（建立、封存、取消封存）寫在 aina.db 的 `event_outbox`，和狀態變更同一個交易，再搬進專案的 log.db。這些事件的 `rev` 是 0。倒回事件的 `rev` 是倒回後的新時鐘值。
 24. `restore_journal` 多一欄 `event`，存完成時要寫進 `changes` 的倒回事件。啟動對帳時，若判定換檔已完成，事件和 journal 狀態在同一個 log.db 交易裡寫入。
 25. 分組的鍵是身分加 `task_id`（或沒帶），再加時間：每筆和同一組的上一筆相隔在 10 分鐘（沒帶 `task_id`）或 24 小時（帶了）內。組的編號是 `task:<第一筆修改編號>` 或 `auto:<第一筆修改編號>`，不能從 `task_id` 猜，要從 `list_changes` 拿。原本 `task:<task_id>` 會讓兩個 Agent 用同一個字串、或同一個字串隔月再用，都併成一組。「撤銷整組」仍可能比使用者以為的多，網頁要先列出組內的修改再確認。
 26. 撤銷是一個 `platform` 動作，內部用 `commit(handle, meta, 'unchecked', …)`。不比版本，只比值。修改收據放在回傳值的 `change`。
@@ -112,7 +112,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 
 27. 多一個動作 `timemachine.tree_at`，把「取出某個時間點的唯讀資料」開放成讀整棵樹。還原點複製出來的檔先套用目前的 migration，自己不再做升級前複製，因為它本身就是暫存的複本。
 28. 保留規則是純函式 `snapshots/retention.ts` 的 `retentionDrops(points, now, dayOf)`，「一天」怎麼切由呼叫端傳入，預設 UTC。排程見第 62 條，它用伺服器的時區切日。
-29. 退休前自動建一個 `before_retire` 還原點。
+29. 封存前自動建一個 `before_retire` 還原點。
 
 **轉接器和 migration**
 
@@ -185,7 +185,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 73. 移除、降級成員時刪掉 grant，不另外處理 Agent：`decide()` 本來就用主人的角色當 Agent 的上限，所以下一個請求 Agent 也跟著降。擁有者用 `members.remove_agent` 把別人的 Agent 移出（之後的規則見第 82 條）。管理員沒有特權：成員和 Agent 動作都只看呼叫者自己在專案的角色，`agents.list` 只列自己的 Agent。
 74. 一個 Agent 可以有多把 token，每把有名稱、到期、限定專案。規格寫「每個 Agent 一把 token」；多把是為了讓同一個 Agent 在兩台電腦上各用一把，撤銷其中一把不影響另一把。明文只在 `agents.issue_token` 的回應出現一次，`agents.test.ts` 掃整個資料夾的每個檔確認找不到它。
 75. Token 最近使用的來源需要用戶端 IP，但 Hono 拿不到 Bun 的 socket。`main.ts` 在 `fetch` 裡呼叫 `aina.rememberClientIp(request, ip)`，`app.ts` 用和登入相同的 `clientAddress()`（第 84 條）換成用戶端位址，再用 `WeakMap` 以 request 為鍵記住，驗證 token 時讀出。來源不變時十分鐘內只寫一次 `tokens.last_used_*`，避免每個請求都寫 aina.db。
-76. Agent 建立的專案（規格 §3）：要 `can_create_projects`；草稿最多 5 個；名稱和看得到的專案的雙字重疊達一半時回 `not_allowed` 列出相似專案，Agent 確認後帶 `ignoreSimilar: true` 再建。建立的理由存在 `projects.created_reason`，草稿頁面顯示並標明是 Agent 自稱。擁有者自己改內容、加成員或按「保留」時轉成使用中；30 天自動退休沒做。
+76. Agent 建立的專案（規格 §3）：要 `can_create_projects`；草稿最多 5 個；名稱和看得到的專案的雙字重疊達一半時回 `not_allowed` 列出相似專案，Agent 確認後帶 `ignoreSimilar: true` 再建。建立的理由存在 `projects.created_reason`，草稿頁面顯示並標明是 Agent 自稱。擁有者自己改內容、加成員或按「保留」時轉成使用中；30 天自動封存沒做。
 77. （已取消）單一節點「不給 Agent 看」的動作。Agent 的權限改成只以專案為單位，見 `docs/decisions/06-agent-access-per-project.md`。
 78. 前端新畫面都在新檔案：`ui/share/`（分享視窗、節點頁的 Agent 可見開關、修改紀錄的理由）、`ui/agents/`（Agent 頁），既有頁面只各加一個掛載點。瀏覽器情境在 `web/scripts/verify-members.ts`，用 `@modelcontextprotocol/sdk` 的客戶端走真的 HTTP。
 79. 修改紀錄的 `detail` 有型別：`core/change.ts` 的 `ChangeDetail`，每種用 `change` 區分，`detailAudience` 逐種寫誰讀得到。`everyone` 是建立、狀態、改名、圖示、倒回；`people` 是成員和 Agent 的進出、角色、移交。Agent 和自動化讀 `history.list_changes` 時，`people` 的事件整筆不出現，連做這件事的人也不出現，因為 Agent 本來就不能列出專案裡有誰。表的型別是 `{ [K in ChangeDetail['change']]: … }`，新增一種沒寫進去就編譯不過。舊的事件沒有 `change`，`readDetail` 依形狀認出建立、狀態和倒回，認不出的只給人看。內容修改的 `actor` 照舊給 Agent 看：那是這筆內容是誰改的，和成員名單不同。

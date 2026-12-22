@@ -135,6 +135,6 @@
 - **動作名稱要對到後端的 registry。** 原型用的名稱（`node.create`、`node.move`、`project.rewind`、`restorePoint.create` 等）列在 `src/api/actions.ts` 的 `Actions` 型別，是暫定的。搬的時候以 `server/src/registry.ts` 為準改名，型別最好直接從後端的 schema 產生。
 - **寫入要帶版本。** 每個寫入送出該節點的 `rev`，衝突時後端要回 `conflict` 並附上最新的節點（`current`），前端用它換掉樂觀更新的內容並說明是誰改的。這和底座的 `basis` 對得上，但欄位名稱要跟後端的 `BasisSchema` 統一。
 - **倒回會給所有節點新的 `rev`。** 前端倒回後整批換掉節點，所以舊的 `rev` 一定會衝突，這是對的。
-- **權限錯誤一律是 `not_found`。** 原型的假資料層對已退休專案回 `forbidden`，後端的規則是沒有權限一律回 `not_found`，`state/feedback.ts` 要跟著改。
+- **權限錯誤一律是 `not_found`。** 原型的假資料層對已封存專案回 `forbidden`，後端的規則是沒有權限一律回 `not_found`，`state/feedback.ts` 要跟著改。
 - **介面文字已經集中在 `src/i18n/zh-TW.ts`。** 後端的 `core/text.ts` 也是台灣繁體中文，兩邊不共用，前端只放介面文字。
 - **假資料層留著當開發和測試用。** `window.__ainaFake` 可以模擬失敗和衝突，`scripts/verify.ts` 依賴它。接上真 API 後，驗證腳本要改成對一個測試用的伺服器跑，故障注入改用後端的測試工具。
