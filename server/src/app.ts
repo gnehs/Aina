@@ -1,11 +1,13 @@
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, statfsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { createFiles, type FileLimits } from './actions/files'
 import { createInvoke } from './actions/invoke'
 import type { CredentialOps } from './actions/services'
 import { createServices } from './actions/services'
 import { clientAddress, parseTrustedProxies, type TrustedProxies } from './adapters/address'
 import { type Authenticate, createHttpApp, type StaticHandler } from './adapters/http'
 import { createDirectory } from './auth/directory'
+import { resumeSession } from './auth/grantee'
 import { issueInvite, issueResetLink } from './auth/invites'
 import { createLimits } from './auth/limits'
 import { firstRunSetupLink } from './auth/logins'
@@ -19,6 +21,7 @@ import type { TokenId } from './core/ids'
 import { text } from './core/text'
 import { isPast } from './core/time'
 import { createGate } from './gate/gate'
+import { locateFile } from './kinds/files/library'
 import { loadMigrations, migrate, migrationState, preMigrationCopier, srcRoot } from './migrations/migrate'
 import { registry, resolveTable } from './registry'
 import { createSnapshots, recoverPoints } from './snapshots/engine'
@@ -27,6 +30,21 @@ import { type AinaDb, createAinaDb } from './store/aina-db'
 import { dataPaths } from './store/paths'
 import { createProjectStores } from './store/project-store'
 import { openDb } from './store/sqlite'
+
+const MB = 1024 * 1024
+/** Defaults for a personal server: a long video fits, and one project cannot fill the disk by itself. */
+const defaultFileLimits: FileLimits = {
+  maxFileBytes: 2048 * MB,
+  maxProjectBytes: 50 * 1024 * MB,
+  reserveBytes: 512 * MB,
+}
+
+function megabytes(env: Record<string, string | undefined>, name: string, fallback: number): number {
+  const raw = env[name]?.trim()
+  if (!raw) return fallback
+  if (!/^[1-9]\d{0,8}$/.test(raw)) throw new Error(text.cli.badMegabytes(name, raw))
+  return Number(raw) * MB
+}
 
 /** Everything read from the environment, in one place. main.ts and cli.ts share it. */
 export function configFromEnv(env: Record<string, string | undefined> = process.env) {
@@ -44,6 +62,11 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     origins: origins.length ? origins : null,
     /** Proxies allowed to name the client in X-Forwarded-For; none unless declared. */
     trustedProxies,
+    fileLimits: {
+      ...defaultFileLimits,
+      maxFileBytes: megabytes(env, 'AINA_MAX_FILE_MB', defaultFileLimits.maxFileBytes),
+      maxProjectBytes: megabytes(env, 'AINA_MAX_PROJECT_FILES_MB', defaultFileLimits.maxProjectBytes),
+    },
   }
 }
 
@@ -102,6 +125,14 @@ export type SiteOptions = {
   sso?: SsoConfig | null
   /** Shorter waits for tests. */
   ssoTiming?: Parameters<typeof createSso>[2]['timing']
+  fileLimits?: Partial<FileLimits>
+  /** Free space on the disk holding a folder. Tests give their own. */
+  freeBytes?: (dir: string) => number
+}
+
+const diskFree = (dir: string): number => {
+  const s = statfsSync(existsSync(dir) ? dir : dirname(dir))
+  return s.bavail * s.bsize
 }
 
 export function openAina(dataDir: string, site: SiteOptions = {}) {
@@ -178,7 +209,27 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       }),
   }
   const siteUrl = site.origins?.[0] ?? `http://localhost:${site.port ?? 3000}`
-  const services = createServices({ aina, stores, gate, snapshots, tables: resolveTable, credentials, siteUrl })
+  const files = createFiles({
+    aina,
+    gate,
+    paths,
+    siteUrl,
+    now,
+    limits: { ...defaultFileLimits, ...site.fileLimits },
+    freeBytes: site.freeBytes ?? diskFree,
+    resume: (grantee) => resumeSession(aina, grantee, now()),
+    locate: locateFile,
+  })
+  const services = createServices({
+    aina,
+    stores,
+    gate,
+    snapshots,
+    tables: resolveTable,
+    credentials,
+    siteUrl,
+    files: files.project,
+  })
   const invoke = createInvoke({ aina, gate, services })
 
   /** Bearer tokens → agents. People come in through `webAuth` (cookies), which every login ceremony feeds. */
@@ -220,6 +271,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     invoke,
     registry,
     pointSchedule,
+    sweepUploads: files.sweep,
     /**
      * main.ts tells us each request's connection address (Bun's requestIP), for the token list's
      * 「來源」. Behind a declared proxy it is the client's address; behind an undeclared one, nothing.
@@ -245,6 +297,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         auth: webAuth,
         directories: site.sso ? createDirectory(aina, site.sso, now) : null,
         siteUrl,
+        files: files.web,
         config: {
           origins: opts.origins ?? site.origins ?? null,
           port: opts.port ?? site.port ?? 3000,

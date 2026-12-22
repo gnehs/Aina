@@ -138,7 +138,11 @@ export function createInvoke(deps: {
             if (basis > clock) {
               return { ok: false, error: invalid([{ path: 'basis', message: text.issues.basisFromFuture(clock) }]) }
             }
-            prepared = await def.prepare(view, args, { principal: principalOf(session.actor) })
+            prepared = await def.prepare(view, args, {
+              principal: principalOf(session.actor),
+              handle: early.value,
+              services: deps.services.project,
+            })
           }
           // Opened again after any await, so a grant revoked while preparing still stops the write.
           const h = def.prepare ? deps.gate.open(session, projectId, need) : early

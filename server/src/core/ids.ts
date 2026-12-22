@@ -16,6 +16,8 @@ export type InviteId = Brand<string, 'InviteId'>
 export type SsoIdentityId = Brand<string, 'SsoIdentityId'>
 export type ScimUserId = Brand<string, 'ScimUserId'>
 export type ScimGroupId = Brand<string, 'ScimGroupId'>
+export type FileId = Brand<string, 'FileId'>
+export type UploadId = Brand<string, 'UploadId'>
 
 /** A value of the project clock. Strictly increasing per project, including across rewinds. */
 export type Rev = Brand<number, 'Rev'>
@@ -35,6 +37,8 @@ export const idPrefix = {
   ssoIdentity: 'sso_',
   scimUser: 'scu_',
   scimGroup: 'scg_',
+  file: 'fl_',
+  upload: 'up_',
 } as const
 
 const crockford = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
@@ -83,6 +87,8 @@ export const newId = {
   ssoIdentity: () => `${idPrefix.ssoIdentity}${ulid()}` as SsoIdentityId,
   scimUser: () => `${idPrefix.scimUser}${ulid()}` as ScimUserId,
   scimGroup: () => `${idPrefix.scimGroup}${ulid()}` as ScimGroupId,
+  file: () => `${idPrefix.file}${ulid()}` as FileId,
+  upload: () => `${idPrefix.upload}${ulid()}` as UploadId,
 }
 
 /** The only place a plain number becomes a Rev outside schema parsing: values read back from the clock. */

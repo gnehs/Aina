@@ -1,0 +1,357 @@
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import type { WriteMeta } from '../changes/committer'
+import { type ActorSnapshot, actorKey, type Grantee, granteeOf, type Session } from '../core/actor'
+import { fail } from '../core/errors'
+import { type FileId, newId, type ProjectId, type UploadId } from '../core/ids'
+import { FileIdSchema, ProjectIdSchema, z } from '../core/schema'
+import { text } from '../core/text'
+import { isPast } from '../core/time'
+import type { Gate, Handle, WriteHandle } from '../gate/gate'
+import type { ReadView } from '../gate/view'
+import type { AinaDb } from '../store/aina-db'
+import { createBlobs, inspectFile } from '../store/blobs'
+import type { DataPaths } from '../store/paths'
+import { createUploads, type UploadRecord } from '../store/uploads'
+
+/** One stored version of a file, as the list says. */
+export type FileVersion = {
+  readonly fileId: FileId
+  readonly version: number
+  readonly name: string
+  readonly sha256: string
+  readonly size: number
+  readonly mime: string
+}
+
+export type FileLimits = {
+  readonly maxFileBytes: number
+  readonly maxProjectBytes: number
+  /** Space always left on the disk, so uploads never take what the databases need to keep writing. */
+  readonly reserveBytes: number
+}
+
+export const filePolicy = {
+  /** What the web sends in one request. A dropped connection loses at most this much. */
+  chunkBytes: 8 * 1024 * 1024,
+  linkMs: 15 * 60_000,
+  /** An unfinished upload is kept this long after its last byte arrived. */
+  uploadIdleMs: 24 * 60 * 60_000,
+  /** Unfinished uploads and unused links one project may have at once. */
+  maxPending: 1000,
+} as const
+
+export type FileDeps = {
+  readonly aina: AinaDb
+  readonly gate: Gate
+  readonly paths: DataPaths
+  readonly siteUrl: string
+  readonly limits: FileLimits
+  readonly now: () => Date
+  readonly freeBytes: (dir: string) => number
+  /** auth/grantee.ts: what a stored login or token may do right now, or null. */
+  readonly resume: (grantee: Grantee) => Session | null
+  /** kinds/files: the version's row. null when it, or its file, is not there or is deleted. */
+  readonly locate: (view: ReadView, fileId: FileId, version: number | null) => FileVersion | null
+}
+
+/** A complete file about to enter the list. Its bytes are already in place under `sha256`. */
+export type ReceivedFile = {
+  readonly folder: string
+  readonly name: string
+  readonly sha256: string
+  readonly size: number
+  readonly mime: string
+  readonly by: ActorSnapshot
+  /** For a link: the version it was made to follow, or null for a name nobody had. Absent otherwise. */
+  readonly replaces?: { readonly fileId: string; readonly version: number } | null
+}
+
+/** A file ready to be sent. The path is for the adapter's response; it never reaches a caller. */
+export type ServedFile = FileVersion & { readonly path: string }
+
+export type AppendResult =
+  | { readonly kind: 'gone' }
+  /** The bytes do not start where the upload stands; continue from `received`. */
+  | { readonly kind: 'elsewhere'; readonly received: number }
+  | { readonly kind: 'partial'; readonly received: number }
+  | { readonly kind: 'refused'; readonly why: 'too_large' | 'disk_full'; readonly message: string }
+  | { readonly kind: 'complete'; readonly session: Session; readonly upload: UploadRecord }
+
+const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
+const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
+const base64url = (s: string) => Buffer.from(s).toString('base64url')
+
+const linkPayload = z.object({
+  p: ProjectIdSchema,
+  f: FileIdSchema,
+  v: z.number(),
+  h: z.string(),
+  g: z.custom<Grantee>((g) => typeof g === 'object' && g !== null),
+  e: z.number(),
+})
+
+export function createFiles(deps: FileDeps) {
+  const { aina, gate, limits, now } = deps
+  const blobs = createBlobs()
+  const uploads = createUploads({ freeBytes: deps.freeBytes, reserveBytes: limits.reserveBytes })
+  const dirs = (id: ProjectId) => deps.paths.project(id)
+  const live = (r: UploadRecord | null): r is UploadRecord => r !== null && !isPast(r.expiresAt, now().getTime())
+
+  /** Bytes this project may still take, counting what other uploads have been promised. */
+  function room(projectId: ProjectId, except: UploadId | null = null): number {
+    const pending = uploads.list(dirs(projectId).uploads).filter((r) => r.id !== except && live(r))
+    const promised = pending.reduce((sum, r) => sum + (r.size ?? 0), 0)
+    return limits.maxProjectBytes - blobs.used(dirs(projectId).blobs) - promised
+  }
+
+  function refuseUnlessFits(projectId: ProjectId, size: number): void {
+    if (size > limits.maxFileBytes) fail.notAllowed(text.files.rules.fileTooBig(limits.maxFileBytes))
+    if (size > room(projectId)) fail.notAllowed(text.files.rules.projectFull(limits.maxProjectBytes))
+    if (deps.freeBytes(dirs(projectId).dir) - size < limits.reserveBytes) fail.notAllowed(text.files.rules.diskFull)
+  }
+
+  function open(
+    h: WriteHandle,
+    meta: WriteMeta,
+    r: Pick<UploadRecord, 'folder' | 'name' | 'size' | 'maxBytes' | 'sha256' | 'link'>,
+    lifeMs: number,
+  ): UploadRecord {
+    const dir = dirs(h.project.id).uploads
+    if (uploads.list(dir).filter(live).length >= filePolicy.maxPending) {
+      fail.notAllowed(text.files.rules.tooManyUploads(filePolicy.maxPending))
+    }
+    return uploads.create(dir, {
+      ...r,
+      id: newId.upload(),
+      actorKey: actorKey(h.session.actor),
+      by: meta.actor,
+      meta: { reason: meta.reason, taskId: meta.taskId, model: meta.model },
+      expiresAt: new Date(now().getTime() + lifeMs).toISOString(),
+      state: { kind: 'open', received: 0 },
+    })
+  }
+
+  const signature = (body: string) =>
+    createHmac(
+      'sha256',
+      aina.serverKey('file_links', () => randomBytes(32).toString('hex')),
+    )
+      .update(body)
+      .digest('base64url')
+
+  /** The version if this session may read it now. Opening checks the permission; nothing is remembered. */
+  function serve(session: Session, projectId: ProjectId, fileId: FileId, version: number): ServedFile | null {
+    const h = gate.open(session, projectId, { mode: 'read', role: 'view' })
+    if (!h.ok) return null
+    const found = deps.locate(h.value.view(), fileId, version)
+    const path = found && blobs.find(dirs(projectId).blobs, found.sha256, found.size)
+    return found && path ? { ...found, path } : null
+  }
+
+  /** The same read for code in this process. */
+  function versionOf(h: Handle, fileId: FileId, version: number | null): FileVersion {
+    return deps.locate(h.view(), fileId, version) ?? fail.notFound()
+  }
+
+  async function append(
+    session: Session,
+    projectId: ProjectId,
+    r: UploadRecord,
+    offset: number | null,
+    body: ReadableStream<Uint8Array> | null,
+  ): Promise<AppendResult> {
+    const dir = dirs(projectId).uploads
+    const limit = r.link ? Math.min(r.maxBytes, room(projectId, r.id)) : r.maxBytes
+    const keepUntil = r.link ? null : new Date(now().getTime() + filePolicy.uploadIdleMs).toISOString()
+    const done = await uploads.append(dir, r.id, offset, body, limit, keepUntil)
+    if (done.at === 'gone') return { kind: 'gone' }
+    if (done.stop === 'disk_full') return { kind: 'refused', why: 'disk_full', message: text.files.rules.diskFull }
+    if (done.stop === 'too_large') {
+      const message = limit < r.maxBytes ? text.files.rules.projectFull(limits.maxProjectBytes) : tooLong(r)
+      return { kind: 'refused', why: 'too_large', message }
+    }
+    const upload = uploads.read(dir, r.id)
+    if (!upload) return { kind: 'gone' }
+    if (upload.state.kind === 'open' && (done.stop !== null || upload.state.received !== upload.size)) {
+      return { kind: done.at === 'elsewhere' ? 'elsewhere' : 'partial', received: done.received }
+    }
+    return { kind: 'complete', session, upload }
+  }
+
+  const tooLong = (r: UploadRecord) =>
+    r.link ? text.files.rules.linkTooBig(r.maxBytes) : text.files.rules.longerThanSaid(r.maxBytes)
+
+  /** What platform actions and `prepare` get, as ctx.services.files. */
+  const project = {
+    limits: (h: Handle) => ({
+      maxFileBytes: limits.maxFileBytes,
+      maxProjectBytes: limits.maxProjectBytes,
+      usedBytes: blobs.used(dirs(h.project.id).blobs),
+    }),
+
+    startUpload(h: WriteHandle, meta: WriteMeta, input: { folder: string; name: string; size: number }) {
+      refuseUnlessFits(h.project.id, input.size)
+      const r = open(h, meta, { ...input, maxBytes: input.size, sha256: null, link: null }, filePolicy.uploadIdleMs)
+      return { uploadId: r.id, folder: r.folder, name: r.name, chunkBytes: filePolicy.chunkBytes }
+    },
+
+    async cancelUpload(h: WriteHandle, id: UploadId): Promise<void> {
+      const dir = dirs(h.project.id).uploads
+      const r = uploads.read(dir, id)
+      if (r?.actorKey !== actorKey(h.session.actor)) return
+      await uploads.remove(dir, id)
+    },
+
+    /** A one-time address that takes one file for one name. It reads nothing. */
+    createUploadUrl(
+      h: WriteHandle,
+      meta: WriteMeta,
+      input: {
+        folder: string
+        name: string
+        maxBytes: number | null
+        sha256: string | null
+        replaces: { fileId: FileId; version: number } | null
+      },
+    ) {
+      const maxBytes = input.maxBytes ?? limits.maxFileBytes
+      refuseUnlessFits(h.project.id, input.maxBytes ?? 0)
+      const grantee = granteeOf(h.session) ?? fail.notFound()
+      const secret = randomBytes(32).toString('base64url')
+      const link = { hash: sha256(secret), grantee, replaces: input.replaces }
+      const { folder, name } = input
+      const r = open(h, meta, { folder, name, size: null, maxBytes, sha256: input.sha256, link }, filePolicy.linkMs)
+      const url = `${deps.siteUrl}/api/files/put/${h.project.id}/${r.id}/${secret}`
+      return { url, expiresAt: r.expiresAt, maxBytes }
+    },
+
+    /** A read-only address for one version, signed by this server and good for as long as `h`'s session is. */
+    createDownloadUrl(h: Handle, fileId: FileId, version: number | null) {
+      const v = versionOf(h, fileId, version)
+      const g = granteeOf(h.session) ?? fail.notFound()
+      const e = now().getTime() + filePolicy.linkMs
+      const body = base64url(JSON.stringify({ p: h.project.id, f: v.fileId, v: v.version, h: v.sha256, g, e }))
+      const url = `${deps.siteUrl}/api/files/get/${body}.${signature(body)}`
+      return { url, expiresAt: new Date(e).toISOString(), ...v }
+    },
+
+    /**
+     * Turns a finished upload into a blob and says what it is. In order: the bytes are already
+     * synced, they are read back and hashed, the record is marked sealed, the file is renamed into
+     * blobs/. Only then may a transaction list it. Every step can be repeated after a crash.
+     */
+    async seal(h: WriteHandle, id: UploadId): Promise<ReceivedFile> {
+      const { uploads: dir, blobs: blobDir } = dirs(h.project.id)
+      const known = uploads.read(dir, id)
+      if (!live(known) || known.actorKey !== actorKey(h.session.actor)) return fail.notFound()
+      const sealed = await uploads.seal(dir, id, async (r, part, save) => {
+        let { state } = r
+        if (state.kind === 'open') {
+          if (r.size === null || state.received !== r.size) fail.notAllowed(text.files.rules.incomplete)
+          const found = await inspectFile(part)
+          if (r.sha256 !== null && r.sha256 !== found.sha256) {
+            uploads.restart(dir, r)
+            fail.notAllowed(text.files.rules.hashMismatch(found.sha256))
+          }
+          if (!blobs.find(blobDir, found.sha256, found.size) && found.size > room(h.project.id, r.id)) {
+            fail.notAllowed(text.files.rules.projectFull(limits.maxProjectBytes))
+          }
+          state = { kind: 'sealed', sha256: found.sha256, size: found.size, mime: found.mime }
+          save(dir, { ...r, state })
+        }
+        if (existsSync(part)) blobs.adopt(blobDir, part, state.sha256, state.size)
+        if (!blobs.find(blobDir, state.sha256, state.size)) throw new Error(`upload ${id}: its blob is missing`)
+        return { r, state }
+      })
+      if (!sealed) return fail.notFound()
+      const { r, state } = sealed
+      return {
+        folder: r.folder,
+        name: r.name,
+        sha256: state.sha256,
+        size: state.size,
+        mime: state.mime,
+        by: r.by,
+        ...(r.link ? { replaces: r.link.replaces } : {}),
+      }
+    },
+
+    /**
+     * How the importer reads an uploaded file: a stable path and a stream of one exact version, whose
+     * bytes never change. `maxBytes` is the caller's own limit; a larger file is refused, not cut.
+     */
+    read(h: Handle, target: { fileId: FileId; version?: number }, opts: { maxBytes: number }) {
+      const v = versionOf(h, target.fileId, target.version ?? null)
+      if (v.size > opts.maxBytes) fail.notAllowed(text.files.rules.fileTooBig(opts.maxBytes))
+      const path = blobs.find(dirs(h.project.id).blobs, v.sha256, v.size)
+      if (!path) throw new Error(`file ${v.fileId} version ${v.version}: its blob is missing`)
+      return { ...v, path, stream: () => Bun.file(path).stream() }
+    },
+  }
+
+  /** What the HTTP adapter needs around the bytes themselves. */
+  const web = {
+    serve,
+
+    /** A signed address → the file, if the login or token that made it could still open it. */
+    serveLink(token: string): ServedFile | null {
+      const [body = '', mac = '', extra] = token.split('.')
+      if (extra !== undefined || !same(mac, signature(body))) return null
+      const payload = linkPayload.safeParse(JSON.parse(Buffer.from(body, 'base64url').toString()))
+      if (!payload.success || isPast(payload.data.e, now().getTime())) return null
+      const { p, f, v, h, g } = payload.data
+      const session = deps.resume(g)
+      const found = session && serve(session, p, f, v)
+      return found && found.sha256 === h ? found : null
+    },
+
+    async append(
+      session: Session,
+      projectId: ProjectId,
+      id: UploadId,
+      offset: number,
+      body: ReadableStream<Uint8Array> | null,
+    ): Promise<AppendResult> {
+      const r = uploads.read(dirs(projectId).uploads, id)
+      if (!live(r) || r.link || r.actorKey !== actorKey(session.actor)) return { kind: 'gone' }
+      if (!gate.open(session, projectId, { mode: 'write', role: 'use' }).ok) return { kind: 'gone' }
+      return append(session, projectId, r, offset, body)
+    },
+
+    async appendLink(
+      projectId: ProjectId,
+      id: UploadId,
+      secret: string,
+      body: ReadableStream<Uint8Array> | null,
+    ): Promise<AppendResult> {
+      const r = uploads.read(dirs(projectId).uploads, id)
+      if (!live(r) || !r.link || !same(r.link.hash, sha256(secret))) return { kind: 'gone' }
+      const session = deps.resume(r.link.grantee)
+      if (!session || !gate.open(session, projectId, { mode: 'write', role: 'use' }).ok) return { kind: 'gone' }
+      return append(session, projectId, r, null, body)
+    },
+
+    /** The clock now, for the write that lists a finished upload. null when the project is out of reach. */
+    basis(session: Session, projectId: ProjectId): number | null {
+      const h = gate.open(session, projectId, { mode: 'read', role: 'view' })
+      return h.ok ? h.value.view().basis() : null
+    },
+
+    /** The file is listed; the upload, and its link, are spent. */
+    settle: (projectId: ProjectId, id: UploadId): Promise<void> => uploads.remove(dirs(projectId).uploads, id),
+  }
+
+  return {
+    project,
+    web,
+    /** Removes expired uploads and links in every project. Run at start and every few minutes. */
+    async sweep(): Promise<number> {
+      let removed = 0
+      for (const p of aina.projectSummaries()) removed += await uploads.sweep(dirs(p.id).uploads, now().getTime())
+      return removed
+    },
+  }
+}
+
+export type Files = ReturnType<typeof createFiles>

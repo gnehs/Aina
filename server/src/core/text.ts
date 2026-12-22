@@ -106,7 +106,7 @@ export const text = {
     rewind: '把整個專案倒回某個還原點。倒回前自動建立還原點，反悔就倒回那一點。',
     deleteRestorePoint: '刪除一個還原點。',
     search:
-      '在你看得到的所有專案裡搜尋節點標題、文件內容和資料庫的列。比對到內容時，match 附上那一段的摘要和編號（文件是區塊，資料庫是 rowId，可以放進 query_table 的 rowIds）。',
+      '在你看得到的所有專案裡搜尋節點標題、文件內容、資料庫的列，以及檔案的名稱和標籤。比對到內容時，match 附上那一段的摘要和編號（文件是區塊，資料庫是 rowId，可以放進 query_table 的 rowIds）；比對到檔案時 nodeId 是 null，match.key 是檔案編號。',
     me: '目前登入的人：帳號名稱、顯示名稱、是否管理員、時區。',
     logout: '登出目前這個瀏覽器。',
     listLogins: '列出我的登入裝置，標出目前這一個。',
@@ -238,6 +238,9 @@ export const text = {
       `收到經過反向代理的請求（連線來自 ${address}），但沒有設定 AINA_TRUSTED_PROXIES。在設定之前，登入的位址限制不會使用這個位址，登入裝置清單也不顯示位址。`,
     badTrustedProxies: (value: string) =>
       `AINA_TRUSTED_PROXIES 看不懂：「${value}」。請填代理的層數（例如 1），或用逗號分隔的位址和網段（例如 10.0.0.0/8,::1）`,
+    sweepFailed: '清除逾期的上傳失敗',
+    badMegabytes: (name: string, value: string) =>
+      `${name} 看不懂：「${value}」。請填一個正整數，單位是 MB（例如 2048）`,
     usage: (commands: string) => `用法：bun run --cwd server <指令> [參數]\n指令：${commands}`,
     badOidcIssuer: (value: string) =>
       `AINA_OIDC_ISSUER 要填身分服務的網址，例如 https://id.example.com，現在是「${value}」`,
@@ -460,7 +463,80 @@ export const text = {
       badValue: '值不正確',
     },
   },
+  files: {
+    actions: {
+      list: '列出檔案庫裡的檔案：編號、資料夾、名稱、版本、大小、型別、標籤。folder 只看這個資料夾和它的子資料夾，query 比對檔名和標籤，deleted 改看已刪除的檔案。一次最多回傳 limit 個（預設 200），用 offset 往後翻。',
+      get: '取得一個檔案的資訊和它的所有版本，新的在前。',
+      downloadUrl:
+        '取得一個檔案的下載網址，15 分鐘內有效，用 GET 就能下載，也支援 Range。回傳的 curl 可以直接執行。version 填舊版的版本號就下載舊版，不填是目前的版本。你失去這個專案的權限時網址立刻失效。',
+      uploadUrl:
+        '取得一次性的上傳網址，15 分鐘內有效。用 PUT 把檔案內容原樣送上去（回傳的 curl 換掉檔案路徑就能執行），傳完就出現在檔案庫。網址只能放進這裡指定的資料夾和檔名，不能讀取任何東西。同名的檔案會多一個新版本，舊版還在。maxBytes 是大小上限；附上 sha256 時，內容不符會被退回。',
+      startUpload: '網頁用：開始一個可以分段、可以續傳的上傳。',
+      cancelUpload: '網頁用：取消一個還沒完成的上傳。',
+      finishUpload: '網頁用：把傳完的檔案放進清單。',
+      restoreVersion: '把檔案的某個舊版取回來，成為最新的版本。中間的版本都還在。',
+      rename: '改檔案的名稱。',
+      move: '把一個或多個檔案搬到另一個資料夾。folder 用 / 分隔子資料夾，空字串是最上層；資料夾不用先建立。',
+      moveFolder: '把整個資料夾改名或搬到別的地方，裡面的檔案一起過去。',
+      tag: '幫一個或多個檔案加上或拿掉標籤。',
+      delete: '刪除一個或多個檔案。可以用 restore_files 復原。',
+      restore: '復原被刪除的檔案。原本的名稱已經有人用時，會加上編號。',
+    },
+    curlSource: '要上傳的檔案路徑',
+    uploadNote: (replaces: boolean) =>
+      replaces
+        ? '這個資料夾已經有同名的檔案，上傳後會成為它的新版本，舊版還在。網址用過一次就失效。'
+        : '上傳後會成為新的檔案。網址用過一次就失效。',
+    issues: {
+      nameBlank: '名稱不能是空白',
+      nameShape: '名稱的前後不能有空白，也不能是 . 或 ..',
+      nameChars: '名稱裡不能有 /、\\ 或控制字元',
+      nameLong: '名稱太長了，最多 255 個位元組（大約 85 個中文字）',
+      folderShape: '資料夾用 / 分隔，中間不能有空的一層',
+      folderLong: '資料夾太深或太長了',
+      folderBlank: '要指定一個資料夾，不能是最上層',
+      tagShape: '標籤不能是空白，也不能有換行或控制字元',
+      tagLong: '標籤太長了，最多 50 個字',
+      tooManyTags: (max: number) => `一個檔案最多 ${max} 個標籤`,
+      sha256: 'sha256 是 64 個十六進位字元',
+    },
+    rules: {
+      nameTaken: (name: string) => `這個資料夾已經有名為「${name}」的檔案`,
+      versionMissing: '檔案目前的版本不能移除',
+      versionFixed: '檔案的版本寫入後不能更改',
+      hasNewerVersions: '這個檔案後來又上傳了新版本，不能整個移除。要拿掉它請直接刪除檔案',
+      alreadyCurrent: '這個版本的內容和目前的一樣，不需要取回',
+      folderIntoItself: '不能把資料夾搬進它自己裡面',
+      incomplete: '檔案還沒傳完',
+      hashMismatch: (found: string) => `收到的內容和 sha256 不符（實際是 ${found}），請重新上傳`,
+      changedSinceLink: (name: string) => `上傳網址產生之後，「${name}」已經被改過或換過。請重新取得上傳網址`,
+      fileTooBig: (max: number) => `檔案太大了，單一檔案最多 ${sizeText(max)}`,
+      projectFull: (max: number) => `這個專案的檔案空間不夠了，上限是 ${sizeText(max)}`,
+      diskFull: '伺服器的磁碟空間不夠了，暫時不能上傳。請管理員清出空間後再試',
+      tooManyUploads: (max: number) => `這個專案同時進行的上傳太多了（最多 ${max} 個），請等一些傳完再試`,
+      linkTooBig: (max: number) => `內容超過這個上傳網址的上限 ${sizeText(max)}`,
+      longerThanSaid: (size: number) => `內容比一開始說的 ${size} 個位元組還長，請重新上傳`,
+    },
+    http: {
+      linkGone: '這個網址無效、已經用過、過期，或產生它的人已經沒有權限。請重新取得',
+      elsewhere: '請從伺服器收到的位置繼續傳',
+      tooLargeRequest: '請求的內容太大了',
+    },
+  },
 } as const
+
+const sizeUnits = ['位元組', 'KB', 'MB', 'GB', 'TB'] as const
+
+/** 1024-based, like the limits the environment variables set. */
+function sizeText(bytes: number): string {
+  let n = bytes
+  let unit = 0
+  while (n >= 1024 && unit < sizeUnits.length - 1) {
+    n /= 1024
+    unit++
+  }
+  return `${Number(n.toFixed(1))} ${sizeUnits[unit]}`
+}
 
 export const roleNames = { view: '檢視', use: '使用', develop: '開發', owner: '擁有者' } as const
 export const lifecycleNames = { draft: '草稿', active: '使用中', retired: '退休' } as const

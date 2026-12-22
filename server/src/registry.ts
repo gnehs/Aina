@@ -57,6 +57,23 @@ import {
   replaceSpan,
 } from './kinds/doc/actions'
 import { docBlocksTable } from './kinds/doc/tables'
+import {
+  cancelUpload,
+  deleteFiles,
+  downloadUrl,
+  finishUpload,
+  getFile,
+  listFiles,
+  moveFiles,
+  moveFolder,
+  renameFile,
+  restoreFiles,
+  restoreVersion,
+  startUpload,
+  tagFiles,
+  uploadUrl,
+} from './kinds/files/actions'
+import { filesTable, versionsTable } from './kinds/files/tables'
 import { applyMutations, editSheet, editStructure, loadWorkbook, readSheet, sheetVersion } from './kinds/sheet/actions'
 import { initSheet } from './kinds/sheet/snapshot'
 import { derivedSheetTables, sheetTables } from './kinds/sheet/tables'
@@ -186,6 +203,20 @@ export const actions: readonly ActionDef[] = [
   changeSchemaAction,
   setView,
   tableRows,
+  listFiles,
+  getFile,
+  downloadUrl,
+  uploadUrl,
+  startUpload,
+  cancelUpload,
+  finishUpload,
+  restoreVersion,
+  renameFile,
+  moveFiles,
+  moveFolder,
+  tagFiles,
+  deleteFiles,
+  restoreFiles,
 ]
 
 registerNodeInit('sheet', initSheet)
@@ -210,6 +241,8 @@ export const trackedTables: readonly AnyTable[] = [
   eraseTable(dbColumnsTable),
   eraseTable(dbRowsTable),
   eraseTable(dbViewsTable),
+  eraseTable(filesTable),
+  eraseTable(versionsTable),
 ]
 /** Tables of computed values: no _rev, no log, no undo. The schema test checks them too. */
 export const derivedTables: readonly AnyTable[] = derivedSheetTables
@@ -307,6 +340,20 @@ export const contracted = {
   'database.change_schema': changeSchemaAction,
   'database.set_view': setView,
   'database.rows': tableRows,
+  'files.list': listFiles,
+  'files.get': getFile,
+  'files.download_url': downloadUrl,
+  'files.upload_url': uploadUrl,
+  'files.start_upload': startUpload,
+  'files.cancel_upload': cancelUpload,
+  'files.upload': finishUpload,
+  'files.restore_version': restoreVersion,
+  'files.rename': renameFile,
+  'files.move': moveFiles,
+  'files.move_folder': moveFolder,
+  'files.tag': tagFiles,
+  'files.delete': deleteFiles,
+  'files.restore': restoreFiles,
 } as const
 
 type Contracted = typeof contracted

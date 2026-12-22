@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { serveStatic } from '@hono/bun'
+import { isUpload, maxBodyBytes, withinBodyLimit } from './adapters/body'
 import { webApp } from './adapters/static'
 import { configFromEnv, openAina, publicUrl, ssoFromEnv } from './app'
 import { loginPolicy } from './auth/logins'
@@ -17,9 +18,15 @@ const server = Bun.serve({
   port: config.port,
   // Bun drops a request that is quiet for 10 seconds; one that waits for an isolate may take longer.
   idleTimeout: 60,
-  fetch(request, bun) {
-    aina.rememberClientIp(request, bun.requestIP(request)?.address ?? null)
-    return app.fetch(request, bun)
+  maxRequestBodySize: Math.max(config.fileLimits.maxFileBytes, maxBodyBytes),
+  async fetch(original, bun) {
+    const address = bun.requestIP(original)
+    // Reading a large upload back to hash it can take longer than that.
+    if (isUpload(original)) bun.timeout(original, 255)
+    const request = await withinBodyLimit(original)
+    if (request instanceof Response) return request
+    aina.rememberClientIp(request, address?.address ?? null)
+    return app.fetch(request, { requestIP: () => address })
   },
 })
 const port = server.port ?? config.port
@@ -43,6 +50,11 @@ const tickPoints = () => {
 tickPoints()
 const pointTimer = setInterval(tickPoints, 5 * 60_000)
 
+/** Uploads nobody finished and links nobody used, so half files do not pile up. */
+const sweepUploads = () => aina.sweepUploads().catch((e) => console.error(text.cli.sweepFailed, e))
+void sweepUploads()
+const sweepTimer = setInterval(sweepUploads, 5 * 60_000)
+
 /**
  * Docker sends SIGKILL 10 seconds after SIGTERM by default. Requests still running get most of that,
  * then lose their connections; closing the databases folds each WAL into its file and takes the -wal
@@ -55,6 +67,7 @@ async function shutdown() {
   if (stopping) return
   stopping = true
   clearInterval(pointTimer)
+  clearInterval(sweepTimer)
   const drained = await Promise.race([server.stop().then(() => true), Bun.sleep(drainMs).then(() => false)])
   if (!drained) await server.stop(true)
   aina.close()

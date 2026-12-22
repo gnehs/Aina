@@ -1,0 +1,95 @@
+import type { ReadView } from '../../actions/define'
+import type { FileVersion } from '../../actions/files'
+import type { ActorSnapshot } from '../../core/actor'
+import { fail } from '../../core/errors'
+import { familyOf } from '../../core/filetype'
+import type { FileId } from '../../core/ids'
+import { FileIdSchema } from '../../core/schema'
+import { type FileRow, filesTable, readTags, type VersionRow, versionsTable } from './tables'
+
+const versionOf = (view: ReadView, fileId: string, version: number): VersionRow | null =>
+  view.get(versionsTable, { file_id: fileId, version })
+
+/** A file that is in the library now. One in the trash is only reachable through `trashed`. */
+export function liveFile(view: ReadView, id: FileId) {
+  const row = view.get(filesTable, { file_id: id })
+  return row && row.deleted_at === null ? row : fail.notFound()
+}
+
+export function trashedFile(view: ReadView, id: FileId) {
+  const row = view.get(filesTable, { file_id: id })
+  return row && row.deleted_at !== null ? row : fail.notFound()
+}
+
+export const liveAt = (view: ReadView, folder: string, name: string) =>
+  view.list(filesTable, { folder, name, deleted_at: null })[0] ?? null
+
+export function currentVersion(view: ReadView, file: FileRow): VersionRow {
+  const v = versionOf(view, file.file_id, file.version)
+  if (!v) throw new Error(`file ${file.file_id}: version ${file.version} has no row`)
+  return v
+}
+
+/** Handed to actions/files.ts, which may not import kinds/. A deleted file has no downloads. */
+export function locateFile(view: ReadView, fileId: FileId, version: number | null): FileVersion | null {
+  const file = view.get(filesTable, { file_id: fileId })
+  if (!file || file.deleted_at !== null) return null
+  const v = versionOf(view, fileId, version ?? file.version)
+  return v && { fileId, version: v.version, name: file.name, sha256: v.sha256, size: v.size, mime: v.mime }
+}
+
+const uploader = (v: VersionRow) => JSON.parse(v.created_by) as ActorSnapshot
+
+export function describeVersion(v: VersionRow) {
+  return {
+    version: v.version,
+    size: v.size,
+    mime: v.mime,
+    family: familyOf(v.mime),
+    sha256: v.sha256,
+    at: v.created_at,
+    by: uploader(v),
+  }
+}
+
+export function describeFile(file: FileRow, v: VersionRow) {
+  return {
+    id: FileIdSchema.parse(file.file_id),
+    folder: file.folder,
+    name: file.name,
+    version: file.version,
+    size: v.size,
+    mime: v.mime,
+    family: familyOf(v.mime),
+    tags: readTags(file),
+    /** When this version was uploaded, and by whom. Renames and tags are in the history. */
+    updatedAt: v.created_at,
+    updatedBy: uploader(v),
+    deletedAt: file.deleted_at,
+  }
+}
+
+export type FileInfo = ReturnType<typeof describeFile>
+
+const collator = new Intl.Collator('zh-Hant', { numeric: true })
+
+export const inFolder = (folder: string, base: string) =>
+  base === '' || folder === base || folder.startsWith(`${base}/`)
+
+/** The library, or its trash, by folder and name. */
+export function listFiles(
+  view: ReadView,
+  want: { readonly deleted: boolean; readonly folder: string; readonly query: string },
+): FileInfo[] {
+  const versions = new Map(view.list(versionsTable).map((v) => [`${v.file_id} ${v.version}`, v]))
+  const words = want.query.normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean)
+  return view
+    .list(filesTable)
+    .filter((f) => (f.deleted_at !== null) === want.deleted && inFolder(f.folder, want.folder))
+    .filter((f) => {
+      const haystack = `${f.name}\n${f.tags}`.toLowerCase()
+      return words.every((w) => haystack.includes(w))
+    })
+    .map((f) => describeFile(f, versions.get(`${f.file_id} ${f.version}`) ?? currentVersion(view, f)))
+    .sort((a, b) => collator.compare(a.folder, b.folder) || collator.compare(a.name, b.name))
+}

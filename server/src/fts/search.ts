@@ -1,14 +1,17 @@
 import { nodesTable } from '../core/nodes'
-import type { Cell, Row, TableResolver } from '../core/table'
+import type { AnyTable, Cell, Row, TableResolver } from '../core/table'
 import type { Handle } from '../gate/gate'
 import { storeOf } from '../gate/gate'
+import type { Db } from '../store/sqlite'
 import { tokens } from './bigram'
 import { queryIndex } from './index'
 
 export type SearchHit = {
   readonly projectId: string
   readonly projectName: string
-  readonly nodeId: string
+  /** null for a row of the whole project, not of one node: a file. `match` then says which. */
+  readonly nodeId: string | null
+  /** The node's title, or the file's name. */
   readonly title: string
   /** Set when the words are in the node's content (a doc's paragraph) rather than its title. */
   readonly match: { readonly table: string; readonly key: readonly Cell[]; readonly snippet: string } | null
@@ -39,13 +42,18 @@ function snippetOf(body: string, query: string): string {
   return `${start > 0 ? '…' : ''}${piece}${start + SNIPPET < flat.length ? '…' : ''}`
 }
 
+function bodyOf(db: Db, table: AnyTable, key: readonly Cell[]): string | null {
+  const row = db.get<Row>(`SELECT * FROM ${table.name} WHERE ${table.key.map((k) => `${k} = ?`).join(' AND ')}`, key)
+  return row && table.searchOf ? table.searchOf(row) : null
+}
+
 type Ranked = SearchHit & { readonly relevance: number; readonly order: string }
 
 /**
  * Searches the projects behind `handles`, which the gate has already authorized, and nothing else.
  * Every match is checked against that handle's view before anything is counted or ranked, so deleted
  * and agent-hidden nodes neither surface nor change which visible hits come back, or in what order.
- * Title matches come first; content matches (`tables` resolves their rows) follow with a snippet.
+ * Title and file name matches come first; content matches (`tables` resolves their rows) follow with a snippet.
  */
 export function searchProjects(
   handles: readonly Handle[],
@@ -60,23 +68,32 @@ export function searchProjects(
     const db = storeOf(h).db
     const perNode = new Map<string, number>()
     for (const hit of queryIndex(db, query)) {
-      if (hit.node === null) continue
-      const node = view.findNode(hit.node)
-      if (!node) continue
-      const base = { projectId: h.project.id, projectName: h.project.name, nodeId: node.id, title: node.title }
+      const project = { projectId: h.project.id, projectName: h.project.name }
       const table = tables(hit.table)
       const keyCells: Cell[] = JSON.parse(hit.key)
+      if (hit.node === null) {
+        const body = table && bodyOf(db, table, keyCells)
+        if (!body) continue
+        titles.push({
+          ...project,
+          nodeId: null,
+          title: body.split('\n', 1)[0] ?? '',
+          match: { table: table.name, key: keyCells, snippet: snippetOf(body, query) },
+          relevance: relevance(body, query),
+          order: hit.key,
+        })
+        continue
+      }
+      const node = view.findNode(hit.node)
+      if (!node) continue
+      const base = { ...project, nodeId: node.id, title: node.title }
       if (!table || table.name === nodesTable.name || !table.searchOf) {
         titles.push({ ...base, match: null, relevance: relevance(node.title, query), order: '' })
         continue
       }
       const seen = perNode.get(node.id) ?? 0
       if (seen >= PER_NODE) continue
-      const row = db.get<Row>(
-        `SELECT * FROM ${table.name} WHERE ${table.key.map((k) => `${k} = ?`).join(' AND ')}`,
-        keyCells,
-      )
-      const body = row ? table.searchOf(row) : null
+      const body = bodyOf(db, table, keyCells)
       if (!body) continue
       perNode.set(node.id, seen + 1)
       content.push({
@@ -90,7 +107,7 @@ export function searchProjects(
   const byRank = (a: Ranked, b: Ranked) =>
     b.relevance - a.relevance ||
     a.title.localeCompare(b.title) ||
-    a.nodeId.localeCompare(b.nodeId) ||
+    (a.nodeId ?? '').localeCompare(b.nodeId ?? '') ||
     a.order.localeCompare(b.order)
   return [...titles.sort(byRank), ...content.sort(byRank)]
     .slice(0, limit)
