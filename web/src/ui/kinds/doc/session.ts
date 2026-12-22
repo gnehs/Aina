@@ -1,9 +1,20 @@
-import { api } from '../../../api/client'
-import type { NodeId, ProjectId } from '../../../domain'
-import { actorName, failureOf } from '../../../state/feedback'
-import { getWorkspace, workspace } from '../../../state/workspace'
-import { text } from '../../../text'
-import { type Block, type Clash, changesOf, type Known, known, merge, normalize, type Remote, stable } from './blocks'
+import { failureOf } from '../../../api/failure'
+import { type Block, textOf } from './blocks'
+import {
+  type Clash,
+  fold,
+  known,
+  nothingToSend,
+  nothingYet,
+  type Remote,
+  resolved,
+  type Save,
+  type Synced,
+  saved,
+  sending,
+  settled,
+  toSend,
+} from './sync'
 
 /** How the editor is reached. When no editor is open the session holds the document itself. */
 export interface Surface {
@@ -43,13 +54,37 @@ export type SaveStatus =
 
 export type OpenClash = Clash & { readonly who: string | null }
 
+/** Why what the person typed cannot reach the server any more. */
+export type Stranded = 'gone' | 'readOnly'
+
 export type DocState = {
   readonly phase: 'loading' | 'ready' | 'missing' | 'failed'
   readonly save: SaveStatus
   readonly clashes: readonly OpenClash[]
+  /** Set while there is unsaved work and no right, or nowhere, to save it. */
+  readonly stranded: { readonly why: Stranded; readonly text: string } | null
   /** Bumps when the server's content arrives, so a fresh editor can be built from it. */
   readonly loaded: number
 }
+
+/** What a session needs from around it, so its timing can be tested without a network or a clock. */
+export type Link = {
+  /** The doc's blocks as they are now, or null when nothing changed since version `since`. */
+  read(since?: number): Promise<Remote | null>
+  /** Sends a save; the version it became, or null when it changed nothing. */
+  write(basis: number, save: Save): Promise<number | null>
+  /** Who last wrote each of these blocks. */
+  writers(ids: readonly string[]): Promise<ReadonlyMap<string, string>>
+  /** False once the tree, read since, no longer has this doc (deleted here or by someone else). */
+  inTree(): boolean
+  /** Runs `job` after `ms`; the function returned stops it. */
+  later(ms: number, job: () => void): () => void
+  now(): number
+}
+
+/** A new block id. `crypto.randomUUID` is missing on plain HTTP, which a home server on a LAN may use. */
+const newId = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, '0')).join('')
 
 /** Quiet time after the last keystroke before a save; a save goes out at the latest this long after the first. */
 const QUIET_MS = 700
@@ -59,30 +94,26 @@ const RETRY_MS = [2000, 4000, 8000, 15000]
 const TYPING_MS = 3000
 
 /**
- * One open doc: the server's last confirmed version of each block (`server`, with the `basis` it was
- * read at), the person's document (in the editor, or held here while no editor is open), and the
- * saves and reads between them. Saves and reads run one at a time; a save sends only what differs
- * from `server`. A session outlives its editor while it still has unsaved work.
+ * One open doc: what the server is known to have (`synced`), the person's document (in the editor, or held
+ * here while no editor is open), and the saves and reads between them, one at a time. The rules for both
+ * are in sync.ts; this decides when. A session outlives its editor while it still has unsaved work.
  */
 export class DocSession {
-  private basis = -1
-  private server = new Map<string, Known>()
-  private order: string[] = []
-  private held = new Map<string, Known>()
+  private synced: Synced = nothingYet
   private surface: Surface = new Detached([])
   private queue: Promise<unknown> = Promise.resolve()
-  private timer: ReturnType<typeof setTimeout> | null = null
+  private stopTimer: (() => void) | null = null
+  private stopRetry: (() => void) | null = null
   private firstEdit: number | null = null
-  private lastTyped = 0
+  private lastTyped = Number.NEGATIVE_INFINITY
   private retries = 0
-  private retryTimer: ReturnType<typeof setTimeout> | null = null
-  private state: DocState = { phase: 'loading', save: { kind: 'idle' }, clashes: [], loaded: 0 }
+  /** Others' changes were read and could not be shown yet. */
+  private waiting = false
+  private readonly who = new Map<string, string>()
+  private state: DocState = { phase: 'loading', save: { kind: 'idle' }, clashes: [], stranded: null, loaded: 0 }
   private readonly listeners = new Set<() => void>()
 
-  constructor(
-    readonly projectId: ProjectId,
-    readonly nodeId: NodeId,
-  ) {}
+  constructor(private readonly link: Link) {}
 
   subscribe = (l: () => void) => {
     this.listeners.add(l)
@@ -92,6 +123,17 @@ export class DocSession {
   private set(patch: Partial<DocState>) {
     this.state = { ...this.state, ...patch }
     for (const l of this.listeners) l()
+  }
+
+  /** The one place what is known moves, with the clashes shown for it. */
+  private know(synced: Synced) {
+    const before = this.synced.clashes
+    this.synced = synced
+    if (synced.clashes === before) return
+    const had = new Set(before.map((c) => c.id))
+    this.set({ clashes: synced.clashes.map((c) => ({ ...c, who: this.who.get(c.id) ?? null })) })
+    const fresh = synced.clashes.map((c) => c.id).filter((id) => !had.has(id))
+    if (fresh.length) void this.nameWriters(fresh)
   }
 
   /** The blocks to build an editor from. */
@@ -109,14 +151,9 @@ export class DocSession {
 
   /** True while something typed has not reached the server. */
   unsaved(): boolean {
-    if (this.state.phase !== 'ready') return false
-    if (this.state.clashes.length) return true
-    const { puts, deletes } = changesOf(this.surface.read(), this.server, this.order, this.frozen())
-    return puts.length > 0 || deletes.length > 0
-  }
-
-  private frozen() {
-    return new Set(this.state.clashes.map((c) => c.id))
+    if (this.synced.basis < 0) return false
+    if (this.state.phase === 'missing') return this.state.stranded !== null
+    return this.synced.clashes.length > 0 || !nothingToSend(toSend(this.synced, this.surface.read()))
   }
 
   private run<T>(task: () => Promise<T>): Promise<T> {
@@ -125,255 +162,207 @@ export class DocSession {
     return next
   }
 
+  /** Opens the doc, or opens it again after it was out of reach, with what was not saved then. */
   load(): Promise<void> {
     return this.run(async () => {
       try {
-        const r = await api.call('doc.blocks', { projectId: this.projectId, nodeId: this.nodeId })
-        if (r.unchanged) return
-        this.adopt(r)
-        this.set({ phase: 'ready', loaded: this.state.loaded + 1 })
+        const remote = await this.link.read()
+        if (!remote) return
+        if (this.synced.basis < 0) {
+          const server = new Map(
+            remote.ids.flatMap((id, i) => {
+              const b = remote.blocks.get(id)
+              return b ? [[id, known(remote.revs[i] ?? 0, b)] as const] : []
+            }),
+          )
+          this.synced = { ...nothingYet, basis: remote.basis, server, order: [...remote.ids] }
+          this.surface.write(remote.ids.flatMap((id) => remote.blocks.get(id) ?? []))
+        } else this.take(remote)
+        this.set({ phase: 'ready', stranded: null, loaded: this.state.loaded + 1 })
+        if (this.unsaved()) this.changed()
       } catch (error) {
         this.set({ phase: failureOf(error).code === 'not_found' ? 'missing' : 'failed' })
       }
     })
   }
 
-  /** Takes the server's whole document as both sides' truth. */
-  private adopt(r: {
-    basis: number
-    ids: readonly string[]
-    revs: readonly number[]
-    blocks: readonly { id: string; content: string }[]
-  }) {
-    const content = new Map(r.blocks.map((b) => [b.id, normalize(JSON.parse(b.content))]))
-    this.basis = r.basis
-    this.server = new Map()
-    for (const [i, id] of r.ids.entries()) {
-      const b = content.get(id)
-      if (b) this.server.set(id, known(r.revs[i] ?? 0, b))
-    }
-    this.order = r.ids.filter((id) => this.server.has(id))
-    this.held.clear()
-    this.surface.write(this.order.flatMap((id) => this.server.get(id)?.block ?? []))
-  }
-
   /** The person typed: save once they pause, or after MAX_WAIT_MS of steady typing. */
   changed() {
     if (this.state.phase !== 'ready') return
     if (this.state.save.kind !== 'offline' && this.state.save.kind !== 'saving') this.set({ save: { kind: 'editing' } })
-    this.firstEdit ??= Date.now()
-    this.lastTyped = Date.now()
-    if (this.timer) clearTimeout(this.timer)
-    const wait = Math.max(0, Math.min(QUIET_MS, this.firstEdit + MAX_WAIT_MS - Date.now()))
-    this.timer = setTimeout(() => void this.save(), wait)
+    const now = this.link.now()
+    this.firstEdit ??= now
+    this.lastTyped = now
+    this.saveIn(Math.max(0, Math.min(QUIET_MS, this.firstEdit + MAX_WAIT_MS - now)))
+  }
+
+  private saveIn(ms: number) {
+    this.stopTimer?.()
+    this.stopTimer = this.link.later(ms, () => void this.save())
   }
 
   /** Saves now, for leaving the page or the editor. */
   flush() {
-    if (this.timer) clearTimeout(this.timer)
-    this.timer = null
     void this.save()
   }
 
   save(): Promise<void> {
-    if (this.timer) clearTimeout(this.timer)
-    this.timer = null
+    this.stopTimer?.()
+    this.stopTimer = null
     return this.run(() => this.saveNow())
   }
 
   private async saveNow(): Promise<void> {
     if (this.state.phase !== 'ready') return
-    if (this.surface.composing()) {
-      this.changed()
-      return
-    }
+    if (this.surface.composing()) return this.saveIn(QUIET_MS)
     this.firstEdit = null
-    const doc = this.surface.read()
-    this.claimHeldEdits(doc)
-    const { puts, deletes } = changesOf(doc, this.server, this.order, this.frozen())
-    if (!puts.length && !deletes.length) {
-      if (this.state.save.kind === 'editing' || this.state.save.kind === 'saving')
-        this.set({ save: { kind: 'saved', at: Date.now() } })
-      return
-    }
-    this.set({ save: { kind: 'saving' } })
     try {
-      const { change } = await api.commit('doc.put_blocks', {
-        projectId: this.projectId,
-        nodeId: this.nodeId,
-        basis: this.basis,
-        puts,
-        deletes,
-      })
+      if (this.waiting) await this.readNow()
+      const doc = this.surface.read()
+      this.know(settled(this.synced, doc))
+      const save = toSend(this.synced, doc)
+      if (nothingToSend(save)) {
+        const { kind } = this.state.save
+        if (kind !== 'idle' && kind !== 'saved') this.set({ save: { kind: 'saved', at: this.link.now() } })
+        if (!this.synced.clashes.length && this.state.stranded) this.set({ stranded: null })
+        return
+      }
+      this.set({ save: { kind: 'saving' } })
+      this.synced = sending(this.synced, save)
+      const rev = await this.link.write(this.synced.basis, save)
       this.retries = 0
-      const sentAt = new Map(doc.map((b) => [b.id, b]))
-      for (const p of puts) {
-        const b = sentAt.get(p.blockId)
-        if (b) this.server.set(p.blockId, known(change?.rev ?? this.server.get(p.blockId)?.rev ?? 0, b))
-      }
-      for (const id of deletes) this.server.delete(id)
-      this.order = [
-        ...doc.map((b) => b.id).filter((id) => this.server.has(id)),
-        ...this.order.filter((id) => this.server.has(id) && !sentAt.has(id)),
-      ]
-      const others = change && change.rev !== this.basis + 1
-      if (change && !others) this.basis = change.rev
-      this.set({ save: { kind: 'saved', at: Date.now() } })
-      workspace.contentChanged()
-      if (others) await this.syncNow()
-      if (this.unsaved() && !this.state.clashes.length) this.changed()
+      const next = rev === null ? this.synced : saved(this.synced, save, rev)
+      if (next !== this.synced) this.know(next)
+      else await this.readNow()
+      this.set({ save: { kind: 'saved', at: this.link.now() }, stranded: null })
+      if (!nothingToSend(toSend(this.synced, this.surface.read()))) this.again()
     } catch (error) {
-      const f = failureOf(error)
-      if (f.code === 'network') {
-        this.set({ save: { kind: 'offline' } })
-        this.retryLater()
-      } else if (f.code === 'conflict') {
-        await this.syncNow()
-        if (this.unsaved()) this.changed()
-      } else if (f.code === 'not_found') {
-        this.set({ phase: 'missing' })
-      } else if (f.code === 'invalid') {
-        this.set({ save: { kind: 'failed', message: f.issues.map((i) => i.message).join('；') || f.message } })
-      } else {
-        this.set({ save: { kind: 'failed', message: f.message } })
-      }
+      await this.failed(error)
     }
   }
 
-  /** A block with a held remote version that the person has since typed into is a clash, not a save. */
-  private claimHeldEdits(doc: readonly Block[]) {
-    const fresh: OpenClash[] = []
-    for (const b of doc) {
-      const theirs = this.held.get(b.id)
-      const had = this.server.get(b.id)
-      if (!theirs || !had || had.key === stable(b)) continue
-      this.held.delete(b.id)
-      this.server.set(b.id, theirs)
-      if (stable(b) !== theirs.key) fresh.push({ id: b.id, mine: b, theirs: theirs.block, who: null })
+  /** More to save, though nothing was typed just now. */
+  private again() {
+    this.set({ save: { kind: 'editing' } })
+    this.saveIn(QUIET_MS)
+  }
+
+  private async failed(error: unknown): Promise<void> {
+    const f = failureOf(error)
+    if (f.code === 'network') {
+      this.set({ save: { kind: 'offline' } })
+      return this.retryLater()
     }
-    if (fresh.length) {
-      this.set({ clashes: [...this.state.clashes, ...fresh] })
-      void this.nameWriters(fresh.map((c) => c.id))
+    if (f.code === 'not_found') {
+      this.strand('gone')
+      return this.set({ phase: 'missing', save: { kind: 'idle' } })
     }
+    // Refused, perhaps for something that happened since: read it, and if there was news, try with that.
+    const { basis } = this.synced
+    if (f.code === 'conflict' || f.code === 'not_allowed' || f.code === 'invalid') {
+      try {
+        await this.readNow()
+      } catch (again) {
+        return this.failed(again)
+      }
+    }
+    if (f.code === 'conflict' || this.waiting || this.synced.basis !== basis) {
+      if (!nothingToSend(toSend(this.synced, this.surface.read()))) this.again()
+      else this.set({ save: { kind: 'saved', at: this.link.now() } })
+      return
+    }
+    if (f.code === 'forbidden' || f.code === 'read_only') this.strand('readOnly')
+    const why = f.code === 'invalid' ? f.issues.map((i) => i.message).join('；') || f.message : f.message
+    this.set({ save: { kind: 'failed', message: why } })
+  }
+
+  /** Keeps what was not saved where the person can still read and copy it. */
+  private strand(why: Stranded) {
+    if (this.synced.basis < 0) return
+    const doc = this.surface.read()
+    const waiting = new Set(toSend(this.synced, doc).puts.flatMap((p) => (p.content === undefined ? [] : [p.blockId])))
+    for (const c of this.synced.clashes) waiting.add(c.id)
+    const unsaved = doc.filter((b) => waiting.has(b.id)).map(textOf)
+    const said = unsaved.filter((t) => t.trim()).join('\n\n')
+    this.set({ stranded: said ? { why, text: said } : null })
+  }
+
+  /** The person has what they need of the text that could not be saved: back to what the server has. */
+  discard() {
+    this.synced = nothingYet
+    this.surface = new Detached([])
+    this.set({ phase: 'loading', save: { kind: 'idle' }, clashes: [], stranded: null })
+    void this.load()
   }
 
   private retryLater() {
-    if (this.retryTimer) return
+    if (this.stopRetry) return
     const wait = RETRY_MS[Math.min(this.retries, RETRY_MS.length - 1)] ?? 15000
     this.retries++
-    this.retryTimer = setTimeout(() => {
-      this.retryTimer = null
+    this.stopRetry = this.link.later(wait, () => {
+      this.stopRetry = null
       void this.save()
-    }, wait)
+    })
   }
 
   /** Called when the browser says it is back online. */
   online() {
-    if (this.retryTimer) clearTimeout(this.retryTimer)
-    this.retryTimer = null
+    this.stopRetry?.()
+    this.stopRetry = null
     this.retries = 0
     if (this.state.save.kind === 'offline') void this.save()
   }
 
-  /** Reads what others saved since `basis` and folds it in. */
+  /** Reads what others saved and folds it in. */
   sync(): Promise<void> {
-    return this.run(() => this.syncNow())
-  }
-
-  /** False once the tree, read since, no longer has this doc (deleted here or by someone else). */
-  private inTree(): boolean {
-    const tree = getWorkspace().trees[this.projectId]
-    return tree?.status !== 'ready' || tree.nodes.some((n) => n.id === this.nodeId)
-  }
-
-  private async syncNow(): Promise<void> {
-    if (this.state.phase !== 'ready' || this.surface.composing() || !this.inTree()) return
-    try {
-      const r = await api.call('doc.blocks', { projectId: this.projectId, nodeId: this.nodeId, since: this.basis })
-      if (r.unchanged) return this.applyHeld()
-      const remote: Remote = {
-        basis: r.basis,
-        ids: r.ids,
-        revs: r.revs,
-        blocks: new Map(r.blocks.map((b) => [b.id, normalize(JSON.parse(b.content))])),
+    return this.run(async () => {
+      if (this.state.phase !== 'ready' || !this.link.inTree()) return
+      if (this.surface.composing()) {
+        this.waiting = true
+        return
       }
-      let m = merge(this.surface.read(), this.server, this.order, remote, this.typingIn())
-      if (m.kind === 'reload') {
-        const all = await api.call('doc.blocks', { projectId: this.projectId, nodeId: this.nodeId })
-        if (all.unchanged) return
-        const full: Remote = {
-          basis: all.basis,
-          ids: all.ids,
-          revs: all.revs,
-          blocks: new Map(all.blocks.map((b) => [b.id, normalize(JSON.parse(b.content))])),
-        }
-        m = merge(this.surface.read(), this.server, this.order, full, this.typingIn())
-        if (m.kind === 'reload') return
-        this.basis = full.basis
-      } else this.basis = r.basis
-      if (this.surface.composing()) return
-      this.server = m.server
-      this.order = m.order
-      this.held = m.held
-      this.surface.write(m.doc)
-      const open = new Set(this.state.clashes.map((c) => c.id))
-      const fresh = m.clashes.filter((c) => !open.has(c.id)).map((c) => ({ ...c, who: null }))
-      const updated = this.state.clashes.map((c) => {
-        const again = m.clashes.find((x) => x.id === c.id)
-        return again ? { ...c, theirs: again.theirs } : c
-      })
-      if (fresh.length) {
-        this.set({ clashes: [...updated, ...fresh] })
-        void this.nameWriters(fresh.map((c) => c.id))
+      try {
+        await this.readNow()
+      } catch (error) {
+        const f = failureOf(error)
+        if (f.code !== 'not_found') return
+        this.strand('gone')
+        this.set({ phase: 'missing' })
       }
-    } catch (error) {
-      const f = failureOf(error)
-      if (f.code === 'not_found') this.set({ phase: 'missing' })
-    }
-  }
-
-  /** The block being typed in: the cursor's block, until the person has paused for TYPING_MS. */
-  private typingIn(): string | null {
-    return Date.now() - this.lastTyped < TYPING_MS ? this.surface.busy() : null
-  }
-
-  /** Puts held remote versions in once the cursor has left their block or the person paused. */
-  private applyHeld() {
-    if (!this.held.size) return
-    const busy = this.typingIn()
-    const doc = this.surface.read()
-    let changed = false
-    const next = doc.map((b) => {
-      const theirs = this.held.get(b.id)
-      const had = this.server.get(b.id)
-      if (!theirs || b.id === busy || !had || had.key !== stable(b)) return b
-      this.held.delete(b.id)
-      this.server.set(b.id, theirs)
-      changed = true
-      return theirs.block
     })
-    if (changed) this.surface.write(next)
   }
 
-  /** Called when the cursor moves to another block. */
-  cursorMoved() {
-    if (this.held.size && !this.surface.composing()) this.applyHeld()
+  /** Reads what is new and shows it. False when it cannot be shown now: then nothing is known of it either. */
+  private async readNow(): Promise<boolean> {
+    const remote = await this.link.read(this.synced.basis)
+    const took = remote ? this.take(remote) : 'folded'
+    if (took === 'reload') {
+      const whole = await this.link.read()
+      if (!whole || this.take(whole) !== 'folded') return false
+    } else if (took === 'wait') return false
+    return true
+  }
+
+  private take(remote: Remote) {
+    const busy = this.link.now() - this.lastTyped < TYPING_MS ? this.surface.busy() : null
+    const r = fold(this.synced, this.surface.read(), remote, { composing: this.surface.composing(), busy, newId })
+    this.waiting = r.kind === 'wait'
+    if (r.kind === 'folded') {
+      this.know(r.synced)
+      this.surface.write(r.doc)
+    }
+    return r.kind
+  }
+
+  /** The cursor moved to another block, or the input method finished: what waited for that can be shown. */
+  released() {
+    if (this.waiting && !this.surface.composing()) void this.sync()
   }
 
   private async nameWriters(ids: readonly string[]) {
     try {
-      const { changes } = await api.call('history.list_changes', { projectId: this.projectId, limit: 30 })
-      const who = new Map<string, string>()
-      for (const c of changes) {
-        for (const r of c.rows) {
-          const id = r.key[1]
-          if (r.table === '_aina_doc_blocks' && r.key[0] === this.nodeId && typeof id === 'string' && !who.has(id))
-            who.set(id, actorName(c.actor))
-        }
-      }
-      this.set({
-        clashes: this.state.clashes.map((c) => (ids.includes(c.id) ? { ...c, who: who.get(c.id) ?? null } : c)),
-      })
+      for (const [id, name] of await this.link.writers(ids)) this.who.set(id, name)
+      this.set({ clashes: this.state.clashes.map((c) => ({ ...c, who: this.who.get(c.id) ?? null })) })
     } catch {
       // Without a name the clash still says someone else changed it.
     }
@@ -381,20 +370,10 @@ export class DocSession {
 
   /** The person picked a version for a clash. Keeping theirs puts it back into the document. */
   resolve(id: string, keep: 'mine' | 'theirs') {
-    const clash = this.state.clashes.find((c) => c.id === id)
-    if (!clash) return
-    if (keep === 'theirs') {
-      const doc = this.surface.read()
-      const at = doc.findIndex((b) => b.id === id)
-      if (clash.theirs === null) this.surface.write(doc.filter((b) => b.id !== id))
-      else if (at >= 0) this.surface.write(doc.map((b) => (b.id === id ? (clash.theirs as Block) : b)))
-      else {
-        const before = this.order.slice(0, this.order.indexOf(id)).reverse()
-        const anchor = before.map((x) => doc.findIndex((b) => b.id === x)).find((i) => i >= 0) ?? -1
-        this.surface.write([...doc.slice(0, anchor + 1), clash.theirs, ...doc.slice(anchor + 1)])
-      }
-    }
-    this.set({ clashes: this.state.clashes.filter((c) => c.id !== id) })
+    const doc = this.surface.read()
+    const r = resolved(this.synced, doc, id, keep, newId)
+    this.know(r.synced)
+    if (r.doc !== doc) this.surface.write(r.doc)
     this.changed()
   }
 
@@ -406,39 +385,5 @@ export class DocSession {
   /** Whether a whole new editor is needed: never while one is open and holding the person's work. */
   get ready() {
     return this.state.phase === 'ready'
-  }
-}
-
-const sessions = new Map<NodeId, DocSession>()
-
-/** The session for a doc, kept while it has unsaved work so leaving the page does not drop it. */
-export function sessionFor(projectId: ProjectId, nodeId: NodeId): DocSession {
-  let s = sessions.get(nodeId)
-  if (!s) {
-    s = new DocSession(projectId, nodeId)
-    sessions.set(nodeId, s)
-  }
-  return s
-}
-
-export const anyUnsaved = () => [...sessions.values()].some((s) => s.unsaved() || s.snapshot().save.kind === 'saving')
-
-/** Text for the save status line. */
-export function statusText(state: DocState): string {
-  const t = text.doc.save
-  if (state.clashes.length) return t.conflicts(state.clashes.length)
-  switch (state.save.kind) {
-    case 'idle':
-      return t.idle
-    case 'editing':
-      return t.editing
-    case 'saving':
-      return t.saving
-    case 'saved':
-      return t.saved
-    case 'offline':
-      return t.offline
-    case 'failed':
-      return t.failed(state.save.message)
   }
 }

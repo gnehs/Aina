@@ -216,7 +216,7 @@ export function DocEditor({
           onChange={() => {
             if (!applying.current && !composing.current) session.changed()
           }}
-          onSelectionChange={() => session.cursorMoved()}
+          onSelectionChange={() => session.released()}
         >
           <FormattingToolbarController
             formattingToolbar={() => (

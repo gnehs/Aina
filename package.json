@@ -11,7 +11,7 @@
     "bun": "1.4.4"
   },
   "scripts": {
-    "test": "bun test --cwd server",
+    "test": "bun test --cwd server && bun test --cwd web",
     "typecheck": "tsc -p server && tsc -p web",
     "lint": "biome check .",
     "build:web": "bun run --cwd web build"

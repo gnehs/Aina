@@ -1,7 +1,9 @@
 import { toast } from '@ui-sdk/react/toast'
-import { ApiError, type ApiFailure } from '../api/client'
+import { failureOf } from '../api/failure'
 import type { ActorSnapshot } from '../domain'
 import { text } from '../text'
+
+export { failureOf }
 
 export function actorName(actor: ActorSnapshot): string {
   switch (actor.kind) {
@@ -13,9 +15,6 @@ export function actorName(actor: ActorSnapshot): string {
       return text.actor.automation(actor.source)
   }
 }
-
-export const failureOf = (error: unknown): ApiFailure =>
-  error instanceof ApiError ? error.failure : { code: 'network', message: String(error) }
 
 /**
  * Tells the person why a call failed. Conflicts are explained by the caller, which knows who wrote
