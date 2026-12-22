@@ -313,6 +313,16 @@ describe('a member with view', () => {
   })
 })
 
+test('inserting a row does not refuse someone who changes only the tab color', async () => {
+  const s = await sheetWorld()
+  const mine = await s.open()
+  await s.step((b) => b.getActiveSheet().insertRowBefore(0))
+  const color = await mine.engine.record(() => mine.engine.book.getActiveSheet().setTabColor('#ff0000'))
+  mine.engine.dispose()
+  expect(await s.apply(color, mine.basis)).toMatchObject({ ok: true })
+  s.w.close()
+})
+
 describe('one screen writing several times', () => {
   const cell = (row: number, col: number, v: string): WireMutation => ({
     id: 'sheet.mutation.set-range-values',
