@@ -298,3 +298,12 @@ textarea.input.mono {
 .share-section .item-main {
   flex-basis: 140px;
 }
+
+.grant-browser {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  inline-size: fit-content;
+  min-block-size: 28px;
+  font-size: 13px;
+}

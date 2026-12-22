@@ -45,7 +45,43 @@ export function SiteSettings() {
     <>
       <SiteSection />
       <SsoSection />
+      <BrowserSection />
     </>
+  )
+}
+
+/** Whether the agents' browser can run here, and what draws its pages. */
+function BrowserSection() {
+  const id = useId()
+  const [status, setStatus] = useState<Output<'admin.browser'> | null>(null)
+  useEffect(() => {
+    api.call('admin.browser', {}).then(setStatus, reportFailure)
+  }, [])
+  const t = text.browser.admin
+  const graphics = status?.graphics
+  return (
+    <section className="account-section" aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`}>{t.title}</h2>
+      <p className="lead">{t.lead}</p>
+      {status === null ? (
+        <p className="muted">{text.admin.loading}</p>
+      ) : status.ready ? (
+        <>
+          <p>
+            {t.ready}，{t.running(status.running)}。
+          </p>
+          {graphics ? (
+            <p>
+              {t.drawing}：{t.drawingBy[graphics.using]}
+              {graphics.device ? t.device(graphics.device) : ''}。{t.note[graphics.note]}
+            </p>
+          ) : null}
+          <p className="field-hint">{t.screenNote}</p>
+        </>
+      ) : (
+        <p>{status.problem}</p>
+      )}
+    </section>
   )
 }
 

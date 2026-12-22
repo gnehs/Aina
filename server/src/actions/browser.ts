@@ -483,13 +483,7 @@ export function createBrowser(deps: BrowserDeps) {
     const problem = await check()
     if (problem) fail.notAllowed(text.browser.notReady[problem])
     mayAct(call)
-    if (
-      !h
-        .view()
-        .nodes()
-        .some((n) => n.kind === 'browser')
-    )
-      fail.notAllowed(text.browser.rules.noNode)
+    if (!browserNode(h)) fail.notAllowed(text.browser.rules.noNode)
     const { turn } = lane
     const still = () => {
       mayAct(call)
@@ -930,7 +924,16 @@ export function createBrowser(deps: BrowserDeps) {
           ])
           const others = othersIn(h.project.id, actor.userId)
           return acting.length || needs.length || others.length
-            ? [{ projectId: h.project.id, projectName: h.project.name, acting, needs, others }]
+            ? [
+                {
+                  projectId: h.project.id,
+                  projectName: h.project.name,
+                  nodeId: browserNode(h)?.id ?? null,
+                  acting,
+                  needs,
+                  others,
+                },
+              ]
             : []
         }),
       }
@@ -1128,5 +1131,12 @@ export function createBrowser(deps: BrowserDeps) {
     },
   }
 }
+
+/** Where a project's browser is watched. */
+const browserNode = (h: Handle) =>
+  h
+    .view()
+    .nodes()
+    .find((n) => n.kind === 'browser')
 
 export type Browser = ReturnType<typeof createBrowser>

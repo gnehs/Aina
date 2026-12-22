@@ -14,7 +14,7 @@ type Listing = {
     id: string
     name: string
     canCreateProjects: boolean
-    grants: { projectId: string; projectName: string; role: string; effectiveRole: string }[]
+    grants: { projectId: string; projectName: string; role: string; effectiveRole: string; browser: boolean }[]
     tokens: {
       id: string
       name: string | null

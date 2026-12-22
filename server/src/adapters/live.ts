@@ -52,6 +52,7 @@ const input = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('text'), text: z.string().max(20_000) }),
   z.object({ type: z.literal('compose'), text: z.string().max(1000) }),
+  z.object({ type: z.literal('go'), to: z.enum(['back', 'reload']) }),
 ])
 const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('watch'), tab: z.string().max(16).nullable() }),

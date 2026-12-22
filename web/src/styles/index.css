@@ -759,6 +759,15 @@ textarea {
   white-space: nowrap;
 }
 
+.tree-badge[data-now="needs"] {
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.tree-badge[data-now="acting"] {
+  color: var(--success);
+}
+
 .tree-actions {
   display: none;
   flex: none;
@@ -2107,6 +2116,9 @@ textarea {
   }
   &[data-kind="app"] {
     --kind-color: light-dark(#14808a, #5fc4cd);
+  }
+  &[data-kind="browser"] {
+    --kind-color: light-dark(#b0447a, #ee93bd);
   }
   &[data-kind="project"] {
     --kind-color: light-dark(#6b55c0, #ab9cf0);

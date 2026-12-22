@@ -276,6 +276,24 @@ function Grants({ agent, busy, run }: { agent: Agent; busy: boolean; run: Run })
                   ) : g.effectiveRole !== g.role ? (
                     <span className="item-meta">{text.agents.grantLimited(roleOf(g.effectiveRole))}</span>
                   ) : null}
+                  {g.role === 'view' ? null : (
+                    <label className="grant-browser">
+                      <input
+                        type="checkbox"
+                        checked={g.browser}
+                        disabled={busy}
+                        aria-label={text.browser.allowOf(g.projectName)}
+                        onChange={(e) => {
+                          const allowed = e.currentTarget.checked
+                          void run(async () => {
+                            await api.call('agents.set_browser', { agentId: agent.id, projectId: g.projectId, allowed })
+                            return (allowed ? text.browser.allowed : text.browser.disallowed)(g.projectName)
+                          })
+                        }}
+                      />
+                      {text.browser.allow}
+                    </label>
+                  )}
                 </span>
                 <span className="item-actions">
                   <RoleSelect
@@ -300,6 +318,7 @@ function Grants({ agent, busy, run }: { agent: Agent; busy: boolean; run: Run })
           })}
         </ul>
       )}
+      {agent.grants.some((g) => g.role !== 'view') ? <p className="field-hint">{text.browser.allowHint}</p> : null}
       <form
         className="share-add-row"
         onSubmit={(e) => {

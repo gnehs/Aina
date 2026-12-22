@@ -1,0 +1,507 @@
+/*
+ * The browser: tabs, address and picture on one side, who is doing what on the other. The pane lays itself
+ * out by its own width, so an open details column stacks it the way a phone does.
+ */
+.browser-pane {
+  container: browser / size;
+  block-size: 100%;
+}
+
+.browser-layout {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.browser-main {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-inline-size: 0;
+}
+
+.browser-side {
+  padding: 16px;
+  padding-block-end: max(24px, env(safe-area-inset-bottom));
+  border-block-start: 1px solid var(--line);
+
+  & .block-title:not(:first-child) {
+    margin-block-start: 20px;
+  }
+}
+
+.browser-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: var(--paper-sidebar);
+
+  &:not([data-empty]) {
+    min-block-size: 200px;
+  }
+}
+
+.browser-screen {
+  position: relative;
+  --w: min(100cqi, 100cqb * var(--page-w, 1280) / var(--page-h, 800));
+  inline-size: var(--w);
+  aspect-ratio: var(--page-w, 1280) / var(--page-h, 800);
+
+  & canvas {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    background: var(--white);
+  }
+
+  &:not([data-ready]) canvas {
+    visibility: hidden;
+  }
+
+  &[data-control] {
+    box-shadow: 0 0 0 2px var(--accent);
+
+    & canvas {
+      touch-action: none;
+    }
+  }
+}
+
+@container browser (inline-size >= 820px) {
+  .browser-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  .browser-main {
+    min-block-size: 0;
+    overflow-y: auto;
+  }
+
+  .browser-side {
+    overflow-y: auto;
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--line);
+  }
+
+  .browser-stage {
+    container-type: size;
+    flex: 1 0 300px;
+    min-block-size: 300px;
+  }
+}
+
+/* Where an agent presses: a ring that closes in on the spot and stays a moment. */
+.browser-point {
+  position: absolute;
+  inline-size: 34px;
+  block-size: 34px;
+  margin: -17px 0 0 -17px;
+  border: 3px solid var(--accent);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px var(--white),
+    inset 0 0 0 2px var(--white);
+  pointer-events: none;
+  animation: browser-point 1600ms var(--ease-out) forwards;
+}
+
+@keyframes browser-point {
+  0% {
+    scale: 1.7;
+  }
+  20%,
+  99% {
+    scale: 1;
+    visibility: visible;
+  }
+  100% {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .browser-point {
+    animation-timing-function: step-end;
+  }
+}
+
+/* The real text field behind the page's own: only the input method's window shows where it is. */
+.browser-field {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: 24px;
+  block-size: 24px;
+  padding: 0;
+  border: 0;
+  font-size: 16px;
+  color: transparent;
+  background: transparent;
+  caret-color: transparent;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.browser-screen:has(.browser-field:focus-visible) {
+  box-shadow: 0 0 0 3px var(--accent);
+}
+
+.browser-over {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 16px;
+  text-align: center;
+
+  &[data-veil] {
+    inset: auto 0 0;
+    background: var(--paper-raised);
+    border-block-start: 1px solid var(--line);
+  }
+}
+
+.browser-alone {
+  place-self: center;
+  max-inline-size: 440px;
+  padding: 24px;
+  text-align: center;
+
+  & h2 {
+    font-size: 17px;
+  }
+}
+
+.browser-empty {
+  display: grid;
+  gap: 10px;
+  max-inline-size: 460px;
+  padding: 48px 24px;
+  text-align: center;
+  text-wrap: pretty;
+
+  & h2 {
+    font-size: 17px;
+  }
+}
+
+/* Tabs and address */
+
+.browser-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px 0;
+
+  & ul {
+    display: flex;
+    gap: 4px;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 2px 0;
+    list-style: none;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}
+
+.browser-tab {
+  display: flex;
+  align-items: center;
+  flex: 0 1 210px;
+  min-inline-size: 120px;
+  border-radius: var(--radius-s);
+
+  &[data-shown] {
+    background: var(--accent-soft);
+  }
+}
+
+.browser-tab-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 30px;
+  padding: 0 0 0 8px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+
+  & svg {
+    flex: none;
+    color: var(--icon-strong);
+  }
+}
+
+.browser-tab-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browser-tab-owner {
+  flex: none;
+  max-inline-size: 6em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.browser-address {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+
+  & .input {
+    flex: 1;
+    min-inline-size: 0;
+    text-overflow: ellipsis;
+
+    &:read-only {
+      border-color: var(--line);
+      background: var(--paper-sidebar);
+      color: var(--ink-muted);
+    }
+  }
+}
+
+.browser-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 7px 12px;
+  border-block: 1px solid var(--line);
+  font-size: 14px;
+
+  &[data-state="human"] {
+    background: var(--accent-soft);
+  }
+
+  &[data-state="paused"] .browser-bar-icon {
+    color: var(--warning);
+  }
+}
+
+.browser-bar-icon {
+  display: grid;
+  color: var(--icon-strong);
+
+  [data-acting] > & {
+    color: var(--success);
+  }
+}
+
+.browser-bar-text {
+  display: grid;
+  flex: 1 1 200px;
+  min-inline-size: 0;
+  line-height: 1.4;
+
+  & strong {
+    font-weight: 600;
+  }
+
+  & .muted {
+    font-size: 12.5px;
+  }
+}
+
+.browser-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.browser-keys {
+  padding: 5px 12px;
+  font-size: 12.5px;
+}
+
+/* What waits for the person */
+
+.browser-card {
+  display: flex;
+  gap: 10px;
+  padding: 12px;
+  border-block-end: 1px solid var(--line);
+  background: color-mix(in oklab, var(--warning) 9%, var(--paper));
+  font-size: 14px;
+
+  & h2 {
+    font-size: 14px;
+    font-weight: 600;
+  }
+}
+
+.browser-card-icon {
+  flex: none;
+  color: var(--warning);
+  margin-block-start: 2px;
+}
+
+.browser-card-body {
+  display: grid;
+  gap: 8px;
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.browser-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+
+  & .input {
+    flex: 1 1 200px;
+  }
+}
+
+.browser-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 0;
+
+  & dt {
+    color: var(--ink-muted);
+  }
+
+  & dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.browser-said {
+  max-block-size: 160px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.browser-chooser {
+  display: grid;
+  gap: 8px;
+}
+
+.browser-files {
+  max-block-size: 200px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+
+  & label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-block-size: 32px;
+  }
+
+  & .muted {
+    font-size: 12.5px;
+  }
+}
+
+.browser-file-name {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Who else, and what happened */
+
+.browser-note {
+  margin-block-end: 16px;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.browser-agents {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+
+  & li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-block-size: 34px;
+  }
+
+  & li > svg {
+    flex: none;
+    color: var(--icon-strong);
+  }
+}
+
+.browser-agent-name {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.browser-log {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+  line-height: 1.5;
+
+  & li {
+    padding-inline-start: 10px;
+    border-inline-start: 2px solid var(--line-strong);
+    overflow-wrap: anywhere;
+  }
+
+  & li:is([data-kind="held"], [data-kind="help"], [data-kind="asked"], [data-kind="captcha"]) {
+    border-color: var(--warning);
+  }
+
+  & li:is([data-kind="taken"], [data-kind="approved"], [data-kind="paused"], [data-kind="returned"]) {
+    border-color: var(--accent);
+  }
+}
+
+.browser-why {
+  color: var(--ink-muted);
+}
+
+.browser-when {
+  font-size: 12px;
+  color: var(--ink-subtle);
+}
+
+.browser-foot {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-block-start: 24px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--line);
+  font-size: 12.5px;
+
+  & .button.ghost {
+    margin-inline-start: -9px;
+  }
+}
