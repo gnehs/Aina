@@ -1,5 +1,6 @@
 import { KeyRound, Link2 } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { CeremonyError, createPasskey, passkeySupport, startSso, syncPasskeys, syncUserDetails } from '../../api/auth'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
@@ -252,6 +253,26 @@ function PasskeySection({ security, onChange }: { security: Security; onChange: 
   const [busy, setBusy] = useState(false)
   const id = useId()
   const support = security.rpId ? passkeySupport() : 'insecure'
+  const [naming, setNaming] = useState<Security['passkeys'][number]['id'] | null>(null)
+
+  /** Back to the button that asked for the name, which is there again only once this is drawn. */
+  const endNaming = (passkeyId: string) => {
+    flushSync(() => setNaming(null))
+    document.getElementById(`${id}-${passkeyId}`)?.focus()
+  }
+  const rename = async (e: FormEvent<HTMLFormElement>, passkeyId: Security['passkeys'][number]['id']) => {
+    e.preventDefault()
+    const name = String(new FormData(e.currentTarget).get('name') ?? '')
+    setBusy(true)
+    try {
+      onChange(await api.call('account.rename_passkey', { passkeyId, name }))
+      setBusy(false)
+      endNaming(passkeyId)
+    } catch (err) {
+      setBusy(false)
+      reportFailure(err)
+    }
+  }
 
   const add = async () => {
     setBusy(true)
@@ -301,27 +322,74 @@ function PasskeySection({ security, onChange }: { security: Security; onChange: 
         <p className="muted">{text.settings.passkeyEmpty}</p>
       ) : (
         <ul className="item-list" aria-label={text.settings.passkeyTitle}>
-          {security.passkeys.map((p) => (
-            <li key={p.id} className="item">
-              <span className="item-icon" aria-hidden="true">
-                <KeyRound size={16} strokeWidth={1.75} />
-              </span>
-              <span className="item-main">
-                <span className="item-title">{p.name}</span>
-                <span className="item-meta">
-                  {text.settings.passkeyCreated(absoluteTime(p.createdAt))} ·{' '}
-                  {p.lastUsedAt
-                    ? text.settings.passkeyUsed(relativeTime(p.lastUsedAt))
-                    : text.settings.passkeyNeverUsed}
+          {security.passkeys.map((p) =>
+            naming === p.id ? (
+              <li key={p.id} className="item">
+                <form className="rename" onSubmit={(e) => void rename(e, p.id)}>
+                  <input
+                    className="input"
+                    name="name"
+                    aria-label={text.settings.passkeyName}
+                    defaultValue={p.name}
+                    maxLength={60}
+                    autoComplete="off"
+                    required
+                    // biome-ignore lint/a11y/noAutofocus: it appears because its button was pressed
+                    autoFocus
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Escape') return
+                      // The dialog around it stays open.
+                      e.preventDefault()
+                      e.stopPropagation()
+                      endNaming(p.id)
+                    }}
+                  />
+                  <button type="submit" className="button small primary" disabled={busy}>
+                    {text.settings.save}
+                  </button>
+                  <button type="button" className="button small" onClick={() => endNaming(p.id)}>
+                    {text.settings.cancel}
+                  </button>
+                </form>
+              </li>
+            ) : (
+              <li key={p.id} className="item">
+                <span className="item-icon" aria-hidden="true">
+                  <KeyRound size={16} strokeWidth={1.75} />
                 </span>
-              </span>
-              <span className="item-actions">
-                <button type="button" className="button small danger" disabled={busy} onClick={() => void remove(p.id)}>
-                  {text.settings.removePasskey(p.name)}
-                </button>
-              </span>
-            </li>
-          ))}
+                <span className="item-main">
+                  <span className="item-title">{p.name}</span>
+                  <span className="item-meta">
+                    {text.settings.passkeyCreated(absoluteTime(p.createdAt))} ·{' '}
+                    {p.lastUsedAt
+                      ? text.settings.passkeyUsed(relativeTime(p.lastUsedAt))
+                      : text.settings.passkeyNeverUsed}
+                  </span>
+                </span>
+                <span className="item-actions">
+                  <button
+                    type="button"
+                    id={`${id}-${p.id}`}
+                    className="button small"
+                    aria-label={text.settings.renamePasskey(p.name)}
+                    disabled={busy}
+                    onClick={() => setNaming(p.id)}
+                  >
+                    {text.settings.rename}
+                  </button>
+                  <button
+                    type="button"
+                    className="button small danger"
+                    aria-label={text.settings.removePasskey(p.name)}
+                    disabled={busy}
+                    onClick={() => void remove(p.id)}
+                  >
+                    {text.settings.remove}
+                  </button>
+                </span>
+              </li>
+            ),
+          )}
         </ul>
       )}
       {support === 'ok' ? (
@@ -426,6 +494,17 @@ function DevicesSection() {
       setBusy(false)
     }
   }
+  const end = async (login: Login) => {
+    setBusy(true)
+    try {
+      setLogins((await api.call('account.end_login', { loginId: login.id })).logins)
+      notify(text.account.endedLogin(login.device), { type: 'success' })
+    } catch (error) {
+      reportFailure(error)
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <section className="account-section" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>{text.settings.devicesTitle}</h2>
@@ -444,6 +523,17 @@ function DevicesSection() {
                 {l.ip ?? text.account.unknownIp} · {text.account.lastUsed(relativeTime(l.lastUsedAt))} ·{' '}
                 {text.account.since(absoluteTime(l.createdAt))}
               </span>
+              {l.current ? null : (
+                <button
+                  type="button"
+                  className="button small"
+                  aria-label={text.account.endLogin(l.device)}
+                  disabled={busy}
+                  onClick={() => void end(l)}
+                >
+                  {text.account.end}
+                </button>
+              )}
             </li>
           ))}
         </ul>

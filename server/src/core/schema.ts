@@ -8,6 +8,7 @@ import {
   type FileId,
   type InviteId,
   idPrefix,
+  type LoginId,
   type LoginLinkId,
   type NodeId,
   type PasskeyId,
@@ -38,6 +39,7 @@ export const NodeIdSchema = prefixed<NodeId>(idPrefix.node)
 export const RestorePointIdSchema = prefixed<RestorePointId>(idPrefix.restorePoint)
 export const UserIdSchema = prefixed<UserId>(idPrefix.user)
 export const PasskeyIdSchema = prefixed<PasskeyId>(idPrefix.passkey)
+export const LoginIdSchema = prefixed<LoginId>(idPrefix.login)
 export const InviteIdSchema = prefixed<InviteId>(idPrefix.invite)
 export const AgentIdSchema = prefixed<AgentId>(idPrefix.agent)
 export const TokenIdSchema = prefixed<TokenId>(idPrefix.token)

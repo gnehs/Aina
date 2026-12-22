@@ -379,6 +379,12 @@ export function createServices(deps: ServiceDeps) {
       const actor = humanOf(session)
       return aina.deleteOtherLogins(actor.userId, actor.loginId)
     },
+    /** Ends one of the person's own logins and returns the rest. */
+    end(session: Session, id: LoginId) {
+      if (!logins.list(session).some((l) => l.id === id)) fail.notFound()
+      aina.deleteLogin(id)
+      return logins.list(session)
+    },
   }
 
   const profile = {
@@ -484,6 +490,11 @@ export function createServices(deps: ServiceDeps) {
       if (!(await passkeys.register(actor.userId, response, device)))
         fail.notAllowed(text.rules.passkeyRegistrationFailed)
       record(session, 'passkey_added', device)
+      return security.read(session)
+    },
+
+    renamePasskey(session: Session, passkeyId: PasskeyId, name: string) {
+      if (!aina.renamePasskey(humanOf(session).userId, passkeyId, name)) fail.notFound()
       return security.read(session)
     },
 
