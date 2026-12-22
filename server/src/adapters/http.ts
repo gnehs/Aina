@@ -343,10 +343,13 @@ export function createHttpApp(deps: {
   const oauthError = (error: string, why: string, status: 400 | 429 = 400) =>
     oauth({ error, error_description: why }, status)
 
+  /** A body that is no form has none of the fields, and is answered as such. */
+  const formOf = (c: Context<Env>): Promise<Record<string, unknown>> => c.req.parseBody().catch(() => ({}))
+
   app.post('/api/connect', async (c) => {
     const refused = await takeBody(c, bodyLimit.connect)
     if (refused) return refused
-    const parsed = connectForm.safeParse(await c.req.parseBody())
+    const parsed = connectForm.safeParse(await formOf(c))
     if (!parsed.success) {
       const why = explainIssues(parsed.error.issues).map((i) => `${i.path}：${i.message}`)
       return oauthError('invalid_request', why.join('；'))
@@ -373,7 +376,7 @@ export function createHttpApp(deps: {
   app.post('/api/connect/token', async (c) => {
     const refused = await takeBody(c, bodyLimit.connect)
     if (refused) return refused
-    const { grant_type: grant, device_code: secret } = await c.req.parseBody()
+    const { grant_type: grant, device_code: secret } = await formOf(c)
     if (grant !== deviceGrant) return oauthError('unsupported_grant_type', text.connect.wrongGrant)
     if (typeof secret !== 'string' || !secret) return oauthError('invalid_request', text.connect.noSecret)
     const r = deps.connections.collect(secret)
