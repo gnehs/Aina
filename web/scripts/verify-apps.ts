@@ -239,7 +239,7 @@ type Overview = {
   repo: string
   folder: string
   howTo: string
-  latest: { ok: boolean; issues: { text: string }[] } | null
+  latest: { number: number; ok: boolean; issues: { text: string }[] } | null
   live: { number: number; url: string } | null
   versions: Built[]
   runtimeErrors: { message: string; stack: string }[]
@@ -783,6 +783,48 @@ try {
     assert((await ask()) === 401, 'and not after')
     await p.getByRole('heading', { name: '找不到這個網頁' }).waitFor()
     await context.close()
+  })
+
+  await step(page, '關聯連到的資料庫刪掉後，網頁照樣跟著自己的資料更新；救回來也看得到', async () => {
+    const towns = await create('database', '城市')
+    const act = async (name: string, input: object) => call(page, name, { projectId, basis: await basis(), ...input })
+    await act('database.write_rows', { nodeId: towns, rows: [{ cells: { 名稱: '京都' } }] })
+    await act('database.change_schema', {
+      nodeId: trips,
+      ops: [{ op: 'add', name: '城市', type: 'relation', database: towns }],
+    })
+    const { folder } = await refresh()
+    const main = tripsApp(trips, '各地行程').replace(
+      '{r.cells.預算}',
+      '{r.cells.預算}{links(r.cells.城市).map((l) => l.name)}',
+    )
+    await push(
+      {
+        [`${folder}/aina.json`]: JSON.stringify({ read: [towns], write: [trips] }),
+        [`${folder}/src/main.tsx`]: main.replace('import { database', 'import { links, database'),
+      },
+      '加上城市',
+    )
+    const { latest } = await refresh()
+    await page.goto(nodeUrl())
+    await page.getByRole('button', { name: `把第 ${latest?.number} 版上線` }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
+    await page.getByRole('heading', { name: `上線版：第 ${latest?.number} 版` }).waitFor()
+    const tab = await page.context().newPage()
+    await tab.goto(live)
+    await tab.getByRole('heading', { name: '各地行程' }).waitFor()
+    const add = (name: string, more = {}) =>
+      act('database.write_rows', { nodeId: trips, rows: [{ cells: { 名稱: name, ...more } }] })
+    await add('金閣寺', { 城市: ['京都'] })
+    await tab.getByRole('cell', { name: '京都' }).waitFor()
+    await act('tree.delete_node', { nodeId: towns })
+    await tab.getByRole('cell', { name: '京都' }).waitFor({ state: 'detached' })
+    await add('銀閣寺')
+    await tab.getByRole('cell', { name: '銀閣寺' }).waitFor()
+    assert((await tab.locator('.error').count()) === 0, 'nothing went wrong')
+    await act('tree.restore_node', { nodeId: towns })
+    await tab.getByRole('cell', { name: '京都' }).waitFor()
+    await tab.close()
   })
 
   await (mcp as Client | null)?.close()

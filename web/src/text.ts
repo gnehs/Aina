@@ -894,7 +894,10 @@ export const text = {
       drop: '放進這一格',
       full: '一格最多 200 個',
       fullRow: '先拿掉一些再加。',
-      fullUpload: (has: number, more: number) => `這一格已經有 ${has} 個，再放 ${more} 個就超過了，所以沒有上傳。`,
+      fullUpload: (has: number, more: number) =>
+        has
+          ? `這一格已經有 ${has} 個，再放 ${more} 個就超過了，所以沒有上傳。`
+          : `一次放 ${more} 個太多了，所以沒有上傳。`,
       uploadedFull: (name: string) => `「${name}」上傳好了，但那一格已經放滿 200 個。檔案在檔案庫裡。`,
       count: (n: number) => `${n.toLocaleString()} 列`,
       showing: (n: number, total: number) => `共 ${total.toLocaleString()} 列，先列出 ${n.toLocaleString()} 列`,
