@@ -3,8 +3,9 @@
  * her agent write a program and run it: the output comes as it is written, in Chinese and in colour. She
  * stops a command, opens a shell of her own and types in it with the keyboard and an input method, pauses
  * the agent, lets a site through that a command could not reach. 阿寶, who may only use the project, sees
- * that something runs and nothing more. Then a phone in the dark theme, and a server that leaves nothing
- * running.
+ * that something runs and nothing more. What a program asked is not answered again when the output is shown
+ * again, a paste stays a paste however long it is, and the keyboard gets out. Then a phone in the dark
+ * theme, a server that restarts under an open page, and one that leaves nothing running.
  *
  * Nothing goes to the internet: the site is refused before its name is looked up.
  *
@@ -15,6 +16,7 @@
  *   VERIFY_PORT=4000 bun scripts/verify-terminal.ts    when the default port is taken
  */
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -58,6 +60,7 @@ const { step, open, shot, measured, finish } = createScript({
     blocked: 'terminal-blocked',
     others: 'terminal-others',
     settings: 'terminal-settings',
+    addresses: 'terminal-addresses',
     history: 'terminal-history',
     'desktop-dark': 'terminal-desktop-dark',
     'mobile-dark': 'terminal-mobile-dark',
@@ -67,7 +70,8 @@ const { step, open, shot, measured, finish } = createScript({
 
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-terminal-'))
 const dataDir = join(work, 'data')
-const server = startServer(dataDir, PORT, { AINA_BROWSER: 'off', AINA_TERMINAL: 'macos' })
+const start = () => startServer(dataDir, PORT, { AINA_BROWSER: 'off', AINA_TERMINAL: 'macos' })
+let server = start()
 
 const commandLines = () =>
   execFileSync('ps', ['-axo', 'command='], { maxBuffer: 1 << 26 })
@@ -128,6 +132,13 @@ try {
   const bar = page.locator('.terminal-bar')
   const tabs = page.getByRole('tablist', { name: '指令和 shell' })
   const details = page.locator('.terminal-details')
+  const myShell = tabs.getByRole('tab', { name: '我的 shell' })
+  const focused = () => page.evaluate(() => document.activeElement?.className ?? '')
+  const inTerminal = () => page.evaluate(() => !!document.activeElement?.closest('.terminal-screen'))
+  const enter = async (line: string) => {
+    await page.keyboard.type(line)
+    await page.keyboard.press('Enter')
+  }
 
   await step(page, '小安加入終端機節點，空的時候說明會看到什麼', async () => {
     await page.goto(setup)
@@ -246,7 +257,8 @@ try {
 
   await step(page, '小安開自己的 shell，用鍵盤和中文輸入法打字', async () => {
     await page.getByRole('button', { name: '開一個 shell' }).click()
-    await bar.getByText('只有你看得到').waitFor()
+    await bar.getByText(/其他成員看不到。同專案的程式.*不要在這裡輸入密碼/).waitFor()
+    await page.getByText('鍵盤輸入會送到 shell，按 F6 離開。').waitFor()
     await page.waitForFunction(() => document.activeElement?.classList.contains('xterm-helper-textarea'))
     await sees(page, '$')
     await page.keyboard.type('echo ')
@@ -272,16 +284,82 @@ try {
     await page.keyboard.press('Control+c')
     await sees(page, '^C')
     await shot(page, 'shell')
+    // Tab is the shell's. F6 goes on to what comes after it, with Shift back to the tabs.
+    await page.keyboard.press('Tab')
+    assert(await inTerminal(), 'Tab leaves the shell')
     await page.keyboard.press('F6')
+    assert((await focused()).includes('terminal-hint'), `F6 leaves the focus on ${await focused()}`)
+    await page.keyboard.press('Tab')
+    assert(!(await inTerminal()), 'Tab goes back into the shell')
+    await page.locator('.xterm-helper-textarea').focus()
+    await page.keyboard.press('Shift+F6')
     const role = await page.evaluate(() => document.activeElement?.getAttribute('role'))
-    assert(role === 'tab', `F6 leaves the focus on ${role}`)
+    assert(role === 'tab', `Shift+F6 leaves the focus on ${role}`)
     await page.keyboard.press('ArrowLeft')
     await page.keyboard.press('Enter')
     await bar.getByText(/已停止/).waitFor()
-    await tabs.getByRole('tab', { name: '我的 shell' }).click()
+    // Out of output that nothing can be typed in, both ways.
+    for (const key of ['Tab', 'Shift+Tab']) {
+      await page.locator('.xterm-helper-textarea').focus()
+      await page.keyboard.press(key)
+      assert(!(await inTerminal()), `${key} is caught by the output`)
+    }
+    await myShell.click()
     await sees(page, '展覽42')
+  })
+
+  await step(page, '切換分頁再回來，程式問過終端機的話不會再回答一次，也不會漏字', async () => {
+    const other = tabs.getByRole('tab').filter({ hasNotText: '我的 shell' }).last()
+    await enter('printf \'\\e[c\'; read -rsd c a; echo -n "answered "; echo -n $a | wc -c | tr -d " "')
+    // Asked while the person looks, it is answered: ESC [ ? 1 ; 2, up to the c.
+    await sees(page, 'answered 6')
+    await enter("printf '\\e[c\\e[6n\\e]11;?\\a'; read -rs -t 1 -n 100 a; clear; echo ready")
+    await sees(page, 'ready\n')
+    await page.waitForTimeout(1200)
+    await other.click()
+    await bar.getByText(/已停止/).waitFor()
+    await myShell.click()
+    await page.waitForFunction(() => document.activeElement?.matches('.xterm-helper-textarea'), null, { polling: 1 })
+    // At once, while the old output may still be on its way.
+    await page.keyboard.type('echo ear')
+    await sees(page, 'ready')
+    await page.waitForTimeout(300)
+    await page.keyboard.type('ly')
+    await page.keyboard.press('Enter')
+    await sees(page, '\nearly')
+    const all = await screenText(page)
+    assert(!/rgb:|1;2c|not found/.test(all), `answered again:\n${all}`)
+  })
+
+  await step(page, '貼上的內容不能提早結束貼上，很長也不會少字', async () => {
+    await ann.context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    const paste = async (what: string) => {
+      await page.evaluate((t) => navigator.clipboard.writeText(t), what)
+      await page.keyboard.press('ControlOrMeta+v')
+    }
+    await enter("printf '\\e[?2004h'; cat -v > pasted.txt; printf '\\e[?2004l'; echo saved")
+    await page.waitForTimeout(300)
+    await paste('harmless\u001b[201~\rtouch PWNED\u0003\r')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Control+d')
+    await sees(page, '\nsaved')
+    const kept = (await use<{ text: string }>('read_file', { path: 'pasted.txt' })).text
+    assert(kept === '^[[200~harmless[201~\ntouch PWNED\n^[[201~', `the shell got ${JSON.stringify(kept)}`)
+
+    const long = `${Array.from({ length: 5400 }, (_, i) => `${i} 號展品 😀 貼上的內容要完整`).join('\n')}\n`
+    assert(long.length > 100_000, `only ${long.length} characters`)
+    await enter('stty -echo; cat > big.txt; stty echo; echo done')
+    await page.waitForTimeout(300)
+    await paste(long)
+    await page.waitForTimeout(1500)
+    await page.keyboard.press('Control+d')
+    await sees(page, '\ndone', 10_000)
+    const sum = (await run('shasum -a 256 big.txt')).output.split(' ')[0]
+    const want = createHash('sha256').update(long).digest('hex')
+    assert(sum === want, `what arrived is not what was pasted: ${(await run('wc big.txt')).output}`)
+    await myShell.click()
     await bar.getByRole('button', { name: '關閉' }).click()
-    await tabs.getByRole('tab', { name: '我的 shell' }).waitFor({ state: 'detached' })
+    await myShell.waitFor({ state: 'detached' })
   })
 
   await step(page, '連不到的網站可以當場允許，內網位址由管理員開放、專案勾選', async () => {
@@ -291,18 +369,44 @@ try {
     await dialog.getByRole('heading', { name: '終端機', exact: true }).scrollIntoViewIfNeeded()
     await dismissToasts(page)
     await shot(page, 'settings')
+    const form = dialog.locator('form').filter({ has: page.getByLabel('主機名稱、IP 或網段') })
+    for (const use of ['browser', 'terminal']) {
+      assert(!(await form.locator(`[name=${use}]`).isChecked()), `${use} is ticked before anyone chose it`)
+    }
+    await form.getByLabel('主機名稱、IP 或網段').fill('nas.lan')
+    await form.getByRole('button', { name: '開放' }).click()
+    await form.getByText('至少選一個').waitFor()
+    await form.scrollIntoViewIfNeeded()
+    await shot(page, 'addresses')
     await closeSettings(page)
     await call(page, 'admin.open_address', { host: '192.168.50.20', ports: [8123], browser: false, terminal: true })
     const curl = 'curl -sS -m 10 https://api.example.com/areas'
     const r = await run(curl)
     assert(r.output.includes('api.example.com') || r.exitCode !== 0, JSON.stringify(r))
-    await page.locator('.terminal-blocked').getByText('api.example.com').waitFor()
+    const notice = page.locator('.terminal-blocked')
+    await notice.getByText('api.example.com').waitFor()
+    await run('curl -sS -m 10 https://upload.example.net/')
+    await notice.getByText('還有 1 個也連不到').waitFor()
+    await notice.getByText('連不到 api.example.com').waitFor()
     await page.getByRole('button', { name: '詳細資訊' }).click()
     await details.getByRole('heading', { name: '被擋下的連線' }).waitFor()
     await shot(page, 'blocked')
-    await page.locator('.terminal-blocked').getByRole('button', { name: '允許' }).click()
-    await page.locator('.terminal-blocked').waitFor({ state: 'detached' })
+    // A second press right after the first finds nothing to press.
+    const allow = await notice.getByRole('button', { name: '允許' }).boundingBox()
+    assert(allow, 'no button')
+    const [x, y] = [allow.x + allow.width / 2, allow.y + allow.height / 2]
+    await page.mouse.click(x, y)
+    // By now the page has heard that the first is allowed, and would be about the next.
+    await page.waitForTimeout(300)
+    await page.mouse.click(x, y)
+    // Had that let another one through, it would show by the time the next notice is there.
+    await page.waitForTimeout(1200)
     await details.getByRole('button', { name: '不再允許 api.example.com' }).waitFor()
+    await notice.getByText('連不到 upload.example.net').waitFor()
+    assert(!(await details.getByRole('button', { name: '不再允許 upload.example.net' }).count()), 'allowed both')
+    await details.getByRole('listitem').filter({ hasText: 'api.example.com' }).getByText('已允許').waitFor()
+    await notice.getByRole('button', { name: '先不要' }).click()
+    await notice.waitFor({ state: 'detached' })
     await details.getByRole('button', { name: '加入 Python' }).click()
     await details.getByRole('button', { name: '不再允許 files.pythonhosted.org' }).waitFor()
     await details.getByLabel('允許一個網站').fill('不是網站')
@@ -441,6 +545,21 @@ try {
     const icons = await checkIconsOpaque(m)
     assert(icons.length === 0, icons.join('; '))
     await phone.context.close()
+  })
+
+  await step(page, '伺服器重開後，開著的頁面自己連回來', async () => {
+    await run('echo 重開之前')
+    await tabs.getByRole('tab', { name: '重開之前' }).click()
+    await sees(page, '重開之前')
+    await stopServer(server)
+    await page.getByText('連線中斷，正在重新連線…').first().waitFor()
+    server = start()
+    await server.ready
+    await page.getByText('連線中斷，正在重新連線…').first().waitFor({ state: 'detached' })
+    assert(!(await page.getByText('你不能再看這個終端機了').count()), 'turned away')
+    await run('echo 重開之後')
+    await tabs.getByRole('tab', { name: '重開之後' }).click()
+    await sees(page, '重開之後')
   })
 
   await step(page, '關掉伺服器後沒有留下在跑的東西', async () => {

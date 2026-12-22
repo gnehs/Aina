@@ -49,7 +49,7 @@ export function CommandScreen({
 }: {
   view: TerminalView
   command: Command
-  /** The person asked, with the keyboard, to be let out of the shell. */
+  /** The person asked, with the keyboard, to be let out of the shell and back to what is before it. */
   onLeave: () => void
 }) {
   const { id } = command
@@ -59,6 +59,7 @@ export function CommandScreen({
   const isDark = useMediaQuery('(prefers-color-scheme: dark)')
   const coarse = useMediaQuery('(pointer: coarse)')
   const readable = useReadable()
+  const after = useRef<HTMLElement>(null)
   const leave = useRef(onLeave)
   leave.current = onLeave
 
@@ -70,16 +71,16 @@ export function CommandScreen({
       bareLines: command.kind === 'command',
       label: command.kind === 'shell' ? t.field : t.output,
       dark: isDark,
-      typed: (data) => view.send({ type: 'input', id, data }),
+      typed: (data) => view.type(id, data),
       resized: (cols, rows) => view.send({ type: 'resize', id, cols, rows }),
-      leave: () => leave.current(),
+      leave: (to) => (to === 'after' && after.current ? after.current.focus() : leave.current()),
       mayOpen: (address) => confirm(t.openLink(address)),
     })
     const screen: Screen = {
       begin: own.clear,
-      write(bytes, gap, done) {
-        if (gap) own.write(`\r\n${t.gap}\r\n`)
-        own.write(bytes, done)
+      write(bytes, { gap, old }, done) {
+        if (gap) own.write(`\r\n${t.gap}\r\n`, old)
+        own.write(bytes, old, done)
       },
     }
     view.watch(id, screen)
@@ -146,8 +147,27 @@ export function CommandScreen({
           finger.current = null
         }}
       />
+      {/* What comes after the shell, so that Tab goes on from here. */}
+      {typing && !coarse ? (
+        <p
+          ref={(el) => {
+            after.current = el
+          }}
+          className="terminal-hint muted"
+          tabIndex={-1}
+        >
+          {t.fieldHint}
+        </p>
+      ) : null}
       {typing && coarse ? (
-        <fieldset className="terminal-keys" aria-label={t.keys.label}>
+        <fieldset
+          ref={(el) => {
+            after.current = el
+          }}
+          className="terminal-keys"
+          aria-label={t.keys.label}
+          tabIndex={-1}
+        >
           {keys.map((k) => (
             <button
               key={k.name}
