@@ -1,4 +1,5 @@
 import {
+  AinaIcon,
   Badge,
   BarChart,
   Button,
@@ -342,6 +343,19 @@ function Data() {
           ))}
           <Notice action={<Button small>再試一次</Button>}>連線中斷了。</Notice>
           <Loading />
+          <Inline>
+            <AinaIcon name="map-point" />
+            <AinaIcon name="bus" />
+            <AinaIcon name="wallet" />
+            <Badge tone="accent">
+              <AinaIcon name="map-point" label="地點" />
+              京都
+            </Badge>
+            <Button>
+              <AinaIcon name="bus" />
+              公車
+            </Button>
+          </Inline>
           <EmptyState icon={<Wallet />} title="還沒有花費" action={<Button variant="primary">新增</Button>}>
             記下第一筆，這裡會算出總共花了多少。
           </EmptyState>

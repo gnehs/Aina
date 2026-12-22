@@ -264,7 +264,7 @@ describe.skipIf(!able)('the terminal program', () => {
       const at = 'app/apps/demo'
       for (const [name, body] of Object.entries({
         'aina.json': '{}',
-        'src/main.tsx': `import { Button } from '@aina/ui'\nimport './main.css'\nconsole.log(<Button>1</Button>)`,
+        'src/main.tsx': `import { AinaIcon } from '@aina/ui'\nimport './main.css'\nconsole.log(<AinaIcon name="map-point" />)`,
         'src/main.css': 'body { color: red }',
       }))
         await ask('write_file', { project: A, path: `${at}/${name}` }, Buffer.from(body))
@@ -274,7 +274,11 @@ describe.skipIf(!able)('the terminal program', () => {
       const start = await get(A, '/app/demo/dev/@aina/start')
       expect(start.value).toMatchObject({ status: 200, type: 'text/javascript' })
       expect(start.body.toString()).toContain('import("/app/demo/dev/src/main.tsx")')
-      expect((await get(A, '/app/demo/dev/src/main.tsx')).body.toString()).toContain('/app/demo/dev/')
+      const main = (await get(A, '/app/demo/dev/src/main.tsx')).body.toString()
+      expect(main).toContain('/app/demo/dev/')
+      // AinaIcon has its drawings, which a build would have put in.
+      const ui = main.match(/"([^"]+\/ui\/src\/)index\.ts/)?.[1]
+      expect((await get(A, `${ui}solar.ts`)).body.toString()).toMatch(/"map-point":\s*"<path/)
       expect((await get(A, '/app/other/dev/@aina/start')).value.status).toBe(404)
       // As the page does: it takes the token from Vite's own script, and hears of a file that was changed.
       const client = (await get(A, '/app/demo/dev/@vite/client')).body.toString()

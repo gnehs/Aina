@@ -1,3 +1,4 @@
+export { AinaIcon } from './AinaIcon'
 export { BarChart } from './BarChart'
 export { Button, ButtonLink, IconButton } from './Button'
 export { ConfirmDialog } from './ConfirmDialog'

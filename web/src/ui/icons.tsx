@@ -1,7 +1,7 @@
+import solar from '@aina/ui/solar.svg'
 import { FileQuestion } from 'lucide-react'
 import type { ComponentType } from 'react'
 import { isNodeKind, type Project } from '../domain'
-import solar from '../icons/solar.svg'
 
 type GlyphProps = { size?: number; strokeWidth?: number; className?: string }
 type Glyph = ComponentType<GlyphProps>
