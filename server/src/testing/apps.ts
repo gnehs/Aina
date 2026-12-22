@@ -114,6 +114,13 @@ export async function publish(w: World, owner: TestUser, projectId: ProjectId, n
   return w.invoke(owner.session, 'apps.publish', { projectId, nodeId, basis, buildId })
 }
 
+/** Where an answer sends the browser: a redirect, or a page that goes on by itself. */
+export async function onward(res: Response): Promise<string | null> {
+  const page = await res.clone().text()
+  const refresh = page.match(/http-equiv="refresh" content="0;url=([^"]+)"/)?.[1]
+  return res.headers.get('location') ?? refresh?.replaceAll('&amp;', '&') ?? null
+}
+
 /** A person's browser at an app's address: it logs in through Aina the way a real one is sent. */
 export function visitor(s: ServedWorld, loginSecret: string | null) {
   const jars = new Map<string, Map<string, string>>([
@@ -141,7 +148,7 @@ export function visitor(s: ServedWorld, loginSecret: string | null) {
       let at = url
       for (let i = 0; i < 10; i++) {
         const res = await request(at)
-        const to = res.headers.get('location')
+        const to = await onward(res)
         if (!to) return { url: at, status: res.status, body: await res.text(), headers: res.headers }
         at = new URL(to, at).href
       }

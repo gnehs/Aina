@@ -5,6 +5,7 @@ import {
   type Checkout,
   checkout,
   createNode,
+  onward,
   overview,
   publish,
   type ServedWorld,
@@ -99,7 +100,12 @@ describe('opening an app', () => {
     }
     expect(csp).not.toContain('unsafe')
     expect(csp).toContain('sandbox allow-scripts allow-same-origin')
-    expect(headers.get('connection-allowlist')).toBe(`(response-origin "${s.site}")`)
+    expect(headers.get('connection-allowlist')).toBe('(response-origin)')
+    // The page on the way to Aina is the one without it, and has nothing of the app in it.
+    const passage = await visitor(s, null).request(origin)
+    expect(passage.headers.get('connection-allowlist')).toBeNull()
+    expect(passage.headers.get('content-security-policy')).toBe(csp)
+    expect(await passage.text()).not.toContain('<script')
     const outside = await s.fetch(`${origin}/_aina/me`)
     expect(outside.status).toBe(401)
     expect(outside.headers.get('content-security-policy')).toBe(csp)
@@ -133,7 +139,7 @@ describe('opening an app', () => {
   test('a code works once, for one minute, at one address and in one browser', async () => {
     const b = loginOf(bo)
     const start = await b.request(`${origin}/`)
-    const back = (await b.request(start.headers.get('location') ?? '')).headers.get('location') ?? ''
+    const back = (await b.request((await onward(start)) ?? '')).headers.get('location') ?? ''
     expect(back).toStartWith(`${origin}/_aina/enter?code=`)
     // Someone else's browser: a link with a code of theirs must not log this person in as them.
     expect((await visitor(s, null).request(back)).status).toBe(403)
@@ -144,7 +150,7 @@ describe('opening an app', () => {
 
     const codeFor = async (who: ReturnType<typeof visitor>) => {
       const sent = await who.request(`${origin}/`)
-      const to = (await who.request(sent.headers.get('location') ?? '')).headers.get('location') ?? ''
+      const to = (await who.request((await onward(sent)) ?? '')).headers.get('location') ?? ''
       return { to, cookie: `aina_app_state=${who.cookies(new URL(origin).host).get('aina_app_state')}` }
     }
     const replayed = await codeFor(loginOf(bo))
@@ -378,7 +384,7 @@ describe('access is asked again on every request', () => {
     const b = loginOf(bo)
     await b.open(origin)
     await w.ok(ann.session, 'tree.delete_node', { projectId: project, basis: await basis(), nodeId: page })
-    expect((await b.request(`${origin}/`)).status).toBe(303)
+    expect(await (await b.request(`${origin}/`)).text()).not.toContain('<script')
     expect((await b.open(origin)).status).toBe(404)
     await w.ok(ann.session, 'tree.restore_node', { projectId: project, basis: await basis(), nodeId: page })
     expect((await b.open(origin)).status).toBe(200)

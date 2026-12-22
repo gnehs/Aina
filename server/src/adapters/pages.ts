@@ -168,6 +168,13 @@ ${scripts.map((f) => `<script type="module" src="/${esc(f)}"></script>`).join(''
 <body><div id="root"></div></body></html>`
 }
 
+/** Goes on by itself; the link is for a browser that does not. */
+export const appEnterPage = (to: string): string => `<!doctype html>
+<html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="0;url=${esc(to)}"><title>${esc(text.auth.pageTitle)}</title>
+<link rel="stylesheet" href="${appPageStyle}"></head>
+<body><main class="login"><p class="login-lead"><a href="${esc(to)}">${esc(text.apps.page.entering)}</a></p></main></body></html>`
+
 /** `at`: which address the page is on, an app's or Aina's own. */
 export const appProblemPage = (p: {
   title: string

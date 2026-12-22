@@ -9,7 +9,7 @@ import { text } from '../core/text'
 import type { Registry } from '../registry'
 import { withinBodyLimit } from './body'
 import { fileNotFound, fileResponse } from './files'
-import { appPage, appPageStyle, appProblemPage, pageStyle } from './pages'
+import { appEnterPage, appPage, appPageStyle, appProblemPage, pageStyle } from './pages'
 import { renderOutcome, statusOf } from './render'
 
 const t = text.apps
@@ -30,9 +30,9 @@ const errorBody = z.object({
  * none, and keep no worker that would outlive a rollback.
  *
  * CSP has no say over WebRTC or over where the page itself goes. Connection-Allowlist has, in browsers
- * that know it (docs/decisions/13): Aina's own address is on it because that is where logging in is.
+ * that know it (docs/decisions/13), and it stops every redirect with them: see `enter`.
  */
-const appHeaders = (aina: string): Readonly<Record<string, string>> => ({
+const appHeaders: Readonly<Record<string, string>> = {
   'content-security-policy': [
     "default-src 'none'",
     "script-src 'self'",
@@ -47,7 +47,7 @@ const appHeaders = (aina: string): Readonly<Record<string, string>> => ({
     "base-uri 'none'",
     'sandbox allow-scripts allow-same-origin allow-forms allow-modals allow-downloads',
   ].join('; '),
-  'connection-allowlist': `(response-origin "${aina}")`,
+  'connection-allowlist': '(response-origin)',
   'permissions-policy':
     'camera=(), microphone=(), geolocation=(), display-capture=(), payment=(), usb=(), serial=(), hid=(), bluetooth=()',
   'cross-origin-resource-policy': 'same-origin',
@@ -56,7 +56,7 @@ const appHeaders = (aina: string): Readonly<Record<string, string>> => ({
   'referrer-policy': 'no-referrer',
   'x-dns-prefetch-control': 'off',
   'x-robots-tag': 'noindex',
-})
+}
 
 const types: Readonly<Record<string, string>> = {
   js: 'text/javascript; charset=utf-8',
@@ -108,7 +108,8 @@ export function createAppSite(deps: {
   siteUrl: string
 }) {
   const { apps, auth } = deps
-  const headers = appHeaders(new URL(deps.siteUrl).origin)
+  /** The answers that only send someone to Aina. */
+  const passages = new WeakSet<Response>()
 
   async function answer(request: Request, place: AppPlace, origin: string): Promise<Response> {
     const url = new URL(request.url)
@@ -121,19 +122,19 @@ export function createAppSite(deps: {
     const problem = (title: string, body: string, retry: boolean, status: number) =>
       html(appProblemPage({ title, body, retry: retry ? '/' : null, home: deps.siteUrl }), status)
 
-    /** Off to Aina, which knows who this is, and back to /_aina/enter. */
+    /**
+     * Off to Aina, which knows who this is, and back to /_aina/enter. By a page and not a redirect: an app
+     * whose login ended loads its address again, and its allowlist would stop the redirect. This page has
+     * nothing of the app in it, so it is the one that goes without an allowlist.
+     */
     const enter = (to: string, build: string | null) => {
       const { secret, hash } = auth.state()
       const query = new URLSearchParams({ app: place.label, state: hash, to })
       if (place.preview) query.set('preview', build ?? '')
-      return new Response(null, {
-        status: 303,
-        headers: {
-          location: `${deps.siteUrl}/auth/app?${query}`,
-          'set-cookie': setCookie(names.state, secret, 600),
-          'cache-control': 'no-store',
-        },
-      })
+      const res = html(appEnterPage(`${deps.siteUrl}/auth/app?${query}`), 200)
+      res.headers.append('set-cookie', setCookie(names.state, secret, 600))
+      passages.add(res)
+      return res
     }
 
     const get = request.method === 'GET' || request.method === 'HEAD'
@@ -229,7 +230,8 @@ export function createAppSite(deps: {
 
     async handle(request: Request, place: AppPlace): Promise<Response> {
       const res = await answer(request, place, apps.sites?.origin(place) ?? '')
-      for (const [name, value] of Object.entries(headers)) if (!res.headers.has(name)) res.headers.set(name, value)
+      for (const [name, value] of Object.entries(appHeaders)) if (!res.headers.has(name)) res.headers.set(name, value)
+      if (passages.has(res)) res.headers.delete('connection-allowlist')
       return res
     },
 

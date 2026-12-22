@@ -773,6 +773,7 @@ export const text = {
     },
     /** Pages shown on an app's own address when the app itself cannot be. */
     page: {
+      entering: '正在確認你的登入…',
       notFoundTitle: '找不到這個網頁',
       notFoundBody: '它可能還沒上線、已經刪除，或你沒有權限。',
       failedTitle: '沒有登入成功',
