@@ -2,6 +2,7 @@ import './browser/browser.css'
 import { isComposing } from '@ui-sdk/core'
 import {
   ArrowLeft,
+  ArrowRight,
   Bot,
   Hand,
   Keyboard,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react'
 import { type FormEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { DeskState } from '../../../../server/src/actions/browser'
+import type { PageSize } from '../../../../server/src/browser/protocol'
 import { api } from '../../api/client'
 import type { ProjectId } from '../../domain'
 import { refreshBrowsers, useBrowserActivity } from '../../state/browsers'
@@ -26,8 +28,10 @@ import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { useMediaQuery } from '../hooks'
 import { Confirm } from '../share/parts'
+import { destination } from './browser/address'
 import { ApprovalCard, ChooserCard, type DeskAgent, DialogCard, HelpCard } from './browser/Cards'
 import { LiveView } from './browser/live'
+import { PageMenu } from './browser/PageMenu'
 import { AgentList, type ControlTo, Log, statusOf } from './browser/Side'
 import { Stage } from './browser/Stage'
 
@@ -127,21 +131,39 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
   }, [stage])
   const [wideAnyway, setWideAnyway] = useState(false)
   const phone = control && narrow && !wideAnyway
-  const laidOut = useRef<string | null>(null)
+  // The page is as large as the room for it. An agent's tab keeps its own size until the person takes over.
   useEffect(() => {
-    if (!control || tabId === null) {
-      laidOut.current = null
-      return
+    if (!linked || !control || tabId === null || !stage) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let sent = ''
+    const fit = () => {
+      const size = sizeFor(stage, phone, wideAnyway)
+      if (JSON.stringify(size) === sent) return
+      sent = JSON.stringify(size)
+      live.send({ type: 'resize', size })
     }
-    if (phone && stage) {
-      const width = Math.max(320, Math.round(stage.clientWidth))
-      live.send({ type: 'resize', size: { width, height: Math.round(width * 1.45) } })
-      laidOut.current = tabId
-    } else if (laidOut.current === tabId) {
-      live.send({ type: 'resize', size: null })
-      laidOut.current = null
+    fit()
+    const watch = new ResizeObserver(() => {
+      clearTimeout(timer)
+      timer = setTimeout(fit, 120)
+    })
+    watch.observe(stage)
+    return () => {
+      clearTimeout(timer)
+      watch.disconnect()
     }
-  }, [live, phone, control, tabId, stage])
+  }, [live, linked, phone, wideAnyway, control, tabId, stage])
+
+  // A tab the page opened comes to the front, unless it was asked for with Ctrl, Cmd or the middle button.
+  const known = useRef<ReadonlySet<string> | null>(null)
+  const list = desk?.tabs
+  useEffect(() => {
+    if (!list) return
+    const before = known.current
+    known.current = new Set(list.map((x) => x.id))
+    const opened = before && control ? list.find((x) => !before.has(x.id) && x.opener === tabId) : undefined
+    if (opened) setPicked(live.openBehind ? tabId : opened.id)
+  }, [list, control, tabId, live])
 
   /** Taking over is asking for the keyboard; on touch the person opens it when a field needs it. */
   const wasControl = useRef(control)
@@ -169,12 +191,15 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
       if (own && tab?.lane !== a.agentId) setPicked(own.id)
       setAdding(false)
     })
-  const visit = (url: string, into: Tab | undefined) =>
+  const visit = (url: string, into: Tab | undefined, show = true) => {
+    if (!show) setPicked(tabId)
     void run(async () => {
       const r = await api.call('browser.visit', { projectId, tab: into?.id ?? null, url })
+      if (!show) return
       setPicked(r.tab)
       setAdding(false)
     })
+  }
 
   if (state.link === 'ended') return <p className="browser-alone muted">{t.ended}</p>
   if (!desk) {
@@ -242,6 +267,7 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
             fresh={adding}
             onGo={(url) => visit(url, tab)}
             onBack={() => live.send({ type: 'input', input: { type: 'go', to: 'back' } })}
+            onForward={() => live.send({ type: 'input', input: { type: 'go', to: 'forward' } })}
             onReload={() => live.send({ type: 'input', input: { type: 'go', to: 'reload' } })}
           />
 
@@ -427,6 +453,11 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
           </div>
         </aside>
       </div>
+      <PageMenu
+        live={live}
+        onOpen={(url, show) => visit(url, undefined, show)}
+        returnTo={() => (coarse ? null : field.current)}
+      />
       <Confirm
         open={wiping}
         title={t.wipeTitle}
@@ -534,7 +565,24 @@ function Tabs({
   )
 }
 
-const withScheme = (typed: string) => (/^[a-z][a-z0-9+.-]*:/i.test(typed) ? typed : `https://${typed}`)
+/** The page's size on this screen. null: a computer's usual size, drawn as small as it must be. */
+function sizeFor(stage: HTMLElement, phone: boolean, wideAnyway: boolean): PageSize | null {
+  if (wideAnyway) return null
+  const sharp = devicePixelRatio > 1
+  const { clientWidth, clientHeight } = stage
+  if (phone) {
+    const width = Math.max(320, clientWidth)
+    return { width, height: Math.round(width * 1.45), touch: true, sharp: true }
+  }
+  // Where the stage has a height of its own the page fills it; above the log it takes the usual shape.
+  const height = getComputedStyle(stage).containerType === 'size' ? clientHeight : clientWidth * 0.625
+  return {
+    width: Math.min(2560, Math.max(320, clientWidth)),
+    height: Math.min(1350, Math.max(200, Math.round(height))),
+    touch: false,
+    sharp,
+  }
+}
 
 function AddressBar({
   tab,
@@ -544,6 +592,7 @@ function AddressBar({
   fresh,
   onGo,
   onBack,
+  onForward,
   onReload,
 }: {
   tab: Tab | undefined
@@ -554,6 +603,7 @@ function AddressBar({
   fresh: boolean
   onGo: (url: string) => void
   onBack: () => void
+  onForward: () => void
   onReload: () => void
 }) {
   const [value, setValue] = useState(tab?.url ?? '')
@@ -561,7 +611,7 @@ function AddressBar({
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const typed = value.trim()
-    if (typed && editable) onGo(withScheme(typed))
+    if (typed && editable) onGo(destination(typed))
   }
   return (
     <form className="browser-address" onSubmit={submit}>
@@ -569,6 +619,9 @@ function AddressBar({
         <>
           <button type="button" className="icon-button" aria-label={t.back} title={t.back} onClick={onBack}>
             <ArrowLeft size={17} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+          <button type="button" className="icon-button" aria-label={t.forward} title={t.forward} onClick={onForward}>
+            <ArrowRight size={17} strokeWidth={1.75} aria-hidden="true" />
           </button>
           <button type="button" className="icon-button" aria-label={t.reload} title={t.reload} onClick={onReload}>
             <RotateCw size={16} strokeWidth={1.75} aria-hidden="true" />

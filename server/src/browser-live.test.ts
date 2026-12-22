@@ -209,6 +209,32 @@ describe.skipIf(!findChromium(process.env.AINA_CHROMIUM ?? null))('browser, end 
     screen.ws.close()
   })
 
+  test('the menu and the selection answer the person in control, and nobody else', async () => {
+    const { tab } = await ok('agent', 'browser.open', { url: `${sites.url}/things` })
+    const screen = watch()
+    await until(() => screen.state()?.tabs.some((t) => t.id === tab) ?? false)
+    screen.send({ type: 'watch', tab })
+    await until(() => screen.seen.frames > 0)
+    let asks = 0
+    const ask = async (m: object) => {
+      const n = ++asks
+      screen.send({ ...m, ask: n })
+      const answer = () => screen.seen.messages.find((x) => 'ask' in x && x.ask === n)
+      await until(() => answer() !== undefined)
+      return answer()
+    }
+    const menu = { type: 'menu', at: { x: 10, y: 20 }, modifiers: 0, word: true }
+    // The agent is at it: the person only watches.
+    expect(await ask(menu)).toMatchObject({ spot: null })
+    expect(await ask({ type: 'copy' })).toMatchObject({ text: '' })
+    await control('take')
+    expect(await ask(menu)).toMatchObject({ spot: { selection: '京都', link: null } })
+    expect(await ask({ type: 'copy' })).toMatchObject({ text: '京都' })
+    await control('give_back')
+    expect(await ask({ type: 'copy' })).toMatchObject({ text: '' })
+    screen.ws.close()
+  })
+
   test('what an agent downloads is a file of the project, in its name', async () => {
     const { tab, page } = await ok('agent', 'browser.open', { url: `${sites.url}/files`, read: true })
     const pressed = await ok('agent', 'browser.act', {

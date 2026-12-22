@@ -21,7 +21,29 @@ export type TabInfo = {
   readonly url: string
   readonly title: string
   readonly loading: boolean
+  /** The tab a link or a page's own script opened it from, while both are open. */
+  readonly opener: TabId | null
 }
+
+/** How a page is laid out, in CSS pixels. `touch`: as on a phone. `sharp`: two dots to a pixel. */
+export type PageSize = {
+  readonly width: number
+  readonly height: number
+  readonly touch: boolean
+  readonly sharp: boolean
+}
+
+/** What is under the pointer when a person asks for the menu, and what they had selected. */
+export type Spot = {
+  readonly link: string | null
+  readonly image: string | null
+  readonly selection: string
+  readonly editable: boolean
+  readonly back: boolean
+  readonly forward: boolean
+}
+/** Longer selections are cut here. */
+export const longestSelection = 200_000
 
 export const failureCodes = [
   'no_chromium',
@@ -142,7 +164,7 @@ export type HumanInput =
   | { readonly type: 'text'; readonly text: string }
   /** Text an input method is still composing. */
   | { readonly type: 'compose'; readonly text: string }
-  | { readonly type: 'go'; readonly to: 'back' | 'reload' }
+  | { readonly type: 'go'; readonly to: 'back' | 'forward' | 'reload' }
 
 /** What draws pages. `asked` is the setting, `using` what a running browser reported. */
 export type GraphicsReport = {
@@ -183,11 +205,24 @@ export type Requests = {
   watch: { in: { profile: ProfileKey; tab: TabId }; out: object }
   unwatch: { in: { profile: ProfileKey; tab: TabId }; out: object }
   input: { in: { profile: ProfileKey; tab: TabId; input: HumanInput }; out: object }
-  /** The page's size in CSS pixels. null: the usual desktop size. */
-  resize: {
-    in: { profile: ProfileKey; tab: TabId; size: { width: number; height: number } | null }
-    out: object
+  /**
+   * The right button going down, and what a menu for that place offers. null: the page showed a menu of
+   * its own. Without a place it is about what has focus. `word` selects the word there if nothing else is.
+   */
+  menu: {
+    in: {
+      profile: ProfileKey
+      tab: TabId
+      at: { x: number; y: number } | null
+      modifiers: number
+      word: boolean
+    }
+    out: { spot: Spot | null }
   }
+  /** The text the person selected. Never what a password field holds. */
+  selection: { in: { profile: ProfileKey; tab: TabId }; out: { text: string } }
+  /** null: the usual desktop size. */
+  resize: { in: { profile: ProfileKey; tab: TabId; size: PageSize | null }; out: object }
   answer_dialog: { in: { profile: ProfileKey; tab: TabId; accept: boolean; text: string }; out: object }
   answer_chooser: { in: { profile: ProfileKey; tab: TabId; files: readonly string[] }; out: object }
   /** Adds the request's body to a file being handed over. The first piece names it; answers with its id. */

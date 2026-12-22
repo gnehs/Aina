@@ -231,6 +231,8 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       await chromeOf(i.profile).input(i.tab, i.input)
       return {}
     },
+    menu: async (i) => await chromeOf(i.profile).menu(i.tab, i.at, i.modifiers, i.word),
+    selection: async (i) => await chromeOf(i.profile).selection(i.tab),
     resize: async (i) => {
       await chromeOf(i.profile).resize(i.tab, i.size)
       return {}

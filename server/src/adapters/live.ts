@@ -52,16 +52,31 @@ const input = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('text'), text: z.string().max(20_000) }),
   z.object({ type: z.literal('compose'), text: z.string().max(1000) }),
-  z.object({ type: z.literal('go'), to: z.enum(['back', 'reload']) }),
+  z.object({ type: z.literal('go'), to: z.enum(['back', 'forward', 'reload']) }),
 ])
+/** Comes back with the answer. */
+const ask = z.number().int().min(0)
 const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('watch'), tab: z.string().max(16).nullable() }),
   z.object({ type: z.literal('drawn') }),
   z.object({ type: z.literal('input'), input }),
   z.object({
+    type: z.literal('menu'),
+    ask,
+    at: z.object({ x: point, y: point }).nullable(),
+    modifiers,
+    word: z.boolean(),
+  }),
+  z.object({ type: z.literal('copy'), ask }),
+  z.object({
     type: z.literal('resize'),
     size: z
-      .object({ width: z.number().int().min(200).max(2000), height: z.number().int().min(200).max(2000) })
+      .object({
+        width: z.number().int().min(200).max(2560),
+        height: z.number().int().min(200).max(1350),
+        touch: z.boolean(),
+        sharp: z.boolean(),
+      })
       .nullable(),
   }),
   z.object({ type: z.literal('dialog'), accept: z.boolean(), text: z.string().max(2000) }),

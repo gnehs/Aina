@@ -1,5 +1,6 @@
 /** The live view: one WebSocket that brings pictures and the state of the person's browser, and takes input. */
 import type { DeskState, FrameHead, LiveCommand, LiveMessage } from '../../../../../server/src/actions/browser'
+import type { Spot } from '../../../../../server/src/browser/protocol'
 import { ApiError, api } from '../../../api/client'
 import type { ProjectId } from '../../../domain'
 
@@ -23,6 +24,8 @@ const NO_LONGER_ALLOWED = 4401
 
 export class LiveView {
   private state: LiveState = { link: 'connecting', desk: null, frame: null, point: null, dialog: null, chooser: null }
+  /** The last press asked for a new tab behind this one. */
+  openBehind = false
   private readonly listeners = new Set<() => void>()
   private socket: WebSocket | null = null
   private canvas: HTMLCanvasElement | null = null
@@ -31,6 +34,9 @@ export class LiveView {
   private retry: ReturnType<typeof setTimeout> | undefined
   private closed = false
   private points = 0
+  /** Questions on their way, by number: what is under the pointer, what is selected. */
+  private readonly asked = new Map<number, (answer: Extract<LiveMessage, { ask: number }> | null) => void>()
+  private asks = 0
 
   constructor(private readonly projectId: ProjectId) {
     this.connect()
@@ -54,7 +60,44 @@ export class LiveView {
   }
 
   send(command: LiveCommand) {
+    if (command.type === 'input' && command.input.type === 'pointer' && command.input.kind === 'down') {
+      const { button, modifiers } = command.input
+      this.openBehind = button === 'middle' || (modifiers & 6) !== 0
+    }
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(command))
+  }
+
+  /** A key pressed and let go. */
+  press(key: string, keyCode: number, modifiers = 0, text = '') {
+    const code = key.length === 1 ? `Key${key.toUpperCase()}` : key
+    for (const kind of ['down', 'up'] as const) {
+      const typed = kind === 'down' ? text : ''
+      this.send({ type: 'input', input: { type: 'key', kind, key, code, keyCode, text: typed, modifiers } })
+    }
+  }
+
+  /** Presses the right button there and says what a menu could offer. null: nothing, or the page has its own. */
+  async lookAt(at: { x: number; y: number } | null, modifiers: number, word: boolean): Promise<Spot | null> {
+    const r = await this.ask((ask) => ({ type: 'menu', ask, at, modifiers, word }))
+    return r?.type === 'menu' ? r.spot : null
+  }
+  /** The text selected in the page. */
+  async selected(): Promise<string> {
+    const r = await this.ask((ask) => ({ type: 'copy', ask }))
+    return r?.type === 'copied' ? r.text : ''
+  }
+  private ask(command: (ask: number) => LiveCommand): Promise<Extract<LiveMessage, { ask: number }> | null> {
+    const ask = ++this.asks
+    return new Promise((resolve) => {
+      const done = (answer: Extract<LiveMessage, { ask: number }> | null) => {
+        clearTimeout(timer)
+        this.asked.delete(ask)
+        resolve(answer)
+      }
+      const timer = setTimeout(() => done(null), 3000)
+      this.asked.set(ask, done)
+      this.send(command(ask))
+    })
   }
 
   answer(accept: boolean, text: string) {
@@ -130,6 +173,10 @@ export class LiveView {
         return
       case 'chooser':
         this.set({ chooser: { tab: m.tab, multiple: m.multiple } })
+        return
+      case 'menu':
+      case 'copied':
+        this.asked.get(m.ask)?.(m)
         return
     }
   }

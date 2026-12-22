@@ -19,9 +19,11 @@ import {
   type GraphicsReport,
   type HumanInput,
   type Inspected,
+  type PageSize,
   type ProfileKey,
   type RequestName,
   type Requests,
+  type Spot,
   type TabId,
   type TabInfo,
 } from '../browser/protocol'
@@ -133,6 +135,9 @@ export type LiveMessage =
       readonly preset: string
     }
   | { readonly type: 'chooser'; readonly tab: TabId; readonly multiple: boolean }
+  /** What a menu for the place offers. null: nothing to show, the page may have its own. */
+  | { readonly type: 'menu'; readonly ask: number; readonly spot: Spot | null }
+  | { readonly type: 'copied'; readonly ask: number; readonly text: string }
 export type FrameHead = { readonly tab: TabId; readonly width: number; readonly height: number }
 export type LiveSink = {
   tell(message: LiveMessage): void
@@ -144,7 +149,15 @@ export type LiveCommand =
   | { readonly type: 'watch'; readonly tab: TabId | null }
   | { readonly type: 'drawn' }
   | { readonly type: 'input'; readonly input: HumanInput }
-  | { readonly type: 'resize'; readonly size: { readonly width: number; readonly height: number } | null }
+  | {
+      readonly type: 'menu'
+      readonly ask: number
+      readonly at: { readonly x: number; readonly y: number } | null
+      readonly modifiers: number
+      readonly word: boolean
+    }
+  | { readonly type: 'copy'; readonly ask: number }
+  | { readonly type: 'resize'; readonly size: PageSize | null }
   | { readonly type: 'dialog'; readonly accept: boolean; readonly text: string }
 
 type Viewer = {
@@ -1011,11 +1024,16 @@ export function createBrowser(deps: BrowserDeps) {
       if (held) await quietly(link?.ask('interrupt', { profile: desk.key, lane: t.lane, human: true }))
       await quietly(link?.ask('watch', { profile: desk.key, tab: t.id }))
     }
-    const control = <N extends 'input' | 'resize' | 'answer_dialog'>(name: N, input: Requests[N]['in']) => {
+    const inControl = () => {
       const t = desk.tabs.find((x) => x.id === viewer.tab)
-      const ours = t && (t.lane === 'owner' || aina.browserState(t.lane as AgentId, projectId) === 'human')
-      if (ours) void quietly(link?.ask(name, input))
+      return !!t && (t.lane === 'owner' || aina.browserState(t.lane as AgentId, projectId) === 'human')
     }
+    const control = <N extends 'input' | 'resize' | 'answer_dialog'>(name: N, input: Requests[N]['in']) => {
+      if (inControl()) void quietly(link?.ask(name, input))
+    }
+    /** Always answered: the screen waits for it. */
+    const lookUp = async <N extends 'menu' | 'selection'>(name: N, input: Requests[N]['in']) =>
+      (inControl() && link ? await link.ask(name, input).catch(() => null) : null)?.value ?? null
     return {
       command(c: LiveCommand) {
         const { tab } = viewer
@@ -1037,6 +1055,18 @@ export function createBrowser(deps: BrowserDeps) {
           case 'input':
             if (tab !== null) control('input', { profile: desk.key, tab, input: c.input })
             return
+          case 'menu': {
+            const { ask, at, modifiers, word } = c
+            const look = tab === null ? null : lookUp('menu', { profile: desk.key, tab, at, modifiers, word })
+            void Promise.resolve(look).then((r) => sink.tell({ type: 'menu', ask, spot: r?.spot ?? null }))
+            return
+          }
+          case 'copy': {
+            const { ask } = c
+            const look = tab === null ? null : lookUp('selection', { profile: desk.key, tab })
+            void Promise.resolve(look).then((r) => sink.tell({ type: 'copied', ask, text: r?.text ?? '' }))
+            return
+          }
           case 'resize':
             if (tab !== null) control('resize', { profile: desk.key, tab, size: c.size })
             return

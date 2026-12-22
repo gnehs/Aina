@@ -16,6 +16,7 @@ const tabOf = (lane: string, id = 't1'): TabInfo => ({
   url: 'https://shop.test/cart?token=abc&page=2',
   title: '購物車',
   loading: false,
+  opener: null,
 })
 
 /** Stands in for the browser program. `gate(name)` makes the next such request wait until it is opened. */

@@ -2,7 +2,7 @@
  * What runs inside a page, always in an isolated world: the page's own scripts can change the document
  * but not these functions. Kept as text because it never runs in this process.
  */
-import type { GuardKind } from './protocol'
+import { type GuardKind, longestSelection } from './protocol'
 
 /**
  * Buttons that send something out, by what they say. Pictures without a name and odd wording get past
@@ -38,6 +38,14 @@ const helpers = `
       || clean(el.getAttribute('title')) || clean(el.getAttribute('placeholder')) || clean(el.getAttribute('name')) || el.localName
   }
   const isSecret = (el) => el.localName === 'input' && (el.type === 'password' || new RegExp(${JSON.stringify(secretAutofill)}, 'i').test(el.autocomplete))
+  const selected = () => {
+    let e = document.activeElement; while (e?.shadowRoot?.activeElement) e = e.shadowRoot.activeElement
+    if (e && /^(input|textarea)$/.test(e.localName)) {
+      if (e.type === 'password') return ''
+      try { const s = e.value.slice(e.selectionStart, e.selectionEnd); if (s) return s.slice(0, ${longestSelection}) } catch {}
+    }
+    return String(getSelection() ?? '').slice(0, ${longestSelection})
+  }
   const isSubmit = (el) => (el.localName === 'button' && el.type === 'submit') || (el.localName === 'input' && /^(submit|image)$/.test(el.type))
   const words = ${JSON.stringify(guardWords)}.map(([kind, re]) => [kind, new RegExp(re, 'i')])
   /** Agreeing to cookies is part of reading most sites, and commits the person to nothing. */
@@ -145,6 +153,36 @@ export const script = {
   isFileInput: inPage('', `const el = asElement(this); return el.localName === 'input' && el.type === 'file'`),
   /** What a password field holds, so the same text can be taken out wherever else the page shows it. */
   secretValue: inPage('', `const el = asElement(this); return isSecret(el) ? el.value : ''`),
+  /** Before the right button goes down: notes whether the page answers it with a menu of its own. */
+  expectMenu: `function() {
+    globalThis.ainaMenu?.off.abort()
+    const seen = (globalThis.ainaMenu = { off: new AbortController(), event: null, own: null })
+    const { signal } = seen.off
+    addEventListener('contextmenu', (e) => { seen.event = e }, { capture: true, signal })
+    addEventListener('contextmenu', (e) => { seen.own = e.defaultPrevented; e.preventDefault() }, { signal })
+  }`,
+  /** What a menu for this element offers. null: the page has its own. */
+  spot: inPage(
+    'word',
+    `const el = asElement(this), seen = globalThis.ainaMenu
+    seen?.off.abort(); globalThis.ainaMenu = undefined
+    if (seen?.event && (seen.own ?? seen.event.defaultPrevented)) return null
+    const web = (s) => typeof s === 'string' && /^(https?|mailto|tel):/i.test(s) ? s.slice(0, 8000) : null
+    const control = controlOf(el), a = closest(el, 'a[href],area[href]')
+    const spot = {
+      link: web(a?.href), image: el.localName === 'img' ? web(el.currentSrc) : null, selection: selected(),
+      editable: isField(control) && !control.disabled && !control.readOnly,
+    }
+    if (word && seen?.event && control === el && !spot.link && !spot.image && !spot.editable && !spot.selection) {
+      const at = document.caretRangeFromPoint(seen.event.clientX, seen.event.clientY), s = getSelection()
+      if (at?.startContainer.nodeType === 3 && el.contains(at.startContainer)) {
+        s.removeAllRanges(); s.addRange(at); s.modify('move', 'backward', 'word'); s.modify('extend', 'forward', 'word')
+        spot.selection = selected()
+      }
+    }
+    return spot`,
+  ),
+  selected: inPage('', 'return selected()'),
   /** Turns a field's text into dots for one picture, and back. */
   dots: `function(on) { const s = this.style; if (!s) return; if (on) s.setProperty('-webkit-text-security', 'disc', 'important'); else s.removeProperty('-webkit-text-security') }`,
 } as const

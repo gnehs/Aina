@@ -368,6 +368,30 @@ async function turned(page: Page, before: number) {
   throw new Error('the picture did not change within 2 seconds')
 }
 
+/** How large the website is laid out, in its own pixels. */
+const pageSize = (page: Page) =>
+  page.locator('.browser-screen').evaluate((el) => ({
+    width: Number(getComputedStyle(el).getPropertyValue('--page-w')),
+    height: Number(getComputedStyle(el).getPropertyValue('--page-h')),
+  }))
+/** The website fills the room for it, to the pixel. */
+async function checkFills(page: Page) {
+  let last = ''
+  for (let i = 0; i < 40; i++) {
+    const [stage, canvas] = await Promise.all([
+      page.locator('.browser-stage').boundingBox(),
+      page.locator('.browser-screen canvas').boundingBox(),
+    ])
+    const size = await pageSize(page)
+    last = JSON.stringify({ stage, canvas, size })
+    const near = (a = 0, b = 0) => Math.abs(a - b) <= 1
+    if (near(stage?.width, size.width) && near(stage?.height, size.height))
+      if (near(canvas?.width, size.width) && near(canvas?.height, size.height)) return size
+    await page.waitForTimeout(50)
+  }
+  throw new Error(`the page does not fill its room: ${last}`)
+}
+
 const chromiums = () =>
   execFileSync('ps', ['-axo', 'command='], { maxBuffer: 1 << 26 })
     .toString()
@@ -414,11 +438,29 @@ try {
   const read = () => use<Read>('browser_read', { tab })
 
   /** Presses a place of the website through the picture of it. */
-  const pressAt = async (p: Page, x: number, y: number, size = { width: 1280, height: 800 }) => {
+  const spotAt = async (p: Page, x: number, y: number) => {
     const box = await p.locator('.browser-screen canvas').boundingBox()
+    const size = await pageSize(p)
     assert(box, 'no picture')
-    const at = [box.x + (x / size.width) * box.width, box.y + (y / size.height) * box.height] as const
-    return p.mouse.click(...at)
+    return [box.x + (x / size.width) * box.width, box.y + (y / size.height) * box.height] as const
+  }
+  const pressAt = async (p: Page, x: number, y: number, more: Parameters<Page['mouse']['click']>[2] = {}) =>
+    p.mouse.click(...(await spotAt(p, x, y)), more)
+  const menu = page.getByRole('menu', { name: '網頁選單' })
+  const pick = async (name: string | RegExp) => {
+    await menu.getByRole('menuitem', { name }).click()
+    await menu.waitFor({ state: 'detached' })
+  }
+  /** What a copy leaves on the clipboard, which it reaches a moment after the press. */
+  const copied = async (press: () => Promise<unknown>) => {
+    await page.evaluate(() => navigator.clipboard.writeText(''))
+    await press()
+    for (let i = 0; i < 40; i++) {
+      const found = await page.evaluate(() => navigator.clipboard.readText())
+      if (found) return found
+      await page.waitForTimeout(25)
+    }
+    return ''
   }
   const bar = page.locator('.browser-bar')
   const log = page.locator('.browser-log')
@@ -634,6 +676,91 @@ try {
     assert(icons.length === 0, icons.join('; '))
   })
 
+  await step(page, '網頁跟著瀏覽器區域變大變小', async () => {
+    const before = await checkFills(page)
+    await page.setViewportSize({ width: 1700, height: 1000 })
+    const wide = await checkFills(page)
+    assert(
+      wide.width > before.width && wide.height > before.height,
+      `${JSON.stringify(before)} → ${JSON.stringify(wide)}`,
+    )
+    await page.waitForTimeout(300)
+    await shot(page, 'filled')
+    await page.setViewportSize({ width: 1360, height: 860 })
+    await checkFills(page)
+  })
+
+  await step(page, '右鍵選單：在新分頁開啟、複製、搜尋，也能用鍵盤複製', async () => {
+    await ann.context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    const tabs = page.locator('.browser-tab')
+    const shown = page.locator('.browser-tab[data-shown] .browser-tab-title')
+    const count = await tabs.count()
+
+    // A link: opens behind the page in front, like in any browser.
+    await pressAt(page, 218, 36, { button: 'right' })
+    await menu.waitFor()
+    await shot(page, 'menu-link')
+    await pick('在新分頁開啟連結')
+    await page.locator('.browser-tab-title', { hasText: '會員登入' }).waitFor()
+    assert((await tabs.count()) === count + 1, 'no tab was added')
+    assert((await shown.innerText()) === '木與光燈具', `shows ${await shown.innerText()}`)
+    await pressAt(page, 218, 36, { button: 'right' })
+    const address = await copied(() => pick('複製連結網址'))
+    assert(address === `${SITE}/login`, `copied ${address}`)
+
+    // The middle button and Ctrl do the same without the menu.
+    await pressAt(page, 218, 36, { button: 'middle' })
+    await page.waitForFunction((n) => document.querySelectorAll('.browser-tab').length === n, count + 2)
+    await page.waitForTimeout(400)
+    assert((await shown.innerText()) === '木與光燈具', 'the new tab came to the front')
+
+    // Words: selected with two clicks, then copied by the menu, by keys, and searched for.
+    await pressAt(page, 60, 414, { clickCount: 2 })
+    await pressAt(page, 60, 414, { button: 'right' })
+    await menu.waitFor()
+    await shot(page, 'menu-text')
+    const word = await copied(() => pick('複製'))
+    assert(word.length > 0 && '橡木立燈'.includes(word), `copied「${word}」`)
+    const byKeys = await copied(() => page.keyboard.press('ControlOrMeta+c'))
+    assert(byKeys === word, `by keys: 「${byKeys}」`)
+
+    // Without the clipboard a page on plain HTTP does not have.
+    await page.evaluate(async () => {
+      await navigator.clipboard.writeText('舊的')
+      Object.assign(window, { kept: navigator.clipboard })
+      Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+    })
+    await pressAt(page, 60, 414, { button: 'right' })
+    await pick('複製')
+    await page.waitForTimeout(200)
+    const kept = await page.evaluate(async () => {
+      Reflect.deleteProperty(navigator, 'clipboard')
+      return navigator.clipboard.readText()
+    })
+    assert(kept === word, `without the clipboard: 「${kept}」`)
+
+    // The search itself is stopped here: no test opens a real website.
+    let asked = ''
+    await page.route('**/api/actions/browser.visit', async (route) => {
+      asked = String((route.request().postDataJSON() as { url: string }).url)
+      await route.fulfill({ json: { ok: true, value: { tab: 'none' } } })
+    })
+    await pressAt(page, 60, 414, { button: 'right' })
+    await pick(`用 Google 搜尋「${word}」`)
+    await page.waitForTimeout(200)
+    await page.unroute('**/api/actions/browser.visit')
+    assert(asked === `https://www.google.com/search?q=${encodeURIComponent(word)}`, `asked for ${asked}`)
+    await dismissToasts(page)
+
+    // Nothing in particular: the page itself.
+    await pressAt(page, 600, 600)
+    await pressAt(page, 600, 600, { button: 'right' })
+    assert(await menu.getByRole('menuitem', { name: '上一頁' }).isDisabled(), 'there is a page to go back to')
+    await page.keyboard.press('Escape')
+    await menu.waitFor({ state: 'detached' })
+    assert(await page.evaluate(() => document.activeElement?.className === 'browser-field'), 'the keyboard is lost')
+  })
+
   await step(page, '阿寶只看得到小安的 Agent 正在用，看不到畫面和紀錄', async () => {
     const invite = await call<{ path: string }>(page, 'admin.create_invite', { username: 'bob', isAdmin: false })
     const bob = await open(browser)
@@ -692,6 +819,17 @@ try {
     await phone.cdp.send('Input.insertText', { text: '手機' })
     await m.waitForTimeout(400)
     await shot(m, 'mobile-control')
+    // A finger that stays opens the menu.
+    const link = { x: box.x + 122, y: box.y + 36 }
+    const finger = (type: 'touchStart' | 'touchEnd') =>
+      phone.cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchStart' ? [link] : [] })
+    await finger('touchStart')
+    await m.getByRole('menu', { name: '網頁選單' }).waitFor()
+    await finger('touchEnd')
+    await m.waitForTimeout(300)
+    await m.getByRole('menuitem', { name: '複製連結網址' }).waitFor()
+    await shot(m, 'mobile-menu')
+    await m.keyboard.press('Escape')
     const icons = await checkIconsOpaque(m)
     assert(icons.length === 0, icons.join('; '))
     await m

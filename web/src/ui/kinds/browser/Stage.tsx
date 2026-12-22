@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { text } from '../../../text'
 import { takeInput } from './input'
 import type { LiveState, LiveView } from './live'
+import { copy, pageMenu } from './PageMenu'
 
 const t = text.browser
 
@@ -42,6 +43,12 @@ export function Stage({
       size: () => live.get().frame,
       touch: () => latest.current.phone,
       send: (input) => live.send({ type: 'input', input }),
+      press: (...key) => live.press(...key),
+      menu: ({ at, client, modifiers, word }) =>
+        void live.lookAt(at, modifiers, word).then((spot) => {
+          if (spot && canvas.current) void pageMenu.open({ payload: spot, anchor: client })
+        }),
+      copy: (cut) => void copy(live.selected()).then((done) => done && cut && live.press('Backspace', 8)),
       leave: () => latest.current.onLeave(),
     })
   }, [control, live, field])
