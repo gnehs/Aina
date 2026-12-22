@@ -193,6 +193,15 @@ test('every database becomes one with a single table, and what it held, linked t
   expect(await s.undo(again)).toMatchObject({ ok: true })
   expect((await s.read(undone.value.id)).views).toHaveLength(1)
 
+  // One database alone goes back to it too, and is what it was then (decision 35).
+  const then = { pointId, action: 'database.rows', input: { nodeId: costs } }
+  expect(await s.ok('timemachine.read_at', then)).toMatchObject({ value: { tables: now.costs.tables } })
+  const restored = await s.change('timemachine.restore_node', { pointId, nodeId: costs })
+  const content = (r: Rows) => ({ columns: r.columns, cells: r.rows.map((x) => x.cells), links: r.links.now })
+  expect(content(await s.read(costs))).toEqual(content(was.costs))
+  expect(await s.undo(restored.changeId)).toMatchObject({ ok: true })
+  expect((await s.read(costs)).rows).toEqual([])
+
   await s.ok('timemachine.rewind', { pointId })
   const back = await s.read(costs)
   expect(back.rows).toEqual(was.costs.rows)

@@ -24,6 +24,7 @@ type Table = {
   columns: { name: string }[]
   rows?: { id: string; cells: Record<string, unknown> }[]
 }
+type Tables = { tables: { id: string; name: string }[] }
 const notFound = { ok: false, error: { code: 'not_found', message: '找不到' } } as const
 
 async function setup() {
@@ -177,6 +178,56 @@ describe('each kind goes back as a whole, as one change that can be undone', () 
     const again = await h.table(places)
     expect(again.columns).toEqual(changed.columns)
     expect(again.rows?.map((r) => r.cells)).toEqual(changed.rows?.map((r) => r.cells))
+    h.w.close()
+  })
+
+  test('a database of several tables: one deleted, renamed or added since, and the links between them', async () => {
+    const h = await setup()
+    const nodeId = await h.create('database', '旅行')
+    const change = (...ops: object[]) => h.must<{ changed: string[] }>('database.change_tables', { nodeId, ops })
+    const names = async () =>
+      (await h.w.ok<Tables>(h.ann.session, 'database.table_names', { projectId: h.projectId, nodeId })).tables
+    const fill = async (table: string, cells: object) =>
+      (await h.must<{ rows: { rowId: string }[] }>('database.write_rows', { nodeId, table, rows: [{ cells }] })).rows[0]
+        ?.rowId
+    await change({ op: 'rename', table: '資料表 1', name: '景點' }, { op: 'add', name: '開銷' })
+    const [spots, costs] = (await names()).map((t) => t.id)
+    await h.must('database.change_schema', {
+      nodeId,
+      table: '開銷',
+      ops: [{ op: 'add', name: '地點', type: 'relation', table: '景點' }],
+    })
+    const temple = await fill('景點', { 名稱: '清水寺' })
+    await fill('開銷', { 名稱: '門票', 地點: [temple] })
+    const was = { names: await names(), costs: await h.table(nodeId, { tableId: costs }) }
+    const p = await h.point()
+
+    await change({ op: 'delete', table: '開銷' }, { op: 'rename', table: '景點', name: '地方' })
+    await change({ op: 'add', name: '開銷' }, { op: 'add', name: '行李' })
+    await fill('行李', { 名稱: '雨傘' })
+    const changed = await names()
+
+    const past = await h.readAt(p, 'database.table_names', { nodeId })
+    expect(past).toMatchObject({ ok: true, value: { value: { tables: was.names } } })
+    const then = await h.readAt(p, 'database.rows', { nodeId, tableId: costs })
+    expect(then).toMatchObject({
+      ok: true,
+      value: { value: { tableId: costs, rows: was.costs.rows?.map(({ cells }) => ({ cells })) } },
+    })
+
+    expect(await h.restore(p, nodeId)).toMatchObject({ ok: true })
+    expect(await names()).toEqual(was.names)
+    const back = await h.table(nodeId, { tableId: costs })
+    expect(back.columns).toEqual(was.costs.columns)
+    expect(back.rows?.map((r) => r.cells)).toEqual(was.costs.rows?.map((r) => r.cells))
+    expect((await h.table(nodeId, { tableId: spots })).rows).toMatchObject([{ id: temple }])
+    expect(h.invariant()).toEqual([])
+
+    expect(await h.undo()).toMatchObject({ ok: true })
+    expect(await names()).toEqual(changed)
+    const packing = changed.find((t) => t.name === '行李')?.id
+    const [umbrella] = (await h.table(nodeId, { tableId: packing })).rows ?? []
+    expect(Object.values(umbrella?.cells ?? {})).toEqual(['雨傘'])
     h.w.close()
   })
 })
