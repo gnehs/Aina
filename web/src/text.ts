@@ -797,7 +797,7 @@ export const text = {
       copied: '已複製這一列',
       copyFailed: '沒辦法複製，請改用鍵盤的複製。',
       nothing: '剪貼簿裡沒有可以貼上的文字。',
-      nowhere: '先選一格，再貼上。',
+      nowhere: '要貼上的那一列已經不在這裡了，所以沒有貼上。',
       tooMany: (n: number) => `一次最多貼 ${n.toLocaleString()} 列。更多的話，把檔案拖進來匯入。`,
       tooLong: '內容太多，一次貼不完。把檔案拖進來匯入會比較快。',
       full: (n: number) => `貼上後會超過一個資料庫 ${n.toLocaleString()} 列的上限。`,

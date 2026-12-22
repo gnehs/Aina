@@ -67,8 +67,8 @@ export function usePasting({
   onUndo: (step: Step) => void
 }) {
   const [report, setReport] = useState<Report | null>(null)
-  /** The line a paste asked for from a row's menu begins at. */
-  const [asking, setAsking] = useState<number | null>(null)
+  /** The row a paste asked for from its menu begins at. */
+  const [asking, setAsking] = useState<string | null>(null)
 
   const grabbed = ({ rows, columns }: Pick<Area, 'rows' | 'columns'>): Grabbed => ({
     projectId,
@@ -184,7 +184,7 @@ export function usePasting({
       const done = row !== null && copyCells(grabbed({ rows: [row], columns: shown }))
       notify(done ? t.copied : t.copyFailed, { type: done ? 'success' : 'warning' })
     },
-    askFrom: (line: number) => setAsking(line),
+    askFrom: (rowId: string) => setAsking(rowId),
     dialogs: (
       <>
         <PasteHere
@@ -192,7 +192,10 @@ export function usePasting({
           onClose={() => setAsking(null)}
           onPaste={(clip) => {
             setAsking(null)
-            if (asking !== null) void paste(clip, { line: asking, rows: [], columns: shown.slice(0, 1) })
+            // Where the row is now: others may have added some above it meanwhile.
+            const line = session.snapshot().rows.findIndex((r) => r.id === asking)
+            if (line === -1) notify(t.nowhere, { type: 'warning' })
+            else void paste(clip, { line, rows: [], columns: shown.slice(0, 1) })
           }}
         />
         <Missed report={report} onClose={() => setReport(null)} onAddOptions={addOptions} />
