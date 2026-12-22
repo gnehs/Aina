@@ -14,7 +14,13 @@ const config = configFromEnv()
 const webDist = join(import.meta.dir, '..', '..', 'web', 'dist')
 
 const sso = ssoFromEnv()
-const aina = openAina(config.dataDir, { ...config, sso, browser: process.env, terminal: process.env })
+const aina = openAina(config.dataDir, {
+  ...config,
+  sso,
+  masterKey: process.env,
+  browser: process.env,
+  terminal: process.env,
+})
 // Requests are handled after this module has run, so `app` exists by the first one; it needs the
 // port actually bound (PORT=0 picks one) to know this machine's own addresses.
 const server = Bun.serve({

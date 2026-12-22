@@ -50,6 +50,8 @@ const foldersIn = (dir: string) =>
 const places: Readonly<Record<Exclude<keyof DataPaths, 'root'>, Places>> = {
   /** Its rows: `projectRows`. */
   ainaDb: { by: 'aina', of: () => [] },
+  /** One key for the whole server. What it sealed for a project goes with its rows. */
+  masterKey: { by: 'aina', of: () => [] },
   /** Copies of a project's databases from before an upgrade: `<time>-<project>-data` and `-log`. */
   preMigration: {
     by: 'aina',

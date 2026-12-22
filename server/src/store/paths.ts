@@ -17,6 +17,8 @@ export function dataPaths(root: string) {
   return {
     root,
     ainaDb: join(root, 'aina.db'),
+    /** What other services' keys in aina.db are encrypted with (store/vault.ts). */
+    masterKey: join(root, 'master.key'),
     preMigration: join(root, 'pre-migration'),
     users: join(root, 'users'),
     workspaces: join(root, 'workspaces'),

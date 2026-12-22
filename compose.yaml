@@ -34,6 +34,9 @@ services:
       # Largest single file, and all files of one project together, in MB.
       # AINA_MAX_FILE_MB: "2048"
       # AINA_MAX_PROJECT_FILES_MB: "51200"
+      # The key that encrypts stored secrets. Without this it is /data/master.key, made on the first start.
+      # Set it before that start and keep a copy: without the key, every stored secret has to be entered again.
+      # AINA_MASTER_KEY_FILE: /run/secrets/aina-master-key
       # Where the `browser` service below listens. Without that service, browsers are simply off.
       AINA_BROWSER_SOCKET: /run/aina-browser/b.sock
       # The same for the `terminal` service.
