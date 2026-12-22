@@ -111,34 +111,29 @@ CREATE TABLE _aina_doc_blocks (
 
 ## 資料庫 `database`
 
-列存成受追蹤的資料列，欄位定義也各是一列。建議值存成 JSON，查詢用 `json_extract`，這樣所有列都走同一張靜態的表、同一套 committer。若改成每個資料庫一張實體表（`t_<nodeId>`），要先擴充 `TableResolver` 支援動態的表名，這是對底座的變更，要在 `rationale.md` 記一筆。
+欄位、資料列、檢視各是一張受追蹤的靜態表，所有資料庫共用。值存成列上的 JSON，版本單位是列（決定 03）。實作在 `server/src/kinds/database/`，表的定義見 `migrations/0001_database.sql`，設計的理由在 rationale 第 150–159 條。
 
-```sql
-CREATE TABLE _aina_db_columns (
-  node_id   TEXT NOT NULL, column_id TEXT NOT NULL,
-  name      TEXT NOT NULL,
-  type      TEXT NOT NULL,             -- text | number | date | bool | select | multi | url | file | relation
-  config    TEXT,                      -- JSON
-  pos       TEXT NOT NULL,
-  _rev      INTEGER NOT NULL,
-  PRIMARY KEY (node_id, column_id)
-);
-CREATE TABLE _aina_db_rows (
-  node_id TEXT NOT NULL, row_id TEXT NOT NULL,
-  pos     TEXT NOT NULL,
-  cells   TEXT NOT NULL,               -- JSON：{ column_id: value }
-  _rev    INTEGER NOT NULL,
-  PRIMARY KEY (node_id, row_id)
-);
-```
+| 表 | 主鍵 | 內容 |
+|---|---|---|
+| `_aina_db_columns` | node, column | 名稱、型態、設定（單選和多選的選項）、`pos` |
+| `_aina_db_rows` | node, row | `cells`：`{ column_id: 值 }`，空白的格子不出現；`pos` |
+| `_aina_db_views` | node, view | 名稱、型態（目前只有 `table`）、設定（篩選、排序、欄寬、隱藏的欄位、底部小計）、`pos` |
+
+型態有 `text`、`number`、`date`、`bool`、`select`、`multi`、`url`。每種型態的合法值、讀法、文字、比較方式和可用的篩選條件都在 `model.ts` 的 `typeSpecs`，加型態就是在 `columnTypes` 和 `typeSpecs` 各加一項，漏掉會編譯不過。`file` 等檔案庫，`relation` 等第二輪。`model.ts` 不 import 任何東西，網頁直接用同一份。
+
+表的 `rules`：值符合欄位型態、選項存在、`cells` 沒有不存在的欄位、欄位名稱不重複、改欄位後不留下放不進去的值。撤銷和倒回也要過。
 
 | 動作 | MCP 工具 | 角色 | 說明 |
 |---|---|---|---|
-| `database.query` | `query_table` | view | 依欄位名稱篩選和排序，回傳列、欄位定義和 `basis` |
-| `database.write_rows` | `write_rows` | use | `{ nodeId, rows: [{ rowId?, cells: { 欄位名稱: 值 } }], basis }`。欄位名稱轉成 column_id 時對欄位定義列呼叫 `tx.depend` |
-| `database.change_schema` | `change_schema` | develop | 新增、改名、刪除欄位。刪除欄位前建還原點 |
+| `database.query` | `query_table` | view | 依欄位名稱篩選、排序、分頁（一次最多 500 列），小計算符合條件的全部列。回傳欄位定義、`rowId`、值和 `basis`。`rowIds` 直接讀搜尋找到的列 |
+| `database.write_rows` | `write_rows` | use | `{ rows: [{ rowId?, after?, cells }], deletes, addOptions }`，整批一起成功或退回。用到的欄位都 `tx.depend` |
+| `database.change_schema` | `change_schema` | use | 新增、改名、改型態、加選項、換整份選項、搬動、刪除欄位，可以一次做好幾件。會清掉值的操作沒帶 `discard: true` 就退回並說明影響幾格；帶了就先建還原點。`dry_run` 只回傳影響 |
+| `database.set_view` | 不給 MCP | use | 檢視設定，只送改變的部分；欄寬和小計一欄一欄合併 |
+| `database.rows` | 不給 MCP | view | 網頁讀取：`since` 之後改過的列、欄位、檢視，加上總列數和摘要，用來發現刪除和倒回；沒動時只回 `unchanged` |
 
-必須有的測試：兩人改不同列互不退回；欄位被改名或刪除後，用舊名稱寫入被退回。
+還沒有任何欄位的節點（在這個種類做好之前建立的）讀起來就有預設的欄位和檢視，第一次寫入時才存下來（`load.ts` 的 `ensureInit`）。
+
+測試在 `kinds/database/database.test.ts`，瀏覽器情境是 `web/scripts/verify-database.ts`，一萬列的時間用 `server/src/testing/database-bench.ts` 量。
 
 ## 檔案庫 `files`
 
