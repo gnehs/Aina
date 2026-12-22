@@ -14,7 +14,7 @@ import { AddedNotices } from './share/AddedNotices'
 import { RowMenu } from './sidebar/RowMenu'
 import { Sidebar } from './sidebar/Sidebar'
 
-const TimeMachine = lazy(() => import('./TimeMachine'))
+const HistoryPanel = lazy(() => import('./HistoryPanel'))
 const CommandPalette = lazy(() => import('./CommandPalette'))
 const NewProjectDialog = lazy(() => import('./NewProjectDialog'))
 const SettingsDialog = lazy(() => import('./settings/SettingsDialog'))
@@ -90,7 +90,7 @@ export default function Shell() {
       <RowMenu />
       <AddedNotices />
       <EmojiPicker />
-      <OnDemand open={usePanel('timeMachine')} component={TimeMachine} />
+      <OnDemand open={usePanel('history')} component={HistoryPanel} />
       <OnDemand open={usePanel('palette')} component={CommandPalette} />
       <OnDemand open={usePanel('newProject')} component={NewProjectDialog} />
       <OnDemand open={useSettingsSection() !== null} component={SettingsDialog} />

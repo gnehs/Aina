@@ -465,6 +465,11 @@ try {
 
   await step('修改紀錄寫出是哪個 Agent 改了哪一格，並撤銷它', async () => {
     await ann.page.getByRole('button', { name: '詳細資訊', exact: true }).click()
+    await ann.page
+      .locator('#node-details')
+      .getByRole('button', { name: /的動作$/ })
+      .click()
+    await ann.page.getByRole('menuitem', { name: '修改紀錄' }).click()
     const entry = ann.page.locator('.change').filter({ hasText: 'B2' }).filter({ hasText: AGENT }).first()
     await entry.waitFor({ timeout: 8000 })
     await entry.getByText('機票漲價，改成兩萬').waitFor()

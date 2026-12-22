@@ -1,8 +1,7 @@
 import { MenuTrigger } from '@ui-sdk/react/menu'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
-import { History, Menu as MenuIcon, MoreHorizontal } from 'lucide-react'
+import { Menu as MenuIcon, MoreHorizontal } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import { ancestorsOf, canSeeHistory, isReadOnly, type NodeId, type Project, type TreeNode } from '../../domain'
+import { ancestorsOf, isReadOnly, type NodeId, type Project, type TreeNode } from '../../domain'
 import { navigate, type Route } from '../../state/router'
 import { type TreeState, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
@@ -80,21 +79,6 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
           >
             <MoreHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />
           </MenuTrigger>
-        ) : null}
-        {project && !node && canSeeHistory(project) ? (
-          <Tooltip>
-            <TooltipTrigger
-              className="button ghost titlebar-action"
-              aria-label={text.main.timeMachine}
-              onClick={() => setPanel('timeMachine', true)}
-            >
-              <History size={16} strokeWidth={1.75} aria-hidden="true" />
-              <span className="label-wide">{text.main.timeMachine}</span>
-            </TooltipTrigger>
-            <TooltipContent className="tooltip" side="bottom">
-              {text.main.timeMachineHint}
-            </TooltipContent>
-          </Tooltip>
         ) : null}
         {project && node ? <DetailsButton /> : null}
       </header>

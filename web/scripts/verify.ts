@@ -158,9 +158,19 @@ async function stayedOn(page: Page, heading: string) {
 }
 
 /** From the title bar on a project's page, from the details panel on a node's. */
-async function openTimeMachine(page: Page) {
+async function openHistory(page: Page) {
   if (/\/n\//.test(page.url()) && !(await page.locator('#node-details').isVisible())) await openDetails(page)
-  await page.getByRole('main').or(page.locator('#node-details')).getByRole('button', { name: '時光機' }).first().click()
+  await page
+    .locator('.titlebar')
+    .or(page.locator('#node-details'))
+    .getByRole('button', { name: /的動作$/ })
+    .click()
+  await page.getByRole('menuitem', { name: '修改紀錄' }).click()
+  await page.getByRole('dialog', { name: /修改紀錄/ }).waitFor()
+}
+async function openRestorePoints(page: Page) {
+  await openHistory(page)
+  await page.getByRole('button', { name: '還原點' }).click()
 }
 async function openDetails(page: Page) {
   await page.locator('.titlebar').getByRole('button', { name: '詳細資訊' }).click()
@@ -538,7 +548,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     const sheet = await row(page, n.sheet)
     await sheet.focus()
     await page.keyboard.press('Delete')
-    await page.getByText(`已刪除「${n.sheet}」`).waitFor()
+    await page.getByText(`已刪除「${n.sheet}」`).first().waitFor()
     assert(
       (await page.getByRole('treeitem', { name: n.sheet, exact: true }).count()) === 0,
       'deleted row left the tree',
@@ -584,7 +594,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     assert(
       (await page
         .locator('.titlebar')
-        .getByRole('button', { name: /動作|時光機/ })
+        .getByRole('button', { name: /動作|修改紀錄/ })
         .count()) === 0,
       'a clean title bar',
     )
@@ -630,8 +640,8 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
 
   await step('建立還原點', async () => {
     await closeSidebar(page, run)
-    await openTimeMachine(page)
-    const panel = page.getByRole('dialog', { name: /時光機/ })
+    await openRestorePoints(page)
+    const panel = page.getByRole('dialog', { name: /^還原點/ })
     await panel.waitFor()
     await panel.getByLabel('還原點名稱').fill('改之前')
     await panel.getByRole('button', { name: '建立還原點' }).click()
@@ -650,14 +660,14 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     const sheet = await row(page, n.sheet)
     await sheet.focus()
     await page.keyboard.press('Delete')
-    await page.getByText(`已刪除「${n.sheet}」`).waitFor()
+    await page.getByText(`已刪除「${n.sheet}」`).first().waitFor()
     await settle(page)
   })
 
   await step('看看還原點當時的樹，再倒回整個專案', async () => {
     await closeSidebar(page, run)
-    await openTimeMachine(page)
-    const panel = page.getByRole('dialog', { name: /時光機/ })
+    await openRestorePoints(page)
+    const panel = page.getByRole('dialog', { name: /^還原點/ })
     await panel.waitFor()
     const point = panel.getByRole('listitem').filter({ hasText: '改之前' })
     await point.getByRole('button', { name: /^看看當時/ }).click()
@@ -675,7 +685,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await page.waitForTimeout(250)
     await shot(page, run, '14-rewind-confirm')
     await confirm.getByRole('button', { name: '倒回', exact: true }).click()
-    await page.getByText(/^已倒回/).waitFor()
+    await page.getByText(/^已倒回/).first().waitFor()
     await panel.getByText('倒回前自動建立').first().waitFor()
     await page.keyboard.press('Escape')
     await openSidebar(page, run)
@@ -686,7 +696,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
 
   await step('倒回可以反悔', async () => {
     await page.getByRole('button', { name: '反悔' }).click()
-    await page.getByText('已回到倒回之前').waitFor()
+    await page.getByText('已回到倒回之前').first().waitFor()
     await openSidebar(page, run)
     await row(page, `待辦${tag}`)
     assert(
@@ -701,9 +711,15 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await (await row(page, projectName)).click()
     await closeSidebar(page, run)
     await page.getByRole('heading', { name: projectName, level: 1 }).waitFor()
-    const changes = page
-      .getByRole('region', { name: '最近的修改' })
-      .or(page.locator('section:has(#sec-changes-project)'))
+    assert(
+      (await page
+        .getByRole('main')
+        .getByText(/修改紀錄|還原點/)
+        .count()) === 0,
+      'the project page shows its content, not its history',
+    )
+    await openHistory(page)
+    const changes = page.getByRole('region', { name: '修改紀錄' })
     const group = changes.getByRole('button', { name: /^撤銷這一組/ }).first()
     await group.waitFor()
     await group.click()
@@ -751,6 +767,8 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     assert((await latest.textContent())?.includes(`刪除「${n.sheet}」`), `latest change is the delete`)
     await latest.getByRole('button', { name: /^撤銷：/ }).click()
     await page.getByText('已撤銷', { exact: true }).first().waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('dialog', { name: /修改紀錄/ }).waitFor({ state: 'hidden' })
     await openSidebar(page, run)
     await row(page, n.sheet)
   })

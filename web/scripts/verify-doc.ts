@@ -484,6 +484,11 @@ try {
     const page = ann.page
     assert((await page.locator('.page .change, .page .kind-chip').count()) === 0, 'only the title and the text')
     await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
+    await page
+      .locator('#node-details')
+      .getByRole('button', { name: /的動作$/ })
+      .click()
+    await page.getByRole('menuitem', { name: '修改紀錄' }).click()
     const change = page.locator('li.change').filter({ hasText: '七日券' }).first()
     await change.waitFor({ timeout: 8000 })
     const line = await change.textContent()
@@ -497,6 +502,10 @@ try {
     await page.locator('.doc-editor').getByText('訂 JR Pass（七日券）').waitFor({ state: 'detached', timeout: 8000 })
     const md = (await read()).markdown
     assert(md.includes('* [ ] 訂 JR Pass\n') && !md.includes('七日券'), `undone on the server:\n${md}`)
+    await page
+      .getByRole('dialog', { name: /^修改紀錄/ })
+      .getByRole('button', { name: '關閉' })
+      .click()
     await page.getByRole('button', { name: '關閉詳細資訊' }).click()
     await dismissToasts(page)
   })
@@ -669,7 +678,7 @@ try {
         await other.locator('.doc-editor .bn-editor').waitFor()
         await caretAtEnd(other, '日圓現金')
         await call(ann.page, 'members.remove', { projectId, userId: added.userId })
-        await Promise.all([page.keyboard.type('小明寫的一大段還沒存'), other.keyboard.type('另一個分頁')])
+        await Promise.all([page.keyboard.insertText('小明寫的一大段還沒存'), other.keyboard.insertText('另一個分頁')])
         const card = page.locator('.stranded')
         await card.waitFor({ timeout: 10000 })
         const said = await card.textContent()

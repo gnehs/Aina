@@ -1237,27 +1237,11 @@ textarea {
   margin-top: 36px;
 }
 
-.block-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
 .block-title {
   font-size: 13px;
   font-weight: 600;
   color: var(--ink-muted);
   margin-bottom: 10px;
-}
-
-.block-head .block-title {
-  margin-bottom: 0;
-}
-
-.block-head:has(+ .change-list, + .muted) {
-  min-block-size: 30px;
-  margin-block-end: 4px;
 }
 
 .panel-buttons {
@@ -1504,6 +1488,10 @@ textarea {
   overscroll-behavior: contain;
   padding: 16px 20px;
   padding-bottom: max(24px, env(safe-area-inset-bottom));
+}
+
+.panel-step {
+  margin: -4px 0 12px -8px;
 }
 
 .panel-description {

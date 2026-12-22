@@ -14,19 +14,20 @@ import {
   Archive,
   ArchiveRestore,
   ChevronRight,
+  History,
   Pencil,
   Plus,
   SmilePlus,
   SquareArrowOutUpRight,
   Trash2,
 } from 'lucide-react'
-import { can, isReadOnly, NODE_KINDS, type NodeKind, type Project } from '../../domain'
+import { can, canSeeHistory, isReadOnly, NODE_KINDS, type NodeKind, type Project } from '../../domain'
 import { notify } from '../../state/feedback'
 import { navigate } from '../../state/router'
 import { nodeById, projectById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { iconOfKind } from '../icons'
-import { emojiPicker, leaveDetails, type RowMenuPayload, rowMenu, setPanel } from '../overlays'
+import { emojiPicker, leaveDetails, openHistory, type RowMenuPayload, rowMenu, setPanel } from '../overlays'
 import { parseKey } from './rows'
 
 function KindItems() {
@@ -94,6 +95,8 @@ export function RowMenu() {
     } else if (value === 'icon' && node) {
       const row = document.querySelector<HTMLElement>(`[data-row-key="n:${CSS.escape(node.id)}"]`)
       void emojiPicker.open({ payload: { id: node.id }, anchor: row ?? undefined })
+    } else if (value === 'history') {
+      openHistory({ projectId: project.id, nodeId: node ? node.id : null })
     } else if (value === 'delete' && node) {
       void workspace.remove(node.id)
     } else if (value === 'retire') {
@@ -168,6 +171,14 @@ export function RowMenu() {
                     <KindItems />
                   </MenuSubContent>
                 </MenuSub>
+              ) : null}
+              {canSeeHistory(target.project) ? (
+                <MenuItem value="history" className="menu-item">
+                  <MenuItemIcon className="menu-icon">
+                    <History size={16} strokeWidth={1.75} />
+                  </MenuItemIcon>
+                  {text.history.title}
+                </MenuItem>
               ) : null}
               {!target.node && (canRetire(target.project) || canActivate(target.project)) ? (
                 <>

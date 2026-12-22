@@ -1,7 +1,7 @@
 import { createMenuController } from '@ui-sdk/react/menu'
 import { createPopoverController } from '@ui-sdk/react/popover'
 import { useSyncExternalStore } from 'react'
-import type { NodeId } from '../domain'
+import type { NodeId, ProjectId } from '../domain'
 
 /** `page` is the menu of the node on screen: it leaves out what the page already offers, and names in place. */
 export type RowMenuPayload = { key: string; mode: 'all' | 'add' | 'page' }
@@ -13,14 +13,14 @@ export const emojiPicker = createPopoverController<{ id: NodeId }>()
 type Panels = {
   palette: boolean
   newProject: boolean
-  timeMachine: boolean
+  history: boolean
   drawer: boolean
   details: boolean
 }
 let panels: Panels = {
   palette: false,
   newProject: false,
-  timeMachine: false,
+  history: false,
   drawer: false,
   details: false,
 }
@@ -30,6 +30,15 @@ export function setPanel(name: keyof Panels, open: boolean) {
   if (panels[name] === open) return
   panels = { ...panels, [name]: open }
   for (const l of listeners) l()
+}
+
+/** Whose history the panel shows: one node's, or the whole project's. Kept while the panel slides away. */
+export type HistoryTarget = { readonly projectId: ProjectId; readonly nodeId: NodeId | null }
+let historyTarget: HistoryTarget | null = null
+
+export function openHistory(target: HistoryTarget) {
+  historyTarget = target
+  setPanel('history', true)
 }
 
 let afterDetails: (() => void) | null = null
@@ -50,15 +59,13 @@ export function detailsLeft() {
   next?.()
 }
 
-export function usePanel(name: keyof Panels): boolean {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l)
-      return () => listeners.delete(l)
-    },
-    () => panels[name],
-  )
+const subscribe = (l: () => void) => {
+  listeners.add(l)
+  return () => listeners.delete(l)
 }
+
+export const usePanel = (name: keyof Panels): boolean => useSyncExternalStore(subscribe, () => panels[name])
+export const useHistoryTarget = (): HistoryTarget | null => useSyncExternalStore(subscribe, () => historyTarget)
 
 const PINNED_KEY = 'aina-details'
 
@@ -82,12 +89,4 @@ export function setPinned(open: boolean) {
   for (const l of listeners) l()
 }
 
-export function usePinned(): boolean {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l)
-      return () => listeners.delete(l)
-    },
-    () => pinned,
-  )
-}
+export const usePinned = (): boolean => useSyncExternalStore(subscribe, () => pinned)

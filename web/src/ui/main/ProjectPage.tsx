@@ -1,48 +1,24 @@
-import { History, Plus } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { api } from '../../api/client'
+import { Plus } from 'lucide-react'
 import {
   can,
-  canSeeHistory,
   childrenOf,
   isNodeKind,
   isReadOnly,
   NODE_KINDS,
   type NodeKind,
   type Project,
-  type RestorePoint,
   type TreeNode,
 } from '../../domain'
-import { actorName } from '../../state/feedback'
 import { navigate } from '../../state/router'
-import { useWorkspace, workspace } from '../../state/workspace'
+import { workspace } from '../../state/workspace'
 import { text } from '../../text'
-import { absoluteTime, pointTitle, relativeTime } from '../format'
 import { iconOfKind, NodeIcon, ProjectIcon } from '../icons'
-import { setPanel } from '../overlays'
 import { DraftOrigin, ShareButton } from '../share/ShareButton'
 import { changeLifecycle } from '../sidebar/RowMenu'
-import { RecentChanges } from './RecentChanges'
 
 export function ProjectPage({ project, nodes }: { project: Project; nodes: readonly TreeNode[] }) {
-  const revision = useWorkspace((s) => s.revision)
-  const [points, setPoints] = useState<RestorePoint[] | null>(null)
   const top = childrenOf(nodes, null)
   const readOnly = isReadOnly(project)
-  const history = canSeeHistory(project)
-
-  useEffect(() => {
-    if (!history) return
-    let live = true
-    void revision
-    api.call('timemachine.list_restore_points', { projectId: project.id }).then(
-      (r) => live && setPoints(r.points),
-      () => live && setPoints([]),
-    )
-    return () => {
-      live = false
-    }
-  }, [project.id, revision, history])
 
   const status =
     project.lifecycle === 'draft'
@@ -151,44 +127,6 @@ export function ProjectPage({ project, nodes }: { project: Project; nodes: reado
           </fieldset>
         ) : null}
       </section>
-
-      {history ? <RecentChanges project={project} /> : null}
-
-      {history ? (
-        <section className="block" aria-labelledby="sec-points">
-          <div className="block-head">
-            <h2 id="sec-points" className="block-title">
-              {text.timeMachine.list}
-            </h2>
-            <button type="button" className="button ghost small" onClick={() => setPanel('timeMachine', true)}>
-              <History size={14} strokeWidth={1.75} aria-hidden="true" />
-              {text.main.timeMachine}
-            </button>
-          </div>
-          {points === null ? (
-            <p className="muted">{text.timeMachine.loading}</p>
-          ) : points.length === 0 ? (
-            <p className="muted">{text.timeMachine.empty}</p>
-          ) : (
-            <ul className="point-list compact">
-              {points.slice(0, 3).map((p) => (
-                <li key={p.id} className="point">
-                  <span className="point-badge" data-trigger={p.kind}>
-                    {p.kind === 'manual' ? text.timeMachine.manual : text.timeMachine.auto}
-                  </span>
-                  <span className="point-text">
-                    <span className="point-title">{pointTitle(p)}</span>
-                    <span className="point-meta">
-                      {actorName(p.by)} · <time dateTime={p.at}>{relativeTime(p.at)}</time>
-                      <span className="muted"> （{absoluteTime(p.at)}）</span>
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      ) : null}
     </article>
   )
 }

@@ -1,0 +1,68 @@
+import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle } from '@ui-sdk/react/drawer'
+import { ArrowLeft, History, X } from 'lucide-react'
+import { useState } from 'react'
+import { canSeeHistory, type Project } from '../domain'
+import { useWorkspace } from '../state/workspace'
+import { text } from '../text'
+import { useIsWide } from './hooks'
+import { RecentChanges } from './main/RecentChanges'
+import { type HistoryTarget, setPanel, useHistoryTarget, usePanel } from './overlays'
+import { TimeMachine } from './TimeMachine'
+
+/**
+ * What changed in a node or a project, and one step further in, the project's restore points. Neither is
+ * needed day to day, so the only way here is the ⋯ menu.
+ */
+export default function HistoryPanel() {
+  const target = useHistoryTarget()
+  const project = useWorkspace((s) => s.projects.find((p) => p.id === target?.projectId))
+  return target && project && canSeeHistory(project) ? (
+    <Panel key={`${target.projectId} ${target.nodeId}`} target={target} project={project} />
+  ) : null
+}
+
+function Panel({ target: { nodeId }, project }: { target: HistoryTarget; project: Project }) {
+  const open = usePanel('history')
+  const side = useIsWide() ? 'right' : 'bottom'
+  const [points, setPoints] = useState(false)
+  const node = useWorkspace((s) => {
+    const tree = s.trees[project.id]
+    return tree?.status === 'ready' ? tree.nodes.find((n) => n.id === nodeId) : undefined
+  })
+  return (
+    <Drawer
+      open={open}
+      onOpenChange={(o) => setPanel('history', o)}
+      onOpenChangeComplete={(o) => !o && setPoints(false)}
+      side={side}
+    >
+      <DrawerBackdrop className="drawer-backdrop" />
+      <DrawerContent className="panel time-machine" data-side={side}>
+        <div className="panel-head">
+          <DrawerTitle className="panel-title">
+            {points ? text.timeMachine.title : text.history.title}
+            <span className="panel-subtitle">{points ? project.name : (node?.title ?? project.name)}</span>
+          </DrawerTitle>
+          <DrawerClose className="icon-button" aria-label={text.history.close}>
+            <X size={18} strokeWidth={1.75} aria-hidden="true" />
+          </DrawerClose>
+        </div>
+        <div className="panel-body">
+          <button type="button" className="button ghost small panel-step" onClick={() => setPoints(!points)}>
+            {points ? (
+              <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
+            ) : (
+              <History size={14} strokeWidth={1.75} aria-hidden="true" />
+            )}
+            {points ? text.history.back : text.history.toPoints}
+          </button>
+          {points ? (
+            <TimeMachine project={project} />
+          ) : (
+            <RecentChanges project={project} nodeId={nodeId ?? undefined} />
+          )}
+        </div>
+      </DrawerContent>
+    </Drawer>
+  )
+}
