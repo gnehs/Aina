@@ -568,13 +568,13 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     const sheet = await row(page, n.sheet)
     await sheet.focus()
     await page.keyboard.press('Delete')
-    await page.getByText(`已刪除「${n.sheet}」`).first().waitFor()
+    await page.locator('.toast').getByText(`已刪除「${n.sheet}」`).first().waitFor()
     assert(
       (await page.getByRole('treeitem', { name: n.sheet, exact: true }).count()) === 0,
       'deleted row left the tree',
     )
     await page.getByRole('button', { name: '復原', exact: true }).last().click()
-    await page.getByText(`已復原「${n.sheet}」`).waitFor()
+    await page.locator('.toast').getByText(`已復原「${n.sheet}」`).first().waitFor()
     await row(page, n.sheet)
     await shot(page, run, '11-restored')
   })
@@ -591,7 +591,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
       const r = await row(page, name)
       await r.focus()
       await page.keyboard.press('Delete')
-      await page.getByText(`已刪除「${name}」`).waitFor()
+      await page.locator('.toast').getByText(`已刪除「${name}」`).first().waitFor()
       await closeSidebar(page, run)
     }
     await openNode(n.database)
@@ -649,7 +649,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await nameIt(`附件${tag}`)
     assert(page.url() !== home, 'the new child is on screen')
     await choose('刪除')
-    await page.getByText(`已刪除「附件${tag}」`).first().waitFor()
+    await page.locator('.toast').getByText(`已刪除「附件${tag}」`).first().waitFor()
     await stayedOn(page, n.doc)
     if (!(await page.locator('#node-details').isVisible())) await openDetails(page)
     await shot(page, run, '12-details')
@@ -680,7 +680,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     const sheet = await row(page, n.sheet)
     await sheet.focus()
     await page.keyboard.press('Delete')
-    await page.getByText(`已刪除「${n.sheet}」`).first().waitFor()
+    await page.locator('.toast').getByText(`已刪除「${n.sheet}」`).first().waitFor()
     await settle(page)
   })
 
