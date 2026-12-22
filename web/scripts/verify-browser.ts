@@ -1037,7 +1037,7 @@ try {
     await bar.getByText('這是你自己的分頁').waitFor()
   })
 
-  await step(page, 'Agent 測自己寫的網頁：從主控台找到錯在哪一行，修好再試；畫面寫明是誰的身分', async () => {
+  await step(page, 'Agent 測自己寫的 APP：從主控台找到錯在哪一行，修好再試；畫面寫明是誰的身分', async () => {
     await call(page, 'agents.set_grant', { agentId, projectId, role: 'develop' })
     type App = { repo: string; folder: string }
     type Made = { id: string }
@@ -1106,7 +1106,7 @@ try {
     await page.getByRole('button', { name: new RegExp(`燈具預算.*${AGENT}`) }).click()
     await page.getByRole('img', { name: '瀏覽器畫面：燈具預算' }).waitFor()
     await bar
-      .getByText(`測試「燈具預算」第 ${mended.version} 版（還沒上線，只能讀取）。網頁把 ${AGENT} 當成登入的人。`)
+      .getByText(`測試 APP「燈具預算」第 ${mended.version} 版（還沒上線，只能讀取）。APP 把 ${AGENT} 當成登入的人。`)
       .waitFor()
     await page.waitForTimeout(600)
     await shot(page, 'own-page')
@@ -1129,7 +1129,7 @@ try {
     await page.getByRole('button', { name: new RegExp(`燈具預算.*${AGENT}`) }).click()
 
     await bar.getByRole('button', { name: `接手 ${AGENT} 的分頁` }).click()
-    await bar.getByText(`網頁把你當成 ${AGENT}，不是你自己。`).waitFor()
+    await bar.getByText(`APP 把你當成 ${AGENT}，不是你自己。`).waitFor()
     await page.waitForTimeout(600)
     await shot(page, 'own-page-taken')
     const wide = page.viewportSize()
