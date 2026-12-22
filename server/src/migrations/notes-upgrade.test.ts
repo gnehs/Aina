@@ -52,12 +52,12 @@ const contents = (db: Db) =>
 const indexesOf = (db: Db) =>
   db.all("SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name")
 
-/** An aina.db as it was with a notes area for every account (through 0012), and a row in everything that points at one. */
+/** An aina.db as it was with a notes area for every account (through 0013), and a row in everything that points at one. */
 function beforeNotesWent(path: string): Db {
   const db = openDb(path)
   migrate(
     db,
-    loadMigrations(srcRoot, 'aina').filter((m) => m.version <= 12),
+    loadMigrations(srcRoot, 'aina').filter((m) => m.version <= 13),
     () => 'unused',
   )
   const insert = (table: string, ...rows: Record<string, string | number | null>[]) => {
