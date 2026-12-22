@@ -322,6 +322,69 @@ describe('versions are per block (decision 03)', () => {
 })
 
 describe('people save blocks', () => {
+  test('any mix of new, moved, changed and deleted blocks ends in the order and content sent', async () => {
+    const { w, ann, read, put, ids } = await setup('')
+    let seed = 7
+    const random = (n: number) => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff
+      return (seed >> 8) % n
+    }
+    const model: { id: string; words: string }[] = []
+    let made = 0
+    for (let round = 0; round < 60; round++) {
+      const deletes = model.filter(() => random(8) === 0).map((b) => b.id)
+      for (const id of deletes)
+        model.splice(
+          model.findIndex((b) => b.id === id),
+          1,
+        )
+      const puts: { blockId: string; content?: string; after?: string | null }[] = []
+      for (let i = random(12); i >= 0; i--) {
+        const kind = random(3)
+        const at = random(model.length)
+        const was = kind === 0 ? undefined : model[at]
+        const block = was ?? { id: `b${made++}`, words: '' }
+        if (kind < 2 || !was) block.words = `${round}-${i}`
+        if (was && kind === 2) model.splice(at, 1)
+        const to = was && kind === 1 ? null : random(model.length + 1)
+        if (to !== null) model.splice(to, 0, block)
+        puts.push({
+          blockId: block.id,
+          ...(kind < 2 || !was ? { content: paragraph(block.id, block.words) } : {}),
+          ...(to === null ? {} : { after: model[to - 1]?.id ?? null }),
+        })
+      }
+      value(await put(ann.session, (await read()).basis, puts, deletes))
+      expect(await ids()).toEqual(model.map((b) => b.id))
+      expect((await read()).markdown).toBe(model.length ? `${model.map((b) => b.words).join('\n\n')}\n` : '')
+    }
+    w.close()
+  })
+
+  test('changing every paragraph of a long doc in one save costs its rows, not their square', async () => {
+    const { w, ann, read, put } = await setup('')
+    const all = Array.from({ length: 2000 }, (_, i) => `p${i}`)
+    value(
+      await put(
+        ann.session,
+        (await read()).basis,
+        all.map((id, i) => ({ blockId: id, after: all[i - 1] ?? null, content: paragraph(id, `第 ${i} 段`) })),
+      ),
+    )
+    const { basis } = await read()
+    const t = performance.now()
+    value(
+      await put(
+        ann.session,
+        basis,
+        all.map((id, i) => ({ blockId: id, content: paragraph(id, `改 ${i}`) })),
+      ),
+    )
+    // About 0.2 s on a laptop; reading the doc once per paragraph took 16 s.
+    expect(performance.now() - t).toBeLessThan(3000)
+    w.close()
+  })
+
   test('new, moved, changed and deleted blocks in one save; only the sent rows change', async () => {
     const { w, ann, read, put, ids } = await setup()
     const [h = '', a = '', b = '', c = '', d = ''] = await ids()
