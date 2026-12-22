@@ -444,7 +444,7 @@ try {
       .waitFor()
     await section.getByLabel('token 名稱（選填）').fill('筆電上的 Claude')
     await section.getByRole('radio', { name: '只限下面勾選的專案' }).check()
-    await section.getByRole('checkbox', { name: PROJECT }).check()
+    await section.locator('.token-projects').getByRole('checkbox', { name: PROJECT }).check()
     await section.getByLabel('到期').selectOption('30')
     await section.getByRole('button', { name: '發 token' }).click()
     const issued = section.getByRole('region', { name: `新的 token：${AGENT}` })
