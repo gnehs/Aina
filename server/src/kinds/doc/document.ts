@@ -10,7 +10,6 @@ import type { NodeRow } from '../../core/nodes'
 import type { Stamped } from '../../core/table'
 import { text } from '../../core/text'
 import { type DocBlock, parseBlock } from './blocks'
-import { blockMarkdown } from './markdown'
 import { keysBetween } from './positions'
 import { type BlockRow, docBlocksTable } from './tables'
 
@@ -40,7 +39,6 @@ export function loadDoc(view: ReadView, nodeId: NodeId): Stored<Stamped<BlockRow
     .sort(byPosition)
 }
 
-export const rendered = (block: DocBlock): Rendered => ({ block, md: blockMarkdown(block) })
 export const renderedOf = (s: Stored): Rendered => ({ block: s.block, md: s.row.md })
 
 export function putBlock(tx: WriteTx, nodeId: NodeId, { block, md }: Rendered, pos: string): Stored {

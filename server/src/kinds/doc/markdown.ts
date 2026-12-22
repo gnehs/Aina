@@ -3,9 +3,10 @@
  * through BlockNote; list nesting, numbering and the embed line are ours, because BlockNote's own
  * exporter pulls a list item's paragraphs and code out of the list and renumbers what follows.
  *
- * Everything here is synchronous: a write action runs inside one synchronous transaction, and the
- * agent's edits are parsed and placed inside it. BlockNote's core functions are synchronous; only
- * `@blocknote/server-util` wraps them in promises (and loads React to do it), so it is not used.
+ * `parseMarkdown` runs only in the child process (markdown-worker.ts): there is text it needs minutes
+ * for. Rendering grows with the size of the block and nothing else, and reading a doc does not render at
+ * all. BlockNote's core functions are synchronous; only `@blocknote/server-util` wraps them in promises
+ * (and loads React to do it), so it is not used.
  */
 import { BlockNoteEditor } from '@blocknote/core'
 import {
