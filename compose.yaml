@@ -84,6 +84,8 @@ services:
       AINA_BROWSER_USERS: /profiles
       # The browser must never open Aina itself, so it has to know Aina's addresses.
       AINA_ORIGIN: "${AINA_ORIGIN:-http://localhost:${AINA_PORT:-3000}}"
+      # The same as above when agent-made pages have addresses of their own.
+      # AINA_APP_ORIGIN: "https://{app}.apps.example.com"
       TZ: "${TZ:-Asia/Taipei}"
       # Browsers at once, for everyone and for one person; memory of one browser in MB; idle minutes.
       # AINA_BROWSER_MAX: "4"

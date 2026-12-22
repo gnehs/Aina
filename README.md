@@ -316,6 +316,7 @@ COMPOSE_PROFILES=browser AINA_ORIGIN=http://192.168.1.10:3000 docker compose up 
 
 - `/data` 掛的是主機路徑（例如 Unraid）時，把 `browser` 服務的第一個 volume 改成 `- /mnt/cache/appdata/aina/users:/profiles`，舊版 Docker 也適用。
 - `deploy/browser-seccomp.json` 是 Docker 預設的清單，加上 Chromium 自己的沙箱要用的四個系統呼叫（`clone`、`unshare`、`setns`、`chroot`）。少了它 Chromium 不會啟動，畫面會說是沙箱的問題。不要改用 `seccomp=unconfined`、`privileged` 或 `--no-sandbox`，網頁裡的惡意程式就靠沙箱擋。
+- 有設 `AINA_APP_ORIGIN` 的話，`browser` 服務也要設同一個值，瀏覽器才知道那些網址是 Aina 的，不去打開。
 - 主機關掉了 user namespace 也會有同樣的訊息。Debian 系看 `sysctl kernel.unprivileged_userns_clone`，Ubuntu 看 `sysctl kernel.apparmor_restrict_unprivileged_userns`。
 - Chromium 的安全更新要重新建置才會拿到：`docker compose build --pull --no-cache browser`，建議每個月做一次。
 

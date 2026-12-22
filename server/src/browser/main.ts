@@ -12,7 +12,7 @@ if (!socket) throw new Error('AINA_BROWSER_SOCKET is required')
 const config = hostConfig(process.env, {
   users: process.env.AINA_BROWSER_USERS ?? join(process.env.AINA_DATA ?? 'data', 'users'),
   socket,
-  denyHosts: hostsOf(process.env.AINA_ORIGIN ?? ''),
+  denyHosts: hostsOf(process.env.AINA_ORIGIN, process.env.AINA_APP_ORIGIN),
 })
 const host = await startHost(config)
 console.error(config.chromium ? `browser program ready: ${config.chromium}` : 'browser program: no Chromium found')

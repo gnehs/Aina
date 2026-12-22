@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { connect } from 'node:net'
 import { isPublicAddress, range } from './address'
+import { hostsOf } from './config'
 import { type ProxyRules, startProxy } from './proxy'
 
 describe('isPublicAddress', () => {
@@ -87,6 +88,24 @@ describe('proxy', () => {
     for (const host of ['aina.test:443', 'AINA.test:443', 'aina.test.:443']) {
       expect(await raw(port, tunnel(host))).toStartWith('HTTP/1.1 403')
     }
+  })
+
+  test('refuses the addresses of agent-made pages, and only those', async () => {
+    const denyHosts = hostsOf('https://aina.test, https://second.test', 'https://{app}-app.home.test')
+    expect(denyHosts).toEqual(['aina.test', 'second.test', '*-app.home.test'])
+    const asked: string[] = []
+    const port = await proxy({
+      denyHosts,
+      resolve: async (host) => {
+        asked.push(host)
+        return ['127.0.0.1']
+      },
+    })
+    for (const host of ['trip-app.home.test', 'trip-preview-app.home.test', 'second.test', 'home.test']) {
+      expect(await raw(port, tunnel(`${host}:443`))).toStartWith('HTTP/1.1 403')
+    }
+    // Refused by name before anything was looked up; the last one only for where it leads.
+    expect(asked).toEqual(['home.test'])
   })
 
   test('an exception opens one host and port and nothing beside it', async () => {
