@@ -84,6 +84,15 @@ for i, name in enumerate(names, 1):
 print("共 5 區，\\033[33m2 區缺照片\\033[0m")
 `
 
+const DAEMON = `import os, time
+if os.fork() == 0:
+    os.setsid()
+    if os.fork() == 0:
+        os.execvp("sleep", ["sleep", "4321"])
+    time.sleep(2)
+time.sleep(2.5)
+`
+
 type Ran = { id: string; output: string; exitCode?: number | null; running?: boolean }
 
 /** What the screen shows. xterm.js draws each cell's text into its row. */
@@ -334,6 +343,19 @@ try {
     await page.emulateMedia({ colorScheme: 'light' })
     const icons = await checkIconsOpaque(page)
     assert(icons.length === 0, icons.join('; '))
+  })
+
+  await step(page, '留在背景的程式可以從詳細資訊全部停止', async () => {
+    const before = sleepers()
+    // Leaves its session and its parent, the way a daemon does.
+    await use('write_file', { path: 'daemon.py', content: DAEMON, reason: '測試' })
+    await run('python3 daemon.py')
+    assert(sleepers() === before + 1, `${sleepers()} left behind, expected ${before + 1}`)
+    await details.getByRole('button', { name: '停止全部程式' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '停止全部程式' }).click()
+    const until = Date.now() + 5000
+    while (sleepers() > 0 && Date.now() < until) await page.waitForTimeout(100)
+    assert(sleepers() === 0, `${sleepers()} still running`)
   })
 
   await step(page, '紀錄裡有跑過的指令和允許的網站', async () => {
