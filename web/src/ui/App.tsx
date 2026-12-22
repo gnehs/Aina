@@ -1,12 +1,13 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { useEffect } from 'react'
 import { announceSsoFailure } from '../state/sso'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
+import { chunk, OnDemand } from './OnDemand'
 import { Toasts } from './Toasts'
 
 /** Each screen is its own chunk: someone signed out never downloads the workspace, and the reverse. */
-const Shell = lazy(() => import('./Shell'))
-const LoginPage = lazy(() => import('./LoginPage'))
+const shell = chunk(() => import('./Shell'))
+const loginPage = chunk(() => import('./LoginPage'))
 
 export function App() {
   const status = useWorkspace((s) => s.status)
@@ -20,17 +21,15 @@ export function App() {
 
   return (
     <>
-      <Suspense fallback={<Boot />}>
-        {status === 'ready' ? (
-          <Shell />
-        ) : status === 'signed-out' ? (
-          <LoginPage />
-        ) : status === 'offline' ? (
-          <Offline />
-        ) : (
-          <Boot />
-        )}
-      </Suspense>
+      {status === 'ready' ? (
+        <OnDemand key="shell" of={shell} fallback={<Boot />} />
+      ) : status === 'signed-out' ? (
+        <OnDemand key="login" of={loginPage} fallback={<Boot />} />
+      ) : status === 'offline' ? (
+        <Offline />
+      ) : (
+        <Boot />
+      )}
       <Toasts />
     </>
   )

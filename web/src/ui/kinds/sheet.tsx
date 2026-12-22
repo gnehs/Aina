@@ -51,7 +51,11 @@ function SheetPane({ projectId, nodeId, readOnly }: { projectId: ProjectId; node
   return (
     <section className="sheet-pane" aria-label={text.sheet.label} aria-busy={status === 'loading'}>
       <div ref={host} className="sheet-host" data-status={status} />
-      {status === 'loading' ? <p className="sheet-overlay muted">{text.sheet.loading}</p> : null}
+      {status === 'loading' ? (
+        <p className="sheet-overlay muted">
+          <span className="late">{text.sheet.loading}</span>
+        </p>
+      ) : null}
       {status === 'failed' ? (
         <div className="sheet-overlay" role="alert">
           <p>{text.sheet.loadFailed}</p>

@@ -50,6 +50,9 @@ const ANSWER_MS = 30_000
 /** Edits on their way for longer than this are worth telling the person about. */
 const SLOW_MS = 3000
 
+/** The hidden element Univer takes typing from. */
+const editorInput = () => document.getElementById(`__editor_${DOCS_NORMAL_EDITOR_UNIT_ID_KEY}`)
+
 export type EditorStatus = 'loading' | 'ready' | 'failed'
 /** `waiting`: edits have not reached the server and it is taking long, or nobody answers. */
 export type Saving = 'fine' | 'waiting'
@@ -297,7 +300,7 @@ export class SheetEditor {
    */
   private refocus() {
     if (this.disposed) return
-    const input = document.getElementById(`__editor_${DOCS_NORMAL_EDITOR_UNIT_ID_KEY}`)
+    const input = editorInput()
     if (input && document.activeElement !== input && this.opts.container.contains(input))
       input.focus({ preventScroll: true })
   }
@@ -307,19 +310,24 @@ export class SheetEditor {
     if (e.target instanceof HTMLCanvasElement) setTimeout(() => this.refocus(), 0)
   }
 
-  /** After a load, once the grid is drawn, unless something else on the page has focus. */
+  /**
+   * After a load, as soon as the grid is drawn: typing goes nowhere until then. Univer settles its own
+   * idea of focus a moment later, hence the second time. Never takes focus from the rest of the page.
+   */
   private warmFocus() {
+    const focus = () => {
+      const el = document.activeElement
+      if (!el || el === document.body || this.opts.container.contains(el)) this.refocus()
+    }
     let tries = 0
     const wait = () => {
       if (this.disposed || tries++ > 300) return
       const drawn = [...this.opts.container.querySelectorAll('canvas')].some(
         (c) => c.clientWidth > 200 && c.clientHeight > 200,
       )
-      if (!drawn) return void requestAnimationFrame(wait)
-      setTimeout(() => {
-        const el = document.activeElement
-        if (!el || el === document.body || this.opts.container.contains(el)) this.refocus()
-      }, 100)
+      if (!drawn || !editorInput()) return void requestAnimationFrame(wait)
+      focus()
+      setTimeout(focus, 100)
     }
     wait()
   }

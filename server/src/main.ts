@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { serveStatic } from '@hono/bun'
+import { webApp } from './adapters/static'
 import { configFromEnv, openAina, publicUrl, ssoFromEnv } from './app'
 import { loginPolicy } from './auth/logins'
 import { text } from './core/text'
@@ -23,7 +24,7 @@ const server = Bun.serve({
 })
 const port = server.port ?? config.port
 const app = aina.http({
-  staticFiles: [serveStatic({ root: webDist }), serveStatic({ root: webDist, path: 'index.html' })],
+  staticFiles: webApp(serveStatic, webDist),
   port,
 })
 console.log(`aina listening on http://localhost:${port} (data: ${config.dataDir})`)

@@ -1022,6 +1022,18 @@ textarea {
   block-size: 100%;
 }
 
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}
+
+/* Loading text: only shown once loading takes long enough to be noticed. */
+.late,
+.page-fill-loading {
+  animation: appear 1ms 400ms backwards;
+}
+
 .page-fill-loading {
   place-self: center;
 }
