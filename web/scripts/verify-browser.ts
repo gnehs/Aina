@@ -673,6 +673,8 @@ try {
   await step(page, '接手後用滑鼠、鍵盤、中文輸入和貼上登入，AI 夥伴看不到', async () => {
     await page.locator('.browser-card').getByRole('button', { name: '接手' }).click()
     await bar.getByText(`你正在操作 ${AGENT} 的分頁`).waitFor()
+    // Taken over, the website is laid out again to fill the room: a place measured before that is another place after.
+    await checkFills(page)
     await pressAt(page, 200, 220)
     await page.keyboard.type('ann2')
     await page.keyboard.press('Backspace')
@@ -737,7 +739,7 @@ try {
     await bar.getByRole('button', { name: `接手 ${AGENT} 的分頁` }).click()
     await bar.getByText(`你正在操作 ${AGENT} 的分頁`).waitFor()
     await page.getByRole('img', { name: '瀏覽器畫面：客服' }).waitFor()
-    await page.waitForTimeout(300)
+    await checkFills(page)
     await pressAt(page, 90, 188)
     const card = page.locator('.browser-card')
     await card.getByRole('heading', { name: '網頁要你選檔案' }).waitFor()
