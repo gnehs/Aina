@@ -150,7 +150,7 @@ test('只授權 A 的 token 讀 B 的節點，回應和專案不存在逐位元�
 
 | 端點 | 做什麼 |
 |---|---|
-| `GET /auth/methods` | `{ password, passkey }`：全站有沒有開密碼登入、這個網址能不能用 passkey |
+| `GET /auth/methods` | `{ password, passkey, sso, ssoOnly }`：全站有沒有開密碼登入、這個網址能不能用 passkey、SSO 的名稱（`{ name }`，沒設定時 null）、是不是只允許 SSO。只允許 SSO 時前兩個是 false |
 | `POST /auth/password` | `{ username, password }`。成功 200 並設定 cookie；帳號不存在、密碼錯、帳號停用都回同一個 401 `invalid_credentials`；次數用完或驗證排隊已滿回 429 `throttled` 加 `Retry-After`，這時密碼沒有被驗證；全站關掉密碼登入回 403 `password_login_disabled`。密碼在比對前轉成 NFKC |
 | `POST /auth/passkey/options` | passkey 登入的挑戰（`PublicKeyCredentialRequestOptionsJSON`），5 分鐘內有效。挑戰是伺服器簽過的，不存在資料庫，所以不限次數。不能用 passkey 時 404 |
 | `POST /auth/passkey` | 瀏覽器的 `credential.toJSON()`。成功 200 並設定 cookie；不認得的 passkey 404 `unknown_credential`；驗證失敗 401 `passkey_failed`，同一位址失敗太多次回 429。每個挑戰只能用一次 |
@@ -162,6 +162,9 @@ test('只授權 A 的 token 讀 B 的節點，回應和專案不存在逐位元�
 | `POST /auth/invite/<代碼>` | 用密碼接受：`username`（邀請沒指定時）、`displayName`、`password`、`timezone`。成功 303 導回 `/`，新帳號自動有筆記專案。名稱已有人用時回 422，每張邀請最多回答 5 次，之後作廢；關掉密碼登入時回 403 |
 | `POST /auth/invite/<代碼>/passkey/options`、`…/passkey` | 用 passkey 接受：先拿建立 passkey 的挑戰（帶帳號欄位，這一步不查名稱），再送 `credential.toJSON()`；名稱已有人用時這一步回 409，同樣計入 5 次 |
 | `GET /auth/reset/<代碼>`、`POST /auth/reset/<代碼>` | 重設連結：設新密碼（`password`），或走 `…/passkey/options` 和 `…/passkey` 新增一把 passkey。完成後原本的密碼、所有 passkey、所有登入和認得的瀏覽器都清掉，只留新設的那一種，並寫進帳號安全紀錄。產生連結的管理員已不是啟用中的管理員時連結失效。關掉密碼登入時只能用 passkey |
+| `POST /auth/sso/start` | `{ purpose: 'login', returnTo?, timezone }`，或 `{ purpose: 'link' }`（要已經登入）。回 `{ ok, url }`，由頁面自己前往 `url`；同時設 10 分鐘的 `aina_sso` cookie（只送到 callback、`SameSite=Lax`）。身分服務連不上回 503 `sso_unavailable`，沒有設定 SSO 回 404 |
+| `POST /auth/invite/<代碼>/sso`、`POST /auth/reset/<代碼>/sso` | 用 SSO 接受邀請（帶帳號欄位）或完成重設，回應同上 |
+| `GET /auth/sso/callback` | 身分服務導回來的網址。成功 303 到 `returnTo`、`/settings`（連結）或 `/`（邀請和重設）。失敗 303 回出發的頁面，帶 `?sso=<原因>`，原因是 `auth/sso.ts` 的 `SsoFailure`。停用、不在群組、被名冊關掉都是同一個 `not_allowed` |
 
 連結無效、已用過、過期，或建立管理員時已經有帳號，回應都是同一個 404 頁面，逐位元組相同。次數限制的鍵和數字在 `auth/limits.ts`。
 
@@ -183,29 +186,44 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 | `account.list_logins` | `{}` | `{ logins: [{ id, device, ip, createdAt, lastUsedAt, current }] }`，最近用過的在前 |
 | `account.logout_others` | `{}` | `{ ended }`，目前這個以外的登入全部失效 |
 | `account.update_profile` | `{ displayName, timezone }` | 同 `account.me` |
-| `account.security` | `{}` | `{ hasPassword, passwordLogin, rpId, userHandle, passkeys: [{ id, credentialId, name, createdAt, lastUsedAt }] }`；`rpId` 是 null 時這個網址不能用 passkey |
+| `account.security` | `{}` | `{ sso, hasPassword, passwordLogin, rpId, userHandle, passkeys: [{ id, credentialId, name, createdAt, lastUsedAt }] }`；`rpId` 是 null 時這個網址不能用 passkey。`sso` 是 `{ name, only, link }`，沒有設定 SSO 時 null；`link` 是 `{ label, linkedAt, lastUsedAt, managed }` 或 null |
 | `account.set_password` | `{ currentPassword?, newPassword }` | `{ ended }`。已經有密碼時要附目前的密碼；其他裝置的登入全部失效 |
 | `account.remove_password` | `{}` | 同 `account.security`。最後一種登入方式不能移除 |
 | `account.passkey_options` | `{}` | 建立 passkey 的挑戰 |
 | `account.add_passkey` | `{ credential }`（`credential.toJSON()`） | 同 `account.security`，名稱是目前登入的裝置 |
 | `account.remove_passkey` | `{ passkeyId }` | 同 `account.security` |
-| `account.security_log` | `{}` | `{ events: [{ id, kind, by, device, ip, label, at }] }`，最新的在前，最多 200 筆。`by` 是 `self`、`admin`（帶當時的名稱）或 `server`。沒有動作能改或刪 |
+| `account.unlink_sso` | `{}` | 同 `account.security`。最後一種登入方式不能解除。連結走 `POST /auth/sso/start` |
+| `account.security_log` | `{}` | `{ events: [{ id, kind, by, device, ip, label, at }] }`，最新的在前，最多 200 筆。`by` 是 `self`、`admin`、`idp`（帶當時的名稱）或 `server`。沒有動作能改或刪 |
 | `account.dismiss_notice` | `{}` | `{}`，`account.me` 的 `notice` 變回 null |
 
-移除密碼時結束所有用密碼開的登入，移除 passkey 時結束用那一把開的，目前這個登入留著。
+移除密碼時結束所有用密碼開的登入，移除 passkey 時結束用那一把開的，解除 SSO 時結束用 SSO 開的，目前這個登入留著。
 
 管理動作（`admin.*`，宣告 `adminOnly`：只有啟用中的管理員看得到，其他人不論送什麼輸入都回 `not_found`）。管理員在介面上看不到別人的專案內容，但能用重設連結接管任何帳號；每次重設、停用、啟用都會寫進對方的帳號安全紀錄：
 
 | 動作 | 輸入 | 輸出 |
 |---|---|---|
-| `admin.list_users` | `{}` | `{ users: [{ id, username, displayName, isAdmin, disabled, hasPassword, passkeys, createdAt, lastSeenAt }], resetLinks: [{ id, userId, username, displayName, createdBy, createdAt, expiresAt }], invites: [...] }` |
+| `admin.list_users` | `{}` | `{ users: [{ id, username, displayName, isAdmin, disabled, disabledBy, sso, hasPassword, passkeys, createdAt, lastSeenAt }], resetLinks: [{ id, userId, username, displayName, createdBy, createdAt, expiresAt }], invites: [...] }` |
 | `admin.create_invite` | `{ username: string \| null, isAdmin }` | `{ path, expiresAt }`，`path` 只回這一次，7 天內有效 |
 | `admin.revoke_invite` | `{ inviteId }` | `{}` |
 | `admin.create_reset_link` | `{ userId }` | `{ path, expiresAt }`，24 小時內有效。停用的帳號不能產生 |
 | `admin.revoke_reset_link` | `{ linkId }` | `{}`，寫進對方的帳號安全紀錄 |
 | `admin.set_disabled` | `{ userId, disabled }` | `{}`。停用時登入立刻失效，Agent token 在停用期間回 401；不能停用自己 |
 | `admin.set_admin` | `{ userId, isAdmin }` | `{}`。至少留一位啟用中的管理員 |
-| `admin.settings`、`admin.update_settings` | `{}`、`{ passwordLogin }` | `{ passwordLogin }`。要關掉時，這個網址必須能用 passkey，而且每個啟用中的帳號都要有 passkey，否則回 `not_allowed` 並列出還沒有的人。關掉後伺服器指令的一次性連結仍然可以用 |
+| `admin.settings`、`admin.update_settings` | `{}`、`{ passwordLogin }` | `{ passwordLogin }`。要關掉時，這個網址必須能用 passkey 或有設定 SSO，而且每個啟用中的帳號都要有 passkey 或 SSO 連結，否則回 `not_allowed` 並列出還沒有的人。關掉後伺服器指令的一次性連結仍然可以用 |
+| `admin.sso` | `{}` | `{ sso }`：身分服務、群組、只允許 SSO 的狀態、還沒連結的帳號、SCIM 的網址、token 的產生者和最後使用時間、名冊人數、被拒絕停用的人。沒有設定時 null。不含任何密鑰 |
+| `admin.set_sso_only` | `{ only }` | 同 `admin.sso`。打開時，目前這個登入必須是 15 分鐘內用 SSO 開的，否則回 `not_allowed` |
+| `admin.issue_scim_token` | `{}` | `{ token, endpoint }`，`token` 只回這一次，舊的立刻失效 |
+| `admin.revoke_scim_token` | `{}` | `{}` |
+
+測試 SSO 用 `testing/idp.ts` 的 `startIdp()`：真的 HTTP 和簽章，行為照 Pocket ID v3.3.0，可以弄壞 ID token、換金鑰、停機、變慢，`idp.sync()` 照 Pocket ID 的順序送 SCIM。用 `createWorld(undefined, { origins: [site], sso: idp.config({ group: 'family' }) })` 接上。
+
+### SCIM
+
+`/scim/v2` 是給身分服務用的 SCIM 2.0，線路格式在 `adapters/scim.ts`，規則在 `auth/directory.ts`。只接受管理頁產生的 token（`aina_scim_…`），這個 token 不能呼叫其他端點，Agent token 也不能呼叫 SCIM，兩邊都回 401。
+
+- `Users`、`Groups`：GET（`filter` 只支援 `userName`、`externalId`、`displayName` 的 `eq`，`startIndex`、`count`）、POST、PUT、PATCH、DELETE。另有唯讀的 `ServiceProviderConfig`。
+- 使用者的 `externalId` 必填、不能改，而且要等於 OIDC 的 `sub`。
+- `active: false` 和 DELETE 立刻停用連結過的帳號。會停用最後一位啟用中的管理員時回 409，什麼都不改。
 
 測試裡的 `w.user()` 和 `w.humanSession()` 會建立真的登入狀態，`w.login(userId)` 回傳 cookie 代碼。
 

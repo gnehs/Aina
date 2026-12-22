@@ -29,6 +29,14 @@ services:
       # Without it Aina ignores X-Forwarded-For and treats the address as unknown.
       # AINA_TRUSTED_PROXIES: "1"
       # AINA_TRUSTED_PROXIES: "172.18.0.0/16"
+      # Log in with an identity service such as Pocket ID. The README has the steps. Keep the
+      # secret in an .env file beside this one, or mount it and set AINA_OIDC_CLIENT_SECRET_FILE.
+      # AINA_OIDC_ISSUER: "https://id.example.com"
+      # AINA_OIDC_CLIENT_ID: "${AINA_OIDC_CLIENT_ID}"
+      # AINA_OIDC_CLIENT_SECRET: "${AINA_OIDC_CLIENT_SECRET}"
+      # AINA_OIDC_NAME: "Pocket ID"
+      # AINA_OIDC_GROUP: "family"
+      # AINA_OIDC_ADMIN_GROUP: "aina-admins"
     volumes:
       # The only data volume. On Unraid or a NAS, replace it with a path on a cache pool or a
       # local disk, such as /mnt/cache/appdata/aina:/data, not a /mnt/user share.

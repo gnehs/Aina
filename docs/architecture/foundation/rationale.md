@@ -248,12 +248,29 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 **這一輪沒做的**
 
 112. 搜尋索引節點標題和文件內容（第 108 條）。單一個中文字的查詢比不到雙字索引，查不到東西，列為已知限制。
-113. OIDC 和 SCIM 還沒做。接法見第 63 條。
+113. OIDC 和 SCIM 已經做了，見第 140 到 147 條。
 
 **啟動和關閉**
 
 114. **只回應設定的網址（取代第 47 條的 Origin 退路）。** 原本沒設 `AINA_ORIGIN` 時，cookie 寫入的 `Origin` 只要和請求的 `Host` 相同就接受。DNS rebinding 讓攻擊者的網域解析到這台機器，瀏覽器送出的 `Host` 和 `Origin` 都是攻擊者的網域，比對照樣通過，讀取更是完全不檢查。現在每個請求（GET 也是）的 `Host` 都要是 Aina 被打開的網址之一：`AINA_ORIGIN` 列出的主機，沒設時是 `localhost`、`127.0.0.1`、`[::1]` 加上實際監聽的埠。`Origin` 也只比對同一份清單。不符回 403 和說明要設 `AINA_ORIGIN` 的純文字，啟動紀錄也印出目前只能從哪裡連。`/healthz` 不檢查，因為 Docker 的 HEALTHCHECK 用 `127.0.0.1` 連，而它只回 `ok`。`X-Forwarded-Host` 不讀，設了 `AINA_TRUSTED_PROXIES` 也一樣：反向代理本來就被要求原樣轉送 `Host`，多一個來源只會多一個要判斷該信誰的地方。代價是以前不設也能從區網 IP 連，現在一定要設；Docker 對外的連接埠和容器內不同時，連本機也要設。
 115. **正常關閉不留 `-wal`。** 收到 SIGTERM 或 SIGINT 時，伺服器停止接新的連線，等進行中的請求結束，最多 6 秒（Docker 預設 10 秒後強制結束，留時間給下一步），超過就切斷連線。接著關閉每個資料庫：`readwrite` 的連線先做 `wal_checkpoint(TRUNCATE)` 再關。這寫在 `store/sqlite.ts` 的 `close()`，所以 `aina.db`、每個專案的 `data.db`、`log.db` 和 `snapshots/points.db` 都一樣，points.db 的內容仍然只經過 `snapshots/engine.ts`。連線開啟時也關掉 `SQLITE_FCNTL_PERSIST_WAL`：macOS 內建的 SQLite 預設在最後一個連線關閉後留下空的 `-wal` 和 `-shm`，Linux 上 Bun 自帶的 SQLite 不會，關掉後兩邊一樣都刪掉。寫入交易和建立還原點都是同步的，中間沒有 `await`，所以訊號處理只會在兩者之間執行，不需要另外等它們收尾。等請求結束是為了 argon2 這類非同步的步驟，不讓它們在連線關閉後才寫入。
+
+**SSO 和 SCIM**
+
+140. **SSO 的設定放環境變數。** 規格只說 issuer、client ID 和 secret 要能設定。選環境變數而不是管理頁，因為現在沒有主金鑰：把 secret 加密後和金鑰一起放在 `/data`，拿到 `/data` 的人照樣解得開，等於沒加密。`AINA_OIDC_CLIENT_SECRET_FILE` 讓 Docker secret 可以用。secret 不進 `aina.db`、動作的輸出和紀錄，`actions/` 收到的設定型別裡沒有它。
+141. **只加一個套件 `jose`（6.3.1，MIT，沒有依賴）。** ID token 的簽章驗證和 JWKS 輪替是最容易寫錯的部分，用維護中的套件；MCP SDK 本來就帶著它，lockfile 沒有多出套件。discovery、換 code 和 userinfo 是三個 HTTP 請求，自己寫，所以不用 `openid-client`。只接受公鑰簽章的演算法，`none` 和 HMAC 都不收。不認得的金鑰最多每 30 秒讓 Aina 重抓一次 JWKS，所以假造 `kid` 不會放大成大量對外請求；代價是剛抓過之後 30 秒內換金鑰的人要重試。
+142. **SSO 流程存在瀏覽器的 cookie。** `state`、`nonce`、PKCE verifier、目的和期限簽章後放在 `aina_sso`，只送到 callback。在別的瀏覽器打開回應沒有這個 cookie，所以完成不了；`state` 的雜湊寫進 `spent_challenges`，只能用一次。開始流程一定是 Aina 自己頁面的 POST，照樣過 `Origin` 中介層，回 JSON 由頁面前往，所以 CSP 的 `form-action` 不用放寬。cookie 是 `Lax`，因為回來是跨站的 GET 導覽。連結既有帳號時另外記下出發的登入，回來時要是同一個登入，才不會把別人的身分連到受害者的帳號。
+143. **issuer 加 `sub` 是唯一的身分，SCIM 的 `externalId` 就是 `sub`。** Pocket ID v3.3.0 的 `sub` 是使用者編號，SCIM 的 `externalId` 送同一個值，所以兩邊不用靠 email 或帳號名稱對。SCIM 沒帶 `externalId` 就回 400，建立後不能改。
+    - SCIM 的使用者是名冊的一列，不是帳號。帳號在第一次 SSO 登入時才建立。如果 SCIM 直接建立帳號，已經有本機帳號的人會多出一個空帳號，之後就連結不了自己的。
+    - 名冊決定連結過的帳號是開還是關。沒有設定群組時，在名冊裡就可以第一次登入。
+    - 解除連結保留那一列（`unlinked_at`）。被名冊移除時，曾經連結過的帳號也會停用，所以先解除連結不能躲掉。
+    - SCIM 的群組只存起來原樣讀回。`groups` claim 給的是群組的 Name，SCIM 的 `displayName` 給的是 Friendly Name，兩個對不起來，權限只看 claim。
+144. **停用只有一個做法。** `store/account-state.ts` 的 `disableAccount`、`enableAccount`、`changeAdmin` 由管理頁、SCIM 和 SSO 共用，登入、Agent、邀請、重設連結和安全紀錄的處理都一樣。`users.disabled_by` 記是誰停用的，身分服務只能恢復自己停用的。
+145. **最後一位啟用中的管理員。** 管理員群組不會取消他，登入照常成功。SCIM 要停用他時回 409，整個交易退回，名冊裡他還是啟用，所以身分服務下次同步會再試，有另一位管理員後就會成功。管理頁顯示被拒絕的人。回 200 假裝成功會讓身分服務以為他已經停用。
+146. **管理員群組每次用 SSO 登入時套用，包括邀請和重設。** ID token 和 userinfo 都沒有 `groups` 時當作不在任何群組，因為使用者可以在身分服務不給這個 scope，不能靠這樣留住權限。設了群組時，邀請指定的管理員身分也以群組為準。
+147. **只允許 SSO 登入。** 打開前要證明管理員自己進得來：目前這個登入是 15 分鐘內用 SSO 開的，只有連結過不算。打開後，密碼和 passkey 的每一個端點都關，伺服器指令的一次性連結照常。設定存的是當時的 issuer，不是 on，所以拿掉或換掉 `AINA_OIDC_ISSUER` 時其他方式自動恢復，不會鎖死。其他人還沒連結時不擋，只列出名字，因為管理員可以給重設連結，重設頁能連結 SSO。
+    - 第 88 條的前提同時放寬：關掉密碼登入時，SSO 連結和 passkey 都算另一種登入方式。
+    - SCIM token 不跟著產生它的管理員失效。不然那位管理員離職時，傳達離職的同步就先斷了。
 
 ## Open questions and risks
 

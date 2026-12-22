@@ -12,12 +12,12 @@ Aina 還在早期開發。現在能用的有這些：
 - 每一次修改都有紀錄，可以復原。
 - 資料時光機：建立還原點、查看還原點當時的樹、倒回。
 - 用標題搜尋節點。
+- 用帳號密碼、passkey 或 OIDC 身分服務（例如 Pocket ID）登入，管理員在帳號選單的「管理」邀請人和管理帳號。身分服務支援 SCIM 時，在那邊移除的人會自動停用。
 - 網頁介面，以及同一個連接埠上的 API 和 MCP 端點（`/mcp`）。
 
 還沒做的有這些：
 
 - 文件、試算表、資料庫的編輯器。節點可以建立，但打開是空的。
-- OIDC 登入。帳號密碼、passkey、邀請和重設連結已經可以用，管理員在帳號選單的「管理」邀請人和管理帳號。
 - 建立 Agent token 的介面。
 - 加密主金鑰。伺服器還不會產生 `master.key`，也還沒有存放密鑰的功能。
 - 檔案庫、runner（執行 app 和指令）、瀏覽器、排程。
@@ -83,6 +83,12 @@ AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d
 | `AINA_TRUSTED_PROXIES` | 空 | 前面有反向代理時才設，見下面的「放在反向代理後面」。可以是代理的層數（`1`），或代理的 IP 和網段，用逗號分隔（`172.18.0.0/16`）。沒設時 Aina 不讀 `X-Forwarded-For`。 |
 | `PORT` | `3000` | 容器內的連接埠。要換對外的連接埠，改 `ports` 的左邊那個數字，不要改這個。 |
 | `AINA_DATA` | `/data` | 資料夾位置。映像已經設好，不用動。 |
+| `AINA_OIDC_ISSUER` | 空 | 身分服務的網址，例如 `https://id.example.com`。設了才有 SSO，步驟見下面的「用 Pocket ID 登入」。 |
+| `AINA_OIDC_CLIENT_ID` | 空 | 身分服務給 Aina 的 client ID。設了 `AINA_OIDC_ISSUER` 就一定要設。 |
+| `AINA_OIDC_CLIENT_SECRET` | 空 | client secret。也可以用 `AINA_OIDC_CLIENT_SECRET_FILE` 指向一個檔案，例如 Docker secret。public client 不用設。 |
+| `AINA_OIDC_NAME` | `SSO` | 按鈕上的名稱，例如 `Pocket ID`。 |
+| `AINA_OIDC_GROUP` | 空 | 這個群組的人第一次登入就建立帳號。沒設時要有邀請，或在 SCIM 名冊裡。 |
+| `AINA_OIDC_ADMIN_GROUP` | 空 | 這個群組的人是管理員，每次用 SSO 登入時更新。沒設時 SSO 不改管理員身分。 |
 | `PUID`、`PGID` | `1000` | `/data` 裡檔案的擁有者。Unraid 通常設 `99` 和 `100`。不可以是 `0`。 |
 
 容器啟動時是 root，只做一件事：讓 `/data` 屬於 `PUID:PGID`，然後切換成那個使用者執行伺服器。伺服器本身不用 root 執行。
@@ -179,16 +185,78 @@ docker compose up -d --build
 
 Aina 做的是留下紀錄：
 
-- 每個帳號在「帳號設定」有一份帳號安全紀錄，記下誰在什麼時候產生或作廢重設連結、用重設連結重設、新增或移除密碼和 passkey、停用或啟用帳號、設為或取消管理員。只有本人看得到，管理員不能修改或刪除。
+- 每個帳號在「帳號設定」有一份帳號安全紀錄，記下誰在什麼時候產生或作廢重設連結、用重設連結重設、新增或移除密碼和 passkey、連結或解除 SSO、停用或啟用帳號、設為或取消管理員。只有本人看得到，管理員不能修改或刪除。
 - 帳號被重設後，本人下次登入會看到通知，說是哪個管理員產生的連結。
-- 重設會清掉原本的密碼、所有 passkey 和所有登入，所以本人一定會發現自己被登出。
+- 重設會清掉原本的密碼、所有 passkey、SSO 連結和所有登入，所以本人一定會發現自己被登出。
 - 管理頁列出所有還沒用掉的重設連結和邀請，任何管理員都能作廢。產生連結的人不再是管理員或被停用後，他產生的連結和邀請就不能用。
 
 ## 只用 passkey 登入
 
-管理頁的「允許用密碼登入」可以關掉，之後只能用 passkey 和伺服器指令印出的一次性連結登入。要關掉，Aina 的網址必須是 HTTPS（或 `localhost`），而且每個啟用中的帳號都要先有 passkey，否則管理頁會列出還沒有的人並拒絕。關掉後，邀請和重設連結也只能設 passkey。
+管理頁的「允許用密碼登入」可以關掉，之後只能用 passkey 和伺服器指令印出的一次性連結登入。要關掉，Aina 的網址必須是 HTTPS（或 `localhost`），而且每個啟用中的帳號都要先有 passkey，或已經連結 SSO，否則管理頁會列出還沒有的人並拒絕。關掉後，邀請和重設連結也只能設 passkey。
 
 密碼在比對前會做 Unicode 正規化（NFKC），所以用輸入法打出的全形英數字和半形是同一個密碼。
+
+## 用 Pocket ID 登入（SSO 和 SCIM）
+
+下面用 Pocket ID v3 說明。其他支援 OIDC 的身分服務照同樣的方式設定，只是畫面不同。
+
+### 登入
+
+1. 在 Pocket ID 的 OIDC Clients 新增一個 client。Callback URL 填 `<Aina 的網址>/auth/sso/callback`，例如 `https://aina.example.com/auth/sso/callback`。`AINA_ORIGIN` 列了好幾個網址時，每個會用來登入的網址都要填一個。
+2. 記下 client ID 和 client secret。secret 只顯示一次。
+3. 在這個 client 的 Access 分頁決定誰可以登入（選群組或所有使用者）。新的 client 預設誰都不能登入。
+4. 設定 Aina 的環境變數，重新啟動：
+
+   ```sh
+   AINA_OIDC_ISSUER=https://id.example.com
+   AINA_OIDC_CLIENT_ID=<client ID>
+   AINA_OIDC_CLIENT_SECRET=<client secret>
+   AINA_OIDC_NAME="Pocket ID"
+   AINA_OIDC_GROUP=family
+   AINA_OIDC_ADMIN_GROUP=aina-admins
+   ```
+
+   群組填 Pocket ID 群組的 Name，不是 Friendly Name。Aina 只從環境變數讀這些設定，不存進資料庫，也不顯示 secret。
+5. 已經有 Aina 帳號的人先用原本的方式登入，到「帳號設定」按「連結 Pocket ID」。
+
+要知道的事：
+
+- **Aina 用身分服務的網址加 `sub` 認人，不看 email，也不看帳號名稱。** 帳號名稱相同的人第一次用 SSO 登入時，會得到一個新帳號（例如 `ann-2`），不會進到原本的 `ann`。所以既有的人要自己連結，不能直接從登入頁進來。
+- 群組只決定第一次登入能不能建立帳號。之後離開群組的人要靠 SCIM 或手動停用。邀請不看群組。
+- 設了 `AINA_OIDC_ADMIN_GROUP` 後，SSO 登入會讓管理員身分和群組一致，包括取消。最後一位啟用中的管理員不會被取消。**第一次用 SSO 登入前，先把自己放進那個群組。**
+- 還沒有任何帳號時，只有管理員群組的人可以用 SSO 建立第一個帳號。
+- Aina 的伺服器要連得到 `AINA_OIDC_ISSUER`，瀏覽器也要連得到同一個網址。
+- 身分服務請用 HTTPS。用 HTTP 時，同一個網路上的人可以冒充身分服務，登入任何帳號。啟動紀錄會警告，`localhost` 除外。
+
+### SCIM：移除的人自動停用
+
+只設 SSO 的話，在 Pocket ID 移除的人只是不能再用 SSO 登入。他已經登入的瀏覽器、密碼、passkey 和 Agent 都還有效，要到 Aina 的管理頁手動停用。設好 SCIM 就會自動停用。
+
+1. 在 Aina 的「管理」最下面按「產生 token」，複製 SCIM 網址和 token。token 只顯示一次。
+2. 在 Pocket ID 的 Administration → Configuration → Features 開啟 SCIM。
+3. 在 client 的 SCIM 分頁貼上網址和 token，啟用，按 Sync now。
+4. 回到 Aina 的管理頁，會看到最近一次同步的時間和名冊人數。
+
+Pocket ID 每小時同步一次，有人變動時約 5 分鐘後同步。同步之後：
+
+- 被移除、停用或離開允許群組的人，Aina 帳號立刻停用，所有登入和 Agent 都失效。專案留著。
+- 重新加回來的人，同一個帳號會恢復。管理員在 Aina 手動停用的帳號不會被 SCIM 恢復。
+- 最後一位啟用中的管理員不會被停用。Aina 對這個請求回 409，管理頁會顯示。先設定另一位管理員，下次同步就會停用。
+- 名冊裡的人第一次用 SSO 登入時不用邀請。名冊不會自己建立帳號。
+- SCIM 的群組只存起來給 Pocket ID 核對，不給任何權限。
+
+Pocket ID 連到 Aina 用的主機名稱也要列在 `AINA_ORIGIN`，否則 Aina 回 403。例如 Pocket ID 在容器裡、Aina 直接跑在主機上時，SCIM 網址是 `http://host.docker.internal:3000/scim/v2`，`AINA_ORIGIN` 要設成 `http://localhost:3000,http://host.docker.internal:3000`。第一個要是你在瀏覽器用的網址。
+
+### 只允許 SSO 登入
+
+管理頁可以打開「只允許 SSO 登入」，密碼和 passkey 就都不能登入。打開前，你自己要在同一個瀏覽器用 SSO 登入過，而且在 15 分鐘內。
+
+身分服務壞掉時，用伺服器指令 `login-link` 產生的一次性連結登入，再到管理頁關掉。把 `AINA_OIDC_ISSUER` 拿掉重新啟動，密碼和 passkey 也會恢復。
+
+### 在本機試 Pocket ID
+
+- Pocket ID 的 `APP_URL` 要和瀏覽器打開它的網址完全相同，passkey 才能用。只能是 HTTPS 或 `http://localhost:1411`。
+- Aina 直接跑在主機上時，`AINA_OIDC_ISSUER=http://localhost:1411` 可以用。Aina 也在容器裡時不行，因為容器裡的 `localhost` 是容器自己。這時請給 Pocket ID 一個兩邊都連得到的 HTTPS 網址。
 
 ## 用 HTTP 的風險
 
