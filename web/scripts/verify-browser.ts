@@ -1001,7 +1001,7 @@ try {
     await tools.waitFor({ state: 'detached' })
   })
 
-  await step(page, 'Agent 讀得到自己分頁的主控台和請求，讀不到標頭，也讀不到人接手時發生的事', async () => {
+  await step(page, 'AI 夥伴讀得到自己分頁的主控台和請求，讀不到標頭，也讀不到人接手時發生的事', async () => {
     type Tools = { console?: string; network?: string; notice: string }
     const look = (show: string) => use<Tools>('browser_devtools', { tab, show })
     await use('browser_open', { url: `${SITE}/remote`, tab })
@@ -1039,7 +1039,7 @@ try {
     await bar.waitFor({ state: 'detached' })
   })
 
-  await step(page, 'Agent 測自己寫的 APP：從主控台找到錯在哪一行，修好再試；畫面寫明是誰的身分', async () => {
+  await step(page, 'AI 夥伴測自己寫的 APP：從主控台找到錯在哪一行，修好再試；畫面寫明是誰的身分', async () => {
     await call(page, 'agents.set_grant', { agentId, projectId, role: 'develop' })
     type App = { repo: string; folder: string }
     type Made = { id: string }
