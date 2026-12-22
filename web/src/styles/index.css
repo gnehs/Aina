@@ -780,8 +780,13 @@ textarea:where(:not([class*="aina-"])) {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .tree-row:is(:hover, :focus-visible, :has([aria-expanded="true"])) .tree-actions {
+  .tree-actions {
     display: flex;
+  }
+  /* Clipped, not removed: what the row's menu opened gives focus back to the "⋯", and a removed one sends it to another row. */
+  .tree-row:not(:hover, :focus-visible, :focus-within, :has([aria-expanded="true"])) .tree-actions {
+    position: absolute;
+    clip-path: inset(50%);
   }
   .tree-row:hover .tree-badge {
     display: none;
