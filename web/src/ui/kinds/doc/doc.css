@@ -427,7 +427,7 @@ img.ProseMirror-separator {
   color: var(--ink-subtle);
 }
 
-.doc-image-newer {
+.doc-image .doc-image-newer {
   position: absolute;
   inset-block-start: 8px;
   inset-inline-start: 8px;
