@@ -1189,6 +1189,36 @@ try {
     await dismissToasts(page)
   })
 
+  await step('格子打開還沒打字，別人刪掉那一列或那一欄：焦點移到旁邊，鍵盤照常能用', async () => {
+    const { page } = ann
+    const rows = [{ 名稱: 'a' }, { 名稱: 'b' }, { 名稱: 'c' }]
+    const it = await situation(page, '列不見了', rows, [{ name: '備註', type: 'text' }])
+    await (await cell(page, 2, '名稱')).click()
+    await editor(page).waitFor()
+    await it.write({ deletes: [it.ids[1]] })
+    await until('the row gone', async () => (await page.locator('.db-body .db-row').count()) === 2)
+    await until('focus on the row that took its place', async () => (await focusedAt(page)) === '2|名稱')
+    await page.keyboard.press('ArrowUp')
+    await until('the arrows work', async () => (await focusedAt(page)) === '1|名稱')
+    assert((await page.locator('.db-clash').count()) === 0, 'nothing was typed, so nothing to say')
+    await (await cell(page, 2, '備註')).click()
+    await editor(page).waitFor()
+    await it.schema([{ op: 'delete', column: '備註' }])
+    await header(page, '備註').waitFor({ state: 'detached' })
+    await until('focus on a column that is left', async () => (await focusedAt(page)) === '2|名稱')
+    await page.keyboard.press('ArrowRight')
+    await until('the arrows still work', async () => (await focusedAt(page)) === '2|日期')
+    await page.keyboard.press('Enter')
+    await panel(page).waitFor()
+    await it.write({ deletes: [it.ids[2]] })
+    await until('the row gone', async () => (await page.locator('.db-body .db-row').count()) === 1)
+    await page.keyboard.press('Escape')
+    await panel(page).waitFor({ state: 'detached' })
+    await until('focus back in the table', async () => (await focusedAt(page)) === '1|日期')
+    await page.keyboard.press('ArrowLeft')
+    await until('and the arrows', async () => (await focusedAt(page)) === '1|名稱')
+  })
+
   await step('刪掉的那一列別人剛改過：先給看改了什麼，再選要留著還是刪掉', async () => {
     const { page } = ann
     const it = await situation(page, '刪除撞到修改', [{ 名稱: '清水寺' }, { 名稱: '嵐山' }])

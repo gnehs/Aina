@@ -202,6 +202,11 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
   const [confirm, setConfirm] = useState<Pending | null>(null)
   const [busy, setBusy] = useState(false)
   const [drafts, setDrafts] = useState<readonly Draft[]>([])
+  /** Someone can delete the row or the column, or a filter can leave it out, while its cell is open. */
+  const cellThere = !inCell || (rows.some((r) => r.id === inCell.at.row) && shown.some((c) => c.id === inCell.at.col))
+  useEffect(() => {
+    if (!cellThere) setInCell(null)
+  }, [cellThere])
   const [flashing, setFlashing] = useState<string | null>(null)
 
   const openCell = useCallback(
@@ -233,9 +238,9 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
 
   /** Goes to the cell beside one just edited and edits that too, so a row fills in without the mouse. */
   const leave = (at: At, how: Leave) => {
-    if (how === 'stay') return grid.current?.focus(at)
-    const cells = rows.flatMap((r) => (r.id === at.row ? shown.map((c) => ({ row: r.id, col: c.id })) : []))
     const line = rows.findIndex((r) => r.id === at.row)
+    if (how === 'stay' || line < 0) return grid.current?.focus(at)
+    const cells = shown.map((c) => ({ row: at.row, col: c.id }))
     const i = cells.findIndex((c) => c.col === at.col) + (how === 'next' ? 1 : -1)
     const other = rows[line + (how === 'next' ? 1 : -1)]
     const edge = how === 'next' ? shown[0] : shown.at(-1)
@@ -476,10 +481,10 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
         busy={busy}
         renaming={renaming}
         flashing={flashing}
-        editing={inCell?.at ?? null}
+        editing={cellThere ? (inCell?.at ?? null) : null}
         marked={beside?.at ?? null}
         editor={
-          inCell ? (
+          inCell && cellThere ? (
             <CellInput
               key={`${inCell.at.row}:${inCell.at.col}`}
               column={inCell.column}
@@ -542,7 +547,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
           align="start"
           sideOffset={2}
           initialFocus="input, textarea"
-          finalFocus={() => (beside && grid.current?.element(beside.at)) || null}
+          finalFocus={() => (beside && grid.current?.element(beside.at)) || grid.current?.active() || null}
         >
           {beside && besideColumn ? (
             <>
