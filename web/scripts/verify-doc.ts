@@ -564,7 +564,7 @@ try {
     await page.goto(`${BASE}/p/${projectId}`)
     await page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor()
     await page.getByRole('button', { name: '搜尋與指令' }).click()
-    await page.getByRole('combobox', { name: '搜尋節點、專案或指令' }).fill('嵐山')
+    await page.getByRole('combobox', { name: '搜尋節點、檔案、專案或指令' }).fill('嵐山')
     const hit = page.locator('.command-passage').first()
     await hit.waitFor()
     assert(((await hit.textContent()) ?? '').includes('第二天去嵐山'), 'the snippet')
