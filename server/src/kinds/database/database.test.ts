@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { existsSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { writeMetaFor } from '../../actions/services'
 import { commit } from '../../changes/committer'
 import type { Session } from '../../core/actor'
@@ -427,6 +429,20 @@ describe('changing columns', () => {
     value(await undoLast())
     expect((await query()).rows.map((r) => r.cells.預算)).toEqual(['300', '約三百', '免費', undefined])
     expect(invariant()).toEqual([])
+    w.close()
+  })
+
+  test('without discard no restore point is made, not even one that is taken away again', async () => {
+    const { w, projectId, add, schema, points } = await setup()
+    await add([{ 名稱: '甲' }])
+    const file = join(w.dir, 'projects', projectId, 'snapshots', 'points.db')
+    const written = () => [file, `${file}-wal`].map((f) => (existsSync(f) ? statSync(f).size : 0))
+    const before = written()
+    expect(before[0]).toBeGreaterThan(0)
+    expect(code(await schema([{ op: 'delete', column: '名稱' }]))).toBe('invalid')
+    value(await schema([{ op: 'retype', column: '名稱', type: 'select' }]))
+    expect(await points()).toEqual([])
+    expect(written()).toEqual(before)
     w.close()
   })
 

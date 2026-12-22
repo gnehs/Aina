@@ -213,7 +213,8 @@ export const changeSchemaAction = defineAction({
     nodeId: exampleNode,
     ops: [{ op: 'add', name: '預算', type: 'number' }],
   },
-  restorePointBefore: (view, input) => losesSomething(view, input.nodeId, input.ops),
+  // Without discard, a change that would lose anything is refused, so there is nothing to keep a point for.
+  restorePointBefore: (view, input) => input.discard && losesSomething(view, input.nodeId, input.ops),
   run(tx, input) {
     databaseNode(tx, input.nodeId)
     return changeSchema(tx, input.nodeId, input)

@@ -342,7 +342,7 @@ export const text = {
       writeRows:
         '寫入資料庫的列。rows 的每一筆不給 rowId 就是新增一列，給 query_table 讀到的 rowId 就是修改那一列；cells 寫「欄位名稱: 值」，只會改有寫到的欄位，null 清掉那一格。日期寫 2026-04-01 或 2026-04-01T09:30（當地時間，不換時區），數字寫數字，勾選寫 true 或 false，單選寫選項名稱，多選寫選項名稱的陣列。單選、多選的值要是現有的選項，要順便新增沒有的選項時加 addOptions: true。after 指定排在哪一列後面（null 是最前面），不寫就加在最後。deletes 是要刪除的 rowId。整批一起成功或一起退回。有人在你讀取後改了同一列或你用到的欄位時會被退回，請重新 query_table 再寫。',
       changeSchema:
-        '改資料庫的欄位，一次可以做好幾件，照順序執行。op：add 新增（type 是 text、number、date、bool、select、multi、url，select 和 multi 可附 options 選項名稱）、rename 改名、retype 改型態、add_options 加選項、set_options 換掉整份選項（照給的順序；改名寫 { name: 新名稱, from: 舊名稱 }，沒列到的選項會刪掉）、move 搬到 after 欄位後面（null 是最前面）、delete 刪除。column 和 after 都寫欄位名稱。會清掉格子內容的操作會先被退回並說明影響幾格，確定要做再加 discard: true；想先看影響可以用 dry_run: true 加 discard: true。刪除欄位和改型態前會自動建立還原點。欄位名稱在同一個資料庫裡不能重複。',
+        '改資料庫的欄位，一次可以做好幾件，照順序執行。op：add 新增（type 是 text、number、date、bool、select、multi、url，select 和 multi 可附 options 選項名稱）、rename 改名、retype 改型態、add_options 加選項、set_options 換掉整份選項（照給的順序；改名寫 { name: 新名稱, from: 舊名稱 }，沒列到的選項會刪掉）、move 搬到 after 欄位後面（null 是最前面）、delete 刪除。column 和 after 都寫欄位名稱。會清掉格子內容的操作會先被退回並說明影響幾格，確定要做再加 discard: true；想先看影響可以用 dry_run: true 加 discard: true。帶 discard: true 刪除欄位、改型態或換選項之前會自動建立還原點。欄位名稱在同一個資料庫裡不能重複。',
       setView: '網頁用：儲存資料庫的篩選、排序、欄寬、隱藏的欄位和底部小計。',
       rows: '網頁用：讀資料庫的欄位、檢視和某個版本之後改過的列。',
     },
