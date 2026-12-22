@@ -1,54 +1,39 @@
 import './browser/browser.css'
-import { isComposing } from '@ui-sdk/core'
-import {
-  ArrowLeft,
-  ArrowRight,
-  Bot,
-  Hand,
-  Keyboard,
-  Monitor,
-  Pause,
-  Play,
-  Plus,
-  RotateCw,
-  Smartphone,
-  SquareTerminal,
-  UserRound,
-  X,
-} from 'lucide-react'
-import {
-  type FormEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import './browser/frame.css'
+import { ArrowLeft, ArrowRight, Keyboard, RotateCw, X } from 'lucide-react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { DeskState } from '../../../../server/src/actions/browser'
 import type { DevtoolsWant } from '../../../../server/src/browser/devtools-types'
 import type { PageSize } from '../../../../server/src/browser/protocol'
+import type { FindStep } from '../../../../server/src/core/browse-view'
 import { api } from '../../api/client'
 import type { ProjectId } from '../../domain'
 import { refreshBrowsers } from '../../state/browsers'
 import { reportFailure } from '../../state/feedback'
-import { openSettings, useRoute } from '../../state/router'
+import { useRoute } from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { useMediaQuery } from '../hooks'
-import { destination } from './browser/address'
+import { AgentBar } from './browser/AgentBar'
 import { ApprovalCard, ChooserCard, type DeskAgent, DialogCard, HelpCard } from './browser/Cards'
 import { DevTools } from './browser/DevTools'
 import { DevtoolsLogs } from './browser/devtools-log'
+import { FindBar } from './browser/FindBar'
 import { type LiveView, useLive } from './browser/live'
+import { MoreMenu, zoomFrom } from './browser/MoreMenu'
+import { Omnibox } from './browser/Omnibox'
+import { ErrorPage, NewTab } from './browser/OwnPages'
 import { PageMenu } from './browser/PageMenu'
 import { type ControlTo, statusOf } from './browser/Side'
 import { Stage } from './browser/Stage'
+import { isMac, type Shortcut, shortcutOf } from './browser/shortcuts'
+import type { Tab } from './browser/TabIcon'
+import { TabList } from './browser/TabList'
+import { type TabActions, TabStrip } from './browser/TabStrip'
+import { afterClosing, arrange } from './browser/tab-order'
+import { Wipe } from './browser/Wipe'
 
 const t = text.browser
-type Tab = DeskState['tabs'][number]
 
 /** Narrower than this, a page laid out for a computer is too small to read or press. */
 const PHONE_STAGE = 600
@@ -100,33 +85,43 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
   const { desk } = state
   const [picked, setPicked] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [adding, setAdding] = useState(false)
   const onScreen = useOnScreen()
   const coarse = useMediaQuery('(pointer: coarse)')
   const [stage, setStage] = useState<HTMLDivElement | null>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   const giveBack = useRef<HTMLButtonElement>(null)
+  const address = useRef<HTMLInputElement>(null)
+  const more = useRef<HTMLButtonElement>(null)
 
-  const tab = desk && !adding ? shownTab(desk, picked) : undefined
+  const tab = desk ? shownTab(desk, picked) : undefined
   const agent = tab?.lane ? desk?.agents.find((a) => a.agentId === tab.lane) : undefined
   const control = !!tab && !retired && (tab.lane === null || agent?.state === 'human')
   const tabId = tab?.id ?? null
   const linked = state.link === 'open'
+  /** Nothing was opened in it yet. Looking at it would start a browser for an empty page. */
+  const blank = !!tab && tab.url === ''
+  const trouble = tab?.trouble ?? null
 
   useEffect(() => {
-    if (linked) live.watch(onScreen ? tabId : null)
-  }, [live, tabId, onScreen, linked])
+    if (linked) live.watch(onScreen && !blank ? tabId : null)
+  }, [live, tabId, onScreen, linked, blank])
+
+  const [order, setOrder] = useState<readonly string[]>([])
+  const row = useMemo(() => {
+    const byId = new Map((desk?.tabs ?? []).map((x) => [x.id, x]))
+    return arrange(order, desk?.tabs ?? []).flatMap((id) => byId.get(id) ?? [])
+  }, [desk?.tabs, order])
+  if (row.length !== order.length || row.some((x, i) => x.id !== order[i])) setOrder(row.map((x) => x.id))
 
   // Each tab has its own, as in any browser. Those of a tab that is not in front keep collecting.
   const [logs] = useState(() => new DevtoolsLogs(live))
   const [withTools, setWithTools] = useState<ReadonlySet<string>>(new Set())
   const toolsOpen = tabId !== null && withTools.has(tabId)
-  const toolsButton = useRef<HTMLButtonElement>(null)
   const showTools = (open: boolean) => {
     if (tabId === null) return
     if (!open) {
       logs.close(tabId)
-      if (document.activeElement?.closest('.devtools')) toolsButton.current?.focus()
+      if (document.activeElement?.closest('.devtools')) more.current?.focus()
     }
     const next = new Set(withTools)
     if (open) next.add(tabId)
@@ -138,7 +133,7 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
     [live, tabId],
   )
   const onF12 = useEffectEvent((e: KeyboardEvent) => {
-    if (e.key !== 'F12' || tabId === null || !onScreen) return
+    if (e.key !== 'F12' || tabId === null || blank || !onScreen) return
     e.preventDefault()
     showTools(!toolsOpen)
   })
@@ -164,7 +159,7 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
   const phone = control && narrow && !wideAnyway
   // The page is as large as the room for it. An agent's tab keeps its own size until the person takes over.
   useEffect(() => {
-    if (!linked || !control || tabId === null || !stage) return
+    if (!linked || !control || tabId === null || blank || !stage) return
     let timer: ReturnType<typeof setTimeout> | undefined
     let sent = ''
     const fit = () => {
@@ -183,7 +178,7 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
       clearTimeout(timer)
       watch.disconnect()
     }
-  }, [live, linked, phone, wideAnyway, control, tabId, stage])
+  }, [live, linked, phone, wideAnyway, control, tabId, blank, stage])
 
   // A tab the page opened comes to the front, unless it was asked for with Ctrl, Cmd or the middle button.
   const known = useRef<ReadonlySet<string> | null>(null)
@@ -221,17 +216,143 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
       if (to !== 'take') return
       const own = desk?.tabs.findLast((x) => x.lane === a.agentId)
       if (own && tab?.lane !== a.agentId) setPicked(own.id)
-      setAdding(false)
     })
-  const visit = (url: string, into: Tab | undefined, show = true) => {
+
+  /** Goes there, in a tab at hand or in a new one. Answers which. */
+  const visit = async (
+    url: string | null,
+    { into, beside, show = true }: { into?: Tab | undefined; beside?: string | null; show?: boolean } = {},
+  ): Promise<string | null> => {
+    if (!into) live.openBehind = !show
     if (!show) setPicked(tabId)
-    void run(async () => {
-      const r = await api.call('browser.visit', { projectId, tab: into?.id ?? null, url })
-      if (!show) return
-      setPicked(r.tab)
-      setAdding(false)
-    })
+    try {
+      const r = await api.call('browser.visit', { projectId, tab: into?.id ?? null, url, beside: beside ?? null })
+      if (show) setPicked(r.tab)
+      return r.tab
+    } catch (error) {
+      reportFailure(error)
+      return null
+    }
   }
+  /** A page takes the keyboard once it is asked for, which for a new tab is before it is there. */
+  const pageNext = useRef(false)
+  /** Without the ring of whoever moves about by keyboard: they went there by asking for a page. */
+  const focusPage = () => {
+    field.current?.focus({ preventScroll: true })
+    delete field.current?.dataset.keys
+  }
+  const toPage = () => {
+    if (coarse) return address.current?.blur()
+    focusPage()
+    pageNext.current = !field.current || document.activeElement !== field.current
+  }
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it takes the keyboard once there is a page in the tab
+  useEffect(() => {
+    if (!pageNext.current || !field.current || !tabId) return
+    pageNext.current = false
+    focusPage()
+  }, [tabId, blank, trouble === null])
+  const goTo = async (url: string) => {
+    toPage()
+    return (await visit(url, { into: tab })) !== null
+  }
+
+  const [fresh, setFresh] = useState<string | null>(null)
+  const actions: TabActions = {
+    pick: setPicked,
+    add: () => void visit(null).then(setFresh),
+    close: (ids) => {
+      const gone = new Set(ids)
+      if (tabId !== null && gone.has(tabId)) {
+        const next = afterClosing(
+          row.filter((x) => x.id === tabId || !gone.has(x.id)),
+          tabId,
+        )
+        setPicked(next)
+      }
+      void Promise.all(ids.map((id) => api.call('browser.close_tab', { projectId, tab: id }))).catch(reportFailure)
+    },
+    reload: (x) => (x.id === tabId ? live.go('reload') : void visit(x.url, { into: x, show: false })),
+    duplicate: (x) => void visit(x.url || null, { beside: x.id }),
+  }
+
+  const [finding, setFinding] = useState<{ tab: string; url: string } | null>(null)
+  const [words, setWords] = useState('')
+  const findField = useRef<HTMLInputElement>(null)
+  const findStep = useRef<((step: FindStep) => void) | null>(null)
+  // Another page has other words in it.
+  const findOpen = control && !trouble && finding?.tab === tabId && finding?.url === tab?.url
+  const find = () => {
+    if (!tab?.url || !control) return
+    if (findOpen) {
+      findField.current?.focus()
+      findField.current?.select()
+    } else setFinding({ tab: tab.id, url: tab.url })
+  }
+  const page = {
+    back: () => live.go('back'),
+    forward: () => live.go('forward'),
+    reload: () => live.go('reload'),
+    stop: () => live.go('stop'),
+    zoom: (zoom: number) => live.send({ type: 'zoom', zoom }),
+    find,
+  }
+  const [clearing, setClearing] = useState(false)
+
+  /** Answers whether it was done. What was not goes on to the page, or to the person's own browser. */
+  const shortcut = (what: Shortcut, inPage: boolean): boolean => {
+    if (what === 'address') {
+      address.current?.focus()
+      address.current?.select()
+      return true
+    }
+    if (!tab?.url || !control) return false
+    switch (what) {
+      case 'stop':
+        if (!tab.loading || !inPage) return false
+        page.stop()
+        return true
+      case 'reload':
+      case 'reload_fresh':
+        live.go(what)
+        return true
+      case 'back':
+      case 'forward':
+        if (tab[what]) live.go(what)
+        return true
+      case 'find':
+        find()
+        return true
+      case 'find_next':
+      case 'find_previous':
+        if (!findOpen) find()
+        else findStep.current?.(what === 'find_next' ? 'next' : 'previous')
+        return true
+      case 'zoom_in':
+      case 'zoom_out':
+        if (!tab.app) page.zoom(zoomFrom(tab.zoom, what === 'zoom_in' ? 'in' : 'out'))
+        return true
+      case 'zoom_reset':
+        if (!tab.app) page.zoom(1)
+        return true
+    }
+  }
+  const pane = useRef<HTMLElement>(null)
+  const onKeys = useEffectEvent((e: KeyboardEvent) => {
+    const { target } = e
+    if (e.isComposing || !(target instanceof Element)) return
+    if (target !== document.body && !pane.current?.contains(target)) return
+    const what = shortcutOf(e, isMac())
+    if (!what || !shortcut(what, target === field.current)) return
+    e.preventDefault()
+    e.stopPropagation()
+  })
+  useEffect(() => {
+    const listen = (e: KeyboardEvent) => onKeys(e)
+    // Before the page hears of it.
+    window.addEventListener('keydown', listen, true)
+    return () => window.removeEventListener('keydown', listen, true)
+  }, [])
 
   if (state.link === 'ended') return <p className="browser-alone muted">{t.ended}</p>
   if (!desk) {
@@ -251,151 +372,125 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
   }
 
   const allowed = desk.agents.filter((a) => a.state !== null)
-  const status = agent ? statusOf(agent) : t.status.own
-  const hint =
-    agent?.state === 'human'
-      ? tab?.app
-        ? t.statusHint.appHuman
-        : t.statusHint.human
-      : agent?.state === 'paused'
-        ? t.statusHint.paused
-        : null
-  /** The developer tools, and what the person's own hand needs: in the bar over an agent's tab, beside the tabs over their own. */
-  const handTools = (small: boolean) => {
-    const look = small ? 'icon-button' : 'button small'
-    const size = small ? 17 : 15
-    const layout = wideAnyway ? t.phoneLayout : t.wideLayout
-    const Layout = wideAnyway ? Smartphone : Monitor
-    return (
-      <>
-        <button
-          type="button"
-          ref={toolsButton}
-          className="icon-button"
-          aria-label={t.devtools.label}
-          title={t.devtools.open}
-          aria-pressed={toolsOpen}
-          onClick={() => showTools(!toolsOpen)}
-        >
-          <SquareTerminal size={17} strokeWidth={1.75} aria-hidden="true" />
-        </button>
-        {control && narrow ? (
-          <button
-            type="button"
-            className={look}
-            aria-label={small ? layout : undefined}
-            title={small ? layout : undefined}
-            onClick={() => setWideAnyway(!wideAnyway)}
-          >
-            <Layout size={size} strokeWidth={1.75} aria-hidden="true" />
-            {small ? null : layout}
-          </button>
-        ) : null}
-        {control && coarse ? (
-          <button
-            type="button"
-            className={look}
-            aria-label={small ? t.keyboard : undefined}
-            title={small ? t.keyboard : undefined}
-            onClick={() => field.current?.focus()}
-          >
-            <Keyboard size={size} strokeWidth={1.75} aria-hidden="true" />
-            {small ? null : t.keyboard}
-          </button>
-        ) : null}
-      </>
-    )
-  }
   const waitingWords = allowed.flatMap((a) => [
     ...(a.help ? [t.needs.help(a.name)] : []),
     ...(a.approvals.length ? [t.needs.approval(a.name)] : []),
   ])
 
+  const compact = coarse && narrow
+  const tools =
+    tabId !== null && !blank && toolsOpen ? (
+      <DevTools
+        key={tabId}
+        log={logs.of(tabId)}
+        ask={askTools}
+        control={control}
+        full={narrow}
+        visible={linked && onScreen}
+        onReload={() => live.go('reload')}
+        onClose={() => showTools(false)}
+      />
+    ) : null
+  const strip = { projectId, row, agents: desk.agents, shown: tabId, canAdd: !retired, actions }
+
   return (
-    <section className="browser-pane" aria-label={t.label}>
+    <section ref={pane} className="browser-pane" aria-label={t.label}>
       <div className="browser-main">
         <p className="visually-hidden" role="status">
-          {[tab ? status : '', ...waitingWords].filter(Boolean).join('。')}
+          {[agent ? statusOf(agent) : '', ...waitingWords].filter(Boolean).join('。')}
         </p>
 
-        <Tabs
-          tabs={desk.tabs}
-          agents={desk.agents}
-          shown={tabId}
-          adding={adding}
-          canAdd={!retired}
-          onPick={(id) => {
-            setPicked(id)
-            setAdding(false)
-          }}
-          onAdd={() => setAdding(true)}
-          onClose={(id) => void run(() => api.call('browser.close_tab', { projectId, tab: id }))}
-          tools={tab?.lane === null ? handTools(true) : null}
-        />
+        {compact ? null : <TabStrip {...strip} />}
 
-        <AddressBar
-          key={tab ? `${tab.id} ${tab.url}` : 'new'}
-          tab={tab}
-          control={control}
-          canOpen={!retired}
-          busy={busy}
-          fresh={adding}
-          onGo={(url) => visit(url, tab)}
-          onBack={() => live.send({ type: 'input', input: { type: 'go', to: 'back' } })}
-          onForward={() => live.send({ type: 'input', input: { type: 'go', to: 'forward' } })}
-          onReload={() => live.send({ type: 'input', input: { type: 'go', to: 'reload' } })}
-        />
+        <div className="browser-tools" data-compact={compact || undefined}>
+          {(tab ? control : !retired) && !compact ? (
+            <>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t.back}
+                title={t.back}
+                disabled={!tab?.back}
+                onClick={page.back}
+              >
+                <ArrowLeft size={18} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t.forward}
+                title={t.forward}
+                disabled={!tab?.forward}
+                onClick={page.forward}
+              >
+                <ArrowRight size={18} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={tab?.loading ? t.stop : t.reload}
+                title={tab?.loading ? t.stop : t.reload}
+                disabled={!tab || blank}
+                onClick={tab?.loading ? page.stop : page.reload}
+              >
+                {tab?.loading ? (
+                  <X size={18} strokeWidth={1.75} aria-hidden="true" />
+                ) : (
+                  <RotateCw size={16} strokeWidth={1.75} aria-hidden="true" />
+                )}
+              </button>
+            </>
+          ) : null}
+          <Omnibox
+            key={tabId}
+            tab={tab}
+            editable={tab ? control : !retired}
+            fresh={fresh !== null && fresh === tabId && !coarse}
+            spins={compact}
+            input={address}
+            onGo={goTo}
+            onReload={page.reload}
+            onLeave={toPage}
+          />
+          {control && coarse && !blank && !trouble ? (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t.keyboard}
+              title={t.keyboard}
+              onClick={() => field.current?.focus()}
+            >
+              <Keyboard size={18} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          ) : null}
+          {compact ? <TabList {...strip} /> : null}
+          <MoreMenu
+            tab={tab}
+            control={control}
+            compact={compact}
+            keys={!coarse}
+            canAdd={!retired}
+            canClear={!retired}
+            wide={control && narrow ? wideAnyway : null}
+            toolsOpen={toolsOpen}
+            trigger={more}
+            page={page}
+            onAdd={actions.add}
+            onTools={() => showTools(!toolsOpen)}
+            onWide={setWideAnyway}
+            onClear={() => setClearing(true)}
+          />
+        </div>
 
-        {tab && tab.lane !== null ? (
-          <div className="browser-bar" data-state={agent?.state} data-acting={agent?.acting || undefined}>
-            <span className="browser-bar-icon" aria-hidden="true">
-              {control ? <Hand size={17} strokeWidth={1.75} /> : <Bot size={17} strokeWidth={1.75} />}
-            </span>
-            <div className="browser-bar-text">
-              <strong>{status}</strong>
-              {tab.app && agent ? <span>{t.trying(tab.app, agent.name, control)}</span> : null}
-              {hint ? <span className="muted">{hint}</span> : null}
-            </div>
-            <div className="browser-bar-actions">
-              {handTools(false)}
-              {agent?.state === 'on' ? (
-                <button type="button" className="button small" disabled={busy} onClick={() => steer(agent, 'pause')}>
-                  <Pause size={15} strokeWidth={1.75} aria-hidden="true" />
-                  {t.pause}
-                </button>
-              ) : null}
-              {agent?.state === 'paused' ? (
-                <button type="button" className="button small" disabled={busy} onClick={() => steer(agent, 'resume')}>
-                  <Play size={15} strokeWidth={1.75} aria-hidden="true" />
-                  {t.resume}
-                </button>
-              ) : null}
-              {agent && agent.state !== 'human' && !retired ? (
-                <button
-                  type="button"
-                  className="button small"
-                  disabled={busy}
-                  aria-label={t.takeOf(agent.name)}
-                  onClick={() => steer(agent, 'take')}
-                >
-                  <Hand size={15} strokeWidth={1.75} aria-hidden="true" />
-                  {t.take}
-                </button>
-              ) : null}
-              {agent?.state === 'human' ? (
-                <button
-                  type="button"
-                  ref={giveBack}
-                  className="button small primary"
-                  disabled={busy}
-                  aria-label={t.giveBackTo(agent.name)}
-                  onClick={() => steer(agent, 'give_back')}
-                >
-                  {t.giveBack}
-                </button>
-              ) : null}
-            </div>
-          </div>
+        {tab && agent ? (
+          <AgentBar
+            tab={tab}
+            agent={agent}
+            busy={busy}
+            retired={retired}
+            giveBack={giveBack}
+            onControl={(to) => steer(agent, to)}
+          />
         ) : null}
 
         <div className="browser-cards">
@@ -418,10 +513,7 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
                 approval={ap}
                 busy={busy}
                 shown={ap.tab === tabId}
-                onSee={() => {
-                  setPicked(ap.tab)
-                  setAdding(false)
-                }}
+                onSee={() => setPicked(ap.tab)}
                 onDecide={(decision) =>
                   void run(async () => {
                     await api.call('browser.decide', { projectId, approvalId: ap.id, decision })
@@ -445,20 +537,37 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
         </div>
 
         <div ref={setStage} className="browser-stage">
-          {tab ? (
+          {tab && !blank ? (
             <Stage
               live={live}
               state={state}
               title={tab.title}
               control={control}
               phone={phone}
+              covered={trouble !== null}
               field={field}
-              onLeave={() => (giveBack.current ?? document.getElementById('browser-address'))?.focus()}
+              onLeave={() => (giveBack.current ?? address.current)?.focus()}
             />
+          ) : retired ? (
+            <p className="browser-over muted">{t.retired}</p>
           ) : (
-            <Empty retired={retired} anyAllowed={allowed.length > 0} />
+            <NewTab key={tabId} onGo={(url) => void goTo(url)} />
           )}
-          {tab && !state.frame ? (
+          {findOpen ? (
+            <FindBar
+              live={live}
+              words={words}
+              field={findField}
+              step={findStep}
+              onWords={setWords}
+              onClose={() => {
+                setFinding(null)
+                toPage()
+              }}
+            />
+          ) : null}
+          {trouble ? <ErrorPage trouble={trouble} onRetry={control ? page.reload : null} /> : null}
+          {tab && !blank && !trouble && !state.frame ? (
             <p className="browser-over muted" role="status">
               {!linked ? (
                 t.lost
@@ -469,7 +578,7 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
               )}
             </p>
           ) : null}
-          {tab && state.frame && (!linked || !desk.running) ? (
+          {tab && !blank && !trouble && state.frame && (!linked || !desk.running) ? (
             <p className="browser-over" data-veil="" role="status">
               {linked ? (
                 <>
@@ -483,26 +592,18 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
               )}
             </p>
           ) : null}
+          {/* Over the page only: an agent's bar stays in reach. */}
+          {narrow ? tools : null}
         </div>
-        {tabId !== null && toolsOpen ? (
-          <DevTools
-            key={tabId}
-            log={logs.of(tabId)}
-            ask={askTools}
-            control={control}
-            full={narrow}
-            visible={linked && onScreen}
-            onReload={() => live.send({ type: 'input', input: { type: 'go', to: 'reload' } })}
-            onClose={() => showTools(false)}
-          />
-        ) : null}
+        {narrow ? null : tools}
       </div>
       <PageMenu
         live={live}
-        onOpen={(url, show) => visit(url, undefined, show)}
+        onOpen={(url, show) => void visit(url, { beside: tabId, show })}
         onInspect={() => showTools(true)}
         returnTo={() => (coarse ? null : field.current)}
       />
+      <Wipe projectId={projectId} open={clearing} onClose={() => setClearing(false)} />
     </section>
   )
 }
@@ -523,89 +624,6 @@ function Asleep({ onReopen }: { onReopen: () => void }) {
   )
 }
 
-/** The row scrolls, and the buttons beside it can leave room for little more than one tab. */
-const reveal = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-
-function Tabs({
-  tabs,
-  agents,
-  shown,
-  adding,
-  canAdd,
-  onPick,
-  onAdd,
-  onClose,
-  tools,
-}: {
-  tools: ReactNode
-  tabs: readonly Tab[]
-  agents: readonly DeskAgent[]
-  shown: string | null
-  adding: boolean
-  canAdd: boolean
-  onPick: (id: string) => void
-  onAdd: () => void
-  onClose: (id: string) => void
-}) {
-  const names = useMemo(() => new Map(agents.map((a) => [a.agentId as string, a])), [agents])
-  if (tabs.length === 0) return null
-  return (
-    <nav className="browser-tabs" aria-label={t.tabs}>
-      <ul>
-        {tabs.map((x) => {
-          const owner = x.lane === null ? null : names.get(x.lane)
-          const title = x.title || t.untitled
-          return (
-            <li
-              key={x.id}
-              ref={x.id === shown ? reveal : undefined}
-              className="browser-tab"
-              data-shown={x.id === shown || undefined}
-            >
-              <button
-                type="button"
-                className="browser-tab-pick"
-                aria-current={x.id === shown ? 'true' : undefined}
-                title={title}
-                onClick={() => onPick(x.id)}
-              >
-                {owner ? (
-                  <Bot size={14} strokeWidth={1.75} aria-hidden="true" />
-                ) : (
-                  <UserRound size={14} strokeWidth={1.75} aria-hidden="true" />
-                )}
-                <span className="browser-tab-title">{title}</span>
-                <span className="browser-tab-owner">{owner ? owner.name : t.mine}</span>
-              </button>
-              <button
-                type="button"
-                className="icon-button small"
-                aria-label={t.closeTab(title)}
-                onClick={() => onClose(x.id)}
-              >
-                <X size={14} strokeWidth={1.75} aria-hidden="true" />
-              </button>
-            </li>
-          )
-        })}
-      </ul>
-      {canAdd ? (
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t.newTab}
-          title={t.newTab}
-          aria-pressed={adding}
-          onClick={onAdd}
-        >
-          <Plus size={17} strokeWidth={1.75} aria-hidden="true" />
-        </button>
-      ) : null}
-      <div className="browser-tab-tools">{tools}</div>
-    </nav>
-  )
-}
-
 /** The page's size on this screen. null: a computer's usual size, drawn as small as it must be. */
 function sizeFor(stage: HTMLElement, phone: boolean, wideAnyway: boolean): PageSize | null {
   if (wideAnyway) return null
@@ -621,95 +639,4 @@ function sizeFor(stage: HTMLElement, phone: boolean, wideAnyway: boolean): PageS
     touch: false,
     sharp,
   }
-}
-
-function AddressBar({
-  tab,
-  control,
-  canOpen,
-  busy,
-  fresh,
-  onGo,
-  onBack,
-  onForward,
-  onReload,
-}: {
-  tab: Tab | undefined
-  control: boolean
-  canOpen: boolean
-  busy: boolean
-  /** The person just asked for a new tab. */
-  fresh: boolean
-  onGo: (url: string) => void
-  onBack: () => void
-  onForward: () => void
-  onReload: () => void
-}) {
-  const [value, setValue] = useState(tab?.url ?? '')
-  const editable = tab ? control : canOpen
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    const typed = value.trim()
-    if (typed && editable) onGo(destination(typed))
-  }
-  return (
-    <form className="browser-address" onSubmit={submit}>
-      {tab && control ? (
-        <>
-          <button type="button" className="icon-button" aria-label={t.back} title={t.back} onClick={onBack}>
-            <ArrowLeft size={17} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-          <button type="button" className="icon-button" aria-label={t.forward} title={t.forward} onClick={onForward}>
-            <ArrowRight size={17} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-          <button type="button" className="icon-button" aria-label={t.reload} title={t.reload} onClick={onReload}>
-            <RotateCw size={16} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-        </>
-      ) : null}
-      <input
-        id="browser-address"
-        className="input"
-        type="text"
-        inputMode="url"
-        enterKeyHint="go"
-        autoCapitalize="off"
-        autoComplete="off"
-        spellCheck={false}
-        aria-label={t.address}
-        placeholder={t.addressHint}
-        value={value}
-        readOnly={!editable}
-        // biome-ignore lint/a11y/noAutofocus: the person just pressed "new tab"
-        autoFocus={fresh}
-        onChange={(e) => setValue(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && isComposing(e)) e.preventDefault()
-        }}
-      />
-      {editable ? (
-        <button type="submit" className="button" disabled={busy || !value.trim()}>
-          {t.go}
-        </button>
-      ) : null}
-    </form>
-  )
-}
-
-function Empty({ retired, anyAllowed }: { retired: boolean; anyAllowed: boolean }) {
-  return (
-    <div className="browser-empty">
-      <h2>{t.emptyTitle}</h2>
-      <p>{retired ? t.retired : t.emptyBody}</p>
-      {anyAllowed || retired ? null : (
-        <p>
-          {t.emptyNoAgent}{' '}
-          <button type="button" className="link-button" onClick={() => openSettings('agents')}>
-            {t.openSettings}
-          </button>
-        </p>
-      )}
-      <p className="muted">{t.ownOnly}</p>
-    </div>
-  )
 }

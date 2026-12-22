@@ -50,7 +50,7 @@ function itemsOf(
 ): Item[][] {
   const { link, image, selection, editable } = spot
   const words = selection.replace(/\s+/g, ' ').trim()
-  const go = (to: 'back' | 'forward' | 'reload') => () => live.send({ type: 'input', input: { type: 'go', to } })
+  const go = (to: 'back' | 'forward' | 'reload') => () => live.go(to)
   const paste = async () => {
     try {
       const clip = await navigator.clipboard.readText()
