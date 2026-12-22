@@ -460,6 +460,13 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 461. **開放設定用 `platform` 動作寫 aina.db，不走 `WriteTx`。** 寫在專案的 `data.db`，撤銷和倒回就能把關掉的 APP 再打開。紀錄用 `withEvent` 和設定在同一個交易。
 462. **刪掉的 APP 由 `closeGone` 收掉設定，每次寫入之後都跑。** 刪除、撤銷和倒回走不同的路，逐一接會漏。它只看這個專案有設定的 APP，通常一個都沒有。
 
+**文件的圖片（決定 37）**
+
+670. **第 110 條到此為止：寫入不能再放外部圖片網址。** `blocks.ts` 仍然接受 `http` 網址，因為已經存下的列要讀得回來（`loadDoc` 解析不了就丟錯）。新的網址由 `kinds/doc/pictures.ts` 的 `checkPictures` 在動作裡擋，文件原本就有的照舊通過，所以移動和改寬度不會卡住。撤銷和倒回只走 committer，不經過這條。
+671. **圖片的大小存在區塊裡（`naturalWidth`、`naturalHeight`），Markdown 寫在網址後面的查詢字串。** Markdown 沒有寫寬度的語法，分開存的話 AI 夥伴搬一段就掉了。編輯器插入時用瀏覽器量，AI 夥伴寫入時伺服器用 `core/image-size.ts` 讀檔頭，JPEG 依 EXIF 轉向交換寬高。
+672. **圖片區塊的 Markdown 由 Aina 自己寫。** BlockNote 把有說明文字的圖寫成 `<figure>` HTML，讀回來就不是同一個區塊了。
+673. **`actions/file-refs.ts` 多一個 `fileMime`。** `kinds/doc` 要確認某個版本真的是圖片，而種類之間不能互相 import。
+
 ## Open questions and risks
 
 - 建立還原點會卡住事件迴圈：1 GiB 專案第一個點約 8 秒，之後約 1.5 秒（第 61 條）。倒回整個 1 GiB 專案沒有量。要縮短得把切塊移到 worker，那需要第二條連線讀 data.db。

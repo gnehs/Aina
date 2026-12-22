@@ -16,12 +16,21 @@ export type FileRef = {
 /** The files with these ids, in the trash or not; null: every file that is not in the trash. */
 export type FileRefs = (view: ReadView, ids: ReadonlySet<string> | null) => FileRef[]
 
-let look: FileRefs | null = null
+/** The type of one version of a file, in the trash or not; null when there is no such version. */
+export type FileMime = (view: ReadView, fileId: string, version: number) => string | null
 
-/** Called once by registry.ts: a database cell names files of the library, and one kind may not import another. */
-export function registerFileRefs(refs: FileRefs): void {
+let look: FileRefs | null = null
+let typeOf: FileMime | null = null
+
+/**
+ * Called once by registry.ts: a database cell and a doc's picture name files of the library, and one kind
+ * may not import another.
+ */
+export function registerFileRefs(refs: FileRefs, mime: FileMime): void {
   if (look) throw new Error('registerFileRefs: already registered')
   look = refs
+  typeOf = mime
 }
 
 export const fileRefs: FileRefs = (view, ids) => look?.(view, ids) ?? []
+export const fileMime: FileMime = (view, fileId, version) => typeOf?.(view, fileId, version) ?? null

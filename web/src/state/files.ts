@@ -157,6 +157,10 @@ export function useLibrary(projectId: ProjectId, trash = false): Library {
   }, [projectId, trash])
   return useSyncExternalStore(subscribe, () => heldLibrary(projectId, trash))
 }
+/** The list as last read, without reading it: for what only shows beside something that does. */
+export function useHeldLibrary(projectId: ProjectId): Library {
+  return useSyncExternalStore(subscribe, () => heldLibrary(projectId))
+}
 export function heldLibrary(projectId: ProjectId, trash = false): Library {
   const held = heldOf(projectId)
   return libraryOf(held, trash ? held.trash : held.live)

@@ -6,17 +6,18 @@ import {
   defaultStyleSpecs,
   imageParse,
 } from '@blocknote/core'
-import { FilePanelExtension } from '@blocknote/core/extensions'
 import { createReactBlockSpec } from '@blocknote/react'
-import { AppWindow, ExternalLink, Image as ImageIcon, ImageOff, LayoutDashboard } from 'lucide-react'
+import { AppWindow, ExternalLink, Image as ImageIcon, LayoutDashboard } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../../../api/client'
 import { isNodeKind, type NodeId, type ProjectId } from '../../../domain'
-import { navigate, useRoute } from '../../../state/router'
+import { navigate } from '../../../state/router'
 import { nodeById } from '../../../state/workspace'
 import { text } from '../../../text'
 import { iconOfKind } from '../../icons'
 import '../../../styles/import.css'
+import { parseStoredImage } from './blocks'
+import { StoredImage } from './images'
 
 /** The kinds an embed may point at, as in server/src/kinds/doc/blocks.ts. */
 const EMBED_KINDS = ['sheet', 'database', 'dashboard', 'app'] as const
@@ -135,59 +136,26 @@ function ImageLink({ url, name }: { url: string; name: string }) {
   )
 }
 
-/** An image kept in the project's library: `aina://file/<id>/<version>`, as server/src/kinds/doc/blocks.ts. */
-const STORED_IMAGE = /^aina:\/\/file\/(fl_[0-9A-Z]{26})\/([1-9]\d{0,8})$/
-
-/** A picture this server holds, so it is shown as itself. */
-function StoredImage({ fileId, version, name, caption }: Stored) {
-  const route = useRoute()
-  const [failed, setFailed] = useState(false)
-  if (route.name !== 'node') return null
-  const src = `/api/files/content/${encodeURIComponent(route.projectId)}/${fileId}/${version}`
-  return (
-    <figure className="doc-image" contentEditable={false}>
-      {failed ? (
-        <span className="doc-image-link">
-          <ImageOff size={18} strokeWidth={1.75} aria-hidden="true" />
-          {text.doc.image.failed(caption || name)}
-        </span>
-      ) : (
-        <img src={src} alt={caption || name} draggable={false} onError={() => setFailed(true)} />
-      )}
-      {caption ? <figcaption>{caption}</figcaption> : null}
-    </figure>
-  )
-}
-type Stored = { fileId: string; version: string; name: string; caption: string }
-
 /**
  * Images are addresses on other sites. The page's CSP loads images from Aina itself only, so a doc
  * cannot be used to track who reads it: such an image shows as a link card. One in the file library is
  * on this server and shows as a picture (rationale.md, Implementation reconciliation).
  */
-const imageBlock = createReactBlockSpec(createImageBlockConfig, {
+const imageConfig = (options: NonNullable<Parameters<typeof createImageBlockConfig>[0]> = {}) => {
+  const config = createImageBlockConfig(options)
+  const size = { default: undefined, type: 'number' as const }
+  return { ...config, propSchema: { ...config.propSchema, naturalWidth: size, naturalHeight: size } }
+}
+const imageBlock = createReactBlockSpec(imageConfig, {
   meta: { fileBlockAccept: ['image/*'] },
   parse: imageParse(),
   runsBefore: ['file'],
   render: ({ block, editor }) => {
-    const [, fileId, version] = STORED_IMAGE.exec(block.props.url) ?? []
-    const { name, caption } = block.props
-    if (fileId && version) {
-      return <StoredImage key={block.props.url} fileId={fileId} version={version} name={name} caption={caption} />
+    const { name } = block.props
+    if (parseStoredImage(block.props.url)) {
+      return <StoredImage block={block} editor={editor} />
     }
-    return block.props.url ? (
-      <ImageLink url={block.props.url} name={name} />
-    ) : (
-      <button
-        type="button"
-        className="doc-image-add"
-        contentEditable={false}
-        onClick={() => editor.getExtension(FilePanelExtension)?.showMenu(block.id)}
-      >
-        <ImageIcon size={18} strokeWidth={1.75} aria-hidden="true" />
-        {text.doc.image.add}
-      </button>
-    )
+    return block.props.url ? <ImageLink url={block.props.url} name={name} /> : null
   },
   toExternalHTML: ({ block }) => (block.props.url ? <img src={block.props.url} alt={block.props.name} /> : null),
 })

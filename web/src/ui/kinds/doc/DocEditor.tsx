@@ -6,8 +6,6 @@ import {
   BasicTextStyleButton,
   BlockTypeSelect,
   CreateLinkButton,
-  FileCaptionButton,
-  FileReplaceButton,
   FormattingToolbar,
   FormattingToolbarController,
   getDefaultReactSlashMenuItems,
@@ -17,7 +15,7 @@ import {
   useCreateBlockNote,
 } from '@blocknote/react'
 import { MantineProvider } from '@mantine/core'
-import { type KeyboardEvent, useEffect, useMemo, useRef } from 'react'
+import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useEffect, useMemo, useRef } from 'react'
 import { workspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { type Block, coerce, isList, normalize, stable } from './blocks'
@@ -130,10 +128,15 @@ export function DocEditor({
   session,
   editable,
   onEditor,
+  onPictures,
+  onPickPicture,
 }: {
   session: DocSession
   editable: boolean
   onEditor: (editor: Editor | null) => void
+  /** Picture files pasted or let go here, to go after the block `after`. */
+  onPictures: (files: File[], after: string | null) => void
+  onPickPicture: (after: string) => void
 }) {
   const initial = useMemo(() => session.document(), [session])
   const editor = useCreateBlockNote(
@@ -193,10 +196,36 @@ export function DocEditor({
     }
   }
 
+  /**
+   * Files among what is pasted or dropped are taken before the editor sees them: it would make a block with
+   * nothing in it. Pasted text that carries a picture of itself (a word processor) stays text.
+   */
+  const takeFiles = (e: ClipboardEvent | DragEvent, data: DataTransfer | null, after: () => string | null) => {
+    const files = [...(data?.files ?? [])]
+    if (!editable || !data || !files.length) return
+    const html = data.getData('text/html')
+    if (html && new DOMParser().parseFromString(html, 'text/html').body.textContent?.trim()) return
+    e.preventDefault()
+    e.stopPropagation()
+    onPictures(files, after())
+  }
+
   return (
     <div
       className="doc-editor"
       onKeyDownCapture={onKeyDownCapture}
+      onPasteCapture={(e) =>
+        takeFiles(e, e.clipboardData, () => topOf(editor, editor.getTextCursorPosition().block.id))
+      }
+      onDragOverCapture={(e) => {
+        if (editable && e.dataTransfer.types.includes('Files')) e.preventDefault()
+      }}
+      onDropCapture={(e) =>
+        takeFiles(e, e.dataTransfer, () => {
+          const at = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('.bn-block-outer')
+          return at?.dataset.id ? topOf(editor, at.dataset.id) : null
+        })
+      }
       onCompositionStartCapture={() => {
         composing.current = true
       }}
@@ -213,6 +242,7 @@ export function DocEditor({
           theme={{ light: theme, dark: theme }}
           formattingToolbar={false}
           slashMenu={false}
+          filePanel={false}
           onChange={() => {
             if (!applying.current && !composing.current) session.changed()
           }}
@@ -222,8 +252,6 @@ export function DocEditor({
             formattingToolbar={() => (
               <FormattingToolbar>
                 <BlockTypeSelect key="type" />
-                <FileCaptionButton key="caption" />
-                <FileReplaceButton key="replace" />
                 <BasicTextStyleButton basicTextStyle="bold" key="bold" />
                 <BasicTextStyleButton basicTextStyle="italic" key="italic" />
                 <BasicTextStyleButton basicTextStyle="strike" key="strike" />
@@ -244,7 +272,14 @@ export function DocEditor({
                     (a, b) =>
                       GROUP_ORDER.indexOf(a.item.group ?? '') - GROUP_ORDER.indexOf(b.item.group ?? '') || a.i - b.i,
                   )
-                  .map(({ item }) => item),
+                  .map(({ item }) =>
+                    'key' in item && item.key === 'image'
+                      ? {
+                          ...item,
+                          onItemClick: () => onPickPicture(topOf(editor, editor.getTextCursorPosition().block.id)),
+                        }
+                      : item,
+                  ),
                 query,
               )
             }

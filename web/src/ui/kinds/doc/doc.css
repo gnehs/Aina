@@ -13,6 +13,9 @@
   position: absolute;
   inset-block-start: 14px;
   inset-inline-end: 48px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 /* A problem needs reading and a button, so it takes a row of its own. */
@@ -83,11 +86,6 @@
     margin-inline-start: -54px;
     padding-inline-start: 54px;
   }
-}
-
-/* Images are link cards until the file library exists, so no resize handles. */
-.doc-editor .bn-resize-handle {
-  display: none;
 }
 
 .doc-embed,
@@ -232,22 +230,131 @@
   }
 }
 
-.doc-image-add {
+.doc-add-image {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.doc-image {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+}
+
+.doc-image img,
+.doc-image-room {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-m);
+}
+
+.doc-image-room {
+  background: var(--paper-sidebar);
+}
+
+.doc-image figcaption {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.doc-image-edit {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--paper-raised);
+  color: var(--icon-strong);
+  cursor: pointer;
+}
+
+/* Out of the way for a pointer until it is over the picture; a touch screen has no hover to show it with. */
+@media (hover: hover) {
+  .doc-image:not(:hover) .doc-image-edit:not(:focus-visible) {
+    clip-path: inset(50%);
+  }
+}
+
+.doc-image-quiet {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   width: 100%;
   padding: 12px;
   border: 1px dashed var(--line-strong);
   border-radius: var(--radius-m);
-  background: var(--paper-sidebar);
   color: var(--ink-muted);
-  font: inherit;
+  font-size: 14px;
+  user-select: none;
+}
+
+.doc-uploads {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.doc-uploads li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+}
+
+.doc-uploads li > :first-child {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.doc-picker-title {
+  margin: 16px 0 8px;
+  font-size: 14px;
+}
+
+.doc-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+  max-height: 40dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 2px;
+  list-style: none;
+}
+
+.doc-picker button {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--paper-sidebar);
   cursor: pointer;
 }
 
-.doc-image-add:hover {
-  background: var(--hover);
+.doc-picker img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 /*

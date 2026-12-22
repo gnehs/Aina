@@ -4,7 +4,7 @@
  * cut to size and what that cost is counted.
  */
 import { ulid } from '../../core/ids'
-import { checkBlock, type DocBlock, isSafeHref, isSafeImageUrl, LIST_TYPES } from './blocks'
+import { checkBlock, type DocBlock, isSafeHref, LIST_TYPES, parseFileUrl } from './blocks'
 
 export type Unfit = 'look' | 'link' | 'image' | 'media' | 'mergedCells' | 'block'
 export type Fitted = { readonly blocks: DocBlock[]; readonly unfit: { readonly [K in Unfit]?: number } }
@@ -37,7 +37,8 @@ const oneLine = (s: string) => clean(s).replace(/\s+/g, ' ').trim().slice(0, 500
 
 /**
  * `images` gives the address a picture taken out of the file is stored at. A picture that is not in it and
- * not on the web was beside the file on someone's disk.
+ * not on the web was beside the file on someone's disk. One on the web becomes a link: a doc shows
+ * pictures of the library only.
  */
 export function fitBlocks(loose: readonly unknown[], images: Readonly<Record<string, string>>): Fitted {
   const unfit: { [K in Unfit]?: number } = {}
@@ -173,12 +174,14 @@ export function fitBlocks(loose: readonly unknown[], images: Readonly<Record<str
         const url = images[str(props.url)] ?? str(props.url)
         const caption = oneLine(str(props.caption))
         const name = oneLine(str(props.name))
-        if (isSafeImageUrl(url)) {
+        if (parseFileUrl(url)) {
           return [draft('image', { textAlignment: 'left', backgroundColor: 'default', name, url, caption })]
         }
         lose('image')
-        const shown = caption || name
-        return shown ? [paragraph([{ type: 'text', text: shown, styles: {} }])] : []
+        const web = /^https?:\/\//i.test(url) && isSafeHref(url)
+        const words: Words[] = [{ type: 'text', text: caption || name || (web ? oneLine(url) : ''), styles: {} }]
+        if (!words[0]?.text) return []
+        return [paragraph(web ? [{ type: 'link', href: url, content: words }] : words)]
       }
       case 'file':
       case 'video':

@@ -255,7 +255,7 @@ const refused: Record<string, unknown> = {
     type: 'quote',
     props: { textColor: 'default', backgroundColor: 'default' },
   },
-  imageWidth: {
+  imageZeroWidth: {
     id: crypto.randomUUID(),
     type: 'image',
     props: {
@@ -264,7 +264,7 @@ const refused: Record<string, unknown> = {
       name: 'a.png',
       url: 'https://example.com/a.png',
       caption: '',
-      previewWidth: 200,
+      previewWidth: 0,
     },
     children: [],
   },

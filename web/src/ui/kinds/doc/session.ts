@@ -1,5 +1,5 @@
 import { failureOf } from '../../../api/failure'
-import { type Block, textOf } from './blocks'
+import { type Block, imageUrls, insertedAfter, linkedExternal, textOf } from './blocks'
 import {
   type Clash,
   fold,
@@ -196,6 +196,17 @@ export class DocSession {
     this.saveIn(Math.max(0, Math.min(QUIET_MS, this.firstEdit + MAX_WAIT_MS - now)))
   }
 
+  /** Puts a new block in, open editor or not: a picture whose upload has just finished. */
+  insert(block: Block, after: string | null) {
+    if (this.state.phase !== 'ready') return
+    if (this.surface.composing()) {
+      this.link.later(QUIET_MS, () => this.insert(block, after))
+      return
+    }
+    this.surface.write(insertedAfter(this.surface.read(), after, block))
+    this.changed()
+  }
+
   private saveIn(ms: number) {
     this.stopTimer?.()
     this.stopTimer = this.link.later(ms, () => void this.save())
@@ -218,7 +229,13 @@ export class DocSession {
     this.firstEdit = null
     try {
       if (this.waiting) await this.readNow()
-      const doc = this.surface.read()
+      let doc = this.surface.read()
+      const served = imageUrls([...this.synced.server.values()].map((k) => k.block))
+      const linked = linkedExternal(doc, served)
+      if (linked !== doc) {
+        this.surface.write(linked)
+        doc = this.surface.read()
+      }
       this.know(settled(this.synced, doc))
       const save = toSend(this.synced, doc)
       if (nothingToSend(save)) {
