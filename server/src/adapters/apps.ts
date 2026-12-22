@@ -305,7 +305,10 @@ export function createAppSite(deps: {
     origin: string,
     who: Who,
   ): Promise<{ response: Response; build: Build | null }> {
-    const { body, policy, build } = await answer(request, origin, who)
+    const { body, policy, build } = await answer(request, origin, who).catch((e): Answer => {
+      console.error('apps: a request failed', e)
+      return inert(failure('internal', text.errors.internal, 500))
+    })
     for (const [name, value] of Object.entries(policy)) body.headers.set(name, value)
     return { response: body, build: build ?? null }
   }

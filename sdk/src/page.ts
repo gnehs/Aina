@@ -2,6 +2,8 @@
  * Runs before the app (server/src/apps/bundle.ts). An app's page has no origin of its own, so a few things
  * a page usually has are not there. What can be made up for is made up for here.
  */
+// First, before anything that could fail.
+import './closed'
 import './errors'
 import { base } from './host'
 

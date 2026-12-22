@@ -567,8 +567,9 @@ export function createApps(deps: AppDeps) {
       const h = gate.open(session, at.projectId, { mode: 'read', role: 'view' })
       if (!h.ok) return
       const store = storeOf(h.value)
-      const stack = originalPlaces(e.stack, builds.map(store, at.build.id))
-      builds.addError(store, at.nodeId, { buildId: at.build.id, message: e.message, stack, path: e.path }, iso())
+      const stack = withoutKeys(originalPlaces(e.stack, builds.map(store, at.build.id)))
+      const [message, path] = [withoutKeys(e.message), withoutKeys(e.path)]
+      builds.addError(store, at.nodeId, { buildId: at.build.id, message, stack, path }, iso())
     },
   }
 
@@ -595,6 +596,9 @@ export function createApps(deps: AppDeps) {
 export type Apps = ReturnType<typeof createApps>
 export type AppOverview = Awaited<ReturnType<Apps['project']['overview']>>
 export type { AppPlace }
+
+/** The addresses of an app's own files hold a key to them, and whoever reads the error is someone else. */
+const withoutKeys = (s: string) => s.replace(/(_aina\/(?:p|file)\/)[^\s"'<>()/]+(?:[^\s"'<>()]*(?=\/))?/g, '$1…')
 
 /**
  * `https://…/app/trip/_aina/p/…/app-HASH.js:1:2345` → `apps/trip/src/main.tsx:12:5`. The map stays on the server; where the
