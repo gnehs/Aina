@@ -189,6 +189,7 @@ describe('what one request may ask', () => {
 })
 
 describe('a table that is full', () => {
+  const retype = (type: string) => ({ op: 'retype', column: '名稱', type })
   /** Rows put in directly: filling a table through the action takes many requests. */
   const fill = (s: Awaited<ReturnType<typeof setup>>, n: number, words: (i: number) => string) =>
     s.raw((tx) => {
@@ -205,11 +206,7 @@ describe('a table that is full', () => {
     expect(issues(await s.write({ rows: [put('多的', 'row_7')] }))).toContain('50,000')
     value(await s.write({ rows: [put('換的', 'row_7')], deletes: ['row_8'] }))
     expect((await s.query({ offset: 7, limit: 3 })).rows.map((r) => r.cells.名稱)).toEqual(['7', '換的', '9'])
-    const back = Array.from({ length: 100 }, (_, i) => ({
-      op: 'retype',
-      column: '名稱',
-      type: i % 2 ? 'text' : 'select',
-    }))
+    const back = Array.from({ length: 100 }, (_, i) => retype(i % 2 ? 'text' : 'select'))
     expect(issues(await s.schema(back, { discard: true }))).toContain('分成幾次')
     s.w.close()
   })
@@ -228,15 +225,21 @@ describe('a table that is full', () => {
     s.w.close()
   })
 
+  test('long values go from one type to another once in a request, not back and forth', async () => {
+    const s = await setup()
+    fill(s, 1000, (i) => `https://example.com/${i}/${'a'.repeat(3900)}`)
+    const ops = (n: number) => Array.from({ length: n }, (_, i) => retype(i % 2 ? 'text' : 'url'))
+    value(await s.schema(ops(2), { dry_run: true }))
+    expect(issues(await s.schema(ops(20), { dry_run: true }))).toContain('分成幾次')
+    s.w.close()
+  })
+
   test('a type change that would make the content too big is refused whole', async () => {
     const s = await setup()
     // Each two-character name becomes an option id of thirty.
     const names = Array.from({ length: 200 }, (_, i) => i.toString(36)).join(',')
     fill(s, 4000, () => names)
-    const ops = [
-      { op: 'rename', column: '日期', name: '哪天' },
-      { op: 'retype', column: '名稱', type: 'multi' },
-    ]
+    const ops = [{ op: 'rename', column: '日期', name: '哪天' }, retype('multi')]
     const before = await s.basis()
     expect(issues(await s.schema(ops))).toContain('2,000 萬字')
     const { columns, rows } = await s.query({ limit: 1 })
@@ -364,6 +367,7 @@ describe('values fit their columns', () => {
     ['日期', '明天', '2026-04-01'],
     ['類別', '美食', 'addOptions'],
     ['網站', 'javascript:alert(1)', 'https://'],
+    ['網站', '\u0001javascript:alert(1)', 'https://'],
     ['去過', '也許', 'true'],
     ['預箅', '1', '現有的欄位'],
   ])('%s refuses %p and says how to write it', async (column, given, hint) => {

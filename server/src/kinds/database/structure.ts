@@ -172,6 +172,7 @@ export function changeSchema(tx: WriteTx, nodeId: NodeId, input: { ops: readonly
   // Every op goes over the values in memory; what comes out of all of them is written once.
   const rows = rewrites > 0 ? workingRows(tx, nodeId) : []
   const room = Math.max(limits.size, sizeOf(rows))
+  let work = 0
 
   const save = (c: StoredColumn) => {
     columns = [...columns.filter((x) => x.id !== c.id), c].sort(byPos)
@@ -220,8 +221,12 @@ export function changeSchema(tx: WriteTx, nodeId: NodeId, input: { ops: readonly
       if (next.lost || op === 'retype') {
         log.changed(before, only(r.cells, seen), [from], { to: [to ?? from], title: columns[0] })
       }
-      r.size += sizeIn(from.id, next.value) - sizeIn(from.id, value)
+      const [had, has] = [sizeIn(from.id, value), sizeIn(from.id, next.value)]
+      r.size += has - had
       size += r.size
+      // Room for every value once: only the same long values going back and forth come to more.
+      work += had + has
+      if (work > 2 * room) fail.invalid([{ path: 'ops', message: t.issues.rewritesTooLong }])
       // Said as soon as it is certain: two-letter names each become an option id of thirty.
       if (size > room) fail.invalid([{ path: 'ops', message: t.issues.tooBig }])
     }

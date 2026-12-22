@@ -155,9 +155,7 @@ export function readUrl(raw: string): string | null {
 
 /** Only web addresses, so a cell can be a link without becoming a way to run script. */
 function isUrl(s: string): boolean {
-  if (/\s/.test(s) || !URL.canParse(s)) return false
-  const { protocol } = new URL(s)
-  return protocol === 'https:' || protocol === 'http:'
+  return /^https?:/i.test(s) && !/\s/.test(s) && URL.canParse(s)
 }
 
 type OptionIndex = {
