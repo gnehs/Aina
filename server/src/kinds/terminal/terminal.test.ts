@@ -1,5 +1,7 @@
 /** Who may run what, who sees it and what is written down, against a terminal program that answers as told. */
 import { afterEach, describe, expect, test } from 'bun:test'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { TerminalSink } from '../../actions/terminal'
 import type { Outcome } from '../../core/errors'
 import type { Link } from '../../terminal/link'
@@ -736,6 +738,20 @@ describe('what is written down', () => {
     program.end(id, 0)
     const ended = async () => (await history(bob)).changes.filter((c) => c.detail?.change === 'terminal_command').length
     expect(await ended()).toBe(1)
+    w.close()
+  })
+
+  test('aina starts with one project broken, and the others are open', async () => {
+    const { w, ann, project: projectId } = await desk()
+    const other = await w.createProject(ann, '壞掉的')
+    const { stores } = w.aina
+    stores.drainEvents = () => undefined
+    await w.ok(ann.session, 'projects.retire', { projectId: other })
+    stores.closeAll()
+    writeFileSync(join(w.dir, 'projects', other, 'log.db'), 'not a database, and longer than its header is'.repeat(9))
+    w.reopen()
+    expect(w.aina.aina.pendingEvents().map((e) => e.projectId)).toEqual([other])
+    await w.ok(ann.session, 'projects.get', { projectId })
     w.close()
   })
 

@@ -744,7 +744,9 @@ describe.skipIf(!able || mac)('Linux', () => {
     const { dir, make, stand } = await parts()
     const broken = join(dir, 'broken')
     const bridge = stand('bridge', `if [ -e ${broken} ]; then echo no >&2; exit 1; fi; echo up; exec sleep 60`)
-    const place = await make({}, [bridge]).open(A, {
+    const sandbox = make({}, [bridge])
+    expect(await sandbox.check()).toBeNull()
+    const place = await sandbox.open(A, {
       policy: { byName: () => 'not_listed', byAddress: async () => 'not_listed', trusts: () => false },
     })
     const enter = () =>
@@ -752,18 +754,19 @@ describe.skipIf(!able || mac)('Linux', () => {
         () => 'in',
         () => 'out',
       )
-    const first = place.keeper()
-    expect([await enter(), place.keeper()]).toEqual(['in', first])
+    const keepers = () => place.processes().map((p) => p.pid)
+    const first = place.keeper() ?? 0
+    expect([await enter(), keepers()]).toEqual(['in', [first]])
     writeFileSync(broken, '')
-    process.kill(first ?? 0, 'SIGKILL')
+    process.kill(first, 'SIGKILL')
     await Bun.sleep(200)
-    expect(await enter()).toBe('out')
+    expect([await enter(), keepers()]).toEqual(['out', []])
     rmSync(broken)
     // Together: they share one new network.
     expect(await Promise.all([enter(), enter(), enter()])).toEqual(['in', 'in', 'in'])
-    const again = place.keeper()
+    const again = place.keeper() ?? 0
     expect(again).not.toBe(first)
-    expect(place.processes().filter((p) => p.pid === again || p.parent === again).length).toBe(1)
+    expect(keepers()).toEqual([again])
     await place.close()
     rmSync(dir, { recursive: true, force: true })
   })
