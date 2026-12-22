@@ -43,7 +43,9 @@ export const layers: readonly Layer[] = [
   { name: 'features', paths: actionFolders, mayImport: ['core', 'actions', 'isolate', 'sql'] },
   // One file becomes a sheet, a database or a doc, so this is the one place that writes several kinds.
   { name: 'imports', paths: ['imports/'], mayImport: ['core', 'actions', 'isolate', 'features'] },
-  { name: 'registry', paths: ['registry.ts'], mayImport: ['core', 'actions', 'features', 'imports'] },
+  // The way back out: reads several kinds. It takes from imports only the shape of what did not fit.
+  { name: 'exports', paths: ['exports/'], mayImport: ['core', 'actions', 'isolate', 'features', 'imports'] },
+  { name: 'registry', paths: ['registry.ts'], mayImport: ['core', 'actions', 'features', 'imports', 'exports'] },
   { name: 'adapters', paths: ['adapters/'], mayImport: ['core', 'actions', 'auth', 'registry'] },
   { name: 'app', paths: ['app.ts', 'main.ts', 'cli.ts', 'layers.ts'], mayImport: 'all' },
 ]
@@ -57,9 +59,11 @@ export const packageHomes: Readonly<Record<string, readonly string[]>> = {
   '@blocknote/core': ['kinds/doc/markdown.ts'],
   jsdom: ['kinds/doc/markdown.ts'],
   // They open files other people made, which happens only in the importer's child process.
-  exceljs: ['imports/xlsx.ts', 'imports/book.ts'],
+  exceljs: ['imports/xlsx.ts', 'imports/book.ts', 'exports/sheet.ts', 'exports/table.ts'],
   mammoth: ['imports/document.ts'],
-  jszip: ['imports/zip.ts', 'imports/xlsx.ts'],
+  jszip: ['imports/zip.ts', 'imports/xlsx.ts', 'exports/doc.ts'],
+  // Files are built only in the exporter's child process.
+  docx: ['exports/doc.ts'],
 }
 
 /** Exported names that only some layers may import, even from a layer they may otherwise use. */

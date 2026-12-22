@@ -23,6 +23,7 @@ const actionFolders = [
   'timemachine',
   'search',
   'kinds',
+  'exports',
 ]
 
 const isAction = (v: unknown): v is ActionDef =>

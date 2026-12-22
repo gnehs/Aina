@@ -1,5 +1,6 @@
 import { type Context, Hono, type MiddlewareHandler } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
+import type { Exports } from '../actions/exports'
 import type { Files } from '../actions/files'
 import type { Invoke } from '../actions/invoke'
 import { devicePolicy } from '../auth/devices'
@@ -21,7 +22,7 @@ import { text } from '../core/text'
 import type { Registry } from '../registry'
 import { clientAddress, type TrustedProxies } from './address'
 import { bodyLimit, withinBodyLimit } from './body'
-import { createFileRoutes } from './files'
+import { createFileRoutes, fileResponse, linkGone } from './files'
 import { handleMcpRequest } from './mcp'
 import {
   invitePage,
@@ -116,6 +117,7 @@ export function createHttpApp(deps: {
   /** The address SCIM resources name themselves by. */
   siteUrl: string
   files: Files['web']
+  exports: Exports['web']
   config: HttpConfig
   /** The built web app, served after the API routes; the last handler is the SPA fallback. */
   staticFiles: readonly StaticHandler[]
@@ -265,6 +267,10 @@ export function createHttpApp(deps: {
   })
   app.get('/api/files/get/:token', (c) => files.link(c.req.raw, c.req.param('token')))
   app.put('/api/files/put/:projectId/:uploadId/:secret', (c) => files.put(c.req.raw, c.req.param()))
+  app.get('/api/exports/get/:token', (c) => {
+    const file = deps.exports.serveLink(c.req.param('token'))
+    return file ? fileResponse(c.req.raw, file, { inline: false, link: true }) : linkGone()
+  })
 
   app.all('/mcp', async (c) => {
     const who = identify(c, 'mcp')

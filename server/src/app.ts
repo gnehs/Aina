@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, statfsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { createExports } from './actions/exports'
 import { createFiles, type FileLimits } from './actions/files'
 import { createInvoke } from './actions/invoke'
 import type { CredentialOps } from './actions/services'
@@ -220,6 +221,16 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     resume: (grantee) => resumeSession(aina, grantee, now()),
     locate: locateFile,
   })
+  const exported = createExports({
+    aina,
+    gate,
+    paths,
+    siteUrl,
+    now,
+    reserveBytes: { ...defaultFileLimits, ...site.fileLimits }.reserveBytes,
+    freeBytes: site.freeBytes ?? diskFree,
+    resume: (grantee) => resumeSession(aina, grantee, now()),
+  })
   const services = createServices({
     aina,
     stores,
@@ -229,6 +240,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     credentials,
     siteUrl,
     files: files.project,
+    exports: exported.project,
   })
   const invoke = createInvoke({ aina, gate, services })
 
@@ -271,7 +283,10 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     invoke,
     registry,
     pointSchedule,
-    sweepUploads: files.sweep,
+    sweepUploads: async () => {
+      await exported.sweep()
+      return files.sweep()
+    },
     /**
      * main.ts tells us each request's connection address (Bun's requestIP), for the token list's
      * 「來源」. Behind a declared proxy it is the client's address; behind an undeclared one, nothing.
@@ -298,6 +313,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         directories: site.sso ? createDirectory(aina, site.sso, now) : null,
         siteUrl,
         files: files.web,
+        exports: exported.web,
         config: {
           origins: opts.origins ?? site.origins ?? null,
           port: opts.port ?? site.port ?? 3000,

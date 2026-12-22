@@ -14,6 +14,7 @@ import {
   Archive,
   ArchiveRestore,
   ChevronRight,
+  Download,
   FileInput,
   Folder,
   History,
@@ -30,7 +31,16 @@ import { filesRoute, navigate } from '../../state/router'
 import { nodeById, projectById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { iconOfKind } from '../icons'
-import { iconPicker, leaveDetails, openHistory, type RowMenuPayload, rowMenu, setPanel } from '../overlays'
+import {
+  canExport,
+  iconPicker,
+  leaveDetails,
+  openExport,
+  openHistory,
+  type RowMenuPayload,
+  rowMenu,
+  setPanel,
+} from '../overlays'
 import { parseKey } from './rows'
 
 /** Everything that can be added under a row: a blank one of each kind, or one made from a file. */
@@ -119,6 +129,8 @@ export function RowMenu() {
       void iconPicker.open({ payload: { id: node.id, icon: node.icon }, anchor: row ?? undefined })
     } else if (value === 'history') {
       openHistory({ projectId: project.id, nodeId: node ? node.id : null })
+    } else if (value === 'export' && node && canExport(node.kind)) {
+      openExport({ projectId: project.id, nodeId: node.id, kind: node.kind, name: node.title })
     } else if (value === 'delete' && node) {
       void workspace.remove(node.id)
     } else if (value === 'retire') {
@@ -222,6 +234,14 @@ export function RowMenu() {
                     <History size={16} strokeWidth={1.75} />
                   </MenuItemIcon>
                   {text.history.title}
+                </MenuItem>
+              ) : null}
+              {target.node && canExport(target.node.kind) ? (
+                <MenuItem value="export" className="menu-item">
+                  <MenuItemIcon className="menu-icon">
+                    <Download size={16} strokeWidth={1.75} />
+                  </MenuItemIcon>
+                  {text.nodeMenu.export}
                 </MenuItem>
               ) : null}
               {!target.node && (canRetire(target.project) || canActivate(target.project)) ? (

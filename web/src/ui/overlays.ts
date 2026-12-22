@@ -14,6 +14,7 @@ type Panels = {
   palette: boolean
   newProject: boolean
   history: boolean
+  export: boolean
   drawer: boolean
   details: boolean
 }
@@ -21,6 +22,7 @@ let panels: Panels = {
   palette: false,
   newProject: false,
   history: false,
+  export: false,
   drawer: false,
   details: false,
 }
@@ -43,6 +45,22 @@ let historyTarget: HistoryTarget | null = null
 export function openHistory(target: HistoryTarget) {
   historyTarget = target
   setPanel('history', true)
+}
+
+export type ExportTarget = {
+  readonly projectId: ProjectId
+  readonly nodeId: NodeId
+  readonly kind: 'sheet' | 'database' | 'doc'
+  readonly name: string
+}
+let exportTarget: ExportTarget | null = null
+
+export const canExport = (kind: string): kind is ExportTarget['kind'] =>
+  kind === 'sheet' || kind === 'database' || kind === 'doc'
+
+export function openExport(target: ExportTarget) {
+  exportTarget = target
+  setPanel('export', true)
 }
 
 let afterDetails: (() => void) | null = null
@@ -69,6 +87,7 @@ const subscribe = (l: () => void) => {
 }
 
 export const usePanel = (name: keyof Panels): boolean => useSyncExternalStore(subscribe, () => panels[name])
+export const useExportTarget = (): ExportTarget | null => useSyncExternalStore(subscribe, () => exportTarget)
 export const useHistoryTarget = (): HistoryTarget | null => useSyncExternalStore(subscribe, () => historyTarget)
 
 const PINNED_KEY = 'aina-details'

@@ -8,7 +8,7 @@ import { text } from '../../text'
 import { useIsWide, useMediaQuery } from '../hooks'
 import { iconOfKind, NodeIcon } from '../icons'
 import { ImportSource } from '../import/ImportSource'
-import { detailsLeft, iconPicker, rowMenu, setPanel, setPinned, usePanel, usePinned } from '../overlays'
+import { canExport, detailsLeft, iconPicker, rowMenu, setPanel, setPinned, usePanel, usePinned } from '../overlays'
 import { nodeKey } from '../sidebar/rows'
 
 const ID = 'node-details'
@@ -95,7 +95,7 @@ export function Details({ node, project }: { node: TreeNode; project: Project })
   return (
     <DetailsPanel
       actions={
-        canSeeHistory(project) ? (
+        canSeeHistory(project) || canExport(node.kind) ? (
           <MenuTrigger
             controller={rowMenu}
             payload={{ key: nodeKey(node.id), mode: 'page' }}
