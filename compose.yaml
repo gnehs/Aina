@@ -39,6 +39,8 @@ services:
       # AINA_MAX_PROJECT_FILES_MB: "51200"
       # Where the `browser` service below listens. Without that service, browsers are simply off.
       AINA_BROWSER_SOCKET: /run/aina-browser/b.sock
+      # The same for the `terminal` service.
+      AINA_TERMINAL_SOCKET: /run/aina-terminal/t.sock
       # Log in with an identity service such as Pocket ID. The README has the steps. Keep the
       # secret in an .env file beside this one, or mount it and set AINA_OIDC_CLIENT_SECRET_FILE.
       # AINA_OIDC_ISSUER: "https://id.example.com"
@@ -52,6 +54,7 @@ services:
       # local disk, such as /mnt/cache/appdata/aina:/data, not a /mnt/user share.
       - aina-data:/data
       - browser-socket:/run/aina-browser
+      - terminal-socket:/run/aina-terminal
     # Time Docker waits after SIGTERM before it sends SIGKILL.
     stop_grace_period: 20s
 
@@ -84,6 +87,7 @@ services:
       AINA_BROWSER_USERS: /profiles
       # The browser must never open Aina itself, so it has to know Aina's addresses.
       AINA_ORIGIN: "${AINA_ORIGIN:-http://localhost:${AINA_PORT:-3000}}"
+      AINA_PORT: "${AINA_PORT:-3000}"
       # The same as above when agent-made pages have addresses of their own.
       # AINA_APP_ORIGIN: "https://{app}.apps.example.com"
       TZ: "${TZ:-Asia/Taipei}"
@@ -114,13 +118,83 @@ services:
     networks: [browser]
     stop_grace_period: 15s
 
+  # Where agents' commands run, off until asked for: COMPOSE_PROFILES=terminal (or browser,terminal).
+  # The README ("終端機") has the steps and the checks. It sees the projects' work folders and nothing
+  # else of /data, and is not on Aina's network.
+  terminal:
+    profiles: [terminal]
+    build:
+      context: .
+      target: terminal
+    image: aina-terminal:local
+    restart: unless-stopped
+    # Aina makes /data/workspaces when it starts, and the mount below needs it to exist.
+    depends_on:
+      aina:
+        condition: service_healthy
+    init: true
+    read_only: true
+    # It starts as root to turn into each project's own user. Commands get none of these rights, and the
+    # program offers no terminal when it finds it cannot keep projects apart. Nothing here may be widened:
+    # no `privileged`, no SYS_ADMIN, no Docker socket.
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, CHOWN, KILL, DAC_OVERRIDE, FOWNER, SYS_RESOURCE]
+    security_opt:
+      - no-new-privileges:true
+      # The same list as the browser's: a network of its own for each project needs `unshare`.
+      - seccomp=./deploy/browser-seccomp.json
+    environment:
+      AINA_TERMINAL_SOCKET: /run/aina-terminal/t.sock
+      AINA_TERMINAL_WORKSPACES: /workspaces
+      # Commands must never reach Aina itself, so it has to know Aina's addresses.
+      AINA_ORIGIN: "${AINA_ORIGIN:-http://localhost:${AINA_PORT:-3000}}"
+      AINA_PORT: "${AINA_PORT:-3000}"
+      # The same as above when agent-made pages have addresses of their own.
+      # AINA_APP_ORIGIN: "https://{app}.apps.example.com"
+      TZ: "${TZ:-Asia/Taipei}"
+      # For each project: commands at once, processes, memory and work folder in MB, minutes a command
+      # may take when nothing is said and at most, and minutes without use until everything is stopped.
+      # AINA_TERMINAL_COMMANDS: "4"
+      # AINA_TERMINAL_PROCESSES: "200"
+      # AINA_TERMINAL_MEMORY_MB: "2048"
+      # AINA_TERMINAL_DISK_MB: "10240"
+      # AINA_TERMINAL_MINUTES: "10"
+      # AINA_TERMINAL_MAX_MINUTES: "60"
+      # AINA_TERMINAL_IDLE_MINUTES: "30"
+      # Only on a network where a tool such as Surge or Clash answers every name with 198.18.x.x.
+      # AINA_DNS: "1.1.1.1"
+    volumes:
+      # Needs Docker 26 or newer. If /data above is a path on the host, use its workspaces folder instead:
+      # - /mnt/cache/appdata/aina/workspaces:/workspaces
+      - type: volume
+        source: aina-data
+        target: /workspaces
+        volume:
+          subpath: workspaces
+      - terminal-socket:/run/aina-terminal
+    tmpfs:
+      # Not writable for commands: each project has a folder for temporary files of its own.
+      - /tmp:mode=0755
+      - /run:mode=0755
+    mem_limit: 6g
+    pids_limit: 2000
+    networks: [terminal]
+    stop_grace_period: 15s
+
 networks:
-  # Only the way out to the internet. The program itself refuses addresses inside your network.
+  # Only the way out to the internet. The programs themselves refuse addresses inside your network.
   browser:
+  terminal:
 
 volumes:
   aina-data:
   browser-socket:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "uid=${PUID:-1000},gid=${PGID:-1000},mode=0700"
+  terminal-socket:
     driver: local
     driver_opts:
       type: tmpfs
