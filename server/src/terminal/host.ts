@@ -8,7 +8,7 @@ import type { Refusal } from '../core/reach'
 import type { Lookup } from '../programs/proxy'
 import { createReach, type OwnName } from '../programs/reach'
 import { type Handlers, serveProgram } from '../programs/serve'
-import type { FileAnswer, FileJob } from './files'
+import { answerBytes, type FileAnswer, type FileJob, readAnswer } from './files'
 import { createOutput, type Output } from './output'
 import {
   type CommandInfo,
@@ -40,6 +40,8 @@ export type HostConfig = Lookup & {
   /** What a refused connection reads. */
   readonly explain: (host: string, why: Refusal) => string
   readonly self: readonly string[]
+  /** How long the file helper may take for its answer, or for one piece. */
+  readonly fileJobMs: number
   readonly mayOpen?: (address: string) => boolean
 }
 
@@ -53,16 +55,34 @@ type Command = {
   why: Why | null
   readonly ended: Promise<void>
 }
+/** What a file coming in was given. It counts until a measurement that began after its end. */
+type Room = { readonly bytes: number; endedAt: number | null }
 type Project = {
   readonly id: string
   rules: Rules
+  /** Which of aina's readings those are. */
+  rulesAt: number
   place: Promise<Place> | null
   closing: Promise<void> | null
   readonly commands: Map<string, Command>
+  /** Let in, and not yet among the commands. */
+  readonly starting: Record<CommandInfo['kind'], number>
+  /** The file helpers that run now. */
+  readonly helpers: Set<number>
+  readonly rooms: Set<Room>
   usedAt: number
   watched: boolean
   usage: Usage
-  disk: { at: number; tookMs: number; mb: number; freeMb: number; measuring: boolean } | null
+  disk: { readonly tookMs: number; readonly kb: number; readonly freeMb: number } | null
+  measuring: Promise<void> | null
+  /** When it was last tried, also in vain. */
+  measuredAt: number
+}
+type Input = {
+  readonly text: string
+  readonly tag: string
+  readonly minutes: number
+  readonly size?: { cols: number; rows: number }
 }
 type Transfer = {
   readonly project: string
@@ -70,13 +90,13 @@ type Transfer = {
   readonly write: ((piece: Uint8Array) => Promise<void>) | null
   readonly read: (() => Promise<{ data: Buffer; last: boolean }>) | null
   readonly finish: () => Promise<Extract<FileAnswer, { ok: true }>>
+  readonly room: Room | null
   usedAt: number
 }
 
 const noRules: Rules = { sites: [], opened: [] }
 const eventMs = 16
 const graceMs = 1_500
-const fileJobMs = 30_000
 const prelude = 'umask 077\nexec 2>&1\n'
 
 /** At once when it was quiet, so typing is echoed without delay, then at most once in `ms`. */
@@ -115,13 +135,19 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       p = {
         id,
         rules: noRules,
+        rulesAt: 0,
         place: null,
         closing: null,
         commands: new Map(),
+        starting: { command: 0, shell: 0 },
+        helpers: new Set(),
+        rooms: new Set(),
         usedAt: Date.now(),
         watched: false,
         usage: { memoryMb: 0, diskMb: null },
         disk: null,
+        measuring: null,
+        measuredAt: Number.NEGATIVE_INFINITY,
       }
       projects.set(id, p)
     }
@@ -157,10 +183,15 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     })
   }
 
-  async function setRules(p: Project, rules: Rules) {
+  /** They hold from the moment this is called. The promise is for the connections they no longer cover. */
+  async function setRules(p: Project, rules: Rules, at: number): Promise<void> {
+    if (at < p.rulesAt) return
     const same = JSON.stringify(rules) === JSON.stringify(p.rules)
     p.rules = rules
-    if (!same) await (await p.place)?.recheck()
+    p.rulesAt = at
+    if (same) return
+    const place = await p.place?.catch(() => null)
+    await place?.recheck().catch((e) => log(`terminal ${p.id}: ${e instanceof Error ? e.message : String(e)}`))
   }
 
   async function closeProject(p: Project, why: Why) {
@@ -209,11 +240,27 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   async function start(
     p: Project,
     kind: CommandInfo['kind'],
-    input: { text: string; tag: string; rules: Rules; minutes: number; size?: { cols: number; rows: number } },
+    input: Input,
+    rules: { rules: Rules; rulesAt: number },
   ): Promise<Command> {
-    const place = await placeOf(p)
-    await setRules(p, input.rules)
-    if (running(p).filter((c) => c.info.kind === kind).length >= limits.commands) throw new TerminalFailure('busy')
+    const cut = setRules(p, rules.rules, rules.rulesAt)
+    await p.closing
+    const now = running(p).filter((c) => c.info.kind === kind).length + p.starting[kind]
+    if (now >= limits.commands) {
+      await cut
+      throw new TerminalFailure('busy')
+    }
+    p.starting[kind]++
+    try {
+      const place = await placeOf(p)
+      await cut
+      return await launch(p, place, kind, input)
+    } finally {
+      p.starting[kind]--
+    }
+  }
+
+  async function launch(p: Project, place: Place, kind: CommandInfo['kind'], input: Input): Promise<Command> {
     const id = crypto.randomUUID().slice(0, 8)
     const output = createOutput(config.outputBytes)
     const tell = atMostEvery(eventMs, () => emit('output', { project: p.id, id, written: output.written }))
@@ -223,12 +270,15 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     }
 
     const script = kind === 'command' ? place.script(`${id}.sh`, `${prelude}${input.text}\n`) : null
-    const argv = await place.enter(
+    const { argv, cwd, env } = await place.enter(
       script
         ? ['/bin/bash', '--noprofile', '--norc', script]
         : ['/bin/bash', '--noprofile', '--rcfile', shellRc(place), '-i'],
+      {
+        cwd: place.home,
+        env: script ? { ...place.env, PAGER: 'cat', GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0' } : place.env,
+      },
     )
-    const env = script ? { ...place.env, PAGER: 'cat', GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0' } : place.env
     const begun = Date.now()
     let write: Command['write'] = () => undefined
     let resize: Command['resize'] = () => undefined
@@ -236,8 +286,8 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     let drained: Promise<unknown>
     if (input.size) {
       const done = Promise.withResolvers<void>()
-      proc = Bun.spawn(argv, {
-        cwd: place.home,
+      proc = Bun.spawn([...argv], {
+        cwd,
         env: { ...env },
         terminal: { ...input.size, data: (_t: unknown, d: Uint8Array) => add(d), exit: () => done.resolve() },
       })
@@ -247,8 +297,8 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       resize = (cols, rows) => terminal?.resize(cols, rows)
     } else {
       // Its own session, so everything it leaves behind can still be found.
-      const child = Bun.spawn(argv, {
-        cwd: place.home,
+      const child = Bun.spawn([...argv], {
+        cwd,
         env,
         stdin: 'ignore',
         stdout: 'pipe',
@@ -313,55 +363,98 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
 
   // ——— Files. Each job is a process of the project's own, so it can reach only what the project can. ———
 
-  async function startJob(project: string, job: FileJob, timeoutMs: number | null) {
-    const p = projectOf(project)
-    const place = await placeOf(p)
-    const argv = await place.enter([...config.self, '--files', place.home])
-    const child = Bun.spawn(argv, {
-      cwd: place.home,
-      env: { PATH: place.env.PATH ?? '' },
-      stdin: 'pipe',
-      stdout: 'pipe',
-      stderr: 'ignore',
-      detached: true,
-    })
+  /** With what it started: it has a process group of its own. */
+  function endJob(job: ReturnType<typeof Bun.spawn>) {
+    if (job.exitCode === null && job.signalCode === null) signal(-job.pid, 'SIGKILL')
+  }
+
+  async function startJob(p: Project, place: Place, job: FileJob) {
+    // Not in the project's folder: Bun reads settings from where it is started.
+    const { argv, cwd, env } = await place.enter([...config.self, '--files', place.home], { cwd: '/', env: {} })
+    const child = Bun.spawn([...argv], { cwd, env, stdin: 'pipe', stdout: 'pipe', stderr: 'ignore', detached: true })
     place.started(child.pid)
-    const timer = timeoutMs === null ? null : setTimeout(() => child.kill('SIGKILL'), timeoutMs)
+    p.helpers.add(child.pid)
+    void child.exited.finally(() => p.helpers.delete(child.pid))
     const reader = child.stdout.getReader()
     let held = Buffer.alloc(0)
-    const answer = async (): Promise<Extract<FileAnswer, { ok: true }>> => {
+    async function inTime<T>(wait: Promise<T>): Promise<T> {
+      const late = Promise.withResolvers<never>()
+      const timer = setTimeout(() => {
+        // Its end is not waited for: something else of the project's may hold the pipe open.
+        late.reject(new TerminalFailure('timeout'))
+        endJob(child)
+      }, config.fileJobMs)
+      try {
+        return await Promise.race([wait, late.promise])
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+    async function firstLine(): Promise<Extract<FileAnswer, { ok: true }>> {
       for (;;) {
         const line = held.indexOf(10)
+        if (line > answerBytes || (line < 0 && held.length > answerBytes)) break
         if (line >= 0) {
-          const a = JSON.parse(held.toString('utf8', 0, line)) as FileAnswer
+          const a = readAnswer(held.toString('utf8', 0, line))
           held = held.subarray(line + 1)
+          if (!a) break
           if (!a.ok) throw new TerminalFailure(a.code, a.detail)
           return a
         }
         const { value, done } = await reader.read()
-        if (done) throw new TerminalFailure(child.signalCode ? 'timeout' : 'not_allowed', job.path)
+        if (done) throw new TerminalFailure('not_allowed', job.path)
         held = Buffer.concat([held, value])
       }
+      endJob(child)
+      log(`terminal ${p.id}: the file helper answered nonsense`)
+      throw new TerminalFailure('internal')
+    }
+    async function upTo(max: number): Promise<{ data: Buffer; last: boolean }> {
+      while (held.length < max) {
+        const { value, done } = await reader.read()
+        if (done) {
+          const data = held
+          held = Buffer.alloc(0)
+          return { data, last: true }
+        }
+        held = Buffer.concat([held, value])
+      }
+      const data = held.subarray(0, max)
+      held = Buffer.from(held.subarray(max))
+      return { data, last: false }
     }
     child.stdin.write(`${JSON.stringify(job)}\n`)
-    child.exited.finally(() => timer && clearTimeout(timer))
     return {
       child,
-      answer,
-      async rest(max: number): Promise<{ data: Buffer; last: boolean }> {
-        while (held.length < max) {
-          const { value, done } = await reader.read()
-          if (done) {
-            const data = held
-            held = Buffer.alloc(0)
-            return { data, last: true }
-          }
-          held = Buffer.concat([held, value])
-        }
-        const data = held.subarray(0, max)
-        held = Buffer.from(held.subarray(max))
-        return { data, last: false }
+      answer: () => inTime(firstLine()),
+      rest: (max: number) => inTime(upTo(max)),
+      async write(piece: Uint8Array) {
+        child.stdin.write(piece)
+        // It may have refused already and be gone. Its answer says why.
+        await inTime(
+          Promise.resolve(child.stdin.flush()).then(
+            () => undefined,
+            () => undefined,
+          ),
+        )
       },
+    }
+  }
+  const startRead = async (project: string, path: string, offset: number, max: number | null) => {
+    const p = projectOf(project)
+    const job = await startJob(p, await placeOf(p), { do: 'read', path, offset, max })
+    void job.child.stdin.end()
+    return job
+  }
+  const startWrite = async (project: string, path: string, size: number) => {
+    const p = projectOf(project)
+    const place = await placeOf(p)
+    const room = await roomFor(p, place, size)
+    try {
+      return { room, job: await startJob(p, place, { do: 'write', path, size }) }
+    } catch (e) {
+      endRoom(room)
+      throw e
     }
   }
 
@@ -372,32 +465,58 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     return t
   }
   function dropTransfer(id: string) {
-    transfers.get(id)?.job.kill('SIGKILL')
+    const t = transfers.get(id)
+    if (t) endJob(t.job)
+    endRoom(t?.room ?? null)
     transfers.delete(id)
   }
   const pieceBytes = 1024 * 1024
 
   // ——— Limits, looked at once a second ———
 
-  async function measureDisk(p: Project, place: Place) {
-    if (p.disk?.measuring) return
-    const before = p.disk
-    p.disk = { at: Date.now(), tookMs: 0, mb: before?.mb ?? 0, freeMb: freeMb(), measuring: true }
-    const from = performance.now()
-    const du = Bun.spawn(['du', '-skx', place.home], { stdout: 'pipe', stderr: 'ignore' })
-    const kb = Number((await new Response(du.stdout).text()).split('\t')[0]) || 0
-    const mb = Math.round(kb / 1024)
-    p.disk = { at: Date.now(), tookMs: performance.now() - from, mb, freeMb: freeMb(), measuring: false }
-    p.usage = { ...p.usage, diskMb: mb }
-    // Over the limit a project may still clean up. Only what makes it grow is stopped.
-    if (mb > limits.diskMb && before && mb > before.mb) stopAll(p, 'disk')
-  }
   const freeMb = () => {
     const s = statfsSync(config.workspaces)
     return Math.round((s.bavail * s.bsize) / 1024 / 1024)
   }
-  const stopAll = (p: Project, why: Why) => {
-    for (const c of running(p)) void endCommand(p, c, why)
+
+  /** Whoever asks while it runs gets the same answer. */
+  function measureDisk(p: Project, place: Place): Promise<void> {
+    p.measuring ??= (async () => {
+      const [before, from] = [p.disk, performance.now()]
+      const kb = await place.diskKb()
+      p.disk = { tookMs: performance.now() - from, kb, freeMb: freeMb() }
+      for (const r of p.rooms) if (r.endedAt !== null && r.endedAt <= from) p.rooms.delete(r)
+      p.usage = { ...p.usage, diskMb: Math.round(kb / 1024) }
+      // Over the limit a project may still clean up. Only when it grows on does everything in it end, also
+      // what left its command.
+      if (kb > limits.diskMb * 1024 && before && kb > before.kb) void closeProject(p, 'disk')
+    })().finally(() => {
+      p.measuring = null
+      p.measuredAt = performance.now()
+    })
+    return p.measuring
+  }
+
+  /** Before a file comes in, by a tool or from the library: whether the folder and the disk have room for it. */
+  async function roomFor(p: Project, place: Place, bytes: number): Promise<Room> {
+    const mb = 1024 * 1024
+    const sum = (rooms: Iterable<Room>) => [...rooms].reduce((n, r) => n + r.bytes, 0)
+    const fits = () => {
+      if (!p.disk || p.disk.kb * 1024 + sum(p.rooms) + bytes > limits.diskMb * mb) return false
+      const coming = [...projects.values()].flatMap((q) => [...q.rooms].filter((r) => r.endedAt === null))
+      return freeMb() * mb - sum(coming) - bytes >= config.minFreeMb * mb
+    }
+    if (!fits()) {
+      // What is known may be old, and the project may just have cleaned up.
+      await measureDisk(p, place)
+      if (!fits()) throw new TerminalFailure('disk_full')
+    }
+    const room: Room = { bytes, endedAt: null }
+    p.rooms.add(room)
+    return room
+  }
+  function endRoom(room: Room | null) {
+    if (room) room.endedAt ??= performance.now()
   }
 
   async function look(p: Project, place: Place) {
@@ -418,11 +537,14 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       else if (stray) signal(stray.pid, 'SIGKILL')
     }
     const free = freeMb()
-    if (free < config.minFreeMb && running(p).length) stopAll(p, 'disk')
+    const works = all.some((q) => q.pid !== place.keeper() && !p.helpers.has(q.pid))
+    if (free < config.minFreeMb && (running(p).length || works)) return closeProject(p, 'disk')
     const { disk } = p
     const wrote = disk ? disk.freeMb - free : 0
-    const due = !disk || Date.now() - disk.at > Math.max(15_000, disk.tookMs * 20)
-    if (due || (disk && !disk.measuring && wrote > 64 && disk.mb + wrote > limits.diskMb)) void measureDisk(p, place)
+    const due = performance.now() - p.measuredAt > Math.max(15_000, (disk?.tookMs ?? 0) * 20)
+    if (due || (disk && wrote > 64 && disk.kb / 1024 + wrote > limits.diskMb)) {
+      measureDisk(p, place).catch((e) => log(`terminal ${p.id}: ${e instanceof Error ? e.message : String(e)}`))
+    }
 
     const active = p.watched || running(p).some((c) => c.info.kind === 'command')
     if (active) p.usedAt = Date.now()
@@ -444,14 +566,14 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       detail: problem?.detail ?? '',
       limits,
     }),
-    async run({ project, text, tag, minutes, rules }) {
+    async run({ project, text, tag, minutes, ...rules }) {
       const p = projectOf(project)
       const given = Math.min(minutes ?? limits.defaultMinutes, limits.maxMinutes)
-      return infoOf(await start(p, 'command', { text, tag, rules, minutes: given }))
+      return infoOf(await start(p, 'command', { text, tag, minutes: given }, rules))
     },
-    async shell({ project, tag, cols, rows, rules }) {
+    async shell({ project, tag, cols, rows, ...rules }) {
       const p = projectOf(project)
-      return infoOf(await start(p, 'shell', { text: '', tag, rules, minutes: 1, size: { cols, rows } }))
+      return infoOf(await start(p, 'shell', { text: '', tag, minutes: 1, size: { cols, rows } }, rules))
     },
     async wait({ project, id, ms }) {
       const c = commandOf(project, id)
@@ -485,33 +607,40 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       const p = projectOf(project)
       return { commands: [...p.commands.values()].map(infoOf), usage: p.usage }
     },
-    async rules({ project, rules }) {
-      await setRules(projectOf(project), rules)
+    async rules({ project, rules, rulesAt }) {
+      await setRules(projectOf(project), rules, rulesAt)
       return {}
     },
     async read_file({ project, path, offset, max }) {
-      const job = await startJob(project, { do: 'read', path, offset, max }, fileJobMs)
-      void job.child.stdin.end()
+      const job = await startRead(project, path, offset, max)
       const { path: read, size } = await job.answer()
       return { value: { path: read, size }, body: (await job.rest(max + 1)).data }
     },
     async write_file({ project, path }, body) {
-      const job = await startJob(project, { do: 'write', path, size: body.length }, fileJobMs)
-      job.child.stdin.write(body)
-      void job.child.stdin.end()
-      const { path: written, size } = await job.answer()
-      return { path: written, size }
+      const { room, job } = await startWrite(project, path, body.length)
+      try {
+        await job.write(body)
+        void job.child.stdin.end()
+        const { path: written, size } = await job.answer()
+        return { path: written, size }
+      } finally {
+        endRoom(room)
+      }
     },
     async put_start({ project, path, size }) {
-      const job = await startJob(project, { do: 'write', path, size }, null)
+      const { room, job } = await startWrite(project, path, size)
       const id = crypto.randomUUID()
+      let left = size
       transfers.set(id, {
         project,
         job: job.child,
+        room,
         read: null,
         async write(piece) {
-          job.child.stdin.write(piece)
-          await job.child.stdin.flush()
+          left -= piece.length
+          // It was let in as this large and no larger.
+          if (left < 0) throw new TerminalFailure('internal', 'size')
+          await job.write(piece)
         },
         async finish() {
           await job.child.stdin.end()
@@ -532,13 +661,13 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       return { path }
     },
     async take_start({ project, path }) {
-      const job = await startJob(project, { do: 'read', path, offset: 0, max: null }, null)
-      void job.child.stdin.end()
+      const job = await startRead(project, path, 0, null)
       const { path: read, size } = await job.answer()
       const id = crypto.randomUUID()
       transfers.set(id, {
         project,
         job: job.child,
+        room: null,
         write: null,
         read: () => job.rest(pieceBytes),
         finish: async () => ({ ok: true, path: read, size }),
@@ -566,20 +695,25 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     },
     async keep({ projects: ids }) {
       const gone = problem ? [] : sandbox.projects().filter((id) => isProjectId(id) && !ids.includes(id))
+      let deleted = 0
       for (const id of gone) {
         const p = projects.get(id)
         if (p) await closeProject(p, 'stopped')
         projects.delete(id)
-        await sandbox.remove(id)
+        if (await sandbox.remove(id)) deleted++
       }
-      return { deleted: gone.length }
+      return { deleted }
     },
   }
 
   const server = await serveProgram<Requests, Events>({
     socket: config.socket,
     handlers,
-    onGone: () => closeAll('lost').then(() => undefined),
+    async onGone() {
+      // The next aina counts from the beginning.
+      for (const p of projects.values()) p.rulesAt = 0
+      await closeAll('lost')
+    },
     log,
   })
 

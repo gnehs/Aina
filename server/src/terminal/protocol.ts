@@ -57,6 +57,8 @@ export type Problem =
   | 'missing_tools'
 
 type On = { readonly project: string }
+/** `rulesAt` counts aina's readings of the rules: an earlier reading that arrives later changes nothing. */
+type WithRules = { readonly rules: Rules; readonly rulesAt: number }
 type OnCommand = On & { readonly id: string }
 type Empty = Record<never, never>
 
@@ -72,12 +74,12 @@ export type Requests = {
   }
   /** Starts a command and answers at once. */
   run: {
-    in: On & { readonly text: string; readonly tag: string; readonly minutes: number | null; readonly rules: Rules }
+    in: On & WithRules & { readonly text: string; readonly tag: string; readonly minutes: number | null }
     out: CommandInfo
   }
   /** A shell a person types in. */
   shell: {
-    in: On & { readonly tag: string; readonly cols: number; readonly rows: number; readonly rules: Rules }
+    in: On & WithRules & { readonly tag: string; readonly cols: number; readonly rows: number }
     out: CommandInfo
   }
   /** Answers when the command ends or the time is up. */
@@ -92,7 +94,7 @@ export type Requests = {
   stop: { in: OnCommand; out: CommandInfo }
   list: { in: On; out: { readonly commands: readonly CommandInfo[]; readonly usage: Usage } }
   /** New rules for a project that is running. Connections they do not cover end now. */
-  rules: { in: On & { readonly rules: Rules }; out: Empty }
+  rules: { in: On & WithRules; out: Empty }
   read_file: {
     in: On & { readonly path: string; readonly offset: number; readonly max: number }
     out: { readonly path: string; readonly size: number }
@@ -141,6 +143,8 @@ export type FailureCode =
   | 'not_allowed'
   | 'unknown_transfer'
   | 'timeout'
+  /** More than one message between aina and the program holds. */
+  | 'too_large'
   /** The program itself is gone, or something it needs is. */
   | 'crashed'
   | 'internal'

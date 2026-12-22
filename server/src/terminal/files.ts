@@ -16,9 +16,33 @@ export type FileAnswer =
   | { readonly ok: true; readonly path: string; readonly size: number }
   | {
       readonly ok: false
-      readonly code: 'no_file' | 'outside' | 'not_a_file' | 'not_allowed' | 'disk_full'
+      readonly code: (typeof refusals)[number]
       readonly detail: string
     }
+
+const refusals = ['no_file', 'outside', 'not_a_file', 'not_allowed', 'disk_full'] as const
+/** More than the first line ever holds: a path is at most 4096 bytes. */
+export const answerBytes = 64 * 1024
+/**
+ * The first line, or null when it is not one. The project's own user wrote it, and could have put anything
+ * in the helper's place.
+ */
+export function readAnswer(line: string): FileAnswer | null {
+  let a: unknown
+  try {
+    a = JSON.parse(line)
+  } catch {
+    return null
+  }
+  if (typeof a !== 'object' || a === null) return null
+  const { ok, path, size, code, detail } = a as Readonly<Record<string, unknown>>
+  if (ok === true) {
+    if (typeof path !== 'string' || !/^~(\/|$)/.test(path)) return null
+    return typeof size === 'number' && Number.isSafeInteger(size) && size >= 0 ? { ok, path, size } : null
+  }
+  const refusal = refusals.find((r) => r === code)
+  return ok === false && refusal && typeof detail === 'string' ? { ok, code: refusal, detail } : null
+}
 
 const codes: Record<string, Exclude<FileAnswer, { ok: true }>['code']> = {
   ENOENT: 'no_file',

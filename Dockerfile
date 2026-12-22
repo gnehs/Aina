@@ -51,16 +51,19 @@ RUN apt-get update \
 	&& rm -rf /var/lib/apt/lists/*
 USER 1000:1000
 
-# The terminal program and the tools agents' commands use, for the `terminal` service in compose.yaml.
-# One bundled file of Aina's, like the browser's. It starts as root because each project is a system
-# user of its own, and keeps only the rights compose.yaml lists. iproute2, util-linux and procps are what
-# it separates projects with.
-FROM oven/bun:${BUN_VERSION}-slim AS terminal
+# The tools agents' commands use, and what the terminal program separates projects with: iproute2,
+# util-linux and procps. `bun run --cwd server test:terminal` runs the tests on this stage.
+FROM oven/bun:${BUN_VERSION}-slim AS terminal-tools
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends ca-certificates curl ffmpeg fonts-noto-cjk git iproute2 \
 		poppler-utils procps python3 python3-pip python3-venv qpdf util-linux \
 	&& rm -rf /var/lib/apt/lists/* \
 	&& ln -s /usr/local/bin/bun /usr/local/bin/node
+
+# The terminal program, for the `terminal` service in compose.yaml. One bundled file of Aina's, like the
+# browser's. It starts as root because each project is a system user of its own, and keeps only the
+# rights compose.yaml lists.
+FROM terminal-tools AS terminal
 COPY --from=build /app/terminal.js /opt/aina/terminal.js
 ENV NODE_ENV=production
 CMD ["bun", "/opt/aina/terminal.js"]
