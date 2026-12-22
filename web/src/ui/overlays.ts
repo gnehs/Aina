@@ -15,7 +15,6 @@ type Panels = {
   newProject: boolean
   timeMachine: boolean
   drawer: boolean
-  devices: boolean
   details: boolean
 }
 let panels: Panels = {
@@ -23,7 +22,6 @@ let panels: Panels = {
   newProject: false,
   timeMachine: false,
   drawer: false,
-  devices: false,
   details: false,
 }
 const listeners = new Set<() => void>()

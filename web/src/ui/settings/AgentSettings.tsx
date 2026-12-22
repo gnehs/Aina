@@ -1,4 +1,3 @@
-import '../../styles/auth.css'
 import '../../styles/sharing.css'
 import { isComposing } from '@ui-sdk/core'
 import { Bot, KeyRound } from 'lucide-react'
@@ -9,7 +8,6 @@ import { can, type Project } from '../../domain'
 import { notify, reportFailure } from '../../state/feedback'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
-import { AccountHeader } from '../account/SettingsPage'
 import { absoluteTime, relativeTime } from '../format'
 import { Confirm, CopyField, type GrantRole, grantRoles, RoleSelect } from '../share/parts'
 
@@ -27,7 +25,7 @@ const maxRoleIn = (p: Project): GrantRole => (can(p, 'develop') ? 'develop' : ca
  * The person's agents (spec §11): create, rename, let into projects, issue and revoke tokens. A new
  * token is shown once, with the MCP address and header ready to paste into an AI tool.
  */
-export default function AgentsPage() {
+export default function AgentSettings() {
   const [listing, setListing] = useState<Listing | null>(null)
   const [issued, setIssued] = useState<Issued | null>(null)
   const reload = useCallback(async () => {
@@ -42,27 +40,24 @@ export default function AgentsPage() {
   }, [reload])
 
   return (
-    <div className="account-page">
-      <AccountHeader title={text.agents.title} />
-      <main className="account-body">
-        <CreateAgent reload={reload} />
-        {listing === null ? (
-          <p className="muted">{text.agents.loading}</p>
-        ) : listing.agents.length === 0 ? (
-          <p className="muted">{text.agents.empty}</p>
-        ) : (
-          listing.agents.map((a) => (
-            <AgentSection
-              key={a.id}
-              agent={a}
-              reload={reload}
-              issued={issued?.agentId === a.id ? issued : null}
-              onIssued={(i) => setIssued(i && { ...i, agentId: a.id, agentName: a.name })}
-            />
-          ))
-        )}
-      </main>
-    </div>
+    <>
+      <CreateAgent reload={reload} />
+      {listing === null ? (
+        <p className="muted">{text.agents.loading}</p>
+      ) : listing.agents.length === 0 ? (
+        <p className="muted">{text.agents.empty}</p>
+      ) : (
+        listing.agents.map((a) => (
+          <AgentSection
+            key={a.id}
+            agent={a}
+            reload={reload}
+            issued={issued?.agentId === a.id ? issued : null}
+            onIssued={(i) => setIssued(i && { ...i, agentId: a.id, agentName: a.name })}
+          />
+        ))
+      )}
+    </>
   )
 }
 

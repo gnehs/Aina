@@ -12,6 +12,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Browser, type BrowserContext, chromium, type Locator, type Page } from 'playwright'
+import { closeSettings, openSettings, settingsDialog } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -41,7 +42,8 @@ const PUBLISH: Record<string, string> = {
   'desktop-dark/14-rewind-confirm': 'web-shell-rewind-confirm-dark',
   'desktop-light/17-palette': 'web-shell-command-palette',
   'desktop-dark/18-node': 'web-shell-node-dark',
-  'desktop-light/19-devices': 'web-shell-devices',
+  'desktop-light/20-settings-帳號和邀請': 'web-shell-settings',
+  'mobile-dark/20-settings-登入方式': 'web-shell-settings-mobile-dark',
   'desktop-light/30-conflict': 'web-shell-conflict',
   'mobile-light/04-drawer': 'web-shell-mobile-drawer',
   'mobile-dark/18-node': 'web-shell-mobile-node-dark',
@@ -814,16 +816,42 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     assert(bad.length === 0, bad.join('; '))
   })
 
-  await step('帳號選單：登入裝置清單', async () => {
+  await step('設定視窗：切換分類、網址、返回鍵、重新整理、關閉後回到原本的頁面', async () => {
+    const under = page.url()
+    const h1 = (await page.getByRole('heading', { level: 1 }).first().textContent()) ?? ''
     await openSidebar(page, run)
-    await page.getByRole('button', { name: /^帳號選單/ }).click()
-    await page.getByRole('menuitem', { name: '登入裝置' }).click()
-    const dialog = page.getByRole('dialog', { name: '登入裝置' })
+    await openSettings(page, '登入裝置')
+    const dialog = settingsDialog(page)
     await dialog.getByText('這個瀏覽器').waitFor()
+    assert(page.url().endsWith('/settings/devices'), page.url())
     await page.waitForTimeout(250)
     await shot(page, run, '19-devices')
-    await dialog.getByRole('button', { name: '關閉' }).click()
+    for (const section of ['登入方式', 'Agent', '帳號和邀請', '登入設定', '個人資料'] as const) {
+      await openSettings(page, section)
+      await dialog.getByRole('heading', { level: 2 }).nth(1).waitFor()
+      await page.waitForTimeout(150)
+      const wide = await dialog.locator('.settings-body').evaluate((e) => e.scrollWidth - e.clientWidth)
+      assert(wide <= 0, `${section} is ${wide}px too wide`)
+      const bad = await checkIconsOpaque(page)
+      assert(bad.length === 0, bad.join('; '))
+      await shot(page, run, `20-settings-${section}`)
+    }
+    assert(await dialog.locator('[aria-current="page"]').evaluate((e) => e === document.activeElement), 'focus stays')
+    await page.reload()
+    await dialog.getByLabel('顯示名稱').waitFor()
+    await page.goBack()
     await dialog.waitFor({ state: 'hidden' })
+    assert(page.url() === under, `back to ${under}, not ${page.url()}`)
+    await page.getByRole('heading', { name: h1, level: 1 }).waitFor()
+    await page.goForward()
+    await dialog.waitFor()
+    await closeSettings(page)
+    assert(page.url() === under, `closed to ${under}, not ${page.url()}`)
+    await page.goto(new URL('/settings/login', under).href)
+    await dialog.getByRole('heading', { name: 'Passkey' }).waitFor()
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    assert(/\/p\//.test(page.url()), `a page under a dialog opened from its address: ${page.url()}`)
   })
 
   await step('登出後回到登入頁', async () => {

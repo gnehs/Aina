@@ -7,7 +7,7 @@ import {
 } from '@ui-sdk/react/alert-dialog'
 import { api } from '../../api/client'
 import { reportFailure } from '../../state/feedback'
-import { openPage } from '../../state/pages'
+import { openSettings } from '../../state/router'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime } from '../format'
@@ -23,7 +23,7 @@ export function ResetNotice() {
 
   const dismiss = async (thenOpenLog: boolean) => {
     workspace.setMe({ ...me, notice: null })
-    if (thenOpenLog) openPage('settings')
+    if (thenOpenLog) openSettings('devices')
     try {
       await api.call('account.dismiss_notice', {})
     } catch (error) {

@@ -2,7 +2,7 @@ import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from '@ui-sdk/reac
 import { Resizable, ResizableHandle, ResizablePanel } from '@ui-sdk/react/resizable'
 import { type ComponentType, lazy, Suspense, useEffect, useState } from 'react'
 import { sectionOf } from '../domain'
-import { navigate, useRoute } from '../state/router'
+import { navigate, useRoute, useSettingsSection } from '../state/router'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
 import { ResetNotice } from './account/ResetNotice'
@@ -17,11 +17,10 @@ import { Sidebar } from './sidebar/Sidebar'
 const TimeMachine = lazy(() => import('./TimeMachine'))
 const CommandPalette = lazy(() => import('./CommandPalette'))
 const NewProjectDialog = lazy(() => import('./NewProjectDialog'))
-const DevicesDialog = lazy(() => import('./DevicesDialog'))
+const SettingsDialog = lazy(() => import('./settings/SettingsDialog'))
 
 /** Loads a panel's code the first time it opens and keeps it mounted after, so closing still animates. */
-function OnDemand({ panel, component: C }: { panel: Parameters<typeof usePanel>[0]; component: ComponentType }) {
-  const open = usePanel(panel)
+function OnDemand({ open, component: C }: { open: boolean; component: ComponentType }) {
   const [wanted, setWanted] = useState(open)
   useEffect(() => {
     if (open) setWanted(true)
@@ -91,10 +90,10 @@ export default function Shell() {
       <RowMenu />
       <AddedNotices />
       <EmojiPicker />
-      <OnDemand panel="timeMachine" component={TimeMachine} />
-      <OnDemand panel="palette" component={CommandPalette} />
-      <OnDemand panel="newProject" component={NewProjectDialog} />
-      <OnDemand panel="devices" component={DevicesDialog} />
+      <OnDemand open={usePanel('timeMachine')} component={TimeMachine} />
+      <OnDemand open={usePanel('palette')} component={CommandPalette} />
+      <OnDemand open={usePanel('newProject')} component={NewProjectDialog} />
+      <OnDemand open={useSettingsSection() !== null} component={SettingsDialog} />
       <ResetNotice />
     </div>
   )

@@ -1,16 +1,14 @@
-import '../../styles/auth.css'
 import { Check, Copy, LogIn } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react'
 import { CeremonyError, startSso } from '../../api/auth'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import { notify, reportFailure } from '../../state/feedback'
-import { openPage } from '../../state/pages'
+import { openSettings, settingsPaths } from '../../state/router'
 import { ssoFailureText } from '../../state/sso'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
-import { AccountHeader } from './SettingsPage'
 
 type Listing = Output<'admin.list_users'>
 type User = Listing['users'][number]
@@ -18,8 +16,8 @@ type Issued = { readonly label: string; readonly url: string; readonly expiresAt
 
 const urlOf = (path: string) => new URL(path, location.origin).href
 
-/** Server administration: invites, accounts, site settings. Never any project content. */
-export default function AdminPage() {
+/** Invites and accounts. Never any project content. */
+export function PeopleSettings() {
   const [listing, setListing] = useState<Listing | null>(null)
   const reload = useCallback(async () => {
     try {
@@ -33,16 +31,21 @@ export default function AdminPage() {
   }, [reload])
 
   return (
-    <div className="account-page">
-      <AccountHeader title={text.admin.title} />
-      <main className="account-body">
-        <InviteSection listing={listing} reload={reload} />
-        <UsersSection listing={listing} reload={reload} />
-        <ResetLinksSection listing={listing} reload={reload} />
-        <SiteSection />
-        <SsoSection />
-      </main>
-    </div>
+    <>
+      <InviteSection listing={listing} reload={reload} />
+      <UsersSection listing={listing} reload={reload} />
+      <ResetLinksSection listing={listing} reload={reload} />
+    </>
+  )
+}
+
+/** How people may log in to this server. */
+export function SiteSettings() {
+  return (
+    <>
+      <SiteSection />
+      <SsoSection />
+    </>
   )
 }
 
@@ -453,7 +456,7 @@ function SsoOnly({ sso, onChange }: SsoPart) {
   const confirm = async () => {
     setBusy(true)
     try {
-      await startSso({ purpose: 'login', returnTo: '/admin' })
+      await startSso({ purpose: 'login', returnTo: settingsPaths.site })
     } catch (error) {
       if (error instanceof CeremonyError) {
         notify(ssoFailureText(error.failure.code.replace('sso_', '')), { type: 'error' })
@@ -485,7 +488,7 @@ function SsoOnly({ sso, onChange }: SsoPart) {
       </label>
       {needs === 'link' ? (
         <div className="form-actions">
-          <button type="button" className="button" onClick={() => openPage('settings')}>
+          <button type="button" className="button" onClick={() => openSettings('login')}>
             {text.admin.ssoOpenSettings}
           </button>
         </div>

@@ -19,6 +19,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, chromium, type Page } from 'playwright'
+import { closeSettings, openSettings, settingsDialog } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -160,11 +161,6 @@ async function signedIn(page: Page) {
   await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
 }
 
-async function accountMenu(page: Page, item: string) {
-  await page.getByRole('button', { name: /^帳號選單/ }).click()
-  await page.getByRole('menuitem', { name: item }).click()
-}
-
 async function dismissToasts(page: Page) {
   for (const close of await page.locator('.toast button').all()) await close.click().catch(() => {})
   await page
@@ -254,7 +250,7 @@ try {
     await ann.page.locator('input[name="displayName"]').fill('小安')
     await ann.page.getByRole('button', { name: '建立並登入' }).click()
     await signedIn(ann.page)
-    await accountMenu(ann.page, '管理')
+    await openSettings(ann.page, '帳號和邀請')
     await ann.page.getByLabel('帳號名稱（選填）').fill(MING.username)
     await ann.page.getByRole('button', { name: '產生邀請連結' }).click()
     const field = ann.page.getByRole('textbox', { name: '邀請連結' })
@@ -268,7 +264,7 @@ try {
   })
 
   await step('小安建立專案和兩個節點', async () => {
-    await ann.page.getByRole('button', { name: '回到工作區' }).click()
+    await closeSettings(ann.page)
     await signedIn(ann.page)
     await ann.page.getByRole('button', { name: '新增專案' }).click()
     const dialog = ann.page.getByRole('dialog', { name: '新增專案' })
@@ -390,10 +386,8 @@ try {
     await shareDialog(ming.page).getByText('擁有者小安還沒開放成員帶自己的 Agent 進來').waitFor()
     await shot(ming.page, 'ming-agents-closed')
     await shareDialog(ming.page).getByRole('button', { name: '關閉' }).click()
-    await accountMenu(ming.page, '帳號設定')
-    await ming.page.getByRole('button', { name: '管理 Agent' }).click()
-    await ming.page.getByRole('heading', { name: 'Agent', level: 1 }).waitFor()
-    await ming.page.getByLabel('名稱').fill(mingsAgent)
+    await openSettings(ming.page, 'Agent')
+    await ming.page.getByLabel('名稱', { exact: true }).fill(mingsAgent)
     await ming.page.getByRole('button', { name: '建立', exact: true }).click()
     await ming.page
       .locator('.agent-section')
@@ -424,15 +418,13 @@ try {
     await shot(ann.page, 'share-removed-agent')
     await dialog.getByRole('button', { name: '關閉' }).click()
     await ming.page.reload()
-    await ming.page.getByRole('heading', { name: 'Agent', level: 1 }).waitFor()
+    await settingsDialog(ming.page).waitFor()
     await mingGrants('小安把這個 Agent 移出了這個專案')
   })
 
   await step('小安建立 Agent、授權專案、發只限這個專案的 token', async () => {
-    await accountMenu(ann.page, '帳號設定')
-    await ann.page.getByRole('button', { name: '管理 Agent' }).click()
-    await ann.page.getByRole('heading', { name: 'Agent', level: 1 }).waitFor()
-    await ann.page.getByLabel('名稱').fill(AGENT)
+    await openSettings(ann.page, 'Agent')
+    await ann.page.getByLabel('名稱', { exact: true }).fill(AGENT)
     await ann.page.getByRole('button', { name: '建立', exact: true }).click()
     const section = ann.page.locator('.agent-section').filter({ hasText: AGENT })
     await section.getByRole('heading', { name: AGENT }).waitFor()
@@ -602,7 +594,7 @@ try {
       await section.getByLabel('token 名稱（選填）').fill('手機')
       await section.getByRole('button', { name: '發 token' }).click()
       await section.getByRole('textbox', { name: 'Token' }).waitFor()
-      await checkNoOverflow(phone.page, '.account-body')
+      await checkNoOverflow(phone.page, '.settings-body')
       bad = await checkIconsOpaque(phone.page)
       assert(bad.length === 0, bad.join('; '))
       await dismissToasts(phone.page)

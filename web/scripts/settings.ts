@@ -1,0 +1,22 @@
+import type { Page } from 'playwright'
+
+type Section = '個人資料' | '登入方式' | '登入裝置' | 'Agent' | '帳號和邀請' | '登入設定'
+
+export const settingsDialog = (page: Page) => page.getByRole('dialog', { name: '設定', exact: true })
+
+/** Opens the settings dialog from the account menu, unless it is open, and goes to a section. */
+export async function openSettings(page: Page, section: Section) {
+  const dialog = settingsDialog(page)
+  if (!(await dialog.isVisible())) {
+    await page.getByRole('button', { name: /^帳號選單/ }).click()
+    await page.getByRole('menuitem', { name: '設定' }).click()
+  }
+  const link = dialog.getByRole('navigation').getByRole('button', { name: section, exact: true })
+  await link.click()
+  await dialog.locator('[aria-current="page"]').getByText(section, { exact: true }).waitFor()
+}
+
+export async function closeSettings(page: Page) {
+  await settingsDialog(page).getByRole('button', { name: '關閉設定' }).click()
+  await settingsDialog(page).waitFor({ state: 'hidden' })
+}

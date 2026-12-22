@@ -1,4 +1,4 @@
-/* Login, account settings and admin pages. Every color is opaque, mixed against its surface. */
+/* Login and settings. Every color is opaque, mixed against its surface. */
 
 .auth-form {
   gap: 14px;
@@ -65,47 +65,11 @@
   }
 }
 
-/* Account pages */
-
-.account-page {
-  min-height: 100%;
-  background: var(--paper-sidebar);
-  overflow-y: auto;
-  height: 100%;
-}
-
-.account-header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px max(16px, env(safe-area-inset-left));
-  border-bottom: 1px solid var(--line);
-  background: var(--paper);
-}
-
-.account-header h1 {
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.account-body {
-  display: grid;
-  gap: 20px;
-  width: min(720px, 100%);
-  margin: 0 auto;
-  padding: 24px 16px 64px;
-}
+/* The sections of the settings dialog (styles/settings.css) */
 
 .account-section {
   display: grid;
   gap: 14px;
-  padding: 20px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-l);
-  background: var(--paper);
 
   & > h2 {
     font-size: 16px;

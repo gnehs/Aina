@@ -1,34 +1,24 @@
-import '../../styles/auth.css'
-import { ArrowLeft, KeyRound, Link2 } from 'lucide-react'
+import { KeyRound, Link2 } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { CeremonyError, createPasskey, passkeySupport, startSso, syncPasskeys, syncUserDetails } from '../../api/auth'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import type { Login, SecurityEvent } from '../../domain'
 import { failureOf, notify, reportFailure } from '../../state/feedback'
-import { openPage } from '../../state/pages'
 import { ssoFailureText } from '../../state/sso'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
-import { AgentsEntry } from '../agents/AgentsEntry'
 import { absoluteTime, relativeTime } from '../format'
 
 type Security = Output<'account.security'>
 
-export function AccountHeader({ title }: { title: string }) {
-  return (
-    <header className="account-header">
-      <button type="button" className="button ghost small" onClick={() => openPage(null)}>
-        <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" />
-        {text.settings.back}
-      </button>
-      <h1>{title}</h1>
-    </header>
-  )
+/** Name and time zone. */
+export function ProfileSettings() {
+  return <ProfileSection />
 }
 
-/** The person's own account: name and time zone, password, passkeys, devices. */
-export default function SettingsPage() {
+/** How the person logs in: password, passkeys and the identity service. */
+export function LoginSettings() {
   const [security, setSecurity] = useState<Security | null>(null)
   const reload = useCallback(async () => {
     try {
@@ -48,29 +38,27 @@ export default function SettingsPage() {
     void reload()
   }, [reload])
 
+  if (!security) return <p className="muted">{text.settings.loading}</p>
   return (
-    <div className="account-page">
-      <AccountHeader title={text.settings.title} />
-      <main className="account-body">
-        <ProfileSection security={security} />
-        {security ? (
-          <>
-            <PasswordSection security={security} onChange={setSecurity} />
-            <PasskeySection security={security} onChange={setSecurity} />
-            {security.sso ? <SsoSection sso={security.sso} onChange={setSecurity} /> : null}
-          </>
-        ) : (
-          <p className="muted">{text.settings.loading}</p>
-        )}
-        <DevicesSection />
-        <SecurityLogSection />
-        <AgentsEntry />
-      </main>
-    </div>
+    <>
+      <PasswordSection security={security} onChange={setSecurity} />
+      <PasskeySection security={security} onChange={setSecurity} />
+      {security.sso ? <SsoSection sso={security.sso} onChange={setSecurity} /> : null}
+    </>
   )
 }
 
-function ProfileSection({ security }: { security: Security | null }) {
+/** Where the account is logged in now, and the record of every change to how it logs in. */
+export function DeviceSettings() {
+  return (
+    <>
+      <DevicesSection />
+      <SecurityLogSection />
+    </>
+  )
+}
+
+function ProfileSection() {
   const me = useWorkspace((s) => s.me)
   const [busy, setBusy] = useState(false)
   const zones = useMemo(() => Intl.supportedValuesOf('timeZone'), [])
@@ -89,9 +77,8 @@ function ProfileSection({ security }: { security: Security | null }) {
       })
       workspace.setMe(updated)
       notify(text.settings.profileSaved, { type: 'success' })
-      if (security?.rpId && updated.username) {
-        await syncUserDetails(security.rpId, security.userHandle, updated.username, updated.displayName)
-      }
+      const { rpId, userHandle } = await api.call('account.security', {})
+      if (rpId && updated.username) await syncUserDetails(rpId, userHandle, updated.username, updated.displayName)
     } catch (error) {
       reportFailure(error)
     } finally {
@@ -349,7 +336,7 @@ function PasskeySection({ security, onChange }: { security: Security; onChange: 
   )
 }
 
-/** The account's link to the identity service. Linking leaves for it and comes back to this page. */
+/** The account's link to the identity service. Linking leaves for it and comes back to this section. */
 function SsoSection({ sso, onChange }: { sso: NonNullable<Security['sso']>; onChange: (s: Security) => void }) {
   const [busy, setBusy] = useState(false)
   const id = useId()
