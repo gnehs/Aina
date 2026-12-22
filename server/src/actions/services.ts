@@ -30,7 +30,7 @@ import { isPast } from '../core/time'
 import { searchProjects } from '../fts/search'
 import type { Gate, Handle, WriteHandle } from '../gate/gate'
 import type { Snapshots } from '../snapshots/engine'
-import { changeAdmin, disableAccount, enableAccount, ssoOnly } from '../store/account-state'
+import { activeAdmin, changeAdmin, disableAccount, enableAccount, ssoOnly } from '../store/account-state'
 import type { AinaDb, SecurityActor, SecurityEvent, SecurityEventKind } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
 import { createSharing, type TokenIssuer } from './sharing'
@@ -71,8 +71,8 @@ export type CredentialOps = {
     /** How recent the admin's own SSO login must be to turn SSO-only on. */
     readonly confirmedForMs: number
   } | null
-  /** The new SCIM token, shown this once. */
-  issueScimToken(by: UserId): string
+  /** A new SCIM token for `issuer`, shown this once. */
+  issueScimToken(issuer: string, by: UserId): string
   issueInvite(by: UserId, opts: { username: string | null; isAdmin: boolean }): { token: string; expiresAt: string }
   /** Also writes the link into the account's security record, naming `by`. */
   issueResetLink(by: UserId, userId: UserId): { token: string; expiresAt: string }
@@ -466,8 +466,7 @@ export function createServices(deps: ServiceDeps) {
    */
   const adminOf = (session: Session) => {
     const actor = humanOf(session)
-    const user = aina.user(actor.userId)
-    return user?.isAdmin && !user.disabled ? actor : fail.notFound()
+    return activeAdmin(aina, actor.userId) ? actor : fail.notFound()
   }
   const ssoConfirmed = (actor: { userId: UserId; loginId: LoginId }) => {
     const login = aina.loginsOf(actor.userId).find((l) => l.id === actor.loginId)
@@ -582,7 +581,7 @@ export function createServices(deps: ServiceDeps) {
     ssoStatus(session: Session) {
       const actor = adminOf(session)
       if (!sso) return { sso: null }
-      const token = aina.scimToken.current()
+      const token = aina.scimToken.current(sso.issuer)
       const people = aina.directory.people(sso.issuer)
       return {
         sso: {
@@ -603,6 +602,8 @@ export function createServices(deps: ServiceDeps) {
               createdBy: aina.user(token.createdBy)?.name ?? token.createdBy,
               createdAt: token.createdAt,
               lastUsedAt: token.lastUsedAt,
+              /** Whoever made it is no longer an enabled admin, so it can only turn people off: auth/directory.ts. */
+              limited: !activeAdmin(aina, token.createdBy),
             },
             people: people.length,
             /** Not logged in yet, so there is no account to show. */
@@ -628,8 +629,8 @@ export function createServices(deps: ServiceDeps) {
 
     issueScimToken(session: Session) {
       const actor = adminOf(session)
-      if (!sso) fail.notAllowed(text.rules.ssoNotSetUp)
-      return { token: credentials.issueScimToken(actor.userId), endpoint: `${deps.siteUrl}/scim/v2` }
+      const { issuer } = sso ?? fail.notAllowed(text.rules.ssoNotSetUp)
+      return { token: credentials.issueScimToken(issuer, actor.userId), endpoint: `${deps.siteUrl}/scim/v2` }
     },
 
     revokeScimToken(session: Session) {

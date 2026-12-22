@@ -167,7 +167,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       adminGroup: sso.config.adminGroup,
       confirmedForMs: ssoPolicy.confirmedForMs,
     },
-    issueScimToken: (by) => issueScimToken(aina, by),
+    issueScimToken: (issuer, by) => issueScimToken(aina, issuer, by),
     issueInvite: (by, opts) => issueInvite(aina, by, opts),
     issueResetLink: (by, userId) => issueResetLink(aina, userId, by),
     issueToken: (agentId, opts) =>
@@ -243,7 +243,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         invoke,
         authenticate: opts.authenticate ?? authenticate,
         auth: webAuth,
-        directory: site.sso ? createDirectory(aina, site.sso, now) : null,
+        directories: site.sso ? createDirectory(aina, site.sso, now) : null,
         siteUrl,
         config: {
           origins: opts.origins ?? site.origins ?? null,

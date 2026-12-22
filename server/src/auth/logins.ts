@@ -2,6 +2,7 @@ import type { Session, Via } from '../core/actor'
 import type { UserId } from '../core/ids'
 import { text } from '../core/text'
 import { isPast } from '../core/time'
+import { activeAdmin } from '../store/account-state'
 import type { AinaDb, LoginMethod } from '../store/aina-db'
 import { hashToken, humanSession } from './session'
 
@@ -101,12 +102,6 @@ export function usableLink(aina: AinaDb, token: string, purpose: LinkTarget['pur
   if (!link || link.purpose !== purpose || link.used || link.revoked || isPast(link.expiresAt, now.getTime()))
     return null
   return link
-}
-
-/** Whether `userId` is an admin whose account is enabled: only their invites and reset links work. */
-export function activeAdmin(aina: AinaDb, userId: UserId): boolean {
-  const user = aina.user(userId)
-  return user?.isAdmin === true && !user.disabled
 }
 
 /** The active account a login or reset link is for, or null when the link is not usable. GET pages ask this. */

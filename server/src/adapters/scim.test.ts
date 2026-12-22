@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { issueLink } from '../auth/logins'
 import { type Browser, browser, site } from '../testing/browser'
 import { type Idp, type Person, startIdp } from '../testing/idp'
 import { cleanupTempDirs } from '../testing/tmp'
@@ -44,6 +45,16 @@ const accountOf = (person: Person) => {
   const user = id ? w.aina.aina.user(id) : null
   if (!user) throw new Error(`${person.username} has no account`)
   return user
+}
+/** Links the person to an account that is already logged in, as the settings page does. */
+const linkTo = async (user: TestUser, person: Person) => {
+  const b = browser(w)
+  b.cookie = `aina_login=${w.login(user.id)}`
+  idp.signIn(person)
+  const { url } = (await (await b.postJson('/auth/sso/start', { purpose: 'link' })).json()) as { url: string }
+  const to = await fetch(url, { redirect: 'manual' })
+  const back = await b.open((to.headers.get('location') ?? '').slice(site.length))
+  expect(back.headers.get('location')).toBe('/settings')
 }
 /** An agent of theirs, over the real HTTP API, with its own token. */
 const agentOf = (person: Person) => {
@@ -133,12 +144,7 @@ test('an account linked by hand is under the directory too, and unlinking does n
   const bob = w.user('小布', { username: 'bob' })
   const person = idp.addPerson('robert')
   await sync()
-  const b = browser(w)
-  b.cookie = `aina_login=${w.login(bob.id)}`
-  idp.signIn(person)
-  const { url } = (await (await b.postJson('/auth/sso/start', { purpose: 'link' })).json()) as { url: string }
-  const to = await fetch(url, { redirect: 'manual' })
-  await b.open((to.headers.get('location') ?? '').slice(site.length))
+  await linkTo(bob, person)
   expect(await w.ok(bob.session, 'account.security', {})).toMatchObject({ sso: { link: { managed: true } } })
   await w.ok(bob.session, 'account.set_password', { newPassword: '0123456789ab' })
   await w.ok(bob.session, 'account.unlink_sso', {})
@@ -146,6 +152,56 @@ test('an account linked by hand is under the directory too, and unlinking does n
   idp.removePerson(person)
   await sync()
   expect(w.aina.aina.user(bob.id)?.disabled).toBe(true)
+})
+
+test("linking someone else's identity instead is no way out either, and only the one who left can bring it back", async () => {
+  const bob = w.user('小布', { username: 'bob' })
+  const robert = idp.addPerson('robert')
+  const friend = idp.addPerson('friend')
+  await sync()
+  await linkTo(bob, robert)
+  await w.ok(bob.session, 'account.set_password', { newPassword: '0123456789ab' })
+  await w.ok(bob.session, 'account.unlink_sso', {})
+  await linkTo(bob, friend)
+  const disabled = () => w.aina.aina.user(bob.id)?.disabled
+
+  idp.removePerson(robert)
+  await sync()
+  expect(disabled()).toBe(true)
+  friend.displayName = '朋友'
+  await sync()
+  friend.disabled = true
+  await sync()
+  friend.disabled = false
+  await sync()
+  expect(disabled()).toBe(true)
+  await scim('POST', '/Users', { externalId: robert.id, userName: 'robert' })
+  expect(disabled()).toBe(false)
+})
+
+test('after a reset, the identity that was linked before can no longer have the account disabled', async () => {
+  const bob = w.user('小布', { username: 'bob' })
+  const mal = idp.addPerson('mal')
+  await sync()
+  await linkTo(bob, mal)
+  const { path } = await w.ok<{ path: string }>(root.session, 'admin.create_reset_link', { userId: bob.id })
+  const b = browser(w)
+  await b.submit(path, { password: 'brand new pass 77' })
+  idp.removePerson(mal)
+  await sync()
+  expect((await b.action('account.me')).status).toBe(200)
+  expect(w.aina.aina.user(bob.id)?.disabled).toBe(false)
+})
+
+test('the last enabled admin is shown as refused when the very first sync wants them off', async () => {
+  const boss = idp.addPerson('boss', { displayName: '老闆', disabled: true })
+  await linkTo(root, boss)
+  expect((await sync()).filter((r) => r.status >= 400)).toEqual([{ request: 'POST /Users', status: 409 }])
+  expect(await w.ok(root.session, 'admin.sso', {})).toMatchObject({ sso: { scim: { refused: ['老闆'], people: 1 } } })
+  const other = w.user('另一位', { admin: true })
+  await sync()
+  expect(w.aina.aina.user(root.id)?.disabled).toBe(true)
+  expect(await w.ok(other.session, 'admin.sso', {})).toMatchObject({ sso: { scim: { refused: [] } } })
 })
 
 test('the last enabled admin stays enabled: the sync is told why, the admin page shows it, and it goes through once there is another', async () => {
@@ -241,6 +297,149 @@ test('the token is shown once and stored only as a hash; a new one or revoking e
   await w.ok(root.session, 'admin.revoke_scim_token', {})
   expect((await scim('GET', '/Users', undefined, next)).status).toBe(401)
   expect(await w.ok(root.session, 'admin.sso', {})).toMatchObject({ sso: { scim: { token: null } } })
+})
+
+/** An admin with a password who logged in with SSO once and made the current SCIM token. */
+const tokenMaker = async (name: string) => {
+  const person = idp.addPerson(name)
+  await sync()
+  const b = browser(w)
+  await login(b, person)
+  await b.action('account.set_password', { newPassword: '0123456789ab' })
+  await w.ok(root.session, 'admin.set_admin', { userId: accountOf(person).id, isAdmin: true })
+  token = ((await (await b.action('admin.issue_scim_token')).json()) as { value: { token: string } }).value.token
+  return person
+}
+const byPassword = async (username: string) =>
+  (await browser(w).postJson('/auth/password', { username, password: '0123456789ab' })).status
+
+test('an admin who left cannot use the token they kept to come back, or to let anyone in; it still turns people off', async () => {
+  const eve = await tokenMaker('eve')
+  const ann = idp.addPerson('ann')
+  await sync()
+  await login(browser(w), ann)
+  idp.removePerson(eve)
+  await sync()
+  expect(accountOf(eve).disabled).toBe(true)
+
+  // Eve, with the token she saw.
+  expect((await scim('POST', '/Users', { externalId: eve.id, userName: 'eve', active: true })).status).toBe(403)
+  const off = await scim('POST', '/Users', { externalId: eve.id, userName: 'eve', active: false })
+  expect(off.status).toBe(201)
+  expect(
+    (await scim('PUT', `/Users/${off.body.id}`, { externalId: eve.id, userName: 'eve', active: true })).status,
+  ).toBe(403)
+  const Operations = [{ op: 'replace', path: 'active', value: true }]
+  expect((await scim('PATCH', `/Users/${off.body.id}`, { Operations })).status).toBe(403)
+  expect(await byPassword('eve')).toBe(401)
+  const friend = idp.addPerson('friend')
+  expect((await scim('POST', '/Users', { externalId: friend.id, userName: 'friend' })).body.detail).toContain(
+    '重新產生',
+  )
+  expect(await login(browser(w), friend)).toBe(false)
+
+  expect(await w.ok(root.session, 'admin.sso', {})).toMatchObject({
+    sso: { scim: { token: { createdBy: 'eve', limited: true } } },
+  })
+  // The service itself can still report departures with it.
+  idp.removePerson(ann)
+  await sync()
+  expect(accountOf(ann).disabled).toBe(true)
+
+  token = (await w.ok<{ token: string }>(root.session, 'admin.issue_scim_token', {})).token
+  expect(await w.ok(root.session, 'admin.sso', {})).toMatchObject({ sso: { scim: { token: { limited: false } } } })
+  await sync()
+  expect(await login(browser(w), friend)).toBe(true)
+})
+
+test('a request that was still arriving when the admin was disabled is held to the same limit', async () => {
+  const eve = await tokenMaker('eve')
+  let finish = () => {}
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      finish = () => {
+        c.enqueue(new TextEncoder().encode(JSON.stringify({ externalId: eve.id, userName: 'eve', active: true })))
+        c.close()
+      }
+    },
+  })
+  const slow = send('/scim/v2/Users', { method: 'POST', headers: { authorization: `Bearer ${token}` }, body })
+  idp.removePerson(eve)
+  await sync()
+  finish()
+  expect((await slow).status).toBe(403)
+  expect(await byPassword('eve')).toBe(401)
+})
+
+test('an admin the identity service disabled comes back without the admin right', async () => {
+  const eve = await tokenMaker('eve')
+  token = (await w.ok<{ token: string }>(root.session, 'admin.issue_scim_token', {})).token
+  eve.disabled = true
+  await sync()
+  eve.disabled = false
+  await sync()
+  expect(accountOf(eve)).toMatchObject({ disabled: false, isAdmin: false })
+  const b = browser(w)
+  await login(b, eve)
+  expect((await b.action('admin.list_users')).status).toBe(404)
+  expect(await (await b.action('account.security_log')).json()).toMatchObject({
+    value: {
+      events: [{ kind: 'enabled' }, { kind: 'admin_revoked', by: { kind: 'idp' } }, { kind: 'disabled' }, {}, {}],
+    },
+  })
+})
+
+test('an admin can take over a disabling, and then the identity service no longer lifts it', async () => {
+  const ann = idp.addPerson('ann')
+  await sync()
+  await login(browser(w), ann)
+  ann.disabled = true
+  await sync()
+  const { id } = accountOf(ann)
+  await w.ok(root.session, 'admin.set_disabled', { userId: id, disabled: true })
+  ann.disabled = false
+  await sync()
+  expect(accountOf(ann)).toMatchObject({ disabled: true, disabledBy: 'admin' })
+  await w.ok(root.session, 'admin.set_disabled', { userId: id, disabled: false })
+  const b = browser(w)
+  expect(await login(b, ann)).toBe(true)
+  expect(await (await b.action('account.security_log')).json()).toMatchObject({
+    value: {
+      events: [
+        { kind: 'enabled' },
+        { kind: 'disabled', by: { kind: 'admin' } },
+        { kind: 'disabled', by: { kind: 'idp' } },
+      ],
+    },
+  })
+})
+
+test('being turned off ends the links that open the account, for good', async () => {
+  const ann = idp.addPerson('ann')
+  await sync()
+  await login(browser(w), ann)
+  const userId = accountOf(ann).id
+  const reset = (await w.ok<{ path: string }>(root.session, 'admin.create_reset_link', { userId })).path
+  const once = `/auth/login/${issueLink(w.aina.aina, { purpose: 'login', userId })}`
+  const open = async () => [(await browser(w).open(reset)).status, (await browser(w).open(once)).status]
+  expect(await open()).toEqual([200, 200])
+  ann.disabled = true
+  await sync()
+  ann.disabled = false
+  await sync()
+  expect(accountOf(ann).disabled).toBe(false)
+  expect(await open()).toEqual([404, 404])
+  expect(await w.ok(root.session, 'admin.list_users', {})).toMatchObject({ resetLinks: [] })
+})
+
+test('the token is good only for the identity service it was made for', async () => {
+  const { dir } = w
+  w.close()
+  w = createWorld(dir, { origins: [site], sso: idp.config({ issuer: 'https://new.example' }) })
+  expect((await scim('POST', '/Users', { externalId: '1', userName: 'a' })).status).toBe(401)
+  expect(await w.ok(w.humanSession(root.id), 'admin.sso', {})).toMatchObject({
+    sso: { scim: { token: null, people: 0 } },
+  })
 })
 
 test('users can be found by userName and externalId, and lists come in pages', async () => {
@@ -414,16 +613,4 @@ test('without SSO set up, no token opens /scim', async () => {
   w.close()
   w = createWorld(dir, { origins: [site] })
   expect((await scim('GET', '/Users')).status).toBe(401)
-})
-test('the token outlives the admin who made it, so their own departure still gets through', async () => {
-  const boss = idp.addPerson('boss')
-  await sync()
-  await login(browser(w), boss)
-  const { id } = accountOf(boss)
-  await w.ok(root.session, 'admin.set_admin', { userId: id, isAdmin: true })
-  token = (await w.ok<{ token: string }>(w.humanSession(id), 'admin.issue_scim_token', {})).token
-  idp.removePerson(boss)
-  await sync()
-  expect(accountOf(boss).disabled).toBe(true)
-  expect((await scim('GET', '/Users')).status).toBe(200)
 })

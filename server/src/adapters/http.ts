@@ -2,7 +2,7 @@ import { type Context, Hono, type MiddlewareHandler } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
 import type { Invoke } from '../actions/invoke'
 import { devicePolicy } from '../auth/devices'
-import type { Directory } from '../auth/directory'
+import type { Directories } from '../auth/directory'
 import type { Client } from '../auth/logins'
 import type { WebAuth } from '../auth/web'
 import type { Session } from '../core/actor'
@@ -31,7 +31,7 @@ import {
   setupPage,
 } from './pages'
 import { renderOutcome, statusOf } from './render'
-import { handleScimRequest, noDirectory } from './scim'
+import { handleScimRequest } from './scim'
 
 export type StaticHandler = MiddlewareHandler
 
@@ -109,7 +109,7 @@ export function createHttpApp(deps: {
   authenticate: Authenticate
   auth: WebAuth
   /** What the identity service keeps over SCIM. null while SSO is not set up. */
-  directory: Directory | null
+  directories: Directories | null
   /** The address SCIM resources name themselves by. */
   siteUrl: string
   config: HttpConfig
@@ -237,9 +237,7 @@ export function createHttpApp(deps: {
     ({ path: '/', httpOnly: true, sameSite: 'Lax', secure, maxAge: deps.auth.cookieMaxAge }) as const
 
   /** The identity service's own token, and only here: agents' tokens and login cookies open nothing under /scim. */
-  app.all('/scim/v2/*', (c) =>
-    deps.directory ? handleScimRequest(deps.directory, c.req.raw, deps.siteUrl) : noDirectory(),
-  )
+  app.all('/scim/v2/*', (c) => handleScimRequest(deps.directories?.open(c.req.raw) ?? null, c.req.raw, deps.siteUrl))
 
   /** The login cookie, and the device cookie that lets this browser past a stranger's failures next time. */
   const setLoginCookie = (c: Context<Env>, secret: string) => {

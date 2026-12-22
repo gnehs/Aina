@@ -29,11 +29,12 @@ export function issueAgentToken(
 }
 
 /**
- * The token an identity service calls /scim/v2 with, replacing the one before. It keeps working when
- * the admin who made it leaves: the departure is what the service most needs to be able to report.
+ * The token `issuer` calls /scim/v2 with, replacing the one before. When the admin who made it leaves it
+ * can still disable accounts, since the departure is what the service most needs to be able to report,
+ * and nothing else: they saw the token, and may still have it (auth/directory.ts).
  */
-export function issueScimToken(aina: AinaDb, createdBy: UserId, now: Date = new Date()): string {
+export function issueScimToken(aina: AinaDb, issuer: string, createdBy: UserId, now: Date = new Date()): string {
   const token = `aina_scim_${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url')}`
-  aina.scimToken.replace({ hash: hashToken(token), createdBy, at: now.toISOString() })
+  aina.scimToken.replace({ issuer, hash: hashToken(token), createdBy, at: now.toISOString() })
   return token
 }

@@ -1,5 +1,6 @@
 -- 身分服務（OIDC）裡的一個人和 Aina 帳號的連結。認人只看 issuer 加 subject，email 不存也不比對。
--- 解除連結不刪列，只填 unlinked_at：身分服務之後移除這個人時，他連結過的帳號仍然要停用。
+-- 本人解除連結不刪列，只填 unlinked_at：身分服務之後移除這個人時，他連結過的帳號仍然要停用。
+-- 用重設連結重設帳號會刪掉這個帳號的所有列，因為原本連結的可能是別人的身分。
 CREATE TABLE sso_identities (
   id           TEXT PRIMARY KEY,                 -- sso_<ulid>
   issuer       TEXT NOT NULL,                    -- AINA_OIDC_ISSUER，去掉結尾的斜線
@@ -8,7 +9,9 @@ CREATE TABLE sso_identities (
   label        TEXT,                             -- 在身分服務的帳號名稱，只給人看
   created_at   TEXT NOT NULL,
   last_used_at TEXT,
-  unlinked_at  TEXT
+  unlinked_at  TEXT,
+  -- 名冊停用或移除這個人的時間，他回到名冊時清空。帳號只要還有一個這樣的身分，身分服務就不能恢復它。
+  off_at       TEXT
 );
 CREATE UNIQUE INDEX sso_identities_subject ON sso_identities(issuer, subject) WHERE unlinked_at IS NULL;
 CREATE UNIQUE INDEX sso_identities_user ON sso_identities(user_id, issuer) WHERE unlinked_at IS NULL;
@@ -48,6 +51,7 @@ CREATE TABLE scim_group_members (
 -- 身分服務呼叫 /scim/v2 用的 token。和 Agent 的 tokens 分開，所以兩種 token 互相不能用。同時只有一把。
 CREATE TABLE scim_tokens (
   hash         TEXT PRIMARY KEY,                 -- sha256(token)，原文不存
+  issuer       TEXT NOT NULL,                    -- 產生時的身分服務。換了 AINA_OIDC_ISSUER 就不能用
   created_by   TEXT NOT NULL REFERENCES users(id),
   created_at   TEXT NOT NULL,
   last_used_at TEXT

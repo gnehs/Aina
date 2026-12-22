@@ -110,6 +110,14 @@ export type ScimTokenFacts = {
   readonly lastUsedAt: string | null
 }
 
+type TokenRow = { created_by: string; created_at: string; last_used_at: string | null }
+const tokenCols = 'created_by, created_at, last_used_at'
+const toToken = (r: TokenRow): ScimTokenFacts => ({
+  createdBy: r.created_by as UserId,
+  createdAt: r.created_at,
+  lastUsedAt: r.last_used_at,
+})
+
 /** Part of createAinaDb: the tables of migration aina 0008. */
 export function createIdentityTables(db: Db, transaction: <T>(fn: () => T) => T) {
   const setMembers = (id: ScimGroupId, members: readonly ScimUserId[]) => {
@@ -149,24 +157,33 @@ export function createIdentityTables(db: Db, transaction: <T>(fn: () => T) => T)
     touch(id: SsoIdentityId, label: string | null, at: string): void {
       db.run('UPDATE sso_identities SET last_used_at = ?, label = COALESCE(?, label) WHERE id = ?', [at, label, id])
     },
-    /** Ends the account's current link, whichever service it is to. The row stays: see accountsOf. */
+    /**
+     * The account's owner ends its current link, whichever service it is to. The row stays, so unlinking,
+     * or linking someone else instead, does not take the account out of the identity service's reach.
+     */
     unlink(userId: UserId, at: string): void {
       db.run('UPDATE sso_identities SET unlinked_at = ? WHERE user_id = ? AND unlinked_at IS NULL', [at, userId])
     },
-    /**
-     * Every account this person answers for: the one linked now, and any they unlinked that has had no
-     * other link since. Unlinking therefore does not take an account out of the identity service's
-     * reach when it removes the person.
-     */
+    /** The account was reset: whoever was linked before may not be its owner, so nothing ties them to it any more. */
+    forget(userId: UserId): void {
+      db.run('DELETE FROM sso_identities WHERE user_id = ?', [userId])
+    },
+    /** Every account this person answers for: the one linked now, and any whose owner unlinked it. */
     accountsOf(issuer: string, subject: string): UserId[] {
       return db
-        .all<{ user_id: string }>(
-          `SELECT DISTINCT user_id FROM sso_identities i WHERE issuer = ? AND subject = ? AND (unlinked_at IS NULL
-             OR NOT EXISTS (SELECT 1 FROM sso_identities o
-               WHERE o.user_id = i.user_id AND o.issuer = i.issuer AND o.unlinked_at IS NULL))`,
-          [issuer, subject],
-        )
+        .all<{ user_id: string }>('SELECT DISTINCT user_id FROM sso_identities WHERE issuer = ? AND subject = ?', [
+          issuer,
+          subject,
+        ])
         .map((r) => r.user_id as UserId)
+    },
+    /** The directory turned this person off or removed them (`offAt`), or has them back (null). */
+    setOff(issuer: string, subject: string, offAt: string | null): void {
+      db.run('UPDATE sso_identities SET off_at = ? WHERE issuer = ? AND subject = ?', [offAt, issuer, subject])
+    },
+    /** Whether anyone this account was linked to is turned off. */
+    anyOff(userId: UserId): boolean {
+      return db.get('SELECT 1 FROM sso_identities WHERE user_id = ? AND off_at IS NOT NULL', [userId]) !== null
     },
   }
 
@@ -269,28 +286,30 @@ export function createIdentityTables(db: Db, transaction: <T>(fn: () => T) => T)
     },
   }
 
-  /** The one token an identity service calls /scim/v2 with. A table of its own, so no agent token is ever one. */
+  /**
+   * The one token an identity service calls /scim/v2 with. A table of its own, so no agent token is ever
+   * one, and good only for the issuer it was made for.
+   */
   const scimToken = {
     /** Replaces the token there was: only the newest works. */
-    replace(input: { hash: string; createdBy: UserId; at: string }): void {
+    replace(input: { issuer: string; hash: string; createdBy: UserId; at: string }): void {
       transaction(() => {
         db.run('DELETE FROM scim_tokens')
-        db.run('INSERT INTO scim_tokens (hash, created_by, created_at) VALUES (?, ?, ?)', [
+        db.run('INSERT INTO scim_tokens (hash, issuer, created_by, created_at) VALUES (?, ?, ?, ?)', [
           input.hash,
+          input.issuer,
           input.createdBy,
           input.at,
         ])
       })
     },
-    current(): ScimTokenFacts | null {
-      const r = db.get<{ created_by: string; created_at: string; last_used_at: string | null }>(
-        'SELECT created_by, created_at, last_used_at FROM scim_tokens',
-      )
-      return r ? { createdBy: r.created_by as UserId, createdAt: r.created_at, lastUsedAt: r.last_used_at } : null
+    current(issuer: string): ScimTokenFacts | null {
+      const r = db.get<TokenRow>(`SELECT ${tokenCols} FROM scim_tokens WHERE issuer = ?`, [issuer])
+      return r ? toToken(r) : null
     },
-    byHash(hash: string): { lastUsedAt: string | null } | null {
-      const r = db.get<{ last_used_at: string | null }>('SELECT last_used_at FROM scim_tokens WHERE hash = ?', [hash])
-      return r ? { lastUsedAt: r.last_used_at } : null
+    byHash(issuer: string, hash: string): ScimTokenFacts | null {
+      const r = db.get<TokenRow>(`SELECT ${tokenCols} FROM scim_tokens WHERE issuer = ? AND hash = ?`, [issuer, hash])
+      return r ? toToken(r) : null
     },
     touch(hash: string, at: string): void {
       db.run('UPDATE scim_tokens SET last_used_at = ? WHERE hash = ?', [at, hash])
