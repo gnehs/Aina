@@ -212,6 +212,20 @@ describe('the page around an app opened by itself', () => {
     await rename('行程地圖')
   })
 
+  test('what @aina/ui needs of the page is there: forms, its style sheets, and the dark of the page around', async () => {
+    const { headers, body } = await loginOf(ann).open(live)
+    expect(
+      headers
+        .get('content-security-policy')
+        ?.match(/sandbox ([^;]+)/)?.[1]
+        ?.split(' '),
+    ).toContain('allow-forms')
+    expect(body).toContain('<meta property="csp-nonce">')
+    expect(body).toContain('<meta name="color-scheme" content="light dark">')
+    const css = await (await s.fetch(`${s.site}/app/_aina/page.css`)).text()
+    expect(css).toMatch(/\.app-alone\{[^}]*color-scheme:light dark/)
+  })
+
   test('is given only to a browser that says it opens a page by itself', async () => {
     const { 'sec-fetch-dest': _, ...silent } = says.opening
     const others = ['iframe', 'frame', 'embed', 'object', 'empty', 'Document', 'x'].map((d) => ({

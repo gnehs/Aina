@@ -60,7 +60,7 @@ h1,h2,p{margin:0}
 .notice.error{background:var(--danger-soft);color:var(--danger)}
 .notice:empty{display:none}
 [hidden]{display:none!important}
-.app-alone{display:block;width:100%;height:100dvh;border:0}
+.app-alone{display:block;color-scheme:light dark;width:100%;height:100dvh;border:0}
 `
 
 const page = (title: string, body: string, script = false, style: string = pageAssets.style) => `<!doctype html>

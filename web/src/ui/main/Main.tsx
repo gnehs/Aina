@@ -1,7 +1,15 @@
 import { MenuTrigger } from '@ui-sdk/react/menu'
 import { Menu as MenuIcon, MoreHorizontal, Plus } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import { ancestorsOf, isNodeKind, isReadOnly, landingProject, type NodeId, type Project, type TreeNode } from '../../domain'
+import {
+  ancestorsOf,
+  isNodeKind,
+  isReadOnly,
+  landingProject,
+  type NodeId,
+  type Project,
+  type TreeNode,
+} from '../../domain'
 import { baseOf } from '../../state/files'
 import { type FilesRoute, filesRoute, hrefOf, navigate, type Route } from '../../state/router'
 import { type TreeState, useWorkspace, workspace } from '../../state/workspace'

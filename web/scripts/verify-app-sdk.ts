@@ -297,6 +297,9 @@ try {
       // Aina's own tree says the same, so it was not only the page that thought so.
       const { total } = await call<{ total: number }>(page, 'database.query', { projectId, nodeId: trips })
       assert(total === 1, `${total} rows are left`)
+      const scheme = await tab.locator('iframe').evaluate((e) => getComputedStyle(e).colorScheme)
+      const dark = await app.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)
+      assert(scheme === 'light dark' && dark === embedded, `the frame is ${scheme}, the app thinks dark: ${dark}`)
       // And what someone does in Aina shows here by itself.
       await act('database.write_rows', { nodeId: trips, rows: [{ cells: { 名稱: '清水寺' } }] })
       await app.locator('#count').getByText('2').waitFor()
