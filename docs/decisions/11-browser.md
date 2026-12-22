@@ -18,7 +18,8 @@ Agent ─MCP─┐                          ┌─ 每個人在每個專案一�
 
 - **瀏覽器程式**（`server/src/browser/`）啟動 Chromium、當它唯一的出口、讀頁面和執行操作。它不 import `store/`，也不知道帳號、權限和核准。
 - **aina**（`server/src/actions/browser.ts`）決定誰能做什麼：權限、暫停、接手、核准、紀錄、下載歸檔。瀏覽器程式收到的每個指令都已經判斷過。
-- **一支程式兩種跑法。** compose 的 `browser` 服務放在 `browser` 這個 profile，要另外指定才啟動。容器還沒實際跑過，不該讓它擋住原本的 `docker compose up`。 沒有設 `AINA_BROWSER_SOCKET` 時，aina 自己啟動它（單一容器、開發機）。設了就連到那個 socket，由 compose 的 `browser` 服務跑同一支程式。兩邊只有這一條 socket，檔案內容也走它，所以不需要共用下載資料夾。
+- **一支程式兩種跑法。** 沒有設 `AINA_BROWSER_SOCKET` 時，aina 自己啟動它（單一容器、開發機）。設了就連到那個 socket，由 compose 的 `browser` 服務跑同一支程式。兩邊只有這一條 socket，檔案內容也走它，所以不需要共用下載資料夾。
+- **compose 的 `browser` 服務要另外指定才啟動**（`COMPOSE_PROFILES=browser`）。容器還沒實際跑過，不該讓它擋住原本的 `docker compose up`。
 
 ### 資料
 
@@ -56,7 +57,6 @@ Agent ─MCP─┐                          ┌─ 每個人在每個專案一�
 | 網頁文字指揮 Agent | 讀到的內容標明是外部資料，用每次不同的界線包起來。會送出去的動作由平台攔下來等核准，不靠 Agent 自己判斷 |
 | 核准後內容被換掉 | 核准綁定那一顆按鈕、那一頁和當時表單內容的指紋，用一次就失效，10 分鐘沒用也失效 |
 | 孤兒程序 | 瀏覽器程式的 socket 斷了就關掉所有 Chromium；Chromium 的 pipe 斷了會自己結束（實測 SIGKILL 後 2 秒內 0 個） |
-
 | 記憶體或程序數失控 | 每人 2 個、全部 4 個瀏覽器，每個 2 GB，閒置 10 分鐘關閉。容器另有 `mem_limit` 和 `pids_limit` |
 | 瀏覽器容器被攻破 | 不是 root、沒有任何 capability、唯讀的檔案系統、不在 aina 的網路上。看得到的是所有人的瀏覽器設定檔，所以那裡面的網站登入算是外洩 |
 
