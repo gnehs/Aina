@@ -133,6 +133,21 @@ AI 夥伴寫的 APP 就在 `AINA_ORIGIN` 底下的 `/app/<名稱>/`，不用另�
 - 在 Unraid 把 `PUID` 設 `99`，`PGID` 設 `100`。
 - 資料夾要放在本機磁碟。網路磁碟（NFS、SMB）上的 SQLite 不可靠。
 
+### 子程序的隔離
+
+匯入、匯出、APP 建置、SQL 查詢、公式計算和文件的 Markdown 都要處理別人給的內容。Aina 在另外的程序裡做這些事，那些程序在收到內容之前就先把自己鎖起來，不能開檔案、連網路或啟動程式。
+
+Aina 每次啟動都會實際試一次。鎖不住時，**這六項功能會停用，其他功能照常**，紀錄裡有一行「已停用匯入、匯出……」和原因。用 `docker compose logs aina | grep -E '已停用匯入|檢查子程序'` 查看，沒有東西就是正常。
+
+| 紀錄寫的原因 | 怎麼修 |
+|---|---|
+| 主機的核心沒有 seccomp | 核心要 3.17 以上，而且編入 `CONFIG_SECCOMP_FILTER`。用 `zgrep CONFIG_SECCOMP_FILTER /proc/config.gz` 查看。有些 Synology 機型沒有，這種主機請把 Aina 裝在虛擬機器裡 |
+| 容器不准子程序加上自己的 seccomp 限制 | 拿掉 `compose.yaml` 裡 `aina` 自訂的 `seccomp=` 設定，用 Docker 內建的 |
+| 子程序關上之後還是做得到這些事，或做不出限制的清單 | 這是 Aina 的錯誤，請回報，並附上那一行 |
+| 檢查子程序有沒有關住時，子程序沒有回應 | 多半是機器太忙或記憶體不夠。下次有人用到時會再檢查一次，一直出現就看主機的記憶體 |
+
+不需要 `privileged`，也不需要多給任何權限。做法和限制在[決定 33](docs/decisions/33-confined-children.md)。
+
 ## 資料在哪裡
 
 整個 `/data` 是唯一的資料卷。

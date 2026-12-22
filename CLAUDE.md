@@ -18,17 +18,19 @@
 | `bun run --cwd web dev` | Vite 開發伺服器（http://localhost:5173），把 `/api`、`/auth`、`/mcp`、`/healthz`、`/git`、`/app/` 轉給 `AINA_BACKEND`（預設 http://localhost:3000）。後端一定要用 `AINA_ORIGIN=http://localhost:5173 bun run --cwd server start` 起：伺服器只回應 `AINA_ORIGIN` 的網址（沒設時只有 `localhost:<PORT>`），印出的登入連結也才會指到開發伺服器 |
 | `bun run --cwd web verify` | 建置前端，用全新的暫存資料夾啟動真的伺服器，以 headless Chromium 跑完整流程（桌面和手機、淺色和深色、兩個瀏覽器的版本衝突）。截圖在 `web/out/`，挑過的複製到 `docs/decisions/assets/web-shell-*.png`。第一次先 `bunx playwright install chromium` |
 | `bun run --cwd server test:terminal` | 在 Docker 裡用 `compose.yaml` 的同一組權限跑終端機的測試，包括 `bun run test` 會跳過的 Linux 隔離測試。要有 Docker，後面可以加 `bun test` 的參數，例如 `-t apart`。改到 `server/src/terminal/`、`server/src/programs/` 或 `compose.yaml` 的 `terminal` 時要跑 |
+| `bun run --cwd server test:confined` | 在 Docker 裡用 `aina` 和 `single` 兩種映像、最少的權限，跑子程序的隔離測試和所有在子程序裡做的功能。要有 Docker，後面可以加 `bun test` 的參數。有測試被跳過就算失敗。改到 `server/src/isolate/`、任何 `*child.ts` 或 `Dockerfile` 時要跑 |
 | `bun run --cwd server migrations:lock` | 把新的 migration 加進雜湊鎖（發布） |
 | `bun run --cwd server schema:doc` | 從 migration 重新產生 `docs/architecture/foundation/schema.sql` |
 
-交出任何改動前，三個指令（test、typecheck、lint）都要過。改到 `web/` 時也要跑 `bun run --cwd web verify`，改到 `server/src/terminal/` 或 `server/src/programs/` 時也要跑 `bun run --cwd server test:terminal`。
+交出任何改動前，三個指令（test、typecheck、lint）都要過。改到 `web/` 時也要跑 `bun run --cwd web verify`，改到 `server/src/terminal/` 或 `server/src/programs/` 時也要跑 `bun run --cwd server test:terminal`，改到 `server/src/isolate/`、任何 `*child.ts` 或 `Dockerfile` 時也要跑 `bun run --cwd server test:confined`。
 
 ## 資料夾
 
 ```
 server/src/
   core/        純型別和純函式：身分、權限政策、錯誤、受追蹤表的宣告、介面文字（core/text.ts）
-  isolate/     在子程序裡跑別人能控制大小的計算（公式引擎），有逾時、記憶體和同時數量上限
+  isolate/     在子程序裡處理別人的內容，有逾時、記憶體和同時數量上限。子程序先把自己鎖起來才收到內容：
+               開不了檔案、連不到網路、啟動不了程式。要用的檔案由 aina 遞給它（決定 33）
   sql/         在子程序的記憶體複本上執行 Agent 寫的 SQL，碰不到任何資料庫檔
   store/       SQLite 連線（store/sqlite.ts 是唯一 import bun:sqlite 的檔案）、磁碟配置、aina.db
   migrations/  aina/、project/、log/ 三套 migration 和雜湊鎖
@@ -100,6 +102,7 @@ committer 替你擋的事：可見範圍（寫到或依賴的列屬於看不到�
 - 不要讓平台執行或 checkout 專案 repo 裡的東西，也不要直接呼叫 `git`。一律經過 `apps/git.ts`。
 - `/app/` 底下的回應一律從 `adapters/apps.ts` 的 `handle` 送出。標頭只在 `adapters/app-policy.ts` 產生（決定 26）。
 - 動作要給 APP 用時標 `app: true`（要宣告檔案的標 `'files'`），沒標的 APP 呼叫不到。標之前先想：APP 是 AI 夥伴寫的，會用打開的人的權限執行。
+- 子程序（`*child.ts`）裡不要用 `node:fs`、`import()` 或 `require()`，鎖上後都會失敗。檔案用 `run(..., { read, write })` 指名，在裡面用 `isolate/files.ts` 讀寫。`folders` 只能是平台自己的程式，不能是有資料的資料夾。
 - 不要對 `data.db` 跑 `VACUUM`。它會重排所有頁，下一個還原點幾乎沒有塊能和之前共用（決定 15-8）。`VACUUM INTO` 只讀來源，可以用。`snapshots/no-vacuum.test.ts` 會擋。
 - 不要直接讀寫 `snapshots/points.db`。還原點一律經過 `snapshots/engine.ts`。
 - 不要做規格「不做」清單和 `docs/decisions/` 取消的東西（解析器、OCR、備份指令等）。
