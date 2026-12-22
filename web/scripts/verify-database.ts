@@ -776,7 +776,7 @@ try {
     await saved(page)
     await page.goto(`${BASE}/p/${projectId}`)
     await page.getByRole('button', { name: '搜尋與指令' }).click()
-    await page.getByRole('combobox', { name: '搜尋節點、專案或指令' }).fill('抹茶店')
+    await page.getByRole('combobox', { name: '搜尋節點、檔案、專案或指令' }).fill('抹茶店')
     const hit = page.locator('.command-passage').first()
     await hit.waitFor()
     await shot(page, 'search')

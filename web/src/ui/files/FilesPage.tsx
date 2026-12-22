@@ -4,6 +4,7 @@ import {
   Eye,
   FolderInput,
   FolderOpen,
+  History,
   type LucideIcon,
   PanelRight,
   Pencil,
@@ -15,7 +16,7 @@ import {
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { folderProblem, nameProblem } from '../../../../server/src/core/filename'
 import '../../styles/files.css'
-import { isReadOnly, type Project } from '../../domain'
+import { canSeeHistory, isReadOnly, type Project } from '../../domain'
 import { notify } from '../../state/feedback'
 import {
   baseOf,
@@ -40,7 +41,7 @@ import { text } from '../../text'
 import { DetailsPanel, useDetails } from '../main/Details'
 import { EmptyHero } from '../main/EmptyHero'
 import { Stranded } from '../main/Stranded'
-import { leaveDetails } from '../overlays'
+import { leaveDetails, openHistory } from '../overlays'
 import { type Merge, MergeDialog, MoveDialog, TagDialog, whatOf } from './dialogs'
 import { carriesFiles, readDrop, readPicked } from './drop'
 import { type FileActions, FileDetails } from './FileDetails'
@@ -290,7 +291,9 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
     else if (value === 'details') {
       select({ keys: new Set(targets.map((r) => r.key)), active: only.key, anchor: rows.indexOf(only) })
       details.setOpen(true)
-    } else if (value === 'delete') actions.remove(targets)
+    } else if (value === 'history' && only.kind === 'file')
+      openHistory({ projectId: project.id, nodeId: null, file: { id: only.file.id, name: only.name } })
+    else if (value === 'delete') actions.remove(targets)
     else if (value === 'restore') actions.restore(targets)
   }
 
@@ -386,7 +389,7 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
           actions={actions}
         />
       </DetailsPanel>
-      <RowActions rowsOf={menuRows} readOnly={readOnly} trash={trash} onAction={act} />
+      <RowActions rowsOf={menuRows} readOnly={readOnly} trash={trash} history={canSeeHistory(project)} onAction={act} />
       <Preview
         projectId={project.id}
         file={shown}
@@ -470,10 +473,12 @@ function RowActions({
   rowsOf,
   readOnly,
   trash,
+  history,
   onAction,
 }: {
   rowsOf: (key: string | undefined) => readonly Row[]
   readOnly: boolean
+  history: boolean
   trash: boolean
   onAction: (value: string) => void
 }) {
@@ -525,6 +530,7 @@ function RowActions({
                 </>
               )}
               {item('details', text.files.details, PanelRight)}
+              {history && only?.kind === 'file' && !trash ? item('history', text.history.title, History) : null}
               {readOnly || trash ? null : (
                 <>
                   <MenuSeparator className="menu-separator" />
