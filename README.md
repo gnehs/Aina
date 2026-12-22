@@ -423,7 +423,7 @@ COMPOSE_PROFILES=terminal AINA_ORIGIN=http://192.168.1.10:3000 docker compose up
 
 - 和瀏覽器一起用時寫 `COMPOSE_PROFILES=browser,terminal`。
 - `/data` 掛的是主機路徑（例如 Unraid）時，把 `terminal` 服務的第一個 volume 改成 `- /mnt/cache/appdata/aina/workspaces:/workspaces`。
-- 有設 `AINA_APP_ORIGIN` 的話，`terminal` 服務也要設同一個值，指令才連不到 Agent 寫的網頁。
+- 有設 `AINA_APP_ORIGIN` 的話，`terminal` 服務也要設同一個值，指令才連不到 Agent 寫的 APP。
 - 容器用 root 啟動，因為它要替每個專案換成不同的系統使用者。`cap_add` 那七項和 seccomp 清單就是它需要的全部，不要改成 `privileged`，也不要加 `SYS_ADMIN`。隔離有一項不成立時，它不會提供終端機，節點上會寫原因。
 - 只有一個容器的跑法（`--target single` 或 `aina`）沒有終端機。
 - 映像裡工具的安全更新要重新建置才會拿到：`docker compose build --pull --no-cache terminal`。
