@@ -104,18 +104,20 @@ async function setup(seed = 1) {
       const known = { ...(since === undefined ? {} : { since }), ...(links ? { links } : {}) }
       return (await send<Output<'database.rows'>>('database.rows', { nodeId, ...known })).value
     },
-    writeRows: async (input) => (await send('database.save_rows', { nodeId, ...input })).changeId,
-    setView: async (input) => void (await send('database.set_view', { nodeId, ...input })),
-    async changeView(input) {
-      const r = await send<Output<'database.change_view'>>('database.change_view', { nodeId, ...input })
-      return { viewId: r.value.viewId, changeId: r.changeId }
+    write: {
+      writeRows: async (input) => (await send('database.save_rows', { nodeId, ...input })).changeId,
+      setView: async (input) => void (await send('database.set_view', { nodeId, ...input })),
+      async changeView(input) {
+        const r = await send<Output<'database.change_view'>>('database.change_view', { nodeId, ...input })
+        return { viewId: r.value.viewId, changeId: r.changeId }
+      },
+      async changeSchema(input) {
+        const r = await send<Output<'database.change_schema'>>('database.change_schema', { nodeId, ...input })
+        return { effects: r.value.effects, changeId: r.changeId }
+      },
+      undo: async (changeId) =>
+        (await send<Output<'history.undo'>>('history.undo', { changeId })).value.change?.changeId ?? null,
     },
-    async changeSchema(input) {
-      const r = await send<Output<'database.change_schema'>>('database.change_schema', { nodeId, ...input })
-      return { effects: r.value.effects, changeId: r.changeId }
-    },
-    undo: async (changeId) =>
-      (await send<Output<'history.undo'>>('history.undo', { changeId })).value.change?.changeId ?? null,
     writers: async () => new Map(),
     inTree: () => true,
     report: (error) => {
@@ -136,7 +138,7 @@ async function setup(seed = 1) {
     return s
   }
   const server = () => w.ok<Rows>(ann.session, 'database.rows', { projectId, nodeId })
-  return { nodeId, open, server, net, chance, int, happen, through, close: () => w.close() }
+  return { nodeId, link, open, server, net, chance, int, happen, through, close: () => w.close() }
 }
 
 const columnOf = (s: TableSession, id: string): Column => {
@@ -160,6 +162,21 @@ const named = async (words: string) => {
 }
 
 describe('one table, step by step', () => {
+  test('as a restore point has it, nothing can be changed and nothing is sent', async () => {
+    const { link, through, server, id, close } = await named('清水寺')
+    const before = await server()
+    const s = new TableSession({ ...link, write: null })
+    s.setEditable(true)
+    await through(s.load())
+    s.setView({ sorts: [{ column: 'col_name', desc: true }] })
+    s.edit(id, columnOf(s, 'col_name'), '改了', '清水寺')
+    s.flush()
+    await through(s.save())
+    expect(s.unsaved()).toBe(false)
+    expect(await server()).toEqual(before)
+    close()
+  })
+
   test('someone else changed the same cell: both versions are kept until one is picked', async () => {
     const { open, through, server, a, id, cell, close } = await named('清水寺')
     const b = await open()

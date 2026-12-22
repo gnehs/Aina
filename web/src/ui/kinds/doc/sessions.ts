@@ -1,6 +1,6 @@
 /** The open docs of this tab, each joined to the server. */
 import { api } from '../../../api/client'
-import type { NodeId, ProjectId, RestorePointId } from '../../../domain'
+import { isReadOnly, type NodeId, type ProjectId, type RestorePointId } from '../../../domain'
 import { actorName, notify } from '../../../state/feedback'
 import { readScreen } from '../../../state/past'
 import { keepStranded } from '../../../state/stranded'
@@ -12,8 +12,27 @@ import { DocSession, type DocState, type Link } from './session'
 /** Files asked for at a time, the most the server gives. */
 const PAGE = 20_000
 
-export function serverLink(projectId: ProjectId, nodeId: NodeId, at: RestorePointId | null = null): Link {
+function saver(projectId: ProjectId, nodeId: NodeId): NonNullable<Link['write']> {
+  return async (basis, save) => {
+    const { change } = await api.commit('doc.put_blocks', {
+      projectId,
+      nodeId,
+      basis,
+      puts: [...save.puts],
+      deletes: [...save.deletes],
+    })
+    workspace.contentChanged()
+    return change?.rev ?? null
+  }
+}
+
+function serverLink(projectId: ProjectId, nodeId: NodeId, at: RestorePointId | null = null): Link {
+  const save = at ? null : saver(projectId, nodeId)
   return {
+    get write() {
+      const project = getWorkspace().projects.find((p) => p.id === projectId)
+      return project && isReadOnly(project) ? null : save
+    },
     async read(since) {
       const r = await readScreen(at, 'doc.blocks', {
         projectId,
@@ -23,17 +42,6 @@ export function serverLink(projectId: ProjectId, nodeId: NodeId, at: RestorePoin
       if (r.unchanged) return null
       const blocks = new Map(r.blocks.map((b) => [b.id, normalize(JSON.parse(b.content))]))
       return { basis: r.basis, ids: r.ids, revs: r.revs, blocks }
-    },
-    async write(basis, save) {
-      const { change } = await api.commit('doc.put_blocks', {
-        projectId,
-        nodeId,
-        basis,
-        puts: [...save.puts],
-        deletes: [...save.deletes],
-      })
-      workspace.contentChanged()
-      return change?.rev ?? null
     },
     async writers(ids) {
       const { changes } = await api.call('history.list_changes', { projectId, limit: 30 })

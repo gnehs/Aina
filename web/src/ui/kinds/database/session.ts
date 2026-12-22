@@ -88,10 +88,8 @@ export type Refusal = {
 }
 
 type Target = 'projectId' | 'nodeId' | 'table'
-/** What a session needs from around it, so its timing can be tested without a network or a clock. */
-export type Link = {
-  /** The table, or `unchanged` when nothing in it is newer than `since`. `links`: the mark of the links read before. */
-  rows(since?: number, links?: string): Promise<Output<'database.rows'>>
+/** Everything a session may send. */
+export type Writes = {
   /** The id of the change it became, or null when it changed nothing. */
   writeRows(input: Omit<Input<'database.save_rows'>, Target>): Promise<string | null>
   setView(input: Omit<Input<'database.set_view'>, Target>): Promise<void>
@@ -99,6 +97,13 @@ export type Link = {
   changeSchema(input: Omit<Input<'database.change_schema'>, Target> & { dry_run?: boolean }): Promise<SchemaChange>
   /** Undoes a change in the history; the id is of the change that did it. Throws when that was refused or got no answer. */
   undo(changeId: string): Promise<string | null>
+}
+/** What a session needs from around it, so its timing can be tested without a network or a clock. */
+export type Link = {
+  /** The table, or `unchanged` when nothing in it is newer than `since`. `links`: the mark of the links read before. */
+  rows(since?: number, links?: string): Promise<Output<'database.rows'>>
+  /** null for a table that can only be looked at, as a restore point has it: it never becomes editable. */
+  readonly write: Writes | null
   /** Who last wrote each row, among the latest changes. */
   writers(): Promise<ReadonlyMap<string, string>>
   /** False once the tree, read since, no longer has this node (deleted here or by someone else). */
@@ -321,7 +326,8 @@ export class TableSession {
     return this.state.phase === 'ready'
   }
   /** Whether the person may change this table now; losing that keeps what they had not saved yet where they can copy it. */
-  setEditable(editable: boolean) {
+  setEditable(may: boolean) {
+    const editable = may && this.link.write !== null
     if (editable === this.editable) return
     if (!editable && this.ready) this.strand('readOnly')
     this.editable = editable
@@ -343,6 +349,12 @@ export class TableSession {
     )
   }
 
+  /** Only asked for what an editable table does, and one without these is never editable. */
+  private get writes(): Writes {
+    if (!this.link.write) throw new Error('this table can only be looked at')
+    return this.link.write
+  }
+
   private run<T>(task: () => Promise<T>): Promise<T> {
     const next = this.queue.then(task, task)
     this.queue = next.catch(() => undefined)
@@ -352,7 +364,7 @@ export class TableSession {
   /** An edit that was still open when the table, or the right to change it, went away. */
   private keep() {
     if (this.state.phase === 'missing') this.strand('gone')
-    else if (!this.editable) this.strand('readOnly')
+    else if (!this.editable && this.link.write) this.strand('readOnly')
   }
 
   private strand(why: StrandedWork['why']) {
@@ -927,7 +939,7 @@ export class TableSession {
     // Refused, because someone else brought it back for one, or without an answer: the row below comes to the same.
     const undone =
       changeId !== undefined &&
-      (await this.link.undo(changeId).then(
+      (await this.writes.undo(changeId).then(
         () => true,
         () => false,
       ))
@@ -1142,7 +1154,7 @@ export class TableSession {
         return { id, p, place, after, create, cells: new Map([...cells].map(([c, e]) => [c, e.value])) }
       })
       this.going = [...by].sort((a, b) => a.n - b.n)
-      const write = this.link.writeRows({
+      const write = this.writes.writeRows({
         basis: this.basis,
         rows: sent.map(({ id, after, create, cells }) => ({
           rowId: id,
@@ -1188,7 +1200,7 @@ export class TableSession {
     }
     // One change for each row, so that undoing one deletion leaves the others be.
     for (const id of [...this.deletes.keys()].filter((id) => this.server.has(id))) {
-      const changeId = await this.link.writeRows({ basis: this.basis, deletes: [id] })
+      const changeId = await this.writes.writeRows({ basis: this.basis, deletes: [id] })
       if (changeId) this.deletedBy.set(id, changeId)
       this.deletes.delete(id)
       this.server.delete(id)
@@ -1200,7 +1212,7 @@ export class TableSession {
       const view = this.views.find((v) => v.id === viewId)
       if (view) {
         const known = new Set([...this.columns.map((c) => c.id), ...namedIn(view.config)])
-        await this.link.setView({ basis: this.basis, viewId, config: withColumns(patch, known) })
+        await this.writes.setView({ basis: this.basis, viewId, config: withColumns(patch, known) })
         const config = applyPatch(view.config, patch)
         this.views = this.views.map((v) => (v.id === viewId ? { ...v, config } : v))
       }
@@ -1277,7 +1289,7 @@ export class TableSession {
     }
     for (const changeId of step.changes.toReversed()) {
       try {
-        const undoing = await this.link.undo(changeId)
+        const undoing = await this.writes.undo(changeId)
         this.steps.settle(changeId)
         step.changes = step.changes.filter((id) => id !== changeId)
         if (undoing) back.changes.push(undoing)
@@ -1341,7 +1353,7 @@ export class TableSession {
   changeView(change: ViewChange, step = this.step('view')): Promise<{ changeId: string | null } | null> {
     return this.run(async () => {
       await this.saveNow()
-      const done = await this.insist((basis) => this.link.changeView({ basis, change }))
+      const done = await this.insist((basis) => this.writes.changeView({ basis, change }))
       if (!done) return null
       const { viewId, changeId } = done
       this.became(step, changeId)
@@ -1384,7 +1396,7 @@ export class TableSession {
     return this.run(async () => {
       await this.saveNow()
       return this.insist(async (basis) => {
-        const { effects } = await this.link.changeSchema({ basis, ops, discard: true, dry_run: true })
+        const { effects } = await this.writes.changeSchema({ basis, ops, discard: true, dry_run: true })
         return { effects, basis }
       })
     })
@@ -1397,7 +1409,7 @@ export class TableSession {
   change(ops: ColumnOp[], step: Step | null = this.step('column')): Promise<SchemaChange | null> {
     return this.run(async () => {
       await this.saveNow()
-      return this.insist(async (basis) => this.changed(await this.link.changeSchema({ basis, ops }), step))
+      return this.insist(async (basis) => this.changed(await this.writes.changeSchema({ basis, ops }), step))
     })
   }
 
@@ -1410,7 +1422,7 @@ export class TableSession {
       await this.saveNow()
       try {
         const discard = agreed.effects.some((e) => e.lost > 0)
-        return await this.changed(await this.link.changeSchema({ basis: agreed.basis, ops, discard }), step)
+        return await this.changed(await this.writes.changeSchema({ basis: agreed.basis, ops, discard }), step)
       } catch (error) {
         if (failureOf(error).code === 'conflict') return 'stale'
         this.link.report(error)

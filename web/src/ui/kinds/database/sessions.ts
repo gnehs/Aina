@@ -7,24 +7,12 @@ import { readScreen } from '../../../state/past'
 import { keepStranded } from '../../../state/stranded'
 import { getWorkspace, nodeById, workspace } from '../../../state/workspace'
 import { text } from '../../../text'
-import { type Link, TableSession } from './session'
+import { type Link, TableSession, type Writes } from './session'
 import { type TableInfo, tookTables } from './tables'
 
-function serverLink(projectId: ProjectId, nodeId: NodeId, tableId: string, point: RestorePointId | null = null): Link {
+function writesTo(projectId: ProjectId, nodeId: NodeId, tableId: string): Writes {
   const at = { projectId, nodeId, table: tableId }
   return {
-    async rows(since, links) {
-      const r = await readScreen(point, 'database.rows', {
-        ...{ projectId, nodeId, tableId },
-        ...(since === undefined ? {} : { since }),
-        ...(links ? { links } : {}),
-      })
-      if (r.unchanged) return r
-      tookTables(nodeId, r.tables, r.basis, point)
-      // Where this table is gone the answer is about the first one of the database.
-      if (r.tableId !== tableId) throw new ApiError({ code: 'not_found', message: text.database.gone })
-      return r
-    },
     async writeRows(input) {
       const { change } = await api.commit('database.save_rows', { ...at, ...input })
       workspace.contentChanged()
@@ -47,6 +35,24 @@ function serverLink(projectId: ProjectId, nodeId: NodeId, tableId: string, point
       if (!r.ok) throw r.error
       return r.changeId
     },
+  }
+}
+
+function serverLink(projectId: ProjectId, nodeId: NodeId, tableId: string, point: RestorePointId | null = null): Link {
+  return {
+    async rows(since, links) {
+      const r = await readScreen(point, 'database.rows', {
+        ...{ projectId, nodeId, tableId },
+        ...(since === undefined ? {} : { since }),
+        ...(links ? { links } : {}),
+      })
+      if (r.unchanged) return r
+      tookTables(nodeId, r.tables, r.basis, point)
+      // Where this table is gone the answer is about the first one of the database.
+      if (r.tableId !== tableId) throw new ApiError({ code: 'not_found', message: text.database.gone })
+      return r
+    },
+    write: point ? null : writesTo(projectId, nodeId, tableId),
     async writers() {
       const { changes } = await api.call('history.list_changes', { projectId, limit: 30 })
       const who = new Map<string, string>()

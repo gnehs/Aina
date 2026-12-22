@@ -8,9 +8,10 @@ import type { Rev } from '../../../../../server/src/core/ids'
 import { cleanupTempDirs } from '../../../../../server/src/testing/tmp'
 import { createWorld } from '../../../../../server/src/testing/world'
 import { ApiError, type ApiFailure } from '../../../api/client'
-import { type Block, stable } from './blocks'
+import { type Block, normalize, stable } from './blocks'
 import { DocSession, type Link, type Surface } from './session'
 import type { Remote, Save } from './sync'
+import { opened } from './testing'
 
 afterAll(cleanupTempDirs)
 
@@ -454,6 +455,7 @@ describe('when there is no right to save any more', () => {
     const server = memoryServer(start())
     const later = new Later()
     let refusal: ApiFailure | null = null
+    let viewer = false
     const whole = linkOver(
       server,
       later,
@@ -463,7 +465,11 @@ describe('when there is no right to save any more', () => {
     const link: Link = {
       ...whole,
       read: (since) => (refusal?.code === 'not_found' ? Promise.reject(new ApiError(refusal)) : whole.read(since)),
-      write: (basis, save) => (refusal ? Promise.reject(new ApiError(refusal)) : whole.write(basis, save)),
+      get write() {
+        if (viewer) return null
+        return (basis: number, save: Save) =>
+          refusal ? Promise.reject(new ApiError(refusal)) : server.write(basis, save)
+      },
     }
     let made = 0
     const session = new DocSession(link)
@@ -480,7 +486,10 @@ describe('when there is no right to save any more', () => {
     const refuse = (f: ApiFailure | null) => {
       refusal = f
     }
-    return { server, session, who, settle, refuse }
+    const only = (look: boolean) => {
+      viewer = look
+    }
+    return { server, session, who, settle, refuse, only, later }
   }
   const gone: ApiFailure = { code: 'not_found', message: '找不到' }
   const kept = '乙 剛打的一大段\n\n還有一段'
@@ -549,5 +558,117 @@ describe('when there is no right to save any more', () => {
     expect(session.snapshot()).toMatchObject({ phase: 'ready', stranded: null })
     expect(session.unsaved()).toBe(false)
     expect(who.doc.slice(0, -1)).toEqual(await server.doc())
+  })
+
+  test('known here before anything is sent: the text is kept, and saved once there is a right to again', async () => {
+    for (const how of ['save', 'sync', 'leave'] as const) {
+      const { server, session, who, settle, only, later } = await typing()
+      session.changed()
+      only(true)
+      expect(session.unsaved()).toBe(true)
+      if (how === 'leave') who.leave()
+      else void session[how]()
+      await settle()
+      expect(session.snapshot()).toMatchObject({ phase: 'ready', stranded: { why: 'readOnly', text: kept } })
+      expect(session.unsaved()).toBe(true)
+      expect((await server.doc()).map(wordsOf)).toEqual(['甲', '乙', '丙'])
+      only(false)
+      void session.sync()
+      await settle()
+      await later.pass(1000)
+      await settle()
+      expect((await server.doc()).map(wordsOf)).toEqual(['甲', '乙 剛打的一大段', '丙', '還有一段'])
+      expect(session.snapshot().stranded).toBeNull()
+      expect(session.unsaved()).toBe(false)
+    }
+  })
+
+  test('a clash not decided yet: the person’s version is kept', async () => {
+    const { server, session, settle, only, later } = await typing()
+    await server.write(1, { puts: [{ blockId: 'b', content: JSON.stringify(block('b', '別人改的')) }], deletes: [] })
+    void session.save()
+    await settle()
+    await later.pass(1000)
+    await settle()
+    expect(session.snapshot().clashes).toHaveLength(1)
+    only(true)
+    void session.sync()
+    await settle()
+    expect(session.snapshot().stranded).toEqual({ why: 'readOnly', text: '乙 剛打的一大段' })
+  })
+
+  test('taken out and let back in only to look: the text is still kept', async () => {
+    const { session, settle, refuse, only } = await typing()
+    refuse(gone)
+    void session.save()
+    await settle()
+    refuse(null)
+    only(true)
+    void session.load()
+    await settle()
+    expect(session.snapshot()).toMatchObject({ phase: 'ready', stranded: { why: 'readOnly', text: kept } })
+  })
+})
+
+describe('a doc nobody typed in', () => {
+  /** Text in more runs than it needs, as a file brought in used to leave it; the editor joins them. */
+  const split = (): Block => ({
+    ...block('a', '', [], 'paragraph'),
+    content: ['one ', 'two'].map((text) => ({ type: 'text', text, styles: {} })),
+  })
+  async function visit(change: (link: Link) => Link) {
+    const server = await realServer([split()])
+    const later = new Later()
+    let writes = 0
+    const link = linkOver(
+      {
+        ...server,
+        write(basis, save) {
+          writes++
+          return server.write(basis, save)
+        },
+      },
+      later,
+      () => 9,
+      () => 'fine',
+    )
+    const session = new DocSession(change(link))
+    const who = new Person('小美', session, () => 'blank')
+    const read = who.read.bind(who)
+    who.read = () => read().map((b) => normalize(opened(b)))
+    const settle = async () => {
+      await tick()
+      while (later.events.length) await later.happen(0)
+    }
+    const before = (await server.read())?.basis
+    void session.load()
+    for (let i = 0; i < 20 && !session.ready; i++) await settle()
+    who.enter()
+    session.changed()
+    const unsaved = session.unsaved()
+    who.leave()
+    await settle()
+    await later.pass(10_000)
+    await settle()
+    const after = (await server.read())?.basis
+    server.close()
+    return { writes, unsaved, moved: after !== before, state: session.snapshot() }
+  }
+
+  test('in a restore point: nothing is sent on leaving, whatever the editor made of it', async () => {
+    const seen = await visit((link) => ({ ...link, write: null }))
+    expect(seen).toMatchObject({ writes: 0, unsaved: false, moved: false })
+    expect(seen.state).toMatchObject({ phase: 'ready', save: { kind: 'idle' }, stranded: null })
+  })
+
+  test('as it is now, with its text cut finer than the editor has it: nothing is sent either', async () => {
+    const seen = await visit((link) => ({
+      ...link,
+      read: async (since) => {
+        const r = await link.read(since)
+        return r && { ...r, blocks: new Map([...r.blocks].map(([id, b]) => [id, normalize(b)])) }
+      },
+    }))
+    expect(seen).toMatchObject({ writes: 0, unsaved: false, moved: false })
   })
 })
