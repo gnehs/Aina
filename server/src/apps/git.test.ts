@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
-import { existsSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { NodeId, ProjectId } from '../core/ids'
 import { type Checkout, checkout, createNode, overview, runGit, type ServedWorld, serveWorld } from '../testing/apps'
@@ -288,7 +288,9 @@ test('a damaged repo does not keep the project from opening', async () => {
   const p = await w.createProject(ann, '壞掉的')
   const page = await createNode(w, ann.session, p, 'app', 'page')
   await overview(w, ann.session, p, page)
-  writeFileSync(join(w.aina.paths.project(p).appRepo, 'HEAD'), 'garbage')
+  const { appRepo } = w.aina.paths.project(p)
+  writeFileSync(join(appRepo, 'refs/heads/main'), 'garbage')
+  renameSync(join(appRepo, 'objects'), join(appRepo, 'lost'))
   s.restart()
   const error = spyOn(console, 'error').mockImplementation(() => {})
   await w.ok(w.humanSession(ann.id), 'projects.get', { projectId: p })
