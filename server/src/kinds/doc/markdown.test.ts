@@ -81,8 +81,17 @@ function parse(md: string): DocBlock[] {
   return r.blocks
 }
 
+/** The nodes the reader of these cases can see. */
+const titles: Record<string, string> = {
+  '01JH8XQ2K7': '預算表',
+  '01JH8XR0AB': '景點 [清單] `a` <b> *c* _d_ ~~e~~ ](x) \\ ![y](z)',
+}
+
 const toMarkdown = (blocks: DocBlock[]) =>
-  documentMarkdown(blocks.map((block) => ({ block, md: blockMarkdown(block) })))
+  documentMarkdown(
+    blocks.map((block) => ({ block, md: blockMarkdown(block) })),
+    (nodeId) => titles[nodeId] ?? null,
+  )
 
 function roundTrip(md0: string) {
   const b1 = parse(md0)
@@ -300,7 +309,7 @@ const kept: Record<string, unknown> = {
   embed: {
     id: crypto.randomUUID(),
     type: 'embed',
-    props: { kind: 'database', target: '01JH8XR0AB', view: 'calendar', title: '景點 [清單]' },
+    props: { kind: 'database', target: '01JH8XR0AB', view: 'calendar' },
     children: [],
   },
 }
@@ -347,20 +356,29 @@ describe('embeds (decision 15-1 section 3)', () => {
   const doc = `${[
     '旅行計畫',
     '![預算表](aina://sheet/01JH8XQ2K7)',
-    '![景點](aina://database/01JH8XR0AB?view=calendar)',
-    '![花費圖](aina://dashboard/dash_42)',
-    '![記帳 app](aina://app/ledger)',
+    '![](aina://database/nd_unseen?view=calendar)',
+    '![](aina://dashboard/dash_42)',
+    '![](aina://app/ledger)',
     '![照片](https://example.com/a.png)',
     '[只是連結](aina://sheet/01JH8XQ2K7)',
   ].join('\n\n')}\n`
 
-  test('the embed line round-trips unchanged and keeps every prop', () => {
+  test('the embed line round-trips unchanged, titled only with what the reader can see', () => {
     const b1 = parse(doc)
     expect(b1.map((b) => b.type)).toEqual(['paragraph', 'embed', 'embed', 'embed', 'embed', 'image', 'paragraph'])
-    expect(b1[2]?.props).toEqual({ kind: 'database', target: '01JH8XR0AB', view: 'calendar', title: '景點' })
+    expect(b1[2]?.props).toEqual({ kind: 'database', target: 'nd_unseen', view: 'calendar' })
     const { markdown } = toMarkdown(b1)
     expect(markdown).toBe(doc)
     expect(stripIds(parse(markdown))).toEqual(stripIds(b1))
+  })
+  test('the title an agent writes is not kept: the node says what it is called', () => {
+    const [b] = parse('![2026 薪資表](aina://sheet/nd_unseen)\n')
+    expect(JSON.stringify(b)).not.toContain('薪資')
+    expect(toMarkdown(b ? [b] : []).markdown).toBe('![](aina://sheet/nd_unseen)\n')
+  })
+  test('a title kept from before is refused, not stored', () => {
+    const props = { kind: 'sheet', target: 'nd_1', view: '', title: '薪資' }
+    expect(checkBlock({ id: 'e', type: 'embed', props, children: [] }).ok).toBe(false)
   })
   test('an aina: image of an unknown kind is refused rather than stored as an image', () => {
     expect(parseMarkdown('![未知種類](aina://video/x)\n').ok).toBe(false)

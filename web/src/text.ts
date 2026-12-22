@@ -211,6 +211,7 @@ export const text = {
     blockBefore: '原本',
     blockAfter: '改成',
     blockEmpty: '（空白段落）',
+    blockEmbed: (title: string | null) => `嵌入：${title ?? '（找不到這個節點）'}`,
   },
 
   timeMachine: {

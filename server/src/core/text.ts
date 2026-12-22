@@ -304,7 +304,7 @@ export const text = {
   },
   doc: {
     actions: {
-      read: '把一份文件讀成 Markdown。blocks 是每個頂層區塊的編號和它在 markdown 裡的起訖位置（start、end，字元索引），改某一段時用它指定。回傳的 basis 是之後寫入要帶的版本。',
+      read: '把一份文件讀成 Markdown。blocks 是每個頂層區塊的編號和它在 markdown 裡的起訖位置（start、end，字元索引），改某一段時用它指定。回傳的 basis 是之後寫入要帶的版本。嵌入是一行 ![標題](aina://sheet/節點編號)，標題是那個節點現在的標題，要改標題請用 rename_node；標題空白表示找不到那個節點，或你看不到它。',
       replaceSpan:
         '把文件裡的一段文字換成另一段（Markdown）。find 必須在 read_doc 讀到的 markdown 裡剛好出現一次，找不到或出現多次都會退回；請多帶一些前後文讓它唯一。只會重寫被 find 碰到的段落，其他段落不動。',
       insert:

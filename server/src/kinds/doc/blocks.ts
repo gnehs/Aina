@@ -132,12 +132,12 @@ const Image = z.strictObject({
   }),
   ...noChildren,
 })
+/** The node's title is not here: only the reader's own view can say what it is, or that it is there at all. */
 const Embed = z.strictObject({
   ...leaf('embed', {
     kind: z.enum(EMBED_KINDS),
     target: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
     view: z.string().regex(/^[A-Za-z0-9_-]{0,64}$/),
-    title: oneLine.max(200),
   }),
   ...noChildren,
 })
@@ -278,8 +278,6 @@ export function plainTextOf(block: DocBlock | ListChild): string {
         parts.push(b.props.name, b.props.caption)
         break
       case 'embed':
-        parts.push(b.props.title)
-        break
       case 'divider':
         break
       case 'codeBlock':

@@ -12,7 +12,7 @@ import { api } from '../../api/client'
 import type { ActionError, Input } from '../../api/contract'
 import { type Change, isReadOnly, type NodeId, type Project } from '../../domain'
 import { actorName, failureOf, notify, reportFailure } from '../../state/feedback'
-import { useWorkspace, workspace } from '../../state/workspace'
+import { nodeById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
 import { ChangeReason } from '../share/ChangeReason'
@@ -30,6 +30,8 @@ const GROUP_LIMIT = 500
 /** A doc block's Markdown, cut to one short line. */
 const mdOf = (row: Row) => {
   if (!row || typeof row.md !== 'string') return null
+  const embedded = /^!\[\]\(aina:\/\/\w+\/([\w-]+)[^)]*\)$/.exec(row.md)?.[1]
+  if (embedded) return text.history.blockEmbed(nodeById(embedded)?.title ?? null)
   const line = row.md.replace(/\s+/g, ' ').trim()
   return line.length > 60 ? `${line.slice(0, 60)}…` : line
 }

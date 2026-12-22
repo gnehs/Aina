@@ -30,10 +30,10 @@ function parseEmbedUrl(url: string): { kind: EmbedKind; target: string; view: st
 const embedUrl = (p: { kind: string; target: string; view: string }) =>
   `aina://${p.kind}/${p.target}${p.view ? `?view=${p.view}` : ''}`
 
-function EmbedCard({ kind, target, title }: { kind: string; target: string; title: string }) {
+function EmbedCard({ kind, target }: { kind: string; target: string }) {
   const node = nodeById(target)
   const Icon = isNodeKind(kind) ? iconOfKind(kind) : kind === 'dashboard' ? LayoutDashboard : AppWindow
-  const name = title || node?.title || text.doc.embed.untitled
+  const name = node?.title ?? text.doc.embed.untitled
   return (
     <div className="doc-embed" contentEditable={false} data-embed-kind={kind}>
       <span className="doc-embed-icon" aria-hidden="true">
@@ -60,7 +60,8 @@ function EmbedCard({ kind, target, title }: { kind: string; target: string; titl
 
 /**
  * A placeholder for a sheet, database, dashboard or app shown inside a doc. In Markdown it is an image
- * line with an `aina://` address (decision 15-1 section 3); here it is a card that opens the node.
+ * line with an `aina://` address (decision 15-1 section 3); here it is a card that opens the node. Its
+ * title is the node's own, looked up when shown, never stored in the doc.
  */
 const embedBlock = createReactBlockSpec(
   {
@@ -69,19 +70,17 @@ const embedBlock = createReactBlockSpec(
       kind: { default: 'sheet', values: EMBED_KINDS },
       target: { default: '' },
       view: { default: '' },
-      title: { default: '' },
     },
     content: 'none',
   },
   {
     parse: (el) => {
       if (el.tagName !== 'IMG') return undefined
-      const parsed = parseEmbedUrl(el.getAttribute('src') ?? '')
-      return parsed ? { ...parsed, title: el.getAttribute('alt') ?? '' } : undefined
+      return parseEmbedUrl(el.getAttribute('src') ?? '') ?? undefined
     },
     runsBefore: ['image'],
-    render: ({ block }) => <EmbedCard kind={block.props.kind} target={block.props.target} title={block.props.title} />,
-    toExternalHTML: ({ block }) => <img src={embedUrl(block.props)} alt={block.props.title} />,
+    render: ({ block }) => <EmbedCard kind={block.props.kind} target={block.props.target} />,
+    toExternalHTML: ({ block }) => <img src={embedUrl(block.props)} alt={nodeById(block.props.target)?.title ?? ''} />,
   },
 )
 

@@ -3,14 +3,25 @@
  * which the server turns into blocks inside the write transaction. Either way the version check is
  * per block (decision 03): two people editing different paragraphs never reject each other.
  */
-import { defineAction, type WriteTx } from '../../actions/define'
+import { defineAction, type ReadView, type WriteTx } from '../../actions/define'
 import { fail } from '../../core/errors'
 import { idPrefix, type NodeId } from '../../core/ids'
 import { BasisSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
 import { text } from '../../core/text'
 import { type DocBlock, MAX_BLOCK_JSON, parseBlock } from './blocks'
-import { boundsOf, carryIds, dependOn, docNode, loadDoc, place, putBlock, type Stored, writeRun } from './document'
-import { documentMarkdown, parseMarkdown } from './markdown'
+import {
+  boundsOf,
+  carryIds,
+  dependOn,
+  docNode,
+  loadDoc,
+  place,
+  putBlock,
+  type Stored,
+  type WrittenBlock,
+  writeRun,
+} from './document'
+import { documentMarkdown, parseMarkdown, readerMarkdown, type TitleOf } from './markdown'
 import { keyAfter } from './positions'
 import { docBlocksTable } from './tables'
 
@@ -35,12 +46,29 @@ function indexOfBlock(doc: readonly Stored[], blockId: string, path: string): nu
   return i
 }
 
+/** The title of the node an embed points at, for this reader; null for one it cannot see and one that is not there. */
+const titlesIn =
+  (view: ReadView): TitleOf =>
+  (nodeId) =>
+    view.findNode(nodeId as NodeId)?.title ?? null
+
+/** The doc as this reader sees it. */
+const markdownOf = (view: ReadView, doc: readonly Stored[]) =>
+  documentMarkdown(
+    doc.map((s) => ({ block: s.block, md: s.row.md })),
+    titlesIn(view),
+  )
+
 /** What an agent's write reports back, so it can check what changed (spec §12). */
-function report(nodeId: NodeId, r: { written: readonly { block_id: string; md: string }[]; removed: string[] }) {
+function report(view: ReadView, nodeId: NodeId, r: { written: readonly WrittenBlock[]; removed: string[] }) {
+  const titleOf = titlesIn(view)
   return {
     nodeId,
     changed: r.written.length > 0 || r.removed.length > 0,
-    written: r.written.map((w) => ({ id: w.block_id, markdown: w.md })),
+    written: r.written.map(({ block, row }) => ({
+      id: row.block_id,
+      markdown: readerMarkdown(block, row.md, titleOf),
+    })),
     removed: r.removed,
   }
 }
@@ -65,7 +93,7 @@ export const readDoc = defineAction({
   run(view, input) {
     const node = docNode(view, input.nodeId)
     const doc = loadDoc(view, input.nodeId)
-    const { markdown, spans } = documentMarkdown(doc.map((s) => ({ block: s.block, md: s.row.md })))
+    const { markdown, spans } = markdownOf(view, doc)
     return { nodeId: node.id, title: node.title, basis: view.basis(), markdown, blocks: spans }
   },
 })
@@ -88,7 +116,7 @@ export const replaceSpan = defineAction({
   run(tx, input) {
     docNode(tx, input.nodeId)
     const doc = loadDoc(tx, input.nodeId)
-    const { markdown, spans } = documentMarkdown(doc.map((s) => ({ block: s.block, md: s.row.md })))
+    const { markdown, spans } = markdownOf(tx, doc)
     const at = markdown.indexOf(input.find)
     if (at === -1) fail.invalid([{ path: 'find', message: text.doc.issues.findMissing }])
     const count = markdown.split(input.find).length - 1
@@ -103,8 +131,8 @@ export const replaceSpan = defineAction({
     const regionEnd = spans[last]?.end ?? end
     const before = markdown.slice(regionStart, regionEnd)
     const after = markdown.slice(regionStart, at) + input.replace + markdown.slice(end, regionEnd)
-    if (after === before) return report(input.nodeId, { written: [], removed: [] })
-    return report(input.nodeId, replaceRegion(tx, input.nodeId, doc, first, last + 1, after))
+    if (after === before) return report(tx, input.nodeId, { written: [], removed: [] })
+    return report(tx, input.nodeId, replaceRegion(tx, input.nodeId, doc, first, last + 1, after))
   },
 })
 
@@ -123,6 +151,7 @@ export const insertBlocks = defineAction({
     const at = input.afterBlockId === null ? 0 : indexOfBlock(doc, input.afterBlockId, 'afterBlockId') + 1
     const fresh = parsedOrFail(input.markdown, 'markdown')
     return report(
+      tx,
       input.nodeId,
       writeRun(
         tx,
@@ -154,7 +183,7 @@ export const replaceBlock = defineAction({
     docNode(tx, input.nodeId)
     const doc = loadDoc(tx, input.nodeId)
     const i = indexOfBlock(doc, input.blockId, 'blockId')
-    return report(input.nodeId, replaceRegion(tx, input.nodeId, doc, i, i + 1, input.markdown))
+    return report(tx, input.nodeId, replaceRegion(tx, input.nodeId, doc, i, i + 1, input.markdown))
   },
 })
 
@@ -174,7 +203,7 @@ export const deleteBlocks = defineAction({
       indexOfBlock(doc, id, `blockIds.${n}`)
       tx.del(docBlocksTable, { node_id: input.nodeId, block_id: id })
     }
-    return report(input.nodeId, { written: [], removed: [...new Set(input.blockIds)] })
+    return report(tx, input.nodeId, { written: [], removed: [...new Set(input.blockIds)] })
   },
 })
 

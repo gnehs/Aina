@@ -68,11 +68,24 @@ function bnMarkdown(block: Exclude<DocBlock | ListItem['children'][number], { ty
   return rendered.replace(/\n+$/, '')
 }
 
-/** `[`, `]` and `\` in an embed title would end or break the line's syntax. */
-const escapeAlt = (s: string) => s.replace(/[\\[\]]/g, (c) => `\\${c}`)
+/** Characters in a node's title that would end the embed line's alt text or start other inline syntax. */
+const escapeAlt = (s: string) => s.replace(/\s+/g, ' ').replace(/[\\[\]`<]/g, (c) => `\\${c}`)
+
+const embedMarkdown = (block: Extract<DocBlock, { type: 'embed' }>, title: string) =>
+  `![${escapeAlt(title)}](${embedUrl(block.props)})`
+
+/**
+ * The title of a node this reader can see, or null when it has none: hidden, deleted or never there,
+ * without saying which.
+ */
+export type TitleOf = (nodeId: string) => string | null
+
+/** A block's stored Markdown as one reader sees it: an embed gets its node's title now, if they may know it. */
+export const readerMarkdown = (block: DocBlock, md: string, titleOf: TitleOf) =>
+  block.type === 'embed' ? embedMarkdown(block, titleOf(block.props.target) ?? '') : md
 
 function renderSelf(block: DocBlock | ListItem['children'][number]): string {
-  if (block.type === 'embed') return `![${escapeAlt(block.props.title)}](${embedUrl(block.props)})`
+  if (block.type === 'embed') return embedMarkdown(block, '')
   const self = bnMarkdown(block)
   // BlockNote writes an empty todo as `* [ ]`, which reads back as a bullet whose text is "[ ]".
   return block.type === 'checkListItem' && /^\* \[[ x]\]$/.test(self) ? `${self} ` : self
@@ -150,12 +163,12 @@ function renderSiblings(blocks: readonly AnyBlock[], known?: (block: AnyBlock) =
   return { markdown, spans }
 }
 
-/** A whole document. `md` is each block's stored Markdown, rendered on its own by `blockMarkdown`. */
-export function documentMarkdown(blocks: readonly { block: DocBlock; md: string }[]): {
-  markdown: string
-  spans: Span[]
-} {
-  const md = new Map(blocks.map((b) => [b.block, b.md]))
+/** A whole document as one reader sees it. `md` is each block's stored Markdown, rendered by `blockMarkdown`. */
+export function documentMarkdown(
+  blocks: readonly { block: DocBlock; md: string }[],
+  titleOf: TitleOf,
+): { markdown: string; spans: Span[] } {
+  const md = new Map(blocks.map((b) => [b.block, readerMarkdown(b.block, b.md, titleOf)]))
   const { markdown, spans } = renderSiblings(
     blocks.map((b) => b.block),
     (b) => md.get(b as DocBlock),
@@ -174,7 +187,7 @@ function ainaShape(blocks: readonly BnBlock[]): unknown[] {
   return blocks.map((b) => {
     if (b.type === 'image') {
       const embed = parseEmbedUrl(b.props.url)
-      if (embed) return { id: b.id, type: 'embed', props: { ...embed, title: b.props.name }, children: [] }
+      if (embed) return { id: b.id, type: 'embed', props: embed, children: [] }
     }
     if (b.type === 'heading' && b.props.isToggleable === false) {
       const { isToggleable: _, ...props } = b.props
