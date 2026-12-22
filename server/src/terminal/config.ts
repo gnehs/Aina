@@ -31,6 +31,7 @@ export function hostConfig(
     limits: limitsFrom(env),
     outputBytes: 1024 * 1024,
     kept: 50,
+    fileJobMs: 30_000,
     minFreeMb: positive(env.AINA_TERMINAL_MIN_FREE_MB, 1024),
     ...networkFrom(env),
     allowPrivate: list(env.AINA_TERMINAL_ALLOW_PRIVATE),

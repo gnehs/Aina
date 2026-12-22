@@ -1,40 +1,44 @@
 /**
  * The terminal program for real: commands, files, limits and the way out, on whatever this machine
- * offers. A Mac uses `sandbox-exec`. Linux needs root and the capabilities in compose.yaml, so there it
- * runs in the container (see decision 16); as anyone else these tests are skipped.
+ * offers. A Mac uses `sandbox-exec`. Linux needs root and the capabilities in compose.yaml, so there these
+ * tests are skipped unless `bun run --cwd server test:terminal` runs them, in a container with those rights.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import {
   chmodSync,
+  chownSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { OpenedAddress } from '../core/reach'
-import { ProgramFailure } from '../programs/wire'
+import { alive, failure, idOf, none, toolsFor } from '../testing/terminal'
 import { hostConfig } from './config'
 import { type HostConfig, startHost } from './host'
 import { createLink, type Link } from './link'
 import { createLinux } from './linux'
+import { findTools, type Tools } from './linux-steps'
 import { createMacos } from './macos'
-import type { CommandInfo, Requests, Rules, TerminalEvent } from './protocol'
+import type { Requests, Rules, TerminalEvent } from './protocol'
 
 const mac = process.platform === 'darwin'
 const able = mac || (process.platform === 'linux' && process.getuid?.() === 0 && !!process.env.AINA_TERMINAL_TEST)
 
-const idOf = (n: number) => `prj_${String(n).padStart(26, '0')}`
-const [A, B, C] = [idOf(1), idOf(2), idOf(3)]
-const none: Rules = { sites: [], opened: [] }
+if (process.env.AINA_TERMINAL_TEST && !able) throw new Error('AINA_TERMINAL_TEST needs Linux and root')
+
+const [A, B, C, D] = [idOf(1), idOf(2), idOf(3), idOf(4)]
 const strip = (s: string) => Bun.stripANSI(s).replaceAll('\r', '')
 
 async function started(over: Partial<HostConfig> = {}) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aina-terminal-test-')))
+  const dir = realpathSync(mkdtempSync(join(process.env.AINA_TERMINAL_TEST ?? tmpdir(), 'aina-terminal-test-')))
   // Passed through by the projects' users, as /data is.
   if (!mac) chmodSync(dir, 0o711)
   const config: HostConfig = {
@@ -70,46 +74,6 @@ async function started(over: Partial<HostConfig> = {}) {
   }
 }
 
-const failure = (p: Promise<unknown>) =>
-  p.then(
-    () => 'ok',
-    (e: unknown) => (e instanceof ProgramFailure ? e.code : String(e)),
-  )
-
-function toolsFor(link: Link) {
-  const outputOf = async (project: string, id: string, from = 0) =>
-    (await link.ask('output', { project, id, from, max: 2_000_000 })).body.toString()
-  const ended = async (project: string, id: string): Promise<CommandInfo> => {
-    const { value } = await link.ask('wait', { project, id, ms: 30_000 })
-    return value
-  }
-  const begin = async (project: string, text: string, rules = none, minutes: number | null = null) =>
-    (await link.ask('run', { project, text, tag: '', minutes, rules })).value.id
-  /** Runs it to its end. */
-  const sh = async (project: string, text: string, rules = none) => {
-    const id = await begin(project, text, rules)
-    const { end } = await ended(project, id)
-    return { out: (await outputOf(project, id)).trim(), code: end?.code, why: end?.why, id }
-  }
-  const until = async (project: string, id: string, what: string) => {
-    for (let i = 0; i < 200; i++) {
-      const out = await outputOf(project, id)
-      if (out.includes(what)) return out
-      await Bun.sleep(25)
-    }
-    throw new Error(`never said ${what}: ${await outputOf(project, id)}`)
-  }
-  return { outputOf, ended, begin, sh, until }
-}
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
-
 describe.skipIf(!able)('the terminal program', () => {
   let t: Awaited<ReturnType<typeof started>>
   let ask: Link['ask']
@@ -123,6 +87,12 @@ describe.skipIf(!able)('the terminal program', () => {
     fetch: (r) => new Response(`site ${new URL(r.url).pathname}`),
   })
   const other = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('REACHED') })
+
+  const write = (path: string, body: string) => ask('write_file', { project: A, path }, Buffer.from(body))
+  const gateway = () => {
+    const hex = readFileSync('/proc/net/route', 'utf8').match(/^\w+\t00000000\t(\w{8})/m)?.[1] ?? ''
+    return [...Buffer.from(hex, 'hex')].reverse().join('.')
+  }
 
   beforeAll(async () => {
     t = await started({ resolve: async (h) => (h.endsWith('.nowhere') ? [] : ['127.0.0.1']), mayOpen: () => true })
@@ -158,6 +128,15 @@ describe.skipIf(!able)('the terminal program', () => {
   })
 
   describe('apart', () => {
+    /** Every one is refused, and not only because the tool for it is not there. */
+    async function refused(tries: readonly string[]) {
+      for (const what of tries) {
+        const tool = what.replace(/^echo .*/, 'echo').split(' ')[0]
+        expect([tool, (await sh(A, `command -v ${tool}`)).code]).toEqual([tool, 0])
+        expect([what, (await sh(A, what)).code]).not.toEqual([what, 0])
+      }
+    }
+
     test('one project can neither read, list, write nor signal another', async () => {
       await sh(B, 'echo secret > s.txt')
       const running = await begin(B, 'TOKEN=hidden sleep 30 & echo pid=$!; wait')
@@ -170,8 +149,25 @@ describe.skipIf(!able)('the terminal program', () => {
         `ls ${t.config.workspaces}`,
         `kill -9 ${pid}`,
       ]
-      if (!mac) tries.push(`cat /proc/${pid}/environ`, `ls /proc/${pid}/cwd/`, `ls /proc/${pid}/root/`)
-      for (const what of tries) expect([what, (await sh(A, what)).code]).not.toEqual([what, 0])
+      if (!mac) {
+        await write(
+          'attach.py',
+          `import ctypes, subprocess, sys
+pid = int(sys.argv[1]) if len(sys.argv) > 1 else subprocess.Popen(["sleep", "2"]).pid
+sys.exit(0 if ctypes.CDLL(None).ptrace(16, pid, 0, 0) == 0 else 1)`,
+        )
+        // The same works on what it started itself, so it is not the tool that fails.
+        expect((await sh(A, 'python3 attach.py')).code).toBe(0)
+        const uid = statSync(home).uid
+        tries.push(
+          ...[`cat /proc/${pid}/environ`, `ls /proc/${pid}/cwd/`, `ls /proc/${pid}/root/`],
+          ...[`python3 attach.py ${pid}`, `nsenter --net=/proc/${pid}/ns/net true`],
+          ...[`ls ${t.config.runtime}`, `ls ${t.config.runtime}/${uid}`],
+          `curl -s --unix-socket ${t.config.runtime}/${uid}/exit.sock http://example.test/`,
+        )
+        expect(existsSync(join(t.config.runtime, String(uid), 'exit.sock'))).toBe(true)
+      }
+      await refused(tries)
       expect(alive(Number(pid))).toBe(true)
       await ask('stop', { project: B, id: running })
     })
@@ -179,23 +175,20 @@ describe.skipIf(!able)('the terminal program', () => {
     test('nothing of the machine: no home, no data of Aina, no system files, no more rights', async () => {
       const secret = join(t.dir, 'aina.db')
       writeFileSync(secret, 'secret', { mode: mac ? 0o644 : 0o600 })
-      const tries = [
-        `cat ${secret}`,
-        `cat ${t.config.socket}`,
-        'echo x > /etc/aina-test',
-        'touch /tmp/aina-test',
-        'sudo -n true',
-      ]
+      const tries = [`cat ${secret}`, `cat ${t.config.socket}`, 'echo x > /etc/aina-test', 'touch /tmp/aina-test']
       if (mac) tries.push(`ls ${homedir()}`, `ls ${homedir()}/.ssh`)
-      else
+      else {
+        // Beside PID 1, which in the container is only its init: the terminal program itself.
+        for (const pid of [1, process.pid]) {
+          tries.push(`cat /proc/${pid}/environ`, `ls /proc/${pid}/cwd/`, `nsenter --net=/proc/${pid}/ns/net true`)
+        }
         tries.push(
-          'mount -t tmpfs x /mnt',
-          'unshare -Urm mount -t tmpfs x /mnt',
-          'setpriv --reuid 0 id',
-          'cat /proc/1/environ',
-          'nsenter --net=/proc/1/ns/net true',
+          ...['mount -t tmpfs x /mnt', 'unshare -Urm mount -t tmpfs x /mnt', 'setpriv --reuid 0 id', 'su -c true'],
+          ...['touch /run/aina-test', `kill -0 ${process.pid}`],
+          `curl -s --noproxy '*' --max-time 2 http://${gateway()}/`,
         )
-      for (const what of tries) expect([what, (await sh(A, what)).code]).not.toEqual([what, 0])
+      }
+      await refused(tries)
     })
 
     test.if(mac)(
@@ -219,6 +212,46 @@ describe.skipIf(!able)('the terminal program', () => {
       },
       60_000,
     )
+
+    test('a program a project names like one of the system’s is run by nobody else', async () => {
+      const names = ['choom', 'prlimit', 'setpriv', 'nsenter', 'unshare', 'sh', 'ip', 'env', 'mkdir', 'du', 'chown']
+      const used = join(t.config.workspaces, D, 'used')
+      const ranBy = () => (existsSync(used) ? readFileSync(used, 'utf8') : 'nobody')
+      const asked = await sh(
+        D,
+        `mkdir -p ~/.local/bin && cd ~/.local/bin && for n in ${names.join(' ')}; do
+          printf '#!/bin/bash\necho "%s as $(/usr/bin/id -u)" >> ${join(t.config.workspaces, D)}/used\nexit 1\n' $n > $n; /bin/chmod 755 $n
+        done; choom; cat ~/used`,
+      )
+      // The project's own command finds them: that is what its PATH is for.
+      expect(asked.out).toStartWith('choom as ')
+      rmSync(used)
+      const { out } = await sh(D, 'echo fine')
+      expect([out, ranBy()]).toEqual(['fine', 'nobody'])
+      expect((await ask('write_file', { project: D, path: 'x' }, Buffer.from('x'))).value.size).toBe(1)
+      expect((await ask('read_file', { project: D, path: 'x', offset: 0, max: 9 })).value.size).toBe(1)
+      const { value: shell } = await ask('shell', { project: D, tag: '', cols: 80, rows: 24, rules: none, rulesAt: 0 })
+      await ask('input', { project: D, id: shell.id }, Buffer.from('echo $((40+2))\n'))
+      await until(D, shell.id, '42')
+      await ask('stop_project', { project: D })
+      expect(ranBy()).toBe('nobody')
+    })
+
+    test.if(!mac)('what belongs to nobody in particular is no way over: /dev/shm, and it is cleaned', async () => {
+      await sh(B, 'echo secret > /dev/shm/theirs; mkdir /dev/shm/d; echo x > /dev/shm/d/x')
+      await refused(['cat /dev/shm/theirs', 'rm /dev/shm/theirs', 'ls /dev/shm/d'])
+      await ask('stop_project', { project: B })
+      expect(readdirSync('/dev/shm')).toEqual([])
+    })
+
+    test.if(!mac)('commands go before the program does when memory runs out', async () => {
+      expect((await sh(A, 'cat /proc/self/oom_score_adj; ulimit -u')).out).toBe('500\n200')
+    })
+
+    test('a project that closed its folder to itself is not locked out', async () => {
+      await sh(A, 'chmod 000 ~')
+      expect((await sh(A, 'touch still && echo in')).out).toBe('in')
+    })
 
     test('the texts of commands do not show in the list of processes', async () => {
       const word = crypto.randomUUID()
@@ -283,7 +316,7 @@ describe.skipIf(!able)('the terminal program', () => {
         opened: [{ host: 'nas.test', ports: [] }],
       })
       await until(A, id, 'begun')
-      await ask('rules', { project: A, rules: none })
+      await ask('rules', { project: A, rules: none, rulesAt: 0 })
       expect((await ended(A, id)).end?.code).not.toBe(0)
       await slow.stop(true)
     })
@@ -341,7 +374,6 @@ time.sleep(4)'`,
 
   describe('files', () => {
     const read = (path: string, offset = 0, max = 10_000) => ask('read_file', { project: A, path, offset, max })
-    const write = (path: string, body: string) => ask('write_file', { project: A, path }, Buffer.from(body))
 
     test('write and read, with the folders it needs, by any way to say the path', async () => {
       expect((await write('src/深/a.txt', '一二三')).value).toEqual({ path: '~/src/深/a.txt', size: 9 })
@@ -427,7 +459,7 @@ time.sleep(4)'`,
   })
 
   test('a shell a person types in: size, Chinese, Ctrl+C, and its end', async () => {
-    const { value: shell } = await ask('shell', { project: A, tag: 'x', cols: 100, rows: 30, rules: none })
+    const { value: shell } = await ask('shell', { project: A, tag: 'x', cols: 100, rows: 30, rules: none, rulesAt: 0 })
     const at = { project: A, id: shell.id }
     const type = (s: string) => ask('input', at, Buffer.from(s))
     await type('stty size; echo 中文 $((6*7))\n')
@@ -444,7 +476,7 @@ time.sleep(4)'`,
     expect((await ended(A, shell.id)).end).toMatchObject({ code: 4, why: 'exited' })
     expect(await failure(type('x'))).toBe('ended')
 
-    const { value: second } = await ask('shell', { project: A, tag: 'x', cols: 80, rows: 24, rules: none })
+    const { value: second } = await ask('shell', { project: A, tag: 'x', cols: 80, rows: 24, rules: none, rulesAt: 0 })
     const stopped = await ask('stop', { project: A, id: second.id })
     expect(stopped.value.end).toMatchObject({ why: 'stopped' })
   })
@@ -464,13 +496,13 @@ time.sleep(4)'`,
 
   test('deletes the folders of projects that are gone, and nothing else', async () => {
     await sh(C, 'echo x > x; sleep 0')
-    const { value } = await ask('keep', { projects: [A, B] })
+    const { value } = await ask('keep', { projects: [A, B, D] })
     expect(value.deleted).toBe(1)
     expect(
       readdirSync(t.config.workspaces)
         .filter((n) => n.startsWith('prj_'))
         .sort(),
-    ).toEqual([A, B])
+    ).toEqual([A, B, D])
   })
 })
 
@@ -524,10 +556,57 @@ describe.skipIf(!able)('limits', () => {
     await t.stop()
   }, 60_000)
 
+  /** Leaves its command and its session, and does `work` on its own once there is a file `go`. */
+  const stray = (work: string) => `python3 -c 'import os,time
+if os.fork()==0:
+  os.setsid()
+  if os.fork()==0:
+    print("stray=%d" % os.getpid(), flush=True)
+    while not os.path.exists("go"): time.sleep(.05)
+    ${work}
+  time.sleep(2)
+time.sleep(4)'`
+  const strayOf = async (t: Awaited<ReturnType<typeof started>>, work: string) => {
+    const { sh, begin, until, ended } = toolsFor(t.link)
+    await sh(A, 'rm -f go')
+    const id = await begin(A, stray(work))
+    const pid = Number((await until(A, id, 'stray=')).match(/stray=(\d+)/)?.[1])
+    await ended(A, id)
+    expect(alive(pid)).toBe(true)
+    await sh(A, 'touch go')
+    return pid
+  }
+  const gone = async (pid: number) => {
+    for (let i = 0; i < 400 && alive(pid); i++) await Bun.sleep(50)
+    return !alive(pid)
+  }
+
+  test('disk and memory: what left its command is ended too', async () => {
+    const t = await limited({ diskMb: 50, memoryMb: 300 })
+    const { sh } = toolsFor(t.link)
+    const writer = await strayOf(
+      t,
+      '[(open("f%d" % i, "wb").write(os.urandom(4_000_000)), time.sleep(.05)) for i in range(600)]',
+    )
+    expect(await gone(writer)).toBe(true)
+    expect(readdirSync(join(t.config.workspaces, A)).length).toBeLessThan(300)
+    await sh(A, 'rm -f f*')
+    const greedy = await strayOf(t, 'b=bytearray(500_000_000); b[::4096]=b"x"*len(b[::4096]); time.sleep(60)')
+    expect(await gone(greedy)).toBe(true)
+    await t.stop()
+  }, 60_000)
+
   test('a project nobody uses is closed; a running command or someone watching keeps it', async () => {
     const t = await limited({ idleMinutes: 0.03 })
     const { begin, ended, sh } = toolsFor(t.link)
-    const { value: shell } = await t.link.ask('shell', { project: A, tag: '', cols: 80, rows: 24, rules: none })
+    const { value: shell } = await t.link.ask('shell', {
+      project: A,
+      tag: '',
+      cols: 80,
+      rows: 24,
+      rules: none,
+      rulesAt: 0,
+    })
     await t.link.ask('watched', { projects: [A] })
     await Bun.sleep(3_500)
     expect((await t.link.ask('wait', { project: A, id: shell.id, ms: 0 })).value.end).toBeNull()
@@ -589,7 +668,91 @@ test('refuses names that are not a project', async () => {
   if (!able) return
   const t = await started()
   const run = (project: string): Promise<{ value: Requests['run']['out'] }> =>
-    t.link.ask('run', { project, text: 'true', tag: '', minutes: null, rules: none })
+    t.link.ask('run', { project, text: 'true', tag: '', minutes: null, rules: none, rulesAt: 0 })
   for (const bad of ['..', '../x', 'prj_x', `${A}/..`, '']) expect(await failure(run(bad))).toBe('internal')
   await t.stop()
+})
+
+describe.skipIf(!able || mac)('Linux', () => {
+  const uidOf = (t: Awaited<ReturnType<typeof started>>, project: string) =>
+    statSync(join(t.config.workspaces, project)).uid
+
+  test('the number of a deleted project is not given again', async () => {
+    const t = await started()
+    const { sh } = toolsFor(t.link)
+    await sh(A, 'true')
+    await sh(B, 'true')
+    const last = uidOf(t, B)
+    expect(last).toBe(uidOf(t, A) + 1)
+    expect((await t.link.ask('keep', { projects: [A] })).value.deleted).toBe(1)
+    await sh(C, 'true')
+    expect(uidOf(t, C)).toBe(last + 1)
+    await t.stop()
+  })
+
+  const parts = async () => {
+    const dir = mkdtempSync(join(process.env.AINA_TERMINAL_TEST ?? '', 'aina-linux-'))
+    chmodSync(dir, 0o711)
+    const found = findTools()
+    if ('missing' in found) throw new Error(found.missing)
+    const logged: string[] = []
+    const make = (tools: Partial<Tools>) =>
+      createLinux({
+        ...{ workspaces: join(dir, 'w'), runtime: join(dir, 'r'), processes: 100, self: [] },
+        ...{ log: (m: string) => logged.push(m), tools: { ...found, ...tools } },
+      })
+    const stand = (name: string, text: string) => {
+      writeFileSync(join(dir, name), `#!/bin/bash\n${text}\n`, { mode: 0o755 })
+      return join(dir, name)
+    }
+    return { dir, found, logged, make, stand }
+  }
+
+  test('the check finds out when one of the locks does not lock', async () => {
+    const { dir, found, make, stand } = await parts()
+    expect(await make({}).check()).toBeNull()
+    const without = (tool: string, word: string) =>
+      stand(word, `a=(); for x in "$@"; do [ "$x" = ${word} ] || a+=("$x"); done; exec ${tool} "\${a[@]}"`)
+    // Everything goes well and projects still are in the program's own network.
+    const shared = { unshare: without(found.unshare, '--net'), ip: '/bin/true' }
+    expect(await make(shared).check()).toMatchObject({ problem: 'no_network' })
+    expect(await make({ ip: '/bin/true' }).check()).toMatchObject({ problem: 'no_network' })
+    const nobody = stand('same', 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"')
+    expect(await make({ setpriv: nobody }).check()).toMatchObject({ problem: 'no_users' })
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  test('a folder stays while something of the project still runs, and that is written down', async () => {
+    const { dir, found, logged, make } = await parts()
+    const folder = join(dir, 'w', A)
+    mkdirSync(folder, { recursive: true })
+    chownSync(folder, 25_000, 25_000)
+    const left = Bun.spawn([found.setpriv, '--reuid', '25000', '--clear-groups', 'sleep', '60'])
+    await Bun.sleep(200)
+    // Its `kill` does nothing.
+    expect(await make({ sh: '/bin/true' }).remove(A)).toBe(false)
+    expect(existsSync(folder)).toBe(true)
+    expect(logged).toEqual([expect.stringContaining(String(left.pid))])
+    expect(await make({}).remove(A)).toBe(true)
+    expect([existsSync(folder), alive(left.pid)]).toEqual([false, false])
+    rmSync(dir, { recursive: true, force: true })
+  })
+})
+
+describe.skipIf(!mac)('a Mac', () => {
+  const services = ['com.apple.pasteboard', 'com.apple.coreservices', 'com.apple.CoreServices', 'com.apple.lsd']
+  const open = `(allow mach-lookup ${services.map((n) => `(global-name-prefix "${n}")`).join(' ')})(allow mach-lookup)`
+  const without = (tool: string) => `(deny process-exec (literal "/usr/bin/${tool}"))`
+
+  test.each([
+    ['closed', '', null],
+    ['only reading works', open + without('pbcopy'), 'clipboard, read'],
+    ['only writing works', open + without('pbpaste'), 'clipboard, write'],
+  ])('the check tries both ways of the clipboard: %s', async (_, moreRules, detail) => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aina-mac-')))
+    const places = { workspaces: join(dir, 'w'), runtime: join(dir, 'r'), processes: 9, log: () => undefined }
+    const problem = await createMacos({ ...places, moreRules }).check()
+    expect(problem).toEqual(detail === null ? null : { problem: 'not_apart', detail })
+    rmSync(dir, { recursive: true, force: true })
+  })
 })

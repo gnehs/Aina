@@ -11,6 +11,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -19,24 +20,23 @@ import {
 import { join } from 'node:path'
 import { parseStat } from '../programs/processes'
 import { startProxy } from '../programs/proxy'
+import { apartProblem, createSteps, findTools, lookAround, system, systemPath, type Tools } from './linux-steps'
 import type { Problem } from './protocol'
-import { bridgePort, commonEnv, type OwnProcess, type Place, type Sandbox, signal } from './sandbox'
+import {
+  bridgePort,
+  commonEnv,
+  folderKb,
+  type OwnProcess,
+  type Place,
+  type Sandbox,
+  type Start,
+  signal,
+} from './sandbox'
 
 const firstUser = 20_000
 /** Two users no project gets, for trying the locks. */
 const [probeA, probeB] = [firstUser - 2, firstUser - 1]
 const uidFile = '.last-uid'
-const path = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
-
-const asUser = (uid: number) => [
-  ...['setpriv', '--reuid', `${uid}`, '--regid', `${uid}`, '--clear-groups'],
-  ...['--no-new-privs', '--inh-caps', '-all'],
-]
-const withoutRights = ['setpriv', '--inh-caps', '-all', '--ambient-caps', '-all']
-const intoOwnNetwork = [
-  ...['unshare', '--user', '--map-current-user', '--keep-caps', '--net', '--ipc'],
-  ...['sh', '-c', `ip link set lo up && exec ${withoutRights.join(' ')} "$@"`, 'sh'],
-]
 
 type Held = OwnProcess & { readonly uid: number }
 /** Everything on the machine with its user. Read from `status`: what `ls` shows for /proc a process can hide. */
@@ -55,18 +55,14 @@ function everyone(): Held[] {
 }
 const ofUser = (uid: number) => everyone().filter((p) => p.uid === uid)
 
-async function endUser(uid: number) {
-  // `kill -1` as that user is one step for the kernel, so nothing can start faster than it dies.
-  for (let i = 0; i < 40 && ofUser(uid).length > 0; i++) {
-    Bun.spawnSync([...asUser(uid), 'sh', '-c', 'kill -9 -1'], { stdio: ['ignore', 'ignore', 'ignore'] })
-    await Bun.sleep(25)
-  }
-  if (!existsSync('/dev/shm')) return
-  for (const name of readdirSync('/dev/shm')) {
-    const file = join('/dev/shm', name)
-    if (lstatSync(file, { throwIfNoEntry: false })?.uid === uid) rmSync(file, { recursive: true, force: true })
-  }
-}
+const withoutTools = (detail: string): Sandbox => ({
+  kind: 'linux',
+  check: async () => ({ problem: 'missing_tools', detail }),
+  projects: () => [],
+  open: () => Promise.reject(new Error(`no ${detail}`)),
+  remove: async () => false,
+  kill: () => undefined,
+})
 
 export function createLinux(opts: {
   readonly workspaces: string
@@ -76,18 +72,37 @@ export function createLinux(opts: {
   /** This program, as started: it also is the bridge and the file helper. */
   readonly self: readonly string[]
   readonly log: (message: string) => void
+  /** Others than the system's, to try what happens when one does not do its part. */
+  readonly tools?: Tools
 }): Sandbox {
+  const found = opts.tools ?? findTools()
+  if ('missing' in found) return withoutTools(found.missing)
+  const tools = found
+  const steps = createSteps(tools, opts.processes)
   const open = new Set<number>()
-  const limits = [
-    'choom',
-    '-n',
-    '500',
-    '--',
-    'prlimit',
-    `--nproc=${opts.processes}:${opts.processes}`,
-    '--core=0',
-    '--',
-  ]
+
+  const runNow = ({ argv, cwd, env }: Start) =>
+    Bun.spawnSync([...argv], { cwd, env, stdio: ['ignore', 'ignore', 'ignore'] })
+
+  /** Whether nothing of that user is left. */
+  async function endUser(uid: number): Promise<boolean> {
+    // `kill -1` as that user is one step for the kernel, so nothing can start faster than it dies.
+    for (let i = 0; i < 40 && ofUser(uid).length > 0; i++) {
+      runNow(steps.user(uid, [tools.sh, '-c', 'kill -9 -1']))
+      await Bun.sleep(25)
+    }
+    const left = ofUser(uid)
+    if (left.length) {
+      opts.log(`terminal: user ${uid} still runs ${left.map((p) => p.pid).join(', ')}`)
+      return false
+    }
+    if (!existsSync('/dev/shm')) return true
+    for (const name of readdirSync('/dev/shm')) {
+      const file = join('/dev/shm', name)
+      if (lstatSync(file, { throwIfNoEntry: false })?.uid === uid) rmSync(file, { recursive: true, force: true })
+    }
+    return true
+  }
 
   function prepare() {
     mkdirSync(opts.workspaces, { recursive: true })
@@ -111,7 +126,7 @@ export function createLinux(opts: {
     renameSync(`${file}.new`, file)
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     // Copied back from elsewhere, or /data was given to someone else: the folder may have content.
-    Bun.spawnSync(['chown', '-Rh', `${uid}:${uid}`, dir])
+    runNow({ argv: [tools.chown, '-Rh', `${uid}:${uid}`, dir], ...system })
     chmodSync(dir, 0o700)
     return uid
   }
@@ -126,21 +141,9 @@ export function createLinux(opts: {
   /** Keeps the project's network while nothing else runs in it, and is the bridge to the way out. */
   function startHolder(uid: number, socket: string): Promise<ChildProcess> {
     return new Promise((resolve, reject) => {
-      const [command = '', ...args] = [
-        ...limits,
-        ...asUser(uid),
-        ...intoOwnNetwork,
-        ...opts.self,
-        '--bridge',
-        socket,
-        String(bridgePort),
-      ]
-      const child = spawn(command, args, {
-        stdio: ['ignore', 'pipe', 'pipe'],
-        detached: true,
-        cwd: '/',
-        env: { PATH: path },
-      })
+      const { argv, cwd, env } = steps.apart(uid, [...opts.self, '--bridge', socket, String(bridgePort)])
+      const [command = '', ...args] = argv
+      const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], detached: true, cwd, env })
       let said = ''
       child.stderr?.on('data', (d) => {
         said += d
@@ -151,60 +154,46 @@ export function createLinux(opts: {
     })
   }
 
-  const enter = (uid: number, holder: number, argv: readonly string[]) => [
-    ...limits,
-    ...asUser(uid),
-    ...['nsenter', '--preserve-credentials', '--user', '--net', '--ipc', '-t', `${holder}`],
-    ...withoutRights,
-    ...argv,
-  ]
-
   return {
     kind: 'linux',
     projects,
 
     async check() {
       const no = (problem: Problem, detail = '') => ({ problem, detail })
-      for (const tool of ['setpriv', 'unshare', 'nsenter', 'prlimit', 'choom', 'ip', 'bash']) {
-        if (!Bun.which(tool)) return no('missing_tools', tool)
-      }
       if (process.getuid?.() !== 0) return no('no_users')
-      const run = async (argv: string[]) => {
-        const p = Bun.spawn(argv, { cwd: '/', env: { PATH: path }, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
+      const run = async ({ argv, cwd, env }: Start) => {
+        const p = Bun.spawn([...argv], { cwd, env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
         const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()])
         return { ok: (await p.exited) === 0, out: out.trim(), err: err.trim() }
       }
+      const as = (uid: number, script: string) => run(steps.user(uid, [tools.bash, '-c', script]))
       try {
         prepare()
-        const who = await run([...asUser(probeA), 'id', '-u'])
+        const who = await as(probeA, 'id -u')
         if (who.out !== String(probeA)) return no('no_users', who.err)
 
         const secret = join(opts.workspaces, '.probe')
         mkdirSync(secret, { recursive: true, mode: 0o700 })
         writeFileSync(join(secret, 'x'), 'secret')
         chownSync(secret, probeB, probeB)
-        const read = await run([...limits, ...asUser(probeA), 'cat', join(secret, 'x')])
-        const others = await run([...asUser(probeB), 'cat', join(secret, 'x')])
+        const read = await as(probeA, `cat '${join(secret, 'x')}'`)
+        const others = await as(probeB, `cat '${join(secret, 'x')}'`)
         rmSync(secret, { recursive: true, force: true })
         if (read.ok || others.out !== 'secret') return no('not_apart')
 
-        const holder = Bun.spawn([...limits, ...asUser(probeA), ...intoOwnNetwork, 'sleep', '20'], {
-          cwd: '/',
-          env: { PATH: path },
-          stdio: ['ignore', 'ignore', 'ignore'],
-        })
+        const own = readlinkSync('/proc/self/ns/net')
+        const { argv, cwd, env } = steps.apart(probeA, [tools.bash, '-c', 'sleep 20'])
+        const holder = Bun.spawn([...argv], { cwd, env, stdio: ['ignore', 'ignore', 'ignore'] })
         try {
-          const state = `cut -d: -f1 -s /proc/net/dev | tr -d ' ' | tr '\\n' ,; grep -E '^(CapEff|NoNewPrivs)' /proc/self/status`
+          let problem: Problem | null = 'no_network'
           let seen = { ok: false, out: '', err: '' }
-          for (let i = 0; i < 40 && !seen.ok; i++) {
+          for (let i = 0; i < 40 && problem === 'no_network'; i++) {
             await Bun.sleep(50)
-            seen = await run(enter(probeA, holder.pid, ['bash', '-c', state]))
+            seen = await run(steps.enter(probeA, holder.pid, [tools.bash, '-c', lookAround], system))
             // Until the holder has its own network, this still is the program's.
-            if (seen.ok && !seen.out.startsWith('lo,')) seen.ok = false
+            problem = seen.ok ? apartProblem(seen.out, own) : 'no_network'
           }
-          if (!seen.ok) return no('no_network', seen.err || seen.out)
-          if (!/CapEff:\s+0+\n/.test(`${seen.out}\n`) || !/NoNewPrivs:\s+1/.test(seen.out))
-            return no('not_apart', seen.out)
+          if (problem) return no(problem, seen.err || seen.out)
         } finally {
           await endUser(probeA)
         }
@@ -228,15 +217,17 @@ export function createLinux(opts: {
       chownSync(socket, uid, uid)
       chmodSync(socket, 0o600)
       open.add(uid)
-      Bun.spawnSync([...asUser(uid), 'mkdir', '-p', '-m', '700', join(home, '.tmp')])
+      runNow(steps.user(uid, [tools.mkdir, '-p', '-m', '700', join(home, '.tmp')]))
 
       let holder: Promise<ChildProcess> | null = null
+      let keeper: number | null = null
       // A project may end its own bridge. The next command gets a new one.
       const held = async () => {
         if (!open.has(uid)) throw new Error('closed')
         const child = await holder
         if (child && child.exitCode === null && child.signalCode === null) return child
         holder = startHolder(uid, socket)
+        keeper = (await holder).pid ?? null
         return holder
       }
       await held()
@@ -248,10 +239,14 @@ export function createLinux(opts: {
 
       const place: Place = {
         home,
-        env: { ...commonEnv(home, bridgePort), PATH: `${home}/.local/bin:${home}/.bun/bin:${path}` },
-        async enter(argv) {
-          return enter(uid, (await held()).pid ?? 0, argv)
+        env: { ...commonEnv(home, bridgePort), PATH: `${home}/.local/bin:${home}/.bun/bin:${systemPath}` },
+        async enter(argv, within) {
+          const holder = (await held()).pid ?? 0
+          // A project that closed its folder to itself could never open it again: the way in ends there.
+          chmodSync(home, 0o700)
+          return steps.enter(uid, holder, argv, within)
         },
+        diskKb: () => folderKb(tools.du, home, system),
         started: (pid) => started.add(pid),
         script(name, text) {
           const file = join(run, name)
@@ -261,6 +256,7 @@ export function createLinux(opts: {
         },
         dropScript: (name) => rmSync(join(run, name), { force: true }),
         processes,
+        keeper: () => keeper,
         recheck: () => proxy.recheck(),
         async close() {
           open.delete(uid)
@@ -278,8 +274,10 @@ export function createLinux(opts: {
     async remove(project) {
       const dir = join(opts.workspaces, project)
       const uid = lstatSync(dir, { throwIfNoEntry: false })?.uid
-      if (uid !== undefined && uid >= firstUser) await endUser(uid)
+      // What still runs could put links where this deletes as root.
+      if (uid !== undefined && uid >= firstUser && !(await endUser(uid))) return false
       rmSync(dir, { recursive: true, force: true })
+      return true
     },
 
     kill() {

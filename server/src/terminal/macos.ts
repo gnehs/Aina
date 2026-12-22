@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { startProxy } from '../programs/proxy'
 import { profile } from './macos-profile'
 import type { Problem } from './protocol'
-import { commonEnv, familyOf, type OwnProcess, type Place, type Sandbox, signal } from './sandbox'
+import { commonEnv, familyOf, folderKb, type OwnProcess, type Place, type Sandbox, signal } from './sandbox'
 
 const path = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
 
@@ -32,19 +32,22 @@ export function createMacos(opts: {
   readonly workspaces: string
   readonly runtime: string
   readonly processes: number
+  readonly log: (message: string) => void
+  /** Added to the profile, to try what happens when it no longer holds. */
+  readonly moreRules?: string
 }): Sandbox {
   /** Every process ever seen below this program, while it lives: one that left its parent is still known. */
   const known = new Map<string, Map<number, string>>()
   /** The first process of each command. */
   const roots = new Map<string, Set<number>>()
-  const developer = Bun.which('xcode-select')
-    ? Bun.spawnSync(['xcode-select', '-p'], { stderr: 'ignore' }).stdout.toString().trim()
+  const developer = existsSync('/usr/bin/xcode-select')
+    ? Bun.spawnSync(['/usr/bin/xcode-select', '-p'], { stderr: 'ignore' }).stdout.toString().trim()
     : ''
   // The real tools, not the ones that ask Xcode where they are and want to write a cache outside.
   const own = developer ? ['usr/bin', 'Toolchains/XcodeDefault.xctoolchain/usr/bin'].map((p) => join(developer, p)) : []
   const tools = [...own, dirname(process.execPath), ...path].filter((p) => existsSync(p))
   const sdk = developer
-    ? Bun.spawnSync(['xcrun', '--show-sdk-path'], { stderr: 'ignore' }).stdout.toString().trim()
+    ? Bun.spawnSync(['/usr/bin/xcrun', '--show-sdk-path'], { stderr: 'ignore' }).stdout.toString().trim()
     : ''
 
   const inside = (home: string, port: number, argv: readonly string[]) => [
@@ -54,7 +57,7 @@ export function createMacos(opts: {
     '-D',
     `RUN=${join(realpathSync(opts.runtime), home.split('/').at(-1) ?? '')}`,
     '-p',
-    profile({ port, read: [realpathSync(process.execPath), join(import.meta.dir, '..')] }),
+    profile({ port, read: [realpathSync(process.execPath), join(import.meta.dir, '..')] }) + (opts.moreRules ?? ''),
     ...argv,
   ]
 
@@ -68,13 +71,17 @@ export function createMacos(opts: {
     known.set(project, new Map(found.map((p) => [p.pid, p.born])))
     return found
   }
-  async function end(project: string) {
+  /** Whether nothing of the project is left. */
+  async function end(project: string): Promise<boolean> {
     for (let i = 0; i < 40; i++) {
       const left = membersOf(project)
-      if (!left.length) return
+      if (!left.length) return true
       for (const p of left) signal(p.pid, 'SIGKILL')
       await Bun.sleep(25)
     }
+    const left = membersOf(project)
+    if (left.length) opts.log(`terminal ${project}: still runs ${left.map((p) => p.pid).join(', ')}`)
+    return left.length === 0
   }
 
   const projects = () =>
@@ -110,9 +117,21 @@ export function createMacos(opts: {
         const reached = run(`exec 3<>/dev/tcp/127.0.0.1/${server.port}`).success
         await server.stop(true)
         if (reached) return no('no_network')
-        const clipboard = run('/usr/bin/pbpaste -Prefer txt >/dev/null && /usr/bin/pbcopy </dev/null')
+        // On the pasteboard for rulers, which nobody misses: the person's own clipboard may be empty, which
+        // proves nothing, and is not this program's to change. Each way is looked at by what it does, since
+        // the tools may end well without having done anything.
+        const ruler = (tool: string, text?: string) =>
+          Bun.spawnSync([tool, '-pboard', 'ruler'], { env: {}, stdin: text ? Buffer.from(text) : 'ignore' })
+        ruler('/usr/bin/pbcopy', 'outside')
+        const there = ruler('/usr/bin/pbpaste').stdout.toString()
+        const read = run('/usr/bin/pbpaste -pboard ruler').stdout.toString()
+        const written = run('echo inside | /usr/bin/pbcopy -pboard ruler').success
+        const after = ruler('/usr/bin/pbpaste').stdout.toString()
+        ruler('/usr/bin/pbcopy')
+        if (read) return no('not_apart', 'clipboard, read')
+        if (written || after !== there) return no('not_apart', 'clipboard, write')
         const script = run(`/usr/bin/osascript -e 'tell application "Finder" to get name of startup disk'`)
-        if (clipboard.success || script.success) return no('not_apart', 'AppleScript')
+        if (script.success) return no('not_apart', 'AppleScript')
         return null
       } finally {
         for (const dir of [mine, other]) rmSync(dir, { recursive: true, force: true })
@@ -137,7 +156,8 @@ export function createMacos(opts: {
           ...(sdk ? { SDKROOT: sdk } : {}),
           PATH: [`${home}/.local/bin`, `${home}/.bun/bin`, ...tools].join(':'),
         },
-        enter: async (argv) => inside(home, proxy.port, argv),
+        enter: async (argv, within) => ({ argv: inside(home, proxy.port, argv), ...within }),
+        diskKb: () => folderKb('/usr/bin/du', home, { cwd: '/', env: {} }),
         started: (pid) => mine.add(pid),
         script(name, text) {
           const file = join(run, name)
@@ -146,6 +166,7 @@ export function createMacos(opts: {
         },
         dropScript: (name) => rmSync(join(run, name), { force: true }),
         processes: () => membersOf(project),
+        keeper: () => null,
         recheck: () => proxy.recheck(),
         async close() {
           await end(project)
@@ -159,8 +180,9 @@ export function createMacos(opts: {
     },
 
     async remove(project) {
-      await end(project)
+      if (!(await end(project))) return false
       rmSync(join(opts.workspaces, project), { recursive: true, force: true })
+      return true
     },
 
     kill() {

@@ -173,7 +173,8 @@ services:
           subpath: workspaces
       - terminal-socket:/run/aina-terminal
     tmpfs:
-      # Not writable for commands: each project has a folder for temporary files of its own.
+      # Not writable for commands: each project has a folder for temporary files of its own. Docker's own
+      # /dev/shm stays, for Python's multiprocessing. Files there are their user's and go with the project.
       - /tmp:mode=0755
       - /run:mode=0755
     mem_limit: 6g

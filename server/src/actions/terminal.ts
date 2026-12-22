@@ -277,11 +277,15 @@ export function createTerminal(deps: TerminalDeps) {
     sites: aina.terminal.sites(projectId),
     opened: openedFor(projectId).flatMap(({ host, ports, allowed }) => (allowed ? [{ host, ports }] : [])),
   })
+  let readings = 0
+  /** Counted, so the program can tell an older reading that arrives later. */
+  const readRules = (projectId: ProjectId) => ({ rules: rulesOf(projectId), rulesAt: ++readings })
   async function rulesChanged(desk: Desk) {
-    const rules = rulesOf(desk.projectId)
+    const read = readRules(desk.projectId)
+    const { rules } = read
     for (const [key, b] of desk.blocked) if (rules.sites.some((s) => siteCovers(s, b))) desk.blocked.delete(key)
     changed(desk)
-    if (link?.connected) await quietly(link.ask('rules', { project: desk.projectId, rules }))
+    if (link?.connected) await quietly(link.ask('rules', { project: desk.projectId, ...read }))
   }
 
   // ——— What people see ———
@@ -458,7 +462,7 @@ export function createTerminal(deps: TerminalDeps) {
         text: i.command,
         tag: tagFor(h, meta, owner, agentId),
         minutes: i.minutes,
-        rules: rulesOf(desk.projectId),
+        ...readRules(desk.projectId),
       })
       const { value: info } = await ask('wait', { project: desk.projectId, id: started.id, ms: i.wait * 1000 })
       return report(desk, agentId, info, true)
@@ -603,7 +607,7 @@ export function createTerminal(deps: TerminalDeps) {
       const { value } = await ask('shell', {
         project: desk.projectId,
         tag: tagFor(h, meta, userId, null),
-        rules: rulesOf(desk.projectId),
+        ...readRules(desk.projectId),
         ...size,
       })
       logged(desk.projectId, meta, { change: 'terminal_shell', open: true, seconds: null }, () => true)
