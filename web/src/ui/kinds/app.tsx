@@ -163,7 +163,10 @@ function Nothing(p: {
   const { app, developer, owner } = p
   const newest = app.versions[0]
   const takenDown = app.versions.some((v) => v.published)
-  if (!developer) return <Note title={takenDown ? t.takenDown : t.notLiveTitle} />
+  if (!developer) {
+    const open = app.access.level !== 'private'
+    return <Note title={!open ? t.notOpenTitle : takenDown ? t.takenDown : t.notLiveTitle} />
+  }
   if (!newest) {
     if (app.building) return <Note title={t.building} />
     return p.problems ? (

@@ -1,20 +1,25 @@
+import { timingSafeEqual } from 'node:crypto'
 import {
   appCeiling,
   atLeast,
   type Decision,
   decide,
   type GrantRole,
+  linkOpen,
   meet,
   type ProjectFacts,
   type Role,
   type Visibility,
 } from '../core/access'
 import { assertSession, type Party, principalOf, type Session } from '../core/actor'
+import type { Agreed } from '../core/apps'
 import { type ActionError, notFound, type Outcome } from '../core/errors'
-import type { ProjectId } from '../core/ids'
+import type { NodeId, ProjectId } from '../core/ids'
 import type { NodeKind } from '../core/kinds'
 import { writable } from '../core/lifecycle'
+import { nodesTable } from '../core/nodes'
 import { text } from '../core/text'
+import { assertVisitor, type Visitor } from '../core/visitor'
 import type { AinaDb } from '../store/aina-db'
 import type { ProjectStore, ProjectStores } from '../store/project-store'
 import { createView, type ReadView } from './view'
@@ -47,13 +52,29 @@ export type Handle<M extends Mode = Mode, R extends Role = Role> = {
 }
 export type WriteHandle<R extends Role = Role> = Handle<'write', R>
 
-const storeOfHandle = new WeakMap<Handle, () => ProjectStore>()
+declare const linkBrand: unique symbol
+
+/** Proof that a link opens an app now. It reads one app node and nothing else; what a visitor sees comes from `visit`. */
+export type LinkHandle = {
+  readonly [linkBrand]: true
+  readonly project: ProjectFacts
+  readonly nodeId: NodeId
+  readonly agreed: Agreed
+  view(): ReadView
+}
+
+const storeOfHandle = new WeakMap<Handle | LinkHandle, () => ProjectStore>()
 
 /** The connection behind a handle. Reserved for changes/, snapshots/ and fts/ (layers.ts). */
-export function storeOf(h: Handle): ProjectStore {
+export function storeOf(h: Handle | LinkHandle): ProjectStore {
   const get = storeOfHandle.get(h)
   if (!get) throw new Error('storeOf: not a handle from Gate.open')
   return get()
+}
+
+const same = (a: string, b: string) => {
+  const [x, y] = [Buffer.from(a), Buffer.from(b)]
+  return x.length === y.length && timingSafeEqual(x, y)
 }
 
 export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
@@ -123,7 +144,43 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
     return handle
   }
 
+  /** The door for people without an account. What the link opens is one app; without it, or with an old one, nothing. */
+  function openLink(id: ProjectId, nodeId: NodeId, link: string): LinkHandle | null {
+    const project = aina.project(id)
+    const access = aina.apps.access(nodeId)
+    if (
+      !project ||
+      !linkOpen(project, aina.user(project.owner)?.disabled === false, access) ||
+      !same(access.link, link)
+    )
+      return null
+    const store = () => stores.get(id)
+    const alone = { project: id, nodes: new Map([[nodeId, 'read'] as const]), files: false, preview: true }
+    const handle = {
+      project,
+      nodeId,
+      agreed: access.agreed,
+      view: () => createView(store().db, { hideAgentHidden: false, app: alone }).view,
+    } as LinkHandle
+    storeOfHandle.set(handle, store)
+    return handle
+  }
+
   return {
+    openLink,
+
+    /** What a visitor may read right now. null once the link is closed, changed, or its project archived. */
+    visit(visitor: Visitor): { readonly project: ProjectFacts; readonly view: ReadView } | null {
+      assertVisitor(visitor)
+      const { project, nodeId, link, scope } = visitor
+      const h = openLink(project, nodeId, link)
+      if (!h || scope.project !== project) return null
+      return {
+        project: h.project,
+        view: createView(stores.get(project).db, { hideAgentHidden: true, app: scope }).view,
+      }
+    },
+
     /**
      * The single door to project data. Unknown project and no access return the same frozen
      * not_found, and in neither case are the project's files opened.
@@ -155,6 +212,17 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
     hasNode(id: ProjectId, kind: NodeKind): boolean {
       const { view } = createView(stores.get(id).db, { hideAgentHidden: false, app: null })
       return view.nodes().some((n) => n.kind === kind)
+    },
+
+    /**
+     * null while a node is there and not deleted, for anyone; else what it was called, if anything of it is
+     * left to say so. Bookkeeping.
+     */
+    gone(id: ProjectId, node: NodeId): { readonly title: string | null } | null {
+      const { db } = stores.get(id)
+      if (createView(db, { hideAgentHidden: false, app: null }).view.findNode(node)) return null
+      const left = db.get<{ title: string }>(`SELECT title FROM ${nodesTable.name} WHERE id = ?`, [node])
+      return { title: left?.title ?? null }
     },
 
     /** Every project this session can read, as read handles. Projects it cannot read are never opened. */

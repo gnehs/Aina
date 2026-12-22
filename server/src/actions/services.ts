@@ -36,6 +36,7 @@ import { activeAdmin, changeAdmin, disableAccount, enableAccount, ssoOnly } from
 import type { AinaDb, SecurityActor, SecurityEvent, SecurityEventKind } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
 import type { Addresses } from './addresses'
+import { createAppAccess } from './app-access'
 import type { Browser } from './browser'
 import type { Deletion } from './deletion'
 import type { Exports } from './exports'
@@ -742,6 +743,8 @@ export function createServices(deps: ServiceDeps) {
     mcpUrl: `${deps.siteUrl}/mcp`,
   })
 
+  const appAccess = createAppAccess({ aina, stores, gate, apps: deps.apps })
+
   return {
     project: {
       lifecycle,
@@ -752,6 +755,7 @@ export function createServices(deps: ServiceDeps) {
       files: deps.files,
       exports: deps.exports,
       apps: deps.apps,
+      appAccess,
       browser: deps.browser.project,
       terminal: deps.terminal.project,
     },

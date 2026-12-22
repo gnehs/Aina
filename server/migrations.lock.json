@@ -27,6 +27,7 @@
   "migrations/aina/0014_no_notes_area.sql": "f2b343476fd3e6b9350e8dcecfd754b0b8d335fb66030e55c33b709592635835",
   "migrations/aina/0015_app_path.sql": "5a53f7e7d41261e51a22097340a71583e416b490c748923df36ec9a7c0f6161d",
   "migrations/aina/0016_delete_project.sql": "2cade6fec1dc1180a1fb3e904a49faa9e6d52a70e23f45ebe9ea0fe3ba558178",
+  "migrations/aina/0017_app_access.sql": "1fb45907ff00871a4250ce2a2d3f531e9871bcc52b100bc995c15e6391aeb31e",
   "migrations/log/0001_init.sql": "1559f55ed037fd9daafe3ee45d63442ca7843d6bfbb8414c8d53e8d85db166b5",
   "migrations/log/0002_doc_embed_titles.sql": "cd104016f7a750c36d6b38f8656b14680a4969a1ac17d98941e74cbfcdf16e29",
   "migrations/log/0003_apps.sql": "882404713b932c60f29df2f6023d1b3c412b7253c317f3638d85cafb01e64473",

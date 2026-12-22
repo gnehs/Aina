@@ -16,7 +16,8 @@ import { type AccessControl, type AccessLevel, accessLevels, type Exposed } from
 
 const t = text.app.access
 
-function ExposedList({ items }: { items: readonly Exposed[] }) {
+function ExposedList({ items, live }: { items: readonly Exposed[]; live: boolean }) {
+  if (!live) return <p className="app-uses-none">{t.notLive}</p>
   if (!items.length) return <p className="app-uses-none">{t.exposesNothing}</p>
   return (
     <>
@@ -29,6 +30,7 @@ function ExposedList({ items }: { items: readonly Exposed[] }) {
               <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
               <span className="app-uses-name">{item.name}</span>
               <span className="muted">{t.kinds[item.kind]}</span>
+              {item.added ? <span className="app-uses-added">{t.added}</span> : null}
             </li>
           )
         })}
@@ -40,6 +42,7 @@ function ExposedList({ items }: { items: readonly Exposed[] }) {
 /** The 「開放」 setting. Only an owner changes it; everyone else reads how it stands. */
 export function AccessSection({ control, owner }: { control: AccessControl; owner: boolean }) {
   const { access } = control
+  const { closesTo } = access
   const [opening, setOpening] = useState(false)
   const [replacing, setReplacing] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -81,11 +84,22 @@ export function AccessSection({ control, owner }: { control: AccessControl; owne
       ) : (
         <p>{t.levels[access.level]}</p>
       )}
+      {access.asksForMore ? (
+        <div className="app-request">
+          <p className="app-request-title">{t.moreTitle}</p>
+          <p>{t.moreBody}</p>
+          <div className="app-actions">
+            <button type="button" className="button small" disabled={busy} onClick={() => setOpening(true)}>
+              {t.moreLook}
+            </button>
+          </div>
+        </div>
+      ) : null}
       {access.level === 'link' ? (
         <div className="app-link">
           <p className="app-version-meta">{t.linkNote}</p>
           {access.link ? <CopyField label={t.link} value={access.link} copyLabel={text.app.copy} /> : null}
-          {owner ? (
+          {closesTo ? (
             <div className="app-actions">
               <button type="button" className="button small" disabled={busy} onClick={() => setReplacing(true)}>
                 {t.replace}
@@ -94,10 +108,14 @@ export function AccessSection({ control, owner }: { control: AccessControl; owne
                 type="button"
                 className="button small ghost"
                 disabled={busy}
-                onClick={() => void act(() => control.set('developers'))}
+                aria-describedby="app-access-closes"
+                onClick={() => void act(() => control.set(closesTo))}
               >
                 {t.close}
               </button>
+              <p id="app-access-closes" className="app-version-meta">
+                {t.closesTo[closesTo]}
+              </p>
             </div>
           ) : null}
         </div>
@@ -108,7 +126,8 @@ export function AccessSection({ control, owner }: { control: AccessControl; owne
         <AlertDialogContent className="dialog confirm">
           <AlertDialogTitle className="dialog-title">{t.openTitle}</AlertDialogTitle>
           <AlertDialogDescription className="dialog-description">{t.openBody}</AlertDialogDescription>
-          <ExposedList items={access.exposes} />
+          <ExposedList items={access.exposes} live={control.live} />
+          <p className="app-version-meta">{t.openRisk}</p>
           <div className="dialog-actions">
             <AlertDialogClose className="button">{text.app.cancel}</AlertDialogClose>
             <button

@@ -4,7 +4,6 @@
  * with write_rows, which keeps the version check, the record and undo.
  */
 import { defineAction, type ReadView } from '../../actions/define'
-import { principalOf } from '../../core/actor'
 import { fail } from '../../core/errors'
 import { idPrefix, type NodeId } from '../../core/ids'
 import type { NodeRow } from '../../core/nodes'
@@ -258,25 +257,22 @@ export const querySql = defineAction({
   mcp: { tool: 'query_sql' },
   app: true,
   scope: 'project',
-  effect: 'platform',
-  mode: 'read',
+  effect: 'read',
   role: 'view',
-  mutates: false,
   input: z.object({
     projectId: ProjectIdSchema,
     sql: z.string().min(1).max(20_000),
     limit: z.number().int().min(1).max(most.rows).default(100),
   }),
   example: { projectId: exampleProject, sql: 'SELECT name FROM sqlite_schema', limit: 100 },
-  async run(ctx, { sql, limit }) {
-    const basis = ctx.view.basis()
-    const tables = tablesOf(ctx.view)
+  async run(view, { sql, limit }, { payer }) {
+    const basis = view.basis()
+    const tables = tablesOf(view)
     const asked = readBy(sql, tables)
     if (asked.attached.size > mostDatabases) {
       fail.invalid([{ path: 'sql', message: t.tooManyDatabases(mostDatabases) }])
     }
-    const owner = principalOf(ctx.handle.session.actor)
-    const r = await select(owner, sql, copyOf(ctx.view, asked), { rows: limit, chars: most.chars })
+    const r = await select(payer, sql, copyOf(view, asked), { rows: limit, chars: most.chars })
     if (r.ok) {
       return {
         basis,

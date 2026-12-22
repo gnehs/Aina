@@ -4,6 +4,7 @@ import type { SiteOptions } from '../app'
 import type { AppOverview } from '../apps/service'
 import { fileSignature, type PageKeys } from '../auth/apps'
 import type { Session } from '../core/actor'
+import type { AccessLevel } from '../core/apps'
 import type { NodeId, ProjectId } from '../core/ids'
 import { tempDir } from './tmp'
 import { createWorld, type TestUser, type World } from './world'
@@ -16,7 +17,7 @@ export function serveWorld(site: SiteOptions = {}, dir = tempDir('aina-apps')) {
   let ahead = 0
   const world = createWorld(dir, { port, now: () => new Date(Date.now() + ahead), ...site })
   let app = world.aina.http({ port })
-  const server = Bun.serve({ port, idleTimeout: 60, fetch: (r) => app.fetch(r) })
+  const server = Bun.serve({ port, idleTimeout: 60, fetch: (r, itself) => app.fetch(r, itself) })
   const address = `http://localhost:${port}`
   return {
     world,
@@ -114,6 +115,20 @@ export const overview = (w: World, session: Session, projectId: ProjectId, nodeI
 export async function publish(w: World, owner: TestUser, projectId: ProjectId, nodeId: NodeId, buildId: string | null) {
   const { basis } = await w.ok<{ basis: number }>(owner.session, 'projects.get', { projectId })
   return w.invoke(owner.session, 'apps.publish', { projectId, nodeId, basis, buildId })
+}
+
+/** The owner opens the app to these people, having seen what its live version reads. */
+export async function openTo(
+  w: World,
+  owner: TestUser,
+  projectId: ProjectId,
+  nodeId: NodeId,
+  level: AccessLevel,
+): Promise<AppOverview['access']> {
+  const { live, access } = await overview(w, owner.session, projectId, nodeId)
+  const seen = { buildId: live?.buildId ?? null, shown: access.exposes.map((x) => x.id) }
+  await w.ok(owner.session, 'apps.set_access', { projectId, nodeId, level, ...seen })
+  return (await overview(w, owner.session, projectId, nodeId)).access
 }
 
 /** Where an answer sends the browser: a redirect, or a page that goes on by itself. */

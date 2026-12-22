@@ -22,7 +22,7 @@
 
 | 什麼 | 在哪個程序 | 哪個系統使用者 | 手上有什麼憑證 | 碰得到什麼磁碟和網路 |
 |---|---|---|---|---|
-| APP 前端 | 打開的人的瀏覽器分頁，沒有來源（CSP `sandbox`） | 不在伺服器上 | 頁面裡 15 分鐘的 token，每個請求重新檢查登入和權限。沒有 cookie | 自己的 `/app/<名稱>/` 和宣告過的節點 |
+| APP 前端 | 打開的人的瀏覽器分頁，沒有來源（CSP `sandbox`） | 不在伺服器上 | 頁面裡 15 分鐘的 token，每個請求重新檢查登入和權限，用分享連結進來的檢查連結。沒有 cookie | 自己的 `/app/<名稱>/` 和宣告過的節點 |
 | 開發中的 APP | 還沒做。決定 26 設計成終端機裡的 Vite | 專案的使用者 | 設計上沒有 | 和終端機指令相同 |
 | APP 後端 | 還沒做。決定 28 設計成終端機容器裡的程序 | 每個 APP 一個，從 40000 起 | 設計上沒有，金鑰由平台代加 | 設計上沒有網路 |
 | APP 的建置 | aina 的子程序（`apps/build.ts`） | 和 aina 相同，但先鎖住自己（決定 33） | 沒有，環境變數只有 `NODE_ENV` | 不能開 socket |
@@ -143,7 +143,10 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | C11 | APP 後端和內網清單 | 後端沒有網路，只能請平台代發。終端機勾選的內網位址不會自動開給後端 | 位址只勾終端機時，後端代發被拒絕。勾了平台代發但 APP 沒宣告時也被拒絕 | 還沒做 |
 | C12 | APP 後端和終端機指令 | 不同的使用者，指令讀不到後端的程式和記憶體 | 終端機指令讀不到 40000 以上使用者的 `/proc/<pid>/environ` 和檔案，反過來也是 | 還沒做 |
 | C13 | 分享連結的訪客和後端密鑰 | 訪客預設叫不到後端。擁有者開啟後，也只能用標為 `project` 的金鑰 | 訪客呼叫後端回 `not_found`。開啟後用到個人金鑰的請求仍被拒絕 | 還沒做 |
-| C14 | 分享連結的訪客和資料庫、檔案 | 只能讀宣告過的節點 | 訪客寫入、讀沒宣告的節點、讀別人在 APP 上傳的檔案都回 `not_found` | 還沒做 |
+| C14 | 分享連結的訪客和資料庫、檔案 | 只能讀宣告過、擁有者也在清單上看過的節點，檔案只有目前的版本，不含 APP 自己的檔案資料夾（型別 `VisitorScope`）。能呼叫的動作是一張寫死的名單，其他都和不存在一樣 | `adapters/app-access.test.ts`「opens it without an account, and reads what it declared」、「changes nothing, and no other action is there」、「a version that declares more shows them no more until the owner has seen it」、「gets nothing that was in the trash when the owner agreed, however it comes back」、「gets a file as it is now, and no version from before」。`[app-data]` 讀別人在 APP 上傳的檔案要回 `not_found` | 有測試，`[app-data]` 的還沒做 |
+| C24 | 分享連結和 AI 夥伴、APP | 只有擁有者本人能開放。AI 夥伴和 APP 改不了設定，測試分頁也打不開連結 | `adapters/app-access.test.ts`「only the owner in person changes it」、`apps/try-out.test.ts`「what is live goes by who it is open to, and the link of an app is not for a tab」 | 有測試 |
+| C25 | 分享連結的訪客和其他人的速度 | 訪客用掉的時間有上限，每個位址和全部合計各一份。SQL 和公式的名額所有訪客合算一個人 | `adapters/guest-budget.test.ts`、`adapters/app-access.test.ts`「what visitors ask for is counted by the time it takes」、`isolate/pool.test.ts`「one owner's slow jobs leave a slot for everyone else」 | 有測試 |
+| C26 | 分享連結和 Aina 的其他資料 | 連結猜不到，錯的、換掉的和關掉的連結都和不存在的 APP 相同。訪客的 token 開不了 Aina，也開不了同一個 APP 給成員的網址。撤銷、倒回、救回刪掉的 APP 都不會重新開放 | `adapters/app-access.test.ts`「with a wrong, an old or a closed one there is nothing, as for an app that never was」、「through a deletion that is taken back, an undo, and a rewind to when it was open」、「the link rests while the project is archived」、「the link goes with the owner who gave it out」 | 有測試 |
 | C15 | 瀏覽器登入狀態和 AI 夥伴 | AI 夥伴能用人登入過的網站，看不到密碼，送出要核准 | B4 和 B6 的測試，加上剪貼簿（G2） | 剪貼簿還沒做 |
 | C16 | 瀏覽器和 APP 的網址 | 一般分頁打不開 `/app/`，只有測試分頁可以開自己的 APP。一張票只開一個位置，上線版的票開不了預覽版。分頁裡的 token 在 HTTP 上和別的分頁沒有用 | `apps/try-out.test.ts`「its address stays closed in every other tab, and its tab is for nothing else」、「a tab is for one address: the live one opens no preview under it, nor a preview another」、「what a tab’s page was given is worth nothing over HTTP or in another tab, nor a person’s in a tab」 | 有測試 |
 | C17 | 開發者工具和密碼 | AI 夥伴讀到的網址、標頭和 console 都遮掉密碼和 token | `[devtools] browser/devtools.test.ts`「tells an agent nothing of what a website sent or was sent」、`[devtools] browser/devtools-mask.test.ts`「a password, however the page wrote it」。APP 的 bearer token 要加進遮罩測試 | 前半有測試，未併入 |
@@ -170,7 +173,8 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | aina 的子程序關不住 | 停用匯入、匯出、APP 建置、SQL、公式和 Markdown，紀錄寫原因和修法。其他照常 | `isolate/confine.test.ts`「no job runs when one child says so, or when the trial shows that a lock does not hold」、「Aina starts and serves, and its log says what is off, why, and what to do」、「every feature that needs a child says so, does nothing, and the rest works」 | 是 |
 | `aina` 容器沒有額外限制 | 照常啟動 | `compose.yaml:2-59` | **否**，見 G3 |
 | `[automation]` 主金鑰遺失 | 密鑰用不了，伺服器照常啟動 | `store/vault.ts` | 是，只停密鑰 |
-| APP 的開發模式和分享連結還沒做 | 和不存在的網址相同 | 決定 26 | 是 |
+| APP 沒有開放設定，或讀不到 | 只有擁有者和「開發」以上的人能打開 | `store/apps.ts` 的 `access`，沒有紀錄就是 `private` | 是 |
+| APP 的開發模式還沒做 | 和不存在的網址相同 | 決定 26 | 是 |
 
 ## 5. 擋不住的，寫給使用者看
 
@@ -180,6 +184,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 - **同一個專案的指令彼此不隔開。** AI 夥伴寫的程式看得到你在 shell 裡正在處理的東西。不要在那裡輸入密碼。
 - **別的專案看得到正在執行的程式和它的參數。** 密碼請放在檔案或環境變數。
 - **Safari 不能完全關住惡意的 APP。** 它可以要瀏覽器先連到某個主機，用主機名稱夾帶幾十個字出去，多連幾次就能送更多。Chrome 和 Edge 擋得住，Firefox 實測沒有連。DNS 查詢沒有測過。Safari 16.3 以前的版本更關不住：APP 可以把資料放進網址送出去。APP 讀得到的只有上線時列出來的節點。
+- **拿到分享連結的人都能打開 APP。** Aina 不知道他是誰，也擋不住他再轉給別人。連結也會留在反向代理的存取紀錄裡。覺得外流了就換一個連結。APP 列出來的資料他全都讀得到，不只畫面上看到的那些。
 - **WebRTC 是平台的程式關掉的，不是瀏覽器的規則。** 只有 Chromium 有規則。Safari 和 Firefox 靠平台放在 APP 最前面的程式把它拿掉，前提是 APP 頁面裡能跑的程式都經過平台打包。
 - **APP 裡的套件和 APP 有一樣的權限。** 上線時會列出套件，但 Aina 不檢查有沒有惡意。
 - **Aina 有另一個公開名稱時，指令連得到那個名稱。** 沒有登入就讀不到資料。
@@ -202,7 +207,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | G8 | 套件只有設計，終端機那一半要等 `work-in-place` | `app-packages` | 該分支 | 照決定 32 | C8、C9、C10 |
 | G9 | 已補上：`verify-apps.ts` 的「惡意 APP」步驟在 Chromium、WebKit、Firefox 都跑。沒裝 WebKit 和 Firefox 時只跑 Chromium，結果會寫明 | main | 升級瀏覽器或改 `app-policy.ts` 的人 | 加 `VERIFY_ENGINES=webkit,firefox` 再跑，少一個就失敗 | 三種瀏覽器都拿不到 Aina 的資料 |
 | G10 | 終端機和瀏覽器不知道 Aina 的網址時，不會停用。改網址後有沒有立刻擋住，也沒有測試 | main 和 `settings` | `settings` | 沒有收到任何網址時，啟動檢查不過 | C20，和「沒有網址時不執行指令」 |
-| G11 | 分享連結和 APP 後端還沒做 | `app-path`、決定 28 | 之後的分支 | 照決定 26 和 28 | C11 到 C14 |
+| G11 | APP 後端還沒做 | 決定 28 | 之後的分支 | 照決定 28 | C11 到 C13 |
 | G12 | Aina 的公開別名認不出來（`programs/reach.ts:87`）。CONNECT 裡面也不檢查，同一個 CDN 上的其他網站可能連得到（推測） | main | 不修，寫進 README | 改 README | 不用 |
 | G13 | README 有幾處和實際不同，見下面 | main | 改 README 的人 | 改文字 | 不用 |
 

@@ -3,7 +3,7 @@
  * HTTP routes in adapters/files.ts and are kept by actions/files.ts. A file enters the list only
  * through finish_upload, whose `prepare` has the complete content in place before the row is written.
  */
-import { defineAction, type WriteTx } from '../../actions/define'
+import { defineAction, visitorRead, type WriteTx } from '../../actions/define'
 import { fail } from '../../core/errors'
 import {
   cleanFolder,
@@ -102,6 +102,22 @@ export const listFiles = defineAction({
       total: all.length,
       files: all.slice(from, from + (input.limit ?? 200)),
       usage: services.files.limits(handle),
+    }
+  },
+})
+
+/** `files.list` for whoever has an app's link: all files or none, and not who uploaded a file, what is in the trash, or how full it is. */
+export const filesForVisitors = visitorRead({
+  input: listFiles.input.pick({ projectId: true, folder: true, query: true, limit: true, offset: true }),
+  example: listFiles.example,
+  run(view, input) {
+    if (!view.wholeProject()) return fail.notFound()
+    const all = listLibrary(view, { deleted: false, folder: input.folder ?? '', query: input.query ?? '' })
+    const from = input.offset ?? 0
+    return {
+      basis: view.basis(),
+      total: all.length,
+      files: all.slice(from, from + (input.limit ?? 200)).map(({ updatedBy: _, deletedAt: __, ...file }) => file),
     }
   },
 })

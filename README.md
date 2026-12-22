@@ -126,6 +126,8 @@ AI 夥伴寫的 APP 就在 `AINA_ORIGIN` 底下的 `/app/<名稱>/`，不用另�
 
 以前設過 `AINA_APP_ORIGIN` 的話可以拿掉，現在沒有作用。舊的子網域網址不能用了，APP 不用重做，第一次打開會慢幾秒。
 
+升級之後，原本上線的 APP 只有擁有者和開發者打得開。要給專案成員或有連結的人看，由擁有者在那個 APP 的「開放」打開。連結的隨機碼在網址裡，會出現在反向代理的存取紀錄，紀錄不要給別人看。
+
 ### Unraid 和 NAS
 
 - 把 `/data` 掛到 cache 或 pool 的直接路徑，例如 `/mnt/cache/appdata/aina`，不要放在 `/mnt/user`。SQLite 在 `/mnt/user` 的 FUSE 檔案系統上可能遇到檔案鎖定問題。

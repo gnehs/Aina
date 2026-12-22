@@ -1,5 +1,6 @@
 import type { GrantRole } from './access'
 import type { ActorSnapshot, Via } from './actor'
+import type { AccessLevel } from './apps'
 import type { ChangeId } from './ids'
 import type { ProjectLifecycle } from './lifecycle'
 import type { Row } from './table'
@@ -36,6 +37,19 @@ export type ChangeRecord = {
   readonly undoes: readonly ChangeId[]
   readonly detail: ChangeDetail | null
   readonly rows: readonly RowChange[]
+}
+
+/**
+ * Who may open an app. `renewed`: the same people, through a new link. `deleted`: nobody chose it, the app
+ * was deleted. The link itself is not here.
+ */
+export type AppAccessChange = {
+  readonly change: 'app_access'
+  readonly node: string
+  readonly title: string
+  readonly from: AccessLevel
+  readonly to: AccessLevel
+  readonly how: 'chosen' | 'renewed' | 'deleted'
 }
 
 /**
@@ -90,6 +104,7 @@ export type ChangeDetail =
   | { readonly change: 'app_pushed'; readonly commits: number; readonly message: string }
   /** Which version of a web page is live now, and which was. null: none. */
   | { readonly change: 'app_published'; readonly number: number | null; readonly before: number | null }
+  | AppAccessChange
   /** A command that ended. `code`: null when it did not end by itself; `why` is why (terminal/protocol.ts). */
   | {
       readonly change: 'terminal_command'
@@ -155,6 +170,8 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: Audience 
   database_tables: 'everyone',
   app_pushed: 'everyone',
   app_published: 'everyone',
+  // An agent may not know the title, nor who else looks at the project.
+  app_access: 'people',
   terminal_command: 'developers',
   terminal_shell: 'developing_people',
   terminal_paused: 'developing_people',

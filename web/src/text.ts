@@ -428,6 +428,18 @@ export const text = {
           : d.before !== null && d.number < d.before
             ? `把「${name}」回到第 ${d.number} 版`
             : `把「${name}」的第 ${d.number} 版上線`,
+      appAccess: (d: {
+        title: string
+        from: string
+        to: 'private' | 'members' | 'link'
+        how: 'chosen' | 'renewed' | 'deleted'
+      }) => {
+        if (d.how === 'deleted') return `「${d.title}」刪除了，不再開放`
+        if (d.how === 'renewed') return `更換「${d.title}」的公開連結`
+        if (d.from === 'link' && d.to === 'link') return `讓有連結的人看到「${d.title}」新用到的資料`
+        const to = { private: '擁有者和開發者', members: '專案成員', link: '有連結的人' }[d.to]
+        return `把「${d.title}」開放給${to}`
+      },
       terminal: {
         command: (d: { text: string; code: number | null; why: string; seconds: number }) => {
           const how =
@@ -1400,9 +1412,10 @@ export const text = {
     live: '上線中',
     openInTab: '在新分頁開啟',
     newTab: '（在新分頁開啟）',
-    notLive: '還沒有上線。上線之後，看得到這個專案的人都能從這裡打開它。',
-    notLiveReader: '這個 APP 還沒有上線。',
+    notLive: '還沒有上線。上線之後，「開放」選的人就能打開它。',
+    notLiveReader: '這個 APP 還沒有開放給你看。',
     notLiveTitle: '還沒有上線',
+    notOpenTitle: '還沒有開放給你看',
     takenDown: '已下線',
     buildFailed: '最新的程式建置失敗',
     seeProblems: '看問題',
@@ -1436,7 +1449,7 @@ export const text = {
     previewHint: '預覽只能讀資料，不能寫入。',
     publishTitle: (n: number) => `把第 ${n} 版上線？`,
     publishBody:
-      '看得到這個專案的人會馬上換成這一版。它用打開的人自己的權限讀寫資料，修改紀錄會寫明是誰、透過這個 APP。',
+      '打得開這個 APP 的人會馬上換成這一版。它用打開的人自己的權限讀寫資料，修改紀錄會寫明是誰、透過這個 APP。',
     asksFor: '它會用到',
     asksForNothing: '它不讀寫這個專案的任何資料。',
     reads: '讀取',
@@ -1449,12 +1462,15 @@ export const text = {
     errors: (n: number) => `打開時發生的錯誤（${n}）`,
     access: {
       title: '開放',
-      levels: { developers: '只有我和開發者', members: '專案成員', link: '有連結的人' },
+      levels: { private: '只有擁有者和開發者', members: '專案成員', link: '有連結的人' },
       mark: '有連結可看',
       openTitle: '開放給有連結的人？',
       openBody: '拿到連結的人不用登入就能打開這個 APP。他們只能看，不能改。',
-      exposes: '他們看得到',
+      openRisk: '有人用 Safari 打開時，APP 的程式可以把少量資料傳到別的網站，Aina 擋不住。',
+      exposes: '他們看得到這些的全部內容，包含之後加入的',
       exposesNothing: '這個 APP 不讀這個專案的任何資料。',
+      notLive: '這個 APP 還沒有上線。上線後，它要讀的資料會先列給你看，你同意之後訪客才看得到。',
+      added: '新增',
       kinds: { database: '資料庫', doc: '文件', sheet: '試算表', file: '檔案' },
       open: '開放',
       link: '公開連結',
@@ -1463,6 +1479,13 @@ export const text = {
       replaceTitle: '更換連結？',
       replaceBody: '舊的連結會馬上失效，拿著它的人要重新拿新的。',
       close: '關閉連結',
+      closesTo: {
+        private: '關閉連結後，只剩擁有者和開發者打得開。',
+        members: '關閉連結後，專案成員還是打得開。',
+      },
+      moreTitle: '訪客還看不到新加的資料',
+      moreBody: '上線的版本多用了一些資料。你看過、同意之後，有連結的人才看得到。',
+      moreLook: '看看是哪些',
     },
     errorMeta: (n: number | null, times: number, when: string) =>
       [n === null ? null : `第 ${n} 版`, `${times} 次`, when].filter(Boolean).join(' · '),

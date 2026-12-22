@@ -4,7 +4,6 @@
  * turns into the same mutations with its own headless Univer, so both paths share one translation.
  */
 import { defineAction, type ReadView, type WriteTx } from '../../actions/define'
-import { principalOf } from '../../core/actor'
 import { fail } from '../../core/errors'
 import { idPrefix, type NodeId, type Rev, type UserId } from '../../core/ids'
 import { BasisSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
@@ -279,19 +278,17 @@ export const readSheet = defineAction({
   mcp: { tool: 'read_sheet' },
   app: true,
   scope: 'project',
-  effect: 'platform',
-  mode: 'read',
+  effect: 'read',
   role: 'view',
-  mutates: false,
   input: z.object({
     ...target,
     tab: z.string().min(1).max(100).optional(),
     range: z.string().min(2).max(40).optional(),
   }),
   example: { projectId: exampleProject, nodeId: exampleNode, tab: '工作表1', range: 'A1:D10' },
-  async run(ctx, input) {
-    const basis = ctx.view.basis()
-    const model = loadSheet(ctx.view, input.nodeId)
+  async run(view, input, { payer }) {
+    const basis = view.basis()
+    const model = loadSheet(view, input.nodeId)
     if (input.range === undefined) {
       return {
         basis,
@@ -310,7 +307,7 @@ export const readSheet = defineAction({
     const cells = (rect.r1 - rect.r0 + 1) * (rect.c1 - rect.c0 + 1)
     if (cells > limits.readCells) fail.invalid([{ path: 'range', message: text.sheet.readTooMuch(cells) }])
     if (!formulasIn(tab, rect).length) return { basis, ...describeRange(tab, rect) }
-    const calculation = await fillValues(model, principalOf(ctx.handle.session.actor))
+    const calculation = await fillValues(model, payer)
     return {
       basis,
       ...describeRange(tab, rect),

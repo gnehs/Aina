@@ -295,6 +295,11 @@
   overflow-wrap: anywhere;
 }
 
+.app-uses-added {
+  flex: none;
+  font-weight: 600;
+}
+
 .app-uses-none {
   margin-block-end: 18px;
 }

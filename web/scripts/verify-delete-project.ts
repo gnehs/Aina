@@ -108,6 +108,8 @@ await step(ann.page, '小安和小明在同一個專案，裡面有文件和上�
     basis: await basis(),
     buildId: (await app()).versions[0]?.buildId,
   })
+  // An app starts out open to its owner and developers, and 小明 is neither.
+  await call(ann.page, 'apps.set_access', { projectId, nodeId, level: 'members', buildId: null })
   appUrl = (await app()).live?.url ?? ''
   assert(appUrl, 'the app has an address')
   projectUrl = `http://localhost:${PORT}/p/${projectId}`
