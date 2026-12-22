@@ -58,6 +58,12 @@ const v6CarriesV4 = ['::ffff:0:0/96', '64:ff9b::/96'].map(range)
 /** The address a connection really goes to. */
 export const plainIp = (ip: Ip): Ip => (ip.length === 16 && v6CarriesV4.some((r) => within(ip, r)) ? ip.slice(12) : ip)
 
+/** Whether two ways to write an address lead to the same place. */
+export function sameIp(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((s) => parseIp(s)).map((ip) => ip && plainIp(ip))
+  return !!x && !!y && x.length === y.length && x.every((byte, i) => byte === y[i])
+}
+
 /** Everything in IPv4 that is not an ordinary public host (IANA special-purpose registry). */
 const v4Refused = [
   ...['0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12'],
