@@ -139,7 +139,8 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       return { running: c.running, tabs: c.tabs() }
     },
     navigate: (i) => inTurn(i, (c, turn) => c.navigate(i.lane, turn, i.tab, i.url, i.app ?? null), i.person),
-    visit: async (i) => (i.url === null ? chromeOf(i.profile) : await ready(i.profile)).visit(i.lane, i.tab, i.url),
+    visit: async (i) =>
+      (i.url === null ? chromeOf(i.profile) : await ready(i.profile)).visit(i.lane, i.tab, i.url, i.beside),
     find: async (i) => await chromeOf(i.profile).find(i.tab, i.text, i.step),
     zoom: async (i) => {
       await chromeOf(i.profile).zoom(i.tab, i.zoom)

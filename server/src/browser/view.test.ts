@@ -9,8 +9,24 @@ import { iconBytes, iconLimits, pngOf, readyToPaint } from './image'
 import { findChromium } from './launch'
 import { createLink, type Link } from './link'
 import type { Events, HumanInput, TabInfo } from './protocol'
+import { troubleFrom } from './trouble'
 
 setDefaultTimeout(30_000)
+
+test('what the proxy knows of a page that did not open comes before what Chromium says', () => {
+  const why = (turnedAway: Parameters<typeof troubleFrom>[1], code: string) =>
+    troubleFrom('https://a.test/', turnedAway, code)
+  expect(why('no_name', 'ERR_TUNNEL_CONNECTION_FAILED')).toEqual({ kind: 'no_name', url: 'https://a.test/', code: '' })
+  expect(why('not_opened', '').kind).toBe('closed_address')
+  const codes = ['ERR_NAME_NOT_RESOLVED', 'ERR_CONNECTION_RESET', 'ERR_CONNECTION_TIMED_OUT', 'ERR_CERT_DATE_INVALID']
+  expect(codes.map((c) => why(null, c).kind)).toEqual(['no_name', 'no_answer', 'timeout', 'certificate'])
+  expect(why(null, 'ERR_SSL_PROTOCOL_ERROR').kind).toBe('secure')
+  expect(why(null, `ERR_${'A'.repeat(9000)}`)).toMatchObject({
+    kind: 'other',
+    code: expect.stringMatching(/^.{1,60}$/),
+  })
+})
+
 const exe = findChromium(process.env.AINA_CHROMIUM ?? null)
 
 /** Pages this file needs, and a server that answers only when it is told to. */
@@ -433,6 +449,24 @@ describe.skipIf(!exe)('around the page', () => {
     expect(theirs.zoom).toBe(1)
     expect(await failure(link.ask('zoom', { profile, tab: theirs.id, zoom: 2 }))).toBe('no_tab')
     for (const x of [t, other, theirs]) await close(x.id)
+  })
+
+  test('a tab opened from another says so, and never one of somebody else’s', async () => {
+    const make = async (lane: string, beside: string | null) =>
+      (await link.ask('visit', { profile, lane, tab: null, url: null, beside })).value
+    const first = await make('owner', null)
+    const second = await make('owner', first.id)
+    expect([first.opener, second.opener]).toEqual([null, first.id])
+    const { value: theirs } = await link.ask('navigate', {
+      profile,
+      lane: 'a_one',
+      tab: null,
+      url: `${odd.url}/form`,
+      person: false,
+    })
+    const third = await make('owner', theirs.id)
+    expect(third.opener).toBeNull()
+    for (const x of [first, second, theirs, third]) await close(x.id)
   })
 
   test('clearing the browser leaves no icon and no size behind', async () => {

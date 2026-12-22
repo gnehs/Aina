@@ -1265,7 +1265,7 @@ export function createChrome(opts: ChromeOptions) {
       }),
 
     /** The person goes somewhere, in a tab of theirs or in one they have taken over. */
-    async visit(lane: LaneId, id: TabId | null, url: string | null): Promise<TabInfo> {
+    async visit(lane: LaneId, id: TabId | null, url: string | null, beside: TabId | null = null): Promise<TabInfo> {
       if (url !== null && (!webUrl(url) || !URL.canParse(url))) throw new BrowserFailure('bad_url', url.slice(0, 200))
       if (!laneOf(lane).human) throw new BrowserFailure('interrupted')
       if (id === null) {
@@ -1275,6 +1275,7 @@ export function createChrome(opts: ChromeOptions) {
         const t = makeTab(`t${nextTab++}`, lane, '', '')
         // Laid out like the one the person has now, not redone once they see it.
         t.size = mine.findLast((x) => x.size)?.size ?? null
+        if (mine.some((x) => x.id === beside)) t.opener = beside
         tabs.set(t.id, t)
         try {
           if (url !== null) await sendTo(t, url)

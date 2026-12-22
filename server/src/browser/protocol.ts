@@ -211,10 +211,11 @@ export type Requests = {
   }
   /**
    * The person goes somewhere. Answered once the tab is there, not once the page is: how that goes is told
-   * by the tab. Without an address: an empty tab, for which nothing is started.
+   * by the tab. Without an address: an empty tab, for which nothing is started. A new tab may have been opened
+   * from another one of the lane, `beside`, and counts as opened by it.
    */
   visit: {
-    in: { profile: ProfileKey; lane: LaneId; tab: TabId | null; url: string | null }
+    in: { profile: ProfileKey; lane: LaneId; tab: TabId | null; url: string | null; beside?: TabId | null }
     out: TabInfo
   }
   read: { in: { profile: ProfileKey; lane: LaneId; tab: TabId; from: number; limit: number }; out: Snapshot }

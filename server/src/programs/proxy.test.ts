@@ -3,7 +3,7 @@ import { type AddressInfo, connect, createServer, isIP } from 'node:net'
 import { range } from '../core/ip'
 import type { OpenedAddress, Refusal, Target } from '../core/reach'
 import { isPublicAddress, mayBeOpened, readGateways } from './address'
-import { type Lookup, type ProxyServer, startProxy } from './proxy'
+import { type Lookup, type ProxyServer, startProxy, type Unreachable } from './proxy'
 import { createReach, type OwnName, ownNames } from './reach'
 
 describe('isPublicAddress', () => {
@@ -94,6 +94,7 @@ describe('proxy', () => {
     sites?: () => string[] | null
     opened?: () => OpenedAddress[]
     onRefused?: (target: string, why: Refusal) => void
+    onUnreachable?: (target: string, why: Unreachable) => void
     mayOpen?: (address: string) => boolean
   }
   const start = async (rules: Rules): Promise<ProxyServer> => {
@@ -102,6 +103,7 @@ describe('proxy', () => {
       ...reach.lookup,
       policy: reach.policy({ sites: rules.sites ?? (() => null), opened: rules.opened ?? (() => []) }),
       onRefused: ({ host, port }: Target, why) => rules.onRefused?.(`${host}:${port}`, why),
+      onUnreachable: ({ host, port }, why) => rules.onUnreachable?.(`${host}:${port}`, why),
     })
     stops.push(() => p.stop())
     return p
@@ -386,6 +388,24 @@ describe('proxy', () => {
     const port = await proxy({ allowPrivate: [`a.test:${s.port}`], resolve: async () => ['127.0.0.1'] })
     await raw(port, `GET http://a.test:${s.port}/ HTTP/1.1\r\nHost: hidden.test\r\n\r\n`)
     expect(host).toBe(`a.test:${s.port}`)
+  })
+
+  test('says which of the allowed it could not reach, and why', async () => {
+    const o = origin()
+    stops.pop()?.()
+    const said: string[] = []
+    const port = await proxy({
+      allowPrivate: [`gone.test:${o.port}`],
+      resolve: async (name) => {
+        if (name === 'nowhere.test') throw new Error('ENOTFOUND')
+        return ['127.0.0.1']
+      },
+      onRefused: (target) => said.push(`refused ${target}`),
+      onUnreachable: (target, why) => said.push(`${why} ${target}`),
+    })
+    expect(await raw(port, tunnel('nowhere.test:443'))).toStartWith('HTTP/1.1 502')
+    expect(await raw(port, tunnel(`gone.test:${o.port}`))).toStartWith('HTTP/1.1 502')
+    expect(said).toEqual(['no_name nowhere.test:443', `no_answer gone.test:${o.port}`])
   })
 
   test('answers nonsense with an error', async () => {
