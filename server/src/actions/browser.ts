@@ -11,29 +11,32 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Answer, Link } from '../browser/link'
-import {
-  type AgentAction,
-  type BrowserEvent,
-  BrowserFailure,
-  type Events,
-  type GraphicsReport,
-  type HumanInput,
-  type Inspected,
-  type PageSize,
-  type ProfileKey,
-  type RequestName,
-  type Requests,
-  type Spot,
-  type TabId,
-  type TabInfo,
+import type {
+  AgentAction,
+  BrowserEvent,
+  Events,
+  FailureCode,
+  GraphicsReport,
+  HumanInput,
+  Inspected,
+  PageSize,
+  ProfileKey,
+  RequestName,
+  Requests,
+  Spot,
+  TabId,
+  TabInfo,
 } from '../browser/protocol'
 import { type Grantee, granteeOf, type Session } from '../core/actor'
 import type { BrowserLogEntry, BrowserLogKind, BrowserState } from '../core/browse'
 import { Abort, fail } from '../core/errors'
 import type { AgentId, FileId, ProjectId, UploadId, UserId } from '../core/ids'
 import { Picture } from '../core/picture'
+import type { OpenedAddress } from '../core/reach'
 import { text } from '../core/text'
 import type { Gate, Handle } from '../gate/gate'
+import { isGone } from '../programs/link'
+import { ProgramFailure } from '../programs/wire'
 import type { AinaDb } from '../store/aina-db'
 import type { Files } from './files'
 import { writeMetaFor } from './services'
@@ -286,9 +289,9 @@ export function createBrowser(deps: BrowserDeps) {
     try {
       return await link.ask(name, input, body)
     } catch (e) {
-      if (!(e instanceof BrowserFailure)) throw e
-      if (e.code === 'no_chromium' || e.detail === 'program') graphics = null
-      const said = text.browser.failures[e.code]
+      if (!(e instanceof ProgramFailure)) throw e
+      if (e.code === 'no_chromium' || isGone(e)) graphics = null
+      const said = text.browser.failures[e.code as FailureCode]
       return fail.notAllowed(typeof said === 'function' ? said(e.detail) : said)
     }
   }
@@ -892,7 +895,7 @@ export function createBrowser(deps: BrowserDeps) {
       await link.ask('seal', { profile: desk.key, lane: lane.agentId })
     } catch (e) {
       // A browser that is gone has no filled-in fields left. Anything else: the person keeps control.
-      if (!(e instanceof BrowserFailure && (e.code === 'crashed' || e.code === 'no_chromium'))) {
+      if (!(e instanceof ProgramFailure && (e.code === 'crashed' || e.code === 'no_chromium'))) {
         fail.notAllowed(text.browser.failures.internal)
       }
     }
@@ -1149,6 +1152,10 @@ export function createBrowser(deps: BrowserDeps) {
     account,
     live,
     tidy,
+    /** An admin changed what is open inside the network: connections it no longer covers end now. */
+    addressesChanged(addresses: readonly OpenedAddress[]) {
+      if (link?.connected) void quietly(link.ask('open_addresses', { addresses }))
+    },
     /** Before the databases close: nothing here may ask them anything after that. */
     close() {
       if (timer) clearInterval(timer)

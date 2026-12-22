@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { Issue } from './errors'
 import { isIcon, similarIcons } from './icons'
 import {
+  type AddressId,
   type AgentId,
   type BuildId,
   type FileId,
@@ -48,6 +49,7 @@ export const IconSchema = z
 export const FileIdSchema = prefixed<FileId>(idPrefix.file)
 export const UploadIdSchema = prefixed<UploadId>(idPrefix.upload)
 export const BuildIdSchema = prefixed<BuildId>(idPrefix.build)
+export const AddressIdSchema = prefixed<AddressId>(idPrefix.address)
 export const LoginLinkIdSchema = prefixed<LoginLinkId>(idPrefix.loginLink)
 export const ChangeIdSchema = z.string().min(1)
 export const TaskIdSchema = z

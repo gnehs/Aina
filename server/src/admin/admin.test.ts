@@ -20,6 +20,10 @@ const adminActions: [string, Record<string, unknown>][] = [
   ['admin.set_sso_only', { only: true }],
   ['admin.issue_scim_token', {}],
   ['admin.revoke_scim_token', {}],
+  ['admin.list_open_addresses', {}],
+  ['admin.open_address', { host: '192.168.1.20', ports: [], browser: true, terminal: true }],
+  ['admin.set_address_use', { addressId: 'adr_01J00000000000000000000000', browser: true, terminal: true }],
+  ['admin.close_address', { addressId: 'adr_01J00000000000000000000000' }],
 ]
 
 test('to anyone but an admin, every admin action answers like an action that does not exist', async () => {
@@ -143,5 +147,28 @@ test('invites list until used or revoked; an invite cannot name a taken account'
   await w.ok(root.session, 'admin.revoke_invite', { inviteId: listed.invites[0]?.id })
   expect(await w.ok(root.session, 'admin.list_users', {})).toMatchObject({ invites: [] })
   expect((await browser(w).open(made.path)).status).toBe(404)
+  w.close()
+})
+
+test('addresses inside the network: none at first, checked as they are written, and never changed once listed', async () => {
+  const w = createWorld()
+  const root = w.user('管理員', { admin: true })
+  type Listed = { addresses: { id: string; host: string; ports: number[]; browser: boolean; terminal: boolean }[] }
+  const open = (host: string, ports: number[] = []) =>
+    w.invoke(root.session, 'admin.open_address', { host, ports, browser: true, terminal: false })
+  expect(await w.ok<Listed>(root.session, 'admin.list_open_addresses', {})).toEqual({ addresses: [] })
+
+  for (const host of ['127.0.0.1', '169.254.169.254', 'localhost', '8.8.8.8', '0.0.0.0/0', 'http://nas/', '']) {
+    expect(await open(host)).toMatchObject({ ok: false, error: { code: 'invalid' } })
+  }
+  expect(await open('NAS.lan', [443, 80, 443])).toMatchObject({ ok: true })
+  expect(await open('nas.lan', [80, 443])).toMatchObject({ ok: false, error: { code: 'not_allowed' } })
+  const [nas] = (await w.ok<Listed>(root.session, 'admin.list_open_addresses', {})).addresses
+  expect(nas).toMatchObject({ host: 'nas.lan', ports: [80, 443], browser: true, terminal: false })
+
+  const both = { addressId: nas?.id, browser: true, terminal: true }
+  const changed = await w.ok<Listed>(root.session, 'admin.set_address_use', both)
+  expect(changed.addresses[0]).toMatchObject({ host: 'nas.lan', terminal: true })
+  expect(await w.ok<Listed>(root.session, 'admin.close_address', { addressId: nas?.id })).toEqual({ addresses: [] })
   w.close()
 })

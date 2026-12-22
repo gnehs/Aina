@@ -18,13 +18,17 @@ import type { ActionDef } from './actions/define'
 import { registerFileRefs } from './actions/file-refs'
 import { registerNodeInit } from './actions/kinds'
 import {
+  closeAddress,
   createInvite,
   createResetLink,
   issueScimToken,
+  listOpenAddresses,
   listUsers,
+  openAddress,
   revokeInvite,
   revokeResetLink,
   revokeScimToken,
+  setAddressUse,
   setAdmin,
   setDisabled,
   setSsoOnly,
@@ -284,6 +288,10 @@ export const actions: readonly ActionDef[] = [
   browserWipe,
   browserOverview,
   setAgentBrowser,
+  listOpenAddresses,
+  openAddress,
+  setAddressUse,
+  closeAddress,
   browserStatus,
 ]
 
@@ -459,6 +467,10 @@ export const contracted = {
   'browser.overview': browserOverview,
   'agents.set_browser': setAgentBrowser,
   'admin.browser': browserStatus,
+  'admin.list_open_addresses': listOpenAddresses,
+  'admin.open_address': openAddress,
+  'admin.set_address_use': setAddressUse,
+  'admin.close_address': closeAddress,
 } as const
 
 type Contracted = typeof contracted

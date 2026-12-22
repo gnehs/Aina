@@ -476,6 +476,21 @@ describe('watching live', () => {
     w.close()
   })
 
+  test('the browser program hears at once what an admin opened for browsers, and nothing opened for others', async () => {
+    const { w, program } = await desk()
+    const root = w.user('管理員', { admin: true })
+    const open = (host: string, browser: boolean) =>
+      w.ok(root.session, 'admin.open_address', { host, ports: [], browser, terminal: !browser })
+    await open('nas.lan', true)
+    await open('192.168.1.0/24', false)
+    const told = program.calls.filter((c) => c.name === 'open_addresses').map((c) => c.input.addresses)
+    expect(told).toEqual([
+      [expect.objectContaining({ host: 'nas.lan' })],
+      [expect.objectContaining({ host: 'nas.lan' })],
+    ])
+    w.close()
+  })
+
   test('says so when the browser service stops after it has been used', async () => {
     const { w, ann, project, program } = await desk()
     const state = () =>

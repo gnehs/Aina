@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, statfsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { createAddresses } from './actions/addresses'
 import { type BrowserDeps, createBrowser } from './actions/browser'
 import type { ActionDef } from './actions/define'
 import { createExports } from './actions/exports'
@@ -26,17 +27,18 @@ import { agentSessionFromToken } from './auth/session'
 import { createSso, type SsoConfig, ssoPolicy } from './auth/sso'
 import { issueAgentToken, issueScimToken } from './auth/tokens'
 import { createWebAuth } from './auth/web'
-import { ownSocketPath } from './browser/config'
 import { findChromium } from './browser/launch'
 import { createLink } from './browser/link'
 import type { Session } from './core/actor'
 import { Abort, fail } from './core/errors'
 import type { TokenId } from './core/ids'
+import type { OpenedAddress } from './core/reach'
 import { text } from './core/text'
 import { isPast } from './core/time'
 import { createGate } from './gate/gate'
 import { locateFile } from './kinds/files/library'
 import { loadMigrations, migrate, migrationState, preMigrationCopier, srcRoot } from './migrations/migrate'
+import { ownSocketPath } from './programs/serve'
 import { registry, resolveTable } from './registry'
 import { createSnapshots, recoverPoints } from './snapshots/engine'
 import { createPointSchedule } from './snapshots/schedule'
@@ -276,6 +278,9 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     freeBytes: site.freeBytes ?? diskFree,
     resume: (grantee) => resumeSession(aina, grantee, now()),
   })
+  const openTo = (who: 'browser' | 'terminal') => () =>
+    aina.addresses.all().flatMap(({ host, ports, ...use }) => (use[who] ? [{ host, ports }] : []))
+  const addresses = createAddresses(aina, () => browser.addressesChanged(openTo('browser')()))
   const browser = createBrowser({
     aina,
     gate,
@@ -293,7 +298,9 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     },
     users: paths.users,
     connect:
-      site.browserLink ?? ((onEvent) => browserLink(site.browser ?? null, { users: paths.users, siteUrl }, onEvent)),
+      site.browserLink ??
+      ((onEvent) =>
+        browserLink(site.browser ?? null, { users: paths.users, siteUrl, opened: openTo('browser') }, onEvent)),
     log: (message) => console.warn(message),
   })
   const services = createServices({
@@ -308,6 +315,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     exports: exported.project,
     apps: apps.project,
     browser,
+    addresses,
   })
   const invoke = createInvoke({ aina, gate, services })
   const visible = (def: ActionDef, session: Session) => visibleTo(def, session, aina)
@@ -420,7 +428,7 @@ export type Aina = ReturnType<typeof openAina>
  */
 function browserLink(
   env: Record<string, string | undefined> | null,
-  opts: { users: string; siteUrl: string },
+  opts: { users: string; siteUrl: string; opened: () => readonly OpenedAddress[] },
   onEvent: Parameters<typeof createLink>[1],
 ) {
   if (!env || env.AINA_BROWSER?.trim() === 'off') return 'off'
@@ -429,7 +437,10 @@ function browserLink(
   const origins = env.AINA_ORIGIN || opts.siteUrl
   // Beside aina, the browser program sees only this folder, which has to exist to be mounted.
   mkdirSync(opts.users, { recursive: true, mode: 0o700 })
-  return createLink({ socket, ownSocket: ownSocketPath(), users: opts.users, origins, env }, onEvent)
+  return createLink(
+    { socket, ownSocket: ownSocketPath('browser'), users: opts.users, origins, env, opened: opts.opened },
+    onEvent,
+  )
 }
 
 /**

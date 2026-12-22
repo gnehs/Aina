@@ -1,33 +1,41 @@
 /**
- * The only way out for a browser. Chromium sends every connection here and can resolve no name itself
- * (launch.ts), so this is where the connection is really made: resolve once, refuse unless every answer
- * is a public host, then connect to the address that was checked. A name that changes its answer
+ * The only way out for a browser and for a project's commands. Neither can resolve a name or open a
+ * connection by itself, so this is where one is really made: resolve once, refuse unless the policy
+ * allows every answer, then connect to the address that was checked. A name that changes its answer
  * afterwards, a redirect, an iframe, a WebSocket and a script's fetch all meet the same check.
  *
- * One proxy per browser, on loopback, because Chromium can reach a proxy only over TCP. It leads
- * nowhere a process on this machine could not go by itself.
+ * It listens on loopback, or on a Unix socket for commands that have a network of their own.
  */
 import { lookup, Resolver } from 'node:dns/promises'
 import { type AddressInfo, connect, createServer, isIP, type Socket } from 'node:net'
-import { isPublicAddress, isStandIn } from './address'
+import { isStandIn } from '../core/ip'
+import type { Refusal, Target } from '../core/reach'
 
-export type ProxyRules = {
-  /** `host:port` that may be reached although it is private. Only from how the program was started. */
-  readonly allowPrivate: readonly string[]
-  /** Names Aina itself answers to, `*` for any one label or part of it: refused wherever they resolve to, unless `allowPrivate` names that port. */
-  readonly denyHosts: readonly string[]
+export type Policy = {
+  /** Asked with the name alone, before it is looked up: a name is itself a way to send something out. */
+  readonly byName: (target: Target) => Refusal | null
+  /** Asked about each address the name led to, and again when the policy changes. */
+  readonly byAddress: (target: Target, address: string) => Promise<Refusal | null>
+  /** Opened by whoever started the program: connected to wherever it leads, stand-ins included. */
+  readonly trusts: (target: Target) => boolean
+}
+export type Lookup = {
   readonly resolve?: (host: string) => Promise<readonly string[]>
   /** DNS servers to ask for the real address when this machine gives a stand-in. None: the name is refused. */
   readonly realDns?: readonly string[]
   readonly resolveReal?: (host: string) => Promise<readonly string[]>
-  /** Told `host:port` for each connection refused, and whether only a stand-in was known for it. */
-  readonly onRefused?: (target: string, standIn: boolean) => void
+}
+export type ProxyOptions = Lookup & {
+  readonly policy: Policy
+  readonly onRefused?: (target: Target, why: Refusal) => void
+  /** What the refused side reads. Empty unless given. */
+  readonly explain?: (target: Target, why: Refusal) => string
+  /** A Unix socket to listen on instead of a port of loopback. */
+  readonly socket?: string
 }
 
 const headLimit = 64 * 1024
 const connectMs = 15_000
-
-type Target = { readonly host: string; readonly port: number }
 
 const systemResolve = async (host: string) => (await lookup(host, { all: true, verbatim: false })).map((a) => a.address)
 
@@ -38,26 +46,29 @@ async function askServers(servers: readonly string[], host: string): Promise<rea
   return found.flat()
 }
 
-const isOneOf = (names: readonly string[], host: string) =>
-  names.some((name) => {
-    const [before = '', after] = name.split('*')
-    if (after === undefined) return name === host
-    return host.length > name.length - 1 && host.startsWith(before) && host.endsWith(after)
-  })
+/** Where a name really leads, or 'stand_in' when only a proxy tool's own address is known for it. */
+export async function resolveWith(l: Lookup, host: string): Promise<readonly string[] | 'stand_in'> {
+  const addresses = await (l.resolve ?? systemResolve)(host)
+  if (isIP(host) || !addresses.some(isStandIn)) return addresses
+  const servers = l.realDns ?? []
+  if (!servers.length && !l.resolveReal) return 'stand_in'
+  return (l.resolveReal ?? ((h) => askServers(servers, h)))(host)
+}
 
 /** The addresses that may be connected to for this host, or why there are none. */
-async function allowed({ host, port }: Target, rules: ProxyRules): Promise<readonly string[] | 'refused' | 'stand_in'> {
-  const named = rules.allowPrivate.includes(`${host}:${port}`)
-  if (isOneOf(rules.denyHosts, host) && !named) return 'refused'
-  let addresses = await (rules.resolve ?? systemResolve)(host)
-  if (named) return addresses
-  if (!isIP(host) && addresses.some(isStandIn)) {
-    const servers = rules.realDns ?? []
-    if (!servers.length && !rules.resolveReal) return 'stand_in'
-    addresses = await (rules.resolveReal ?? ((h) => askServers(servers, h)))(host)
-    if (!addresses.length) throw new Error('no address')
+async function allowed(target: Target, o: ProxyOptions): Promise<readonly string[] | Refusal> {
+  const { host } = target
+  if (o.policy.trusts(target)) return (o.resolve ?? systemResolve)(host)
+  const refused = o.policy.byName(target)
+  if (refused) return refused
+  const addresses = await resolveWith(o, host)
+  if (typeof addresses === 'string') return addresses
+  if (!addresses.length) throw new Error('no address')
+  for (const a of addresses) {
+    const why = await o.policy.byAddress(target, a)
+    if (why) return why
   }
-  return addresses.length > 0 && addresses.every((a) => isPublicAddress(a)) ? addresses : 'refused'
+  return addresses
 }
 
 function connectTo(address: string, port: number): Promise<Socket> {
@@ -103,8 +114,13 @@ function bodyLength(headers: readonly string[]): number | null {
 
 const hopHeaders = /^(proxy-connection|proxy-authorization|connection|keep-alive):/i
 
-export async function startProxy(rules: ProxyRules): Promise<{ readonly port: number; stop(): void }> {
+export type ProxyServer = Awaited<ReturnType<typeof startProxy>>
+
+export async function startProxy(o: ProxyOptions) {
   const sockets = new Set<Socket>()
+  const open = new Map<Socket, { readonly target: Target; readonly address: string }>()
+  const stillAllowed = async (target: Target, address: string) =>
+    o.policy.trusts(target) || (o.policy.byName(target) ?? (await o.policy.byAddress(target, address))) === null
 
   async function serve(client: Socket) {
     let head = Buffer.alloc(0)
@@ -131,27 +147,31 @@ export async function startProxy(rules: ProxyRules): Promise<{ readonly port: nu
 
     let addresses: Awaited<ReturnType<typeof allowed>>
     try {
-      addresses = await allowed(target, rules)
+      addresses = await allowed(target, o)
     } catch {
       return answer(client, '502 Bad Gateway')
     }
     if (typeof addresses === 'string') {
-      rules.onRefused?.(`${target.host}:${target.port}`, addresses === 'stand_in')
-      return answer(client, '403 Forbidden')
+      o.onRefused?.(target, addresses)
+      return answer(client, '403 Forbidden', o.explain?.(target, addresses))
     }
     let upstream: Socket | null = null
-    for (const address of addresses) {
+    let address = ''
+    for (address of addresses) {
       upstream = await connectTo(address, target.port).catch(() => null)
       if (upstream) break
     }
     if (!upstream) return answer(client, '502 Bad Gateway')
-    if (client.destroyed) return upstream.destroy()
     const up = upstream
     sockets.add(up)
+    open.set(up, { target, address })
     up.once('close', () => {
       sockets.delete(up)
+      open.delete(up)
       client.destroy()
     })
+    // The policy may have changed while it was connecting.
+    if (client.destroyed || !(await stillAllowed(target, address))) return up.destroy()
     up.on('error', () => client.destroy())
     client.once('close', () => up.destroy())
 
@@ -163,9 +183,11 @@ export async function startProxy(rules: ProxyRules): Promise<{ readonly port: nu
       return
     }
     const path = plain?.[2] ?? ''
-    const kept = headers.filter((h) => !hopHeaders.test(h))
+    // The host that was checked is the one the other side reads: one address may answer for many sites.
+    const kept = headers.filter((h) => !hopHeaders.test(h) && !/^host:/i.test(h))
+    const lines = [`host: ${plain?.[1]}`, ...kept, 'connection: close']
     up.write(
-      `${method} ${path.startsWith('/') ? path : `/${path}`} ${version}\r\n${kept.join('\r\n')}\r\nconnection: close\r\n\r\n`,
+      `${method} ${path.startsWith('/') ? path : `/${path}`} ${version}\r\n${lines.join('\r\n')}\r\n\r\n`,
       'latin1',
     )
     // Chromium sends the next request for any host down a connection it thinks is idle. This one leads
@@ -196,10 +218,16 @@ export async function startProxy(rules: ProxyRules): Promise<{ readonly port: nu
   })
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
-    server.listen(0, '127.0.0.1', resolve)
+    if (o.socket) server.listen(o.socket, resolve)
+    else server.listen(0, '127.0.0.1', resolve)
   })
   return {
-    port: (server.address() as AddressInfo).port,
+    /** 0 when it listens on a socket. */
+    port: o.socket ? 0 : (server.address() as AddressInfo).port,
+    /** After the policy changed: ends every connection it no longer allows. */
+    async recheck() {
+      for (const [up, { target, address }] of open) if (!(await stillAllowed(target, address))) up.destroy()
+    },
     stop() {
       server.close()
       for (const s of sockets) s.destroy()
