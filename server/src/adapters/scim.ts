@@ -4,8 +4,8 @@ import { text } from '../core/text'
 
 /**
  * SCIM 2.0 (RFC 7643, 7644) for the identity service: Users and Groups. Wire format only; what a
- * change means is auth/directory.ts. Attributes Aina has no use for are ignored on a create or a
- * replace, and a PATCH that names one is refused.
+ * change means is auth/directory.ts. Attributes Aina has no use for are ignored, in a PATCH too: some
+ * services send them along with the change that turns someone off, and that change must not be lost.
  */
 const contentType = 'application/scim+json; charset=utf-8'
 const schemaOf = {
@@ -149,18 +149,33 @@ function page<T>(url: URL, all: readonly T[], shape: (item: T) => unknown) {
   })
 }
 
-/** Applies PATCH operations to the attributes in `allowed`; the result is checked like a whole replacement. */
+/** Attributes that are only for show. A part of one that Aina does not keep is ignored like any other. */
+const profile = ['name', 'displayName', 'emails']
+
+/**
+ * Applies PATCH operations to the attributes in `allowed` and passes over the rest; the result is checked
+ * like a whole replacement. A path into anything but a profile must be one Aina understands, so what
+ * decides who may be here is never passed over.
+ */
 function patched(current: Doc, operations: readonly Operation[], allowed: readonly string[]): Doc {
   const doc = structuredClone(current)
   const bad = (path: string) => new ScimError(400, 'invalidPath', text.scim.invalidPath(path.slice(0, 200)))
   const set = (rawPath: string, op: Operation['op'], value: unknown) => {
     const path = rawPath.replace(/^urn:ietf:params:scim:schemas:core:2\.0:(User|Group):/, '')
     const member = path.match(/^members\[\s*value\s+eq\s+("(?:[^"\\]|\\.)*")\s*\]$/i)?.[1]
-    const [first = '', second, ...rest] = (member ? 'members' : path).split('.')
+    const [first = ''] = path.match(/^[^.[:]*/) ?? []
     const attribute = allowed.find((a) => a.toLowerCase() === first.toLowerCase())
-    if (!attribute || rest.length || (second !== undefined && attribute !== 'name') || (member && op !== 'remove')) {
+    if (!attribute) return
+    const inside = member ? '' : path.slice(first.length)
+    const part =
+      attribute === 'name'
+        ? ['givenName', 'familyName'].find((p) => `.${p}`.toLowerCase() === inside.toLowerCase())
+        : undefined
+    if (inside && !part) {
+      if (profile.includes(attribute)) return
       throw bad(rawPath)
     }
+    if (member && op !== 'remove') throw bad(rawPath)
     const members = Array.isArray(doc.members) ? doc.members.filter(isDoc) : []
     if (attribute === 'members' && (op !== 'replace' || member)) {
       if (op === 'add' && value === undefined) throw bad(rawPath)
@@ -168,9 +183,7 @@ function patched(current: Doc, operations: readonly Operation[], allowed: readon
       const ids = new Set(given?.flatMap((m) => (isDoc(m) ? [m.value] : [])))
       const others = members.filter((m) => given !== null && !ids.has(m.value))
       doc.members = op === 'add' ? [...others, ...(given ?? [])] : others
-    } else if (second !== undefined) {
-      const part = ['givenName', 'familyName'].find((p) => p.toLowerCase() === second.toLowerCase())
-      if (!part) throw bad(rawPath)
+    } else if (part) {
       doc.name = { ...(isDoc(doc.name) ? doc.name : {}), [part]: op === 'remove' ? undefined : value }
     } else {
       doc[attribute] = op === 'remove' ? undefined : value
