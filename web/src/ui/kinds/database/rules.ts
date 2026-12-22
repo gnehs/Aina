@@ -66,3 +66,23 @@ export function judge(
 /** Whether what the person typed can go in the cell as it is now. */
 export const fits = (mine: CellValue | null, column: Column, theirs: Theirs): boolean =>
   'column' in theirs && !carry(mine, column, theirs.column).lost
+
+/**
+ * What someone else did to a row since a person deleted it: the cells that hold neither what was on that
+ * person's screen nor what they had sent. Deleting it anyway would throw that away unseen.
+ */
+export function changedSince(
+  seen: { readonly cells: Cells; readonly own: ReadonlyMap<string, CellEdit>; readonly columns: readonly Column[] },
+  now: Cells,
+  columns: readonly Column[],
+): readonly CellNow[] {
+  return columns.flatMap((column) => {
+    const from = seen.columns.find((c) => c.id === column.id)
+    const value = now[column.id] ?? null
+    const own = seen.own.get(column.id)
+    const known = [seen.cells[column.id] ?? null, ...(own ? [own.value, own.base, ...own.sent] : [])]
+    const same = from ? known.some((v) => sameValue(value, carry(v, from, column).value)) : value === null
+    return same ? [] : [{ column, value }]
+  })
+}
+export type CellNow = { readonly column: Column; readonly value: CellValue | null }

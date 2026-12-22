@@ -18,7 +18,7 @@ import type { Input, Output } from '../../../api/contract'
 import { failureOf } from '../../../state/feedback'
 import type { StrandedWork } from '../../../state/stranded'
 import { text } from '../../../text'
-import { type CellEdit, carry, judge, type Theirs } from './rules'
+import { type CellEdit, type CellNow, carry, changedSince, judge, type Theirs } from './rules'
 
 type Loaded = Extract<Output<'database.rows'>, { unchanged: false }>
 type ServerRow = Loaded['rows'][number]
@@ -28,6 +28,7 @@ export type Effects = Output<'database.change_schema'>['effects']
 
 /** A cell someone else changed, or whose row or column is gone, while the person had their own value for it. */
 export type CellClash = {
+  readonly kind: 'cell'
   readonly rowId: string
   /** The column as it was when `mine` was typed; it may have another type now. */
   readonly column: Column
@@ -37,6 +38,20 @@ export type CellClash = {
   readonly theirs: Theirs
   readonly who: string | null
 }
+
+/** A row someone else changed before the person's deletion of it arrived. It stays until they choose. */
+export type RowClash = {
+  readonly kind: 'row'
+  readonly rowId: string
+  readonly label: string
+  readonly changed: readonly CellNow[]
+  readonly who: string | null
+  /** What the person had in view when they deleted it. */
+  readonly removed: Removed
+}
+export type Clash = CellClash | RowClash
+
+export const clashKey = (c: Clash) => (c.kind === 'row' ? c.rowId : `${c.rowId} ${c.column.id}`)
 
 export type SaveStatus =
   | { readonly kind: 'idle' }
@@ -71,7 +86,7 @@ export type Link = {
 export type TableState = {
   readonly phase: 'loading' | 'ready' | 'missing' | 'failed'
   readonly save: SaveStatus
-  readonly clashes: readonly CellClash[]
+  readonly clashes: readonly Clash[]
   readonly columns: readonly Column[]
   readonly config: ViewConfig
   /** The rows to show, in order, with what the person typed already in them. */
@@ -98,6 +113,7 @@ type Removed = {
   readonly own: Pending | undefined
   readonly columns: readonly Column[]
   readonly after: string | null
+  /** What was open about its cells. */
   readonly clashes: readonly CellClash[]
 }
 
@@ -216,7 +232,8 @@ export class TableSession {
       ),
     )
     for (const c of this.state.clashes) {
-      if (c.mine !== null) lines.push(t(c.label, c.column.name, typeSpecs[c.column.type].text(c.mine, c.column)))
+      if (c.kind === 'cell' && c.mine !== null)
+        lines.push(t(c.label, c.column.name, typeSpecs[c.column.type].text(c.mine, c.column)))
     }
     this.set({ stranded: lines.length ? { why, text: lines.join('\n') } : null })
   }
@@ -376,9 +393,10 @@ export class TableSession {
     const had = this.server
     this.take(read, next)
     if (JSON.stringify(read.columns) === columns) this.columns = this.state.columns
-    this.rebase(had)
+    const back = this.rebase(had)
     const onScreen = new Set(this.shown)
     const same =
+      !back &&
       JSON.stringify(read.columns) === columns &&
       JSON.stringify(read.config) === config &&
       (read.config.sorts.length > 0 ||
@@ -394,11 +412,26 @@ export class TableSession {
     return true
   }
 
-  /** Checks each change waiting here, and each one put to the person already, against the rows just read. */
-  private rebase(had: ReadonlyMap<string, ServerRow>) {
-    const fresh: CellClash[] = []
+  /**
+   * Checks each change waiting here, and each one put to the person already, against the rows just read.
+   * True when a row the person had deleted is back.
+   */
+  private rebase(had: ReadonlyMap<string, ServerRow>): boolean {
+    const fresh: Clash[] = []
     const byId = new Map(this.columns.map((c) => [c.id, c]))
-    for (const id of this.deletes.keys()) if (!this.server.has(id)) this.deletes.delete(id)
+    let back = false
+    for (const [id, removed] of this.deletes) {
+      const changed = this.changesTo(id, removed)
+      if (changed?.length === 0) continue
+      this.deletes.delete(id)
+      if (!changed) continue
+      // What they typed before deleting it goes on as if they had not; the clash keeps its own record of it.
+      const own = removed.own && { ...removed.own, cells: new Map(removed.own.cells) }
+      if (own) this.pending.set(id, own)
+      this.pinned.add(id)
+      fresh.push(...removed.clashes, { kind: 'row', rowId: id, label: this.labelOf(id), changed, who: null, removed })
+      back = true
+    }
     for (const [id, p] of this.pending) {
       const row = this.server.get(id)
       this.touch(id)
@@ -415,7 +448,8 @@ export class TableSession {
         }
         p.cells.delete(columnId)
         if (verdict !== 'done') {
-          fresh.push({ rowId: id, column: edit.column, label, mine: edit.value, theirs: verdict.clash, who: null })
+          const { column, value: mine } = edit
+          fresh.push({ kind: 'cell', rowId: id, column, label, mine, theirs: verdict.clash, who: null })
         }
       }
       if (!row && !p.create) this.pending.delete(id)
@@ -425,13 +459,27 @@ export class TableSession {
       }
       if (!p.create && !p.move && p.cells.size === 0) this.pending.delete(id)
     }
-    this.retell()
     if (fresh.length) this.clash(fresh)
+    this.retell()
+    return back
+  }
+
+  /** What others did to a row since the person deleted it; null when it is not there any more. */
+  private changesTo(id: string, { row, own, columns }: Removed): readonly CellNow[] | null {
+    const now = this.server.get(id)
+    return now
+      ? changedSince({ cells: row?.cells ?? {}, own: own?.cells ?? new Map(), columns }, now.cells, this.columns)
+      : null
   }
 
   /** What the person is choosing between has to be what is there: brings open clashes up to date. */
   private retell() {
-    const next = this.state.clashes.flatMap((c) => {
+    const next = this.state.clashes.flatMap((c): Clash[] => {
+      if (c.kind === 'row') {
+        const changed = this.changesTo(c.rowId, c.removed)
+        if (!changed) return []
+        return JSON.stringify(changed) === JSON.stringify(c.changed) ? [c] : [{ ...c, changed, who: null }]
+      }
       const row = this.server.get(c.rowId)
       const column = this.columns.find((x) => x.id === c.column.id)
       const theirs: Theirs =
@@ -451,10 +499,10 @@ export class TableSession {
     void this.nameWriters(new Set(next.filter((c) => !c.who).map((c) => c.rowId)))
   }
 
-  /** Puts these to the person, each in place of an earlier one about the same cell. */
-  private clash(fresh: readonly CellClash[]) {
-    const again = (c: CellClash) => fresh.some((f) => f.rowId === c.rowId && f.column.id === c.column.id)
-    this.set({ clashes: [...this.state.clashes.filter((c) => !again(c)), ...fresh] })
+  /** Puts these to the person, each in place of an earlier one about the same cell or row. */
+  private clash(fresh: readonly Clash[]) {
+    const about = new Set(fresh.map(clashKey))
+    this.set({ clashes: [...this.state.clashes.filter((c) => !about.has(clashKey(c))), ...fresh] })
     void this.nameWriters(new Set(fresh.map((c) => c.rowId)))
   }
 
@@ -495,7 +543,7 @@ export class TableSession {
     const clash = (theirs: Theirs) => {
       // Emptying a cell that is no longer there leaves nothing to tell.
       if ('gone' in theirs && value === null) return
-      this.clash([{ rowId, column: from, label: this.labelOf(rowId), mine: value, theirs, who: null }])
+      this.clash([{ kind: 'cell', rowId, column: from, label: this.labelOf(rowId), mine: value, theirs, who: null }])
       this.keep()
     }
     if (!row) return clash({ gone: 'row' })
@@ -513,6 +561,8 @@ export class TableSession {
     const known = this.server.get(rowId)?.cells[to.id] ?? null
     if (sameValue(mine.value, base) && sameValue(base, known) && !p.create && sent.length === 0) p.cells.delete(to.id)
     if (!p.create && !p.move && p.cells.size === 0) this.pending.delete(rowId)
+    // Working on a row they were asked about is choosing to keep it.
+    this.settleRow(rowId)
     this.render()
     this.keep()
     void this.save()
@@ -592,7 +642,7 @@ export class TableSession {
       own,
       columns: this.columns,
       after: before[before.indexOf(rowId) - 1] ?? null,
-      clashes: this.state.clashes.filter((c) => c.rowId === rowId),
+      clashes: this.state.clashes.filter((c): c is CellClash => c.kind === 'cell' && c.rowId === rowId),
     }
     this.closeGap(rowId)
     this.pending.delete(rowId)
@@ -615,6 +665,10 @@ export class TableSession {
   private async bringBack(rowId: string, { row, own, columns, after, clashes }: Removed): Promise<void> {
     const changeId = this.deletedBy.get(rowId)
     this.deletedBy.delete(rowId)
+    if (!changeId && !this.deletes.has(rowId) && this.server.has(rowId)) {
+      // Called off already, with what they had typed put back: undoing it is choosing to keep the row.
+      return this.settleRow(rowId)
+    }
     // Without an answer to this either, sending the row again below comes to the same.
     if (changeId && !(await this.link.undo(changeId).catch(() => true))) return
     this.deletes.delete(rowId)
@@ -767,10 +821,20 @@ export class TableSession {
     if (this.unsaved()) void this.save()
   }
 
+  /** Nothing more to choose here. For a deleted row this keeps it; `remove` deletes it after all. */
+  settle(clash: Clash) {
+    this.set({ clashes: this.state.clashes.filter((c) => clashKey(c) !== clashKey(clash)) })
+  }
+
+  private settleRow(rowId: string) {
+    const about = this.state.clashes.find((c) => c.kind === 'row' && c.rowId === rowId)
+    if (about) this.settle(about)
+  }
+
   /** The person picked a version. Theirs is on screen already; mine goes on top of it. */
   resolve(clash: CellClash, keep: 'mine' | 'theirs') {
+    this.settle(clash)
     const { rowId, column, theirs } = clash
-    this.set({ clashes: this.state.clashes.filter((c) => c.rowId !== rowId || c.column.id !== column.id) })
     if (keep === 'theirs' || 'gone' in theirs) return
     // What they typed there since then gives way as well: they chose with both in view.
     const own = this.pending.get(rowId)?.cells.get(column.id)
