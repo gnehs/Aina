@@ -38,6 +38,8 @@ export function findChromium(named: string | null): string | null {
 export const viewport = { width: 1280, height: 800 } as const
 /** A window is taller than its page by the tabs and the address bar, as in any Chrome. */
 export const windowBar = 87
+/** Chromium makes no window narrower than this. */
+export const narrowestWindow = 500
 
 /** Who the browser says it is. */
 export type Identity = {

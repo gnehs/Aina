@@ -24,7 +24,7 @@ import { createFrames, type Frames, isolatedWorld, type Place } from './frames'
 import type { Graphics } from './graphics'
 import { eased, underBinding, underFrom, underMs, underScript } from './hover'
 import { createIcons, type IconKey, type Painter } from './icons'
-import { identityOf, launchChromium, viewport, windowBar } from './launch'
+import { identityOf, launchChromium, narrowestWindow, viewport, windowBar } from './launch'
 import {
   type ActResult,
   type AgentAction,
@@ -544,7 +544,8 @@ export function createChrome(opts: ChromeOptions) {
     await Promise.all([
       page.send('Emulation.setDeviceMetricsOverride', metrics),
       page.send('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: touch ? 5 : 1 }),
-      touch ? undefined : fitWindow(),
+      // A window asked to be narrower stops there, and stretches the page in it to its own width.
+      touch || width < narrowestWindow ? undefined : fitWindow(),
     ]).catch(() => undefined)
   }
 
