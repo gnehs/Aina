@@ -59,7 +59,9 @@ test('views keep their own name, filters and order, and one at least always stay
   expect(await names()).toEqual(['照片', '月曆', '表格'])
   await change({ op: 'delete', viewId: 'view_table' })
   await change({ op: 'delete', viewId: gallery })
-  expect(issues(await change({ op: 'delete', viewId: calendar }))).toBe('這是最後一個檢視，不能刪除')
+  expect(await change({ op: 'delete', viewId: calendar })).toMatchObject({
+    error: { code: 'not_allowed', message: '這是最後一個檢視，不能刪除' },
+  })
   expect(issues(await set(gallery, { hidden: [] }))).toBe('找不到這個檢視，它可能已經被刪除')
   expect(await names()).toEqual(['月曆'])
   w.close()
@@ -100,10 +102,19 @@ test('undoing brings a deleted view back, and never leaves a database without on
   // The addition of the only view left, undone after the first one was deleted.
   const { changes } = await w.ok<{ changes: { id: string }[] }>(ann.session, 'history.list_changes', { projectId })
   const undone = await w.invoke(ann.session, 'history.undo', { projectId, changeId: changes[1]?.id })
-  expect(undone.ok).toBe(true)
-  expect(await names()).toEqual(['表格'])
-  expect((await set(undefined, { hidden: ['col_type'] })).ok).toBe(true)
-  expect((await views())[0]?.config.hidden).toEqual(['col_type'])
+  expect(undone).toMatchObject({
+    ok: false,
+    error: { code: 'undo_conflict', conflicts: [{ rule: '這是最後一個檢視，不能刪除' }] },
+  })
+  expect(await names()).toEqual(['清單'])
+  w.close()
+})
+
+test('making a database is undone together with its only view', async () => {
+  const { w, nodeId, projectId, ann, undo } = await setup()
+  expect((await undo()).ok).toBe(true)
+  const read = await w.invoke(ann.session, 'database.rows', { projectId, nodeId })
+  expect(read.ok ? 'ok' : read.error.code).toBe('not_found')
   w.close()
 })
 

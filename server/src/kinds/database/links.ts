@@ -9,6 +9,7 @@ import { fileRefs } from '../../actions/file-refs'
 import { fail } from '../../core/errors'
 import type { NodeId } from '../../core/ids'
 import { text } from '../../core/text'
+import { inverseId } from './ids'
 import { databaseNode, type LoadedRow, loadColumns, loadRows } from './load'
 import {
   type Cells,
@@ -55,9 +56,14 @@ const idsIn = (columnId: string, rows: readonly { readonly cells: Cells }[]) => 
   return ids
 }
 
+/** `Column.database`; undefined for a file column whose files the reader can see. */
+const databaseOf = (view: ReadView, column: Column): string | null | undefined =>
+  column.type === 'relation' ? (targetOf(view, column)?.title ?? null) : view.wholeProject() ? undefined : null
+const outOfSight = (view: ReadView, column: Column) => (databaseOf(view, column) === null ? { database: null } : {})
+
 /** The column with what the ids in these rows stand for. */
 export const withRefs = <C extends Column>(view: ReadView, column: C, rows: readonly { readonly cells: Cells }[]): C =>
-  isLink(column) ? { ...column, refs: refsFor(view, column, rows) } : column
+  isLink(column) ? { ...column, ...outOfSight(view, column), refs: refsFor(view, column, rows) } : column
 
 function refsFor(view: ReadView, column: Column, rows: readonly { readonly cells: Cells }[], depth = 0): Ref[] {
   const ids = idsIn(column.id, rows)
@@ -80,7 +86,7 @@ function inversesOf(view: ReadView, nodeId: NodeId, own: readonly Column[]): Inv
     for (let n = 2; taken.has(name); n++) name = `${source.title}・${c.name} ${n}`
     taken.add(name)
     const column: Column = {
-      id: `rev_${source.id}_${c.id}`,
+      id: inverseId(source.id as NodeId, c.id),
       name,
       type: 'relation',
       options: [],
@@ -102,7 +108,8 @@ export function linksOf(
   const databases: Record<string, string | null> = {}
   const refs: Record<string, readonly Ref[]> = {}
   for (const c of columns.filter(isLink)) {
-    if (c.type === 'relation') databases[c.id] = targetOf(view, c)?.title ?? null
+    const database = databaseOf(view, c)
+    if (database !== undefined) databases[c.id] = database
     refs[c.id] = refsFor(view, c, rows)
   }
   const inverseCells: Record<string, Record<string, string[]>> = {}
@@ -119,7 +126,9 @@ export function linksOf(
         if (!here.has(id)) continue
         const cells = inverseCells[id] ?? {}
         inverseCells[id] = cells
-        cells[column.id] = [...(cells[column.id] ?? []), r.row_id]
+        const linking = cells[column.id]
+        if (linking) linking.push(r.row_id)
+        else cells[column.id] = [r.row_id]
         used.add(r.row_id)
       }
     }
@@ -181,8 +190,8 @@ export function linkReader(view: ReadView) {
     /** The column with the refs that reading `raw` into it needs; null: any name may be asked for. */
     for<C extends Column>(column: C, raw: unknown = null): C {
       if (!isLink(column)) return column
+      if (databaseOf(view, column) === null) return { ...column, database: null, refs: [] }
       const target = column.type === 'relation' ? targetOf(view, column) : null
-      if (column.type === 'relation' && !target) return { ...column, database: null, refs: [] }
       const names = Array.isArray(raw) ? raw : [raw]
       const ids = names.map((n) => (typeof n === 'string' ? idIn(n) : null))
       const known = ids.filter((id) => id !== null)

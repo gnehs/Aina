@@ -16,7 +16,12 @@ export type CellValue = string | number | boolean | string[]
 /** 寫入時的值。null 是清空。 */
 export type Cells = { [column: string]: CellValue | null }
 /** 沒有值的欄位不會出現在 cells 裡。 */
-export type Row = { rowId: string; cells: { [column: string]: CellValue | undefined } }
+export type Row = {
+  rowId: string
+  cells: { [column: string]: CellValue | undefined }
+  /** 別的資料庫連過來的欄位，一格最多給 20 個名稱。超過時這裡是那一格的總數，全部的列到那個資料庫查。 */
+  totals?: { [column: string]: number }
+}
 export type ColumnInfo = {
   name: string
   type: ColumnType
@@ -133,7 +138,7 @@ export interface Sdk {
   }): Promise<{ files: FileInfo[]; total: number }>
   /** 可以直接放在 <img src> 或 <a href>。 */
   fileUrl(file: Pick<FileInfo, 'id' | 'version'>, options?: { download?: boolean }): string
-  /** 任何一個節點有變就呼叫一次。 */
+  /** 任何一個節點有變、被刪除或還原，就呼叫一次。 */
   watch(ids: NodeId[], onChange: () => void): () => void
   /** React hook：查一個資料庫，資料有變時自動更新。 */
   useRows(id: NodeId, options?: QueryOptions): RowsState

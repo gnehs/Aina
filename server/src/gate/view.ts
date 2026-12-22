@@ -32,6 +32,8 @@ export interface ReadView {
   get<R extends Row>(table: TableDef<R>, key: KeyOf<R>): Stamped<R> | null
   /** Rows matching every column = value pair in `where`, in key order. */
   list<R extends Row>(table: TableDef<R>, where?: Partial<R>): Stamped<R>[]
+  /** Whether rows that belong to no node, the file library's, are here at all. Not for an app that did not declare files. */
+  wholeProject(): boolean
   /** How many rows of `table` a visible node has. The table must keep its node in `node_id`. */
   countOf<R extends Row & { node_id: string }>(table: TableDef<R>, node: NodeId): number
   /** The rows of a visible node written after version `rev`: what someone who read at `rev` has not seen. */
@@ -93,7 +95,7 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
 
   const rowVisible = <R extends Row>(table: TableDef<R>, row: R) => {
     const node = table.node(row)
-    return node === null ? app === null || app.files : load().visible.has(node)
+    return node === null ? view.wholeProject() : load().visible.has(node)
   }
 
   const view: ReadView = {
@@ -149,6 +151,7 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
       const rows = db.all<Stamped<R>>(`SELECT * FROM ${table.name}${w.sql} ORDER BY ${table.key.join(', ')}`, w.params)
       return rows.filter((r) => rowVisible(table, r))
     },
+    wholeProject: () => app === null || app.files,
     countOf(table, node) {
       view.node(node)
       return db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table.name} WHERE node_id = ?`, [node])?.n ?? 0

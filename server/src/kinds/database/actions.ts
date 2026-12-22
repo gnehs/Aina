@@ -63,6 +63,9 @@ const FilterSchema = z.strictObject({
   value: GivenValue.refine(short, { message: text.database.issues.filterTooLong }).optional(),
 })
 
+/** Rows of another table that a cell seen from this side names. Tens of thousands can link to one row. */
+const NAMED = 20
+
 /** A filter as an agent wrote it, against the column it names. */
 function readFilter(f: z.infer<typeof FilterSchema>, columns: readonly Column[], path: string): Filter {
   const t = text.database.issues
@@ -87,13 +90,18 @@ function readFilter(f: z.infer<typeof FilterSchema>, columns: readonly Column[],
   return { ...at, op: f.op, value }
 }
 
-const namedCells = (cells: Cells, columns: readonly Column[]) =>
-  Object.fromEntries(
-    columns.flatMap((c) => {
-      const value = cells[c.id]
-      return value === undefined || isBlank(value, c) ? [] : [[c.name, namedValue(value, c)] as const]
-    }),
-  )
+function namedCells(cells: Cells, columns: readonly Column[]) {
+  const named: Record<string, ReturnType<typeof namedValue>> = {}
+  const totals: Record<string, number> = {}
+  for (const c of columns) {
+    const value = cells[c.id]
+    if (value === undefined || isBlank(value, c)) continue
+    const cut = c.inverseOf && typeof value === 'object' && value.length > NAMED
+    if (cut) totals[c.name] = value.length
+    named[c.name] = namedValue(cut ? value.slice(0, NAMED) : value, c)
+  }
+  return { cells: named, ...(Object.keys(totals).length ? { totals } : {}) }
+}
 
 export const queryTable = defineAction({
   name: 'database.query',
@@ -156,12 +164,26 @@ export const queryTable = defineAction({
       basis: view.basis(),
       columns: columns.map(columnFacts),
       total: found.length,
-      rows: page.map((r) => ({ rowId: r.id, cells: namedCells(r.cells, shown) })),
+      rows: page.map((r) => ({ rowId: r.id, ...namedCells(r.cells, shown) })),
       nextOffset: next < found.length ? next : null,
       ...(summaries.length ? { summaries } : {}),
     }
   },
 })
+
+const RowWrites = z
+  .array(
+    z.strictObject({
+      rowId: RowIdSchema.optional(),
+      /** With a rowId: makes the row under that id if there is none, so sending it twice adds it once. */
+      create: z.boolean().optional(),
+      after: RowIdSchema.nullable().optional(),
+      cells: z.record(ColumnRef, GivenValue).optional(),
+    }),
+  )
+  .max(1000)
+  .default([])
+const RowDeletes = z.array(RowIdSchema).max(5000).default([])
 
 export const writeRowsAction = defineAction({
   name: 'database.write_rows',
@@ -174,22 +196,9 @@ export const writeRowsAction = defineAction({
   input: z.object({
     ...target,
     basis: BasisSchema,
-    rows: z
-      .array(
-        z.strictObject({
-          rowId: RowIdSchema.optional(),
-          /** With a rowId: makes the row under that id if there is none, so sending it twice adds it once. */
-          create: z.boolean().optional(),
-          after: RowIdSchema.nullable().optional(),
-          cells: z.record(ColumnRef, GivenValue).optional(),
-        }),
-      )
-      .max(1000)
-      .default([]),
-    deletes: z.array(RowIdSchema).max(5000).default([]),
+    rows: RowWrites,
+    deletes: RowDeletes,
     addOptions: z.boolean().default(false),
-    /** The web's: it sends ids it read, and a row or file deleted meanwhile is no reason to refuse the rest. */
-    keepMissing: z.boolean().default(false),
   }),
   example: {
     projectId: exampleProject,
@@ -200,6 +209,32 @@ export const writeRowsAction = defineAction({
   run(tx, input) {
     databaseNode(tx, input.nodeId)
     return writeRows(tx, input.nodeId, input)
+  },
+})
+
+/**
+ * The web's autosave. It sends the ids it read as they are: a row or file deleted meanwhile is no reason
+ * to refuse the rest, and a cell a person emptied is empty. Only people have it. Whoever does not see
+ * everything a cell links to would take away what they do not know of, so they write with write_rows.
+ */
+export const saveRows = defineAction({
+  name: 'database.save_rows',
+  summary: text.database.actions.saveRows,
+  mcp: null,
+  humanOnly: true,
+  scope: 'project',
+  effect: 'write',
+  role: 'use',
+  input: z.object({ ...target, basis: BasisSchema, rows: RowWrites, deletes: RowDeletes }),
+  example: {
+    projectId: exampleProject,
+    basis: 0,
+    nodeId: exampleNode,
+    rows: [{ rowId: 'row_01JEXAMPLE0000000000000000', create: true, cells: { 名稱: '伏見稻荷大社' } }],
+  },
+  run(tx, input) {
+    databaseNode(tx, input.nodeId)
+    return writeRows(tx, input.nodeId, { ...input, addOptions: false, exactLinks: true })
   },
 })
 
@@ -356,7 +391,6 @@ export const changeView = defineAction({
       tx.put(dbViewsTable, { ...stored, name: change.name })
       log.structure(t.describe.renameView(stored.name, change.name))
     } else if (change.op === 'delete') {
-      if (views.length === 1) fail.invalid([{ path: 'change', message: t.issues.lastView }])
       tx.del(dbViewsTable, { node_id: nodeId, view_id: stored.view_id })
       log.structure(t.describe.removeView(stored.name))
     } else {

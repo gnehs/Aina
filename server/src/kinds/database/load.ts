@@ -32,7 +32,7 @@ export const loadColumns = (view: ReadView, nodeId: NodeId): StoredColumn[] =>
     .map((r) => ({ ...toColumn(r), pos: r.pos }))
     .sort(byPos)
 
-/** The plain table every database starts with, and is shown as when undoing has left it no view at all. */
+/** The plain table every database starts with. */
 const firstView = (nodeId: NodeId) => ({
   node_id: nodeId,
   view_id: 'view_table',
@@ -41,18 +41,15 @@ const firstView = (nodeId: NodeId) => ({
   config: JSON.stringify(emptyConfig),
   pos: 'a1',
 })
-type StoredView = ReturnType<typeof firstView> | ViewRow
 
-/** Its views in order; never none. */
-export function loadViews(view: ReadView, nodeId: NodeId): readonly StoredView[] {
-  const views = view
+/** Its views in order. The table's rule keeps at least one. */
+export const loadViews = (view: ReadView, nodeId: NodeId): readonly ViewRow[] =>
+  view
     .list(dbViewsTable, { node_id: nodeId })
     .sort((a, b) => byPos({ id: a.view_id, pos: a.pos }, { id: b.view_id, pos: b.pos }))
-  return views.length ? views : [firstView(nodeId)]
-}
 
 /** One view, or the first when none is named. */
-export function loadView(view: ReadView, nodeId: NodeId, viewId?: string): StoredView {
+export function loadView(view: ReadView, nodeId: NodeId, viewId?: string): ViewRow {
   const views = loadViews(view, nodeId)
   const found = viewId === undefined ? views[0] : views.find((v) => v.view_id === viewId)
   return found ?? fail.invalid([{ path: 'viewId', message: text.database.issues.noView }])

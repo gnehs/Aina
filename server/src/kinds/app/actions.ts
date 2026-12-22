@@ -61,7 +61,13 @@ export const publish = defineAction({
   },
 })
 
-/** What an open page asks every few seconds: whether anything it shows has changed. */
+const Nodes = z.array(NodeIdSchema).max(100).default([])
+
+/**
+ * What an open page asks every few seconds: whether anything it shows has changed. `ifThere` is what it
+ * shows something of but can do without, such as the other end of a relation. One that is deleted, not
+ * declared, hidden or made up is null alike, so the answer tells none of them apart.
+ */
 export const nodeVersions = defineAction({
   name: 'apps.versions',
   summary: t.actions.versions,
@@ -70,10 +76,13 @@ export const nodeVersions = defineAction({
   scope: 'project',
   effect: 'read',
   role: 'view',
-  input: z.object({ projectId: ProjectIdSchema, nodeIds: z.array(NodeIdSchema).min(1).max(100) }),
+  input: z.object({ projectId: ProjectIdSchema, nodeIds: Nodes, ifThere: Nodes }),
   example: { projectId: exampleProject, nodeIds: [exampleNode] },
   run: (view, input) => ({
     basis: view.basis(),
-    changedAt: Object.fromEntries(input.nodeIds.map((id) => [id, view.changedAt(id)])),
+    changedAt: Object.fromEntries<number | null>([
+      ...input.ifThere.map((id) => [id, view.findNode(id) && view.changedAt(id)] as const),
+      ...input.nodeIds.map((id) => [id, view.changedAt(id)] as const),
+    ]),
   }),
 })

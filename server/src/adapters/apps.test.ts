@@ -621,6 +621,26 @@ describe('a relation out of the app', () => {
     const nowhere = w.unknownNodeId()
     const missing = await ask(at, 'database.sql', { sql: `SELECT * FROM "${nowhere}"` })
     expect((await ask(at, 'database.sql', sql)).body.replaceAll(places, nowhere)).toBe(missing.body)
+    // Nor does counting say which rows have a file.
+    const held = [
+      await ask(at, 'database.query', { nodeId: costs, filter: [{ column: '收據', op: 'not_empty' }] }),
+      await ask(at, 'database.query', { nodeId: costs, summaries: [{ column: '收據', kind: 'count' }] }),
+      await ask(at, 'database.sql', { sql: 'SELECT count("收據") AS n FROM "開銷"' }),
+    ]
+    expect(held.map((r) => r.status)).toEqual([200, 200, 200])
+    expect(held[0]?.body).toContain('"total":0')
+    expect(held[1]?.body).toMatch(/"收據"[^}]*[:,]0\b/)
+    expect(held[2]?.body).toContain('"rows":[[0]]')
+    expect((await ask(at, 'database.write_rows', await write({ 收據: null }))).body).toContain('讀不到檔案庫')
+    // Saying what someone else changed is a way of reading too.
+    const before = await clock()
+    await act('database.write_rows', { nodeId: costs, rows: [{ rowId: cost, cells: { 名稱: '票' } }] })
+    const late = { nodeId: costs, basis: before, rows: [{ rowId: cost, cells: { 名稱: '車票' } }] }
+    const conflict = await ask(at, 'database.write_rows', late)
+    expect(conflict.body).toContain('"code":"conflict"')
+    for (const id of [places, spot, receipt.id]) expect(conflict.body).not.toContain(id)
+    expect(conflict.body).toContain('票')
+    expect((await b.api(at, 'database.save_rows', late)).status).toBe(404)
     // What it was not shown stays, whatever else it saves in the row.
     expect((await ask(at, 'database.write_rows', await write({ 地點: null }))).status).toBe(422)
     expect((await ask(at, 'database.write_rows', await write({ 名稱: '船票' }))).status).toBe(200)
@@ -637,6 +657,17 @@ describe('a relation out of the app', () => {
     expect((await ask(wider, 'database.query', { nodeId: places })).body).toContain(`船票 (${cost})`)
     const joined = `SELECT p."名稱" AS n FROM "開銷" c, json_each(c."地點") j JOIN "秘密基地" p ON p._row_id = j.value`
     expect((await ask(wider, 'database.sql', { sql: joined })).body).toContain('樹屋')
+
+    // One end of a relation going away is no reason to stop following the other.
+    const versions = async () =>
+      (await ask(wider, 'apps.versions', { nodeIds: [costs], ifThere: [places] })).body.match(/"changedAt":.*?}/)?.[0]
+    expect(await versions()).toMatch(new RegExp(`"${places}":\\d`))
+    await w.ok(ann.session, 'tree.delete_node', { projectId: p, basis: await clock(), nodeId: places })
+    expect(await versions()).toContain(`"${places}":null`)
+    expect(await versions()).toMatch(new RegExp(`"${costs}":\\d`))
+    const gone = [places, showing, w.unknownNodeId()]
+    const answers = await Promise.all(gone.map((id) => ask(wider, 'apps.versions', { ifThere: [id] })))
+    expect(new Set(answers.map((r, i) => r.body.replaceAll(gone[i] ?? '', 'nd'))).size).toBe(1)
   })
 })
 

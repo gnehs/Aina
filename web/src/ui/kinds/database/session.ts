@@ -79,7 +79,7 @@ export type Link = {
   /** The table, or `unchanged` when nothing in it is newer than `since`. `links`: the mark of the links read before. */
   rows(since?: number, links?: string): Promise<Output<'database.rows'>>
   /** The id of the change it became, or null when it changed nothing. */
-  writeRows(input: Omit<Input<'database.write_rows'>, Target>): Promise<string | null>
+  writeRows(input: Omit<Input<'database.save_rows'>, Target>): Promise<string | null>
   setView(input: Omit<Input<'database.set_view'>, Target>): Promise<void>
   changeView(input: Omit<Input<'database.change_view'>, Target>): Promise<{ viewId: string; changeId: string | null }>
   changeSchema(input: Omit<Input<'database.change_schema'>, Target> & { dry_run?: boolean }): Promise<SchemaChange>
@@ -1002,7 +1002,6 @@ export class TableSession {
       })
       const write = this.link.writeRows({
         basis: this.basis,
-        keepMissing: true,
         rows: sent.map(({ id, after, create, cells }) => ({
           rowId: id,
           ...(create ? { create: true } : {}),

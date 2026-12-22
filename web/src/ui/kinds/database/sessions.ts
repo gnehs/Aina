@@ -14,7 +14,7 @@ function serverLink(projectId: ProjectId, nodeId: NodeId): Link {
     rows: (since, links) =>
       api.call('database.rows', { ...at, ...(since === undefined ? {} : { since }), ...(links ? { links } : {}) }),
     async writeRows(input) {
-      const { change } = await api.commit('database.write_rows', { ...at, ...input })
+      const { change } = await api.commit('database.save_rows', { ...at, ...input })
       workspace.contentChanged()
       return change?.changeId ?? null
     },

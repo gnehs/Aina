@@ -26,23 +26,26 @@ const seen = (at: number) => {
   basis = Math.max(basis, at)
 }
 
-async function versions(nodeIds: readonly NodeId[]) {
-  const { value } = await call('apps.versions', { nodeIds: [...nodeIds] })
+/** `ifThere` may be deleted or out of reach, and is null then. Any of `nodeIds` that is fails the call. */
+type Watched = { readonly nodeIds?: readonly NodeId[]; readonly ifThere?: readonly NodeId[] }
+
+async function versions({ nodeIds = [], ifThere = [] }: Watched) {
+  const { value } = await call('apps.versions', { nodeIds: [...nodeIds], ifThere: [...ifThere] })
   return value
 }
 
 const visible = () => document.visibilityState === 'visible'
 
 /** Calls back when any of the nodes changed after `from`, for as long as the page is on screen. */
-function follow(nodeIds: () => readonly NodeId[], onChange: () => void, onError: (e: unknown) => void): () => void {
-  const known = new Map<string, number>()
+function follow(watched: () => Watched, onChange: () => void, onError: (e: unknown) => void): () => void {
+  const known = new Map<string, number | null>()
   let stopped = false
   let busy = false
   const tick = async () => {
     if (busy || stopped || !visible()) return
     busy = true
     try {
-      const now = Object.entries((await versions(nodeIds())).changedAt)
+      const now = Object.entries((await versions(watched())).changedAt)
       const changed = now.some(([id, rev]) => known.has(id) && known.get(id) !== rev)
       for (const [id, rev] of now) known.set(id, rev)
       if (changed && !stopped) onChange()
@@ -70,7 +73,7 @@ function database(nodeId: NodeId): Database {
     return { title, columns, rows, total }
   }
   const write = async (change: Parameters<Database['write']>[0]) => {
-    if (basis === 0) seen((await versions([nodeId])).basis)
+    if (basis === 0) seen((await versions({ nodeIds: [nodeId] })).basis)
     const from = basis
     const { value, change: receipt } = await call('database.write_rows', { nodeId, basis: from, ...change })
     // Nobody wrote in between, so this page has now seen everything up to its own write.
@@ -97,15 +100,15 @@ function database(nodeId: NodeId): Database {
       const failed = (e: unknown) => {
         if (!stopped) onError?.(toAinaError(e))
       }
-      // A linked row's name is kept in the database it is in.
-      let linked: NodeId[] = []
+      // A linked row's name is kept in the database it is in. One that goes stays watched: it may come back.
+      const linked = new Set<NodeId>()
       const load = () =>
         query(options).then((r) => {
-          linked = r.columns.flatMap((c) => c.database?.nodeId ?? []).filter((id) => id !== nodeId)
+          for (const { database } of r.columns) if (database && database.nodeId !== nodeId) linked.add(database.nodeId)
           if (!stopped) onChange(r)
         }, failed)
       void load()
-      const stop = follow(() => [nodeId, ...new Set(linked)].slice(0, 100), load, failed)
+      const stop = follow(() => ({ nodeIds: [nodeId], ifThere: [...linked].slice(0, 100) }), load, failed)
       return () => {
         stopped = true
         stop()
@@ -166,7 +169,7 @@ const sdk: Sdk = {
   fileUrl: (file, options = {}) => `/_aina/files/${file.id}/${file.version}${options.download ? '?download' : ''}`,
   watch: (ids, onChange) =>
     follow(
-      () => ids,
+      () => ({ ifThere: ids }),
       onChange,
       () => undefined,
     ),

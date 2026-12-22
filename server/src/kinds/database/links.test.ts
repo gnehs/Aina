@@ -7,16 +7,26 @@ import { putFiles } from '../../testing/files'
 import { logInvariantProblems } from '../../testing/invariant'
 import { cleanupTempDirs } from '../../testing/tmp'
 import { createWorld } from '../../testing/world'
-import type { Links } from './model'
+import { type Column, convertCell, type Links, matchNames, type Ref, refsNamed } from './model'
 
 afterEach(cleanupTempDirs)
 
 type Query = {
   columns: { id: string; name: string; type: string; database?: { nodeId: string; title: string } | null }[]
   total: number
-  rows: { rowId: string; cells: Record<string, unknown> }[]
+  rows: { rowId: string; cells: Record<string, unknown>; totals?: Record<string, number> }[]
 }
 type Rows = { basis: number; unchanged: boolean; rows?: { id: string }[]; links?: { mark: string; now?: Links } }
+
+const relation = (refs: readonly Ref[]): Column => ({
+  ...{ id: 'col_r', name: '地點', type: 'relation', options: [], target: 'nd_1', database: '景點', refs },
+})
+/** How long it took, for what used to grow with the square of its size. */
+const ms = (run: () => void) => {
+  const from = performance.now()
+  run()
+  return performance.now() - from
+}
 
 const issues = (r: Outcome<unknown>) =>
   !r.ok && r.error.code === 'invalid' ? r.error.issues.map((i) => i.message).join('\n') : r.ok ? 'ok' : r.error.code
@@ -79,6 +89,29 @@ async function setup() {
 }
 
 describe('a relation', () => {
+  test('reads a very long cell at once, and finds the id at the end of a name', () => {
+    const column = relation([{ id: 'row_1', name: '清水寺' }])
+    expect(matchNames('清水寺  (row_1)', column).ids).toEqual(['row_1'])
+    expect(matchNames('row_1', column).ids).toEqual(['row_1'])
+    for (const blank of [' ', '\n', '(', '(row_1']) {
+      const words = `a${blank.repeat(200_000)}b`
+      expect(ms(() => matchNames(words, column))).toBeLessThan(1000)
+    }
+    const [missed] = matchNames('a'.repeat(200_000), column).missed
+    expect(missed?.reason).toBe('none')
+  })
+
+  test('to a table where tens of thousands of rows have the same name is still quick to read', () => {
+    const column = relation(Array.from({ length: 49_000 }, (_, i) => ({ id: `row_${i}`, name: '早餐' })))
+    let found = 0
+    expect(
+      ms(() => {
+        found = refsNamed(column, '早餐').length
+      }),
+    ).toBeLessThan(400)
+    expect(found).toBe(49_000)
+  })
+
   test('is written by name or by row id, and the other side shows it', async () => {
     const { places, costs, spots, write, query, column, invariant } = await setup()
     const r = await write(costs, {
@@ -209,6 +242,40 @@ describe('a relation', () => {
     )
   })
 
+  test('changing the type counts a cell as lost when any of what it holds is not there to be named', async () => {
+    const refs = [{ id: 'row_1', name: '清水寺' }]
+    const column = relation(refs)
+    const words: Column = { id: 'col_r', name: '地點', type: 'text', options: [] }
+    expect(convertCell(['row_1'], column, words)).toEqual({ value: '清水寺', lost: false })
+    expect(convertCell(['row_1', 'row_2'], column, words)).toEqual({ value: '清水寺', lost: true })
+    expect(convertCell(['row_3'], relation([{ id: 'row_3', name: '' }]), words)).toEqual({ value: null, lost: true })
+    const { places, costs, spots, write, schema, query } = await setup()
+    await write(costs, { rows: [{ cells: { 名稱: '票', 地點: ['清水寺', '嵐山'] } }] })
+    await write(places, { deletes: [spots[1]] })
+    const op = { op: 'retype', column: '地點', type: 'text' }
+    expect(issues(await schema(costs, [op]))).toContain('1 格')
+    const done = await schema(costs, [op], { discard: true })
+    expect(done.ok && done.value).toMatchObject({ effects: [{ filled: 1, lost: 1 }] })
+    expect((await query(costs)).rows[0]?.cells.地點).toBe('清水寺')
+  })
+
+  test('seen from a row that hundreds link to names the first few and says how many there are', async () => {
+    const { places, costs, write, query, rows } = await setup()
+    const cells = Array.from({ length: 300 }, (_, i) => ({ cells: { 名稱: `第 ${i} 筆`, 地點: '清水寺' } }))
+    await write(costs, { rows: cells })
+    const { rows: seen, total } = await query(places, {
+      filter: [{ column: '開銷・地點', op: 'contains', value: '第 299 筆' }],
+    })
+    expect(total).toBe(1)
+    expect(seen[0]?.cells['開銷・地點']).toHaveLength(20)
+    expect(seen[0]?.cells['開銷・地點']).toContainEqual(expect.stringMatching(/^第 0 筆 \(row_/))
+    expect(seen[0]?.totals).toEqual({ '開銷・地點': 300 })
+    expect((await query(places)).rows[1]?.totals).toBeUndefined()
+    // The web shows people all of them.
+    const now = (await rows(places)).links?.now
+    expect(Object.values(now?.inverseCells ?? {}).flatMap((c) => Object.values(c))[0]).toHaveLength(300)
+  })
+
   test('sorts and filters by the names it shows', async () => {
     const { costs, write, query } = await setup()
     await write(costs, {
@@ -261,6 +328,69 @@ describe('a database the reader may not see', () => {
     expect(issues(await write(costs, { rows: [{ cells: { 地點: '秘密基地' } }] }, ann.session))).toBe(hidden)
   })
 
+  test('goes by no id either, in a conflict or in the history', async () => {
+    const { w, ann, agent, projectId, places, costs, spots, basis, database, write, add, schema, query, must } =
+      await setup()
+    const people = await database('旅伴')
+    const [both] = await add(people, { 名稱: '兩人' })
+    await schema(costs, [{ op: 'add', name: '分攤', type: 'relation', database: people }])
+    const cells = { 名稱: '票', 地點: [spots[0], spots[1]], 分攤: both }
+    const made = await write(costs, { rows: [{ cells }] })
+    const rowId = made.ok && (made.value as { rows: { rowId: string }[] }).rows[0]?.rowId
+    const filters = [{ column: '地點', op: 'contains', value: '清水寺' }]
+    const relation = (await query(costs)).columns.find((c) => c.name === '地點')?.id
+    await must(ann.session, 'database.set_view', {
+      nodeId: costs,
+      config: { filters: filters.map((f) => ({ ...f, column: relation })) },
+    })
+    w.hide(ann, projectId, places)
+    const read = await basis()
+    await write(costs, { rows: [{ rowId, cells: { 名稱: '門票' } }] }, ann.session)
+    const refused = await write(costs, { basis: read, rows: [{ rowId, cells: { 名稱: '入場券' } }] })
+    expect(issues(refused)).toBe('conflict')
+    const reverted = await w.invoke(agent, 'history.undo', {
+      ...{ projectId, changeId: made.ok && made.change?.changeId, reason: '收回' },
+    })
+    expect(issues(reverted)).toBe('undo_conflict')
+    const changes = await w.ok(agent, 'history.list_changes', { projectId })
+    for (const said of [JSON.stringify(refused), JSON.stringify(reverted), JSON.stringify(changes)]) {
+      for (const secret of [...spots, places, '清水寺']) expect(said).not.toContain(String(secret))
+      // What the agent may see is still told.
+      expect(said).toContain('門票')
+      expect(said).toContain(String(both))
+    }
+  })
+
+  test('leaves no trace of itself in the views that name its columns', async () => {
+    const { w, ann, agent, projectId, places, costs, rows, must } = await setup()
+    const hidden = (await rows(places)).links?.now?.inverse.map((c) => c.id)
+    expect(hidden?.[0]).toContain(costs)
+    await must(ann.session, 'database.set_view', { nodeId: places, config: { hidden, widths: { [`${hidden}`]: 90 } } })
+    w.hide(ann, projectId, costs)
+    expect(JSON.stringify(await w.ok(agent, 'history.list_changes', { projectId }))).not.toContain(costs)
+    expect(JSON.stringify(await w.ok(ann.session, 'history.list_changes', { projectId }))).toContain(costs)
+  })
+
+  test('keeps its links when an agent writes over or empties what it can see of them', async () => {
+    const { w, ann, agent, projectId, places, costs, spots, basis, write, rows } = await setup()
+    const made = await write(costs, { rows: [{ cells: { 名稱: '票', 地點: [spots[0], spots[1]] } }] })
+    const rowId = made.ok && (made.value as { rows: { rowId: string }[] }).rows[0]?.rowId
+    await write(places, { deletes: [spots[1]] })
+    const stored = async () => JSON.stringify((await rows(costs)).rows)
+    for (const cell of [[], null, spots[2]]) {
+      expect(issues(await write(costs, { rows: [{ rowId, cells: { 地點: cell } }] }))).toBe('ok')
+      expect(await stored()).toContain(String(spots[1]))
+      expect(await stored()).not.toContain(String(spots[0]))
+    }
+    w.hide(ann, projectId, places)
+    const before = await stored()
+    const exact = { projectId, nodeId: costs, basis: await basis(), rows: [{ rowId, cells: { 地點: null } }] }
+    expect((await write(costs, { rows: exact.rows })).ok).toBe(false)
+    expect((await write(costs, { rows: exact.rows, keepMissing: true })).ok).toBe(false)
+    expect(issues(await w.invoke(agent, 'database.save_rows', { ...exact, reason: '清掉' }))).toBe('not_found')
+    expect(await stored()).toBe(before)
+  })
+
   test('is not shown from the other side either', async () => {
     const { w, ann, projectId, places, costs, write, query } = await setup()
     await write(costs, { rows: [{ cells: { 名稱: '生日禮物', 地點: ['清水寺'] } }] })
@@ -310,11 +440,11 @@ describe('what the web reads', () => {
   })
 
   test('may save a link to a row deleted a moment ago', async () => {
-    const { ann, places, costs, spots, write, column } = await setup()
+    const { ann, places, costs, spots, act, write, column } = await setup()
     await write(places, { deletes: [spots[0]] })
     const cells = { 名稱: '票', 地點: [spots[0], spots[1]] }
     expect((await write(costs, { rows: [{ cells }] }, ann.session)).ok).toBe(false)
-    expect((await write(costs, { rows: [{ cells }], keepMissing: true }, ann.session)).ok).toBe(true)
+    expect((await act(ann.session, 'database.save_rows', { nodeId: costs, rows: [{ cells }] })).ok).toBe(true)
     expect(await column(costs, '地點')).toEqual([['嵐山']])
     await write(places, { rows: [{ rowId: spots[0], create: true, cells: { 名稱: '清水寺' } }] }, ann.session)
     expect(await column(costs, '地點')).toEqual([['清水寺', '嵐山']])

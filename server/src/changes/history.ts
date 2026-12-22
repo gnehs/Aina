@@ -117,12 +117,19 @@ function detailFor(h: Handle, stored: string | null): { detail: ChangeDetail | n
   return open ? { detail, withheld: false } : { detail: null, withheld: stored !== null }
 }
 
+/** Logged rows as this handle may have them. A row on a node it sees can name others it does not. */
+function rowsFor(h: Handle, tables: TableResolver) {
+  const { view } = createView(storeOf(h).db, h.visibility)
+  return (table: string, row: Row | null): Row | null => row && (tables(table)?.shownTo(row, view) ?? row)
+}
+
 /**
  * The project's history, newest first, as historyView shows it: changes with no visible row are left
  * out, and so are events whose detail this handle may not read.
  */
-export function listChanges(h: Handle, opts: { limit: number } & ChangeFilter): ChangeSummary[] {
+export function listChanges(h: Handle, tables: TableResolver, opts: { limit: number } & ChangeFilter): ChangeSummary[] {
   const history = historyView(h)
+  const shown = rowsFor(h, tables)
   const wanted = opts.row && { table: opts.row.table, key: JSON.stringify(opts.row.key) }
   const out: ChangeSummary[] = []
   for (const c of history.changes(opts)) {
@@ -152,8 +159,8 @@ export function listChanges(h: Handle, opts: { limit: number } & ChangeFilter): 
         table: r.tbl,
         key: JSON.parse(r.row_key) as unknown[],
         node: r.node_id,
-        before: parse<Row>(r.before),
-        after: parse<Row>(r.after),
+        before: shown(r.tbl, parse<Row>(r.before)),
+        after: shown(r.tbl, parse<Row>(r.after)),
       })),
     })
   }
@@ -212,6 +219,7 @@ export function undo(
   const rows = historyView(h).rows(ids)
   if (rows.length === 0) fail.notFound()
   const undone = ids.filter((id) => rows.some((r) => r.change_id === id))
+  const shown = rowsFor(h, tables)
   const plans = new Map<string, Plan>()
   for (const r of rows) {
     const table = tables(r.tbl)
@@ -227,7 +235,11 @@ export function undo(
   const conflictOf = (p: Plan, expected: Row | null, current: Row | null, rule?: string): UndoConflict => {
     const sample = p.steps.at(-1)?.after ?? p.steps[0]?.before ?? null
     const node = sample === null ? null : p.table.nodeOf(sample)
-    const base = { table: p.table.name, key: p.keyCells, node, expected, current }
+    const base = {
+      ...{ table: p.table.name, key: p.keyCells, node },
+      expected: shown(p.table.name, expected),
+      current: shown(p.table.name, current),
+    }
     return rule === undefined ? base : { ...base, rule }
   }
 

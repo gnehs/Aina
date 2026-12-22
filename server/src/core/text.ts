@@ -346,12 +346,13 @@ export const text = {
     },
     actions: {
       query:
-        '查資料庫：依欄位篩選、排序，一次最多 500 列（預設 100，用 offset 接著讀，nextOffset 是 null 就讀完了）。欄位一律用名稱。回傳欄位定義（單選、多選附選項）、符合的總列數和每一列的 rowId 與值；沒出現在 cells 裡的欄位就是空白（勾選欄是沒勾）。filter 的 op：文字和網址用 contains、not_contains、eq、neq，數字和日期用 eq、neq、gt、gte、lt、lte，單選用 eq、neq，多選、關聯和檔案用 contains、not_contains（關聯和檔案比對名稱的一部分），勾選用 eq 配 true 或 false，每種都能用 empty、not_empty。要總和、平均或筆數就用 summaries，會算符合條件的全部列，不只這一頁；要分組統計或一次查好幾個資料庫就用 query_sql。關聯欄的值是「那一列第一欄的文字 (那一列的 rowId)」，檔案欄是「檔名 (檔案編號)」，原樣寫回去就是同一筆。readOnly 的欄位是別的資料庫關聯過來的，要改就到那個資料庫改。先帶 limit: 1 可以只看有哪些欄位。回傳的 basis 是之後寫入要帶的版本。',
+        '查資料庫：依欄位篩選、排序，一次最多 500 列（預設 100，用 offset 接著讀，nextOffset 是 null 就讀完了）。欄位一律用名稱。回傳欄位定義（單選、多選附選項）、符合的總列數和每一列的 rowId 與值；沒出現在 cells 裡的欄位就是空白（勾選欄是沒勾）。filter 的 op：文字和網址用 contains、not_contains、eq、neq，數字和日期用 eq、neq、gt、gte、lt、lte，單選用 eq、neq，多選、關聯和檔案用 contains、not_contains（關聯和檔案比對名稱的一部分），勾選用 eq 配 true 或 false，每種都能用 empty、not_empty。要總和、平均或筆數就用 summaries，會算符合條件的全部列，不只這一頁；要分組統計或一次查好幾個資料庫就用 query_sql。關聯欄的值是「那一列第一欄的文字 (那一列的 rowId)」，檔案欄是「檔名 (檔案編號)」，原樣寫回去就是同一筆。readOnly 的欄位是別的資料庫關聯過來的，要改就到那個資料庫改；這種欄位一格最多列 20 個，超過時 totals 是那一格的總數，要全部就用 filter 查那個資料庫。先帶 limit: 1 可以只看有哪些欄位。回傳的 basis 是之後寫入要帶的版本。',
       tables:
         '列出專案裡能用 SQL 查的資料庫。一個資料庫就是一張表，回傳表名、欄位和型態、選項、列數，關聯欄多一個 linksTo 說明連到哪張表，join 是怎麼把它們接起來的例子。寫 query_sql 之前先讀這個。',
       sql: '用 SQL 查專案裡的資料庫，可以跨資料庫 JOIN、GROUP BY、用子查詢和視窗函式（SQLite 語法）。一個資料庫是一張表，表名和欄位名稱用 list_tables 讀到的，用雙引號包起來，文字用單引號，例如 SELECT "類別", SUM("金額") AS 合計 FROM "開銷" GROUP BY "類別"。同名的資料庫可以改用 nodeId 當表名。數字欄是 REAL，日期是 2026-04-01 或 2026-04-01T09:30 的文字，勾選是 1 或 0，單選是選項名稱，多選是選項名稱的 JSON 陣列（用 json_each 展開），檔案是檔名的 JSON 陣列，關聯是對方 _row_id 的 JSON 陣列（寫法看 list_tables 的 join），空白是 NULL。每張表都有 _row_id，要修改查到的列，就把它交給 write_rows 的 rowId，basis 用這裡回傳的。只能查，不能寫；一次一句，最多回 500 列，要更多就自己加 LIMIT 和 OFFSET。',
       writeRows:
         '寫入資料庫的列。rows 的每一筆不給 rowId 就是新增一列，給 query_table 讀到的 rowId 就是修改那一列；cells 寫「欄位名稱: 值」，只會改有寫到的欄位，null 清掉那一格。日期寫 2026-04-01 或 2026-04-01T09:30（當地時間，不換時區），數字寫數字，勾選寫 true 或 false，單選寫選項名稱，多選寫選項名稱的陣列。關聯寫對方第一欄的文字或 rowId，檔案寫檔名、「資料夾/檔名」或檔案編號，好幾個就用陣列；有同名的會退回並列出編號。單選、多選的值要是現有的選項，要順便新增沒有的選項時加 addOptions: true。after 指定排在哪一列後面（null 是最前面），不寫就加在最後。deletes 是要刪除的 rowId。整批一起成功或一起退回。有人在你讀取後改了同一列或你用到的欄位時會被退回，請重新 query_table 再寫。',
+      saveRows: '網頁用：儲存人在表格裡改的格子。',
       changeSchema:
         '改資料庫的欄位，一次可以做好幾件，照順序執行。op：add 新增（type 是 text、number、date、bool、select、multi、url、file、relation，select 和 multi 可附 options 選項名稱，relation 要附 database：要連到的資料庫的標題或 nodeId，可以是自己）、rename 改名、retype 改型態、add_options 加選項、set_options 換掉整份選項（照給的順序；改名寫 { name: 新名稱, from: 舊名稱 }，沒列到的選項會刪掉）、move 搬到 after 欄位後面（null 是最前面）、delete 刪除。column 和 after 都寫欄位名稱。會清掉格子內容的操作會先被退回並說明影響幾格，確定要做再加 discard: true；想先看影響可以用 dry_run: true 加 discard: true。帶 discard: true 刪除欄位、改型態或換選項之前會自動建立還原點。欄位名稱在同一個資料庫裡不能重複。',
       changeView: '網頁用：新增、改名、移動或刪除資料庫的檢視。',
@@ -368,6 +369,7 @@ export const text = {
       sameOption: '同一個欄位不能有兩個同名的選項',
       stranded: (column: string) => `「${column}」裡還有值，這樣改會讓那些值找不到位置`,
       badView: '檢視的設定不正確',
+      lastView: '這是最後一個檢視，不能刪除',
     },
     issues: {
       notADatabase: '這個節點不是資料庫',
@@ -402,6 +404,7 @@ export const text = {
       },
       tooManyLinks: (column: string) => `「${column}」一格最多放 200 筆`,
       noTarget: (column: string) => `「${column}」連到的資料庫看不到：可能已刪除，或你沒有權限。這一欄現在不能寫`,
+      filesUnseen: (column: string) => `「${column}」是檔案欄，這裡讀不到檔案庫，不能寫`,
       noLinked: (column: string, database: string, got: string) =>
         `「${column}」連到「${database}」，那裡沒有「${got}」這一列。請寫那個資料庫第一欄的文字，或用 query_table 查 rowId；還沒有的話先用 write_rows 新增`,
       manyLinked: (column: string, database: string, got: string, ids: readonly string[]) =>
@@ -421,7 +424,6 @@ export const text = {
       noOp: (column: string, type: string, ops: string) => `「${column}」是${type}欄，篩選可以用：${ops}`,
       filterTooLong: '篩選的值最多 1,000 個字',
       noView: '找不到這個檢視，它可能已經被刪除',
-      lastView: '這是最後一個檢視，不能刪除',
       tooManyViews: (n: number) => `一個資料庫最多 ${n} 個檢視，請先刪掉用不到的`,
       viewTooBig: '檢視的設定太多了，請刪掉幾個篩選條件',
       filterNeedsValue: '這個篩選條件要附上 value。要找空白的格子請用 op: empty',
