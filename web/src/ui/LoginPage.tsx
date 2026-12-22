@@ -1,6 +1,7 @@
 import '../styles/auth.css'
+import { Button, Field, Form, IconButton, Input } from '@aina/ui'
 import { Check, Copy, KeyRound, LogIn } from 'lucide-react'
-import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   CeremonyError,
   conditionalAvailable,
@@ -72,6 +73,8 @@ export default function LoginPage() {
     }
   }, [])
 
+  const other = (way: typeof busy) => busy !== null && busy !== way
+
   const signedIn = () => {
     autofill.current?.abort()
     void workspace.boot()
@@ -95,9 +98,7 @@ export default function LoginPage() {
     return () => controller.abort()
   }, [passkeyOffered, methods?.password])
 
-  const submitPassword = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const form = new FormData(e.currentTarget)
+  const submitPassword = async (form: FormData) => {
     setBusy('password')
     setError(null)
     try {
@@ -155,14 +156,9 @@ export default function LoginPage() {
         ) : (
           <>
             {methods.password ? (
-              <form className="form auth-form" onSubmit={(e) => void submitPassword(e)} aria-labelledby="login-title">
-                <div className="field">
-                  <label className="field-label" htmlFor="login-username">
-                    {text.signIn.username}
-                  </label>
-                  <input
-                    className="input"
-                    id="login-username"
+              <Form className="auth-form" onSubmit={submitPassword} aria-labelledby="login-title">
+                <Field label={text.signIn.username}>
+                  <Input
                     name="username"
                     autoComplete={passkeyOffered ? 'username webauthn' : 'username'}
                     autoCapitalize="none"
@@ -170,44 +166,32 @@ export default function LoginPage() {
                     spellCheck={false}
                     enterKeyHint="next"
                     required
-                    // biome-ignore lint/a11y/noAutofocus: a dedicated sign-in page; focus shows saved passkeys and passwords
                     autoFocus
                     aria-describedby="login-title"
                   />
-                </div>
-                <div className="field">
-                  <label className="field-label" htmlFor="login-password">
-                    {text.signIn.password}
-                  </label>
-                  <input
-                    className="input"
-                    id="login-password"
-                    name="password"
-                    type="password"
-                    autoComplete="current-password"
-                    enterKeyHint="go"
-                    required
-                  />
-                </div>
-                <button type="submit" className="button primary wide" disabled={busy !== null}>
+                </Field>
+                <Field label={text.signIn.password}>
+                  <Input name="password" type="password" autoComplete="current-password" enterKeyHint="go" required />
+                </Field>
+                <Button type="submit" variant="primary" wide busy={busy === 'password'} disabled={other('password')}>
                   {busy === 'password' ? text.signIn.working : text.signIn.submit}
-                </button>
-              </form>
+                </Button>
+              </Form>
             ) : methods.ssoOnly ? null : (
               <p className="notice-box">{sso ? text.signIn.passwordOffSso : text.signIn.passwordOff}</p>
             )}
             {!passkeyOffered && !methods.password && sso ? null : passkeyOffered ? (
               <>
                 {methods.password ? <div className="auth-divider">{text.signIn.or}</div> : null}
-                <button
-                  type="button"
-                  className="button wide"
-                  disabled={busy !== null}
+                <Button
+                  wide
+                  busy={busy === 'passkey'}
+                  disabled={other('passkey')}
                   onClick={() => void signInWithPasskey()}
                 >
-                  <KeyRound size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <KeyRound />
                   {busy === 'passkey' ? text.signIn.working : text.signIn.passkey}
-                </button>
+                </Button>
               </>
             ) : methods.passkey === false || support === 'insecure' ? (
               <p className="notice-box warn">{text.signIn.passkeyInsecure}</p>
@@ -217,15 +201,16 @@ export default function LoginPage() {
             {sso ? (
               <>
                 {methods.password && !passkeyOffered ? <div className="auth-divider">{text.signIn.or}</div> : null}
-                <button
-                  type="button"
-                  className={methods.ssoOnly ? 'button primary wide' : 'button wide'}
-                  disabled={busy !== null}
+                <Button
+                  wide
+                  variant={methods.ssoOnly ? 'primary' : 'default'}
+                  busy={busy === 'sso'}
+                  disabled={other('sso')}
                   onClick={() => void signInWithSso()}
                 >
-                  <LogIn size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <LogIn />
                   {busy === 'sso' ? text.signIn.ssoLeaving(sso.name) : text.signIn.sso(sso.name)}
-                </button>
+                </Button>
               </>
             ) : null}
             {methods.ssoOnly && sso ? <p className="notice-box">{text.signIn.ssoOnly(sso.name)}</p> : null}
@@ -257,18 +242,9 @@ function OneTimeLink() {
       <p>{text.signIn.linkBody}</p>
       <div className="login-command">
         <code>{text.login.command}</code>
-        <button
-          type="button"
-          className="icon-button small"
-          aria-label={copied ? text.login.copied : text.login.copy}
-          onClick={() => void copy()}
-        >
-          {copied ? (
-            <Check size={15} strokeWidth={2} aria-hidden="true" />
-          ) : (
-            <Copy size={15} strokeWidth={1.75} aria-hidden="true" />
-          )}
-        </button>
+        <IconButton small label={copied ? text.login.copied : text.login.copy} onClick={() => void copy()}>
+          {copied ? <Check /> : <Copy />}
+        </IconButton>
       </div>
       <p>{text.signIn.linkOpen}</p>
       <p className="muted">{text.login.firstRunBody}</p>

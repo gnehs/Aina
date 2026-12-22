@@ -1,51 +1,52 @@
 @import "@ui-sdk/core/layer.css";
+@import "@aina/ui/tokens.css";
 
 /*
- * Every color here is opaque. Muted icons and text are mixed against their
- * own surface rather than drawn with alpha, so overlapping strokes never
- * stack darker.
+ * The values are in @aina/ui, shared with the apps people make. These are the names the screens here
+ * still use: a screen moved to @aina/ui uses --aina- itself, and the last one takes this list with it
+ * (docs/decisions/27-ui-package.md).
  */
 :root {
   color-scheme: light dark;
 
   --white: #ffffff;
-  --paper: light-dark(#ffffff, #191919);
-  --paper-sidebar: light-dark(#f8f7f4, #202020);
-  --paper-raised: light-dark(#ffffff, #262626);
-  --ink: light-dark(#2b2a27, #e7e6e2);
-  --ink-muted: light-dark(#6f6d68, #a19f9a);
-  --ink-subtle: light-dark(#97958f, #7d7b76);
-  --icon: light-dark(#8a8883, #8f8d88);
-  --icon-strong: light-dark(#5d5b56, #b9b7b2);
-  --line: light-dark(#e8e6e1, #303030);
-  --line-strong: light-dark(#d6d3cc, #3e3e3e);
-  --hover: color-mix(in oklab, var(--ink) 6%, var(--paper-sidebar));
-  --hover-main: color-mix(in oklab, var(--ink) 5%, var(--paper));
-  --press: color-mix(in oklab, var(--ink) 10%, var(--paper-sidebar));
-  --accent: light-dark(#2f6bd0, #78a8f2);
-  --accent-ink: light-dark(#ffffff, #10213d);
-  --accent-soft: color-mix(in oklab, var(--accent) 13%, var(--paper));
+  --paper: var(--aina-paper);
+  --paper-sidebar: var(--aina-paper-side);
+  --paper-raised: var(--aina-paper-raised);
+  --ink: var(--aina-ink);
+  --ink-muted: var(--aina-ink-muted);
+  --ink-subtle: var(--aina-ink-subtle);
+  --icon: var(--aina-icon);
+  --icon-strong: var(--aina-icon-strong);
+  --line: var(--aina-line);
+  --line-strong: var(--aina-line-strong);
+  --hover: var(--aina-hover-side);
+  --hover-main: var(--aina-hover);
+  --press: var(--aina-press);
+  --accent: var(--aina-accent);
+  --accent-ink: var(--aina-accent-ink);
+  --accent-soft: var(--aina-accent-soft);
   --accent-soft-sidebar: color-mix(in oklab, var(--accent) 14%, var(--paper-sidebar));
-  --current: color-mix(in oklab, var(--ink) 9%, var(--paper-sidebar));
-  --danger: light-dark(#c8423a, #f07a70);
-  --danger-soft: color-mix(in oklab, var(--danger) 13%, var(--paper));
-  --warning: light-dark(#b26a00, #e9b45a);
-  --success: light-dark(#2f8a4c, #6cc78c);
+  --current: var(--aina-current);
+  --danger: var(--aina-danger);
+  --danger-soft: var(--aina-danger-soft);
+  --warning: var(--aina-warning);
+  --success: var(--aina-success);
   --focus: var(--accent);
 
-  --font: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --radius-s: 6px;
-  --radius-m: 8px;
-  --radius-l: 12px;
-  --shadow-pop: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 0 0 / 0.12);
-  --shadow-dialog: 0 2px 4px rgb(0 0 0 / 0.08), 0 24px 60px rgb(0 0 0 / 0.22);
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --font: var(--aina-font);
+  --radius-s: var(--aina-radius-s);
+  --radius-m: var(--aina-radius-m);
+  --radius-l: var(--aina-radius-l);
+  --shadow-pop: var(--aina-shadow-pop);
+  --shadow-dialog: var(--aina-shadow-dialog);
+  --ease-out: var(--aina-ease-out);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --row-h: 30px;
   --indent: 18px;
 
   accent-color: var(--accent);
-  scrollbar-color: light-dark(#cfccc5, #4a4a4a) transparent;
+  scrollbar-color: var(--aina-scrollbar) transparent;
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
 }
@@ -86,15 +87,15 @@ body {
   height: 100dvh;
 }
 
-h1,
-h2,
-h3,
-p {
+h1:where(:not([class*="aina-"])),
+h2:where(:not([class*="aina-"])),
+h3:where(:not([class*="aina-"])),
+p:where(:not([class*="aina-"])) {
   margin: 0;
 }
 
-button,
-input {
+button:where(:not([class*="aina-"])),
+input:where(:not([class*="aina-"])) {
   font: inherit;
   color: inherit;
 }
@@ -115,19 +116,19 @@ summary,
   -webkit-user-select: none;
 }
 
-input,
-textarea {
+input:where(:not([class*="aina-"])),
+textarea:where(:not([class*="aina-"])) {
   font-size: 16px;
 }
 
 @media (pointer: fine) {
-  input,
-  textarea {
+  input:where(:not([class*="aina-"])),
+  textarea:where(:not([class*="aina-"])) {
     font-size: 14px;
   }
 }
 
-:focus-visible {
+:focus-visible:where(:not([class*="aina-"])) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
