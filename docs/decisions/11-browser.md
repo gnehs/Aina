@@ -18,7 +18,7 @@ Agent ─MCP─┐                          ┌─ 每個人在每個專案一�
 
 - **瀏覽器程式**（`server/src/browser/`）啟動 Chromium、當它唯一的出口、讀頁面和執行操作。它不 import `store/`，也不知道帳號、權限和核准。
 - **aina**（`server/src/actions/browser.ts`）決定誰能做什麼：權限、暫停、接手、核准、紀錄、下載歸檔。瀏覽器程式收到的每個指令都已經判斷過。
-- **一支程式兩種跑法。** 沒有設 `AINA_BROWSER_SOCKET` 時，aina 自己啟動它（單一容器、開發機）。設了就連到那個 socket，由 compose 的 `browser` 服務跑同一支程式。兩邊只有這一條 socket，檔案內容也走它，所以不需要共用下載資料夾。
+- **一支程式兩種跑法。** compose 的 `browser` 服務放在 `browser` 這個 profile，要另外指定才啟動。容器還沒實際跑過，不該讓它擋住原本的 `docker compose up`。 沒有設 `AINA_BROWSER_SOCKET` 時，aina 自己啟動它（單一容器、開發機）。設了就連到那個 socket，由 compose 的 `browser` 服務跑同一支程式。兩邊只有這一條 socket，檔案內容也走它，所以不需要共用下載資料夾。
 
 ### 資料
 
@@ -57,6 +57,9 @@ Agent ─MCP─┐                          ┌─ 每個人在每個專案一�
 | 核准後內容被換掉 | 核准綁定那一顆按鈕、那一頁和當時表單內容的指紋，用一次就失效，10 分鐘沒用也失效 |
 | 孤兒程序 | 瀏覽器程式的 socket 斷了就關掉所有 Chromium；Chromium 的 pipe 斷了會自己結束（實測 SIGKILL 後 2 秒內 0 個） |
 
+| 記憶體或程序數失控 | 每人 2 個、全部 4 個瀏覽器，每個 2 GB，閒置 10 分鐘關閉。容器另有 `mem_limit` 和 `pids_limit` |
+| 瀏覽器容器被攻破 | 不是 root、沒有任何 capability、唯讀的檔案系統、不在 aina 的網路上。看得到的是所有人的瀏覽器設定檔，所以那裡面的網站登入算是外洩 |
+
 **擋不到的。** 付款和送出按鈕靠文字和表單判斷，用圖片或怪名字做的按鈕會漏掉，介面和工具說明都照實寫。單一容器和開發機上，瀏覽器程式和 aina 是同一個系統使用者，Chromium 的沙箱是唯一的隔離；要完全分開請用 compose。
 
 ## 實驗
@@ -73,3 +76,61 @@ M5 Pro、Chromium 161（Playwright 1260）、機器上同時有別的工作（lo
 | 同一個視窗的彈出分頁 | 原本的分頁變成 `hidden`，不再出畫面。操作和串流前要 `Page.bringToFront` |
 
 CDP 截圖串流夠快，不需要 VNC 或 WebRTC。
+
+完成後的量測，真的伺服器加真的網頁（`web/scripts/verify-browser.ts`、`server/src/browser-live.test.ts`）：
+
+| 項目 | 結果 |
+|---|---|
+| Agent 呼叫 `browser_act` 到使用者畫面出現那一下 | 26–41 ms，12 次 |
+| 使用者在畫面上按下到畫面改變（經過 WebSocket、canvas） | 17–33 ms，12 次 |
+| 按暫停到 Agent 下一個呼叫被退回 | 35 ms、36 ms |
+| 一張畫面 | 一般網頁中位數 15 KB，最大 17 KB，JPEG 75 |
+| 伺服器被 SIGTERM 或 SIGKILL | 2 秒內 0 個 Chromium |
+
+這是同一台電腦上的數字，不含區網的來回時間。
+
+## 決定
+
+- **一個人在一個專案只有一個瀏覽器。** 建了兩個「瀏覽器」節點，看到的是同一個。節點只是門，不存任何網頁內容，所以刪除和還原節點都不影響登入狀態。
+- **授權是「這個 Agent 在這個專案」，預設關閉。** 由 Agent 的主人在自己的 Agent 設定打開。管理員能關掉整個功能，不能替別人打開。
+- **接手後，待核准的要求作廢。** 頁面可能已經被人改過，Agent 要重新要求。
+- **接手時填過的欄位，交還後一直不給 Agent 看**，直到那一頁離開。不只密碼欄：帳號、驗證碼、信用卡都可能在一般欄位裡。
+- **攔下的是送出、付款、刪除、授權這類按鈕。** 搜尋和「同意 cookie」不攔，否則每一步都要人按。`confirm()` 和 `prompt()` 對 Agent 一律當作按了取消。
+- **驗證碼交給人。** Agent 用 `request_help`，平台不解也不繞。
+- **清除瀏覽資料會清掉登入和分頁，不清動作紀錄。** 紀錄是主人用來查 Agent 做過什麼的。
+- **離開專案的人，設定檔會被刪掉。** 停用帳號只關閉瀏覽器，不刪，因為停用可以恢復。
+- **`AINA_BROWSER_ALLOW_PRIVATE` 只能從啟動參數設定**，要寫到主機和埠。它對所有人有效，所以沒有放在介面上。
+- **手機接手時，網頁換成手機寬度**，交還時復原。可以按「電腦版面」換回去。
+- **網頁裡選取的文字不能複製到自己的剪貼簿。** 貼上可以。這輪沒做反方向。
+
+## 顯示卡
+
+`AINA_BROWSER_GPU` 是 `off`（預設）、`auto`、`intel`、`nvidia`。使用者的 NAS 有 UHD 730 和 RTX 5060 Ti，**兩張都還沒實機驗證**，步驟在 README「瀏覽器 → 檢查」。
+
+- **加速的範圍。** 網頁的合成、光柵化和 WebGL；Intel 另有 VA-API 影片解碼。CDP screencast 的 JPEG 編碼在 CPU，不會變快。
+- **看 Chromium 自己的回報，不看旗標。** 啟動後問 `SystemInfo.getInfo`，`gpu_compositing` 是 `enabled` 才算用上，之後每 5 秒再看一次。結果寫進伺服器紀錄，管理員設定也看得到。
+- **退回 CPU。** 在這台 Mac 實測：連續砍掉 GPU 程序三次，Chromium 自己改用軟體繪製（`disabled_software`），砍到第六次整個瀏覽器結束。所以 Aina 一看到它退回，就讓之後的瀏覽器直接用 CPU，不會走到第六次。重新啟動瀏覽器服務才會再試。
+- **安全優先。** 保留 GPU 程序的沙箱，只掛一個 render node，不用 privileged。驅動在沙箱裡跑不動的話，結果是退回 CPU，不是放寬。
+- **驅動放在另一個映像（`browser-gpu`）**，主映像不變，不用顯示卡的人也不必下載。
+
+## 容器
+
+- **瀏覽器用 Debian，主映像維持 Alpine。** Chromium、中文字型和 Intel 驅動在 Debian 都有套件。
+- **只有一個打包好的檔案進瀏覽器映像。** `bun build` 把 `browser/main.ts` 包成一支，裡面沒有伺服器和資料庫的程式。後端測試真的用打包後的檔案跑過。
+- **沒有新套件。** npm 這邊一個都沒加。映像裡的 Chromium 是 BSD 授權，Noto 字型是 OFL，Mesa 和 intel-media-driver 是 MIT。
+- **seccomp 是 Docker 預設清單加四個呼叫。** `clone`、`unshare`、`setns`、`chroot`。Playwright 官方的做法是前三個；第四個因為這裡把 capability 全部拿掉，Docker 預設就不給了。
+
+**沒有驗證的。** 開發機的 Docker 沒有在跑，所以映像沒建過，compose 只檢查過 YAML 語法，seccomp 在 Linux 上能不能讓 Chromium 啟動也還不知道。啟動不了時訊息會指名是沙箱。
+
+## 畫面
+
+| | |
+|---|---|
+| 即時畫面和動作紀錄 | ![即時畫面](assets/browser-watching.png) |
+| Agent 按下的位置 | ![按下的標記](assets/browser-press.png) |
+| 請人幫忙 | ![請人幫忙](assets/browser-help.png) |
+| 接手 | ![接手](assets/browser-control.png) |
+| 核准 | ![核准](assets/browser-approval.png) |
+| 其他成員看到的 | ![其他成員](assets/browser-others.png) |
+| 深色 | ![深色](assets/browser-desktop-dark.png) |
+| 手機 | ![手機](assets/browser-mobile-dark.png) ![手機接手](assets/browser-mobile-control.png) |

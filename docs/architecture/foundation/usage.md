@@ -327,6 +327,13 @@ git clone http://agent:<token>@localhost:3000/git/<專案>.git   # 帳號隨意�
 - **紀錄要寫給人看的說明**：`tx.detail({ change: '<種類>', … })`，`history.list_changes` 回傳在 `detail`。種類先加進 `core/change.ts` 的 `ChangeDetail`，並在 `detailAudience` 寫誰讀得到：只談這個節點內容的（試算表的 `sheet`：改了哪些格、插入或刪除哪些列欄）給 `everyone`，看得到這筆修改的 Agent 就讀得到；會帶出別的節點或成員的給 `people`。
 - **編輯器問「變了沒」**：`view.changedAt(nodeId)` 回這個節點最後被改的版本（含倒回）。
 
+## 瀏覽器
+
+- Agent 的六個工具是 `browser_open`、`browser_read`、`browser_act`、`browser_screenshot`、`request_help`、`request_approval`。主人沒有允許時工具表裡沒有它們，直接呼叫回 `not_found`。允許用 `agents.set_browser`，只有 Agent 的主人能做。
+- 畫面是 `GET /api/browser/live/<專案>` 的 WebSocket：文字是狀態，二進位是 JPEG。只收人的登入，要有正確的 `Origin`，權限收回就斷線。
+- 瀏覽器只能連公開的網址。測試用的本機網站從伺服器的 `AINA_BROWSER_ALLOW_PRIVATE` 放行，寫 `主機:埠`。
+- 範圍、威脅和部署見 `docs/decisions/11-browser.md`。
+
 ## 撤銷和分組
 
 - 分組：同一個身分、同一個 `task_id`（或都沒帶）的連續修改，每筆和上一筆相隔在 24 小時（沒帶 `task_id` 是 10 分鐘）內就是同一組。兩個 Agent 用同一個 `task_id` 不會併成一組，同一個字串隔超過 24 小時再用也是新的一組。組的編號是 `task:<第一筆修改編號>` 或 `auto:<第一筆修改編號>`，從 `history.list_changes` 拿。
