@@ -416,11 +416,14 @@ try {
     const at = { projectId, nodeId: tableId }
     const read = await tool<Queried>(mcp, 'query_table', at)
     assert(read.rows[0]?.cells.類別 === '景點' && read.columns.length === 7, 'the agent reads names, not ids')
-    const { tables } = await tool<{ tables: { table: string; rows: number }[] }>(mcp, 'list_tables', { projectId })
+    const { databases } = await tool<{ databases: { tables: { table: string; sql: string; rows: number }[] }[] }>(
+      ...([mcp, 'list_tables', { projectId }] as const),
+    )
+    const tables = databases.flatMap((d) => d.tables)
     assert(tables.length === 1 && tables[0]?.rows === read.total, `the database is a table: ${JSON.stringify(tables)}`)
     const counted = await tool<{ rows: unknown[][] }>(mcp, 'query_sql', {
       projectId,
-      sql: `SELECT COUNT(*), COUNT("名稱") FROM "${tables[0]?.table}"`,
+      sql: `SELECT COUNT(*), COUNT("名稱") FROM ${tables[0]?.sql}`,
     })
     assert(counted.rows[0]?.[0] === read.total, `SQL counts the same rows: ${JSON.stringify(counted.rows)}`)
     const refused = await tool(mcp, 'write_rows', {

@@ -451,6 +451,8 @@ try {
     await (await chooser).setFiles([fixture('客戶big5.csv', '手機客戶.csv')])
     const sheet = m.getByRole('dialog').filter({ has: m.locator('.import-form') })
     await sheet.locator('.import-table.columns').waitFor()
+    // It grows into place, which a busy machine takes longer over than reading the file.
+    await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
     const box = await sheet.boundingBox()
     same('full screen', [box?.width, box?.height], [390, 844])
     const small = await sheet.evaluate((root) =>
