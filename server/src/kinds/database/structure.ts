@@ -21,7 +21,6 @@ import {
   optionColors,
   optionNamed,
   splitNames,
-  withCells,
 } from './model'
 import { byPos, keysAt } from './positions'
 import { columnOrFail, newOptionId, withOptions } from './rows'
@@ -80,11 +79,30 @@ type Effect = {
   readonly samples: readonly string[]
 }
 
-/** A row while the ops go over it. `size`: what it takes up of `limits.size`, give or take a comma. */
-type WorkingRow = { readonly id: string; readonly pos: string; readonly was: Cells; cells: Cells; size: number }
+/**
+ * A row while the ops go over it: `cells` is `was` until something changes, then a copy the ops share,
+ * since a hundred of them may each change one cell of it. `size`: what it takes up of `limits.size`,
+ * give or take a comma.
+ */
+type WorkingRow = {
+  readonly id: string
+  readonly pos: string
+  readonly was: Cells
+  cells: { [columnId: string]: CellValue }
+  size: number
+}
 
 const sizeIn = (columnId: string, value: CellValue | null) =>
   value === null ? 0 : columnId.length + 4 + JSON.stringify(value).length
+
+function only(cells: Cells, ids: readonly string[]): Cells {
+  const some: Record<string, CellValue> = {}
+  for (const id of ids) {
+    const value = cells[id]
+    if (value !== undefined) some[id] = value
+  }
+  return some
+}
 
 const sizeOf = (rows: readonly WorkingRow[]) => rows.reduce((sum, r) => sum + r.size, 0)
 
@@ -181,6 +199,7 @@ export function changeSchema(tx: WriteTx, nodeId: NodeId, input: { ops: readonly
     const count = { filled: 0, rewritten: 0, lost: 0 }
     const samples: string[] = []
     let size = 0
+    const seen = [from.id, ...columns.slice(0, 1).map((c) => c.id)]
     for (const r of rows) {
       const value = r.cells[from.id]
       if (value === undefined) {
@@ -194,9 +213,13 @@ export function changeSchema(tx: WriteTx, nodeId: NodeId, input: { ops: readonly
         count.lost++
         if (samples.length < 3 && !samples.includes(was)) samples.push(was.slice(0, 40))
       } else if (to && cellText(next.value ?? undefined, to) !== was) count.rewritten++
-      const cells = withCells(r.cells, { [from.id]: next.value })
-      if (next.lost || op === 'retype') log.changed(r.cells, cells, [from], { to: [to ?? from], title: columns[0] })
-      r.cells = cells
+      const before = only(r.cells, seen)
+      if (r.cells === r.was) r.cells = { ...r.was }
+      if (next.value === null) delete r.cells[from.id]
+      else r.cells[from.id] = next.value
+      if (next.lost || op === 'retype') {
+        log.changed(before, only(r.cells, seen), [from], { to: [to ?? from], title: columns[0] })
+      }
       r.size += sizeIn(from.id, next.value) - sizeIn(from.id, value)
       size += r.size
       // Said as soon as it is certain: two-letter names each become an option id of thirty.

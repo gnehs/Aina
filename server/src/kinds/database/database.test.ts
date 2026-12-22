@@ -141,7 +141,7 @@ test('a database stops growing before reading it could hold everyone up, and sti
   const { w, write, add, names } = await setup()
   const [a] = await add([{ 名稱: '甲' }])
   const full = await write({ rows: Array.from({ length: 1000 }, () => ({ cells: { 名稱: '字'.repeat(20_000) } })) })
-  expect(full).toMatchObject({ ok: false, error: { code: 'invalid', issues: [{ path: 'rows' }] } })
+  expect(issues(full)).toContain('500 萬字')
   value(await write({ rows: [{ rowId: a, cells: { 名稱: '乙' } }] }))
   expect(await names()).toEqual(['乙'])
   w.close()
@@ -211,6 +211,20 @@ describe('a table that is full', () => {
       type: i % 2 ? 'text' : 'select',
     }))
     expect(issues(await s.schema(back, { discard: true }))).toContain('分成幾次')
+    s.w.close()
+  })
+
+  test('takes no more text, still takes less, and only so much of it changes in one write', async () => {
+    const s = await setup()
+    fill(s, 1000, () => 'x'.repeat(19_980))
+    const all = Array.from({ length: 1000 }, (_, i) => `row_${i}`)
+    expect(issues(await s.write({ rows: [{ cells: { 名稱: '字'.repeat(6000) } }] }))).toContain('2,000 萬字')
+    value(await s.write({ rows: [{ rowId: 'row_0', cells: { 名稱: '短' } }] }))
+    value(await s.write({ rows: [{ cells: { 名稱: '字'.repeat(6000) } }] }))
+    expect(issues(await s.write({ deletes: all }))).toContain('500 萬字')
+    // Moving rows leaves what they say alone.
+    value(await s.write({ rows: all.slice(1, 900).map((rowId) => ({ rowId, after: 'row_950' })) }))
+    expect((await s.query()).total).toBe(1001)
     s.w.close()
   })
 

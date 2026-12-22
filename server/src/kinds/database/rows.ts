@@ -178,7 +178,21 @@ export function writeRows(
     return patch
   }
 
-  type Item = { id: string; before: TableRow | null; cells: Cells; places: boolean; after: RowWrite['after'] }
+  type Item = {
+    id: string
+    before: TableRow | null
+    cells: Cells
+    /** Characters stored for this row until now and from now on. */
+    size: { was: number; is: number }
+    places: boolean
+    after: RowWrite['after']
+  }
+  let touched = 0
+  /** Every character of a row whose content changes goes out of the search index and into it again. */
+  const touch = (characters: number, path: string) => {
+    touched += characters
+    if (touched > limits.write) fail.invalid([{ path, message: text.database.issues.tooMuchAtOnce }])
+  }
   const seen = new Set<string>()
   const items = input.rows.map((r, n): Item => {
     const path = `rows.${n}`
@@ -191,7 +205,10 @@ export function writeRows(
     }
     const before = stored ? { id, pos: stored.pos, cells: cellsOf(stored) } : null
     const cells = withCells(before?.cells ?? {}, patchOf(r.cells, path))
-    return { id, before, cells, places: !before || r.after !== undefined, after: r.after }
+    const now = JSON.stringify(cells)
+    const size = { was: stored?.cells.length ?? 0, is: now.length }
+    if (now !== stored?.cells) touch(size.was + size.is, path)
+    return { id, before, cells, size, places: !before || r.after !== undefined, after: r.after }
   })
   const added = items.filter((x) => !x.before).length
   if (added > 0 && tx.countOf(dbRowsTable, nodeId) + added - input.deletes.length > limits.rows) {
@@ -226,10 +243,11 @@ export function writeRows(
   for (const [n, id] of input.deletes.entries()) {
     const row = tx.get(dbRowsTable, { node_id: nodeId, row_id: id })
     if (!row) return fail.invalid([{ path: `deletes.${n}`, message: text.database.issues.noRow(id) }])
+    touch(row.cells.length, `deletes.${n}`)
     log.removed(cellsOf(row), columns)
     tx.del(dbRowsTable, { node_id: nodeId, row_id: id })
   }
-  if (items.some((x) => JSON.stringify(x.cells).length > (x.before ? JSON.stringify(x.before.cells).length : 0))) {
+  if (items.some((x) => x.size.is > x.size.was)) {
     const stored = tx.list(dbRowsTable, { node_id: nodeId })
     const tooBig = stored.length > limits.rows || stored.reduce((sum, r) => sum + r.cells.length, 0) > limits.size
     if (tooBig) fail.invalid([{ path: 'rows', message: text.database.issues.tooBig }])
