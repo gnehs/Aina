@@ -519,7 +519,7 @@ try {
     await tab.close()
   })
 
-  await step(page, 'Agent 用 get_app 拿到位址和說明，clone、寫程式、推送，推送的輸出就有建置結果', async () => {
+  await step(page, 'AI 夥伴用 get_app 拿到位址和說明，clone、寫程式、推送，推送的輸出就有建置結果', async () => {
     const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })
     await call(page, 'agents.set_grant', { agentId: agent.id, projectId, role: 'develop' })
     const issued = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', {
@@ -545,7 +545,7 @@ try {
     await version(page, 2).waitFor()
   })
 
-  await step(page, 'Agent 請人上線；預覽看得到資料但不能寫，預覽的網址和上線的不同', async () => {
+  await step(page, 'AI 夥伴請人上線；預覽看得到資料但不能寫，預覽的網址和上線的不同', async () => {
     assert(mcp, 'no MCP client')
     must(
       await tool(mcp, 'request_app_publish', {

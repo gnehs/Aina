@@ -474,7 +474,7 @@ async function platform(browser: Browser) {
       await visit('light', await publish(), (p) => p.getByText('小安，你好'), 'app-start')
     })
 
-    await step(page, 'Agent 照 get_app 給的範例推送儀表板，真的資料庫的數字都對', async () => {
+    await step(page, 'AI 夥伴照 get_app 給的範例推送儀表板，真的資料庫的數字都對', async () => {
       const add = async (title: string, rows: Record<string, unknown>[]) => {
         const nodeId = await create('database', title)
         const ops = [{ op: 'add', name: '金額', type: 'number' }]

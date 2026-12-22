@@ -504,11 +504,11 @@ try {
     await page.getByRole('heading', { name: '還沒有打開的網頁' }).waitFor()
     await page.keyboard.press('Enter')
     paneUrl = page.url()
-    await page.getByText('你的 Agent 都還不能用這個瀏覽器').waitFor()
+    await page.getByText('你的 AI 夥伴都還不能用這個瀏覽器').waitFor()
     await shot(page, 'empty')
   })
 
-  await step(page, 'Agent 預設沒有瀏覽器工具，本人在設定裡允許後才有', async () => {
+  await step(page, 'AI 夥伴預設沒有瀏覽器工具，本人在設定裡允許後才有', async () => {
     agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })).id
     await call(page, 'agents.set_grant', { agentId, projectId, role: 'use' })
     const { token } = await call<{ token: string }>(page, 'agents.issue_token', {
@@ -520,7 +520,7 @@ try {
     mcp = await connect(`${BASE}/mcp`, token)
     const names = async () => (await client().listTools()).tools.map((t) => t.name)
     assert(!(await names()).includes('browser_open'), 'listed before it was allowed')
-    await openSettings(page, 'Agent')
+    await openSettings(page, 'AI 夥伴')
     const allow = settingsDialog(page).getByRole('checkbox', { name: `可以用「${PROJECT}」的瀏覽器` })
     assert(!(await allow.isChecked()), 'on by default')
     await allow.click()
@@ -535,7 +535,7 @@ try {
     assert((await names()).includes('browser_open'), 'still not listed')
   })
 
-  await step(page, 'Agent 打開網頁，畫面即時出現，按的位置有標記', async () => {
+  await step(page, 'AI 夥伴打開網頁，畫面即時出現，按的位置有標記', async () => {
     const opened = await use<Read>('browser_open', { url: SITE, read: true })
     tab = opened.tab
     assert(opened.page.includes('橡木立燈'), opened.page)
@@ -563,7 +563,7 @@ try {
     await log.getByText('點了「開燈看看」').first().waitFor()
     await log.getByText('看開燈的樣子').first().waitFor()
     await bar.getByText(`${AGENT} 正在操作`).waitFor()
-    await page.getByRole('treeitem', { name: /Agent 操作中/ }).waitFor()
+    await page.getByRole('treeitem', { name: /AI 夥伴操作中/ }).waitFor()
     await shot(page, 'watching')
   })
 
@@ -586,7 +586,7 @@ try {
     await read()
   })
 
-  await step(page, 'Agent 請人登入，人在別的頁面也會收到通知', async () => {
+  await step(page, 'AI 夥伴請人登入，人在別的頁面也會收到通知', async () => {
     await page.goto(`${BASE}/p/${projectId}`)
     await use('browser_open', { url: `${SITE}/login`, tab })
     await use('request_help', { why: 'login', message: '請登入木與光的會員，我才能看購物車', waitSeconds: 0 })
@@ -599,7 +599,7 @@ try {
     await shot(page, 'help')
   })
 
-  await step(page, '接手後用滑鼠、鍵盤、中文輸入和貼上登入，Agent 看不到', async () => {
+  await step(page, '接手後用滑鼠、鍵盤、中文輸入和貼上登入，AI 夥伴看不到', async () => {
     await page.locator('.browser-card').getByRole('button', { name: '接手' }).click()
     await bar.getByText(`你正在操作 ${AGENT} 的分頁`).waitFor()
     await pressAt(page, 200, 220)
@@ -711,7 +711,7 @@ try {
     await pressAt(page, 700, 600)
     assert(!(await ringed(page)), 'the ring stays after a press with the mouse')
     await detailsOf(page).click()
-    await page.getByText('Agent 看不到你的分頁，但會共用登入狀態。').waitFor()
+    await page.getByText('AI 夥伴看不到你的分頁，但會共用登入狀態。').waitFor()
     await page.locator('#node-details').getByText('鍵盤輸入會送到網頁，按 F6 離開。').waitFor()
     await shot(page, 'own-details')
     await page.getByRole('button', { name: '關閉詳細資訊' }).click()
@@ -811,7 +811,7 @@ try {
     assert(await page.evaluate(() => document.activeElement?.className === 'browser-field'), 'the keyboard is lost')
   })
 
-  await step(page, '阿寶只看得到小安的 Agent 正在用，看不到畫面和紀錄', async () => {
+  await step(page, '阿寶只看得到小安的 AI 夥伴正在用，看不到畫面和紀錄', async () => {
     const invite = await call<{ path: string }>(page, 'admin.create_invite', { username: 'bob', isAdmin: false })
     const bob = await open(browser)
     await bob.page.goto(BASE + invite.path)
@@ -823,7 +823,7 @@ try {
     await read()
     await bob.page.goto(paneUrl)
     await detailsOf(bob.page).click()
-    await bob.page.getByText('小安 的 Agent 正在使用瀏覽器').waitFor()
+    await bob.page.getByText('小安 的 AI 夥伴正在使用瀏覽器').waitFor()
     assert((await bob.page.locator('.browser-screen').count()) === 0, 'sees a picture')
     await bob.page.getByText('還沒有動作。').waitFor()
     const body = await bob.page.locator('main').innerText()

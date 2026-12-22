@@ -34,7 +34,7 @@ test('a member brings their own agent only after the owner allows it, never abov
   const refused = await grant('use')
   expect(errorOf(refused).code).toBe('not_allowed')
   expect(errorOf(refused).message).toContain('小安')
-  expect(errorOf(refused).message).toContain('成員可以帶自己的 Agent 進來')
+  expect(errorOf(refused).message).toContain('成員可以帶自己的 AI 夥伴進來')
   expect((await listing()).agents).toEqual([])
 
   expect(await w.http(ming.session, 'members.set_member_agents', { projectId: project, allowed: true })).toMatchObject({

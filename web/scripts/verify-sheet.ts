@@ -458,12 +458,12 @@ try {
     const t1 = Date.now()
     await waitCell(ann.page, 'B2', 20000, 8000)
     await waitCell(ann.page, 'B5', 44000, 4000)
-    measures.push(`Agent 寫一格（含伺服器重算）：${agentMs} ms；瀏覽器在 ${Date.now() - t1} ms 後顯示（輪詢 2 秒）`)
+    measures.push(`AI 夥伴寫一格（含伺服器重算）：${agentMs} ms；瀏覽器在 ${Date.now() - t1} ms 後顯示（輪詢 2 秒）`)
     await settled(ann.page)
     await shot(ann.page, 'agent-wrote')
   })
 
-  await step('修改紀錄寫出是哪個 Agent 改了哪一格，並撤銷它', async () => {
+  await step('修改紀錄寫出是哪個 AI 夥伴改了哪一格，並撤銷它', async () => {
     await ann.page.getByRole('button', { name: '詳細資訊', exact: true }).click()
     await ann.page
       .locator('#node-details')

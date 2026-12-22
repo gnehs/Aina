@@ -159,7 +159,7 @@ try {
     await shot(page, 'empty')
   })
 
-  await step(page, 'Agent 寫程式並執行，輸出一邊寫一邊出現，中文和顏色都對', async () => {
+  await step(page, 'AI 夥伴寫程式並執行，輸出一邊寫一邊出現，中文和顏色都對', async () => {
     agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })).id
     await call(page, 'agents.set_grant', { agentId, projectId, role: 'develop' })
     const issue = { agentId, name: null, projects: 'all', expiresAt: null }
@@ -170,7 +170,7 @@ try {
     await sees(page, '完成 1/5 入口')
     assert(!(await screenText(page)).includes('書店'), 'the output came all at once')
     await bar.getByText(new RegExp(`${AGENT}.*執行中`)).waitFor()
-    await page.getByRole('treeitem', { name: /Agent 正在跑指令/ }).waitFor()
+    await page.getByRole('treeitem', { name: /AI 夥伴正在跑指令/ }).waitFor()
     await sees(page, '完成 3/5 特展')
     await shot(page, 'running')
     await sees(page, '共 5 區，2 區缺照片')
@@ -236,7 +236,7 @@ try {
     await page.locator('.xterm-accessibility').waitFor({ state: 'detached' })
   })
 
-  await step(page, '失敗的指令看得到代碼，很長的輸出只留頭尾給 Agent', async () => {
+  await step(page, '失敗的指令看得到代碼，很長的輸出只留頭尾給 AI 夥伴', async () => {
     await run('echo 找不到 photos/hall-2.jpg >&2; exit 2')
     await bar.getByText(/失敗，代碼 2/).waitFor()
     await sees(page, '找不到 photos/hall-2.jpg')
@@ -246,7 +246,7 @@ try {
     await sees(page, '60000', 10_000)
   })
 
-  await step(page, '小安停止一個指令，Agent 知道是人停的', async () => {
+  await step(page, '小安停止一個指令，AI 夥伴知道是人停的', async () => {
     const { id } = await run(`echo 開始; ${NAP}`, { waitSeconds: 0 })
     await bar.getByText(/執行中/).waitFor()
     await sees(page, '開始')
@@ -424,7 +424,7 @@ try {
     )
   })
 
-  await step(page, '暫停後 Agent 不能再跑指令，繼續後可以', async () => {
+  await step(page, '暫停後 AI 夥伴不能再跑指令，繼續後可以', async () => {
     const job = await run(NAP, { waitSeconds: 0 })
     await details.getByRole('button', { name: `暫停 ${AGENT}` }).click()
     await details.getByRole('button', { name: `讓 ${AGENT} 繼續` }).waitFor()

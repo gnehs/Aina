@@ -258,7 +258,7 @@ try {
   })
 
   await step('設定裡複製一段 prompt，手動建立收起來', async () => {
-    await openSettings(ann, 'Agent')
+    await openSettings(ann, 'AI 夥伴')
     const dialog = settingsDialog(ann)
     await dialog.getByRole('button', { name: '複製' }).click()
     await dialog.getByRole('status').filter({ hasText: '已複製' }).waitFor()
@@ -272,20 +272,20 @@ try {
   const first = agentWith(prompt, 'laptop', 'sh')
   let firstLink = ''
   const guest = await open(browser)
-  await step('Agent 只讀 connect.md 就送出申請；沒登入的人先登入，再回到同一個申請', async () => {
+  await step('AI 夥伴只讀 connect.md 就送出申請；沒登入的人先登入，再回到同一個申請', async () => {
     const asked = await first.request('絲揪', 'Rakazo')
     firstLink = asked.link
     codes.push(asked.code)
     await guest.goto(asked.link)
-    await guest.getByText('登入後就能確認要不要連接 Agent').waitFor()
+    await guest.getByText('登入後就能確認要不要連接 AI 夥伴').waitFor()
     assert(guest.url() === `${BASE}/connect`, `the code is out of the address: ${guest.url()}`)
     await guest.getByLabel('帳號名稱').fill(ANN.username)
     await guest.getByLabel('密碼').fill(ANN.password)
     await guest.getByRole('button', { name: '登入', exact: true }).click()
     await heading(guest).filter({ hasText: '絲揪 on Rakazo 想連到你的 Aina' }).waitFor()
     await guest.getByText(asked.code, { exact: true }).waitFor()
-    await guest.getByText('和 Agent 給你的代碼不一樣，就不要連接').waitFor()
-    await guest.getByText('名字和系統是 Agent 自己回報的').waitFor()
+    await guest.getByText('和 AI 夥伴給你的代碼不一樣，就不要連接').waitFor()
+    await guest.getByText('名字和系統是 AI 夥伴自己回報的').waitFor()
   })
 
   await step('專案一個都沒勾，勾了是「檢視」，瀏覽器和建立專案預設關著', async () => {
@@ -302,7 +302,7 @@ try {
     await shot(guest, 'confirm', true)
   })
 
-  await step('按下「連接」，等著的 Agent 自己連上，存進 Codex 和 Claude Code 的設定', async () => {
+  await step('按下「連接」，等著的 AI 夥伴自己連上，存進 Codex 和 Claude Code 的設定', async () => {
     const waiting = first.step('wait')
     await guest.waitForTimeout(1000)
     await guest.getByRole('button', { name: '連接', exact: true }).click()
@@ -337,7 +337,7 @@ try {
     assert(!readFileSync(LOG, 'utf8').includes(token), 'the token is in nothing the agent printed')
   })
 
-  await step('小安的設定頁不用重新整理就出現這個 Agent', async () => {
+  await step('小安的設定頁不用重新整理就出現這個 AI 夥伴', async () => {
     const card = agentCard(ann).filter({ hasText: '絲揪 on Rakazo' })
     await card.getByText(TRAVEL).waitFor()
     await card
@@ -398,11 +398,11 @@ try {
 
   const second = agentWith(prompt, 'new-laptop', 'zsh')
   let secondSecret = ''
-  await step('從專案的「成員與分享」過來時先勾那個專案，換電腦接到已有的 Agent', async () => {
+  await step('從專案的「成員與分享」過來時先勾那個專案，換電腦接到已有的 AI 夥伴', async () => {
     await ann.goto(`${BASE}/p/${money}`)
     await ann.getByRole('button', { name: '成員與分享' }).click()
     const share = ann.getByRole('dialog', { name: `「${MONEY}」的成員與分享` })
-    await share.getByRole('button', { name: '連接 Agent' }).click()
+    await share.getByRole('button', { name: '連接 AI 夥伴' }).click()
     await settingsDialog(ann).getByText(`確認時會先勾「${MONEY}」`).waitFor()
 
     const asked = await second.request('絲揪', 'Claude Code')
@@ -415,7 +415,7 @@ try {
     assert(!(await ann.getByRole('checkbox', { name: TRAVEL }).isChecked()), 'and only that one')
     await ann.getByText(`你從「${MONEY}」過來`).waitFor()
     await ann.getByText('你已經有一個「絲揪」').waitFor()
-    await ann.getByRole('radio', { name: '已有的 Agent' }).check()
+    await ann.getByRole('radio', { name: '已有的 AI 夥伴' }).check()
     await ann.getByText(`它原本就能進：${TRAVEL}（使用）`).waitFor()
     await shot(ann, 'existing', true)
     const waiting = second.step('wait')
@@ -440,7 +440,7 @@ try {
     assert(dead.includes('unauthenticated'), `the first one is off: ${dead}`)
   })
 
-  await step('「這不是我的」：Agent 被告知拒絕，什麼都沒建立', async () => {
+  await step('「這不是我的」：AI 夥伴被告知拒絕，什麼都沒建立', async () => {
     const stranger = agentWith(prompt, 'stranger', 'sh')
     const asked = await stranger.request('Aina 官方小幫手', 'Aina')
     codes.push(asked.code)
@@ -491,7 +491,7 @@ try {
     await phone.context().close()
   })
 
-  await step('過了十分鐘：頁面說找不到，Agent 被告知過期', async () => {
+  await step('過了十分鐘：頁面說找不到，AI 夥伴被告知過期', async () => {
     const late = agentWith(prompt, 'late', 'sh')
     const asked = await late.request('遲到的', 'Codex')
     codes.push(asked.code)
