@@ -193,6 +193,9 @@
       align-self: center;
     }
   }
+  .aina-toast:not(:has(.aina-toast-description)) {
+    align-items: center;
+  }
   .aina-toast-title {
     font-weight: 600;
     line-height: 1.45;
