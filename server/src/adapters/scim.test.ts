@@ -243,19 +243,6 @@ test('the token is shown once and stored only as a hash; a new one or revoking e
   expect(await w.ok(root.session, 'admin.sso', {})).toMatchObject({ sso: { scim: { token: null } } })
 })
 
-test('the token outlives the admin who made it, so their own departure still gets through', async () => {
-  const boss = idp.addPerson('boss')
-  await sync()
-  await login(browser(w), boss)
-  const { id } = accountOf(boss)
-  await w.ok(root.session, 'admin.set_admin', { userId: id, isAdmin: true })
-  token = (await w.ok<{ token: string }>(w.humanSession(id), 'admin.issue_scim_token', {})).token
-  idp.removePerson(boss)
-  await sync()
-  expect(accountOf(boss).disabled).toBe(true)
-  expect((await scim('GET', '/Users')).status).toBe(200)
-})
-
 test('users can be found by userName and externalId, and lists come in pages', async () => {
   for (const n of ['ann', 'bob', 'cat']) await scim('POST', '/Users', { externalId: `sub-${n}`, userName: n })
   const find = async (filter: string) => scim('GET', `/Users?filter=${encodeURIComponent(filter)}`)
@@ -324,10 +311,9 @@ test('PATCH turns people off in each of the ways clients write it, and changes n
     familyName: '李',
   })
   for (const bad of [
-    { op: 'replace', path: 'title', value: 'x' },
     { op: 'remove', path: 'userName' },
     { op: 'replace', path: 'externalId', value: 'someone-else' },
-    { op: 'replace', path: '__proto__', value: { active: false } },
+    { op: 'replace', path: 'active.value', value: false },
     { op: 'move', path: 'active' },
     { op: 'replace', path: 'active', value: 'maybe' },
   ]) {
@@ -341,6 +327,34 @@ test('PATCH turns people off in each of the ways clients write it, and changes n
     active: false,
     userName: 'ann2',
   })
+})
+
+test('a PATCH that also names attributes Aina does not keep still turns the person off', async () => {
+  const ann = idp.addPerson('ann')
+  const emails = [{ value: 'ann@example.com', type: 'work', primary: true }]
+  const made = await scim('POST', '/Users', { externalId: ann.id, userName: 'ann', emails })
+  await login(browser(w), ann)
+  const path = `/Users/${made.body.id}`
+  const off = { op: 'Replace', path: 'active', value: 'False' }
+  for (const Operations of [
+    [off, { op: 'Replace', path: 'emails[type eq "work"].value', value: 'x@y.z' }],
+    [{ op: 'replace', path: 'title', value: '工程師' }, off],
+    [{ op: 'add', path: 'name.honorificPrefix', value: 'Dr.' }, off],
+    [{ op: 'replace', path: '__proto__', value: { active: true } }, off],
+    [off, { op: 'add', path: 'urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department', value: 'R&D' }],
+    [{ op: 'replace', value: { id: made.body.id, active: false, schemas: ['x'], roles: [] } }],
+  ]) {
+    expect([Operations, await scim('PATCH', path, { Operations })]).toEqual([
+      Operations,
+      expect.objectContaining({
+        status: 200,
+        body: expect.objectContaining({ active: false, userName: 'ann', emails }),
+      }),
+    ])
+    expect(accountOf(ann).disabled).toBe(true)
+    await scim('PATCH', path, { Operations: [{ op: 'replace', path: 'active', value: true }] })
+    expect(accountOf(ann).disabled).toBe(false)
+  }
 })
 
 test('groups keep their members; a member who leaves the directory leaves them', async () => {
@@ -400,4 +414,16 @@ test('without SSO set up, no token opens /scim', async () => {
   w.close()
   w = createWorld(dir, { origins: [site] })
   expect((await scim('GET', '/Users')).status).toBe(401)
+})
+test('the token outlives the admin who made it, so their own departure still gets through', async () => {
+  const boss = idp.addPerson('boss')
+  await sync()
+  await login(browser(w), boss)
+  const { id } = accountOf(boss)
+  await w.ok(root.session, 'admin.set_admin', { userId: id, isAdmin: true })
+  token = (await w.ok<{ token: string }>(w.humanSession(id), 'admin.issue_scim_token', {})).token
+  idp.removePerson(boss)
+  await sync()
+  expect(accountOf(boss).disabled).toBe(true)
+  expect((await scim('GET', '/Users')).status).toBe(200)
 })
