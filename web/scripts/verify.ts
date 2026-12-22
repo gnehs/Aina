@@ -451,10 +451,21 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
   await step('鍵盤排序：空白鍵拿起、下鍵、空白鍵放下', async () => {
     await openSidebar(page, run)
     const sheet = await row(page, n.sheet)
+    const lifted = page.locator('[role="treeitem"][data-moving]').first()
     await sheet.focus()
     await page.keyboard.press('Space')
+    await lifted.waitFor()
     await page.keyboard.press('ArrowDown')
+    await page.waitForFunction(
+      ([moved, other]) => {
+        const names = [...document.querySelectorAll('[role="treeitem"]')].map((e) => e.getAttribute('aria-label'))
+        const focused = document.activeElement?.getAttribute('aria-label')
+        return focused === moved && names.indexOf(moved) > names.indexOf(other)
+      },
+      [n.sheet, n.doc] as const,
+    )
     await page.keyboard.press('Space')
+    await lifted.waitFor({ state: 'detached' })
     await settle(page)
     const after = await labels(page, tree)
     assert(index(after, n.sheet) > index(after, n.doc), `keyboard moved the sheet below the doc: ${after.join(', ')}`)
