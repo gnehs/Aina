@@ -58,7 +58,54 @@ export function parseFileUrl(url: string): { fileId: string; version: number } |
 
 export const fileUrl = (fileId: string, version: number) => `aina://file/${fileId}/${version}`
 
-/** An image is a file in the library or an address on the web. */
+type ImageProps = {
+  readonly url: string
+  readonly name: string
+  readonly caption: string
+  readonly previewWidth?: number | undefined
+  readonly naturalWidth?: number | undefined
+  readonly naturalHeight?: number | undefined
+}
+
+/** Characters in a title or alt text that would end the line's `[…]` or start other inline syntax. */
+export const escapeAlt = (s: string) => s.replace(/\s+/g, ' ').replace(/[\\[\]`<]/g, (c) => `\\${c}`)
+
+/**
+ * A library picture's Markdown line. What Markdown has no syntax for rides on the address, so an agent
+ * that moves the line keeps it: `?width=480&size=1200x800`, and the caption older docs may hold.
+ */
+export function imageMarkdown(p: ImageProps): string {
+  const query = [
+    p.previewWidth ? `width=${p.previewWidth}` : '',
+    p.naturalWidth && p.naturalHeight ? `size=${p.naturalWidth}x${p.naturalHeight}` : '',
+    p.caption ? `caption=${encodeURIComponent(p.caption).replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'))}` : '',
+  ].filter(Boolean)
+  return `![${escapeAlt(p.name)}](${p.url}${query.length ? `?${query.join('&')}` : ''})`
+}
+
+/** `imageMarkdown`'s address taken apart. null when it is not one, so the address is refused as it stands. */
+export function parseImageSource(source: string) {
+  const [url = '', query, more] = source.split('?')
+  if (!parseFileUrl(url) || more !== undefined) return null
+  const props: { url: string; caption?: string; previewWidth?: number; naturalWidth?: number; naturalHeight?: number } =
+    { url }
+  for (const part of query ? query.split('&') : []) {
+    const width = /^width=([1-9]\d{0,4})$/.exec(part)
+    const size = /^size=([1-9]\d{0,5})x([1-9]\d{0,5})$/.exec(part)
+    if (width) props.previewWidth = Number(width[1])
+    else if (size) [props.naturalWidth, props.naturalHeight] = [Number(size[1]), Number(size[2])]
+    else if (part.startsWith('caption=')) {
+      try {
+        props.caption = decodeURIComponent(part.slice(8))
+      } catch {
+        return null
+      }
+    } else return null
+  }
+  return props
+}
+
+/** An image is a file in the library or an address on the web. New writes may only add the first (pictures.ts). */
 export function isSafeImageUrl(url: string): boolean {
   if (parseFileUrl(url)) return true
   return url.length <= 2000 && !unsafeUrl(url) && /^https?:\/\/[^/]/i.test(url)
@@ -132,6 +179,7 @@ const Table = z.strictObject({
   content: TableContent,
   ...noChildren,
 })
+const pixels = z.number().int().min(1).max(999_999).exactOptional()
 const Image = z.strictObject({
   ...leaf('image', {
     textAlignment: z.literal('left'),
@@ -140,6 +188,9 @@ const Image = z.strictObject({
     url: z.string().refine(isSafeImageUrl, { message: text.doc.issues.unsafeImage }),
     caption: oneLine,
     showPreview: z.literal(true).exactOptional(),
+    previewWidth: pixels,
+    naturalWidth: pixels,
+    naturalHeight: pixels,
   }),
   ...noChildren,
 })

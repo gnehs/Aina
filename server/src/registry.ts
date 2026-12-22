@@ -120,7 +120,7 @@ import {
   tagFiles,
   uploadUrl,
 } from './kinds/files/actions'
-import { refsOfFiles } from './kinds/files/library'
+import { mimeOfVersion, refsOfFiles } from './kinds/files/library'
 import { filesTable, versionsTable } from './kinds/files/tables'
 import { applyMutations, editSheet, editStructure, loadWorkbook, readSheet, sheetVersion } from './kinds/sheet/actions'
 import { initSheet } from './kinds/sheet/snapshot'
@@ -350,7 +350,7 @@ registerPartName('database', (view, nodeId, id) => {
   return table?.nodeId === nodeId ? table.name : null
 })
 registerNodeInit('app', initApp)
-registerFileRefs(refsOfFiles)
+registerFileRefs(refsOfFiles, mimeOfVersion)
 
 const byName = new Map(actions.map((a) => [a.name, a]))
 const byTool = new Map(actions.flatMap((a) => (a.mcp ? [[a.mcp.tool, a] as const] : [])))

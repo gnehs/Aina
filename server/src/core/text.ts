@@ -544,11 +544,11 @@ export const text = {
   },
   doc: {
     actions: {
-      read: '把一份文件讀成 Markdown。blocks 是每個頂層區塊的編號和它在 markdown 裡的起訖位置（start、end，字元索引），改某一段時用它指定；start 和 end 相同的是空白段落。編號清單的數字是依位置算出來的，只有清單第一項的數字會存下來。回傳的 basis 是之後寫入要帶的版本。嵌入是一行 ![標題](aina://sheet/節點編號)，標題是那個節點現在的標題，要改標題請用 rename_node；aina://database/節點編號?view=資料表編號 是資料庫裡的某一張資料表，標題會是「資料庫・資料表」；標題空白表示找不到那個節點，或你看不到它。',
+      read: '把一份文件讀成 Markdown。blocks 是每個頂層區塊的編號和它在 markdown 裡的起訖位置（start、end，字元索引），改某一段時用它指定；start 和 end 相同的是空白段落。編號清單的數字是依位置算出來的，只有清單第一項的數字會存下來。回傳的 basis 是之後寫入要帶的版本。嵌入是一行 ![標題](aina://sheet/節點編號)，標題是那個節點現在的標題，要改標題請用 rename_node；aina://database/節點編號?view=資料表編號 是資料庫裡的某一張資料表，標題會是「資料庫・資料表」；標題空白表示找不到那個節點，或你看不到它。圖片是自成一段的 ![替代文字](aina://file/檔案編號/版本)，只能指向專案檔案庫裡的圖片（編號和版本用 list_files 查）；網址後面的 ?width=480&size=1200x800 是顯示寬度和原圖大小，移動圖片時照抄，新增時可以省略。',
       replaceSpan:
         '把文件裡的一段文字換成另一段（Markdown）。find 必須在 read_doc 讀到的 markdown 裡剛好出現一次，找不到或出現多次都會退回；請多帶一些前後文讓它唯一。只會重寫被 find 碰到的段落，其他段落不動。',
       insert:
-        '在指定的區塊後面插入新的段落（Markdown）。afterBlockId 是 read_doc 回傳的區塊編號，填 null 表示插在最前面。',
+        '在指定的區塊後面插入新的段落（Markdown）。afterBlockId 是 read_doc 回傳的區塊編號，填 null 表示插在最前面。圖片是自成一段的 ![替代文字](aina://file/檔案編號/版本)，只能指向專案檔案庫裡的圖片（編號和版本用 list_files 查）；網址後面的 ?width=480&size=1200x800 是顯示寬度和原圖大小，移動圖片時照抄，新增時可以省略。',
       replaceBlock:
         '用新的 Markdown 取代一個區塊（可以變成好幾段）。markdown 填空字串表示刪除這個區塊；空白段落的 markdown 本來就是空字串，要刪它請用 delete_doc_blocks。',
       deleteBlocks:
@@ -572,6 +572,8 @@ export const text = {
       oneLine: '這裡只能是一行文字',
       unsafeLink: '連結只能是 http、https、mailto、tel、站內路徑（/ 開頭）、# 或 aina:// 嵌入網址',
       unsafeImage: '圖片網址只能是 http:// 或 https:// 開頭的網址，或檔案庫裡的圖片：aina://file/檔案編號/版本',
+      notAPicture: (url: string) =>
+        `文件只能放這個專案檔案庫裡的圖片，不能用 ${url}。請先用 create_upload_url 上傳 PNG、JPEG、GIF、WebP 或 AVIF，再寫成 ![替代文字](aina://file/檔案編號/版本)；外部網址請改寫成一般連結`,
       lang: '程式碼的語言只能用英文字母、數字和 + # . _ -，最多 32 個字元',
       columnWidth: '表格不能設欄寬，Markdown 表達不了',
       childrenOnlyInLists: '只有清單項目底下可以有子區塊（縮排）',

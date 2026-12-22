@@ -15,6 +15,7 @@ import { dependOn, docNode, loadDoc, type Rendered, type Stored, writeRun } from
 import { MAX_MARKDOWN, MAX_SAVE } from './limits'
 import { documentMarkdown, readerMarkdown, type TitleOf } from './markdown'
 import { parsed, rendered } from './markdown-worker'
+import { checkPictures, sized } from './pictures'
 import { applySave } from './save'
 import { docBlocksTable } from './tables'
 
@@ -76,6 +77,7 @@ function applyEdit(tx: WriteTx, nodeId: NodeId, edit: Edit) {
   const at = doc.flatMap((s, i) => (wanted.delete(s.row.block_id) ? [i] : []))
   const [start, end] = [at[0] ?? doc.length, (at.at(-1) ?? doc.length - 1) + 1]
   const old = doc.slice(start, end)
+  checkPictures(tx, doc, edit.fresh)
   dependOn(tx, nodeId, old)
   for (const block_id of wanted) tx.depend(docBlocksTable, { node_id: nodeId, block_id })
   const follows = doc[start - 1]?.block.type === 'numberedListItem'
@@ -115,7 +117,7 @@ export const replaceSpan = defineAction({
     find: '第二天去嵐山。',
     replace: '第二天去奈良。',
   },
-  async prepare(view, input, { principal }): Promise<Edit> {
+  async prepare(view, input, ctx): Promise<Edit> {
     docNode(view, input.nodeId)
     const { markdown, spans } = markdownOf(view, loadDoc(view, input.nodeId))
     const at = markdown.indexOf(input.find)
@@ -125,7 +127,7 @@ export const replaceSpan = defineAction({
     const edit = editedBlocks(markdown, spans, at, input.find.length, input.replace)
     if (sameText(edit.after, edit.before)) return null
     const ids = spans.slice(edit.first, edit.last + 1).map((s) => s.id)
-    return { ids, fresh: await parsed(principal, edit.after, 'replace') }
+    return { ids, fresh: await sized(view, ctx, await parsed(ctx.principal, edit.after, 'replace')) }
   },
   run: (tx, input, edit) => applyEdit(tx, input.nodeId, edit),
 })
@@ -139,16 +141,17 @@ export const insertBlocks = defineAction({
   role: 'use',
   input: z.object({ ...target, afterBlockId: BlockIdSchema.nullable(), markdown: MarkdownSchema.min(1) }),
   example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, afterBlockId: null, markdown: '## 第三天\n' },
-  async prepare(view, input, { principal }) {
+  async prepare(view, input, ctx) {
     docNode(view, input.nodeId)
     if (input.afterBlockId !== null) indexOfBlock(loadDoc(view, input.nodeId), input.afterBlockId, 'afterBlockId')
-    return parsed(principal, input.markdown, 'markdown')
+    return sized(view, ctx, await parsed(ctx.principal, input.markdown, 'markdown'))
   },
   run(tx, input, fresh) {
     docNode(tx, input.nodeId)
     const doc = loadDoc(tx, input.nodeId)
     const at = input.afterBlockId === null ? 0 : indexOfBlock(doc, input.afterBlockId, 'afterBlockId') + 1
     const follows = doc[at - 1]?.block.type === 'numberedListItem'
+    checkPictures(tx, doc, fresh)
     const items = align([], fresh, follows)
     return report(tx, input.nodeId, writeRun(tx, input.nodeId, doc, { start: at, end: at }, items))
   },
@@ -169,13 +172,16 @@ export const replaceBlock = defineAction({
     blockId: exampleBlock,
     markdown: '第二天去奈良。',
   },
-  async prepare(view, input, { principal }): Promise<Edit> {
+  async prepare(view, input, ctx): Promise<Edit> {
     docNode(view, input.nodeId)
     const doc = loadDoc(view, input.nodeId)
     const i = indexOfBlock(doc, input.blockId, 'blockId')
     const { markdown, spans } = markdownOf(view, doc)
     if (sameText(markdown.slice(spans[i]?.start, spans[i]?.end), input.markdown)) return null
-    return { ids: [input.blockId], fresh: await parsed(principal, input.markdown, 'markdown') }
+    return {
+      ids: [input.blockId],
+      fresh: await sized(view, ctx, await parsed(ctx.principal, input.markdown, 'markdown')),
+    }
   },
   run: (tx, input, edit) => applyEdit(tx, input.nodeId, edit),
 })
@@ -295,6 +301,7 @@ export const putBlocks = defineAction({
   },
   run(tx, input, sent) {
     docNode(tx, input.nodeId)
+    checkPictures(tx, loadDoc(tx, input.nodeId), sent.values())
     applySave(tx, input.nodeId, sent, input.puts, input.deletes)
     return { saved: input.puts.length, deleted: input.deletes.length }
   },

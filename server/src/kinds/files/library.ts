@@ -11,6 +11,10 @@ import { type FileRow, filesTable, readTags, type VersionRow, versionsTable } fr
 const versionOf = (view: ReadView, fileId: string, version: number): VersionRow | null =>
   view.get(versionsTable, { file_id: fileId, version })
 
+/** Handed to actions/file-refs.ts for the pictures of a doc. */
+export const mimeOfVersion = (view: ReadView, fileId: string, version: number): string | null =>
+  versionOf(view, fileId, version)?.mime ?? null
+
 /** A file that is in the library now. One in the trash is only reachable through `trashed`. */
 export function liveFile(view: ReadView, id: FileId) {
   const row = view.get(filesTable, { file_id: id })

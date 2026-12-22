@@ -1,11 +1,15 @@
 import './doc/doc.css'
+import { ImagePlus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { isReadOnly, type NodeId, type ProjectId } from '../../domain'
+import type { FileInfo } from '../../state/files'
 import { useRoute } from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
-import { textOf } from './doc/blocks'
+import { imageBlockFor, textOf } from './doc/blocks'
 import { DocEditor, jumpToBlock } from './doc/DocEditor'
+import { ImageSettings, PendingPictures, PicturePicker, PictureSettings } from './doc/images'
+import { addPictures, contentPath, sizeOf, usePendingPictures } from './doc/pictures'
 import type { DocEditor as Editor } from './doc/schema'
 import type { DocSession, OpenClash } from './doc/session'
 import { sessionFor, statusText } from './doc/sessions'
@@ -93,6 +97,10 @@ function Doc({ projectId, nodeId, editable }: { projectId: ProjectId; nodeId: No
   const jump = useWorkspace((s) => s.jump)
   const root = useRef<HTMLDivElement>(null)
   const [editor, setEditor] = useState<Editor | null>(null)
+  const [picking, setPicking] = useState<{ after: string | null } | null>(null)
+  const [settingsOf, setSettingsOf] = useState<string | null>(null)
+  const touched = useRef(false)
+  const pending = usePendingPictures(nodeId)
   const onEditor = useCallback((e: Editor | null) => setEditor(e), [])
 
   useEffect(() => {
@@ -128,8 +136,28 @@ function Doc({ projectId, nodeId, editable }: { projectId: ProjectId; nodeId: No
     )
 
   const status = statusText(state)
+  const insertAt = (after: string | null) => setPicking({ after })
+  /** Where the cursor is, once it has been anywhere; the end of the doc before that. */
+  const cursor = () => {
+    if (!editor || !touched.current) return null
+    let block = editor.getTextCursorPosition().block
+    for (let up = editor.getParentBlock(block); up; up = editor.getParentBlock(block)) block = up
+    return block.id
+  }
+  const upload = (files: File[], after: string | null) => addPictures({ projectId, nodeId, session }, files, after)
+  const choose = async (file: FileInfo, after: string | null) => {
+    const size = await sizeOf(contentPath(projectId, file.id, file.version))
+    session.insert(imageBlockFor(crypto.randomUUID(), file.id, file.version, size), after)
+  }
   return (
-    <section className="doc" aria-label={text.doc.label} ref={root}>
+    <section
+      className="doc"
+      aria-label={text.doc.label}
+      ref={root}
+      onFocusCapture={(e) => {
+        if ((e.target as Element).closest('.bn-editor')) touched.current = true
+      }}
+    >
       <div className="doc-status-row">
         {editable ? (
           <p className="doc-status" role="status" data-state={state.clashes.length ? 'conflict' : state.save.kind}>
@@ -143,7 +171,14 @@ function Doc({ projectId, nodeId, editable }: { projectId: ProjectId; nodeId: No
         ) : (
           <p className="doc-status">{text.doc.readOnly}</p>
         )}
+        {editable ? (
+          <button type="button" className="button small ghost doc-add-image" onClick={() => insertAt(cursor())}>
+            <ImagePlus size={16} strokeWidth={1.75} aria-hidden="true" />
+            {text.doc.image.insert}
+          </button>
+        ) : null}
       </div>
+      <PendingPictures uploads={pending} />
       {state.clashes.length ? (
         <ul className="doc-clashes" aria-live="polite">
           {state.clashes.map((c) => (
@@ -158,7 +193,27 @@ function Doc({ projectId, nodeId, editable }: { projectId: ProjectId; nodeId: No
           ))}
         </ul>
       ) : null}
-      <DocEditor key={`${nodeId}:${state.loaded}`} session={session} editable={editable} onEditor={onEditor} />
+      <ImageSettings.Provider value={setSettingsOf}>
+        <DocEditor
+          key={`${nodeId}:${state.loaded}`}
+          session={session}
+          editable={editable}
+          onEditor={onEditor}
+          onPictures={upload}
+          onPickPicture={insertAt}
+        />
+      </ImageSettings.Provider>
+      {picking ? (
+        <PicturePicker
+          projectId={projectId}
+          onClose={() => setPicking(null)}
+          onFiles={(files) => upload(files, picking.after)}
+          onChoose={(file) => void choose(file, picking.after)}
+        />
+      ) : null}
+      {settingsOf && editor ? (
+        <PictureSettings editor={editor} blockId={settingsOf} onClose={() => setSettingsOf(null)} />
+      ) : null}
     </section>
   )
 }

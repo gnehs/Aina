@@ -34,7 +34,6 @@ export function normalize(raw: unknown): Block {
   const props = isObject(b.props) ? { ...b.props } : {}
   if (b.type === 'heading' && props.isToggleable === false) delete props.isToggleable
   if (b.type === 'image') {
-    delete props.previewWidth
     if (props.showPreview === false) delete props.showPreview
   }
   if (b.type === 'table' && isObject(b.content)) {
@@ -155,5 +154,67 @@ export function coerce(doc: readonly Block[]): readonly Block[] {
       if (p !== b) changed = true
     }
   }
+  return changed ? out : doc
+}
+
+/** An image kept in the project's library: `aina://file/<id>/<version>`, as server/src/kinds/doc/blocks.ts. */
+const STORED_IMAGE = /^aina:\/\/file\/(fl_[0-9A-Z]{26})\/([1-9]\d{0,8})$/
+
+export function parseStoredImage(url: string): { fileId: string; version: number } | null {
+  const m = STORED_IMAGE.exec(url)
+  return m?.[1] ? { fileId: m[1], version: Number(m[2]) } : null
+}
+
+export type PixelSize = { readonly naturalWidth?: number; readonly naturalHeight?: number }
+
+export const imageBlockFor = (id: string, fileId: string, version: number, size: PixelSize): Block => ({
+  id,
+  type: 'image',
+  props: {
+    textAlignment: 'left',
+    backgroundColor: 'default',
+    name: '',
+    url: `aina://file/${fileId}/${version}`,
+    caption: '',
+    ...size,
+  },
+  children: [],
+})
+
+/** `block` put after the block `after`, or in its place when that is an empty line; at the end without one. */
+export function insertedAfter(doc: readonly Block[], after: string | null, block: Block): Block[] {
+  const at = doc.findIndex((b) => b.id === after)
+  const found = doc[at]
+  if (found) return doc.toSpliced(isBlankParagraph(found) ? at : at + 1, isBlankParagraph(found) ? 1 : 0, block)
+  const last = doc.at(-1)
+  return doc.toSpliced(last && isBlankParagraph(last) ? doc.length - 1 : doc.length, 0, block)
+}
+
+const imageUrl = (b: Block) => (b.type === 'image' && isObject(b.props) ? String(b.props.url ?? '') : null)
+export const imageUrls = (doc: Iterable<Block>): Set<string> => new Set([...doc].flatMap((b) => imageUrl(b) ?? []))
+
+/**
+ * A picture pasted from another site becomes a link to it, or goes when there is nothing to link to: a doc
+ * shows pictures of the library only, and the server refuses any other. One the server already holds
+ * (`served`, from before that was so) stays. Returns the same array when nothing needed changing.
+ */
+export function linkedExternal(doc: readonly Block[], served: ReadonlySet<string>): readonly Block[] {
+  let changed = false
+  const out = doc.map((b): Block => {
+    const url = imageUrl(b)
+    if (url === null || parseStoredImage(url) || served.has(url)) return b
+    changed = true
+    const props = isObject(b.props) ? b.props : {}
+    const web = /^https?:\/\/\S+$/i.test(url) && url.length <= 2000 && !url.includes('\\')
+    const words = String(props.name || props.caption || (web ? url : '')).slice(0, 500)
+    const run = words ? [{ type: 'text', text: words, styles: {} }] : []
+    return {
+      id: b.id,
+      type: 'paragraph',
+      props: { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' },
+      content: web ? [{ type: 'link', href: url, content: run }] : run,
+      children: [],
+    }
+  })
   return changed ? out : doc
 }

@@ -5,6 +5,7 @@ import { principalOf } from '../core/actor'
 import { fail } from '../core/errors'
 import { cleanName } from '../core/filename'
 import { type FileId, idPrefix, type NodeId, newId, type UserId } from '../core/ids'
+import { imageSizeOf } from '../core/image-size'
 import { BasisSchema, FileIdSchema, NodeIdSchema, ProjectIdSchema, TitleSchema, z } from '../core/schema'
 import { text } from '../core/text'
 import { writeAll } from '../kinds/database/describe'
@@ -21,7 +22,7 @@ import {
 } from '../kinds/database/load'
 import { type Column, limits as databaseLimits, plainTypes, searchText } from '../kinds/database/model'
 import { columnOrFail, writeRows } from '../kinds/database/rows'
-import { fileUrl } from '../kinds/doc/blocks'
+import { fileUrl, imageMarkdown } from '../kinds/doc/blocks'
 import { type Rendered, writeRun } from '../kinds/doc/document'
 import { adopted } from '../kinds/doc/markdown-worker'
 import { addVersion } from '../kinds/files/actions'
@@ -290,13 +291,32 @@ async function prepareContent(opened: Opened, input: Asked, ctx: PrepareContext)
         return fileUrl(id, 1)
       })
       const created_by = JSON.stringify(ctx.by)
+      const sizes = new Map<string, { naturalWidth: number; naturalHeight: number }>()
       const kept = pictures.map((p, i): Picture => {
-        const stored = ctx.services.files.keep(ctx.handle, Buffer.from(p.base64, 'base64'))
-        return { fileId: ids[i] ?? newId.file(), name: p.name, ...stored, created_by }
+        const bytes = Buffer.from(p.base64, 'base64')
+        const stored = ctx.services.files.keep(ctx.handle, bytes)
+        const fileId = ids[i] ?? newId.file()
+        const found = imageSizeOf(bytes)
+        if (found?.width && found.height) {
+          sizes.set(fileUrl(fileId, 1), { naturalWidth: found.width, naturalHeight: found.height })
+        }
+        return { fileId, name: p.name, ...stored, created_by }
       })
-      return { content: { kind, blocks, pictures: kept }, lost }
+      return { content: { kind, blocks: blocks.map((b) => withSize(b, sizes)), pictures: kept }, lost }
     }
   }
+}
+
+/** A picture block with its picture's size, so the page keeps the room before it loads. */
+function withSize(
+  item: Rendered,
+  sizes: ReadonlyMap<string, { naturalWidth: number; naturalHeight: number }>,
+): Rendered {
+  const { block } = item
+  const size = block.type === 'image' ? sizes.get(block.props.url) : undefined
+  if (block.type !== 'image' || !size) return item
+  const props = { ...block.props, ...size }
+  return { block: { ...block, props }, md: imageMarkdown(props) }
 }
 
 /** The document's pictures in a folder of their own beside it, so its neighbours stay easy to find. */

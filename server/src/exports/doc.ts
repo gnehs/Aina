@@ -19,12 +19,12 @@ import {
 } from 'docx'
 import JSZip from 'jszip'
 import { createNamer } from '../core/filename'
+import { imageSizeOf } from '../core/image-size'
 import { text } from '../core/text'
 import { type Losses, losses } from '../imports/shape'
 import { readGiven } from '../isolate/files'
-import { type DocBlock, type ListItem, parseFileUrl } from '../kinds/doc/blocks'
+import { type DocBlock, escapeAlt, type ListItem, parseFileUrl } from '../kinds/doc/blocks'
 import { documentMarkdown } from '../kinds/doc/markdown'
-import { pictureOf } from './image'
 import { type ImageSource, xmlSafe } from './shape'
 
 const t = text.exports.lost
@@ -132,18 +132,19 @@ export async function writeDocx(out: Writable, title: string, doc: Doc, siteUrl:
       return asText(parseFileUrl(url) ? null : url)
     }
     const data = readGiven(source.path)
-    const found = pictureOf(data)
-    if (!found?.width || !found.height) {
+    const found = imageSizeOf(data)
+    // Word takes no WebP or AVIF.
+    if (!found?.width || !found.height || found.type === 'webp' || found.type === 'avif') {
       lost.add(t.imageType, source.name)
       return asText(null)
     }
     // At most the width of the text on the page, keeping the shape.
-    const width = Math.min(600, found.width)
+    const width = Math.min(600, block.props.previewWidth ?? found.width)
     const image = new ImageRun({
       type: found.type,
       data,
       transformation: { width, height: Math.max(1, Math.round((found.height * width) / found.width)) },
-      altText: { name: xmlSafe(source.name), title: xmlSafe(label), description: xmlSafe(label) },
+      altText: { name: xmlSafe(source.name), title: xmlSafe(label), description: xmlSafe(name || label) },
     })
     return [
       new Paragraph({ children: [image] }),
@@ -328,7 +329,10 @@ export async function writeMarkdown(out: Writable, name: string, doc: Doc, siteU
       byFile.set(source.path, path)
       pictures.push({ path, source })
     }
-    return { block, md: md.replaceAll(block.props.url, destination(path)) }
+    // What rides on the address is for Aina; a file in a folder has none of it.
+    const own = parseFileUrl(block.props.url)
+    const alt = escapeAlt(block.props.name || block.props.caption)
+    return { block, md: own ? `![${alt}](${destination(path)})` : md }
   })
   const markdown = documentMarkdown(blocks, () => null).markdown.replace(
     /\]\((\/(?!\/)[^)\s]*)\)/g,

@@ -14,9 +14,13 @@ import {
   checkBlock,
   type DocBlock,
   embedUrl,
+  escapeAlt,
+  imageMarkdown,
   isListItem,
   type ListItem,
   parseEmbedUrl,
+  parseFileUrl,
+  parseImageSource,
 } from './blocks'
 
 /**
@@ -69,9 +73,6 @@ function bnMarkdown(block: Exclude<DocBlock | ListItem['children'][number], { ty
   return rendered.replace(/\n+$/, '')
 }
 
-/** Characters in a node's title that would end the embed line's alt text or start other inline syntax. */
-const escapeAlt = (s: string) => s.replace(/\s+/g, ' ').replace(/[\\[\]`<]/g, (c) => `\\${c}`)
-
 const embedMarkdown = (block: Extract<DocBlock, { type: 'embed' }>, title: string) =>
   `![${escapeAlt(title)}](${embedUrl(block.props)})`
 
@@ -87,6 +88,8 @@ export const readerMarkdown = (block: DocBlock, md: string, titleOf: TitleOf) =>
 
 function renderSelf(block: DocBlock | ListItem['children'][number]): string {
   if (block.type === 'embed') return embedMarkdown(block, '')
+  // BlockNote would write a caption as HTML and drop the sizes.
+  if (block.type === 'image' && parseFileUrl(block.props.url)) return imageMarkdown(block.props)
   const self = bnMarkdown(block)
   // A marker alone reads back as that text ("*"). An item keeps its place with a space after it; a
   // heading has no such form, so an empty one shows nothing, like an empty paragraph.
@@ -197,6 +200,8 @@ function ainaShape(blocks: readonly BnBlock[]): unknown[] {
     if (b.type === 'image') {
       const embed = parseEmbedUrl(b.props.url)
       if (embed) return { id: b.id, type: 'embed', props: embed, children: [] }
+      const stored = parseImageSource(b.props.url)
+      if (stored) return { ...b, props: { ...b.props, ...stored }, children: ainaShape(b.children) }
     }
     if (b.type === 'heading' && b.props.isToggleable === false) {
       const { isToggleable: _, ...props } = b.props
