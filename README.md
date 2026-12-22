@@ -13,6 +13,7 @@ Aina 還在早期開發。現在能用的有這些：
 - 資料時光機：建立還原點、查看還原點當時的樹、倒回。
 - 每個專案有檔案庫：拖入檔案或資料夾、斷線續傳、預覽、標籤、舊版本。Agent 也能列出、下載和上傳檔案。
 - Agent 用 git 寫網頁：推送後自動建置，你預覽、上線、一鍵換回舊版。網頁用打開的人自己的權限讀寫專案資料。
+- 每個專案可以有一個「瀏覽器」：你允許的 Agent 用真的 Chromium 開網頁，你在旁邊即時看、暫停、接手和核准。預設關閉，要另外啟動，見下面的「瀏覽器」。
 - 用標題搜尋節點，用檔名和標籤搜尋檔案。
 - 用帳號密碼、passkey 或 OIDC 身分服務（例如 Pocket ID）登入，管理員在「設定 → 帳號和邀請」邀請人和管理帳號。身分服務支援 SCIM 時，在那邊移除的人會自動停用。
 - 網頁介面，以及同一個連接埠上的 API 和 MCP 端點（`/mcp`）。
@@ -22,7 +23,7 @@ Aina 還在早期開發。現在能用的有這些：
 - 文件、試算表、資料庫的編輯器。節點可以建立，但打開是空的。
 - 建立 Agent token 的介面。
 - 加密主金鑰。伺服器還不會產生 `master.key`，也還沒有存放密鑰的功能。
-- runner（執行指令和伺服器端程式）、瀏覽器、排程。
+- runner（執行指令和伺服器端程式）、排程。
 - 內建 HTTPS。要加密連線請放在反向代理或 VPN 後面。
 
 ## 用 Docker 啟動
@@ -94,6 +95,7 @@ AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d
 | `AINA_OIDC_NAME` | `SSO` | 按鈕上的名稱，例如 `Pocket ID`。 |
 | `AINA_OIDC_GROUP` | 空 | 這個群組的人第一次登入就建立帳號，之後每次用 SSO 登入也要還在群組裡。沒設時要有邀請，或在 SCIM 名冊裡。 |
 | `AINA_OIDC_ADMIN_GROUP` | 空 | 這個群組的人是管理員，每次用 SSO 登入時更新。沒設時 SSO 不改管理員身分。 |
+| `AINA_BROWSER` | 空 | 設成 `off` 就完全不提供瀏覽器。其他瀏覽器設定見下面的「瀏覽器」。 |
 | `PUID`、`PGID` | `1000` | `/data` 裡檔案的擁有者。Unraid 通常設 `99` 和 `100`。不可以是 `0`。 |
 
 容器啟動時是 root，只做一件事：讓 `/data` 屬於 `PUID:PGID`，然後切換成那個使用者執行伺服器。伺服器本身不用 root 執行。
@@ -150,6 +152,7 @@ Agent 寫的每個網頁都要有自己的網址，和 Aina 分開。這樣網�
 | `projects/<專案編號>/app.git/` | 專案裡所有網頁的程式碼，一個 git repo |
 | `projects/<專案編號>/app-builds/` | 建好的網頁，每一版一個資料夾 |
 | `projects/<專案編號>/uploads/` | 上傳到一半的檔案。24 小時沒有動靜就自動刪除 |
+| `users/<帳號編號>/browser/<專案編號>/` | 那個人在那個專案的瀏覽器：登入狀態、分頁清單和下載中的檔案。拿到它就等於拿到那些網站的登入，備份要收好。不在還原點裡。刪掉只會讓瀏覽器變回全新的 |
 | `pre-migration/` | 升級前自動複製的資料庫，見下面的「升級」 |
 | `*.db-wal`、`*.db-shm` | SQLite 的暫存檔，只在伺服器執行中出現。正常關閉時伺服器把內容寫回 `.db` 並刪掉它們。它們和 `.db` 是一組，不要單獨刪除 |
 
@@ -296,6 +299,87 @@ Aina 沒有一次登出所有人的功能。
 
 - Pocket ID 的 `APP_URL` 要和瀏覽器打開它的網址完全相同，passkey 才能用。只能是 HTTPS 或 `http://localhost:1411`。
 - Aina 直接跑在主機上時，`AINA_OIDC_ISSUER=http://localhost:1411` 可以用。Aina 也在容器裡時不行，因為容器裡的 `localhost` 是容器自己。這時請給 Pocket ID 一個兩邊都連得到的 HTTPS 網址。
+
+## 瀏覽器
+
+Agent 透過 MCP 操作真的 Chromium，你在「瀏覽器」節點上即時看、暫停、接手和核准。每個人在每個專案有自己的瀏覽器和登入狀態，別人看不到畫面，管理員也一樣。要用的人先在「設定 → Agent」替那個 Agent 打開「可以用瀏覽器」。
+
+> 容器的部分（`Dockerfile` 的 `browser`、`browser-gpu`、`single`，compose 的 `browser` 服務、seccomp 和顯示卡）**還沒有實際建置和執行過**。開發時只在 macOS 上驗證了程式本身。第一次啟動請照下面的「檢查」做一遍。
+
+### 用 compose 啟動
+
+要 Docker 26 以上。瀏覽器是另一個容器，看得到的只有 `/data/users` 和一個 socket，看不到資料庫和專案。
+
+```sh
+COMPOSE_PROFILES=browser AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d --build
+```
+
+- `/data` 掛的是主機路徑（例如 Unraid）時，把 `browser` 服務的第一個 volume 改成 `- /mnt/cache/appdata/aina/users:/profiles`，舊版 Docker 也適用。
+- `deploy/browser-seccomp.json` 是 Docker 預設的清單，加上 Chromium 自己的沙箱要用的四個系統呼叫（`clone`、`unshare`、`setns`、`chroot`）。少了它 Chromium 不會啟動，畫面會說是沙箱的問題。不要改用 `seccomp=unconfined`、`privileged` 或 `--no-sandbox`，網頁裡的惡意程式就靠沙箱擋。
+- 主機關掉了 user namespace 也會有同樣的訊息。Debian 系看 `sysctl kernel.unprivileged_userns_clone`，Ubuntu 看 `sysctl kernel.apparmor_restrict_unprivileged_userns`。
+- Chromium 的安全更新要重新建置才會拿到：`docker compose build --pull --no-cache browser`，建議每個月做一次。
+
+### 一個容器
+
+不用 compose 時，`docker build --target single -t aina-single .` 會做出含 Chromium 的映像。啟動時加 `--init --shm-size 1g --security-opt seccomp=deploy/browser-seccomp.json`。這種跑法隔離比較弱：瀏覽器程式和 Aina 是同一個系統使用者，只靠 Chromium 的沙箱隔開。開發機直接執行也一樣，它會找系統上的 Chromium 或 Playwright 裝的那一份。
+
+找不到 Chromium 時 Aina 照常運作，瀏覽器節點和管理員設定會說明原因。
+
+### 設定
+
+有 `browser` 服務時設在那個服務，一個容器時設在 Aina。
+
+| 變數 | 預設 | 說明 |
+|---|---|---|
+| `AINA_BROWSER_MAX`、`AINA_BROWSER_MAX_PER_PERSON` | `4`、`2` | 同時開著的瀏覽器，全部和每個人。 |
+| `AINA_BROWSER_MEMORY_MB` | `2048` | 一個瀏覽器的記憶體上限，超過就關閉，分頁會留著。 |
+| `AINA_BROWSER_IDLE_MINUTES` | `10` | 沒有人看也沒有 Agent 用多久就關閉。再打開時恢復分頁。 |
+| `AINA_BROWSER_ALLOW_PRIVATE` | 空 | 瀏覽器預設連不到內網、本機和 Aina 自己。要開放就列出 `主機:埠`，用逗號分隔，對所有人有效。 |
+| `AINA_BROWSER_GPU` | `off` | `off`、`auto`、`intel` 或 `nvidia`，見下面。 |
+| `AINA_CHROMIUM` | 空 | Chromium 的位置，映像已經設好。 |
+
+### 顯示卡加速
+
+加速的是網頁本身的繪製（Intel 另外包括影片解碼）。傳到你畫面上的影像由 Chromium 用 CPU 壓成 JPEG，**不會因此變快**。一般網頁差別不大，有 WebGL、地圖、大量動畫或影片時才有感。NVIDIA 沒有影片解碼，因為 Linux 的 Chromium 解影片走 VA-API。
+
+顯示卡找不到、沒有用上或一直當掉時，會自動改用 CPU，瀏覽器照常能用。不需要也不要加 `privileged`、`--disable-gpu-sandbox` 或整個 `/dev/dri`。
+
+**Intel（例如 UHD 730）**
+
+1. 主機上要有 `/dev/dri/renderD128`。Unraid 沒有的話，在 `/boot/config/modprobe.d/` 確認沒有停用 `i915`，再重開。
+2. 有兩張卡時，確認哪一個是 Intel：`cat /sys/class/drm/renderD128/device/vendor`，`0x8086` 是 Intel，`0x10de` 是 NVIDIA。不是 128 就設 `RENDER_NODE=/dev/dri/renderD129`。
+3. 啟動：
+
+   ```sh
+   COMPOSE_PROFILES=browser RENDER_GID=$(stat -c %g /dev/dri/renderD128) \
+     docker compose -f compose.yaml -f compose.gpu-intel.yaml up -d --build
+   ```
+
+**NVIDIA（例如 RTX 5060 Ti）**
+
+1. 主機先裝驅動和 NVIDIA Container Toolkit。Unraid 在 Apps 裝「Nvidia-Driver」外掛，兩樣都有。主機上 `nvidia-smi` 要看得到卡。
+2. 啟動：
+
+   ```sh
+   COMPOSE_PROFILES=browser \
+     docker compose -f compose.yaml -f compose.gpu-nvidia.yaml up -d --build
+   ```
+
+兩張都有時建議先用 Intel：省電，影片解碼也有，5060 Ti 留給別的工作。
+
+### 檢查
+
+在主機上照順序做，每一步都附上應該看到的結果。
+
+1. `docker compose --profile browser ps`：`aina` 是 healthy，`browser` 是 running。
+2. `docker compose logs browser`：有 `browser program ready: /usr/lib/chromium/chromium`。
+3. `docker compose exec browser ls /data`：應該失敗，因為這個容器裡沒有 `/data`。
+4. 在 Aina 建立「瀏覽器」節點，自己開 `https://example.com`，看得到畫面。看到沙箱的訊息就回頭檢查 seccomp 和 user namespace。
+5. 開 `http://<NAS 的 IP>` 和 `http://169.254.169.254`：兩個都要被拒絕。
+6. 沙箱：在網址列開不了 `chrome://sandbox`（被擋是對的），所以看程序。`docker compose exec browser sh -c "cat /proc/[0-9]*/cmdline | tr '\\0' ' ' | grep -o -- '--[a-z-]*no-sandbox\|--disable-gpu-sandbox' | wc -l"` 要是 `0`。
+7. 顯示卡（有設才做）：開一個網頁，等 10 秒，`docker compose logs browser | grep graphics`。用上了會是 `using gpu`、`gpu_compositing enabled` 和卡的名稱，這是 Chromium 自己回報的。是 `using cpu` 就看 `note`：`no_device` 是裝置沒掛進來，`not_used` 是驅動不通，`gpu_crashed` 是當掉後退回 CPU。管理員設定裡也看得到。
+8. Intel 影片解碼：`docker compose exec browser vainfo --display drm --device /dev/dri/renderD128` 要列出 `VAEntrypointVLD`，而且上一步的 `video_decode` 是 `enabled`。
+9. `docker compose stop browser`，再到主機 `ps aux | grep -c '[c]hromium'`：要是 `0`。
 
 ## 用 HTTP 的風險
 

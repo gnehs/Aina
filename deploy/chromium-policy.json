@@ -1,0 +1,7 @@
+{
+  "URLBlocklist": ["file://*", "chrome://*", "devtools://*", "view-source:*"],
+  "ExtensionInstallBlocklist": ["*"],
+  "PasswordManagerEnabled": false,
+  "AutofillAddressEnabled": false,
+  "AutofillCreditCardEnabled": false
+}

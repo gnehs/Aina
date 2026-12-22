@@ -13,6 +13,7 @@ COPY web web
 # The web app shares pure rules with the server (web/src imports from server/src).
 COPY server server
 RUN bun run build:web
+RUN bun build server/src/browser/main.ts --target bun --outfile browser.js
 
 FROM oven/bun:${BUN_VERSION}-alpine AS prod-deps
 WORKDIR /app
@@ -23,7 +24,54 @@ COPY web/package.json web/
 COPY patches patches
 RUN bun install --frozen-lockfile --production --filter @aina/server --filter @aina/sdk
 
-FROM oven/bun:${BUN_VERSION}-alpine
+# The browser program and Chromium, for the `browser` service in compose.yaml. It holds one bundled
+# file of Aina's: no server code, no database code. Debian, because Chromium's sandbox, fonts and
+# graphics drivers are packaged for it. The Aina image below stays small and has no Chromium.
+FROM oven/bun:${BUN_VERSION}-slim AS browser
+RUN apt-get update \
+	&& apt-get install -y --no-install-recommends ca-certificates chromium fonts-noto-cjk fonts-noto-color-emoji \
+	&& rm -rf /var/lib/apt/lists/*
+# A second lock on what the program already refuses.
+COPY deploy/chromium-policy.json /etc/chromium/policies/managed/aina.json
+COPY --from=build /app/browser.js /opt/aina/browser.js
+# The real program, not Debian's wrapper script, which adds switches of its own.
+ENV NODE_ENV=production HOME=/tmp AINA_CHROMIUM=/usr/lib/chromium/chromium
+USER 1000:1000
+CMD ["bun", "/opt/aina/browser.js"]
+
+# The same with drivers for Intel and NVIDIA cards, amd64 only. NVIDIA's own files come from the host.
+FROM browser AS browser-gpu
+USER 0:0
+RUN apt-get update \
+	&& apt-get install -y --no-install-recommends intel-media-va-driver mesa-va-drivers mesa-vulkan-drivers \
+		libgl1-mesa-dri libegl1 libgles2 libvulkan1 vainfo \
+	&& rm -rf /var/lib/apt/lists/*
+USER 1000:1000
+
+# Aina and Chromium in one container, for people without compose. Less separated: see the README.
+FROM browser AS single
+USER 0:0
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+ENV AINA_DATA=/data PORT=3000
+COPY --from=prod-deps /app/node_modules node_modules
+COPY package.json ./
+COPY server server
+COPY --from=prod-deps /app/server/node_modules server/node_modules
+COPY sdk sdk
+COPY --from=prod-deps /app/sdk/node_modules sdk/node_modules
+COPY --from=build /app/web/dist web/dist
+COPY docker-entrypoint.sh /usr/local/bin/
+RUN mkdir /data && chown 1000:1000 /data
+VOLUME /data
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+	CMD bun -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+ENTRYPOINT ["docker-entrypoint.sh"]
+CMD ["bun", "server/src/main.ts"]
+
+# Last, so that a plain `docker build .` makes this one.
+FROM oven/bun:${BUN_VERSION}-alpine AS aina
 # git keeps the code of agent-made pages. The server runs it only on repos it made itself.
 RUN apk add --no-cache su-exec git
 WORKDIR /app

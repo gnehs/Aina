@@ -1,7 +1,9 @@
 services:
   aina:
     # Build from this checkout. To use a published image instead, replace `build` with `image:`.
-    build: .
+    build:
+      context: .
+      target: aina
     image: aina:local
     restart: unless-stopped
     ports:
@@ -35,6 +37,8 @@ services:
       # Largest single file, and all files of one project together, in MB.
       # AINA_MAX_FILE_MB: "2048"
       # AINA_MAX_PROJECT_FILES_MB: "51200"
+      # Where the `browser` service below listens. Without that service, browsers are simply off.
+      AINA_BROWSER_SOCKET: /run/aina-browser/b.sock
       # Log in with an identity service such as Pocket ID. The README has the steps. Keep the
       # secret in an .env file beside this one, or mount it and set AINA_OIDC_CLIENT_SECRET_FILE.
       # AINA_OIDC_ISSUER: "https://id.example.com"
@@ -47,8 +51,74 @@ services:
       # The only data volume. On Unraid or a NAS, replace it with a path on a cache pool or a
       # local disk, such as /mnt/cache/appdata/aina:/data, not a /mnt/user share.
       - aina-data:/data
+      - browser-socket:/run/aina-browser
     # Time Docker waits after SIGTERM before it sends SIGKILL.
     stop_grace_period: 20s
 
+  # Chromium for agents, off until asked for: COMPOSE_PROFILES=browser docker compose up -d --build
+  # The README ("瀏覽器") has the steps and the checks. It sees browser profiles and nothing else of
+  # /data, and is not on Aina's network.
+  browser:
+    profiles: [browser]
+    build:
+      context: .
+      target: browser
+    image: aina-browser:local
+    restart: unless-stopped
+    # Aina makes /data/users when it starts, and the mount below needs it to exist.
+    depends_on:
+      aina:
+        condition: service_healthy
+    # The same owner as Aina's files, and never root: Chromium has no sandbox as root.
+    user: "${PUID:-1000}:${PGID:-1000}"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      # Docker's default list plus the four calls Chromium's own sandbox is made of. Without it
+      # Chromium refuses to start. Never replace it with seccomp=unconfined or --no-sandbox.
+      - seccomp=./deploy/browser-seccomp.json
+    environment:
+      AINA_BROWSER_SOCKET: /run/aina-browser/b.sock
+      AINA_BROWSER_USERS: /profiles
+      # The browser must never open Aina itself, so it has to know Aina's addresses.
+      AINA_ORIGIN: "${AINA_ORIGIN:-http://localhost:${AINA_PORT:-3000}}"
+      TZ: "${TZ:-Asia/Taipei}"
+      # Browsers at once, for everyone and for one person; memory of one browser in MB; idle minutes.
+      # AINA_BROWSER_MAX: "4"
+      # AINA_BROWSER_MAX_PER_PERSON: "2"
+      # AINA_BROWSER_MEMORY_MB: "2048"
+      # AINA_BROWSER_IDLE_MINUTES: "10"
+      # Addresses inside your network that agents may open, as host:port. Everyone who may use a
+      # browser gets them, so leave this out unless you need it.
+      # AINA_BROWSER_ALLOW_PRIVATE: "192.168.1.20:8123"
+    volumes:
+      # Needs Docker 26 or newer. If /data above is a path on the host, use its users folder instead:
+      # - /mnt/cache/appdata/aina/users:/profiles
+      - type: volume
+        source: aina-data
+        target: /profiles
+        volume:
+          subpath: users
+      - browser-socket:/run/aina-browser
+    tmpfs:
+      - /tmp:mode=1777
+    shm_size: 1gb
+    mem_limit: 6g
+    pids_limit: 2000
+    networks: [browser]
+    stop_grace_period: 15s
+
+networks:
+  # Only the way out to the internet. The program itself refuses addresses inside your network.
+  browser:
+
 volumes:
   aina-data:
+  browser-socket:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "uid=${PUID:-1000},gid=${PGID:-1000},mode=0700"
