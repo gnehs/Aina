@@ -1702,7 +1702,6 @@ export const text = {
     },
     statusHint: {
       human: '它現在看不到畫面。交還後，你填的密碼和其他內容也不會給它看。',
-      own: 'Agent 看不到這個分頁，但會共用登入狀態。',
       paused: '它的動作會被退回，直到你按繼續。',
     },
     pause: '暫停',
@@ -1713,8 +1712,9 @@ export const text = {
     resumeOf: (name: string) => `讓 ${name} 繼續`,
     takeOf: (name: string) => `接手 ${name} 的分頁`,
     giveBackTo: (name: string) => `交還給 ${name}`,
-    field: '輸入到網頁。按 F6 離開',
+    field: '輸入到網頁',
     fieldHint: '鍵盤輸入會送到網頁，按 F6 離開。',
+    ownTabs: 'Agent 看不到你的分頁，但會共用登入狀態。',
     keyboard: '鍵盤',
     wideLayout: '電腦版面',
     phoneLayout: '手機版面',

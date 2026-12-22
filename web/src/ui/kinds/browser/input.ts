@@ -44,6 +44,17 @@ const enter = '\r'
 /** On a Mac, Ctrl with a click is the right button. */
 const isMac = /^(Mac|iP)/.test(navigator.platform)
 
+/** Whether the person last moved about with the keyboard. What they type into the page does not count. */
+let byKeys = false
+window.addEventListener('pointerdown', () => (byKeys = false), true)
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (!(e.target instanceof Element && e.target.classList.contains('browser-field'))) byKeys = true
+  },
+  true,
+)
+
 export function takeInput({ canvas, field, size, touch, send, press, menu, copy, leave }: Surface): () => void {
   const off = new AbortController()
   const on = { signal: off.signal }
@@ -134,6 +145,7 @@ export function takeInput({ canvas, field, size, touch, send, press, menu, copy,
         return
       }
       place(e)
+      delete field.dataset.keys
       field.focus({ preventScroll: true })
       const again =
         e.timeStamp - last.time < DOUBLE_MS &&
@@ -308,6 +320,8 @@ export function takeInput({ canvas, field, size, touch, send, press, menu, copy,
     },
     on,
   )
+  // A text field always counts as :focus-visible, so the ring is asked for by hand.
+  field.addEventListener('focus', () => field.toggleAttribute('data-keys', byKeys), on)
   field.addEventListener('blur', () => down.clear(), on)
 
   return () => {

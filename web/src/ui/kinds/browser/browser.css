@@ -39,12 +39,8 @@
     visibility: hidden;
   }
 
-  &[data-control] {
-    box-shadow: 0 0 0 2px var(--accent);
-
-    & canvas {
-      touch-action: none;
-    }
+  &[data-control] canvas {
+    touch-action: none;
   }
 }
 
@@ -102,8 +98,14 @@
   pointer-events: none;
 }
 
-.browser-screen:has(.browser-field:focus-visible) {
-  box-shadow: 0 0 0 3px var(--accent);
+/* Drawn inside the picture's edges: it fills its room, so anything outside would be cut off. */
+.browser-screen:has(.browser-field[data-keys]:focus)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+  pointer-events: none;
 }
 
 .browser-over {
@@ -165,6 +167,12 @@
     overflow-x: auto;
     scrollbar-width: none;
   }
+}
+
+.browser-tab-tools {
+  display: flex;
+  gap: 4px;
+  margin-inline-start: auto;
 }
 
 .browser-tab {
@@ -282,11 +290,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-}
-
-.browser-keys {
-  padding: 5px 12px;
-  font-size: 12.5px;
 }
 
 /* What waits for the person */

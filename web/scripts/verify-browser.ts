@@ -395,6 +395,27 @@ async function checkFills(page: Page) {
   throw new Error(`the page does not fill its room: ${last}`)
 }
 
+/** The person's own tab: no bar of words above or below, the picture from the address to the bottom. */
+async function checkBare(page: Page) {
+  assert((await page.locator('.browser-bar').count()) === 0, 'there is a bar over the own tab')
+  await checkFills(page)
+  const [address, stage, main] = await Promise.all(
+    ['.browser-address', '.browser-stage', '.browser-main'].map((s) => page.locator(s).boundingBox()),
+  )
+  assert(address && stage && main, 'nothing to measure')
+  assert(Math.abs(address.y + address.height - stage.y) <= 1, 'something is between the address and the page')
+  assert(Math.abs(stage.y + stage.height - (main.y + main.height)) <= 1, 'something is under the page')
+}
+const ringed = (page: Page) =>
+  page.locator('.browser-screen').evaluate((el) => getComputedStyle(el, '::after').outlineStyle === 'solid')
+async function tabTo(page: Page, className: string) {
+  for (let i = 0; i < 20; i++) {
+    await page.keyboard.press('Tab')
+    if (await page.evaluate((c) => document.activeElement?.className === c, className)) return
+  }
+  throw new Error(`Tab does not reach .${className}`)
+}
+
 const chromiums = () =>
   execFileSync('ps', ['-axo', 'command='], { maxBuffer: 1 << 26 })
     .toString()
@@ -663,8 +684,8 @@ try {
     await page.getByRole('button', { name: '開新分頁' }).click()
     await page.getByRole('textbox', { name: '網址' }).fill(SITE)
     await page.keyboard.press('Enter')
-    await bar.getByText('這是你自己的分頁').waitFor()
     await page.getByRole('img', { name: '瀏覽器畫面：木與光燈具' }).waitFor()
+    await checkBare(page)
     await page.waitForTimeout(300)
     await watchSpot(page)
     const took: number[] = []
@@ -677,8 +698,22 @@ try {
     measured.push(`press on the picture → the picture changes: ${took.join(', ')} ms`)
     assert(Math.max(...took) < 1000, `too slow: ${took}`)
     assert((await refused('browser_read', { tab: 't2' })).includes('沒有分頁'), 'the agent reads the person’s tab')
+    const typing = page.getByRole('textbox', { name: '輸入到網頁', description: /按 F6 離開/ })
+    assert(await typing.evaluate((el) => el === document.activeElement), 'the keyboard is not on the page')
+    assert(!(await ringed(page)), 'a press with the mouse draws the focus ring')
     await page.keyboard.press('F6')
     assert(await page.evaluate(() => document.activeElement?.id === 'browser-address'), 'F6 does not leave the page')
+    await tabTo(page, 'browser-field')
+    assert(await ringed(page), 'no focus ring after moving there by keyboard')
+    await shot(page, 'keyboard-focus')
+    await pressAt(page, 700, 600)
+    assert(!(await ringed(page)), 'the ring stays after a press with the mouse')
+    await detailsOf(page).click()
+    await page.getByText('Agent 看不到你的分頁，但會共用登入狀態。').waitFor()
+    await page.locator('#node-details').getByText('鍵盤輸入會送到網頁，按 F6 離開。').waitFor()
+    await shot(page, 'own-details')
+    await page.getByRole('button', { name: '關閉詳細資訊' }).click()
+    await page.locator('#node-details').waitFor({ state: 'detached' })
     await page.emulateMedia({ colorScheme: 'dark' })
     await shot(page, 'desktop-dark')
     await page.emulateMedia({ colorScheme: 'light' })
@@ -845,6 +880,26 @@ try {
     await m.getByRole('menuitem', { name: '複製連結網址' }).waitFor()
     await shot(m, 'mobile-menu')
     await m.keyboard.press('Escape')
+    await m.getByRole('menu', { name: '網頁選單' }).waitFor({ state: 'detached' })
+    const agents = m.locator('.browser-tab[data-shown] .browser-tab-pick')
+    const back = (await agents.getAttribute('title')) ?? ''
+    // Their own tab: the two buttons sit beside the tabs.
+    await m.locator('.browser-tab-pick', { hasText: '我的分頁' }).first().tap()
+    await m.getByRole('button', { name: '電腦版面' }).waitFor()
+    await m.getByRole('button', { name: '鍵盤' }).waitFor()
+    await checkBare(m)
+    await m.waitForTimeout(500)
+    await shot(m, 'mobile-own-dark')
+    await m.emulateMedia({ colorScheme: 'light' })
+    await shot(m, 'mobile-own-light')
+    await m.emulateMedia({ colorScheme: 'dark' })
+    const tools = await m.locator('.browser-tab-tools').boundingBox()
+    assert(tools && tools.x + tools.width <= 390, `the buttons are off the screen: ${JSON.stringify(tools)}`)
+    await m
+      .locator('.browser-tab-pick', { hasText: AGENT })
+      .and(m.getByTitle(back, { exact: true }))
+      .first()
+      .tap()
     const icons = await checkIconsOpaque(m)
     assert(icons.length === 0, icons.join('; '))
     await m

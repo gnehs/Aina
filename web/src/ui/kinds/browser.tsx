@@ -15,7 +15,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react'
-import { type FormEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { DeskState } from '../../../../server/src/actions/browser'
 import type { PageSize } from '../../../../server/src/browser/protocol'
 import { api } from '../../api/client'
@@ -206,15 +206,42 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
 
   const allowed = desk.agents.filter((a) => a.state !== null)
   const status = agent ? statusOf(agent) : t.status.own
-  const hint = !tab
-    ? null
-    : tab.lane === null
-      ? t.statusHint.own
-      : agent?.state === 'human'
-        ? t.statusHint.human
-        : agent?.state === 'paused'
-          ? t.statusHint.paused
-          : null
+  const hint = agent?.state === 'human' ? t.statusHint.human : agent?.state === 'paused' ? t.statusHint.paused : null
+  /** What the person's own hand needs: in the bar over an agent's tab, beside the tabs over their own. */
+  const handTools = (small: boolean) => {
+    const look = small ? 'icon-button' : 'button small'
+    const size = small ? 17 : 15
+    const layout = wideAnyway ? t.phoneLayout : t.wideLayout
+    const Layout = wideAnyway ? Smartphone : Monitor
+    return (
+      <>
+        {control && narrow ? (
+          <button
+            type="button"
+            className={look}
+            aria-label={small ? layout : undefined}
+            title={small ? layout : undefined}
+            onClick={() => setWideAnyway(!wideAnyway)}
+          >
+            <Layout size={size} strokeWidth={1.75} aria-hidden="true" />
+            {small ? null : layout}
+          </button>
+        ) : null}
+        {control && coarse ? (
+          <button
+            type="button"
+            className={look}
+            aria-label={small ? t.keyboard : undefined}
+            title={small ? t.keyboard : undefined}
+            onClick={() => field.current?.focus()}
+          >
+            <Keyboard size={size} strokeWidth={1.75} aria-hidden="true" />
+            {small ? null : t.keyboard}
+          </button>
+        ) : null}
+      </>
+    )
+  }
   const waitingWords = allowed.flatMap((a) => [
     ...(a.help ? [t.needs.help(a.name)] : []),
     ...(a.approvals.length ? [t.needs.approval(a.name)] : []),
@@ -239,6 +266,7 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
           }}
           onAdd={() => setAdding(true)}
           onClose={(id) => void run(() => api.call('browser.close_tab', { projectId, tab: id }))}
+          tools={tab?.lane === null ? handTools(true) : null}
         />
 
         <AddressBar
@@ -254,40 +282,17 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
           onReload={() => live.send({ type: 'input', input: { type: 'go', to: 'reload' } })}
         />
 
-        {tab ? (
-          <div className="browser-bar" data-state={agent?.state ?? 'own'} data-acting={agent?.acting || undefined}>
+        {tab && tab.lane !== null ? (
+          <div className="browser-bar" data-state={agent?.state} data-acting={agent?.acting || undefined}>
             <span className="browser-bar-icon" aria-hidden="true">
-              {control ? (
-                tab.lane === null ? (
-                  <UserRound size={17} strokeWidth={1.75} />
-                ) : (
-                  <Hand size={17} strokeWidth={1.75} />
-                )
-              ) : (
-                <Bot size={17} strokeWidth={1.75} />
-              )}
+              {control ? <Hand size={17} strokeWidth={1.75} /> : <Bot size={17} strokeWidth={1.75} />}
             </span>
             <div className="browser-bar-text">
               <strong>{status}</strong>
               {hint ? <span className="muted">{hint}</span> : null}
             </div>
             <div className="browser-bar-actions">
-              {control && narrow ? (
-                <button type="button" className="button small" onClick={() => setWideAnyway(!wideAnyway)}>
-                  {wideAnyway ? (
-                    <Smartphone size={15} strokeWidth={1.75} aria-hidden="true" />
-                  ) : (
-                    <Monitor size={15} strokeWidth={1.75} aria-hidden="true" />
-                  )}
-                  {wideAnyway ? t.phoneLayout : t.wideLayout}
-                </button>
-              ) : null}
-              {control && coarse ? (
-                <button type="button" className="button small" onClick={() => field.current?.focus()}>
-                  <Keyboard size={15} strokeWidth={1.75} aria-hidden="true" />
-                  {t.keyboard}
-                </button>
-              ) : null}
+              {handTools(false)}
               {agent?.state === 'on' ? (
                 <button type="button" className="button small" disabled={busy} onClick={() => steer(agent, 'pause')}>
                   <Pause size={15} strokeWidth={1.75} aria-hidden="true" />
@@ -414,7 +419,6 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
             </p>
           ) : null}
         </div>
-        {control && !coarse ? <p className="browser-keys muted">{t.fieldHint}</p> : null}
       </div>
       <PageMenu
         live={live}
@@ -441,6 +445,9 @@ function Asleep({ onReopen }: { onReopen: () => void }) {
   )
 }
 
+/** The row scrolls, and the buttons beside it can leave room for little more than one tab. */
+const reveal = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+
 function Tabs({
   tabs,
   agents,
@@ -450,7 +457,9 @@ function Tabs({
   onPick,
   onAdd,
   onClose,
+  tools,
 }: {
+  tools: ReactNode
   tabs: readonly Tab[]
   agents: readonly DeskAgent[]
   shown: string | null
@@ -469,7 +478,12 @@ function Tabs({
           const owner = x.lane === null ? null : names.get(x.lane)
           const title = x.title || t.untitled
           return (
-            <li key={x.id} className="browser-tab" data-shown={x.id === shown || undefined}>
+            <li
+              key={x.id}
+              ref={x.id === shown ? reveal : undefined}
+              className="browser-tab"
+              data-shown={x.id === shown || undefined}
+            >
               <button
                 type="button"
                 className="browser-tab-pick"
@@ -509,6 +523,7 @@ function Tabs({
           <Plus size={17} strokeWidth={1.75} aria-hidden="true" />
         </button>
       ) : null}
+      <div className="browser-tab-tools">{tools}</div>
     </nav>
   )
 }
