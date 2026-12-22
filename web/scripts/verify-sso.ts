@@ -77,7 +77,6 @@ let server: ChildProcess | null = null
 let serverLog = ''
 async function startServer() {
   const proc = spawn('bun', ['server/src/main.ts'], { cwd: REPO, env, stdio: ['ignore', 'pipe', 'pipe'] })
-  server = proc
   const keep = (chunk: Buffer) => {
     serverLog += chunk.toString()
   }
@@ -88,9 +87,13 @@ async function startServer() {
       (r) => r.ok,
       () => false,
     )
-    if (up) return
+    if (up) {
+      server = proc
+      return
+    }
     await Bun.sleep(100)
   }
+  proc.kill()
   throw new Error(`the server did not start:\n${serverLog}`)
 }
 async function stopServer() {
@@ -121,7 +124,8 @@ async function open(browser: Browser, opts: { scheme?: 'light' | 'dark'; mobile?
   const page = await context.newPage()
   page.on('console', (m) => {
     if (m.type() !== 'error' && m.type() !== 'warning') return
-    if (EXPECTED_HTTP.test(m.text())) expectedHttp++
+    // Pages left open keep asking while this script has the server down.
+    if (EXPECTED_HTTP.test(m.text()) || (!server && /ERR_CONNECTION_REFUSED/.test(m.text()))) expectedHttp++
     else consoleErrors.push(`${m.type()}: ${m.text()}`)
   })
   page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
@@ -178,9 +182,9 @@ const me = (page: Page) =>
       body: '{}',
     }).then((r) => r.text()),
   )
-/** The whole SSO section of the admin page, taller than the window. */
+/** Who can get in with SSO, and SCIM: taller than the window. */
 const shotSso = (page: Page, name: string) =>
-  page.getByRole('region', { name: 'SSO', exact: true }).screenshot({ path: join(OUT, `${name}.png`) })
+  page.getByRole('region', { name: '誰能登入', exact: true }).screenshot({ path: join(OUT, `${name}.png`) })
 
 const steps: { step: string; ok: boolean; detail?: string }[] = []
 let broken = false

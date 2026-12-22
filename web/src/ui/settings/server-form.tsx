@@ -211,7 +211,7 @@ export function SettingField({ item, value, onChange, saving, onReset, onBlur, c
         </select>
       ) : item.kind === 'origins' ? (
         <textarea
-          className="input"
+          className="input setting-lines"
           {...shared}
           {...plain}
           rows={3}
@@ -258,6 +258,7 @@ export function SettingField({ item, value, onChange, saving, onReset, onBlur, c
 function Source({ item, disabled, onReset }: { item: Setting; disabled: boolean; onReset: () => void }) {
   if (item.from === 'default') return null
   if (item.from === 'env') return <small className="setting-source">{t.fromEnv(item.env[0] ?? '')}</small>
+  const back = t.backTo(item.otherwise, item.otherwiseFrom === 'env')
   return (
     <small className="setting-source">
       {t.fromHere}
@@ -266,9 +267,9 @@ function Source({ item, disabled, onReset }: { item: Setting; disabled: boolean;
         className="link-button"
         disabled={disabled}
         onClick={onReset}
-        aria-label={t.backOf(item.label)}
+        aria-label={t.backOf(back, item.label)}
       >
-        {t.backTo(item.otherwise, item.otherwiseFrom === 'env')}
+        {back}
       </button>
     </small>
   )
