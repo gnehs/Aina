@@ -53,6 +53,10 @@ export type Clash = CellClash | RowClash
 
 export const clashKey = (c: Clash) => (c.kind === 'row' ? c.rowId : `${c.rowId} ${c.column.id}`)
 
+/** What changing the columns does to the values in them, as of `basis`. */
+export type Preview = { readonly effects: Effects; readonly basis: number }
+export type SchemaChange = { readonly effects: Effects; readonly changeId: string | null }
+
 export type SaveStatus =
   | { readonly kind: 'idle' }
   | { readonly kind: 'saving' }
@@ -68,9 +72,7 @@ export type Link = {
   /** The id of the change it became, or null when it changed nothing. */
   writeRows(input: Omit<Input<'database.write_rows'>, Target>): Promise<string | null>
   setView(input: Omit<Input<'database.set_view'>, Target>): Promise<void>
-  changeSchema(
-    input: Omit<Input<'database.change_schema'>, Target>,
-  ): Promise<{ effects: Effects; changeId: string | null }>
+  changeSchema(input: Omit<Input<'database.change_schema'>, Target> & { dry_run?: boolean }): Promise<SchemaChange>
   /** Undoes a change; false, once the person has been told why, when it was refused. Throws without an answer. */
   undo(changeId: string): Promise<boolean>
   /** Who last wrote each row, among the latest changes. */
@@ -881,40 +883,63 @@ export class TableSession {
   }
 
   /** What changing the columns this way would do, without doing it. null: it could not be asked. */
-  preview(ops: ColumnOp[]): Promise<Effects | null> {
-    return this.change(ops, { discard: true, dry_run: true }).then((r) => r?.effects ?? null)
+  preview(ops: ColumnOp[]): Promise<Preview | null> {
+    return this.run(async () => {
+      await this.saveNow()
+      return this.changeSchema(async (basis) => {
+        const { effects } = await this.link.changeSchema({ basis, ops, discard: true, dry_run: true })
+        return { effects, basis }
+      })
+    })
+  }
+
+  /** Changes the columns. These need the server: what they do to ten thousand cells is not guessed here. */
+  change(ops: ColumnOp[]): Promise<SchemaChange | null> {
+    return this.run(async () => {
+      await this.saveNow()
+      return this.changeSchema(async (basis) => this.changed(await this.link.changeSchema({ basis, ops })))
+    })
   }
 
   /**
-   * Changes the columns. These need the server: what they do to ten thousand cells is not guessed here.
-   * A refusal because something changed meanwhile is tried again, except when values are being thrown
-   * away on purpose: the person agreed to what was there then.
+   * Changes them as `agreed`: with what that preview said is lost, and nothing more. `stale` when the
+   * values it was about have changed since; then nothing was done, and there is a new preview to agree to.
    */
-  async change(
-    ops: ColumnOp[],
-    options: { discard?: boolean; dry_run?: boolean } = {},
-  ): Promise<{ effects: Effects; changeId: string | null } | null> {
+  changeAgreed(ops: ColumnOp[], agreed: Preview): Promise<SchemaChange | 'stale' | null> {
     return this.run(async () => {
       await this.saveNow()
-      for (let tries = 0; ; tries++) {
-        try {
-          const done = await this.link.changeSchema({ basis: this.basis, ops, ...options })
-          if (options.dry_run) return done
-          await this.syncNow()
-          this.pinned.clear()
-          this.arrange()
-          return done
-        } catch (error) {
-          const stale = failureOf(error).code === 'conflict' && (options.dry_run || !options.discard)
-          if (stale && tries < 3) {
-            await this.syncNow().catch(() => undefined)
-            continue
-          }
+      try {
+        const discard = agreed.effects.some((e) => e.lost > 0)
+        return await this.changed(await this.link.changeSchema({ basis: agreed.basis, ops, discard }))
+      } catch (error) {
+        if (failureOf(error).code === 'conflict') return 'stale'
+        this.link.report(error)
+        return null
+      }
+    })
+  }
+
+  private async changed(done: SchemaChange): Promise<SchemaChange> {
+    // It is done, whether or not it can be read just now; the next read shows it.
+    await this.syncNow().catch(() => undefined)
+    this.pinned.clear()
+    this.arrange()
+    return done
+  }
+
+  /** Asks again from what is there now while something changed under it: nothing is lost by that. */
+  private async changeSchema<T>(ask: (basis: number) => Promise<T>): Promise<T | null> {
+    for (let tries = 0; ; tries++) {
+      try {
+        return await ask(this.basis)
+      } catch (error) {
+        if (failureOf(error).code !== 'conflict' || tries === 3) {
           this.link.report(error)
           return null
         }
+        await this.syncNow().catch(() => undefined)
       }
-    })
+    }
   }
 }
 

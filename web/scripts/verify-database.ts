@@ -1141,6 +1141,30 @@ try {
     await dismissToasts(page)
   })
 
+  await step('確認要清掉幾格的時候別人又填了值：先更新數字再問一次，不會多清', async () => {
+    const { page } = ann
+    const it = await situation(page, '確認', [{ 名稱: 'a', 日期: '2026-01-01' }, { 名稱: 'b' }, { 名稱: 'c' }])
+    await header(page, '日期').click()
+    await pick(page, '刪除欄位')
+    const dialog = page.getByRole('alertdialog')
+    await dialog.getByText('這一欄有 1 格有內容').waitFor()
+    await it.write({
+      rows: [
+        { rowId: it.ids[1], cells: { 日期: '2026-02-02' } },
+        { rowId: it.ids[2], cells: { 日期: '2026-03-03' } },
+      ],
+    })
+    await page.waitForTimeout(3500)
+    await dialog.getByRole('button', { name: '刪除' }).click()
+    await dialog.getByText('這一欄有 3 格有內容').waitFor()
+    await dialog.getByText('剛才有人改了這一欄').waitFor()
+    same('nothing cleared yet', (await it.cells()).filter((c) => c.日期).length, 3)
+    await shot(page, 'confirm-again')
+    await dialog.getByRole('button', { name: '刪除' }).click()
+    await header(page, '日期').waitFor({ state: 'detached' })
+    await dismissToasts(page)
+  })
+
   await step('刪掉的那一列別人剛改過：先給看改了什麼，再選要留著還是刪掉', async () => {
     const { page } = ann
     const it = await situation(page, '刪除撞到修改', [{ 名稱: '清水寺' }, { 名稱: '嵐山' }])

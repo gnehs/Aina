@@ -18,22 +18,28 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { useId, useState } from 'react'
 import { type Column, nextColor, type OptionColor, optionColors } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
-import type { ColumnOp, Effects } from './session'
+import type { ColumnOp, Preview } from './session'
 import { keepComposing } from './values'
 
 const t = text.database
 
-export type Pending = { readonly column: Column; readonly op: ColumnOp; readonly effect: Effects[number] }
+export type Pending = {
+  readonly column: Column
+  readonly op: ColumnOp
+  readonly preview: Preview
+  /** They agreed once already, to numbers that were no longer true. */
+  readonly again: boolean
+}
 
-const wording = ({ column, op, effect }: Pending) => {
+const wording = ({ column, op }: Pending, lost: number) => {
   const c = t.confirm
   switch (op.op) {
     case 'retype':
-      return { title: c.retypeTitle(column.name, t.types[op.type]), lost: c.lost(effect.lost), submit: c.retype }
+      return { title: c.retypeTitle(column.name, t.types[op.type]), lost: c.lost(lost), submit: c.retype }
     case 'delete':
-      return { title: c.deleteTitle(column.name), lost: c.lostDelete(effect.lost), submit: c.delete }
+      return { title: c.deleteTitle(column.name), lost: c.lostDelete(lost), submit: c.delete }
     default:
-      return { title: c.optionsTitle(column.name), lost: c.lostOptions(effect.lost), submit: c.options }
+      return { title: c.optionsTitle(column.name), lost: c.lostOptions(lost), submit: c.options }
   }
 }
 
@@ -50,27 +56,33 @@ export function ConfirmChange({
   onConfirm: (p: Pending) => void
 }) {
   const c = t.confirm
-  const words = pending && wording(pending)
-  const kept = pending ? pending.effect.filled - pending.effect.lost - pending.effect.rewritten : 0
+  const effect = pending?.preview.effects[0]
+  const words = pending && effect && wording(pending, effect.lost)
+  const kept = effect ? effect.filled - effect.lost - effect.rewritten : 0
   return (
     <AlertDialog open={pending !== null} onOpenChange={(o) => (o ? undefined : onCancel())}>
       <AlertDialogBackdrop className="dialog-backdrop" />
       <AlertDialogContent className="dialog confirm">
-        {pending && words ? (
+        {pending && effect && words ? (
           <>
             <AlertDialogTitle className="dialog-title">{words.title}</AlertDialogTitle>
             <AlertDialogDescription className="dialog-description">
               {[
-                pending.effect.lost ? words.lost : '',
-                pending.effect.rewritten ? c.rewritten(pending.effect.rewritten) : '',
+                effect.lost ? words.lost : '',
+                effect.rewritten ? c.rewritten(effect.rewritten) : '',
                 kept > 0 ? c.kept(kept) : '',
               ].join('')}
             </AlertDialogDescription>
-            {pending.effect.samples.length ? (
+            {pending.again ? (
+              <p className="db-again" role="status">
+                {c.again}
+              </p>
+            ) : null}
+            {effect.samples.length ? (
               <div className="db-samples">
                 <p>{c.samples}</p>
                 <ul>
-                  {pending.effect.samples.map((s) => (
+                  {effect.samples.map((s) => (
                     <li key={s}>{s}</li>
                   ))}
                 </ul>
@@ -81,7 +93,7 @@ export function ConfirmChange({
               <AlertDialogClose className="button">{c.cancel}</AlertDialogClose>
               <button
                 type="button"
-                className={pending.effect.lost ? 'button db-danger' : 'button primary'}
+                className={effect.lost ? 'button db-danger' : 'button primary'}
                 disabled={busy}
                 onClick={() => onConfirm(pending)}
               >
