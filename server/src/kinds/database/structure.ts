@@ -350,7 +350,9 @@ export const columnFacts = (c: Column) => ({
   type: c.type,
   ...(isChoice(c) ? { options: c.options.map((o) => o.name) } : {}),
   // null: deleted, or out of the reader's sight. The id of what it was is left out along with the title.
-  ...(c.type === 'relation' ? { database: c.database ? { nodeId: c.target, title: c.database } : null } : {}),
+  ...(c.type === 'relation'
+    ? { database: c.database && c.target ? { nodeId: c.target, title: c.database } : null }
+    : {}),
   ...(c.inverseOf ? { readOnly: true, writeTo: c.inverseOf.name } : {}),
 })
 

@@ -83,7 +83,7 @@ function sqlValue(value: CellValue | undefined, column: Column): SqlValue {
   if (value === undefined || isBlank(value, column)) return null
   // Row ids, which are what the other table's _row_id is joined with.
   if (column.type === 'relation') return JSON.stringify(idsOf(value).filter((id) => refOf(column, id)))
-  if (column.type === 'file') return JSON.stringify(idsOf(value).map((id) => refOf(column, id)?.name ?? id))
+  if (column.type === 'file') return JSON.stringify(idsOf(value).flatMap((id) => refOf(column, id)?.name ?? []))
   const named = namedValue(value, column)
   if (typeof named === 'object') return JSON.stringify(named)
   return typeof named === 'boolean' ? Number(named) : named

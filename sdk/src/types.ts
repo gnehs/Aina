@@ -7,14 +7,29 @@
 /** 節點編號，例如 nd_01J…。要先寫進 aina.json 才讀得到。 */
 export type NodeId = string
 
-export type ColumnType = 'text' | 'number' | 'date' | 'bool' | 'select' | 'multi' | 'url'
-/** 日期是 2026-04-01 或 2026-04-01T09:30。選項用名稱，不是編號。 */
+export type ColumnType = 'text' | 'number' | 'date' | 'bool' | 'select' | 'multi' | 'url' | 'relation' | 'file'
+/**
+ * 日期是 2026-04-01 或 2026-04-01T09:30。選項用名稱，不是編號。
+ * 關聯和檔案讀到的是「名稱 (編號)」的陣列，用 links() 拆開；寫入時給編號或名稱，重名就要給編號。
+ */
 export type CellValue = string | number | boolean | string[]
 /** 寫入時的值。null 是清空。 */
 export type Cells = { [column: string]: CellValue | null }
 /** 沒有值的欄位不會出現在 cells 裡。 */
 export type Row = { rowId: string; cells: { [column: string]: CellValue | undefined } }
-export type ColumnInfo = { name: string; type: ColumnType; options?: string[] }
+export type ColumnInfo = {
+  name: string
+  type: ColumnType
+  options?: string[]
+  /** 關聯欄位連到的資料庫。null 是已刪除，或 aina.json 沒有宣告它，這時格子裡什麼都沒有。 */
+  database?: { nodeId: NodeId; title: string } | null
+  /** 別的資料庫連過來的，只能讀。要改就改那個資料庫的 writeTo 欄位。 */
+  readOnly?: boolean
+  writeTo?: string
+}
+
+/** 關聯或檔案格子裡的一筆。id 是那一列或那個檔案的編號。 */
+export type Link = { id: string; name: string }
 
 export type FilterOp = 'eq' | 'neq' | 'contains' | 'not_contains' | 'gt' | 'gte' | 'lt' | 'lte' | 'empty' | 'not_empty'
 
@@ -103,7 +118,9 @@ export type RowsState = {
 export interface Sdk {
   me(): Promise<Me>
   database(id: NodeId): Database
-  /** 對宣告過的資料庫下 SELECT。表名是資料庫的標題或編號，每列的編號在 _row_id。 */
+  /** 關聯或檔案格子裡的每一筆，順序不變。沒有值時是空陣列。 */
+  links(value: CellValue | undefined): Link[]
+  /** 對宣告過的資料庫下 SELECT。表名是資料庫的標題或編號，每列的編號在 _row_id。關聯欄位是編號的 JSON 陣列，用 json_each 接。 */
   sql(query: string): Promise<{ columns: string[]; rows: (string | number | null)[][]; total: number; more: boolean }>
   readDoc(id: NodeId): Promise<{ title: string; markdown: string }>
   readSheet(id: NodeId, tab: string, range: string): Promise<{ values: (string | number | boolean | null)[][] }>
