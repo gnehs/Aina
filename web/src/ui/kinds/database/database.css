@@ -124,7 +124,13 @@
 
 .db-clash-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+}
+
+.db-clash-said {
+  color: var(--ink-muted);
 }
 
 /* The table */
@@ -467,6 +473,13 @@
   gap: 4px;
   min-inline-size: 0;
   overflow: hidden;
+}
+
+.db-chip-count {
+  flex: none;
+  color: var(--ink-muted);
+  font-size: 12.5px;
+  line-height: 22px;
 }
 
 /* A row of another table: a card rather than a label, so it is not taken for an option. */
@@ -1584,6 +1597,13 @@ button.db-goto {
 }
 
 .db-gone-label,
+.db-held-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .db-note,
 .db-option-hint {
   color: var(--ink-muted);

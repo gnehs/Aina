@@ -4,7 +4,13 @@
  * the test's name.
  */
 import { afterAll, describe, expect, test } from 'bun:test'
-import { type CellValue, type Column, cellText, sameValue } from '../../../../../server/src/kinds/database/model'
+import {
+  type CellValue,
+  type Column,
+  cellText,
+  limits,
+  sameValue,
+} from '../../../../../server/src/kinds/database/model'
 import { cleanupTempDirs } from '../../../../../server/src/testing/tmp'
 import { createWorld } from '../../../../../server/src/testing/world'
 import { ApiError, type ApiFailure } from '../../../api/client'
@@ -48,6 +54,8 @@ async function setup(seed = 1) {
     loss: 0,
     answers: 1,
     refusal: null as ApiFailure | null,
+    /** Words the server will not take. */
+    taboo: null as string | null,
     changed: null as Changed | null,
   }
   /** Everything waiting for its turn: steps of the network and timers. */
@@ -77,6 +85,9 @@ async function setup(seed = 1) {
   async function send<T>(action: string, input: object) {
     await pause()
     if (net.refusal) throw new ApiError(net.refusal)
+    if (net.taboo && JSON.stringify(input).includes(net.taboo)) {
+      throw new ApiError({ code: 'invalid', message: '不行', issues: [{ path: 'rows', message: '這個字不能存' }] })
+    }
     const down = () => new ApiError({ code: 'network', message: 'down' })
     if (chance(net.loss)) throw down()
     const before = net.changed && action === 'database.change_schema' ? await server() : null
@@ -176,6 +187,131 @@ describe('one table, step by step', () => {
     await through(b.save())
     expect(b.snapshot().clashes).toMatchObject([{ mine: '清水寺（晚上）', theirs: { gone: 'row' }, label: '清水寺' }])
     expect((await server()).rows).toEqual([])
+    close()
+  })
+
+  test('more words than one write may hold go out in several, counting what they replace', async () => {
+    const { server, through, a, close } = await named('清水寺')
+    const name = columnOf(a, 'col_name')
+    const page = (letter: string) => letter.repeat(limits.text)
+    const step = a.step('paste')
+    const ids = a.append(150, step)
+    a.fill(
+      ids.map((rowId) => ({ rowId, column: name, value: page('一') })),
+      step,
+    )
+    await through(a.save())
+    expect(a.snapshot().save.kind).toBe('saved')
+    // Three million characters in place of three million is six in one write.
+    const over = a.step('paste')
+    a.fill(
+      ids.map((rowId) => ({ rowId, column: name, value: page('二') })),
+      over,
+    )
+    await through(a.save())
+    expect(a.snapshot()).toMatchObject({ save: { kind: 'saved' }, refused: [] })
+    expect(over.changes.length).toBeGreaterThan(1)
+    expect((await server()).rows.filter((r) => String(r.cells.col_name).startsWith('二'))).toHaveLength(150)
+    expect((await through(a.undo())).kind).toBe('done')
+    expect((await server()).rows.filter((r) => String(r.cells.col_name).startsWith('一'))).toHaveLength(150)
+    close()
+  })
+
+  test('what a full database refuses is told, holds nothing else up, and is undone here', async () => {
+    const { server, through, a, id, cell, close } = await named('清水寺')
+    const name = columnOf(a, 'col_name')
+    const fill = (count: number) => {
+      const step = a.step('paste')
+      const ids = a.append(count, step)
+      a.fill(
+        ids.map((rowId) => ({ rowId, column: name, value: '一'.repeat(limits.text) })),
+        step,
+      )
+      return ids
+    }
+    const first = fill(900)
+    await through(a.save())
+    expect(a.snapshot().save.kind).toBe('saved')
+    const more = fill(150)
+    await through(a.save())
+    const [refused] = a.snapshot().refused
+    expect(refused).toMatchObject({ rows: 150, cells: 150, partly: false, step: { deed: 'paste' } })
+    expect(refused?.message).toContain('2,000 萬字')
+    expect(a.snapshot().save).toMatchObject({ kind: 'failed' })
+    expect(a.unsaved()).toBe(true)
+
+    a.edit(id, name, '音羽山清水寺', '清水寺')
+    const after = a.create(more[10])
+    a.edit(after, name, '嵐山', null)
+    await through(a.save())
+    const names = async () => (await server()).rows.map((r) => String(r.cells.col_name)).filter((s) => s.length < 100)
+    expect(await names()).toEqual(['音羽山清水寺', '嵐山'])
+    expect((await server()).total).toBe(902)
+    expect(a.snapshot().refused).toHaveLength(1)
+
+    // The newest first: the row, what is in it, the other cell, and then what never left.
+    for (const deed of ['edit', 'add', 'edit'] as const) {
+      expect(await through(a.undo())).toMatchObject({ kind: 'done', step: { deed } })
+    }
+    expect(cell(a)).toBe('清水寺')
+    expect(await through(a.undo())).toMatchObject({ kind: 'dropped', step: { deed: 'paste' } })
+    expect(a.snapshot()).toMatchObject({ refused: [], total: 901, save: { kind: 'saved' } })
+    expect(a.unsaved()).toBe(false)
+    expect(more.map((x) => a.row(x))).toEqual(more.map(() => null))
+
+    // Once there is room, asking again is enough.
+    const last = fill(150)
+    await through(a.save())
+    expect(a.snapshot().refused).toHaveLength(1)
+    for (const x of first.slice(0, 200)) a.remove(x)
+    await through(a.save())
+    a.again()
+    await through(a.save())
+    expect(a.snapshot()).toMatchObject({ refused: [], save: { kind: 'saved' } })
+    expect((await server()).rows.filter((r) => last.includes(r.id))).toHaveLength(150)
+    close()
+  }, 60_000)
+
+  test('one refused thing among many that waited together is found, and the rest are saved', async () => {
+    const { server, through, net, a, id, close } = await named('清水寺')
+    const name = columnOf(a, 'col_name')
+    net.taboo = '禁字'
+    net.refusal = { code: 'network', message: 'down' }
+    const ids = Array.from({ length: 40 }, (_, i) => {
+      const row = a.create(undefined)
+      a.edit(row, name, i === 7 ? '禁字一' : `第 ${i} 站`, null)
+      return row
+    })
+    a.edit(id, name, '禁字二', '清水寺')
+    await through(a.save())
+    net.refusal = null
+    await through(a.save())
+    expect(a.snapshot().refused.map((r) => [r.rows, r.cells])).toEqual([
+      [1, 1],
+      [1, 1],
+    ])
+    const rows = (await server()).rows
+    expect(rows.filter((r) => String(r.cells.col_name).startsWith('第'))).toHaveLength(39)
+    expect(rows.find((r) => r.id === ids[7])?.cells).toEqual({})
+    const [first, second] = a.snapshot().refused
+    if (first) expect(a.refusedText(first.step)).toBe('禁字一')
+    if (second) a.abandon(second.step)
+    expect(a.row(id)?.cells.col_name).toBe('清水寺')
+    // Typing something that fits in the cell is as good as an answer.
+    a.edit(ids[7] ?? '', name, '第 7 站', a.row(ids[7] ?? '')?.cells.col_name ?? null)
+    await through(a.save())
+    expect(a.snapshot()).toMatchObject({ refused: [], save: { kind: 'saved' } })
+    expect((await server()).rows.find((r) => r.id === ids[7])?.cells.col_name).toBe('第 7 站')
+    close()
+  })
+
+  test('undoing what would leave no view says so, and not that someone changed it', async () => {
+    const { through, a, close } = await named('清水寺')
+    const adding = a.step('view')
+    await through(a.changeView({ op: 'add', name: '月曆', type: 'calendar' }, adding))
+    await through(a.changeView({ op: 'delete', viewId: 'view_table' }))
+    expect(await through(a.undo(adding))).toMatchObject({ kind: 'refused', rule: '這是最後一個檢視，不能刪除' })
+    expect(a.snapshot().views.map((v) => v.name)).toEqual(['月曆'])
     close()
   })
 

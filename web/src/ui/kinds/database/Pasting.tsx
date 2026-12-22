@@ -8,7 +8,7 @@ import {
   DialogTitle,
 } from '@ui-sdk/react/dialog'
 import { type RefObject, useState } from 'react'
-import { type Column, idsOf, limits, type Ref } from '../../../../../server/src/kinds/database/model'
+import { type Column, idsOf, isLink, limits, type Ref } from '../../../../../server/src/kinds/database/model'
 import { api } from '../../../api/client'
 import type { ProjectId } from '../../../domain'
 import { notify } from '../../../state/feedback'
@@ -260,7 +260,11 @@ function PasteHere({ open, onClose, onPaste }: { open: boolean; onClose: () => v
 }
 
 const reasonOf = ({ why, column, names }: Miss) =>
-  why === 'format' || (why === 'option' && names.length === 0) ? text.database.edit.bad[column.type] : t.why[why]
+  why === 'tooLong' && isLink(column)
+    ? text.database.links.full
+    : why === 'format' || (why === 'option' && names.length === 0)
+      ? text.database.edit.bad[column.type]
+      : t.why[why]
 
 function Missed({
   report,

@@ -11,6 +11,7 @@ import {
   cellText,
   idsOf,
   isBlank,
+  limits,
   type Option,
   type Ref,
   slotColumn,
@@ -28,8 +29,8 @@ import { carriesFiles, readDrop } from '../files/drop'
 import { Preview as FilePreview, type Previewed } from '../files/Preview'
 import { useMediaQuery } from '../hooks'
 import { type CellActions, CellPanel } from './database/CellPanel'
-import { CellClashCard, RowClashCard } from './database/clashes'
-import { today } from './database/dates'
+import { CellClashCard, RefusedCard, RowClashCard } from './database/clashes'
+import { type Dates, today } from './database/dates'
 import { ConfirmChange, OptionsDialog, type Pending, RelateDialog } from './database/dialogs'
 import type { Leave, OpenEditor } from './database/editing'
 import { CellInput, isTyped } from './database/editors'
@@ -223,19 +224,31 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
   const refused = (typed: string, why: string) =>
     notify(t.edit.notKept(typed.length > 40 ? `${typed.slice(0, 40)}…` : typed), { type: 'warning', description: why })
 
+  /** By cell: files on their way there. */
+  const uploading = useRef(new Map<string, number>())
   /** Puts files in a cell once they are uploaded; each goes in as soon as it is there. */
   const uploadTo = (rowId: string, column: Column, files: readonly File[]) => {
+    const cell = `${rowId} ${column.id}`
+    const coming = uploading.current.get(cell) ?? 0
+    const has = idsOf(session.row(rowId)?.cells[column.id] ?? []).length + coming
+    if (has + files.length > limits.links) {
+      const description = t.links.fullUpload(has, files.length)
+      return notify(t.links.full, { type: 'warning', description })
+    }
+    uploading.current.set(cell, coming + files.length)
     for (const id of addUploads(
       projectId,
       files.map((file) => ({ file, folder: '' })),
     )) {
       void whenUploaded(id).then((file) => {
+        uploading.current.set(cell, (uploading.current.get(cell) ?? 1) - 1)
         if (!file) return
         const row = session.row(rowId)
         const live = session.snapshot().columns.find((c) => c.id === column.id)
         if (!row || live?.type !== 'file') return notify(t.links.uploadedLate(file.name), { type: 'warning' })
-        session.pick(column.id, [refOfFile(file)])
         const now = row.cells[column.id] ?? null
+        if (idsOf(now ?? []).length >= limits.links) return notify(t.links.uploadedFull(file.name), { type: 'warning' })
+        session.pick(column.id, [refOfFile(file)])
         const named = session.snapshot().columns.find((c) => c.id === column.id) ?? live
         session.edit(rowId, named, [...new Set([...idsOf(now ?? []), file.id])], now)
       })
@@ -264,11 +277,11 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
     if (dateColumn) session.edit(id, dateColumn, day, null, step)
     openRow(id, columns[0]?.id)
   }
-  const editDates = (rowId: string, dates: { start: string; end: string | null }) => {
-    const cells = session.row(rowId)?.cells ?? {}
+  /** Only the date that changed is written, over what it was when the person took hold of it. */
+  const editDates = (rowId: string, from: Dates, to: Dates) => {
     const step = session.step('dates')
-    if (dateColumn) session.edit(rowId, dateColumn, dates.start, cells[dateColumn.id] ?? null, step)
-    if (endColumn) session.edit(rowId, endColumn, dates.end, cells[endColumn.id] ?? null, step)
+    if (dateColumn) session.edit(rowId, dateColumn, to.start, from.start, step)
+    if (endColumn) session.edit(rowId, endColumn, to.end, from.end, step)
   }
 
   const addRow = (after?: string | null) => {
@@ -309,12 +322,13 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
     if (went.kind === 'nothing') return say(which === 'undo' ? u.nothing : u.nothingAgain, { type: 'info' })
     if (went.kind === 'waiting') return say(u.waiting, { type: 'warning', description: u.waitingHint })
     const { deed, at, again } = went.step
+    if (went.kind === 'dropped') return say(u.dropped(u.deeds[deed]), { type: 'success' })
     if (went.kind === 'unsure') return say(u.unsure(u.deeds[deed]), { type: 'warning', duration: 9000 })
     if (went.kind === 'refused') {
       const who = went.who.join('、')
       const what = which === 'undo' ? u.button : u.again
       const title = (went.partly ? u.refusedPartly : u.refused)(u.deeds[deed], what)
-      const description = went.partly ? u.partly(who) : u.refusedWhy(who)
+      const description = went.rule ?? (went.partly ? u.partly(who) : u.refusedWhy(who))
       return say(title, { type: 'warning', duration: 9000, description })
     }
     if (again) takeBack(deletedNotice(again))
@@ -577,10 +591,13 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
           onAddRow={() => addRow()}
           canUndo={state.canUndo}
           onUndo={() => void travel('undo')}
-          status={<Status state={state} editable={editable} onRetry={session.retry} />}
+          status={<Status state={state} editable={editable} onRetry={() => session.again()} />}
         />
-        {state.clashes.length ? (
+        {state.clashes.length || state.refused.length ? (
           <ul className="db-clashes" aria-live="polite">
+            {state.refused.map((r) => (
+              <RefusedCard key={r.step.n} refusal={r} session={session} />
+            ))}
             {state.clashes.map((c) =>
               c.kind === 'cell' ? (
                 <CellClashCard key={clashKey(c)} clash={c} session={session} />
@@ -664,7 +681,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
               {...laid}
               key={state.viewId}
               column={dateColumn}
-              onDate={(rowId, value) => editDates(rowId, { start: value, end: null })}
+              onDate={(rowId, from, to) => session.edit(rowId, dateColumn, to, from, session.step('dates'))}
               onAdd={addDated}
             />
           ) : view === 'timeline' && dateColumn ? (

@@ -32,6 +32,9 @@ function download({ url, name }: { url: string; name: string }) {
   a.click()
 }
 
+const viewGone = (e: unknown) =>
+  e instanceof ApiError && e.failure.code === 'invalid' && e.failure.issues.some((i) => i.path === 'viewId')
+
 export default function ExportDialog() {
   const open = usePanel('export')
   const target = useExportTarget()
@@ -79,12 +82,19 @@ function ExportForm({ target }: { target: ExportTarget }) {
     setBusy(true)
     setError(null)
     try {
-      const made = await api.call('export.run', {
-        projectId,
-        nodeId,
-        format,
-        ...(kind === 'sheet' && format === 'csv' && tab ? { tab } : {}),
-        ...(kind === 'database' && currentView ? { currentView, viewId: recallView(nodeId) ?? undefined } : {}),
+      const run = (viewId?: string) =>
+        api.call('export.run', {
+          projectId,
+          nodeId,
+          format,
+          ...(kind === 'sheet' && format === 'csv' && tab ? { tab } : {}),
+          ...(kind === 'database' && currentView ? { currentView, viewId } : {}),
+        })
+      const viewId = recallView(nodeId) ?? undefined
+      // Someone can have deleted the view last looked at here. The page would show the first one, too.
+      const made = await run(viewId).catch((e) => {
+        if (viewId !== undefined && viewGone(e)) return run()
+        throw e
       })
       download(made)
       if (made.lost.length) setDone(made)

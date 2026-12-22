@@ -1,8 +1,9 @@
+import { useState } from 'react'
 import { type CellValue, type Column, cellText } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
 import { CopyField } from '../../share/parts'
 import { fits } from './rules'
-import type { CellClash, RowClash, TableSession } from './session'
+import type { CellClash, Refusal, RowClash, TableSession } from './session'
 
 const t = text.database
 
@@ -85,6 +86,47 @@ export function RowClashCard({
         <button type="button" className="button small db-danger" onClick={onDelete}>
           {c.deleteRow}
         </button>
+      </div>
+    </li>
+  )
+}
+
+/** Something the server would not have. It stands in the way of nothing else: try again, take it along, or let it go. */
+export function RefusedCard({ refusal, session }: { refusal: Refusal; session: TableSession }) {
+  const c = t.refused
+  const { step, message, rows, cells, partly } = refusal
+  const [copied, setCopied] = useState<boolean | null>(null)
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(session.refusedText(step))
+      setCopied(true)
+    } catch {
+      setCopied(false)
+    }
+  }
+  return (
+    <li className="db-clash">
+      <p className="db-clash-title">{c.title(t.undo.deeds[step.deed], cells ? c.cells(cells) : c.rows(rows))}</p>
+      <p>{message}</p>
+      <p>
+        {partly ? c.partly : null}
+        {c.rest}
+      </p>
+      <div className="db-clash-actions">
+        {cells ? (
+          <button type="button" className="button small" onClick={() => void copy()}>
+            {c.copy}
+          </button>
+        ) : null}
+        <button type="button" className="button small" onClick={() => session.abandon(step)}>
+          {c.drop}
+        </button>
+        <button type="button" className="button small primary" onClick={() => session.again(step)}>
+          {c.retry}
+        </button>
+        <span className="db-clash-said" role="status">
+          {copied === null ? '' : copied ? c.copied : c.copyFailed}
+        </span>
       </div>
     </li>
   )
