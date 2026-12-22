@@ -15,6 +15,8 @@
  *             known to be the client's (adapters/address.ts).
  *   signed-in a logged-in person re-entering their current password.
  *   passkey   failed passkey assertions from one address.
+ *   sso       SSO answers from one address that did not end in a login. Each makes a request to the
+ *             identity service.
  *
  * Kept in memory. See rationale.md, "Login limits", for why not aina.db.
  */
@@ -26,6 +28,7 @@ export const loginLimits = {
   address: { size: 100, refillMs: 10_000 },
   signedIn: { size: 5, refillMs: 60_000 },
   passkey: { size: 30, refillMs: 10_000 },
+  sso: { size: 30, refillMs: 10_000 },
 } as const satisfies Record<string, Bucket>
 
 export type LimitKind = keyof typeof loginLimits

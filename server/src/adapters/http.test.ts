@@ -69,6 +69,7 @@ test('every route that can change state refuses a browser from another site, or 
   expect(writes).toContain('/auth/invite/:token')
   expect(writes).toContain('/auth/reset/:token')
   expect(writes).toContain('/auth/login/:token')
+  expect(writes).toContain('/auth/sso/start')
   for (const path of writes) {
     for (const origin of ['https://evil.example', 'null', undefined]) {
       const res = await app.request(`http://aina.test${path.replaceAll(/:\w+/g, 'x')}`, {

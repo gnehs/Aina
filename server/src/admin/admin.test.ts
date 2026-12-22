@@ -16,6 +16,10 @@ const adminActions: [string, Record<string, unknown>][] = [
   ['admin.set_admin', { userId: 'usr_01J00000000000000000000000', isAdmin: true }],
   ['admin.settings', {}],
   ['admin.update_settings', { passwordLogin: false }],
+  ['admin.sso', {}],
+  ['admin.set_sso_only', { only: true }],
+  ['admin.issue_scim_token', {}],
+  ['admin.revoke_scim_token', {}],
 ]
 
 test('to anyone but an admin, every admin action answers like an action that does not exist', async () => {

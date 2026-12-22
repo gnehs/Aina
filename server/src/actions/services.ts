@@ -15,6 +15,7 @@ import type { ChangeDetail, ChangeRecord } from '../core/change'
 import { fail } from '../core/errors'
 import {
   type InviteId,
+  type LoginId,
   type LoginLinkId,
   newId,
   type PasskeyId,
@@ -25,10 +26,11 @@ import {
 import { canTransition, type ProjectLifecycle } from '../core/lifecycle'
 import type { TableResolver } from '../core/table'
 import { text } from '../core/text'
+import { isPast } from '../core/time'
 import { searchProjects } from '../fts/search'
 import type { Gate, Handle, WriteHandle } from '../gate/gate'
 import type { Snapshots } from '../snapshots/engine'
-import { changeAdmin, disableAccount, enableAccount } from '../store/account-state'
+import { changeAdmin, disableAccount, enableAccount, ssoOnly } from '../store/account-state'
 import type { AinaDb, SecurityActor, SecurityEvent, SecurityEventKind } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
 import { createSharing, type TokenIssuer } from './sharing'
@@ -60,6 +62,17 @@ export type CredentialOps = {
     /** Verifies a registration for this account and stores the passkey. False when it does not verify. */
     register(userId: UserId, response: unknown, name: string): Promise<boolean>
   } | null
+  /** null when AINA_OIDC_ISSUER is not set. The client secret is not here, so no action can return it. */
+  readonly sso: {
+    readonly issuer: string
+    readonly name: string
+    readonly group: string | null
+    readonly adminGroup: string | null
+    /** How recent the admin's own SSO login must be to turn SSO-only on. */
+    readonly confirmedForMs: number
+  } | null
+  /** The new SCIM token, shown this once. */
+  issueScimToken(by: UserId): string
   issueInvite(by: UserId, opts: { username: string | null; isAdmin: boolean }): { token: string; expiresAt: string }
   /** Also writes the link into the account's security record, naming `by`. */
   issueResetLink(by: UserId, userId: UserId): { token: string; expiresAt: string }
@@ -324,14 +337,37 @@ export function createServices(deps: ServiceDeps) {
     },
   }
 
-  /** How many ways the person could log in with today, not counting one-time links. */
-  const loginMethods = (userId: UserId) =>
-    aina.passkeysOf(userId).length + (aina.user(userId)?.hasPassword && aina.setting('password_login') === 'on' ? 1 : 0)
+  const { sso } = credentials
+  const onlySso = () => ssoOnly(aina, sso?.issuer ?? null)
+  const linkOf = (userId: UserId) => (sso ? aina.identities.ofUser(sso.issuer, userId) : null)
+
+  /** The ways the person could log in with today, not counting one-time links. */
+  const waysIn = (userId: UserId) => {
+    const own = !onlySso()
+    return {
+      password: own && aina.user(userId)?.hasPassword === true && aina.setting('password_login') === 'on' ? 1 : 0,
+      passkeys: own ? aina.passkeysOf(userId).length : 0,
+      sso: linkOf(userId) ? 1 : 0,
+    }
+  }
 
   const security = {
     read(session: Session) {
       const user = aina.user(humanOf(session).userId) ?? fail.notFound()
+      const link = linkOf(user.id)
       return {
+        /** null when this Aina has no SSO. */
+        sso: sso && {
+          name: sso.name,
+          only: onlySso(),
+          link: link && {
+            label: link.label,
+            linkedAt: link.linkedAt,
+            lastUsedAt: link.lastUsedAt,
+            /** The identity service keeps this person over SCIM, so it can still turn the account off after unlinking. */
+            managed: aina.directory.personBySubject(sso.issuer, link.subject) !== null,
+          },
+        },
         hasPassword: user.hasPassword,
         passwordLogin: aina.setting('password_login') === 'on',
         /** null when passkeys cannot be used at this address. */
@@ -370,7 +406,8 @@ export function createServices(deps: ServiceDeps) {
     removePassword(session: Session) {
       const { userId, loginId } = humanOf(session)
       aina.transaction(() => {
-        if (aina.passkeysOf(userId).length === 0) fail.notAllowed(text.rules.lastLoginMethod)
+        const { passkeys, sso } = waysIn(userId)
+        if (passkeys + sso === 0) fail.notAllowed(text.rules.lastLoginMethod)
         aina.setPasswordHash(userId, null)
         aina.deleteLoginsOpenedBy(userId, { kind: 'password' }, loginId)
         record(session, 'password_removed')
@@ -399,10 +436,25 @@ export function createServices(deps: ServiceDeps) {
       const { userId, loginId } = humanOf(session)
       aina.transaction(() => {
         const passkey = aina.passkeysOf(userId).find((p) => p.id === passkeyId) ?? fail.notFound()
-        if (loginMethods(userId) <= 1) fail.notAllowed(text.rules.lastLoginMethod)
+        const { password, passkeys, sso } = waysIn(userId)
+        if (password + Math.max(0, passkeys - 1) + sso === 0) fail.notAllowed(text.rules.lastLoginMethod)
         aina.deletePasskey(userId, passkeyId)
         aina.deleteLoginsOpenedBy(userId, { kind: 'passkey', passkeyId }, loginId)
         record(session, 'passkey_removed', passkey.name)
+      })
+      return security.read(session)
+    },
+
+    /** Also ends the logins SSO opened on other devices. Linking runs through the browser: auth/sso.ts. */
+    unlinkSso(session: Session) {
+      const { userId, loginId } = humanOf(session)
+      aina.transaction(() => {
+        const link = linkOf(userId) ?? fail.notFound()
+        const { password, passkeys } = waysIn(userId)
+        if (password + passkeys === 0) fail.notAllowed(text.rules.lastLoginMethod)
+        aina.identities.unlink(userId, new Date().toISOString())
+        aina.deleteLoginsOpenedBy(userId, { kind: 'sso' }, loginId)
+        record(session, 'sso_unlinked', link.label)
       })
       return security.read(session)
     },
@@ -417,6 +469,11 @@ export function createServices(deps: ServiceDeps) {
     const user = aina.user(actor.userId)
     return user?.isAdmin && !user.disabled ? actor : fail.notFound()
   }
+  const ssoConfirmed = (actor: { userId: UserId; loginId: LoginId }) => {
+    const login = aina.loginsOf(actor.userId).find((l) => l.id === actor.loginId)
+    if (!sso || login?.method !== 'sso' || !linkOf(actor.userId)) return false
+    return !isPast(Date.parse(login.createdAt) + sso.confirmedForMs, Date.now())
+  }
   const targetOf = (userId: UserId) => aina.user(userId) ?? fail.notFound()
 
   const admin = {
@@ -430,6 +487,8 @@ export function createServices(deps: ServiceDeps) {
           displayName: u.name,
           isAdmin: u.isAdmin,
           disabled: u.disabled,
+          disabledBy: u.disabledBy,
+          sso: linkOf(u.id) !== null,
           hasPassword: u.hasPassword,
           passkeys: aina.passkeysOf(u.id).length,
           createdAt: u.createdAt,
@@ -519,16 +578,76 @@ export function createServices(deps: ServiceDeps) {
       return { passwordLogin: aina.setting('password_login') === 'on' }
     },
 
+    /** How SSO is set up, what is still open about it, and the directory SCIM keeps. */
+    ssoStatus(session: Session) {
+      const actor = adminOf(session)
+      if (!sso) return { sso: null }
+      const token = aina.scimToken.current()
+      const people = aina.directory.people(sso.issuer)
+      return {
+        sso: {
+          name: sso.name,
+          issuer: sso.issuer,
+          group: sso.group,
+          adminGroup: sso.adminGroup,
+          only: onlySso(),
+          /** Whether this admin just logged in with SSO, so turning SSO-only on cannot shut them out. */
+          confirmed: ssoConfirmed(actor),
+          /** Enabled accounts that SSO-only would leave without a way in. */
+          unlinked: aina.users().flatMap((u) => (u.disabled || linkOf(u.id) ? [] : [u.name])),
+          scim: {
+            endpoint: `${deps.siteUrl}/scim/v2`,
+            token: token && {
+              createdBy: aina.user(token.createdBy)?.name ?? token.createdBy,
+              createdAt: token.createdAt,
+              lastUsedAt: token.lastUsedAt,
+            },
+            people: people.length,
+            /** Not logged in yet, so there is no account to show. */
+            waiting: people.filter((p) => aina.identities.bySubject(sso.issuer, p.externalId) === null).length,
+            /** People the service wants disabled, refused because no other admin is left. */
+            refused: people.filter((p) => p.refusedAt !== null).map((p) => p.attributes.displayName || p.userName),
+          },
+        },
+      }
+    },
+
     /**
-     * Turning password login off must not lock anyone out: it needs an address passkeys work on, and
-     * every enabled account to have a passkey already.
+     * SSO-only closes password and passkey logins for everyone, so it needs proof that the admin turning
+     * it on can come back in: an SSO login of their own, just now, in this browser.
+     */
+    setSsoOnly(session: Session, only: boolean) {
+      const actor = adminOf(session)
+      const { issuer, name } = sso ?? fail.notAllowed(text.rules.ssoNotSetUp)
+      if (only && !ssoConfirmed(actor)) fail.notAllowed(text.rules.ssoOnlyNeedsLogin(name))
+      aina.setSetting('sso_only', only ? issuer : '')
+      return admin.ssoStatus(session)
+    },
+
+    issueScimToken(session: Session) {
+      const actor = adminOf(session)
+      if (!sso) fail.notAllowed(text.rules.ssoNotSetUp)
+      return { token: credentials.issueScimToken(actor.userId), endpoint: `${deps.siteUrl}/scim/v2` }
+    },
+
+    revokeScimToken(session: Session) {
+      adminOf(session)
+      if (!aina.scimToken.revoke()) fail.notFound()
+      return {}
+    },
+
+    /**
+     * Turning password login off must not lock anyone out: it needs an address passkeys work on or SSO,
+     * and every enabled account to have a passkey or an SSO link already.
      */
     updateSettings(session: Session, input: { passwordLogin: boolean }) {
       adminOf(session)
       aina.transaction(() => {
         if (!input.passwordLogin) {
-          if (!credentials.passkeys) fail.notAllowed(text.rules.passwordOffNeedsPasskeys)
-          const without = aina.users().filter((u) => !u.disabled && aina.passkeysOf(u.id).length === 0)
+          if (!credentials.passkeys && !sso) fail.notAllowed(text.rules.passwordOffNeedsPasskeys)
+          const hasAnother = (id: UserId) =>
+            (credentials.passkeys !== null && aina.passkeysOf(id).length > 0) || linkOf(id) !== null
+          const without = aina.users().filter((u) => !u.disabled && !hasAnother(u.id))
           if (without.length) fail.notAllowed(text.rules.passwordOffWithoutPasskey(without.map((u) => u.name)))
         }
         aina.setSetting('password_login', input.passwordLogin ? 'on' : 'off')

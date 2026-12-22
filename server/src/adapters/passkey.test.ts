@@ -27,7 +27,7 @@ test('over plain HTTP that is not localhost, passkeys are not offered and every 
   const w = createWorld(undefined, { origins: ['http://192.168.1.20:3000'] })
   const ann = w.user('小安')
   const b = browser(w, { origins: ['http://192.168.1.20:3000'] })
-  expect(await (await b.open('/auth/methods')).json()).toEqual({ password: true, passkey: false })
+  expect(await (await b.open('/auth/methods')).json()).toMatchObject({ password: true, passkey: false })
   const options = await b.postJson('/auth/passkey/options', {}, { origin: 'http://192.168.1.20:3000' })
   expect(options.status).toBe(404)
   expect(await w.ok(ann.session, 'account.security', {})).toMatchObject({ rpId: null })

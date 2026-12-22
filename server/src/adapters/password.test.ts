@@ -141,7 +141,7 @@ test('when an admin turns password login off, passwords stop working and one-tim
   await withPasskey(w, root.session)
   await withPasskey(w, ann.session)
   await w.ok(root.session, 'admin.update_settings', { passwordLogin: false })
-  expect(await (await browser(w).open('/auth/methods')).json()).toEqual({ password: false, passkey: true })
+  expect(await (await browser(w).open('/auth/methods')).json()).toMatchObject({ password: false, passkey: true })
   const refused = await login(browser(w), 'ann', password)
   expect(refused.status).toBe(403)
   expect(await refused.json()).toMatchObject({ error: { code: 'password_login_disabled' } })

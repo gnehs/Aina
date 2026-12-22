@@ -125,3 +125,55 @@ export const updateSiteSettings = defineAction({
   example: { passwordLogin: true },
   run: (ctx, input) => ctx.services.admin.updateSettings(ctx.session, input),
 })
+
+export const ssoStatus = defineAction({
+  name: 'admin.sso',
+  summary: text.actions.adminSso,
+  mcp: null,
+  humanOnly: true,
+  adminOnly: true,
+  scope: 'account',
+  mutates: false,
+  input: z.object({}),
+  example: {},
+  run: (ctx) => ctx.services.admin.ssoStatus(ctx.session),
+})
+
+export const setSsoOnly = defineAction({
+  name: 'admin.set_sso_only',
+  summary: text.actions.adminSetSsoOnly,
+  mcp: null,
+  humanOnly: true,
+  adminOnly: true,
+  scope: 'account',
+  mutates: true,
+  input: z.object({ only: z.boolean() }),
+  example: { only: false },
+  run: (ctx, input) => ctx.services.admin.setSsoOnly(ctx.session, input.only),
+})
+
+export const issueScimToken = defineAction({
+  name: 'admin.issue_scim_token',
+  summary: text.actions.adminIssueScimToken,
+  mcp: null,
+  humanOnly: true,
+  adminOnly: true,
+  scope: 'account',
+  mutates: true,
+  input: z.object({}),
+  example: {},
+  run: (ctx) => ctx.services.admin.issueScimToken(ctx.session),
+})
+
+export const revokeScimToken = defineAction({
+  name: 'admin.revoke_scim_token',
+  summary: text.actions.adminRevokeScimToken,
+  mcp: null,
+  humanOnly: true,
+  adminOnly: true,
+  scope: 'account',
+  mutates: true,
+  input: z.object({}),
+  example: {},
+  run: (ctx) => ctx.services.admin.revokeScimToken(ctx.session),
+})

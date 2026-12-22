@@ -149,13 +149,9 @@ export function createIdentityTables(db: Db, transaction: <T>(fn: () => T) => T)
     touch(id: SsoIdentityId, label: string | null, at: string): void {
       db.run('UPDATE sso_identities SET last_used_at = ?, label = COALESCE(?, label) WHERE id = ?', [at, label, id])
     },
-    /** Ends the account's link. The row stays: see accountsOf. */
-    unlink(issuer: string, userId: UserId, at: string): void {
-      db.run('UPDATE sso_identities SET unlinked_at = ? WHERE issuer = ? AND user_id = ? AND unlinked_at IS NULL', [
-        at,
-        issuer,
-        userId,
-      ])
+    /** Ends the account's current link, whichever service it is to. The row stays: see accountsOf. */
+    unlink(userId: UserId, at: string): void {
+      db.run('UPDATE sso_identities SET unlinked_at = ? WHERE user_id = ? AND unlinked_at IS NULL', [at, userId])
     },
     /**
      * Every account this person answers for: the one linked now, and any they unlinked that has had no

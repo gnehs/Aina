@@ -1,4 +1,4 @@
-import type { AgentId, ProjectId, TokenId } from '../core/ids'
+import type { AgentId, ProjectId, TokenId, UserId } from '../core/ids'
 import { isValidTime } from '../core/time'
 import type { AinaDb } from '../store/aina-db'
 import { hashToken } from './session'
@@ -26,4 +26,14 @@ export function issueAgentToken(
     expiresAt: opts.expiresAt ?? null,
   })
   return { tokenId, token }
+}
+
+/**
+ * The token an identity service calls /scim/v2 with, replacing the one before. It keeps working when
+ * the admin who made it leaves: the departure is what the service most needs to be able to report.
+ */
+export function issueScimToken(aina: AinaDb, createdBy: UserId, now: Date = new Date()): string {
+  const token = `aina_scim_${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url')}`
+  aina.scimToken.replace({ hash: hashToken(token), createdBy, at: now.toISOString() })
+  return token
 }

@@ -2,6 +2,7 @@ import { type Context, Hono, type MiddlewareHandler } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
 import type { Invoke } from '../actions/invoke'
 import { devicePolicy } from '../auth/devices'
+import type { Directory } from '../auth/directory'
 import type { Client } from '../auth/logins'
 import type { WebAuth } from '../auth/web'
 import type { Session } from '../core/actor'
@@ -30,6 +31,7 @@ import {
   setupPage,
 } from './pages'
 import { renderOutcome, statusOf } from './render'
+import { handleScimRequest, noDirectory } from './scim'
 
 export type StaticHandler = MiddlewareHandler
 
@@ -59,6 +61,9 @@ export const localOrigins = (port: number): string[] =>
 const loginCookie = 'aina_login'
 /** The browser's device tokens, '.'-joined (auth/devices.ts). Sent only to /auth, where logins happen. */
 const deviceCookie = 'aina_device'
+/** An SSO login on its way through the identity service (auth/sso.ts). Sent only to where it comes back. */
+const flowCookie = 'aina_sso'
+const ssoCallback = '/auth/sso/callback'
 
 /**
  * On every response. Scripts, styles and requests come only from this origin, so injected markup
@@ -88,6 +93,10 @@ type Env = { Bindings: { requestIP?(request: Request): { address: string } | nul
 const setupForm = z.object({ username: UsernameSchema, displayName: DisplayNameSchema, timezone: TimeZoneSchema })
 const passwordLoginBody = z.object({ username: UsernameSchema, password: PasswordSchema })
 const accountForm = setupForm.extend({ password: NewPasswordSchema })
+const ssoStartBody = z.discriminatedUnion('purpose', [
+  z.object({ purpose: z.literal('login'), returnTo: z.string().optional(), timezone: TimeZoneSchema }),
+  z.object({ purpose: z.literal('link') }),
+])
 const passwordForm = z.object({ password: NewPasswordSchema })
 
 /**
@@ -99,6 +108,10 @@ export function createHttpApp(deps: {
   invoke: Invoke
   authenticate: Authenticate
   auth: WebAuth
+  /** What the identity service keeps over SCIM. null while SSO is not set up. */
+  directory: Directory | null
+  /** The address SCIM resources name themselves by. */
+  siteUrl: string
   config: HttpConfig
   /** The built web app, served after the API routes; the last handler is the SPA fallback. */
   staticFiles: readonly StaticHandler[]
@@ -220,16 +233,18 @@ export function createHttpApp(deps: {
     return handleMcpRequest(deps, who.session, c.req.raw)
   })
 
+  const loginCookieOptions = (secure: boolean) =>
+    ({ path: '/', httpOnly: true, sameSite: 'Lax', secure, maxAge: deps.auth.cookieMaxAge }) as const
+
+  /** The identity service's own token, and only here: agents' tokens and login cookies open nothing under /scim. */
+  app.all('/scim/v2/*', (c) =>
+    deps.directory ? handleScimRequest(deps.directory, c.req.raw, deps.siteUrl) : noDirectory(),
+  )
+
   /** The login cookie, and the device cookie that lets this browser past a stranger's failures next time. */
   const setLoginCookie = (c: Context<Env>, secret: string) => {
     const secure = isHttps(c.req.raw)
-    setCookie(c, loginCookie, secret, {
-      path: '/',
-      httpOnly: true,
-      sameSite: 'Lax',
-      secure,
-      maxAge: deps.auth.cookieMaxAge,
-    })
+    setCookie(c, loginCookie, secret, loginCookieOptions(secure))
     const devices = deps.auth.rememberDevice(secret, clientOf(c))
     if (devices) {
       setCookie(c, deviceCookie, devices.join('.'), {
@@ -261,6 +276,18 @@ export function createHttpApp(deps: {
       return null
     }
   }
+  /** The account an invite page's script sends before it starts a passkey or SSO, or why it will not do. */
+  const inviteAccount = async (c: Context<Env>, token: string) => {
+    const invite = deps.auth.invite(token)
+    if (!invite) return failure('not_found', text.auth.linkInvalid, 404)
+    const body = await readJson(c)
+    const parsed = setupForm.safeParse({
+      ...(typeof body === 'object' && body !== null ? body : {}),
+      ...(invite.username ? { username: invite.username } : {}),
+    })
+    if (parsed.success) return parsed.data
+    return failure('invalid', explainIssues(parsed.error.issues)[0]?.message ?? text.errors.invalid, 422)
+  }
   const formValues = (form: Record<string, unknown>) => ({
     username: String(form.username ?? ''),
     displayName: String(form.displayName ?? ''),
@@ -271,7 +298,10 @@ export function createHttpApp(deps: {
     res.headers.set('retry-after', String(seconds))
     return res
   }
-  const passwordOff = () => failure('password_login_disabled', text.auth.passwordLoginDisabled, 403)
+  const passwordOffText = () => (deps.auth.methods().ssoOnly ? text.auth.ssoOnly : text.auth.passwordLoginDisabled)
+  const passwordOff = () => failure('password_login_disabled', passwordOffText(), 403)
+  const passkeyOff = () =>
+    failure('passkey_unavailable', deps.auth.methods().ssoOnly ? text.auth.ssoOnly : text.auth.passkeyUnavailable, 404)
   const invalidCredentials = () => failure('invalid_credentials', text.auth.invalidCredentials, 401)
 
   const asset = (body: string, type: string) => () =>
@@ -296,7 +326,7 @@ export function createHttpApp(deps: {
   })
   app.post('/auth/passkey/options', async (c) => {
     const options = await deps.auth.passkeyLoginOptions()
-    if (options === null) return failure('passkey_unavailable', text.auth.passkeyUnavailable, 404)
+    if (options === null) return passkeyOff()
     c.header('cache-control', 'no-store')
     return c.json({ ok: true, options })
   })
@@ -335,12 +365,81 @@ export function createHttpApp(deps: {
     return secret ? startSession(c, secret) : linkInvalid()
   })
 
+  /**
+   * SSO starts with a write from Aina's own page, which the Origin middleware has checked, and answers
+   * with an address for that page to open. A form post answered by a redirect would need the identity
+   * service in the CSP's form-action. The flow cookie is Lax because it comes back on a navigation
+   * from another site; the login cookie is Lax already.
+   */
+  const ssoStarted = (c: Context<Env>, started: { url: string; flow: string } | 'unavailable' | null) => {
+    c.header('cache-control', 'no-store')
+    if (!started) return failure('not_found', text.auth.ssoNotSetUp, 404)
+    if (started === 'unavailable') return failure('sso_unavailable', text.auth.ssoFailures.unavailable, 503)
+    setCookie(c, flowCookie, started.flow, {
+      path: ssoCallback,
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure: isHttps(c.req.raw),
+      maxAge: deps.auth.ssoFlowMaxAge,
+    })
+    return c.json({ ok: true, url: started.url })
+  }
+  const originOf = (c: Context<Env>) => c.req.header('origin') ?? ''
+
+  app.post('/auth/sso/start', async (c) => {
+    const parsed = ssoStartBody.safeParse(await readJson(c))
+    if (!parsed.success) return failure('invalid', text.errors.invalid, 422)
+    if (parsed.data.purpose === 'login') return ssoStarted(c, await deps.auth.ssoLogin(originOf(c), parsed.data))
+    const who = identify(c, 'web')
+    if ('error' in who) return who.error
+    const { actor } = who.session
+    return ssoStarted(c, actor.kind === 'human' ? await deps.auth.ssoLink(originOf(c), actor.loginId) : null)
+  })
+
+  /**
+   * The browser comes back by GET from another site, so there is no Origin to check: what proves this
+   * is the browser that left is the flow cookie. It never touches the device cookie, which is Strict
+   * and so not here to be read; writing it would forget this browser's other accounts.
+   */
+  app.get(ssoCallback, async (c) => {
+    const flow = getCookie(c, flowCookie) ?? null
+    const url = new URL(c.req.url)
+    const browser = { flow, login: getCookie(c, loginCookie) ?? null }
+    const r = await deps.auth.ssoCallback(url.searchParams, browser, clientOf(c))
+    if (!r) return linkInvalid()
+    c.header('cache-control', 'no-store')
+    // The address that led here holds the code; the page it lands on gets no Referer from it.
+    c.header('referrer-policy', 'no-referrer')
+    c.header('set-cookie', `${flowCookie}=; Path=${ssoCallback}; Max-Age=0; HttpOnly; SameSite=Lax`)
+    if (!r.ok) {
+      const to = new URL(r.to, 'http://here.invalid')
+      to.searchParams.set('sso', r.reason)
+      return c.redirect(`${to.pathname}${to.search}`, 303)
+    }
+    if (r.secret) setCookie(c, loginCookie, r.secret, loginCookieOptions(r.https))
+    return c.redirect(r.to, 303)
+  })
+
   const ways = () => deps.auth.methods()
+  /** Why an SSO attempt that started on this page came back without an account. */
+  const ssoFailureOf = (c: Context<Env>) => {
+    const reason = c.req.query('sso')
+    return Object.entries(text.auth.ssoFailures).find(([k]) => k === reason)?.[1] ?? null
+  }
 
   app.get('/auth/invite/:token', (c) => {
     const invite = deps.auth.invite(c.req.param('token'))
-    return invite ? html(invitePage(c.req.path, invite, ways()), 200) : linkInvalid()
+    return invite ? html(invitePage(c.req.path, invite, ways(), {}, [], ssoFailureOf(c)), 200) : linkInvalid()
   })
+
+  app.post('/auth/invite/:token/sso', async (c) => {
+    const token = c.req.param('token')
+    const account = await inviteAccount(c, token)
+    return account instanceof Response ? account : ssoStarted(c, await deps.auth.ssoInvite(originOf(c), token, account))
+  })
+  app.post('/auth/reset/:token/sso', async (c) =>
+    ssoStarted(c, await deps.auth.ssoReset(originOf(c), c.req.param('token'))),
+  )
 
   app.post('/auth/invite/:token', async (c) => {
     const token = c.req.param('token')
@@ -348,7 +447,7 @@ export function createHttpApp(deps: {
     if (!invite) return linkInvalid()
     const form = await c.req.parseBody()
     if (!ways().password) {
-      const page = invitePage(c.req.path, invite, ways(), formValues(form), [], text.auth.passwordLoginDisabled)
+      const page = invitePage(c.req.path, invite, ways(), formValues(form), [], passwordOffText())
       return html(page, 403)
     }
     const parsed = accountForm.safeParse({ ...form, ...(invite.username ? { username: invite.username } : {}) })
@@ -368,19 +467,10 @@ export function createHttpApp(deps: {
 
   app.post('/auth/invite/:token/passkey/options', async (c) => {
     const token = c.req.param('token')
-    const invite = deps.auth.invite(token)
-    if (!invite) return failure('not_found', text.auth.linkInvalid, 404)
-    const body = await readJson(c)
-    const parsed = setupForm.safeParse({
-      ...(typeof body === 'object' && body !== null ? body : {}),
-      ...(invite.username ? { username: invite.username } : {}),
-    })
-    if (!parsed.success) {
-      const issues = explainIssues(parsed.error.issues)
-      return failure('invalid', issues[0]?.message ?? text.errors.invalid, 422)
-    }
-    const options = await deps.auth.invitePasskeyOptions(token, parsed.data)
-    if (!options) return failure('passkey_unavailable', text.auth.passkeyUnavailable, 404)
+    const account = await inviteAccount(c, token)
+    if (account instanceof Response) return account
+    const options = await deps.auth.invitePasskeyOptions(token, account)
+    if (!options) return passkeyOff()
     return c.json({ ok: true, options })
   })
 
@@ -393,14 +483,14 @@ export function createHttpApp(deps: {
 
   app.get('/auth/reset/:token', (c) => {
     const account = deps.auth.resetAccount(c.req.param('token'))
-    return account ? html(resetPage(c.req.path, account, ways()), 200) : linkInvalid()
+    return account ? html(resetPage(c.req.path, account, ways(), [], ssoFailureOf(c)), 200) : linkInvalid()
   })
 
   app.post('/auth/reset/:token', async (c) => {
     const token = c.req.param('token')
     const account = deps.auth.resetAccount(token)
     if (!account) return linkInvalid()
-    if (!ways().password) return html(resetPage(c.req.path, account, ways(), [], text.auth.passwordLoginDisabled), 403)
+    if (!ways().password) return html(resetPage(c.req.path, account, ways(), [], passwordOffText()), 403)
     const parsed = passwordForm.safeParse(await c.req.parseBody())
     if (!parsed.success) {
       return html(resetPage(c.req.path, account, ways(), explainIssues(parsed.error.issues)), 422)

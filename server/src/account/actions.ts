@@ -147,6 +147,18 @@ export const removePasskey = defineAction({
   run: (ctx, input) => ctx.services.security.removePasskey(ctx.session, input.passkeyId),
 })
 
+export const unlinkSso = defineAction({
+  name: 'account.unlink_sso',
+  summary: text.actions.unlinkSso,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: true,
+  input: z.object({}),
+  example: {},
+  run: (ctx) => ctx.services.security.unlinkSso(ctx.session),
+})
+
 export const securityLog = defineAction({
   name: 'account.security_log',
   summary: text.actions.securityLog,
