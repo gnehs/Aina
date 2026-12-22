@@ -745,7 +745,7 @@ describe.skipIf(!able || mac)('Linux', () => {
     const broken = join(dir, 'broken')
     const bridge = stand('bridge', `if [ -e ${broken} ]; then echo no >&2; exit 1; fi; echo up; exec sleep 60`)
     const place = await make({}, [bridge]).open(A, {
-      policy: { byName: () => 'site', byAddress: async () => 'site', trusts: () => false },
+      policy: { byName: () => 'not_listed', byAddress: async () => 'not_listed', trusts: () => false },
     })
     const enter = () =>
       place.enter(['/bin/true'], { cwd: place.home, env: {} }).then(

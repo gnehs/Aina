@@ -148,7 +148,8 @@ try {
     await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
     await page.goto(`${BASE}/p/${projectId}`)
-    await page.getByRole('main').getByRole('button', { name: '終端機' }).click()
+    await page.getByRole('main').getByRole('button', { name: '新增', exact: true }).click()
+    await page.getByRole('menuitem', { name: '終端機', exact: true }).click()
     await page.getByRole('heading', { name: '還沒有跑過指令' }).waitFor()
     await page.keyboard.press('Enter')
     paneUrl = page.url()
