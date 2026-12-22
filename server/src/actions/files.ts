@@ -100,11 +100,12 @@ export function createFiles(deps: FileDeps) {
   const live = (r: UploadRecord | null): r is UploadRecord =>
     r !== null && (uploads.active(r.id) || !isPast(r.expiresAt, now().getTime()))
 
-  /** Bytes this project may still take, counting what other uploads have been promised. */
+  /** Bytes this project may still take, counting what other uploads have a claim to. */
   function room(projectId: ProjectId, except: UploadId | null = null): number {
-    const pending = uploads.list(dirs(projectId).uploads).filter((r) => r.id !== except && live(r))
-    const promised = pending.reduce((sum, r) => sum + (r.size ?? 0), 0)
-    return limits.maxProjectBytes - blobs.used(dirs(projectId).blobs) - promised
+    const dir = dirs(projectId).uploads
+    const pending = uploads.list(dir).filter((r) => r.id !== except && live(r))
+    const claimed = pending.reduce((sum, r) => sum + uploads.claim(dir, r), 0)
+    return limits.maxProjectBytes - blobs.used(dirs(projectId).blobs) - claimed
   }
 
   function refuseUnlessFits(projectId: ProjectId, size: number): void {
@@ -164,13 +165,18 @@ export function createFiles(deps: FileDeps) {
     body: ReadableStream<Uint8Array> | null,
   ): Promise<AppendResult> {
     const dir = dirs(projectId).uploads
-    const limit = r.link ? Math.min(r.maxBytes, room(projectId, r.id)) : r.maxBytes
+    let projectFull = false
+    const limit = () => {
+      const left = r.link ? room(projectId, r.id) : r.maxBytes
+      projectFull = left < r.maxBytes
+      return Math.min(r.maxBytes, left)
+    }
     const keepUntil = () => new Date(now().getTime() + filePolicy.uploadIdleMs).toISOString()
     const done = await uploads.append(dir, r.id, offset, body, limit, keepUntil)
     if (done.at === 'gone') return { kind: 'gone' }
     if (done.stop === 'disk_full') return { kind: 'refused', why: 'disk_full', message: text.files.rules.diskFull }
     if (done.stop === 'too_large') {
-      const message = limit < r.maxBytes ? text.files.rules.projectFull(limits.maxProjectBytes) : tooLong(r)
+      const message = projectFull ? text.files.rules.projectFull(limits.maxProjectBytes) : tooLong(r)
       return { kind: 'refused', why: 'too_large', message }
     }
     const upload = uploads.read(dir, r.id)
@@ -257,6 +263,7 @@ export function createFiles(deps: FileDeps) {
             fail.notAllowed(text.files.rules.hashMismatch(found.sha256))
           }
           if (!blobs.find(blobDir, found.sha256, found.size) && found.size > room(h.project.id, r.id)) {
+            uploads.restart(dir, r)
             fail.notAllowed(text.files.rules.projectFull(limits.maxProjectBytes))
           }
           state = { kind: 'sealed', sha256: found.sha256, size: found.size, mime: found.mime }
