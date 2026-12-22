@@ -22,11 +22,15 @@ type FrameTree = {
   readonly childFrames?: readonly FrameTree[]
 }
 
-const world = 'aina'
+/** Ours in every page, by name. */
+export const isolatedWorld = 'aina'
 /** Frames read per page: an advert-heavy page has dozens, and only a few matter. */
 const maxFrames = 40
 
-export function createFrames(send: (method: string, params: Json, session: Session) => Promise<Json>, main: Session) {
+export function createFrames(
+  send: (method: string, params: Json, session: Session, timeoutMs?: number) => Promise<Json>,
+  main: Session,
+) {
   /** Sessions of frames from other sites, by the frame each starts at. */
   const remote = new Map<FrameId, { session: Session; parent: FrameId | null; url: string }>()
 
@@ -77,7 +81,7 @@ export function createFrames(send: (method: string, params: Json, session: Sessi
 
   /** Where our functions run in a frame: beside the page's own scripts, out of their reach. */
   async function worldOf(f: { id: FrameId; session: Session }): Promise<unknown> {
-    const r = await send('Page.createIsolatedWorld', { frameId: f.id, worldName: world }, f.session)
+    const r = await send('Page.createIsolatedWorld', { frameId: f.id, worldName: isolatedWorld }, f.session)
     return r.executionContextId
   }
 
@@ -108,6 +112,19 @@ export function createFrames(send: (method: string, params: Json, session: Sessi
     )
     if (r.exceptionDetails) throw new BrowserFailure('stale_ref')
     return (r.result as { value: T }).value
+  }
+
+  /** Runs an expression in a frame, for no longer than `timeoutMs`: a page can make anything take forever. */
+  async function evaluate(
+    f: { id: FrameId; session: Session },
+    expression: string,
+    timeoutMs: number,
+  ): Promise<unknown> {
+    const contextId = await worldOf(f)
+    const ask = { expression, contextId, returnByValue: true, timeout: timeoutMs }
+    const r = await send('Runtime.evaluate', ask, f.session, timeoutMs + 1_000)
+    if (r.exceptionDetails) throw new BrowserFailure('timeout', 'evaluate')
+    return (r.result as { value?: unknown }).value
   }
 
   /** The focused element of the frame that has focus. */
@@ -176,6 +193,7 @@ export function createFrames(send: (method: string, params: Json, session: Sessi
     owner,
     origin,
     call,
+    evaluate,
     active,
     at,
     attached(id: FrameId, session: Session, parent: FrameId | null, url: string) {

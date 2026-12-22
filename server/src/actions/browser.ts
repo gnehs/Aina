@@ -30,6 +30,7 @@ import type {
 } from '../browser/protocol'
 import { type Grantee, granteeOf, type Session } from '../core/actor'
 import type { BrowserLogEntry, BrowserLogKind, BrowserState } from '../core/browse'
+import type { FindStep, Found, Under } from '../core/browse-view'
 import { Abort, fail } from '../core/errors'
 import type { AgentId, FileId, ProjectId, UserId } from '../core/ids'
 import type { HangUp } from '../core/live'
@@ -151,6 +152,9 @@ export type LiveMessage =
   | { readonly type: 'chooser'; readonly tab: TabId; readonly multiple: boolean }
   /** What a menu for the place offers. null: nothing to show, the page may have its own. */
   | { readonly type: 'menu'; readonly ask: number; readonly spot: Spot | null }
+  | ({ readonly type: 'found'; readonly ask: number } & Found)
+  /** What the pointer is over. */
+  | ({ readonly type: 'under'; readonly tab: TabId } & Under)
   | { readonly type: 'copied'; readonly ask: number; readonly text: string }
   /** null: no browser to ask, or not the person's to do right now. */
   | { readonly type: 'devtools'; readonly ask: number; readonly answer: DevtoolsAnswer | null }
@@ -175,6 +179,8 @@ export type LiveCommand =
       readonly word: boolean
     }
   | { readonly type: 'copy'; readonly ask: number }
+  | { readonly type: 'find'; readonly ask: number; readonly text: string; readonly step: FindStep }
+  | { readonly type: 'zoom'; readonly zoom: number }
   | { readonly type: 'resize'; readonly size: PageSize | null }
   | { readonly type: 'dialog'; readonly accept: boolean; readonly text: string }
   | { readonly type: 'devtools'; readonly ask: number; readonly tab: TabId; readonly want: DevtoolsWant }
@@ -413,6 +419,9 @@ export function createBrowser(deps: BrowserDeps) {
         return
       case 'point':
         for (const v of desk.viewers) if (v.tab === e.value.tab) v.sink.tell({ ...e.value, type: 'point' })
+        return
+      case 'under':
+        for (const v of desk.viewers) if (v.tab === e.value.tab) v.sink.tell({ ...e.value, type: 'under' })
         return
       case 'dialog':
         for (const v of desk.viewers) if (v.tab === e.value.tab) v.sink.tell({ ...e.value, type: 'dialog' })
@@ -947,12 +956,18 @@ export function createBrowser(deps: BrowserDeps) {
       return { state: a.state }
     },
 
-    async visit(h: Handle, input: { tab: TabId | null; url: string }) {
+    /** Answers once the tab is there. How its page does is in the tab. No address: an empty new tab. */
+    async visit(h: Handle, input: { tab: TabId | null; url: string | null }) {
       const desk = mine(h)
       const problem = await check()
       if (problem) fail.notAllowed(text.browser.notReady[problem])
       const lane = input.tab === null ? 'owner' : personTab(desk, input.tab).lane
-      const { value } = await ask('navigate', { profile: desk.key, lane, tab: input.tab, url: input.url, person: true })
+      const { value } = await ask('visit', { profile: desk.key, lane, tab: input.tab, url: input.url })
+      // The program tells of it a moment later, and the screen asks for it at once.
+      if (!desk.tabs.some((t) => t.id === value.id)) {
+        desk.tabs = [...desk.tabs, value]
+        changed(desk)
+      }
       return { tab: value.id }
     },
 
@@ -1030,6 +1045,15 @@ export function createBrowser(deps: BrowserDeps) {
         ? [aina.user(d.userId)?.name ?? '']
         : [],
     )
+  }
+
+  /** The picture of a site in the caller's own browser. null: none, or not theirs to ask for. */
+  async function icon(session: Session, projectId: ProjectId, key: string): Promise<Uint8Array | null> {
+    const { actor } = session
+    if (actor.kind !== 'human' || !gate.open(session, projectId, { mode: 'read', role: 'view' }).ok) return null
+    const { key: profile } = deskOf(actor.userId, projectId)
+    const r = await link?.ask('icon', { profile, icon: key }).catch(() => null)
+    return r?.body.length ? r.body : null
   }
 
   const account = {
@@ -1144,11 +1168,11 @@ export function createBrowser(deps: BrowserDeps) {
       const t = desk.tabs.find((x) => x.id === tab)
       return !!t && (t.lane === 'owner' || aina.browserState(t.lane as AgentId, projectId) === 'human')
     }
-    const control = <N extends 'input' | 'resize' | 'answer_dialog'>(name: N, input: Requests[N]['in']) => {
+    const control = <N extends 'input' | 'resize' | 'zoom' | 'answer_dialog'>(name: N, input: Requests[N]['in']) => {
       if (inControl()) void quietly(link?.ask(name, input))
     }
     /** Always answered: the screen waits for it. */
-    const lookUp = async <N extends 'menu' | 'selection'>(name: N, input: Requests[N]['in']) =>
+    const lookUp = async <N extends 'menu' | 'selection' | 'find'>(name: N, input: Requests[N]['in']) =>
       (inControl() && link ? await link.ask(name, input).catch(() => null) : null)?.value ?? null
     /** Looking is for whoever may watch the tab. Running code in it is for whoever may work it. */
     const devtools = async (tab: TabId, want: DevtoolsWant): Promise<DevtoolsAnswer | null> => {
@@ -1193,6 +1217,15 @@ export function createBrowser(deps: BrowserDeps) {
             void Promise.resolve(look).then((r) => sink.tell({ type: 'copied', ask, text: r?.text ?? '' }))
             return
           }
+          case 'find': {
+            const { ask, text, step } = c
+            const look = tab === null ? null : lookUp('find', { profile: desk.key, tab, text, step })
+            void Promise.resolve(look).then((r) => sink.tell({ type: 'found', ask, ...(r ?? { at: 0, count: 0 }) }))
+            return
+          }
+          case 'zoom':
+            if (tab !== null) control('zoom', { profile: desk.key, tab, zoom: c.zoom })
+            return
           case 'devtools': {
             const { ask } = c
             void devtools(c.tab, c.want).then((answer) => sink.tell({ type: 'devtools', ask, answer }))
@@ -1278,6 +1311,7 @@ export function createBrowser(deps: BrowserDeps) {
   return {
     project: { agent: agentSide, person: personSide },
     account,
+    icon,
     live,
     tidy,
     /** An admin changed what is open inside the network: connections it no longer covers end now. */

@@ -206,6 +206,46 @@ describe.skipIf(!findChromium(process.env.AINA_CHROMIUM ?? null))('browser, end 
     screen.ws.close()
   })
 
+  test('the person’s own tabs, and the icons in them, are theirs alone', async () => {
+    const screen = watch()
+    await until(() => screen.state() !== null)
+    const { tab } = await ok<{ tab: string }>('person', 'browser.visit', { tab: null, url: null })
+    // At once, before the program has told of the tab.
+    await ok('person', 'browser.visit', { tab, url: `${sites.url}/with-icon` })
+    screen.send({ type: 'watch', tab })
+    const mine = () => screen.state()?.tabs.find((t) => t.id === tab)
+    await until(() => mine()?.icon != null)
+    expect(mine()).toMatchObject({ lane: null, title: '有圖示', loading: false, trouble: null, zoom: 1 })
+    await until(() => screen.seen.frames > 0)
+    screen.send({ type: 'find', ask: 900, text: '圖示的', step: 'first' })
+    await until(() => screen.seen.messages.some((m) => m.type === 'found'))
+    expect(screen.seen.messages.find((m) => m.type === 'found')).toEqual({ type: 'found', ask: 900, at: 1, count: 1 })
+    screen.send({ type: 'zoom', zoom: 1.5 })
+    await until(() => mine()?.zoom === 1.5)
+
+    const path = `/api/browser/icon/${ids.project}/${mine()?.icon}`
+    const icon = async (headers: Record<string, string>) => fetch(`${base}${path}`, { headers })
+    const own = await icon({ cookie: `aina_login=${ids.cookie}` })
+    expect([own.status, own.headers.get('content-type')]).toEqual([200, 'image/png'])
+    expect(own.headers.get('cache-control')).toBe('no-store')
+    expect((await icon({})).status).toBe(401)
+    expect((await icon({ cookie: `aina_login=${ids.bob}` })).status).toBe(404)
+    expect((await icon({ authorization: `Bearer ${ids.token}` })).status).toBe(404)
+    for (const bad of ['..%2Faina-tabs', 'x', 'f'.repeat(24)]) {
+      const r = await fetch(`${base}/api/browser/icon/${ids.project}/${bad}`, {
+        headers: { cookie: `aina_login=${ids.cookie}` },
+      })
+      expect([bad, r.status]).toEqual([bad, 404])
+    }
+    expect((await call('agent', 'browser.read', { tab })).ok).toBe(false)
+    expect((await call('agent', 'browser.visit', { tab: null, url: null })).ok).toBe(false)
+    const theirs = await ok('agent', 'browser.open', { url: `${sites.url}/with-icon` })
+    expect(Object.keys(theirs).sort()).toEqual(['tab', 'title', 'url'])
+
+    await ok('person', 'browser.close_tab', { tab })
+    screen.ws.close()
+  })
+
   test('what an agent downloads is a file of the project, in its name', async () => {
     const { tab, page } = await ok('agent', 'browser.open', { url: `${sites.url}/files`, read: true })
     const pressed = await ok('agent', 'browser.act', {
