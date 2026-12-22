@@ -464,7 +464,10 @@ export function createDevtools(opts: DevtoolsOptions) {
     ask.extra = extra
     ask.statusText = word(r.statusText)
     ask.responseHeaders = headersOf(r.headers)
-    ask.waitMs = Math.max(0, (at - ask.startedAt) * 1000)
+    // `at` is when the page's program heard of it, which can be long after it is over.
+    const t = r.timing as { requestTime: number; receiveHeadersEnd: number } | undefined
+    const came = t && t.receiveHeadersEnd >= 0 ? t.requestTime + t.receiveHeadersEnd / 1000 : at
+    ask.waitMs = Math.max(0, (came - ask.startedAt) * 1000)
     const cached = r.fromDiskCache === true || r.fromServiceWorker === true || ask.entry.cached
     return { status: Number(r.status), mime: word(r.mimeType), cached }
   }

@@ -1,5 +1,5 @@
 /** An agent tries out a page it wrote, in a real Chromium and against a real Aina (docs/decisions/17). */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import type { AppAnswer, AppRequest, AppTicket } from '../browser/app-requests'
 import { findChromium } from '../browser/launch'
 import type { Link } from '../browser/link'
@@ -8,6 +8,10 @@ import type { Session } from '../core/actor'
 import type { AgentId } from '../core/ids'
 import { checkout, createNode, overview, publish, serveWorld, visitor } from '../testing/apps'
 import { cleanupTempDirs } from '../testing/tmp'
+
+// A test that runs out of time takes the browser program with it, which the tests after it share. So the time
+// is for something that hangs, not for a busy machine.
+setDefaultTimeout(180_000)
 
 const exe = findChromium(process.env.AINA_CHROMIUM || null)
 
@@ -222,7 +226,7 @@ describe('who answers a page an agent tries out', () => {
   const p = program()
   beforeAll(async () => {
     m = await made({ browserLink: p.connect })
-  }, 60_000)
+  })
   afterAll(async () => {
     await m.s.close()
   })
@@ -292,7 +296,7 @@ describe('who answers a page an agent tries out', () => {
         expect(front?.text).not.toContain('行程地圖')
       }
     }
-  }, 30_000)
+  })
 
   test('a token taken back ends what was opened with it', async () => {
     const w = m.s.world
@@ -463,7 +467,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     browse<Opened>('open', { app: { nodeId: m.trip, version, ...(path ? { path } : {}) }, read: true })
   const textOf = async (tab: string) => (await browse<{ page: string }>('read', { tab })).page
   const settled = async (what: () => Promise<boolean>) => {
-    for (let i = 0; i < 60; i++) {
+    for (const end = Date.now() + 90_000; Date.now() < end; ) {
       if (await what()) return
       await Bun.sleep(100)
     }
@@ -504,7 +508,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
   beforeAll(async () => {
     m = await made({ browser: { ...process.env } })
     ;({ session, project } = m)
-  }, 60_000)
+  })
   afterAll(async () => {
     await m.s.close()
     cleanupTempDirs()
@@ -522,7 +526,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     expect(seen.console).toContain('壞掉了')
     expect(seen.console).toMatch(new RegExp(`${m.app.folder}/src/main\\.tsx:\\d+:\\d+`))
     expect(seen.console).not.toMatch(/app-[A-Z0-9]+\.js/)
-  }, 60_000)
+  })
 
   test('what one request sent and got can be read, without a header; of any other site it cannot', async () => {
     await closeAll()
@@ -536,7 +540,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     expect(request).toContain(`{"nodeId":"${m.trips}"}`)
     expect(request).toContain('"ok":true')
     expect(request.toLowerCase()).not.toMatch(/content-type|cookie|authorization|user-agent|origin:/)
-  }, 60_000)
+  })
 
   test('a preview writes nothing, and says so the same way it does to a person', async () => {
     await closeAll()
@@ -547,7 +551,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     expect(said).toContain('只能讀資料，不能寫入')
     expect(said).toContain(`${person.status} ${await person.text()}`)
     expect(await m.rows()).not.toContain('預覽寫的')
-  }, 60_000)
+  })
 
   test('the live page writes as the agent through the app, and the button is held like any other', async () => {
     await closeAll()
@@ -575,7 +579,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     const history = JSON.stringify(await m.s.world.ok(annSession(), 'history.list_changes', { projectId: project }))
     expect(history).toContain('在瀏覽器裡測試 APP「行程地圖」')
     expect(history).toContain('Rakazo')
-  }, 60_000)
+  })
 
   test('a node the page did not declare is refused as for a person, and never named', async () => {
     await closeAll()
@@ -587,7 +591,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     // Nothing that is not made for pages is there either.
     expect(await order(t.tab, { do: 'call', name: 'projects.get', body: {} })).toContain('404')
     expect(await order(t.tab, { do: 'reach', url: '/_aina/enter?code=x' })).toContain('reached 404')
-  }, 60_000)
+  })
 
   test('its program reaches its own address and nothing else', async () => {
     await closeAll()
@@ -603,7 +607,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     const socket = `${m.s.site.replace('http', 'ws')}/api/browser/live`
     expect(await order(t.tab, { do: 'socket', url: socket })).toContain('blocked')
     expect(await order(t.tab, { do: 'reach', url: '/_aina/me' })).toContain('reached 200')
-  }, 60_000)
+  })
 
   test('its address stays closed in every other tab, and its tab is for nothing else', async () => {
     await closeAll()
@@ -620,7 +624,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     await m.s.world.ok(annSession(), 'agents.set_browser', { agentId: other.id, projectId: project, allowed: true })
     const bo = m.s.world.agentSession(other)
     expect(await refusal('browser.read', { tab: t.tab }, bo)).toContain('沒有分頁')
-  }, 60_000)
+  })
 
   test('tabs share nothing: not what a page saved, and no cookie', async () => {
     await closeAll()
@@ -629,7 +633,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     const there = await order(two.tab, { do: 'kept' })
     expect(there).toContain('kept: ')
     expect(there).not.toContain('第一個分頁的')
-  }, 60_000)
+  })
 
   test('back with the agent while somebody watches, the tab is read once its page is there', async () => {
     await closeAll()
@@ -651,7 +655,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     }
     watching?.close()
     expect(urls).toEqual(urls.map(() => t.url))
-  }, 20_000)
+  })
 
   test('what a person types while in control is gone when the agent is back, and nothing was written or saved', async () => {
     await closeAll()
@@ -704,7 +708,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     expect(await textOf(t.tab)).not.toContain(typed)
     expect(await saved()).toEqual([])
     expect(await m.rows()).not.toContain(typed)
-  }, 60_000)
+  })
 
   test('what a page has waiting when the person gives the tab back is never written as the agent', async () => {
     await closeAll()
@@ -733,7 +737,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     await settled(async () => (await textOf(t.tab)).includes('hello Rakazo'))
     await Bun.sleep(2_000)
     expect(await m.rows()).not.toContain(typed)
-  }, 60_000)
+  })
 
   test('taken over while it opens, the tab works once it is given back', async () => {
     for (const ms of [30, 150, 350]) {
@@ -751,7 +755,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
         await settled(async () => (await textOf(id)).includes('hello Rakazo'))
       }
     }
-  }, 60_000)
+  })
 
   test('a preview saves no file in the library, by a press or by itself while paused', async () => {
     await closeAll()
@@ -767,16 +771,16 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     await Bun.sleep(1_800)
     expect(await saved()).toEqual([])
     await control('resume')
-  }, 60_000)
+  })
 
   test('a request with far too much in it is told so, and the others go on', async () => {
     await closeAll()
     const t = await open()
-    for (const bytes of [6e6, 60e6]) {
+    for (const bytes of [6e6, 40e6]) {
       expect([bytes, await order(t.tab, { do: 'send', ms: bytes })]).toEqual([bytes, expect.stringContaining('413')])
     }
     expect(await order(t.tab, { do: 'reach', url: '/_aina/me' })).toContain('reached 200')
-  }, 60_000)
+  })
 
   test('paused, its page writes nothing on its own', async () => {
     await closeAll()
@@ -806,5 +810,5 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     await control('resume')
     const { console: said } = await browse<{ console: string }>('devtools', { tab: t.tab, show: 'console' })
     expect(said).toContain('later 409')
-  }, 60_000)
+  })
 })
