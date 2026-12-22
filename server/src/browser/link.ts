@@ -41,7 +41,9 @@ export function createLink(opts: LinkOptions, onEvent: (e: BrowserEvent, body: B
   function startProgram() {
     if (opts.socket || (child && child.exitCode === null && child.signalCode === null)) return
     const pass = ['PATH', 'HOME', 'TMPDIR', 'TZ', 'XDG_RUNTIME_DIR', 'FONTCONFIG_PATH', 'LIBVA_DRIVER_NAME']
-    const settings = Object.keys(opts.env).filter((k) => k.startsWith('AINA_BROWSER') || k === 'AINA_CHROMIUM')
+    const settings = Object.keys(opts.env).filter(
+      (k) => k.startsWith('AINA_BROWSER') || k === 'AINA_CHROMIUM' || k === 'AINA_APP_ORIGIN',
+    )
     const env: Record<string, string> = {}
     for (const k of [...pass, ...settings]) {
       const v = opts.env[k]

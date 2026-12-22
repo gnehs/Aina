@@ -15,9 +15,17 @@ const list = (raw: string | undefined) => (raw ?? '').split(',').flatMap((s) => 
 const graphics = (raw: string | undefined): GraphicsReport['asked'] =>
   raw === 'auto' || raw === 'intel' || raw === 'nvidia' ? raw : 'off'
 
-/** The names in AINA_ORIGIN: Aina's own, which the browser must not open wherever they lead. */
-export const hostsOf = (origins: string) =>
-  origins.split(',').flatMap((o) => (URL.canParse(o.trim()) ? [new URL(o.trim()).hostname] : []))
+/**
+ * Aina's own names, which the browser must not open wherever they lead: those in AINA_ORIGIN, and in
+ * AINA_APP_ORIGIN the names of every web page an agent made, with `*` for the part that differs.
+ */
+export const hostsOf = (...origins: readonly (string | undefined)[]) =>
+  origins
+    .flatMap((list) => list?.split(',') ?? [])
+    .flatMap((o) => {
+      const url = o.trim().replace('{app}', 'any--app')
+      return URL.canParse(url) ? [new URL(url).hostname.replace('any--app', '*')] : []
+    })
 
 export const maxDownloadBytes = 2 * 1024 ** 3
 
