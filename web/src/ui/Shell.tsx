@@ -1,7 +1,7 @@
 import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from '@ui-sdk/react/drawer'
 import { Resizable, ResizableHandle, ResizablePanel } from '@ui-sdk/react/resizable'
 import { type ComponentType, lazy, Suspense, useEffect, useState } from 'react'
-import { sectionOf } from '../domain'
+import { landingProject } from '../domain'
 import { watchBrowsers } from '../state/browsers'
 import { useImportRequest } from '../state/imports'
 import { navigate, useRoute, useSettingsSection } from '../state/router'
@@ -52,7 +52,7 @@ export default function Shell() {
 
   useEffect(() => {
     if (route.name !== 'home') return
-    const first = projects.find((p) => sectionOf(p) === 'mine') ?? projects.find((p) => sectionOf(p) === 'notes')
+    const first = landingProject(projects)
     if (first) navigate({ name: 'project', projectId: first.id }, { replace: true })
   }, [route, projects])
 

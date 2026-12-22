@@ -54,7 +54,7 @@ test('a login link works once, within its lifetime, and only for an active accou
   w.close()
 })
 
-test('a setup link creates one admin with a notes project, and only while no account exists', async () => {
+test('a setup link creates one admin, and only while no account exists', async () => {
   const w = createWorld()
   expect(firstRunSetupLink(w.aina.aina)).toBeString()
   const first = firstRunSetupLink(w.aina.aina) ?? ''
@@ -74,8 +74,7 @@ test('a setup link creates one admin with a notes project, and only while no acc
   expect(firstRunSetupLink(w.aina.aina)).toBeNull()
 
   if (!session) throw new Error('unreachable')
-  const projects = await w.ok<{ projects: { flavor: string }[] }>(session, 'projects.list', {})
-  expect(projects.projects.map((p) => p.flavor)).toEqual(['notes'])
+  expect(await w.ok(session, 'projects.list', {})).toEqual({ projects: [] })
   w.close()
 })
 

@@ -89,10 +89,6 @@ export function createSharing(deps: SharingDeps) {
     return owner && !owner.disabled ? roleOf(project, agent.owner) : null
   }
 
-  const notShareable = (project: ProjectFacts) => {
-    if (project.flavor === 'notes') fail.notAllowed(text.rules.notesCannotShare)
-  }
-
   /** A member to change: someone holding a grant here, never the owner. */
   const memberOf = (project: ProjectFacts, userId: UserId) => {
     if (project.owner === userId || aina.grant({ user: userId }, project.id) === null) fail.notFound()
@@ -143,7 +139,6 @@ export function createSharing(deps: SharingDeps) {
      * exact names: there is no partial match to walk the account list with. Sharing a draft keeps it.
      */
     add(h: Handle<'manage', 'owner'>, meta: WriteMeta, input: { username: string; role: GrantRole }) {
-      notShareable(h.project)
       const user = lookUp(humanOf(h.session).userId, input.username)
       if (user.id === h.project.owner) return fail.notAllowed(text.rules.ownerIsMember)
       const detail: ChangeDetail = { change: 'member_set', userId: user.id, name: user.name, role: input.role }
@@ -184,7 +179,6 @@ export function createSharing(deps: SharingDeps) {
 
     /** The new owner must already be a member. The old owner stays on as a developer. */
     transfer(h: Handle<'manage', 'owner'>, meta: WriteMeta, userId: UserId) {
-      notShareable(h.project)
       const user = memberOf(h.project, userId)
       if (user.disabled) fail.notAllowed(text.rules.noSuchUsername)
       const from = h.project.owner
@@ -224,7 +218,6 @@ export function createSharing(deps: SharingDeps) {
      * request (core/access.ts agentRole); their grants stay, so turning it on again lets them back.
      */
     setMemberAgents(h: Handle<'manage', 'owner'>, meta: WriteMeta, allowed: boolean) {
-      notShareable(h.project)
       if (h.project.memberAgents !== allowed) {
         logged(h.project.id, meta, { change: 'member_agents', allowed }, () =>
           aina.setMemberAgents(h.project.id, allowed),

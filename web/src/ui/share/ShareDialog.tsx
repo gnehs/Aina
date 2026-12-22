@@ -44,15 +44,14 @@ export default function ShareDialog({
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<Pending>(null)
   const owner = project.role === 'owner'
-  const notes = project.flavor === 'notes'
 
   const reload = useCallback(async () => {
     try {
-      setListing(notes ? null : await api.call('members.list', { projectId: project.id }))
+      setListing(await api.call('members.list', { projectId: project.id }))
     } catch (error) {
       reportFailure(error)
     }
-  }, [project.id, notes])
+  }, [project.id])
 
   useEffect(() => {
     if (open) void reload()
@@ -132,132 +131,182 @@ export default function ShareDialog({
             <X size={16} strokeWidth={1.75} aria-hidden="true" />
           </DialogClose>
         </div>
-        <DialogDescription className="dialog-description">
-          {notes ? text.share.notesNotice : text.share.description}
-        </DialogDescription>
+        <DialogDescription className="dialog-description">{text.share.description}</DialogDescription>
 
-        {owner && !notes ? <SettingsSection project={project} /> : null}
+        {owner ? <SettingsSection project={project} /> : null}
 
-        {notes ? null : (
-          <section className="share-section" aria-labelledby="share-members">
-            <h2 id="share-members" className="share-title">
-              {text.share.membersTitle}
-            </h2>
-            {listing === null ? (
-              <p className="muted">{text.share.loading}</p>
-            ) : (
-              <ul className="item-list" aria-label={text.share.membersTitle}>
-                <li className="item">
-                  <span className="avatar" aria-hidden="true">
-                    {listing.owner.displayName.slice(0, 1)}
+        <section className="share-section" aria-labelledby="share-members">
+          <h2 id="share-members" className="share-title">
+            {text.share.membersTitle}
+          </h2>
+          {listing === null ? (
+            <p className="muted">{text.share.loading}</p>
+          ) : (
+            <ul className="item-list" aria-label={text.share.membersTitle}>
+              <li className="item">
+                <span className="avatar" aria-hidden="true">
+                  {listing.owner.displayName.slice(0, 1)}
+                </span>
+                <span className="item-main">
+                  <span className="item-title">
+                    {listing.owner.displayName}
+                    {listing.owner.userId === listing.you.userId ? (
+                      <span className="badge muted">{text.share.you}</span>
+                    ) : null}
+                  </span>
+                  <span className="item-meta">
+                    {listing.owner.username} · {text.share.owner}
+                  </span>
+                </span>
+              </li>
+              {listing.members.map((m) => {
+                const self = m.userId === listing.you.userId
+                return (
+                  <li key={m.userId} className="item">
+                    <span className="avatar" aria-hidden="true">
+                      {m.displayName.slice(0, 1)}
+                    </span>
+                    <span className="item-main">
+                      <span className="item-title">
+                        {m.displayName}
+                        {self ? <span className="badge muted">{text.share.you}</span> : null}
+                      </span>
+                      <span className="item-meta">
+                        {m.username}
+                        {owner ? null : ` · ${text.roles[m.role]}`}
+                      </span>
+                    </span>
+                    {owner ? (
+                      <span className="item-actions">
+                        <RoleSelect
+                          value={m.role}
+                          label={text.share.roleOf(m.displayName)}
+                          disabled={busy}
+                          onChange={(role) => void setRole(m, role)}
+                        />
+                        <button
+                          type="button"
+                          className="button small"
+                          disabled={busy}
+                          aria-label={text.share.transferOf(m.displayName)}
+                          onClick={() => setPending({ kind: 'transfer', member: m })}
+                        >
+                          {text.share.transfer}
+                        </button>
+                        <button
+                          type="button"
+                          className="button small danger"
+                          disabled={busy}
+                          aria-label={text.share.removeOf(m.displayName)}
+                          onClick={() => void remove(m)}
+                        >
+                          {text.share.remove}
+                        </button>
+                      </span>
+                    ) : self ? (
+                      <span className="item-actions">
+                        <button
+                          type="button"
+                          className="button small danger"
+                          disabled={busy}
+                          onClick={() => setPending({ kind: 'leave' })}
+                        >
+                          {text.share.leave}
+                        </button>
+                      </span>
+                    ) : null}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+          {owner ? <AddMember projectId={project.id} disabled={busy} onAdded={reload} /> : null}
+        </section>
+
+        <section className="share-section" aria-labelledby="share-agents">
+          <h2 id="share-agents" className="share-title">
+            {text.share.agentsTitle}
+          </h2>
+          {listing === null ? null : owner ? (
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={listing.memberAgents}
+                disabled={busy}
+                onChange={(e) => void setMemberAgents(e.currentTarget.checked)}
+              />
+              <span>
+                {text.share.memberAgentsLabel}
+                <small className="field-hint">{text.share.memberAgentsHint}</small>
+              </span>
+            </label>
+          ) : (
+            <p className="field-hint" role="note">
+              {listing.memberAgents
+                ? text.share.memberAgentsAllowed
+                : text.share.memberAgentsClosed(listing.owner.displayName)}
+            </p>
+          )}
+          {listing === null ? null : listing.agents.length === 0 ? (
+            <p className="muted">{text.share.agentsEmpty}</p>
+          ) : (
+            <ul className="item-list" aria-label={text.share.agentsTitle}>
+              {listing.agents.map((a) => (
+                <li key={a.agentId} className="item">
+                  <span className="item-icon" aria-hidden="true">
+                    <Bot size={16} strokeWidth={1.75} />
                   </span>
                   <span className="item-main">
                     <span className="item-title">
-                      {listing.owner.displayName}
-                      {listing.owner.userId === listing.you.userId ? (
-                        <span className="badge muted">{text.share.you}</span>
-                      ) : null}
+                      {text.share.agentOf(text.agents.label(a.name, a.system), a.owner.displayName)}
+                      {a.byMember ? <span className="badge muted">{text.share.byMember}</span> : null}
                     </span>
                     <span className="item-meta">
-                      {listing.owner.username} · {text.share.owner}
+                      {a.effectiveRole === null
+                        ? text.share.agentShutOut
+                        : text.share.agentRole(
+                            text.roles[a.role] ?? a.role,
+                            text.roles[a.effectiveRole] ?? a.effectiveRole,
+                          )}
                     </span>
                   </span>
+                  {owner ? (
+                    <span className="item-actions">
+                      <button
+                        type="button"
+                        className="button small danger"
+                        disabled={busy}
+                        aria-label={text.share.removeAgentOf(a.name)}
+                        onClick={() => void removeAgent(a.agentId, a.name)}
+                      >
+                        {text.share.remove}
+                      </button>
+                    </span>
+                  ) : null}
                 </li>
-                {listing.members.map((m) => {
-                  const self = m.userId === listing.you.userId
-                  return (
-                    <li key={m.userId} className="item">
-                      <span className="avatar" aria-hidden="true">
-                        {m.displayName.slice(0, 1)}
-                      </span>
-                      <span className="item-main">
-                        <span className="item-title">
-                          {m.displayName}
-                          {self ? <span className="badge muted">{text.share.you}</span> : null}
-                        </span>
-                        <span className="item-meta">
-                          {m.username}
-                          {owner ? null : ` · ${text.roles[m.role]}`}
-                        </span>
-                      </span>
-                      {owner ? (
-                        <span className="item-actions">
-                          <RoleSelect
-                            value={m.role}
-                            label={text.share.roleOf(m.displayName)}
-                            disabled={busy}
-                            onChange={(role) => void setRole(m, role)}
-                          />
-                          <button
-                            type="button"
-                            className="button small"
-                            disabled={busy}
-                            aria-label={text.share.transferOf(m.displayName)}
-                            onClick={() => setPending({ kind: 'transfer', member: m })}
-                          >
-                            {text.share.transfer}
-                          </button>
-                          <button
-                            type="button"
-                            className="button small danger"
-                            disabled={busy}
-                            aria-label={text.share.removeOf(m.displayName)}
-                            onClick={() => void remove(m)}
-                          >
-                            {text.share.remove}
-                          </button>
-                        </span>
-                      ) : self ? (
-                        <span className="item-actions">
-                          <button
-                            type="button"
-                            className="button small danger"
-                            disabled={busy}
-                            onClick={() => setPending({ kind: 'leave' })}
-                          >
-                            {text.share.leave}
-                          </button>
-                        </span>
-                      ) : null}
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-            {owner ? <AddMember projectId={project.id} disabled={busy} onAdded={reload} /> : null}
-          </section>
-        )}
-
-        {notes ? null : (
-          <section className="share-section" aria-labelledby="share-agents">
-            <h2 id="share-agents" className="share-title">
-              {text.share.agentsTitle}
-            </h2>
-            {listing === null ? null : owner ? (
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={listing.memberAgents}
-                  disabled={busy}
-                  onChange={(e) => void setMemberAgents(e.currentTarget.checked)}
-                />
-                <span>
-                  {text.share.memberAgentsLabel}
-                  <small className="field-hint">{text.share.memberAgentsHint}</small>
-                </span>
-              </label>
-            ) : (
-              <p className="field-hint" role="note">
-                {listing.memberAgents
-                  ? text.share.memberAgentsAllowed
-                  : text.share.memberAgentsClosed(listing.owner.displayName)}
-              </p>
-            )}
-            {listing === null ? null : listing.agents.length === 0 ? (
-              <p className="muted">{text.share.agentsEmpty}</p>
-            ) : (
-              <ul className="item-list" aria-label={text.share.agentsTitle}>
-                {listing.agents.map((a) => (
+              ))}
+            </ul>
+          )}
+          {listing !== null && (owner || listing.memberAgents) ? (
+            <button
+              type="button"
+              className="button share-connect"
+              onClick={() => {
+                rememberConnectProject(listing.you.userId, project.id)
+                onOpenChange(false)
+                openSettings('agents')
+              }}
+            >
+              <Bot size={15} strokeWidth={1.75} aria-hidden="true" />
+              {text.connect.title}
+            </button>
+          ) : null}
+          {listing === null || listing.removedAgents.length === 0 ? null : (
+            <>
+              <h3 className="share-subtitle">{text.share.removedAgentsTitle}</h3>
+              <p className="field-hint">{text.share.removedAgentsLead}</p>
+              <ul className="item-list" aria-label={text.share.removedAgentsTitle}>
+                {listing.removedAgents.map((a) => (
                   <li key={a.agentId} className="item">
                     <span className="item-icon" aria-hidden="true">
                       <Bot size={16} strokeWidth={1.75} />
@@ -265,83 +314,27 @@ export default function ShareDialog({
                     <span className="item-main">
                       <span className="item-title">
                         {text.share.agentOf(text.agents.label(a.name, a.system), a.owner.displayName)}
-                        {a.byMember ? <span className="badge muted">{text.share.byMember}</span> : null}
-                      </span>
-                      <span className="item-meta">
-                        {a.effectiveRole === null
-                          ? text.share.agentShutOut
-                          : text.share.agentRole(
-                              text.roles[a.role] ?? a.role,
-                              text.roles[a.effectiveRole] ?? a.effectiveRole,
-                            )}
                       </span>
                     </span>
                     {owner ? (
                       <span className="item-actions">
                         <button
                           type="button"
-                          className="button small danger"
+                          className="button small"
                           disabled={busy}
-                          aria-label={text.share.removeAgentOf(a.name)}
-                          onClick={() => void removeAgent(a.agentId, a.name)}
+                          aria-label={text.share.unblockOf(a.name)}
+                          onClick={() => void unblockAgent(a.agentId, a.name)}
                         >
-                          {text.share.remove}
+                          {text.share.unblock}
                         </button>
                       </span>
                     ) : null}
                   </li>
                 ))}
               </ul>
-            )}
-            {listing !== null && (owner || listing.memberAgents) ? (
-              <button
-                type="button"
-                className="button share-connect"
-                onClick={() => {
-                  rememberConnectProject(listing.you.userId, project.id)
-                  onOpenChange(false)
-                  openSettings('agents')
-                }}
-              >
-                <Bot size={15} strokeWidth={1.75} aria-hidden="true" />
-                {text.connect.title}
-              </button>
-            ) : null}
-            {listing === null || listing.removedAgents.length === 0 ? null : (
-              <>
-                <h3 className="share-subtitle">{text.share.removedAgentsTitle}</h3>
-                <p className="field-hint">{text.share.removedAgentsLead}</p>
-                <ul className="item-list" aria-label={text.share.removedAgentsTitle}>
-                  {listing.removedAgents.map((a) => (
-                    <li key={a.agentId} className="item">
-                      <span className="item-icon" aria-hidden="true">
-                        <Bot size={16} strokeWidth={1.75} />
-                      </span>
-                      <span className="item-main">
-                        <span className="item-title">
-                          {text.share.agentOf(text.agents.label(a.name, a.system), a.owner.displayName)}
-                        </span>
-                      </span>
-                      {owner ? (
-                        <span className="item-actions">
-                          <button
-                            type="button"
-                            className="button small"
-                            disabled={busy}
-                            aria-label={text.share.unblockOf(a.name)}
-                            onClick={() => void unblockAgent(a.agentId, a.name)}
-                          >
-                            {text.share.unblock}
-                          </button>
-                        </span>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </section>
-        )}
+            </>
+          )}
+        </section>
 
         <Confirm
           open={pending !== null}
@@ -473,7 +466,7 @@ function SettingsSection({ project }: { project: Project }) {
           </span>
           <Popover controller={picker}>
             <PopoverTrigger className="button share-icon-button" aria-label={text.share.changeIcon}>
-              <ProjectIcon project={{ flavor: project.flavor, icon }} size={18} />
+              <ProjectIcon project={{ icon }} size={18} />
             </PopoverTrigger>
             <PopoverContent className="popover icon-picker" side="bottom" align="start" sideOffset={6}>
               <IconPickerBody

@@ -144,7 +144,7 @@ export function completeSetup(
   return aina.transaction(() => {
     const link = usableLink(aina, token, 'setup', now)
     if (!link || aina.userCount() > 0 || !aina.useLoginLink(link.id, now.toISOString())) return null
-    const { userId } = aina.createUser({
+    const userId = aina.createUser({
       username: profile.username,
       name: profile.displayName,
       timezone: profile.timezone,

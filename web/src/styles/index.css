@@ -1244,6 +1244,7 @@ textarea {
 
 .empty-hero {
   display: grid;
+  justify-items: center;
   gap: 8px;
   padding-top: 12vh;
   text-align: center;
@@ -1253,7 +1254,13 @@ textarea {
   }
 
   & p {
+    max-width: 34em;
     color: var(--ink-muted);
+    text-wrap: balance;
+  }
+
+  & .button {
+    margin-top: 12px;
   }
 }
 
@@ -2111,9 +2118,6 @@ textarea {
   }
   &[data-kind="project"] {
     --kind-color: light-dark(#6b55c0, #ab9cf0);
-  }
-  &[data-kind="notes"] {
-    --kind-color: light-dark(#b8862a, #e6c066);
   }
 }
 

@@ -99,6 +99,7 @@ test('an agent never holds more than its person: the grant is capped when given 
   const { w, ann, agentId } = await agentWorld()
   const ming = w.user('小明', { username: 'ming' })
   const shared = await w.createProject(ann, '共用')
+  const anns = await w.createProject(ann, '小安自己的')
   await w.ok(ann.session, 'members.add', { projectId: shared, username: 'ming', role: 'use' })
   await w.ok(ann.session, 'members.set_member_agents', { projectId: shared, allowed: true })
   const { id: mingsAgent } = await w.ok<{ id: string }>(ming.session, 'agents.create', {
@@ -111,7 +112,7 @@ test('an agent never holds more than its person: the grant is capped when given 
   await w.ok(ming.session, 'agents.set_grant', { agentId: mingsAgent, projectId: shared, role: 'use' })
   // ming cannot let his agent into a project he cannot see, and cannot touch ann's agent at all.
   expect(
-    await w.http(ming.session, 'agents.set_grant', { agentId: mingsAgent, projectId: ann.notes, role: 'view' }),
+    await w.http(ming.session, 'agents.set_grant', { agentId: mingsAgent, projectId: anns, role: 'view' }),
   ).toEqual(
     await w.http(ming.session, 'agents.set_grant', {
       agentId: mingsAgent,

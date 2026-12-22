@@ -85,7 +85,7 @@ function targetOf(payload: RowMenuPayload | undefined) {
   return project ? { node: undefined, project, name: project.name } : null
 }
 
-const canRetire = (p: Project) => p.flavor !== 'notes' && p.lifecycle === 'active' && can(p, 'owner')
+const canRetire = (p: Project) => p.lifecycle === 'active' && can(p, 'owner')
 const canActivate = (p: Project) => p.lifecycle !== 'active' && can(p, 'owner')
 
 export async function changeLifecycle(project: Project, to: 'retired' | 'active') {

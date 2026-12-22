@@ -20,7 +20,6 @@ export const text = {
       `這個網址不在 Aina 的 AINA_ORIGIN 設定裡。請用 ${first} 開啟，或把你在瀏覽器輸入的網址加進 AINA_ORIGIN（用逗號分隔），再重新啟動伺服器。`,
   },
   rules: {
-    notesCannotRetire: '筆記區不能封存、刪除或整個分享',
     lifecycleTransition: (from: string, to: string) =>
       `專案目前是「${lifecycleNames[from as keyof typeof lifecycleNames] ?? from}」，不能改成「${lifecycleNames[to as keyof typeof lifecycleNames] ?? to}」`,
     nodeIntoItself: '不能把節點搬到它自己或它的子孫底下',
@@ -50,7 +49,6 @@ export const text = {
     lastAdmin: '至少要留一位啟用中的管理員',
     usernameTaken: '這個帳號名稱已經有人用了，請換一個',
     resetDisabledUser: '這個帳號已停用。請先啟用再產生重設連結',
-    notesCannotShare: '筆記區只有你自己看得到，不能分享給別人，也不能移交',
     noSuchUsername: '找不到這個帳號名稱。請確認拼字，或請管理員先邀請對方加入 Aina',
     memberLookupsThrottled: (minutes: number) =>
       `找不到的帳號名稱試了太多次，請 ${minutes} 分鐘後再加成員。可以從和你共用過專案的人裡直接選`,
@@ -295,9 +293,6 @@ export const text = {
       '在 Docker 裡對外的連接埠和容器內不同時，也要設定 AINA_ORIGIN，填對外的網址。',
     setupLink: (minutes: number) =>
       `還沒有任何帳號。用下面的連結建立第一個管理員（${minutes} 分鐘內有效，過期就重新啟動伺服器）：`,
-  },
-  defaults: {
-    notesName: '筆記',
   },
   sheet: {
     firstTab: '工作表1',

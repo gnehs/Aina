@@ -15,7 +15,7 @@ function Drawn({ size = 16, className, d }: GlyphProps & { d: string }) {
   )
 }
 
-/* Solar Icons (bold): document-text, sheet, database, window-frame, compass, programming, notebook, kanban-square. */
+/* Solar Icons (bold): document-text, sheet, database, window-frame, compass, programming, kanban-square. */
 const DocGlyph = (p: GlyphProps) => (
   <Drawn
     {...p}
@@ -50,12 +50,6 @@ const TerminalGlyph = (p: GlyphProps) => (
   <Drawn
     {...p}
     d="M3.46 3.46C2 4.93 2 7.29 2 12C2 16.71 2 19.07 3.46 20.54C4.93 22 7.29 22 12 22C16.71 22 19.07 22 20.54 20.54C22 19.07 22 16.71 22 12C22 7.29 22 4.93 20.54 3.46C19.07 2 16.71 2 12 2C7.29 2 4.93 2 3.46 3.46ZM6.42 9.52C6.69 9.2 7.16 9.16 7.48 9.42L7.76 9.65C8.36 10.16 8.88 10.59 9.23 10.98C9.61 11.4 9.91 11.88 9.91 12.5C9.91 13.12 9.61 13.6 9.23 14.02C8.88 14.41 8.36 14.84 7.76 15.35L7.48 15.58C7.16 15.84 6.69 15.8 6.42 15.48C6.16 15.16 6.2 14.69 6.52 14.42L6.75 14.23C7.41 13.68 7.84 13.32 8.12 13.01C8.38 12.72 8.41 12.59 8.41 12.5C8.41 12.41 8.38 12.28 8.12 11.99C7.84 11.68 7.41 11.32 6.75 10.77L6.52 10.58C6.2 10.31 6.16 9.84 6.42 9.52ZM17.75 15C17.75 15.41 17.41 15.75 17 15.75H12C11.59 15.75 11.25 15.41 11.25 15C11.25 14.59 11.59 14.25 12 14.25H17C17.41 14.25 17.75 14.59 17.75 15Z"
-  />
-)
-const NotesGlyph = (p: GlyphProps) => (
-  <Drawn
-    {...p}
-    d="M8.75 2.01V22L15 22C17.83 22 19.24 22 20.12 21.12C21 20.24 21 18.83 21 16V8C21 5.17 21 3.76 20.12 2.88C19.24 2 17.83 2 15 2H9L8.75 2.01ZM10.75 6.5C10.75 6.09 11.09 5.75 11.5 5.75H16.5C16.91 5.75 17.25 6.09 17.25 6.5C17.25 6.91 16.91 7.25 16.5 7.25H11.5C11.09 7.25 10.75 6.91 10.75 6.5ZM10.75 10C10.75 9.59 11.09 9.25 11.5 9.25H16.5C16.91 9.25 17.25 9.59 17.25 10C17.25 10.41 16.91 10.75 16.5 10.75H11.5C11.09 10.75 10.75 10.41 10.75 10ZM3 7.25C3.01 4.91 3.08 3.68 3.88 2.88C4.55 2.2 5.54 2.05 7.25 2.01V21.99C5.54 21.95 4.55 21.8 3.88 21.12C3.08 20.32 3.01 19.09 3 16.75H4C4.41 16.75 4.75 16.41 4.75 16C4.75 15.59 4.41 15.25 4 15.25H3V12.75H4C4.41 12.75 4.75 12.41 4.75 12C4.75 11.59 4.41 11.25 4 11.25H3V8.75H4C4.41 8.75 4.75 8.41 4.75 8C4.75 7.59 4.41 7.25 4 7.25H3ZM3 7.25H2C1.59 7.25 1.25 7.59 1.25 8C1.25 8.41 1.59 8.75 2 8.75H3V8C3 7.74 3 7.49 3 7.25ZM3 12.75H2C1.59 12.75 1.25 12.41 1.25 12C1.25 11.59 1.59 11.25 2 11.25H3V12.75ZM3 15.25H2C1.59 15.25 1.25 15.59 1.25 16C1.25 16.41 1.59 16.75 2 16.75H3C3 16.51 3 16.26 3 16V15.25Z"
   />
 )
 const ProjectGlyph = (p: GlyphProps) => (
@@ -98,11 +92,10 @@ export function NodeIcon({ kind, icon, size = 16 }: { kind: string; icon: string
   )
 }
 
-export function ProjectIcon({ project, size = 16 }: { project: Pick<Project, 'icon' | 'flavor'>; size?: number }) {
-  const Icon = project.flavor === 'notes' ? NotesGlyph : ProjectGlyph
+export function ProjectIcon({ project, size = 16 }: { project: Pick<Project, 'icon'>; size?: number }) {
   return (
-    <span className="node-glyph" data-kind={project.flavor === 'notes' ? 'notes' : 'project'} aria-hidden="true">
-      {named(project.icon) ? <SolarIcon name={project.icon} size={size} /> : <Icon size={size} strokeWidth={1.75} />}
+    <span className="node-glyph" data-kind="project" aria-hidden="true">
+      {named(project.icon) ? <SolarIcon name={project.icon} size={size} /> : <ProjectGlyph size={size} />}
     </span>
   )
 }

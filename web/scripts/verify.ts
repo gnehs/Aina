@@ -1,7 +1,8 @@
 /**
  * Drives the built web app against a real server in headless Chromium: a fresh data folder, the
  * first-admin link from the startup log, then the whole first-use flow at desktop and phone widths,
- * light and dark, a two-browser version conflict, and notifications taking turns and leaving.
+ * light and dark, people who are new and have no project or are added to one, a two-browser version
+ * conflict, and notifications taking turns and leaving.
  * Screenshots go to web/out/<run>/; the chosen ones are copied to docs/decisions/assets/web-shell-*.png.
  * Exits non-zero on any failed step or unexpected console error.
  *
@@ -12,6 +13,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Browser, type BrowserContext, chromium, type Locator, type Page } from 'playwright'
+import { call } from './harness'
 import { closeSettings, openSettings, settingsDialog } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
@@ -35,6 +37,8 @@ const RUNS: Run[] = [
 /** `<run>/<shot>` → asset name under docs/decisions/assets/. */
 const PUBLISH: Record<string, string> = {
   'desktop-light/01-login': 'web-shell-login',
+  'desktop-light/40-no-projects': 'web-shell-no-projects',
+  'mobile-dark/40-no-projects': 'web-shell-mobile-no-projects-dark',
   'desktop-light/05-new-project': 'web-shell-new-project',
   'desktop-light/07-dragging': 'web-shell-drag',
   'desktop-light/09-rename-ime': 'web-shell-rename-ime',
@@ -111,6 +115,9 @@ async function labels(page: Page, tree: string): Promise<string[]> {
     .getByRole('treeitem')
     .evaluateAll((els) => els.map((e) => `${e.getAttribute('aria-level')}:${e.getAttribute('aria-label')}`))
 }
+
+/** What tells one run's names from another's. */
+const tagOf = (run: Run) => `${run.mobile ? 'M' : 'D'}${run.scheme === 'dark' ? '暗' : '亮'}`
 
 async function settle(page: Page) {
   await page.waitForTimeout(150)
@@ -280,7 +287,7 @@ async function newContext(browser: Browser, run: Run) {
 type Step = (name: string, fn: () => Promise<void>) => Promise<void>
 
 async function flow(page: Page, context: BrowserContext, run: Run, step: Step, firstLink: string) {
-  const tag = `${run.mobile ? 'M' : 'D'}${run.scheme === 'dark' ? '暗' : '亮'}`
+  const tag = tagOf(run)
   const projectName = `搬家${tag}`
   const n = { doc: `清單${tag}`, sheet: `預算${tag}`, database: `家具${tag}` }
   const tree = '我的專案'
@@ -302,23 +309,15 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
         await page.locator('input[name="displayName"]').fill('小安')
         await shot(page, run, '02-setup')
         await page.getByRole('button', { name: '建立並登入' }).click()
+        await page.getByRole('heading', { name: '還沒有專案' }).waitFor()
       } else {
         await openLoginLink(page)
+        await page.waitForURL(/\/p\/prj_/)
       }
-      await page.waitForURL(/\/p\/prj_/)
       await page.getByRole('heading', { level: 1 }).first().waitFor()
       await shot(page, run, '03-home')
     },
   )
-
-  await step('側邊欄：筆記區和樹的 ARIA', async () => {
-    await openSidebar(page, run)
-    await page.getByRole('tree', { name: '筆記' }).waitFor()
-    const stops = await page.locator('[role="tree"] [role="treeitem"][tabindex="0"]').count()
-    const trees = await page.getByRole('tree').count()
-    assert(stops === trees, `one tab stop per tree: ${stops} stops, ${trees} trees`)
-    if (run.mobile) await shot(page, run, '04-drawer')
-  })
 
   await step('新增專案', async () => {
     await openSidebar(page, run)
@@ -330,6 +329,18 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await shot(page, run, '05-new-project')
     await dialog.getByLabel('專案名稱').press('Enter')
     await page.getByRole('heading', { name: projectName, level: 1 }).waitFor()
+  })
+
+  await step('側邊欄：樹的 ARIA', async () => {
+    await page.reload()
+    await page.getByRole('heading', { name: projectName, level: 1 }).waitFor()
+    await openSidebar(page, run)
+    await page.getByRole('tree', { name: tree }).waitFor()
+    const stops = await page.locator('[role="tree"] [role="treeitem"][tabindex="0"]').count()
+    const trees = await page.getByRole('tree').count()
+    assert(stops === trees, `one tab stop per tree: ${stops} stops, ${trees} trees`)
+    if (run.mobile) await shot(page, run, '04-drawer')
+    await closeSidebar(page, run)
   })
 
   await step('建立文件、試算表，和文件底下的資料庫', async () => {
@@ -656,6 +667,8 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await shot(page, run, '12-details')
     if (run.mobile) await page.keyboard.press('Escape')
     else await page.getByRole('button', { name: '關閉詳細資訊' }).click()
+    // openHistory uses the panel when it is there, and one still sliding away would count.
+    await page.locator('#node-details').waitFor({ state: 'hidden' })
     await settle(page)
   })
 
@@ -829,10 +842,9 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
   })
 
   await step('搜尋結果的圖示不用等那個專案的樹先載入', async () => {
-    await openSidebar(page, run)
-    await (await row(page, '筆記')).click()
-    await closeSidebar(page, run)
-    await page.waitForTimeout(200)
+    const { id: elsewhere } = await call<{ id: string }>(page, 'projects.create', { name: `別處${tag}` })
+    await page.goto(`${BASE}/p/${elsewhere}`)
+    await page.getByRole('heading', { name: `別處${tag}`, level: 1 }).waitFor()
     await page.evaluate(() => localStorage.setItem('aina-expanded', '[]'))
     await page.reload()
     await page.getByRole('heading', { level: 1 }).first().waitFor()
@@ -904,6 +916,87 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await page.reload()
     await page.getByRole('heading', { name: '登入 Aina' }).waitFor()
   })
+}
+
+/**
+ * People who just joined, at every width and scheme. One waits on the empty home until someone adds
+ * them to a project; the other makes the first project. `host` is signed in as the administrator.
+ */
+async function newcomerFlow(browser: Browser, run: Run, host: Page, step: Step, consoleErrors: string[]) {
+  const suffix = run.name.replace('-', '')
+  const join = async (page: Page, username: string, displayName: string) => {
+    const { path } = await call<{ path: string }>(host, 'admin.create_invite', { username, isAdmin: false })
+    await page.goto(`${BASE}${path}`)
+    await page.locator('input[name="displayName"]').fill(displayName)
+    await page.locator('input[name="password"]').fill('verify-only-password-1')
+    await page.getByRole('button', { name: '用密碼建立帳號' }).click()
+    await page.getByRole('heading', { name: '還沒有專案', level: 1 }).waitFor()
+  }
+  const guest = await newContext(browser, run)
+  const maker = await newContext(browser, run)
+  try {
+    await step('全新帳號沒有專案：首頁、搜尋和側邊欄都說得出下一步', async () => {
+      const { page } = maker
+      await join(page, `maker${suffix}`, '小新')
+      assert(new URL(page.url()).pathname === '/', `home stays home: ${page.url()}`)
+      await page.waitForTimeout(250)
+      await shot(page, run, '40-no-projects')
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+      assert(wide <= 0, `the page is ${wide}px too wide`)
+      const bad = await checkIconsOpaque(page)
+      assert(bad.length === 0, bad.join('; '))
+
+      await openSidebar(page, run)
+      const nav = page.getByRole('navigation', { name: '側邊欄' })
+      await nav.getByText('還沒有專案。').waitFor()
+      await nav.getByText('還沒有人和你共用專案。').waitFor()
+      assert((await page.getByRole('tree').count()) === 0, 'no empty tree')
+      await shot(page, run, '41-no-projects-sidebar')
+      await nav.getByRole('button', { name: '搜尋與指令' }).click()
+      const input = page.getByRole('combobox', { name: '搜尋節點、檔案、專案或指令' })
+      await page.getByRole('option', { name: '建立專案' }).waitFor()
+      await input.fill('京都飯店')
+      await page.getByRole('status').getByText('找不到符合的結果。').waitFor()
+      await input.fill('')
+      await input.press('Escape')
+      await input.waitFor({ state: 'detached' })
+      await closeSidebar(page, run)
+    })
+
+    await step('全新帳號按主要按鈕建立第一個專案', async () => {
+      const { page } = maker
+      await page.getByRole('main').getByRole('button', { name: '建立第一個專案' }).click()
+      const name = page.getByRole('dialog', { name: '新增專案' }).getByLabel('專案名稱')
+      await name.fill('日記')
+      await name.press('Enter')
+      await page.getByRole('heading', { name: '日記', level: 1 }).waitFor()
+      await page.goto(BASE)
+      await page.getByRole('heading', { name: '日記', level: 1 }).waitFor()
+      const { projects } = await call<{ projects: { id: string }[] }>(page, 'projects.list', {})
+      await call(page, 'projects.retire', { projectId: projects[0]?.id })
+      await page.goto(BASE)
+      await page.getByRole('heading', { name: '沒有使用中的專案', level: 1 }).waitFor()
+      await shot(page, run, '42-only-archived')
+    })
+
+    await step('被加進專案的人不用建立，也不用重新整理，直接看到那個專案', async () => {
+      const { page } = guest
+      const name = `共用${tagOf(run)}`
+      await join(page, `guest${suffix}`, '小客')
+      const { id } = await call<{ id: string }>(host, 'projects.create', { name })
+      await call(host, 'members.add', { projectId: id, username: `guest${suffix}`, role: 'use' })
+      await page.getByRole('heading', { name, level: 1 }).waitFor()
+      assert(page.url().endsWith(`/p/${id}`), `opened the shared project: ${page.url()}`)
+      await page.goto(BASE)
+      await page.getByRole('heading', { name, level: 1 }).waitFor()
+      await page.waitForTimeout(400)
+      await shot(page, run, '43-shared-with-me')
+    })
+  } finally {
+    consoleErrors.push(...guest.consoleErrors, ...maker.consoleErrors)
+    await guest.context.close()
+    await maker.context.close()
+  }
 }
 
 async function conflictFlow(browser: Browser, dataDir: string, step: Step, consoleErrors: string[]) {
@@ -1041,6 +1134,7 @@ try {
   }
 
   let first = true
+  const host = (await newContext(browser, { ...(RUNS[0] as Run), name: 'host' })).page
   for (const run of RUNS) {
     if (ONLY && !ONLY.split(',').includes(run.name)) continue
     const s = await newContext(browser, run)
@@ -1055,6 +1149,22 @@ try {
     first = false
     await s.context.close()
     report({ run: run.name, steps, consoleErrors: s.consoleErrors, expectedHttp: s.expectedHttp() })
+
+    if (host.url() === 'about:blank') {
+      await host.goto(loginLink(dataDir))
+      await openLoginLink(host)
+      await host.waitForURL(/\/p\/prj_/)
+    }
+    const newcomerSteps: StepResult[] = []
+    const newcomerErrors: string[] = []
+    await newcomerFlow(
+      browser,
+      run,
+      host,
+      stepper(newcomerSteps, async () => {}),
+      newcomerErrors,
+    )
+    report({ run: `newcomers-${run.name}`, steps: newcomerSteps, consoleErrors: newcomerErrors, expectedHttp: 0 })
   }
 
   if (!ONLY) {

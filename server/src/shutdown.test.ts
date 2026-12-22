@@ -57,8 +57,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
       })
       return ((await res.json()) as { value: Record<string, unknown> }).value
     }
-    const [notes] = (await call(first.base, 'projects.list', {})).projects as { id: string }[]
-    const projectId = notes?.id ?? ''
+    const { id: projectId } = await call(first.base, 'projects.create', { name: '日記' })
     const titles = ['一', '二', '三']
     for (const [basis, title] of titles.entries()) {
       await call(first.base, 'tree.create_node', { projectId, basis, parentId: null, kind: 'doc', title })

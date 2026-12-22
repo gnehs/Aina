@@ -1,7 +1,7 @@
 import { type Party, principalOf } from './actor'
 import type { AppScope } from './apps'
 import type { AgentId, ProjectId, UserId } from './ids'
-import type { ProjectFlavor, ProjectLifecycle } from './lifecycle'
+import type { ProjectLifecycle } from './lifecycle'
 
 /** Project roles, spec §11, in increasing order. */
 export const roles = ['view', 'use', 'develop', 'owner'] as const
@@ -47,7 +47,6 @@ export type ProjectFacts = {
   readonly id: ProjectId
   readonly name: string
   readonly owner: UserId
-  readonly flavor: ProjectFlavor
   readonly lifecycle: ProjectLifecycle
   /** The name of an icon in the set, shown before the name; null shows the default icon. */
   readonly icon: string | null
@@ -102,8 +101,6 @@ export function decide(input: DecideInput): Decision {
   const { actor, project } = input
   if (!input.principalActive) return deny
   const principal = principalOf(actor)
-  if (project.flavor === 'notes' && principal !== project.owner) return deny
-
   const principalRole: Role | null = principal === project.owner ? 'owner' : input.principalGrant
   if (principalRole === null) return deny
 
