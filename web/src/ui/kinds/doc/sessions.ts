@@ -8,6 +8,9 @@ import { text } from '../../../text'
 import { normalize, parseStoredImage } from './blocks'
 import { DocSession, type DocState, type Link } from './session'
 
+/** Files asked for at a time, the most the server gives. */
+const PAGE = 20_000
+
 export function serverLink(projectId: ProjectId, nodeId: NodeId): Link {
   return {
     async read(since) {
@@ -44,11 +47,16 @@ export function serverLink(projectId: ProjectId, nodeId: NodeId): Link {
       return who
     },
     async missingPictures(urls) {
-      const list = async (deleted: boolean) => {
-        const r = await api.call('files.list', { projectId, deleted, limit: 20_000 })
-        return r.unchanged ? [] : r.files
+      const files = new Map<string, number>()
+      for (const deleted of [false, true]) {
+        // To the last page: a picture taken for missing would be taken out of the doc.
+        for (let offset = 0; ; offset += PAGE) {
+          const r = await api.call('files.list', { projectId, deleted, limit: PAGE, offset })
+          if (r.unchanged) break
+          for (const f of r.files) files.set(f.id, f.version)
+          if (offset + PAGE >= r.total) break
+        }
       }
-      const files = new Map([...(await list(false)), ...(await list(true))].map((f) => [f.id as string, f.version]))
       return new Set(
         urls.filter((url) => {
           const at = parseStoredImage(url)
