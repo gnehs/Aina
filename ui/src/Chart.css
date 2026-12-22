@@ -1,0 +1,271 @@
+@layer aina {
+  .aina-stat {
+    display: grid;
+    align-content: start;
+    gap: 2px;
+    padding: 14px 16px;
+    border: 1px solid var(--aina-line);
+    border-radius: var(--aina-radius-m);
+    background: var(--aina-paper);
+  }
+  .aina-stat-label {
+    font-size: var(--aina-text-small);
+    color: var(--aina-ink-muted);
+  }
+  .aina-stat-value {
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .aina-stat-change {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 5px;
+    font-size: var(--aina-text-small);
+    color: var(--aina-ink-muted);
+    & > span {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      font-weight: 500;
+      color: var(--aina-ink);
+    }
+    & svg {
+      width: 14px;
+      height: 14px;
+    }
+    &[data-good="true"] > span {
+      color: color-mix(in oklab, var(--aina-success) 80%, var(--aina-ink));
+    }
+    &[data-good="false"] > span {
+      color: var(--aina-danger);
+    }
+  }
+
+  .aina-chart {
+    /* Colors for telling series apart, in this order. Checked for color blindness side by side. */
+    --aina-series-1: light-dark(#2f6bd0, #4f8fe8);
+    --aina-series-2: light-dark(#f47230, #e76624);
+    --aina-series-3: light-dark(#00b894, #00a888);
+    --aina-series-4: light-dark(#f2a600, #d28e05);
+    --aina-series-5: light-dark(#ee7fac, #e24d8b);
+    --aina-series-6: light-dark(#008a17, #0aac23);
+
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 10px;
+    min-width: 0;
+    margin: 0;
+    padding: 12px 16px 14px;
+    border: 1px solid var(--aina-line);
+    border-radius: var(--aina-radius-m);
+    background: var(--aina-paper);
+    font-size: var(--aina-text-small);
+
+    & > figcaption {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 24px;
+      font-size: var(--aina-text-control);
+      font-weight: 600;
+    }
+  }
+  .aina-chart-note {
+    margin: 0;
+    font-size: var(--aina-text-tiny);
+    color: var(--aina-ink-muted);
+  }
+  .aina-chart-blank {
+    display: grid;
+    place-items: center;
+    min-height: 160px;
+    color: var(--aina-ink-muted);
+    text-align: center;
+  }
+  .aina-chart-table {
+    max-height: 320px;
+    overflow: auto;
+  }
+  .aina-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 14px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--aina-ink-muted);
+    & > li {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+  }
+  .aina-key {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    background: var(--aina-series);
+    forced-color-adjust: none;
+    &[data-line] {
+      width: 14px;
+      height: 3px;
+      border-radius: 2px;
+    }
+  }
+  [data-series="0"] {
+    --aina-series: var(--aina-accent);
+  }
+  [data-series="1"] {
+    --aina-series: var(--aina-series-1);
+  }
+  [data-series="2"] {
+    --aina-series: var(--aina-series-2);
+  }
+  [data-series="3"] {
+    --aina-series: var(--aina-series-3);
+  }
+  [data-series="4"] {
+    --aina-series: var(--aina-series-4);
+  }
+  [data-series="5"] {
+    --aina-series: var(--aina-series-5);
+  }
+  [data-series="6"] {
+    --aina-series: var(--aina-series-6);
+  }
+
+  .aina-plot {
+    position: relative;
+    border-radius: var(--aina-radius-s);
+    touch-action: pan-y;
+    & > svg {
+      display: block;
+      width: 100%;
+      overflow: visible;
+    }
+    & text {
+      fill: var(--aina-ink-muted);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+  .aina-gridline {
+    stroke: var(--aina-line);
+    &[data-zero] {
+      stroke: var(--aina-line-strong);
+    }
+  }
+  .aina-column {
+    fill: var(--aina-series);
+  }
+  .aina-line {
+    fill: none;
+    stroke: var(--aina-series);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  .aina-dot {
+    fill: var(--aina-series);
+    stroke: var(--aina-paper);
+    stroke-width: 2;
+  }
+  .aina-band {
+    fill: var(--aina-hover);
+  }
+  .aina-crosshair {
+    stroke: var(--aina-icon);
+  }
+  .aina-chart-tip {
+    position: absolute;
+    top: 0;
+    z-index: 1;
+    display: grid;
+    gap: 2px;
+    width: max-content;
+    max-width: 80%;
+    padding: 6px 10px;
+    border: 1px solid var(--aina-line);
+    border-radius: var(--aina-radius-s);
+    background: var(--aina-paper-raised);
+    box-shadow: var(--aina-shadow-pop);
+    font-size: var(--aina-text-tiny);
+    pointer-events: none;
+    & > div {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--aina-ink-muted);
+    }
+    & strong {
+      font-weight: 600;
+      color: var(--aina-ink);
+    }
+  }
+
+  .aina-bars {
+    display: grid;
+    grid-template-columns: fit-content(38%) minmax(0, 1fr) max-content;
+    gap: 8px 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    & > li {
+      display: grid;
+      grid-column: 1 / -1;
+      grid-template-columns: subgrid;
+      align-items: center;
+      row-gap: 2px;
+    }
+  }
+  .aina-bar-name {
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+  }
+  .aina-bar-track {
+    grid-column: 2;
+    position: relative;
+    height: 14px;
+    forced-color-adjust: none;
+    [data-many] & {
+      height: 10px;
+    }
+    & > div {
+      position: absolute;
+      inset-block: 0;
+      min-width: 1px;
+      border-radius: 0 4px 4px 0;
+      background: var(--aina-series);
+      &[data-negative] {
+        border-radius: 4px 0 0 4px;
+      }
+    }
+    &[data-zero]::before {
+      content: "";
+      position: absolute;
+      inset-block: -4px;
+      left: var(--aina-zero);
+      border-inline-start: 1px solid var(--aina-line-strong);
+    }
+  }
+  .aina-bar-value {
+    grid-column: 3;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+    color: var(--aina-ink-muted);
+  }
+  .aina-only-read {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

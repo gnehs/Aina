@@ -1,0 +1,154 @@
+@layer aina {
+  .aina-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--aina-line-strong);
+    border-radius: var(--aina-radius-s);
+    background: var(--aina-paper-raised);
+    color: var(--aina-ink);
+    font: 500 var(--aina-text-control) / 1.6 var(--aina-font);
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: manipulation;
+    transition:
+      background-color 120ms ease,
+      transform 120ms var(--aina-ease-out);
+
+    & svg {
+      flex: none;
+      width: 16px;
+      height: 16px;
+      stroke-width: 1.75;
+      color: var(--aina-icon-strong);
+    }
+    &:active:not(:disabled, [aria-disabled]) {
+      transform: scale(0.97);
+    }
+    &:is(:disabled, [aria-disabled]) {
+      cursor: default;
+      color: var(--aina-ink-subtle);
+      background: var(--aina-paper);
+      & svg {
+        color: var(--aina-ink-subtle);
+      }
+    }
+    @media (hover: hover) and (pointer: fine) {
+      &:hover:not(:disabled, [aria-disabled]) {
+        background: var(--aina-hover);
+      }
+    }
+    @media (pointer: coarse) {
+      min-height: 40px;
+    }
+  }
+
+  .aina-button[data-variant="primary"]:not(:disabled) {
+    border-color: var(--aina-accent);
+    background: var(--aina-accent);
+    color: var(--aina-accent-ink);
+    & svg {
+      color: var(--aina-accent-ink);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        background: color-mix(in oklab, var(--aina-accent) 88%, var(--aina-ink));
+      }
+    }
+  }
+  .aina-button[data-variant="ghost"] {
+    border-color: transparent;
+    background: transparent;
+  }
+  .aina-button[data-variant="subtle"] {
+    border-color: var(--aina-line);
+    background: var(--aina-paper);
+    color: var(--aina-ink-muted);
+  }
+  .aina-button[data-danger]:not(:disabled, [aria-disabled]) {
+    color: var(--aina-danger);
+    & svg {
+      color: var(--aina-danger);
+    }
+  }
+  .aina-button[data-small] {
+    min-height: 28px;
+    padding: 0 9px;
+    font-size: var(--aina-text-small);
+    @media (pointer: coarse) {
+      min-height: 36px;
+    }
+  }
+  .aina-button[data-wide] {
+    width: 100%;
+    min-height: 40px;
+  }
+
+  .aina-icon-button {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--aina-radius-s);
+    background: transparent;
+    color: var(--aina-icon);
+    cursor: pointer;
+    touch-action: manipulation;
+    transition:
+      background-color 120ms ease,
+      transform 120ms var(--aina-ease-out);
+
+    & svg {
+      width: 18px;
+      height: 18px;
+      stroke-width: 1.75;
+    }
+    &[data-small] {
+      width: 24px;
+      height: 24px;
+      & svg {
+        width: 15px;
+        height: 15px;
+      }
+    }
+    &:active:not(:disabled) {
+      transform: scale(0.94);
+      background: var(--aina-press);
+    }
+    &:disabled {
+      cursor: default;
+      color: var(--aina-line-strong);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      &:hover:not(:disabled) {
+        background: var(--aina-hover-side);
+        color: var(--aina-icon-strong);
+      }
+    }
+    @media (pointer: coarse) {
+      &,
+      &[data-small] {
+        width: 40px;
+        height: 40px;
+      }
+    }
+  }
+
+  .aina-spin {
+    animation: aina-spin 0.8s linear infinite;
+  }
+  @keyframes aina-spin {
+    to {
+      rotate: 1turn;
+    }
+  }
+}

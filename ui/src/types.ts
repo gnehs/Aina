@@ -1,0 +1,406 @@
+/**
+ * What @aina/ui offers, as types with nothing but React imported: this file is also the declaration file
+ * each repo gets, and its comments are the catalog get_app sends (server/src/apps/ui-guide.ts). index.ts
+ * implements `Ui`, and compiles only while the components take what is written here.
+ *
+ * In `Ui`, the first sentence says what a component is for and `@example` is one line that works.
+ */
+import type { ComponentProps, ReactElement, ReactNode } from 'react'
+
+/** 語氣。預設是中性。 */
+export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
+
+type ButtonLook = {
+  /** primary 一個畫面只放一個。subtle 和 ghost 給次要的動作。 */
+  variant?: 'default' | 'primary' | 'subtle' | 'ghost'
+  /** 刪除這類動作，字用紅色。 */
+  danger?: boolean
+  small?: boolean
+  /** 和外框同寬，手機的主要動作常用。 */
+  wide?: boolean
+}
+export type ButtonProps = ComponentProps<'button'> &
+  ButtonLook & {
+    /** 正在做：轉圈圈，再按沒有反應，焦點還在。 */
+    busy?: boolean
+  }
+export type ButtonLinkProps = ComponentProps<'a'> & ButtonLook
+export type IconButtonProps = Omit<ComponentProps<'button'>, 'aria-label'> & {
+  /** 讀屏念的名稱，一定要給，例如「刪除午餐」。 */
+  label: string
+  small?: boolean
+}
+
+export type FormProps = Omit<ComponentProps<'form'>, 'onSubmit' | 'action'> & {
+  /** 不用自己 preventDefault。回傳 Promise 時，做完之前再送出一次沒有反應。 */
+  onSubmit: (data: FormData, form: HTMLFormElement) => unknown
+}
+export type FieldProps = {
+  label: ReactNode
+  /** 欄位下面的說明。 */
+  hint?: ReactNode
+  /** 有內容就標成錯誤並顯示。沒給時，required 這類條件沒過，送出時會自己說明。 */
+  error?: ReactNode
+  /** 放一個 Input、Textarea、Select 或 DateInput。標籤、說明和錯誤會自動接上。 */
+  children: ReactNode
+}
+/** 就是原生的 input：value、defaultValue、onChange、name、required、type 都一樣。日期用 DateInput。 */
+export type InputProps = ComponentProps<'input'>
+export type TextareaProps = ComponentProps<'textarea'>
+/** 就是原生的 select，裡面放 <option>。 */
+export type SelectProps = ComponentProps<'select'>
+/** 值是 2026-04-01，time 時是 2026-04-01T09:30，和 @aina/sdk 讀寫的日期一樣。沒選是空字串。 */
+export type DateInputProps = Omit<ComponentProps<'input'>, 'type'> & {
+  /** 連時間一起選。 */
+  time?: boolean
+}
+/** 就是原生的 checkbox：checked、defaultChecked、onChange（e.currentTarget.checked）。 */
+export type CheckboxProps = Omit<ComponentProps<'input'>, 'type'> & {
+  /** 旁邊的字。 */
+  children: ReactNode
+  hint?: ReactNode
+}
+export type RadioGroupProps<Value extends string> = {
+  label: ReactNode
+  options: readonly { value: Value; label: ReactNode; hint?: ReactNode }[]
+  /** 給了就由你控制，要接 onChange。 */
+  value?: Value
+  defaultValue?: Value
+  onChange?: (value: Value) => void
+  /** 在 Form 裡取值用的名稱。 */
+  name?: string
+}
+export type FileDropProps = {
+  /** 選好或放下後呼叫一次，只含收下的檔案。 */
+  onFiles: (files: File[]) => void
+  /** 例如 'image/*' 或 ['.csv', '.xlsx']。不合的檔案不收，並在下面說明。 */
+  accept?: string | string[]
+  multiple?: boolean
+  disabled?: boolean
+  /** 預設「把檔案拖到這裡」。 */
+  children?: ReactNode
+}
+
+type Opening = {
+  /** 按了會打開的按鈕，放一個 Button 或 IconButton。 */
+  trigger?: ReactElement
+  /** 要自己控制開關時給 open 和 onOpenChange，不用 trigger。 */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+}
+export type DialogProps = Opening & {
+  title: ReactNode
+  description?: ReactNode
+  /** 640px，預設 440px。 */
+  wide?: boolean
+  /** 內容。最後放一個 <Inline end>，裡面是 DialogClose 和主要的按鈕。 */
+  children: ReactNode
+  /** 關閉的動畫結束後，用來清掉表單。 */
+  onClosed?: () => void
+}
+export type ConfirmDialogProps = Opening & {
+  /** 問句，例如「刪除『午餐』？」 */
+  title: ReactNode
+  /** 會發生什麼、能不能復原。 */
+  description?: ReactNode
+  /** 按鈕寫出動作，例如「刪除」，不要寫「確定」。 */
+  confirm: string
+  danger?: boolean
+  onConfirm: () => void
+}
+export type MenuProps = {
+  trigger: ReactElement
+  /** MenuItem、MenuLabel、MenuSeparator。 */
+  children: ReactNode
+}
+export type MenuItemProps = {
+  onSelect: () => void
+  /** 圖示放在字前面：<MenuItem onSelect={…}><Pencil />改名</MenuItem> */
+  children: ReactNode
+  danger?: boolean
+  disabled?: boolean
+}
+export type PopoverProps = Opening & {
+  title?: ReactNode
+  children: ReactNode
+}
+export type ToastOptions = {
+  type?: 'success' | 'warning' | 'error'
+  description?: string
+  /** 例如 { label: '復原', onAction: () => … }。 */
+  action?: { label: string; onAction: () => void }
+}
+
+export type TabsProps<Value extends string> = {
+  /** 讀屏念的名稱，例如「檢視」。 */
+  label: string
+  items: readonly { value: Value; label: ReactNode; content: ReactNode }[]
+  value?: Value
+  /** 沒給時是第一個。 */
+  defaultValue?: Value
+  onChange?: (value: Value) => void
+}
+export type Column<Item> = {
+  label: string
+  cell: (item: Item) => ReactNode
+  /** 靠右，數字對齊。 */
+  number?: boolean
+}
+export type TableProps<Item> = {
+  /** 讀屏念的名稱，例如「花費」。 */
+  label: string
+  /** 第一欄是每一列的名稱。手機上每一列變成一張卡片。 */
+  columns: readonly Column<Item>[]
+  rows: readonly Item[]
+  rowKey: (item: Item) => string
+  /** 沒有任何一列時顯示，通常放 EmptyState。 */
+  empty?: ReactNode
+}
+export type ListProps = {
+  /** 讀屏念的名稱。 */
+  label: string
+  /** ListItem。 */
+  children: ReactNode
+}
+export type ListItemProps = {
+  title: ReactNode
+  /** 標題下面的小字。 */
+  meta?: ReactNode
+  icon?: ReactNode
+  /** 右邊的按鈕、Badge 或 Menu。 */
+  actions?: ReactNode
+  /** 按整列要做的事。 */
+  onClick?: () => void
+}
+export type CardProps = {
+  title?: ReactNode
+  meta?: ReactNode
+  icon?: ReactNode
+  children?: ReactNode
+  /** 整張卡片可以按。裡面就不要再放按鈕。 */
+  onClick?: () => void
+}
+export type BadgeProps = { tone?: Tone; children: ReactNode }
+
+/** number 是 12,345，money 是 $12,345，percent 是 45%（值就是 45）。其他單位給函式：(n) => `${n} 公里`。 */
+export type NumberFormat = 'number' | 'money' | 'percent' | ((value: number) => string)
+export type GridProps = {
+  /** small（預設）放 Stat 和小卡片，large 放圖表。寬度不夠會自己換行，手機上是一欄。 */
+  size?: 'small' | 'large'
+  children: ReactNode
+}
+export type StatProps = {
+  label: string
+  /** null 或 undefined 顯示「—」，讀取中或沒有值時用。 */
+  value: number | null | undefined
+  format?: NumberFormat
+  /** 和之前比多了或少了多少，用同一種格式。 */
+  change?: number
+  /** 和什麼比，例如「比上個月」。 */
+  changeLabel?: string
+  /** 變多是好事還是壞事，決定顏色。花費寫 down。 */
+  better?: 'up' | 'down'
+  /** 下面的小字。 */
+  meta?: ReactNode
+}
+export type ProgressProps = {
+  label: string
+  /** 0 到 100。超過 100 會標成超過。null 是還不知道要多久。 */
+  value: number | null
+  /** 右邊的字，例如「$8,200 / $10,000」。沒給時是百分比。 */
+  detail?: ReactNode
+}
+/**
+ * 圖表的資料，直接給查到的結果，不用轉換：
+ * useRows 的 data、query() 或 sql() 的回傳值，或自己整理好的 [{ 類別: '餐飲', 金額: 1200 }]。null 或 undefined 是還在讀取。
+ */
+export type ChartData =
+  | {
+      readonly columns: readonly (string | { readonly name: string })[]
+      readonly rows: readonly (readonly unknown[] | { readonly cells: { readonly [column: string]: unknown } })[]
+      readonly total?: number
+    }
+  | readonly { readonly [column: string]: unknown }[]
+  | null
+  | undefined
+export type ChartProps = {
+  /** 圖的標題，例如「各類花費」。 */
+  title: string
+  data: ChartData
+  /** 分類或時間的欄位名稱。這一欄相同的列會加總。 */
+  x: string
+  /** 數字的欄位名稱。給陣列就是好幾組，最多 6 組，單位要相同。 */
+  y: string | readonly string[]
+  format?: NumberFormat
+  /** 沒有資料時的字。 */
+  empty?: ReactNode
+}
+
+export type NoticeProps = {
+  tone?: Tone
+  title?: ReactNode
+  children?: ReactNode
+  action?: ReactNode
+}
+export type EmptyStateProps = {
+  icon?: ReactNode
+  title: ReactNode
+  /** 接下來可以做什麼。 */
+  children?: ReactNode
+  action?: ReactNode
+}
+
+export type PageProps = {
+  title: ReactNode
+  description?: ReactNode
+  /** 標題右邊的按鈕。 */
+  actions?: ReactNode
+  /** 一個 Nav。寬的時候在左邊，手機上變成最上面一列。 */
+  nav?: ReactNode
+  /** narrow 760px（預設，適合文字和表單）、wide 1120px（表格、卡片和儀表板）、full 整個寬度。 */
+  width?: 'narrow' | 'wide' | 'full'
+  children: ReactNode
+}
+export type SectionProps = { title: ReactNode; actions?: ReactNode; children: ReactNode }
+export type NavProps = {
+  /** 讀屏念的名稱，也顯示在側欄上方。 */
+  label: string
+  /** NavItem。 */
+  children: ReactNode
+}
+export type NavItemProps = {
+  /** 現在在這一頁。 */
+  current?: boolean
+  onClick: () => void
+  children: ReactNode
+}
+export type InlineProps = ComponentProps<'div'> & {
+  /** 靠右，對話框和表單的按鈕用。 */
+  end?: boolean
+}
+
+export interface Ui {
+  /** 頁面的外框：標題、右邊的按鈕、側欄和內容。每個 APP 的最外層都用它。
+   * @example <Page title="花費" actions={<Button variant="primary">新增</Button>}>…</Page> */
+  Page(props: PageProps): ReactElement
+  /** 頁面裡的一段，有小標題。
+   * @example <Section title="本月">…</Section> */
+  Section(props: SectionProps): ReactElement
+  /** 切換頁面的側欄，放進 Page 的 nav，裡面是 NavItem。
+   * @example <Nav label="行程"><NavItem current onClick={() => {}}><CalendarDays />全部</NavItem></Nav> */
+  Nav(props: NavProps): ReactElement
+  NavItem(props: NavItemProps): ReactElement
+  /** 橫排，放不下會換行。工具列和一排按鈕用，end 靠右。
+   * @example <Inline><Input type="search" aria-label="搜尋" /><Button>匯出</Button></Inline> */
+  Inline(props: InlineProps): ReactElement
+  /** 直排，每項之間留空。
+   * @example <Stack><Notice>…</Notice><Card title="總計">…</Card></Stack> */
+  Stack(props: ComponentProps<'div'>): ReactElement
+  /** 排成格子，手機上變一欄。Stat、Card 和圖表都放得進去。
+   * @example <Grid><Stat label="總花費" value={12800} format="money" /><Stat label="天數" value={4} /></Grid> */
+  Grid(props: GridProps): ReactElement
+
+  /** 按鈕。圖示直接放在字前面。
+   * @example <Button variant="primary" onClick={() => {}}><Plus />新增</Button> */
+  Button(props: ButtonProps): ReactElement
+  /** 長得像按鈕的連結，下載檔案或打開另一頁用。
+   * @example <ButtonLink href={fileUrl(file, { download: true })}><Download />下載</ButtonLink> */
+  ButtonLink(props: ButtonLinkProps): ReactElement
+  /** 只有圖示的按鈕，label 給讀屏念。
+   * @example <IconButton label="刪除午餐" onClick={() => {}}><Trash2 /></IconButton> */
+  IconButton(props: IconButtonProps): ReactElement
+
+  /** 表單，直接拿到 FormData。送出的按鈕要寫 type="submit"。
+   * @example <Form onSubmit={(data, form) => { console.log(data.get('name')); form.reset() }}>…</Form> */
+  Form(props: FormProps): ReactElement
+  /** 欄位的標籤、說明和錯誤，包住下面任何一種輸入。
+   * @example <Field label="名稱" hint="給人看的名稱"><Input name="name" required /></Field> */
+  Field(props: FieldProps): ReactElement
+  /** 單行輸入，用法和原生 input 相同。
+   * @example <Input type="number" name="amount" min={0} /> */
+  Input(props: InputProps): ReactElement
+  /** 多行輸入，會跟著內容變高。
+   * @example <Textarea name="note" rows={3} /> */
+  Textarea(props: TextareaProps): ReactElement
+  /** 下拉選單，裡面放 option。
+   * @example <Select name="kind"><option>餐飲</option><option>交通</option></Select> */
+  Select(props: SelectProps): ReactElement
+  /** 日期，值是 2026-04-01。time 連時間一起選。
+   * @example <DateInput name="date" defaultValue="2026-04-01" /> */
+  DateInput(props: DateInputProps): ReactElement
+  /** 核取，旁邊有字。
+   * @example <Checkbox name="paid">已付款</Checkbox> */
+  Checkbox(props: CheckboxProps): ReactElement
+  /** 開關，按了馬上生效的設定用。要送出才算的用 Checkbox。
+   * @example <Switch defaultChecked onChange={(e) => console.log(e.currentTarget.checked)}>每天提醒</Switch> */
+  Switch(props: CheckboxProps): ReactElement
+  /** 二到五個選一個，全部看得到。更多就用 Select。
+   * @example <RadioGroup label="分法" name="split" defaultValue="even" options={[{ value: 'even', label: '平分' }, { value: 'one', label: '一個人付' }]} /> */
+  RadioGroup<Value extends string>(props: RadioGroupProps<Value>): ReactElement
+  /** 選檔案，也可以拖進來或貼上。
+   * @example <FileDrop accept=".csv" onFiles={([file]) => console.log(file?.name)} /> */
+  FileDrop(props: FileDropProps): ReactElement
+
+  /** 對話框：新增、編輯這類要專心做的事。
+   * @example <Dialog trigger={<Button>新增</Button>} title="新增花費">…<Inline end><DialogClose>取消</DialogClose></Inline></Dialog> */
+  Dialog(props: DialogProps): ReactElement
+  DialogClose(props: ButtonProps): ReactElement
+  /** 做之前再問一次。瀏覽器的 confirm() 在 APP 裡沒有作用，用這個。
+   * @example <ConfirmDialog trigger={<Button danger>刪除</Button>} title="刪除「午餐」？" confirm="刪除" danger onConfirm={() => {}} /> */
+  ConfirmDialog(props: ConfirmDialogProps): ReactElement
+  /** 按鈕打開的選單，裡面是 MenuItem、MenuLabel、MenuSeparator。
+   * @example <Menu trigger={<IconButton label="更多"><Ellipsis /></IconButton>}><MenuItem onSelect={() => {}}><Pencil />編輯</MenuItem></Menu> */
+  Menu(props: MenuProps): ReactElement
+  MenuItem(props: MenuItemProps): ReactElement
+  MenuLabel(props: { children: ReactNode }): ReactElement
+  MenuSeparator(): ReactElement
+  /** 按鈕旁邊的小面板，篩選和補充資訊用。
+   * @example <Popover trigger={<Button>篩選</Button>} title="篩選">…</Popover> */
+  Popover(props: PopoverProps): ReactElement
+  /** 做完一件事後的提示，幾秒後消失。哪裡都能呼叫，不用先放元件。
+   * @example <Button onClick={() => toast('已新增', { type: 'success' })}>新增</Button> */
+  toast(title: string, options?: ToastOptions): void
+
+  /** 分頁，換內容不換頁。
+   * @example <Tabs label="檢視" items={[{ value: 'list', label: '清單', content: <p>…</p> }, { value: 'map', label: '地圖', content: <p>…</p> }]} /> */
+  Tabs<Value extends string>(props: TabsProps<Value>): ReactElement
+  /** 表格，手機上每列變成卡片。
+   * @example <Table label="花費" columns={[{ label: '名稱', cell: (r) => r.cells['名稱'] }]} rows={data?.rows ?? []} rowKey={(r) => r.rowId} /> */
+  Table<Item>(props: TableProps<Item>): ReactElement
+  /** 清單，裡面是 ListItem：標題、小字、圖示和右邊的動作。
+   * @example <List label="待辦"><ListItem title="訂機票" meta="4 月 1 日" actions={<Badge tone="success">完成</Badge>} /></List> */
+  List(props: ListProps): ReactElement
+  ListItem(props: ListItemProps): ReactElement
+  /** 卡片。好幾張放進 Grid。
+   * @example <Card title="京都" meta="4 天" onClick={() => {}} /> */
+  Card(props: CardProps): ReactElement
+  /** 小標籤，標狀態或分類。
+   * @example <Badge tone="warning">待確認</Badge> */
+  Badge(props: BadgeProps): ReactElement
+
+  /** 數字卡：一個重要的數字，可以附上和之前比的變化。好幾張放進 Grid。
+   * @example <Stat label="總花費" value={48200} format="money" change={-3200} changeLabel="比預算" better="down" /> */
+  Stat(props: StatProps): ReactElement
+  /** 進度條，也用來看預算用了多少。
+   * @example <Progress label="住宿" value={82} detail="$8,200 / $10,000" /> */
+  Progress(props: ProgressProps): ReactElement
+  /** 長條圖，比大小。x 是日期就排成直條，是分類就一列一條。直接吃 useRows 或 sql 的結果，相同的 x 會加總。
+   * @example <BarChart title="各類花費" data={data} x="類別" y="金額" format="money" /> */
+  BarChart(props: ChartProps): ReactElement
+  /** 折線圖，看變化。資料的用法和 BarChart 相同。
+   * @example <LineChart title="每天花費" data={data} x="日期" y="金額" format="money" /> */
+  LineChart(props: ChartProps): ReactElement
+  /** 台灣寫法的數字，和 Stat、圖表用的一樣，放在表格裡用。
+   * @example <Badge>{formatNumber(12800, 'money')}</Badge> */
+  formatNumber(value: number, format?: NumberFormat): string
+
+  /** 留在畫面上的說明、警告或錯誤。
+   * @example <Notice tone="danger">讀不到資料，請再試一次。</Notice> */
+  Notice(props: NoticeProps): ReactElement
+  /** 讀取中。很快就好的話不會閃出來。
+   * @example <Loading /> */
+  Loading(props: { children?: ReactNode }): ReactElement
+  /** 還沒有內容時的畫面，說明接下來做什麼。
+   * @example <EmptyState icon={<Wallet />} title="還沒有花費" action={<Button>新增</Button>}>記下第一筆。</EmptyState> */
+  EmptyState(props: EmptyStateProps): ReactElement
+}

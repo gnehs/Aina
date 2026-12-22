@@ -1,0 +1,512 @@
+import {
+  Badge,
+  BarChart,
+  Button,
+  ButtonLink,
+  Card,
+  Checkbox,
+  ConfirmDialog,
+  DateInput,
+  Dialog,
+  DialogClose,
+  EmptyState,
+  Field,
+  FileDrop,
+  Form,
+  formatNumber,
+  Grid,
+  IconButton,
+  Inline,
+  Input,
+  LineChart,
+  List,
+  ListItem,
+  Loading,
+  Menu,
+  MenuItem,
+  MenuLabel,
+  MenuSeparator,
+  Nav,
+  NavItem,
+  Notice,
+  Page,
+  Popover,
+  Progress,
+  RadioGroup,
+  Section,
+  Select,
+  Stack,
+  Stat,
+  Switch,
+  Table,
+  Tabs,
+  Textarea,
+  type Tone,
+  toast,
+} from '@aina/ui'
+import {
+  ChartColumn,
+  Ellipsis,
+  LayoutDashboard,
+  ListIcon,
+  type LucideIcon,
+  MapPin,
+  MousePointerClick,
+  Pencil,
+  Plane,
+  Plus,
+  SquarePen,
+  Trash2,
+  Wallet,
+} from 'lucide-react'
+import { type ComponentType, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { Budget } from '../examples/budget'
+
+const tones: readonly Tone[] = ['neutral', 'accent', 'success', 'warning', 'danger']
+
+function Buttons() {
+  const [last, setLast] = useState('')
+  return (
+    <>
+      <Section title="按鈕">
+        <Stack>
+          <Inline>
+            <Button variant="primary">
+              <Plus />
+              新增
+            </Button>
+            <Button>一般</Button>
+            <Button variant="subtle">次要</Button>
+            <Button variant="ghost">沒有框</Button>
+            <Button danger>
+              <Trash2 />
+              刪除
+            </Button>
+            <ButtonLink href="#link">連結</ButtonLink>
+          </Inline>
+          <Inline>
+            <Button small>小的</Button>
+            <Button small variant="primary">
+              小的
+            </Button>
+            <Button disabled>不能按</Button>
+            <Button variant="primary" disabled>
+              不能按
+            </Button>
+            <Button busy>儲存中</Button>
+            <Button variant="primary" busy>
+              儲存中
+            </Button>
+          </Inline>
+          <Inline>
+            <IconButton label="編輯">
+              <Pencil />
+            </IconButton>
+            <IconButton label="更小的編輯" small>
+              <Pencil />
+            </IconButton>
+            <IconButton label="不能編輯" disabled>
+              <Pencil />
+            </IconButton>
+          </Inline>
+          <Button wide>和外框同寬</Button>
+        </Stack>
+      </Section>
+      <Section title="浮層">
+        <Inline>
+          <Dialog trigger={<Button>對話框</Button>} title="新增花費" description="記在「京都旅行」裡。">
+            <Form
+              onSubmit={(data) => {
+                setLast(`記下 ${data.get('name')}`)
+                toast('已新增', { type: 'success', description: String(data.get('name')) })
+              }}
+            >
+              <Field label="名稱">
+                <Input name="name" required />
+              </Field>
+              <Field label="類別">
+                <Select name="kind">
+                  <option>餐飲</option>
+                  <option>交通</option>
+                </Select>
+              </Field>
+              <Inline end>
+                <DialogClose>取消</DialogClose>
+                <Button type="submit" variant="primary">
+                  新增
+                </Button>
+              </Inline>
+            </Form>
+          </Dialog>
+          <ConfirmDialog
+            trigger={<Button danger>確認對話框</Button>}
+            title="刪除「午餐」？"
+            description="可以在修改紀錄裡復原。"
+            confirm="刪除"
+            danger
+            onConfirm={() => setLast('刪除了午餐')}
+          />
+          <Menu trigger={<Button>選單</Button>}>
+            <MenuLabel>午餐</MenuLabel>
+            <MenuItem onSelect={() => setLast('編輯午餐')}>
+              <Pencil />
+              編輯
+            </MenuItem>
+            <MenuItem onSelect={() => {}} disabled>
+              <MapPin />
+              在地圖上看
+            </MenuItem>
+            <MenuSeparator />
+            <MenuItem onSelect={() => setLast('選單刪除')} danger>
+              <Trash2 />
+              刪除
+            </MenuItem>
+          </Menu>
+          <Popover trigger={<Button>浮出面板</Button>} title="篩選">
+            <Stack>
+              <Checkbox defaultChecked>餐飲</Checkbox>
+              <Checkbox>交通</Checkbox>
+            </Stack>
+          </Popover>
+          <Button
+            onClick={() =>
+              toast('讀不到資料', { type: 'error', action: { label: '再試一次', onAction: () => setLast('再試') } })
+            }
+          >
+            提示訊息
+          </Button>
+        </Inline>
+        <p role="status" data-last="">
+          {last}
+        </p>
+      </Section>
+    </>
+  )
+}
+
+function Fields() {
+  const [split, setSplit] = useState<'even' | 'one'>('even')
+  const [files, setFiles] = useState<string[]>([])
+  const [on, setOn] = useState(true)
+  return (
+    <>
+      <Section title="欄位">
+        <Form onSubmit={(data) => toast(`送出 ${[...data.keys()].length} 個欄位`)}>
+          <Field label="名稱" hint="給一起去的人看。">
+            <Input name="name" placeholder="例如：京都旅行" required />
+          </Field>
+          <Field label="預算" error="要大於 0。">
+            <Input name="budget" type="number" defaultValue={-5} />
+          </Field>
+          <Field label="備註">
+            <Textarea name="note" rows={3} defaultValue={'第一天先去清水寺。\n傍晚到鴨川走走。'} />
+          </Field>
+          <Grid>
+            <Field label="類別">
+              <Select name="kind">
+                <option>餐飲</option>
+                <option>交通</option>
+              </Select>
+            </Field>
+            <Field label="出發">
+              <DateInput name="from" defaultValue="2026-04-01" />
+            </Field>
+            <Field label="集合">
+              <DateInput name="at" time defaultValue="2026-04-01T09:30" />
+            </Field>
+            <Field label="不能改">
+              <Input disabled defaultValue="小安" />
+            </Field>
+          </Grid>
+          <Checkbox name="paid" defaultChecked hint="付過的不會再提醒。">
+            已付款
+          </Checkbox>
+          <Checkbox disabled>不能勾</Checkbox>
+          <Switch checked={on} onChange={(e) => setOn(e.currentTarget.checked)}>
+            每天提醒
+          </Switch>
+          <Switch>關著的</Switch>
+          <Switch disabled>不能開</Switch>
+          <RadioGroup
+            label="分法"
+            value={split}
+            onChange={setSplit}
+            options={[
+              { value: 'even', label: '平分', hint: '每個人一樣多' },
+              { value: 'one', label: '一個人付' },
+            ]}
+          />
+          <Inline end>
+            <Button type="reset">清掉</Button>
+            <Button type="submit" variant="primary">
+              儲存
+            </Button>
+          </Inline>
+        </Form>
+      </Section>
+      <Section title="檔案">
+        <Stack>
+          <FileDrop accept={['.csv', '.xlsx']} multiple onFiles={(all) => setFiles(all.map((f) => f.name))} />
+          <p data-files="">{files.join('、')}</p>
+        </Stack>
+      </Section>
+    </>
+  )
+}
+
+const people = [
+  { id: 'a', name: '清水寺', day: '4 月 1 日', cost: 400, done: true },
+  { id: 'b', name: '伏見稻荷大社和周邊的小路', day: '4 月 2 日', cost: 0, done: false },
+  { id: 'c', name: '嵐山', day: '4 月 3 日', cost: 12_800, done: false },
+]
+
+function Data() {
+  return (
+    <>
+      <Section title="表格">
+        <Table
+          label="行程"
+          columns={[
+            { label: '名稱', cell: (r) => r.name },
+            { label: '日期', cell: (r) => r.day },
+            { label: '狀態', cell: (r) => (r.done ? <Badge tone="success">去過</Badge> : <Badge>還沒</Badge>) },
+            { label: '花費', number: true, cell: (r) => formatNumber(r.cost, 'money') },
+          ]}
+          rows={people}
+          rowKey={(r) => r.id}
+        />
+      </Section>
+      <Section title="清單" actions={<Button small>全部</Button>}>
+        <List label="行程">
+          {people.map((r) => (
+            <ListItem
+              key={r.id}
+              icon={<MapPin />}
+              title={r.name}
+              meta={r.day}
+              onClick={r.done ? () => toast(r.name) : undefined}
+              actions={
+                <>
+                  {r.done ? <Badge tone="success">去過</Badge> : null}
+                  <Menu
+                    trigger={
+                      <IconButton label={`${r.name}的更多動作`}>
+                        <Ellipsis />
+                      </IconButton>
+                    }
+                  >
+                    <MenuItem onSelect={() => {}}>改名</MenuItem>
+                  </Menu>
+                </>
+              }
+            />
+          ))}
+        </List>
+      </Section>
+      <Section title="卡片">
+        <Grid>
+          <Card icon={<Plane />} title="京都" meta="4 天 3 夜" onClick={() => toast('京都')} />
+          <Card icon={<Plane />} title="大阪" meta="2 天 1 夜" />
+          <Card title="打包">
+            <Checkbox defaultChecked>護照</Checkbox>
+            <Checkbox>轉接頭</Checkbox>
+          </Card>
+        </Grid>
+      </Section>
+      <Section title="分頁">
+        <Tabs
+          label="檢視"
+          items={[
+            { value: 'list', label: '清單', content: <p>清單的內容</p> },
+            { value: 'map', label: '地圖', content: <p>地圖的內容</p> },
+            { value: 'days', label: '每一天', content: <p>每一天的內容</p> },
+          ]}
+        />
+      </Section>
+      <Section title="標籤片">
+        <Inline>
+          {tones.map((t) => (
+            <Badge key={t} tone={t}>
+              {t}
+            </Badge>
+          ))}
+        </Inline>
+      </Section>
+      <Section title="狀態">
+        <Stack>
+          {tones.map((t) => (
+            <Notice key={t} tone={t} title={t === 'warning' ? '預算快用完了' : undefined}>
+              {t === 'danger' ? '讀不到資料。' : '改過的內容會自動儲存。'}
+            </Notice>
+          ))}
+          <Notice action={<Button small>再試一次</Button>}>連線中斷了。</Notice>
+          <Loading />
+          <EmptyState icon={<Wallet />} title="還沒有花費" action={<Button variant="primary">新增</Button>}>
+            記下第一筆，這裡會算出總共花了多少。
+          </EmptyState>
+        </Stack>
+      </Section>
+    </>
+  )
+}
+
+const day = (i: number) => new Date(Date.UTC(2024, 0, 1 + i)).toISOString().slice(0, 10)
+const wave = (i: number, by: number) => Math.round(400 + 300 * Math.sin(i / by) + ((i * 37) % 90))
+const long = Array.from({ length: 1500 }, (_, i) => ({ 日期: day(i), 步數: wave(i, 60) * 12, 目標: 8000 }))
+const months = ['01', '02', '03', '04', '05', '06'].map((m, i) => ({
+  月份: `2026-${m}`,
+  收入: 42_000 + i * 900,
+  支出: [38_000, 45_500, 31_000, 29_000, 52_000, 36_000][i],
+}))
+const temperatures = ['札幌', '東京', '京都', '那霸'].flatMap((city, c) =>
+  Array.from({ length: 12 }, (_, i) => ({ city, i, t: Math.round(6 + c * 5 - 12 * Math.cos((i / 12) * 6.283)) })),
+)
+const climate = Array.from({ length: 12 }, (_, i) => ({
+  月份: `2026-${String(i + 1).padStart(2, '0')}`,
+  ...Object.fromEntries(temperatures.filter((t) => t.i === i).map((t) => [t.city, t.t])),
+}))
+
+function Charts() {
+  return (
+    <>
+      <Section title="數字卡">
+        <Grid>
+          <Stat label="總花費" value={48_200} format="money" change={-3_200} changeLabel="比預算" better="down" />
+          <Stat label="每天步數" value={12_345} change={1_200} changeLabel="比上週" better="up" />
+          <Stat label="完成" value={45} format="percent" change={0} changeLabel="比昨天" />
+          <Stat label="結餘" value={-1_250} format="money" change={900} changeLabel="比上個月" better="down" />
+          <Stat label="讀取中" value={null} meta="還沒有資料" />
+          <Stat label="距離" value={1234.5} format={(n) => `${formatNumber(n)} 公里`} />
+        </Grid>
+      </Section>
+      <Section title="進度">
+        <Stack>
+          <Progress label="住宿" value={82} detail="$8,200 / $10,000" />
+          <Progress label="餐飲" value={120} detail="$12,000 / $10,000" />
+          <Progress label="門票" value={0} />
+          <Progress label="上傳中" value={null} />
+        </Stack>
+      </Section>
+      <Section title="長條圖">
+        <Grid size="large">
+          <BarChart
+            title="各類花費"
+            data={[
+              { 類別: '住宿', 金額: 23_400 },
+              { 類別: '餐飲', 金額: 11_250 },
+              { 類別: '很長很長的分類名稱會換行', 金額: 6_300 },
+              { 類別: '門票', 金額: 0 },
+            ]}
+            x="類別"
+            y="金額"
+            format="money"
+          />
+          <BarChart
+            title="和預算比"
+            data={[
+              { 類別: '住宿', 差額: -1_200 },
+              { 類別: '餐飲', 差額: 2_400 },
+              { 類別: '交通', 差額: -300 },
+            ]}
+            x="類別"
+            y="差額"
+            format="money"
+          />
+          <BarChart title="每月收支" data={months} x="月份" y={['收入', '支出']} format="money" />
+          <BarChart
+            title="每月結餘"
+            data={months.map((m) => ({ 月份: m.月份, 結餘: m.收入 - (m.支出 ?? 0) }))}
+            x="月份"
+            y="結餘"
+            format="money"
+          />
+          <BarChart title="1,500 天的步數" data={long} x="日期" y="步數" />
+          <BarChart
+            title="80 個地方"
+            data={{
+              columns: ['地方', '次數'],
+              rows: Array.from({ length: 80 }, (_, i) => [`地方 ${i + 1}`, (i * 31) % 97]),
+              total: 300,
+            }}
+            x="地方"
+            y="次數"
+          />
+          <BarChart
+            title="兩組分類"
+            data={months.slice(0, 3).map((m, i) => ({ ...m, 月份: ['小安', '小布', '小琪'][i] }))}
+            x="月份"
+            y={['收入', '支出']}
+            format="money"
+          />
+          <BarChart title="只有一天" data={[{ 日期: '2026-04-01', 金額: 500 }]} x="日期" y="金額" />
+        </Grid>
+      </Section>
+      <Section title="折線圖">
+        <Grid size="large">
+          <LineChart title="1,500 天的步數" data={long} x="日期" y={['步數', '目標']} />
+          <LineChart
+            title="每月平均氣溫"
+            data={climate}
+            x="月份"
+            y={['札幌', '東京', '京都', '那霸']}
+            format={(n) => `${n}°C`}
+          />
+          <LineChart
+            title="匯率，中間缺兩天"
+            data={[31.2, 31.4, null, null, 31.9, 31.7].map((v, i) => ({ 日期: day(i), 匯率: v }))}
+            x="日期"
+            y="匯率"
+          />
+          <LineChart title="只有一筆" data={[{ 日期: '2026-04-01', 金額: 500 }]} x="日期" y="金額" />
+          <LineChart title="沒有資料" data={[]} x="日期" y="金額" />
+          <LineChart title="讀取中" data={null} x="日期" y="金額" />
+          <LineChart title="欄位寫錯" data={[{ a: 1 }]} x="日期" y="a" />
+        </Grid>
+      </Section>
+    </>
+  )
+}
+
+const pages: Record<string, { name: string; icon: LucideIcon; body: ComponentType }> = {
+  buttons: { name: '按鈕和浮層', icon: MousePointerClick, body: Buttons },
+  fields: { name: '表單', icon: SquarePen, body: Fields },
+  data: { name: '資料和狀態', icon: ListIcon, body: Data },
+  charts: { name: '圖表', icon: ChartColumn, body: Charts },
+  budget: { name: '旅行預算', icon: LayoutDashboard, body: Budget },
+}
+
+function Gallery() {
+  const [at, setAt] = useState(() => location.hash.slice(1) || 'buttons')
+  const page = pages[at]
+  if (at === 'budget') return <Budget />
+  return (
+    <Page
+      title="@aina/ui"
+      description="每個元件的每種狀態"
+      width="wide"
+      nav={
+        <Nav label="元件">
+          {Object.entries(pages).map(([id, p]) => (
+            <NavItem
+              key={id}
+              current={id === at}
+              onClick={() => {
+                history.replaceState(null, '', `#${id}`)
+                setAt(id)
+              }}
+            >
+              <p.icon />
+              {p.name}
+            </NavItem>
+          ))}
+        </Nav>
+      }
+    >
+      {page ? <page.body /> : null}
+    </Page>
+  )
+}
+
+const root = document.getElementById('root')
+if (root) createRoot(root).render(<Gallery />)

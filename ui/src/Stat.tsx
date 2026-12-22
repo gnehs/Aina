@@ -1,0 +1,56 @@
+import './base.css'
+import './Chart.css'
+import './Data.css'
+import ArrowDown from 'lucide-react/icons/arrow-down'
+import ArrowUp from 'lucide-react/icons/arrow-up'
+import { useId } from 'react'
+import { formatNumber } from './format'
+import { text } from './text'
+import type { ProgressProps, StatProps } from './types'
+
+export function Stat({ label, value, format, change, changeLabel, better, meta }: StatProps) {
+  const up = (change ?? 0) > 0
+  return (
+    <div className="aina-stat">
+      <div className="aina-stat-label">{label}</div>
+      <div className="aina-stat-value">
+        {value === null || value === undefined ? text.noValue : formatNumber(value, format)}
+      </div>
+      {change === undefined ? null : (
+        <div className="aina-stat-change" data-good={change && better ? up === (better === 'up') : undefined}>
+          {changeLabel}
+          <span>
+            {change ? up ? <ArrowUp /> : <ArrowDown /> : null}
+            {change ? text.change(up, formatNumber(Math.abs(change), format)) : text.same}
+          </span>
+        </div>
+      )}
+      {meta ? <div className="aina-meta">{meta}</div> : null}
+    </div>
+  )
+}
+
+export function Progress({ label, value, detail }: ProgressProps) {
+  const id = useId()
+  const over = value !== null && value > 100
+  return (
+    <div className="aina-progress" data-over={over || undefined}>
+      <div className="aina-progress-text">
+        <span id={id}>{label}</span>
+        {over ? <strong>{text.over(formatNumber(Math.max(1, Math.round(value - 100)), 'percent'))}</strong> : null}
+        <span>{detail ?? (value === null ? null : formatNumber(value, 'percent'))}</span>
+      </div>
+      <div
+        className="aina-progress-track"
+        role="progressbar"
+        aria-labelledby={id}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={value === null ? undefined : Math.max(0, Math.min(100, value))}
+        aria-valuetext={typeof detail === 'string' ? detail : undefined}
+      >
+        <div style={value === null ? undefined : { width: `${Math.max(0, Math.min(100, value))}%` }} />
+      </div>
+    </div>
+  )
+}

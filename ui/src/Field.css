@@ -1,0 +1,194 @@
+@layer aina {
+  .aina-form {
+    display: grid;
+    gap: var(--aina-space-4);
+    margin: 0;
+  }
+  .aina-field {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .aina-label {
+    display: block;
+    padding: 0;
+    font-size: var(--aina-text-small);
+    font-weight: 500;
+    color: var(--aina-ink-muted);
+  }
+  .aina-hint {
+    margin: 0;
+    font-size: var(--aina-text-tiny);
+    color: var(--aina-ink-muted);
+  }
+  .aina-error {
+    margin: 0;
+    font-size: var(--aina-text-small);
+    color: var(--aina-danger);
+  }
+
+  .aina-input {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--aina-line-strong);
+    border-radius: var(--aina-radius-s);
+    background-color: var(--aina-paper);
+    color: var(--aina-ink);
+    /* 16px where fingers are: iOS zooms the page into a smaller field. */
+    font: 400 16px / 1.6 var(--aina-font);
+    transition: border-color 120ms ease;
+
+    &::placeholder {
+      color: var(--aina-ink-subtle);
+    }
+    &:focus-visible {
+      outline: 2px solid transparent;
+      outline-offset: 0;
+      border-color: var(--aina-accent);
+      box-shadow: 0 0 0 3px var(--aina-accent-soft);
+    }
+    &[aria-invalid="true"] {
+      border-color: var(--aina-danger);
+    }
+    &:disabled {
+      background-color: var(--aina-paper-side);
+      color: var(--aina-ink-muted);
+    }
+    @media (pointer: fine) {
+      font-size: var(--aina-text-control);
+    }
+    @media (pointer: coarse) {
+      min-height: 42px;
+    }
+  }
+  .aina-inline > .aina-input {
+    flex: 1 1 160px;
+    width: auto;
+  }
+  .aina-textarea {
+    padding-block: 6px;
+    resize: vertical;
+    field-sizing: content;
+    min-height: calc(var(--aina-rows, 3) * 1.6em + 14px);
+    max-height: 60dvh;
+  }
+  .aina-select {
+    appearance: none;
+    padding-inline-end: 28px;
+    background-image:
+      linear-gradient(45deg, transparent 50%, var(--aina-icon) 50%),
+      linear-gradient(135deg, var(--aina-icon) 50%, transparent 50%);
+    background-position:
+      calc(100% - 14px) 50%,
+      calc(100% - 9px) 50%;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+  }
+
+  .aina-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: var(--aina-text-control);
+    cursor: pointer;
+
+    & > input {
+      flex: none;
+      width: 18px;
+      height: 18px;
+      min-height: 0;
+      margin: 2px 0 0;
+    }
+    & > span {
+      display: grid;
+      gap: 2px;
+    }
+    &:has(> input:disabled) {
+      cursor: default;
+      color: var(--aina-ink-subtle);
+    }
+    @media (pointer: coarse) {
+      padding-block: 9px;
+    }
+  }
+  .aina-check > .aina-switch {
+    appearance: none;
+    position: relative;
+    width: 34px;
+    height: 20px;
+    margin-top: 1px;
+    border: 1px solid var(--aina-icon);
+    border-radius: 999px;
+    background: var(--aina-icon);
+    cursor: inherit;
+    transition: background-color 120ms ease;
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset-block: 2px;
+      inset-inline-start: 2px;
+      width: 14px;
+      border-radius: 50%;
+      background: #ffffff;
+      transition: translate 160ms var(--aina-ease-out);
+    }
+    &:checked {
+      border-color: var(--aina-accent);
+      background: var(--aina-accent);
+      &::before {
+        translate: 14px 0;
+        background: var(--aina-accent-ink);
+      }
+    }
+    &:disabled {
+      border-color: var(--aina-line-strong);
+      background: var(--aina-line-strong);
+    }
+    @media (forced-colors: active) {
+      &::before {
+        background: CanvasText;
+      }
+      &:checked::before {
+        background: Highlight;
+      }
+    }
+  }
+
+  .aina-choices {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    & > legend {
+      margin-bottom: 4px;
+    }
+  }
+  .aina-choice {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-height: 36px;
+    padding: 6px 0;
+    font-size: var(--aina-text-control);
+    cursor: pointer;
+    & > input {
+      flex: none;
+      min-height: 0;
+      margin: 3px 3px 0 5px;
+    }
+    & .aina-hint {
+      display: block;
+    }
+    @media (pointer: coarse) {
+      min-height: 44px;
+      padding-block: 10px;
+    }
+  }
+}

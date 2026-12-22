@@ -1,0 +1,28 @@
+/** The few words the components say themselves. Everything else comes from whoever uses them. */
+export const text = {
+  cancel: '取消',
+  loading: '讀取中…',
+  dropFile: '把檔案拖到這裡',
+  chooseFile: '選擇檔案',
+  wrongFile: (names: string) => `不收這種檔案：${names}`,
+  oneFile: '一次只收一個檔案',
+  toasts: '通知',
+  closeToast: '關閉通知',
+  over: (percent: string) => `超過 ${percent}`,
+  noValue: '—',
+  change: (up: boolean, by: string) => `${up ? '多' : '少'} ${by}`,
+  same: '一樣',
+  chart: {
+    empty: '還沒有資料',
+    asTable: '看表格',
+    asChart: '看圖表',
+    name: '圖表',
+    blank: '（空白）',
+    rest: (n: string, sums: string) => `另外 ${n} 項共 ${sums}`,
+    partial: (shown: string, total: string) => `只算了前 ${shown} 列，全部有 ${total} 列`,
+    monthly: '按月加總',
+    yearly: '按年加總',
+    missing: (column: string) => `找不到欄位「${column}」`,
+    tooMany: (n: number) => `只畫前 ${n} 組，其他在表格裡`,
+  },
+} as const
