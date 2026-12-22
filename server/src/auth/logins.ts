@@ -3,7 +3,7 @@ import type { UserId } from '../core/ids'
 import { text } from '../core/text'
 import { isPast } from '../core/time'
 import { activeAdmin } from '../store/account-state'
-import type { AinaDb, LoginMethod } from '../store/aina-db'
+import type { AinaDb, LoginFacts, LoginMethod } from '../store/aina-db'
 import { hashToken, humanSession } from './session'
 
 const minute = 60_000
@@ -71,7 +71,11 @@ export function startLogin(
 /** Cookie secret → Session. Expired logins are deleted; a disabled account fails in humanSession. */
 export function sessionFromLogin(aina: AinaDb, secret: string, via: Via, now: Date = new Date()): Session | null {
   const login = aina.loginByHash(hashToken(secret))
-  if (!login) return null
+  return login && sessionOfLogin(aina, login, via, now)
+}
+
+/** The same checks for a login already looked up: what a stored Grantee resumes through. */
+export function sessionOfLogin(aina: AinaDb, login: LoginFacts, via: Via, now: Date = new Date()): Session | null {
   const t = now.getTime()
   const lastUsed = Date.parse(login.lastUsedAt)
   if (isPast(login.expiresAt, t) || isPast(lastUsed + loginPolicy.idleMs, t)) {
