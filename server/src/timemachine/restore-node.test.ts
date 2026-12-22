@@ -488,7 +488,7 @@ describe('what cannot be looked at or put back', () => {
 })
 
 describe('who may', () => {
-  test('only people who may use the project: not a viewer, not an agent, not an app', async () => {
+  test('only people who may use the project: not a viewer, not an agent', async () => {
     const h = await setup()
     const plan = await h.create('doc', '行程')
     await h.write(plan, '每月三萬')

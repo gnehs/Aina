@@ -1,25 +1,26 @@
 /** The tables of databases opened in this tab, each joined to the server. */
 import { ApiError, api } from '../../../api/client'
-import type { NodeId, ProjectId } from '../../../domain'
+import type { NodeId, ProjectId, RestorePointId } from '../../../domain'
 import { actorName, reportFailure } from '../../../state/feedback'
 import { recallView } from '../../../state/lastView'
+import { readScreen } from '../../../state/past'
 import { keepStranded } from '../../../state/stranded'
 import { getWorkspace, nodeById, workspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { type Link, TableSession } from './session'
 import { type TableInfo, tookTables } from './tables'
 
-function serverLink(projectId: ProjectId, nodeId: NodeId, tableId: string): Link {
+function serverLink(projectId: ProjectId, nodeId: NodeId, tableId: string, point: RestorePointId | null = null): Link {
   const at = { projectId, nodeId, table: tableId }
   return {
     async rows(since, links) {
-      const r = await api.call('database.rows', {
+      const r = await readScreen(point, 'database.rows', {
         ...{ projectId, nodeId, tableId },
         ...(since === undefined ? {} : { since }),
         ...(links ? { links } : {}),
       })
       if (r.unchanged) return r
-      tookTables(nodeId, r.tables, r.basis)
+      tookTables(nodeId, r.tables, r.basis, point)
       // Where this table is gone the answer is about the first one of the database.
       if (r.tableId !== tableId) throw new ApiError({ code: 'not_found', message: text.database.gone })
       return r
@@ -59,6 +60,7 @@ function serverLink(projectId: ProjectId, nodeId: NodeId, tableId: string): Link
       return who
     },
     inTree() {
+      if (point) return true
       const tree = getWorkspace().trees[projectId]
       return tree?.status !== 'ready' || tree.nodes.some((n) => n.id === nodeId)
     },
@@ -89,6 +91,10 @@ export function sessionFor(projectId: ProjectId, nodeId: NodeId, { id, name }: T
   sessions.set(id, session)
   return session
 }
+
+/** A table as a restore point has it. It takes no edits, so nothing is lost when the page lets go of it. */
+export const pastSession = (projectId: ProjectId, nodeId: NodeId, { id }: TableInfo, at: RestorePointId) =>
+  new TableSession(serverLink(projectId, nodeId, id, at))
 
 /** Asks before closing the tab while any table, open or not, has work the server has not taken. */
 window.addEventListener('beforeunload', (e) => {

@@ -1,7 +1,7 @@
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle } from '@ui-sdk/react/drawer'
 import { ArrowLeft, History, X } from 'lucide-react'
 import { useState } from 'react'
-import { canSeeHistory, type Project } from '../domain'
+import { canSeeHistory, isRestorable, type Project } from '../domain'
 import { useWorkspace } from '../state/workspace'
 import { text } from '../text'
 import { useIsWide } from './hooks'
@@ -25,6 +25,12 @@ function Panel({ target: { nodeId, file }, project }: { target: HistoryTarget; p
   const open = usePanel('history')
   const side = useIsWide() ? 'right' : 'bottom'
   const [points, setPoints] = useState(false)
+  // Each opening starts at the changes, however the last one ended.
+  const [was, setWas] = useState(open)
+  if (was !== open) {
+    setWas(open)
+    if (open) setPoints(false)
+  }
   // Kept, since a new one is a reason to read again.
   const [row] = useState(() => file && { table: '_aina_files', key: [file.id] })
   const node = useWorkspace((s) => {
@@ -32,19 +38,16 @@ function Panel({ target: { nodeId, file }, project }: { target: HistoryTarget; p
     return tree?.status === 'ready' ? tree.nodes.find((n) => n.id === nodeId) : undefined
   })
   return (
-    <Drawer
-      open={open}
-      onOpenChange={(o) => setPanel('history', o)}
-      onOpenChangeComplete={(o) => !o && setPoints(false)}
-      side={side}
-    >
+    <Drawer open={open} onOpenChange={(o) => setPanel('history', o)} side={side}>
       <DrawerBackdrop className="drawer-backdrop" />
       <DrawerContent className="panel time-machine" data-side={side}>
         <div className="panel-head">
           <DrawerTitle className="panel-title">
             {points ? text.timeMachine.title : text.history.title}
             <span className="panel-subtitle">
-              {points ? project.name : (file?.name ?? node?.title ?? project.name)}
+              {points && !(node && isRestorable(node.kind))
+                ? project.name
+                : (file?.name ?? node?.title ?? project.name)}
             </span>
           </DrawerTitle>
           <DrawerClose className="icon-button" aria-label={text.history.close}>
@@ -61,7 +64,7 @@ function Panel({ target: { nodeId, file }, project }: { target: HistoryTarget; p
             {points ? text.history.back : text.history.toPoints}
           </button>
           {points ? (
-            <TimeMachine project={project} />
+            <TimeMachine project={project} node={node && isRestorable(node.kind) ? node : null} />
           ) : (
             <RecentChanges project={project} nodeId={nodeId ?? undefined} row={row} />
           )}

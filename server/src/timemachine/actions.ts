@@ -73,13 +73,13 @@ export const nodeAtRestorePoint = defineAction({
   input: z.object(nodeThen),
   example: exampleThen,
   run: (ctx, input) =>
-    ctx.services.restorePoints.readAt(ctx.handle, input.pointId, (view, { at, name, cause }) => {
+    ctx.services.restorePoints.readAt(ctx.handle, input.pointId, (view, { at, name }) => {
       const { kind, title, icon } = view.node(input.nodeId)
       if (!isRestorable(kind)) return fail.notAllowed(text.rules.notRestorable)
       const now = ctx.handle.view()
       return {
         basis: now.basis(),
-        point: { at, name, cause },
+        point: { at, name },
         kind,
         title,
         icon,

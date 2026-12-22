@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { isReadOnly, type NodeId, type ProjectId } from '../../domain'
-import { useRoute } from '../../state/router'
+import type { NodeId } from '../../domain'
+import { type Shown, useShown } from '../../state/past'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { type EditorStatus, type Saving, SheetEditor } from './sheet/editor'
@@ -12,17 +12,11 @@ const MOBILE_MAX = 767
 
 /** The spreadsheet. Loaded on its own, only when a sheet is opened. */
 export default function View() {
-  const route = useRoute()
-  const project = useWorkspace((s) =>
-    route.name === 'node' ? s.projects.find((p) => p.id === route.projectId) : undefined,
-  )
-  if (route.name !== 'node' || !project) return null
-  return (
-    <SheetPane key={route.nodeId} projectId={route.projectId} nodeId={route.nodeId} readOnly={isReadOnly(project)} />
-  )
+  const shown = useShown()
+  return shown && <SheetPane key={`${shown.nodeId} ${shown.at}`} shown={shown} />
 }
 
-function SheetPane({ projectId, nodeId, readOnly }: { projectId: ProjectId; nodeId: NodeId; readOnly: boolean }) {
+function SheetPane({ shown: { projectId, nodeId, editable, at } }: { shown: Shown }) {
   const host = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<EditorStatus>('loading')
   const [saving, setSaving] = useState<Saving>('fine')
@@ -39,14 +33,15 @@ function SheetPane({ projectId, nodeId, readOnly }: { projectId: ProjectId; node
       container,
       projectId,
       nodeId,
-      readOnly,
+      at,
+      readOnly: !editable,
       mobile: matchMedia(`(max-width: ${MOBILE_MAX}px)`).matches,
       onStatus: setStatus,
       onSaving: setSaving,
     })
     void editor.start()
     return () => editor.dispose()
-  }, [projectId, nodeId, readOnly, attempt, started])
+  }, [projectId, nodeId, at, editable, attempt, started])
 
   return (
     <section className="sheet-pane" aria-label={text.sheet.label} aria-busy={status === 'loading'}>
@@ -72,7 +67,7 @@ function SheetPane({ projectId, nodeId, readOnly }: { projectId: ProjectId; node
             </p>
           ) : null}
         </div>
-        <LostEdits nodeId={nodeId} />
+        {at ? null : <LostEdits nodeId={nodeId} />}
       </div>
     </section>
   )

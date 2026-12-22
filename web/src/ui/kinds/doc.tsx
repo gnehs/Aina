@@ -1,9 +1,8 @@
 import './doc/doc.css'
 import { ImagePlus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { isReadOnly, type NodeId, type ProjectId } from '../../domain'
 import type { FileInfo } from '../../state/files'
-import { useRoute } from '../../state/router'
+import { type Shown, useShown } from '../../state/past'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { imageBlockFor, textOf } from './doc/blocks'
@@ -12,12 +11,15 @@ import { ImageSettings, PendingPictures, PicturePicker, PictureSettings } from '
 import { addPictures, contentPath, sizeOf, usePendingPictures } from './doc/pictures'
 import type { DocEditor as Editor } from './doc/schema'
 import { type DocSession, newId, type OpenClash } from './doc/session'
-import { sessionFor, statusText } from './doc/sessions'
+import { pastSession, sessionFor, statusText } from './doc/sessions'
 
 const POLL_MS = 3000
 
-function useSession(projectId: ProjectId, nodeId: NodeId): DocSession {
-  const session = useMemo(() => sessionFor(projectId, nodeId), [projectId, nodeId])
+function useSession({ projectId, nodeId, at }: Shown): DocSession {
+  const session = useMemo(
+    () => (at ? pastSession(projectId, nodeId, at) : sessionFor(projectId, nodeId)),
+    [projectId, nodeId, at],
+  )
   useEffect(() => {
     if (session.ready) void session.sync()
     else void session.load()
@@ -26,13 +28,14 @@ function useSession(projectId: ProjectId, nodeId: NodeId): DocSession {
 }
 
 /** Reads others' saves every few seconds while the page is visible, and right after any write here. */
-function usePolling(session: DocSession) {
+function usePolling(session: DocSession | null) {
   const revision = useWorkspace((s) => s.revision)
   useEffect(() => {
     void revision
-    void session.sync()
+    void session?.sync()
   }, [session, revision])
   useEffect(() => {
+    if (!session) return
     const tick = () => {
       if (document.visibilityState === 'visible') void session.sync()
     }
@@ -90,9 +93,10 @@ function ClashCard({ clash, session, onJump }: { clash: OpenClash; session: DocS
   )
 }
 
-function Doc({ projectId, nodeId, editable }: { projectId: ProjectId; nodeId: NodeId; editable: boolean }) {
-  const session = useSession(projectId, nodeId)
-  usePolling(session)
+function Doc({ shown }: { shown: Shown }) {
+  const { projectId, nodeId, editable, at } = shown
+  const session = useSession(shown)
+  usePolling(at ? null : session)
   const state = useSyncExternalStore(session.subscribe, session.snapshot)
   const jump = useWorkspace((s) => s.jump)
   const root = useRef<HTMLDivElement>(null)
@@ -168,7 +172,7 @@ function Doc({ projectId, nodeId, editable }: { projectId: ProjectId; nodeId: No
               </button>
             ) : null}
           </p>
-        ) : (
+        ) : at ? null : (
           <p className="doc-status">{text.doc.readOnly}</p>
         )}
         {editable ? (
@@ -178,7 +182,7 @@ function Doc({ projectId, nodeId, editable }: { projectId: ProjectId; nodeId: No
           </button>
         ) : null}
       </div>
-      <PendingPictures uploads={pending} />
+      {at ? null : <PendingPictures uploads={pending} />}
       {state.clashes.length ? (
         <ul className="doc-clashes" aria-live="polite">
           {state.clashes.map((c) => (
@@ -228,10 +232,6 @@ function Doc({ projectId, nodeId, editable }: { projectId: ProjectId; nodeId: No
 
 /** The doc editor. Loaded on its own, only when a doc is opened. */
 export default function View() {
-  const route = useRoute()
-  const project = useWorkspace((s) =>
-    route.name === 'node' ? s.projects.find((p) => p.id === route.projectId) : undefined,
-  )
-  if (route.name !== 'node' || !project) return null
-  return <Doc key={route.nodeId} projectId={route.projectId} nodeId={route.nodeId} editable={!isReadOnly(project)} />
+  const shown = useShown()
+  return shown && <Doc key={`${shown.nodeId} ${shown.at}`} shown={shown} />
 }

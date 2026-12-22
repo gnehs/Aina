@@ -10,12 +10,24 @@ import { ArrowLeft, Eye, RotateCcw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import type { Output } from '../api/contract'
-import { can, isReadOnly, type Project, type RestorePoint, type RestorePointId } from '../domain'
+import {
+  can,
+  isReadOnly,
+  isRestorable,
+  type NodeId,
+  type Project,
+  type ProjectId,
+  type RestorePoint,
+  type RestorePointId,
+  type TreeNode,
+} from '../domain'
 import { actorName, notify, reportFailure } from '../state/feedback'
+import { hrefOf, navigate } from '../state/router'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
 import { absoluteTime, pointTitle, relativeTime } from './format'
 import { NodeIcon } from './icons'
+import { setPanel } from './overlays'
 
 type Load = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; points: RestorePoint[] }
 type PastTree = Output<'timemachine.tree_at'>['tree']
@@ -23,8 +35,12 @@ type Viewing = { point: RestorePoint; tree: PastTree | null }
 
 const labelOf = (p: RestorePoint) => text.timeMachine.pointLabel(p.name, absoluteTime(p.at))
 
-/** A project's restore points: make one, look at the tree it remembers, rewind to it. */
-export function TimeMachine({ project }: { project: Project }) {
+/**
+ * A project's restore points: make one, look at the tree it remembers, rewind to it. With `node`, opened
+ * from that node, only what concerns it: how it was at each. A rewind there would take the whole project
+ * along with someone who came for one document.
+ */
+export function TimeMachine({ project, node }: { project: Project; node: TreeNode | null }) {
   const revision = useWorkspace((s) => s.revision)
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [name, setName] = useState('')
@@ -33,8 +49,8 @@ export function TimeMachine({ project }: { project: Project }) {
   const [viewing, setViewing] = useState<Viewing | null>(null)
   const [attempt, setAttempt] = useState(0)
   const readOnly = isReadOnly(project)
-  const mayCreate = !readOnly && can(project, 'develop')
-  const mayRewind = !readOnly && can(project, 'owner')
+  const mayCreate = !node && !readOnly && can(project, 'develop')
+  const mayRewind = !node && !readOnly && can(project, 'owner')
 
   useEffect(() => {
     let live = true
@@ -89,10 +105,10 @@ export function TimeMachine({ project }: { project: Project }) {
   return (
     <>
       {viewing ? (
-        <PastTreeView viewing={viewing} onBack={() => setViewing(null)} />
+        <PastTreeView project={project} viewing={viewing} onBack={() => setViewing(null)} />
       ) : (
         <>
-          <p className="panel-description">{text.timeMachine.description}</p>
+          <p className="panel-description">{node ? text.timeMachine.ofNode : text.timeMachine.description}</p>
           {mayCreate ? (
             <form
               className="point-create"
@@ -155,11 +171,11 @@ export function TimeMachine({ project }: { project: Project }) {
                     <button
                       type="button"
                       className="button small ghost"
-                      aria-label={`${text.timeMachine.view}：${pointTitle(p)}`}
-                      onClick={() => void view(p)}
+                      aria-label={`${node ? text.timeMachine.viewContent : text.timeMachine.view}：${pointTitle(p)}`}
+                      onClick={() => (node ? openPast(project.id, node.id, p.id) : void view(p))}
                     >
                       <Eye size={14} strokeWidth={1.75} aria-hidden="true" />
-                      {text.timeMachine.view}
+                      {node ? text.timeMachine.viewContent : text.timeMachine.view}
                     </button>
                     {mayRewind ? (
                       <button
@@ -213,13 +229,19 @@ export function TimeMachine({ project }: { project: Project }) {
   )
 }
 
-function PastTreeView({ viewing, onBack }: { viewing: Viewing; onBack: () => void }) {
+/** The content itself needs the room of the page, so the panel makes way for it. */
+function openPast(projectId: ProjectId, nodeId: NodeId, at: RestorePointId) {
+  setPanel('history', false)
+  navigate({ name: 'node', projectId, nodeId, at })
+}
+
+function PastTreeView({ project, viewing, onBack }: { project: Project; viewing: Viewing; onBack: () => void }) {
   const { point, tree } = viewing
-  const rows: { id: string; depth: number; title: string; kind: string }[] = []
+  const rows: { id: NodeId; depth: number; title: string; kind: string }[] = []
   if (tree) {
     const walk = (parent: string | null, depth: number) => {
       for (const n of tree.filter((x) => x.parentId === parent)) {
-        rows.push({ id: n.id, depth, title: n.title, kind: n.kind })
+        rows.push({ id: n.id as NodeId, depth, title: n.title, kind: n.kind })
         walk(n.id, depth + 1)
       }
     }
@@ -243,8 +265,24 @@ function PastTreeView({ viewing, onBack }: { viewing: Viewing; onBack: () => voi
         <ul className="past-tree" aria-label={text.timeMachine.viewTitle(labelOf(point))}>
           {rows.map((r) => (
             <li key={r.id} style={{ paddingInlineStart: `${r.depth * 18}px` }}>
-              <NodeIcon kind={r.kind} icon={null} size={14} />
-              <span>{r.title}</span>
+              {isRestorable(r.kind) ? (
+                <a
+                  className="past-node"
+                  href={hrefOf({ name: 'node', projectId: project.id, nodeId: r.id, at: point.id })}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    openPast(project.id, r.id, point.id)
+                  }}
+                >
+                  <NodeIcon kind={r.kind} icon={null} size={14} />
+                  <span>{r.title}</span>
+                </a>
+              ) : (
+                <span className="past-node">
+                  <NodeIcon kind={r.kind} icon={null} size={14} />
+                  <span>{r.title}</span>
+                </span>
+              )}
             </li>
           ))}
         </ul>

@@ -24,6 +24,7 @@ import { Details, DetailsButton } from './Details'
 import { EmptyHero } from './EmptyHero'
 import { NodePage } from './NodePage'
 import { NoProjects } from './NoProjects'
+import { PastPage } from './PastPage'
 import { ProjectPage } from './ProjectPage'
 import { Stranded } from './Stranded'
 
@@ -37,7 +38,8 @@ const filesPage = chunk(() => import('../files/FilesPage'))
 function useLeaveVanishedNode(route: Route, nodes: readonly TreeNode[], ready: boolean) {
   const seen = useRef<{ id: NodeId; up: NodeId[] } | null>(null)
   useEffect(() => {
-    if (route.name !== 'node' || !ready) return
+    // One seen in a restore point need not be in the tree, and stays on the screen without it.
+    if (route.name !== 'node' || route.at || !ready) return
     if (nodes.some((n) => n.id === route.nodeId)) {
       const up = ancestorsOf(nodes, route.nodeId)
         .map((a) => a.id)
@@ -64,9 +66,11 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
   const project = route.name === 'home' ? undefined : projects.find((p) => p.id === route.projectId)
   const tree: TreeState | undefined = project ? trees[project.id] : undefined
   const nodes = tree?.status === 'ready' ? tree.nodes : []
-  const node = route.name === 'node' ? nodes.find((n) => n.id === route.nodeId) : undefined
-  const crumbs = node ? ancestorsOf(nodes, node.id) : []
-  const onProject = project && !node && route.name !== 'files'
+  const at = route.name === 'node' ? route.at : undefined
+  const place = route.name === 'node' ? nodes.find((n) => n.id === route.nodeId) : undefined
+  const node = at ? undefined : place
+  const crumbs = place ? ancestorsOf(nodes, place.id) : []
+  const onProject = project && !place && !at && route.name !== 'files'
   useLeaveVanishedNode(route, nodes, tree?.status === 'ready')
   const mark = node && isNodeKind(node.kind) ? kindMarks[node.kind] : undefined
 
@@ -85,7 +89,13 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
         ) : null}
         <nav className="breadcrumb" aria-label={text.main.breadcrumb}>
           {project ? (
-            <Crumbs project={project} crumbs={crumbs} node={node} files={route.name === 'files' ? route : null} />
+            <Crumbs
+              project={project}
+              crumbs={crumbs}
+              node={place}
+              past={!!at}
+              files={route.name === 'files' ? route : null}
+            />
           ) : null}
         </nav>
         {onProject && tree?.status === 'ready' && !isReadOnly(project) ? (
@@ -147,7 +157,9 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
                   <p className="muted">{text.main.loading}</p>
                 </div>
               ) : route.name === 'node' ? (
-                node ? (
+                at ? (
+                  <PastPage key={`${route.nodeId} ${at}`} project={project} now={{ ...route, at: undefined }} at={at} />
+                ) : node ? (
                   <NodePage key={node.id} node={node} project={project} />
                 ) : (
                   <EmptyHero title={text.main.notFound} body={text.main.notFoundBody} />
@@ -168,11 +180,13 @@ function Crumbs({
   project,
   crumbs,
   node,
+  past,
   files,
 }: {
   project: Project
   crumbs: TreeNode[]
   node: TreeNode | undefined
+  past: boolean
   files: FilesRoute | null
 }) {
   return (
@@ -184,7 +198,7 @@ function Crumbs({
             e.preventDefault()
             navigate({ name: 'project', projectId: project.id })
           }}
-          aria-current={!node && !files ? 'page' : undefined}
+          aria-current={!node && !files && !past ? 'page' : undefined}
           aria-label={project.name}
         >
           <ProjectIcon project={project} size={14} /> <span className="crumb-name">{project.name}</span>
@@ -206,7 +220,7 @@ function Crumbs({
       ))}
       {node ? (
         <li>
-          {fillsMain(node.kind) && !isReadOnly(project) ? (
+          {fillsMain(node.kind) && !past && !isReadOnly(project) ? (
             <EditableCrumb node={node} />
           ) : (
             <span aria-current="page">

@@ -321,6 +321,11 @@ await w.ok(session, 'timemachine.rewind', { projectId, pointId })
 
 // 看某個還原點當時的樹（唯讀）
 await w.ok(session, 'timemachine.tree_at', { projectId, pointId })
+
+// 用畫面平常的讀取動作讀當時的內容，再把這一份換回去（決定 35）。只有人，basis 用看的時候拿到的
+const { basis } = await w.ok(session, 'timemachine.node_at', { projectId, pointId, nodeId })
+await w.ok(session, 'timemachine.read_at', { projectId, pointId, action: 'doc.blocks', input: { nodeId } })
+await w.ok(session, 'timemachine.restore_node', { projectId, pointId, nodeId, basis })
 ```
 
 實際程式裡呼叫的是同一個函式 `aina.invoke(def, session, input)`，`w.ok` 和 `w.invoke` 只是依名稱找到 `def`。

@@ -119,6 +119,7 @@ async function open(s: SheetWorld) {
     container: Object.assign(new EventTarget(), { contains: () => false }) as never,
     projectId: s.project,
     nodeId: s.nodeId as NodeId,
+    at: null,
     readOnly: false,
     mobile: true,
     onStatus() {},

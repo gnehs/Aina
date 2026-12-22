@@ -2,8 +2,9 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { ApiError, api } from '../../../api/client'
 import type { Input } from '../../../api/contract'
-import type { NodeId, ProjectId } from '../../../domain'
+import type { NodeId, ProjectId, RestorePointId } from '../../../domain'
 import { failureOf, reportFailure } from '../../../state/feedback'
+import { readScreen } from '../../../state/past'
 import { workspace } from '../../../state/workspace'
 
 export type TableInfo = { readonly id: string; readonly name: string }
@@ -13,46 +14,59 @@ export type Tables =
 export type TableOp = Input<'database.change_tables'>['ops'][number]
 
 const loading: Tables = { status: 'loading' }
-const known = new Map<NodeId, Tables>()
+/** A database as it is, or as a restore point has it, which is another list. */
+const keyOf = (nodeId: NodeId, at: RestorePointId | null) => (at ? `${nodeId} ${at}` : nodeId)
+const known = new Map<string, Tables>()
 /** What each list was read at: what a change to it is checked against. */
-const basisOf = new Map<NodeId, number>()
+const basisOf = new Map<string, number>()
 const listeners = new Set<() => void>()
 
-function put(nodeId: NodeId, tables: Tables) {
-  known.set(nodeId, tables)
+function put(key: string, tables: Tables) {
+  known.set(key, tables)
   for (const l of listeners) l()
 }
 
 /** A list that came along with something else. One read earlier than what is here says nothing new. */
-export function tookTables(nodeId: NodeId, list: readonly TableInfo[], basis: number) {
-  if (basis < (basisOf.get(nodeId) ?? -1)) return
-  basisOf.set(nodeId, basis)
-  const now = known.get(nodeId)
+export function tookTables(
+  nodeId: NodeId,
+  list: readonly TableInfo[],
+  basis: number,
+  at: RestorePointId | null = null,
+) {
+  const key = keyOf(nodeId, at)
+  if (basis < (basisOf.get(key) ?? -1)) return
+  basisOf.set(key, basis)
+  const now = known.get(key)
   if (now?.status === 'ready' && JSON.stringify(now.list) === JSON.stringify(list)) return
-  put(nodeId, { status: 'ready', list })
+  put(key, { status: 'ready', list })
 }
 
-export async function readTables(projectId: ProjectId, nodeId: NodeId): Promise<void> {
+export async function readTables(
+  projectId: ProjectId,
+  nodeId: NodeId,
+  at: RestorePointId | null = null,
+): Promise<void> {
+  const key = keyOf(nodeId, at)
   try {
-    const { tables, basis } = await api.call('database.table_names', { projectId, nodeId })
+    const { tables, basis } = await readScreen(at, 'database.table_names', { projectId, nodeId })
     const list = tables.map(({ id, name }) => ({ id, name }))
-    tookTables(nodeId, list, basis)
+    tookTables(nodeId, list, basis, at)
   } catch (error) {
-    if (failureOf(error).code === 'not_found') put(nodeId, { status: 'missing' })
-    else if (known.get(nodeId)?.status !== 'ready') put(nodeId, { status: 'failed' })
+    if (failureOf(error).code === 'not_found') put(key, { status: 'missing' })
+    else if (known.get(key)?.status !== 'ready') put(key, { status: 'failed' })
   }
 }
 
-export function useTables(projectId: ProjectId, nodeId: NodeId): Tables {
+export function useTables(projectId: ProjectId, nodeId: NodeId, at: RestorePointId | null = null): Tables {
   useEffect(() => {
-    void readTables(projectId, nodeId)
-  }, [projectId, nodeId])
+    void readTables(projectId, nodeId, at)
+  }, [projectId, nodeId, at])
   return useSyncExternalStore(
     (l) => {
       listeners.add(l)
       return () => listeners.delete(l)
     },
-    () => known.get(nodeId) ?? loading,
+    () => known.get(keyOf(nodeId, at)) ?? loading,
   )
 }
 

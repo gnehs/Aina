@@ -36,8 +36,9 @@ import '@univerjs/preset-sheets-note/lib/index.css'
 import { capture, portOf } from '../../../../../server/src/kinds/sheet/wire'
 import { ApiError, api } from '../../../api/client'
 import type { Output } from '../../../api/contract'
-import type { NodeId, ProjectId } from '../../../domain'
+import type { NodeId, ProjectId, RestorePointId } from '../../../domain'
 import { notify, reportFailure } from '../../../state/feedback'
+import { readScreen } from '../../../state/past'
 import { workspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { pasteOverride } from './paste'
@@ -77,6 +78,8 @@ type Options = {
   readonly container: HTMLElement
   readonly projectId: ProjectId
   readonly nodeId: NodeId
+  /** The restore point to show it from, or null for the sheet as it is and becomes. */
+  readonly at: RestorePointId | null
   readonly readOnly: boolean
   readonly mobile: boolean
   readonly onStatus: (s: EditorStatus) => void
@@ -205,7 +208,7 @@ export class SheetEditor {
         return r
       },
       load: async () => {
-        const r = await answered(api.call('sheet.load', target))
+        const r = await answered(readScreen(this.opts.at, 'sheet.load', target))
         return { basis: r.basis, version: r.version, content: r.workbook }
       },
       version: async () => (await answered(api.call('sheet.version', target))).version,
@@ -263,7 +266,7 @@ export class SheetEditor {
     try {
       // An earlier screen of this sheet may still be sending; loading first would show it without those.
       const late = setTimeout(() => !this.disposed && this.opts.onSaving('waiting'), SLOW_MS)
-      await earlierEditsSent(this.place)
+      if (!this.opts.at) await earlierEditsSent(this.place)
       clearTimeout(late)
       this.opts.onSaving('fine')
       if (this.disposed) return
@@ -276,6 +279,7 @@ export class SheetEditor {
       reportFailure(error)
       return
     }
+    if (this.opts.at) return
     this.poller = setInterval(() => void this.poll(), POLL_MS)
     document.addEventListener('visibilitychange', this.onVisible)
     window.addEventListener('online', this.onOnline)
