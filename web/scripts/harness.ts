@@ -7,7 +7,7 @@ import { copyFileSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import type { Browser, BrowserContext, CDPSession, Page } from 'playwright'
+import type { Browser, BrowserContext, CDPSession, Frame, Page } from 'playwright'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -62,7 +62,7 @@ export async function setupLink(server: Server): Promise<string> {
   return link
 }
 
-export async function checkIconsOpaque(page: Page): Promise<string[]> {
+export async function checkIconsOpaque(page: Page | Frame): Promise<string[]> {
   await page.waitForTimeout(700)
   return page.evaluate(() => {
     const bad: string[] = []
