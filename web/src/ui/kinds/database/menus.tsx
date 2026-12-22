@@ -22,6 +22,8 @@ import {
   ArrowUpToLine,
   Check,
   ChevronRight,
+  ClipboardPaste,
+  Copy,
   EyeOff,
   ListFilter,
   type LucideIcon,
@@ -194,7 +196,7 @@ export function ColumnMenu({
   )
 }
 
-export type RowAction = 'above' | 'below' | 'up' | 'down' | 'delete'
+export type RowAction = 'copy' | 'paste' | 'above' | 'below' | 'up' | 'down' | 'delete'
 
 export function RowMenu({
   controller,
@@ -226,6 +228,13 @@ export function RowMenu({
           {t.row.down}
         </Item>
         {sorted ? <p className="menu-label">{t.row.sorted}</p> : null}
+        <MenuSeparator className="menu-separator" />
+        <Item value="copy" icon={Copy}>
+          {t.row.copy}
+        </Item>
+        <Item value="paste" icon={ClipboardPaste}>
+          {t.row.paste}
+        </Item>
         <MenuSeparator className="menu-separator" />
         <Item value="delete" icon={Trash2} destructive>
           {t.row.delete}

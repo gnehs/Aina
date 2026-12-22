@@ -1,12 +1,10 @@
 /** What opens for one cell: the editor its column calls for, or all of what it holds where it cannot be changed. */
-import type { Column, Option, Ref } from '../../../../../server/src/kinds/database/model'
+import type { Option, Ref } from '../../../../../server/src/kinds/database/model'
 import type { ProjectId } from '../../../domain'
 import type { EditorProps } from './editing'
 import { ChoicePanel, DatePanel, FullCell, isTyped, TypedPanel } from './editors'
 import { FilePanel, HeldFiles, LinkedRows, RelationPanel } from './linked'
-
-/** Whether what is in the column can be changed here: not when another table fills it, or what it points at is out of reach. */
-export const writable = (c: Column) => !c.inverseOf && c.database !== null
+import { writable } from './rules'
 
 export type CellActions = {
   readonly onPick: (columnId: string, refs: readonly Ref[]) => void

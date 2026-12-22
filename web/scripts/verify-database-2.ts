@@ -4,6 +4,7 @@
  * back with it. Files go into a cell from the disk, the library and by dropping them there, and open in
  * the preview; a deleted one says so. The same rows on a calendar, a timeline and a wall of cards, each
  * with its own filter; dragging, or the keyboard, changes the dates; two people have one view each open.
+ * Cells are selected, copied and pasted, here and to and from a sheet, and what was done is undone.
  *
  * Screenshots go to web/out/database-2/, the chosen ones to docs/decisions/assets/database-2-*.png. Exits
  * non-zero on any failed step or console error (CSP violations included).
@@ -43,6 +44,9 @@ const PUBLISH: Record<string, string> = {
   timeline: 'database-2-timeline',
   gallery: 'database-2-gallery',
   row: 'database-2-row',
+  range: 'database-2-range',
+  missed: 'database-2-missed',
+  refused: 'database-2-undo-refused',
   'mobile-calendar': 'database-2-mobile-calendar',
   'mobile-gallery': 'database-2-mobile-gallery',
 }
@@ -111,7 +115,9 @@ async function open(
   page.setDefaultTimeout(8000)
   page.on('console', (m) => {
     if (m.type() !== 'error' && m.type() !== 'warning') return
-    if (EXPECTED.test(m.text())) expectedHttp++
+    // The sheet's editor reads styled HTML that is pasted in by putting it in the page: the policy drops the styles.
+    const pasted = /style-src/.test(m.text()) && /\/assets\/sheet-/.test(m.text() + m.location().url)
+    if (EXPECTED.test(m.text()) || pasted) expectedHttp++
     else consoleErrors.push(`${m.type()}: ${m.text()}`)
   })
   page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
@@ -156,8 +162,16 @@ async function checkIconsOpaque(page: Page): Promise<string[]> {
   })
 }
 
+/** One at a time: closing a toast brings out the one behind it. */
 async function dismissToasts(page: Page) {
-  for (const close of await page.locator('.toast button').all()) await close.click().catch(() => {})
+  const close = page.locator('.toast .toast-close')
+  await until('the toasts gone', async () => {
+    await close
+      .first()
+      .click({ timeout: 500 })
+      .catch(() => {})
+    return (await page.locator('.toast').count()) === 0
+  })
 }
 
 type Outcome<T> =
@@ -744,6 +758,205 @@ try {
     await dismissToasts(page)
     const bad = await checkIconsOpaque(page)
     assert(bad.length === 0, bad.join('; '))
+  })
+
+  await step('選多格：Shift 加方向鍵或拖曳，複製貼上照原樣，單選和日期都在；⌘Z 一步復原', async () => {
+    current = ann.page
+    const { page } = ann
+    await ann.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE })
+    await act('database.set_view', { nodeId: trip, viewId: 'view_table', config: { filters: [] } })
+    await tab(page, '表格').click()
+    await grid(page).waitFor()
+    await until('every row', async () => (await page.locator('.db-body .db-row').count()) === 9)
+    const from = await cell(page, 1, '名稱')
+    await from.focus()
+    for (const key of ['ArrowDown', 'ArrowRight', 'ArrowRight']) await page.keyboard.press(`Shift+${key}`)
+    await page.getByText('已選 2 列、3 欄').waitFor()
+    assert((await page.locator('.db-cell[aria-selected="true"]').count()) === 6, 'six cells')
+    assert((await focusedAt(page)) === '1|名稱', 'the focus stays where it began')
+    await page.keyboard.press('ControlOrMeta+c')
+    const plain = await page.evaluate(() => navigator.clipboard.readText())
+    assert(plain.split('\n').length === 2 && plain.startsWith('搭新幹線\t'), `copied ${JSON.stringify(plain)}`)
+    const before = JSON.stringify((await query(trip)).rows)
+    await (await cell(page, 8, '名稱')).focus()
+    await page.keyboard.press('ControlOrMeta+v')
+    await page.locator('.toast').getByText('已貼上 6 格').waitFor()
+    await saved(page)
+    const { rows } = await query(trip)
+    for (const [a, b] of [
+      [0, 7],
+      [1, 8],
+    ] as const) {
+      for (const c of ['名稱', '日期', '類別'])
+        assert(rows[a]?.cells[c] === rows[b]?.cells[c], `${c} of ${b}: ${JSON.stringify(rows[b])}`)
+    }
+    await page.keyboard.press('ControlOrMeta+z')
+    await page.locator('.toast').getByText('已復原「貼上」').waitFor()
+    assert(JSON.stringify((await query(trip)).rows) === before, 'all of it back at once')
+    await page.keyboard.press('ControlOrMeta+Shift+z')
+    await page.locator('.toast').getByText('已重做「貼上」').waitFor()
+    await page.keyboard.press('ControlOrMeta+z')
+    await until('undone again', async () => JSON.stringify((await query(trip)).rows) === before)
+    await dismissToasts(page)
+
+    // Dragging over cells selects them; pressing Delete empties what is selected.
+    const start = await (await cell(page, 2, '日期')).boundingBox()
+    const end = await (await cell(page, 5, '類別')).boundingBox()
+    assert(start && end, 'cells to drag over')
+    await page.mouse.move(start.x + 20, start.y + 12)
+    await page.mouse.down()
+    await page.mouse.move(end.x + 30, end.y + 12, { steps: 6 })
+    await shot(page, 'range')
+    await page.mouse.up()
+    await page.getByText('已選 4 列、2 欄').waitFor()
+    assert((await panel(page).count()) === 0, 'letting go opens nothing')
+    await page.keyboard.press('Delete')
+    await saved(page)
+    assert(
+      (await query(trip)).rows.slice(1, 5).every((r) => !('日期' in r.cells) && !('類別' in r.cells)),
+      'emptied',
+    )
+    await page.getByRole('button', { name: '復原', exact: true }).first().click()
+    await until('back', async () => JSON.stringify((await query(trip)).rows) === before)
+  })
+
+  await step('從 Excel 貼上：依欄位轉換，多的列自動新增，轉不了的列出來，缺的選項可以一次補上', async () => {
+    const { page } = ann
+    await dismissToasts(page)
+    await page.evaluate(() =>
+      navigator.clipboard.writeText('伏見稻荷\t2027/1/3\t景點\r\n"鴨川\n散步"\t下週\t散步\r\n祇園\t1/5\t美食\r\n'),
+    )
+    await (await cell(page, 9, '名稱')).focus()
+    await page.keyboard.press('ControlOrMeta+v')
+    const dialog = page.getByRole('dialog', { name: '2 格沒有貼上' })
+    await dialog.getByText('下週').waitFor()
+    await dialog.getByText('沒有這個選項').waitFor()
+    await shot(page, 'missed')
+    await dialog.getByRole('button', { name: '新增 1 個選項再填入' }).click()
+    await page.getByRole('dialog', { name: '1 格沒有貼上' }).waitFor()
+    await page.getByRole('dialog').getByRole('button', { name: '關閉' }).click()
+    await saved(page)
+    const { rows, total } = await query(trip)
+    assert(total === 11, `${total} rows`)
+    const [, , last] = rows.slice(8)
+    assert(rows[9]?.cells.名稱 === '鴨川\n散步' && rows[9]?.cells.類別 === '散步', JSON.stringify(rows[9]))
+    assert(last?.cells.類別 === '美食' && String(last?.cells.日期).endsWith('-01-05'), JSON.stringify(last))
+    for (let i = 0; i < 2; i++) await page.keyboard.press('ControlOrMeta+z')
+    await until('as it was', async () => (await query(trip)).total === 9)
+  })
+
+  await step('和試算表互貼：複製過去成為格子，複製回來關聯和檔案用名稱對上，同名的列出來', async () => {
+    const { page } = ann
+    await page.goto(url(costs))
+    await grid(page).waitFor()
+    await (await cell(page, 1, '名稱')).focus()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.press('ControlOrMeta+c')
+    const sheet = (await createNode('sheet', '對帳')).id
+    await page.goto(url(sheet))
+    await page.waitForFunction(
+      () =>
+        window.ainaSheet?.settled === true &&
+        !document.querySelector('.sheet-overlay') &&
+        document.getElementById('__editor___INTERNAL_EDITOR__DOCS_NORMAL') !== null &&
+        [...document.querySelectorAll('.sheet-host canvas')].some((c) => c.clientWidth > 200 && c.clientHeight > 200),
+    )
+    const at = await page.evaluate(() => {
+      const cell = window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().getRange('A1').getCellRect()
+      const canvas = [...document.querySelectorAll('.sheet-host canvas')].sort(
+        (a, b) => b.clientWidth - a.clientWidth,
+      )[0]
+      const c = canvas?.getBoundingClientRect()
+      if (!cell || !c) throw new Error('no sheet on the page')
+      return { x: c.left + cell.left + cell.width / 2, y: c.top + cell.top + cell.height / 2 }
+    })
+    await page.mouse.click(at.x, at.y)
+    await page.keyboard.press('ControlOrMeta+v')
+    const read = () =>
+      call<{ values: unknown[][] }>(page, 'sheet.read', { projectId, nodeId: sheet, tab: '工作表1', range: 'A1:D3' })
+    await until('the cells in the sheet', async () => (await read()).values[0]?.[0] === '門票')
+    await shot(page, 'in-sheet')
+    await page.keyboard.press('ControlOrMeta+c')
+    // The sheet writes the clipboard a moment later; until then it holds what the table put there.
+    await until('the copy of the sheet', () =>
+      page
+        .evaluate(async () => {
+          const [item] = await navigator.clipboard.read()
+          const html = item?.types.includes('text/html') ? await (await item.getType('text/html')).text() : ''
+          return html.includes('門票') && !html.includes('mso-number-format')
+        })
+        .catch(() => false),
+    )
+    await page.goto(url(costs))
+    await grid(page).waitFor()
+    await page.locator('.db-foot [aria-colindex="2"]').focus()
+    await page.keyboard.press('ControlOrMeta+v')
+    const missed = page.getByRole('dialog', { name: '2 格沒有貼上' })
+    await missed.getByText('有好幾個同名').first().waitFor()
+    await missed.getByRole('button', { name: '關閉' }).click()
+    await saved(page)
+    const { rows } = await query(costs)
+    const cells = rows.map((r) => JSON.stringify(r.cells))
+    assert(cells.length === 8, `${cells.length} rows`)
+    assert(cells[1]?.includes('錦市場 (row_') && cells[1]?.includes('鳥居.png (fl_'), `linked before: ${cells[1]}`)
+    assert(cells[5] === cells[1] && cells[6] === cells[2], `the rows that came back: ${cells.slice(4).join()}`)
+    assert(rows[4]?.cells.單據 !== undefined && rows[4]?.cells.地點 === undefined, `one of two names: ${cells[4]}`)
+  })
+
+  await step('對方後來改過：⌘Z 說明不能復原，什麼都不動；更早的還是能復原', async () => {
+    const { page } = ann
+    await page.goto(url(trip))
+    await tab(page, '表格').click()
+    await grid(page).waitFor()
+    const type = async (row: number, words: string) => {
+      await (await cell(page, row, '名稱')).click()
+      await page.locator('.db-cell textarea, .db-cell input').first().fill(words)
+      await page.keyboard.press('Enter')
+      await saved(page)
+    }
+    await type(4, '住町家兩晚')
+    await type(3, '嵐山')
+    // Another tab of the same person stands for anyone else: what counts is that it was changed since.
+    await act('database.write_rows', { nodeId: trip, rows: [{ rowId: stops[2], cells: { 名稱: '嵐山小火車' } }] })
+    await until('shown here', async () => (await cellText(page, 3, '名稱')) === '嵐山小火車')
+    await page.keyboard.press('ControlOrMeta+z')
+    await page.locator('.toast').getByText('「修改」不能復原').waitFor()
+    await shot(page, 'refused')
+    assert((await stop(2)).名稱 === '嵐山小火車', 'left alone')
+    await page.keyboard.press('ControlOrMeta+z')
+    await until('the one before', async () => (await stop(3)).名稱 === '住町家')
+    await dismissToasts(page)
+  })
+
+  await step('手機：從列的選單複製整列，再貼到別的地方；按鈕就能復原', async () => {
+    const phone = await open(browser, { mobile: true, scheme: 'dark', state: await ann.context.storageState() })
+    try {
+      const { page } = phone
+      await phone.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE })
+      await page.goto(url(trip))
+      await tab(page, '表格').tap()
+      await grid(page).waitFor()
+      await page.locator('.db-body [aria-rowindex="2"] .db-gutter').tap()
+      await pick(page, '複製這一列')
+      await page.locator('.toast').getByText('已複製這一列').waitFor()
+      await page.locator('.db-body [aria-rowindex="8"] .db-gutter').tap()
+      await pick(page, '從這一列開始貼上…')
+      const box = page.getByRole('dialog', { name: '貼上' }).getByRole('textbox')
+      await box.focus()
+      await shot(page, 'mobile-paste')
+      await page.keyboard.press('ControlOrMeta+v')
+      await until('pasted', async () => (await query(trip)).rows[6]?.cells.名稱 === '搭新幹線')
+      await shot(page, 'mobile-pasted')
+      await dismissToasts(page)
+      await page.locator('.db-undo').tap()
+      await until('undone', async () => (await query(trip)).rows[6]?.cells.名稱 !== '搭新幹線')
+      const undo = await page.locator('.db-undo').boundingBox()
+      assert((undo?.width ?? 0) >= 44 && (undo?.height ?? 0) >= 44, `big enough: ${JSON.stringify(undo)}`)
+      const bad = await checkIconsOpaque(page)
+      assert(bad.length === 0, bad.join('; '))
+    } finally {
+      await phone.close()
+    }
   })
 
   await step('手機、深色：月曆點日子看當天，時間軸和圖庫都看得完整', async () => {

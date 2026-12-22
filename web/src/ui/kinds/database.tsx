@@ -17,7 +17,7 @@ import {
   slotsOf,
 } from '../../../../server/src/kinds/database/model'
 import { isReadOnly, type NodeId, type ProjectId } from '../../domain'
-import { notify, reportFailure, takeBack } from '../../state/feedback'
+import { notify, takeBack } from '../../state/feedback'
 import { receiveFiles } from '../../state/imports'
 import { rememberView } from '../../state/lastView'
 import { useRoute } from '../../state/router'
@@ -27,7 +27,7 @@ import { text } from '../../text'
 import { carriesFiles, readDrop } from '../files/drop'
 import { Preview as FilePreview, type Previewed } from '../files/Preview'
 import { useMediaQuery } from '../hooks'
-import { type CellActions, CellPanel, writable } from './database/CellPanel'
+import { type CellActions, CellPanel } from './database/CellPanel'
 import { CellClashCard, RowClashCard } from './database/clashes'
 import { today } from './database/dates'
 import { ConfirmChange, OptionsDialog, type Pending, RelateDialog } from './database/dialogs'
@@ -39,7 +39,9 @@ import { layoutFor } from './database/layout'
 import { filesIn, refOfFile } from './database/linked'
 import { Month } from './database/Month'
 import { type ColumnAction, ColumnMenu, type RowAction, RowMenu, SummaryMenu } from './database/menus'
+import { usePasting } from './database/Pasting'
 import { type OpenRow, RowDialog } from './database/RowDialog'
+import { writable } from './database/rules'
 import {
   type ColumnOp,
   clashKey,
@@ -49,6 +51,7 @@ import {
   type ViewChange,
 } from './database/session'
 import { sessionFor } from './database/sessions'
+import type { Step } from './database/steps'
 import { Timeline } from './database/Timeline'
 import { type DatabaseChoice, type Draft, draftFor, draftsOf, NewColumnForm, Toolbar } from './database/Toolbar'
 import { ViewTabs } from './database/ViewTabs'
@@ -99,6 +102,8 @@ function Status({ state, editable, onRetry }: { state: TableState; editable: boo
   )
 }
 
+/** The notice that something was undone, with the way to do it again. */
+const UNDONE = 'database undone'
 const deletedNotice = (rowId: string) => `deleted ${rowId}`
 
 /** The cell an editor is open for, and what was in it when it opened. */
@@ -254,14 +259,16 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
   }
   /** Where a view goes by dates, a new row gets one, or it would not show. */
   const addDated = (day: string) => {
-    const id = session.create(undefined)
-    if (dateColumn) session.edit(id, dateColumn, day, null)
+    const step = session.step('add')
+    const id = session.create(undefined, step)
+    if (dateColumn) session.edit(id, dateColumn, day, null, step)
     openRow(id, columns[0]?.id)
   }
   const editDates = (rowId: string, dates: { start: string; end: string | null }) => {
     const cells = session.row(rowId)?.cells ?? {}
-    if (dateColumn) session.edit(rowId, dateColumn, dates.start, cells[dateColumn.id] ?? null)
-    if (endColumn) session.edit(rowId, endColumn, dates.end, cells[endColumn.id] ?? null)
+    const step = session.step('dates')
+    if (dateColumn) session.edit(rowId, dateColumn, dates.start, cells[dateColumn.id] ?? null, step)
+    if (endColumn) session.edit(rowId, endColumn, dates.end, cells[endColumn.id] ?? null, step)
   }
 
   const addRow = (after?: string | null) => {
@@ -291,21 +298,68 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
     for (const c of state.clashes) if (c.kind === 'row') takeBack(deletedNotice(c.rowId))
   }, [state.clashes])
 
-  const undoable = (message: string, changeId: string | null) =>
+  /** Undoes the newest thing done here, or `step`, and says what became of that. */
+  const travel = async (which: 'undo' | 'redo', step?: Step) => {
+    const went = await (which === 'undo' ? session.undo(step) : session.redo())
+    const u = t.undo
+    const say = (title: string, more: Parameters<typeof notify>[1]) => {
+      takeBack('database undo')
+      notify(title, { id: 'database undo', ...more })
+    }
+    if (went.kind === 'nothing') return say(which === 'undo' ? u.nothing : u.nothingAgain, { type: 'info' })
+    if (went.kind === 'waiting') return say(u.waiting, { type: 'warning', description: u.waitingHint })
+    const { deed, at, again } = went.step
+    if (went.kind === 'unsure') return say(u.unsure(u.deeds[deed]), { type: 'warning', duration: 9000 })
+    if (went.kind === 'refused') {
+      const who = went.who.join('、')
+      const what = which === 'undo' ? u.button : u.again
+      const title = (went.partly ? u.refusedPartly : u.refused)(u.deeds[deed], what)
+      const description = went.partly ? u.partly(who) : u.refusedWhy(who)
+      return say(title, { type: 'warning', duration: 9000, description })
+    }
+    if (again) takeBack(deletedNotice(again))
+    if (at && session.row(at.row)) grid.current?.focus(at)
+    if (which === 'undo') {
+      const action = { label: u.again, onAction: () => void travel('redo') }
+      return say(u.undone(u.deeds[deed]), { id: UNDONE, type: 'success', action })
+    }
+    const action = { label: u.button, onAction: () => void travel('undo', went.step) }
+    say(u.redone(u.deeds[deed]), { type: 'success', action })
+  }
+  // Something new was done since: there is nothing left to do again.
+  useEffect(() => {
+    if (!state.canRedo) takeBack(UNDONE)
+  }, [state.canRedo])
+  const section = useRef<HTMLElement>(null)
+  const travelRef = useRef(travel)
+  travelRef.current = travel
+  useEffect(() => {
+    if (!editable) return
+    const onKey = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase()
+      const redo = (key === 'z' && e.shiftKey) || (key === 'y' && e.ctrlKey && !e.shiftKey)
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.isComposing || e.defaultPrevented || !(redo || key === 'z')) return
+      const target = e.target as HTMLElement
+      // What is being typed has an undo of its own.
+      if (target.closest('input, textarea, select, [contenteditable]')) return
+      if (target !== document.body && !section.current?.contains(target) && !target.closest('.db-row-dialog')) return
+      e.preventDefault()
+      void travelRef.current(redo ? 'redo' : 'undo')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [editable])
+
+  const undoable = (message: string, step: Step) =>
     notify(message, {
       type: 'success',
       duration: 8000,
-      ...(changeId
-        ? {
-            action: {
-              label: t.row.undo,
-              onAction: () => {
-                void workspace.undo(projectId, { changeId }).then((r) => (r.ok ? undefined : reportFailure(r.error)))
-              },
-            },
-          }
-        : {}),
+      ...(step.changes.length ? { action: { label: t.row.undo, onAction: () => void travel('undo', step) } } : {}),
     })
+  const pasting = usePasting({
+    ...{ projectId, nodeId, session, grid, shown },
+    onUndo: (step) => void travel('undo', step),
+  })
 
   /**
    * Changes a column, asking first when that touches what is in it. Only what the person was told of is
@@ -313,10 +367,11 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
    */
   const changeColumn = async (column: Column, op: ColumnOp, agreed: Preview | null = null) => {
     setBusy(true)
+    const step = session.step('column')
     let preview = agreed
     let done: Awaited<ReturnType<typeof session.changeAgreed>> = 'stale'
     while (done === 'stale') {
-      if (preview) done = await session.changeAgreed([op], preview)
+      if (preview) done = await session.changeAgreed([op], preview, step)
       if (done !== 'stale') break
       preview = await session.preview([op])
       const effect = preview?.effects[0]
@@ -329,14 +384,15 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
     setBusy(false)
     setConfirm(null)
     if (!done) return
-    if (op.op === 'retype') undoable(t.columnMenu.retyped(column.name, t.types[op.type]), done.changeId)
-    if (op.op === 'delete') undoable(t.columnMenu.deleted(column.name), done.changeId)
+    if (op.op === 'retype') undoable(t.columnMenu.retyped(column.name, t.types[op.type]), step)
+    if (op.op === 'delete') undoable(t.columnMenu.deleted(column.name), step)
   }
 
   const changeView = async (change: ViewChange) => {
     const name = change.op === 'delete' && state.views.find((v) => v.id === change.viewId)?.name
-    const done = await session.changeView(change)
-    if (done && name) undoable(t.views.deleted(name), done.changeId)
+    const step = session.step('view')
+    const done = await session.changeView(change, step)
+    if (done && name) undoable(t.views.deleted(name), step)
   }
 
   const onColumn = (action: ColumnAction, column: Column) => {
@@ -380,6 +436,8 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
     else if (action === 'below') addRow(rowId)
     else if (action === 'up' && i > 0) session.move(rowId, before(i - 2))
     else if (action === 'down' && i < rows.length - 1) session.move(rowId, before(i + 1))
+    else if (action === 'copy') pasting.copyRow(rowId)
+    else if (action === 'paste') pasting.askFrom(i)
     else if (action === 'delete') removeRow(rowId)
   }
 
@@ -404,7 +462,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
   }
 
   const createOption = async (column: Column, name: string): Promise<Option | null> => {
-    const done = await session.change([{ op: 'add_options', column: column.id, options: [name] }])
+    const done = await session.change([{ op: 'add_options', column: column.id, options: [name] }], null)
     if (!done) return null
     const now = session.snapshot().columns.find((c) => c.id === column.id)
     return now?.options.find((o) => o.name === name) ?? null
@@ -484,7 +542,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
   }
   return (
     <InProject value={projectId}>
-      <section className="db" aria-label={t.label} {...fileDrop.props}>
+      <section ref={section} className="db" aria-label={t.label} {...fileDrop.props}>
         {fileDrop.over ? (
           <div className="files-drop db-drop" aria-hidden="true">
             <p>
@@ -517,6 +575,8 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
           setDrafts={setDrafts}
           onView={(patch) => session.setView(patch)}
           onAddRow={() => addRow()}
+          canUndo={state.canUndo}
+          onUndo={() => void travel('undo')}
           status={<Status state={state} editable={editable} onRetry={session.retry} />}
         />
         {state.clashes.length ? (
@@ -573,11 +633,8 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
               empty={rows.length === 0 ? <div className="db-empty">{nothing}</div> : null}
               onRename={onRename}
               onOpen={onOpen}
-              onClear={(at) => {
-                const column = columns.find((c) => c.id === at.col)
-                const value = session.row(at.row)?.cells[at.col] ?? null
-                if (editable && column && writable(column) && value !== null) session.edit(at.row, column, null, value)
-              }}
+              onClear={(area) => (editable ? pasting.clear(area) : undefined)}
+              onClipboard={(what, e) => pasting.onClipboard(what, e, editable)}
               onFile={(at, fileId) => {
                 const column = columns.find((c) => c.id === at.col)
                 const files = column && filesIn(session.row(at.row)?.cells[at.col], column)
@@ -737,6 +794,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
           onDelete={removeRow}
           onClose={() => setOpened(null)}
         />
+        {pasting.dialogs}
         <CellFiles projectId={projectId} open={previewing} onStep={setPreviewing} />
       </section>
     </InProject>

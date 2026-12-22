@@ -1,0 +1,312 @@
+/** Copying cells out of the table and pasting into it, with what did not fit put before the person. */
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@ui-sdk/react/dialog'
+import { type RefObject, useState } from 'react'
+import { type Column, idsOf, limits, type Ref } from '../../../../../server/src/kinds/database/model'
+import { api } from '../../../api/client'
+import type { ProjectId } from '../../../domain'
+import { notify } from '../../../state/feedback'
+import { text } from '../../../text'
+import { type Clip, copyCells, type Grabbed, putCells, readClip } from './clipboard'
+import type { Area, GridHandle } from './Grid'
+import { refOfFile } from './linked'
+import { type Cut, carried, layOut, type Miss, most, namesIn, readSpots, type Spot } from './paste'
+import { writable } from './rules'
+import type { TableSession } from './session'
+import type { Step } from './steps'
+
+const t = text.database.paste
+const SHOWN = 100
+/** The server takes this many names at a time. */
+const NAMES = 5000
+
+type Report = {
+  readonly placed: number
+  readonly missed: readonly Miss[]
+  readonly cut: Cut
+  /** The row each line of the paste went to, from `line` on. */
+  readonly line: number
+  readonly rowIds: readonly string[]
+}
+
+/** The rows of a relation's database, or the files of the library, that go by one of these names. */
+async function lookUp(projectId: ProjectId, column: Column, names: ReadonlySet<string>): Promise<readonly Ref[]> {
+  if (column.type === 'file') {
+    const r = await api.call('files.list', { projectId, limit: 20_000 })
+    return r.unchanged ? [] : r.files.map(refOfFile)
+  }
+  const refs: Ref[] = []
+  const all = [...names]
+  for (let i = 0; i < all.length; i += NAMES) {
+    const named = all.slice(i, i + NAMES)
+    const { rows } = await api.call('database.linkable', { projectId, nodeId: column.target ?? '', named })
+    refs.push(...rows.map(({ id, name }) => ({ id, name })))
+  }
+  return refs
+}
+
+export function usePasting({
+  projectId,
+  nodeId,
+  session,
+  grid,
+  shown,
+  onUndo,
+}: {
+  projectId: ProjectId
+  nodeId: string
+  session: TableSession
+  grid: RefObject<GridHandle | null>
+  shown: readonly Column[]
+  onUndo: (step: Step) => void
+}) {
+  const [report, setReport] = useState<Report | null>(null)
+  /** The line a paste asked for from a row's menu begins at. */
+  const [asking, setAsking] = useState<number | null>(null)
+
+  const grabbed = ({ rows, columns }: Pick<Area, 'rows' | 'columns'>): Grabbed => ({
+    projectId,
+    nodeId,
+    columns,
+    rows: rows.map((r) => columns.map((c) => r.cells[c.id] ?? null)),
+  })
+  const atOf = ({ rows: [row], columns: [column] }: Area) => (row && column ? { row: row.id, col: column.id } : null)
+  const clear = (area: Area, deed: 'clear' | 'cut' = 'clear') =>
+    session.fill(
+      area.rows.flatMap((r) => area.columns.filter(writable).map((column) => ({ rowId: r.id, column, value: null }))),
+      session.step(deed, atOf(area)),
+    )
+
+  /** Fills in what can be read. The names in it have been looked up: `known` has more of them than the columns do. */
+  const place = (spots: readonly Spot[], rowIds: readonly string[], line: number, known: Known, step: Step) => {
+    const columns = new Map(
+      session.snapshot().columns.map((c) => {
+        const more = known.get(c.id)
+        const had = new Set(c.refs?.map((r) => r.id))
+        return [c.id, more ? { ...c, refs: [...(c.refs ?? []), ...more.filter((r) => !had.has(r.id))] } : c]
+      }),
+    )
+    const { placed, missed } = readSpots(spots, columns)
+    for (const [columnId, refs] of known) {
+      const used = new Set(placed.flatMap((p) => (p.column.id === columnId ? idsOf(p.value ?? []) : [])))
+      session.pick(
+        columnId,
+        refs.filter((r) => used.has(r.id)),
+      )
+    }
+    const now = new Map(session.snapshot().columns.map((c) => [c.id, c]))
+    session.fill(
+      placed.flatMap(({ line: at, column, value }) => {
+        const rowId = rowIds[at - line]
+        return rowId ? [{ rowId, column: now.get(column.id) ?? column, value }] : []
+      }),
+      step,
+    )
+    return { placed: placed.length, missed }
+  }
+
+  const paste = async (clip: Clip, area: Pick<Area, 'line' | 'rows' | 'columns'>) => {
+    const { rows, total } = session.snapshot()
+    const first = shown.findIndex((c) => c.id === area.columns[0]?.id)
+    const target = { projectId, nodeId, line: area.line, columns: shown.slice(first) }
+    if (clip.words.length > most.rows) return notify(t.tooMany(most.rows), { type: 'warning' })
+    if (clip.words.flat().reduce((n, s) => n + s.length, 0) > most.chars) return notify(t.tooLong, { type: 'warning' })
+    const { spots, down, across, cut } = layOut(clip, {
+      ...target,
+      height: area.rows.length || 1,
+      width: area.columns.length,
+    })
+    const there = rows.slice(area.line, area.line + down).map((r) => r.id)
+    const added = down - there.length
+    if (total + added > limits.rows) return notify(t.full(limits.rows), { type: 'warning' })
+
+    const known = new Map(carried(spots))
+    try {
+      for (const [columnId, names] of namesIn(spots)) {
+        const column = shown.find((c) => c.id === columnId)
+        if (column) known.set(columnId, [...(known.get(columnId) ?? []), ...(await lookUp(projectId, column, names))])
+      }
+    } catch {
+      return notify(t.lookupFailed, { type: 'error' })
+    }
+
+    const [row, column] = [there[0], target.columns[0]]
+    const step = session.step('paste', row && column ? { row, col: column.id } : null)
+    const rowIds = [...there, ...session.append(added, step)]
+    const { placed, missed } = place(spots, rowIds, area.line, known, step)
+    const [from, to, right] = [rowIds[0], rowIds.at(-1), target.columns[across - 1]]
+    if (from && to && column && right) grid.current?.select({ row: from, col: column.id }, { row: to, col: right.id })
+    if (missed.length || cut.words.length) return setReport({ placed, missed, cut, line: area.line, rowIds })
+    if (placed > 1 || added) {
+      const action = { label: text.database.undo.button, onAction: () => onUndo(step) }
+      notify(t.done(placed, added), { type: 'success', duration: 8000, action })
+    }
+  }
+
+  const addOptions = async ({ missed, line, rowIds }: Report) => {
+    const wanted = optionsIn(missed)
+    const step = session.step('paste')
+    const ops = [...wanted].map(([column, names]) => ({ op: 'add_options' as const, column, options: [...names] }))
+    if (!(await session.change(ops, step))) return
+    const again = missed.filter((m) => m.names.length > 0)
+    const rest = missed.filter((m) => m.names.length === 0)
+    const { missed: still, placed } = place(again, rowIds, line, new Map(), step)
+    setReport((r) => r && { ...r, placed: r.placed + placed, missed: [...rest, ...still] })
+    if (!rest.length && !still.length) setReport(null)
+  }
+
+  return {
+    clear,
+    onClipboard(what: 'copy' | 'cut' | 'paste', e: ClipboardEvent, editable: boolean) {
+      const area = grid.current?.area()
+      const data = e.clipboardData
+      if (!data || !area || (what !== 'copy' && !editable)) return
+      if (what !== 'paste') {
+        if (!area.rows.length) return
+        e.preventDefault()
+        putCells(data, grabbed(area))
+        if (what === 'cut') clear(area, 'cut')
+        return
+      }
+      e.preventDefault()
+      const clip = readClip(data)
+      if (clip) void paste(clip, area)
+      else notify(t.nothing, { type: 'warning' })
+    },
+    copyRow(rowId: string) {
+      const row = session.row(rowId)
+      const done = row !== null && copyCells(grabbed({ rows: [row], columns: shown }))
+      notify(done ? t.copied : t.copyFailed, { type: done ? 'success' : 'warning' })
+    },
+    askFrom: (line: number) => setAsking(line),
+    dialogs: (
+      <>
+        <PasteHere
+          open={asking !== null}
+          onClose={() => setAsking(null)}
+          onPaste={(clip) => {
+            setAsking(null)
+            if (asking !== null) void paste(clip, { line: asking, rows: [], columns: shown.slice(0, 1) })
+          }}
+        />
+        <Missed report={report} onClose={() => setReport(null)} onAddOptions={addOptions} />
+      </>
+    ),
+  }
+}
+
+type Known = ReadonlyMap<string, readonly Ref[]>
+
+function optionsIn(missed: readonly Miss[]): ReadonlyMap<string, ReadonlySet<string>> {
+  const wanted = new Map<string, Set<string>>()
+  for (const { column, names } of missed) {
+    for (const name of names) wanted.set(column.id, (wanted.get(column.id) ?? new Set()).add(name.trim()))
+  }
+  return wanted
+}
+
+/** Where there is no paste command to give: on a phone, and from a menu, since a page may not read the clipboard by itself. */
+function PasteHere({ open, onClose, onPaste }: { open: boolean; onClose: () => void; onPaste: (clip: Clip) => void }) {
+  return (
+    <Dialog open={open} onOpenChange={(o) => (o ? undefined : onClose())}>
+      <DialogBackdrop className="dialog-backdrop" />
+      <DialogContent className="dialog db-pasting" initialFocus="textarea">
+        <form
+          className="form"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const typed = String(new FormData(e.currentTarget).get('cells') ?? '')
+            const clip = readClip({ getData: (type) => (type === 'text/plain' ? typed : '') })
+            if (clip) onPaste(clip)
+          }}
+        >
+          <div>
+            <DialogTitle className="dialog-title">{t.title}</DialogTitle>
+            <DialogDescription className="dialog-description">{t.hint}</DialogDescription>
+          </div>
+          <textarea
+            name="cells"
+            className="input db-paste-box"
+            aria-label={t.box}
+            placeholder={t.box}
+            rows={5}
+            onPaste={(e) => {
+              // The box itself would keep only the words.
+              const clip = readClip(e.clipboardData)
+              if (!clip) return
+              e.preventDefault()
+              onPaste(clip)
+            }}
+          />
+          <div className="dialog-actions">
+            <DialogClose className="button">{t.cancel}</DialogClose>
+            <button type="submit" className="button primary">
+              {t.submit}
+            </button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+const reasonOf = ({ why, column, names }: Miss) =>
+  why === 'format' || (why === 'option' && names.length === 0) ? text.database.edit.bad[column.type] : t.why[why]
+
+function Missed({
+  report,
+  onClose,
+  onAddOptions,
+}: {
+  report: Report | null
+  onClose: () => void
+  onAddOptions: (report: Report) => Promise<void>
+}) {
+  const [busy, setBusy] = useState(false)
+  const { placed = 0, missed = [], cut } = report ?? {}
+  const options = [...optionsIn(missed).values()].reduce((n, names) => n + names.size, 0)
+  return (
+    <Dialog open={report !== null} onOpenChange={(o) => (o ? undefined : onClose())}>
+      <DialogBackdrop className="dialog-backdrop" />
+      <DialogContent className="dialog db-pasting">
+        <DialogTitle className="dialog-title">{t.missedTitle(missed.length + (cut?.words.length ?? 0))}</DialogTitle>
+        <DialogDescription className="dialog-description">
+          {placed ? t.missedHint(placed) : t.missedAll}
+        </DialogDescription>
+        <ul className="db-missed">
+          {missed.slice(0, SHOWN).map((m) => (
+            <li key={`${m.line} ${m.column.id}`}>
+              <span className="db-missed-where">{t.where(m.line + 1, m.column.name)}</span>
+              <span className="db-missed-words">{m.words}</span>
+              <span className="db-missed-why">{reasonOf(m)}</span>
+            </li>
+          ))}
+          {missed.length > SHOWN ? <li>{t.more(missed.length - SHOWN)}</li> : null}
+          {cut?.words.length ? <li>{t.cut(cut.columns, cut.words.slice(0, 20).join('、'))}</li> : null}
+        </ul>
+        <div className="dialog-actions">
+          {options && report ? (
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => {
+                setBusy(true)
+                void onAddOptions(report).finally(() => setBusy(false))
+              }}
+            >
+              {t.addOptions(options)}
+            </button>
+          ) : null}
+          <DialogClose className="button primary">{t.close}</DialogClose>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

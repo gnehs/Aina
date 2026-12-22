@@ -6,9 +6,10 @@ import { type RefObject, useEffect, useRef } from 'react'
 import { type CellValue, type Column, isBlank, type TableRow } from '../../../../../server/src/kinds/database/model'
 import type { ProjectId } from '../../../domain'
 import { text } from '../../../text'
-import { type CellActions, CellPanel, writable } from './CellPanel'
+import { type CellActions, CellPanel } from './CellPanel'
 import type { Leave, OpenEditor } from './editing'
 import { titleOf } from './laid'
+import { writable } from './rules'
 import { CellContent, TypeIcon } from './values'
 
 const t = text.database

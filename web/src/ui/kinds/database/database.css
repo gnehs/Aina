@@ -34,6 +34,17 @@
   }
 }
 
+@media (pointer: coarse) {
+  .db-toolbar .button,
+  .db-pasting .button {
+    min-block-size: 44px;
+  }
+  .db-undo.icon-button {
+    inline-size: 44px;
+    block-size: 44px;
+  }
+}
+
 .db-tool-count {
   min-inline-size: 17px;
   padding: 0 5px;
@@ -234,6 +245,22 @@
   &[data-open] {
     padding: 0;
     z-index: 3;
+  }
+
+  &[data-picked] {
+    background: color-mix(in oklab, var(--accent) 14%, var(--paper));
+  }
+}
+
+/* Dragging over cells selects them, not the words in them. */
+.db-body .db-cell:not([data-open]) {
+  user-select: none;
+}
+
+@media (forced-colors: active) {
+  .db-cell[data-picked] {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
   }
 }
 
@@ -1267,7 +1294,7 @@
   }
   .db-scale {
     min-inline-size: 44px;
-    min-block-size: 40px;
+    min-block-size: 44px;
   }
 }
 
@@ -1356,6 +1383,50 @@
   .db-line-name:hover {
     background: var(--hover-main);
   }
+}
+
+/* What did not go in when pasting */
+
+.db-missed {
+  display: grid;
+  max-block-size: 40dvh;
+  margin: 12px 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+
+  & li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 2px 12px;
+    padding: 8px 0;
+    border-block-end: 1px solid var(--line);
+    font-size: 13.5px;
+    overflow-wrap: anywhere;
+  }
+}
+
+.db-missed-where,
+.db-missed-why {
+  color: var(--ink-muted);
+}
+
+.db-missed-words {
+  max-block-size: 4.5em;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.db-missed-why {
+  grid-column: 1 / -1;
+  font-size: 12.5px;
+}
+
+.db-paste-box {
+  block-size: auto;
+  min-block-size: 120px;
+  padding-block: 10px;
+  resize: vertical;
 }
 
 /* One row with all its columns */
