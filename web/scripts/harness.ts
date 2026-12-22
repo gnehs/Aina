@@ -1,0 +1,255 @@
+/**
+ * What a script that follows an agent and people around needs: a real server in a folder of its
+ * own, a page that reports every console error, an MCP client, steps and the pictures they leave.
+ */
+import { type ChildProcess, spawn } from 'node:child_process'
+import { copyFileSync, mkdirSync, rmSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import type { Browser, BrowserContext, CDPSession, Page } from 'playwright'
+
+const WEB = new URL('..', import.meta.url).pathname
+const REPO = join(WEB, '..')
+const ASSETS = join(REPO, 'docs/decisions/assets')
+
+export function assert(cond: unknown, message: string): asserts cond {
+  if (!cond) throw new Error(message)
+}
+
+export type Server = { proc: ChildProcess; log: () => string; ready: Promise<void> }
+export function startServer(dataDir: string, port: number, extra: Record<string, string>): Server {
+  const proc = spawn('bun', ['server/src/main.ts'], {
+    cwd: REPO,
+    env: {
+      ...process.env,
+      AINA_DATA: dataDir,
+      PORT: String(port),
+      AINA_ORIGIN: `http://localhost:${port}`,
+      ...extra,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let log = ''
+  const ready = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`the server did not start:\n${log}`)), 15000)
+    const onData = (chunk: Buffer) => {
+      log += chunk.toString()
+      if (!log.includes('listening on')) return
+      clearTimeout(timer)
+      resolve()
+    }
+    proc.stdout?.on('data', onData)
+    proc.stderr?.on('data', onData)
+  })
+  return { proc, log: () => log, ready }
+}
+
+export const stopServer = (s: Server) =>
+  new Promise<void>((resolve) => {
+    s.proc.once('exit', () => resolve())
+    s.proc.kill()
+  })
+
+/** The link that makes the first administrator, out of the startup log. */
+export async function setupLink(server: Server): Promise<string> {
+  await server.ready
+  const find = () => server.log().match(/https?:\/\/\S+\/auth\/setup\/\S+/)?.[0]
+  for (let i = 0; i < 50 && !find(); i++) await new Promise((r) => setTimeout(r, 100))
+  const link = find()
+  assert(link, 'no setup link in the startup log')
+  return link
+}
+
+export async function checkIconsOpaque(page: Page): Promise<string[]> {
+  await page.waitForTimeout(700)
+  return page.evaluate(() => {
+    const bad: string[] = []
+    const alphaOf = (color: string) => {
+      const m = color.match(/rgba?\(([^)]+)\)/)
+      if (m?.[1]) {
+        const parts = m[1].split(/[ ,/]+/).filter(Boolean)
+        return parts.length === 4 ? Number(parts[3]) : 1
+      }
+      const c = color.match(/color\([^)]*\/\s*([\d.]+)\)/)
+      return c?.[1] ? Number(c[1]) : 1
+    }
+    for (const svg of document.querySelectorAll('svg')) {
+      const rect = svg.getBoundingClientRect()
+      if (!rect.width || !svg.checkVisibility()) continue
+      let el: Element | null = svg
+      while (el && el !== document.documentElement) {
+        const cs = getComputedStyle(el)
+        if (Number(cs.opacity) < 1 && !el.matches('[data-starting-style],[data-ending-style]')) {
+          bad.push(`opacity ${cs.opacity} on ${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}`)
+          break
+        }
+        el = el.parentElement
+      }
+      const color = getComputedStyle(svg).color
+      if (alphaOf(color) < 1) bad.push(`translucent icon color ${color} in .${svg.parentElement?.className}`)
+    }
+    return [...new Set(bad)]
+  })
+}
+
+export async function checkNoOverflow(page: Page, selector: string): Promise<void> {
+  const over = await page.evaluate((sel) => {
+    const out: string[] = []
+    for (const root of document.querySelectorAll(sel)) {
+      for (const el of root.querySelectorAll('*')) {
+        const r = el.getBoundingClientRect()
+        if (r.width && r.right > window.innerWidth + 1) out.push(`${el.tagName.toLowerCase()}.${el.className}`)
+      }
+    }
+    return out.slice(0, 5)
+  }, selector)
+  assert(over.length === 0, `overflows the viewport: ${over.join(', ')}`)
+}
+
+/** One action through the same endpoint the app uses, as the signed-in person. */
+export async function call<T>(page: Page, name: string, input: unknown): Promise<T> {
+  const r = await page.evaluate(
+    async ([n, i]) => {
+      const res = await fetch(`/api/actions/${n}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(i),
+      })
+      return res.text()
+    },
+    [name, input] as const,
+  )
+  const out = JSON.parse(r) as Outcome<T>
+  if (!out.ok) throw new Error(`${name}: ${out.error.code} ${out.error.message}`)
+  return out.value
+}
+
+export async function connect(url: string, token: string): Promise<Client> {
+  const client = new Client({ name: 'aina-verify', version: '1.0.0' })
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    requestInit: { headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'aina-verify/1.0' } },
+  })
+  await client.connect(transport)
+  return client
+}
+
+export async function dismissToasts(page: Page) {
+  for (const close of await page.locator('.toast-close').all()) await close.click().catch(() => {})
+  await page.locator('.toast').first().waitFor({ state: 'detached' })
+}
+
+export type Outcome<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }
+export type ToolText = { content: { type: string; text: string }[] }
+
+export async function tool<T>(client: Client, name: string, args: Record<string, unknown>): Promise<Outcome<T>> {
+  const r = (await client.callTool({ name, arguments: args })) as ToolText
+  return JSON.parse(r.content.map((c) => c.text).join('')) as Outcome<T>
+}
+export const must = <T>(o: Outcome<T>): T => {
+  if (!o.ok) throw new Error(`${o.error.code} ${o.error.message}`)
+  return o.value
+}
+
+export type Viewer = { page: Page; context: BrowserContext; cdp: CDPSession }
+/** One script: `name` is where its pictures go, `pictures` those that belong in the decisions. */
+export function createScript(script: {
+  readonly name: string
+  readonly expected: RegExp
+  readonly pictures: Record<string, string>
+}) {
+  const out = join(WEB, 'out', script.name)
+  rmSync(out, { recursive: true, force: true })
+  mkdirSync(out, { recursive: true })
+  const consoleErrors: string[] = []
+  let expectedHttp = 0
+  type StepResult = { step: string; ok: boolean; detail?: string }
+  const steps: StepResult[] = []
+  const measured: string[] = []
+  let broken = false
+  async function step(page: Page, name: string, fn: () => Promise<void>) {
+    if (broken) {
+      steps.push({ step: name, ok: false, detail: 'skipped after an earlier failure' })
+      return
+    }
+    try {
+      await fn()
+      steps.push({ step: name, ok: true })
+    } catch (e) {
+      broken = true
+      await shot(page, 'failure').catch(() => undefined)
+      steps.push({ step: name, ok: false, detail: (e as Error).message.replace(/\s+/g, ' ').slice(0, 400) })
+    }
+  }
+
+  async function open(
+    browser: Browser,
+    opts: { mobile?: boolean; dark?: boolean; state?: Awaited<ReturnType<BrowserContext['storageState']>> } = {},
+  ): Promise<Viewer> {
+    const mobile = opts.mobile ?? false
+    const context = await browser.newContext({
+      viewport: mobile ? { width: 390, height: 844 } : { width: 1360, height: 860 },
+      colorScheme: opts.dark ? 'dark' : 'light',
+      isMobile: mobile,
+      hasTouch: mobile,
+      deviceScaleFactor: 1,
+      locale: 'zh-TW',
+      timezoneId: 'Asia/Taipei',
+      ...(opts.state ? { storageState: opts.state } : {}),
+    })
+    await context.addInitScript(() => {
+      document.addEventListener('securitypolicyviolation', (e) => {
+        console.error(
+          `CSP ${e.violatedDirective} blocked ${e.blockedURI || 'inline'} at ${e.sourceFile}:${e.lineNumber}`,
+        )
+      })
+    })
+    const page = await context.newPage()
+    page.setDefaultTimeout(10000)
+    page.on('console', (m) => {
+      if (m.type() !== 'error' && m.type() !== 'warning') return
+      if (script.expected.test(m.text())) expectedHttp++
+      else consoleErrors.push(`${m.type()}: ${m.text()}`)
+    })
+    page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
+    return { page, context, cdp: await context.newCDPSession(page) }
+  }
+
+  async function shot(page: Page, name: string) {
+    await page.waitForTimeout(350)
+    await page.screenshot({ path: join(out, `${name}.png`) })
+  }
+
+  /** Says how it went, keeps the pictures and ends the process. */
+  function finish(): never {
+    let failed = false
+    const okCount = steps.filter((s) => s.ok).length
+    console.log(
+      `\n${script.name}: ${okCount}/${steps.length} steps, ${consoleErrors.length} console errors, ${expectedHttp} expected`,
+    )
+    for (const s of steps) console.log(`  ${s.ok ? 'PASS' : 'FAIL'} ${s.step}${s.detail ? ` (${s.detail})` : ''}`)
+    for (const e of consoleErrors) console.log(`  CONSOLE ${e}`)
+    for (const m of measured) console.log(`  MEASURE ${m}`)
+    if (okCount !== steps.length || consoleErrors.length) failed = true
+    mkdirSync(ASSETS, { recursive: true })
+    for (const [from, to] of Object.entries(script.pictures)) {
+      const src = join(out, `${from}.png`)
+      try {
+        statSync(src)
+      } catch {
+        console.log(`  ASSET missing ${from}.png`)
+        failed = true
+        continue
+      }
+      const dest = join(ASSETS, `${to}.png`)
+      copyFileSync(src, dest)
+      const kb = statSync(dest).size / 1024
+      if (kb > 200) {
+        console.log(`  ASSET ${to}.png is ${kb.toFixed(0)} KB, over the 200 KB limit`)
+        failed = true
+      }
+    }
+    process.exit(failed ? 1 : 0)
+  }
+  return { out, step, open, shot, measured, finish }
+}
