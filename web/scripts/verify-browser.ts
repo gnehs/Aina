@@ -884,7 +884,7 @@ try {
 
   await step(page, '開發者工具：主控台、網路、執行程式，內容都是純文字，高度可以調', async () => {
     const tools = page.getByRole('region', { name: '開發者工具' })
-    const button = bar.getByRole('button', { name: '開發者工具' })
+    const button = page.locator('.browser-tab-tools').getByRole('button', { name: '開發者工具' })
     const go = async (url: string) => {
       await page.getByRole('textbox', { name: '網址' }).fill(url)
       await page.keyboard.press('Enter')
@@ -1034,7 +1034,7 @@ try {
     await page.keyboard.press('F12')
     // Two windows of one person on the same tab would both set its size: the phone comes next.
     await page.getByRole('button', { name: /燈光遙控.*我的分頁/ }).click()
-    await bar.getByText('這是你自己的分頁').waitFor()
+    await bar.waitFor({ state: 'detached' })
   })
 
   await step(page, 'Agent 測自己寫的 APP：從主控台找到錯在哪一行，修好再試；畫面寫明是誰的身分', async () => {
@@ -1143,7 +1143,7 @@ try {
     assert((await use<Read>('browser_read', { tab: own })).url === mended.url, 'not back where it was')
     await use('browser_act', { tab: own, action: 'close', reason: '測完了' })
     await page.getByRole('button', { name: /燈光遙控.*我的分頁/ }).click()
-    await bar.getByText('這是你自己的分頁').waitFor()
+    await bar.waitFor({ state: 'detached' })
   })
 
   await step(page, '阿寶只看得到小安的 AI 夥伴正在用，看不到畫面和紀錄', async () => {
@@ -1232,7 +1232,7 @@ try {
     await m.getByRole('menu', { name: '網頁選單' }).waitFor({ state: 'detached' })
     const agents = m.locator('.browser-tab[data-shown] .browser-tab-pick')
     const back = (await agents.getAttribute('title')) ?? ''
-    // Their own tab: the two buttons sit beside the tabs.
+    // Their own tab: the three buttons sit beside the tabs.
     await m.locator('.browser-tab-pick', { hasText: '我的分頁' }).first().tap()
     await m.getByRole('button', { name: '電腦版面' }).waitFor()
     await m.getByRole('button', { name: '鍵盤' }).waitFor()
@@ -1242,8 +1242,8 @@ try {
     await m.emulateMedia({ colorScheme: 'light' })
     await shot(m, 'mobile-own-light')
     await m.emulateMedia({ colorScheme: 'dark' })
-    const tools = await m.locator('.browser-tab-tools').boundingBox()
-    assert(tools && tools.x + tools.width <= 390, `the buttons are off the screen: ${JSON.stringify(tools)}`)
+    const beside = await m.locator('.browser-tab-tools').boundingBox()
+    assert(beside && beside.x + beside.width <= 390, `the buttons are off the screen: ${JSON.stringify(beside)}`)
     await m
       .locator('.browser-tab-pick', { hasText: AGENT })
       .and(m.getByTitle(back, { exact: true }))
