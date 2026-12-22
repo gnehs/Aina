@@ -6,8 +6,11 @@ WORKDIR /app
 COPY package.json bun.lock ./
 COPY server/package.json server/
 COPY web/package.json web/
+COPY patches patches
 RUN bun install --frozen-lockfile
 COPY web web
+# The web app shares pure rules with the server (web/src imports from server/src).
+COPY server server
 RUN bun run build:web
 
 FROM oven/bun:${BUN_VERSION}-alpine AS prod-deps
@@ -15,6 +18,7 @@ WORKDIR /app
 COPY package.json bun.lock ./
 COPY server/package.json server/
 COPY web/package.json web/
+COPY patches patches
 RUN bun install --frozen-lockfile --production --filter @aina/server
 
 FROM oven/bun:${BUN_VERSION}-alpine
