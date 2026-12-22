@@ -135,6 +135,12 @@ export function createFiles(deps: FileDeps) {
     })
   }
 
+  /** Whether the login or token behind a session, checked when its request began, has stopped working since. */
+  const ended = (session: Session): boolean => {
+    const grantee = granteeOf(session)
+    return grantee === null || deps.resume(grantee) === null
+  }
+
   const signature = (body: string) =>
     createHmac(
       'sha256',
@@ -248,11 +254,13 @@ export function createFiles(deps: FileDeps) {
      * Turns a finished upload into a blob and says what it is. In order: the bytes are already
      * synced, they are read back and hashed, the record is marked sealed, the file is renamed into
      * blobs/. Only then may a transaction list it. Every step can be repeated after a crash.
+     * Receiving and hashing can take minutes, so whether the login or token still works is asked
+     * before each of the two slow or lasting steps: the hashing, and the write that follows this.
      */
     async seal(h: WriteHandle, id: UploadId): Promise<ReceivedFile> {
       const { uploads: dir, blobs: blobDir } = dirs(h.project.id)
       const known = uploads.read(dir, id)
-      if (!live(known) || known.actorKey !== actorKey(h.session.actor)) return fail.notFound()
+      if (!live(known) || known.actorKey !== actorKey(h.session.actor) || ended(h.session)) return fail.notFound()
       const sealed = await uploads.seal(dir, id, async (r, part, save) => {
         let { state } = r
         if (state.kind === 'open') {
@@ -273,7 +281,7 @@ export function createFiles(deps: FileDeps) {
         if (!blobs.find(blobDir, state.sha256, state.size)) throw new Error(`upload ${id}: its blob is missing`)
         return { r, state }
       })
-      if (!sealed) return fail.notFound()
+      if (!sealed || ended(h.session)) return fail.notFound()
       const { r, state } = sealed
       return {
         folder: r.folder,
