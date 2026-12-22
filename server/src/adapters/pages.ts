@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs'
+import { frameAllow, frameMessage, frameSandbox } from '../core/app-frame'
 import type { Issue } from '../core/errors'
 import { passwordRules } from '../core/schema'
 import { text } from '../core/text'
+import { platformFiles } from './app-policy'
 
 /**
  * Server-rendered pages for the steps that run before there is a login: first admin, one-time login
@@ -13,7 +15,7 @@ import { text } from '../core/text'
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c)
 
-/** Inside the style sheet, because these pages also show at an app's address, which cannot load Aina's files. Made by design/export.sh. */
+/** Inside the style sheet, because these pages also show under /app/, which loads nothing of Aina's own. Made by design/export.sh. */
 const icon = readFileSync(new URL('./icon.png', import.meta.url)).toString('base64')
 
 /** Served at /auth/page.css. A file, not a <style> element, so the CSP needs no 'unsafe-inline'. */
@@ -58,6 +60,7 @@ h1,h2,p{margin:0}
 .notice.error{background:var(--danger-soft);color:var(--danger)}
 .notice:empty{display:none}
 [hidden]{display:none!important}
+.app-alone{display:block;width:100%;height:100dvh;border:0}
 `
 
 const page = (title: string, body: string, script = false, style: string = pageAssets.style) => `<!doctype html>
@@ -157,45 +160,76 @@ export const linkInvalidPage = page(
   `<h1 class="login-title">${esc(text.auth.pageTitle)}</h1><p class="login-lead">${esc(text.auth.linkInvalid)}</p>`,
 )
 
-/** Served at every app's address, for the pages below: an app cannot load anything from Aina's. */
-export const appPageStyle = '/_aina/page.css'
+/** The page around an app that was opened by itself (adapters/app-policy.ts). It holds the address, and puts the app in. */
+export const appFrameScript = `(function(){
+var base=document.documentElement.dataset.base,frame=document.querySelector('iframe');
+function here(){return location.pathname+location.search+location.hash}
+function put(path){var next=frame.cloneNode();next.src=path;frame.replaceWith(next);frame=next}
+var read=${frameMessage.toString()};
+addEventListener('message',function(e){
+  if(e.source!==frame.contentWindow)return;
+  var m=read(e.data,base,location.href);if(!m)return;
+  if(m.aina==='at')history.replaceState(null,'',m.path);else put(m.path);
+});
+addEventListener('hashchange',function(){put(here())});
+put(here());
+})();`
+
+/** An app moved by itself and its login did not come along: whoever holds the frame puts it in again. */
+export const appHopScript = `parent.postMessage({aina:'load',path:location.pathname+location.search+location.hash},location.origin)`
+
+const bare = (title: string, head: string, body: string, attributes = '') => `<!doctype html>
+<html lang="zh-Hant-TW"${attributes}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark"><title>${esc(title)}</title>${head}</head>
+<body>${body}</body></html>`
+
+/** Only the title comes from the project. */
+export const appFramePage = (title: string, base: string): string =>
+  bare(
+    title,
+    `<link rel="stylesheet" href="${platformFiles.style}">`,
+    `<iframe class="app-alone" title="${esc(title)}" sandbox="${frameSandbox}" allow="${frameAllow}"></iframe><script src="${platformFiles.frame}"></script>`,
+    ` data-base="${esc(base)}"`,
+  )
+export const appHopPage: string = bare(text.auth.pageTitle, `<script src="${platformFiles.hop}"></script>`, '')
 
 /**
- * An app's one document. Its script fills #root; everything it loads is named after its content.
+ * An app's one document. Its script fills #root. `files` are at `program`, and `meta` is what the SDK
+ * works with (sdk/src/host.ts). crossorigin: to a page with no origin, its own files are a stranger's.
  * The empty nonce tells @ui-sdk/react, under @aina/ui, to add its styles without a <style>, which the policy refuses.
  */
-export function appPage(title: string, files: readonly string[]): string {
-  const styles = files.filter((f) => /^app-[A-Z0-9]+\.css$/.test(f))
-  const scripts = files.filter((f) => /^app-[A-Z0-9]+\.js$/.test(f))
-  return `<!doctype html>
-<html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light dark"><meta property="csp-nonce"><title>${esc(title)}</title>
-${styles.map((f) => `<link rel="stylesheet" href="/${esc(f)}">`).join('')}
-${scripts.map((f) => `<script type="module" src="/${esc(f)}"></script>`).join('')}</head>
-<body><div id="root"></div></body></html>`
+export function appPage(p: { title: string; files: readonly string[]; program: string; meta: unknown }): string {
+  const named = (kind: string) => p.files.filter((f) => new RegExp(`^app-[A-Z0-9]+\\.${kind}$`).test(f))
+  const at = (f: string) => esc(`${p.program}${f}`)
+  return bare(
+    p.title,
+    `<meta property="csp-nonce"><meta name="aina-app" content="${esc(JSON.stringify(p.meta))}">
+${named('css')
+  .map((f) => `<link rel="stylesheet" crossorigin href="${at(f)}">`)
+  .join('')}
+${named('js')
+  .map((f) => `<script type="module" crossorigin src="${at(f)}"></script>`)
+  .join('')}`,
+    '<div id="root"></div>',
+  )
 }
 
 /** Goes on by itself; the link is for a browser that does not. */
-export const appEnterPage = (to: string): string => `<!doctype html>
-<html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="refresh" content="0;url=${esc(to)}"><title>${esc(text.auth.pageTitle)}</title>
-<link rel="stylesheet" href="${appPageStyle}"></head>
-<body><main class="login"><p class="login-lead"><a href="${esc(to)}">${esc(text.apps.page.entering)}</a></p></main></body></html>`
+export const appEnterPage = (to: string): string =>
+  bare(
+    text.auth.pageTitle,
+    `<meta http-equiv="refresh" content="0;url=${esc(to)}"><link rel="stylesheet" href="${platformFiles.style}">`,
+    `<main class="login"><p class="login-lead"><a href="${esc(to)}">${esc(text.apps.page.entering)}</a></p></main>`,
+  )
 
-/** `at`: which address the page is on, an app's or Aina's own. */
-export const appProblemPage = (p: {
-  title: string
-  body: string
-  retry: string | null
-  home: string
-  at?: 'app' | 'aina'
-}): string =>
+/** `home`: a way back to Aina, for a page that is not inside Aina already. */
+export const appProblemPage = (p: { title: string; body: string; home: boolean }): string =>
   page(
     p.title,
     `<h1 class="login-title">${esc(p.title)}</h1><p class="login-lead">${esc(p.body)}</p>
-${p.retry ? `<a class="button primary" href="${esc(p.retry)}">${esc(text.apps.page.retry)}</a>` : ''}<a class="button" href="${esc(p.home)}/">${esc(text.apps.page.open)}</a>`,
+${p.home ? `<a class="button" href="/">${esc(text.apps.page.open)}</a>` : ''}`,
     false,
-    p.at === 'aina' ? pageAssets.style : appPageStyle,
+    platformFiles.style,
   )
 
 /** The form that creates the first admin. Server-rendered so a fresh install works before the web app is built. */

@@ -13,6 +13,7 @@ import {
   type BuildIssue,
   isReady,
   mainBranch,
+  pathOf,
   type ReadyBuild,
   scopeOf,
 } from '../core/apps'
@@ -27,13 +28,12 @@ import type { ProjectStore } from '../store/project-store'
 import type { Db } from '../store/sqlite'
 import { build } from './build'
 import { builds } from './builds'
-import { isTextSource, type SourceFile } from './bundle'
+import { buildFormat, isTextSource, type SourceFile } from './bundle'
 import { gitStream, type Repo, repoAt } from './git'
 import { pushLimits } from './limits'
 import { readManifest } from './manifest'
 import { pkt } from './pktline'
 import { inspect } from './receive'
-import type { AppSites } from './sites'
 import { templateFor } from './template'
 import { uiCatalog } from './ui-guide'
 
@@ -45,7 +45,6 @@ export type AppDeps = {
   readonly aina: AinaDb
   readonly gate: Gate
   readonly paths: DataPaths
-  readonly sites: AppSites | null
   readonly siteUrl: string
   readonly now: () => Date
   /** Built in actions/, which this may not import. */
@@ -66,7 +65,7 @@ export const issueLine = (i: BuildIssue): string => {
 }
 
 export function createApps(deps: AppDeps) {
-  const { gate, aina, sites } = deps
+  const { gate, aina } = deps
   const iso = () => deps.now().toISOString()
   const repoOf = (id: ProjectId): Repo => repoAt(deps.paths.project(id).appRepo)
 
@@ -233,8 +232,7 @@ export function createApps(deps: AppDeps) {
 
   // ---- what people and agents see ----
 
-  const addressOf = (h: Handle, app: AppRow): string | null => {
-    if (!sites) return null
+  const labelOf = (h: Handle, app: AppRow): string => {
     const node = app.node_id as NodeId
     const wanted = [app.dir, ...Array.from({ length: 5 }, () => `${app.dir}-${crypto.randomUUID().slice(0, 6)}`)]
     return aina.apps.claimHost(h.project.id, node, wanted).label
@@ -273,7 +271,7 @@ export function createApps(deps: AppDeps) {
       const latest = builds.latest(store, nodeId)
       const ready = builds.ready(store, nodeId)
       const live = ready.find((b) => b.id === app.live) ?? null
-      const label = addressOf(h, app)
+      const label = labelOf(h, app)
       const nodes = (ids: readonly NodeId[]) =>
         ids.map((id) => {
           const n = view.findNode(id)
@@ -285,7 +283,7 @@ export function createApps(deps: AppDeps) {
         read: nodes(b.manifest.read),
         write: nodes(b.manifest.write),
         files: b.manifest.files,
-        previewUrl: label && sites ? `${sites.origin({ label, preview: true })}/_aina/open?build=${b.id}` : null,
+        previewUrl: `${deps.siteUrl}${pathOf({ label, at: { kind: 'preview', number: b.number } })}`,
       }))
       return {
         nodeId,
@@ -305,10 +303,8 @@ export function createApps(deps: AppDeps) {
         },
         live: live && {
           ...describeBuild(live),
-          url: label && sites ? `${sites.origin({ label, preview: false })}/` : null,
+          url: `${deps.siteUrl}${pathOf({ label, at: { kind: 'live' } })}`,
         },
-        /** false: this Aina has no address for apps yet, so they can be built but not opened. */
-        openable: sites !== null,
         versions,
         runtimeErrors: builds.errors(store, nodeId).map((e) => ({
           ...e,
@@ -327,7 +323,6 @@ export function createApps(deps: AppDeps) {
       const id = h.project.id
       const preview = version === 'preview'
       if (preview && !gate.open(session, id, { mode: 'read', role: 'develop' }).ok) return fail.notFound()
-      if (!sites) return fail.notAllowed(t.issues.notOpenable)
       if (preview) await catchUp(session, id, appOf(h.view(), nodeId))
       const app = appOf(h.view(), nodeId)
       const store = storeOf(h)
@@ -335,9 +330,10 @@ export function createApps(deps: AppDeps) {
       if (!build || !isReady(build)) return fail.notAllowed(preview ? t.issues.nothingToTry : t.issues.nothingLive)
       const label = addressOf(h, app) ?? ''
       const latest = preview ? builds.latest(store, nodeId) : null
+      const place: AppPlace = { label, at: preview ? { kind: 'preview', number: build.number } : { kind: 'live' } }
       return {
-        place: { label, preview },
-        base: `${sites.origin({ label, preview })}/`,
+        place,
+        base: `${deps.siteUrl}${pathOf(place)}`,
         build,
         title: h.view().node(nodeId).title,
         behind: latest !== null && latest.id !== build.id,
@@ -489,33 +485,53 @@ export function createApps(deps: AppDeps) {
     },
   }
 
-  // ---- apps at their own addresses ----
+  // ---- apps at their addresses ----
+
+  /**
+   * The files of a build made for an older way of serving apps, made again from the same commit. The
+   * version keeps its number and its place, since nobody changed what it does. false: not now.
+   */
+  function bringUp(h: Handle, app: AppRow, id: BuildId): Promise<boolean> {
+    const node = app.node_id as NodeId
+    return inTurn(node, async () => {
+      const store = storeOf(h)
+      const old = builds.find(store, id)
+      if (!old || !isReady(old)) return false
+      if (old.format === buildFormat) return true
+      const files = await sourcesOf(repoOf(h.project.id), old.commit, app)
+      const built = await build(node, { root: folderOf(app), files })
+      if (built.ok) builds.replaceFiles(store, id, built)
+      else console.error(`apps: ${id} could not be built again`, built.issues.map(issueLine).join('\n'))
+      return built.ok
+    })
+  }
 
   const web = {
-    /**
-     * What stands at an app's address for this person now: the version that is live, or the build they
-     * chose to preview. null for everything they may not open, whatever the reason.
-     */
-    at(session: Session, label: string, preview: BuildId | null) {
-      const host = aina.apps.host(label)
+    /** What stands at an app's address for this person now. null for everything they may not open, whatever the reason. */
+    at(session: Session, place: AppPlace) {
+      const host = aina.apps.host(place.label)
       if (!host) return null
+      const preview = place.at.kind === 'preview'
       const h = gate.open(session, host.projectId, { mode: 'read', role: preview ? 'develop' : 'view' })
       if (!h.ok) return null
       const view = h.value.view()
       const node = view.findNode(host.nodeId)
       const app = node && view.get(appsTable, { node_id: host.nodeId })
       const store = storeOf(h.value)
-      const found = app && builds.find(store, preview ?? app.live ?? '')
+      const found =
+        app &&
+        (place.at.kind === 'preview'
+          ? builds.numbered(store, host.nodeId, place.at.number)
+          : builds.find(store, app.live ?? ''))
       if (!node || !found || found.nodeId !== host.nodeId || !isReady(found)) return null
-      const scope: AppScope = scopeOf(host.projectId, found.manifest, preview !== null)
+      const scope: AppScope = scopeOf(host.projectId, found.manifest, preview)
       return { projectId: host.projectId, nodeId: host.nodeId, title: node.title, build: found, scope }
     },
-    /** The build a preview without a choice opens: the newest that worked. */
-    newest(session: Session, label: string): BuildId | null {
-      const host = aina.apps.host(label)
-      const h = host && gate.open(session, host.projectId, { mode: 'read', role: 'develop' })
-      if (!host || !h?.ok || !h.value.view().findNode(host.nodeId)) return null
-      return builds.ready(storeOf(h.value), host.nodeId)[0]?.id ?? null
+    /** Whether the build at this address can be sent out as it is, building it again first when it is an old one. */
+    async ready(session: Session, at: { projectId: ProjectId; nodeId: NodeId; build: ReadyBuild }): Promise<boolean> {
+      if (at.build.format === buildFormat) return true
+      const h = gate.open(session, at.projectId, { mode: 'read', role: 'view' })
+      return h.ok && bringUp(h.value, appOf(h.value.view(), at.nodeId), at.build.id)
     },
     file(session: Session, at: { projectId: ProjectId; build: ReadyBuild }, path: string): string | null {
       const h = gate.open(session, at.projectId, { mode: 'read', role: 'view' })
@@ -574,14 +590,14 @@ export function createApps(deps: AppDeps) {
     after: follow,
   }
 
-  return { project, code, web, inStep, follow, sites }
+  return { project, code, web, inStep, follow }
 }
 export type Apps = ReturnType<typeof createApps>
 export type AppOverview = Awaited<ReturnType<Apps['project']['overview']>>
 export type { AppPlace }
 
 /**
- * `https://…/app-HASH.js:1:2345` → `apps/trip/src/main.tsx:12:5`. The map stays on the server; where the
+ * `https://…/app/trip/_aina/p/…/app-HASH.js:1:2345` → `apps/trip/src/main.tsx:12:5`. The map stays on the server; where the
  * platform's own packages are on its disk is cut out.
  */
 export function originalPlaces(stack: string, map: string | null): string {
@@ -592,7 +608,7 @@ export function originalPlaces(stack: string, map: string | null): string {
   } catch {
     return stack
   }
-  return stack.replace(/(?:https?:\/\/[^\s/()]+)?\/app-[A-Z0-9]+\.js:(\d+):(\d+)/g, (whole, line, column) => {
+  return stack.replace(/(?:https?:\/\/[^\s()]+)?\/app-[A-Z0-9]+\.js:(\d+):(\d+)/g, (whole, line, column) => {
     const e = source.findEntry(Number(line) - 1, Number(column) - 1)
     if (!('originalSource' in e) || !e.originalSource) return whole
     const file = e.originalSource

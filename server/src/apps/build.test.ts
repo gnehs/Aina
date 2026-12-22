@@ -49,7 +49,7 @@ test('an app becomes one script and one stylesheet, with what it shows bundled i
   expect(all).toContain('NT$')
   expect(all).toMatch(/color:(#639|rebeccapurple)/)
   // Error reports work even for an app that never imports the SDK.
-  expect(textOf(await make(main('document.title = "x"')))).toContain('/_aina/error')
+  expect(textOf(await make(main('document.title = "x"')))).toMatch(/_aina\/.*unhandledrejection/s)
 })
 
 test('images become files next to the script', async () => {

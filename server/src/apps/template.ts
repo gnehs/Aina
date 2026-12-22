@@ -116,14 +116,25 @@ await database(trip).writeTables([
 - 圖示：\`import { Plus } from 'lucide-react'\`，直接放進元件，不用給大小。圖示和裡面的線不要用 \`opacity\` 變淡，改用 \`var(--aina-icon)\`。
 - 自己的 CSS 用 \`--aina-\` 變數：\`--aina-ink\`、\`--aina-ink-muted\`、\`--aina-paper\`、\`--aina-line\`、\`--aina-accent\`、\`--aina-danger\`、\`--aina-space-1\` 到 \`5\`、\`--aina-radius-s\`、\`m\`、\`l\`。深色會自己換。class 不要用 \`aina-\` 開頭。
 - 深淺色跟著 Aina，不要自己做切換。
-- \`alert()\`、\`confirm()\` 和 \`localStorage\` 不能用。用 \`toast()\`、\`ConfirmDialog\`，要記住的東西存進資料庫。
+- 不要用 \`alert()\` 和 \`confirm()\`，用 \`toast()\` 和 \`ConfirmDialog\`。
+
+## 網址
+
+APP 開在 \`<Aina 的網址>/app/<名稱>/\`，預覽多一段 \`preview/<第幾版>/\`。
+
+- 換頁用 \`#/設定\` 這種網址最省事，每個瀏覽器都能用，重新整理也回到同一頁。
+- 用 \`history.pushState\` 時，路徑要接在 \`document.baseURI\` 後面，不要寫成 \`/設定\`。Safari 的網址不會跟著變。
+- 自己的圖片和字型用 import 引用，不要自己拼網址。
 
 ## 可以用什麼
 
 - 套件：\`react\`、\`react-dom\`、\`@aina/sdk\`、\`@aina/ui\`、\`lucide-react\`，和 \`packages/\` 裡自己的。版本由平台決定（React ${reactVersion}），不看 package.json，也不執行任何 script。
 - TypeScript、JSX、CSS（含 \`*.module.css\`）、JSON、圖片、字型、音訊、影片。用相對路徑引用，不支援 tsconfig 的 paths。
 - 不能連外：APP 只連得到 Aina。外部的圖片、字型和程式要放進 repo。外部連結也打不開。
-- 不能用 worker、service worker、iframe、\`eval\` 和 HTML 裡的行內 script。
+- 不能用 worker、service worker、iframe、\`eval\` 和 HTML 裡的行內 script，也不能開新視窗或把整頁帶到別的網址。
+- \`localStorage\` 和 \`sessionStorage\` 重新整理就清空，cookie 和 IndexedDB 不能用。要留下來的東西寫進資料庫。
+- 複製到剪貼簿、下載和選檔案都要由人按按鈕觸發。
+- 要把圖片畫進 canvas 再讀出來時，\`<img>\` 加上 \`crossOrigin="anonymous"\`。
 
 ## 上限
 

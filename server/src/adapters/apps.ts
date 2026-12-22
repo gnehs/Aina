@@ -2,18 +2,29 @@ import { type ActionDef, mutates } from '../actions/define'
 import type { Files } from '../actions/files'
 import type { Invoke } from '../actions/invoke'
 import type { Apps } from '../apps/service'
-import type { AppAuth } from '../auth/apps'
+import type { AppPages, Tab } from '../auth/apps'
+import type { AppRequest } from '../browser/app-requests'
 import type { Session } from '../core/actor'
 import { isAppAddress } from '../core/app-tab'
-import type { AppPlace } from '../core/apps'
+import { type AppPlace, appsPath, pathOf, placeAt } from '../core/apps'
 import { notFound, type Outcome } from '../core/errors'
 import type { BuildId } from '../core/ids'
-import { BuildIdSchema, FileIdSchema, z } from '../core/schema'
+import { FileIdSchema, z } from '../core/schema'
 import { text } from '../core/text'
 import type { Registry } from '../registry'
+import { appPolicy, framePolicy, inertPolicy, noticePolicy, type Policy, platformFiles } from './app-policy'
 import { withinBodyLimit } from './body'
 import { fileNotFound, fileResponse } from './files'
-import { appEnterPage, appPage, appPageStyle, appProblemPage, pageStyle } from './pages'
+import {
+  appEnterPage,
+  appFramePage,
+  appFrameScript,
+  appHopPage,
+  appHopScript,
+  appPage,
+  appProblemPage,
+  pageStyle,
+} from './pages'
 import { renderOutcome, statusOf } from './render'
 
 const t = text.apps
@@ -21,46 +32,12 @@ const KB = 1024
 const bodyLimits = { api: 4 * KB * KB, error: 16 * KB } as const
 
 /** What an app keeps for itself under its own address; everything else there is the app's. */
-const own = '/_aina/'
+const own = '_aina/'
 const errorBody = z.object({
   message: z.string().max(1000),
   stack: z.string().max(8000),
   path: z.string().max(500),
 })
-
-/**
- * On everything an app's address answers. An app is a program nobody at Aina has read, run by people who
- * are logged in, so it may load and reach its own address and nothing else, be in no frame and hold
- * none, and keep no worker that would outlive a rollback.
- *
- * CSP has no say over WebRTC or over where the page itself goes. Connection-Allowlist has, in browsers
- * that know it (docs/decisions/13), and it stops every redirect with them: see `enter`.
- */
-const appHeaders: Readonly<Record<string, string>> = {
-  'content-security-policy': [
-    "default-src 'none'",
-    "script-src 'self'",
-    "style-src 'self'",
-    "img-src 'self' data: blob:",
-    "font-src 'self'",
-    "media-src 'self' blob:",
-    "connect-src 'self'",
-    "worker-src 'none'",
-    "form-action 'none'",
-    "frame-ancestors 'none'",
-    "base-uri 'none'",
-    'sandbox allow-scripts allow-same-origin allow-forms allow-modals allow-downloads',
-  ].join('; '),
-  'connection-allowlist': '(response-origin)',
-  'permissions-policy':
-    'camera=(), microphone=(), geolocation=(), display-capture=(), payment=(), usb=(), serial=(), hid=(), bluetooth=()',
-  'cross-origin-resource-policy': 'same-origin',
-  'cross-origin-opener-policy': 'same-origin',
-  'x-content-type-options': 'nosniff',
-  'referrer-policy': 'no-referrer',
-  'x-dns-prefetch-control': 'off',
-  'x-robots-tag': 'noindex',
-}
 
 const types: Readonly<Record<string, string>> = {
   js: 'text/javascript; charset=utf-8',
@@ -79,6 +56,23 @@ const types: Readonly<Record<string, string>> = {
   mp4: 'video/mp4',
 }
 
+const decoded = (path: string) => {
+  try {
+    return decodeURIComponent(path)
+  } catch {
+    return path
+  }
+}
+
+type Build = { readonly id: BuildId; readonly number: number }
+/** What goes out, and the policy it goes out with. `sent` is the only place that turns one into a Response. */
+type Answer = {
+  readonly body: Response
+  readonly policy: Policy
+  /** The version of the app, when this is its page. */
+  readonly build?: Build
+}
+
 const json = (body: string, status = 200) =>
   new Response(body, {
     status,
@@ -87,89 +81,163 @@ const json = (body: string, status = 200) =>
 const failure = (code: string, message: string, status: number) =>
   json(JSON.stringify({ ok: false, error: { code, message } }), status)
 const html = (body: string, status: number) =>
-  new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
-
-/** A path on the same address, or its front page. */
-export const localTarget = (to: string | null): string =>
-  to !== null && /^\/(?![/\\])[^\\\s]*$/.test(to) && !to.startsWith(own) ? to : '/'
-
-const cookieOf = (request: Request, name: string): string | null => {
-  for (const part of (request.headers.get('cookie') ?? '').split(';')) {
-    const at = part.indexOf('=')
-    if (part.slice(0, at).trim() === name) return part.slice(at + 1).trim()
-  }
-  return null
+  new Response(body, {
+    status,
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'private, no-store',
+      vary: 'Sec-Fetch-Dest, Cookie',
+    },
+  })
+const inert = (body: Response): Answer => ({ body, policy: inertPolicy })
+const nothing = () => inert(failure('not_found', t.http.notFound, 404))
+const fixed: Readonly<Record<string, readonly [body: string, type: string]>> = {
+  [platformFiles.style]: [pageStyle, 'text/css'],
+  [platformFiles.frame]: [appFrameScript, 'text/javascript'],
+  [platformFiles.hop]: [appHopScript, 'text/javascript'],
 }
 
-/** Answers for every app's address. It never sees Aina's cookies and none of Aina's own routes are here. */
-type Visit = NonNullable<ReturnType<AppAuth['open']>> & { app: NonNullable<ReturnType<Apps['web']['at']>> }
+/** Whose browser this is: a person's, by Aina's login cookie, or an agent's, by the tab it tries the app out in. */
+type Who = { readonly login: () => Session | null; readonly trial: Trial | null }
+type Trial = Tab & { readonly mayWrite: boolean }
 
+export const isAppPath = (path: string) => path === appsPath.slice(0, -1) || path.startsWith(appsPath)
+
+/**
+ * Everything under /app/. What an app's page may do is in app-policy.ts; who is at the page, in
+ * auth/apps.ts. Aina's login cookie counts for one thing here: whom a page is made for. Everything the
+ * page asks for afterwards goes by the token it was given, or by an address made with it.
+ */
 export function createAppSite(deps: {
   apps: Apps
-  auth: AppAuth
+  pages: AppPages
   invoke: Invoke
   registry: Registry
   files: Files['web']
-  /** Where Aina itself is opened. */
+  /** The address the tabs of agents are at. */
   siteUrl: string
 }) {
-  const { apps, auth } = deps
-  const problem = (title: string, body: string, retry: boolean, status: number) =>
-    html(appProblemPage({ title, body, retry: retry ? '/' : null, home: deps.siteUrl }), status)
-  const ownStyle = () =>
-    new Response(pageStyle, { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'no-cache' } })
-  /** The answers that only send someone to Aina. */
-  const passages = new WeakSet<Response>()
+  const { apps, pages } = deps
+  const { at } = apps.web
 
-  async function answer(request: Request, place: AppPlace, origin: string): Promise<Response> {
-    const url = new URL(request.url)
-    const https = origin.startsWith('https:')
-    const names = https
-      ? { session: '__Host-aina_app', state: '__Host-aina_app_state' }
-      : { session: 'aina_app', state: 'aina_app_state' }
-    const setCookie = (name: string, value: string, maxAge: number) =>
-      `${name}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${https ? '; Secure' : ''}`
-    /**
-     * Off to Aina, which knows who this is, and back to /_aina/enter. By a page and not a redirect: an app
-     * whose login ended loads its address again, and its allowlist would stop the redirect. This page has
-     * nothing of the app in it, so it is the one that goes without an allowlist.
-     */
-    const enter = (to: string, build: string | null) => {
-      const { secret, hash } = auth.state()
-      const query = new URLSearchParams({ app: place.label, state: hash, to })
-      if (place.preview) query.set('preview', build ?? '')
-      const res = html(appEnterPage(`${deps.siteUrl}/auth/app?${query}`), 200)
-      res.headers.append('set-cookie', setCookie(names.state, secret, 600))
-      passages.add(res)
-      return res
+  type Ask = {
+    readonly request: Request
+    readonly url: URL
+    readonly place: AppPlace
+    /** Under the app's own path. */
+    readonly path: string
+    readonly origin: string
+    readonly who: Who
+  }
+
+  /** A browser going to the address, by itself or in a frame. */
+  async function document({ request, url, place, path, origin, who }: Ask): Promise<Answer> {
+    const site = request.headers.get('sec-fetch-site')
+    const mode = request.headers.get('sec-fetch-mode')
+    if ((mode !== null && mode !== 'navigate') || /\.[a-z0-9]+$/i.test(path)) return nothing()
+    // Only a browser that says so is given the page around the app. Any other gets the app, which has no origin.
+    const alone = request.headers.get('sec-fetch-dest') === 'document'
+    const notice = (body: string, status: number): Answer => ({
+      body: html(body, status),
+      policy: noticePolicy(origin),
+    })
+    const person = who.login()
+    if (!person && !who.trial) {
+      if (alone) {
+        const to = `${url.pathname}${url.search}`
+        return notice(appEnterPage(`${origin}/open-app?${new URLSearchParams({ to })}`), 200)
+      }
+      // From inside the frame no login comes along, so that says nothing about whether there is one.
+      if (site === 'cross-site') return notice(appHopPage, 200)
+      return notice(appProblemPage({ title: t.page.loginTitle, body: t.page.loginBody, home: false }), 401)
     }
+    const app = person && at(person, place)
+    if (!app) {
+      const { notFoundTitle: title, notFoundBody: body } = t.page
+      return notice(appProblemPage({ title, body, home: alone }), 404)
+    }
+    const ground = { origin, base: pathOf(place) }
+    if (alone) return { body: html(appFramePage(app.title, ground.base), 200), policy: framePolicy(ground) }
+    const opened = (await apps.web.ready(person, app)) ? pages.open(person, place, app.build.id, who.trial) : null
+    if (!opened)
+      return notice(appProblemPage({ title: t.page.notReadyTitle, body: t.page.notReadyBody, home: false }), 503)
+    const page = appPage({
+      title: app.title,
+      files: apps.web.files(person, app),
+      program: `${ground.base}${own}p/${opened.program}/`,
+      meta: { ...opened.keys, base: ground.base, now: pages.now() },
+    })
+    return { body: html(page, 200), policy: appPolicy(ground, []), build: app.build }
+  }
 
+  /** What the page asks for once it is open. */
+  async function service({ request, url, place, path, who: { trial } }: Ask): Promise<Response> {
+    const refused = () => failure('unauthenticated', text.errors.unauthenticated, 401)
+    const [, token = ''] = request.headers.get('authorization')?.match(/^Bearer ([\w-]+)$/) ?? []
     const get = request.method === 'GET' || request.method === 'HEAD'
-    if (get && url.pathname === appPageStyle) return ownStyle()
-    if (get && url.pathname === `${own}open`) return enter('/', url.searchParams.get('build'))
-    if (get && url.pathname === `${own}enter`) {
-      const state = cookieOf(request, names.state)
-      const code = url.searchParams.get('code')
-      const session = state && code ? auth.redeem(place, code, state) : null
-      if (!session) return problem(t.page.failedTitle, t.page.failedBody, true, 403)
-      const res = new Response(null, {
-        status: 303,
-        headers: { location: localTarget(url.searchParams.get('to')), 'cache-control': 'no-store' },
+    const [what = '', ...more] = path.slice(own.length).split('/')
+
+    if (get && what === 'p') {
+      const [key = '', ...name] = more
+      const visit = pages.program(key, place, at, trial)
+      const file = visit && apps.web.file(visit.session, visit.app, decoded(name.join('/')))
+      if (!file) return failure('not_found', t.http.notFound, 404)
+      return new Response(Bun.file(file), {
+        headers: {
+          'content-type': types[file.split('.').at(-1)?.toLowerCase() ?? ''] ?? 'application/octet-stream',
+          // The name has the content's hash in it, and the key is the same for as long as the login.
+          'cache-control': 'private, max-age=31536000, immutable',
+        },
       })
-      res.headers.append('set-cookie', setCookie(names.session, session.secret, session.maxAge))
-      res.headers.append('set-cookie', setCookie(names.state, '', 0))
-      return res
+    }
+    if (get && what === 'file') {
+      const [page = '', until = '', mac = '', id = '', version = '', extra] = more
+      const file = FileIdSchema.safeParse(id)
+      if (!file.success || extra !== undefined || !/^\d{1,15}$/.test(until) || !/^\d{1,9}$/.test(version)) {
+        return fileNotFound()
+      }
+      const wanted = { page, until: Number(until), mac, file: file.data, version: Number(version) }
+      const visit = pages.file(wanted, place, at, trial)
+      const found = visit?.app.scope.files
+        ? deps.files.serve(visit.session, visit.app.projectId, file.data, wanted.version)
+        : null
+      return found
+        ? fileResponse(request, found, { inline: !url.searchParams.has('download'), link: false })
+        : fileNotFound()
     }
 
-    const cookie = cookieOf(request, names.session)
-    const visit = cookie ? auth.open(place, cookie, apps.web.at) : null
-    if (!visit) {
-      const page = get && !url.pathname.startsWith(own) && (request.headers.get('accept') ?? '').includes('text/html')
-      return page
-        ? enter(localTarget(`${url.pathname}${url.search}`), null)
-        : failure('unauthenticated', text.errors.unauthenticated, 401)
+    if (request.method === 'POST' && what === 'renew') {
+      const keys = pages.renew(token, place, at, trial)
+      return keys ? json(JSON.stringify({ ok: true, value: keys })) : refused()
     }
-    return serve(request, origin, place, visit)
+    const visit = pages.read(token, place, at, trial)
+    if (!visit) return refused()
+    const { session, app } = visit
+    if (get && what === 'me') {
+      return json(JSON.stringify({ ok: true, value: apps.web.me(session, app, place.at.kind === 'preview') }))
+    }
+    if (request.method !== 'POST' || (what !== 'api' && what !== 'error')) {
+      return failure('not_found', t.http.notFound, 404)
+    }
+    const taken = await withinBodyLimit(request, what === 'error' ? bodyLimits.error : bodyLimits.api)
+    if (taken instanceof Response) return taken
+    let body: unknown = null
+    try {
+      body = await taken.json()
+    } catch {
+      // Not JSON: the action says what it wants instead.
+    }
+    if (what === 'error') {
+      const e = errorBody.safeParse(body)
+      // An agent reads the console instead: the list is of what went wrong for people.
+      if (e.success && !trial) apps.web.report(session, app, e.data)
+      return json(JSON.stringify({ ok: true, value: null }))
+    }
+    const def = deps.registry.byName(more.join('/'))
+    const fields = typeof body === 'object' && body !== null && !Array.isArray(body) ? body : null
+    const input = fields && { ...fields, projectId: app.projectId }
+    const outcome = await act(def?.app ? def : null, session, input, trial && { ...trial, app: app.title, place })
+    return json(renderOutcome(outcome), statusOf(outcome))
   }
 
   async function act(
@@ -181,149 +249,97 @@ export function createAppSite(deps: {
     if (!def) return { ok: false, error: { ...notFound, message: t.http.notFound } }
     if (!trial || !mutates(def)) return deps.invoke(def, session, input)
     // A preview is refused further on, in the words everybody gets.
-    if (!trial.mayWrite && !trial.place.preview) {
+    if (!trial.mayWrite && trial.place.at.kind === 'live') {
       return { ok: false, error: { code: 'not_allowed', message: t.rules.held } }
     }
     return deps.invoke(def, session, input && { ...input, reason: t.trying(trial.app) })
   }
 
-  /** What the app's address answers once it is known who asks. The same for a person and for an agent. */
-  async function serve(
-    request: Request,
-    origin: string,
-    place: AppPlace,
-    visit: Visit,
-    trial: { readonly mayWrite: boolean } | null = null,
-  ): Promise<Response> {
-    const { session, app } = visit
-    const url = new URL(request.url)
-    if (request.method !== 'GET' && request.method !== 'HEAD') {
-      if (request.method !== 'POST') return failure('not_found', t.http.notFound, 404)
-      if (request.headers.get('origin') !== origin) return failure('bad_origin', t.http.badOrigin, 403)
-      const isError = url.pathname === `${own}error`
-      const taken = await withinBodyLimit(request, isError ? bodyLimits.error : bodyLimits.api)
-      if (taken instanceof Response) return taken
-      let body: unknown = null
-      try {
-        body = await taken.json()
-      } catch {
-        // Not JSON: the action says what it wants instead.
-      }
-      if (isError) {
-        const e = errorBody.safeParse(body)
-        // An agent reads the console instead: the list is of what went wrong for people.
-        if (e.success && !trial) apps.web.report(session, app, e.data)
-        return json(JSON.stringify({ ok: true, value: null }))
-      }
-      const name = url.pathname.startsWith(`${own}api/`) ? url.pathname.slice(`${own}api/`.length) : ''
-      const def = deps.registry.byName(name)
-      const fields = typeof body === 'object' && body !== null && !Array.isArray(body) ? body : null
-      const input = fields && { ...fields, projectId: app.projectId }
-      const outcome = await act(def?.app ? def : null, session, input, trial && { ...trial, app: app.title, place })
-      return json(renderOutcome(outcome), statusOf(outcome))
-    }
-
-    if (url.pathname === `${own}me`) {
-      return json(JSON.stringify({ ok: true, value: apps.web.me(session, app, place.preview) }))
-    }
-    if (url.pathname.startsWith(`${own}files/`)) {
-      const [, id = '', version = ''] = url.pathname.slice(own.length).split('/')
-      const file = FileIdSchema.safeParse(id)
-      const found =
-        file.success && app.scope.files && /^\d{1,9}$/.test(version)
-          ? deps.files.serve(session, app.projectId, file.data, Number(version))
-          : null
-      if (!found) return fileNotFound()
-      return fileResponse(request, found, { inline: !url.searchParams.has('download'), link: false })
-    }
-    if (url.pathname.startsWith(own)) return failure('not_found', t.http.notFound, 404)
-
-    const path = url.pathname.slice(1)
-    const file = apps.web.file(session, app, path)
-    if (file) {
-      return new Response(Bun.file(file), {
-        headers: {
-          'content-type': types[path.split('.').at(-1)?.toLowerCase() ?? ''] ?? 'application/octet-stream',
-          // The name has the content's hash in it.
-          'cache-control': 'private, max-age=31536000, immutable',
-        },
-      })
-    }
-    if (/\.[a-z0-9]+$/i.test(path)) return failure('not_found', t.http.notFound, 404)
-    return html(appPage(app.title, apps.web.files(session, app)), 200)
-  }
-
-  const dressed = (res: Response): Response => {
-    for (const [name, value] of Object.entries(appHeaders)) if (!res.headers.has(name)) res.headers.set(name, value)
+  /** To an app's page every address is a stranger's. Any page may read these, and none can without a token. */
+  function shared(res: Response): Response {
+    res.headers.set('access-control-allow-origin', '*')
     return res
   }
 
-  return {
-    placeOf: (request: Request): AppPlace | null =>
-      apps.sites?.placeOf(request.headers.get('host') ?? new URL(request.url).host) ?? null,
+  async function answer(request: Request, origin: string, who: Who): Promise<Answer> {
+    const url = new URL(request.url)
+    const get = request.method === 'GET' || request.method === 'HEAD'
+    // A worker's script would answer for the whole path, long after the version it came with is gone.
+    if (request.headers.has('service-worker')) return nothing()
+    const file = fixed[url.pathname]
+    if (get && file) {
+      const headers = { 'content-type': `${file[1]}; charset=utf-8`, 'cache-control': 'no-cache' }
+      return inert(new Response(file[0], { headers }))
+    }
+    const asked = placeAt(url.pathname)
+    if (!asked) return get && !/\.[a-z0-9]+$/i.test(url.pathname) ? missing(request, origin, url, who) : nothing()
+    const { place, rest } = asked
+    if (rest === null) {
+      const location = `${pathOf(place)}${url.search}`
+      return inert(new Response(null, { status: 308, headers: { location, 'cache-control': 'no-store' } }))
+    }
+    const ask = { request, url, place, path: rest, origin, who }
+    if (!rest.startsWith(own)) return get ? document(ask) : nothing()
+    if (request.method === 'OPTIONS') {
+      const headers = {
+        'access-control-allow-methods': 'GET, POST, PUT',
+        'access-control-allow-headers': 'authorization, content-type, range',
+        'access-control-max-age': '600',
+      }
+      return inert(shared(new Response(null, { status: 204, headers })))
+    }
+    // Aina's own pages have no business with an app's parts: one could be made to run an app's script.
+    const site = request.headers.get('sec-fetch-site')
+    if (site === 'same-origin' || site === 'same-site') return nothing()
+    const from = request.headers.get('origin')
+    if (from !== null && from !== 'null') return inert(failure('bad_origin', t.http.badOrigin, 403))
+    return inert(shared(await service(ask)))
+  }
 
-    async handle(request: Request, place: AppPlace): Promise<Response> {
-      const res = dressed(await answer(request, place, apps.sites?.origin(place) ?? ''))
-      if (passages.has(res)) res.headers.delete('connection-allowlist')
-      return res
-    },
+  /** An address no app could have is answered like one that nobody has. */
+  const missing = (request: Request, origin: string, url: URL, who: Who) =>
+    document({ request, url, place: { label: '', at: { kind: 'live' } }, path: '', origin, who })
+
+  async function sent(
+    request: Request,
+    origin: string,
+    who: Who,
+  ): Promise<{ response: Response; build: Build | null }> {
+    const { body, policy, build } = await answer(request, origin, who)
+    for (const [name, value] of Object.entries(policy)) body.headers.set(name, value)
+    return { response: body, build: build ?? null }
+  }
+
+  return {
+    /** `origin`: the one of Aina's own that this browser has it open at. */
+    handle: async (request: Request, origin: string, login: () => Session | null): Promise<Response> =>
+      (await sent(request, origin, { login, trial: null })).response,
 
     /**
-     * The same address for an agent that tries the app in its browser (docs/decisions/17): nobody logs in,
-     * because aina itself says which agent the tab belongs to, and no cookie is given or read. `session`
-     * null, or an app it may not open: the page that says there is nothing here.
+     * The same addresses for an agent that tries the app out in its browser (docs/decisions/17): nobody logs
+     * in, because aina itself says which agent the tab belongs to. `session` null: it may no longer. A tab is
+     * for one of the app's addresses, so the one with the live version opens no preview under it.
      */
     async tryOut(
-      session: Session | null,
-      at: { readonly place: AppPlace; readonly buildId: BuildId | null; readonly mayWrite: boolean },
-      asked: {
-        readonly method: string
-        readonly path: string
-        readonly headers: readonly (readonly [string, string])[]
-      },
+      { session, place, ...tab }: Trial & { readonly place: AppPlace },
+      asked: AppRequest,
       body: Buffer,
-    ): Promise<{ response: Response; build: { id: BuildId; number: number } | null }> {
-      const origin = apps.sites?.origin(at.place) ?? ''
+    ): Promise<{ response: Response; build: Build | null }> {
+      const url = URL.parse(`${deps.siteUrl}${asked.path}`)
+      const mine = url && isAppAddress(`${deps.siteUrl}${pathOf(place)}`, url.href) ? session : null
       const { method } = asked
-      const url = URL.parse(`${origin}${asked.path}`)
-      if (method === 'GET' && url?.pathname === appPageStyle) return { response: dressed(ownStyle()), build: null }
-      const visit = session && auth.asAgent(session, at.place.label, at.buildId, apps.web.at)
-      if (!visit || !asked.path.startsWith('/') || !url || !isAppAddress(`${origin}/`, url.href)) {
-        const page = method === 'GET' && !url?.pathname.startsWith(own)
-        const response = page
-          ? problem(t.page.notFoundTitle, t.page.notFoundBody, false, 404)
-          : failure('not_found', t.http.notFound, 404)
-        return { response: dressed(response), build: null }
-      }
-      const request = new Request(url.href, {
+      const request = new Request(url ?? deps.siteUrl, {
         method,
         headers: asked.headers.map(([name, value]): [string, string] => [name, value]),
         ...(method === 'GET' || method === 'HEAD' ? {} : { body: new Uint8Array(body) }),
       })
-      return {
-        response: dressed(await serve(request, origin, at.place, visit, { mayWrite: at.mayWrite })),
-        build: visit.app.build,
-      }
+      return sent(request, deps.siteUrl, { login: () => mine, trial: { ...tab, session: mine } })
     },
 
-    /**
-     * Aina's side of opening an app: who this is and whether they may, then back with a code. `login`
-     * is the person's own Aina session, or null when they have to log in first.
-     */
-    admit(login: Parameters<AppAuth['issueCode']>[0] | null, query: URLSearchParams): string | 'login' | null {
-      const label = query.get('app') ?? ''
-      const state = query.get('state') ?? ''
-      if (!apps.sites || !/^[a-z0-9-]{1,63}$/.test(label) || !/^[0-9a-f]{64}$/.test(state)) return null
-      if (!login) return 'login'
-      const asked = query.get('preview')
-      const build =
-        asked === null ? null : asked === '' ? apps.web.newest(login, label) : BuildIdSchema.safeParse(asked).data
-      if (build === undefined || (asked !== null && build === null)) return null
-      if (!apps.web.at(login, label, build)) return null
-      const code = auth.issueCode(login, label, build, state)
-      if (!code) return null
-      const back = new URLSearchParams({ code, to: localTarget(query.get('to')) })
-      return `${apps.sites.origin({ label, preview: build !== null })}${own}enter?${back}`
+    /** What went wrong before the app was even asked, on its way out under /app/ all the same. */
+    sealed(body: Response): Response {
+      for (const [name, value] of Object.entries(inertPolicy)) body.headers.set(name, value)
+      return body
     },
   }
 }

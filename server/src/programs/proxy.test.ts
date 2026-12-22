@@ -178,12 +178,11 @@ describe('proxy', () => {
     }
   })
 
-  test('refuses the addresses of agent-made pages, and only those', async () => {
-    const own = ownNames('https://aina.test, http://second.test:3000', 'https://{app}-app.home.test')
+  test('refuses every name Aina is opened at before looking it up, and no other', async () => {
+    const own = ownNames('https://aina.test, http://second.test:3000')
     expect(own).toEqual([
       { host: 'aina.test', port: 443 },
       { host: 'second.test', port: 3000 },
-      { host: '*-app.home.test', port: 443 },
     ])
     const asked: string[] = []
     const port = await proxy({
@@ -193,10 +192,10 @@ describe('proxy', () => {
         return ['127.0.0.1']
       },
     })
-    for (const host of ['trip-app.home.test', 'trip-preview-app.home.test', 'second.test', 'home.test']) {
+    for (const host of ['aina.test', 'second.test', 'home.test']) {
       expect(await raw(port, tunnel(`${host}:443`))).toStartWith('HTTP/1.1 403')
     }
-    // Refused by name before anything was looked up; the last one only for where it leads.
+    // The last one only for where it leads.
     expect(asked).toEqual(['home.test'])
   })
 

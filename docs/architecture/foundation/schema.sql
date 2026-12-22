@@ -497,6 +497,10 @@ INSERT INTO projects (id, name, icon, owner_id, lifecycle, member_agents, create
 DROP TABLE projects_0014;
 CREATE INDEX projects_owner ON projects(owner_id);
 
+-- migrations/aina/0015_app_path.sql
+-- APP 改在 Aina 自己的網址底下打開，憑證只在記憶體（docs/decisions/26-app-path.md）。
+DROP TABLE app_sessions;
+
 -- ===================================================================
 -- projects/<id>/data.db：內容。跟著倒回。平台的表以 _aina_ 開頭。
 -- ===================================================================
@@ -706,3 +710,7 @@ UPDATE change_rows
 SET after = json_set(after, '$.config',
   json_set(after ->> '$.config', '$.target', 'tbl_' || substr(after ->> '$.config' ->> '$.target', 4)) || '')
 WHERE tbl = '_aina_db_columns' AND after ->> '$.type' = 'relation';
+
+-- migrations/log/0005_app_format.sql
+-- 建好的檔案要怎麼提供。1 是每個 APP 一個網址的時候，2 起在 /app/<名稱>/ 底下（docs/decisions/26-app-path.md）。
+ALTER TABLE app_builds ADD COLUMN format INTEGER NOT NULL DEFAULT 1;

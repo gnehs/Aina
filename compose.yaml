@@ -16,9 +16,6 @@ services:
       # host's LAN IP or domain, e.g. AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d.
       # Several origins can be listed, separated by commas.
       AINA_ORIGIN: "${AINA_ORIGIN:-http://localhost:${AINA_PORT:-3000}}"
-      # Where the web pages your agents make are opened. Each gets a name of its own in place of {app}.
-      # Not needed when Aina is opened at localhost. The README says what DNS and the proxy need.
-      # AINA_APP_ORIGIN: "https://{app}.apps.example.com"
       # Port inside the container. Leave it at 3000 and change `ports` instead.
       PORT: "3000"
       # Owner of the files in /data. On Unraid this is usually 99 and 100 (nobody:users).
@@ -88,8 +85,6 @@ services:
       # The browser must never open Aina itself, so it has to know Aina's addresses.
       AINA_ORIGIN: "${AINA_ORIGIN:-http://localhost:${AINA_PORT:-3000}}"
       AINA_PORT: "${AINA_PORT:-3000}"
-      # The same as above when agent-made pages have addresses of their own.
-      # AINA_APP_ORIGIN: "https://{app}.apps.example.com"
       TZ: "${TZ:-Asia/Taipei}"
       # Browsers at once, for everyone and for one person; memory of one browser in MB; idle minutes.
       # AINA_BROWSER_MAX: "4"
@@ -149,8 +144,6 @@ services:
       # Commands must never reach Aina itself, so it has to know Aina's addresses.
       AINA_ORIGIN: "${AINA_ORIGIN:-http://localhost:${AINA_PORT:-3000}}"
       AINA_PORT: "${AINA_PORT:-3000}"
-      # The same as above when agent-made pages have addresses of their own.
-      # AINA_APP_ORIGIN: "https://{app}.apps.example.com"
       TZ: "${TZ:-Asia/Taipei}"
       # For each project: commands at once, processes, memory and work folder in MB, minutes a command
       # may take when nothing is said and at most, and minutes without use until everything is stopped.

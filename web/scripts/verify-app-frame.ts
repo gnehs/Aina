@@ -2,10 +2,9 @@
  * The APP node's own screen in headless Chromium against a real server: the frame over the main area, the
  * details column, previews, and every state in which there is no page to show.
  *
- * The pages inside the frame are stand-ins served by Playwright, and the contexts bypass CSP: the server
- * does not let an app be framed yet. So this checks what the web app does and what the frame's sandbox
- * keeps from a page, not the server's headers or the login inside a frame (verify-apps.ts opens the real
- * pages in tabs of their own).
+ * The pages inside the frame are stand-ins served by Playwright, with none of the server's headers. So this
+ * checks what the web app does, and that its own frame already keeps a page in. verify-apps.ts has the real
+ * pages in the same frame.
  *
  *   bun run --cwd web verify     build, then check
  *   VERIFY_PORT=4000 bun scripts/verify-app-frame.ts    when the default port is taken
@@ -79,14 +78,13 @@ async function open(browser: Browser, mobile = false, state?: Awaited<ReturnType
     isMobile: mobile,
     hasTouch: mobile,
     locale: 'zh-TW',
-    bypassCSP: true,
     ...(state ? { storageState: state } : {}),
   })
   const hang = { on: false }
-  await context.route(/\/\/[a-z0-9-]+\.localhost:\d+\//, async (route) => {
+  await context.route(/\/app\/[a-z0-9-]+\//, async (route) => {
     if (hang.on) return
     const url = new URL(route.request().url())
-    const what = url.hostname.includes('-preview') ? '預覽的假頁面' : '上線版的假頁面'
+    const what = url.pathname.includes('/preview/') ? '預覽的假頁面' : '上線版的假頁面'
     await route.fulfill({ contentType: 'text/html', body: fakePage(what) })
   })
   const page = await context.newPage()
@@ -261,7 +259,7 @@ try {
   await step('預覽最新版：同一塊畫面換成預覽，寫明第幾版，可以結束', async () => {
     await page.getByRole('button', { name: '預覽最新版' }).click()
     await frame.waitFor()
-    assert(new URL((await frame.getAttribute('src')) ?? '').hostname.includes('-preview'), 'the preview address')
+    assert((await frame.getAttribute('src'))?.endsWith('/preview/1/'), 'the preview address')
     await page.getByText('正在預覽第 1 版，只能看、不能寫入').waitFor()
     await page.frameLocator('.app-frame iframe').getByRole('heading', { name: '預覽的假頁面' }).waitFor()
     await shot(page, 'preview-unpublished')
@@ -317,7 +315,7 @@ try {
     await version(1).getByRole('link', { name: '預覽第 1 版（在新分頁開啟）' }).waitFor()
     await details.getByText('預覽只能讀資料，不能寫入。').waitFor()
     await details.getByLabel('Git 位址').waitFor()
-    await details.getByLabel('這個網頁的資料夾').waitFor()
+    await details.getByLabel('這個 APP 的資料夾').waitFor()
     await assertFills(page, false)
     const over = await details.locator('.panel-body').evaluate((e) => e.scrollWidth > e.clientWidth)
     assert(!over, 'the details column scrolls sideways')
@@ -358,7 +356,7 @@ try {
   await step('在詳細資訊按預覽，再回到上線版；切到別的節點再回來是上線版', async () => {
     await version(2).getByRole('button', { name: '預覽第 2 版' }).click()
     await page.getByText('正在預覽第 2 版，只能看、不能寫入').waitFor()
-    assert((await frame.getAttribute('src'))?.includes('-preview'), 'previewing')
+    assert((await frame.getAttribute('src'))?.includes('/preview/'), 'previewing')
     await shot(page, 'preview')
     await page.getByRole('button', { name: '回到上線版' }).click()
     await page.frameLocator('.app-frame iframe').getByRole('heading', { name: '上線版的假頁面' }).waitFor()

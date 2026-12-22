@@ -4,6 +4,8 @@
 
 補充規格第 3、5、8.1、11、13 節，接在 `07-project-apps-monorepo.md` 後面。不同的地方以這份為準。
 
+> **網址和隔離方式已經改成決定 26。** APP 現在在 `/app/<名稱>/`，沒有自己的網址、cookie 和 `AINA_APP_ORIGIN`。下面提到「每個 APP 一個網址」「網址、開啟 APP 的 session」「重新確認登入」「不會自動重建」的地方，以決定 26 為準。
+
 ## APP 節點的畫面
 
 打開 APP 節點時，標題列以下只有一個 iframe，顯示上線版。版本、上線和下線、建置結果、打開時的錯誤、Git 位址都在「詳細資訊」面板。
@@ -38,7 +40,7 @@ Agent ── git push ──→ /git/<專案>.git ──→ 檢查 ──→ pro
                                                       │ 靜態檔
                                                       ▼
 人 ── 預覽、上線 ──→ APP 節點          projects/<id>/app-builds/<建置>/
-人 ── 開 APP ──→ <名稱>-aina.example.com ──→ /_aina/api/<動作> ──→ invoke（同一條流程）
+人 ── 開 APP ──→ /app/<名稱>/ ──→ _aina/api/<動作> ──→ invoke（同一條流程）
 ```
 
 | 東西 | 放在哪裡 | 倒回時 |
@@ -85,20 +87,20 @@ repo 放在 `projects/` 而不是決定 01 寫的 `workspaces/<id>/app/`。做�
 | repo 裡的 hook、filter、submodule、LFS、`ext::` | 平台只用讀寫 git 物件的指令，不 checkout、不 merge、不連外。不讀系統和使用者的 git 設定，`GIT_ALLOW_PROTOCOL` 是空的，hook 路徑指向 `/dev/null`。symlink 和 submodule 在 push 時退回 |
 | 很大的 push、解壓縮後爆掉 | 收到的大小、單一物件的記憶體、檔案數、每個檔案和整棵樹的大小、時間都有上限。檢查通過才會進 repo，沒通過的留在隔離區並刪掉 |
 | 建置時執行程式或讀檔 | 見上一節 |
-| 惡意 APP 偷平台的登入 | 每個 APP 一個網址，預覽再另一個。平台的 cookie 不設 `Domain`，又是 `HttpOnly`。HTTPS 時改用 `__Host-` 開頭的名稱，子網域不能替平台塞一個假的登入 |
+| 惡意 APP 偷平台的登入 | APP 沒有自己的來源，見決定 26。平台的 cookie 不設 `Domain`，又是 `HttpOnly`。HTTPS 時改用 `__Host-` 開頭的名稱，子網域不能替平台塞一個假的登入 |
 | APP 讀寫它不該碰的資料 | 只能呼叫開放給 APP 的動作，只看得到 `aina.json` 宣告過的節點。限制放在可見範圍和 committer，不是只在路由檢查 |
 | 藏起來不給 Agent 看的節點，經由 APP 流回 Agent | APP 是 Agent 寫的，讀到的東西可以從錯誤回報或別的資料庫送回去。所以不給 Agent 看的節點，APP 也看不到，即使之前宣告過、開的人自己看得到 |
 | 用高權限的人的身分做事 | APP 的權限最高是「使用」，再和這個人在專案的角色取較低的。每個請求重新計算 |
 | 沒上線的版本亂寫資料 | 預覽一律唯讀，只有「開發」以上能開 |
 | Agent 自己上線 | 上線是只有人能用的動作，而且要擁有者。撤銷不能改上線的版本，否則 Agent 可以用撤銷來換版 |
-| 把資料送到外面 | CSP `default-src 'none'`，腳本、樣式、連線都只能是自己的網址；不能送表單到外面、不能開新視窗、不能用 worker。另加 `Connection-Allowlist: (response-origin)`，擋 WebRTC 和離開 APP 的導覽 |
-| 登入過期後回不到登入頁 | `Connection-Allowlist` 連重新導向都擋。所以沒有登入時，APP 的網址回一張平台產生的中繼頁，裡面沒有 APP 的程式，也只有它不帶這個標頭 |
-| 點擊劫持 | APP 和平台都是 `frame-ancestors 'none'`，APP 也不能放 iframe |
+| 把資料送到外面 | CSP `default-src 'none'`，腳本、樣式、連線都只能是自己的網址；不能送表單到外面、不能開新視窗、不能用 worker。另加 `Connection-Allowlist`，只列 APP 自己的路徑，擋 WebRTC 和離開 APP 的導覽 |
+| 登入過期後回不到登入頁 | APP 重新載入後看到「需要登入」，重新整理就到登入頁，登入後回到同一處 |
+| 點擊劫持 | 平台是 `frame-ancestors 'none'`，APP 是 `'self'`，只有 Aina 放得了它。APP 也不能放 iframe |
 | 舊版留在瀏覽器裡，回滾沒用 | 禁止 service worker，HTML 不快取 |
 
 ## 擋不住的
 
-- `Connection-Allowlist` 只有 Chromium 152 以上支援。Safari 和 Firefox 上，惡意的 APP 可以把人導到外部網址，把它讀得到的資料放在網址裡，也可以用 WebRTC 送出。它讀得到的只有宣告過的節點，上線前看得到清單。
+- `Connection-Allowlist` 只有 Chromium 152 以上支援。Safari 和 Firefox 上，惡意的 APP 可以用 WebRTC 把它讀得到的資料送出去。用導覽送出去的路已經由決定 26 的外框擋住。它讀得到的只有宣告過的節點，上線前看得到清單。
 - repo 是整個專案共用的。設成不給 Agent 看的 APP 節點，它的資料夾名稱和程式碼在 repo 裡仍看得到。會不想讓 Agent 看到的內容不要寫進程式。
 - 寫程式的 Agent 本來就能用 MCP 讀專案資料，送到哪裡 Aina 管不到（決定 01 第 2 項）。
 - 同一個網域底下的 HTTP（沒有 TLS）沒有 `__Host-` 可用，子網域能替平台塞 cookie。對外請用 HTTPS。
@@ -108,7 +110,7 @@ repo 放在 `projects/` 而不是決定 01 寫的 `workspaces/<id>/app/`。做�
 - 上線和換版：只有擁有者。規格第 11 節把「核准需要核准的上線」放在擁有者。
 - 預覽：開發以上，只能讀，用正式的資料。分身做好後改成在副本上試。
 - 第一次上線要確認，並列出它會讀寫的節點。曾經上線的版本換回去不再確認，按一下就好。
-- APP 上線後 7 天要重新確認登入一次，預覽是 12 小時。在 Aina 還登入著的人感覺不到。
+- 12 小時沒有動作的頁面會自己重新載入。在 Aina 還登入著的人感覺不到。
 - 沒上線過的版本每個 APP 留最近 20 個，上線過的永遠留著。
-- Aina 升級後，舊版本繼續用當時的 SDK 和 React，不會自動重建。
+- Aina 升級後，舊版本繼續用當時的 SDK 和 React。平台的執行方式改變時才用同一個 commit 重建（決定 26）。
 - APP 裡的外部連結打不開。之後可以讓 `aina.json` 宣告要連的網站，由人核准。

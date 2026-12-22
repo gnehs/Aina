@@ -3,7 +3,7 @@
 使用者要的是「Agent 測試專案可能也會用到，可以設計開發者工具」。這份分兩段，可以分開做完和上線。
 
 1. **開發者工具**：主控台、錯誤、網路請求。使用者在畫面下方看，Agent 用工具讀。
-2. **Agent 在瀏覽器裡測自己寫的 APP**：proxy 擋掉所有 `AINA_APP_ORIGIN` 的網址，Agent 推了程式卻看不到結果。
+2. **Agent 在瀏覽器裡測自己寫的 APP**：proxy 擋掉所有 Aina 自己的網址，APP 也在裡面，Agent 推了程式卻看不到結果。
 
 不做：元素檢查、中斷點、效能分析、覆蓋率、手機模擬清單、Agent 執行 JavaScript、官方 DevTools 介面。官方介面要把整套 CDP 接出來，其中 `DOM.setFileInputFiles`、`Page.navigate`、`IO.read` 能讀瀏覽器容器裡每個人的檔案，要逐一擋的東西太多。
 
@@ -111,13 +111,17 @@ Agent 的分頁 ─ Fetch 攔下 ─ 瀏覽器程式 ─ unix socket ─ aina：
 - **身分是「Rakazo，透過行程地圖」。** 權限是 Agent 的授權、APP 的上限「使用」和 `aina.json` 宣告的節點取交集，每個請求重新計算。撤銷 token 或 Agent、收回瀏覽器權限、降低角色、移出專案後，下一個請求就失敗，樣子都一樣。
 - **每個分頁一張票。** 打開時 Aina 記下這個分頁屬於哪個 Agent、哪個 APP、哪一版，只把一個隨機編號交給瀏覽器程式。請求帶回來的只有編號，誰在問、`Host` 是什麼都由 Aina 自己的紀錄決定。票只對那個人的那個瀏覽器有效，只放記憶體，Aina 重開就全部失效。
 - **一個分頁只能是一種。** 測 APP 的分頁不能換到別的網址，一般分頁也不能變成測 APP 的分頁，從它開出去的分頁會關掉。每個這種分頁有自己的 browser context，沒有任何 cookie，存的東西也不和別的分頁共用。
-- 交給 Aina 的標頭只有 `accept`、`content-type`、`origin`、`range`、`if-range`。Aina 不發 cookie，`/_aina/open`、`/_aina/enter` 在這條路上不存在。
-- **「哪些網址算這個 APP」和「轉送哪些標頭」只寫在 `server/src/core/app-tab.ts`。** 瀏覽器程式和 Aina 都用它。APP 的位置是一段以 `/` 結尾的網址，底下的都算，所以之後換成 `/app/<名稱>/` 改那個檔案和 `toTry` 給的位置就好。
+- 交給 Aina 的標頭只有 `accept`、`authorization`、`content-type`、`origin`、`range`、`if-range`。`authorization` 是 Aina 發給這一頁的 token。`sec-fetch-*` 不送：Aina 看到它會回外框頁，而這裡沒有外框，分頁直接就是 APP 那一頁，Agent 才讀得到。
+- **頁面拿到的 token、程式的網址和檔案的簽章，都綁在這個分頁的票上。** 拿到 HTTP 上或另一個分頁都沒有用；人的頁面拿到的，拿到這裡也沒有用。
+- **一張票只開一個位置。** 上線版在 `/app/<名稱>/`，預覽在它底下的 `/app/<名稱>/preview/<n>/`，只比開頭的話，上線版的票就開得到每一個預覽版。所以兩邊都先把網址換成「哪個 APP、哪一版」再比，完全相同才算。
+- **「哪些網址算這個 APP」和「轉送哪些標頭」只寫在 `server/src/core/app-tab.ts`。** 瀏覽器程式和 Aina 都用它。平台自己給每個 APP 用的 `/app/_aina/` 也放行，那裡只有固定的樣式和程式。
 - **Aina 給頁面的鑰匙，Agent 讀不到。** 測 APP 的分頁裡，43 個字以上的 base64url（`randomSecret` 和簽章的樣子）在主控台、網址、請求內容和 `browser_read` 的文字裡都換成遮蔽文字，`Bearer` 後面的字在任何分頁都換掉。認樣子而不是認值，因為頁面一打開就拿到鑰匙，早於它送的第一個請求。這是防止不小心帶出去；APP 是 Agent 自己寫的，真要把鑰匙換個寫法印出來擋不住，但那把鑰匙本來就只有這個 Agent 透過這個 APP 的權限。
 - 版本：`preview` 是最近一次建置成功的版本，只能讀，要「開發」；`live` 是上線的版本，照 APP 的規則讀寫。和人用的時候一樣，走的是同一段程式，所以衝突、`ifThere` 和表的 `shown` 都照舊。寫入的原因由平台填「在瀏覽器裡測試 APP「…」」。
 - 請求內容上限和 HTTP 那邊相同，超過的回 413，回應最多 32 MB。一個瀏覽器同時最多 8 個請求，最多 500 個、合計 24 MB 排隊，再多的直接失敗。內容先看長度再解碼：一個 400 MB 的請求曾經讓瀏覽器程式用到 4.4 GB，現在 170 MB。
 - APP 的 CSP 和其他標頭照送，測到的才和真的一樣。
 - 測試時的錯誤不放進 APP 節點的「執行時的錯誤」。那份清單是人遇到的，而且接手時錯誤裡可能有人打的字。Agent 從主控台看。
+
+- **預設仍然是關的。** 以前沒設 `AINA_APP_ORIGIN` 就打不開，現在 APP 不用設定，所以只剩一道門：主人在專案裡允許這個 Agent 用瀏覽器。沒有允許時打不開，回應和 APP 不存在時相同；收回之後，已經開著的分頁下一個請求就失敗。Agent 直接打 Aina 的網址，不管是不是 `/app/`，一律被 proxy 擋住。
 
 ### 暫停和接手
 
@@ -162,6 +166,9 @@ Agent 的分頁 ─ Fetch 攔下 ─ 瀏覽器程式 ─ unix socket ─ aina：
 | APP 連不到 Aina、別的 APP、外站和本機，WebSocket 也不行 | its program reaches its own address and nothing else |
 | 撤銷 Agent、token、瀏覽器權限，降低角色，移出專案後立刻失敗，不說原因 | every way of taking its access back、a token taken back |
 | 票不能拿到別人的瀏覽器用 | a ticket is good for its own browser only |
+| 上線版的票開不了預覽版，反過來和換一個預覽版也不行 | a tab is for one address、`core/app-tab.test.ts` |
+| 分頁裡的 token 和網址在 HTTP 上和別的分頁沒有用，人的在分頁裡也沒有用 | what a tab’s page was given is worth nothing |
+| 主人沒有允許用瀏覽器，就打不開 | an agent whose owner never let it use a browser |
 | 沒宣告的節點、預覽的寫入，和人被退回的一字不差，沒有標題 | what a page may not do is refused with the same words |
 | 不給 Agent 看的節點不存在 | a node hidden from agents |
 | 接手時打的字、下載、寫入，交還後什麼都不剩 | what a person types while in control is gone |

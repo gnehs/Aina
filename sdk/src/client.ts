@@ -1,4 +1,5 @@
 import type { ActionContract, ChangeReceipt } from '../../server/src/registry'
+import { request } from './host'
 import type { AinaError, ErrorCode } from './types'
 
 type Name = keyof ActionContract
@@ -22,17 +23,12 @@ export const toAinaError = (e: unknown): AinaError =>
 
 const offline = { code: 'offline', message: '連不上 Aina，請檢查網路後再試' }
 
-async function send(path: string, init: RequestInit): Promise<unknown> {
-  let body: unknown
+async function send(path: string, init: RequestInit = {}): Promise<unknown> {
   try {
-    const res = await fetch(path, { credentials: 'same-origin', ...init })
-    // The login ended, or this app may no longer be opened: loading the page again says which.
-    if (res.status === 401) location.reload()
-    body = await res.json()
+    return await (await request(path, init)).json()
   } catch {
     throw new ApiError(offline)
   }
-  return body
 }
 
 function unwrap<T>(wire: Wire<T>): { value: T; change?: ChangeReceipt } {
@@ -44,7 +40,7 @@ export async function call<A extends Name>(
   action: A,
   input: InputOf<A>,
 ): Promise<{ value: ActionContract[A]['output']; change?: ChangeReceipt }> {
-  const body = await send(`/_aina/api/${action}`, {
+  const body = await send(`api/${action}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(input),
@@ -52,4 +48,4 @@ export async function call<A extends Name>(
   return unwrap(body as Wire<ActionContract[A]['output']>)
 }
 
-export const get = async <T>(path: string): Promise<T> => unwrap((await send(path, {})) as Wire<T>).value
+export const get = async <T>(path: string): Promise<T> => unwrap((await send(path)) as Wire<T>).value

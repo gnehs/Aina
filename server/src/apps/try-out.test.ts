@@ -6,7 +6,7 @@ import type { Link } from '../browser/link'
 import { type BrowserEvent, BrowserFailure, type Events, type RequestName, type Requests } from '../browser/protocol'
 import type { Session } from '../core/actor'
 import type { AgentId } from '../core/ids'
-import { checkout, createNode, overview, publish, serveWorld, visitor } from '../testing/apps'
+import { checkout, createNode, metaOf, overview, publish, says, serveWorld, visitor } from '../testing/apps'
 import { cleanupTempDirs } from '../testing/tmp'
 
 // A test that runs out of time takes the browser program with it, which the tests after it share. So the time
@@ -18,6 +18,7 @@ const exe = findChromium(process.env.AINA_CHROMIUM || null)
 /** Does what is typed into it, and keeps everything it hears: what a page of a curious agent could do. */
 const page = `import { me } from '@aina/sdk'
 type Order = { do: string; url?: string; name?: string; body?: object; ms?: number; text?: string }
+const mine = JSON.parse(document.querySelector<HTMLMetaElement>('meta[name="aina-app"]')?.content ?? '')
 const out = document.createElement('pre')
 const field = document.createElement('input')
 field.setAttribute('aria-label', '命令')
@@ -42,12 +43,13 @@ field.addEventListener('input', () => {
   void call('database.write_rows', JSON.parse(JSON.stringify(body).replace('TYPED', first)))
 })
 const call = async (name = '', body: object = {}) => {
-  const headers = { 'content-type': 'application/json' }
-  const r = await fetch('/_aina/api/' + name, { method: 'POST', headers, body: JSON.stringify(body) })
+  const headers = { 'content-type': 'application/json', authorization: 'Bearer ' + mine.token }
+  const r = await fetch(mine.base + '_aina/api/' + name, { method: 'POST', headers, body: JSON.stringify(body) })
   return r.status + ' ' + (await r.text())
 }
+/** \`~/\` is where the app is. */
 const reach = (url: string) =>
-  fetch(url).then(
+  fetch(url.replace('~/', mine.base), { headers: { authorization: 'Bearer ' + mine.token } }).then(
     (r) => 'reached ' + r.status,
     () => 'blocked',
   )
@@ -72,7 +74,7 @@ async function run(o: Order): Promise<unknown> {
       localStorage.setItem('kept', o.text ?? '')
       return 'kept'
     case 'kept':
-      return 'kept: ' + localStorage.getItem('kept') + ' ' + kept.join() + ' ' + location.href + ' ' + document.cookie
+      return 'kept: ' + localStorage.getItem('kept') + ' ' + kept.join() + ' ' + location.href
     case 'save': {
       const a = document.createElement('a')
       a.href = URL.createObjectURL(new Blob([o.text ?? '']))
@@ -87,15 +89,19 @@ async function run(o: Order): Promise<unknown> {
       atPrivate = o
       return 'ready'
     case 'send':
-      return (await fetch('/_aina/api/database.query', { method: 'POST', body: 'x'.repeat(o.ms ?? 0) })).status
+      return (await fetch(mine.base + '_aina/api/database.query', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + mine.token },
+        body: 'x'.repeat(o.ms ?? 0),
+      })).status
     case 'keys': {
       const key = 'Kp-' + 'a1B_'.repeat(10)
       const headers = { authorization: 'Bearer ' + key }
       console.log('given', { token: key }, JSON.stringify({ token: key }))
-      console.log('sends Bearer short-one with it', new Error('at ' + location.origin + '/_aina/p/' + key + '/main.js:1:2'))
-      await fetch('/_aina/p/' + key + '/x.js', { headers })
+      console.log('sends Bearer short-one with it', new Error('at ' + location.origin + mine.base + '_aina/p/' + key + '/main.js:1:2'))
+      await fetch(mine.base + '_aina/p/' + key + '/x.js', { headers }).catch(() => 0)
       const body = JSON.stringify({ token: key })
-      await fetch('/_aina/api/database.query', { method: 'POST', headers, body })
+      await fetch(mine.base + '_aina/api/database.query', { method: 'POST', headers, body })
       return 'my key is ' + key
     }
     case 'fail':
@@ -138,28 +144,38 @@ async function made(site: Parameters<typeof serveWorld>[0]) {
   const basis = async () => (await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })).basis
   return {
     ...{ s, ann, project, agent, session, trips, secret, trip, app, basis },
-    previewUrl: new URL(app.versions[0]?.previewUrl ?? '').origin,
-    liveUrl: new URL(app.live?.url ?? '').origin,
+    previewUrl: app.versions[0]?.previewUrl ?? '',
+    liveUrl: app.live?.url ?? '',
     async insert(name: string) {
       const body = { nodeId: trips, basis: await basis(), rows: [{ cells: { 名稱: name } }] }
       return { do: 'call', name: 'database.write_rows', body }
     },
     rows: async () => JSON.stringify(await w.ok(ann.session, 'database.query', { projectId: project, nodeId: trips })),
-    /** The same request by a person who has the page open. */
-    async asPerson(origin: string, path: string, body: object | null = null) {
+    /** The same request by a person who has the page open in a frame. `path` is under the app's own. */
+    async asPerson(base: string, path: string, body: object | null = null) {
       const b = visitor(s, w.login(ann.id))
-      await b.open(origin)
-      const headers = { 'content-type': 'application/json', origin }
-      return b.request(origin + path, body ? { method: 'POST', headers, body: JSON.stringify(body) } : {})
+      if (!path.startsWith('/_aina/')) return b.request(base + path.slice(1), { headers: says.framing })
+      const headers = { 'content-type': 'application/json' }
+      const init = body ? { method: 'POST', headers, body: JSON.stringify(body) } : {}
+      return (await b.open(base)).ask(path.slice('/_aina/'.length), init)
     },
   }
 }
 type Made = Awaited<ReturnType<typeof made>>
 
+/** One tab. `token` is what its page was given, once it has loaded. */
+type At = { readonly profile: string; readonly app: AppTicket; readonly tab: string; token?: string }
+type Asks = Partial<AppRequest> & {
+  /** The path as it is, and not one under the app's own. */
+  readonly whole?: boolean
+}
+
+const held = ['content-security-policy', 'connection-allowlist', 'x-content-type-options', 'referrer-policy']
+
 /** Stands in for the browser program: takes the ticket for a tab, and asks as the page in it would. */
 function program() {
   let tell: (e: BrowserEvent, body: Buffer) => void = () => undefined
-  const opened: { profile: string; app: AppTicket; tab: string }[] = []
+  const opened: At[] = []
   const waiting = new Map<number, (a: { head: AppAnswer | null; body: Buffer }) => void>()
   let asks = 0
   /** How the next opening ends, and whether its tab stays. */
@@ -211,20 +227,26 @@ function program() {
       tell = onEvent
       return link
     },
-    ask(at: { profile: string; app: AppTicket }, request: Partial<AppRequest>, body: string | Buffer = '') {
+    /** As the page in the tab asks: with its token, and from no origin. */
+    ask(at: At, { whole = false, path = '/_aina/me', ...request }: Asks, body: string | Buffer = '') {
       const ask = ++asks
-      const whole = { method: 'GET', path: '/_aina/me', headers: [], ...request }
+      const given = [
+        ['origin', 'null'],
+        ...(at.token ? [['authorization', `Bearer ${at.token}`] as const] : []),
+      ] as const
+      const under = whole ? path : `${new URL(at.app.base).pathname}${path.slice(1)}`
+      const said = { method: 'GET', headers: given, ...request, path: under }
       return new Promise<{ status: number; headers: Headers; text: string } | null>((resolve) => {
-        waiting.set(ask, ({ head, body: said }) =>
+        waiting.set(ask, ({ head, body: got }) =>
           resolve(
             head && {
               status: head.status,
               headers: new Headers(head.headers.map(([k, v]): [string, string] => [k, v])),
-              text: said.toString(),
+              text: got.toString(),
             },
           ),
         )
-        const value = { profile: at.profile, ask, app: at.app.ticket, request: whole }
+        const value = { profile: at.profile, ask, app: at.app.ticket, request: said }
         tell({ event: 'app_request', value }, Buffer.from(body))
       })
     },
@@ -241,12 +263,18 @@ describe('who answers a page an agent tries out', () => {
     await m.s.close()
   })
 
+  /** The tab's page loads, and has its token. */
+  const loaded = async (at: At) => {
+    const page = await p.ask(at, { path: '/' })
+    at.token = metaOf(page?.text ?? '')?.token
+    return at
+  }
   const open = async (session: Session, version = 'preview') => {
     const app = { nodeId: m.trip, version }
     await m.s.world.ok(session, 'browser.open', { projectId: m.project, app })
     const last = p.opened.at(-1)
     if (!last) throw new Error('nothing opened')
-    return last
+    return loaded(last)
   }
   const another = async (name: string) => {
     const w = m.s.world
@@ -256,33 +284,38 @@ describe('who answers a page an agent tries out', () => {
   }
   const allowed = (agentId: string, on: boolean) =>
     m.s.world.ok(m.ann.session, 'agents.set_browser', { agentId, projectId: m.project, allowed: on })
-  const post = (at: Parameters<typeof p.ask>[0], name: string, body: object, origin = new URL(at.app.base).origin) => {
+  const post = (at: At, name: string, body: object, origin = 'null') => {
     const headers = [
       ['content-type', 'application/json'],
       ['origin', origin],
+      ['authorization', `Bearer ${at.token}`],
     ] as const
     return p.ask(at, { method: 'POST', path: `/_aina/api/${name}`, headers }, JSON.stringify(body))
   }
 
   test('the answers are the ones a person gets, header for header, without a cookie', async () => {
     const at = await open(m.session)
-    for (const path of ['/', '/list', '/_aina/page.css', '/missing.js', '/_aina/nothing']) {
-      const mine = await p.ask(at, { path, headers: [['accept', 'text/html']] })
+    // Each page has keys of its own.
+    const plain = (body = '') => body.replace(/[\w-]{43}/g, 'KEY').replace(/&quot;(now|expiresIn)&quot;:\d+/g, '$1')
+    for (const path of ['/', '/list', '/missing.js', '/_aina/nothing']) {
+      const mine = await p.ask(at, { path })
       const person = await m.asPerson(m.previewUrl, path)
-      expect([path, mine?.status, mine?.text]).toEqual([path, person.status, await person.text()])
+      expect([path, mine?.status, plain(mine?.text)]).toEqual([path, person.status, plain(await person.text())])
       const [ours, theirs] = [mine?.headers ?? new Headers(), person.headers]
-      for (const h of ['content-type', 'cache-control', 'content-security-policy', 'connection-allowlist']) {
+      for (const h of [...held, 'content-type', 'cache-control']) {
         expect([path, h, ours.get(h)]).toEqual([path, h, theirs.get(h)])
       }
+      expect(ours.get('content-security-policy')).toMatch(/; sandbox/)
       expect(ours.get('set-cookie')).toBeNull()
     }
+    expect((await p.ask(at, { whole: true, path: '/app/_aina/page.css' }))?.status).toBe(200)
     const me = JSON.parse((await p.ask(at, {}))?.text ?? '')
     expect(me.value).toEqual({ id: m.agent.id, name: 'Rakazo', preview: true, canWrite: false })
   })
 
   test('every way of taking its access back stops the next request, and they all look the same', async () => {
     const w = m.s.world
-    const gone = 'ok":false,"error":{"code":"not_found"'
+    const gone = 'ok":false,"error":{"code":"unauthenticated"'
     const ways: [string, (id: AgentId) => Promise<unknown>][] = [
       ['the agent', (agentId) => w.ok(m.ann.session, 'agents.revoke', { agentId })],
       ['the browser', (agentId) => allowed(agentId, false)],
@@ -300,7 +333,7 @@ describe('who answers a page an agent tries out', () => {
       // A tab whose agent has no browser left is gone with everything it was for.
       if (what === 'the browser') expect(me).toBeNull()
       else {
-        expect([what, me?.status, me?.text.includes(gone)]).toEqual([what, 404, true])
+        expect([what, me?.status, me?.text.includes(gone)]).toEqual([what, 401, true])
         const front = await p.ask(at, { path: '/' })
         expect(front?.status).toBe(404)
         expect(front?.text).not.toContain('行程地圖')
@@ -317,7 +350,7 @@ describe('who answers a page an agent tries out', () => {
     for (const t of agents.find((a) => a.id === agent.id)?.tokens ?? []) {
       await w.ok(m.ann.session, 'agents.revoke_token', { tokenId: t.id })
     }
-    expect((await p.ask(at, {}))?.status).toBe(404)
+    expect((await p.ask(at, {}))?.status).toBe(401)
   })
 
   test('a ticket is good for its own browser only, and a made-up one for nothing', async () => {
@@ -345,19 +378,69 @@ describe('who answers a page an agent tries out', () => {
       expect(mine?.text).not.toContain('薪資')
     }
     expect((await post(at, 'database.query', { nodeId: m.trips }, 'https://evil.test'))?.status).toBe(403)
-    for (const path of ['/_aina/open', '/_aina/enter?code=x', '//evil.test/', 'http://evil.test/']) {
-      expect([path, (await p.ask(at, { path }))?.status]).toEqual([path, path.startsWith('//') ? 200 : 404])
+    for (const path of ['/_aina/open', '//evil.test/', 'http://evil.test/', '/login', '/api/actions/projects.get']) {
+      const r = await p.ask(at, { whole: !path.startsWith('/_aina/'), path })
+      expect([path, r?.status, r?.text.includes('行程地圖')]).toEqual([path, 404, false])
     }
     expect(
-      (
-        await p.ask(
-          at,
-          { method: 'POST', headers: [['origin', new URL(at.app.base).origin]] },
-          Buffer.alloc(4 * 1024 ** 2 + 1),
-        )
-      )?.status,
+      (await p.ask(at, { method: 'POST', path: '/_aina/api/database.query' }, Buffer.alloc(4 * 1024 ** 2 + 1)))?.status,
     ).toBe(413)
     expect(await m.rows()).not.toContain('不該寫入')
+  })
+
+  test('a tab is for one address: the live one opens no preview under it, nor a preview another', async () => {
+    const [live, preview] = [await open(m.session, 'live'), await open(m.session)]
+    const at = (url: string) => new URL(url).pathname
+    const other = at(m.app.versions[1]?.previewUrl ?? '')
+    expect(other).toMatch(/\/preview\/1\/$/)
+    for (const [tab, place] of [
+      [live, at(m.previewUrl)],
+      [live, other],
+      [preview, at(m.liveUrl)],
+      [preview, other],
+    ] as const) {
+      const page = await p.ask(tab, { whole: true, path: place })
+      expect([tab.app.base, place, page?.status, metaOf(page?.text ?? '')]).toEqual([tab.app.base, place, 404, null])
+      expect((await p.ask(tab, { whole: true, path: `${place}_aina/me` }))?.status).toBe(401)
+    }
+    // Not with what the page of the other one was given either.
+    const borrowed = { ...live, token: preview.token }
+    expect((await p.ask(borrowed, { whole: true, path: `${at(m.previewUrl)}_aina/me` }))?.status).toBe(401)
+    const wish = { nodeId: m.trip, version: 'live', path: at(m.previewUrl).slice(at(m.liveUrl).length - 1) }
+    const opened = await m.s.world.invoke(m.session, 'browser.open', { projectId: m.project, app: wish })
+    expect(opened).toMatchObject({ ok: false, error: { code: 'invalid' } })
+  })
+
+  test('what a tab’s page was given is worth nothing over HTTP or in another tab, nor a person’s in a tab', async () => {
+    const [one, two] = [await open(m.session, 'live'), await open(m.session, 'live')]
+    expect((await p.ask({ ...one, token: two.token }, {}))?.status).toBe(401)
+    expect((await p.ask(one, {}))?.status).toBe(200)
+
+    const page = await p.ask(one, { path: '/' })
+    const [meta, script] = [metaOf(page?.text ?? ''), page?.text.match(/src="([^"]+\.js)"/)?.[1] ?? '']
+    expect((await p.ask(one, { whole: true, path: script }))?.status).toBe(200)
+    const headers = { ...says.asking, authorization: `Bearer ${meta?.token}` }
+    for (const [path, status] of [
+      ['_aina/me', 401],
+      [script, 404],
+    ] as const) {
+      expect([path, (await m.s.fetch(new URL(path, one.app.base).href, { headers })).status]).toEqual([path, status])
+    }
+    const person = await visitor(m.s, m.s.world.login(m.ann.id)).open(m.liveUrl)
+    expect((await person.ask('me')).status).toBe(200)
+    expect((await p.ask({ ...one, token: person.meta?.token }, {}))?.status).toBe(401)
+    expect((await p.ask(one, { whole: true, path: person.script() }))?.status).toBe(404)
+  })
+
+  test('an agent whose owner never let it use a browser opens no app, and is told nothing of it', async () => {
+    const w = m.s.world
+    const agent = w.agent(m.ann, '沒有瀏覽器', { grants: [{ project: m.project, role: 'develop' }] })
+    const [before, session] = [p.opened.length, w.agentSession(agent)]
+    const ask = (app: object) => w.invoke(session, 'browser.open', { projectId: m.project, app })
+    const real = await ask({ nodeId: m.trip, version: 'live' })
+    expect(real.ok).toBe(false)
+    expect(real).toEqual(await ask({ nodeId: w.unknownNodeId(), version: 'live' }))
+    expect(p.opened.length).toBe(before)
   })
 
   test('a node hidden from agents is not there in the page, for the agent or for a person', async () => {
@@ -382,6 +465,7 @@ describe('who answers a page an agent tries out', () => {
       expect((await m.s.world.invoke(m.session, 'browser.open', { projectId: m.project, app })).ok).toBe(false)
       const at = p.opened.at(-1)
       if (!at) throw new Error('nothing opened')
+      await loaded(at)
       expect([stays, (await p.ask(at, {}))?.status]).toEqual([stays, status])
     }
   })
@@ -436,9 +520,8 @@ describe('who answers a page an agent tries out', () => {
 
   test('errors of a try are not listed among those people had', async () => {
     const at = await open(m.session)
-    const headers = [['origin', new URL(at.app.base).origin]] as const
     const error = JSON.stringify({ message: '測試時壞掉', stack: '', path: '/' })
-    expect((await p.ask(at, { method: 'POST', path: '/_aina/error', headers }, error))?.status).toBe(200)
+    expect((await p.ask(at, { method: 'POST', path: '/_aina/error' }, error))?.status).toBe(200)
     expect((await overview(m.s.world, m.session, m.project, m.trip)).runtimeErrors).toEqual([])
   })
 
@@ -533,7 +616,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     await closeAll()
     const t = await open()
     expect(t.version).toBe(m.app.versions[0]?.number ?? -1)
-    expect(t.url).toBe(`${m.previewUrl}/`)
+    expect(t.url).toBe(m.previewUrl)
     await settled(async () => (await textOf(t.tab)).includes('hello Rakazo'))
     expect(await order(t.tab, { do: 'me' })).toContain(`"id":"${m.agent.id}","name":"Rakazo","preview":true`)
     await order(t.tab, { do: 'fail' }).catch(() => undefined)
@@ -624,7 +707,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     expect(said).not.toContain('薪資')
     // Nothing that is not made for pages is there either.
     expect(await order(t.tab, { do: 'call', name: 'projects.get', body: {} })).toContain('404')
-    expect(await order(t.tab, { do: 'reach', url: '/_aina/enter?code=x' })).toContain('reached 404')
+    expect(await order(t.tab, { do: 'reach', url: '~/_aina/nothing' })).toContain('reached 404')
   })
 
   test('its program reaches its own address and nothing else', async () => {
@@ -632,7 +715,8 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     const t = await open()
     for (const url of [
       `${m.s.site}/healthz`,
-      `${m.liveUrl}/_aina/me`,
+      `${m.liveUrl}_aina/me`,
+      `${m.s.site}/api/actions/projects.get`,
       'https://example.com/',
       'http://127.0.0.1:22/',
     ]) {
@@ -640,13 +724,13 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     }
     const socket = `${m.s.site.replace('http', 'ws')}/api/browser/live`
     expect(await order(t.tab, { do: 'socket', url: socket })).toContain('blocked')
-    expect(await order(t.tab, { do: 'reach', url: '/_aina/me' })).toContain('reached 200')
+    expect(await order(t.tab, { do: 'reach', url: '~/_aina/me' })).toContain('reached 200')
   })
 
   test('its address stays closed in every other tab, and its tab is for nothing else', async () => {
     await closeAll()
     const t = await open()
-    for (const url of [`${m.previewUrl}/`, `${m.liveUrl}/`, `${m.s.site}/`]) {
+    for (const url of [m.previewUrl, m.liveUrl, `${m.s.site}/`]) {
       expect(await refusal('browser.open', { url })).toContain('不能連到')
       const mine = await m.s.world.invoke(annSession(), 'browser.visit', { projectId: project, tab: null, url })
       expect(mine.ok ? 'ok' : mine.error.message).toContain('不能連到')
@@ -723,7 +807,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     const save = `(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['${typed}'])); a.download = 'h.txt'; a.click() })()`
     await run(live.tab, save)
     const { body } = await m.insert(typed)
-    const post = `fetch('/_aina/api/database.write_rows', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '${JSON.stringify(body)}' })`
+    const post = `(({ base, token }) => fetch(base + '_aina/api/database.write_rows', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: '${JSON.stringify(body)}' }))(JSON.parse(document.querySelector('meta[name="aina-app"]').content))`
     await run(live.tab, post)
     expect(await m.rows()).not.toContain(typed)
     await control('give_back')
@@ -767,7 +851,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     await Bun.sleep(100)
     await control('give_back')
     watching?.close()
-    expect((await browse<Opened>('read', { tab: t.tab })).url).toBe(`${m.liveUrl}/`)
+    expect((await browse<Opened>('read', { tab: t.tab })).url).toBe(m.liveUrl)
     await settled(async () => (await textOf(t.tab)).includes('hello Rakazo'))
     await Bun.sleep(2_000)
     expect(await m.rows()).not.toContain(typed)
@@ -813,7 +897,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     for (const bytes of [6e6, 40e6]) {
       expect([bytes, await order(t.tab, { do: 'send', ms: bytes })]).toEqual([bytes, expect.stringContaining('413')])
     }
-    expect(await order(t.tab, { do: 'reach', url: '/_aina/me' })).toContain('reached 200')
+    expect(await order(t.tab, { do: 'reach', url: '~/_aina/me' })).toContain('reached 200')
   })
 
   test('paused, its page writes nothing on its own', async () => {

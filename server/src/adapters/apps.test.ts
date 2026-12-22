@@ -1,20 +1,30 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { existsSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { AppOverview } from '../apps/service'
+import { frameSandbox } from '../core/app-frame'
 import type { NodeId, ProjectId } from '../core/ids'
+import { storeOf } from '../gate/gate'
 import {
   type Checkout,
   checkout,
   createNode,
+  type OpenedApp,
   onward,
   overview,
   publish,
   type ServedWorld,
+  says,
   serveWorld,
   visitor,
 } from '../testing/apps'
 import { filesClient } from '../testing/files'
 import { cleanupTempDirs } from '../testing/tmp'
 import type { TestAgent, TestUser } from '../testing/world'
+import { appPolicy, framePolicy, outsideHost } from './app-policy'
+
+// Every test here builds and pushes for real, which takes a while on a busy machine.
+setDefaultTimeout(30_000)
 
 let s: ServedWorld
 let ann: TestUser
@@ -28,8 +38,9 @@ let secret: NodeId
 let page: NodeId
 let repo: Checkout
 let app: AppOverview
-let origin: string
-let previewOrigin: string
+/** Where the live version is, and where the first one can be previewed. */
+let live: string
+let preview: string
 
 const write = async (files: Record<string, string>, message = '改') => {
   // A page made since has put its template in the repo.
@@ -39,7 +50,6 @@ const write = async (files: Record<string, string>, message = '改') => {
   if (r.code !== 0) throw new Error(r.out)
   app = await overview(s.world, ann.session, project, page)
 }
-const originOf = (url: string | null | undefined) => new URL(url ?? '').origin
 const loginOf = (u: TestUser) => visitor(s, s.world.login(u.id))
 
 beforeAll(async () => {
@@ -63,10 +73,10 @@ beforeAll(async () => {
     { [`${app.folder}/aina.json`]: manifest, [`${app.folder}/src/main.tsx`]: "document.title = '一'" },
     '第一版',
   )
-  previewOrigin = originOf(app.versions[0]?.previewUrl)
+  preview = app.versions[0]?.previewUrl ?? ''
   await publish(w, ann, project, page, app.versions[0]?.buildId ?? null)
   app = await overview(w, ann.session, project, page)
-  origin = originOf(app.live?.url)
+  live = app.live?.url ?? ''
 })
 afterAll(async () => {
   await s.close()
@@ -79,127 +89,406 @@ const basis = async () =>
   (await s.world.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })).basis
 
 describe('opening an app', () => {
-  test('a person who is logged in at Aina arrives logged in, with a cookie Aina never sees the other way', async () => {
+  test('a person who is logged in at Aina gets the page, with what it needs to ask for things itself', async () => {
     const b = loginOf(bo)
-    const r = await b.open(`${origin}/list?tab=2`)
-    expect(r.status).toBe(200)
-    expect(r.url).toBe(`${origin}/list?tab=2`)
-    expect(r.body).toContain('<title>行程地圖</title>')
-    expect(r.body).toMatch(/<script type="module" src="\/app-[A-Z0-9]+\.js">/)
-    expect([...b.cookies(new URL(origin).host).keys()]).toEqual(['aina_app'])
-    expect([...b.cookies(new URL(s.site).host).keys()]).toEqual(['aina_login'])
-    const script = r.body.match(/src="(\/app-[A-Z0-9]+\.js)"/)?.[1]
-    expect(await (await b.request(`${origin}${script}`)).text()).toContain('"一"')
-  })
-
-  test('every answer keeps the page in: nothing outside to load, to call, or to be framed by', async () => {
-    const b = loginOf(bo)
-    const { headers } = await b.open(origin)
-    const csp = headers.get('content-security-policy') ?? ''
-    for (const rule of ["default-src 'none'", "connect-src 'self'", "frame-ancestors 'none'", "worker-src 'none'"]) {
-      expect(csp).toContain(rule)
-    }
-    expect(csp).not.toContain('unsafe')
-    expect(csp).toContain('sandbox allow-scripts allow-same-origin')
-    expect(headers.get('connection-allowlist')).toBe('(response-origin)')
-    // The page on the way to Aina is the one without it, and has nothing of the app in it.
-    const passage = await visitor(s, null).request(origin)
-    expect(passage.headers.get('connection-allowlist')).toBeNull()
-    expect(passage.headers.get('content-security-policy')).toBe(csp)
-    expect(await passage.text()).not.toContain('<script')
-    const outside = await s.fetch(`${origin}/_aina/me`)
-    expect(outside.status).toBe(401)
-    expect(outside.headers.get('content-security-policy')).toBe(csp)
+    const a = await b.open(`${live}list?tab=2`)
+    expect(a.status).toBe(200)
+    expect(a.body).toContain('<title>行程地圖</title>')
+    expect(a.headers.getSetCookie()).toEqual([])
+    expect(a.headers.get('access-control-allow-origin')).toBeNull()
+    const script = await a.file(a.script())
+    expect(script.headers.get('access-control-allow-origin')).toBe('*')
+    expect(await script.text()).toContain('"一"')
+    expect((await a.ask('me')).status).toBe(200)
+    // The next page has the same address for the same file, so the browser has it already.
+    expect((await b.open(live)).script()).toBe(a.script())
+    expect((await loginOf(bo).open(live)).script()).not.toBe(a.script())
   })
 
   test('someone who is not logged in is sent to log in, and their way back is kept', async () => {
-    const r = await visitor(s, null).open(`${origin}/list`)
-    const url = new URL(r.url)
-    expect(url.origin + url.pathname).toBe(`${s.site}/open-app`)
-    expect(url.searchParams.get('to')).toBe('/list')
+    const res = await visitor(s, null).request(`${live}list?tab=2`, { headers: says.opening })
+    const to = new URL((await onward(res)) ?? '')
+    expect(to.origin + to.pathname).toBe(`${s.site}/open-app`)
+    expect(to.searchParams.get('to')).toBe(`${new URL(live).pathname}list?tab=2`)
+    // A frame cannot show the login page, so it says what to do.
+    const framed = await visitor(s, null).open(live)
+    expect([framed.status, framed.meta]).toEqual([401, null])
+    expect(framed.body).toContain('需要登入')
   })
 
-  test('no access, no such app, and an app that is not live all look the same', async () => {
+  test('an app that moved by itself asks whoever holds the frame to put it in again', async () => {
+    const res = await visitor(s, null).request(`${live}list`, { headers: says.moving })
+    const body = await res.text()
+    expect(body).toContain('/app/_aina/hop.js')
+    expect(body).not.toContain('aina-app')
+    // Safari does send the login along, and then there is nothing to ask for.
+    expect(await (await loginOf(bo).request(`${live}list`, { headers: says.moving })).text()).toContain('aina-app')
+  })
+
+  test('no access, no such app, no such version and one that is not live all look the same', async () => {
     const w = s.world
     const stranger = w.user('路人')
     const draft = await createNode(w, ann.session, project, 'app', 'draft')
     await overview(w, ann.session, project, draft)
     const label = w.aina.aina.apps.hostOf(draft)?.label
-    const missing = await loginOf(ann).open(`http://no-such-app.localhost:${s.port}/`)
-    expect(missing.status).toBe(404)
-    for (const [who, at] of [
-      [stranger, origin],
-      [ann, `http://${label}.localhost:${s.port}`],
-      [bo, previewOrigin],
+    const look = async (who: TestUser | null, at: string, headers: Record<string, string>) => {
+      const r = await visitor(s, who && w.login(who.id)).request(at, { headers })
+      return { status: r.status, body: await r.text(), headers: { ...Object.fromEntries(r.headers), date: '' } }
+    }
+    for (const headers of [says.opening, says.framing]) {
+      const missing = await look(ann, '/app/no-such-app/', headers)
+      expect(missing.status).toBe(404)
+      for (const [who, at] of [
+        [stranger, live],
+        [ann, `/app/${label}/`],
+        [ann, `/app/${label}/preview/99/`],
+        [bo, preview],
+        [ann, '/app/'],
+        [ann, '/app/_aina/'],
+        [ann, '/app/No_Such/'],
+      ] as const) {
+        expect({ at, ...(await look(who, at, headers)) }).toEqual({ at, ...missing })
+      }
+      // Nor can someone who is not logged in tell. The page repeats the address they came for.
+      const before = await look(null, '/app/no-such-app/', headers)
+      const there = await look(null, live, headers)
+      const named = (at: string) => encodeURIComponent(new URL(at, s.site).pathname)
+      expect(there.body.replaceAll(named(live), named('/app/no-such-app/'))).toBe(before.body)
+      expect(there.status).toBe(before.status)
+    }
+    const none = await s.fetch(`${s.site}/app/no-such-app/_aina/me`, { headers: says.asking })
+    const some = await s.fetch(`${live}_aina/me`, { headers: says.asking })
+    expect([some.status, await some.text()]).toEqual([none.status, await none.text()])
+  })
+
+  test('without the slash it goes to the address with one, whether or not there is an app', async () => {
+    for (const label of [live.split('/').at(-2), 'no-such-app']) {
+      const r = await s.fetch(`${s.site}/app/${label}?a=1`, { headers: says.opening })
+      expect([r.status, r.headers.get('location')]).toEqual([308, `/app/${label}/?a=1`])
+    }
+  })
+})
+
+describe('the page around an app opened by itself', () => {
+  const alone = async (url: string) => {
+    const res = await loginOf(ann).request(url, { headers: says.opening })
+    return { res, body: await res.text(), csp: res.headers.get('content-security-policy') ?? '' }
+  }
+
+  test('is the platform’s own, runs one script, and frames nothing but this app', async () => {
+    const { res, body, csp } = await alone(`${live}list`)
+    expect(res.status).toBe(200)
+    expect(Object.fromEntries(csp.split('; ').map((r) => [r.split(' ')[0], r.slice(r.indexOf(' ') + 1)]))).toEqual({
+      'default-src': "'none'",
+      'script-src': `${s.site}/app/_aina/frame.js`,
+      'style-src': `${s.site}/app/_aina/page.css`,
+      'frame-src': live,
+      'frame-ancestors': "'none'",
+      'base-uri': "'none'",
+      'form-action': "'none'",
+      'object-src': "'none'",
+    })
+    expect(body).toContain(`data-base="${new URL(live).pathname}"`)
+    expect(body).not.toContain('aina-app')
+    expect(body.match(/<script/g)).toHaveLength(1)
+    // The frame and what it holds are kept in by the same words.
+    expect(body.match(/<iframe[^>]* sandbox="([^"]+)"/)?.[1]).toBe(frameSandbox)
+    const inside = (await loginOf(ann).open(live)).headers.get('content-security-policy') ?? ''
+    expect(inside.match(/sandbox ([^;]+)/)?.[1]).toBe(frameSandbox)
+    for (const flag of ['same-origin', 'top-navigation', 'popups']) expect(frameSandbox).not.toContain(flag)
+  })
+
+  test('shows the title as text, whatever it says', async () => {
+    const rename = async (title: string) => {
+      const input = { projectId: project, nodeId: page, basis: await basis(), title }
+      await s.world.ok(ann.session, 'tree.rename_node', input)
+    }
+    await rename(`</title><script src="/x.js"></script>" onload="alert(1)`)
+    const { body } = await alone(live)
+    expect(body.match(/<script[^>]*>/g)).toEqual(['<script src="/app/_aina/frame.js">'])
+    expect(body.match(/<iframe[^>]*>/)?.[0]).toMatch(/title="[^"]*" sandbox="[^"]*" allow="[^"]*">$/)
+    expect(body.match(/<\/title>/g)).toHaveLength(1)
+    expect((await loginOf(ann).open(live)).body.match(/<script[^>]*>/g)).toHaveLength(1)
+    await rename('行程地圖')
+  })
+
+  test('is given only to a browser that says it opens a page by itself', async () => {
+    const { 'sec-fetch-dest': _, ...silent } = says.opening
+    const others = ['iframe', 'frame', 'embed', 'object', 'empty', 'Document', 'x'].map((d) => ({
+      ...says.opening,
+      'sec-fetch-dest': d,
+    }))
+    for (const headers of [{}, silent, ...others]) {
+      const res = await loginOf(ann).request(live, { headers })
+      expect(res.headers.get('content-security-policy')).toEndWith(`sandbox ${frameSandbox}`)
+      expect(await res.text()).toContain('aina-app')
+    }
+    for (const headers of [says.opening, says.framing]) {
+      const res = await loginOf(ann).request(live, { headers })
+      expect(res.headers.get('vary')).toContain('Sec-Fetch-Dest')
+      expect(res.headers.get('cache-control')).toBe('private, no-store')
+    }
+  })
+})
+
+describe('what keeps a page in', () => {
+  test('it loads and reaches its own path, and only Aina frames it', async () => {
+    const { headers } = await loginOf(bo).open(live)
+    const csp = headers.get('content-security-policy') ?? ''
+    for (const rule of ["default-src 'none'", `script-src ${live};`, "frame-ancestors 'self'", "worker-src 'none'"]) {
+      expect(csp).toContain(rule)
+    }
+    expect(csp).toContain(`connect-src ${live} ${live.replace('http', 'ws')};`)
+    expect(csp).not.toContain('unsafe')
+    expect(csp).not.toContain('allow-same-origin')
+    expect(headers.get('connection-allowlist')).toBe(`("${live}*" "${live.replace('http', 'ws')}*")`)
+    expect(headers.get('x-robots-tag')).toBe('noindex')
+  })
+
+  test('Aina itself is framed by nobody and frames nothing but apps and files', async () => {
+    const csp = (await s.fetch(`${s.site}/auth/methods`)).headers.get('content-security-policy') ?? ''
+    expect(csp).toContain("frame-ancestors 'none'")
+    const frames = csp.match(/frame-src ([^;]+)/)?.[1]?.split(' ') ?? []
+    expect(frames).toContain(`${s.site}/app/`)
+    for (const f of frames) expect(new URL(f).pathname).toMatch(/^\/(app|api\/files\/content)\/$/)
+  })
+
+  test('sites agreed to reach the app’s own page and nothing else, and only as host names', () => {
+    const at = { origin: 'https://aina.test', base: '/app/trip/' }
+    const site = outsideHost('api.weather.example')
+    if (!site) throw new Error('refused')
+    const [without, agreed] = [appPolicy(at, []), appPolicy(at, [site])]
+    expect(agreed['content-security-policy']).toMatch(/connect-src [^;]* https:\/\/api\.weather\.example;/)
+    expect(agreed['connection-allowlist']).toContain('"https://api.weather.example/*"')
+    for (const rule of ['script-src', 'style-src', 'frame-ancestors', 'form-action', 'sandbox']) {
+      const of = (p: typeof without) => p['content-security-policy']?.split('; ').find((r) => r.startsWith(rule))
+      expect(of(agreed)).toBe(of(without) ?? '')
+    }
+    const no = ['https://evil.example', 'evil.example; script-src *', 'evil.example/path', 'evil.example:444']
+    no.push('*.evil.example', 'EVIL.example', 'localhost', '10.0.0.1', '[::1]', 'evil.example"', 'evil.example\n')
+    no.push('-evil.example', 'evil..example', '')
+    for (const bad of no) expect([bad, outsideHost(bad)]).toEqual([bad, null])
+  })
+
+  /**
+   * Every way in under /app/, whoever asks and however. A new route is under a path tried here, so an
+   * answer that goes out some other way than `handle` shows.
+   */
+  test('nothing at all goes out under /app/ without it', async () => {
+    const w = s.world
+    const a = await loginOf(ann).open(live)
+    const base = new URL(live).pathname
+    const paths = [
+      ...['/app', '/app/', '/app/x', '/app/%', '/app//', '/app/_aina', '/app/_aina/page.css', '/app/_aina/frame.js'],
+      ...['/app/_aina/hop.js', '/app/_aina/none.js', '/app/no-such-app/', base.slice(0, -1), base, `${base}list/3`],
+      ...[`${base}x.png`, `${base}sw.js`, `${base}preview`, `${base}preview/1`, `${base}preview/1/`, `${base}dev/`],
+      ...[`${base}preview/99/`, `${base}preview/x/`, `${base}dev/@vite/client`, `${base}link/abc/`, `${base}api/x`],
+      ...[`${base}_aina`, `${base}_aina/`, `${base}_aina/me`, `${base}_aina/renew`, `${base}_aina/error`],
+      ...[`${base}_aina/api/database.tables`, `${base}_aina/api/none`, `${base}_aina/p/x/app.js`, a.script()],
+      ...[`${base}_aina/file/a/1/b/c/1`, new URL(a.fileUrl('file_01JEXAMPLE0000000000000000', 1)).pathname],
+    ]
+    const token = { authorization: `Bearer ${a.meta?.token}` }
+    const cookie = { cookie: `aina_login=${w.login(ann.id)}` }
+    const asks: Record<string, string>[] = [
+      {},
+      ...[says.opening, says.framing, says.moving, says.asking].flatMap((h) => [h, { ...h, ...cookie }]),
+      { ...says.asking, ...token },
+      { ...says.asking, ...token, range: 'bytes=0-1', 'if-none-match': '*' },
+      { ...says.asking, 'service-worker': 'script' },
+      { ...cookie, 'sec-fetch-site': 'same-origin' },
+      { origin: 'https://evil.example', ...token },
+      { host: 'evil.example' },
+      { connection: 'Upgrade', upgrade: 'websocket' },
+    ]
+    const outer = [base, `${base}preview/1/`].map(
+      (at) => framePolicy({ origin: s.site, base: at })['content-security-policy'] ?? '',
+    )
+    const http = w.aina.http({ port: s.port })
+    const wrong: string[] = []
+    let tried = 0
+    let around = 0
+    for (const path of paths) {
+      for (const headers of asks) {
+        for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'OPTIONS']) {
+          const body = method === 'POST' || method === 'PUT' ? '{}' : null
+          const host = new URL(s.site).host
+          const res = await http.fetch(new Request(`${s.site}${path}`, { method, body, headers: { host, ...headers } }))
+          const get = (name: string) => res.headers.get(name) ?? ''
+          const csp = get('content-security-policy')
+          const isOuter = outer.includes(csp)
+          const shared = get('access-control-allow-origin')
+          const fine =
+            (isOuter ? headers['sec-fetch-dest'] === 'document' : /; sandbox( [a-z -]+)?$/.test(csp)) &&
+            csp.startsWith("default-src 'none'; ") &&
+            !csp.includes('allow-same-origin') &&
+            get('x-content-type-options') === 'nosniff' &&
+            !res.headers.has('access-control-allow-credentials') &&
+            res.headers.getSetCookie().length === 0 &&
+            (shared === '' || (shared === '*' && !get('content-type').includes('text/html')))
+          if (!fine) wrong.push(`${res.status} ${method} ${path} ${JSON.stringify(headers)} ${csp}`)
+          if (isOuter) around++
+          tried++
+        }
+      }
+    }
+    expect(wrong).toEqual([])
+    expect(around).toBeGreaterThan(0)
+    expect(tried).toBeGreaterThan(2000)
+  }, 60_000)
+
+  test('Aina answers no page without an origin, to read or to write, not even with the login', async () => {
+    const cookie = `aina_login=${s.world.login(ann.id)}`
+    const strangers: Record<string, string>[] = [
+      says.asking,
+      { origin: 'null' },
+      { origin: 'null', authorization: 'Bearer aina_x' },
+      // As Safari has it for a picture: the cookie, and no word of an origin.
+      { 'sec-fetch-dest': 'image', 'sec-fetch-mode': 'no-cors', 'sec-fetch-site': 'cross-site' },
+      { 'sec-fetch-dest': 'image', 'sec-fetch-mode': 'no-cors', 'sec-fetch-site': 'same-site' },
+    ]
+    for (const [method, path] of [
+      ['GET', '/'],
+      ['GET', '/healthz'],
+      ['GET', '/auth/methods'],
+      ['GET', '/connect.md'],
+      ['GET', '/scim/v2/Users'],
+      ['GET', '/api/files/content/x/y/1'],
+      ['GET', `/git/${project}.git/info/refs`],
+      ['GET', `/api/browser/live/${project}`],
+      ['GET', `/api/terminal/live/${project}`],
+      ['POST', '/api/actions/account.me'],
+      ['POST', '/mcp'],
     ] as const) {
-      const r = await loginOf(who).open(at)
-      expect([r.status, r.body]).toEqual([404, missing.body])
+      for (const from of strangers) {
+        const body = method === 'GET' ? null : '{}'
+        const r = await s.fetch(`${s.site}${path}`, { method, body, headers: { cookie, ...from } })
+        expect([method, path, from, r.status]).toEqual([method, path, from, 403])
+      }
     }
+    // Following a link from somewhere else, and what is not a browser, go on as before.
+    const link = { ...says.opening, 'sec-fetch-site': 'cross-site' }
+    expect((await s.fetch(`${s.site}/auth/methods`, { headers: { cookie, ...link } })).status).toBe(200)
+    expect((await s.fetch(`${s.site}/auth/methods`)).status).toBe(200)
   })
 
-  test('a code works once, for one minute, at one address and in one browser', async () => {
-    const b = loginOf(bo)
-    const start = await b.request(`${origin}/`)
-    const back = (await b.request((await onward(start)) ?? '')).headers.get('location') ?? ''
-    expect(back).toStartWith(`${origin}/_aina/enter?code=`)
-    // Someone else's browser: a link with a code of theirs must not log this person in as them.
-    expect((await visitor(s, null).request(back)).status).toBe(403)
-    expect((await b.request(back)).status).toBe(303)
-    const state = b.cookies(new URL(origin).host)
-    expect((await b.request(back)).status).toBe(403)
-    expect(state.has('aina_app_state')).toBe(false)
-
-    const codeFor = async (who: ReturnType<typeof visitor>) => {
-      const sent = await who.request(`${origin}/`)
-      const to = (await who.request((await onward(sent)) ?? '')).headers.get('location') ?? ''
-      return { to, cookie: `aina_app_state=${who.cookies(new URL(origin).host).get('aina_app_state')}` }
+  test('an app’s own files are no script for Aina’s pages, nor a worker', async () => {
+    const a = await loginOf(ann).open(live)
+    for (const site of ['same-origin', 'same-site']) {
+      const headers = { 'sec-fetch-dest': 'script', 'sec-fetch-mode': 'no-cors', 'sec-fetch-site': site }
+      expect((await a.file(a.script(), headers)).status).toBe(404)
     }
-    const replayed = await codeFor(loginOf(bo))
-    const use = (to: string, cookie: string) => s.fetch(to, { headers: { cookie } })
-    expect((await use(replayed.to, replayed.cookie)).status).toBe(303)
-    expect((await use(replayed.to, replayed.cookie)).status).toBe(403)
-    const elsewhere = await codeFor(loginOf(ann))
-    expect((await use(elsewhere.to.replace(origin, previewOrigin), elsewhere.cookie)).status).toBe(403)
-    const late = await codeFor(loginOf(bo))
-    s.advance(61_000)
-    expect((await use(late.to, late.cookie)).status).toBe(403)
-    expect((await b.request(`${origin}/_aina/me`)).status).toBe(200)
+    expect((await a.file(a.script(), { ...says.asking, 'service-worker': 'script' })).status).toBe(404)
+  })
+})
+
+test('a version from before apps had a path is built again from its own commit when someone opens it', async () => {
+  const w = s.world
+  const buildId = app.live?.buildId ?? ''
+  const before = await overview(w, ann.session, project, page)
+  const h = w.aina.gate.open(ann.session, project, { mode: 'write', role: 'owner' })
+  if (!h.ok) throw new Error('no project')
+  const { log, paths } = storeOf(h.value)
+  const old = join(paths.appBuilds, buildId, 'files', 'app-OLD0.js')
+  writeFileSync(old, "fetch('/_aina/me')")
+  log.run(`UPDATE app_builds SET format = 1, files = '["app-OLD0.js"]' WHERE id = ?`, [buildId])
+
+  const [a, b] = await Promise.all([loginOf(bo).open(live), loginOf(vi).open(live)])
+  expect([a.status, b.status]).toEqual([200, 200])
+  expect(a.body).not.toContain('OLD0')
+  expect(await (await a.file(a.script())).text()).toContain('"一"')
+  expect(existsSync(old)).toBe(false)
+  expect((await a.ask('me')).status).toBe(200)
+  const after = await overview(w, ann.session, project, page)
+  expect(after.versions).toEqual(before.versions)
+  expect(after.live).toEqual(before.live)
+})
+
+describe('what a page is given to ask with', () => {
+  test('it runs out, is changed for a new one, and an old one that turns up again ends the page', async () => {
+    const a = await loginOf(bo).open(live)
+    const old = { authorization: `Bearer ${a.meta?.token}` }
+    const me = async () => (await a.ask('me')).status
+    s.advance(14 * 60_000)
+    expect(await me()).toBe(200)
+    expect(await a.renew()).toBe(200)
+    // What was on its way when it changed still arrives, for a moment.
+    expect((await a.ask('me', { headers: old })).status).toBe(200)
+    s.advance(60_000)
+    expect((await a.ask('me', { headers: old })).status).toBe(401)
+    expect(await me()).toBe(200)
+    // Asleep for a while: too old to use, still good to change.
+    s.advance(3 * 60 * 60_000)
+    expect(await me()).toBe(401)
+    expect(await a.renew()).toBe(200)
+    expect(await me()).toBe(200)
+    s.advance(60_000)
+    expect((await a.ask('renew', { method: 'POST', headers: old })).status).toBe(401)
+    expect(await me()).toBe(401)
+    expect(await a.renew()).toBe(401)
+
+    const idle = await loginOf(bo).open(live)
+    s.advance(13 * 60 * 60_000)
+    expect(await idle.renew()).toBe(401)
   })
 
-  test('the way back never leaves the app', async () => {
-    for (const to of ['https://evil.example/', '//evil.example/', '/\\evil.example', '/_aina/open']) {
-      const r = await loginOf(bo).open(
-        `${s.site}/auth/app?app=${new URL(origin).hostname.split('.')[0]}&state=${'0'.repeat(64)}&to=${encodeURIComponent(to)}`,
-      )
-      expect(new URL(r.url).searchParams.get('to')).toBe('/')
+  test('it opens neither Aina, nor another app, nor another version', async () => {
+    const w = s.world
+    const second = await createNode(w, ann.session, project, 'app', 'second')
+    const built = await overview(w, w.agentSession(agent), project, second)
+    await publish(w, ann, project, second, built.latest?.buildId ?? null)
+    const other = (await overview(w, ann.session, project, second)).live?.url ?? ''
+    const a = await loginOf(ann).open(live)
+    const headers = { ...says.asking, authorization: `Bearer ${a.meta?.token}` }
+    expect((await s.fetch(`${live}_aina/me`, { headers })).status).toBe(200)
+    for (const at of [other, preview]) {
+      expect((await s.fetch(`${at}_aina/me`, { headers })).status).toBe(401)
+      const [mine, theirs] = [new URL(live).pathname, new URL(at).pathname]
+      expect((await a.file(a.script().replace(mine, theirs))).status).toBe(404)
+    }
+    for (const path of ['/api/actions/account.me', '/mcp']) {
+      for (const as of [
+        { authorization: headers.authorization },
+        { cookie: `aina_login=${a.meta?.token}`, origin: s.site },
+      ]) {
+        const init = { method: 'POST', body: '{}', headers: as as Record<string, string> }
+        expect((await s.fetch(`${s.site}${path}`, init)).status).toBe(401)
+      }
+    }
+    // The login by itself is nothing to the app's own requests, and neither is an AI partner's token.
+    const cookie = { cookie: `aina_login=${w.login(ann.id)}` }
+    const bearer = { authorization: `Bearer ${w.agentToken(agent)}` }
+    for (const as of [cookie, bearer] as Record<string, string>[]) {
+      expect((await s.fetch(`${live}_aina/me`, { headers: { ...says.asking, ...as } })).status).toBe(401)
+    }
+    expect((await s.fetch(live, { headers: { ...says.framing, ...bearer } })).status).toBe(401)
+    for (const from of [s.site, 'https://evil.example']) {
+      expect((await a.api('database.query', rowsOf(trips), { origin: from })).status).toBe(403)
     }
   })
 })
 
 describe('what an app may do', () => {
   test('it reads and writes what it declared, as its visitor, and the history says through what', async () => {
-    const b = loginOf(bo)
-    await b.open(origin)
-    const added = await b.api(origin, 'database.write_rows', insert(trips, await basis()))
+    const a = await loginOf(bo).open(live)
+    const added = await a.api('database.write_rows', insert(trips, await basis()))
     expect(added.status).toBe(200)
-    const read = await (await b.api(origin, 'database.query', rowsOf(trips))).json()
+    const read = await (await a.api('database.query', rowsOf(trips))).json()
     expect(JSON.stringify(read)).toContain('清水寺')
-    expect((await b.api(origin, 'database.query', rowsOf(notes))).status).toBe(200)
+    expect((await a.api('database.query', rowsOf(notes))).status).toBe(200)
     const { changes } = await s.world.ok<{ changes: { actor: unknown; via: unknown }[] }>(
       ann.session,
       'history.list_changes',
       { projectId: project, limit: 1 },
     )
     expect(changes[0]).toMatchObject({ actor: { kind: 'human', name: '小博' }, via: { kind: 'app', appId: page } })
-    const me = await (await b.request(`${origin}/_aina/me`)).json()
+    const me = await (await a.ask('me')).json()
     expect(me).toEqual({ ok: true, value: { id: bo.id, name: '小博', preview: false, canWrite: true } })
   })
 
   test('a node it did not declare is not there, by any way of asking', async () => {
-    const b = loginOf(ann)
-    await b.open(origin)
+    const a = await loginOf(ann).open(live)
     const at = await basis()
-    const unknown = await b.api(origin, 'database.query', rowsOf(s.world.unknownNodeId()))
+    const unknown = await a.api('database.query', rowsOf(s.world.unknownNodeId()))
     const same = [unknown.status, await unknown.text()]
     expect(same[0]).toBe(404)
     for (const [action, input] of [
@@ -208,13 +497,13 @@ describe('what an app may do', () => {
       ['apps.versions', { nodeIds: [secret] }],
       ['doc.read', { nodeId: secret }],
     ] as const) {
-      const r = await b.api(origin, action, input)
+      const r = await a.api(action, input)
       expect([r.status, await r.text()]).toEqual(same)
     }
     const all = [
-      await b.api(origin, 'database.tables', {}),
-      await b.api(origin, 'database.sql', { sql: 'SELECT name FROM sqlite_schema' }),
-      await b.api(origin, 'database.sql', { sql: 'SELECT * FROM "薪資"' }),
+      await a.api('database.tables', {}),
+      await a.api('database.sql', { sql: 'SELECT name FROM sqlite_schema' }),
+      await a.api('database.sql', { sql: 'SELECT * FROM "薪資"' }),
     ]
     for (const r of all) {
       const body = await r.text()
@@ -238,23 +527,21 @@ describe('what an app may do', () => {
     expect((await clone.push()).out).toContain('建置成功')
     const { versions } = await overview(w, ann.session, p, reader)
     await publish(w, ann, p, reader, versions[0]?.buildId ?? null)
-    const at = originOf((await overview(w, ann.session, p, reader)).live?.url)
-    const b = loginOf(ann)
-    await b.open(at)
-    expect((await b.api(at, 'database.query', rowsOf(diary))).status).toBe(200)
+    const at = (await overview(w, ann.session, p, reader)).live?.url ?? ''
+    const a = await loginOf(ann).open(at)
+    expect((await a.api('database.query', rowsOf(diary))).status).toBe(200)
     w.hide(ann, p, diary)
-    expect((await b.api(at, 'database.query', rowsOf(diary))).status).toBe(404)
+    expect((await a.api('database.query', rowsOf(diary))).status).toBe(404)
     const { basis: now } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: p })
-    expect((await b.api(at, 'database.write_rows', insert(diary, now))).status).toBe(404)
-    expect(await (await b.api(at, 'database.tables', {})).text()).not.toContain('日記')
+    expect((await a.api('database.write_rows', insert(diary, now))).status).toBe(404)
+    expect(await (await a.api('database.tables', {})).text()).not.toContain('日記')
     // The person still has it in Aina itself.
     await w.ok(ann.session, 'database.query', { projectId: p, nodeId: diary })
   })
 
   test('it cannot write what it only declared to read', async () => {
-    const b = loginOf(ann)
-    await b.open(origin)
-    const r = await b.api(origin, 'database.write_rows', insert(notes, await basis()))
+    const a = await loginOf(ann).open(live)
+    const r = await a.api('database.write_rows', insert(notes, await basis()))
     expect(r.status).toBe(409)
     expect(await r.text()).toContain('沒有宣告要寫入')
   })
@@ -262,15 +549,13 @@ describe('what an app may do', () => {
   test('another project is out of reach even when the visitor owns it', async () => {
     const other = await s.world.createProject(ann, '別的專案')
     const there = await createNode(s.world, ann.session, other, 'database', '別的')
-    const b = loginOf(ann)
-    await b.open(origin)
-    const r = await b.api(origin, 'database.query', { projectId: other, nodeId: there })
+    const a = await loginOf(ann).open(live)
+    const r = await a.api('database.query', { projectId: other, nodeId: there })
     expect(r.status).toBe(404)
   })
 
   test('everything that is not made for apps does not exist there', async () => {
-    const b = loginOf(ann)
-    await b.open(origin)
+    const a = await loginOf(ann).open(live)
     const open = s.world.aina.registry.actions.filter((a) => a.app).map((a) => a.name)
     expect(open.sort()).toEqual([
       'apps.versions',
@@ -286,110 +571,77 @@ describe('what an app may do', () => {
     ])
     for (const def of s.world.aina.registry.actions) {
       if (def.app === true) continue
-      expect([def.name, (await b.api(origin, def.name, def.example)).status]).toEqual([def.name, 404])
+      expect([def.name, (await a.api(def.name, def.example)).status]).toEqual([def.name, 404])
     }
-    for (const path of [
-      '/api/actions/account.me',
-      '/mcp',
-      '/scim/v2/Users',
-      `/git/${project}.git/info/refs`,
-      '/healthz',
-    ]) {
-      const r = await b.request(`${origin}${path}`, { headers: { accept: 'application/json' } })
-      expect(await r.text()).not.toContain('小安')
-      expect(r.headers.get('content-security-policy')).toContain("default-src 'none'")
+    // Nor do Aina's own routes: the same names under the app's path are the app's.
+    for (const path of ['api/actions/account.me', 'mcp', 'scim/v2/Users', `git/${project}.git/info/refs`, 'healthz']) {
+      expect([path, (await s.fetch(`${live}${path}`, { headers: says.asking })).status]).toEqual([path, 404])
     }
   })
 
   test('the project files only when declared', async () => {
-    const b = loginOf(ann)
-    await b.open(origin)
-    expect((await b.api(origin, 'files.list', {})).status).toBe(404)
-    expect((await b.request(`${origin}/_aina/files/file_01JEXAMPLE0000000000000000/1`)).status).toBe(404)
+    const a = await loginOf(ann).open(live)
+    expect((await a.api('files.list', {})).status).toBe(404)
+    expect((await s.fetch(a.fileUrl('file_01JEXAMPLE0000000000000000', 1))).status).toBe(404)
   })
 
   test('a viewer reads and cannot write', async () => {
-    const b = loginOf(vi)
-    await b.open(origin)
-    expect((await b.api(origin, 'database.query', rowsOf(trips))).status).toBe(200)
-    expect((await b.api(origin, 'database.write_rows', insert(trips, await basis()))).status).toBe(403)
-    expect(await (await b.request(`${origin}/_aina/me`)).json()).toMatchObject({ value: { canWrite: false } })
-  })
-
-  test('a write must come from its own page', async () => {
-    const b = loginOf(ann)
-    await b.open(origin)
-    for (const from of [previewOrigin, s.site, 'https://evil.example', 'null']) {
-      const r = await b.api(origin, 'database.query', rowsOf(trips), { origin: from })
-      expect(r.status).toBe(403)
-    }
-  })
-
-  test('its cookie opens neither Aina nor another app', async () => {
-    const w = s.world
-    const second = await createNode(w, ann.session, project, 'app', 'second')
-    const built = await overview(w, ann.session, project, second)
-    const id = built.latest?.buildId ?? (await overview(w, w.agentSession(agent), project, second)).latest?.buildId
-    await publish(w, ann, project, second, id ?? null)
-    const other = originOf((await overview(w, ann.session, project, second)).live?.url)
-    const b = loginOf(ann)
-    await b.open(origin)
-    const cookie = `aina_app=${b.cookies(new URL(origin).host).get('aina_app')}`
-    const json = { accept: 'application/json' }
-    expect((await s.fetch(`${origin}/_aina/me`, { headers: { cookie, ...json } })).status).toBe(200)
-    for (const at of [other, previewOrigin]) {
-      expect((await s.fetch(`${at}/_aina/me`, { headers: { cookie, ...json } })).status).toBe(401)
-    }
-    const value = cookie.split('=')[1]
-    const asAina = await s.fetch(`${s.site}/api/actions/account.me`, {
-      method: 'POST',
-      headers: { cookie: `aina_login=${value}; ${cookie}`, origin: s.site },
-      body: '{}',
-    })
-    expect(asAina.status).toBe(401)
-    // And Aina refuses writes that name an app as where they come from.
-    const fromApp = await s.fetch(`${s.site}/api/actions/account.me`, {
-      method: 'POST',
-      headers: { cookie: `aina_login=${w.login(ann.id)}`, origin },
-      body: '{}',
-    })
-    expect(fromApp.status).toBe(403)
+    const a = await loginOf(vi).open(live)
+    expect((await a.api('database.query', rowsOf(trips))).status).toBe(200)
+    expect((await a.api('database.write_rows', insert(trips, await basis()))).status).toBe(403)
+    expect(await (await a.ask('me')).json()).toMatchObject({ value: { canWrite: false } })
   })
 })
 
 describe('access is asked again on every request', () => {
-  test('taking someone out, logging out, and disabling the account all end it at once', async () => {
+  test('a smaller role, being taken out, logging out and a disabled account all count at once', async () => {
     const w = s.world
     const di = w.user('小迪')
     w.grant(di, project, 'use', ann)
-    const secretOf = w.login(di.id)
-    const b = visitor(s, secretOf)
-    await b.open(origin)
-    const status = async () => (await b.api(origin, 'database.query', rowsOf(trips))).status
-    expect(await status()).toBe(200)
+    const secret = w.login(di.id)
+    const a = await visitor(s, secret).open(live)
+    const query = async (of = a) => (await of.api('database.query', rowsOf(trips))).status
+    const script = async (of = a) => (await of.file(of.script())).status
+    expect([await query(), await script()]).toEqual([200, 200])
     w.aina.aina.setGrant({ user: di.id }, project, 'view', ann.id)
-    expect((await b.api(origin, 'database.write_rows', insert(trips, await basis()))).status).toBe(403)
+    expect((await a.api('database.write_rows', insert(trips, await basis()))).status).toBe(403)
+
     await w.ok(ann.session, 'members.remove', { projectId: project, userId: di.id })
-    expect(await status()).toBe(401)
+    expect([await query(), await script(), await a.renew()]).toEqual([401, 404, 401])
     w.grant(di, project, 'use', ann)
-    expect(await status()).toBe(200)
+    const back = await visitor(s, secret).open(live)
+    expect(await query(back)).toBe(200)
     await s.fetch(`${s.site}/api/actions/account.logout`, {
       method: 'POST',
-      headers: { cookie: `aina_login=${secretOf}`, origin: s.site },
+      headers: { cookie: `aina_login=${secret}`, origin: s.site },
       body: '{}',
     })
-    expect(await status()).toBe(401)
+    expect([await query(back), await script(back), await back.renew()]).toEqual([401, 404, 401])
+
+    const last = await loginOf(di).open(live)
+    expect(await query(last)).toBe(200)
+    w.aina.aina.disableUser(di.id)
+    expect([await query(last), await script(last), await last.renew()]).toEqual([401, 404, 401])
   })
 
-  test('a page in the trash closes, and opens again when it is restored', async () => {
+  test('an app in the trash closes, and opens again when it is restored', async () => {
     const w = s.world
     const b = loginOf(bo)
-    await b.open(origin)
+    const a = await b.open(live)
     await w.ok(ann.session, 'tree.delete_node', { projectId: project, basis: await basis(), nodeId: page })
-    expect(await (await b.request(`${origin}/`)).text()).not.toContain('<script')
-    expect((await b.open(origin)).status).toBe(404)
+    expect((await a.ask('me')).status).toBe(401)
+    expect((await b.open(live)).status).toBe(404)
     await w.ok(ann.session, 'tree.restore_node', { projectId: project, basis: await basis(), nodeId: page })
-    expect((await b.open(origin)).status).toBe(200)
+    expect((await b.open(live)).status).toBe(200)
+  })
+
+  test('a page of a version that was taken down can ask for nothing more', async () => {
+    const w = s.world
+    const a = await loginOf(bo).open(live)
+    await publish(w, ann, project, page, null)
+    expect([(await a.ask('me')).status, (await a.file(a.script())).status, await a.renew()]).toEqual([401, 404, 401])
+    await publish(w, ann, project, page, app.live?.buildId ?? null)
+    expect((await loginOf(bo).open(live)).status).toBe(200)
   })
 })
 
@@ -400,10 +652,8 @@ describe('versions', () => {
     await write({ [`${app.folder}/src/main.tsx`]: "document.title = '二'" }, '第二版')
     const second = app.versions[0]?.buildId ?? null
     const shown = async () => {
-      const b = loginOf(vi)
-      const { body } = await b.open(origin)
-      const script = body.match(/src="(\/app-[A-Z0-9]+\.js)"/)?.[1]
-      return (await (await b.request(`${origin}${script}`)).text()).includes('"二"') ? 2 : 1
+      const a = await loginOf(vi).open(live)
+      return (await (await a.file(a.script())).text()).includes('"二"') ? 2 : 1
     }
     expect(second).not.toBe(first)
     expect(await shown()).toBe(1)
@@ -429,7 +679,7 @@ describe('versions', () => {
     expect(await publish(w, ann, project, page, first)).toMatchObject({ ok: true })
     expect(await shown()).toBe(1)
     expect(await publish(w, ann, project, page, null)).toMatchObject({ ok: true })
-    expect((await loginOf(vi).open(origin)).status).toBe(404)
+    expect((await loginOf(vi).open(live)).status).toBe(404)
     expect(await publish(w, ann, project, page, first)).toMatchObject({ ok: true })
   })
 
@@ -462,27 +712,23 @@ describe('versions', () => {
   })
 
   test('a preview is for developers, shows the build that was asked for, and only reads', async () => {
-    const w = s.world
     await write({ [`${app.folder}/src/main.tsx`]: "document.title = '三'" }, '第三版')
     const [newest, older] = app.versions
     const b = loginOf(ann)
+    const shown: string[] = []
     for (const v of [older, newest]) {
-      const r = await b.open(v?.previewUrl ?? '')
-      expect(r.status).toBe(200)
-      expect(new URL(r.url).origin).toBe(previewOrigin)
+      const a = await b.open(v?.previewUrl ?? '')
+      expect([a.status, a.base]).toEqual([200, `${new URL(live).pathname}preview/${v?.number}/`])
+      shown.push(await (await a.file(a.script())).text())
     }
-    const { body } = await b.open(previewOrigin)
-    const script = body.match(/src="(\/app-[A-Z0-9]+\.js)"/)?.[1]
-    expect(await (await b.request(`${previewOrigin}${script}`)).text()).toContain('"三"')
-    expect((await b.api(previewOrigin, 'database.query', rowsOf(trips))).status).toBe(200)
-    const wrote = await b.api(previewOrigin, 'database.write_rows', insert(trips, await basis()))
+    expect(shown.map((code) => code.includes('"三"'))).toEqual([false, true])
+    const a = await b.open(newest?.previewUrl ?? '')
+    expect((await a.api('database.query', rowsOf(trips))).status).toBe(200)
+    const wrote = await a.api('database.write_rows', insert(trips, await basis()))
     expect(wrote.status).toBe(409)
     expect(await wrote.text()).toContain('只能讀資料')
-    expect(await (await b.request(`${previewOrigin}/_aina/me`)).json()).toMatchObject({
-      value: { preview: true, canWrite: false },
-    })
+    expect(await (await a.ask('me')).json()).toMatchObject({ value: { preview: true, canWrite: false } })
     expect((await loginOf(bo).open(newest?.previewUrl ?? '')).status).toBe(404)
-    void w
   })
 })
 
@@ -519,31 +765,57 @@ test('a document, a sheet and a file it declared are read through its own addres
     expect(pushed.code).toBe(0)
     const { versions } = await overview(w, ann.session, p, showing)
     await publish(w, ann, p, showing, versions[0]?.buildId ?? null)
-    return originOf((await overview(w, ann.session, p, showing)).live?.url)
+    return (await overview(w, ann.session, p, showing)).live?.url ?? ''
   }
 
   const at = await declare({ read: [doc, sheet], files: true })
-  const b = loginOf(ann)
-  await b.open(at)
+  const a = await loginOf(ann).open(at)
   const value = async (action: string, input: object) =>
-    ((await (await b.api(at, action, input)).json()) as { value: Record<string, unknown> }).value
+    ((await (await a.api(action, input)).json()) as { value: Record<string, unknown> }).value
   expect((await value('doc.read', { nodeId: doc })).markdown).toContain('第一天去清水寺')
   expect((await value('sheet.read', { nodeId: sheet, tab: '工作表1', range: 'A1:B1' })).values).toEqual([
     ['機票', 12000],
   ])
   expect(await value('files.list', {})).toMatchObject({ total: 1, files: [{ id: page.id, name: 'note.html' }] })
-  const url = `${at}/_aina/files/${page.id}/${page.version}`
-  const file = await b.request(url)
+  const url = a.fileUrl(page.id, page.version)
+  const file = await s.fetch(url, { headers: says.asking })
   expect(file.status).toBe(200)
   expect(await file.text()).toContain('top.stolen')
-  // Someone's upload must not become a page with the app's session.
-  expect(file.headers.get('content-security-policy')).toContain('sandbox')
-  expect(file.headers.get('content-security-policy')).not.toContain('allow-same-origin')
+  // Someone's upload must not become a page that runs.
+  expect(file.headers.get('content-security-policy')).toEndWith('; sandbox')
+  const etag = file.headers.get('etag') ?? ''
+  const unchanged = await s.fetch(url, { headers: { 'if-none-match': etag } })
+  expect([unchanged.status, unchanged.headers.get('content-security-policy')]).toEqual([
+    304,
+    file.headers.get('content-security-policy'),
+  ])
+  const part = await s.fetch(url, { headers: { range: 'bytes=0-7' } })
+  expect([part.status, await part.text()]).toEqual([206, '<script>'])
+
+  // An address is for one file, until one time, and the page's own key is what says so.
+  const other = await files.upload('other.txt', '別的檔案')
+  const now = a.meta?.now ?? 0
+  const signed = url.split('/')
+  const swapped = (at: number, part: string) => signed.with(at, part).join('/')
+  const [until = '', mac = ''] = signed.slice(-4, -2)
+  for (const wrong of [
+    swapped(-2, other.id),
+    swapped(-1, String(page.version + 1)),
+    swapped(-4, String(Number(until) + 1)),
+    swapped(-3, (mac.startsWith('A') ? 'B' : 'A') + mac.slice(1)),
+    a.fileUrl(page.id, page.version, now + 2 * 60 * 60_000),
+    a.fileUrl(page.id, page.version, now - 1000),
+  ]) {
+    expect([wrong, (await s.fetch(wrong)).status]).toEqual([wrong, 404])
+  }
+  expect((await s.fetch(a.fileUrl(other.id, other.version))).status).toBe(200)
 
   await declare({ read: [doc] })
-  expect((await b.request(url)).status).toBe(404)
-  expect((await b.api(at, 'sheet.read', { nodeId: sheet })).status).toBe(404)
-  expect((await b.api(at, 'doc.read', { nodeId: doc })).status).toBe(200)
+  expect((await s.fetch(url)).status).toBe(404)
+  const less = await loginOf(ann).open(at)
+  expect((await s.fetch(less.fileUrl(page.id, page.version))).status).toBe(404)
+  expect((await less.api('sheet.read', { nodeId: sheet })).status).toBe(404)
+  expect((await less.api('doc.read', { nodeId: doc })).status).toBe(200)
 })
 
 describe('the tables of a database', () => {
@@ -710,11 +982,10 @@ describe('a relation out of the app', () => {
       expect((await clone.push('宣告')).code).toBe(0)
       const { versions } = await overview(w, ann.session, p, showing)
       await publish(w, ann, p, showing, versions[0]?.buildId ?? null)
-      return originOf((await overview(w, ann.session, p, showing)).live?.url)
+      return (await overview(w, ann.session, p, showing)).live?.url ?? ''
     }
-    const b = loginOf(ann)
-    const ask = async (at: string, action: string, input: object) => {
-      const r = await b.api(at, action, input)
+    const ask = async (a: OpenedApp, action: string, input: object) => {
+      const r = await a.api(action, input)
       return { status: r.status, body: await r.text() }
     }
     const linked = async () => {
@@ -726,8 +997,7 @@ describe('a relation out of the app', () => {
       return rows[0]?.cells.地點
     }
 
-    const at = await declare({ write: [costs] })
-    await b.open(at)
+    const at = await loginOf(ann).open(await declare({ write: [costs] }))
     const write = async (cells: object) => ({
       nodeId: costs,
       basis: await clock(),
@@ -779,14 +1049,13 @@ describe('a relation out of the app', () => {
     expect(conflict.body).toContain('"code":"conflict"')
     for (const id of [places, spot, receipt.id]) expect(conflict.body).not.toContain(id)
     expect(conflict.body).toContain('票')
-    expect((await b.api(at, 'database.save_rows', late)).status).toBe(404)
+    expect((await at.api('database.save_rows', late)).status).toBe(404)
     // What it was not shown stays, whatever else it saves in the row.
     expect((await ask(at, 'database.write_rows', await write({ 地點: null }))).status).toBe(422)
     expect((await ask(at, 'database.write_rows', await write({ 名稱: '船票' }))).status).toBe(200)
     expect(await linked()).toEqual([`山洞 (${spot})`])
 
-    const wider = await declare({ read: [places], write: [costs] })
-    await b.open(wider)
+    const wider = await loginOf(ann).open(await declare({ read: [places], write: [costs] }))
     const seen = await ask(wider, 'database.query', { nodeId: costs })
     expect(seen.body).toContain(`山洞 (${spot})`)
     expect(seen.body).not.toContain('祕密收據')
@@ -817,18 +1086,16 @@ test('an error in the page is kept with its place in the source, for the agent t
     '會壞',
   )
   const newest = app.versions[0]
-  const b = loginOf(ann)
-  const { body } = await b.open(newest?.previewUrl ?? '')
-  const script = body.match(/src="(\/app-[A-Z0-9]+\.js)"/)?.[1] ?? ''
-  const code = await (await b.request(`${previewOrigin}${script}`)).text()
-  const column = code.split('\n')[0]?.indexOf('throw') ?? 0
+  const a = await loginOf(ann).open(newest?.previewUrl ?? '')
+  const code = await (await a.file(a.script())).text()
+  const before = code.slice(0, code.search(/throw new Error\(["'`]壞了/)).split('\n')
   const send = (message: string) =>
-    b.request(`${previewOrigin}/_aina/error`, {
+    a.ask('error', {
       method: 'POST',
-      headers: { origin: previewOrigin, 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         message,
-        stack: `Error: 壞了\n    at ${previewOrigin}${script}:1:${column + 1}`,
+        stack: `Error: 壞了\n    at ${s.site}${a.script()}:${before.length}:${(before.at(-1)?.length ?? 0) + 1}`,
         path: '/',
       }),
     })
