@@ -25,10 +25,14 @@ function SheetPane({ projectId, nodeId, readOnly }: { projectId: ProjectId; node
   const host = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<EditorStatus>('loading')
   const [attempt, setAttempt] = useState(0)
+  // Univer takes focus when it loads, which would end a name still being typed, so a new sheet waits for it.
+  const naming = useWorkspace((s) => s.renaming !== null)
+  const [started, setStarted] = useState(!naming)
+  if (!started && !naming) setStarted(true)
 
   useEffect(() => {
     const container = host.current
-    if (!container || attempt < 0) return
+    if (!container || !started || attempt < 0) return
     const editor = new SheetEditor({
       container,
       projectId,
@@ -39,7 +43,7 @@ function SheetPane({ projectId, nodeId, readOnly }: { projectId: ProjectId; node
     })
     void editor.start()
     return () => editor.dispose()
-  }, [projectId, nodeId, readOnly, attempt])
+  }, [projectId, nodeId, readOnly, attempt, started])
 
   return (
     <section className="sheet-pane" aria-label={text.sheet.label} aria-busy={status === 'loading'}>

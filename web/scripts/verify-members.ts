@@ -522,6 +522,7 @@ try {
   await step('小安把「私人筆記」設成不給 Agent 看，MCP 讀不到', async () => {
     await ann.page.getByRole('link', { name: '私人筆記' }).first().click()
     await ann.page.getByRole('heading', { name: '私人筆記', level: 1 }).waitFor()
+    await ann.page.getByRole('button', { name: '詳細資訊', exact: true }).click()
     await ann.page.getByText('Agent 看得到').waitFor()
     await ann.page.getByRole('button', { name: '不給 Agent 看' }).click()
     await ann.page.getByRole('button', { name: '讓 Agent 看得到' }).waitFor()

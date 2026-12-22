@@ -447,6 +447,7 @@ try {
   })
 
   await step('修改紀錄寫出是哪個 Agent 改了哪一格，並撤銷它', async () => {
+    await ann.page.getByRole('button', { name: '詳細資訊', exact: true }).click()
     const entry = ann.page.locator('.change').filter({ hasText: 'B2' }).filter({ hasText: AGENT }).first()
     await entry.waitFor({ timeout: 8000 })
     await entry.getByText('機票漲價，改成兩萬').waitFor()
@@ -455,6 +456,9 @@ try {
     await entry.getByRole('button', { name: /^撤銷：/ }).click()
     await waitCell(ann.page, 'B2', 18000, 8000)
     await waitCell(ann.page, 'B5', 42000, 4000)
+    await ann.page.reload()
+    await settled(ann.page)
+    await ann.page.getByRole('button', { name: '關閉詳細資訊' }).click()
     await dismissToasts(ann.page)
   })
 
@@ -531,6 +535,44 @@ try {
     await waitCell(ann.page, 'B6', before[2]?.v, 4000)
     const after = [await cell(ann.page, 'A3'), await cell(ann.page, 'B3'), await cell(ann.page, 'B6')]
     assert(JSON.stringify(after) === JSON.stringify(before), `back as it was: ${JSON.stringify([before, after])}`)
+  })
+
+  await step('試算表填滿標題列以下的畫面，開關詳細資訊時跟著縮放', async () => {
+    const gaps = () =>
+      ann.page.evaluate(() => {
+        const box = (s: string) => document.querySelector(s)?.getBoundingClientRect()
+        const [bar, host, side] = [box('.titlebar'), box('.sheet-host'), box('.details')]
+        const canvas = [...document.querySelectorAll('.sheet-host canvas')].map((c) => c.getBoundingClientRect().right)
+        if (!bar || !host) throw new Error('no sheet on the page')
+        const right = side?.left ?? innerWidth
+        return [host.top - bar.bottom, innerHeight - host.bottom, host.left - bar.left, right - Math.max(...canvas)]
+      })
+    const snug = (g: number[]) => g.every((n) => Math.abs(n) <= 1)
+    assert(snug(await gaps()), `fills the main area: ${await gaps()}`)
+    await ann.page.getByRole('button', { name: '詳細資訊', exact: true }).click()
+    await ann.page.waitForTimeout(500)
+    assert(snug(await gaps()), `fills what the details leave: ${await gaps()}`)
+    await ann.page.getByRole('button', { name: '關閉詳細資訊' }).click()
+  })
+
+  await step('慢慢打新試算表的名稱不會被載入打斷，打完就能填格子', async () => {
+    const other = await open(browser, { storage })
+    try {
+      await other.page.goto(`${BASE}/p/${projectId}`)
+      await other.page.getByRole('group', { name: '新增' }).getByRole('button', { name: '試算表', exact: true }).click()
+      const name = other.page.getByRole('main').getByRole('textbox', { name: '名稱' })
+      await name.waitFor()
+      await other.page.waitForTimeout(2000)
+      await other.page.keyboard.type('慢慢取名')
+      await other.page.keyboard.press('Enter')
+      await other.page.getByRole('heading', { name: '慢慢取名', level: 1 }).waitFor()
+      await settled(other.page)
+      await typeInto(other.page, 'A1', 'hello')
+      await settled(other.page)
+      await waitCell(other.page, 'A1', 'hello')
+    } finally {
+      await other.close()
+    }
   })
 
   await step('深色模式', async () => {

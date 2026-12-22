@@ -476,6 +476,11 @@ try {
 
   await step('修改紀錄看得出哪個 Agent 改了哪一塊，撤銷後回到原本', async () => {
     const page = ann.page
+    assert(
+      (await page.locator('.page .change, .page .agent-chip, .page .kind-chip').count()) === 0,
+      'only the title and the text',
+    )
+    await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
     const change = page.locator('li.change').filter({ hasText: '七日券' }).first()
     await change.waitFor({ timeout: 8000 })
     const line = await change.textContent()
@@ -489,6 +494,7 @@ try {
     await page.locator('.doc-editor').getByText('訂 JR Pass（七日券）').waitFor({ state: 'detached', timeout: 8000 })
     const md = (await read()).markdown
     assert(md.includes('* [ ] 訂 JR Pass\n') && !md.includes('七日券'), `undone on the server:\n${md}`)
+    await page.getByRole('button', { name: '關閉詳細資訊' }).click()
     await dismissToasts(page)
   })
 

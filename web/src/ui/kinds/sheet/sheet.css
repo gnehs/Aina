@@ -1,16 +1,8 @@
-/* A sheet uses the page's full width: the reading column suits prose, not a grid. */
-.page:has(> .sheet-pane) {
-  max-width: none;
-}
-
 .sheet-pane {
   position: relative;
-  margin-block: 20px 32px;
-  /* Tall enough to work in, short enough that the page's history stays reachable below. */
-  block-size: clamp(360px, 72dvh, 960px);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-m);
-  overflow: hidden;
+  min-block-size: 0;
+  /* Keeps the sheet tabs above a phone's home indicator. */
+  margin-block-end: env(safe-area-inset-bottom);
   background: var(--paper);
 }
 
@@ -32,13 +24,4 @@
   gap: 12px;
   margin: 0;
   background: var(--paper);
-}
-
-@container main (max-width: 600px) {
-  .sheet-pane {
-    margin-inline: -20px;
-    border-inline: 0;
-    border-radius: 0;
-    block-size: clamp(320px, 70dvh, 900px);
-  }
 }

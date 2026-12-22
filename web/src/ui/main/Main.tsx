@@ -2,13 +2,16 @@ import { MenuTrigger } from '@ui-sdk/react/menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import { History, Menu as MenuIcon, MoreHorizontal } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import { ancestorsOf, canSeeHistory, type NodeId, type Project, type TreeNode } from '../../domain'
+import { ancestorsOf, canSeeHistory, isReadOnly, type NodeId, type Project, type TreeNode } from '../../domain'
 import { navigate, type Route } from '../../state/router'
 import { type TreeState, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
+import { InlineRename } from '../InlineRename'
 import { NodeIcon, ProjectIcon } from '../icons'
-import { rowMenu, setPanel } from '../overlays'
+import { fillsMain } from '../kinds/registry'
+import { emojiPicker, rowMenu, setPanel } from '../overlays'
 import { nodeKey, projectKey } from '../sidebar/rows'
+import { Details, DetailsButton } from './Details'
 import { NodePage } from './NodePage'
 import { ProjectPage } from './ProjectPage'
 
@@ -93,35 +96,39 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
             </TooltipContent>
           </Tooltip>
         ) : null}
+        {project && node ? <DetailsButton /> : null}
       </header>
 
-      <div className="main-scroll">
-        {route.name === 'home' ? (
-          <EmptyHero title={text.main.nothingSelected} body={text.main.nothingSelectedBody} />
-        ) : !project || tree?.status === 'missing' ? (
-          <EmptyHero title={text.main.notFound} body={text.main.notFoundBody} />
-        ) : tree?.status === 'failed' ? (
-          <div className="page">
-            <p className="muted">
-              {text.main.loadFailed}{' '}
-              <button type="button" className="link-button" onClick={() => void workspace.loadTree(project.id)}>
-                {text.main.retry}
-              </button>
-            </p>
-          </div>
-        ) : tree?.status !== 'ready' ? (
-          <div className="page" aria-busy="true">
-            <p className="muted">{text.main.loading}</p>
-          </div>
-        ) : route.name === 'node' ? (
-          node ? (
-            <NodePage key={node.id} node={node} project={project} />
-          ) : (
+      <div className="main-body">
+        <div className="main-scroll">
+          {route.name === 'home' ? (
+            <EmptyHero title={text.main.nothingSelected} body={text.main.nothingSelectedBody} />
+          ) : !project || tree?.status === 'missing' ? (
             <EmptyHero title={text.main.notFound} body={text.main.notFoundBody} />
-          )
-        ) : (
-          <ProjectPage project={project} nodes={nodes} />
-        )}
+          ) : tree?.status === 'failed' ? (
+            <div className="page">
+              <p className="muted">
+                {text.main.loadFailed}{' '}
+                <button type="button" className="link-button" onClick={() => void workspace.loadTree(project.id)}>
+                  {text.main.retry}
+                </button>
+              </p>
+            </div>
+          ) : tree?.status !== 'ready' ? (
+            <div className="page" aria-busy="true">
+              <p className="muted">{text.main.loading}</p>
+            </div>
+          ) : route.name === 'node' ? (
+            node ? (
+              <NodePage key={node.id} node={node} project={project} />
+            ) : (
+              <EmptyHero title={text.main.notFound} body={text.main.notFoundBody} />
+            )
+          ) : (
+            <ProjectPage project={project} nodes={nodes} />
+          )}
+        </div>
+        {project && node ? <Details key={node.id} node={node} project={project} /> : null}
       </div>
     </main>
   )
@@ -138,8 +145,9 @@ function Crumbs({ project, crumbs, node }: { project: Project; crumbs: TreeNode[
             navigate({ name: 'project', projectId: project.id })
           }}
           aria-current={!node ? 'page' : undefined}
+          aria-label={project.name}
         >
-          <ProjectIcon project={project} size={14} /> {project.name}
+          <ProjectIcon project={project} size={14} /> <span className="crumb-name">{project.name}</span>
         </a>
       </li>
       {crumbs.map((c) => (
@@ -157,12 +165,55 @@ function Crumbs({ project, crumbs, node }: { project: Project; crumbs: TreeNode[
       ))}
       {node ? (
         <li>
-          <span aria-current="page">
-            <NodeIcon kind={node.kind} icon={node.icon} size={14} /> {node.title}
-          </span>
+          {fillsMain(node.kind) && !isReadOnly(project) ? (
+            <EditableCrumb node={node} />
+          ) : (
+            <span aria-current="page">
+              <NodeIcon kind={node.kind} icon={node.icon} size={14} /> {node.title}
+            </span>
+          )}
         </li>
       ) : null}
     </ol>
+  )
+}
+
+/** The name and icon of a node that fills the main area: with no large title below, they are edited here. */
+function EditableCrumb({ node }: { node: TreeNode }) {
+  const editing = useWorkspace((s) => s.renaming?.id === node.id && s.renaming.where === 'title')
+  return (
+    <>
+      <button
+        type="button"
+        className="crumb-icon"
+        aria-label={text.nodeMenu.changeIcon}
+        disabled={node.pending}
+        onClick={(e) => void emojiPicker.open({ payload: { id: node.id }, anchor: e.currentTarget })}
+      >
+        <NodeIcon kind={node.kind} icon={node.icon} size={16} />
+      </button>
+      {editing ? (
+        <InlineRename
+          className="crumb-input"
+          initial={node.title}
+          onCommit={(v) => {
+            workspace.stopRename()
+            void workspace.rename(node.id, v)
+          }}
+          onCancel={() => workspace.stopRename()}
+        />
+      ) : (
+        <button
+          type="button"
+          className="crumb-title"
+          aria-current="page"
+          aria-description={text.nodeMenu.rename}
+          onClick={() => workspace.startRename(node.id, 'title')}
+        >
+          {node.title}
+        </button>
+      )}
+    </>
   )
 }
 

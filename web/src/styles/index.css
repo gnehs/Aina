@@ -869,7 +869,59 @@ textarea {
   }
 }
 
+.crumb-icon,
+.crumb-title {
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+
+.crumb-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 28px;
+  block-size: 28px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.crumb-title {
+  min-inline-size: 0;
+  padding: 3px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: text;
+}
+
+.crumb-input {
+  inline-size: min(320px, 100%);
+  min-inline-size: 0;
+  padding: 2px 5px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-s);
+  background: var(--paper);
+  font-size: 14px;
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+@media (pointer: coarse) {
+  .crumb-icon,
+  .crumb-title {
+    min-block-size: 40px;
+  }
+  /* 16px keeps iOS from zooming the page when the field takes focus. */
+  .crumb-input {
+    font-size: 16px;
+  }
+}
+
 @media (hover: hover) and (pointer: fine) {
+  .crumb-icon:hover:not(:disabled),
+  .crumb-title:hover,
   .breadcrumb a:hover {
     background: var(--hover-main);
     color: var(--ink);
@@ -889,8 +941,19 @@ textarea {
   }
 }
 
+/* On a phone the project shrinks to its icon, so the node's own name has room. */
+@container shell-main (max-width: 420px) {
+  .breadcrumb li:first-child:not(:last-child) .crumb-name {
+    display: none;
+  }
+}
+
 .titlebar-action {
   flex: none;
+
+  &[data-open] {
+    background: var(--hover-main);
+  }
 }
 
 @media (max-width: 520px) {
@@ -899,12 +962,68 @@ textarea {
   }
 }
 
+.main-body {
+  display: flex;
+  flex: 1;
+  min-block-size: 0;
+}
+
+.details {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  inline-size: 320px;
+  border-inline-start: 1px solid var(--line);
+}
+
+.details-fields {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.details-field {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: center;
+  min-block-size: 32px;
+
+  & dt {
+    color: var(--ink-muted);
+  }
+
+  & dd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin: 0;
+  }
+
+  /* A borderless button lines its content up with the other values. */
+  & dd > .button.ghost:first-child {
+    margin-inline-start: -10px;
+  }
+}
+
 .main-scroll {
   flex: 1;
-  min-height: 0;
+  min-inline-size: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   container: main / inline-size;
+}
+
+/* A node whose content takes everything under the title bar and scrolls on its own. */
+.page-fill {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  block-size: 100%;
+}
+
+.page-fill-loading {
+  place-self: center;
 }
 
 .page {
@@ -956,18 +1075,18 @@ textarea {
   }
 }
 
-@media (hover: hover) and (pointer: fine) {
-  button.page-emoji:hover:not(:disabled) {
-    background: var(--hover-main);
-  }
-}
-
 .page-title {
   font-size: 32px;
   line-height: 1.3;
   font-weight: 700;
   letter-spacing: 0.01em;
   overflow-wrap: anywhere;
+}
+
+/* A node's page has nothing but its title above the content. */
+.page > .page-title,
+.page > .page-title-input {
+  margin-block-end: 12px;
 }
 
 .title-button {
