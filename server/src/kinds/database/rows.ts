@@ -191,6 +191,11 @@ export function writeRows(
     log.removed(cellsOf(row), columns)
     tx.del(dbRowsTable, { node_id: nodeId, row_id: id })
   }
+  if (items.some((x) => JSON.stringify(x.cells).length > (x.before ? JSON.stringify(x.before.cells).length : 0))) {
+    const stored = tx.list(dbRowsTable, { node_id: nodeId })
+    const tooBig = stored.length > limits.rows || stored.reduce((sum, r) => sum + r.cells.length, 0) > limits.size
+    if (tooBig) fail.invalid([{ path: 'rows', message: text.database.issues.tooBig }])
+  }
   log.write(tx)
   return {
     nodeId,

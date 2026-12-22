@@ -41,7 +41,16 @@ export type CellValue = string | number | true | readonly string[]
 export type Cells = { readonly [columnId: string]: CellValue }
 export type TableRow = { readonly id: string; readonly pos: string; readonly cells: Cells }
 
-export const limits = { text: 20_000, url: 4000, options: 200, columns: 100, name: 100 } as const
+export const limits = {
+  text: 20_000,
+  url: 4000,
+  options: 200,
+  columns: 100,
+  name: 100,
+  /** Of one database, since every query reads all of it: rows, and characters of stored cells. */
+  rows: 50_000,
+  size: 20_000_000,
+} as const
 
 /** Option ids are recognisable on their own, so a row's search text can leave them out. */
 export const isOptionId = (s: string) => /^opt_[0-9A-Za-z]{1,40}$/.test(s)
