@@ -1124,7 +1124,7 @@ try {
     await page.getByRole('heading', { name: '這個網址不能打開' }).waitFor()
     await page
       .locator('.browser-trouble')
-      .getByText(/\/app\/[^/]+\/preview/)
+      .getByText(/^localhost/)
       .waitFor()
     await page.getByRole('button', { name: new RegExp(`燈具預算.*${AGENT}`) }).click()
 
