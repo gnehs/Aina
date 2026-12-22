@@ -993,6 +993,8 @@ ${example}`,
       act: '在分頁上做一個動作。action：click（點 ref）、click_at（點座標 x、y，只在畫面上有但 browser_read 沒有編號時用）、type（把 text 填進 ref，會取代原本的內容，append 填 true 是接在後面）、select（ref 是下拉選單，options 是要選的文字）、scroll（direction 上或下）、press（key 例如 Enter、Tab、Escape、ArrowDown、Control+a）、back、reload、upload（把檔案庫的 fileIds 放進 ref 指的檔案欄位）、close（關掉分頁）。reason 用一句白話說明為什麼，主人會在紀錄裡看到。read 填 true 會順便回傳動作之後的頁面。付款、送出、發布、刪除這類按鈕會先被攔下，要用 request_approval 取得主人核准，再帶 approvalId 做一次。密碼、驗證碼和信用卡號不能由你填，請用 request_help。',
       screenshot:
         '把分頁目前看得到的範圍拍成圖片。只在版面或圖片本身重要時用；讀文字和找按鈕請用 browser_read。圖片寬 1280、高 800，座標和 click_at 相同。',
+      devtools:
+        '讀一個分頁的開發者工具，找網頁為什麼不能用。show：console（主控台訊息和沒有處理的錯誤，附位置）、network（請求的方法、網址、狀態、大小、時間和失敗原因）。預設只給現在這一頁的；since 填上次回傳的 latest 就只給之後的新內容，換頁前的也算。level 只看這一級以上（debug、info、warning、error，預設 info；network 填 error 只看失敗的請求），contains 只看含有這段文字的，waitSeconds 是還沒有內容時最多等幾秒。第一次讀才開始收集，之後到分頁關閉為止；請求從那時候算起，要看載入時的請求就用 browser_act 的 reload 再讀一次。標頭、cookie、請求和回應的內容，以及主人接手期間發生的事都不提供。',
       requestHelp:
         '請主人接手，例如登入、輸入驗證碼、做真人驗證，或你卡住的時候。message 用一句話說要他做什麼。會等到主人交還或時間到（waitSeconds，最多 50 秒）；回傳 waiting 就用同樣的內容再呼叫一次繼續等。主人接手的時候你看不到畫面，也不能操作。',
       requestApproval:
@@ -1007,6 +1009,22 @@ ${example}`,
       overview: '網頁用：哪些專案有 AI 夥伴正在用瀏覽器，或在等人處理。',
       setAllowed: '允許或不允許自己的一個 AI 夥伴在一個專案使用瀏覽器。預設不允許。',
       admin: '瀏覽器能不能用、為什麼，以及現在用什麼繪圖。',
+    },
+    devtools: {
+      newErrors: (n: number) => `主控台有 ${n} 個新錯誤，用 browser_devtools 看`,
+      nothing: '沒有符合的內容',
+      cleared: '（網頁清除了主控台）',
+      from: {
+        frame: (name: string) => `〔來自 iframe${name ? ` ${name}` : ''}〕`,
+        worker: (name: string) => `〔來自 worker ${name}〕`,
+      },
+      failed: (why: string) => `失敗${why ? ` ${why}` : ''}`,
+      pending: '還沒有回應',
+      cached: '快取',
+      size: (bytes: number) => sizeText(bytes),
+      fresh: '請求從現在開始收集。要看載入時的請求，請用 browser_act 的 reload 重新載入，再讀一次',
+      omitted: (n: number) => `前面還有 ${n} 則沒有列出，可以用 level 或 contains 縮小範圍`,
+      flooded: '這一頁的訊息太多，有些沒有留下',
     },
     /** Put around everything read from a page. `mark` is made up for each answer, so a page cannot write it. */
     outside: (mark: string, page: string) => `<外部網頁 ${mark}>\n${page}\n</外部網頁 ${mark}>`,

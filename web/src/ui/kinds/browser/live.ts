@@ -1,5 +1,6 @@
 /** The live view: one WebSocket that brings pictures and the state of the person's browser, and takes input. */
 import type { DeskState, FrameHead, LiveCommand, LiveMessage } from '../../../../../server/src/actions/browser'
+import type { DevtoolsAnswer, DevtoolsWant } from '../../../../../server/src/browser/devtools-types'
 import type { Spot } from '../../../../../server/src/browser/protocol'
 import { api } from '../../../api/client'
 import type { ProjectId } from '../../../domain'
@@ -22,6 +23,8 @@ export class LiveView {
   private state: LiveState = { link: 'connecting', desk: null, frame: null, point: null, dialog: null, chooser: null }
   /** The last press asked for a new tab behind this one. */
   openBehind = false
+  /** The developer tools of a tab have something new. */
+  onDevtools: (tab: string) => void = () => undefined
   private readonly listeners = new Set<() => void>()
   private readonly socket: LiveSocket
   private canvas: HTMLCanvasElement | null = null
@@ -88,7 +91,15 @@ export class LiveView {
     const r = await this.ask((ask) => ({ type: 'copy', ask }))
     return r?.type === 'copied' ? r.text : ''
   }
-  private ask(command: (ask: number) => LiveCommand): Promise<Extract<LiveMessage, { ask: number }> | null> {
+  /** null: nobody answered, or it is not the person's to ask right now. */
+  async devtools(tab: string, want: DevtoolsWant): Promise<DevtoolsAnswer | null> {
+    const r = await this.ask((ask) => ({ type: 'devtools', ask, tab, want }), 20_000)
+    return r?.type === 'devtools' ? r.answer : null
+  }
+  private ask(
+    command: (ask: number) => LiveCommand,
+    waitMs = 3000,
+  ): Promise<Extract<LiveMessage, { ask: number }> | null> {
     const ask = ++this.asks
     return new Promise((resolve) => {
       const done = (answer: Extract<LiveMessage, { ask: number }> | null) => {
@@ -96,7 +107,7 @@ export class LiveView {
         this.asked.delete(ask)
         resolve(answer)
       }
-      const timer = setTimeout(() => done(null), 3000)
+      const timer = setTimeout(() => done(null), waitMs)
       this.asked.set(ask, done)
       this.send(command(ask))
     })
@@ -137,7 +148,11 @@ export class LiveView {
         return
       case 'menu':
       case 'copied':
+      case 'devtools':
         this.asked.get(m.ask)?.(m)
+        return
+      case 'devtools_new':
+        this.onDevtools(m.tab)
         return
     }
   }

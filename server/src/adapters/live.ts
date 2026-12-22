@@ -60,6 +60,14 @@ const input = z.discriminatedUnion('type', [
 ])
 /** Comes back with the answer. */
 const ask = z.number().int().min(0)
+const want = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('feed'), log: z.string().max(40).nullable(), since: z.number().int().min(0) }),
+  z.object({ kind: z.literal('close') }),
+  z.object({ kind: z.literal('expand'), ref: z.number().int().min(0) }),
+  z.object({ kind: z.literal('detail'), n: z.number().int().min(0) }),
+  z.object({ kind: z.literal('content'), n: z.number().int().min(0) }),
+  z.object({ kind: z.literal('run'), code: z.string().min(1).max(100_000) }),
+])
 const browserCommand = z.discriminatedUnion('type', [
   z.object({ type: z.literal('watch'), tab: z.string().max(16).nullable() }),
   z.object({ type: z.literal('drawn') }),
@@ -84,6 +92,7 @@ const browserCommand = z.discriminatedUnion('type', [
       .nullable(),
   }),
   z.object({ type: z.literal('dialog'), accept: z.boolean(), text: z.string().max(2000) }),
+  z.object({ type: z.literal('devtools'), ask, tab: z.string().max(16), want }),
 ])
 
 const id = z.string().max(16)

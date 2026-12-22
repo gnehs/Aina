@@ -2,6 +2,7 @@
 .browser-pane {
   /* A long row of tabs scrolls; it never makes the pane wider than its room. */
   contain: inline-size;
+  position: relative;
   block-size: 100%;
 }
 

@@ -12,11 +12,23 @@ import {
   Plus,
   RotateCw,
   Smartphone,
+  SquareTerminal,
   UserRound,
   X,
 } from 'lucide-react'
-import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import type { DeskState } from '../../../../server/src/actions/browser'
+import type { DevtoolsWant } from '../../../../server/src/browser/devtools-types'
 import type { PageSize } from '../../../../server/src/browser/protocol'
 import { api } from '../../api/client'
 import type { ProjectId } from '../../domain'
@@ -28,6 +40,8 @@ import { text } from '../../text'
 import { useMediaQuery } from '../hooks'
 import { destination } from './browser/address'
 import { ApprovalCard, ChooserCard, type DeskAgent, DialogCard, HelpCard } from './browser/Cards'
+import { DevTools } from './browser/DevTools'
+import { DevtoolsLogs } from './browser/devtools-log'
 import { type LiveView, useLive } from './browser/live'
 import { PageMenu } from './browser/PageMenu'
 import { type ControlTo, statusOf } from './browser/Side'
@@ -103,6 +117,37 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
     if (linked) live.watch(onScreen ? tabId : null)
   }, [live, tabId, onScreen, linked])
 
+  // Each tab has its own, as in any browser. Those of a tab that is not in front keep collecting.
+  const [logs] = useState(() => new DevtoolsLogs(live))
+  const [withTools, setWithTools] = useState<ReadonlySet<string>>(new Set())
+  const toolsOpen = tabId !== null && withTools.has(tabId)
+  const toolsButton = useRef<HTMLButtonElement>(null)
+  const showTools = (open: boolean) => {
+    if (tabId === null) return
+    if (!open) {
+      logs.close(tabId)
+      if (document.activeElement?.closest('.devtools')) toolsButton.current?.focus()
+    }
+    const next = new Set(withTools)
+    if (open) next.add(tabId)
+    else next.delete(tabId)
+    setWithTools(next)
+  }
+  const askTools = useCallback(
+    (want: DevtoolsWant) => (tabId === null ? Promise.resolve(null) : live.devtools(tabId, want)),
+    [live, tabId],
+  )
+  const onF12 = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key !== 'F12' || tabId === null || !onScreen) return
+    e.preventDefault()
+    showTools(!toolsOpen)
+  })
+  useEffect(() => {
+    const listen = (e: KeyboardEvent) => onF12(e)
+    document.addEventListener('keydown', listen)
+    return () => document.removeEventListener('keydown', listen)
+  }, [])
+
   // The mark in the tree follows at once what this page already knows.
   const standing = desk?.agents.map((a) => `${a.state} ${a.acting} ${!!a.help} ${a.approvals.length}`).join() ?? ''
   // biome-ignore lint/correctness/useExhaustiveDependencies: asked again when an agent's standing changes
@@ -145,11 +190,12 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
   const list = desk?.tabs
   useEffect(() => {
     if (!list) return
+    logs.keep(list)
     const before = known.current
     known.current = new Set(list.map((x) => x.id))
     const opened = before && control ? list.find((x) => !before.has(x.id) && x.opener === tabId) : undefined
     if (opened) setPicked(live.openBehind ? tabId : opened.id)
-  }, [list, control, tabId, live])
+  }, [list, control, tabId, live, logs])
 
   /** Taking over is asking for the keyboard; on touch the person opens it when a field needs it. */
   const wasControl = useRef(control)
@@ -207,7 +253,7 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
   const allowed = desk.agents.filter((a) => a.state !== null)
   const status = agent ? statusOf(agent) : t.status.own
   const hint = agent?.state === 'human' ? t.statusHint.human : agent?.state === 'paused' ? t.statusHint.paused : null
-  /** What the person's own hand needs: in the bar over an agent's tab, beside the tabs over their own. */
+  /** The developer tools, and what the person's own hand needs: in the bar over an agent's tab, beside the tabs over their own. */
   const handTools = (small: boolean) => {
     const look = small ? 'icon-button' : 'button small'
     const size = small ? 17 : 15
@@ -215,6 +261,17 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
     const Layout = wideAnyway ? Smartphone : Monitor
     return (
       <>
+        <button
+          type="button"
+          ref={toolsButton}
+          className="icon-button"
+          aria-label={t.devtools.label}
+          title={t.devtools.open}
+          aria-pressed={toolsOpen}
+          onClick={() => showTools(!toolsOpen)}
+        >
+          <SquareTerminal size={17} strokeWidth={1.75} aria-hidden="true" />
+        </button>
         {control && narrow ? (
           <button
             type="button"
@@ -419,10 +476,23 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
             </p>
           ) : null}
         </div>
+        {tabId !== null && toolsOpen ? (
+          <DevTools
+            key={tabId}
+            log={logs.of(tabId)}
+            ask={askTools}
+            control={control}
+            full={narrow}
+            visible={linked && onScreen}
+            onReload={() => live.send({ type: 'input', input: { type: 'go', to: 'reload' } })}
+            onClose={() => showTools(false)}
+          />
+        ) : null}
       </div>
       <PageMenu
         live={live}
         onOpen={(url, show) => visit(url, undefined, show)}
+        onInspect={() => showTools(true)}
         returnTo={() => (coarse ? null : field.current)}
       />
     </section>

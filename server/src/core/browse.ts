@@ -2,6 +2,10 @@
 export const browserStates = ['on', 'paused', 'human'] as const
 export type BrowserState = (typeof browserStates)[number]
 
+/** How bad a line of a page's console is, mildest first. */
+export const consoleLevels = ['debug', 'info', 'warning', 'error'] as const
+export type ConsoleLevel = (typeof consoleLevels)[number]
+
 /** One line of the browser record. The web words them; `label` and `host` are names from the page. */
 export const browserLogKinds = [
   'open',
@@ -15,6 +19,7 @@ export const browserLogKinds = [
   'reload',
   'upload',
   'screenshot',
+  'devtools',
   'held',
   'help',
   'asked',

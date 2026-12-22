@@ -10,6 +10,7 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import type { AgentLook, DevtoolsAnswer, DevtoolsWant } from '../browser/devtools-types'
 import type { Answer, Link } from '../browser/link'
 import type {
   AgentAction,
@@ -39,6 +40,7 @@ import type { Gate, Handle } from '../gate/gate'
 import { isGone } from '../programs/link'
 import { ProgramFailure } from '../programs/wire'
 import type { AinaDb } from '../store/aina-db'
+import { devtoolsText } from './browser-devtools'
 import type { Files } from './files'
 import { type FinishUpload, receiveFile } from './receiving'
 import { writeMetaFor } from './services'
@@ -143,6 +145,10 @@ export type LiveMessage =
   /** What a menu for the place offers. null: nothing to show, the page may have its own. */
   | { readonly type: 'menu'; readonly ask: number; readonly spot: Spot | null }
   | { readonly type: 'copied'; readonly ask: number; readonly text: string }
+  /** null: no browser to ask, or not the person's to do right now. */
+  | { readonly type: 'devtools'; readonly ask: number; readonly answer: DevtoolsAnswer | null }
+  /** The developer tools have something new: time to ask for it. */
+  | { readonly type: 'devtools_new'; readonly tab: TabId }
 export type FrameHead = { readonly tab: TabId; readonly width: number; readonly height: number }
 export type LiveSink = {
   tell(message: LiveMessage): void
@@ -164,11 +170,14 @@ export type LiveCommand =
   | { readonly type: 'copy'; readonly ask: number }
   | { readonly type: 'resize'; readonly size: PageSize | null }
   | { readonly type: 'dialog'; readonly accept: boolean; readonly text: string }
+  | { readonly type: 'devtools'; readonly ask: number; readonly tab: TabId; readonly want: DevtoolsWant }
 
 type Viewer = {
   readonly sink: LiveSink
   readonly grantee: Grantee
   tab: TabId | null
+  /** Tabs whose developer tools are open, also while another one is in front. */
+  readonly tools: Set<TabId>
   /** A picture is on its way to the screen; the newest one after it waits here, older ones are dropped. */
   drawing: boolean
   next: { head: FrameHead; jpeg: Uint8Array } | null
@@ -380,6 +389,11 @@ export function createBrowser(deps: BrowserDeps) {
         return changed(desk)
       case 'frame':
         for (const v of desk.viewers) if (v.tab === e.value.tab) show(v, e.value, body)
+        return
+      case 'devtools':
+        for (const v of desk.viewers) {
+          if (v.tools.has(e.value.tab)) v.sink.tell({ type: 'devtools_new', tab: e.value.tab })
+        }
         return
       case 'point':
         for (const v of desk.viewers) if (v.tab === e.value.tab) v.sink.tell({ ...e.value, type: 'point' })
@@ -621,6 +635,16 @@ export function createBrowser(deps: BrowserDeps) {
       })
     },
 
+    devtools(h: Handle, tab: TabId, want: AgentLook) {
+      const call = callOf(h)
+      const { desk, lane } = call
+      return asAgent(call, async (step) => {
+        const { value } = await step('look', { profile: desk.key, lane: lane.agentId, tab, want })
+        note(desk, lane.agentId, 'devtools', { host: hostOf(value.tab.url) }, true)
+        return { ...tabShape(value.tab), ...devtoolsText(value.seen, want) }
+      })
+    },
+
     closeTab(h: Handle, tab: TabId) {
       const call = callOf(h)
       return asAgent(call, async (step) => {
@@ -671,6 +695,7 @@ export function createBrowser(deps: BrowserDeps) {
         return {
           ...(input.read ? await reading(call, step, input.tab, 0) : tabShape(value.tab)),
           ...(value.dialog ? { dialog: text.browser.dialog(value.dialog.message, value.dialog.accepted) } : {}),
+          ...(value.newErrors ? { console: text.browser.devtools.newErrors(value.newErrors) } : {}),
           ...(value.newTabs.length ? { newTabs: value.newTabs.map(tabShape) } : {}),
           ...takeDownloads(lane),
         }
@@ -1008,13 +1033,17 @@ export function createBrowser(deps: BrowserDeps) {
     if (actor.kind !== 'human' || !grantee || !allowed(session)) return null
     const desk = deskOf(actor.userId, projectId)
     desk.grantee = grantee
-    const viewer: Viewer = { sink, grantee, tab: null, drawing: false, next: null }
+    const viewer: Viewer = { sink, grantee, tab: null, tools: new Set(), drawing: false, next: null }
     desk.viewers.add(viewer)
     void check().then(async () => {
       if (!desk.tabs.length) await loadTabs(desk)
       changed(desk)
     })
     const watchers = (tab: TabId) => [...desk.viewers].filter((v) => v.tab === tab).length
+    const closeTools = (tab: TabId) => {
+      if (!viewer.tools.delete(tab) || [...desk.viewers].some((v) => v.tools.has(tab))) return
+      void quietly(link?.ask('devtools', { profile: desk.key, tab, want: { kind: 'close' } }))
+    }
     const leave = () => {
       const { tab } = viewer
       viewer.tab = null
@@ -1031,8 +1060,8 @@ export function createBrowser(deps: BrowserDeps) {
       if (held) await quietly(link?.ask('interrupt', { profile: desk.key, lane: t.lane, human: true }))
       await quietly(link?.ask('watch', { profile: desk.key, tab: t.id }))
     }
-    const inControl = () => {
-      const t = desk.tabs.find((x) => x.id === viewer.tab)
+    const inControl = (tab = viewer.tab) => {
+      const t = desk.tabs.find((x) => x.id === tab)
       return !!t && (t.lane === 'owner' || aina.browserState(t.lane as AgentId, projectId) === 'human')
     }
     const control = <N extends 'input' | 'resize' | 'answer_dialog'>(name: N, input: Requests[N]['in']) => {
@@ -1041,6 +1070,16 @@ export function createBrowser(deps: BrowserDeps) {
     /** Always answered: the screen waits for it. */
     const lookUp = async <N extends 'menu' | 'selection'>(name: N, input: Requests[N]['in']) =>
       (inControl() && link ? await link.ask(name, input).catch(() => null) : null)?.value ?? null
+    /** Looking is for whoever may watch the tab. Running code in it is for whoever may work it. */
+    const devtools = async (tab: TabId, want: DevtoolsWant): Promise<DevtoolsAnswer | null> => {
+      if (want.kind === 'close') {
+        closeTools(tab)
+        return null
+      }
+      if (!desk.tabs.some((t) => t.id === tab) || (want.kind === 'run' && !inControl(tab))) return null
+      if (want.kind === 'feed') viewer.tools.add(tab)
+      return (await link?.ask('devtools', { profile: desk.key, tab, want }).catch(() => null))?.value ?? null
+    }
     return {
       command(c: LiveCommand) {
         const { tab } = viewer
@@ -1074,6 +1113,11 @@ export function createBrowser(deps: BrowserDeps) {
             void Promise.resolve(look).then((r) => sink.tell({ type: 'copied', ask, text: r?.text ?? '' }))
             return
           }
+          case 'devtools': {
+            const { ask } = c
+            void devtools(c.tab, c.want).then((answer) => sink.tell({ type: 'devtools', ask, answer }))
+            return
+          }
           case 'resize':
             if (tab !== null) control('resize', { profile: desk.key, tab, size: c.size })
             return
@@ -1089,6 +1133,7 @@ export function createBrowser(deps: BrowserDeps) {
       },
       close() {
         leave()
+        for (const id of [...viewer.tools]) closeTools(id)
         desk.viewers.delete(viewer)
       },
     }
@@ -1162,6 +1207,7 @@ export function createBrowser(deps: BrowserDeps) {
     /** Before the databases close: nothing here may ask them anything after that. */
     close() {
       if (timer) clearInterval(timer)
+      for (const d of desks.values()) d.viewers.clear()
       desks.clear()
     },
     async stop() {

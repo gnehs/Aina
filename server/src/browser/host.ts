@@ -146,6 +146,8 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       const { tab, jpeg } = await inTurn(i, (c, turn) => c.screenshot(i.lane, turn, i.tab))
       return { value: tab, body: jpeg }
     },
+    look: (i) => inTurn(i, (c, turn) => c.look(i.lane, turn, i.tab, i.want)),
+    devtools: async (i) => await chromeOf(i.profile).devtools(i.tab, i.want),
     close_tab: async (i) => {
       await chromeOf(i.profile).closeTab(i.tab, i.lane)
       return {}

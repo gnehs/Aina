@@ -33,6 +33,9 @@ const PORT = Number(process.env.VERIFY_PORT ?? 3985)
 const BASE = `http://localhost:${PORT}`
 const PROJECT = '新家佈置'
 const AGENT = 'Rakazo'
+const TOKEN = 'lamp-token-5519'
+/** Only ever said in the console, never as such in a page's source, which Chromium keeps in its own cache. */
+const SAID = 'lamp-serial-7731'
 const PASSWORD = 'horse-7-電池-staple'
 
 /** The server going away at the end, and this script reading pixels of the picture. */
@@ -52,6 +55,10 @@ const PUBLISH: Record<string, string> = {
   others: 'browser-others',
   filled: 'browser-own-tab',
   'menu-link': 'browser-menu',
+  'devtools-console': 'browser-devtools-console',
+  'devtools-network': 'browser-devtools-network',
+  'devtools-dark': 'browser-devtools-dark',
+  'mobile-devtools': 'browser-mobile-devtools',
   'desktop-dark': 'browser-desktop-dark',
   'mobile-dark': 'browser-mobile-dark',
   'mobile-control': 'browser-mobile-control',
@@ -141,6 +148,22 @@ const shop = Bun.serve({
           '客服',
           `<h1 class="at" style="left:48px;top:104px">聯絡客服</h1><input class="at" style="left:48px;top:170px;width:360px;height:40px" type="file" id="f" onchange="fetch('/upload',{method:'POST',body:this.files[0]}).then(()=>document.getElementById('r').textContent='收到 '+this.files[0].name)"><p class="at" style="left:48px;top:230px" id="r">附上估價單</p>`,
         )
+      case 'GET /remote':
+        return html(
+          '燈光遙控',
+          `<h1 class="at" style="left:48px;top:104px">燈光遙控</h1>
+          <button class="at" style="left:48px;top:170px" onclick="dim()">調暗</button>
+          <button class="at" style="left:200px;top:170px" onclick="fetch('/scene',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({scene:'晚餐',level:40})}).then(r=>r.json()).then(r=>console.log('換成情境',r))">晚餐情境</button>
+          <script>
+            console.log('遙控器已連線', { lamp: '橡木立燈', level: 80, rooms: ['客廳', '書房'] })
+            console.info('<img src=x onerror="document.title=1"> 只是一段文字')
+            console.log('序號', ['lamp', 'serial', '7731'].join('-'))
+            console.warn('電池剩下 %d%%', 12)
+            fetch('/firmware?token=${TOKEN}')
+          </script>`,
+        )
+      case 'POST /scene':
+        return Response.json({ ok: true, scene: '晚餐', lamps: [{ id: 1, level: 40 }] })
       case 'POST /upload':
         uploads.push(await req.text())
         return new Response('ok')
@@ -811,6 +834,161 @@ try {
     assert(await page.evaluate(() => document.activeElement?.className === 'browser-field'), 'the keyboard is lost')
   })
 
+  await step(page, '開發者工具：主控台、網路、執行程式，內容都是純文字，高度可以調', async () => {
+    const tools = page.getByRole('region', { name: '開發者工具' })
+    const button = bar.getByRole('button', { name: '開發者工具' })
+    const go = async (url: string) => {
+      await page.getByRole('textbox', { name: '網址' }).fill(url)
+      await page.keyboard.press('Enter')
+    }
+    await go(`${SITE}/remote`)
+    await page.getByRole('img', { name: '瀏覽器畫面：燈光遙控' }).waitFor()
+    const before = await checkFills(page)
+
+    // Opened after the page said it all.
+    await page.keyboard.press('F12')
+    await tools.waitFor()
+    assert((await button.getAttribute('aria-pressed')) === 'true', 'the button does not show it is open')
+    await tools.getByText('遙控器已連線').waitFor()
+    await tools.getByText('電池剩下 12%').waitFor()
+    await tools.getByText('<img src=x onerror="document.title=1"> 只是一段文字').waitFor()
+    assert((await tools.locator('img, a, iframe').count()) === 0, 'something of the page became a part of this one')
+    const small = await checkFills(page)
+    assert(small.height < before.height && small.width === before.width, `${JSON.stringify(small)}`)
+
+    // An error of the page, counted, and an object opened twice.
+    await pressAt(page, 80, 194)
+    await tools.getByText('Uncaught ReferenceError: dim is not defined').waitFor()
+    await tools.getByRole('img', { name: '2 個錯誤' }).waitFor()
+    await pressAt(page, 260, 194)
+    await tools.getByText('換成情境').waitFor()
+    await tools.getByRole('button', { name: /lamp: '橡木立燈'/ }).click()
+    await tools
+      .getByRole('button', { name: /'客廳', '書房'/ })
+      .last()
+      .click()
+    await tools.getByText("1: '書房'").waitFor()
+
+    const prompt = tools.getByRole('textbox', { name: '執行 JavaScript' })
+    await prompt.fill('document.title')
+    await prompt.press('Enter')
+    await tools.locator('[data-type="result"]', { hasText: '燈光遙控' }).waitFor()
+    await prompt.press('ArrowUp')
+    assert((await prompt.inputValue()) === 'document.title', 'the last command does not come back')
+    await prompt.fill('')
+    await shot(page, 'devtools-console')
+
+    await tools.getByRole('searchbox', { name: '篩選' }).fill('電池')
+    await tools.getByText('遙控器已連線').waitFor({ state: 'detached' })
+    await tools.getByRole('searchbox', { name: '篩選' }).fill('')
+    await tools.getByRole('combobox', { name: '層級' }).selectOption('error')
+    await tools.getByText('電池剩下 12%').waitFor({ state: 'detached' })
+    await tools.getByRole('combobox', { name: '層級' }).selectOption('info')
+    await tools.getByText('電池剩下 12%').waitFor()
+
+    // The network: the keyboard goes between the two, and a request opens beside the list.
+    await tools.getByRole('tab', { name: /主控台/ }).focus()
+    await page.keyboard.press('ArrowRight')
+    assert((await tools.getByRole('tab', { name: '網路' }).getAttribute('aria-selected')) === 'true', 'not moved')
+    await bar.page().getByRole('button', { name: '重新整理', exact: true }).first().click()
+    await tools.getByRole('button', { name: 'remote', exact: true }).waitFor()
+    await tools.locator('tr[data-bad]', { hasText: 'firmware' }).waitFor()
+    await pressAt(page, 260, 194)
+    await tools.getByRole('button', { name: 'POST scene' }).click()
+    await tools.getByText('回應標頭').waitFor()
+    await tools.getByRole('button', { name: '讀取內容' }).click()
+    await tools.locator('pre', { hasText: '"scene": "晚餐"' }).waitFor()
+    await shot(page, 'devtools-network')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await shot(page, 'devtools-dark')
+    await page.emulateMedia({ colorScheme: 'light' })
+    const icons = await checkIconsOpaque(page)
+    assert(icons.length === 0, icons.join('; '))
+
+    // Moved by keys and by dragging; the page follows, and the height is still there after closing.
+    const grip = tools.getByRole('separator', { name: '調整開發者工具的高度' })
+    const height = async () => Math.round((await tools.boundingBox())?.height ?? 0)
+    const first = await height()
+    await grip.press('ArrowUp')
+    assert((await height()) === first + 24, `${first} → ${await height()}`)
+    const at = await grip.boundingBox()
+    assert(at, 'no grip')
+    await page.mouse.move(at.x + 300, at.y + 4)
+    await page.mouse.down()
+    await page.mouse.move(at.x + 300, at.y - 56, { steps: 6 })
+    await page.mouse.up()
+    assert((await height()) === first + 84, `dragged to ${await height()}, not ${first + 84}`)
+    await checkFills(page)
+
+    await tools.getByRole('button', { name: '關閉開發者工具' }).click()
+    await tools.waitFor({ state: 'detached' })
+    assert(await button.evaluate((el) => el === document.activeElement), 'the keyboard is lost')
+    assert((await checkFills(page)).height === before.height, 'the page does not get its room back')
+    await pressAt(page, 600, 500, { button: 'right' })
+    await pick('檢查')
+    await tools.getByText('遙控器已連線').waitFor()
+    assert((await height()) === first + 84, 'the height was not remembered')
+
+    // A page that never stops talking: the picture and the person's clicks do not wait for it.
+    await go(SITE)
+    await page.getByRole('img', { name: '瀏覽器畫面：木與光燈具' }).waitFor()
+    await prompt.fill("setInterval(() => { for (let i = 0; i < 200; i++) console.log('說個不停', { i }) }, 20)")
+    await prompt.press('Enter')
+    await tools.getByRole('button', { name: /^顯示更早的/ }).waitFor()
+    await watchSpot(page)
+    const took: number[] = []
+    for (let i = 0; i < 6; i++) {
+      const at = Date.now()
+      await pressAt(page, 480, 194)
+      const s = await turned(page, at)
+      took.push(s.at - s.down)
+    }
+    measured.push(`the same with 10,000 messages a second in the open console: ${took.join(', ')} ms`)
+    assert(Math.max(...took) < 1000, `too slow: ${took}`)
+    await go(`${SITE}/remote`)
+    await page.getByRole('img', { name: '瀏覽器畫面：燈光遙控' }).waitFor()
+    await page.keyboard.press('F12')
+    await tools.waitFor({ state: 'detached' })
+  })
+
+  await step(page, 'Agent 讀得到自己分頁的主控台和請求，讀不到標頭，也讀不到人接手時發生的事', async () => {
+    type Tools = { console?: string; network?: string; notice: string }
+    const look = (show: string) => use<Tools>('browser_devtools', { tab, show })
+    await use('browser_open', { url: `${SITE}/remote`, tab })
+    const lines = (await look('console')).console ?? ''
+    assert(
+      lines.includes(SAID) && lines.includes('遙控器已連線') && lines.includes('電池剩下 12%'),
+      `console:\n${lines}`,
+    )
+    const pressed = await act({ action: 'click', ref: refOf(await read(), /調暗/) })
+    assert('console' in pressed, `no word of the new error: ${JSON.stringify(pressed).slice(0, 300)}`)
+    await use('browser_open', { url: `${SITE}/remote`, tab })
+    await page.waitForTimeout(300)
+    const requests = (await look('network')).network ?? ''
+    assert(requests.includes('404') && requests.includes('/firmware?token=***'), `network:\n${requests}`)
+    assert(!/member=1|cookie|user-agent/i.test(requests) && !requests.includes(TOKEN), `network:\n${requests}`)
+
+    await page.getByRole('button', { name: new RegExp(`燈光遙控.*${AGENT}`) }).click()
+    await page.getByRole('img', { name: '瀏覽器畫面：燈光遙控' }).waitFor()
+    await page.keyboard.press('F12')
+    const tools = page.getByRole('region', { name: '開發者工具' })
+    await tools.getByText('接手後才能在這裡執行 JavaScript。').waitFor()
+    await bar.getByRole('button', { name: `接手 ${AGENT} 的分頁` }).click()
+    const prompt = tools.getByRole('textbox', { name: '執行 JavaScript' })
+    await prompt.fill(`console.log('${TOKEN}'); fetch('/mine-only'); document.cookie`)
+    await prompt.press('Enter')
+    await tools.locator('[data-type="message"]', { hasText: TOKEN }).waitFor()
+    await bar.getByRole('button', { name: `交還給 ${AGENT}` }).click()
+    await bar.getByRole('button', { name: '暫停' }).waitFor()
+    const after = JSON.stringify([await look('console'), await look('network')])
+    assert(after.includes('遙控器已連線'), after)
+    assert(!after.includes(TOKEN) && !after.includes('mine-only'), `the agent sees:\n${after}`)
+    await page.keyboard.press('F12')
+    // Two windows of one person on the same tab would both set its size: the phone comes next.
+    await page.getByRole('button', { name: /燈光遙控.*我的分頁/ }).click()
+    await bar.getByText('這是你自己的分頁').waitFor()
+  })
+
   await step(page, '阿寶只看得到小安的 AI 夥伴正在用，看不到畫面和紀錄', async () => {
     const invite = await call<{ path: string }>(page, 'admin.create_invite', { username: 'bob', isAdmin: false })
     const bob = await open(browser)
@@ -863,6 +1041,18 @@ try {
     await m.waitForTimeout(500)
     const box = await canvas.boundingBox()
     assert(box, 'no picture')
+    // The developer tools take the place of the page.
+    await m.locator('.browser-bar').getByRole('button', { name: '開發者工具' }).tap()
+    const tools = m.getByRole('region', { name: '開發者工具' })
+    const prompt = tools.getByRole('textbox', { name: '執行 JavaScript' })
+    await prompt.fill("console.warn('手機上也看得到', { width: innerWidth })")
+    await prompt.press('Enter')
+    await tools.locator('[data-type="message"]', { hasText: '手機上也看得到' }).waitFor()
+    await prompt.blur()
+    await checkNoOverflow(m, '.devtools')
+    await shot(m, 'mobile-devtools')
+    await tools.getByRole('button', { name: '關閉開發者工具' }).tap()
+    await tools.waitFor({ state: 'detached' })
     // The account field: under the header, the heading and its label.
     await m.touchscreen.tap(box.x + box.width / 2, box.y + 72 + 16 + 48 + 16 + 29 + 23)
     await m.waitForTimeout(200)
@@ -927,7 +1117,7 @@ try {
     assert(chromiums() > 0, 'no agent browser was running, so this proves nothing')
     await stopServer(server)
     assert(chromiums() === 0, `${chromiums()} left`)
-    const needles = [PASSWORD, encodeURIComponent(PASSWORD), 'horse-7'].flatMap((s) => [
+    const needles = [PASSWORD, encodeURIComponent(PASSWORD), 'horse-7', SAID].flatMap((s) => [
       Buffer.from(s),
       Buffer.from(s, 'utf16le'),
     ])
@@ -937,9 +1127,10 @@ try {
       if (!statSync(path).isFile()) continue
       looked++
       const bytes = readFileSync(path)
-      assert(!needles.some((n) => bytes.includes(n)), `the password is in ${name}`)
+      assert(!needles.some((n) => bytes.includes(n)), `the password or what the console said is in ${name}`)
     }
-    assert(looked > 20 && !server.log().includes('horse-7'), 'the password is in the server log')
+    assert(looked > 20, `only ${looked} files`)
+    for (const s of ['horse-7', SAID, TOKEN]) assert(!server.log().includes(s), `${s} is in the server log`)
   })
   await browser.close()
   const kb = pictures.toSorted((a, b) => a - b).map((n) => Math.round(n / 1024))

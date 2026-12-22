@@ -2,10 +2,11 @@
  * The browser in a project's tree. The node only marks where to watch: what is in the browser belongs to
  * one person and is never project content, so nothing here is stored in data.db.
  *
- * The first six are the agents' tools and need a permission of their own (`requires: 'browser'`). The rest
+ * The first seven are the agents' tools and need a permission of their own (`requires: 'browser'`). The rest
  * is what the person does on the web, for themselves only.
  */
 import { defineAction } from '../../actions/define'
+import { consoleLevels } from '../../core/browse'
 import { fail } from '../../core/errors'
 import { idPrefix } from '../../core/ids'
 import { AgentIdSchema, FileIdSchema, ProjectIdSchema, z } from '../../core/schema'
@@ -129,6 +130,32 @@ export const browserScreenshot = defineAction({
   input: z.object({ ...project, tab: TabSchema }),
   example: { projectId: exampleProject, tab: 't1' },
   run: ({ handle, services }, i) => services.browser.agent.screenshot(handle, i.tab),
+})
+
+export const browserDevtools = defineAction({
+  ...tool,
+  name: 'browser.devtools',
+  summary: said.devtools,
+  mcp: { tool: 'browser_devtools' },
+  mutates: false,
+  input: z.object({
+    ...project,
+    tab: TabSchema,
+    show: z.enum(['console', 'network']),
+    level: z.enum(consoleLevels).optional(),
+    contains: z.string().max(200).optional(),
+    since: z.number().int().min(0).optional(),
+    waitSeconds: z.number().int().min(0).max(30).optional(),
+  }),
+  example: { projectId: exampleProject, tab: 't1', show: 'console', level: 'error' },
+  run: ({ handle, services }, i) =>
+    services.browser.agent.devtools(handle, i.tab, {
+      show: i.show,
+      level: i.level ?? 'info',
+      contains: i.contains ?? '',
+      since: i.since ?? null,
+      waitMs: (i.waitSeconds ?? 0) * 1000,
+    }),
 })
 
 export const requestHelp = defineAction({

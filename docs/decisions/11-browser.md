@@ -167,3 +167,5 @@ CDP 截圖串流夠快，不需要 VNC 或 WebRTC。
 | 其他成員看到的 | ![其他成員](assets/browser-others.png) |
 | 深色 | ![深色](assets/browser-desktop-dark.png) |
 | 手機 | ![手機](assets/browser-mobile-dark.png) ![手機接手](assets/browser-mobile-control.png) |
+
+開發者工具（主控台、網路）在[決定 17](17-browser-devtools.md)。
