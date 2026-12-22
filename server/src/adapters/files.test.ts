@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from 'bun:test'
-import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { configFromEnv } from '../app'
 import { bytesOf, filesClient } from '../testing/files'
-import { cleanupTempDirs } from '../testing/tmp'
+import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import { createWorld, type TestUser, type World } from '../testing/world'
 import { contentDisposition, parseRange } from './files'
 
@@ -238,6 +238,37 @@ test('an agent uploads with nothing but curl’s request, once, to the one name 
   )
   expect(changes[0]).toMatchObject({ action: 'files.upload', reason: '月報' })
   await mcp.close()
+  w.close()
+})
+
+test('the download command never overwrites a file, with a curl that knows no new options', async () => {
+  const { w, ann, projectId, files } = await setup()
+  const bin = tempDir('aina-bin')
+  // Only what curl has had from the start; anything else stops it, as an old curl stops.
+  const curl = `#!/bin/sh
+case "$1 $2 $4" in "-fsS -o http"*) printf downloaded > "$3" ;; *) exit 2 ;; esac`
+  writeFileSync(join(bin, 'curl'), curl, { mode: 0o755 })
+  const dir = tempDir('aina-agent')
+  const run = (line: string) => {
+    const r = Bun.spawnSync(['sh', '-c', line], {
+      cwd: dir,
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    })
+    return { exit: r.exitCode, said: r.stderr.toString().trim() }
+  }
+  const command = async (name: string) =>
+    (await downloadLink(w, ann, projectId, (await files.upload(name, name)).id)).curl
+  writeFileSync(join(dir, '.zshrc'), 'mine')
+  symlinkSync(join(dir, 'elsewhere'), join(dir, 'CLAUDE.md'))
+  for (const taken of ['.zshrc', 'CLAUDE.md']) {
+    expect(run(await command(taken))).toEqual({ exit: 1, said: '目前的資料夾已經有同名的檔案，沒有下載' })
+  }
+  for (const free of ["a'b $HOME.txt", '-n', '七月.txt']) {
+    expect([free, run(await command(free))]).toEqual([free, { exit: 0, said: '' }])
+    expect(readFileSync(join(dir, free), 'utf8')).toBe('downloaded')
+  }
+  expect(readFileSync(join(dir, '.zshrc'), 'utf8')).toBe('mine')
+  expect(readdirSync(dir)).toHaveLength(5)
   w.close()
 })
 
