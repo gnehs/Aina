@@ -224,6 +224,8 @@ export class TableSession {
   private columns: readonly Column[] = []
   private stored: Loaded['columns'] = []
   private links: Links = { databases: {}, refs: {}, inverse: [], inverseCells: {} }
+  /** `links.inverseCells`. As a map: every row asks at every edit, and asking an object fifty thousand names it lacks shows. */
+  private linkedCells: ReadonlyMap<string, Cells> = new Map()
   private mark: string | undefined
   /** By column: rows and files picked here that the server has not named yet. */
   private readonly picked = new Map<string, Map<string, Ref>>()
@@ -366,7 +368,7 @@ export class TableSession {
     if ((!row && !p?.create) || this.deletes.has(id)) return null
     const edit = p ? (this.edits.get(id) ?? 0) : -1
     const had = this.overlaid.get(id)
-    const linked = this.links.inverseCells[id]
+    const linked = this.linkedCells.get(id)
     if (had && had.row === row && had.edit === edit && had.linked === linked) return had.out
     let cells: Cells = linked ? { ...row?.cells, ...linked } : (row?.cells ?? {})
     if (p) cells = withCells(cells, Object.fromEntries([...p.cells].map(([c, e]) => [c, e.value])))
@@ -470,7 +472,10 @@ export class TableSession {
     if (JSON.stringify(r.views) !== JSON.stringify(this.views)) this.views = r.views
     for (const id of this.viewPatches.keys()) if (!r.views.some((v) => v.id === id)) this.viewPatches.delete(id)
     this.mark = r.links.mark
-    if (r.links.now) this.links = r.links.now
+    if (r.links.now) {
+      this.links = r.links.now
+      this.linkedCells = new Map(Object.entries(r.links.now.inverseCells))
+    }
     const waiting = new Set(
       [...this.pending.values()].flatMap((p) => [...p.cells.values()]).flatMap((e) => idsOf(e.value ?? [])),
     )

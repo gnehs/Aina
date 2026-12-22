@@ -105,9 +105,10 @@ export function linksOf(
     if (c.type === 'relation') databases[c.id] = targetOf(view, c)?.title ?? null
     refs[c.id] = refsFor(view, c, rows)
   }
-  const here = new Set(rows.map((r) => r.id))
   const inverseCells: Record<string, Record<string, string[]>> = {}
-  const inverse = inversesOf(view, nodeId, columns).map(({ column, source, from }) => {
+  const pointing = inversesOf(view, nodeId, columns)
+  const here = new Set(pointing.length ? rows.map((r) => r.id) : [])
+  const inverse = pointing.map(({ column, source, from }) => {
     const used = new Set<string>()
     const linking = view
       .list(dbRowsTable, { node_id: source })

@@ -6,7 +6,7 @@ import { createWorld } from '../../testing/world'
 
 afterEach(cleanupTempDirs)
 
-type Table = { basis: number; columns: unknown[]; config: unknown; rows: { cells: unknown }[] }
+type Table = { basis: number; columns: unknown[]; views: unknown; rows: { cells: unknown }[] }
 
 test('databases made before databases worked, in the trash too, open like a new one and take rows', async () => {
   const w = createWorld()
@@ -44,7 +44,7 @@ test('databases made before databases worked, in the trash too, open like a new 
   w.reopen()
   await w.ok(session, 'tree.restore_node', { projectId, basis: await basis(), nodeId: trashed })
   for (const nodeId of [open, trashed]) {
-    expect(await read(nodeId)).toMatchObject({ columns: fresh.columns, config: fresh.config })
+    expect(await read(nodeId)).toMatchObject({ columns: fresh.columns, views: fresh.views })
     expect(await write(nodeId)).toMatchObject({ ok: true })
     expect((await read(nodeId)).rows).toMatchObject([{ cells: { col_name: '清水寺', col_date: '2026-04-01' } }])
   }
