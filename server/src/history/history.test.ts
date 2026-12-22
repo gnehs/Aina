@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
+import { idPrefix } from '../core/ids'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld } from '../testing/world'
 
@@ -307,6 +308,28 @@ test('listing history with a limit counts only changes the caller can see', asyn
     limit: 1,
   })
   expect(latest.changes.map((c) => c.action)).toEqual(['tree.create_node'])
+  w.close()
+})
+
+test('asking for the changes of a hidden node answers an agent like a node that does not exist', async () => {
+  const { w, ann, projectId, read, changes, create } = await setup()
+  const open = await create('公開')
+  const secret = await create('私人')
+  for (const nodeId of [open, secret]) {
+    const { basis } = await read()
+    await w.ok(ann.session, 'tree.rename_node', { projectId, basis, nodeId, title: '改過', task_id: 'both' })
+  }
+  const groupId = (await changes()).find((c) => c.action === 'tree.rename_node')?.groupId
+  // One change that holds rows of both nodes.
+  await w.ok(ann.session, 'history.undo', { projectId, groupId })
+  w.hide(ann, projectId, secret)
+
+  const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] }))
+  const of = (session: typeof agent, nodeId: string) =>
+    w.ok(session, 'history.list_changes', { projectId, row: { table: '_aina_nodes', key: [nodeId] } })
+  expect(await of(agent, secret)).toEqual(await of(agent, `${idPrefix.node}01JEXAMPLE0000000000000000`))
+  expect(await of(agent, open)).not.toEqual({ changes: [] })
+  expect(await of(ann.session, secret)).not.toEqual({ changes: [] })
   w.close()
 })
 

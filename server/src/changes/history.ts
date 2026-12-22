@@ -123,11 +123,14 @@ function detailFor(h: Handle, stored: string | null): { detail: ChangeDetail | n
  */
 export function listChanges(h: Handle, opts: { limit: number } & ChangeFilter): ChangeSummary[] {
   const history = historyView(h)
+  const wanted = opts.row && { table: opts.row.table, key: JSON.stringify(opts.row.key) }
   const out: ChangeSummary[] = []
   for (const c of history.changes(opts)) {
     if (out.length >= opts.limit) break
     const rows = history.rows([c.id])
     if (c.kind === 'content' && rows.length === 0) continue
+    // The change may hold the row asked for only among those left out just now; saying so would show it exists.
+    if (wanted && !rows.some((r) => r.tbl === wanted.table && r.row_key === wanted.key)) continue
     const { detail, withheld } = detailFor(h, c.detail)
     if (c.kind === 'event' && withheld) continue
     out.push({
