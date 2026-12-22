@@ -107,8 +107,15 @@ describe.skipIf(!exe)('developer tools', () => {
       },
       (e) => events.push({ name: e.event }),
     )
-  const open = async (path: string, tab: string | null = null, by = lane) =>
-    (await link.ask('navigate', { profile, lane: by, tab, url: url + path, person: by === 'owner' })).value.id
+  const open = async (path: string, tab: string | null = null) =>
+    (await link.ask('navigate', { profile, lane, tab, url: url + path })).value.id
+  /** The person's own tab. */
+  const own = async (path: string) => {
+    const { id } = (await link.ask('visit', { profile, lane: 'owner', tab: null, url: url + path })).value
+    const isLoaded = async () => (await link.ask('tabs', { profile })).value.tabs.some((t) => t.id === id && !t.loading)
+    while (!(await isLoaded())) await Bun.sleep(25)
+    return id
+  }
   const look = async (tab: string, want: Partial<AgentLook> = {}, by = lane): Promise<AgentSeen> => {
     const usual = { show: 'console', level: 'info', contains: '', since: null, waitMs: 0, request: null } as const
     return (await link.ask('look', { profile, lane: by, tab, want: { ...usual, ...want } })).value.seen
@@ -230,7 +237,7 @@ describe.skipIf(!exe)('developer tools', () => {
   })
 
   test('gives the person headers, contents, objects and a place to run code', async () => {
-    const tab = await open('/', null, 'owner')
+    const tab = await own('/')
     await panel(tab)
     await link.ask('input', { profile, tab, input: { type: 'go', to: 'reload' } })
     const { requests, said } = await until(async () => {
@@ -390,7 +397,7 @@ describe.skipIf(!exe)('developer tools', () => {
     const tab = await open('/quiet')
     await look(tab)
     const url = 'https://localhost:45999/'
-    const refused = await link.ask('navigate', { profile, lane, tab, url, person: false }).catch((e) => e.code)
+    const refused = await link.ask('navigate', { profile, lane, tab, url }).catch((e) => e.code)
     expect(refused).toBe('refused_address')
     const { requests } = await look(tab, { show: 'network', level: 'error', since: 0 })
     expect(requests).toMatchObject([
@@ -399,7 +406,7 @@ describe.skipIf(!exe)('developer tools', () => {
   })
 
   test('keeps little of what a page makes endlessly long, and goes on answering', async () => {
-    const tab = await open('/long', null, 'owner')
+    const tab = await own('/long')
     await panel(tab)
     await answer(tab, { kind: 'run', code: 'go()' }, 'done')
     const { said, requests } = await until(async () => {
@@ -426,7 +433,7 @@ describe.skipIf(!exe)('developer tools', () => {
   })
 
   test('lets go of the oldest objects past five thousand', async () => {
-    const tab = await open('/quiet', null, 'owner')
+    const tab = await own('/quiet')
     await panel(tab)
     const refs = async () => (await panel(tab)).said.flatMap((e) => e.pieces.flatMap((p) => p.ref ?? []))
     const log = async (many: number) => {
@@ -452,14 +459,14 @@ describe.skipIf(!exe)('developer tools', () => {
 
   test('answers an agent only about its own tabs', async () => {
     const mine = await open('/quiet')
-    const theirs = await open('/', null, 'owner')
+    const theirs = await own('/')
     expect(await look(theirs).catch((e) => e.code)).toBe('no_tab')
     expect(await look(mine, {}, 'a_other').catch((e) => e.code)).toBe('no_tab')
     await link.ask('close_lane', { profile, lane: 'a_other' })
   })
 
   test('starts over when the tools are closed, and keeps what was said when the browser sleeps', async () => {
-    const tab = await open('/', null, 'owner')
+    const tab = await own('/')
     await panel(tab)
     const { log } = await answer(tab, { kind: 'feed', log: null, since: 0 }, 'feed')
     await link.ask('sleep', { profile })
@@ -471,7 +478,7 @@ describe.skipIf(!exe)('developer tools', () => {
   })
 
   test('stays small and lets the picture and the person through when a page says ten thousand things a second', async () => {
-    const tab = await open('/flood', null, 'owner')
+    const tab = await own('/flood')
     await panel(tab)
     await link.ask('watch', { profile, tab })
     const during = async (each: number, ms: number) => {
@@ -515,7 +522,7 @@ describe.skipIf(!exe)('developer tools', () => {
     const wrapper = join(dir, 'chromium')
     writeFileSync(wrapper, `#!/bin/bash\nexec "${exe}" "$@" 3< <(tee -a "${told}" <&3)\n`, { mode: 0o755 })
     const other = connect('other', { AINA_CHROMIUM: wrapper })
-    const go = { profile, lane, tab: null, url: `${url}/`, person: false }
+    const go = { profile, lane, tab: null, url: `${url}/` }
     const { id: tab } = (await other.ask('navigate', go)).value
     await other.ask('read', { profile, lane, tab, from: 0, limit: 1_000 })
     // The blank page that site icons are fetched in listens to its own requests, and is not one of theirs.

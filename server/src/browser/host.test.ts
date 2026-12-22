@@ -45,7 +45,6 @@ describe.skipIf(!exe)('browser program', () => {
         lane,
         tab,
         url: path.startsWith('http') ? path : sites.url + path,
-        person: false,
       })
     ).value
   const read = async (tab: string) => (await link.ask('read', { profile, lane, tab, from: 0, limit: 20_000 })).value
@@ -247,7 +246,8 @@ describe.skipIf(!exe)('browser program', () => {
 
   const owner = async (path: string) => {
     const url = sites.url + path
-    const { value } = await link.ask('navigate', { profile, lane: 'owner', tab: null, url, person: true })
+    const { value } = await link.ask('visit', { profile, lane: 'owner', tab: null, url })
+    for (let t = value; t.loading; t = (await tabsNow()).find((x) => x.id === value.id) ?? t) await Bun.sleep(25)
     await link.ask('watch', { profile, tab: value.id })
     return value.id
   }
@@ -330,7 +330,10 @@ describe.skipIf(!exe)('browser program', () => {
     // The page answered by itself, and hears the button come up like in any browser.
     expect(await menuAt(tab, 20, 260)).toBeNull()
     const whole = { profile, lane: 'owner', tab, from: 0, limit: 5000 }
-    expect((await link.ask('read', whole)).value.text).toContain('自己的選單 放開')
+    // What an agent reads with does not work on the person's own tab, whoever asks.
+    expect(await failure(link.ask('read', whole))).toBe('interrupted')
+    const heard = await link.ask('find', { profile, tab, text: '自己的選單 放開', step: 'first' })
+    expect(heard.value.count).toBe(1)
     // A frame of another site.
     expect((await menuAt(tab, 20, 340))?.link).toBeNull()
 
@@ -477,10 +480,7 @@ describe.skipIf(!exe)('browser program', () => {
       'javascript:1',
       'about:blank',
     ]) {
-      expect([url, await failure(link.ask('navigate', { profile, lane, tab: null, url, person: false }))]).toEqual([
-        url,
-        'bad_url',
-      ])
+      expect([url, await failure(link.ask('navigate', { profile, lane, tab: null, url }))]).toEqual([url, 'bad_url'])
     }
   })
 
@@ -610,7 +610,7 @@ describe.skipIf(!exe)('browser program', () => {
     try {
       await eventually(() => existsSync(socket))
       const aina = createLink({ socket, ownSocket: '', users: '', origins: '', env: {} }, () => undefined)
-      const at = { profile, lane, tab: null, person: false }
+      const at = { profile, lane, tab: null }
       expect((await aina.ask('navigate', { ...at, url: `${sites.url}/menu` })).value.id).toBeTruthy()
       expect(await failure(aina.ask('navigate', { ...at, url: 'http://aina.test/' }))).toBe('refused_address')
       expect(mine()).toBeGreaterThan(0)
@@ -629,7 +629,7 @@ describe.skipIf(!exe)('browser program', () => {
     try {
       expect((await link.ask('hello', {})).value.graphics).toMatchObject({ asked: 'off', using: 'cpu' })
       const p = 'u_gpu/p_one'
-      await card.ask('navigate', { profile: p, lane, tab: null, url: `${sites.url}/moves`, person: false })
+      await card.ask('navigate', { profile: p, lane, tab: null, url: `${sites.url}/moves` })
       const until = Date.now() + 6_000
       while ((await graphics()).using === 'unknown' && Date.now() < until) await Bun.sleep(100)
       const first = await graphics()
@@ -650,7 +650,7 @@ describe.skipIf(!exe)('browser program', () => {
       const at = Date.now()
       while ((await graphics()).note !== 'gpu_crashed' && Date.now() - at < 12_000) await Bun.sleep(500)
       expect(await graphics()).toMatchObject({ using: 'cpu', note: 'gpu_crashed' })
-      await card.ask('navigate', { profile: 'u_gpu/p_two', lane, tab: null, url: `${sites.url}/menu`, person: false })
+      await card.ask('navigate', { profile: 'u_gpu/p_two', lane, tab: null, url: `${sites.url}/menu` })
       expect((await card.ask('tabs', { profile: p })).value.running).toBe(true)
     } finally {
       await card.stop()
@@ -663,7 +663,7 @@ describe.skipIf(!exe)('browser program', () => {
     const tabs = async () => (await quick.ask('tabs', { profile: p })).value
     try {
       // Made by the other program, which does not close it meanwhile, and left asleep.
-      const page = { profile: p, lane, tab: null, url: `${sites.url}/menu`, person: false }
+      const page = { profile: p, lane, tab: null, url: `${sites.url}/menu` }
       const tab = (await link.ask('navigate', page)).value.id
       await link.ask('sleep', { profile: p })
       // While somebody watches it, it stays open however long the next steps take.
@@ -692,7 +692,7 @@ describe.skipIf(!exe)('browser program', () => {
     )
     Bun.spawnSync(['chmod', '+x', fake])
     const refused = start({ AINA_CHROMIUM: fake })
-    const asked = refused.ask('navigate', { profile, lane, tab: null, url: sites.url, person: false })
+    const asked = refused.ask('navigate', { profile, lane, tab: null, url: sites.url })
     expect(await failure(asked)).toBe('no_sandbox')
     await refused.stop()
   })
@@ -700,9 +700,7 @@ describe.skipIf(!exe)('browser program', () => {
   test('says so when there is no Chromium', async () => {
     const none = start({ AINA_CHROMIUM: '/nowhere/chromium' })
     expect((await none.ask('hello', {})).value.version).toBeNull()
-    expect(await failure(none.ask('navigate', { profile, lane, tab: null, url: sites.url, person: false }))).toBe(
-      'no_chromium',
-    )
+    expect(await failure(none.ask('navigate', { profile, lane, tab: null, url: sites.url }))).toBe('no_chromium')
     await none.stop()
     expect(existsSync(join(dir, 'users'))).toBe(true)
   })

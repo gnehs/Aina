@@ -674,7 +674,7 @@ export function createBrowser(deps: BrowserDeps) {
         const host = hostOf(url)
         try {
           const { value } = await step('navigate', {
-            ...{ profile: desk.key, lane: agentId, tab: input.tab, url, person: false },
+            ...{ profile: desk.key, lane: agentId, tab: input.tab, url },
             ...(own ? { app: own.app } : {}),
           })
           note(desk, agentId, 'open', { label: own?.title ?? null, host: hostOf(value.url) ?? host })

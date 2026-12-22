@@ -113,9 +113,8 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
   async function inTurn<T>(
     i: { profile: string; lane: string },
     work: (c: Chrome, turn: AbortSignal) => Promise<T>,
-    person = false,
   ): Promise<T> {
-    const turn = chromeOf(i.profile).turn(i.lane, person)
+    const turn = chromeOf(i.profile).turn(i.lane)
     return work(await ready(i.profile), turn)
   }
 
@@ -138,7 +137,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       const c = chromeOf(profile)
       return { running: c.running, tabs: c.tabs() }
     },
-    navigate: (i) => inTurn(i, (c, turn) => c.navigate(i.lane, turn, i.tab, i.url, i.app ?? null), i.person),
+    navigate: (i) => inTurn(i, (c, turn) => c.navigate(i.lane, turn, i.tab, i.url, i.app ?? null)),
     visit: async (i) =>
       (i.url === null ? chromeOf(i.profile) : await ready(i.profile)).visit(i.lane, i.tab, i.url, i.beside),
     find: async (i) => await chromeOf(i.profile).find(i.tab, i.text, i.step),

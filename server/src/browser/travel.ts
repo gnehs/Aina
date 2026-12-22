@@ -1,0 +1,279 @@
+/**
+ * Where a tab is, where it is going and how that goes. The person sends it somewhere without waiting, wakes it
+ * by looking at it and an agent takes it elsewhere, all at the same time: so what they change is changed here
+ * only. Everyone else reads it, which `Tab` in chrome.ts holds them to.
+ */
+import type { Trouble } from '../core/browse-view'
+import { longest } from '../core/browse-view'
+import { entryBeside } from './acting'
+import type { Json } from './cdp'
+import type { Page, Tab } from './chrome'
+import type { createIcons, IconKey } from './icons'
+import { cut, plain } from './shown'
+import { codeInPage, type createTurnedAway, targetOf, troubleFrom } from './trouble'
+import { siteOf } from './zooms'
+
+export type Whereabouts = {
+  url: string
+  title: string
+  loading: boolean
+  loadingSince: number
+  /** Made here and never been anywhere: Chromium calls it about:blank, which is not where it is. */
+  blank: boolean
+  /** Where the person sent it, until something comes of that. */
+  pending: string | null
+  /** Counts the times it was sent somewhere: only the last one matters. */
+  visits: number
+  /** Counts the documents it has had. Its address may change without a new one. */
+  documents: number
+  trouble: Trouble | null
+  beside: { readonly back: boolean; readonly forward: boolean }
+  icon: IconKey | null
+}
+/** The same tab, to the one file that may change where it is. */
+type Traveller = Omit<Tab, keyof Whereabouts> & Whereabouts
+
+export const whereabouts = (url: string, title: string): Whereabouts => ({
+  url,
+  title,
+  loading: false,
+  loadingSince: 0,
+  blank: true,
+  pending: null,
+  visits: 0,
+  documents: 0,
+  trouble: null,
+  beside: { back: false, forward: false },
+  icon: null,
+})
+
+export const webUrl = (url: string) => /^https?:\/\//i.test(url)
+/** Longer ones are not kept: cut short, an address leads somewhere else. */
+const longestUrl = 32_000
+const keptUrl = (url: string) =>
+  url.length <= longestUrl ? url : webUrl(url) && URL.canParse(url) ? `${new URL(url).origin}/` : url.slice(0, 100)
+/** What a tab may show: the web, a blank page, and Chromium's own page for a site that did not answer. */
+const mayShow = (url: string) => url === '' || /^(https?|blob|data|chrome-error):|^about:(blank|srcdoc)/i.test(url)
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+type TravelDeps = {
+  readonly settleMs: number
+  /** The page of a tab, made if there is none. */
+  readonly createPage: (t: Tab) => Promise<Page>
+  /** What Chromium says of a page now, or null when it is not there to ask. */
+  readonly targetInfo: (target: string) => Promise<Json | null>
+  readonly turnedAway: ReturnType<typeof createTurnedAway>
+  readonly icons: Pick<ReturnType<typeof createIcons>, 'of'>
+  /** The tab shows another site now. */
+  readonly moved: (t: Tab, url: string) => void
+  readonly changed: () => void
+}
+
+export function createTravel(deps: TravelDeps) {
+  const { createPage, changed } = deps
+
+  /** The tab's page, started and showing its address if it was asleep. */
+  function wake(t: Traveller): Promise<Page> {
+    if (t.waking) return t.waking
+    if (t.page) return Promise.resolve(t.page)
+    const waking = startPage(t).finally(() => {
+      if (!t.page) t.loading = false
+      if (t.waking === waking) t.waking = null
+    })
+    t.waking = waking
+    return waking
+  }
+  async function startPage(t: Traveller): Promise<Page> {
+    const { url, visits, pending } = t
+    // Sent somewhere already: whoever did that takes the page there, and where it was is over.
+    const back = pending === null && webUrl(url)
+    if (back) t.loading = true
+    changed()
+    const page = await createPage(t)
+    if (back && t.visits === visits) {
+      await page.send('Page.navigate', { url }).catch(() => undefined)
+      await settle(t)
+    }
+    return page
+  }
+
+  async function settle(t: Traveller, signal?: AbortSignal) {
+    const until = Date.now() + deps.settleMs
+    await sleep(250)
+    while (t.loading && Date.now() < until && t.page && !signal?.aborted) await sleep(50)
+    await sleep(150)
+    await lookAgain(t)
+  }
+
+  /** Chromium announces a new address with the title it has then, often none, and is silent once it is known. */
+  async function lookAgain(t: Traveller): Promise<void> {
+    const now = t.page && (await deps.targetInfo(t.page.target))
+    if (now) told(t, now)
+  }
+
+  /** For the person. Answered once there is a page to send there. */
+  async function sendTo(t: Traveller, url: string) {
+    const mine = ++t.visits
+    Object.assign(t, { pending: url, loading: true, trouble: null })
+    changed()
+    try {
+      const page = await createPage(t)
+      if (t.visits === mine) void goTo(t, page, url)
+    } catch (e) {
+      if (t.visits === mine) Object.assign(t, { loading: false, url: keptUrl(url), pending: null })
+      changed()
+      throw e
+    }
+  }
+  async function goTo(t: Traveller, page: Page, url: string) {
+    const mine = t.visits
+    // As long as the site keeps it waiting: the person can stop it.
+    const r = await page
+      .send('Page.navigate', { url }, page.session, 600_000)
+      .catch((e: unknown) => ({ errorText: String(e), loaderId: undefined }))
+    if (t.visits !== mine || t.page !== page) return
+    // A place in the same document, a download, or stopped before anything came of it.
+    if (r.loaderId === undefined || r.errorText === 'net::ERR_ABORTED') t.loading = false
+    t.pending = null
+    changed()
+  }
+
+  /** An agent takes it somewhere, and waits for that itself. Where the person had sent it is over. */
+  function setOff(t: Traveller) {
+    t.visits++
+    t.pending = null
+  }
+
+  /** A document has taken the tab: what it is, or why there is none. */
+  async function arrived(t: Traveller, page: Page, url: string, failed: boolean) {
+    if (!mayShow(url) || (t.blank && url === 'about:blank')) return
+    t.documents++
+    if (siteOf(url) !== siteOf(t.url)) t.icon = null
+    Object.assign(t, { pending: null, blank: false, trouble: null, url: keptUrl(url) })
+    deps.moved(t, url)
+    void lookBeside(t)
+    changed()
+    if (!webUrl(url)) return
+    // The proxy meets a site's name a moment before the page is said to be loading.
+    const away = deps.turnedAway.since(t.loadingSince - 1_000).findLast((x) => x.target === targetOf(url))
+    if (!away && !failed) return
+    const code = failed ? await inTop(page, codeInPage).catch(() => '') : ''
+    if (t.page !== page || t.pending !== null) return
+    t.trouble = troubleFrom(url, away?.why ?? null, String(code))
+    changed()
+  }
+  const inTop = (page: Page, expression: string) =>
+    page.frames.evaluate({ id: page.target, session: page.session }, expression, 2_000)
+
+  async function lookBeside(t: Traveller) {
+    const { page } = t
+    if (!page) return
+    const [back, forward] = await Promise.all([entryBeside(page, 'back'), entryBeside(page, 'forward')]).catch(() => [
+      null,
+      null,
+    ])
+    if (t.page !== page || (t.beside.back === (back !== null) && t.beside.forward === (forward !== null))) return
+    t.beside = { back: back !== null, forward: forward !== null }
+    changed()
+  }
+
+  /**
+   * One tab asks for one icon at a time. A page that loads itself again and again would otherwise leave a
+   * request behind each time, in the line all tabs of the browser wait in: the last one takes the place of
+   * those before it.
+   */
+  const looking = new Map<Traveller, { again: boolean }>()
+  async function lookForIcon(t: Traveller) {
+    const going = looking.get(t)
+    if (going) {
+      going.again = true
+      return
+    }
+    const mine = { again: true }
+    looking.set(t, mine)
+    try {
+      while (mine.again) {
+        mine.again = false
+        await findIcon(t)
+      }
+    } finally {
+      looking.delete(t)
+    }
+  }
+  async function findIcon(t: Traveller) {
+    const { page, url, documents } = t
+    // A page an agent made asks aina for everything, and this would not go that way.
+    if (!page || t.app || t.trouble || !webUrl(url)) return
+    const isThere = () => t.page === page && t.documents === documents
+    const icon = await deps.icons.of(url, (expression) => inTop(page, expression), isThere).catch(() => null)
+    if (!isThere() || icon === t.icon) return
+    t.icon = icon
+    changed()
+  }
+
+  /** What Chromium says of its page. */
+  function told(t: Traveller, info: Json) {
+    const url = String(info.url)
+    if (!mayShow(url)) {
+      void t.page?.send('Page.navigate', { url: 'about:blank' }).catch(() => undefined)
+      return
+    }
+    if (!url.startsWith('chrome-error:') && !t.blank) {
+      t.url = keptUrl(url)
+      t.title = plain(String(info.title ?? ''), longest.title)
+    }
+    changed()
+  }
+
+  function loading(t: Traveller, begins: boolean) {
+    // The page it had stops as well when it is sent elsewhere.
+    if (t.pending !== null && !begins) return
+    t.loading = begins
+    if (begins) t.loadingSince = Date.now()
+    else {
+      void lookAgain(t).then(() => lookForIcon(t))
+      void lookBeside(t)
+    }
+    changed()
+  }
+
+  /** A page can change its address without end: it is asked about at most this often. */
+  const waitingFor = new Set<Traveller>()
+  function movedWithin(t: Traveller) {
+    if (waitingFor.has(t)) return
+    waitingFor.add(t)
+    setTimeout(() => {
+      waitingFor.delete(t)
+      void lookBeside(t)
+    }, 200)
+  }
+
+  return {
+    wake,
+    settle,
+    sendTo,
+    setOff,
+    arrived,
+    told,
+    loading,
+    movedWithin,
+    lookForIcon,
+    /** A page opened this one, and knows where. */
+    openedAt(t: Traveller) {
+      t.blank = false
+    },
+    /** Its page is gone. Where it is, or was going, is where it opens again. */
+    asleep(t: Traveller) {
+      const url = t.pending === null ? t.url : keptUrl(t.pending)
+      Object.assign(t, { url, loading: false, pending: null, blank: true, beside: { back: false, forward: false } })
+    },
+    /** While it has no page: where it opens next. */
+    putAt(t: Traveller, url: string) {
+      Object.assign(t, { url, title: '' })
+    },
+    crashed(t: Traveller) {
+      t.trouble = { kind: 'crashed', url: cut(t.url, longest.url), code: '' }
+    },
+  }
+}
