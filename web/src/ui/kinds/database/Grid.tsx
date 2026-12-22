@@ -17,6 +17,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { flushSync } from 'react-dom'
 import {
   type Column,
   type Sort,
@@ -519,7 +520,13 @@ export function Grid(props: GridProps) {
   const activeIn = (row: string) => (active.row === row ? active.col : null)
 
   return (
-    <div className="db-scroll" ref={scroller} onScroll={measure} {...dataAttrs({ 'data-compact': layout.compact })}>
+    // Drawn at once: left to React's own timing the rows arrive a frame late, and a fast flick shows blank paper.
+    <div
+      className="db-scroll"
+      ref={scroller}
+      onScroll={() => flushSync(measure)}
+      {...dataAttrs({ 'data-compact': layout.compact })}
+    >
       <div
         ref={canvas}
         role="grid"
@@ -542,6 +549,11 @@ export function Grid(props: GridProps) {
           } as CSSProperties
         }
         onKeyDown={onKeyDown}
+        onFocus={(e) => {
+          // Focus can also come from outside, such as a screen reader or a menu that closes.
+          const at = parseAt(e.target.closest<HTMLElement>('[data-at]')?.dataset.at)
+          if (at && keyOf(at) !== keyOf(active)) setActive(at)
+        }}
         onPointerDown={onPointerDown}
         onClick={(e) => {
           const hit = cellAt(e.target)

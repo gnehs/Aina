@@ -354,8 +354,9 @@ export function ChoicePanel({
   value,
   closing,
   onCommit,
+  onCancel,
   onCreate,
-}: PanelProps & { onCreate: (name: string) => Promise<Option | null> }) {
+}: PanelProps & { onCancel: () => void; onCreate: (name: string) => Promise<Option | null> }) {
   const many = column.type === 'multi'
   const [picked, setPicked] = useState<readonly string[]>(value === null ? [] : idsOf(value))
   const [query, setQuery] = useState('')
@@ -375,6 +376,13 @@ export function ChoicePanel({
     <div
       className="db-panel db-choice"
       data-editor=""
+      onKeyDownCapture={(e) => {
+        // The list would only clear what was typed; in a cell, Escape always means never mind.
+        if (e.key !== 'Escape' || isComposing(e)) return
+        e.preventDefault()
+        e.stopPropagation()
+        onCancel()
+      }}
       onKeyDown={(e) => {
         if (e.key !== 'Tab' || isComposing(e)) return
         e.preventDefault()

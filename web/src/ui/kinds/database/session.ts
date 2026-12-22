@@ -62,7 +62,16 @@ type Pending = {
   create: boolean
   /** Where the row goes: after this one, first (null), or last (undefined, for a new row). */
   move: { after: string | null | undefined } | null
-  cells: Map<string, { value: CellValue | null; base: CellValue | null }>
+  cells: Map<string, CellEdit>
+}
+type CellEdit = {
+  value: CellValue | null
+  base: CellValue | null
+  /**
+   * Values for this cell that went out and may be on the server: the write is under way, or its
+   * answer never came. Finding one of these there later is the person's own work, not someone else's.
+   */
+  sent: readonly (CellValue | null)[]
 }
 
 const RETRY_MS = [2000, 4000, 8000, 15000]
@@ -347,7 +356,12 @@ export class TableSession {
             edit.base = now
           }
           if (sameValue(now, mine)) p.cells.delete(columnId)
-          else if (row && !sameValue(now, edit.base)) clash(columnId, mine, { value: now })
+          else if (row && ![edit.base, ...edit.sent].some((v) => sameValue(now, v)))
+            clash(columnId, mine, { value: now })
+          else if (row) {
+            edit.base = now
+            edit.sent = []
+          }
         }
       }
       if (row && p.create) {
@@ -424,9 +438,10 @@ export class TableSession {
       return
     }
     const p = this.pendingFor(rowId)
-    const base = p.cells.get(columnId)?.base ?? seen
-    p.cells.set(columnId, { value, base })
-    if (sameValue(value, base) && !p.create) p.cells.delete(columnId)
+    const { base, sent } = p.cells.get(columnId) ?? { base: seen, sent: [] }
+    p.cells.set(columnId, { value, base, sent })
+    // Back to what it was: nothing to send, unless a value in between may have reached the server.
+    if (sameValue(value, base) && !p.create && sent.length === 0) p.cells.delete(columnId)
     if (!p.create && !p.move && p.cells.size === 0) this.pending.delete(rowId)
     this.render()
     void this.save()
@@ -447,6 +462,7 @@ export class TableSession {
   move(rowId: string, after: string | null) {
     const p = this.pendingFor(rowId)
     this.pending.delete(rowId)
+    this.closeGap(rowId, p)
     this.place(rowId, { ...p, move: { after } }, after)
     this.arrange()
     void this.save()
@@ -468,6 +484,12 @@ export class TableSession {
     this.pinned.add(id)
   }
 
+  /** A waiting row leaves its place: what was to follow it follows what it was to follow. */
+  private closeGap(id: string, left: Pending) {
+    if (!left.move) return
+    for (const x of this.pending.values()) if (x.move?.after === id) x.move = { after: left.move.after }
+  }
+
   /**
    * Takes a row away at once. The returned function brings it back: by dropping the deletion if it has
    * not gone out, else by undoing it on the server.
@@ -476,9 +498,7 @@ export class TableSession {
     const waiting = this.pending.get(rowId)
     const place = this.shown.indexOf(rowId)
     this.pending.delete(rowId)
-    if (waiting?.create) {
-      for (const x of this.pending.values()) if (x.move?.after === rowId) x.move = { after: waiting.move?.after }
-    }
+    if (waiting) this.closeGap(rowId, waiting)
     this.shown = this.shown.filter((id) => id !== rowId)
     this.deletes.add(rowId)
     this.set({ clashes: this.state.clashes.filter((c) => c.rowId !== rowId) })
@@ -508,6 +528,8 @@ export class TableSession {
   // Saving
 
   save(): Promise<void> {
+    // Said right away: a read may be in front of it in the queue, and "saved" would be wrong meanwhile.
+    if (this.editable && this.ready && this.waiting()) this.set({ save: { kind: 'saving' } })
     return this.run(() => this.saveNow())
   }
 
@@ -554,15 +576,14 @@ export class TableSession {
     let wrote = false
     const at = { projectId: this.projectId, nodeId: this.nodeId }
     if (this.pending.size) {
-      const sent = [...this.pending].map(([id, p]) => ({
-        id,
-        p,
-        cells: new Map([...p.cells].map(([c, e]) => [c, e.value])),
-      }))
-      await api.commit('database.write_rows', {
+      const sent = [...this.pending].slice(0, 1000).map(([id, p]) => {
+        for (const e of p.cells.values()) e.sent = [...e.sent, e.value]
+        return { id, p, cells: new Map([...p.cells].map(([c, e]) => [c, e.value])) }
+      })
+      const write = api.commit('database.write_rows', {
         ...at,
         basis: this.basis,
-        rows: sent.slice(0, 1000).map(({ id, p, cells }) => ({
+        rows: sent.map(({ id, p, cells }) => ({
           rowId: id,
           ...(p.create ? { create: true } : {}),
           ...(p.move && p.move.after !== undefined ? { after: p.move.after } : {}),
@@ -571,12 +592,22 @@ export class TableSession {
           ),
         })),
       })
+      await write.catch((error) => {
+        // A refusal is an answer: nothing of this write is there.
+        if (failureOf(error).code !== 'network') {
+          for (const { p } of sent) for (const e of p.cells.values()) e.sent = e.sent.slice(0, -1)
+        }
+        throw error
+      })
       // From here on the person's next change to one of these cells is on top of what was just saved.
-      for (const { p, cells } of sent.slice(0, 1000)) {
+      for (const { p, cells } of sent) {
         p.move = p.create ? p.move : null
         for (const [columnId, value] of cells) {
           const now = p.cells.get(columnId)
-          if (now) now.base = value
+          if (now) {
+            now.base = value
+            now.sent = []
+          }
         }
       }
       wrote = true

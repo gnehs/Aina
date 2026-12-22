@@ -350,6 +350,10 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
     popovers.editor.close()
     leave(beside.at, how)
   }
+  const cancelBeside = () => {
+    closing.current = null
+    popovers.editor.close()
+  }
   const filtered = config.filters.length > 0
   return (
     <section className="db" aria-label={t.label}>
@@ -460,10 +464,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
                   value={beside.value}
                   closing={closing}
                   onCommit={commitBeside}
-                  onCancel={() => {
-                    closing.current = null
-                    popovers.editor.close()
-                  }}
+                  onCancel={cancelBeside}
                   onRefused={refused}
                 />
               ) : besideColumn.type === 'date' ? (
@@ -481,6 +482,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
                   value={beside.value}
                   closing={closing}
                   onCommit={commitBeside}
+                  onCancel={cancelBeside}
                   onCreate={(name) => createOption(besideColumn, name)}
                 />
               )}

@@ -18,7 +18,7 @@ const causeName = {
 /** Rows by name: 「伏見稻荷」、「嵐山」等 5 列. Rows without a name only count. */
 const someRows = (names: readonly string[], total: number) => {
   const known = names.filter(Boolean).slice(0, 3)
-  if (!known.length) return `${total} 列`
+  if (!known.length) return ` ${total} 列`
   return `${known.map((n) => `「${n}」`).join('、')}${total > known.length ? `等 ${total} 列` : ''}`
 }
 
@@ -248,8 +248,8 @@ export const text = {
       sheetOther: '改了試算表的格式或設定',
       docBlocks: (added: number, changed: number, removed: number) =>
         `文件：${[added ? `新增 ${added} 段` : '', changed ? `修改 ${changed} 段` : '', removed ? `刪除 ${removed} 段` : ''].filter(Boolean).join('、') || '調整段落順序'}`,
-      rowsAdded: (names: readonly string[], total: number) => `新增 ${someRows(names, total)}`,
-      rowsRemoved: (names: readonly string[], total: number) => `刪除 ${someRows(names, total)}`,
+      rowsAdded: (names: readonly string[], total: number) => `新增${someRows(names, total)}`,
+      rowsRemoved: (names: readonly string[], total: number) => `刪除${someRows(names, total)}`,
       cells: (rows: readonly string[], total: number) => `改了${someRows(rows, rows.length)}的 ${total} 格`,
       rowsMoved: '調整列的順序',
     },
