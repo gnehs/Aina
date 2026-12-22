@@ -186,7 +186,7 @@ export function createTerminal(deps: TerminalDeps) {
       known = (await link.ask('hello', {})).value
       why = known.problem
       void told()
-      if (!why) tidied = tidy(link)
+      if (!why) tidied = tidy(link).catch((e) => report('tidying', e))
     } catch {
       known = null
       why = 'no_program'
