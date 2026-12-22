@@ -135,9 +135,18 @@ export async function connect(url: string, token: string): Promise<Client> {
   return client
 }
 
+/** One at a time: closing a toast brings out the one behind it. */
 export async function dismissToasts(page: Page) {
-  for (const close of await page.locator('.toast-close').all()) await close.click().catch(() => {})
-  await page.locator('.toast').first().waitFor({ state: 'detached' })
+  const toasts = page.locator('.toast')
+  const end = Date.now() + 10000
+  while ((await toasts.count()) > 0) {
+    assert(Date.now() < end, 'the toasts do not close')
+    await page
+      .locator('.toast .toast-close')
+      .first()
+      .click({ timeout: 500 })
+      .catch(() => {})
+  }
 }
 
 export type Outcome<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }
