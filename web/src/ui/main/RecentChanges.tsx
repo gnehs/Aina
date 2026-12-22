@@ -108,6 +108,7 @@ function DatabaseCells({ detail }: { detail: DatabaseDetail }) {
 /** One line per change, in words a person reads; built from the rows' before and after values. */
 export function describe(c: Change): string {
   const d = text.history.describe
+  if (c.detail?.change === 'imported') return d.imported(c.detail.name, c.detail.amount, c.detail.kind)
   if (c.action !== 'history.undo' && isDocChange(c)) {
     const added = c.rows.filter((r) => !r.before && r.after).length
     const removed = c.rows.filter((r) => r.before && !r.after).length
@@ -343,7 +344,7 @@ export function RecentChanges({
                     <span className="muted">（{absoluteTime(c.at)}）</span>
                   </span>
                   <ChangeReason change={c} />
-                  {isDocChange(c) ? <DocRows change={c} /> : null}
+                  {isDocChange(c) && c.detail?.change !== 'imported' ? <DocRows change={c} /> : null}
                   {c.detail?.change === 'database' ? <DatabaseCells detail={c.detail} /> : null}
                 </span>
                 {readOnly ? null : undone.has(c.id) ? (

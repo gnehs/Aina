@@ -402,8 +402,8 @@ export const library = {
     })
   },
 
-  /** `folders` are the ones deleted with everything in them. */
-  async remove(edit: Edit, files: Ids, folders: readonly string[] = []) {
+  /** `folders` are the ones deleted with everything in them. `said` replaces the usual notice. */
+  async remove(edit: Edit, files: Ids, folders: readonly string[] = [], said?: string) {
     const { projectId } = edit
     const left: Change<string> = (all) => all.filter((f) => !folders.some((p) => inFolder(f, p)))
     const [only] = files
@@ -416,7 +416,7 @@ export const library = {
     })
     if (!done) return
     const deleted = { projectId, basis: done.change?.rev ?? edit.basis }
-    notify(files.length > 1 ? text.files.deletedMany(files.length) : text.toast.deleted(only.name), {
+    notify(said ?? (files.length > 1 ? text.files.deletedMany(files.length) : text.toast.deleted(only.name)), {
       duration: 8000,
       action: { label: text.toast.restore, onAction: () => void library.restore(deleted, files) },
     })

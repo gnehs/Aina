@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react'
+import { FileInput, Plus } from 'lucide-react'
 import {
   can,
   childrenOf,
@@ -9,6 +9,7 @@ import {
   type Project,
   type TreeNode,
 } from '../../domain'
+import { pickAndImport } from '../../state/imports'
 import { navigate } from '../../state/router'
 import { workspace } from '../../state/workspace'
 import { text } from '../../text'
@@ -125,6 +126,14 @@ export function ProjectPage({ project, nodes }: { project: Project; nodes: reado
                 </button>
               )
             })}
+            <button
+              type="button"
+              className="button subtle"
+              onClick={() => pickAndImport(project.id, { kind: 'new', place: { parentId: null } })}
+            >
+              <FileInput size={15} strokeWidth={1.75} aria-hidden="true" />
+              {text.imports.add}
+            </button>
           </fieldset>
         ) : null}
       </section>

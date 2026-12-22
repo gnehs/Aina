@@ -2,6 +2,7 @@ import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator } from '@ui-sd
 import {
   Download,
   Eye,
+  FileInput,
   FolderInput,
   FolderOpen,
   History,
@@ -34,6 +35,7 @@ import {
   useLibrary,
   useNewFolders,
 } from '../../state/files'
+import { importable, openImport } from '../../state/imports'
 import { closeFile, type FilesRoute, filesRoute, navigate, openFile, useRoute } from '../../state/router'
 import { addUploads, type Picked } from '../../state/uploads'
 import { useWorkspace } from '../../state/workspace'
@@ -293,7 +295,10 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
       details.setOpen(true)
     } else if (value === 'history' && only.kind === 'file')
       openHistory({ projectId: project.id, nodeId: null, file: { id: only.file.id, name: only.name } })
-    else if (value === 'delete') actions.remove(targets)
+    else if (value === 'import' && only.kind === 'file') {
+      const target = { kind: 'new', place: { parentId: null } } as const
+      openImport({ projectId: project.id, target, file: only.file, origin: 'library' })
+    } else if (value === 'delete') actions.remove(targets)
     else if (value === 'restore') actions.restore(targets)
   }
 
@@ -529,6 +534,9 @@ function RowActions({
                   {item('tags', text.files.tags, Tag)}
                 </>
               )}
+              {!readOnly && !trash && only?.kind === 'file' && importable(only.name)
+                ? item('import', text.imports.fromLibrary, FileInput)
+                : null}
               {item('details', text.files.details, PanelRight)}
               {history && only?.kind === 'file' && !trash ? item('history', text.history.title, History) : null}
               {readOnly || trash ? null : (
@@ -544,6 +552,9 @@ function RowActions({
     </Menu>
   )
 }
+
+/** The sidebar's tree takes what is let go on one of its rows: the file is imported where it lands. */
+const onTreeRow = (e: DragEvent) => !!(e.target as Element | null)?.closest?.('[data-row-key]')
 
 /**
  * Files dragged anywhere over the window while the library is open. A folder's row under the pointer takes
@@ -564,6 +575,7 @@ function useFileDrop(folder: string | null, readOnly: boolean, onDrop: (picked: 
     }
     const onOver = (e: DragEvent) => {
       if (!carriesFiles(e)) return
+      if (onTreeRow(e)) return setOver(null)
       e.preventDefault()
       if (e.dataTransfer) e.dataTransfer.dropEffect = target === null ? 'none' : 'copy'
       setOver(folderAt(e))
@@ -574,8 +586,9 @@ function useFileDrop(folder: string | null, readOnly: boolean, onDrop: (picked: 
     }
     const onDropped = (e: DragEvent) => {
       if (!carriesFiles(e) || !e.dataTransfer) return
-      e.preventDefault()
       setOver(null)
+      if (onTreeRow(e)) return
+      e.preventDefault()
       const to = folderAt(e)
       if (to !== null) void readDrop(e.dataTransfer, to).then((picked) => latest.current(picked))
     }

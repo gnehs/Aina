@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { actAs, api, onSignedOut } from '../api/client'
+import { ApiError, actAs, api, onSignedOut } from '../api/client'
 import type { ChangeReceipt, Input } from '../api/contract'
 import {
   childrenOf,
@@ -240,6 +240,24 @@ function startOver() {
 }
 
 export const workspace = {
+  /**
+   * Makes a node from a file of the library. The tree is read first, so the write carries a basis that has
+   * the file just uploaded in it. A refusal is thrown to the caller, which shows it where the person is.
+   */
+  importFile(projectId: ProjectId, input: Omit<Input<'import.run'>, 'projectId' | 'basis'>) {
+    return enqueue(projectId, async () => {
+      await loadTree(projectId)
+      const tree = readyTree(projectId)
+      if (!tree) throw new ApiError({ code: 'network', message: 'network' })
+      const value = await api.call('import.run', { ...input, projectId, basis: tree.basis })
+      await loadTree(projectId)
+      if (input.parentId) workspace.expand(`n:${input.parentId}`)
+      workspace.expand(`p:${projectId}`)
+      set((s) => ({ revision: s.revision + 1 }))
+      return value
+    })
+  },
+
   /** A content editor wrote or saw a new version: open lists of changes and restore points read again. */
   noteChanged() {
     set((s) => ({ revision: s.revision + 1 }))

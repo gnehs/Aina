@@ -1,13 +1,17 @@
 import './database/database.css'
+import '../../styles/files.css'
 import { createMenuController } from '@ui-sdk/react/menu'
 import { createPopoverController, Popover, PopoverContent, PopoverTitle } from '@ui-sdk/react/popover'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Upload } from 'lucide-react'
+import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { type CellValue, type Column, cellText, idsOf, type Option } from '../../../../server/src/kinds/database/model'
 import { isReadOnly, type NodeId, type ProjectId } from '../../domain'
 import { notify, reportFailure, takeBack } from '../../state/feedback'
+import { receiveFiles } from '../../state/imports'
 import { useRoute } from '../../state/router'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
+import { carriesFiles, readDrop } from '../files/drop'
 import { useMediaQuery } from '../hooks'
 import { CopyField } from '../share/parts'
 import { ConfirmChange, OptionsDialog, type Pending } from './database/dialogs'
@@ -417,6 +421,10 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
     return () => clearTimeout(timer)
   }, [flashing])
 
+  const fileDrop = useFileDropOnDatabase(editable, (data) => {
+    void readDrop(data, '').then((picked) => receiveFiles(projectId, { kind: 'rows', nodeId }, picked))
+  })
+
   if (state.phase === 'loading') return <p className="page-fill-loading muted">{t.loading}</p>
   if (state.phase === 'missing') return <p className="page-fill-loading muted">{t.gone}</p>
   if (state.phase === 'failed')
@@ -442,7 +450,16 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
   const cancelBeside = () => popovers.editor.close()
   const filtered = config.filters.length > 0
   return (
-    <section className="db" aria-label={t.label}>
+    <section className="db" aria-label={t.label} {...fileDrop.props}>
+      {fileDrop.over ? (
+        <div className="files-drop db-drop" aria-hidden="true">
+          <p>
+            <Upload size={18} strokeWidth={1.75} aria-hidden="true" />
+            <strong>{text.imports.dropOnDatabase}</strong>
+            <span>{text.imports.dropOnDatabaseHint}</span>
+          </p>
+        </div>
+      ) : null}
       <Toolbar
         columns={columns}
         config={config}
@@ -634,6 +651,32 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
       />
     </section>
   )
+}
+
+/** A file dragged over the database imports its rows into it. */
+function useFileDropOnDatabase(editable: boolean, onDrop: (data: DataTransfer) => void) {
+  const [over, setOver] = useState(false)
+  if (!editable) return { over: false, props: {} }
+  return {
+    over,
+    props: {
+      onDragOver: (e: DragEvent) => {
+        if (!carriesFiles(e.nativeEvent)) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'copy'
+        setOver(true)
+      },
+      onDragLeave: (e: DragEvent) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false)
+      },
+      onDrop: (e: DragEvent) => {
+        if (!carriesFiles(e.nativeEvent)) return
+        e.preventDefault()
+        setOver(false)
+        onDrop(e.dataTransfer)
+      },
+    },
+  }
 }
 
 /** The database table. Loaded on its own, only when a database is opened. */

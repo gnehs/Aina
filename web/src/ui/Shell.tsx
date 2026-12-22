@@ -2,6 +2,7 @@ import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from '@ui-sdk/reac
 import { Resizable, ResizableHandle, ResizablePanel } from '@ui-sdk/react/resizable'
 import { type ComponentType, lazy, Suspense, useEffect, useState } from 'react'
 import { sectionOf } from '../domain'
+import { useImportRequest } from '../state/imports'
 import { navigate, useRoute, useSettingsSection } from '../state/router'
 import { useUploads } from '../state/uploads'
 import { useWorkspace, workspace } from '../state/workspace'
@@ -15,6 +16,7 @@ import { AddedNotices } from './share/AddedNotices'
 import { RowMenu } from './sidebar/RowMenu'
 import { Sidebar } from './sidebar/Sidebar'
 
+const ImportDialog = lazy(() => import('./import/ImportDialog'))
 const HistoryPanel = lazy(() => import('./HistoryPanel'))
 const CommandPalette = lazy(() => import('./CommandPalette'))
 const UploadTray = lazy(() => import('./files/UploadTray'))
@@ -94,6 +96,7 @@ export default function Shell() {
       <AddedNotices />
       <IconPicker />
       <OnDemand open={uploading} component={UploadTray} />
+      <OnDemand open={useImportRequest() !== null} component={ImportDialog} />
       <OnDemand open={usePanel('history')} component={HistoryPanel} />
       <OnDemand open={usePanel('palette')} component={CommandPalette} />
       <OnDemand open={usePanel('newProject')} component={NewProjectDialog} />
