@@ -181,6 +181,7 @@ function startServer(): Server {
 
 const stopServer = (s: Server) =>
   new Promise<void>((resolve) => {
+    if (s.proc.exitCode !== null || s.proc.signalCode !== null) return resolve()
     s.proc.once('exit', () => resolve())
     s.proc.kill()
   })
