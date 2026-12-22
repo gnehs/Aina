@@ -170,6 +170,14 @@ test('只授權 A 的 token 讀 B 的節點，回應和專案不存在逐位元�
 
 | `GET /auth/app` | 網頁的網址把人送來確認登入。開得了就 303 回網頁，帶一次性代碼；沒登入 303 到 `/open-app`（顯示登入頁）；其他一律同一個 404 |
 
+Agent 還沒有 token 時用下面三個位址連接（決定 18）。它們不讀 cookie，沒有 `Origin` 也收，因為 `curl` 不會送；瀏覽器送來的 `Origin` 不對時照樣拒絕。內容最大 4 KB。
+
+| 位址 | 用途 |
+|---|---|
+| `GET /connect.md` | 給 Agent 讀的步驟。裡面的網址就是讀它時用的網址 |
+| `POST /api/connect` | 表單 `name`、`system`。回 RFC 8628 的 `device_code`、`user_code`、`verification_uri`、`verification_uri_complete`、`expires_in`、`interval`。欄位不對回 400 `invalid_request`，太多次回 429 加 `Retry-After` |
+| `POST /api/connect/token` | 表單 `grant_type`、`device_code`。回 `access_token`、`token_type`、`mcp_url`，有到期日時加 `expires_in`。其他回 400：`authorization_pending`、`slow_down`、`access_denied`、`expired_token`（也包括不存在）、`invalid_grant`（已經交出過） |
+
 連結無效、已用過、過期，或建立管理員時已經有帳號，回應都是同一個 404 頁面，逐位元組相同。次數限制的鍵和數字在 `auth/limits.ts`。
 
 產生連結：
@@ -240,7 +248,7 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 
 | 動作 | 輸入 | 輸出 |
 |---|---|---|
-| `members.list` | `{ projectId }` | `{ you, owner, memberAgents, members: [{ userId, username, displayName, role }], agents: [{ agentId, name, owner, role, effectiveRole, byMember }], removedAgents: [{ agentId, name, owner }] }`。成員都看得到。`effectiveRole` 是 `null` 表示成員的 Agent 因為設定關著而進不來 |
+| `members.list` | `{ projectId }` | `{ you, owner, memberAgents, members: [{ userId, username, displayName, role }], agents: [{ agentId, name, system, owner, role, effectiveRole, byMember }], removedAgents: [{ agentId, name, system, owner }] }`。成員都看得到。`effectiveRole` 是 `null` 表示成員的 Agent 因為設定關著而進不來 |
 | `members.add` | `{ projectId, username, role }` | 同 `members.list`。只有擁有者；帳號名稱要完全相同，不存在和停用的帳號回同一個 `not_allowed`。十分鐘內試錯 10 個名稱後，所有加成員都先退回 |
 | `members.set_role`、`members.remove` | `{ projectId, userId, role? }` | 同 `members.list`。下一個請求生效，包括這個人的 Agent |
 | `members.leave` | `{ projectId }` | `{}`。擁有者不能離開，要先移交 |
@@ -253,12 +261,15 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 | `members.candidates` | `{}` | `{ people: [{ userId, username, displayName }] }`：只列和你共用過專案的人，不列全站帳號 |
 | `projects.rename`、`projects.set_icon` | `{ projectId, name, ignoreSimilar? }`、`{ projectId, icon }` | 專案資料。擁有者，或建立這份草稿的 Agent。Agent 改名和建立草稿用同一個相似名稱檢查（`actions/similar.ts`），排除這份草稿自己 |
 | `projects.retire_draft` | `{ projectId }` | 專案資料。草稿的擁有者或建立它的 Agent |
-| `agents.list` | `{}` | `{ mcpUrl, agents: [{ id, name, canCreateProjects, createdAt, grants, tokens }] }`，只有自己的 Agent |
+| `agents.list` | `{}` | `{ mcpUrl, agents: [{ id, name, system, canCreateProjects, createdAt, grants, tokens }] }`，只有自己的 Agent。`system` 是它自己回報的執行環境，手動建立的是 `null` |
 | `agents.create`、`agents.update` | `{ name, canCreateProjects }`（`update` 多 `agentId`） | `{ id }`、`{}` |
 | `agents.revoke` | `{ agentId }` | `{}`。所有 token 失效、授權全部移除 |
 | `agents.set_grant` | `{ agentId, projectId, role \| null }` | `{}`。角色不能高於你自己在那個專案的角色；`null` 取消。不是擁有者時，要擁有者打開「成員可以帶自己的 Agent 進來」，被擁有者移出的 Agent 也不能自己加回來，兩種都回 `not_allowed` 並說明找誰 |
 | `agents.issue_token` | `{ agentId, name, projects: 'all' \| ProjectId[], expiresAt }` | `{ tokenId, token, mcpUrl }`，`token` 只回這一次，資料庫只存雜湊 |
 | `agents.revoke_token` | `{ tokenId }` | `{}`，下一個請求就回 401 |
+| `agents.open_connection` | `{ code }` | 一個連接申請：`{ name, system, code, ip, requestedAt, expiresAt, stage }`。`stage` 是 `waiting`、`approved`（Agent 還沒來拿 token）、`connected` 或 `refused`。沒有這個代碼、過期、被別人處理過都是同一個 `not_found`；猜錯太多次回 `not_allowed` |
+| `agents.approve_connection` | `{ code, agent: { agentId } \| { name, canCreateProjects }, grants: [{ projectId, role, browser }], expiresAt }` | 同上。全部成功或什麼都沒做；專案的規則和 `agents.set_grant` 相同。同一個人再按一次結果不變 |
+| `agents.refuse_connection` | `{ code }` | 同上 |
 
 `mcpUrl` 是 `AINA_ORIGIN` 的第一個網址加 `/mcp`。Token 列表的「最近使用」記錄來源（`MCP` 或 `API`、IP、User-Agent 的第一段），同一個來源十分鐘內只寫一次。
 
