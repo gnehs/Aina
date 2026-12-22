@@ -72,7 +72,7 @@ const Link = z.strictObject({
   href: z.string().refine(isSafeHref, { message: text.doc.issues.unsafeLink }),
   content: z.array(StyledText),
 })
-const Inline = z.array(z.union([StyledText, Link]))
+const Inline = z.array(z.discriminatedUnion('type', [StyledText, Link]))
 
 /** Colour, background and alignment exist on BlockNote's blocks but not in Markdown: only defaults pass. */
 const colour = { textColor: z.literal('default'), backgroundColor: z.literal('default') }
@@ -159,22 +159,36 @@ const BulletProps = z.strictObject(textProps)
 const NumberedProps = z.strictObject({ ...textProps, start: z.number().int().min(0).max(1_000_000).exactOptional() })
 const CheckProps = z.strictObject({ ...textProps, checked: z.boolean() })
 
-/** List items may hold paragraphs, code and further list items; the Aina serializer indents them (15-1). */
-function listItem(depth: number): z.ZodType<ListItem> {
-  const children =
+/**
+ * List items may hold paragraphs, code and further list items; the Aina serializer indents them (15-1).
+ * Told apart by `type` before anything else is read: a plain union tries every shape at every level, and
+ * a deeply nested block that is refused would cost three times more per level.
+ */
+function listItems(depth: number) {
+  const children: z.ZodType<ListChild[]> =
     depth >= MAX_DEPTH
       ? z.array(z.never()).max(0, { message: text.doc.issues.tooDeep })
-      : z.array(z.union([Paragraph, Code, z.lazy(() => listItem(depth + 1))]))
+      : z.array(z.discriminatedUnion('type', [Paragraph, Code, ...listItems(depth + 1)]))
   const item = <T extends string, P extends z.ZodType>(type: T, props: P) =>
     z.strictObject({ id: BlockIdSchema, type: z.literal(type), props, content: Inline, children })
-  return z.union([
+  return [
     item('bulletListItem', BulletProps),
     item('numberedListItem', NumberedProps),
     item('checkListItem', CheckProps),
-  ])
+  ] as const
 }
 
-export const DocBlockSchema = z.union([Paragraph, Heading, Quote, Code, Divider, Table, Image, Embed, listItem(1)])
+export const DocBlockSchema = z.discriminatedUnion('type', [
+  Paragraph,
+  Heading,
+  Quote,
+  Code,
+  Divider,
+  Table,
+  Image,
+  Embed,
+  ...listItems(1),
+])
 export type DocBlock = z.infer<typeof DocBlockSchema>
 export type DocBlockType = DocBlock['type']
 
@@ -222,29 +236,13 @@ export function checkBlock(
   return { ok: true, block: r.data, json }
 }
 
-/**
- * A union reports every branch's complaint; the one worth showing is the branch whose `type` matched.
- * Zod puts those under `errors`, one list per branch; the branch with the fewest issues is the closest.
- */
-function blockIssues(issues: readonly z.core.$ZodIssue[]): BlockIssue[] {
-  const flat: BlockIssue[] = []
-  const walk = (list: readonly z.core.$ZodIssue[], prefix: readonly PropertyKey[]) => {
-    for (const i of list) {
-      const path = [...prefix, ...i.path]
-      if (i.code === 'invalid_union' && i.errors.length > 0) {
-        const typed = i.errors.filter((branch) => !branch.some((e) => e.path.length === 1 && e.path[0] === 'type'))
-        const pool = typed.length > 0 ? typed : i.errors
-        const best = pool.reduce((a, b) => (b.length < a.length ? b : a))
-        if (typed.length === 0) flat.push({ path: path.map(String).join('.'), message: text.doc.issues.unknownType })
-        else walk(best, path)
-        continue
-      }
-      flat.push({ path: path.map(String).join('.'), message: describeIssue(i) })
-    }
-  }
-  walk(issues, [])
-  return flat.slice(0, 20)
-}
+/** What to tell the sender. An unknown `type` is said of the block, not of its `type` field. */
+const blockIssues = (issues: readonly z.core.$ZodIssue[]): BlockIssue[] =>
+  issues.slice(0, 20).map((i) => {
+    const unknown = i.code === 'invalid_union'
+    const path = unknown ? i.path.slice(0, -1) : i.path
+    return { path: path.map(String).join('.'), message: unknown ? text.doc.issues.unknownType : describeIssue(i) }
+  })
 
 function describeIssue(i: z.core.$ZodIssue): string {
   if (/[\u3400-\u9fff]/.test(i.message)) return i.message
