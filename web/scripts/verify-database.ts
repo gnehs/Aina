@@ -34,9 +34,9 @@ const AGENT = 'Rakazo'
 
 const MING = { username: 'ming', displayName: '小明', password: 'verify-only-password-3' }
 
-/** Statuses the app gets on purpose: a conflict on save, a project one was removed from, a request while offline. */
+/** Statuses the app gets on purpose: a conflict on save, a project one was removed from, a request while offline or cut off here. */
 const EXPECTED =
-  /Failed to load resource: (the server responded with a status of (404|409)|net::ERR_INTERNET_DISCONNECTED)/
+  /Failed to load resource: (the server responded with a status of (404|409)|net::ERR_INTERNET_DISCONNECTED|net::ERR_FAILED)/
 
 const PUBLISH: Record<string, string> = {
   table: 'database-table',
@@ -915,6 +915,56 @@ try {
     } finally {
       await phone.close()
     }
+  })
+
+  /** A table of its own for one situation, opened in `page`. Others' changes go through the API. */
+  const situation = async (
+    page: Page,
+    title: string,
+    rows: Record<string, unknown>[],
+    columns: { name: string; type: string }[] = [],
+  ) => {
+    const nodeId = (await createNode('database', title)).id
+    const at = { projectId, nodeId }
+    const now = async () => (await call<{ basis: number }>(ann.page, 'projects.get', { projectId })).basis
+    const schema = async (ops: object[], more: object = {}) =>
+      call(ann.page, 'database.change_schema', { ...at, basis: await now(), ops, ...more })
+    const write = async (input: object) =>
+      call<{ rows: { rowId: string }[] }>(ann.page, 'database.write_rows', { ...at, basis: await now(), ...input })
+    if (columns.length) await schema(columns.map((c) => ({ op: 'add', ...c })))
+    const made = rows.length ? (await write({ rows: rows.map((cells) => ({ cells })), addOptions: true })).rows : []
+    const url = `${BASE}/p/${projectId}/n/${nodeId}`
+    await page.goto(url)
+    await grid(page).waitFor()
+    return {
+      url,
+      ids: made.map((r) => r.rowId),
+      schema,
+      write,
+      cells: async () => (await call<Queried>(ann.page, 'database.query', at)).rows.map((r) => r.cells),
+    }
+  }
+  const same = (what: string, got: unknown, want: unknown) =>
+    assert(JSON.stringify(got) === JSON.stringify(want), `${what}: ${JSON.stringify(got)}`)
+
+  await step('打字中別人刪掉那一欄：打的字留在卡片上，可以複製', async () => {
+    const { page } = ann
+    await ann.context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    const it = await situation(page, '刪欄位', [{ 名稱: '清水寺' }], [{ name: '備註', type: 'text' }])
+    await (await cell(page, 1, '備註')).click()
+    await editor(page).waitFor()
+    await page.keyboard.type('早上去比較好')
+    await it.schema([{ op: 'delete', column: '備註' }], { discard: true })
+    const card = page.locator('.db-clash')
+    await card.waitFor()
+    assert((await card.textContent())?.includes('「備註」'), 'says which column')
+    same('the words', await card.getByRole('textbox', { name: '你的版本' }).inputValue(), '早上去比較好')
+    await shot(page, 'conflict-gone')
+    await card.getByRole('button', { name: '複製' }).click()
+    await card.getByText('已複製').waitFor()
+    same('copied', await page.evaluate(() => navigator.clipboard.readText()), '早上去比較好')
+    await card.getByRole('button', { name: '知道了' }).click()
+    await card.waitFor({ state: 'detached' })
   })
 
   await step('一萬列：打開、捲到底、編輯和捲動時的每一格畫面', async () => {

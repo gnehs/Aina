@@ -4,7 +4,7 @@
  * the test's name.
  */
 import { afterAll, describe, expect, test } from 'bun:test'
-import { type CellValue, sameValue } from '../../../../../server/src/kinds/database/model'
+import { type CellValue, type Column, sameValue } from '../../../../../server/src/kinds/database/model'
 import { cleanupTempDirs } from '../../../../../server/src/testing/tmp'
 import { createWorld } from '../../../../../server/src/testing/world'
 import { ApiError, type ApiFailure } from '../../../api/client'
@@ -109,6 +109,12 @@ async function setup(seed = 1) {
   return { open, server, net, chance, int, happen, through, close: () => w.close() }
 }
 
+const columnOf = (s: TableSession, id: string): Column => {
+  const column = s.snapshot().columns.find((c) => c.id === id)
+  if (!column) throw new Error(`no column ${id}`)
+  return column
+}
+
 const shown = (rows: readonly { id: string; cells: object }[]) => rows.map((r) => [r.id, r.cells])
 
 describe('one table, step by step', () => {
@@ -116,7 +122,7 @@ describe('one table, step by step', () => {
     const it = await setup()
     const a = await it.open()
     const id = a.create(undefined)
-    a.edit(id, 'col_name', words, null)
+    a.edit(id, columnOf(a, 'col_name'), words, null)
     await it.through(a.save())
     return { ...it, a, id, cell: (s: TableSession) => s.row(id)?.cells.col_name }
   }
@@ -124,9 +130,9 @@ describe('one table, step by step', () => {
   test('someone else changed the same cell: both versions are kept until one is picked', async () => {
     const { open, through, server, a, id, cell, close } = await named('清水寺')
     const b = await open()
-    a.edit(id, 'col_name', '清水寺（早上）', '清水寺')
+    a.edit(id, columnOf(a, 'col_name'), '清水寺（早上）', '清水寺')
     await through(a.save())
-    b.edit(id, 'col_name', '清水寺（晚上）', '清水寺')
+    b.edit(id, columnOf(b, 'col_name'), '清水寺（晚上）', '清水寺')
     await through(b.save())
     const [clash] = b.snapshot().clashes
     expect(clash).toMatchObject({ mine: '清水寺（晚上）', theirs: { value: '清水寺（早上）' } })
@@ -144,10 +150,26 @@ describe('one table, step by step', () => {
     const b = await open()
     a.remove(id)
     await through(a.save())
-    b.edit(id, 'col_name', '清水寺（晚上）', '清水寺')
+    b.edit(id, columnOf(b, 'col_name'), '清水寺（晚上）', '清水寺')
     await through(b.save())
     expect(b.snapshot().clashes).toMatchObject([{ mine: '清水寺（晚上）', theirs: { gone: 'row' }, label: '清水寺' }])
     expect((await server()).rows).toEqual([])
+    close()
+  })
+
+  test('someone deleted the column while a cell in it was being edited: the words are shown', async () => {
+    const { open, through, a, id, close } = await named('清水寺')
+    await through(a.change([{ op: 'add', name: '備註', type: 'text' }]))
+    const b = await open()
+    const note = b.snapshot().columns.at(-1)
+    if (!note) throw new Error('no column')
+    await through(a.change([{ op: 'delete', column: note.id }]))
+    await through(b.sync())
+    b.edit(id, note, '早上去比較好', null)
+    expect(b.snapshot().clashes).toMatchObject([
+      { mine: '早上去比較好', column: { name: '備註' }, theirs: { gone: 'column' }, label: '清水寺' },
+    ])
+    expect(b.unsaved()).toBe(true)
     close()
   })
 
@@ -171,7 +193,7 @@ describe('one table, step by step', () => {
   test('losing the right to change it keeps what was not saved, and getting it back saves it', async () => {
     const { through, server, net, a, id, close } = await named('清水寺')
     net.loss = 1
-    a.edit(id, 'col_name', '清水寺（晚上）', '清水寺')
+    a.edit(id, columnOf(a, 'col_name'), '清水寺（晚上）', '清水寺')
     await through(a.save())
     net.loss = 0
     a.setEditable(false)
@@ -187,7 +209,7 @@ describe('one table, step by step', () => {
   test('the table is gone: what was not saved can be copied, and is saved if the table comes back', async () => {
     const { through, server, net, a, id, close } = await named('清水寺')
     net.refusal = { code: 'not_found', message: 'gone' }
-    a.edit(id, 'col_name', '清水寺（晚上）', '清水寺')
+    a.edit(id, columnOf(a, 'col_name'), '清水寺（晚上）', '清水寺')
     await through(a.save())
     expect(a.snapshot()).toMatchObject({
       phase: 'missing',
@@ -227,7 +249,7 @@ describe('two people, a bad network', () => {
         if (!row || !other || what < 15) made.add(s.create(chance(0.3) ? null : chance(0.5) ? other?.id : undefined))
         else if (what < 75) {
           const value = chance(0.2) ? null : mine ? `v${int(3)}` : int(3)
-          s.edit(row.id, column, value, row.cells[column] ?? null)
+          s.edit(row.id, columnOf(s, column), value, row.cells[column] ?? null)
           typed.set(`${row.id} ${column}`, value)
         } else if (what < 85 && row !== other) s.move(row.id, chance(0.2) ? null : other.id)
         else if (what < 89) {
