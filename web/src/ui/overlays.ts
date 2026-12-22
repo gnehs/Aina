@@ -3,8 +3,11 @@ import { createPopoverController } from '@ui-sdk/react/popover'
 import { useSyncExternalStore } from 'react'
 import type { NodeId, ProjectId } from '../domain'
 
-/** `page` is the menu of the node on screen: it leaves out what the page already offers, and names in place. */
-export type RowMenuPayload = { key: string; mode: 'all' | 'add' | 'page' }
+/**
+ * `page` is the menu of the node on screen: it leaves out what the page already offers, and names in place.
+ * `page-add` adds to the project on screen, and opens what it made.
+ */
+export type RowMenuPayload = { key: string; mode: 'all' | 'add' | 'page' | 'page-add' }
 
 /** One menu and one icon picker serve every row; each trigger passes its row as the payload. */
 export const rowMenu = createMenuController<RowMenuPayload>()

@@ -113,7 +113,7 @@ export function RowMenu() {
     const target = targetOf(payload)
     if (!target) return
     const { node, project } = target
-    const onPage = payload?.mode === 'page'
+    const onPage = payload?.mode === 'page' || payload?.mode === 'page-add'
     if (value === 'open') {
       navigate(
         node ? { name: 'node', projectId: project.id, nodeId: node.id } : { name: 'project', projectId: project.id },
@@ -161,7 +161,7 @@ export function RowMenu() {
           if (!target) return null
           const readOnly = isReadOnly(target.project)
           const onPage = state.payload?.mode === 'page'
-          if (state.payload?.mode === 'add') {
+          if (state.payload?.mode === 'add' || state.payload?.mode === 'page-add') {
             return (
               <MenuGroup>
                 <MenuGroupLabel className="menu-label">{text.sidebar.addChild(target.name)}</MenuGroupLabel>

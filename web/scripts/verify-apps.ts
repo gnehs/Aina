@@ -503,7 +503,8 @@ try {
     })
     secret = await create('database', '薪資')
     await page.goto(`${BASE}/p/${projectId}`)
-    await page.getByRole('main').getByRole('button', { name: '網頁', exact: true }).click()
+    await page.getByRole('main').getByRole('button', { name: '新增', exact: true }).click()
+    await page.getByRole('menuitem', { name: '網頁', exact: true }).click()
     await page.waitForURL(/\/n\/nd_/)
     node = page.url().split('/n/')[1] ?? ''
     await call(page, 'tree.rename_node', { projectId, nodeId: node, basis: await basis(), title: '行程地圖' })

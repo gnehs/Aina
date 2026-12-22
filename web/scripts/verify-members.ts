@@ -337,7 +337,10 @@ try {
     await ming.page.getByRole('treeitem', { name: PROJECT }).first().click()
     await ming.page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor()
     await ming.page.getByText('你只能檢視').waitFor()
-    assert((await ming.page.getByRole('group', { name: '新增' }).count()) === 0, 'no add buttons for a viewer')
+    assert(
+      (await ming.page.getByRole('main').getByRole('button', { name: '新增', exact: true }).count()) === 0,
+      'no add buttons for a viewer',
+    )
     const got = JSON.parse((await call(ming.page, 'projects.get', { projectId })).body)
     const r = await call(ming.page, 'tree.create_node', {
       projectId,
@@ -362,7 +365,8 @@ try {
     await dialog.getByRole('button', { name: '關閉' }).click()
     await ming.page.reload()
     await ming.page.getByText('你可以編輯').waitFor()
-    await ming.page.getByRole('group', { name: '新增' }).getByRole('button', { name: '文件' }).click()
+    await ming.page.getByRole('main').getByRole('button', { name: '新增', exact: true }).click()
+    await ming.page.getByRole('menuitem', { name: '文件', exact: true }).click()
     const title = ming.page.locator('.page-title-input')
     await title.waitFor()
     await title.fill('小明的備忘')

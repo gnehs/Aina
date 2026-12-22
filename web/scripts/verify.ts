@@ -337,7 +337,8 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
       ['文件', n.doc],
       ['試算表', n.sheet],
     ] as const) {
-      await page.getByRole('group', { name: '新增' }).getByRole('button', { name: kind, exact: true }).click()
+      await page.getByRole('main').getByRole('button', { name: '新增', exact: true }).click()
+      await page.getByRole('menuitem', { name: kind, exact: true }).click()
       const input = page.getByRole('main').getByRole('textbox', { name: '名稱' })
       await input.waitFor()
       await input.fill(name)

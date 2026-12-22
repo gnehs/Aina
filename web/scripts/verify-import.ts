@@ -253,10 +253,10 @@ try {
 
   await step(page, '從「匯入檔案…」匯入 Big5 CSV，改欄名、型態，少匯一欄', async () => {
     await page.goto(`${BASE}/p/${projectId}`)
-    await chooseFile(
-      () => page.locator('.add-row').getByRole('button', { name: '匯入檔案…' }).click(),
-      fixture('客戶big5.csv'),
-    )
+    await chooseFile(async () => {
+      await page.getByRole('main').getByRole('button', { name: '新增', exact: true }).click()
+      await page.getByRole('menuitem', { name: '匯入檔案…' }).click()
+    }, fixture('客戶big5.csv'))
     const name = dialog.getByRole('textbox', { name: '「姓名」的欄位名稱' })
     await name.waitFor()
     same('the encoding found', await dialog.getByRole('combobox', { name: '文字編碼' }).inputValue(), 'big5')
@@ -433,7 +433,11 @@ try {
     await viewer.page.waitForTimeout(500)
     same('nothing was sent', (await files()).length, before)
     assert(viewer.page.url() === `${BASE}/p/${projectId}`, 'the page did not leave')
-    same('no way in from the menu', await viewer.page.getByRole('button', { name: '匯入檔案…' }).count(), 0)
+    same(
+      'no way in from the menu',
+      await viewer.page.getByRole('main').getByRole('button', { name: '新增', exact: true }).count(),
+      0,
+    )
     await viewer.context.close()
   })
 
@@ -442,7 +446,8 @@ try {
     const m = phone.page
     await m.goto(`${BASE}/p/${projectId}`)
     const chooser = m.waitForEvent('filechooser')
-    await m.locator('.add-row').getByRole('button', { name: '匯入檔案…' }).tap()
+    await m.getByRole('main').getByRole('button', { name: '新增', exact: true }).tap()
+    await m.getByRole('menuitem', { name: '匯入檔案…' }).tap()
     await (await chooser).setFiles([fixture('客戶big5.csv', '手機客戶.csv')])
     const sheet = m.getByRole('dialog').filter({ has: m.locator('.import-form') })
     await sheet.locator('.import-table.columns').waitFor()

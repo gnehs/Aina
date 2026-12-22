@@ -1340,13 +1340,6 @@ textarea {
   }
 }
 
-.add-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 14px;
-}
-
 .stat-row {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
@@ -2139,13 +2132,6 @@ textarea {
 
 .titlebar-more {
   flex: none;
-}
-
-fieldset.add-row {
-  margin: 12px 0 0;
-  padding: 0;
-  border: 0;
-  min-inline-size: 0;
 }
 
 .button.danger {

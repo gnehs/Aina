@@ -1,5 +1,5 @@
 import { MenuTrigger } from '@ui-sdk/react/menu'
-import { Menu as MenuIcon, MoreHorizontal } from 'lucide-react'
+import { Menu as MenuIcon, MoreHorizontal, Plus } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { ancestorsOf, isReadOnly, type NodeId, type Project, type TreeNode } from '../../domain'
 import { baseOf } from '../../state/files'
@@ -78,6 +78,16 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
             <Crumbs project={project} crumbs={crumbs} node={node} files={route.name === 'files' ? route : null} />
           ) : null}
         </nav>
+        {onProject && tree?.status === 'ready' && !isReadOnly(project) ? (
+          <MenuTrigger
+            controller={rowMenu}
+            payload={{ key: projectKey(project.id), mode: 'page-add' }}
+            className="icon-button titlebar-more"
+            aria-label={text.main.addNode}
+          >
+            <Plus size={19} strokeWidth={1.75} aria-hidden="true" />
+          </MenuTrigger>
+        ) : null}
         {onProject ? (
           <MenuTrigger
             controller={rowMenu}
