@@ -1,10 +1,38 @@
+import { writeMetaFor } from '../actions/services'
+import { commit } from '../changes/committer'
+import { type FileId, newId, type ProjectId } from '../core/ids'
 import type { FileInfo } from '../kinds/files/library'
+import { filesTable, versionsTable } from '../kinds/files/tables'
 import type { TestUser, World } from './world'
 
 export type Listed = { basis: number; total: number; files: FileInfo[]; usage: { usedBytes: number } }
 
 export const bytesOf = (content: string | Uint8Array): Uint8Array<ArrayBuffer> =>
   typeof content === 'string' ? new TextEncoder().encode(content) : new Uint8Array(content)
+
+/** Many rows of the list in one write, with no content behind them: for tests of how the list is arranged. */
+export function putFiles(
+  w: World,
+  who: TestUser,
+  projectId: ProjectId,
+  file: (i: number) => { name: string; folder?: string; deleted?: boolean },
+  count: number,
+): FileId[] {
+  const h = w.aina.gate.open(who.session, projectId, { mode: 'write', role: 'use' })
+  if (!h.ok) throw new Error(`putFiles: ${h.error.code}`)
+  const at = new Date().toISOString()
+  const by = JSON.stringify({ kind: 'human', userId: who.id, name: '測試' })
+  const ids = Array.from({ length: count }, () => newId.file())
+  commit(h.value, writeMetaFor(w.aina.aina, who.session, 'test.files', {}), 'unchecked', (tx) => {
+    for (const [i, file_id] of ids.entries()) {
+      const { name, folder = '', deleted = false } = file(i)
+      const body = { sha256: '0'.repeat(64), size: 0, mime: 'text/plain', created_at: at, created_by: by }
+      tx.put(versionsTable, { file_id, version: 1, ...body })
+      tx.put(filesTable, { file_id, folder, name, version: 1, tags: '[]', deleted_at: deleted ? at : null })
+    }
+  })
+  return ids
+}
 
 /**
  * The library as a browser with a real login cookie, or an agent's curl, uses it: through the HTTP

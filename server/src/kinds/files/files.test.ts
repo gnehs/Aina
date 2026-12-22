@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { bytesOf, filesClient } from '../../testing/files'
+import { bytesOf, filesClient, putFiles } from '../../testing/files'
 import { cleanupTempDirs } from '../../testing/tmp'
 import { createWorld, type TestUser, type World } from '../../testing/world'
 
@@ -97,6 +97,25 @@ test('files are deleted and restored in batches; one whose name was taken comes 
   await files.write('files.restore', { fileIds: [a.id, b.id] })
   expect(places(await files.list())).toEqual(['/a (2).txt', '/a.txt', '/b.txt'])
   expect(await files.text(a)).toBe('a')
+  w.close()
+})
+
+test('thousands of files with one name are restored or refused without holding the server up', async () => {
+  const { w, ann, projectId, files } = await setup()
+  const timed = async (action: string, input: object) => {
+    const at = performance.now()
+    const answer = await code(w, ann, action, { projectId, basis: await files.basis(), ...input })
+    return { answer, soon: performance.now() - at < 3000 }
+  }
+  // Working through them pair by pair took 11 and 6 seconds; this takes a tenth of one.
+  const trashed = putFiles(w, ann, projectId, () => ({ name: 'index.html', deleted: true }), 4000)
+  expect(await timed('files.restore', { fileIds: trashed })).toEqual({ answer: 'ok', soon: true })
+  const names = new Set((await files.list()).files.map((f) => f.name))
+  expect([names.size, names.has('index.html'), names.has('index (4000).html')]).toEqual([4000, true, true])
+
+  const apart = putFiles(w, ann, projectId, (i) => ({ name: 'index.html', folder: `頁面/${i}` }), 4000)
+  const move = { fileIds: apart, folder: '一起' }
+  expect(await timed('files.move', move)).toEqual({ answer: 'not_allowed', soon: true })
   w.close()
 })
 
