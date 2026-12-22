@@ -81,9 +81,9 @@ CDP 截圖串流夠快，不需要 VNC 或 WebRTC。
 
 | 項目 | 結果 |
 |---|---|
-| Agent 呼叫 `browser_act` 到使用者畫面出現那一下 | 26–41 ms，12 次 |
-| 使用者在畫面上按下到畫面改變（經過 WebSocket、canvas） | 17–33 ms，12 次 |
-| 按暫停到 Agent 下一個呼叫被退回 | 35 ms、36 ms |
+| Agent 呼叫 `browser_act` 到使用者畫面出現那一下 | 25–43 ms，24 次 |
+| 使用者在畫面上按下到畫面改變（經過 WebSocket、canvas） | 17–33 ms，24 次 |
+| 按暫停到 Agent 下一個呼叫被退回 | 35–37 ms，4 次 |
 | 一張畫面 | 一般網頁中位數 15 KB，最大 17 KB，JPEG 75 |
 | 伺服器被 SIGTERM 或 SIGKILL | 2 秒內 0 個 Chromium |
 
