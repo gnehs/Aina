@@ -25,7 +25,7 @@ import {
   type TableDef,
 } from '../core/table'
 import { text } from '../core/text'
-import { reindexRow } from '../fts/index'
+import { type IndexedRow, reindexRows } from '../fts/index'
 import { storeOf, type WriteHandle } from '../gate/gate'
 import { createView, type ReadView, type ViewHandle, whereOf } from '../gate/view'
 import { failpoint } from '../store/failpoint'
@@ -315,11 +315,18 @@ export function commit<T>(
         ])
       }
     }
+    const indexed: IndexedRow[] = []
     for (const t of touched.values()) {
       if (!t.written || !t.table.searchOf) continue
       const after = select(db, t.table, t.keyCells)
-      reindexRow(db, t.table.name, t.key, after ? t.table.nodeOf(after) : null, after ? t.table.searchOf(after) : null)
+      indexed.push({
+        table: t.table.name,
+        key: t.key,
+        node: after ? t.table.nodeOf(after) : null,
+        text: after ? t.table.searchOf(after) : null,
+      })
     }
+    reindexRows(db, indexed)
 
     const record: ChangeRecord = {
       id: newId.change(),
