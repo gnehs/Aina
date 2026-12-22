@@ -138,7 +138,8 @@ export function createMacos(opts: {
           Bun.spawnSync(inside(mine, 1, ['/bin/bash', '-c', script]), { cwd: mine, env: { PATH: tools.join(':') } })
         const own = run('cat x')
         if (own.stdout.toString() !== 'own') return no('system', own.stderr.toString().trim())
-        if (run(`cat '${join(other, 'x')}'`).success || run(`ls '${homedir()}'`).success) return no('not_apart')
+        if (run(`cat '${join(other, 'x')}'`).success) return no('not_apart', "another project's files")
+        if (run(`ls '${homedir()}'`).success) return no('not_apart', 'the home folder')
         const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('reached') })
         const reached = run(`exec 3<>/dev/tcp/127.0.0.1/${server.port}`).success
         await server.stop(true)
