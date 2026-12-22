@@ -278,7 +278,7 @@ async function newContext(browser: Browser, run: Run) {
   page.on('console', (m) => {
     if (m.type() !== 'error' && m.type() !== 'warning') return
     if (EXPECTED_HTTP.test(m.text())) expectedHttp++
-    else consoleErrors.push(`${m.type()}: ${m.text()}`)
+    else consoleErrors.push(`${m.type()}: ${m.text()} ${m.location().url}`)
   })
   page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
   return { context, page, consoleErrors, expectedHttp: () => expectedHttp }
