@@ -478,6 +478,7 @@ export const text = {
       lostOptions: (n: number) => `${n} 格用到了被拿掉的選項，會從那些格子移除。`,
       rewritten: (n: number) => `${n} 格的寫法會改變，例如「1,200」變成「1200」。`,
       kept: (n: number) => `其他 ${n} 格會保留。`,
+      again: '剛才有人改了這一欄，數字已經更新，請再確認一次。',
       samples: '會被清掉的內容：',
       restorePoint: '動手前會自動建立還原點，之後也可以從修改紀錄撤銷。',
       cancel: '取消',

@@ -10,7 +10,7 @@ import { createWorld } from '../../../../../server/src/testing/world'
 import { ApiError, type ApiFailure } from '../../../api/client'
 import type { Output } from '../../../api/contract'
 import { fits, judge } from './rules'
-import { type Link, TableSession } from './session'
+import { type ColumnOp, type Link, TableSession } from './session'
 
 afterAll(cleanupTempDirs)
 
@@ -402,6 +402,33 @@ describe('one table, step by step', () => {
     expect(config.widths.col_name).not.toBe(300)
     close()
   })
+
+  test.each([
+    ['delete', { op: 'delete', column: 'col_date' }],
+    ['retype', { op: 'retype', column: 'col_date', type: 'number' }],
+  ] as [string, ColumnOp][])(
+    'values someone fills in while one is asked about throwing others away (%s) are not thrown away with them',
+    async (_, op) => {
+      const { open, through, server, a, id, close } = await named('清水寺')
+      const day = columnOf(a, 'col_date')
+      const other = a.create(undefined)
+      a.edit(id, day, '2026-04-01', null)
+      await through(a.save())
+      const b = await open()
+      const first = await through(b.preview([op]))
+      expect(first?.effects[0]?.lost).toBe(1)
+      a.edit(other, day, '2026-04-02', null)
+      await through(a.save())
+      // Even once this screen shows the new value: what was agreed to is what was said.
+      await through(b.sync())
+      expect(first && (await through(b.changeAgreed([op], first)))).toBe('stale')
+      expect((await server()).rows.map((r) => r.cells.col_date)).toEqual(['2026-04-01', '2026-04-02'])
+      const second = await through(b.preview([op]))
+      expect(second?.effects[0]?.lost).toBe(2)
+      expect(second && (await through(b.changeAgreed([op], second)))).toMatchObject({ effects: second?.effects })
+      close()
+    },
+  )
 
   test('losing the right to change it keeps what was not saved, and getting it back saves it', async () => {
     const { through, server, net, a, id, close } = await named('清水寺')

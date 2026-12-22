@@ -29,6 +29,7 @@ import {
   type CellClash,
   type ColumnOp,
   clashKey,
+  type Preview,
   type RowClash,
   type TableSession,
   type TableState,
@@ -298,23 +299,30 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
         : {}),
     })
 
-  const apply = async ({ column, op }: Pick<Pending, 'column' | 'op'>, discard: boolean) => {
+  /**
+   * Changes a column, asking first when that touches what is in it. Only what the person was told of is
+   * done: when the values have changed since, they are asked again with the new numbers.
+   */
+  const changeColumn = async (column: Column, op: ColumnOp, agreed: Preview | null = null) => {
     setBusy(true)
-    const done = await session.change([op], discard ? { discard: true } : {})
+    let preview = agreed
+    let done: Awaited<ReturnType<typeof session.changeAgreed>> = 'stale'
+    while (done === 'stale') {
+      if (preview) done = await session.changeAgreed([op], preview)
+      if (done !== 'stale') break
+      preview = await session.preview([op])
+      const effect = preview?.effects[0]
+      if (!preview) done = null
+      else if (effect && (effect.lost > 0 || effect.rewritten > 0)) {
+        setConfirm({ column, op, preview, again: agreed !== null })
+        return setBusy(false)
+      }
+    }
     setBusy(false)
     setConfirm(null)
     if (!done) return
     if (op.op === 'retype') undoable(t.columnMenu.retyped(column.name, t.types[op.type]), done.changeId)
     if (op.op === 'delete') undoable(t.columnMenu.deleted(column.name), done.changeId)
-  }
-
-  /** Changes a column, asking first when that touches what is in it. */
-  const changeColumn = async (column: Column, op: ColumnOp) => {
-    const effects = await session.preview([op])
-    if (!effects) return
-    const [effect] = effects
-    if (effect && (effect.lost > 0 || effect.rewritten > 0)) setConfirm({ column, op, effect })
-    else await apply({ column, op }, false)
   }
 
   const onColumn = (action: ColumnAction, column: Column) => {
@@ -617,7 +625,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
         pending={confirm}
         busy={busy}
         onCancel={() => setConfirm(null)}
-        onConfirm={(p) => void apply(p, true)}
+        onConfirm={(p) => void changeColumn(p.column, p.op, p.preview)}
       />
     </section>
   )
