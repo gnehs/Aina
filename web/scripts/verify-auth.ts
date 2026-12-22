@@ -20,9 +20,10 @@ const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
 const OUT = join(WEB, 'out', 'auth')
 const ASSETS = join(REPO, 'docs/decisions/assets')
-const PORT = 3918
+/** The base port is the first scenario's; this one runs two servers beside it. */
+const PORT = Number(process.env.VERIFY_PORT ?? 3917) + 1
 const BASE = `http://localhost:${PORT}`
-const HTTP_PORT = 3919
+const HTTP_PORT = PORT + 1
 /** A plain-HTTP name that is not localhost: browsers refuse WebAuthn there. */
 const HTTP_BASE = `http://aina.test:${HTTP_PORT}`
 // Test values for a throwaway data folder.
