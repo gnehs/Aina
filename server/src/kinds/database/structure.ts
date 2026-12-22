@@ -109,7 +109,7 @@ const sizeOf = (rows: readonly WorkingRow[]) => rows.reduce((sum, r) => sum + r.
 const workingRows = (tx: WriteTx, nodeId: NodeId): WorkingRow[] =>
   tx
     .list(dbRowsTable, { node_id: nodeId })
-    .map((r) => ({ id: r.row_id, pos: r.pos, was: cellsOf(r), size: r.cells.length }))
+    .map((r) => ({ id: r.row_id, pos: r.pos, was: cellsOf(r), size: r.cells.length + r.pos.length }))
     .map((r) => ({ ...r, cells: r.was }))
     .sort(byPos)
 

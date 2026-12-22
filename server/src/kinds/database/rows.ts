@@ -182,12 +182,10 @@ export function writeRows(
     id: string
     before: TableRow | null
     cells: Cells
-    /** Characters stored for this row until now and from now on. */
-    size: { was: number; is: number }
     places: boolean
     after: RowWrite['after']
   }
-  let touched = 0
+  let [touched, growth] = [0, 0]
   /** Every character of a row whose content changes goes out of the search index and into it again. */
   const touch = (characters: number, path: string) => {
     touched += characters
@@ -205,10 +203,10 @@ export function writeRows(
     }
     const before = stored ? { id, pos: stored.pos, cells: cellsOf(stored) } : null
     const cells = withCells(before?.cells ?? {}, patchOf(r.cells, path))
-    const now = JSON.stringify(cells)
-    const size = { was: stored?.cells.length ?? 0, is: now.length }
-    if (now !== stored?.cells) touch(size.was + size.is, path)
-    return { id, before, cells, size, places: !before || r.after !== undefined, after: r.after }
+    const [was, is] = [stored?.cells ?? '', JSON.stringify(cells)]
+    if (was !== is) touch(was.length + is.length, path)
+    growth += is.length - was.length
+    return { id, before, cells, places: !before || r.after !== undefined, after: r.after }
   })
   const added = items.filter((x) => !x.before).length
   if (added > 0 && tx.countOf(dbRowsTable, nodeId) + added - input.deletes.length > limits.rows) {
@@ -233,7 +231,9 @@ export function writeRows(
         )
       : [head.before?.pos ?? '']
     for (const [k, item] of run.entries()) {
-      putRow(tx, nodeId, { id: item.id, pos: keys[k] ?? '', cells: item.cells })
+      const pos = keys[k] ?? ''
+      growth += pos.length - (item.before?.pos.length ?? 0)
+      putRow(tx, nodeId, { id: item.id, pos, cells: item.cells })
       if (item.before) log.changed(item.before.cells, item.cells, columns)
       else log.added(item.cells, columns)
     }
@@ -247,10 +247,9 @@ export function writeRows(
     log.removed(cellsOf(row), columns)
     tx.del(dbRowsTable, { node_id: nodeId, row_id: id })
   }
-  if (items.some((x) => x.size.is > x.size.was)) {
-    const stored = tx.list(dbRowsTable, { node_id: nodeId })
-    const tooBig = stored.length > limits.rows || stored.reduce((sum, r) => sum + r.cells.length, 0) > limits.size
-    if (tooBig) fail.invalid([{ path: 'rows', message: text.database.issues.tooBig }])
+  if (growth > 0) {
+    const size = tx.list(dbRowsTable, { node_id: nodeId }).reduce((sum, r) => sum + r.cells.length + r.pos.length, 0)
+    if (size > limits.size) fail.invalid([{ path: 'rows', message: text.database.issues.tooBig }])
   }
   log.write(tx)
   return {
