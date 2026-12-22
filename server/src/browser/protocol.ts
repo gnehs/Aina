@@ -25,6 +25,7 @@ export type TabInfo = {
 
 export const failureCodes = [
   'no_chromium',
+  'no_sandbox',
   'busy',
   'crashed',
   'crash_loop',

@@ -137,5 +137,5 @@ export function launchChromium(
     const value = process.env[name]
     if (value) env[name] = value
   }
-  return spawn(exe, chromiumFlags(opts), { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], env })
+  return spawn(exe, chromiumFlags(opts), { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], env })
 }

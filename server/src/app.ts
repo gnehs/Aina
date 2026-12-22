@@ -426,10 +426,8 @@ function browserLink(
   if (!env || env.AINA_BROWSER?.trim() === 'off') return 'off'
   const socket = env.AINA_BROWSER_SOCKET?.trim() || null
   if (!socket && !findChromium(env.AINA_CHROMIUM || null)) return 'no_chromium'
-  const denyHosts = (env.AINA_ORIGIN ?? opts.siteUrl).split(',').flatMap((o) => {
-    return URL.canParse(o.trim()) ? [new URL(o.trim()).hostname] : []
-  })
-  return createLink({ socket, ownSocket: ownSocketPath(), users: opts.users, denyHosts, env }, onEvent)
+  const origins = env.AINA_ORIGIN || opts.siteUrl
+  return createLink({ socket, ownSocket: ownSocketPath(), users: opts.users, origins, env }, onEvent)
 }
 
 /**

@@ -306,12 +306,13 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     const running = [...chromes.values()].filter((c) => c.running)
     if (!running.length) return
     for (const c of running) {
+      c.lookAtGraphics()
       if (!c.watched && Date.now() - c.lastUsed > config.idleMs) void c.stop('idle')
     }
     const used = treeMemory(running.flatMap((c) => c.pid ?? []))
     for (const c of running) if ((used.get(c.pid ?? 0) ?? 0) > config.maxMemoryMb) void c.stop('memory')
   }, 5_000)
-  const cookies = setInterval(() => {
+  const minutely = setInterval(() => {
     for (const c of chromes.values()) void c.saveCookies()
   }, 60_000)
 
@@ -321,7 +322,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     },
     async stop() {
       clearInterval(tick)
-      clearInterval(cookies)
+      clearInterval(minutely)
       server.close()
       client?.destroy()
       await closeAll()

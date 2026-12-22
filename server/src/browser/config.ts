@@ -15,6 +15,10 @@ const list = (raw: string | undefined) => (raw ?? '').split(',').flatMap((s) => 
 const graphics = (raw: string | undefined): GraphicsReport['asked'] =>
   raw === 'auto' || raw === 'intel' || raw === 'nvidia' ? raw : 'off'
 
+/** The names in AINA_ORIGIN: Aina's own, which the browser must not open wherever they lead. */
+export const hostsOf = (origins: string) =>
+  origins.split(',').flatMap((o) => (URL.canParse(o.trim()) ? [new URL(o.trim()).hostname] : []))
+
 export const maxDownloadBytes = 2 * 1024 ** 3
 
 export function hostConfig(
