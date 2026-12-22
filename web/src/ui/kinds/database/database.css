@@ -657,6 +657,7 @@
 
 .db-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -782,7 +783,23 @@
   }
 }
 
+/* A name too long for the panel is read whole here; the cell itself has room for its start only. */
+.db-picked,
+.db-option {
+  overflow-wrap: anywhere;
+
+  & .db-chip {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    white-space: normal;
+  }
+  & svg {
+    flex: none;
+  }
+}
+
 .db-unpick {
+  flex: none;
   display: grid;
   place-items: center;
   inline-size: 24px;
@@ -806,7 +823,7 @@
   align-items: center;
   gap: 8px;
   min-block-size: 32px;
-  padding: 0 8px;
+  padding: 4px 8px;
   border-radius: var(--radius-s);
   font-size: 14px;
   cursor: default;
