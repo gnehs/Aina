@@ -153,12 +153,14 @@ test('only the owner renames a project or changes its icon; a developer member c
   const ming = w.user('小明', { username: 'ming' })
   const project = await w.createProject(ann, '旅行安排')
   await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'develop' })
-  expect(await w.ok(ann.session, 'projects.set_icon', { projectId: project, icon: '🌸' })).toMatchObject({ icon: '🌸' })
+  expect(await w.ok(ann.session, 'projects.set_icon', { projectId: project, icon: 'suitcase' })).toMatchObject({
+    icon: 'suitcase',
+  })
   expect(await w.ok(ann.session, 'projects.rename', { projectId: project, name: '東京賞櫻' })).toMatchObject({
     name: '東京賞櫻',
   })
   expect(await w.ok(ming.session, 'projects.get', { projectId: project })).toMatchObject({
-    project: { name: '東京賞櫻', icon: '🌸' },
+    project: { name: '東京賞櫻', icon: 'suitcase' },
   })
   for (const [name, input] of [
     ['projects.rename', { name: '偷改' }],

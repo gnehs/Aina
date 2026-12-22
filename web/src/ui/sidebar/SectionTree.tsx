@@ -259,7 +259,7 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
           ) : (
             <span className="tree-chevron" aria-hidden="true" data-leaf="" />
           )}
-          <span className="tree-emoji">
+          <span className="tree-icon">
             {node ? <NodeIcon kind={node.kind} icon={node.icon} /> : project ? <ProjectIcon project={project} /> : null}
           </span>
           {isRenaming && node ? (

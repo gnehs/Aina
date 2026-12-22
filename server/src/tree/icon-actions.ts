@@ -1,10 +1,10 @@
 import { defineAction } from '../actions/define'
 import { idPrefix } from '../core/ids'
 import { nodesTable } from '../core/nodes'
-import { BasisSchema, NodeIdSchema, ProjectIdSchema, z } from '../core/schema'
+import { BasisSchema, IconSchema, NodeIdSchema, ProjectIdSchema, z } from '../core/schema'
 import { text } from '../core/text'
 
-/** The node's icon: an emoji or short text shown before its title. null puts back the kind's default. */
+/** The node's icon: one of the set, shown before its title. null puts back the kind's default. */
 export const setNodeIcon = defineAction({
   name: 'tree.set_icon',
   summary: text.actions.setNodeIcon,
@@ -16,13 +16,13 @@ export const setNodeIcon = defineAction({
     projectId: ProjectIdSchema,
     basis: BasisSchema,
     nodeId: NodeIdSchema,
-    icon: z.string().trim().min(1).max(32).nullable(),
+    icon: IconSchema,
   }),
   example: {
     projectId: `${idPrefix.project}01JEXAMPLE0000000000000000`,
     basis: 0,
     nodeId: `${idPrefix.node}01JEXAMPLE0000000000000000`,
-    icon: '🗺️',
+    icon: 'map-point',
   },
   run(tx, input) {
     const node = tx.node(input.nodeId)

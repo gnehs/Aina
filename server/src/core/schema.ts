@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Issue } from './errors'
+import { isIcon, similarIcons } from './icons'
 import {
   type AgentId,
   type InviteId,
@@ -32,8 +33,15 @@ export const PasskeyIdSchema = prefixed<PasskeyId>(idPrefix.passkey)
 export const InviteIdSchema = prefixed<InviteId>(idPrefix.invite)
 export const AgentIdSchema = prefixed<AgentId>(idPrefix.agent)
 export const TokenIdSchema = prefixed<TokenId>(idPrefix.token)
-/** A project or node icon: one emoji or a few characters. null puts back the default. */
-export const IconSchema = z.string().trim().min(1).max(32).nullable()
+/** A project or node icon: the name of one in the set (core/icons.ts). null puts back the default. */
+export const IconSchema = z
+  .string()
+  .trim()
+  .max(64)
+  .superRefine((name, ctx) => {
+    if (!isIcon(name)) ctx.addIssue({ code: 'custom', message: text.issues.unknownIcon(similarIcons(name)) })
+  })
+  .nullable()
 export const LoginLinkIdSchema = prefixed<LoginLinkId>(idPrefix.loginLink)
 export const ChangeIdSchema = z.string().min(1)
 export const TaskIdSchema = z

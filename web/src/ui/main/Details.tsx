@@ -7,7 +7,7 @@ import { canSeeHistory, isNodeKind, isReadOnly, type Project, type TreeNode } fr
 import { text } from '../../text'
 import { useIsWide, useMediaQuery } from '../hooks'
 import { iconOfKind, NodeIcon } from '../icons'
-import { detailsLeft, emojiPicker, rowMenu, setPanel, setPinned, usePanel, usePinned } from '../overlays'
+import { detailsLeft, iconPicker, rowMenu, setPanel, setPinned, usePanel, usePinned } from '../overlays'
 import { nodeKey } from '../sidebar/rows'
 
 const ID = 'node-details'
@@ -124,7 +124,9 @@ function DetailsBody({ node, project }: { node: TreeNode; project: Project }) {
               type="button"
               className="button ghost small"
               disabled={node.pending}
-              onClick={(e) => void emojiPicker.open({ payload: { id: node.id }, anchor: e.currentTarget })}
+              onClick={(e) =>
+                void iconPicker.open({ payload: { id: node.id, icon: node.icon }, anchor: e.currentTarget })
+              }
             >
               <NodeIcon kind={node.kind} icon={node.icon} size={16} />
               {text.nodeMenu.changeIcon}

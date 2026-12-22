@@ -38,7 +38,7 @@ export function ProjectPage({ project, nodes }: { project: Project; nodes: reado
   return (
     <article className="page" aria-labelledby="page-title">
       <div className="page-head">
-        <span className="page-emoji static">
+        <span className="page-icon static">
           <ProjectIcon project={project} size={30} />
         </span>
         <h1 id="page-title" className="page-title">
@@ -94,7 +94,7 @@ export function ProjectPage({ project, nodes }: { project: Project; nodes: reado
                       navigate({ name: 'node', projectId: project.id, nodeId: n.id })
                     }}
                   >
-                    <span className="node-card-emoji">
+                    <span className="node-card-icon">
                       <NodeIcon kind={n.kind} icon={n.icon} size={20} />
                     </span>
                     <span className="node-card-name">{n.title}</span>

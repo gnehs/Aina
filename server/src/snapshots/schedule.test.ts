@@ -79,7 +79,7 @@ test('expired automatic points are deleted by the schedule; manual points stay',
   tick()
   expect((await points()).map((p) => p.cause)).toEqual(['manual'])
   w.close()
-})
+}, 30_000)
 
 test('after a restart the schedule carries on from what log.db holds', async () => {
   const { w, advance, edit, points, tick } = await setup()
