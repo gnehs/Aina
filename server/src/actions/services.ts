@@ -25,7 +25,7 @@ import {
   type RestorePointId,
   type UserId,
 } from '../core/ids'
-import { canTransition, type ProjectLifecycle } from '../core/lifecycle'
+import { canTransition, isNameOf, type ProjectLifecycle } from '../core/lifecycle'
 import type { TableResolver } from '../core/table'
 import { text } from '../core/text'
 import { isPast } from '../core/time'
@@ -37,6 +37,7 @@ import type { AinaDb, SecurityActor, SecurityEvent, SecurityEventKind } from '..
 import type { ProjectStores } from '../store/project-store'
 import type { Addresses } from './addresses'
 import type { Browser } from './browser'
+import type { Deletion } from './deletion'
 import type { Exports } from './exports'
 import type { Files } from './files'
 import { createSharing, type TokenIssuer } from './sharing'
@@ -99,6 +100,7 @@ export type ServiceDeps = {
   readonly browser: Browser
   readonly terminal: Terminal
   readonly addresses: Addresses
+  readonly deletion: Deletion
   readonly connect: ConnectDesk
   /** Where people and agents reach this Aina (AINA_ORIGIN, else localhost), without a trailing slash. */
   readonly siteUrl: string
@@ -204,6 +206,14 @@ export function createServices(deps: ServiceDeps) {
       if (aina.project(projectId)?.lifecycle !== 'draft') return
       const h = gate.open(session, projectId, { mode: 'manage', role: 'owner' })
       if (h.ok) lifecycle.keepDraft(h.value, meta)
+    },
+
+    /** Only what is archived, so nothing in it is in use, and only by its name, so it is not the wrong one. */
+    delete(h: Handle<'manage', 'owner'>, name: string) {
+      if (h.project.lifecycle !== 'retired') fail.notAllowed(text.rules.deleteArchivedOnly)
+      if (!isNameOf(name, h.project.name)) fail.notAllowed(text.rules.deleteOtherName)
+      deps.deletion.delete(h.project.id, () => record(h.session, 'project_deleted', h.project.name))
+      return {}
     },
 
     /** An agent retires a draft it created itself (spec §3); a person, any draft they own. */

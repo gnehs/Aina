@@ -156,6 +156,7 @@ import {
 import {
   activateProject,
   createProject,
+  deleteProject,
   getProject,
   listProjects,
   renameProject,
@@ -184,6 +185,7 @@ export const actions: readonly ActionDef[] = [
   getProject,
   retireProject,
   activateProject,
+  deleteProject,
   createNode,
   renameNode,
   moveNode,
@@ -388,6 +390,7 @@ export const contracted = {
   'projects.get': getProject,
   'projects.retire': retireProject,
   'projects.activate': activateProject,
+  'projects.delete': deleteProject,
   'tree.create_node': createNode,
   'tree.rename_node': renameNode,
   'tree.move_node': moveNode,

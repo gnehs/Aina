@@ -78,6 +78,22 @@ export const activateProject = defineAction({
   run: (ctx) => ctx.services.lifecycle.transition(ctx.handle, ctx.meta, 'active'),
 })
 
+/** For good, so it takes three things: the owner in person, a project already archived, and its name typed out. */
+export const deleteProject = defineAction({
+  name: 'projects.delete',
+  summary: text.actions.deleteProject,
+  mcp: null,
+  humanOnly: true,
+  scope: 'project',
+  effect: 'platform',
+  mode: 'manage',
+  role: 'owner',
+  mutates: true,
+  input: z.object({ projectId: ProjectIdSchema, name: z.string().max(200) }),
+  example: { projectId: 'prj_01JEXAMPLE0000000000000000', name: '旅行安排' },
+  run: (ctx, input) => ctx.services.lifecycle.delete(ctx.handle, input.name),
+})
+
 export const renameProject = defineAction({
   name: 'projects.rename',
   summary: text.actions.renameProject,

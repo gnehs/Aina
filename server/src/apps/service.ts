@@ -19,6 +19,7 @@ import {
 } from '../core/apps'
 import { Abort, fail, RuleViolation } from '../core/errors'
 import { type BuildId, type NodeId, newId, type ProjectId } from '../core/ids'
+import { appsRun } from '../core/lifecycle'
 import { text } from '../core/text'
 import { type Gate, type Handle, storeOf, type WriteHandle } from '../gate/gate'
 import type { ReadView } from '../gate/view'
@@ -29,7 +30,7 @@ import type { Db } from '../store/sqlite'
 import { build } from './build'
 import { builds } from './builds'
 import { buildFormat, isTextSource, type SourceFile } from './bundle'
-import { gitStream, type Repo, repoAt } from './git'
+import { endGit, gitStream, type Repo, repoAt } from './git'
 import { pushLimits } from './limits'
 import { readManifest } from './manifest'
 import { pkt } from './pktline'
@@ -209,7 +210,8 @@ export function createApps(deps: AppDeps) {
       const fresh: AppRow[] = []
       for (const app of apps) if (head === null || !(await repo.everHad(head, folderOf(app)))) fresh.push(app)
       if (fresh.length === 0) return
-      repo.init()
+      // Asked for again: the project may be gone since, and this makes its folder.
+      repoOf(id).init()
       const message = t.git.templateCommit(fresh.map(folderOf).join('、'))
       const files = templateFor(
         fresh.map((a) => a.dir),
@@ -263,7 +265,12 @@ export function createApps(deps: AppDeps) {
       const catching = catchUp(session, h.project.id, appOf(h.view(), nodeId))
       // An agent asks once and waits for the answer; a person's page asks again while it says "building".
       if (session.actor.kind === 'agent') await catching
-      else catching.catch((e) => console.error('apps: build failed to run', e))
+      else {
+        catching.catch((e) => {
+          // Deleted while it was being built: nobody waits for it.
+          if (!aina.wasDeleted(h.project.id)) console.error('apps: build failed to run', e)
+        })
+      }
 
       const view = h.view()
       const app = appOf(view, nodeId)
@@ -372,6 +379,9 @@ export function createApps(deps: AppDeps) {
   const maxGit = 8
   let busyGit = 0
 
+  /** Pushes still arriving. */
+  const landings = new Map<ProjectId, Map<string, AbortController>>()
+
   const caps = 'report-status side-band-64k ofs-delta object-format=sha1 agent=aina'
   const open = (session: Session, id: ProjectId): Handle | null => {
     const h = gate.open(session, id, { mode: 'read', role: 'develop' })
@@ -432,13 +442,21 @@ export function createApps(deps: AppDeps) {
       return busyGit >= maxGit ? 'busy' : 'yes'
     },
 
-    /** A folder of its own for a push to arrive in. Opening the project clears what a crash left there. */
-    landing(id: ProjectId): string {
+    /**
+     * A folder of its own for a push to arrive in. Opening the project clears what a crash left there.
+     * `ended` says that the project is gone and nobody waits for the rest.
+     */
+    landing(id: ProjectId): { readonly dir: string; readonly ended: AbortSignal } {
       const dir = join(deps.paths.project(id).incoming, `push-${newId.change()}`)
       mkdirSync(dir, { recursive: true })
-      return dir
+      const here = landings.get(id) ?? new Map<string, AbortController>()
+      const end = new AbortController()
+      landings.set(id, here.set(dir, end))
+      return { dir, ended: end.signal }
     },
-    discard(dir: string): void {
+    discard(id: ProjectId, dir: string): void {
+      landings.get(id)?.delete(dir)
+      if (landings.get(id)?.size === 0) landings.delete(id)
       rmSync(dir, { recursive: true, force: true })
     },
 
@@ -478,6 +496,8 @@ export function createApps(deps: AppDeps) {
         return { ok: true }
       } catch (e) {
         if (e instanceof Abort || e instanceof RuleViolation) return { ok: false, why: e.message }
+        // Deleted half way, its repo broke under what was running.
+        if (aina.wasDeleted(id)) return { ok: false, why: text.errors.notFound }
         throw e
       } finally {
         busyGit--
@@ -506,32 +526,52 @@ export function createApps(deps: AppDeps) {
     })
   }
 
+  /** What stands at an address for this person, whether or not it runs now. null: nothing they may open. */
+  function standing(session: Session, place: AppPlace) {
+    const host = aina.apps.host(place.label)
+    if (!host) return null
+    const preview = place.at.kind === 'preview'
+    const h = gate.open(session, host.projectId, { mode: 'read', role: preview ? 'develop' : 'view' })
+    if (!h.ok) return null
+    const view = h.value.view()
+    const node = view.findNode(host.nodeId)
+    const app = node && view.get(appsTable, { node_id: host.nodeId })
+    const store = storeOf(h.value)
+    const found =
+      app &&
+      (place.at.kind === 'preview'
+        ? builds.numbered(store, host.nodeId, place.at.number)
+        : builds.find(store, app.live ?? ''))
+    if (!node || !found || found.nodeId !== host.nodeId || !isReady(found)) return null
+    const scope: AppScope = scopeOf(host.projectId, found.manifest, preview)
+    const runs = appsRun(h.value.project.lifecycle)
+    return { projectId: host.projectId, nodeId: host.nodeId, title: node.title, build: found, scope, runs }
+  }
+
   const web = {
-    /** What stands at an app's address for this person now. null for everything they may not open, whatever the reason. */
+    /**
+     * What stands at an app's address for this person now. null for everything they may not open, whatever
+     * the reason, and for an app that is stopped because its project is archived.
+     */
     at(session: Session, place: AppPlace) {
-      const host = aina.apps.host(place.label)
-      if (!host) return null
-      const preview = place.at.kind === 'preview'
-      const h = gate.open(session, host.projectId, { mode: 'read', role: preview ? 'develop' : 'view' })
-      if (!h.ok) return null
-      const view = h.value.view()
-      const node = view.findNode(host.nodeId)
-      const app = node && view.get(appsTable, { node_id: host.nodeId })
-      const store = storeOf(h.value)
-      const found =
-        app &&
-        (place.at.kind === 'preview'
-          ? builds.numbered(store, host.nodeId, place.at.number)
-          : builds.find(store, app.live ?? ''))
-      if (!node || !found || found.nodeId !== host.nodeId || !isReady(found)) return null
-      const scope: AppScope = scopeOf(host.projectId, found.manifest, preview)
-      return { projectId: host.projectId, nodeId: host.nodeId, title: node.title, build: found, scope }
+      const app = standing(session, place)
+      return app?.runs ? app : null
+    },
+    /** Whether they may open it and it is only stopped, which is the one reason they are told. */
+    archived(session: Session, place: AppPlace): boolean {
+      return standing(session, place)?.runs === false
     },
     /** Whether the build at this address can be sent out as it is, building it again first when it is an old one. */
     async ready(session: Session, at: { projectId: ProjectId; nodeId: NodeId; build: ReadyBuild }): Promise<boolean> {
       if (at.build.format === buildFormat) return true
       const h = gate.open(session, at.projectId, { mode: 'read', role: 'view' })
-      return h.ok && bringUp(h.value, appOf(h.value.view(), at.nodeId), at.build.id)
+      if (!h.ok) return false
+      try {
+        return await bringUp(h.value, appOf(h.value.view(), at.nodeId), at.build.id)
+      } catch (e) {
+        if (aina.wasDeleted(at.projectId)) return false
+        throw e
+      }
     },
     file(session: Session, at: { projectId: ProjectId; build: ReadyBuild }, path: string): string | null {
       const h = gate.open(session, at.projectId, { mode: 'read', role: 'view' })
@@ -591,7 +631,18 @@ export function createApps(deps: AppDeps) {
     after: follow,
   }
 
-  return { project, code, web, inStep, follow }
+  /**
+   * The project was deleted: pushes and clones of it are cut off. A build is not. It ends by itself within its
+   * limits, in a process that has nothing of the project but what it was given. Then the store is gone
+   * (store/project-store.ts), so nothing of it is kept.
+   */
+  async function forget(id: ProjectId, at: ReturnType<DataPaths['project']>): Promise<void> {
+    for (const end of landings.get(id)?.values() ?? []) end.abort()
+    await endGit(at.appRepo)
+    await locks.get(id)
+  }
+
+  return { project, code, web, inStep, follow, forget }
 }
 export type Apps = ReturnType<typeof createApps>
 export type AppOverview = Awaited<ReturnType<Apps['project']['overview']>>

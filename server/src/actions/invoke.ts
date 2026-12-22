@@ -106,6 +106,12 @@ export function createInvoke(deps: {
     return { input, meta: writeMetaFor(deps.aina, session, def.name, wire) }
   }
 
+  /** Deleted while a call was busy in it: whatever went wrong then, the call is answered like a new one. */
+  function deletedMeanwhile(raw: unknown): boolean {
+    const target = projectKeys.safeParse(raw)
+    return target.success && deps.aina.wasDeleted(target.data.projectId)
+  }
+
   return async (def, session, raw) => {
     try {
       assertSession(session)
@@ -189,6 +195,7 @@ export function createInvoke(deps: {
         }
       }
     } catch (e) {
+      if (def.scope === 'project' && deletedMeanwhile(raw)) return { ok: false, error: notFound }
       if (e instanceof Abort) return { ok: false, error: e.error }
       log(`invoke ${def.name}: unexpected error`, e)
       return { ok: false, error: internalError }

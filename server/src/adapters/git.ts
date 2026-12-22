@@ -31,15 +31,28 @@ export const gitLoginRequired = () => plain(t.loginRequired, 401, { 'www-authent
 const notFound = () => plain(t.notFound, 404)
 
 /** Streams a push to disk, up to the limit. Its first section is small; what follows is the pack. */
-async function receive(body: ReadableStream<Uint8Array> | null, path: string): Promise<'ok' | 'too_big' | 'gone'> {
+async function receive(
+  body: ReadableStream<Uint8Array> | null,
+  path: string,
+  ended: AbortSignal,
+): Promise<'ok' | 'too_big' | 'gone'> {
   const file = createWriteStream(path)
+  const reader = body?.getReader()
+  const cancel = () => void reader?.cancel().catch(() => undefined)
+  ended.addEventListener('abort', cancel)
   const closed = () => new Promise<void>((resolve) => file.end(resolve))
   let size = 0
   try {
-    for await (const part of body ?? []) {
-      size += part.length
-      if (size > pushLimits.packBytes) return 'too_big'
-      if (!file.write(part)) await new Promise<void>((resolve) => file.once('drain', resolve))
+    while (reader) {
+      const { value, done } = await reader.read()
+      if (ended.aborted) return 'gone'
+      if (done) break
+      size += value.length
+      if (size > pushLimits.packBytes) {
+        cancel()
+        return 'too_big'
+      }
+      if (!file.write(value)) await new Promise<void>((resolve) => file.once('drain', resolve))
     }
     return 'ok'
   } catch {
@@ -76,16 +89,24 @@ export function createGitRoutes(apps: Apps) {
     if (may === null) return notFound()
     if (may === 'read_only') return plain(`${t.readOnly}\n`, 403)
     if (may === 'busy') return plain(`${t.busy}\n`, 503)
-    const dir = code.landing(id)
-    const done = () => code.discard(dir)
-    const arrived = await receive(request.body, join(dir, 'body'))
+    const { dir, ended } = code.landing(id)
+    const done = () => code.discard(id, dir)
+    const arrived = await receive(request.body, join(dir, 'body'), ended)
     if (arrived !== 'ok') {
       done()
+      if (ended.aborted) return notFound()
       return arrived === 'gone'
         ? new Response(null, { status: 400 })
         : plain(`${t.tooBig(pushLimits.packBytes / MB)}\n`, 413)
     }
-    const parts = await split(join(dir, 'body'), dir)
+    const parts = await split(join(dir, 'body'), dir).catch((e) => {
+      if (ended.aborted) return 'gone' as const
+      throw e
+    })
+    if (parts === 'gone') {
+      done()
+      return notFound()
+    }
     // Before a large push git sends an empty one, to see whether it is let in.
     if (!parts || parts.request.commands.length === 0) {
       done()

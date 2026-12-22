@@ -455,10 +455,24 @@ export function createFiles(deps: FileDeps) {
   return {
     project,
     web,
+    /** The project was deleted: whoever is sending it a file is cut off. */
+    async forget(_id: ProjectId, at: ReturnType<DataPaths['project']>): Promise<void> {
+      for (const r of uploads.list(at.uploads)) guards.delete(r.id)
+      await uploads.forget(at.uploads)
+      blobs.forget(at.blobs)
+    },
     /** Removes expired uploads and links in every project. Run at start and every few minutes. */
     async sweep(): Promise<number> {
       let removed = 0
-      for (const p of aina.projectSummaries()) removed += await uploads.sweep(dirs(p.id).uploads, now().getTime())
+      for (const { id } of aina.projectSummaries()) {
+        // Sweeping one takes a while, and the next, or this one, can be deleted in the meantime.
+        if (aina.wasDeleted(id)) continue
+        try {
+          removed += await uploads.sweep(dirs(id).uploads, now().getTime())
+        } catch (e) {
+          if (!aina.wasDeleted(id)) throw e
+        }
+      }
       return removed
     },
   }

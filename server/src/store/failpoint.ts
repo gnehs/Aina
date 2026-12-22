@@ -16,6 +16,10 @@ export const failpoints = [
   'collect.before_commit',
   'blob.before_rename',
   'blob.after_rename',
+  'delete.before_commit',
+  'delete.after_commit',
+  'delete.first_file_gone',
+  'delete.first_place_gone',
 ] as const
 export type Failpoint = (typeof failpoints)[number]
 

@@ -150,14 +150,20 @@ export function createAppSite(deps: {
       if (site === 'cross-site') return notice(appHopPage, 200)
       return notice(appProblemPage({ title: t.page.loginTitle, body: t.page.loginBody, home: false }), 401)
     }
-    const app = person && at(person, place)
-    if (!app) {
+    const closed = () => {
+      if (person && apps.web.archived(person, place)) {
+        return notice(appProblemPage({ title: t.page.archivedTitle, body: t.page.archivedBody, home: alone }), 403)
+      }
       const { notFoundTitle: title, notFoundBody: body } = t.page
       return notice(appProblemPage({ title, body, home: alone }), 404)
     }
+    const app = person && at(person, place)
+    if (!app) return closed()
     const ground = { origin, base: pathOf(place) }
     if (alone) return { body: html(appFramePage(app.title, ground.base), 200), policy: framePolicy(ground) }
     const opened = (await apps.web.ready(person, app)) ? pages.open(person, place, app.build.id, who.trial) : null
+    // Building it again takes a while, and by then it may be archived or deleted.
+    if (!opened && !at(person, place)) return closed()
     if (!opened)
       return notice(appProblemPage({ title: t.page.notReadyTitle, body: t.page.notReadyBody, home: false }), 503)
     const page = appPage({

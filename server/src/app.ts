@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import { createAddresses } from './actions/addresses'
 import { type BrowserDeps, createBrowser } from './actions/browser'
 import type { ActionDef } from './actions/define'
+import { createDeletion, nothing } from './actions/deletion'
 import { createExports } from './actions/exports'
 import { createFiles, type FileLimits } from './actions/files'
 import { createInvoke, visibleTo } from './actions/invoke'
@@ -44,7 +45,7 @@ import { registry, resolveTable } from './registry'
 import { createSnapshots, recoverPoints } from './snapshots/engine'
 import { createPointSchedule } from './snapshots/schedule'
 import { type AinaDb, createAinaDb } from './store/aina-db'
-import { dataPaths } from './store/paths'
+import { dataPaths, pathsOfExisting } from './store/paths'
 import { createProjectStores } from './store/project-store'
 import { openDb } from './store/sqlite'
 import { createLink as createTerminalLink } from './terminal/link'
@@ -172,9 +173,12 @@ const gitPassword = (header: string): string | undefined => {
 
 export function openAina(dataDir: string, site: SiteOptions = {}) {
   const now = site.now ?? (() => new Date())
-  const paths = dataPaths(dataDir)
-  mkdirSync(paths.root, { recursive: true })
-  const ainaFile = openDb(paths.ainaDb)
+  const everywhere = dataPaths(dataDir)
+  mkdirSync(everywhere.root, { recursive: true })
+  const ainaFile = openDb(everywhere.ainaDb)
+  // What is deleted from it, a project's rows above all, does not stay readable in the file.
+  ainaFile.run('PRAGMA secure_delete = ON')
+  const paths = pathsOfExisting(everywhere, (id) => aina.project(id) !== null)
   migrate(ainaFile, loadMigrations(srcRoot, 'aina'), preMigrationCopier(paths.preMigration, 'aina'))
   const aina = createAinaDb(ainaFile)
   const migrations = { project: loadMigrations(srcRoot, 'project'), log: loadMigrations(srcRoot, 'log') }
@@ -326,6 +330,32 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         terminalLink(site.terminal ?? null, { workspaces: paths.workspaces, siteUrl }, onEvent, onClose)),
     log: (message) => console.error(message),
   })
+  const deletion = createDeletion({
+    aina,
+    paths: everywhere,
+    keepers: {
+      // First: whatever still works on the project then finds it gone.
+      stores: stores.forget,
+      files: files.forget,
+      apps: apps.forget,
+      browser: browser.forget,
+      terminal: terminal.forget,
+      // Its rows went with it.
+      aina: nothing,
+      addresses: nothing,
+      connect: nothing,
+      // These work on what the stores hand them, only while they are asked to.
+      gate: nothing,
+      snapshots: nothing,
+      exports: nothing,
+      // Not about projects.
+      tables: nothing,
+      credentials: nothing,
+      siteUrl: nothing,
+    },
+    has: (program) => ({ browser, terminal })[program].exists,
+    log: (message, error) => console.error(message, error),
+  })
   const services = createServices({
     aina,
     stores,
@@ -340,6 +370,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     browser,
     terminal,
     addresses,
+    deletion,
     connect: connections.desk,
   })
   const invoke = createInvoke({ aina, gate, services })
@@ -380,7 +411,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   const webAuth = createWebAuth(aina, { rp, limits, argon2, sso })
 
   return {
-    paths,
+    paths: everywhere,
     aina,
     stores,
     gate,
@@ -391,6 +422,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     browser,
     terminal,
     pointSchedule,
+    deletion,
     sweepUploads: async () => {
       await exported.sweep()
       return files.sweep()
@@ -442,6 +474,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       return token ? linkUrl.setup(base, token) : null
     },
     close() {
+      deletion.close()
       browser.close()
       terminal.close()
       stores.closeAll()

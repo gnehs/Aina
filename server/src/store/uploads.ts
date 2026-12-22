@@ -332,6 +332,12 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
       for (const p of [recordPath(dir, id), partPath(dir, id)]) rmSync(p, { force: true })
     },
 
+    /** Ends every upload in a folder that is about to go. */
+    async forget(dir: string): Promise<void> {
+      for (const id of [...recordsIn(dir).keys()]) await uploads.remove(dir, id)
+      folders.delete(dir)
+    },
+
     /** Removes what expired, and pieces no record names (a crash between making the two). */
     async sweep(dir: string, now: number): Promise<number> {
       let removed = 0

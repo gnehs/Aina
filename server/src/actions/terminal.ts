@@ -1033,6 +1033,20 @@ export function createTerminal(deps: TerminalDeps) {
       await check()
       await tidied
     },
+    /**
+     * The project was deleted: what runs in it ends, and its working folder goes. Only the program can delete
+     * that: the files are another system user's, and what still runs there could lead aina astray. While it is
+     * away, or cannot end what runs, the folder stays, and this is asked again.
+     */
+    async forget(projectId: ProjectId) {
+      const desk = desks.get(projectId)
+      for (const v of [...(desk?.viewers ?? [])]) v.sink.end('not_allowed')
+      desk?.viewers.clear()
+      if (!(await check())) await link?.ask('keep', { projects: aina.projectSummaries().map((p) => p.id) })
+      desks.delete(projectId)
+    },
+    /** Whether this aina has a terminal program, reachable now or not. */
+    exists: link !== null,
     /** Ends every command and waits for that, so their ends are still written down. Before `close`. */
     async stop() {
       if (timer) clearInterval(timer)

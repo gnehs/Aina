@@ -1,5 +1,12 @@
 import type { AddressId, AgentId, ProjectId, UserId } from '../core/ids'
+import type { ProjectRows } from './belongings'
 import type { Db } from './sqlite'
+
+/** What goes with a project (belongings.ts). */
+export const terminalRows: readonly ProjectRows[] = [
+  { table: 'terminal_sites', where: 'project_id = ?' },
+  { table: 'terminal_addresses', where: 'project_id = ?' },
+]
 
 /** The part of aina.db for terminals: what each project's commands may reach, and which agents are paused. */
 export function createTerminalTables(db: Db) {

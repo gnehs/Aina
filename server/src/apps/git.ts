@@ -60,15 +60,36 @@ const command = (dir: string, args: readonly string[]) => [
 ]
 const defaultMaxBytes = 64 * 1024 * 1024
 
+/** What runs in each repo. */
+const running = new Map<string, Set<Bun.Subprocess>>()
+function inRepo<P extends Bun.Subprocess>(dir: string, proc: P): P {
+  const here = running.get(dir) ?? new Set()
+  running.set(dir, here.add(proc))
+  void proc.exited.then(() => {
+    here.delete(proc)
+    if (here.size === 0 && running.get(dir) === here) running.delete(dir)
+  })
+  return proc
+}
+/** Stops everything that runs in a repo that is about to go. A clone half way ends as if the line broke. */
+export async function endGit(dir: string): Promise<void> {
+  const procs = [...(running.get(dir) ?? [])]
+  for (const p of procs) p.kill('SIGKILL')
+  await Promise.all(procs.map((p) => p.exited))
+}
+
 /** Runs git and gives back what it printed. A command that runs too long or prints too much is stopped. */
 export async function git(dir: string, args: readonly string[], opts: Options = {}): Promise<GitResult> {
-  const proc = Bun.spawn(command(dir, args), {
-    cwd: '/',
-    env: { ...env, ...author, ...opts.env },
-    stdin: opts.stdin ?? 'ignore',
-    stdout: 'pipe',
-    stderr: 'pipe',
-  })
+  const proc = inRepo(
+    dir,
+    Bun.spawn(command(dir, args), {
+      cwd: '/',
+      env: { ...env, ...author, ...opts.env },
+      stdin: opts.stdin ?? 'ignore',
+      stdout: 'pipe',
+      stderr: 'pipe',
+    }),
+  )
   let stopped = false
   const stop = () => {
     stopped = true
@@ -113,13 +134,16 @@ export function gitStream(
   args: readonly string[],
   opts: { env?: GitEnv; stdin?: Uint8Array; timeoutMs: number; onEnd: () => void },
 ) {
-  const proc = Bun.spawn(command(dir, args), {
-    cwd: '/',
-    env: { ...env, ...opts.env },
-    stdin: opts.stdin ?? 'ignore',
-    stdout: 'pipe',
-    stderr: 'ignore',
-  })
+  const proc = inRepo(
+    dir,
+    Bun.spawn(command(dir, args), {
+      cwd: '/',
+      env: { ...env, ...opts.env },
+      stdin: opts.stdin ?? 'ignore',
+      stdout: 'pipe',
+      stderr: 'ignore',
+    }),
+  )
   const timer = setTimeout(() => proc.kill('SIGKILL'), opts.timeoutMs)
   void proc.exited.then(() => {
     clearTimeout(timer)

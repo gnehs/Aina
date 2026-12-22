@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { fail } from '../core/errors'
 import type { ProjectId } from '../core/ids'
 
 /**
@@ -36,4 +37,12 @@ export function dataPaths(root: string) {
       }
     },
   }
+}
+
+/**
+ * The same, for everything that serves projects: a project that is not there has no paths. Work that was
+ * waiting while its project was deleted ends here, instead of making the folder again.
+ */
+export function pathsOfExisting(paths: DataPaths, exists: (id: ProjectId) => boolean): DataPaths {
+  return { ...paths, project: (id) => (exists(id) ? paths.project(id) : fail.notFound()) }
 }
