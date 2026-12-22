@@ -13,6 +13,9 @@ export type LoginId = Brand<string, 'LoginId'>
 export type LoginLinkId = Brand<string, 'LoginLinkId'>
 export type PasskeyId = Brand<string, 'PasskeyId'>
 export type InviteId = Brand<string, 'InviteId'>
+export type SsoIdentityId = Brand<string, 'SsoIdentityId'>
+export type ScimUserId = Brand<string, 'ScimUserId'>
+export type ScimGroupId = Brand<string, 'ScimGroupId'>
 
 /** A value of the project clock. Strictly increasing per project, including across rewinds. */
 export type Rev = Brand<number, 'Rev'>
@@ -29,6 +32,9 @@ export const idPrefix = {
   loginLink: 'lnk_',
   passkey: 'pk_',
   invite: 'inv_',
+  ssoIdentity: 'sso_',
+  scimUser: 'scu_',
+  scimGroup: 'scg_',
 } as const
 
 const crockford = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
@@ -74,6 +80,9 @@ export const newId = {
   loginLink: () => `${idPrefix.loginLink}${ulid()}` as LoginLinkId,
   passkey: () => `${idPrefix.passkey}${ulid()}` as PasskeyId,
   invite: () => `${idPrefix.invite}${ulid()}` as InviteId,
+  ssoIdentity: () => `${idPrefix.ssoIdentity}${ulid()}` as SsoIdentityId,
+  scimUser: () => `${idPrefix.scimUser}${ulid()}` as ScimUserId,
+  scimGroup: () => `${idPrefix.scimGroup}${ulid()}` as ScimGroupId,
 }
 
 /** The only place a plain number becomes a Rev outside schema parsing: values read back from the clock. */
