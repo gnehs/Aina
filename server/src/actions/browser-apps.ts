@@ -5,9 +5,10 @@
  */
 import { randomBytes } from 'node:crypto'
 import type { Apps } from '../apps/service'
-import { type AppAnswer, type AppRequest, type AppTicket, isAppAddress } from '../browser/app-requests'
+import type { AppAnswer, AppRequest, AppTicket } from '../browser/app-requests'
 import type { ProfileKey } from '../browser/protocol'
 import type { Grantee, Session } from '../core/actor'
+import { appPageAt } from '../core/app-tab'
 import type { AppPlace } from '../core/apps'
 import { fail } from '../core/errors'
 import type { AgentId, BuildId, NodeId, ProjectId } from '../core/ids'
@@ -33,7 +34,6 @@ type Visit = {
   readonly projectId: ProjectId
   readonly grantee: Grantee
   readonly place: AppPlace
-  readonly origin: string
   readonly nodeId: NodeId
   readonly title: string
   /** For a preview the one it was opened with, always. The live one may change while the tab is open. */
@@ -75,17 +75,15 @@ export function createAppTabs(deps: AppTabDeps) {
       const { grantee, ...who } = by
       if (!grantee) return fail.notFound()
       const found = await apps.project.toTry(h, wish.nodeId, wish.version)
-      const url = URL.parse(`${found.origin}${wish.path}`)
-      if (!url || !wish.path.startsWith('/') || !isAppAddress(found, url.href) || url.pathname.startsWith('/_aina/')) {
-        return fail.invalid([{ path: 'app.path', message: text.browser.rules.appPath }])
-      }
+      const url = appPageAt(found.base, wish.path)
+      if (url === null) return fail.invalid([{ path: 'app.path', message: text.browser.rules.appPath }])
       const ticket = randomBytes(18).toString('base64url')
-      const { place, origin, title, build } = found
-      const facts = { place, origin, title, build, nodeId: wish.nodeId, projectId: h.project.id }
+      const { place, base, title, build } = found
+      const facts = { place, title, build, nodeId: wish.nodeId, projectId: h.project.id }
       visits.set(ticket, { ...who, ...facts, grantee, listed: false })
       return {
-        app: { origin, ticket, readOnly: place.preview } satisfies AppTicket,
-        url: url.href,
+        app: { base, ticket, readOnly: place.preview } satisfies AppTicket,
+        url,
         title,
         build,
         behind: found.behind,

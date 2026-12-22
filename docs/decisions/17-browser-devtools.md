@@ -112,6 +112,8 @@ Agent 的分頁 ─ Fetch 攔下 ─ 瀏覽器程式 ─ unix socket ─ aina：
 - **每個分頁一張票。** 打開時 Aina 記下這個分頁屬於哪個 Agent、哪個 APP、哪一版，只把一個隨機編號交給瀏覽器程式。請求帶回來的只有編號，誰在問、`Host` 是什麼都由 Aina 自己的紀錄決定。票只對那個人的那個瀏覽器有效，只放記憶體，Aina 重開就全部失效。
 - **一個分頁只能是一種。** 測 APP 的分頁不能換到別的網址，一般分頁也不能變成測 APP 的分頁，從它開出去的分頁會關掉。每個這種分頁有自己的 browser context，沒有任何 cookie，存的東西也不和別的分頁共用。
 - 交給 Aina 的標頭只有 `accept`、`content-type`、`origin`、`range`、`if-range`。Aina 不發 cookie，`/_aina/open`、`/_aina/enter` 在這條路上不存在。
+- **「哪些網址算這個 APP」和「轉送哪些標頭」只寫在 `server/src/core/app-tab.ts`。** 瀏覽器程式和 Aina 都用它。APP 的位置是一段以 `/` 結尾的網址，底下的都算，所以之後換成 `/app/<名稱>/` 改那個檔案和 `toTry` 給的位置就好。
+- **Aina 給頁面的鑰匙，Agent 讀不到。** 測 APP 的分頁裡，43 個字以上的 base64url（`randomSecret` 和簽章的樣子）在主控台、網址、請求內容和 `browser_read` 的文字裡都換成遮蔽文字，`Bearer` 後面的字在任何分頁都換掉。認樣子而不是認值，因為頁面一打開就拿到鑰匙，早於它送的第一個請求。這是防止不小心帶出去；APP 是 Agent 自己寫的，真要把鑰匙換個寫法印出來擋不住，但那把鑰匙本來就只有這個 Agent 透過這個 APP 的權限。
 - 版本：`preview` 是最近一次建置成功的版本，只能讀，要「開發」；`live` 是上線的版本，照 APP 的規則讀寫。和人用的時候一樣，走的是同一段程式，所以衝突、`ifThere` 和表的 `shown` 都照舊。寫入的原因由平台填「在瀏覽器裡測試 APP「…」」。
 - 請求內容上限和 HTTP 那邊相同，超過的回 413，回應最多 32 MB。一個瀏覽器同時最多 8 個請求，最多 500 個、合計 24 MB 排隊，再多的直接失敗。內容先看長度再解碼：一個 400 MB 的請求曾經讓瀏覽器程式用到 4.4 GB，現在 170 MB。
 - APP 的 CSP 和其他標頭照送，測到的才和真的一樣。
@@ -166,6 +168,8 @@ Agent 的分頁 ─ Fetch 攔下 ─ 瀏覽器程式 ─ unix socket ─ aina：
 | 接手時排隊的寫入，交還後不會送出 | what a page has waiting when the person gives the tab back、`app-requests.test.ts` |
 | 預覽、暫停、接手時的下載不進檔案庫 | a preview saves no file、a download counts only if |
 | 打開途中被接手，交還後分頁能用 | taken over while it opens、an opening that was cut short |
+| Aina 給頁面的鑰匙不在主控台、網址、請求內容和頁面文字裡 | the keys Aina gives a page、`devtools-mask.test.ts` |
+| 只有 APP 底下的網址算數，`..`、相似的名稱和別的主機都不算 | `core/app-tab.test.ts` |
 | 太大和太多的請求 | a request with far too much in it、`app-requests.test.ts`、`cdp.test.ts` |
 | 暫停後 APP 自己的寫入被退回 | paused, its page writes nothing on its own |
 | 分頁之間不共用儲存和 cookie | tabs share nothing |

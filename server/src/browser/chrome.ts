@@ -7,11 +7,12 @@ import type { ChildProcess } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
+import { hideAppKeys, isAppAddress } from '../core/app-tab'
 import { cleanName } from '../core/filename'
 import type { Refusal } from '../core/reach'
 import { type ProxyOptions, type ProxyServer, startProxy } from '../programs/proxy'
 import { act, entryBeside, inspect, shortcut } from './acting'
-import { type AppAnswer, type AppTicket, createAppRequests, isAppAddress } from './app-requests'
+import { type AppAnswer, type AppTicket, createAppRequests } from './app-requests'
 import { type Cast, createCast } from './cast'
 import { type Cdp, type CdpEvent, type CdpTooLong, connectCdp, type Json } from './cdp'
 import { createDevtools, type Devtools } from './devtools'
@@ -986,7 +987,7 @@ export function createChrome(opts: ChromeOptions) {
           t = tabOf(id, lane)
           // What a tab is for is settled when it opens: nothing it did before may meet a page an agent made.
           const own = app ?? t.app
-          if (own && (t.app?.origin !== own.origin || !isAppAddress(own, url))) throw new BrowserFailure('app_tab')
+          if (own && (t.app?.base !== own.base || !isAppAddress(own.base, url))) throw new BrowserFailure('app_tab')
           if (app) t.app = app
         }
         // Where it opens again if a person takes over before it has opened at all.
@@ -1026,7 +1027,8 @@ export function createChrome(opts: ChromeOptions) {
         const t = tabOf(id, lane)
         const page = await front(t)
         const whole = await readPage(readerOf(t, page))
-        const text = redact(whole.text)
+        const known = redact(whole.text)
+        const text = t.app ? hideAppKeys(known, opts.words.hidden) : known
         let end = Math.min(text.length, from + limit)
         if (end < text.length) end = Math.max(text.lastIndexOf('\n', end), from + 1)
         return {
@@ -1095,8 +1097,14 @@ export function createChrome(opts: ChromeOptions) {
         const fresh = !t.tools?.wanted
         await openTools(t, 'agent')
         await wake(t)
-        const mask = () => maskFor(secrets, opts.words.hidden)
-        const seen = await toolsOf(t).agentLook(want, mask, fresh, signal, (url) => !!t.app && isAppAddress(t.app, url))
+        const mask = () => maskFor(secrets, opts.words.hidden, t.app !== null)
+        const seen = await toolsOf(t).agentLook(
+          want,
+          mask,
+          fresh,
+          signal,
+          (url) => !!t.app && isAppAddress(t.app.base, url),
+        )
         return { tab: infoOf(t), seen }
       }),
 

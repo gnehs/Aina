@@ -88,6 +88,16 @@ async function run(o: Order): Promise<unknown> {
       return 'ready'
     case 'send':
       return (await fetch('/_aina/api/database.query', { method: 'POST', body: 'x'.repeat(o.ms ?? 0) })).status
+    case 'keys': {
+      const key = 'Kp-' + 'a1B_'.repeat(10)
+      const headers = { authorization: 'Bearer ' + key }
+      console.log('given', { token: key }, JSON.stringify({ token: key }))
+      console.log('sends Bearer short-one with it', new Error('at ' + location.origin + '/_aina/p/' + key + '/main.js:1:2'))
+      await fetch('/_aina/p/' + key + '/x.js', { headers })
+      const body = JSON.stringify({ token: key })
+      await fetch('/_aina/api/database.query', { method: 'POST', headers, body })
+      return 'my key is ' + key
+    }
     case 'fail':
       throw new Error('壞掉了')
   }
@@ -246,7 +256,7 @@ describe('who answers a page an agent tries out', () => {
   }
   const allowed = (agentId: string, on: boolean) =>
     m.s.world.ok(m.ann.session, 'agents.set_browser', { agentId, projectId: m.project, allowed: on })
-  const post = (at: Parameters<typeof p.ask>[0], name: string, body: object, origin = at.app.origin) => {
+  const post = (at: Parameters<typeof p.ask>[0], name: string, body: object, origin = new URL(at.app.base).origin) => {
     const headers = [
       ['content-type', 'application/json'],
       ['origin', origin],
@@ -339,8 +349,13 @@ describe('who answers a page an agent tries out', () => {
       expect([path, (await p.ask(at, { path }))?.status]).toEqual([path, path.startsWith('//') ? 200 : 404])
     }
     expect(
-      (await p.ask(at, { method: 'POST', headers: [['origin', at.app.origin]] }, Buffer.alloc(4 * 1024 ** 2 + 1)))
-        ?.status,
+      (
+        await p.ask(
+          at,
+          { method: 'POST', headers: [['origin', new URL(at.app.base).origin]] },
+          Buffer.alloc(4 * 1024 ** 2 + 1),
+        )
+      )?.status,
     ).toBe(413)
     expect(await m.rows()).not.toContain('不該寫入')
   })
@@ -421,7 +436,7 @@ describe('who answers a page an agent tries out', () => {
 
   test('errors of a try are not listed among those people had', async () => {
     const at = await open(m.session)
-    const headers = [['origin', at.app.origin]] as const
+    const headers = [['origin', new URL(at.app.base).origin]] as const
     const error = JSON.stringify({ message: '測試時壞掉', stack: '', path: '/' })
     expect((await p.ask(at, { method: 'POST', path: '/_aina/error', headers }, error))?.status).toBe(200)
     expect((await overview(m.s.world, m.session, m.project, m.trip)).runtimeErrors).toEqual([])
@@ -540,6 +555,25 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     expect(request).toContain(`{"nodeId":"${m.trips}"}`)
     expect(request).toContain('"ok":true')
     expect(request.toLowerCase()).not.toMatch(/content-type|cookie|authorization|user-agent|origin:/)
+  })
+
+  test('the keys Aina gives a page are in nothing the agent reads', async () => {
+    await closeAll()
+    const t = await open()
+    const read: string[] = [await order(t.tab, { do: 'keys' })]
+    expect(read[0]).toContain('my key is')
+    type Tools = { console: string; network: string; request: string }
+    const tools = (more: object) => browse<Tools>('devtools', { tab: t.tab, ...more })
+    read.push((await tools({ show: 'console', level: 'debug' })).console)
+    expect(read[1]).toContain('given')
+    const { network } = await tools({ show: 'network' })
+    expect(network).toContain('/_aina/p/***/x.js')
+    read.push(network)
+    for (const [, n] of network.matchAll(/^\D*(\d+) (?:GET|POST) /gm)) {
+      read.push((await tools({ show: 'request', request: Number(n) })).request)
+    }
+    expect(read.length).toBeGreaterThan(5)
+    expect(read.join('\n')).not.toMatch(/Kp-|a1B_a1B_|short-one/)
   })
 
   test('a preview writes nothing, and says so the same way it does to a person', async () => {

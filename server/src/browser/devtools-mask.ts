@@ -1,4 +1,5 @@
-/** What an agent may read of a console line or an address: no password, no value of a parameter. */
+/** What an agent may read of a console line or an address: no password, no key, no value of a parameter. */
+import { hideAppKeys } from '../core/app-tab'
 
 /** Shorter pieces of a password are everywhere in ordinary text. */
 const shortestPiece = 4
@@ -32,7 +33,11 @@ const inText = /(?<at>^\s+at (?:.*? \()?)?(?<url>(?:https?|wss?):\/\/[^\s'"<>()`
 /** An address without its host, as a page builds them. */
 const looseParameter = /([?&][\w.\-[\]%]+)=(?!\*\*\*)[^&\s'"#<>()`]*/g
 
-export function maskFor(secrets: Iterable<string>, hidden: string) {
+/** However long the word, so that `bearer of news` stays. */
+const bearer = /\b(Bearer\s+)[\w.~+/=-]{8,}/gi
+
+/** `ofApp`: said in a tab with an app, whose page holds keys that Aina gave it. */
+export function maskFor(secrets: Iterable<string>, hidden: string, ofApp = false) {
   const forms = new Set<string>()
   for (const s of secrets) {
     for (const form of [s, encodeURIComponent(s), JSON.stringify(s).slice(1, -1)]) forms.add(form)
@@ -52,7 +57,10 @@ export function maskFor(secrets: Iterable<string>, hidden: string) {
     }
     return out
   }
-  const secretsIn = (text: string) => all.reduce((t, s) => t.replaceAll(s, hidden), besideCut(text))
+  const secretsIn = (text: string) => {
+    const known = all.reduce((t, s) => t.replaceAll(s, hidden), besideCut(text)).replace(bearer, `$1${hiddenValue}`)
+    return ofApp ? hideAppKeys(known, hiddenValue) : known
+  }
   return {
     text: (text: string) =>
       secretsIn(text)
