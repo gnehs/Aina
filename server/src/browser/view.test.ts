@@ -230,7 +230,7 @@ describe.skipIf(!exe)('around the page', () => {
   let odd: ReturnType<typeof startOddSite>
   let link: Link
   let dir: string
-  const events: { name: string; value: unknown }[] = []
+  const events: { name: string; value: unknown; body: Buffer }[] = []
   const profile = 'u_one/p_one'
   /** May be reached, and nothing is there. */
   const nobody = 'localhost:47111'
@@ -252,7 +252,7 @@ describe.skipIf(!exe)('around the page', () => {
           AINA_BROWSER_ALLOW_PRIVATE: [...sites.allow, odd.host, nobody].join(','),
         },
       },
-      (e) => events.push({ name: e.event, value: e.value }),
+      (e, body) => events.push({ name: e.event, value: e.value, body }),
     )
   })
   afterAll(async () => {
@@ -569,6 +569,39 @@ describe.skipIf(!exe)('around the page', () => {
     await link.ask('find', { profile, tab: trap.id, text: '咖啡', step: 'first' }).catch(() => null)
     expect(Date.now() - begun).toBeLessThan(8_000)
     await close(trap.id)
+  })
+
+  /** The width and height a JPEG says it has. */
+  const sizeOf = (jpeg: Buffer) => {
+    for (let i = 2; i + 9 < jpeg.length; i += 2 + jpeg.readUInt16BE(i + 2)) {
+      const marker = jpeg[i + 1] ?? 0
+      if (marker >= 0xc0 && marker <= 0xc2) return { width: jpeg.readUInt16BE(i + 7), height: jpeg.readUInt16BE(i + 5) }
+    }
+    return null
+  }
+
+  test('a page in little room is as wide as its room, and is not pressed into it', async () => {
+    const t = await visit('/form')
+    await until(t.id, loaded)
+    await link.ask('watch', { profile, tab: t.id })
+    for (const [width, height] of [
+      [1100, 700],
+      [390, 600],
+      [320, 400],
+      [700, 500],
+    ] as const) {
+      await link.ask('resize', { profile, tab: t.id, size: { width, height, touch: false, sharp: false } })
+      const now = () => {
+        const f = events.findLast((e) => e.name === 'frame')
+        return f && sizeOf(f.body)
+      }
+      const end = Date.now() + 5_000
+      while (now()?.width !== width || now()?.height !== height) {
+        if (Date.now() > end) throw new Error(`${width}×${height} shows ${JSON.stringify(now())}`)
+        await Bun.sleep(25)
+      }
+    }
+    await close(t.id)
   })
 
   test('a site keeps the size the person chose for it, and an agent’s page keeps its own', async () => {
