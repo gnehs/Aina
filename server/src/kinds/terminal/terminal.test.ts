@@ -78,9 +78,11 @@ function fakeProgram() {
   function start(kind: 'command' | 'shell', i: Record<string, unknown>) {
     const id = String(++next).padStart(8, '0')
     const text = String(i.text ?? '')
+    // Before anything it does, as with a real one.
+    const startedAt = new Date().toISOString()
     const output = Buffer.from(kind === 'command' ? self.says(text) : '~ $ ')
     const info: CommandInfo = {
-      ...{ id, kind, text, tag: String(i.tag), startedAt: new Date().toISOString(), end: null },
+      ...{ id, kind, text, tag: String(i.tag), startedAt, end: null },
       written: output.length,
     }
     commands.set(id, { project: String(i.project), info, output })
@@ -107,7 +109,7 @@ function fakeProgram() {
         return { value: {} }
       case 'list': {
         const mine = [...commands.values()].filter((c) => c.project === i.project).map((c) => c.info)
-        return { value: { commands: mine, usage: { memoryMb: 12, diskMb: 3 } } }
+        return { value: { commands: mine, usage: { memoryMb: mine.length ? 12 : 0, diskMb: 3 } } }
       }
       case 'output': {
         const { output, info } = found(String(i.id))
