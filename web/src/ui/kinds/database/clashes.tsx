@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { type CellValue, type Column, cellText } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
+import { copyText } from '../../clipboard'
 import { CopyField } from '../../share/parts'
 import { fits } from './rules'
 import type { CellClash, Refusal, RowClash, TableSession } from './session'
@@ -96,14 +97,7 @@ export function RefusedCard({ refusal, session }: { refusal: Refusal; session: T
   const c = t.refused
   const { step, message, rows, cells, partly } = refusal
   const [copied, setCopied] = useState<boolean | null>(null)
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(session.refusedText(step))
-      setCopied(true)
-    } catch {
-      setCopied(false)
-    }
-  }
+  const copy = async () => setCopied((await copyText(session.refusedText(step))) === 'copied')
   return (
     <li className="db-clash">
       <p className="db-clash-title">{c.title(t.undo.deeds[step.deed], cells ? c.cells(cells) : c.rows(rows))}</p>

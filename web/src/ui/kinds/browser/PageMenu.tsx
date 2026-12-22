@@ -18,7 +18,7 @@ import { Fragment } from 'react'
 import type { Spot } from '../../../../../server/src/browser/protocol'
 import { notify } from '../../../state/feedback'
 import { text } from '../../../text'
-import { copyText } from '../../clipboard'
+import { copyText, readText } from '../../clipboard'
 import { searchFor } from './address'
 import type { LiveView } from './live'
 
@@ -52,12 +52,9 @@ function itemsOf(
   const words = selection.replace(/\s+/g, ' ').trim()
   const go = (to: 'back' | 'forward' | 'reload') => () => live.go(to)
   const paste = async () => {
-    try {
-      const clip = await navigator.clipboard.readText()
-      if (clip) live.send({ type: 'input', input: { type: 'text', text: clip.slice(0, 20_000) } })
-    } catch {
-      notify(t.pasteByKeys, { type: 'info' })
-    }
+    const clip = await readText()
+    if (clip === null) notify(t.pasteByKeys, { type: 'info' })
+    else if (clip) live.send({ type: 'input', input: { type: 'text', text: clip.slice(0, 20_000) } })
   }
   const groups: Item[][] = [
     link
