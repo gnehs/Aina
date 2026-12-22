@@ -427,6 +427,8 @@ function browserLink(
   const socket = env.AINA_BROWSER_SOCKET?.trim() || null
   if (!socket && !findChromium(env.AINA_CHROMIUM || null)) return 'no_chromium'
   const origins = env.AINA_ORIGIN || opts.siteUrl
+  // Beside aina, the browser program sees only this folder, which has to exist to be mounted.
+  mkdirSync(opts.users, { recursive: true, mode: 0o700 })
   return createLink({ socket, ownSocket: ownSocketPath(), users: opts.users, origins, env }, onEvent)
 }
 

@@ -49,10 +49,14 @@ export function createGraphics(asked: GraphicsReport['asked'], log: (message: st
   if (asked !== 'off' && !usable) report = { ...report, using: 'cpu', note: 'no_device' }
   let failures = 0
 
-  const say = () =>
-    log(
-      `graphics: asked ${report.asked}, using ${report.using}${report.device ? ` (${report.device})` : ''}, note ${report.note}`,
-    )
+  const say = () => {
+    const parts = [`graphics: asked ${report.asked}`, `using ${report.using}`, `note ${report.note}`]
+    if (report.device) parts.push(`device ${report.device}`)
+    for (const f of ['gpu_compositing', 'rasterization', 'video_decode']) {
+      if (report.features[f]) parts.push(`${f} ${report.features[f]}`)
+    }
+    log(parts.join(', '))
+  }
   if (!usable) say()
 
   /** Asks a browser what it draws with. Chromium gives up on a card whose process died three times, and says so. */

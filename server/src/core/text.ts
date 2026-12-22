@@ -821,7 +821,8 @@ export const text = {
     notReady: {
       off: '這台伺服器沒有開啟瀏覽器功能（AINA_BROWSER=off）',
       no_chromium: '伺服器上找不到 Chromium，所以瀏覽器不能用。請管理員安裝，或用 AINA_CHROMIUM 指定位置',
-      no_program: '瀏覽器服務沒有回應，所以瀏覽器現在不能用。請管理員檢查 browser 服務',
+      no_program:
+        '瀏覽器服務沒有回應，所以瀏覽器現在不能用。請管理員照 README「瀏覽器」一節檢查 browser 服務有沒有啟動',
     },
     rules: {
       noNode: '這個專案的樹上還沒有瀏覽器。請先用 create_node 建一個 kind 為 browser 的節點，主人才看得到你在做什麼',
