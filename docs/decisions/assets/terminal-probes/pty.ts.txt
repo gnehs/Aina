@@ -1,0 +1,24 @@
+// runner side: a unix-socket "exit" only project 1 can reach, a bridge in its own network, a PTY and a fork bomb
+import { chmodSync, chownSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, connect } from 'node:net'
+for (const n of [1, 2]) { mkdirSync(`/w/p${n}`, { recursive: true }); chownSync(`/w/p${n}`, 20000 + n, 20000 + n); chmodSync(`/w/p${n}`, 0o700)
+  mkdirSync(`/run/x/p${n}`, { recursive: true }); chownSync(`/run/x/p${n}`, 20000 + n, 20000 + n); chmodSync(`/run/x/p${n}`, 0o700) }
+createServer((s) => { s.once('data', (d) => { console.log('  exit saw:', d.toString().split('\r\n')[0]); s.end('HTTP/1.1 403 Forbidden\r\ncontent-length: 7\r\n\r\nrefused') }); s.on('error', () => {}) }).listen('/run/x/p1/exit.sock', () => { chownSync('/run/x/p1/exit.sock', 20001, 20001) })
+writeFileSync('/w/bridge.ts', `import{createServer,connect}from'node:net';createServer(c=>{const u=connect('/run/x/p1/exit.sock');c.pipe(u).pipe(c);c.on('error',()=>u.destroy());u.on('error',()=>c.destroy())}).listen(3128,'127.0.0.1')`)
+const as = (n: number, sh: string) => ['prlimit', '--nproc=200:200', '--core=0', 'setpriv', '--reuid', `${20000 + n}`, '--regid', `${20000 + n}`, '--clear-groups', '--no-new-privs', '--inh-caps', '-all',
+  'unshare', '--user', '--map-current-user', '--keep-caps', '--net', 'sh', '-c', 'ip link set lo up; exec setpriv --inh-caps -all --ambient-caps -all bash -c "$1"', 'sh', sh]
+const env = { PATH: process.env.PATH!, HOME: '/w/p1', TERM: 'xterm-256color', LANG: 'C.UTF-8', https_proxy: 'http://127.0.0.1:3128', http_proxy: 'http://127.0.0.1:3128' }
+let out = ''
+const p = Bun.spawn(as(1, 'bun /w/bridge.ts & sleep .4; curl -s -m3 http://example.com/; echo; curl -s -m3 https://example.com/ || echo https-refused; ls /run/x/p2 2>&1; tty; stty size; bash --norc -i'), { env, cwd: '/w/p1', terminal: { cols: 100, rows: 30, data(_t, d) { out += Buffer.from(d).toString() } } } as never) as any
+await Bun.sleep(1500)
+p.terminal.write('echo 中文 $((6*7)); sleep 30\n'); await Bun.sleep(400); p.terminal.write('\x03'); await Bun.sleep(200)
+p.terminal.resize(120, 40); p.terminal.write('stty size\n'); await Bun.sleep(300); p.terminal.write('exit\n'); await p.exited
+console.log('--- pty\n' + out.replace(/\x1b\[[?0-9;]*[a-zA-Z]/g, ''))
+const t = performance.now()
+const b = Bun.spawn(as(2, ':(){ :|:& };:; sleep 3'), { env, cwd: '/w/p2', stderr: 'pipe', stdout: 'pipe' })
+await Bun.sleep(1500)
+const count = () => Number(Bun.spawnSync(['sh', '-c', 'cat /proc/[0-9]*/status 2>/dev/null | grep -c "^Uid:.20002"']).stdout.toString())
+const other = Bun.spawnSync(as(1, 'echo alive'), { env, cwd: '/w/p1' }).stdout.toString().trim()
+console.log('--- fork bomb: processes', count(), 'other project:', other)
+for (let i = 0; i < 20 && count() > 0; i++) { Bun.spawnSync(['setpriv', '--reuid', '20002', '--regid', '20002', '--clear-groups', 'sh', '-c', 'kill -9 -1']); await Bun.sleep(50) }
+console.log('after kill', count(), Math.round(performance.now() - t), 'ms total'); process.exit(0)
