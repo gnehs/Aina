@@ -36,10 +36,24 @@ async function started() {
   const dir = realpathSync(mkdtempSync(join(process.env.AINA_TERMINAL_TEST ?? tmpdir(), 'aina-door-')))
   if (!mac) chmodSync(dir, 0o711)
   const socket = join(dir, 's.sock')
+  /** Aina itself, as a server on this machine, and who came to it. */
+  const visits: string[] = []
+  const site = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch(r) {
+      visits.push(r.url)
+      return new Response('aina')
+    },
+  })
+  const aina = { port: site.port ?? 0, visits }
   const self = [process.execPath, join(import.meta.dir, 'main.ts')]
   const config = {
     ...hostConfig(
-      { AINA_TERMINAL_KIT: process.env.AINA_TERMINAL_KIT },
+      {
+        AINA_TERMINAL_KIT: process.env.AINA_TERMINAL_KIT,
+        AINA_ORIGIN: `http://localhost:${aina.port},http://aina.test`,
+      },
       { workspaces: join(dir, 'workspaces'), socket, self },
     ),
     runtime: join(dir, 'run'),
@@ -105,12 +119,13 @@ async function started() {
     (await link.ask('checkout', { project, ...who, head, rules: none, rulesAt: 0 })).value.state
   return {
     ...toolsFor(link),
-    ...{ link, asks, hold, commit, checkout, dir },
+    ...{ link, asks, aina, hold, commit, checkout, dir },
     head: () => git(bare, 'rev-parse', 'main'),
     log: (format: string) => git(bare, 'log', `--format=${format}`, 'main'),
     async stop() {
       await link.stop()
       await host.stop()
+      await site.stop(true)
       rmSync(dir, { recursive: true, force: true })
     },
   }
@@ -241,6 +256,22 @@ time.sleep(0.5)`
       expect([base, out]).toEqual([base, expect.stringMatching(/^(000|403)$/)])
     }
     expect(t.asks.length).toBe(asked)
+  })
+
+  test('git goes through from the very command that cannot reach Aina itself', async () => {
+    const at = `http://127.0.0.1:${t.aina.port}/healthz`
+    expect(await (await fetch(at)).text()).toBe('aina')
+    const visits = t.aina.visits.length
+    const tries = [at, at.replace('127.0.0.1', 'localhost'), 'http://aina.test/healthz'].flatMap((url) => [
+      `curl -s -m 3 -o /dev/null -w '%{http_code} ' '${url}'`,
+      `curl -s -m 3 --noproxy '*' -o /dev/null -w '%{http_code} ' '${url}'`,
+    ])
+    const r = await t.sh(
+      A,
+      `cd app && git ls-remote -q origin main && git fetch && echo fetched; ${tries.join('; ')}; true`,
+    )
+    expect(r.out).toMatch(/refs\/heads\/main\nfetched\n((000|403) ?){6}$/)
+    expect(t.aina.visits.length).toBe(visits)
   })
 
   test('each command asks in the name of whoever started it', async () => {

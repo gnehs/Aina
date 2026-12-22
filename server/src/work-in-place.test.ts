@@ -8,7 +8,8 @@ import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { NodeId } from './core/ids'
 import { startProxy } from './programs/proxy'
-import { gitSettings, openDoor, repoHost, repoUrl } from './terminal/door'
+import { insideName } from './programs/reach'
+import { gitSettings, openDoor, repoUrl } from './terminal/door'
 import { createNode, overview, publish, runGit } from './testing/apps'
 import { codeOf, desk, valueIn } from './testing/fake-terminal'
 import { cleanupTempDirs, tempDir } from './testing/tmp'
@@ -44,7 +45,7 @@ async function inside() {
   })
   program.door = door
   const closed = { byName: () => 'aina' as const, byAddress: async () => 'aina' as const, trusts: () => false }
-  const proxy = await startProxy({ policy: closed, inner: { host: repoHost, socket } })
+  const proxy = await startProxy({ policy: closed, inner: { host: insideName, socket } })
   open.push(
     () => door.close(),
     () => proxy.stop(),

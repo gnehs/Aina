@@ -37,7 +37,7 @@
 
 ## `git pull` 和 `git push` 怎麼連回來
 
-遠端是 `http://aina.internal/app.git`。這個名稱只在工作資料夾裡有意義。
+遠端是 `http://aina.internal/app.git`。這個名稱只有終端機的代理認得，因為只有它被告知要接到哪裡。其他出口（瀏覽器、平台代發的請求）都把它當成 Aina 自己，不查 DNS 就拒絕。
 
 ```
 git ─ 專案的代理 ─ 終端機程式 ─ 原本的 socket ─ aina ─ 和外面 push 相同的程式

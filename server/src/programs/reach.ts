@@ -24,8 +24,9 @@ export const ownNames = (...origins: readonly (string | undefined)[]): OwnName[]
     })
 
 /**
- * What stands for Aina inside a project's work folder. To everything that goes out from anywhere else it is
- * Aina, and closed, whatever the network's own DNS says about it and whatever was opened.
+ * What stands for Aina inside a project's work folder. Only a proxy that is told where it leads knows it
+ * (`inner` in proxy.ts), which is the terminal's. To everything else that goes out it is Aina, and closed,
+ * whatever the network's own DNS says about it.
  */
 export const insideName = 'aina.internal'
 
