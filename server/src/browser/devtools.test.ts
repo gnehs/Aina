@@ -518,7 +518,9 @@ describe.skipIf(!exe)('developer tools', () => {
     const go = { profile, lane, tab: null, url: `${url}/`, person: false }
     const { id: tab } = (await other.ask('navigate', go)).value
     await other.ask('read', { profile, lane, tab, from: 0, limit: 1_000 })
-    const enabled = () => readFileSync(told, 'utf8').match(/"(Runtime|Log|Network|Fetch)\.enable"/g) ?? []
+    // The blank page that site icons are fetched in listens to its own requests, and is not one of theirs.
+    const enabled = () =>
+      readFileSync(told, 'utf8').match(/"(Runtime|Log|Network|Fetch)\.enable"(?!.{0,60}"requestStage")/g) ?? []
     expect(readFileSync(told, 'utf8')).toContain('"Page.enable"')
     expect(enabled()).toEqual([])
     await other.ask('devtools', { profile, tab, want: { kind: 'feed', log: null, since: 0 } })

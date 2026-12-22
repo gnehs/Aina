@@ -9,6 +9,7 @@
 import type { Browser } from '../actions/browser'
 import type { Terminal } from '../actions/terminal'
 import type { Session } from '../core/actor'
+import { findSteps, longest } from '../core/browse-view'
 import type { ProjectId } from '../core/ids'
 import type { HangUp } from '../core/live'
 import { ProjectIdSchema, z } from '../core/schema'
@@ -56,7 +57,7 @@ const input = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('text'), text: z.string().max(20_000) }),
   z.object({ type: z.literal('compose'), text: z.string().max(1000) }),
-  z.object({ type: z.literal('go'), to: z.enum(['back', 'forward', 'reload']) }),
+  z.object({ type: z.literal('go'), to: z.enum(['back', 'forward', 'reload', 'reload_fresh', 'stop']) }),
 ])
 /** Comes back with the answer. */
 const ask = z.number().int().min(0)
@@ -80,6 +81,8 @@ const browserCommand = z.discriminatedUnion('type', [
     word: z.boolean(),
   }),
   z.object({ type: z.literal('copy'), ask }),
+  z.object({ type: z.literal('find'), ask, text: z.string().max(longest.find), step: z.enum(findSteps) }),
+  z.object({ type: z.literal('zoom'), zoom: z.number().min(0.25).max(5) }),
   z.object({
     type: z.literal('resize'),
     size: z

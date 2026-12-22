@@ -28,6 +28,11 @@ const tabOf = (lane: string, id = 't1'): TabInfo => ({
   title: '購物車',
   loading: false,
   opener: null,
+  icon: 'a'.repeat(24),
+  back: true,
+  forward: false,
+  zoom: 1,
+  trouble: null,
   app: null,
 })
 

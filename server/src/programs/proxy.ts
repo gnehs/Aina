@@ -25,9 +25,13 @@ export type Lookup = {
   readonly realDns?: readonly string[]
   readonly resolveReal?: (host: string) => Promise<readonly string[]>
 }
+/** There is no such name, or nobody answers there. */
+export type Unreachable = 'no_name' | 'no_answer'
 export type ProxyOptions = Lookup & {
   readonly policy: Policy
   readonly onRefused?: (target: Target, why: Refusal) => void
+  /** Allowed, and still not reached. */
+  readonly onUnreachable?: (target: Target, why: Unreachable) => void
   /** What the refused side reads. Empty unless given. */
   readonly explain?: (target: Target, why: Refusal) => string
   /** A Unix socket to listen on instead of a port of loopback. */
@@ -149,6 +153,7 @@ export async function startProxy(o: ProxyOptions) {
     try {
       addresses = await allowed(target, o)
     } catch {
+      o.onUnreachable?.(target, 'no_name')
       return answer(client, '502 Bad Gateway')
     }
     if (typeof addresses === 'string') {
@@ -161,7 +166,10 @@ export async function startProxy(o: ProxyOptions) {
       upstream = await connectTo(address, target.port).catch(() => null)
       if (upstream) break
     }
-    if (!upstream) return answer(client, '502 Bad Gateway')
+    if (!upstream) {
+      o.onUnreachable?.(target, 'no_answer')
+      return answer(client, '502 Bad Gateway')
+    }
     const up = upstream
     sockets.add(up)
     open.set(up, { target, address })

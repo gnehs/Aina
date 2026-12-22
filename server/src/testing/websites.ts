@@ -186,6 +186,11 @@ const pages: Readonly<Record<string, Make>> = {
       { headers: { 'content-type': 'text/javascript' } },
     ),
   /** One thing of each kind to press with the right button, each 40 pixels high. */
+  '/with-icon': () =>
+    page(
+      '有圖示',
+      `<link rel="icon" href="data:image/gif;base64,R0lGODlhAQABAIAAAP8AAP///yH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==">有圖示的頁`,
+    ),
   '/things': (_, __, { port }) =>
     page(
       '各種東西',

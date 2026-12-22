@@ -734,8 +734,20 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     const t = await open()
     for (const url of [m.previewUrl, m.liveUrl, `${m.s.site}/`]) {
       expect(await refusal('browser.open', { url })).toContain('不能連到')
-      const mine = await m.s.world.invoke(annSession(), 'browser.visit', { projectId: project, tab: null, url })
-      expect(mine.ok ? 'ok' : mine.error.message).toContain('不能連到')
+      // The person has the tab at once, and it says that the proxy turned the address away.
+      type State = { tabs: { id: string; url: string; title: string; trouble: { kind: string } | null }[] }
+      const { tab } = await m.s.world.ok<{ tab: string }>(annSession(), 'browser.visit', {
+        projectId: project,
+        tab: null,
+        url,
+      })
+      let mine: State['tabs'][number] | undefined
+      await settled(async () => {
+        const now = await m.s.world.ok<State>(annSession(), 'browser.state', { projectId: project })
+        mine = now.tabs.find((x) => x.id === tab)
+        return !!mine?.trouble
+      })
+      expect([url, mine?.trouble?.kind]).toEqual([url, 'refused_address'])
     }
     expect(await refusal('browser.open', { url: 'https://example.com/', tab: t.tab })).toContain(
       '只用來測試一個自己寫的 APP',

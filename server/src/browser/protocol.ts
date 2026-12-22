@@ -5,9 +5,10 @@
  *
  * A frame's body (programs/wire.ts) is a picture or the content of a file.
  */
+
+import type { FindStep, Found, Trouble, Under } from '../core/browse-view'
 import type { OpenedAddress } from '../core/reach'
 import { type Asked, type EventOf, ProgramFailure } from '../programs/wire'
-
 import type { AppAnswer, AppRequest, AppTicket } from './app-requests'
 import type { AgentLook, AgentSeen, DevtoolsAnswer, DevtoolsWant } from './devtools-types'
 
@@ -27,6 +28,14 @@ export type TabInfo = {
   readonly loading: boolean
   /** The tab a link or a page's own script opened it from, while both are open. */
   readonly opener: TabId | null
+  /** Where the tab's icon is kept (icons.ts). */
+  readonly icon: string | null
+  readonly back: boolean
+  readonly forward: boolean
+  /** 1 is the page's own size. */
+  readonly zoom: number
+  /** The page that did not open. null: it did, or is still on its way. */
+  readonly trouble: Trouble | null
   /** It shows a page an agent made, by the ticket aina gave for it. Such a tab shows nothing else, ever. */
   readonly app: string | null
 }
@@ -168,7 +177,7 @@ export type HumanInput =
   | { readonly type: 'text'; readonly text: string }
   /** Text an input method is still composing. */
   | { readonly type: 'compose'; readonly text: string }
-  | { readonly type: 'go'; readonly to: 'back' | 'forward' | 'reload' }
+  | { readonly type: 'go'; readonly to: 'back' | 'forward' | 'reload' | 'reload_fresh' | 'stop' }
 
 /** What draws pages. `asked` is the setting, `using` what a running browser reported. */
 export type GraphicsReport = {
@@ -198,6 +207,14 @@ export type Requests = {
       person: boolean
       app?: AppTicket
     }
+    out: TabInfo
+  }
+  /**
+   * The person goes somewhere. Answered once the tab is there, not once the page is: how that goes is told
+   * by the tab. Without an address: an empty tab, for which nothing is started.
+   */
+  visit: {
+    in: { profile: ProfileKey; lane: LaneId; tab: TabId | null; url: string | null }
     out: TabInfo
   }
   read: { in: { profile: ProfileKey; lane: LaneId; tab: TabId; from: number; limit: number }; out: Snapshot }
@@ -244,6 +261,12 @@ export type Requests = {
   }
   /** The text the person selected. Never what a password field holds. */
   selection: { in: { profile: ProfileKey; tab: TabId }; out: { text: string } }
+  /** Text in the page and the frames on it. `stop` takes the marks away. */
+  find: { in: { profile: ProfileKey; tab: TabId; text: string; step: FindStep }; out: Found }
+  /** How large the site in this tab is shown, from now on. */
+  zoom: { in: { profile: ProfileKey; tab: TabId; zoom: number }; out: object }
+  /** The picture itself is the body, empty when there is none. */
+  icon: { in: { profile: ProfileKey; icon: string }; out: object }
   /** null: the usual desktop size. */
   resize: { in: { profile: ProfileKey; tab: TabId; size: PageSize | null }; out: object }
   answer_dialog: { in: { profile: ProfileKey; tab: TabId; accept: boolean; text: string }; out: object }
@@ -267,6 +290,8 @@ export type Events = {
   devtools: { profile: ProfileKey; tab: TabId }
   /** A page an agent made asks its own address for something. Its content comes with it. */
   app_request: { profile: ProfileKey; ask: number; app: string; request: AppRequest }
+  /** What the person's pointer is over. */
+  under: { profile: ProfileKey; tab: TabId } & Under
   /** Where an agent is about to press, in the page's CSS pixels. */
   point: { profile: ProfileKey; tab: TabId; x: number; y: number }
   /** The page asks the person watching: an alert, a question, or which file. Only while they are in control. */

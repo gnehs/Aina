@@ -21,6 +21,7 @@ import {
   explainIssues,
   NewPasswordSchema,
   PasswordSchema,
+  ProjectIdSchema,
   TimeZoneSchema,
   UsernameSchema,
   z,
@@ -455,6 +456,17 @@ export function createHttpApp(deps: {
     return failure('invalid', text.errors.invalid, 426)
   }
   app.get('/api/browser/live/:projectId', (c) => live(c, (s, id) => openBrowserLive(deps.browser, s, id)))
+  /** The icon of a site open in the caller's own browser: which sites those are is nobody else's to see. */
+  app.get('/api/browser/icon/:projectId/:icon', async (c) => {
+    const who = identify(c, 'web')
+    if ('error' in who) return who.error
+    const id = ProjectIdSchema.safeParse(c.req.param('projectId'))
+    const png = id.success ? await deps.browser.icon(who.session, id.data, c.req.param('icon')) : null
+    if (!png) return failure('not_found', text.errors.notFound, 404)
+    c.header('content-type', 'image/png')
+    c.header('cache-control', 'no-store')
+    return c.body(new Uint8Array(png))
+  })
   app.get('/api/terminal/live/:projectId', (c) => live(c, (s, id) => openTerminalLive(deps.terminal, s, id)))
 
   app.all('/mcp', async (c) => {
