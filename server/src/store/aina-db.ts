@@ -932,12 +932,15 @@ export function createAinaDb(db: Db) {
       return db.run('UPDATE login_links SET used_at = ? WHERE id = ? AND used_at IS NULL', [at, id]).changes === 1
     },
 
-    createAgent(input: { owner: UserId; name: string; system?: string; canCreateProjects?: boolean }): AgentId {
+    createAgent(input: { owner: UserId; name: string; canCreateProjects?: boolean }): AgentId {
       const id = newId.agent()
-      db.run(
-        'INSERT INTO agents (id, owner_id, name, system, can_create_projects, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-        [id, input.owner, input.name, input.system ?? null, input.canCreateProjects ? 1 : 0, now()],
-      )
+      db.run('INSERT INTO agents (id, owner_id, name, can_create_projects, created_at) VALUES (?, ?, ?, ?, ?)', [
+        id,
+        input.owner,
+        input.name,
+        input.canCreateProjects ? 1 : 0,
+        now(),
+      ])
       return id
     },
 

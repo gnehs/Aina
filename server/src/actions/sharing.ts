@@ -487,7 +487,7 @@ export function createSharing(deps: SharingDeps) {
         const agentId =
           'agentId' in input.agent
             ? ownAgent(session, input.agent.agentId).id
-            : aina.createAgent({ owner, system, ...input.agent })
+            : aina.createAgent({ owner, ...input.agent })
         aina.setAgentSystem(agentId, system)
         const agent = ownAgent(session, agentId)
         for (const { browser, ...grant } of input.grants) {

@@ -26,6 +26,8 @@ function agentAt(w: World, ip = '198.51.100.7', opts: Parameters<typeof browser>
     post('/api/connect', { name: '絲揪', system: 'Rakazo', ...fields })
   return {
     post,
+    send: (path: string, body: string, type: string) =>
+      b.app.request(`${site}${path}`, { method: 'POST', headers: { 'content-type': type }, body }),
     ask,
     asked: async (fields: { name?: string; system?: string } = {}) => (await (await ask(fields)).json()) as Asked,
     async collect(secret: string): Promise<Answer> {
@@ -353,6 +355,17 @@ describe('many requests', () => {
     expect(c.desk.look(ann.id, mine.code)).toMatchObject({ stage: 'waiting' })
     const alive = flood.filter((r) => r.ok && c.collect(r.secret).kind !== 'gone')
     expect(alive.length).toBe(999)
+    w.close()
+  })
+
+  test('a body that is no form is answered like one with nothing in it', async () => {
+    const { w, agent } = await connectWorld()
+    for (const type of ['multipart/form-data', 'multipart/form-data; boundary=x', 'application/json', 'text/plain']) {
+      for (const path of ['/api/connect', '/api/connect/token']) {
+        const res = await agent.send(path, '{"name":"x"', type)
+        expect([type, path, res.status]).toEqual([type, path, 400])
+      }
+    }
     w.close()
   })
 
