@@ -15,8 +15,9 @@
  *             known to be the client's (adapters/address.ts).
  *   signed-in a logged-in person re-entering their current password.
  *   passkey   failed passkey assertions from one address.
- *   sso       SSO answers from one address that did not end in a login. Each makes a request to the
- *             identity service.
+ *   sso       SSO answers from one address that did not end in a login. Each may make a request to
+ *             the identity service or write a line in the server's log. Coming back without a flow
+ *             does neither and is not counted: any site can send a browser here that way.
  *
  * Kept in memory. See rationale.md, "Login limits", for why not aina.db.
  */

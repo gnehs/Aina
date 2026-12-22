@@ -121,6 +121,12 @@ const displayNameFrom = (identity: OidcIdentity, username: string) => {
   return name.success ? name.data : username
 }
 
+/**
+ * What failed, as one short line of the log. The browser and the identity service both get to write some of
+ * it, so nothing in it may end the line, move the cursor or reorder the text.
+ */
+const logLine = (message: string) => message.slice(0, 300).replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ')
+
 export function createSso(
   aina: AinaDb,
   config: SsoConfig,
@@ -133,6 +139,7 @@ export function createSso(
   const oidc = createOidcClient(config, opts.timing)
   const wantsGroups = config.group !== null || config.adminGroup !== null
   const service: SecurityActor = { kind: 'idp', name: config.name }
+  const logFailure = (why: string) => opts.log(text.cli.ssoFailed(config.name, logLine(why)))
 
   /**
    * The flow lives in a cookie in the browser that started it, signed, so starting one costs no row
@@ -290,7 +297,7 @@ export function createSso(
         return { url: await oidc.authorizationUrl({ ...flow, groups: wantsGroups }), flow: seal(flow) }
       } catch (e) {
         if (!(e instanceof OidcError)) throw e
-        opts.log(text.cli.ssoFailed(config.name, e.message))
+        logFailure(e.message)
         return null
       }
     },
@@ -302,6 +309,8 @@ export function createSso(
       if (!flow) return { ok: false, to: '/', reason: 'expired' }
       const to = back(flow.purpose)
       const failed = (reason: SsoFailure): SsoOutcome => ({ ok: false, to, reason })
+      const taken = from.client.ip ? opts.limits.take([{ kind: 'sso', id: from.client.ip }]) : null
+      if (taken && !taken.ok) return failed('throttled')
       const state = query.get('state') ?? ''
       if (hashToken(state) !== hashToken(flow.state) || isPast(flow.expiresAt, now.getTime())) return failed('expired')
       if (!aina.spendChallenge(hashToken(state), new Date(flow.expiresAt).toISOString(), now.toISOString())) {
@@ -311,11 +320,9 @@ export function createSso(
       if (!code) {
         const error = query.get('error') ?? ''
         if (error === 'access_denied') return failed('cancelled')
-        opts.log(text.cli.ssoFailed(config.name, `authorization endpoint answered ${error.slice(0, 200)}`))
+        logFailure(`authorization endpoint answered ${error}`)
         return failed('rejected')
       }
-      const taken = from.client.ip ? opts.limits.take([{ kind: 'sso', id: from.client.ip }]) : null
-      if (taken && !taken.ok) return failed('throttled')
       try {
         const identity = await oidc.identify({
           code,
@@ -332,7 +339,7 @@ export function createSso(
         return { ok: true, to: landing, secret: done.secret, https: flow.redirectUri.startsWith('https:') }
       } catch (e) {
         if (!(e instanceof OidcError)) throw e
-        opts.log(text.cli.ssoFailed(config.name, e.message))
+        logFailure(e.message)
         return failed(e.reason)
       }
     },
