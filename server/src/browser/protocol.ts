@@ -3,9 +3,10 @@
  * profiles, lanes and tabs as opaque names; who a lane belongs to, and whether it may act, is settled
  * before a request is sent.
  *
- * A frame on the wire: header length and body length (uint32 each), the header as JSON, then the body
- * as raw bytes (pictures and file contents).
+ * A frame's body (programs/wire.ts) is a picture or the content of a file.
  */
+import type { OpenedAddress } from '../core/reach'
+import { type Asked, type EventOf, ProgramFailure } from '../programs/wire'
 
 /** `<user id>/<project id>`: one browser, one set of logins, one folder. */
 export type ProfileKey = string
@@ -57,6 +58,7 @@ export const failureCodes = [
   'too_many_tabs',
   'bad_url',
   'refused_address',
+  'closed_address',
   'stand_in_address',
   'unreachable',
   'stale_ref',
@@ -73,15 +75,7 @@ export const failureCodes = [
 ] as const
 export type FailureCode = (typeof failureCodes)[number]
 
-/** `detail` is a name or a list from the page or the program, never a whole sentence. */
-export class BrowserFailure extends Error {
-  constructor(
-    readonly code: FailureCode,
-    readonly detail: string = '',
-  ) {
-    super(detail ? `${code}: ${detail}` : code)
-  }
-}
+export class BrowserFailure extends ProgramFailure<FailureCode> {}
 
 /** Kinds of buttons that send something out. The person approves these one press at a time. */
 export const guardKinds = ['pay', 'send', 'publish', 'delete', 'agree', 'submit'] as const
@@ -179,6 +173,8 @@ export type GraphicsReport = {
 export type Requests = {
   /** Whether a browser can run here, and why not. */
   hello: { in: object; out: { version: string | null; graphics: GraphicsReport } }
+  /** What an admin opened inside the network, as of now. Connections it no longer covers end. */
+  open_addresses: { in: { addresses: readonly OpenedAddress[] }; out: object }
   tabs: { in: { profile: ProfileKey }; out: { running: boolean; tabs: readonly TabInfo[] } }
   /** Opens a new tab, or takes an existing one to another address. */
   navigate: {
@@ -257,47 +253,5 @@ export type Events = {
 }
 export type EventName = keyof Events
 
-export type ToBrowser = {
-  readonly [N in RequestName]: { readonly id: number; readonly name: N; readonly input: Requests[N]['in'] }
-}[RequestName]
-export type BrowserEvent = { readonly [N in EventName]: { readonly event: N; readonly value: Events[N] } }[EventName]
-export type FromBrowser =
-  | { readonly id: number; readonly ok: true; readonly value: unknown }
-  | { readonly id: number; readonly ok: false; readonly code: FailureCode; readonly detail: string }
-  | BrowserEvent
-
-const noBody = new Uint8Array(0)
-const maxFrame = 64 * 1024 * 1024
-
-export function encodeFrame(header: ToBrowser | FromBrowser, body: Uint8Array = noBody): Buffer {
-  const head = Buffer.from(JSON.stringify(header))
-  const lengths = Buffer.alloc(8)
-  lengths.writeUInt32BE(head.length, 0)
-  lengths.writeUInt32BE(body.length, 4)
-  return Buffer.concat([lengths, head, body])
-}
-
-/** Feed it what the socket gives; it calls back once per whole frame. Throws on a frame no side sends. */
-export function frameReader<T>(onFrame: (header: T, body: Buffer) => void): (chunk: Uint8Array) => void {
-  let held: Buffer[] = []
-  let size = 0
-  let need = 8
-  return (chunk) => {
-    held.push(Buffer.from(chunk))
-    size += chunk.length
-    if (size < need) return
-    let all = Buffer.concat(held)
-    for (;;) {
-      need = 8
-      if (all.length < need) break
-      const [head, body] = [all.readUInt32BE(0), all.readUInt32BE(4)]
-      if (head + body > maxFrame) throw new Error('frame too large')
-      need = 8 + head + body
-      if (all.length < need) break
-      onFrame(JSON.parse(all.toString('utf8', 8, 8 + head)) as T, all.subarray(8 + head, need))
-      all = all.subarray(need)
-    }
-    held = all.length ? [all] : []
-    size = all.length
-  }
-}
+export type ToBrowser = Asked<Requests>
+export type BrowserEvent = EventOf<Events>

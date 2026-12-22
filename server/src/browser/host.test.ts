@@ -3,8 +3,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, te
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { parseStat } from '../programs/processes'
 import { startWebsites, type Websites } from '../testing/websites'
-import { parseStat } from './host'
 import { findChromium } from './launch'
 import { createLink, type Link } from './link'
 import type { ActResult, Events, HumanInput, Requests, TabInfo } from './protocol'
@@ -14,7 +14,7 @@ const exe = findChromium(process.env.AINA_CHROMIUM ?? null)
 
 test('reads a process from /proc whatever it is called', () => {
   const stat = `4242 (a) b (c) S 17 4242 4242 0 -1 4194304 900 0 0 0 5 3 0 0 20 0 9 0 12345 99999744 2500 18446744073709551615`
-  expect(parseStat(stat)).toEqual([4242, 17, 10_000])
+  expect(parseStat(stat)).toEqual({ pid: 4242, parent: 17, session: 4242, residentKb: 10_000 })
 })
 
 describe.skipIf(!exe)('browser program', () => {
@@ -421,6 +421,7 @@ describe.skipIf(!exe)('browser program', () => {
       const code = await failure(open(url))
       expect([url, code]).toEqual([url, 'refused_address'])
     }
+    expect(await failure(open('http://10.255.255.254/'))).toBe('closed_address')
     expect(sites.secret.hits.length).toBe(before)
   })
 

@@ -1,5 +1,5 @@
 import { defineAction } from '../actions/define'
-import { InviteIdSchema, LoginLinkIdSchema, UserIdSchema, UsernameSchema, z } from '../core/schema'
+import { AddressIdSchema, InviteIdSchema, LoginLinkIdSchema, UserIdSchema, UsernameSchema, z } from '../core/schema'
 import { text } from '../core/text'
 
 /**
@@ -7,6 +7,7 @@ import { text } from '../core/text'
  * no agent ever sees these. None of them opens a project, so an admin still cannot read anyone's content.
  */
 const exampleUser = 'usr_01J00000000000000000000000'
+const exampleAddress = 'adr_01J00000000000000000000000'
 const exampleInvite = 'inv_01J00000000000000000000000'
 
 export const listUsers = defineAction({
@@ -176,4 +177,51 @@ export const revokeScimToken = defineAction({
   input: z.object({}),
   example: {},
   run: (ctx) => ctx.services.admin.revokeScimToken(ctx.session),
+})
+
+const addresses = { mcp: null, humanOnly: true, adminOnly: true, scope: 'account' } as const
+const use = { browser: z.boolean(), terminal: z.boolean() }
+
+export const listOpenAddresses = defineAction({
+  ...addresses,
+  name: 'admin.list_open_addresses',
+  summary: text.addresses.actions.list,
+  mutates: false,
+  input: z.object({}),
+  example: {},
+  run: (ctx) => ctx.services.addresses.list(ctx.session),
+})
+
+export const openAddress = defineAction({
+  ...addresses,
+  name: 'admin.open_address',
+  summary: text.addresses.actions.open,
+  mutates: true,
+  input: z.object({
+    host: z.string().trim().min(1).max(255),
+    ports: z.array(z.number().int().min(1).max(65535)).max(50),
+    ...use,
+  }),
+  example: { host: '192.168.1.20', ports: [8123], browser: true, terminal: false },
+  run: (ctx, input) => ctx.services.addresses.open(ctx.session, input),
+})
+
+export const setAddressUse = defineAction({
+  ...addresses,
+  name: 'admin.set_address_use',
+  summary: text.addresses.actions.setUse,
+  mutates: true,
+  input: z.object({ addressId: AddressIdSchema, ...use }),
+  example: { addressId: exampleAddress, browser: true, terminal: true },
+  run: (ctx, { addressId, ...input }) => ctx.services.addresses.setUse(ctx.session, addressId, input),
+})
+
+export const closeAddress = defineAction({
+  ...addresses,
+  name: 'admin.close_address',
+  summary: text.addresses.actions.close,
+  mutates: true,
+  input: z.object({ addressId: AddressIdSchema }),
+  example: { addressId: exampleAddress },
+  run: (ctx, input) => ctx.services.addresses.close(ctx.session, input.addressId),
 })

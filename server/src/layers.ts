@@ -39,12 +39,14 @@ export const layers: readonly Layer[] = [
   { name: 'snapshots', paths: ['snapshots/'], mayImport: ['core', 'store', 'gate', 'changes', 'migrations'] },
   // Agents' web pages: their git repo, their builds and what stands at each one's address (docs/decisions/13).
   { name: 'apps', paths: ['apps/'], mayImport: ['core', 'store', 'gate', 'changes', 'isolate'] },
+  // What the programs beside aina share: the socket to aina and the only way out to the network.
+  { name: 'programs', paths: ['programs/'], mayImport: ['core'] },
   // The browser program and aina's end of its socket. It runs web pages, so it never sees a database or a session.
-  { name: 'browser', paths: ['browser/'], mayImport: ['core'] },
+  { name: 'browser', paths: ['browser/'], mayImport: ['core', 'programs'] },
   {
     name: 'actions',
     paths: ['actions/'],
-    mayImport: ['core', 'store', 'gate', 'fts', 'changes', 'snapshots', 'apps', 'browser'],
+    mayImport: ['core', 'store', 'gate', 'fts', 'changes', 'snapshots', 'apps', 'browser', 'programs'],
   },
   // Runs SQL agents write. It may open a database, but only one in memory (restrictedSymbols).
   { name: 'sql', paths: ['sql/'], mayImport: ['core', 'store', 'isolate'] },

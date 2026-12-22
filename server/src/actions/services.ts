@@ -34,6 +34,7 @@ import type { Snapshots } from '../snapshots/engine'
 import { activeAdmin, changeAdmin, disableAccount, enableAccount, ssoOnly } from '../store/account-state'
 import type { AinaDb, SecurityActor, SecurityEvent, SecurityEventKind } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
+import type { Addresses } from './addresses'
 import type { Browser } from './browser'
 import type { Exports } from './exports'
 import type { Files } from './files'
@@ -94,6 +95,7 @@ export type ServiceDeps = {
   readonly exports: Exports['project']
   readonly apps: Apps['project']
   readonly browser: Browser
+  readonly addresses: Addresses
   /** Where people and agents reach this Aina (AINA_ORIGIN, else localhost), without a trailing slash. */
   readonly siteUrl: string
 }
@@ -739,6 +741,7 @@ export function createServices(deps: ServiceDeps) {
       members: { candidates: sharing.members.candidates, notices: sharing.members.notices },
       agents: sharing.agents,
       browser: deps.browser.account,
+      addresses: deps.addresses,
     },
   }
 }

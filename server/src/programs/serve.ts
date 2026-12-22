@@ -1,0 +1,106 @@
+/** A program's own end of the socket. It answers one aina at a time. */
+import { chmodSync, mkdirSync, rmSync } from 'node:fs'
+import { createServer, type Socket } from 'node:net'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { type EventOf, encodeFrame, frameReader, ProgramFailure, type RequestTable } from './wire'
+
+type Reply<O> = O | { readonly value: O; readonly body: Uint8Array }
+export type Handlers<R extends RequestTable> = {
+  readonly [N in keyof R]: (input: R[N]['in'], body: Buffer) => Reply<R[N]['out']> | Promise<Reply<R[N]['out']>>
+}
+
+/** A Unix socket's path may hold about 100 bytes, so it cannot live deep in the data folder. */
+export const ownSocketPath = (name: string) =>
+  join(tmpdir(), `aina-${name}-${process.pid}-${crypto.randomUUID().slice(0, 8)}`, 's.sock')
+
+export async function serveProgram<R extends RequestTable, E>(opts: {
+  readonly socket: string
+  readonly handlers: Handlers<R>
+  /** aina is gone: end everything done for it. */
+  readonly onGone: () => Promise<void>
+  readonly log: (message: string) => void
+}) {
+  let client: Socket | null = null
+  let onDisconnect: (() => void) | null = null
+  const send = (header: object, body?: Uint8Array) => client?.write(encodeFrame(header, body))
+
+  async function answer({ id, name, input }: { id: number; name: string; input: object }, body: Buffer) {
+    try {
+      const run = opts.handlers[name]
+      if (!run) throw new ProgramFailure('internal', name)
+      const r = await run(input, body)
+      if ('body' in r && r.body instanceof Uint8Array) send({ id, ok: true, value: r.value }, r.body)
+      else send({ id, ok: true, value: r })
+    } catch (e) {
+      if (e instanceof ProgramFailure) return send({ id, ok: false, code: e.code, detail: e.detail })
+      opts.log(`${name}: ${e instanceof Error ? e.message : String(e)}`)
+      send({ id, ok: false, code: 'internal', detail: '' })
+    }
+  }
+
+  mkdirSync(dirname(opts.socket), { recursive: true, mode: 0o700 })
+  rmSync(opts.socket, { force: true })
+  const server = createServer((socket) => {
+    if (client) return socket.destroy()
+    client = socket
+    const read = frameReader<Parameters<typeof answer>[0]>((m, body) => void answer(m, Buffer.from(body)))
+    socket.on('data', (chunk: Buffer) => {
+      try {
+        read(chunk)
+      } catch {
+        socket.destroy()
+      }
+    })
+    socket.on('error', () => socket.destroy())
+    socket.once('close', () => {
+      client = null
+      void opts.onGone().then(() => onDisconnect?.())
+    })
+  })
+  await new Promise<void>((done, reject) => {
+    server.once('error', reject)
+    server.listen(opts.socket, () => done())
+  })
+  chmodSync(opts.socket, 0o600)
+
+  return {
+    emit(e: EventOf<E>, body?: Uint8Array) {
+      send(e, body)
+    },
+    whenDisconnected(then: () => void) {
+      onDisconnect = then
+    },
+    close() {
+      server.close()
+      client?.destroy()
+      rmSync(opts.socket, { force: true })
+    },
+  }
+}
+
+/** Ends the program as its signals ask, and with aina when aina started it. */
+export function untilStopped(host: {
+  stop(): Promise<void>
+  /** For the last moment of the process, when nothing can be waited for. */
+  kill(): void
+  whenDisconnected(then: () => void): void
+}) {
+  let leaving = false
+  async function leave() {
+    if (leaving) return
+    leaving = true
+    setTimeout(() => process.exit(1), 8_000).unref()
+    await host.stop()
+    process.exit(0)
+  }
+  process.on('exit', () => host.kill())
+  process.on('SIGTERM', leave)
+  process.on('SIGINT', leave)
+  if (process.argv.includes('--child')) {
+    host.whenDisconnected(() => void leave())
+    // aina holds the other end of stdin: it closes when aina is gone, even before it ever connected.
+    process.stdin.on('end', leave)
+    process.stdin.resume()
+  }
+}

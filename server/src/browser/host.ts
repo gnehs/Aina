@@ -3,35 +3,22 @@
  * aina at a time, and when that connection ends every browser is closed with it.
  */
 import { randomUUID } from 'node:crypto'
-import {
-  appendFileSync,
-  chmodSync,
-  closeSync,
-  existsSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  readSync,
-  rmSync,
-} from 'node:fs'
-import { createServer, type Socket } from 'node:net'
-import { dirname, join, resolve, sep } from 'node:path'
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync } from 'node:fs'
+import { join, resolve, sep } from 'node:path'
 import { cleanName } from '../core/filename'
+import type { OpenedAddress } from '../core/reach'
+import { treeMemory } from '../programs/processes'
+import { createReach, type OwnName } from '../programs/reach'
+import { type Handlers, serveProgram } from '../programs/serve'
 import { type Chrome, createChrome } from './chrome'
-import { footprintKb } from './footprint'
 import { createGraphics } from './graphics'
 import {
+  type BrowserEvent,
   BrowserFailure,
   type EventName,
   type Events,
-  encodeFrame,
-  type FromBrowser,
-  frameReader,
   type GraphicsReport,
-  type RequestName,
   type Requests,
-  type ToBrowser,
 } from './protocol'
 
 export type HostConfig = {
@@ -42,7 +29,7 @@ export type HostConfig = {
   readonly graphics: GraphicsReport['asked']
   readonly allowPrivate: readonly string[]
   readonly realDns: readonly string[]
-  readonly denyHosts: readonly string[]
+  readonly own: readonly OwnName[]
   readonly maxBrowsers: number
   readonly maxPerPerson: number
   readonly maxMemoryMb: number
@@ -55,63 +42,20 @@ const takeBytes = 1024 * 1024
 /** A browser used this recently is not closed to make room for another. */
 const inUseMs = 60_000
 
-/** Pid, parent and resident KB from /proc/<pid>/stat. The name before the last `)` may hold anything. */
-export function parseStat(stat: string): [number, number, number] {
-  const rest = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
-  return [Number.parseInt(stat, 10), Number(rest[1]), Number(rest[21]) * 4]
-}
-
-/** Containers have no `ps`, so Linux is read from /proc. */
-function processes(): [number, number, number][] {
-  if (process.platform === 'linux') {
-    return readdirSync('/proc').flatMap((pid) => {
-      if (!/^\d+$/.test(pid)) return []
-      try {
-        return [parseStat(readFileSync(`/proc/${pid}/stat`, 'utf8'))]
-      } catch {
-        return []
-      }
-    })
-  }
-  const lines = Bun.spawnSync(['ps', '-axo', 'pid=,ppid=,rss=']).stdout.toString().trim().split('\n')
-  return lines.map((l) => {
-    const [pid = 0, parent = 0, rss = 0] = l.trim().split(/\s+/).map(Number)
-    return [pid, parent, rss]
-  })
-}
-
-/** Memory of a process and everything it started, in MB. Pages they share count once. */
-export function treeMemory(roots: readonly number[]): Map<number, number> {
-  const children = new Map<number, number[]>()
-  const own = new Map<number, number>()
-  for (const [pid, parent, rss] of processes()) {
-    children.set(parent, [...(children.get(parent) ?? []), pid])
-    own.set(pid, rss)
-  }
-  const proportional = (pid: number) => {
-    if (process.platform !== 'linux') return footprintKb(pid) ?? own.get(pid) ?? 0
-    try {
-      return Number(readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8').match(/^Pss:\s+(\d+)/m)?.[1] ?? own.get(pid) ?? 0)
-    } catch {
-      return own.get(pid) ?? 0
-    }
-  }
-  const sum = (pid: number): number => proportional(pid) + (children.get(pid) ?? []).reduce((n, c) => n + sum(c), 0)
-  return new Map(roots.map((pid) => [pid, sum(pid) / 1024]))
-}
-
 export async function startHost(config: HostConfig, log: (message: string) => void = console.error) {
   const graphics = createGraphics(config.graphics, log)
   const chromes = new Map<string, Chrome>()
   const incoming = join(config.users, '.incoming')
   rmSync(incoming, { recursive: true, force: true })
   mkdirSync(incoming, { recursive: true, mode: 0o700 })
-  let client: Socket | null = null
 
-  const send = (m: FromBrowser, body?: Uint8Array) => client?.write(encodeFrame(m, body))
-  const emit = <N extends EventName>(event: N, value: Events[N]) => {
+  let opened: readonly OpenedAddress[] = []
+  const reach = createReach({ own: config.own, allowPrivate: config.allowPrivate, realDns: config.realDns })
+  const policy = reach.policy({ sites: () => null, opened: () => opened })
+
+  const emit = <N extends EventName>(event: N, value: Events[N], body?: Uint8Array) => {
     if (event === 'stopped' && (value as Events['stopped']).why === 'crashed') graphics.crashed()
-    send({ event, value } as FromBrowser)
+    server.emit({ event, value } as BrowserEvent, body)
   }
 
   const folderOf = (profile: string) => {
@@ -129,13 +73,13 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       profile,
       dir: folderOf(profile),
       exe: config.chromium ?? '',
-      rules: { allowPrivate: config.allowPrivate, denyHosts: config.denyHosts, realDns: config.realDns },
+      proxy: { ...reach.lookup, policy },
       graphics,
       maxDownloadBytes: config.maxDownloadBytes,
       words: config.words,
       emit,
     })
-    chrome.onFrame((tab, size, jpeg) => send({ event: 'frame', value: { profile, tab: tab.id, ...size } }, jpeg))
+    chrome.onFrame((tab, size, jpeg) => emit('frame', { profile, tab: tab.id, ...size }, jpeg))
     chromes.set(profile, chrome)
     return chrome
   }
@@ -183,12 +127,13 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     return join(dir, name)
   }
 
-  type Handler<N extends RequestName> = (
-    input: Requests[N]['in'],
-    body: Buffer,
-  ) => Promise<Requests[N]['out'] | { value: Requests[N]['out']; body: Uint8Array }>
-  const handlers: { readonly [N in RequestName]: Handler<N> } = {
+  const handlers: Handlers<Requests> = {
     hello: async () => ({ version: config.chromium, graphics: graphics.report() }),
+    open_addresses: async ({ addresses }) => {
+      opened = addresses
+      await Promise.all([...chromes.values()].map((c) => c.recheck()))
+      return {}
+    },
     tabs: async ({ profile }) => {
       const c = chromeOf(profile)
       return { running: c.running, tabs: c.tabs() }
@@ -281,52 +226,19 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     },
   }
 
-  const handle = <N extends RequestName>(name: N, input: Requests[N]['in'], body: Buffer) => handlers[name](input, body)
-
-  async function answer(m: ToBrowser, body: Buffer) {
-    try {
-      const r = await handle(m.name, m.input, body)
-      if ('body' in r && r.body instanceof Uint8Array) send({ id: m.id, ok: true, value: r.value }, r.body)
-      else send({ id: m.id, ok: true, value: r })
-    } catch (e) {
-      if (e instanceof BrowserFailure) return send({ id: m.id, ok: false, code: e.code, detail: e.detail })
-      log(`browser ${m.name}: ${e instanceof Error ? e.message : String(e)}`)
-      send({ id: m.id, ok: false, code: 'internal', detail: '' })
-    }
-  }
-
   const closeAll = async () => {
     await Promise.all([...chromes.values()].map((c) => c.stop('asked')))
   }
 
-  let onDisconnect: (() => void) | null = null
-  mkdirSync(dirname(config.socket), { recursive: true, mode: 0o700 })
-  rmSync(config.socket, { force: true })
-  const server = createServer((socket) => {
-    if (client) return socket.destroy()
-    client = socket
-    const read = frameReader<ToBrowser>((m, body) => void answer(m, Buffer.from(body)))
-    socket.on('data', (chunk: Buffer) => {
-      try {
-        read(chunk)
-      } catch {
-        socket.destroy()
-      }
-    })
-    socket.on('error', () => socket.destroy())
-    socket.once('close', () => {
-      client = null
-      void closeAll().then(() => {
-        chromes.clear()
-        onDisconnect?.()
-      })
-    })
+  const server = await serveProgram<Requests, Events>({
+    socket: config.socket,
+    handlers,
+    async onGone() {
+      await closeAll()
+      chromes.clear()
+    },
+    log: (message) => log(`browser ${message}`),
   })
-  await new Promise<void>((done, reject) => {
-    server.once('error', reject)
-    server.listen(config.socket, () => done())
-  })
-  chmodSync(config.socket, 0o600)
 
   const tick = setInterval(() => {
     const running = [...chromes.values()].filter((c) => c.running)
@@ -343,16 +255,12 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
   }, 60_000)
 
   return {
-    whenDisconnected(then: () => void) {
-      onDisconnect = then
-    },
+    whenDisconnected: server.whenDisconnected,
     async stop() {
       clearInterval(tick)
       clearInterval(minutely)
       server.close()
-      client?.destroy()
       await closeAll()
-      rmSync(config.socket, { force: true })
     },
     /** For the last moment of the process, when nothing can be waited for. */
     kill() {

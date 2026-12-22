@@ -7,6 +7,8 @@ import type { ChildProcess } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
+import type { Refusal } from '../core/reach'
+import { type ProxyOptions, type ProxyServer, startProxy } from '../programs/proxy'
 import { act, entryBeside, inspect, shortcut } from './acting'
 import { type Cast, createCast } from './cast'
 import { type Cdp, type CdpEvent, connectCdp, type Json } from './cdp'
@@ -20,6 +22,7 @@ import {
   type ElementRef,
   type EventName,
   type Events,
+  type FailureCode,
   type HumanInput,
   type Inspected,
   type LaneId,
@@ -30,7 +33,6 @@ import {
   type TabId,
   type TabInfo,
 } from './protocol'
-import { type ProxyRules, startProxy } from './proxy'
 import { filledFields, keyOf, readPage } from './reading'
 import { script } from './script'
 
@@ -89,7 +91,7 @@ export type ChromeOptions = {
   /** The profile's own folder. */
   readonly dir: string
   readonly exe: string
-  readonly rules: Omit<ProxyRules, 'onRefused'>
+  readonly proxy: Pick<ProxyOptions, 'policy' | 'resolve' | 'realDns' | 'resolveReal'>
   readonly graphics: Graphics
   readonly maxDownloadBytes: number
   readonly words: { readonly hidden: string; readonly captcha: string }
@@ -122,6 +124,14 @@ function readJson<T>(path: string, fallback: T): T {
   }
 }
 
+const failureFor: { readonly [W in Refusal]: FailureCode } = {
+  aina: 'refused_address',
+  never: 'refused_address',
+  not_listed: 'refused_address',
+  not_opened: 'closed_address',
+  stand_in: 'stand_in_address',
+}
+
 export function createChrome(opts: ChromeOptions) {
   const { emit, profile, dir } = opts
   const paths = {
@@ -137,10 +147,10 @@ export function createChrome(opts: ChromeOptions) {
   const lanes = new Map<LaneId, Lane>()
   const downloads = new Map<string, { lane: LaneId; name: string; done: boolean }>()
   /** Hosts the proxy turned away, newest last, to explain a page that did not open. */
-  const refused: { readonly target: string; readonly standIn: boolean }[] = []
+  const refused: { readonly target: string; readonly why: Refusal }[] = []
   /** Passwords seen in fields when a person gave control back. In memory only, to take them out of readings. */
   const secrets = new Set<string>()
-  type Running = { proc: ChildProcess; cdp: Cdp; proxy: { stop(): void } }
+  type Running = { proc: ChildProcess; cdp: Cdp; proxy: ProxyServer }
   let running: Running | null = null
   let starting: Promise<Running> | null = null
   let stopping: Events['stopped']['why'] | 'asked' | null = null
@@ -238,9 +248,9 @@ export function createChrome(opts: ChromeOptions) {
     const recent = crashes.filter((at) => Date.now() - at < 120_000)
     if (recent.length >= 3) throw new BrowserFailure('crash_loop')
     const proxy = await startProxy({
-      ...opts.rules,
-      onRefused(target, standIn) {
-        refused.push({ target, standIn })
+      ...opts.proxy,
+      onRefused({ host, port }, why) {
+        refused.push({ target: `${host}:${port}`, why })
         if (refused.length > 50) refused.shift()
       },
     })
@@ -799,6 +809,8 @@ export function createChrome(opts: ChromeOptions) {
       return [...tabs.values()].some((t) => t.watched)
     },
     tabs: infos,
+    /** What an admin opened inside the network has changed. */
+    recheck: () => running?.proxy.recheck(),
     touch() {
       lastUsed = Date.now()
     },
@@ -844,8 +856,7 @@ export function createChrome(opts: ChromeOptions) {
           // The page itself was refused, or the address it was sent on to: the proxy's 403 is all it shows.
           const own = turnedAway.find((r) => r.target === asked)
           const why = own ?? (turnedAway.length > 0 && (await emptyPage(t)) ? turnedAway[0] : undefined)
-          if (why)
-            throw new BrowserFailure(why.standIn ? 'stand_in_address' : 'refused_address', own ? host : why.target)
+          if (why) throw new BrowserFailure(failureFor[why.why], own ? host : why.target)
           const error = String(r.errorText ?? '')
           if (error && error !== 'net::ERR_ABORTED') throw new BrowserFailure('unreachable', `${host} (${error})`)
         } catch (e) {

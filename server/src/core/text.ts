@@ -828,6 +828,21 @@ export const text = {
       tooLarge: '內容太大了',
     },
   },
+  addresses: {
+    actions: {
+      list: '列出開放給 Agent 的內網位址。預設一個都沒有。',
+      open: '開放一個內網位址給瀏覽器、終端機或兩者。立刻生效。host 是主機名稱、IP 或網段，ports 是空的代表所有的埠。',
+      setUse: '改一個開放的內網位址給誰用。立刻生效。',
+      close: '收回一個開放的內網位址。立刻生效，連著的連線也會斷。',
+    },
+    problems: {
+      not_a_host: '請填主機名稱、IP，或像 192.168.1.0/24 的網段，不要加 http:// 和埠',
+      public: '這是公開的位址，不用在這裡開放',
+      never: '這個位址不能開放：它是伺服器自己、連結本機的位址，或雲端主機放憑證的地方',
+    },
+    already: '這個位址和埠已經在清單裡了',
+    tooMany: (max: number) => `最多 ${max} 筆，請改用網段`,
+  },
   browser: {
     /** Said in the middle of a page's text, so never in words a page would use. */
     page: {
@@ -892,10 +907,11 @@ export const text = {
       no_tab: (id: string) => `沒有分頁 ${id}，可能已經關掉。請用 browser_open 開新的`,
       too_many_tabs: (max: string) => `分頁最多 ${max} 個。請用 browser_act 的 close 關掉不用的，或在現有的分頁換網址`,
       bad_url: '網址要以 http:// 或 https:// 開頭',
-      refused_address: (host: string) =>
-        `不能連到 ${host}：瀏覽器只能連公開的網站，不能連內部網路、這台伺服器或 Aina 自己`,
+      refused_address: (host: string) => `不能連到 ${host}：瀏覽器不能連這台伺服器、它的容器網路，也不能連 Aina 自己`,
+      closed_address: (host: string) =>
+        `不能連到 ${host}：這是內網的位址，還沒有開放。需要的話，請管理員在「設定」的「瀏覽器和終端機」開放它`,
       stand_in_address: (host: string) =>
-        `不能連到 ${host}：伺服器所在的網路有 Surge、Clash 這類代理工具，把網站換成了假位址，Aina 沒辦法確認它是不是公開的網站。請管理員設定 AINA_BROWSER_DNS（例如 1.1.1.1）再重新啟動，見 README「瀏覽器」`,
+        `不能連到 ${host}：伺服器所在的網路有 Surge、Clash 這類代理工具，把網站換成了假位址，Aina 沒辦法確認它是不是公開的網站。請管理員設定 AINA_DNS（例如 1.1.1.1）再重新啟動，見 README「瀏覽器」`,
       unreachable: (what: string) => (what ? `打不開 ${what}，請確認網址` : '沒有上一頁可以返回'),
       stale_ref: '這個編號已經失效，頁面換過或更新過了。請重新用 browser_read 取得新的編號',
       not_visible: '這個元素現在看不到，可能被收起來或不在畫面上。請先展開或捲動，再用 browser_read 確認',
