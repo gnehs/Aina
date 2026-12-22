@@ -133,6 +133,16 @@ describe('commands at once', () => {
     expect((await together()).filter((s) => s === 'ok').length).toBe(4)
   })
 
+  test('one on its way in while everything is stopped does not start after it', async () => {
+    const t = await started()
+    t.hold.open = () => Bun.sleep(50)
+    const early = failure(t.begin(A, 'sleep 30'))
+    await t.ask('stop_project', { project: A })
+    expect(await early).toBe('stopped')
+    expect(t.left(A)).toEqual([])
+    expect(await failure(t.begin(A, 'true'))).toBe('ok')
+  })
+
   test('one that could not be started does not keep its place', async () => {
     const t = await started({ limits: { commands: 1 } })
     t.hold.open = () => Promise.reject(new Error('no place'))

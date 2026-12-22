@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ChangeRecord } from '../core/change'
-import { asRev, type ProjectId, type Rev } from '../core/ids'
+import { asRev, type ChangeId, type ProjectId, type Rev } from '../core/ids'
 import type { AinaDb } from './aina-db'
 import { failpoint } from './failpoint'
 import { removeWalFiles, replaceFile, sha256File } from './files'
@@ -147,15 +147,29 @@ export function createProjectStores(deps: { paths: DataPaths; aina: AinaDb; migr
     openCount(id: ProjectId): number {
       return opens.get(id) ?? 0
     },
-    /** Moves platform events from aina.db into each project's log.db. Safe to rerun. */
-    drainEvents(): void {
-      const pending = deps.aina.pendingEvents()
-      if (pending.length === 0) return
-      for (const e of pending) {
-        const s = stores.get(e.projectId)
-        s.log.tx(() => appendRecord(s.log, JSON.parse(e.body) as ChangeRecord))
+    /**
+     * Moves platform events from aina.db into each project's log.db, or into that of `only`. Safe to rerun.
+     * A project whose files cannot be written keeps its events waiting, and the others get theirs; then this throws.
+     */
+    drainEvents(only?: ProjectId): void {
+      const pending = deps.aina.pendingEvents().filter((e) => !only || e.projectId === only)
+      const failures: unknown[] = []
+      for (const [id, events] of Map.groupBy(pending, (e) => e.projectId)) {
+        try {
+          const { log } = stores.get(id)
+          log.tx(() => {
+            for (const e of events) appendRecord(log, JSON.parse(e.body) as ChangeRecord)
+          })
+          deps.aina.deleteEvents(events.map((e) => e.id))
+        } catch (e) {
+          failures.push(e)
+        }
       }
-      deps.aina.deleteEvents(pending.map((e) => e.id))
+      if (failures.length) throw failures[0]
+    },
+    /** Whether the project's log.db has this event already. */
+    hasEvent(id: ProjectId, event: ChangeId): boolean {
+      return !!stores.get(id).log.get('SELECT 1 AS x FROM changes WHERE id = ?', [event])
     },
     closeAll(): void {
       for (const s of open.values()) s.close()

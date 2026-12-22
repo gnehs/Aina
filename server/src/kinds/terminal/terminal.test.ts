@@ -720,6 +720,38 @@ describe('what is written down', () => {
     w.close()
   }, 15_000)
 
+  test('a project whose log is broken keeps nobody else out of the history', async () => {
+    const { w, ann, run, history, bob, program } = await desk()
+    const other = await w.createProject(ann, '壞掉的')
+    const { stores } = w.aina
+    const { drainEvents, get } = stores
+    stores.drainEvents = () => undefined
+    await w.ok(ann.session, 'projects.retire', { projectId: other })
+    stores.drainEvents = drainEvents
+    stores.get = (id) => {
+      if (id === other) throw new Error('its log.db is broken')
+      return get(id)
+    }
+    const { id } = valueIn(await run('sleep 60'))
+    program.end(id, 0)
+    const ended = async () => (await history(bob)).changes.filter((c) => c.detail?.change === 'terminal_command').length
+    expect(await ended()).toBe(1)
+    w.close()
+  })
+
+  test('aina starting again writes nothing down that is in the history', async () => {
+    const { w, run, history, bob } = await desk()
+    for (let i = 0; i < 3; i++) await run(`echo ${i}`)
+    w.reopen()
+    const { db } = w.aina.aina
+    db.run('CREATE TABLE wrote (id TEXT)')
+    db.run('CREATE TRIGGER counted AFTER INSERT ON event_outbox BEGIN INSERT INTO wrote VALUES (NEW.id); END')
+    await w.aina.terminal.tidy()
+    expect(db.all('SELECT id FROM wrote')).toEqual([])
+    expect((await history(bob)).changes.filter((c) => c.detail?.change === 'terminal_command').length).toBe(3)
+    w.close()
+  })
+
   test('one end that will not go in does not keep the others out', async () => {
     const { w, run, history, bob, program } = await desk()
     const { id: first } = valueIn(await run('sleep 60'))

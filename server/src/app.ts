@@ -208,7 +208,12 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     ),
     metaFor: (session, action, reason) => writeMetaFor(aina, session, action, reason === null ? {} : { reason }),
   })
-  stores.drainEvents()
+  try {
+    stores.drainEvents()
+  } catch (e) {
+    // One project's broken files are no reason to keep everyone out. Its events wait for the next time.
+    console.error('events not moved into the history yet:', e)
+  }
   const snapshots = createSnapshots({
     // A copied data.db is itself the scratch file; it needs no pre-migration copy of its own.
     upgrade: (db) => migrate(db, migrations.project, () => db.path),

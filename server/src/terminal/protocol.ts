@@ -136,6 +136,8 @@ export type FailureCode =
   | 'busy'
   | 'unknown_command'
   | 'ended'
+  /** Everything in the project was stopped before it could start. */
+  | 'stopped'
   | 'disk_full'
   | 'no_file'
   | 'outside'

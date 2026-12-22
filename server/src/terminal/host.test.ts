@@ -714,9 +714,9 @@ describe.skipIf(!able || mac)('Linux', () => {
     const found = findTools()
     if ('missing' in found) throw new Error(found.missing)
     const logged: string[] = []
-    const make = (tools: Partial<Tools>) =>
+    const make = (tools: Partial<Tools>, self: string[] = []) =>
       createLinux({
-        ...{ workspaces: join(dir, 'w'), runtime: join(dir, 'r'), processes: 100, self: [] },
+        ...{ workspaces: join(dir, 'w'), runtime: join(dir, 'r'), processes: 100, self },
         ...{ log: (m: string) => logged.push(m), tools: { ...found, ...tools } },
       })
     const stand = (name: string, text: string) => {
@@ -737,6 +737,34 @@ describe.skipIf(!able || mac)('Linux', () => {
     expect(await make({ ip: '/bin/true' }).check()).toMatchObject({ problem: 'no_network' })
     const nobody = stand('same', 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"')
     expect(await make({ setpriv: nobody }).check()).toMatchObject({ problem: 'no_users' })
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  test('a project whose network could not be started again gets one the next time', async () => {
+    const { dir, make, stand } = await parts()
+    const broken = join(dir, 'broken')
+    const bridge = stand('bridge', `if [ -e ${broken} ]; then echo no >&2; exit 1; fi; echo up; exec sleep 60`)
+    const place = await make({}, [bridge]).open(A, {
+      policy: { byName: () => 'site', byAddress: async () => 'site', trusts: () => false },
+    })
+    const enter = () =>
+      place.enter(['/bin/true'], { cwd: place.home, env: {} }).then(
+        () => 'in',
+        () => 'out',
+      )
+    const first = place.keeper()
+    expect([await enter(), place.keeper()]).toEqual(['in', first])
+    writeFileSync(broken, '')
+    process.kill(first ?? 0, 'SIGKILL')
+    await Bun.sleep(200)
+    expect(await enter()).toBe('out')
+    rmSync(broken)
+    // Together: they share one new network.
+    expect(await Promise.all([enter(), enter(), enter()])).toEqual(['in', 'in', 'in'])
+    const again = place.keeper()
+    expect(again).not.toBe(first)
+    expect(place.processes().filter((p) => p.pid === again || p.parent === again).length).toBe(1)
+    await place.close()
     rmSync(dir, { recursive: true, force: true })
   })
 
