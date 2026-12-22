@@ -96,6 +96,10 @@ export const fail = {
   notAllowed: (message: string): never => {
     throw new Abort({ code: 'not_allowed', message })
   },
+  /** What the caller read is no longer what is there, whichever rows it is about. */
+  outdated: (basis: Rev): never => {
+    throw new Abort({ code: 'conflict', message: text.errors.conflict, basis, rows: [] })
+  },
   invalid: (issues: readonly Issue[], example?: unknown): never => {
     throw new Abort(invalid(issues, example))
   },

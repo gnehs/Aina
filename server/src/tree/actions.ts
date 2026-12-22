@@ -70,8 +70,19 @@ function placeUnder(tx: WriteTx, parent: NodeId | null, afterId: NodeId | null, 
   return mine
 }
 
+/**
+ * Puts a node that is out of the tree under `parent`, where its `pos` says. Whoever took that place since
+ * keeps it, and the node comes right after.
+ */
+export function putBack(tx: WriteTx, node: Omit<NodeRow, '_rev'>, parent: NodeId | null): void {
+  if (parent !== null) tx.depend(nodesTable, { id: parent })
+  const taken = tx.children(parent).findLast((n) => n.pos === node.pos)
+  const pos = taken ? placeUnder(tx, parent, nodeIdOf(taken), node.id as NodeId) : node.pos
+  tx.put(nodesTable, { ...node, parent_id: parent, deleted_at: null, pos })
+}
+
 /** Appends after the last child when `afterId` is omitted. */
-function appendPosition(tx: WriteTx, parent: NodeId | null): string {
+export function appendPosition(tx: WriteTx, parent: NodeId | null): string {
   const last = tx.children(parent).at(-1)
   return placeUnder(tx, parent, last ? nodeIdOf(last) : null, null)
 }
@@ -169,11 +180,7 @@ export const restoreNode = defineAction({
   run(tx, input) {
     if (tx.findNode(input.nodeId)) fail.notAllowed(text.rules.nodeNotDeleted)
     const node = tx.trashedNode(input.nodeId)
-    const parent = parentOf(node)
-    if (parent !== null) tx.depend(nodesTable, { id: parent })
-    const taken = tx.children(parent).findLast((n) => n.pos === node.pos)
-    const pos = taken ? placeUnder(tx, parent, nodeIdOf(taken), nodeIdOf(node)) : node.pos
-    tx.put(nodesTable, { ...node, deleted_at: null, pos })
+    putBack(tx, node, parentOf(node))
     return shape(tx.node(input.nodeId))
   },
 })

@@ -117,8 +117,10 @@ function manifestOf(points: Db, id: string): { pageSize: number; ids: Uint32Arra
 /**
  * Writes point `id` to `dest` as a database file in rollback-journal mode, so opening it creates no
  * -wal or -shm. The image must hash to `expected`; otherwise `dest` is removed and 'damaged' returned.
+ * Pauses after every batch. Whoever drives it may let other work in there: a chunk never changes, and
+ * one goes only once no point is left that uses it.
  */
-export function extract(points: Db, id: string, dest: string, expected: string): Extracted {
+function* extraction(points: Db, id: string, dest: string, expected: string): Generator<undefined, Extracted> {
   let m: ReturnType<typeof manifestOf>
   try {
     m = manifestOf(points, id)
@@ -128,30 +130,34 @@ export function extract(points: Db, id: string, dest: string, expected: string):
   if (!m) return 'missing'
   const { pageSize, ids } = m
   const image = createHash('sha256')
+  const buf = new Uint8Array(pageSize * batchPages)
   const fd = openSync(dest, 'w')
+  const write = (first: number): boolean => {
+    const n = Math.min(batchPages, ids.length - first)
+    for (let i = 0; i < n; i++) {
+      const c = points.get<{ codec: number; data: Uint8Array }>('SELECT codec, data FROM chunk WHERE id = ?', [
+        ids[first + i] ?? 0,
+      ])
+      if (!c) return false
+      const page = c.codec === ZSTD ? Bun.zstdDecompressSync(c.data) : c.data
+      if (page.length !== pageSize) return false
+      image.update(page)
+      buf.set(page, i * pageSize)
+    }
+    // Bytes 18–19 are the write and read format versions: 1 is rollback journal, 2 is WAL.
+    if (first === 0) buf.set([1, 1], 18)
+    writeSync(fd, buf, 0, n * pageSize)
+    return true
+  }
   let complete = false
   try {
-    points.tx(() => {
-      const buf = new Uint8Array(pageSize * batchPages)
-      for (let first = 0; first < ids.length; first += batchPages) {
-        const n = Math.min(batchPages, ids.length - first)
-        for (let i = 0; i < n; i++) {
-          const c = points.get<{ codec: number; data: Uint8Array }>('SELECT codec, data FROM chunk WHERE id = ?', [
-            ids[first + i] ?? 0,
-          ])
-          if (!c) return
-          const page = c.codec === ZSTD ? Bun.zstdDecompressSync(c.data) : c.data
-          if (page.length !== pageSize) return
-          image.update(page)
-          buf.set(page, i * pageSize)
-        }
-        // Bytes 18–19 are the write and read format versions: 1 is rollback journal, 2 is WAL.
-        if (first === 0) buf.set([1, 1], 18)
-        writeSync(fd, buf, 0, n * pageSize)
-      }
-      complete = true
-    })
-    fsyncSync(fd)
+    let first = 0
+    while (first < ids.length && points.tx(() => write(first))) {
+      first += batchPages
+      yield
+    }
+    complete = first >= ids.length
+    if (complete) fsyncSync(fd)
   } catch {
     complete = false
   } finally {
@@ -160,6 +166,25 @@ export function extract(points: Db, id: string, dest: string, expected: string):
   if (complete && image.digest('hex') === expected) return 'ok'
   rmSync(dest, { force: true })
   return 'damaged'
+}
+
+/** Holds the server until it is done, for a rewind, which may let nothing in between. */
+export function extract(...args: Parameters<typeof extraction>): Extracted {
+  const steps = extraction(...args)
+  for (;;) {
+    const step = steps.next()
+    if (step.done) return step.value
+  }
+}
+
+/** The same, letting other requests in after every megabyte. */
+export async function extractSlowly(...args: Parameters<typeof extraction>): Promise<Extracted> {
+  const steps = extraction(...args)
+  for (;;) {
+    const step = steps.next()
+    if (step.done) return step.value
+    await new Promise<void>((resolve) => setImmediate(resolve))
+  }
 }
 
 export function storedPointIds(points: Db): string[] {

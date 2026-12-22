@@ -1,7 +1,9 @@
 import type { WriteTx } from '../changes/committer'
 import type { NodeId } from '../core/ids'
-import type { NodeKind } from '../core/kinds'
+import type { NodeKind, RestorableKind } from '../core/kinds'
+import { type Row, rowKey, sameContent, type TableDef } from '../core/table'
 import type { ReadView } from '../gate/view'
+import type { ReadAction } from './define'
 
 /** Content a kind writes when one of its nodes is created, in the same transaction as the node row. */
 export type NodeInit = (tx: WriteTx, nodeId: NodeId) => void
@@ -39,3 +41,56 @@ export function titleWithPart(view: ReadView, nodeId: NodeId, partId: string): s
   const part = partId ? partNames.get(node.kind)?.(view, nodeId, partId) : null
   return part && part !== node.title ? `${node.title}・${part}` : node.title
 }
+
+/** Takes what a node had out of a restore point, and gives back the write that makes the node have it again. */
+export type Taken = (past: ReadView, nodeId: NodeId) => NodeInit
+
+/** One tracked table a kind keeps its content in, each row under its node. */
+export type NodeTable = { readonly name: string; readonly take: Taken }
+
+/** Only rows that differ are written, so a sheet of which one row was changed costs one row. */
+export function nodeTable<R extends Row & { readonly node_id: string }>(table: TableDef<R>): NodeTable {
+  return {
+    name: table.name,
+    take(past, nodeId) {
+      const then = past.listSince(table, nodeId, -1)
+      return (tx) => {
+        const now = new Map(tx.listSince(table, nodeId, -1).map((r) => [rowKey(table, r), r]))
+        for (const row of then) {
+          const key = rowKey(table, row)
+          if (!sameContent(table, now.get(key) ?? null, row)) tx.put(table, row)
+          now.delete(key)
+        }
+        for (const row of now.values()) tx.del(table, row)
+      }
+    },
+  }
+}
+
+/** How one node of a kind is looked at and put back as a restore point has it (decision 35). */
+export type KindHistory = {
+  /** Every tracked table its content is in. They go back together, so what they say of each other still holds. */
+  readonly tables: readonly NodeTable[]
+  /** What its screen reads with. Each answers from a point as it does from now. */
+  readonly reads: readonly ReadAction[]
+  /** For a derived table that must not go back in time: takes from the point what the node may lack. */
+  readonly carry?: Taken
+}
+export type KindHistories = { readonly [K in NodeKind]: K extends RestorableKind ? KindHistory : null }
+
+let histories: KindHistories | null = null
+
+/** Called once by registry.ts, for the same reason as registerNodeInit. */
+export function registerKindHistories(all: KindHistories): void {
+  if (histories) throw new Error('registerKindHistories: already registered')
+  histories = all
+}
+
+export const historyOf = (kind: string): KindHistory | null =>
+  histories && Object.hasOwn(histories, kind) ? histories[kind as NodeKind] : null
+
+/** A screen's read by its name, or null for anything that is not one. */
+export const screenRead = (name: string): ReadAction | null =>
+  Object.values(histories ?? {})
+    .flatMap((h) => h?.reads ?? [])
+    .find((a) => a.name === name) ?? null

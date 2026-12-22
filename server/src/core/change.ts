@@ -62,6 +62,14 @@ export type ChangeDetail =
   | { readonly change: 'renamed'; readonly from: string; readonly to: string }
   | { readonly change: 'icon'; readonly from: string | null; readonly to: string | null }
   | { readonly change: 'rewound'; readonly to: string; readonly toClock: number; readonly before: string }
+  /** One node's content put back as a restore point has it. The point may be gone by the time this is read. */
+  | {
+      readonly change: 'restored'
+      readonly from: string
+      readonly at: string
+      readonly name: string | null
+      readonly title: string
+    }
   | { readonly change: 'member_set'; readonly userId: string; readonly name: string; readonly role: GrantRole }
   | { readonly change: 'member_removed'; readonly userId: string; readonly name: string }
   | { readonly change: 'member_left'; readonly userId: string }
@@ -155,6 +163,7 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: Audience 
   renamed: 'everyone',
   icon: 'everyone',
   rewound: 'everyone',
+  restored: 'everyone',
   member_set: 'people',
   member_removed: 'people',
   member_left: 'people',

@@ -10,7 +10,7 @@ import {
   RuleViolation,
   receiptRowsMax,
 } from '../core/errors'
-import { asRev, type ChangeId, newId, type Rev, type TaskId } from '../core/ids'
+import { asRev, type ChangeId, type NodeId, newId, type Rev, type TaskId } from '../core/ids'
 import { nodesTable } from '../core/nodes'
 import {
   type AnyTable,
@@ -289,8 +289,11 @@ export function commit<T>(
 
     // Visibility comes first, so nothing below (conflict rows, rule messages) can describe a row this
     // handle may not see. A row may be changed or depended on only if its node was reachable before
-    // the write (trash counts, agent-hidden does not); a new row only if it lands on a visible node.
-    const endView = createView(db, handle.visibility).view
+    // the write (trash counts, agent-hidden does not); a new row only if it lands on a visible node, or on
+    // one this write itself trashes, as undoing a restore does: it could have come first just as well.
+    const end = createView(db, handle.visibility)
+    const landsOn = (node: NodeId) =>
+      end.view.findNode(node) !== null || (startView.view.findNode(node) !== null && end.reachable(node))
     for (const t of touched.values()) {
       const row = t.before ?? t.after
       const node = row ? t.table.nodeOf(row) : null
@@ -300,7 +303,7 @@ export function commit<T>(
         throw new Abort(read ? { code: 'not_allowed', message: text.apps.rules.notDeclared } : notFound)
       }
       if (node === null) continue
-      const allowed = t.before ? startView.reachable(node) : endView.findNode(node) !== null
+      const allowed = t.before ? startView.reachable(node) : landsOn(node)
       if (!allowed) throw new Abort(notFound)
     }
 
