@@ -237,6 +237,24 @@ describe.skipIf(!findChromium(process.env.AINA_CHROMIUM ?? null))('browser, end 
       })
       expect([bad, r.status]).toEqual([bad, 404])
     }
+    // An app shares this address, and Safari sends the login with what its page asks for. It is told the same of an
+    // icon that is there as of one that is not, so it does not learn which sites the person has been to.
+    const asApp = [
+      { origin: 'null', 'sec-fetch-dest': 'empty', 'sec-fetch-mode': 'cors', 'sec-fetch-site': 'cross-site' },
+      { 'sec-fetch-dest': 'image', 'sec-fetch-mode': 'no-cors', 'sec-fetch-site': 'cross-site' },
+    ]
+    for (const says of asApp) {
+      const answers: string[] = []
+      for (const key of [mine()?.icon, 'f'.repeat(24)]) {
+        const r = await fetch(`${base}/api/browser/icon/${ids.project}/${key}`, {
+          headers: { cookie: `aina_login=${ids.cookie}`, ...says },
+        })
+        const { date: _, ...headers } = Object.fromEntries(r.headers)
+        answers.push(JSON.stringify([r.status, headers, await r.text()]))
+      }
+      expect(answers[0]).toStartWith('[403,')
+      expect(answers[1]).toBe(answers[0] ?? '')
+    }
     expect((await call('agent', 'browser.read', { tab })).ok).toBe(false)
     expect((await call('agent', 'browser.visit', { tab: null, url: null })).ok).toBe(false)
     const theirs = await ok('agent', 'browser.open', { url: `${sites.url}/with-icon` })

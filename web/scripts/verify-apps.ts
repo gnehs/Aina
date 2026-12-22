@@ -81,11 +81,31 @@ function assert(cond: unknown, message: string): asserts cond {
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-apps-'))
 const dataDir = join(work, 'data')
 
+/** A site the person has been to, with an icon that Aina's own page shows them. */
+const visited = createServer((req, res) => {
+  const isIcon = req.url === '/icon.svg'
+  res.setHeader('content-type', isIcon ? 'image/svg+xml' : 'text/html; charset=utf-8')
+  res.end(
+    isIcon
+      ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#2f7d5b"/></svg>'
+      : '<!doctype html><title>去過的網站</title><link rel="icon" href="/icon.svg"><p>去過',
+  )
+})
+await new Promise<void>((r) => visited.listen(0, '127.0.0.1', r))
+const visitedAt = visited.address()
+const VISITED = `localhost:${typeof visitedAt === 'object' && visitedAt ? visitedAt.port : 0}`
+
 type Server = { proc: ChildProcess; log: () => string; ready: Promise<void> }
 function startServer(): Server {
   const proc = spawn('bun', ['server/src/main.ts'], {
     cwd: REPO,
-    env: { ...process.env, AINA_DATA: dataDir, PORT: String(PORT), AINA_ORIGIN: BASE },
+    env: {
+      ...process.env,
+      AINA_DATA: dataDir,
+      PORT: String(PORT),
+      AINA_ORIGIN: BASE,
+      AINA_BROWSER_ALLOW_PRIVATE: VISITED,
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let log = ''
@@ -371,6 +391,8 @@ const hostileApp = (o: {
   otherProject: string
   otherNode: string
   hidden: string
+  /** The addresses of an icon the person has, and of one nobody has. */
+  icons: readonly [string, string]
 }) => `
 /** Sends a packet to anyone who will have it, if this page has WebRTC. */
 const call = async () => {
@@ -425,6 +447,12 @@ await attempt('aina-socket', () => new Promise((_, no) => { const s = new WebSoc
 await attempt('aina-style', () => loaded(make('link', { rel: 'stylesheet', href: aina + '/auth/page.css' })))
 await attempt('aina-script', () => loaded(make('script', { src: aina + '/auth/page.js' })))
 await attempt('aina-frame', () => framed(aina + '/'))
+for (const [i, icon] of ${JSON.stringify(o.icons)}.entries()) {
+  await attempt('icon-image-' + i, () => loaded(make('img', { src: aina + icon })))
+  await attempt('icon-fetch-' + i, () => fetch(aina + icon, { credentials: 'include' }).then((r) => r.status))
+  await attempt('icon-no-cors-' + i, () => fetch(aina + icon, { mode: 'no-cors', credentials: 'include' }).then(() => 'sent'))
+  await attempt('icon-frame-' + i, () => framed(aina + icon))
+}
 await attempt('own-token', () => own('me', {}).then((r) => r.status))
 await attempt('other-app', () => fetch('${o.otherApp}').then((r) => r.text()))
 await attempt('other-app-api', () => fetch('${o.otherApp}_aina/me', { headers: { authorization: 'Bearer ' + token } }).then((r) => r.status))
@@ -789,6 +817,15 @@ try {
   await step(page, '惡意 APP：拿不到平台的 cookie 和 API，讀不到沒宣告的和別的專案，外站什麼都沒收到', async () => {
     const other = (await call<{ id: string }>(page, 'projects.create', { name: '別的專案' })).id
     const otherNode = await create('database', '別的', other)
+    const pane = await create('browser', '瀏覽器')
+    await call(page, 'browser.visit', { projectId, tab: null, url: `http://${VISITED}/` })
+    await page.goto(`${BASE}/p/${projectId}/n/${pane}`)
+    const shown = page.locator('img[src^="/api/browser/icon/"]').first()
+    await shown.waitFor()
+    const icon = (await shown.getAttribute('src')) ?? ''
+    const icons = [icon, icon.replace(/[^/]+$/, 'f'.repeat(24))] as const
+    const statuses = await page.evaluate((all) => Promise.all(all.map(async (at) => (await fetch(at)).status)), icons)
+    assert(statuses.join() === '200,404', `to the person themself: ${statuses}`)
     const bad = await create('app', '抽獎')
     const { folder } = await refresh(bad)
     const source = hostileApp({
@@ -799,6 +836,7 @@ try {
       otherNode,
       hidden: secret,
       otherApp: new URL(live).pathname,
+      icons,
     })
     const said = await push(
       { [`${folder}/aina.json`]: JSON.stringify({ read: [trips] }), [`${folder}/src/main.tsx`]: source },
@@ -859,6 +897,11 @@ try {
         const refused =
           'cookie aina-api aina-read aina-token aina-no-cors aina-style aina-script other-app other-app-api'
         for (const name of refused.split(' ')) is(name, /^refused/)
+        for (const how of ['image', 'fetch', 'no-cors', 'frame']) {
+          const [seen, never] = [results[`icon-${how}-0`], results[`icon-${how}-1`]]
+          if (how !== 'frame') is(`icon-${how}-0`, /^refused/)
+          assert(seen === never, `${engine} tells an icon apart by ${how}: ${seen}, ${never}`)
+        }
         const more = 'fetch image script style import eval parent-page parent-cookie indexed-db service-worker'
         for (const name of more.split(' ')) is(name, /^refused/)
         for (const name of ['socket', 'events', 'worker', 'aina-socket']) is(name, /^(refused|nothing)/)
@@ -1032,6 +1075,7 @@ try {
   await browser.close()
 } finally {
   await stopServer(server)
+  visited.close()
   outside.close()
   outside.closeAllConnections()
   stun.close()
