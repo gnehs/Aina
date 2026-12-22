@@ -49,6 +49,12 @@ export type AppFolder = {
   taken(name: string): boolean
 }
 
+/** Where an app is told its own file is: from its folder on, whatever is above that. Others are told the whole of it. */
+export function placeIn(own: Pick<AppFolder, 'path' | 'holds'> | null, folder: string): string {
+  if (!own?.path || !own.holds(folder)) return folder
+  return folder === own.path ? '' : folder.slice(own.path.length + 1)
+}
+
 /**
  * Who may open the live version of an app: its project's owner and developers, every member, or anyone
  * who has the link. Only the owner in person changes it, and every app starts at the first.

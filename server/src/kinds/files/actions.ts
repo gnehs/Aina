@@ -20,7 +20,6 @@ import { BasisSchema, FileIdSchema, ProjectIdSchema, UploadIdSchema, z } from '.
 import { text } from '../../core/text'
 import {
   appFolders,
-  claimFolder,
   currentVersion,
   describeFile,
   describeVersion,
@@ -30,6 +29,7 @@ import {
   liveFile,
   liveIn,
   placeFor,
+  placeUnder,
   refuseIfFull,
   trashedFile,
   under,
@@ -336,7 +336,7 @@ export const finishUpload = defineAction({
   run(tx, input, received) {
     const { sha256, size, mime, app } = received
     // Only now, in the write itself, is it settled where an app's folder is.
-    const folder = app ? under(claimFolder(tx, app), received.folder) : received.folder
+    const folder = app ? placeUnder(tx, app, received.folder) : received.folder
     const existing = app && !app.replace ? null : liveAt(tx, folder, received.name)
     const id = app ? fileOf(input.uploadId) : newId.file()
     const done = app && tx.get(filesTable, { file_id: id })

@@ -2,7 +2,7 @@ import type { ReadView, WriteTx } from '../../actions/define'
 import type { FileRef } from '../../actions/file-refs'
 import type { FileVersion } from '../../actions/files'
 import type { ActorSnapshot } from '../../core/actor'
-import type { AppPage } from '../../core/apps'
+import { type AppPage, placeIn } from '../../core/apps'
 import { fail } from '../../core/errors'
 import { cleanName, createNamer, inFolder } from '../../core/filename'
 import { familyOf } from '../../core/filetype'
@@ -10,7 +10,15 @@ import { type FileId, type NodeId, newId } from '../../core/ids'
 import { FileIdSchema } from '../../core/schema'
 import type { Reach } from '../../core/table'
 import { text } from '../../core/text'
-import { appFoldersTable, type FileRow, filesTable, readTags, type VersionRow, versionsTable } from './tables'
+import {
+  appFoldersTable,
+  type FileRow,
+  filesTable,
+  readTags,
+  reservedFolders,
+  type VersionRow,
+  versionsTable,
+} from './tables'
 
 const versionOf = (view: Pick<Reach, 'get'>, fileId: string, version: number): VersionRow | null =>
   view.get(versionsTable, { file_id: fileId, version })
@@ -127,9 +135,6 @@ export const appFolders = (view: ReadView) =>
 /** Tests lower it: ten thousand files take minutes to make. */
 export const appFileLimits = { files: 10_000 }
 
-/** Where Aina itself puts files. An app with that name would get what others save there. */
-const reserved: readonly string[] = [text.exports.folder, text.browser.downloadFolder]
-
 /**
  * The app's folder, made when it has none. Called before a file goes in, and handed to actions/files.ts,
  * which may not import kinds/. It is named after the app once: renaming the app later moves no files.
@@ -138,11 +143,18 @@ export function claimFolder(tx: WriteTx, page: AppPage): string {
   const own = tx.appFolder() ?? fail.notFound()
   if (own.path !== null) return own.path
   const name = cleanName(page.title?.trim() || text.files.appFolder)
-  const nameFor = createNamer(reserved)
+  const nameFor = createNamer(reservedFolders)
   let folder = nameFor(name)
   while (own.taken(folder)) folder = nameFor(name)
   tx.put(appFoldersTable, { folder_id: newId.appFolder(), node_id: page.id, folder })
   return folder
+}
+
+/** A place in the app's folder for a file on its way there. One that another app has of its own in there is not. */
+export function placeUnder(tx: WriteTx, page: AppPage, folder: string): string {
+  const at = under(claimFolder(tx, page), folder)
+  if (tx.appFolder()?.holds(at)) return at
+  return tx.wholeProject() ? fail.notAllowed(text.apps.rules.notOwnFile) : fail.notFound()
 }
 
 /** Room for one more file in the app's folder, whose files this reader sees all of. */
@@ -152,12 +164,8 @@ export function refuseIfFull(view: ReadView): void {
   if (kept >= appFileLimits.files) fail.notAllowed(text.files.rules.appFolderFull(appFileLimits.files))
 }
 
-/** Where an app is told its own file is: from its folder on, wherever that is. Others are told the whole of it. */
-export function placeFor(view: ReadView, folder: string): string {
-  const own = view.appFolder()
-  if (!own?.path || !own.holds(folder)) return folder
-  return folder === own.path ? '' : folder.slice(own.path.length + 1)
-}
+/** A folder as this reader is told of it. */
+export const placeFor = (view: ReadView, folder: string): string => placeIn(view.appFolder(), folder)
 
-/** And back: a place in the app's folder, as the app says it. */
+/** Back from `placeFor`: a place in the app's folder, as the app says it. */
 export const under = (own: string, folder: string): string => (folder === '' ? own : `${own}/${folder}`)

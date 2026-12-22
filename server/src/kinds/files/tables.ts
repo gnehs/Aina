@@ -1,4 +1,4 @@
-import { libraryTables } from '../../core/apps'
+import { libraryTables, placeIn } from '../../core/apps'
 import { folderProblem, inFolder, nameProblem, nameRules, tagProblem } from '../../core/filename'
 import type { NodeId } from '../../core/ids'
 import { z } from '../../core/schema'
@@ -70,6 +70,7 @@ export const filesTable = defineTable({
   },
   node: () => null,
   folder: (r) => r.folder,
+  shown: (r, to) => ({ ...r, folder: placeIn(to.appFolder(), r.folder) }),
   search: (r) => (r.deleted_at === null ? [r.name, ...readTags(r)].join('\n') : null),
   rules: [wellFormed, uniqueName, currentVersionExists, noStrayVersions],
 })
@@ -103,6 +104,9 @@ export const versionsTable = defineTable({
   rules: [neverChanges, notCurrent, belongsToFile],
 })
 
+/** Where Aina itself puts files. An app with a folder of that name would get what others save there. */
+export const reservedFolders: readonly string[] = [text.exports.folder, text.browser.downloadFolder]
+
 const appFolderColumns = { folder_id: z.string(), node_id: z.string(), folder: z.string() }
 type AppFolderRow = RowOf<typeof appFolderColumns>
 
@@ -119,11 +123,13 @@ const holdsOnlyItsOwn: RowRule<AppFolderRow> = ({ before, after }, read) => {
   }
   if (before?.folder === after.folder && before.node_id === after.node_id) return null
   if (after.folder === '') return text.files.issues.folderBlank
+  if (reservedFolders.includes(after.folder)) return t.appFolderReserved(after.folder)
   const problem = folderProblem(after.folder)
   if (problem) return problem
   const others = read.list(appFoldersTable, {}).filter((a) => a.folder_id !== after.folder_id)
+  if (others.some((a) => a.node_id === after.node_id)) return t.appFolderReplaced(after.folder)
   const taken =
-    others.some((a) => a.folder === after.folder || a.node_id === after.node_id) ||
+    others.some((a) => a.folder === after.folder) ||
     read.listSince(filesTable, live, 0).some((f) => inFolder(f.folder, after.folder))
   return taken ? t.appFolderTaken(after.folder) : null
 }
@@ -139,6 +145,10 @@ export const appFoldersTable = defineTable({
   columns: appFolderColumns,
   node: () => null,
   folder: (r) => r.folder,
-  shown: (r, to) => (to.findNode(r.node_id as NodeId) ? r : { ...r, node_id: '' }),
+  shown: (r, to) => ({
+    ...r,
+    node_id: to.findNode(r.node_id as NodeId) ? r.node_id : '',
+    folder: placeIn(to.appFolder(), r.folder),
+  }),
   rules: [holdsOnlyItsOwn],
 })
