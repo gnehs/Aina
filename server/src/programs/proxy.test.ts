@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, setSystemTime, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { type AddressInfo, connect, createServer, isIP } from 'node:net'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { range } from '../core/ip'
 import type { OpenedAddress, Refusal, Target } from '../core/reach'
 import { isPublicAddress, mayBeOpened, readGateways } from './address'
@@ -97,12 +100,14 @@ describe('proxy', () => {
     onRefused?: (target: string, why: Refusal) => void
     onUnreachable?: (target: string, why: Unreachable) => void
     mayOpen?: (address: string) => boolean
+    inner?: { host: string; socket: string }
   }
   const start = async (rules: Rules): Promise<ProxyServer> => {
     const reach = createReach({ allowPrivate: [], own: [], ...rules })
     const p = await startProxy({
       ...reach.lookup,
       policy: reach.policy({ sites: rules.sites ?? (() => null), opened: rules.opened ?? (() => []) }),
+      ...(rules.inner ? { inner: rules.inner } : {}),
       onRefused: ({ host, port }: Target, why) => rules.onRefused?.(`${host}:${port}`, why),
       onUnreachable: ({ host, port }, why) => rules.onUnreachable?.(`${host}:${port}`, why),
     })
@@ -179,6 +184,47 @@ describe('proxy', () => {
     for (const host of ['aina.test:443', 'AINA.test:443', 'aina.test.:443']) {
       expect(await raw(port, tunnel(host))).toStartWith('HTTP/1.1 403')
     }
+  })
+
+  test('the name for Aina inside a work folder is closed, except where a proxy is told it leads', async () => {
+    const o = origin()
+    const asked: string[] = []
+    const refused: string[] = []
+    // Even where the network's DNS has such a name, and with every site and this address open.
+    const rules: Rules = {
+      resolve: async (host) => {
+        asked.push(host)
+        return ['127.0.0.1']
+      },
+      allowPrivate: [`127.0.0.1:${o.port}`],
+      sites: () => [`http://aina.internal:${o.port}`, 'aina.internal'],
+      onRefused: (t, why) => refused.push(`${t} ${why}`),
+    }
+    const get = (host: string) => `GET http://${host}/app.git HTTP/1.1\r\nHost: ${host}\r\n\r\n`
+    const usual = await proxy(rules)
+    for (const host of ['aina.internal', 'AINA.internal.', `aina.internal:${o.port}`]) {
+      expect(await raw(usual, get(host))).toStartWith('HTTP/1.1 403')
+      expect(await raw(usual, tunnel(host))).toStartWith('HTTP/1.1 403')
+    }
+    expect(refused.every((r) => r.endsWith(' aina'))).toBe(true)
+
+    const socket = join(mkdtempSync(join(tmpdir(), 'aina-inner-')), 's')
+    const door = Bun.serve({ unix: socket, fetch: () => new Response('the door') })
+    const reach = createReach({ allowPrivate: [], own: [], resolve: async () => ['127.0.0.1'] })
+    const policy = reach.policy({ sites: () => null, opened: () => [] })
+    const told = await startProxy({ ...reach.lookup, policy, inner: { host: 'aina.internal', socket } })
+    stops.push(
+      () => told.stop(),
+      () => door.stop(true),
+      () => rmSync(dirname(socket), { recursive: true }),
+    )
+    expect(await raw(told.port, get('aina.internal'))).toEndWith('the door')
+    // Only that name, on its usual port, and never as a tunnel.
+    for (const bytes of [get(`aina.internal:${o.port}`), tunnel('aina.internal:80'), tunnel('aina.internal')]) {
+      expect(await raw(told.port, bytes)).toStartWith('HTTP/1.1 403')
+    }
+    expect(asked).toEqual([])
+    expect(o.seen).toEqual([])
   })
 
   test('refuses every name Aina is opened at before looking it up, and no other', async () => {
@@ -437,6 +483,30 @@ describe('proxy', () => {
       expect(await received(`GET http://big.test:${to}/ HTTP/1.1\r\n\r\n`, '')).toBe(size)
       expect(await received(tunnel(`big.test:${to}`), 'hello')).toBe(size)
     }
+  })
+
+  test('passes on all of an answer of the inner server too, where the reader is the one to close', async () => {
+    const size = 8_000_000
+    const socket = join(mkdtempSync(join(tmpdir(), 'aina-inner-')), 's')
+    const door = Bun.serve({ unix: socket, fetch: () => new Response(new Uint8Array(size).fill(120)) })
+    stops.push(
+      () => door.stop(true),
+      () => rmSync(dirname(socket), { recursive: true }),
+    )
+    const port = await proxy({ inner: { host: 'aina.internal', socket } })
+    const got = await new Promise<number>((resolve) => {
+      let count = 0
+      const s = connect(port, '127.0.0.1', () => s.write('GET http://aina.internal/ HTTP/1.1\r\n\r\n'))
+      s.on('data', (d: Buffer) => {
+        count += d.toString('latin1').split('x').length - 1
+        if (count === size) return s.destroy()
+        s.pause()
+        setTimeout(() => s.resume(), 1)
+      })
+      s.on('error', () => undefined)
+      s.once('close', () => resolve(count))
+    })
+    expect(got).toBe(size)
   })
 
   test('answers nonsense with an error', async () => {
