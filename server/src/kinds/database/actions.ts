@@ -10,7 +10,7 @@ import { idPrefix } from '../../core/ids'
 import { BasisSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
 import { text } from '../../core/text'
 import { changeLog } from './describe'
-import { databaseNode, ensureInit, loadColumns, loadRows, loadView } from './load'
+import { databaseNode, loadColumns, loadRows, loadView } from './load'
 import {
   type Cells,
   type CellValue,
@@ -235,7 +235,6 @@ export const setView = defineAction({
   example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, config: { hidden: [] } },
   run(tx, input) {
     databaseNode(tx, input.nodeId)
-    ensureInit(tx, input.nodeId)
     const stored = loadView(tx, input.nodeId)
     const now = viewConfigOf(stored)
     const { widths, summaries, ...rest } = input.config

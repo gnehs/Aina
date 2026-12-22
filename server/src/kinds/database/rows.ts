@@ -4,7 +4,7 @@ import { fail } from '../../core/errors'
 import { type NodeId, ulid } from '../../core/ids'
 import { text } from '../../core/text'
 import { changeLog } from './describe'
-import { ensureInit, loadColumns, loadRows, putColumn, putRow, type StoredColumn } from './load'
+import { loadColumns, loadRows, putColumn, putRow, type StoredColumn } from './load'
 import {
   type Cells,
   type CellValue,
@@ -107,7 +107,6 @@ export function writeRows(
   nodeId: NodeId,
   input: { rows: readonly RowWrite[]; deletes: readonly string[]; addOptions: boolean },
 ) {
-  ensureInit(tx, nodeId)
   const log = changeLog()
   const columns = loadColumns(tx, nodeId)
   const depended = new Set<string>()

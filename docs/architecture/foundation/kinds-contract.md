@@ -131,7 +131,7 @@ CREATE TABLE _aina_doc_blocks (
 | `database.set_view` | 不給 MCP | use | 檢視設定，只送改變的部分；欄寬和小計一欄一欄合併 |
 | `database.rows` | 不給 MCP | view | 網頁讀取：`since` 之後改過的列、欄位、檢視，加上總列數和摘要，用來發現刪除和倒回；沒動時只回 `unchanged` |
 
-還沒有任何欄位的節點（在這個種類做好之前建立的）讀起來就有預設的欄位和檢視，第一次寫入時才存下來（`load.ts` 的 `ensureInit`）。
+新節點由 `load.ts` 的 `initDatabase` 寫入預設的三欄和一個檢視；在這個種類做好之前建立的節點由 migration `0002_first_columns.sql` 補上一樣的內容，所以每個資料庫都至少有一欄和一個檢視。
 
 測試在 `kinds/database/database.test.ts`，瀏覽器情境是 `web/scripts/verify-database.ts`，一萬列的時間用 `server/src/testing/database-bench.ts` 量。
 
