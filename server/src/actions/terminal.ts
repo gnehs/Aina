@@ -148,11 +148,23 @@ export function createTerminal(deps: TerminalDeps) {
       known = (await link.ask('hello', {})).value
       why = known.problem
       void told()
+      if (!why) tidied = tidy(link)
     } catch {
       known = null
       why = 'no_program'
     }
     return why
+  }
+
+  /**
+   * Deletes the working folders of projects that are gone, and writes down what ended while aina was away.
+   * Each time the program is reached: in compose it starts after aina, so aina's own start is too early.
+   */
+  let tidied = Promise.resolve()
+  async function tidy(to: Link) {
+    const projects = aina.projectSummaries().map((p) => p.id)
+    await quietly(to.ask('keep', { projects }))
+    for (const id of projects) await load(deskOf(id))
   }
 
   /** Every request to the program, with its failures in words an agent or a person can act on. */
@@ -832,13 +844,10 @@ export function createTerminal(deps: TerminalDeps) {
     async addressesChanged() {
       await Promise.all([...desks.values()].map(rulesChanged))
     },
-    /** Deletes the working folders of projects that are gone. */
+    /** Reaches the program when it is there, and what that brings with it. */
     async tidy() {
-      if (!link || (await check())) return
-      const projects = aina.projectSummaries().map((p) => p.id)
-      await quietly(link.ask('keep', { projects }))
-      // What ended while aina was away is written down now.
-      for (const id of projects) await load(deskOf(id))
+      await check()
+      await tidied
     },
     /** Ends every command and waits for that, so their ends are still written down. Before `close`. */
     async stop() {
