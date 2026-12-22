@@ -510,7 +510,7 @@ export const text = {
     versionRestore: '取回',
     versionRestoreOf: (n: number) => `取回第 ${n} 版`,
     versionsFailed: '讀不到版本，稍後再試。',
-    nothingSelected: '選一個檔案，這裡會顯示它的版本、標籤和最近的修改。',
+    nothingSelected: '選一個檔案，這裡會顯示它的版本和標籤。',
 
     family: {
       image: '圖片',

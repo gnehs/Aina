@@ -693,7 +693,17 @@ try {
     assert(readFileSync(await old.path(), 'utf8') === report, 'the old version is what was first sent')
     await versions.getByRole('button', { name: '取回第 1 版' }).click()
     await versions.getByText('第 3 版').waitFor()
-    await details.getByText('取回「行程.txt」的舊版').waitFor()
+    await row('行程.txt').getByRole('button', { name: '「行程.txt」的動作', includeHidden: true }).click()
+    await page.getByRole('menuitem', { name: '修改紀錄' }).click()
+    const history = page.getByRole('dialog', { name: /修改紀錄.*行程\.txt/ })
+    await history.getByText('取回「行程.txt」的舊版').waitFor()
+    const listed = await history.locator('li.change').allInnerTexts()
+    assert(
+      listed.length === 3 && listed.every((t) => t.includes('行程.txt')),
+      `only this file's: ${listed.join(' | ')}`,
+    )
+    await history.getByRole('button', { name: '關閉', exact: true }).click()
+    await history.waitFor({ state: 'hidden' })
     const f = await fileNamed('行程.txt')
     assert(
       f.version === 3 && (await contentHash(f)) === sha256(Buffer.from(report)),
@@ -855,8 +865,13 @@ try {
     await page.keyboard.press('Escape')
     await preview.waitFor({ state: 'hidden' })
     assert(await grid.evaluate((el) => el === document.activeElement), 'focus comes back to the list')
-    await details.getByText('把「湯豆腐.txt」改名為「午餐.txt」').waitFor()
-    await details.getByRole('button', { name: /^撤銷/ }).first().click()
+    await page.keyboard.press('Shift+F10')
+    await page.getByRole('menuitem', { name: '修改紀錄' }).press('Enter')
+    const history = page.getByRole('dialog', { name: /修改紀錄.*午餐\.txt/ })
+    await history.getByText('把「湯豆腐.txt」改名為「午餐.txt」').waitFor()
+    await history.getByRole('button', { name: /^撤銷/ }).first().press('Enter')
+    await page.keyboard.press('Escape')
+    await history.waitFor({ state: 'hidden' })
     await row('湯豆腐.txt').waitFor()
     await dismissToasts(page)
   })

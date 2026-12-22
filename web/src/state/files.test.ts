@@ -2,7 +2,7 @@
  * The library's held list and its writes, against the real server actions through a network the test
  * controls. 小安 is the one with the page open; Bob writes from somewhere else.
  */
-import { afterAll, beforeAll, beforeEach, expect, mock, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, test } from 'bun:test'
 import { filesClient } from '../../../server/src/testing/files'
 import { cleanupTempDirs } from '../../../server/src/testing/tmp'
 import { createWorld, type TestUser, type World } from '../../../server/src/testing/world'
@@ -38,8 +38,14 @@ const network = {
   /** Runs once the request has left the page and before the server sees it. */
   onTheWay: new Map<string, () => Promise<unknown>>(),
   asked: [] as string[],
+  waiting: 0,
   async fetch(action: string, init: RequestInit): Promise<Response> {
     this.asked.push(action)
+    if (this.silent.has(action)) return this.answer(action, init)
+    this.waiting++
+    return this.answer(action, init).finally(() => this.waiting--)
+  },
+  async answer(action: string, init: RequestInit): Promise<Response> {
     if (this.down) throw new TypeError('Failed to fetch')
     if (this.silent.has(action)) {
       return new Promise((_, no) => init.signal?.addEventListener('abort', () => no(init.signal?.reason)))
@@ -81,6 +87,9 @@ beforeEach(async () => {
   bob = filesClient(w, b, projectId)
 })
 
+/** What a test sent must not answer into the next one. */
+afterEach(() => quiet())
+
 const look = () => state.refreshLibrary(projectId)
 const shown = (): readonly FileInfo[] => {
   const l = state.heldLibrary(projectId)
@@ -95,12 +104,12 @@ const fileCalled = (name: string) => {
   return f
 }
 async function until(what: () => boolean) {
-  for (let i = 0; i < 300 && !what(); i++) await new Promise((r) => setTimeout(r, 5))
+  for (let i = 0; i < 800 && !what(); i++) await new Promise((r) => setTimeout(r, 5))
   expect(what()).toBe(true)
 }
 /** Until everything sent so far has been answered. */
 async function quiet() {
-  for (let last = -1; last !== network.asked.length; ) {
+  for (let last = -1; last !== network.asked.length || network.waiting > 0; ) {
     last = network.asked.length
     await new Promise((r) => setTimeout(r, 60))
   }
@@ -145,6 +154,8 @@ test('a move begun before someone else moved the file is turned down', async () 
   expect(await state.library.move(edit, [seen], [], '合約')).toBe(false)
   expect(await saved()).toEqual(['帳單/a.txt'])
   expect(names()).toEqual(['帳單/a.txt'])
+  await until(() => toasts.length > 0)
+  expect(toasts[0]?.description).toContain('Bob')
 })
 
 test('changes one after another do not conflict with each other, even when others write elsewhere in between', async () => {

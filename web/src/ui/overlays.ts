@@ -32,8 +32,12 @@ export function setPanel(name: keyof Panels, open: boolean) {
   for (const l of listeners) l()
 }
 
-/** Whose history the panel shows: one node's, or the whole project's. Kept while the panel slides away. */
-export type HistoryTarget = { readonly projectId: ProjectId; readonly nodeId: NodeId | null }
+/** Whose history the panel shows: one node's, one file's, or the whole project's. Kept while the panel slides away. */
+export type HistoryTarget = {
+  readonly projectId: ProjectId
+  readonly nodeId: NodeId | null
+  readonly file?: { readonly id: string; readonly name: string }
+}
 let historyTarget: HistoryTarget | null = null
 
 export function openHistory(target: HistoryTarget) {
