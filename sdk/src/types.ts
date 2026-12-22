@@ -250,6 +250,7 @@ export interface Sdk {
   /**
    * 寫入一塊格子。values 的列數和欄數要和 range 一樣。試算表要寫在 aina.json 的 write。
    * 讀取之後別人改過這些格子，或插入、刪除過列和欄，會丟出 code 是 conflict 的 AinaError，什麼都沒寫。這時重新讀取，再決定寫到哪裡。
+   * 別人改的是不相干的格子，或這些格子是這個頁面自己寫的，就能一直寫下去。同時寫同一張試算表會自動排隊。
    */
   writeSheet(id: NodeId, tab: string, range: string, values: SheetValue[][]): Promise<void>
   /** 這個 APP 自己的檔案：列出、上傳、改名、刪除。 */

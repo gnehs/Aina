@@ -397,6 +397,8 @@ export const editSheet = defineAction({
     ...writeTarget,
     range: z.string().min(2).max(40),
     values: z.array(z.array(ValueSchema).min(1).max(200)).min(1).max(1000),
+    /** As in sheet.apply: what an app wrote itself after its basis does not stand in its own way. */
+    own: z.array(BasisSchema).max(1000).optional().describe(text.sheet.own),
   }),
   example: {
     projectId: exampleProject,
@@ -425,6 +427,7 @@ export const editSheet = defineAction({
     })
   },
   run(tx, input, prepared) {
+    tx.ownRevs(input.own ?? [])
     const detail = commitEdit(tx, input.nodeId, input.basis, prepared)
     const rect = prepared.rect
     const values = new Map<string, CellJson | null>()

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { seen, writeAtBasis } from './basis'
+import type { ChangeReceipt } from '../../server/src/registry'
+import { inLine, versions } from './basis'
 import { ApiError, call, sendPiece, toAinaError } from './client'
 import type { AinaError, AppFiles, FileInfo, FilesState, ListOptions, UploadOptions } from './types'
 
@@ -21,6 +22,24 @@ async function inTurn<T>(work: () => Promise<T>): Promise<T> {
     if (next) next()
     else running--
   }
+}
+
+/**
+ * The version each file was last seen at. Kept apart from what the page has seen of its data (basis.ts):
+ * looking at the files again is not having seen who changed a row meanwhile.
+ */
+const known = new Map<string, number>()
+const saw = (id: string, at: number) => void known.set(id, Math.max(known.get(id) ?? 0, at))
+const sawAll = (files: readonly FileInfo[], at: number) => {
+  for (const f of files) saw(f.id, at)
+}
+
+const now = async () => (await versions({})).basis
+
+async function write<T>(ids: readonly string[], sent: Promise<{ value: T; change?: ChangeReceipt }>): Promise<T> {
+  const { value, change } = await sent
+  if (change) for (const id of ids) saw(id, change.rev)
+  return value
 }
 
 /** Those who show the list, told when this page changed it. */
@@ -71,7 +90,7 @@ async function sendAll(uploadId: string, chunkBytes: number, file: Blob, { onPro
     try {
       const onSent = (bytes: number) => onProgress?.(Math.min(from + bytes, file.size), file.size)
       const arrived = await sendPiece(uploadId, sent, await bytesOf(piece), { onSent, signal })
-      if (!('received' in arrived)) return arrived.value
+      if (!('received' in arrived)) return arrived
       sent = arrived.received
       if (sent !== from) tries = 0
       else if (!ask || sent >= file.size) {
@@ -89,7 +108,7 @@ async function sendAll(uploadId: string, chunkBytes: number, file: Blob, { onPro
 async function upload(file: Blob, options: UploadOptions = {}): Promise<FileInfo> {
   const { folder = '', replace = false, signal } = options
   const name = options.name ?? (file instanceof File ? file.name : '')
-  const listed = await inTurn(async () => {
+  const { value: listed, change } = await inTurn(async () => {
     signal?.throwIfAborted()
     const { value } = await call('files.start_own_upload', { folder, name, size: file.size, replace })
     try {
@@ -100,6 +119,7 @@ async function upload(file: Blob, options: UploadOptions = {}): Promise<FileInfo
       throw e
     }
   })
+  if (change) saw(listed.id, change.rev)
   options.onProgress?.(file.size, file.size)
   changed()
   return listed
@@ -107,21 +127,31 @@ async function upload(file: Blob, options: UploadOptions = {}): Promise<FileInfo
 
 async function list(options: ListOptions = {}) {
   const { value } = await call('files.list_own', options)
-  seen(value.basis)
-  return value.unchanged ? { files: [], total: 0 } : { files: value.files, total: value.total }
+  if (value.unchanged) return { files: [], total: 0 }
+  sawAll(value.files, value.basis)
+  return { files: value.files, total: value.total }
 }
 
 export const files: AppFiles = {
   list,
   upload,
   async rename(fileId, name) {
-    const { value } = await writeAtBasis((basis) => call('files.rename', { basis, fileId, name }))
+    const file = await inLine('files', async () => {
+      const basis = known.get(fileId) ?? (await now())
+      return write([fileId], call('files.rename', { basis, fileId, name }))
+    })
     changed()
-    return value
+    return file
   },
   async remove(ids) {
-    const fileIds = typeof ids === 'string' ? [ids] : [...ids]
-    if (fileIds.length) await writeAtBasis((basis) => call('files.delete', { basis, fileIds }))
+    const all = typeof ids === 'string' ? [ids] : [...ids]
+    await inLine('files', async () => {
+      const unseen = all.every((id) => known.has(id)) ? 0 : await now()
+      // Those seen at one time go together. A file this page has just kept is newer than its last look at the rest.
+      for (const [basis, fileIds] of Map.groupBy(all, (id) => known.get(id) ?? unseen)) {
+        await write(fileIds, call('files.delete', { basis, fileIds }))
+      }
+    })
     changed()
   },
 }
@@ -145,8 +175,10 @@ export function useFiles(options: ListOptions = {}): FilesState {
         const { value } = await call('files.list_own', { ...asked, ...(since !== undefined && { since }) })
         if (stopped) return
         since = value.basis
-        seen(value.basis)
-        if (!value.unchanged) setData({ files: value.files, total: value.total })
+        if (!value.unchanged) {
+          sawAll(value.files, value.basis)
+          setData({ files: value.files, total: value.total })
+        }
         setError(null)
       } catch (e) {
         if (!stopped) setError(toAinaError(e))
