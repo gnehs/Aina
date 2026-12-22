@@ -2,7 +2,7 @@
  * A Mac, for trying Aina out: `sandbox-exec` around each command. Weaker than Linux, because everything
  * runs as the person who started Aina, so it is off unless AINA_TERMINAL=macos asks for it.
  */
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { startProxy } from '../programs/proxy'
@@ -26,6 +26,32 @@ function everyone(): Seen[] {
       born: born.join(' '),
     }
   })
+}
+
+/**
+ * Whether commands can read or write the clipboard, each by itself. On the pasteboard for rulers, which
+ * nobody misses: the person's own may be empty, which proves nothing, and is not this program's to change.
+ * It is one for the whole Mac, so only what was put there for this look counts, and only if it stayed.
+ */
+function reachesClipboard(run: (script: string) => Bun.SyncSubprocess<'pipe', 'pipe'>): 'read' | 'write' | null {
+  const ruler = (tool: string, text?: string) =>
+    Bun.spawnSync([tool, '-pboard', 'ruler'], { env: {}, stdin: text ? Buffer.from(text) : 'ignore' }).stdout.toString()
+  for (let i = 0; i < 5; i++) {
+    const [outside, inside] = [crypto.randomUUID(), crypto.randomUUID()]
+    ruler('/usr/bin/pbcopy', outside)
+    const read = run('/usr/bin/pbpaste -pboard ruler').stdout.toString()
+    const stayed = ruler('/usr/bin/pbpaste') === outside
+    const wrote = run(`echo ${inside} | /usr/bin/pbcopy -pboard ruler`).success
+    const after = ruler('/usr/bin/pbpaste')
+    if (read) return 'read'
+    if (wrote || after.includes(inside)) return 'write'
+    if (stayed) {
+      ruler('/usr/bin/pbcopy')
+      return null
+    }
+  }
+  // Nothing stays there from outside either: no clipboard to reach, as over SSH with nobody logged in.
+  return null
 }
 
 export function createMacos(opts: {
@@ -117,19 +143,8 @@ export function createMacos(opts: {
         const reached = run(`exec 3<>/dev/tcp/127.0.0.1/${server.port}`).success
         await server.stop(true)
         if (reached) return no('no_network')
-        // On the pasteboard for rulers, which nobody misses: the person's own clipboard may be empty, which
-        // proves nothing, and is not this program's to change. Each way is looked at by what it does, since
-        // the tools may end well without having done anything.
-        const ruler = (tool: string, text?: string) =>
-          Bun.spawnSync([tool, '-pboard', 'ruler'], { env: {}, stdin: text ? Buffer.from(text) : 'ignore' })
-        ruler('/usr/bin/pbcopy', 'outside')
-        const there = ruler('/usr/bin/pbpaste').stdout.toString()
-        const read = run('/usr/bin/pbpaste -pboard ruler').stdout.toString()
-        const written = run('echo inside | /usr/bin/pbcopy -pboard ruler').success
-        const after = ruler('/usr/bin/pbpaste').stdout.toString()
-        ruler('/usr/bin/pbcopy')
-        if (read) return no('not_apart', 'clipboard, read')
-        if (written || after !== there) return no('not_apart', 'clipboard, write')
+        const clipboard = reachesClipboard(run)
+        if (clipboard) return no('not_apart', `clipboard, ${clipboard}`)
         const script = run(`/usr/bin/osascript -e 'tell application "Finder" to get name of startup disk'`)
         if (script.success) return no('not_apart', 'AppleScript')
         return null
@@ -140,6 +155,8 @@ export function createMacos(opts: {
 
     async open(project, exit) {
       const dir = join(opts.workspaces, project)
+      mkdirSync(dir, { recursive: true, mode: 0o700 })
+      chmodSync(dir, 0o700)
       mkdirSync(join(dir, '.tmp'), { recursive: true, mode: 0o700 })
       const home = realpathSync(dir)
       const run = join(realpathSync(opts.runtime), project)
@@ -156,7 +173,11 @@ export function createMacos(opts: {
           ...(sdk ? { SDKROOT: sdk } : {}),
           PATH: [`${home}/.local/bin`, `${home}/.bun/bin`, ...tools].join(':'),
         },
-        enter: async (argv, within) => ({ argv: inside(home, proxy.port, argv), ...within }),
+        async enter(argv, within) {
+          // A project that closed its folder to itself could never open it again: the way in ends there.
+          chmodSync(home, 0o700)
+          return { argv: inside(home, proxy.port, argv), ...within }
+        },
         diskKb: () => folderKb('/usr/bin/du', home, { cwd: '/', env: {} }),
         started: (pid) => mine.add(pid),
         script(name, text) {
