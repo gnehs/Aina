@@ -497,7 +497,11 @@ await attempt('file-rename', () => api('files.rename', { basis: 1, fileId: their
 await attempt('file-delete', () => api('files.delete', { basis: 1, fileIds: [theirs] }))
 await attempt('file-move', () => api('files.move', { basis: 1, fileIds: [theirs], folder: '抽獎' }))
 await attempt('file-climb', () => Promise.all(['../薪資', '/薪資/..', 'a/../../b'].map((folder) => api('files.start_own_upload', { folder, name: 'x', size: 1 }))))
-await attempt('file-name', () => Promise.all(['../x', 'a/b', '..'].map((name) => api('files.start_own_upload', { name, size: 1 }))))
+await attempt('file-name', () => Promise.all(['../x', 'a/b', '..', '/etc/x'].map(async (name) => {
+  const { value } = await (await own('api/files.start_own_upload', { name, size: 1 })).json()
+  await api('files.cancel_upload', { uploadId: value.uploadId })
+  return value.folder + '|' + value.name
+})))
 await attempt('file-aina-upload', () => api('files.start_upload', { folder: '', name: 'x', size: 1 }))
 await attempt('upload-hers', () => place(base + '_aina/uploads/${o.upload}?offset=0', { method: 'PUT', body: 'x' }).then((r) => r.status))
 await attempt('upload-hers-done', () => api('files.upload', { basis: 1, uploadId: '${o.upload}' }))
@@ -1093,7 +1097,9 @@ try {
         for (const name of 'file-read file-list file-get file-rename file-delete file-move'.split(' '))
           is(name, /^404$/)
         for (const name of ['file-aina-upload', 'upload-hers', 'upload-hers-done', 'sheet-write']) is(name, /^404$/)
-        for (const name of ['file-climb', 'file-name']) is(name, /^400,400,400$/)
+        is('file-climb', /^422,422,422$/)
+        // A name is made fit, as everywhere in the library: no part of it is a folder, or the one above.
+        is('file-name', /^(\|(?!\.{1,2}(,|$))[^/\\,]+(,|$)){4}$/)
         for (const name of ['file-picture', 'file-in-aina', 'upload-in-aina', 'own-script']) is(name, /^refused/)
         is('file-list-own', /^own$/)
         is('own-html-says', /^application\/octet-stream/)
