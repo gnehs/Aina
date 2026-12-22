@@ -56,7 +56,12 @@
 - 只有 `Sec-Fetch-Dest: document` 才回外框。沒有這個標頭或是別的值，一律回帶 sandbox 的 APP。兩種都是 `private, no-store`，加 `Vary: Sec-Fetch-Dest, Cookie`。
 - 外框的程式只比對 `event.source`，只做兩件事：把網址列改成 APP 說的路徑、重新載入 iframe。兩件都限制在這個 APP 自己的路徑。
 
-太舊而沒有 `Sec-Fetch-Dest` 的瀏覽器（Safari 16.3 以前）直接打開時沒有外框，擋不住導覽外送。其他隔離不受影響。
+還守不住的：
+
+- 太舊而沒有 `Sec-Fetch-Dest` 的瀏覽器（Safari 16.3 以前）直接打開時沒有外框，擋不住導覽外送。其他隔離不受影響。
+- WebKit 和 Firefox 沒有管 WebRTC 的規則，APP 可以用 UDP 把它讀得到的資料送到外站。Chromium 由 `Connection-Allowlist` 擋住。
+
+CSP 寫不出 IPv6 位址，所以用 `http://[::1]:3000` 打開 Aina 時 APP 不會顯示。改用 `localhost` 或主機名稱。
 
 ### 標頭只有一個出口
 
@@ -118,9 +123,8 @@ APP 自己換頁或重新載入時，Chromium 和 Firefox 不帶登入 cookie，
 ## 怎麼驗證
 
 - `server/src/adapters/apps.test.ts`：標頭、外框的條件、憑證、權限，和 Aina 拒絕 `Origin: null`。
-- `web/scripts/verify-apps.ts`：真的 Chromium 裡的惡意 APP，直接打開和嵌在 Aina 裡各跑一次，外站收到 0 個請求。
+- `web/scripts/verify-apps.ts`：惡意 APP，直接打開和嵌在 Aina 裡各跑一次，外站收到 0 個請求。Chromium 每次都跑；裝了 WebKit 和 Firefox 就一起跑，沒裝會在結果裡寫明沒試。升級瀏覽器或改 `app-policy.ts` 時加 `VERIFY_ENGINES=webkit,firefox`，少一個就算失敗。Firefox 在 macOS 27 啟動不了，要用 `VERIFY_FIREFOX` 指到容器裡的 Playwright `run-server`。
 - `web/scripts/verify-app-sdk.ts`：SDK 的每一種讀寫、下載、選檔、複製、換頁和重新整理，兩種打開方式各跑一次。
-- WebKit 和 Firefox 只在做決定時測過，不在日常檢查裡。升級瀏覽器的主要版本或改 `app-policy.ts` 時，用 `bunx playwright install webkit firefox` 裝好，把 `verify-apps.ts` 的 `chromium` 換掉再跑「惡意 APP」那一步，照上面的表比對。
 
 ## 影響到的其他部分
 
