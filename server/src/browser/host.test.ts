@@ -243,6 +243,15 @@ describe.skipIf(!exe)('browser program', () => {
     await human(tab, { ...at, kind: 'up', buttons: 0 })
   }
 
+  test('an agent pastes nothing: the clipboard may hold what the person copied', async () => {
+    const t = await open('/')
+    await act(t.id, { type: 'type', ref: refIn((await read(t.id)).text, /姓名/), text: '王', append: false })
+    for (const key of ['Control+v', 'Meta+V', 'Control+Shift+v']) {
+      expect([key, await failure(act(t.id, { type: 'press', key }))]).toEqual([key, 'no_paste'])
+    }
+    await act(t.id, { type: 'press', key: 'Shift+v' })
+  })
+
   test('looks like any Chrome to a page, and says a program drives it only while one does', async () => {
     type Seen = Record<string, string> & {
       hints: { architecture: string; uaFullVersion: string; fullVersionList: { brand: string; version: string }[] }

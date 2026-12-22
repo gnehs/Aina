@@ -215,6 +215,8 @@ async function press(s: Scene, spec: string, pass: Pass | null): Promise<Done> {
   const bits = parts.map((m) => modifierBits[m] ?? -1)
   if (bits.includes(-1)) throw new BrowserFailure('bad_key', spec)
   const modifiers = bits.reduce((a, b) => a | b, 0)
+  // One clipboard for the whole browser: what the person copied, here or in a tab of their own, is on it.
+  if (name.toLowerCase() === 'v' && modifiers & 6) throw new BrowserFailure('no_paste')
   const focused = await s.page.frames.active(script.active)
   await refuseChallenge(s, focused)
   if (name === 'Enter' || name === 'Space') {
