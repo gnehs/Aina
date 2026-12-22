@@ -515,7 +515,7 @@ try {
     await page.getByLabel('Git 位址').waitFor()
     await shot(page, 'empty')
     const tab = await popup(page, () => page.getByRole('link', { name: '預覽第 1 版' }).click())
-    await tab.getByRole('heading', { name: '小安，這個 APP 還沒寫好' }).waitFor()
+    await tab.getByText('小安，你好').waitFor()
     await tab.close()
   })
 

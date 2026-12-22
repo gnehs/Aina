@@ -532,3 +532,11 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 
 310. **`aina/0014` 用原本的名字重建 `users` 和 `projects`，不是建好新表再改名。** migration 在交易裡跑，這時 `PRAGMA foreign_keys` 改不動，SQLite 文件建議的「先關外鍵」用不上。外鍵開著時，`DROP TABLE` 會先刪掉每一列，參照它的列都算違反；`defer_foreign_keys` 讓檢查等到 COMMIT。之後把同樣的主鍵插回同名的表，計數才會抵銷；改名不會，COMMIT 會失敗。所以先把列複製到暫時的表，刪掉原表，建新的，再填回。少填一列，整個升級就退回。隱含的刪除會觸發 `ON DELETE`，之後要重建有 `ON DELETE CASCADE` 子表的表（例如 `logins`），不能照抄。
 311. **`readProjects` 一次只有一個在跑（`web/.../workspace.ts`）。** 空的首頁每 4 秒問一次有沒有被加進專案。同時建立專案時，比較慢的舊回應不能把剛建好的專案蓋掉，所以和建立後的重讀走同一個 `latest`。
+
+**共用的介面元件（決定 27）**
+
+470. **`@aina/ui` 和 `lucide-react` 的進入點，建置前先縮成 APP 提到的名稱（`apps/bundle.ts` 的 `trimmed`）。** esbuild 會丟掉沒用到的程式，但留下那些模組 import 的 CSS；`lucide-react` 的進入點還會讓它讀完整套圖示，一次建置 6.6 秒。縮完剩不到 1 秒。縮到沒有東西時要留 `export {}`，不然 esbuild 認不出是 ES module，寫錯的名稱也會建置成功。
+471. **元件目錄從 `ui/src/types.ts` 的註解產生（`apps/ui-guide.ts`）。** `Ui` 這個介面列出每個元件，`ui/src/check.ts` 讓匯出的和它對不上時編譯不過。測試把每個 `@example` 真的建置並過型別檢查，所以說明不會和程式不同。
+472. **APP 的頁面有 `<meta property="csp-nonce">`，沒有值。** `@ui-sdk/react` 看到它就改用 constructed style sheet，不插入 CSP 會擋的 `<style>`。產生 APP 頁面的地方都要留這一行，拿掉時 `ui-guide.test.ts` 會失敗。
+473. **伺服器執行時會讀 `ui/src`、`ui/examples` 和 `ui/node_modules`。** 和 `sdk/` 一樣，所以映像檔也要複製這個資料夾。
+474. **`@aina/ui` 的每個元素都有 `aina-` 開頭的 class。** `index.css` 和 `sdk/style.css` 的標籤規則不在 layer 裡，靠 `:where(:not([class*="aina-"]))` 跳過它們。畫面全部搬完、標籤規則收進 layer 之後，這個限制就可以拿掉。
