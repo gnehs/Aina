@@ -4,9 +4,7 @@
  * every paragraph costs what its rows cost.
  */
 import type { WriteTx } from '../../actions/define'
-import { fail } from '../../core/errors'
 import type { NodeId } from '../../core/ids'
-import { text } from '../../core/text'
 import { boundsOf, loadDoc, place, putBlock, type Rendered, renderedOf, type Stored } from './document'
 import { keyAfter } from './positions'
 import { docBlocksTable } from './tables'
@@ -59,7 +57,13 @@ export function applySave(
   // A block or neighbour that is missing now is written at the end and depended on: if someone
   // deleted it since `basis`, its tombstone turns the whole save into a conflict; if it never
   // existed, the content is kept rather than refused.
-  for (const run of runsOf(puts)) {
+  const placeable = puts.filter(({ blockId }) => {
+    if (sent.has(blockId) || blocks.has(blockId)) return true
+    // Moved here, deleted by someone else: there is nothing to move, and the tombstone says so.
+    tx.depend(docBlocksTable, { node_id: nodeId, block_id: blockId })
+    return false
+  })
+  for (const run of runsOf(placeable)) {
     const [head] = run
     if (!head) continue
     if (head.after === undefined) {
@@ -82,9 +86,10 @@ export function applySave(
       { start: at, end: at },
     )
     const items = [
-      ...run.map(({ blockId }) => {
+      ...run.flatMap(({ blockId }) => {
         const old = blocks.get(blockId)
-        return { block: sent.get(blockId) ?? (old && renderedOf(old)), pos: old?.row.pos ?? null }
+        const block = sent.get(blockId) ?? (old && renderedOf(old))
+        return block ? [{ block, pos: old?.row.pos ?? null }] : []
       }),
       ...trailing.map((s) => ({ block: renderedOf(s), pos: s.row.pos })),
     ]
@@ -94,7 +99,6 @@ export function applySave(
       upper,
     )
     for (const [i, { block }] of items.entries()) {
-      if (!block) return fail.invalid([{ path: 'puts', message: text.doc.issues.newBlockNeedsContent }])
       write(block, positions[i] ?? '')
     }
     order = [...rest.slice(0, at), ...run.map((p) => p.blockId), ...rest.slice(at)]
