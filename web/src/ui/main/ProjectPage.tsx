@@ -30,7 +30,7 @@ export function ProjectPage({ project, nodes }: { project: Project; nodes: reado
           <span className="status-chip" data-status={project.lifecycle}>
             {status}
           </span>
-          <span>{project.flavor === 'notes' ? text.main.notesFlavor : (text.main.role[project.role] ?? '')}</span>
+          <span>{text.main.role[project.role] ?? ''}</span>
           <ShareButton project={project} />
         </p>
       </div>

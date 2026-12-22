@@ -14,7 +14,7 @@ import { type AgentId, type NodeId, newId, type ProjectId, type UserId } from '.
 import { nodesTable } from '../core/nodes'
 import { tempDir } from './tmp'
 
-export type TestUser = { readonly id: UserId; readonly notes: ProjectId; readonly session: Session }
+export type TestUser = { readonly id: UserId; readonly session: Session }
 export type TestAgent = { readonly id: AgentId; readonly owner: UserId }
 
 /**
@@ -40,12 +40,12 @@ export function createWorld(dir: string = tempDir('aina-world'), site: SiteOptio
     },
     user(name: string, opts: { admin?: boolean; username?: string } = {}): TestUser {
       users += 1
-      const { userId, notesProjectId } = aina.aina.createUser({
+      const id = aina.aina.createUser({
         username: opts.username ?? `user${users}`,
         name,
         isAdmin: opts.admin ?? false,
       })
-      return { id: userId, notes: notesProjectId, session: world.humanSession(userId) }
+      return { id, session: world.humanSession(id) }
     },
     /** Starts a real login, as a redeemed link would, and returns its cookie secret. */
     login(userId: UserId, client: Browser = { userAgent: 'test', ip: null, devices: [] }): string {

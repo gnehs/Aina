@@ -96,8 +96,8 @@ export type Accepted =
   { readonly ok: true; readonly secret: string } | { readonly ok: false; readonly reason: 'taken' | 'linked' }
 
 /**
- * Invite + account + first credential → a new account with its notes project, logged in. null when the
- * invite is no longer usable. An invite that names the account name wins over the one typed.
+ * Invite + account + first credential → a new account, logged in. null when the invite is no longer
+ * usable. An invite that names the account name wins over the one typed.
  * `userId` is passed when a passkey was already made for an account id chosen in advance.
  */
 export function acceptInvite(
@@ -118,7 +118,7 @@ export function acceptInvite(
       aina.countTakenAnswer(invite.id, invitePolicy.takenAnswers, now.toISOString())
       return { ok: false, reason: 'taken' } as const
     }
-    const { userId } = aina.createUser({
+    const userId = aina.createUser({
       ...(opts.userId ? { id: opts.userId } : {}),
       username,
       name: account.displayName,

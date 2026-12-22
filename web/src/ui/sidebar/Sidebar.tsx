@@ -25,7 +25,7 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
   const currentKey = currentKeyOf(route)
 
   const bySection = useMemo(() => {
-    const out: Record<SidebarSection, Project[]> = { notes: [], mine: [], shared: [], drafts: [], retired: [] }
+    const out: Record<SidebarSection, Project[]> = { mine: [], shared: [], drafts: [], retired: [] }
     for (const p of projects) out[sectionOf(p)].push(p)
     return out
   }, [projects])
@@ -60,10 +60,6 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
       </p>
 
       <div className="sidebar-scroll">
-        {bySection.notes.length ? (
-          <SectionTree label={text.sidebar.notes} projects={bySection.notes} currentKey={currentKey} helpId={HELP_ID} />
-        ) : null}
-
         <section className="sidebar-section" aria-labelledby="sec-mine">
           <div className="sidebar-section-head">
             <h2 id="sec-mine" className="sidebar-section-title">

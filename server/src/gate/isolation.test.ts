@@ -47,22 +47,22 @@ test("an admin cannot read another person's project", async () => {
   const p = await w.createProject(ann, '資產管理')
   const asAdmin = await w.invoke(admin.session, 'projects.get', { projectId: p })
   expect(asAdmin).toEqual(await w.invoke(admin.session, 'projects.get', { projectId: w.unknownProjectId() }))
-  expect(await w.ok(admin.session, 'projects.list', {})).toEqual({
-    projects: [expect.objectContaining({ id: admin.notes })],
-  })
+  expect(await w.ok(admin.session, 'projects.list', {})).toEqual({ projects: [] })
   w.close()
 })
 
-test('every account has its own notes project that nobody else can open', async () => {
+test('a new account has no projects, and one it creates opens for nobody else', async () => {
   const w = createWorld()
   const ann = w.user('小安')
   const bob = w.user('阿寶', { admin: true })
   const agent = w.agent(ann, 'Rakazo')
+  expect(await w.ok(ann.session, 'projects.list', {})).toEqual({ projects: [] })
+  const projectId = await w.createProject(ann, '日記')
   expect(await w.ok(ann.session, 'projects.list', {})).toEqual({
-    projects: [expect.objectContaining({ id: ann.notes, flavor: 'notes', role: 'owner' })],
+    projects: [expect.objectContaining({ id: projectId, role: 'owner', lifecycle: 'active' })],
   })
   for (const s of [bob.session, w.agentSession(agent)]) {
-    expect(await w.invoke(s, 'projects.get', { projectId: ann.notes })).toMatchObject({
+    expect(await w.invoke(s, 'projects.get', { projectId })).toMatchObject({
       ok: false,
       error: { code: 'not_found' },
     })

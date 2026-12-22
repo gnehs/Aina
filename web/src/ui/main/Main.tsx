@@ -1,7 +1,7 @@
 import { MenuTrigger } from '@ui-sdk/react/menu'
 import { Menu as MenuIcon, MoreHorizontal, Plus } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import { ancestorsOf, isReadOnly, type NodeId, type Project, type TreeNode } from '../../domain'
+import { ancestorsOf, isReadOnly, landingProject, type NodeId, type Project, type TreeNode } from '../../domain'
 import { baseOf } from '../../state/files'
 import { type FilesRoute, filesRoute, hrefOf, navigate, type Route } from '../../state/router'
 import { type TreeState, useWorkspace, workspace } from '../../state/workspace'
@@ -15,6 +15,7 @@ import { projectKey } from '../sidebar/rows'
 import { Details, DetailsButton } from './Details'
 import { EmptyHero } from './EmptyHero'
 import { NodePage } from './NodePage'
+import { NoProjects } from './NoProjects'
 import { ProjectPage } from './ProjectPage'
 import { Stranded } from './Stranded'
 
@@ -117,7 +118,9 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
             <div className="main-scroll">
               <Stranded />
               {route.name === 'home' ? (
-                <EmptyHero title={text.main.nothingSelected} body={text.main.nothingSelectedBody} />
+                landingProject(projects) ? null : (
+                  <NoProjects />
+                )
               ) : !project || tree?.status === 'missing' ? (
                 <EmptyHero title={text.main.notFound} body={text.main.notFoundBody} />
               ) : tree?.status === 'failed' ? (

@@ -54,7 +54,7 @@ test('projects made in the same millisecond list in the order they were made', a
   const ann = w.user('小安')
   for (const n of names) await w.createProject(ann, n)
   const { projects } = await w.ok<{ projects: { name: string }[] }>(ann.session, 'projects.list', {})
-  expect(projects.map((p) => p.name).slice(1)).toEqual(names)
+  expect(projects.map((p) => p.name)).toEqual(names)
   w.close()
 })
 

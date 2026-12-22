@@ -267,7 +267,7 @@ try {
     await shot(bob.page, 'invite-page')
     await bob.page.getByRole('button', { name: '用密碼建立帳號' }).click()
     await signedIn(bob.page)
-    await bob.page.getByRole('tree', { name: '筆記' }).waitFor()
+    await bob.page.getByRole('heading', { name: '還沒有專案', level: 1 }).waitFor()
   })
 
   await step('邀請連結只能用一次', async () => {

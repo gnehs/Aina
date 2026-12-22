@@ -245,7 +245,7 @@ export function createSso(
       if (!joinedBy) return { reason: 'not_allowed' }
       const username = usernameFrom(aina, identity.username)
       const name = displayNameFrom(identity, username)
-      userId = aina.createUser({ username, name, timezone: purpose.timezone }).userId
+      userId = aina.createUser({ username, name, timezone: purpose.timezone })
       aina.identities.link({ issuer: config.issuer, subject: identity.subject, userId, label, joinedBy, at })
     }
     followAdminGroup(userId, identity, at)

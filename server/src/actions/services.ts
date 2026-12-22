@@ -185,9 +185,7 @@ export function createServices(deps: ServiceDeps) {
   const lifecycle = {
     transition(h: Handle<'manage', 'owner'>, meta: WriteMeta, to: ProjectLifecycle): ProjectFacts {
       const now = aina.project(h.project.id) ?? fail.notFound()
-      if (now.flavor === 'notes') fail.notAllowed(text.rules.notesCannotRetire)
-      if (!canTransition(now.flavor, now.lifecycle, to))
-        fail.notAllowed(text.rules.lifecycleTransition(now.lifecycle, to))
+      if (!canTransition(now.lifecycle, to)) fail.notAllowed(text.rules.lifecycleTransition(now.lifecycle, to))
       if (to === 'retired') snapshots.create(h, { kind: 'auto', cause: 'before_retire', by: meta.actor })
       aina.setLifecycle(now.id, to, eventRecord(meta, 0, { change: 'lifecycle', from: now.lifecycle, to }))
       stores.drainEvents(now.id)
@@ -258,7 +256,6 @@ export function createServices(deps: ServiceDeps) {
         id,
         name: input.name,
         owner: principalOf(actor),
-        flavor: 'normal',
         lifecycle: actor.kind === 'agent' ? 'draft' : 'active',
         icon: null,
         createdByAgent: actor.kind === 'agent' ? actor.agentId : null,

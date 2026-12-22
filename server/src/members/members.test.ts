@@ -219,14 +219,6 @@ test('ownership moves to a member; the old owner stays as a developer', async ()
   w.close()
 })
 
-test('the notes area is never shared', async () => {
-  const { w, ann } = await sharedWorld()
-  expect(
-    await w.invoke(ann.session, 'members.add', { projectId: ann.notes, username: 'ming', role: 'view' }),
-  ).toMatchObject({ ok: false, error: { code: 'not_allowed' } })
-  w.close()
-})
-
 test('sharing changes are logged in the project, by whom and what', async () => {
   const { w, ann, ming, project } = await sharedWorld()
   await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'view' })

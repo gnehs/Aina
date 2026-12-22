@@ -312,7 +312,7 @@ function Grants({ agent, busy, run }: { agent: Agent; busy: boolean; run: Run })
     <div className="agent-block">
       <h3 className="field-label">{text.agents.grantsTitle}</h3>
       {agent.grants.length === 0 ? (
-        <p className="muted">{text.agents.grantsEmpty}</p>
+        <p className="muted">{open.length === 0 ? text.agents.nothingToGrant : text.agents.grantsEmpty}</p>
       ) : (
         <ul className="item-list" aria-label={`${agent.name}：${text.agents.grantsTitle}`}>
           {agent.grants.map((g) => {
@@ -369,32 +369,34 @@ function Grants({ agent, busy, run }: { agent: Agent; busy: boolean; run: Run })
         </ul>
       )}
       {agent.grants.some((g) => g.role !== 'view') ? <p className="field-hint">{text.browser.allowHint}</p> : null}
-      <form
-        className="share-add-row"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (chosen) void set(chosen.id, chosen.name, effectiveRole).then(() => setProjectId(''))
-        }}
-      >
-        <select
-          className="input select"
-          aria-label={`${agent.name}：${text.agents.project}`}
-          id={`${id}-project`}
-          value={projectId}
-          onChange={(e) => setProjectId(e.currentTarget.value)}
+      {open.length === 0 ? null : (
+        <form
+          className="share-add-row"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (chosen) void set(chosen.id, chosen.name, effectiveRole).then(() => setProjectId(''))
+          }}
         >
-          <option value="">{text.agents.chooseProject}</option>
-          {open.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <RoleSelect value={effectiveRole} label={`${agent.name}：${text.share.role}`} max={max} onChange={setRole} />
-        <button type="submit" className="button" disabled={busy || !chosen}>
-          {text.agents.grant}
-        </button>
-      </form>
+          <select
+            className="input select"
+            aria-label={`${agent.name}：${text.agents.project}`}
+            id={`${id}-project`}
+            value={projectId}
+            onChange={(e) => setProjectId(e.currentTarget.value)}
+          >
+            <option value="">{text.agents.chooseProject}</option>
+            {open.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <RoleSelect value={effectiveRole} label={`${agent.name}：${text.share.role}`} max={max} onChange={setRole} />
+          <button type="submit" className="button" disabled={busy || !chosen}>
+            {text.agents.grant}
+          </button>
+        </form>
+      )}
     </div>
   )
 }

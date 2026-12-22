@@ -16,6 +16,7 @@ import {
 } from '../domain'
 import { text } from '../text'
 import { actorName, failureOf, notify, reportFailure } from './feedback'
+import { latest } from './latest'
 import { getRoute, navigate } from './router'
 
 /** One project's tree as last read, with the basis every write to it must carry. */
@@ -114,6 +115,12 @@ export function nodeById(id: string): TreeNode | undefined {
   return undefined
 }
 export const projectById = (id: ProjectId) => state.projects.find((p) => p.id === id)
+
+/** One at a time, so a slow answer never puts back a list from before a project was made. */
+const readProjects = latest(async () => {
+  const { projects } = await api.call('projects.list', {})
+  set({ projects })
+})
 
 /** Writes to one project go out one at a time, so each carries the basis the one before it left. */
 const queues = new Map<ProjectId, Promise<unknown>>()
@@ -296,10 +303,22 @@ export const workspace = {
 
   async refreshProjects() {
     try {
-      const { projects } = await api.call('projects.list', {})
-      set({ projects })
+      await readProjects()
     } catch (error) {
       reportFailure(error)
+    }
+  },
+
+  /** Asks again and again while the page is in front. A failed answer is left to the next one. */
+  watchProjects(): () => void {
+    const poll = () => {
+      if (document.visibilityState === 'visible') readProjects().catch(() => {})
+    }
+    const timer = setInterval(poll, 4000)
+    document.addEventListener('visibilitychange', poll)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', poll)
     }
   },
 

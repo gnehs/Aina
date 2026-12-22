@@ -151,7 +151,7 @@ test('a retired project is read-only but still readable; activating it makes it 
   w.close()
 })
 
-test('lifecycle follows the transition table, and notes can never be retired', async () => {
+test('lifecycle follows the transition table', async () => {
   const { w, ann, bob, projectId } = await setup()
   expect(await call(w, ann.session, 'projects.activate', { projectId })).toMatchObject({
     ok: false,
@@ -160,10 +160,6 @@ test('lifecycle follows the transition table, and notes can never be retired', a
   expect(await call(w, bob.session, 'projects.retire', { projectId })).toMatchObject({
     ok: false,
     error: { code: 'forbidden' },
-  })
-  expect(await call(w, ann.session, 'projects.retire', { projectId: ann.notes })).toMatchObject({
-    ok: false,
-    error: { code: 'not_allowed' },
   })
 
   const builder = w.agent(ann, 'Builder', { canCreateProjects: true })

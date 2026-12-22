@@ -34,7 +34,7 @@ const accept = (b: ReturnType<typeof browser>, path: string, fields: Record<stri
     ...fields,
   })
 
-test('an invite opens a form, makes an account with its notes, and works once', async () => {
+test('an invite opens a form, makes an account, and works once', async () => {
   const w = createWorld()
   const root = admin(w)
   const path = await invite(w, root)
@@ -58,8 +58,7 @@ test('an invite opens a form, makes an account with its notes, and works once', 
       notice: null,
     },
   })
-  const projects = (await (await b.action('projects.list')).json()) as { value: { projects: { flavor: string }[] } }
-  expect(projects.value.projects.map((p) => p.flavor)).toEqual(['notes'])
+  expect(await (await b.action('projects.list')).json()).toEqual({ ok: true, value: { projects: [] } })
   expect(
     (await browser(w).postJson('/auth/password', { username: 'bob', password: '一二三四五六七八九十' })).status,
   ).toBe(200)

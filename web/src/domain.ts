@@ -68,13 +68,21 @@ export function isReadOnly(project: Project): boolean {
   return project.lifecycle === 'retired' || !can(project, 'use')
 }
 
-export type SidebarSection = 'notes' | 'mine' | 'shared' | 'drafts' | 'retired'
+export type SidebarSection = 'mine' | 'shared' | 'drafts' | 'retired'
 
 export function sectionOf(project: Project): SidebarSection {
-  if (project.flavor === 'notes') return 'notes'
   if (project.lifecycle === 'draft') return 'drafts'
   if (project.lifecycle === 'retired') return 'retired'
   return project.role === 'owner' ? 'mine' : 'shared'
+}
+
+/**
+ * What the home address opens: one of the person's own projects, then one shared with them, then a draft
+ * waiting for them. A retired one never opens by itself.
+ */
+export function landingProject(projects: readonly Project[]): Project | undefined {
+  const firstIn = (section: SidebarSection) => projects.find((p) => sectionOf(p) === section)
+  return firstIn('mine') ?? firstIn('shared') ?? firstIn('drafts')
 }
 
 const byPos = (a: TreeNode, b: TreeNode) => (a.pos < b.pos ? -1 : a.pos > b.pos ? 1 : a.id < b.id ? -1 : 1)

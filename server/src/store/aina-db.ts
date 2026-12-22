@@ -13,7 +13,6 @@ import {
   type UserId,
 } from '../core/ids'
 import type { ProjectLifecycle } from '../core/lifecycle'
-import { text } from '../core/text'
 import { createAddressTable } from './addresses'
 import { createAppTables } from './apps'
 import { createIdentityTables } from './identities'
@@ -361,13 +360,12 @@ type ProjectRow = {
   id: string
   name: string
   owner_id: string
-  flavor: 'normal' | 'notes'
   lifecycle: ProjectLifecycle
   icon: string | null
   created_by_agent: string | null
   member_agents: number
 }
-const projectCols = 'id, name, owner_id, flavor, lifecycle, icon, created_by_agent, member_agents'
+const projectCols = 'id, name, owner_id, lifecycle, icon, created_by_agent, member_agents'
 
 const subjectCols = (s: Subject): [string, string] => ('user' in s ? ['user', s.user] : ['agent', s.agent])
 const now = () => new Date().toISOString()
@@ -384,29 +382,11 @@ export function createAinaDb(db: Db) {
     id: r.id as ProjectId,
     name: r.name,
     owner: r.owner_id as UserId,
-    flavor: r.flavor,
     lifecycle: r.lifecycle,
     icon: r.icon,
     createdByAgent: r.created_by_agent as AgentId | null,
     memberAgents: r.member_agents === 1,
   })
-
-  const insertProject = (p: ProjectFacts & { createdReason: string | null }) =>
-    db.run(
-      'INSERT INTO projects (id, name, owner_id, flavor, lifecycle, icon, created_by_agent, member_agents, created_reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [
-        p.id,
-        p.name,
-        p.owner,
-        p.flavor,
-        p.lifecycle,
-        p.icon,
-        p.createdByAgent,
-        p.memberAgents ? 1 : 0,
-        p.createdReason,
-        now(),
-      ],
-    )
 
   const queueEvent = (project: ProjectId, event: ChangeRecord) =>
     db.run('INSERT INTO event_outbox (id, project_id, body) VALUES (?, ?, ?)', [
@@ -428,10 +408,7 @@ export function createAinaDb(db: Db) {
     addresses: createAddressTable(db),
     terminal: createTerminalTables(db),
 
-    /**
-     * A new account always comes with its notes project, in the same transaction. `id` is given when a
-     * passkey ceremony had to name the account before it existed.
-     */
+    /** `id` is given when a passkey ceremony had to name the account before it existed. */
     createUser(input: {
       id?: UserId
       username: string
@@ -439,39 +416,21 @@ export function createAinaDb(db: Db) {
       isAdmin?: boolean
       timezone?: string
       passwordHash?: string
-    }): {
-      userId: UserId
-      notesProjectId: ProjectId
-    } {
-      const userId = input.id ?? newId.user()
-      const notesProjectId = newId.project()
-      transaction(() => {
-        db.run(
-          'INSERT INTO users (id, username, name, is_admin, timezone, notes_project_id, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-          [
-            userId,
-            input.username,
-            input.name,
-            input.isAdmin ? 1 : 0,
-            input.timezone ?? 'UTC',
-            notesProjectId,
-            input.passwordHash ?? null,
-            now(),
-          ],
-        )
-        insertProject({
-          id: notesProjectId,
-          name: text.defaults.notesName,
-          owner: userId,
-          flavor: 'notes',
-          lifecycle: 'active',
-          icon: null,
-          createdByAgent: null,
-          memberAgents: false,
-          createdReason: null,
-        })
-      })
-      return { userId, notesProjectId }
+    }): UserId {
+      const id = input.id ?? newId.user()
+      db.run(
+        'INSERT INTO users (id, username, name, is_admin, timezone, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [
+          id,
+          input.username,
+          input.name,
+          input.isAdmin ? 1 : 0,
+          input.timezone ?? 'UTC',
+          input.passwordHash ?? null,
+          now(),
+        ],
+      )
+      return id
     },
 
     /** An admin's word outlasts the identity service's, so it takes over an account that one disabled. */
@@ -1024,7 +983,20 @@ export function createAinaDb(db: Db) {
 
     createProject(p: ProjectFacts & { createdReason: string | null }, event: ChangeRecord, agentGrant?: GrantRole) {
       db.tx(() => {
-        insertProject(p)
+        db.run(
+          'INSERT INTO projects (id, name, owner_id, lifecycle, icon, created_by_agent, member_agents, created_reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [
+            p.id,
+            p.name,
+            p.owner,
+            p.lifecycle,
+            p.icon,
+            p.createdByAgent,
+            p.memberAgents ? 1 : 0,
+            p.createdReason,
+            now(),
+          ],
+        )
         if (p.createdByAgent && agentGrant) {
           db.run(
             'INSERT INTO grants (subject_kind, subject_id, project_id, role, granted_by, created_at) VALUES (?, ?, ?, ?, ?, ?)',
