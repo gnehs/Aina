@@ -600,3 +600,15 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 577. **只有還沒 `ready` 的子程序能說「我鎖不上」。** 之後它可能已經被攻破，那句話會停用所有人的功能。
 578. **`bun:ffi` 列進 `packageHomes`。** 只有 `isolate/` 和 `programs/footprint.ts` 能直接呼叫系統。
 579. **建置用到的平台路徑移到 `apps/platform.ts`。** `build.ts` 在伺服器裡要告訴 `isolate` 哪些資料夾可以讀，從 `bundle.ts` 拿會讓伺服器載入 esbuild。
+
+**刪除專案（決定 36）**
+
+650. **`project_deletions` 沒有「清完了」的欄位。** 每次都拿清單上的編號去看磁碟，還有東西就清。記一個完成的旗標，就要處理「旗標寫了、檔案其實還在」；不記就沒有這個狀態。一個編號只看幾個路徑，清單很長也不費時。
+651. **提供服務的程式拿到的 `paths` 會先問專案還在不在（`store/paths.ts` 的 `pathsOfExisting`）。** 很多地方在 `await` 之後會 `mkdir` 專案的資料夾。只在每一處檢查一定會漏，所以擋在組出路徑的那一步。只有 `openAina` 和 `actions/deletion.ts` 用沒擋的那一份。
+652. **刪檔前先截成 0。** 只 `unlink` 時，已經打開檔案的下載會繼續送完。把回應包成自己的 `ReadableStream` 可以立刻斷線，但會失去 `Content-Length`，所以不用。硬連結（有人拿它做備份）不截，只刪這個名字。
+653. **`aina.db` 開 `PRAGMA secure_delete`，刪除後做一次 checkpoint。** 不開的話，刪掉的列會留在空白頁裡，`-wal` 也有刪除前的那一頁。
+654. **專案刪掉時還在跑的動作一律回 `not_found`（`actions/invoke.ts`）。** 它可能死在關掉的資料庫、不見的檔案或被停掉的 git，每一種的錯誤都不同，但對呼叫的人來說都是「專案不存在」。
+655. **瀏覽器程式把交給網頁的檔案按人和專案分開放（`users/.incoming/`）。** 原本全部放在一起，直到程式重開才清，專案刪掉後檔案庫的內容會留在那裡。
+656. **清理時每個項目各自接住錯誤，全部試過才丟 `AggregateError`（`store/removal.ts`）。** 審查發現 NAS 放的 `@eaDir` 和 `.DS_Store` 會讓 `data.db` 永遠留著，或讓所有刪掉的專案都清不掉。
+657. **`places` 寫明誰刪（`by`）。** 只靠 `lstat` 再 `readdir`，中間換成連結就會走出去，而 Bun 沒有 `openat`。所以有程式在裡面寫東西的資料夾，等它說都停了才刪。
+658. **APP 的建置不中斷，建完就丟掉。** 它在有時限的子程序裡，手上只有給它的原始碼。`builds.add` 先寫檔再寫列，但專案刪掉後 `store.paths` 會丟 `not_found`，所以寫不出檔案。
