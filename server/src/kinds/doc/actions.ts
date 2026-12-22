@@ -301,7 +301,7 @@ export const putBlocks = defineAction({
   },
   run(tx, input, sent) {
     docNode(tx, input.nodeId)
-    checkPictures(tx, loadDoc(tx, input.nodeId), sent.values())
+    checkPictures(tx, loadDoc(tx, input.nodeId), sent.values(), text.doc.issues.notAPictureToPerson)
     applySave(tx, input.nodeId, sent, input.puts, input.deletes)
     return { saved: input.puts.length, deleted: input.deletes.length }
   },

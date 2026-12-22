@@ -4,7 +4,9 @@
  * the server refuses leaves no block and goes through on 重試. Text copied from another site brings links,
  * and nothing is fetched from it. A picture comes from the library through 「/」 and through the button, gets
  * alt text and a width, and keeps its room while its bytes are on the way. The agent writes one in
- * Markdown. A deleted file and a new version show a quiet line with no name in it. A phone, light and dark.
+ * Markdown. A new version of a file leaves the doc showing the one it names; a deleted file shows a quiet line
+ * with no name in it. A phone, light and dark. Then the keyboard alone, a paste into another project, and a
+ * plain HTTP address on a LAN name.
  *
  * Screenshots go to web/out/doc-images/, the chosen ones to docs/decisions/assets/doc-images-*.png. Exits
  * non-zero on any failed step or console error (CSP violations included).
@@ -38,9 +40,10 @@ const SECRET = '內部樓層圖'
 
 const { step, open, shot, finish } = createScript({
   name: 'doc-images',
-  // The upload this script has the server refuse, and BlockNote's own drop handler, which warns when a file
-  // is let go while a picture is selected and then carries on.
-  expected: /status of 413|TextSelection endpoint not pointing into a node with inline content/,
+  // The upload this script has the server refuse; BlockNote's own drop handler, which warns when a file is let
+  // go while a picture is selected and then carries on; and the policy stopping the editor's copy of a picture
+  // from loading its aina:// address (decision 37).
+  expected: /status of 413|TextSelection endpoint not pointing into|image 'aina:\/\/|img-src blocked aina/,
   pictures: {
     uploading: 'doc-images-uploading',
     written: 'doc-images-written',
@@ -170,10 +173,13 @@ try {
     await give(page, 'paste', {
       files: [{ name: 'image.png', type: 'image/png', base64: await drawn(page, 900, 600, 20) }],
     })
+    // The upload panel says how it is getting on; the doc lists only the ones that fail.
+    await page.locator('.uploads-summary', { hasText: '正在上傳' }).waitFor()
     await page
-      .getByText(/正在上傳 圖片-/)
+      .getByText(/圖片-\w{8}\.png/)
       .first()
       .waitFor()
+    assert((await page.locator('.doc-uploads').count()) === 0, 'the doc lists an upload that has not failed')
     assert((await images.count()) === 0, 'a block was made before the upload ended')
     await shot(page, 'uploading')
     held.resolve()
@@ -313,7 +319,7 @@ try {
     assert((await read()).includes(`![嵐山竹林](aina://file/${file?.id}/1?size=480x640)`), await read())
   })
 
-  await step(page, '檔案刪掉或換新版時顯示安靜的佔位，不帶檔名', async () => {
+  await step(page, '換新版時照舊顯示原本那版並標「有新版」，刪掉才是不帶檔名的佔位', async () => {
     const upload = async (name: string, base64: string) => {
       await page.evaluate(
         async ([p, n, b]) => {
@@ -339,7 +345,10 @@ try {
     await loaded(page, 7)
     await saved(page)
     await upload(`${SECRET}.png`, await drawn(page, 400, 200, 200))
-    await page.getByText('這張圖片的檔案換了新版').waitFor()
+    await page.getByText('有新版').waitFor()
+    await loaded(page, 7)
+    const newest = images.last()
+    assert((await newest.getAttribute('src'))?.endsWith('/1'), 'not the version the doc names')
     const gone = (await library()).find((f) => f.name.startsWith('竹林-'))
     await call(page, 'files.delete', { projectId, basis: await basis(), fileIds: [gone?.id] })
     await page.getByText('這張圖片現在看不到').first().waitFor()
@@ -347,8 +356,18 @@ try {
     await shot(page, 'quiet')
     const shown = await page.locator('.doc').innerHTML()
     assert(!shown.includes(SECRET) && !shown.includes('竹林-'), 'a file name shows')
+    // Someone who may only read sees the picture, and nothing to press.
+    const left = 7 - (await page.locator('.doc-image-quiet').count())
+    await call(page, 'projects.retire', { projectId })
+    await page.reload()
+    await loaded(page, left)
+    assert((await page.getByText('有新版').count()) === 0, 'a reader is told of a new version')
+    assert((await page.getByRole('button', { name: /改用新版|圖片設定/ }).count()) === 0, 'a reader has buttons')
+    await call(page, 'projects.activate', { projectId })
+    await page.reload()
+    await loaded(page, left)
     await page.getByRole('button', { name: '改用新版' }).click()
-    await page.getByText('這張圖片的檔案換了新版').waitFor({ state: 'detached' })
+    await page.getByText('有新版').waitFor({ state: 'detached' })
     await saved(page)
     assert((await read()).includes('/2?size=400x200'), await read())
   })
@@ -394,6 +413,105 @@ try {
       await phone.context.close()
     })
   }
+  const inEditor = () => page.evaluate(() => !!document.activeElement?.closest('.bn-editor'))
+  const newDoc = async (title: string, project = projectId) => {
+    const at = (await call<{ basis: number }>(page, 'projects.get', { projectId: project })).basis
+    const node = { projectId: project, basis: at, parentId: null, kind: 'doc', title }
+    return (await call<{ id: string }>(page, 'tree.create_node', node)).id
+  }
+
+  await step(page, '只用鍵盤打開圖片設定', async () => {
+    nodeId = await newDoc('鍵盤')
+    await page.goto(`${BASE}/p/${projectId}/n/${nodeId}`)
+    await editor.click()
+    await page.keyboard.type('上面一行')
+    await page.keyboard.press('Enter')
+    await give(page, 'paste', {
+      files: [{ name: 'key.png', type: 'image/png', base64: await drawn(page, 500, 300, 190) }],
+    })
+    await loaded(page, 1)
+    await saved(page)
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('End')
+    await page.keyboard.press('ArrowDown')
+    await page.locator('.doc-toolbar-image').waitFor()
+    await page.keyboard.press('Tab')
+    assert(
+      await page.evaluate(() => document.activeElement?.classList.contains('doc-toolbar-image')),
+      'Tab did not reach the toolbar button',
+    )
+    await page.keyboard.press('Enter')
+    const dialog = page.getByRole('dialog', { name: '圖片設定' })
+    await dialog.waitFor()
+    const alt = dialog.getByLabel('替代文字')
+    for (let i = 0; i < 6 && !(await alt.evaluate((el) => el === document.activeElement)); i++) {
+      await page.keyboard.press('Tab')
+    }
+    await page.keyboard.type('鍵盤寫的說明')
+    await page.keyboard.press('Enter')
+    await page.getByRole('img', { name: '鍵盤寫的說明' }).waitFor()
+    await dialog.waitFor({ state: 'detached' })
+    await saved(page)
+    assert(await inEditor(), 'focus did not come back to the doc')
+  })
+
+  await step(page, '貼上別的專案的圖片：留下替代文字，通知，之後打的字照樣存', async () => {
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('End')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ControlOrMeta+c')
+    const other = (await call<{ id: string }>(page, 'projects.create', { name: '別的專案' })).id
+    const there = await newDoc('貼過來', other)
+    await page.goto(`${BASE}/p/${other}/n/${there}`)
+    await editor.click()
+    await page.keyboard.press('ControlOrMeta+v')
+    await page.getByText('這張圖片在別的專案，請重新上傳').waitFor()
+    await editor.getByText('鍵盤寫的說明').click()
+    await page.keyboard.press('End')
+    await page.keyboard.type('後來打的字')
+    await saved(page)
+    const doc = await call<{ markdown: string }>(page, 'doc.read', { projectId: other, nodeId: there })
+    assert(doc.markdown.includes('後來打的字') && !doc.markdown.includes('aina://'), doc.markdown)
+  })
+
+  await step(page, '區網的一般 HTTP 網址：貼上和從檔案庫挑都能用', async () => {
+    const lanBase = `http://aina.test:${PORT + 1}`
+    const lanServer = startServer(join(work, 'lan'), PORT + 1, {
+      AINA_ORIGIN: lanBase,
+      AINA_BROWSER: 'off',
+      AINA_TERMINAL: 'off',
+    })
+    // aina.test resolves to this machine, never through a proxy from the environment.
+    const lanBrowser = await chromium.launch({
+      args: ['--host-resolver-rules=MAP aina.test 127.0.0.1', '--proxy-server=direct://'],
+    })
+    try {
+      const lan = (await open(lanBrowser)).page
+      await lan.goto(await setupLink(lanServer))
+      await lan.locator('input[name="username"]').fill('ann')
+      await lan.locator('input[name="displayName"]').fill('小安')
+      await lan.getByRole('button', { name: '建立並登入' }).click()
+      await lan.getByRole('navigation', { name: '側邊欄' }).waitFor()
+      assert(!(await lan.evaluate(() => window.isSecureContext)), 'this address is a secure context')
+      const project = (await call<{ id: string }>(lan, 'projects.create', { name: '區網' })).id
+      const at = (await call<{ basis: number }>(lan, 'projects.get', { projectId: project })).basis
+      const node = { projectId: project, basis: at, parentId: null, kind: 'doc', title: '區網' }
+      const id = (await call<{ id: string }>(lan, 'tree.create_node', node)).id
+      await lan.goto(`${lanBase}/p/${project}/n/${id}`)
+      await lan.locator('.bn-editor').click()
+      await give(lan, 'paste', {
+        files: [{ name: 'image.png', type: 'image/png', base64: await drawn(lan, 300, 200, 60) }],
+      })
+      await loaded(lan, 1)
+      await lan.getByRole('button', { name: '插入圖片' }).click()
+      await lan.getByRole('button', { name: /插入 圖片-/ }).click()
+      await loaded(lan, 2)
+      await saved(lan)
+    } finally {
+      await lanBrowser.close()
+      await stopServer(lanServer)
+    }
+  })
   await browser.close()
 } finally {
   await stopServer(server)

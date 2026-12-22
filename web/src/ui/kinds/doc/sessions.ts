@@ -1,11 +1,11 @@
 /** The open docs of this tab, each joined to the server. */
 import { api } from '../../../api/client'
 import type { NodeId, ProjectId } from '../../../domain'
-import { actorName } from '../../../state/feedback'
+import { actorName, notify } from '../../../state/feedback'
 import { keepStranded } from '../../../state/stranded'
 import { getWorkspace, nodeById, workspace } from '../../../state/workspace'
 import { text } from '../../../text'
-import { normalize } from './blocks'
+import { normalize, parseStoredImage } from './blocks'
 import { DocSession, type DocState, type Link } from './session'
 
 export function serverLink(projectId: ProjectId, nodeId: NodeId): Link {
@@ -42,6 +42,22 @@ export function serverLink(projectId: ProjectId, nodeId: NodeId): Link {
         }
       }
       return who
+    },
+    async missingPictures(urls) {
+      const list = async (deleted: boolean) => {
+        const r = await api.call('files.list', { projectId, deleted, limit: 20_000 })
+        return r.unchanged ? [] : r.files
+      }
+      const files = new Map([...(await list(false)), ...(await list(true))].map((f) => [f.id as string, f.version]))
+      return new Set(
+        urls.filter((url) => {
+          const at = parseStoredImage(url)
+          return !!at && (files.get(at.fileId) ?? 0) < at.version
+        }),
+      )
+    },
+    lostPictures(why) {
+      notify(why === 'purged' ? text.doc.image.purged : text.doc.image.elsewhere)
     },
     inTree() {
       const tree = getWorkspace().trees[projectId]

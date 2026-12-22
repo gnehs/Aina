@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { parseBlock } from '../../../../../server/src/kinds/doc/blocks'
-import { type Block, imageBlockFor, insertedAfter, linkedExternal } from './blocks'
+import { type Block, droppedPictures, imageBlockFor, insertedAfter, linkedExternal } from './blocks'
 
 const plain = { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' }
 const line = (id: string, words: string): Block => ({
@@ -31,4 +31,14 @@ test('a picture from another site becomes a link the server takes; one already h
   for (const b of [kept, link, dropped, empty]) expect(parseBlock(JSON.stringify(b)).ok).toBe(true)
   const held = [web('https://example.com/a.png')]
   expect(linkedExternal(held, new Set(['https://example.com/a.png']))).toBe(held)
+})
+
+test('a picture the library does not have is left as its alt text', () => {
+  const url = 'aina://file/fl_00000000000000000000000000/1'
+  const image = { id: 'a', type: 'image', props: { url, name: '地圖' }, children: [] }
+  const doc = [image]
+  expect(droppedPictures(doc, new Set())).toBe(doc)
+  expect(droppedPictures(doc, new Set([url]))).toMatchObject([
+    { id: 'a', type: 'paragraph', content: [{ type: 'text', text: '地圖' }] },
+  ])
 })

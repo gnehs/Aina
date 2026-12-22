@@ -11,7 +11,7 @@ import { DocEditor, jumpToBlock } from './doc/DocEditor'
 import { ImageSettings, PendingPictures, PicturePicker, PictureSettings } from './doc/images'
 import { addPictures, contentPath, sizeOf, usePendingPictures } from './doc/pictures'
 import type { DocEditor as Editor } from './doc/schema'
-import type { DocSession, OpenClash } from './doc/session'
+import { type DocSession, newId, type OpenClash } from './doc/session'
 import { sessionFor, statusText } from './doc/sessions'
 
 const POLL_MS = 3000
@@ -147,7 +147,7 @@ function Doc({ projectId, nodeId, editable }: { projectId: ProjectId; nodeId: No
   const upload = (files: File[], after: string | null) => addPictures({ projectId, nodeId, session }, files, after)
   const choose = async (file: FileInfo, after: string | null) => {
     const size = await sizeOf(contentPath(projectId, file.id, file.version))
-    session.insert(imageBlockFor(crypto.randomUUID(), file.id, file.version, size), after)
+    session.insert(imageBlockFor(newId(), file.id, file.version, size), after)
   }
   return (
     <section
@@ -212,7 +212,15 @@ function Doc({ projectId, nodeId, editable }: { projectId: ProjectId; nodeId: No
         />
       ) : null}
       {settingsOf && editor ? (
-        <PictureSettings editor={editor} blockId={settingsOf} onClose={() => setSettingsOf(null)} />
+        <PictureSettings
+          editor={editor}
+          blockId={settingsOf}
+          onClose={() => {
+            setSettingsOf(null)
+            // Back to the picture: the button that opened this may be gone with the toolbar.
+            requestAnimationFrame(() => editor.focus())
+          }}
+        />
       ) : null}
     </section>
   )
