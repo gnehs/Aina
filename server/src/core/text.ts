@@ -374,7 +374,7 @@ export const text = {
       badValue: {
         text: (column: string, got: string) => `「${column}」是文字欄，不能存「${got}」`,
         number: (column: string, got: string) =>
-          `「${column}」是數字欄，看不懂「${got}」。請只寫數字，例如 1200 或 3.5`,
+          `「${column}」是數字欄，存不了「${got}」。請只寫數字，例如 1200 或 3.5，最多 15 位；不拿來算的編號請放在文字欄`,
         date: (column: string, got: string) =>
           `「${column}」是日期欄，看不懂「${got}」。請寫 2026-04-01，有時間就寫 2026-04-01T09:30`,
         bool: (column: string, got: string) => `「${column}」是勾選欄，看不懂「${got}」。請寫 true 或 false`,

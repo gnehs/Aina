@@ -357,13 +357,16 @@ describe('values fit their columns', () => {
   test.each([
     ['預算', '約三百', '只寫數字'],
     ['預算', '0912345678', '只寫數字'],
+    ['預算', '1234567890123456', '15 位'],
+    ['預算', Number('12345678901234567890'), '15 位'],
+    ['預算', 2 ** 53, '15 位'],
     ['日期', '2026-02-30', '2026-04-01'],
     ['日期', '明天', '2026-04-01'],
     ['類別', '美食', 'addOptions'],
     ['網站', 'javascript:alert(1)', 'https://'],
     ['去過', '也許', 'true'],
     ['預箅', '1', '現有的欄位'],
-  ])('%s refuses %s and says how to write it', async (column, given, hint) => {
+  ])('%s refuses %p and says how to write it', async (column, given, hint) => {
     const { w, schema, write, query } = await setup()
     value(
       await schema([
