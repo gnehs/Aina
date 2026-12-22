@@ -53,6 +53,8 @@ export interface ReadView {
   wholeProject(): boolean
   /** The folder of the app this reader comes through; null for everyone else. */
   appFolder(): AppFolder | null
+  /** Where an app that is visible here keeps its files, or null when it has kept none yet. */
+  folderOfApp(id: NodeId): string | null
   /** Whether this is a person looking through a web page an agent wrote, and not the person or an agent. */
   throughApp(): boolean
   /** How many rows of `table` a visible node has, of those matching `where`. The table must keep its node in `node_id`. */
@@ -227,6 +229,7 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
       folder ??= loadFolder(app.page.id)
       return folder
     },
+    folderOfApp: (id) => (load().visible.has(id) ? loadFolder(id).path : null),
     countOf<R extends Row & { node_id: string }>(table: TableDef<R>, node: NodeId, where: Partial<R> = {}) {
       view.node(node)
       const w = whereOf(table, { ...where, node_id: node })

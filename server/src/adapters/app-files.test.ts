@@ -188,7 +188,8 @@ describe('the folder follows the app', () => {
     await p.upload('二.txt', '二')
     expect(await paths(files)).toEqual(['相片牆/一.txt', '相片牆/二.txt'])
     const marks = async () => (await files.list()) as unknown as { appFolders: unknown }
-    expect((await marks()).appFolders).toEqual([{ folder: '相片牆', nodeId: app.id, title: '回憶' }])
+    expect((await marks()).appFolders).toEqual([{ folder: '相片牆', nodeId: app.id, title: '回憶', icon: null }])
+    expect(await overview(s.world, ann.session, project, app.id)).toMatchObject({ filesFolder: '相片牆' })
     await files.write('files.move_folder', { from: '相片牆', to: '旅行/照片' })
     expect((await p.list()).sort()).toEqual(['一.txt', '二.txt'])
     await files.write('files.move_folder', { from: '旅行', to: '出門' })

@@ -10,6 +10,7 @@ import { getWorkspace, useWorkspace, workspace } from './workspace'
 type Listed = Extract<Output<'files.list'>, { unchanged: false }>
 export type FileInfo = Listed['files'][number]
 export type FileUsage = Listed['usage']
+export type AppFolder = Listed['appFolders'][number]
 type ConflictRow = Extract<ActionError, { code: 'conflict' }>['rows'][number]
 export type FileVersion = Output<'files.get'>['versions'][number]
 
@@ -21,6 +22,8 @@ export type Library =
       readonly files: readonly FileInfo[]
       readonly total: number
       readonly usage: FileUsage
+      /** Folders that apps keep their files in. */
+      readonly appFolders: readonly AppFolder[]
     }
 
 /** The most the server lists at once. Past it the page says that the list is cut. */
@@ -102,7 +105,7 @@ function libraryOf(held: Held, list: List): Library {
       for (const l of held.locals) if (l.files) files = l.files(files)
     }
     const total = answer.total + files.length - answer.files.length
-    list.shown = { status: 'ready', files, total, usage: answer.usage }
+    list.shown = { status: 'ready', files, total, usage: answer.usage, appFolders: answer.appFolders }
   }
   return list.shown
 }

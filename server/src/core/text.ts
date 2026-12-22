@@ -881,7 +881,7 @@ export const text = {
         here
           ? `直接在 Aina 裡改：repo 在工作資料夾的 ~/app，不用 clone、登入或安裝套件。用 read_file 和 edit_file 改 app/${dir}/，再用 run_command 跑 cd ~/app && bun run typecheck，然後 git add、git commit、git push。要讓人邊看邊改，用 run_command 跑 cd ~/app/${dir} && aina-dev（waitSeconds 填 0，timeout 填 3600），再請他打開 devUrl。你自己的電腦有開發環境時，也可以 git clone 出去改（帳號隨意填，密碼是你的 Aina token）`
           : `先 git clone（帳號隨意填，密碼是你的 Aina token），再改 ${dir}/`
-      }。完整說明在 repo 根目錄的 AGENTS.md。git push 之後平台會自動建置，push 的輸出和 get_app 都看得到結果。讀寫資料用 @aina/sdk，畫面用 components 列的 @aina/ui 元件，要用到的節點編號先寫進 ${dir}/aina.json。資料庫的表用 database('節點編號').table('表名') 讀、寫和監看，React 用 useRows({ database, table })，好幾張表要一起成功或失敗用 writeTables，錯誤的 code 是 conflict 就重讀再試；有哪些表和欄位先用 list_tables 查。建置成功後自己先試：browser_open 的 app 填這個節點和 version: preview，再用 browser_devtools 看主控台，有錯就修（要主人先允許你用瀏覽器）。上線要由人按，做好後用 request_app_publish 說明改了什麼`,
+      }。完整說明在 repo 根目錄的 AGENTS.md。git push 之後平台會自動建置，push 的輸出和 get_app 都看得到結果。讀寫資料用 @aina/sdk，畫面用 components 列的 @aina/ui 元件，要用到的節點編號先寫進 ${dir}/aina.json。上傳的檔案放在這個 APP 自己的檔案庫資料夾，不用宣告，用 files.upload。資料庫的表用 database('節點編號').table('表名') 讀、寫和監看，React 用 useRows({ database, table })，好幾張表要一起成功或失敗用 writeTables，錯誤的 code 是 conflict 就重讀再試；有哪些表和欄位先用 list_tables 查。建置成功後自己先試：browser_open 的 app 填這個節點和 version: preview，再用 browser_devtools 看主控台，有錯就修（要主人先允許你用瀏覽器）。上線要由人按，做好後用 request_app_publish 說明改了什麼`,
     /** Also with every get_app: the components an app's screen is made of. */
     uiCatalog: (lines: string, example: string) =>
       `import { … } from '@aina/ui'。樣式會自己載入，深色、手機和鍵盤都處理好了，不用另外寫 CSS。

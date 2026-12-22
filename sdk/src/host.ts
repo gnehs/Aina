@@ -36,23 +36,44 @@ const renew = () => {
   return changing
 }
 
-const send = (path: string, init: RequestInit) =>
-  fetch(`${base}_aina/${path}`, {
-    ...init,
-    headers: { ...(init.headers as Record<string, string>), authorization: `Bearer ${keys.token}` },
+type OnSent = (bytes: number) => void
+
+/** fetch() cannot say how much of an upload has left, so one that wants to know goes by XMLHttpRequest. */
+const upload = (url: string, init: RequestInit & { headers: Record<string, string> }, onSent: OnSent) =>
+  new Promise<Response>((resolve, reject) => {
+    const { signal } = init
+    if (signal?.aborted) return reject(signal.reason)
+    const xhr = new XMLHttpRequest()
+    const stop = () => xhr.abort()
+    signal?.addEventListener('abort', stop)
+    xhr.upload.onprogress = (e) => onSent(e.loaded)
+    xhr.onloadend = () => {
+      signal?.removeEventListener('abort', stop)
+      if (xhr.status === 0) reject(signal?.aborted ? signal.reason : new TypeError('no answer'))
+      else resolve(new Response(xhr.responseText, { status: xhr.status }))
+    }
+    xhr.open(init.method ?? 'GET', url)
+    for (const [name, value] of Object.entries(init.headers)) xhr.setRequestHeader(name, value)
+    xhr.send(init.body as XMLHttpRequestBodyInit)
   })
+
+const send = (path: string, init: RequestInit, onSent?: OnSent): Promise<Response> => {
+  const url = `${base}_aina/${path}`
+  const headers = { ...(init.headers as Record<string, string>), authorization: `Bearer ${keys.token}` }
+  return onSent ? upload(url, { ...init, headers }, onSent) : fetch(url, { ...init, headers })
+}
 
 /**
  * A request to Aina as this page. The token is changed first when it is about to run out, and once more
  * when Aina says it has: performance.now() may stand still while a computer sleeps.
  */
-export async function request(path: string, init: RequestInit = {}): Promise<Response> {
+export async function request(path: string, init: RequestInit = {}, onSent?: OnSent): Promise<Response> {
   if (changing || performance.now() > expiresAt - 60_000) await renew()
   const used = keys.token
-  const res = await send(path, init)
+  const res = await send(path, init, onSent)
   if (res.status !== 401) return res
   if (used === keys.token) await renew()
-  const second = await send(path, init)
+  const second = await send(path, init, onSent)
   if (second.status === 401) again()
   return second
 }
@@ -62,8 +83,8 @@ export const report = (path: string, init: RequestInit) => send(path, { ...init,
 
 const hour = 60 * 60_000
 const addresses = new Map<string, { url: string; until: number }>()
-/** The address of one version of a file. The same one for half an hour, so a picture is not loaded again at every render. */
-export function fileAddress(file: string, version: number): string {
+/** The address of one version of a file, or of the current one without a version. The same one for half an hour, so a picture is not loaded again at every render. */
+export function fileAddress(file: string, version = 0): string {
   const now = Date.now() + ahead
   const name = `${file}/${version}`
   const had = addresses.get(name)

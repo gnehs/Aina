@@ -400,6 +400,8 @@ export function createApps(deps: AppDeps) {
           here && atLeast(h.role, 'develop') && hasTerminal(view)
             ? `${deps.siteUrl}${pathOf({ label, at: { kind: 'dev' } })}`
             : null,
+        /** Where its files are in the library now. People move and rename it, so the code never names it. */
+        filesFolder: view.folderOfApp(nodeId),
         head: headOf(view),
         building: running.has(nodeId),
         latest: latest && {

@@ -3,7 +3,15 @@ import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import type { Project } from '../../domain'
 import { actorName } from '../../state/feedback'
-import { beginEdit, contentUrl, type FileInfo, type FileUsage, type FileVersion, library } from '../../state/files'
+import {
+  type AppFolder,
+  beginEdit,
+  contentUrl,
+  type FileInfo,
+  type FileUsage,
+  type FileVersion,
+  library,
+} from '../../state/files'
 import { text } from '../../text'
 import { absoluteTime, fileSize, relativeTime } from '../format'
 import { Field } from '../main/Details'
@@ -25,6 +33,7 @@ type Props = {
   files: readonly FileInfo[]
   known: readonly string[]
   usage: FileUsage
+  apps: ReadonlyMap<string, AppFolder>
   readOnly: boolean
   trash: boolean
   actions: FileActions
@@ -32,7 +41,7 @@ type Props = {
 
 /** The details panel's content: what is selected, or the library itself when nothing is. */
 export function FileDetails(props: Props) {
-  const { project, rows, files, known, usage, readOnly, trash, actions } = props
+  const { project, rows, files, known, usage, apps, readOnly, trash, actions } = props
   const [draft, setDraft] = useState('')
   const [only] = rows
   if (!only) {
@@ -51,6 +60,7 @@ export function FileDetails(props: Props) {
   }
   const inside = filesIn(rows, files)
   const single = rows.length === 1 && only.kind === 'file' ? only.file : null
+  const app = rows.length === 1 && only.kind === 'folder' && !trash ? apps.get(only.path) : undefined
   const total = fileSize(inside.reduce((n, f) => n + f.size, 0))
 
   return (
@@ -110,6 +120,12 @@ export function FileDetails(props: Props) {
           <Field label={text.files.field.contents}>{text.files.count(inside.length)}</Field>
         )}
         <Field label={text.files.field.size}>{total}</Field>
+        {app ? (
+          <Field label={text.files.field.app}>
+            {app.title}
+            <span className="muted">{text.files.ofAppHint}</span>
+          </Field>
+        ) : null}
         {single ? (
           <>
             <Field label={text.files.field.folder}>{single.folder || text.files.top}</Field>
