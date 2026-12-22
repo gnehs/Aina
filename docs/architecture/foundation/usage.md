@@ -161,10 +161,10 @@ test('只授權 A 的 token 讀 B 的節點，回應和專案不存在逐位元�
 | `GET /auth/invite/<代碼>` | 接受邀請的表單：顯示名稱，加上密碼或 passkey 其中一種。全站關掉密碼登入時只有 passkey |
 | `POST /auth/invite/<代碼>` | 用密碼接受：`username`（邀請沒指定時）、`displayName`、`password`、`timezone`。成功 303 導回 `/`，新帳號自動有筆記專案。名稱已有人用時回 422，每張邀請最多回答 5 次，之後作廢；關掉密碼登入時回 403 |
 | `POST /auth/invite/<代碼>/passkey/options`、`…/passkey` | 用 passkey 接受：先拿建立 passkey 的挑戰（帶帳號欄位，這一步不查名稱），再送 `credential.toJSON()`；名稱已有人用時這一步回 409，同樣計入 5 次 |
-| `GET /auth/reset/<代碼>`、`POST /auth/reset/<代碼>` | 重設連結：設新密碼（`password`），或走 `…/passkey/options` 和 `…/passkey` 新增一把 passkey。完成後原本的密碼、所有 passkey、所有登入和認得的瀏覽器都清掉，只留新設的那一種，並寫進帳號安全紀錄。產生連結的管理員已不是啟用中的管理員時連結失效。關掉密碼登入時只能用 passkey |
+| `GET /auth/reset/<代碼>`、`POST /auth/reset/<代碼>` | 重設連結：設新密碼（`password`），或走 `…/passkey/options` 和 `…/passkey` 新增一把 passkey。完成後原本的密碼、所有 passkey、所有 SSO 連結（包括以前解除的）、所有登入和認得的瀏覽器都清掉，只留新設的那一種，並寫進帳號安全紀錄。產生連結的管理員已不是啟用中的管理員時連結失效。關掉密碼登入時只能用 passkey |
 | `POST /auth/sso/start` | `{ purpose: 'login', returnTo?, timezone }`，或 `{ purpose: 'link' }`（要已經登入）。回 `{ ok, url }`，由頁面自己前往 `url`；同時設 10 分鐘的 `aina_sso` cookie（只送到 callback、`SameSite=Lax`）。身分服務連不上回 503 `sso_unavailable`，沒有設定 SSO 回 404 |
 | `POST /auth/invite/<代碼>/sso`、`POST /auth/reset/<代碼>/sso` | 用 SSO 接受邀請（帶帳號欄位）或完成重設，回應同上 |
-| `GET /auth/sso/callback` | 身分服務導回來的網址。成功 303 到 `returnTo`、`/settings`（連結）或 `/`（邀請和重設）。失敗 303 回出發的頁面，帶 `?sso=<原因>`，原因是 `auth/sso.ts` 的 `SsoFailure`。停用、不在群組、被名冊關掉都是同一個 `not_allowed` |
+| `GET /auth/sso/callback` | 身分服務導回來的網址。成功 303 到 `returnTo`、`/settings`（連結）或 `/`（邀請和重設）。失敗 303 回出發的頁面，帶 `?sso=<原因>`，原因是 `auth/sso.ts` 的 `SsoFailure`。停用、不在群組（包括靠群組建立帳號後離開的人）、被名冊關掉都是同一個 `not_allowed` |
 
 連結無效、已用過、過期，或建立管理員時已經有帳號，回應都是同一個 404 頁面，逐位元組相同。次數限制的鍵和數字在 `auth/limits.ts`。
 
@@ -207,15 +207,15 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 | `admin.revoke_invite` | `{ inviteId }` | `{}` |
 | `admin.create_reset_link` | `{ userId }` | `{ path, expiresAt }`，24 小時內有效。停用的帳號不能產生 |
 | `admin.revoke_reset_link` | `{ linkId }` | `{}`，寫進對方的帳號安全紀錄 |
-| `admin.set_disabled` | `{ userId, disabled }` | `{}`。停用時登入立刻失效，Agent token 在停用期間回 401；不能停用自己 |
+| `admin.set_disabled` | `{ userId, disabled }` | `{}`。停用時登入立刻失效，給他的重設和登入連結作廢，Agent token 在停用期間回 401；不能停用自己。對身分服務停用的帳號（`disabledBy: 'idp'`）再停用一次，會改成由管理員停用，身分服務就不能恢復它 |
 | `admin.set_admin` | `{ userId, isAdmin }` | `{}`。至少留一位啟用中的管理員 |
 | `admin.settings`、`admin.update_settings` | `{}`、`{ passwordLogin }` | `{ passwordLogin }`。要關掉時，這個網址必須能用 passkey 或有設定 SSO，而且每個啟用中的帳號都要有 passkey 或 SSO 連結，否則回 `not_allowed` 並列出還沒有的人。關掉後伺服器指令的一次性連結仍然可以用 |
-| `admin.sso` | `{}` | `{ sso }`：身分服務、群組、只允許 SSO 的狀態、還沒連結的帳號、SCIM 的網址、token 的產生者和最後使用時間、名冊人數、被拒絕停用的人。沒有設定時 null。不含任何密鑰 |
+| `admin.sso` | `{}` | `{ sso }`：身分服務、群組、只允許 SSO 的狀態、還沒連結的帳號、SCIM 的網址、token 的產生者和最後使用時間、token 是不是只能停用（`limited`）、名冊人數、被拒絕停用的人。沒有設定時 null。不含任何密鑰 |
 | `admin.set_sso_only` | `{ only }` | 同 `admin.sso`。打開時，目前這個登入必須是 15 分鐘內用 SSO 開的，否則回 `not_allowed` |
 | `admin.issue_scim_token` | `{}` | `{ token, endpoint }`，`token` 只回這一次，舊的立刻失效 |
 | `admin.revoke_scim_token` | `{}` | `{}` |
 
-測試 SSO 用 `testing/idp.ts` 的 `startIdp()`：真的 HTTP 和簽章，行為照 Pocket ID v3.3.0，可以弄壞 ID token、換金鑰、停機、變慢，`idp.sync()` 照 Pocket ID 的順序送 SCIM。用 `createWorld(undefined, { origins: [site], sso: idp.config({ group: 'family' }) })` 接上。
+測試 SSO 用 `testing/idp.ts` 的 `startIdp()`：真的 HTTP 和簽章，行為照 Pocket ID v3.3.0，可以弄壞 ID token、加 claim、換掉 userinfo 的回應、換金鑰、停機、變慢，`idp.sync()` 照 Pocket ID 的順序送 SCIM。用 `createWorld(undefined, { origins: [site], sso: idp.config({ group: 'family' }) })` 接上。
 
 ### SCIM
 
@@ -223,7 +223,10 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 
 - `Users`、`Groups`：GET（`filter` 只支援 `userName`、`externalId`、`displayName` 的 `eq`，`startIndex`、`count`）、POST、PUT、PATCH、DELETE。另有唯讀的 `ServiceProviderConfig`。
 - 使用者的 `externalId` 必填、不能改，而且要等於 OIDC 的 `sub`。
-- `active: false` 和 DELETE 立刻停用連結過的帳號。會停用最後一位啟用中的管理員時回 409，什麼都不改。
+- `active: false` 和 DELETE 立刻停用連結過的帳號。會停用最後一位啟用中的管理員時回 409，不停用任何人，管理頁顯示是誰。
+- `active: true` 恢復身分服務停用的帳號，但不恢復管理員身分。
+- token 綁定產生時的 issuer。產生它的人不再是啟用中的管理員時，讓人啟用或加入名冊的請求回 403，停用照常。
+- PATCH 略過 Aina 不用的屬性，其他操作照常生效。
 
 測試裡的 `w.user()` 和 `w.humanSession()` 會建立真的登入狀態，`w.login(userId)` 回傳 cookie 代碼。
 
