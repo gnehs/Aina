@@ -1,10 +1,14 @@
 import type { NodeId, ProjectId } from '../core/ids'
+import type { ProjectRows } from './belongings'
 import type { Db } from './sqlite'
 
 export type AppHost = { readonly label: string; readonly projectId: ProjectId; readonly nodeId: NodeId }
 type HostRow = { label: string; project_id: ProjectId; node_id: NodeId }
 
 const toHost = (r: HostRow): AppHost => ({ label: r.label, projectId: r.project_id, nodeId: r.node_id })
+
+/** What goes with a project (belongings.ts). */
+export const appRows: readonly ProjectRows[] = [{ table: 'app_hosts', where: 'project_id = ?' }]
 
 /** The part of aina.db for apps: the name each has in its address. */
 export function createAppTables(db: Db) {

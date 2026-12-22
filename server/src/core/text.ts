@@ -65,6 +65,8 @@ export const text = {
       `這個 AI 夥伴已經有 ${limit} 個草稿專案，到上限了。請主人先留下或封存其中一些，或改用現有的專案`,
     similarProjects: (list: string) =>
       `你看得到的專案裡已經有相似的：${list}。請優先使用現有的專案；確定要另外建立，再呼叫一次並帶 ignoreSimilar: true`,
+    deleteArchivedOnly: '要先封存專案才能刪除',
+    deleteOtherName: '名稱和專案不一樣，沒有刪除。請輸入完整的專案名稱',
     draftOnly: '只能封存你自己建立、還是草稿的專案。其他專案要由擁有者封存',
   },
   issues: {
@@ -93,6 +95,7 @@ export const text = {
     getProject: '取得一個專案的資訊和整棵樹。回傳的 basis 是之後寫入要帶的版本。',
     retireProject: '封存一個專案：停止運作，內容變成唯讀，仍然可以搜尋和檢視。封存前自動建立還原點。',
     activateProject: '把草稿留下成正式專案，或取消封存。',
+    deleteProject: '網頁用：擁有者永久刪除一個已封存的專案，連同還原點。name 要和專案名稱相同。救不回來。',
     createNode: '在專案的樹裡建立一個節點。',
     renameNode: '改一個節點的標題。',
     setNodeIcon:
@@ -913,6 +916,8 @@ ${example}`,
       notReadyTitle: '這個 APP 暫時打不開',
       notReadyBody:
         'Aina 更新後要重新準備這個版本，這次沒有成功。請過一會兒再打開。一直不行的話，請開發者重新推送一次。',
+      archivedTitle: '這個專案已封存',
+      archivedBody: '取消封存後，就能再打開這個 APP。',
       open: '回到 Aina',
     },
     http: {

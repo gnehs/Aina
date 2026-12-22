@@ -302,7 +302,8 @@ export function createBrowser(deps: BrowserDeps) {
     again = false,
   ) => {
     const entry = { kind, label: null, host: null, reason: null, ...more }
-    aina.addBrowserLog(desk.userId, desk.projectId, agent, entry, again)
+    // Said of a page that was still loading when its project was deleted.
+    if (aina.project(desk.projectId)) aina.addBrowserLog(desk.userId, desk.projectId, agent, entry, again)
     changed(desk)
   }
 
@@ -1289,7 +1290,7 @@ export function createBrowser(deps: BrowserDeps) {
   const timer = link ? setInterval(sweep, 1000) : null
   timer?.unref()
 
-  /** Deletes the logins of people who are no longer in the project: they could not clear them themselves. */
+  /** Deletes the logins of people who are no longer in the project, or whose project is gone: they could not clear them themselves. */
   async function tidy() {
     if (!link || !existsSync(deps.users)) return
     for (const userId of readdirSync(deps.users)) {
@@ -1301,11 +1302,26 @@ export function createBrowser(deps: BrowserDeps) {
         const role =
           project && (project.owner === userId ? 'owner' : aina.grant({ user: userId as UserId }, project.id))
         if (user && role) continue
-        await quietly(link.ask('wipe', { profile: `${userId}/${projectId}` }))
+        // Only once no Chromium runs in it: one still writing could put a link where this deletes. A program that
+        // is not there runs none, since it ends them all when it loses aina.
+        const ended = await link.ask('wipe', { profile: `${userId}/${projectId}` }).then(() => true, isGone)
+        if (!ended) continue
         rmSync(join(root, projectId), { recursive: true, force: true })
         desks.delete(`${userId}/${projectId}`)
       }
     }
+  }
+
+  /** The project was deleted: everyone's browser in it ends, with the logins it had. */
+  async function forget(projectId: ProjectId) {
+    const gone = [...desks.values()].filter((d) => d.projectId === projectId)
+    for (const desk of gone) {
+      for (const v of [...desk.viewers]) v.sink.end('not_allowed')
+      desk.viewers.clear()
+      await Promise.all([...desk.lanes.keys()].map((agentId) => dropLane(desk, agentId)))
+    }
+    await tidy()
+    for (const desk of gone) desks.delete(desk.key)
   }
 
   return {
@@ -1314,6 +1330,9 @@ export function createBrowser(deps: BrowserDeps) {
     icon,
     live,
     tidy,
+    forget,
+    /** Whether this aina has a browser program, reachable now or not. */
+    exists: link !== null,
     /** An admin changed what is open inside the network: connections it no longer covers end now. */
     addressesChanged(addresses: readonly OpenedAddress[]) {
       if (link?.connected) void quietly(link.ask('open_addresses', { addresses }))

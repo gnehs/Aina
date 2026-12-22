@@ -55,6 +55,9 @@ export function createBlobs() {
       failpoint('blob.after_rename')
       used.set(dir, blobs.used(dir) + size)
     },
+
+    /** The folder is about to go. */
+    forget: (dir: string): boolean => used.delete(dir),
   }
   return blobs
 }

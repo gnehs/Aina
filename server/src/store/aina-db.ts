@@ -1,6 +1,7 @@
 import type { GrantRole, ProjectFacts } from '../core/access'
 import type { BrowserLogEntry, BrowserLogKind, BrowserState } from '../core/browse'
 import type { ChangeRecord } from '../core/change'
+import { fail } from '../core/errors'
 import {
   type AgentId,
   type InviteId,
@@ -15,6 +16,8 @@ import {
 import type { ProjectLifecycle } from '../core/lifecycle'
 import { createAddressTable } from './addresses'
 import { createAppTables } from './apps'
+import { projectRows } from './belongings'
+import { failpoint } from './failpoint'
 import { createIdentityTables } from './identities'
 import type { Db } from './sqlite'
 import { createTerminalTables } from './terminal'
@@ -72,6 +75,7 @@ export type SecurityEventKind =
   | 'enabled'
   | 'admin_granted'
   | 'admin_revoked'
+  | 'project_deleted'
 
 /**
  * Who did it: the account itself, an admin (named as they were then), a server command, or the
@@ -92,7 +96,7 @@ export type SecurityEvent = {
   /** The browser that did it, when one did. */
   readonly device: string | null
   readonly ip: string | null
-  /** A passkey's name, or the account name at the identity service. */
+  /** A passkey's name, the account name at the identity service, or the name a deleted project had. */
   readonly label: string | null
   readonly at: string
 }
@@ -388,12 +392,15 @@ export function createAinaDb(db: Db) {
     memberAgents: r.member_agents === 1,
   })
 
-  const queueEvent = (project: ProjectId, event: ChangeRecord) =>
+  /** Refused for a project deleted while the caller was waiting: its event would stay here for good. */
+  const queueEvent = (project: ProjectId, event: ChangeRecord) => {
+    if (!db.get('SELECT 1 AS x FROM projects WHERE id = ?', [project])) fail.notFound()
     db.run('INSERT INTO event_outbox (id, project_id, body) VALUES (?, ?, ?)', [
       event.id,
       project,
       JSON.stringify(event),
     ])
+  }
 
   /** One transaction, joining the caller's when one is already open. */
   const transaction = <T>(fn: () => T): T => (db.inTransaction ? fn() : db.tx(fn))
@@ -1005,6 +1012,39 @@ export function createAinaDb(db: Db) {
         }
         queueEvent(p.id, event)
       })
+    },
+
+    /**
+     * Takes the project and every row that belongs to it out, and leaves word that its files are to go.
+     * One transaction, `record` included, so the project is there whole or not at all.
+     */
+    deleteProject(id: ProjectId, at: string, record: () => void): void {
+      transaction(() => {
+        for (const { table, where } of projectRows) db.run(`DELETE FROM ${table} WHERE ${where}`, [id])
+        db.run('INSERT INTO project_deletions (project_id, at) VALUES (?, ?)', [id, at])
+        record()
+        failpoint('delete.before_commit')
+      })
+      failpoint('delete.after_commit')
+    },
+
+    /**
+     * Whether what just failed failed because its project was deleted. Asked while handling an error, which
+     * can be after everything was closed: then nobody knows, and the error is reported as it is.
+     */
+    wasDeleted(id: string): boolean {
+      try {
+        return db.get('SELECT 1 AS x FROM project_deletions WHERE project_id = ?', [id]) !== null
+      } catch {
+        return false
+      }
+    },
+
+    /** Every project ever deleted here, oldest first. */
+    deletedProjects(): ProjectId[] {
+      return db
+        .all<{ id: ProjectId }>('SELECT project_id AS id FROM project_deletions ORDER BY at, project_id')
+        .map((r) => r.id)
     },
 
     setLifecycle(id: ProjectId, to: ProjectLifecycle, event: ChangeRecord): void {

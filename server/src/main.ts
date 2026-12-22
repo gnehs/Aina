@@ -75,6 +75,10 @@ const pointTimer = setInterval(tickPoints, 5 * 60_000)
 const sweepUploads = () => aina.sweepUploads().catch((e) => console.error(text.cli.sweepFailed, e))
 void sweepUploads()
 const sweepTimer = setInterval(sweepUploads, 5 * 60_000)
+/** Deleted projects whose files are not all gone: a stop in the middle, or the terminal program was away. */
+const clearDeleted = () => aina.deletion.settle().catch((e) => console.error(text.cli.sweepFailed, e))
+void clearDeleted()
+const deletedTimer = setInterval(clearDeleted, 5 * 60_000)
 void aina.browser.tidy()
 void aina.terminal.tidy()
 
@@ -91,6 +95,7 @@ async function shutdown() {
   stopping = true
   clearInterval(pointTimer)
   clearInterval(sweepTimer)
+  clearInterval(deletedTimer)
   // First, and beside the drain: agents' calls end with it, and no Chromium or command may be left behind.
   const browserGone = aina.browser.stop().catch((e) => console.error(text.cli.browserStopFailed, e))
   const terminalGone = aina.terminal.stop().catch((e) => console.error(text.cli.terminalStopFailed, e))

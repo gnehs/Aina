@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ChangeRecord } from '../core/change'
+import { fail } from '../core/errors'
 import { asRev, type ChangeId, type ProjectId, type Rev } from '../core/ids'
 import type { AinaDb } from './aina-db'
 import { failpoint } from './failpoint'
@@ -51,7 +52,8 @@ export function openPointsDb(path: string): Db {
 export type OnOpen = (store: ProjectStore) => void
 
 export function createProjectStores(deps: { paths: DataPaths; aina: AinaDb; migrate: Migrator; onOpen?: OnOpen }) {
-  const open = new Map<ProjectId, ProjectStore & { close(): void }>()
+  type Open = ProjectStore & { close(): void; drop(): void }
+  const open = new Map<ProjectId, Open>()
   const opens = new Map<ProjectId, number>()
 
   function finishJournal(log: Db, j: Journal) {
@@ -76,7 +78,7 @@ export function createProjectStores(deps: { paths: DataPaths; aina: AinaDb; migr
     }
   }
 
-  function openStore(id: ProjectId): ProjectStore & { close(): void } {
+  function openStore(id: ProjectId): Open {
     const p = deps.paths.project(id)
     for (const d of [p.dir, p.snapshots, p.blobs, p.incoming]) mkdirSync(d, { recursive: true })
     const log = openDb(p.logDb)
@@ -89,21 +91,30 @@ export function createProjectStores(deps: { paths: DataPaths; aina: AinaDb; migr
     db.run('INSERT OR IGNORE INTO _aina_meta (id, project_id, clock, floor) VALUES (1, ?, 0, 0)', [id])
     const points = openPointsDb(join(p.snapshots, 'points.db'))
 
+    // Whoever still holds this store after its project was deleted is told what a new call would be.
+    let dropped = false
+    const kept = <T>(value: T): T => (dropped ? fail.notFound() : value)
     const store = {
       id,
-      paths: p,
-      get db() {
-        return db
+      get paths() {
+        return kept(p)
       },
-      log,
-      points,
+      get db() {
+        return kept(db)
+      },
+      get log() {
+        return kept(log)
+      },
+      get points() {
+        return kept(points)
+      },
       clock() {
-        const r = db.get<{ clock: number; floor: number }>('SELECT clock, floor FROM _aina_meta WHERE id = 1')
+        const r = store.db.get<{ clock: number; floor: number }>('SELECT clock, floor FROM _aina_meta WHERE id = 1')
         if (!r) throw new Error(`${p.dataDb}: _aina_meta is missing`)
         return { clock: asRev(r.clock), floor: asRev(r.floor) }
       },
       drain() {
-        return drainOutbox(db, log)
+        return drainOutbox(store.db, store.log)
       },
       swapDataFile(prepared: string, opId: string) {
         const j = log.get<Journal>(
@@ -125,6 +136,10 @@ export function createProjectStores(deps: { paths: DataPaths; aina: AinaDb; migr
         db.close()
         log.close()
         points.close()
+      },
+      drop() {
+        dropped = true
+        store.close()
       },
     }
     drainOutbox(db, log)
@@ -170,6 +185,11 @@ export function createProjectStores(deps: { paths: DataPaths; aina: AinaDb; migr
     /** Whether the project's log.db has this event already. */
     hasEvent(id: ProjectId, event: ChangeId): boolean {
       return !!stores.get(id).log.get('SELECT 1 AS x FROM changes WHERE id = ?', [event])
+    },
+    /** The project was deleted: its files are closed, for good. */
+    forget(id: ProjectId): void {
+      open.get(id)?.drop()
+      open.delete(id)
     },
     closeAll(): void {
       for (const s of open.values()) s.close()

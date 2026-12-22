@@ -1,0 +1,73 @@
+import { existsSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import type { ProjectId } from '../core/ids'
+import { appRows } from './apps'
+import type { DataPaths } from './paths'
+import { terminalRows } from './terminal'
+
+/**
+ * Everything a project has outside its own databases, so that deleting it leaves nothing
+ * (docs/decisions/36-delete-project.md). A feature that keeps something for a project says so here:
+ * rows of aina.db in `projectRows`, files in `places`. belongings.test.ts reads the schema and fails on a
+ * table nobody declared; a path of the data folder that `places` does not name does not compile. What a
+ * feature holds while it runs (connections, programs) it lets go of in its own `forget`, listed in app.ts.
+ */
+
+/** The rows of one table of aina.db that belong to a project. `where` takes the project's id once. */
+export type ProjectRows = { readonly table: string; readonly where: string }
+
+/** Read by table and emptied in this order: rows that name another table's come before those they name. */
+export const projectRows: readonly ProjectRows[] = [
+  ...appRows,
+  ...terminalRows,
+  { table: 'browser_log', where: 'project_id = ?' },
+  { table: 'agent_blocks', where: 'project_id = ?' },
+  { table: 'token_projects', where: 'project_id = ?' },
+  { table: 'grants', where: 'project_id = ?' },
+  { table: 'event_outbox', where: 'project_id = ?' },
+  { table: 'projects', where: 'id = ?' },
+]
+
+/** The programs beside aina that write in the data folder themselves. */
+export type Program = 'browser' | 'terminal'
+type Places = {
+  /**
+   * Whose it is to delete. What runs there can put a link where a folder was, between a look and the delete
+   * after it, so aina does not go in while there is such a program: it first ends what runs (actions/deletion.ts).
+   */
+  readonly by: 'aina' | Program
+  of(paths: DataPaths, id: ProjectId): readonly string[]
+}
+/** Folders only: a NAS leaves files of its own anywhere, such as .DS_Store. */
+const foldersIn = (dir: string) =>
+  existsSync(dir)
+    ? readdirSync(dir, { withFileTypes: true })
+        .filter((e) => !e.isFile())
+        .map((e) => e.name)
+    : []
+
+/** Each place in the data folder, and what of one project is in it. */
+const places: Readonly<Record<Exclude<keyof DataPaths, 'root'>, Places>> = {
+  /** Its rows: `projectRows`. */
+  ainaDb: { by: 'aina', of: () => [] },
+  /** Copies of a project's databases from before an upgrade: `<time>-<project>-data` and `-log`. */
+  preMigration: {
+    by: 'aina',
+    of: (paths, id) =>
+      foldersIn(paths.preMigration)
+        .filter((name) => name.includes(`-${id}-`))
+        .map((name) => join(paths.preMigration, name)),
+  },
+  /** Each person's own browser in the project. */
+  users: {
+    by: 'browser',
+    of: (paths, id) => foldersIn(paths.users).map((user) => join(paths.users, user, 'browser', id)),
+  },
+  workspaces: { by: 'terminal', of: (paths, id) => [join(paths.workspaces, id)] },
+  /** Only aina writes here, and what it starts itself: git, builds, imports and exports. */
+  project: { by: 'aina', of: (paths, id) => [paths.project(id).dir] },
+}
+
+/** Every path that can hold something of the project. Not all of them exist. */
+export const placesOf = (paths: DataPaths, id: ProjectId): { readonly path: string; readonly by: Places['by'] }[] =>
+  Object.values(places).flatMap(({ by, of }) => of(paths, id).map((path) => ({ path, by })))
