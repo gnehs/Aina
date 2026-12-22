@@ -74,7 +74,8 @@ export function sessionFor(projectId: ProjectId, nodeId: NodeId): TableSession {
 
 /** Asks before closing the tab while any database, open or not, has work the server has not taken. */
 window.addEventListener('beforeunload', (e) => {
-  if (![...sessions.values()].some((s) => s.unsaved())) return
+  // Every one is asked: that is what sends the words still in an open cell.
+  if ([...sessions.values()].map((s) => s.takeOpen() && !s.unsaved()).every(Boolean)) return
   e.preventDefault()
   e.returnValue = text.database.leaveWarning
 })

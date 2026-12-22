@@ -17,7 +17,7 @@ import {
 } from '@ui-sdk/react/calendar'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@ui-sdk/react/command'
 import { Check, ChevronLeft, ChevronRight, ExternalLink, Plus, X } from 'lucide-react'
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import {
   type CellValue,
   type Column,
@@ -26,6 +26,7 @@ import {
   type Option,
   optionNamed,
   readCell,
+  sameValue,
 } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
 import { CellContent, Chip } from './values'
@@ -41,47 +42,89 @@ export const isTyped = (c: Column) => c.type === 'text' || c.type === 'number' |
 
 const inputModeOf = (c: Column) => (c.type === 'number' ? 'decimal' : c.type === 'url' ? 'url' : 'text')
 
-type TypedProps = {
+/** An editor as whatever makes it go away sees it. All of these do nothing once it is done. */
+export type OpenEditor = {
+  /** Keeps what was entered so far, before the page may close. False when it cannot be kept; then it stays open and says why. */
+  save(): boolean
+  /** Goes away with what was entered, or says out loud that it was not kept. */
+  close(): void
+  /** Never mind what was entered. */
+  drop(): void
+}
+
+type EditorProps = {
   readonly column: Column
   readonly value: CellValue | null
+  /** Where the editor makes itself known while it is open. */
+  readonly open: RefObject<OpenEditor | null>
   readonly onCommit: Commit
   readonly onCancel: () => void
   /** Closed with something the column cannot hold: said out loud, since it was not kept. */
   readonly onRefused: (typed: string, why: string) => void
 }
 
-/** Shared by the in-cell and the sheet editor: Enter saves, Shift+Enter breaks a line, Escape gives up. */
-function useTyped({ column, value, onCommit, onCancel, onRefused }: TypedProps) {
-  const [draft, setDraft] = useState(cellText(value ?? undefined, column))
+type Entered = { readonly value: CellValue | null } | { readonly unreadable: string }
+
+/** How every editor ends: once, and never with something entered that is neither kept nor spoken of. */
+function useEditing(
+  { column, open, onCommit, onCancel, onRefused }: EditorProps,
+  { touched, entered }: { touched: () => boolean; entered: () => Entered },
+) {
   const [wrong, setWrong] = useState(false)
+  const ended = useRef<null | 'kept' | 'dropped'>(null)
+  const commit = (value: CellValue | null, leave: Leave = 'stay') => {
+    if (ended.current) return
+    ended.current = 'kept'
+    onCommit(value, leave)
+  }
+  const cancel = () => {
+    ended.current = 'dropped'
+    onCancel()
+  }
+  /** On `closing` there is no staying open to put right what cannot be read. */
+  const finish = (leave: Leave, closing: boolean) => {
+    if (ended.current) return
+    const now = entered()
+    if ('value' in now) return commit(now.value, leave)
+    if (!closing) return setWrong(true)
+    onRefused(now.unreadable, t.bad[column.type])
+    cancel()
+  }
+  useEffect(() => {
+    open.current = {
+      save() {
+        if (touched()) finish('stay', false)
+        return ended.current !== null || !touched()
+      },
+      close: () => finish('stay', true),
+      drop() {
+        ended.current = 'dropped'
+      },
+    }
+  })
+  // The page can go away under the editor, when its row or its project does.
+  const gone = useRef(() => {})
+  useEffect(() => {
+    gone.current = () => (touched() ? finish('stay', true) : undefined)
+  })
+  useEffect(() => () => gone.current(), [])
+  return { wrong, setWrong, ended, commit, cancel, finish }
+}
+
+/** Shared by the in-cell and the sheet editor: Enter saves, Shift+Enter breaks a line, Escape gives up. */
+function useTyped(props: EditorProps) {
+  const { column, value } = props
+  const [draft, setDraft] = useState(cellText(value ?? undefined, column))
   const composing = useRef(false)
-  const settled = useRef(false)
   const latest = useRef(draft)
   const [opened] = useState(draft)
-
-  const finish = (leave: Leave, closing: boolean) => {
-    if (settled.current) return
-    const typed = latest.current
-    const r = readCell(typed, column)
-    if (!r.ok && !closing) return setWrong(true)
-    settled.current = true
-    if (r.ok) onCommit(r.value, leave)
-    else {
-      onRefused(typed, t.bad[column.type])
-      onCancel()
-    }
-  }
-  // The page can go away under the editor, when its project does, without the field losing focus first.
-  const leaving = useRef(finish)
-  useEffect(() => {
-    leaving.current = finish
-  })
-  useEffect(
-    () => () => {
-      if (latest.current !== opened) leaving.current('stay', true)
+  const { wrong, setWrong, cancel, finish } = useEditing(props, {
+    touched: () => latest.current !== opened,
+    entered() {
+      const r = readCell(latest.current, column)
+      return r.ok ? { value: r.value } : { unreadable: latest.current }
     },
-    [opened],
-  )
+  })
   return {
     wrong,
     finish,
@@ -115,8 +158,7 @@ function useTyped({ column, value, onCommit, onCancel, onRefused }: TypedProps) 
         } else if (e.key === 'Escape') {
           e.preventDefault()
           e.stopPropagation()
-          settled.current = true
-          onCancel()
+          cancel()
         }
       },
     },
@@ -124,7 +166,7 @@ function useTyped({ column, value, onCommit, onCancel, onRefused }: TypedProps) 
 }
 
 /** Typed in the cell itself; it grows downward over the rows below while there is more text than fits. */
-export function CellInput(props: TypedProps) {
+export function CellInput(props: EditorProps) {
   const { field, finish, wrong } = useTyped(props)
   const ref = useRef<HTMLTextAreaElement>(null)
   const errorId = useId()
@@ -153,14 +195,11 @@ export function CellInput(props: TypedProps) {
   )
 }
 
-/** The same in a sheet, for touch. `closing` is set by the sheet when it goes away in any other way than these. */
-export function TypedPanel(props: TypedProps & { closing: React.RefObject<(() => void) | null> }) {
+/** The same in a sheet, for touch. */
+export function TypedPanel(props: EditorProps) {
   const { field, finish, wrong } = useTyped(props)
-  const { column, value, closing } = props
+  const { column, value } = props
   const id = useId()
-  useEffect(() => {
-    closing.current = () => finish('stay', true)
-  })
   return (
     <form
       className="db-panel"
@@ -214,21 +253,13 @@ const today = () => {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
 }
 
-type PanelProps = {
-  readonly column: Column
-  readonly value: CellValue | null
-  /** Set while the panel is open: saves what is in it as it closes. */
-  readonly closing: React.RefObject<(() => void) | null>
-  readonly onCommit: Commit
-}
-
-export function DatePanel({ column, value, closing, onCommit }: PanelProps) {
+export function DatePanel(props: EditorProps) {
+  const { column, value } = props
   const start = typeof value === 'string' ? value : ''
   const [day, setDay] = useState(start.slice(0, 10))
   const [time, setTime] = useState(start.slice(11))
   const [timed, setTimed] = useState(start.length > 10)
   const [typed, setTyped] = useState<string | null>(null)
-  const [wrong, setWrong] = useState(false)
   const id = useId()
 
   const whole = (d: string, on: boolean, at: string) => (d ? (on ? `${d}T${at || '09:00'}` : d) : null)
@@ -236,23 +267,20 @@ export function DatePanel({ column, value, closing, onCommit }: PanelProps) {
     const r = readCell(words, column)
     return r.ok && (r.value === null || typeof r.value === 'string') ? r.value : undefined
   }
-  const settle = (leave: Leave, d = day) => {
-    const given = typed === null ? undefined : read(typed)
-    if (typed !== null && given === undefined) return setWrong(true)
-    if (typeof given === 'string') return onCommit(given.length > 10 ? given : whole(given, timed, time), leave)
-    onCommit(given === null ? null : whole(d, timed, time), leave)
-  }
-  useEffect(() => {
-    closing.current = () => {
-      const given = typed === null ? undefined : read(typed)
-      onCommit(typeof given === 'string' && given.length > 10 ? given : whole(given ?? day, timed, time), 'stay')
-    }
+  const { wrong, setWrong, commit, finish } = useEditing(props, {
+    touched: () => typed !== null || whole(day, timed, time) !== value,
+    entered() {
+      if (typed === null) return { value: whole(day, timed, time) }
+      const given = read(typed)
+      if (given === undefined) return { unreadable: typed }
+      return { value: given && given.length > 10 ? given : whole(given ?? '', timed, time) }
+    },
   })
   const onKeyDown = (e: KeyboardEvent) => {
     if (isComposing(e)) return
     if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') {
       e.preventDefault()
-      settle('stay')
+      finish('stay', false)
     }
   }
   return (
@@ -311,7 +339,7 @@ export function DatePanel({ column, value, closing, onCommit }: PanelProps) {
           setDay(v)
           setTyped(null)
           setWrong(false)
-          if (!timed) onCommit(v, 'stay')
+          if (!timed) commit(v)
         }}
       >
         <div className="db-calendar-head">
@@ -347,7 +375,7 @@ export function DatePanel({ column, value, closing, onCommit }: PanelProps) {
       </label>
       <div className="db-panel-actions">
         {day ? (
-          <button type="button" className="button small ghost" onClick={() => onCommit(null, 'stay')}>
+          <button type="button" className="button small ghost" onClick={() => commit(null)}>
             {t.clear}
           </button>
         ) : null}
@@ -357,12 +385,12 @@ export function DatePanel({ column, value, closing, onCommit }: PanelProps) {
           onClick={() => {
             setTyped(null)
             setDay(today())
-            if (!timed) onCommit(today(), 'stay')
+            if (!timed) commit(today())
           }}
         >
           {t.today}
         </button>
-        <button type="button" className="button small primary" onClick={() => settle('stay')}>
+        <button type="button" className="button small primary" onClick={() => finish('stay', false)}>
           {t.done}
         </button>
       </div>
@@ -374,27 +402,35 @@ export function DatePanel({ column, value, closing, onCommit }: PanelProps) {
  * Picking options, and adding one that is not there yet by typing its name. A single choice saves and
  * closes at once; several are saved together when the list closes.
  */
-export function ChoicePanel({
-  column,
-  value,
-  closing,
-  onCommit,
-  onCancel,
-  onCreate,
-}: PanelProps & { onCancel: () => void; onCreate: (name: string) => Promise<Option | null> }) {
+export function ChoicePanel(
+  props: EditorProps & {
+    onCreate: (name: string) => Promise<Option | null>
+    /** The list was closed before the option it was asked for was there. It was picked all the same. */
+    onCreatedLate: (id: string) => void
+  },
+) {
+  const { column, value, onCreate, onCreatedLate } = props
   const many = column.type === 'multi'
   const [picked, setPicked] = useState<readonly string[]>(value === null ? [] : idsOf(value))
   const [query, setQuery] = useState('')
   const name = query.trim()
   const chosen = picked.flatMap((id) => column.options.find((o) => o.id === id) ?? [])
-  useEffect(() => {
-    closing.current = many ? () => onCommit(picked.length ? picked : null, 'stay') : null
+  const result = many ? (picked.length ? picked : null) : value
+  const { ended, commit, cancel, finish } = useEditing(props, {
+    touched: () => !sameValue(result, value),
+    entered: () => ({ value: result }),
   })
 
   const toggle = (id: string) => {
-    if (!many) return onCommit(id, 'stay')
+    if (!many) return commit(id)
     setPicked((now) => (now.includes(id) ? now.filter((x) => x !== id) : [...now, id]))
     setQuery('')
+  }
+  const create = async () => {
+    const made = await onCreate(name)
+    if (!made) return
+    if (!ended.current) toggle(made.id)
+    else if (ended.current === 'kept') onCreatedLate(made.id)
   }
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Tab goes on to the next cell, as in every other editor
@@ -406,12 +442,12 @@ export function ChoicePanel({
         if (e.key !== 'Escape' || isComposing(e)) return
         e.preventDefault()
         e.stopPropagation()
-        onCancel()
+        cancel()
       }}
       onKeyDown={(e) => {
         if (e.key !== 'Tab' || isComposing(e)) return
         e.preventDefault()
-        onCommit(many ? (picked.length ? picked : null) : value, e.shiftKey ? 'previous' : 'next')
+        finish(e.shiftKey ? 'previous' : 'next', true)
       }}
     >
       {chosen.length ? (
@@ -423,7 +459,7 @@ export function ChoicePanel({
                 type="button"
                 className="db-unpick"
                 aria-label={t.removeOption(o.name)}
-                onClick={() => (many ? toggle(o.id) : onCommit(null, 'stay'))}
+                onClick={() => (many ? toggle(o.id) : commit(null))}
               >
                 <X size={14} strokeWidth={2} aria-hidden="true" />
               </button>
@@ -435,12 +471,7 @@ export function ChoicePanel({
         query={query}
         onQueryChange={setQuery}
         filter="contains"
-        onAction={(v) => {
-          if (!v.startsWith('new:')) return toggle(v)
-          return onCreate(name).then((o) => {
-            if (o) toggle(o.id)
-          })
-        }}
+        onAction={(v) => (v.startsWith('new:') ? create() : toggle(v))}
       >
         <CommandInput className="input" aria-label={t.search} placeholder={t.search} maxLength={100} />
         <CommandEmpty className="db-choice-empty">{column.options.length ? t.noMatch : t.noOptions}</CommandEmpty>

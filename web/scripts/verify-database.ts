@@ -1062,6 +1062,40 @@ try {
     }
   })
 
+  await step('打到一半沒按 Enter 就關分頁：會先問，打的字也存進去了', async () => {
+    const it = await situation(ann.page, '關分頁', [{ 名稱: '清水寺' }], [{ name: '預算', type: 'number' }])
+    const page = await ann.context.newPage()
+    let asked = 0
+    page.on('dialog', (d) => {
+      asked++
+      void d.dismiss()
+    })
+    const tryToClose = async () => {
+      await page.close({ runBeforeUnload: true })
+      await new Promise((r) => setTimeout(r, 400))
+    }
+    await page.goto(it.url)
+    await grid(page).waitFor()
+    await (await cell(page, 1, '預算')).click()
+    await editor(page).waitFor()
+    await page.keyboard.type('一千')
+    await tryToClose()
+    assert(asked === 1 && !page.isClosed(), `asked with something that cannot be saved: ${asked}`)
+    same('still there', await editor(page).inputValue(), '一千')
+    await page.keyboard.press('Escape')
+    await (await cell(page, 1, '名稱')).click()
+    await editor(page).waitFor()
+    await page.keyboard.type('（早上）')
+    await tryToClose()
+    assert(Number(asked) === 2 && !page.isClosed(), `asked with words not saved yet: ${asked}`)
+    await until('the words saved', async () => (await it.cells())[0]?.名稱 === '清水寺（早上）')
+    await saved(page)
+    await (await cell(page, 1, '名稱')).click()
+    await editor(page).waitFor()
+    await tryToClose()
+    assert(page.isClosed() && Number(asked) === 2, 'an open cell with nothing typed does not ask')
+  })
+
   await step('新增列後馬上刪掉（慢網路）：那一列不會自己回來', async () => {
     const { page } = ann
     const it = await situation(page, '新增後刪除', [{ 名稱: '清水寺' }])

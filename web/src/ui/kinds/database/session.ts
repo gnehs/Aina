@@ -180,6 +180,12 @@ export class TableSession {
 
   constructor(private readonly link: Link) {}
 
+  /**
+   * Set by the page: puts what is in an editor that is still open with the other changes here. False when
+   * it cannot be read as what the column holds, and so would be lost with the page.
+   */
+  takeOpen: () => boolean = () => true
+
   subscribe = (l: () => void) => {
     this.listeners.add(l)
     return () => this.listeners.delete(l)
