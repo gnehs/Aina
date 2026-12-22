@@ -79,6 +79,8 @@ export type Tab = {
    * nothing one agent's page keeps is there for another's. */
   app: AppTicket | null
   context: string | null
+  /** While its page is being started: whoever needs the page waits for this, not for a blank one. */
+  waking: Promise<Page> | null
   /** Where such a tab was when a person took over, and where it is again once they give it back. */
   back: string
 }
@@ -202,6 +204,7 @@ export function createChrome(opts: ChromeOptions) {
     tools: null,
     app: null,
     context: null,
+    waking: null,
     back: '',
   })
   const saved = readJson<{ next: number; tabs: { id: string; lane: string; url: string; title: string }[] }>(
@@ -374,6 +377,7 @@ export function createChrome(opts: ChromeOptions) {
     t.chooser = null
     t.dialogOpen = false
     t.context = null
+    t.waking = null
     t.tools?.asleep()
   }
 
@@ -558,7 +562,15 @@ export function createChrome(opts: ChromeOptions) {
   /** The tab's page, started and showing its address if it was asleep. */
   async function wake(t: Tab): Promise<Page> {
     await ensure()
+    if (t.waking) return t.waking
     if (t.page) return t.page
+    const waking = startPage(t).finally(() => {
+      if (t.waking === waking) t.waking = null
+    })
+    t.waking = waking
+    return waking
+  }
+  async function startPage(t: Tab): Promise<Page> {
     const { url } = t
     const page = await createPage(t)
     if (webUrl(url)) {
@@ -963,6 +975,7 @@ export function createChrome(opts: ChromeOptions) {
           if (app) t.app = app
         }
         try {
+          await t.waking?.catch(() => undefined)
           const page = t.page ?? (await createPage(t))
           // Before the page is asked for, so that what goes wrong while it loads is there to read.
           if (t.app) await openTools(t, 'agent')

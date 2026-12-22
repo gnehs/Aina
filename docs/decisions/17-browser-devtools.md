@@ -168,3 +168,4 @@ Agent 的分頁 ─ Fetch 攔下 ─ 瀏覽器程式 ─ unix socket ─ aina：
 
 - **Agent 能貼出使用者複製的東西。** 整個瀏覽器共用一個剪貼簿，使用者接手時（或在自己的分頁）按 Ctrl+C，Agent 之後按 Ctrl+V 就讀得到。在 Linux 的 Chromium 156 實測成立，macOS 不會。現在 Agent 不能按貼上，填字用 `type`。網頁自己呼叫 `navigator.clipboard.readText()` 本來就會被 Chromium 拒絕，也實測過。
 - **伺服器關閉時，還有人在看的瀏覽器會去問已經關掉的資料庫。** 關閉時先請看的人離開。
+- **頁面剛建好、還沒打開網址時，Agent 會讀到空白頁。** 有人在看的分頁醒來時，看的人和 Agent 會同時要那一頁，後到的拿到 `about:blank`。交還測網頁的分頁時最常遇到。現在兩邊等同一次打開。`try-out.test.ts` 的 back with the agent while somebody watches 守著，修正前 24 次讀取有 3 次是空白，修正後 24 次都對。

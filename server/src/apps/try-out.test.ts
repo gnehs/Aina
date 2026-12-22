@@ -526,6 +526,28 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     expect(there).not.toContain('第一個分頁的')
   }, 60_000)
 
+  test('back with the agent while somebody watches, the tab is read once its page is there', async () => {
+    await closeAll()
+    const t = await open('preview', '/list?tab=2')
+    const watching = m.s.world.aina.browser.live(annSession(), project, {
+      tell: () => undefined,
+      show: () => watching?.command({ type: 'drawn' }),
+      end: () => undefined,
+    })
+    watching?.command({ type: 'watch', tab: t.tab })
+    await Bun.sleep(500)
+    const urls: string[] = []
+    // Around the moment when the page is made but does not show its address yet.
+    for (const ms of [30, 40, 50, 60, 70, 80]) {
+      await control('take')
+      await control('give_back')
+      await Bun.sleep(ms)
+      urls.push((await browse<Opened>('read', { tab: t.tab })).url)
+    }
+    watching?.close()
+    expect(urls).toEqual(urls.map(() => t.url))
+  }, 20_000)
+
   test('what a person types while in control is gone when the agent is back, and nothing was written or saved', async () => {
     await closeAll()
     const t = await open('preview', '/list?tab=2')
