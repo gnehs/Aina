@@ -340,7 +340,8 @@ git clone http://agent:<token>@localhost:3000/git/<專案>.git   # 帳號隨意�
 |---|---|
 | `POST /_aina/api/<動作>` | 標了 `app` 的動作。`projectId` 由伺服器填。`Origin` 一定要是這個網頁自己的網址 |
 | `GET /_aina/me` | 現在是誰、是不是預覽、能不能寫 |
-| `GET /_aina/files/<檔案>/<版本>` | 檔案庫的檔案，要宣告 `files: true` |
+| `GET /_aina/files/<檔案>[/<版本>]` | 檔案內容，不寫版本就是目前的。APP 自己資料夾裡的都可以，其他的要宣告 `files: true` |
+| `PUT /_aina/uploads/<上傳>?offset=<位置>` | 上傳的一段，最多 8 MB。上傳由 `files.start_own_upload` 開始，檔案進 APP 自己的資料夾（決定 25） |
 | `POST /_aina/error` | 執行時的錯誤，`get_app` 看得到 |
 | `GET /_aina/open`、`GET /_aina/enter` | 登入：出發，和帶著代碼回來 |
 | 其他 | 建好的檔案，或網頁的 HTML |

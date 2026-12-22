@@ -81,6 +81,20 @@ APP 另外的上限：一個 APP 的資料夾最多 10,000 個檔案，一個人
 
 SDK 每個試算表記住讀到時的版本，寫入時帶上。讀取之後別人改過同一格，或插入、刪除了列和欄，寫入會退回 `conflict`。APP 重新讀取後再寫。
 
+## 放進 iframe
+
+用 Chromium 試過沒有 `allow-same-origin` 的 sandbox：
+
+| 要做的事 | 需要 |
+|---|---|
+| 執行 APP、選檔案、上傳 | `allow-scripts` |
+| 下載檔案 | `allow-downloads` |
+| `<form>` 的 `onSubmit` | `allow-forms`，沒有的話連事件都不會發生 |
+
+這時 APP 送出的 `Origin` 是 `null`，也不帶 cookie。所以上傳的 `PUT` 會先送 `OPTIONS`，伺服器要回允許的來源、方法和標頭。檔案內容的 `Cross-Origin-Resource-Policy` 要從 `same-origin` 改成 `cross-origin`，不然圖片不會顯示。改了之後，保護檔案的就只剩網址本身，所以網址要有簽章，也要很快過期。
+
+這些由換網址的那份工作（`/app/{id}`）接上。SDK 的請求和檔案網址各只有一個地方產生，都在 `sdk/src/client.ts`。
+
 ## 之後的選項
 
 - **寫入文件。** 文件目前只能讀。APP 要的多半是整份換掉或加一段，人同時在編輯時容易互相蓋掉。等有實際的用途再決定要開放哪些動作。
