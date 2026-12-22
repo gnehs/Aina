@@ -81,7 +81,7 @@ try {
       .click()
     await who.getByRole('menuitem', { name: '修改紀錄' }).click()
     await who.getByRole('dialog', { name: /修改紀錄/ }).waitFor()
-    await who.getByRole('button', { name: '還原點' }).click()
+    await who.getByRole('button', { name: '還原點', exact: true }).click()
     return who.getByRole('dialog', { name: /^還原點/ })
   }
   const lookAt = async (who: Page, point: string) => {
@@ -211,11 +211,11 @@ try {
   })
 
   await step(page, '試算表用自己的畫面顯示當時的格子和算好的公式，不能改，還原後回來', async () => {
-    const cell = (a1: string) =>
-      page.evaluate((r) => {
+    const cells = () =>
+      page.evaluate(() => {
         const sheet = window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet()
-        return sheet?.getRange(r).getValue()
-      }, a1)
+        return JSON.stringify(sheet?.getRange('A1:C5').getValues())
+      })
     await goTo(page, ids.budget)
     await page.locator('.sheet-host[data-status="ready"]').waitFor({ timeout: 30000 })
     await lookAt(page, '出發前')
@@ -228,10 +228,14 @@ try {
     const top = await bar(page).boundingBox()
     assert(box && top && Math.abs(box.y - (top.y + top.height)) <= 1, 'the sheet starts below the bar')
     assert(box.y + box.height <= 861, 'and ends with the window')
+    const before = await cells()
     await page.mouse.dblclick(box.x + 120, box.y + 160)
     await page.keyboard.type('777')
     await page.keyboard.press('Enter')
-    assert((await cell('B2')) === 12000, 'typing changes nothing')
+    await page.mouse.click(box.x + 210, box.y + 160)
+    await page.keyboard.press('Delete')
+    await page.waitForTimeout(300)
+    assert((await cells()) === before, `typing changes nothing: ${before} ${await cells()}`)
     await shot(page, 'sheet')
     await restore(page).click()
     await toast(page, /^已把「預算」還原成/).waitFor()
