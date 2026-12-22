@@ -1,0 +1,208 @@
+# 隔離邊界總表
+
+這份是決定 20「隔離總檢查」的關卡。所有功能併入後，第 2 節和第 3 節每一列都要是「有測試」，或列在第 5 節的「擋不住的」，v0.1 才算完成。「有測試」包括在 amd64 的容器裡跑過。
+
+盤點日期是 2026-12-22，基準是 `70c6e2c`。這次只讀程式和測試，沒有執行測試套件。表裡的「有測試」表示測試存在，不表示今天跑過。
+
+**怎麼讀依據**
+
+- 路徑省略開頭的 `server/src/`。`compose.yaml`、`docker-entrypoint.sh`、`deploy/`、`web/` 從 repo 根目錄算起。
+- 「」裡是測試名稱的原文。
+- 前面有 `[分支]` 的還沒併入，行號會變，所以只寫檔案和測試名稱。`[app-path]` 指 `feat/app-path`，其他相同。用到的有 `app-path`、`work-in-place`、`automation`、`devtools`、`settings`、`app-data`、`app-packages`。
+- 沒有查證的標「推測」。
+- G 開頭的編號指第 6 節的缺口。
+
+**使用者定下的規則，優先於這份文件**
+
+1. 隔離：Agent 的指令和 app 不能直接碰到 data.db、log.db、snapshots/ 和 aina.db，只能透過平台 API 讀寫資料。能掛載的只有 app/、files/ 和暫存區。
+2. 對外連線：Agent 執行的指令預設不能連外網，需要的網域用允許清單開放。
+3. app 身分：app 以目前登入者的身分讀寫，權限不能超過那個人，紀錄要寫明是誰、透過哪個 app。
+
+## 1. 會執行或解析別人寫的東西的地方
+
+| 什麼 | 在哪個程序 | 哪個系統使用者 | 手上有什麼憑證 | 碰得到什麼磁碟和網路 |
+|---|---|---|---|---|
+| APP 前端 | 打開的人的瀏覽器分頁 | 不在伺服器上 | 這個 APP 專用的 cookie。`[app-path]` 改成 15 分鐘的 token | 自己的網址和宣告過的節點 |
+| 開發中的 APP | 還沒做。`[app-path]` 的決定 26 設計成終端機裡的 Vite | 專案的使用者 | 設計上沒有 | 和終端機指令相同 |
+| APP 後端 | 還沒做。決定 28 設計成終端機容器裡的程序 | 每個 APP 一個，從 40000 起 | 設計上沒有，金鑰由平台代加 | 設計上沒有網路 |
+| APP 的建置 | aina 的子程序（`apps/build.ts:10`） | **和 aina 相同** | 沒有，環境變數只有 `NODE_ENV` | 沒有限制，見 G1 |
+| 終端機指令 | 終端機容器裡的程序 | 每個專案一個，從 20000 起 | 沒有。`[work-in-place]` 多一把指令執行期間有效的 git 鑰匙 | 自己的工作資料夾、`/dev/shm`、專案的代理 |
+| 瀏覽器裡的網頁 | 瀏覽器容器裡 Chromium 的 renderer | 全部人共用 `PUID` | 那個人在各網站的登入狀態 | 每個人一個資料夾，網路只有代理 |
+| 匯入和匯出的檔案 | aina 的子程序（`imports/read.ts:20`、`exports/actions.ts:30`） | **和 aina 相同** | 沒有 | 沒有限制，見 G1 |
+| Markdown、公式、SQL | aina 的子程序（`kinds/doc/markdown-worker.ts:19`、`kinds/sheet/calc.ts:13`、`sql/query.ts:20`） | **和 aina 相同** | 沒有 | 沒有限制，見 G1 |
+| npm 套件 | `[app-packages]` 只有決定 32。下載在 aina，解開和打包在子程序，`pnpm` 在終端機 | aina、aina、專案的使用者 | 沒有 | 同上面各自那一列 |
+| webhook 內容 | `[automation]` aina 只儲存和轉交，不執行 | aina | 沒有 | AI 夥伴會讀到，見第 5 節 |
+
+AI 夥伴本身在 Aina 外面執行。Aina 只看得到它的 MCP 呼叫。
+
+## 2. 邊界表
+
+狀態有四種：有測試、有擋但沒測試、還沒做、擋不住。
+
+### 終端機指令
+
+| 編號 | 不能碰到什麼 | 由哪一層擋 | 失效時的第二層 | 測試 | 狀態 |
+|---|---|---|---|---|---|
+| T1 | aina.db、data.db、log.db、snapshots/ | 容器只掛 `/data/workspaces`（`compose.yaml:169-173`） | 專案的使用者讀不到 aina 的檔案（`terminal/linux-steps.ts:36-39`） | `terminal/compose.test.ts`「off until asked for, and nothing of /data but the work folders, no socket of Docker’s, no way in」、`terminal/host.test.ts`「nothing of the machine: no home, no data of Aina, no system files, no more rights」 | 有測試 |
+| T2 | 別的專案的檔案、程序和代理 | 每個專案一個使用者（`terminal/linux.ts:117-132`），資料夾 0700 | 每個專案自己的 net、ipc 和 user namespace（`terminal/linux-steps.ts:48-54`） | `terminal/host.test.ts`「one project can neither read, list, write nor signal another」、「the number of a deleted project is not given again」 | 有測試 |
+| T3 | root 和更多權限 | `--no-new-privs`、清空 capability（`terminal/linux-steps.ts:36-40`） | 容器丟掉多餘的 capability，唯讀根目錄（`compose.yaml:136-145`） | `terminal/compose.test.ts`「exactly the rights it needs」、`terminal/host.test.ts`「the check finds out when one of the locks does not lock」 | 有測試 |
+| T4 | 沒允許的網站 | namespace 裡只有 loopback，出口只有代理（`programs/proxy.ts:59-72`） | 沒有直接的路由，不用代理就沒有網路 | `terminal/host.test.ts`「nothing by default, not even a name is looked up, and the refusal says whom to ask」、「an opened address, only for the project that has it, only on its port, until it is closed」 | 有測試 |
+| T5 | 本機、雲端 metadata、容器自己的網路 | 看解析後的位址（`programs/reach.ts:85-91`），連到檢查過的那個（`programs/proxy.ts:158-164`） | 連上後再查一次（`programs/proxy.ts:174`） | `programs/proxy.test.ts`「never this machine, whatever an admin wrote and whatever a name says」、「connects to the address it checked, not to what the name says next」 | 有測試 |
+| T6 | Aina 的網址和 APP 的網址 | 名稱（`programs/reach.ts:80`）和內網位址（`programs/reach.ts:89`） | Aina 的登入 | `programs/proxy.test.ts`「refuses Aina’s own name wherever it points, with or without the final dot」、「never where Aina answers, under any other name for it」 | 有測試，指到公開位址的別名除外，見 T7 |
+| T7 | Aina 在公開位址上的其他名稱 | 沒有。`programs/reach.ts:87` 先放行公開位址 | Host 檢查（`adapters/http.ts:278-284`）只擋得住瀏覽器，指令可以自己寫 Host。最後剩登入 | `adapters/http.test.ts`「with AINA_ORIGIN, only the hosts it names are served」只證明第二層 | 擋不住，見 G12 |
+| T8 | 工作資料夾外的檔案（平台代為讀寫時） | `terminal/files.ts:62-140` 用專案的使用者執行，不跟連結 | 專案的使用者本來就讀不到 | `terminal/host.test.ts`「nothing outside the folder, not by dots, by links or by links to links」 | 有測試 |
+| T9 | 改允許清單 | 動作只限人（`kinds/terminal/actions.ts:146`），而且要擁有者（`kinds/terminal/actions.ts:201-225`） | 沒有。AI 夥伴有擁有者角色時，只靠「只限人」這一項 | `terminal-rules.test.ts`「no agent changes it, not even one with the owner’s own role」 | 有測試 |
+| T10 | 中斷後繼續跑 | aina 斷線時全部結束 | 指令有時間上限 | `terminal/host.test.ts`「when aina goes, everything it had started goes, and what was written can still be read」 | 有測試 |
+| T11 | 別的專案的指令參數、`/dev/shm` 的檔名 | 沒有 | 沒有 | `terminal/host.test.ts`「the texts of commands do not show in the list of processes」只涵蓋指令全文 | 擋不住 |
+
+T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --cwd server test:terminal` 會跑，見 G4。
+
+### 瀏覽器
+
+| 編號 | 不能碰到什麼 | 由哪一層擋 | 失效時的第二層 | 測試 | 狀態 |
+|---|---|---|---|---|---|
+| B1 | 網頁碰到伺服器的檔案 | Chromium 的沙盒，不允許關掉（`browser/launch.ts:114-117`） | 容器只掛 `/data/users`，唯讀，沒有 capability（`compose.yaml:76-84`、`compose.yaml:107-111`） | `browser/host.test.ts`「never runs without its sandbox: says so when the machine refuses one」。第二層沒有測試 | 第一層有測試，第二層有擋但沒測試，見 G5 |
+| B2 | 內網、本機、Aina | 同一個代理，`--host-resolver-rules` 和 `--proxy-bypass-list`（`browser/launch.ts:130-132`） | 獨立的 Docker 網路（`compose.yaml:118`） | `browser/host.test.ts`「reaches nothing inside the network」、「sends no UDP around the proxy for WebRTC」 | 有測試 |
+| B3 | `file://`、`chrome://`、偵錯埠 | 導覽檢查和 `deploy/chromium-policy.json` | 用 pipe 不開埠（`browser/launch.ts:120`） | `browser/host.test.ts`「opens only the web: no files, no browser pages」、「listens on no debugging port」 | 有測試 |
+| B4 | AI 夥伴拿到人輸入的密碼 | 讀頁面時遮掉 | 人控制時 AI 夥伴不能讀 | `browser/host.test.ts`「never gives an agent what the person typed」、`browser-live.test.ts`「the person signs in for the agent, and the password stays with them」 | 有測試 |
+| B5 | AI 夥伴拿到人複製的內容 | **沒有。** 整個瀏覽器共用一個剪貼簿，`browser/acting.ts:180-182` 照送 Control+V | 沒有 | `[devtools] browser/host.test.ts`「an agent pastes nothing: the clipboard may hold what the person copied」 | 這條線上還沒做，見 G2 |
+| B6 | AI 夥伴未經同意送出 | 送出類按鈕要核准 | 只有本人能核准 | `browser/host.test.ts`「holds back buttons that send something, however they are reached」、`kinds/browser/browser.test.ts`「nobody but the person can approve」 | 有測試 |
+| B7 | 別人的瀏覽器 | 每個人一個 Chromium 和資料夾，動作查身分 | 沒有。同一個系統使用者 | `browser-live.test.ts`「the live view opens for its own person and no one else」、`kinds/browser/browser.test.ts`「only its own person decides, not the project owner, an admin or another agent」 | 有測試 |
+
+### APP
+
+| 編號 | 不能碰到什麼 | 由哪一層擋 | 失效時的第二層 | 測試 | 狀態 |
+|---|---|---|---|---|---|
+| A1 | Aina 的登入和 API | 每個 APP 一個來源，自己的 cookie（`adapters/apps.ts:161-163`） | Origin 檢查（`adapters/http.ts:293-299`）和 `__Host-` cookie（`adapters/http.ts:80-83`） | `adapters/apps.test.ts`「its cookie opens neither Aina nor another app」、`web/scripts/verify-apps.ts` 的「惡意 APP」步驟 | 有測試。`[app-path]` 換掉整套機制，見 C1 |
+| A2 | 沒宣告的節點和動作 | 表和節點的範圍（`gate/gate.ts:97-103`），動作要標 `app`（`adapters/apps.ts:191`） | 對 AI 夥伴隱藏的節點一律隱藏 | `adapters/apps.test.ts`「everything that is not made for apps does not exist there」、「a node kept from agents is kept from the pages they write, even one declared before」 | 有測試 |
+| A3 | 別的專案 | `gate/gate.ts:101` | 沒有 | `adapters/apps.test.ts`「another project is out of reach even when the visitor owns it」 | 有測試 |
+| A4 | 超過打開的人的權限 | 取兩者較低的（`gate/gate.ts:102`、`core/access.ts:80`） | 每次寫入由 committer 再查 | `adapters/apps.test.ts`「it reads and writes what it declared, as its visitor, and the history says through what」 | 有測試 |
+| A5 | 外部網站 | CSP 和 `Connection-Allowlist`（`adapters/apps.ts:35-59`） | Safari 和 Firefox 沒有，導覽和 WebRTC 擋不住（決定 13）。`[app-path]` 用外框頁擋住導覽（決定 26） | `adapters/apps.test.ts`「every answer keeps the page in: nothing outside to load, to call, or to be framed by」 | Chromium 有測試，其他瀏覽器擋不住 |
+| A6 | 建置時執行 repo 裡的程式 | 只轉譯（`apps/bundle.ts:267-288`），設定檔只當檔案 | 沒有 | `apps/build.test.ts`「the tool itself cannot read the disk」、`apps/git.test.ts`「hooks, filters and config inside the repo never run on the server」 | 有測試。esbuild 自己有漏洞時沒有第二層，見 G1 |
+
+### 平台自己的解析和計算
+
+| 編號 | 不能碰到什麼 | 由哪一層擋 | 失效時的第二層 | 測試 | 狀態 |
+|---|---|---|---|---|---|
+| P1 | SQL 讀到別的表、檔案或專案 | 記憶體裡的複本（`sql/child.ts:26-53`），只收一句 SELECT（`sql/statement.ts:19-56`） | 沒有 | `kinds/database/sql.test.ts`「files, other projects, and databases it may not see」 | 有測試 |
+| P2 | 檔案、公式、Markdown 拖垮伺服器 | 逾時、記憶體和同時數量上限（`isolate/pool.ts:113-138`） | 沒有 | `isolate/pool.test.ts`「kills a job that never yields, without blocking this process, and works again after」 | 有測試 |
+| P3 | 子程序看到機密的環境變數 | 只傳 `NODE_ENV`（`isolate/pool.ts:115`） | 沒有。同一個使用者讀得到父程序的 `/proc/<pid>/environ`（推測） | `isolate/pool.test.ts`「the child sees no secrets in its environment」 | 有測試，第二層見 G1 |
+| P4 | 解析器被攻破後碰到 `/data` 和網路 | **沒有** | 沒有 | 沒有 | 還沒做，見 G1 |
+| P5 | 匯入的內容在網頁上執行 | 轉成文件時去掉（`imports/`），上傳的檔案不當網頁提供（`adapters/files.ts:16-37`） | `sandbox` 和 `default-src 'none'` | `imports/imports.test.ts`「Markdown, HTML and plain text become docs with nothing in them that could run」、`adapters/files.test.ts`「nothing uploaded is ever served as a page: every active type is a sandboxed, nameless download」 | 有測試 |
+
+### 部署
+
+| 編號 | 不能碰到什麼 | 由哪一層擋 | 失效時的第二層 | 測試 | 狀態 |
+|---|---|---|---|---|---|
+| D1 | aina 被攻破後拿到容器的 root | 降成 `PUID`（`docker-entrypoint.sh:19-21`） | **沒有。** `aina` 服務沒有 `no-new-privileges`、`cap_drop` 和 `read_only`（`compose.yaml:2-59`） | 沒有 | 有擋但沒測試，見 G3 |
+| D2 | 三個容器互相連線 | 各自的網路，只用 Unix socket（`compose.yaml:185-203`） | socket 0600 | `terminal/compose.test.ts`「off until asked for, and nothing of /data but the work folders, no socket of Docker’s, no way in」 | 有測試 |
+| D3 | 單一容器時瀏覽器和 aina 分開 | 沒有。同一個使用者 | Chromium 的沙盒 | `browser/host.test.ts`「never runs without its sandbox: says so when the machine refuses one」 | 擋不住 |
+
+### 還沒併入的功能
+
+| 編號 | 誰不能碰到什麼 | 由哪一層擋 | 測試 | 狀態 |
+|---|---|---|---|---|
+| N1 | 指令的 git 不能碰到 Aina 的其他網址 | `[work-in-place] terminal/door.ts` 只收三個 git 路徑 | `[work-in-place] terminal/door.test.ts`「nothing else is behind that name, and nothing else is told to aina」 | 有測試，未併入 |
+| N2 | 指令不能用別的專案的 repo | 鑰匙綁指令和專案，aina 再核對封印和權限 | `[work-in-place] terminal/door.test.ts`「a key opens the repo only while its own command runs, and only from its own project」、`[work-in-place] work-in-place.test.ts`「a command of one project asks nothing of another’s repo, whatever the program says」 | 有測試，未併入 |
+| N3 | 密鑰不能被 AI 夥伴、成員和紀錄看到 | `[automation]` 平台代發，加密存放 | `[automation] automation/secrets.test.ts`「no secret is written anywhere readable: not in a file, a restore point, history, an error or the log」 | 有測試，未併入 |
+| N4 | 平台代發的請求不能到內網和 aina | `[automation] programs/dial.ts` | `[automation] actions/outbound.test.ts`「this machine, the network inside, cloud metadata and aina itself are out of reach, by address and by name」 | 有測試，未併入 |
+| N5 | AI 夥伴不能從開發者工具看到人控制時的內容 | `[devtools]` | `[devtools] browser/devtools.test.ts`「never lets an agent read what happened while the person was in control」 | 有測試，未併入 |
+| N6 | AI 夥伴和 APP 不能改伺服器設定 | `[settings]` 只限管理員本人 | `[settings] admin/settings.test.ts`「only an admin, in person: to everyone else the settings do not exist」、「no app a person has open can ask for them」 | 有測試，未併入 |
+| N7 | APP 不能碰到別的 APP 和人的檔案 | `[app-data]` | `[app-data] adapters/app-files.test.ts`「files of people and of other apps are not there to read, list, rename, delete or replace」 | 有測試，未併入 |
+| N8 | 套件的 `install` 腳本不能在伺服器執行 | `[app-packages]` 決定 32，自己讀 lockfile，不跑 pnpm | 沒有 | 還沒做 |
+| N9 | APP 後端 | 決定 28 | 決定 28 的威脅和測試表 | 還沒做 |
+
+## 3. 接在一起時
+
+兩個功能都在時才會出現的情況。測試欄有名稱的已經存在，其餘是要補的。
+
+| 編號 | 哪兩個 | 預期結果 | 要有的測試 | 狀態 |
+|---|---|---|---|---|
+| C1 | 同源的 APP 和 Aina 的登入 | APP 在 `/app/<名稱>/`，用 CSP `sandbox` 變成不透明來源。WebKit 仍會帶上 Aina 的 cookie（決定 26），所以 Aina 的所有路由都拒絕 `Origin: null` 和跨站請求 | `[app-path] adapters/apps.test.ts`「Aina answers no page without an origin, to read or to write, not even with the login」。Safari 和 Firefox 的自動測試沒有 | 有測試，未併入，見 G9 |
+| C2 | 同源的 APP 和另一個 APP | token 只能用在自己的 APP 和版本 | `[app-path] adapters/apps.test.ts`「it opens neither Aina, nor another app, nor another version」 | 有測試，未併入 |
+| C3 | APP 上傳的檔案和同源的 `/app/` | HTML 和 SVG 只能下載，不能變成 Aina 來源的網頁 | `[app-data] adapters/app-files.test.ts`「what someone uploaded never runs as the app: only pictures, sound and video are shown」。併入 `app-path` 後要用新網址再跑 | 各自有測試，合起來沒有 |
+| C4 | 開發模式的 Vite 和終端機使用者 | 同專案的任何指令都能換掉畫面。所以只能讀，只給「開發」以上的人，而且和 APP 用同一套 CSP | dev server 回傳 `Location`、`Set-Cookie`、寬鬆的 CSP 或 `Service-Worker-Allowed` 時都不會送到瀏覽器。一個專案的 dev 網址連不到別的專案的埠 | 還沒做，見 G7 |
+| C5 | 開發模式和分享連結 | 訪客永遠打不開 `dev` | 用分享連結的 token 開 `/app/<名稱>/dev/`，回應和不存在的網址相同 | 還沒做 |
+| C6 | git 通道和 Aina 的其他網址 | `aina.internal` 只有三個 git 路徑。直接連 `AINA_ORIGIN` 仍被擋 | N1 的測試，加上同一個指令用 git 通道成功、連 `AINA_ORIGIN` 失敗 | 前半有測試，後半沒有 |
+| C7 | git 通道和平台代發 | 兩條分支都改 `programs/proxy.ts`。合併後 `aina.internal` 只有終端機的代理認得，瀏覽器和平台代發認不得 | 瀏覽器和 `send_request` 連 `http://aina.internal/` 都被拒絕 | 還沒做，見 G6 |
+| C8 | 套件通道和對外連線 | 走同一扇門的 `/npm/`。只收 GET 和 npm 的兩種路徑，不開放 `registry.npmjs.org` | 發佈、登入、搜尋、查詢字串和其他主機都是 404，aina 沒有送出請求。不存在的名稱每小時最多 30 個 | 還沒做，見 G8 |
+| C9 | 套件和 APP 的建置 | aina 解開別人的壓縮檔。版本和雜湊不符時建置失敗 | 雜湊不符、路徑跳脫、連結和過大的壓縮檔都是建置錯誤，磁碟上沒有新檔案 | 還沒做。G1 沒修前只有一層 |
+| C10 | 套件和工作資料夾 | 套件的 `install` 腳本在終端機裡以專案的使用者執行，和其他指令一樣關著 | 腳本讀不到別的專案，連不到外網 | 還沒做 |
+| C11 | APP 後端和內網清單 | 後端沒有網路，只能請平台代發。終端機勾選的內網位址不會自動開給後端 | 位址只勾終端機時，後端代發被拒絕。勾了平台代發但 APP 沒宣告時也被拒絕 | 還沒做 |
+| C12 | APP 後端和終端機指令 | 不同的使用者，指令讀不到後端的程式和記憶體 | 終端機指令讀不到 40000 以上使用者的 `/proc/<pid>/environ` 和檔案，反過來也是 | 還沒做 |
+| C13 | 分享連結的訪客和後端密鑰 | 訪客預設叫不到後端。擁有者開啟後，也只能用標為 `project` 的金鑰 | 訪客呼叫後端回 `not_found`。開啟後用到個人金鑰的請求仍被拒絕 | 還沒做 |
+| C14 | 分享連結的訪客和資料庫、檔案 | 只能讀宣告過的節點 | 訪客寫入、讀沒宣告的節點、讀別人在 APP 上傳的檔案都回 `not_found` | 還沒做 |
+| C15 | 瀏覽器登入狀態和 AI 夥伴 | AI 夥伴能用人登入過的網站，看不到密碼，送出要核准 | B4 和 B6 的測試，加上剪貼簿（G2） | 剪貼簿還沒做 |
+| C16 | 瀏覽器和 APP 的網址 | 一般分頁打不開 `/app/`，只有測試分頁可以開自己的 APP | `[devtools] apps/try-out.test.ts`「its address stays closed in every other tab, and its tab is for nothing else」。併入 `app-path` 後要用新網址再跑 | 合起來會壞，見 G6 |
+| C17 | 開發者工具和密碼 | AI 夥伴讀到的網址、標頭和 console 都遮掉密碼和 token | `[devtools] browser/devtools.test.ts`「tells an agent nothing of what a website sent or was sent」、`[devtools] browser/devtools-mask.test.ts`「a password, however the page wrote it」。APP 的 bearer token 要加進遮罩測試 | 前半有測試，未併入 |
+| C18 | webhook 內容和叫醒 AI 夥伴 | 內容標成外部來源，AI 夥伴的權限不變 | `[automation] automation/webhooks.test.ts`「what arrives is stored before it is answered, and wakes the agent marked as coming from outside」 | 有測試，未併入。提示注入擋不住 |
+| C19 | 主金鑰和解析用的子程序 | 匯入一個檔案不能讀到 `/data/master.key` | 子程序讀 `master.key` 和 `aina.db` 都失敗 | 還沒做，見 G1 |
+| C20 | 在畫面改網址和兩個程式的「不能連 Aina」 | 管理員改網址後，瀏覽器和終端機立刻擋新的，也繼續擋舊的到舊網址失效 | 改 `origins` 後，不重新啟動就連不到新網址。沒找到這個測試 | 有擋但沒測試，見 G10 |
+| C21 | 連接 AI 夥伴的核准頁和 APP | APP 不能替人按核准 | `adapters/connect.test.ts`「a web page an agent made cannot call any of it」。併入 `app-path` 後要用 `Origin: null` 再跑 | 子網域有測試，新網址沒有 |
+| C22 | 檔案庫、終端機和瀏覽器上傳 | 指令的成果可以經由檔案庫，由 AI 夥伴在瀏覽器上傳。允許清單管不到這條路 | 上傳後的送出按鈕要核准，`browser/host.test.ts`「holds back buttons that send something, however they are reached」 | 擋不住，只剩核准 |
+
+## 4. 預設值和失敗時的行為
+
+| 情況 | 結果 | 依據 | 停用 |
+|---|---|---|---|
+| 沒有瀏覽器服務或 Chromium | 不提供瀏覽器，並說明原因 | `browser/host.test.ts`「says so when there is no Chromium」 | 是 |
+| 主機不讓 Chromium 開沙盒 | 不提供瀏覽器，不會改成沒有沙盒 | `browser/host.test.ts`「never runs without its sandbox: says so when the machine refuses one」 | 是 |
+| 沒有終端機服務 | 不提供終端機，macOS 也要明講才開 | `terminal-rules.test.ts`「no terminal unless it is asked for by name, also where it could run」 | 是 |
+| 終端機啟動檢查沒過 | 不執行任何指令 | `terminal/host-counts.test.ts`「without a passed check nothing is started, for nobody」 | 是 |
+| 瀏覽器和終端機的 compose 服務 | 要指定 profile 才啟動 | `compose.yaml:65`、`compose.yaml:125` | 是 |
+| 子程序逾時、當掉或太忙 | 這次失敗，不會改在 aina 裡算 | `isolate/pool.test.ts`「kills a job that never yields, without blocking this process, and works again after」 | 是 |
+| APP 沒有能分開的網址 | APP 打不開。設定錯誤時伺服器不啟動 | `apps/sites.test.ts`「unset, apps open on this machine only; anywhere else they have no address」、「a pattern that would not keep apps apart is refused at start」 | 是 |
+| 沒設 `AINA_ORIGIN` | 只回應 localhost | `adapters/http.test.ts`「without AINA_ORIGIN, a name rebound to this machine reads and writes nothing; localhost on the port works」 | 是 |
+| `AINA_ORIGIN` 沒有傳給終端機或瀏覽器容器 | 指令可能連得到 Aina 的公開網址，因為名稱清單是空的（推測） | `programs/config.ts:12-20` 沒有檢查空值。`compose.yaml` 有傳 | **否**，見 G10 |
+| aina 的子程序沒有被關住 | 照常執行，也沒有提示 | `isolate/pool.ts:112-119` 沒有自我檢查 | **否**，見 G1 |
+| `aina` 容器沒有額外限制 | 照常啟動 | `compose.yaml:2-59` | **否**，見 G3 |
+| `[automation]` 主金鑰遺失 | 密鑰用不了，伺服器照常啟動 | `store/vault.ts` | 是，只停密鑰 |
+| `[app-path]` 開發模式和分享連結還沒做 | 和不存在的網址相同 | 決定 26 | 是 |
+
+## 5. 擋不住的，寫給使用者看
+
+- **AI 夥伴讀得到的，就可能離開 Aina。** AI 夥伴在 Aina 外面執行。終端機的允許清單只管指令，不管 AI 夥伴自己。不想外流的節點請設成不給 AI 夥伴看。
+- **允許一個能上傳的網站，就等於允許把工作資料夾送出去。** GitHub 就是這種網站。
+- **網頁、檔案和 webhook 裡的文字可能騙到 AI 夥伴。** Aina 會標明那是外面來的，但不能保證它不照做。能做的範圍只到它原本的權限，瀏覽器裡的送出要你核准。
+- **同一個專案的指令彼此不隔開。** AI 夥伴寫的程式看得到你在 shell 裡正在處理的東西。不要在那裡輸入密碼。
+- **別的專案看得到正在執行的程式和它的參數。** 密碼請放在檔案或環境變數。
+- **Safari 和 Firefox 比較關不住惡意的 APP。** 它可以把讀得到的資料放進網址送出去。它讀得到的只有上線時列出來的節點。APP 搬到 `/app/` 之後，只剩 Safari 16.3 以前的版本會這樣（決定 26）。
+- **APP 裡的套件和 APP 有一樣的權限。** 上線時會列出套件，但 Aina 不檢查有沒有惡意。
+- **Aina 有另一個公開名稱時，指令連得到那個名稱。** 沒有登入就讀不到資料。
+- **開放整個內網網段時，指令也連得到那裡的其他服務。** 請只開放單一位址和埠。
+- **瀏覽器程式把每個人的登入狀態放在同一個系統帳號底下。** 有人攻破 Chromium 的沙盒時，其他人的登入狀態也有危險。
+- **管理員看得到伺服器上的所有檔案。** 主金鑰擋得住只拿到資料庫檔案的人，擋不住能登入主機的人。
+
+## 6. 缺口，由重到輕
+
+| 編號 | 缺口 | 在哪裡 | 誰修 | 最小的修法 | 要補的測試 |
+|---|---|---|---|---|---|
+| G1 | 匯入、匯出、建置、SQL、公式和 Markdown 的子程序和 aina 是同一個使用者，讀得到整個 `/data`，也連得到網路。解析器有漏洞時，直接違反規則 1。2026-12-22 用一個子程序實測，讀到了資料夾外的檔案，也連上了本機的伺服器。主金鑰和套件的壓縮檔會讓損失更大 | main | 新開一條分支，在 `automation` 和 `app-packages` 併入前完成 | 子程序開始解析前先限制自己：不能開啟工作需要以外的檔案，不能建立 socket。Linux 用 Landlock 和 seccomp，macOS 用 `sandbox-exec`。啟動時檢查，不過就停用這些功能（推測，要先在 amd64 和 Unraid 的核心上試）。不可行時改成沒有網路、沒有 `/data` 的另一個容器 | 每一種子程序都讀不到 `aina.db`、`master.key` 和 `/proc/<父程序>/environ`，也連不到本機的埠。檢查不過時不執行 |
+| G2 | Linux 上，AI 夥伴可以按 Control+V 貼出人複製過的內容，例如從密碼管理員複製的密碼 | main | `feat/devtools` 已修好（`c374943`） | 先單獨併入那一個 commit。`git merge-tree` 顯示它套到 main 沒有衝突 | 已有 `[devtools] browser/host.test.ts`「an agent pastes nothing: the clipboard may hold what the person copied」 |
+| G3 | `aina` 容器沒有 `no-new-privileges`、`cap_drop` 和 `read_only`。瀏覽器和終端機都有 | main 的 `compose.yaml` | 和 G5 同一條分支 | 加 `no-new-privileges`、`cap_drop: ALL`，只加回啟動時換擁有者和換使用者要的權限。`read_only` 加上 `/tmp` 的 tmpfs（推測，要用舊的資料夾試一次升級） | 比照 `terminal/compose.test.ts` 列出 `aina` 剛好需要的權限 |
+| G4 | 終端機的 Linux 隔離測試不在 `bun run test` 裡，repo 也沒有 CI。amd64 沒跑過。沒有 Chromium 時瀏覽器測試會跳過而不是失敗 | main | 做隔離總檢查的人 | 加一個指令，把所有隔離測試放在一起跑，任何一個跳過就算失敗 | 那個指令在 amd64 容器裡跑過，結果寫進這份文件 |
+| G5 | 瀏覽器容器的使用者、capability、seccomp、唯讀和掛載範圍沒有測試，改壞了不會有人知道 | main | 和 G3 同一條分支 | 只加測試 | 讀 `compose.yaml`，確認只掛 `/data/users`、`cap_drop: ALL` 和 seccomp 檔 |
+| G6 | 三條分支接在一起會壞。`devtools` 的測試分頁只轉送五個標頭，會丟掉 `app-path` 的 `Authorization`，而且攔的是 `*.localhost`。`work-in-place` 和 `automation` 都改了 `programs/proxy.ts` | `devtools`、`app-path`、`work-in-place`、`automation` | 後併入的那一條 | 測試分頁改攔 `/app/<名稱>/`，多轉送 `Authorization` 和 `Sec-Fetch-*`。`inner` 只留給終端機的代理 | C7、C16 |
+| G7 | 開發模式還沒做。CSP 的路徑在轉址後不比對，所以 dev server 的轉址可能把畫面帶到 Aina 的其他網址（推測） | `app-path` 之後的段落 | 做開發模式的人 | 走 APP 的同一個出口。只轉送列出的回應標頭，拿掉 `Location` 和 `Set-Cookie` | C4、C5 |
+| G8 | 套件只有設計，終端機那一半要等 `work-in-place` | `app-packages` | 該分支 | 照決定 32 | C8、C9、C10 |
+| G9 | `app-path` 對 Safari 和 Firefox 的保護只用手動測過 | `app-path` | 該分支 | 用 Playwright 的 WebKit 和 Firefox 跑「惡意 APP」步驟 | 三種瀏覽器都拿不到 Aina 的資料 |
+| G10 | 終端機和瀏覽器不知道 Aina 的網址時，不會停用。改網址後有沒有立刻擋住，也沒有測試 | main 和 `settings` | `settings` | 沒有收到任何網址時，啟動檢查不過 | C20，和「沒有網址時不執行指令」 |
+| G11 | 分享連結和 APP 後端還沒做 | `app-path`、決定 28 | 之後的分支 | 照決定 26 和 28 | C11 到 C14 |
+| G12 | Aina 的公開別名認不出來（`programs/reach.ts:87`）。CONNECT 裡面也不檢查，同一個 CDN 上的其他網站可能連得到（推測） | main | 不修，寫進 README | 改 README | 不用 |
+| G13 | README 有幾處和實際不同，見下面 | main | 改 README 的人 | 改文字 | 不用 |
+
+### README 和實際不符的地方
+
+這次沒有改 README。
+
+| 位置 | 寫的是 | 實際上 |
+|---|---|---|
+| 第 3 行 | 一個容器、一個資料夾 | 開了瀏覽器和終端機就是三個容器 |
+| 第 412 行 | 其他套件用 `pip install` 或 `bun add` | 預設連不到任何網站，擁有者要先允許 |
+| 第 436 行 | Aina 本身永遠不能開 | 指到公開位址的別名不擋（`programs/reach.ts:87`，決定 16 有寫） |
+| 第 437 行 | 只走 HTTP 代理，所以 SSH 連不到 | 擁有者可以允許 `github.com:22`，`core/reach.ts:46-65` 收這個寫法。代理的 CONNECT 不看內容，所以 SSH 加上 ProxyCommand 應該連得到（推測） |
+
+### 和使用者規則不完全相同的地方
+
+- 規則 1 說能掛載的只有 app/、files/ 和暫存區。終端機容器掛的是整個 `/data/workspaces`，再用使用者編號隔開。files/ 沒有掛載，由平台複製。Agent 的指令因此仍然碰不到四個資料庫檔（T1），但專案之間靠的是使用者編號，不是掛載。
+- 瀏覽器容器掛的是所有人的 `/data/users`。規則沒有提到瀏覽器。
