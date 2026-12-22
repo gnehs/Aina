@@ -439,3 +439,16 @@ test('names from a file that mean something to JavaScript are only names', async
   expect(({} as { 甲?: unknown }).甲).toBeUndefined()
   s.w.close()
 })
+
+test('an answer names the first rows that changed and counts the rest', async () => {
+  const s = await setup()
+  const rows = Array.from({ length: 1000 }, (_, i) => `${i},${i}`).join('\n')
+  const file = await s.upload('a.csv', `甲,乙\n${rows}\n`)
+  const basis = await s.files.basis()
+  const input = { projectId: s.projectId, fileId: file.id, basis, parentId: null }
+  const r = await s.w.invoke(s.ann.session, 'import.run', input)
+  if (!r.ok) throw new Error(r.error.message)
+  expect(r.change?.total).toBeGreaterThan(1000)
+  expect(r.change?.rows).toHaveLength(200)
+  s.w.close()
+})

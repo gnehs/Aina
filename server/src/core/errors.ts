@@ -46,11 +46,15 @@ export type ActionError =
   /** Anything unexpected. The details go to the server log, never to the caller. */
   | { readonly code: 'internal'; readonly message: string }
 
+export const receiptRowsMax = 200
+
 /** Returned with every write so the caller can check what actually changed (spec §12). */
 export type ChangeReceipt = {
   readonly changeId: ChangeId
   readonly rev: Rev
   readonly dryRun: boolean
+  /** How many rows changed. `rows` stops at the first `receiptRowsMax`: an import changes tens of thousands. */
+  readonly total: number
   readonly rows: readonly {
     readonly table: string
     readonly key: readonly unknown[]

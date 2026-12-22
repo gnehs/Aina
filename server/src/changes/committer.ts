@@ -8,6 +8,7 @@ import {
   invalid,
   notFound,
   RuleViolation,
+  receiptRowsMax,
 } from '../core/errors'
 import { asRev, type ChangeId, newId, type Rev, type TaskId } from '../core/ids'
 import { nodesTable } from '../core/nodes'
@@ -274,11 +275,13 @@ export function commit<T>(
         before: t.before ? content(t.table, t.before) : null,
         after: after ? content(t.table, after) : null,
       })
-      receiptRows.push({
-        table: t.table.name,
-        key: t.keyCells,
-        op: !t.before ? 'insert' : !after ? 'delete' : 'update',
-      })
+      if (receiptRows.length < receiptRowsMax) {
+        receiptRows.push({
+          table: t.table.name,
+          key: t.keyCells,
+          op: !t.before ? 'insert' : !after ? 'delete' : 'update',
+        })
+      }
     }
     if (rows.length === 0) return { value, receipt: null }
 
@@ -372,7 +375,13 @@ export function commit<T>(
       rows,
     }
     db.run('INSERT INTO _aina_outbox (change_id, rev, body) VALUES (?, ?, ?)', [record.id, rev, JSON.stringify(record)])
-    const receipt: ChangeReceipt = { changeId: record.id, rev, dryRun: meta.dryRun, rows: receiptRows }
+    const receipt: ChangeReceipt = {
+      changeId: record.id,
+      rev,
+      dryRun: meta.dryRun,
+      total: rows.length,
+      rows: receiptRows,
+    }
     if (meta.dryRun) {
       dry = { value, receipt }
       throw dryRunRollback
