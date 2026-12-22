@@ -5,7 +5,7 @@ import { type NodeId, ulid } from '../../core/ids'
 import { z } from '../../core/schema'
 import { text } from '../../core/text'
 import { changeLog } from './describe'
-import { ensureInit, type LoadedRow, loadColumns, loadRows, putColumn, putRow, type StoredColumn } from './load'
+import { type LoadedRow, loadColumns, loadRows, putColumn, putRow, type StoredColumn } from './load'
 import {
   type CellValue,
   type Column,
@@ -122,7 +122,6 @@ function replaceOptions(column: Column, wanted: Extract<ColumnOp, { op: 'set_opt
 }
 
 export function changeSchema(tx: WriteTx, nodeId: NodeId, input: { ops: readonly ColumnOp[]; discard: boolean }) {
-  ensureInit(tx, nodeId)
   const t = text.database
   const log = changeLog()
   const effects: Effect[] = []

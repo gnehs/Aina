@@ -9,7 +9,7 @@ import { logInvariantProblems } from '../../testing/invariant'
 import { cleanupTempDirs } from '../../testing/tmp'
 import { createWorld } from '../../testing/world'
 import { digestOf } from './model'
-import { dbColumnsTable, dbRowsTable, dbViewsTable } from './tables'
+import { dbRowsTable } from './tables'
 
 afterEach(cleanupTempDirs)
 
@@ -113,21 +113,15 @@ async function setup() {
     if (!h.ok) throw new Error(h.error.code)
     return logInvariantProblems(h.value, trackedTables)
   }
-  /** As the nodes people made before databases worked: on the tree, with nothing stored for it. */
-  const makeLegacy = () =>
-    raw((tx) => {
-      for (const c of tx.list(dbColumnsTable, { node_id: nodeId })) tx.del(dbColumnsTable, c)
-      for (const v of tx.list(dbViewsTable, { node_id: nodeId })) tx.del(dbViewsTable, v)
-    })
   const names = async (input: Record<string, unknown> = {}) =>
     (await query({ limit: 500, ...input })).rows.map((r) => r.cells.名稱)
   return {
     ...{ w, ann, bob, agent, projectId, nodeId, basis, query, rows, write, add, schema },
-    ...{ changes, undoLast, points, raw, invariant, makeLegacy, names },
+    ...{ changes, undoLast, points, raw, invariant, names },
   }
 }
 
-describe('a new or empty database', () => {
+describe('a new database', () => {
   test('starts with columns to fill in', async () => {
     const { w, query } = await setup()
     const r = await query()
@@ -137,34 +131,6 @@ describe('a new or empty database', () => {
       ['類別', 'select'],
     ])
     expect(r.rows).toEqual([])
-    w.close()
-  })
-
-  test('a node made before databases worked opens the same way and takes rows at once', async () => {
-    const { w, query, add, names, makeLegacy, rows, invariant } = await setup()
-    makeLegacy()
-    expect((await query()).columns.map((c) => c.name)).toEqual(['名稱', '日期', '類別'])
-    expect((await rows()).columns).toHaveLength(3)
-    await add([{ 名稱: '清水寺', 類別: '景點' }])
-    expect(await names()).toEqual(['清水寺'])
-    expect((await query()).columns.map((c) => c.name)).toEqual(['名稱', '日期', '類別'])
-    expect(invariant()).toEqual([])
-    w.close()
-  })
-
-  test('such a node can have its columns changed and its view set first', async () => {
-    const { w, ann, projectId, nodeId, basis, schema, query, rows, makeLegacy } = await setup()
-    makeLegacy()
-    await w.ok(ann.session, 'database.set_view', {
-      projectId,
-      nodeId,
-      basis: await basis(),
-      config: { widths: { col_name: 300 } },
-    })
-    makeLegacy()
-    value(await schema([{ op: 'delete', column: '日期' }]))
-    expect((await query()).columns.map((c) => c.name)).toEqual(['名稱', '類別'])
-    expect((await rows()).config.widths).toEqual({})
     w.close()
   })
 })

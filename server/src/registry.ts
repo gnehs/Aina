@@ -45,7 +45,7 @@ import type { z } from './core/schema'
 import { type AnyTable, eraseTable, type TableResolver } from './core/table'
 import { listChanges, undo } from './history/actions'
 import { changeSchemaAction, queryTable, setView, tableRows, writeRowsAction } from './kinds/database/actions'
-import { ensureInit } from './kinds/database/load'
+import { initDatabase } from './kinds/database/load'
 import { dbColumnsTable, dbRowsTable, dbViewsTable } from './kinds/database/tables'
 import {
   deleteBlocks,
@@ -189,7 +189,7 @@ export const actions: readonly ActionDef[] = [
 ]
 
 registerNodeInit('sheet', initSheet)
-registerNodeInit('database', ensureInit)
+registerNodeInit('database', initDatabase)
 
 const byName = new Map(actions.map((a) => [a.name, a]))
 const byTool = new Map(actions.flatMap((a) => (a.mcp ? [[a.mcp.tool, a] as const] : [])))

@@ -7,7 +7,6 @@ import { text } from '../../core/text'
 import { type Column, emptyConfig, type TableRow } from './model'
 import { byPos } from './positions'
 import {
-  type ColumnRow,
   cellsOf,
   configJson,
   type DataRow,
@@ -24,44 +23,21 @@ export function databaseNode(view: ReadView, nodeId: NodeId): NodeRow {
   return node
 }
 
-/**
- * What a database starts with. The ids are fixed, so a node made before databases worked, which has
- * no columns stored, reads as if it had these and the first write to it stores them (`ensureInit`).
- * A table that has been started always keeps at least one column, so "none" only ever means that.
- */
-const startingColumns = (nodeId: NodeId): ColumnRow[] => {
-  const names = text.database.defaults
-  return [
-    { node_id: nodeId, column_id: 'col_name', name: names.name, type: 'text', config: configJson([]), pos: 'a1' },
-    { node_id: nodeId, column_id: 'col_date', name: names.date, type: 'date', config: configJson([]), pos: 'a2' },
-    { node_id: nodeId, column_id: 'col_type', name: names.category, type: 'select', config: configJson([]), pos: 'a3' },
-  ]
-}
-const startingView = (nodeId: NodeId): ViewRow => ({
-  node_id: nodeId,
-  view_id: 'view_table',
-  name: text.database.defaults.view,
-  type: 'table',
-  config: JSON.stringify(emptyConfig),
-  pos: 'a1',
-})
-
-const storedColumns = (view: ReadView, nodeId: NodeId): ColumnRow[] => view.list(dbColumnsTable, { node_id: nodeId })
-const storedViews = (view: ReadView, nodeId: NodeId): ViewRow[] => view.list(dbViewsTable, { node_id: nodeId })
-
 export type StoredColumn = Column & { readonly pos: string }
 
-export function loadColumns(view: ReadView, nodeId: NodeId): StoredColumn[] {
-  const rows = storedColumns(view, nodeId)
-  return (rows.length ? rows : startingColumns(nodeId)).map((r) => ({ ...toColumn(r), pos: r.pos })).sort(byPos)
-}
+export const loadColumns = (view: ReadView, nodeId: NodeId): StoredColumn[] =>
+  view
+    .list(dbColumnsTable, { node_id: nodeId })
+    .map((r) => ({ ...toColumn(r), pos: r.pos }))
+    .sort(byPos)
 
 /** The one view, for now: the first by position. */
 export function loadView(view: ReadView, nodeId: NodeId): ViewRow {
-  const [first] = storedViews(view, nodeId).sort((a, b) =>
-    byPos({ id: a.view_id, pos: a.pos }, { id: b.view_id, pos: b.pos }),
-  )
-  return first ?? startingView(nodeId)
+  const [first] = view
+    .list(dbViewsTable, { node_id: nodeId })
+    .sort((a, b) => byPos({ id: a.view_id, pos: a.pos }, { id: b.view_id, pos: b.pos }))
+  if (!first) throw new Error('a database without a view')
+  return first
 }
 
 export type LoadedRow = TableRow & { readonly rev: number }
@@ -73,10 +49,23 @@ export function loadRows(view: ReadView, nodeId: NodeId): LoadedRow[] {
     .sort(byPos)
 }
 
-/** Every write calls this first; for a node that is already started it does nothing. */
-export function ensureInit(tx: WriteTx, nodeId: NodeId): void {
-  if (storedColumns(tx, nodeId).length === 0) for (const c of startingColumns(nodeId)) tx.put(dbColumnsTable, c)
-  if (storedViews(tx, nodeId).length === 0) tx.put(dbViewsTable, startingView(nodeId))
+/**
+ * What a new database starts with. A node made before databases worked got the same from migration
+ * 0002_first_columns.sql, so every database has at least one column and one view.
+ */
+export function initDatabase(tx: WriteTx, nodeId: NodeId): void {
+  const names = text.database.defaults
+  putColumn(tx, nodeId, { id: 'col_name', name: names.name, type: 'text', options: [], pos: 'a1' })
+  putColumn(tx, nodeId, { id: 'col_date', name: names.date, type: 'date', options: [], pos: 'a2' })
+  putColumn(tx, nodeId, { id: 'col_type', name: names.category, type: 'select', options: [], pos: 'a3' })
+  tx.put(dbViewsTable, {
+    node_id: nodeId,
+    view_id: 'view_table',
+    name: names.view,
+    type: 'table',
+    config: JSON.stringify(emptyConfig),
+    pos: 'a1',
+  })
 }
 
 export const putRow = (tx: WriteTx, nodeId: NodeId, row: TableRow): void =>
