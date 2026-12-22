@@ -1,5 +1,5 @@
 /** The views of a database: going from one to another, adding one, and what each is called and laid out by. */
-import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu'
+import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
 import {
   ArrowLeft,
@@ -26,6 +26,7 @@ import {
   viewTypes,
 } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
+import { iconOfKind } from '../../icons'
 import type { ViewChange, ViewPatch } from './session'
 import { keepComposing } from './values'
 
@@ -36,11 +37,14 @@ const icons: Record<ViewType, LucideIcon> = {
   timeline: ChartNoAxesGantt,
   gallery: LayoutGrid,
 }
+const DatabaseIcon = iconOfKind('database')
+const NEW_DATABASE = 'database'
 
 function freeName(type: ViewType, views: readonly View[]): string {
   const taken = new Set(views.map((v) => v.name))
-  const base = t.types[type]
-  for (let n = 1; ; n++) {
+  const base = t.newName(t.types[type])
+  // The view a database starts with is named for its type alone, so the next of that type is the second.
+  for (let n = views.some((v) => v.type === type) ? 2 : 1; ; n++) {
     const name = n === 1 ? base : `${base} ${n}`
     if (!taken.has(name)) return name
   }
@@ -56,6 +60,7 @@ export function ViewTabs({
   onSelect,
   onChange,
   onView,
+  onNewDatabase,
 }: {
   views: readonly View[]
   current: string
@@ -68,6 +73,8 @@ export function ViewTabs({
   onSelect: (viewId: string) => void
   onChange: (change: ViewChange) => void
   onView: (patch: ViewPatch) => void
+  /** Makes another database beside this one, for who wants other rows and not another view of these. */
+  onNewDatabase: () => void
 }) {
   const list = useRef<HTMLDivElement>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: the tab to show is the one that is current now
@@ -128,23 +135,32 @@ export function ViewTabs({
           <Menu
             presentation="auto"
             onAction={(value) => {
+              if (value === NEW_DATABASE) onNewDatabase()
               const type = viewTypes.find((x) => x === value)
               if (type) onChange({ op: 'add', name: freeName(type, views), type })
             }}
           >
-            <MenuTrigger className="icon-button" aria-label={t.add} disabled={views.length >= limits.views}>
+            <MenuTrigger className="icon-button" aria-label={t.add}>
               <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
             </MenuTrigger>
             <MenuContent className="menu" align="start" sideOffset={6} aria-label={t.add}>
-              {viewTypes.map((type) => {
-                const Icon = icons[type]
-                return (
-                  <MenuItem key={type} value={type} className="menu-item">
-                    <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
-                    {t.types[type]}
-                  </MenuItem>
-                )
-              })}
+              <MenuGroup>
+                <MenuGroupLabel className="menu-label">{t.addHint}</MenuGroupLabel>
+                {viewTypes.map((type) => {
+                  const Icon = icons[type]
+                  return (
+                    <MenuItem key={type} value={type} className="menu-item" disabled={views.length >= limits.views}>
+                      <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+                      {t.types[type]}
+                    </MenuItem>
+                  )
+                })}
+              </MenuGroup>
+              <MenuSeparator className="menu-separator" />
+              <MenuItem value={NEW_DATABASE} className="menu-item">
+                <DatabaseIcon size={16} strokeWidth={1.75} aria-hidden="true" />
+                {t.newDatabase}
+              </MenuItem>
             </MenuContent>
           </Menu>
         </>
