@@ -138,3 +138,19 @@ test('changes made in the same millisecond list newest first', async () => {
   expect(titles).toEqual([...names].reverse())
   w.close()
 })
+
+test('events in the same millisecond, which leave the project clock where it was, list newest first', async () => {
+  const w = createWorld()
+  frozen()
+  const ann = w.user('小安')
+  const projectId = await w.createProject(ann, '紀錄')
+  for (const n of names) await w.ok(ann.session, 'projects.rename', { projectId, name: n, ignoreSimilar: true })
+  const { changes } = await w.ok<{ changes: { action: string; detail: { to?: string } | null }[] }>(
+    ann.session,
+    'history.list_changes',
+    { projectId },
+  )
+  const renamed = changes.filter((c) => c.action === 'projects.rename').map((c) => c.detail?.to)
+  expect(renamed).toEqual([...names].reverse())
+  w.close()
+})

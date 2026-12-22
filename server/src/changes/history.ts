@@ -85,10 +85,13 @@ function historyView(h: Handle) {
       for (let offset = 0; ; offset += page) {
         const batch = groupId
           ? log.all<ChangeRowDb>(
-              'SELECT * FROM changes WHERE group_id = ? ORDER BY rev DESC, at DESC LIMIT ? OFFSET ?',
+              'SELECT * FROM changes WHERE group_id = ? ORDER BY rev DESC, at DESC, id DESC LIMIT ? OFFSET ?',
               [groupId, page, offset],
             )
-          : log.all<ChangeRowDb>('SELECT * FROM changes ORDER BY at DESC, rev DESC LIMIT ? OFFSET ?', [page, offset])
+          : log.all<ChangeRowDb>('SELECT * FROM changes ORDER BY at DESC, rev DESC, id DESC LIMIT ? OFFSET ?', [
+              page,
+              offset,
+            ])
         yield* batch
         if (batch.length < page) return
       }
