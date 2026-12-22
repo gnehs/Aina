@@ -38,8 +38,9 @@ const SECRET = '內部樓層圖'
 
 const { step, open, shot, finish } = createScript({
   name: 'doc-images',
-  // The upload this script has the server refuse.
-  expected: /status of 413/,
+  // The upload this script has the server refuse, and BlockNote's own drop handler, which warns when a file
+  // is let go while a picture is selected and then carries on.
+  expected: /status of 413|TextSelection endpoint not pointing into a node with inline content/,
   pictures: {
     uploading: 'doc-images-uploading',
     written: 'doc-images-written',
