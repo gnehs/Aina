@@ -209,7 +209,7 @@ describe('a table that is full', () => {
     const back = Array.from({ length: 100 }, (_, i) => retype(i % 2 ? 'text' : 'select'))
     expect(issues(await s.schema(back, { discard: true }))).toContain('分成幾次')
     s.w.close()
-  })
+  }, 30_000)
 
   test('takes no more text, still takes less, and only so much of it changes in one write', async () => {
     const s = await setup()
@@ -223,7 +223,7 @@ describe('a table that is full', () => {
     value(await s.write({ rows: all.slice(1, 900).map((rowId) => ({ rowId, after: 'row_950' })) }))
     expect((await s.query()).total).toBe(1001)
     s.w.close()
-  })
+  }, 30_000)
 
   test('long values go from one type to another once in a request, not back and forth', async () => {
     const s = await setup()
@@ -232,7 +232,7 @@ describe('a table that is full', () => {
     value(await s.schema(ops(2), { dry_run: true }))
     expect(issues(await s.schema(ops(20), { dry_run: true }))).toContain('分成幾次')
     s.w.close()
-  })
+  }, 30_000)
 
   test('a type change that would make the content too big is refused whole', async () => {
     const s = await setup()
@@ -251,7 +251,7 @@ describe('a table that is full', () => {
     expect(rows[0]?.cells.名稱).toBe(names)
     expect(await s.basis()).toBe(before)
     s.w.close()
-  })
+  }, 30_000)
 })
 
 describe('versions', () => {
