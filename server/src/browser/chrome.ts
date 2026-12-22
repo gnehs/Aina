@@ -225,6 +225,12 @@ export function createChrome(opts: ChromeOptions) {
     const proc = launchChromium(opts.exe, { dir, proxyPort: proxy.port, graphics: opts.graphics.flags() })
     const cdp = connectCdp(proc.stdio[3] as Writable, proc.stdio[4] as Readable, (e) => onEvent(e))
     const r: Running = { proc, cdp, proxy }
+    // Kept only until it has started: later it could name pages.
+    let complaint = ''
+    let launching = true
+    proc.stderr?.on('data', (chunk: Buffer) => {
+      if (launching && complaint.length < 4000) complaint += chunk.toString()
+    })
     proc.once('error', () => gone(r))
     proc.once('exit', () => gone(r))
     running = r
@@ -248,8 +254,11 @@ export function createChrome(opts: ChromeOptions) {
       })
     } catch (e) {
       proc.kill('SIGKILL')
+      if (/no usable sandbox|setuid sandbox|move to new namespace/i.test(complaint))
+        throw new BrowserFailure('no_sandbox')
       throw e
     }
+    launching = false
     opts.graphics.started(cdp)
     tabsChanged()
     return r
@@ -676,6 +685,9 @@ export function createChrome(opts: ChromeOptions) {
     },
     get pid() {
       return running?.proc.pid ?? null
+    },
+    lookAtGraphics() {
+      if (running) opts.graphics.again(running.cdp)
     },
     get lastUsed() {
       return lastUsed

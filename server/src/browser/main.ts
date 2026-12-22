@@ -3,7 +3,7 @@
  * or started by aina with the same settings, in which case it ends when aina does.
  */
 import { join } from 'node:path'
-import { hostConfig } from './config'
+import { hostConfig, hostsOf } from './config'
 import { startHost } from './host'
 
 const child = process.argv.includes('--child')
@@ -12,7 +12,7 @@ if (!socket) throw new Error('AINA_BROWSER_SOCKET is required')
 const config = hostConfig(process.env, {
   users: process.env.AINA_BROWSER_USERS ?? join(process.env.AINA_DATA ?? 'data', 'users'),
   socket,
-  denyHosts: (process.env.AINA_BROWSER_DENY_HOSTS ?? '').split(',').filter(Boolean),
+  denyHosts: hostsOf(process.env.AINA_ORIGIN ?? ''),
 })
 const host = await startHost(config)
 console.error(config.chromium ? `browser program ready: ${config.chromium}` : 'browser program: no Chromium found')

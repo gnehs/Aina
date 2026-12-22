@@ -16,8 +16,9 @@ const cpuOnly = ['--disable-gpu', '--disable-accelerated-video-decode']
 const cardFlags = (vendor: 'intel' | 'nvidia' | null): string[] => [
   '--ignore-gpu-blocklist',
   '--enable-gpu-rasterization',
-  ...(process.platform === 'linux' ? [vendor === 'nvidia' ? '--use-angle=vulkan' : '--use-angle=gl-egl'] : []),
-  ...(vendor === 'intel' ? ['--enable-features=AcceleratedVideoDecodeLinuxGL,VaapiIgnoreDriverChecks'] : []),
+  ...(vendor === 'intel' ? ['--use-angle=gl-egl', '--enable-features=AcceleratedVideoDecodeLinuxGL'] : []),
+  // No screen is attached, so Vulkan must not ask the driver for one.
+  ...(vendor === 'nvidia' ? ['--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface'] : []),
 ]
 
 function linuxCard(asked: 'auto' | 'intel' | 'nvidia'): 'intel' | 'nvidia' | null {
@@ -42,8 +43,9 @@ export function createGraphics(asked: GraphicsReport['asked'], log: (message: st
     device: '',
     note: 'none',
   }
-  const card = asked === 'off' ? null : process.platform === 'linux' ? linuxCard(asked) : null
-  let usable = asked !== 'off' && (process.platform !== 'linux' || card !== null)
+  const onLinux = process.platform === 'linux'
+  const card = asked === 'off' || !onLinux ? null : linuxCard(asked)
+  let usable = asked !== 'off' && (!onLinux || card !== null)
   if (asked !== 'off' && !usable) report = { ...report, using: 'cpu', note: 'no_device' }
   let failures = 0
 
@@ -53,29 +55,46 @@ export function createGraphics(asked: GraphicsReport['asked'], log: (message: st
     )
   if (!usable) say()
 
+  /** Asks a browser what it draws with. Chromium gives up on a card whose process died three times, and says so. */
+  async function look(cdp: Cdp, settled: boolean): Promise<void> {
+    if (!usable) return
+    const { gpu } = await cdp.send('SystemInfo.getInfo')
+    const { featureStatus, devices } = gpu as { featureStatus?: Json; devices?: readonly Json[] }
+    const features = Object.fromEntries(Object.entries(featureStatus ?? {}).map(([k, v]) => [k, String(v)]))
+    const device = String(devices?.[0]?.deviceString || devices?.[0]?.vendorString || '')
+    if (features.gpu_compositing === 'enabled') {
+      const first = report.using !== 'gpu'
+      report = { ...report, using: 'gpu', features, device, note: 'none' }
+      if (first) say()
+    } else if (settled) giveUp(report.using === 'gpu' ? 'gpu_crashed' : 'not_used', features)
+  }
+  /** Browsers started from now on do not try the card again; starting the program anew does. */
+  function giveUp(note: 'gpu_crashed' | 'not_used', features: GraphicsReport['features'] = {}) {
+    usable = false
+    report = { ...report, using: 'cpu', features, device: '', note }
+    say()
+  }
+  const quietly = (p: Promise<void>) => void p.catch(() => undefined)
+
   return {
     report: () => report,
     flags: (): readonly string[] => (usable ? cardFlags(card) : cpuOnly),
-    /** Asks a browser that just started what it draws with. */
+    /** A browser just started. Its GPU process may still be starting too, so only the second look counts against it. */
     started(cdp: Cdp) {
-      if (!usable) return
-      void (async () => {
-        const { gpu } = await cdp.send('SystemInfo.getInfo')
-        const { featureStatus, devices } = gpu as { featureStatus?: Json; devices?: readonly Json[] }
-        const features = Object.fromEntries(Object.entries(featureStatus ?? {}).map(([k, v]) => [k, String(v)]))
-        const using = features.gpu_compositing === 'enabled' ? 'gpu' : 'cpu'
-        const device = String(devices?.[0]?.deviceString || devices?.[0]?.vendorString || '')
-        const changed = report.using !== using
-        report = { ...report, using, features, device, note: using === 'gpu' ? 'none' : 'not_used' }
-        if (changed) say()
-      })().catch(() => undefined)
+      for (const [ms, settled] of [
+        [800, false],
+        [4000, true],
+      ] as const) {
+        setTimeout(() => quietly(look(cdp, settled)), ms).unref()
+      }
     },
-    /** A browser that ran on the card crashed. After the second, the card is left alone until a restart. */
+    /** While a browser runs on the card: does it still? */
+    again(cdp: Cdp) {
+      if (report.using === 'gpu') quietly(look(cdp, true))
+    },
+    /** A whole browser that ran on the card crashed. After the second, the card is left alone. */
     crashed() {
-      if (!usable || ++failures < 2) return
-      usable = false
-      report = { ...report, using: 'cpu', note: 'gpu_crashed' }
-      say()
+      if (usable && ++failures >= 2) giveUp('gpu_crashed')
     },
   }
 }

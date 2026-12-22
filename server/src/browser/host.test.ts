@@ -26,7 +26,7 @@ describe.skipIf(!exe)('browser program', () => {
         socket: null,
         ownSocket: socket,
         users: join(dir, 'users'),
-        denyHosts: ['aina.test'],
+        origins: 'https://aina.test',
         env: { ...process.env, AINA_BROWSER_ALLOW_PRIVATE: sites.allow.join(','), ...env },
       },
       (e, body) => events.push({ name: e.event, value: e.value, body }),
@@ -371,6 +371,50 @@ describe.skipIf(!exe)('browser program', () => {
     expect(chromiums()).toEqual([])
     link = start()
     await open('/')
+  })
+
+  test('draws with the CPU unless asked, and stops trying a card whose process keeps dying', async () => {
+    const card = start({ AINA_BROWSER_GPU: 'auto' })
+    const graphics = async () => (await card.ask('hello', {})).value.graphics
+    try {
+      expect((await link.ask('hello', {})).value.graphics).toMatchObject({ asked: 'off', using: 'cpu' })
+      const p = 'u_gpu/p_one'
+      await card.ask('navigate', { profile: p, lane, tab: null, url: `${sites.url}/moves`, person: false })
+      const until = Date.now() + 6_000
+      while ((await graphics()).using === 'unknown' && Date.now() < until) await Bun.sleep(100)
+      const first = await graphics()
+      if (first.using === 'cpu') return expect(['no_device', 'not_used']).toContain(first.note)
+      expect(first.features.gpu_compositing).toBe('enabled')
+      const gpuPid = () =>
+        Bun.spawnSync(['ps', '-axo', 'pid=,command='])
+          .stdout.toString()
+          .split('\n')
+          .find((l) => l.includes('--type=gpu-process') && l.includes(join(dir, 'users', 'u_gpu', 'browser', 'p_one')))
+          ?.trim()
+          .split(' ')[0]
+      for (let i = 0; i < 3; i++) {
+        const pid = Number(gpuPid())
+        if (pid) process.kill(pid, 'SIGKILL')
+        await Bun.sleep(600)
+      }
+      const at = Date.now()
+      while ((await graphics()).note !== 'gpu_crashed' && Date.now() - at < 12_000) await Bun.sleep(500)
+      expect(await graphics()).toMatchObject({ using: 'cpu', note: 'gpu_crashed' })
+      await card.ask('navigate', { profile: 'u_gpu/p_two', lane, tab: null, url: `${sites.url}/menu`, person: false })
+      expect((await card.ask('tabs', { profile: p })).value.running).toBe(true)
+    } finally {
+      await card.stop()
+    }
+  })
+
+  test('never runs without its sandbox: says so when the machine refuses one', async () => {
+    const fake = join(dir, 'chromium-without-sandbox')
+    await Bun.write(fake, '#!/bin/sh\necho "FATAL:zygote_host_impl_linux.cc No usable sandbox!" >&2\nexit 1\n')
+    Bun.spawnSync(['chmod', '+x', fake])
+    const refused = start({ AINA_CHROMIUM: fake })
+    const asked = refused.ask('navigate', { profile, lane, tab: null, url: sites.url, person: false })
+    expect(await failure(asked)).toBe('no_sandbox')
+    await refused.stop()
   })
 
   test('says so when there is no Chromium', async () => {

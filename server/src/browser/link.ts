@@ -19,7 +19,8 @@ export type LinkOptions = {
   readonly socket: string | null
   readonly ownSocket: string
   readonly users: string
-  readonly denyHosts: readonly string[]
+  /** What Aina answers to, as in AINA_ORIGIN: the browser must not open it. */
+  readonly origins: string
   readonly env: Readonly<Record<string, string | undefined>>
 }
 export type Answer<N extends RequestName> = { readonly value: Requests[N]['out']; readonly body: Buffer }
@@ -48,7 +49,7 @@ export function createLink(opts: LinkOptions, onEvent: (e: BrowserEvent, body: B
     }
     env.AINA_BROWSER_SOCKET = path
     env.AINA_BROWSER_USERS = opts.users
-    env.AINA_BROWSER_DENY_HOSTS = opts.denyHosts.join(',')
+    env.AINA_ORIGIN = opts.origins
     child = spawn(process.execPath, [join(import.meta.dir, 'main.ts'), '--child'], {
       stdio: ['pipe', 'inherit', 'inherit'],
       env,
