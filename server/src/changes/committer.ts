@@ -92,7 +92,7 @@ type Touched = {
   /** The row's version for the conflict check: its _rev, or when it was deleted (tombstone), or 0. */
   readonly version: number
   written: boolean
-  /** The row as the body left it, once the body is done. */
+  /** The row as this transaction last left it. Every write goes through `raw`, so nothing has to read it back. */
   after: Stamped<Row> | null
   undoes: number | null
 }
@@ -106,6 +106,12 @@ export type Basis = Rev | 'unchecked'
 
 /** Thrown to roll back a dry run after the receipt is computed. */
 const dryRunRollback = Symbol('dry run')
+
+/** Half a surrogate pair is no text SQLite can hold: what it would read back stands in for it from the start. */
+const asStored = (row: Row): Row =>
+  Object.values(row).every((v) => typeof v !== 'string' || v.isWellFormed())
+    ? row
+    : Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === 'string' ? v.toWellFormed() : v]))
 
 const whereKey = (t: AnyTable) => t.key.map((k) => `${k} = ?`).join(' AND ')
 const select = (db: Db, t: AnyTable, keyCells: readonly Cell[]) =>
@@ -152,7 +158,7 @@ export function commit<T>(
         db.get<{ rev: number }>('SELECT rev FROM _aina_tombstones WHERE tbl = ? AND row_key = ?', [table.name, key])
           ?.rev ??
         0
-      t = { table, keyCells, key, before, version, written: false, after: null, undoes: null }
+      t = { table, keyCells, key, before, version, written: false, after: before, undoes: null }
       touched.set(id, t)
     }
     return t
@@ -170,7 +176,7 @@ export function commit<T>(
       return row ? content(table, row) : null
     },
     put(table, input, undoes) {
-      const parsed = table.parse(content(table, input))
+      const parsed = asStored(table.parse(content(table, input)))
       if (table.derived) {
         reachDerived(table, parsed)
         const updates = table.columns.filter((c) => !table.key.includes(c)).map((c) => `${c} = excluded.${c}`)
@@ -186,7 +192,7 @@ export function commit<T>(
         table.key.map((k) => parsed[k] ?? null),
       )
       t.undoes = undoes ?? null
-      if (sameContent(table, select(db, table, t.keyCells), parsed)) return
+      if (sameContent(table, t.after, parsed)) return
       const updates = table.columns.filter((c) => !table.key.includes(c)).map((c) => `${c} = excluded.${c}`)
       db.run(
         `INSERT INTO ${table.name} (${table.columns.join(', ')}, _rev) VALUES (${table.columns.map(() => '?').join(', ')}, ?)
@@ -194,6 +200,7 @@ export function commit<T>(
         [...table.columns.map((c) => parsed[c] ?? null), rev],
       )
       t.written = true
+      t.after = { ...parsed, _rev: rev }
       if (table.name === nodesTable.name) live.invalidate()
     },
     del(table, keyCells, undoes) {
@@ -206,9 +213,10 @@ export function commit<T>(
       }
       const t = touch(table, [...keyCells])
       t.undoes = undoes ?? null
-      if (!select(db, table, t.keyCells)) return
+      if (!t.after) return
       db.run(`DELETE FROM ${table.name} WHERE ${whereKey(table)}`, t.keyCells)
       t.written = true
+      t.after = null
       if (table.name === nodesTable.name) live.invalidate()
     },
   }
@@ -226,8 +234,7 @@ export function commit<T>(
     ownRevs: (revs) => {
       for (const r of revs) own.add(r)
     },
-    changed: () =>
-      [...touched.values()].some((t) => t.written && !sameContent(t.table, t.before, select(db, t.table, t.keyCells))),
+    changed: () => [...touched.values()].some((t) => t.written && !sameContent(t.table, t.before, t.after)),
     detail: (value) => {
       detail = value
     },
@@ -255,8 +262,7 @@ export function commit<T>(
     const receiptRows: ChangeReceipt['rows'][number][] = []
     for (const t of touched.values()) {
       if (!t.written) continue
-      const after = select(db, t.table, t.keyCells)
-      t.after = after
+      const { after } = t
       if (sameContent(t.table, t.before, after)) {
         if (after && t.before)
           db.run(`UPDATE ${t.table.name} SET _rev = ? WHERE ${whereKey(t.table)}`, [t.before._rev, ...t.keyCells])
@@ -339,7 +345,9 @@ export function commit<T>(
     for (const t of touched.values()) {
       if (!t.written) continue
       if (t.after) {
-        db.run('DELETE FROM _aina_tombstones WHERE tbl = ? AND row_key = ?', [t.table.name, t.key])
+        // Only a row that was not there and has a version was deleted before.
+        if (!t.before && t.version > 0)
+          db.run('DELETE FROM _aina_tombstones WHERE tbl = ? AND row_key = ?', [t.table.name, t.key])
       } else {
         db.run('INSERT OR REPLACE INTO _aina_tombstones (tbl, row_key, rev) VALUES (?, ?, ?)', [
           t.table.name,
@@ -417,7 +425,7 @@ function hiddenAlong(db: Db, touched: Iterable<Touched>, writerView: ViewHandle)
   const trashed: string[] = []
   for (const t of touched) {
     if (!t.written || t.table.name !== nodesTable.name || !t.before || t.before.deleted_at !== null) continue
-    const after = select(db, t.table, t.keyCells)
+    const { after } = t
     if (after && after.deleted_at !== null) trashed.push(String(after.id))
   }
   if (trashed.length === 0) return null
