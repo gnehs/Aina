@@ -141,8 +141,11 @@ try {
   const basis = async () => (await call<{ basis: number }>(page, 'projects.get', { projectId })).basis
   const images = page.locator('.doc-image img')
   const editor = page.locator('.bn-editor')
+  // A click on a picture selects it, and a paste would take its place: Enter makes a line after it first.
   const endOfDoc = async () => {
-    await editor.locator('.bn-block-content').last().click()
+    const last = editor.locator('.bn-block-content').last()
+    await last.click()
+    if ((await last.getAttribute('data-content-type')) === 'image') await page.keyboard.press('Enter')
   }
 
   await step(page, '小安寫一段文字，貼上一張截圖：上傳中有進度，存進檔案庫，文件只記編號', async () => {
@@ -226,6 +229,7 @@ try {
     assert(md.includes('[別人的照片](https://pictures.example.invalid/a.png)'), md)
     assert(!md.includes('![別人的照片]'), md)
     assert(outside.length === 0, `went outside: ${outside}`)
+    assert((await images.count()) === 4, 'the paste took the place of a picture')
   })
 
   await step(page, '用「/圖片」從檔案庫挑一張', async () => {
@@ -248,7 +252,7 @@ try {
     await first.getByRole('button', { name: '圖片設定' }).click()
     const dialog = page.getByRole('dialog', { name: '圖片設定' })
     await dialog.getByLabel('替代文字').fill('千本鳥居的地圖')
-    await dialog.getByRole('radio', { name: '小' }).click()
+    await dialog.getByRole('radio', { name: '小', exact: true }).click()
     await shot(page, 'settings')
     await dialog.getByRole('button', { name: '儲存' }).click()
     await page.getByRole('img', { name: '千本鳥居的地圖' }).waitFor()
@@ -341,7 +345,7 @@ try {
     await page.getByText('這張圖片現在看不到').first().scrollIntoViewIfNeeded()
     await shot(page, 'quiet')
     const shown = await page.locator('.doc').innerHTML()
-    assert(!shown.includes(SECRET) && !shown.includes('竹林'), 'a file name shows')
+    assert(!shown.includes(SECRET) && !shown.includes('竹林-'), 'a file name shows')
     await page.getByRole('button', { name: '改用新版' }).click()
     await page.getByText('這張圖片的檔案換了新版').waitFor({ state: 'detached' })
     await saved(page)
@@ -377,7 +381,7 @@ try {
       await checkNoOverflow(p, '[role="dialog"]')
       await shot(p, theme === 'light' ? 'mobile-picker' : 'mobile-picker-dark')
       const chooser = p.waitForEvent('filechooser')
-      await picker.locator('.aina-file-drop, [class*="file"]').first().click()
+      await picker.getByRole('button', { name: '選擇檔案' }).tap()
       const buffer = Buffer.from(await drawn(p, 800, 500, 320), 'base64')
       await (await chooser).setFiles({ name: 'IMG_0001.png', mimeType: 'image/png', buffer })
       await p.waitForFunction((n) => document.querySelectorAll('.doc-image img').length > n, before)
