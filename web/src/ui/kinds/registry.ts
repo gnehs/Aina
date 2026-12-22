@@ -21,6 +21,11 @@ export const kindDetails: Partial<Record<NodeKind, Chunk>> = {
   terminal: chunk(() => import('./terminal/details')),
 }
 
+/** What a kind shows in the title bar, for what must be seen without opening the details. */
+export const kindMarks: Partial<Record<NodeKind, Chunk>> = {
+  app: chunk(() => import('./app/mark')),
+}
+
 /** Fetches a kind's editor ahead of the click that will most likely follow. */
 export const preloadKind = (kind: string) => {
   if (isNodeKind(kind)) preload(kindViews[kind])

@@ -4,6 +4,8 @@ import { text } from '../../../text'
 import { relativeTime } from '../../format'
 import { useDetails } from '../../main/Details'
 import { CopyField } from '../../share/parts'
+import { AccessSection } from './AccessSection'
+import { useAccess } from './access'
 import { OpenLink, useChoosing } from './parts'
 import { type Opened, useAppState, useOpened, type Version } from './store'
 
@@ -20,6 +22,7 @@ export default function Details() {
 function Body({ store, developer, owner }: Opened) {
   const { app, preview } = useAppState(store)
   const choosing = useChoosing(store)
+  const access = useAccess(store)
   const details = useDetails()
   if (!app) return null
   const { live, latest, versions, building } = app
@@ -111,6 +114,7 @@ function Body({ store, developer, owner }: Opened) {
         ) : null}
       </section>
       {app.openable ? null : <p className="callout warning">{t.noAddress}</p>}
+      {access ? <AccessSection control={access} owner={owner} /> : null}
 
       {developer ? (
         <>

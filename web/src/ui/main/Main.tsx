@@ -1,14 +1,14 @@
 import { MenuTrigger } from '@ui-sdk/react/menu'
 import { Menu as MenuIcon, MoreHorizontal, Plus } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import { ancestorsOf, isReadOnly, landingProject, type NodeId, type Project, type TreeNode } from '../../domain'
+import { ancestorsOf, isNodeKind, isReadOnly, landingProject, type NodeId, type Project, type TreeNode } from '../../domain'
 import { baseOf } from '../../state/files'
 import { type FilesRoute, filesRoute, hrefOf, navigate, type Route } from '../../state/router'
 import { type TreeState, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { InlineRename } from '../InlineRename'
 import { NodeIcon, ProjectIcon } from '../icons'
-import { fillsMain } from '../kinds/registry'
+import { fillsMain, kindMarks } from '../kinds/registry'
 import { chunk, OnDemand } from '../OnDemand'
 import { iconPicker, rowMenu, setPanel } from '../overlays'
 import { projectKey } from '../sidebar/rows'
@@ -60,6 +60,7 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
   const crumbs = node ? ancestorsOf(nodes, node.id) : []
   const onProject = project && !node && route.name !== 'files'
   useLeaveVanishedNode(route, nodes, tree?.status === 'ready')
+  const mark = node && isNodeKind(node.kind) ? kindMarks[node.kind] : undefined
 
   return (
     <main className="main" id="main">
@@ -99,6 +100,7 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
             <MoreHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />
           </MenuTrigger>
         ) : null}
+        {mark ? <OnDemand key={node?.id} of={mark} fallback={null} /> : null}
         {project && node ? <DetailsButton /> : null}
         {project && route.name === 'files' ? <DetailsButton hint={text.details.filesHint} /> : null}
       </header>
