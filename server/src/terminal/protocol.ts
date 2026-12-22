@@ -1,0 +1,149 @@
+/**
+ * What aina and the terminal program say to each other over their Unix socket (programs/wire.ts). The
+ * program knows projects by id only: who may do what is decided in aina before anything is asked here.
+ */
+import type { OpenedAddress, Refusal } from '../core/reach'
+import { type Asked, type EventOf, ProgramFailure } from '../programs/wire'
+
+/** What a project's commands may connect to. */
+export type Rules = {
+  /** `github.com`, `*.pypi.org` or `example.com:8443`. */
+  readonly sites: readonly string[]
+  /** Those of the opened addresses this project was allowed. */
+  readonly opened: readonly OpenedAddress[]
+}
+
+export type Why =
+  | 'exited'
+  /** A person or an agent stopped it. */
+  | 'stopped'
+  | 'timeout'
+  | 'memory'
+  | 'disk'
+  | 'idle'
+  /** Something else ended it: the program restarted, or the system did. */
+  | 'lost'
+
+export type CommandInfo = {
+  readonly id: string
+  readonly kind: 'command' | 'shell'
+  readonly text: string
+  /** aina's own note of who started it and why, given back as it was. */
+  readonly tag: string
+  readonly startedAt: string
+  /** null while it runs. */
+  readonly end: { readonly at: string; readonly code: number | null; readonly why: Why } | null
+  /** How much it has written so far, in bytes. */
+  readonly written: number
+}
+export type Limits = {
+  readonly commands: number
+  readonly processes: number
+  readonly memoryMb: number
+  readonly diskMb: number
+  readonly idleMinutes: number
+  readonly defaultMinutes: number
+  readonly maxMinutes: number
+}
+export type Usage = { readonly memoryMb: number; readonly diskMb: number | null }
+
+/** Why there is no terminal here. */
+export type Problem =
+  | 'system'
+  /** The program may not change to another user, so projects could not be kept apart. */
+  | 'no_users'
+  | 'no_network'
+  | 'not_apart'
+  | 'missing_tools'
+
+type On = { readonly project: string }
+type OnCommand = On & { readonly id: string }
+type Empty = Record<never, never>
+
+export type Requests = {
+  hello: {
+    in: Empty
+    out: {
+      readonly kind: 'linux' | 'macos'
+      readonly problem: Problem | null
+      readonly detail: string
+      readonly limits: Limits
+    }
+  }
+  /** Starts a command and answers at once. */
+  run: {
+    in: On & { readonly text: string; readonly tag: string; readonly minutes: number | null; readonly rules: Rules }
+    out: CommandInfo
+  }
+  /** A shell a person types in. */
+  shell: {
+    in: On & { readonly tag: string; readonly cols: number; readonly rows: number; readonly rules: Rules }
+    out: CommandInfo
+  }
+  /** Answers when the command ends or the time is up. */
+  wait: { in: OnCommand & { readonly ms: number }; out: CommandInfo }
+  /** What was written from byte `from` on, at most `max`. `from` comes back later when that part is gone. */
+  output: {
+    in: OnCommand & { readonly from: number; readonly max: number }
+    out: { readonly from: number; readonly written: number }
+  }
+  input: { in: OnCommand; out: Empty }
+  resize: { in: OnCommand & { readonly cols: number; readonly rows: number }; out: Empty }
+  stop: { in: OnCommand; out: CommandInfo }
+  list: { in: On; out: { readonly commands: readonly CommandInfo[]; readonly usage: Usage } }
+  /** New rules for a project that is running. Connections they do not cover end now. */
+  rules: { in: On & { readonly rules: Rules }; out: Empty }
+  read_file: {
+    in: On & { readonly path: string; readonly offset: number; readonly max: number }
+    out: { readonly path: string; readonly size: number }
+  }
+  write_file: { in: On & { readonly path: string }; out: { readonly path: string; readonly size: number } }
+  /** A file goes in or out in pieces, so a large one is never held whole. */
+  put_start: { in: On & { readonly path: string; readonly size: number }; out: { readonly transfer: string } }
+  put_piece: { in: { readonly transfer: string }; out: Empty }
+  put_end: { in: { readonly transfer: string }; out: { readonly path: string } }
+  take_start: {
+    in: On & { readonly path: string }
+    out: { readonly transfer: string; readonly path: string; readonly size: number }
+  }
+  take_piece: { in: { readonly transfer: string }; out: { readonly last: boolean } }
+  drop_transfer: { in: { readonly transfer: string }; out: Empty }
+  /** Ends everything of a project. What it wrote stays readable. */
+  stop_project: { in: On; out: Empty }
+  /** Projects someone is looking at: they are not idle. */
+  watched: { in: { readonly projects: readonly string[] }; out: Empty }
+  /** Deletes the working folder of every project not named. */
+  keep: { in: { readonly projects: readonly string[] }; out: { readonly deleted: number } }
+}
+export type RequestName = keyof Requests
+
+export type Events = {
+  /** There is more to read. At most one for each command in a few milliseconds. */
+  output: OnCommand & { readonly written: number }
+  /** A command started or ended. */
+  command: On & { readonly command: CommandInfo }
+  refused: On & { readonly host: string; readonly port: number; readonly why: Refusal }
+  usage: On & Usage
+}
+export type EventName = keyof Events
+export type ToTerminal = Asked<Requests>
+export type TerminalEvent = EventOf<Events>
+
+export type FailureCode =
+  | 'not_ready'
+  | 'busy'
+  | 'unknown_command'
+  | 'ended'
+  | 'disk_full'
+  | 'no_file'
+  | 'outside'
+  | 'not_a_file'
+  | 'too_big'
+  | 'not_allowed'
+  | 'unknown_transfer'
+  | 'timeout'
+  /** The program itself is gone, or something it needs is. */
+  | 'crashed'
+  | 'internal'
+
+export class TerminalFailure extends ProgramFailure<FailureCode> {}

@@ -57,7 +57,7 @@ export function createReach(
   }
 
   return {
-    lookup: opts as Lookup,
+    lookup: { resolve: opts.resolve, realDns: opts.realDns, resolveReal: opts.resolveReal } as Lookup,
     /** `sites` null: any public host. Both are asked at each connection, so a change counts at once. */
     policy(may: { sites(): readonly string[] | null; opened(): readonly OpenedAddress[] }): Policy {
       const listed = (t: Target) => {
