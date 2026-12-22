@@ -1083,12 +1083,13 @@ ${example}`,
   },
   terminal: {
     actions: {
-      run: '在專案的工作資料夾（~）跑一段 bash，回傳輸出和結束代碼。檔案會留著，下次接著用。git、grep、ls 都用它跑。有 Bun、tsc、Python、git、ffmpeg、qpdf、pdftotext；node、npm 的指令改用 bun、bunx；沒有 root，Python 套件裝進 venv。專案有 APP 時，它的 repo 在 ~/app，git pull 和 git push 直接能用，push 的輸出就有建置結果。timeout 是最多跑幾秒（預設 600）。最多等 waitSeconds 秒（預設 45，最多 50），還沒跑完會回傳 running 和 id，用 check_command 接著等，不要重跑。不會結束的指令（例如開發伺服器）把 waitSeconds 設為 2；指令結束時，它在背景啟動的程式也會結束。預設連不到外面的網站，要連的網域由專案擁有者允許。不要把密碼放在參數裡。工作資料夾不在還原點裡：程式用 git push，其他成果用 copy_file 存進檔案庫。專案還沒有終端機時，先用 create_node 建一個 kind 為 terminal 的節點。',
+      run: '在專案的工作資料夾（~）跑一段 bash，回傳輸出和結束代碼。檔案會留著，下次接著用。git、grep、ls 都用它跑。有 Bun、tsc、Python、git、ffmpeg、qpdf、pdftotext；node、npm 的指令改用 bun、bunx；沒有 root，Python 套件裝進 venv。專案有 APP 時，它的 repo 在 ~/app，git pull 和 git push 直接能用，push 的輸出就有建置結果。timeout 是最多跑幾秒（預設 600，上限 3600，寫更大也只會跑 3600 秒，除非管理員改過上限）。最多等 waitSeconds 秒（預設 45，最多 50，包含準備 ~/app 的時間），還沒跑完會回傳 running 和 id，用 check_command 接著等，不要重跑。不會結束的指令（例如開發伺服器）把 waitSeconds 設為 2；指令結束時，它在背景啟動的程式也會結束。預設連不到外面的網站，要連的網域由專案擁有者允許。不要把密碼放在參數裡。工作資料夾不在還原點裡：程式用 git push，其他成果用 copy_file 存進檔案庫。專案還沒有終端機時，先用 create_node 建一個 kind 為 terminal 的節點。',
       check:
         '看一個還在跑的指令：等到它結束或 waitSeconds 秒（預設 45，最多 50），回傳你還沒讀過的輸出。stop 填 true 會停掉它和它啟動的程式，只能停自己跑的。all 填 true 會從頭回傳輸出。',
       readFile:
-        '讀工作資料夾裡的一個文字檔或圖片（JPEG、PNG）。path 從 ~ 算起，例如 app/AGENTS.md。offset 是從第幾行開始，limit 是最多幾行。還沒讀完會回傳 next，填進 offset 接著讀。',
-      writeFile: '寫工作資料夾裡的一個文字檔。檔案已經有了就整個蓋掉，資料夾會自動建立。只改一小段請用 edit_file。',
+        '讀工作資料夾裡的一個文字檔或圖片（JPEG、PNG）。path 從 ~ 算起，例如 app/AGENTS.md。offset 是從第幾行開始，limit 是最多幾行。還沒讀完會回傳 next，填進 offset 接著讀。讀之前會先把 ~/app 更新到最新；有更新時 repo 會說，之前讀過的檔案請重讀。',
+      writeFile:
+        '寫工作資料夾裡的一個文字檔。檔案已經有了就整個蓋掉，資料夾會自動建立。蓋掉前先用 read_file 讀過，只改一小段請用 edit_file。',
       editFile:
         '改工作資料夾裡的一個文字檔：把 oldText 換成 newText。oldText 要和檔案內容完全相同（含空白和換行），而且只出現一次。',
       copyFile:
@@ -1157,9 +1158,16 @@ ${example}`,
     gitExpired: '這個指令已經結束，不能再用它的身分連到 repo\n',
     /** Beside a command's output, when ~/app is not what the agent may think it is. */
     repo: {
+      moved: '~/app 已經更新到最新，之前讀過的檔案可能變了，請重讀',
       other: '~/app 不是這個專案的 repo，所以沒有動它。把它改名或移走，下次用到時就會放好',
       behind:
         '~/app 落後了：有人推送了新的程式，而你這裡有還沒推送或還沒 commit 的東西，所以沒有動它。先 commit，再 git pull',
+      branch:
+        '~/app 落後了：有人推送了新的程式，而你現在不在 main 上，所以沒有動它。要更新就 git switch main 再 git pull；要留在這個分支就 git fetch 再 git rebase origin/main',
+      rebasing:
+        '~/app 有一個 rebase 做到一半，所以沒有動它。先不要 git pull：解完衝突後 git add，再 git rebase --continue；不要了就 git rebase --abort',
+      ignored:
+        '~/app 落後了：新的程式裡有檔案和你這裡被 .gitignore 忽略的檔案同名，更新會蓋掉它，所以沒有動它。先用 git fetch 和 git diff --name-only HEAD origin/main 看是哪些，把自己的改名或移走，commit 之後再 git pull',
       failed:
         '專案的 repo 沒有放進 ~/app。請再試一次，還是不行就跑 git clone http://aina.internal/app.git ~/app 看錯誤',
     },
