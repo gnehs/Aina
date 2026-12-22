@@ -1003,7 +1003,8 @@ async function notificationFlow(browser: Browser, dataDir: string, step: Step, c
 const dataDir = mkdtempSync(join(tmpdir(), 'aina-verify-'))
 const server = startServer(dataDir)
 let failed = false
-rmSync(OUT, { recursive: true, force: true })
+// The other scripts keep theirs in folders beside these, and may be running.
+for (const run of RUNS) rmSync(join(OUT, run.name), { recursive: true, force: true })
 mkdirSync(OUT, { recursive: true })
 try {
   const setup = await server.setupLink
