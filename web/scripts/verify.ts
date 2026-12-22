@@ -868,7 +868,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     assert(page.url().endsWith('/settings/devices'), page.url())
     await page.waitForTimeout(250)
     await shot(page, run, '19-devices')
-    for (const section of ['登入方式', 'Agent', '帳號和邀請', '登入設定', '個人資料'] as const) {
+    for (const section of ['登入方式', 'Agent', '帳號和邀請', '登入設定', '瀏覽器和終端機', '個人資料'] as const) {
       await openSettings(page, section)
       await dialog.getByRole('heading', { level: 2 }).nth(1).waitFor()
       await page.waitForTimeout(150)

@@ -262,4 +262,28 @@
     display: grid;
     gap: 2px;
   }
+
+  &.compact {
+    min-height: 30px;
+    padding-inline-end: 6px;
+    align-items: center;
+    font-size: 14px;
+
+    & input {
+      margin: 0;
+    }
+  }
+}
+
+.check-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  & legend {
+    padding: 0;
+  }
 }
