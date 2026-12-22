@@ -62,6 +62,7 @@ export const longestSelection = 200_000
 
 export const failureCodes = [
   'no_chromium',
+  'no_address',
   'no_sandbox',
   'busy',
   'crashed',
@@ -191,7 +192,15 @@ export type GraphicsReport = {
 
 export type Requests = {
   /** Whether a browser can run here, and why not. */
-  hello: { in: object; out: { version: string | null; graphics: GraphicsReport } }
+  hello: {
+    in: object
+    out: {
+      readonly version: string | null
+      /** It was told no address of Aina's, or one it cannot read, so it could not keep pages away from it. */
+      readonly problem: 'no_address' | null
+      readonly graphics: GraphicsReport
+    }
+  }
   /** What an admin opened inside the network, as of now. Connections it no longer covers end. */
   open_addresses: { in: { addresses: readonly OpenedAddress[] }; out: object }
   tabs: { in: { profile: ProfileKey }; out: { running: boolean; tabs: readonly TabInfo[] } }

@@ -86,6 +86,7 @@ function fakeProgram() {
       case 'hello':
         return {
           version: '/chromium',
+          problem: null,
           graphics: { asked: 'off', using: 'cpu', features: {}, device: '', note: 'none' },
         }
       case 'tabs':
@@ -282,6 +283,17 @@ describe('who may use the browser', () => {
     expect(await w.ok(ann.session, 'admin.browser', {})).toMatchObject({ ready: false, graphics: null })
     w.close()
   })
+})
+
+test('a browser program that does not know where Aina is counts as none, and the person reads what to set', async () => {
+  const { w, act, allow, program, ann, project } = await desk()
+  await allow()
+  program.answers.hello = () => ({ version: '/chromium', problem: 'no_address', graphics: null })
+  const state = await w.ok(ann.session, 'browser.state', { projectId: project })
+  expect(state).toMatchObject({ ready: false, problem: expect.stringContaining('AINA_ORIGIN') })
+  expect(messageOf(await act('browser.open', { url: 'https://shop.test' }))).toContain('AINA_ORIGIN')
+  expect(program.names()).not.toContain('navigate')
+  w.close()
 })
 
 describe('what an agent is given', () => {

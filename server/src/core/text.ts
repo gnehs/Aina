@@ -1229,6 +1229,8 @@ ${example}`,
       no_network: '終端機服務不能替專案建立自己的網路，所以不提供。請管理員照使用說明「終端機」一節設定容器的 seccomp',
       not_apart: '終端機有一項隔離檢查沒有通過，所以不提供。請管理員看 terminal 服務的紀錄，裡面寫了是哪一項',
       missing_tools: '終端機服務缺少必要的工具，所以不提供。請管理員改用使用說明裡的映像',
+      no_address:
+        '終端機服務不知道 Aina 自己的網址，擋不住指令連到 Aina，所以不提供。請管理員在 terminal 服務設定 AINA_ORIGIN，和 aina 服務的一樣，每個網址都要以 http:// 或 https:// 開頭',
     },
     failures: {
       not_ready: '終端機現在不能用。請稍後再試，還是不行就請管理員看 terminal 服務的紀錄',
@@ -1383,6 +1385,8 @@ ${example}`,
       no_chromium: '伺服器上找不到 Chromium，所以瀏覽器不能用。請管理員安裝，或用 AINA_CHROMIUM 指定位置',
       no_program:
         '瀏覽器服務沒有回應，所以瀏覽器現在不能用。請管理員照使用說明「瀏覽器」一節檢查 browser 服務有沒有啟動',
+      no_address:
+        '瀏覽器服務不知道 Aina 自己的網址，擋不住網頁連到 Aina，所以不提供。請管理員在 browser 服務設定 AINA_ORIGIN，和 aina 服務的一樣，每個網址都要以 http:// 或 https:// 開頭',
     },
     rules: {
       urlOrApp: 'url 和 app 要給一個，而且只能給一個',
@@ -1404,6 +1408,7 @@ ${example}`,
     },
     failures: {
       no_chromium: '伺服器上找不到 Chromium，所以瀏覽器不能用。請管理員安裝',
+      no_address: '瀏覽器服務不知道 Aina 自己的網址，所以不能用。請管理員在 browser 服務設定 AINA_ORIGIN',
       no_sandbox:
         '這台伺服器不讓 Chromium 啟動自己的沙箱，所以瀏覽器不能用。Aina 不會關掉沙箱。請管理員照使用說明「瀏覽器」一節設定容器的 seccomp',
       busy: '同時開著的瀏覽器已經到上限。請等別的瀏覽器閒置關閉，大約一分鐘後再試',

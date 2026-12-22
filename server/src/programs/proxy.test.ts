@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { range } from '../core/ip'
 import type { OpenedAddress, Refusal, Target } from '../core/reach'
 import { isPublicAddress, mayBeOpened, readGateways } from './address'
+import { networkFrom } from './config'
 import type { Lookup, Unreachable } from './dial'
 import { type ProxyServer, startProxy } from './proxy'
 import { createReach, type OwnName, ownNames } from './reach'
@@ -227,6 +228,15 @@ describe('proxy', () => {
     expect(o.seen).toEqual([])
   })
 
+  test('no address of Aina’s, or one that cannot be read, counts as knowing none', () => {
+    const known = (AINA_ORIGIN?: string) =>
+      createReach({ allowPrivate: [], ...networkFrom({ AINA_ORIGIN, AINA_PORT: '3000' }) }).knowsAina()
+    expect(known('https://aina.test, http://10.0.0.5:3000')).toBe(true)
+    for (const unclear of [undefined, '', ' , ', 'aina.test', 'aina.test:3000', 'https://aina.test,nas:3000']) {
+      expect([unclear, known(unclear)]).toEqual([unclear, false])
+    }
+  })
+
   test('refuses every name Aina is opened at before looking it up, and no other', async () => {
     const own = ownNames('https://aina.test, http://second.test:3000')
     expect(own).toEqual([
@@ -359,6 +369,31 @@ describe('proxy', () => {
       setSystemTime(now + 6 * 60_000 + 6_000)
       expect([await at('10.9.9.9'), await at('10.1.2.3')]).toEqual(['aina', null])
       setSystemTime()
+    })
+
+    test('told a new address of Aina’s while it runs, it refuses that one too, and goes on refusing the old', async () => {
+      const [before, after, nas] = [origin(), origin(), origin()]
+      const old = ownNames(`http://old.test:${before.port}`)
+      const reach = createReach({ ...anyway, allowPrivate: [], own: old })
+      const opened = () => [{ host: '127.0.0.0/8', ports: [] }]
+      const p = await startProxy({ ...reach.lookup, policy: reach.policy({ sites: () => null, opened }) })
+      stops.push(() => p.stop())
+      const status = async (host: string) => (await raw(p.port, tunnel(host))).slice(9, 12)
+      const places = [`old.test:${before.port}`, `nas.test:${before.port}`, `new.test:${after.port}`]
+      const all = () => Promise.all([...places, `nas.test:${after.port}`, `nas.test:${nas.port}`].map(status))
+      expect(await all()).toEqual(['403', '403', '200', '200', '200'])
+
+      let cut = false
+      const held = connect(p.port, '127.0.0.1', () => held.write(tunnel(places[2] ?? '')))
+      held.once('close', () => {
+        cut = true
+      })
+      await new Promise((r) => held.once('data', r))
+      reach.learn(ownNames(`http://new.test:${after.port}`))
+      await p.recheck()
+      for (let i = 0; i < 100 && !cut; i++) await Bun.sleep(10)
+      expect(cut).toBe(true)
+      expect(await all()).toEqual(['403', '403', '403', '403', '200'])
     })
 
     test('closing one ends the connections it had opened, and no others', async () => {

@@ -20,6 +20,7 @@ if (job === '--bridge') {
   const { join } = await import('node:path')
   const { untilStopped } = await import('../programs/serve')
   const { hostConfig } = await import('./config')
+  const { text } = await import('../core/text')
   const { startHost } = await import('./host')
   const { createLinux } = await import('./linux')
   const { createMacos } = await import('./macos')
@@ -32,9 +33,11 @@ if (job === '--bridge') {
   })
   const places = { ...config, processes: config.limits.processes, log: console.error }
   const host = await startHost(config, process.platform === 'darwin' ? createMacos(places) : createLinux(places))
-  const { problem } = host
+  const problem = host.problem()
   console.error(
-    problem ? `terminal program: not offered, ${problem.problem} ${problem.detail}` : 'terminal program ready',
+    problem
+      ? `terminal program: not offered, ${problem.problem} ${problem.detail || text.terminal.notReady[problem.problem]}`
+      : 'terminal program ready',
   )
   untilStopped(host)
 }

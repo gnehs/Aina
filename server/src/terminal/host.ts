@@ -152,7 +152,8 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   const transfers = new Map<string, Transfer>()
   const reach = createReach(config)
   let doors = 0
-  const problem: { problem: Problem; detail: string } | null = await sandbox.check()
+  const broken: { problem: Problem; detail: string } | null = await sandbox.check()
+  const problem = () => broken ?? (reach.knowsAina() ? null : { problem: 'no_address' as const, detail: '' })
 
   const emit = <N extends EventName>(event: N, value: Events[N]) => server.emit({ event, value } as TerminalEvent)
 
@@ -199,7 +200,8 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
 
   /** The project's place, opened when it is not. */
   async function placeOf(p: Project): Promise<Place> {
-    if (problem) throw new TerminalFailure('not_ready', problem.problem)
+    const why = problem()
+    if (why) throw new TerminalFailure('not_ready', why.problem)
     await p.closing
     p.usedAt = Date.now()
     if (!p.place) {
@@ -715,8 +717,8 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   const handlers: Handlers<Requests> = {
     hello: () => ({
       kind: sandbox.kind,
-      problem: problem?.problem ?? null,
-      detail: problem?.detail ?? '',
+      problem: problem()?.problem ?? null,
+      detail: problem()?.detail ?? '',
       limits,
     }),
     async run({ project, text, tag, author, minutes, ...rules }) {
@@ -911,7 +913,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       return {}
     },
     async keep({ projects: ids }) {
-      const gone = problem ? [] : sandbox.projects().filter((id) => isProjectId(id) && !ids.includes(id))
+      const gone = problem() ? [] : sandbox.projects().filter((id) => isProjectId(id) && !ids.includes(id))
       let deleted = 0
       for (const id of gone) {
         const p = projects.get(id)
