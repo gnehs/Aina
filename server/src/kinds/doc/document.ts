@@ -160,27 +160,3 @@ export function writeRun(
   }
   return { written, removed }
 }
-
-/**
- * Old blocks' ids carried onto the blocks that replace them (15-1 section 4). A new block whose
- * Markdown equals an old one's *is* that old block, untouched, so writing back what was read changes
- * nothing. The rest take the leftover old ids in order, so an edited paragraph keeps its id, and
- * extra blocks keep the fresh ids the parser gave them.
- */
-export function carryIds(old: readonly Stored[], fresh: readonly DocBlock[]): Placed[] {
-  const free = new Set(old.map((_, i) => i))
-  const ready = fresh.map(rendered)
-  const matched = ready.map(({ md }) => {
-    const i = [...free].find((j) => old[j]?.row.md === md)
-    if (i === undefined) return null
-    free.delete(i)
-    return old[i] ?? null
-  })
-  const leftovers = [...free].map((i) => old[i]).filter((s): s is Stored => s !== undefined)
-  return ready.map(({ block, md }, i) => {
-    const same = matched[i]
-    if (same) return { ...renderedOf(same), old: same }
-    const reuse = leftovers.shift()
-    return reuse ? { block: { ...block, id: reuse.row.block_id }, md, old: reuse } : { block, md, old: null }
-  })
-}
