@@ -12,6 +12,7 @@ import {
 import { assertSession, type Party, principalOf, type Session } from '../core/actor'
 import { type ActionError, notFound, type Outcome } from '../core/errors'
 import type { ProjectId } from '../core/ids'
+import type { NodeKind } from '../core/kinds'
 import { writable } from '../core/lifecycle'
 import { text } from '../core/text'
 import type { AinaDb } from '../store/aina-db'
@@ -148,6 +149,12 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
       const project = aina.project(id)
       const d = project && decideFor(party, project)
       return d?.allow === true && atLeast(d.role, need)
+    },
+
+    /** Whether the project's tree has a node of this kind, for anyone. Bookkeeping too: it says no more. */
+    hasNode(id: ProjectId, kind: NodeKind): boolean {
+      const { view } = createView(stores.get(id).db, { hideAgentHidden: false, app: null })
+      return view.nodes().some((n) => n.kind === kind)
     },
 
     /** Every project this session can read, as read handles. Projects it cannot read are never opened. */

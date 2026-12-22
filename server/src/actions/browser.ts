@@ -31,6 +31,7 @@ import { type Grantee, granteeOf, type Session } from '../core/actor'
 import type { BrowserLogEntry, BrowserLogKind, BrowserState } from '../core/browse'
 import { Abort, fail } from '../core/errors'
 import type { AgentId, FileId, ProjectId, UserId } from '../core/ids'
+import type { HangUp } from '../core/live'
 import { Picture } from '../core/picture'
 import type { OpenedAddress } from '../core/reach'
 import { text } from '../core/text'
@@ -147,7 +148,7 @@ export type LiveSink = {
   tell(message: LiveMessage): void
   show(head: FrameHead, jpeg: Uint8Array): void
   /** The person may not watch any more. */
-  end(): void
+  end(why: HangUp): void
 }
 export type LiveCommand =
   | { readonly type: 'watch'; readonly tab: TabId | null }
@@ -1076,7 +1077,6 @@ export function createBrowser(deps: BrowserDeps) {
         leave()
         desk.viewers.delete(viewer)
       },
-      end: () => sink.end(),
     }
   }
 
@@ -1088,11 +1088,11 @@ export function createBrowser(deps: BrowserDeps) {
       const person = { kind: 'human', userId: desk.userId } as const
       if (!gate.holds(person, desk.projectId, 'view')) {
         for (const id of [...desk.lanes.keys()]) void dropLane(desk, id)
-        for (const v of [...desk.viewers]) v.sink.end()
+        for (const v of [...desk.viewers]) v.sink.end('not_allowed')
         if (desk.running) void quietly(link?.ask('sleep', { profile: desk.key }))
         continue
       }
-      for (const v of [...desk.viewers]) if (!deps.resume(v.grantee)) v.sink.end()
+      for (const v of [...desk.viewers]) if (!deps.resume(v.grantee)) v.sink.end('not_allowed')
       const lanes = new Set([
         ...desk.lanes.keys(),
         ...desk.tabs.flatMap((t) => (t.lane === 'owner' ? [] : [t.lane as AgentId])),
@@ -1152,7 +1152,11 @@ export function createBrowser(deps: BrowserDeps) {
     },
     async stop() {
       if (timer) clearInterval(timer)
-      for (const d of desks.values()) for (const v of [...d.viewers]) v.sink.end()
+      for (const d of desks.values()) {
+        for (const v of [...d.viewers]) v.sink.end('closing')
+        // The databases close next: nobody is told anything any more.
+        d.viewers.clear()
+      }
       await link?.stop()
     },
   }

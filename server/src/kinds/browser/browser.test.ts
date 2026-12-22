@@ -451,12 +451,16 @@ describe('watching live', () => {
     const got: LiveMessage[] = []
     const frames: string[] = []
     let ended = 0
+    let lastWord = ''
     const s: LiveSink = {
       tell: (m) => void got.push(m),
       show: (_h, jpeg) => void frames.push(Buffer.from(jpeg).toString()),
-      end: () => void ended++,
+      end: (why: string) => {
+        ended++
+        lastWord = why
+      },
     }
-    return { s, got, frames, ended: () => ended }
+    return { s, got, frames, ended: () => ended, lastWord: () => lastWord }
   }
 
   test('only a person, only their own, and only while they may', async () => {
@@ -473,6 +477,17 @@ describe('watching live', () => {
     expect(viewer?.holds()).toBe(false)
     await Bun.sleep(1300)
     expect(theirs.ended()).toBeGreaterThan(0)
+    expect(theirs.lastWord()).toBe('not_allowed')
+    w.close()
+  })
+
+  test('a server that closes says so, which is not the same as not being allowed', async () => {
+    const { w, ann, project, allow } = await desk()
+    await allow()
+    const mine = sink()
+    expect(w.aina.browser.live(ann.session, project, mine.s)).not.toBeNull()
+    await w.aina.browser.stop()
+    expect(mine.lastWord()).toBe('closing')
     w.close()
   })
 

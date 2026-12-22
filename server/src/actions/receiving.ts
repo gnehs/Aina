@@ -20,12 +20,15 @@ export async function receiveFile(
     readonly name: string
     readonly size: number
     readonly reason: string
+    /** Throws once whoever sends it no longer may. Asked again up to the moment the file is listed. */
+    readonly still?: () => unknown
     /** The next piece, or null at the end. */
     readonly next: () => Promise<Uint8Array | null>
   },
 ): Promise<string> {
   const { session, project } = h
-  const upload = deps.files.project.startUpload(h, meta, { folder: file.folder, name: file.name, size: file.size })
+  const { folder, name, size, still } = file
+  const upload = deps.files.project.startUpload(h, meta, { folder, name, size }, still)
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       const piece = await file.next()
@@ -33,8 +36,13 @@ export async function receiveFile(
       if (piece.length) controller.enqueue(new Uint8Array(piece))
     },
   })
-  const done = await deps.files.web.append(session, project.id, upload.uploadId, 0, body)
-  if (done.kind === 'refused') return fail.notAllowed(done.message)
-  if (done.kind !== 'complete') return fail.notAllowed(text.files.rules.incomplete)
-  return deps.finishUpload(session, project.id, upload.uploadId, file.reason)
+  try {
+    const done = await deps.files.web.append(session, project.id, upload.uploadId, 0, body)
+    if (done.kind === 'refused') return fail.notAllowed(done.message)
+    if (done.kind !== 'complete') return fail.notAllowed(text.files.rules.incomplete)
+    return await deps.finishUpload(session, project.id, upload.uploadId, file.reason)
+  } catch (e) {
+    await deps.files.project.cancelUpload(h, upload.uploadId).catch(() => undefined)
+    throw e
+  }
 }

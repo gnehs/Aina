@@ -8,10 +8,10 @@
  */
 import { basename } from 'node:path/posix'
 import type { WriteMeta } from '../changes/committer'
-import { atLeast } from '../core/access'
+import { atLeast, type Role } from '../core/access'
 import { type Grantee, granteeOf, type Party, type Session } from '../core/actor'
-import type { ChangeDetail } from '../core/change'
-import { fail } from '../core/errors'
+import type { ChangeDetail, ChangeRecord } from '../core/change'
+import { Abort, fail } from '../core/errors'
 import { cleanName } from '../core/filename'
 import {
   type AddressId,
@@ -22,10 +22,11 @@ import {
   type ProjectId,
   type UserId,
 } from '../core/ids'
+import type { HangUp } from '../core/live'
 import { Picture } from '../core/picture'
 import { type Refusal, readSite, siteCovers } from '../core/reach'
 import { text } from '../core/text'
-import type { Gate, Handle } from '../gate/gate'
+import type { Gate, Handle, Mode } from '../gate/gate'
 import { isGone } from '../programs/link'
 import { ProgramFailure } from '../programs/wire'
 import type { AinaDb } from '../store/aina-db'
@@ -64,6 +65,8 @@ export const terminalPolicy = {
   maxSites: 200,
   /** One message to a watching screen. */
   frameBytes: 128 * 1024,
+  /** Between two tries to write down what could not be written: doubled each time, up to the second. */
+  retryMs: [1_000, 60_000],
 } as const
 
 export type TerminalNotReady = 'off' | 'no_program' | 'closed' | Problem
@@ -89,13 +92,21 @@ type Desk = {
   readonly read: Map<string, number>
   /** The program was asked what it has of this project, since it was last connected. */
   loaded: Promise<void> | null
+  /** What was known when the connection last dropped. What the program has none of afterwards is gone. */
+  readonly before: Set<string>
 }
 
 export type TerminalSink = {
   tell(message: object): void
-  /** Bytes a command wrote. `gap`: what came between the last frame and this one is gone. */
-  show(head: { readonly id: string; readonly from: number; readonly gap: boolean }, bytes: Uint8Array): void
-  end(): void
+  /**
+   * Bytes a command wrote. `gap`: what came between the last frame and this one is gone. `old`: it was all
+   * there when they began to watch, so a question in it for the terminal has had its answer.
+   */
+  show(
+    head: { readonly id: string; readonly from: number; readonly gap: boolean; readonly old: boolean },
+    bytes: Uint8Array,
+  ): void
+  end(why: HangUp): void
 }
 export type TerminalCommand =
   | { readonly type: 'watch'; readonly id: string | null }
@@ -109,8 +120,17 @@ type Viewer = {
   /** They could develop when they came. When that changes they start over. */
   readonly developer: boolean
   /** What they look at. A new object for each choice, so an answer for an earlier one is told apart. */
-  watching: { readonly id: string; at: number; busy: boolean; more: boolean } | null
+  watching: {
+    readonly id: string
+    at: number
+    /** How much there was when they began. null until the first answer says so. */
+    old: number | null
+    busy: boolean
+    more: boolean
+  } | null
   telling: boolean
+  /** Whether the login and the person's place in the project still are what they were. */
+  readonly holds: () => boolean
 }
 
 export type TerminalDeps = {
@@ -121,7 +141,11 @@ export type TerminalDeps = {
   readonly finishUpload: FinishUpload
   readonly resume: (grantee: Grantee) => Session | null
   readonly connect: (onEvent: (e: TerminalEvent) => void, onClose: () => void) => Link | 'off'
+  readonly log: (message: string) => void
 }
+
+/** What each failure of the program is called, to whoever asked. */
+type Words = Readonly<Record<FailureCode, string | ((detail: string) => string)>>
 
 const tellMs = 100
 const isRunning = (c: Command) => c.info.end === null
@@ -136,6 +160,20 @@ export function createTerminal(deps: TerminalDeps) {
   let why: TerminalNotReady | null = link ? null : 'off'
   let known: Requests['hello']['out'] | null = null
   let asked = 0
+
+  /**
+   * For what runs on its own, on a timer or on the program's word: nobody is there to be told, and an
+   * exception would end aina for everyone.
+   */
+  function safely(what: string, work: () => void) {
+    try {
+      work()
+    } catch (e) {
+      report(what, e)
+    }
+  }
+  const report = (what: string, e: unknown) =>
+    deps.log(`terminal, ${what}: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`)
 
   // ——— The program ———
 
@@ -168,7 +206,12 @@ export function createTerminal(deps: TerminalDeps) {
   }
 
   /** Every request to the program, with its failures in words an agent or a person can act on. */
-  async function ask<N extends RequestName>(name: N, input: Requests[N]['in'], body?: Uint8Array): Promise<Answer<N>> {
+  async function ask<N extends RequestName>(
+    name: N,
+    input: Requests[N]['in'],
+    body?: Uint8Array,
+    words: Words = text.terminal.failures,
+  ): Promise<Answer<N>> {
     const problem = await check()
     if (!link || problem) return fail.notAllowed(text.terminal.notReady[problem ?? 'off'])
     try {
@@ -176,10 +219,13 @@ export function createTerminal(deps: TerminalDeps) {
     } catch (e) {
       if (!(e instanceof ProgramFailure)) throw e
       if (isGone(e)) known = null
-      const said = text.terminal.failures[e.code as FailureCode]
+      const said = words[e.code as FailureCode]
       return fail.notAllowed(typeof said === 'function' ? said(e.detail) : said)
     }
   }
+  /** The same for a person, who has no tools to be sent to. */
+  const askFor = <N extends RequestName>(name: N, input: Requests[N]['in']) =>
+    ask(name, input, undefined, { ...text.terminal.failures, ...text.terminal.failuresForPeople })
   const quietly = async (p: Promise<unknown> | undefined) => {
     await p?.catch(() => undefined)
   }
@@ -195,6 +241,7 @@ export function createTerminal(deps: TerminalDeps) {
         viewers: new Set(),
         read: new Map(),
         loaded: null,
+        before: new Set(),
       }
       desks.set(projectId, desk)
     }
@@ -205,30 +252,88 @@ export function createTerminal(deps: TerminalDeps) {
   function load(desk: Desk): Promise<void> {
     desk.loaded ??= (async () => {
       const { value } = await ask('list', { project: desk.projectId })
-      desk.commands.clear()
+      const has = new Set(value.commands.map((c) => c.id))
+      for (const id of desk.before) {
+        const known = desk.commands.get(id)
+        if (!known || has.has(id)) continue
+        // Its output went with the program that ran it.
+        if (isRunning(known)) take(desk, { ...known.info, written: 0, end: lostNow() })
+        else forget(desk, id)
+      }
+      desk.before.clear()
       for (const info of value.commands) take(desk, info)
       desk.usage = value.usage
-    })().catch(() => {
+    })().catch((e) => {
       desk.loaded = null
+      if (!(e instanceof Abort)) report('reading what runs', e)
     })
     return desk.loaded
   }
+  const lostNow = () => ({ at: new Date().toISOString(), code: null, why: 'lost' }) as const
 
   function take(desk: Desk, info: CommandInfo) {
-    const command: Command = { info, tag: JSON.parse(info.tag) as Tag }
+    const known = desk.commands.get(info.id)
+    // Its end can arrive before the list that still has it running is looked at.
+    if (known?.info.end && !info.end) return
+    const command: Command = { info, tag: known?.tag ?? (JSON.parse(info.tag) as Tag) }
     desk.commands.set(info.id, command)
     if (!info.end) return
-    record(desk, command)
+    if (!known?.info.end) record(desk, command)
     const ended = [...desk.commands.values()].filter((c) => !isRunning(c))
-    for (const { info: old } of ended.slice(0, Math.max(0, ended.length - terminalPolicy.kept))) {
-      desk.commands.delete(old.id)
-      for (const key of desk.read.keys()) if (key.endsWith(`:${old.id}`)) desk.read.delete(key)
+    for (const { info: old } of ended.slice(0, Math.max(0, ended.length - terminalPolicy.kept))) forget(desk, old.id)
+  }
+  function forget(desk: Desk, id: string) {
+    desk.commands.delete(id)
+    for (const key of desk.read.keys()) if (key.endsWith(`:${id}`)) desk.read.delete(key)
+  }
+
+  // ——— What is written down ———
+
+  const unwritten = new Map<ChangeId, { readonly projectId: ProjectId; readonly event: ChangeRecord }>()
+  /** Something is in aina.db and not yet in its project's log. */
+  let unmoved = false
+  let retryMs: number = terminalPolicy.retryMs[0]
+  let retryAt = 0
+
+  /**
+   * Writes an event into the project's history, now or, when that fails (a full disk, a broken log), later.
+   * Nobody waits for the answer: what it says has already happened.
+   */
+  function note(projectId: ProjectId, event: ChangeRecord) {
+    unwritten.set(event.id, { projectId, event })
+    if (Date.now() >= retryAt) writeDown()
+  }
+  function writeDown() {
+    const failures: unknown[] = []
+    for (const [id, { projectId, event }] of unwritten) {
+      try {
+        if (aina.project(projectId)) aina.withEvent(projectId, event, () => {})
+        unwritten.delete(id)
+      } catch (e) {
+        failures.push(e)
+      }
     }
+    // Also after a failure: the same event can still wait there from before aina restarted.
+    try {
+      deps.stores.drainEvents()
+      unmoved = false
+    } catch (e) {
+      unmoved = true
+      failures.push(e)
+    }
+    if (failures.length === 0) {
+      retryMs = terminalPolicy.retryMs[0]
+      retryAt = 0
+      return
+    }
+    report(`writing down what ran (${failures.length} failed, again in ${retryMs / 1000} s)`, failures[0])
+    retryAt = Date.now() + retryMs
+    retryMs = Math.min(retryMs * 2, terminalPolicy.retryMs[1])
   }
 
   /** The change's id was made when the command started, so writing it again after a restart adds nothing. */
   function record(desk: Desk, { info, tag }: Command) {
-    if (!info.end || why === 'closed' || !aina.project(desk.projectId)) return
+    if (!info.end || why === 'closed') return
     const { code, why: ended } = info.end
     const seconds = secondsOf(info)
     const detail: ChangeDetail =
@@ -241,16 +346,18 @@ export function createTerminal(deps: TerminalDeps) {
             why: ended,
             seconds,
           }
-    aina.withEvent(desk.projectId, { ...eventRecord(tag.meta, 0, detail), id: tag.change, at: info.end.at }, () => {})
-    deps.stores.drainEvents()
+    note(desk.projectId, { ...eventRecord(tag.meta, 0, detail), id: tag.change, at: info.end.at })
   }
 
   function onEvent(e: TerminalEvent) {
+    safely(`the event ${e.event}`, () => happened(e))
+  }
+  function happened(e: TerminalEvent) {
     const desk = desks.get(e.value.project as ProjectId)
     if (!desk) return
     switch (e.event) {
       case 'output':
-        for (const v of desk.viewers) if (v.watching?.id === e.value.id) void pump(desk, v)
+        for (const v of desk.viewers) if (v.watching?.id === e.value.id) pump(desk, v)
         return
       case 'command':
         take(desk, e.value.command)
@@ -275,6 +382,7 @@ export function createTerminal(deps: TerminalDeps) {
     known = null
     for (const desk of desks.values()) {
       desk.loaded = null
+      for (const id of desk.commands.keys()) desk.before.add(id)
       changed(desk)
     }
   }
@@ -311,12 +419,11 @@ export function createTerminal(deps: TerminalDeps) {
   })
 
   async function state(h: Handle) {
-    const { actor } = h.session
-    if (actor.kind !== 'human') return fail.notFound()
+    const userId = personOf(h)
     const desk = deskOf(h.project.id)
     const problem = await check()
     if (!problem) await load(desk)
-    return shown(h, actor.userId, desk, problem)
+    return shown(openedAgain(h), userId, desk, problem)
   }
 
   function shown(h: Handle, userId: UserId, desk: Desk, problem: TerminalNotReady | null) {
@@ -385,13 +492,30 @@ export function createTerminal(deps: TerminalDeps) {
       v.telling = true
       setTimeout(() => {
         v.telling = false
-        if (!desk.viewers.has(v)) return
-        const session = deps.resume(v.grantee)
-        const h = session && gate.open(session, desk.projectId, { mode: 'read', role: 'view' })
-        if (!session || !h?.ok || session.actor.kind !== 'human') return v.sink.end()
-        v.sink.tell({ type: 'state', state: shown(h.value, session.actor.userId, desk, why) })
+        if (desk.viewers.has(v)) safely('telling a viewer', () => tell(desk, v))
       }, tellMs).unref()
     }
+  }
+  function tell(desk: Desk, v: Viewer) {
+    const session = deps.resume(v.grantee)
+    const h = session && gate.open(session, desk.projectId, { mode: 'read', role: 'view' })
+    if (!session || !h?.ok || session.actor.kind !== 'human') return v.sink.end('not_allowed')
+    v.sink.tell({ type: 'state', state: shown(h.value, session.actor.userId, desk, why) })
+  }
+
+  // ——— Whether they still may ———
+
+  /**
+   * What a call was allowed at its start says nothing about now, once it has waited: the login or token, the
+   * place in the project and the project itself are asked again, as for a new call. Refuses as that would.
+   */
+  function openedAgain<M extends Mode, R extends Role>(h: Handle<M, R>): Handle<M, R> {
+    const grantee = granteeOf(h.session)
+    const session = grantee && deps.resume(grantee)
+    if (!session) return fail.notFound()
+    const now = gate.open(session, h.project.id, { mode: h.mode, role: h.minimum })
+    if (!now.ok) throw new Abort(now.error)
+    return now.value
   }
 
   // ——— What an agent may do ———
@@ -401,13 +525,47 @@ export function createTerminal(deps: TerminalDeps) {
       ? { kind: 'agent', agentId: tag.agent, owner: tag.user, tokenProjects: 'all' }
       : { kind: 'human', userId: tag.user }
 
-  /** Refuses unless this agent may use this project's terminal this very moment. */
-  function agentOf(h: Handle): { agentId: AgentId; owner: UserId; desk: Desk } {
+  type AgentHandle = Handle<'write', 'develop'>
+  /** What an agent's call works with. Everything it waits for goes through `step` or `settled`. */
+  type Call = {
+    readonly desk: Desk
+    readonly agentId: AgentId
+    readonly owner: UserId
+    /** Refuses unless this agent may use this project's terminal this very moment. */
+    readonly still: () => AgentHandle
+    /** One request to the program, sent only while the agent may, and answered only if it still may then. */
+    readonly step: typeof ask
+    /** Waits, then asks again: a refusal comes before the answer, and before what went wrong. */
+    readonly settled: <V>(waiting: Promise<V>) => Promise<V>
+  }
+
+  async function asAgent<T>(h: AgentHandle, work: (call: Call) => Promise<T>): Promise<T> {
     const { actor } = h.session
     if (actor.kind !== 'agent') return fail.notFound()
-    if (aina.terminal.paused(actor.agentId, h.project.id)) fail.notAllowed(text.terminal.rules.paused)
-    if (!terminalNode(h)) fail.notAllowed(text.terminal.rules.noNode)
-    return { agentId: actor.agentId, owner: actor.owner, desk: deskOf(h.project.id) }
+    const { agentId, owner } = actor
+    const desk = deskOf(h.project.id)
+    const still = () => {
+      const now = openedAgain(h)
+      if (aina.terminal.paused(agentId, h.project.id)) fail.notAllowed(text.terminal.rules.paused)
+      if (!terminalNode(now)) fail.notAllowed(text.terminal.rules.noNode)
+      return now
+    }
+    const settled: Call['settled'] = async (waiting) => {
+      try {
+        return await waiting
+      } finally {
+        still()
+      }
+    }
+    const step: typeof ask = (...request) => {
+      still()
+      return settled(ask(...request))
+    }
+    still()
+    const problem = await settled(check())
+    if (problem) fail.notAllowed(text.terminal.notReady[problem])
+    await settled(load(desk))
+    return settled(work({ desk, agentId, owner, still, step, settled }))
   }
 
   const tagFor = (h: Handle, meta: WriteMeta, user: UserId, agent: AgentId | null): string => {
@@ -416,14 +574,14 @@ export function createTerminal(deps: TerminalDeps) {
   }
 
   /** What this agent has not read yet of a command, in a form that costs little to read. */
-  async function report(desk: Desk, agentId: AgentId, info: CommandInfo, all: boolean) {
+  async function reportOf({ desk, agentId, step }: Call, info: CommandInfo, all: boolean) {
     const key = `${agentId}:${info.id}`
     const from = all ? 0 : (desk.read.get(key) ?? 0)
     const pieces: Buffer[] = []
     let lost = false
     let at = from
     while (at < info.written) {
-      const { value, body } = await ask('output', { project: desk.projectId, id: info.id, from: at, max: 1024 * 1024 })
+      const { value, body } = await step('output', { project: desk.projectId, id: info.id, from: at, max: 1024 * 1024 })
       if (value.from > at) {
         lost = true
         pieces.push(Buffer.from(`\n${text.terminal.dropped(value.from - at)}\n`))
@@ -459,140 +617,136 @@ export function createTerminal(deps: TerminalDeps) {
   }
 
   const agentSide = {
-    async run(
-      h: Handle<'write', 'develop'>,
-      meta: WriteMeta,
-      i: { command: string; wait: number; minutes: number | null },
-    ) {
-      const { agentId, owner, desk } = agentOf(h)
-      const problem = await check()
-      if (problem) fail.notAllowed(text.terminal.notReady[problem])
-      await load(desk)
-      agentOf(h)
-      const { value: started } = await ask('run', {
-        project: desk.projectId,
-        text: i.command,
-        tag: tagFor(h, meta, owner, agentId),
-        minutes: i.minutes,
-        ...readRules(desk.projectId),
-      })
-      const { value: info } = await ask('wait', { project: desk.projectId, id: started.id, ms: i.wait * 1000 })
-      return report(desk, agentId, info, true)
-    },
+    run: (h: AgentHandle, meta: WriteMeta, i: { command: string; wait: number; minutes: number | null }) =>
+      asAgent(h, async (call) => {
+        const { desk, agentId, owner, step } = call
+        const project = desk.projectId
+        const { value: started } = await step('run', {
+          project,
+          text: i.command,
+          tag: tagFor(h, meta, owner, agentId),
+          minutes: i.minutes,
+          ...readRules(project),
+        })
+        const { value: info } = await step('wait', { project, id: started.id, ms: i.wait * 1000 })
+        return reportOf(call, info, true)
+      }),
 
-    async check(h: Handle<'write', 'develop'>, i: { id: string; wait: number; stop: boolean; all: boolean }) {
-      const { agentId, desk } = agentOf(h)
-      const problem = await check()
-      if (problem) fail.notAllowed(text.terminal.notReady[problem])
-      await load(desk)
-      const command = desk.commands.get(i.id)
-      // Another person's shell is not there for an agent, whatever id it guesses.
-      if (!command || command.info.kind === 'shell') return fail.notAllowed(text.terminal.failures.unknown_command)
-      if (i.stop && command.tag.agent !== agentId) return fail.notAllowed(text.terminal.rules.notYours)
-      const at = { project: desk.projectId, id: i.id }
-      const { value: info } = i.stop ? await ask('stop', at) : await ask('wait', { ...at, ms: i.wait * 1000 })
-      return report(desk, agentId, info, i.all)
-    },
+    check: (h: AgentHandle, i: { id: string; wait: number; stop: boolean; all: boolean }) =>
+      asAgent(h, async (call) => {
+        const { desk, agentId, step } = call
+        const command = desk.commands.get(i.id)
+        // Another person's shell is not there for an agent, whatever id it guesses.
+        if (!command || command.info.kind === 'shell') return fail.notAllowed(text.terminal.failures.unknown_command)
+        if (i.stop && command.tag.agent !== agentId) return fail.notAllowed(text.terminal.rules.notYours)
+        // The program may be another one since, which never heard of it.
+        if (command.info.end) return reportOf(call, command.info, i.all)
+        const at = { project: desk.projectId, id: i.id }
+        const { value: info } = i.stop ? await step('stop', at) : await step('wait', { ...at, ms: i.wait * 1000 })
+        return reportOf(call, info, i.all)
+      }),
 
-    async readFile(h: Handle<'write', 'develop'>, i: { path: string; line: number; lines: number }) {
-      const { desk } = agentOf(h)
-      const max = terminalPolicy.maxTextBytes
-      const { value, body } = await ask('read_file', { project: desk.projectId, path: i.path, offset: 0, max })
-      const mime = pictureOf(body)
-      if (mime && value.size <= max) return new Picture(mime, body)
-      if (body.subarray(0, 8192).includes(0)) return fail.notAllowed(text.terminal.rules.notText(value.path))
-      if (value.size > max) return fail.notAllowed(text.terminal.rules.tooLong(value.path))
-      const lines = body.toString().split('\n')
-      if (lines.at(-1) === '') lines.pop()
-      const wanted = lines.slice(i.line - 1, i.line - 1 + i.lines)
-      const given: string[] = []
-      let room: number = terminalPolicy.readChars
-      for (const l of wanted) {
-        room -= l.length + 1
-        if (room < 0 && given.length) break
-        given.push(l)
-      }
-      const next = i.line + given.length
-      return {
-        path: value.path,
-        text: given.join('\n').slice(0, terminalPolicy.readChars),
-        ...(next <= lines.length ? { next, lines: lines.length } : {}),
-      }
-    },
-
-    async writeFile(
-      h: Handle<'write', 'develop'>,
-      i: { path: string } & ({ content: string } | { find: string; replace: string; all: boolean }),
-    ) {
-      const { desk } = agentOf(h)
-      const project = desk.projectId
-      let content: string
-      if ('content' in i) content = i.content
-      else {
+    readFile: (h: AgentHandle, i: { path: string; line: number; lines: number }) =>
+      asAgent(h, async ({ desk, step }) => {
         const max = terminalPolicy.maxTextBytes
-        const { value, body } = await ask('read_file', { project, path: i.path, offset: 0, max })
+        const { value, body } = await step('read_file', { project: desk.projectId, path: i.path, offset: 0, max })
+        const mime = pictureOf(body)
+        if (mime && value.size <= max) return { path: value.path, picture: new Picture(mime, body) }
+        if (body.subarray(0, 8192).includes(0)) return fail.notAllowed(text.terminal.rules.notText(value.path))
         if (value.size > max) return fail.notAllowed(text.terminal.rules.tooLong(value.path))
-        const before = body.toString()
-        const times = before.split(i.find).length - 1
-        if (times === 0) return fail.notAllowed(text.terminal.rules.notFound(value.path))
-        if (times > 1 && !i.all) return fail.notAllowed(text.terminal.rules.foundMany(times))
-        content = before.replaceAll(i.find, () => i.replace)
-      }
-      agentOf(h)
-      const { value } = await ask('write_file', { project, path: i.path }, Buffer.from(content))
-      return value
-    },
+        const lines = textIn(value.path, body).split('\n')
+        if (lines.at(-1) === '') lines.pop()
+        const wanted = lines.slice(i.line - 1, i.line - 1 + i.lines)
+        const given: string[] = []
+        let room: number = terminalPolicy.readChars
+        for (const l of wanted) {
+          room -= l.length + 1
+          if (room < 0 && given.length) break
+          given.push(l)
+        }
+        const next = i.line + given.length
+        return {
+          path: value.path,
+          text: given.join('\n').slice(0, terminalPolicy.readChars),
+          ...(next <= lines.length ? { next, lines: lines.length } : {}),
+        }
+      }),
+
+    writeFile: (
+      h: AgentHandle,
+      i: { path: string } & ({ content: string } | { find: string; replace: string; all: boolean }),
+    ) =>
+      asAgent(h, async ({ desk, step }) => {
+        const project = desk.projectId
+        let content: string
+        if ('content' in i) content = i.content
+        else {
+          const max = terminalPolicy.maxTextBytes
+          const { value, body } = await step('read_file', { project, path: i.path, offset: 0, max })
+          if (value.size > max) return fail.notAllowed(text.terminal.rules.tooLong(value.path))
+          const before = textIn(value.path, body)
+          const times = timesIn(before, i.find)
+          if (times === 0) return fail.notAllowed(text.terminal.rules.notFound(value.path))
+          if (times > 1 && !i.all) return fail.notAllowed(text.terminal.rules.foundMany(times))
+          // Before it is made: a few small arguments can ask for more than this machine has.
+          const size = body.length + times * (Buffer.byteLength(i.replace) - Buffer.byteLength(i.find))
+          if (size > max) return fail.notAllowed(text.terminal.rules.wouldBeTooLong(value.path, max))
+          content = before.replaceAll(i.find, () => i.replace)
+        }
+        return (await step('write_file', { project, path: i.path }, Buffer.from(content))).value
+      }),
 
     /** Library → folder. */
-    async fetchFile(h: Handle<'write', 'develop'>, i: { fileId: FileId; version: number | null; path: string | null }) {
-      const { desk } = agentOf(h)
-      const file = deps.files.project.read(
-        h,
-        { fileId: i.fileId, ...(i.version === null ? {} : { version: i.version }) },
-        { maxBytes: Number.MAX_SAFE_INTEGER },
-      )
-      const { value } = await ask('put_start', {
-        project: desk.projectId,
-        path: i.path ?? `files/${file.name}`,
-        size: file.size,
-      })
-      try {
-        for await (const piece of file.stream()) await ask('put_piece', value, piece)
-        return { path: (await ask('put_end', value)).value.path, size: file.size }
-      } catch (e) {
-        await quietly(ask('drop_transfer', value))
-        throw e
-      }
-    },
+    fetchFile: (h: AgentHandle, i: { fileId: FileId; version: number | null; path: string | null }) =>
+      asAgent(h, async ({ desk, step, still }) => {
+        const file = deps.files.project.read(
+          still(),
+          { fileId: i.fileId, ...(i.version === null ? {} : { version: i.version }) },
+          { maxBytes: Number.MAX_SAFE_INTEGER },
+        )
+        const { value } = await step('put_start', {
+          project: desk.projectId,
+          path: i.path ?? `files/${file.name}`,
+          size: file.size,
+        })
+        try {
+          for await (const piece of file.stream()) await step('put_piece', value, piece)
+          return { path: (await step('put_end', value)).value.path, size: file.size }
+        } catch (e) {
+          await quietly(ask('drop_transfer', value))
+          throw e
+        }
+      }),
 
     /** Folder → library, as an ordinary upload: it is in the history and can be brought back. */
-    async saveFile(
-      h: Handle<'write', 'develop'>,
+    saveFile: (
+      h: AgentHandle,
       meta: WriteMeta,
       i: { path: string; folder: string; name: string | null; reason: string },
-    ) {
-      const { desk } = agentOf(h)
-      const { value } = await ask('take_start', { project: desk.projectId, path: i.path })
-      let last = false
-      try {
-        const name = i.name ?? cleanName(basename(value.path))
-        const fileId = await receiveFile(deps, h, meta, {
-          folder: i.folder,
-          name,
-          size: value.size,
-          reason: i.reason,
-          async next() {
-            if (last) return null
-            const piece = await ask('take_piece', { transfer: value.transfer })
-            last = piece.value.last
-            return piece.body
-          },
-        })
-        return { fileId, folder: i.folder, name, size: value.size }
-      } finally {
-        if (!last) await quietly(ask('drop_transfer', { transfer: value.transfer }))
-      }
-    },
+    ) =>
+      asAgent(h, async ({ desk, step, still }) => {
+        const { value } = await step('take_start', { project: desk.projectId, path: i.path })
+        let last = false
+        try {
+          const name = i.name ?? cleanName(basename(value.path))
+          const fileId = await receiveFile(deps, still(), meta, {
+            folder: i.folder,
+            name,
+            size: value.size,
+            reason: i.reason,
+            still,
+            async next() {
+              if (last) return null
+              const piece = await step('take_piece', { transfer: value.transfer })
+              last = piece.value.last
+              return piece.body
+            },
+          })
+          return { fileId, folder: i.folder, name, size: value.size }
+        } finally {
+          if (!last) await quietly(ask('drop_transfer', { transfer: value.transfer }))
+        }
+      }),
   }
 
   // ——— What a person may do ———
@@ -603,7 +757,7 @@ export function createTerminal(deps: TerminalDeps) {
   }
   function logged(projectId: ProjectId, meta: WriteMeta, detail: ChangeDetail, fn: () => boolean): boolean {
     const done = aina.withEventIf(projectId, eventRecord(meta, 0, detail), fn)
-    deps.stores.drainEvents()
+    writeDown()
     return done
   }
 
@@ -616,13 +770,17 @@ export function createTerminal(deps: TerminalDeps) {
       const problem = await check()
       if (problem) fail.notAllowed(text.terminal.notReady[problem])
       await load(desk)
-      const { value } = await ask('shell', {
+      // Without its place in the tree nobody would see it, and it would be stopped at once.
+      if (!terminalNode(openedAgain(h))) fail.notAllowed(text.terminal.rules.noNodeForPeople)
+      const { value } = await askFor('shell', {
         project: desk.projectId,
         tag: tagFor(h, meta, userId, null),
         ...readRules(desk.projectId),
         ...size,
       })
-      logged(desk.projectId, meta, { change: 'terminal_shell', open: true, seconds: null }, () => true)
+      note(desk.projectId, eventRecord(meta, 0, { change: 'terminal_shell', open: true, seconds: null }))
+      // If they no longer may, `sweep` ends it.
+      openedAgain(h)
       return { id: value.id }
     },
 
@@ -630,8 +788,8 @@ export function createTerminal(deps: TerminalDeps) {
     async stop(h: Handle<'write', 'develop'>, id: string | null) {
       personOf(h)
       const desk = deskOf(h.project.id)
-      if (id === null) await ask('stop_project', { project: desk.projectId })
-      else await ask('stop', { project: desk.projectId, id })
+      if (id === null) await askFor('stop_project', { project: desk.projectId })
+      else await askFor('stop', { project: desk.projectId, id })
       return {}
     },
 
@@ -710,7 +868,10 @@ export function createTerminal(deps: TerminalDeps) {
   // ——— Watching live ———
 
   /** Sends what a viewer has not seen, one piece at a time: the next only once the last is on the screen. */
-  async function pump(desk: Desk, v: Viewer) {
+  function pump(desk: Desk, v: Viewer) {
+    void nextPiece(desk, v).catch((e) => report('showing output', e))
+  }
+  async function nextPiece(desk: Desk, v: Viewer) {
     const w = v.watching
     if (!w) return
     if (w.busy) {
@@ -719,15 +880,19 @@ export function createTerminal(deps: TerminalDeps) {
     }
     w.busy = true
     w.more = false
-    const max = terminalPolicy.frameBytes
+    // Old and new never share a frame.
+    const old = w.old !== null && w.at < w.old ? w.old - w.at : null
+    const max = Math.min(terminalPolicy.frameBytes, old ?? terminalPolicy.frameBytes)
     const got = await ask('output', { project: desk.projectId, id: w.id, from: w.at, max }).catch(() => null)
-    if (v.watching !== w || !desk.viewers.has(v)) return
+    if (v.watching !== w || !desk.viewers.has(v) || !v.holds()) return
     if (!got || got.body.length === 0) {
       w.busy = false
-      if (got && w.more) void pump(desk, v)
+      if (got) w.old ??= 0
+      if (got && w.more) pump(desk, v)
       return
     }
-    v.sink.show({ id: w.id, from: got.value.from, gap: got.value.from > w.at }, got.body)
+    w.old ??= got.value.written
+    v.sink.show({ id: w.id, from: got.value.from, gap: got.value.from > w.at, old: got.value.from < w.old }, got.body)
     w.at = got.value.from + got.body.length
     w.more = w.at < got.value.written || w.more
   }
@@ -743,7 +908,13 @@ export function createTerminal(deps: TerminalDeps) {
     const role = roleOf(session)
     if (actor.kind !== 'human' || !grantee || !role) return null
     const desk = deskOf(projectId)
-    const v: Viewer = { sink, session, grantee, developer: atLeast(role, 'develop'), watching: null, telling: false }
+    const developer = atLeast(role, 'develop')
+    const holds = () => {
+      const s = deps.resume(grantee)
+      const now = s && roleOf(s)
+      return now !== null && atLeast(now, 'develop') === developer
+    }
+    const v: Viewer = { sink, session, grantee, developer, watching: null, telling: false, holds }
     desk.viewers.add(v)
     void check()
       .then((problem) => (problem ? undefined : load(desk)))
@@ -756,15 +927,16 @@ export function createTerminal(deps: TerminalDeps) {
     const mayWatch = (id: string) => v.developer && (desk.commands.get(id)?.info.kind === 'command' || own(id))
     return {
       command(c: TerminalCommand) {
+        if (!holds()) return
         switch (c.type) {
           case 'watch':
-            v.watching = c.id && mayWatch(c.id) ? { id: c.id, at: 0, busy: false, more: false } : null
-            void pump(desk, v)
+            v.watching = c.id && mayWatch(c.id) ? { id: c.id, at: 0, old: null, busy: false, more: false } : null
+            pump(desk, v)
             return
           case 'drawn':
             if (!v.watching) return
             v.watching.busy = false
-            if (v.watching.more) void pump(desk, v)
+            if (v.watching.more) pump(desk, v)
             return
           case 'input':
             if (v.developer && own(c.id)) {
@@ -778,12 +950,7 @@ export function createTerminal(deps: TerminalDeps) {
             return
         }
       },
-      /** Whether the login and the person's place in the project still are what they were. */
-      holds(): boolean {
-        const s = deps.resume(grantee)
-        const now = s && roleOf(s)
-        return now !== null && atLeast(now, 'develop') === v.developer
-      },
+      holds,
       close() {
         desk.viewers.delete(v)
         void told()
@@ -801,25 +968,32 @@ export function createTerminal(deps: TerminalDeps) {
 
   /** Grants, tokens and logins end elsewhere, in many ways; this asks again instead of being told. */
   function sweep() {
-    for (const desk of desks.values()) {
-      const project = aina.project(desk.projectId)
-      const running = runningOf(desk)
-      if (running.length && (!project || project.lifecycle === 'retired')) {
-        void quietly(link?.ask('stop_project', { project: desk.projectId }))
-        continue
+    if ((unwritten.size || unmoved) && Date.now() >= retryAt) writeDown()
+    for (const desk of desks.values()) safely('looking after what runs', () => tend(desk))
+  }
+  function tend(desk: Desk) {
+    const { projectId } = desk
+    const running = runningOf(desk)
+    // Memory in use with nothing running is what a command left behind on purpose.
+    if (running.length || desk.usage.memoryMb > 0) {
+      const project = aina.project(projectId)
+      // What nobody can see, nobody can stop.
+      if (!project || project.lifecycle === 'retired' || !gate.hasNode(projectId, 'terminal')) {
+        void quietly(link?.ask('stop_project', { project: projectId }))
+        return
       }
-      for (const { info, tag } of running) {
-        const login = tag.grantee === null || deps.resume(tag.grantee) !== null
-        if (login && gate.holds(partyOf(tag), desk.projectId, 'develop')) continue
-        void quietly(link?.ask('stop', { project: desk.projectId, id: info.id }))
-      }
-      if (desk.viewers.size && !desk.loaded) {
-        void check().then(async (problem) => {
-          if (problem || desk.loaded) return
-          await load(desk)
-          changed(desk)
-        })
-      }
+    }
+    for (const { info, tag } of running) {
+      const login = tag.grantee === null || deps.resume(tag.grantee) !== null
+      if (login && gate.holds(partyOf(tag), projectId, 'develop')) continue
+      void quietly(link?.ask('stop', { project: projectId, id: info.id }))
+    }
+    if ((desk.viewers.size || running.length) && !desk.loaded) {
+      void check().then(async (problem) => {
+        if (problem || desk.loaded) return
+        await load(desk)
+        changed(desk)
+      })
     }
   }
   const timer = link ? setInterval(sweep, 1000) : null
@@ -830,7 +1004,7 @@ export function createTerminal(deps: TerminalDeps) {
     if (timer) clearInterval(timer)
     why = 'closed'
     for (const desk of desks.values()) {
-      for (const v of [...desk.viewers]) v.sink.end()
+      for (const v of [...desk.viewers]) v.sink.end('closing')
       desk.viewers.clear()
     }
     desks.clear()
@@ -842,7 +1016,7 @@ export function createTerminal(deps: TerminalDeps) {
     live,
     /** An admin changed what is open inside the network: connections it no longer covers end now. */
     async addressesChanged() {
-      await Promise.all([...desks.values()].map(rulesChanged))
+      await Promise.all([...desks.values()].map(rulesChanged)).catch((e) => report('changed addresses', e))
     },
     /** Reaches the program when it is there, and what that brings with it. */
     async tidy() {
@@ -852,10 +1026,13 @@ export function createTerminal(deps: TerminalDeps) {
     /** Ends every command and waits for that, so their ends are still written down. Before `close`. */
     async stop() {
       if (timer) clearInterval(timer)
+      const open = [...desks.values()].filter((d) => runningOf(d).length > 0)
       if (link?.connected) {
-        const open = [...desks.values()].filter((d) => runningOf(d).length > 0)
         await Promise.all(open.map((d) => quietly(link.ask('stop_project', { project: d.projectId }))))
       }
+      // The program that ran these is gone, or did not say.
+      for (const d of open) for (const { info } of runningOf(d)) take(d, { ...info, written: 0, end: lostNow() })
+      if (unwritten.size || unmoved) writeDown()
       leave()
       await link?.stop()
     },
@@ -871,6 +1048,22 @@ const terminalNode = (h: Handle) =>
     .view()
     .nodes()
     .find((n) => n.kind === 'terminal')
+
+/** Reading another encoding as UTF-8 loses what it held, and writing that back would lose it for good. */
+function textIn(path: string, bytes: Buffer): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+  } catch {
+    return fail.notAllowed(text.terminal.rules.notUtf8(path))
+  }
+}
+
+/** Counted without making the pieces between: a file can hold millions of matches. */
+function timesIn(all: string, find: string): number {
+  let times = 0
+  for (let at = all.indexOf(find); at >= 0; at = all.indexOf(find, at + find.length)) times++
+  return times
+}
 
 /** By how the file begins, not by its name. */
 function pictureOf(bytes: Buffer): Picture['mime'] | null {

@@ -10,6 +10,7 @@ import type { Browser } from '../actions/browser'
 import type { Terminal } from '../actions/terminal'
 import type { Session } from '../core/actor'
 import type { ProjectId } from '../core/ids'
+import type { HangUp } from '../core/live'
 import { ProjectIdSchema, z } from '../core/schema'
 
 /** What Bun's ServerWebSocket is to this file. */
@@ -98,13 +99,17 @@ const terminalCommand = z.discriminatedUnion('type', [
   }),
 ])
 
-export const liveClosed = { code: 4401, reason: 'no longer allowed' } as const
+/** The page comes back after 1001, a server going away, and gives up on 4401. */
+export const liveClosed: Readonly<Record<HangUp, { readonly code: number; readonly reason: string }>> = {
+  not_allowed: { code: 4401, reason: 'no longer allowed' },
+  closing: { code: 1001, reason: 'closing' },
+}
 const recheckMs = 1000
 
 type Sink = {
   tell(message: object): void
   show(head: object, body: Uint8Array): void
-  end(): void
+  end(why: HangUp): void
 }
 /** What actions/ hands out for one watching person. */
 type Viewer<C> = {
@@ -141,7 +146,7 @@ function open<C>(
       length.writeUInt32BE(header.length)
       send(Buffer.concat([length, header, body]))
     },
-    end: () => socket?.close(liveClosed.code, liveClosed.reason),
+    end: (why) => socket?.close(liveClosed[why].code, liveClosed[why].reason),
   }
   const viewer = watch(id.data, sink)
   if (!viewer) return null
@@ -149,9 +154,16 @@ function open<C>(
   const stillAllowed = () => {
     if (Date.now() - checkedAt < 200) return true
     checkedAt = Date.now()
-    if (viewer.holds()) return true
+    let why: HangUp = 'not_allowed'
+    try {
+      if (viewer.holds()) return true
+    } catch (e) {
+      // Not known is not a no: they are let go for now, and asked who they are when they come back.
+      console.error('live view: could not ask whether they still may watch', e)
+      why = 'closing'
+    }
     viewer.close()
-    sink.end()
+    sink.end(why)
     return false
   }
   let timer: ReturnType<typeof setInterval> | null = null
