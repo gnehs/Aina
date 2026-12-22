@@ -1,0 +1,417 @@
+/** The developer tools with a real Chromium and a local website. */
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type {
+  AgentLook,
+  AgentSeen,
+  ConsoleEntry,
+  DevtoolsAnswer,
+  DevtoolsWant,
+  Feed,
+  RequestEntry,
+} from './devtools-types'
+import { findChromium } from './launch'
+import { createLink, type Link } from './link'
+
+setDefaultTimeout(30_000)
+const exe = findChromium(process.env.AINA_CHROMIUM ?? null)
+
+const html = (body: string) =>
+  new Response(`<!doctype html><meta charset="utf-8"><title>測試</title><body>${body}`, {
+    headers: { 'content-type': 'text/html; charset=utf-8', 'set-cookie': 'sid=cookie-of-the-page; HttpOnly' },
+  })
+const pages: Record<string, (port: number) => Response> = {
+  '/': (port) =>
+    html(`<h1>測試</h1><button type="button" onclick="missing()">壞掉</button><button type="button">好的</button><script>
+      console.log('早安 %s', '小安', { a: 1, inner: { b: [1, 2] } })
+      console.warn('小心'); for (let i = 0; i < 3; i++) console.info('一樣的')
+      console.group('一組'); console.log('在裡面'); console.groupEnd()
+      Promise.reject(new TypeError('沒接住'))
+      fetch('/sent-on?token=query-secret'); fetch('/nothing')
+      new Worker('/worker.js')
+    </script><iframe src="http://other.localhost:${port}/inner"></iframe>`),
+  '/inner': () => html(`<script>console.log('框裡面')</script>`),
+  '/worker.js': () =>
+    new Response(`console.log('工人', { n: 1 }); fetch('/data?by=worker')`, {
+      headers: { 'content-type': 'text/javascript' },
+    }),
+  '/sent-on': () =>
+    new Response(null, { status: 302, headers: { location: '/data?token=second-secret', 'x-hop': 'first' } }),
+  '/data': () => Response.json({ body: 'body-of-the-answer' }, { headers: { 'x-hop': 'last' } }),
+  '/picture': () => new Response(new Uint8Array(3000), { headers: { 'content-type': 'image/png' } }),
+  '/quiet': () => html('<h1>安靜</h1>'),
+  '/login': () =>
+    html(`<label>密碼 <input type="password" id="p"></label><button type="button" id="go">登入</button><script>
+      setInterval(() => console.log('還在'), 100)
+      go.onclick = () => {
+        console.log('登入用的密碼是 ' + p.value)
+        fetch('/data?login=1', { method: 'POST', headers: { 'x-token': 'token-of-the-person' }, body: p.value })
+      }
+      window.later = () => { console.log('後來又說了 ' + p.value); fetch('/data?later=' + p.value) }
+    </script><button type="button" onclick="later()">後來</button>`),
+  '/flood': () =>
+    html(`<p id="n">0</p><script>
+      let n = 0
+      window.pour = (each) => setInterval(() => {
+        for (let i = 0; i < each; i++) console.log('message number ' + ++n, { n })
+        document.getElementById('n').textContent = n
+      }, 10)
+    </script>`),
+}
+
+describe.skipIf(!exe)('developer tools', () => {
+  const site = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch(req, server) {
+      const path = new URL(req.url).pathname
+      return pages[path]?.(server.port ?? 0) ?? new Response('nope', { status: 404 })
+    },
+  })
+  const url = `http://localhost:${site.port}`
+  let link: Link
+  let dir: string
+  const events: { name: string }[] = []
+  const profile = 'u_one/p_one'
+  const lane = 'a_one'
+
+  const connect = (users: string, env: Record<string, string> = {}) =>
+    createLink(
+      {
+        socket: null,
+        ownSocket: join(mkdtempSync(join(tmpdir(), 'ab-')), 'b.sock'),
+        users: join(dir, users),
+        origins: 'https://aina.test',
+        env: {
+          ...process.env,
+          AINA_BROWSER_ALLOW_PRIVATE: `localhost:${site.port},other.localhost:${site.port}`,
+          ...env,
+        },
+      },
+      (e) => events.push({ name: e.event }),
+    )
+  const open = async (path: string, tab: string | null = null, by = lane) =>
+    (await link.ask('navigate', { profile, lane: by, tab, url: url + path, person: by === 'owner' })).value.id
+  const look = async (tab: string, want: Partial<AgentLook> = {}, by = lane): Promise<AgentSeen> => {
+    const usual = { show: 'console', level: 'info', contains: '', since: null, waitMs: 0 } as const
+    return (await link.ask('look', { profile, lane: by, tab, want: { ...usual, ...want } })).value.seen
+  }
+  const ask = async (tab: string, want: DevtoolsWant): Promise<DevtoolsAnswer> =>
+    (await link.ask('devtools', { profile, tab, want })).value
+  const answer = async <K extends DevtoolsAnswer['kind']>(tab: string, want: DevtoolsWant, kind: K) => {
+    const a = await ask(tab, want)
+    if (a.kind !== kind) throw new Error(`answered ${a.kind}`)
+    return a as Extract<DevtoolsAnswer, { kind: K }>
+  }
+  /** Everything there is now, as the panel puts it together. */
+  const panel = async (tab: string) => {
+    const said = new Map<number, ConsoleEntry>()
+    const requests = new Map<number, RequestEntry>()
+    let [log, since, more, page]: [string | null, number, boolean, number] = [null, 0, true, 0]
+    while (more) {
+      const f: Feed = await answer(tab, { kind: 'feed', log, since }, 'feed')
+      for (const e of f.console) said.set(e.n, e)
+      for (const e of f.requests) requests.set(e.n, e)
+      for (const n of said.keys()) if (n < f.oldest.console) said.delete(n)
+      for (const n of requests.keys()) if (n < f.oldest.requests) requests.delete(n)
+      ;({ log, seq: since, more, page } = f)
+    }
+    return { page, said: [...said.values()], requests: [...requests.values()] }
+  }
+  const textOf = (e: ConsoleEntry | undefined) => e?.pieces.map((p) => p.text).join('')
+  const until = async <T>(what: () => Promise<T | undefined | false>): Promise<T> => {
+    for (let i = 0; i < 100; i++) {
+      const found = await what()
+      if (found) return found
+      await Bun.sleep(50)
+    }
+    throw new Error('never happened')
+  }
+  const press = async (tab: string, name: string) => {
+    const { text } = (await link.ask('read', { profile, lane, tab, from: 0, limit: 20_000 })).value
+    const line = text.split('\n').find((l) => l.includes(name))
+    const ref = line?.match(/\[(e\d+)\]/)?.[1] ?? ''
+    const r = (await link.ask('act', { profile, lane, tab, action: { type: 'click', ref }, pass: null })).value
+    if (r.blocked) throw new Error(`held back: ${line}`)
+    return r
+  }
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'aina-devtools-'))
+    link = connect('users')
+  })
+  afterEach(async () => {
+    await link.ask('close_lane', { profile, lane })
+    await link.ask('close_lane', { profile, lane: 'owner' })
+    events.length = 0
+  })
+  afterAll(async () => {
+    await link.stop()
+    await site.stop(true)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  test('shows what the page said before the tools were opened, and what it asks for from then on', async () => {
+    const tab = await open('/')
+    const early = await look(tab)
+    expect(early.fresh).toBe(true)
+    const texts = early.lines.map((l) => l.text)
+    expect(texts).toContain('早安 小安 {a: 1, inner: {…}}')
+    expect(early.lines.find((l) => l.text === '小心')?.level).toBe('warning')
+    expect(early.lines.find((l) => l.text === '一樣的')?.times).toBe(3)
+    expect(texts.find((t) => t.includes('沒接住'))).toStartWith('Uncaught (in promise) TypeError: 沒接住')
+    expect(early.lines.find((l) => l.text === '工人 {n: 1}')?.from).toEqual({
+      kind: 'worker',
+      name: `${url}/worker.js`,
+    })
+    expect(early.lines.find((l) => l.text === '框裡面')?.from).toEqual({
+      kind: 'frame',
+      name: `http://other.localhost:${site.port}`,
+    })
+    expect(texts.filter((t) => t.includes('工人'))).toHaveLength(1)
+    expect((await look(tab, { show: 'network' })).requests).toEqual([])
+
+    await link.ask('act', { profile, lane, tab, action: { type: 'reload' }, pass: null })
+    const again = await look(tab, { show: 'network' })
+    expect(again.fresh).toBe(false)
+    const asked = again.requests.map((r) => `${r.method} ${r.url.replace(url, '')} ${r.status}`)
+    expect(asked).toContain('GET / 200')
+    expect(asked).toContain('GET /sent-on?token=*** 302')
+    expect(asked).toContain('GET /data?token=*** 200')
+    expect(asked).toContain('GET /data?by=*** 200')
+    expect(asked).toContain('GET /nothing 404')
+    // Only what the page now open has said, unless asked for more.
+    expect((await look(tab)).lines.filter((l) => l.text === '小心')).toHaveLength(1)
+    const since = again.latest
+    expect((await look(tab, { since })).lines).toEqual([])
+    expect((await look(tab, { show: 'network', level: 'error' })).requests.map((r) => r.url)).toContain(
+      `${url}/nothing`,
+    )
+    expect((await look(tab, { contains: '小心' })).lines.map((l) => l.text)).toEqual(['小心'])
+  })
+
+  test('tells how many errors a press made, once somebody collects them', async () => {
+    const tab = await open('/')
+    expect((await press(tab, '壞掉')).newErrors).toBeNull()
+    await look(tab)
+    expect((await press(tab, '壞掉')).newErrors).toBe(1)
+    expect((await press(tab, '好的')).newErrors).toBe(0)
+  })
+
+  test('waits for something to happen, and an interrupt ends the wait', async () => {
+    const tab = await open('/quiet')
+    const { latest } = await look(tab)
+    const waiting = look(tab, { since: latest, waitMs: 10_000 }).catch((e) => e.code)
+    await Bun.sleep(300)
+    const at = Date.now()
+    await link.ask('interrupt', { profile, lane, human: false })
+    expect(await waiting).toBe('interrupted')
+    expect(Date.now() - at).toBeLessThan(1_000)
+  })
+
+  test('gives the person headers, contents, objects and a place to run code', async () => {
+    const tab = await open('/', null, 'owner')
+    await panel(tab)
+    await link.ask('input', { profile, tab, input: { type: 'go', to: 'reload' } })
+    const { requests, said } = await until(async () => {
+      const p = await panel(tab)
+      const done = p.requests.filter((r) => r.url.includes('second-secret') && r.state === 'done')
+      return done.length > 0 && p.said.length > 6 && p
+    })
+    const first = requests.find((r) => r.url.includes('/sent-on'))
+    const last = requests.find((r) => r.url.includes('second-secret'))
+    if (!first || !last) throw new Error('not listed')
+    const one = await until(async () => {
+      const d = await answer(tab, { kind: 'detail', n: first.n }, 'detail')
+      return d.responseHeaders.some(([k]) => k.toLowerCase() === 'x-hop') && d
+    })
+    expect(one.responseHeaders.find(([k]) => k.toLowerCase() === 'x-hop')?.[1]).toBe('first')
+    const two = await answer(tab, { kind: 'detail', n: last.n }, 'detail')
+    expect(two.responseHeaders.find(([k]) => k.toLowerCase() === 'x-hop')?.[1]).toBe('last')
+    expect(two.requestHeaders.find(([k]) => k.toLowerCase() === 'cookie')?.[1]).toContain('cookie-of-the-page')
+    expect((await answer(tab, { kind: 'content', n: last.n }, 'content')).response).toEqual({
+      text: '{"body":"body-of-the-answer"}',
+      cut: false,
+    })
+    expect((await answer(tab, { kind: 'content', n: first.n }, 'content')).response).toBeNull()
+
+    const object = said.findLast((e) => textOf(e)?.startsWith('早安'))?.pieces.find((p) => p.ref !== null)
+    if (!object?.ref) throw new Error('nothing to open')
+    const inside = await answer(tab, { kind: 'expand', ref: object.ref }, 'properties')
+    const inner = inside.properties.find((p) => p.name === 'inner')
+    expect(inner?.value.text).toBe('{b: Array(2)}')
+    const deeper = await answer(tab, { kind: 'expand', ref: inner?.value.ref ?? 0 }, 'properties')
+    expect(deeper.properties.find((p) => p.name === 'b')?.value.text).toBe('(2) [1, 2]')
+
+    const run = async (code: string) => {
+      await answer(tab, { kind: 'run', code }, 'done')
+      return until(async () => {
+        const at = (await panel(tab)).said
+        const asked = at.findLastIndex((e) => e.type === 'command' && textOf(e) === code)
+        return at.slice(asked).find((e) => e.type === 'result')
+      })
+    }
+    expect(textOf(await run('const seven = await 7; seven + 1'))).toBe('8')
+    expect(textOf(await run('({ get now() { window.touched = 1; return 1 } })'))).toBe('{now: (…)}')
+    expect(textOf(await run('window.touched'))).toBe('undefined')
+    const thrown = await run('nothingHere()')
+    expect([thrown.level, textOf(thrown)]).toEqual(['error', expect.stringContaining('nothingHere is not defined')])
+
+    // Chromium counts parts of a millisecond. What a command says still comes before its result.
+    for (let i = 0; i < 20; i++) await run(`console.log('輪到 ${i}')`)
+    const all = (await panel(tab)).said
+    const inOrder = all.toSorted((a, b) => a.at - b.at || a.n - b.n).map((e) => e.type)
+    const from = inOrder.indexOf('command', inOrder.length - 60)
+    expect(inOrder.slice(from)).toEqual(Array(20).fill(['command', 'message', 'result']).flat())
+
+    await run(`fetch('/picture').then((r) => r.blob())`)
+    const picture = await until(async () =>
+      (await panel(tab)).requests.find((r) => r.url.endsWith('/picture') && r.state === 'done'),
+    )
+    expect((await answer(tab, { kind: 'content', n: picture.n }, 'content')).response).toEqual({ binary: 3000 })
+  })
+
+  test('never lets an agent read what happened while the person was in control', async () => {
+    const tab = await open('/login')
+    await look(tab)
+    await link.ask('interrupt', { profile, lane, human: true })
+    expect(await look(tab).catch((e) => e.code)).toBe('interrupted')
+    await panel(tab)
+    const type = (key: string) =>
+      link.ask('input', { profile, tab, input: { type: 'text', text: key } }).then(() => Bun.sleep(50))
+    const run = (code: string) => answer(tab, { kind: 'run', code }, 'done')
+    await run('p.focus()')
+    await type('horse-battery-7')
+    await run('go.click()')
+    const seen = await until(async () => {
+      const p = await panel(tab)
+      return p.requests.some((r) => r.url.includes('login=1') && r.state === 'done') && p
+    })
+    expect(seen.said.map(textOf)).toContain('登入用的密碼是 horse-battery-7')
+    const login = seen.requests.find((r) => r.url.includes('login=1'))?.n ?? 0
+    expect((await answer(tab, { kind: 'content', n: login }, 'content')).request).toEqual({
+      text: 'horse-battery-7',
+      cut: false,
+    })
+    await link.ask('seal', { profile, lane })
+    // Running code is for whoever is in control.
+    expect((await ask(tab, { kind: 'run', code: 'document.title = "x"' })).kind).toBe('gone')
+
+    const said = await until(async () => {
+      const s = await look(tab, { since: 0 })
+      return s.lines.some((l) => l.text === '還在') && s
+    })
+    await press(tab, '後來')
+    const everything = JSON.stringify([
+      said,
+      await look(tab, { since: 0, level: 'debug' }),
+      await look(tab, { since: 0, show: 'network' }),
+    ])
+    for (const theirs of ['登入用的密碼', 'login=', 'horse-battery-7', 'token-of-the-person', 'cookie-of-the-page']) {
+      expect(everything).not.toContain(theirs)
+    }
+    expect(everything).toContain('後來又說了')
+    expect(everything).toContain('/data?later=***')
+    // Nor can it find out by searching.
+    expect((await look(tab, { since: 0, contains: 'horse' })).lines).toEqual([])
+  })
+
+  test('nor when the tools are first opened after the tab was given back', async () => {
+    const tab = await open('/login')
+    await link.ask('interrupt', { profile, lane, human: true })
+    await panel(tab)
+    await answer(tab, { kind: 'run', code: `p.value = 'horse-battery-8'; go.click()` }, 'done')
+    await Bun.sleep(300)
+    await ask(tab, { kind: 'close' })
+    await link.ask('seal', { profile, lane })
+    // Chromium tells everything the page has said once more.
+    const seen = await look(tab)
+    expect(seen.fresh).toBe(true)
+    expect(JSON.stringify(seen)).not.toContain('登入用的密碼')
+    await link.ask('interrupt', { profile, lane, human: true })
+    expect((await panel(tab)).said.map(textOf)).toContain('登入用的密碼是 horse-battery-8')
+    await link.ask('seal', { profile, lane })
+  })
+
+  test('answers an agent only about its own tabs', async () => {
+    const mine = await open('/quiet')
+    const theirs = await open('/', null, 'owner')
+    expect(await look(theirs).catch((e) => e.code)).toBe('no_tab')
+    expect(await look(mine, {}, 'a_other').catch((e) => e.code)).toBe('no_tab')
+    await link.ask('close_lane', { profile, lane: 'a_other' })
+  })
+
+  test('starts over when the tools are closed, and keeps what was said when the browser sleeps', async () => {
+    const tab = await open('/', null, 'owner')
+    await panel(tab)
+    const { log } = await answer(tab, { kind: 'feed', log: null, since: 0 }, 'feed')
+    await link.ask('sleep', { profile })
+    expect((await panel(tab)).said.map(textOf)).toContain('小心')
+    await ask(tab, { kind: 'close' })
+    const over = await answer(tab, { kind: 'feed', log, since: 999 }, 'feed')
+    expect(over.log).not.toBe(log)
+    expect(over.console).toEqual([])
+  })
+
+  test('stays small and lets the picture and the person through when a page says ten thousand things a second', async () => {
+    const tab = await open('/flood', null, 'owner')
+    await panel(tab)
+    await link.ask('watch', { profile, tab })
+    const during = async (each: number, ms: number) => {
+      await answer(tab, { kind: 'run', code: `clearInterval(window.i); window.i = pour(${each})` }, 'done')
+      events.length = 0
+      const took: number[] = []
+      const end = Date.now() + ms
+      while (Date.now() < end) {
+        const at = performance.now()
+        const move = { x: 100, y: 100, button: 'none', buttons: 0, clicks: 0, modifiers: 0, dx: 0, dy: 0 } as const
+        await link.ask('input', { profile, tab, input: { type: 'pointer', kind: 'move', ...move } })
+        took.push(performance.now() - at)
+        await Bun.sleep(30)
+      }
+      const seconds = ms / 1000
+      return {
+        middle: took.toSorted((a, b) => a - b)[took.length >> 1] ?? 0,
+        pictures: events.filter((e) => e.name === 'frame').length / seconds,
+        told: events.filter((e) => e.name === 'devtools').length / seconds,
+      }
+    }
+    const usual = await during(100, 3_000)
+    expect(usual.middle).toBeLessThan(100)
+    expect(usual.pictures).toBeGreaterThan(5)
+    expect(usual.told).toBeLessThanOrEqual(11)
+    const { said } = await panel(tab)
+    expect(said.length).toBeLessThanOrEqual(1_000)
+    expect(said.at(-1)?.pieces[0]?.text).toStartWith('message number ')
+
+    // Far more than that: some of it is left out, and says so.
+    const flood = await during(1_000, 4_000)
+    expect(flood.middle).toBeLessThan(200)
+    expect(flood.pictures).toBeGreaterThan(5)
+    await answer(tab, { kind: 'run', code: 'clearInterval(window.i)' }, 'done')
+    expect((await answer(tab, { kind: 'feed', log: null, since: 0 }, 'feed')).flooded).toBe(true)
+    if (process.env.AINA_MEASURE) console.log({ usual, flood })
+  })
+
+  test('turns nothing on in Chromium until somebody asks', async () => {
+    // Writes down everything Chromium is told on its way there.
+    const told = join(dir, 'told')
+    const wrapper = join(dir, 'chromium')
+    writeFileSync(wrapper, `#!/bin/bash\nexec "${exe}" "$@" 3< <(tee -a "${told}" <&3)\n`, { mode: 0o755 })
+    const other = connect('other', { AINA_CHROMIUM: wrapper })
+    const go = { profile, lane, tab: null, url: `${url}/`, person: false }
+    const { id: tab } = (await other.ask('navigate', go)).value
+    await other.ask('read', { profile, lane, tab, from: 0, limit: 1_000 })
+    const enabled = () => readFileSync(told, 'utf8').match(/"(Runtime|Log|Network|Fetch)\.enable"/g) ?? []
+    expect(readFileSync(told, 'utf8')).toContain('"Page.enable"')
+    expect(enabled()).toEqual([])
+    await other.ask('devtools', { profile, tab, want: { kind: 'feed', log: null, since: 0 } })
+    expect(enabled()).toContain('"Runtime.enable"')
+    await other.ask('devtools', { profile, tab, want: { kind: 'close' } })
+    await Bun.sleep(200)
+    expect(readFileSync(told, 'utf8')).toContain('"Runtime.disable"')
+    await other.stop()
+  })
+})

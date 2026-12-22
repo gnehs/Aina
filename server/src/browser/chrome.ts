@@ -12,6 +12,9 @@ import { type ProxyOptions, type ProxyServer, startProxy } from '../programs/pro
 import { act, entryBeside, inspect, shortcut } from './acting'
 import { type Cast, createCast } from './cast'
 import { type Cdp, type CdpEvent, connectCdp, type Json } from './cdp'
+import { createDevtools, type Devtools } from './devtools'
+import { maskFor } from './devtools-mask'
+import type { AgentLook, AgentSeen, DevtoolsAnswer, DevtoolsWant } from './devtools-types'
 import { createFrames, type Frames, type Place } from './frames'
 import type { Graphics } from './graphics'
 import { identityOf, launchChromium, viewport, windowBar } from './launch'
@@ -42,6 +45,8 @@ export type Page = {
   readonly session: string
   readonly frames: Frames
   readonly cast: Cast
+  /** By session. Only the developer tools listen to them. */
+  readonly workers: Map<string, { readonly target: string; readonly url: string }>
   readonly send: (method: string, params?: Json, session?: string) => Promise<Json>
 }
 export type Tab = {
@@ -67,6 +72,8 @@ export type Tab = {
   /** An open file chooser: the input it is for. */
   chooser: { place: Place; multiple: boolean } | null
   dialogOpen: boolean
+  /** Made when somebody first asks for them. Until then nothing is collected. */
+  tools: Devtools | null
 }
 
 export const lanePolicy = {
@@ -81,6 +88,8 @@ const usual: PageSize = { ...viewport, touch: false, sharp: false }
 type Lane = {
   /** The person is in control: pages may ask them things, and agents are answered nothing. */
   human: boolean
+  /** When a person last gave it back. */
+  givenBackAt: number
   abort: AbortController
   queue: Promise<unknown>
 }
@@ -181,6 +190,7 @@ export function createChrome(opts: ChromeOptions) {
     lastDialog: null,
     chooser: null,
     dialogOpen: false,
+    tools: null,
   })
   const saved = readJson<{ next: number; tabs: { id: string; lane: string; url: string; title: string }[] }>(
     paths.tabs,
@@ -227,7 +237,7 @@ export function createChrome(opts: ChromeOptions) {
   const laneOf = (id: LaneId): Lane => {
     let lane = lanes.get(id)
     if (!lane) {
-      lane = { human: id === 'owner', abort: new AbortController(), queue: Promise.resolve() }
+      lane = { human: id === 'owner', givenBackAt: 0, abort: new AbortController(), queue: Promise.resolve() }
       lanes.set(id, lane)
     }
     return lane
@@ -238,7 +248,9 @@ export function createChrome(opts: ChromeOptions) {
     return t
   }
   const tabBySession = (session: string | null) =>
-    session === null ? undefined : [...tabs.values()].find((t) => t.page?.frames.sessions().includes(session))
+    session === null
+      ? undefined
+      : [...tabs.values()].find((t) => t.page?.workers.has(session) || t.page?.frames.sessions().includes(session))
   const tabByTarget = (target: string) => [...tabs.values()].find((t) => t.page?.target === target)
 
   // ——— Starting and stopping ———
@@ -347,6 +359,7 @@ export function createChrome(opts: ChromeOptions) {
     t.sealed.clear()
     t.chooser = null
     t.dialogOpen = false
+    t.tools?.asleep()
   }
 
   /** Logins many sites keep only until the browser closes: kept here so that closing for idleness does not log out. */
@@ -387,7 +400,7 @@ export function createChrome(opts: ChromeOptions) {
 
   const pageFor = (target: string, session: string, cdp: Cdp): Page => {
     const send = (method: string, params: Json = {}, s: string = session) => cdp.send(method, params, s)
-    return { target, session, send, frames: createFrames(send, session), cast: createCast(send) }
+    return { target, session, send, frames: createFrames(send, session), cast: createCast(send), workers: new Map() }
   }
 
   /**
@@ -435,6 +448,7 @@ export function createChrome(opts: ChromeOptions) {
       }),
       applySize(t, page),
       introduce(t, page.send),
+      t.tools?.attach(session, null),
       quiet('Runtime.runIfWaitingForDebugger'),
     ])
     if (t.watched) await cast(t)
@@ -554,7 +568,10 @@ export function createChrome(opts: ChromeOptions) {
     const { method, params } = e
     if (method === 'Target.attachedToTarget') return onAttached(params, e.sessionId, r.cdp)
     if (method === 'Target.detachedFromTarget') {
-      tabBySession(e.sessionId)?.page?.frames.detached(String(params.sessionId))
+      const t = tabBySession(e.sessionId)
+      t?.page?.frames.detached(String(params.sessionId))
+      t?.page?.workers.delete(String(params.sessionId))
+      t?.tools?.detach(String(params.sessionId))
       return
     }
     if (method === 'Target.targetDestroyed') {
@@ -585,6 +602,13 @@ export function createChrome(opts: ChromeOptions) {
       void cdp.send('Page.setInterceptFileChooserDialog', { enabled: true }, session).catch(() => undefined)
       const nested = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: heldTargets }
       void cdp.send('Target.setAutoAttach', nested, session).catch(() => undefined)
+      void tabBySession(parentSession)?.tools?.attach(session, null)
+      return go()
+    }
+    if (info.type === 'worker') {
+      const t = tabBySession(parentSession)
+      t?.page?.workers.set(session, { target, url: String(info.url) })
+      void t?.tools?.attach(session, { kind: 'worker', name: String(info.url) })
       return go()
     }
     if (info.type !== 'page') return go()
@@ -629,6 +653,8 @@ export function createChrome(opts: ChromeOptions) {
   function onPageEvent(t: Tab, method: string, params: Json, session: string) {
     const page = t.page
     if (!page) return
+    if (/^(Runtime|Log|Network)\./.test(method)) return t.tools?.event(session, method, params)
+    if (page.workers.has(session)) return
     switch (method) {
       case 'Page.frameStartedLoading':
       case 'Page.frameStoppedLoading':
@@ -637,11 +663,12 @@ export function createChrome(opts: ChromeOptions) {
         if (!t.loading) void lookAgain(t)
         return tabsChanged()
       case 'Page.frameNavigated': {
-        const frame = params.frame as { id: string; parentId?: string }
+        const frame = params.frame as { id: string; parentId?: string; loaderId?: string }
         if (frame.parentId !== undefined || session !== page.session) return
         t.refs.clear()
         t.refByPlace.clear()
         t.sealed.clear()
+        t.tools?.navigated(frame.loaderId ?? '')
         return
       }
       case 'Page.screencastFrame': {
@@ -730,6 +757,28 @@ export function createChrome(opts: ChromeOptions) {
     const dots = sharp ? 2 : 1
     // Two dots to a pixel hide what a lower quality costs, and the picture is a fifth smaller.
     await t.page?.cast.start({ width: width * dots, height: height * dots, quality: sharp ? 60 : 75 })
+  }
+
+  // ——— Developer tools ———
+
+  function toolsOf(t: Tab): Devtools {
+    t.tools ??= createDevtools({
+      send: (method, params, session, timeoutMs) =>
+        running ? running.cdp.send(method, params, session, timeoutMs) : Promise.reject(new BrowserFailure('crashed')),
+      mainFrame: () => t.page?.target ?? null,
+      knowsWorker: (target) => [...(t.page?.workers.values() ?? [])].some((w) => w.target === target),
+      personActs: () => laneOf(t.lane).human,
+      personUntil: () => laneOf(t.lane).givenBackAt,
+      tell: () => emit('devtools', { profile, tab: t.id }),
+    })
+    return t.tools
+  }
+  const openTools = (t: Tab, who: 'person' | 'agent') => {
+    const { page } = t
+    return toolsOf(t).open(who, [
+      ...(page?.frames.sessions() ?? []).map((s) => [s, null] as const),
+      ...[...(page?.workers ?? [])].map(([s, w]) => [s, { kind: 'worker', name: w.url }] as const),
+    ])
   }
 
   // ——— What the program is asked to do ———
@@ -896,6 +945,7 @@ export function createChrome(opts: ChromeOptions) {
         const page = await front(t)
         const before = new Set(tabs.keys())
         t.lastDialog = null
+        const said = t.tools?.seq ?? 0
         const r = await act(scene(t, page, signal), action, pass, fileOf)
         if (r.blocked) return { blocked: plain(r.blocked) }
         await settle(t, signal)
@@ -904,6 +954,7 @@ export function createChrome(opts: ChromeOptions) {
           tab: infoOf(t),
           label: redact(r.label),
           dialog: t.lastDialog,
+          newErrors: t.tools?.wanted ? t.tools.errorsSince(said) : null,
           newTabs: [...tabs.values()].filter((x) => !before.has(x.id) && x.lane === lane).map(infoOf),
         }
       }),
@@ -932,6 +983,28 @@ export function createChrome(opts: ChromeOptions) {
           await dots(false)
         }
       }),
+
+    look: (lane: LaneId, turn: AbortSignal, id: TabId, want: AgentLook) =>
+      inLane(lane, turn, async (signal): Promise<{ tab: TabInfo; seen: AgentSeen }> => {
+        const t = tabOf(id, lane)
+        const fresh = !t.tools?.wanted
+        await openTools(t, 'agent')
+        await wake(t)
+        const seen = await toolsOf(t).agentLook(want, () => maskFor(secrets, opts.words.hidden), fresh, signal)
+        return { tab: infoOf(t), seen }
+      }),
+
+    /** What the person's panel asks. It never starts a browser. */
+    async devtools(id: TabId, want: DevtoolsWant): Promise<DevtoolsAnswer> {
+      const t = tabOf(id)
+      if (want.kind === 'close') {
+        t.tools?.closed('person')
+        return { kind: 'done' }
+      }
+      if (want.kind === 'run' && !laneOf(t.lane).human) return { kind: 'gone' }
+      if (want.kind === 'feed') await openTools(t, 'person')
+      return toolsOf(t).answer(want, t.page?.session ?? '')
+    },
 
     closeTab: (id: TabId, lane: LaneId | null) => closeTab(tabOf(id, lane)),
     async closeLane(id: LaneId) {
@@ -971,7 +1044,8 @@ export function createChrome(opts: ChromeOptions) {
           await applySize(t, page)
         }
       }
-      laneOf(id).human = false
+      // What is still on its way here from before this moment was the person's as well.
+      Object.assign(laneOf(id), { human: false, givenBackAt: Date.now() + 1 })
       await introduceAll(id)
     },
 

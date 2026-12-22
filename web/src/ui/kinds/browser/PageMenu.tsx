@@ -11,6 +11,7 @@ import {
   RotateCw,
   Scissors,
   Search,
+  SquareTerminal,
   TextSelect,
 } from 'lucide-react'
 import { Fragment } from 'react'
@@ -41,7 +42,12 @@ export async function copy(what: string | Promise<string>): Promise<boolean> {
   return done === 'copied'
 }
 
-function itemsOf(spot: Spot, live: LiveView, open: (url: string, show: boolean) => void): Item[][] {
+function itemsOf(
+  spot: Spot,
+  live: LiveView,
+  open: (url: string, show: boolean) => void,
+  inspect: () => void,
+): Item[][] {
   const { link, image, selection, editable } = spot
   const words = selection.replace(/\s+/g, ' ').trim()
   const go = (to: 'back' | 'forward' | 'reload') => () => live.send({ type: 'input', input: { type: 'go', to } })
@@ -103,28 +109,32 @@ function itemsOf(spot: Spot, live: LiveView, open: (url: string, show: boolean) 
         ]
       : [],
   ]
+  const tools: Item[] = [{ value: 'inspect', icon: SquareTerminal, label: t.inspect, run: inspect }]
   const full = groups.filter((g) => g.length)
-  if (full.length) return full
+  if (full.length) return [...full, tools]
   return [
     [
       { value: 'back', icon: ArrowLeft, label: t.back, disabled: !spot.back, run: go('back') },
       { value: 'forward', icon: ArrowRight, label: t.forward, disabled: !spot.forward, run: go('forward') },
       { value: 'reload', icon: RotateCw, label: t.reload, run: go('reload') },
     ],
+    tools,
   ]
 }
 
 export function PageMenu({
   live,
   onOpen,
+  onInspect,
   returnTo,
 }: {
   live: LiveView
   /** Opens a new tab, and shows it or leaves it behind the current one. */
   onOpen: (url: string, show: boolean) => void
+  onInspect: () => void
   returnTo: () => HTMLElement | null
 }) {
-  const groups = (spot: Spot | undefined) => (spot ? itemsOf(spot, live, onOpen) : [])
+  const groups = (spot: Spot | undefined) => (spot ? itemsOf(spot, live, onOpen, onInspect) : [])
   return (
     <Menu
       controller={pageMenu}

@@ -8,6 +8,8 @@
 import type { OpenedAddress } from '../core/reach'
 import { type Asked, type EventOf, ProgramFailure } from '../programs/wire'
 
+import type { AgentLook, AgentSeen, DevtoolsAnswer, DevtoolsWant } from './devtools-types'
+
 /** `<user id>/<project id>`: one browser, one set of logins, one folder. */
 export type ProfileKey = string
 /** Whose tabs these are: an agent's id, or `owner` for tabs the person opened themselves. */
@@ -118,6 +120,8 @@ export type ActResult =
       /** Text of a dialog the page opened and what was answered for the agent. */
       readonly dialog: { readonly message: string; readonly accepted: boolean } | null
       readonly newTabs: readonly TabInfo[]
+      /** Errors in the console since. null: the developer tools are not open. */
+      readonly newErrors: number | null
     }
 
 export type Snapshot = {
@@ -191,6 +195,13 @@ export type Requests = {
   }
   inspect: { in: { profile: ProfileKey; lane: LaneId; tab: TabId; ref: ElementRef }; out: Inspected }
   screenshot: { in: { profile: ProfileKey; lane: LaneId; tab: TabId }; out: TabInfo }
+  /** What an agent may know of its tab's console and requests. */
+  look: {
+    in: { profile: ProfileKey; lane: LaneId; tab: TabId; want: AgentLook }
+    out: { tab: TabInfo; seen: AgentSeen }
+  }
+  /** For the person alone: headers and contents are in it. */
+  devtools: { in: { profile: ProfileKey; tab: TabId; want: DevtoolsWant }; out: DevtoolsAnswer }
   /** `lane` null: whoever's it is. */
   close_tab: { in: { profile: ProfileKey; lane: LaneId | null; tab: TabId }; out: object }
   close_lane: { in: { profile: ProfileKey; lane: LaneId }; out: object }
@@ -238,6 +249,8 @@ export type RequestName = keyof Requests
 export type Events = {
   tabs: { profile: ProfileKey; running: boolean; tabs: readonly TabInfo[] }
   frame: { profile: ProfileKey; tab: TabId; width: number; height: number }
+  /** The developer tools of a tab have something new for the person who has them open. */
+  devtools: { profile: ProfileKey; tab: TabId }
   /** Where an agent is about to press, in the page's CSS pixels. */
   point: { profile: ProfileKey; tab: TabId; x: number; y: number }
   /** The page asks the person watching: an alert, a question, or which file. Only while they are in control. */
