@@ -262,7 +262,7 @@ export const text = {
     badTrustedProxies: (value: string) =>
       `AINA_TRUSTED_PROXIES 看不懂：「${value}」。請填代理的層數（例如 1），或用逗號分隔的位址和網段（例如 10.0.0.0/8,::1）`,
     badAppOrigin: (value: string) =>
-      `AINA_APP_ORIGIN 看不懂：「${value}」。請填網頁用的網址，其中一段用 {app} 代替，例如 https://{app}-aina.example.com`,
+      `AINA_APP_ORIGIN 看不懂：「${value}」。請填 APP 用的網址，其中一段用 {app} 代替，例如 https://{app}-aina.example.com`,
     browserStopFailed: '關閉瀏覽器時出錯',
     terminalStopFailed: '關閉終端機時出錯',
     sweepFailed: '清除逾期的上傳失敗',
@@ -765,8 +765,8 @@ export const text = {
 
   apps: {
     actions: {
-      get: '讀取一個網頁節點：程式要推到哪個 git repo 的哪個資料夾、怎麼寫、最近一次建置的結果和錯誤、網頁執行時的錯誤、目前上線的是哪一版。寫程式之前和 git push 之後都用它。要新增網頁，先用 create_node 建立 kind 是 app 的節點',
-      requestPublish: '請人把一個建置成功的版本上線。只有人能按上線，這個工具只是在網頁節點上留下你的說明',
+      get: '讀取一個 APP 節點：程式要推到哪個 git repo 的哪個資料夾、怎麼寫、最近一次建置的結果和錯誤、APP 執行時的錯誤、目前上線的是哪一版。寫程式之前和 git push 之後都用它。要新增 APP，先用 create_node 建立 kind 是 app 的節點',
+      requestPublish: '請人把一個建置成功的版本上線。只有人能按上線，這個工具只是在 APP 節點上留下你的說明',
       publish: '把一個版本上線、換回舊版，或下線',
       versions: '讀取節點最後改變的版本，用來發現資料有變',
     },
@@ -774,17 +774,17 @@ export const text = {
     howTo: (dir: string) =>
       `先 git clone（帳號隨意填，密碼是你的 Aina token），再改 ${dir}/。完整說明在 repo 根目錄的 AGENTS.md。git push 之後平台會自動建置，push 的輸出和 get_app 都看得到結果。讀寫資料用 @aina/sdk，要用到的節點編號先寫進 ${dir}/aina.json。上線要由人按，做好後用 request_app_publish 說明改了什麼`,
     issues: {
-      notAnApp: '這個節點不是網頁',
+      notAnApp: '這個節點不是 APP',
       noBuild: '找不到這個版本，或它沒有建置成功',
       alreadyLive: '這個版本已經在線上了',
-      notLive: '這個網頁沒有上線，不需要下線',
+      notLive: '這個 APP 沒有上線，不需要下線',
       nothingToPublish: '最近一次建置沒有成功，先用 get_app 看錯誤，修好再 push',
     },
     rules: {
-      liveNotUndoable: '上線的版本不能用撤銷來換。請在網頁節點的版本清單裡選一版上線',
+      liveNotUndoable: '上線的版本不能用撤銷來換。請在 APP 節點的版本清單裡選一版上線',
       pushNotUndoable: '推送的程式不能用撤銷收回。請在 repo 裡改回來，再推送一次',
       previewReadOnly: '這是還沒上線的預覽，只能讀資料，不能寫入',
-      notDeclared: '這個網頁沒有宣告要寫入這個節點。在 aina.json 的 write 加上它的編號，重新推送並上線',
+      notDeclared: '這個 APP 沒有宣告要寫入這個節點。在 aina.json 的 write 加上它的編號，重新推送並上線',
     },
     git: {
       loginRequired: '需要登入。帳號隨意填，密碼用你的 Aina token\n',
@@ -806,19 +806,19 @@ export const text = {
       tooManyFiles: (max: number) => `檔案太多了，最多 ${max} 個`,
       fileTooBig: (path: string, mb: number) => `檔案太大了，單一檔案最多 ${mb} MB：${path}`,
       treeTooBig: (mb: number) => `所有檔案加起來太大了，最多 ${mb} MB`,
-      nothingToBuild: '收下了。沒有網頁需要重建',
+      nothingToBuild: '收下了。沒有 APP 需要重建',
       built: (dir: string, number: number) => `${dir} 建置成功，是第 ${number} 版。上線要由人在 Aina 按`,
       failed: (dir: string, count: number) => `${dir} 建置失敗，有 ${count} 個錯誤：`,
-      noApp: '這個 repo 還沒有網頁節點。先用 create_node 建立 kind 是 app 的節點',
+      noApp: '這個 repo 還沒有 APP 節點。先用 create_node 建立 kind 是 app 的節點',
       templateCommit: (dirs: string) => `放進範本：${dirs}`,
       rewindCommit: '回到還原點當時的程式',
     },
     build: {
-      noFolder: (dir: string) => `repo 裡沒有 ${dir}/。把網頁的程式放在這個資料夾`,
-      noEntry: '找不到進入點。網頁從 src/main.tsx 開始',
+      noFolder: (dir: string) => `repo 裡沒有 ${dir}/。把 APP 的程式放在這個資料夾`,
+      noEntry: '找不到進入點。APP 從 src/main.tsx 開始',
       missing: (path: string) => `找不到「${path}」。檢查路徑和大小寫`,
       outside: (path: string) => `「${path}」在 repo 外面，不能讀取`,
-      otherApp: (path: string) => `「${path}」不在這個網頁的資料夾裡。共用的程式放在 packages/`,
+      otherApp: (path: string) => `「${path}」不在這個 APP 的資料夾裡。共用的程式放在 packages/`,
       absolute: (path: string) => `不能用絕對路徑「${path}」。請用相對路徑`,
       remote: (path: string) => `不能載入外部的「${path}」。把檔案放進 repo 再引用`,
       notApproved: (name: string, approved: readonly string[]) =>
@@ -828,7 +828,7 @@ export const text = {
       timeout: (seconds: number) => `建置超過 ${seconds} 秒，已經停止。把程式改小或改簡單`,
       crashed: '建置用的記憶體太多，已經停止。把程式或圖片改小',
       tooComplex: '程式的巢狀太深或太複雜，無法建置',
-      busy: '同時建置的網頁太多，這次先跳過。打開網頁節點或呼叫 get_app 就會再試一次',
+      busy: '同時建置的 APP 太多，這次先跳過。打開 APP 節點或呼叫 get_app 就會再試一次',
       tooLarge: '程式和圖片加起來太大了',
       manifestMissing: '缺少 aina.json。至少要寫 { "read": [], "write": [] }',
       manifestJson: (message: string) => `aina.json 不是正確的 JSON：${message}`,
@@ -839,7 +839,7 @@ export const text = {
     /** Pages shown on an app's own address when the app itself cannot be. */
     page: {
       entering: '正在確認你的登入…',
-      notFoundTitle: '找不到這個網頁',
+      notFoundTitle: '找不到這個 APP',
       notFoundBody: '它可能還沒上線、已經刪除，或你沒有權限。',
       failedTitle: '沒有登入成功',
       failedBody: '登入的連結已經用過或過期了。',
@@ -847,8 +847,8 @@ export const text = {
       open: '回到 Aina',
     },
     http: {
-      notFound: '找不到這個動作，或這個網頁不能用它',
-      badOrigin: '請求不是從這個網頁送出的',
+      notFound: '找不到這個動作，或這個 APP 不能用它',
+      badOrigin: '請求不是從這個 APP 送出的',
       tooLarge: '內容太大了',
     },
   },

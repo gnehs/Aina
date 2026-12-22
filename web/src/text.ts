@@ -4,10 +4,13 @@ const kindName: Record<NodeKind, string> = {
   doc: '文件',
   sheet: '試算表',
   database: '資料庫',
-  app: '網頁',
+  app: 'APP',
   browser: '瀏覽器',
   terminal: '終端機',
 }
+
+/** A Latin name takes a space after the Chinese before it: 新增 APP. */
+const spaced = (name: string) => (/^[A-Za-z]/.test(name) ? ` ${name}` : name)
 
 const causeName = {
   manual: '手動建立',
@@ -52,7 +55,7 @@ const firstLine = (command: string) => command.trim().split('\n')[0] ?? ''
 export const text = {
   appName: 'Aina',
   kindName,
-  newNodeName: (kind: NodeKind) => `新${kindName[kind]}`,
+  newNodeName: (kind: NodeKind) => `新${spaced(kindName[kind])}`,
   unknownKind: '還不支援的內容',
 
   boot: {
@@ -405,7 +408,7 @@ export const text = {
       rowsRemoved: (names: readonly string[], total: number) => `刪除${someRows(names, total)}`,
       cells: (rows: readonly string[], total: number) => `改了${someRows(rows, rows.length)}的 ${total} 格`,
       rowsMoved: '調整列的順序',
-      appPushed: (message: string) => `推送網頁程式：${message.split('\n')[0]}`,
+      appPushed: (message: string) => `推送 APP 程式：${message.split('\n')[0]}`,
       appPublished: (name: string, d: { number: number | null; before: number | null }) =>
         d.number === null
           ? `把「${name}」下線`
@@ -484,7 +487,7 @@ export const text = {
     projects: '專案',
     create: '建立',
     newProject: '建立專案',
-    newNode: (kind: string, project: string) => `在「${project}」新增${kind}`,
+    newNode: (kind: string, project: string) => `在「${project}」新增${spaced(kind)}`,
   },
 
   newProject: {
@@ -1360,14 +1363,14 @@ export const text = {
     meta: (by: string, when: string) => `${by} · ${when}`,
     liveTitle: '上線版',
     live: '上線中',
-    open: '開啟網頁',
+    open: '開啟 APP',
     newTab: '（在新分頁開啟）',
     notLive: '還沒有上線。上線之後，看得到這個專案的人都能從這裡打開它。',
-    notLiveReader: '這個網頁還沒有上線。',
+    notLiveReader: '這個 APP 還沒有上線。',
     noAddress:
-      '這個 Aina 還沒有設定網頁的網址，所以建好的網頁打不開。請管理員設定 AINA_APP_ORIGIN，做法在 README 的「網頁的網址」。',
+      '這個 Aina 還沒有設定 APP 的網址，所以建好的 APP 打不開。請管理員設定 AINA_APP_ORIGIN，做法在 README 的「APP 的網址」。',
     takeDown: '下線',
-    takeDownTitle: '讓這個網頁下線？',
+    takeDownTitle: '讓這個 APP 下線？',
     takeDownBody: '大家會馬上打不開它。版本和資料都會留著，之後可以再上線。',
     tookDown: '已下線',
     building: '正在建置…',
@@ -1390,7 +1393,7 @@ export const text = {
     previewHint: '預覽只能讀資料，不能寫入。',
     publishTitle: (n: number) => `把第 ${n} 版上線？`,
     publishBody:
-      '看得到這個專案的人會馬上換成這一版。它用打開的人自己的權限讀寫資料，修改紀錄會寫明是誰、透過這個網頁。',
+      '看得到這個專案的人會馬上換成這一版。它用打開的人自己的權限讀寫資料，修改紀錄會寫明是誰、透過這個 APP。',
     asksFor: '它會用到',
     asksForNothing: '它不讀寫這個專案的任何資料。',
     reads: '讀取',
@@ -1405,9 +1408,9 @@ export const text = {
       [n === null ? null : `第 ${n} 版`, `${times} 次`, when].filter(Boolean).join(' · '),
     agentTitle: '交給 Agent',
     agentLead:
-      '告訴你的 Agent 這個網頁的名稱和想要的樣子。它用 get_app 工具會拿到程式碼的位置和寫法，推送之後 Aina 會自動建置。',
+      '告訴你的 Agent 這個 APP 的名稱和想要的樣子。它用 get_app 工具會拿到程式碼的位置和寫法，推送之後 Aina 會自動建置。',
     repo: 'Git 位址',
-    folder: '這個網頁的資料夾',
+    folder: '這個 APP 的資料夾',
     copy: '複製',
   },
 
@@ -1616,11 +1619,11 @@ export const text = {
     claim: (who: string) => `${who}自稱的理由`,
     human: '理由',
     model: (model: string) => `自稱模型：${model}`,
-    viaApp: (title: string | null) => (title ? `透過「${title}」` : '透過一個網頁'),
+    viaApp: (title: string | null) => (title ? `透過「${title}」` : '透過一個 APP'),
     via: {
       mcp: '透過 MCP',
       web: '網頁',
-      app: '透過網頁',
+      app: '透過 APP',
       git: '透過 git',
       cron: '排程',
       webhook: 'webhook',

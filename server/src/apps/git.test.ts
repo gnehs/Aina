@@ -80,7 +80,7 @@ describe('from an empty project to a build', () => {
     repo.write({ [`${dir}/src/main.tsx`]: "document.title = '第三版'\n", [`${dir}/aina.json`]: '{}' })
     expect((await repo.push()).out).toContain('第 3 版')
     repo.write({ 'NOTES.md': '筆記' })
-    expect((await repo.push()).out).toContain('沒有網頁需要重建')
+    expect((await repo.push()).out).toContain('沒有 APP 需要重建')
   })
 
   test('a second clone sees it; a pull brings what the other one pushed', async () => {
