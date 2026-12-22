@@ -1,6 +1,6 @@
 import { MenuTrigger } from '@ui-sdk/react/menu'
 import { Menu as MenuIcon, MoreHorizontal } from 'lucide-react'
-import { lazy, Suspense, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { ancestorsOf, isReadOnly, type NodeId, type Project, type TreeNode } from '../../domain'
 import { baseOf } from '../../state/files'
 import { type FilesRoute, filesRoute, hrefOf, navigate, type Route } from '../../state/router'
@@ -9,6 +9,7 @@ import { text } from '../../text'
 import { InlineRename } from '../InlineRename'
 import { NodeIcon, ProjectIcon } from '../icons'
 import { fillsMain } from '../kinds/registry'
+import { chunk, OnDemand } from '../OnDemand'
 import { iconPicker, rowMenu, setPanel } from '../overlays'
 import { projectKey } from '../sidebar/rows'
 import { Details, DetailsButton } from './Details'
@@ -17,7 +18,7 @@ import { NodePage } from './NodePage'
 import { ProjectPage } from './ProjectPage'
 import { Stranded } from './Stranded'
 
-const FilesPage = lazy(() => import('../files/FilesPage'))
+const filesPage = chunk(() => import('../files/FilesPage'))
 
 /**
  * When the node being shown disappears (deleted here or by someone else, undone, rewound), go to the
@@ -93,15 +94,14 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
 
       <div className="main-body">
         {project && route.name === 'files' ? (
-          <Suspense
+          <OnDemand
+            of={filesPage}
             fallback={
-              <p className="page muted" role="status">
+              <p className="page muted late" role="status">
                 {text.main.loading}
               </p>
             }
-          >
-            <FilesPage key={project.id} project={project} route={route} />
-          </Suspense>
+          />
         ) : (
           <>
             <div className="main-scroll">

@@ -21,7 +21,7 @@ const server = Bun.serve({
   maxRequestBodySize: Math.max(config.fileLimits.maxFileBytes, maxBodyBytes),
   async fetch(original, bun) {
     const address = bun.requestIP(original)
-    // Reading a large upload back to hash it can take longer than that.
+    // Reading a large upload back to hash it can be quiet for longer than idleTimeout.
     if (isUpload(original)) bun.timeout(original, 255)
     const request = await withinBodyLimit(original)
     if (request instanceof Response) return request
