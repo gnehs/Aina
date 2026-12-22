@@ -763,7 +763,7 @@ test('a reset takes the SSO link away with everything else; choosing SSO links t
   expect((await browser(w).postJson('/auth/password', { username: 'bob', password: '0123456789ab' })).status).toBe(401)
 })
 
-test('the flow cookie reaches only the callback; over HTTPS the login cookie it ends in is Secure', async () => {
+test('over HTTPS no neighbouring host can set the flow cookie or the login cookie it ends in', async () => {
   const https = 'https://aina.example'
   w = createWorld(undefined, { origins: [https], sso: idp.config({ group: 'family' }) })
   w.user('管理員', { admin: true, username: 'root' })
@@ -771,11 +771,11 @@ test('the flow cookie reaches only the callback; over HTTPS the login cookie it 
   const b = browser(w, { origins: [https] })
   const res = await b.postJson('/auth/sso/start', { purpose: 'login', timezone: 'UTC' })
   const flow = res.headers.getSetCookie()[0] ?? ''
-  for (const part of ['Path=/auth/sso/callback', 'HttpOnly', 'SameSite=Lax', 'Secure', 'Max-Age=600'])
+  for (const part of ['__Host-aina_sso=', 'Path=/;', 'HttpOnly', 'SameSite=Lax', 'Secure', 'Max-Age=600'])
     expect(flow).toContain(part)
   const to = await fetch(((await res.json()) as { url: string }).url, { redirect: 'manual' })
   const done = await b.open((to.headers.get('location') ?? '').slice(https.length))
-  const login = done.headers.getSetCookie().find((c) => c.startsWith('aina_login='))
+  const login = done.headers.getSetCookie().find((c) => c.startsWith('__Host-aina_login='))
   expect(login).toContain('Secure')
   expect(login).toContain('SameSite=Lax')
   expect(done.headers.get('referrer-policy')).toBe('no-referrer')

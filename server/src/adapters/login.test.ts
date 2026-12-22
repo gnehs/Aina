@@ -131,6 +131,9 @@ test('a cookie write from another origin is refused; a Bearer request is not che
   configured.cookie = b.cookie
   expect((await configured.action('projects.list', {}, { origin: site })).status).toBe(403)
   expect((await configured.action('projects.list')).status).toBe(200)
+  // Over HTTPS only the name no neighbouring host can set is read: an app's page could plant the other one.
+  const planted = { origin: 'https://aina.example', cookie: b.cookie ?? '' }
+  expect((await configured.action('projects.list', {}, planted)).status).toBe(401)
 
   const agent = w.agent(ann, 'Rakazo', { canCreateProjects: true })
   const bearer = await b.app.request(`${site}/api/actions/projects.list`, {
