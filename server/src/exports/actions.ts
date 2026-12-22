@@ -14,6 +14,7 @@ import { BasisSchema, NodeIdSchema, ProjectIdSchema, z } from '../core/schema'
 import { text } from '../core/text'
 import { type Lost, losses } from '../imports/shape'
 import { isolate } from '../isolate/pool'
+import { limits } from '../kinds/database/model'
 import { addVersion, downloadCommand } from '../kinds/files/actions'
 import { liveIn } from '../kinds/files/library'
 import type { ExportJobs } from './child'
@@ -37,6 +38,7 @@ const what = {
   nodeId: NodeIdSchema,
   format: z.enum(exportFormats),
   tab: z.string().min(1).max(200).optional(),
+  table: z.string().trim().min(1).max(limits.name).optional(),
   currentView: z.boolean().optional(),
   viewId: z.string().max(100).optional(),
 }

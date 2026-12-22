@@ -309,7 +309,7 @@ describe('a database', () => {
 
   test('xlsx has real numbers, dates and booleans, and comes back the same', async () => {
     const s = await setup()
-    const id = await s.bring('清單.csv', new TextEncoder().encode(csv), { table: { columns } })
+    const id = await s.bring('清單.csv', new TextEncoder().encode(csv), { tables: [{ columns }] })
     const before = await s.table(id)
     const out = await s.export(id, 'xlsx')
     const read = new ExcelJS.Workbook()
@@ -321,7 +321,7 @@ describe('a database', () => {
       ExcelJS.ValueType.Date,
       ExcelJS.ValueType.Boolean,
     ])
-    const again = await s.bring('清單2.xlsx', out.bytes, { as: 'database', table: { columns } })
+    const again = await s.bring('清單2.xlsx', out.bytes, { as: 'database', tables: [{ columns }] })
     const after = await s.table(again)
     expect(after.columns).toEqual(before.columns)
     expect(after.rows).toEqual(before.rows)
@@ -330,7 +330,7 @@ describe('a database', () => {
 
   test('csv defuses text and leaves numbers, and the current view filters, sorts and hides', async () => {
     const s = await setup()
-    const id = await s.bring('清單.csv', new TextEncoder().encode(csv), { table: { columns } })
+    const id = await s.bring('清單.csv', new TextEncoder().encode(csv), { tables: [{ columns }] })
     const all = text((await s.export(id, 'csv')).bytes).split('\r\n')
     expect(all[0]).toBe('\uFEFF__proto__,金額,到期,完成,分類,標籤,網址')
     expect(all[1]).toBe("'=1+1,1200,2026-04-01,TRUE,甲,紅、藍,https://example.com")
@@ -356,6 +356,49 @@ describe('a database', () => {
     expect(view).toEqual(['\uFEFF__proto__,金額,分類', '-12,-3.5,乙', '__proto__,0,甲', "'=1+1,1200,甲", ''])
     s.w.close()
   })
+})
+
+test('a database with several tables is one workbook with a sheet for each, or one table by itself', async () => {
+  const s = await setup()
+  const id = await s.node('database', '京都')
+  const add = (name: string, column: string) => ({ op: 'add', name, columns: [{ name: column, type: 'text' }] })
+  await s.write('database.change_tables', {
+    nodeId: id,
+    ops: [{ op: 'rename', table: '資料表 1', name: '景點' }, add('美食', '店名'), add('交通/票', '路線')],
+  })
+  for (const [table, cells] of [
+    ['景點', { 名稱: '清水寺' }],
+    ['美食', { 店名: '錦市場' }],
+  ] as const) {
+    await s.write('database.write_rows', { nodeId: id, table, rows: [{ cells }] })
+  }
+  const all = await s.export(id, 'xlsx')
+  expect(all.name).toBe('京都.xlsx')
+  const book = new ExcelJS.Workbook()
+  await book.xlsx.load(all.bytes.buffer)
+  expect(book.worksheets.map((w) => [w.name, w.getCell('A1').text, w.getCell('A2').text])).toEqual([
+    ['景點', '名稱', '清水寺'],
+    ['美食', '店名', '錦市場'],
+    ['交通_票', '路線', ''],
+  ])
+  const back = await s.bring('京都.xlsx', all.bytes, { as: 'database' })
+  const { tables } = await s.w.ok<{ tables: { name: string }[] }>(s.ann.session, 'database.table_names', {
+    ...{ projectId: s.projectId, nodeId: back },
+  })
+  expect(tables.map((t) => t.name)).toEqual(['景點', '美食', '交通_票'])
+
+  const one = await s.export(id, 'csv', { table: '美食' })
+  expect([one.name, text(one.bytes)]).toEqual(['京都 - 美食.csv', '\uFEFF店名\r\n錦市場\r\n'])
+  // A CSV file holds one table: how many were left out is said.
+  const first = await s.export(id, 'csv')
+  expect(text(first.bytes)).toStartWith('\uFEFF名稱')
+  expect(first.lost).toContainEqual(expect.objectContaining({ what: '沒有放進這個檔案的其他資料表', count: 2 }))
+  // A view is of one table.
+  const unsaid = await s.w.invoke(s.ann.session, 'export.run', {
+    ...{ projectId: s.projectId, nodeId: id, format: 'xlsx', currentView: true },
+  })
+  expect(JSON.stringify(unsaid)).toContain('景點、美食、交通/票')
+  s.w.close()
 })
 
 const png = Uint8Array.from(

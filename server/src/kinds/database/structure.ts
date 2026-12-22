@@ -6,13 +6,12 @@ import { z } from '../../core/schema'
 import { text } from '../../core/text'
 import { changeLog } from './describe'
 import { newColumnId, newOptionId } from './ids'
-import { databaseNamed, linkReader, linksOf, withRefs } from './links'
-import { loadColumns, putColumn, putRow, type StoredColumn } from './load'
+import { linkReader, linksOf, relationTarget, withRefs } from './links'
+import { countRows, type DbTable, listRows, loadColumns, putColumn, putRow, type StoredColumn } from './load'
 import {
   type Cells,
   type CellValue,
   type Column,
-  type ColumnType,
   cellText,
   columnTypes,
   convertCell,
@@ -28,32 +27,37 @@ import {
 } from './model'
 import { byPos, keysAt } from './positions'
 import { columnOrFail, withOptions } from './rows'
-import { cellsOf, dbColumnsTable, dbRowsTable } from './tables'
+import { cellsOf, dbColumnsTable } from './tables'
 
 const ColumnRef = z.string().min(1).max(limits.name)
 const Name = z.string().trim().min(1).max(limits.name)
 const OptionName = z.string().trim().min(1).max(limits.name)
 /** Null: first. Left out: last. */
 const After = ColumnRef.nullable().optional()
-/** Of a relation: the node id or the title of the database it points at. */
-const Database = z.string().trim().min(1).max(200).optional()
+/** Of a relation: the table it points at, by name or id, and its database by title or node id where that is another one. */
+const Target = {
+  database: z.string().trim().min(1).max(200).optional(),
+  table: Name.optional(),
+}
+
+/** A column as it is asked for, in a table that exists or one being made. */
+export const NewColumnSchema = z.strictObject({
+  name: Name,
+  type: z.enum(columnTypes),
+  options: z.array(OptionName).max(limits.options).optional(),
+  ...Target,
+})
+export type NewColumn = z.infer<typeof NewColumnSchema>
 
 export const ColumnOpSchema = z.discriminatedUnion('op', [
-  z.strictObject({
-    op: z.literal('add'),
-    name: Name,
-    type: z.enum(columnTypes),
-    options: z.array(OptionName).max(limits.options).optional(),
-    database: Database,
-    after: After,
-  }),
+  NewColumnSchema.extend({ op: z.literal('add'), after: After }),
   z.strictObject({ op: z.literal('rename'), column: ColumnRef, name: Name }),
   z.strictObject({
     op: z.literal('retype'),
     column: ColumnRef,
     type: z.enum(columnTypes),
     options: z.array(OptionName).max(limits.options).optional(),
-    database: Database,
+    ...Target,
   }),
   z.strictObject({
     op: z.literal('add_options'),
@@ -114,14 +118,13 @@ function only(cells: Cells, ids: readonly string[]): Cells {
 
 const sizeOf = (rows: readonly WorkingRow[]) => rows.reduce((sum, r) => sum + r.size, 0)
 
-const workingRows = (tx: WriteTx, nodeId: NodeId): WorkingRow[] =>
-  tx
-    .list(dbRowsTable, { node_id: nodeId })
+const workingRows = (tx: WriteTx, table: DbTable): WorkingRow[] =>
+  listRows(tx, table)
     .map((r) => ({ id: r.row_id, pos: r.pos, was: cellsOf(r), size: r.cells.length + r.pos.length }))
     .map((r) => ({ ...r, cells: r.was }))
     .sort(byPos)
 
-const isChoice = (c: Column) => c.type === 'select' || c.type === 'multi'
+const isChoice = (c: Pick<Column, 'type'>) => c.type === 'select' || c.type === 'multi'
 
 /** The options a column turned into select or multi starts with: the ones asked for, then the values it holds. */
 function optionsFor(
@@ -167,24 +170,54 @@ function replaceOptions(column: Column, wanted: Extract<ColumnOp, { op: 'set_opt
   return next
 }
 
-export function changeSchema(tx: WriteTx, nodeId: NodeId, input: { ops: readonly ColumnOp[]; discard: boolean }) {
+/** What a new column is, apart from its place. */
+export function columnFrom(tx: WriteTx, table: Pick<DbTable, 'nodeId'>, asked: NewColumn, path: string): Column {
+  if (asked.options?.length && !isChoice(asked)) {
+    fail.invalid([{ path: `${path}.options`, message: text.database.issues.optionsOnlyInChoice }])
+  }
+  return {
+    id: newColumnId(),
+    name: asked.name,
+    type: asked.type,
+    options: withOptions([], asked.options ?? [], `${path}.options`),
+    ...targetFor(tx, table, asked, path),
+  }
+}
+
+function targetFor(
+  tx: WriteTx,
+  from: Pick<DbTable, 'nodeId'>,
+  asked: Pick<NewColumn, 'type' | 'database' | 'table'>,
+  path: string,
+): Pick<Column, 'target'> {
+  if (asked.type === 'relation') return { target: relationTarget(tx, from.nodeId, asked, path).id }
+  if (asked.database || asked.table) {
+    fail.invalid([
+      { path: `${path}.${asked.table ? 'table' : 'database'}`, message: text.database.issues.targetOnlyInRelation },
+    ])
+  }
+  return {}
+}
+
+export function changeSchema(tx: WriteTx, table: DbTable, input: { ops: readonly ColumnOp[]; discard: boolean }) {
   const t = text.database
-  const log = changeLog()
+  const { nodeId } = table
+  const log = changeLog(table.name)
   const effects: Effect[] = []
-  let columns = loadColumns(tx, nodeId)
+  let columns = loadColumns(tx, table)
   const rewrites = input.ops.filter(mayLose).length
-  const total = rewrites > 1 ? tx.countOf(dbRowsTable, nodeId) : 0
+  const total = rewrites > 1 ? countRows(tx, table) : 0
   if (total * rewrites > limits.rewrites) {
     fail.invalid([{ path: 'ops', message: t.issues.tooManyRewrites(total, Math.floor(limits.rewrites / total)) }])
   }
   // Every op goes over the values in memory; what comes out of all of them is written once.
-  const rows = rewrites > 0 ? workingRows(tx, nodeId) : []
+  const rows = rewrites > 0 ? workingRows(tx, table) : []
   const room = Math.max(limits.size, sizeOf(rows))
   let work = 0
 
   const save = (c: StoredColumn) => {
     columns = [...columns.filter((x) => x.id !== c.id), c].sort(byPos)
-    putColumn(tx, nodeId, c)
+    putColumn(tx, table, c)
   }
   const freeName = (name: string, path: string, self?: string) => {
     if (columns.some((c) => c.id !== self && c.name === name)) {
@@ -194,17 +227,12 @@ export function changeSchema(tx: WriteTx, nodeId: NodeId, input: { ops: readonly
   const place = (after: string | null | undefined, moving: string | null, path: string): string => {
     const rest = columns.filter((c) => c.id !== moving)
     const at =
-      after === undefined ? rest.length : after === null ? 0 : rest.indexOf(columnOrFail(rest, after, path)) + 1
+      after === undefined
+        ? rest.length
+        : after === null
+          ? 0
+          : rest.indexOf(columnOrFail(tx, nodeId, rest, after, path)) + 1
     return keysAt(rest, at, 1).join('')
-  }
-
-  const targetFor = (op: { type: ColumnType; database?: string | undefined }, path: string) => {
-    if (op.type === 'relation') {
-      if (!op.database) return fail.invalid([{ path: `${path}.database`, message: t.issues.needsDatabase }])
-      return { target: databaseNamed(tx, op.database, `${path}.database`) }
-    }
-    if (op.database) fail.invalid([{ path: `${path}.database`, message: t.issues.databaseOnlyInRelation }])
-    return {}
   }
 
   /** Rewrites one column's values with `turn`, counting what each becomes. */
@@ -215,7 +243,7 @@ export function changeSchema(tx: WriteTx, nodeId: NodeId, input: { ops: readonly
     turn: (value: CellValue, from: Column, to: Column | null) => { value: CellValue | null; lost: boolean },
   ) => {
     const from = withRefs(tx, was, rows)
-    const to = become && linkReader(tx).for(become)
+    const to = become && linkReader(tx, nodeId).for(become)
     const count = { filled: 0, rewritten: 0, lost: 0 }
     const samples: string[] = []
     let size = 0
@@ -257,22 +285,12 @@ export function changeSchema(tx: WriteTx, nodeId: NodeId, input: { ops: readonly
     if (op.op === 'add') {
       freeName(op.name, `${path}.name`)
       if (columns.length >= limits.columns) fail.invalid([{ path, message: t.issues.columnLimit }])
-      const choice = op.type === 'select' || op.type === 'multi'
-      if (op.options?.length && !choice)
-        fail.invalid([{ path: `${path}.options`, message: t.issues.optionsOnlyInChoice }])
-      save({
-        id: newColumnId(),
-        name: op.name,
-        type: op.type,
-        options: withOptions([], op.options ?? [], `${path}.options`),
-        ...targetFor(op, path),
-        pos: place(op.after, null, `${path}.after`),
-      })
+      save({ ...columnFrom(tx, table, op, path), pos: place(op.after, null, `${path}.after`) })
       log.structure(t.describe.add(op.name, t.types[op.type]))
       continue
     }
 
-    const column = columnOrFail(columns, op.column, `${path}.column`)
+    const column = columnOrFail(tx, nodeId, columns, op.column, `${path}.column`)
     tx.depend(dbColumnsTable, { node_id: nodeId, column_id: column.id })
     switch (op.op) {
       case 'rename':
@@ -287,7 +305,7 @@ export function changeSchema(tx: WriteTx, nodeId: NodeId, input: { ops: readonly
         log.structure(t.describe.move(column.name))
         break
       case 'retype': {
-        const to = targetFor(op, path)
+        const to = targetFor(tx, table, op, path)
         if (op.type === column.type && to.target === column.target) break
         const choice = op.type === 'select' || op.type === 'multi'
         if (op.options?.length && !choice) {
@@ -339,9 +357,14 @@ export function changeSchema(tx: WriteTx, nodeId: NodeId, input: { ops: readonly
   if (losing.length > 0 && !input.discard) {
     fail.invalid(losing.map((e) => ({ path: 'discard', message: t.issues.wouldLose(e.column, e.lost, e.samples) })))
   }
-  for (const r of rows) if (r.cells !== r.was) putRow(tx, nodeId, r)
+  for (const r of rows) if (r.cells !== r.was) putRow(tx, table, r)
   log.write(tx)
-  return { nodeId, columns: linkColumns(columns, linksOf(tx, nodeId, columns, [])).map(columnFacts), effects }
+  return {
+    nodeId,
+    tableId: table.id,
+    columns: linkColumns(columns, linksOf(tx, table, columns, [])).map(columnFacts),
+    effects,
+  }
 }
 
 export const columnFacts = (c: Column) => ({
@@ -351,12 +374,13 @@ export const columnFacts = (c: Column) => ({
   ...(isChoice(c) ? { options: c.options.map((o) => o.name) } : {}),
   // null: deleted, or out of the reader's sight. The id of what it was is left out along with the title.
   ...(c.type === 'relation'
-    ? { database: c.database && c.target ? { nodeId: c.target, title: c.database } : null }
+    ? {
+        database: c.to ? { nodeId: c.to.node, title: c.to.database, table: c.to.table, tableId: c.target ?? '' } : null,
+      }
     : {}),
   ...(c.inverseOf ? { readOnly: true, writeTo: c.inverseOf.name } : {}),
 })
 
 /** Whether these ops can take something out of the table as it is now. */
-export function losesSomething(view: ReadView, nodeId: NodeId, ops: readonly ColumnOp[]): boolean {
-  return view.findNode(nodeId)?.kind === 'database' && ops.some(mayLose)
-}
+export const losesSomething = (view: ReadView, nodeId: NodeId, ops: readonly ColumnOp[]): boolean =>
+  view.findNode(nodeId)?.kind === 'database' && ops.some(mayLose)

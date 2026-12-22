@@ -7,7 +7,18 @@ import { cleanName } from '../core/filename'
 import { type FileId, idPrefix, type NodeId, newId, type UserId } from '../core/ids'
 import { BasisSchema, FileIdSchema, NodeIdSchema, ProjectIdSchema, TitleSchema, z } from '../core/schema'
 import { text } from '../core/text'
-import { databaseNode, loadColumns, startDatabase } from '../kinds/database/load'
+import { writeAll } from '../kinds/database/describe'
+import {
+  databaseNode,
+  freeTableName,
+  loadColumns,
+  loadTables,
+  type NewTable,
+  newTable,
+  startDatabase,
+  startTable,
+  tableIn,
+} from '../kinds/database/load'
 import { type Column, limits as databaseLimits, plainTypes, searchText } from '../kinds/database/model'
 import { columnOrFail, writeRows } from '../kinds/database/rows'
 import { fileUrl } from '../kinds/doc/blocks'
@@ -21,7 +32,16 @@ import { addNode } from '../tree/actions'
 import type { Mapping } from './mapping'
 import { mergePlan } from './merge'
 import { answered, child, choices, type Opened, openFile, together } from './read'
-import { encodings, type ImportKind, importKinds, type Lost, type TableHead, type TableOptions } from './shape'
+import {
+  encodings,
+  type Source as FileSource,
+  type ImportKind,
+  importKinds,
+  type Lost,
+  type TableHead,
+  type TableOptions,
+  type WantedTable,
+} from './shape'
 import { calculated, modelsOf, shownText } from './sheet'
 import { importsTable, readLost } from './tables'
 
@@ -49,21 +69,53 @@ const TableSchema = z.strictObject({
     .max(databaseLimits.columns)
     .optional(),
 })
-const what = {
-  projectId: ProjectIdSchema,
-  fileId: FileIdSchema,
-  as: z.enum(importKinds).optional(),
-  table: TableSchema.optional(),
-  encoding: z.enum(encodings).optional(),
-}
-type Asked = { readonly as?: ImportKind | undefined; readonly table?: TableOptions | undefined }
+const file = { projectId: ProjectIdSchema, fileId: FileIdSchema, encoding: z.enum(encodings).optional() }
+const what = { ...file, as: z.enum(importKinds).optional() }
+/** Each becomes a table of its own, called `name` or what the tab is called. */
+const Tables = z
+  .array(TableSchema.extend({ name: z.string().trim().min(1).max(databaseLimits.name).optional() }))
+  .min(1)
+  .max(databaseLimits.tables)
+  .optional()
 
-function kindFor({ source }: Opened, { as, table }: Asked): ImportKind {
+/** `options`: the input that only means something for a database, when it was given. */
+function kindFor({ source }: Opened, as: ImportKind | undefined, options: 'table' | 'tables' | null): ImportKind {
   const possible = choices[source.format]
   const kind = as ?? possible[0] ?? fail.notFound()
   if (!possible.includes(kind)) fail.invalid([{ path: 'as', message: t.issues.cannot(t.issues.kinds[kind]) }])
-  if (table && kind !== 'database') fail.invalid([{ path: 'table', message: t.issues.optionsOnlyInTables }])
+  if (options && kind !== 'database') {
+    fail.invalid([{ path: options, message: t.issues.optionsOnlyInTables(options) }])
+  }
   return kind
+}
+
+/** What a spreadsheet program calls a tab nobody named. */
+const unnamedTab = /^(?:sheet|工作表|シート)\s*\d*$/i
+
+/** Tables of the file as they are to be made. `title` names the one of a file that has no name for it. */
+async function readTables(
+  source: FileSource,
+  owner: UserId,
+  wanted: readonly WantedTable[] | undefined,
+  title: string,
+): Promise<{ readonly tables: readonly NewTable[]; readonly lost: readonly Lost[] }> {
+  const { value, lost } = answered(await child.run('tables', owner, { source, wanted: wanted ?? null }))
+  const taken: { name: string }[] = []
+  let chars = 0
+  const tables = value.map((read, n): NewTable => {
+    const given = read.name ?? read.tab.trim()
+    const only = value.length === 1 && read.name === null && (given === '' || unnamedTab.test(given))
+    const name = freeTableName(taken, only ? title : given || text.database.defaults.table(n + 1))
+    taken.push({ name })
+    chars += read.rows.reduce((n, cells) => n + searchText(cells).length, 0)
+    const columns = read.built.map((b, i): Column => {
+      const { name = '', type = 'text' } = read.columns[i] ?? {}
+      return { ...b, name, type }
+    })
+    return { name, columns, rows: read.rows }
+  })
+  if (chars > databaseLimits.write) fail.notAllowed(t.unreadable.tooMuchText)
+  return { tables, lost }
 }
 
 const titleOf = ({ name }: FileVersion) =>
@@ -160,11 +212,12 @@ export const previewImport = defineAction({
   mode: 'read',
   role: 'use',
   mutates: false,
-  input: z.object(what),
+  /** `table`: which tab to look at, and how to read it. */
+  input: z.object({ ...what, table: TableSchema.optional() }),
   example: { projectId: exampleProject, fileId: exampleFile, as: 'database', table: { headerRow: 1 } },
   async run({ handle, view, services }, input) {
     const opened = openFile({ handle, services }, input.fileId, input.encoding)
-    const kind = kindFor(opened, input)
+    const kind = kindFor(opened, input.as, input.table ? 'table' : null)
     const owner = principalOf(handle.session.actor)
     const about = {
       basis: view.basis(),
@@ -204,31 +257,28 @@ type Picture = {
 }
 type Content =
   | { readonly kind: 'sheet'; readonly tabs: readonly TabModel[]; readonly fresh: boolean }
-  | {
-      readonly kind: 'database'
-      readonly columns: readonly Column[]
-      readonly rows: Parameters<typeof startDatabase>[3] & {}
-    }
+  | { readonly kind: 'database'; readonly tables: readonly NewTable[] }
   | { readonly kind: 'doc'; readonly blocks: readonly Rendered[]; readonly pictures: readonly Picture[] }
 type Prepared = { readonly file: FileVersion; readonly content: Content; readonly lost: readonly Lost[] }
 
+type Asked = {
+  readonly as?: ImportKind | undefined
+  readonly tables?: readonly WantedTable[] | undefined
+  readonly title?: string | undefined
+}
+
 async function prepareContent(opened: Opened, input: Asked, ctx: PrepareContext): Promise<Omit<Prepared, 'file'>> {
   const { source } = opened
-  const kind = kindFor(opened, input)
+  const kind = kindFor(opened, input.as, input.tables ? 'tables' : null)
   switch (kind) {
     case 'sheet': {
       const { tabs, fresh, lost } = await readSheet(source, ctx.principal)
       return { content: { kind, tabs, fresh }, lost }
     }
     case 'database': {
-      const { value, lost } = answered(await child.run('table', ctx.principal, { source, options: input.table ?? {} }))
-      const columns = value.built.map((b, i): Column => {
-        const { name = '', type = 'text' } = value.columns[i] ?? {}
-        return { ...b, name, type }
-      })
-      const chars = value.rows.reduce((n, cells) => n + searchText(cells).length, 0)
-      if (chars > databaseLimits.write) fail.notAllowed(t.unreadable.tooMuchText)
-      return { content: { kind, columns, rows: value.rows }, lost }
+      const title = input.title ?? titleOf(opened.file)
+      const { tables, lost } = await readTables(source, ctx.principal, input.tables, title)
+      return { content: { kind, tables }, lost }
     }
     case 'doc': {
       const ids: FileId[] = []
@@ -265,8 +315,8 @@ function fill(tx: WriteTx, nodeId: NodeId, title: string, beside: string, conten
       putSheet(tx, nodeId, content.tabs, content.fresh)
       return content.tabs.reduce((n, tab) => n + tab.cells.size, 0)
     case 'database':
-      startDatabase(tx, nodeId, content.columns, content.rows)
-      return content.rows.length
+      startDatabase(tx, nodeId, content.tables)
+      return content.tables.reduce((n, t) => n + (t.rows?.length ?? 0), 0)
     case 'doc': {
       putPictures(tx, beside, title, content.pictures)
       // The page shows its title already; the document would say it a second time.
@@ -287,6 +337,7 @@ export const importFile = defineAction({
   role: 'use',
   input: z.object({
     ...what,
+    tables: Tables,
     basis: BasisSchema,
     parentId: NodeIdSchema.nullable(),
     afterId: NodeIdSchema.nullable().optional(),
@@ -313,11 +364,42 @@ export const importFile = defineAction({
   },
 })
 
+export const importTables = defineAction({
+  name: 'import.tables',
+  summary: t.actions.tables,
+  mcp: { tool: 'import_tables' },
+  scope: 'project',
+  effect: 'write',
+  role: 'use',
+  input: z.object({ ...file, basis: BasisSchema, nodeId: NodeIdSchema, tables: Tables }),
+  example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, fileId: exampleFile },
+  async prepare(view, input, ctx) {
+    databaseNode(view, input.nodeId)
+    const opened = openFile(ctx, input.fileId, input.encoding)
+    kindFor(opened, 'database', null)
+    const { name } = opened.file
+    return { name, ...(await readTables(opened.source, ctx.principal, input.tables, titleOf(opened.file))) }
+  },
+  run(tx, { nodeId, tables: asked }, { name: file, tables, lost }) {
+    databaseNode(tx, nodeId)
+    const made = tables.map(({ name, columns, rows = [] }, i) => {
+      // A name someone chose is taken or refused; one that came with the file gives way.
+      const free = asked?.[i]?.name === undefined ? freeTableName(loadTables(tx, nodeId), name) : name
+      const table = newTable(tx, nodeId, free, { path: `tables.${i}` })
+      startTable(tx, table, columns, rows)
+      return { table: table.name, tableId: table.id, rows: rows.length }
+    })
+    const said = made.map((m) => text.database.describe.importTable(file, m.table, m.rows))
+    writeAll(tx, said, [])
+    return { nodeId, tables: made, lost }
+  },
+})
+
 const into = {
-  projectId: ProjectIdSchema,
+  ...file,
   nodeId: NodeIdSchema,
-  fileId: FileIdSchema,
-  encoding: z.enum(encodings).optional(),
+  /** The table the rows go into; `table` is about the one in the file. */
+  intoTable: z.string().trim().min(1).max(databaseLimits.name).optional(),
   table: z.strictObject(Place).optional(),
   mapping: z
     .array(z.strictObject({ source: Source, column: z.string().min(1).max(databaseLimits.name) }))
@@ -328,6 +410,7 @@ const into = {
 }
 type IntoInput = {
   readonly nodeId: NodeId
+  readonly intoTable?: string | undefined
   readonly fileId: FileId
   readonly encoding?: Parameters<typeof openFile>[2]
   readonly table?: TableOptions | undefined
@@ -338,25 +421,25 @@ type IntoInput = {
 const plainColumn = ({ id, name, type, options }: Column): Column => ({ id, name, type, options })
 
 async function readInto(view: ReadView, input: IntoInput, ctx: Parameters<typeof openFile>[0], owner: UserId) {
-  databaseNode(view, input.nodeId)
+  const into = tableIn(view, input.nodeId, input.intoTable, 'intoTable')
   const opened = openFile(ctx, input.fileId, input.encoding)
   if (!choices[opened.source.format].includes('database')) {
     fail.notAllowed(t.issues.cannot(t.issues.kinds.database))
   }
-  const columns = loadColumns(view, input.nodeId).map(plainColumn)
+  const columns = loadColumns(view, into).map(plainColumn)
   const mapping =
     input.mapping?.map((m, i) => ({
       source: m.source,
-      column: columnOrFail(columns, m.column, `mapping.${i}.column`).id,
+      column: columnOrFail(view, input.nodeId, columns, m.column, `mapping.${i}.column`).id,
     })) ?? null
   const options = input.table ?? {}
   const { value, lost } = answered(await child.run('rows', owner, { source: opened.source, options, columns, mapping }))
-  const match = input.match === null ? null : columnOrFail(columns, input.match, 'match')
+  const match = input.match === null ? null : columnOrFail(view, input.nodeId, columns, input.match, 'match')
   if (match?.type === 'bool') fail.invalid([{ path: 'match', message: t.issues.matchBool }])
   if (match && value.mapping.length > 0 && !value.mapping.some((m) => m.column === match.id)) {
     fail.invalid([{ path: 'match', message: t.issues.matchNotMapped(match.name) }])
   }
-  return { file: opened.file, read: value, match: match?.id ?? null, columns, lost }
+  return { into, file: opened.file, read: value, match: match?.id ?? null, columns, lost }
 }
 
 export const previewRows = defineAction({
@@ -373,7 +456,7 @@ export const previewRows = defineAction({
   async run({ handle, view, services }, input) {
     const basis = view.basis()
     const r = await readInto(view, input, { handle, services }, principalOf(handle.session.actor))
-    const plan = mergePlan(view, input.nodeId, r.read.rows, r.match)
+    const plan = mergePlan(view, r.into, r.read.rows, r.match)
     const { rows: _, mapping, ...head } = r.read
     const nameOf = new Map(r.columns.map((c) => [c.id, c.name]))
     return {
@@ -400,11 +483,12 @@ export const importRows = defineAction({
   example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, fileId: exampleFile },
   prepare: (view, input, ctx) => readInto(view, input, ctx, ctx.principal),
   restorePointBefore: (_view, input) => input.match !== null,
-  run(tx, input, { read, match, lost }) {
+  run(tx, input, { into, read, match, lost }) {
     if (read.mapping.length === 0) fail.invalid([{ path: 'mapping', message: t.issues.noMapping }])
-    databaseNode(tx, input.nodeId)
-    const plan = mergePlan(tx, input.nodeId, read.rows, match)
-    writeRows(tx, input.nodeId, { rows: plan.writes, deletes: [], addOptions: true })
+    // The one that was read: by its name it could be another by now. `readInto` said it relies on the name.
+    const table = tableIn(tx, input.nodeId, into.id, 'intoTable')
+    const plan = mergePlan(tx, table, read.rows, match)
+    writeRows(tx, table, { rows: plan.writes, deletes: [], addOptions: true }).log.write(tx)
     const { added, updated, unchanged } = plan
     return { nodeId: input.nodeId, added, updated, unchanged, lost: together(lost, plan.lost) }
   },

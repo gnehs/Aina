@@ -57,11 +57,6 @@ export interface WriteTx extends ReadView {
   put<R extends Row>(table: TableDef<R>, row: R | Stamped<R>): void
   del<R extends Row>(table: TableDef<R>, key: KeyOf<R>): void
   /**
-   * Registers a row this write relies on without writing it, so a change to it since `basis` rejects
-   * the write. Locators call this (an A1 address depends on the sheet layout); action authors rarely do.
-   */
-  depend<R extends Row>(table: TableDef<R>, key: KeyOf<R>): void
-  /**
    * Whether anything this transaction wrote so far differs from what was there before it. A write that
    * puts back the same content is not a change: the clock does not advance and `rev` is never used.
    */

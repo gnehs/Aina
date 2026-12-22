@@ -28,6 +28,11 @@ export type TableDef<R extends Row = Row> = {
    * a table whose rows name others says here how to leave those out. See `Reach`.
    */
   readonly shown?: (row: R, to: Reach) => R
+  /**
+   * The part of its node a row is in, for a node that has several (the tables of a database), so search
+   * can say where a hit is. null: that part is in the trash, and the row is not to be found.
+   */
+  readonly within?: (row: R, to: Reach) => Part | null
   /** Rules every write to this table must keep, checked by the committer. See RowRule. */
   readonly rules: readonly RowRule<R>[]
   /**
@@ -36,6 +41,8 @@ export type TableDef<R extends Row = Row> = {
    */
   readonly derived: boolean
 }
+
+export type Part = { readonly id: string; readonly name: string }
 
 /** What one reader can see, for `shown` to ask. A gate/view.ts ReadView is one. */
 export type Reach = {
@@ -91,6 +98,7 @@ export function defineTable<S extends Shape>(def: {
   readonly node: (row: RowOf<S>) => NodeId | null
   readonly search?: (row: RowOf<S>) => string | null
   readonly shown?: (row: RowOf<S>, to: Reach) => RowOf<S>
+  readonly within?: (row: RowOf<S>, to: Reach) => Part | null
   readonly rules?: readonly RowRule<RowOf<S>>[]
   readonly derived?: true
 }): TableDef<RowOf<S>> {
@@ -111,6 +119,7 @@ export function defineTable<S extends Shape>(def: {
     node: def.node,
     ...(def.search ? { search: def.search } : {}),
     ...(def.shown ? { shown: def.shown } : {}),
+    ...(def.within ? { within: def.within } : {}),
     rules: def.rules ?? [],
     derived: def.derived === true,
   }
@@ -158,13 +167,15 @@ export type AnyTable = {
   readonly searchOf: ((row: Row) => string | null) | null
   /** The row for a response. Every whole row that goes out to a caller passes through here. */
   readonly shownTo: (row: Row, to: Reach) => Row
+  /** `TableDef.within`; null where a node has no parts. */
+  readonly partOf: ((row: Row, to: Reach) => Part | null) | null
   readonly derived: boolean
   /** The first broken rule's message for this change, or null. */
   readonly brokenRule: (change: RuleChange<Row>, read: RuleReader) => string | null
 }
 
 export function eraseTable<R extends Row>(t: TableDef<R>): AnyTable {
-  const { search, shown } = t
+  const { search, shown, within } = t
   const typed = (row: Row | null) => (row === null ? null : t.parse(content(t, row)))
   return {
     name: t.name,
@@ -174,6 +185,7 @@ export function eraseTable<R extends Row>(t: TableDef<R>): AnyTable {
     nodeOf: (row) => t.node(t.parse(content(t, row))),
     searchOf: search ? (row) => search(t.parse(content(t, row))) : null,
     shownTo: shown ? (row, to) => shown(t.parse(content(t, row)), to) : (row) => row,
+    partOf: within ? (row, to) => within(t.parse(content(t, row)), to) : null,
     derived: t.derived,
     brokenRule({ before, after, undoes }, read) {
       const change = { before: typed(before), after: typed(after), undoes }

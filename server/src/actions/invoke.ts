@@ -1,4 +1,4 @@
-import { commit } from '../changes/committer'
+import { commit, type WriteTx } from '../changes/committer'
 import { atLeast, ceilingOf } from '../core/access'
 import { assertSession, principalOf, type Session } from '../core/actor'
 import { Abort, internalError, invalid, notFound, type Outcome } from '../core/errors'
@@ -6,6 +6,7 @@ import type { ProjectId } from '../core/ids'
 import { BasisSchema, explainIssues, ProjectIdSchema, writeMetaShape, z } from '../core/schema'
 import { text } from '../core/text'
 import type { Gate } from '../gate/gate'
+import type { ReadView } from '../gate/view'
 import type { AinaDb } from '../store/aina-db'
 import { type ActionDef, mutates } from './define'
 import { type createServices, writeMetaFor } from './services'
@@ -145,8 +146,12 @@ export function createInvoke(deps: {
           const { basis } = writeKeys.parse(v.input)
           const args = { ...v.input, projectId, basis }
           let prepared: unknown
+          const relied: ((tx: WriteTx) => void)[] = []
           if (def.prepare) {
-            const view = early.value.view()
+            const view: ReadView = {
+              ...early.value.view(),
+              depend: (table, key) => relied.push((tx) => tx.depend(table, key)),
+            }
             // The committer checks this too, but preparing on a basis from the future would waste the work.
             const clock = view.basis()
             if (basis > clock) {
@@ -162,7 +167,11 @@ export function createInvoke(deps: {
           // Opened again after any await, so a grant revoked while preparing still stops the write.
           const h = def.prepare ? deps.gate.open(session, projectId, need) : early
           if (!h.ok) return h
-          const write = () => commit(h.value, v.meta, basis, (tx) => def.run(tx, args, prepared))
+          const write = () =>
+            commit(h.value, v.meta, basis, (tx) => {
+              for (const rely of relied) rely(tx)
+              return def.run(tx, args, prepared)
+            })
           const guarded = !v.meta.dryRun && def.restorePointBefore?.(h.value.view(), args)
           const { value, receipt } = guarded
             ? deps.services.project.restorePoints.around(h.value, v.meta, write)

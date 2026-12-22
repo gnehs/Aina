@@ -1,5 +1,5 @@
 import { nodesTable } from '../core/nodes'
-import type { AnyTable, Cell, Row, TableResolver } from '../core/table'
+import type { AnyTable, Cell, Part, Row, TableResolver } from '../core/table'
 import type { Handle } from '../gate/gate'
 import { storeOf } from '../gate/gate'
 import type { Db } from '../store/sqlite'
@@ -14,7 +14,13 @@ export type SearchHit = {
   /** The node's title, or the file's name. */
   readonly title: string
   /** Set when the words are in the node's content (a doc's paragraph) rather than its title. */
-  readonly match: { readonly table: string; readonly key: readonly Cell[]; readonly snippet: string } | null
+  readonly match: {
+    readonly table: string
+    readonly key: readonly Cell[]
+    readonly snippet: string
+    /** Which part of the node it is in, where nodes of that kind have parts: the table of a database. */
+    readonly within?: Part
+  } | null
 }
 
 /** A doc with hundreds of matching paragraphs should not push every other node out of the list. */
@@ -42,10 +48,8 @@ function snippetOf(body: string, query: string): string {
   return `${start > 0 ? '…' : ''}${piece}${start + SNIPPET < flat.length ? '…' : ''}`
 }
 
-function bodyOf(db: Db, table: AnyTable, key: readonly Cell[]): string | null {
-  const row = db.get<Row>(`SELECT * FROM ${table.name} WHERE ${table.key.map((k) => `${k} = ?`).join(' AND ')}`, key)
-  return row && table.searchOf ? table.searchOf(row) : null
-}
+const rowOf = (db: Db, table: AnyTable, key: readonly Cell[]) =>
+  db.get<Row>(`SELECT * FROM ${table.name} WHERE ${table.key.map((k) => `${k} = ?`).join(' AND ')}`, key)
 
 type Ranked = SearchHit & { readonly relevance: number; readonly order: string }
 
@@ -72,7 +76,8 @@ export function searchProjects(
       const table = tables(hit.table)
       const keyCells: Cell[] = JSON.parse(hit.key)
       if (hit.node === null) {
-        const body = table && bodyOf(db, table, keyCells)
+        const row = table && rowOf(db, table, keyCells)
+        const body = row && table.searchOf?.(row)
         if (!body) continue
         titles.push({
           ...project,
@@ -93,12 +98,21 @@ export function searchProjects(
       }
       const seen = perNode.get(node.id) ?? 0
       if (seen >= PER_NODE) continue
-      const body = bodyOf(db, table, keyCells)
+      const row = rowOf(db, table, keyCells)
+      const body = row && table.searchOf(row)
       if (!body) continue
+      const within = table.partOf?.(row, view)
+      // In the trash with its part; or the part's own name, when that is what the node is called.
+      if (within === null || (body === node.title && within?.name === body)) continue
       perNode.set(node.id, seen + 1)
       content.push({
         ...base,
-        match: { table: table.name, key: keyCells, snippet: snippetOf(body, query) },
+        match: {
+          table: table.name,
+          key: keyCells,
+          snippet: snippetOf(body, query),
+          ...(within ? { within } : {}),
+        },
         relevance: relevance(body, query),
         order: hit.key,
       })

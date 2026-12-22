@@ -10,6 +10,7 @@ import { trackedTables } from '../../registry'
 import { logInvariantProblems } from '../../testing/invariant'
 import { cleanupTempDirs } from '../../testing/tmp'
 import { createWorld } from '../../testing/world'
+import { firstTableId } from './ids'
 import { digestOf } from './model'
 import { dbRowsTable, dbViewsTable } from './tables'
 
@@ -45,6 +46,8 @@ type Detail = {
 }
 type Op = Record<string, unknown>
 
+const tableOf = (nodeId: NodeId) => ({ node_id: nodeId, table_id: firstTableId(nodeId) })
+
 const value = <T>(r: Outcome<unknown>): T => {
   if (!r.ok) throw new Error(JSON.stringify(r.error))
   return r.value as T
@@ -73,7 +76,12 @@ async function setup() {
   const query = (input: Record<string, unknown> = {}, who: Session = agent) =>
     w.ok<Query>(who, 'database.query', { projectId, nodeId, ...input })
   const rows = (since?: number) =>
-    w.ok<Rows>(ann.session, 'database.rows', { projectId, nodeId, ...(since === undefined ? {} : { since }) })
+    w.ok<Rows>(ann.session, 'database.rows', {
+      projectId,
+      nodeId,
+      tableId: firstTableId(nodeId),
+      ...(since === undefined ? {} : { since }),
+    })
   const write = async (input: Record<string, unknown>, b?: number, who: Session = agent) =>
     w.invoke(who, 'database.write_rows', { projectId, nodeId, basis: b ?? (await basis()), ...reason, ...input })
   const add = async (cells: Record<string, unknown>[], input: Record<string, unknown> = {}) =>
@@ -195,7 +203,7 @@ describe('a table that is full', () => {
     s.raw((tx) => {
       for (let i = 0; i < n; i++) {
         const pos = `d${(36 ** 3 + i).toString(36)}1`
-        tx.put(dbRowsTable, { node_id: s.nodeId, row_id: `row_${i}`, pos, cells: `{"col_name":"${words(i)}"}` })
+        tx.put(dbRowsTable, { ...tableOf(s.nodeId), row_id: `row_${i}`, pos, cells: `{"col_name":"${words(i)}"}` })
       }
     })
 
@@ -387,7 +395,7 @@ describe('values fit their columns', () => {
   test('no write path stores a value its column cannot hold', async () => {
     const { w, raw, nodeId } = await setup()
     const row = (cells: unknown) => () =>
-      raw((tx) => tx.put(dbRowsTable, { node_id: nodeId, row_id: 'row_x', pos: 'a1', cells: JSON.stringify(cells) }))
+      raw((tx) => tx.put(dbRowsTable, { ...tableOf(nodeId), row_id: 'row_x', pos: 'a1', cells: JSON.stringify(cells) }))
     expect(row({ col_name: '' })).toThrow()
     expect(row({ col_date: '2026-13-01' })).toThrow()
     expect(row({ col_type: 'opt_nope' })).toThrow()

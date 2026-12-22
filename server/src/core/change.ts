@@ -77,16 +77,14 @@ export type ChangeDetail =
       readonly kind: 'sheet' | 'database' | 'doc'
       readonly amount: number
     }
-  /** A database write: what it did to the columns, and its first rows and cells in words. The counts are of all. */
+  /** A write to one table of a database. */
+  | ({ readonly change: 'database' } & TableChange)
+  /** A write that made, renamed, moved or deleted tables, which `structure` says, or wrote to several of them. */
   | {
-      readonly change: 'database'
+      readonly change: 'database_tables'
       readonly structure: readonly string[]
-      readonly cells: readonly DatabaseCellChange[]
-      readonly cellCount: number
-      readonly added: readonly string[]
-      readonly addedCount: number
-      readonly removed: readonly string[]
-      readonly removedCount: number
+      readonly tables: readonly TableChange[]
+      readonly tableCount: number
     }
   /** A git push: how many commits, and the first line of the last one's message. */
   | { readonly change: 'app_pushed'; readonly commits: number; readonly message: string }
@@ -105,6 +103,19 @@ export type ChangeDetail =
   | { readonly change: 'terminal_paused'; readonly agentId: string; readonly name: string; readonly paused: boolean }
   /** A site or an address that commands may now reach, or no longer. */
   | { readonly change: 'terminal_reach'; readonly what: string; readonly allowed: boolean }
+
+/** What a write did to the columns of a table, and its first rows and cells in words. The counts are of all. */
+export type TableChange = {
+  /** Its name then. Not there for what was written before a database had several. */
+  readonly table?: string
+  readonly structure: readonly string[]
+  readonly cells: readonly DatabaseCellChange[]
+  readonly cellCount: number
+  readonly added: readonly string[]
+  readonly addedCount: number
+  readonly removed: readonly string[]
+  readonly removedCount: number
+}
 
 /** One database cell, by its row's first column and its own column's name; '' means empty. */
 export type DatabaseCellChange = {
@@ -141,6 +152,7 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: Audience 
   sheet: 'everyone',
   imported: 'everyone',
   database: 'everyone',
+  database_tables: 'everyone',
   app_pushed: 'everyone',
   app_published: 'everyone',
   terminal_command: 'developers',

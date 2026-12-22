@@ -26,7 +26,13 @@ export type Value =
   | { readonly error: string }
   | { readonly uncomputed: true }
 
-export type TabInfo = { readonly name: string; readonly rows: number; readonly columns: number }
+export type TabInfo = {
+  readonly name: string
+  readonly rows: number
+  readonly columns: number
+  /** Whether it is imported when nobody says which. */
+  readonly usual: boolean
+}
 
 /** One column of a file and what it becomes. `source` counts the file's columns from 1. */
 export type WantedColumn = { readonly source: number; readonly name: string; readonly type: PlainType }
@@ -46,6 +52,9 @@ export type TableHead = {
   readonly columns: readonly (WantedColumn & { readonly options: readonly string[]; readonly filled: number })[]
   readonly total: number
 }
+
+/** One table to make of a workbook, or of a text file, which holds only one. `name` is what it is to be called. */
+export type WantedTable = TableOptions & { readonly name?: string | undefined }
 
 /** A whole table with every value read as its column's type. */
 export type ReadTable = TableHead & {
@@ -85,14 +94,19 @@ export class Unreadable extends Error {}
 /** Collects what is lost, one entry per kind, with places for the first few. */
 export function losses() {
   const found = new Map<string, { count: number; where: string[] }>()
+  const add = (what: string, where?: string, count = 1) => {
+    const entry = found.get(what) ?? { count: 0, where: [] }
+    entry.count += count
+    if (where !== undefined && entry.where.length < 20) entry.where.push(where)
+    found.set(what, entry)
+  }
   return {
-    add(what: string, where?: string, count = 1) {
-      const entry = found.get(what) ?? { count: 0, where: [] }
-      entry.count += count
-      if (where !== undefined && entry.where.length < 20) entry.where.push(where)
-      found.set(what, entry)
-    },
+    add,
+    /** The same list, with every place said to be in this one. */
+    within: (place: string): Losses => ({
+      add: (what, where, count) => add(what, where === undefined ? place : `${place} ${where}`, count),
+    }),
     list: (): Lost[] => [...found].map(([what, { count, where }]) => ({ what, count, where })),
   }
 }
-export type Losses = ReturnType<typeof losses>
+export type Losses = { readonly add: (what: string, where?: string, count?: number) => void }

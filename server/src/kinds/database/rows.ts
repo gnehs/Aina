@@ -1,12 +1,22 @@
 /** Writing rows: which column a value is for, what the value means there, and where the row goes. */
-import type { WriteTx } from '../../actions/define'
+import type { ReadView, WriteTx } from '../../actions/define'
 import { fail } from '../../core/errors'
 import type { NodeId } from '../../core/ids'
 import { text } from '../../core/text'
 import { changeLog } from './describe'
 import { newOptionId, newRowId } from './ids'
 import { linkReader, linksOf } from './links'
-import { loadColumns, putColumn, putRow, type StoredColumn } from './load'
+import {
+  countRows,
+  type DbTable,
+  findRow,
+  findTable,
+  listRows,
+  loadColumns,
+  putColumn,
+  putRow,
+  type StoredColumn,
+} from './load'
 import {
   type Cells,
   type CellValue,
@@ -39,7 +49,7 @@ export type RowWrite = {
 }
 
 /** By id, by exact name, then ignoring case and width. */
-export function findColumn<C extends Column>(columns: readonly C[], ref: string): C | undefined {
+function findColumn<C extends Column>(columns: readonly C[], ref: string): C | undefined {
   const fold = (s: string) => s.normalize('NFKC').trim().toLowerCase()
   const folded = fold(ref)
   return (
@@ -49,9 +59,18 @@ export function findColumn<C extends Column>(columns: readonly C[], ref: string)
   )
 }
 
-export function columnOrFail<C extends Column>(columns: readonly C[], ref: string, path: string): C {
+export function columnOrFail<C extends Column>(
+  view: ReadView,
+  nodeId: NodeId,
+  columns: readonly C[],
+  ref: string,
+  path: string,
+): C {
   const column = findColumn(columns, ref)
-  if (column) return column
+  if (column) {
+    if (ref !== column.id) view.depend(dbColumnsTable, { node_id: nodeId, column_id: column.id })
+    return column
+  }
   const names = columns.map((c) => c.name).join('、')
   return fail.invalid([{ path, message: text.database.issues.noColumn(ref, names) }])
 }
@@ -78,12 +97,12 @@ function unread(r: Extract<Read, { ok: false }>, column: Column): string {
     case 'none':
       return column.type === 'file'
         ? t.noFile(column.name, r.got)
-        : t.noLinked(column.name, column.database ?? '', r.got)
+        : t.noLinked(column.name, column.to?.label ?? '', r.got)
     case 'many': {
       const ids = refsNamed(column, r.got).map((x) => x.id)
       return column.type === 'file'
         ? t.manyFiles(column.name, r.got, ids)
-        : t.manyLinked(column.name, column.database ?? '', r.got, ids)
+        : t.manyLinked(column.name, column.to?.label ?? '', r.got, ids)
     }
     case 'format':
       return t.badValue[column.type](column.name, r.got)
@@ -115,7 +134,7 @@ class Place {
  * somewhere else walks the table once. Reading every row's place is only needed when something is
  * added or moved, so a cell edit does not pay for it.
  */
-function placer(tx: WriteTx, nodeId: NodeId) {
+function placer(tx: WriteTx, table: DbTable) {
   const places = new Map<string, Place>()
   let edge: Place | null = null
   const link = (id: string, pos: string, before: Place) => {
@@ -130,7 +149,7 @@ function placer(tx: WriteTx, nodeId: NodeId) {
   const load = (): Place => {
     if (edge) return edge
     edge = new Place(null)
-    const rows = tx.list(dbRowsTable, { node_id: nodeId }).map((r) => ({ id: r.row_id, pos: r.pos }))
+    const rows = listRows(tx, table).map((r) => ({ id: r.row_id, pos: r.pos }))
     for (const r of rows.sort(byPos)) link(r.id, r.pos, edge.before)
     return edge
   }
@@ -163,27 +182,31 @@ function placer(tx: WriteTx, nodeId: NodeId) {
 
 export function writeRows(
   tx: WriteTx,
-  nodeId: NodeId,
+  table: DbTable,
   input: {
     rows: readonly RowWrite[]
     deletes: readonly string[]
     addOptions: boolean
     /** Takes lists of row and file ids as they are, whether or not there is anything by those ids. */
     exactLinks?: boolean
+    /** Where `rows` and `deletes` are in what the caller sent, for saying what was wrong. */
+    path?: string
   },
 ) {
-  const log = changeLog()
-  const columns = loadColumns(tx, nodeId)
+  const { nodeId } = table
+  const at = input.path ?? ''
+  const log = changeLog(table.name)
+  const columns = loadColumns(tx, table)
   const depended = new Set<string>()
   const widened = new Set<string>()
 
   const notHere = (ref: string, path: string) => {
-    const other = findColumn(linksOf(tx, nodeId, columns, []).inverse, ref)
+    const other = findColumn(linksOf(tx, table, columns, []).inverse, ref)
     if (other?.inverseOf) {
-      const message = text.database.issues.writeOtherSide(other.name, other.database ?? '', other.inverseOf.name)
+      const message = text.database.issues.writeOtherSide(other.name, other.to?.label ?? '', other.inverseOf.name)
       fail.invalid([{ path, message }])
     }
-    return columnOrFail(columns, ref, path)
+    return columnOrFail(tx, nodeId, columns, ref, path)
   }
   const named = new Map<string, number>()
   const columnFor = (ref: string, path: string): StoredColumn => {
@@ -209,11 +232,11 @@ export function writeRows(
     widened.add(next.id)
     return next
   }
-  const links = linkReader(tx)
+  const links = linkReader(tx, nodeId)
   const readLinks = (raw: unknown, stored: StoredColumn, had: CellValue | undefined, at: string): CellValue | null => {
     if (input.exactLinks && (raw === null || isLinkValue(raw, stored))) return raw
     const column = links.for(stored, raw)
-    if (column.database === null) fail.invalid([{ path: at, message: outOfSight(column) }])
+    if (column.to === null) fail.invalid([{ path: at, message: outOfSight(column) }])
     const value = idsOf(readOrFail(raw, column, at) ?? [])
     const names = (Array.isArray(raw) ? raw : [raw]).filter((n) => typeof n === 'string' && idIn(n) === null)
     if (value.length && names.length && column.target) dependOnTitles(column.target, value)
@@ -224,10 +247,12 @@ export function writeRows(
     return ids.length ? ids : null
   }
   /** A name meant whatever row had it when the caller looked. */
-  const dependOnTitles = (target: string, ids: readonly string[]) => {
-    const [title] = loadColumns(tx, target as NodeId)
-    if (title) tx.depend(dbColumnsTable, { node_id: target, column_id: title.id })
-    for (const row_id of ids) tx.depend(dbRowsTable, { node_id: target, row_id })
+  const dependOnTitles = (tableId: string, ids: readonly string[]) => {
+    const target = findTable(tx, tableId)
+    if (!target) return
+    const [title] = loadColumns(tx, target)
+    if (title) tx.depend(dbColumnsTable, { node_id: target.nodeId, column_id: title.id })
+    for (const row_id of ids) tx.depend(dbRowsTable, { node_id: target.nodeId, row_id })
   }
   const patchOf = (cells: RowWrite['cells'], before: Cells, path: string) => {
     const patch: Record<string, CellValue | null> = {}
@@ -256,12 +281,14 @@ export function writeRows(
   }
   const seen = new Set<string>()
   const items = input.rows.map((r, n): Item => {
-    const path = `rows.${n}`
+    const path = `${at}rows.${n}`
     const id = r.rowId ?? newRowId()
     if (seen.has(id)) fail.invalid([{ path: `${path}.rowId`, message: text.database.issues.sameRowTwice(id) }])
     seen.add(id)
-    const stored = r.rowId === undefined ? null : tx.get(dbRowsTable, { node_id: nodeId, row_id: id })
-    if (!stored && r.rowId !== undefined && !r.create) {
+    const stored = r.rowId === undefined ? null : findRow(tx, table, id)
+    // Taken: a row of this database already goes by that id, in another table.
+    const taken = !stored && tx.get(dbRowsTable, { node_id: nodeId, row_id: id }) !== null
+    if (!stored && r.rowId !== undefined && (!r.create || taken)) {
       fail.invalid([{ path: `${path}.rowId`, message: text.database.issues.noRow(id) }])
     }
     const before = stored ? { id, pos: stored.pos, cells: cellsOf(stored) } : null
@@ -271,13 +298,13 @@ export function writeRows(
     return { id, before, cells, places: !before || r.after !== undefined, after: r.after }
   })
   const added = items.filter((x) => !x.before).length
-  if (added > 0 && tx.countOf(dbRowsTable, nodeId) + added - input.deletes.length > limits.rows) {
-    fail.invalid([{ path: 'rows', message: text.database.issues.tooBig }])
+  if (added > 0 && countRows(tx, table) + added - input.deletes.length > limits.rows) {
+    fail.invalid([{ path: `${at}rows`, message: text.database.issues.tooBig }])
   }
   // Options first, so each row is checked against columns that already have what it uses.
-  for (const c of columns) if (widened.has(c.id)) putColumn(tx, nodeId, c)
+  for (const c of columns) if (widened.has(c.id)) putColumn(tx, table, c)
 
-  const { place } = placer(tx, nodeId)
+  const { place } = placer(tx, table)
   for (let i = 0; i < items.length; ) {
     const head = items[i]
     if (!head) break
@@ -289,13 +316,13 @@ export function writeRows(
       ? place(
           run.map((r) => r.id),
           head.after,
-          `rows.${i}.after`,
+          `${at}rows.${i}.after`,
         )
       : [head.before?.pos ?? '']
     for (const [k, item] of run.entries()) {
       const pos = keys[k] ?? ''
       growth += pos.length - (item.before?.pos.length ?? 0)
-      putRow(tx, nodeId, { id: item.id, pos, cells: item.cells })
+      putRow(tx, table, { id: item.id, pos, cells: item.cells })
       if (item.before) log.changed(item.before.cells, item.cells, columns)
       else log.added(item.cells, columns)
     }
@@ -303,19 +330,20 @@ export function writeRows(
   }
 
   for (const [n, id] of input.deletes.entries()) {
-    const row = tx.get(dbRowsTable, { node_id: nodeId, row_id: id })
-    if (!row) return fail.invalid([{ path: `deletes.${n}`, message: text.database.issues.noRow(id) }])
-    touch(cellsOf(row), {}, `deletes.${n}`)
+    const row = findRow(tx, table, id)
+    if (!row) return fail.invalid([{ path: `${at}deletes.${n}`, message: text.database.issues.noRow(id) }])
+    touch(cellsOf(row), {}, `${at}deletes.${n}`)
     log.removed(cellsOf(row), columns)
     tx.del(dbRowsTable, { node_id: nodeId, row_id: id })
   }
   if (growth > 0) {
-    const size = tx.list(dbRowsTable, { node_id: nodeId }).reduce((sum, r) => sum + r.cells.length + r.pos.length, 0)
-    if (size > limits.size) fail.invalid([{ path: 'rows', message: text.database.issues.tooBig }])
+    const size = listRows(tx, table).reduce((sum, r) => sum + r.cells.length + r.pos.length, 0)
+    if (size > limits.size) fail.invalid([{ path: `${at}rows`, message: text.database.issues.tooBig }])
   }
-  log.write(tx)
   return {
+    log,
     nodeId,
+    tableId: table.id,
     rows: items.map((x) => ({ rowId: x.id, created: x.before === null })),
     deleted: input.deletes.length,
   }

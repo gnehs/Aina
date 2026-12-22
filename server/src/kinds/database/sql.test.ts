@@ -14,9 +14,15 @@ type Answer = {
   rows: unknown[][]
   total: number
   more: boolean
-  tables: { table: string; nodeId: string }[]
+  tables: { sql: string; nodeId: string }[]
 }
-type Tables = { tables: { table: string; nodeId: string; rows: number; columns: { name: string; type: string }[] }[] }
+type Tables = {
+  databases: {
+    database: string
+    nodeId: string
+    tables: { table: string; tableId: string; sql: string; columns: { name: string }[] }[]
+  }[]
+}
 
 const reason = { reason: '記帳' }
 
@@ -54,6 +60,15 @@ async function setup() {
   return { w, ann, agent, projectId, basis, database, fill, sql, rows, refused }
 }
 
+test('joins more single tables than SQLite attaches, each named before its columns', async () => {
+  const s = await setup()
+  const titles = Array.from({ length: 12 }, (_, i) => `庫${String.fromCharCode(0x7532 + i)}`)
+  for (const title of titles) await s.fill(await s.database(title), [{ 名稱: `${title}的` }])
+  const all = `SELECT ${titles.map((t) => `${t}.名稱`).join(', ')} FROM ${titles.join(' CROSS JOIN ')}`
+  expect(await s.rows(all)).toEqual([titles.map((t) => `${t}的`)])
+  s.w.close()
+})
+
 async function trip() {
   const s = await setup()
   const spending = await s.database('開銷', [
@@ -87,7 +102,7 @@ describe('asking', () => {
       ['清水寺', 2, 502],
       ['嵐山', 1, 5],
     ])
-    expect(joined.tables.map((t) => t.table)).toEqual(['開銷', '景點'])
+    expect(joined.tables.map((t) => t.sql)).toEqual(['"開銷"', '"景點"'])
     w.close()
   })
 
@@ -136,17 +151,18 @@ describe('names', () => {
     const one = await database('行程')
     const ids = [one, await database('行程'), await database('sqlite_x'), await database(one)]
     await database('say "hi" `a`')
-    const { tables } = await w.ok<Tables>(agent, 'database.tables', { projectId })
-    expect(tables.map((t) => t.table)).toEqual([
-      `行程 (${ids[0]})`,
-      `行程 (${ids[1]})`,
-      `${ids[2]}`,
-      `${ids[3]}`,
-      'say "hi" `a`',
+    const { databases } = await w.ok<Tables>(agent, 'database.tables', { projectId })
+    expect(databases.map((d) => d.tables.map((t) => t.sql))).toEqual([
+      [`"行程 (${ids[0]})"`],
+      [`"行程 (${ids[1]})"`],
+      [`"${ids[2]}"`],
+      [`"${ids[3]}"`],
+      ['"say ""hi"" `a`"'],
     ])
-    for (const t of tables) {
-      expect(await rows(`SELECT COUNT(*) FROM "${t.table.replaceAll('"', '""')}"`)).toEqual([[0]])
-      expect(await rows(`SELECT COUNT(*) FROM ${t.nodeId}`)).toEqual([[0]])
+    for (const { nodeId, tables } of databases) {
+      for (const name of [tables[0]?.sql, tables[0]?.tableId, nodeId, `${tables[0]?.sql}."資料表 1"`]) {
+        expect(await rows(`SELECT COUNT(*) FROM ${name}`)).toEqual([[0]])
+      }
     }
     w.close()
   })
@@ -158,8 +174,8 @@ describe('names', () => {
       { name: 'Ab', type: 'text' },
     ])
     await fill(id, [{ _row_id: 'mine', Ab: 'x' }])
-    const { tables } = await w.ok<Tables>(agent, 'database.tables', { projectId })
-    const names = tables[0]?.columns.map((c) => c.name) ?? []
+    const { databases } = await w.ok<Tables>(agent, 'database.tables', { projectId })
+    const names = databases[0]?.tables[0]?.columns.map((c) => c.name) ?? []
     const r = await sql(`SELECT ${names.map((n) => `"${n}"`).join(', ')} FROM t`)
     expect(r.rows).toEqual([[null, null, null, 'mine', 'x']])
     w.close()
@@ -210,7 +226,9 @@ describe('what a query cannot reach', () => {
       expect(said.replace(`no such table: ${name.replaceAll('"', '')}`, '')).not.toContain('開銷')
     }
     expect((await sql('SELECT COUNT(*) FROM "開銷"', {}, ann.session)).rows).toEqual([[3]])
-    expect((await w.ok<Tables>(agent, 'database.tables', { projectId })).tables.map((t) => t.table)).toEqual(['景點'])
+    expect((await w.ok<Tables>(agent, 'database.tables', { projectId })).databases.map((d) => d.database)).toEqual([
+      '景點',
+    ])
     w.close()
   })
 

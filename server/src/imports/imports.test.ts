@@ -1,5 +1,6 @@
-import { afterEach, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
+import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
 import { bytesOf, filesClient } from '../testing/files'
 import { cleanupTempDirs } from '../testing/tmp'
@@ -106,7 +107,7 @@ test('the header row, the columns, their names and types are as asked', async ()
     { source: 2, name: '庫存', type: 'text' },
     { source: 1, name: '水果', type: 'select' },
   ]
-  const made = await s.run('a.csv', csv, { table: { headerRow: 3, columns } })
+  const made = await s.run('a.csv', csv, { tables: [{ headerRow: 3, columns }] })
   expect((await s.rows(made.nodeId)).rows.map((r) => r.cells)).toEqual([
     { 庫存: '3', 水果: '蘋果' },
     { 庫存: '5', 水果: '香蕉' },
@@ -470,4 +471,103 @@ test('an answer names the first rows that changed and counts the rest', async ()
   expect(r.change?.total).toBeGreaterThan(1000)
   expect(r.change?.rows).toHaveLength(200)
   s.w.close()
+})
+
+describe('a workbook with several worksheets', () => {
+  const book = async () => {
+    const b = new ExcelJS.Workbook()
+    b.addWorksheet('景點').addRows([
+      ['名稱', '門票'],
+      ['清水寺', 500],
+      ['嵐山', 0],
+    ])
+    b.addWorksheet('美食').addRows([['店名'], ['錦市場']])
+    b.addWorksheet('選單', { state: 'hidden' }).addRows([['分類'], ['藏起來的']])
+    b.addWorksheet('空的')
+    return new Uint8Array(await b.xlsx.writeBuffer())
+  }
+  const tablesOf = async (s: Awaited<ReturnType<typeof setup>>, nodeId: string) => {
+    const { databases } = await s.w.ok<{
+      databases: { nodeId: string; tables: { table: string; rows: number; columns: { name: string }[] }[] }[]
+    }>(s.ann.session, 'database.tables', { projectId: s.projectId })
+    const found = databases.find((d) => d.nodeId === nodeId)?.tables ?? []
+    return found.map((t) => [t.table, t.rows, t.columns.map((c) => c.name)])
+  }
+
+  test('becomes one database with a table for each that is shown and has something', async () => {
+    const s = await setup()
+    const made = await s.run('京都.xlsx', await book(), { as: 'database' })
+    expect(made).toMatchObject({ title: '京都', amount: 3 })
+    expect(await tablesOf(s, made.nodeId)).toEqual([
+      ['景點', 2, ['名稱', '門票']],
+      ['美食', 1, ['店名']],
+    ])
+    const only = await s.run('京都.xlsx', await book(), { as: 'database', tables: [{ tab: '選單', name: '分類' }] })
+    expect(await tablesOf(s, only.nodeId)).toEqual([['分類', 1, ['分類']]])
+    s.w.close()
+  })
+
+  test('rows go into the table that had the name when the caller looked, or nowhere', async () => {
+    const s = await setup()
+    const { projectId } = s
+    const { nodeId } = await s.run('花費.csv', '名稱\n午餐\n', { as: 'database' })
+    const tables = (ops: object[]) => s.files.write('database.change_tables', { nodeId, ops })
+    const [[first = ''] = []] = await tablesOf(s, nodeId)
+    await tables([{ op: 'add', name: '訂單' }])
+    const file = await s.upload('更多.csv', '名稱\n蘋果\n')
+    const { basis } = await s.w.ok<{ basis: number }>(s.ann.session, 'projects.get', { projectId })
+    await tables([{ op: 'rename', table: '訂單', name: '舊訂單' }])
+    await tables([{ op: 'rename', table: first, name: '訂單' }])
+    const input = { projectId, nodeId, fileId: file.id, intoTable: '訂單' }
+    const r = await s.w.invoke(s.ann.session, 'import.rows', { ...input, basis })
+    expect(r.ok ? 'ok' : r.error.code).toBe('conflict')
+    expect((await tablesOf(s, nodeId)).map(([name, n]) => [name, n])).toEqual([
+      ['訂單', 1],
+      ['舊訂單', 0],
+    ])
+    expect(await s.files.write('import.rows', { nodeId, fileId: file.id, intoTable: '訂單' })).toMatchObject({
+      added: 1,
+    })
+    s.w.close()
+  })
+
+  test('goes into a database that is there as tables of its own, all in one change, or as rows of one of them', async () => {
+    const s = await setup()
+    const made = await s.run('京都.xlsx', await book(), { as: 'database' })
+    const file = await s.upload('更多.xlsx', await book())
+    const at = { nodeId: made.nodeId, fileId: file.id }
+    const added = await s.files.write<{ tables: { table: string; rows: number }[] }>('import.tables', at)
+    expect(added.tables.map((t) => [t.table, t.rows])).toEqual([
+      ['景點 2', 2],
+      ['美食 2', 1],
+    ])
+    const { changes } = await s.w.ok<{ changes: { id: string; detail: unknown }[] }>(
+      s.ann.session,
+      'history.list_changes',
+      { projectId: s.projectId, limit: 1 },
+    )
+    expect(changes[0]?.detail).toMatchObject({
+      change: 'database_tables',
+      structure: [expect.stringContaining('景點 2'), expect.stringContaining('美食 2')],
+    })
+    await s.w.ok(s.ann.session, 'history.undo', { projectId: s.projectId, changeId: changes[0]?.id })
+    expect((await tablesOf(s, made.nodeId)).map(([name]) => name)).toEqual(['景點', '美食'])
+
+    const taken = await s.w.invoke(s.ann.session, 'import.tables', {
+      ...{ projectId: s.projectId, basis: 1000, ...at },
+      tables: [{ tab: '美食', name: '景點' }],
+    })
+    expect(taken.ok ? 'ok' : taken.error.code).toBe('invalid')
+
+    // With several tables the rows need one said.
+    const unsaid = await s.w.invoke(s.ann.session, 'import.preview_rows', { projectId: s.projectId, ...at })
+    expect(JSON.stringify(unsaid)).toContain('景點、美食')
+    const rows = { ...at, table: { tab: '美食' }, intoTable: '美食' }
+    expect(await s.files.write('import.rows', rows)).toMatchObject({ added: 1 })
+    expect((await tablesOf(s, made.nodeId)).map(([name, n]) => [name, n])).toEqual([
+      ['景點', 2],
+      ['美食', 2],
+    ])
+    s.w.close()
+  })
 })

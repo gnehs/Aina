@@ -2,6 +2,8 @@
  * Server-side numbers for a big table: filling it, the web's first load and polls, an agent's query,
  * a one-cell save and a type change over every row. Run: bun src/testing/database-bench.ts
  */
+import type { NodeId } from '../core/ids'
+import { firstTableId } from '../kinds/database/ids'
 import { cleanupTempDirs } from './tmp'
 import { createWorld } from './world'
 
@@ -12,7 +14,7 @@ const w = createWorld()
 const ann = w.user('小安')
 const projectId = await w.createProject(ann)
 const basis = async () => (await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId })).basis
-const { id: nodeId } = await w.ok<{ id: string }>(ann.session, 'tree.create_node', {
+const { id: nodeId } = await w.ok<{ id: NodeId }>(ann.session, 'tree.create_node', {
   projectId,
   basis: await basis(),
   parentId: null,
@@ -70,8 +72,10 @@ const load = await time('database.rows (first load, over HTTP)', () => w.http(an
 console.log(
   `  ${load.status}, ${(load.body.length / 1024).toFixed(0)} KiB, ${(Bun.gzipSync(load.body).length / 1024).toFixed(0)} KiB gzipped`,
 )
+// What changed is told only of the table it is asked about, which is how the web asks.
+const known = { ...target, tableId: firstTableId(nodeId) }
 const now = await basis()
-await time('database.rows, nothing changed', () => w.ok(ann.session, 'database.rows', { ...target, since: now }))
+await time('database.rows, nothing changed', () => w.ok(ann.session, 'database.rows', { ...known, since: now }))
 
 type Page = { total: number; rows: { rowId: string }[] }
 const first = await time('query, first 100 rows', () => w.ok<Page>(ann.session, 'database.query', target))
@@ -113,7 +117,7 @@ await w.ok(ann.session, 'database.write_rows', {
   rows: [{ rowId, cells: { 預算: 1 } }],
 })
 const poll = await time('database.rows, one row changed', () =>
-  w.http(ann.session, 'database.rows', { ...target, since: before }),
+  w.http(ann.session, 'database.rows', { ...known, since: before }),
 )
 console.log(`  ${(poll.body.length / 1024).toFixed(1)} KiB`)
 await time('change a column of every row to another type and back', async (i) =>

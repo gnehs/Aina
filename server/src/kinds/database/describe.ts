@@ -1,6 +1,6 @@
 /** What a write says in the history: which row and cell went from what to what, in the table's own words. */
 import type { WriteTx } from '../../actions/define'
-import type { DatabaseCellChange } from '../../core/change'
+import type { DatabaseCellChange, TableChange } from '../../core/change'
 import { text } from '../../core/text'
 import { type Cells, type CellValue, type Column, cellText, idsOf, sameValue } from './model'
 
@@ -15,7 +15,8 @@ const said = (value: CellValue | undefined, column: Column) =>
       ? text.database.describe.files(idsOf(value).length)
       : cellText(value, column)
 
-export function changeLog() {
+/** `table`: what the table is called. */
+export function changeLog(table: string) {
   const structure: string[] = []
   const cells: DatabaseCellChange[] = []
   const added: string[] = []
@@ -50,18 +51,25 @@ export function changeLog() {
         })
       }
     },
+    said: (): TableChange => ({
+      table,
+      structure,
+      cells,
+      cellCount: counts.cells,
+      added,
+      addedCount: counts.added,
+      removed,
+      removedCount: counts.removed,
+    }),
     write(tx: WriteTx) {
-      tx.detail({
-        change: 'database',
-        structure,
-        cells,
-        cellCount: counts.cells,
-        added,
-        addedCount: counts.added,
-        removed,
-        removedCount: counts.removed,
-      })
+      tx.detail({ change: 'database', ...this.said() })
     },
   }
 }
 export type ChangeLog = ReturnType<typeof changeLog>
+
+/** One write that went to several tables: what it did to the list of them, then to each. */
+export function writeAll(tx: WriteTx, structure: readonly string[], tables: readonly ChangeLog[]): void {
+  const said = tables.map((log) => log.said())
+  tx.detail({ change: 'database_tables', structure, tables: said.slice(0, MAX_SHOWN), tableCount: said.length })
+}

@@ -20,6 +20,8 @@ export type FileId = Brand<string, 'FileId'>
 export type UploadId = Brand<string, 'UploadId'>
 export type BuildId = Brand<string, 'BuildId'>
 export type AddressId = Brand<string, 'AddressId'>
+/** One table of a database node. */
+export type TableId = Brand<string, 'TableId'>
 
 /** A value of the project clock. Strictly increasing per project, including across rewinds. */
 export type Rev = Brand<number, 'Rev'>
@@ -43,6 +45,7 @@ export const idPrefix = {
   upload: 'up_',
   build: 'bld_',
   address: 'adr_',
+  table: 'tbl_',
 } as const
 
 const crockford = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
@@ -95,6 +98,7 @@ export const newId = {
   upload: () => `${idPrefix.upload}${ulid()}` as UploadId,
   build: () => `${idPrefix.build}${ulid()}` as BuildId,
   address: () => `${idPrefix.address}${ulid()}` as AddressId,
+  table: () => `${idPrefix.table}${ulid()}` as TableId,
 }
 
 /** The only place a plain number becomes a Rev outside schema parsing: values read back from the clock. */

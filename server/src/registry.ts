@@ -16,7 +16,7 @@ import {
 } from './account/actions'
 import type { ActionDef } from './actions/define'
 import { registerFileRefs } from './actions/file-refs'
-import { registerNodeInit } from './actions/kinds'
+import { registerNodeInit, registerPartName } from './actions/kinds'
 import {
   closeAddress,
   createInvite,
@@ -54,7 +54,7 @@ import type { z } from './core/schema'
 import { type AnyTable, eraseTable, type TableResolver } from './core/table'
 import { runExport, saveExport } from './exports/actions'
 import { listChanges, undo } from './history/actions'
-import { importFile, importRows, importSource, previewImport, previewRows } from './imports/actions'
+import { importFile, importRows, importSource, importTables, previewImport, previewRows } from './imports/actions'
 import { importsTable } from './imports/tables'
 import { getApp, nodeVersions, publish, requestPublish } from './kinds/app/actions'
 import { initApp } from './kinds/app/init'
@@ -79,17 +79,20 @@ import {
 } from './kinds/browser/actions'
 import {
   changeSchemaAction,
+  changeTablesAction,
   changeView,
   linkable,
   queryTable,
   saveRows,
   setView,
+  tableNames,
   tableRows,
   writeRowsAction,
+  writeTablesAction,
 } from './kinds/database/actions'
-import { initDatabase } from './kinds/database/load'
+import { findTable, initDatabase } from './kinds/database/load'
 import { listTables, querySql } from './kinds/database/sql'
-import { dbColumnsTable, dbRowsTable, dbViewsTable } from './kinds/database/tables'
+import { dbColumnsTable, dbRowsTable, dbTablesTable, dbViewsTable } from './kinds/database/tables'
 import {
   deleteBlocks,
   docBlocks,
@@ -266,6 +269,9 @@ export const actions: readonly ActionDef[] = [
   writeRowsAction,
   saveRows,
   changeSchemaAction,
+  changeTablesAction,
+  writeTablesAction,
+  tableNames,
   setView,
   changeView,
   tableRows,
@@ -288,6 +294,7 @@ export const actions: readonly ActionDef[] = [
   importFile,
   previewRows,
   importRows,
+  importTables,
   importSource,
   runExport,
   saveExport,
@@ -333,6 +340,10 @@ export const actions: readonly ActionDef[] = [
 
 registerNodeInit('sheet', initSheet)
 registerNodeInit('database', initDatabase)
+registerPartName('database', (view, nodeId, id) => {
+  const table = findTable(view, id)
+  return table?.nodeId === nodeId ? table.name : null
+})
 registerNodeInit('app', initApp)
 registerFileRefs(refsOfFiles)
 
@@ -353,6 +364,7 @@ export const trackedTables: readonly AnyTable[] = [
   ...sheetTables,
   eraseTable(docBlocksTable),
   eraseTable(dbColumnsTable),
+  eraseTable(dbTablesTable),
   eraseTable(dbRowsTable),
   eraseTable(dbViewsTable),
   eraseTable(filesTable),
@@ -461,6 +473,9 @@ export const contracted = {
   'database.write_rows': writeRowsAction,
   'database.save_rows': saveRows,
   'database.change_schema': changeSchemaAction,
+  'database.change_tables': changeTablesAction,
+  'database.table_names': tableNames,
+  'database.write_tables': writeTablesAction,
   'database.set_view': setView,
   'database.change_view': changeView,
   'database.rows': tableRows,
@@ -483,6 +498,7 @@ export const contracted = {
   'import.run': importFile,
   'import.preview_rows': previewRows,
   'import.rows': importRows,
+  'import.tables': importTables,
   'import.source': importSource,
   'export.run': runExport,
   'export.save': saveExport,

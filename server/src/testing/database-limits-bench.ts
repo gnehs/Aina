@@ -18,9 +18,14 @@ async function table(name: string, fill: (i: number) => Input, rows: number, per
   const basis = async () => (await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId })).basis
   const place = { projectId, parentId: null, kind: 'database', title: name }
   const { id: nodeId } = await w.ok<{ id: NodeId }>(ann.session, 'tree.create_node', { ...place, basis: await basis() })
-  const reads = ['database.query', 'database.rows']
+  const reads = ['database.query', 'database.rows', 'database.sql']
   const send = async (action: string, input: Input) => {
-    const all = { projectId, nodeId, ...input, ...(reads.includes(action) ? {} : { basis: await basis() }) }
+    const all = {
+      projectId,
+      ...(action === 'database.sql' ? {} : { nodeId }),
+      ...input,
+      ...(reads.includes(action) ? {} : { basis: await basis() }),
+    }
     const from = performance.now()
     const outcome = await w.invoke(ann.session, action, all)
     return { ms: performance.now() - from, outcome }
@@ -45,6 +50,13 @@ async function table(name: string, fill: (i: number) => Input, rows: number, per
     rows: Array.from({ length: n }, (_, k) => ({ rowId: `row_${from + k}`, create: true, cells: fill(from + k) })),
   })
   const columns = (ops: Input[]) => must('database.change_schema', { ops })
+  const tables = (ops: Input[]) => must('database.change_tables', { ops })
+  const idOf = async (name: string) => {
+    const { tables } = await w.ok<{ tables: { id: string; name: string }[] }>(
+      ...([ann.session, 'database.table_names', { projectId, nodeId }] as const),
+    )
+    return tables.find((t) => t.name === name)?.id
+  }
   const fillUp = async () => {
     for (let at = 0; at < rows; at += perWrite) {
       await must('database.write_rows', write(at, Math.min(perWrite, rows - at)))
@@ -55,7 +67,7 @@ async function table(name: string, fill: (i: number) => Input, rows: number, per
     w.close()
     cleanupTempDirs()
   }
-  return { time, columns, fillUp, close }
+  return { time, columns, tables, idOf, fillUp, close }
 }
 
 const words = (n: number, seed: number) =>
@@ -190,5 +202,26 @@ const dry = { discard: true, dry_run: true }
   await t.time('1,000 rows, every cell', 'database.write_rows', (run) => ({
     rows: Array.from({ length: 1000 }, (_, i) => ({ rowId: `row_${i}`, cells: cells(i + run + 1) })),
   }))
+  t.close()
+}
+{
+  const t = await table('a table of 100 rows beside one of 50,000', (i) => ({ 名稱: `${words(374, 1)}${i}` }), 50_000)
+  await t.fillUp()
+  await t.tables([{ op: 'add', name: '小的' }])
+  const row = (i: number) => ({ rowId: `row_small${i}`, create: true, cells: { 名稱: `${i}` } })
+  await t.time(
+    '100 rows into it',
+    'database.write_rows',
+    { table: '小的', rows: Array.from({ length: 100 }, (_, i) => row(i)) },
+    1,
+  )
+  const tableId = await t.idOf('小的')
+  await t.time('its first load', 'database.rows', { tableId })
+  await t.time('one cell of it', 'database.write_rows', (run) => ({
+    table: '小的',
+    rows: [{ rowId: 'row_small1', cells: { 名稱: `${run}改` } }],
+  }))
+  await t.time('SQL over it', 'database.sql', { sql: 'SELECT COUNT(*) FROM "小的"' })
+  await t.time('delete the full one', 'database.change_tables', { ops: [{ op: 'delete', table: '資料表 1' }] }, 1)
   t.close()
 }
