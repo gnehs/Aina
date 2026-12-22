@@ -662,6 +662,9 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 
 590. **瀏覽器和終端機程式不知道 Aina 在哪裡，就不提供服務（`programs/config.ts` 的 `networkFrom`）。** 沒有 `AINA_ORIGIN`、或清單裡有一個網址看不懂時，當作一個都不知道，不是只用看得懂的那幾個。只擋一部分等於放行其他的，而且沒有人會發現。
 591. **`createReach` 記住的 Aina 網址只增不減，用 `learn` 加。** 從清單拿掉的網址，DNS 和反向代理可能還會指到 Aina 一陣子，所以程式重新啟動之前繼續擋。加了之後要 `recheck`，已經連上的才會斷。「有沒有通過檢查」每次都重新問，不在啟動時算好，所以之後才收到網址的程式也會開始提供服務。
+592. **`aina` 容器只加回 `CHOWN`、`DAC_OVERRIDE`、`SETGID`、`SETUID`。** 前兩個給 `docker-entrypoint.sh` 接手別人的資料夾，後兩個用來換成 `PUID:PGID`。`DAC_OVERRIDE` 不能省：root 沒有它就進不去別人 `0700` 的資料夾，而 `workspaces/` 裡都是。換完使用者之後四項都沒有了，`no-new-privileges` 讓它拿不回來。`chown` 加了 `-h`：指令可以在工作資料夾放連結，沒有 `-h` 時 root 會把連結指到的檔案也送給 `PUID`。
+593. **`testing/docker.ts` 把 `compose.yaml` 的權限換成 `docker run` 的參數，遇到沒看過的鍵就失敗。** 測試的權限和使用者拿到的因此是同一份，之後加的鍵也一定要有人判斷。測試 VM 不一定有 compose 外掛，所以不呼叫 `docker compose`。環境變數也從 compose 來：少了 socket 的設定，`aina` 不會建立 `users/`，瀏覽器容器就掛不起來。
+594. **context 用 `tar --format=ustar` 送，不用 `Bun.Archive`。** `Bun.Archive` 不留執行權限，做出來的映像會說找不到 `docker-entrypoint.sh`。Mac 的 `tar` 預設用 pax 開頭，Docker 會把整包當成 Dockerfile。
 
 **刪除專案（決定 36）**
 

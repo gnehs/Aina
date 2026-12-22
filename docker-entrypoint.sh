@@ -12,7 +12,8 @@ if [ "$(id -u)" = "0" ]; then
 	fi
 	mkdir -p "$AINA_DATA"
 	if [ "$(stat -c '%u:%g' "$AINA_DATA")" != "$uid:$gid" ]; then
-		chown -R "$uid:$gid" "$AINA_DATA"
+		# -h: a link is given away itself, never what it points to. Commands can leave links in /data/workspaces.
+		chown -Rh "$uid:$gid" "$AINA_DATA"
 	fi
 	# Alpine has su-exec, Debian has setpriv.
 	if command -v su-exec >/dev/null; then
