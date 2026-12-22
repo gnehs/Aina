@@ -28,6 +28,7 @@ import { text } from '../core/text'
 import { searchProjects } from '../fts/search'
 import type { Gate, Handle, WriteHandle } from '../gate/gate'
 import type { Snapshots } from '../snapshots/engine'
+import { changeAdmin, disableAccount, enableAccount } from '../store/account-state'
 import type { AinaDb, SecurityActor, SecurityEvent, SecurityEventKind } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
 import { createSharing, type TokenIssuer } from './sharing'
@@ -269,11 +270,12 @@ export function createServices(deps: ServiceDeps) {
     )
   }
 
-  /** An admin acting on someone else's account, for that account's record. */
-  const recordByAdmin = (adminId: UserId, target: UserId, kind: SecurityEventKind) => {
-    const by: SecurityActor = { kind: 'admin', userId: adminId, name: aina.user(adminId)?.name ?? adminId }
-    aina.addSecurityEvent(target, { kind, by, device: null, ip: null, label: null }, new Date().toISOString())
-  }
+  /** An admin acting on someone else's account, as that account's record names them. */
+  const asAdmin = (adminId: UserId): SecurityActor => ({
+    kind: 'admin',
+    userId: adminId,
+    name: aina.user(adminId)?.name ?? adminId,
+  })
 
   /** `notice`: a reset the account has not acknowledged yet, shown once after it until dismissed. */
   const me = (session: Session) => {
@@ -487,8 +489,10 @@ export function createServices(deps: ServiceDeps) {
       aina.transaction(() => {
         const link = aina.loginLink(linkId)
         const target = link?.purpose === 'reset' ? link.userId : null
-        if (!target || !aina.revokeLoginLink(linkId, new Date().toISOString())) return fail.notFound()
-        recordByAdmin(actor.userId, target, 'reset_link_revoked')
+        const at = new Date().toISOString()
+        if (!target || !aina.revokeLoginLink(linkId, at)) return fail.notFound()
+        const by = asAdmin(actor.userId)
+        aina.addSecurityEvent(target, { kind: 'reset_link_revoked', by, device: null, ip: null, label: null }, at)
       })
       return {}
     },
@@ -497,31 +501,16 @@ export function createServices(deps: ServiceDeps) {
       const actor = adminOf(session)
       const target = targetOf(userId)
       if (disabled && target.id === actor.userId) fail.notAllowed(text.rules.cannotDisableSelf)
-      aina.transaction(() => {
-        if (disabled) {
-          aina.disableUser(target.id)
-          // Logins end now; agent tokens stay but fail while the owner is disabled (auth/session.ts).
-          aina.deleteLoginsOf(target.id)
-          aina.revokeLinksBy(target.id, new Date().toISOString())
-        } else {
-          aina.enableUser(target.id)
-        }
-        recordByAdmin(actor.userId, target.id, disabled ? 'disabled' : 'enabled')
-      })
+      const change = disabled ? disableAccount : enableAccount
+      change(aina, target.id, asAdmin(actor.userId), new Date().toISOString())
       return {}
     },
 
-    /** Taking admin away also revokes the invites and reset links they made and nobody has used. */
     setAdmin(session: Session, userId: UserId, isAdmin: boolean) {
       const actor = adminOf(session)
       const target = targetOf(userId)
-      aina.transaction(() => {
-        aina.setAdmin(target.id, isAdmin)
-        if (aina.activeAdminCount() === 0) fail.notAllowed(text.rules.lastAdmin)
-        if (!isAdmin) aina.revokeLinksBy(target.id, new Date().toISOString())
-        if (target.isAdmin !== isAdmin)
-          recordByAdmin(actor.userId, target.id, isAdmin ? 'admin_granted' : 'admin_revoked')
-      })
+      const result = changeAdmin(aina, target.id, isAdmin, asAdmin(actor.userId), new Date().toISOString())
+      if (result === 'last_admin') fail.notAllowed(text.rules.lastAdmin)
       return {}
     },
 

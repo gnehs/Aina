@@ -13,8 +13,10 @@ import {
 } from '../core/ids'
 import type { ProjectLifecycle } from '../core/lifecycle'
 import { text } from '../core/text'
+import { createIdentityTables } from './identities'
 import type { Db } from './sqlite'
 
+export type DisabledBy = 'admin' | 'idp'
 export type UserFacts = {
   readonly id: UserId
   /** The login handle, lowercase. null only for accounts created before migration aina 0002. */
@@ -23,6 +25,8 @@ export type UserFacts = {
   readonly name: string
   readonly isAdmin: boolean
   readonly disabled: boolean
+  /** Who disabled it. The identity service may only lift its own; null when enabled or from before 0008. */
+  readonly disabledBy: DisabledBy | null
   /** IANA time zone, for example Asia/Taipei. */
   readonly timezone: string
   readonly hasPassword: boolean
@@ -33,6 +37,8 @@ export type LoginFacts = {
   readonly userId: UserId
   readonly device: string
   readonly ip: string | null
+  /** What opened it; null for logins from before it was recorded. */
+  readonly method: LoginMethod['kind'] | null
   readonly createdAt: string
   readonly lastUsedAt: string
   readonly expiresAt: string
@@ -57,16 +63,22 @@ export type SecurityEventKind =
   | 'password_removed'
   | 'passkey_added'
   | 'passkey_removed'
+  | 'sso_linked'
+  | 'sso_unlinked'
   | 'disabled'
   | 'enabled'
   | 'admin_granted'
   | 'admin_revoked'
 
-/** Who did it: the account itself, an admin (named as they were then), or a server command. */
+/**
+ * Who did it: the account itself, an admin (named as they were then), a server command, or the
+ * identity service (SCIM, or the admin group at an SSO login), by its configured name.
+ */
 export type SecurityActor =
   | { readonly kind: 'self' }
   | { readonly kind: 'admin'; readonly userId: UserId; readonly name: string }
   | { readonly kind: 'server' }
+  | { readonly kind: 'idp'; readonly name: string }
 
 /** One line of an account's own security record. Only ever added; nothing changes or removes one. */
 export type SecurityEvent = {
@@ -77,7 +89,7 @@ export type SecurityEvent = {
   /** The browser that did it, when one did. */
   readonly device: string | null
   readonly ip: string | null
-  /** A passkey's name. */
+  /** A passkey's name, or the account name at the identity service. */
   readonly label: string | null
   readonly at: string
 }
@@ -152,18 +164,20 @@ type UserRow = {
   name: string
   is_admin: number
   disabled_at: string | null
+  disabled_by: DisabledBy | null
   timezone: string
   has_password: number
   created_at: string
 }
 const userCols =
-  'id, username, name, is_admin, disabled_at, timezone, password_hash IS NOT NULL AS has_password, created_at'
+  'id, username, name, is_admin, disabled_at, disabled_by, timezone, password_hash IS NOT NULL AS has_password, created_at'
 const toUser = (r: UserRow): UserFacts => ({
   id: r.id as UserId,
   username: r.username,
   name: r.name,
   isAdmin: r.is_admin === 1,
   disabled: r.disabled_at !== null,
+  disabledBy: r.disabled_by,
   timezone: r.timezone,
   hasPassword: r.has_password === 1,
   createdAt: r.created_at,
@@ -247,14 +261,19 @@ const toInvite = (r: InviteRow): InviteFacts => ({
 })
 
 /** Site-wide settings and their values when no row exists. */
-export const siteSettingDefaults = { password_login: 'on' } as const
+export const siteSettingDefaults = {
+  password_login: 'on',
+  /** The issuer that SSO-only login was turned on for, or ''. It applies only while that issuer is configured. */
+  sso_only: '',
+} as const
 export type SiteSetting = keyof typeof siteSettingDefaults
 
-/** What opened a login. Removing a password or a passkey ends the logins it opened. */
+/** What opened a login. Removing a password, a passkey or the SSO link ends the logins it opened. */
 export type LoginMethod =
   | { readonly kind: 'password' }
   | { readonly kind: 'passkey'; readonly passkeyId: PasskeyId }
   | { readonly kind: 'link' }
+  | { readonly kind: 'sso' }
 
 type LinkRow = {
   id: string
@@ -290,13 +309,16 @@ type EventRow = {
   at: string
 }
 const eventCols = 'id, kind, by_kind, by_user, by_name, device, ip, label, at'
+const toActor = (r: EventRow): SecurityActor => {
+  if (r.by_kind === 'admin' && r.by_user)
+    return { kind: 'admin', userId: r.by_user as UserId, name: r.by_name ?? r.by_user }
+  if (r.by_kind === 'idp') return { kind: 'idp', name: r.by_name ?? 'SSO' }
+  return { kind: r.by_kind === 'server' ? 'server' : 'self' }
+}
 const toEvent = (r: EventRow): SecurityEvent => ({
   id: r.id,
   kind: r.kind,
-  by:
-    r.by_kind === 'admin' && r.by_user
-      ? { kind: 'admin', userId: r.by_user as UserId, name: r.by_name ?? r.by_user }
-      : { kind: r.by_kind === 'server' ? 'server' : 'self' },
+  by: toActor(r),
   device: r.device,
   ip: r.ip,
   label: r.label,
@@ -308,16 +330,18 @@ type LoginRow = {
   user_id: string
   device: string
   ip: string | null
+  method: LoginMethod['kind'] | null
   created_at: string
   last_used_at: string
   expires_at: string
 }
-const loginCols = 'id, user_id, device, ip, created_at, last_used_at, expires_at'
+const loginCols = 'id, user_id, device, ip, method, created_at, last_used_at, expires_at'
 const toLogin = (r: LoginRow): LoginFacts => ({
   id: r.id as LoginId,
   userId: r.user_id as UserId,
   device: r.device,
   ip: r.ip,
+  method: r.method,
   createdAt: r.created_at,
   lastUsedAt: r.last_used_at,
   expiresAt: r.expires_at,
@@ -385,6 +409,8 @@ export function createAinaDb(db: Db) {
   return {
     db,
     transaction,
+    /** SSO links, and the directory an identity service keeps over SCIM (store/identities.ts). */
+    ...createIdentityTables(db, transaction),
 
     /**
      * A new account always comes with its notes project, in the same transaction. `id` is given when a
@@ -432,21 +458,30 @@ export function createAinaDb(db: Db) {
       return { userId, notesProjectId }
     },
 
-    disableUser(id: UserId): void {
-      db.run('UPDATE users SET disabled_at = ? WHERE id = ? AND disabled_at IS NULL', [now(), id])
+    /** An admin's word outlasts the identity service's, so it takes over an account that one disabled. */
+    disableUser(id: UserId, by: DisabledBy = 'admin'): void {
+      db.run(
+        `UPDATE users SET disabled_at = COALESCE(disabled_at, ?), disabled_by = ?
+         WHERE id = ? AND (disabled_at IS NULL OR ? = 'admin')`,
+        [now(), by, id, by],
+      )
     },
 
     enableUser(id: UserId): void {
-      db.run('UPDATE users SET disabled_at = NULL WHERE id = ?', [id])
+      db.run('UPDATE users SET disabled_at = NULL, disabled_by = NULL WHERE id = ?', [id])
     },
 
     setAdmin(id: UserId, isAdmin: boolean): void {
       db.run('UPDATE users SET is_admin = ? WHERE id = ?', [isAdmin ? 1 : 0, id])
     },
 
-    /** Admins whose account is not disabled. */
-    activeAdminCount(): number {
-      return db.get<{ n: number }>('SELECT count(*) AS n FROM users WHERE is_admin = 1 AND disabled_at IS NULL')?.n ?? 0
+    /** Admins whose account is not disabled, `without` one account. */
+    activeAdminCount(without: UserId | null = null): number {
+      const r = db.get<{ n: number }>(
+        'SELECT count(*) AS n FROM users WHERE is_admin = 1 AND disabled_at IS NULL AND id IS NOT ?',
+        [without],
+      )
+      return r?.n ?? 0
     },
 
     /** Oldest first. */
@@ -725,17 +760,11 @@ export function createAinaDb(db: Db) {
      * method, except `keep`. Returns how many ended.
      */
     deleteLoginsOpenedBy(userId: UserId, method: Exclude<LoginMethod, { kind: 'link' }>, keep: LoginId): number {
-      const opened =
-        method.kind === 'password'
-          ? db.run("DELETE FROM logins WHERE user_id = ? AND id != ? AND (method IS NULL OR method = 'password')", [
-              userId,
-              keep,
-            ])
-          : db.run(
-              "DELETE FROM logins WHERE user_id = ? AND id != ? AND (method IS NULL OR (method = 'passkey' AND passkey_id = ?))",
-              [userId, keep, method.passkeyId],
-            )
-      return opened.changes
+      const passkeyId = method.kind === 'passkey' ? method.passkeyId : null
+      return db.run(
+        'DELETE FROM logins WHERE user_id = ? AND id != ? AND (method IS NULL OR (method = ? AND passkey_id IS ?))',
+        [userId, keep, method.kind, passkeyId],
+      ).changes
     },
 
     loginByHash(hash: string): LoginFacts | null {
@@ -833,7 +862,7 @@ export function createAinaDb(db: Db) {
           event.kind,
           by.kind,
           by.kind === 'admin' ? by.userId : null,
-          by.kind === 'admin' ? by.name : null,
+          by.kind === 'admin' || by.kind === 'idp' ? by.name : null,
           event.device,
           event.ip,
           event.label,
