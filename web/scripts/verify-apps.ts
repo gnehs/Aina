@@ -35,9 +35,11 @@ const BOB = { username: 'bob', displayName: '小布', password: 'verify-only-pas
 /**
  * Statuses the pages get on purpose: no login yet or one that ended, and an app that may not be opened.
  * And Chromium's advice about iframes, which it also gives for a page that sandboxes itself.
+ * And, until apps are served from Aina's own address (feat/app-path), Aina's CSP refusing the frame on
+ * the APP node: verify-app-frame.ts checks that screen with stand-in pages.
  */
 const EXPECTED =
-  /Failed to load resource: the server responded with a status of (401|404)|^An iframe which has both allow-scripts and allow-same-origin/
+  /Failed to load resource: the server responded with a status of (401|404)|^An iframe which has both allow-scripts and allow-same-origin|^CSP frame-src blocked http:\/\/[a-z0-9-]+\.localhost|^Framing 'http:\/\/[a-z0-9-]+\.localhost/
 
 const PUBLISH: Record<string, string> = {
   empty: 'apps-new',
@@ -471,6 +473,13 @@ try {
   }
   const nodeUrl = () => `${BASE}/p/${projectId}/n/${node}`
   const version = (p: Page, n: number) => p.locator(`.app-version[data-version="${n}"]`)
+  const details = page.locator('#node-details')
+  const openDetails = async () => {
+    await page.getByRole('button', { name: '詳細資訊', exact: true }).waitFor()
+    if (!(await details.isVisible())) await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
+    await details.waitFor()
+  }
+  const liveIs = (n: number) => details.getByRole('heading', { name: `上線版：第 ${n} 版` }).waitFor()
   /** Clicks a link that opens a tab of its own, and hands that tab over. */
   const popup = async (p: Page, click: () => Promise<void>) => {
     const [tab] = await Promise.all([p.waitForEvent('popup'), click()])
@@ -510,8 +519,9 @@ try {
     node = page.url().split('/n/')[1] ?? ''
     await call(page, 'tree.rename_node', { projectId, nodeId: node, basis: await basis(), title: '行程地圖' })
     await page.goto(nodeUrl())
+    await openDetails()
     await version(page, 1).waitFor()
-    await page.getByText('還沒有上線。').waitFor()
+    await details.getByText('還沒有上線。').waitFor()
     await page.getByLabel('Git 位址').waitFor()
     await shot(page, 'empty')
     const tab = await popup(page, () => page.getByRole('link', { name: '預覽第 1 版' }).click())
@@ -558,7 +568,11 @@ try {
     const asks = page.getByRole('region', { name: `${AGENT} 請你把第 2 版上線` })
     await asks.waitFor()
     await shot(page, 'request')
-    const tab = await popup(page, () => asks.getByRole('link', { name: '預覽第 2 版' }).click())
+    const tab = await popup(page, () =>
+      version(page, 2)
+        .getByRole('link', { name: /^預覽第 2 版/ })
+        .click(),
+    )
     await tab.getByRole('cell', { name: '清水寺' }).waitFor()
     await tab.getByText('小安', { exact: true }).waitFor()
     assert((await tab.getByRole('button', { name: '新增' }).count()) === 0, 'a preview offers no writing')
@@ -577,8 +591,13 @@ try {
     await dialog.getByText('讀取和寫入').waitFor()
     await shot(page, 'publish')
     await dialog.getByRole('button', { name: '上線', exact: true }).click()
-    await page.getByRole('heading', { name: '上線版：第 2 版' }).waitFor()
-    const tab = await popup(page, () => page.getByRole('link', { name: /^開啟 APP/ }).click())
+    await liveIs(2)
+    const tab = await popup(page, () =>
+      details
+        .getByRole('region', { name: /^上線版/ })
+        .getByRole('link', { name: /^在新分頁開啟/ })
+        .click(),
+    )
     await tab.getByRole('cell', { name: '清水寺' }).waitFor()
     live = new URL(tab.url()).origin
     assert(live !== BASE && live.endsWith(`.localhost:${PORT}`), live)
@@ -605,7 +624,7 @@ try {
     await tab.getByRole('cell', { name: '錦市場' }).waitFor()
     await tab.close()
     await page.goto(`${BASE}/p/${projectId}/n/${trips}`)
-    await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
+    await openDetails()
     await page
       .locator('#node-details')
       .getByRole('button', { name: /的動作$/ })
@@ -619,7 +638,8 @@ try {
     const { folder } = await refresh()
     await push({ [`${folder}/src/main.tsx`]: "import { map } from 'leaflet'\nmap('x')\n" }, '換成地圖')
     await page.goto(nodeUrl())
-    await page.getByText('最新的程式建置失敗，有 1 個問題').waitFor()
+    await openDetails()
+    await details.getByText('最新的程式建置失敗，有 1 個問題').waitFor()
     await page.getByText(`${folder}/src/main.tsx 第 1 行`).waitFor()
     await shot(page, 'failed')
     const broken = await refresh()
@@ -627,15 +647,15 @@ try {
     assert((await page.request.get(live)).ok(), 'the live version still opens')
 
     await push({ [`${folder}/src/main.tsx`]: tripsApp(trips, '京都行程') }, '改標題')
-    await page.getByRole('button', { name: '把第 3 版上線' }).click()
+    await details.getByRole('button', { name: '把第 3 版上線' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
-    await page.getByRole('heading', { name: '上線版：第 3 版' }).waitFor()
+    await liveIs(3)
     const tab = await page.context().newPage()
     await tab.goto(live)
     await tab.getByRole('heading', { name: '京都行程' }).waitFor()
     const started = performance.now()
     await page.getByRole('button', { name: '回到第 2 版' }).click()
-    await page.getByRole('heading', { name: '上線版：第 2 版' }).waitFor()
+    await liveIs(2)
     measured.push(`按下回到上一版到生效：${Math.round(performance.now() - started)} ms`)
     await tab.reload()
     await tab.getByRole('heading', { name: '行程地圖' }).waitFor()
@@ -753,16 +773,23 @@ try {
     const phone = await open(browser, { mobile: true, state: await ann.context.storageState() })
     const m = phone.page
     await m.goto(nodeUrl())
+    await m.getByRole('button', { name: '詳細資訊', exact: true }).tap()
     await version(m, 3).waitFor()
     await shot(m, 'mobile-dark')
     await checkNoOverflow(m, '.main')
     const icons = await checkIconsOpaque(m)
     assert(icons.length === 0, icons.join('; '))
-    for (const b of await m.locator('.app-page .button').all()) {
+    for (const b of await m.locator('.app-details .button').all()) {
       const box = await b.boundingBox()
       assert(!box || box.height >= 44, `a ${box?.height}px button on a phone`)
     }
-    const tab = await popup(m, () => m.getByRole('link', { name: /^開啟 APP/ }).tap())
+    const tab = await popup(m, () =>
+      m
+        .locator('#node-details')
+        .getByRole('region', { name: /^上線版/ })
+        .getByRole('link', { name: /^在新分頁開啟/ })
+        .tap(),
+    )
     await tab.getByRole('cell', { name: '清水寺' }).waitFor()
     await shot(tab, 'mobile-app')
     await checkNoOverflow(tab, 'main')
@@ -809,9 +836,13 @@ try {
     )
     const { latest } = await refresh()
     await page.goto(nodeUrl())
-    await page.getByRole('button', { name: `把第 ${latest?.number} 版上線` }).click()
+    await openDetails()
+    await details
+      .getByRole('button', { name: `把第 ${latest?.number} 版上線` })
+      .first()
+      .click()
     await page.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
-    await page.getByRole('heading', { name: `上線版：第 ${latest?.number} 版` }).waitFor()
+    await liveIs(latest?.number ?? 0)
     const tab = await page.context().newPage()
     await tab.goto(live)
     await tab.getByRole('heading', { name: '各地行程' }).waitFor()

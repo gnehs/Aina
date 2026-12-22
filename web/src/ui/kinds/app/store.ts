@@ -1,0 +1,117 @@
+/**
+ * One app node as the main area and the details column both see it: what the server says of it, and
+ * which version the person chose to preview. It lasts while either of them shows the node, so coming
+ * back to a node starts at the live version again.
+ */
+import { useMemo, useSyncExternalStore } from 'react'
+import { api } from '../../../api/client'
+import type { Output } from '../../../api/contract'
+import { can, isReadOnly, type NodeId, type Project, type ProjectId } from '../../../domain'
+import { useRoute } from '../../../state/router'
+import { useWorkspace } from '../../../state/workspace'
+
+export type App = Output<'apps.get'>
+export type Version = App['versions'][number]
+
+const POLL_MS = 4000
+const BUILDING_POLL_MS = 1000
+
+type State = { readonly app: App | null; readonly failed: boolean; readonly preview: string | null }
+
+function createStore(projectId: ProjectId, nodeId: NodeId, gone: () => void) {
+  let state: State = { app: null, failed: false, preview: null }
+  const listeners = new Set<() => void>()
+  let latest = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const set = (next: Partial<State>) => {
+    state = { ...state, ...next }
+    for (const l of listeners) l()
+  }
+  const load = async () => {
+    const mine = ++latest
+    try {
+      const app = await api.call('apps.get', { projectId, nodeId })
+      if (mine === latest) set({ app, failed: false })
+    } catch {
+      if (mine === latest) set({ failed: true })
+    }
+  }
+  /** Asked again every few seconds while the page is visible, and sooner while it builds. */
+  const tick = async () => {
+    clearTimeout(timer)
+    if (document.visibilityState === 'visible') await load()
+    clearTimeout(timer)
+    if (listeners.size) timer = setTimeout(() => void tick(), state.app?.building ? BUILDING_POLL_MS : POLL_MS)
+  }
+  const wake = () => void tick()
+
+  return {
+    projectId,
+    nodeId,
+    load,
+    get: () => state,
+    show: (preview: string | null) => set({ preview }),
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+      if (listeners.size === 1) {
+        document.addEventListener('visibilitychange', wake)
+        window.addEventListener('focus', wake)
+        wake()
+      }
+      return () => {
+        listeners.delete(listener)
+        // React takes a subscription away and puts it back within one task.
+        queueMicrotask(() => {
+          if (listeners.size) return
+          clearTimeout(timer)
+          document.removeEventListener('visibilitychange', wake)
+          window.removeEventListener('focus', wake)
+          gone()
+        })
+      }
+    },
+  }
+}
+export type AppStore = ReturnType<typeof createStore>
+
+const stores = new Map<string, AppStore>()
+function storeOf(projectId: ProjectId, nodeId: NodeId): AppStore {
+  const key = `${projectId}/${nodeId}`
+  const found = stores.get(key)
+  if (found) return found
+  const store = createStore(projectId, nodeId, () => stores.delete(key))
+  stores.set(key, store)
+  return store
+}
+
+export type Opened = {
+  readonly store: AppStore
+  readonly project: Project
+  readonly developer: boolean
+  readonly owner: boolean
+}
+
+/** The app node the address names, and what this person may do with it. */
+export function useOpened(): Opened | null {
+  const route = useRoute()
+  const project = useWorkspace((s) =>
+    route.name === 'node' ? s.projects.find((p) => p.id === route.projectId) : undefined,
+  )
+  const projectId = project?.id
+  const nodeId = route.name === 'node' ? route.nodeId : null
+  const store = useMemo(() => (projectId && nodeId ? storeOf(projectId, nodeId) : null), [projectId, nodeId])
+  if (!project || !store) return null
+  return {
+    store,
+    project,
+    developer: can(project, 'develop'),
+    owner: can(project, 'owner') && !isReadOnly(project),
+  }
+}
+
+export function useAppState(store: AppStore) {
+  const state = useSyncExternalStore(store.subscribe, store.get)
+  const preview = state.app?.versions.find((v) => v.buildId === state.preview) ?? null
+  return { app: state.app, failed: state.failed, preview }
+}
