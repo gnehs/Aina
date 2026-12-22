@@ -512,5 +512,5 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 264. **跑過的指令記成 `event`，不混進修改。** 瀏覽器的動作本來就記成 `event`：沒有列、不能撤銷。指令和改過的允許清單也一樣，和修改寫在同一個 `log.db`，`history.list_changes` 用 `kind` 選要哪一種。平常的清單不列，終端機節點的紀錄只列這種。
 265. **指令文字只給有「開發」的人看。** 紀錄對其他成員只說有人跑了指令，因為他們本來就看不到輸出。
 266. **`terminal.run` 是 `platform` 動作，但有 `mutates`。** 它不寫資料庫，沒有 `basis`；標了 `mutates`，Agent 就要附 `reason`。
-267. **網頁的即時連線共用 `ui/kinds/live-socket.ts`。** 斷線重連、背景時暫停、同一頁的畫面和詳細資訊共用一條，瀏覽器和終端機都用這份，各自只寫收到什麼要做什麼。
+267. **網頁的即時連線共用 `ui/kinds/live-socket.ts`。** 斷線重連、分得出「斷線」和「不能再看」、同一頁的畫面和詳細資訊共用一條，瀏覽器和終端機都用這份，各自只寫收到什麼要做什麼。
 268. **xterm.js 靠攔截 `setAttribute('style')` 和 `<style>` 才能在現在的 CSP 下上色。** 攔截只在 `emulator.ts`，把樣式改走 CSSOM 和 constructed stylesheet。不放寬 CSP 是因為它對整個 Aina 有效，不只終端機。套件是 `@xterm/xterm` 和 `@xterm/addon-unicode11`（emoji 佔 2 格），都是 MIT，沒有其他依賴。
