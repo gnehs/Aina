@@ -46,9 +46,9 @@ const pause = (ms: number, signal: AbortSignal | undefined) =>
 /** Trouble on the way, which goes by; everything else the server refused for a reason. */
 const passing = (e: unknown) => e instanceof ApiError && (e.code === 'offline' || e.code === 'internal')
 
-async function refuseUnreadable(file: Blob) {
+async function bytesOf(piece: Blob): Promise<ArrayBuffer> {
   try {
-    await file.slice(0, 1).arrayBuffer()
+    return await piece.arrayBuffer()
   } catch {
     throw new ApiError({ code: 'invalid', message: '讀不到這個檔案，它可能被改過或移走了。請重新選一次' })
   }
@@ -63,7 +63,6 @@ async function sendAll(uploadId: string, chunkBytes: number, file: Blob, { onPro
   const again = async (problem: unknown) => {
     const ms = waits[tries++]
     if (ms === undefined) throw problem
-    await refuseUnreadable(file)
     await pause(ms, signal)
   }
   for (;;) {
@@ -71,7 +70,7 @@ async function sendAll(uploadId: string, chunkBytes: number, file: Blob, { onPro
     const piece = ask ? file.slice(0, 0) : file.slice(sent, sent + chunkBytes)
     try {
       const onSent = (bytes: number) => onProgress?.(Math.min(from + bytes, file.size), file.size)
-      const arrived = await sendPiece(uploadId, sent, piece, { onSent, signal })
+      const arrived = await sendPiece(uploadId, sent, await bytesOf(piece), { onSent, signal })
       if (!('received' in arrived)) return arrived.value
       sent = arrived.received
       if (sent !== from) tries = 0

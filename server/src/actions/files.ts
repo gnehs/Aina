@@ -48,6 +48,8 @@ type AppUpload = NonNullable<UploadRecord['app']>
 export const filePolicy = {
   /** What the web sends in one request. A dropped connection loses at most this much. */
   chunkBytes: 8 * 1024 * 1024,
+  /** The same for an app: the most a tab in which an agent tries it out can send (browser/app-requests.ts). */
+  appChunkBytes: 4 * 1024 * 1024,
   /** How long a link may wait to be used. An upload through it is then kept like any other. */
   linkMs: 15 * 60_000,
   /** An unfinished upload is kept this long after its last byte arrived. */
@@ -221,10 +223,8 @@ export function createFiles(deps: FileDeps) {
   /** Whether the login or token behind a session, checked when its request began, has stopped working since. */
   const ended = (session: Session): boolean => {
     const { actor, app } = session
-    const grantee: Grantee | null =
-      app && actor.kind === 'human'
-        ? { kind: 'login', userId: actor.userId, loginId: actor.loginId, via: 'web' }
-        : granteeOf(session)
+    // An app is opened with a login, or by an agent that tries it out with its token.
+    const grantee = granteeOf(app ? { actor, via: { kind: actor.kind === 'agent' ? 'mcp' : 'web' } } : session)
     return grantee === null || deps.resume(grantee) === null
   }
 
@@ -269,7 +269,7 @@ export function createFiles(deps: FileDeps) {
     const dir = dirs(projectId).uploads
     let projectFull = false
     // Access is asked for at the start of every piece, so an app does not get to choose how long one is.
-    const piece = r.app ? (offset ?? 0) + filePolicy.chunkBytes : Number.POSITIVE_INFINITY
+    const piece = r.app ? (offset ?? 0) + filePolicy.appChunkBytes : Number.POSITIVE_INFINITY
     const limit = () => {
       const left = r.link ? room(projectId, r.id) : r.maxBytes
       projectFull = left < r.maxBytes
@@ -293,8 +293,8 @@ export function createFiles(deps: FileDeps) {
   const tooLong = (r: UploadRecord) =>
     r.link
       ? text.files.rules.linkTooBig(r.maxBytes)
-      : r.app && r.maxBytes > filePolicy.chunkBytes
-        ? text.files.rules.pieceTooLong(filePolicy.chunkBytes)
+      : r.app && r.maxBytes > filePolicy.appChunkBytes
+        ? text.files.rules.pieceTooLong(filePolicy.appChunkBytes)
         : text.files.rules.longerThanSaid(r.maxBytes)
 
   /** What platform actions and `prepare` get, as ctx.services.files. */
@@ -337,7 +337,7 @@ export function createFiles(deps: FileDeps) {
         { folder, name, size, maxBytes: size, sha256: null, link: null, app },
         filePolicy.appUploadIdleMs,
       )
-      return { uploadId: r.id, folder, name, chunkBytes: filePolicy.chunkBytes }
+      return { uploadId: r.id, folder, name, chunkBytes: filePolicy.appChunkBytes }
     },
 
     async cancelUpload(h: WriteHandle, id: UploadId): Promise<void> {

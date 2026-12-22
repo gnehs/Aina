@@ -95,8 +95,7 @@ export type Grantee =
   | { readonly kind: 'token'; readonly tokenId: TokenId; readonly via: 'web' | 'mcp' }
 
 /** null for automations and other surfaces, which make no links and no uploads. */
-export function granteeOf(session: Session): Grantee | null {
-  const { actor, via } = session
+export function granteeOf({ actor, via }: Pick<Session, 'actor' | 'via'>): Grantee | null {
   if (via.kind !== 'web' && via.kind !== 'mcp') return null
   switch (actor.kind) {
     case 'human':

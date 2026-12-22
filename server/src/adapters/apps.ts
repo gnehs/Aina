@@ -363,7 +363,10 @@ export function createAppSite(deps: {
       const value = visit.by === 'member' ? web.me(visit.session, app, place.at.kind !== 'live') : nobody
       return json(JSON.stringify({ ok: true, value }))
     }
+    // A preview is refused further on, in the words everybody gets.
+    const held = trial !== null && !trial.mayWrite && place.at.kind === 'live'
     if (request.method === 'PUT' && what === 'uploads' && visit.by === 'member') {
+      if (held) return failure('not_allowed', t.rules.held, 409)
       return uploads.append(visit.session, request, { projectId: app.projectId, uploadId: more.join('/') })
     }
     if (request.method !== 'POST' || (what !== 'api' && what !== 'error')) {
@@ -391,7 +394,7 @@ export function createAppSite(deps: {
     const outcome =
       visit.by === 'visitor'
         ? await deps.visitorInvoke(name, visit.visitor, input)
-        : await act(def?.app ? def : null, visit.session, input, trial && { ...trial, app: app.title, place })
+        : await act(def?.app ? def : null, visit.session, input, trial && { app: app.title, held })
     return json(renderOutcome(outcome), statusOf(outcome))
   }
 
@@ -399,14 +402,11 @@ export function createAppSite(deps: {
     def: ActionDef | null,
     session: Session,
     input: Readonly<Record<string, unknown>> | null,
-    trial: { readonly mayWrite: boolean; readonly app: string; readonly place: AppPlace } | null,
+    trial: { readonly app: string; readonly held: boolean } | null,
   ): Promise<Outcome<unknown>> {
     if (!def) return { ok: false, error: { ...notFound, message: t.http.notFound } }
     if (!trial || !mutates(def)) return deps.invoke(def, session, input)
-    // A preview is refused further on, in the words everybody gets.
-    if (!trial.mayWrite && trial.place.at.kind === 'live') {
-      return { ok: false, error: { code: 'not_allowed', message: t.rules.held } }
-    }
+    if (trial.held) return { ok: false, error: { code: 'not_allowed', message: t.rules.held } }
     return deps.invoke(def, session, input && { ...input, reason: t.trying(trial.app) })
   }
 
