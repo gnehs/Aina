@@ -804,7 +804,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     } else {
       await page.keyboard.press('ControlOrMeta+K')
     }
-    const input = page.getByRole('combobox', { name: '搜尋節點、專案或指令' })
+    const input = page.getByRole('combobox', { name: '搜尋節點、檔案、專案或指令' })
     await input.waitFor()
     await input.fill(n.database)
     const hit = page.getByRole('option', { name: n.database }).first()
@@ -842,7 +842,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     } else {
       await page.keyboard.press('ControlOrMeta+K')
     }
-    const input = page.getByRole('combobox', { name: '搜尋節點、專案或指令' })
+    const input = page.getByRole('combobox', { name: '搜尋節點、檔案、專案或指令' })
     await input.fill(n.database)
     const hit = page.getByRole('option', { name: n.database }).first()
     await hit.waitFor()
