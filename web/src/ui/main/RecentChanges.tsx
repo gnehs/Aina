@@ -15,7 +15,7 @@ import { actorName, failureOf, notify, reportFailure } from '../../state/feedbac
 import { nodeById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
-import { ChangeReason } from '../share/ChangeReason'
+import { appOf, ChangeReason } from '../share/ChangeReason'
 
 type UndoConflict = Extract<ActionError, { code: 'undo_conflict' }>['conflicts'][number]
 type Target = Omit<Input<'history.undo'>, 'projectId' | 'resolutions'>
@@ -49,6 +49,8 @@ const titleOf = (row: Row) => {
   if (row && typeof row.name === 'string') return row.name
   return cellsOf(row) ?? mdOf(row)
 }
+/** What is live changes only by publishing, and git history only grows: the server undoes neither. */
+const isAppChange = (c: Change) => c.action === 'apps.push' || c.action === 'apps.publish'
 const isDocChange = (c: Change) => c.rows.some((r) => r.table === '_aina_doc_blocks')
 
 /** Up to three of a doc change's blocks, each with its text before and after. */
@@ -131,6 +133,13 @@ export function describe(c: Change): string {
       return d.restore(title)
     case 'tree.set_icon':
       return d.icon(title)
+    case 'apps.push':
+      return c.detail?.change === 'app_pushed' ? d.appPushed(c.detail.message) : d.rows(c.rows.length)
+    case 'apps.publish': {
+      const node = c.rows[0]?.node
+      const name = (node && nodeById(node)?.title) ?? text.history.untitledRow
+      return c.detail?.change === 'app_published' ? d.appPublished(name, c.detail) : d.rows(c.rows.length)
+    }
     case 'history.undo':
       return d.undo(c.undoes.length)
     case 'sheet.apply':
@@ -340,14 +349,14 @@ export function RecentChanges({
                 <span className="change-text">
                   <span className="change-title">{describe(c)}</span>
                   <span className="change-meta">
-                    {text.history.by(actorName(c.actor), relativeTime(c.at))}
+                    {text.history.by([actorName(c.actor), appOf(c)].filter(Boolean).join(' '), relativeTime(c.at))}
                     <span className="muted">（{absoluteTime(c.at)}）</span>
                   </span>
                   <ChangeReason change={c} />
                   {isDocChange(c) && c.detail?.change !== 'imported' ? <DocRows change={c} /> : null}
                   {c.detail?.change === 'database' ? <DatabaseCells detail={c.detail} /> : null}
                 </span>
-                {readOnly ? null : undone.has(c.id) ? (
+                {readOnly || isAppChange(c) ? null : undone.has(c.id) ? (
                   <span className="change-undone">{text.history.undone}</span>
                 ) : (
                   <span className="change-actions">

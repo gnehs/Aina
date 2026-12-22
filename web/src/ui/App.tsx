@@ -15,13 +15,18 @@ export function App() {
   useEffect(() => {
     void workspace.boot()
   }, [])
+  // Someone came from an agent-made page to log in. Now that they are, the server sends them back to it.
+  const passingThrough = status === 'ready' && location.pathname === '/open-app'
   useEffect(() => {
-    if (status === 'ready') announceSsoFailure()
-  }, [status])
+    if (passingThrough) location.replace(`/auth/app${location.search}`)
+    else if (status === 'ready') announceSsoFailure()
+  }, [status, passingThrough])
 
   return (
     <>
-      {status === 'ready' ? (
+      {passingThrough ? (
+        <Boot />
+      ) : status === 'ready' ? (
         <OnDemand key="shell" of={shell} fallback={<Boot />} />
       ) : status === 'signed-out' ? (
         <OnDemand key="login" of={loginPage} fallback={<Boot />} />

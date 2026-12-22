@@ -2105,6 +2105,9 @@ textarea {
   &[data-kind="database"] {
     --kind-color: light-dark(#a35a14, #e9a85a);
   }
+  &[data-kind="app"] {
+    --kind-color: light-dark(#14808a, #5fc4cd);
+  }
   &[data-kind="project"] {
     --kind-color: light-dark(#6b55c0, #ab9cf0);
   }

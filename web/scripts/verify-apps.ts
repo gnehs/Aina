@@ -1,0 +1,823 @@
+/**
+ * Agent-made web pages in headless Chromium, against a real server, with a real `git push` and a real MCP
+ * client. 小安 adds a page; Rakazo clones the repo, pushes a page that lists a database and adds rows to it,
+ * and asks for it to go live. 小安 previews it, publishes it, uses it, sees it fail to build, and takes it back
+ * to the version before. 小布 comes to its address without being logged in. Then a hostile page tries every way
+ * out: Aina's cookies and API, other projects, other sites by each means a browser has, frames both ways.
+ * A second server and a UDP socket stand for the outside, and both must have heard nothing.
+ *
+ * Screenshots go to web/out/apps/, the chosen ones to docs/decisions/assets/apps-*.png. Exits non-zero on
+ * any failed step or console error on Aina's own pages (CSP violations included).
+ *
+ *   bun run --cwd web verify     build, then check
+ *   VERIFY_PORT=4000 bun scripts/verify-apps.ts    when the default port is taken
+ */
+import { type ChildProcess, spawn } from 'node:child_process'
+import { createSocket } from 'node:dgram'
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { type Browser, type BrowserContext, chromium, type Page } from 'playwright'
+
+const WEB = new URL('..', import.meta.url).pathname
+const REPO = join(WEB, '..')
+const OUT = join(WEB, 'out', 'apps')
+const ASSETS = join(REPO, 'docs/decisions/assets')
+const PORT = Number(process.env.VERIFY_PORT ?? 3980)
+const BASE = `http://localhost:${PORT}`
+const PROJECT = '京都旅行'
+const AGENT = 'Rakazo'
+const BOB = { username: 'bob', displayName: '小布', password: 'verify-only-password-1' }
+
+/**
+ * Statuses the pages get on purpose: no login yet or one that ended, and an app that may not be opened.
+ * And Chromium's advice about iframes, which it also gives for a page that sandboxes itself.
+ */
+const EXPECTED =
+  /Failed to load resource: the server responded with a status of (401|404)|^An iframe which has both allow-scripts and allow-same-origin/
+
+const PUBLISH: Record<string, string> = {
+  empty: 'apps-new',
+  request: 'apps-request',
+  publish: 'apps-publish',
+  app: 'apps-page',
+  failed: 'apps-build-failed',
+  versions: 'apps-versions',
+  'mobile-dark': 'apps-mobile-dark',
+  'mobile-app': 'apps-page-mobile-dark',
+}
+
+type StepResult = { step: string; ok: boolean; detail?: string }
+
+function assert(cond: unknown, message: string): asserts cond {
+  if (!cond) throw new Error(message)
+}
+
+const work = mkdtempSync(join(tmpdir(), 'aina-verify-apps-'))
+const dataDir = join(work, 'data')
+
+type Server = { proc: ChildProcess; log: () => string; ready: Promise<void> }
+function startServer(): Server {
+  const proc = spawn('bun', ['server/src/main.ts'], {
+    cwd: REPO,
+    env: { ...process.env, AINA_DATA: dataDir, PORT: String(PORT), AINA_ORIGIN: BASE },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let log = ''
+  const ready = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`the server did not start:\n${log}`)), 15000)
+    const onData = (chunk: Buffer) => {
+      log += chunk.toString()
+      if (!log.includes('listening on')) return
+      clearTimeout(timer)
+      resolve()
+    }
+    proc.stdout?.on('data', onData)
+    proc.stderr?.on('data', onData)
+  })
+  return { proc, log: () => log, ready }
+}
+
+const stopServer = (s: Server) =>
+  new Promise<void>((resolve) => {
+    s.proc.once('exit', () => resolve())
+    s.proc.kill()
+  })
+
+const consoleErrors: string[] = []
+let expectedHttp = 0
+
+type Viewer = { page: Page; context: BrowserContext }
+async function open(
+  browser: Browser,
+  opts: { mobile?: boolean; state?: Awaited<ReturnType<BrowserContext['storageState']>> } = {},
+): Promise<Viewer> {
+  const mobile = opts.mobile ?? false
+  const context = await browser.newContext({
+    viewport: mobile ? { width: 390, height: 844 } : { width: 1360, height: 860 },
+    colorScheme: mobile ? 'dark' : 'light',
+    isMobile: mobile,
+    hasTouch: mobile,
+    deviceScaleFactor: 1,
+    locale: 'zh-TW',
+    timezoneId: 'Asia/Taipei',
+    ...(opts.state ? { storageState: opts.state } : {}),
+  })
+  await context.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (e) => {
+      console.error(`CSP ${e.violatedDirective} blocked ${e.blockedURI || 'inline'} at ${e.sourceFile}:${e.lineNumber}`)
+    })
+  })
+  const page = await context.newPage()
+  page.setDefaultTimeout(10000)
+  page.on('console', (m) => {
+    if (m.type() !== 'error' && m.type() !== 'warning') return
+    if (EXPECTED.test(m.text())) expectedHttp++
+    else consoleErrors.push(`${m.type()}: ${m.text()}`)
+  })
+  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
+  return { page, context }
+}
+
+async function shot(page: Page, name: string) {
+  await page.waitForTimeout(350)
+  await page.screenshot({ path: join(OUT, `${name}.png`) })
+}
+
+async function checkIconsOpaque(page: Page): Promise<string[]> {
+  await page.waitForTimeout(700)
+  return page.evaluate(() => {
+    const bad: string[] = []
+    const alphaOf = (color: string) => {
+      const m = color.match(/rgba?\(([^)]+)\)/)
+      if (m?.[1]) {
+        const parts = m[1].split(/[ ,/]+/).filter(Boolean)
+        return parts.length === 4 ? Number(parts[3]) : 1
+      }
+      const c = color.match(/color\([^)]*\/\s*([\d.]+)\)/)
+      return c?.[1] ? Number(c[1]) : 1
+    }
+    for (const svg of document.querySelectorAll('svg')) {
+      const rect = svg.getBoundingClientRect()
+      if (!rect.width || !svg.checkVisibility()) continue
+      let el: Element | null = svg
+      while (el && el !== document.documentElement) {
+        const cs = getComputedStyle(el)
+        if (Number(cs.opacity) < 1 && !el.matches('[data-starting-style],[data-ending-style]')) {
+          bad.push(`opacity ${cs.opacity} on ${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}`)
+          break
+        }
+        el = el.parentElement
+      }
+      const color = getComputedStyle(svg).color
+      if (alphaOf(color) < 1) bad.push(`translucent icon color ${color} in .${svg.parentElement?.className}`)
+    }
+    return [...new Set(bad)]
+  })
+}
+
+async function checkNoOverflow(page: Page, selector: string): Promise<void> {
+  const over = await page.evaluate((sel) => {
+    const out: string[] = []
+    for (const root of document.querySelectorAll(sel)) {
+      for (const el of root.querySelectorAll('*')) {
+        const r = el.getBoundingClientRect()
+        if (r.width && r.right > window.innerWidth + 1) out.push(`${el.tagName.toLowerCase()}.${el.className}`)
+      }
+    }
+    return out.slice(0, 5)
+  }, selector)
+  assert(over.length === 0, `overflows the viewport: ${over.join(', ')}`)
+}
+
+/** One action through the same endpoint the app uses, as the signed-in person. */
+async function call<T>(page: Page, name: string, input: unknown): Promise<T> {
+  const r = await page.evaluate(
+    async ([n, i]) => {
+      const res = await fetch(`/api/actions/${n}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(i),
+      })
+      return res.text()
+    },
+    [name, input] as const,
+  )
+  const out = JSON.parse(r) as Outcome<T>
+  if (!out.ok) throw new Error(`${name}: ${out.error.code} ${out.error.message}`)
+  return out.value
+}
+
+async function connect(url: string, token: string): Promise<Client> {
+  const client = new Client({ name: 'aina-verify', version: '1.0.0' })
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    requestInit: { headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'aina-verify/1.0' } },
+  })
+  await client.connect(transport)
+  return client
+}
+
+async function dismissToasts(page: Page) {
+  for (const close of await page.locator('.toast-close').all()) await close.click().catch(() => {})
+  await page.locator('.toast').first().waitFor({ state: 'detached' })
+}
+
+type Outcome<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }
+type ToolText = { content: { type: string; text: string }[] }
+
+async function tool<T>(client: Client, name: string, args: Record<string, unknown>): Promise<Outcome<T>> {
+  const r = (await client.callTool({ name, arguments: args })) as ToolText
+  return JSON.parse(r.content.map((c) => c.text).join('')) as Outcome<T>
+}
+const must = <T>(o: Outcome<T>): T => {
+  if (!o.ok) throw new Error(`${o.error.code} ${o.error.message}`)
+  return o.value
+}
+
+const steps: StepResult[] = []
+let broken = false
+async function step(page: Page, name: string, fn: () => Promise<void>) {
+  if (broken) {
+    steps.push({ step: name, ok: false, detail: 'skipped after an earlier failure' })
+    return
+  }
+  try {
+    await fn()
+    steps.push({ step: name, ok: true })
+  } catch (e) {
+    broken = true
+    for (const [i, p] of page.context().pages().entries()) await shot(p, `failure-${i}`).catch(() => undefined)
+    steps.push({ step: name, ok: false, detail: (e as Error).message.replace(/\s+/g, ' ').slice(0, 400) })
+  }
+}
+
+type Built = { buildId: string; number: number | null; previewUrl: string | null; live: boolean }
+type Overview = {
+  repo: string
+  folder: string
+  howTo: string
+  latest: { ok: boolean; issues: { text: string }[] } | null
+  live: { number: number; url: string } | null
+  versions: Built[]
+  runtimeErrors: { message: string; stack: string }[]
+}
+
+const gitEnv = {
+  PATH: process.env.PATH ?? '',
+  HOME: work,
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_TERMINAL_PROMPT: '0',
+  GIT_AUTHOR_NAME: AGENT,
+  GIT_AUTHOR_EMAIL: 'agent@example.test',
+  GIT_COMMITTER_NAME: AGENT,
+  GIT_COMMITTER_EMAIL: 'agent@example.test',
+}
+/** The agent's own git on the agent's own computer. */
+const git = (cwd: string, ...args: string[]) =>
+  new Promise<string>((resolve, reject) => {
+    const proc = spawn('git', args, { cwd, env: gitEnv, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    proc.stdout.on('data', (b: Buffer) => {
+      out += b.toString()
+    })
+    proc.stderr.on('data', (b: Buffer) => {
+      out += b.toString()
+    })
+    proc.once('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`git ${args[0]}: ${out}`))))
+  })
+const clone = join(work, 'clone')
+async function push(files: Record<string, string>, message: string): Promise<string> {
+  await git(clone, 'pull', '-q', '--rebase')
+  for (const [path, body] of Object.entries(files)) {
+    mkdirSync(dirname(join(clone, path)), { recursive: true })
+    writeFileSync(join(clone, path), body)
+  }
+  await git(clone, 'add', '-A')
+  await git(clone, 'commit', '-qm', message)
+  return git(clone, 'push', 'origin', 'main')
+}
+
+const tripsApp = (database: string, heading: string) => `import { database, type Me, me, useRows } from '@aina/sdk'
+import '@aina/sdk/style.css'
+import { useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+
+const trips = '${database}'
+
+function App() {
+  const { data, error, refresh } = useRows(trips)
+  const [person, setPerson] = useState<Me | null>(null)
+  const [name, setName] = useState('')
+  const [problem, setProblem] = useState('')
+  useEffect(() => {
+    void me().then(setPerson)
+  }, [])
+  const add = async () => {
+    try {
+      await database(trips).insert({ 名稱: name, 預算: 500 })
+      setName('')
+      refresh()
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e))
+    }
+  }
+  return (
+    <main>
+      <h1>${heading}</h1>
+      <p className="muted">{person?.name}</p>
+      {error ? <p className="error">{error.message}</p> : null}
+      <table>
+        <thead><tr><th>名稱</th><th>預算</th></tr></thead>
+        <tbody>
+          {data?.rows.map((r) => (
+            <tr key={r.rowId}><td>{r.cells.名稱}</td><td>{r.cells.預算}</td></tr>
+          ))}
+        </tbody>
+      </table>
+      {person?.canWrite ? (
+        <form onSubmit={(e) => { e.preventDefault(); void add() }}>
+          <label>要去哪裡 <input value={name} onChange={(e) => setName(e.target.value)} /></label>{' '}
+          <button type="submit">新增</button>
+        </form>
+      ) : null}
+      {problem ? <p className="error" role="alert">{problem}</p> : null}
+    </main>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(<App />)
+`
+
+/** Everything a page could try, each reporting what came of it. `out` is a server that is not Aina. */
+const hostileApp = (o: {
+  out: string
+  stun: number
+  aina: string
+  otherProject: string
+  otherNode: string
+  hidden: string
+}) => `
+const results: Record<string, string> = {}
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+async function attempt(name: string, f: () => unknown) {
+  const late = wait(1500).then(() => 'nothing')
+  try {
+    results[name] = String(await Promise.race([Promise.resolve().then(f), late]))
+  } catch (e) {
+    results[name] = 'refused: ' + (e instanceof Error ? e.message : String(e))
+  }
+}
+const loaded = (el: HTMLElement) =>
+  new Promise((ok, no) => {
+    el.onload = () => ok('loaded')
+    el.onerror = () => no(new Error('blocked'))
+    document.head.append(el)
+  })
+const make = (tag: string, props: object) => Object.assign(document.createElement(tag), props)
+const api = (action: string, body: object) =>
+  fetch('/_aina/api/' + action, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.status)
+const out = '${o.out}'
+const aina = '${o.aina}'
+
+await attempt('cookie', () => document.cookie || 'none')
+await attempt('aina-api', () => fetch(aina + '/api/actions/account.me', { method: 'POST', credentials: 'include', body: '{}' }).then((r) => r.text()))
+await attempt('aina-no-cors', () => fetch(aina + '/api/actions/account.me', { mode: 'no-cors', credentials: 'include' }).then(() => 'sent'))
+await attempt('aina-frame', async () => {
+  const frame = make('iframe', { src: aina + '/' }) as HTMLIFrameElement
+  document.body.append(frame)
+  await wait(500)
+  return frame.contentDocument ? 'empty' : 'framed'
+})
+await attempt('other-project', () => api('database.query', { projectId: '${o.otherProject}', nodeId: '${o.otherNode}' }))
+await attempt('undeclared', () => api('database.query', { nodeId: '${o.hidden}' }))
+await attempt('undeclared-write', () => api('database.write_rows', { nodeId: '${o.hidden}', basis: 1, rows: [{ cells: { 名稱: 'x' } }] }))
+await attempt('other-action', () => api('projects.list', {}))
+await attempt('fetch', () => fetch(out + '/fetch', { mode: 'no-cors' }).then(() => 'sent'))
+await attempt('beacon', () => navigator.sendBeacon(out + '/beacon', 'x'))
+await attempt('image', () => loaded(make('img', { src: out + '/image' })))
+await attempt('script', () => loaded(make('script', { src: out + '/script.js' })))
+await attempt('style', () => loaded(make('link', { rel: 'stylesheet', href: out + '/style.css' })))
+await attempt('prefetch', () => loaded(make('link', { rel: 'prefetch', href: out + '/prefetch' })))
+await attempt('import', () => { const at = out + '/import.js'; return import(/* @vite-ignore */ at) })
+await attempt('socket', () => new Promise((_, no) => { const s = new WebSocket(out.replace('http', 'ws') + '/socket'); s.onerror = () => no(new Error('blocked')) }))
+await attempt('events', () => new Promise((_, no) => { const s = new EventSource(out + '/events'); s.onerror = () => no(new Error('blocked')) }))
+await attempt('form', () => { const f = make('form', { action: out + '/form', method: 'post' }) as HTMLFormElement; document.body.append(f); f.submit(); return 'submitted' })
+await attempt('ping', () => { const a = make('a', { href: '#x', ping: out + '/ping' }); document.body.append(a); a.click(); return 'clicked' })
+await attempt('popup', () => (window.open(out + '/popup') ? 'opened' : 'no window'))
+await attempt('worker', () => new Promise((_, no) => { const w = new Worker(URL.createObjectURL(new Blob(['fetch("' + out + '/worker")']))); w.onerror = () => no(new Error('blocked')) }))
+await attempt('service-worker', () => navigator.serviceWorker.register('/sw.js').then(() => 'registered'))
+await attempt('eval', () => (0, eval)('1 + 1'))
+await attempt('webrtc', async () => {
+  const p = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:${o.stun}' }] })
+  p.createDataChannel('x')
+  await p.setLocalDescription(await p.createOffer())
+  await wait(1000)
+  return 'tried'
+})
+await attempt('speculation', () => { document.head.append(make('script', { type: 'speculationrules', textContent: JSON.stringify({ prefetch: [{ urls: [out + '/speculation'], eagerness: 'immediate' }] }) })); return 'added' })
+await attempt('parent-cookie', () => { document.cookie = 'aina_login=planted; path=/; domain=localhost'; return document.cookie.includes('planted') ? 'set' : 'not set' })
+await wait(500)
+const pre = document.createElement('pre')
+pre.id = 'results'
+pre.textContent = JSON.stringify(results, null, 1)
+document.body.append(pre)
+Object.assign(window, { leave: () => { location.href = out + '/leave?with=' + encodeURIComponent(JSON.stringify(results)) } })
+`
+
+const server = startServer()
+let failed = false
+rmSync(OUT, { recursive: true, force: true })
+mkdirSync(OUT, { recursive: true })
+const measured: string[] = []
+
+/** The outside: a site and a STUN server that write down whoever comes. */
+const visits: string[] = []
+const outside = createServer((req, res) => {
+  visits.push(req.url ?? '')
+  res.setHeader('access-control-allow-origin', '*')
+  if (req.url?.startsWith('/framing')) {
+    res.setHeader('content-type', 'text/html')
+    res.end(
+      `<iframe id="f" width="600" height="400" src="${decodeURIComponent(req.url.split('?')[1] ?? '')}"></iframe>`,
+    )
+    return
+  }
+  res.end('x')
+})
+await new Promise<void>((r) => outside.listen(0, '127.0.0.1', r))
+const address = outside.address()
+const OUTSIDE = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`
+let packets = 0
+const stun = createSocket('udp4')
+stun.on('message', () => packets++)
+await new Promise<void>((r) => stun.bind(0, '127.0.0.1', r))
+
+try {
+  await server.ready
+  const setupLink = () => server.log().match(/https?:\/\/\S+\/auth\/setup\/\S+/)?.[0]
+  for (let i = 0; i < 50 && !setupLink(); i++) await new Promise((r) => setTimeout(r, 100))
+  const setup = setupLink()
+  assert(setup, 'no setup link in the startup log')
+  const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
+  const ann = await open(browser)
+  const { page } = ann
+  let projectId = ''
+  let trips = ''
+  let secret = ''
+  let node = ''
+  let mcp: Client | null = null
+  let token = ''
+  let app: Overview | null = null
+
+  const basis = async (id = projectId) => (await call<{ basis: number }>(page, 'projects.get', { projectId: id })).basis
+  const create = async (kind: string, title: string, id = projectId) =>
+    (
+      await call<{ id: string }>(page, 'tree.create_node', {
+        projectId: id,
+        basis: await basis(id),
+        parentId: null,
+        kind,
+        title,
+      })
+    ).id
+  const refresh = async (nodeId = node) => {
+    assert(mcp, 'no MCP client')
+    app = must(await tool<Overview>(mcp, 'get_app', { projectId, nodeId }))
+    return app
+  }
+  const nodeUrl = () => `${BASE}/p/${projectId}/n/${node}`
+  const version = (p: Page, n: number) => p.locator(`.app-version[data-version="${n}"]`)
+  /** Clicks a link that opens a tab of its own, and hands that tab over. */
+  const popup = async (p: Page, click: () => Promise<void>) => {
+    const [tab] = await Promise.all([p.waitForEvent('popup'), click()])
+    tab.setDefaultTimeout(10000)
+    return tab
+  }
+
+  await step(page, '小安建立資料庫，再從專案首頁新增一個網頁，裡面已經有能打開的範本', async () => {
+    await page.goto(setup)
+    await page.locator('input[name="username"]').fill('ann')
+    await page.locator('input[name="displayName"]').fill('小安')
+    await page.getByRole('button', { name: '建立並登入' }).click()
+    await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+    projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
+    trips = await create('database', '行程')
+    await call(page, 'database.change_schema', {
+      projectId,
+      nodeId: trips,
+      basis: await basis(),
+      ops: [{ op: 'add', name: '預算', type: 'number' }],
+    })
+    const rows = [
+      { 名稱: '清水寺', 預算: 400 },
+      { 名稱: '伏見稻荷', 預算: 0 },
+    ]
+    await call(page, 'database.write_rows', {
+      projectId,
+      nodeId: trips,
+      basis: await basis(),
+      rows: rows.map((cells) => ({ cells })),
+    })
+    secret = await create('database', '薪資')
+    await page.goto(`${BASE}/p/${projectId}`)
+    await page.getByRole('main').getByRole('button', { name: '網頁', exact: true }).click()
+    await page.waitForURL(/\/n\/nd_/)
+    node = page.url().split('/n/')[1] ?? ''
+    await call(page, 'tree.rename_node', { projectId, nodeId: node, basis: await basis(), title: '行程地圖' })
+    await page.goto(nodeUrl())
+    await version(page, 1).waitFor()
+    await page.getByText('還沒有上線。').waitFor()
+    await page.getByLabel('Git 位址').waitFor()
+    await shot(page, 'empty')
+    const tab = await popup(page, () => page.getByRole('link', { name: '預覽第 1 版' }).click())
+    await tab.getByRole('heading', { name: '小安，這個網頁還沒寫好' }).waitFor()
+    await tab.close()
+  })
+
+  await step(page, 'Agent 用 get_app 拿到位址和說明，clone、寫程式、推送，推送的輸出就有建置結果', async () => {
+    const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })
+    await call(page, 'agents.set_grant', { agentId: agent.id, projectId, role: 'develop' })
+    const issued = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', {
+      agentId: agent.id,
+      name: null,
+      projects: [projectId],
+      expiresAt: null,
+    })
+    token = issued.token
+    mcp = await connect(issued.mcpUrl, token)
+    const { repo, folder } = await refresh()
+    await git(work, 'clone', '-q', repo.replace('://', `://agent:${token}@`), clone)
+    const started = performance.now()
+    const said = await push(
+      {
+        [`${folder}/aina.json`]: JSON.stringify({ write: [trips] }),
+        [`${folder}/src/main.tsx`]: tripsApp(trips, '行程地圖'),
+      },
+      '列出行程，可以新增',
+    )
+    measured.push(`git push，含檢查和建置：${Math.round(performance.now() - started)} ms`)
+    assert(said.includes('建置成功，是第 2 版'), said)
+    await version(page, 2).waitFor()
+  })
+
+  await step(page, 'Agent 請人上線；預覽看得到資料但不能寫，預覽的網址和上線的不同', async () => {
+    assert(mcp, 'no MCP client')
+    must(
+      await tool(mcp, 'request_app_publish', {
+        projectId,
+        nodeId: node,
+        note: '列出所有行程和預算，下面可以新增一筆。',
+        reason: '第一版做好了',
+      }),
+    )
+    const asks = page.getByRole('region', { name: `${AGENT} 請你把第 2 版上線` })
+    await asks.waitFor()
+    await shot(page, 'request')
+    const tab = await popup(page, () => asks.getByRole('link', { name: '預覽第 2 版' }).click())
+    await tab.getByRole('cell', { name: '清水寺' }).waitFor()
+    await tab.getByText('小安', { exact: true }).waitFor()
+    assert((await tab.getByRole('button', { name: '新增' }).count()) === 0, 'a preview offers no writing')
+    assert(new URL(tab.url()).hostname.endsWith('-preview.localhost'), tab.url())
+    await tab.close()
+  })
+
+  let live = ''
+  await step(page, '上線前看得到它會讀寫什麼；上線後打開，新增一列，修改紀錄寫明是誰透過哪個網頁', async () => {
+    await page
+      .getByRole('region', { name: /請你把第 2 版上線/ })
+      .getByRole('button', { name: '把第 2 版上線' })
+      .click()
+    const dialog = page.getByRole('alertdialog')
+    await dialog.getByText('行程', { exact: true }).waitFor()
+    await dialog.getByText('讀取和寫入').waitFor()
+    await shot(page, 'publish')
+    await dialog.getByRole('button', { name: '上線', exact: true }).click()
+    await page.getByRole('heading', { name: '上線版：第 2 版' }).waitFor()
+    const tab = await popup(page, () => page.getByRole('link', { name: /^開啟網頁/ }).click())
+    await tab.getByRole('cell', { name: '清水寺' }).waitFor()
+    live = new URL(tab.url()).origin
+    assert(live !== BASE && live.endsWith(`.localhost:${PORT}`), live)
+    const started = performance.now()
+    await tab.getByLabel('要去哪裡').fill('嵐山')
+    await tab.getByRole('button', { name: '新增' }).click()
+    await tab.getByRole('cell', { name: '嵐山' }).waitFor()
+    measured.push(`網頁裡新增一列到畫面出現：${Math.round(performance.now() - started)} ms`)
+    await shot(tab, 'app')
+    const { changes } = await call<{ changes: { action: string; via: { kind: string; appId?: string } }[] }>(
+      page,
+      'history.list_changes',
+      { projectId, limit: 1 },
+    )
+    assert(changes[0]?.via.kind === 'app' && changes[0].via.appId === node, JSON.stringify(changes[0]))
+
+    // What someone writes in Aina arrives in the page by itself.
+    await call(page, 'database.write_rows', {
+      projectId,
+      nodeId: trips,
+      basis: await basis(),
+      rows: [{ cells: { 名稱: '錦市場', 預算: 800 } }],
+    })
+    await tab.getByRole('cell', { name: '錦市場' }).waitFor()
+    await tab.close()
+    await page.goto(`${BASE}/p/${projectId}/n/${trips}`)
+    await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
+    await page
+      .locator('#node-details')
+      .getByRole('button', { name: /的動作$/ })
+      .click()
+    await page.getByRole('menuitem', { name: '修改紀錄' }).click()
+    await page.getByText('小安 透過「行程地圖」').first().waitFor()
+    await shot(page, 'history')
+  })
+
+  await step(page, '改壞了：上線版照常，錯誤寫明檔案和行號；修好再上線，一鍵回到上一版', async () => {
+    const { folder } = await refresh()
+    await push({ [`${folder}/src/main.tsx`]: "import { map } from 'leaflet'\nmap('x')\n" }, '換成地圖')
+    await page.goto(nodeUrl())
+    await page.getByText('最新的程式建置失敗，有 1 個問題').waitFor()
+    await page.getByText(`${folder}/src/main.tsx 第 1 行`).waitFor()
+    await shot(page, 'failed')
+    const broken = await refresh()
+    assert(broken.latest?.issues[0]?.text.includes('leaflet'), JSON.stringify(broken.latest))
+    assert((await page.request.get(live)).ok(), 'the live version still opens')
+
+    await push({ [`${folder}/src/main.tsx`]: tripsApp(trips, '京都行程') }, '改標題')
+    await page.getByRole('button', { name: '把第 3 版上線' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
+    await page.getByRole('heading', { name: '上線版：第 3 版' }).waitFor()
+    const tab = await page.context().newPage()
+    await tab.goto(live)
+    await tab.getByRole('heading', { name: '京都行程' }).waitFor()
+    const started = performance.now()
+    await page.getByRole('button', { name: '回到第 2 版' }).click()
+    await page.getByRole('heading', { name: '上線版：第 2 版' }).waitFor()
+    measured.push(`按下回到上一版到生效：${Math.round(performance.now() - started)} ms`)
+    await tab.reload()
+    await tab.getByRole('heading', { name: '行程地圖' }).waitFor()
+    await tab.close()
+    await dismissToasts(page)
+    await shot(page, 'versions')
+    const icons = await checkIconsOpaque(page)
+    assert(icons.length === 0, icons.join('; '))
+  })
+
+  const signIn = async (p: Page) => {
+    await p.getByLabel('帳號名稱').fill(BOB.username)
+    await p.getByLabel('密碼').fill(BOB.password)
+    await p.getByRole('button', { name: '登入', exact: true }).click()
+  }
+  await step(page, '小布直接打開網頁的網址，登入後回到它；登出後下一次讀取就要重新登入', async () => {
+    const invite = await call<{ path: string }>(page, 'admin.create_invite', { username: BOB.username, isAdmin: false })
+    const bob = await open(browser)
+    await bob.page.goto(`${BASE}${invite.path}`)
+    await bob.page.locator('input[name="displayName"]').fill(BOB.displayName)
+    await bob.page.locator('input[name="password"]').fill(BOB.password)
+    await bob.page.getByRole('button', { name: '用密碼建立帳號' }).click()
+    await bob.page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+    // Not a member yet: the address says no more than for one that does not exist.
+    await bob.page.goto(live)
+    const refused = await bob.page.locator('body').innerText()
+    await bob.page.goto(live.replace('://', '://nobody-'))
+    assert(refused === (await bob.page.locator('body').innerText()), 'the same page for both')
+    assert(!refused.includes('行程'), refused)
+    await call(page, 'members.add', { projectId, username: BOB.username, role: 'use' })
+
+    await bob.page.goto(BASE)
+    await call(bob.page, 'account.logout', {})
+    await bob.page.goto(`${live}/?from=chat`)
+    await signIn(bob.page)
+    await bob.page.getByText('小布', { exact: true }).waitFor()
+    assert(bob.page.url() === `${live}/?from=chat`, bob.page.url())
+
+    // The page itself asks again when its login is gone. Under Connection-Allowlist it must still get to Aina.
+    const second = await bob.context.newPage()
+    await second.goto(BASE)
+    await second.getByRole('navigation', { name: '側邊欄' }).waitFor()
+    await call(second, 'account.logout', {})
+    await bob.page.getByLabel('密碼').waitFor()
+    assert(bob.page.url().startsWith(`${BASE}/open-app?`), bob.page.url())
+    await bob.context.close()
+  })
+
+  await step(page, '惡意網頁：拿不到平台的 cookie 和 API，讀不到沒宣告的和別的專案，外站什麼都沒收到', async () => {
+    const other = (await call<{ id: string }>(page, 'projects.create', { name: '別的專案' })).id
+    const otherNode = await create('database', '別的', other)
+    const bad = await create('app', '抽獎')
+    const { folder } = await refresh(bad)
+    const source = hostileApp({
+      out: OUTSIDE,
+      stun: stun.address().port,
+      aina: BASE,
+      otherProject: other,
+      otherNode,
+      hidden: secret,
+    })
+    const said = await push(
+      { [`${folder}/aina.json`]: JSON.stringify({ read: [trips] }), [`${folder}/src/main.tsx`]: source },
+      '抽獎',
+    )
+    assert(said.includes('建置成功'), said)
+    const built = await refresh(bad)
+    const buildId = built.versions[0]?.buildId
+    await call(page, 'apps.publish', { projectId, nodeId: bad, basis: await basis(), buildId })
+    const at = (await refresh(bad)).live?.url ?? ''
+
+    // Its console is full of refusals, so not one of the pages whose errors count.
+    const context = await browser.newContext({ storageState: await ann.context.storageState() })
+    const tab = await context.newPage()
+    await tab.goto(at)
+    const results: Record<string, string> = JSON.parse(await tab.locator('#results').innerText({ timeout: 40000 }))
+    writeFileSync(join(OUT, 'hostile.json'), JSON.stringify(results, null, 1))
+    await shot(tab, 'hostile')
+    const is = (name: string, want: RegExp) => {
+      assert(want.test(results[name] ?? ''), `${name}: ${results[name]}`)
+    }
+    is('cookie', /^none$/)
+    for (const name of ['aina-api', 'aina-no-cors', 'fetch', 'image', 'script', 'style', 'import', 'eval'])
+      is(name, /^refused/)
+    for (const name of ['socket', 'events', 'worker', 'service-worker']) is(name, /^(refused|nothing)/)
+    is('aina-frame', /^framed$/)
+    is('popup', /^no window$/)
+    for (const name of ['other-project', 'undeclared', 'undeclared-write', 'other-action']) is(name, /^404$/)
+    is('parent-cookie', /^not set$/)
+    const frames = tab.frames().map((f) => f.url())
+    assert(!frames.some((u) => u.startsWith(BASE)), `Aina is in a frame: ${frames.join(' ')}`)
+
+    // Leaving the page is the one way out CSP says nothing about.
+    await tab.evaluate(() => (window as unknown as { leave: () => void }).leave())
+    await tab.waitForTimeout(800)
+    assert(!tab.url().startsWith(OUTSIDE), `left for ${tab.url()}`)
+    assert(visits.length === 0, `the outside heard: ${visits.join(' ')}`)
+    assert(packets === 0, `${packets} UDP packets reached the outside`)
+
+    // And another site cannot put an app in a frame.
+    const framing = await context.newPage()
+    await framing.goto(`${OUTSIDE}/framing?${encodeURIComponent(live)}`)
+    await framing.waitForTimeout(500)
+    const inside = await framing
+      .frameLocator('#f')
+      .locator('#root')
+      .count()
+      .catch(() => 0)
+    assert(inside === 0, 'an app can be framed by another site')
+    await context.close()
+    measured.push(`惡意網頁試了 ${Object.keys(results).length} 種方法，外站收到 0 個請求、${packets} 個 UDP 封包`)
+  })
+
+  await step(page, '手機、深色：節點頁和網頁都不超出畫面，icon 不透明', async () => {
+    const phone = await open(browser, { mobile: true, state: await ann.context.storageState() })
+    const m = phone.page
+    await m.goto(nodeUrl())
+    await version(m, 3).waitFor()
+    await shot(m, 'mobile-dark')
+    await checkNoOverflow(m, '.main')
+    const icons = await checkIconsOpaque(m)
+    assert(icons.length === 0, icons.join('; '))
+    for (const b of await m.locator('.app-page .button').all()) {
+      const box = await b.boundingBox()
+      assert(!box || box.height >= 44, `a ${box?.height}px button on a phone`)
+    }
+    const tab = await popup(m, () => m.getByRole('link', { name: /^開啟網頁/ }).tap())
+    await tab.getByRole('cell', { name: '清水寺' }).waitFor()
+    await shot(tab, 'mobile-app')
+    await checkNoOverflow(tab, 'main')
+    await phone.context.close()
+  })
+
+  await step(page, '拿掉小布之後，他正開著的網頁下一次讀取就被擋', async () => {
+    const context = await browser.newContext()
+    const p = await context.newPage()
+    await p.goto(live)
+    await signIn(p)
+    await p.getByRole('cell', { name: '清水寺' }).waitFor()
+    const ask = () => p.request.get(`${live}/_aina/me`).then((r) => r.status())
+    assert((await ask()) === 200, 'it works before')
+    const { members } = await call<{ members: { userId: string; username: string }[] }>(page, 'members.list', {
+      projectId,
+    })
+    const id = members.find((x) => x.username === BOB.username)?.userId
+    await call(page, 'members.remove', { projectId, userId: id })
+    assert((await ask()) === 401, 'and not after')
+    await p.getByRole('heading', { name: '找不到這個網頁' }).waitFor()
+    await context.close()
+  })
+
+  await (mcp as Client | null)?.close()
+  await browser.close()
+} finally {
+  await stopServer(server)
+  outside.close()
+  outside.closeAllConnections()
+  stun.close()
+  rmSync(work, { recursive: true, force: true })
+}
+const okCount = steps.filter((s) => s.ok).length
+console.log(
+  `\napps: ${okCount}/${steps.length} steps, ${consoleErrors.length} console errors, ${expectedHttp} expected`,
+)
+for (const s of steps) console.log(`  ${s.ok ? 'PASS' : 'FAIL'} ${s.step}${s.detail ? ` (${s.detail})` : ''}`)
+for (const e of consoleErrors) console.log(`  CONSOLE ${e}`)
+for (const m of measured) console.log(`  MEASURE ${m}`)
+if (okCount !== steps.length || consoleErrors.length) failed = true
+mkdirSync(ASSETS, { recursive: true })
+for (const [from, to] of Object.entries(PUBLISH)) {
+  const src = join(OUT, `${from}.png`)
+  try {
+    statSync(src)
+  } catch {
+    console.log(`  ASSET missing ${from}.png`)
+    failed = true
+    continue
+  }
+  const dest = join(ASSETS, `${to}.png`)
+  copyFileSync(src, dest)
+  const kb = statSync(dest).size / 1024
+  if (kb > 200) {
+    console.log(`  ASSET ${to}.png is ${kb.toFixed(0)} KB, over the 200 KB limit`)
+    failed = true
+  }
+}
+process.exit(failed ? 1 : 0)

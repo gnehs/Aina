@@ -1,0 +1,235 @@
+.app-page {
+  display: grid;
+  gap: 28px;
+  container: app-page / inline-size;
+}
+
+.app-heading {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.app-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-live {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--paper-raised);
+
+  & > :first-child {
+    flex: 1 1 16rem;
+  }
+}
+
+.app-page > .callout {
+  margin: 0;
+}
+
+.app-request {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: var(--radius-m);
+  background: var(--accent-soft);
+
+  & .app-actions {
+    margin-block-start: 6px;
+  }
+}
+
+.app-request-title {
+  font-weight: 600;
+}
+
+.app-request-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.app-building {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-muted);
+
+  & progress {
+    inline-size: 80px;
+  }
+}
+
+/* Empty most of the time: it must not take a gap of its own. */
+.app-page > [role="status"]:not(:has(.app-failed-title)) {
+  position: absolute;
+}
+
+.app-failed-title {
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.app-failed {
+  display: grid;
+  gap: 10px;
+  margin-block-start: -20px;
+
+  & ul {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: var(--radius-m);
+    background: var(--danger-soft);
+    list-style: none;
+  }
+
+  & li {
+    display: grid;
+    overflow-wrap: anywhere;
+  }
+
+  & code {
+    font-size: 12.5px;
+    color: var(--ink-muted);
+  }
+
+  & p {
+    font-size: 13px;
+  }
+}
+
+.app-versions {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-version {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 0;
+
+  & + & {
+    border-block-start: 1px solid var(--line);
+  }
+}
+
+.app-version-text {
+  min-inline-size: 0;
+}
+
+.app-version-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.app-version-was {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink-muted);
+}
+
+.app-version-message {
+  overflow-wrap: anywhere;
+}
+
+.app-version-meta,
+.app-hint {
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.app-version .app-actions {
+  flex: none;
+}
+
+@container app-page (inline-size < 480px) {
+  .app-version {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+.app-more {
+  & > summary {
+    inline-size: fit-content;
+    padding-block: 4px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  & > * + * {
+    margin-block-start: 10px;
+  }
+}
+
+.app-errors {
+  display: grid;
+  gap: 14px;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+
+  & pre {
+    margin: 6px 0 0;
+    padding: 10px 12px;
+    max-block-size: 220px;
+    overflow: auto;
+    border-radius: var(--radius-m);
+    background: var(--hover-main);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+}
+
+.app-uses {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 18px;
+  padding: 0;
+  list-style: none;
+
+  & li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  & svg {
+    flex: none;
+    color: var(--icon-strong);
+  }
+}
+
+.app-uses-name {
+  overflow-wrap: anywhere;
+}
+
+.app-uses-none {
+  margin-block-end: 18px;
+}
+
+@media (pointer: coarse) {
+  .app-page .button {
+    min-block-size: 44px;
+  }
+
+  .app-more > summary {
+    padding-block: 10px;
+  }
+}
