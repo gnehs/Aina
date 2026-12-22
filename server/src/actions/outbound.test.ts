@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
+import { type AddressInfo, createServer } from 'node:net'
 import type { OpenedAddress } from '../core/reach'
 import { createReceiver, type Receiver } from '../testing/receiver'
 import { createMask } from './mask'
@@ -15,6 +16,7 @@ function receiver() {
 }
 const get = (url: string, more: Partial<OutRequest> = {}): OutRequest => ({
   ...{ method: 'GET', url, headers: {}, body: null, secret: null, mask: null, follow: true },
+  stop: new AbortController().signal,
   mayGo: () => true,
   ...more,
 })
@@ -109,6 +111,30 @@ test('a secret does not go over plain HTTP to the internet', async () => {
     problem: 'needs_https',
     reached: false,
   })
+})
+
+test('stopped or overdue while TLS is being agreed on, the connection is closed too', async () => {
+  let [begun, left] = [0, 0]
+  const silent = createServer((s) => {
+    begun++
+    s.on('error', () => undefined)
+    s.once('close', () => left++)
+    s.resume()
+  })
+  await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve))
+  const { port } = silent.address() as AddressInfo
+  const url = `https://127.0.0.1:${port}/`
+  const stop = new AbortController()
+  const slow = outbound({}, { allowPrivate: [`127.0.0.1:${port}`] }).send(get(url, { stop: stop.signal }))
+  while (!begun) await Bun.sleep(5)
+  stop.abort()
+  expect(await slow).toMatchObject({ ok: false, problem: 'broken', reached: false })
+  const { send } = outbound({}, { allowPrivate: [`127.0.0.1:${port}`], timeoutMs: 100 })
+  expect(await send(get(url))).toMatchObject({ ok: false, problem: 'timeout', reached: false })
+  const until = Date.now() + 5_000
+  while (left < 2 && Date.now() < until) await Bun.sleep(5)
+  expect([begun, left]).toEqual([2, 2])
+  silent.close()
 })
 
 test('an answer has a limit and a request a time limit; a cut answer cannot end in half a secret', async () => {

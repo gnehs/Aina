@@ -9,7 +9,7 @@ import type { Session } from '../core/actor'
 import type { SendProblem } from '../core/automation'
 import type { ChangeDetail } from '../core/change'
 import { Abort, fail } from '../core/errors'
-import { newId, type SecretId } from '../core/ids'
+import { newId, type ProjectId, type SecretId } from '../core/ids'
 import { readDestination, siteCovers, type Target } from '../core/reach'
 import { text } from '../core/text'
 import type { Gate, Handle } from '../gate/gate'
@@ -73,6 +73,9 @@ export function createSecrets(deps: {
   const { aina, gate, vault } = deps
   const place = (id: SecretId) => `secret:${id}`
   const sends = createWindow(secretPolicy.sendsPerMinute, 60_000)
+
+  /** What is out with a secret of a project. */
+  const sending = new Set<{ readonly project: ProjectId; readonly stop: AbortController }>()
 
   const covers = (s: SecretRow) => (target: Target) => s.sites.some((site) => siteCovers(site, target))
 
@@ -224,15 +227,21 @@ export function createSecrets(deps: {
       checkHeaders(input.headers ?? {}, 'headers', row.header)
       const ready = forSending(row) ?? fail.notAllowed(text.automation.problems.secret_unreadable)
       if (!sends.take(agent.id, deps.now().getTime())) fail.notAllowed(text.secrets.problems.tooOften)
-      const sent = await deps.outbound.send({
-        ...ready,
-        method: input.method,
-        url: input.url,
-        headers: withType(input.headers ?? {}, input.body),
-        body: input.body === undefined ? null : Buffer.from(input.body),
-        mayGo: covers(row),
-        follow: true,
-      })
+      const stop = new AbortController()
+      const out = 'project' in row.owner ? { project: row.owner.project, stop } : null
+      if (out) sending.add(out)
+      const sent = await deps.outbound
+        .send({
+          ...ready,
+          method: input.method,
+          url: input.url,
+          headers: withType(input.headers ?? {}, input.body),
+          body: input.body === undefined ? null : Buffer.from(input.body),
+          mayGo: covers(row),
+          follow: true,
+          stop: stop.signal,
+        })
+        .finally(() => out && sending.delete(out))
       noteUse(row, { kind: 'agent', name: agent.name }, input.method, input.url, sent)
       // Whatever was taken away while it was out counts for the answer too.
       forAgent(session, input.secretId)
@@ -244,7 +253,12 @@ export function createSecrets(deps: {
     },
   }
 
-  return { project, account, forSending, noteUse, covers }
+  /** After the project was deleted: its secrets went with it, and what is out with one ends here. */
+  function forget(id: ProjectId): void {
+    for (const { project, stop } of sending) if (project === id) stop.abort()
+  }
+
+  return { project, account, forSending, noteUse, covers, forget }
 }
 export type Secrets = ReturnType<typeof createSecrets>
 

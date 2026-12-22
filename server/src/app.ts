@@ -370,12 +370,12 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       apps: apps.forget,
       browser: browser.forget,
       terminal: terminal.forget,
+      automation: automation.forget,
+      secrets: secrets.forget,
       // Its rows went with it.
       aina: nothing,
       addresses: nothing,
       connect: nothing,
-      automation: nothing,
-      secrets: nothing,
       // These work on what the stores hand them, only while they are asked to.
       gate: nothing,
       snapshots: nothing,
