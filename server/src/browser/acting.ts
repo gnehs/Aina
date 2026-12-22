@@ -63,7 +63,7 @@ async function refuseChallenge(s: Scene, p: Place) {
 const inspected = (s: Scene, p: Place, j: Judged): Inspected => ({
   ref: s.refOf(p),
   label: j.label,
-  guard: j.guard,
+  guard: s.tab.app?.readOnly ? null : j.guard,
   url: s.tab.url,
   fingerprint: j.fingerprint,
 })

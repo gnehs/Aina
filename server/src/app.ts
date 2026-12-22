@@ -310,6 +310,9 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     aina,
     gate,
     files,
+    apps,
+    // Like `invoke`, there by the time a page can be open.
+    tryOut: (...asked) => appSite.tryOut(...asked),
     resume: (grantee) => resumeSession(aina, grantee, now()),
     finishUpload,
     users: paths.users,
@@ -382,6 +385,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     aina.touchToken(t.id, at.toISOString(), from)
   }
   const appAuth = createAppAuth(aina, now)
+  const appSite = createAppSite({ apps, auth: appAuth, invoke, registry, files: files.web, siteUrl })
   const webAuth = createWebAuth(aina, { rp, limits, argon2, sso })
 
   return {
@@ -428,7 +432,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         siteUrl,
         files: files.web,
         exports: exported.web,
-        apps: createAppSite({ apps, auth: appAuth, invoke, registry, files: files.web, siteUrl }),
+        apps: appSite,
         git: createGitRoutes(apps),
         browser,
         terminal,

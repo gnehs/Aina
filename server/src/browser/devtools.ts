@@ -42,6 +42,8 @@ export const devtoolsPolicy = {
   agentEntries: 100,
   agentTextChars: 4_000,
   agentChars: 20_000,
+  /** Of each of the two contents of one request. */
+  agentContentChars: 10_000,
   /** Messages within a second before collecting stops until the next one. */
   floodMessages: 20_000,
   floodPauseMs: 1_000,
@@ -592,9 +594,12 @@ export function createDevtools(opts: DevtoolsOptions) {
       hops.at(-1) === ask ? opts.send('Network.getResponseBody', { requestId: id }, session).catch(() => null) : null,
     ])
     const body = String(got?.body ?? '')
+    // Chromium 156 answers with nothing for what a page took as a Blob.
+    const lost =
+      body === '' && ask.responseHeaders.some(([n, v]) => n.toLowerCase() === 'content-length' && Number(v) > 0)
     return {
       request: sent?.postData ? text(String(sent.postData)) : null,
-      response: !got ? null : got.base64Encoded ? { binary: Math.floor((body.length * 3) / 4) } : text(body),
+      response: !got || lost ? null : got.base64Encoded ? { binary: Math.floor((body.length * 3) / 4) } : text(body),
     }
   }
 
@@ -650,18 +655,24 @@ export function createDevtools(opts: DevtoolsOptions) {
       }
       return { shown: all.slice(start), omitted: start }
     }
+    const asRequest = ({ entry: { seq: _, page: __, at: ___, ...e } }: Ask) => ({
+      ...e,
+      url: mask.url(e.url),
+      failure: e.failure && mask.text(e.failure),
+      from: from(e.from),
+    })
+    const rest = { latest: seq, fresh, flooded, contents: null }
+    if (want.show === 'request') {
+      const one = asks.filter((a) => a.by === 'agent' && a.entry.n === want.request)
+      return { ...rest, omitted: 0, lines: [], requests: one.map(asRequest) }
+    }
     if (want.show === 'network') {
       const found = mine(asks)
         .filter(({ entry }) => consoleLevels.indexOf(isBad(entry) ? 'error' : 'info') >= least)
-        .map(({ entry: { seq: _, page: __, at: ___, ...e } }) => ({
-          ...e,
-          url: mask.url(e.url),
-          failure: e.failure && mask.text(e.failure),
-          from: from(e.from),
-        }))
+        .map(asRequest)
         .filter((r) => holds(r.url, r.method, r.type))
       const { shown, omitted } = newest(found, (r) => r.url.length)
-      return { latest: seq, fresh, omitted, flooded, lines: [], requests: shown }
+      return { ...rest, omitted, lines: [], requests: shown }
     }
     const found = mine(lines)
       // Frames and workers tell what they said before collecting began one after another.
@@ -682,7 +693,7 @@ export function createDevtools(opts: DevtoolsOptions) {
       }))
       .filter((l) => holds(l.text, l.source))
     const { shown, omitted } = newest(found, (l) => l.text.length + l.stack.join('').length)
-    return { latest: seq, fresh, omitted, flooded, lines: shown, requests: [] }
+    return { ...rest, omitted, lines: shown, requests: [] }
   }
 
   return {
@@ -778,7 +789,29 @@ export function createDevtools(opts: DevtoolsOptions) {
       }
     },
 
-    async agentLook(want: AgentLook, maskOf: () => Mask, fresh: boolean, signal: AbortSignal): Promise<AgentSeen> {
+    /** `own`: the address of the page an agent made that this tab is for, if it is for one. */
+    async agentLook(
+      want: AgentLook,
+      maskOf: () => Mask,
+      fresh: boolean,
+      signal: AbortSignal,
+      own: string | null,
+    ): Promise<AgentSeen> {
+      if (want.show === 'request') {
+        const seen = look(want, maskOf(), fresh)
+        const ask = seen.requests.length ? askOf(want.request ?? 0) : undefined
+        if (!ask || own === null || originOf(ask.entry.url) !== own) return seen
+        const { request, response } = await contents(ask)
+        const mask = maskOf()
+        const shown = (c: Content): Content =>
+          c && 'text' in c
+            ? {
+                text: mask.text(c.text).slice(0, policy.agentContentChars),
+                cut: c.cut || c.text.length > policy.agentContentChars,
+              }
+            : c
+        return { ...seen, contents: { request: shown(request), response: shown(response) } }
+      }
       const until = Date.now() + want.waitMs
       for (;;) {
         const at = seq

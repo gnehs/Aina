@@ -138,7 +138,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       const c = chromeOf(profile)
       return { running: c.running, tabs: c.tabs() }
     },
-    navigate: (i) => inTurn(i, (c, turn) => c.navigate(i.lane, turn, i.tab, i.url), i.person),
+    navigate: (i) => inTurn(i, (c, turn) => c.navigate(i.lane, turn, i.tab, i.url, i.app ?? null), i.person),
     read: (i) => inTurn(i, (c, turn) => c.read(i.lane, turn, i.tab, i.from, i.limit)),
     act: (i) => inTurn(i, (c, turn) => c.act(i.lane, turn, i.tab, i.action, i.pass, handedOver)),
     inspect: (i) => inTurn(i, (c, turn) => c.inspect(i.lane, turn, i.tab, i.ref)),
@@ -148,6 +148,10 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     },
     look: (i) => inTurn(i, (c, turn) => c.look(i.lane, turn, i.tab, i.want)),
     devtools: async (i) => await chromeOf(i.profile).devtools(i.tab, i.want),
+    app_answer: async (i, body) => {
+      chromes.get(i.profile)?.answerApp(i.ask, i.head, body)
+      return {}
+    },
     close_tab: async (i) => {
       await chromeOf(i.profile).closeTab(i.tab, i.lane)
       return {}

@@ -115,7 +115,8 @@ await database(expenses).insert({ 名稱: '午餐', 金額: 320 })
 
 1. 改程式，\`git commit\`，\`git push\`。push 的輸出會寫建置結果，錯誤附檔案和行號。
 2. 用 MCP 的 \`get_app\` 看版本、建置錯誤，和 APP 執行時的錯誤。
-3. 完成後用 \`request_app_publish\` 請人上線，寫清楚改了什麼。上線一定要由人按。
+3. 自己先試。主人允許你用瀏覽器時，\`browser_open\` 的 \`app\` 填 \`{ "nodeId": "這個網頁的編號", "version": "preview" }\`，用 \`browser_read\` 看畫面，用 \`browser_devtools\` 看主控台和請求。錯誤的位置是 repo 裡的檔案和行號。有錯就回到第 1 步。每一頁都有的「An iframe which has both allow-scripts…」是平台的設定造成的，不用處理。
+4. 完成後用 \`request_app_publish\` 請人上線，寫清楚改了什麼。上線一定要由人按。
 
 型別檢查在自己的電腦上做：\`bun install && bun run typecheck\`。平台建置時不檢查型別。
 `

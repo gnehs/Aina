@@ -3,7 +3,7 @@
 使用者要的是「Agent 測試專案可能也會用到，可以設計開發者工具」。這份分兩段，可以分開做完和上線。
 
 1. **開發者工具**：主控台、錯誤、網路請求。使用者在畫面下方看，Agent 用工具讀。
-2. **Agent 在瀏覽器裡測自己寫的網頁**：現在 proxy 擋掉所有 `AINA_APP_ORIGIN` 的網址，Agent 推了程式卻看不到結果。
+2. **Agent 在瀏覽器裡測自己寫的網頁**：proxy 擋掉所有 `AINA_APP_ORIGIN` 的網址，Agent 推了程式卻看不到結果。
 
 不做：元素檢查、中斷點、效能分析、覆蓋率、手機模擬清單、Agent 執行 JavaScript、官方 DevTools 介面。官方介面要把整套 CDP 接出來，其中 `DOM.setFileInputFiles`、`Page.navigate`、`IO.read` 能讀瀏覽器容器裡每個人的檔案，要逐一擋的東西太多。
 
@@ -24,7 +24,7 @@
 | 主控台訊息、未處理的錯誤、位置、堆疊 | 有 | 有，密碼換成遮蔽文字 |
 | 請求的方法、網址、狀態、類型、大小、時間、失敗原因 | 有 | 有，網址的查詢參數只留名稱 |
 | 標頭、cookie | 有 | 沒有 |
-| 請求和回應的內容 | 有，按下才抓，最多 1 MB | 沒有。第二段會開放 Agent 自己寫的網頁打自己網址的請求 |
+| 請求和回應的內容 | 有，按下才抓，最多 1 MB | 沒有。只有第二段的分頁打自己網址的請求例外 |
 | 在主控台執行 JavaScript | 可以，限自己的分頁和接手中，最多跑 10 秒 | 不行 |
 
 - **Agent 看不到標頭和一般網站的內容**，因為裡面有登入 token。它能用登入後的網頁做事，但不該能把登入帶走。
@@ -58,7 +58,7 @@
 1. **換頁不清空，每一則記下屬於哪一頁。** 人和 Agent 共用同一份，人按「清除」或換頁不該讓 Agent 少看到東西。清除和「換頁後保留」只影響自己的畫面。
 2. **面板自己來拿，不是一直推給它。** 有新的只通知一聲（每秒最多 10 次），面板問「從第幾號之後」。訊息再多，通知也不會塞住畫面的連線。
 3. **多了停收一秒。** Chromium 轉交一則訊息的力氣和網頁說它差不多。一秒 9 萬則時不停收，畫面剩 3.7 fps，按鍵要等 322 毫秒。
-4. **`show: 'request'` 不在第一段。** Agent 在第一段看不到任何標頭和內容，單筆請求沒有比清單多的東西。
+4. **`show: 'request'` 放到第二段。** 一般網站的標頭和內容都不給 Agent，單筆請求沒有比清單多的東西。
 5. **`wait` 改叫 `waitSeconds`**，單位寫在名稱裡。
 
 ### 量到的數字
@@ -71,6 +71,8 @@ M5 Pro、Chromium 161，同一台機器跑網頁、伺服器和看的人。
 | 每秒 1 萬則，輸入到網頁 | 中位數 2.4 ms，畫面每秒 21 張 |
 | 每秒約 10 萬則（觸發停收） | 中位數 2.7 ms，畫面每秒 19.5 張 |
 | 每秒 1 萬則且面板開著，按下到畫面改變 | 19 到 31 ms，6 次（平常 37 到 50 ms。面板開著時網頁比較矮，圖比較小） |
+
+小一點的機器（Linux 容器，6 核，Chromium 156）：每秒 1 萬則時輸入的中位數 3 到 17 ms，畫面每秒 21 張。每秒約 10 萬則時 196 到 301 ms，畫面每秒約 4 張，慢但沒有停住。
 
 重量：`AINA_MEASURE=1 bun test src/browser/devtools.test.ts` 和 `bun scripts/verify-browser.ts`。
 
@@ -96,30 +98,73 @@ M5 Pro、Chromium 161，同一台機器跑網頁、伺服器和看的人。
 
 ### 做法
 
-Agent 的分頁用 CDP 的 `Fetch` 攔下送往網頁網址的請求。瀏覽器程式把請求經由原本的 unix socket 交給 Aina，Aina 用**這個 Agent 的身分**回答，再用 `Fetch.fulfillRequest` 交給網頁。沒有任何連線送出去。
+Agent 用 `browser_open` 的 `app` 打開專案裡的網頁節點。那個分頁用 CDP 的 `Fetch` 攔下每一個請求：打自己網址的，由瀏覽器程式經原本的 unix socket 交給 Aina，Aina 用**這個 Agent 的身分**回答；其他的一律在瀏覽器裡就失敗。沒有任何連線送出去。
 
 ```
-Agent 的分頁 ─ Fetch 攔下 ─ 瀏覽器程式 ─ unix socket ─ aina：createAppSite（同一條路，換一種身分）
+Agent 的分頁 ─ Fetch 攔下 ─ 瀏覽器程式 ─ unix socket ─ aina：createAppSite（和人同一條路，換一種身分）
 ```
 
-- **proxy 的規則不變。** 攔不到的一律還是 403，這是最後一道。
-- 身分是「Rakazo，透過行程地圖」。權限是 Agent 的授權、網頁的上限「使用」和 `aina.json` 宣告的節點取交集，每個請求重新計算。Agent 的 token 被撤銷、瀏覽器權限被收回、分頁給人接手後，都立刻失效。
-- 接手中的分頁仍是 Agent 的身分，畫面上要寫明，使用者才不會以為是自己。
-- 版本：預覽只能讀，要「開發」；上線的版本照網頁的規則讀寫。和人用的時候一樣。
-- 不發 cookie 給瀏覽器，所以使用者自己的分頁和別的 Agent 都拿不到這個身分。`/_aina/open`、`/_aina/enter` 在這條路上不存在。
-- 請求內容上限和 HTTP 那邊相同，回應最多 32 MB。`Host` 由平台依分頁打開的網頁決定，不信任請求自己寫的。一個分頁只能碰它打開的那個網頁的網址。
+- **proxy 的規則不變。** 攔不到的（例如 WebSocket）一律還是 403，這是最後一道。使用者的分頁和一般分頁打開網頁網址，仍然被拒絕。
+- **身分是「Rakazo，透過行程地圖」。** 權限是 Agent 的授權、網頁的上限「使用」和 `aina.json` 宣告的節點取交集，每個請求重新計算。撤銷 token 或 Agent、收回瀏覽器權限、降低角色、移出專案後，下一個請求就失敗，樣子都一樣。
+- **每個分頁一張票。** 打開時 Aina 記下這個分頁屬於哪個 Agent、哪個網頁、哪一版，只把一個隨機編號交給瀏覽器程式。請求帶回來的只有編號，誰在問、`Host` 是什麼都由 Aina 自己的紀錄決定。票只對那個人的那個瀏覽器有效，只放記憶體，Aina 重開就全部失效。
+- **一個分頁只能是一種。** 測網頁的分頁不能換到別的網址，一般分頁也不能變成測網頁的分頁，從它開出去的分頁會關掉。每個這種分頁有自己的 browser context，沒有任何 cookie，存的東西也不和別的分頁共用。
+- 交給 Aina 的標頭只有 `accept`、`content-type`、`origin`、`range`、`if-range`。Aina 不發 cookie，`/_aina/open`、`/_aina/enter` 在這條路上不存在。
+- 版本：`preview` 是最近一次建置成功的版本，只能讀，要「開發」；`live` 是上線的版本，照網頁的規則讀寫。和人用的時候一樣，走的是同一段程式，所以衝突、`ifThere` 和表的 `shown` 都照舊。寫入的原因由平台填「在瀏覽器裡測試「…」」。
+- 請求內容上限和 HTTP 那邊相同，回應最多 32 MB。一個瀏覽器同時最多 8 個請求。
 - 網頁的 CSP 和其他標頭照送，測到的才和真的一樣。
+- 測試時的錯誤不放進網頁節點的「執行時的錯誤」。那份清單是人遇到的，而且接手時錯誤裡可能有人打的字。Agent 從主控台看。
+
+### 暫停和接手
+
+- **網頁裡的程式會自己寫入**，不需要 Agent 動作。所以暫停和接手的時候，寫入由 Aina 退回，讀取照常。
+- **接手中的分頁仍是 Agent 的身分**，畫面上寫明「網頁把你當成 Rakazo，不是你自己」和第幾版。
+- **交還時整個分頁重來。** 這種網頁是 Agent 寫的，它可以記下人打的每一個字，等交還後再顯示。所以接手期間擋下載，交還時關掉那一頁和它的 browser context，再從接手前的網址重新載入。
 
 ### Agent 的工具
 
-`browser_open` 多一個 `app: { nodeId, version: 'preview' | 'live', path? }`，和 `url` 二選一。打開後自動開始收集主控台和網路請求，`get_app` 和範本的說明都提到這個流程：推程式、等建置、打開預覽、看主控台、修。
+- `browser_open` 多一個 `app: { nodeId, version: 'preview' | 'live', path? }`，和 `url` 二選一。一打開就收集主控台和請求，載入時的也有。最近一次建置失敗時會說打開的是哪一版。
+- `browser_devtools` 多 `show: 'request'` 和 `request`（清單上的編號）：那一筆送出和收到的內容，各最多 10,000 字。只有測網頁的分頁、打自己網址、而且不是接手期間的才有。標頭永遠沒有。
+- 錯誤的位置換成 repo 裡的檔案和行號，和 `get_app` 用同一份 source map。
+- 預覽裡的按鈕不用先核准。預覽什麼都寫不進去，沒有東西需要核准；上線的版本照舊。
+- `get_app` 的說明和範本的 `AGENTS.md` 都寫了這個流程：推程式、打開預覽、看主控台、修。
 
-## 要有測試證明的事
+### 畫面
 
-- Agent 讀不到：標頭、cookie、一般網站的回應內容、接手期間的任何一筆、密碼、別的 Agent 和使用者的分頁。
-- 使用者自己的分頁、別的 Agent 的分頁打開網頁網址，仍是拒絕。
-- 網頁裡的程式連不到 Aina 自己的網址，也連不到別的網頁。
-- 撤銷 token、收回瀏覽器權限、降低角色後，已開著的網頁下一個請求就失敗。
-- 沒宣告的節點、預覽的寫入，被退回的樣子和人用的時候一樣，錯誤裡沒有標題。
-- 沒打開開發者工具時，不呼叫 `Runtime.enable`。
-- 一秒一萬則主控台訊息時，畫面和操作仍然順，記憶體不增加。
+| | |
+|---|---|
+| Agent 測自己的網頁 | ![測試中](assets/browser-own-page.png) |
+| 使用者接手 | ![接手](assets/browser-own-page-taken.png) |
+| 手機 | ![手機](assets/browser-own-page-mobile.png) |
+
+### 和草案不同的地方
+
+1. **接手後不是整個失效，而是不能寫入，交還時重來。** 草案同時寫了「接手後立刻失效」和「接手中的分頁仍是 Agent 的身分」。全部失效的話，人接手只會看到壞掉的網頁，沒有意義。要防的是兩件事：人的動作變成 Agent 的寫入，和人打的字留給 Agent。上面兩條分別擋住。
+2. **多了暫停時擋寫入。** 草案沒提。不擋的話，按了暫停，網頁的計時器還會繼續寫。
+3. **預覽的按鈕不用核准。** 草案沒提。不這樣做，Agent 每測一次「送出」都要等人。
+4. **草案說 Aina 依分頁決定 `Host`，實作是依票。** 分頁編號在瀏覽器程式重開後會重複，票不會。
+
+### 證明在哪裡
+
+`try-out.test.ts` 指 `server/src/apps/try-out.test.ts`。上半用假的瀏覽器程式直接問 Aina，下半是真的 Chromium 和真的 `git push`。
+
+| 要求 | 測試 |
+|---|---|
+| 是 Agent 的身分，不是主人的；修改紀錄寫 Agent 和網頁 | `try-out.test.ts`：the page takes it for the visitor、the live page writes as the agent |
+| 答案和人拿到的一樣，標頭逐項比對，沒有 `set-cookie` | the answers are the ones a person gets |
+| 使用者自己的分頁、一般分頁打開網頁網址仍被拒絕；別的 Agent 碰不到這個分頁 | its address stays closed in every other tab、`verify-browser.ts` |
+| 網頁連不到 Aina、別的網頁、外站和本機，WebSocket 也不行 | its program reaches its own address and nothing else |
+| 撤銷 Agent、token、瀏覽器權限，降低角色，移出專案後立刻失敗，不說原因 | every way of taking its access back、a token taken back |
+| 票不能拿到別人的瀏覽器用 | a ticket is good for its own browser only |
+| 沒宣告的節點、預覽的寫入，和人被退回的一字不差，沒有標題 | what a page may not do is refused with the same words |
+| 不給 Agent 看的節點不存在 | a node hidden from agents |
+| 接手時打的字、下載、寫入，交還後什麼都不剩 | what a person types while in control is gone |
+| 暫停後網頁自己的寫入被退回 | paused, its page writes nothing on its own |
+| 分頁之間不共用儲存和 cookie | tabs share nothing |
+| 內容只給自己寫的網頁，沒有標頭 | what one request sent and got、`devtools.test.ts` |
+
+打自己網址的請求從送出到收完 2 到 9 ms（M5 Pro，15 筆）。
+
+## 順便修掉的
+
+- **Agent 能貼出使用者複製的東西。** 整個瀏覽器共用一個剪貼簿，使用者接手時（或在自己的分頁）按 Ctrl+C，Agent 之後按 Ctrl+V 就讀得到。在 Linux 的 Chromium 156 實測成立，macOS 不會。現在 Agent 不能按貼上，填字用 `type`。網頁自己呼叫 `navigator.clipboard.readText()` 本來就會被 Chromium 拒絕，也實測過。
+- **伺服器關閉時，還有人在看的瀏覽器會去問已經關掉的資料庫。** 關閉時先請看的人離開。

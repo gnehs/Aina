@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import type { SiteOptions } from '../app'
 import type { AppOverview } from '../apps/service'
 import type { Session } from '../core/actor'
 import type { NodeId, ProjectId } from '../core/ids'
@@ -7,19 +8,19 @@ import { tempDir } from './tmp'
 import { createWorld, type TestUser, type World } from './world'
 
 /** A world with a real HTTP server on a port of its own, for real git clients and app addresses. */
-export function serveWorld() {
+export function serveWorld(site: SiteOptions = {}) {
   const probe = Bun.serve({ port: 0, fetch: () => new Response() })
   const port = probe.port ?? 0
   void probe.stop(true)
   let ahead = 0
-  const world = createWorld(tempDir('aina-apps'), { port, now: () => new Date(Date.now() + ahead) })
+  const world = createWorld(tempDir('aina-apps'), { port, now: () => new Date(Date.now() + ahead), ...site })
   let app = world.aina.http({ port })
   const server = Bun.serve({ port, idleTimeout: 60, fetch: (r) => app.fetch(r) })
-  const site = `http://localhost:${port}`
+  const address = `http://localhost:${port}`
   return {
     world,
     port,
-    site,
+    site: address,
     /** Lets time pass. */
     advance(ms: number) {
       ahead += ms
@@ -38,7 +39,7 @@ export function serveWorld() {
       const u = new URL(url)
       const headers = new Headers(init.headers)
       headers.set('host', u.host)
-      return fetch(`${site}${u.pathname}${u.search}`, { redirect: 'manual', ...init, headers })
+      return fetch(`${address}${u.pathname}${u.search}`, { redirect: 'manual', ...init, headers })
     },
   }
 }

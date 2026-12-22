@@ -1,9 +1,12 @@
+import { type ActionDef, mutates } from '../actions/define'
 import type { Files } from '../actions/files'
 import type { Invoke } from '../actions/invoke'
 import type { Apps } from '../apps/service'
 import type { AppAuth } from '../auth/apps'
+import type { Session } from '../core/actor'
 import type { AppPlace } from '../core/apps'
-import { notFound } from '../core/errors'
+import { notFound, type Outcome } from '../core/errors'
+import type { BuildId } from '../core/ids'
 import { BuildIdSchema, FileIdSchema, z } from '../core/schema'
 import { text } from '../core/text'
 import type { Registry } from '../registry'
@@ -98,6 +101,8 @@ const cookieOf = (request: Request, name: string): string | null => {
 }
 
 /** Answers for every app's address. It never sees Aina's cookies and none of Aina's own routes are here. */
+type Visit = NonNullable<ReturnType<AppAuth['open']>> & { app: NonNullable<ReturnType<Apps['web']['at']>> }
+
 export function createAppSite(deps: {
   apps: Apps
   auth: AppAuth
@@ -108,6 +113,10 @@ export function createAppSite(deps: {
   siteUrl: string
 }) {
   const { apps, auth } = deps
+  const problem = (title: string, body: string, retry: boolean, status: number) =>
+    html(appProblemPage({ title, body, retry: retry ? '/' : null, home: deps.siteUrl }), status)
+  const ownStyle = () =>
+    new Response(pageStyle, { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'no-cache' } })
   /** The answers that only send someone to Aina. */
   const passages = new WeakSet<Response>()
 
@@ -119,9 +128,6 @@ export function createAppSite(deps: {
       : { session: 'aina_app', state: 'aina_app_state' }
     const setCookie = (name: string, value: string, maxAge: number) =>
       `${name}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${https ? '; Secure' : ''}`
-    const problem = (title: string, body: string, retry: boolean, status: number) =>
-      html(appProblemPage({ title, body, retry: retry ? '/' : null, home: deps.siteUrl }), status)
-
     /**
      * Off to Aina, which knows who this is, and back to /_aina/enter. By a page and not a redirect: an app
      * whose login ended loads its address again, and its allowlist would stop the redirect. This page has
@@ -138,11 +144,7 @@ export function createAppSite(deps: {
     }
 
     const get = request.method === 'GET' || request.method === 'HEAD'
-    if (get && url.pathname === appPageStyle) {
-      return new Response(pageStyle, {
-        headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'no-cache' },
-      })
-    }
+    if (get && url.pathname === appPageStyle) return ownStyle()
     if (get && url.pathname === `${own}open`) return enter('/', url.searchParams.get('build'))
     if (get && url.pathname === `${own}enter`) {
       const state = cookieOf(request, names.state)
@@ -166,9 +168,35 @@ export function createAppSite(deps: {
         ? enter(localTarget(`${url.pathname}${url.search}`), null)
         : failure('unauthenticated', text.errors.unauthenticated, 401)
     }
-    const { session, app } = visit
+    return serve(request, origin, place, visit)
+  }
 
-    if (!get) {
+  async function act(
+    def: ActionDef | null,
+    session: Session,
+    input: Readonly<Record<string, unknown>> | null,
+    trial: { readonly mayWrite: boolean; readonly app: string; readonly place: AppPlace } | null,
+  ): Promise<Outcome<unknown>> {
+    if (!def) return { ok: false, error: { ...notFound, message: t.http.notFound } }
+    if (!trial || !mutates(def)) return deps.invoke(def, session, input)
+    // A preview is refused further on, in the words everybody gets.
+    if (!trial.mayWrite && !trial.place.preview) {
+      return { ok: false, error: { code: 'not_allowed', message: t.rules.held } }
+    }
+    return deps.invoke(def, session, input && { ...input, reason: t.trying(trial.app) })
+  }
+
+  /** What the app's address answers once it is known who asks. The same for a person and for an agent. */
+  async function serve(
+    request: Request,
+    origin: string,
+    place: AppPlace,
+    visit: Visit,
+    trial: { readonly mayWrite: boolean } | null = null,
+  ): Promise<Response> {
+    const { session, app } = visit
+    const url = new URL(request.url)
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
       if (request.method !== 'POST') return failure('not_found', t.http.notFound, 404)
       if (request.headers.get('origin') !== origin) return failure('bad_origin', t.http.badOrigin, 403)
       const isError = url.pathname === `${own}error`
@@ -182,15 +210,15 @@ export function createAppSite(deps: {
       }
       if (isError) {
         const e = errorBody.safeParse(body)
-        if (e.success) apps.web.report(session, app, e.data)
+        // An agent reads the console instead: the list is of what went wrong for people.
+        if (e.success && !trial) apps.web.report(session, app, e.data)
         return json(JSON.stringify({ ok: true, value: null }))
       }
       const name = url.pathname.startsWith(`${own}api/`) ? url.pathname.slice(`${own}api/`.length) : ''
       const def = deps.registry.byName(name)
       const fields = typeof body === 'object' && body !== null && !Array.isArray(body) ? body : null
-      const outcome = def?.app
-        ? await deps.invoke(def, session, fields && { ...fields, projectId: app.projectId })
-        : ({ ok: false, error: { ...notFound, message: t.http.notFound } } as const)
+      const input = fields && { ...fields, projectId: app.projectId }
+      const outcome = await act(def?.app ? def : null, session, input, trial && { ...trial, app: app.title, place })
       return json(renderOutcome(outcome), statusOf(outcome))
     }
 
@@ -224,15 +252,57 @@ export function createAppSite(deps: {
     return html(appPage(app.title, apps.web.files(session, app)), 200)
   }
 
+  const dressed = (res: Response): Response => {
+    for (const [name, value] of Object.entries(appHeaders)) if (!res.headers.has(name)) res.headers.set(name, value)
+    return res
+  }
+
   return {
     placeOf: (request: Request): AppPlace | null =>
       apps.sites?.placeOf(request.headers.get('host') ?? new URL(request.url).host) ?? null,
 
     async handle(request: Request, place: AppPlace): Promise<Response> {
-      const res = await answer(request, place, apps.sites?.origin(place) ?? '')
-      for (const [name, value] of Object.entries(appHeaders)) if (!res.headers.has(name)) res.headers.set(name, value)
+      const res = dressed(await answer(request, place, apps.sites?.origin(place) ?? ''))
       if (passages.has(res)) res.headers.delete('connection-allowlist')
       return res
+    },
+
+    /**
+     * The same address for an agent that tries the app in its browser (docs/decisions/17): nobody logs in,
+     * because aina itself says which agent the tab belongs to, and no cookie is given or read. `session`
+     * null, or an app it may not open: the page that says there is nothing here.
+     */
+    async tryOut(
+      session: Session | null,
+      at: { readonly place: AppPlace; readonly buildId: BuildId | null; readonly mayWrite: boolean },
+      asked: {
+        readonly method: string
+        readonly path: string
+        readonly headers: readonly (readonly [string, string])[]
+      },
+      body: Buffer,
+    ): Promise<{ response: Response; build: { id: BuildId; number: number } | null }> {
+      const origin = apps.sites?.origin(at.place) ?? ''
+      const { method } = asked
+      const url = URL.parse(`${origin}${asked.path}`)
+      if (method === 'GET' && url?.pathname === appPageStyle) return { response: dressed(ownStyle()), build: null }
+      const visit = session && auth.asAgent(session, at.place.label, at.buildId, apps.web.at)
+      if (!visit || !asked.path.startsWith('/') || url?.origin !== origin) {
+        const page = method === 'GET' && !url?.pathname.startsWith(own)
+        const response = page
+          ? problem(t.page.notFoundTitle, t.page.notFoundBody, false, 404)
+          : failure('not_found', t.http.notFound, 404)
+        return { response: dressed(response), build: null }
+      }
+      const request = new Request(url.href, {
+        method,
+        headers: asked.headers.map(([name, value]): [string, string] => [name, value]),
+        ...(method === 'GET' || method === 'HEAD' ? {} : { body: new Uint8Array(body) }),
+      })
+      return {
+        response: dressed(await serve(request, origin, at.place, visit, { mayWrite: at.mayWrite })),
+        build: visit.app.build,
+      }
     },
 
     /**

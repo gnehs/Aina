@@ -40,6 +40,7 @@ import type { Gate, Handle } from '../gate/gate'
 import { isGone } from '../programs/link'
 import { ProgramFailure } from '../programs/wire'
 import type { AinaDb } from '../store/aina-db'
+import { type AppTabDeps, type AppTabInfo, type AppWish, createAppTabs } from './browser-apps'
 import { devtoolsText } from './browser-devtools'
 import type { Files } from './files'
 import { type FinishUpload, receiveFile } from './receiving'
@@ -108,7 +109,11 @@ export type DeskState = {
   readonly problem: string | null
   readonly running: boolean
   /** `lane` is the agent whose tab it is; null for the person's own. */
-  readonly tabs: readonly (Omit<TabInfo, 'lane'> & { readonly lane: AgentId | null })[]
+  readonly tabs: readonly (Omit<TabInfo, 'lane' | 'app'> & {
+    readonly lane: AgentId | null
+    /** The agent tries out a page it wrote, and is who the page takes the visitor for. */
+    readonly app: AppTabInfo | null
+  })[]
   /** The person's agents in this project. `state` null: not allowed to use the browser. */
   readonly agents: readonly {
     readonly agentId: AgentId
@@ -187,6 +192,9 @@ export type BrowserDeps = {
   readonly aina: AinaDb
   readonly gate: Gate
   readonly files: Files
+  readonly apps: AppTabDeps['apps']
+  /** A page's own address, answered as the agent whose tab it is. */
+  readonly tryOut: AppTabDeps['tryOut']
   readonly resume: (grantee: Grantee) => Session | null
   readonly finishUpload: FinishUpload
   /** Holds one folder per person. */
@@ -216,6 +224,7 @@ const isWaiting = (a: Approval) => a.state === 'waiting' || a.state === 'approve
 export function createBrowser(deps: BrowserDeps) {
   const { aina, gate } = deps
   const desks = new Map<ProfileKey, Desk>()
+  const appTabs = createAppTabs(deps)
   const reached = deps.connect((e, body) => onEvent(e, body))
   const link = typeof reached === 'string' ? null : reached
   let why: NotReady | null = typeof reached === 'string' ? reached : null
@@ -336,7 +345,11 @@ export function createBrowser(deps: BrowserDeps) {
       ready: why === null,
       problem: why === null ? null : text.browser.notReady[why],
       running: desk.running,
-      tabs: desk.tabs.map((t) => ({ ...t, lane: t.lane === 'owner' ? null : (t.lane as AgentId) })),
+      tabs: desk.tabs.map((t) => ({
+        ...t,
+        lane: t.lane === 'owner' ? null : (t.lane as AgentId),
+        app: appTabs.info(t.app),
+      })),
       agents,
       log: aina.browserLog(desk.userId, desk.projectId, browserPolicy.logShown),
     }
@@ -386,7 +399,10 @@ export function createBrowser(deps: BrowserDeps) {
       case 'tabs':
         desk.running = e.value.running
         desk.tabs = e.value.tabs
+        appTabs.listed(desk.key, new Set(desk.tabs.flatMap((t) => t.app ?? [])))
         return changed(desk)
+      case 'app_request':
+        return void answerApp(desk, e.value, body)
       case 'frame':
         for (const v of desk.viewers) if (v.tab === e.value.tab) show(v, e.value, body)
         return
@@ -410,6 +426,15 @@ export function createBrowser(deps: BrowserDeps) {
         if (e.value.why !== 'idle') note(desk, null, e.value.why)
         return
     }
+  }
+
+  async function answerApp(desk: Desk, { app, ask: id, request }: Events['app_request'], body: Buffer) {
+    const answer = await appTabs.answer(desk.key, app, request, body).catch((e: unknown) => {
+      deps.log(`browser app: ${e instanceof Error ? e.message : String(e)}`)
+      return null
+    })
+    const head = answer?.head ?? null
+    await quietly(link?.ask('app_answer', { profile: desk.key, ask: id, head }, answer?.body))
   }
 
   function show(v: Viewer, head: FrameHead, jpeg: Uint8Array) {
@@ -595,22 +620,30 @@ export function createBrowser(deps: BrowserDeps) {
   }
 
   const agentSide = {
-    open(h: Handle, input: { url: string; tab: TabId | null; read: boolean }) {
+    open(h: Handle, input: { to: { url: string } | { app: AppWish }; tab: TabId | null; read: boolean }) {
       const call = callOf(h)
       const { desk, lane } = call
+      const { agentId } = lane
       return asAgent(call, async (step) => {
-        const host = hostOf(input.url)
+        const { to } = input
+        const own =
+          'app' in to ? await appTabs.open(h, { profile: desk.key, agentId, grantee: lane.grantee }, to.app) : null
+        const url = 'url' in to ? to.url : (own?.url ?? '')
+        const host = hostOf(url)
         try {
           const { value } = await step('navigate', {
-            profile: desk.key,
-            lane: lane.agentId,
-            tab: input.tab,
-            url: input.url,
-            person: false,
+            ...{ profile: desk.key, lane: agentId, tab: input.tab, url, person: false },
+            ...(own ? { app: own.app } : {}),
           })
-          note(desk, lane.agentId, 'open', { host: hostOf(value.url) ?? host })
-          return { ...(input.read ? await reading(call, step, value.id, 0) : tabShape(value)), ...takeDownloads(lane) }
+          note(desk, agentId, 'open', { label: own?.title ?? null, host: hostOf(value.url) ?? host })
+          return {
+            ...(own ? { version: own.build.number } : {}),
+            ...(own?.behind ? { warning: text.browser.behind(own.build.number) } : {}),
+            ...(input.read ? await reading(call, step, value.id, 0) : tabShape(value)),
+            ...takeDownloads(lane),
+          }
         } catch (e) {
+          if (own) appTabs.forget(own.app.ticket)
           note(desk, lane.agentId, 'refused_address', { host, reason: messageOf(e) })
           throw e
         }
@@ -641,7 +674,8 @@ export function createBrowser(deps: BrowserDeps) {
       return asAgent(call, async (step) => {
         const { value } = await step('look', { profile: desk.key, lane: lane.agentId, tab, want })
         note(desk, lane.agentId, 'devtools', { host: hostOf(value.tab.url) }, true)
-        return { ...tabShape(value.tab), ...devtoolsText(value.seen, want) }
+        const inSource = (said: string) => appTabs.places(h.session, value.tab.app, said)
+        return { ...tabShape(value.tab), ...devtoolsText(value.seen, want, inSource) }
       })
     },
 
@@ -1019,6 +1053,7 @@ export function createBrowser(deps: BrowserDeps) {
     const lane = desk.lanes.get(agentId)
     if (lane) lane.turn++
     desk.lanes.delete(agentId)
+    appTabs.forgetAgent(desk.key, agentId)
     changed(desk)
     await quietly(link?.ask('close_lane', { profile: desk.key, lane: agentId }))
   }

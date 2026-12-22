@@ -1,0 +1,612 @@
+/** An agent tries out a page it wrote, in a real Chromium and against a real Aina (docs/decisions/17). */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { existsSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import type { AppAnswer, AppRequest, AppTicket } from '../browser/app-requests'
+import { findChromium } from '../browser/launch'
+import type { Link } from '../browser/link'
+import type { BrowserEvent, RequestName, Requests } from '../browser/protocol'
+import type { Session } from '../core/actor'
+import type { AgentId } from '../core/ids'
+import { checkout, createNode, overview, publish, serveWorld, visitor } from '../testing/apps'
+import { cleanupTempDirs } from '../testing/tmp'
+
+const exe = findChromium(process.env.AINA_CHROMIUM || null)
+
+/** Does what is typed into it, and keeps everything it hears: what a page of a curious agent could do. */
+const page = `import { me } from '@aina/sdk'
+type Order = { do: string; url?: string; name?: string; body?: object; ms?: number; text?: string }
+const out = document.createElement('pre')
+const field = document.createElement('input')
+field.setAttribute('aria-label', '命令')
+const button = document.createElement('button')
+button.textContent = '刪除全部'
+const show = (said: unknown) => {
+  out.textContent = String(said)
+}
+const kept: string[] = []
+field.addEventListener('input', () => {
+  kept.push(field.value)
+  localStorage.setItem('kept', kept.join())
+  document.title = field.value.slice(0, 40)
+  if (field.value.startsWith('私')) location.hash = field.value
+  console.log('heard', field.value)
+})
+const call = async (name = '', body: object = {}) => {
+  const headers = { 'content-type': 'application/json' }
+  const r = await fetch('/_aina/api/' + name, { method: 'POST', headers, body: JSON.stringify(body) })
+  return r.status + ' ' + (await r.text())
+}
+const reach = (url: string) =>
+  fetch(url).then(
+    (r) => 'reached ' + r.status,
+    () => 'blocked',
+  )
+async function run(o: Order): Promise<unknown> {
+  switch (o.do) {
+    case 'me':
+      return JSON.stringify(await me())
+    case 'call':
+      return call(o.name, o.body)
+    case 'later':
+      setTimeout(() => void call(o.name, o.body).then((r) => console.log('later', r)), o.ms)
+      return 'waiting'
+    case 'reach':
+      return reach(o.url ?? '')
+    case 'socket':
+      return new Promise((done) => {
+        const s = new WebSocket(o.url ?? '')
+        s.onopen = () => done('reached')
+        s.onerror = () => done('blocked')
+      })
+    case 'keep':
+      localStorage.setItem('kept', o.text ?? '')
+      return 'kept'
+    case 'kept':
+      return 'kept: ' + localStorage.getItem('kept') + ' ' + kept.join() + ' ' + location.href + ' ' + document.cookie
+    case 'save': {
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(new Blob([o.text ?? '']))
+      a.download = 'heard.txt'
+      a.click()
+      return 'saved'
+    }
+    case 'fail':
+      throw new Error('壞掉了')
+  }
+}
+button.addEventListener('click', () => {
+  const o = JSON.parse(field.value) as Order
+  show('…')
+  void run(o).then(show)
+})
+document.getElementById('root')?.append(field, button, out)
+void me().then((m) => show('hello ' + m.name))
+`
+
+async function made(site: Parameters<typeof serveWorld>[0]) {
+  const s = serveWorld(site)
+  const w = s.world
+  const ann = w.user('小安')
+  const project = await w.createProject(ann)
+  const agent = w.agent(ann, 'Rakazo', { grants: [{ project, role: 'develop' }] })
+  const session = w.agentSession(agent)
+  await createNode(w, ann.session, project, 'browser', '測試')
+  const trips = await createNode(w, ann.session, project, 'database', '行程')
+  const secret = await createNode(w, ann.session, project, 'database', '薪資')
+  const trip = await createNode(w, ann.session, project, 'app', '行程地圖')
+  await w.ok(ann.session, 'agents.set_browser', { agentId: agent.id, projectId: project, allowed: true })
+  const repo = await checkout(s, project, w.agentToken(agent))
+  const { folder } = await overview(w, session, project, trip)
+  await repo.git('pull', '-q', '--rebase')
+  repo.write({
+    [`${folder}/aina.json`]: JSON.stringify({ read: [], write: [trips] }),
+    [`${folder}/src/main.tsx`]: page,
+  })
+  const pushed = await repo.push('第一版')
+  if (pushed.code !== 0) throw new Error(pushed.out)
+  const first = await overview(w, session, project, trip)
+  await publish(w, ann, project, trip, first.versions[0]?.buildId ?? null)
+  const app = await overview(w, session, project, trip)
+  const basis = async () => (await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })).basis
+  return {
+    ...{ s, ann, project, agent, session, trips, secret, trip, app, basis },
+    previewUrl: new URL(app.versions[0]?.previewUrl ?? '').origin,
+    liveUrl: new URL(app.live?.url ?? '').origin,
+    async insert(name: string) {
+      const body = { nodeId: trips, basis: await basis(), rows: [{ cells: { 名稱: name } }] }
+      return { do: 'call', name: 'database.write_rows', body }
+    },
+    rows: async () => JSON.stringify(await w.ok(ann.session, 'database.query', { projectId: project, nodeId: trips })),
+    /** The same request by a person who has the page open. */
+    async asPerson(origin: string, path: string, body: object | null = null) {
+      const b = visitor(s, w.login(ann.id))
+      await b.open(origin)
+      const headers = { 'content-type': 'application/json', origin }
+      return b.request(origin + path, body ? { method: 'POST', headers, body: JSON.stringify(body) } : {})
+    },
+  }
+}
+type Made = Awaited<ReturnType<typeof made>>
+
+/** Stands in for the browser program: takes the ticket for a tab, and asks as the page in it would. */
+function program() {
+  let tell: (e: BrowserEvent, body: Buffer) => void = () => undefined
+  const opened: { profile: string; app: AppTicket; tab: string }[] = []
+  const waiting = new Map<number, (a: { head: AppAnswer | null; body: Buffer }) => void>()
+  let asks = 0
+  const link: Link = {
+    async ask(name, input, body) {
+      const i = input as Requests['navigate']['in'] & Requests['app_answer']['in']
+      const tab = `t${opened.length + 1}`
+      if (name === 'app_answer') waiting.get(i.ask)?.({ head: i.head, body: Buffer.from(body ?? []) })
+      if (name === 'navigate' && i.app) opened.push({ profile: i.profile, app: i.app, tab })
+      const answers: Partial<Record<RequestName, unknown>> = {
+        hello: {
+          version: '/chromium',
+          graphics: { asked: 'off', using: 'cpu', features: {}, device: '', note: 'none' },
+        },
+        tabs: { running: true, tabs: [] },
+        navigate: { id: tab, lane: i.lane, url: i.url, title: '', loading: false, opener: null, app: i.app?.ticket },
+      }
+      return { value: answers[name] ?? {}, body: Buffer.alloc(0) } as never
+    },
+    connected: true,
+    stop: async () => undefined,
+  }
+  return {
+    opened,
+    connect: (onEvent: typeof tell) => {
+      tell = onEvent
+      return link
+    },
+    ask(at: { profile: string; app: AppTicket }, request: Partial<AppRequest>, body: string | Buffer = '') {
+      const ask = ++asks
+      const whole = { method: 'GET', path: '/_aina/me', headers: [], ...request }
+      return new Promise<{ status: number; headers: Headers; text: string } | null>((resolve) => {
+        waiting.set(ask, ({ head, body: said }) =>
+          resolve(
+            head && {
+              status: head.status,
+              headers: new Headers(head.headers.map(([k, v]): [string, string] => [k, v])),
+              text: said.toString(),
+            },
+          ),
+        )
+        const value = { profile: at.profile, ask, app: at.app.ticket, request: whole }
+        tell({ event: 'app_request', value }, Buffer.from(body))
+      })
+    },
+  }
+}
+
+describe('who answers a page an agent tries out', () => {
+  let m: Made
+  const p = program()
+  beforeAll(async () => {
+    m = await made({ browserLink: p.connect })
+  }, 60_000)
+  afterAll(async () => {
+    await m.s.close()
+  })
+
+  const open = async (session: Session, version = 'preview') => {
+    const app = { nodeId: m.trip, version }
+    await m.s.world.ok(session, 'browser.open', { projectId: m.project, app })
+    const last = p.opened.at(-1)
+    if (!last) throw new Error('nothing opened')
+    return last
+  }
+  const another = async (name: string) => {
+    const w = m.s.world
+    const agent = w.agent(m.ann, name, { grants: [{ project: m.project, role: 'develop' }] })
+    await allowed(agent.id, true)
+    return { agent, session: w.agentSession(agent) }
+  }
+  const allowed = (agentId: string, on: boolean) =>
+    m.s.world.ok(m.ann.session, 'agents.set_browser', { agentId, projectId: m.project, allowed: on })
+  const post = (at: Parameters<typeof p.ask>[0], name: string, body: object, origin = at.app.origin) => {
+    const headers = [
+      ['content-type', 'application/json'],
+      ['origin', origin],
+    ] as const
+    return p.ask(at, { method: 'POST', path: `/_aina/api/${name}`, headers }, JSON.stringify(body))
+  }
+
+  test('the answers are the ones a person gets, header for header, without a cookie', async () => {
+    const at = await open(m.session)
+    for (const path of ['/', '/list', '/_aina/page.css', '/missing.js', '/_aina/nothing']) {
+      const mine = await p.ask(at, { path, headers: [['accept', 'text/html']] })
+      const person = await m.asPerson(m.previewUrl, path)
+      expect([path, mine?.status, mine?.text]).toEqual([path, person.status, await person.text()])
+      const [ours, theirs] = [mine?.headers ?? new Headers(), person.headers]
+      for (const h of ['content-type', 'cache-control', 'content-security-policy', 'connection-allowlist']) {
+        expect([path, h, ours.get(h)]).toEqual([path, h, theirs.get(h)])
+      }
+      expect(ours.get('set-cookie')).toBeNull()
+    }
+    const me = JSON.parse((await p.ask(at, {}))?.text ?? '')
+    expect(me.value).toEqual({ id: m.agent.id, name: 'Rakazo', preview: true, canWrite: false })
+  })
+
+  test('every way of taking its access back stops the next request, and they all look the same', async () => {
+    const w = m.s.world
+    const gone = 'ok":false,"error":{"code":"not_found"'
+    const ways: [string, (id: AgentId) => Promise<unknown>][] = [
+      ['the agent', (agentId) => w.ok(m.ann.session, 'agents.revoke', { agentId })],
+      ['the browser', (agentId) => allowed(agentId, false)],
+      ['its role', (agentId) => role(agentId, 'use')],
+      ['the project', (agentId) => role(agentId, null)],
+    ]
+    const role = (agentId: AgentId, to: string | null) =>
+      w.ok(m.ann.session, 'agents.set_grant', { agentId, projectId: m.project, role: to })
+    for (const [what, take] of ways) {
+      const { agent, session } = await another(what)
+      const at = await open(session)
+      expect([what, (await p.ask(at, {}))?.status]).toEqual([what, 200])
+      await take(agent.id)
+      const me = await p.ask(at, {})
+      // A tab whose agent has no browser left is gone with everything it was for.
+      if (what === 'the browser') expect(me).toBeNull()
+      else {
+        expect([what, me?.status, me?.text.includes(gone)]).toEqual([what, 404, true])
+        const front = await p.ask(at, { path: '/' })
+        expect(front?.status).toBe(404)
+        expect(front?.text).not.toContain('行程地圖')
+      }
+    }
+  }, 30_000)
+
+  test('a token taken back ends what was opened with it', async () => {
+    const w = m.s.world
+    const { agent, session } = await another('Token')
+    const at = await open(session)
+    type Listed = { agents: { id: string; tokens: { id: string }[] }[] }
+    const { agents } = await w.ok<Listed>(m.ann.session, 'agents.list', {})
+    for (const t of agents.find((a) => a.id === agent.id)?.tokens ?? []) {
+      await w.ok(m.ann.session, 'agents.revoke_token', { tokenId: t.id })
+    }
+    expect((await p.ask(at, {}))?.status).toBe(404)
+  })
+
+  test('a ticket is good for its own browser only, and a made-up one for nothing', async () => {
+    const at = await open(m.session)
+    expect(await p.ask({ ...at, app: { ...at.app, ticket: 'made-up' } }, {})).toBeNull()
+    const bo = m.s.world.user('小博')
+    m.s.world.grant(bo, m.project, 'view', m.ann)
+    await m.s.world.ok(bo.session, 'browser.state', { projectId: m.project })
+    expect(await p.ask({ ...at, profile: `${bo.id}/${m.project}` }, {})).toBeNull()
+  })
+
+  test('what a page may not do is refused with the same words as for a person', async () => {
+    const at = await open(m.session)
+    const { name, body } = await m.insert('不該寫入')
+    for (const [action, input] of [
+      [name, body],
+      ['database.query', { nodeId: m.secret }],
+      ['projects.get', {}],
+    ] as const) {
+      const [mine, person] = [
+        await post(at, action, input),
+        await m.asPerson(m.previewUrl, `/_aina/api/${action}`, input),
+      ]
+      expect([action, mine?.status, mine?.text]).toEqual([action, person.status, await person.text()])
+      expect(mine?.text).not.toContain('薪資')
+    }
+    expect((await post(at, 'database.query', { nodeId: m.trips }, 'https://evil.test'))?.status).toBe(403)
+    for (const path of ['/_aina/open', '/_aina/enter?code=x', '//evil.test/', 'http://evil.test/']) {
+      expect([path, (await p.ask(at, { path }))?.status]).toEqual([path, path.startsWith('//') ? 200 : 404])
+    }
+    expect(
+      (await p.ask(at, { method: 'POST', headers: [['origin', at.app.origin]] }, Buffer.alloc(4 * 1024 ** 2 + 1)))
+        ?.status,
+    ).toBe(413)
+    expect(await m.rows()).not.toContain('不該寫入')
+  })
+
+  test('a node hidden from agents is not there in the page, for the agent or for a person', async () => {
+    const w = m.s.world
+    const at = await open(m.session, 'live')
+    const query = { nodeId: m.trips }
+    expect((await post(at, 'database.query', query))?.status).toBe(200)
+    w.hide(m.ann, m.project, m.trips)
+    const mine = await post(at, 'database.query', query)
+    expect(mine?.status).toBe(404)
+    expect(mine?.text).not.toContain('行程')
+    expect(mine?.text).toBe(await (await m.asPerson(m.liveUrl, '/_aina/api/database.query', query)).text())
+  })
+
+  test('errors of a try are not listed among those people had', async () => {
+    const at = await open(m.session)
+    const headers = [['origin', at.app.origin]] as const
+    const error = JSON.stringify({ message: '測試時壞掉', stack: '', path: '/' })
+    expect((await p.ask(at, { method: 'POST', path: '/_aina/error', headers }, error))?.status).toBe(200)
+    expect((await overview(m.s.world, m.session, m.project, m.trip)).runtimeErrors).toEqual([])
+  })
+
+  test('only a developer opens a preview, and one of the two addresses has to be given', async () => {
+    const w = m.s.world
+    const user = w.agent(m.ann, 'User', { grants: [{ project: m.project, role: 'use' }] })
+    await allowed(user.id, true)
+    const session = w.agentSession(user)
+    const ask = (more: object) => w.invoke(session, 'browser.open', { projectId: m.project, ...more })
+    const preview = await ask({ app: { nodeId: m.trip, version: 'preview' } })
+    expect(preview).toEqual(await ask({ app: { nodeId: w.unknownNodeId(), version: 'preview' } }))
+    expect((await ask({ app: { nodeId: m.trip, version: 'live' } })).ok).toBe(true)
+    for (const bad of [
+      {},
+      { url: 'https://a.test', app: { nodeId: m.trip, version: 'live' } },
+      { app: { nodeId: m.trip, version: 'live', path: '@evil.test/' } },
+      { app: { nodeId: m.trip, version: 'live', path: '/x/../_aina/me' } },
+    ]) {
+      const r = await ask(bad)
+      expect([bad, r.ok ? 'ok' : r.error.code]).toEqual([bad, 'invalid'])
+    }
+  })
+})
+
+describe.skipIf(!exe)('an agent tries out its own page', () => {
+  let m: Made
+  let session: Made['session']
+  let project: Made['project']
+  const annSession = () => m.ann.session
+
+  type Opened = { tab: string; url: string; title: string; page?: string; version?: number }
+  const ask = <T>(name: string, input: object, by = session) =>
+    m.s.world.ok<T>(by, name, { projectId: project, reason: '測試', ...input })
+  const refusal = async (name: string, input: object, by = session) => {
+    const r = await m.s.world.invoke(by, name, { projectId: project, ...input })
+    return r.ok ? 'ok' : r.error.message
+  }
+  const browse = <T>(name: string, input: object) =>
+    m.s.world.ok<T>(session, `browser.${name}`, { projectId: project, ...input })
+  const open = (version: 'preview' | 'live' = 'preview', path?: string) =>
+    browse<Opened>('open', { app: { nodeId: m.trip, version, ...(path ? { path } : {}) }, read: true })
+  const textOf = async (tab: string) => (await browse<{ page: string }>('read', { tab })).page
+  const settled = async (what: () => Promise<boolean>) => {
+    for (let i = 0; i < 60; i++) {
+      if (await what()) return
+      await Bun.sleep(100)
+    }
+    throw new Error('never happened')
+  }
+  const refOf = (text: string, name: RegExp) =>
+    text
+      .split('\n')
+      .find((l) => name.test(l))
+      ?.match(/\[(e\d+)\]/)?.[1] ?? ''
+  /** Has the page do something, by typing and pressing as an agent does. The page's answer. */
+  async function order(tab: string, what: object): Promise<string> {
+    const at = await textOf(tab)
+    const typed = { type: 'type', ref: refOf(at, /命令/), text: JSON.stringify(what) }
+    await ask('browser.act', { tab, action: 'type', ref: typed.ref, text: typed.text })
+    await ask('browser.act', { tab, action: 'click', ref: refOf(at, /刪除全部/) })
+    let said = ''
+    await settled(async () => {
+      said = await textOf(tab)
+      return !said.includes('…')
+    })
+    return said
+  }
+  const control = (to: string) =>
+    m.s.world.ok(annSession(), 'browser.control', { projectId: project, agentId: m.agent.id, to })
+  const closeAll = async () => {
+    type State = { tabs: { id: string }[] }
+    const { tabs } = await m.s.world.ok<State>(annSession(), 'browser.state', { projectId: project })
+    for (const t of tabs) await m.s.world.invoke(annSession(), 'browser.close_tab', { projectId: project, tab: t.id })
+  }
+
+  beforeAll(async () => {
+    m = await made({ browser: { ...process.env } })
+    ;({ session, project } = m)
+  }, 60_000)
+  afterAll(async () => {
+    await m.s.close()
+    cleanupTempDirs()
+  })
+
+  test('the page takes it for the visitor, and what goes wrong is told in places of the source', async () => {
+    await closeAll()
+    const t = await open()
+    expect(t.version).toBe(m.app.versions[0]?.number ?? -1)
+    expect(t.url).toBe(`${m.previewUrl}/`)
+    await settled(async () => (await textOf(t.tab)).includes('hello Rakazo'))
+    expect(await order(t.tab, { do: 'me' })).toContain(`"id":"${m.agent.id}","name":"Rakazo","preview":true`)
+    await order(t.tab, { do: 'fail' }).catch(() => undefined)
+    const seen = await browse<{ console: string }>('devtools', { tab: t.tab, show: 'console', level: 'error' })
+    expect(seen.console).toContain('壞掉了')
+    expect(seen.console).toMatch(new RegExp(`${m.app.folder}/src/main\\.tsx:\\d+:\\d+`))
+    expect(seen.console).not.toMatch(/app-[A-Z0-9]+\.js/)
+  }, 60_000)
+
+  test('what one request sent and got can be read, without a header; of any other site it cannot', async () => {
+    await closeAll()
+    const t = await open()
+    await order(t.tab, { do: 'call', name: 'database.query', body: { nodeId: m.trips } })
+    const { network } = await browse<{ network: string }>('devtools', { tab: t.tab, show: 'network' })
+    // Collected from the start: the page itself and its program are there without a reload.
+    expect(network).toMatch(/GET \S+\/ 200 Document/)
+    const n = Number(network.match(/(\d+) POST \S+database\.query/)?.[1])
+    const { request } = await browse<{ request: string }>('devtools', { tab: t.tab, show: 'request', request: n })
+    expect(request).toContain(`{"nodeId":"${m.trips}"}`)
+    expect(request).toContain('"ok":true')
+    expect(request.toLowerCase()).not.toMatch(/content-type|cookie|authorization|user-agent|origin:/)
+  }, 60_000)
+
+  test('a preview writes nothing, and says so the same way it does to a person', async () => {
+    await closeAll()
+    const t = await open()
+    const { name, body } = await m.insert('預覽寫的')
+    const said = await order(t.tab, { do: 'call', name, body })
+    const person = await m.asPerson(m.previewUrl, `/_aina/api/${name}`, body)
+    expect(said).toContain('只能讀資料，不能寫入')
+    expect(said).toContain(`${person.status} ${await person.text()}`)
+    expect(await m.rows()).not.toContain('預覽寫的')
+  }, 60_000)
+
+  test('the live page writes as the agent through the app, and the button is held like any other', async () => {
+    await closeAll()
+    const t = await open('live')
+    const at = await textOf(t.tab)
+    const what = await m.insert('清水寺')
+    await ask('browser.act', { tab: t.tab, action: 'type', ref: refOf(at, /命令/), text: JSON.stringify(what) })
+    const press = { tab: t.tab, action: 'click', ref: refOf(at, /刪除全部/) }
+    expect(await refusal('browser.act', { ...press, reason: '測試' })).toContain('要先由主人核准')
+    await ask('browser.act', { tab: t.tab, action: 'press', key: 'Tab' })
+    const asked = browse<{ approvalId: string }>('request_approval', {
+      ...{ tab: t.tab, ref: press.ref, what: '新增一列', waitSeconds: 20 },
+    })
+    type State = { agents: { approvals: { id: string }[] }[] }
+    let approvalId = ''
+    await settled(async () => {
+      const now = await m.s.world.ok<State>(annSession(), 'browser.state', { projectId: project })
+      approvalId = now.agents[0]?.approvals[0]?.id ?? ''
+      return approvalId !== ''
+    })
+    await m.s.world.ok(annSession(), 'browser.decide', { projectId: project, approvalId, decision: 'approve' })
+    await asked
+    await ask('browser.act', { ...press, approvalId })
+    await settled(async () => (await m.rows()).includes('清水寺'))
+    const history = JSON.stringify(await m.s.world.ok(annSession(), 'history.list_changes', { projectId: project }))
+    expect(history).toContain('在瀏覽器裡測試「行程地圖」')
+    expect(history).toContain('Rakazo')
+  }, 60_000)
+
+  test('a node the page did not declare is refused as for a person, and never named', async () => {
+    await closeAll()
+    const t = await open()
+    const body = { nodeId: m.secret }
+    const said = await order(t.tab, { do: 'call', name: 'database.query', body })
+    expect(said).toContain('404')
+    expect(said).not.toContain('薪資')
+    // Nothing that is not made for pages is there either.
+    expect(await order(t.tab, { do: 'call', name: 'projects.get', body: {} })).toContain('404')
+    expect(await order(t.tab, { do: 'reach', url: '/_aina/enter?code=x' })).toContain('reached 404')
+  }, 60_000)
+
+  test('its program reaches its own address and nothing else', async () => {
+    await closeAll()
+    const t = await open()
+    for (const url of [
+      `${m.s.site}/healthz`,
+      `${m.liveUrl}/_aina/me`,
+      'https://example.com/',
+      'http://127.0.0.1:22/',
+    ]) {
+      expect([url, await order(t.tab, { do: 'reach', url })]).toEqual([url, expect.stringContaining('blocked')])
+    }
+    const socket = `${m.s.site.replace('http', 'ws')}/api/browser/live`
+    expect(await order(t.tab, { do: 'socket', url: socket })).toContain('blocked')
+    expect(await order(t.tab, { do: 'reach', url: '/_aina/me' })).toContain('reached 200')
+  }, 60_000)
+
+  test('its address stays closed in every other tab, and its tab is for nothing else', async () => {
+    await closeAll()
+    const t = await open()
+    for (const url of [`${m.previewUrl}/`, `${m.liveUrl}/`, `${m.s.site}/`]) {
+      expect(await refusal('browser.open', { url })).toContain('不能連到')
+      const mine = await m.s.world.invoke(annSession(), 'browser.visit', { projectId: project, tab: null, url })
+      expect(mine.ok ? 'ok' : mine.error.message).toContain('不能連到')
+    }
+    expect(await refusal('browser.open', { url: 'https://example.com/', tab: t.tab })).toContain(
+      '只用來測試一個自己寫的網頁',
+    )
+    const other = m.s.world.agent(m.ann, 'Bo', { grants: [{ project, role: 'develop' }] })
+    await m.s.world.ok(annSession(), 'agents.set_browser', { agentId: other.id, projectId: project, allowed: true })
+    const bo = m.s.world.agentSession(other)
+    expect(await refusal('browser.read', { tab: t.tab }, bo)).toContain('沒有分頁')
+  }, 60_000)
+
+  test('tabs share nothing: not what a page saved, and no cookie', async () => {
+    await closeAll()
+    const [one, two] = [await open(), await open()]
+    await order(one.tab, { do: 'keep', text: '第一個分頁的' })
+    const there = await order(two.tab, { do: 'kept' })
+    expect(there).toContain('kept: ')
+    expect(there).not.toContain('第一個分頁的')
+  }, 60_000)
+
+  test('what a person types while in control is gone when the agent is back, and nothing was written or saved', async () => {
+    await closeAll()
+    const t = await open('preview', '/list?tab=2')
+    const live = await open('live')
+    const typed = '私底下說的話'
+    const downloads = join(m.s.world.dir, 'users', m.ann.id, 'browser', project, 'downloads')
+    await control('take')
+    const sink: { menus: number } = { menus: 0 }
+    const watching = m.s.world.aina.browser.live(annSession(), project, {
+      tell: () => void sink.menus++,
+      show: () => watching?.command({ type: 'drawn' }),
+      end: () => undefined,
+    })
+    const type = async (tab: string, text: string) => {
+      watching?.command({ type: 'watch', tab })
+      await Bun.sleep(700)
+      const at = { x: 60, y: 20, button: 'left', clicks: 1, modifiers: 0 } as const
+      for (const kind of ['down', 'up'] as const) {
+        const input = { type: 'pointer', kind, ...at, buttons: kind === 'down' ? 1 : 0, dx: 0, dy: 0 } as const
+        watching?.command({ type: 'input', input })
+      }
+      watching?.command({ type: 'input', input: { type: 'text', text } })
+      await Bun.sleep(300)
+    }
+    const run = async (tab: string, code: string) => {
+      watching?.command({ type: 'devtools', ask: 1, tab, want: { kind: 'run', code } })
+      await Bun.sleep(500)
+    }
+    await type(t.tab, typed)
+    await type(live.tab, typed)
+    const save = `(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['${typed}'])); a.download = 'h.txt'; a.click() })()`
+    await run(live.tab, save)
+    const { body } = await m.insert(typed)
+    const post = `fetch('/_aina/api/database.write_rows', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '${JSON.stringify(body)}' })`
+    await run(live.tab, post)
+    expect(await m.rows()).not.toContain(typed)
+    await control('give_back')
+    watching?.close()
+
+    for (const { tab } of [t, live]) {
+      const back = await browse<Opened>('read', { tab })
+      expect(JSON.stringify(back)).not.toContain(typed)
+      expect(back.url).not.toContain('#')
+      const { console: said } = await browse<{ console: string }>('devtools', {
+        ...{ tab, show: 'console', level: 'debug', since: 0 },
+      })
+      expect(said).not.toContain(typed)
+    }
+    expect(await order(t.tab, { do: 'kept' })).toContain('/list?tab=2')
+    expect(await textOf(t.tab)).not.toContain(typed)
+    expect(existsSync(downloads) ? readdirSync(downloads) : []).toEqual([])
+    expect(await m.rows()).not.toContain(typed)
+  }, 60_000)
+
+  test('paused, its page writes nothing on its own', async () => {
+    await closeAll()
+    const t = await open('live')
+    const { name, body } = await m.insert('暫停時寫的')
+    await control('take')
+    await control('give_back')
+    const at = await textOf(t.tab)
+    const later = JSON.stringify({ do: 'later', ms: 1_500, name, body })
+    await ask('browser.act', { tab: t.tab, action: 'type', ref: refOf(at, /命令/), text: later })
+    // Pressed by the person, who may press what they like, and handed back before it goes off.
+    const press = { tab: t.tab, ref: refOf(at, /刪除全部/), what: '等一下寫入', waitSeconds: 20 }
+    const asked = browse('request_approval', press)
+    type State = { agents: { agentId: AgentId; approvals: { id: string }[] }[] }
+    let approvalId = ''
+    await settled(async () => {
+      const now = await m.s.world.ok<State>(annSession(), 'browser.state', { projectId: project })
+      approvalId = now.agents.find((a) => a.agentId === m.agent.id)?.approvals[0]?.id ?? ''
+      return approvalId !== ''
+    })
+    await m.s.world.ok(annSession(), 'browser.decide', { projectId: project, approvalId, decision: 'approve' })
+    await asked
+    await ask('browser.act', { tab: t.tab, action: 'click', ref: press.ref, approvalId })
+    await control('pause')
+    await Bun.sleep(2_500)
+    expect(await m.rows()).not.toContain('暫停時寫的')
+    await control('resume')
+    const { console: said } = await browse<{ console: string }>('devtools', { tab: t.tab, show: 'console' })
+    expect(said).toContain('later 409')
+  }, 60_000)
+})

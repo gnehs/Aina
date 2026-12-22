@@ -9,7 +9,7 @@ import { defineAction } from '../../actions/define'
 import { consoleLevels } from '../../core/browse'
 import { fail } from '../../core/errors'
 import { idPrefix } from '../../core/ids'
-import { AgentIdSchema, FileIdSchema, ProjectIdSchema, z } from '../../core/schema'
+import { AgentIdSchema, FileIdSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
 import { text } from '../../core/text'
 
 const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
@@ -34,10 +34,28 @@ export const browserOpen = defineAction({
   summary: said.open,
   mcp: { tool: 'browser_open' },
   mutates: false,
-  input: z.object({ ...project, url: UrlSchema, tab: TabSchema.optional(), read: z.boolean().optional() }),
+  input: z.object({
+    ...project,
+    url: UrlSchema.optional(),
+    app: z
+      .strictObject({
+        nodeId: NodeIdSchema,
+        version: z.enum(['preview', 'live']),
+        path: z.string().min(1).max(2000).optional(),
+      })
+      .optional(),
+    tab: TabSchema.optional(),
+    read: z.boolean().optional(),
+  }),
   example: { projectId: exampleProject, url: 'https://example.com/', read: true },
-  run: ({ handle, services }, i) =>
-    services.browser.agent.open(handle, { url: i.url, tab: i.tab ?? null, read: i.read ?? false }),
+  run({ handle, services }, i) {
+    const { url, app } = i
+    if ((url === undefined) === (app === undefined)) {
+      return fail.invalid([{ path: 'url', message: text.browser.rules.urlOrApp }])
+    }
+    const to = app ? { app: { ...app, path: app.path ?? '/' } } : { url: url ?? '' }
+    return services.browser.agent.open(handle, { to, tab: i.tab ?? null, read: i.read ?? false })
+  },
 })
 
 export const browserRead = defineAction({
@@ -141,21 +159,27 @@ export const browserDevtools = defineAction({
   input: z.object({
     ...project,
     tab: TabSchema,
-    show: z.enum(['console', 'network']),
+    show: z.enum(['console', 'network', 'request']),
+    request: z.number().int().min(1).optional(),
     level: z.enum(consoleLevels).optional(),
     contains: z.string().max(200).optional(),
     since: z.number().int().min(0).optional(),
     waitSeconds: z.number().int().min(0).max(30).optional(),
   }),
   example: { projectId: exampleProject, tab: 't1', show: 'console', level: 'error' },
-  run: ({ handle, services }, i) =>
-    services.browser.agent.devtools(handle, i.tab, {
+  run({ handle, services }, i) {
+    if (i.show === 'request' && i.request === undefined) {
+      return fail.invalid([{ path: 'request', message: text.browser.rules.requestMissing }])
+    }
+    return services.browser.agent.devtools(handle, i.tab, {
       show: i.show,
+      request: i.request ?? null,
       level: i.level ?? 'info',
       contains: i.contains ?? '',
       since: i.since ?? null,
       waitMs: (i.waitSeconds ?? 0) * 1000,
-    }),
+    })
+  },
 })
 
 export const requestHelp = defineAction({

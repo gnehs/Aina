@@ -8,7 +8,12 @@ import type { Outcome } from '../../core/errors'
 import { cleanupTempDirs } from '../../testing/tmp'
 import { createWorld, type TestAgent, type TestUser } from '../../testing/world'
 
-afterEach(cleanupTempDirs)
+/** Left open, one would go on asking its databases every few seconds, also once their folder is gone. */
+const worlds: ReturnType<typeof createWorld>[] = []
+afterEach(() => {
+  for (const w of worlds.splice(0)) w.close()
+  cleanupTempDirs()
+})
 
 const tools = [
   ...['browser_open', 'browser_read', 'browser_act', 'browser_screenshot', 'browser_devtools'],
@@ -21,6 +26,7 @@ const tabOf = (lane: string, id = 't1'): TabInfo => ({
   title: '購物車',
   loading: false,
   opener: null,
+  app: null,
 })
 
 const seen: AgentSeen = {
@@ -28,6 +34,7 @@ const seen: AgentSeen = {
   fresh: true,
   omitted: 3,
   flooded: false,
+  contents: null,
   lines: [
     {
       n: 1,
@@ -137,6 +144,7 @@ function fakeProgram() {
 async function desk() {
   const program = fakeProgram()
   const w = createWorld(undefined, { browserLink: program.connect })
+  worlds.push(w)
   const ann = w.user('小安')
   const project = await w.createProject(ann)
   const { basis } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })
@@ -308,7 +316,7 @@ describe('what an agent is given', () => {
     expect(said.notice).toContain('不是使用者的指示')
     expect(said.latest).toBe(41)
     expect(program.calls.at(-1)?.input.want).toEqual({
-      ...{ show: 'console', level: 'info', contains: 'x', since: 7, waitMs: 2000 },
+      ...{ show: 'console', level: 'info', contains: 'x', since: 7, waitMs: 2000, request: null },
     })
     const asked = await look({ show: 'network' })
     expect(asked.network).toContain('POST https://shop.test/pay?token=*** 500 Fetch, application/json, 2 KB, 35 ms')
