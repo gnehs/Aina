@@ -27,23 +27,26 @@ export default function ConnectPage() {
   const [found, setFound] = useState<Connection | null>(null)
   const [missing, setMissing] = useState(false)
 
-  /** true when the request is still there for this person. */
-  const load = useCallback(async (): Promise<boolean> => {
-    if (code === null) return false
-    try {
-      setFound(await api.call('agents.open_connection', { code }))
-      setMissing(false)
-      return true
-    } catch (error) {
-      if (failureOf(error).code !== 'not_found') {
-        reportFailure(error)
+  /** true when the request is still there for this person. `quiet`: nobody asked, and it is asked again soon. */
+  const load = useCallback(
+    async ({ quiet = false } = {}): Promise<boolean> => {
+      if (code === null) return false
+      try {
+        setFound(await api.call('agents.open_connection', { code }))
+        setMissing(false)
         return true
+      } catch (error) {
+        if (failureOf(error).code !== 'not_found') {
+          if (!quiet) reportFailure(error)
+          return true
+        }
+        setMissing(true)
+        setConnectCode(null)
+        return false
       }
-      setMissing(true)
-      setConnectCode(null)
-      return false
-    }
-  }, [code])
+    },
+    [code],
+  )
 
   useEffect(() => {
     if (code === null) return
@@ -55,7 +58,7 @@ export default function ConnectPage() {
   const waiting = found?.stage === 'approved'
   useEffect(() => {
     if (!waiting) return
-    const timer = setInterval(() => void load(), pollMs)
+    const timer = setInterval(() => void load({ quiet: true }), pollMs)
     return () => clearInterval(timer)
   }, [waiting, load])
 
