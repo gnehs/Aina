@@ -1834,12 +1834,12 @@ export const text = {
     statusHint: {
       human: '它現在看不到畫面。交還後，你填的密碼和其他內容也不會給它看。',
       paused: '它的動作會被退回，直到你按繼續。',
-      appHuman: '這段時間網頁不能寫入和下載。交還後會重新載入，你填的內容不會留下。',
+      appHuman: '這段時間 APP 不能寫入和下載。交還後會重新載入，你填的內容不會留下。',
     },
     trying: (app: { title: string; number: number; preview: boolean }, name: string, control: boolean) => {
       const mode = app.preview ? '（還沒上線，只能讀取）' : control ? '（已上線）' : '（已上線，會真的寫入）'
-      const who = control ? `網頁把你當成 ${name}，不是你自己` : `網頁把 ${name} 當成登入的人`
-      return `測試「${app.title}」第 ${app.number} 版${mode}。${who}。`
+      const who = control ? `APP 把你當成 ${name}，不是你自己` : `APP 把 ${name} 當成登入的人`
+      return `測試 APP「${app.title}」第 ${app.number} 版${mode}。${who}。`
     },
     pause: '暫停',
     resume: '繼續',

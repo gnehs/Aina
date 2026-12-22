@@ -486,9 +486,9 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 280. **開發者工具收到的東西留在瀏覽器程式的記憶體（決定 17）。** 每一則在發生的當下就定下是誰的：人在操作、或人交還之前的時間，之後都不給 Agent。aina 這端只轉送，不留。
 281. **給人和給 Agent 是兩個要求（`devtools`、`look`）、兩組型別。** 給 Agent 的型別沒有標頭和內容的欄位，遮蔽在瀏覽器程式裡就做完，因為只有它知道人填過哪些密碼。
 282. **主控台的層級放在 `core/browse.ts`。** 內容種類不能 import `browser`，而動作的輸入要用同一份層級。
-283. **Agent 測自己的網頁走 `createAppSite` 的同一段程式，只有「誰在問」不同（決定 17）。** 人由 cookie 換成 Session，Agent 由分頁的票換成 Session；兩種都在 `auth/apps.ts` 鑄造，都縮到同一個 `AppScope`。之後的答案共用 `serve`，所以網頁的規則改了，測試時看到的跟著改。
+283. **Agent 測自己的 APP 走 `createAppSite` 的同一段程式，只有「誰在問」不同（決定 17）。** 人由 cookie 換成 Session，Agent 由分頁的票換成 Session；兩種都在 `auth/apps.ts` 鑄造，都縮到同一個 `AppScope`。之後的答案共用 `serve`，所以 APP 的規則改了，測試時看到的跟著改。
 284. **票和分頁的對應在 `actions/browser-apps.ts`，只放記憶體。** 存的是 `Grantee`，每個請求用 `resumeSession` 換一次，和下載連結同一種做法。`adapters/` 的答案由 `app.ts` 接進 `createBrowser`，因為 `actions/` 不能 import `adapters/`。
-285. **交還時丟掉整個 browser context，而不是清掉欄位。** 一般網站用 `seal` 遮住人填的欄位就夠；Agent 寫的網頁可以把字存在任何地方，只有重來才算數。
+285. **交還時丟掉整個 browser context，而不是清掉欄位。** 一般網站用 `seal` 遮住人填的欄位就夠；Agent 寫的 APP 可以把字存在任何地方，只有重來才算數。
 
 ### 資料庫第二輪（決定 14）
 

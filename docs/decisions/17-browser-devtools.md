@@ -3,7 +3,7 @@
 使用者要的是「Agent 測試專案可能也會用到，可以設計開發者工具」。這份分兩段，可以分開做完和上線。
 
 1. **開發者工具**：主控台、錯誤、網路請求。使用者在畫面下方看，Agent 用工具讀。
-2. **Agent 在瀏覽器裡測自己寫的網頁**：proxy 擋掉所有 `AINA_APP_ORIGIN` 的網址，Agent 推了程式卻看不到結果。
+2. **Agent 在瀏覽器裡測自己寫的 APP**：proxy 擋掉所有 `AINA_APP_ORIGIN` 的網址，Agent 推了程式卻看不到結果。
 
 不做：元素檢查、中斷點、效能分析、覆蓋率、手機模擬清單、Agent 執行 JavaScript、官方 DevTools 介面。官方介面要把整套 CDP 接出來，其中 `DOM.setFileInputFiles`、`Page.navigate`、`IO.read` 能讀瀏覽器容器裡每個人的檔案，要逐一擋的東西太多。
 
@@ -13,8 +13,9 @@
 
 - **打開才收集，和 Chrome 一樣。** 使用者打開面板，或 Agent 第一次讀，那個分頁才開 `Runtime`、`Log`、`Network`。前兩個會補送打開前的內容，所以看得到載入時的錯誤。網路請求從打開那一刻開始，介面寫「重新整理就能看到載入時的請求」。沒有人用的分頁不多花力氣，網頁也看不出差別。
 - 開了之後收到最後一個人關掉那個分頁的面板為止；Agent 讀過的分頁收到分頁關閉。每個分頁各自開關，切到別的分頁不會停。iframe 和 worker 也收，標明來源；共用的、service 的和 worker 裡再開的 worker 不收。
-- 只放記憶體，在瀏覽器程式裡（`server/src/browser/devtools.ts`）。每個分頁主控台 1,000 則、請求 500 筆，單則文字 10,000 字，全部合計 400 萬字。關分頁就丟。**不寫資料庫、不寫紀錄。** `browser_log` 只記「讀了開發者工具」。
+- 只放記憶體，在瀏覽器程式裡（`server/src/browser/devtools.ts`）。每個分頁主控台 1,000 則、請求 500 筆，單則文字 10,000 字，全部合計 400 萬字。方法、類型、失敗原因、來源名稱這些平常只有幾個字的，最多 300 字，也算進合計：它們一樣是網頁決定的，曾經有網頁用 1 MB 的方法名稱讓開發者工具打不開。關分頁就丟。**不寫資料庫、不寫紀錄。** `browser_log` 只記「讀了開發者工具」。
 - 能展開的物件最多 5,000 個，超過就全部放掉。每一個都會讓網頁裡的那個物件留在記憶體。放掉之後展開會說「這個物件已經不在了」。
+- **Chromium 一次說太多（超過 32 MB）就不收。** 那一則主控台訊息不留，並寫「有些沒有留下」；網頁的請求照樣有回答。
 - **一秒超過 2 萬則訊息就停收一秒**，兩邊都會寫「有些沒有留下」。再開始收時 Chromium 會補送它記得的，重複的用時間剔除。
 
 ### 誰看得到什麼
@@ -81,49 +82,53 @@ M5 Pro、Chromium 161，同一台機器跑網頁、伺服器和看的人。
 | 要求 | 測試 |
 |---|---|
 | Agent 讀不到標頭、cookie、網址參數的值 | `devtools.test.ts`、`devtools-mask.test.ts`、`verify-browser.ts` |
-| 接手期間的訊息、請求、密碼，之後才打開工具也讀不到 | `devtools.test.ts`（先開和後開各一個）、`verify-browser.ts` |
+| 接手期間的訊息、請求、密碼，之後才打開工具、或用編號查也讀不到 | `devtools.test.ts`、`verify-browser.ts` |
 | Agent 讀不到使用者和別的 Agent 的分頁，接手中被拒絕 | `kinds/browser/browser.test.ts` |
 | 只看不接手的人不能執行 JavaScript | `browser.test.ts`、`devtools.test.ts` |
 | 沒打開時什麼都不送 | `devtools.test.ts` |
+| 網頁把字串弄得很長，開發者工具照常回答 | `devtools.test.ts`（keeps little of what a page makes endlessly long） |
+| 能展開的物件有上限 | `devtools.test.ts`（lets go of the oldest objects） |
 | 網頁的 HTML 不會變成面板的一部分 | `verify-browser.ts` |
 | 主控台說過的話不在資料夾和伺服器紀錄裡 | `verify-browser.ts` 最後一步 |
 
-## 第二段：測自己寫的網頁
+## 第二段：測自己寫的 APP
 
 ### 為什麼不是把 proxy 打開
 
 - 瀏覽器服務不在 Aina 的網路上，連不到。
-- 打開網址等於用使用者的身分登入那個網頁，Agent 就有了使用者的權限。
+- 打開網址等於用使用者的身分登入那個 APP，Agent 就有了使用者的權限。
 - proxy 只知道是哪個瀏覽器，不知道是哪個分頁、哪個 Agent。
 
 ### 做法
 
-Agent 用 `browser_open` 的 `app` 打開專案裡的網頁節點。那個分頁用 CDP 的 `Fetch` 攔下每一個請求：打自己網址的，由瀏覽器程式經原本的 unix socket 交給 Aina，Aina 用**這個 Agent 的身分**回答；其他的一律在瀏覽器裡就失敗。沒有任何連線送出去。
+Agent 用 `browser_open` 的 `app` 打開專案裡的 APP 節點。那個分頁用 CDP 的 `Fetch` 攔下每一個請求：打自己網址的，由瀏覽器程式經原本的 unix socket 交給 Aina，Aina 用**這個 Agent 的身分**回答；其他的一律在瀏覽器裡就失敗。沒有任何連線送出去。
 
 ```
 Agent 的分頁 ─ Fetch 攔下 ─ 瀏覽器程式 ─ unix socket ─ aina：createAppSite（和人同一條路，換一種身分）
 ```
 
-- **proxy 的規則不變。** 攔不到的（例如 WebSocket）一律還是 403，這是最後一道。使用者的分頁和一般分頁打開網頁網址，仍然被拒絕。
-- **身分是「Rakazo，透過行程地圖」。** 權限是 Agent 的授權、網頁的上限「使用」和 `aina.json` 宣告的節點取交集，每個請求重新計算。撤銷 token 或 Agent、收回瀏覽器權限、降低角色、移出專案後，下一個請求就失敗，樣子都一樣。
-- **每個分頁一張票。** 打開時 Aina 記下這個分頁屬於哪個 Agent、哪個網頁、哪一版，只把一個隨機編號交給瀏覽器程式。請求帶回來的只有編號，誰在問、`Host` 是什麼都由 Aina 自己的紀錄決定。票只對那個人的那個瀏覽器有效，只放記憶體，Aina 重開就全部失效。
-- **一個分頁只能是一種。** 測網頁的分頁不能換到別的網址，一般分頁也不能變成測網頁的分頁，從它開出去的分頁會關掉。每個這種分頁有自己的 browser context，沒有任何 cookie，存的東西也不和別的分頁共用。
+- **proxy 的規則不變。** 攔不到的（例如 WebSocket）一律還是 403，這是最後一道。使用者的分頁和一般分頁打開 APP 的網址，仍然被拒絕。
+- **身分是「Rakazo，透過行程地圖」。** 權限是 Agent 的授權、APP 的上限「使用」和 `aina.json` 宣告的節點取交集，每個請求重新計算。撤銷 token 或 Agent、收回瀏覽器權限、降低角色、移出專案後，下一個請求就失敗，樣子都一樣。
+- **每個分頁一張票。** 打開時 Aina 記下這個分頁屬於哪個 Agent、哪個 APP、哪一版，只把一個隨機編號交給瀏覽器程式。請求帶回來的只有編號，誰在問、`Host` 是什麼都由 Aina 自己的紀錄決定。票只對那個人的那個瀏覽器有效，只放記憶體，Aina 重開就全部失效。
+- **一個分頁只能是一種。** 測 APP 的分頁不能換到別的網址，一般分頁也不能變成測 APP 的分頁，從它開出去的分頁會關掉。每個這種分頁有自己的 browser context，沒有任何 cookie，存的東西也不和別的分頁共用。
 - 交給 Aina 的標頭只有 `accept`、`content-type`、`origin`、`range`、`if-range`。Aina 不發 cookie，`/_aina/open`、`/_aina/enter` 在這條路上不存在。
-- 版本：`preview` 是最近一次建置成功的版本，只能讀，要「開發」；`live` 是上線的版本，照網頁的規則讀寫。和人用的時候一樣，走的是同一段程式，所以衝突、`ifThere` 和表的 `shown` 都照舊。寫入的原因由平台填「在瀏覽器裡測試「…」」。
-- 請求內容上限和 HTTP 那邊相同，回應最多 32 MB。一個瀏覽器同時最多 8 個請求。
-- 網頁的 CSP 和其他標頭照送，測到的才和真的一樣。
-- 測試時的錯誤不放進網頁節點的「執行時的錯誤」。那份清單是人遇到的，而且接手時錯誤裡可能有人打的字。Agent 從主控台看。
+- 版本：`preview` 是最近一次建置成功的版本，只能讀，要「開發」；`live` 是上線的版本，照 APP 的規則讀寫。和人用的時候一樣，走的是同一段程式，所以衝突、`ifThere` 和表的 `shown` 都照舊。寫入的原因由平台填「在瀏覽器裡測試 APP「…」」。
+- 請求內容上限和 HTTP 那邊相同，超過的回 413，回應最多 32 MB。一個瀏覽器同時最多 8 個請求，最多 500 個、合計 24 MB 排隊，再多的直接失敗。內容先看長度再解碼：一個 400 MB 的請求曾經讓瀏覽器程式用到 4.4 GB，現在 170 MB。
+- APP 的 CSP 和其他標頭照送，測到的才和真的一樣。
+- 測試時的錯誤不放進 APP 節點的「執行時的錯誤」。那份清單是人遇到的，而且接手時錯誤裡可能有人打的字。Agent 從主控台看。
 
 ### 暫停和接手
 
-- **網頁裡的程式會自己寫入**，不需要 Agent 動作。所以暫停和接手的時候，寫入由 Aina 退回，讀取照常。
-- **接手中的分頁仍是 Agent 的身分**，畫面上寫明「網頁把你當成 Rakazo，不是你自己」和第幾版。
-- **交還時整個分頁重來。** 這種網頁是 Agent 寫的，它可以記下人打的每一個字，等交還後再顯示。所以接手期間擋下載，交還時關掉那一頁和它的 browser context，再從接手前的網址重新載入。
+- **APP 的程式會自己寫入**，不需要 Agent 動作。所以暫停和接手的時候，寫入由 Aina 退回，讀取照常。
+- **接手中的分頁仍是 Agent 的身分**，畫面上寫明「APP 把你當成 Rakazo，不是你自己」和第幾版。
+- **交還時整個分頁重來。** APP 是 Agent 寫的，它可以記下人打的每一個字，等交還後再顯示。所以接手期間擋下載，交還時關掉那一頁和它的 browser context，再從接手前的網址重新載入。**那一頁還在排隊的請求一起丟掉**，不然接手時打的字會在交還後才送出，變成 Agent 寫的。
+- **下載只有上線版、而且 Agent 能操作時才存進檔案庫。** 存進檔案庫也是寫入，所以預覽一律不收，暫停和接手時也不收。開始和結束時各檢查一次。Agent 會知道沒收和原因；接手期間的連檔名都不告訴它，因為檔名是網頁取的，可以是人剛打的字。
+- **打開到一半被暫停或接手，分頁留著。** 使用者還看得到，交還後從原本要打開的網址載入。票只在分頁確定不存在時才作廢。
 
 ### Agent 的工具
 
 - `browser_open` 多一個 `app: { nodeId, version: 'preview' | 'live', path? }`，和 `url` 二選一。一打開就收集主控台和請求，載入時的也有。最近一次建置失敗時會說打開的是哪一版。
-- `browser_devtools` 多 `show: 'request'` 和 `request`（清單上的編號）：那一筆送出和收到的內容，各最多 10,000 字。只有測網頁的分頁、打自己網址、而且不是接手期間的才有。標頭永遠沒有。
+- `browser_devtools` 多 `show: 'request'` 和 `request`（清單上的編號）：那一筆送出和收到的內容，各最多 10,000 字。只有測 APP 的分頁、打自己網址、而且不是接手期間的才有。標頭永遠沒有。
 - 錯誤的位置換成 repo 裡的檔案和行號，和 `get_app` 用同一份 source map。
 - 預覽裡的按鈕不用先核准。預覽什麼都寫不進去，沒有東西需要核准；上線的版本照舊。
 - `get_app` 的說明和範本的 `AGENTS.md` 都寫了這個流程：推程式、打開預覽、看主控台、修。
@@ -132,14 +137,14 @@ Agent 的分頁 ─ Fetch 攔下 ─ 瀏覽器程式 ─ unix socket ─ aina：
 
 | | |
 |---|---|
-| Agent 測自己的網頁 | ![測試中](assets/browser-own-page.png) |
+| Agent 測自己的 APP | ![測試中](assets/browser-own-page.png) |
 | 使用者接手 | ![接手](assets/browser-own-page-taken.png) |
 | 手機 | ![手機](assets/browser-own-page-mobile.png) |
 
 ### 和草案不同的地方
 
-1. **接手後不是整個失效，而是不能寫入，交還時重來。** 草案同時寫了「接手後立刻失效」和「接手中的分頁仍是 Agent 的身分」。全部失效的話，人接手只會看到壞掉的網頁，沒有意義。要防的是兩件事：人的動作變成 Agent 的寫入，和人打的字留給 Agent。上面兩條分別擋住。
-2. **多了暫停時擋寫入。** 草案沒提。不擋的話，按了暫停，網頁的計時器還會繼續寫。
+1. **接手後不是整個失效，而是不能寫入，交還時重來。** 草案同時寫了「接手後立刻失效」和「接手中的分頁仍是 Agent 的身分」。全部失效的話，人接手只會看到壞掉的 APP，沒有意義。要防的是兩件事：人的動作變成 Agent 的寫入，和人打的字留給 Agent。上面兩條分別擋住。
+2. **多了暫停時擋寫入。** 草案沒提。不擋的話，按了暫停，APP 的計時器還會繼續寫。
 3. **預覽的按鈕不用核准。** 草案沒提。不這樣做，Agent 每測一次「送出」都要等人。
 4. **草案說 Aina 依分頁決定 `Host`，實作是依票。** 分頁編號在瀏覽器程式重開後會重複，票不會。
 
@@ -149,18 +154,22 @@ Agent 的分頁 ─ Fetch 攔下 ─ 瀏覽器程式 ─ unix socket ─ aina：
 
 | 要求 | 測試 |
 |---|---|
-| 是 Agent 的身分，不是主人的；修改紀錄寫 Agent 和網頁 | `try-out.test.ts`：the page takes it for the visitor、the live page writes as the agent |
+| 是 Agent 的身分，不是主人的；修改紀錄寫 Agent 和 APP | `try-out.test.ts`：the page takes it for the visitor、the live page writes as the agent |
 | 答案和人拿到的一樣，標頭逐項比對，沒有 `set-cookie` | the answers are the ones a person gets |
-| 使用者自己的分頁、一般分頁打開網頁網址仍被拒絕；別的 Agent 碰不到這個分頁 | its address stays closed in every other tab、`verify-browser.ts` |
-| 網頁連不到 Aina、別的網頁、外站和本機，WebSocket 也不行 | its program reaches its own address and nothing else |
+| 使用者自己的分頁、一般分頁打開 APP 的網址仍被拒絕；別的 Agent 碰不到這個分頁 | its address stays closed in every other tab、`verify-browser.ts` |
+| APP 連不到 Aina、別的 APP、外站和本機，WebSocket 也不行 | its program reaches its own address and nothing else |
 | 撤銷 Agent、token、瀏覽器權限，降低角色，移出專案後立刻失敗，不說原因 | every way of taking its access back、a token taken back |
 | 票不能拿到別人的瀏覽器用 | a ticket is good for its own browser only |
 | 沒宣告的節點、預覽的寫入，和人被退回的一字不差，沒有標題 | what a page may not do is refused with the same words |
 | 不給 Agent 看的節點不存在 | a node hidden from agents |
 | 接手時打的字、下載、寫入，交還後什麼都不剩 | what a person types while in control is gone |
-| 暫停後網頁自己的寫入被退回 | paused, its page writes nothing on its own |
+| 接手時排隊的寫入，交還後不會送出 | what a page has waiting when the person gives the tab back、`app-requests.test.ts` |
+| 預覽、暫停、接手時的下載不進檔案庫 | a preview saves no file、a download counts only if |
+| 打開途中被接手，交還後分頁能用 | taken over while it opens、an opening that was cut short |
+| 太大和太多的請求 | a request with far too much in it、`app-requests.test.ts`、`cdp.test.ts` |
+| 暫停後 APP 自己的寫入被退回 | paused, its page writes nothing on its own |
 | 分頁之間不共用儲存和 cookie | tabs share nothing |
-| 內容只給自己寫的網頁，沒有標頭 | what one request sent and got、`devtools.test.ts` |
+| 內容只給自己寫的 APP，沒有標頭 | what one request sent and got、`devtools.test.ts` |
 
 打自己網址的請求從送出到收完 2 到 9 ms（M5 Pro，15 筆）。
 
