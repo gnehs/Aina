@@ -198,7 +198,7 @@ function TextPreview({ url, size, onError }: { url: string; size: number; onErro
   }, [url, size])
   if (content === null) {
     return (
-      <p className="preview-message muted" role="status">
+      <p className="preview-message muted late" role="status">
         {text.files.previewLoading}
       </p>
     )

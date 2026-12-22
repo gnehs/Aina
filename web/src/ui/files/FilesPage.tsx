@@ -28,8 +28,9 @@ import {
   useLibrary,
   useNewFolders,
 } from '../../state/files'
-import { closeFile, type FilesRoute, filesRoute, navigate, openFile } from '../../state/router'
+import { closeFile, type FilesRoute, filesRoute, navigate, openFile, useRoute } from '../../state/router'
 import { addUploads, type Picked } from '../../state/uploads'
+import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { DetailsPanel, useDetails } from '../main/Details'
 import { EmptyHero } from '../main/EmptyHero'
@@ -56,7 +57,15 @@ import {
 } from './rows'
 import { SelectionBar, Toolbar } from './Toolbar'
 
-export default function FilesPage({ project, route }: { project: Project; route: FilesRoute }) {
+export default function FilesPage() {
+  const route = useRoute()
+  const project = useWorkspace((s) =>
+    route.name === 'files' ? s.projects.find((p) => p.id === route.projectId) : null,
+  )
+  return project && route.name === 'files' ? <LibraryPage key={project.id} project={project} route={route} /> : null
+}
+
+function LibraryPage({ project, route }: { project: Project; route: FilesRoute }) {
   const state = useLibrary(project.id, route.trash)
   if (state.status === 'missing') {
     return (
@@ -68,7 +77,7 @@ export default function FilesPage({ project, route }: { project: Project; route:
   if (state.status !== 'ready') {
     return (
       <div className="main-scroll">
-        <p className="page muted" role="status">
+        <p className={`page muted ${state.status === 'loading' ? 'late' : ''}`} role="status">
           {state.status === 'failed' ? text.main.loadFailed : text.main.loading}
         </p>
       </div>
