@@ -67,9 +67,10 @@ export function openFile(
   const { path, stream: _, ...file } = services.files.read(handle, { fileId }, { maxBytes: maxImportBytes })
   const format = formatOf(file)
   if (!format) {
-    return fail.notAllowed(
-      file.mime === 'application/x-ole-storage' ? text.imports.unreadable.oldOffice : text.imports.unreadable.unknown,
-    )
+    const { oldOffice, damaged, unknown } = text.imports.unreadable
+    // Cut short, a workbook no longer says it is one.
+    const cut = file.mime === 'application/zip' && /\.(?:xls[xm]|docx)$/i.test(file.name)
+    return fail.notAllowed(file.mime === 'application/x-ole-storage' ? oldOffice : cut ? damaged : unknown)
   }
   if (encoding && (format === 'xlsx' || format === 'docx')) {
     fail.invalid([{ path: 'encoding', message: text.imports.issues.encodingOnlyInText }])

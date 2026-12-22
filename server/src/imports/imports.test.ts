@@ -192,7 +192,7 @@ test('a workbook as a database takes one tab, its header row and its computed va
 
 test('a Word file becomes a doc with its pictures in the library beside it', async () => {
   const s = await setup()
-  const made = await s.run('報告.docx', await fixture('report.docx'))
+  const made = await s.run('報告.docx', await fixture('report.docx'), { title: '報告' })
   const markdown = await s.doc(made.nodeId)
   expect(markdown).toContain('# 第一章')
   expect(markdown).toContain('**粗體**')
@@ -205,7 +205,7 @@ test('a Word file becomes a doc with its pictures in the library beside it', asy
   expect((await s.files.content(stored)).status).toBe(200)
 
   // A second time makes a folder of its own, and undoing it takes the pictures along.
-  await s.run('報告.docx', await fixture('report.docx'))
+  await s.run('報告.docx', await fixture('report.docx'), { title: '報告' })
   const folders = async () => [...new Set((await s.files.list()).files.map((f) => f.folder))].sort()
   expect(await folders()).toEqual(['', '報告的圖片', '報告的圖片 2'])
   const { changes } = await s.w.ok<{ changes: { id: string }[] }>(s.ann.session, 'history.list_changes', {
@@ -216,19 +216,30 @@ test('a Word file becomes a doc with its pictures in the library beside it', asy
   s.w.close()
 })
 
+test('a document that opens with its title gives it to the page and does not say it twice', async () => {
+  const s = await setup()
+  const body = '# 京都 **十日**\n\n## 第一天\n'
+  expect((await s.preview('a.md', body)).title).toBe('京都 十日')
+  const made = await s.run('a.md', body)
+  expect([made.title, await s.doc(made.nodeId)]).toEqual(['京都 十日', '## 第一天\n'])
+  const named = await s.run('a.md', body, { title: '別的名字' })
+  expect(await s.doc(named.nodeId)).toBe('# 京都 **十日**\n\n## 第一天\n')
+  s.w.close()
+})
+
 test('Markdown, HTML and plain text become docs with nothing in them that could run', async () => {
   const s = await setup()
   const md = await s.run(
     'a.md',
     '---\ntitle: x\n---\n# 標題\n\n[別頁](./b.md) [壞](javascript:alert(1)) ![圖](img/a.png)\n\n- [x] 完成\n',
   )
-  expect(await s.doc(md.nodeId)).toBe('# 標題\n\n別頁 壞\n\n圖\n\n* [x] 完成\n')
+  expect(await s.doc(md.nodeId)).toBe('別頁 壞\n\n圖\n\n* [x] 完成\n')
   expect(said(md.lost)).toEqual(['最前面的屬性設定', '不能開的連結，留下文字', '不在檔案裡的圖片'])
   const html = await s.run(
     'a.html',
     '<title>t</title><style>p{}</style><script>alert(1)</script><h1 onclick="x()">你好</h1><iframe src="https://x.test"></iframe><p><a href="data:text/html,x">連</a><img src=x onerror=alert(1)></p>',
   )
-  expect(await s.doc(html.nodeId)).toBe('# 你好\n\n連\n')
+  expect(await s.doc(html.nodeId)).toBe('連\n')
   const txt = await s.run('a.txt', '第一行\n第二行\n\n*星號* # 不是標題\n')
   expect(await s.doc(txt.nodeId)).toBe('第一行\\\n第二行\n\n\\*星號\\* # 不是標題\n')
   s.w.close()
@@ -324,7 +335,14 @@ test('columns go where the mapping says, and one that fits nothing is refused', 
     const r = await s.w.invoke(s.ann.session, 'import.preview_rows', input)
     return r.ok ? 'ok' : r.error.code === 'invalid' ? r.error.issues[0]?.path : r.error.code
   }
-  expect(await code(await into('b.csv', 'x,y\n1,2\n', {}))).toBe('mapping')
+  const strange = await into('b.csv', 'x,y\n1,2\n', {})
+  expect(await s.w.ok(s.ann.session, 'import.preview_rows', strange)).toMatchObject({
+    mapping: [],
+    added: 0,
+    preview: { columns: [{ name: 'x' }, { name: 'y' }] },
+  })
+  const run = await s.w.invoke(s.ann.session, 'import.rows', { ...strange, basis: await s.files.basis() })
+  expect(run.ok ? 'ok' : run.error.code).toBe('invalid')
   expect(await code(await into('b.csv', '姓名\n1\n', { match: '編號' }))).toBe('match')
   expect(await code(await into('b.csv', '姓名\n1\n', { mapping: [{ source: 1, column: '沒有' }] }))).toBe(
     'mapping.0.column',
@@ -404,6 +422,7 @@ test('files that are broken, locked, too large or not what they say are refused 
   expect(await s.refused('假.xlsx', '這不是 Excel')).toContain('這種檔案不能匯入')
   expect(await s.refused('圖.png', Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]))).toContain('不能匯入')
   expect(await s.refused('斷.xlsx', plan.slice(0, plan.length - 400))).not.toBe('ok')
+  expect(await s.refused('半個.xlsx', plan.slice(0, 3000))).toContain('損毀')
   expect(await s.refused('炸彈.xlsx', lying(plan, 0x7fffffff))).toContain('太大')
   expect(await s.refused('空.csv', '')).toContain('沒有內容')
   expect(await s.refused('空.txt', ' \n\n ')).toContain('沒有內容')
