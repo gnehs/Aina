@@ -172,6 +172,7 @@ const pages: Readonly<Record<string, Make>> = {
         o.service = await from((r) => { navigator.serviceWorker.onmessage = (e) => r(e.data); service.active.postMessage(1) })
         o.hints = await navigator.userAgentData.getHighEntropyValues(['architecture','bitness','platformVersion','fullVersionList','uaFullVersion'])
         o.driven = navigator.webdriver
+        o.language = [navigator.languages.join(), Intl.DateTimeFormat().resolvedOptions().locale, ${JSON.stringify(req.headers.get('accept-language'))}]
         o.window = [innerWidth, innerHeight, outerWidth, outerHeight, screen.width, screen.height]
         document.getElementById('r').textContent = JSON.stringify(o)
       })()</script>`,

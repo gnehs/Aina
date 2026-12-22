@@ -247,6 +247,7 @@ describe.skipIf(!exe)('browser program', () => {
     type Seen = Record<string, string> & {
       hints: { architecture: string; uaFullVersion: string; fullVersionList: { brand: string; version: string }[] }
       driven: boolean
+      language: [string, string, string]
       window: [number, number, number, number, number, number]
     }
     const see = async (tab: string): Promise<Seen> => {
@@ -267,6 +268,8 @@ describe.skipIf(!exe)('browser program', () => {
     const versions = seen.hints.fullVersionList
     expect(versions.find((b) => b.brand === 'Chromium')?.version).toBe(seen.hints.uaFullVersion)
     expect(seen.driven).toBe(true)
+    expect(seen.language.slice(0, 2)).toEqual(['zh-TW,zh,en-US,en', 'zh-TW'])
+    expect(seen.language[2]).toStartWith('zh-TW,zh;')
     const [innerW, innerH, outerW, outerH, screenW, screenH] = seen.window
     expect([innerW, innerH]).toEqual([1280, 800])
     expect(outerW).toBeGreaterThanOrEqual(innerW)
