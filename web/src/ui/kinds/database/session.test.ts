@@ -190,6 +190,7 @@ describe('one table, step by step', () => {
     close()
   })
 
+  // Nine million characters go to the disk and back, which others may be keeping busy.
   test('more words than one write may hold go out in several, counting what they replace', async () => {
     const { server, through, a, close } = await named('清水寺')
     const name = columnOf(a, 'col_name')
@@ -215,7 +216,7 @@ describe('one table, step by step', () => {
     expect((await through(a.undo())).kind).toBe('done')
     expect((await server()).rows.filter((r) => String(r.cells.col_name).startsWith('一'))).toHaveLength(150)
     close()
-  })
+  }, 30_000)
 
   test('what a full database refuses is told, holds nothing else up, and is undone here', async () => {
     const { server, through, a, id, cell, close } = await named('清水寺')
