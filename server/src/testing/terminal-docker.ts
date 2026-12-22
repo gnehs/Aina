@@ -31,7 +31,15 @@ async function build() {
     'patches',
     ...['server', 'sdk', 'ui', 'web', 'app-kit'].map((p) => `${p}/package.json`),
   ]
-  const sources = [...packages, 'server/tsconfig.json', 'server/src', 'sdk/src', 'ui/src', 'compose.yaml']
+  const sources = [
+    ...packages,
+    'server/tsconfig.json',
+    'server/src',
+    'sdk/src',
+    'ui/src',
+    'ui/examples',
+    'compose.yaml',
+  ]
   const files = Bun.spawnSync(['git', 'ls-files', '-co', '--exclude-standard', '--deduplicate', ...sources], {
     cwd: repoRoot,
   })
