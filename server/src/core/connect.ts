@@ -1,0 +1,38 @@
+import type { AgentId, UserId } from './ids'
+
+/** What an agent asking to be connected says about itself. Nobody has checked it. */
+export type ConnectClaim = { readonly name: string; readonly system: string }
+
+/** An agent's request to be connected, as the person deciding on it sees it. */
+export type Connection = ConnectClaim & {
+  /** Shown here and by the agent, so the person can tell it is their agent's. */
+  readonly code: string
+  /** Where the request came from. null when that is not known (adapters/address.ts). */
+  readonly ip: string | null
+  readonly requestedAt: string
+  readonly expiresAt: string
+  /** approved: the agent has not picked its token up yet. */
+  readonly stage: 'waiting' | 'approved' | 'connected' | 'refused'
+}
+
+/** The agent a request was connected to, and the token it will get. No token exists until it is picked up. */
+export type ApprovedAgent = {
+  readonly agentId: AgentId
+  readonly tokenName: string
+  readonly tokenExpiresAt: string | null
+}
+
+/** null: no such code, or someone else has dealt with it. */
+export type ConnectAnswer = Connection | { readonly retryAfterMs: number } | null
+
+/**
+ * The requests as the people who decide on them reach them (auth/connect.ts keeps them). How the token
+ * then gets to the agent is not said here, so another way of asking (MCP's authorization code) can be
+ * decided on through the same actions and page.
+ */
+export type ConnectDesk = {
+  look(by: UserId, code: string): ConnectAnswer
+  /** `decide` runs in one aina.db transaction; when it throws, nothing is written and the request still waits. */
+  approve(by: UserId, code: string, decide: (claim: ConnectClaim) => ApprovedAgent): ConnectAnswer
+  refuse(by: UserId, code: string): ConnectAnswer
+}

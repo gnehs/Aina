@@ -17,6 +17,7 @@ import { type Authenticate, createHttpApp, localOrigins, type StaticHandler } fr
 import { createApps } from './apps/service'
 import { appSitesFor } from './apps/sites'
 import { createAppAuth } from './auth/apps'
+import { createConnections } from './auth/connect'
 import { createDirectory } from './auth/directory'
 import { resumeSession } from './auth/grantee'
 import { issueInvite, issueResetLink } from './auth/invites'
@@ -229,6 +230,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   })
   const rp = relyingParty(site.origins ?? [`http://localhost:${site.port ?? 3000}`])
   const limits = createLimits()
+  const connections = createConnections(aina, { limits, now })
   const argon2 = createArgon2Queue()
   const sso = site.sso
     ? createSso(aina, site.sso, {
@@ -344,6 +346,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     browser,
     terminal,
     addresses,
+    connect: connections.desk,
   })
   const invoke = createInvoke({ aina, gate, services })
   const visible = (def: ActionDef, session: Session) => visibleTo(def, session, aina)
@@ -420,6 +423,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         invoke,
         authenticate: opts.authenticate ?? authenticate,
         auth: webAuth,
+        connections,
         directories: site.sso ? createDirectory(aina, site.sso, now) : null,
         siteUrl,
         files: files.web,

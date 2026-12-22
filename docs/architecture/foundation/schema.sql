@@ -443,6 +443,11 @@ CREATE TABLE terminal_addresses (
 -- 暫停一個 Agent 用終端機。寫在授權列上：伺服器重開後還是暫停，Agent 離開專案就跟著消失。
 ALTER TABLE grants ADD COLUMN terminal_paused INTEGER NOT NULL DEFAULT 0 CHECK (terminal_paused IN (0, 1));
 
+-- migrations/aina/0013_agent_system.sql
+-- Agent 自己回報的系統，也就是它在哪個工具或平台上執行（「絲揪 on Rakazo」的 Rakazo）。
+-- 手動建立的 Agent 沒有回報過，是 NULL。只給人看，不參與任何權限判斷。
+ALTER TABLE agents ADD COLUMN system TEXT;
+
 -- ===================================================================
 -- projects/<id>/data.db：內容。跟著倒回。平台的表以 _aina_ 開頭。
 -- ===================================================================

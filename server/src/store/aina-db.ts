@@ -101,6 +101,8 @@ export type AgentFacts = {
   readonly id: AgentId
   readonly owner: UserId
   readonly name: string
+  /** Where it runs, in its own words. null when it never said: made by hand. */
+  readonly system: string | null
   readonly canCreateProjects: boolean
   readonly revoked: boolean
   readonly createdAt: string
@@ -109,15 +111,19 @@ type AgentRow = {
   id: string
   owner_id: string
   name: string
+  system: string | null
   can_create_projects: number
   revoked_at: string | null
   created_at: string
 }
-const agentCols = 'id, owner_id, name, can_create_projects, revoked_at, created_at'
+const agentCols = ['id', 'owner_id', 'name', 'system', 'can_create_projects', 'revoked_at', 'created_at']
+  .map((c) => `agents.${c}`)
+  .join(', ')
 const toAgent = (r: AgentRow): AgentFacts => ({
   id: r.id as AgentId,
   owner: r.owner_id as UserId,
   name: r.name,
+  system: r.system,
   canCreateProjects: r.can_create_projects === 1,
   revoked: r.revoked_at !== null,
   createdAt: r.created_at,
@@ -926,15 +932,12 @@ export function createAinaDb(db: Db) {
       return db.run('UPDATE login_links SET used_at = ? WHERE id = ? AND used_at IS NULL', [at, id]).changes === 1
     },
 
-    createAgent(input: { owner: UserId; name: string; canCreateProjects?: boolean }): AgentId {
+    createAgent(input: { owner: UserId; name: string; system?: string; canCreateProjects?: boolean }): AgentId {
       const id = newId.agent()
-      db.run('INSERT INTO agents (id, owner_id, name, can_create_projects, created_at) VALUES (?, ?, ?, ?, ?)', [
-        id,
-        input.owner,
-        input.name,
-        input.canCreateProjects ? 1 : 0,
-        now(),
-      ])
+      db.run(
+        'INSERT INTO agents (id, owner_id, name, system, can_create_projects, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [id, input.owner, input.name, input.system ?? null, input.canCreateProjects ? 1 : 0, now()],
+      )
       return id
     },
 
@@ -1103,7 +1106,7 @@ export function createAinaDb(db: Db) {
     blockedAgents(project: ProjectId): AgentFacts[] {
       return db
         .all<AgentRow>(
-          `SELECT agents.id, agents.owner_id, agents.name, agents.can_create_projects, agents.revoked_at, agents.created_at
+          `SELECT ${agentCols}
            FROM agent_blocks JOIN agents ON agents.id = agent_blocks.agent_id
            WHERE agent_blocks.project_id = ? AND agents.revoked_at IS NULL
            ORDER BY agent_blocks.created_at, agent_blocks.rowid`,
@@ -1157,7 +1160,7 @@ export function createAinaDb(db: Db) {
     agentGrants(project: ProjectId): { agent: AgentFacts; role: GrantRole }[] {
       return db
         .all<AgentRow & { role: GrantRole }>(
-          `SELECT agents.id, agents.owner_id, agents.name, agents.can_create_projects, agents.revoked_at, agents.created_at,
+          `SELECT ${agentCols},
                   grants.role AS role
            FROM grants JOIN agents ON agents.id = grants.subject_id
            WHERE grants.subject_kind = 'agent' AND grants.project_id = ? AND agents.revoked_at IS NULL
@@ -1210,7 +1213,7 @@ export function createAinaDb(db: Db) {
 
     /** `again`: the same thing as the last line only moves that line's time. */
     addBrowserLog(user: UserId, project: ProjectId, agent: AgentId | null, e: BrowserLogEntry, again: boolean): void {
-      db.tx(() => {
+      transaction(() => {
         const last = db.get<{
           id: number
           kind: string
@@ -1319,6 +1322,11 @@ export function createAinaDb(db: Db) {
         input.canCreateProjects ? 1 : 0,
         id,
       ])
+    },
+
+    /** Where the agent said it runs the last time it was connected. */
+    setAgentSystem(id: AgentId, system: string): void {
+      db.run('UPDATE agents SET system = ? WHERE id = ?', [system, id])
     },
 
     /** Revoking an agent is final: its grants go and every token it holds stops working. */

@@ -12,6 +12,8 @@ export const bodyLimit = {
   mcp: 4 * MiB,
   /** /auth: anyone who can reach Aina can send to it, and nothing there needs more than a form. */
   anyone: MiB,
+  /** An agent asking to be connected: anyone can, with a name and a system, or one secret. */
+  connect: 4 * 1024,
 } as const
 
 /** Paths whose bodies are streamed to disk and limited there. */

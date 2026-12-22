@@ -18,6 +18,9 @@
  *   sso       SSO answers from one address that did not end in a login. Each may make a request to
  *             the identity service or write a line in the server's log. Coming back without a flow
  *             does neither and is not counted: any site can send a browser here that way.
+ *   connect   requests to connect an agent from one source, which nobody has to log in for
+ *             (auth/connect.ts). Those whose address is not known share `connectShared`.
+ *   connectCode  a logged-in person trying connection codes that lead nowhere.
  *
  * Kept in memory. See rationale.md, "Login limits", for why not aina.db.
  */
@@ -30,6 +33,9 @@ export const loginLimits = {
   signedIn: { size: 5, refillMs: 60_000 },
   passkey: { size: 30, refillMs: 10_000 },
   sso: { size: 30, refillMs: 10_000 },
+  connect: { size: 10, refillMs: 60_000 },
+  connectShared: { size: 60, refillMs: 5_000 },
+  connectCode: { size: 10, refillMs: 60_000 },
 } as const satisfies Record<string, Bucket>
 
 export type LimitKind = keyof typeof loginLimits

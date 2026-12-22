@@ -5,13 +5,17 @@ import type { Exports } from '../actions/exports'
 import type { Files } from '../actions/files'
 import type { Invoke } from '../actions/invoke'
 import type { Terminal } from '../actions/terminal'
+import type { Collected, Connections } from '../auth/connect'
 import { devicePolicy } from '../auth/devices'
 import type { Directories } from '../auth/directory'
 import type { Client } from '../auth/logins'
 import type { WebAuth } from '../auth/web'
 import type { Session } from '../core/actor'
+import { connectGuide } from '../core/connect-guide'
 import { notFound } from '../core/errors'
 import {
+  AgentNameSchema,
+  AgentSystemSchema,
   DisplayNameSchema,
   explainIssues,
   NewPasswordSchema,
@@ -119,6 +123,19 @@ const ssoStartBody = z.discriminatedUnion('purpose', [
   z.object({ purpose: z.literal('login'), returnTo: z.string().optional(), timezone: TimeZoneSchema }),
   z.object({ purpose: z.literal('link') }),
 ])
+/** Called by an agent that has no token yet, so by no browser: one with an Origin is held to the Origin rule. */
+const forAgents: ReadonlySet<string> = new Set(['/api/connect', '/api/connect/token'])
+const connectForm = z.object({ name: AgentNameSchema, system: AgentSystemSchema })
+/** RFC 8628 §3.4. The token endpoint goes by this, so another way of asking is another grant here. */
+const deviceGrant = 'urn:ietf:params:oauth:grant-type:device_code'
+/** What an agent reads when there is no token for it: OAuth's word for why, and what to do about it. */
+const connectErrors = {
+  waiting: 'authorization_pending',
+  slow_down: 'slow_down',
+  refused: 'access_denied',
+  gone: 'expired_token',
+  spent: 'invalid_grant',
+} as const satisfies Record<Exclude<Collected['kind'], 'token'>, string>
 const passwordForm = z.object({ password: NewPasswordSchema })
 
 /**
@@ -130,6 +147,8 @@ export function createHttpApp(deps: {
   invoke: Invoke
   authenticate: Authenticate
   auth: WebAuth
+  /** Agents asking to be connected, before they have a token. */
+  connections: Connections
   /** What the identity service keeps over SCIM. null while SSO is not set up. */
   directories: Directories | null
   /** The address SCIM resources name themselves by. */
@@ -188,12 +207,18 @@ export function createHttpApp(deps: {
    * both Host and Origin, so matching one against the other proves nothing. The Host must be one Aina
    * is opened at. Proxies must pass the Host on; X-Forwarded-Host is never read.
    */
-  const hostAllowed = (request: Request) => {
+  const sitesAt = (request: Request): URL[] => {
     const host = request.headers.get('host') ?? new URL(request.url).host
-    if (!/^[A-Za-z0-9.:[\]-]+$/.test(host)) return false
-    return sites.some(
+    if (!/^[A-Za-z0-9.:[\]-]+$/.test(host)) return []
+    return sites.filter(
       (u) => URL.canParse(`${u.protocol}//${host}`) && new URL(`${u.protocol}//${host}`).host === u.host,
     )
+  }
+  const hostAllowed = (request: Request) => sitesAt(request).length > 0
+  /** Where this request opened Aina, for an address to hand out: HTTPS when Aina is opened both ways there. */
+  const siteOf = (request: Request): string => {
+    const at = sitesAt(request)
+    return (at.find((u) => u.protocol === 'https:') ?? at[0])?.origin ?? deps.siteUrl
   }
 
   /** App subdomains share the site, so SameSite does not stop them: cookie writes must name an allowed Origin. */
@@ -263,11 +288,13 @@ export function createHttpApp(deps: {
    * state must name an allowed Origin. One rule ahead of every route: a new endpoint has it without
    * asking. Bearer calls are exempt because a browser never attaches a token by itself, and so are
    * one-time upload addresses: the secret in the path is all they go by, and cookies are not read.
+   * An agent asking to be connected has no token yet and no Origin either; cookies are not read there.
    */
   app.use('*', async (c, next) => {
     const request = c.req.raw
     if (request.method === 'GET' || request.method === 'HEAD' || request.headers.has('authorization')) return next()
     if (request.method === 'PUT' && c.req.path.startsWith('/api/files/put/')) return next()
+    if (forAgents.has(c.req.path) && !request.headers.has('origin')) return next()
     return originAllowed(request) ? next() : failure('bad_origin', text.errors.badOrigin, 403)
   })
 
@@ -297,6 +324,68 @@ export function createHttpApp(deps: {
     }
     const outcome = def ? await deps.invoke(def, who.session, body) : { ok: false as const, error: notFound }
     return json(renderOutcome(outcome), statusOf(outcome))
+  })
+
+  /** What an agent reads to connect itself (docs/decisions/18). Its addresses are the ones it was read at. */
+  app.get('/connect.md', (c) =>
+    c.body(connectGuide(siteOf(c.req.raw)), 200, {
+      'content-type': 'text/markdown; charset=utf-8',
+      'cache-control': 'no-store',
+    }),
+  )
+
+  /** OAuth's device authorization (RFC 8628), with what the agent says about itself in place of a client id. */
+  const oauth = (body: Record<string, unknown>, status: 200 | 400 | 429 = 200) => {
+    const res = json(JSON.stringify(body), status)
+    res.headers.set('cache-control', 'no-store')
+    return res
+  }
+  const oauthError = (error: string, why: string, status: 400 | 429 = 400) =>
+    oauth({ error, error_description: why }, status)
+
+  app.post('/api/connect', async (c) => {
+    const refused = await takeBody(c, bodyLimit.connect)
+    if (refused) return refused
+    const parsed = connectForm.safeParse(await c.req.parseBody())
+    if (!parsed.success) {
+      const why = explainIssues(parsed.error.issues).map((i) => `${i.path}：${i.message}`)
+      return oauthError('invalid_request', why.join('；'))
+    }
+    const r = deps.connections.request(parsed.data, clientOf(c).ip)
+    if (!r.ok) {
+      const seconds = Math.max(1, Math.ceil(r.retryAfterMs / 1000))
+      const res = oauthError('temporarily_unavailable', text.connect.busy(seconds), 429)
+      res.headers.set('retry-after', String(seconds))
+      return res
+    }
+    // The code sits after '#', which no browser sends: it stays out of logs and of the Referer.
+    const page = `${siteOf(c.req.raw)}/connect`
+    return oauth({
+      device_code: r.secret,
+      user_code: r.code,
+      verification_uri: page,
+      verification_uri_complete: `${page}#${r.code}`,
+      expires_in: r.expiresInMs / 1000,
+      interval: r.intervalMs / 1000,
+    })
+  })
+
+  app.post('/api/connect/token', async (c) => {
+    const refused = await takeBody(c, bodyLimit.connect)
+    if (refused) return refused
+    const { grant_type: grant, device_code: secret } = await c.req.parseBody()
+    if (grant !== deviceGrant) return oauthError('unsupported_grant_type', text.connect.wrongGrant)
+    if (typeof secret !== 'string' || !secret) return oauthError('invalid_request', text.connect.noSecret)
+    const r = deps.connections.collect(secret)
+    if (r.kind !== 'token') return oauthError(connectErrors[r.kind], text.connect.why[r.kind])
+    return oauth({
+      access_token: r.token,
+      token_type: 'Bearer',
+      ...(r.expiresAt === null
+        ? {}
+        : { expires_in: Math.max(0, Math.floor((Date.parse(r.expiresAt) - Date.now()) / 1000)) }),
+      mcp_url: `${siteOf(c.req.raw)}/mcp`,
+    })
   })
 
   const files = createFileRoutes(deps)
