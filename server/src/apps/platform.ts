@@ -8,7 +8,7 @@ const sdkRoot = join(root, 'sdk')
 const uiRoot = join(root, 'ui')
 const sdk = join(sdkRoot, 'src')
 /** The SDK has the React every app gets among its packages (sdk/package.json). */
-const brought = join(sdkRoot, 'node_modules')
+export const reactRoot = join(sdkRoot, 'node_modules')
 
 /** All a build may read, apart from the app's own source. */
 export const platformFolders = [sdkRoot, uiRoot, packages, join(root, 'node_modules')]
@@ -16,18 +16,21 @@ export const platformFolders = [sdkRoot, uiRoot, packages, join(root, 'node_modu
 export const esbuildWasm = join(packages, 'esbuild-wasm/esbuild.wasm')
 /** What every app's page runs before the app. */
 export const pageStart = realpathSync(join(sdk, 'page.ts'))
+/** Aina's own icons, and the module of @aina/ui that a build fills in with the ones an app draws. */
+export const solarDrawings = realpathSync(join(uiRoot, 'src/solar.svg'))
+export const solar = realpathSync(join(uiRoot, 'src/solar.ts'))
 
 /**
- * Everything an app may import besides its own files. The versions are the platform's, the same for every
+ * What an app may import without adding it. The versions are the platform's, the same for every
  * app. By real path, so there is one copy of React whoever asks for it.
  */
 export const approved: Readonly<Record<string, string>> = Object.fromEntries(
   Object.entries({
-    react: join(brought, 'react/index.js'),
-    'react/jsx-runtime': join(brought, 'react/jsx-runtime.js'),
-    'react/jsx-dev-runtime': join(brought, 'react/jsx-dev-runtime.js'),
-    'react-dom': join(brought, 'react-dom/index.js'),
-    'react-dom/client': join(brought, 'react-dom/client.js'),
+    react: join(reactRoot, 'react/index.js'),
+    'react/jsx-runtime': join(reactRoot, 'react/jsx-runtime.js'),
+    'react/jsx-dev-runtime': join(reactRoot, 'react/jsx-dev-runtime.js'),
+    'react-dom': join(reactRoot, 'react-dom/index.js'),
+    'react-dom/client': join(reactRoot, 'react-dom/client.js'),
     '@aina/sdk': join(sdk, 'index.ts'),
     '@aina/sdk/style.css': join(sdk, 'style.css'),
     '@aina/ui': join(uiRoot, 'src/index.ts'),

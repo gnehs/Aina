@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdirSync, rmSync } from 'node:fs'
 import { SourceMap } from 'node:module'
 import { join, posix } from 'node:path'
@@ -30,12 +31,15 @@ import type { AinaDb } from '../store/aina-db'
 import type { DataPaths } from '../store/paths'
 import type { ProjectStore } from '../store/project-store'
 import type { Db } from '../store/sqlite'
-import { build } from './build'
+import { build, planOf } from './build'
 import { builds } from './builds'
 import { buildFormat, isTextSource, type SourceFile } from './bundle'
 import { endGit, gitStream, type Repo, repoAt } from './git'
 import { pushLimits } from './limits'
 import { readManifest } from './manifest'
+import { lockfileName, type Plan } from './packages/lockfile'
+import { askingFor, npmAt } from './packages/npm'
+import { createPackageStore } from './packages/store'
 import { pkt } from './pktline'
 import { inspect } from './receive'
 import { templateFor } from './template'
@@ -51,6 +55,8 @@ export type AppDeps = {
   readonly paths: DataPaths
   readonly siteUrl: string
   readonly now: () => Date
+  /** Where npm is asked. Only tests have another place. */
+  readonly npm?: string | undefined
   /** Built in actions/, which this may not import. */
   readonly metaFor: (session: Session, action: string, reason: string | null) => WriteMeta
 }
@@ -96,17 +102,47 @@ export function createApps(deps: AppDeps) {
 
   // ---- building ----
 
-  const inputOf = (trees: readonly (string | null)[]) => trees.map((x) => x ?? 'none').join(':')
-  const treesOf = (repo: Repo, head: string, app: AppRow) => repo.trees(head, [folderOf(app), 'packages'])
+  const npm = askingFor({ ask: npmAt(deps.npm), now: () => deps.now().getTime() })
+  const packagesFor = createPackageStore({ dir: deps.paths.packages, npm })
 
-  async function sourcesOf(repo: Repo, head: string, app: AppRow): Promise<SourceFile[]> {
-    const entries = await repo.files(head, [`${folderOf(app)}/`, 'packages/'])
+  /**
+   * What a build is made from. The app's own folder and packages/ are hashes git has; of npm's packages it is
+   * `resolved`, what this app uses, because the lockfile also changes when another app gets a package. The
+   * lockfile itself is in `asked`, so that nobody works that out again while it is the same.
+   */
+  async function inputsOf(repo: Repo, head: string, app: AppRow) {
+    const found = await repo.objects(head, [folderOf(app), 'packages', lockfileName, 'package.json'])
+    const [folder, shared, lockfile, root] = found.map((x) => x ?? 'none')
+    const asked = lockfile === 'none' ? `${folder}:${shared}` : `${folder}:${shared}:${lockfile}:${root}`
+    return { exists: found[0] !== null, own: `${folder}:${shared}`, asked, locked: found[2] !== null }
+  }
+  const askedIn = (input: string) => input.split('#', 1)[0]
+  const resolvedIn = (input: string) => input.split('#')[1] ?? ''
+  const resolvedOf = (plan: Plan | null) =>
+    plan?.packages.length ? `#${createHash('sha256').update(JSON.stringify(plan)).digest('hex')}` : ''
+  const isCurrent = (latest: AppBuild | null, asked: string) => latest !== null && askedIn(latest.input) === asked
+
+  /** Builds that wait for npm to be back, and until when nobody tries again just by looking. */
+  const waits = new Map<NodeId, number>()
+  const waitMs = 60_000
+
+  async function sourcesOf(repo: Repo, head: string, app: AppRow, locked: boolean): Promise<SourceFile[]> {
+    const root = locked ? [lockfileName, 'package.json'] : []
+    const entries = await repo.files(head, [`${folderOf(app)}/`, 'packages/', ...root])
     const contents = await repo.blobs(entries.map((e) => e.sha))
     return entries.map((e, i) => {
-      const encoding = isTextSource(posix.basename(e.path)) ? 'utf8' : 'base64'
+      const asText = e.path === lockfileName || isTextSource(posix.basename(e.path))
+      const encoding = asText ? 'utf8' : 'base64'
       return { path: e.path, encoding, content: (contents[i] ?? Buffer.alloc(0)).toString(encoding) }
     })
   }
+
+  const issue = (message: string): BuildIssue => ({ file: null, line: null, column: null, message, source: null })
+  type Source = { readonly root: string; readonly files: readonly SourceFile[] }
+  const planFor = async (owner: string, source: Source, locked: boolean) =>
+    locked ? planOf(owner, source) : ({ ok: true, plan: null } as const)
+  const buildWith = async (project: ProjectId, owner: string, source: Source, plan: Plan | null) =>
+    build(owner, source, plan, packagesFor(project))
 
   const running = new Set<string>()
 
@@ -116,35 +152,48 @@ export function createApps(deps: AppDeps) {
     return inTurn(node, async () => {
       const store = storeOf(h)
       const repo = repoOf(h.project.id)
-      const trees = await treesOf(repo, head, app)
-      const input = inputOf(trees)
-      if (builds.latest(store, node)?.input === input) return null
+      const from = await inputsOf(repo, head, app)
+      const latest = builds.latest(store, node)
+      if (isCurrent(latest, from.asked)) return null
       running.add(node)
+      waits.delete(node)
       try {
         const facts = {
           nodeId: node,
-          input,
+          input: from.asked,
           commit: head,
           message: await repo.subject(head),
           by: meta.actor,
           at: iso(),
         }
         const failed = (issues: readonly BuildIssue[]) => builds.add(store, facts, { issues })
-        const issue = (message: string) => ({ file: null, line: null, column: null, message, source: null })
-        if (trees[0] === null) return failed([issue(t.build.noFolder(folderOf(app)))])
-        const files = await sourcesOf(repo, head, app)
+        if (!from.exists) return failed([issue(t.build.noFolder(folderOf(app)))])
+        const source = { root: folderOf(app), files: await sourcesOf(repo, head, app, from.locked) }
+        const { files } = source
+        const owner = principalOf(h.session.actor)
+        const planned = await planFor(owner, source, from.locked)
+        const input = `${from.asked}${planned.ok ? resolvedOf(planned.plan) : ''}`
+        if (planned.ok && latest && isReady(latest) && askedIn(latest.input)?.startsWith(from.own)) {
+          if (resolvedIn(latest.input) === resolvedIn(input)) {
+            builds.sameAs(store, latest.id, input)
+            return null
+          }
+        }
         const manifestFile = `${folderOf(app)}/aina.json`
         const manifest = readManifest(
           manifestFile,
           files.find((f) => f.path === manifestFile)?.content ?? null,
           h.view(),
         )
-        const built = await build(principalOf(h.session.actor), { root: folderOf(app), files })
+        const built = planned.ok ? await buildWith(h.project.id, owner, source, planned.plan) : planned
         const issues = [...(manifest.ok ? [] : manifest.issues), ...(built.ok ? [] : built.issues)]
-        // Without its input on record, the next look at the page builds it again.
-        if ('again' in built && manifest.ok) return builds.add(store, { ...facts, input: '' }, { issues })
+        // Without its input on record, a later look at the page builds it again.
+        if ('again' in built && manifest.ok) {
+          waits.set(node, deps.now().getTime() + waitMs)
+          return builds.add(store, { ...facts, input: '' }, { issues })
+        }
         if (!manifest.ok || !built.ok) return failed(issues)
-        return builds.add(store, facts, { manifest: manifest.manifest, files: built.files, map: built.map })
+        return builds.add(store, { ...facts, input }, { ...built, manifest: manifest.manifest })
       } finally {
         running.delete(node)
       }
@@ -160,8 +209,10 @@ export function createApps(deps: AppDeps) {
       apps.map(async (app) => {
         const b = await buildApp(h, meta, app, head)
         if (!b) return false
-        if (isReady(b)) say(t.git.built(folderOf(app), b.number))
-        else say([t.git.failed(folderOf(app), b.issues.length), ...b.issues.map(issueLine)].join('\n'))
+        if (isReady(b)) {
+          say(t.git.built(folderOf(app), b.number))
+          if (b.issues.length) say([t.git.notices(b.issues.length), ...b.issues.map(issueLine)].join('\n'))
+        } else say([t.git.failed(folderOf(app), b.issues.length), ...b.issues.map(issueLine)].join('\n'))
         return true
       }),
     )
@@ -231,8 +282,9 @@ export function createApps(deps: AppDeps) {
     const h = asDeveloper(session, id)
     const head = h && headOf(h.view())
     if (!h || !head) return
-    const input = inputOf(await treesOf(repoOf(id), head, app))
-    if (builds.latest(storeOf(h), app.node_id as NodeId)?.input === input) return
+    const node = app.node_id as NodeId
+    if ((waits.get(node) ?? 0) > deps.now().getTime()) return
+    if (isCurrent(builds.latest(storeOf(h), node), (await inputsOf(repoOf(id), head, app)).asked)) return
     await buildApp(h, deps.metaFor(session, 'apps.build', null), app, head)
   }
 
@@ -330,6 +382,8 @@ export function createApps(deps: AppDeps) {
         read: nodes(b.manifest.read),
         write: nodes(b.manifest.write),
         files: b.manifest.files,
+        /** From npm, with the bytes of this version that are theirs. Largest first. */
+        packages: b.packages,
         previewUrl: `${deps.siteUrl}${pathOf({ label, at: { kind: 'preview', number: b.number } })}`,
       }))
       return {
@@ -585,8 +639,11 @@ export function createApps(deps: AppDeps) {
       const old = builds.find(store, id)
       if (!old || !isReady(old)) return false
       if (old.format === buildFormat) return true
-      const files = await sourcesOf(repoOf(h.project.id), old.commit, app)
-      const built = await build(node, { root: folderOf(app), files })
+      const repo = repoOf(h.project.id)
+      const { locked } = await inputsOf(repo, old.commit, app)
+      const source = { root: folderOf(app), files: await sourcesOf(repo, old.commit, app, locked) }
+      const planned = await planFor(node, source, locked)
+      const built = planned.ok ? await buildWith(h.project.id, node, source, planned.plan) : planned
       if (built.ok) builds.replaceFiles(store, id, built)
       else failedAt.set(id, deps.now().getTime())
       if (!built.ok) console.error(`apps: ${id} could not be built again`, built.issues.map(issueLine).join('\n'))
@@ -744,7 +801,7 @@ export function originalPlaces(stack: string, map: string | null): string {
     const e = source.findEntry(Number(line) - 1, Number(column) - 1)
     if (!('originalSource' in e) || !e.originalSource) return whole
     const file = e.originalSource
-      .replace(/^repo:/, '')
+      .replace(/^(?:repo|npm):/, '')
       .replace(/^platform:.*\/node_modules\//, '')
       .replace(/^platform:.*\/sdk\/src\//, '@aina/sdk/')
     return `${file}:${e.originalLine + 1}:${e.originalColumn + 1}`

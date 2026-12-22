@@ -1,6 +1,9 @@
 import type { RunProblem } from './automation'
 
 /** Every user-facing string, in Taiwanese Traditional Chinese. Code and log identifiers stay in English. */
+const broughtBy = (via: string | null) => (via ? `（${via} 用到的）` : ' ')
+const needsScript = (scripted: boolean) => (scripted ? '。它要執行安裝腳本才會產生，平台不執行套件的腳本' : '')
+
 export const text = {
   errors: {
     notFound: '找不到',
@@ -303,6 +306,8 @@ export const text = {
     secretsUnreadable: (names: readonly string[]) =>
       `主金鑰換過了，這些設定解不開，要重新填：${names.join('、')}。如果不是故意換的，請把原本的 master.key 放回去再重新啟動`,
     usage: (commands: string) => `用法：bun run --cwd server <指令> [參數]\n指令：${commands}`,
+    npmInProduction: 'AINA_NPM_REGISTRY 只給測試用，正式執行時不能設。把它拿掉再啟動',
+    badNpm: 'AINA_NPM_REGISTRY 只給測試用，只能是這台電腦上的位址，例如 http://localhost:4873',
     badOidcIssuer: (value: string) =>
       `AINA_OIDC_ISSUER 要填身分服務的網址，例如 https://id.example.com，現在是「${value}」`,
     missingOidcClientId: '設了 AINA_OIDC_ISSUER，也要設 AINA_OIDC_CLIENT_ID',
@@ -912,6 +917,7 @@ ${example}`,
       treeTooBig: (mb: number) => `所有檔案加起來太大了，最多 ${mb} MB`,
       nothingToBuild: '收下了。沒有 APP 需要重建',
       built: (dir: string, number: number) => `${dir} 建置成功，是第 ${number} 版。上線要由人在 Aina 按`,
+      notices: (count: number) => `有 ${count} 件事要注意，打開預覽試一次：`,
       failed: (dir: string, count: number) => `${dir} 建置失敗，有 ${count} 個錯誤：`,
       noApp: '這個 repo 還沒有 APP 節點。先用 create_node 建立 kind 是 app 的節點',
       templateCommit: (dirs: string) => `放進範本：${dirs}`,
@@ -927,8 +933,14 @@ ${example}`,
       remote: (path: string) => `不能載入外部的「${path}」。把檔案放進 repo 再引用`,
       noExport: (from: string, name: string, near: readonly string[]) =>
         `${from} 沒有 ${name}。${near.length ? `可以用：${near.join('、')}。` : ''}`,
-      notApproved: (name: string, approved: readonly string[]) =>
-        `「${name}」不在核准的套件裡。可以用：${approved.join('、')}，和 packages/ 裡自己的套件`,
+      givenPart: (path: string, name: string) =>
+        `不能引用「${path}」。${name} 是平台提供的，不用 pnpm add，直接從「${name}」引用要用的東西`,
+      notAdded: (name: string) =>
+        `還沒有加「${name}」這個套件。在 repo 根目錄執行 pnpm add ${name}，把 package.json 和 pnpm-lock.yaml 一起提交`,
+      noLockfile: (name: string) =>
+        `要用「${name}」得先有 pnpm-lock.yaml。在 repo 根目錄執行 pnpm add ${name}，把 package.json 和根目錄的 pnpm-lock.yaml 一起提交。只看這一份，bun.lock 和 package-lock.json 不算`,
+      noIcon: (name: string, near: readonly string[]) =>
+        `沒有「${name}」這個圖示。${near.length ? `相近的有：${near.join('、')}` : '名稱和專案圖示相同，例如 map-point'}`,
       fileType: (ext: string) => `不能引用 ${ext} 檔`,
       lfs: '這是 Git LFS 的指標，不是檔案本身。請直接提交檔案',
       timeout: (seconds: number) => `建置超過 ${seconds} 秒，已經停止。把程式改小或改簡單`,
@@ -941,6 +953,66 @@ ${example}`,
       manifestShape: (path: string, message: string) => `aina.json 的 ${path}：${message}`,
       nodeMissing: (id: string) => `這個專案沒有節點 ${id}，或你看不到它`,
       writeDatabaseOnly: (id: string) => `目前只能寫入資料庫，${id} 不是資料庫。只要讀取就放在 read`,
+    },
+    /** npm packages an app is built with. `via` is the dependency that brought one nobody added by name. */
+    packages: {
+      unreadable: 'pnpm-lock.yaml 讀不懂。不要用手改它；刪掉後執行 pnpm install 重新產生',
+      oldLockfile: 'pnpm-lock.yaml 的格式太舊。用 pnpm 9 以上執行 pnpm install 重新產生',
+      incomplete: (id: string) => `pnpm-lock.yaml 裡 ${id} 的紀錄不完整。執行 pnpm install 重新產生，再提交一次`,
+      manifestJson: 'package.json 不是正確的 JSON，或套件的寫法不對',
+      outOfStep: (name: string) =>
+        `package.json 的「${name}」和 pnpm-lock.yaml 不同。執行 pnpm install，把兩個檔案一起提交`,
+      patched: (id: string) => `不能用改過的套件：${id} 有 patch。拿掉 patch，或把要用的程式放進 packages/`,
+      notFromNpm: (id: string, via: string | null) =>
+        `${id}${broughtBy(via)}不是從 npm 裝的。只能用 npm 上公開的套件，不能用 git、網址或本機路徑`,
+      weakIntegrity: (id: string) => `pnpm-lock.yaml 沒有 ${id} 的 SHA-512，沒辦法確認內容。換一個比較新的版本`,
+      tooMany: (max: number) => `用到的套件太多了，連同它們用到的最多 ${max} 個。拿掉用不到的，或換成比較小的套件`,
+      notOnNpm: (id: string) => `npm 上沒有 ${id}。它可能已經被作者收回，換一個版本`,
+      unreachable: (id: string) =>
+        `現在連不到 npm，拿不到 ${id}。建好的版本不受影響；等連線恢復，打開 APP 節點或呼叫 get_app 就會再試一次`,
+      slow: (seconds: number) =>
+        `下載套件超過 ${seconds} 秒，先停下來。已經下載的會留著，打開 APP 節點或呼叫 get_app 就會接著下載`,
+      tooBig: (id: string, mb: number) => `${id} 太大了，一個套件最多 ${mb} MB。換一個比較小的套件`,
+      allTooBig: (mb: number) => `用到的套件加起來太大了，最多 ${mb} MB。拿掉用不到的，或換成比較小的套件`,
+      mismatch: (id: string) =>
+        `npm 給的 ${id} 和 pnpm-lock.yaml 記的 SHA-512 不同，沒有使用。刪掉 pnpm-lock.yaml 後執行 pnpm install；還是一樣就不要用這個版本`,
+      damaged: (id: string) => `存下來的 ${id} 壞了，已經刪掉。打開 APP 節點或呼叫 get_app 就會重新下載`,
+      /** `minutes`: until the hour is over. */
+      spent: {
+        requests: (minutes: number) =>
+          `這個專案這一小時向 npm 要太多次了，先停下來。${minutes} 分鐘後打開 APP 節點或呼叫 get_app 就會再試一次`,
+        unknown: (minutes: number) =>
+          `這個專案這一小時要了太多 npm 上沒有的套件，先停下來。檢查 pnpm-lock.yaml 裡的名稱和版本，${minutes} 分鐘後再試`,
+      },
+      diskFull: '伺服器的磁碟滿了，存不下套件。請管理員清出空間，之後打開 APP 節點或呼叫 get_app 就會再試一次',
+      notKept: '伺服器存不下套件。請管理員檢查資料夾的權限和磁碟，之後打開 APP 節點或呼叫 get_app 就會再試一次',
+      tarball: {
+        damaged: (id: string) => `${id} 的檔案不完整或格式不對，不能使用`,
+        too_large: (id: string) => `解開 ${id} 之後，套件加起來太大了。換一個比較小的套件`,
+        too_many_files: (id: string) => `解開 ${id} 之後，套件的檔案加起來太多了。換一個比較小的套件`,
+        path: (id: string) => `${id} 裡有指到套件外面的檔名，不能使用`,
+      },
+      native: (id: string, via: string | null) =>
+        `${id}${broughtBy(via)}是原生模組，要編譯成機器碼才能用，瀏覽器不能執行。換一個純 JavaScript 的套件`,
+      needsNode: (id: string, via: string | null, builtin: string) =>
+        `${id}${broughtBy(via)}需要 Node 的 ${builtin}，瀏覽器沒有。換一個給瀏覽器用的套件`,
+      noSuchPart: (id: string, part: string, scripted: boolean) =>
+        `${part ? `${id} 沒有「${part}」這個部分` : `${id} 沒有給瀏覽器用的進入點`}${needsScript(scripted)}`,
+      missing: (id: string, path: string, scripted: boolean) =>
+        `${id} 要用「${path}」，但套件裡沒有${needsScript(scripted)}`,
+      undeclared: (id: string, name: string) =>
+        `${id} 用到「${name}」，但沒有寫在它的相依套件裡。在 pnpm-workspace.yaml 用 packageExtensions 補上，再執行 pnpm install`,
+      remote: (id: string, address: string) => `${id} 要從「${address}」載入程式，APP 連不到外部網站`,
+      fileType: (id: string, ext: string) => `${id} 有 ${ext} 檔，要先編譯才能用。看它有沒有編譯好的檔案可以引用`,
+      broken: (place: string, message: string) => `套件的 ${place} 不能打包：${message}`,
+      /** The app was built. These are parts of packages that will not work when it runs. */
+      stopped: {
+        eval: (id: string) => `${id} 裡有 eval 或 new Function。APP 不能執行它們，用到的功能會出錯`,
+        worker: (id: string) => `${id} 裡有 Worker。APP 不能開 Worker，用到的功能會出錯`,
+        wasm: (id: string) => `${id} 裡有 WebAssembly。APP 不能執行它，用到的功能會出錯`,
+        style: (id: string) => `${id} 可能會自己加 <style>。APP 會擋掉，沒有樣式時改成引用它的 CSS 檔`,
+        remote: (id: string, host: string) => `${id} 會連到 ${host}。APP 連不到外部網站，那個部分不會有內容`,
+      },
     },
     /** Pages shown at an app's address when the app itself cannot be. */
     page: {

@@ -350,11 +350,18 @@ describe('where children cannot be locked in', () => {
     const command = withoutLocks([process.execPath, join(src, 'testing/closed-world.ts')])
     const run = Bun.spawnSync(command, { stderr: 'pipe' })
     const last = run.stdout.toString().trim().split('\n').at(-1) ?? ''
-    const { answers, left } = JSON.parse(last) as { answers: Record<string, string>; left: number }
+    const { answers, left, asked, kept } = JSON.parse(last) as {
+      answers: Record<string, string>
+      left: number
+      asked: string[]
+      kept: string[]
+    }
     const { tree, ...needing } = answers
     expect(tree).toBe('ok')
     for (const [what, said] of Object.entries(needing)) expect(`${what}: ${said}`).toContain('關不住處理檔案')
     expect(Object.keys(needing)).toHaveLength(6)
     expect(left).toBe(0)
+    // The app that was built uses a package from npm: nothing was asked for it, and nothing of it is here.
+    expect({ asked, kept }).toEqual({ asked: [], kept: [] })
   })
 })

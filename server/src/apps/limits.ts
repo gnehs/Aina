@@ -21,3 +21,35 @@ export const buildLimits = {
   /** Builds nobody published that are kept for each app. Published ones stay. */
   keep: 20,
 } as const
+
+/** The npm packages one app is built with (packages/). */
+export const packageLimits = {
+  packages: 400,
+  /** Compressed, as npm sends them. */
+  tarballBytes: 25 * MB,
+  totalBytes: 80 * MB,
+  /** Unpacked, over the packages a build really opens. */
+  unpackedBytes: 300 * MB,
+  files: 60_000,
+  /** While at least one of a build's downloads runs, not while they wait for a turn. */
+  downloadMs: 60_000,
+  /** Requests to npm at once, over every build. */
+  atOnce: 12,
+  /** Everything kept for later builds. What was used longest ago goes first. */
+  keptBytes: 2048 * MB,
+} as const
+
+/** What one project may ask npm for in one hour, by its lockfile and by its commands together (packages/npm.ts). */
+export const askLimits = {
+  requests: 3_000,
+  /** Names npm does not know. A made-up name can carry something out, so there are few. */
+  unknown: 30,
+} as const
+
+/** Answers for a project's own pnpm (packages/mirror.ts). */
+export const mirrorLimits = {
+  /** Over every project: a list can be tens of megabytes. */
+  atOnce: 8,
+  listBytes: 64 * MB,
+  timeoutMs: 60_000,
+} as const

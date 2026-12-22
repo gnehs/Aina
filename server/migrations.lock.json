@@ -35,6 +35,7 @@
   "migrations/log/0003_apps.sql": "882404713b932c60f29df2f6023d1b3c412b7253c317f3638d85cafb01e64473",
   "migrations/log/0004_database_tables.sql": "4fac689161d0b5057af0bb1e0778724cbb22489648d40c033d955d430f9fc02e",
   "migrations/log/0005_app_format.sql": "525383666f53063bc75c773144c72eca9070babd0bb798481034e02d876c338e",
+  "migrations/log/0006_app_packages.sql": "6962159e33843c4305e0cca07aec841552130aa195d5473f2f141fb227dffd43",
   "migrations/project/0001_init.sql": "ba036a5c64c3b62365393fb92b182f68e54f6cf7e2eb0a7974b2ade84ffb6ad3",
   "migrations/project/0002_tombstones.sql": "7157216f023384b5406e1e65d8c12e877c7bbea1a52a32dc4039c070c51d3fa4",
   "migrations/project/0003_node_revs.sql": "73b02036ac015c43e56bdc43fc60e2c78cc6374f670f21bf18700f4d2db182da",

@@ -73,6 +73,13 @@ function megabytes(env: Record<string, string | undefined>, name: string, fallba
   return Number(raw) * MB
 }
 
+/** Packages come from npm. A script that checks apps without a network may stand in for it, on this machine only. */
+function testNpm(at: string | undefined, production: boolean): string | undefined {
+  if (at && production) throw new Error(text.cli.npmInProduction)
+  if (at && !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(at)) throw new Error(text.cli.badNpm)
+  return at || undefined
+}
+
 /** Everything read from the environment, in one place. main.ts and cli.ts share it. */
 export function configFromEnv(env: Record<string, string | undefined> = process.env) {
   const origins = (env.AINA_ORIGIN ?? '')
@@ -89,6 +96,7 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     origins: origins.length ? origins : null,
     /** Proxies allowed to name the client in X-Forwarded-For; none unless declared. */
     trustedProxies,
+    npm: testNpm(env.AINA_NPM_REGISTRY?.trim(), env.NODE_ENV === 'production'),
     fileLimits: {
       ...defaultFileLimits,
       maxFileBytes: megabytes(env, 'AINA_MAX_FILE_MB', defaultFileLimits.maxFileBytes),
@@ -150,6 +158,8 @@ export type SiteOptions = {
   now?: () => Date
   trustedProxies?: TrustedProxies
   sso?: SsoConfig | null
+  /** Another npm, for tests. */
+  npm?: string | undefined
   /** Shorter waits for tests. */
   ssoTiming?: Parameters<typeof createSso>[2]['timing']
   fileLimits?: Partial<FileLimits>
@@ -221,6 +231,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     paths,
     siteUrl,
     now,
+    npm: site.npm,
     metaFor: (session, action, reason) => writeMetaFor(aina, session, action, reason === null ? {} : { reason }),
   })
   try {

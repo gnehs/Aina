@@ -42,7 +42,17 @@ describe('from an empty project to a build', () => {
     expect(app.live).toBeNull()
     repo = await checkout(s, project, token)
     expect(readdirSync(repo.dir).sort()).toEqual(
-      ['.git', '.gitignore', 'AGENTS.md', 'CLAUDE.md', 'apps', 'package.json', 'tsconfig.json', 'types'].sort(),
+      [
+        '.git',
+        '.gitignore',
+        'AGENTS.md',
+        'CLAUDE.md',
+        'apps',
+        'package.json',
+        'pnpm-workspace.yaml',
+        'tsconfig.json',
+        'types',
+      ].sort(),
     )
   })
 

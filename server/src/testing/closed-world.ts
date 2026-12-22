@@ -1,7 +1,9 @@
 /** What every feature that needs a child answers, as JSON. For a machine without locks (no-locks.ts). */
-import { build } from '../apps/build'
+import { readdirSync } from 'node:fs'
 import { isolates } from '../isolate/pool'
+import { checkout, createNode, overview, serveWorld } from './apps'
 import { filesClient } from './files'
+import { fakeNpm } from './npm'
 import { createWorld } from './world'
 
 const w = createWorld()
@@ -20,9 +22,23 @@ const node = async (kind: string) => {
 }
 const [sheet, database, doc] = [await node('sheet'), await node('database'), await node('doc')]
 const file = await files.upload('a.csv', 'a,b\n1,2\n')
-const source = { path: 'apps/a/src/main.tsx', encoding: 'utf8' as const, content: 'export {}' }
 
-const built = await build(ann.id, { root: 'apps/a', files: [source] })
+/** An app that uses a package, pushed as an agent pushes it, to an Aina that has an npm to ask. */
+const npm = fakeNpm()
+npm.add({ name: 'left', version: '1.0.0' }, { 'index.js': 'module.exports = 1' })
+const served = serveWorld({ npm: npm.url })
+const ben = served.world.user('小賓')
+const place = await served.world.createProject(ben)
+const app = await createNode(served.world, ben.session, place, 'app', '行程')
+const agent = served.world.agent(ben, '小幫手', { grants: [{ project: place, role: 'develop' }] })
+const repo = await checkout(served, place, served.world.agentToken(agent))
+const { folder } = await overview(served.world, served.world.agentSession(agent), place, app)
+repo.write({
+  ...npm.repo({ left: '1.0.0' }),
+  [`${folder}/src/main.tsx`]: "import left from 'left'\nconsole.log(left)\n",
+})
+const pushed = await repo.push()
+
 const answers = {
   import: await said('import.run', { ...(await basis()), fileId: file.id, parentId: null }),
   export: await said('export.run', { nodeId: database, format: 'csv' }),
@@ -34,10 +50,13 @@ const answers = {
   }),
   sql: await said('database.sql', { sql: 'SELECT 1' }),
   doc: await said('doc.insert_blocks', { ...(await basis()), nodeId: doc, afterBlockId: null, markdown: '**a**' }),
-  build: built.ok ? 'ok' : built.issues[0]?.message,
+  build: pushed.out,
   // Nothing of this needs a child.
   tree: await said('tree.create_node', { ...(await basis()), parentId: null, kind: 'doc', title: 'x' }),
 }
-console.log(JSON.stringify({ answers, left: isolates.processes().length }))
+const kept = readdirSync(served.world.dir, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.tgz'))
+console.log(JSON.stringify({ answers, left: isolates.processes().length, asked: npm.asked.map((r) => r.path), kept }))
 w.close()
+await served.close()
+await npm.stop()
 process.exit(0)

@@ -2,7 +2,14 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { ActorSnapshot } from '../core/actor'
-import { type AppBuild, type AppManifest, type BuildIssue, isReady, type ReadyBuild } from '../core/apps'
+import {
+  type AppBuild,
+  type AppManifest,
+  type BuildIssue,
+  isReady,
+  type ReadyBuild,
+  type UsedPackage,
+} from '../core/apps'
 import { type BuildId, type NodeId, newId } from '../core/ids'
 import type { ProjectStore } from '../store/project-store'
 import { buildFormat, type OutputFile } from './bundle'
@@ -20,6 +27,7 @@ type BuildRow = {
   issues: string
   manifest: string | null
   files: string | null
+  packages: string
   kept_at: string | null
   requested_at: string | null
   requested_note: string | null
@@ -36,6 +44,7 @@ const toBuild = (r: BuildRow): AppBuild => ({
   by: JSON.parse(r.by) as ActorSnapshot,
   at: r.at,
   issues: JSON.parse(r.issues) as BuildIssue[],
+  packages: JSON.parse(r.packages) as UsedPackage[],
   manifest: r.manifest === null ? null : (JSON.parse(r.manifest) as AppManifest),
   kept: r.kept_at !== null,
   format: r.format,
@@ -73,7 +82,13 @@ function writeFiles(store: ProjectStore, id: BuildId, done: Files): void {
 }
 
 type NewBuild = Pick<AppBuild, 'nodeId' | 'input' | 'commit' | 'message' | 'by'> & { readonly at: string }
-type Finished = (Files & { readonly manifest: AppManifest }) | { readonly issues: readonly BuildIssue[] }
+type Finished =
+  | (Files & {
+      readonly manifest: AppManifest
+      readonly packages: readonly UsedPackage[]
+      readonly notices: readonly BuildIssue[]
+    })
+  | { readonly issues: readonly BuildIssue[] }
 
 /** The builds of a project's apps: rows in log.db, which no rewind touches, and files in app-builds/. */
 export const builds = {
@@ -105,12 +120,15 @@ export const builds = {
     const ok = 'files' in done
     if (ok) writeFiles(store, id, done)
     store.log.tx(() => {
+      // One that only waits for another try gives way, or a night without npm would push out what was built.
+      store.log.run(`DELETE FROM app_builds WHERE node_id = ? AND input = '' AND number IS NULL`, [b.nodeId])
       const last = store.log.get<{ n: number | null }>('SELECT max(number) AS n FROM app_builds WHERE node_id = ?', [
         b.nodeId,
       ])
       store.log.run(
-        `INSERT INTO app_builds (id, node_id, number, input, commit_sha, message, by, at, issues, manifest, files, format)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO app_builds
+           (id, node_id, number, input, commit_sha, message, by, at, issues, manifest, files, format, packages)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           b.nodeId,
@@ -120,10 +138,11 @@ export const builds = {
           b.message,
           JSON.stringify(b.by),
           b.at,
-          JSON.stringify(ok ? [] : done.issues),
+          JSON.stringify(ok ? done.notices : done.issues),
           ok ? JSON.stringify(done.manifest) : null,
           ok ? JSON.stringify(done.files.map((f) => f.path)) : null,
           buildFormat,
+          JSON.stringify(ok ? done.packages : []),
         ],
       )
     })
@@ -152,6 +171,11 @@ export const builds = {
       store.log.run('DELETE FROM app_builds WHERE id = ?', [id])
       rmSync(join(store.paths.appBuilds, id), { recursive: true, force: true })
     }
+  },
+
+  /** The same version again, from source that changed only where this app does not look. */
+  sameAs(store: ProjectStore, id: BuildId, input: string): void {
+    store.log.run('UPDATE app_builds SET input = ? WHERE id = ?', [input, id])
   },
 
   /** Before a version goes live: from now on it is never cleaned up. */

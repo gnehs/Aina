@@ -61,8 +61,15 @@ const types: Readonly<Record<string, string>> = {
   ico: 'image/x-icon',
   woff: 'font/woff',
   woff2: 'font/woff2',
+  ttf: 'font/ttf',
+  otf: 'font/otf',
+  eot: 'application/vnd.ms-fontobject',
+  cur: 'image/x-icon',
   mp3: 'audio/mpeg',
   mp4: 'video/mp4',
+  webm: 'video/webm',
+  ogg: 'audio/ogg',
+  wav: 'audio/wav',
 }
 
 const decoded = (path: string) => {

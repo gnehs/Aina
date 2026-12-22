@@ -897,3 +897,7 @@ WHERE tbl = '_aina_db_columns' AND after ->> '$.type' = 'relation';
 -- migrations/log/0005_app_format.sql
 -- 建好的檔案要怎麼提供。1 是每個 APP 一個網址的時候，2 起在 /app/<名稱>/ 底下（docs/decisions/26-app-path.md）。
 ALTER TABLE app_builds ADD COLUMN format INTEGER NOT NULL DEFAULT 1;
+
+-- migrations/log/0006_app_packages.sql
+-- 每一版用到的 npm 套件，上線時給人看這一版多了和少了什麼。以前的版本只有平台自己的套件，所以是空的。
+ALTER TABLE app_builds ADD COLUMN packages TEXT NOT NULL DEFAULT '[]';  -- JSON：名稱、版本和在 APP 裡佔的大小

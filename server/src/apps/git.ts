@@ -211,15 +211,15 @@ export function repoAt(dir: string) {
     async files(commit: string, folders: readonly string[], opts?: Options) {
       return parseTree(await run(['ls-tree', '-r', '-l', '-z', '--full-tree', commit, '--', ...folders], opts))
     },
-    /** The object names of folders at a commit, null where there is none. */
-    async trees(commit: string, folders: readonly string[]): Promise<(string | null)[]> {
-      const asked = folders.map((f) => `${commit}:${f}\n`).join('')
+    /** The object names of files and folders at a commit, null where there is none. */
+    async objects(commit: string, paths: readonly string[]): Promise<(string | null)[]> {
+      const asked = paths.map((f) => `${commit}:${f}\n`).join('')
       const out = await run(['cat-file', '--batch-check=%(objecttype) %(objectname)'], { stdin: Buffer.from(asked) })
       return out
         .toString('utf8')
         .trimEnd()
         .split('\n')
-        .map((line) => (line.startsWith('tree ') ? line.slice(5) : null))
+        .map((line) => line.match(/^(?:tree|blob) ([0-9a-f]+)$/)?.[1] ?? null)
     },
     async blobs(shas: readonly string[], extra?: GitEnv): Promise<Buffer[]> {
       if (shas.length === 0) return []
