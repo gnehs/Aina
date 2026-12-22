@@ -23,6 +23,7 @@ for (const css of ['core', 'data-validation', 'note'])
 for (const p of ['core', 'data-validation', 'note'])
   mock.module(`@univerjs/preset-sheets-${p}/locales/zh-TW`, () => ({ default: {} }))
 mock.module('./csp-styles', () => ({}))
+mock.module('./paste', () => ({ pasteOverride: [] }))
 mock.module('@univerjs/preset-sheets-core', () => ({
   CalculationMode: {},
   UniverSheetsCorePreset: () => ({ plugins: [] }),
