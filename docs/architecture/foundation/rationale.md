@@ -562,6 +562,18 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 310. **`aina/0014` 用原本的名字重建 `users` 和 `projects`，不是建好新表再改名。** migration 在交易裡跑，這時 `PRAGMA foreign_keys` 改不動，SQLite 文件建議的「先關外鍵」用不上。外鍵開著時，`DROP TABLE` 會先刪掉每一列，參照它的列都算違反；`defer_foreign_keys` 讓檢查等到 COMMIT。之後把同樣的主鍵插回同名的表，計數才會抵銷；改名不會，COMMIT 會失敗。所以先把列複製到暫時的表，刪掉原表，建新的，再填回。少填一列，整個升級就退回。隱含的刪除會觸發 `ON DELETE`，之後要重建有 `ON DELETE CASCADE` 子表的表（例如 `logins`），不能照抄。
 311. **`readProjects` 一次只有一個在跑（`web/.../workspace.ts`）。** 空的首頁每 4 秒問一次有沒有被加進專案。同時建立專案時，比較慢的舊回應不能把剛建好的專案蓋掉，所以和建立後的重讀走同一個 `latest`。
 
+### APP 的檔案和試算表（決定 25）
+
+430. **APP 的資料夾是一張表，不是節點，也不是檔案上的欄位。** 檔案庫的資料夾只是 `_aina_files.folder` 上的文字。`_aina_app_folders` 記著它現在在哪裡，`files.move_folder` 在同一次交易裡一起更新。照名稱找的話，改名就斷了；做成檔案上的欄位的話，一個檔案都沒有時就沒有地方記。
+431. **`_aina_app_folders` 的 `node` 是 `null`，用 `shown` 遮掉看不到的節點。** 檔案庫 Agent 看得到，所以它也要能搬動隱藏 APP 的資料夾。`node` 填節點的話，這次搬動會變成 `not_found`。主鍵另外編，因為寫入的回應會列出主鍵。
+432. **表可以宣告 `folder`（`core/table.ts`）。** 不屬於任何節點的列，靠它知道在哪個資料夾。`ReadView` 用它決定 APP 看得到哪些檔案，committer 用它決定 APP 寫得到哪些：寫入前在自己的資料夾裡，寫入後也在。沒宣告 `folder` 的表，APP 一律碰不到。
+433. **APP 的資料夾由 `ReadView.appFolder()` 回答，用最長的路徑比對。** gate 用表名直接查，因為它不能 import 內容種類（`core/apps.ts` 的 `libraryTables`）。綁定的列一改就重算，和樹一樣。
+434. **第 249 條的「檔案看不到」改成一個一個檔案判斷。** APP 沒有宣告 `files` 時，仍然看得到自己資料夾裡的檔案，所以不能再用整欄的 `database: null` 表示。`loadTable` 先把看不到的編號拿掉，篩選、小計和 SQL 因此都不用知道這件事。寫入走原本關聯的規則：看不到的編號留在格子裡。清空一格因此不再被退回，只清掉它看得到的。
+435. **`invoke` 用 `mutates` 擋預覽，不再只擋 `effect: 'write'`。** 開始上傳是 `platform`，原本擋不到。
+436. **上傳紀錄多了 `app`，`folder` 是資料夾裡的相對位置。** 存檔的交易才查資料夾在哪裡，所以途中改名不會放錯，也沒有檢查和寫入之間的空隙。第 171 條的「列進清單之後再搬一次」在這裡用不到。
+437. **SDK 的請求全部走 `sdk/src/client.ts` 的一個函式，改用 `XMLHttpRequest`。** `fetch` 說不出上傳了多少。檔案的網址也只有 `fileAddress` 一處產生。APP 換網址和登入方式時改這兩個地方。`errors.ts` 是例外，它要用 `keepalive`。
+438. **SDK 替每張試算表各記一個版本。** 資料庫的列有編號，用整頁共用的版本就夠。格子用位置定位，讀了別的東西不代表看過搬動後的位置。寫入前先問 `apps.versions`：這張試算表沒變，才把版本往前移，免得自己的其他寫入擋住自己。
+
 **共用的介面元件（決定 27）**
 
 470. **`@aina/ui` 和 `lucide-react` 的進入點，建置前先縮成 APP 提到的名稱（`apps/bundle.ts` 的 `trimmed`）。** esbuild 會丟掉沒用到的程式，但留下那些模組 import 的 CSS；`lucide-react` 的進入點還會讓它讀完整套圖示，一次建置 6.6 秒。縮完剩不到 1 秒。縮到沒有東西時要留 `export {}`，不然 esbuild 認不出是 ES module，寫錯的名稱也會建置成功。
