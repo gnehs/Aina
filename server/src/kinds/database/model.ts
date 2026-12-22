@@ -514,24 +514,40 @@ export function sortRows<R extends { readonly cells: Cells }>(
   })
 }
 
+/**
+ * Adds numbers as they are written rather than as binary holds them: 0.1 and 0.2 make 0.3, and a long
+ * number keeps its last digit. The total is `units` times 10 to the power of `-places`.
+ */
+function addUp(numbers: readonly number[]): { units: bigint; places: number } {
+  /** Sums by the power of ten they count in, so most additions are small. */
+  const byPower = new Map<number, bigint>()
+  for (const n of numbers) {
+    const [digits = '', exponent = '0'] = String(n).split('e')
+    const point = digits.indexOf('.')
+    const power = Number(exponent) - (point === -1 ? 0 : digits.length - point - 1)
+    byPower.set(power, (byPower.get(power) ?? 0n) + BigInt(point === -1 ? digits : digits.replace('.', '')))
+  }
+  const places = -Math.min(0, ...byPower.keys())
+  let units = 0n
+  for (const [power, sum] of byPower) units += sum * 10n ** BigInt(power + places)
+  return { units, places }
+}
+
 /** count: cells with a value. sum and avg skip empty cells; avg of nothing is null. */
 export function summarize(
   rows: readonly { readonly cells: Cells }[],
   columnId: string,
   kind: SummaryKind,
 ): number | null {
-  let count = 0
-  let sum = 0
-  for (const { cells } of rows) {
-    const v = cells[columnId]
-    if (v === undefined) continue
-    count++
-    if (typeof v === 'number') sum += v
-  }
-  if (kind === 'count') return count
-  if (kind === 'avg' && count === 0) return null
-  // Adding 0.1 and 0.2 should read 0.3: round off what binary fractions add at the end.
-  return Number((kind === 'sum' ? sum : sum / count).toPrecision(14))
+  const values = rows.map(({ cells }) => cells[columnId]).filter((v) => v !== undefined)
+  if (kind === 'count') return values.length
+  const numbers = values.filter((v) => typeof v === 'number')
+  if (kind === 'avg' && numbers.length === 0) return null
+  const { units, places } = addUp(numbers)
+  if (kind === 'sum') return Number(`${units}e-${places}`)
+  // Far more digits than a number holds, so rounding the division never shows.
+  const extra = 30
+  return Number(`${(units * 10n ** BigInt(extra)) / BigInt(numbers.length)}e-${places + extra}`)
 }
 
 /** The option colour to give next, so neighbours differ. */
