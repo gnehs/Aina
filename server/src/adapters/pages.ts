@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import type { Issue } from '../core/errors'
 import { passwordRules } from '../core/schema'
 import { text } from '../core/text'
@@ -11,6 +12,9 @@ import { text } from '../core/text'
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c)
+
+/** Inside the style sheet, because these pages also show at an app's address, which cannot load Aina's files. Made by design/export.sh. */
+const icon = readFileSync(new URL('./icon.png', import.meta.url)).toString('base64')
 
 /** Served at /auth/page.css. A file, not a <style> element, so the CSP needs no 'unsafe-inline'. */
 export const pageStyle = `
@@ -29,7 +33,7 @@ body{font-family:var(--font);font-size:15px;line-height:1.6;color:var(--ink);bac
 h1,h2,p{margin:0}
 .login{display:grid;place-items:center;min-height:100dvh;padding:24px}
 .login-card{display:grid;gap:14px;width:min(460px,100%);padding:36px 28px 28px;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:0 1px 2px rgb(0 0 0/.04)}
-.login-brand{justify-self:center;font-size:40px;line-height:1;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
+.login-brand{justify-self:center;width:48px;height:48px;background:url(data:image/png;base64,${icon}) center/contain no-repeat}
 .login-title{justify-self:center;font-size:20px;font-weight:700}
 .login-lead{font-size:14px;color:var(--ink-muted)}
 .form{display:grid;gap:16px}
@@ -61,7 +65,7 @@ const page = (title: string, body: string, script = false, style: string = pageA
 <meta name="robots" content="noindex"><title>${esc(title)} · Aina</title>
 <link rel="stylesheet" href="${style}">${script ? `<script src="${pageAssets.script}" defer></script>` : ''}</head>
 <body><main class="login"><div class="login-card">
-<div class="login-brand" aria-hidden="true">🌱</div>${body}</div></main></body></html>`
+<div class="login-brand" aria-hidden="true"></div>${body}</div></main></body></html>`
 
 const errorOf = (issues: readonly Issue[], field: string, id: string) => {
   const m = issues.find((i) => i.path === field)?.message
