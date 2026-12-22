@@ -34,6 +34,7 @@ export function fakeProgram() {
     problem: null as Problem | null,
     /** How ~/app is when it is looked at. */
     repo: 'ready' as CheckedOut,
+    movedAt: 0,
     /** Where a command's git comes in, when a test has one (work-in-place.test.ts). */
     door: null as Door | null,
     says: (command: string): string => `ran ${command}\n`,
@@ -137,7 +138,7 @@ export function fakeProgram() {
       case 'take_piece':
         return { value: { last: true }, body: files.get(String(i.transfer)) ?? raise('internal') }
       case 'checkout':
-        return { value: { state: self.repo } }
+        return { value: { state: self.repo, movedAt: self.movedAt } }
       case 'git_answer':
         exchange(i).head(Number(i.status), String(i.type))
         return { value: {} }

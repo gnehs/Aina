@@ -60,6 +60,7 @@ web/src/
 sdk/           @aina/sdk，打包進 Agent 寫的網頁。src/types.ts 是給 Agent 看的型別和說明
 ui/            @aina/ui，Agent 寫的 APP 和 Aina 自己共用的設計變數和元件（決定 27）。class 和變數都是 aina- 開頭。
                src/types.ts 的註解就是給 Agent 的元件目錄。`bun run --cwd ui gallery` 開展示頁，只在開發時有
+app-kit/       寫 APP 用得到的套件，放進終端機的映像，沒有網路也能用（決定 30）。版本要和平台建置用的相同
 docs/          規格、決定、架構
 ```
 

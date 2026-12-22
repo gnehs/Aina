@@ -82,10 +82,14 @@ export type Requests = {
     in: On & WithRules & Someone & { readonly text: string; readonly minutes: number | null }
     out: CommandInfo
   }
-  /** Sees to it that the project's repo is at ~/app, and there up to `head` if nothing stands in the way. */
+  /**
+   * Sees to it that the project's repo is at ~/app, and there up to `head` if nothing stands in the way.
+   * null: it only has to be there, and none of its files change.
+   */
   checkout: {
     in: On & WithRules & Someone & { readonly head: string | null }
-    out: { readonly state: CheckedOut }
+    /** `movedAt`: when it last went forward, for whomever that was. 0: never. */
+    out: { readonly state: CheckedOut; readonly movedAt: number }
   }
   /** A shell a person types in. */
   shell: {

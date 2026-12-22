@@ -75,9 +75,13 @@ type Project = {
   door: Door | null
   /** A key for each command that runs, to what aina noted about it (door.ts). */
   readonly keys: Map<string, string>
-  /** ~/app has what aina's main had then. undefined: not looked at yet. */
+  /** ~/app is there and has this commit; null: it is only known to be there; undefined: not even that. */
   current: string | null | undefined
-  checkingOut: Promise<CheckedOut> | null
+  /** When ~/app last went forward. 0: never. */
+  movedAt: number
+  checkingOut: { readonly head: string | null; readonly done: Promise<CheckedOut> } | null
+  /** The process that does it. */
+  checkoutPid: number | null
   closing: Promise<void> | null
   readonly commands: Map<string, Command>
   /** Let in, and not yet among the commands. */
@@ -112,7 +116,8 @@ type Transfer = {
 const noRules: Rules = { sites: [], opened: [] }
 const eventMs = 16
 const graceMs = 1_500
-const checkoutMs = 60_000
+/** With the wait for a command after it, one call stays below the server's idleTimeout (main.ts). */
+const checkoutMs = 40_000
 const prelude = 'umask 077\nexec 2>&1\n'
 
 /** At once when it was quiet, so typing is echoed without delay, then at most once in `ms`. */
@@ -158,7 +163,9 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
         door: null,
         keys: new Map(),
         current: undefined,
+        movedAt: 0,
         checkingOut: null,
+        checkoutPid: null,
         closing: null,
         commands: new Map(),
         starting: { command: 0, shell: 0 },
@@ -246,6 +253,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
         .join(''),
       end() {
         p.keys.delete(key)
+        p.door?.expire(key)
         place.dropScript(settings)
       },
     }
@@ -273,6 +281,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       for (const [id, t] of transfers) if (t.project === p.id) dropTransfer(id)
       const opened = await place.catch(() => null)
       p.keys.clear()
+      if (opened && p.checkoutPid !== null) await endFamily(opened, p.checkoutPid)
       await opened?.close().catch(failed(p))
       p.door?.close()
       p.door = null
@@ -438,8 +447,12 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   const shellRc = "umask 077\nPS1='\\w \\$ '\nPROMPT_DIRTRIM=3\nunset HISTFILE\n"
   const unattended = { PAGER: 'cat', GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0' }
 
-  /** Not a command of anyone's: it shows nowhere, and only says how it went. */
-  async function checkout(p: Project, place: Place, who: Someone, head: string | null): Promise<CheckedOut> {
+  /** Not a command of anyone's: it shows nowhere, and only says how it went. `still` throws once it was stopped. */
+  async function checkout(
+    p: Project,
+    place: Place,
+    { who, head, until, still }: { who: Someone; head: string | null; until: number; still: () => void },
+  ): Promise<CheckedOut> {
     const id = `checkout-${crypto.randomUUID().slice(0, 8)}`
     const name = inNameOf(p, place, id, who)
     const file = `${id}.sh`
@@ -449,16 +462,22 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
         cwd: place.home,
         env: { ...place.env, ...unattended },
       })
+      still()
       const child = Bun.spawn([...argv], { cwd, env, stdio: ['ignore', 'ignore', 'pipe'], detached: true })
       place.started(child.pid)
       p.helpers.add(child.pid)
-      const timer = setTimeout(() => endJob(child), checkoutMs)
+      p.checkoutPid = child.pid
+      // First politely, or git leaves the lock it holds on the repo, and nothing works there any more.
+      const timer = setTimeout(() => void endFamily(place, child.pid), Math.max(0, until - Date.now()))
       const said = new Response(child.stderr).text()
       const state = checkedOut(await child.exited)
       clearTimeout(timer)
       p.helpers.delete(child.pid)
+      p.checkoutPid = null
+      if (state === 'moved') p.movedAt = Date.now()
+      still()
       if (state === 'failed') log(`terminal ${p.id}: no repo at ~/app: ${(await said).trim().slice(-500)}`)
-      return state
+      return state === 'moved' ? 'ready' : state
     } finally {
       name.end()
       place.dropScript(file)
@@ -687,12 +706,25 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     },
     async checkout({ project, tag, author, head, rules, rulesAt }) {
       const p = projectOf(project)
+      const { stops } = p
+      const until = Date.now() + checkoutMs
+      const still = () => {
+        if (p.stops !== stops) throw new TerminalFailure('stopped')
+      }
       const cut = setRules(p, rules, rulesAt)
       const place = await placeOf(p)
       await cut
-      if (p.current === head && lstatSync(join(place.home, 'app'), { throwIfNoEntry: false })) return { state: 'ready' }
-      // Two at once would be in each other's way. Whoever comes second gets the first one's answer.
-      p.checkingOut ??= checkout(p, place, { tag, author }, head)
+      still()
+      const answer = (state: CheckedOut) => ({ state, movedAt: p.movedAt })
+      // Two at once would be in each other's way. Whoever wants the same as the first gets its answer.
+      for (let first = p.checkingOut; first; first = p.checkingOut) {
+        const state = await first.done.catch(() => null)
+        still()
+        if (state && first.head === head) return answer(state)
+      }
+      const known = p.current !== undefined && (head === null || p.current === head)
+      if (known && lstatSync(join(place.home, 'app'), { throwIfNoEntry: false })) return answer('ready')
+      const done = checkout(p, place, { who: { tag, author }, head, until, still })
         .then((state) => {
           p.current = state === 'ready' ? head : undefined
           return state
@@ -700,7 +732,8 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
         .finally(() => {
           p.checkingOut = null
         })
-      return { state: await p.checkingOut }
+      p.checkingOut = { head, done }
+      return answer(await done)
     },
     async wait({ project, id, ms }) {
       const c = commandOf(project, id)

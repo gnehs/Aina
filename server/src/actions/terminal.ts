@@ -96,6 +96,8 @@ type Desk = {
   readonly viewers: Set<Viewer>
   /** How far each agent has read each command. */
   readonly read: Map<string, number>
+  /** Up to when each agent has heard that ~/app went forward, so what it read before may have changed. */
+  readonly heard: Map<AgentId, number>
   /** The program was asked what it has of this project, since it was last connected. */
   loaded: Promise<void> | null
   /** What was known when the connection last dropped. What the program has none of afterwards is gone. */
@@ -251,6 +253,7 @@ export function createTerminal(deps: TerminalDeps) {
         blocked: new Map(),
         viewers: new Set(),
         read: new Map(),
+        heard: new Map(),
         loaded: null,
         before: new Set(),
       }
@@ -452,7 +455,12 @@ export function createTerminal(deps: TerminalDeps) {
       }
       const answer = await answered()
       const type = answer.headers.get('content-type') ?? 'text/plain'
-      await ask('git_answer', { ...at, status: answer.status, type })
+      try {
+        await ask('git_answer', { ...at, status: answer.status, type })
+      } catch (e) {
+        await answer.body?.cancel()
+        throw e
+      }
       for await (const piece of answer.body ?? []) await ask('git_give', { ...at, last: false }, piece)
       await ask('git_give', { ...at, last: true })
     } catch (e) {
@@ -667,22 +675,35 @@ export function createTerminal(deps: TerminalDeps) {
     return { name: /[^\s.,:;"'\\]/.test(kept) ? kept : id, email: `${id}@localhost` }
   }
 
-  /** The project's repo at ~/app, from the first time anyone needs it. null: there is no app, so no repo. */
+  /**
+   * The project's repo at ~/app, from the first time anyone needs it. `latest` also brings what others
+   * pushed, if nothing stands in the way. `there` changes no file: whoever is about to write knows them as
+   * they were, and would put them back. Answers with what the agent has to be told of it, once it is told.
+   */
   async function repoFor(
     { desk, agentId, owner, still, step }: Call,
     meta: WriteMeta,
-  ): Promise<Requests['checkout']['out']['state'] | null> {
+    want: 'latest' | 'there',
+  ): Promise<() => { repo?: string }> {
     const h = still()
     const head = await deps.repo(h)
-    if (head === undefined) return null
+    if (head === undefined) return () => ({})
     const { value } = await step('checkout', {
       project: desk.projectId,
       tag: tagFor(h, meta, owner, agentId),
       author: authorOf(owner, agentId),
-      head,
+      head: want === 'latest' ? head : null,
       ...readRules(desk.projectId),
     })
-    return value.state
+    return () => {
+      const { moved, ...states } = text.terminal.repo
+      const says = [
+        ...(value.movedAt > (desk.heard.get(agentId) ?? 0) ? [moved] : []),
+        ...(value.state === 'ready' ? [] : [states[value.state]]),
+      ]
+      desk.heard.set(agentId, value.movedAt)
+      return says.length ? { repo: says.join('\n') } : {}
+    }
   }
 
   /** What this agent has not read yet of a command, in a form that costs little to read. */
@@ -729,11 +750,13 @@ export function createTerminal(deps: TerminalDeps) {
   }
 
   const agentSide = {
-    run: (h: AgentHandle, meta: WriteMeta, i: { command: string; wait: number; timeout: number | null }) =>
-      asAgent(h, async (call) => {
+    run: (h: AgentHandle, meta: WriteMeta, i: { command: string; wait: number; timeout: number | null }) => {
+      // Making the repo ready is part of the wait: a client or the server would not wait for both.
+      const until = Date.now() + i.wait * 1000
+      return asAgent(h, async (call) => {
         const { desk, agentId, owner, step } = call
         const project = desk.projectId
-        const repo = await repoFor(call, meta)
+        const repo = await repoFor(call, meta, 'latest')
         const { value: started } = await step('run', {
           project,
           text: i.command,
@@ -742,10 +765,10 @@ export function createTerminal(deps: TerminalDeps) {
           minutes: i.timeout === null ? null : i.timeout / 60,
           ...readRules(project),
         })
-        const { value: info } = await step('wait', { project, id: started.id, ms: i.wait * 1000 })
-        const report = await reportOf(call, info, true)
-        return repo && repo !== 'ready' ? { ...report, repo: text.terminal.repo[repo] } : report
-      }),
+        const { value: info } = await step('wait', { project, id: started.id, ms: Math.max(0, until - Date.now()) })
+        return { ...(await reportOf(call, info, true)), ...repo() }
+      })
+    },
 
     check: (h: AgentHandle, i: { id: string; wait: number; stop: boolean; all: boolean }) =>
       asAgent(h, async (call) => {
@@ -764,11 +787,11 @@ export function createTerminal(deps: TerminalDeps) {
     readFile: (h: AgentHandle, meta: WriteMeta, i: { path: string; offset: number; limit: number }) =>
       asAgent(h, async (call) => {
         const { desk, step } = call
-        await repoFor(call, meta)
+        const repo = await repoFor(call, meta, 'latest')
         const max = terminalPolicy.maxTextBytes
         const { value, body } = await step('read_file', { project: desk.projectId, path: i.path, offset: 0, max })
         const mime = pictureOf(body)
-        if (mime && value.size <= max) return { path: value.path, picture: new Picture(mime, body) }
+        if (mime && value.size <= max) return { path: value.path, picture: new Picture(mime, body), ...repo() }
         if (body.subarray(0, 8192).includes(0)) return fail.notAllowed(text.terminal.rules.notText(value.path))
         if (value.size > max) return fail.notAllowed(text.terminal.rules.tooLong(value.path))
         const lines = textIn(value.path, body).split('\n')
@@ -786,13 +809,14 @@ export function createTerminal(deps: TerminalDeps) {
           path: value.path,
           text: given.join('\n').slice(0, terminalPolicy.readChars),
           ...(next <= lines.length ? { next, lines: lines.length } : {}),
+          ...repo(),
         }
       }),
 
     writeFile: (h: AgentHandle, meta: WriteMeta, i: { path: string; content: string }) =>
       asAgent(h, async (call) => {
         // Before the file: made first, it would stand where the repo belongs.
-        await repoFor(call, meta)
+        await repoFor(call, meta, 'there')
         const { desk, step } = call
         return (await step('write_file', { project: desk.projectId, path: i.path }, Buffer.from(i.content))).value
       }),
@@ -800,7 +824,7 @@ export function createTerminal(deps: TerminalDeps) {
     editFile: (h: AgentHandle, meta: WriteMeta, i: { path: string; oldText: string; newText: string }) =>
       asAgent(h, async (call) => {
         const { desk, step } = call
-        await repoFor(call, meta)
+        await repoFor(call, meta, 'there')
         const project = desk.projectId
         const max = terminalPolicy.maxTextBytes
         const { value, body } = await step('read_file', { project, path: i.path, offset: 0, max })
@@ -818,7 +842,7 @@ export function createTerminal(deps: TerminalDeps) {
     fetchFile: (h: AgentHandle, meta: WriteMeta, i: { fileId: FileId; version: number | null; path: string | null }) =>
       asAgent(h, async (call) => {
         const { desk, step, still } = call
-        await repoFor(call, meta)
+        await repoFor(call, meta, 'there')
         const file = deps.files.project.read(
           still(),
           { fileId: i.fileId, ...(i.version === null ? {} : { version: i.version }) },
@@ -846,7 +870,7 @@ export function createTerminal(deps: TerminalDeps) {
     ) =>
       asAgent(h, async (call) => {
         const { desk, step, still } = call
-        await repoFor(call, meta)
+        await repoFor(call, meta, 'there')
         const { value } = await step('take_start', { project: desk.projectId, path: i.path })
         let last = false
         try {
@@ -896,8 +920,13 @@ export function createTerminal(deps: TerminalDeps) {
       if (!terminalNode(openedAgain(h))) fail.notAllowed(text.terminal.rules.noNodeForPeople)
       const who = { project: desk.projectId, tag: tagFor(h, meta, userId, null), author: authorOf(userId, null) }
       const head = await deps.repo(h)
-      // Without it they still get their shell, where they see what is wrong.
-      if (head !== undefined) await quietly(askFor('checkout', { ...who, head, ...readRules(desk.projectId) }))
+      if (head !== undefined) {
+        await link?.ask('checkout', { ...who, head, ...readRules(desk.projectId) }).catch((e) => {
+          // The shell is part of everything that was stopped. Without the repo for another reason they still
+          // get it, and see in there what is wrong.
+          if (e instanceof ProgramFailure && e.code === 'stopped') fail.notAllowed(text.terminal.failures.stopped)
+        })
+      }
       const { value } = await askFor('shell', {
         ...who,
         ...readRules(desk.projectId),

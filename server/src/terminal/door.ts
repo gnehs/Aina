@@ -32,12 +32,16 @@ export const gitSettings = (key: string, proxy: string) => `[http ${inConfig(`ht
 `
 
 type Exchange = {
+  /** Whose request it is. */
+  readonly key: string
   /** The next piece of what git sends, or null at its end. */
   readonly take: () => Promise<Uint8Array | null>
   readonly head: (status: number, type: string) => void
   /** Returns once git has taken it. */
   readonly give: (piece: Uint8Array) => Promise<void>
   readonly end: () => void
+  /** Leaves it unfinished, for git and for aina. */
+  readonly drop: () => void
 }
 type Ask = Omit<Events['git'], 'project'>
 
@@ -58,7 +62,8 @@ export function openDoor(o: {
     const { pathname, search } = new URL(request.url)
     const path = pathname.match(paths)?.[1]
     if (!path) return plain('', 404)
-    const tag = o.tagOf(request.headers.get(keyHeader) ?? '')
+    const key = request.headers.get(keyHeader) ?? ''
+    const tag = o.tagOf(key)
     if (tag === null) return plain(o.expired, 403)
     if (exchanges.size >= maxAtOnce) return plain('', 503)
 
@@ -67,15 +72,17 @@ export function openDoor(o: {
     const sent = request.body?.getReader()
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
     const back = writable.getWriter()
-    const end = () => {
+    const drop = () => {
       exchanges.delete(id)
       head.resolve(null)
       void back.abort().catch(() => undefined)
       void sent?.cancel().catch(() => undefined)
     }
-    back.closed.catch(end)
-    request.signal.addEventListener('abort', end)
+    back.closed.catch(drop)
+    request.signal.addEventListener('abort', drop)
     exchanges.set(id, {
+      key,
+      drop,
       take: async () => (await sent?.read())?.value ?? null,
       head: (status, type) => head.resolve({ status, type }),
       give: (piece) => back.write(piece),
@@ -103,8 +110,12 @@ export function openDoor(o: {
       if (!found) throw new TerminalFailure('unknown_transfer')
       return found
     },
+    /** What was asked with a key ends with the key. */
+    expire(key: string) {
+      for (const e of exchanges.values()) if (e.key === key) e.drop()
+    },
     close() {
-      for (const e of exchanges.values()) e.end()
+      for (const e of exchanges.values()) e.drop()
       void server.stop(true)
       rmSync(o.socket, { force: true })
     },

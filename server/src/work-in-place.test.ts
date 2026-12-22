@@ -4,14 +4,16 @@
  * it runs (terminal/door.test.ts), and all of it together in web/scripts/verify-work-in-place.ts.
  */
 import { afterEach, describe, expect, test } from 'bun:test'
+import { randomBytes } from 'node:crypto'
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { NodeId } from './core/ids'
 import { startProxy } from './programs/proxy'
 import { insideName } from './programs/reach'
 import { gitSettings, openDoor, repoUrl } from './terminal/door'
+import { TerminalFailure } from './terminal/protocol'
 import { createNode, overview, publish, runGit } from './testing/apps'
-import { codeOf, desk, valueIn } from './testing/fake-terminal'
+import { codeOf, desk, messageOf, valueIn } from './testing/fake-terminal'
 import { cleanupTempDirs, tempDir } from './testing/tmp'
 
 const open: (() => unknown)[] = []
@@ -72,7 +74,9 @@ async function inside() {
     expect(await git('commit', '-qam', message)).toMatchObject({ code: 0 })
   }
   const appNow = () => overview(w, session, project, app)
-  return { ...d, app, clone, main, git, gitOf, command, commit, appNow, during, from, closed: () => open.splice(0) }
+  const spent = () => door.expire([...keys.keys()].at(-1) ?? '')
+  const more = { app, clone, main, git, gitOf, command, commit, appNow, during, from, spent }
+  return { ...d, ...more, closed: () => open.splice(0) }
 }
 type Inside = Awaited<ReturnType<typeof inside>>
 
@@ -118,6 +122,29 @@ test('what someone pushed meanwhile is refused, pulled and kept', async () => {
   expect((await runGit(clone, ['log', '--format=%s', '-2'])).out).toBe('我的\n人推的\n')
 }, 30_000)
 
+test('what a command asked ends with its key, and aina stops answering it', async () => {
+  const { git, command, commit, program, spent, clone: folder } = await inside()
+  // More than fits on its way, so git would wait for a reader until somebody says there is none.
+  writeFileSync(join(folder, 'big.bin'), randomBytes(4_000_000))
+  await git('add', '-A')
+  await commit('// with it\n')
+  expect((await git('push')).code).toBe(0)
+  const clone = async (to: string) => (await command())('clone', '-q', repoUrl, to)
+  let answers = 0
+  program.meanwhile = (name) => {
+    // What there is, which branches, and then the commits themselves.
+    if (name === 'git_answer' && ++answers === 3) spent()
+  }
+  // More often than aina runs git at once.
+  for (let i = 0; i < 9; i++) {
+    answers = 0
+    expect(await clone(`no${i}`)).toMatchObject({ code: 128 })
+    expect(answers).toBe(3)
+  }
+  program.meanwhile = null
+  expect(await clone('yes')).toMatchObject({ code: 0 })
+}, 60_000)
+
 describe('the repo at ~/app', () => {
   const asked = (d: Awaited<ReturnType<typeof desk>>) => d.program.calls.filter((c) => c.name === 'checkout')
 
@@ -147,7 +174,9 @@ describe('the repo at ~/app', () => {
       ...Array(5).fill({ name: 'Rakazo', email: `${agent.id}@localhost` }),
       { name: '阿寶', email: `${bob.id}@localhost` },
     ])
-    expect(new Set(asked(d).map((c) => c.input.head))).toEqual(new Set([expect.stringMatching(/^[0-9a-f]{40}$/)]))
+    // Brought up to date only for who reads or runs. Whoever writes would put back what they knew.
+    const head = expect.stringMatching(/^[0-9a-f]{40}$/)
+    expect(asked(d).map((c) => c.input.head)).toEqual([head, null, null, null, head, head])
     w.close()
   })
 
@@ -172,13 +201,71 @@ describe('the repo at ~/app', () => {
     await createNode(w, session, project, 'app', '記帳')
     expect(valueIn(await run('ls'))).not.toHaveProperty('repo')
     for (const [state, says] of [
-      ['behind', 'git pull'],
+      ['behind', '先 commit，再 git pull'],
+      ['branch', 'git switch main'],
+      ['rebasing', 'git rebase --continue'],
+      ['ignored', '.gitignore'],
       ['other', '不是這個專案的 repo'],
       ['failed', 'git clone'],
     ] as const) {
       program.repo = state
       expect(valueIn(await run('ls'))).toMatchObject({ exitCode: 0, repo: expect.stringContaining(says) })
     }
+    w.close()
+  })
+
+  test('that it went forward is said once to each agent, with what it reads or runs next', async () => {
+    const { w, act, run, bob, project, session, program } = await desk()
+    await createNode(w, session, project, 'app', '記帳')
+    program.files.set('~/a', Buffer.from('x'))
+    const other = w.agentSession(w.agent(bob, 'Kiwi', { grants: [{ project, role: 'develop' }] }))
+    const says = expect.stringContaining('請重讀')
+    const read = (path = 'a') => act('terminal.read_file', { path })
+    expect(valueIn(await read())).not.toHaveProperty('repo')
+    program.movedAt = 1000
+    // A write has no place for it, and a refused read did not say it.
+    expect(valueIn(await act('terminal.write_file', { path: 'a', content: 'x', reason: '測試' }))).not.toHaveProperty(
+      'repo',
+    )
+    expect(codeOf(await read('none'))).toBe('not_allowed')
+    expect(valueIn(await read())).toMatchObject({ repo: says })
+    expect(valueIn(await run('ls'))).not.toHaveProperty('repo')
+    const input = { projectId: project, command: 'ls', waitSeconds: 0, reason: '測試' }
+    expect(valueIn(await w.invoke(other, 'terminal.run', input))).toMatchObject({ repo: says })
+    program.movedAt = 2000
+    program.repo = 'behind'
+    expect(valueIn(await run('ls'))).toMatchObject({ repo: expect.stringMatching(/請重讀\n.*git pull/) })
+    w.close()
+  })
+
+  test('making it ready counts as part of the wait', async () => {
+    const { w, run, project, session, program } = await desk()
+    await createNode(w, session, project, 'app', '記帳')
+    program.meanwhile = (name) => (name === 'checkout' ? Bun.sleep(600) : undefined)
+    const waited = async (waitSeconds: number) => {
+      await run('ls', { waitSeconds })
+      return Number(program.calls.findLast((c) => c.name === 'wait')?.input.ms)
+    }
+    expect(await waited(0)).toBe(0)
+    const left = await waited(2)
+    expect([left > 0, left <= 1_400]).toEqual([true, true])
+    w.close()
+  })
+
+  test('stopped while it is made ready, neither a command nor a shell starts', async () => {
+    const { w, run, as, bob, project, session, program } = await desk()
+    await createNode(w, session, project, 'app', '記帳')
+    program.meanwhile = (name) => {
+      if (name === 'checkout') throw new TerminalFailure('stopped')
+    }
+    expect(messageOf(await run('ls'))).toContain('全部停止')
+    expect(messageOf(await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 }))).toContain('全部停止')
+    expect(program.calls.filter((c) => c.name === 'run' || c.name === 'shell')).toEqual([])
+    // Anything else that is wrong with the repo, a person sees best from inside.
+    program.meanwhile = (name) => {
+      if (name === 'checkout') throw new TerminalFailure('timeout')
+    }
+    expect(codeOf(await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 }))).toBe('ok')
     w.close()
   })
 })

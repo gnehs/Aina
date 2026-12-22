@@ -22,7 +22,7 @@ setDefaultTimeout(60_000)
 
 const mac = process.platform === 'darwin'
 const able = mac || (process.platform === 'linux' && process.getuid?.() === 0 && !!process.env.AINA_TERMINAL_TEST)
-const [A, B] = [idOf(1), idOf(2)]
+const [A, B, C] = [idOf(1), idOf(2), idOf(3)]
 type Ask = Events['git']
 
 const git = (cwd: string, ...args: string[]) => {
@@ -115,11 +115,12 @@ async function started() {
     }
     await link.ask('git_give', { ...at, last: true })
   }
-  const checkout = async (project: string, head: string | null, who = someone) =>
-    (await link.ask('checkout', { project, ...who, head, rules: none, rulesAt: 0 })).value.state
+  const look = async (project: string, head: string | null) =>
+    (await link.ask('checkout', { project, ...someone, head, rules: none, rulesAt: 0 })).value
+  const checkout = async (project: string, head: string | null) => (await look(project, head)).state
   return {
     ...toolsFor(link),
-    ...{ link, asks, aina, hold, commit, checkout, dir },
+    ...{ link, asks, aina, hold, commit, look, checkout, dir },
     head: () => git(bare, 'rev-parse', 'main'),
     log: (format: string) => git(bare, 'log', `--format=${format}`, 'main'),
     async stop() {
@@ -160,21 +161,86 @@ describe.skipIf(!able)('git from inside', () => {
     expect(await t.checkout(A, await t.commit({ 'a.txt': 'theirs 1\n' }, 'x'))).toBe('ready')
     expect((await t.sh(A, 'ls ~/hooked 2>/dev/null; rm app/.git/hooks/post-merge')).out).toBe('')
     expect(await read()).toBe('theirs 1\nmine')
-    for (const [mine, undo] of [
-      ['echo draft > b.txt', 'git checkout -q b.txt'],
-      ['echo draft > notes.txt', 'rm notes.txt'],
-      ['echo draft > b.txt && git commit -qam draft', 'git reset -q --hard HEAD~1'],
-      ['git switch -qc try', 'git switch -q main'],
+    for (const [mine, undo, state] of [
+      ['echo draft > b.txt', 'git checkout -q b.txt', 'behind'],
+      ['echo draft > notes.txt', 'rm notes.txt', 'behind'],
+      ['echo draft > b.txt && git commit -qam draft', 'git reset -q --hard HEAD~1', 'behind'],
+      ['git switch -qc try', 'git switch -q main', 'branch'],
+      ['git rebase -q --exec false HEAD~1', 'git rebase --abort', 'rebasing'],
     ] as const) {
       await t.sh(A, `cd app && ${mine}`)
       const before = await read()
       const head = await t.commit({ 'a.txt': `theirs ${mine}\n` }, 'x')
-      expect([mine, await t.checkout(A, head), await t.checkout(A, head)]).toEqual([mine, 'behind', 'behind'])
+      expect([mine, await t.checkout(A, head), await t.checkout(A, head)]).toEqual([mine, state, state])
       expect([mine, await read()]).toEqual([mine, before])
       await t.sh(A, `cd app && ${undo}`)
       expect([mine, await t.checkout(A, head)]).toEqual([mine, 'ready'])
       expect(await read()).toStartWith(`theirs ${mine}`)
     }
+    // What git ignores is in no version and in no list of changes. Lost, it is lost for good.
+    await t.sh(A, 'cd app && echo keys.txt >> .git/info/exclude && echo secret > keys.txt')
+    const head = await t.commit({ 'a.txt': 'with keys\n', 'keys.txt': 'theirs\n' }, 'x')
+    expect([await t.checkout(A, head), await t.checkout(A, head)]).toEqual(['ignored', 'ignored'])
+    // Also with work of their own: told to commit and pull, they would lose it to git's own pull.
+    await t.sh(A, 'cd app && echo draft > b.txt')
+    expect(await t.checkout(A, head)).toBe('ignored')
+    await t.sh(A, 'cd app && git checkout -q b.txt')
+    expect((await t.sh(A, 'cd app && cat keys.txt a.txt && mv keys.txt ../')).out).toStartWith('secret\ntheirs')
+    expect(await t.checkout(A, head)).toBe('ready')
+    expect((await t.sh(A, 'cd app && cat keys.txt ../keys.txt')).out).toBe('theirs\nsecret')
+  })
+
+  test('read, changed by others, written and pushed: both changes are there', async () => {
+    const lines = (first: string, last: string) => `${first}\n2\n3\n4\n5\n6\n7\n${last}\n`
+    const before = await t.look(A, await t.commit({ 'both.txt': lines('1', '8') }, 'x'))
+    expect([before.state, before.movedAt > 0]).toEqual(['ready', true])
+    const head = await t.commit({ 'both.txt': lines('theirs', '8') }, '外面推的')
+    // Whoever writes only needs it there. Moved now, their old copy would undo what came in.
+    expect(await t.look(A, null)).toEqual(before)
+    await t.link.ask('write_file', { project: A, path: 'app/both.txt' }, Buffer.from(lines('1', 'mine')))
+    expect(await t.look(A, head)).toEqual({ ...before, state: 'behind' })
+    const pushed = await t.sh(A, 'cd app && git commit -qam 我的 && (git push || (git pull -q && git push))')
+    expect([pushed.out, pushed.code]).toEqual([expect.stringContaining('[rejected]'), 0])
+    expect((await t.sh(A, 'cat app/both.txt')).out).toBe(lines('theirs', 'mine').trim())
+    expect(await t.look(A, t.head())).toEqual(before)
+    // Two who come at once are both told, and so is whoever only finds it moved.
+    const next = await t.commit({ 'both.txt': lines('theirs', 'again') }, 'x')
+    const [one, two] = await Promise.all([t.look(A, next), t.look(A, next)])
+    expect(one.movedAt).toBeGreaterThan(before.movedAt)
+    expect([two, await t.look(A, null), await t.look(A, next)]).toEqual([one, one, one])
+  })
+
+  test('someone who writes while it goes forward does not keep it from the next one who wants it', async () => {
+    const head = await t.commit({ 'a.txt': 'after a write\n' }, 'x')
+    const [there, latest] = await Promise.all([t.look(A, null), t.look(A, head)])
+    expect([there.state, latest.state]).toEqual(['ready', 'ready'])
+    expect((await t.sh(A, 'cat app/a.txt')).out).toBe('after a write')
+  })
+
+  test('"stop everything" also stops the making of ~/app, and what waits for it', async () => {
+    t.hold.answers = true
+    const asked = t.asks.length
+    const waiting = [t.checkout(C, t.head()), t.checkout(C, t.head()), t.checkout(C, null)].map(failure)
+    for (let i = 0; i < 400 && t.asks.length === asked; i++) await Bun.sleep(20)
+    await t.link.ask('stop_project', { project: C })
+    t.hold.answers = false
+    expect(await Promise.all(waiting)).toEqual(['stopped', 'stopped', 'stopped'])
+    expect((await t.sh(C, 'ls -A; ls -A .tmp')).out).not.toContain('app')
+    expect(await t.checkout(C, t.head())).toBe('ready')
+  })
+
+  test('stopped halfway through going forward, git leaves no lock behind', async () => {
+    const slow = "git config filter.slow.smudge 'touch ~/halfway; sleep 30; cat'"
+    await t.sh(C, `cd app && ${slow} && echo 'a.txt filter=slow' > .git/info/attributes`)
+    const waiting = failure(t.checkout(C, await t.commit({ 'a.txt': 'slow\n' }, 'x')))
+    const file = () => t.sh(C, 'ls ~/halfway ~/app/.git/index.lock 2>/dev/null | wc -l')
+    for (let i = 0; i < 100 && (await file()).out.trim() !== '2'; i++) await Bun.sleep(50)
+    expect((await file()).out.trim()).toBe('2')
+    await t.link.ask('stop_project', { project: C })
+    expect(await waiting).toBe('stopped')
+    const after = await t.sh(C, 'cd app && rm .git/info/attributes; ls .git/*.lock; git restore . && git status -s')
+    expect([after.out, after.code]).toEqual([expect.stringMatching(/^ls: [^\n]*$/), 0])
+    for (const project of [C, A]) expect(await t.checkout(project, t.head())).toBe('ready')
   })
 
   test('something else at ~/app is left alone; without one it is put back', async () => {
@@ -224,6 +290,25 @@ time.sleep(0.5)`
       (await t.sh(A, 'for i in 1 2 3 4 5 6 7 8 9 10; do [ -s left.txt ] && break; sleep 0.5; done; cat left.txt')).out,
     ).toBe('128')
     expect(t.asks.length).toBe(asked)
+  })
+
+  test('what left its command and is still being answered is cut off when the command ends', async () => {
+    const left = `import os, subprocess
+if os.fork() == 0:
+    os.setsid()
+    if os.fork() == 0:
+        r = subprocess.run(["git", "-C", "app", "ls-remote"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        open("cut.txt", "wb").write(b"%d" % r.returncode)
+    os._exit(0)`
+    t.hold.answers = true
+    const asked = t.asks.length
+    const id = await t.begin(A, `python3 -c '${left}'; until [ -e go ]; do sleep 0.05; done`)
+    for (let i = 0; i < 200 && t.asks.length === asked; i++) await Bun.sleep(20)
+    t.hold.answers = false
+    await t.sh(A, 'touch go')
+    await t.ended(A, id)
+    const said = await t.sh(A, 'for i in 1 2 3 4 5 6; do [ -s cut.txt ] && break; sleep 0.5; done; cat cut.txt')
+    expect([t.asks.length, said.out]).toEqual([asked + 1, '128'])
   })
 
   test('the key stands in no argument, no variable, no settings of the repo and no output', async () => {
