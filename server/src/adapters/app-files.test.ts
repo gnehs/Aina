@@ -1,11 +1,15 @@
 /** An app's own folder in the file library (docs/decisions/25), through its own address as a browser uses it. */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { filePolicy } from '../actions/files'
 import type { NodeId, ProjectId } from '../core/ids'
+import { appFileLimits } from '../kinds/files/library'
 import { checkout, createNode, openTo, overview, publish, type ServedWorld, serveWorld, visitor } from '../testing/apps'
 import { bytesOf, filesClient } from '../testing/files'
 import { cleanupTempDirs } from '../testing/tmp'
 import type { TestUser } from '../testing/world'
+
+// Each starts git and a build, which takes seconds when the machine is busy.
+setDefaultTimeout(30_000)
 
 let s: ServedWorld
 let ann: TestUser
@@ -482,6 +486,28 @@ describe('an upload under way', () => {
     const tooBig = await p.start('太大', 1e15)
     expect(tooBig.body.error?.message).toContain('檔案太大了')
   })
+})
+
+test('a full folder takes nothing more, and still takes a new version of what is in it', async () => {
+  const { app, files } = await setup(['甲'])
+  const p = await using(ann, app.origin)
+  await files.upload('別人的.txt', '不算在內')
+  const most = appFileLimits.files
+  appFileLimits.files = 2
+  try {
+    await p.upload('一.txt', '1')
+    const [last, late] = [await openUpload(p, '二.txt', 1), await openUpload(p, '三.txt', 1)]
+    expect((await p.send(last, 0, '2')).status).toBe(200)
+    const refused = await p.send(late, 0, '3')
+    expect([refused.status, refused.body.error?.message]).toEqual([409, expect.stringContaining('2')])
+    expect((await p.start('四.txt', 1)).status).toBe(409)
+    expect((await p.upload('一.txt', '新的', { replace: true })).version).toBe(2)
+    const sneaked = await openUpload(p, '五.txt', 1, { replace: true })
+    expect((await p.send(sneaked, 0, '5')).status).toBe(409)
+    expect(await p.list()).toEqual(['一.txt', '二.txt'])
+  } finally {
+    appFileLimits.files = most
+  }
 })
 
 test('what someone uploaded never runs as the app: only pictures, sound and video are shown', async () => {
