@@ -73,7 +73,7 @@ describe('an isolate', () => {
     process.env.AINA_TEST_SECRET = 'x'
     const r = await box.run('environment', 'ann', null)
     delete process.env.AINA_TEST_SECRET
-    expect(r.ok && r.value.filter((k) => k !== 'NODE_ENV')).toEqual([])
+    expect(r.ok && r.value).toEqual(['NODE_ENV'])
   })
 })
 

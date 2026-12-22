@@ -60,6 +60,8 @@ export type SheetModel = {
   readonly tabs: TabModel[]
   /** Whether the computed values are as new as the content (calc_state ≥ changedAt). */
   readonly calcFresh: boolean
+  /** The version the stored computed values belong to; 0 when there are none. */
+  readonly calcRev: number
   readonly changedAt: number
 }
 
@@ -151,7 +153,7 @@ export function loadSheet(view: ReadView, nodeId: NodeId, opts: { calc?: boolean
         }),
       }
     })
-  return { nodeId, tabs, calcFresh, changedAt }
+  return { nodeId, tabs, calcFresh, calcRev: state?.rev ?? 0, changedAt }
 }
 
 /** The workbook as Univer loads it (IWorkbookData), built from the model. */
