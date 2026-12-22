@@ -56,10 +56,10 @@ h1,h2,p{margin:0}
 [hidden]{display:none!important}
 `
 
-const page = (title: string, body: string, script = false) => `<!doctype html>
+const page = (title: string, body: string, script = false, style: string = pageAssets.style) => `<!doctype html>
 <html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${esc(title)} · Aina</title>
-<link rel="stylesheet" href="${pageAssets.style}">${script ? `<script src="${pageAssets.script}" defer></script>` : ''}</head>
+<link rel="stylesheet" href="${style}">${script ? `<script src="${pageAssets.script}" defer></script>` : ''}</head>
 <body><main class="login"><div class="login-card">
 <div class="login-brand" aria-hidden="true">🌱</div>${body}</div></main></body></html>`
 
@@ -152,6 +152,37 @@ export const linkInvalidPage = page(
   text.auth.pageTitle,
   `<h1 class="login-title">${esc(text.auth.pageTitle)}</h1><p class="login-lead">${esc(text.auth.linkInvalid)}</p>`,
 )
+
+/** Served at every app's address, for the pages below: an app cannot load anything from Aina's. */
+export const appPageStyle = '/_aina/page.css'
+
+/** An app's one document. Its script fills #root; everything it loads is named after its content. */
+export function appPage(title: string, files: readonly string[]): string {
+  const styles = files.filter((f) => /^app-[A-Z0-9]+\.css$/.test(f))
+  const scripts = files.filter((f) => /^app-[A-Z0-9]+\.js$/.test(f))
+  return `<!doctype html>
+<html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark"><title>${esc(title)}</title>
+${styles.map((f) => `<link rel="stylesheet" href="/${esc(f)}">`).join('')}
+${scripts.map((f) => `<script type="module" src="/${esc(f)}"></script>`).join('')}</head>
+<body><div id="root"></div></body></html>`
+}
+
+/** `at`: which address the page is on, an app's or Aina's own. */
+export const appProblemPage = (p: {
+  title: string
+  body: string
+  retry: string | null
+  home: string
+  at?: 'app' | 'aina'
+}): string =>
+  page(
+    p.title,
+    `<h1 class="login-title">${esc(p.title)}</h1><p class="login-lead">${esc(p.body)}</p>
+${p.retry ? `<a class="button primary" href="${esc(p.retry)}">${esc(text.apps.page.retry)}</a>` : ''}<a class="button" href="${esc(p.home)}/">${esc(text.apps.page.open)}</a>`,
+    false,
+    p.at === 'aina' ? pageAssets.style : appPageStyle,
+  )
 
 /** The form that creates the first admin. Server-rendered so a fresh install works before the web app is built. */
 export function setupPage(

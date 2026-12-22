@@ -1,4 +1,5 @@
 {
+  "kinds/app/migrations/0001_app.sql": "c7af5cf2e9f2dc59ab0ab1f10e5af4762aaf2895aad31b7dc0d4a1f29146de7c",
   "kinds/database/migrations/0001_database.sql": "f90d6ccbe5ef07abe77aa51ea19a172c1639844d6139f312ce0ec681d8fe499a",
   "kinds/database/migrations/0002_first_columns.sql": "5e3959834c575cc6ffa5545f8bca89ba3dca2dc7346408b138aed2e3f14f2082",
   "kinds/doc/migrations/0001_doc.sql": "7e729cf3e15b53e3fae7c516ceda79c0136792548d36114480db520930cac457",
@@ -17,8 +18,10 @@
   "migrations/aina/0006_auth_hardening.sql": "93cb5fe8646e4de6347370811372601ac8c6ead53a8f5b8a57b922ae78970e6b",
   "migrations/aina/0007_sharing_controls.sql": "b3fdb421928ef0cb6cbb7528fcd30a9f5d3cbe1d88083f1e9787ece29d863e47",
   "migrations/aina/0008_sso.sql": "055dd7fe28f6572378172c61670cc3a7d1fee70afe009c303e2db41d3717e789",
+  "migrations/aina/0009_apps.sql": "6bc0a55cf449429cadfc168494c0692783393e5f5aff5f5bae9aa52f1f1cc367",
   "migrations/log/0001_init.sql": "1559f55ed037fd9daafe3ee45d63442ca7843d6bfbb8414c8d53e8d85db166b5",
   "migrations/log/0002_doc_embed_titles.sql": "cd104016f7a750c36d6b38f8656b14680a4969a1ac17d98941e74cbfcdf16e29",
+  "migrations/log/0003_apps.sql": "882404713b932c60f29df2f6023d1b3c412b7253c317f3638d85cafb01e64473",
   "migrations/project/0001_init.sql": "ba036a5c64c3b62365393fb92b182f68e54f6cf7e2eb0a7974b2ade84ffb6ad3",
   "migrations/project/0002_tombstones.sql": "7157216f023384b5406e1e65d8c12e877c7bbea1a52a32dc4039c070c51d3fa4",
   "migrations/project/0003_node_revs.sql": "73b02036ac015c43e56bdc43fc60e2c78cc6374f670f21bf18700f4d2db182da",

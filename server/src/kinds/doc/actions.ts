@@ -85,6 +85,7 @@ export const readDoc = defineAction({
   name: 'doc.read',
   summary: text.doc.actions.read,
   mcp: { tool: 'read_doc' },
+  app: true,
   scope: 'project',
   effect: 'read',
   role: 'view',

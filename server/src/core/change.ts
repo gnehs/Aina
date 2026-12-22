@@ -88,6 +88,10 @@ export type ChangeDetail =
       readonly removed: readonly string[]
       readonly removedCount: number
     }
+  /** A git push: how many commits, and the first line of the last one's message. */
+  | { readonly change: 'app_pushed'; readonly commits: number; readonly message: string }
+  /** Which version of a web page is live now, and which was. null: none. */
+  | { readonly change: 'app_published'; readonly number: number | null; readonly before: number | null }
 
 /** One database cell, by its row's first column and its own column's name; '' means empty. */
 export type DatabaseCellChange = {
@@ -121,6 +125,8 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: 'everyone
   sheet: 'everyone',
   imported: 'everyone',
   database: 'everyone',
+  app_pushed: 'everyone',
+  app_published: 'everyone',
 }
 
 const isKnown = (change: unknown): change is ChangeDetail['change'] =>

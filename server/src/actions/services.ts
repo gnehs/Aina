@@ -1,4 +1,5 @@
 import type { PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/server'
+import type { Apps } from '../apps/service'
 import type { WriteMeta } from '../changes/committer'
 import { type ChangeFilter, listChanges, type UndoResolution, type UndoTarget, undo } from '../changes/history'
 import type { AtLeast, ProjectFacts } from '../core/access'
@@ -90,6 +91,7 @@ export type ServiceDeps = {
   readonly credentials: CredentialOps
   readonly files: Files['project']
   readonly exports: Exports['project']
+  readonly apps: Apps['project']
   /** Where people and agents reach this Aina (AINA_ORIGIN, else localhost), without a trailing slash. */
   readonly siteUrl: string
 }
@@ -720,6 +722,7 @@ export function createServices(deps: ServiceDeps) {
       settings: sharing.settings,
       files: deps.files,
       exports: deps.exports,
+      apps: deps.apps,
     },
     account: {
       projects,

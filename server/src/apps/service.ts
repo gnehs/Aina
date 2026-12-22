@@ -1,0 +1,557 @@
+import { mkdirSync, rmSync } from 'node:fs'
+import { SourceMap } from 'node:module'
+import { join, posix } from 'node:path'
+import { commit, type WriteMeta } from '../changes/committer'
+import type { AtLeast } from '../core/access'
+import { principalOf, type Session } from '../core/actor'
+import {
+  type AppBuild,
+  type AppPlace,
+  type AppScope,
+  appRepoTable,
+  appsTable,
+  type BuildIssue,
+  isReady,
+  mainBranch,
+  type ReadyBuild,
+  scopeOf,
+} from '../core/apps'
+import { Abort, fail, RuleViolation } from '../core/errors'
+import { type BuildId, type NodeId, newId, type ProjectId } from '../core/ids'
+import { text } from '../core/text'
+import { type Gate, type Handle, storeOf, type WriteHandle } from '../gate/gate'
+import type { ReadView } from '../gate/view'
+import type { AinaDb } from '../store/aina-db'
+import type { DataPaths } from '../store/paths'
+import type { ProjectStore } from '../store/project-store'
+import type { Db } from '../store/sqlite'
+import { build } from './build'
+import { builds } from './builds'
+import { isTextSource, type SourceFile } from './bundle'
+import { gitStream, type Repo, repoAt } from './git'
+import { pushLimits } from './limits'
+import { readManifest } from './manifest'
+import { pkt } from './pktline'
+import { inspect } from './receive'
+import type { AppSites } from './sites'
+import { templateFor } from './template'
+
+const t = text.apps
+type AppRow = { readonly node_id: string; readonly dir: string; readonly live: string | null }
+type Developer = WriteHandle<AtLeast<'develop'>>
+
+export type AppDeps = {
+  readonly aina: AinaDb
+  readonly gate: Gate
+  readonly paths: DataPaths
+  readonly sites: AppSites | null
+  readonly siteUrl: string
+  readonly now: () => Date
+  /** Built in actions/, which this may not import. */
+  readonly metaFor: (session: Session, action: string, reason: string | null) => WriteMeta
+}
+
+/** Progress of a push, as text for whoever ran it. */
+export type Say = (line: string) => void
+export type PushResult = { readonly ok: true } | { readonly ok: false; readonly why: string }
+
+const folderOf = (app: AppRow) => `apps/${app.dir}`
+const headOf = (view: Pick<ReadView, 'get'>) => view.get(appRepoTable, { branch: mainBranch })?.head ?? null
+
+/** `檔案:行:欄 說明`, the way compilers write it, so an agent goes straight to the place. */
+export const issueLine = (i: BuildIssue): string => {
+  const place = [i.file, i.line, i.column].filter((x) => x !== null).join(':')
+  return `${place ? `${place} ` : ''}${i.message}${i.source ? `\n    ${i.source}` : ''}`
+}
+
+export function createApps(deps: AppDeps) {
+  const { gate, aina, sites } = deps
+  const iso = () => deps.now().toISOString()
+  const repoOf = (id: ProjectId): Repo => repoAt(deps.paths.project(id).appRepo)
+
+  /** One change to a project's repo at a time: what a push was checked against is still there when it lands. */
+  const locks = new Map<string, Promise<unknown>>()
+  function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const before = locks.get(key) ?? Promise.resolve()
+    const mine = before.then(work, work)
+    const settled = mine
+      .catch(() => undefined)
+      .then(() => {
+        if (locks.get(key) === settled) locks.delete(key)
+      })
+    locks.set(key, settled)
+    return mine
+  }
+
+  const appOf = (view: ReadView, nodeId: NodeId): AppRow => {
+    if (view.node(nodeId).kind !== 'app') fail.invalid([{ path: 'nodeId', message: t.issues.notAnApp }])
+    return view.get(appsTable, { node_id: nodeId }) ?? fail.notFound()
+  }
+  const visibleApps = (view: ReadView): AppRow[] => view.list(appsTable)
+
+  // ---- building ----
+
+  const inputOf = (trees: readonly (string | null)[]) => trees.map((x) => x ?? 'none').join(':')
+  const treesOf = (repo: Repo, head: string, app: AppRow) => repo.trees(head, [folderOf(app), 'packages'])
+
+  async function sourcesOf(repo: Repo, head: string, app: AppRow): Promise<SourceFile[]> {
+    const entries = await repo.files(head, [`${folderOf(app)}/`, 'packages/'])
+    const contents = await repo.blobs(entries.map((e) => e.sha))
+    return entries.map((e, i) => {
+      const encoding = isTextSource(posix.basename(e.path)) ? 'utf8' : 'base64'
+      return { path: e.path, encoding, content: (contents[i] ?? Buffer.alloc(0)).toString(encoding) }
+    })
+  }
+
+  const running = new Set<string>()
+
+  /** Builds an app at `head` unless its newest build is already of the same source. null: nothing to do. */
+  function buildApp(h: Handle, meta: WriteMeta, app: AppRow, head: string): Promise<AppBuild | null> {
+    const node = app.node_id as NodeId
+    return inTurn(node, async () => {
+      const store = storeOf(h)
+      const repo = repoOf(h.project.id)
+      const trees = await treesOf(repo, head, app)
+      const input = inputOf(trees)
+      if (builds.latest(store, node)?.input === input) return null
+      running.add(node)
+      try {
+        const facts = {
+          nodeId: node,
+          input,
+          commit: head,
+          message: await repo.subject(head),
+          by: meta.actor,
+          at: iso(),
+        }
+        const failed = (issues: readonly BuildIssue[]) => builds.add(store, facts, { issues })
+        const issue = (message: string) => ({ file: null, line: null, column: null, message, source: null })
+        if (trees[0] === null) return failed([issue(t.build.noFolder(folderOf(app)))])
+        const files = await sourcesOf(repo, head, app)
+        const manifestFile = `${folderOf(app)}/aina.json`
+        const manifest = readManifest(
+          manifestFile,
+          files.find((f) => f.path === manifestFile)?.content ?? null,
+          h.view(),
+        )
+        const built = await build(principalOf(h.session.actor), { root: folderOf(app), files })
+        const issues = [...(manifest.ok ? [] : manifest.issues), ...(built.ok ? [] : built.issues)]
+        if (!manifest.ok || !built.ok) return failed(issues)
+        return builds.add(store, facts, { manifest: manifest.manifest, files: built.files, map: built.map })
+      } finally {
+        running.delete(node)
+      }
+    })
+  }
+
+  /** Builds every app the head changed, telling `say` as each is done. */
+  async function buildAll(h: Handle, meta: WriteMeta, head: string, say: Say): Promise<void> {
+    const view = h.view()
+    const apps = visibleApps(view)
+    if (apps.length === 0) return say(t.git.noApp)
+    const results = await Promise.all(
+      apps.map(async (app) => {
+        const b = await buildApp(h, meta, app, head)
+        if (!b) return false
+        if (isReady(b)) say(t.git.built(folderOf(app), b.number))
+        else say([t.git.failed(folderOf(app), b.issues.length), ...b.issues.map(issueLine)].join('\n'))
+        return true
+      }),
+    )
+    if (!results.includes(true)) say(t.git.nothingToBuild)
+  }
+
+  // ---- the repo ----
+
+  /**
+   * Records where main is now. data.db is the truth: the write goes through the committer, so it is in
+   * the history and in every restore point, and the ref follows it. A crash in between leaves the ref
+   * behind, and opening the project moves it (`follow`).
+   */
+  function moveMain(h: Developer, meta: WriteMeta, from: string | null, to: string, commits: number, message: string) {
+    commit(h, meta, storeOf(h).clock().clock, (tx) => {
+      if (headOf(tx) !== from) fail.notAllowed(t.git.notFastForward)
+      tx.put(appRepoTable, { branch: mainBranch, head: to })
+      tx.detail({ change: 'app_pushed', commits, message })
+    })
+    repoOf(h.project.id).follow(to)
+  }
+
+  function follow(store: ProjectStore): void {
+    const head = store.db.get<{ head: string }>(`SELECT head FROM ${appRepoTable.name} WHERE branch = ?`, [mainBranch])
+    const repo = repoAt(store.paths.appRepo)
+    if (head && repo.exists()) repo.follow(head.head)
+  }
+
+  /** The handle again, able to push, or null: for the work a reader's request may do on the way. */
+  const asDeveloper = (session: Session, id: ProjectId): Developer | null => {
+    const h = gate.open(session, id, { mode: 'write', role: 'develop' })
+    return h.ok ? h.value : null
+  }
+
+  /** Puts the template in for apps whose folder never held anything. Safe to repeat. */
+  async function seed(session: Session, id: ProjectId): Promise<void> {
+    await inTurn(id, async () => {
+      const h = asDeveloper(session, id)
+      if (!h) return
+      const view = h.view()
+      const repo = repoOf(id)
+      const head = headOf(view)
+      const apps = visibleApps(view)
+      const fresh: AppRow[] = []
+      for (const app of apps) if (head === null || !(await repo.everHad(head, folderOf(app)))) fresh.push(app)
+      if (fresh.length === 0) return
+      repo.init()
+      const message = t.git.templateCommit(fresh.map(folderOf).join('、'))
+      const files = templateFor(
+        fresh.map((a) => a.dir),
+        head === null,
+      )
+      const to = await repo.add(head, files, message)
+      moveMain(h, deps.metaFor(session, 'apps.push', message), head, to, 1, message)
+    })
+  }
+
+  /** Starts whatever builds the head is missing (after a rewind, or a stop in the middle of one). */
+  async function catchUp(session: Session, id: ProjectId, app: AppRow): Promise<void> {
+    const h = asDeveloper(session, id)
+    const head = h && headOf(h.view())
+    if (!h || !head) return
+    const input = inputOf(await treesOf(repoOf(id), head, app))
+    if (builds.latest(storeOf(h), app.node_id as NodeId)?.input === input) return
+    await buildApp(h, deps.metaFor(session, 'apps.build', null), app, head)
+  }
+
+  // ---- what people and agents see ----
+
+  const addressOf = (h: Handle, app: AppRow): string | null => {
+    if (!sites) return null
+    const node = app.node_id as NodeId
+    const wanted = [app.dir, ...Array.from({ length: 5 }, () => `${app.dir}-${crypto.randomUUID().slice(0, 6)}`)]
+    return aina.apps.claimHost(h.project.id, node, wanted).label
+  }
+
+  const describeBuild = (b: AppBuild) => ({
+    buildId: b.id,
+    number: b.number,
+    commit: b.commit,
+    message: b.message,
+    by: b.by.kind === 'automation' ? b.by.source : b.by.name,
+    at: b.at,
+    /** Whether it has ever been live. */
+    published: b.kept,
+    requested: b.requested && {
+      note: b.requested.note,
+      by: b.requested.by.kind === 'automation' ? b.requested.by.source : b.requested.by.name,
+      at: b.requested.at,
+    },
+  })
+
+  const project = {
+    /** Everything about one app: where its code goes, how its builds went, what is live. */
+    async overview(h: Handle, nodeId: NodeId) {
+      appOf(h.view(), nodeId)
+      const { session } = h
+      await seed(session, h.project.id)
+      const catching = catchUp(session, h.project.id, appOf(h.view(), nodeId))
+      // An agent asks once and waits for the answer; a person's page asks again while it says "building".
+      if (session.actor.kind === 'agent') await catching
+      else catching.catch((e) => console.error('apps: build failed to run', e))
+
+      const view = h.view()
+      const app = appOf(view, nodeId)
+      const store = storeOf(h)
+      const latest = builds.latest(store, nodeId)
+      const ready = builds.ready(store, nodeId)
+      const live = ready.find((b) => b.id === app.live) ?? null
+      const label = addressOf(h, app)
+      const nodes = (ids: readonly NodeId[]) =>
+        ids.map((id) => {
+          const n = view.findNode(id)
+          return { nodeId: id, title: n?.title ?? null, kind: n?.kind ?? null }
+        })
+      const versions = ready.slice(0, 50).map((b) => ({
+        ...describeBuild(b),
+        live: b.id === app.live,
+        read: nodes(b.manifest.read),
+        write: nodes(b.manifest.write),
+        files: b.manifest.files,
+        previewUrl: label && sites ? `${sites.origin({ label, preview: true })}/_aina/open?build=${b.id}` : null,
+      }))
+      return {
+        nodeId,
+        title: view.node(nodeId).title,
+        basis: view.basis(),
+        repo: `${deps.siteUrl}/git/${h.project.id}.git`,
+        branch: mainBranch,
+        folder: folderOf(app),
+        howTo: t.howTo(folderOf(app)),
+        head: headOf(view),
+        building: running.has(nodeId),
+        latest: latest && {
+          ...describeBuild(latest),
+          ok: isReady(latest),
+          issues: latest.issues.map((i) => ({ ...i, text: issueLine(i) })),
+        },
+        live: live && {
+          ...describeBuild(live),
+          url: label && sites ? `${sites.origin({ label, preview: false })}/` : null,
+        },
+        /** false: this Aina has no address for apps yet, so they can be built but not opened. */
+        openable: sites !== null,
+        versions,
+        runtimeErrors: builds.errors(store, nodeId).map((e) => ({
+          ...e,
+          number: ready.find((b) => b.id === e.buildId)?.number ?? null,
+        })),
+      }
+    },
+
+    /** Leaves word on the newest version that it is ready for a person to publish. */
+    requestPublish(h: Handle<'write', AtLeast<'develop'>>, meta: WriteMeta, nodeId: NodeId, note: string) {
+      const app = appOf(h.view(), nodeId)
+      const store = storeOf(h)
+      const latest = builds.latest(store, nodeId)
+      if (!latest || !isReady(latest)) return fail.notAllowed(t.issues.nothingToPublish)
+      if (latest.id === app.live) return fail.notAllowed(t.issues.alreadyLive)
+      builds.request(store, latest.id, { at: iso(), note, by: meta.actor })
+      return { buildId: latest.id, number: latest.number, url: `${deps.siteUrl}/p/${h.project.id}/n/${nodeId}` }
+    },
+
+    /** A version about to go live, kept from now on; and the number of the one that is live. */
+    release(h: Handle<'write'>, nodeId: NodeId, buildId: BuildId | null) {
+      const store = storeOf(h)
+      const app = appOf(h.view(), nodeId)
+      const numberOf = (id: string | null) => (id ? (builds.find(store, id)?.number ?? null) : null)
+      if (buildId === null) return { next: null, before: numberOf(app.live) }
+      const next = builds.find(store, buildId)
+      if (!next || next.nodeId !== nodeId || !isReady(next)) {
+        return fail.invalid([{ path: 'buildId', message: t.issues.noBuild }])
+      }
+      builds.keep(store, next.id, iso())
+      return { next, before: numberOf(app.live) }
+    },
+  }
+
+  // ---- git over HTTP ----
+
+  /** Fetches and pushes running at once, over every project. */
+  const maxGit = 8
+  let busyGit = 0
+
+  const caps = 'report-status side-band-64k ofs-delta object-format=sha1 agent=aina'
+  const open = (session: Session, id: ProjectId): Handle | null => {
+    const h = gate.open(session, id, { mode: 'read', role: 'develop' })
+    return h.ok ? h.value : null
+  }
+
+  const code = {
+    /** The first answer to a clone, pull or push: what main is. null: no such repo for this caller. */
+    async refs(
+      session: Session,
+      id: ProjectId,
+      service: 'git-upload-pack' | 'git-receive-pack',
+      protocol: string | null,
+    ) {
+      if (!open(session, id)) return null
+      await seed(session, id)
+      const h = open(session, id)
+      if (!h) return null
+      const head = headOf(h.view())
+      const intro = Buffer.concat([pkt(`# service=${service}\n`), Buffer.from('0000')])
+      const repo = repoOf(id)
+      if (service === 'git-receive-pack' || head === null) {
+        const line = head
+          ? `${head} refs/heads/${mainBranch}\0${caps}\n`
+          : `${'0'.repeat(40)} capabilities^{}\0${caps}\n`
+        return new Response(Buffer.concat([intro, pkt(line), Buffer.from('0000')]))
+      }
+      const body = gitStream(repo.dir, ['upload-pack', '--stateless-rpc', '--advertise-refs', repo.dir], {
+        ...(protocol ? { env: { GIT_PROTOCOL: protocol } } : {}),
+        timeoutMs: pushLimits.timeoutMs,
+        onEnd: () => undefined,
+      })
+      const rest = Buffer.from(await new Response(body).arrayBuffer())
+      return new Response(Buffer.concat([intro, rest]))
+    },
+
+    /** What a clone or pull asked for. 'busy' when too many are running. */
+    fetch(session: Session, id: ProjectId, request: Uint8Array, protocol: string | null) {
+      const h = open(session, id)
+      const repo = repoOf(id)
+      if (!h || !repo.exists()) return null
+      if (busyGit >= maxGit) return 'busy' as const
+      busyGit++
+      return gitStream(repo.dir, ['upload-pack', '--stateless-rpc', repo.dir], {
+        ...(protocol ? { env: { GIT_PROTOCOL: protocol } } : {}),
+        stdin: request,
+        timeoutMs: 5 * pushLimits.timeoutMs,
+        onEnd: () => {
+          busyGit--
+        },
+      })
+    },
+
+    /** Whether this caller may push here now, before any of the push is read. */
+    mayPush(session: Session, id: ProjectId): 'yes' | 'read_only' | 'busy' | null {
+      const h = gate.open(session, id, { mode: 'write', role: 'develop' })
+      if (!h.ok) return h.error.code === 'read_only' && open(session, id) ? 'read_only' : null
+      return busyGit >= maxGit ? 'busy' : 'yes'
+    },
+
+    /** A folder of its own for a push to arrive in. Opening the project clears what a crash left there. */
+    landing(id: ProjectId): string {
+      const dir = join(deps.paths.project(id).incoming, `push-${newId.change()}`)
+      mkdirSync(dir, { recursive: true })
+      return dir
+    },
+    discard(dir: string): void {
+      rmSync(dir, { recursive: true, force: true })
+    },
+
+    /** Checks what arrived, lets it in, and builds. `say` is what the person or agent at the terminal reads. */
+    async push(
+      session: Session,
+      id: ProjectId,
+      wanted: { from: string | null; to: string; pack: string | null; dir: string },
+      accepted: () => void,
+      say: Say,
+    ): Promise<PushResult> {
+      busyGit++
+      try {
+        const landed = await inTurn(id, async () => {
+          const early = asDeveloper(session, id)
+          if (!early) return { ok: false as const, why: text.errors.notFound }
+          const repo = repoOf(id)
+          repo.init()
+          if (headOf(early.view()) !== wanted.from) return { ok: false as const, why: t.git.notFastForward }
+          const seen = await inspect(repo, wanted.dir, wanted.pack, wanted.from, wanted.to)
+          if (!seen.ok) return seen
+          seen.quarantine.keep()
+          const message = await repo.subject(wanted.to)
+          const commits = await repo.count(wanted.from, wanted.to)
+          // Asked again: the checks took time, and access may have been taken back meanwhile.
+          const h = asDeveloper(session, id)
+          if (!h) return { ok: false as const, why: text.errors.notFound }
+          const meta = deps.metaFor(session, 'apps.push', message || t.git.onlyMain)
+          moveMain(h, meta, wanted.from, wanted.to, commits, message)
+          await repo.tidy()
+          return { ok: true as const, h, meta }
+        })
+        if (!landed.ok) return landed
+        accepted()
+        await buildAll(landed.h, landed.meta, wanted.to, say)
+        return { ok: true }
+      } catch (e) {
+        if (e instanceof Abort || e instanceof RuleViolation) return { ok: false, why: e.message }
+        throw e
+      } finally {
+        busyGit--
+      }
+    },
+  }
+
+  // ---- apps at their own addresses ----
+
+  const web = {
+    /**
+     * What stands at an app's address for this person now: the version that is live, or the build they
+     * chose to preview. null for everything they may not open, whatever the reason.
+     */
+    at(session: Session, label: string, preview: BuildId | null) {
+      const host = aina.apps.host(label)
+      if (!host) return null
+      const h = gate.open(session, host.projectId, { mode: 'read', role: preview ? 'develop' : 'view' })
+      if (!h.ok) return null
+      const view = h.value.view()
+      const node = view.findNode(host.nodeId)
+      const app = node && view.get(appsTable, { node_id: host.nodeId })
+      const store = storeOf(h.value)
+      const found = app && builds.find(store, preview ?? app.live ?? '')
+      if (!node || !found || found.nodeId !== host.nodeId || !isReady(found)) return null
+      const scope: AppScope = scopeOf(host.projectId, found.manifest, preview !== null)
+      return { projectId: host.projectId, nodeId: host.nodeId, title: node.title, build: found, scope }
+    },
+    /** The build a preview without a choice opens: the newest that worked. */
+    newest(session: Session, label: string): BuildId | null {
+      const host = aina.apps.host(label)
+      const h = host && gate.open(session, host.projectId, { mode: 'read', role: 'develop' })
+      if (!host || !h?.ok || !h.value.view().findNode(host.nodeId)) return null
+      return builds.ready(storeOf(h.value), host.nodeId)[0]?.id ?? null
+    },
+    file(session: Session, at: { projectId: ProjectId; build: ReadyBuild }, path: string): string | null {
+      const h = gate.open(session, at.projectId, { mode: 'read', role: 'view' })
+      return h.ok ? builds.file(storeOf(h.value), at.build.id, path) : null
+    },
+    files(session: Session, at: { projectId: ProjectId; build: ReadyBuild }): string[] {
+      const h = gate.open(session, at.projectId, { mode: 'read', role: 'view' })
+      return h.ok ? builds.fileNames(storeOf(h.value), at.build.id) : []
+    },
+    me(session: Session, at: { projectId: ProjectId; build: ReadyBuild }, preview: boolean) {
+      const id = principalOf(session.actor)
+      const canWrite =
+        !preview &&
+        at.build.manifest.write.length > 0 &&
+        gate.open(session, at.projectId, { mode: 'write', role: 'use' }).ok
+      return { id, name: aina.user(id)?.name ?? '', preview, canWrite }
+    },
+    /** An error from someone's browser, its places turned back into the source's. */
+    report(
+      session: Session,
+      at: { projectId: ProjectId; nodeId: NodeId; build: ReadyBuild },
+      e: { message: string; stack: string; path: string },
+    ): void {
+      const h = gate.open(session, at.projectId, { mode: 'read', role: 'view' })
+      if (!h.ok) return
+      const store = storeOf(h.value)
+      const stack = originalPlaces(e.stack, builds.map(store, at.build.id))
+      builds.addError(store, at.nodeId, { buildId: at.build.id, message: e.message, stack, path: e.path }, iso())
+    },
+  }
+
+  /** A rewind takes the code along (snapshots/engine.ts). */
+  const inStep = {
+    before(store: ProjectStore, prepared: Db, rev: number): void {
+      const read = (db: Db) =>
+        db.get<{ head: string }>(`SELECT head FROM ${appRepoTable.name} WHERE branch = ?`, [mainBranch])?.head ?? null
+      const [now, then] = [read(store.db), read(prepared)]
+      if (now === null || now === then) return
+      // Nothing is taken away: main goes forward to a commit that holds what was there then.
+      const head = repoAt(store.paths.appRepo).commitAgain(then, now, t.git.rewindCommit)
+      prepared.run(
+        `INSERT INTO ${appRepoTable.name} (branch, head, _rev) VALUES (?, ?, ?)
+         ON CONFLICT (branch) DO UPDATE SET head = excluded.head, _rev = excluded._rev`,
+        [mainBranch, head, rev],
+      )
+    },
+    after: follow,
+  }
+
+  return { project, code, web, inStep, follow, sites }
+}
+export type Apps = ReturnType<typeof createApps>
+export type AppOverview = Awaited<ReturnType<Apps['project']['overview']>>
+export type { AppPlace }
+
+/**
+ * `https://…/app-HASH.js:1:2345` → `apps/trip/src/main.tsx:12:5`. The map stays on the server; where the
+ * platform's own packages are on its disk is cut out.
+ */
+export function originalPlaces(stack: string, map: string | null): string {
+  if (map === null) return stack
+  let source: SourceMap
+  try {
+    source = new SourceMap(JSON.parse(map))
+  } catch {
+    return stack
+  }
+  return stack.replace(/(?:https?:\/\/[^\s/()]+)?\/app-[A-Z0-9]+\.js:(\d+):(\d+)/g, (whole, line, column) => {
+    const e = source.findEntry(Number(line) - 1, Number(column) - 1)
+    if (!('originalSource' in e) || !e.originalSource) return whole
+    const file = e.originalSource
+      .replace(/^repo:/, '')
+      .replace(/^platform:.*\/node_modules\//, '')
+      .replace(/^platform:.*\/sdk\/src\//, '@aina/sdk/')
+    return `${file}:${e.originalLine + 1}:${e.originalColumn + 1}`
+  })
+}

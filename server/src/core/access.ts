@@ -1,4 +1,5 @@
 import { type Party, principalOf } from './actor'
+import type { AppScope } from './apps'
 import type { AgentId, ProjectId, UserId } from './ids'
 import type { ProjectFlavor, ProjectLifecycle } from './lifecycle'
 
@@ -72,7 +73,12 @@ export function agentRole(project: ProjectFacts, principalRole: Role, grant: Gra
 export type Visibility = {
   /** Agents and automations never see nodes marked agent_hidden, or anything under them. */
   readonly hideAgentHidden: boolean
+  /** Through an app, only the nodes it declared exist, and project-wide rows only if it declared files. */
+  readonly app: AppScope | null
 }
+
+/** The most anyone does through an app. A preview only reads (docs/decisions/13). */
+export const appCeiling = (app: AppScope): Role => (app.preview ? 'view' : 'use')
 
 export type Decision =
   { readonly allow: true; readonly role: Role; readonly visibility: Visibility } | { readonly allow: false }
@@ -116,7 +122,7 @@ export function decide(input: DecideInput): Decision {
       break
   }
   if (role === null) return deny
-  return { allow: true, role, visibility: { hideAgentHidden: actor.kind !== 'human' } }
+  return { allow: true, role, visibility: { hideAgentHidden: actor.kind !== 'human', app: null } }
 }
 
 const deny: Decision = Object.freeze({ allow: false })

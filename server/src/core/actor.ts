@@ -1,4 +1,5 @@
 import type { Role } from './access'
+import type { AppScope } from './apps'
 import type { AgentId, LoginId, ProjectId, TokenId, UserId } from './ids'
 
 /**
@@ -47,6 +48,7 @@ export type Party =
 export type Via =
   | { readonly kind: 'web' }
   | { readonly kind: 'mcp' }
+  | { readonly kind: 'git' }
   | { readonly kind: 'app'; readonly appId: string }
   | { readonly kind: 'cron' }
   | { readonly kind: 'webhook' }
@@ -64,13 +66,16 @@ export type Session = {
   readonly [sessionBrand]: true
   readonly actor: Actor
   readonly via: Via
+  /** Set exactly when `via` is an app: what that app may touch, on top of what the person may. */
+  readonly app: AppScope | null
 }
 
 const minted = new WeakSet<object>()
 
 /** The Session constructor. Reserved for auth/ (layers.ts), which calls it only after checking a credential. */
-export function mintSession(actor: Actor, via: Via): Session {
-  const session = Object.freeze({ actor, via }) as Session
+export function mintSession(actor: Actor, via: Via, app: AppScope | null = null): Session {
+  if ((via.kind === 'app') !== (app !== null)) throw new Error('mintSession: an app session needs its scope')
+  const session = Object.freeze({ actor, via, app }) as Session
   minted.add(session)
   return session
 }

@@ -18,6 +18,7 @@ export type ScimUserId = Brand<string, 'ScimUserId'>
 export type ScimGroupId = Brand<string, 'ScimGroupId'>
 export type FileId = Brand<string, 'FileId'>
 export type UploadId = Brand<string, 'UploadId'>
+export type BuildId = Brand<string, 'BuildId'>
 
 /** A value of the project clock. Strictly increasing per project, including across rewinds. */
 export type Rev = Brand<number, 'Rev'>
@@ -39,6 +40,7 @@ export const idPrefix = {
   scimGroup: 'scg_',
   file: 'fl_',
   upload: 'up_',
+  build: 'bld_',
 } as const
 
 const crockford = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
@@ -89,6 +91,7 @@ export const newId = {
   scimGroup: () => `${idPrefix.scimGroup}${ulid()}` as ScimGroupId,
   file: () => `${idPrefix.file}${ulid()}` as FileId,
   upload: () => `${idPrefix.upload}${ulid()}` as UploadId,
+  build: () => `${idPrefix.build}${ulid()}` as BuildId,
 }
 
 /** The only place a plain number becomes a Rev outside schema parsing: values read back from the clock. */

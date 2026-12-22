@@ -4,7 +4,8 @@
   "type": "module",
   "workspaces": [
     "server",
-    "web"
+    "web",
+    "sdk"
   ],
   "packageManager": "bun@1.4.4",
   "engines": {
@@ -12,7 +13,7 @@
   },
   "scripts": {
     "test": "bun test --cwd server && bun test --cwd web",
-    "typecheck": "tsc -p server && tsc -p web",
+    "typecheck": "tsc -p server && tsc -p sdk && tsc -p web",
     "lint": "biome check .",
     "build:web": "bun run --cwd web build"
   },

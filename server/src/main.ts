@@ -23,7 +23,8 @@ const server = Bun.serve({
   fetch(request, bun) {
     const address = bun.requestIP(request)
     // Reading a large upload back to hash it can be quiet for longer than idleTimeout.
-    if (isUpload(request)) bun.timeout(request, 255)
+    // So can a push, while it is checked and built, and a clone.
+    if (isUpload(request) || new URL(request.url).pathname.startsWith('/git/')) bun.timeout(request, 255)
     aina.rememberClientIp(request, address?.address ?? null)
     // Not `bun` itself: a route that has read its body holds another Request, which Bun does not know.
     return app.fetch(request, { requestIP: () => address })

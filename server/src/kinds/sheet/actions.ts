@@ -277,6 +277,7 @@ export const readSheet = defineAction({
   name: 'sheet.read',
   summary: text.sheet.actions.read,
   mcp: { tool: 'read_sheet' },
+  app: true,
   scope: 'project',
   effect: 'platform',
   mode: 'read',

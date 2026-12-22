@@ -13,6 +13,7 @@ import {
 } from '../core/ids'
 import type { ProjectLifecycle } from '../core/lifecycle'
 import { text } from '../core/text'
+import { createAppTables } from './apps'
 import { createIdentityTables } from './identities'
 import type { Db } from './sqlite'
 
@@ -411,6 +412,8 @@ export function createAinaDb(db: Db) {
     transaction,
     /** SSO links, and the directory an identity service keeps over SCIM (store/identities.ts). */
     ...createIdentityTables(db, transaction),
+    /** Where agent-made web pages are opened, and who is using them (store/apps.ts). */
+    apps: createAppTables(db),
 
     /**
      * A new account always comes with its notes project, in the same transaction. `id` is given when a

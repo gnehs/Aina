@@ -58,6 +58,9 @@ export type ViewHandle = {
  */
 export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlySet<string> = new Set()): ViewHandle {
   let tree: Tree | null = null
+  const { app } = visibility
+  /** An app reaches a node it declared even when it did not declare the ones above it. */
+  const declared = (id: string) => app === null || app.nodes.has(id)
 
   const hidden = (r: NodeRow) => (visibility.hideAgentHidden && r.agent_hidden === 1) || alsoHidden.has(r.id)
 
@@ -76,8 +79,10 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
     const walk = (parent: string | null) => {
       for (const r of kids.get(parent) ?? []) {
         if (r.deleted_at !== null || hidden(r)) continue
-        visible.set(r.id, r)
-        order.push(r)
+        if (declared(r.id)) {
+          visible.set(r.id, r)
+          order.push(r)
+        }
         walk(r.id)
       }
     }
@@ -88,7 +93,7 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
 
   const rowVisible = <R extends Row>(table: TableDef<R>, row: R) => {
     const node = table.node(row)
-    return node === null || load().visible.has(node)
+    return node === null ? app === null || app.files : load().visible.has(node)
   }
 
   const view: ReadView = {
@@ -159,6 +164,7 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
       tree = null
     },
     reachable(id) {
+      if (!declared(id)) return false
       const all = load().all
       const seen = new Set<string>()
       let cur = all.get(id)
@@ -179,7 +185,7 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
       const walk = (parent: string | null) => {
         for (const r of kids.get(parent) ?? []) {
           if (hidden(r)) continue
-          reached.add(r.id)
+          if (declared(r.id)) reached.add(r.id)
           walk(r.id)
         }
       }

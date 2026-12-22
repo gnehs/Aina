@@ -30,6 +30,15 @@ export type RestorePoint = {
 
 type PointRow = Omit<RestorePoint, 'by'> & { by: string; sha256: string }
 
+/**
+ * The project's git repo follows data.db (apps/code.ts). `before` runs on the prepared copy, inside its
+ * transaction, and may write what main will point at; `after` runs once the copy is the project.
+ */
+export type CodeInStep = {
+  before(store: ProjectStore, prepared: Db, rev: number): void
+  after(store: ProjectStore): void
+}
+
 /** Brings an extracted data.db up to the current schema. Injected by app.ts so this module never picks migrations. */
 export type UpgradeCopy = (db: Db) => void
 
@@ -93,7 +102,7 @@ export function recoverPoints(
  * its pages. Swapping a point in goes through a journal in log.db that startup reconciles by file hash
  * (store/project-store.ts).
  */
-export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date }) {
+export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date; code?: CodeInStep }) {
   const now = deps.now ?? (() => new Date())
 
   function createIn(
@@ -215,6 +224,7 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date }
           db.run('DELETE FROM _aina_outbox')
           // The new floor is above every version anyone read before the rewind, deletion versions included.
           db.run('DELETE FROM _aina_tombstones')
+          deps.code?.before(store, db, newClock)
         })
       } finally {
         db.close()
@@ -246,6 +256,7 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date }
       [opId, id, before.id, sha256File(prepared), newClock, JSON.stringify(event), event.at],
     )
     store.swapDataFile(prepared, opId)
+    deps.code?.after(store)
     return { to: id, before: before.id, basis: newClock }
   }
 

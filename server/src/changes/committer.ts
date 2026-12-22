@@ -143,6 +143,7 @@ export function commit<T>(
   const live = createView(db, handle.visibility)
   const touched = new Map<string, Touched>()
   const own = new Set<number>()
+  const { app } = handle.visibility
   let detail: ChangeDetail | null = null
 
   const touch = (table: AnyTable, keyCells: Cell[]): Touched => {
@@ -292,6 +293,11 @@ export function commit<T>(
     for (const t of touched.values()) {
       const row = t.before ?? t.after
       const node = row ? t.table.nodeOf(row) : null
+      // An app writes only where it declared it would; what belongs to the whole project is never its to write.
+      if (app !== null && t.written && (node === null || app.nodes.get(node) !== 'write')) {
+        const read = node !== null && app.nodes.has(node)
+        throw new Abort(read ? { code: 'not_allowed', message: text.apps.rules.notDeclared } : notFound)
+      }
       if (node === null) continue
       const allowed = t.before ? startView.reachable(node) : endView.findNode(node) !== null
       if (!allowed) throw new Abort(notFound)

@@ -4,9 +4,14 @@ import { createExports } from './actions/exports'
 import { createFiles, type FileLimits } from './actions/files'
 import { createInvoke } from './actions/invoke'
 import type { CredentialOps } from './actions/services'
-import { createServices } from './actions/services'
+import { createServices, writeMetaFor } from './actions/services'
 import { clientAddress, parseTrustedProxies, type TrustedProxies } from './adapters/address'
-import { type Authenticate, createHttpApp, type StaticHandler } from './adapters/http'
+import { createAppSite } from './adapters/apps'
+import { createGitRoutes } from './adapters/git'
+import { type Authenticate, createHttpApp, localOrigins, type StaticHandler } from './adapters/http'
+import { createApps } from './apps/service'
+import { appSitesFor } from './apps/sites'
+import { createAppAuth } from './auth/apps'
 import { createDirectory } from './auth/directory'
 import { resumeSession } from './auth/grantee'
 import { issueInvite, issueResetLink } from './auth/invites'
@@ -63,6 +68,8 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
     origins: origins.length ? origins : null,
     /** Proxies allowed to name the client in X-Forwarded-For; none unless declared. */
     trustedProxies,
+    /** Where agents' web pages are opened, with {app} for each one's name. */
+    appOrigin: env.AINA_APP_ORIGIN?.trim() || null,
     fileLimits: {
       ...defaultFileLimits,
       maxFileBytes: megabytes(env, 'AINA_MAX_FILE_MB', defaultFileLimits.maxFileBytes),
@@ -124,6 +131,7 @@ export type SiteOptions = {
   now?: () => Date
   trustedProxies?: TrustedProxies
   sso?: SsoConfig | null
+  appOrigin?: string | null
   /** Shorter waits for tests. */
   ssoTiming?: Parameters<typeof createSso>[2]['timing']
   fileLimits?: Partial<FileLimits>
@@ -134,6 +142,16 @@ export type SiteOptions = {
 const diskFree = (dir: string): number => {
   const s = statfsSync(existsSync(dir) ? dir : dirname(dir))
   return s.bavail * s.bsize
+}
+
+/** git knows only a name and a password; the token is the password. */
+const gitPassword = (header: string): string | undefined => {
+  const basic = header.match(/^Basic\s+([A-Za-z0-9+/=]+)$/i)?.[1]
+  return basic
+    ? Buffer.from(basic, 'base64')
+        .toString('utf8')
+        .replace(/^[^:]*:/, '')
+    : undefined
 }
 
 export function openAina(dataDir: string, site: SiteOptions = {}) {
@@ -153,14 +171,30 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     onOpen: (store) => {
       const r = recoverPoints(store, now)
       if (r.converted || r.lost) console.warn(text.cli.legacyRestorePoints(store.id, r.converted, r.lost))
+      apps.follow(store)
     },
   })
-  stores.drainEvents()
   const gate = createGate({ aina, stores })
+  const siteUrl = site.origins?.[0] ?? `http://localhost:${site.port ?? 3000}`
+  const apps = createApps({
+    aina,
+    gate,
+    paths,
+    siteUrl,
+    now,
+    sites: appSitesFor(
+      site.appOrigin ?? null,
+      site.origins?.length ? site.origins : localOrigins(site.port ?? 3000),
+      site.port ?? 3000,
+    ),
+    metaFor: (session, action, reason) => writeMetaFor(aina, session, action, reason === null ? {} : { reason }),
+  })
+  stores.drainEvents()
   const snapshots = createSnapshots({
     // A copied data.db is itself the scratch file; it needs no pre-migration copy of its own.
     upgrade: (db) => migrate(db, migrations.project, () => db.path),
     now,
+    code: apps.inStep,
   })
   // The schedule is the platform acting on every project, not a session, so it reaches stores directly.
   const pointSchedule = createPointSchedule({
@@ -209,7 +243,6 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         ...(opts.expiresAt === null ? {} : { expiresAt: opts.expiresAt }),
       }),
   }
-  const siteUrl = site.origins?.[0] ?? `http://localhost:${site.port ?? 3000}`
   const files = createFiles({
     aina,
     gate,
@@ -241,13 +274,14 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     siteUrl,
     files: files.project,
     exports: exported.project,
+    apps: apps.project,
   })
   const invoke = createInvoke({ aina, gate, services })
 
   /** Bearer tokens → agents. People come in through `webAuth` (cookies), which every login ceremony feeds. */
   const authenticate: Authenticate = (request, surface) => {
     const header = request.headers.get('authorization') ?? ''
-    const token = header.match(/^Bearer\s+(\S+)$/i)?.[1]
+    const token = surface === 'git' ? gitPassword(header) : header.match(/^Bearer\s+(\S+)$/i)?.[1]
     const session = token ? agentSessionFromToken(aina, token, { kind: surface }) : null
     if (session?.actor.kind === 'agent') noteTokenUse(session.actor.tokenId, request, surface)
     return session
@@ -257,11 +291,13 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
    * When and from where a token was last used, for its person's token list. Written at most every
    * ten minutes unless the source changes, so an agent's every call does not write aina.db.
    */
-  const noteTokenUse = (tokenId: TokenId, request: Request, surface: 'web' | 'mcp') => {
+  const noteTokenUse = (tokenId: TokenId, request: Request, surface: 'web' | 'mcp' | 'git') => {
     const t = aina.token(tokenId)
     if (!t) return
     const client = request.headers.get('user-agent')?.split(' ')[0]?.slice(0, 60)
-    const from = [surface === 'mcp' ? 'MCP' : 'API', clientIps.get(request), client].filter(Boolean).join(' · ')
+    const from = [{ mcp: 'MCP', web: 'API', git: 'git' }[surface], clientIps.get(request), client]
+      .filter(Boolean)
+      .join(' · ')
     const at = now()
     if (
       t.lastUsedFrom === from &&
@@ -272,6 +308,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     }
     aina.touchToken(t.id, at.toISOString(), from)
   }
+  const appAuth = createAppAuth(aina, now)
   const webAuth = createWebAuth(aina, { rp, limits, argon2, sso })
 
   return {
@@ -314,6 +351,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         siteUrl,
         files: files.web,
         exports: exported.web,
+        apps: createAppSite({ apps, auth: appAuth, invoke, registry, files: files.web, siteUrl }),
+        git: createGitRoutes(apps),
         config: {
           origins: opts.origins ?? site.origins ?? null,
           port: opts.port ?? site.port ?? 3000,

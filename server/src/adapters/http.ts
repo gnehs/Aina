@@ -21,10 +21,13 @@ import {
 import { text } from '../core/text'
 import type { Registry } from '../registry'
 import { clientAddress, type TrustedProxies } from './address'
+import type { AppSite } from './apps'
 import { bodyLimit, withinBodyLimit } from './body'
 import { createFileRoutes, fileResponse, linkGone } from './files'
+import { gitLoginRequired } from './git'
 import { handleMcpRequest } from './mcp'
 import {
+  appProblemPage,
   invitePage,
   linkInvalidPage,
   loginConfirmPage,
@@ -40,7 +43,7 @@ import { handleScimRequest } from './scim'
 export type StaticHandler = MiddlewareHandler
 
 /** Bearer token → Session, or null. Cookies are handled here through `WebAuth`. */
-export type Authenticate = (request: Request, surface: 'web' | 'mcp') => Session | null
+export type Authenticate = (request: Request, surface: 'web' | 'mcp' | 'git') => Session | null
 
 export type { WebAuth }
 
@@ -62,11 +65,17 @@ export type HttpConfig = {
 export const localOrigins = (port: number): string[] =>
   ['localhost', '127.0.0.1', '[::1]'].map((host) => `http://${host}:${port}`)
 
-const loginCookie = 'aina_login'
+/**
+ * On HTTPS the name starts with __Host-, which a browser takes only from this very host. Agents' web pages
+ * live on sibling names, and a page there could otherwise set a cookie for the whole domain and log its
+ * visitor in to Aina as someone else.
+ */
+const cookieNames = {
+  http: { login: 'aina_login', flow: 'aina_sso' },
+  https: { login: '__Host-aina_login', flow: '__Host-aina_sso' },
+} as const
 /** The browser's device tokens, '.'-joined (auth/devices.ts). Sent only to /auth, where logins happen. */
 const deviceCookie = 'aina_device'
-/** An SSO login on its way through the identity service (auth/sso.ts). Sent only to where it comes back. */
-const flowCookie = 'aina_sso'
 const ssoCallback = '/auth/sso/callback'
 
 /**
@@ -118,6 +127,9 @@ export function createHttpApp(deps: {
   siteUrl: string
   files: Files['web']
   exports: Exports['web']
+  /** Agents' web pages, each at an address of its own (adapters/apps.ts). */
+  apps: AppSite
+  git: (session: Session, request: Request, repo: string, path: string) => Promise<Response>
   config: HttpConfig
   /** The built web app, served after the API routes; the last handler is the SPA fallback. */
   staticFiles: readonly StaticHandler[]
@@ -175,6 +187,19 @@ export function createHttpApp(deps: {
   /** App subdomains share the site, so SameSite does not stop them: cookie writes must name an allowed Origin. */
   const originAllowed = (request: Request) => origins.includes(request.headers.get('origin') ?? '')
 
+  /**
+   * The names go by how Aina is opened at this Host, not by what the request says of itself: a proxy
+   * speaks plain HTTP to this server for a site whose people are on HTTPS.
+   */
+  const names = (request: Request) => {
+    const host = request.headers.get('host') ?? new URL(request.url).host
+    return sites.some((u) => u.protocol === 'https:' && u.host === host.replace(/:443$/, ''))
+      ? cookieNames.https
+      : cookieNames.http
+  }
+  const clearCookie = (name: string) =>
+    `${name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${name.startsWith('__Host-') ? '; Secure' : ''}`
+
   type Who = { session: Session } | { error: Response }
   const identify = (c: Context<Env>, surface: 'web' | 'mcp'): Who => {
     const request = c.req.raw
@@ -182,11 +207,12 @@ export function createHttpApp(deps: {
       const session = deps.authenticate(request, surface)
       return session ? { session } : { error: failure('unauthenticated', text.errors.unauthenticated, 401) }
     }
+    const loginCookie = names(request).login
     const secret = surface === 'web' ? getCookie(c, loginCookie) : undefined
     const session = secret ? deps.auth.session(secret) : null
     if (!session) {
       const res = failure('unauthenticated', text.errors.unauthenticated, 401)
-      if (secret) res.headers.append('set-cookie', `${loginCookie}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`)
+      if (secret) res.headers.append('set-cookie', clearCookie(loginCookie))
       return { error: res }
     }
     // Another tab logged someone else in: what this page still wants done must not be done in their name.
@@ -197,6 +223,12 @@ export function createHttpApp(deps: {
     }
     return { session }
   }
+
+  /** First of all: a request for an app's address meets none of Aina's own routes, headers or cookies. */
+  app.use('*', async (c, next) => {
+    const place = deps.apps.placeOf(c.req.raw)
+    return place ? deps.apps.handle(c.req.raw, place) : next()
+  })
 
   app.use('*', async (c, next) => {
     await next()
@@ -278,6 +310,26 @@ export function createHttpApp(deps: {
     return (await takeBody(c, bodyLimit.mcp)) ?? handleMcpRequest(deps, who.session, c.req.raw)
   })
 
+  /** git sends the token as the password. Cookies open nothing here, so no page can push for its visitor. */
+  app.all('/git/:repo/:path{.+}', async (c) => {
+    const session = c.req.header('authorization') ? deps.authenticate(c.req.raw, 'git') : null
+    return session ? deps.git(session, c.req.raw, c.req.param('repo'), c.req.param('path')) : gitLoginRequired()
+  })
+
+  /** An app's address sent someone here to say who they are. Nothing changes but that they get a code. */
+  app.get('/auth/app', (c) => {
+    const who = identify(c, 'web')
+    const query = new URL(c.req.url).searchParams
+    const to = deps.apps.admit('session' in who ? who.session : null, query)
+    c.header('cache-control', 'no-store')
+    c.header('referrer-policy', 'no-referrer')
+    // The web app shows the login page at any address, and comes back here once someone is logged in.
+    if (to === 'login') return c.redirect(`/open-app?${query}`, 303)
+    if (to) return c.redirect(to, 303)
+    const { notFoundTitle: title, notFoundBody: body } = text.apps.page
+    return html(appProblemPage({ title, body, retry: null, home: '', at: 'aina' }), 404)
+  })
+
   const loginCookieOptions = (secure: boolean) =>
     ({ path: '/', httpOnly: true, sameSite: 'Lax', secure, maxAge: deps.auth.cookieMaxAge }) as const
 
@@ -291,7 +343,7 @@ export function createHttpApp(deps: {
   /** The login cookie, and the device cookie that lets this browser past a stranger's failures next time. */
   const setLoginCookie = (c: Context<Env>, secret: string) => {
     const secure = isHttps(c.req.raw)
-    setCookie(c, loginCookie, secret, loginCookieOptions(secure))
+    setCookie(c, names(c.req.raw).login, secret, loginCookieOptions(secure))
     const devices = deps.auth.rememberDevice(secret, clientOf(c))
     if (devices) {
       setCookie(c, deviceCookie, devices.join('.'), {
@@ -422,8 +474,10 @@ export function createHttpApp(deps: {
     c.header('cache-control', 'no-store')
     if (!started) return failure('not_found', text.auth.ssoNotSetUp, 404)
     if (started === 'unavailable') return failure('sso_unavailable', text.auth.ssoFailures.unavailable, 503)
+    const flowCookie = names(c.req.raw).flow
     setCookie(c, flowCookie, started.flow, {
-      path: ssoCallback,
+      // __Host- cookies are for the whole host or not at all.
+      path: flowCookie.startsWith('__Host-') ? '/' : ssoCallback,
       httpOnly: true,
       sameSite: 'Lax',
       secure: isHttps(c.req.raw),
@@ -449,6 +503,7 @@ export function createHttpApp(deps: {
    * and so not here to be read; writing it would forget this browser's other accounts.
    */
   app.get(ssoCallback, async (c) => {
+    const { flow: flowCookie, login: loginCookie } = names(c.req.raw)
     const flow = getCookie(c, flowCookie) ?? null
     const url = new URL(c.req.url)
     const browser = { flow, login: getCookie(c, loginCookie) ?? null }
@@ -457,7 +512,12 @@ export function createHttpApp(deps: {
     c.header('cache-control', 'no-store')
     // The address that led here holds the code; the page it lands on gets no Referer from it.
     c.header('referrer-policy', 'no-referrer')
-    c.header('set-cookie', `${flowCookie}=; Path=${ssoCallback}; Max-Age=0; HttpOnly; SameSite=Lax`)
+    c.header(
+      'set-cookie',
+      flowCookie.startsWith('__Host-')
+        ? clearCookie(flowCookie)
+        : `${flowCookie}=; Path=${ssoCallback}; Max-Age=0; HttpOnly; SameSite=Lax`,
+    )
     if (!r.ok) {
       const to = new URL(r.to, 'http://here.invalid')
       to.searchParams.set('sso', r.reason)

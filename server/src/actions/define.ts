@@ -29,6 +29,11 @@ type Common<S extends ObjectSchema> = {
   readonly mcp: { readonly tool: string } | null
   /** Approvals, rewinds and other actions only a person on the web may do (spec §11). */
   readonly humanOnly?: boolean
+  /**
+   * Whether an agent-made web page may call it, in its visitor's name. Off unless said: a new action is
+   * out of every app's reach. 'files' also needs the app to have declared the file library.
+   */
+  readonly app?: true | 'files'
   readonly input: S
   /** A valid wire input. Shown in errors and checked by the contract test. */
   readonly example: z.input<S>
@@ -57,7 +62,7 @@ export type PrepareContext = {
   /** The caller by the name they have now, for what a file or a version says about who made it. */
   readonly by: ActorSnapshot
   readonly handle: Handle<'write'>
-  readonly services: Pick<ProjectServices, 'files' | 'exports'>
+  readonly services: Pick<ProjectServices, 'files' | 'exports' | 'apps'>
 }
 
 export type WriteAction<S extends WriteSchema = WriteSchema, O = unknown, P = undefined> = Common<S> & {
