@@ -16,7 +16,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { chromium, type Page } from 'playwright'
+import { chromium, type Frame, type Page } from 'playwright'
 import {
   assert,
   call,
@@ -40,10 +40,9 @@ const AGENT = 'Rakazo'
 
 const { step, open, openTab, shot, finish } = createScript({
   name: 'app-files',
-  // On purpose: a browser that is offline, a piece at an old place, and writes that are refused. The rest is
-  // the frame around an app, which the server does not allow while apps have addresses of their own.
+  // On purpose: a browser that is offline, a piece at an old place, and writes that are refused.
   expected:
-    /Failed to load resource: (the server responded with a status of (403|404|409)|net::ERR_INTERNET_DISCONNECTED)|^An iframe which has both allow-scripts and allow-same-origin|^CSP frame-src blocked http:\/\/[a-z0-9-]+\.localhost|^Framing 'http:\/\/[a-z0-9-]+\.localhost/,
+    /Failed to load resource: (the server responded with a status of (403|404|409)|net::ERR_INTERNET_DISCONNECTED)/,
   pictures: {
     wall: 'app-files-page',
     library: 'app-files-library',
@@ -100,6 +99,12 @@ async function push(files: Record<string, string>, message: string): Promise<str
   return git(clone, 'push', 'origin', 'main')
 }
 
+async function appFrame(page: Page): Promise<Frame> {
+  const frame = await (await page.waitForSelector('iframe')).contentFrame()
+  assert(frame, 'no app in a frame')
+  return frame
+}
+
 /** An app that is nothing but the SDK, for the steps to call. */
 const benchApp = `import * as sdk from '@aina/sdk'
 Object.assign(window, { sdk })
@@ -122,6 +127,8 @@ try {
   let bench = ''
   let mcp: Client | null = null
   let tab: Page = page
+  /** The app in `tab`: a frame with no origin, inside Aina's page around it. */
+  let app: Frame = page.mainFrame()
   const photo = join(work, '清水寺.png')
 
   const basis = async () => (await call<{ basis: number }>(page, 'projects.get', { projectId })).basis
@@ -147,10 +154,10 @@ try {
     return at
   }
   const visit = async (url: string) => {
-    const p = await openTab(ann.context)
-    p.setDefaultTimeout(15000)
-    await p.goto(url)
-    return p
+    tab = await openTab(ann.context)
+    tab.setDefaultTimeout(15000)
+    await tab.goto(url)
+    app = await appFrame(tab)
   }
   const library = async (folder = '') =>
     (await call<Listed>(page, 'files.list', { projectId, limit: 20_000, ...(folder && { folder }) })).files
@@ -187,7 +194,7 @@ try {
       .map((m) => m[1] ?? '')
       .find((code) => code.includes('files.upload('))
     assert(example, 'no example for photos')
-    tab = await visit(await release(wall, { write: [trips] }, example.replace('nd_…', trips)))
+    await visit(await release(wall, { write: [trips] }, example.replace('nd_…', trips)))
     symlinkSync(join(WEB, 'node_modules'), join(clone, 'node_modules'))
     await new Promise<void>((resolve, reject) => {
       const tsc = spawn(join(REPO, 'node_modules/.bin/tsc'), ['--noEmit', '-p', clone], {
@@ -200,8 +207,8 @@ try {
       tsc.once('close', (code) => (code === 0 ? resolve() : reject(new Error(out))))
     })
     rmSync(join(clone, 'node_modules'))
-    await tab.getByLabel('加照片').setInputFiles(photo)
-    const picture = tab.getByRole('img', { name: '清水寺.png' })
+    await app.getByLabel('加照片').setInputFiles(photo)
+    const picture = app.getByRole('img', { name: '清水寺.png' })
     await picture.waitFor()
     await picture.evaluate((img: HTMLImageElement) => img.decode())
     assert((await picture.evaluate((img: HTMLImageElement) => img.naturalWidth)) === 1360, 'the picture shows')
@@ -226,32 +233,37 @@ try {
     await shot(page, 'library')
     const icons = await checkIconsOpaque(page)
     assert(icons.length === 0, icons.join('; '))
-    await tab.getByLabel('加照片').setInputFiles(photo)
-    await tab.getByRole('img', { name: '清水寺 (2).png' }).waitFor()
+    await app.getByLabel('加照片').setInputFiles(photo)
+    await app.getByRole('img', { name: '清水寺 (2).png' }).waitFor()
     assert((await library('牆上的照片/照片')).length === 2, 'the next one goes along')
     await moved.click({ button: 'right' })
     await page.getByRole('menuitem', { name: '開啟 APP' }).click()
     await page.waitForURL(`${BASE}/p/${projectId}/n/${wall}`)
+    // And the app inside Aina takes a photo just as well.
+    const inside = await appFrame(page)
+    assert((await inside.evaluate(() => self.origin)) === 'null', 'a frame with no origin')
+    await inside.getByLabel('加照片').setInputFiles(photo)
+    await inside.getByRole('img', { name: '清水寺 (3).png' }).waitFor()
     await tab.close()
   })
 
   await step(page, '大檔案：斷線後接著傳，內容一個位元組都不差；取消後什麼都沒留下；一次三十個', async () => {
-    tab = await visit(await release(bench, { write: [budget] }, benchApp))
-    await tab.getByRole('heading', { name: '工具' }).waitFor()
+    await visit(await release(bench, { write: [budget] }, benchApp))
+    await app.getByRole('heading', { name: '工具' }).waitFor()
     const big = randomBytes(20 * 1024 * 1024)
     const path = join(work, '影片.bin')
     writeFileSync(path, big)
-    await tab.evaluate(() => {
+    await app.evaluate(() => {
       const input = Object.assign(document.createElement('input'), { type: 'file', id: 'pick' })
       document.body.append(input)
     })
-    await tab.locator('#pick').setInputFiles(path)
+    await app.locator('#pick').setInputFiles(path)
     const cdp = await ann.context.newCDPSession(tab)
     const line = (offline: boolean, uploadThroughput = 6 * 1024 * 1024) =>
       cdp.send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput })
     await cdp.send('Network.enable')
     const start = () =>
-      tab.evaluate(() => {
+      app.evaluate(() => {
         const file = (document.querySelector('#pick') as HTMLInputElement).files?.[0]
         if (!file) throw new Error('nothing picked')
         const stop = new AbortController()
@@ -270,12 +282,12 @@ try {
         )
       })
     const state = () =>
-      tab.evaluate(() => ({ ...(window as unknown as { state: { sent: number; result: string } }).state }))
+      app.evaluate(() => ({ ...(window as unknown as { state: { sent: number; result: string } }).state }))
     const until = async (what: string, done: (s: { sent: number; result: string }) => boolean) => {
       for (let i = 0; i < 300; i++) {
         const s = await state()
         if (done(s)) return s
-        await tab.waitForTimeout(100)
+        await app.waitForTimeout(100)
       }
       throw new Error(`${what}: ${JSON.stringify(await state())}`)
     }
@@ -283,11 +295,11 @@ try {
     await start()
     await until('under way', (s) => s.sent > 9 * 1024 * 1024)
     await line(true)
-    await tab.waitForTimeout(1500)
+    await app.waitForTimeout(1500)
     assert((await state()).result === '', 'it waits for the connection')
     await line(false, -1)
     const { result } = await until('arrived', (s) => s.result !== '')
-    const back = await tab.evaluate(async (id) => {
+    const back = await app.evaluate(async (id) => {
       const bytes = await (await fetch(sdk.fileUrl({ id }))).arrayBuffer()
       const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
       return [...hash].map((b) => b.toString(16).padStart(2, '0')).join('')
@@ -297,12 +309,12 @@ try {
     await line(false)
     await start()
     await until('under way again', (s) => s.sent > 1024 * 1024)
-    await tab.evaluate(() => (window as unknown as { state: { stop: () => void } }).state.stop())
+    await app.evaluate(() => (window as unknown as { state: { stop: () => void } }).state.stop())
     await until('called off', (s) => s.result === 'AbortError')
     await line(false, -1)
     assert((await library('工具')).length === 1, 'nothing is left of it')
 
-    const many = await tab.evaluate(async () => {
+    const many = await app.evaluate(async () => {
       const made = Array.from({ length: 30 }, (_, i) => new Blob([`第 ${i} 個`]))
       const saved = await Promise.all(made.map((b, i) => sdk.files.upload(b, { name: `${i}.txt`, folder: '很多' })))
       return saved.length
@@ -311,7 +323,7 @@ try {
   })
 
   await step(page, '下載、改名、刪除；上傳的 HTML 和 SVG 只會下載，不會執行', async () => {
-    const urls = await tab.evaluate(async () => {
+    const urls = await app.evaluate(async () => {
       const evil = '<script>top.stolen = 1; parent.stolen = 1</script>'
       const page = await sdk.files.upload(new Blob([evil]), { name: 'evil.html' })
       const svg = '<svg xmlns="http://www.w3.org/2000/svg" onload="top.stolen = 1"><rect width="9" height="9"/></svg>'
@@ -321,7 +333,7 @@ try {
     for (const url of urls) {
       const [download] = await Promise.all([
         tab.waitForEvent('download'),
-        tab.evaluate((href) => {
+        app.evaluate((href) => {
           const a = Object.assign(document.createElement('a'), { href })
           document.body.append(a)
           a.click()
@@ -329,8 +341,8 @@ try {
       ])
       assert(download.suggestedFilename().startsWith('evil.'), download.suggestedFilename())
     }
-    assert((await tab.evaluate(() => 'stolen' in window)) === false, 'it ran')
-    const names = await tab.evaluate(async () => {
+    assert(!(await app.evaluate(() => 'stolen' in window)) && !(await tab.evaluate(() => 'stolen' in window)), 'it ran')
+    const names = await app.evaluate(async () => {
       const { files } = await sdk.files.list()
       const [first, second] = files
       if (!first || !second) throw new Error('no files')
@@ -342,7 +354,7 @@ try {
   })
 
   await step(page, '寫入試算表；別人插入一列之後，舊的位置被退回，重新讀取就能寫', async () => {
-    const wrote = await tab.evaluate(async (id) => {
+    const wrote = await app.evaluate(async (id) => {
       const [tab] = await sdk.sheetTabs(id)
       if (!tab) throw new Error('no tab')
       await sdk.writeSheet(id, tab.name, 'A1:B2', [
@@ -354,7 +366,7 @@ try {
     }, budget)
     assert(JSON.stringify(wrote) === '[["機票",13000],["兩人",26000]]', JSON.stringify(wrote))
     await act('sheet.edit_structure', { nodeId: budget, tab: '工作表1', op: 'insert', at: '1', count: 1 })
-    const said = await tab.evaluate(async (id) => {
+    const said = await app.evaluate(async (id) => {
       // Reading something else in between is not having seen the rows that moved.
       await sdk.files.list()
       const refused = await sdk.writeSheet(id, '工作表1', 'B1', [[1]]).then(
@@ -379,7 +391,7 @@ try {
     const icons = await checkIconsOpaque(m)
     assert(icons.length === 0, icons.join('; '))
     await m.goto((await appOf(wall)).live?.url ?? '')
-    await m.getByRole('img', { name: '清水寺.png' }).waitFor()
+    await (await appFrame(m)).getByRole('img', { name: '清水寺.png' }).waitFor()
     await shot(m, 'wall-dark')
     await phone.context.close()
   })

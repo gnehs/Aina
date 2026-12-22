@@ -81,19 +81,19 @@ APP 另外的上限：一個 APP 的資料夾最多 10,000 個檔案，一個人
 
 SDK 每個試算表記住讀到時的版本，寫入時帶上。讀取之後別人改過同一格，或插入、刪除了列和欄，寫入會退回 `conflict`。APP 重新讀取後再寫。
 
-## 放進 iframe
+## 走哪條路
 
-用 Chromium 試過沒有 `allow-same-origin` 的 sandbox：
+APP 沒有自己的來源（決定 26），所以檔案也照那裡的規則走，沒有另外開門：
 
-| 要做的事 | 需要 |
-|---|---|
-| 執行 APP、選檔案、上傳 | `allow-scripts` |
-| 下載檔案 | `allow-downloads` |
-| `<form>` 的 `onSubmit` | `allow-forms`，沒有的話連事件都不會發生 |
+| 做什麼 | 網址（在 `/app/<名稱>/` 底下） | 憑什麼 |
+|---|---|---|
+| 開始、列出、改名、刪除、取消 | `POST _aina/api/files.*` | 頁面的憑證 |
+| 送一段 | `PUT _aina/uploads/<上傳>?offset=<位置>` | 頁面的憑證 |
+| 顯示、下載 | `GET _aina/file/…/<檔案>/<版本>` | 簽章網址，一個網址一個檔案。版本 `0` 是目前的，因為資料庫的格子只記檔案，不記版本 |
 
-這時 APP 送出的 `Origin` 是 `null`，也不帶 cookie。所以上傳的 `PUT` 會先送 `OPTIONS`，伺服器要回允許的來源、方法和標頭。檔案內容的 `Cross-Origin-Resource-Policy` 要從 `same-origin` 改成 `cross-origin`，不然圖片不會顯示。改了之後，保護檔案的就只剩網址本身，所以網址要有簽章，也要很快過期。
-
-這些由換網址的那份工作（`/app/{id}`）接上。SDK 的請求和檔案網址各只有一個地方產生，都在 `sdk/src/client.ts`。
+- 每個請求都重新檢查登入、權限和版本，所以每一段上傳也是。
+- 不帶憑證、帶別的 APP 的憑證、只帶登入 cookie 都是 401。Aina 自己的頁面也不能替 APP 送。
+- sandbox 要有 `allow-scripts` 和 `allow-downloads`。用 `<form>` 送出時還要 `allow-forms`。選檔案不需要別的。
 
 ## 之後的選項
 
