@@ -136,6 +136,8 @@ export function createApps(deps: AppDeps) {
         )
         const built = await build(principalOf(h.session.actor), { root: folderOf(app), files })
         const issues = [...(manifest.ok ? [] : manifest.issues), ...(built.ok ? [] : built.issues)]
+        // Without its input on record, the next look at the page builds it again.
+        if ('again' in built && manifest.ok) return builds.add(store, { ...facts, input: '' }, { issues })
         if (!manifest.ok || !built.ok) return failed(issues)
         return builds.add(store, facts, { manifest: manifest.manifest, files: built.files, map: built.map })
       } finally {
@@ -180,7 +182,13 @@ export function createApps(deps: AppDeps) {
   function follow(store: ProjectStore): void {
     const head = store.db.get<{ head: string }>(`SELECT head FROM ${appRepoTable.name} WHERE branch = ?`, [mainBranch])
     const repo = repoAt(store.paths.appRepo)
-    if (head && repo.exists()) repo.follow(head.head)
+    if (!head || !repo.exists()) return
+    try {
+      repo.follow(head.head)
+    } catch (e) {
+      // A damaged repo, or no git here at all: the project's data must open all the same.
+      console.error(`apps: the repo of ${store.id} is not where data.db says`, e)
+    }
   }
 
   /** The handle again, able to push, or null: for the work a reader's request may do on the way. */

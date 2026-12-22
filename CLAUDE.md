@@ -10,12 +10,12 @@
 |---|---|
 | `bun install` | 安裝依賴。版本全部鎖定，不要改成範圍 |
 | `bun run test` | 後端所有測試（`server/`，用真的 SQLite 檔，不啟動 HTTP），再跑前端不需要瀏覽器的測試（`web/`，文件和試算表的同步規則） |
-| `bun run typecheck` | `server/` 和 `web/` 的型別檢查（TypeScript strict） |
+| `bun run typecheck` | `server/`、`sdk/` 和 `web/` 的型別檢查（TypeScript strict） |
 | `bun run lint` | Biome：格式和 lint。`bunx biome check --write .` 自動修 |
 | `bun run build:web` | 建置前端到 `web/dist`，`server/src/main.ts` 會直接提供這些檔案 |
 | `bun run --cwd server start` | 啟動伺服器（`AINA_DATA` 指定資料夾，`PORT` 預設 3000，`AINA_ORIGIN` 是對外網址）。全新資料夾會在啟動紀錄印出建立第一個管理員的連結 |
 | `bun run --cwd server login-link <帳號名稱>` | 印出一次性登入連結，伺服器執行中也能用。新指令加在 `server/src/cli.ts` 的指令表 |
-| `bun run --cwd web dev` | Vite 開發伺服器（http://localhost:5173），把 `/api`、`/auth`、`/mcp`、`/healthz` 轉給 `AINA_BACKEND`（預設 http://localhost:3000）。後端一定要用 `AINA_ORIGIN=http://localhost:5173 bun run --cwd server start` 起：伺服器只回應 `AINA_ORIGIN` 的網址（沒設時只有 `localhost:<PORT>`），印出的登入連結也才會指到開發伺服器 |
+| `bun run --cwd web dev` | Vite 開發伺服器（http://localhost:5173），把 `/api`、`/auth`、`/mcp`、`/healthz`、`/git` 轉給 `AINA_BACKEND`（預設 http://localhost:3000）。後端一定要用 `AINA_ORIGIN=http://localhost:5173 bun run --cwd server start` 起：伺服器只回應 `AINA_ORIGIN` 的網址（沒設時只有 `localhost:<PORT>`），印出的登入連結也才會指到開發伺服器 |
 | `bun run --cwd web verify` | 建置前端，用全新的暫存資料夾啟動真的伺服器，以 headless Chromium 跑完整流程（桌面和手機、淺色和深色、兩個瀏覽器的版本衝突）。截圖在 `web/out/`，挑過的複製到 `docs/decisions/assets/web-shell-*.png`。第一次先 `bunx playwright install chromium` |
 | `bun run --cwd server migrations:lock` | 把新的 migration 加進雜湊鎖（發布） |
 | `bun run --cwd server schema:doc` | 從 migration 重新產生 `docs/architecture/foundation/schema.sql` |
@@ -36,6 +36,7 @@ server/src/
   changes/     committer、暫存紀錄搬移、撤銷
   snapshots/   還原點和倒回
   fts/         中文雙字切分和搜尋
+  apps/        Agent 寫的網頁：git repo、建置、版本、網址。專案的程式只被轉譯，從不執行（決定 13）
   actions/     defineAction 和 invoke
   account/ tree/ projects/ history/ timemachine/ search/   動作
   kinds/       內容種類，一種一個資料夾
@@ -49,6 +50,7 @@ web/src/
   state/       workspace.ts 是唯一的狀態：專案、各專案的樹和 basis、寫入佇列、樂觀更新和還原
   ui/          畫面。kinds/registry.ts 每種內容一個延遲載入的 chunk，大的編輯器只能加在那裡
   text.ts      介面文字，全部集中在這裡
+sdk/           @aina/sdk，打包進 Agent 寫的網頁。src/types.ts 是給 Agent 看的型別和說明
 docs/          規格、決定、架構
 ```
 
@@ -89,6 +91,8 @@ committer 替你擋的事：可見範圍（寫到或依賴的列屬於看不到�
 - 沒有權限一律回 `not_found`，不要另外說明原因。
 - 不要用 `any`、`as unknown as` 或特例分支硬接型別。設計不夠用時，在 `docs/architecture/foundation/rationale.md` 的 Implementation reconciliation 記一筆再擴充。
 - 介面文字一律台灣繁體中文，集中在 `core/text.ts`，不要散在程式裡。
+- 不要讓平台執行或 checkout 專案 repo 裡的東西，也不要直接呼叫 `git`。一律經過 `apps/git.ts`。
+- 動作要給網頁用時標 `app: true`（要宣告檔案的標 `'files'`），沒標的網頁呼叫不到。標之前先想：網頁是 Agent 寫的，會用打開的人的權限執行。
 - 不要對 `data.db` 跑 `VACUUM`。它會重排所有頁，下一個還原點幾乎沒有塊能和之前共用（決定 15-8）。`VACUUM INTO` 只讀來源，可以用。`snapshots/no-vacuum.test.ts` 會擋。
 - 不要直接讀寫 `snapshots/points.db`。還原點一律經過 `snapshots/engine.ts`。
 - 不要做規格「不做」清單和 `docs/decisions/` 取消的東西（解析器、OCR、備份指令等）。

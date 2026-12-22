@@ -137,7 +137,7 @@ test('只授權 A 的 token 讀 B 的節點，回應和專案不存在逐位元�
 
 人用 cookie，Agent 用 `Authorization: Bearer`。請求帶 `Authorization` 時只看 token，不看 cookie。`/mcp` 只接受 Bearer。
 
-- 登入狀態存在 aina.db 的 `logins`，cookie `aina_login` 裝的是隨機代碼，資料庫只存雜湊值。cookie 是 `HttpOnly`、`SameSite=Lax`、不設 `Domain`。這個請求的 `Origin` 是 `https://` 時加 `Secure`，所以同一台伺服器用 HTTPS 和區網 HTTP 兩個網址開都能登入。
+- 登入狀態存在 aina.db 的 `logins`，cookie `aina_login` 裝的是隨機代碼，資料庫只存雜湊值。cookie 是 `HttpOnly`、`SameSite=Lax`、不設 `Domain`。這個請求的 `Origin` 是 `https://` 時加 `Secure`，所以同一台伺服器用 HTTPS 和區網 HTTP 兩個網址開都能登入。用 HTTPS 的網址打開時，名稱是 `__Host-aina_login` 和 `__Host-aina_sso`，網頁所在的子網域不能替 Aina 塞 cookie（決定 13）。
 - 登入成功時另外設 `aina_device`（`Path=/auth`、`HttpOnly`、`SameSite=Strict`，400 天）：這個瀏覽器登入過哪些帳號。帶著它的密碼嘗試另外計次，陌生人打錯不會讓本人等（rationale 第 83 條）。
 - 閒置 30 天或登入滿 180 天就失效，數字在 `auth/logins.ts` 的 `loginPolicy`。帳號停用後下一個請求就失效，因為每次都經過 `humanSession()`。
 - 每個請求的 `Host` 都要是 Aina 被打開的網址之一，GET 也一樣：有設定 `AINA_ORIGIN`（可以用逗號分隔多個）時是那些網址的主機，沒設定時是 `localhost`、`127.0.0.1`、`[::1]` 加上實際監聽的埠。不符回 403 和說明要設 `AINA_ORIGIN` 的純文字，擋 DNS rebinding。只有 `/healthz` 不檢查。代理要原樣轉送 `Host`，`X-Forwarded-Host` 一律不讀。
@@ -162,9 +162,11 @@ test('只授權 A 的 token 讀 B 的節點，回應和專案不存在逐位元�
 | `POST /auth/invite/<代碼>` | 用密碼接受：`username`（邀請沒指定時）、`displayName`、`password`、`timezone`。成功 303 導回 `/`，新帳號自動有筆記專案。名稱已有人用時回 422，每張邀請最多回答 5 次，之後作廢；關掉密碼登入時回 403 |
 | `POST /auth/invite/<代碼>/passkey/options`、`…/passkey` | 用 passkey 接受：先拿建立 passkey 的挑戰（帶帳號欄位，這一步不查名稱），再送 `credential.toJSON()`；名稱已有人用時這一步回 409，同樣計入 5 次 |
 | `GET /auth/reset/<代碼>`、`POST /auth/reset/<代碼>` | 重設連結：設新密碼（`password`），或走 `…/passkey/options` 和 `…/passkey` 新增一把 passkey。完成後原本的密碼、所有 passkey、所有 SSO 連結（包括以前解除的）、所有登入和認得的瀏覽器都清掉，只留新設的那一種，並寫進帳號安全紀錄。產生連結的管理員已不是啟用中的管理員時連結失效。關掉密碼登入時只能用 passkey |
-| `POST /auth/sso/start` | `{ purpose: 'login', returnTo?, timezone }`，或 `{ purpose: 'link' }`（要已經登入）。回 `{ ok, url }`，由頁面自己前往 `url`；同時設 10 分鐘的 `aina_sso` cookie（只送到 callback、`SameSite=Lax`）。身分服務連不上回 503 `sso_unavailable`，沒有設定 SSO 回 404 |
+| `POST /auth/sso/start` | `{ purpose: 'login', returnTo?, timezone }`，或 `{ purpose: 'link' }`（要已經登入）。回 `{ ok, url }`，由頁面自己前往 `url`；同時設 10 分鐘的 `aina_sso` cookie（`SameSite=Lax`；HTTP 時只送到 callback，HTTPS 時是 `__Host-` 開頭，一定要送到整個網址）。身分服務連不上回 503 `sso_unavailable`，沒有設定 SSO 回 404 |
 | `POST /auth/invite/<代碼>/sso`、`POST /auth/reset/<代碼>/sso` | 用 SSO 接受邀請（帶帳號欄位）或完成重設，回應同上 |
 | `GET /auth/sso/callback` | 身分服務導回來的網址。成功 303 到 `returnTo`、`/settings/login`（連結）或 `/`（邀請和重設）。失敗 303 回出發的頁面，帶 `?sso=<原因>`，原因是 `auth/sso.ts` 的 `SsoFailure`。停用、不在群組（包括靠群組建立帳號後離開的人）、被名冊關掉都是同一個 `not_allowed` |
+
+| `GET /auth/app` | 網頁的網址把人送來確認登入。開得了就 303 回網頁，帶一次性代碼；沒登入 303 到 `/open-app`（顯示登入頁）；其他一律同一個 404 |
 
 連結無效、已用過、過期，或建立管理員時已經有帳號，回應都是同一個 404 頁面，逐位元組相同。次數限制的鍵和數字在 `auth/limits.ts`。
 
@@ -298,9 +300,26 @@ await w.ok(session, 'timemachine.tree_at', { projectId, pointId })
 
 實際程式裡呼叫的是同一個函式 `aina.invoke(def, session, input)`，`w.ok` 和 `w.invoke` 只是依名稱找到 `def`。
 
+### Agent 寫的網頁
+
+```sh
+git clone http://agent:<token>@localhost:3000/git/<專案>.git   # 帳號隨意，密碼是 Agent token，要「開發」以上
+```
+
+| 網頁網址上的路徑 | 做什麼 |
+|---|---|
+| `POST /_aina/api/<動作>` | 標了 `app` 的動作。`projectId` 由伺服器填。`Origin` 一定要是這個網頁自己的網址 |
+| `GET /_aina/me` | 現在是誰、是不是預覽、能不能寫 |
+| `GET /_aina/files/<檔案>/<版本>` | 檔案庫的檔案，要宣告 `files: true` |
+| `POST /_aina/error` | 執行時的錯誤，`get_app` 看得到 |
+| `GET /_aina/open`、`GET /_aina/enter` | 登入：出發，和帶著代碼回來 |
+| 其他 | 建好的檔案，或網頁的 HTML |
+
+測試用 `server/src/testing/apps.ts`：`serveWorld()` 開一個真的 HTTP 伺服器，`checkout()` 用真的 git，`visitor()` 照瀏覽器的方式登入網頁。
+
 ### 內容種類常用的幾個擴充
 
-- **要先非同步算好才寫的動作**：寫入動作加 `prepare(view, input, ctx)`（可以 `await`，在交易外；`ctx` 有 `principal`、`handle` 和 `services.files`），回傳值是 `run(tx, input, prepared)` 的第三個參數。試算表的 `edit_sheet` 用它跑伺服器上的 Univer 和重算公式。準備時讀到的東西在交易前被別人改了，衝突檢查照常退回。
+- **要先非同步算好才寫的動作**：寫入動作加 `prepare(view, input, ctx)`（可以 `await`，在交易外；`ctx` 有 `principal`、`handle` 和 `services.files`、`exports`、`apps`），回傳值是 `run(tx, input, prepared)` 的第三個參數。試算表的 `edit_sheet` 用它跑伺服器上的 Univer 和重算公式。準備時讀到的東西在交易前被別人改了，衝突檢查照常退回。
 - **會清掉很多內容的寫入**：寫入動作加 `restorePointBefore(view, input)`，回傳 `true` 時先建一個自動還原點再寫。寫入被退回或什麼都沒改時，那個點會拿掉。資料庫帶 `discard: true` 刪除欄位、改型態或換選項時用它。
 - **算出來的值**（公式結果、縮圖之類）：`defineTable({ derived: true, … })`。沒有版本、不記紀錄、不撤銷，寫入仍受可見範圍檢查。內容撤銷後由種類自己重算。
 - **讀上傳的檔案**：平台動作和 `prepare` 用 `ctx.services.files.read(handle, { fileId, version? }, { maxBytes })`，拿到路徑和 `stream()`。版本的內容不會變，所以可以慢慢讀。檔案怎麼上傳和下載見 `kinds-contract.md` 的「檔案庫」。

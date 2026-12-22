@@ -29,6 +29,7 @@ server/src/
 ├─ fts/          中文雙字切分、FTS 表的寫入、跨專案搜尋
 ├─ changes/      committer（WriteTx）、暫存紀錄搬移、撤銷、讀紀錄
 ├─ snapshots/    還原點：建立、列出、取出唯讀資料、倒回、刪除；切塊儲存、保留規則和排程
+├─ apps/         Agent 寫的網頁：git.ts（唯一呼叫 git 的地方）、receive.ts（檢查推送）、bundle.ts 和 build-child.ts（子程序裡打包）、builds.ts（版本和產物）、sites.ts（網址格式）、service.ts（把它們串起來）
 ├─ actions/      defineAction、invoke（唯一的執行流程）、平台能力的注入
 ├─ tree/         樹的動作（範例動作，之後的人照這裡抄）
 ├─ projects/     專案的建立、列出、取得、退休、復職
@@ -38,7 +39,7 @@ server/src/
 ├─ account/      我是誰、登出、登入裝置
 ├─ kinds/        內容種類，一種一個資料夾；registry.ts 是唯一的清單
 ├─ registry.ts   動作名單
-├─ adapters/     http.ts（唯一 import hono 的檔案，含登入連結的端點）、mcp.ts（唯一 import MCP SDK 的檔案）、scim.ts（SCIM 的線路格式）、files.ts（檔案本體的路由和回應標頭）、body.ts（上傳以外的請求大小上限）、pages.ts（建立管理員的表單）
+├─ adapters/     http.ts（唯一 import hono 的檔案，含登入連結的端點）、mcp.ts（唯一 import MCP SDK 的檔案）、scim.ts（SCIM 的線路格式）、files.ts（檔案本體的路由和回應標頭）、git.ts（git 的 HTTP 線路格式）、apps.ts（網頁自己的網址上的所有回應）、body.ts（上傳以外的請求大小上限）、pages.ts（建立管理員的表單）
 ├─ app.ts        組裝：aina.db → 連線池 → Gate → invoke → 轉接器
 ├─ main.ts       啟動伺服器（@hono/bun），全新資料夾時印出建立管理員的連結
 ├─ cli.ts        伺服器指令的入口和指令表（login-link）
@@ -58,6 +59,7 @@ server/src/
 | `fts/` | 切詞、索引列、跨專案搜尋只查可讀的專案 | 每種內容的表 |
 | `changes/` | 交易怎麼開、版本怎麼蓋、衝突怎麼判、紀錄怎麼進 log.db、怎麼撤銷 | 每種內容的意義 |
 | `snapshots/` | 還原點怎麼存、倒回的換檔和對帳、保留規則 | 每種內容的細節 |
+| `apps/` | 專案的 repo 怎麼收、怎麼建、哪一版在哪個網址 | HTTP、cookie、誰登入 |
 | `actions/` | 動作的宣告格式和唯一的執行流程 | Hono、MCP SDK |
 | 動作資料夾 | 這一組動作的輸入、權限需求和本體 | 交易、紀錄、傳輸 |
 | `kinds/<k>/` | 這種內容的表、動作、定位函式 | 傳輸、權限、別的 kind |
@@ -77,10 +79,11 @@ server/src/
 | fts | `fts/` | core、store、gate |
 | changes | `changes/` | core、store、gate、fts |
 | snapshots | `snapshots/` | core、store、gate、changes、migrations |
-| actions | `actions/` | core、store、gate、fts、changes、snapshots |
+| apps | `apps/` | core、store、gate、changes、isolate |
+| actions | `actions/` | core、store、gate、fts、changes、snapshots、apps |
 | 動作資料夾 | `account/`、`tree/`、`projects/`、`history/`、`timemachine/`、`search/`、`kinds/` | core、actions |
 | registry | `registry.ts` | core、actions、動作資料夾 |
-| adapters | `adapters/` | core、actions、auth、registry |
+| adapters | `adapters/` | core、actions、auth、registry、apps |
 | app | `app.ts`、`main.ts`、`cli.ts` | 全部 |
 | testing | `testing/`、`*.test.ts` | 全部 |
 
