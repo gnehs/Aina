@@ -52,14 +52,12 @@ const contents = (db: Db) =>
 const indexesOf = (db: Db) =>
   db.all("SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name")
 
+const through = (version: number) => loadMigrations(srcRoot, 'aina').filter((m) => m.version <= version)
+
 /** An aina.db as it was with a notes area for every account (through 0013), and a row in everything that points at one. */
 function beforeNotesWent(path: string): Db {
   const db = openDb(path)
-  migrate(
-    db,
-    loadMigrations(srcRoot, 'aina').filter((m) => m.version <= 13),
-    () => 'unused',
-  )
+  migrate(db, through(13), () => 'unused')
   const insert = (table: string, ...rows: Record<string, string | number | null>[]) => {
     for (const row of rows) {
       const cols = Object.keys(row)
@@ -186,7 +184,7 @@ test('upgrading drops the two columns and nothing else: every row, index and ref
   const before = { contents: contents(db), indexes: indexesOf(db) }
   for (const table of pointing) expect(before.contents[table], `the fixture has no row in ${table}`).not.toEqual([])
 
-  migrate(db, loadMigrations(srcRoot, 'aina'), () => 'copy')
+  migrate(db, through(14), () => 'copy')
 
   expect(contents(db)).toEqual(before.contents)
   expect(indexesOf(db)).toEqual(before.indexes)
