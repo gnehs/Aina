@@ -1171,6 +1171,40 @@ try {
     await dismissToasts(page)
   })
 
+  await step('只能看的人自己的篩選，拿到「使用」後不會變成大家的', async () => {
+    const lan = await person('lan', '小蘭')
+    try {
+      const { page } = lan
+      const { members } = await call<{ members: { userId: string; username: string }[] }>(ann.page, 'members.list', {
+        projectId,
+      })
+      const userId = members.find((m) => m.username === 'lan')?.userId
+      await call(ann.page, 'members.set_role', { projectId, userId, role: 'view' })
+      const it = await situation(page, '自己的篩選', [{ 名稱: '清水寺' }, { 名稱: '嵐山' }])
+      await dismissNotice(page)
+      await header(page, '名稱').click()
+      await pick(page, '用這一欄篩選')
+      await page.getByLabel('值', { exact: true }).fill('嵐')
+      await page.getByText('2 列中的 1 列').waitFor()
+      await page.keyboard.press('Escape')
+      await call(ann.page, 'members.set_role', { projectId, userId, role: 'use' })
+      // Signing in again reads the new role without loading the page anew.
+      await page.getByRole('button', { name: /小蘭/ }).first().click()
+      await page.getByRole('menuitem', { name: '登出' }).click()
+      await page.locator('input[name="username"]').fill('lan')
+      await page.locator('input[name="password"]').fill(MING.password)
+      await page.getByRole('button', { name: '登入', exact: true }).click()
+      await openFromSidebar(page, '自己的篩選')
+      await page.locator('.db-add').waitFor()
+      await page.getByText('共 2 列').waitFor()
+      await page.waitForTimeout(1500)
+      await ann.page.goto(it.url)
+      await ann.page.getByText('共 2 列').waitFor()
+    } finally {
+      await lan.close()
+    }
+  })
+
   await step('一萬列：打開、捲到底、編輯和捲動時的每一格畫面', async () => {
     const { page } = ann
     const big = (await createNode('database', '一萬列')).id

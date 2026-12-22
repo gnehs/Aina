@@ -383,6 +383,26 @@ describe('one table, step by step', () => {
     close()
   })
 
+  test('what someone filtered while they could only look is not sent once they may change it', async () => {
+    const { open, through, happen, a, close } = await named('清水寺')
+    a.create(undefined)
+    await through(a.save())
+    a.setEditable(false)
+    a.setView({ filters: [{ column: 'col_name', op: 'contains', value: '清水' }], widths: { col_name: 300 } })
+    expect(a.snapshot().rows).toHaveLength(1)
+    a.setEditable(true)
+    expect(a.snapshot().rows).toHaveLength(2)
+    expect(a.unsaved()).toBe(false)
+    // What they change from now on is for everyone, and brings nothing of the other along.
+    a.setView({ widths: { col_date: 222 } })
+    await happen(20)
+    await through(a.save())
+    const { config } = (await open()).snapshot()
+    expect(config).toMatchObject({ filters: [], widths: { col_date: 222 } })
+    expect(config.widths.col_name).not.toBe(300)
+    close()
+  })
+
   test('losing the right to change it keeps what was not saved, and getting it back saves it', async () => {
     const { through, server, net, a, id, close } = await named('清水寺')
     net.loss = 1
