@@ -139,17 +139,19 @@ import {
   finishUpload,
   getFile,
   listFiles,
+  listOwnFiles,
   moveFiles,
   moveFolder,
   renameFile,
   restoreFiles,
   restoreVersion,
+  startOwnUpload,
   startUpload,
   tagFiles,
   uploadUrl,
 } from './kinds/files/actions'
 import { mimeOfVersion, refsOfFiles } from './kinds/files/library'
-import { filesTable, versionsTable } from './kinds/files/tables'
+import { appFoldersTable, filesTable, versionsTable } from './kinds/files/tables'
 import { applyMutations, editSheet, editStructure, loadWorkbook, readSheet, sheetVersion } from './kinds/sheet/actions'
 import { carryIds, initSheet } from './kinds/sheet/snapshot'
 import { derivedSheetTables, sheetNodeTables, sheetTables } from './kinds/sheet/tables'
@@ -319,6 +321,8 @@ export const actions: readonly ActionDef[] = [
   linkable,
   listFiles,
   getFile,
+  listOwnFiles,
+  startOwnUpload,
   downloadUrl,
   uploadUrl,
   startUpload,
@@ -469,6 +473,7 @@ export const trackedTables: readonly AnyTable[] = [
   eraseTable(dbViewsTable),
   eraseTable(filesTable),
   eraseTable(versionsTable),
+  eraseTable(appFoldersTable),
   eraseTable(importsTable),
   eraseTable(appsTable),
   eraseTable(appRepoTable),
@@ -588,6 +593,8 @@ export const contracted = {
   'database.linkable': linkable,
   'files.list': listFiles,
   'files.get': getFile,
+  'files.list_own': listOwnFiles,
+  'files.start_own_upload': startOwnUpload,
   'files.download_url': downloadUrl,
   'files.upload_url': uploadUrl,
   'files.start_upload': startUpload,

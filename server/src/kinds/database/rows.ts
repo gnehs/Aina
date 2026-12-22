@@ -82,9 +82,6 @@ export function readOrFail(raw: unknown, column: Column, path: string): CellValu
   return fail.invalid([{ path, message: unread(r, column) }])
 }
 
-const outOfSight = ({ type, name }: Column) =>
-  type === 'file' ? text.database.issues.filesUnseen(name) : text.database.issues.noTarget(name)
-
 function unread(r: Extract<Read, { ok: false }>, column: Column): string {
   const t = text.database.issues
   switch (r.reason) {
@@ -93,7 +90,7 @@ function unread(r: Extract<Read, { ok: false }>, column: Column): string {
     case 'tooLong':
       return isLink(column) ? t.tooManyLinks(column.name) : t.tooLong(column.name)
     case 'unseen':
-      return outOfSight(column)
+      return t.noTarget(column.name)
     case 'none':
       return column.type === 'file'
         ? t.noFile(column.name, r.got)
@@ -236,7 +233,7 @@ export function writeRows(
   const readLinks = (raw: unknown, stored: StoredColumn, had: CellValue | undefined, at: string): CellValue | null => {
     if (input.exactLinks && (raw === null || isLinkValue(raw, stored))) return raw
     const column = links.for(stored, raw)
-    if (column.to === null) fail.invalid([{ path: at, message: outOfSight(column) }])
+    if (column.to === null) fail.invalid([{ path: at, message: text.database.issues.noTarget(column.name) }])
     const value = idsOf(readOrFail(raw, column, at) ?? [])
     const names = (Array.isArray(raw) ? raw : [raw]).filter((n) => typeof n === 'string' && idIn(n) === null)
     if (value.length && names.length && column.target) dependOnTitles(column.target, value)

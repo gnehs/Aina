@@ -1,18 +1,22 @@
-import type { ReadView } from '../../actions/define'
+import type { ReadView, WriteTx } from '../../actions/define'
 import type { FileRef } from '../../actions/file-refs'
 import type { FileVersion } from '../../actions/files'
 import type { ActorSnapshot } from '../../core/actor'
+import type { AppPage } from '../../core/apps'
 import { fail } from '../../core/errors'
+import { cleanName, createNamer, inFolder } from '../../core/filename'
 import { familyOf } from '../../core/filetype'
-import type { FileId } from '../../core/ids'
+import { type FileId, type NodeId, newId } from '../../core/ids'
 import { FileIdSchema } from '../../core/schema'
-import { type FileRow, filesTable, readTags, type VersionRow, versionsTable } from './tables'
+import type { Reach } from '../../core/table'
+import { text } from '../../core/text'
+import { appFoldersTable, type FileRow, filesTable, readTags, type VersionRow, versionsTable } from './tables'
 
-const versionOf = (view: ReadView, fileId: string, version: number): VersionRow | null =>
+const versionOf = (view: Pick<Reach, 'get'>, fileId: string, version: number): VersionRow | null =>
   view.get(versionsTable, { file_id: fileId, version })
 
 /** Handed to actions/file-refs.ts for the pictures of a doc. */
-export const mimeOfVersion = (view: ReadView, fileId: string, version: number): string | null =>
+export const mimeOfVersion = (view: Pick<Reach, 'get'>, fileId: string, version: number): string | null =>
   versionOf(view, fileId, version)?.mime ?? null
 
 /** A file that is in the library now. One in the trash is only reachable through `trashed`. */
@@ -32,7 +36,7 @@ export const liveAt = (view: ReadView, folder: string, name: string) =>
 /** The files directly in a folder. For many names at once, this and a Map instead of `liveAt` for each. */
 export const liveIn = (view: ReadView, folder: string) => view.list(filesTable, { folder, deleted_at: null })
 
-export function currentVersion(view: ReadView, file: FileRow): VersionRow {
+export function currentVersion(view: Pick<Reach, 'get'>, file: FileRow): VersionRow {
   const v = versionOf(view, file.file_id, file.version)
   if (!v) throw new Error(`file ${file.file_id}: version ${file.version} has no row`)
   return v
@@ -81,9 +85,6 @@ export type FileInfo = ReturnType<typeof describeFile>
 
 const collator = new Intl.Collator('zh-Hant', { numeric: true })
 
-export const inFolder = (folder: string, base: string) =>
-  base === '' || folder === base || folder.startsWith(`${base}/`)
-
 /** The library, or its trash, by folder and name. */
 export function listFiles(
   view: ReadView,
@@ -103,15 +104,59 @@ export function listFiles(
 }
 
 /** Handed to actions/file-refs.ts for the cells that name files. */
-export function refsOfFiles(view: ReadView, ids: ReadonlySet<string> | null): FileRef[] {
+export function refsOfFiles(view: Pick<Reach, 'get' | 'list'>, ids: ReadonlySet<string> | null): FileRef[] {
   const few = ids !== null && ids.size <= 300
   const rows = few
     ? [...ids].flatMap((file_id) => view.get(filesTable, { file_id }) ?? [])
-    : view.list(filesTable).filter((f) => (ids ? ids.has(f.file_id) : f.deleted_at === null))
-  const versions = new Map(few ? [] : view.list(versionsTable).map((v) => [`${v.file_id} ${v.version}`, v]))
+    : view.list(filesTable, {}).filter((f) => (ids ? ids.has(f.file_id) : f.deleted_at === null))
+  const versions = new Map(few ? [] : view.list(versionsTable, {}).map((v) => [`${v.file_id} ${v.version}`, v]))
   return rows.map((f) => {
     const { mime, size } = versions.get(`${f.file_id} ${f.version}`) ?? currentVersion(view, f)
     const file = { folder: f.folder, version: f.version, mime, size, gone: f.deleted_at !== null }
     return { id: f.file_id, name: f.name, file }
   })
 }
+
+/** The folders that belong to an app this reader may see. The others are folders like any other. */
+export const appFolders = (view: ReadView) =>
+  view.list(appFoldersTable).flatMap(({ folder, node_id }) => {
+    const node = view.findNode(node_id as NodeId)
+    return node ? [{ folder, nodeId: node.id as NodeId, title: node.title }] : []
+  })
+
+export const appFileLimits = { files: 10_000 } as const
+
+/** Where Aina itself puts files. An app with that name would get what others save there. */
+const reserved: readonly string[] = [text.exports.folder, text.browser.downloadFolder]
+
+/**
+ * The app's folder, made when it has none. Called before a file goes in, and handed to actions/files.ts,
+ * which may not import kinds/. It is named after the app once: renaming the app later moves no files.
+ */
+export function claimFolder(tx: WriteTx, page: AppPage): string {
+  const own = tx.appFolder() ?? fail.notFound()
+  if (own.path !== null) return own.path
+  const name = cleanName(page.title?.trim() || text.files.appFolder)
+  const nameFor = createNamer(reserved)
+  let folder = nameFor(name)
+  while (own.taken(folder)) folder = nameFor(name)
+  tx.put(appFoldersTable, { folder_id: newId.appFolder(), node_id: page.id, folder })
+  return folder
+}
+
+/** Room for one more file in the app's folder, whose files this reader sees all of. */
+export function refuseIfFull(view: ReadView): void {
+  const own = view.appFolder()
+  const kept = view.list(filesTable, { deleted_at: null }).filter((f) => own?.holds(f.folder)).length
+  if (kept >= appFileLimits.files) fail.notAllowed(text.files.rules.appFolderFull(appFileLimits.files))
+}
+
+/** Where an app is told its own file is: from its folder on, wherever that is. Others are told the whole of it. */
+export function placeFor(view: ReadView, folder: string): string {
+  const own = view.appFolder()
+  if (!own?.path || !own.holds(folder)) return folder
+  return folder === own.path ? '' : folder.slice(own.path.length + 1)
+}
+
+/** And back: a place in the app's folder, as the app says it. */
+export const under = (own: string, folder: string): string => (folder === '' ? own : `${own}/${folder}`)

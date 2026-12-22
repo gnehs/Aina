@@ -33,6 +33,10 @@ export function folderProblem(folder: string): string | null {
   return null
 }
 
+/** Whether `folder` is `base` or somewhere under it. The top holds everything. */
+export const inFolder = (folder: string, base: string): boolean =>
+  base === '' || folder === base || folder.startsWith(`${base}/`)
+
 export function tagProblem(tag: string): string | null {
   if (tag.trim() === '' || tag !== tag.trim() || tag !== tag.normalize('NFC')) return text.files.issues.tagShape
   if (!tag.isWellFormed() || /[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(tag))

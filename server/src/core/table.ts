@@ -33,6 +33,11 @@ export type TableDef<R extends Row = Row> = {
    * can say where a hit is. null: that part is in the trash, and the row is not to be found.
    */
   readonly within?: (row: R, to: Reach) => Part | null
+  /**
+   * For rows of the file library, which belong to no node: the folder each is in. An app is held to its
+   * own folder by this, reading and writing; without it a row of no node is out of every app's reach.
+   */
+  readonly folder?: (row: R, read: Pick<Reach, 'get'>) => string | null
   /** Rules every write to this table must keep, checked by the committer. See RowRule. */
   readonly rules: readonly RowRule<R>[]
   /**
@@ -50,7 +55,7 @@ export type Reach = {
   list<R extends Row>(table: TableDef<R>, where: Partial<R>): R[]
   /** null: it is deleted, or they may not see it; which of the two is not said. */
   findNode(id: NodeId): object | null
-  /** Whether they see the rows that belong to no node, which are the file library's. */
+  /** Whether they see all rows that belong to no node, which are the file library's. An app may see some. */
   wholeProject(): boolean
 }
 
@@ -99,6 +104,7 @@ export function defineTable<S extends Shape>(def: {
   readonly search?: (row: RowOf<S>) => string | null
   readonly shown?: (row: RowOf<S>, to: Reach) => RowOf<S>
   readonly within?: (row: RowOf<S>, to: Reach) => Part | null
+  readonly folder?: (row: RowOf<S>, read: Pick<Reach, 'get'>) => string | null
   readonly rules?: readonly RowRule<RowOf<S>>[]
   readonly derived?: true
 }): TableDef<RowOf<S>> {
@@ -120,6 +126,7 @@ export function defineTable<S extends Shape>(def: {
     ...(def.search ? { search: def.search } : {}),
     ...(def.shown ? { shown: def.shown } : {}),
     ...(def.within ? { within: def.within } : {}),
+    ...(def.folder ? { folder: def.folder } : {}),
     rules: def.rules ?? [],
     derived: def.derived === true,
   }
@@ -164,6 +171,7 @@ export type AnyTable = {
   readonly columns: readonly string[]
   readonly parse: (raw: unknown) => Row
   readonly nodeOf: (row: Row) => NodeId | null
+  readonly folderOf: (row: Row, read: Pick<Reach, 'get'>) => string | null
   readonly searchOf: ((row: Row) => string | null) | null
   /** The row for a response. Every whole row that goes out to a caller passes through here. */
   readonly shownTo: (row: Row, to: Reach) => Row
@@ -175,7 +183,7 @@ export type AnyTable = {
 }
 
 export function eraseTable<R extends Row>(t: TableDef<R>): AnyTable {
-  const { search, shown, within } = t
+  const { search, shown, within, folder } = t
   const typed = (row: Row | null) => (row === null ? null : t.parse(content(t, row)))
   return {
     name: t.name,
@@ -183,6 +191,7 @@ export function eraseTable<R extends Row>(t: TableDef<R>): AnyTable {
     columns: t.columns,
     parse: t.parse,
     nodeOf: (row) => t.node(t.parse(content(t, row))),
+    folderOf: (row, read) => folder?.(t.parse(content(t, row)), read) ?? null,
     searchOf: search ? (row) => search(t.parse(content(t, row))) : null,
     shownTo: shown ? (row, to) => shown(t.parse(content(t, row)), to) : (row) => row,
     partOf: within ? (row, to) => within(t.parse(content(t, row)), to) : null,

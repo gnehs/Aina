@@ -43,7 +43,7 @@ import type { OpenedAddress } from './core/reach'
 import { text } from './core/text'
 import { isPast } from './core/time'
 import { createGate } from './gate/gate'
-import { locateFile } from './kinds/files/library'
+import { claimFolder, locateFile, refuseIfFull } from './kinds/files/library'
 import { loadMigrations, migrate, migrationState, preMigrationCopier, srcRoot } from './migrations/migrate'
 import { ownNames } from './programs/reach'
 import { ownSocketPath } from './programs/serve'
@@ -305,6 +305,10 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     freeBytes: site.freeBytes ?? diskFree,
     resume: (grantee) => resumeSession(aina, grantee, now()),
     locate: locateFile,
+    prepareFolder(tx, app) {
+      claimFolder(tx, app)
+      if (!app.replace) refuseIfFull(tx)
+    },
   })
   const exported = createExports({
     aina,

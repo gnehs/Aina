@@ -12,7 +12,15 @@ import { type FileHandle, open } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ActorSnapshot } from '../core/actor'
 import type { LoginId } from '../core/ids'
-import { AgentIdSchema, FileIdSchema, TokenIdSchema, UploadIdSchema, UserIdSchema, z } from '../core/schema'
+import {
+  AgentIdSchema,
+  FileIdSchema,
+  NodeIdSchema,
+  TokenIdSchema,
+  UploadIdSchema,
+  UserIdSchema,
+  z,
+} from '../core/schema'
 import { isPast } from '../core/time'
 import { replaceFile } from './files'
 
@@ -48,6 +56,11 @@ const record = z.object({
   /** What the change log will say about the file this becomes. */
   meta: z.object({ reason: z.string().nullable(), taskId: z.string().nullable(), model: z.string().nullable() }),
   expiresAt: z.string(),
+  /**
+   * Set for an upload an app started: only through that app does it go on, and `folder` is inside the
+   * app's own. Which folder that is by then is settled when the file is listed.
+   */
+  app: z.object({ id: NodeIdSchema, title: z.string().nullable(), replace: z.boolean() }).nullable().default(null),
   /** Set for a one-time link: its secret's hash, who made it, and the version it may follow. */
   link: z
     .object({

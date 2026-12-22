@@ -39,7 +39,7 @@ export function readManifest(file: string, source: string | null, view: ReadView
   const issues = [...new Set([...read, ...write])].flatMap((id) => {
     const kind = view.findNode(id)?.kind
     if (kind === undefined) return [issue(t.nodeMissing(id), at(id))]
-    return write.includes(id) && kind !== 'database' ? [issue(t.writeDatabaseOnly(id), at(id))] : []
+    return write.includes(id) && kind !== 'database' && kind !== 'sheet' ? [issue(t.notWritable(id), at(id))] : []
   })
   if (issues.length) return { ok: false, issues }
   const unique = (list: readonly NodeId[]) => [...new Set(list)]

@@ -1,5 +1,7 @@
 import type { Visibility } from '../core/access'
+import { type AppFolder, libraryTables } from '../core/apps'
 import { fail } from '../core/errors'
+import { inFolder } from '../core/filename'
 import { asRev, type NodeId, type Rev } from '../core/ids'
 import { type NodeRow, nodesTable } from '../core/nodes'
 import { type Cell, type KeyOf, keyValues, type Row, type Stamped, type TableDef } from '../core/table'
@@ -44,8 +46,13 @@ export interface ReadView {
    * nobody who calls that has to remember to.
    */
   depend<R extends Row>(table: TableDef<R>, key: KeyOf<R>): void
-  /** Whether rows that belong to no node, the file library's, are here at all. Not for an app that did not declare files. */
+  /**
+   * Whether all rows that belong to no node, the file library's, are here. For an app that did not declare
+   * files only those in its own folder are.
+   */
   wholeProject(): boolean
+  /** The folder of the app this reader comes through; null for everyone else. */
+  appFolder(): AppFolder | null
   /** Whether this is a person looking through a web page an agent wrote, and not the person or an agent. */
   throughApp(): boolean
   /** How many rows of `table` a visible node has, of those matching `where`. The table must keep its node in `node_id`. */
@@ -74,6 +81,7 @@ export type ViewHandle = {
  */
 export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlySet<string> = new Set()): ViewHandle {
   let tree: Tree | null = null
+  let folder: AppFolder | null = null
   const { app } = visibility
   /** An app reaches a node it declared even when it did not declare the ones above it. */
   const declared = (id: string) => app === null || app.nodes.has(id)
@@ -107,9 +115,37 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
     return tree
   }
 
+  /** Whether a node and everything above it is out of the trash, whoever may see it. */
+  const standing = (id: string) => {
+    const { all } = load()
+    let row = all.get(id)
+    while (row && row.deleted_at === null && row.parent_id !== null) row = all.get(row.parent_id)
+    return row !== undefined && row.deleted_at === null
+  }
+
+  const loadFolder = (id: string): AppFolder => {
+    const claims = db.all<{ node_id: string; folder: string }>(
+      `SELECT node_id, folder FROM ${libraryTables.appFolders}`,
+    )
+    const path = standing(id) ? (claims.find((c) => c.node_id === id)?.folder ?? null) : null
+    const inside = claims.filter((c) => c.node_id !== id && path !== null && inFolder(c.folder, path))
+    return {
+      path,
+      holds: (f) => path !== null && inFolder(f, path) && !inside.some((c) => inFolder(f, c.folder)),
+      taken(name) {
+        if (claims.some((c) => inFolder(c.folder, name))) return true
+        const rows = db.all<{ folder: string }>(`SELECT DISTINCT folder FROM ${libraryTables.files}`)
+        return rows.some((r) => inFolder(r.folder, name))
+      },
+    }
+  }
+
   const rowVisible = <R extends Row>(table: TableDef<R>, row: R) => {
     const node = table.node(row)
-    return node === null ? view.wholeProject() : load().visible.has(node)
+    if (node !== null) return load().visible.has(node)
+    if (view.wholeProject()) return true
+    const at = table.folder?.(row, view) ?? null
+    return at !== null && view.appFolder()?.holds(at) === true
   }
 
   const reachable = (id: string) => {
@@ -186,6 +222,11 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
     depend() {},
     wholeProject: () => app === null || app.files,
     throughApp: () => app !== null,
+    appFolder() {
+      if (!app?.page) return null
+      folder ??= loadFolder(app.page.id)
+      return folder
+    },
     countOf<R extends Row & { node_id: string }>(table: TableDef<R>, node: NodeId, where: Partial<R> = {}) {
       view.node(node)
       const w = whereOf(table, { ...where, node_id: node })
@@ -200,6 +241,7 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
     view,
     invalidate() {
       tree = null
+      folder = null
     },
     reachable,
     unreachable() {

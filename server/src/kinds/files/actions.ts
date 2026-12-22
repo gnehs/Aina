@@ -3,32 +3,38 @@
  * HTTP routes in adapters/files.ts and are kept by actions/files.ts. A file enters the list only
  * through finish_upload, whose `prepare` has the complete content in place before the row is written.
  */
-import { defineAction, visitorRead, type WriteTx } from '../../actions/define'
+import { defineAction, type ReadView, visitorRead, type WriteTx } from '../../actions/define'
 import { fail } from '../../core/errors'
 import {
   cleanFolder,
   cleanName,
   createNamer,
   folderProblem,
+  inFolder,
   nameProblem,
   nameRules,
   tagProblem,
 } from '../../core/filename'
-import { type FileId, idPrefix, newId } from '../../core/ids'
+import { type FileId, idPrefix, newId, type UploadId } from '../../core/ids'
 import { BasisSchema, FileIdSchema, ProjectIdSchema, UploadIdSchema, z } from '../../core/schema'
 import { text } from '../../core/text'
 import {
+  appFolders,
+  claimFolder,
   currentVersion,
   describeFile,
   describeVersion,
-  inFolder,
+  type FileInfo,
   listFiles as listLibrary,
   liveAt,
   liveFile,
   liveIn,
+  placeFor,
+  refuseIfFull,
   trashedFile,
+  under,
 } from './library'
-import { type FileRow, filesTable, readTags, versionsTable, writeTags } from './tables'
+import { appFoldersTable, type FileRow, filesTable, readTags, versionsTable, writeTags } from './tables'
 
 const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
 const exampleFile = `${idPrefix.file}01JEXAMPLE0000000000000000`
@@ -52,7 +58,77 @@ const TagSchema = checked(tagProblem, (s) => s.trim())
 const MAX_LISTED = 20_000
 const FileIdsSchema = z.array(FileIdSchema).min(1).max(MAX_LISTED)
 const project = { projectId: ProjectIdSchema }
+
+/** The file an app's upload becomes. The same upload finished twice is the same file. */
+const fileOf = (id: UploadId): FileId => `${idPrefix.file}${id.slice(idPrefix.upload.length)}` as FileId
 const target = { ...project, basis: BasisSchema }
+
+/** The file as whoever asks is told of it: an app hears of places inside its own folder. */
+const told = (view: ReadView, f: FileInfo): FileInfo => ({ ...f, folder: placeFor(view, f.folder) })
+
+export const listOwnFiles = defineAction({
+  name: 'files.list_own',
+  summary: text.files.actions.listOwn,
+  mcp: null,
+  app: true,
+  scope: 'project',
+  effect: 'read',
+  role: 'view',
+  input: z.object({
+    ...project,
+    folder: FolderSchema.optional(),
+    query: z.string().max(200).optional(),
+    limit: z.number().int().min(1).max(1000).optional(),
+    offset: z.number().int().min(0).optional(),
+    since: BasisSchema.optional(),
+  }),
+  example: { projectId: exampleProject, folder: '照片' },
+  run(view, input) {
+    const own = view.appFolder() ?? fail.notFound()
+    const basis = view.basis()
+    if (input.since === basis) return { basis, unchanged: true as const }
+    const from = input.offset ?? 0
+    const all =
+      own.path === null
+        ? []
+        : listLibrary(view, { deleted: false, folder: under(own.path, input.folder ?? ''), query: input.query ?? '' })
+    const mine = all.filter((f) => own.holds(f.folder))
+    return {
+      basis,
+      unchanged: false as const,
+      total: mine.length,
+      files: mine.slice(from, from + (input.limit ?? 200)).map((f) => told(view, f)),
+    }
+  },
+})
+
+export const startOwnUpload = defineAction({
+  name: 'files.start_own_upload',
+  summary: text.files.actions.startOwnUpload,
+  mcp: null,
+  app: true,
+  scope: 'project',
+  effect: 'platform',
+  mode: 'write',
+  role: 'use',
+  mutates: true,
+  input: z.object({
+    ...project,
+    folder: FolderSchema.optional(),
+    name: z.string().max(4000),
+    size: z.number().int().nonnegative(),
+    /** Whether a file of that name gets a new version instead of a neighbour. */
+    replace: z.boolean().optional(),
+  }),
+  example: { projectId: exampleProject, folder: '照片', name: '清水寺.jpg', size: 120_000 },
+  run: ({ handle, meta, services }, input) =>
+    services.files.startOwnUpload(handle, meta, {
+      folder: input.folder ?? '',
+      name: cleanName(input.name),
+      size: input.size,
+      replace: input.replace ?? false,
+    }),
+})
 
 const quoted = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`
 
@@ -101,6 +177,8 @@ export const listFiles = defineAction({
       unchanged: false as const,
       total: all.length,
       files: all.slice(from, from + (input.limit ?? 200)),
+      /** Folders that apps keep their files in. */
+      appFolders: appFolders(view),
       usage: services.files.limits(handle),
     }
   },
@@ -225,6 +303,7 @@ export const cancelUpload = defineAction({
   name: 'files.cancel_upload',
   summary: text.files.actions.cancelUpload,
   mcp: null,
+  app: true,
   scope: 'project',
   effect: 'platform',
   mode: 'write',
@@ -240,21 +319,30 @@ export const cancelUpload = defineAction({
 
 /**
  * Lists a received file. The same name in the same folder gets a new version; content identical to
- * the current version changes nothing, so finishing twice is harmless.
+ * the current version changes nothing, so finishing twice is harmless. An app's file keeps its own place
+ * beside one of the same name, unless it asked to replace it.
  */
 export const finishUpload = defineAction({
   name: 'files.upload',
   summary: text.files.actions.finishUpload,
   mcp: null,
+  app: true,
   scope: 'project',
   effect: 'write',
   role: 'use',
   input: z.object({ ...target, uploadId: UploadIdSchema }),
   example: { projectId: exampleProject, basis: 0, uploadId: `${idPrefix.upload}01JEXAMPLE0000000000000000` },
   prepare: (_view, input, ctx) => ctx.services.files.seal(ctx.handle, input.uploadId),
-  run(tx, _input, received) {
-    const { folder, name, sha256, size, mime } = received
-    const existing = liveAt(tx, folder, name)
+  run(tx, input, received) {
+    const { sha256, size, mime, app } = received
+    // Only now, in the write itself, is it settled where an app's folder is.
+    const folder = app ? under(claimFolder(tx, app), received.folder) : received.folder
+    const existing = app && !app.replace ? null : liveAt(tx, folder, received.name)
+    const id = app ? fileOf(input.uploadId) : newId.file()
+    const done = app && tx.get(filesTable, { file_id: id })
+    if (done) return told(tx, describeFile(done, currentVersion(tx, done)))
+    if (app && !existing) refuseIfFull(tx)
+    const name = app && !existing ? createNamer(liveIn(tx, folder).map((f) => f.name))(received.name) : received.name
     const { replaces } = received
     if (replaces !== undefined) {
       const asPromised = replaces
@@ -263,10 +351,10 @@ export const finishUpload = defineAction({
       if (!asPromised) fail.notAllowed(text.files.rules.changedSinceLink(name))
     }
     if (existing && currentVersion(tx, existing).sha256 === sha256) {
-      return describeFile(existing, currentVersion(tx, existing))
+      return told(tx, describeFile(existing, currentVersion(tx, existing)))
     }
-    const file = existing ?? { file_id: newId.file(), folder, name, version: 0, tags: '[]', deleted_at: null }
-    return addVersion(tx, file, { sha256, size, mime, created_by: JSON.stringify(received.by) })
+    const file = existing ?? { file_id: id, folder, name, version: 0, tags: '[]', deleted_at: null }
+    return told(tx, addVersion(tx, file, { sha256, size, mime, created_by: JSON.stringify(received.by) }))
   },
 })
 
@@ -305,6 +393,7 @@ export const renameFile = defineAction({
   name: 'files.rename',
   summary: text.files.actions.rename,
   mcp: { tool: 'rename_file' },
+  app: true,
   scope: 'project',
   effect: 'write',
   role: 'use',
@@ -313,7 +402,7 @@ export const renameFile = defineAction({
   run(tx, input) {
     const file = { ...liveFile(tx, input.fileId), name: input.name }
     tx.put(filesTable, file)
-    return describeFile(file, currentVersion(tx, file))
+    return told(tx, describeFile(file, currentVersion(tx, file)))
   },
 })
 
@@ -321,7 +410,7 @@ const each = (tx: WriteTx, ids: readonly FileId[], find: typeof liveFile, change
   const files = [...new Set(ids)].map((id) => {
     const file = change(find(tx, id))
     tx.put(filesTable, file)
-    return { id: file.file_id, folder: file.folder, name: file.name }
+    return { id: file.file_id, folder: placeFor(tx, file.folder), name: file.name }
   })
   return { count: files.length, files }
 }
@@ -359,13 +448,20 @@ export const moveFolder = defineAction({
   example: { projectId: exampleProject, basis: 0, from: '合約', to: '法務/合約' },
   run(tx, input) {
     const { from, to } = input
+    const moved = (folder: string) => {
+      const rest = folder.slice(from.length)
+      return to === '' ? rest.slice(1) : to + rest
+    }
     if (from === '') fail.invalid([{ path: 'from', message: text.files.issues.folderBlank }])
     if (to !== from && inFolder(to, from)) fail.notAllowed(text.files.rules.folderIntoItself)
     const inside = tx.list(filesTable, { deleted_at: null }).filter((f) => inFolder(f.folder, from))
     if (inside.length === 0) fail.notFound()
-    for (const f of inside) {
-      const rest = f.folder.slice(from.length)
-      tx.put(filesTable, { ...f, folder: to === '' ? rest.slice(1) : to + rest })
+    for (const f of inside) tx.put(filesTable, { ...f, folder: moved(f.folder) })
+    for (const a of tx.list(appFoldersTable).filter((a) => inFolder(a.folder, from))) {
+      const folder = moved(a.folder)
+      // Emptied out at the top: there is no folder left to keep for the app.
+      if (folder === '') tx.del(appFoldersTable, a)
+      else tx.put(appFoldersTable, { ...a, folder })
     }
     return { count: inside.length }
   },
@@ -396,6 +492,7 @@ export const deleteFiles = defineAction({
   name: 'files.delete',
   summary: text.files.actions.delete,
   mcp: { tool: 'delete_files' },
+  app: true,
   scope: 'project',
   effect: 'write',
   role: 'use',

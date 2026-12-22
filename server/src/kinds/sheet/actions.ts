@@ -389,6 +389,7 @@ export const editSheet = defineAction({
   name: 'sheet.edit_range',
   summary: text.sheet.actions.edit,
   mcp: { tool: 'edit_sheet' },
+  app: true,
   scope: 'project',
   effect: 'write',
   role: 'use',

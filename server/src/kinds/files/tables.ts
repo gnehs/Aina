@@ -1,6 +1,8 @@
-import { folderProblem, nameProblem, nameRules, tagProblem } from '../../core/filename'
+import { libraryTables } from '../../core/apps'
+import { folderProblem, inFolder, nameProblem, nameRules, tagProblem } from '../../core/filename'
+import type { NodeId } from '../../core/ids'
 import { z } from '../../core/schema'
-import { defineTable, type RowRule } from '../../core/table'
+import { defineTable, type RowOf, type RowRule } from '../../core/table'
 import { text } from '../../core/text'
 
 export type FileRow = {
@@ -56,7 +58,7 @@ const noStrayVersions: RowRule<FileRow> = ({ before, after }, read) => {
 }
 
 export const filesTable = defineTable({
-  name: '_aina_files',
+  name: libraryTables.files,
   key: ['file_id'],
   columns: {
     file_id: z.string(),
@@ -67,6 +69,7 @@ export const filesTable = defineTable({
     deleted_at: z.string().nullable(),
   },
   node: () => null,
+  folder: (r) => r.folder,
   search: (r) => (r.deleted_at === null ? [r.name, ...readTags(r)].join('\n') : null),
   rules: [wellFormed, uniqueName, currentVersionExists, noStrayVersions],
 })
@@ -96,5 +99,46 @@ export const versionsTable = defineTable({
     created_by: z.string(),
   },
   node: () => null,
+  folder: (r, read) => read.get(filesTable, { file_id: r.file_id })?.folder ?? null,
   rules: [neverChanges, notCurrent, belongsToFile],
+})
+
+const appFolderColumns = { folder_id: z.string(), node_id: z.string(), folder: z.string() }
+type AppFolderRow = RowOf<typeof appFolderColumns>
+
+/**
+ * An app may change every file in its folder, so the folder never becomes one that holds files of
+ * someone else, whichever write puts it there. Those the same write moves along are its own.
+ */
+const holdsOnlyItsOwn: RowRule<AppFolderRow> = ({ before, after }, read) => {
+  const t = text.files.rules
+  const live = { deleted_at: null }
+  if (!after) {
+    const left = before && read.list(filesTable, live).some((f) => inFolder(f.folder, before.folder))
+    return left ? t.appFolderInUse : null
+  }
+  if (before?.folder === after.folder && before.node_id === after.node_id) return null
+  if (after.folder === '') return text.files.issues.folderBlank
+  const problem = folderProblem(after.folder)
+  if (problem) return problem
+  const others = read.list(appFoldersTable, {}).filter((a) => a.folder_id !== after.folder_id)
+  const taken =
+    others.some((a) => a.folder === after.folder || a.node_id === after.node_id) ||
+    read.listSince(filesTable, live, 0).some((f) => inFolder(f.folder, after.folder))
+  return taken ? t.appFolderTaken(after.folder) : null
+}
+
+/**
+ * The folder each app keeps its files in. A folder is only what the files in it say (docs/decisions/25),
+ * so whatever moves one moves this row along. It belongs to no node, as the files do: an agent that may
+ * not see the app may still move the folder, and is not told whose it is.
+ */
+export const appFoldersTable = defineTable({
+  name: libraryTables.appFolders,
+  key: ['folder_id'],
+  columns: appFolderColumns,
+  node: () => null,
+  folder: (r) => r.folder,
+  shown: (r, to) => (to.findNode(r.node_id as NodeId) ? r : { ...r, node_id: '' }),
+  rules: [holdsOnlyItsOwn],
 })

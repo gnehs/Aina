@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { WriteMeta } from '../changes/committer'
+import { commit, type WriteMeta, type WriteTx } from '../changes/committer'
 import {
   type Actor,
   type ActorSnapshot,
@@ -42,6 +42,9 @@ export type FileLimits = {
   readonly reserveBytes: number
 }
 
+/** What an upload remembers of the app it came through. */
+type AppUpload = NonNullable<UploadRecord['app']>
+
 export const filePolicy = {
   /** What the web sends in one request. A dropped connection loses at most this much. */
   chunkBytes: 8 * 1024 * 1024,
@@ -53,6 +56,8 @@ export const filePolicy = {
   maxPending: 1000,
   /** Of those, one person with their agents. The web sends four files at a time; the rest wait in the browser. */
   maxPendingPerPerson: 200,
+  /** And of those, through one app: a page someone else wrote does not get to use up all of their places. */
+  maxPendingPerApp: 20,
 } as const
 
 export type FileDeps = {
@@ -67,6 +72,8 @@ export type FileDeps = {
   readonly resume: (grantee: Grantee) => Session | null
   /** kinds/files: the version's row. null when it, or its file, is not there or is deleted. */
   readonly locate: (view: ReadView, fileId: FileId, version: number | null) => FileVersion | null
+  /** kinds/files: makes the app's folder if it has none, and refuses when no more files fit in it. */
+  readonly prepareFolder: (tx: WriteTx, app: AppUpload) => void
 }
 
 /** A complete file about to enter the list. Its bytes are already in place under `sha256`. */
@@ -79,6 +86,8 @@ export type ReceivedFile = {
   readonly by: ActorSnapshot
   /** For a link: the version it was made to follow, or null for a name nobody had. Absent otherwise. */
   readonly replaces?: { readonly fileId: string; readonly version: number } | null
+  /** Set when an app sent it: `folder` is inside that app's own. */
+  readonly app: UploadRecord['app']
 }
 
 /** A file ready to be sent. The path is for the adapter's response; it never reaches a caller. */
@@ -135,7 +144,9 @@ export function createFiles(deps: FileDeps) {
   const live = (r: UploadRecord | null): r is UploadRecord =>
     r !== null && (uploads.active(r.id) || !isPast(r.expiresAt, now().getTime()))
 
-  const holds = (r: UploadRecord, actor: Actor) => actorKey(partyOf(r)) === actorKey(actor)
+  /** The same person or agent, and through the same app or through none. */
+  const holds = (r: UploadRecord, { actor, app }: Session) =>
+    actorKey(partyOf(r)) === actorKey(actor) && (r.app?.id ?? null) === (app?.page.id ?? null)
 
   /**
    * The uploads that may still become files. One whose person or agent has lost the project, or whose
@@ -172,7 +183,8 @@ export function createFiles(deps: FileDeps) {
   function open(
     h: WriteHandle,
     meta: WriteMeta,
-    r: Pick<UploadRecord, 'folder' | 'name' | 'size' | 'maxBytes' | 'sha256' | 'link'>,
+    r: Pick<UploadRecord, 'folder' | 'name' | 'size' | 'maxBytes' | 'sha256' | 'link'> &
+      Partial<Pick<UploadRecord, 'app'>>,
     lifeMs: number,
   ): UploadRecord {
     const dir = dirs(h.project.id).uploads
@@ -182,11 +194,17 @@ export function createFiles(deps: FileDeps) {
       fail.notAllowed(text.files.rules.tooManyUploads(filePolicy.maxPending))
     }
     const person = principalOf(h.session.actor)
-    if (pending.filter((r) => principalOf(partyOf(r)) === person).length >= filePolicy.maxPendingPerPerson) {
+    const own = pending.filter((r) => principalOf(partyOf(r)) === person)
+    if (own.length >= filePolicy.maxPendingPerPerson) {
       fail.notAllowed(text.files.rules.tooManyOwnUploads(filePolicy.maxPendingPerPerson))
+    }
+    const app = r.app ?? null
+    if (app && own.filter((r) => r.app?.id === app.id).length >= filePolicy.maxPendingPerApp) {
+      fail.notAllowed(text.files.rules.tooManyAppUploads(filePolicy.maxPendingPerApp))
     }
     return uploads.create(dir, {
       ...r,
+      app,
       id: newId.upload(),
       holder,
       by: meta.actor,
@@ -198,7 +216,11 @@ export function createFiles(deps: FileDeps) {
 
   /** Whether the login or token behind a session, checked when its request began, has stopped working since. */
   const ended = (session: Session): boolean => {
-    const grantee = granteeOf(session)
+    const { actor, app } = session
+    const grantee: Grantee | null =
+      app && actor.kind === 'human'
+        ? { kind: 'login', userId: actor.userId, loginId: actor.loginId, via: 'web' }
+        : granteeOf(session)
     return grantee === null || deps.resume(grantee) === null
   }
 
@@ -210,8 +232,8 @@ export function createFiles(deps: FileDeps) {
       .update(body)
       .digest('base64url')
 
-  /** The version if this session may read it now. Opening checks the permission; nothing is remembered. */
-  function serve(session: Session, projectId: ProjectId, fileId: FileId, version: number): ServedFile | null {
+  /** The version, or the current one, if this session may read it now. Opening checks the permission; nothing is remembered. */
+  function serve(session: Session, projectId: ProjectId, fileId: FileId, version: number | null): ServedFile | null {
     const h = gate.open(session, projectId, { mode: 'read', role: 'view' })
     if (!h.ok) return null
     const found = deps.locate(h.value.view(), fileId, version)
@@ -242,10 +264,12 @@ export function createFiles(deps: FileDeps) {
   ): Promise<AppendResult> {
     const dir = dirs(projectId).uploads
     let projectFull = false
+    // Access is asked for at the start of every piece, so an app does not get to choose how long one is.
+    const piece = r.app ? (offset ?? 0) + filePolicy.chunkBytes : Number.POSITIVE_INFINITY
     const limit = () => {
       const left = r.link ? room(projectId, r.id) : r.maxBytes
       projectFull = left < r.maxBytes
-      return Math.min(r.maxBytes, left)
+      return Math.min(r.maxBytes, left, piece)
     }
     const keepUntil = () => new Date(now().getTime() + filePolicy.uploadIdleMs).toISOString()
     const done = await uploads.append(dir, r.id, offset, body, limit, keepUntil)
@@ -264,7 +288,11 @@ export function createFiles(deps: FileDeps) {
   }
 
   const tooLong = (r: UploadRecord) =>
-    r.link ? text.files.rules.linkTooBig(r.maxBytes) : text.files.rules.longerThanSaid(r.maxBytes)
+    r.link
+      ? text.files.rules.linkTooBig(r.maxBytes)
+      : r.app && r.maxBytes > filePolicy.chunkBytes
+        ? text.files.rules.pieceTooLong(filePolicy.chunkBytes)
+        : text.files.rules.longerThanSaid(r.maxBytes)
 
   /** What platform actions and `prepare` get, as ctx.services.files. */
   const project = {
@@ -287,10 +315,32 @@ export function createFiles(deps: FileDeps) {
       return { uploadId: r.id, folder: r.folder, name: r.name, chunkBytes: filePolicy.chunkBytes }
     },
 
+    /**
+     * An upload into the folder of the app it comes through. The folder is made here, in a write of its
+     * own, so that undoing the first file does not take the folder from the app.
+     */
+    startOwnUpload(
+      h: WriteHandle,
+      meta: WriteMeta,
+      input: { folder: string; name: string; size: number; replace: boolean },
+    ) {
+      const { folder, name, size, replace } = input
+      const app = { ...(h.session.app?.page ?? fail.notFound()), replace }
+      refuseUnlessFits(h.project.id, size)
+      commit(h, meta, h.view().basis(), (tx) => deps.prepareFolder(tx, app))
+      const r = open(
+        h,
+        meta,
+        { folder, name, size, maxBytes: size, sha256: null, link: null, app },
+        filePolicy.uploadIdleMs,
+      )
+      return { uploadId: r.id, folder, name, chunkBytes: filePolicy.chunkBytes }
+    },
+
     async cancelUpload(h: WriteHandle, id: UploadId): Promise<void> {
       const dir = dirs(h.project.id).uploads
       const r = uploads.read(dir, id)
-      if (r && !holds(r, h.session.actor)) return
+      if (r && !holds(r, h.session)) return
       guards.delete(id)
       if (!r) return
       await uploads.remove(dir, id)
@@ -339,7 +389,7 @@ export function createFiles(deps: FileDeps) {
     async seal(h: WriteHandle, id: UploadId): Promise<ReceivedFile> {
       const { uploads: dir, blobs: blobDir } = dirs(h.project.id)
       const known = uploads.read(dir, id)
-      if (!live(known) || !holds(known, h.session.actor) || ended(h.session)) return fail.notFound()
+      if (!live(known) || !holds(known, h.session) || ended(h.session)) return fail.notFound()
       guards.get(id)?.()
       const sealed = await uploads.seal(dir, id, async (r, part, save) => {
         let { state } = r
@@ -374,6 +424,7 @@ export function createFiles(deps: FileDeps) {
         size: state.size,
         mime: state.mime,
         by: r.by,
+        app: r.app,
         ...(r.link ? { replaces: r.link.replaces } : {}),
       }
     },
@@ -432,7 +483,7 @@ export function createFiles(deps: FileDeps) {
       body: ReadableStream<Uint8Array> | null,
     ): Promise<AppendResult> {
       const r = uploads.read(dirs(projectId).uploads, id)
-      if (!live(r) || r.link || !holds(r, session.actor)) return { kind: 'gone' }
+      if (!live(r) || r.link || !holds(r, session)) return { kind: 'gone' }
       if (!gate.open(session, projectId, { mode: 'write', role: 'use' }).ok) return { kind: 'gone' }
       return append(session, projectId, r, offset, body)
     },

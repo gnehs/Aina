@@ -19,7 +19,7 @@ import { text } from '../core/text'
 import type { Registry } from '../registry'
 import { appPolicy, framePolicy, inertPolicy, noticePolicy, type Policy, platformFiles } from './app-policy'
 import { withinBodyLimit } from './body'
-import { fileNotFound, fileResponse } from './files'
+import { createFileRoutes, fileNotFound, fileResponse } from './files'
 import type { GuestBudget } from './guest-budget'
 import { type LiveHandler, openDevLive } from './live'
 import {
@@ -150,6 +150,7 @@ export function createAppSite(deps: {
 }) {
   const { apps, pages } = deps
   const { web } = apps
+  const uploads = createFileRoutes(deps)
 
   type Ask = {
     readonly request: Request
@@ -343,9 +344,8 @@ export function createAppSite(deps: {
       const found =
         visit?.by === 'visitor'
           ? deps.files.serveVisitor(visit.visitor, file.data, wanted.version)
-          : visit?.app.scope.files
-            ? deps.files.serve(visit.session, visit.app.projectId, file.data, wanted.version)
-            : null
+          : // Version 0 is the current one: a cell of a database names a file and no version.
+            visit && deps.files.serve(visit.session, visit.app.projectId, file.data, wanted.version || null)
       return found
         ? fileResponse(request, found, { inline: !url.searchParams.has('download'), link: false })
         : fileNotFound()
@@ -362,6 +362,9 @@ export function createAppSite(deps: {
       const nobody = { id: null, name: null, preview: false, canWrite: false }
       const value = visit.by === 'member' ? web.me(visit.session, app, place.at.kind !== 'live') : nobody
       return json(JSON.stringify({ ok: true, value }))
+    }
+    if (request.method === 'PUT' && what === 'uploads' && visit.by === 'member') {
+      return uploads.append(visit.session, request, { projectId: app.projectId, uploadId: more.join('/') })
     }
     if (request.method !== 'POST' || (what !== 'api' && what !== 'error')) {
       return failure('not_found', t.http.notFound, 404)
