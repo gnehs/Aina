@@ -175,6 +175,28 @@ test('logout ends this cookie; logging out other devices ends the rest and keeps
   w.close()
 })
 
+test('one device is logged out by itself, and nobody can end the login of someone else', async () => {
+  const w = createWorld()
+  const [ann, bob] = [w.user('小安'), w.user('阿寶')]
+  const [laptop, phone, other] = [browser(w), browser(w), browser(w)]
+  for (const b of [laptop, phone]) await b.redeem(linkFor(w, ann.id))
+  await other.redeem(linkFor(w, bob.id))
+  const loginOf = async (b: typeof phone) => {
+    const { value } = (await (await b.action('account.list_logins')).json()) as {
+      value: { logins: { id: string; current: boolean }[] }
+    }
+    return value.logins.find((l) => l.current)?.id
+  }
+  const ids = { phone: await loginOf(phone), other: await loginOf(other) }
+  expect((await laptop.action('account.end_login', { loginId: ids.other })).status).toBe(404)
+  expect((await other.action('projects.list')).status).toBe(200)
+
+  expect((await laptop.action('account.end_login', { loginId: ids.phone })).status).toBe(200)
+  expect((await phone.action('projects.list')).status).toBe(401)
+  expect((await laptop.action('projects.list')).status).toBe(200)
+  w.close()
+})
+
 test('a fresh folder makes a setup link; it creates one admin and no second one', async () => {
   const w = createWorld()
   const [first, second] = [w.aina.setupLink(), w.aina.setupLink()]

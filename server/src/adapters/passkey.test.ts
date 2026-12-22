@@ -106,6 +106,20 @@ test('an unknown passkey gets its own answer so the browser can forget it; a dis
   w.close()
 })
 
+test('a passkey gets the name its person gives it, and only from them', async () => {
+  const w = createWorld()
+  const [ann, bob] = [w.user('小安'), w.user('阿寶')]
+  const key = createAuthenticator(origin)
+  const added = await w.ok<{ passkeys: { id: string }[] }>(ann.session, 'account.add_passkey', {
+    credential: await key.create(await w.ok<Options>(ann.session, 'account.passkey_options', {})),
+  })
+  const passkeyId = added.passkeys[0]?.id
+  const rename = (who: typeof ann, name: string) => w.invoke(who.session, 'account.rename_passkey', { passkeyId, name })
+  expect(await rename(bob, '別人的')).toMatchObject({ ok: false, error: { code: 'not_found' } })
+  expect(await rename(ann, ' 手機 ')).toMatchObject({ ok: true, value: { passkeys: [{ name: '手機' }] } })
+  w.close()
+})
+
 test('the last way to log in cannot be removed', async () => {
   const w = createWorld()
   const ann = w.user('小安')

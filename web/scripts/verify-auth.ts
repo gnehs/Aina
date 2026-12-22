@@ -303,6 +303,13 @@ try {
     assert((await list.getByRole('listitem').count()) === 1, 'one passkey listed')
     const bad = await checkIconsOpaque(bob.page)
     assert(bad.length === 0, bad.join('; '))
+    await list.getByRole('button', { name: /^替「.*」改名$/ }).click()
+    await bob.page.getByLabel('Passkey 的名稱').fill('書房的電腦')
+    await bob.page.keyboard.press('Enter')
+    await list.getByText('書房的電腦').waitFor()
+    await list.getByRole('button', { name: '替「書房的電腦」改名' }).click()
+    await bob.page.keyboard.press('Escape')
+    await list.locator('button:focus').getByText('改名').waitFor()
     await shot(bob.page, 'settings-passkey')
   })
 

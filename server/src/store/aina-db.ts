@@ -566,6 +566,11 @@ export function createAinaDb(db: Db) {
       db.run('UPDATE passkeys SET counter = ?, last_used_at = ? WHERE id = ?', [counter, at, id])
     },
 
+    /** False when the user has no such passkey. */
+    renamePasskey(userId: UserId, id: PasskeyId, name: string): boolean {
+      return db.run('UPDATE passkeys SET name = ? WHERE id = ? AND user_id = ?', [name, id, userId]).changes === 1
+    },
+
     /** Removes one of the user's passkeys. False when the user has no such passkey. */
     deletePasskey(userId: UserId, id: PasskeyId): boolean {
       return db.run('DELETE FROM passkeys WHERE id = ? AND user_id = ?', [id, userId]).changes === 1

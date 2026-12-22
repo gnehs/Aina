@@ -1,6 +1,7 @@
 import { defineAction } from '../actions/define'
 import {
   DisplayNameSchema,
+  LoginIdSchema,
   NewPasswordSchema,
   PasskeyIdSchema,
   PasswordSchema,
@@ -58,6 +59,18 @@ export const logoutOthers = defineAction({
   input: z.object({}),
   example: {},
   run: (ctx) => ({ ended: ctx.services.logins.logoutOthers(ctx.session) }),
+})
+
+export const endLogin = defineAction({
+  name: 'account.end_login',
+  summary: text.actions.endLogin,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: true,
+  input: z.object({ loginId: LoginIdSchema }),
+  example: { loginId: 'lgn_01J00000000000000000000000' },
+  run: (ctx, input) => ({ logins: ctx.services.logins.end(ctx.session, input.loginId) }),
 })
 
 const ProfileInput = z.object({ displayName: DisplayNameSchema, timezone: TimeZoneSchema })
@@ -133,6 +146,18 @@ export const addPasskey = defineAction({
   input: z.object({ credential: z.looseObject({}) }),
   example: { credential: {} },
   run: (ctx, input) => ctx.services.security.addPasskey(ctx.session, input.credential),
+})
+
+export const renamePasskey = defineAction({
+  name: 'account.rename_passkey',
+  summary: text.actions.renamePasskey,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: true,
+  input: z.object({ passkeyId: PasskeyIdSchema, name: z.string().trim().min(1).max(60) }),
+  example: { passkeyId: 'pk_01J00000000000000000000000', name: '手機' },
+  run: (ctx, input) => ctx.services.security.renamePasskey(ctx.session, input.passkeyId, input.name),
 })
 
 export const removePasskey = defineAction({

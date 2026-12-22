@@ -2472,7 +2472,9 @@ span.past-node {
 
 .device {
   display: grid;
-  gap: 2px;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 2px 12px;
   padding: 10px 0;
 
   & + & {
@@ -2497,7 +2499,12 @@ span.past-node {
   font-weight: 400;
 }
 
+.device .button {
+  grid-area: 1 / 2 / span 2;
+}
+
 .device-meta {
+  grid-column: 1;
   font-size: 13px;
   color: var(--ink-muted);
   overflow-wrap: anywhere;

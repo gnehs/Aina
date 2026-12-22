@@ -153,6 +153,17 @@
   overflow-wrap: anywhere;
 }
 
+.item > .rename {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  > .input {
+    flex: 1 1 12rem;
+  }
+}
+
 .item-actions {
   display: flex;
   flex-wrap: wrap;
