@@ -967,6 +967,28 @@ try {
     await card.waitFor({ state: 'detached' })
   })
 
+  await step('打字中別人改了那一欄的型態：放不進去的字可以複製，不給一定會失敗的「保留我的」', async () => {
+    const { page } = ann
+    const it = await situation(page, '改型態', [{ 名稱: '清水寺' }], [{ name: '備註', type: 'text' }])
+    await (await cell(page, 1, '備註')).click()
+    await editor(page).waitFor()
+    await page.keyboard.type('早上去比較好')
+    await it.schema([{ op: 'retype', column: '備註', type: 'number' }])
+    await until('the new type', async () =>
+      ((await header(page, '備註').getAttribute('aria-label')) ?? '').includes('數字'),
+    )
+    await page.keyboard.press('Enter')
+    const card = page.locator('.db-clash')
+    await card.waitFor()
+    same('the words', await card.getByRole('textbox', { name: '你的版本' }).inputValue(), '早上去比較好')
+    assert((await card.getByRole('button', { name: '保留我的' }).count()) === 0, 'nothing offered that cannot work')
+    await card.getByText('已經改成數字').waitFor()
+    assert((await page.locator('.db-status[data-state="failed"]').count()) === 0, 'and nothing failed')
+    await shot(page, 'conflict-retyped')
+    await card.getByRole('button', { name: '知道了' }).click()
+    await card.waitFor({ state: 'detached' })
+  })
+
   await step('一萬列：打開、捲到底、編輯和捲動時的每一格畫面', async () => {
     const { page } = ann
     const big = (await createNode('database', '一萬列')).id

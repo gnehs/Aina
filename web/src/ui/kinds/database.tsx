@@ -15,6 +15,7 @@ import { CellInput, ChoicePanel, DatePanel, FullCell, isTyped, type Leave, Typed
 import { ADD, type At, FOOT, Grid, type GridHandle, GUTTER, HEAD } from './database/Grid'
 import { layoutFor } from './database/layout'
 import { type ColumnAction, ColumnMenu, type RowAction, RowMenu, SummaryMenu } from './database/menus'
+import { fits } from './database/rules'
 import type { CellClash, ColumnOp, TableSession, TableState } from './database/session'
 import { sessionFor } from './database/sessions'
 import { type Draft, draftFor, draftsOf, NewColumnForm, Toolbar } from './database/Toolbar'
@@ -62,39 +63,52 @@ function Status({ state, editable, onRetry }: { state: TableState; editable: boo
   )
 }
 
+/** What the person may still do with what they typed: put it in the cell, or copy it when it has no place there. */
 function Clash({ clash, session }: { clash: CellClash; session: TableSession }) {
   const c = t.clash
-  const { theirs } = clash
-  const show = (v: CellValue | null) => cellText(v ?? undefined, clash.column) || t.empty
-  const gone = 'gone' in theirs
+  const { theirs, column } = clash
+  const show = (v: CellValue | null, of: Column) => cellText(v ?? undefined, of) || t.empty
+  const mine = show(clash.mine, column)
+  const why = () => {
+    if ('gone' in theirs) return theirs.gone === 'row' ? c.rowGone(clash.who) : c.columnGone
+    if (fits(clash.mine, column, theirs)) return c.changed(clash.who)
+    return theirs.column.type === column.type ? c.optionGone : c.retyped(t.types[theirs.column.type])
+  }
   return (
     <li className="db-clash">
-      <p className="db-clash-title">{c.title(clash.label || t.untitled, clash.column.name)}</p>
-      <p>{!gone ? c.changed(clash.who) : theirs.gone === 'row' ? c.rowGone(clash.who) : c.columnGone}</p>
-      {gone ? (
-        <CopyField label={c.mine} value={show(clash.mine)} copyLabel={c.copy} multiline />
+      <p className="db-clash-title">{c.title(clash.label || t.untitled, column.name)}</p>
+      <p>{why()}</p>
+      {'gone' in theirs || !fits(clash.mine, column, theirs) ? (
+        <>
+          <CopyField label={c.mine} value={mine} copyLabel={c.copy} multiline />
+          <div className="db-clash-actions">
+            <button type="button" className="button small" onClick={() => session.resolve(clash, 'theirs')}>
+              {c.dismiss}
+            </button>
+          </div>
+        </>
       ) : (
-        <dl className="db-clash-versions">
-          <div>
-            <dt>{c.mine}</dt>
-            <dd>{show(clash.mine)}</dd>
+        <>
+          <dl className="db-clash-versions">
+            <div>
+              <dt>{c.mine}</dt>
+              <dd>{mine}</dd>
+            </div>
+            <div>
+              <dt>{c.theirs}</dt>
+              <dd>{show(theirs.value, theirs.column)}</dd>
+            </div>
+          </dl>
+          <div className="db-clash-actions">
+            <button type="button" className="button small" onClick={() => session.resolve(clash, 'theirs')}>
+              {c.keepTheirs}
+            </button>
+            <button type="button" className="button small primary" onClick={() => session.resolve(clash, 'mine')}>
+              {c.keepMine}
+            </button>
           </div>
-          <div>
-            <dt>{c.theirs}</dt>
-            <dd>{show(theirs.value)}</dd>
-          </div>
-        </dl>
+        </>
       )}
-      <div className="db-clash-actions">
-        <button type="button" className="button small" onClick={() => session.resolve(clash, 'theirs')}>
-          {gone ? c.dismiss : c.keepTheirs}
-        </button>
-        {gone ? null : (
-          <button type="button" className="button small primary" onClick={() => session.resolve(clash, 'mine')}>
-            {c.keepMine}
-          </button>
-        )}
-      </div>
     </li>
   )
 }
@@ -342,8 +356,10 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
       </p>
     )
 
-  // The live column, so an option added while the list is open appears in it.
-  const besideColumn = beside && (columns.find((c) => c.id === beside.column.id) ?? beside.column)
+  // The live column, so an option added while the list is open appears in it. Once it has another type or is
+  // gone, the editor stays as it was opened: what is in it is told apart from the new column when it is saved.
+  const besideColumn =
+    beside && (columns.find((c) => c.id === beside.column.id && c.type === beside.column.type) ?? beside.column)
   const commitBeside = (value: CellValue | null, how: Leave) => {
     if (!beside) return
     closing.current = null
