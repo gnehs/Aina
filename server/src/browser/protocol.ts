@@ -195,16 +195,14 @@ export type Requests = {
   /** What an admin opened inside the network, as of now. Connections it no longer covers end. */
   open_addresses: { in: { addresses: readonly OpenedAddress[] }; out: object }
   tabs: { in: { profile: ProfileKey }; out: { running: boolean; tabs: readonly TabInfo[] } }
-  /** Opens a new tab, or takes an existing one to another address. */
+  /** An agent opens a new tab, or takes one of its own to another address. */
   navigate: {
-    /** `person`: asked for by the person, who may do this in a lane they have taken over. */
     /** `app`: the address is a page's an agent made, and aina answers for it. */
     in: {
       profile: ProfileKey
       lane: LaneId
       tab: TabId | null
       url: string
-      person: boolean
       app?: AppTicket
     }
     out: TabInfo

@@ -1,10 +1,12 @@
 /** What the frame around a page is told, and what it asks, with a real Chromium and local websites. */
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { startWebsites, type Websites } from '../testing/websites'
+import { eased } from './hover'
 import { iconBytes, iconLimits, pngOf, readyToPaint } from './image'
 import { findChromium } from './launch'
 import { createLink, type Link } from './link'
@@ -25,6 +27,19 @@ test('what the proxy knows of a page that did not open comes before what Chromiu
     kind: 'other',
     code: expect.stringMatching(/^.{1,60}$/),
   })
+})
+
+test('of many things said at once only the first and the last are told', async () => {
+  const told: string[] = []
+  const say = eased<object, string>(50, (_, what) => told.push(what))
+  const [one, other] = [{}, {}]
+  for (let i = 0; i < 1000; i++) say(one, `one ${i}`)
+  say(other, 'other')
+  expect(told).toEqual(['one 0', 'other'])
+  await Bun.sleep(200)
+  expect(told).toEqual(['one 0', 'other', 'one 999'])
+  say(one, 'later')
+  expect(told.at(-1)).toBe('later')
 })
 
 const exe = findChromium(process.env.AINA_CHROMIUM ?? null)
@@ -51,6 +66,7 @@ function startOddSite(secretPort: number) {
         },
       }) as unknown as string,
     )
+  let agains = 0
   const made: Readonly<Record<string, () => Response | Promise<Response>>> = {
     '/slow': async () => {
       await Bun.sleep(60_000)
@@ -64,6 +80,43 @@ function startOddSite(secretPort: number) {
     '/icon-endless': () => icon('/i/endless.png'),
     '/icon-inside': () => icon(`http://127.0.0.1:${secretPort}/icon.png`),
     '/icon-sent-inside': () => icon('/i/away.png'),
+    '/icon-long': () => icon(`/i/ok.png?${'x'.repeat(5_000)}`),
+    '/icon-long-data': () => icon(`data:image/png;base64,${pngOf(red).toString('base64')}${'A'.repeat(40_000)}`),
+    '/icon-moves': () =>
+      page(
+        '改網址',
+        '<link rel="icon" href="/i/late.png"><script>let i=0;setInterval(()=>history.pushState(0,"","/icon-moves/"+(i++)),5)</script>',
+      ),
+    // Never there for long, and asks each time for icons that never come.
+    '/again': () => {
+      const n = ++agains
+      const links = [1, 2, 3].map((i) => `<link rel="icon" sizes="32x32" href="/i/never.png?${n}-${i}">`)
+      return page(
+        '又來了',
+        links.join(''),
+        '<script>onload=()=>setTimeout(()=>location.replace("/again?"+Math.random()),60)</script>',
+      )
+    },
+    '/icon-after': () => icon('/i/ok.png?after'),
+    '/i/late.png': async () => {
+      await Bun.sleep(400)
+      return image(pngOf(red))
+    },
+    '/i/never.png': async () => {
+      await Bun.sleep(60_000)
+      return image('')
+    },
+    '/first': () => page('第一頁', ''),
+    '/second': async () => {
+      await Bun.sleep(300)
+      return page('第二頁', '')
+    },
+    '/moves-made-up': () =>
+      page(
+        '假的',
+        '<style>body{margin:0}iframe{position:absolute;top:100px}</style>',
+        `<a href="/menu" style="position:absolute;inset:0 0 auto;height:40px">真的</a>${`<iframe srcdoc="<a id=a>x</a><script>let n=0;setInterval(()=>{a.href='http://made.up/'+n++;for(const k of ['mousemove','mouseover','mouseout'])a.dispatchEvent(new MouseEvent(k,{bubbles:true,composed:true}))},30)</script>"></iframe>`.repeat(30)}`,
+      ),
     '/i/ok.png': () => image(pngOf(red)),
     '/i/ok.svg': () => svg('<rect width="10" height="10" fill="#00f"/>'),
     '/i/script.svg': () => svg('<script>fetch("/ran")</script><rect width="10" height="10"/>'),
@@ -269,6 +322,57 @@ describe.skipIf(!exe)('around the page', () => {
     await close(t.id)
   })
 
+  test('a sleeping tab opens where it is sent, not where it was, though it is looked at meanwhile', async () => {
+    const t = await visit('/first')
+    await until(t.id, loaded)
+    for (const ms of [0, 50, 200]) {
+      await link.ask('sleep', { profile })
+      odd.hits.length = 0
+      const sent = visit('/second', t.id)
+      await Bun.sleep(ms)
+      await Promise.all([sent, link.ask('watch', { profile, tab: t.id })])
+      expect(await until(t.id, loaded)).toMatchObject({ title: '第二頁', url: `${odd.url}/second` })
+      await Bun.sleep(300)
+      expect(odd.hits.map((h) => h.path)).not.toContain('/first')
+      await link.ask('unwatch', { profile, tab: t.id })
+      await visit('/first', t.id)
+      await until(t.id, (x) => loaded(x) && x.title === '第一頁')
+    }
+    await close(t.id)
+  })
+
+  /** Every process under this one. */
+  const below = () => {
+    const all = Bun.spawnSync(['ps', '-axo', 'pid=,ppid=,command=']).stdout.toString().split('\n')
+    const rows = all.map((l) => l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)).filter((m) => m !== null)
+    const found = new Set([String(process.pid)])
+    for (let n = 0; n !== found.size; ) {
+      n = found.size
+      for (const [, pid, parent] of rows) if (pid && parent && found.has(parent)) found.add(pid)
+    }
+    return rows.filter(([, pid]) => pid && found.has(pid))
+  }
+
+  test('a page that crashes says so and opens again, and one crashed with it that drew icons is replaced', async () => {
+    const drawn = await visit('/icon-moves')
+    // It changes its own address all the while, which does not make it another page.
+    await until(drawn.id, (x) => x.icon !== null)
+    await close(drawn.id)
+    const t = await visit('/first')
+    await until(t.id, loaded)
+    for (const [, pid, , command] of below())
+      if (command?.includes('--type=renderer')) process.kill(Number(pid), 'SIGKILL')
+    const gone = await until(t.id, (x) => x.trouble !== null)
+    expect(gone).toMatchObject({ url: `${odd.url}/first`, loading: false, trouble: { kind: 'crashed' } })
+    expect((await link.ask('tabs', { profile })).value.running).toBe(true)
+    await human(t.id, { type: 'go', to: 'reload' })
+    await until(t.id, (x) => x.title === '第一頁' && !x.loading && x.trouble === null)
+    await close(t.id)
+    const after = await visit('/icon-after')
+    await until(after.id, (x) => x.icon !== null, 5_000)
+    await close(after.id)
+  })
+
   const iconOf = async (path: string) => {
     const t = await visit(path)
     await until(t.id, loaded)
@@ -287,12 +391,15 @@ describe.skipIf(!exe)('around the page', () => {
       expect(png.subarray(1, 4).toString()).toBe('PNG')
       expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([32, 32])
     }
-    expect(readdirSync(join(folder(), 'aina-icons'))).toHaveLength(2)
+    expect(readdirSync(join(folder(), 'aina-icons'))).toHaveLength(4)
     // Nothing of the person's goes along. Chromium asks for them as well, for itself, with their cookies.
     for (const path of ['/i/ok.png', '/i/ok.svg']) {
       expect(odd.hits.filter((h) => h.path === path).map((h) => h.cookie)).toContain(null)
     }
-    for (const key of ['../aina-cookies', '../../../../x', 'f'.repeat(24), '']) {
+    // No one can work out what an icon is asked for by, and so ask which sites the person has been to.
+    const guess = createHash('sha256').update(`${odd.url}/i/ok.png`).digest('hex').slice(0, 24)
+    expect(existsSync(join(folder(), 'aina-icons', `${guess}.png`))).toBe(true)
+    for (const key of [guess, '../aina-cookies', '../../../../x', 'f'.repeat(24), '']) {
       expect((await picture(key)).length).toBe(0)
     }
   })
@@ -304,6 +411,25 @@ describe.skipIf(!exe)('around the page', () => {
     expect(odd.hits.some((h) => h.path === '/ran')).toBe(false)
     expect(await iconOf('/icon-png')).not.toBeNull()
   })
+
+  test('the address of an icon has a length', async () => {
+    for (const path of ['/icon-long', '/icon-long-data']) expect([path, await iconOf(path)]).toEqual([path, null])
+  })
+
+  test('a page that loads again and again leaves one request behind, not one each time', async () => {
+    const asked = () => odd.hits.filter((h) => h.path === '/i/never.png' && h.cookie === null).length
+    const loads = () => odd.hits.filter((h) => h.path === '/again').length
+    const t = await visit('/again')
+    for (const end = Date.now() + 15_000; loads() < 30 && Date.now() < end; ) await Bun.sleep(50)
+    expect(loads()).toBeGreaterThanOrEqual(30)
+    // It is still at it when another site waits for its turn.
+    const other = await visit('/icon-svg')
+    const before = asked()
+    await until(other.id, (x) => x.icon !== null, 20_000)
+    expect(asked() - before).toBeLessThanOrEqual(2)
+    await close(t.id)
+    await close(other.id)
+  }, 60_000)
 
   test('what a page says is cut to a length and to one line before it is told', async () => {
     const t = await visit('/long')
@@ -377,9 +503,7 @@ describe.skipIf(!exe)('around the page', () => {
     await at(170, 'wait', null)
     await close(t.id)
 
-    const theirs = (
-      await link.ask('navigate', { profile, lane: 'a_one', tab: null, url: `${odd.url}/hover`, person: false })
-    ).value
+    const theirs = (await link.ask('navigate', { profile, lane: 'a_one', tab: null, url: `${odd.url}/hover` })).value
     await link.ask('watch', { profile, tab: theirs.id })
     const from = events.length
     await move(theirs.id, 30, 20)
@@ -388,6 +512,35 @@ describe.skipIf(!exe)('around the page', () => {
     expect(await failure(visit('/form', theirs.id, 'a_one'))).toBe('interrupted')
     expect((await link.ask('find', { profile, tab: theirs.id, text: '連結', step: 'first' })).value.count).toBe(0)
     await close(theirs.id)
+  })
+
+  test('a page cannot make up where the pointer is', async () => {
+    const t = await visit('/moves-made-up')
+    await until(t.id, loaded)
+    await link.ask('watch', { profile, tab: t.id })
+    await under(t.id, 30, 20, 'pointer', `${odd.url}/menu`)
+    const from = events.length
+    await Bun.sleep(1_000)
+    expect(events.slice(from).filter((e) => e.name === 'under')).toEqual([])
+    await close(t.id)
+  })
+
+  test('what the person looked for is not on the page an agent gets back', async () => {
+    const at = { profile, lane: 'a_one' }
+    const { id: tab } = (await link.ask('navigate', { ...at, tab: null, url: `${odd.url}/find` })).value
+    const shot = async () => (await link.ask('screenshot', { ...at, tab })).body.toString('base64')
+    const before = await shot()
+    for (const last of ['first', 'stop'] as const) {
+      await link.ask('interrupt', { ...at, human: true })
+      const find = (step: 'first' | 'stop') => link.ask('find', { profile, tab, text: 'coffee', step })
+      expect((await find('first')).value.count).toBe(2)
+      if (last === 'stop') await find('stop')
+      const late = link.ask('seal', at)
+      expect((await find('first')).value.count).toBe(0)
+      await late
+      expect([last, (await shot()) === before]).toEqual([last, true])
+    }
+    await close(tab)
   })
 
   test('finds text across elements, blocks and frames', async () => {
@@ -443,9 +596,7 @@ describe.skipIf(!exe)('around the page', () => {
     const other = await visit(`${sites.other}/menu`)
     await until(other.id, loaded)
     expect((await tabNow(other.id))?.zoom).toBe(1)
-    const theirs = (
-      await link.ask('navigate', { profile, lane: 'a_one', tab: null, url: `${odd.url}/form`, person: false })
-    ).value
+    const theirs = (await link.ask('navigate', { profile, lane: 'a_one', tab: null, url: `${odd.url}/form` })).value
     expect(theirs.zoom).toBe(1)
     expect(await failure(link.ask('zoom', { profile, tab: theirs.id, zoom: 2 }))).toBe('no_tab')
     for (const x of [t, other, theirs]) await close(x.id)
@@ -462,7 +613,6 @@ describe.skipIf(!exe)('around the page', () => {
       lane: 'a_one',
       tab: null,
       url: `${odd.url}/form`,
-      person: false,
     })
     const third = await make('owner', theirs.id)
     expect(third.opener).toBeNull()

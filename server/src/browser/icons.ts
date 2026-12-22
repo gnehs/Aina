@@ -4,7 +4,7 @@
  * browser context of its own fetches and paints, with no cookies and nothing of the person's in it. Only
  * pixels come back.
  */
-import { createHash } from 'node:crypto'
+import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Json } from './cdp'
@@ -16,23 +16,34 @@ export const iconPolicy = {
   paintMs: 2_000,
   idleMs: 20_000,
   freshMs: 7 * 86_400_000,
+  /** Longest address of a picture, and longest picture in place of one. */
+  link: 4_000,
+  data: 32_000,
 } as const
 
+/**
+ * What a page of aina asks for an icon by. Another one each time this program starts, or one who knows how it is
+ * made could try the addresses of sites and learn which the person has been to.
+ */
 export type IconKey = string
+/** The file's name. It stays on the disk. */
+type FileName = string
 /** The blank page. `hear` is told its events. */
 export type Painter = {
   readonly send: (method: string, params?: Json, timeoutMs?: number) => Promise<Json>
   hear: (method: string, params: Json) => void
   readonly close: () => void
+  /** It crashed, and answers nothing any more. */
+  isDead: boolean
 }
 
 type Link = { readonly url: string; readonly type: string; readonly sizes: string }
 const isLink = (l: unknown): l is Link =>
   typeof l === 'object' && l !== null && ['url', 'type', 'sizes'].every((k) => typeof Reflect.get(l, k) === 'string')
 /** Runs in the page, in a world its scripts cannot reach. */
-const linksInPage = `[...document.querySelectorAll('link[rel]')].filter((l) => /(^|\\s)icon(\\s|$)/i.test(l.rel) && l.href && l.href.length < 100000).slice(0, 8).map((l) => ({ url: l.href, type: l.type.slice(0, 60), sizes: l.sizes.value.slice(0, 60) }))`
+const linksInPage = `[...document.querySelectorAll('link[rel]')].filter((l) => /(^|\\s)icon(\\s|$)/i.test(l.rel) && l.href && l.href.length <= (/^data:/i.test(l.href) ? ${iconPolicy.data} : ${iconPolicy.link})).slice(0, 8).map((l) => ({ url: l.href, type: l.type.slice(0, 60), sizes: l.sizes.value.slice(0, 60) }))`
 
-const keyOf = (url: string): IconKey => createHash('sha256').update(url).digest('hex').slice(0, 24)
+const nameOf = (url: string): FileName => createHash('sha256').update(url).digest('hex').slice(0, 24)
 
 /** Best first: a picture near the size it is shown at, then any, and a drawing last. */
 function inOrder(links: readonly Link[], page: string): string[] {
@@ -42,7 +53,7 @@ function inOrder(links: readonly Link[], page: string): string[] {
     if (!sides.length) return 1000
     return Math.min(...sides.map((s) => (s >= iconSize ? s - iconSize : 1500 - s)))
   }
-  const usable = links.filter(({ url }) => /^data:/i.test(url) || (/^https?:/i.test(url) && url.length < 4000))
+  const usable = links.filter(({ url }) => /^(data|https?):/i.test(url))
   const best = usable.toSorted((a, b) => rank(a) - rank(b)).map((l) => l.url)
   return [...new Set([...best.slice(0, 3), new URL('/favicon.ico', page).href])]
 }
@@ -87,6 +98,7 @@ function fetchIcon(p: Painter, url: string): Promise<Buffer | null> {
       resolve(body)
     }
     p.hear = (method, params) => {
+      if (p.isDead) return done(null)
       if (method !== 'Fetch.requestPaused') return
       const { requestId, responseStatusCode: status } = params
       if (typeof status === 'number' && status >= 300 && status < 400) {
@@ -122,9 +134,11 @@ async function paint(p: Painter, url: string): Promise<Buffer | null> {
 }
 
 export function createIcons(dir: string, open: () => Promise<Painter>) {
-  const pathOf = (key: IconKey) => join(dir, `${key}.png`)
+  const pathOf = (name: FileName) => join(dir, `${name}.png`)
+  const salt = randomBytes(16)
+  const keyOf = (name: FileName): IconKey => createHmac('sha256', salt).update(name).digest('hex').slice(0, 24)
   /** Not asked for again until Chromium starts anew. */
-  const failed = new Set<IconKey>()
+  const failed = new Set<FileName>()
   /** Off once a drawing took too long: Chromium may still be at it, and a second would only add to that. */
   let drawings = true
 
@@ -142,9 +156,11 @@ export function createIcons(dir: string, open: () => Promise<Painter>) {
   }
   let queue: Promise<unknown> = Promise.resolve()
   /** One at a time: the page has one request in the air, and that is the one it is told of. */
-  function withPainter<T>(work: (p: Painter) => Promise<T>): Promise<T> {
+  function withPainter<T>(isWanted: () => boolean, work: (p: Painter) => Promise<T>): Promise<T | 'unwanted'> {
     const mine = queue.then(async () => {
+      if (!isWanted()) return 'unwanted'
       wait(null)
+      if ((await painter?.catch(() => null))?.isDead) putAway()
       painter ??= open()
       try {
         const out = await work(await painter)
@@ -159,8 +175,8 @@ export function createIcons(dir: string, open: () => Promise<Painter>) {
     return mine
   }
 
-  const pictureOf = (url: string) =>
-    withPainter(async (p) => {
+  const pictureOf = (url: string, isWanted: () => boolean) =>
+    withPainter(isWanted, async (p) => {
       const file = /^data:/i.test(url) ? fromData(url) : await fetchIcon(p, url)
       const ready = file && readyToPaint(file)
       if (!ready || (ready.type === 'svg' && !drawings)) return null
@@ -172,48 +188,75 @@ export function createIcons(dir: string, open: () => Promise<Painter>) {
       }
     }).catch(() => null)
 
-  function keep(key: IconKey, png: Buffer) {
+  function keep(name: FileName, png: Buffer) {
     if (!existsSync(dirname(dir))) return
     mkdirSync(dir, { recursive: true, mode: 0o700 })
-    writeFileSync(`${pathOf(key)}.new`, png, { mode: 0o600 })
-    renameSync(`${pathOf(key)}.new`, pathOf(key))
+    writeFileSync(`${pathOf(name)}.new`, png, { mode: 0o600 })
+    renameSync(`${pathOf(name)}.new`, pathOf(name))
     const all = readdirSync(dir)
     if (all.length <= iconPolicy.kept) return
     const byAge = all.map((name) => ({ name, at: statSync(join(dir, name)).mtimeMs })).sort((a, b) => a.at - b.at)
     for (const { name } of byAge.slice(0, all.length - iconPolicy.kept)) rmSync(join(dir, name), { force: true })
   }
 
-  /** A page asks as it opens and again once it has loaded. A second request for the same picture, begun while
-   * the first is still ending, would be taken for it and never heard of. */
-  const asking = new Map<IconKey, Promise<IconKey | null>>()
-  function one(url: string): Promise<IconKey | null> {
-    const key = keyOf(url)
-    const asked = asking.get(key) ?? make(url, key).finally(() => asking.delete(key))
-    asking.set(key, asked)
-    return asked
-  }
-  async function make(url: string, key: IconKey): Promise<IconKey | null> {
-    if (existsSync(pathOf(key)) && Date.now() - statSync(pathOf(key)).mtimeMs < iconPolicy.freshMs) return key
-    if (failed.has(key)) return null
-    const png = await pictureOf(url)
-    if (png) keep(key, png)
-    else if (failed.size < 2000) failed.add(key)
-    return png && key
+  /**
+   * Two tabs may be at the same site. A second request for the same picture, begun while the first is still
+   * ending, would be taken for it and never heard of. It is fetched when its turn comes if one of them still
+   * shows that site.
+   */
+  type Asked = { readonly by: (() => boolean)[]; readonly name: Promise<FileName | null> }
+  const asking = new Map<FileName, Asked>()
+  function one(url: string, isThere: () => boolean): Promise<FileName | null> {
+    const name = nameOf(url)
+    const asked = asking.get(name)
+    if (asked) {
+      asked.by.push(isThere)
+      return asked.name
+    }
+    if (existsSync(pathOf(name)) && Date.now() - statSync(pathOf(name)).mtimeMs < iconPolicy.freshMs)
+      return Promise.resolve(name)
+    if (failed.has(name)) return Promise.resolve(null)
+    const by = [isThere]
+    const isWanted = () => {
+      const wanted = by.some((there) => there())
+      if (!wanted) asking.delete(name)
+      return wanted
+    }
+    const made = pictureOf(url, isWanted).then((png) => {
+      if (png === 'unwanted') return null
+      asking.delete(name)
+      if (png) keep(name, png)
+      else if (failed.size < 2000) failed.add(name)
+      return png && name
+    })
+    asking.set(name, { by, name: made })
+    return made
   }
 
   return {
-    /** The icon of a page, by the links in it. `inPage` runs an expression in the page. */
-    async of(page: string, inPage: (expression: string) => Promise<unknown>): Promise<IconKey | null> {
+    /**
+     * The icon of a page, by the links in it. `inPage` runs an expression in the page. Given up as soon as
+     * `isThere` says that the tab shows something else.
+     */
+    async of(
+      page: string,
+      inPage: (expression: string) => Promise<unknown>,
+      isThere: () => boolean,
+    ): Promise<IconKey | null> {
       if (!/^https?:/i.test(page) || !URL.canParse(page)) return null
       const links = await inPage(linksInPage).catch(() => null)
       for (const url of inOrder(Array.isArray(links) ? links.filter(isLink) : [], page)) {
-        const key = await one(url)
-        if (key) return key
+        if (!isThere()) return null
+        const name = await one(url, isThere)
+        if (name) return keyOf(name)
       }
       return null
     },
-    read: (key: IconKey): Buffer | null =>
-      /^[0-9a-f]{24}$/.test(key) && existsSync(pathOf(key)) ? readFileSync(pathOf(key)) : null,
+    read(key: IconKey): Buffer | null {
+      if (!/^[0-9a-f]{24}$/.test(key) || !existsSync(dir)) return null
+      const file = readdirSync(dir).find((f) => f.endsWith('.png') && keyOf(f.slice(0, -4)) === key)
+      return file === undefined ? null : readFileSync(join(dir, file))
+    },
     /** Chromium is gone, and its blank page with it. */
     drop() {
       wait(null)

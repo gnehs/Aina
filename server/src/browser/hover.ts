@@ -1,6 +1,7 @@
 /**
  * What is under the pointer, told by the page as it changes: asking on every move would be a round trip
- * each time. It runs beside the page's own scripts, which can neither see it nor call what it calls.
+ * each time. It runs beside the page's own scripts, which can neither see it nor call what it calls, and it
+ * hears only what a hand did: a page can make moves up, and without end.
  */
 
 import { cursors, longest, type Under } from '../core/browse-view'
@@ -39,11 +40,33 @@ export const underScript = `(() => {
     for (let a = el; a; a = up(a)) if (/^(a|area)$/.test(a.localName) && a.href) { link = String(a.href.baseVal ?? a.href).slice(0, ${longest.link}); break }
     tell(cursorOf(el, e.clientX, e.clientY).slice(0, 20), link)
   }
-  const later = (e) => { const { clientX, clientY } = e, path = e.composedPath(); event = { clientX, clientY, composedPath: () => path }; timer ||= setTimeout(look, 30) }
+  const later = (e) => { if (!e.isTrusted) return; const { clientX, clientY } = e, path = e.composedPath(); event = { clientX, clientY, composedPath: () => path }; timer ||= setTimeout(look, 30) }
   addEventListener('mousemove', later, { capture: true, passive: true })
   addEventListener('mouseover', later, { capture: true, passive: true })
-  document.addEventListener('mouseout', (e) => { if (!e.relatedTarget) { event = null; tell('default', null) } }, { capture: true, passive: true })
+  document.addEventListener('mouseout', (e) => { if (e.isTrusted && !e.relatedTarget) { event = null; tell('default', null) } }, { capture: true, passive: true })
 })()`
+
+/** The most often one tab's pointer is told of. */
+export const underMs = 50
+
+/** Tells the first at once, and after that at most one every `ms`: always the last there was. */
+export function eased<K extends object, V>(ms: number, tell: (of: K, value: V) => void) {
+  const waiting = new WeakMap<K, { next: V | null }>()
+  return function say(of: K, value: V) {
+    const w = waiting.get(of)
+    if (w) {
+      w.next = value
+      return
+    }
+    const mine: { next: V | null } = { next: null }
+    waiting.set(of, mine)
+    tell(of, value)
+    setTimeout(() => {
+      waiting.delete(of)
+      if (mine.next !== null) say(of, mine.next)
+    }, ms)
+  }
+}
 
 /** null: not something this page's watcher could have said. */
 export function underFrom(payload: string): Under | null {

@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, wri
 import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { hideAppKeys, isAppAddress, isNextOf } from '../core/app-tab'
-import { type FindStep, type Found, longest, type Trouble } from '../core/browse-view'
+import { type FindStep, type Found, longest } from '../core/browse-view'
 import { cleanName } from '../core/filename'
 import type { Refusal } from '../core/reach'
 import { type ProxyOptions, type ProxyServer, startProxy } from '../programs/proxy'
@@ -22,7 +22,7 @@ import type { AgentLook, AgentSeen, DevtoolsAnswer, DevtoolsWant } from './devto
 import { createFind } from './find'
 import { createFrames, type Frames, isolatedWorld, type Place } from './frames'
 import type { Graphics } from './graphics'
-import { underBinding, underFrom, underScript } from './hover'
+import { eased, underBinding, underFrom, underMs, underScript } from './hover'
 import { createIcons, type IconKey, type Painter } from './icons'
 import { identityOf, launchChromium, viewport, windowBar } from './launch'
 import {
@@ -45,8 +45,9 @@ import {
 } from './protocol'
 import { filledFields, keyOf, readPage } from './reading'
 import { script } from './script'
-import { cut, plain } from './shown'
-import { codeInPage, createTurnedAway, type NoWay, targetOf, troubleFrom } from './trouble'
+import { cut } from './shown'
+import { createTravel, type Whereabouts, webUrl, whereabouts } from './travel'
+import { createTurnedAway, type NoWay, targetOf } from './trouble'
 import { createZooms, siteOf } from './zooms'
 
 /** The running side of a tab. */
@@ -60,12 +61,9 @@ export type Page = {
   readonly workers: Map<string, { readonly target: string; readonly url: string }>
   readonly send: (method: string, params?: Json, session?: string, timeoutMs?: number) => Promise<Json>
 }
-export type Tab = {
+export type Tab = Readonly<Whereabouts> & {
   readonly id: TabId
   readonly lane: LaneId
-  url: string
-  title: string
-  loading: boolean
   page: Page | null
   /** Element numbers. They keep counting for as long as the tab lives, so an old one never means a new element. */
   readonly refs: Map<ElementRef, Place>
@@ -93,17 +91,7 @@ export type Tab = {
   waking: Promise<Page> | null
   /** Its page while that is being made. */
   opening: Promise<Page> | null
-  /** Made here and never been anywhere: Chromium calls it about:blank, which is not where it is. */
-  blank: boolean
-  /** Where the person sent it, until something comes of that. */
-  pending: string | null
-  /** Counts the times the person sent it somewhere: only the last one matters. */
-  visits: number
-  loadingSince: number
-  icon: IconKey | null
-  beside: { readonly back: boolean; readonly forward: boolean }
   zoom: number
-  trouble: Trouble | null
   /** Where such a tab was when a person took over, and where it is again once they give it back. */
   back: string
 }
@@ -160,13 +148,6 @@ const heldTargets = [{ type: 'iframe' }, { type: 'worker' }]
 const frameMs = 50
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
-const webUrl = (url: string) => /^https?:\/\//i.test(url)
-/** Longer ones are not kept: cut short, an address leads somewhere else. */
-const longestUrl = 32_000
-const keptUrl = (url: string) =>
-  url.length <= longestUrl ? url : webUrl(url) && URL.canParse(url) ? `${new URL(url).origin}/` : url.slice(0, 100)
-/** What a tab may show: the web, a blank page, and Chromium's own page for a site that did not answer. */
-const mayShow = (url: string) => url === '' || /^(https?|blob|data|chrome-error):|^about:(blank|srcdoc)/i.test(url)
 
 function writePrivate(path: string, content: string) {
   writeFileSync(`${path}.new`, content, { mode: 0o600 })
@@ -228,9 +209,7 @@ export function createChrome(opts: ChromeOptions) {
   const makeTab = (id: TabId, lane: LaneId, url: string, title: string): Tab => ({
     id,
     lane,
-    url,
-    title,
-    loading: false,
+    ...whereabouts(url, title),
     page: null,
     refs: new Map(),
     refByPlace: new Map(),
@@ -249,14 +228,7 @@ export function createChrome(opts: ChromeOptions) {
     context: null,
     waking: null,
     opening: null,
-    blank: true,
-    pending: null,
-    visits: 0,
-    loadingSince: 0,
-    icon: null,
-    beside: { back: false, forward: false },
     zoom: 1,
-    trouble: null,
     back: '',
   })
   const saved = readJson<{ next: number; tabs: { id: string; lane: string; url: string; title: string }[] }>(
@@ -427,7 +399,7 @@ export function createChrome(opts: ChromeOptions) {
     t.page?.cast.drop()
     if (t.page) appRequests.forget(t.page)
     t.page = null
-    t.loading = false
+    travel.asleep(t)
     t.refs.clear()
     t.refByPlace.clear()
     t.sealed.clear()
@@ -436,10 +408,6 @@ export function createChrome(opts: ChromeOptions) {
     t.context = null
     t.waking = null
     t.opening = null
-    if (t.pending !== null) t.url = keptUrl(t.pending)
-    t.pending = null
-    t.blank = true
-    t.beside = { back: false, forward: false }
     t.tools?.asleep()
   }
 
@@ -610,7 +578,8 @@ export function createChrome(opts: ChromeOptions) {
   }
   async function startOver(t: Tab) {
     const ended = shut(t)
-    Object.assign(t, { url: t.back, title: '', size: null })
+    travel.putAt(t, t.back)
+    t.size = null
     await ended
   }
   /** Ends the tab's page, with whatever that kept and still asks for. */
@@ -666,7 +635,12 @@ export function createChrome(opts: ChromeOptions) {
   async function openPage(t: Tab): Promise<Page> {
     const { cdp } = await ensure()
     if (t.page) return t.page
-    const { target, session } = await makeTarget(cdp, () => contextFor(t, cdp))
+    const { target, session } = await makeTarget(cdp, () => contextFor(t, cdp)).catch((e: unknown) => {
+      const { context } = t
+      t.context = null
+      if (context) void dispose(context)
+      throw e
+    })
     await adopt(t, target, session, cdp)
     if (!tabs.has(t.id)) {
       await cdp.send('Target.closeTarget', { targetId: target }).catch(() => undefined)
@@ -681,45 +655,53 @@ export function createChrome(opts: ChromeOptions) {
     const cdp = running?.cdp
     if (!cdp) throw new BrowserFailure('crashed')
     const { browserContextId } = await cdp.send('Target.createBrowserContext', {})
-    await cdp.send('Browser.setDownloadBehavior', { ...refuseDownloads, browserContextId })
-    const { session } = await makeTarget(cdp, async () => ({ browserContextId, background: true }))
+    const own = String(browserContextId)
+    const { session } = await cdp
+      .send('Browser.setDownloadBehavior', { ...refuseDownloads, browserContextId })
+      .then(() => makeTarget(cdp, async () => ({ browserContextId, background: true })))
+      .catch((e: unknown) => {
+        void dispose(own)
+        throw e
+      })
     const is: Painter = {
       send: (method, params = {}, timeoutMs) => cdp.send(method, params, session, timeoutMs),
       hear: () => undefined,
+      isDead: false,
       close() {
         if (painter?.is === is) painter = null
-        void cdp.send('Target.disposeBrowserContext', { browserContextId }).catch(() => undefined)
+        void dispose(own)
       },
     }
     painter = { session, is }
-    await is.send('Runtime.runIfWaitingForDebugger')
-    await is.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Response' }] })
+    try {
+      await is.send('Runtime.runIfWaitingForDebugger')
+      await is.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Response' }] })
+    } catch (e) {
+      is.close()
+      throw e
+    }
     return is
   }
 
+  const travel = createTravel({
+    settleMs: lanePolicy.settleMs,
+    createPage,
+    targetInfo: async (targetId) => {
+      const r = await running?.cdp.send('Target.getTargetInfo', { targetId }).catch(() => null)
+      return r ? (r.targetInfo as Json) : null
+    },
+    turnedAway,
+    icons,
+    moved(t, url) {
+      t.page?.find.forget()
+      void applyZoom(t, url)
+    },
+    changed: tabsChanged,
+  })
   /** The tab's page, started and showing its address if it was asleep. */
   async function wake(t: Tab): Promise<Page> {
     await ensure()
-    if (t.waking) return t.waking
-    if (t.page) return t.page
-    const waking = startPage(t).finally(() => {
-      if (!t.page) t.loading = false
-      if (t.waking === waking) t.waking = null
-    })
-    t.waking = waking
-    return waking
-  }
-  async function startPage(t: Tab): Promise<Page> {
-    const { url, visits } = t
-    if (webUrl(url)) t.loading = true
-    tabsChanged()
-    const page = await createPage(t)
-    // Not back to where it was if the person has sent it elsewhere meanwhile.
-    if (webUrl(url) && t.visits === visits) {
-      await page.send('Page.navigate', { url }).catch(() => undefined)
-      await settle(t)
-    }
-    return page
+    return travel.wake(t)
   }
 
   /** Brings the tab to the front of its window: one behind another draws nothing. */
@@ -727,94 +709,6 @@ export function createChrome(opts: ChromeOptions) {
     const page = await wake(t)
     await page.send('Page.bringToFront').catch(() => undefined)
     return page
-  }
-
-  async function settle(t: Tab, signal?: AbortSignal) {
-    const until = Date.now() + lanePolicy.settleMs
-    await sleep(250)
-    while (t.loading && Date.now() < until && t.page && !signal?.aborted) await sleep(50)
-    await sleep(150)
-    await lookAgain(t)
-  }
-
-  /** Chromium announces a new address with the title it has then, often none, and is silent once it is known. */
-  async function lookAgain(t: Tab): Promise<void> {
-    const target = t.page?.target
-    const now = target && (await running?.cdp.send('Target.getTargetInfo', { targetId: target }).catch(() => null))
-    if (now) onInfo(now.targetInfo as Json)
-  }
-
-  /** For the person. Answered once there is a page to send there. */
-  async function sendTo(t: Tab, url: string) {
-    const mine = ++t.visits
-    Object.assign(t, { pending: url, loading: true, trouble: null })
-    tabsChanged()
-    try {
-      const page = await createPage(t)
-      if (t.visits === mine) void goTo(t, page, url)
-    } catch (e) {
-      if (t.visits === mine) t.loading = false
-      tabsChanged()
-      throw e
-    }
-  }
-  async function goTo(t: Tab, page: Page, url: string) {
-    const mine = t.visits
-    // As long as the site keeps it waiting: the person can stop it.
-    const r = await page
-      .send('Page.navigate', { url }, page.session, 600_000)
-      .catch((e: unknown) => ({ errorText: String(e), loaderId: undefined }))
-    if (t.visits !== mine || t.page !== page) return
-    // A place in the same document, a download, or stopped before anything came of it.
-    if (r.loaderId === undefined || r.errorText === 'net::ERR_ABORTED') t.loading = false
-    t.pending = null
-    tabsChanged()
-  }
-
-  /** A document has taken the tab: what it is, or why there is none. */
-  async function arrived(t: Tab, page: Page, url: string, failed: boolean) {
-    if (!mayShow(url) || (t.blank && url === 'about:blank')) return
-    t.pending = null
-    t.blank = false
-    t.trouble = null
-    page.find.forget()
-    if (siteOf(url) !== siteOf(t.url)) t.icon = null
-    t.url = keptUrl(url)
-    void applyZoom(t, url)
-    void lookBeside(t)
-    tabsChanged()
-    if (!webUrl(url)) return
-    // The proxy meets a site's name a moment before the page is said to be loading.
-    const why = turnedAway.since(t.loadingSince - 1_000).findLast((x) => x.target === targetOf(url))?.why ?? null
-    if (!why && !failed) return
-    const code = failed ? await inTop(page, codeInPage).catch(() => '') : ''
-    if (t.page !== page || t.pending !== null) return
-    t.trouble = troubleFrom(url, why, String(code))
-    tabsChanged()
-  }
-  const inTop = (page: Page, expression: string) =>
-    page.frames.evaluate({ id: page.target, session: page.session }, expression, 2_000)
-
-  async function lookBeside(t: Tab) {
-    const { page } = t
-    if (!page) return
-    const [back, forward] = await Promise.all([entryBeside(page, 'back'), entryBeside(page, 'forward')]).catch(() => [
-      null,
-      null,
-    ])
-    if (t.page !== page || (t.beside.back === (back !== null) && t.beside.forward === (forward !== null))) return
-    t.beside = { back: back !== null, forward: forward !== null }
-    tabsChanged()
-  }
-
-  async function lookForIcon(t: Tab) {
-    const { page, url } = t
-    // A page an agent made asks aina for everything, and this would not go that way.
-    if (!page || t.app || t.trouble || !webUrl(url)) return
-    const icon = await icons.of(url, (expression) => inTop(page, expression)).catch(() => null)
-    if (t.page !== page || siteOf(t.url) !== siteOf(url) || icon === t.icon) return
-    t.icon = icon
-    tabsChanged()
   }
 
   /** Whether the tab shows nothing but the proxy's refusal. */
@@ -838,7 +732,10 @@ export function createChrome(opts: ChromeOptions) {
     const r = running
     if (!r) return
     const { method, params } = e
-    if (painter && e.sessionId === painter.session) return painter.is.hear(method, params)
+    if (painter && e.sessionId === painter.session) {
+      if (method === 'Inspector.targetCrashed') painter.is.isDead = true
+      return painter.is.hear(method, params)
+    }
     if (method === 'Target.attachedToTarget') return onAttached(params, e.sessionId, r.cdp)
     if (method === 'Target.detachedFromTarget') {
       const t = tabBySession(e.sessionId)
@@ -852,7 +749,12 @@ export function createChrome(opts: ChromeOptions) {
       if (t && stopping === null) void closeTab(t)
       return
     }
-    if (method === 'Target.targetInfoChanged') return onInfo(params.targetInfo as Json)
+    if (method === 'Target.targetInfoChanged') {
+      const info = params.targetInfo as Json
+      const t = tabByTarget(String(info.targetId))
+      if (t) travel.told(t, info)
+      return
+    }
     if (method === 'Browser.downloadProgress') return onDownload(params, r.cdp)
     const t = tabBySession(e.sessionId)
     if (t) onPageEvent(t, method, params, e.sessionId ?? '')
@@ -917,24 +819,9 @@ export function createChrome(opts: ChromeOptions) {
     const t = makeTab(`t${nextTab++}`, opener.lane, url, '')
     t.size = opener.size
     t.opener = opener.id
-    t.blank = false
+    travel.openedAt(t)
     tabs.set(t.id, t)
     void adopt(t, target, session, cdp)
-    tabsChanged()
-  }
-
-  function onInfo(info: Json) {
-    const t = tabByTarget(String(info.targetId))
-    if (!t) return
-    const url = String(info.url)
-    if (!mayShow(url)) {
-      void t.page?.send('Page.navigate', { url: 'about:blank' }).catch(() => undefined)
-      return
-    }
-    if (!url.startsWith('chrome-error:') && !t.blank) {
-      t.url = keptUrl(url)
-      t.title = plain(String(info.title ?? ''), longest.title)
-    }
     tabsChanged()
   }
 
@@ -953,27 +840,19 @@ export function createChrome(opts: ChromeOptions) {
         return
       case 'Page.frameStartedLoading':
       case 'Page.frameStoppedLoading':
-        if (params.frameId !== page.target) return
-        // The page it had stops as well when it is sent elsewhere.
-        if (t.pending !== null && method === 'Page.frameStoppedLoading') return
-        t.loading = method === 'Page.frameStartedLoading'
-        if (t.loading) t.loadingSince = Date.now()
-        else {
-          void lookAgain(t).then(() => lookForIcon(t))
-          void lookBeside(t)
-        }
-        return tabsChanged()
+        if (params.frameId === page.target) travel.loading(t, method === 'Page.frameStartedLoading')
+        return
       case 'Page.domContentEventFired':
-        if (session === page.session) void lookForIcon(t)
+        if (session === page.session) void travel.lookForIcon(t)
         return
       case 'Page.navigatedWithinDocument':
-        if (params.frameId === page.target) soon(t, lookBeside)
+        if (params.frameId === page.target) travel.movedWithin(t)
         return
       case 'Page.frameNavigated': {
         const frame = params.frame as FrameSeen
         hearUnder(page, session)
         if (frame.parentId !== undefined || session !== page.session) return
-        void arrived(
+        void travel.arrived(
           t,
           page,
           frame.unreachableUrl ?? frame.url + (frame.urlFragment ?? ''),
@@ -1020,28 +899,58 @@ export function createChrome(opts: ChromeOptions) {
         return
       }
       case 'Inspector.targetCrashed':
-        t.trouble = { ...troubleFrom(t.url, null, ''), kind: 'crashed' }
-        asleep(t)
-        return tabsChanged()
+        travel.crashed(t)
+        // What it leaves behind is given back: the dead page, and a browser context of its own.
+        return void shut(t)
     }
   }
 
-  /** A page can change its address without end: it is asked about at most this often. */
-  const waitingFor = new Set<Tab>()
-  function soon(t: Tab, look: (t: Tab) => Promise<void>) {
-    if (waitingFor.has(t)) return
-    waitingFor.add(t)
-    setTimeout(() => {
-      waitingFor.delete(t)
-      void look(t)
-    }, 200)
+  /** While a lane is on its way back to its agent, nothing new is marked on its pages. */
+  const givingBack = new Set<LaneId>()
+  async function giveBack(id: LaneId) {
+    for (const t of tabs.values()) {
+      if (t.lane === id && t.app) await startOver(t)
+      const { page } = t
+      if (t.lane !== id || !page) continue
+      if (t.dialogOpen) {
+        t.dialogOpen = false
+        await page.send('Page.handleJavaScriptDialog', { accept: false }).catch(() => undefined)
+      }
+      t.chooser = null
+      await page.find.wipe()
+      const found = await filledFields(readerOf(t, page))
+      for (const p of found.places) {
+        refOf(t)(p)
+        t.sealed.add(keyOf(p))
+      }
+      for (const s of found.secrets) if (s.length >= 4) secrets.add(s)
+      if (t.size) {
+        t.size = null
+        await applySize(t, page)
+      }
+    }
+    // What is still on its way here from before this moment was the person's as well.
+    Object.assign(laneOf(id), { human: false, givenBackAt: Date.now() + 1 })
+    await introduceAll(id)
+    for (const t of tabs.values()) {
+      // One that was woken while this went on was still made for the person.
+      if (t.lane === id) await setDownloads(t)
+      if (t.lane === id && t.app && t.watched)
+        void front(t).then(
+          () => cast(t),
+          () => undefined,
+        )
+    }
   }
 
   function onUnder(t: Tab, params: Json) {
     if (params.name !== underBinding || !t.watched || !laneOf(t.lane).human) return
-    const under = underFrom(String(params.payload))
-    if (under) emit('under', { profile, tab: t.id, ...under })
+    tellUnder(t, String(params.payload))
   }
+  const tellUnder = eased<Tab, string>(underMs, (t, payload) => {
+    const under = underFrom(payload)
+    if (under && t.watched && laneOf(t.lane).human && t.page) emit('under', { profile, tab: t.id, ...under })
+  })
 
   function onDialog(t: Tab, page: Page, session: string, params: Json) {
     const type = String(params.type)
@@ -1207,9 +1116,9 @@ export function createChrome(opts: ChromeOptions) {
      * Taken when a request arrives, before anything is waited for: a browser takes a second to start, and
      * an interrupt that comes meanwhile must end the request that is still waiting for it.
      */
-    turn(id: LaneId, person = false): AbortSignal {
+    turn(id: LaneId): AbortSignal {
       const lane = laneOf(id)
-      return lane.human && !person && id !== 'owner' ? AbortSignal.abort() : lane.abort.signal
+      return lane.human ? AbortSignal.abort() : lane.abort.signal
     },
 
     navigate: (lane: LaneId, turn: AbortSignal, id: TabId | null, url: string, app: AppTicket | null) =>
@@ -1222,8 +1131,6 @@ export function createChrome(opts: ChromeOptions) {
           if (mine.length >= most) throw new BrowserFailure('too_many_tabs', String(most))
           t = makeTab(`t${nextTab++}`, lane, '', '')
           t.app = app
-          // Laid out like the one the person has now, not redone once they see it.
-          if (lane === 'owner') t.size = mine.findLast((x) => x.size)?.size ?? null
           tabs.set(t.id, t)
         } else {
           t = tabOf(id, lane)
@@ -1245,9 +1152,9 @@ export function createChrome(opts: ChromeOptions) {
           const asked = targetOf(url)
           const host = asked.slice(0, asked.lastIndexOf(':'))
           const begun = Date.now()
-          t.visits++
+          travel.setOff(t)
           const r = await page.send('Page.navigate', { url })
-          await settle(t, signal)
+          await travel.settle(t, signal)
           const refused = refusedSince(begun)
           // The page itself was refused, or the address it was sent on to: the proxy's 403 is all it shows.
           const own = refused.find((r) => r.target === asked)
@@ -1278,7 +1185,7 @@ export function createChrome(opts: ChromeOptions) {
         if (mine.some((x) => x.id === beside)) t.opener = beside
         tabs.set(t.id, t)
         try {
-          if (url !== null) await sendTo(t, url)
+          if (url !== null) await travel.sendTo(t, url)
           return infoOf(t)
         } catch (e) {
           await closeTab(t)
@@ -1290,14 +1197,14 @@ export function createChrome(opts: ChromeOptions) {
       const t = tabOf(id, lane)
       if (url !== null) {
         if (t.app && !isAppAddress(t.app.base, url)) throw new BrowserFailure('app_tab')
-        await sendTo(t, url)
+        await travel.sendTo(t, url)
       }
       return infoOf(t)
     },
 
     async find(id: TabId, text: string, step: FindStep): Promise<Found> {
       const t = tabOf(id)
-      if (!laneOf(t.lane).human || !t.page) return { at: 0, count: 0 }
+      if (!laneOf(t.lane).human || givingBack.has(t.lane) || !t.page) return { at: 0, count: 0 }
       lastUsed = Date.now()
       return t.page.find.step(text.slice(0, longest.find), step)
     },
@@ -1341,7 +1248,7 @@ export function createChrome(opts: ChromeOptions) {
         const said = t.tools?.seq ?? 0
         const r = await act(scene(t, page, signal), action, pass, fileOf)
         if (r.blocked) return { blocked: masked(r.blocked) }
-        await settle(t, signal)
+        await travel.settle(t, signal)
         return {
           blocked: null,
           tab: infoOf(t),
@@ -1429,37 +1336,11 @@ export function createChrome(opts: ChromeOptions) {
 
     /** Must finish before the agent may ask anything: everything filled in so far becomes the person's own. */
     async seal(id: LaneId) {
-      for (const t of tabs.values()) {
-        if (t.lane === id && t.app) await startOver(t)
-        const { page } = t
-        if (t.lane !== id || !page) continue
-        if (t.dialogOpen) {
-          t.dialogOpen = false
-          await page.send('Page.handleJavaScriptDialog', { accept: false }).catch(() => undefined)
-        }
-        t.chooser = null
-        const found = await filledFields(readerOf(t, page))
-        for (const p of found.places) {
-          refOf(t)(p)
-          t.sealed.add(keyOf(p))
-        }
-        for (const s of found.secrets) if (s.length >= 4) secrets.add(s)
-        if (t.size) {
-          t.size = null
-          await applySize(t, page)
-        }
-      }
-      // What is still on its way here from before this moment was the person's as well.
-      Object.assign(laneOf(id), { human: false, givenBackAt: Date.now() + 1 })
-      await introduceAll(id)
-      for (const t of tabs.values()) {
-        // One that was woken while this went on was still made for the person.
-        if (t.lane === id) await setDownloads(t)
-        if (t.lane === id && t.app && t.watched)
-          void front(t).then(
-            () => cast(t),
-            () => undefined,
-          )
+      givingBack.add(id)
+      try {
+        await giveBack(id)
+      } finally {
+        givingBack.delete(id)
       }
     },
 
@@ -1482,7 +1363,7 @@ export function createChrome(opts: ChromeOptions) {
       if (!laneOf(t.lane).human) return
       lastUsed = Date.now()
       // What is there instead is Chromium's own page, or none: that is not what to load again.
-      if (input.type === 'go' && input.to.startsWith('reload') && t.trouble && running) return sendTo(t, t.url)
+      if (input.type === 'go' && input.to.startsWith('reload') && t.trouble && running) return travel.sendTo(t, t.url)
       const { page } = t
       if (!page) return
       if (input.type === 'pointer' && input.kind !== 'move') pressed = { tab: id, at: Date.now() }

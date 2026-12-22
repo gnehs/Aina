@@ -64,8 +64,13 @@ const inPage = `(() => {
     },
     end() {
       clear()
-      if (g.now) { const s = getSelection(); s?.removeAllRanges(); s?.addRange(g.now) }
+      if (g.now) { const s = getSelection(); s?.removeAllRanges(); s?.addRange(g.now); g.left = true }
       g.ranges = []; g.now = null
+    },
+    wipe() {
+      clear()
+      if (g.left) getSelection()?.removeAllRanges()
+      g.ranges = []; g.now = null; g.left = false
     },
   }
 })()`
@@ -142,6 +147,14 @@ export function createFind(frames: Frames) {
       const n = total()
       await show((now + (step === 'next' ? 1 : n - 1)) % n)
       return result()
+    },
+    /** Leaves nothing of what was looked for on the page, not even selected. Also what is being marked right now. */
+    async wipe() {
+      turn++
+      marked = []
+      words = ''
+      const all = await frames.list().catch(() => [])
+      await Promise.all(all.map((f) => run(f, 'wipe()')))
     },
     /** A document is gone, and the marks in it. */
     forget() {
