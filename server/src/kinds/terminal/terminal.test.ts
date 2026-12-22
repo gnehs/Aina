@@ -4,225 +4,14 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { TerminalSink } from '../../actions/terminal'
 import type { Outcome } from '../../core/errors'
-import type { Link } from '../../terminal/link'
-import {
-  type CommandInfo,
-  type Problem,
-  type RequestName,
-  type Rules,
-  type TerminalEvent,
-  TerminalFailure,
-} from '../../terminal/protocol'
+import { type RequestName, TerminalFailure } from '../../terminal/protocol'
+import { codeOf, desk, messageOf, type State, until, valueIn } from '../../testing/fake-terminal'
 import { cleanupTempDirs } from '../../testing/tmp'
 import { createWorld, type TestUser } from '../../testing/world'
 
 afterEach(cleanupTempDirs)
 
-const tools = ['run_command', 'check_command', 'read_file', 'write_file', 'copy_file']
-const limits = {
-  ...{ commands: 4, processes: 200, memoryMb: 2048, diskMb: 10_240 },
-  ...{ idleMinutes: 30, defaultMinutes: 10, maxMinutes: 60 },
-}
-
-/** Stands in for the terminal program. A command writes what `says` answers; one with `sleep` in it runs on. */
-function fakeProgram() {
-  const commands = new Map<string, { project: string; info: CommandInfo; output: Buffer }>()
-  const files = new Map<string, Buffer>()
-  const calls: { name: RequestName; input: Record<string, unknown> }[] = []
-  let tell: (e: TerminalEvent) => void = () => undefined
-  let closed: () => void = () => undefined
-  let next = 0
-  const self = {
-    calls,
-    files,
-    up: true,
-    problem: null as Problem | null,
-    says: (command: string): string => `ran ${command}\n`,
-    /** What happens in the world while the program is still busy with a request. */
-    meanwhile: null as ((name: RequestName) => unknown) | null,
-    rules: () => calls.findLast((c) => c.name === 'rules' || c.name === 'run')?.input.rules as Rules,
-    stopped: () => calls.filter((c) => c.name === 'stop').map((c) => c.input.id),
-    connect: (onEvent: typeof tell, onClose: typeof closed): Link => {
-      tell = onEvent
-      closed = onClose
-      return link
-    },
-    tell: (e: TerminalEvent) => tell(e),
-    write(id: string, data: string) {
-      const c = found(id)
-      c.output = Buffer.concat([c.output, Buffer.from(data)])
-      c.info = { ...c.info, written: c.output.length }
-      tell({ event: 'output', value: { project: c.project, id, written: c.info.written } })
-    },
-    end(id: string, code: number | null, why: 'exited' | 'stopped' | 'lost' = 'exited') {
-      const c = found(id)
-      c.info = { ...c.info, end: { at: new Date().toISOString(), code, why } }
-      tell({ event: 'command', value: { project: c.project, command: c.info } })
-      return c.info
-    },
-    /** The number its end is written down under. */
-    changeOf: (id: string): string => JSON.parse(found(id).info.tag).change,
-    drop() {
-      self.up = false
-      closed()
-    },
-    /** A new program in its place, which knows nothing of what ran before. */
-    restart() {
-      self.drop()
-      commands.clear()
-      self.up = true
-    },
-  }
-  const found = (id: string) => commands.get(id) ?? raise('unknown_command')
-  const raise = (...a: ConstructorParameters<typeof TerminalFailure>): never => {
-    throw new TerminalFailure(...a)
-  }
-  function start(kind: 'command' | 'shell', i: Record<string, unknown>) {
-    const id = String(++next).padStart(8, '0')
-    const text = String(i.text ?? '')
-    // Before anything it does, as with a real one.
-    const startedAt = new Date().toISOString()
-    const output = Buffer.from(kind === 'command' ? self.says(text) : '~ $ ')
-    const info: CommandInfo = {
-      ...{ id, kind, text, tag: String(i.tag), startedAt, end: null },
-      written: output.length,
-    }
-    commands.set(id, { project: String(i.project), info, output })
-    tell({ event: 'command', value: { project: String(i.project), command: info } })
-    return kind === 'command' && !text.includes('sleep') ? self.end(id, 0) : info
-  }
-  function usual(name: RequestName, i: Record<string, unknown>, sent: Buffer): { value: unknown; body?: Buffer } {
-    const path = String(i.path ?? '').replace(/^~?\/?/, '~/')
-    switch (name) {
-      case 'hello':
-        return { value: { kind: 'linux', problem: self.problem, detail: 'why', limits } }
-      case 'run':
-      case 'shell':
-        return { value: start(name === 'run' ? 'command' : 'shell', i) }
-      case 'wait':
-        return { value: found(String(i.id)).info }
-      case 'stop':
-        return {
-          value: found(String(i.id)).info.end ? found(String(i.id)).info : self.end(String(i.id), null, 'stopped'),
-        }
-      case 'stop_project':
-        for (const c of commands.values())
-          if (c.project === i.project && !c.info.end) self.end(c.info.id, null, 'stopped')
-        return { value: {} }
-      case 'list': {
-        const mine = [...commands.values()].filter((c) => c.project === i.project).map((c) => c.info)
-        return { value: { commands: mine, usage: { memoryMb: mine.length ? 12 : 0, diskMb: 3 } } }
-      }
-      case 'output': {
-        const { output, info } = found(String(i.id))
-        const from = Number(i.from)
-        return { value: { from, written: info.written }, body: output.subarray(from, from + Number(i.max)) }
-      }
-      case 'read_file': {
-        const body = files.get(path) ?? raise('no_file', path)
-        return { value: { path, size: body.length }, body }
-      }
-      case 'write_file':
-        files.set(path, sent)
-        return { value: { path, size: sent.length } }
-      case 'put_start':
-        files.set(path, Buffer.alloc(0))
-        return { value: { transfer: path } }
-      case 'put_piece':
-        files.set(String(i.transfer), Buffer.concat([files.get(String(i.transfer)) ?? raise('internal'), sent]))
-        return { value: {} }
-      case 'put_end':
-        return { value: { path: i.transfer } }
-      case 'take_start':
-        return { value: { transfer: path, path, size: (files.get(path) ?? raise('no_file', path)).length } }
-      case 'take_piece':
-        return { value: { last: true }, body: files.get(String(i.transfer)) ?? raise('internal') }
-      default:
-        return { value: {} }
-    }
-  }
-  const link: Link = {
-    async ask(name, input, body) {
-      const i = input as Record<string, unknown>
-      calls.push({ name, input: i })
-      if (!self.up) throw new TerminalFailure('crashed', 'program')
-      if (self.meanwhile) await self.meanwhile(name)
-      return { body: Buffer.alloc(0), ...usual(name, i, Buffer.from(body ?? [])) } as never
-    },
-    get connected() {
-      return self.up
-    },
-    stop: async () => undefined,
-  }
-  return self
-}
-
-async function desk(over: { node?: boolean } = {}) {
-  const program = fakeProgram()
-  const w = createWorld(undefined, { terminalLink: program.connect })
-  const ann = w.user('小安', { admin: true })
-  const bob = w.user('阿寶')
-  const cat = w.user('小貓')
-  const project = await w.createProject(ann)
-  w.grant(bob, project, 'develop', ann)
-  w.grant(cat, project, 'use', ann)
-  let nodeId = ''
-  if (over.node !== false) {
-    const { basis } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })
-    const made = { projectId: project, basis, parentId: null, kind: 'terminal', title: '終端機' }
-    nodeId = (await w.ok<{ id: string }>(ann.session, 'tree.create_node', made)).id
-  }
-  await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: true })
-  const agent = w.agent(bob, 'Rakazo', { grants: [{ project, role: 'develop' }] })
-  const session = w.agentSession(agent)
-  /** The terminal's place in the tree, taken away or put back. */
-  const node = async (what: 'delete' | 'restore') => {
-    const { basis } = await w.ok<Tree>(bob.session, 'projects.get', { projectId: project })
-    return w.ok(bob.session, `tree.${what}_node`, { projectId: project, basis, nodeId })
-  }
-  const act = <T = Report>(action: string, input: Record<string, unknown> = {}) =>
-    w.invoke(session, action, { projectId: project, ...input }) as Promise<Outcome<T>>
-  const run = (command: string, input: Record<string, unknown> = {}) =>
-    act('terminal.run', { command, waitSeconds: 0, reason: '測試', ...input })
-  const as = (who: TestUser, action: string, input: Record<string, unknown> = {}) =>
-    w.invoke(who.session, action, { projectId: project, ...input })
-  const state = (who: TestUser) => w.ok<State>(who.session, 'terminal.state', { projectId: project })
-  const history = (who: { session: TestUser['session'] }) =>
-    w.ok<{ changes: Change[] }>(who.session, 'history.list_changes', { projectId: project })
-  return { w, program, ann, bob, cat, project, agent, session, act, run, as, state, history, node }
-}
-type Tree = { basis: number }
-type Report = {
-  id: string
-  output: string
-  exitCode?: number | null
-  running?: boolean
-  blocked?: { host: string; hint: string }[]
-}
-type Change = { action: string; reason: string | null; detail: Record<string, unknown> | null; actor: { kind: string } }
-type State = {
-  problem: string | null
-  running: string[]
-  inside: null | {
-    commands: { id: string; kind: string; text: string; by: string; end: unknown }[]
-    otherShells: number
-    agents: { agentId: string; paused: boolean; mayPause: boolean }[]
-    mayAllow: boolean
-    sites: string[]
-    addresses: { id: string; host: string; allowed: boolean }[]
-    blocked: { host: string; count: number }[]
-  }
-}
-const messageOf = (r: Outcome<unknown>) => (r.ok ? 'ok' : r.error.message)
-const codeOf = (r: Outcome<unknown>) => (r.ok ? 'ok' : r.error.code)
-const valueIn = <T>(r: Outcome<T>): T => {
-  if (!r.ok) throw new Error(r.error.message)
-  return r.value
-}
-const until = async (what: () => boolean, ms = 4_000) => {
-  for (const end = Date.now() + ms; !what() && Date.now() < end; ) await Bun.sleep(10)
-  expect(what()).toBe(true)
-}
+const tools = ['run_command', 'check_command', 'read_file', 'write_file', 'edit_file', 'copy_file']
 
 describe('who may use the terminal', () => {
   test('develop is needed, and a stranger’s project does not exist', async () => {
@@ -236,7 +25,7 @@ describe('who may use the terminal', () => {
     w.close()
   })
 
-  test('the five tools are listed, and people cannot call them', async () => {
+  test('the six tools are listed, and people cannot call them', async () => {
     const { w, session, as, bob } = await desk()
     const mcp = await w.mcp(session)
     expect((await mcp.tools()).filter((t) => tools.includes(t)).sort()).toEqual([...tools].sort())
@@ -285,6 +74,15 @@ describe('who may use the terminal', () => {
       w.close()
     }
   }, 20_000)
+})
+
+test('timeout is in seconds, and the program’s own when not said', async () => {
+  const { w, run, program } = await desk()
+  await run('ls')
+  await run('ls', { timeout: 90 })
+  expect(codeOf(await run('ls', { timeout: 0 }))).toBe('invalid')
+  expect(program.calls.filter((c) => c.name === 'run').map((c) => c.input.minutes)).toEqual([null, 1.5])
+  w.close()
 })
 
 describe('pausing', () => {
@@ -384,9 +182,9 @@ describe('losing the right to it while the program is busy', () => {
     check_command: { at: 'wait', make: ({ act }, id) => act('terminal.check', { id, all: true }) },
     read_file: { at: 'read_file', make: ({ act }) => act('terminal.read_file', { path: 'secret' }) },
     'read_file of nothing': { at: 'read_file', make: ({ act }) => act('terminal.read_file', { path: 'gone' }) },
-    'write_file in place': {
+    edit_file: {
       at: 'read_file',
-      make: ({ act }) => act('terminal.write_file', { path: 'secret', find: 'SECRET', replace: 'x', reason: '測試' }),
+      make: ({ act }) => act('terminal.edit_file', { path: 'secret', oldText: 'SECRET', newText: 'x', reason: '測試' }),
     },
     'copy_file to the library': {
       at: 'take_piece',
@@ -550,24 +348,27 @@ describe('commands', () => {
 })
 
 describe('files', () => {
-  test('read in parts, and written whole or in place', async () => {
+  test('read in parts, written whole and edited in place', async () => {
     const { w, act, program } = await desk()
     const lines = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`)
     program.files.set('~/a.txt', Buffer.from(`${lines.join('\n')}\n`))
-    expect(valueIn(await act<object>('terminal.read_file', { path: 'a.txt', line: 3, lines: 2 }))).toEqual({
+    expect(valueIn(await act<object>('terminal.read_file', { path: 'a.txt', offset: 3, limit: 2 }))).toEqual({
       ...{ path: '~/a.txt', text: 'line 3\nline 4', next: 5, lines: 10 },
     })
-    expect(valueIn(await act<object>('terminal.read_file', { path: 'a.txt', line: 9 }))).toEqual({
+    expect(valueIn(await act<object>('terminal.read_file', { path: 'a.txt', offset: 9 }))).toEqual({
       ...{ path: '~/a.txt', text: 'line 9\nline 10' },
     })
-    const edit = (find: string, more = {}) =>
-      act('terminal.write_file', { path: 'a.txt', find, replace: '$& x', reason: '測試', ...more })
+    const edit = (oldText: string) =>
+      act('terminal.edit_file', { path: 'a.txt', oldText, newText: '$& x', reason: '測試' })
     expect(messageOf(await edit('nowhere'))).toContain('找不到')
-    expect(messageOf(await edit('line'))).toContain('出現 10 次')
+    expect(messageOf(await edit('line'))).toContain('不只一次')
     expect(codeOf(await edit('line 7'))).toBe('ok')
     // The replacement is taken as it is, `$&` too.
     expect(program.files.get('~/a.txt')?.toString()).toContain('line 6\n$& x\nline 8')
-    expect(codeOf(await act('terminal.write_file', { path: 'a.txt', find: 'x', reason: '測試' }))).toBe('invalid')
+    const old = { path: 'a.txt', find: 'line 1', replace: 'x', reason: '測試' }
+    expect(codeOf(await act('terminal.write_file', old))).toBe('invalid')
+    expect(codeOf(await act('terminal.write_file', { path: 'new/b.txt', content: '', reason: '測試' }))).toBe('ok')
+    expect(program.files.get('~/new/b.txt')?.length).toBe(0)
     program.files.set('~/b.bin', Buffer.from([1, 0, 2]))
     expect(messageOf(await act('terminal.read_file', { path: 'b.bin' }))).toContain('不是文字檔')
     expect(messageOf(await act('terminal.read_file', { path: 'gone' }))).toContain('~/gone')
@@ -587,21 +388,14 @@ describe('files', () => {
     w.close()
   })
 
-  test('a replacement that would make the file too large is refused before it is made', async () => {
+  test('an edit that would make the file too large is refused, counted in bytes', async () => {
     const { w, act, program } = await desk()
-    const replaceAll = (path: string, replace: string) =>
-      act('terminal.write_file', { path, find: 'x', replace, all: true, reason: '測試' })
-    program.files.set('~/small', Buffer.from('x'.repeat(100)))
-    expect(messageOf(await replaceAll('small', 'y'.repeat(1_000_000)))).toContain('超過')
-    // Counted in bytes, as the limit is.
-    expect(messageOf(await replaceAll('small', '字'.repeat(20_000)))).toContain('超過')
-    expect(program.calls.some((c) => c.name === 'write_file')).toBe(false)
-    expect(codeOf(await replaceAll('small', '字'.repeat(17_000)))).toBe('ok')
-    expect(program.files.get('~/small')?.length).toBe(100 * 17_000 * 3)
-    // As many matches as a file can hold, and nothing added.
-    program.files.set('~/full', Buffer.alloc(5 * 1024 * 1024, 'x'))
-    expect(messageOf(await replaceAll('full', 'yy'))).toContain('超過')
-    expect(codeOf(await replaceAll('full', 'y'))).toBe('ok')
+    const edit = (newText: string) => act('terminal.edit_file', { path: 'full', oldText: '!', newText, reason: '測試' })
+    const full = Buffer.concat([Buffer.alloc(5 * 1024 * 1024 - 2, 'x'), Buffer.from('!')])
+    program.files.set('~/full', full)
+    expect(messageOf(await edit('字'))).toContain('超過')
+    expect(program.files.get('~/full')).toEqual(full)
+    expect(codeOf(await edit('yy'))).toBe('ok')
     w.close()
   })
 
@@ -609,15 +403,15 @@ describe('files', () => {
     const { w, act, program } = await desk()
     const big5 = Buffer.from([0xa4, 0xa4, 0xa4, 0xe5, 0x2c, ...Buffer.from('old')])
     program.files.set('~/data.csv', big5)
-    const edit = { path: 'data.csv', find: 'old', replace: 'new', reason: '測試' }
-    for (const r of [await act('terminal.read_file', { path: 'data.csv' }), await act('terminal.write_file', edit)]) {
+    const edit = { path: 'data.csv', oldText: 'old', newText: 'new', reason: '測試' }
+    for (const r of [await act('terminal.read_file', { path: 'data.csv' }), await act('terminal.edit_file', edit)]) {
       expect(messageOf(r)).toContain('UTF-8')
       expect(messageOf(r)).toContain('iconv')
     }
     expect(program.files.get('~/data.csv')).toEqual(big5)
     // A byte order mark is part of the file.
     program.files.set('~/data.csv', Buffer.from('\ufeff中文,old'))
-    expect(codeOf(await act('terminal.write_file', edit))).toBe('ok')
+    expect(codeOf(await act('terminal.edit_file', edit))).toBe('ok')
     expect(program.files.get('~/data.csv')?.toString()).toBe('\ufeff中文,new')
     w.close()
   })

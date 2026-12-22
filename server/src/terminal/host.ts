@@ -3,14 +3,18 @@
  * limits, behind one Unix socket. It answers one aina at a time, and when that connection ends everything
  * it runs ends with it. What commands wrote stays readable until the program itself ends.
  */
-import { statfsSync } from 'node:fs'
+import { lstatSync, mkdirSync, statfsSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Refusal } from '../core/reach'
 import type { Lookup } from '../programs/dial'
 import { createReach, type OwnName } from '../programs/reach'
 import { type Handlers, serveProgram } from '../programs/serve'
+import { type CheckedOut, checkedOut, checkoutScript } from './checkout'
+import { type Door, gitSettings, openDoor, repoHost } from './door'
 import { answerBytes, type FileAnswer, type FileJob, readAnswer } from './files'
 import { createOutput, type Output } from './output'
 import {
+  type Author,
   type CommandInfo,
   type EventName,
   type Events,
@@ -23,12 +27,13 @@ import {
   type Usage,
   type Why,
 } from './protocol'
-import { familyOf, type OwnProcess, type Place, type Sandbox, signal } from './sandbox'
+import { familyOf, type OwnProcess, type Place, quoted, type Sandbox, signal } from './sandbox'
 
 export type HostConfig = Lookup & {
   readonly socket: string
   readonly workspaces: string
   readonly runtime: string
+  readonly kit: string | null
   readonly limits: Limits
   readonly outputBytes: number
   /** Ended commands kept for each project. */
@@ -40,6 +45,8 @@ export type HostConfig = Lookup & {
   /** What a refused connection reads. */
   readonly explain: (host: string, why: Refusal) => string
   readonly self: readonly string[]
+  /** What a command's git reads once that command has ended. */
+  readonly gitExpired: string
   /** How long the file helper may take for its answer, or for one piece. */
   readonly fileJobMs: number
   readonly mayOpen?: (address: string) => boolean
@@ -65,6 +72,12 @@ type Project = {
   /** How often everything was told to stop. What was on its way in then must not start after it. */
   stops: number
   place: Promise<Place> | null
+  door: Door | null
+  /** A key for each command that runs, to what aina noted about it (door.ts). */
+  readonly keys: Map<string, string>
+  /** ~/app has what aina's main had then. undefined: not looked at yet. */
+  current: string | null | undefined
+  checkingOut: Promise<CheckedOut> | null
   closing: Promise<void> | null
   readonly commands: Map<string, Command>
   /** Let in, and not yet among the commands. */
@@ -80,9 +93,9 @@ type Project = {
   /** When it was last tried, also in vain. */
   measuredAt: number
 }
-type Input = {
+type Someone = { readonly tag: string; readonly author: Author }
+type Input = Someone & {
   readonly text: string
-  readonly tag: string
   readonly minutes: number
   readonly size?: { cols: number; rows: number }
 }
@@ -99,6 +112,7 @@ type Transfer = {
 const noRules: Rules = { sites: [], opened: [] }
 const eventMs = 16
 const graceMs = 1_500
+const checkoutMs = 60_000
 const prelude = 'umask 077\nexec 2>&1\n'
 
 /** At once when it was quiet, so typing is echoed without delay, then at most once in `ms`. */
@@ -126,6 +140,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   const projects = new Map<string, Project>()
   const transfers = new Map<string, Transfer>()
   const reach = createReach(config)
+  let doors = 0
   const problem: { problem: Problem; detail: string } | null = await sandbox.check()
 
   const emit = <N extends EventName>(event: N, value: Events[N]) => server.emit({ event, value } as TerminalEvent)
@@ -140,6 +155,10 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
         rulesAt: 0,
         stops: 0,
         place: null,
+        door: null,
+        keys: new Map(),
+        current: undefined,
+        checkingOut: null,
         closing: null,
         commands: new Map(),
         starting: { command: 0, shell: 0 },
@@ -170,8 +189,10 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     await p.closing
     p.usedAt = Date.now()
     if (!p.place) {
+      const door = openDoorOf(p)
       const opening = sandbox.open(p.id, {
         ...reach.lookup,
+        inner: { host: repoHost, socket: door.socket },
         policy: reach.policy({ sites: () => p.rules.sites, opened: () => p.rules.opened }),
         onRefused: ({ host, port }, why) => emit('refused', { project: p.id, host, port, why }),
         explain: ({ host }, why) => config.explain(host, why),
@@ -179,12 +200,55 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       p.place = opening
       opening.catch((e) => {
         failed(p)(e)
+        door.close()
         if (p.place === opening) p.place = null
       })
     }
     return p.place.catch(() => {
       throw new TerminalFailure('not_ready', 'system')
     })
+  }
+
+  function openDoorOf(p: Project) {
+    mkdirSync(config.runtime, { recursive: true })
+    const socket = join(config.runtime, `d${++doors}.sock`)
+    const door = openDoor({
+      socket,
+      tagOf: (key) => p.keys.get(key) ?? null,
+      ask: (request) => emit('git', { project: p.id, ...request }),
+      expired: config.gitExpired,
+    })
+    p.door = door
+    return { socket, close: door.close }
+  }
+  const exchangeOf = (project: string, id: string) => {
+    const door = projects.get(project)?.door
+    if (!door) throw new TerminalFailure('unknown_transfer')
+    return door.exchange(id)
+  }
+
+  /** For as long as something runs in someone's name: a key for its git, and what its shell is told first. */
+  function inNameOf(p: Project, place: Place, id: string, { tag, author }: Someone) {
+    const key = crypto.randomUUID()
+    const settings = `${id}.git`
+    const told = {
+      GIT_CONFIG_SYSTEM: place.script(settings, gitSettings(key, place.env.http_proxy ?? '')),
+      GIT_AUTHOR_NAME: author.name,
+      GIT_AUTHOR_EMAIL: author.email,
+      GIT_COMMITTER_NAME: author.name,
+      GIT_COMMITTER_EMAIL: author.email,
+    }
+    p.keys.set(key, tag)
+    return {
+      /** In the script and not in what the program is started with: that everyone on the machine can read. */
+      exports: Object.entries(told)
+        .map(([k, v]) => `export ${k}=${quoted(v)}\n`)
+        .join(''),
+      end() {
+        p.keys.delete(key)
+        place.dropScript(settings)
+      },
+    }
   }
 
   /** They hold from the moment this is called. The promise is for the connections they no longer cover. */
@@ -208,7 +272,10 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       for (const c of open) c.why ??= why
       for (const [id, t] of transfers) if (t.project === p.id) dropTransfer(id)
       const opened = await place.catch(() => null)
+      p.keys.clear()
       await opened?.close().catch(failed(p))
+      p.door?.close()
+      p.door = null
       await Promise.all(open.map((c) => c.ended))
       p.place = null
       p.usage = { ...p.usage, memoryMb: 0 }
@@ -278,16 +345,23 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       tell()
     }
 
-    const script = kind === 'command' ? place.script(`${id}.sh`, `${prelude}${input.text}\n`) : null
-    const { argv, cwd, env } = await place.enter(
-      script
-        ? ['/bin/bash', '--noprofile', '--norc', script]
-        : ['/bin/bash', '--noprofile', '--rcfile', shellRc(place), '-i'],
-      {
-        cwd: place.home,
-        env: script ? { ...place.env, PAGER: 'cat', GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0' } : place.env,
-      },
-    )
+    const name = inNameOf(p, place, id, input)
+    const file = `${id}.sh`
+    const typed = kind === 'shell'
+    const script = place.script(file, `${name.exports}${typed ? shellRc : `${prelude}${input.text}\n`}`)
+    const forget = () => {
+      name.end()
+      place.dropScript(file)
+    }
+    const { argv, cwd, env } = await place
+      .enter(
+        typed ? ['/bin/bash', '--noprofile', '--rcfile', script, '-i'] : ['/bin/bash', '--noprofile', '--norc', script],
+        { cwd: place.home, env: typed ? place.env : { ...place.env, ...unattended } },
+      )
+      .catch((e) => {
+        forget()
+        throw e
+      })
     const begun = Date.now()
     let write: Command['write'] = () => undefined
     let resize: Command['resize'] = () => undefined
@@ -333,10 +407,10 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     }
     const finish = async () => {
       const code = await proc.exited
+      forget()
       // What it started ends with it, or `npm start &` would run on with nobody to see it.
       await endFamily(place, proc.pid)
       await Promise.race([drained, Bun.sleep(500)])
-      if (script) place.dropScript(`${id}.sh`)
       clearTimeout(timer)
       const why = command.why ?? 'exited'
       command.info = {
@@ -361,8 +435,35 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   }
 
   // No history file: the folder is the whole project's, what a person types in their shell is not.
-  const shellRc = (place: Place) =>
-    place.script('shell.rc', "umask 077\nPS1='\\w \\$ '\nPROMPT_DIRTRIM=3\nunset HISTFILE\n")
+  const shellRc = "umask 077\nPS1='\\w \\$ '\nPROMPT_DIRTRIM=3\nunset HISTFILE\n"
+  const unattended = { PAGER: 'cat', GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0' }
+
+  /** Not a command of anyone's: it shows nowhere, and only says how it went. */
+  async function checkout(p: Project, place: Place, who: Someone, head: string | null): Promise<CheckedOut> {
+    const id = `checkout-${crypto.randomUUID().slice(0, 8)}`
+    const name = inNameOf(p, place, id, who)
+    const file = `${id}.sh`
+    try {
+      const script = place.script(file, `${name.exports}${checkoutScript(head)}`)
+      const { argv, cwd, env } = await place.enter(['/bin/bash', '--noprofile', '--norc', script], {
+        cwd: place.home,
+        env: { ...place.env, ...unattended },
+      })
+      const child = Bun.spawn([...argv], { cwd, env, stdio: ['ignore', 'ignore', 'pipe'], detached: true })
+      place.started(child.pid)
+      p.helpers.add(child.pid)
+      const timer = setTimeout(() => endJob(child), checkoutMs)
+      const said = new Response(child.stderr).text()
+      const state = checkedOut(await child.exited)
+      clearTimeout(timer)
+      p.helpers.delete(child.pid)
+      if (state === 'failed') log(`terminal ${p.id}: no repo at ~/app: ${(await said).trim().slice(-500)}`)
+      return state
+    } finally {
+      name.end()
+      place.dropScript(file)
+    }
+  }
 
   function forgetOld(p: Project) {
     const old = [...p.commands.values()].filter((c) => c.info.end)
@@ -575,14 +676,31 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       detail: problem?.detail ?? '',
       limits,
     }),
-    async run({ project, text, tag, minutes, ...rules }) {
+    async run({ project, text, tag, author, minutes, ...rules }) {
       const p = projectOf(project)
       const given = Math.min(minutes ?? limits.defaultMinutes, limits.maxMinutes)
-      return infoOf(await start(p, 'command', { text, tag, minutes: given }, rules))
+      return infoOf(await start(p, 'command', { text, tag, author, minutes: given }, rules))
     },
-    async shell({ project, tag, cols, rows, ...rules }) {
+    async shell({ project, tag, author, cols, rows, ...rules }) {
       const p = projectOf(project)
-      return infoOf(await start(p, 'shell', { text: '', tag, minutes: 1, size: { cols, rows } }, rules))
+      return infoOf(await start(p, 'shell', { text: '', tag, author, minutes: 1, size: { cols, rows } }, rules))
+    },
+    async checkout({ project, tag, author, head, rules, rulesAt }) {
+      const p = projectOf(project)
+      const cut = setRules(p, rules, rulesAt)
+      const place = await placeOf(p)
+      await cut
+      if (p.current === head && lstatSync(join(place.home, 'app'), { throwIfNoEntry: false })) return { state: 'ready' }
+      // Two at once would be in each other's way. Whoever comes second gets the first one's answer.
+      p.checkingOut ??= checkout(p, place, { tag, author }, head)
+        .then((state) => {
+          p.current = state === 'ready' ? head : undefined
+          return state
+        })
+        .finally(() => {
+          p.checkingOut = null
+        })
+      return { state: await p.checkingOut }
     },
     async wait({ project, id, ms }) {
       const c = commandOf(project, id)
@@ -692,6 +810,20 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     },
     drop_transfer({ transfer }) {
       dropTransfer(transfer)
+      return {}
+    },
+    async git_take({ project, exchange }) {
+      const piece = await exchangeOf(project, exchange).take()
+      return piece ? { value: { last: false }, body: piece } : { last: true }
+    },
+    git_answer({ project, exchange, status, type }) {
+      exchangeOf(project, exchange).head(status, type)
+      return {}
+    },
+    async git_give({ project, exchange, last }, body) {
+      const e = exchangeOf(project, exchange)
+      if (body.length) await e.give(body)
+      if (last) e.end()
       return {}
     },
     async stop_project({ project }) {

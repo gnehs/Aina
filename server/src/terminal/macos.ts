@@ -2,13 +2,22 @@
  * A Mac, for trying Aina out: `sandbox-exec` around each command. Weaker than Linux, because everything
  * runs as the person who started Aina, so it is off unless AINA_TERMINAL=macos asks for it.
  */
-import { chmodSync, existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { startProxy } from '../programs/proxy'
 import { profile } from './macos-profile'
 import type { Problem } from './protocol'
-import { commonEnv, familyOf, folderKb, type OwnProcess, type Place, type Sandbox, signal } from './sandbox'
+import { commonEnv, familyOf, folderKb, linkKit, type OwnProcess, type Place, type Sandbox, signal } from './sandbox'
 
 const path = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
 
@@ -54,9 +63,19 @@ function reachesClipboard(run: (script: string) => Bun.SyncSubprocess<'pipe', 'p
   return null
 }
 
+/** Where the packages really are: the kit is links into Aina's own node_modules, and to its sdk. */
+function kitFolders(kit: string | null): string[] {
+  if (!kit) return []
+  const names = ['*', '@*/*'].flatMap((g) => [...new Bun.Glob(g).scanSync({ cwd: kit, onlyFiles: false })])
+  const real = names.map((n) => realpathSync(join(kit, n)).replace(/^(.*?\/node_modules)\/.*$/, '$1'))
+  return [...new Set([realpathSync(kit), ...real])]
+}
+
 export function createMacos(opts: {
   readonly workspaces: string
   readonly runtime: string
+  /** The packages every project finds (sandbox.ts), or null for none. */
+  readonly kit: string | null
   readonly processes: number
   readonly log: (message: string) => void
   /** Added to the profile, to try what happens when it no longer holds. */
@@ -72,6 +91,10 @@ export function createMacos(opts: {
   // The real tools, not the ones that ask Xcode where they are and want to write a cache outside.
   const own = developer ? ['usr/bin', 'Toolchains/XcodeDefault.xctoolchain/usr/bin'].map((p) => join(developer, p)) : []
   const tools = [...own, dirname(process.execPath), ...path].filter((p) => existsSync(p))
+  if (opts.kit) tools.push(join(opts.kit, '.bin'))
+  // As in the image: what asks for Node gets Bun, unless this Mac has a Node.
+  const nodeIsBun = join(opts.runtime, 'bin')
+  tools.push(nodeIsBun)
   const sdk = developer
     ? Bun.spawnSync(['/usr/bin/xcrun', '--show-sdk-path'], { stderr: 'ignore' }).stdout.toString().trim()
     : ''
@@ -83,7 +106,15 @@ export function createMacos(opts: {
     '-D',
     `RUN=${join(realpathSync(opts.runtime), home.split('/').at(-1) ?? '')}`,
     '-p',
-    profile({ port, read: [realpathSync(process.execPath), join(import.meta.dir, '..')] }) + (opts.moreRules ?? ''),
+    profile({
+      port,
+      read: [
+        realpathSync(process.execPath),
+        join(import.meta.dir, '..'),
+        join(realpathSync(opts.workspaces), 'node_modules'),
+      ],
+      run: kitFolders(opts.kit),
+    }) + (opts.moreRules ?? ''),
     ...argv,
   ]
 
@@ -125,8 +156,10 @@ export function createMacos(opts: {
       const no = (problem: Problem, detail = '') => ({ problem, detail })
       if (process.platform !== 'darwin' || !existsSync('/usr/bin/sandbox-exec')) return no('system')
       mkdirSync(opts.workspaces, { recursive: true, mode: 0o700 })
+      linkKit(opts.workspaces, opts.kit)
       rmSync(opts.runtime, { recursive: true, force: true })
-      mkdirSync(opts.runtime, { recursive: true, mode: 0o700 })
+      mkdirSync(nodeIsBun, { recursive: true, mode: 0o700 })
+      symlinkSync(process.execPath, join(nodeIsBun, 'node'))
       const [mine, other] = ['.probe-a', '.probe-b'].map((n) => join(realpathSync(opts.workspaces), n))
       if (!mine || !other) return no('system')
       for (const dir of [mine, other]) mkdirSync(dir, { recursive: true })
@@ -168,7 +201,7 @@ export function createMacos(opts: {
       const place: Place = {
         home,
         env: {
-          ...commonEnv(home, proxy.port),
+          ...commonEnv(home, proxy.port, opts.kit),
           LANG: 'en_US.UTF-8',
           BASH_SILENCE_DEPRECATION_WARNING: '1',
           ...(sdk ? { SDKROOT: sdk } : {}),

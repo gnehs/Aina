@@ -336,11 +336,17 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         browserLink(site.browser ?? null, { users: paths.users, siteUrl, opened: openTo('browser') }, onEvent)),
     log: (message) => console.warn(message),
   })
+  const git = createGitRoutes(apps)
   const terminal = createTerminal({
     aina,
     stores,
     gate,
     files,
+    repo: apps.code.main,
+    git: async (grantee, projectId, request, path) => {
+      const session = resumeSession(aina, grantee, now(), { kind: 'git' })
+      return session && git(session, request, projectId, path)
+    },
     resume: (grantee) => resumeSession(aina, grantee, now()),
     finishUpload,
     connect:
@@ -503,7 +509,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         files: files.web,
         exports: exported.web,
         apps: appSite,
-        git: createGitRoutes(apps),
+        git,
         browser,
         terminal,
         hook: automation.hook,

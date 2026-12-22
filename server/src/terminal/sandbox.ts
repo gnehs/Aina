@@ -1,4 +1,6 @@
 /** Where a project's commands run. One way for Linux (linux.ts), a weaker one for a Mac (macos.ts). */
+import { existsSync, lstatSync, symlinkSync, unlinkSync } from 'node:fs'
+import { join } from 'node:path'
 import type { ProxyOptions } from '../programs/proxy'
 import type { Problem } from './protocol'
 
@@ -39,6 +41,9 @@ export type Place = {
 }
 export type Exit = Omit<ProxyOptions, 'socket'>
 
+/** One word of a shell script, whatever is in it. */
+export const quoted = (s: string) => `'${s.replaceAll("'", "'\\''")}'`
+
 export type Sandbox = {
   readonly kind: 'linux' | 'macos'
   /** Tries every promise this program makes about projects. Without them there is no terminal. */
@@ -55,7 +60,7 @@ export type Sandbox = {
 export const bridgePort = 3128
 
 /** The same words everywhere: programs disagree on which case they read. */
-export function commonEnv(home: string, proxyPort: number): Record<string, string> {
+export function commonEnv(home: string, proxyPort: number, kit: string | null): Record<string, string> {
   const proxy = `http://127.0.0.1:${proxyPort}`
   const direct = 'localhost,127.0.0.1,::1'
   return {
@@ -76,8 +81,20 @@ export function commonEnv(home: string, proxyPort: number): Record<string, strin
     // The folder is the only thing they can write, and nothing outside it is theirs to break.
     PIP_BREAK_SYSTEM_PACKAGES: '1',
     PIP_DISABLE_PIP_VERSION_CHECK: '1',
+    // Bun looks no further than a folder it may not list, as the one above every project's is.
+    ...(kit ? { NODE_PATH: kit } : {}),
     ...(process.env.TZ ? { TZ: process.env.TZ } : {}),
   }
+}
+
+/**
+ * What every project finds without a network: a folder named `node_modules` above its own, where Node, tsc and
+ * Vite look by themselves. The packages stand once on the machine and nobody can write to them.
+ */
+export function linkKit(workspaces: string, kit: string | null) {
+  const link = join(workspaces, 'node_modules')
+  if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(link)
+  if (kit && !existsSync(link)) symlinkSync(kit, link)
 }
 
 /** Everything `roots` started: by who started whom, and by session for what was left behind. */

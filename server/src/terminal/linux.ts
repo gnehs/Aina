@@ -26,6 +26,7 @@ import {
   bridgePort,
   commonEnv,
   folderKb,
+  linkKit,
   type OwnProcess,
   type Place,
   type Sandbox,
@@ -69,6 +70,8 @@ export function createLinux(opts: {
   /** Sockets and scripts, not on the data disk. Root's, so no project can put a link there. */
   readonly runtime: string
   readonly processes: number
+  /** The packages every project finds (sandbox.ts), or null for none. */
+  readonly kit: string | null
   /** This program, as started: it also is the bridge and the file helper. */
   readonly self: readonly string[]
   readonly log: (message: string) => void
@@ -108,6 +111,7 @@ export function createLinux(opts: {
     mkdirSync(opts.workspaces, { recursive: true })
     // Passed through by every project, listed by none.
     chmodSync(opts.workspaces, 0o711)
+    linkKit(opts.workspaces, opts.kit)
     rmSync(opts.runtime, { recursive: true, force: true })
     mkdirSync(opts.runtime, { recursive: true, mode: 0o711 })
     chmodSync(opts.runtime, 0o711)
@@ -257,7 +261,15 @@ export function createLinux(opts: {
 
       const place: Place = {
         home,
-        env: { ...commonEnv(home, bridgePort), PATH: `${home}/.local/bin:${home}/.bun/bin:${systemPath}` },
+        env: {
+          ...commonEnv(home, bridgePort, opts.kit),
+          PATH: [
+            `${home}/.local/bin`,
+            `${home}/.bun/bin`,
+            systemPath,
+            ...(opts.kit ? [join(opts.kit, '.bin')] : []),
+          ].join(':'),
+        },
         async enter(argv, within) {
           const holder = (await held()).pid ?? 0
           // A project that closed its folder to itself could never open it again: the way in ends there.

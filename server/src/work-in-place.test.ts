@@ -1,0 +1,245 @@
+/**
+ * git from inside the terminal against the real aina: a real git, through the real proxy and door, with
+ * only the program that keeps commands apart played by a stand-in. What that program does is tested where
+ * it runs (terminal/door.test.ts), and all of it together in web/scripts/verify-work-in-place.ts.
+ */
+import { afterEach, describe, expect, test } from 'bun:test'
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { NodeId } from './core/ids'
+import { startProxy } from './programs/proxy'
+import { gitSettings, openDoor, repoHost, repoUrl } from './terminal/door'
+import { createNode, overview, publish, runGit } from './testing/apps'
+import { codeOf, desk, valueIn } from './testing/fake-terminal'
+import { cleanupTempDirs, tempDir } from './testing/tmp'
+
+const open: (() => unknown)[] = []
+afterEach(async () => {
+  for (const close of open.splice(0)) await close()
+  await cleanupTempDirs()
+})
+
+/** A desk with an app, and a git that comes in as a command's does. */
+async function inside() {
+  const d = await desk()
+  const { w, program, project, session } = d
+  const app = (await createNode(w, session, project, 'app', '記帳')) as NodeId
+  const dir = tempDir('aina-in')
+  const socket = join(dir, 's.sock')
+  const keys = new Map<string, string>()
+  const from: { project: string; tag?: string } = { project }
+  /** Each piece of what git sends, before aina gets it. */
+  const during = { take: null as (() => unknown) | null }
+  program.meanwhile = async (name) => {
+    if (name !== 'git_take' || !during.take) return
+    const now = during.take
+    during.take = null
+    await now()
+  }
+  const door = openDoor({
+    socket,
+    tagOf: (key) => keys.get(key) ?? null,
+    ask: (request) => program.tell({ event: 'git', value: { ...request, ...from } }),
+    expired: 'ended\n',
+  })
+  program.door = door
+  const closed = { byName: () => 'aina' as const, byAddress: async () => 'aina' as const, trusts: () => false }
+  const proxy = await startProxy({ policy: closed, inner: { host: repoHost, socket } })
+  open.push(
+    () => door.close(),
+    () => proxy.stop(),
+    () => w.close(),
+  )
+  const clone = join(dir, 'app')
+  mkdirSync(clone)
+  /** git as command or shell `id` runs it, at ~/app. */
+  const gitOf = (id: string) => {
+    const started = program.calls.filter((c) => c.name === 'run' || c.name === 'shell')[Number(id) - 1]
+    const key = crypto.randomUUID()
+    keys.set(key, String(started?.input.tag))
+    const settings = join(dir, key)
+    writeFileSync(settings, gitSettings(key, `http://127.0.0.1:${proxy.port}`))
+    const env = { GIT_CONFIG_SYSTEM: settings, GIT_CONFIG_NOSYSTEM: '0' }
+    return (...args: string[]) => runGit(clone, args, undefined, env)
+  }
+  const command = async () => gitOf(valueIn(await d.run('sleep 60')).id)
+  const git = await command()
+  expect(await git('clone', '-q', repoUrl, '.')).toMatchObject({ code: 0 })
+  const main = `apps/${readdirSync(join(clone, 'apps'))[0]}/src/main.tsx`
+  const commit = async (source: string, message = '改畫面') => {
+    writeFileSync(join(clone, main), source)
+    expect(await git('commit', '-qam', message)).toMatchObject({ code: 0 })
+  }
+  const appNow = () => overview(w, session, project, app)
+  return { ...d, app, clone, main, git, gitOf, command, commit, appNow, during, from, closed: () => open.splice(0) }
+}
+type Inside = Awaited<ReturnType<typeof inside>>
+
+test('a push from a command is one from outside: same record, same build, and still nothing is live', async () => {
+  const d = await inside()
+  const { git, commit, appNow, history, bob, main } = d
+  await commit('export const x: number = \n', '故意寫錯')
+  const wrong = await git('push')
+  expect(wrong.code).toBe(0)
+  expect(wrong.out).toContain('remote: ')
+  expect(wrong.out).toContain(`${main}:`)
+  await commit("document.body.textContent = 'ok'\n", '修好')
+  const right = await git('push')
+  expect(right.out).toContain('remote: ')
+  expect(right.out).not.toContain(`${main}:`)
+  const { latest, live, howTo } = await appNow()
+  expect(latest).toMatchObject({ ok: true, message: '修好' })
+  expect(live).toBeNull()
+  expect(howTo).toContain('~/app')
+  d.program.problem = 'system'
+  d.program.restart()
+  const { howTo: elsewhere } = await appNow()
+  expect([elsewhere.includes('git clone'), elsewhere.includes('~/app')]).toEqual([true, false])
+  const [last] = (await history(bob)).changes.filter((c) => c.action === 'apps.push')
+  expect(last).toMatchObject({ reason: '修好', actor: { kind: 'agent', name: 'Rakazo' } })
+  // Publishing stays a person's.
+  expect(codeOf(await publish(d.w, { ...bob, session: d.session }, d.project, d.app, latest?.buildId ?? ''))).toBe(
+    'not_found',
+  )
+}, 30_000)
+
+test('what someone pushed meanwhile is refused, pulled and kept', async () => {
+  const { git, command, commit, gitOf, as, bob, clone } = await inside()
+  const shell = gitOf((valueIn(await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 })) as { id: string }).id)
+  await shell('commit', '-q', '--allow-empty', '-m', '人推的')
+  expect((await shell('push')).code).toBe(0)
+  await git('reset', '-q', '--hard', 'HEAD~1')
+  await commit('// mine\n', '我的')
+  const again = await command()
+  expect((await again('push')).out).toContain('[rejected]')
+  expect(await again('pull', '-q')).toMatchObject({ code: 0 })
+  expect(await again('push')).toMatchObject({ code: 0 })
+  expect((await runGit(clone, ['log', '--format=%s', '-2'])).out).toBe('我的\n人推的\n')
+}, 30_000)
+
+describe('the repo at ~/app', () => {
+  const asked = (d: Awaited<ReturnType<typeof desk>>) => d.program.calls.filter((c) => c.name === 'checkout')
+
+  test('is there before anything reads, writes or runs, in the name of whoever does', async () => {
+    const d = await desk()
+    const { w, act, run, as, bob, project, session, agent, program } = d
+    expect(codeOf(await run('ls'))).toBe('ok')
+    expect(asked(d)).toEqual([])
+    await createNode(w, session, project, 'app', '記帳')
+    program.files.set('~/a', Buffer.from('x'))
+    await act('terminal.read_file', { path: 'a' })
+    await act('terminal.write_file', { path: 'a', content: 'x', reason: '測試' })
+    await act('terminal.edit_file', { path: 'a', oldText: 'x', newText: 'y', reason: '測試' })
+    await act('terminal.copy_file', { to: 'library', path: 'a', reason: '測試' })
+    await run('ls')
+    await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 })
+    const names = program.calls
+      .map((c) => c.name)
+      .filter((n) => !['hello', 'list', 'wait', 'output', 'rules'].includes(n))
+    for (const next of ['read_file', 'write_file', 'take_start', 'run', 'shell'] as const) {
+      expect([next, names[names.lastIndexOf(next) - 1]]).toEqual([
+        next,
+        next === 'write_file' ? 'read_file' : 'checkout',
+      ])
+    }
+    expect(asked(d).map((c) => c.input.author)).toEqual([
+      ...Array(5).fill({ name: 'Rakazo', email: `${agent.id}@localhost` }),
+      { name: '阿寶', email: `${bob.id}@localhost` },
+    ])
+    expect(new Set(asked(d).map((c) => c.input.head))).toEqual(new Set([expect.stringMatching(/^[0-9a-f]{40}$/)]))
+    w.close()
+  })
+
+  test('an app this agent cannot see brings none, and a new one brings its folder', async () => {
+    const d = await desk()
+    const { w, run, project, ann, session } = d
+    const hidden = await createNode(w, ann.session, project, 'app', '機密')
+    w.hide(ann, project, hidden)
+    await run('ls')
+    expect(asked(d)).toEqual([])
+    await createNode(w, session, project, 'app', '一')
+    await run('ls')
+    await createNode(w, session, project, 'app', '二')
+    await run('ls')
+    const [one, two] = asked(d).map((c) => c.input.head)
+    expect(one).not.toBe(two)
+    w.close()
+  })
+
+  test('says when it is not what it should be, and the command runs all the same', async () => {
+    const { w, run, project, session, program } = await desk()
+    await createNode(w, session, project, 'app', '記帳')
+    expect(valueIn(await run('ls'))).not.toHaveProperty('repo')
+    for (const [state, says] of [
+      ['behind', 'git pull'],
+      ['other', '不是這個專案的 repo'],
+      ['failed', 'git clone'],
+    ] as const) {
+      program.repo = state
+      expect(valueIn(await run('ls'))).toMatchObject({ exitCode: 0, repo: expect.stringContaining(says) })
+    }
+    w.close()
+  })
+})
+
+describe('git from inside is refused at once, and says nothing of why', () => {
+  const losses: Record<string, (d: Inside) => unknown> = {
+    'a lower role': ({ w, agent, project, bob }) => w.aina.aina.setGrant({ agent: agent.id }, project, 'use', bob.id),
+    'out of the project': ({ w, bob, project }) => w.ok(bob.session, 'members.leave', { projectId: project }),
+    'no token': ({ w, bob, agent }) => w.ok(bob.session, 'agents.revoke', { agentId: agent.id }),
+    paused: ({ as, bob, agent }) => as(bob, 'terminal.pause', { agentId: agent.id, paused: true }),
+    'no terminal': ({ node }) => node('delete'),
+  }
+  for (const [how, lose] of Object.entries(losses)) {
+    test(`${how}: before it asks, and while a push is on its way`, async () => {
+      for (const late of [false, true]) {
+        const d = await inside()
+        const { git, commit, during } = d
+        const repo = d.w.aina.paths.project(d.project).appRepo
+        const head = async () => (await runGit(repo, ['rev-parse', 'main'])).out
+        await commit('// late\n')
+        const before = await head()
+        if (late) during.take = () => lose(d)
+        else await lose(d)
+        const pushed = await git('push')
+        expect(during.take).toBeNull()
+        expect([late, pushed.code]).not.toEqual([late, 0])
+        if (!late && how !== 'paused') expect(pushed.out).toContain('找不到這個 repo，或你沒有權限')
+        expect(pushed.out).not.toContain('記帳')
+        expect(await git('fetch')).toMatchObject({ code: 128 })
+        expect(await head()).toBe(before)
+        for (const close of d.closed()) await close()
+      }
+    }, 30_000)
+  }
+})
+
+test('an archived project takes no push, as from outside', async () => {
+  const { w, git, commit, ann, project } = await inside()
+  await commit('// late\n')
+  await w.ok(ann.session, 'projects.retire', { projectId: project })
+  expect((await git('push')).out).toContain('403')
+})
+
+test('a command of one project asks nothing of another’s repo, whatever the program says', async () => {
+  const { w, git, from, ann, program, project } = await inside()
+  const other = await w.createProject(ann, '別的')
+  await createNode(w, ann.session, other, 'terminal', '終端機')
+  await createNode(w, ann.session, other, 'app', '機密')
+  from.project = other
+  const refused = await git('ls-remote')
+  expect(refused).toMatchObject({ code: 128, out: expect.stringContaining('找不到這個 repo') })
+  // Nor with a note it wrote itself, for someone who may: it knows who that is, and not aina's seal.
+  const shell = await w.invoke(ann.session, 'terminal.open_shell', { projectId: other, cols: 80, rows: 24 })
+  const { id } = valueIn(shell) as { id: string }
+  const hers = String(program.calls.findLast((c) => c.name === 'shell')?.input.tag)
+  from.tag = hers
+  expect(await git('ls-remote')).toMatchObject({ code: 0 })
+  from.tag = JSON.stringify({ ...JSON.parse(hers), change: id })
+  expect(await git('ls-remote')).toEqual(refused)
+  from.tag = hers
+  from.project = project
+  expect(await git('ls-remote')).toEqual(refused)
+  from.project = w.unknownProjectId()
+  expect(await git('ls-remote')).toEqual(refused)
+})

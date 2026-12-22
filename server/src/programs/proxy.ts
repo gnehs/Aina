@@ -7,7 +7,7 @@
  */
 import { type AddressInfo, createServer, type Socket } from 'node:net'
 import type { Refusal, Target } from '../core/reach'
-import { type DialOptions, dial, type Unreachable, Unreached } from './dial'
+import { connectTo, type DialOptions, dial, type Unreachable, Unreached } from './dial'
 
 export type ProxyOptions = DialOptions & {
   readonly onRefused?: (target: Target, why: Refusal) => void
@@ -17,6 +17,8 @@ export type ProxyOptions = DialOptions & {
   readonly explain?: (target: Target, why: Refusal) => string
   /** A Unix socket to listen on instead of a port of loopback. */
   readonly socket?: string
+  /** A name of the program's own: what is asked of it over plain HTTP goes to a Unix socket, not to the network. */
+  readonly inner?: { readonly host: string; readonly socket: string }
 }
 
 const headLimit = 64 * 1024
@@ -80,11 +82,13 @@ export async function startProxy(o: ProxyOptions) {
     const target = tunnel ? targetOf(url, 443) : plain ? targetOf(plain[1] ?? '', 80) : null
     if (!target) return answer(client, '400 Bad Request')
 
-    let dialed: Awaited<ReturnType<typeof dial>>
+    const { inner } = o
+    const inside = inner && plain && target.host === inner.host && target.port === 80
+    let dialed: { readonly socket: Socket; readonly address: string | null } | Refusal
     try {
-      dialed = await dial(target, o)
+      dialed = inside ? { socket: await connectTo({ path: inner.socket }), address: null } : await dial(target, o)
     } catch (e) {
-      o.onUnreachable?.(target, e instanceof Unreached ? e.why : 'no_name')
+      o.onUnreachable?.(target, e instanceof Unreached ? e.why : 'no_answer')
       return answer(client, '502 Bad Gateway')
     }
     if (typeof dialed === 'string') {
@@ -94,7 +98,7 @@ export async function startProxy(o: ProxyOptions) {
     const { address } = dialed
     const up = dialed.socket
     sockets.add(up)
-    open.set(up, { target, address })
+    if (address !== null) open.set(up, { target, address })
     up.once('close', () => {
       sockets.delete(up)
       open.delete(up)
@@ -102,7 +106,7 @@ export async function startProxy(o: ProxyOptions) {
       if (!up.readableEnded) client.destroy()
     })
     // The policy may have changed while it was connecting.
-    if (client.destroyed || !(await stillAllowed(target, address))) return up.destroy()
+    if (client.destroyed || (address !== null && !(await stillAllowed(target, address)))) return up.destroy()
     up.on('error', () => client.destroy())
     client.once('close', () => up.destroy())
 

@@ -5,9 +5,15 @@
  * checks in macos.ts try those before any project may run, because Apple changes this without notice.
  */
 const quoted = (path: string) => JSON.stringify(path)
+const subpaths = (all: readonly string[]) => all.map((p) => `(subpath ${quoted(p)})`).join(' ')
 const developer = '/Applications/Xcode.app/Contents/Developer'
 
-export const profile = (o: { readonly port: number; readonly read: readonly string[] }) => `(version 1)
+export const profile = (o: {
+  readonly port: number
+  readonly read: readonly string[]
+  /** Read, and loaded as programs. */
+  readonly run: readonly string[]
+}) => `(version 1)
 (deny default)
 (import "system.sb")
 (allow process-fork process-exec)
@@ -19,10 +25,10 @@ export const profile = (o: { readonly port: number; readonly read: readonly stri
 (allow file-read* (literal "/") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/System")
   (subpath "/Library/Apple") (subpath "/Library/Developer") (subpath ${quoted(developer)})
   (literal "/private/var/db/xcode_select_link") (subpath "/private/etc") (subpath "/private/var/db/timezone")
-  (subpath "/private/var/select") (subpath "/dev") (subpath "/opt/homebrew") ${o.read.map((p) => `(subpath ${quoted(p)})`).join(' ')})
+  (subpath "/private/var/select") (subpath "/dev") (subpath "/opt/homebrew") ${subpaths([...o.read, ...o.run])})
 ; Homebrew keeps databases and settings of the person's own services here.
 (deny file-read* (subpath "/opt/homebrew/var") (subpath "/usr/local/var"))
-(allow file-map-executable (subpath "/usr") (subpath "/opt/homebrew") (subpath ${quoted(developer)}) (subpath "/Library/Developer"))
+(allow file-map-executable (subpath "/usr") (subpath "/opt/homebrew") (subpath ${quoted(developer)}) (subpath "/Library/Developer") ${subpaths(o.run)})
 (allow file-read* file-write* file-map-executable (subpath (param "HOME")))
 ; Not the folder as such: with a link in its place, this program would follow it the next time.
 (deny file-write-unlink file-write-create (literal (param "HOME")))
