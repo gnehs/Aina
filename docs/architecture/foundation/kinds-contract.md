@@ -174,3 +174,23 @@ CREATE TABLE _aina_doc_blocks (
 ## 不做
 
 依 `03-design-corrections.md`：不做解析器、OCR、`read_document`、`get_page_image`、`reparse_file`，不搜尋檔案內容和圖片文字。
+
+## 網頁 `app`
+
+在樹上，但程式和建置結果不在節點裡。設計見 `docs/decisions/13-apps-static.md`，理由在 rationale 第 220–235 條。`kinds/app/` 只有動作和表，做事的在 `server/src/apps/`。
+
+| 表 | 主鍵 | 內容 |
+|---|---|---|
+| `_aina_apps` | `node_id` | `dir`（repo 裡的資料夾名稱，建立後不改）、`live`（上線的建置，沒上線是 null） |
+| `_aina_app_repo` | `branch` | `head`：main 指到哪個 commit。git 的 ref 跟著它，不是反過來 |
+
+| 動作 | MCP 工具 | 角色 | 說明 |
+|---|---|---|---|
+| `apps.get` | `get_app` | view | repo、資料夾、寫法、最近一次建置、版本、上線版、執行時的錯誤。呼叫者有開發權限時，順便放進範本、補建漏掉的版本 |
+| `apps.request_publish` | `request_app_publish` | develop | 在最新一版留下說明，請人上線 |
+| `apps.publish` | 沒有，只有人能用 | owner | 上線、換回舊版（`buildId`），或下線（`null`） |
+| `apps.versions` | 沒有，網頁用 | view | 節點最後改變的版本 |
+
+建置和執行錯誤在 `log.db` 的 `app_builds`、`app_errors`，倒回時不變。
+
+測試在 `apps/build.test.ts`（惡意的建置輸入）、`apps/git.test.ts`（真的 git）、`apps/sites.test.ts`、`adapters/apps.test.ts`（登入、範圍、上線、倒回），瀏覽器情境是 `web/scripts/verify-apps.ts`。

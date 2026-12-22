@@ -21,10 +21,13 @@ const why: Record<FailureReason, string> = {
 }
 const about = (message: string): BuildIssue => ({ file: null, line: null, column: null, message, source: null })
 
-/** An app's source as static files, or why it could not be built. Whatever the source does, only its child pays. */
-export async function build(owner: string, input: BundleInput): Promise<BundleResult> {
+/**
+ * An app's source as static files, or why it could not be built. Whatever the source does, only its child
+ * pays. `again`: nothing is wrong with the source, so the same one is worth another try.
+ */
+export async function build(owner: string, input: BundleInput): Promise<BundleResult & { readonly again?: true }> {
   const r = await worker.run('bundle', owner, input)
-  if (!r.ok) return { ok: false, issues: [about(why[r.why])] }
+  if (!r.ok) return { ok: false, issues: [about(why[r.why])], ...(r.why === 'busy' && { again: true }) }
   if (!r.value.ok) return r.value
   const bytes = r.value.files.reduce((sum, f) => sum + (f.base64.length * 3) / 4, 0)
   return bytes > buildLimits.outputBytes ? { ok: false, issues: [about(text.apps.build.tooLarge)] } : r.value

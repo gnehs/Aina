@@ -425,6 +425,25 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 193. **套件只多一個 `docx`（MIT，`exports/doc.ts`）。** xlsx 用匯入已經在用的 ExcelJS，zip 用 JSZip。`web` 的 devDependencies 加了同版本的 `exceljs` 和 `jszip`，給 `verify-export.ts` 打開下載到的檔案。
 194. **待辦在 Word 裡是 `☐`、`☑` 字元。** `docx` 的核取方塊控制項，匯入用的 mammoth 讀不到，會整個消失。
 
+**Agent 寫的網頁（決定 13）**
+
+220. **分層表多了 `apps` 一層，在 `actions` 下面。** 還原點、動作和兩個轉接器都要用它，而它自己只需要 gate 和 changes。`kinds/app/` 只剩動作和節點的初始內容。
+221. **`Session` 多了 `app`，`via` 是 app 時一定有值。** 它是網頁宣告的範圍。`Gate` 用它收窄角色和可見範圍，committer 用它擋沒宣告的寫入，所以任何動作都不用自己檢查。`mintSession` 拒絕兩者不一致的組合。
+222. **網頁看不到「不給 Agent 看」的節點。** 網頁是 Agent 寫的，能把讀到的東西放進錯誤回報或另一個資料庫。只看打開的人的權限會讓隱藏失效。
+223. **動作要標 `app` 才開放給網頁，預設不開。** 契約測試逐一呼叫沒標的動作，都是 404。
+224. **`data.db` 是 main 的真相，git 的 ref 跟著它。** 推送經過 committer 記一筆，還原點因此自動包含 commit。寫入和移動 ref 之間當機，開專案時補上。repo 壞掉只印錯誤，不擋專案打開。
+225. **倒回時新增一個內容相同的 commit，不把 main 往回搬。** 往回搬之後，Agent 手上的 clone 就不能快轉。
+226. **推送和上線不能撤銷，寫成表的 `rules`。** Agent 可以撤銷別人的修改，否則就能用撤銷換掉上線的版本。
+227. **推送先進隔離區檢查。** `index-pack` 有大小和記憶體上限，樹在展開前先數，24 層互相重複的樹會在上限停下，不會列完。通過後把 pack 檔搬進 repo。
+228. **git 一律在 `/` 執行，不讀使用者和系統設定。** 子程序的工作目錄不能在 repo 裡：在惡意資料夾裡啟動 `bun` 時，它的 `bunfig.toml` 會被執行（實測過）。
+229. **平台的 cookie 在 HTTPS 網址改用 `__Host-`。** 名稱看的是伺服器設定的網址，不是請求自己說的。升級後用 HTTPS 的人要重新登入一次。
+230. **沒有登入時回一張會自動前進的頁面，不是 303。** Chromium 的 `Connection-Allowlist` 會擋所有重新導向（`ERR_UNSAFE_REDIRECT`），登入過期的網頁重新載入時會卡住。這張頁面沒有網頁的程式，只有它不帶這個標頭。
+231. **不可信的 `Bun.write(path, Bun.file(p).slice(n))`。** Bun 1.4.4 會忽略位移，寫出整個檔案。拆出 pack 時用 `createReadStream({ start })`。
+232. **`react` 是 `sdk/` 的依賴，不是 `server/` 的。** 伺服器只把它的檔案交給打包器。放在 server 時 Biome 會對後端套用 React 的規則。
+233. **同時建置太多而跳過的，不記下輸入。** 下次打開節點或呼叫 `get_app` 就會再建一次。其他失敗都要改程式才會好，不重試。
+234. **時間（M5 Pro，同時有別的工作在跑）。** `git push` 含檢查和建置約 0.35 秒。換回舊版約 0.1 秒。建置子程序用約 300 MB 記憶體。
+235. **套件只多一個 `esbuild-wasm`（MIT），加上給網頁用的 `react`、`react-dom`（MIT）。** Dockerfile 多裝 `git`。
+
 ## Open questions and risks
 
 - 建立還原點會卡住事件迴圈：1 GiB 專案第一個點約 8 秒，之後約 1.5 秒（第 61 條）。倒回整個 1 GiB 專案沒有量。要縮短得把切塊移到 worker，那需要第二條連線讀 data.db。

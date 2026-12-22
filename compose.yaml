@@ -14,6 +14,9 @@ services:
       # host's LAN IP or domain, e.g. AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d.
       # Several origins can be listed, separated by commas.
       AINA_ORIGIN: "${AINA_ORIGIN:-http://localhost:${AINA_PORT:-3000}}"
+      # Where the web pages your agents make are opened. Each gets a name of its own in place of {app}.
+      # Not needed when Aina is opened at localhost. The README says what DNS and the proxy need.
+      # AINA_APP_ORIGIN: "https://{app}.apps.example.com"
       # Port inside the container. Leave it at 3000 and change `ports` instead.
       PORT: "3000"
       # Owner of the files in /data. On Unraid this is usually 99 and 100 (nobody:users).
