@@ -1,3 +1,11 @@
+import {
+  AlertDialog,
+  AlertDialogBackdrop,
+  AlertDialogClose,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from '@ui-sdk/react/alert-dialog'
 import { Command, CommandInput, CommandItem, CommandList } from '@ui-sdk/react/command'
 import {
   Dialog,
@@ -8,13 +16,14 @@ import {
   DialogTitle,
 } from '@ui-sdk/react/dialog'
 import { FolderPlus, Search } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { folderProblem } from '../../../../server/src/core/filename'
 import type { ProjectId } from '../../domain'
-import { type FileInfo, inFolder, joinPath, library, parentOf } from '../../state/files'
+import { type FileInfo, inFolder, joinPath, parentOf } from '../../state/files'
 import { text } from '../../text'
 import { FileIcon } from './fileIcon'
 import type { Row } from './rows'
-import { TagEditor } from './Tags'
+import { addTags, TagEditor } from './Tags'
 
 export const whatOf = (rows: readonly Row[]) => {
   const [only] = rows
@@ -23,17 +32,17 @@ export const whatOf = (rows: readonly Row[]) => {
 
 /** Picks where to move files and folders: an existing folder, or a new one typed here. */
 export function MoveDialog({
-  projectId,
   rows,
   folder,
   folders,
+  onMove,
   onClose,
 }: {
-  projectId: ProjectId
   rows: readonly Row[] | null
   /** The folder on screen: a new name goes in it. */
   folder: string
   folders: readonly string[]
+  onMove: (to: string) => void
   onClose: () => void
 }) {
   const [query, setQuery] = useState('')
@@ -47,20 +56,15 @@ export function MoveDialog({
   const [first] = moving
   const from = first && moving.every((r) => home(r) === home(first)) ? home(first) : null
   const allowed = ['', ...folders].filter((f) => f !== from && !paths.some((p) => inFolder(f, p)))
-  const typed = query.trim().replace(/^\/+|\/+$/g, '')
+  const typed = query
+    .normalize('NFC')
+    .trim()
+    .replace(/^\/+|\/+$/g, '')
   const shown = allowed.filter((f) => (f || text.files.top).toLowerCase().includes(typed.toLowerCase()))
   const created = typed && !folders.includes(typed) ? (typed.includes('/') ? typed : joinPath(folder, typed)) : null
-  const canCreate = created !== null && !folders.includes(created) && !paths.some((p) => inFolder(created, p))
-
-  const move = (to: string) => {
-    onClose()
-    void library.move(
-      projectId,
-      moving.flatMap((r) => (r.kind === 'file' ? [r.file] : [])),
-      paths,
-      to,
-    )
-  }
+  const problem = created && folderProblem(created)
+  const canCreate =
+    created !== null && !problem && !folders.includes(created) && !paths.some((p) => inFolder(created, p))
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -73,7 +77,7 @@ export function MoveDialog({
           filter={false}
           query={query}
           onQueryChange={setQuery}
-          onAction={(value) => move(value.slice(2))}
+          onAction={(value) => onMove(value.slice(2))}
         >
           <div className="command-search">
             <Search size={17} strokeWidth={1.75} aria-hidden="true" />
@@ -84,7 +88,7 @@ export function MoveDialog({
             />
           </div>
           <p className="command-status" role="status">
-            {shown.length || canCreate ? '' : text.files.moveNone}
+            {shown.length || canCreate ? '' : problem || text.files.moveNone}
           </p>
           <CommandList className="command-list">
             {shown.map((f) => (
@@ -106,6 +110,51 @@ export function MoveDialog({
   )
 }
 
+export type Merge = { readonly from: string; readonly to: string; readonly onAnswer: (merge: boolean) => void }
+
+/** Two folders with one name become one, and nothing tells their files apart afterwards. */
+export function MergeDialog({ merge, onClose }: { merge: Merge | null; onClose: () => void }) {
+  // Kept while the dialog animates away.
+  const last = useRef(merge)
+  if (merge) last.current = merge
+  const shown = merge ?? last.current
+  const agreed = useRef(false)
+  return (
+    <AlertDialog
+      open={merge !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+      onOpenChangeComplete={(open) => {
+        // Answered once it is gone: it gives the focus back on closing, and a name's box may open next.
+        if (open) return
+        last.current?.onAnswer(agreed.current)
+        agreed.current = false
+        last.current = null
+      }}
+    >
+      <AlertDialogBackdrop className="dialog-backdrop" />
+      <AlertDialogContent className="dialog">
+        <AlertDialogTitle className="dialog-title">{shown ? text.files.mergeTitle(shown.to) : ''}</AlertDialogTitle>
+        <AlertDialogDescription className="dialog-description">
+          {shown ? text.files.mergeBody(shown.from, shown.to) : ''}
+        </AlertDialogDescription>
+        <div className="dialog-actions">
+          <AlertDialogClose className="button">{text.files.mergeCancel}</AlertDialogClose>
+          <AlertDialogClose
+            className="button primary"
+            onClick={() => {
+              agreed.current = true
+            }}
+          >
+            {text.files.mergeConfirm}
+          </AlertDialogClose>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
 export function TagDialog({
   projectId,
   what,
@@ -121,15 +170,28 @@ export function TagDialog({
   open: boolean
   onClose: () => void
 }) {
+  const [draft, setDraft] = useState('')
+  useEffect(() => {
+    if (!open) setDraft('')
+  }, [open])
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogBackdrop className="dialog-backdrop" />
       <DialogContent className="dialog" initialFocus="content">
         <DialogTitle className="dialog-title">{text.files.tagTitle(what)}</DialogTitle>
         <DialogDescription className="dialog-description">{text.files.tagHint}</DialogDescription>
-        <TagEditor projectId={projectId} files={files} known={known} readOnly={false} />
+        <TagEditor
+          projectId={projectId}
+          files={files}
+          known={known}
+          readOnly={false}
+          draft={draft}
+          onDraft={setDraft}
+        />
         <div className="dialog-actions tag-done">
-          <DialogClose className="button primary">{text.files.done}</DialogClose>
+          <DialogClose className="button primary" onClick={() => addTags(projectId, files, draft)}>
+            {text.files.done}
+          </DialogClose>
         </div>
       </DialogContent>
     </Dialog>

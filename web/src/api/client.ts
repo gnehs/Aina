@@ -41,10 +41,12 @@ export function onSignedOut(listener: () => void): () => void {
   return () => signedOut.delete(listener)
 }
 
+type CallOptions = { readonly signal?: AbortSignal }
+
 async function send<A extends ActionName>(
   action: A,
   input: Input<A>,
-  as: Record<string, string> = personHeader(),
+  { signal, as = personHeader() }: CallOptions & { readonly as?: Record<string, string> } = {},
 ): Promise<{ value: Output<A>; change?: ChangeReceipt }> {
   let res: Response
   try {
@@ -53,6 +55,7 @@ async function send<A extends ActionName>(
       headers: { 'content-type': 'application/json', ...as },
       credentials: 'same-origin',
       body: JSON.stringify(input),
+      signal,
     })
   } catch {
     throw new ApiError({ code: 'network', message: 'network' })
@@ -72,13 +75,13 @@ async function send<A extends ActionName>(
 
 /** The only way the screens reach the server: one POST per action, typed by the server's own schemas. */
 export const api = {
-  async call<A extends ActionName>(action: A, input: Input<A>): Promise<Output<A>> {
-    return (await send(action, input)).value
+  async call<A extends ActionName>(action: A, input: Input<A>, options?: CallOptions): Promise<Output<A>> {
+    return (await send(action, input, options)).value
   },
   /** For content writes: the value plus the receipt that says which clock value the write took. */
-  commit: <A extends ActionName>(action: A, input: Input<A>) => send(action, input),
+  commit: <A extends ActionName>(action: A, input: Input<A>, options?: CallOptions) => send(action, input, options),
   /** Who the browser is logged in as now, whoever this page belonged to before. */
   async whoAmI(): Promise<Output<'account.me'>> {
-    return (await send('account.me', {}, {})).value
+    return (await send('account.me', {}, { as: {} })).value
   },
 }

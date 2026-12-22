@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from 'react'
-import { api } from '../api/client'
+import { api, personHeader } from '../api/client'
+import type { ChangeReceipt } from '../api/contract'
 import type { ProjectId } from '../domain'
 import { text } from '../text'
 import { failureOf } from './feedback'
-import { type FileInfo, noteUploaded } from './files'
+import { type FileInfo, library, noteUploaded, onFolderMoved } from './files'
 
 /**
  * Uploads live here and not in a page, so they go on while the person works elsewhere in Aina. Each file
@@ -30,7 +31,14 @@ const RETRY_MS = [1000, 2000, 4000, 8000, 15_000] as const
 const SERVER_ERRORS = 5
 const EMIT_MS = 100
 
-type Job = { file: File; uploadId: string | null; chunkBytes: number; abort: AbortController | null }
+type Job = {
+  readonly file: File
+  /** Where it goes. The folder may get another name on the way, while the server still has the old one. */
+  folder: string
+  uploadId: string | null
+  chunkBytes: number
+  abort: AbortController | null
+}
 const jobs = new Map<number, Job>()
 let uploads: readonly Upload[] = []
 let nextId = 1
@@ -81,7 +89,7 @@ export function addUploads(projectId: ProjectId, picked: readonly Picked[]) {
   flush()
   const added = picked.map(({ file, folder }): Upload => {
     const id = nextId++
-    jobs.set(id, { file, uploadId: null, chunkBytes: 0, abort: null })
+    jobs.set(id, { file, folder, uploadId: null, chunkBytes: 0, abort: null })
     queue.push(id)
     return {
       id,
@@ -123,7 +131,7 @@ function pump() {
 
 type Answer =
   | { kind: 'received'; bytes: number }
-  | { kind: 'done'; file: FileInfo }
+  | { kind: 'done'; file: FileInfo; rev: number | null }
   | { kind: 'gone' }
   | { kind: 'refused'; message: string }
   | { kind: 'signed-out' }
@@ -133,7 +141,7 @@ type Answer =
 
 type Wire =
   | { ok: true; received: number }
-  | { ok: true; value: FileInfo }
+  | { ok: true; value: FileInfo; change?: ChangeReceipt }
   | { ok: false; error: { code: string; message: string }; received?: number }
 
 function put(url: string, body: Blob, onProgress: (bytes: number) => void, signal: AbortSignal): Promise<Answer> {
@@ -152,6 +160,7 @@ function put(url: string, body: Blob, onProgress: (bytes: number) => void, signa
     xhr.onload = () => settle(answerOf(xhr))
     xhr.open('PUT', url)
     xhr.setRequestHeader('content-type', 'application/octet-stream')
+    for (const [name, value] of Object.entries(personHeader())) xhr.setRequestHeader(name, value)
     xhr.send(body)
   })
 }
@@ -164,7 +173,10 @@ function answerOf(xhr: XMLHttpRequest): Answer {
     // A proxy in front of a server that is restarting answers with a page of its own.
     return { kind: 'no-answer' }
   }
-  if (body.ok) return 'value' in body ? { kind: 'done', file: body.value } : { kind: 'received', bytes: body.received }
+  if (body.ok) {
+    if ('value' in body) return { kind: 'done', file: body.value, rev: body.change?.rev ?? null }
+    return { kind: 'received', bytes: body.received }
+  }
   if (body.received !== undefined) return { kind: 'received', bytes: body.received }
   if (xhr.status === 401) return { kind: 'signed-out' }
   if (xhr.status === 404) return { kind: 'gone' }
@@ -194,16 +206,43 @@ const readable = (file: File) =>
     .then(() => true)
     .catch(() => false)
 
-async function send(upload: Upload, job: Job, signal: AbortSignal) {
-  const { id, projectId, folder } = upload
-  const { file } = job
-  const fail = (problem: string) => {
-    job.abort = null
-    // Kept for "try again"; a page left with only failed files has nothing running to warn about.
-    parked.set(id, job)
-    jobs.delete(id)
-    update(id, { status: 'failed', problem })
+function park(id: number, job: Job, problem: string) {
+  job.abort = null
+  // Kept for "try again"; a page left with only failed files has nothing running to warn about.
+  parked.set(id, job)
+  jobs.delete(id)
+  update(id, { status: 'failed', problem })
+}
+
+/** The login has ended or is someone else's now. Nothing more goes out until the person asks for it. */
+function stopSignedOut(id: number, job: Job) {
+  park(id, job, text.files.upload.signedOut)
+  for (const waiting of queue.splice(0)) {
+    const next = jobs.get(waiting)
+    if (next) park(waiting, next, text.files.upload.signedOut)
   }
+}
+
+/** The server lists an upload where it started. When that folder was renamed meanwhile, the file goes after it. */
+async function follow({ id, projectId }: Upload, folder: string, file: FileInfo, rev: number | null) {
+  if (file.folder === folder) return
+  const moved = rev !== null && (await library.move({ projectId, basis: rev }, [file], [], folder))
+  if (!moved) update(id, { folder: file.folder })
+}
+
+onFolderMoved((projectId, renamed) => {
+  for (const u of uploads) {
+    const job = jobs.get(u.id) ?? parked.get(u.id)
+    if (u.projectId !== projectId || !job) continue
+    job.folder = renamed(job.folder)
+    update(u.id, { folder: job.folder })
+  }
+})
+
+async function send(upload: Upload, job: Job, signal: AbortSignal) {
+  const { id, projectId } = upload
+  const { file } = job
+  const fail = (problem: string) => park(id, job, problem)
   let sent = 0
   let quiet = 0
   let serverErrors = 0
@@ -220,6 +259,7 @@ async function send(upload: Upload, job: Job, signal: AbortSignal) {
   while (!signal.aborted) {
     if (job.uploadId === null) {
       try {
+        const { folder } = job
         const started = await api.call('files.start_upload', { projectId, folder, name: file.name, size: file.size })
         if (signal.aborted) {
           abandon(projectId, started.uploadId)
@@ -228,9 +268,12 @@ async function send(upload: Upload, job: Job, signal: AbortSignal) {
         job.uploadId = started.uploadId
         job.chunkBytes = started.chunkBytes
         sent = 0
-        update(id, { status: 'sending', sent, name: started.name, folder: started.folder })
+        // The server may spell the folder another way; one renamed meanwhile stays renamed.
+        if (job.folder === folder) job.folder = started.folder
+        update(id, { status: 'sending', sent, name: started.name, folder: job.folder })
       } catch (error) {
         const f = failureOf(error)
+        if (f.code === 'unauthenticated') return stopSignedOut(id, job)
         if (f.code !== 'network') return fail(f.code === 'not_found' ? text.files.upload.noAccess : f.message)
         if (await waitForServer()) continue
         return
@@ -246,7 +289,8 @@ async function send(upload: Upload, job: Job, signal: AbortSignal) {
       case 'done':
         jobs.delete(id)
         update(id, { status: 'done', sent: file.size, result: answer.file })
-        noteUploaded(projectId, answer.file)
+        noteUploaded(projectId, answer.file, answer.rev)
+        void follow(upload, job.folder, answer.file, answer.rev)
         return
       case 'received': {
         const moved = answer.bytes !== sent
@@ -264,7 +308,8 @@ async function send(upload: Upload, job: Job, signal: AbortSignal) {
         continue
       }
       case 'gone':
-        // Expired, or belonging to a login that has ended. The file is still here, so it starts over.
+        // Expired, or belonging to a login that has ended. The file is still here, so it starts over. With
+        // someone else logged in, both this piece and the start are answered 401 instead.
         if (restarts++ >= 2) return fail(text.files.upload.noAccess)
         job.uploadId = null
         ask = false
@@ -272,7 +317,7 @@ async function send(upload: Upload, job: Job, signal: AbortSignal) {
       case 'signed-out':
         // Any action finds the login gone and brings up the login page.
         void api.call('account.me', {}).catch(() => undefined)
-        return fail(text.files.upload.signedOut)
+        return stopSignedOut(id, job)
       case 'refused':
         return fail(answer.message)
       case 'server-error':

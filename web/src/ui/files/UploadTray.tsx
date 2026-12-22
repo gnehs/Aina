@@ -7,6 +7,8 @@ import { dropUploads, isActive, retryUploads, type Upload, useUploads } from '..
 import { text } from '../../text'
 import { dataAttrs } from '../dom'
 import { FileName } from './FileList'
+import { reveal } from './reveal'
+import { fileKey } from './rows'
 
 /** Rows past this are counted, not drawn: the ones that need someone come first. */
 const SHOWN = 100
@@ -135,7 +137,10 @@ function UploadRow({ upload: u }: { upload: Upload }) {
             type="button"
             className="upload-name upload-open"
             aria-label={t.openFolder(u.name)}
-            onClick={() => navigate(filesRoute(u.projectId, u.folder))}
+            onClick={() => {
+              navigate(filesRoute(u.projectId, u.folder))
+              if (u.result) reveal({ projectId: u.projectId, key: fileKey(u.result.id) })
+            }}
           >
             <FileName name={u.name} />
           </button>

@@ -5,8 +5,9 @@
  * cut off by losing the network and another by the server restarting; both go on from where they were
  * and arrive byte for byte. The same name makes a new version and the old one comes back. An agent lists,
  * uploads and downloads with the curl lines its tools hand out, and its links stop the moment its access
- * does. 200 files go in at once, 3000 scroll. Then tags, moves, deletes and undo, the keyboard, and a phone
- * in the dark theme.
+ * does. 200 files go in at once, 3000 scroll. Then tags, moves, deletes and undo, the keyboard, a second
+ * person changing the same files, a lost connection, someone else logging in halfway through an upload, and
+ * a phone in the dark theme.
  *
  * Screenshots go to web/out/files/, the chosen ones to docs/decisions/assets/files-*.png. Exits non-zero
  * on any failed step or console error (CSP violations included).
@@ -42,9 +43,9 @@ const BASE = `http://localhost:${PORT}`
 const PROJECT = '京都旅行'
 const AGENT = 'Rakazo'
 
-/** Statuses the app gets on purpose: a piece at an old offset, a server that is down, a browser offline. */
+/** Statuses the app gets on purpose: a login that ended, a piece at an old offset, a server that is down, a browser offline. */
 const EXPECTED =
-  /Failed to load resource: (the server responded with a status of (409)|net::ERR_(INTERNET_DISCONNECTED|CONNECTION_REFUSED|CONNECTION_RESET|EMPTY_RESPONSE|SOCKET_NOT_CONNECTED))/
+  /Failed to load resource: (the server responded with a status of (401|409)|net::ERR_(INTERNET_DISCONNECTED|CONNECTION_REFUSED|CONNECTION_RESET|EMPTY_RESPONSE|SOCKET_NOT_CONNECTED))/
 
 const PUBLISH: Record<string, string> = {
   library: 'files-library',
@@ -314,7 +315,8 @@ const drawn = (page: Page) =>
   })
 
 async function dismissToasts(page: Page) {
-  for (const close of await page.locator('.toast button').all()) await close.click().catch(() => {})
+  for (const close of await page.locator('.toast-close').all()) await close.click().catch(() => {})
+  await page.locator('.toast').first().waitFor({ state: 'detached' })
 }
 
 type FileInfo = {
@@ -866,6 +868,382 @@ try {
     await preview.locator('pre').getByText('3,600').waitFor()
     assert(decodeURIComponent(page.url()).includes('/files/收據/交通?file='), page.url())
     await closePreview()
+  })
+
+  // Two people in one library, on a project of their own.
+  let shared = ''
+  let lib = ''
+  let bob: Viewer | null = null
+  const others = () => {
+    assert(bob, 'Bob is not here')
+    return bob
+  }
+  const listed = async (deleted = false) =>
+    (await call<{ files: FileInfo[] }>(page, 'files.list', { projectId: shared, limit: 20000, deleted })).files
+  const saved = async () => (await listed()).map((f) => (f.folder ? `${f.folder}/${f.name}` : f.name)).sort()
+  /** One write by Bob, from a page that has just read the list. */
+  const byBob = async (name: string, input: Record<string, unknown>) => {
+    const { basis } = await call<{ basis: number }>(others().page, 'files.list', { projectId: shared, limit: 1 })
+    await call(others().page, name, { projectId: shared, basis, ...input })
+  }
+  const idOf = async (name: string) => {
+    const f = (await listed()).find((x) => x.name === name)
+    assert(f, `「${name}」 is not in the list`)
+    return f.id
+  }
+  /** Until this page has read the list again: a tag Bob puts on another file is on screen. */
+  const seenBob = async (tag: string) => {
+    await byBob('files.tag', { fileIds: [await idOf('旁邊的.txt')], add: [tag] })
+    await row('旁邊的.txt').getByText(tag, { exact: true }).waitFor()
+  }
+  const toast = (words: string | RegExp) => page.locator('.toast').filter({ hasText: words })
+  const fromMenu = async (name: string, action: string) => {
+    await row(name).hover()
+    await row(name)
+      .getByRole('button', { name: /的動作$/ })
+      .click()
+    await page.getByRole('menuitem', { name: action }).click()
+  }
+  const nameBox = page.getByRole('textbox', { name: '名稱' })
+  const onGrid = () => grid.evaluate((el) => el === document.activeElement)
+  const put = async (names: string[]) => {
+    await dropPaths(
+      ann,
+      names.map((n) => write(`共用/${n}`, n)),
+      '.files',
+    )
+    await settled(names.length)
+  }
+
+  await step(page, '改名框和搬移視窗開著時別人先改了：不會蓋掉，打的名字還在', async () => {
+    await call(page, 'account.set_password', { newPassword: 'correct horse battery 9' })
+    shared = (await call<{ id: string }>(page, 'projects.create', { name: '合約' })).id
+    lib = `${BASE}/p/${shared}/files`
+    const invite = await call<{ path: string }>(page, 'admin.create_invite', { username: 'bob', isAdmin: false })
+    bob = await open(browser)
+    await bob.page.goto(`${BASE}${invite.path}`)
+    await bob.page.locator('input[name="displayName"]').fill('Bob')
+    await bob.page.locator('input[name="password"]').fill('correct horse battery 8')
+    await bob.page.getByRole('button', { name: '用密碼建立帳號' }).click()
+    await bob.page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+    await call(page, 'members.add', { projectId: shared, username: 'bob', role: 'develop' })
+
+    await page.goto(lib)
+    await page.getByRole('heading', { name: '還沒有檔案' }).waitFor()
+    await put(['草約.txt', '旁邊的.txt', '附件.txt'])
+
+    const id = await idOf('草約.txt')
+    await row('草約.txt').click()
+    await page.keyboard.press('F2')
+    await nameBox.waitFor()
+    await byBob('files.rename', { fileId: id, name: 'Bob 的版本.txt' })
+    await seenBob('看過一')
+    await page.locator('.files-scroll').click({ position: { x: 300, y: 500 } })
+    await row('Bob 的版本.txt').waitFor()
+    assert((await saved()).includes('Bob 的版本.txt'), 'a box closed without typing changes nothing')
+
+    await row('Bob 的版本.txt').click()
+    await page.keyboard.press('F2')
+    await page.keyboard.type('小安的版本')
+    await byBob('files.rename', { fileId: id, name: '定稿.txt' })
+    await seenBob('看過二')
+    await page.keyboard.press('Enter')
+    await toast('別人剛改過').getByText('你輸入的是「小安的版本.txt」').waitFor()
+    assert(await toast('別人剛改過').getByText('Bob剛改過這裡').count(), 'the message says who')
+    await row('定稿.txt').waitFor()
+    await shot(page, 'conflict')
+    assert((await saved()).includes('定稿.txt'), 'what Bob wrote is still there')
+    await page.getByRole('button', { name: '再改一次' }).click()
+    assert((await nameBox.inputValue()) === '小安的版本.txt', 'the typed name is back in the box')
+    await page.keyboard.press('Enter')
+    await row('小安的版本.txt').waitFor()
+    assert((await saved()).includes('小安的版本.txt'), 'and is saved the second time')
+
+    await fromMenu('附件.txt', '搬移…')
+    await page.keyboard.type('小安放的')
+    await byBob('files.move', { fileIds: [await idOf('附件.txt')], folder: 'Bob 放的' })
+    await page.waitForTimeout(5500)
+    await page.getByRole('option', { name: /新增「小安放的」/ }).click()
+    await toast('別人剛改過').waitFor()
+    assert((await saved()).includes('Bob 放的/附件.txt'), 'the move of Bob stands')
+    await dismissToasts(page)
+  })
+
+  await step(page, '斷線時改名、刪除、加標籤失敗，畫面立刻換回原來的樣子', async () => {
+    await page.goto(lib)
+    await row('小安的版本.txt').click()
+    await throttle(-1, true)
+    await page.keyboard.press('F2')
+    await page.keyboard.type('沒有存到的名字')
+    await page.keyboard.press('Enter')
+    await toast('已經還原').waitFor()
+    assert(await row('小安的版本.txt').count(), 'the old name is back as soon as the message says so')
+    assert(!(await row('沒有存到的名字').count()), 'the new name is gone')
+    await dismissToasts(page)
+    await row('小安的版本.txt').click()
+    await page.keyboard.press('Delete')
+    await toast('已經還原').waitFor()
+    assert(await row('小安的版本.txt').count(), 'the deleted file is back')
+    await throttle(-1)
+    await toast('已經還原').getByRole('button', { name: '再試一次' }).click()
+    await toast('已刪除').getByRole('button', { name: '復原' }).click()
+    await toast('已復原').waitFor()
+    assert((await saved()).includes('小安的版本.txt'), 'trying again and undoing both reach the server')
+    await dismissToasts(page)
+  })
+
+  await step(page, '垃圾桶的復原一次就成功，連點兩下關閉預覽不會離開檔案', async () => {
+    await page.goto(lib)
+    await row('旁邊的.txt').waitFor()
+    await byBob('files.delete', { fileIds: [await idOf('旁邊的.txt')] })
+    await page.getByRole('button', { name: '更多動作' }).click()
+    await page.getByRole('menuitem', { name: /已刪除的檔案/ }).click()
+    const deleted = page.getByRole('grid', { name: '已刪除的檔案' })
+    await deleted.getByRole('row').filter({ hasText: '旁邊的.txt' }).click()
+    await deleted.getByRole('button', { name: '「旁邊的.txt」的動作' }).click()
+    await page.getByRole('menuitem', { name: '復原' }).click()
+    await toast(/已復原|別人剛改過/).waitFor()
+    assert(await toast('已復原').count(), 'no conflict that nobody caused')
+    assert((await saved()).includes('旁邊的.txt'), 'it is back')
+    await dismissToasts(page)
+
+    await page.goto(`${BASE}/p/${shared}`)
+    await page.getByRole('link', { name: '打開「合約」的檔案' }).click()
+    await openFile('旁邊的.txt')
+    await preview.getByRole('button', { name: '關閉預覽' }).evaluate((b: HTMLElement) => {
+      b.click()
+      b.click()
+    })
+    await preview.waitFor({ state: 'hidden' })
+    await page.waitForTimeout(500)
+    assert(page.url() === lib, `still in the library: ${page.url()}`)
+  })
+
+  await step(page, '標籤打了字直接按「完成」也會加上', async () => {
+    await fromMenu('小安的版本.txt', '標籤…')
+    await page.getByRole('dialog').getByRole('combobox', { name: '加標籤' }).fill('已簽')
+    await page.getByRole('dialog').getByRole('button', { name: '完成' }).click()
+    await row('小安的版本.txt').getByText('已簽', { exact: true }).waitFor()
+  })
+
+  await step(page, '勾選、選單、Shift+F10、Backspace：鍵盤一直是清單的，看不到的列不算選取', async () => {
+    await page.goto(lib)
+    await row('旁邊的.txt').hover()
+    await row('旁邊的.txt').getByRole('checkbox', { name: '選取「旁邊的.txt」' }).click()
+    assert(await onGrid(), 'ticking a row leaves the keys with the list')
+    await page.keyboard.press('Delete')
+    await toast('已刪除').getByRole('button', { name: '復原' }).click()
+    await toast('已復原').waitFor()
+    await dismissToasts(page)
+
+    await row('旁邊的.txt').click()
+    await row('旁邊的.txt').getByRole('button', { name: '「旁邊的.txt」的動作', includeHidden: true }).click()
+    await page.getByRole('menuitem', { name: '改名' }).waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('menuitem', { name: '改名' }).waitFor({ state: 'hidden' })
+    assert(await onGrid(), 'closing the menu gives the keys back to the list')
+    await page.keyboard.press('Shift+F10')
+    await page.getByRole('menuitem', { name: '改名' }).waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('menuitem', { name: '改名' }).waitFor({ state: 'hidden' })
+    assert(await onGrid(), 'and so does the one the keyboard opened')
+
+    await page.getByRole('searchbox').fill('小安')
+    await row('小安的版本.txt').waitFor()
+    assert(!(await page.getByRole('region', { name: /^已選/ }).count()), 'a row the search hides is not selected')
+    assert(!(await grid.getByRole('checkbox', { name: '選取全部' }).isChecked()), 'nor does it tick the box for all')
+    await page.getByRole('button', { name: '清除搜尋' }).click()
+
+    await row('Bob 放的').dblclick()
+    await row('附件.txt').click()
+    await page.keyboard.press('Backspace')
+    await toast('已刪除').getByRole('button', { name: '復原' }).click()
+    await row('附件.txt').waitFor()
+    assert(page.url().endsWith(encodeURIComponent('Bob 放的')), 'Backspace on a selection stays here')
+    await dismissToasts(page)
+    await grid.focus()
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Backspace')
+    await row('旁邊的.txt').waitFor()
+    assert(page.url() === lib, 'without one it goes up')
+  })
+
+  await step(page, '名稱不能用時不送出，改成已有的資料夾先問，捲動時改名框還在', async () => {
+    await page.goto(lib)
+    await page.getByRole('button', { name: '更多動作' }).click()
+    await page.getByRole('menuitem', { name: '新增資料夾' }).click()
+    await nameBox.waitFor()
+    await page.keyboard.type('帳單\\2026')
+    await page.keyboard.press('Enter')
+    await toast('這個動作做不到').waitFor()
+    assert((await nameBox.inputValue()) === '帳單\\2026', 'the box stays open with what was typed')
+    await shot(page, 'name-refused')
+    await nameBox.fill('帳單')
+    await page.keyboard.press('Enter')
+    await dismissToasts(page)
+    await row('帳單').dblclick()
+    await page.getByRole('heading', { name: '這個資料夾還是空的' }).waitFor()
+    await put(['一月.txt'])
+
+    await page.goto(lib)
+    await row('帳單').click()
+    await page.keyboard.press('F2')
+    await page.keyboard.type('Bob 放的')
+    await page.keyboard.press('Enter')
+    const ask = page.getByRole('alertdialog')
+    await ask.getByText('已經有「Bob 放的」了，要合併嗎？').waitFor()
+    await shot(page, 'merge')
+    await ask.getByRole('button', { name: '取消' }).click()
+    await nameBox.waitFor()
+    assert((await nameBox.inputValue()) === 'Bob 放的', 'saying no gives the name back to change')
+    assert((await saved()).includes('帳單/一月.txt'), 'nothing moved')
+    await page.keyboard.press('Enter')
+    await ask.getByRole('button', { name: '合併' }).click()
+    await row('帳單').waitFor({ state: 'hidden' })
+    await row('Bob 放的').locator('.files-cell-size').getByText('2 個檔案').waitFor()
+
+    for (const at of ['甲/1.txt', '乙/1.txt', '收/甲/2.txt', '收/乙/2.txt']) write(at, at)
+    await dropPaths(
+      ann,
+      ['甲', '乙', '收'].map((d) => join(local, d)),
+      '.files',
+    )
+    await settled(4)
+    const moveBoth = async () => {
+      await row('甲').click()
+      await row('乙').click({ modifiers: ['ControlOrMeta'] })
+      await page.getByRole('region', { name: '已選 2 個' }).getByRole('button', { name: '搬移' }).click()
+      await page.getByRole('option', { name: '收', exact: true }).click()
+      await ask.getByText('已經有「收/乙」了，要合併嗎？').waitFor()
+      await ask.getByRole('button', { name: '合併' }).click()
+      await ask.getByText('已經有「收/甲」了，要合併嗎？').waitFor()
+    }
+    await moveBoth()
+    await ask.getByRole('button', { name: '取消' }).click()
+    await ask.waitFor({ state: 'hidden' })
+    assert((await saved()).includes('甲/1.txt'), 'one no keeps every folder where it was')
+    await moveBoth()
+    await ask.getByRole('button', { name: '合併' }).click()
+    await row('甲').waitFor({ state: 'hidden' })
+    await row('乙').waitFor({ state: 'hidden' })
+    await row('收').locator('.files-cell-size').getByText('4 個檔案').waitFor()
+
+    await put(Array.from({ length: 90 }, (_, i) => `z${String(i).padStart(2, '0')}.txt`))
+    await fromMenu('小安的版本.txt', '改名')
+    await page.keyboard.type('打到一半')
+    await page.mouse.move(600, 500)
+    for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 900)
+    await row('z89.txt').waitFor()
+    await page.keyboard.type('接著打')
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(300)
+    assert((await saved()).includes('打到一半接著打.txt'), 'typing goes on out of sight and is saved')
+  })
+
+  await step(page, '上傳途中改資料夾名稱，檔案都在新的資料夾', async () => {
+    await page.goto(lib)
+    await throttle(300_000)
+    const names = Array.from({ length: 14 }, (_, i) => write(`照片/p${i}.bin`, randomBytes(60_000)))
+    await dropPaths(ann, [join(local, '照片')], '.files')
+    await row('照片').click()
+    await page.keyboard.press('F2')
+    await page.keyboard.type('旅行照')
+    await page.keyboard.press('Enter')
+    await settled(names.length)
+    await throttle(-1)
+    await row('旅行照').locator('.files-cell-size').getByText('14 個檔案').waitFor()
+    const folders = new Set((await listed()).filter((f) => f.name.endsWith('.bin')).map((f) => f.folder))
+    assert([...folders].join() === '旅行照', `one folder: ${[...folders].join('、')}`)
+    assert(!(await page.locator('.toast').count()), 'and no message about a conflict')
+  })
+
+  await step(page, '「在資料夾裡顯示」和指令面板會清掉擋住的篩選並選取檔案', async () => {
+    await page.goto(lib)
+    await row('旅行照').waitFor()
+    await dropPaths(ann, [write('剛傳的.txt', '1')], '.files')
+    await trayRow('剛傳的.txt').getByText('完成').waitFor()
+    await page.getByRole('searchbox').fill('z01')
+    await row('剛傳的.txt').waitFor({ state: 'hidden' })
+    await trayRow('剛傳的.txt')
+      .getByRole('button', { name: /資料夾/ })
+      .click()
+    await row('剛傳的.txt').waitFor()
+    assert((await row('剛傳的.txt').getAttribute('aria-selected')) === 'true', 'the file is picked out')
+    await tray.getByRole('button', { name: '關閉上傳清單' }).click()
+    await page.getByRole('searchbox').fill('z01')
+    await row('剛傳的.txt').waitFor({ state: 'hidden' })
+    await page.keyboard.press('ControlOrMeta+k')
+    await page.getByRole('combobox', { name: '搜尋節點、檔案、專案或指令' }).fill('一月')
+    await page.getByRole('option', { name: /一月\.txt/ }).click()
+    await preview.waitFor()
+    await closePreview()
+    await row('一月.txt').waitFor()
+    await row('附件.txt').waitFor()
+  })
+
+  await step(page, '檔案卡片收得下拖進來的檔案，放在別處也不會離開 Aina', async () => {
+    await page.goto(`${BASE}/p/${shared}`)
+    const tabs = ann.context.pages().length
+    await dropPaths(ann, [write('放在卡片.txt', '1')], '.files-card', async () => {
+      await page.locator('.files-card[data-drop]').waitFor()
+      await shot(page, 'card-drop')
+    })
+    await settled(1)
+    assert((await saved()).includes('放在卡片.txt'), 'it is in the library')
+    for (const place of ['nav[aria-label="側邊欄"]', 'h1']) {
+      await dropPaths(ann, [write('放錯地方.txt', '1')], place)
+      await page.waitForTimeout(600)
+    }
+    assert(page.url() === `${BASE}/p/${shared}`, `the page is still there: ${page.url()}`)
+    assert(ann.context.pages().length === tabs, 'and the browser opened nothing')
+    assert(!(await saved()).includes('放錯地方.txt'), 'nor was it uploaded')
+  })
+
+  await step(page, '上傳到一半換別人登入就停下，本人回來才接著傳', async () => {
+    const { page: hers, context, cdp } = others()
+    await hers.goto(lib)
+    await hers.getByRole('grid', { name: '檔案清單' }).waitFor()
+    const slow = (uploadThroughput: number) =>
+      cdp.send('Network.emulateNetworkConditions', {
+        offline: false,
+        latency: 0,
+        downloadThroughput: -1,
+        uploadThroughput,
+      })
+    await slow(1_000_000)
+    const body = randomBytes(12_000_000)
+    await dropPaths(others(), [write('Bob 的錄影.bin', body)], '.files')
+    const herTray = hers.getByRole('region', { name: '上傳', exact: true })
+    await herTray.getByText(/^[1-9]\d?%$/).waitFor()
+    const logIn = async (p: Page, username: string, password: string) => {
+      await p.locator('input[name="username"]').fill(username)
+      await p.locator('input[name="password"]').fill(password)
+      await p.getByRole('button', { name: '登入', exact: true }).click()
+    }
+    const tab = await context.newPage()
+    await tab.goto(BASE)
+    await tab.getByRole('button', { name: /^帳號選單/ }).click()
+    await tab.getByRole('menuitem', { name: '登出' }).click()
+    await logIn(tab, 'ann', 'correct horse battery 9')
+    await tab.getByRole('navigation', { name: '側邊欄' }).waitFor()
+    await hers.locator('input[name="username"]').waitFor({ timeout: 30000 })
+    await slow(-1)
+    await hers.waitForTimeout(1500)
+    assert(!(await saved()).includes('Bob 的錄影.bin'), 'nothing arrives in the name of 小安')
+    await logIn(hers, 'bob', 'correct horse battery 8')
+    await herTray.getByText('1 個失敗').first().waitFor()
+    assert(!(await herTray.getByText('完成', { exact: true }).count()), 'and it is not called done')
+    await shot(hers, 'signed-out-upload')
+    await herTray.getByRole('button', { name: '重試 1 個失敗的檔案' }).click()
+    await herTray.locator('.uploads-summary').getByText('1 個檔案上傳完成').waitFor({ timeout: 30000 })
+    const f = (await listed()).find((x) => x.name === 'Bob 的錄影.bin')
+    assert(f?.size === body.length, 'the whole file is there once Bob is back')
+    const { changes } = await call<{ changes: { actor: { name: string } }[] }>(page, 'history.list_changes', {
+      projectId: shared,
+      row: { table: '_aina_files', key: [f.id] },
+    })
+    assert(changes.length > 0 && changes.every((c) => c.actor.name === 'Bob'), JSON.stringify(changes))
+    await context.close()
   })
 
   await step(page, '3000 個檔案的專案，捲動和篩選都順', async () => {

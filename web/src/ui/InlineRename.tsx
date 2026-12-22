@@ -9,19 +9,27 @@ import { text as t } from '../text'
  */
 export function InlineRename({
   initial,
+  draft,
   onCommit,
   onCancel,
+  refuse,
   className,
   keepExtension = false,
 }: {
+  /** The name when the box opens. It may get another one behind the box, which is not something typed here. */
   initial: string
+  /** What was typed before, for another try. */
+  draft?: string
   onCommit: (name: string) => void
   onCancel: () => void
+  /** Turns a name down after saying why. Enter then leaves the box open; `leaving` is a press elsewhere. */
+  refuse?: (name: string, leaving: boolean) => boolean
   className?: string
   /** Selects a file's name up to its extension, so typing keeps what kind of file it is. */
   keepExtension?: boolean
 }) {
-  const [value, setValue] = useState(initial)
+  const [from] = useState(initial)
+  const [value, setValue] = useState(draft ?? initial)
   const composing = useRef(false)
   const settled = useRef(false)
   const ref = useRef<HTMLInputElement>(null)
@@ -35,10 +43,13 @@ export function InlineRename({
     else el.select()
   }, [keepExtension])
 
-  const finish = (commit: boolean) => {
+  const finish = (commit: boolean, leaving = false) => {
     if (settled.current) return
+    const typed = commit && value.trim() !== '' && value.trim() !== from
+    const refused = typed && refuse?.(value, leaving)
+    if (refused && !leaving) return
     settled.current = true
-    if (commit && value.trim() && value.trim() !== initial) onCommit(value)
+    if (typed && !refused) onCommit(value)
     else onCancel()
   }
 
@@ -72,7 +83,7 @@ export function InlineRename({
       }}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
-      onBlur={() => finish(true)}
+      onBlur={() => finish(true, true)}
     />
   )
 }

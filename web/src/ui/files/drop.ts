@@ -4,6 +4,20 @@ const systemFiles = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini'])
 
 export const carriesFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false
 
+/**
+ * A file let go anywhere that takes none would make the browser leave Aina for it, and every upload and
+ * unsaved text with it. Whatever does take files says so by handling the event first.
+ */
+export function keepStrayFilesOut() {
+  const refuse = (e: DragEvent) => {
+    if (e.defaultPrevented || !carriesFiles(e) || (e.target as Element | null)?.closest?.('input[type=file]')) return
+    e.preventDefault()
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'none'
+  }
+  window.addEventListener('dragover', refuse)
+  window.addEventListener('drop', refuse)
+}
+
 const under = (root: string, folder: string) => [root, folder].filter(Boolean).join('/')
 
 const fileOf = (entry: FileSystemFileEntry) => new Promise<File>((ok, no) => entry.file(ok, no))

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import type { Project } from '../../domain'
 import { actorName } from '../../state/feedback'
-import { contentUrl, type FileInfo, type FileUsage, type FileVersion, library } from '../../state/files'
+import { beginEdit, contentUrl, type FileInfo, type FileUsage, type FileVersion, library } from '../../state/files'
 import { text } from '../../text'
 import { absoluteTime, fileSize, relativeTime } from '../format'
 import { Field } from '../main/Details'
@@ -33,6 +33,7 @@ type Props = {
 /** The details panel's content: what is selected, or the library itself when nothing is. */
 export function FileDetails(props: Props) {
   const { project, rows, files, known, usage, readOnly, trash, actions } = props
+  const [draft, setDraft] = useState('')
   const [only] = rows
   if (!only) {
     return (
@@ -120,7 +121,14 @@ export function FileDetails(props: Props) {
         ) : null}
         {trash || !inside.length ? null : (
           <Field label={text.files.field.tags}>
-            <TagEditor projectId={project.id} files={inside} known={known} readOnly={readOnly} />
+            <TagEditor
+              projectId={project.id}
+              files={inside}
+              known={known}
+              readOnly={readOnly}
+              draft={draft}
+              onDraft={setDraft}
+            />
           </Field>
         )}
       </dl>
@@ -187,7 +195,7 @@ function Versions({ project, file, readOnly }: { project: Project; file: FileInf
                   type="button"
                   className="button ghost small"
                   aria-label={text.files.versionRestoreOf(v.version)}
-                  onClick={() => void library.restoreVersion(project.id, file, v.version)}
+                  onClick={() => void library.restoreVersion(beginEdit(project.id), file, v.version)}
                 >
                   {text.files.versionRestore}
                 </button>

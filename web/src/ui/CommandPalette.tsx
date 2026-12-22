@@ -8,6 +8,8 @@ import { filesRoute, navigate, useRoute } from '../state/router'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
 import { FileIcon } from './files/fileIcon'
+import { reveal } from './files/reveal'
+import { fileKey } from './files/rows'
 import { iconOfKind, NodeIcon, ProjectIcon } from './icons'
 import { setPanel, usePanel } from './overlays'
 
@@ -18,6 +20,7 @@ async function openFile(projectId: ProjectId, fileId: string) {
     () => '',
   )
   navigate(filesRoute(projectId, folder, { fileId }))
+  reveal({ projectId, key: fileKey(fileId) })
 }
 
 type SearchState = { query: string; hits: SearchHit[] | null }
