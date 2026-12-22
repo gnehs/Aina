@@ -333,6 +333,7 @@ export function createSharing(deps: SharingDeps) {
                 projectName: h.project.name,
                 role: g.role,
                 effectiveRole: agentRole(h.project, h.role, g.role),
+                browser: aina.browserState(agent.id, g.project) !== null,
               },
             ]
           }),

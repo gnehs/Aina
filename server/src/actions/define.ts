@@ -34,6 +34,11 @@ type Common<S extends ObjectSchema> = {
    * out of every app's reach. 'files' also needs the app to have declared the file library.
    */
   readonly app?: true | 'files'
+  /**
+   * A permission of its own, given to one agent in one project by its person. Without it in that project
+   * the action does not exist for the agent; without it anywhere the tool is not listed. Never for people.
+   */
+  readonly requires?: 'browser'
   readonly input: S
   /** A valid wire input. Shown in errors and checked by the contract test. */
   readonly example: z.input<S>

@@ -156,7 +156,11 @@ export type Requests = {
   hello: { in: object; out: { version: string | null; graphics: GraphicsReport } }
   tabs: { in: { profile: ProfileKey }; out: { running: boolean; tabs: readonly TabInfo[] } }
   /** Opens a new tab, or takes an existing one to another address. */
-  navigate: { in: { profile: ProfileKey; lane: LaneId; tab: TabId | null; url: string }; out: TabInfo }
+  navigate: {
+    /** `person`: asked for by the person, who may do this in a lane they have taken over. */
+    in: { profile: ProfileKey; lane: LaneId; tab: TabId | null; url: string; person: boolean }
+    out: TabInfo
+  }
   read: { in: { profile: ProfileKey; lane: LaneId; tab: TabId; from: number; limit: number }; out: Snapshot }
   act: {
     in: { profile: ProfileKey; lane: LaneId; tab: TabId; action: AgentAction; pass: Pass | null }
@@ -164,7 +168,8 @@ export type Requests = {
   }
   inspect: { in: { profile: ProfileKey; lane: LaneId; tab: TabId; ref: ElementRef }; out: Inspected }
   screenshot: { in: { profile: ProfileKey; lane: LaneId; tab: TabId }; out: TabInfo }
-  close_tab: { in: { profile: ProfileKey; tab: TabId }; out: object }
+  /** `lane` null: whoever's it is. */
+  close_tab: { in: { profile: ProfileKey; lane: LaneId | null; tab: TabId }; out: object }
   close_lane: { in: { profile: ProfileKey; lane: LaneId }; out: object }
   /** Stops whatever the lane is in the middle of. `human`: a person takes over, and pages may ask them things. */
   interrupt: { in: { profile: ProfileKey; lane: LaneId; human: boolean }; out: object }
@@ -217,10 +222,11 @@ export type EventName = keyof Events
 export type ToBrowser = {
   readonly [N in RequestName]: { readonly id: number; readonly name: N; readonly input: Requests[N]['in'] }
 }[RequestName]
+export type BrowserEvent = { readonly [N in EventName]: { readonly event: N; readonly value: Events[N] } }[EventName]
 export type FromBrowser =
   | { readonly id: number; readonly ok: true; readonly value: unknown }
   | { readonly id: number; readonly ok: false; readonly code: FailureCode; readonly detail: string }
-  | { readonly [N in EventName]: { readonly event: N; readonly value: Events[N] } }[EventName]
+  | BrowserEvent
 
 const noBody = new Uint8Array(0)
 const maxFrame = 64 * 1024 * 1024

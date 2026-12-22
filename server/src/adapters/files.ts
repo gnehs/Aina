@@ -133,16 +133,14 @@ function finishAction(registry: Registry) {
   return def
 }
 
-/** Both upload routes and both download routes, as Request → Response. adapters/http.ts names the paths. */
-export function createFileRoutes(deps: { files: Files['web']; invoke: Invoke; registry: Registry }) {
+/**
+ * Lists what arrived. Content is safe by now, so a write by someone else in the same moment is not
+ * a reason to send it again: the write is tried on the newest clock.
+ */
+export function uploadFinisher(deps: { files: Files['web']; invoke: Invoke; registry: Registry }) {
   const { files } = deps
   const upload = finishAction(deps.registry)
-
-  /**
-   * Lists what arrived. Content is safe by now, so a write by someone else in the same moment is not
-   * a reason to send it again: the write is tried on the newest clock.
-   */
-  async function finish(session: Session, projectId: ProjectId, r: { id: UploadId; meta: FinishMeta }) {
+  return async (session: Session, projectId: ProjectId, r: { id: UploadId; meta: FinishMeta }) => {
     for (let attempt = 0; ; attempt++) {
       const basis = files.basis(session, projectId)
       if (basis === null) return null
@@ -159,6 +157,12 @@ export function createFileRoutes(deps: { files: Files['web']; invoke: Invoke; re
       return outcome
     }
   }
+}
+
+/** Both upload routes and both download routes, as Request → Response. adapters/http.ts names the paths. */
+export function createFileRoutes(deps: { files: Files['web']; invoke: Invoke; registry: Registry }) {
+  const { files } = deps
+  const finish = uploadFinisher(deps)
 
   async function answer(projectId: ProjectId, r: AppendResult, gone: () => Response): Promise<Response> {
     switch (r.kind) {

@@ -1,12 +1,15 @@
 import { existsSync, mkdirSync, readFileSync, statfsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { type BrowserDeps, createBrowser } from './actions/browser'
+import type { ActionDef } from './actions/define'
 import { createExports } from './actions/exports'
 import { createFiles, type FileLimits } from './actions/files'
-import { createInvoke } from './actions/invoke'
+import { createInvoke, visibleTo } from './actions/invoke'
 import type { CredentialOps } from './actions/services'
 import { createServices, writeMetaFor } from './actions/services'
 import { clientAddress, parseTrustedProxies, type TrustedProxies } from './adapters/address'
 import { createAppSite } from './adapters/apps'
+import { uploadFinisher } from './adapters/files'
 import { createGitRoutes } from './adapters/git'
 import { type Authenticate, createHttpApp, localOrigins, type StaticHandler } from './adapters/http'
 import { createApps } from './apps/service'
@@ -23,6 +26,11 @@ import { agentSessionFromToken } from './auth/session'
 import { createSso, type SsoConfig, ssoPolicy } from './auth/sso'
 import { issueAgentToken, issueScimToken } from './auth/tokens'
 import { createWebAuth } from './auth/web'
+import { ownSocketPath } from './browser/config'
+import { findChromium } from './browser/launch'
+import { createLink } from './browser/link'
+import type { Session } from './core/actor'
+import { Abort, fail } from './core/errors'
 import type { TokenId } from './core/ids'
 import { text } from './core/text'
 import { isPast } from './core/time'
@@ -135,6 +143,10 @@ export type SiteOptions = {
   /** Shorter waits for tests. */
   ssoTiming?: Parameters<typeof createSso>[2]['timing']
   fileLimits?: Partial<FileLimits>
+  /** Settings of the browser part, or null (tests that do not need it) for none at all. */
+  browser?: Record<string, string | undefined> | null
+  /** Another way to the browser program. Tests give one that answers by itself. */
+  browserLink?: BrowserDeps['connect']
   /** Free space on the disk holding a folder. Tests give their own. */
   freeBytes?: (dir: string) => number
 }
@@ -264,6 +276,26 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     freeBytes: site.freeBytes ?? diskFree,
     resume: (grantee) => resumeSession(aina, grantee, now()),
   })
+  const browser = createBrowser({
+    aina,
+    gate,
+    files,
+    resume: (grantee) => resumeSession(aina, grantee, now()),
+    // `invoke` exists by the time anything has been downloaded.
+    async finishUpload(session, projectId, id, reason) {
+      const done = await uploadFinisher({ files: files.web, invoke, registry })(session, projectId, {
+        id,
+        meta: { reason, taskId: null, model: null },
+      })
+      if (!done) return fail.notFound()
+      if (!done.ok) throw new Abort(done.error)
+      return (done.value as { id: string }).id
+    },
+    users: paths.users,
+    connect:
+      site.browserLink ?? ((onEvent) => browserLink(site.browser ?? null, { users: paths.users, siteUrl }, onEvent)),
+    log: (message) => console.warn(message),
+  })
   const services = createServices({
     aina,
     stores,
@@ -275,8 +307,10 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     files: files.project,
     exports: exported.project,
     apps: apps.project,
+    browser,
   })
   const invoke = createInvoke({ aina, gate, services })
+  const visible = (def: ActionDef, session: Session) => visibleTo(def, session, aina)
 
   /** Bearer tokens → agents. People come in through `webAuth` (cookies), which every login ceremony feeds. */
   const authenticate: Authenticate = (request, surface) => {
@@ -318,7 +352,9 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     gate,
     services,
     invoke,
+    visible,
     registry,
+    browser,
     pointSchedule,
     sweepUploads: async () => {
       await exported.sweep()
@@ -353,6 +389,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         exports: exported.web,
         apps: createAppSite({ apps, auth: appAuth, invoke, registry, files: files.web, siteUrl }),
         git: createGitRoutes(apps),
+        browser,
+        visible,
         config: {
           origins: opts.origins ?? site.origins ?? null,
           port: opts.port ?? site.port ?? 3000,
@@ -367,6 +405,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       return token ? linkUrl.setup(base, token) : null
     },
     close() {
+      browser.close()
       stores.closeAll()
       ainaFile.close()
     },
@@ -374,6 +413,24 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
 }
 
 export type Aina = ReturnType<typeof openAina>
+
+/**
+ * How to reach the browser program, or why there is none. With AINA_BROWSER_SOCKET it runs beside aina
+ * (compose); otherwise aina starts it when it is first needed, and only if there is a Chromium to run.
+ */
+function browserLink(
+  env: Record<string, string | undefined> | null,
+  opts: { users: string; siteUrl: string },
+  onEvent: Parameters<typeof createLink>[1],
+) {
+  if (!env || env.AINA_BROWSER?.trim() === 'off') return 'off'
+  const socket = env.AINA_BROWSER_SOCKET?.trim() || null
+  if (!socket && !findChromium(env.AINA_CHROMIUM || null)) return 'no_chromium'
+  const denyHosts = (env.AINA_ORIGIN ?? opts.siteUrl).split(',').flatMap((o) => {
+    return URL.canParse(o.trim()) ? [new URL(o.trim()).hostname] : []
+  })
+  return createLink({ socket, ownSocket: ownSocketPath(), users: opts.users, denyHosts, env }, onEvent)
+}
 
 /**
  * aina.db for a server command, which may run while the server does. It never migrates or creates

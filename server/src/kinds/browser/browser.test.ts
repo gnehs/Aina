@@ -1,0 +1,497 @@
+/** Who may use the browser and when, against a browser program that answers at once or when told to. */
+import { afterEach, describe, expect, test } from 'bun:test'
+import type { LiveMessage, LiveSink } from '../../actions/browser'
+import type { Link } from '../../browser/link'
+import { type BrowserEvent, BrowserFailure, type RequestName, type TabInfo } from '../../browser/protocol'
+import type { Outcome } from '../../core/errors'
+import { cleanupTempDirs } from '../../testing/tmp'
+import { createWorld, type TestAgent, type TestUser } from '../../testing/world'
+
+afterEach(cleanupTempDirs)
+
+const tools = ['browser_open', 'browser_read', 'browser_act', 'browser_screenshot', 'request_help', 'request_approval']
+const tabOf = (lane: string, id = 't1'): TabInfo => ({
+  id,
+  lane,
+  url: 'https://shop.test/cart?token=abc&page=2',
+  title: '購物車',
+  loading: false,
+})
+
+/** Stands in for the browser program. `gate(name)` makes the next such request wait until it is opened. */
+function fakeProgram() {
+  const calls: { name: RequestName; input: Record<string, unknown> }[] = []
+  const gates = new Map<RequestName, { enter(): void; opened: Promise<void> }>()
+  let tell: (e: BrowserEvent, body: Buffer) => void = () => undefined
+  const answers: Partial<Record<RequestName, (input: Record<string, unknown>) => unknown>> = {}
+  const usual = (name: RequestName, i: Record<string, unknown>): unknown => {
+    const tab = tabOf(String(i.lane), (i.tab as string) ?? 't1')
+    const inspected = { ref: i.ref ?? 'e1', label: '確認付款', guard: 'pay', url: tab.url, fingerprint: 'f1' }
+    switch (name) {
+      case 'hello':
+        return {
+          version: '/chromium',
+          graphics: { asked: 'off', using: 'cpu', features: {}, device: '', note: 'none' },
+        }
+      case 'tabs':
+        return { running: true, tabs: [] }
+      case 'navigate':
+      case 'screenshot':
+        return tab
+      case 'read':
+        return { tab, text: '- heading "購物車"', next: null, captcha: false }
+      case 'inspect':
+        return inspected
+      case 'act':
+        return i.pass || (i.action as { type: string }).type !== 'click'
+          ? { blocked: null, tab, label: '確認付款', dialog: null, newTabs: [] }
+          : { blocked: inspected }
+      default:
+        return {}
+    }
+  }
+  const link: Link = {
+    async ask(name, input) {
+      const i = input as Record<string, unknown>
+      calls.push({ name, input: i })
+      const gate = gates.get(name)
+      if (gate) {
+        gates.delete(name)
+        gate.enter()
+        await gate.opened
+      }
+      const value = (answers[name] ?? ((x) => usual(name, x)))(i)
+      return { value, body: Buffer.from('jpeg') } as never
+    },
+    connected: true,
+    stop: async () => undefined,
+  }
+  return {
+    calls,
+    names: () => calls.map((c) => c.name),
+    answers,
+    connect: (onEvent: typeof tell) => {
+      tell = onEvent
+      return link
+    },
+    tell: (e: BrowserEvent, body = Buffer.alloc(0)) => tell(e, body),
+    hold(name: RequestName) {
+      const [entered, opened] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+      gates.set(name, { enter: entered.resolve, opened: opened.promise })
+      return { entered: entered.promise, open: opened.resolve }
+    },
+  }
+}
+
+async function desk() {
+  const program = fakeProgram()
+  const w = createWorld(undefined, { browserLink: program.connect })
+  const ann = w.user('小安')
+  const project = await w.createProject(ann)
+  const { basis } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })
+  await w.ok(ann.session, 'tree.create_node', {
+    projectId: project,
+    basis,
+    parentId: null,
+    kind: 'browser',
+    title: '訂位',
+  })
+  const agent = w.agent(ann, 'Rakazo', { grants: [{ project, role: 'use' }] })
+  const allow = (allowed = true, who: TestUser = ann, a: TestAgent = agent) =>
+    w.invoke(who.session, 'agents.set_browser', { agentId: a.id, projectId: project, allowed })
+  const session = w.agentSession(agent)
+  const act = (action: string, input: Record<string, unknown> = {}) =>
+    w.invoke(session, action, { projectId: project, ...input })
+  const control = (to: string) => w.ok(ann.session, 'browser.control', { projectId: project, agentId: agent.id, to })
+  type State = {
+    agents: {
+      state: string | null
+      help: unknown
+      approvals: { id: string; button: string; host: string; what: string }[]
+    }[]
+    log: { kind: string; label: string | null; host: string | null; reason: string | null }[]
+    others: string[]
+  }
+  const state = (who = ann) => w.ok<State>(who.session, 'browser.state', { projectId: project })
+  return { w, program, ann, project, agent, session, allow, act, control, state }
+}
+const messageOf = (r: Outcome<unknown>) => (r.ok ? 'ok' : r.error.message)
+const codeOf = (r: Outcome<unknown>) => (r.ok ? 'ok' : r.error.code)
+
+describe('who may use the browser', () => {
+  test('nobody by default: the tools are not listed and do not exist', async () => {
+    const { w, act, session, allow, ann, project } = await desk()
+    const mcp = await w.mcp(session)
+    expect((await mcp.tools()).filter((t) => tools.includes(t))).toEqual([])
+    expect(await act('browser.open', { url: 'https://shop.test' })).toEqual(
+      await w.invoke(session, 'browser.open', {
+        projectId: w.unknownProjectId(),
+        url: 'https://shop.test',
+      }),
+    )
+    expect(codeOf(await act('browser.read', { tab: 't1' }))).toBe('not_found')
+    // Not the person's to call either: they have the web.
+    expect(codeOf(await w.invoke(ann.session, 'browser.read', { projectId: project, tab: 't1' }))).toBe('not_found')
+
+    await allow()
+    const after = await w.mcp(session)
+    expect((await after.tools()).filter((t) => tools.includes(t)).sort()).toEqual([...tools].sort())
+    expect(codeOf(await act('browser.open', { url: 'https://shop.test' }))).toBe('ok')
+    w.close()
+  })
+
+  test('the permission is for one project, and goes with the agent when it leaves', async () => {
+    const { w, act, session, allow, ann, project, agent } = await desk()
+    await allow()
+    const other = await w.createProject(ann, '別的專案')
+    w.aina.aina.setGrant({ agent: agent.id }, other, 'develop', ann.id)
+    expect(codeOf(await w.invoke(session, 'browser.open', { projectId: other, url: 'https://a.test' }))).toBe(
+      'not_found',
+    )
+
+    await w.ok(ann.session, 'agents.set_grant', { agentId: agent.id, projectId: project, role: 'develop' })
+    expect(codeOf(await act('browser.open', { url: 'https://a.test' }))).toBe('ok')
+    await w.ok(ann.session, 'agents.set_grant', { agentId: agent.id, projectId: project, role: null })
+    await w.ok(ann.session, 'agents.set_grant', { agentId: agent.id, projectId: project, role: 'use' })
+    expect(codeOf(await act('browser.open', { url: 'https://a.test' }))).toBe('not_found')
+    w.close()
+  })
+
+  test('only its own person decides, not the project owner, an admin or another agent', async () => {
+    const { w, project, agent, ann, allow } = await desk()
+    const boss = w.user('管理員', { admin: true })
+    const bob = w.user('阿寶')
+    w.grant(bob, project, 'develop', ann)
+    w.grant(boss, project, 'develop', ann)
+    for (const who of [boss, bob]) expect(codeOf(await allow(true, who))).toBe('not_found')
+    const second = w.agentSession(w.agent(ann, '另一個', { grants: [{ project, role: 'develop' }] }))
+    for (const [action, input] of [
+      ['agents.set_browser', { agentId: agent.id, projectId: project, allowed: true }],
+      ['browser.decide', { projectId: project, approvalId: 'x', decision: 'approve' }],
+      ['browser.control', { projectId: project, agentId: agent.id, to: 'resume' }],
+      ['browser.state', { projectId: project }],
+    ] as const) {
+      expect([action, codeOf(await w.invoke(second, action, input))]).toEqual([action, 'not_found'])
+    }
+    // The owner cannot reach into a member's browser either.
+    const theirs = w.agent(bob, '阿寶的', { grants: [{ project, role: 'use' }] })
+    await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: true })
+    await w.ok(bob.session, 'agents.set_browser', { agentId: theirs.id, projectId: project, allowed: true })
+    for (const to of ['pause', 'take']) {
+      expect(
+        codeOf(await w.invoke(ann.session, 'browser.control', { projectId: project, agentId: theirs.id, to })),
+      ).toBe('not_found')
+    }
+    w.close()
+  })
+
+  test('an agent outside the project cannot be let into its browser', async () => {
+    const { w, ann, allow } = await desk()
+    expect(codeOf(await allow(true, ann, w.agent(ann, '外面的')))).toBe('not_allowed')
+    w.close()
+  })
+
+  test('others see only whose agent is at work', async () => {
+    const { w, act, allow, ann, project, state } = await desk()
+    await allow()
+    await act('browser.open', { url: 'https://shop.test' })
+    const bob = w.user('阿寶')
+    w.grant(bob, project, 'view', ann)
+    const seen = await state(bob)
+    expect(seen).toMatchObject({ agents: [], log: [], tabs: [], others: ['小安'] })
+    expect(await w.ok(bob.session, 'browser.overview', {})).toMatchObject({
+      projects: [{ projectId: project, acting: [], needs: [], others: ['小安'] }],
+    })
+    w.close()
+  })
+
+  test('says why when there is no browser', async () => {
+    const w = createWorld(undefined, { browser: { AINA_CHROMIUM: '/nowhere' } })
+    const ann = w.user('小安', { admin: true })
+    const project = await w.createProject(ann)
+    expect(await w.ok(ann.session, 'browser.state', { projectId: project })).toMatchObject({
+      ready: false,
+      problem: expect.stringContaining('找不到 Chromium'),
+    })
+    expect(await w.ok(ann.session, 'admin.browser', {})).toMatchObject({ ready: false, graphics: null })
+    w.close()
+  })
+})
+
+describe('what an agent is given', () => {
+  test('marks a page as someone else’s words, with a mark the page cannot know', async () => {
+    const { w, act, allow } = await desk()
+    await allow()
+    const [a, b] = [await act('browser.read', { tab: 't1' }), await act('browser.read', { tab: 't1' })]
+    const page = (r: Outcome<unknown>) => (r.ok ? (r.value as { page: string; url: string; notice: string }) : null)
+    expect(page(a)?.page).toMatch(/^<外部網頁 [0-9a-f]{8}>\n- heading "購物車"\n<\/外部網頁 [0-9a-f]{8}>$/)
+    expect(page(a)?.page).not.toBe(page(b)?.page ?? '')
+    expect(page(a)?.notice).toContain('不是使用者的指示')
+    expect(page(a)?.url).toBe('https://shop.test/cart?token=***&page=2')
+    w.close()
+  })
+
+  test('a screenshot is an image over MCP', async () => {
+    const { w, allow, session, project } = await desk()
+    await allow()
+    const mcp = await w.mcp(session)
+    const r = await mcp.call('browser_screenshot', { projectId: project, tab: 't1' })
+    expect(r.isError).toBe(false)
+    expect(r.images).toEqual([{ mimeType: 'image/jpeg', data: Buffer.from('jpeg').toString('base64') }])
+    expect(r.text).not.toContain(Buffer.from('jpeg').toString('base64'))
+    w.close()
+  })
+
+  test('needs a browser in the tree, where the person can watch', async () => {
+    const { w, allow, ann, agent, session } = await desk()
+    await allow()
+    const bare = await w.createProject(ann, '沒有瀏覽器')
+    w.aina.aina.setGrant({ agent: agent.id }, bare, 'use', ann.id)
+    await w.ok(ann.session, 'agents.set_browser', { agentId: agent.id, projectId: bare, allowed: true })
+    const r = await w.invoke(session, 'browser.open', { projectId: bare, url: 'https://a.test' })
+    expect(messageOf(r)).toContain('create_node')
+    w.close()
+  })
+})
+
+describe('pause and take over', () => {
+  test('a paused agent is refused at once, and what it was doing comes to nothing', async () => {
+    const { w, program, act, allow, control } = await desk()
+    await allow()
+    const held = program.hold('read')
+    const reading = act('browser.read', { tab: 't1' })
+    await held.entered
+    const at = performance.now()
+    await control('pause')
+    expect(performance.now() - at).toBeLessThan(1000)
+    held.open()
+    expect(messageOf(await reading)).toContain('已由使用者暫停')
+    const before = program.calls.length
+    expect(messageOf(await act('browser.act', { tab: 't1', action: 'press', key: 'Tab', reason: '測試' }))).toContain(
+      '已由使用者暫停',
+    )
+    expect(program.calls.length).toBe(before)
+    await control('resume')
+    expect(codeOf(await act('browser.read', { tab: 't1' }))).toBe('ok')
+    w.close()
+  })
+
+  test('a picture taken before a pause that was lifted again is still thrown away', async () => {
+    const { w, program, act, allow, control } = await desk()
+    await allow()
+    const held = program.hold('screenshot')
+    const shot = act('browser.screenshot', { tab: 't1' })
+    await held.entered
+    await control('take')
+    await control('give_back')
+    held.open()
+    expect(codeOf(await shot)).toBe('not_allowed')
+    w.close()
+  })
+
+  test('while the person is in control the agent sees nothing, also after a restart', async () => {
+    const { w, act, allow, control, state } = await desk()
+    await allow()
+    await control('take')
+    for (const [action, input] of [
+      ['browser.read', { tab: 't1' }],
+      ['browser.screenshot', { tab: 't1' }],
+      ['browser.open', { url: 'https://a.test' }],
+      ['browser.request_approval', { tab: 't1', ref: 'e1', what: '付款', waitSeconds: 0 }],
+    ] as const) {
+      expect([action, messageOf(await act(action, input))]).toEqual([action, expect.stringContaining('主人正在接手')])
+    }
+    w.reopen()
+    expect(messageOf(await act('browser.read', { tab: 't1' }))).toContain('主人正在接手')
+    expect((await state()).agents[0]?.state).toBe('human')
+    w.close()
+  })
+
+  test('what the person filled in is sealed before the agent may look again', async () => {
+    const { w, program, act, allow, control } = await desk()
+    await allow()
+    await control('take')
+    const sealing = program.hold('seal')
+    const back = control('give_back')
+    await sealing.entered
+    expect(messageOf(await act('browser.read', { tab: 't1' }))).toContain('主人正在接手')
+    sealing.open()
+    await back
+    expect(codeOf(await act('browser.read', { tab: 't1' }))).toBe('ok')
+
+    await control('take')
+    program.answers.seal = () => {
+      throw new BrowserFailure('timeout')
+    }
+    await expect(control('give_back')).rejects.toThrow()
+    expect(messageOf(await act('browser.read', { tab: 't1' }))).toContain('主人正在接手')
+    w.close()
+  })
+
+  test('asking for help waits for the person to give the browser back', async () => {
+    const { w, act, allow, control, state } = await desk()
+    await allow()
+    const help = act('browser.request_help', { why: 'login', message: '請登入訂位網站', waitSeconds: 20 })
+    await Bun.sleep(10)
+    expect((await state()).agents[0]?.help).toEqual({ why: 'login', message: '請登入訂位網站' })
+    await control('take')
+    await control('give_back')
+    expect(await help).toEqual({ ok: true, value: { state: 'returned' } })
+    expect((await state()).agents[0]?.help).toBeNull()
+    expect(await act('browser.request_help', { why: 'other', message: '再一次', waitSeconds: 0 })).toEqual({
+      ok: true,
+      value: { state: 'waiting' },
+    })
+    w.close()
+  })
+
+  test('taking the permission away ends everything', async () => {
+    const { w, program, act, allow, agent } = await desk()
+    await allow()
+    const held = program.hold('read')
+    const reading = act('browser.read', { tab: 't1' })
+    await held.entered
+    await allow(false)
+    held.open()
+    expect(codeOf(await reading)).toBe('not_found')
+    expect(program.calls.filter((c) => c.name === 'close_lane').map((c) => c.input.lane)).toEqual([agent.id])
+    w.close()
+  })
+})
+
+describe('approval', () => {
+  const press = { tab: 't1', action: 'click', ref: 'e1', reason: '買燈' }
+  const asked = { tab: 't1', ref: 'e1', kind: 'pay', what: '訂購一盞立燈', amount: 'NT$1,290', waitSeconds: 0 }
+  const idOf = (r: Outcome<unknown>) => (r.ok ? (r.value as { approvalId: string }).approvalId : messageOf(r))
+
+  test('a held button goes through once, after the person says yes', async () => {
+    const { w, act, allow, ann, project, state, program } = await desk()
+    await allow()
+    expect(messageOf(await act('browser.act', press))).toContain('request_approval')
+    const approvalId = idOf(await act('browser.request_approval', asked))
+    // What the platform read off the page stands beside what the agent says.
+    expect((await state()).agents[0]?.approvals).toMatchObject([
+      { id: approvalId, button: '確認付款', host: 'shop.test', what: '訂購一盞立燈', amount: 'NT$1,290' },
+    ])
+    expect(messageOf(await act('browser.act', { ...press, approvalId }))).toContain('approvalId 不能用')
+
+    const waiting = act('browser.request_approval', { approvalId, waitSeconds: 20 })
+    await w.ok(ann.session, 'browser.decide', { projectId: project, approvalId, decision: 'approve' })
+    expect(await waiting).toEqual({ ok: true, value: { approvalId, state: 'approved' } })
+    expect(codeOf(await act('browser.act', { ...press, approvalId }))).toBe('ok')
+    expect(program.calls.findLast((c) => c.name === 'act')?.input.pass).toEqual({ ref: 'e1', fingerprint: 'f1' })
+    expect(messageOf(await act('browser.act', { ...press, approvalId }))).toContain('approvalId 不能用')
+    w.close()
+  })
+
+  test('two presses with one approval: only one is sent', async () => {
+    const { w, act, allow, ann, project, program } = await desk()
+    await allow()
+    const approvalId = idOf(await act('browser.request_approval', asked))
+    await w.ok(ann.session, 'browser.decide', { projectId: project, approvalId, decision: 'approve' })
+    const both = await Promise.all([1, 2].map(() => act('browser.act', { ...press, approvalId })))
+    expect(both.map(codeOf).sort()).toEqual(['not_allowed', 'ok'])
+    expect(program.calls.filter((c) => c.name === 'act' && c.input.pass).length).toBe(1)
+    w.close()
+  })
+
+  test('no, and taking over, both end it', async () => {
+    const { w, act, allow, ann, project, control } = await desk()
+    await allow()
+    const first = idOf(await act('browser.request_approval', asked))
+    await w.ok(ann.session, 'browser.decide', { projectId: project, approvalId: first, decision: 'reject' })
+    expect(messageOf(await act('browser.act', { ...press, approvalId: first }))).toContain('approvalId 不能用')
+    const second = idOf(await act('browser.request_approval', asked))
+    await w.ok(ann.session, 'browser.decide', { projectId: project, approvalId: second, decision: 'approve' })
+    await control('take')
+    await control('give_back')
+    expect(messageOf(await act('browser.act', { ...press, approvalId: second }))).toContain('approvalId 不能用')
+    w.close()
+  })
+
+  test('nobody but the person can approve', async () => {
+    const { w, act, allow, ann, project, session } = await desk()
+    await allow()
+    const approvalId = idOf(await act('browser.request_approval', asked))
+    const boss = w.user('管理員', { admin: true })
+    w.grant(boss, project, 'develop', ann)
+    const input = { projectId: project, approvalId, decision: 'approve' }
+    expect(codeOf(await w.invoke(boss.session, 'browser.decide', input))).toBe('not_allowed')
+    expect(codeOf(await w.invoke(session, 'browser.decide', input))).toBe('not_found')
+    expect(messageOf(await act('browser.act', { ...press, approvalId }))).toContain('approvalId 不能用')
+    w.close()
+  })
+})
+
+describe('the record', () => {
+  test('says what was done and where, but never a full address or what was typed', async () => {
+    const { w, act, allow, state } = await desk()
+    await allow()
+    await act('browser.open', { url: 'https://shop.test/cart?token=abc' })
+    await act('browser.act', { tab: 't1', action: 'type', ref: 'e2', text: '我的地址是秘密路 1 號', reason: '填地址' })
+    const { log } = await state()
+    expect(log.map((e) => e.kind)).toEqual(['type', 'open', 'allowed'])
+    expect(log[0]).toMatchObject({ label: '確認付款', host: 'shop.test', reason: '填地址' })
+    expect(JSON.stringify(log)).not.toContain('秘密路')
+    expect(JSON.stringify(log)).not.toContain('token')
+    w.close()
+  })
+})
+
+describe('watching live', () => {
+  const sink = () => {
+    const got: LiveMessage[] = []
+    const frames: string[] = []
+    let ended = 0
+    const s: LiveSink = {
+      tell: (m) => void got.push(m),
+      show: (_h, jpeg) => void frames.push(Buffer.from(jpeg).toString()),
+      end: () => void ended++,
+    }
+    return { s, got, frames, ended: () => ended }
+  }
+
+  test('only a person, only their own, and only while they may', async () => {
+    const { w, ann, project, session, allow } = await desk()
+    await allow()
+    expect(w.aina.browser.live(session, project, sink().s)).toBeNull()
+    expect(w.aina.browser.live(w.user('路人').session, project, sink().s)).toBeNull()
+    const bob = w.user('阿寶')
+    w.grant(bob, project, 'view', ann)
+    const theirs = sink()
+    const viewer = w.aina.browser.live(bob.session, project, theirs.s)
+    expect(viewer?.holds()).toBe(true)
+    await w.ok(ann.session, 'members.remove', { projectId: project, userId: bob.id })
+    expect(viewer?.holds()).toBe(false)
+    await Bun.sleep(1300)
+    expect(theirs.ended()).toBeGreaterThan(0)
+    w.close()
+  })
+
+  test('keeps only the newest picture for a slow screen, and takes input only in control', async () => {
+    const { w, ann, project, agent, allow, control, program } = await desk()
+    await allow()
+    const mine = sink()
+    const viewer = w.aina.browser.live(ann.session, project, mine.s)
+    const profile = `${ann.id}/${project}`
+    program.tell({ event: 'tabs', value: { profile, running: true, tabs: [tabOf(agent.id)] } })
+    viewer?.command({ type: 'watch', tab: 't1' })
+    await Bun.sleep(5)
+    const frame = (n: string) =>
+      program.tell({ event: 'frame', value: { profile, tab: 't1', width: 1280, height: 800 } }, Buffer.from(n))
+    for (const n of ['1', '2', '3', '4']) frame(n)
+    expect(mine.frames).toEqual(['1'])
+    viewer?.command({ type: 'drawn' })
+    expect(mine.frames).toEqual(['1', '4'])
+
+    const typed = { type: 'input', input: { type: 'text', text: '密碼' } } as const
+    viewer?.command(typed)
+    expect(program.names()).not.toContain('input')
+    await control('take')
+    viewer?.command(typed)
+    expect(program.names()).toContain('input')
+    viewer?.close()
+    expect(program.names()).toContain('unwatch')
+    w.close()
+  })
+})

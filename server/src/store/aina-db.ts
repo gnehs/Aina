@@ -1,4 +1,5 @@
 import type { GrantRole, ProjectFacts } from '../core/access'
+import type { BrowserLogEntry, BrowserLogKind, BrowserState } from '../core/browse'
 import type { ChangeRecord } from '../core/change'
 import {
   type AgentId,
@@ -368,6 +369,8 @@ const now = () => new Date().toISOString()
  * touches a project (create, retire, reactivate) writes its log event into event_outbox in the same
  * transaction; store/outbox.ts moves it to that project's log.db.
  */
+const browserLogKept = 500
+
 export function createAinaDb(db: Db) {
   const toFacts = (r: ProjectRow): ProjectFacts => ({
     id: r.id as ProjectId,
@@ -1159,6 +1162,83 @@ export function createAinaDb(db: Db) {
           [agent],
         )
         .map((r) => ({ project: r.project_id as ProjectId, role: r.role }))
+    },
+
+    /** Whether, and how, the agent may use its person's browser here. null: not at all. */
+    browserState(agent: AgentId, project: ProjectId): BrowserState | null {
+      return (
+        db.get<{ browser: BrowserState | null }>(
+          "SELECT browser FROM grants WHERE subject_kind = 'agent' AND subject_id = ? AND project_id = ?",
+          [agent, project],
+        )?.browser ?? null
+      )
+    },
+
+    /** false when the agent holds no grant here: only an agent in the project can be let into the browser. */
+    setBrowserState(agent: AgentId, project: ProjectId, state: BrowserState | null): boolean {
+      return (
+        db.run("UPDATE grants SET browser = ? WHERE subject_kind = 'agent' AND subject_id = ? AND project_id = ?", [
+          state,
+          agent,
+          project,
+        ]).changes === 1
+      )
+    },
+
+    /** Whether the agent may use the browser in any project at all. */
+    mayBrowse(agent: AgentId): boolean {
+      return (
+        db.get(
+          "SELECT 1 AS x FROM grants WHERE subject_kind = 'agent' AND subject_id = ? AND browser IS NOT NULL LIMIT 1",
+          [agent],
+        ) !== null
+      )
+    },
+
+    /** `again`: the same thing as the last line only moves that line's time. */
+    addBrowserLog(user: UserId, project: ProjectId, agent: AgentId | null, e: BrowserLogEntry, again: boolean): void {
+      db.tx(() => {
+        const last = db.get<{
+          id: number
+          kind: string
+          label: string | null
+          host: string | null
+          agent_id: string | null
+        }>(
+          'SELECT id, kind, label, host, agent_id FROM browser_log WHERE user_id = ? AND project_id = ? ORDER BY id DESC LIMIT 1',
+          [user, project],
+        )
+        if (
+          again &&
+          last?.kind === e.kind &&
+          last.label === e.label &&
+          last.host === e.host &&
+          last.agent_id === agent
+        ) {
+          db.run('UPDATE browser_log SET at = ? WHERE id = ?', [now(), last.id])
+          return
+        }
+        db.run(
+          'INSERT INTO browser_log (user_id, project_id, agent_id, kind, label, host, reason, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          [user, project, agent, e.kind, e.label, e.host, e.reason, now()],
+        )
+        db.run(
+          `DELETE FROM browser_log WHERE user_id = ?1 AND project_id = ?2 AND id <= (
+             SELECT id FROM browser_log WHERE user_id = ?1 AND project_id = ?2 ORDER BY id DESC LIMIT 1 OFFSET ?3)`,
+          [user, project, browserLogKept],
+        )
+      })
+    },
+
+    /** Newest first. */
+    browserLog(user: UserId, project: ProjectId, limit: number) {
+      return db.all<
+        Omit<BrowserLogEntry, 'kind'> & { id: number; kind: BrowserLogKind; agentId: AgentId | null; at: string }
+      >(
+        `SELECT id, agent_id AS agentId, kind, label, host, reason, at FROM browser_log
+         WHERE user_id = ? AND project_id = ? ORDER BY id DESC LIMIT ?`,
+        [user, project, limit],
+      )
     },
 
     /** Removes the grants that `owner`'s agents hold on the project: they leave with their person. */

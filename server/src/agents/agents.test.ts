@@ -60,7 +60,7 @@ test('a person creates an agent, lets it into one project, and its token works t
     expect.objectContaining({
       id: agentId,
       name: 'Rakazo',
-      grants: [{ projectId: travel, projectName: '旅行安排', role: 'use', effectiveRole: 'use' }],
+      grants: [{ projectId: travel, projectName: '旅行安排', role: 'use', effectiveRole: 'use', browser: false }],
       tokens: [
         expect.objectContaining({ name: '筆電', projects: [{ id: travel, name: '旅行安排' }], lastUsedAt: null }),
       ],
@@ -129,7 +129,7 @@ test('an agent never holds more than its person: the grant is capped when given 
   await w.ok(ann.session, 'members.set_role', { projectId: shared, userId: ming.id, role: 'view' })
   const listed = await w.ok<Listing>(ming.session, 'agents.list', {})
   expect(listed.agents[0]?.grants).toEqual([
-    { projectId: shared, projectName: '共用', role: 'use', effectiveRole: 'view' },
+    { projectId: shared, projectName: '共用', role: 'use', effectiveRole: 'view', browser: false },
   ])
   w.close()
 })

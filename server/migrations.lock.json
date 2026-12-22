@@ -19,6 +19,7 @@
   "migrations/aina/0007_sharing_controls.sql": "b3fdb421928ef0cb6cbb7528fcd30a9f5d3cbe1d88083f1e9787ece29d863e47",
   "migrations/aina/0008_sso.sql": "055dd7fe28f6572378172c61670cc3a7d1fee70afe009c303e2db41d3717e789",
   "migrations/aina/0009_apps.sql": "6bc0a55cf449429cadfc168494c0692783393e5f5aff5f5bae9aa52f1f1cc367",
+  "migrations/aina/0010_browser.sql": "4b83bbe408127bd6bbbea3b4ddf85d73fe5e742ffda27401702dc44852b8f58e",
   "migrations/log/0001_init.sql": "1559f55ed037fd9daafe3ee45d63442ca7843d6bfbb8414c8d53e8d85db166b5",
   "migrations/log/0002_doc_embed_titles.sql": "cd104016f7a750c36d6b38f8656b14680a4969a1ac17d98941e74cbfcdf16e29",
   "migrations/log/0003_apps.sql": "882404713b932c60f29df2f6023d1b3c412b7253c317f3638d85cafb01e64473",

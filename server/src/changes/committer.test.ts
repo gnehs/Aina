@@ -227,7 +227,7 @@ test('a parent chain that loops in stored data is reported as an error instead o
     body: JSON.stringify({ ok: false, error: { code: 'internal', message: '伺服器發生錯誤' } }),
   })
   const mcp = await w.mcp(agent)
-  expect(await mcp.call('list_changes', { projectId: project })).toEqual({ isError: true, text: http.body })
+  expect(await mcp.call('list_changes', { projectId: project })).toMatchObject({ isError: true, text: http.body })
   await mcp.close()
 })
 

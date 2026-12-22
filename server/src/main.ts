@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { serveStatic } from '@hono/bun'
 import { bodyLimit, isUpload } from './adapters/body'
+import type { LiveHandler } from './adapters/live'
 import { webApp } from './adapters/static'
 import { configFromEnv, openAina, publicUrl, ssoFromEnv } from './app'
 import { loginPolicy } from './auth/logins'
@@ -11,7 +12,7 @@ const config = configFromEnv()
 const webDist = join(import.meta.dir, '..', '..', 'web', 'dist')
 
 const sso = ssoFromEnv()
-const aina = openAina(config.dataDir, { ...config, sso })
+const aina = openAina(config.dataDir, { ...config, sso, browser: process.env })
 // Requests are handled after this module has run, so `app` exists by the first one; it needs the
 // port actually bound (PORT=0 picks one) to know this machine's own addresses.
 const server = Bun.serve({
@@ -27,7 +28,19 @@ const server = Bun.serve({
     if (isUpload(request) || new URL(request.url).pathname.startsWith('/git/')) bun.timeout(request, 255)
     aina.rememberClientIp(request, address?.address ?? null)
     // Not `bun` itself: a route that has read its body holds another Request, which Bun does not know.
-    return app.fetch(request, { requestIP: () => address })
+    return app.fetch(request, {
+      requestIP: () => address,
+      upgrade: (live: LiveHandler) => bun.upgrade(request, { data: live }),
+    })
+  },
+  websocket: {
+    data: {} as LiveHandler,
+    maxPayloadLength: 256 * 1024,
+    // A slow phone gets fewer pictures, not a growing pile of old ones: actions/browser.ts waits for `drawn`.
+    backpressureLimit: 8 * 1024 * 1024,
+    open: (ws) => ws.data.open(ws),
+    message: (ws, data) => ws.data.message(data),
+    close: (ws) => ws.data.close(),
   },
 })
 const port = server.port ?? config.port
@@ -55,6 +68,7 @@ const pointTimer = setInterval(tickPoints, 5 * 60_000)
 const sweepUploads = () => aina.sweepUploads().catch((e) => console.error(text.cli.sweepFailed, e))
 void sweepUploads()
 const sweepTimer = setInterval(sweepUploads, 5 * 60_000)
+void aina.browser.tidy()
 
 /**
  * Docker sends SIGKILL 10 seconds after SIGTERM by default. Requests still running get most of that,
@@ -69,8 +83,11 @@ async function shutdown() {
   stopping = true
   clearInterval(pointTimer)
   clearInterval(sweepTimer)
+  // First, and beside the drain: agents' calls end with it, and no Chromium may be left behind.
+  const browserGone = aina.browser.stop().catch((e) => console.error(text.cli.browserStopFailed, e))
   const drained = await Promise.race([server.stop().then(() => true), Bun.sleep(drainMs).then(() => false)])
   if (!drained) await server.stop(true)
+  await browserGone
   aina.close()
   process.exit(0)
 }
