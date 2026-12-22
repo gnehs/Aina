@@ -108,7 +108,13 @@ function useEditing(
   useEffect(() => {
     gone.current = () => (touched() ? finish('stay', true) : undefined)
   })
-  useEffect(() => () => gone.current(), [])
+  useEffect(
+    () => () => {
+      gone.current()
+      open.current = null
+    },
+    [open],
+  )
   return { wrong, setWrong, ended, commit, cancel, finish }
 }
 
