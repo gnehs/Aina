@@ -60,7 +60,8 @@ type Arrived = { readonly received: number } | Done<ActionContract['files.upload
 export async function sendPiece(
   uploadId: string,
   offset: number,
-  bytes: Blob,
+  /** Not a Blob: the browser an agent tries apps out in is not told what is in one. */
+  bytes: ArrayBuffer,
   options: { readonly onSent?: (bytes: number) => void; readonly signal?: AbortSignal | undefined },
 ): Promise<Arrived> {
   const init = {

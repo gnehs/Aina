@@ -557,7 +557,7 @@ describe('an upload under way', () => {
   test('has limits: how long a piece is, and how many are open at once', async () => {
     const { app } = await setup(['甲'])
     const p = await using(ann, app.url)
-    const big = new Uint8Array(filePolicy.chunkBytes + 1)
+    const big = new Uint8Array(filePolicy.appChunkBytes + 1)
     const id = await openUpload(p, '大.bin', big.length)
     expect((await p.send(id, 0, big)).status).toBe(413)
     const opened = await Promise.all(Array.from({ length: filePolicy.maxPendingPerApp }, (_, i) => p.start(`${i}`, 1)))

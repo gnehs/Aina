@@ -17,7 +17,7 @@ setDefaultTimeout(180_000)
 const exe = findChromium(process.env.AINA_CHROMIUM || null)
 
 /** Does what is typed into it, and keeps everything it hears: what a page of a curious agent could do. */
-const page = `import { me } from '@aina/sdk'
+const page = `import { files, me } from '@aina/sdk'
 type Order = { do: string; url?: string; name?: string; body?: object; ms?: number; text?: string }
 const mine = JSON.parse(document.querySelector<HTMLMetaElement>('meta[name="aina-app"]')?.content ?? '')
 const out = document.createElement('pre')
@@ -71,6 +71,10 @@ async function run(o: Order): Promise<unknown> {
         s.onopen = () => done('reached')
         s.onerror = () => done('blocked')
       })
+    case 'upload': {
+      const { size, version } = await files.upload(new File(['x'.repeat(o.ms ?? 0)], o.name ?? ''))
+      return 'uploaded ' + size + ' v' + version
+    }
     case 'keep':
       localStorage.setItem('kept', o.text ?? '')
       return 'kept'
@@ -387,6 +391,57 @@ describe('who answers a page an agent tries out', () => {
       (await p.ask(at, { method: 'POST', path: '/_aina/api/database.query' }, Buffer.alloc(4 * 1024 ** 2 + 1)))?.status,
     ).toBe(413)
     expect(await m.rows()).not.toContain('不該寫入')
+  })
+
+  test('a file it keeps comes from the agent, and no piece of one is taken while it may not act', async () => {
+    const w = m.s.world
+    const control = (to: string) =>
+      w.ok(m.ann.session, 'browser.control', { projectId: m.project, agentId: m.agent.id, to })
+    const start = async (at: At, name: string) =>
+      JSON.parse((await post(at, 'files.start_own_upload', { name, size: 2 }))?.text ?? '')
+    const put = async (at: At, id: string, offset: number, body: string) => {
+      const r = await p.ask(at, { method: 'PUT', path: `/_aina/uploads/${id}?offset=${offset}` }, body)
+      return { status: r?.status, body: JSON.parse(r?.text ?? 'null') }
+    }
+    const listed = async () => {
+      type Listed = { files: { name: string; folder: string }[] }
+      const { files } = await w.ok<Listed>(m.ann.session, 'files.list', { projectId: m.project })
+      return files.map((f) => `${f.folder}/${f.name}`)
+    }
+    const [live, preview] = [await open(m.session, 'live'), await open(m.session)]
+    expect((await start(preview, '預覽.txt')).error.message).toContain('只能讀資料，不能寫入')
+    const { uploadId } = (await start(live, '筆記.txt')).value
+    expect((await put(preview, uploadId, 0, 'a')).status).toBe(404)
+    for (const [stop, go] of [
+      ['pause', 'resume'],
+      ['take', 'give_back'],
+    ] as const) {
+      await control(stop)
+      const refused = await put(live, uploadId, 0, '私')
+      expect([stop, refused.status, refused.body.error?.message]).toEqual([
+        stop,
+        409,
+        expect.stringContaining('不能寫入'),
+      ])
+      expect((await start(live, '私.txt')).error.message).toContain('不能寫入')
+      await control(go)
+    }
+    const now = await open(m.session, 'live')
+    expect(await put(now, uploadId, 0, 'a')).toMatchObject({ status: 200, body: { received: 1 } })
+    expect((await put(now, uploadId, 1, 'b')).body.value).toMatchObject({ name: '筆記.txt', version: 1 })
+    expect(await listed()).toEqual(['行程地圖/筆記.txt'])
+    const history = JSON.stringify(await w.ok(m.ann.session, 'history.list_changes', { projectId: m.project }))
+    expect(history).toContain('在瀏覽器裡測試 APP「行程地圖」')
+    // The token it began with is asked about before the file is listed, as for any upload.
+    const { agent, session } = await another('要走的')
+    const at = await open(session, 'live')
+    const left = (await start(at, '走了.txt')).value.uploadId
+    await w.ok(m.ann.session, 'agents.revoke', { agentId: agent.id })
+    expect((await put(at, left, 0, 'ab')).status).toBe(401)
+    expect(await listed()).toEqual(['行程地圖/筆記.txt'])
+    const { files } = await w.ok<{ files: { id: string }[] }>(m.ann.session, 'files.list', { projectId: m.project })
+    const fileIds = files.map((f) => f.id)
+    await w.ok(m.ann.session, 'files.delete', { projectId: m.project, basis: await m.basis(), fileIds })
   })
 
   test('a tab is for one address: the live one opens no preview under it, nor a preview another', async () => {
@@ -722,6 +777,34 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     const history = JSON.stringify(await m.s.world.ok(annSession(), 'history.list_changes', { projectId: project }))
     expect(history).toContain('在瀏覽器裡測試 APP「行程地圖」')
     expect(history).toContain('Rakazo')
+  })
+
+  test('the live page keeps a file of more than one piece, once the person agrees to the press', async () => {
+    await closeAll()
+    const t = await open('live')
+    const at = await textOf(t.tab)
+    const text = JSON.stringify({ do: 'upload', name: '大.txt', ms: 5e6 })
+    await ask('browser.act', { tab: t.tab, action: 'type', ref: refOf(at, /命令/), text })
+    const ref = refOf(at, /刪除全部/)
+    const asked = browse('request_approval', { tab: t.tab, ref, what: '存一個檔案', waitSeconds: 20 })
+    type State = { agents: { agentId: AgentId; approvals: { id: string }[] }[] }
+    let approvalId = ''
+    await settled(async () => {
+      const now = await m.s.world.ok<State>(annSession(), 'browser.state', { projectId: project })
+      approvalId = now.agents.find((a) => a.agentId === m.agent.id)?.approvals[0]?.id ?? ''
+      return approvalId !== ''
+    })
+    await m.s.world.ok(annSession(), 'browser.decide', { projectId: project, approvalId, decision: 'approve' })
+    await asked
+    await ask('browser.act', { tab: t.tab, action: 'click', ref, approvalId })
+    await settled(async () => (await textOf(t.tab)).includes('uploaded 5000000 v1'))
+    expect(await saved()).toEqual(['大.txt'])
+    const { files } = await m.s.world.ok<{ files: { id: string }[] }>(annSession(), 'files.list', {
+      projectId: project,
+    })
+    await m.s.world.ok(annSession(), 'files.delete', {
+      ...{ projectId: project, basis: await m.basis(), fileIds: files.map((f) => f.id) },
+    })
   })
 
   test('a node the page did not declare is refused as for a person, and never named', async () => {

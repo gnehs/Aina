@@ -178,7 +178,7 @@ test('只授權 A 的 token 讀 B 的節點，回應和專案不存在逐位元�
 | `POST …/_aina/renew` | 換一把新的憑證，回 `{ token, expiresIn, fileKey, page }` |
 | `GET …/_aina/me`、`POST …/_aina/error` | 打開的人是誰；APP 自己回報的錯誤 |
 | `GET …/_aina/file/<頁面>/<期限>/<簽章>/<檔案>/<版本>` | 檔案庫的一個檔案，版本 `0` 是目前的。自己資料夾裡的都可以，其他的要宣告 `files: true`。`?download` 是下載 |
-| `PUT …/_aina/uploads/<上傳>?offset=<位置>` | 上傳的一段，最多 8 MB。由 `files.start_own_upload` 開始，檔案進 APP 自己的資料夾（決定 25） |
+| `PUT …/_aina/uploads/<上傳>?offset=<位置>` | 上傳的一段，最多 4 MB。由 `files.start_own_upload` 開始，檔案進 APP 自己的資料夾（決定 25） |
 | `GET …/_aina/p/<鑰匙>/<檔案>` | 這一版的程式、樣式和圖片 |
 
 其他路由一律拒絕 `Origin: null`，和不是頁面導覽的跨站請求。每個 `/app/` 的回應都從 `adapters/apps.ts` 的 `handle` 送出並蓋上 `adapters/app-policy.ts` 的標頭，新增路由時不用自己加。
