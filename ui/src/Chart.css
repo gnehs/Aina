@@ -143,6 +143,7 @@
   .aina-plot {
     position: relative;
     border-radius: var(--aina-radius-s);
+    outline-offset: 5px;
     touch-action: pan-y;
     & > svg {
       display: block;
