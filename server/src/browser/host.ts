@@ -19,6 +19,7 @@ import { createServer, type Socket } from 'node:net'
 import { dirname, join, resolve, sep } from 'node:path'
 import { cleanName } from '../core/filename'
 import { type Chrome, createChrome } from './chrome'
+import { footprintKb } from './footprint'
 import { createGraphics } from './graphics'
 import {
   BrowserFailure,
@@ -54,7 +55,6 @@ const takeBytes = 1024 * 1024
 /** A browser used this recently is not closed to make room for another. */
 const inUseMs = 60_000
 
-/** Resident memory of a process and everything it started, in MB. Shared pages count once on Linux (PSS). */
 /** Pid, parent and resident KB from /proc/<pid>/stat. The name before the last `)` may hold anything. */
 export function parseStat(stat: string): [number, number, number] {
   const rest = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
@@ -80,7 +80,8 @@ function processes(): [number, number, number][] {
   })
 }
 
-function treeMemory(roots: readonly number[]): Map<number, number> {
+/** Memory of a process and everything it started, in MB. Pages they share count once. */
+export function treeMemory(roots: readonly number[]): Map<number, number> {
   const children = new Map<number, number[]>()
   const own = new Map<number, number>()
   for (const [pid, parent, rss] of processes()) {
@@ -88,7 +89,7 @@ function treeMemory(roots: readonly number[]): Map<number, number> {
     own.set(pid, rss)
   }
   const proportional = (pid: number) => {
-    if (process.platform !== 'linux') return own.get(pid) ?? 0
+    if (process.platform !== 'linux') return footprintKb(pid) ?? own.get(pid) ?? 0
     try {
       return Number(readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8').match(/^Pss:\s+(\d+)/m)?.[1] ?? own.get(pid) ?? 0)
     } catch {
@@ -145,6 +146,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     if (!config.chromium) throw new BrowserFailure('no_chromium')
     const chrome = chromeOf(profile)
     chrome.touch()
+    await chrome.stopped()
     if (chrome.running) return chrome
     const turn = making.then(async () => {
       const person = profile.split('/')[0]

@@ -41,7 +41,7 @@ export function hostConfig(
     realDns: list(env.AINA_BROWSER_DNS),
     maxBrowsers: positive(env.AINA_BROWSER_MAX, 4),
     maxPerPerson: positive(env.AINA_BROWSER_MAX_PER_PERSON, 2),
-    maxMemoryMb: positive(env.AINA_BROWSER_MEMORY_MB, 2048),
+    maxMemoryMb: positive(env.AINA_BROWSER_MEMORY_MB, 4096),
     idleMs: positive(env.AINA_BROWSER_IDLE_MINUTES, 10) * 60_000,
     maxDownloadBytes,
     words: text.browser.page,
