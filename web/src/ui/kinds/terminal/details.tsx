@@ -8,6 +8,7 @@ import { useRoute } from '../../../state/router'
 import { text } from '../../../text'
 import { absoluteTime, relativeTime } from '../../format'
 import { Confirm } from '../../share/parts'
+import { isAllowed, keyOf, type Refused as RefusedOne } from './blocked'
 import { type Inside, type TerminalView, tabsOf, useTerminal, useTerminalState } from './live'
 import { siteOf, siteSets } from './sites'
 
@@ -26,7 +27,7 @@ function OfProject({ projectId }: { projectId: ProjectId }) {
 type Change = (work: () => Promise<unknown>) => Promise<boolean>
 
 function Body({ view }: { view: TerminalView }) {
-  const { desk, picked } = useTerminalState(view)
+  const { desk, picked, blocked } = useTerminalState(view)
   const [busy, setBusy] = useState(false)
   const inside = desk?.inside
   if (!inside || desk.problem) return null
@@ -49,7 +50,7 @@ function Body({ view }: { view: TerminalView }) {
     <div className="terminal-details">
       <Agents {...parts} />
       <Sites {...parts} />
-      <Refused {...parts} />
+      <Refused {...parts} blocked={blocked} />
       <Addresses {...parts} />
       <Part title={t.folder}>
         {inside.limits ? <p>{t.usage(inside.usage, inside.limits)}</p> : null}
@@ -248,20 +249,22 @@ function Sites({ inside, view, busy, change }: Parts) {
   )
 }
 
-function Refused({ inside, view, busy, change }: Parts) {
-  if (!inside.blocked.length) return null
+/** One that is let through stays, marked, so that the others do not move under the button just pressed. */
+function Refused({ inside, blocked, view, busy, change }: Parts & { blocked: readonly RefusedOne[] }) {
+  if (!blocked.length) return null
   return (
     <Part title={t.blocked}>
       <ul className="terminal-list">
-        {inside.blocked.map((b) => {
+        {blocked.map((b) => {
           const site = siteOf(b)
+          const allowed = isAllowed(inside.sites, b)
           return (
-            <li key={`${b.host}:${b.port}:${b.why}`}>
+            <li key={keyOf(b)}>
               <span className="terminal-list-name">
                 {site}
-                <span className="muted">{t.blockedWhy[b.why](b.count)}</span>
+                <span className="muted">{allowed ? t.allowedNow : t.blockedWhy[b.why](b.count)}</span>
               </span>
-              {b.why === 'not_listed' && inside.mayAllow ? (
+              {b.why === 'not_listed' && inside.mayAllow && !allowed ? (
                 <button
                   type="button"
                   className="button small"

@@ -5,11 +5,16 @@
 import '@xterm/xterm/css/xterm.css'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { type ITheme, Terminal } from '@xterm/xterm'
+import { pasted } from './input'
 
 export type Emulator = {
   /** Empties it, for output that starts from the beginning. */
   clear(): void
-  write(output: Uint8Array | string, drawn?: () => void): void
+  /**
+   * `old`: output from before this screen was there. Programs ask the terminal things in their output, and
+   * those questions have had their answer; another one now would land in whatever runs by now.
+   */
+  write(output: Uint8Array | string, old: boolean, drawn?: () => void): void
   readonly size: { readonly cols: number; readonly rows: number }
   setDark(dark: boolean): void
   /** Whether what the person types goes anywhere. */
@@ -96,7 +101,7 @@ export function openEmulator(
     readonly typed: (data: string) => void
     readonly resized: (cols: number, rows: number) => void
     /** The person asked, with the keyboard, to be let out. */
-    readonly leave: () => void
+    readonly leave: (to: 'after' | 'before') => void
     /** Output can carry links under any words. The person sees the address first. */
     readonly mayOpen: (address: string) => boolean
   },
@@ -122,13 +127,40 @@ export function openEmulator(
   xterm.unicode.activeVersion = '11'
   const dropStyles = withOwnStyles(() => xterm.open(el))
   xterm.textarea?.setAttribute('aria-label', on.label)
+  let typing = false
   xterm.attachCustomKeyEventHandler((e) => {
+    // A shell needs its Tab. Where nothing can be typed it goes on to the next thing, as everywhere.
+    if (e.key === 'Tab') return typing
     if (e.key !== 'F6') return true
-    if (e.type === 'keydown') on.leave()
+    if (e.type === 'keydown') on.leave(e.shiftKey ? 'before' : 'after')
     e.preventDefault()
     return false
   })
-  xterm.onData(on.typed)
+  // Before xterm.js, which would send what is in the clipboard as it is.
+  el.addEventListener(
+    'paste',
+    (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (typing) xterm.paste(pasted(e.clipboardData?.getData('text/plain') ?? ''))
+    },
+    { capture: true },
+  )
+
+  /** Pieces of old output on their way to the screen, and what was said since the last one began. */
+  let replaying = 0
+  let said: string[] = []
+  xterm.onData((data) => {
+    if (!replaying) return on.typed(data)
+    // The emulator answers while it reads a piece, in one go with telling that it is done with it. What a
+    // person types comes in a turn of its own, which is over before the next piece is read.
+    if (!said.length) {
+      queueMicrotask(() => {
+        for (const typed of said.splice(0)) on.typed(typed)
+      })
+    }
+    said.push(data)
+  })
   xterm.onResize(({ cols, rows }) => on.resized(cols, rows))
 
   const screen = el.querySelector('.xterm-screen')
@@ -150,14 +182,24 @@ export function openEmulator(
   let rest = 0
   return {
     clear: () => xterm.reset(),
-    write: (output, drawn) => xterm.write(output, drawn),
+    write(output, old, drawn) {
+      if (old) replaying++
+      xterm.write(output, () => {
+        if (old) {
+          replaying--
+          said = []
+        }
+        drawn?.()
+      })
+    },
     get size() {
       return { cols: xterm.cols, rows: xterm.rows }
     },
     setDark(on) {
       xterm.options.theme = on ? dark : light
     },
-    setTyping(typing) {
+    setTyping(on) {
+      typing = on
       xterm.options.disableStdin = !typing
       xterm.options.cursorInactiveStyle = typing ? 'outline' : 'none'
     },

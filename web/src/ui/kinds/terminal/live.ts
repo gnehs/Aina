@@ -8,24 +8,31 @@ import { api } from '../../../api/client'
 import type { ProjectId } from '../../../domain'
 import { terminalActivity } from '../../../state/terminals'
 import { type LinkState, LiveSocket, sharedViews, useShared } from '../live-socket'
+import { keepPlaces, type Refused } from './blocked'
+import { pieces } from './input'
 
 export type Inside = NonNullable<TerminalDesk['inside']>
 export type Command = Inside['commands'][number]
 
-/** Where output goes. `done` once it is drawn: only then does the next piece come. */
+/**
+ * Where output goes. `gap`: something before it is missing. `old`: it was all written before this screen
+ * was there. `done` once it is drawn: only then does the next piece come.
+ */
 export type Screen = {
   begin(): void
-  write(bytes: Uint8Array, gap: boolean, done: () => void): void
+  write(bytes: Uint8Array, is: Pick<FrameHead, 'gap' | 'old'>, done: () => void): void
 }
 
 type State = {
   readonly link: LinkState
   readonly desk: TerminalDesk | null
   readonly picked: string | null
+  /** The desk's, each in the place it was first shown at. */
+  readonly blocked: readonly Refused[]
 }
 
 class TerminalView {
-  private state: State = { link: 'connecting', desk: null, picked: null }
+  private state: State = { link: 'connecting', desk: null, picked: null, blocked: [] }
   private readonly listeners = new Set<() => void>()
   private readonly socket: LiveSocket
   private watching: { readonly id: string; readonly screen: Screen; begun: boolean } | null = null
@@ -41,7 +48,7 @@ class TerminalView {
       text: (m) => {
         const { state } = m as { state: TerminalDesk }
         if (state.running.join() !== this.state.desk?.running.join()) terminalActivity.refresh()
-        this.set({ desk: state })
+        this.set({ desk: state, blocked: keepPlaces(this.state.blocked, state.inside?.blocked ?? []) })
       },
       bytes: (head, bytes) => this.draw(head as FrameHead, bytes),
     })
@@ -72,7 +79,7 @@ class TerminalView {
     this.send({ type: 'watch', id: null })
   }
 
-  private draw({ id, from, gap }: FrameHead, bytes: Uint8Array) {
+  private draw({ id, from, gap, old }: FrameHead, bytes: Uint8Array) {
     const w = this.watching
     // What was still on its way from before the last `watch`.
     if (w?.id !== id || (!w.begun && from > 0)) return
@@ -80,9 +87,13 @@ class TerminalView {
       w.begun = true
       w.screen.begin()
     }
-    w.screen.write(bytes, gap, () => this.watching === w && this.send({ type: 'drawn' }))
+    w.screen.write(bytes, { gap, old }, () => this.watching === w && this.send({ type: 'drawn' }))
   }
 
+  /** What a person types or pastes. In pieces, because the server drops a message that is too long. */
+  type(id: string, data: string) {
+    for (const piece of pieces(data)) this.send({ type: 'input', id, data: piece })
+  }
   send(command: TerminalCommand) {
     this.socket.send(command)
   }

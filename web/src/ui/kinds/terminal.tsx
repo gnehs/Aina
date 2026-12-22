@@ -9,15 +9,8 @@ import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { useCovered } from '../hooks'
 import { useDetails } from '../main/Details'
-import {
-  type Command,
-  type Inside,
-  shownOf,
-  type TerminalView,
-  tabsOf,
-  useTerminal,
-  useTerminalState,
-} from './terminal/live'
+import { keyOf, noticeOf, type Refused } from './terminal/blocked'
+import { type Command, shownOf, type TerminalView, tabsOf, useTerminal, useTerminalState } from './terminal/live'
 import { CommandScreen } from './terminal/Screen'
 import { siteOf } from './terminal/sites'
 
@@ -40,7 +33,7 @@ function TerminalPane({ projectId, retired }: { projectId: ProjectId; retired: b
 }
 
 function Pane({ view, retired }: { view: TerminalView; retired: boolean }) {
-  const { link, desk, picked } = useTerminalState(view)
+  const { link, desk, picked, blocked } = useTerminalState(view)
   const [busy, setBusy] = useState(false)
   const covered = useCovered()
   const { projectId } = view
@@ -127,7 +120,7 @@ function Pane({ view, retired }: { view: TerminalView; retired: boolean }) {
           </button>
         )}
       </div>
-      <Blocked inside={inside} view={view} />
+      {inside.mayAllow ? <Blocked sites={inside.sites} blocked={blocked} view={view} /> : null}
       <div className="terminal-panel" role="tabpanel" id={PANEL} aria-labelledby={tabId(shown)}>
         <Bar command={shown} busy={busy} lost={link === 'lost'} onStop={() => stop(shown)} />
         <CommandScreen
@@ -246,23 +239,49 @@ function Bar({
   )
 }
 
-/** The last site a command could not reach, where whoever decides can let it through at once. */
-function Blocked({ inside, view }: { inside: Inside; view: TerminalView }) {
+/** Between one notice and the next, so that the second press of a double click finds nothing to press. */
+const pauseMs = 1000
+
+/**
+ * A site a command could not reach, where whoever decides can let it through at once. It stays about that
+ * one until it is dealt with, whatever else is turned away meanwhile.
+ */
+function Blocked({
+  sites,
+  blocked,
+  view,
+}: {
+  sites: readonly string[]
+  blocked: readonly Refused[]
+  view: TerminalView
+}) {
   const { open, setOpen } = useDetails()
   const [busy, setBusy] = useState(false)
-  const [dismissed, setDismissed] = useState<string | null>(null)
-  const last = inside.blocked.find((b) => b.why === 'not_listed')
-  const site = last && siteOf(last)
-  if (!inside.mayAllow || !last || !site || dismissed === last.at) return null
+  const [resting, setResting] = useState(false)
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set())
+  const [about, setAbout] = useState<string | null>(null)
+  const notice = resting ? null : noticeOf(blocked, sites, dismissed, about)
+  if (notice && keyOf(notice.about) !== about) setAbout(keyOf(notice.about))
+  if (!notice) return null
+  const site = siteOf(notice.about)
+  const rest = () => {
+    setResting(true)
+    setTimeout(() => setResting(false), pauseMs)
+  }
   const allow = async () => {
     setBusy(true)
     await api.call('terminal.set_site', { projectId: view.projectId, site, allowed: true }).catch(reportFailure)
     setBusy(false)
+    rest()
+  }
+  const dismiss = () => {
+    setDismissed(new Set([...dismissed, ...notice.waiting.map(keyOf)]))
+    rest()
   }
   return (
     <div className="terminal-blocked" role="status">
       <CircleAlert size={16} strokeWidth={1.75} aria-hidden="true" />
-      <span>{t.blockedNow(site)}</span>
+      <span>{t.blockedNow(site, notice.waiting.length - 1)}</span>
       <span className="terminal-blocked-actions">
         <button type="button" className="button small" disabled={busy} onClick={() => void allow()}>
           {t.allow}
@@ -272,7 +291,7 @@ function Blocked({ inside, view }: { inside: Inside; view: TerminalView }) {
             {t.seeAll}
           </button>
         )}
-        <button type="button" className="icon-button" aria-label={t.dismiss} onClick={() => setDismissed(last.at)}>
+        <button type="button" className="icon-button" aria-label={t.dismiss} onClick={dismiss}>
           <X size={16} strokeWidth={1.75} aria-hidden="true" />
         </button>
       </span>
