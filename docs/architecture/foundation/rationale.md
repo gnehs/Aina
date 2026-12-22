@@ -514,3 +514,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 266. **`terminal.run` 是 `platform` 動作，但有 `mutates`。** 它不寫資料庫，沒有 `basis`；標了 `mutates`，Agent 就要附 `reason`。
 267. **網頁的即時連線共用 `ui/kinds/live-socket.ts`。** 斷線重連、分得出「斷線」和「不能再看」、同一頁的畫面和詳細資訊共用一條，瀏覽器和終端機都用這份，各自只寫收到什麼要做什麼。
 268. **xterm.js 靠攔截 `setAttribute('style')` 和 `<style>` 才能在現在的 CSP 下上色。** 攔截只在 `emulator.ts`，把樣式改走 CSSOM 和 constructed stylesheet。不放寬 CSP 是因為它對整個 Aina 有效，不只終端機。套件是 `@xterm/xterm` 和 `@xterm/addon-unicode11`（emoji 佔 2 格），都是 MIT，沒有其他依賴。
+269. **受眾多一種 `developing_people`。** 原本只有所有人、「開發」以上（含 Agent）和所有的人三種。終端機的 shell、暫停和允許清單要給「開發以上的人，不含 Agent」，所以加一種，不在動作裡另外過濾。`changes/history.ts` 用一張表對應每種受眾，少一種就編譯不過。
+270. **等待之後重新授權的方式集中在 `actions/terminal.ts` 的 `asAgent`。** `Handle` 只代表開始那一刻的權限。`platform` 動作會等別的程式，所以每一步都經過 `step` 或 `settled`，等完就用同一個模式和角色重開 `Gate.open`，再看暫停和節點。拒絕蓋過答案和錯誤，中途失去和一開始就沒有的回應才會一樣。存進檔案庫時把同一個檢查交給 `files.startUpload`，它在檔案列出來之前再問一次。
+271. **`gate.hasNode` 和 `gate.holds` 一樣是平台自己用的。** 清理程式要知道節點還在不在，但它沒有 Session，也不該有。這個方法只回答有沒有，不回內容。
+272. **即時畫面關閉時要說原因。** `core/live.ts` 的 `HangUp` 分「不能再看」（4401）和「伺服器要關了」（1001）。頁面看到前者停下來，看到後者重連。
