@@ -34,9 +34,9 @@ const AGENT = 'Rakazo'
 
 const MING = { username: 'ming', displayName: '小明', password: 'verify-only-password-3' }
 
-/** Statuses the app gets on purpose: a conflict on save, a project one was removed from, a request while offline or cut off here. */
+/** Statuses the app gets on purpose: a conflict on save, a project one was removed from, a save after someone else logged in, a request while offline or cut off here. */
 const EXPECTED =
-  /Failed to load resource: (the server responded with a status of (404|409)|net::ERR_INTERNET_DISCONNECTED|net::ERR_FAILED)/
+  /Failed to load resource: (the server responded with a status of (401|404|409)|net::ERR_INTERNET_DISCONNECTED|net::ERR_FAILED)/
 
 const PUBLISH: Record<string, string> = {
   table: 'database-table',
@@ -948,9 +948,24 @@ try {
     await page.locator(`.db-body [aria-rowindex="${row + 1}"] .db-gutter`).click()
     await pick(page, '刪除這一列')
   }
+  /** Without loading the page anew, which would forget what this tab still has to save. */
+  const openFromSidebar = (page: Page, title: string) =>
+    page.getByRole('navigation', { name: '側邊欄' }).getByText(title, { exact: true }).click()
   const undoToast = (page: Page) => page.locator('.toast').getByRole('button', { name: '復原' })
   const same = (what: string, got: unknown, want: unknown) =>
     assert(JSON.stringify(got) === JSON.stringify(want), `${what}: ${JSON.stringify(got)}`)
+  /** Someone with a password of their own, who may edit this project. */
+  const person = async (username: string, displayName: string) => {
+    const invite = await call<{ path: string }>(ann.page, 'admin.create_invite', { username, isAdmin: false })
+    const viewer = await open(browser)
+    await viewer.page.goto(`${BASE}${invite.path}`)
+    await viewer.page.locator('input[name="displayName"]').fill(displayName)
+    await viewer.page.locator('input[name="password"]').fill(MING.password)
+    await viewer.page.getByRole('button', { name: '用密碼建立帳號' }).click()
+    await viewer.page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+    await call(ann.page, 'members.add', { projectId, username, role: 'use' })
+    return viewer
+  }
 
   await step('打字中別人刪掉那一欄：打的字留在卡片上，可以複製', async () => {
     const { page } = ann
@@ -992,6 +1007,59 @@ try {
     await shot(page, 'conflict-retyped')
     await card.getByRole('button', { name: '知道了' }).click()
     await card.waitFor({ state: 'detached' })
+  })
+
+  await step('登出後換人登入：前一個人沒存到的修改不會用後一個人的名字存進去；同一個人回來就馬上存好', async () => {
+    const ming = await person('ming2', '小明二')
+    const hua = await person('hua', '小華')
+    try {
+      const { page } = ming
+      const it = await situation(page, '換人登入', [{ 名稱: '清水寺' }])
+      await dismissNotice(page)
+      const writes = '**/api/actions/database.write_rows'
+      const login = async (username: string) => {
+        await page.locator('input[name="username"]').fill(username)
+        await page.locator('input[name="password"]').fill(MING.password)
+        await page.getByRole('button', { name: '登入', exact: true }).click()
+      }
+      const typeAndLeave = async (words: string) => {
+        await page.route(writes, (r) => r.abort())
+        await (await cell(page, 1, '名稱')).click()
+        await editor(page).waitFor()
+        await page.keyboard.press(`${mod}+A`)
+        await page.keyboard.type(words)
+        await page.keyboard.press('Enter')
+        await page.locator('.db-status[data-state="offline"]').waitFor()
+        // Two more tries fail, so the next one is eight seconds away.
+        await page.waitForTimeout(6500)
+        await page
+          .getByRole('button', { name: /小明二/ })
+          .first()
+          .click()
+        await page.getByRole('menuitem', { name: '登出' }).click()
+        await page.locator('input[name="username"]').waitFor()
+        await page.unroute(writes)
+      }
+      await typeAndLeave('小明二改的')
+      await login('ming2')
+      await openFromSidebar(page, '換人登入')
+      const back = Date.now()
+      await until('saved once the same person is back', async () => (await it.cells())[0]?.名稱 === '小明二改的')
+      assert(Date.now() - back < 1000, `at once, not at the next retry: ${Date.now() - back} ms`)
+
+      await typeAndLeave('小明二沒存到的')
+      // A slow answer to who is signed in now: the edits must not go out meanwhile.
+      await page.route('**/api/actions/account.me', async (r) => {
+        await new Promise((x) => setTimeout(x, 9000))
+        await r.continue().catch(() => {})
+      })
+      await login('hua')
+      await page.waitForTimeout(10500)
+      same('nothing saved under another name', await it.cells(), [{ 名稱: '小明二改的' }])
+    } finally {
+      await ming.close()
+      await hua.close()
+    }
   })
 
   await step('新增列後馬上刪掉（慢網路）：那一列不會自己回來', async () => {

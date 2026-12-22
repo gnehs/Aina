@@ -46,6 +46,8 @@ function usePolling(session: TableSession) {
     document.addEventListener('visibilitychange', tick)
     window.addEventListener('focus', tick)
     window.addEventListener('online', session.retry)
+    // Back after signing in again: what waited for that goes out now.
+    session.retry()
     return () => {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', tick)

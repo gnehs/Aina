@@ -399,6 +399,25 @@ describe('one table, step by step', () => {
     close()
   })
 
+  test('someone else is signed in when it is sent: it waits for the person who made it', async () => {
+    const { through, server, net, a, id, close } = await named('清水寺')
+    net.refusal = { code: 'unauthenticated', message: 'someone else' }
+    a.edit(id, columnOf(a, 'col_name'), '清水寺（晚上）', '清水寺')
+    const other = a.create(undefined)
+    await through(a.save())
+    expect(a.snapshot()).toMatchObject({ phase: 'ready', save: { kind: 'offline' }, clashes: [] })
+    expect(a.unsaved()).toBe(true)
+    net.refusal = null
+    a.retry()
+    await through(a.save())
+    expect(shown((await server()).rows)).toEqual([
+      [id, { col_name: '清水寺（晚上）' }],
+      [other, {}],
+    ])
+    expect(a.unsaved()).toBe(false)
+    close()
+  })
+
   test('the table is gone: what was not saved can be copied, and is saved if the table comes back', async () => {
     const { through, server, net, a, id, close } = await named('清水寺')
     net.refusal = { code: 'not_found', message: 'gone' }
