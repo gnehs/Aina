@@ -38,7 +38,7 @@ kinds/<name>/
 - 受追蹤的表的欄位只能是 `string`、`number`、`null`。布林存 0 和 1，JSON 存成字串。每張表一定有 `_rev INTEGER NOT NULL`，主鍵和 `defineTable` 的 `key` 一致。`tables.test.ts` 會比對宣告和 migration 建出來的欄位。
 - `node(row)` 回傳這一列屬於哪個節點，可見範圍和撤銷都靠它。屬於整個專案、不在樹上的列（檔案庫）回傳 `null`。
 - 列的內容會寫著別的節點、別的列或檔案的編號時，在 `defineTable` 寫 `shown`，拿掉讀者看不到的。衝突和修改紀錄會回整列（`usage.md` 的「表的規則」、rationale 248）。
-- 用位置或文字定位時，定位函式要呼叫 `tx.depend(table, key)` 登記依賴。每種有位置定位的 kind 必須附一個「結構改變後用舊位置寫入被退回」的測試。
+- 用位置、名稱或文字定位時，定位函式要呼叫 `depend(table, key)` 登記依賴。它在 `ReadView` 上，所以 `prepare` 裡也能用，讀取時不做事。每種有位置定位的 kind 必須附一個「結構改變後用舊位置寫入被退回」的測試。
 - 不能 import 別的 kind。
 - 介面文字放 `server/src/core/text.ts`。
 - 資料一定要成立的條件寫在 `defineTable` 的 `rules`，不要只在動作裡檢查。撤銷把舊值寫回去時不經過你的動作，只經過 committer，所以只寫在動作裡的規則會被撤銷繞過（樹的「不能有環」就是這樣出過事）。規則宣告在「哪張表的改變會破壞它」那張表上，寫法見 `usage.md` 的「表的規則」和 `server/src/core/nodes.ts`。
@@ -112,7 +112,7 @@ CREATE TABLE _aina_doc_blocks (
 
 ## 資料庫 `database`
 
-欄位、資料列、檢視各是一張受追蹤的靜態表，所有資料庫共用。值存成列上的 JSON，版本單位是列（決定 03）。實作在 `server/src/kinds/database/`，表的定義見 `migrations/0001_database.sql`，設計的理由在 rationale 第 150–159 和 240–247 條，第二輪的決定在 `docs/decisions/14-database-relations-views.md`。
+一個資料庫有一張或很多張資料表，每張有自己的欄位、列和檢視（決定 24）。資料表、欄位、資料列、檢視各是一張受追蹤的靜態表，所有資料庫共用。讀寫都先用 `load.ts` 的 `tableIn`、`tableFor` 或 `loadTables` 拿到還在的 `DbTable`，再讀它的內容；拿不到就是不存在或已刪除。值存成列上的 JSON，版本單位是列（決定 03）。實作在 `server/src/kinds/database/`，表的定義見 `migrations/0001_database.sql`，設計的理由在 rationale 第 150–159 和 240–247 條，第二輪的決定在 `docs/decisions/14-database-relations-views.md`。
 
 | 表 | 主鍵 | 內容 |
 |---|---|---|
@@ -127,9 +127,12 @@ CREATE TABLE _aina_doc_blocks (
 | 動作 | MCP 工具 | 角色 | 說明 |
 |---|---|---|---|
 | `database.query` | `query_table` | view | 依欄位名稱篩選、排序、分頁（一次最多 500 列），小計算符合條件的全部列。回傳欄位定義、`rowId`、值和 `basis`。反向關聯一格最多 20 個名稱，多的給 `totals`。`rowIds` 直接讀搜尋找到的列 |
-| `database.tables` | `list_tables` | view | 專案裡每個資料庫的表名、欄位、選項和列數，給 `query_sql` 用 |
+| `database.tables` | `list_tables` | view | 依資料庫分組，每張表的名稱、編號、欄位、選項、關聯、列數，和它在 SQL 裡的寫法 `sql` |
 | `database.sql` | `query_sql` | view | 一句唯讀的 SQL，範圍是專案裡看得到的全部資料庫，可以 JOIN。在子程序的記憶體複本上執行（rationale 172–177） |
 | `database.write_rows` | `write_rows` | use | `{ rows: [{ rowId?, after?, cells }], deletes, addOptions }`，整批一起成功或退回，牽涉的文字一次最多 500 萬字。用到的欄位都 `tx.depend`。呼叫者看不到的關聯和檔案編號會留在格子裡 |
+| `database.write_tables` | `write_tables` | use | 同一個資料庫裡好幾張表的列，照順序寫，整批一起成功或退回。後面的表可以關聯到前面剛新增的列 |
+| `database.change_tables` | `change_tables` | use | 新增（連同欄位和彼此的關聯）、改名、移動、複製欄位和檢視、刪除資料表。一次好幾件，一起成功或退回。刪除記下時間，撤銷就全部回來 |
+| `database.table_names` | 不給 MCP | view | 只有編號和名稱，網頁的分頁和選單用。省略 `nodeId` 是專案裡看得到的全部 |
 | `database.save_rows` | 不給 MCP，只有人能用 | use | 網頁自動儲存用：關聯和檔案的編號照原樣寫入（rationale 250） |
 | `database.change_schema` | `change_schema` | use | 新增、改名、改型態、加選項、換整份選項、搬動、刪除欄位，可以一次做好幾件。會清掉值的操作沒帶 `discard: true` 就退回並說明影響幾格；帶了就先建還原點。`dry_run` 只回傳影響 |
 | `database.change_view` | 不給 MCP | use | 新增、改名、搬動、刪除檢視。最後一個不能刪 |
@@ -137,9 +140,11 @@ CREATE TABLE _aina_doc_blocks (
 | `database.set_view` | 不給 MCP | use | 一個檢視的設定，只送改變的部分；欄寬和小計一欄一欄合併。指到不存在的欄位會被退回 |
 | `database.rows` | 不給 MCP | view | 網頁讀取：`since` 之後改過的列、欄位、檢視，加上總列數和摘要，用來發現刪除和倒回；沒動時只回 `unchanged` |
 
-新節點由 `load.ts` 的 `initDatabase` 寫入預設的三欄和一個檢視；在這個種類做好之前建立的節點由 migration `0002_first_columns.sql` 補上一樣的內容，所以每個資料庫都至少有一欄和一個檢視。
+指到一張表的動作都收 `table`：名稱或編號。資料庫只有一張表時可以省略；有好幾張又省略會退回並列出名稱。APP 省略時一律是建立時的第一張，編號由節點編號算出來（`firstTableId`）。
 
-測試在 `kinds/database/` 的 `*.test.ts`（關聯和檔案在 `links.test.ts`，檢視在 `views.test.ts`），瀏覽器情境是 `web/scripts/verify-database.ts` 和 `verify-database-2.ts`，一萬列的時間用 `server/src/testing/database-bench.ts` 量，裝滿時最慢的請求用 `server/src/testing/database-limits-bench.ts` 量。各種上限和理由在 rationale 第 154 條。
+新節點由 `load.ts` 的 `initDatabase` 寫入第一張表、預設的三欄和一個檢視；在這個種類做好之前建立的節點由 migration `0002_first_columns.sql` 補上一樣的內容，所以每個資料庫都至少有一欄和一個檢視。
+
+測試在 `kinds/database/` 的 `*.test.ts`（關聯和檔案在 `links.test.ts`，檢視在 `views.test.ts`，資料表在 `tables.test.ts`，移轉在 `upgrade.test.ts`），瀏覽器情境是 `web/scripts/verify-database.ts`、`verify-database-2.ts` 和 `verify-database-tables.ts`，一萬列的時間用 `server/src/testing/database-bench.ts` 量，裝滿時最慢的請求用 `server/src/testing/database-limits-bench.ts` 量。各種上限和理由在 rationale 第 154 條。
 
 ## 檔案庫 `files`
 
