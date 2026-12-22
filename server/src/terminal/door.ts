@@ -1,24 +1,26 @@
 /**
  * The one way from a project's commands to aina: git, for the project's own repo. The project's proxy hands
- * over whatever is asked of `repoHost`, so which project it is comes from the connection and stands in no
+ * over whatever is asked of `insideName`, so which project it is comes from the connection and stands in no
  * address. Each command has a key of its own, good until it ends. aina never sees the key: it is told which
  * command asked, and judges that anew.
  */
 import { chmodSync, rmSync } from 'node:fs'
+import { insideName } from '../programs/reach'
 import { type Events, TerminalFailure } from './protocol'
 
-export const repoHost = 'aina.internal'
-export const repoUrl = `http://${repoHost}/app.git`
+export const repoUrl = `http://${insideName}/app.git`
 const keyHeader = 'x-aina-command'
 const paths = /^\/app\.git\/(info\/refs|git-upload-pack|git-receive-pack)$/
 /** Of what git says about its request, all that matters to the other side. */
 const passed = ['content-type', 'content-encoding', 'git-protocol']
 const maxAtOnce = 8
+/** One request a connection, which git closes once it has read the answer. See proxy.ts for why not this side. */
+const lastOne = { 'proxy-connection': 'close' }
 
 const inConfig = (s: string) => `"${s.replace(/["\\]/g, '\\$&')}"`
 
 /** What a command's git reads in place of the system's settings. */
-export const gitSettings = (key: string, proxy: string) => `[http ${inConfig(`http://${repoHost}/`)}]
+export const gitSettings = (key: string, proxy: string) => `[http ${inConfig(`http://${insideName}/`)}]
 	extraHeader = ${inConfig(`${keyHeader}: ${key}`)}
 	proxy = ${inConfig(proxy)}
 [init]
@@ -50,7 +52,7 @@ export function openDoor(o: {
 }) {
   const exchanges = new Map<string, Exchange>()
   const plain = (body: string, status: number) =>
-    new Response(body, { status, headers: { 'content-type': 'text/plain; charset=utf-8' } })
+    new Response(body, { status, headers: { 'content-type': 'text/plain; charset=utf-8', ...lastOne } })
 
   async function answer(request: Request): Promise<Response> {
     const { pathname, search } = new URL(request.url)
@@ -89,7 +91,7 @@ export function openDoor(o: {
     if (!got) return plain('', 502)
     return new Response(readable, {
       status: got.status,
-      headers: { 'content-type': got.type, 'cache-control': 'no-store' },
+      headers: { 'content-type': got.type, 'cache-control': 'no-store', ...lastOne },
     })
   }
 

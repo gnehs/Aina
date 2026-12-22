@@ -7,10 +7,10 @@ import { lstatSync, mkdirSync, statfsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Refusal } from '../core/reach'
 import type { Lookup } from '../programs/dial'
-import { createReach, type OwnName } from '../programs/reach'
+import { createReach, insideName, type OwnName } from '../programs/reach'
 import { type Handlers, serveProgram } from '../programs/serve'
 import { type CheckedOut, checkedOut, checkoutScript } from './checkout'
-import { type Door, gitSettings, openDoor, repoHost } from './door'
+import { type Door, gitSettings, openDoor } from './door'
 import { answerBytes, type FileAnswer, type FileJob, readAnswer } from './files'
 import { createOutput, type Output } from './output'
 import {
@@ -192,7 +192,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       const door = openDoorOf(p)
       const opening = sandbox.open(p.id, {
         ...reach.lookup,
-        inner: { host: repoHost, socket: door.socket },
+        inner: { host: insideName, socket: door.socket },
         policy: reach.policy({ sites: () => p.rules.sites, opened: () => p.rules.opened }),
         onRefused: ({ host, port }, why) => emit('refused', { project: p.id, host, port, why }),
         explain: ({ host }, why) => config.explain(host, why),
