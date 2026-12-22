@@ -1,4 +1,5 @@
 import { failureOf } from '../../../api/failure'
+import { newId } from '../../new-id'
 import { type Block, droppedPictures, imageUrls, insertedAfter, linkedExternal, textOf } from './blocks'
 import {
   type Clash,
@@ -15,6 +16,8 @@ import {
   settled,
   toSend,
 } from './sync'
+
+export { newId }
 
 /** How the editor is reached. When no editor is open the session holds the document itself. */
 export interface Surface {
@@ -88,10 +91,6 @@ export type Link = {
   later(ms: number, job: () => void): () => void
   now(): number
 }
-
-/** A new block id. `crypto.randomUUID` is missing on plain HTTP, which a home server on a LAN may use. */
-export const newId = () =>
-  Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, '0')).join('')
 
 /** Quiet time after the last keystroke before a save; a save goes out at the latest this long after the first. */
 const QUIET_MS = 700
