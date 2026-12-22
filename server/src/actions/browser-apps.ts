@@ -5,7 +5,7 @@
  */
 import { randomBytes } from 'node:crypto'
 import type { Apps } from '../apps/service'
-import type { AppAnswer, AppRequest, AppTicket } from '../browser/app-requests'
+import { type AppAnswer, type AppRequest, type AppTicket, isAppAddress } from '../browser/app-requests'
 import type { ProfileKey } from '../browser/protocol'
 import type { Grantee, Session } from '../core/actor'
 import type { AppPlace } from '../core/apps'
@@ -76,7 +76,7 @@ export function createAppTabs(deps: AppTabDeps) {
       if (!grantee) return fail.notFound()
       const found = await apps.project.toTry(h, wish.nodeId, wish.version)
       const url = URL.parse(`${found.origin}${wish.path}`)
-      if (!wish.path.startsWith('/') || url?.origin !== found.origin || url.pathname.startsWith('/_aina/')) {
+      if (!url || !wish.path.startsWith('/') || !isAppAddress(found, url.href) || url.pathname.startsWith('/_aina/')) {
         return fail.invalid([{ path: 'app.path', message: text.browser.rules.appPath }])
       }
       const ticket = randomBytes(18).toString('base64url')

@@ -129,11 +129,14 @@ type CallFrame = {
 const place = (url: string, line: number, column: number) => `${url.slice(0, 500)}:${line + 1}:${column + 1}`
 
 const longestStack = 12
+const longestName = 200
 export function stackOf(trace: unknown): string[] {
   const frames = (trace as { callFrames?: readonly CallFrame[] } | undefined)?.callFrames ?? []
   return frames
     .slice(0, longestStack)
-    .map((f) => `${f.functionName || '(anonymous)'} (${place(f.url, f.lineNumber, f.columnNumber)})`)
+    .map(
+      (f) => `${f.functionName.slice(0, longestName) || '(anonymous)'} (${place(f.url, f.lineNumber, f.columnNumber)})`,
+    )
 }
 export function sourceOf(at: Json, trace: unknown): string | null {
   const [top] = (trace as { callFrames?: readonly CallFrame[] } | undefined)?.callFrames ?? []

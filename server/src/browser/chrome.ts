@@ -7,12 +7,13 @@ import type { ChildProcess } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
+import { cleanName } from '../core/filename'
 import type { Refusal } from '../core/reach'
 import { type ProxyOptions, type ProxyServer, startProxy } from '../programs/proxy'
 import { act, entryBeside, inspect, shortcut } from './acting'
-import { type AppAnswer, type AppTicket, createAppRequests } from './app-requests'
+import { type AppAnswer, type AppTicket, createAppRequests, isAppAddress } from './app-requests'
 import { type Cast, createCast } from './cast'
-import { type Cdp, type CdpEvent, connectCdp, type Json } from './cdp'
+import { type Cdp, type CdpEvent, type CdpTooLong, connectCdp, type Json } from './cdp'
 import { createDevtools, type Devtools } from './devtools'
 import { maskFor } from './devtools-mask'
 import type { AgentLook, AgentSeen, DevtoolsAnswer, DevtoolsWant } from './devtools-types'
@@ -128,6 +129,8 @@ const heldTargets = [{ type: 'iframe' }, { type: 'worker' }]
 const frameMs = 50
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+/** Of an address as it is told on. A page can make its own two million letters long. */
+const longestShownUrl = 8_000
 const webUrl = (url: string) => /^https?:\/\//i.test(url)
 /** What a tab may show: the web, a blank page, and Chromium's own page for a site that did not answer. */
 const mayShow = (url: string) => url === '' || /^(https?|blob|data|chrome-error):|^about:(blank|srcdoc)/i.test(url)
@@ -165,7 +168,8 @@ export function createChrome(opts: ChromeOptions) {
 
   const tabs = new Map<TabId, Tab>()
   const lanes = new Map<LaneId, Lane>()
-  const downloads = new Map<string, { lane: LaneId; name: string; done: boolean }>()
+  type Download = Pick<Events['download'], 'lane' | 'tab' | 'app' | 'id' | 'name'>
+  const downloads = new Map<string, { of: Download; done: boolean }>()
   /** Hosts the proxy turned away, newest last, to explain a page that did not open. */
   const refused: { readonly target: string; readonly why: Refusal }[] = []
   /** Passwords seen in fields when a person gave control back. In memory only, to take them out of readings. */
@@ -222,7 +226,7 @@ export function createChrome(opts: ChromeOptions) {
   const infoOf = (t: Tab): TabInfo => ({
     id: t.id,
     lane: t.lane,
-    url: redact(t.url),
+    url: redact(t.url).slice(0, longestShownUrl),
     title: redact(t.title),
     loading: t.loading,
     opener: t.opener !== null && tabs.has(t.opener) ? t.opener : null,
@@ -233,6 +237,7 @@ export function createChrome(opts: ChromeOptions) {
     emit('app_request', { profile, ask, app, request }, body),
   )
   const saveDownloads = { behavior: 'allowAndName', downloadPath: paths.downloads, eventsEnabled: true }
+  const refuseDownloads = { behavior: 'deny', eventsEnabled: true }
 
   let changed: ReturnType<typeof setTimeout> | null = null
   /** Told and written down together, at most every 100 ms. */
@@ -293,7 +298,7 @@ export function createChrome(opts: ChromeOptions) {
       graphics: opts.graphics.flags(),
       userAgent: identity.userAgent,
     })
-    const cdp = connectCdp(proc.stdio[3] as Writable, proc.stdio[4] as Readable, (e) => onEvent(e))
+    const cdp = connectCdp(proc.stdio[3] as Writable, proc.stdio[4] as Readable, onEvent, onTooLong)
     const r: Running = { proc, cdp, proxy }
     // Kept only until it has started: later it could name pages.
     let complaint = ''
@@ -355,20 +360,17 @@ export function createChrome(opts: ChromeOptions) {
     r.cdp.end()
     r.proxy.stop()
     for (const t of tabs.values()) asleep(t)
-    for (const [id, d] of downloads) {
-      if (!d.done) {
-        downloads.delete(id)
-        emit('download', { profile, lane: d.lane, id, name: d.name, size: 0, state: 'failed' })
-      }
-    }
+    for (const [id, { of, done }] of downloads) if (!done) ended(id, of, 0, 'failed')
     if (stopping === null) {
       crashes.push(Date.now())
       emit('stopped', { profile, why: 'crashed' })
     } else if (stopping !== 'asked') emit('stopped', { profile, why: stopping })
     tabsChanged()
   }
+  /** The page is gone. The tab may stay, and get another. */
   function asleep(t: Tab) {
     t.page?.cast.drop()
+    if (t.page) appRequests.forget(t.page)
     t.page = null
     t.loading = false
     t.refs.clear()
@@ -491,12 +493,19 @@ export function createChrome(opts: ChromeOptions) {
   /** Tabs being created: the next page Chromium attaches by this id belongs to that tab. */
   const expected = new Map<string, { tab: Tab; ready(): void }>()
 
-  const downloadsOf = (t: Tab) => (laneOf(t.lane).human ? { behavior: 'deny' } : saveDownloads)
+  /** Of a tab with a page an agent made. What aina is told of it still has the last word. */
+  async function setDownloads(t: Tab) {
+    if (!t.app || !t.context) return
+    const how = t.app.readOnly || laneOf(t.lane).human ? refuseDownloads : saveDownloads
+    await running?.cdp
+      .send('Browser.setDownloadBehavior', { ...how, browserContextId: t.context })
+      .catch(() => undefined)
+  }
   async function contextFor(t: Tab, cdp: Cdp): Promise<Json> {
     if (!t.app) return {}
     const { browserContextId } = await cdp.send('Target.createBrowserContext', {})
     t.context = String(browserContextId)
-    await cdp.send('Browser.setDownloadBehavior', { ...downloadsOf(t), browserContextId })
+    await setDownloads(t)
     return { browserContextId }
   }
 
@@ -506,17 +515,20 @@ export function createChrome(opts: ChromeOptions) {
    */
   async function holdApp(t: Tab) {
     if (!t.app) return
-    t.back = t.url
-    const { context } = t
-    if (context) await running?.cdp.send('Browser.setDownloadBehavior', { behavior: 'deny', browserContextId: context })
+    if (webUrl(t.url)) t.back = t.url
+    await setDownloads(t)
   }
   async function startOver(t: Tab) {
-    const target = t.page?.target
-    const { context } = t
-    asleep(t)
+    const ended = shut(t)
     Object.assign(t, { url: t.back, title: '', size: null })
+    await ended
+  }
+  /** Ends the tab's page, with whatever that kept and still asks for. */
+  async function shut(t: Tab) {
+    const { page, context } = t
+    asleep(t)
     tabsChanged()
-    if (target) await running?.cdp.send('Target.closeTarget', { targetId: target }).catch(() => undefined)
+    if (page) await running?.cdp.send('Target.closeTarget', { targetId: page.target }).catch(() => undefined)
     if (context) await dispose(context)
   }
   const dispose = (browserContextId: string) =>
@@ -614,15 +626,7 @@ export function createChrome(opts: ChromeOptions) {
 
   async function closeTab(t: Tab) {
     tabs.delete(t.id)
-    tabsChanged()
-    if (t.page && running)
-      await running.cdp.send('Target.closeTarget', { targetId: t.page.target }).catch(() => undefined)
-    await dropContext(t)
-  }
-  async function dropContext(t: Tab) {
-    const { context } = t
-    t.context = null
-    if (context) await dispose(context)
+    await shut(t)
   }
 
   // ——— What Chromium tells ———
@@ -641,17 +645,22 @@ export function createChrome(opts: ChromeOptions) {
     }
     if (method === 'Target.targetDestroyed') {
       const t = tabByTarget(String(params.targetId))
-      if (t && stopping === null) {
-        tabs.delete(t.id)
-        void dropContext(t)
-        tabsChanged()
-      }
+      if (t && stopping === null) void closeTab(t)
       return
     }
     if (method === 'Target.targetInfoChanged') return onInfo(params.targetInfo as Json)
     if (method === 'Browser.downloadProgress') return onDownload(params, r.cdp)
     const t = tabBySession(e.sessionId)
     if (t) onPageEvent(t, method, params, e.sessionId ?? '')
+  }
+
+  /** Too much for this program to hold. A request that waits for it here is answered, everything else is lost. */
+  function onTooLong({ method, requestId, sessionId }: CdpTooLong) {
+    const t = tabBySession(sessionId)
+    const { page, app } = t ?? {}
+    if (/^(Runtime|Log)\./.test(method)) t?.tools?.missed()
+    if (method !== 'Fetch.requestPaused' || !page || !app || requestId === null || sessionId === null) return
+    appRequests.tooLong(requestId, (m, p) => page.send(m, p, sessionId))
   }
 
   function onAttached(params: Json, parentSession: string | null, cdp: Cdp) {
@@ -675,8 +684,9 @@ export function createChrome(opts: ChromeOptions) {
     }
     if (info.type === 'worker') {
       const t = tabBySession(parentSession)
-      t?.page?.workers.set(session, { target, url: String(info.url) })
-      void t?.tools?.attach(session, { kind: 'worker', name: String(info.url) })
+      const url = String(info.url).slice(0, longestShownUrl)
+      t?.page?.workers.set(session, { target, url })
+      void t?.tools?.attach(session, { kind: 'worker', name: url })
       return go()
     }
     if (info.type !== 'page') return go()
@@ -729,7 +739,10 @@ export function createChrome(opts: ChromeOptions) {
     if (page.workers.has(session)) return
     switch (method) {
       case 'Fetch.requestPaused':
-        if (t.app) void appRequests.paused(t.app, params, (m, p) => page.send(m, p, session))
+        if (t.app) {
+          const isThere = () => t.page === page
+          appRequests.paused(t.app, page, isThere, params, (m, p) => page.send(m, p, session))
+        }
         return
       case 'Page.frameStartedLoading':
       case 'Page.frameStoppedLoading':
@@ -768,17 +781,19 @@ export function createChrome(opts: ChromeOptions) {
         if (laneOf(t.lane).human) emit('chooser', { profile, tab: t.id, multiple: t.chooser.multiple })
         return
       }
-      case 'Page.downloadWillBegin':
-        downloads.set(String(params.guid), { lane: t.lane, name: String(params.suggestedFilename), done: false })
-        emit('download', {
-          profile,
+      case 'Page.downloadWillBegin': {
+        const id = String(params.guid)
+        const of = {
           lane: t.lane,
-          id: String(params.guid),
-          name: String(params.suggestedFilename),
-          size: 0,
-          state: 'started',
-        })
+          tab: t.id,
+          app: t.app?.ticket ?? null,
+          id,
+          name: cleanName(String(params.suggestedFilename)),
+        }
+        downloads.set(id, { of, done: false })
+        emit('download', { profile, ...of, size: 0, state: 'started' })
         return
+      }
       case 'Inspector.targetCrashed':
         asleep(t)
         return tabsChanged()
@@ -794,7 +809,7 @@ export function createChrome(opts: ChromeOptions) {
     if (laneOf(t.lane).human) {
       t.dialogOpen = true
       const kind = type === 'confirm' || type === 'prompt' ? type : 'alert'
-      emit('dialog', { profile, tab: t.id, kind, message, preset: String(params.defaultPrompt ?? '') })
+      emit('dialog', { profile, tab: t.id, kind, message, preset: String(params.defaultPrompt ?? '').slice(0, 2000) })
       return
     }
     // A question may be the last step of paying or deleting: for an agent the answer is always no.
@@ -807,20 +822,20 @@ export function createChrome(opts: ChromeOptions) {
     const d = downloads.get(id)
     if (!d || d.done) return
     const size = Number(params.receivedBytes)
-    const { lane, name } = d
-    if (Math.max(size, Number(params.totalBytes)) > opts.maxDownloadBytes) {
-      downloads.delete(id)
+    const total = Number(params.totalBytes)
+    if (Math.max(size, total) > opts.maxDownloadBytes) {
       void cdp.send('Browser.cancelDownload', { guid: id }).catch(() => undefined)
       rmSync(join(paths.downloads, id), { force: true })
-      return emit('download', { profile, lane, id, name, size: Number(params.totalBytes), state: 'too_big' })
+      return ended(id, d.of, total, 'too_big')
     }
-    if (params.state === 'completed') {
-      d.done = true
-      emit('download', { profile, lane, id, name, size, state: 'finished' })
-    } else if (params.state === 'canceled') {
-      downloads.delete(id)
-      emit('download', { profile, lane, id, name, size, state: 'failed' })
-    }
+    if (params.state === 'completed') ended(id, d.of, size, 'finished')
+    else if (params.state === 'canceled') ended(id, d.of, size, 'failed')
+  }
+  /** Only one that finished is still there, until aina has fetched it. */
+  function ended(id: string, of: Download, size: number, state: 'finished' | 'failed' | 'too_big') {
+    if (state === 'finished') downloads.set(id, { of, done: true })
+    else downloads.delete(id)
+    emit('download', { profile, ...of, size, state })
   }
 
   // ——— Watching ———
@@ -970,10 +985,12 @@ export function createChrome(opts: ChromeOptions) {
         } else {
           t = tabOf(id, lane)
           // What a tab is for is settled when it opens: nothing it did before may meet a page an agent made.
-          const own = app?.origin ?? t.app?.origin
-          if (own && (t.app?.origin !== own || new URL(url).origin !== own)) throw new BrowserFailure('app_tab')
+          const own = app ?? t.app
+          if (own && (t.app?.origin !== own.origin || !isAppAddress(own, url))) throw new BrowserFailure('app_tab')
           if (app) t.app = app
         }
+        // Where it opens again if a person takes over before it has opened at all.
+        if (app) t.back = url
         try {
           await t.waking?.catch(() => undefined)
           const page = t.page ?? (await createPage(t))
@@ -1079,7 +1096,7 @@ export function createChrome(opts: ChromeOptions) {
         await openTools(t, 'agent')
         await wake(t)
         const mask = () => maskFor(secrets, opts.words.hidden)
-        const seen = await toolsOf(t).agentLook(want, mask, fresh, signal, t.app?.origin ?? null)
+        const seen = await toolsOf(t).agentLook(want, mask, fresh, signal, (url) => !!t.app && isAppAddress(t.app, url))
         return { tab: infoOf(t), seen }
       }),
 
@@ -1110,8 +1127,9 @@ export function createChrome(opts: ChromeOptions) {
       lane.abort.abort()
       await lane.queue
       lane.abort = new AbortController()
-      if (human && !lane.human) await Promise.all([...tabs.values()].filter((t) => t.lane === id).map(holdApp))
+      const taken = human && !lane.human
       lane.human = human
+      if (taken) await Promise.all([...tabs.values()].filter((t) => t.lane === id).map(holdApp))
       await introduceAll(id)
     },
 
@@ -1141,6 +1159,8 @@ export function createChrome(opts: ChromeOptions) {
       Object.assign(laneOf(id), { human: false, givenBackAt: Date.now() + 1 })
       await introduceAll(id)
       for (const t of tabs.values()) {
+        // One that was woken while this went on was still made for the person.
+        if (t.lane === id) await setDownloads(t)
         if (t.lane === id && t.app && t.watched)
           void front(t).then(
             () => cast(t),
@@ -1234,7 +1254,10 @@ export function createChrome(opts: ChromeOptions) {
 
     downloadPath: (id: string) => (downloads.get(id)?.done ? join(paths.downloads, id) : null),
     dropDownload(id: string) {
-      if (!downloads.delete(id)) return
+      const d = downloads.get(id)
+      if (!d) return
+      downloads.delete(id)
+      if (!d.done) void running?.cdp.send('Browser.cancelDownload', { guid: id }).catch(() => undefined)
       rmSync(join(paths.downloads, id), { force: true })
     },
 
