@@ -255,6 +255,15 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 114. **只回應設定的網址（取代第 47 條的 Origin 退路）。** 原本沒設 `AINA_ORIGIN` 時，cookie 寫入的 `Origin` 只要和請求的 `Host` 相同就接受。DNS rebinding 讓攻擊者的網域解析到這台機器，瀏覽器送出的 `Host` 和 `Origin` 都是攻擊者的網域，比對照樣通過，讀取更是完全不檢查。現在每個請求（GET 也是）的 `Host` 都要是 Aina 被打開的網址之一：`AINA_ORIGIN` 列出的主機，沒設時是 `localhost`、`127.0.0.1`、`[::1]` 加上實際監聽的埠。`Origin` 也只比對同一份清單。不符回 403 和說明要設 `AINA_ORIGIN` 的純文字，啟動紀錄也印出目前只能從哪裡連。`/healthz` 不檢查，因為 Docker 的 HEALTHCHECK 用 `127.0.0.1` 連，而它只回 `ok`。`X-Forwarded-Host` 不讀，設了 `AINA_TRUSTED_PROXIES` 也一樣：反向代理本來就被要求原樣轉送 `Host`，多一個來源只會多一個要判斷該信誰的地方。代價是以前不設也能從區網 IP 連，現在一定要設；Docker 對外的連接埠和容器內不同時，連本機也要設。
 115. **正常關閉不留 `-wal`。** 收到 SIGTERM 或 SIGINT 時，伺服器停止接新的連線，等進行中的請求結束，最多 6 秒（Docker 預設 10 秒後強制結束，留時間給下一步），超過就切斷連線。接著關閉每個資料庫：`readwrite` 的連線先做 `wal_checkpoint(TRUNCATE)` 再關。這寫在 `store/sqlite.ts` 的 `close()`，所以 `aina.db`、每個專案的 `data.db`、`log.db` 和 `snapshots/points.db` 都一樣，points.db 的內容仍然只經過 `snapshots/engine.ts`。連線開啟時也關掉 `SQLITE_FCNTL_PERSIST_WAL`：macOS 內建的 SQLite 預設在最後一個連線關閉後留下空的 `-wal` 和 `-shm`，Linux 上 Bun 自帶的 SQLite 不會，關掉後兩邊一樣都刪掉。寫入交易和建立還原點都是同步的，中間沒有 `await`，所以訊號處理只會在兩者之間執行，不需要另外等它們收尾。等請求結束是為了 argon2 這類非同步的步驟，不讓它們在連線關閉後才寫入。
 
+**隔離的計算**
+
+116. **別人能控制大小的計算在子程序裡跑（`server/src/isolate/`）。** 試算表的公式原本在伺服器的主執行緒上算：一格 `=IMAGE(…)` 讓整個程序結束，一格 `MAKEARRAY` 讓所有人等好幾秒。現在一種計算是一個子程序的進入檔，匯出 `jobs` 並呼叫 `serve(jobs)`；主程序用 `isolate<typeof jobs>({ entry, timeoutMs }).run(工作名, 替誰做的, 輸入)`，拿到 `{ ok: true, value }`，或 `{ ok: false, why, partial? }`，`why` 是 `timeout`、`crashed`、`failed`、`busy`、`too_large` 其中一個。輸入和輸出都是 JSON。
+    - 選子程序而不是 Bun Worker，依據是實測（Bun 1.4.4，Apple M5 Pro）：兩者啟動都約 130 ms，也都能在 7 ms 內終止同步的無窮迴圈；但 Worker 和伺服器共用同一個程序，記憶體用光或原生程式當掉仍然會帶走伺服器。子程序另外拿不到環境變數，優先權也低一級（nice 10）。代價是每 10 MB 來回多約 20 ms。
+    - 預設上限：同時最多 `min(4, max(2, 核心數 − 1))` 個工作；一個人最多佔住「總數減一」個，其餘的人輪流；每人最多排 16 個，等超過 10 秒回 `busy`；一個子程序最多 1 GiB 記憶體；輸入和輸出各 64 M 字元。閒置的子程序留 5 分鐘再關，用超過一半記憶體的做完就換掉。
+    - 記憶體和「主程序不見了」由子程序裡另一條執行緒每 50 ms 檢查，因為主執行緒可能永遠不讓出。
+    - 工作可以先 `emit` 一份中途的結果，之後逾時或當掉時呼叫的人仍拿得到。寫入動作的 `prepare` 多收一個 `ctx.principal`（Agent 的是它的擁有者），用來決定佔誰的名額。
+    - `main.ts` 的 `idleTimeout` 改成 60 秒：Bun 預設 10 秒沒有資料就切斷連線，排隊加計算可能超過。
+
 **SSO 和 SCIM**
 
 140. **SSO 的設定放環境變數。** 規格只說 issuer、client ID 和 secret 要能設定。選環境變數而不是管理頁，因為現在沒有主金鑰：把 secret 加密後和金鑰一起放在 `/data`，拿到 `/data` 的人照樣解得開，等於沒加密。`AINA_OIDC_CLIENT_SECRET_FILE` 讓 Docker secret 可以用。secret 不進 `aina.db`、動作的輸出和紀錄，`actions/` 收到的設定型別裡沒有它。

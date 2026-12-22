@@ -27,6 +27,7 @@
 ```
 server/src/
   core/        純型別和純函式：身分、權限政策、錯誤、受追蹤表的宣告、介面文字（core/text.ts）
+  isolate/     在子程序裡跑別人能控制大小的計算（公式引擎），有逾時、記憶體和同時數量上限
   store/       SQLite 連線（store/sqlite.ts 是唯一 import bun:sqlite 的檔案）、磁碟配置、aina.db
   migrations/  aina/、project/、log/ 三套 migration 和雜湊鎖
   auth/        Session 的唯一鑄造處
