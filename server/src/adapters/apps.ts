@@ -4,6 +4,7 @@ import type { Invoke } from '../actions/invoke'
 import type { Apps } from '../apps/service'
 import type { AppAuth } from '../auth/apps'
 import type { Session } from '../core/actor'
+import { isAppAddress } from '../core/app-tab'
 import type { AppPlace } from '../core/apps'
 import { notFound, type Outcome } from '../core/errors'
 import type { BuildId } from '../core/ids'
@@ -287,7 +288,7 @@ export function createAppSite(deps: {
       const url = URL.parse(`${origin}${asked.path}`)
       if (method === 'GET' && url?.pathname === appPageStyle) return { response: dressed(ownStyle()), build: null }
       const visit = session && auth.asAgent(session, at.place.label, at.buildId, apps.web.at)
-      if (!visit || !asked.path.startsWith('/') || url?.origin !== origin) {
+      if (!visit || !asked.path.startsWith('/') || !url || !isAppAddress(`${origin}/`, url.href)) {
         const page = method === 'GET' && !url?.pathname.startsWith(own)
         const response = page
           ? problem(t.page.notFoundTitle, t.page.notFoundBody, false, 404)

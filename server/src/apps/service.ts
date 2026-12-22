@@ -337,7 +337,7 @@ export function createApps(deps: AppDeps) {
       const latest = preview ? builds.latest(store, nodeId) : null
       return {
         place: { label, preview },
-        origin: sites.origin({ label, preview }),
+        base: `${sites.origin({ label, preview })}/`,
         build,
         title: h.view().node(nodeId).title,
         behind: latest !== null && latest.id !== build.id,

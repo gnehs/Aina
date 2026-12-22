@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { appRequestPolicy, createAppRequests } from './app-requests'
 import type { Json } from './cdp'
 
-const app = { origin: 'http://app-x.localhost:3000', ticket: 'k', readOnly: false }
+const app = { base: 'http://app-x.localhost:3000/', ticket: 'k', readOnly: false }
 
 function requests() {
   const told: { ask: number; path: string; bytes: number }[] = []
@@ -14,7 +14,7 @@ function requests() {
     told,
     done,
     all,
-    ask(by: { there: boolean }, id: string, body = '', url = `${app.origin}/${id}`) {
+    ask(by: { there: boolean }, id: string, body = '', url = `${app.base}${id}`) {
       const postDataEntries = body ? [{ bytes: body }] : []
       const request = { url, method: 'POST', headers: {}, hasPostData: body !== '', postDataEntries }
       all.paused(app, by, () => by.there, { requestId: id, request }, send)

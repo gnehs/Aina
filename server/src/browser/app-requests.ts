@@ -4,11 +4,12 @@
  * and everything else ends here. A tab without a ticket has no part in this, and the proxy refuses it the
  * same addresses.
  */
+import { type AppBase, appRequestHeaders, isAppAddress } from '../core/app-tab'
 import type { Json } from './cdp'
 import type { Header } from './devtools-types'
 
 export type AppTicket = {
-  readonly origin: string
+  readonly base: AppBase
   /** Means something to aina alone. */
   readonly ticket: string
   /** Aina lets the page write nothing, so no button in it needs the person's approval first. */
@@ -16,10 +17,6 @@ export type AppTicket = {
 }
 export type AppRequest = { readonly method: string; readonly path: string; readonly headers: readonly Header[] }
 export type AppAnswer = { readonly status: number; readonly headers: readonly Header[] }
-
-/** Whether an address is one of the page's own: the only ones that are answered, shown and opened in its tab. */
-export const isAppAddress = (app: Pick<AppTicket, 'origin'>, url: string) =>
-  URL.canParse(url) && new URL(url).origin === app.origin
 
 export const appRequestPolicy = {
   /** Aina's own limit on a request to a page's address is this without the last byte, and it says so itself. */
@@ -31,8 +28,6 @@ export const appRequestPolicy = {
   waitMs: 45_000,
 } as const
 const policy = appRequestPolicy
-/** Never cookies: the page has none that Aina gave it, and what it set itself is not Aina's to read. */
-const passedOn = new Set(['accept', 'content-type', 'origin', 'range', 'if-range'])
 
 type Send = (method: string, params: Json) => Promise<unknown>
 type Answered = { readonly head: AppAnswer; readonly body: Buffer }
@@ -128,10 +123,10 @@ export function createAppRequests(tell: (ask: number, ticket: string, request: A
       // Made by the page itself, out of what it has already.
       if (/^(blob|data):/i.test(url)) return end(send, 'Fetch.continueRequest', { requestId })
       const pieces = (request.postDataEntries ?? []) as readonly { bytes?: string }[]
-      if (!isAppAddress(app, url) || (request.hasPostData && !pieces.length)) return refuse(send, requestId)
+      if (!isAppAddress(app.base, url) || (request.hasPostData && !pieces.length)) return refuse(send, requestId)
       const headers = Object.entries((request.headers ?? {}) as Record<string, string>)
         .map(([name, value]): Header => [name.toLowerCase(), value])
-        .filter(([name]) => passedOn.has(name))
+        .filter(([name]) => appRequestHeaders.has(name))
       const { pathname, search } = new URL(url)
       const wanted = { method: String(request.method), path: pathname + search, headers }
       void answered(by, isThere, app.ticket, wanted, bodyOf(pieces)).then((answer) => {
