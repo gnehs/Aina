@@ -71,10 +71,10 @@ test.skipIf(!able)('its commands end and its working folder goes, and another pr
   // Each project's files are its own user's, where users can be told apart.
   if (!mac) expect(lstatSync(join(workspaces, first)).uid).not.toBe(lstatSync(join(workspaces, other)).uid)
 
-  /** Beside a file of the program's own. */
+  /** Beside what is the program's own: a file, and the link to the packages for every project. */
   const folders = () =>
     readdirSync(workspaces)
-      .filter((name) => !name.startsWith('.'))
+      .filter((name) => name.startsWith('prj_'))
       .sort()
   const gone = async (projectId: typeof first, name: string) => {
     await w.ok(ann.session, 'projects.retire', { projectId })
