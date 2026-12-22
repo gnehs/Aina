@@ -333,7 +333,7 @@ COMPOSE_PROFILES=browser AINA_ORIGIN=http://192.168.1.10:3000 docker compose up 
 | 變數 | 預設 | 說明 |
 |---|---|---|
 | `AINA_BROWSER_MAX`、`AINA_BROWSER_MAX_PER_PERSON` | `4`、`2` | 同時開著的瀏覽器，全部和每個人。 |
-| `AINA_BROWSER_MEMORY_MB` | `2048` | 一個瀏覽器的記憶體上限，超過就關閉，分頁會留著。 |
+| `AINA_BROWSER_MEMORY_MB` | `4096` | 一個瀏覽器所有分頁加起來的記憶體上限，超過就關閉，分頁會留著。一個 YouTube 分頁約 1 GB。全部瀏覽器加起來另外受 `browser` 服務的 `mem_limit`（8 GB）限制，記憶體小的主機兩個都調低。 |
 | `AINA_BROWSER_IDLE_MINUTES` | `10` | 沒有人看也沒有 Agent 用多久就關閉。再打開時恢復分頁。 |
 | `AINA_BROWSER_ALLOW_PRIVATE` | 空 | 瀏覽器預設連不到內網、本機和 Aina 自己。要開放就列出 `主機:埠`，用逗號分隔，對所有人有效。 |
 | `AINA_BROWSER_DNS` | 空 | 主機或路由器用 Surge、Clash 這類代理工具、把網站解析成 `198.18.x.x` 假位址時才需要，例如 `1.1.1.1`，多個用逗號分隔。Aina 會向它查真的位址，確認是公開網站才連。瀏覽器打開的網站名稱會送到這個 DNS 伺服器。沒有設定時，這種網路上的網站一律打不開。 |

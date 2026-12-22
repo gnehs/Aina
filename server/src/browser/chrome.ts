@@ -302,6 +302,7 @@ export function createChrome(opts: ChromeOptions) {
   }
   async function ensure(): Promise<Running> {
     lastUsed = Date.now()
+    await closing
     if (running && !starting) return running
     starting ??= start().finally(() => {
       starting = null
@@ -345,10 +346,7 @@ export function createChrome(opts: ChromeOptions) {
     writePrivate(paths.cookies, JSON.stringify(kept))
   }
 
-  async function stop(why: Events['stopped']['why'] | 'asked') {
-    const r = running
-    if (!r) return
-    stopping = why
+  async function close(r: Running) {
     await saveCookies(r).catch(() => undefined)
     save()
     const exited = new Promise<void>((resolve) => r.proc.once('exit', () => resolve()))
@@ -359,6 +357,20 @@ export function createChrome(opts: ChromeOptions) {
       await exited
     }
     gone(r)
+  }
+  /** Set while Chromium closes. It still answers then, but what it is asked for no longer happens. */
+  let closing: Promise<void> | null = null
+  let closings = 0
+  function stop(why: Events['stopped']['why'] | 'asked'): Promise<void> {
+    if (closing) return closing
+    const r = running
+    if (!r) return Promise.resolve()
+    stopping = why
+    closings++
+    closing = close(r).finally(() => {
+      closing = null
+    })
+    return closing
   }
 
   // ——— Tabs ———
@@ -737,7 +749,11 @@ export function createChrome(opts: ChromeOptions) {
       const stopped = new Promise<never>((_, reject) =>
         signal.addEventListener('abort', () => reject(new BrowserFailure('interrupted')), { once: true }),
       )
-      const run = work(signal)
+      const begun = closings
+      const run = work(signal).catch((e) => {
+        // Chromium closed while this was going on: whatever it said on its way out, that is the reason.
+        throw closing || closings !== begun ? new BrowserFailure('crashed') : e
+      })
       try {
         return await Promise.race([run, stopped])
       } catch (e) {
@@ -777,6 +793,10 @@ export function createChrome(opts: ChromeOptions) {
   const plain = (i: Inspected): Inspected => ({ ...i, label: redact(i.label), url: redact(i.url) })
 
   return {
+    /** Settles once Chromium is not on its way out. */
+    stopped: async () => {
+      await closing
+    },
     get running() {
       return running !== null
     },

@@ -424,6 +424,18 @@ describe.skipIf(!exe)('browser program', () => {
     expect(sites.secret.hits.length).toBe(before)
   })
 
+  test('what is asked for while the browser closes gets a new one', async () => {
+    for (let ms = 0; ms <= 120; ms += 10) {
+      await open('/')
+      const closing = link.ask('sleep', { profile })
+      await Bun.sleep(ms)
+      const next = await open('/').then((t) => t.title, String)
+      expect([ms, next]).toEqual([ms, '小島咖啡'])
+      await closing
+      await link.ask('close_lane', { profile, lane })
+    }
+  }, 30_000)
+
   test('opens only the web: no files, no browser pages', async () => {
     for (const url of [
       'file:///etc/passwd',
