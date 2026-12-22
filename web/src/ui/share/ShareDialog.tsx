@@ -20,6 +20,7 @@ import { workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { IconPickerBody } from '../IconPicker'
 import { ProjectIcon } from '../icons'
+import { DeleteProject } from './DeleteProject'
 import { Confirm, type GrantRole, RoleSelect } from './parts'
 
 type Listing = Output<'members.list'>
@@ -335,6 +336,8 @@ export default function ShareDialog({
             </>
           )}
         </section>
+
+        {owner ? <DeleteProject project={project} onDeleted={() => onOpenChange(false)} /> : null}
 
         <Confirm
           open={pending !== null}

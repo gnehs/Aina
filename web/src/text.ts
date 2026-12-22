@@ -1340,7 +1340,7 @@ export const text = {
     devicesTitle: '登入裝置',
     logTitle: '帳號安全紀錄',
     logLead:
-      '你的登入方式、重設連結和帳號狀態的每一次變動都記在這裡，包括管理員做的。只有你看得到，管理員不能修改或刪除。',
+      '你的登入方式、重設連結和帳號狀態的每一次變動都記在這裡，包括管理員做的。你刪除的專案也會記下來。只有你看得到，管理員不能修改或刪除。',
     logEmpty: '還沒有紀錄。',
     logBy: (by: SecurityActor) =>
       by.kind === 'self'
@@ -1378,6 +1378,8 @@ export const text = {
           return `${by}把帳號設為管理員`
         case 'admin_revoked':
           return `${by}取消了帳號的管理員身分`
+        case 'project_deleted':
+          return `${by}刪除了專案「${label ?? ''}」`
       }
     },
     logFrom: (device: string | null, ip: string | null) => [device, ip].filter(Boolean).join(' · '),
@@ -1638,6 +1640,24 @@ export const text = {
     leaveTitle: '離開這個專案？',
     leaveBody: '你和你的 AI 夥伴會失去這個專案的權限。要回來需要擁有者再加你一次。',
     left: (name: string) => `已離開「${name}」`,
+    deleteTitle: '刪除專案',
+    deleteArchiveFirst: '要先封存才能刪除。在側邊欄打開這個專案的選單，選「封存專案」。',
+    deleteLead: '永久刪除這個專案，救不回來。',
+    deleteOpen: '刪除專案…',
+    deleteAsk: (name: string) => `刪除「${name}」？`,
+    deleteWhat: '這些會永久刪除，救不回來：',
+    deleteList: [
+      '所有內容和檔案',
+      'APP 和它的程式碼',
+      '修改紀錄和全部還原點',
+      '終端機的工作資料夾',
+      '每個人在這個專案的瀏覽器登入狀態',
+    ],
+    deleteType: (name: string) => `輸入「${name}」來確認`,
+    deleteMismatch: '和專案名稱不一樣',
+    deleteConfirm: '永久刪除',
+    deleting: '刪除中…',
+    deleted: (name: string) => `已刪除「${name}」`,
     addTitle: '加入成員',
     addLead: '輸入對方的帳號名稱。還沒有帳號的人，請管理員先從「設定」的「帳號和邀請」邀請。',
     username: '帳號名稱',
