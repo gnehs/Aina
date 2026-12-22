@@ -26,6 +26,7 @@ import {
   a1,
   type CellJson,
   columnName,
+  type Json,
   type JsonObject,
   kindOf,
   limits,
@@ -680,6 +681,13 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId, basis: Rev) {
     if (!complete) refuse(text.sheet.badReadback(m.id))
   }
 
+  /** Univer writes out "nothing is frozen"; stored, it would look like someone had changed the settings. */
+  function freezeOf(settings: JsonObject): Json {
+    const f = settings.freeze
+    if (typeof f !== 'object' || f === null || Array.isArray(f)) return null
+    return f.xSplit === 0 && f.ySplit === 0 ? null : f
+  }
+
   /** What of the tab's own row a mutation may change: its name, its settings, or only where it freezes. */
   function writeTab(m: WireMutation, tab: string, kind: MutationKind) {
     const live = tabRow(tab)
@@ -689,8 +697,8 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId, basis: Rev) {
       rename(tab, live.name)
     } else if (kind === 'structure') {
       const settings = JSON.parse(live.settings) as JsonObject
-      tx.put(tabsTable, { ...live, settings: stableJson({ ...settings, freeze: m.tab.settings.freeze ?? null }) })
-    } else tx.put(tabsTable, { ...live, settings: stableJson(m.tab.settings) })
+      tx.put(tabsTable, { ...live, settings: stableJson({ ...settings, freeze: freezeOf(m.tab.settings) }) })
+    } else tx.put(tabsTable, { ...live, settings: stableJson({ ...m.tab.settings, freeze: freezeOf(m.tab.settings) }) })
   }
 
   function apply(m: WireMutation) {
