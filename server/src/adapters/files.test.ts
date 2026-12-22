@@ -106,6 +106,15 @@ test('many connections together leave the reserved space alone, though each brin
   w.close()
 })
 
+test('an upload finished before anything was sent is not complete, even one of no bytes', async () => {
+  const { w, ann, projectId, files } = await setup()
+  const { uploadId } = await files.start('空的.txt', 0)
+  const finish = async () => w.invoke(ann.session, 'files.upload', { projectId, basis: await files.basis(), uploadId })
+  expect(await finish()).toMatchObject({ ok: false, error: { code: 'not_allowed', message: '檔案還沒傳完' } })
+  expect((await files.send(uploadId, 0, '')).body.value?.size).toBe(0)
+  w.close()
+})
+
 test('only the person who started an upload can send to it, and only while they may still write', async () => {
   const { w, ann, projectId, files } = await setup()
   const bob = w.user('小博')
@@ -427,7 +436,9 @@ test('a signed download link opens that one version and cannot be altered', asyn
   expect(await (await files.curl(url)).text()).toBe('第一版')
   const [body = '', mac = ''] = url.split('/').at(-1)?.split('.') ?? []
   const forged = Buffer.from(Buffer.from(body, 'base64url').toString().replace(f.id, secret.id)).toString('base64url')
-  for (const token of [`${forged}.${mac}`, `${body}.`, body, `${body}.${mac}.x`, 'x.y']) {
+  // As many characters as a real signature, but more bytes.
+  const wide = '簽'.repeat(mac.length)
+  for (const token of [`${forged}.${mac}`, `${body}.`, body, `${body}.${mac}.x`, 'x.y', `${body}.${wide}`]) {
     expect((await files.curl(`http://localhost:3000/api/files/get/${token}`)).status).toBe(404)
   }
   await files.write('files.delete', { fileIds: [f.id] })
