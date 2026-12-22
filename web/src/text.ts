@@ -1975,6 +1975,9 @@ export const text = {
     folder: '工作資料夾',
     usage: (u: { memoryMb: number; diskMb: number | null }, l: { memoryMb: number; diskMb: number }) =>
       `${u.diskMb === null ? '' : `用了 ${megabytes(u.diskMb)}，上限 ${megabytes(l.diskMb)}。`}記憶體 ${megabytes(u.memoryMb)}，上限 ${megabytes(l.memoryMb)}。`,
+    stopAll: '停止全部程式',
+    stopAllTitle: '停止這個專案的所有程式？',
+    stopAllBody: '正在跑的指令、每個人的 shell，和留在背景的程式都會結束。檔案不受影響。',
     folderNote: '這裡的檔案不在還原點裡，倒回專案也不會變。要留的東西請存進檔案庫。',
     otherShells: (n: number) => `其他人開著 ${n} 個 shell。`,
     macNote:

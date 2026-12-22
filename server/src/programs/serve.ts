@@ -1,5 +1,5 @@
 /** A program's own end of the socket. It answers one aina at a time. */
-import { chmodSync, mkdirSync, rmSync } from 'node:fs'
+import { chmodSync, chownSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -63,6 +63,11 @@ export async function serveProgram<R extends RequestTable, E>(opts: {
     server.listen(opts.socket, () => done())
   })
   chmodSync(opts.socket, 0o600)
+  // The terminal's program is root's, aina is not. The folder they share says who that is.
+  if (process.getuid?.() === 0) {
+    const { uid, gid } = statSync(dirname(opts.socket))
+    chownSync(opts.socket, uid, gid)
+  }
 
   return {
     emit(e: EventOf<E>, body?: Uint8Array) {

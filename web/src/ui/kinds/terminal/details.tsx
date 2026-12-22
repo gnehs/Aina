@@ -7,6 +7,7 @@ import { reportFailure } from '../../../state/feedback'
 import { useRoute } from '../../../state/router'
 import { text } from '../../../text'
 import { absoluteTime, relativeTime } from '../../format'
+import { Confirm } from '../../share/parts'
 import { type Inside, type TerminalView, tabsOf, useTerminal, useTerminalState } from './live'
 import { siteOf, siteSets } from './sites'
 
@@ -55,6 +56,7 @@ function Body({ view }: { view: TerminalView }) {
         {inside.otherShells ? <p>{t.otherShells(inside.otherShells)}</p> : null}
         <p className="muted">{t.folderNote}</p>
         {desk.kind === 'macos' ? <p className="muted">{t.macNote}</p> : null}
+        {inside.usage.memoryMb > 0 ? <StopAll {...parts} /> : null}
       </Part>
       {older.length ? (
         <Part title={t.older}>
@@ -87,6 +89,30 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
       <h3 id={id}>{title}</h3>
       {children}
     </section>
+  )
+}
+
+/** Also ends what a command left behind on purpose, which has no tab of its own to stop it from. */
+function StopAll({ view, busy, change }: Parts) {
+  const [asking, setAsking] = useState(false)
+  return (
+    <>
+      <button type="button" className="button small ghost" disabled={busy} onClick={() => setAsking(true)}>
+        {t.stopAll}
+      </button>
+      <Confirm
+        open={asking}
+        title={t.stopAllTitle}
+        body={t.stopAllBody}
+        confirm={t.stopAll}
+        danger
+        onClose={() => setAsking(false)}
+        onConfirm={() => {
+          setAsking(false)
+          void change(() => api.call('terminal.stop', { projectId: view.projectId, id: null }))
+        }}
+      />
+    </>
   )
 }
 
