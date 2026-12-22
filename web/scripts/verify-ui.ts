@@ -1,0 +1,572 @@
+/**
+ * @aina/ui in headless Chromium, twice. First its gallery (ui/gallery), built and served under the policy apps
+ * run in and inside an <iframe sandbox> without allow-same-origin: every page is photographed in light and
+ * dark, on a desktop and a phone, and the overlays, forms and charts are used with the keyboard alone. Then
+ * the example in ui/examples and the page a new app starts with, pushed to a real server by an agent, built,
+ * published and opened there with rows from a real database.
+ *
+ * Screenshots go to web/out/ui/, the chosen ones to docs/decisions/assets/ui-*.png. Exits non-zero on any
+ * failed step, console error or CSP violation.
+ *
+ *   bun run --cwd web verify     build, then check
+ *   VERIFY_PORT=4000 bun scripts/verify-ui.ts    when the default port is taken
+ */
+import { spawn } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { extname, join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { type Browser, type BrowserContext, chromium, type Frame, type Locator, type Page } from 'playwright'
+import { build } from 'vite'
+
+const WEB = new URL('..', import.meta.url).pathname
+const REPO = join(WEB, '..')
+const OUT = join(WEB, 'out', 'ui')
+const ASSETS = join(REPO, 'docs/decisions/assets')
+const PORT = Number(process.env.VERIFY_PORT ?? 3990)
+const BASE = `http://localhost:${PORT}`
+const PUBLISH = [
+  'light-buttons',
+  'light-fields',
+  'light-data',
+  'dark-charts',
+  'light-charts',
+  'phone-dark-budget',
+  'app-start',
+  'app-budget',
+]
+
+function assert(cond: unknown, message: string): asserts cond {
+  if (!cond) throw new Error(message)
+}
+
+const work = mkdtempSync(join(tmpdir(), 'aina-verify-ui-'))
+rmSync(OUT, { recursive: true, force: true })
+mkdirSync(OUT, { recursive: true })
+const problems: string[] = []
+/** 401 before the first login. The other is about apps' own `sandbox` policy, settled in docs/decisions/13. */
+const expected = /status of 401|^An iframe which has both allow-scripts and allow-same-origin/
+const steps: { step: string; ok: boolean; detail?: string }[] = []
+
+const views = {
+  light: { viewport: { width: 1280, height: 900 }, colorScheme: 'light' },
+  dark: { viewport: { width: 1280, height: 900 }, colorScheme: 'dark' },
+  'phone-light': { viewport: { width: 390, height: 844 }, colorScheme: 'light', isMobile: true, hasTouch: true },
+  'phone-dark': { viewport: { width: 390, height: 844 }, colorScheme: 'dark', isMobile: true, hasTouch: true },
+} as const
+type View = keyof typeof views
+
+async function open(
+  browser: Browser,
+  view: View,
+  state?: Awaited<ReturnType<BrowserContext['storageState']>>,
+  scheme: 'light' | null | undefined = undefined,
+) {
+  const context = await browser.newContext({
+    ...views[view],
+    locale: 'zh-TW',
+    timezoneId: 'Asia/Taipei',
+    storageState: state,
+    ...(scheme === undefined ? {} : { colorScheme: scheme }),
+  })
+  await context.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (e) => {
+      console.error(`CSP ${e.violatedDirective} blocked ${e.blockedURI || 'inline'}`)
+    })
+  })
+  const page = await context.newPage()
+  page.setDefaultTimeout(10_000)
+  page.on('console', (m) => {
+    if ((m.type() === 'error' || m.type() === 'warning') && !expected.test(m.text())) problems.push(m.text())
+  })
+  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`))
+  return page
+}
+
+async function step(page: Page, name: string, fn: () => Promise<void>) {
+  try {
+    await fn()
+    steps.push({ step: name, ok: true })
+  } catch (e) {
+    await page.screenshot({ path: join(OUT, `failure-${steps.length}.png`) }).catch(() => {})
+    steps.push({ step: name, ok: false, detail: (e as Error).message.replace(/\s+/g, ' ').slice(0, 500) })
+  }
+}
+
+/** Strokes drawn with alpha darken where they cross. Says which icons are, and what sticks out sideways. */
+const untidy = (frame: Frame) =>
+  frame.evaluate(() => {
+    const found: string[] = []
+    for (const svg of document.querySelectorAll('svg')) {
+      if (!svg.checkVisibility()) continue
+      if (/rgba\(.*,\s*0?\.\d+\)|\/\s*0?\.\d+\)/.test(getComputedStyle(svg).color)) found.push('translucent icon')
+      for (let el: Element | null = svg; el; el = el.parentElement)
+        if (Number(getComputedStyle(el).opacity) < 1) found.push(`opacity on ${el.className}`)
+    }
+    const wide = document.documentElement.scrollWidth - innerWidth
+    if (wide > 0) found.push(`${wide}px wider than the page`)
+    return [...new Set(found)]
+  })
+
+const focused = (frame: Frame) =>
+  frame.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '')
+
+const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
+/** The same as server/src/adapters/apps.ts. */
+const policy = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data: blob:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "form-action 'none'",
+  "base-uri 'none'",
+].join('; ')
+
+async function gallery(browser: Browser) {
+  const dist = join(work, 'gallery')
+  await build({
+    configFile: join(REPO, 'ui/gallery/vite.config.ts'),
+    logLevel: 'error',
+    build: { outDir: dist, chunkSizeWarningLimit: 2000 },
+  })
+  const site = Bun.serve({
+    port: PORT + 1,
+    fetch(req) {
+      const { pathname, searchParams } = new URL(req.url)
+      if (pathname === '/frame') {
+        const scheme = searchParams.get('scheme')
+        const html = `<!doctype html><html lang="zh-Hant"><meta name="viewport" content="width=device-width,initial-scale=1"><title>frame</title><style>html,body{margin:0;height:100%}iframe{display:block;width:100%;height:100%;border:0${scheme ? `;color-scheme:${scheme}` : ''}}:root{color-scheme:light dark}</style><iframe sandbox="allow-scripts allow-forms" src="/index.html#${searchParams.get('at')}"></iframe>`
+        return new Response(html, { headers: { 'content-type': 'text/html' } })
+      }
+      const file = join(dist, pathname)
+      if (!existsSync(file)) return new Response(null, { status: 404 })
+      return new Response(readFileSync(file), {
+        headers: {
+          'content-type': types[extname(file)] ?? 'application/octet-stream',
+          'content-security-policy': policy,
+          // A page without an origin of its own asks for its scripts from another one.
+          'access-control-allow-origin': '*',
+        },
+      })
+    },
+  })
+  const show = async (page: Page, at: string, scheme?: string) => {
+    await page.goto(`${site.url}frame?at=${at}${scheme ? `&scheme=${scheme}` : ''}`)
+    const frame = page.frames()[1]
+    assert(frame, 'no frame')
+    await frame.locator('h1').waitFor()
+    return frame
+  }
+
+  for (const view of Object.keys(views) as View[]) {
+    const page = await open(browser, view)
+    await step(page, `展示頁 ${view}：每一頁都畫得出來，圖示不透明，沒有東西超出畫面`, async () => {
+      for (const at of ['buttons', 'fields', 'data', 'charts', 'budget']) {
+        const frame = await show(page, at)
+        await page.waitForTimeout(600)
+        const found = await untidy(frame)
+        assert(!found.length, `${at}: ${found.join(', ')}`)
+        const tall = await frame.evaluate(() => document.documentElement.scrollHeight)
+        const size = views[view].viewport
+        await page.setViewportSize({ width: size.width, height: Math.max(size.height, tall) })
+        await page.waitForTimeout(250)
+        await page.screenshot({ path: join(OUT, `${view}-${at}.png`), animations: 'disabled' })
+        await page.setViewportSize(size)
+      }
+    })
+    await page.context().close()
+  }
+
+  const page = await open(browser, 'light')
+  const keys = page.keyboard
+  const says = (frame: Frame, text: string) => frame.locator('[data-last]', { hasText: text }).waitFor()
+
+  await step(page, '在 sandbox 裡沒有來源、不能讀 localStorage，表單照樣送得出去', async () => {
+    const frame = await show(page, 'buttons')
+    const origin = await frame.evaluate(() => {
+      try {
+        return `${window.origin} ${localStorage.length}`
+      } catch {
+        return window.origin
+      }
+    })
+    assert(origin === 'null', origin)
+    await frame.getByRole('button', { name: '對話框', exact: true }).focus()
+    await keys.press('Enter')
+    const dialog = frame.getByRole('dialog', { name: '新增花費' })
+    await dialog.waitFor()
+    await keys.type('午餐')
+    await page.waitForTimeout(250)
+    await page.screenshot({ path: join(OUT, 'light-dialog.png') })
+    await keys.press('Enter')
+    await says(frame, '記下 午餐')
+    await frame.getByText('已新增').waitFor()
+    await keys.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    assert((await focused(frame)) === '對話框', `focus went to ${await focused(frame)}`)
+  })
+
+  await step(page, '必填沒填時，錯誤寫在欄位下面，焦點在那個欄位', async () => {
+    const frame = await show(page, 'fields')
+    await frame.getByRole('button', { name: '儲存' }).click()
+    const name = frame.getByLabel('名稱')
+    assert(await name.evaluate((el) => el === document.activeElement), 'the empty field is not focused')
+    const described = await name.evaluate((el) =>
+      (el.getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent)
+        .join(' '),
+    )
+    assert(described.includes('給一起去的人看'), `the hint is not tied to it: ${described}`)
+    assert((await name.getAttribute('aria-invalid')) === 'true', 'not marked invalid')
+    await page.screenshot({ path: join(OUT, 'light-field-error.png') })
+  })
+
+  await step(page, '確認對話框：焦點先在取消，Escape 關掉，按了才算', async () => {
+    const frame = await show(page, 'buttons')
+    const open = frame.getByRole('button', { name: '確認對話框' })
+    await open.focus()
+    await keys.press('Enter')
+    const dialog = frame.getByRole('alertdialog', { name: '刪除「午餐」？' })
+    await dialog.waitFor()
+    assert((await focused(frame)) === '取消', `focus starts on ${await focused(frame)}`)
+    await page.waitForTimeout(250)
+    await page.screenshot({ path: join(OUT, 'light-confirm.png') })
+    await keys.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    assert(!(await frame.locator('[data-last]').textContent()), 'Escape did it anyway')
+    await keys.press('Enter')
+    await dialog.waitFor()
+    await keys.press('Tab')
+    await keys.press('Enter')
+    await says(frame, '刪除了午餐')
+  })
+
+  await step(page, '選單：上下鍵移動、跳過不能選的、Enter 選、焦點回到按鈕', async () => {
+    const frame = await show(page, 'buttons')
+    await frame.getByRole('button', { name: '選單' }).focus()
+    await keys.press('ArrowDown')
+    await frame.getByRole('menu').waitFor()
+    await page.waitForTimeout(250)
+    await page.screenshot({ path: join(OUT, 'light-menu.png') })
+    await keys.press('End')
+    await keys.press('Enter')
+    await says(frame, '選單刪除')
+    assert((await focused(frame)) === '選單', `focus went to ${await focused(frame)}`)
+  })
+
+  await step(page, '浮出面板、分頁和提示訊息的按鈕都能用鍵盤', async () => {
+    let frame = await show(page, 'buttons')
+    await frame.getByRole('button', { name: '浮出面板' }).focus()
+    await keys.press('Enter')
+    const panel = frame.getByRole('dialog', { name: '篩選' })
+    await panel.waitFor()
+    await page.waitForTimeout(250)
+    await page.screenshot({ path: join(OUT, 'light-popover.png') })
+    await keys.press('Escape')
+    await panel.waitFor({ state: 'hidden' })
+    await frame.getByRole('button', { name: '提示訊息' }).click()
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: join(OUT, 'light-toast.png') })
+    await frame.getByRole('button', { name: '再試一次' }).focus()
+    await keys.press('Enter')
+    await says(frame, '再試')
+    frame = await show(page, 'data')
+    await frame.getByRole('tab', { name: '清單' }).focus()
+    await keys.press('ArrowRight')
+    await frame.getByText('地圖的內容').waitFor()
+  })
+
+  await step(page, '選檔：收下合的，不合的說明原因', async () => {
+    const frame = await show(page, 'fields')
+    const pick = async (names: string[]) => {
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        frame.getByRole('button', { name: /選擇檔案/ }).click(),
+      ])
+      await chooser.setFiles(names.map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from('x') })))
+    }
+    await pick(['a.csv', 'b.xlsx'])
+    await frame.locator('[data-files]', { hasText: 'a.csv、b.xlsx' }).waitFor()
+    await pick(['c.txt'])
+    await frame.getByText('不收這種檔案：c.txt').waitFor()
+  })
+
+  await step(page, '圖表：左右鍵念出每一筆，指到哪裡顯示哪裡，能換成表格', async () => {
+    const frame = await show(page, 'charts')
+    const chart = frame.getByRole('figure', { name: '每月收支' })
+    const plot = chart.getByRole('slider', { name: '每月收支' })
+    await plot.focus()
+    await keys.press('Home')
+    const said = () => plot.getAttribute('aria-valuetext')
+    assert((await said()) === '2026年1月，收入 $42,000，支出 $38,000', `${await said()}`)
+    await keys.press('ArrowRight')
+    assert((await said())?.startsWith('2026年2月'), `${await said()}`)
+    await plot.hover({ position: { x: 200, y: 80 } })
+    await chart.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: join(OUT, 'light-chart-tip.png') })
+    assert(await chart.locator('.aina-chart-tip').isVisible(), 'no readout under the pointer')
+    await chart.getByRole('button', { name: '看表格' }).click()
+    await chart.getByRole('cell', { name: '$45,500' }).waitFor()
+    await chart.getByRole('button', { name: '看圖表' }).click()
+    await frame.getByText('只算了前 80 列，全部有 300 列').waitFor()
+    await frame.getByText('找不到欄位「日期」').waitFor()
+  })
+
+  await step(page, '手機上的表格變成卡片，還是表格', async () => {
+    const phone = await open(browser, 'phone-light')
+    const frame = await show(phone, 'data')
+    const table = frame.getByRole('table', { name: '行程' })
+    const cell = table.locator('td', { hasText: '$12,800' })
+    assert((await cell.evaluate((el) => getComputedStyle(el, '::before').content)) === '"花費"', 'no name beside it')
+    for (const tap of await frame.getByRole('button').all()) {
+      const box = await tap.boundingBox()
+      if (box) assert(box.height >= 24, `${await tap.textContent()} is ${box.height}px high`)
+    }
+    await phone.context().close()
+  })
+
+  await step(page, '外層是深色時，裡面也是深色；外層沒說時跟著系統', async () => {
+    // Emulating a scheme overrides what a frame gets from the page around it, so this one emulates none.
+    const plain = await open(browser, 'light', undefined, null)
+    const paper = (frame: Frame) => frame.evaluate(() => getComputedStyle(document.body).backgroundColor)
+    assert((await paper(await show(plain, 'buttons'))) === 'rgb(255, 255, 255)', 'not light with the system')
+    const dark = await paper(await show(plain, 'buttons', 'dark'))
+    assert(dark === 'rgb(25, 25, 25)', `${dark} inside a dark frame`)
+    const frame = await show(plain, 'buttons')
+    await frame.evaluate(() => {
+      document.documentElement.dataset.ainaScheme = 'dark'
+    })
+    assert((await paper(frame)) === 'rgb(25, 25, 25)', 'the attribute does not switch it')
+    await plain.context().close()
+  })
+
+  await step(page, '和 @aina/sdk/style.css 一起載入時，元件的樣子不變', async () => {
+    const frame = await show(page, 'fields')
+    const look = () =>
+      frame.evaluate(() =>
+        [...document.querySelectorAll('[class*="aina-"]')].map((el) => {
+          const s = getComputedStyle(el)
+          return [
+            el.className,
+            s.padding,
+            s.borderColor,
+            s.minHeight,
+            s.fontSize,
+            s.background,
+            s.display,
+            s.gap,
+          ].join()
+        }),
+      )
+    const alone = await look()
+    const css = readFileSync(join(REPO, 'sdk/src/style.css'), 'utf8')
+    await frame.evaluate((text) => {
+      const sheet = new CSSStyleSheet()
+      sheet.replaceSync(text)
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
+    }, css)
+    const both = await look()
+    const changed = alone.filter((x, i) => x !== both[i])
+    assert(!changed.length, `${changed.length} changed: ${changed.slice(0, 3).join(' | ')}`)
+  })
+
+  await page.context().close()
+  await site.stop(true)
+}
+
+type Outcome<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }
+type Overview = {
+  repo: string
+  folder: string
+  components: string
+  latest: { number: number; ok: boolean; issues: { text: string }[] } | null
+  live: { url: string } | null
+  versions: { buildId: string }[]
+  runtimeErrors: { message: string }[]
+}
+
+const gitEnv = {
+  PATH: process.env.PATH ?? '',
+  HOME: work,
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_TERMINAL_PROMPT: '0',
+  GIT_AUTHOR_NAME: 'Rakazo',
+  GIT_AUTHOR_EMAIL: 'agent@example.test',
+  GIT_COMMITTER_NAME: 'Rakazo',
+  GIT_COMMITTER_EMAIL: 'agent@example.test',
+}
+const git = async (cwd: string, ...args: string[]) => {
+  const proc = Bun.spawn(['git', ...args], { cwd, env: gitEnv, stdout: 'pipe', stderr: 'pipe' })
+  const said = (await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()])).join('')
+  assert((await proc.exited) === 0, `git ${args[0]}: ${said}`)
+  return said
+}
+
+async function platform(browser: Browser) {
+  const server = spawn('bun', ['server/src/main.ts'], {
+    cwd: REPO,
+    env: { ...process.env, AINA_DATA: join(work, 'data'), PORT: String(PORT), AINA_ORIGIN: BASE },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let log = ''
+  for (const stream of [server.stdout, server.stderr])
+    stream.on('data', (c: Buffer) => {
+      log += c.toString()
+    })
+  try {
+    const setup = () => log.match(/https?:\/\/\S+\/auth\/setup\/\S+/)?.[0]
+    for (let i = 0; i < 150 && !setup(); i++) await Bun.sleep(100)
+    const link = setup()
+    assert(link, `the server did not start:\n${log}`)
+    const page = await open(browser, 'light')
+    const call = async <T>(name: string, input: unknown): Promise<T> => {
+      const text = await page.evaluate(
+        async ([n, i]) => {
+          const headers = { 'content-type': 'application/json' }
+          return (await fetch(`/api/actions/${n}`, { method: 'POST', headers, body: JSON.stringify(i) })).text()
+        },
+        [name, input] as const,
+      )
+      const out = JSON.parse(text) as Outcome<T>
+      if (!out.ok) throw new Error(`${name}: ${JSON.stringify(out.error)}`)
+      return out.value
+    }
+    let projectId = ''
+    let node = ''
+    let expenses = ''
+    let budgets = ''
+    const basis = async () => (await call<{ basis: number }>('projects.get', { projectId })).basis
+    const create = async (kind: string, title: string) =>
+      (await call<{ id: string }>('tree.create_node', { projectId, basis: await basis(), parentId: null, kind, title }))
+        .id
+    const overview = () => call<Overview>('apps.get', { projectId, nodeId: node })
+    const publish = async () => {
+      const { versions } = await overview()
+      await call('apps.publish', { projectId, nodeId: node, basis: await basis(), buildId: versions[0]?.buildId })
+      const { live } = await overview()
+      assert(live, 'not live')
+      return live.url
+    }
+    const visit = async (view: View, url: string, ready: (p: Page) => Locator, name: string) => {
+      const visitor = await open(browser, view, await page.context().storageState())
+      await visitor.goto(url)
+      await ready(visitor).waitFor()
+      await visitor.waitForTimeout(500)
+      const found = await untidy(visitor.mainFrame())
+      assert(!found.length, found.join(', '))
+      await visitor.screenshot({ path: join(OUT, `${name}.png`), fullPage: true })
+      await visitor.context().close()
+    }
+
+    await step(page, '真的平台：新的 APP 上線後，打開就是好看的起始畫面', async () => {
+      await page.goto(link)
+      await page.locator('input[name="username"]').fill('ann')
+      await page.locator('input[name="displayName"]').fill('小安')
+      await page.getByRole('button', { name: '建立並登入' }).click()
+      await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+      projectId = (await call<{ id: string }>('projects.create', { name: '京都旅行' })).id
+      node = await create('app', '旅行預算')
+      for (let i = 0; i < 100 && !(await overview()).latest; i++) await Bun.sleep(100)
+      await visit('light', await publish(), (p) => p.getByText('小安，你好'), 'app-start')
+    })
+
+    await step(page, 'Agent 照 get_app 給的範例推送儀表板，真的資料庫的數字都對', async () => {
+      const add = async (title: string, rows: Record<string, unknown>[]) => {
+        const nodeId = await create('database', title)
+        const ops = [{ op: 'add', name: '金額', type: 'number' }]
+        await call('database.change_schema', { projectId, nodeId, basis: await basis(), ops })
+        const cells = rows.map((r) => ({ cells: r }))
+        await call('database.write_rows', { projectId, nodeId, basis: await basis(), rows: cells, addOptions: true })
+        return nodeId
+      }
+      const kinds = ['住宿', '餐飲', '交通', '門票']
+      expenses = await add(
+        '花費',
+        Array.from({ length: 24 }, (_, i) => ({
+          名稱: `第 ${i + 1} 筆`,
+          日期: `2026-04-0${1 + (i % 5)}`,
+          類別: kinds[i % 4],
+          金額: [2400, 380, 520, 300][i % 4],
+        })),
+      )
+      budgets = await add(
+        '預算',
+        [15_000, 2_000, 4_000, 3_000].map((n, i) => ({ 名稱: kinds[i], 類別: kinds[i], 金額: n })),
+      )
+      const agent = await call<{ id: string }>('agents.create', { name: 'Rakazo', canCreateProjects: false })
+      await call('agents.set_grant', { agentId: agent.id, projectId, role: 'develop' })
+      const { token, mcpUrl } = await call<{ token: string; mcpUrl: string }>('agents.issue_token', {
+        agentId: agent.id,
+        name: null,
+        projects: [projectId],
+        expiresAt: null,
+      })
+      const client = new Client({ name: 'aina-verify', version: '1.0.0' })
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(mcpUrl), {
+          requestInit: { headers: { Authorization: `Bearer ${token}` } },
+        }),
+      )
+      const got = (await client.callTool({ name: 'get_app', arguments: { projectId, nodeId: node } })) as {
+        content: { text: string }[]
+      }
+      await client.close()
+      const app = JSON.parse(got.content.map((c) => c.text).join('')) as Outcome<Overview>
+      assert(app.ok, 'get_app failed')
+      const { components, repo, folder } = app.value
+      const example = components.split('儀表板的完整範例：\n')[1]
+      assert(example, 'no example in get_app')
+
+      const clone = join(work, 'clone')
+      await git(work, 'clone', '-q', repo.replace('://', `://agent:${token}@`), clone)
+      assert(existsSync(join(clone, 'types/aina-ui.d.ts')), 'the repo has no types for the components')
+      const main = `${example.replace('nd_花費', expenses).replace('nd_預算', budgets)}
+const root = document.getElementById('root')
+if (root) createRoot(root).render(<Budget />)
+`
+      writeFileSync(join(clone, folder, 'src/main.tsx'), `import { createRoot } from 'react-dom/client'\n${main}`)
+      writeFileSync(join(clone, folder, 'aina.json'), JSON.stringify({ read: [expenses, budgets] }))
+      await git(clone, 'commit', '-qam', '旅行預算')
+      const said = await git(clone, 'push', 'origin', 'main')
+      assert(said.includes('建置成功，是第 2 版'), said)
+
+      const url = await publish()
+      const total = (p: Page) => p.getByText('$21,600')
+      await visit('light', url, total, 'app-budget')
+      await visit('phone-dark', url, (p) => p.getByRole('slider', { name: '每天花費' }), 'app-budget-phone')
+      const visitor = await open(browser, 'light', await page.context().storageState())
+      await visitor.goto(url)
+      const bars = visitor.getByRole('figure', { name: '各類花費' }).getByRole('listitem')
+      await bars.first().waitFor()
+      const listed = (await bars.allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())
+      assert(listed.join() === '住宿 $14,400,交通 $3,120,餐飲 $2,280,門票 $1,800', listed.join())
+      await visitor.getByText('超過 14%').waitFor()
+      await visitor.context().close()
+      const { runtimeErrors } = await overview()
+      assert(!runtimeErrors.length, runtimeErrors.map((e) => e.message).join())
+    })
+    await page.context().close()
+  } finally {
+    const gone = new Promise((r) => server.once('exit', r))
+    server.kill()
+    await gone
+  }
+}
+
+const browser = await chromium.launch()
+try {
+  await gallery(browser)
+  await platform(browser)
+} finally {
+  await browser.close()
+  rmSync(work, { recursive: true, force: true })
+}
+for (const s of steps) console.log(`${s.ok ? 'ok  ' : 'FAIL'} ${s.step}${s.detail ? `\n     ${s.detail}` : ''}`)
+if (problems.length) console.log(`\nconsole:\n${[...new Set(problems)].join('\n')}`)
+const failed = steps.some((s) => !s.ok) || problems.length > 0
+if (!failed) for (const name of PUBLISH) copyFileSync(join(OUT, `${name}.png`), join(ASSETS, `ui-${name}.png`))
+process.exit(failed ? 1 : 0)

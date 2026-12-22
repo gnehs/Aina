@@ -10,7 +10,7 @@
 |---|---|
 | `bun install` | 安裝依賴。版本全部鎖定，不要改成範圍 |
 | `bun run test` | 後端所有測試（`server/`，用真的 SQLite 檔，不啟動 HTTP），再跑前端不需要瀏覽器的測試（`web/`，文件和試算表的同步規則） |
-| `bun run typecheck` | `server/`、`sdk/` 和 `web/` 的型別檢查（TypeScript strict） |
+| `bun run typecheck` | `server/`、`sdk/`、`ui/` 和 `web/` 的型別檢查（TypeScript strict） |
 | `bun run lint` | Biome：格式和 lint。`bunx biome check --write .` 自動修 |
 | `bun run build:web` | 建置前端到 `web/dist`，`server/src/main.ts` 會直接提供這些檔案 |
 | `bun run --cwd server start` | 啟動伺服器（`AINA_DATA` 指定資料夾，`PORT` 預設 3000，`AINA_ORIGIN` 是對外網址）。全新資料夾會在啟動紀錄印出建立第一個管理員的連結 |
@@ -55,6 +55,8 @@ web/src/
   ui/          畫面。kinds/registry.ts 每種內容一個延遲載入的 chunk，大的編輯器只能加在那裡
   text.ts      介面文字，全部集中在這裡
 sdk/           @aina/sdk，打包進 Agent 寫的網頁。src/types.ts 是給 Agent 看的型別和說明
+ui/            @aina/ui，Agent 寫的 APP 和 Aina 自己共用的設計變數和元件（決定 27）。class 和變數都是 aina- 開頭。
+               src/types.ts 的註解就是給 Agent 的元件目錄。`bun run --cwd ui gallery` 開展示頁，只在開發時有
 docs/          規格、決定、架構
 ```
 
