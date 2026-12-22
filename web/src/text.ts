@@ -513,6 +513,7 @@ export const text = {
     contentOf: (at: string) => `${at} 的內容`,
     readOnly: '不能編輯',
     goneNow: (title: string) => `「${title}」現在已經刪除`,
+    namedThen: (title: string) => `當時叫「${title}」`,
     back: '回到現在',
     backToProject: '回到專案',
     restore: '還原成這樣',

@@ -218,14 +218,18 @@ async function mutate<T>(
   })
 }
 
-export async function loadTree(projectId: ProjectId): Promise<void> {
-  if (!state.trees[projectId]) setTree(projectId, { status: 'loading' })
+async function readTree(projectId: ProjectId): Promise<TreeState> {
   try {
     const r = await api.call('projects.get', { projectId })
-    setTree(projectId, { status: 'ready', basis: r.basis, nodes: r.tree.map((n) => nodeFromWire(projectId, n)) })
+    return { status: 'ready', basis: r.basis, nodes: r.tree.map((n) => nodeFromWire(projectId, n)) }
   } catch (error) {
-    setTree(projectId, { status: failureOf(error).code === 'not_found' ? 'missing' : 'failed' })
+    return { status: failureOf(error).code === 'not_found' ? 'missing' : 'failed' }
   }
+}
+
+export async function loadTree(projectId: ProjectId): Promise<void> {
+  if (!state.trees[projectId]) setTree(projectId, { status: 'loading' })
+  setTree(projectId, await readTree(projectId))
 }
 
 const projectKeyOf = (key: string) => (key.startsWith('p:') ? (key.slice(2) as ProjectId) : null)
@@ -337,6 +341,15 @@ export const workspace = {
     return loadTree(projectId)
   },
   loadTree,
+
+  /** Reads the tree again for what others did, after the person's own writes that are still going out. */
+  refreshTree(projectId: ProjectId): Promise<void> {
+    return enqueue(projectId, async () => {
+      const tree = await readTree(projectId)
+      // Without an answer the page goes on with the tree it had: what is open on it may hold unsaved work.
+      if (tree.status !== 'failed' || !readyTree(projectId)) setTree(projectId, tree)
+    })
+  },
 
   expand(key: string) {
     const id = projectKeyOf(key)
