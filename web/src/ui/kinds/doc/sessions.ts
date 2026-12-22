@@ -1,0 +1,102 @@
+/** The open docs of this tab, each joined to the server. */
+import { api } from '../../../api/client'
+import type { NodeId, ProjectId } from '../../../domain'
+import { actorName } from '../../../state/feedback'
+import { keepStranded } from '../../../state/stranded'
+import { getWorkspace, nodeById, workspace } from '../../../state/workspace'
+import { text } from '../../../text'
+import { normalize } from './blocks'
+import { DocSession, type DocState, type Link } from './session'
+
+export function serverLink(projectId: ProjectId, nodeId: NodeId): Link {
+  return {
+    async read(since) {
+      const r = await api.call('doc.blocks', {
+        projectId,
+        nodeId,
+        ...(since === undefined ? {} : { since }),
+      })
+      if (r.unchanged) return null
+      const blocks = new Map(r.blocks.map((b) => [b.id, normalize(JSON.parse(b.content))]))
+      return { basis: r.basis, ids: r.ids, revs: r.revs, blocks }
+    },
+    async write(basis, save) {
+      const { change } = await api.commit('doc.put_blocks', {
+        projectId,
+        nodeId,
+        basis,
+        puts: [...save.puts],
+        deletes: [...save.deletes],
+      })
+      workspace.contentChanged()
+      return change?.rev ?? null
+    },
+    async writers(ids) {
+      const { changes } = await api.call('history.list_changes', { projectId, limit: 30 })
+      const who = new Map<string, string>()
+      for (const c of changes) {
+        for (const r of c.rows) {
+          const id = r.key[1]
+          if (r.table !== '_aina_doc_blocks' || r.key[0] !== nodeId || typeof id !== 'string') continue
+          if (ids.includes(id) && !who.has(id)) who.set(id, actorName(c.actor))
+        }
+      }
+      return who
+    },
+    inTree() {
+      const tree = getWorkspace().trees[projectId]
+      return tree?.status !== 'ready' || tree.nodes.some((n) => n.id === nodeId)
+    },
+    later(ms, job) {
+      const timer = setTimeout(job, ms)
+      return () => clearTimeout(timer)
+    },
+    now: Date.now,
+  }
+}
+
+const sessions = new Map<NodeId, DocSession>()
+
+/** The session for a doc, kept while it has unsaved work so leaving the page does not drop it. */
+export function sessionFor(projectId: ProjectId, nodeId: NodeId): DocSession {
+  let s = sessions.get(nodeId)
+  if (!s) {
+    const session = new DocSession(serverLink(projectId, nodeId))
+    let title = ''
+    session.subscribe(() => {
+      title = nodeById(nodeId)?.title ?? title
+      const { stranded } = session.snapshot()
+      keepStranded(nodeId, stranded && { nodeId, title, ...stranded, discard: () => session.discard() })
+    })
+    sessions.set(nodeId, session)
+    s = session
+  }
+  return s
+}
+
+/** Asks before closing the tab while any doc, open or not, has work the server has not taken. */
+window.addEventListener('beforeunload', (e) => {
+  if (![...sessions.values()].some((s) => s.unsaved() || s.snapshot().save.kind === 'saving')) return
+  e.preventDefault()
+  e.returnValue = text.doc.leaveWarning
+})
+
+/** Text for the save status line. */
+export function statusText(state: DocState): string {
+  const t = text.doc.save
+  if (state.clashes.length) return t.conflicts(state.clashes.length)
+  switch (state.save.kind) {
+    case 'idle':
+      return t.idle
+    case 'editing':
+      return t.editing
+    case 'saving':
+      return t.saving
+    case 'saved':
+      return t.saved
+    case 'offline':
+      return t.offline
+    case 'failed':
+      return t.failed(state.save.message)
+  }
+}

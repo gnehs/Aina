@@ -7,16 +7,10 @@ import { text } from '../../text'
 import { textOf } from './doc/blocks'
 import { DocEditor, jumpToBlock } from './doc/DocEditor'
 import type { DocEditor as Editor } from './doc/schema'
-import { anyUnsaved, type DocSession, type OpenClash, sessionFor, statusText } from './doc/session'
+import type { DocSession, OpenClash } from './doc/session'
+import { sessionFor, statusText } from './doc/sessions'
 
 const POLL_MS = 3000
-
-/** Asks before closing the tab while any doc has work the server has not taken. */
-function onBeforeUnload(e: BeforeUnloadEvent) {
-  if (!anyUnsaved()) return
-  e.preventDefault()
-  e.returnValue = text.doc.leaveWarning
-}
 
 function useSession(projectId: ProjectId, nodeId: NodeId): DocSession {
   const session = useMemo(() => sessionFor(projectId, nodeId), [projectId, nodeId])
@@ -43,13 +37,11 @@ function usePolling(session: DocSession) {
     document.addEventListener('visibilitychange', tick)
     window.addEventListener('focus', tick)
     window.addEventListener('online', online)
-    window.addEventListener('beforeunload', onBeforeUnload)
     return () => {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', tick)
       window.removeEventListener('focus', tick)
       window.removeEventListener('online', online)
-      window.removeEventListener('beforeunload', onBeforeUnload)
     }
   }, [session])
 }
