@@ -10,6 +10,7 @@ import {
   existsSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   readSync,
   rmSync,
@@ -53,15 +54,35 @@ const takeBytes = 1024 * 1024
 const inUseMs = 60_000
 
 /** Resident memory of a process and everything it started, in MB. Shared pages count once on Linux (PSS). */
+/** Pid, parent and resident KB from /proc/<pid>/stat. The name before the last `)` may hold anything. */
+export function parseStat(stat: string): [number, number, number] {
+  const rest = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+  return [Number.parseInt(stat, 10), Number(rest[1]), Number(rest[21]) * 4]
+}
+
+/** Containers have no `ps`, so Linux is read from /proc. */
+function processes(): [number, number, number][] {
+  if (process.platform === 'linux') {
+    return readdirSync('/proc').flatMap((pid) => {
+      if (!/^\d+$/.test(pid)) return []
+      try {
+        return [parseStat(readFileSync(`/proc/${pid}/stat`, 'utf8'))]
+      } catch {
+        return []
+      }
+    })
+  }
+  const lines = Bun.spawnSync(['ps', '-axo', 'pid=,ppid=,rss=']).stdout.toString().trim().split('\n')
+  return lines.map((l) => {
+    const [pid = 0, parent = 0, rss = 0] = l.trim().split(/\s+/).map(Number)
+    return [pid, parent, rss]
+  })
+}
+
 function treeMemory(roots: readonly number[]): Map<number, number> {
-  const rows = Bun.spawnSync(['ps', '-axo', 'pid=,ppid=,rss='])
-    .stdout.toString()
-    .trim()
-    .split('\n')
-    .map((l) => l.trim().split(/\s+/).map(Number))
   const children = new Map<number, number[]>()
   const own = new Map<number, number>()
-  for (const [pid = 0, parent = 0, rss = 0] of rows) {
+  for (const [pid, parent, rss] of processes()) {
     children.set(parent, [...(children.get(parent) ?? []), pid])
     own.set(pid, rss)
   }

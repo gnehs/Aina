@@ -4,12 +4,18 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startWebsites, type Websites } from '../testing/websites'
+import { parseStat } from './host'
 import { findChromium } from './launch'
 import { createLink, type Link } from './link'
 import type { ActResult, Events, HumanInput, Requests, TabInfo } from './protocol'
 
 setDefaultTimeout(30_000)
 const exe = findChromium(process.env.AINA_CHROMIUM ?? null)
+
+test('reads a process from /proc whatever it is called', () => {
+  const stat = `4242 (a) b (c) S 17 4242 4242 0 -1 4194304 900 0 0 0 5 3 0 0 20 0 9 0 12345 99999744 2500 18446744073709551615`
+  expect(parseStat(stat)).toEqual([4242, 17, 10_000])
+})
 
 describe.skipIf(!exe)('browser program', () => {
   let sites: Websites
@@ -371,6 +377,48 @@ describe.skipIf(!exe)('browser program', () => {
     expect(chromiums()).toEqual([])
     link = start()
     await open('/')
+  })
+
+  test('runs as a program of its own, from one bundled file, and closes its browsers when aina leaves', async () => {
+    const built = await Bun.build({
+      entrypoints: [join(import.meta.dir, 'main.ts')],
+      target: 'bun',
+      outdir: join(dir, 'b'),
+    })
+    expect(built.success).toBe(true)
+    const socket = join(mkdtempSync(join(tmpdir(), 'ab-')), 'b.sock')
+    const program = Bun.spawn([process.execPath, join(dir, 'b', 'main.js')], {
+      cwd: dir,
+      stdout: 'ignore',
+      stderr: 'ignore',
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        AINA_BROWSER_SOCKET: socket,
+        AINA_BROWSER_USERS: join(dir, 'apart'),
+        AINA_BROWSER_ALLOW_PRIVATE: sites.allow.join(','),
+        AINA_ORIGIN: 'https://aina.test',
+      },
+    })
+    const mine = () =>
+      Bun.spawnSync(['ps', '-axo', 'command='])
+        .stdout.toString()
+        .split('\n')
+        .filter((l) => l.includes(join(dir, 'apart'))).length
+    try {
+      await eventually(() => existsSync(socket))
+      const aina = createLink({ socket, ownSocket: '', users: '', origins: '', env: {} }, () => undefined)
+      const at = { profile, lane, tab: null, person: false }
+      expect((await aina.ask('navigate', { ...at, url: `${sites.url}/menu` })).value.id).toBeTruthy()
+      expect(await failure(aina.ask('navigate', { ...at, url: 'http://aina.test/' }))).toBe('refused_address')
+      expect(mine()).toBeGreaterThan(0)
+      await aina.stop()
+      await eventually(() => mine() === 0)
+      expect(program.exitCode).toBeNull()
+    } finally {
+      program.kill()
+      await program.exited
+    }
   })
 
   test('draws with the CPU unless asked, and stops trying a card whose process keeps dying', async () => {
