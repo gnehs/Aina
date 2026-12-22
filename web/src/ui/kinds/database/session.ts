@@ -142,6 +142,26 @@ const applyPatch = (config: ViewConfig, { widths, summaries, ...rest }: ViewPatc
   }
 }
 
+const namedIn = ({ filters, sorts, hidden, widths, summaries }: ViewConfig) => [
+  ...[...filters, ...sorts].map((x) => x.column),
+  ...hidden,
+  ...Object.keys(widths),
+  ...Object.keys(summaries),
+]
+/** The server refuses a change to the view that names a column nobody has any more, and all else in it. */
+function withColumns(patch: ViewPatch, known: ReadonlySet<string>): ViewPatch {
+  const only = <V>(record: { readonly [k: string]: V }) =>
+    Object.fromEntries(Object.entries(record).filter(([id]) => known.has(id)))
+  return {
+    ...patch,
+    ...(patch.filters && { filters: patch.filters.filter((f) => known.has(f.column)) }),
+    ...(patch.sorts && { sorts: patch.sorts.filter((s) => known.has(s.column)) }),
+    ...(patch.hidden && { hidden: patch.hidden.filter((id) => known.has(id)) }),
+    ...(patch.widths && { widths: only(patch.widths) }),
+    ...(patch.summaries && { summaries: only(patch.summaries) }),
+  }
+}
+
 /**
  * One open database: the server's rows, columns and view as last read (`basis`), and over them what
  * the person changed. The screen shows both together at once; saves send only the changes, one at a
@@ -821,7 +841,8 @@ export class TableSession {
   private async sendView(): Promise<void> {
     if (!this.viewPatch || this.viewTimer) return
     const patch = this.viewPatch
-    await this.link.setView({ basis: this.basis, config: patch })
+    const known = new Set([...this.columns.map((c) => c.id), ...namedIn(this.config)])
+    await this.link.setView({ basis: this.basis, config: withColumns(patch, known) })
     this.config = applyPatch(this.config, patch)
     if (this.viewPatch === patch) this.viewPatch = null
   }
