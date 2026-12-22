@@ -3,6 +3,7 @@ import type { NodeId } from '../../domain'
 import { type Shown, useShown } from '../../state/past'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
+import { copyText } from '../clipboard'
 import { type EditorStatus, type Saving, SheetEditor } from './sheet/editor'
 import './sheet/sheet.css'
 import { describeEdit, forgetLosses, lossesOf, placeOf, watchLosses } from './sheet/unsaved'
@@ -88,13 +89,8 @@ function LostEdits({ nodeId }: { nodeId: NodeId }) {
   const why = [...new Set(lost.map(({ why: w }) => (w.code === 'refused' ? t.why.refused(w.message) : t.why[w.code])))]
   const lines = lost.flatMap(({ edit }) => describeEdit(edit))
   const onCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(lines.map((l) => `${l.where}\t${l.what}`).join('\n'))
-      setCopy({ of: lost, ok: true })
-    } catch {
-      // Refused on plain HTTP over a LAN address; the list itself can be selected.
-      setCopy({ of: lost, ok: false })
-    }
+    const done = await copyText(lines.map((l) => `${l.where}\t${l.what}`).join('\n'))
+    setCopy({ of: lost, ok: done === 'copied' })
   }
   return (
     <section className="sheet-lost" role="alert" aria-label={t.title}>

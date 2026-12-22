@@ -2,6 +2,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { notify } from '../../../state/feedback'
 import { text } from '../../../text'
+import { copyText } from '../../clipboard'
 import { useMediaQuery } from '../../hooks'
 import { type Emulator, openEmulator } from './emulator'
 import type { Command, Screen, TerminalView } from './live'
@@ -103,12 +104,10 @@ export function CommandScreen({
 
   const finger = useRef<number | null>(null)
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(emulator?.allText() ?? '')
-      notify(t.copied, { type: 'success' })
-    } catch {
-      notify(t.copyFailed, { type: 'error' })
-    }
+    const done = await copyText(emulator?.allText() ?? '')
+    if (done === 'copied') notify(t.copied, { type: 'success' })
+    else if (done === 'empty') notify(t.copyNothing, { type: 'info' })
+    else notify(t.copyFailed, { type: 'error' })
   }
 
   return (

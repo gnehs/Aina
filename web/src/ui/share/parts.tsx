@@ -10,6 +10,7 @@ import { Check, Copy } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { can, type Project } from '../../domain'
 import { text } from '../../text'
+import { copyText } from '../clipboard'
 
 export const grantRoles = ['view', 'use', 'develop'] as const
 export type GrantRole = (typeof grantRoles)[number]
@@ -55,9 +56,9 @@ export function RoleSelect({
 }
 
 /**
- * A read-only value with a copy button. The field stays selectable, so copying by hand still works
- * where the clipboard is refused (plain HTTP on a LAN address). The message beside the button is the
- * live region, outside the button, so screen readers announce it.
+ * A read-only value with a copy button. The field stays selectable, to copy by hand where the browser
+ * refuses. The message beside the button is the live region, outside the button, so screen readers
+ * announce it.
  */
 export function CopyField({
   label,
@@ -76,12 +77,7 @@ export function CopyField({
   useEffect(() => () => clearTimeout(timer.current), [])
   const copy = async () => {
     clearTimeout(timer.current)
-    try {
-      await navigator.clipboard.writeText(value)
-      setState('copied')
-    } catch {
-      setState('failed')
-    }
+    setState((await copyText(value)) === 'copied' ? 'copied' : 'failed')
     timer.current = setTimeout(() => setState('idle'), 2000)
   }
   const select = (e: { currentTarget: HTMLInputElement | HTMLTextAreaElement }) => e.currentTarget.select()

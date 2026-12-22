@@ -2278,6 +2278,7 @@ export const text = {
     copyAll: '複製輸出',
     copied: '已複製輸出',
     copyFailed: '複製失敗。瀏覽器不允許這個網頁寫入剪貼簿。',
+    copyNothing: '還沒有輸出可以複製',
     openLink: (address: string) => `要在新分頁打開這個網址嗎？\n\n${address}`,
     keys: { label: '特殊按鍵', left: '左', up: '上', down: '下', right: '右' },
 

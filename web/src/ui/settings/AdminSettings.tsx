@@ -8,6 +8,7 @@ import { openSettings, settingsPaths } from '../../state/router'
 import { ssoFailureText } from '../../state/sso'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
+import { copyText } from '../clipboard'
 import { absoluteTime, relativeTime } from '../format'
 import { OpenAddresses } from './OpenAddresses'
 
@@ -131,16 +132,11 @@ function TerminalSection() {
 
 /** A read-only value with a copy button. */
 function CopyField({ label, value, copyLabel }: { label: string; value: string; copyLabel: string }) {
-  const [copied, setCopied] = useState(false)
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const id = useId()
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      // The value stays selectable in the field.
-    }
+    setState((await copyText(value)) === 'copied' ? 'copied' : 'failed')
+    setTimeout(() => setState('idle'), 2000)
   }
   return (
     <div className="field">
@@ -150,12 +146,12 @@ function CopyField({ label, value, copyLabel }: { label: string; value: string; 
       <div className="link-row">
         <input className="input" id={id} value={value} readOnly onFocus={(e) => e.currentTarget.select()} />
         <button type="button" className="button" onClick={() => void copy()}>
-          {copied ? (
+          {state === 'copied' ? (
             <Check size={15} strokeWidth={2} aria-hidden="true" />
           ) : (
             <Copy size={15} strokeWidth={1.75} aria-hidden="true" />
           )}
-          {copied ? text.admin.copied : copyLabel}
+          {state === 'copied' ? text.admin.copied : state === 'failed' ? text.agents.copyFailed : copyLabel}
         </button>
       </div>
     </div>

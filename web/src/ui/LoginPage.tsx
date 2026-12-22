@@ -16,6 +16,7 @@ import { connectPath } from '../state/connect'
 import { clearSsoFailure, ssoFailure, ssoFailureText } from '../state/sso'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
+import { copyText } from './clipboard'
 
 function messageOf(error: unknown): string {
   if (!(error instanceof CeremonyError)) return text.signIn.failed
@@ -226,15 +227,11 @@ export default function LoginPage() {
 }
 
 function OneTimeLink() {
-  const [copied, setCopied] = useState(false)
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const copied = state === 'copied'
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text.login.command)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      // The command stays on screen to copy by hand.
-    }
+    setState((await copyText(text.login.command)) === 'copied' ? 'copied' : 'failed')
+    setTimeout(() => setState('idle'), 2000)
   }
   return (
     <details className="login-help">
@@ -246,6 +243,7 @@ function OneTimeLink() {
           {copied ? <Check /> : <Copy />}
         </IconButton>
       </div>
+      {state === 'failed' ? <p role="alert">{text.agents.copyFailed}</p> : null}
       <p>{text.signIn.linkOpen}</p>
       <p className="muted">{text.login.firstRunBody}</p>
     </details>

@@ -22,6 +22,15 @@ export async function copyText(text: string | Promise<string>): Promise<'copied'
   return copyBySelection(s) ? 'copied' : 'failed'
 }
 
+/** What is on the clipboard; null where a page may not read it, as on plain HTTP, and only a paste by key brings it. */
+export async function readText(): Promise<string | null> {
+  try {
+    return await navigator.clipboard.readText()
+  } catch {
+    return null
+  }
+}
+
 function copyBySelection(text: string): boolean {
   const before = document.activeElement
   const mark = document.createElement('span')
