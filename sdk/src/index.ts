@@ -218,7 +218,7 @@ const sdk: Sdk = {
     return value.tabs.map(({ name, rows, columns, used }) => ({ name, rows, columns, used }))
   },
   async writeSheet(nodeId, tab, range, values) {
-    await writeSheetAt(nodeId, (basis) => call('sheet.edit_range', { nodeId, basis, tab, range, values }))
+    await writeSheetAt(nodeId, (basis, own) => call('sheet.edit_range', { nodeId, basis, own, tab, range, values }))
   },
   files,
   async listFiles(options = {}) {

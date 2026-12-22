@@ -31,18 +31,37 @@ export async function writeAtBasis<T>(write: (basis: number) => Promise<Written<
   return { value, changed: change !== undefined }
 }
 
-/**
- * Of each sheet, the version its cells were last read at. A cell is named by where it is, so reading
- * something else since must not pass for having seen the rows that moved here.
- */
-const sheets = new Map<NodeId, number>()
-export const sawSheet = (id: NodeId, at: number) => void sheets.set(id, at)
-
-export async function writeSheetAt<T>(id: NodeId, write: (basis: number) => Promise<Written<T>>): Promise<T> {
-  const now = await versions({ nodeIds: [id] })
-  const read = sheets.get(id)
-  const from = read === undefined || (now.changedAt[id] ?? 0) <= read ? now.basis : read
-  const { value, change } = await write(from)
-  sheets.set(id, change && change.rev === from + 1 ? change.rev : from)
-  return value
+const lines = new Map<string, Promise<unknown>>()
+/** One after another among those of one name, so each knows what the one before it wrote. */
+export function inLine<T>(name: string, work: () => Promise<T>): Promise<T> {
+  const turn = (lines.get(name) ?? Promise.resolve()).then(work, work)
+  lines.set(name, turn)
+  return turn
 }
+
+/**
+ * Of each sheet, the version its cells were last read at, and the versions this page wrote itself, which
+ * do not stand in its way. A cell is named by where it is, so reading something else since must not pass
+ * for having seen the rows that moved here.
+ */
+const sheets = new Map<NodeId, { readonly at?: number; readonly own: readonly number[] }>()
+export const sawSheet = (id: NodeId, at: number) => void sheets.set(id, { at, own: sheets.get(id)?.own ?? [] })
+
+/** As many as sheet.edit_range takes. */
+const ownKept = 1000
+
+export const writeSheetAt = <T>(id: NodeId, write: (basis: number, own: number[]) => Promise<Written<T>>) =>
+  inLine(id, async (): Promise<T> => {
+    const now = await versions({ nodeIds: [id] })
+    const { at, own = [] } = sheets.get(id) ?? {}
+    const from = at === undefined || (now.changedAt[id] ?? 0) <= at ? now.basis : at
+    const { value, change } = await write(
+      from,
+      own.filter((rev) => rev > from),
+    )
+    const read = sheets.get(id)?.at
+    // Nobody wrote in between, so this page has now seen everything up to its own write.
+    const seen = change?.rev === from + 1 ? change.rev : from
+    sheets.set(id, { at: read === at ? seen : read, own: change ? [...own, change.rev].slice(-ownKept) : own })
+    return value
+  })
