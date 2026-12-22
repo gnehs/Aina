@@ -6,6 +6,8 @@ import { text } from '../core/text'
 
 const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
 
+const rowKey = z.array(z.union([z.string(), z.number(), z.null()]))
+
 export const listChanges = defineAction({
   name: 'history.list_changes',
   summary: text.actions.listChanges,
@@ -18,17 +20,22 @@ export const listChanges = defineAction({
   input: z.object({
     projectId: ProjectIdSchema,
     groupId: z.string().min(1).optional(),
+    row: z.object({ table: z.string().min(1), key: rowKey }).optional(),
     limit: z.number().int().min(1).max(500).optional(),
   }),
   example: { projectId: exampleProject, limit: 20 },
   run: (ctx, input) => ({
-    changes: ctx.services.history.list(ctx.handle, { limit: input.limit ?? 50, groupId: input.groupId }),
+    changes: ctx.services.history.list(ctx.handle, {
+      limit: input.limit ?? 50,
+      groupId: input.groupId,
+      row: input.row,
+    }),
   }),
 })
 
 const resolution = z.object({
   table: z.string().min(1),
-  key: z.array(z.union([z.string(), z.number(), z.null()])),
+  key: rowKey,
   choice: z.enum(['revert', 'keep']),
 })
 

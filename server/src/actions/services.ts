@@ -1,6 +1,6 @@
 import type { PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/server'
 import type { WriteMeta } from '../changes/committer'
-import { listChanges, type UndoResolution, type UndoTarget, undo } from '../changes/history'
+import { type ChangeFilter, listChanges, type UndoResolution, type UndoTarget, undo } from '../changes/history'
 import type { AtLeast, ProjectFacts } from '../core/access'
 import {
   type Actor,
@@ -668,7 +668,7 @@ export function createServices(deps: ServiceDeps) {
   }
 
   const history = {
-    list: (h: Handle, opts: { limit: number; groupId?: string | undefined }) => listChanges(h, opts),
+    list: (h: Handle, opts: { limit: number } & ChangeFilter) => listChanges(h, opts),
     undo: (h: WriteHandle, meta: WriteMeta, target: UndoTarget, resolutions: readonly UndoResolution[]) =>
       undo(h, meta, tables, target, resolutions),
   }
