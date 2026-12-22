@@ -1,0 +1,16 @@
+# Draw the agents' pages with an Intel graphics chip. Not tried on real hardware yet; the README has the checks.
+#   COMPOSE_PROFILES=browser RENDER_GID=$(stat -c %g /dev/dri/renderD128) \
+#     docker compose -f compose.yaml -f compose.gpu-intel.yaml up -d --build
+services:
+  browser:
+    build:
+      target: browser-gpu
+    image: aina-browser-gpu:local
+    environment:
+      AINA_BROWSER_GPU: intel
+      LIBVA_DRIVER_NAME: iHD
+    devices:
+      # The render node only, not the whole of /dev/dri. With two cards, check which one is Intel's.
+      - "${RENDER_NODE:-/dev/dri/renderD128}:${RENDER_NODE:-/dev/dri/renderD128}"
+    group_add:
+      - "${RENDER_GID:?the group that owns the render node, see the README}"

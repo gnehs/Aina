@@ -14,7 +14,11 @@ if [ "$(id -u)" = "0" ]; then
 	if [ "$(stat -c '%u:%g' "$AINA_DATA")" != "$uid:$gid" ]; then
 		chown -R "$uid:$gid" "$AINA_DATA"
 	fi
-	exec su-exec "$uid:$gid" "$@"
+	# Alpine has su-exec, Debian has setpriv.
+	if command -v su-exec >/dev/null; then
+		exec su-exec "$uid:$gid" "$@"
+	fi
+	exec setpriv --reuid "$uid" --regid "$gid" --clear-groups "$@"
 fi
 
 exec "$@"

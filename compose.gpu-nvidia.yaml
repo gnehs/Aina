@@ -1,0 +1,19 @@
+# Draw the agents' pages with an NVIDIA card. The host needs NVIDIA's driver and the NVIDIA Container
+# Toolkit. Not tried on real hardware yet; the README has the checks.
+#   COMPOSE_PROFILES=browser docker compose -f compose.yaml -f compose.gpu-nvidia.yaml up -d --build
+services:
+  browser:
+    build:
+      target: browser-gpu
+    image: aina-browser-gpu:local
+    environment:
+      AINA_BROWSER_GPU: nvidia
+      # Left out, the toolkit gives compute only, and pages cannot be drawn with that.
+      NVIDIA_DRIVER_CAPABILITIES: graphics,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
