@@ -52,7 +52,7 @@ export const limits = {
   size: 20_000_000,
   /** Rows times columns one request may retype, delete or take options out of. One column always may. */
   rewrites: 500_000,
-  /** Characters of the rows one write touches, before and after: the search index reads them all again. */
+  /** Characters of text in the rows one write changes, before and after: the search index goes over all of it. */
   write: 5_000_000,
   /** Of one query or view: conditions, columns to sort by, and characters one condition compares with. */
   filters: 20,

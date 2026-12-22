@@ -163,16 +163,18 @@ export const dbColumnsTable = defineTable({
   rules: [validColumn, noOrphanedValues],
 })
 
+/** What a search finds a row by. Option ids are left out: what an option says is searched on its column. */
+export const searchText = (cells: Cells): string =>
+  Object.values(cells)
+    .flatMap((v) => (typeof v === 'number' || (typeof v === 'string' && !isOptionId(v)) ? [String(v)] : []))
+    .join(' ')
+
 export const dbRowsTable = defineTable({
   name: '_aina_db_rows',
   key: ['node_id', 'row_id'],
   columns: rowColumns,
   node: (r) => r.node_id as NodeId,
-  /** Option ids are left out: what an option says is searched on its column. */
-  search: (r) =>
-    Object.values(cellsOf(r))
-      .flatMap((v) => (typeof v === 'number' || (typeof v === 'string' && !isOptionId(v)) ? [String(v)] : []))
-      .join(' ') || null,
+  search: (r) => searchText(cellsOf(r)) || null,
   rules: [cellsFitColumns],
 })
 

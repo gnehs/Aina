@@ -24,6 +24,7 @@ import {
   idsOf,
   limits,
   opNeedsValue,
+  optionNamed,
   sortRows,
   summariesOf,
   summarize,
@@ -76,7 +77,7 @@ function readFilter(f: z.infer<typeof FilterSchema>, columns: readonly Column[],
 
 /** Option names instead of ids; everything else as stored. */
 function namedValue(value: CellValue, column: Column): string | number | boolean | string[] {
-  const nameOf = (id: string) => column.options.find((o) => o.id === id)?.name ?? id
+  const nameOf = (id: string) => optionNamed(column.options, id)?.name ?? id
   if (column.type === 'select') return nameOf(String(value))
   if (column.type === 'multi') return idsOf(value).map(nameOf)
   return typeof value === 'object' ? [...value] : value
