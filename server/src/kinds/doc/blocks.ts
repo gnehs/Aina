@@ -48,8 +48,19 @@ export function isSafeHref(href: string): boolean {
   return /^(?:https?:\/\/|mailto:|tel:|\/(?!\/)|#)/i.test(href) || parseEmbedUrl(href) !== null
 }
 
-/** Images load from the web only. Uploads belong to the file library, which is not built yet. */
+const STORED_IMAGE = /^aina:\/\/file\/(fl_[0-9A-Z]{26})\/([1-9]\d{0,8})$/
+
+/** One version of a file in the project's library, which is what an image in a doc shows. */
+export function parseFileUrl(url: string): { fileId: string; version: number } | null {
+  const m = STORED_IMAGE.exec(url)
+  return m?.[1] ? { fileId: m[1], version: Number(m[2]) } : null
+}
+
+export const fileUrl = (fileId: string, version: number) => `aina://file/${fileId}/${version}`
+
+/** An image is a file in the library or an address on the web. */
 export function isSafeImageUrl(url: string): boolean {
+  if (parseFileUrl(url)) return true
   return url.length <= 2000 && !unsafeUrl(url) && /^https?:\/\/[^/]/i.test(url)
 }
 

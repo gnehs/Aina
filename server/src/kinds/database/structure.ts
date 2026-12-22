@@ -1,10 +1,11 @@
 /** Changing the columns, and what that does to the values already in them. */
 import type { ReadView, WriteTx } from '../../actions/define'
 import { fail } from '../../core/errors'
-import { type NodeId, ulid } from '../../core/ids'
+import type { NodeId } from '../../core/ids'
 import { z } from '../../core/schema'
 import { text } from '../../core/text'
 import { changeLog } from './describe'
+import { newColumnId, newOptionId } from './ids'
 import { loadColumns, putColumn, putRow, type StoredColumn } from './load'
 import {
   type Cells,
@@ -23,7 +24,7 @@ import {
   splitNames,
 } from './model'
 import { byPos, keysAt } from './positions'
-import { columnOrFail, newOptionId, withOptions } from './rows'
+import { columnOrFail, withOptions } from './rows'
 import { cellsOf, dbColumnsTable, dbRowsTable } from './tables'
 
 const ColumnRef = z.string().min(1).max(limits.name)
@@ -242,7 +243,7 @@ export function changeSchema(tx: WriteTx, nodeId: NodeId, input: { ops: readonly
       if (op.options?.length && !choice)
         fail.invalid([{ path: `${path}.options`, message: t.issues.optionsOnlyInChoice }])
       save({
-        id: `col_${ulid()}`,
+        id: newColumnId(),
         name: op.name,
         type: op.type,
         options: withOptions([], op.options ?? [], `${path}.options`),

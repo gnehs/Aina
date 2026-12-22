@@ -1,9 +1,10 @@
 /** Writing rows: which column a value is for, what the value means there, and where the row goes. */
 import type { WriteTx } from '../../actions/define'
 import { fail } from '../../core/errors'
-import { type NodeId, ulid } from '../../core/ids'
+import type { NodeId } from '../../core/ids'
 import { text } from '../../core/text'
 import { changeLog } from './describe'
+import { newOptionId, newRowId } from './ids'
 import { loadColumns, putColumn, putRow, type StoredColumn } from './load'
 import {
   type Cells,
@@ -59,8 +60,6 @@ export function readOrFail(raw: unknown, column: Column, path: string): CellValu
         : t.badValue[column.type](column.name, r.got)
   return fail.invalid([{ path, message }])
 }
-
-export const newOptionId = () => `opt_${ulid()}`
 
 export function withOptions(options: readonly Option[], names: readonly string[], path: string): readonly Option[] {
   const next = [...options]
@@ -195,7 +194,7 @@ export function writeRows(
   const seen = new Set<string>()
   const items = input.rows.map((r, n): Item => {
     const path = `rows.${n}`
-    const id = r.rowId ?? `row_${ulid()}`
+    const id = r.rowId ?? newRowId()
     if (seen.has(id)) fail.invalid([{ path: `${path}.rowId`, message: text.database.issues.sameRowTwice(id) }])
     seen.add(id)
     const stored = r.rowId === undefined ? null : tx.get(dbRowsTable, { node_id: nodeId, row_id: id })

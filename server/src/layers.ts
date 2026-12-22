@@ -41,7 +41,9 @@ export const layers: readonly Layer[] = [
   // Runs SQL agents write. It may open a database, but only one in memory (restrictedSymbols).
   { name: 'sql', paths: ['sql/'], mayImport: ['core', 'store', 'isolate'] },
   { name: 'features', paths: actionFolders, mayImport: ['core', 'actions', 'isolate', 'sql'] },
-  { name: 'registry', paths: ['registry.ts'], mayImport: ['core', 'actions', 'features'] },
+  // One file becomes a sheet, a database or a doc, so this is the one place that writes several kinds.
+  { name: 'imports', paths: ['imports/'], mayImport: ['core', 'actions', 'isolate', 'features'] },
+  { name: 'registry', paths: ['registry.ts'], mayImport: ['core', 'actions', 'features', 'imports'] },
   { name: 'adapters', paths: ['adapters/'], mayImport: ['core', 'actions', 'auth', 'registry'] },
   { name: 'app', paths: ['app.ts', 'main.ts', 'cli.ts', 'layers.ts'], mayImport: 'all' },
 ]
@@ -54,6 +56,10 @@ export const packageHomes: Readonly<Record<string, readonly string[]>> = {
   '@modelcontextprotocol/sdk': ['adapters/mcp.ts', 'testing/'],
   '@blocknote/core': ['kinds/doc/markdown.ts'],
   jsdom: ['kinds/doc/markdown.ts'],
+  // They open files other people made, which happens only in the importer's child process.
+  exceljs: ['imports/xlsx.ts', 'imports/book.ts'],
+  mammoth: ['imports/document.ts'],
+  jszip: ['imports/zip.ts', 'imports/xlsx.ts'],
 }
 
 /** Exported names that only some layers may import, even from a layer they may otherwise use. */

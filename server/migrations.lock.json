@@ -21,5 +21,6 @@
   "migrations/log/0002_doc_embed_titles.sql": "cd104016f7a750c36d6b38f8656b14680a4969a1ac17d98941e74cbfcdf16e29",
   "migrations/project/0001_init.sql": "ba036a5c64c3b62365393fb92b182f68e54f6cf7e2eb0a7974b2ade84ffb6ad3",
   "migrations/project/0002_tombstones.sql": "7157216f023384b5406e1e65d8c12e877c7bbea1a52a32dc4039c070c51d3fa4",
-  "migrations/project/0003_node_revs.sql": "73b02036ac015c43e56bdc43fc60e2c78cc6374f670f21bf18700f4d2db182da"
+  "migrations/project/0003_node_revs.sql": "73b02036ac015c43e56bdc43fc60e2c78cc6374f670f21bf18700f4d2db182da",
+  "migrations/project/0004_imports.sql": "fcecbec7834f0a3a5dd04eac596a01d33a5c426cc7f53711788a4a4dc1406977"
 }

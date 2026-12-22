@@ -19,6 +19,15 @@ export const calculationFailed = (why: FailureReason): Calculation => ({
   message: why === 'busy' ? text.sheet.calc.busy : text.sheet.calc.failed,
 })
 
+/** Every formula of a workbook that is not stored yet, computed once and not kept. */
+export async function computeOnce(
+  model: Pick<SheetModel, 'nodeId' | 'tabs'>,
+  owner: UserId,
+): Promise<Computed | FailureReason> {
+  const r = await engine.run('recalc', owner, toWorkbook(model))
+  return r.ok ? r.value : r.why
+}
+
 /** How long a sheet that could not be calculated is left alone before the same version is tried again. */
 const retryAfterMs = 10 * 60_000
 /** Formula results kept over all sheets; the sheets read longest ago go first. */

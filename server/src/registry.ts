@@ -44,6 +44,8 @@ import { nodesTable } from './core/nodes'
 import type { z } from './core/schema'
 import { type AnyTable, eraseTable, type TableResolver } from './core/table'
 import { listChanges, undo } from './history/actions'
+import { importFile, importRows, importSource, previewImport, previewRows } from './imports/actions'
+import { importsTable } from './imports/tables'
 import { changeSchemaAction, queryTable, setView, tableRows, writeRowsAction } from './kinds/database/actions'
 import { initDatabase } from './kinds/database/load'
 import { listTables, querySql } from './kinds/database/sql'
@@ -220,6 +222,11 @@ export const actions: readonly ActionDef[] = [
   tagFiles,
   deleteFiles,
   restoreFiles,
+  previewImport,
+  importFile,
+  previewRows,
+  importRows,
+  importSource,
 ]
 
 registerNodeInit('sheet', initSheet)
@@ -246,6 +253,7 @@ export const trackedTables: readonly AnyTable[] = [
   eraseTable(dbViewsTable),
   eraseTable(filesTable),
   eraseTable(versionsTable),
+  eraseTable(importsTable),
 ]
 /** Tables of computed values: no _rev, no log, no undo. The schema test checks them too. */
 export const derivedTables: readonly AnyTable[] = derivedSheetTables
@@ -359,6 +367,11 @@ export const contracted = {
   'files.tag': tagFiles,
   'files.delete': deleteFiles,
   'files.restore': restoreFiles,
+  'import.preview': previewImport,
+  'import.run': importFile,
+  'import.preview_rows': previewRows,
+  'import.rows': importRows,
+  'import.source': importSource,
 } as const
 
 type Contracted = typeof contracted

@@ -9,13 +9,17 @@ import { text } from '../../core/text'
 import { type FailureReason, isolate } from '../../isolate/pool'
 import type { DocBlock } from './blocks'
 import type { Rendered } from './document'
-import { tooMuch } from './limits'
+import type { Unfit } from './fit'
+import { MAX_BLOCKS, tooMuch } from './limits'
 import { blockMarkdown } from './markdown'
 import type { MarkdownJobs } from './markdown-child'
 
 /** The longest text allowed takes about a second; this leaves room for a slow machine. */
 export const TIMEOUT_MS = 5_000
 const worker = isolate<MarkdownJobs>({ entry: join(import.meta.dir, 'markdown-child.ts'), timeoutMs: TIMEOUT_MS })
+
+/** A long report takes a few seconds; whoever brings a file in waits for it anyway. */
+const importer = isolate<MarkdownJobs>({ entry: join(import.meta.dir, 'markdown-child.ts'), timeoutMs: 30_000 })
 
 /** Below this many characters of JSON a render takes the server a few milliseconds at the very worst. */
 const RENDER_HERE = 50_000
@@ -47,4 +51,21 @@ export async function rendered(
   const r = await worker.run('render', owner, [...blocks])
   if (!r.ok) return refuse(r.why, path)
   return blocks.map((block, i) => ({ block, md: r.value[i] ?? '' }))
+}
+
+/** The blocks of a file being brought in, and how much of each kind of thing did not fit. */
+export async function adopted(
+  owner: string,
+  input: {
+    readonly body: string
+    readonly format: 'markdown' | 'html' | 'text'
+    readonly images: Readonly<Record<string, string>>
+  },
+): Promise<{ readonly blocks: Rendered[]; readonly unfit: { readonly [K in Unfit]?: number } }> {
+  const message = input.format === 'markdown' ? tooMuch(input.body) : null
+  if (message) return fail.notAllowed(message)
+  const r = await importer.run('adopt', owner, input)
+  if (!r.ok) return fail.notAllowed(r.why === 'busy' ? text.doc.issues.busy : text.imports.unreadable.docTooComplex)
+  if (r.value.blocks.length > MAX_BLOCKS) return fail.notAllowed(text.doc.issues.markdownTooManyBlocks(MAX_BLOCKS))
+  return r.value
 }

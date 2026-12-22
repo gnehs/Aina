@@ -4,8 +4,9 @@ import { fail } from '../../core/errors'
 import type { NodeId } from '../../core/ids'
 import type { NodeRow } from '../../core/nodes'
 import { text } from '../../core/text'
-import { type Column, emptyConfig, type TableRow } from './model'
-import { byPos } from './positions'
+import { newRowId } from './ids'
+import { type Cells, type Column, emptyConfig, type TableRow } from './model'
+import { byPos, keysBetween } from './positions'
 import {
   cellsOf,
   configJson,
@@ -55,17 +56,32 @@ export function loadRows(view: ReadView, nodeId: NodeId): LoadedRow[] {
  */
 export function initDatabase(tx: WriteTx, nodeId: NodeId): void {
   const names = text.database.defaults
-  putColumn(tx, nodeId, { id: 'col_name', name: names.name, type: 'text', options: [], pos: 'a1' })
-  putColumn(tx, nodeId, { id: 'col_date', name: names.date, type: 'date', options: [], pos: 'a2' })
-  putColumn(tx, nodeId, { id: 'col_type', name: names.category, type: 'select', options: [], pos: 'a3' })
+  startDatabase(tx, nodeId, [
+    { id: 'col_name', name: names.name, type: 'text', options: [] },
+    { id: 'col_date', name: names.date, type: 'date', options: [] },
+    { id: 'col_type', name: names.category, type: 'select', options: [] },
+  ])
+}
+
+/** A new database with these columns, its one view, and any rows it is made with. */
+export function startDatabase(
+  tx: WriteTx,
+  nodeId: NodeId,
+  columns: readonly Column[],
+  rows: readonly Cells[] = [],
+): void {
+  const places = keysBetween(null, null, columns.length)
+  for (const [i, c] of columns.entries()) putColumn(tx, nodeId, { ...c, pos: places[i] ?? '' })
   tx.put(dbViewsTable, {
     node_id: nodeId,
     view_id: 'view_table',
-    name: names.view,
+    name: text.database.defaults.view,
     type: 'table',
     config: JSON.stringify(emptyConfig),
     pos: 'a1',
   })
+  const pos = keysBetween(null, null, rows.length)
+  for (const [i, cells] of rows.entries()) putRow(tx, nodeId, { id: newRowId(), pos: pos[i] ?? '', cells })
 }
 
 export const putRow = (tx: WriteTx, nodeId: NodeId, row: TableRow): void =>

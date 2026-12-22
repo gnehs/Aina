@@ -1,8 +1,10 @@
+import { z } from 'zod'
 import type { ReadView, WriteTx } from '../../actions/define'
 import { fail } from '../../core/errors'
 import type { NodeId } from '../../core/ids'
+import { spread } from '../../core/positions'
 import { text } from '../../core/text'
-import { stableJson } from './cell'
+import { splitCell, stableJson } from './cell'
 import { type Axis, encode, freshIds } from './layout'
 import {
   calcStateTable,
@@ -159,8 +161,52 @@ export function loadSheet(view: ReadView, nodeId: NodeId, opts: { calc?: boolean
   return { nodeId, tabs, calcFresh, calcRev: state?.rev ?? 0, changedAt }
 }
 
+const place = z.number().int().min(0)
+const RangesSchema = z.array(z.object({ startRow: place, endRow: place, startColumn: place, endColumn: place }))
+
+/**
+ * Writes a whole new sheet as `loadSheet` would read it back. Every tab's ids must be fresh ones from 1,
+ * and a formula cell's value goes to the computed values.
+ */
+export function putSheet(tx: WriteTx, nodeId: NodeId, tabs: readonly TabModel[], calculated: boolean): void {
+  const places = spread(null, null, tabs.length)
+  for (const [i, t] of tabs.entries()) {
+    const at = { node_id: nodeId, tab_id: t.id }
+    const [row, col] = [(r: number) => t.rows[r] ?? 0, (c: number) => t.cols[c] ?? 0]
+    const span = (r: Range) => [row(r.startRow), row(r.endRow), col(r.startColumn), col(r.endColumn)] as const
+    tx.put(tabsTable, { ...at, name: t.name, pos: places[i] ?? '', settings: stableJson(t.settings) })
+    putLayout(tx, { ...at, axis: 'row' }, t.rows)
+    putLayout(tx, { ...at, axis: 'col' }, t.cols)
+    for (const [k, cell] of t.cells) {
+      const [r, c] = k.split(',').map(Number) as [number, number]
+      const key = { ...at, row_id: row(r), col_id: col(c) }
+      const { tracked, calc } = splitCell(cell)
+      if (tracked) tx.put(cellsTable, { ...key, cell: stableJson(tracked) })
+      if (calc) tx.put(calcTable, { ...key, value: stableJson(calc) })
+    }
+    for (const m of t.merges) {
+      const [row_id, end_row_id, col_id, end_col_id] = span(m)
+      tx.put(mergesTable, { ...at, row_id, col_id, end_row_id, end_col_id })
+    }
+    for (const [axis, data, id] of [
+      ['row', t.rowData, row],
+      ['col', t.colData, col],
+    ] as const) {
+      for (const [p, d] of Object.entries(data))
+        tx.put(dimsTable, { ...at, axis, id: id(Number(p)), data: stableJson(d) })
+    }
+    for (const n of t.notes)
+      tx.put(notesTable, { ...at, row_id: row(n.row), col_id: col(n.col), note: stableJson(n.note) })
+    for (const { ranges, ...rule } of t.rules) {
+      const spans = RangesSchema.parse(ranges).map(span)
+      tx.put(validationsTable, { ...at, rule_id: String(rule.uid), rule: stableJson({ ...rule, ranges: spans }) })
+    }
+  }
+  if (calculated) tx.put(calcStateTable, { node_id: nodeId, rev: tx.rev })
+}
+
 /** The workbook as Univer loads it (IWorkbookData), built from the model. */
-export function toWorkbook(model: SheetModel) {
+export function toWorkbook(model: Pick<SheetModel, 'nodeId' | 'tabs'>) {
   const sheets: Record<string, JsonObject> = {}
   const notes: Record<string, Record<number, Record<number, JsonObject>>> = {}
   const rules: Record<string, JsonObject[]> = {}
