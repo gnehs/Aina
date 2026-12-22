@@ -118,8 +118,18 @@
 
 /* The table */
 
-.db-scroll {
+.db-stage {
   grid-row: 3;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-block-size: 0;
+
+  & > * {
+    grid-area: 1 / 1;
+  }
+}
+
+.db-scroll {
   position: relative;
   overflow: auto;
   overscroll-behavior: contain;
@@ -694,6 +704,754 @@
   font-weight: 400;
   color: var(--danger);
   text-align: start;
+}
+
+/* Views: the tabs keep to one row and scroll in it. */
+
+.db-views {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 2px;
+  min-inline-size: 96px;
+  margin-inline-end: 6px;
+  padding-inline-end: 6px;
+  border-inline-end: 1px solid var(--line);
+}
+
+.db-tabs {
+  display: flex;
+  min-inline-size: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.db-tab {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-inline-size: 200px;
+  min-block-size: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 13.5px;
+  cursor: pointer;
+
+  & svg {
+    flex: none;
+    color: var(--icon);
+  }
+  & span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  &[aria-selected="true"] {
+    color: var(--ink);
+    font-weight: 600;
+
+    & svg {
+      color: var(--accent);
+    }
+    /* A border, so it still shows where colors are forced. */
+    &::after {
+      content: "";
+      position: absolute;
+      inset-inline: 10px;
+      inset-block-end: 0;
+      border-block-end: 2px solid var(--accent);
+    }
+  }
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+}
+
+.db-view-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  & .db-remove {
+    margin-inline-start: auto;
+  }
+}
+
+.button.db-remove {
+  color: var(--danger);
+
+  & svg {
+    color: var(--danger);
+  }
+  &:disabled,
+  &:disabled svg {
+    color: var(--ink-subtle);
+  }
+}
+
+.db-needs {
+  z-index: 1;
+  align-self: center;
+  justify-self: center;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  max-inline-size: 34ch;
+  padding: 24px;
+  color: var(--ink-muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+.db-laid-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+}
+
+.db-laid-title {
+  min-inline-size: 96px;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.db-undated {
+  margin-inline-start: auto;
+
+  & svg {
+    color: var(--icon);
+  }
+}
+
+.db-row-list {
+  max-block-size: 50dvh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+/* Calendar */
+
+.db-month {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  min-block-size: 0;
+  border-block-start: 1px solid var(--line);
+}
+
+.db-weekdays,
+.db-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.db-weekdays {
+  padding-block: 4px;
+  color: var(--ink-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.db-days {
+  grid-template-rows: repeat(var(--weeks), minmax(92px, 1fr));
+  overflow-y: auto;
+  border-block-start: 1px solid var(--line);
+}
+
+.db-day-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+  padding: 2px 4px 4px;
+  border-block-end: 1px solid var(--line);
+  border-inline-end: 1px solid var(--line);
+  overflow: hidden;
+
+  &[data-outside] {
+    background: color-mix(in oklab, var(--ink) 2.5%, var(--paper));
+
+    & .db-day-number {
+      color: var(--ink-subtle);
+    }
+  }
+  &[data-over] {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+    background: var(--accent-soft);
+  }
+}
+
+.db-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  block-size: 26px;
+}
+
+.db-day-number {
+  display: grid;
+  place-items: center;
+  min-inline-size: 22px;
+  block-size: 22px;
+  border-radius: 11px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+
+  [data-today] > &,
+  [data-today] > .db-day-head > & {
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+}
+
+.db-days .db-day-add {
+  inline-size: 24px;
+  block-size: 24px;
+  margin-inline-end: auto;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .db-day-cell:not(:hover) .db-day-add:not(:focus-visible) {
+    color: transparent;
+  }
+}
+
+.db-event {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  block-size: 24px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: 12.5px;
+  text-align: start;
+  cursor: pointer;
+  user-select: none;
+  -webkit-touch-callout: none;
+
+  &[data-carried] {
+    border: 1px dashed var(--line-strong);
+    background: transparent;
+    color: var(--ink-subtle);
+  }
+  &:focus-visible {
+    outline-offset: -1px;
+  }
+}
+
+.db-event-time {
+  flex: none;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.db-event-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-day-more {
+  align-self: start;
+  block-size: 24px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.db-ghost {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 60;
+  max-inline-size: 220px;
+  padding: 5px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--paper-raised);
+  box-shadow: var(--shadow-pop);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.db-month[data-compact] {
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+
+  & .db-days {
+    grid-template-rows: repeat(var(--weeks), 48px);
+    padding-inline: 6px;
+    border: 0;
+    overflow: visible;
+  }
+  & .db-weekdays {
+    padding-inline: 6px;
+  }
+  & .db-day-cell {
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: var(--radius-s);
+    background: transparent;
+    color: var(--ink);
+
+    &[aria-pressed="true"] {
+      background: var(--accent-soft);
+    }
+  }
+  & .db-event {
+    inline-size: 100%;
+    block-size: 44px;
+    padding-inline: 12px;
+    font-size: 14.5px;
+  }
+  & .db-day-add {
+    inline-size: 44px;
+    block-size: 44px;
+  }
+  & .db-laid-head .icon-button {
+    inline-size: 44px;
+    block-size: 44px;
+  }
+}
+
+.db-dots {
+  display: flex;
+  gap: 3px;
+  block-size: 5px;
+
+  & i {
+    inline-size: 5px;
+    block-size: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+}
+
+.db-agenda {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 8px 14px calc(14px + env(safe-area-inset-bottom));
+  border-block-start: 1px solid var(--line);
+  overflow-y: auto;
+}
+
+.db-agenda-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  & h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+  }
+}
+
+/* Timeline */
+
+.db-timeline {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-block-size: 0;
+  border-block-start: 1px solid var(--line);
+}
+
+.db-scales {
+  display: flex;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+}
+
+.db-scale {
+  display: grid;
+  place-items: center;
+  min-inline-size: 36px;
+  min-block-size: 26px;
+  border-radius: 4px;
+  color: var(--ink-muted);
+  font-size: 13px;
+  cursor: pointer;
+
+  &:has(:checked) {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  &:has(:focus-visible) {
+    outline: 2px solid var(--focus);
+  }
+}
+
+.db-lines-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-block-start: 1px solid var(--line);
+}
+
+.db-lines {
+  position: relative;
+  background: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px var(--week)) calc(var(--side) + var(--monday)) 0 no-repeat;
+}
+
+.db-lines-head {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 3;
+  block-size: 52px;
+  border-block-end: 1px solid var(--line-strong);
+  background: var(--paper);
+}
+
+.db-lines-corner {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  inline-size: var(--side);
+  block-size: 100%;
+  border-inline-end: 1px solid var(--line-strong);
+  background: var(--paper);
+}
+
+.db-tick-month {
+  position: absolute;
+  inset-block-start: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+
+  & span {
+    position: sticky;
+    inset-inline-start: calc(var(--side) + 8px);
+    padding-inline: 6px;
+  }
+}
+
+.db-tick {
+  position: absolute;
+  inset-block-end: 4px;
+  padding-inline-start: 6px;
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+
+  &[data-today] {
+    color: var(--accent);
+    font-weight: 700;
+  }
+}
+
+.db-now {
+  position: absolute;
+  inset-block: 52px 0;
+  border-inline-start: 2px solid var(--accent);
+  pointer-events: none;
+}
+
+.db-line {
+  position: absolute;
+  inset-inline: 0;
+  block-size: var(--line-h);
+  border-block-end: 1px solid var(--line);
+}
+
+.db-line-title {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  inline-size: var(--side);
+  block-size: 100%;
+  border-inline-end: 1px solid var(--line-strong);
+  background: var(--paper);
+}
+
+.db-line-name {
+  flex: 1;
+  block-size: 100%;
+  min-inline-size: 0;
+  padding: 0 6px 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13.5px;
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+}
+
+.db-bar {
+  position: absolute;
+  inset-block: 5px;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid color-mix(in oklab, var(--accent) 45%, var(--paper));
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--accent) 20%, var(--paper));
+  color: var(--ink);
+  font-size: 12.5px;
+  cursor: grab;
+  user-select: none;
+  -webkit-touch-callout: none;
+
+  &[data-held] {
+    z-index: 1;
+    border-color: var(--accent);
+    cursor: grabbing;
+  }
+  /* A name that would not fit goes beside its bar. */
+  &[data-narrow] .db-bar-name {
+    position: absolute;
+    inset-inline-start: calc(100% + 6px);
+    overflow: visible;
+  }
+}
+
+.db-bar-name {
+  position: sticky;
+  inset-inline-start: calc(var(--side) + 10px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-bar-edge {
+  position: absolute;
+  inset-block: 0;
+  inline-size: 8px;
+  cursor: ew-resize;
+
+  &[data-part="start"] {
+    inset-inline-start: -2px;
+  }
+  &[data-part="end"] {
+    inset-inline-end: -2px;
+  }
+}
+
+@media (pointer: coarse) {
+  .db-bar-edge {
+    display: none;
+  }
+  .db-scale {
+    min-inline-size: 44px;
+    min-block-size: 40px;
+  }
+}
+
+/* Gallery */
+
+.db-gallery {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-block-start: 1px solid var(--line);
+}
+
+.db-cards {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  & > li {
+    position: absolute;
+  }
+}
+
+.db-card {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  block-size: 100%;
+  padding: 0 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  overflow: hidden;
+  cursor: pointer;
+
+  &[data-drop] {
+    outline: 2px solid var(--accent);
+  }
+}
+
+.db-cover {
+  display: grid;
+  flex: none;
+  place-items: center;
+  block-size: var(--cover);
+  background: var(--hover-main);
+
+  & img {
+    display: block;
+    inline-size: 100%;
+    block-size: var(--cover);
+    object-fit: cover;
+  }
+}
+
+.db-card-title {
+  flex: none;
+  padding: 9px 12px 5px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 24px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-card-field {
+  display: flex;
+  flex: none;
+  align-items: center;
+  block-size: 26px;
+  padding-inline: 12px;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .db-card:hover,
+  .db-event:hover:not([data-carried]) {
+    border-color: var(--icon);
+  }
+  .db-tab:hover:not([aria-selected="true"]),
+  .db-day-more:hover,
+  .db-line-name:hover {
+    background: var(--hover-main);
+  }
+}
+
+/* One row with all its columns */
+
+.db-row-dialog {
+  inline-size: min(560px, calc(100vw - 24px));
+}
+
+.db-row-fields {
+  display: grid;
+  margin-block: 12px;
+}
+
+.db-row-field {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-block-size: 38px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: start;
+
+  &[data-open] {
+    grid-template-columns: minmax(0, 1fr);
+    margin-block: 4px;
+    padding: 10px;
+    border: 1px solid var(--line-strong);
+  }
+}
+
+button.db-row-field:not(:disabled) {
+  cursor: pointer;
+}
+
+.db-row-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-inline-size: 0;
+  color: var(--ink-muted);
+  font-size: 13px;
+
+  & > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.db-row-value {
+  min-inline-size: 0;
+  overflow: hidden;
+}
+
+.db-blank {
+  color: var(--ink-subtle);
+}
+
+.db-row-actions .db-remove {
+  margin-inline-end: auto;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  button.db-row-field:not(:disabled):hover {
+    background: var(--hover-main);
+  }
+}
+
+@media (pointer: coarse) {
+  .db-row-field,
+  .db-tab,
+  .db-views > .icon-button {
+    min-block-size: 44px;
+  }
+  .db-views > .icon-button {
+    min-inline-size: 44px;
+  }
+}
+
+/* The tabs get a row of their own where there is no room beside the tools. */
+@media (max-width: 860px) {
+  .db-toolbar {
+    flex-wrap: wrap;
+  }
+  .db-views {
+    flex: 1 0 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
 }
 
 /* Editors beside the cell, and the toolbar's panels */

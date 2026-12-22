@@ -27,7 +27,7 @@ type Rows = {
   basis: number
   unchanged: boolean
   columns: { id: string; name: string; type: string; options: { id: string; name: string }[] }[]
-  config: { filters: unknown[]; widths: Record<string, number>; hidden: string[] }
+  views: { config: { filters: unknown[]; widths: Record<string, number>; hidden: string[] } }[]
   rows: { id: string; rev: number; cells: Record<string, unknown> }[]
   total: number
   digest: number
@@ -182,7 +182,7 @@ describe('what one request may ask', () => {
     ]) {
       expect(code(await set(config))).toBe('invalid')
     }
-    expect((await rows()).config).toMatchObject({ widths: {}, filters: [] })
+    expect((await rows()).views[0]?.config).toMatchObject({ widths: {}, filters: [] })
     expect(code(await set({ widths: { col_name: 100, col_nope: null }, filters: [filter] }))).toBe('ok')
     w.close()
   })
@@ -795,9 +795,9 @@ describe('what the web reads', () => {
       w.ok(ann.session, 'database.set_view', { projectId, nodeId, basis: await basis(), config })
     await set({ widths: { col_name: 300 } })
     await set({ widths: { col_date: 120 }, filters: [{ column: 'col_date', op: 'not_empty' }] })
-    expect((await rows()).config).toMatchObject({ widths: { col_name: 300, col_date: 120 } })
+    expect((await rows()).views[0]?.config).toMatchObject({ widths: { col_name: 300, col_date: 120 } })
     value(await schema([{ op: 'delete', column: '日期' }]))
-    expect((await rows()).config).toMatchObject({ widths: { col_name: 300 }, filters: [] })
+    expect((await rows()).views[0]?.config).toMatchObject({ widths: { col_name: 300 }, filters: [] })
     w.close()
   })
 })
@@ -814,9 +814,9 @@ describe('what deleted columns leave in a view', () => {
     await set({ widths: { col_name: 300 } })
     // A page that has not heard of the deletion yet sends all its filters again.
     await set({ filters, widths: { col_date: 130 } })
-    expect((await rows()).config).toMatchObject({ widths: { col_name: 300 }, filters: [] })
+    expect((await rows()).views[0]?.config).toMatchObject({ widths: { col_name: 300 }, filters: [] })
     value(await w.invoke(ann.session, 'history.undo', { projectId, changeId: deleted?.id }))
-    expect((await rows()).config).toMatchObject({ widths: { col_name: 300, col_date: 130 }, filters })
+    expect((await rows()).views[0]?.config).toMatchObject({ widths: { col_name: 300, col_date: 130 }, filters })
     w.close()
   })
 
@@ -835,7 +835,10 @@ describe('what deleted columns leave in a view', () => {
       basis: await basis(),
       config: { widths: { col_date: 90 } },
     })
-    expect((await rows()).config).toMatchObject({ widths: { col_name: 200, col_date: 90 }, hidden: ['col_type'] })
+    expect((await rows()).views[0]?.config).toMatchObject({
+      widths: { col_name: 200, col_date: 90 },
+      hidden: ['col_type'],
+    })
     raw((tx) => {
       const [view] = tx.list(dbViewsTable, { node_id: nodeId })
       expect(view?.config.length).toBeLessThan(1000)

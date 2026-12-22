@@ -1,23 +1,34 @@
 import { expect, test } from 'bun:test'
-import { readDate } from '../../../../../server/src/kinds/database/model'
-import { inYear } from './dates'
+import { dayNumber, dayOf, dragDates, monthFrom, weekdayOf, weeksOf } from './dates'
 
-const read = (typed: string) => readDate(inYear(typed, 2026))
+test('a day survives being a number, in any year that can be stored', () => {
+  for (const day of ['0001-01-01', '0099-12-31', '1969-12-31', '2024-02-29', '2026-04-01', '9999-12-31']) {
+    expect(dayOf(dayNumber(day))).toBe(day)
+  }
+  expect(weekdayOf(dayNumber('2026-04-01'))).toBe(3)
+  expect(weekdayOf(dayNumber('1969-12-28'))).toBe(7)
+})
 
-test.each([
-  ['4/1', '2026-04-01'],
-  ['4-1', '2026-04-01'],
-  ['12.31', '2026-12-31'],
-  ['４月２日', '2026-04-02'],
-  ['4/1 9:30', '2026-04-01T09:30'],
-  ['4月1日 09:30', '2026-04-01T09:30'],
-])('%s without a year is a day in the year given', (typed, date) => expect(read(typed)).toBe(date))
+test('a month is whole weeks from Monday on, and months step over years', () => {
+  const april = weeksOf('2026-04-01')
+  expect([april.length, april[0]?.[0], april.at(-1)?.at(-1)]).toEqual([5, '2026-03-30', '2026-05-03'])
+  expect(weeksOf('2027-02-01').length).toBe(4)
+  expect(weeksOf('9999-12-01').length).toBeGreaterThan(3)
+  expect([monthFrom('2026-12-15', 1), monthFrom('2026-01-31', -1), monthFrom('0001-01-01', -1)]).toEqual([
+    '2027-01-01',
+    '2025-12-01',
+    '0001-01-01',
+  ])
+})
 
-test.each([
-  ['2025-04-01', '2025-04-01'],
-  ['2025年4月1日', '2025-04-01'],
-])('%s keeps the year it has', (typed, date) => expect(read(typed)).toBe(date))
-
-test.each(['過幾天', '13/1', '2/30', '4/1/25', '25-4-1', '9:30', '4'])('%s is still not a date', (typed) =>
-  expect(read(typed)).toBeNull(),
-)
+test('dragging moves the dates and leaves the times; an end stops at the start', () => {
+  const trip = { start: '2026-04-01T09:30', end: '2026-04-03' }
+  expect(dragDates(trip, 'whole', 30)).toEqual({ start: '2026-05-01T09:30', end: '2026-05-03' })
+  expect(dragDates(trip, 'end', -9)).toEqual({ start: '2026-04-01T09:30', end: '2026-04-01' })
+  expect(dragDates(trip, 'start', 9)).toEqual({ start: '2026-04-03T09:30', end: '2026-04-03' })
+  expect(dragDates({ start: '2026-04-01T09:30', end: null }, 'end', 2)).toEqual({
+    start: '2026-04-01T09:30',
+    end: '2026-04-03',
+  })
+  expect(dragDates({ start: '2026-04-01', end: null }, 'whole', -1)).toEqual({ start: '2026-03-31', end: null })
+})

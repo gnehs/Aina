@@ -1,0 +1,80 @@
+/** What the views that are not a table share: naming a row, moving it by keyboard, and rows that have no date. */
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
+import { ChevronDown } from 'lucide-react'
+import { type RefObject, useLayoutEffect, useRef, useState } from 'react'
+import { type Column, cellText, type TableRow } from '../../../../../server/src/kinds/database/model'
+import { text } from '../../../text'
+import { showDate } from './values'
+
+const t = text.database
+
+export type LaidProps = {
+  readonly rows: readonly TableRow[]
+  readonly columns: readonly Column[]
+  readonly editable: boolean
+  readonly compact: boolean
+  readonly onOpen: (rowId: string) => void
+}
+
+export const titleOf = (row: TableRow, [first]: readonly Column[]) =>
+  (first && cellText(row.cells[first.id], first)) || t.untitled
+
+/** Rows a view by date has no place for. */
+export function Undated({ rows, columns, onOpen }: Pick<LaidProps, 'rows' | 'columns' | 'onOpen'>) {
+  if (rows.length === 0) return null
+  return (
+    <Popover presentation="auto">
+      <PopoverTrigger className="button small ghost db-undated">
+        {t.views.undated(rows.length)}
+        <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
+      </PopoverTrigger>
+      <PopoverContent className="popover db-popover" align="end" sideOffset={6}>
+        <PopoverTitle className="popover-title">{t.views.undated(rows.length)}</PopoverTitle>
+        <RowList rows={rows} columns={columns} onOpen={onOpen} />
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+const LISTED = 100
+/** A long list is cut: a filter finds what is further down. */
+export function RowList({ rows, columns, onOpen }: Pick<LaidProps, 'rows' | 'columns' | 'onOpen'>) {
+  return (
+    <>
+      <ul className="db-row-list">
+        {rows.slice(0, LISTED).map((row) => (
+          <li key={row.id}>
+            <button type="button" className="db-goto" onClick={() => onOpen(row.id)}>
+              <span className="db-goto-name">{titleOf(row, columns)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {rows.length > LISTED ? <p className="db-note">{t.views.listCut(rows.length - LISTED)}</p> : null}
+    </>
+  )
+}
+
+/** Says where a row went, and keeps the focus on it: in its new place it is another element. */
+export function useMoved(root: RefObject<HTMLElement | null>) {
+  const [said, setSaid] = useState('')
+  const follow = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (!follow.current) return
+    const el = root.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(follow.current)}"]`)
+    if (!el) return
+    follow.current = null
+    el.focus({ preventScroll: true })
+  })
+  return {
+    said: (
+      <p className="visually-hidden" role="status">
+        {said}
+      </p>
+    ),
+    moved(rowId: string, title: string, value: string) {
+      follow.current = rowId
+      setSaid(t.views.moved(title, showDate(value)))
+    },
+  }
+}

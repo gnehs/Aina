@@ -10,6 +10,7 @@ import { useEffect, useId, useState } from 'react'
 import { ApiError, api } from '../api/client'
 import type { Output } from '../api/contract'
 import { notify } from '../state/feedback'
+import { recallView } from '../state/lastView'
 import { text } from '../text'
 import { type ExportTarget, setPanel, useExportTarget, usePanel } from './overlays'
 import '../styles/auth.css'
@@ -83,7 +84,7 @@ function ExportForm({ target }: { target: ExportTarget }) {
         nodeId,
         format,
         ...(kind === 'sheet' && format === 'csv' && tab ? { tab } : {}),
-        ...(kind === 'database' && currentView ? { currentView } : {}),
+        ...(kind === 'database' && currentView ? { currentView, viewId: recallView(nodeId) ?? undefined } : {}),
       })
       download(made)
       if (made.lost.length) setDone(made)

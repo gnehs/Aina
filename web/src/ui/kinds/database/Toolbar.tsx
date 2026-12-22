@@ -320,6 +320,8 @@ function Sorts({
 }
 
 export function Toolbar({
+  tabs,
+  fields,
   columns,
   config,
   editable,
@@ -330,6 +332,9 @@ export function Toolbar({
   onAddRow,
   status,
 }: {
+  tabs: ReactNode
+  /** Whether hiding columns changes anything in this view. */
+  fields: boolean
   columns: readonly Column[]
   config: ViewConfig
   editable: boolean
@@ -342,6 +347,7 @@ export function Toolbar({
 }) {
   return (
     <div className="db-toolbar">
+      {tabs}
       <ToolPopover
         icon={ListFilter}
         label={t.filter.button}
@@ -361,35 +367,37 @@ export function Toolbar({
       <ToolPopover icon={ArrowUpDown} label={t.sort.button} count={config.sorts.length}>
         <Sorts columns={columns} config={config} onChange={onView} />
       </ToolPopover>
-      <ToolPopover
-        icon={Columns3}
-        label={t.fields.button}
-        count={config.hidden.length}
-        badge={config.hidden.length ? t.fields.hidden(config.hidden.length) : undefined}
-      >
-        <ul className="db-fields">
-          {columns.map((c, i) => (
-            <li key={c.id}>
-              <label className="db-check-line">
-                <input
-                  type="checkbox"
-                  checked={!config.hidden.includes(c.id)}
-                  disabled={i === 0}
-                  onChange={(e) =>
-                    onView({
-                      hidden: e.currentTarget.checked
-                        ? config.hidden.filter((id) => id !== c.id)
-                        : [...config.hidden, c.id],
-                    })
-                  }
-                />
-                <TypeIcon type={c.type} />
-                <span className="db-field-name">{c.name}</span>
-              </label>
-            </li>
-          ))}
-        </ul>
-      </ToolPopover>
+      {fields ? (
+        <ToolPopover
+          icon={Columns3}
+          label={t.fields.button}
+          count={config.hidden.length}
+          badge={config.hidden.length ? t.fields.hidden(config.hidden.length) : undefined}
+        >
+          <ul className="db-fields">
+            {columns.map((c, i) => (
+              <li key={c.id}>
+                <label className="db-check-line">
+                  <input
+                    type="checkbox"
+                    checked={!config.hidden.includes(c.id)}
+                    disabled={i === 0}
+                    onChange={(e) =>
+                      onView({
+                        hidden: e.currentTarget.checked
+                          ? config.hidden.filter((id) => id !== c.id)
+                          : [...config.hidden, c.id],
+                      })
+                    }
+                  />
+                  <TypeIcon type={c.type} />
+                  <span className="db-field-name">{c.name}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </ToolPopover>
+      ) : null}
       {status}
       {editable ? (
         <button type="button" className="button small primary db-add" onClick={onAddRow} aria-label={t.addRow}>

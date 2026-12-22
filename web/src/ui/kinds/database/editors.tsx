@@ -29,7 +29,7 @@ import {
   sameValue,
 } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
-import { inYear } from './dates'
+import { inYear, today } from './dates'
 import { type EditorProps, useEditing } from './editing'
 import { CellContent, Chip } from './values'
 
@@ -174,12 +174,6 @@ export function FullCell({ column, value }: { column: Column; value: CellValue |
       <CellContent value={value ?? undefined} column={column} />
     </div>
   )
-}
-
-const today = () => {
-  const d = new Date()
-  const two = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
 }
 
 export function DatePanel(props: EditorProps) {

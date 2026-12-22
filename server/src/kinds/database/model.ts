@@ -90,6 +90,7 @@ export const limits = {
   filterValue: 1000,
   /** Rows or files in one cell. */
   links: 200,
+  views: 50,
   /** Characters of a view's stored settings. */
   view: 200_000,
 } as const
@@ -594,6 +595,21 @@ export const summaryKinds = ['count', 'sum', 'avg'] as const
 export type SummaryKind = (typeof summaryKinds)[number]
 export const summariesOf = (type: ColumnType): readonly SummaryKind[] => (type === 'number' ? summaryKinds : ['count'])
 
+export const viewTypes = ['table', 'calendar', 'timeline', 'gallery'] as const
+export type ViewType = (typeof viewTypes)[number]
+
+/** The columns some views are laid out by, and the type each has to have. */
+const slotTypes = { date: 'date', end: 'date', cover: 'file' } as const satisfies Record<string, ColumnType>
+export type Slot = keyof typeof slotTypes
+export const slots = Object.keys(slotTypes) as readonly Slot[]
+export const slotsOf: Record<ViewType, readonly Slot[]> = {
+  table: [],
+  calendar: ['date'],
+  timeline: ['date', 'end'],
+  gallery: ['cover'],
+}
+export const fitsSlot = (slot: Slot, c: Column) => c.type === slotTypes[slot]
+
 /** Everything about how a table is shown. Shared by everyone who opens it; the columns' order is on the columns. */
 export type ViewConfig = {
   readonly filters: readonly Filter[]
@@ -603,6 +619,25 @@ export type ViewConfig = {
   readonly widths: { readonly [columnId: string]: number }
   readonly hidden: readonly string[]
   readonly summaries: { readonly [columnId: string]: SummaryKind }
+} & { readonly [K in Slot]?: string }
+
+export type View = { readonly id: string; readonly name: string; readonly type: ViewType; readonly config: ViewConfig }
+
+/** What a view starts with: laid out by the first columns that can carry it. */
+export function newConfig(type: ViewType, columns: readonly Column[]): ViewConfig {
+  const taken = new Set<string>()
+  const chosen = slotsOf[type].flatMap((slot) => {
+    const c = columns.find((x) => fitsSlot(slot, x) && !taken.has(x.id))
+    if (c) taken.add(c.id)
+    return c ? [[slot, c.id]] : []
+  })
+  return { ...emptyConfig, ...Object.fromEntries(chosen) }
+}
+
+/** The column a view is laid out by: the chosen one, or, where the view cannot do without, the first that fits. */
+export function slotColumn(slot: Slot, config: ViewConfig, columns: readonly Column[]): Column | undefined {
+  const chosen = columns.find((c) => c.id === config[slot] && fitsSlot(slot, c))
+  return chosen ?? (slot === 'end' ? undefined : columns.find((c) => fitsSlot(slot, c)))
 }
 
 export const emptyConfig: ViewConfig = { filters: [], match: 'all', sorts: [], widths: {}, hidden: [], summaries: {} }
@@ -635,6 +670,12 @@ export function fitConfig(config: ViewConfig, columns: readonly Column[]): ViewC
     widths: known(config.widths),
     hidden: config.hidden.filter((id) => byId.has(id)),
     summaries: known(config.summaries, (c, v) => summariesOf(c.type).includes(v)),
+    ...Object.fromEntries(
+      slots.flatMap((slot) => {
+        const c = byId.get(config[slot] ?? '')
+        return c && fitsSlot(slot, c) ? [[slot, c.id]] : []
+      }),
+    ),
   }
 }
 

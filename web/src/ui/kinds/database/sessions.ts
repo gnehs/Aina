@@ -2,6 +2,7 @@
 import { api } from '../../../api/client'
 import type { NodeId, ProjectId } from '../../../domain'
 import { actorName, reportFailure } from '../../../state/feedback'
+import { recallView } from '../../../state/lastView'
 import { keepStranded } from '../../../state/stranded'
 import { getWorkspace, nodeById, workspace } from '../../../state/workspace'
 import { text } from '../../../text'
@@ -19,6 +20,10 @@ function serverLink(projectId: ProjectId, nodeId: NodeId): Link {
     },
     async setView(input) {
       await api.commit('database.set_view', { ...at, ...input })
+    },
+    async changeView(input) {
+      const { value, change } = await api.commit('database.change_view', { ...at, ...input })
+      return { viewId: value.viewId, changeId: change?.changeId ?? null }
     },
     async changeSchema(input) {
       const { value, change } = await api.commit('database.change_schema', { ...at, ...input })
@@ -60,6 +65,8 @@ export function sessionFor(projectId: ProjectId, nodeId: NodeId): TableSession {
   const known = sessions.get(nodeId)
   if (known) return known
   const session = new TableSession(serverLink(projectId, nodeId))
+  const last = recallView(nodeId)
+  if (last) session.selectView(last)
   let title = ''
   session.subscribe(() => {
     title = nodeById(nodeId)?.title ?? title

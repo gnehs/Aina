@@ -13,6 +13,7 @@ import {
   summaryKinds,
   typeSpecs,
   type ViewConfig,
+  viewTypes,
 } from './model'
 
 const CellValueSchema = z.union([z.string(), z.number(), z.literal(true), z.array(z.string())])
@@ -41,6 +42,9 @@ export const ViewConfigSchema = z.strictObject({
   widths: z.record(z.string(), z.number().int().min(40).max(1200)),
   hidden: z.array(z.string()).max(limits.columns),
   summaries: z.record(z.string(), z.enum(summaryKinds)),
+  date: z.string().optional(),
+  end: z.string().optional(),
+  cover: z.string().optional(),
 })
 
 function json(s: string): unknown {
@@ -64,7 +68,7 @@ const viewColumns = {
   node_id: z.string(),
   view_id: z.string(),
   name: z.string(),
-  type: z.enum(['table']),
+  type: z.enum(viewTypes),
   config: z.string(),
   pos: z.string(),
 }
@@ -85,8 +89,14 @@ export const configJson = ({ options, target }: Column) =>
 export const cellsOf = (r: DataRow): Cells => JSON.parse(r.cells)
 
 export const viewConfigOf = (r: ViewRow): ViewConfig => {
-  const { filters, ...rest } = ViewConfigSchema.parse(json(r.config))
-  return { ...rest, filters: filters.map(({ value, ...f }) => (value === undefined ? f : { ...f, value })) }
+  const { filters, date, end, cover, ...rest } = ViewConfigSchema.parse(json(r.config))
+  return {
+    ...rest,
+    filters: filters.map(({ value, ...f }) => (value === undefined ? f : { ...f, value })),
+    ...(date === undefined ? {} : { date }),
+    ...(end === undefined ? {} : { end }),
+    ...(cover === undefined ? {} : { cover }),
+  }
 }
 
 /**
@@ -154,7 +164,10 @@ const noOrphanedValues: RowRule<ColumnRow> = ({ before, after }, read) => {
 }
 
 const validView: RowRule<ViewRow> = ({ after }) =>
-  !after || (after.name.trim() !== '' && ViewConfigSchema.safeParse(json(after.config)).success)
+  !after ||
+  (after.name.trim() !== '' &&
+    after.name.length <= limits.name &&
+    ViewConfigSchema.safeParse(json(after.config)).success)
     ? null
     : text.database.rules.badView
 

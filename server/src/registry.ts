@@ -69,7 +69,15 @@ import {
   requestHelp,
   setAgentBrowser,
 } from './kinds/browser/actions'
-import { changeSchemaAction, linkable, queryTable, setView, tableRows, writeRowsAction } from './kinds/database/actions'
+import {
+  changeSchemaAction,
+  changeView,
+  linkable,
+  queryTable,
+  setView,
+  tableRows,
+  writeRowsAction,
+} from './kinds/database/actions'
 import { initDatabase } from './kinds/database/load'
 import { listTables, querySql } from './kinds/database/sql'
 import { dbColumnsTable, dbRowsTable, dbViewsTable } from './kinds/database/tables'
@@ -231,6 +239,7 @@ export const actions: readonly ActionDef[] = [
   writeRowsAction,
   changeSchemaAction,
   setView,
+  changeView,
   tableRows,
   linkable,
   listFiles,
@@ -403,6 +412,7 @@ export const contracted = {
   'database.write_rows': writeRowsAction,
   'database.change_schema': changeSchemaAction,
   'database.set_view': setView,
+  'database.change_view': changeView,
   'database.rows': tableRows,
   'database.linkable': linkable,
   'files.list': listFiles,
