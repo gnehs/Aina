@@ -837,6 +837,24 @@ describe('history and search', () => {
     expect((await query({ rowIds: keys })).rows[0]?.cells.名稱).toBe('伏見稻荷大社')
     w.close()
   })
+
+  test('a row is found by what it says now, whatever else about it changes', async () => {
+    const { w, agent, add, write } = await setup()
+    const [a, b] = await add([{ 名稱: '清水寺' }, { 名稱: '伏見稻荷' }])
+    const hits = async (query: string) =>
+      (await w.ok<{ hits: { match: { key: unknown[] } | null }[] }>(agent, 'search.query', { query })).hits.map(
+        (h) => h.match?.key[1],
+      )
+    value(await write({ rows: [{ rowId: b, after: null, cells: { 類別: '景點' } }], addOptions: true }))
+    expect(await hits('稻荷')).toEqual([b])
+    value(await write({ rows: [{ rowId: b, cells: { 名稱: '金閣寺' } }] }))
+    expect(await hits('稻荷')).toEqual([])
+    expect(await hits('金閣')).toEqual([b])
+    value(await write({ deletes: [b] }))
+    expect(await hits('金閣')).toEqual([])
+    expect(await hits('清水')).toEqual([a])
+    w.close()
+  })
 })
 
 test('an agent sets up a table, fills it and reads it back over MCP', async () => {
