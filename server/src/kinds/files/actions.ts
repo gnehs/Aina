@@ -56,6 +56,17 @@ const target = { ...project, basis: BasisSchema }
 
 const quoted = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`
 
+/**
+ * A file's name is whatever its uploader chose, and may be that of a file the agent has where it stands.
+ * The shell looks, not curl: --no-clobber saves under another name without saying so, and before 7.83
+ * is an unknown option. -f and not --fail-with-body, which would leave the error in the file.
+ */
+function downloadCommand(name: string, url: string): string {
+  const to = quoted(`./${name}`)
+  const taken = `echo ${quoted(text.files.curlTaken)} >&2; false`
+  return `if [ -e ${to} ] || [ -L ${to} ]; then ${taken}; else curl -fsS -o ${to} ${quoted(url)}; fi`
+}
+
 export const listFiles = defineAction({
   name: 'files.list',
   summary: text.files.actions.list,
@@ -127,8 +138,7 @@ export const downloadUrl = defineAction({
       input.fileId,
       input.version ?? null,
     )
-    const curl = `curl --fail-with-body -sS -o ${quoted(name)} ${quoted(url)}`
-    return { url, expiresAt, fileId, version, name, size, mime, sha256, curl }
+    return { url, expiresAt, fileId, version, name, size, mime, sha256, curl: downloadCommand(name, url) }
   },
 })
 

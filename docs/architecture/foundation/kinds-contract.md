@@ -150,7 +150,7 @@ CREATE TABLE _aina_doc_blocks (
 |---|---|---|---|
 | `files.list` | `list_files` | view | 依資料夾、檔名和標籤找；`deleted: true` 列垃圾桶；`since` 沒變就只回 `unchanged` |
 | `files.get` | `get_file` | view | 一個檔案和它的所有版本 |
-| `files.download_url` | `get_download_url` | view | 15 分鐘的下載網址和可以直接執行的 curl 指令。Agent 自己解析內容 |
+| `files.download_url` | `get_download_url` | view | 15 分鐘的下載網址和可以直接執行的 curl 指令，不會覆寫目前資料夾裡同名的檔案。Agent 自己解析內容 |
 | `files.upload_url` | `create_upload_url` | use | 只能用一次的上傳網址和 curl 指令，15 分鐘內要開始用。只能傳到指定的資料夾和檔名，不能讀 |
 | `files.start_upload`、`files.cancel_upload` | 沒有 | use | 網頁的分段上傳 |
 | `files.upload` | 沒有 | use | 收齊後由 HTTP 轉接器呼叫：`prepare` 驗內容、放進 `blobs/`，`run` 寫清單列 |
