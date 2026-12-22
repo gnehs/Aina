@@ -82,8 +82,11 @@ export type TableState = {
 
 /** What the person did to one row that the server has not confirmed. `base` is the value they saw when they did it. */
 type Pending = {
-  /** The row is new: made here and not on the server yet. */
-  create: boolean
+  /**
+   * Set while the row is made here and not yet seen on the server: `new` has not gone out, `sent` may
+   * have arrived, `made` did, so when it is not there after that, someone has deleted it.
+   */
+  create: null | 'new' | 'sent' | 'made'
   /** Where the row goes: after this one, first (null), or last (undefined, for a new row). */
   move: { after: string | null | undefined } | null
   cells: Map<string, CellEdit>
@@ -333,16 +336,20 @@ export class TableSession {
     })
   }
 
-  private async syncNow(): Promise<void> {
-    if (this.state.phase !== 'ready' || !this.link.inTree()) return
+  /** False when there is nothing to read: the table is out of reach, or no longer in the tree. */
+  private async syncNow(): Promise<boolean> {
+    if (this.state.phase !== 'ready' || !this.link.inTree()) return false
     const r = await this.link.rows(this.basis)
-    if (r.unchanged) return this.rebase(this.server)
+    if (r.unchanged) {
+      this.rebase(this.server)
+      return true
+    }
     let next = new Map(this.server)
     for (const row of r.rows) next.set(row.id, row)
     let read: Loaded = r
     if (next.size !== r.total || digestOf([...next.values()].map((x) => [x.id, x.rev])) !== r.digest) {
       const all = await this.link.rows()
-      if (all.unchanged) return
+      if (all.unchanged) return false
       read = all
       next = new Map(all.rows.map((x) => [x.id, x]))
       // An unchanged row stays the same object, so its line on screen is not drawn again.
@@ -371,6 +378,7 @@ export class TableSession {
     // The person's own save coming back is no reason to filter and sort again under their hands.
     if (same) this.render()
     else this.arrange()
+    return true
   }
 
   /** Checks each change waiting here, and each one put to the person already, against the rows just read. */
@@ -382,6 +390,10 @@ export class TableSession {
       const row = this.server.get(id)
       this.touch(id)
       const label = this.labelOf(id, had)
+      if (row || p.create === 'made') {
+        if (p.create) p.move = null
+        p.create = null
+      }
       for (const [columnId, edit] of [...p.cells]) {
         const verdict = judge(edit, byId.get(columnId), row ?? (p.create ? 'new' : 'gone'))
         if (typeof verdict === 'object' && 'keep' in verdict) {
@@ -392,10 +404,6 @@ export class TableSession {
         if (verdict !== 'done') {
           fresh.push({ rowId: id, column: edit.column, label, mine: edit.value, theirs: verdict.clash, who: null })
         }
-      }
-      if (row && p.create) {
-        p.create = false
-        p.move = null
       }
       if (!row && !p.create) this.pending.delete(id)
       const after = p.move?.after
@@ -453,7 +461,7 @@ export class TableSession {
   // Changing rows
 
   private pendingFor(id: string): Pending {
-    const p = this.pending.get(id) ?? { create: false, move: null, cells: new Map() }
+    const p = this.pending.get(id) ?? { create: null, move: null, cells: new Map() }
     this.pending.set(id, p)
     this.touch(id)
     this.pinned.add(id)
@@ -500,7 +508,7 @@ export class TableSession {
   /** A new row after `after` (null: first; undefined: last), shown at once. Returns its id. */
   create(after: string | null | undefined): string {
     const id = newRowId()
-    this.place(id, { create: true, move: { after }, cells: new Map() }, after)
+    this.place(id, { create: 'new', move: { after }, cells: new Map() }, after)
     const at = after === undefined ? 0 : after === null ? 0 : this.shown.indexOf(after) + 1
     const known = after === null || at > 0
     this.shown = known ? this.shown.toSpliced(at, 0, id) : [...this.shown, id]
@@ -569,7 +577,8 @@ export class TableSession {
     this.closeGap(rowId)
     this.pending.delete(rowId)
     this.shown = this.shown.filter((id) => id !== rowId)
-    this.deletes.add(rowId)
+    // One that never went out is simply forgotten. One that may have arrived is deleted once a read shows it there.
+    if (waiting?.create !== 'new') this.deletes.add(rowId)
     this.set({ clashes: this.state.clashes.filter((c) => c.rowId !== rowId) })
     this.render()
     const sent = this.save()
@@ -603,8 +612,6 @@ export class TableSession {
 
   /** Whether there is something to send now; the view waits for its quiet moment. */
   private waiting(): boolean {
-    // A row that was made and removed again before it was ever sent leaves nothing to delete.
-    for (const id of this.deletes) if (!this.server.has(id)) this.deletes.delete(id)
     return this.pending.size > 0 || this.deletes.size > 0 || (this.viewPatch !== null && this.viewTimer === null)
   }
 
@@ -617,7 +624,7 @@ export class TableSession {
         await this.sendRows()
         await this.sendView()
         this.retries = 0
-        await this.syncNow()
+        if (!(await this.syncNow())) return this.set({ save: { kind: 'idle' } })
         this.render()
       } catch (error) {
         let f = failureOf(error)
@@ -651,13 +658,15 @@ export class TableSession {
         .slice(0, 1000)
         .map(([id, p, after]) => {
           for (const e of p.cells.values()) e.sent = [...e.sent, e.value]
-          return { id, p, after, cells: new Map([...p.cells].map(([c, e]) => [c, e.value])) }
+          const { create } = p
+          if (create === 'new') p.create = 'sent'
+          return { id, p, after, create, cells: new Map([...p.cells].map(([c, e]) => [c, e.value])) }
         })
       const write = this.link.writeRows({
         basis: this.basis,
-        rows: sent.map(({ id, p, after, cells }) => ({
+        rows: sent.map(({ id, after, create, cells }) => ({
           rowId: id,
-          ...(p.create ? { create: true } : {}),
+          ...(create ? { create: true } : {}),
           ...(after !== undefined ? { after } : {}),
           cells: Object.fromEntries(
             [...cells].map(([c, v]) => [c, typeof v === 'object' && v ? [...v] : (v as string | number | true | null)]),
@@ -667,13 +676,17 @@ export class TableSession {
       await write.catch((error) => {
         // A refusal is an answer: nothing of this write is there.
         if (failureOf(error).code !== 'network') {
-          for (const { p } of sent) for (const e of p.cells.values()) e.sent = e.sent.slice(0, -1)
+          for (const { p, create } of sent) {
+            p.create = create
+            for (const e of p.cells.values()) e.sent = e.sent.slice(0, -1)
+          }
         }
         throw error
       })
       // From here on the person's next change to one of these cells is on top of what was just saved.
       for (const { p, cells } of sent) {
-        p.move = p.create ? p.move : null
+        if (p.create) p.create = 'made'
+        else p.move = null
         for (const [columnId, value] of cells) {
           const now = p.cells.get(columnId)
           if (now) {

@@ -245,6 +245,29 @@ describe('one table, step by step', () => {
     expect(judge({ ...saved, base: '清水寺' }, column, { cells: { col_name: '中午' } })).toMatchObject({ clash: {} })
   })
 
+  test.each([
+    ['before it was sent', 0, 0],
+    ['while it was on its way', 1, 0],
+    ['when it had arrived but the answer had not', 1, 1],
+  ])('a new row deleted at once, %s, does not come back', async (_, steps, loss) => {
+    const { through, server, happen, net, a, id, close } = await named('清水寺')
+    // A read in front of it in the queue keeps it from going out yet.
+    if (steps === 0) void a.sync()
+    const made = a.create(undefined)
+    a.edit(made, columnOf(a, 'col_name'), '打錯的', null)
+    await happen(steps)
+    net.loss = loss
+    a.remove(made)
+    await through(a.save())
+    net.loss = 0
+    await through(a.save())
+    await through(a.sync())
+    expect((await server()).rows.map((r) => r.id)).toEqual([id])
+    expect(a.snapshot().rows.map((r) => r.id)).toEqual([id])
+    expect(a.unsaved()).toBe(false)
+    close()
+  })
+
   test('a deleted row comes back where it was, whether or not the deletion had reached the server', async () => {
     const { through, server, net, a, id, cell, close } = await named('清水寺')
     const back = a.remove(id)
