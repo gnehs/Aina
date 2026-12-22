@@ -502,3 +502,15 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 253. **網頁被伺服器拒絕的步驟留在畫面上，不擋後面的（`web/.../session.ts`）。** 原本最早那步會一直重送，後面的全部存不進去。現在一次寫入同時算列數和改前加改後的字數；好幾步一起送而被拒絕時改成一步一步送，找到是哪一步，記在 `Step.refused`，之後跳過它。它在畫面上的格子可以複製、再存一次或丟掉，復原只在本機拿掉。只有 `invalid` 和 `not_allowed` 這樣處理：這兩種再送一次結果相同。
 254. **從名稱讀編號時，從結尾比對，名稱最多 2,000 字。** 原本的正規式從頭找，遇到一大段空白是平方時間，20 萬個空白要 22 秒，而且在主執行緒上。檔名加資料夾最長 1,279 bytes，所以更長的不可能是名稱。
 255. **貼進試算表的 HTML 先改寫，再交給 Univer（`web/src/ui/kinds/sheet/pasted-html.ts`）。** Univer 靠瀏覽器讀格式：`<style>` 放進網頁的 shadow root 讀 `sheet.cssRules`，行內樣式讀 `node.style`。第 101 項的 CSP 兩個都擋，沒顯示的文件裡也一樣：`sheet` 是 `null`，Univer 沒料到，丟出例外，整個貼不上；行內樣式則是空的，格式無聲消失。只補 `<style>` 不夠，行內樣式還是讀不到，電話開頭的 0 也會不見。所以先在沒有視窗的文件裡讀 HTML，用不套用到任何文件的 constructed style sheet 算出每一格的樣子，只把列在程式裡的標籤屬性和 CSS 屬性寫成每格一個 class 交出去。別人的 HTML 因此不執行、不連線，樣式也不會漏到網頁。替換點是 Univer 的 `ISheetClipboardService`（外掛設定的 `override`），剪貼簿明說的值（文字、Google 和 LibreOffice 的原始數字）用 `addClipboardHook` 寫進格子。沒有用 `Element.setHTML()`：它會拿掉要讀的樣式，Safari 也沒有。升級 Univer 時由 `verify-sheet-paste.ts` 守著。
+
+### 終端機
+
+260. **分層表多了 `programs` 和 `terminal`。** `programs` 是兩個獨立程式共用的 socket 協定、proxy 和位址判斷，只能 import `core`。`terminal` 和 `browser` 都只能 import `core` 和 `programs`。下指令的權限、紀錄和暫停在 `actions/terminal.ts`。
+261. **socket 上的一問一答帶型別，內容走位元組。** `programs/wire.ts` 的 `Requests` 宣告每個要求的輸入和輸出，輸出和檔案接在後面當二進位，不轉 base64。瀏覽器原本的協定改用同一份。
+262. **內網位址的判斷在 `programs/reach.ts` 一處。** 名稱先過一次，解析後的位址再過一次，連的是檢查過的那個位址。開放和允許清單在每次連線時才問，所以改動不用重新啟動，已經連著的每次改動都重新檢查。
+263. **終端機的輸出是網頁來拿，不是推。** 頁面畫完一段才要下一段（`drawn`），所以指令印再快也不會堆在伺服器或瀏覽器的記憶體裡。瀏覽器的即時畫面本來就這樣做。
+264. **跑過的指令記成 `event`，不混進修改。** 瀏覽器的動作本來就記成 `event`：沒有列、不能撤銷。指令和改過的允許清單也一樣，和修改寫在同一個 `log.db`，`history.list_changes` 用 `kind` 選要哪一種。平常的清單不列，終端機節點的紀錄只列這種。
+265. **指令文字只給有「開發」的人看。** 紀錄對其他成員只說有人跑了指令，因為他們本來就看不到輸出。
+266. **`terminal.run` 是 `platform` 動作，但有 `mutates`。** 它不寫資料庫，沒有 `basis`；標了 `mutates`，Agent 就要附 `reason`。
+267. **網頁的即時連線共用 `ui/kinds/live-socket.ts`。** 斷線重連、背景時暫停、同一頁的畫面和詳細資訊共用一條，瀏覽器和終端機都用這份，各自只寫收到什麼要做什麼。
+268. **xterm.js 靠攔截 `setAttribute('style')` 和 `<style>` 才能在現在的 CSP 下上色。** 攔截只在 `emulator.ts`，把樣式改走 CSSOM 和 constructed stylesheet。不放寬 CSP 是因為它對整個 Aina 有效，不只終端機。套件是 `@xterm/xterm` 和 `@xterm/addon-unicode11`（emoji 佔 2 格），都是 MIT，沒有其他依賴。

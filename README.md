@@ -15,6 +15,7 @@ Aina 還在早期開發，v0.1 還沒完成。現在能用的有這些：
 - **修改紀錄和資料時光機：** 每一次修改都有紀錄，可以復原一筆或一整組。每小時自動建立還原點，也能手動建立，並把整個專案倒回去。
 - **網頁：** Agent 用 git 寫網頁，推送後自動建置，你預覽、上線、一鍵換回舊版。網頁用打開的人自己的權限讀寫專案資料。
 - **瀏覽器：** 你允許的 Agent 用真的 Chromium 開網頁，你在旁邊即時看、暫停、接手和核准。預設關閉，要另外啟動，見下面的「瀏覽器」。
+- **終端機：** Agent 跑指令、寫程式、處理檔案，你看著輸出、隨時停止，也能自己開 shell。每個專案各自隔離，預設連不到任何網站。同樣預設關閉，見下面的「終端機」。
 - **搜尋：** 找標題、文件內容、資料庫的列、檔名和標籤。試算表的格子和檔案內容找不到。
 
 還沒做的有這些：
@@ -23,7 +24,6 @@ Aina 還在早期開發，v0.1 還沒完成。現在能用的有這些：
 - 儀表板、產生圖片、行事曆訂閱。
 - 排程、webhook 和存放密鑰的功能。伺服器還不會產生加密主金鑰 `master.key`。
 - 專案的分身。
-- 讓 Agent 執行指令的終端機。
 - 刪除專案。
 - 內建 HTTPS。要加密連線請放在反向代理或 VPN 後面。
 
@@ -156,10 +156,10 @@ Agent 寫的每個網頁都要有自己的網址，和 Aina 分開。這樣網�
 | `projects/<專案編號>/app-builds/` | 建好的網頁，每一版一個資料夾 |
 | `projects/<專案編號>/uploads/` | 上傳到一半的檔案。24 小時沒有動靜就自動刪除 |
 | `users/<帳號編號>/browser/<專案編號>/` | 那個人在那個專案的瀏覽器：登入狀態、分頁清單和下載中的檔案。拿到它就等於拿到那些網站的登入，備份要收好。不在還原點裡。刪掉只會讓瀏覽器變回全新的 |
+| `workspaces/<專案編號>/` | 專案在終端機裡的工作資料夾。擁有者是那個專案自己的系統使用者（編號從 20000 起），不要改。不在還原點裡，刪除專案時一起刪掉 |
 | `pre-migration/` | 升級前自動複製的資料庫，見下面的「升級」 |
 | `*.db-wal`、`*.db-shm` | SQLite 的暫存檔，只在伺服器執行中出現。正常關閉時伺服器把內容寫回 `.db` 並刪掉它們。它們和 `.db` 是一組，不要單獨刪除 |
 
-`workspaces/` 還沒用到，等 runner 做好才會出現。
 
 ## 備份
 
@@ -390,6 +390,73 @@ COMPOSE_PROFILES=browser AINA_ORIGIN=http://192.168.1.10:3000 docker compose up 
 7. 顯示卡（有設才做）：開一個網頁，等 10 秒，`docker compose logs browser | grep graphics`。用上了會是 `using gpu`、`gpu_compositing enabled` 和卡的名稱，這是 Chromium 自己回報的。是 `using cpu` 就看 `note`：`no_device` 是裝置沒掛進來，`not_used` 是驅動不通，`not_sandboxed` 是驅動能用但繪圖程序進不了沙箱，`gpu_crashed` 是當掉後退回 CPU。管理員設定裡也看得到。
 8. Intel 影片解碼：`docker compose exec browser vainfo --display drm --device /dev/dri/renderD128` 要列出 `VAEntrypointVLD`，而且上一步的 `video_decode` 是 `enabled`。
 9. `docker compose stop browser`，再到主機 `ps aux | grep -c '[c]hromium'`：要是 `0`。
+
+## 終端機
+
+Agent 用 MCP 跑指令、讀寫檔案，你在「終端機」節點上看輸出、停止指令、開自己的 shell。看和用都要「開發」權限。映像裡有 Bun、Python、git、ffmpeg、qpdf、poppler-utils 和中文字型；其他套件用 `pip install` 或 `bun add` 裝進工作資料夾。
+
+> 容器已在 arm64 的 Ubuntu 24.04（Docker 29）上實際跑過，下面「檢查」的每一項都通過。amd64 和 Unraid 還沒有試過。
+
+### 啟動
+
+要 Docker 26 以上。終端機是另一個容器，看得到的只有 `/data/workspaces` 和一個 socket，看不到資料庫、檔案庫和還原點。沒有掛 Docker socket。
+
+```sh
+COMPOSE_PROFILES=terminal AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d --build
+```
+
+- 和瀏覽器一起用時寫 `COMPOSE_PROFILES=browser,terminal`。
+- `/data` 掛的是主機路徑（例如 Unraid）時，把 `terminal` 服務的第一個 volume 改成 `- /mnt/cache/appdata/aina/workspaces:/workspaces`。
+- 有設 `AINA_APP_ORIGIN` 的話，`terminal` 服務也要設同一個值，指令才連不到 Agent 寫的網頁。
+- 容器用 root 啟動，因為它要替每個專案換成不同的系統使用者。`cap_add` 那七項和 seccomp 清單就是它需要的全部，不要改成 `privileged`，也不要加 `SYS_ADMIN`。隔離有一項不成立時，它不會提供終端機，節點上會寫原因。
+- 只有一個容器的跑法（`--target single` 或 `aina`）沒有終端機。
+- 映像裡工具的安全更新要重新建置才會拿到：`docker compose build --pull --no-cache terminal`。
+
+### 可以連到哪裡
+
+預設哪裡都連不到。
+
+- **網站**由專案擁有者在終端機節點的「詳細資訊」允許。指令被擋下時，那裡會列出網域，按一下就能允許。
+- **內網位址**先由管理員在「設定」的「瀏覽器和終端機」開放，專案擁有者再勾選。伺服器自己、容器的網路、`169.254.x.x` 和 Aina 本身永遠不能開。
+- 只走 HTTP 代理，所以 SSH 連不到。git 請用 `https://`。
+
+**要知道的兩件事：**
+
+- 允許一個能上傳的網站（例如 GitHub），就等於允許把工作資料夾的內容送過去。
+- 不要把密碼放在程式的參數裡，例如 `curl -u 帳號:密碼`。別的專案的指令看得到正在跑的程式和它的參數。指令全文、檔案內容和環境變數看不到，所以密碼放在檔案或環境變數。
+
+### 設定
+
+設在 `terminal` 服務。上限都是每個專案各自計算。
+
+| 變數 | 預設 | 說明 |
+|---|---|---|
+| `AINA_TERMINAL_COMMANDS` | `4` | 同時跑的指令。shell 另外算，也是這個數字。 |
+| `AINA_TERMINAL_PROCESSES` | `200` | 程序數。 |
+| `AINA_TERMINAL_MEMORY_MB` | `2048` | 記憶體。每秒看一次，超過就停止用最多的指令。一秒內衝過頭的，由容器的 `mem_limit` 擋下。 |
+| `AINA_TERMINAL_DISK_MB` | `10240` | 工作資料夾。超過就停止正在寫入的指令。 |
+| `AINA_TERMINAL_MINUTES`、`AINA_TERMINAL_MAX_MINUTES` | `10`、`60` | 指令沒說時能跑多久，以及最多多久。 |
+| `AINA_TERMINAL_IDLE_MINUTES` | `30` | 沒有指令也沒有人看多久，就停掉這個專案的所有程式。 |
+| `AINA_TERMINAL_MIN_FREE_MB` | `1024` | 磁碟剩不到這麼多時停止所有指令，留給資料庫。 |
+| `AINA_DNS` | 空 | 和「瀏覽器」的同一個設定。用 Surge、Clash 這類工具的網路才需要。 |
+
+### 在 Mac 上試用
+
+開發機不用容器：`AINA_TERMINAL=macos bun run --cwd server start`。它用系統的 `sandbox-exec` 隔離，**比容器弱**：指令以你的帳號執行，沒有程序數上限，只適合自己試用。沒有設這個變數就不會開。
+
+### 檢查
+
+在主機上照順序做，每一步都附上應該看到的結果。
+
+1. `docker compose --profile terminal ps`：`aina` 是 healthy，`terminal` 是 running。
+2. `docker compose logs terminal`：有 `terminal program ready`。是 `not offered` 就代表隔離不成立，後面會寫是哪一項。
+3. `docker compose exec terminal ls /data /var/run/docker.sock`：兩個都應該說找不到。
+4. 在 Aina 建立「終端機」節點，開一個 shell，輸入 `id`：`uid` 是 20000 以上，不是 0。
+5. 在 shell 裡執行 `ls /workspaces`、`echo x > /etc/x`、`curl --noproxy '*' -m 3 https://1.1.1.1`：三個都要失敗。
+6. `curl -sS https://example.com`：回 403，「詳細資訊」的「被擋下的連線」出現 `example.com`。按允許後再跑一次就會成功。
+7. `curl -x $http_proxy --noproxy '' http://169.254.169.254/`：說不能連到，就算把它加進允許的網站也一樣。
+8. 建立第二個專案和它的終端機。在第一個專案跑 `python3 -m http.server 8000`，在第二個跑 `curl --noproxy '*' http://127.0.0.1:8000`：連不到。
+9. `docker compose stop terminal`，再到主機 `ps -eo uid,args | awk '$1 >= 20000 && $1 < 30000'`：沒有東西。
 
 ## 用 HTTP 的風險
 

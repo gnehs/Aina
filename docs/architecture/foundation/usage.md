@@ -333,8 +333,16 @@ git clone http://agent:<token>@localhost:3000/git/<專案>.git   # 帳號隨意�
 
 - Agent 的六個工具是 `browser_open`、`browser_read`、`browser_act`、`browser_screenshot`、`request_help`、`request_approval`。主人沒有允許時工具表裡沒有它們，直接呼叫回 `not_found`。允許用 `agents.set_browser`，只有 Agent 的主人能做。
 - 畫面是 `GET /api/browser/live/<專案>` 的 WebSocket：文字是狀態，二進位是 JPEG。只收人的登入，要有正確的 `Origin`，權限收回就斷線。
-- 瀏覽器只能連公開的網址。測試用的本機網站從伺服器的 `AINA_BROWSER_ALLOW_PRIVATE` 放行，寫 `主機:埠`。
+- 瀏覽器只能連公開的網址，和管理員在設定開放的內網位址（`admin.open_address`）。測試用的本機網站從伺服器的 `AINA_BROWSER_ALLOW_PRIVATE` 放行，寫 `主機:埠`。
 - 範圍、威脅和部署見 `docs/decisions/11-browser.md`。
+
+## 終端機
+
+- Agent 的五個工具是 `run_command`、`check_command`、`read_file`、`write_file`、`copy_file`，要「開發」。`run_command` 最多等 `waitSeconds` 秒，還沒結束就回編號，用 `check_command` 接著等或停止。
+- 輸出每次只回還沒讀過的部分，太長留頭尾，重複的行合併，完整的用 `all: true` 拿。被擋下的連線列在 `blocked`，附上請誰允許什麼。
+- 畫面是 `GET /api/terminal/live/<專案>` 的 WebSocket，檢查和瀏覽器的相同。權限收回就斷線，那個人的 shell 也會結束。
+- 測試：`server/src/terminal/host.test.ts` 真的跑指令，macOS 用 `sandbox-exec`，Linux 要在有那七項 capability 的容器裡跑（`AINA_TERMINAL_TEST=1`）。
+- 範圍、隔離和部署見 `docs/decisions/16-terminal.md`。
 
 ## 撤銷和分組
 
