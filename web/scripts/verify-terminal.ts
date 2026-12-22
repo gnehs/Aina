@@ -77,7 +77,9 @@ const commandLines = () =>
   execFileSync('ps', ['-axo', 'command='], { maxBuffer: 1 << 26 })
     .toString()
     .split('\n')
-const sleepers = () => commandLines().filter((l) => /^\S*sleep 4321$/.test(l.trim())).length
+/** For as many seconds as the port says. Another run on this machine has another port, and is not counted. */
+const NAP = `sleep ${PORT}`
+const sleepers = () => commandLines().filter((l) => new RegExp(`^\\S*${NAP}$`).test(l.trim())).length
 const programs = () => sleepers() + commandLines().filter((l) => l.includes(work)).length
 
 const PROGRAM = `import time
@@ -92,7 +94,7 @@ const DAEMON = `import os, time
 if os.fork() == 0:
     os.setsid()
     if os.fork() == 0:
-        os.execvp("sleep", ["sleep", "4321"])
+        os.execvp("sleep", ["sleep", "${PORT}"])
     time.sleep(2)
 time.sleep(2.5)
 `
@@ -101,12 +103,13 @@ type Ran = { id: string; output: string; exitCode?: number | null; running?: boo
 
 /** What the screen shows. xterm.js draws each cell's text into its row. */
 const screenText = (page: Page) => page.locator('.xterm-rows').innerText()
-async function sees(page: Page, what: string, ms = 5000) {
+async function sees(page: Page, what: string | RegExp, ms = 5000): Promise<readonly string[]> {
   const end = Date.now() + ms
   let text = ''
   while (Date.now() < end) {
     text = (await screenText(page).catch(() => '')).replaceAll('\u00a0', ' ')
-    if (text.includes(what)) return
+    const found = typeof what === 'string' ? text.includes(what) && [what] : text.match(what)
+    if (found) return found
     await page.waitForTimeout(30)
   }
   throw new Error(`「${what}」 is not on the screen:\n${text}`)
@@ -244,7 +247,7 @@ try {
   })
 
   await step(page, '小安停止一個指令，Agent 知道是人停的', async () => {
-    const { id } = await run('echo 開始; sleep 4321', { waitSeconds: 0 })
+    const { id } = await run(`echo 開始; ${NAP}`, { waitSeconds: 0 })
     await bar.getByText(/執行中/).waitFor()
     await sees(page, '開始')
     const at = Date.now()
@@ -276,10 +279,10 @@ try {
     await page.keyboard.type('ls; stty size')
     await page.keyboard.press('Enter')
     await sees(page, 'areas.py')
-    const size = (await screenText(page)).match(/\n(\d+) (\d+)/)
-    assert(size && Number(size[2]) > 60 && Number(size[1]) > 15, `the shell thinks it is ${size?.[0]}`)
+    const [, rows, columns] = await sees(page, /\n(\d+) (\d+)\n/)
+    assert(Number(columns) > 60 && Number(rows) > 15, `the shell thinks it is ${rows} by ${columns}`)
     // Interrupting, and what is on the screen when the window gets narrower.
-    await page.keyboard.type('sleep 4321')
+    await page.keyboard.type(NAP)
     await page.keyboard.press('Enter')
     await page.waitForTimeout(200)
     await page.keyboard.press('Control+c')
@@ -421,7 +424,7 @@ try {
   })
 
   await step(page, '暫停後 Agent 不能再跑指令，繼續後可以', async () => {
-    const job = await run('sleep 4321', { waitSeconds: 0 })
+    const job = await run(NAP, { waitSeconds: 0 })
     await details.getByRole('button', { name: `暫停 ${AGENT}` }).click()
     await details.getByRole('button', { name: `讓 ${AGENT} 繼續` }).waitFor()
     const r = await tool(client(), 'run_command', { projectId, command: 'date', reason: '再試' })
@@ -485,7 +488,7 @@ try {
     await bob.page.getByRole('button', { name: '用密碼建立帳號' }).click()
     await bob.page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     await call(page, 'members.add', { projectId, username: 'bob', role: 'use' })
-    const { id } = await run('echo 機密; sleep 4321', { waitSeconds: 0 })
+    const { id } = await run(`echo 機密; ${NAP}`, { waitSeconds: 0 })
     await bob.page.goto(paneUrl)
     await bob.page.getByText('有「開發」權限的成員才能看指令和輸出。').waitFor()
     await bob.page
@@ -564,7 +567,7 @@ try {
   })
 
   await step(page, '關掉伺服器後沒有留下在跑的東西', async () => {
-    await run('sleep 4321', { waitSeconds: 1 })
+    await run(NAP, { waitSeconds: 1 })
     assert(programs() > 0, 'nothing was running, so this proves nothing')
     await (mcp as Client | null)?.close()
     await stopServer(server)
