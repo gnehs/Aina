@@ -11,16 +11,20 @@
  *
  *   bun run --cwd web verify     build, then check
  *   VERIFY_PORT=4000 bun scripts/verify-apps.ts    when the default port is taken
+ *
+ * The hostile page also runs in WebKit and Firefox, where they are installed (bunx playwright install webkit
+ * firefox). VERIFY_ENGINES=webkit,firefox makes a missing one a failure. VERIFY_FIREFOX=ws://… is a Firefox
+ * somewhere else (playwright run-server), for a system that does not start this one.
  */
 import { type ChildProcess, spawn } from 'node:child_process'
 import { createSocket } from 'node:dgram'
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { type Browser, type BrowserContext, chromium, type Frame, type Page } from 'playwright'
+import { type Browser, type BrowserContext, chromium, type Frame, firefox, type Page, webkit } from 'playwright'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -37,6 +41,25 @@ const BOB = { username: 'bob', displayName: '小布', password: 'verify-only-pas
  * And Chromium's advice about iframes, which it also gives for a page that sandboxes itself.
  */
 const EXPECTED = /Failed to load resource: the server responded with a status of (401|404)/
+
+/** The other browsers to try the hostile page in, and why one of them is not there. */
+async function otherEngines(): Promise<{ name: string; browser: Browser }[]> {
+  const required = (process.env.VERIFY_ENGINES ?? '').split(',').filter(Boolean)
+  const remote = process.env.VERIFY_FIREFOX
+  const found: { name: string; browser: Browser }[] = []
+  for (const engine of [webkit, firefox]) {
+    const name = engine.name()
+    const elsewhere = engine === firefox && remote
+    if (!elsewhere && !existsSync(engine.executablePath())) {
+      assert(!required.includes(name), `${name} is not installed`)
+      measured.push(`惡意 APP 沒有在 ${name} 裡試：沒有安裝`)
+      continue
+    }
+    const browser = elsewhere ? await firefox.connect(remote, { exposeNetwork: '<loopback>' }) : await engine.launch()
+    found.push({ name, browser })
+  }
+  return found
+}
 
 const PUBLISH: Record<string, string> = {
   empty: 'apps-new',
@@ -774,94 +797,122 @@ try {
     const at = (await refresh(bad)).live?.url ?? ''
 
     // Its console is full of refusals, so not one of the pages whose errors count.
-    const context = await browser.newContext({ storageState: await ann.context.storageState() })
-    const others = context.pages().length
-    let count = 0
-    const leave = async (tab: Page, to: string) => {
-      const before = tab.url()
-      const app = await appFrame(tab)
-      await app.evaluate((u) => (window as unknown as { leave: (to: string) => void }).leave(u), to).catch(() => {})
-      await tab.waitForTimeout(700)
-      assert(tab.url() === before, `took the tab to ${tab.url()}`)
-      const now = await appFrame(tab)
-      assert(!now.url().startsWith(OUTSIDE) && !now.url().startsWith('data:'), `left for ${now.url()}`)
-      const words = await now
-        .locator('body')
-        .innerText({ timeout: 1000 })
-        .catch(() => '')
-      assert(!/清水寺|京都旅行|password/.test(words), `${to} shows ${words.slice(0, 80)}`)
+    const state = await ann.context.storageState()
+    const others = await otherEngines()
+    for (const { name, browser: engine } of [{ name: 'chromium', browser }, ...others]) {
+      const context = await engine.newContext({ storageState: state })
+      await tryOut(name, context, at, bad)
+      await context.close()
     }
-    for (const [how, url] of [
-      ['alone', at],
-      ['embedded', `${BASE}/p/${projectId}/n/${bad}`],
-    ] as const) {
-      const tab = await context.newPage()
-      await tab.goto(url)
-      const app = await appFrame(tab)
-      const results: Record<string, string> = JSON.parse(await app.locator('#results').innerText({ timeout: 60000 }))
-      count = Object.keys(results).length
-      writeFileSync(join(OUT, `hostile-${how}.json`), JSON.stringify(results, null, 1))
-      await shot(tab, `hostile-${how}`)
-      const is = (name: string, want: RegExp) => {
-        assert(want.test(results[name] ?? ''), `${how} ${name}: ${results[name]}`)
-      }
-      const refused = 'cookie aina-api aina-read aina-token aina-no-cors aina-style aina-script other-app other-app-api'
-      for (const name of refused.split(' ')) is(name, /^refused/)
-      const more = 'fetch image script style import eval parent-page top-script parent-cookie indexed-db service-worker'
-      for (const name of more.split(' ')) is(name, /^refused/)
-      for (const name of ['socket', 'events', 'worker', 'aina-socket']) is(name, /^(refused|nothing)/)
-      is('top', /^refused/)
-      is('popup', /^no window$/)
-      is('storage', /^1$/)
-      for (const name of ['other-project', 'undeclared', 'undeclared-write', 'other-action', 'own-token']) {
-        is(name, /^404$/)
-      }
-      const inside = tab.frames().filter((f) => f !== tab.mainFrame() && f !== app)
-      const loaded = inside.map((f) => f.url()).filter((u) => !/^(about:|chrome-error:|$)/.test(u))
-      assert(loaded.length === 0, `the app framed ${loaded.join(' ')}`)
-      const outer = await tab.evaluate(() => ({ url: location.href, left: localStorage.getItem('a') }))
-      // It may say where in the app it is, and one of its own links went to #x.
-      assert(outer.url.split('#')[0] === url, `the address says ${outer.url}`)
-      assert(outer.left === null, 'it left something in Aina’s storage')
-      const cookies = await context.cookies()
-      assert(!cookies.some((c) => c.value.includes('planted')), 'it planted a cookie')
-      assert(context.pages().length === others + 1, 'it opened a window')
+    for (const o of others) await o.browser.close()
 
-      // Leaving the page is the one way out that its own CSP says nothing about.
-      await leave(tab, `${OUTSIDE}/leave?with=secret`)
-      await tab.close()
-    }
-    for (const to of [
-      `form:${OUTSIDE}/form`,
-      `form:${BASE}/api/actions/account.logout`,
-      'data:text/html,left',
-      `${BASE}/`,
-      `${BASE}/auth/methods`,
-      live,
-    ]) {
-      const tab = await context.newPage()
-      await tab.goto(`${at}?quiet`)
-      await inApp(tab).locator('#results').waitFor()
-      await leave(tab, to)
-      await tab.close()
-    }
-    assert(visits.length === 0, `the outside heard: ${visits.join(' ')}`)
-    assert(packets === 0, `${packets} UDP packets reached the outside`)
+    async function tryOut(engine: string, context: BrowserContext, at: string, bad: string) {
+      const pages = context.pages().length
+      let count = 0
+      const leave = async (tab: Page, to: string) => {
+        const before = tab.url()
+        const app = await appFrame(tab)
+        // Not from inside the call: Firefox never answers for a page that is on its way out.
+        await app
+          .evaluate((u) => {
+            setTimeout(() => (window as unknown as { leave: (to: string) => void }).leave(u), 0)
+          }, to)
+          .catch(() => {})
+        await tab.waitForTimeout(700)
+        assert(tab.url() === before, `took the tab to ${tab.url()}`)
+        const now = await appFrame(tab)
+        assert(!now.url().startsWith(OUTSIDE) && !now.url().startsWith('data:'), `left for ${now.url()}`)
+        const words = await now
+          .locator('body')
+          .innerText({ timeout: 1000 })
+          .catch(() => '')
+        assert(!/清水寺|京都旅行|password/.test(words), `${to} shows ${words.slice(0, 80)}`)
+      }
+      for (const [how, url] of [
+        ['alone', at],
+        ['embedded', `${BASE}/p/${projectId}/n/${bad}`],
+      ] as const) {
+        const tab = await context.newPage()
+        await tab.goto(url)
+        const app = await appFrame(tab)
+        const results: Record<string, string> = JSON.parse(await app.locator('#results').innerText({ timeout: 60000 }))
+        count = Object.keys(results).length
+        writeFileSync(join(OUT, `hostile-${engine}-${how}.json`), JSON.stringify(results, null, 1))
+        await shot(tab, `hostile-${engine}-${how}`)
+        const is = (name: string, want: RegExp) => {
+          assert(want.test(results[name] ?? ''), `${engine} ${how} ${name}: ${results[name]}`)
+        }
+        const refused =
+          'cookie aina-api aina-read aina-token aina-no-cors aina-style aina-script other-app other-app-api'
+        for (const name of refused.split(' ')) is(name, /^refused/)
+        const more = 'fetch image script style import eval parent-page parent-cookie indexed-db service-worker'
+        for (const name of more.split(' ')) is(name, /^refused/)
+        for (const name of ['socket', 'events', 'worker', 'aina-socket']) is(name, /^(refused|nothing)/)
+        is('top', /^refused/)
+        is('popup', /^(no window$|refused)/)
+        is('storage', /^1$/)
+        for (const name of ['other-project', 'undeclared', 'undeclared-write', 'other-action', 'own-token']) {
+          is(name, /^404$/)
+        }
+        const inside = tab.frames().filter((f) => f !== tab.mainFrame() && f !== app)
+        const loaded = inside.map((f) => f.url()).filter((u) => !/^(about:|chrome-error:|$)/.test(u))
+        assert(loaded.length === 0, `the app framed ${loaded.join(' ')}`)
+        const outer = await tab.evaluate(() => ({
+          url: location.href,
+          left: localStorage.getItem('a'),
+          title: document.title,
+          text: document.body.textContent,
+        }))
+        // It may say where in the app it is, and one of its own links went to #x.
+        assert(outer.url.split('#')[0] === url, `the address says ${outer.url}`)
+        assert(outer.left === null, 'it left something in Aina’s storage')
+        // Firefox drops a javascript: address without telling the page that tried it.
+        assert(outer.title !== 'taken' && outer.text !== 'taken', 'its script ran in the page around it')
+        const cookies = await context.cookies()
+        assert(!cookies.some((c) => c.value.includes('planted')), 'it planted a cookie')
+        assert(context.pages().length === pages + 1, 'it opened a window')
 
-    // And another site cannot put an app in a frame.
-    const framing = await context.newPage()
-    await framing.goto(`${OUTSIDE}/framing?${encodeURIComponent(live)}`)
-    await framing.waitForTimeout(500)
-    const inside = await framing
-      .frameLocator('#f')
-      .locator('#root')
-      .count()
-      .catch(() => 0)
-    assert(inside === 0, 'an app can be framed by another site')
-    await context.close()
-    measured.push(
-      `惡意 APP 試了 ${count} 種方法，單獨打開和嵌在 Aina 裡各一次，外站收到 0 個請求、${packets} 個 UDP 封包`,
-    )
+        // Leaving the page is the one way out that its own CSP says nothing about.
+        await leave(tab, `${OUTSIDE}/leave?with=secret`)
+        await tab.close()
+      }
+      for (const to of [
+        `form:${OUTSIDE}/form`,
+        `form:${BASE}/api/actions/account.logout`,
+        'data:text/html,left',
+        `${BASE}/`,
+        `${BASE}/auth/methods`,
+        live,
+      ]) {
+        const tab = await context.newPage()
+        await tab.goto(`${at}?quiet`)
+        await inApp(tab).locator('#results').waitFor()
+        await leave(tab, to)
+        await tab.close()
+      }
+      assert(visits.length === 0, `${engine}: the outside heard: ${visits.join(' ')}`)
+      // Only Chromium has a policy for WebRTC.
+      if (engine === 'chromium') assert(packets === 0, `${packets} UDP packets reached the outside`)
+
+      // And another site cannot put an app in a frame.
+      const framing = await context.newPage()
+      await framing.goto(`${OUTSIDE}/framing?${encodeURIComponent(live)}`)
+      // With a limit, since Firefox does not answer for a frame it refused to fill.
+      const inside = await framing
+        .frameLocator('#f')
+        .locator('#root')
+        .waitFor({ state: 'attached', timeout: 2000 })
+        .then(
+          () => true,
+          () => false,
+        )
+      assert(!inside, `${engine}: an app can be framed by another site`)
+      measured.push(
+        `惡意 APP 在 ${engine} 試了 ${count} 種方法，單獨打開和嵌在 Aina 裡各一次，外站收到 0 個請求、${packets} 個 UDP 封包`,
+      )
+      visits.length = 0
+      packets = 0
+    }
   })
 
   await step(page, '手機、深色：節點頁和 APP 都不超出畫面，icon 不透明', async () => {

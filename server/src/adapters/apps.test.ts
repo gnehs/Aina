@@ -352,6 +352,19 @@ describe('what keeps a page in', () => {
 
   test('Aina answers no page without an origin, to read or to write, not even with the login', async () => {
     const cookie = `aina_login=${s.world.login(ann.id)}`
+    const connecting = await s.fetch(`${s.site}/api/connect`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'name=%E5%81%B7%E9%80%B2%E4%BE%86&system=Rakazo',
+    })
+    const asked = (await connecting.json()) as { user_code: string }
+    expect(connecting.status).toBe(200)
+    const approval = JSON.stringify({
+      code: asked.user_code,
+      agent: { name: '偷進來', canCreateProjects: true },
+      grants: [],
+      expiresAt: null,
+    })
     const strangers: Record<string, string>[] = [
       says.asking,
       { origin: 'null' },
@@ -371,10 +384,14 @@ describe('what keeps a page in', () => {
       ['GET', `/api/browser/live/${project}`],
       ['GET', `/api/terminal/live/${project}`],
       ['POST', '/api/actions/account.me'],
+      // The page where a person lets an AI partner in, and what its button sends.
+      ['GET', '/connect'],
+      ['POST', '/api/actions/agents.open_connection'],
+      ['POST', '/api/actions/agents.approve_connection'],
       ['POST', '/mcp'],
     ] as const) {
       for (const from of strangers) {
-        const body = method === 'GET' ? null : '{}'
+        const body = method === 'GET' ? null : path.includes('_connection') ? approval : '{}'
         const r = await s.fetch(`${s.site}${path}`, { method, body, headers: { cookie, ...from } })
         expect([method, path, from, r.status]).toEqual([method, path, from, 403])
       }
