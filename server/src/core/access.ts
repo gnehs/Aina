@@ -71,7 +71,7 @@ export function agentRole(project: ProjectFacts, principalRole: Role, grant: Gra
 
 /** What a session may see inside one project. Computed once per handle, applied by every read. */
 export type Visibility = {
-  /** Agents and automations never see nodes marked agent_hidden, or anything under them. */
+  /** Agents, automations and apps never see nodes marked agent_hidden, or anything under them. */
   readonly hideAgentHidden: boolean
   /** Through an app, only the nodes it declared exist, and project-wide rows only if it declared files. */
   readonly app: AppScope | null
