@@ -11,7 +11,8 @@ export function serveWorld() {
   const probe = Bun.serve({ port: 0, fetch: () => new Response() })
   const port = probe.port ?? 0
   void probe.stop(true)
-  const world = createWorld(tempDir('aina-apps'), { port })
+  let ahead = 0
+  const world = createWorld(tempDir('aina-apps'), { port, now: () => new Date(Date.now() + ahead) })
   let app = world.aina.http({ port })
   const server = Bun.serve({ port, idleTimeout: 60, fetch: (r) => app.fetch(r) })
   const site = `http://localhost:${port}`
@@ -19,6 +20,10 @@ export function serveWorld() {
     world,
     port,
     site,
+    /** Lets time pass. */
+    advance(ms: number) {
+      ahead += ms
+    },
     /** As a restart would: the same data folder, opened again. */
     restart() {
       world.reopen()

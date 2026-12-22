@@ -1,0 +1,514 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import type { AppOverview } from '../apps/service'
+import type { NodeId, ProjectId } from '../core/ids'
+import {
+  type Checkout,
+  checkout,
+  createNode,
+  overview,
+  publish,
+  type ServedWorld,
+  serveWorld,
+  visitor,
+} from '../testing/apps'
+import { cleanupTempDirs } from '../testing/tmp'
+import type { TestAgent, TestUser } from '../testing/world'
+
+let s: ServedWorld
+let ann: TestUser
+let bo: TestUser
+let vi: TestUser
+let agent: TestAgent
+let project: ProjectId
+let trips: NodeId
+let notes: NodeId
+let secret: NodeId
+let page: NodeId
+let repo: Checkout
+let app: AppOverview
+let origin: string
+let previewOrigin: string
+
+const write = async (files: Record<string, string>, message = '改') => {
+  // A page made since has put its template in the repo.
+  await repo.git('pull', '-q', '--rebase')
+  repo.write(files)
+  const r = await repo.push(message)
+  if (r.code !== 0) throw new Error(r.out)
+  app = await overview(s.world, ann.session, project, page)
+}
+const originOf = (url: string | null | undefined) => new URL(url ?? '').origin
+const loginOf = (u: TestUser) => visitor(s, s.world.login(u.id))
+
+beforeAll(async () => {
+  s = serveWorld()
+  const w = s.world
+  ann = w.user('小安')
+  bo = w.user('小博')
+  vi = w.user('小薇')
+  project = await w.createProject(ann)
+  w.grant(bo, project, 'use', ann)
+  w.grant(vi, project, 'view', ann)
+  agent = w.agent(ann, '小幫手', { grants: [{ project, role: 'develop' }] })
+  trips = await createNode(w, ann.session, project, 'database', '行程')
+  notes = await createNode(w, ann.session, project, 'database', '備註')
+  secret = await createNode(w, ann.session, project, 'database', '薪資')
+  page = await createNode(w, ann.session, project, 'app', '行程地圖')
+  repo = await checkout(s, project, w.agentToken(agent))
+  app = await overview(w, ann.session, project, page)
+  const manifest = JSON.stringify({ read: [notes], write: [trips] })
+  await write(
+    { [`${app.folder}/aina.json`]: manifest, [`${app.folder}/src/main.tsx`]: "document.title = '一'" },
+    '第一版',
+  )
+  previewOrigin = originOf(app.versions[0]?.previewUrl)
+  await publish(w, ann, project, page, app.versions[0]?.buildId ?? null)
+  app = await overview(w, ann.session, project, page)
+  origin = originOf(app.live?.url)
+})
+afterAll(async () => {
+  await s.close()
+  cleanupTempDirs()
+})
+
+const rowsOf = (nodeId: NodeId) => ({ nodeId })
+const insert = (nodeId: NodeId, basis = 1000) => ({ nodeId, basis, rows: [{ cells: { 名稱: '清水寺' } }] })
+const basis = async () =>
+  (await s.world.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })).basis
+
+describe('opening an app', () => {
+  test('a person who is logged in at Aina arrives logged in, with a cookie Aina never sees the other way', async () => {
+    const b = loginOf(bo)
+    const r = await b.open(`${origin}/list?tab=2`)
+    expect(r.status).toBe(200)
+    expect(r.url).toBe(`${origin}/list?tab=2`)
+    expect(r.body).toContain('<title>行程地圖</title>')
+    expect(r.body).toMatch(/<script type="module" src="\/app-[A-Z0-9]+\.js">/)
+    expect([...b.cookies(new URL(origin).host).keys()]).toEqual(['aina_app'])
+    expect([...b.cookies(new URL(s.site).host).keys()]).toEqual(['aina_login'])
+    const script = r.body.match(/src="(\/app-[A-Z0-9]+\.js)"/)?.[1]
+    expect(await (await b.request(`${origin}${script}`)).text()).toContain('"一"')
+  })
+
+  test('every answer keeps the page in: nothing outside to load, to call, or to be framed by', async () => {
+    const b = loginOf(bo)
+    const { headers } = await b.open(origin)
+    const csp = headers.get('content-security-policy') ?? ''
+    for (const rule of ["default-src 'none'", "connect-src 'self'", "frame-ancestors 'none'", "worker-src 'none'"]) {
+      expect(csp).toContain(rule)
+    }
+    expect(csp).not.toContain('unsafe')
+    expect(csp).toContain('sandbox allow-scripts allow-same-origin')
+    expect(headers.get('connection-allowlist')).toBe(`(response-origin "${s.site}")`)
+    const outside = await s.fetch(`${origin}/_aina/me`)
+    expect(outside.status).toBe(401)
+    expect(outside.headers.get('content-security-policy')).toBe(csp)
+  })
+
+  test('someone who is not logged in is sent to log in, and their way back is kept', async () => {
+    const r = await visitor(s, null).open(`${origin}/list`)
+    const url = new URL(r.url)
+    expect(url.origin + url.pathname).toBe(`${s.site}/open-app`)
+    expect(url.searchParams.get('to')).toBe('/list')
+  })
+
+  test('no access, no such app, and an app that is not live all look the same', async () => {
+    const w = s.world
+    const stranger = w.user('路人')
+    const draft = await createNode(w, ann.session, project, 'app', 'draft')
+    await overview(w, ann.session, project, draft)
+    const label = w.aina.aina.apps.hostOf(draft)?.label
+    const missing = await loginOf(ann).open(`http://no-such-app.localhost:${s.port}/`)
+    expect(missing.status).toBe(404)
+    for (const [who, at] of [
+      [stranger, origin],
+      [ann, `http://${label}.localhost:${s.port}`],
+      [bo, previewOrigin],
+    ] as const) {
+      const r = await loginOf(who).open(at)
+      expect([r.status, r.body]).toEqual([404, missing.body])
+    }
+  })
+
+  test('a code works once, for one minute, at one address and in one browser', async () => {
+    const b = loginOf(bo)
+    const start = await b.request(`${origin}/`)
+    const back = (await b.request(start.headers.get('location') ?? '')).headers.get('location') ?? ''
+    expect(back).toStartWith(`${origin}/_aina/enter?code=`)
+    // Someone else's browser: a link with a code of theirs must not log this person in as them.
+    expect((await visitor(s, null).request(back)).status).toBe(403)
+    expect((await b.request(back)).status).toBe(303)
+    const state = b.cookies(new URL(origin).host)
+    expect((await b.request(back)).status).toBe(403)
+    expect(state.has('aina_app_state')).toBe(false)
+
+    const codeFor = async (who: ReturnType<typeof visitor>) => {
+      const sent = await who.request(`${origin}/`)
+      const to = (await who.request(sent.headers.get('location') ?? '')).headers.get('location') ?? ''
+      return { to, cookie: `aina_app_state=${who.cookies(new URL(origin).host).get('aina_app_state')}` }
+    }
+    const replayed = await codeFor(loginOf(bo))
+    const use = (to: string, cookie: string) => s.fetch(to, { headers: { cookie } })
+    expect((await use(replayed.to, replayed.cookie)).status).toBe(303)
+    expect((await use(replayed.to, replayed.cookie)).status).toBe(403)
+    const elsewhere = await codeFor(loginOf(ann))
+    expect((await use(elsewhere.to.replace(origin, previewOrigin), elsewhere.cookie)).status).toBe(403)
+    const late = await codeFor(loginOf(bo))
+    s.advance(61_000)
+    expect((await use(late.to, late.cookie)).status).toBe(403)
+    expect((await b.request(`${origin}/_aina/me`)).status).toBe(200)
+  })
+
+  test('the way back never leaves the app', async () => {
+    for (const to of ['https://evil.example/', '//evil.example/', '/\\evil.example', '/_aina/open']) {
+      const r = await loginOf(bo).open(
+        `${s.site}/auth/app?app=${new URL(origin).hostname.split('.')[0]}&state=${'0'.repeat(64)}&to=${encodeURIComponent(to)}`,
+      )
+      expect(new URL(r.url).searchParams.get('to')).toBe('/')
+    }
+  })
+})
+
+describe('what an app may do', () => {
+  test('it reads and writes what it declared, as its visitor, and the history says through what', async () => {
+    const b = loginOf(bo)
+    await b.open(origin)
+    const added = await b.api(origin, 'database.write_rows', insert(trips, await basis()))
+    expect(added.status).toBe(200)
+    const read = await (await b.api(origin, 'database.query', rowsOf(trips))).json()
+    expect(JSON.stringify(read)).toContain('清水寺')
+    expect((await b.api(origin, 'database.query', rowsOf(notes))).status).toBe(200)
+    const { changes } = await s.world.ok<{ changes: { actor: unknown; via: unknown }[] }>(
+      ann.session,
+      'history.list_changes',
+      { projectId: project, limit: 1 },
+    )
+    expect(changes[0]).toMatchObject({ actor: { kind: 'human', name: '小博' }, via: { kind: 'app', appId: page } })
+    const me = await (await b.request(`${origin}/_aina/me`)).json()
+    expect(me).toEqual({ ok: true, value: { id: bo.id, name: '小博', preview: false, canWrite: true } })
+  })
+
+  test('a node it did not declare is not there, by any way of asking', async () => {
+    const b = loginOf(ann)
+    await b.open(origin)
+    const at = await basis()
+    const unknown = await b.api(origin, 'database.query', rowsOf(s.world.unknownNodeId()))
+    const same = [unknown.status, await unknown.text()]
+    expect(same[0]).toBe(404)
+    for (const [action, input] of [
+      ['database.query', rowsOf(secret)],
+      ['database.write_rows', insert(secret, at)],
+      ['apps.versions', { nodeIds: [secret] }],
+      ['doc.read', { nodeId: secret }],
+    ] as const) {
+      const r = await b.api(origin, action, input)
+      expect([r.status, await r.text()]).toEqual(same)
+    }
+    const all = [
+      await b.api(origin, 'database.tables', {}),
+      await b.api(origin, 'database.sql', { sql: 'SELECT name FROM sqlite_schema' }),
+      await b.api(origin, 'database.sql', { sql: 'SELECT * FROM "薪資"' }),
+    ]
+    for (const r of all) {
+      const body = await r.text()
+      expect(body.replace('SELECT * FROM \\"薪資\\"', '').replace('no such table: 薪資', '')).not.toContain('薪資')
+      expect(body).not.toContain(secret)
+    }
+  })
+
+  test('it cannot write what it only declared to read', async () => {
+    const b = loginOf(ann)
+    await b.open(origin)
+    const r = await b.api(origin, 'database.write_rows', insert(notes, await basis()))
+    expect(r.status).toBe(409)
+    expect(await r.text()).toContain('沒有宣告要寫入')
+  })
+
+  test('another project is out of reach even when the visitor owns it', async () => {
+    const other = await s.world.createProject(ann, '別的專案')
+    const there = await createNode(s.world, ann.session, other, 'database', '別的')
+    const b = loginOf(ann)
+    await b.open(origin)
+    const r = await b.api(origin, 'database.query', { projectId: other, nodeId: there })
+    expect(r.status).toBe(404)
+  })
+
+  test('everything that is not made for apps does not exist there', async () => {
+    const b = loginOf(ann)
+    await b.open(origin)
+    const open = s.world.aina.registry.actions.filter((a) => a.app).map((a) => a.name)
+    expect(open.sort()).toEqual([
+      'apps.versions',
+      'database.query',
+      'database.sql',
+      'database.tables',
+      'database.write_rows',
+      'doc.read',
+      'files.get',
+      'files.list',
+      'sheet.read',
+    ])
+    for (const def of s.world.aina.registry.actions) {
+      if (def.app === true) continue
+      expect([def.name, (await b.api(origin, def.name, def.example)).status]).toEqual([def.name, 404])
+    }
+    for (const path of [
+      '/api/actions/account.me',
+      '/mcp',
+      '/scim/v2/Users',
+      `/git/${project}.git/info/refs`,
+      '/healthz',
+    ]) {
+      const r = await b.request(`${origin}${path}`, { headers: { accept: 'application/json' } })
+      expect(await r.text()).not.toContain('小安')
+      expect(r.headers.get('content-security-policy')).toContain("default-src 'none'")
+    }
+  })
+
+  test('the project files only when declared', async () => {
+    const b = loginOf(ann)
+    await b.open(origin)
+    expect((await b.api(origin, 'files.list', {})).status).toBe(404)
+    expect((await b.request(`${origin}/_aina/files/file_01JEXAMPLE0000000000000000/1`)).status).toBe(404)
+  })
+
+  test('a viewer reads and cannot write', async () => {
+    const b = loginOf(vi)
+    await b.open(origin)
+    expect((await b.api(origin, 'database.query', rowsOf(trips))).status).toBe(200)
+    expect((await b.api(origin, 'database.write_rows', insert(trips, await basis()))).status).toBe(403)
+    expect(await (await b.request(`${origin}/_aina/me`)).json()).toMatchObject({ value: { canWrite: false } })
+  })
+
+  test('a write must come from its own page', async () => {
+    const b = loginOf(ann)
+    await b.open(origin)
+    for (const from of [previewOrigin, s.site, 'https://evil.example', 'null']) {
+      const r = await b.api(origin, 'database.query', rowsOf(trips), { origin: from })
+      expect(r.status).toBe(403)
+    }
+  })
+
+  test('its cookie opens neither Aina nor another app', async () => {
+    const w = s.world
+    const second = await createNode(w, ann.session, project, 'app', 'second')
+    const built = await overview(w, ann.session, project, second)
+    const id = built.latest?.buildId ?? (await overview(w, w.agentSession(agent), project, second)).latest?.buildId
+    await publish(w, ann, project, second, id ?? null)
+    const other = originOf((await overview(w, ann.session, project, second)).live?.url)
+    const b = loginOf(ann)
+    await b.open(origin)
+    const cookie = `aina_app=${b.cookies(new URL(origin).host).get('aina_app')}`
+    const json = { accept: 'application/json' }
+    expect((await s.fetch(`${origin}/_aina/me`, { headers: { cookie, ...json } })).status).toBe(200)
+    for (const at of [other, previewOrigin]) {
+      expect((await s.fetch(`${at}/_aina/me`, { headers: { cookie, ...json } })).status).toBe(401)
+    }
+    const value = cookie.split('=')[1]
+    const asAina = await s.fetch(`${s.site}/api/actions/account.me`, {
+      method: 'POST',
+      headers: { cookie: `aina_login=${value}; ${cookie}`, origin: s.site },
+      body: '{}',
+    })
+    expect(asAina.status).toBe(401)
+    // And Aina refuses writes that name an app as where they come from.
+    const fromApp = await s.fetch(`${s.site}/api/actions/account.me`, {
+      method: 'POST',
+      headers: { cookie: `aina_login=${w.login(ann.id)}`, origin },
+      body: '{}',
+    })
+    expect(fromApp.status).toBe(403)
+  })
+})
+
+describe('access is asked again on every request', () => {
+  test('taking someone out, logging out, and disabling the account all end it at once', async () => {
+    const w = s.world
+    const di = w.user('小迪')
+    w.grant(di, project, 'use', ann)
+    const secretOf = w.login(di.id)
+    const b = visitor(s, secretOf)
+    await b.open(origin)
+    const status = async () => (await b.api(origin, 'database.query', rowsOf(trips))).status
+    expect(await status()).toBe(200)
+    w.aina.aina.setGrant({ user: di.id }, project, 'view', ann.id)
+    expect((await b.api(origin, 'database.write_rows', insert(trips, await basis()))).status).toBe(403)
+    await w.ok(ann.session, 'members.remove', { projectId: project, userId: di.id })
+    expect(await status()).toBe(401)
+    w.grant(di, project, 'use', ann)
+    expect(await status()).toBe(200)
+    await s.fetch(`${s.site}/api/actions/account.logout`, {
+      method: 'POST',
+      headers: { cookie: `aina_login=${secretOf}`, origin: s.site },
+      body: '{}',
+    })
+    expect(await status()).toBe(401)
+  })
+
+  test('a page in the trash closes, and opens again when it is restored', async () => {
+    const w = s.world
+    const b = loginOf(bo)
+    await b.open(origin)
+    await w.ok(ann.session, 'tree.delete_node', { projectId: project, basis: await basis(), nodeId: page })
+    expect((await b.request(`${origin}/`)).status).toBe(303)
+    expect((await b.open(origin)).status).toBe(404)
+    await w.ok(ann.session, 'tree.restore_node', { projectId: project, basis: await basis(), nodeId: page })
+    expect((await b.open(origin)).status).toBe(200)
+  })
+})
+
+describe('versions', () => {
+  test('a new build changes nothing for people until a person publishes it; going back is one step', async () => {
+    const w = s.world
+    const first = app.live?.buildId ?? null
+    await write({ [`${app.folder}/src/main.tsx`]: "document.title = '二'" }, '第二版')
+    const second = app.versions[0]?.buildId ?? null
+    const shown = async () => {
+      const b = loginOf(vi)
+      const { body } = await b.open(origin)
+      const script = body.match(/src="(\/app-[A-Z0-9]+\.js)"/)?.[1]
+      return (await (await b.request(`${origin}${script}`)).text()).includes('"二"') ? 2 : 1
+    }
+    expect(second).not.toBe(first)
+    expect(await shown()).toBe(1)
+
+    // An agent can ask, and nothing else.
+    const asked = await w.ok<{ number: number }>(w.agentSession(agent), 'apps.request_publish', {
+      projectId: project,
+      nodeId: page,
+      note: '標題改成二',
+      reason: '做好了',
+    })
+    expect(asked.number).toBe(app.versions[0]?.number ?? 0)
+    const input = { projectId: project, nodeId: page, basis: await basis(), buildId: second }
+    const byAgent = await w.invoke(w.agentSession(agent), 'apps.publish', { ...input, reason: '上線' })
+    expect(byAgent).toMatchObject({ ok: false, error: { code: 'not_found' } })
+    expect(await w.invoke(bo.session, 'apps.publish', input)).toMatchObject({ ok: false, error: { code: 'forbidden' } })
+    expect(await shown()).toBe(1)
+
+    app = await overview(w, ann.session, project, page)
+    expect(app.versions[0]?.requested).toMatchObject({ note: '標題改成二', by: '小幫手' })
+    expect(await publish(w, ann, project, page, second)).toMatchObject({ ok: true })
+    expect(await shown()).toBe(2)
+    expect(await publish(w, ann, project, page, first)).toMatchObject({ ok: true })
+    expect(await shown()).toBe(1)
+    expect(await publish(w, ann, project, page, null)).toMatchObject({ ok: true })
+    expect((await loginOf(vi).open(origin)).status).toBe(404)
+    expect(await publish(w, ann, project, page, first)).toMatchObject({ ok: true })
+  })
+
+  test('undo cannot be used to change what is live', async () => {
+    const w = s.world
+    const { changes } = await w.ok<{ changes: { id: string; action: string }[] }>(ann.session, 'history.list_changes', {
+      projectId: project,
+      limit: 50,
+    })
+    const published = changes.filter((c) => c.action === 'apps.publish')
+    expect(published.length).toBeGreaterThan(2)
+    for (const c of published) {
+      const input = { projectId: project, changeId: c.id, reason: '收回' }
+      const r = await w.invoke(w.agentSession(agent), 'history.undo', input)
+      expect(r.ok).toBe(false)
+    }
+    expect((await overview(w, ann.session, project, page)).live?.number).toBe(
+      app.versions.find((v) => v.live)?.number ?? 2,
+    )
+  })
+
+  test('a build of another page cannot be published here', async () => {
+    const w = s.world
+    const other = await createNode(w, ann.session, project, 'app', 'other')
+    const theirs = await overview(w, w.agentSession(agent), project, other)
+    expect(await publish(w, ann, project, page, theirs.latest?.buildId ?? '')).toMatchObject({
+      ok: false,
+      error: { code: 'invalid' },
+    })
+  })
+
+  test('a preview is for developers, shows the build that was asked for, and only reads', async () => {
+    const w = s.world
+    await write({ [`${app.folder}/src/main.tsx`]: "document.title = '三'" }, '第三版')
+    const [newest, older] = app.versions
+    const b = loginOf(ann)
+    for (const v of [older, newest]) {
+      const r = await b.open(v?.previewUrl ?? '')
+      expect(r.status).toBe(200)
+      expect(new URL(r.url).origin).toBe(previewOrigin)
+    }
+    const { body } = await b.open(previewOrigin)
+    const script = body.match(/src="(\/app-[A-Z0-9]+\.js)"/)?.[1]
+    expect(await (await b.request(`${previewOrigin}${script}`)).text()).toContain('"三"')
+    expect((await b.api(previewOrigin, 'database.query', rowsOf(trips))).status).toBe(200)
+    const wrote = await b.api(previewOrigin, 'database.write_rows', insert(trips, await basis()))
+    expect(wrote.status).toBe(409)
+    expect(await wrote.text()).toContain('只能讀資料')
+    expect(await (await b.request(`${previewOrigin}/_aina/me`)).json()).toMatchObject({
+      value: { preview: true, canWrite: false },
+    })
+    expect((await loginOf(bo).open(newest?.previewUrl ?? '')).status).toBe(404)
+    void w
+  })
+})
+
+test('an error in the page is kept with its place in the source, for the agent to read', async () => {
+  const w = s.world
+  await write(
+    { [`${app.folder}/src/main.tsx`]: "const a = 1\nfunction broken() {\n  throw new Error('壞了')\n}\nbroken()\n" },
+    '會壞',
+  )
+  const newest = app.versions[0]
+  const b = loginOf(ann)
+  const { body } = await b.open(newest?.previewUrl ?? '')
+  const script = body.match(/src="(\/app-[A-Z0-9]+\.js)"/)?.[1] ?? ''
+  const code = await (await b.request(`${previewOrigin}${script}`)).text()
+  const column = code.split('\n')[0]?.indexOf('throw') ?? 0
+  const send = (message: string) =>
+    b.request(`${previewOrigin}/_aina/error`, {
+      method: 'POST',
+      headers: { origin: previewOrigin, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        message,
+        stack: `Error: 壞了\n    at ${previewOrigin}${script}:1:${column + 1}`,
+        path: '/',
+      }),
+    })
+  await send('Error: 壞了')
+  await send('Error: 壞了')
+  const { runtimeErrors } = await overview(w, w.agentSession(agent), project, page)
+  expect(runtimeErrors[0]).toMatchObject({ message: 'Error: 壞了', count: 2, number: newest?.number })
+  expect(runtimeErrors[0]?.stack).toContain(`${app.folder}/src/main.tsx:3:`)
+  expect(runtimeErrors[0]?.stack).not.toContain(import.meta.dir)
+  for (let i = 0; i < 60; i++) await send(`Error: ${i}`)
+  const rows = await overview(w, ann.session, project, page)
+  expect(rows.runtimeErrors.length).toBeLessThanOrEqual(20)
+})
+
+test('a rewind takes the code and the live version back together, and a restart finds them so', async () => {
+  const w = s.world
+  const before = await overview(w, ann.session, project, page)
+  const { id } = await w.ok<{ id: string }>(ann.session, 'timemachine.create_restore_point', {
+    projectId: project,
+    name: '改版前',
+  })
+  await write({ [`${before.folder}/src/main.tsx`]: "document.title = '四'", 'NEW.md': '新檔' }, '第四版')
+  await publish(w, ann, project, page, app.versions[0]?.buildId ?? null)
+  const later = await overview(w, ann.session, project, page)
+  expect(later.live?.number).toBe(app.versions[0]?.number ?? 0)
+
+  await w.ok(ann.session, 'timemachine.rewind', { projectId: project, pointId: id })
+  for (const again of [false, true]) {
+    if (again) s.restart()
+    const now = await overview(w, w.humanSession(ann.id), project, page)
+    expect(now.live?.buildId).toBe(before.live?.buildId)
+    // The versions made since are still there to go back to.
+    expect(now.versions.map((v) => v.number)).toContain(later.live?.number ?? 0)
+    const fresh = await checkout(s, project, w.agentToken(agent))
+    expect((await fresh.git('show', 'HEAD:NEW.md')).code).not.toBe(0)
+    expect((await fresh.git('show', `HEAD:${before.folder}/src/main.tsx`)).out).toContain('broken()')
+    expect((await fresh.git('log', '--format=%s')).out).toContain('第四版')
+  }
+  // Whoever worked on the later code just pulls.
+  expect((await repo.git('pull', '-q', '--rebase')).code).toBe(0)
+  repo.write({ 'AFTER.md': '倒回之後' })
+  expect((await repo.push('倒回之後')).code).toBe(0)
+})

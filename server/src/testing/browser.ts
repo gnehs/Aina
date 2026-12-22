@@ -25,6 +25,7 @@ export function browser(
   })
   const env = opts.ip ? { requestIP: () => ({ address: opts.ip ?? '' }) } : undefined
   const jar = new Map<string, string>()
+  const name = base.startsWith('https:') ? '__Host-aina_login' : 'aina_login'
   const send = async (path: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers)
     for (const [k, v] of Object.entries(opts.headers ?? {})) if (!headers.has(k)) headers.set(k, v)
@@ -47,17 +48,17 @@ export function browser(
     app,
     /** The login cookie as a Cookie header value, or null when logged out. */
     get cookie() {
-      const login = jar.get('aina_login')
-      return login ? `aina_login=${login}` : null
+      const login = jar.get(name)
+      return login ? `${name}=${login}` : null
     },
     set cookie(v: string | null) {
       const login = v?.match(/aina_login=([^;]*)/)?.[1]
-      if (login) jar.set('aina_login', login)
-      else jar.delete('aina_login')
+      if (login) jar.set(name, login)
+      else jar.delete(name)
     },
     /** Clears every cookie but the device token, like logging out. */
     forgetLogin() {
-      jar.delete('aina_login')
+      jar.delete(name)
     },
     open: (path: string) => send(path),
     /** Presses the button on a one-time link's confirm page. */
