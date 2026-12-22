@@ -89,13 +89,16 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
     })
   }
 
-  /** The person's own access, narrowed to what the app they are using declared. */
+  /**
+   * The person's own access, narrowed to what the app they are using declared, and never to a node kept
+   * from agents: an agent wrote the app, and whatever it reads it can send back in an error or a cell.
+   */
   function decideSession(session: Session, project: ProjectFacts): Decision {
     const d = decideFor(session.actor, project)
     const { app } = session
     if (!d.allow || app === null) return d
     if (app.project !== project.id) return { allow: false }
-    return { allow: true, role: meet(d.role, appCeiling(app)), visibility: { ...d.visibility, app } }
+    return { allow: true, role: meet(d.role, appCeiling(app)), visibility: { hideAgentHidden: true, app } }
   }
 
   function mint<M extends Mode, R extends Role>(

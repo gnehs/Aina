@@ -269,3 +269,16 @@ test('what an agent cannot see is in neither the push nor get_app', async () => 
   expect(known.out).not.toContain('薪資')
   expect(JSON.stringify(await overview(w, w.agentSession(helper), p, page))).not.toContain('薪資')
 })
+
+test('a crash between recording a push and moving the branch is put right when the project opens', async () => {
+  const w = s.world
+  const { appRepo } = w.aina.paths.project(project)
+  const { head } = await get()
+  const { out: parent } = await runGit(appRepo, ['rev-parse', 'main~1'])
+  expect((await runGit(appRepo, ['update-ref', 'refs/heads/main', parent.trim()])).code).toBe(0)
+  s.restart()
+  await w.ok(w.humanSession(ann.id), 'projects.get', { projectId: project })
+  expect((await runGit(appRepo, ['rev-parse', 'main'])).out.trim()).toBe(head ?? '')
+  const fresh = await checkout(s, project, token)
+  expect((await fresh.git('rev-parse', 'HEAD')).out.trim()).toBe(head ?? '')
+})

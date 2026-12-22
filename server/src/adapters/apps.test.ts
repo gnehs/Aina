@@ -216,6 +216,34 @@ describe('what an app may do', () => {
     }
   })
 
+  test('a node kept from agents is kept from the pages they write, even one declared before', async () => {
+    const w = s.world
+    const p = await w.createProject(ann, '之後才藏')
+    const diary = await createNode(w, ann.session, p, 'database', '日記')
+    const reader = await createNode(w, ann.session, p, 'app', 'reader')
+    const clone = await checkout(
+      s,
+      p,
+      w.agentToken(w.agent(ann, '寫的', { grants: [{ project: p, role: 'develop' }] })),
+    )
+    const { folder } = await overview(w, ann.session, p, reader)
+    clone.write({ [`${folder}/aina.json`]: JSON.stringify({ write: [diary] }) })
+    expect((await clone.push()).out).toContain('建置成功')
+    const { versions } = await overview(w, ann.session, p, reader)
+    await publish(w, ann, p, reader, versions[0]?.buildId ?? null)
+    const at = originOf((await overview(w, ann.session, p, reader)).live?.url)
+    const b = loginOf(ann)
+    await b.open(at)
+    expect((await b.api(at, 'database.query', rowsOf(diary))).status).toBe(200)
+    w.hide(ann, p, diary)
+    expect((await b.api(at, 'database.query', rowsOf(diary))).status).toBe(404)
+    const { basis: now } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: p })
+    expect((await b.api(at, 'database.write_rows', insert(diary, now))).status).toBe(404)
+    expect(await (await b.api(at, 'database.tables', {})).text()).not.toContain('日記')
+    // The person still has it in Aina itself.
+    await w.ok(ann.session, 'database.query', { projectId: p, nodeId: diary })
+  })
+
   test('it cannot write what it only declared to read', async () => {
     const b = loginOf(ann)
     await b.open(origin)
