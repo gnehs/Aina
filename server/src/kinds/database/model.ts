@@ -50,6 +50,12 @@ export const limits = {
   /** Of one database, since every query reads all of it: rows, and characters of stored cells. */
   rows: 50_000,
   size: 20_000_000,
+  /** Of one query or view: conditions, columns to sort by, and characters one condition compares with. */
+  filters: 20,
+  sorts: 5,
+  filterValue: 1000,
+  /** Characters of a view's stored settings. */
+  view: 200_000,
 } as const
 
 /** Option ids are recognisable on their own, so a row's search text can leave them out. */
@@ -81,7 +87,9 @@ type TypeSpec = {
   read(raw: string | number | boolean | readonly string[], column: Column): Read
   text(value: CellValue, column: Column): string
   compare(a: CellValue, b: CellValue, column: Column): number
-  /** `wanted` has passed `valid`, or for `contains` on text is any string. */
+  /** What `test` compares instead of the value itself. Filtering makes it once per cell and once per filter. */
+  comparable?(value: CellValue): CellValue
+  /** `wanted` has passed `valid`, or for `contains` on text is any string. Both are `comparable` already. */
   test(op: FilterOp, value: CellValue | undefined, wanted: CellValue): boolean
   readonly ops: readonly FilterOp[]
 }
@@ -195,24 +203,23 @@ function ordered(op: FilterOp, sign: number | null): boolean {
   }
 }
 
-const textual = (max: number): Pick<TypeSpec, 'text' | 'compare' | 'test' | 'ops'> & { max: number } => ({
-  max,
+const textual: Pick<TypeSpec, 'text' | 'compare' | 'comparable' | 'test' | 'ops'> = {
   text: (v) => String(v),
   compare: (a, b) => collator.compare(String(a), String(b)),
   ops: [...containOps, ...equalOps, ...emptyOps],
+  comparable: (v) => fold(String(v)),
   test(op, value, wanted) {
-    const have = value === undefined ? '' : fold(String(value))
-    const want = fold(String(wanted))
+    const [have, want] = [value === undefined ? '' : String(value), String(wanted)]
     if (op === 'contains') return have.includes(want)
     if (op === 'not_contains') return !have.includes(want)
     return ordered(op, have === want ? 0 : 1)
   },
-})
+}
 
 /** One entry per column type. A new type is a new entry here (and its editor on the web). */
 export const typeSpecs: { readonly [T in ColumnType]: TypeSpec } = {
   text: {
-    ...textual(limits.text),
+    ...textual,
     valid: (v) => typeof v === 'string' && v !== '' && v.length <= limits.text,
     read(raw) {
       const s = Array.isArray(raw) ? raw.join('、') : String(raw)
@@ -309,7 +316,7 @@ export const typeSpecs: { readonly [T in ColumnType]: TypeSpec } = {
     },
   },
   url: {
-    ...textual(limits.url),
+    ...textual,
     valid: (v) => typeof v === 'string' && v.length <= limits.url && isUrl(v),
     read(raw) {
       const u = typeof raw === 'string' ? readUrl(raw) : null
@@ -427,21 +434,31 @@ export function filterRows<R extends { readonly cells: Cells }>(
   match: 'all' | 'any',
 ): readonly R[] {
   const byId = new Map(columns.map((c) => [c.id, c]))
-  const tests = filters.flatMap((f) => {
+  type Test = (value: CellValue | undefined) => boolean
+  const byColumn = new Map<string, { comparable: NonNullable<TypeSpec['comparable']>; tests: Test[] }>()
+  for (const f of filters) {
     const column = byId.get(f.column)
-    if (!column || !filterFits(f, column)) return []
-    const spec = typeSpecs[column.type]
-    return [
-      ({ cells }: R) => {
-        const value = cells[f.column]
-        if (f.op === 'empty') return value === undefined
-        if (f.op === 'not_empty') return value !== undefined
-        return f.value !== undefined && spec.test(f.op, value, f.value)
-      },
-    ]
+    if (!column || !filterFits(f, column)) continue
+    const { comparable = (v: CellValue) => v, test } = typeSpecs[column.type]
+    const group = byColumn.get(f.column) ?? { comparable, tests: [] }
+    byColumn.set(f.column, group)
+    const wanted = f.value === undefined ? undefined : comparable(f.value)
+    group.tests.push((value) => {
+      if (f.op === 'empty') return value === undefined
+      if (f.op === 'not_empty') return value !== undefined
+      return wanted !== undefined && test(f.op, value, wanted)
+    })
+  }
+  if (byColumn.size === 0) return rows
+  const groups = [...byColumn]
+  return rows.filter(({ cells }) => {
+    const passes = ([id, { comparable, tests }]: (typeof groups)[number]) => {
+      const stored = cells[id]
+      const value = stored === undefined ? undefined : comparable(stored)
+      return match === 'all' ? tests.every((t) => t(value)) : tests.some((t) => t(value))
+    }
+    return match === 'all' ? groups.every(passes) : groups.some(passes)
   })
-  if (tests.length === 0) return rows
-  return rows.filter((r) => (match === 'all' ? tests.every((t) => t(r)) : tests.some((t) => t(r))))
 }
 
 /** Sorted copies keep the given order between equal rows, and rows without a value come last either way. */

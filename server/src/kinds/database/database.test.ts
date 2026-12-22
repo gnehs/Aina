@@ -9,7 +9,7 @@ import { logInvariantProblems } from '../../testing/invariant'
 import { cleanupTempDirs } from '../../testing/tmp'
 import { createWorld } from '../../testing/world'
 import { digestOf } from './model'
-import { dbRowsTable } from './tables'
+import { dbRowsTable, dbViewsTable } from './tables'
 
 afterEach(cleanupTempDirs)
 
@@ -25,7 +25,7 @@ type Rows = {
   basis: number
   unchanged: boolean
   columns: { id: string; name: string; type: string; options: { id: string; name: string }[] }[]
-  config: { filters: unknown[]; widths: Record<string, number> }
+  config: { filters: unknown[]; widths: Record<string, number>; hidden: string[] }
   rows: { id: string; rev: number; cells: Record<string, unknown> }[]
   total: number
   digest: number
@@ -143,6 +143,47 @@ test('a database stops growing before reading it could hold everyone up, and sti
   value(await write({ rows: [{ rowId: a, cells: { 名稱: '乙' } }] }))
   expect(await names()).toEqual(['乙'])
   w.close()
+})
+
+describe('what one request may ask', () => {
+  test('a filter compares with a reasonable amount of text', async () => {
+    const { w, agent, projectId, nodeId, add, names } = await setup()
+    await add([{ 名稱: 'Ｋyoto Tower' }, { 名稱: '嵐山' }])
+    const ask = (value: unknown) =>
+      w.invoke(agent, 'database.query', {
+        projectId,
+        nodeId,
+        filter: [{ column: '名稱', op: 'contains', value }],
+      })
+    expect(issues(await ask('x'.repeat(1001)))).toContain('1,000')
+    expect(code(await ask('x'.repeat(1000)))).toBe('ok')
+    expect(await names({ filter: [{ column: '名稱', op: 'contains', value: 'kyoto ＴOWER' }] })).toEqual([
+      'Ｋyoto Tower',
+    ])
+    w.close()
+  })
+
+  test('a view takes settings only for columns that exist, and only so many', async () => {
+    const { w, ann, projectId, nodeId, basis, rows } = await setup()
+    const set = async (config: unknown) =>
+      w.invoke(ann.session, 'database.set_view', { projectId, nodeId, basis: await basis(), config })
+    const filter = { column: 'col_name', op: 'contains', value: '寺' }
+    for (const config of [
+      { widths: { col_nope: 100 } },
+      { summaries: { col_nope: 'count' } },
+      { hidden: ['col_nope'] },
+      { sorts: [{ column: 'col_nope', desc: false }] },
+      { filters: [{ column: 'col_nope', op: 'empty' }] },
+      { filters: [{ ...filter, value: 'x'.repeat(1001) }] },
+      { filters: Array.from({ length: 21 }, () => filter) },
+      { sorts: Array.from({ length: 6 }, () => ({ column: 'col_name', desc: false })) },
+    ]) {
+      expect(code(await set(config))).toBe('invalid')
+    }
+    expect((await rows()).config).toMatchObject({ widths: {}, filters: [] })
+    expect(code(await set({ widths: { col_name: 100, col_nope: null }, filters: [filter] }))).toBe('ok')
+    w.close()
+  })
 })
 
 describe('versions', () => {
@@ -596,6 +637,48 @@ describe('what the web reads', () => {
     expect((await rows()).config).toMatchObject({ widths: { col_name: 300, col_date: 120 } })
     value(await schema([{ op: 'delete', column: '日期' }]))
     expect((await rows()).config).toMatchObject({ widths: { col_name: 300 }, filters: [] })
+    w.close()
+  })
+})
+
+describe('what deleted columns leave in a view', () => {
+  test('never keeps the view from opening or being saved, and comes back with the column', async () => {
+    const { w, ann, projectId, nodeId, basis, rows, schema, changes } = await setup()
+    const set = async (config: unknown) =>
+      w.ok(ann.session, 'database.set_view', { projectId, nodeId, basis: await basis(), config })
+    const filters = [{ column: 'col_date', op: 'not_empty' }]
+    await set({ widths: { col_date: 120 }, summaries: { col_date: 'count' }, filters })
+    value(await schema([{ op: 'delete', column: '日期' }]))
+    const [deleted] = await changes()
+    await set({ widths: { col_name: 300 } })
+    // A page that has not heard of the deletion yet sends all its filters again.
+    await set({ filters, widths: { col_date: 130 } })
+    expect((await rows()).config).toMatchObject({ widths: { col_name: 300 }, filters: [] })
+    value(await w.invoke(ann.session, 'history.undo', { projectId, changeId: deleted?.id }))
+    expect((await rows()).config).toMatchObject({ widths: { col_name: 300, col_date: 130 }, filters })
+    w.close()
+  })
+
+  test('is let go when it would fill the view up', async () => {
+    const { w, ann, projectId, nodeId, basis, rows, raw } = await setup()
+    raw((tx) => {
+      const [view] = tx.list(dbViewsTable, { node_id: nodeId })
+      if (!view) throw new Error('no view')
+      const gone = Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`col_gone${i}`, 100]))
+      const config = { ...JSON.parse(view.config), widths: { ...gone, col_name: 200 }, hidden: ['col_type'] }
+      tx.put(dbViewsTable, { ...view, config: JSON.stringify(config) })
+    })
+    await w.ok(ann.session, 'database.set_view', {
+      projectId,
+      nodeId,
+      basis: await basis(),
+      config: { widths: { col_date: 90 } },
+    })
+    expect((await rows()).config).toMatchObject({ widths: { col_name: 200, col_date: 90 }, hidden: ['col_type'] })
+    raw((tx) => {
+      const [view] = tx.list(dbViewsTable, { node_id: nodeId })
+      expect(view?.config.length).toBeLessThan(1000)
+    })
     w.close()
   })
 })
