@@ -179,7 +179,8 @@ export function createLinux(opts: {
         const read = await as(probeA, `cat '${join(secret, 'x')}'`)
         const others = await as(probeB, `cat '${join(secret, 'x')}'`)
         rmSync(secret, { recursive: true, force: true })
-        if (read.ok || others.out !== 'secret') return no('not_apart')
+        if (read.ok) return no('not_apart', "another project's files")
+        if (others.out !== 'secret') return no('not_apart', `a project's own files: ${others.err}`)
 
         const own = readlinkSync('/proc/self/ns/net')
         const { argv, cwd, env } = steps.apart(probeA, [tools.bash, '-c', 'sleep 20'])

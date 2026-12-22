@@ -737,6 +737,13 @@ describe.skipIf(!able || mac)('Linux', () => {
     expect(await make({ ip: '/bin/true' }).check()).toMatchObject({ problem: 'no_network' })
     const nobody = stand('same', 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"')
     expect(await make({ setpriv: nobody }).check()).toMatchObject({ problem: 'no_users' })
+    // The right user for everything but reading a file.
+    const asRoot = stand('cat', `case "$*" in *cat*) exec ${nobody} "$@";; esac; exec ${found.setpriv} "$@"`)
+    const files = { problem: 'not_apart', detail: "another project's files" } as const
+    expect(await make({ setpriv: asRoot }).check()).toEqual(files)
+    const unreadable = stand('no-cat', `case "$*" in *cat*) echo no >&2; exit 1;; esac; exec ${found.setpriv} "$@"`)
+    const own = { problem: 'not_apart', detail: "a project's own files: no" } as const
+    expect(await make({ setpriv: unreadable }).check()).toEqual(own)
     rmSync(dir, { recursive: true, force: true })
   })
 
@@ -802,6 +809,16 @@ describe.skipIf(!mac)('a Mac', () => {
     const places = { workspaces: join(dir, 'w'), runtime: join(dir, 'r'), processes: 9, log: () => undefined }
     const problem = await createMacos({ ...places, moreRules }).check()
     expect(problem).toEqual(detail === null ? null : { problem: 'not_apart', detail })
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  test('the check says which files can be read that should not', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aina-mac-')))
+    const places = { workspaces: join(dir, 'w'), runtime: join(dir, 'r'), processes: 9, log: () => undefined }
+    const reading = (path: string) =>
+      createMacos({ ...places, moreRules: `(allow file-read* (subpath "${path}"))` }).check()
+    expect(await reading(dir)).toEqual({ problem: 'not_apart', detail: "another project's files" })
+    expect(await reading(homedir())).toEqual({ problem: 'not_apart', detail: 'the home folder' })
     rmSync(dir, { recursive: true, force: true })
   })
 })
