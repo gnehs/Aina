@@ -28,6 +28,8 @@ COPY ui/package.json ui/
 COPY web/package.json web/
 COPY patches patches
 RUN bun install --frozen-lockfile --production --filter @aina/server --filter @aina/sdk --filter @aina/ui
+# Every icon comes three times over, with source maps. Apps are built from one of them.
+RUN cd ui/node_modules/lucide-react/dist && rm -rf cjs umd && find . -name '*.map' -delete
 
 # The browser program and Chromium, for the `browser` service in compose.yaml. It holds one bundled
 # file of Aina's: no server code, no database code. Debian, because Chromium's sandbox, fonts and
