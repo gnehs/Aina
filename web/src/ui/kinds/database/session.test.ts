@@ -9,8 +9,9 @@ import { cleanupTempDirs } from '../../../../../server/src/testing/tmp'
 import { createWorld } from '../../../../../server/src/testing/world'
 import { ApiError, type ApiFailure } from '../../../api/client'
 import type { Output } from '../../../api/contract'
+import { failureOf } from '../../../api/failure'
 import { fits, judge } from './rules'
-import { type ColumnOp, type Link, TableSession } from './session'
+import { type ColumnOp, type Link, type Preview, TableSession } from './session'
 
 afterAll(cleanupTempDirs)
 
@@ -24,6 +25,9 @@ function random(seed: number) {
   }
   return { chance: (p: number) => next() < p, int: (n: number) => Math.floor(next() * n) }
 }
+
+/** Told of every change to the columns: the table before and after it, and what was asked for. */
+type Changed = (before: Rows, after: Rows, input: object) => void
 
 /** A real server with one database, and sessions on it whose network can be told to fail. */
 async function setup(seed = 1) {
@@ -40,7 +44,12 @@ async function setup(seed = 1) {
     title: '景點',
   })
   /** `loss` is the chance a request or its answer gets lost; with `answers` 0, writes arrive but no answer does. */
-  const net = { loss: 0, answers: 1, refusal: null as ApiFailure | null }
+  const net = {
+    loss: 0,
+    answers: 1,
+    refusal: null as ApiFailure | null,
+    changed: null as Changed | null,
+  }
   /** Everything waiting for its turn: steps of the network and timers. */
   const events: (() => void)[] = []
   const pause = () => new Promise<void>((r) => events.push(r))
@@ -70,7 +79,9 @@ async function setup(seed = 1) {
     if (net.refusal) throw new ApiError(net.refusal)
     const down = () => new ApiError({ code: 'network', message: 'down' })
     if (chance(net.loss)) throw down()
+    const before = net.changed && action === 'database.change_schema' ? await server() : null
     const r = await w.invoke(ann.session, action, { projectId, ...input })
+    if (before && r.ok && !('dry_run' in input)) net.changed?.(before, await server(), input)
     await pause()
     // The write is done; only its answer is lost.
     if (net.answers === 0 || chance(net.loss)) throw down()
@@ -87,7 +98,7 @@ async function setup(seed = 1) {
       const r = await send<Output<'database.change_schema'>>('database.change_schema', { nodeId, ...input })
       return { effects: r.value.effects, changeId: r.changeId }
     },
-    undo: async (changeId) => (await send('history.undo', { changeId })) !== null,
+    undo: async (changeId) => void (await send('history.undo', { changeId })),
     writers: async () => new Map(),
     inTree: () => true,
     report: (error) => {
@@ -430,6 +441,85 @@ describe('one table, step by step', () => {
     },
   )
 
+  test('two rows deleted in one go are undone one at a time', async () => {
+    const { through, server, a, id, close } = await named('清水寺')
+    const other = a.create(undefined)
+    await through(a.save())
+    void a.sync()
+    a.remove(other)
+    const back = a.remove(id)
+    await through(a.save())
+    expect((await server()).rows).toEqual([])
+    await through(back())
+    await through(a.save())
+    expect((await server()).rows.map((r) => r.id)).toEqual([id])
+    expect(a.snapshot().rows.map((r) => r.id)).toEqual([id])
+    close()
+  })
+
+  test('undoing a deletion that never went out keeps the words, even when someone else deleted and restored the row', async () => {
+    const { open, through, server, net, a, id, close } = await named('清水寺')
+    const b = await open()
+    net.refusal = { code: 'unauthenticated', message: 'someone else' }
+    a.edit(id, columnOf(a, 'col_name'), '清水寺（剛打的字）', '清水寺')
+    const mine = a.remove(id)
+    await through(a.save())
+    net.refusal = null
+    const theirs = b.remove(id)
+    await through(b.save())
+    await through(a.sync())
+    await through(theirs())
+    await through(b.save())
+    await through(a.sync())
+    await through(mine())
+    await through(a.save())
+    expect((await server()).rows.map((r) => r.cells)).toEqual([{ col_name: '清水寺（剛打的字）' }])
+    close()
+  })
+
+  test('both deleted a row and both undo it: what one wrote since is not overwritten, what is missing comes back', async () => {
+    const { open, through, server, a, id, close } = await named('清水寺')
+    await through(a.change([{ op: 'add', name: '備註', type: 'text' }]))
+    const b = await open()
+    const note = columnOf(a, a.snapshot().columns.at(-1)?.id ?? '')
+    a.edit(id, note, '早上去', null)
+    await through(a.save())
+    // One deletes it with the note, the other as it was before that.
+    const first = a.remove(id)
+    await through(a.save())
+    const second = b.remove(id)
+    await through(b.save())
+    await through(second())
+    await through(b.save())
+    b.edit(id, columnOf(b, 'col_name'), '嵐山', '清水寺')
+    await through(b.save())
+    await through(a.sync())
+    await through(first())
+    await through(a.save())
+    expect((await server()).rows.map((r) => r.cells)).toEqual([{ col_name: '嵐山', [note.id]: '早上去' }])
+    expect(cellClashes(a)).toMatchObject([{ mine: '清水寺', theirs: { value: '嵐山' } }])
+    close()
+  })
+
+  test('what is typed in a row that came back while undoing its deletion waits stays', async () => {
+    const { open, through, server, a, id, close } = await named('清水寺')
+    const b = await open()
+    const mine = a.remove(id)
+    await through(a.save())
+    const theirs = b.remove(id)
+    await through(b.save())
+    await through(theirs())
+    await through(b.save())
+    await through(a.sync())
+    void a.sync()
+    const undone = mine()
+    a.edit(id, columnOf(a, 'col_name'), '清水寺（剛打的字）', '清水寺')
+    await through(undone)
+    await through(a.save())
+    expect((await server()).rows.map((r) => r.cells)).toEqual([{ col_name: '清水寺（剛打的字）' }])
+    close()
+  })
+
   test('losing the right to change it keeps what was not saved, and getting it back saves it', async () => {
     const { through, server, net, a, id, close } = await named('清水寺')
     net.loss = 1
@@ -533,6 +623,202 @@ describe('two people, a bad network', () => {
         const [id = '', column = ''] = key.split(' ')
         const cells = stored.get(id)
         if (cells && !removed.has(id)) expect([key, sameValue(cells[column], value)]).toEqual([key, true])
+      }
+      close()
+    },
+  )
+
+  /**
+   * Both do everything there is to do, in the same few cells. Every word typed is owed to its author until
+   * someone lets it go having seen it: it is typed over, picked against, or deleted with its row or column.
+   */
+  test.each([...Array(60).keys()])(
+    'seed %i: whatever they do, no word goes without someone seeing it',
+    async (seed) => {
+      const { open, server, net, chance, int, happen, through, close } = await setup(1_000_000 + seed)
+      const a = await open()
+      for (let i = 0; i < 3; i++) a.create(undefined)
+      await through(a.change([{ op: 'add', name: '備註', type: 'text' }]))
+      const b = await open()
+      net.loss = 0.3
+
+      const owed = new Map<string, { row: string; column: string; back?: boolean }>()
+      const free = (v: CellValue | null | undefined) => owed.delete(String(v))
+      /** Typed over by someone who had it in view: gone for good, also from a row that comes back. */
+      const replaced = new Set<string>()
+      const replace = (v: CellValue | null | undefined) => {
+        free(v)
+        replaced.add(String(v))
+      }
+      let words = 0
+      const newWord = (column: Column) => {
+        const n = ++words
+        return column.type === 'number' || chance(0.5) ? (column.type === 'number' ? n : String(n)) : `字${n}`
+      }
+      /** What a clash shows is in front of its author, who decides from there. */
+      const read = () => {
+        for (const s of [a, b]) {
+          for (const c of s.snapshot().clashes) {
+            if (c.kind !== 'cell') continue
+            const words = cellText(c.mine ?? undefined, c.column)
+            if (c.mine !== null) expect(words).not.toBe('')
+            free(words)
+          }
+        }
+      }
+      for (const s of [a, b]) s.subscribe(read)
+
+      type Seen = { row: string; column: Column; value: CellValue | null }
+      const type = (s: TableSession, { row, column, value: seen }: Seen, value: CellValue | null) => {
+        const had = s.snapshot().clashes
+        if (value !== null) owed.set(String(value), { row, column: column.id })
+        s.edit(row, column, value, seen)
+        const asked = s.snapshot().clashes.some((c) => c.kind === 'cell' && c.mine === value && !had.includes(c))
+        if (!asked && seen !== value) replace(seen)
+        read()
+      }
+
+      // Rows: who deleted them, with what in them, and whether that was taken back.
+      const made = new Set<string>()
+      const removals: {
+        s: TableSession
+        row: string
+        words: [string, string][]
+        undo: () => Promise<void>
+        undone: boolean
+      }[] = []
+      const remove = (s: TableSession, row: string) => {
+        const cells = Object.entries(s.row(row)?.cells ?? {})
+        const words = cells.flatMap(([column, v]): [string, string][] => (free(v) ? [[String(v), column]] : []))
+        removals.push({ s, row, words, undo: s.remove(row), undone: false })
+      }
+
+      // Columns: nothing is cleared beyond the number that was agreed to.
+      const agreed = new Map<string, number>()
+      const restructured = new Set<string>()
+      net.changed = (before, after, input) => {
+        const { basis, ops } = input as { basis: number; ops: ColumnOp[] }
+        const now = new Map(after.rows.map((r) => [r.id, r.cells]))
+        const lost = before.rows.flatMap((r) =>
+          Object.entries(r.cells).filter(([c, v]) => String(now.get(r.id)?.[c] ?? '') !== String(v)),
+        )
+        expect(lost.length).toBeLessThanOrEqual(agreed.get(JSON.stringify([basis, ops])) ?? 0)
+        for (const [, v] of lost) free(v)
+        for (const op of ops) if (op.op === 'delete' || op.op === 'retype') restructured.add(op.column)
+      }
+      const restructure = async (s: TableSession, op: ColumnOp) => {
+        const p: Preview | null = await s.preview([op])
+        if (!p) return
+        agreed.set(
+          JSON.stringify([p.basis, [op]]),
+          p.effects.reduce((n, e) => n + e.lost, 0),
+        )
+        await s.changeAgreed([op], p)
+      }
+      /** Asking gives up when the network does; the person is told and can ask again. */
+      const asking = (job: Promise<unknown>) =>
+        void job.catch((e) =>
+          expect(failureOf(e).code).toBeOneOf(['network', 'unauthenticated', 'not_found', 'invalid', 'conflict']),
+        )
+
+      const choose = (s: TableSession) => {
+        const { clashes } = s.snapshot()
+        const c = clashes[int(clashes.length)]
+        if (!c) return
+        if (c.kind === 'row') {
+          s.settle(c)
+          if (chance(0.5) && s.row(c.rowId)) remove(s, c.rowId)
+        } else if (chance(0.5) && fits(c.mine, c.column, c.theirs)) {
+          if (!('column' in c.theirs)) return
+          const now = s.row(c.rowId)?.cells[c.column.id]
+          s.resolve(c, 'mine')
+          const again = s
+            .snapshot()
+            .clashes.some((x) => x.kind === 'cell' && x.rowId === c.rowId && x.column.id === c.column.id)
+          if (!again) {
+            replace(now)
+            if (c.mine !== null) owed.set(String(c.mine), { row: c.rowId, column: c.column.id })
+          }
+        } else s.resolve(c, 'theirs')
+      }
+
+      /** Cells with an editor open in them, left for later. */
+      const editors: [TableSession, Seen][] = []
+      let names = 0
+      for (let i = 0; i < 90; i++) {
+        const s = chance(0.5) ? a : b
+        const { rows, columns: all } = s.snapshot()
+        const columns = all.filter((c) => c.type === 'text' || c.type === 'number')
+        const row = rows[int(rows.length)]
+        const column = columns[int(columns.length)]
+        const extra = columns[1 + int(columns.length - 1)]
+        const what = int(100)
+        if (!row || !column || what < 8) made.add(s.create(chance(0.3) ? null : undefined))
+        else if (what < 45) {
+          const at = { row: row.id, column, value: row.cells[column.id] ?? null }
+          if (chance(0.3)) editors.push([s, at])
+          else type(s, at, chance(0.15) ? null : newWord(column))
+        } else if (what < 58) {
+          const [open] = editors.splice(int(editors.length), 1)
+          if (open) type(open[0], open[1], newWord(open[1].column))
+        } else if (what < 63) s.move(row.id, null)
+        else if (what < 70) remove(s, row.id)
+        else if (what < 75) {
+          const last = removals[removals.length - 1 - int(3)]
+          // The notice with "undo" is one for each row: deleting it again takes the earlier one away.
+          if (last && !last.undone && removals.findLast((x) => x.s === last.s && x.row === last.row) === last) {
+            last.undone = true
+            const there = last.s.row(last.row) !== null
+            void last.undo()
+            // On screen already means the deletion was called off, and the row went on from there.
+            if (!there) {
+              for (const [word, column] of last.words)
+                if (!replaced.has(word)) owed.set(word, { row: last.row, column, back: true })
+            }
+            read()
+          }
+        } else if (what < 79)
+          asking(s.change([{ op: 'add', name: `欄${++names}`, type: chance(0.5) ? 'text' : 'number' }]))
+        else if (what < 82 && extra) asking(restructure(s, { op: 'delete', column: extra.id }))
+        else if (what < 87 && extra) {
+          asking(restructure(s, { op: 'retype', column: extra.id, type: extra.type === 'text' ? 'number' : 'text' }))
+        } else if (what < 90) {
+          net.refusal = net.refusal ? null : { code: 'unauthenticated', message: 'someone else is logged in' }
+        } else if (what < 94) choose(s)
+        else void s.sync()
+        await happen(int(4))
+      }
+
+      net.loss = 0
+      net.refusal = null
+      for (const [s, at] of editors) if (chance(0.5)) type(s, at, newWord(at.column))
+      for (let i = 0; i < 40; i++) {
+        for (const s of [a, b]) await through(s.save().then(() => s.sync()))
+        const open = [a, b].filter((s) => s.snapshot().clashes.length)
+        if (i > 3 && open.length === 0) break
+        for (const s of open) choose(s)
+      }
+      for (const s of [a, b]) await through(s.sync())
+
+      const now = await server()
+      const ordered = [...now.rows].sort((x, y) => (x.pos < y.pos ? -1 : 1))
+      for (const s of [a, b]) {
+        expect(s.snapshot()).toMatchObject({ clashes: [], stranded: null, columns: now.columns })
+        expect(s.snapshot().save).not.toMatchObject({ kind: 'failed' })
+        expect(s.unsaved()).toBe(false)
+        expect(shown(s.snapshot().rows)).toEqual(shown(ordered))
+      }
+      const stored = new Map(now.rows.map((r) => [r.id, r.cells]))
+      // Undoing a deletion brings back what still has a column to go in.
+      const excused = (at: { column: string; back?: boolean }) => at.back && restructured.has(at.column)
+      const missing = [...owed].filter(
+        ([word, at]) => String(stored.get(at.row)?.[at.column] ?? '') !== word && !excused(at),
+      )
+      expect(missing).toEqual([])
+      for (const id of made) {
+        const by = removals.filter((r) => r.row === id)
+        const kept = by.every((r) => r.undone) && new Set(by.map((r) => r.s)).size < 2
+        if (kept) expect([id, stored.has(id)]).toEqual([id, true])
       }
       close()
     },

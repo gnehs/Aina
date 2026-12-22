@@ -73,8 +73,8 @@ export type Link = {
   writeRows(input: Omit<Input<'database.write_rows'>, Target>): Promise<string | null>
   setView(input: Omit<Input<'database.set_view'>, Target>): Promise<void>
   changeSchema(input: Omit<Input<'database.change_schema'>, Target> & { dry_run?: boolean }): Promise<SchemaChange>
-  /** Undoes a change; false, once the person has been told why, when it was refused. Throws without an answer. */
-  undo(changeId: string): Promise<boolean>
+  /** Undoes a change in the history. Throws when that was refused or got no answer. */
+  undo(changeId: string): Promise<void>
   /** Who last wrote each row, among the latest changes. */
   writers(): Promise<ReadonlyMap<string, string>>
   /** False once the tree, read since, no longer has this node (deleted here or by someone else). */
@@ -117,6 +117,8 @@ type Removed = {
   readonly after: string | null
   /** What was open about its cells. */
   readonly clashes: readonly CellClash[]
+  /** Someone else had changed the row: it was not deleted, and what is above has been put back. */
+  calledOff: boolean
 }
 
 const RETRY_MS = [2000, 4000, 8000, 15000]
@@ -440,6 +442,7 @@ export class TableSession {
       if (changed?.length === 0) continue
       this.deletes.delete(id)
       if (!changed) continue
+      removed.calledOff = true
       // What they typed before deleting it goes on as if they had not; the clash keeps its own record of it.
       const own = removed.own && { ...removed.own, cells: new Map(removed.own.cells) }
       if (own) this.pending.set(id, own)
@@ -658,6 +661,7 @@ export class TableSession {
       columns: this.columns,
       after: before[before.indexOf(rowId) - 1] ?? null,
       clashes: this.state.clashes.filter((c): c is CellClash => c.kind === 'cell' && c.rowId === rowId),
+      calledOff: false,
     }
     this.closeGap(rowId)
     this.pending.delete(rowId)
@@ -677,23 +681,36 @@ export class TableSession {
     }
   }
 
-  private async bringBack(rowId: string, { row, own, columns, after, clashes }: Removed): Promise<void> {
+  private async bringBack(rowId: string, { row, own, columns, after, clashes, calledOff }: Removed): Promise<void> {
+    if (calledOff) return this.settleRow(rowId)
     const changeId = this.deletedBy.get(rowId)
     this.deletedBy.delete(rowId)
-    if (!changeId && !this.deletes.has(rowId) && this.server.has(rowId)) {
-      // Called off already, with what they had typed put back: undoing it is choosing to keep the row.
-      return this.settleRow(rowId)
-    }
-    // Without an answer to this either, sending the row again below comes to the same.
-    if (changeId && !(await this.link.undo(changeId).catch(() => true))) return
-    this.deletes.delete(rowId)
-    const had = columns.flatMap((column): [string, CellEdit][] => {
+    // Refused, because someone else brought it back for one, or without an answer: the row below comes to the same.
+    const undone =
+      changeId !== undefined &&
+      (await this.link.undo(changeId).then(
+        () => true,
+        () => false,
+      ))
+    // A row that was gone and is back in another way may have come back without what it held.
+    const waiting = this.deletes.delete(rowId)
+    const intact = undone || waiting
+    const cells = new Map<string, CellEdit>()
+    for (const column of columns) {
       const value = row?.cells[column.id]
-      return value === undefined ? [] : [[column.id, { column, value, base: value, sent: [] }]]
-    })
-    // As a row to be made: where it turns out to be on the server, only what the person typed is left to save.
-    this.place(rowId, { create: 'new', move: { after }, cells: new Map([...had, ...(own?.cells ?? [])]) }, after)
+      if (value !== undefined) cells.set(column.id, { column, value, base: value, sent: [] })
+    }
+    for (const [id, edit] of own?.cells ?? []) cells.set(id, edit)
+    if (!intact) for (const [id, e] of cells) if (sameValue(e.value, e.base)) cells.set(id, { ...e, base: null })
+    // Someone else can have brought it back while this waited its turn, and the person gone on in it.
+    const since = this.pending.get(rowId)
+    for (const [id, edit] of since?.cells ?? []) cells.set(id, edit)
+    // As a row to be made: where it turns out to be on the server, only what is not there is left to save.
+    this.place(rowId, { create: since?.create ?? 'new', move: since?.move ?? { after }, cells }, after)
     this.set({ clashes: [...this.state.clashes, ...clashes] })
+    // Others may have been at work in the row since, which comes first. Not while the deletion had no answer:
+    // then the row is known as it was, and may be gone.
+    if (!waiting) this.rebase(this.server)
     if (changeId) await this.syncNow().catch(() => undefined)
     this.arrange()
   }
@@ -793,14 +810,12 @@ export class TableSession {
         }
       }
     }
-    const ids = [...this.deletes.keys()].filter((id) => this.server.has(id))
-    if (ids.length) {
-      const changeId = await this.link.writeRows({ basis: this.basis, deletes: ids })
-      for (const id of ids) {
-        if (changeId) this.deletedBy.set(id, changeId)
-        this.deletes.delete(id)
-        this.server.delete(id)
-      }
+    // One change for each row, so that undoing one deletion leaves the others be.
+    for (const id of [...this.deletes.keys()].filter((id) => this.server.has(id))) {
+      const changeId = await this.link.writeRows({ basis: this.basis, deletes: [id] })
+      if (changeId) this.deletedBy.set(id, changeId)
+      this.deletes.delete(id)
+      this.server.delete(id)
     }
   }
   private async sendView(): Promise<void> {
