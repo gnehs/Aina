@@ -66,6 +66,12 @@
 
 **限制。** 測試用的 HTML 是照兩個軟體剪貼簿格式手寫的，不是從真的 Google 試算表和 Excel 複製出來的。M2 驗收前要用真的瀏覽器，從真的 Google 試算表複製一次。
 
+**之後補上的（正式伺服器有 CSP）。** 這個實驗的頁面沒有 CSP，所以上面都通過。放到正式伺服器後，剪貼簿的 HTML 只要帶 `<style>` 就整個貼不上，Excel、Google 試算表、LibreOffice 和 Numbers 都帶。原因和做法在 `docs/architecture/foundation/rationale.md` 的「貼進試算表的 HTML 先改寫」。現在由 `web/scripts/verify-sheet-paste.ts` 用五種格式的樣本（一樣是手寫的）守著。留下來的限制：
+
+- 公式不會過來，貼上的是算好的值。Excel、LibreOffice 和 Numbers 的 HTML 沒有公式；Google 有，沒有轉換。從一張 Aina 試算表貼到另一張，公式會留著。
+- Excel 的 HTML 只有顯示的文字。`2027/1/3` 會變回日期，「1月3日」這種看不出年份的留成文字。Google 和 LibreOffice 有寫原始數字，不受影響。
+- 從選單貼上時，瀏覽器會先改寫 HTML，Excel 專有的標記會不見：蓋過隔壁空格的長文字會變成合併。用鍵盤貼上沒有這個問題。
+
 反方向也測了：`FRange.generateHTML()` 產生的 HTML 開頭是 `<google-sheets-html-origin>`，有 `rowspan`、底色和 `<br>`。貼回 Google 試算表的效果沒有驗證。
 
 ## 3. 手機
