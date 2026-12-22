@@ -40,7 +40,11 @@ const server = Bun.serve({
     // Not `bun` itself: a route that has read its body holds another Request, which Bun does not know.
     return app.fetch(request, {
       requestIP: () => address,
-      upgrade: (live: LiveHandler) => bun.upgrade(request, { data: live }),
+      upgrade: (live: LiveHandler, protocol?: string) =>
+        bun.upgrade(request, {
+          data: live,
+          ...(protocol ? { headers: { 'sec-websocket-protocol': protocol } } : {}),
+        }),
     })
   },
   websocket: {

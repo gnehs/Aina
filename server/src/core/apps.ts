@@ -88,6 +88,8 @@ export type AppPlace = {
     | { readonly kind: 'preview'; readonly number: number }
     /** The live version for whoever has the link, logged in or not. */
     | { readonly kind: 'link'; readonly link: string }
+    /** Straight from the server someone runs in the project's terminal while they write the app. */
+    | { readonly kind: 'dev' }
 }
 
 /** Where every app is. Nothing of Aina's own is under it, and Aina's own pages are never served from it. */
@@ -104,6 +106,8 @@ export function pathOf(place: AppPlace): string {
       return `${own}preview/${place.at.number}/`
     case 'link':
       return `${own}link/${place.at.link}/`
+    case 'dev':
+      return `${own}dev/`
   }
 }
 
@@ -117,6 +121,8 @@ export function placeAt(path: string): { place: AppPlace; rest: string | null } 
   }
   const [, link, inLink] = rest?.match(/^\/link\/([\w-]{32})(\/.*)?$/) ?? []
   if (link !== undefined) return { place: { label, at: { kind: 'link', link } }, rest: inLink?.slice(1) ?? null }
+  const [inDev, underDev] = rest?.match(/^\/dev(\/.*)?$/) ?? []
+  if (inDev !== undefined) return { place: { label, at: { kind: 'dev' } }, rest: underDev?.slice(1) ?? null }
   return { place: { label, at: { kind: 'live' } }, rest: rest?.slice(1) ?? null }
 }
 

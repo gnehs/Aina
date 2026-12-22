@@ -38,6 +38,7 @@ async function build() {
     'sdk/src',
     'ui/src',
     'ui/examples',
+    'app-kit/bin',
     'compose.yaml',
   ]
   const files = Bun.spawnSync(['git', 'ls-files', '-co', '--exclude-standard', '--deduplicate', ...sources], {

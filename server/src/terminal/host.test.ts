@@ -44,7 +44,7 @@ async function started(over: Partial<HostConfig> = {}) {
   if (!mac) chmodSync(dir, 0o711)
   const config: HostConfig = {
     ...hostConfig(
-      { AINA_ORIGIN: 'http://aina.test:3000' },
+      { AINA_ORIGIN: 'http://aina.test:3000', AINA_TERMINAL_KIT: process.env.AINA_TERMINAL_KIT },
       {
         workspaces: join(dir, 'workspaces'),
         socket: join(dir, 's.sock'),
@@ -126,6 +126,122 @@ describe.skipIf(!able)('the terminal program', () => {
       'cd "$(mktemp -d)" && git init -q r && cd r && echo 1 > f && git add f && git -c user.name=a -c user.email=a@b commit -qm x && git log --format=%s && bun -e "console.log(6*7)" && python3 -c "print(2)"',
     )
     expect(r.out.split('\n').slice(-3)).toEqual(['x', '42', '2'])
+  })
+
+  describe('the server an app is developed with', () => {
+    const get = (project: string, path = '/') => ask('dev_get', { project, path, accept: '*/*' })
+    /** Listens where apps are developed, or at another port, until everything of the project is stopped. */
+    async function serve(project: string, body: string, port = 'process.env.AINA_DEV_PORT') {
+      const file = `serve-${Bun.randomUUIDv7()}.ts`
+      await ask(
+        'write_file',
+        { project, path: file },
+        Buffer.from(`
+        Bun.serve({ hostname: '127.0.0.1', port: Number(${port}), idleTimeout: 60, ${body} })
+        console.log('serving')`),
+      )
+      const id = await begin(project, `bun ${file}`)
+      await until(project, id, 'serving')
+      return id
+    }
+    const stop = (project: string) => ask('stop_project', { project })
+    afterAll(async () => {
+      for (const p of [A, B]) await stop(p)
+    })
+
+    test('is asked for a path and says what is there; of its headers only the kind of content comes back', async () => {
+      expect(await failure(get(A))).toBe('no_server')
+      await serve(
+        A,
+        `fetch: (r) => new Response(JSON.stringify([r.method, r.url, [...r.headers]]), { status: 201, headers: {
+        'content-type': 'text/x-said', 'set-cookie': 'a=1', location: 'http://evil.test/', 'content-security-policy': '',
+        'cache-control': 'max-age=9, immutable' } })`,
+      )
+      const { value, body } = await get(A, '/app/x/dev/src/a.ts?t=1')
+      expect(value).toEqual({ status: 201, type: 'text/x-said', lasting: true })
+      const [method, url, headers] = JSON.parse(body.toString())
+      expect([method, new URL(url).pathname + new URL(url).search]).toEqual(['GET', '/app/x/dev/src/a.ts?t=1'])
+      const names = headers.map(([name]: [string]) => name)
+      expect(names.filter((n: string) => /cookie|authorization|origin|referer|forwarded/.test(n))).toEqual([])
+      expect(await failure(get(B))).toBe('no_server')
+      await stop(A)
+      expect(await failure(get(A))).toBe('no_server')
+    })
+
+    test('does not lead anywhere else, and is not listened to without end', async () => {
+      await serve(
+        A,
+        `fetch: (r) => new URL(r.url).pathname === '/away' ? Response.redirect('http://127.0.0.1:${other.port}/')
+        : new Response(new ReadableStream({ async pull(c) { c.enqueue(new Uint8Array(1 << 20)); await Bun.sleep(1) } }))`,
+      )
+      const away = await get(A, '/away')
+      expect(away.value.status).toBe(302)
+      expect(away.body.toString()).not.toContain('REACHED')
+      expect(await failure(get(A, '/much'))).toBe('too_large')
+      await stop(A)
+    })
+
+    test('another project at the same port of this machine is not taken for it', async () => {
+      const port = (await sh(A, 'echo $AINA_DEV_PORT')).out
+      expect(Number(port)).toBeGreaterThan(1000)
+      await serve(B, `fetch: () => new Response('of another')`, port)
+      expect(await failure(get(A))).toBe('no_server')
+      await stop(B)
+    })
+
+    test('tells of updates both ways, to so many at once, until everything is stopped', async () => {
+      await serve(
+        A,
+        `fetch: (r, s) => s.upgrade(r) ? undefined : new Response('no'),
+        websocket: { open: (ws) => void ws.send('hello'), message: (ws, m) => void ws.send('heard ' + m) }`,
+      )
+      const of = (event: string) => t.events.filter((e) => e.event === event).map((e) => e.value)
+      const open = (project: string, socket: string) =>
+        ask('dev_open', { project, socket, path: '/', protocol: 'vite-hmr' })
+      const settle = async (done: () => boolean) => {
+        for (let i = 0; i < 200 && !done(); i++) await Bun.sleep(25)
+      }
+      expect(await failure(open(B, 'b'))).toBe('no_server')
+      await open(A, 'one')
+      await ask('dev_send', { project: A, socket: 'one', data: 'me' })
+      await settle(() => of('dev_said').length > 1)
+      expect(of('dev_said')).toEqual(['hello', 'heard me'].map((data) => ({ project: A, socket: 'one', data })))
+      const more = Array.from({ length: 20 }, (_, i) => failure(open(A, `more-${i}`)))
+      expect((await Promise.all(more)).filter((r) => r !== 'ok')).toEqual(['busy'])
+      await stop(A)
+      await settle(() => of('dev_gone').length >= 20)
+      expect(of('dev_gone')).toHaveLength(20)
+    })
+
+    test('aina-dev serves the app it is run in, under the path Aina shows it at', async () => {
+      const at = 'app/apps/demo'
+      for (const [name, body] of Object.entries({
+        'aina.json': '{}',
+        'src/main.tsx': `import { Button } from '@aina/ui'\nimport './main.css'\nconsole.log(<Button>1</Button>)`,
+        'src/main.css': 'body { color: red }',
+      }))
+        await ask('write_file', { project: A, path: `${at}/${name}` }, Buffer.from(body))
+      expect((await sh(A, 'aina-dev')).code).toBe(1)
+      const id = await begin(A, `cd ~/${at} && aina-dev`)
+      await until(A, id, '/app/demo/dev/')
+      const start = await get(A, '/app/demo/dev/@aina/start')
+      expect(start.value).toMatchObject({ status: 200, type: 'text/javascript' })
+      expect(start.body.toString()).toContain('import("/app/demo/dev/src/main.tsx")')
+      expect((await get(A, '/app/demo/dev/src/main.tsx')).body.toString()).toContain('/app/demo/dev/')
+      expect((await get(A, '/app/other/dev/@aina/start')).value.status).toBe(404)
+      // As the page does: it takes the token from Vite's own script, and hears of a file that was changed.
+      const client = (await get(A, '/app/demo/dev/@vite/client')).body.toString()
+      const token = client.match(/wsToken = "([\w-]+)"/)?.[1]
+      const heard = () => JSON.stringify(t.events.filter((e) => e.event === 'dev_said' && e.value.socket === 'vite'))
+      const path = `/app/demo/dev/?token=${token}`
+      await ask('dev_open', { project: A, socket: 'vite', path, protocol: 'vite-hmr' })
+      await get(A, '/app/demo/dev/src/main.css')
+      await ask('write_file', { project: A, path: `${at}/src/main.css` }, Buffer.from('body { color: blue }'))
+      for (let i = 0; i < 100 && !heard().includes('/src/main.css'); i++) await Bun.sleep(50)
+      expect(heard()).toContain('/src/main.css')
+      expect((await sh(A, `ls -A ~/${at}`)).out.split('\n').sort()).toEqual(['aina.json', 'src'])
+      await stop(A)
+    }, 60_000)
   })
 
   describe('apart', () => {

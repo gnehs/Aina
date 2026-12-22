@@ -121,8 +121,8 @@ export const securityHeaders = (origins: readonly string[]): Readonly<Record<str
 type Env = {
   Bindings: {
     requestIP?(request: Request): { address: string } | null
-    /** Turns this request into a WebSocket. false when it is not asking for one. */
-    upgrade?(handler: LiveHandler): boolean
+    /** Turns this request into a WebSocket that speaks `protocol`. false when it is not asking for one. */
+    upgrade?(handler: LiveHandler, protocol?: string): boolean
   }
 }
 
@@ -289,7 +289,7 @@ export function createHttpApp(deps: {
       }
       const client = clientOf(c)
       const address = client.ip
-      return deps.apps.handle(c.req.raw, siteOf(c.req.raw), { login, address })
+      return deps.apps.handle(c.req.raw, siteOf(c.req.raw), { login, address, upgrade: c.env?.upgrade ?? null })
     }
     if (c.req.path === '/healthz' || allowed) return next()
     const why = deps.config.origins

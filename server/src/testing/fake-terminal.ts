@@ -35,6 +35,8 @@ export function fakeProgram() {
     /** How ~/app is when it is looked at. */
     repo: 'ready' as CheckedOut,
     movedAt: 0,
+    /** What the server an app is developed with says at a path, by project. */
+    dev: new Map<string, (path: string) => { type: string; body: string; status?: number; lasting?: boolean }>(),
     /** Where a command's git comes in, when a test has one (work-in-place.test.ts). */
     door: null as Door | null,
     says: (command: string): string => `ran ${command}\n`,
@@ -139,6 +141,14 @@ export function fakeProgram() {
         return { value: { last: true }, body: files.get(String(i.transfer)) ?? raise('internal') }
       case 'checkout':
         return { value: { state: self.repo, movedAt: self.movedAt } }
+      case 'dev_get': {
+        const { body, ...said } = (self.dev.get(String(i.project)) ?? raise('no_server'))(String(i.path))
+        return { value: { status: 200, lasting: false, ...said }, body: Buffer.from(body) }
+      }
+      case 'dev_open':
+        if (!self.dev.has(String(i.project))) raise('no_server')
+        tell({ event: 'dev_said', value: { project: String(i.project), socket: String(i.socket), data: 'hello' } })
+        return { value: {} }
       case 'git_answer':
         exchange(i).head(Number(i.status), String(i.type))
         return { value: {} }

@@ -60,6 +60,7 @@ async function started({ limits, sandbox: other, ...over }: Over = {}) {
       }
       const place: Place = {
         home,
+        dev: { socket: join(dir, `${project}.dev`), port: 1 },
         env: { PATH: process.env.PATH ?? '', HOME: home },
         enter: async (argv, within) => ({ argv, ...within }),
         diskKb: () => hold.kb?.() ?? folderKb('/usr/bin/du', home, { cwd: '/', env: {} }),

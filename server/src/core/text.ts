@@ -858,7 +858,7 @@ export const text = {
     howTo: (dir: string, here: boolean) =>
       `${
         here
-          ? `直接在 Aina 裡改：repo 在工作資料夾的 ~/app，不用 clone、登入或安裝套件。用 read_file 和 edit_file 改 app/${dir}/，再用 run_command 跑 cd ~/app && bun run typecheck，然後 git add、git commit、git push。你自己的電腦有開發環境時，也可以 git clone 出去改（帳號隨意填，密碼是你的 Aina token）`
+          ? `直接在 Aina 裡改：repo 在工作資料夾的 ~/app，不用 clone、登入或安裝套件。用 read_file 和 edit_file 改 app/${dir}/，再用 run_command 跑 cd ~/app && bun run typecheck，然後 git add、git commit、git push。要讓人邊看邊改，用 run_command 跑 cd ~/app/${dir} && aina-dev（waitSeconds 填 0，timeout 填 3600），再請他打開 devUrl。你自己的電腦有開發環境時，也可以 git clone 出去改（帳號隨意填，密碼是你的 Aina token）`
           : `先 git clone（帳號隨意填，密碼是你的 Aina token），再改 ${dir}/`
       }。完整說明在 repo 根目錄的 AGENTS.md。git push 之後平台會自動建置，push 的輸出和 get_app 都看得到結果。讀寫資料用 @aina/sdk，畫面用 components 列的 @aina/ui 元件，要用到的節點編號先寫進 ${dir}/aina.json。資料庫的表用 database('節點編號').table('表名') 讀、寫和監看，React 用 useRows({ database, table })，好幾張表要一起成功或失敗用 writeTables，錯誤的 code 是 conflict 就重讀再試；有哪些表和欄位先用 list_tables 查。建置成功後自己先試：browser_open 的 app 填這個節點和 version: preview，再用 browser_devtools 看主控台，有錯就修（要主人先允許你用瀏覽器）。上線要由人按，做好後用 request_app_publish 說明改了什麼`,
     /** Also with every get_app: the components an app's screen is made of. */
@@ -954,6 +954,8 @@ ${example}`,
         'Aina 更新後要重新準備這個版本，這次沒有成功。請過一會兒再打開。一直不行的話，請開發者重新推送一次。',
       archivedTitle: '這個專案已封存',
       archivedBody: '取消封存後，就能再打開這個 APP。',
+      devTitle: '開發伺服器沒有在執行',
+      devBody: (folder: string) => `在終端機執行 cd ~/app/${folder} && aina-dev，畫面就會出現。`,
       open: '回到 Aina',
     },
     http: {
@@ -1126,6 +1128,7 @@ ${example}`,
       not_a_file: (path: string) => `${path} 不是一般的檔案。資料夾請先打包成一個檔案`,
       not_allowed: (path: string) => `沒有辦法讀寫 ${path}。請用 run_command 執行 ls -l 確認它的權限`,
       unknown_transfer: '傳送中斷了，請再試一次',
+      no_server: '專案裡沒有正在執行的開發伺服器',
       timeout: '終端機太久沒有反應，請再試一次',
       too_large: '內容太大，一次送不過去。請分成幾個檔案，或用 run_command 在工作資料夾裡產生',
       crashed: '終端機服務中途關閉了，正在跑的指令都停了。請再試一次',

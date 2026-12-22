@@ -1559,6 +1559,10 @@ export const text = {
     },
     errorMeta: (n: number | null, times: number, when: string) =>
       [n === null ? null : `第 ${n} 版`, `${times} 次`, when].filter(Boolean).join(' · '),
+    dev: '邊改邊看',
+    devLead: '在終端機執行這個指令，存檔後畫面會馬上更新。只能讀資料。',
+    devCommand: '指令',
+    devOpen: '打開開發中的畫面',
     agentTitle: '交給 AI 夥伴',
     agentLead:
       '告訴你的 AI 夥伴這個 APP 的名稱和想要的樣子。它用 get_app 工具會拿到程式碼的位置和寫法，推送之後 Aina 會自動建置。',

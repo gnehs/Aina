@@ -13,6 +13,8 @@ export const profile = (o: {
   readonly read: readonly string[]
   /** Read, and loaded as programs. */
   readonly run: readonly string[]
+  /** Where the platform's own commands are, beside the packages they need. */
+  readonly kit: string | null
 }) => `(version 1)
 (deny default)
 (import "system.sb")
@@ -26,6 +28,12 @@ export const profile = (o: {
   (subpath "/Library/Apple") (subpath "/Library/Developer") (subpath ${quoted(developer)})
   (literal "/private/var/db/xcode_select_link") (subpath "/private/etc") (subpath "/private/var/db/timezone")
   (subpath "/private/var/select") (subpath "/dev") (subpath "/opt/homebrew") ${subpaths([...o.read, ...o.run])})
+${
+  o.kit
+    ? `; Bun lists a folder before it looks for packages in it.
+(allow file-read* (literal ${quoted(o.kit)}) (literal ${quoted(`${o.kit}/package.json`)}) (subpath ${quoted(`${o.kit}/bin`)}))`
+    : ''
+}
 ; Homebrew keeps databases and settings of the person's own services here.
 (deny file-read* (subpath "/opt/homebrew/var") (subpath "/usr/local/var"))
 (allow file-map-executable (subpath "/usr") (subpath "/opt/homebrew") (subpath ${quoted(developer)}) (subpath "/Library/Developer") ${subpaths(o.run)})

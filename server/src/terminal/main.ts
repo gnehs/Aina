@@ -5,11 +5,12 @@
  */
 export {}
 
-const [, entry = '', job, first = '', second = ''] = process.argv
+const [, entry = '', job, first = '', second = '', third = '', fourth = ''] = process.argv
 
 if (job === '--bridge') {
-  const { startBridge } = await import('./bridge')
+  const { startBridge, startWayIn } = await import('./bridge')
   startBridge(first, Number(second))
+  startWayIn(third, Number(fourth))
 } else if (job === '--files') {
   const { fileJob } = await import('./files')
   await fileJob(first, Bun.stdin.stream(), async (b) => {

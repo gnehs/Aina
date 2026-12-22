@@ -63,7 +63,7 @@
 
 CSP 寫不出 IPv6 位址，所以用 `http://[::1]:3000` 打開 Aina 時 APP 不會顯示。改用 `localhost` 或主機名稱。
 
-**WebRTC 由程式關掉。** 只有 Chromium 的 `Connection-Allowlist` 管得到它，所以平台放在每個 APP 最前面的那段程式（`sdk/src/closed.ts`）把 `RTC` 開頭的功能從頁面拿掉。APP 拿不回來：CSP 只准自己路徑下的程式，那裡回傳的程式只有平台打包的那一支，第一行就是這段；`eval`、行內程式、`blob:` 和 worker 都不能用，檔案庫的檔案不會以程式的類型送出。APP 自己放一個 `srcdoc` 的 iframe 時，裡面能跑的還是同一支。以後如果有別的程式能在 APP 的頁面跑（例如開發模式），這一條就要重看。
+**WebRTC 由程式關掉。** 只有 Chromium 的 `Connection-Allowlist` 管得到它，所以平台放在每個 APP 最前面的那段程式（`sdk/src/closed.ts`）把 `RTC` 開頭的功能從頁面拿掉。APP 拿不回來：CSP 只准自己路徑下的程式，那裡回傳的程式只有平台打包的那一支，第一行就是這段；`eval`、行內程式、`blob:` 和 worker 都不能用，檔案庫的檔案不會以程式的類型送出。APP 自己放一個 `srcdoc` 的 iframe 時，裡面能跑的還是同一支。開發中的 APP 有很多支程式，所以平台把這段放在每一支的前面（決定 38）。
 
 ### 標頭只有一個出口
 

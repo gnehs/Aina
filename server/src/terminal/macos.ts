@@ -12,12 +12,24 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
+import { connect, createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { startProxy } from '../programs/proxy'
+import { answerAt } from './dev'
 import { profile } from './macos-profile'
 import type { Problem } from './protocol'
-import { commonEnv, familyOf, folderKb, linkKit, type OwnProcess, type Place, type Sandbox, signal } from './sandbox'
+import {
+  commonEnv,
+  familyOf,
+  folderKb,
+  kitTools,
+  linkKit,
+  type OwnProcess,
+  type Place,
+  type Sandbox,
+  signal,
+} from './sandbox'
 
 const path = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
 
@@ -63,6 +75,28 @@ function reachesClipboard(run: (script: string) => Bun.SyncSubprocess<'pipe', 'p
   return null
 }
 
+const freePort = () =>
+  new Promise<number>((done, reject) => {
+    const probe = createServer().once('error', reject)
+    probe.listen(0, '127.0.0.1', () => {
+      const at = probe.address()
+      probe.close(() => (at && typeof at === 'object' ? done(at.port) : reject(new Error('no port'))))
+    })
+  })
+function isAlive(pid: number): boolean {
+  try {
+    return process.kill(pid, 0)
+  } catch {
+    return false
+  }
+}
+/** Which processes answer at a port of this Mac. */
+const listenersAt = (port: number) =>
+  Bun.spawnSync(['/usr/sbin/lsof', '-nP', '-a', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fp'], { stderr: 'ignore' })
+    .stdout.toString()
+    .split('\n')
+    .flatMap((l) => (l.startsWith('p') ? [Number(l.slice(1))] : []))
+
 /** Where the packages really are: the kit is links into Aina's own node_modules, and to its sdk. */
 function kitFolders(kit: string | null): string[] {
   if (!kit) return []
@@ -84,6 +118,7 @@ export function createMacos(opts: {
   /** Every process ever seen below this program, while it lives: one that left its parent is still known. */
   const known = new Map<string, Map<number, string>>()
   /** The first process of each command. */
+  let opens = 0
   const roots = new Map<string, Set<number>>()
   const developer = existsSync('/usr/bin/xcode-select')
     ? Bun.spawnSync(['/usr/bin/xcode-select', '-p'], { stderr: 'ignore' }).stdout.toString().trim()
@@ -91,7 +126,7 @@ export function createMacos(opts: {
   // The real tools, not the ones that ask Xcode where they are and want to write a cache outside.
   const own = developer ? ['usr/bin', 'Toolchains/XcodeDefault.xctoolchain/usr/bin'].map((p) => join(developer, p)) : []
   const tools = [...own, dirname(process.execPath), ...path].filter((p) => existsSync(p))
-  if (opts.kit) tools.push(join(opts.kit, '.bin'))
+  if (opts.kit) tools.push(join(opts.kit, '.bin'), kitTools(opts.kit))
   // As in the image: what asks for Node gets Bun, unless this Mac has a Node.
   const nodeIsBun = join(opts.runtime, 'bin')
   tools.push(nodeIsBun)
@@ -114,6 +149,7 @@ export function createMacos(opts: {
         join(realpathSync(opts.workspaces), 'node_modules'),
       ],
       run: kitFolders(opts.kit),
+      kit: opts.kit && realpathSync(join(opts.kit, '..')),
     }) + (opts.moreRules ?? ''),
     ...argv,
   ]
@@ -198,10 +234,24 @@ export function createMacos(opts: {
       const proxy = await startProxy(exit)
       const mine = new Set<number>()
       roots.set(project, mine)
+      // A short name: the path of a socket has 103 bytes to fit in.
+      const dev = { socket: join(realpathSync(opts.runtime), `dev${++opens}`), port: await freePort() }
+      let checked = { at: Number.NEGATIVE_INFINITY, pids: [] as number[] }
+      const shutDev = await answerAt(dev.socket, async () => {
+        // Every project and everything else on this Mac shares its ports, so whose server this is gets asked.
+        if (performance.now() - checked.at > 1000 || !checked.pids.every(isAlive)) {
+          const pids = listenersAt(dev.port)
+          const own = new Set(membersOf(project).map((p) => p.pid))
+          if (!pids.length || !pids.every((pid) => own.has(pid))) return null
+          checked = { at: performance.now(), pids }
+        }
+        return connect({ port: dev.port, host: '127.0.0.1' })
+      })
       const place: Place = {
         home,
+        dev,
         env: {
-          ...commonEnv(home, proxy.port, opts.kit),
+          ...commonEnv(home, proxy.port, dev.port, opts.kit),
           LANG: 'en_US.UTF-8',
           BASH_SILENCE_DEPRECATION_WARNING: '1',
           ...(sdk ? { SDKROOT: sdk } : {}),
@@ -225,6 +275,7 @@ export function createMacos(opts: {
         recheck: () => proxy.recheck(),
         async close() {
           await end(project)
+          shutDev()
           proxy.stop()
           known.delete(project)
           roots.delete(project)

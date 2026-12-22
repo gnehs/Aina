@@ -1,6 +1,9 @@
+import { randomBytes } from 'node:crypto'
 import { type ActionDef, mutates } from '../actions/define'
 import type { Files } from '../actions/files'
 import type { Invoke, VisitorInvoke } from '../actions/invoke'
+import type { DevServers } from '../actions/terminal-dev'
+import { devStart, forPage, isDevProtocol } from '../apps/dev'
 import type { Apps } from '../apps/service'
 import type { AppPages, Tab } from '../auth/apps'
 import type { Limits } from '../auth/limits'
@@ -16,6 +19,7 @@ import { appPolicy, framePolicy, inertPolicy, noticePolicy, type Policy, platfor
 import { withinBodyLimit } from './body'
 import { fileNotFound, fileResponse } from './files'
 import type { GuestBudget } from './guest-budget'
+import { type LiveHandler, openDevLive } from './live'
 import {
   appEnterPage,
   appFramePage,
@@ -74,6 +78,8 @@ type Who = {
   readonly address: string | null
   /** The tab of its browser in which an agent tries the app out. */
   readonly trial: Trial | null
+  /** Turns the request into a WebSocket that speaks `protocol`. null where there can be none. */
+  readonly upgrade: ((handler: LiveHandler, protocol: string) => boolean) | null
 }
 type Trial = Tab & { readonly mayWrite: boolean }
 type Standing = NonNullable<ReturnType<Apps['web']['at'] | Apps['web']['atLink']>>
@@ -128,6 +134,7 @@ export function createAppSite(deps: {
   guestBudget: GuestBudget
   registry: Registry
   files: Files['web']
+  dev: Pick<DevServers, 'get' | 'listen'>
   /** The address the tabs of agents are at. */
   siteUrl: string
 }) {
@@ -176,7 +183,7 @@ export function createAppSite(deps: {
       if (!mayOpen(ask)) return tooMuch()
       if (!(await app.ready())) return problem(t.page.notReadyTitle, t.page.notReadyBody, 503)
       const opened = pages.openLink(place, app.build.id)
-      return opened ? itself(app, ground, opened) : problem(t.access.full, t.access.fullBody, 503)
+      return opened ? itself(app, place, ground, opened) : problem(t.access.full, t.access.fullBody, 503)
     }
     const person = who.login()
     if (!person && !who.trial) {
@@ -195,21 +202,70 @@ export function createAppSite(deps: {
     const app = person && web.at(person, place)
     if (!app) return closed()
     if (alone) return { body: html(appFramePage(app.title, ground.base), 200), policy: framePolicy(ground) }
+    if (place.at.kind === 'dev' && !(await runs(app, ground.base))) {
+      const waiting = { title: t.page.devTitle, body: t.page.devBody(app.folder), home: false, again: true }
+      return notice(appProblemPage(waiting), 503)
+    }
     const opened = (await app.ready()) ? pages.open(person, place, app.build.id, who.trial) : null
-    if (opened) return itself(app, ground, opened)
+    if (opened) return itself(app, place, ground, opened)
     // Building it again takes a while, and by then it may be archived or deleted.
     return web.at(person, place) ? problem(t.page.notReadyTitle, t.page.notReadyBody, 503) : closed()
   }
 
   /** The app's own page. */
-  function itself(app: Standing, ground: Ground, opened: NonNullable<ReturnType<AppPages['open']>>): Answer {
+  function itself(
+    app: Standing,
+    place: AppPlace,
+    ground: Ground,
+    opened: NonNullable<ReturnType<AppPages['open']>>,
+  ): Answer {
+    const at = (file: string) => `${ground.base}${own}p/${opened.program}/${file}`
+    const built = (kind: string) => app.files().filter((f) => new RegExp(`^app-[A-Z0-9]+\\.${kind}$`).test(f))
+    const dev = place.at.kind === 'dev'
+    const nonce = dev ? randomBytes(16).toString('base64url') : null
     const page = appPage({
       title: app.title,
-      files: app.files(),
-      program: `${ground.base}${own}p/${opened.program}/`,
+      styles: dev ? [] : built('css').map(at),
+      scripts: (dev ? devStart : built('js')).map(at),
+      nonce,
       meta: { ...opened.keys, base: ground.base, now: pages.now() },
     })
-    return { body: html(page, 200), policy: appPolicy(ground, []), build: app.build }
+    return { body: html(page, 200), policy: appPolicy(ground, [], nonce ?? undefined), build: app.build }
+  }
+
+  /** Whether the server in the project's terminal is there, and is for this app and not another. */
+  const runs = async (app: Standing, base: string) =>
+    (await deps.dev.get(app.projectId, `${base}${devStart[1]}`, '*/*'))?.status === 200
+
+  /** A module, a style or a picture from the server in development, or its updates. */
+  async function fromDev({ request, url, place, who }: Ask, app: Standing, key: string): Promise<Response> {
+    const missing = failure('not_found', t.http.notFound, 404)
+    const base = pathOf(place)
+    const keyed = `${base}${own}p/${key}/`
+    // As it was asked, since what Vite calls a file may hold anything.
+    const path = `${base}${url.pathname.slice(keyed.length)}${url.search}`
+    if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
+      const protocol = request.headers.get('sec-websocket-protocol')
+      const { upgrade } = who
+      if (!upgrade || !isDevProtocol(protocol)) return missing
+      const handler = await openDevLive(
+        (sink) => deps.dev.listen(app.projectId, path, protocol, sink),
+        () => pages.program(key, place, web, null) !== null,
+      )
+      if (!handler) return missing
+      if (upgrade(handler, protocol)) return new Response(null)
+      handler.close()
+      return failure('invalid', text.errors.invalid, 426)
+    }
+    const said = await deps.dev.get(app.projectId, path, request.headers.get('accept') ?? '*/*')
+    // Asked again: the answer took its time, and access may have been taken back meanwhile.
+    if (!said || !pages.program(key, place, web, null)) return missing
+    const { type, body } = forPage(said, base, keyed)
+    // Where a redirect leads is the project's word, and is not passed on.
+    const passed = said.status === 200 || (said.status >= 400 && said.status < 600)
+    const status = passed ? said.status : 502
+    const keep = said.lasting ? 'private, max-age=31536000, immutable' : 'no-store'
+    return new Response(body, { status, headers: { 'content-type': type, 'cache-control': keep } })
   }
 
   /** What a visitor's page asks for: counted by the time it takes, once all of it is here. */
@@ -238,6 +294,7 @@ export function createAppSite(deps: {
     if (get && what === 'p') {
       const [key = '', ...name] = more
       const visit = pages.program(key, place, web, trial)
+      if (visit && place.at.kind === 'dev') return fromDev(ask, visit.app, key)
       const file = visit?.app.file(decoded(name.join('/')))
       if (!file) return failure('not_found', t.http.notFound, 404)
       return new Response(Bun.file(file), {
@@ -276,7 +333,7 @@ export function createAppSite(deps: {
     const { app } = visit
     if (get && what === 'me') {
       const nobody = { id: null, name: null, preview: false, canWrite: false }
-      const value = visit.by === 'member' ? web.me(visit.session, app, place.at.kind === 'preview') : nobody
+      const value = visit.by === 'member' ? web.me(visit.session, app, place.at.kind !== 'live') : nobody
       return json(JSON.stringify({ ok: true, value }))
     }
     if (request.method !== 'POST' || (what !== 'api' && what !== 'error')) {
@@ -292,8 +349,9 @@ export function createAppSite(deps: {
     }
     if (what === 'error') {
       const e = errorBody.safeParse(body)
-      // A visitor writes nothing, and what they say went wrong could be anything. An agent reads the console instead.
-      if (e.success && visit.by === 'member' && !trial) app.report(e.data)
+      // A visitor writes nothing, and what they say went wrong could be anything. An agent reads the console
+      // instead, and what is being written is not the build these are kept for.
+      if (e.success && visit.by === 'member' && !trial && place.at.kind !== 'dev') app.report(e.data)
       return json(JSON.stringify({ ok: true, value: null }))
     }
     const fields = typeof body === 'object' && body !== null && !Array.isArray(body) ? body : null
@@ -341,6 +399,8 @@ export function createAppSite(deps: {
     const asked = placeAt(url.pathname)
     if (!asked) return get && !/\.[a-z0-9]+$/i.test(url.pathname) ? missing(request, origin, url, who) : nothing()
     const { place, rest } = asked
+    // An agent's tab has no WebSocket of the page's own (actions/browser-apps.ts), and opens what was built.
+    if (place.at.kind === 'dev' && who.trial) return missing(request, origin, url, who)
     if (rest === null) {
       const location = `${pathOf(place)}${url.search}`
       return inert(new Response(null, { status: 308, headers: { location, 'cache-control': 'no-store' } }))
@@ -407,7 +467,10 @@ export function createAppSite(deps: {
         headers: asked.headers.map(([name, value]): [string, string] => [name, value]),
         ...(method === 'GET' || method === 'HEAD' ? {} : { body: new Uint8Array(body) }),
       })
-      return sent(request, deps.siteUrl, { login: () => mine, address: null, trial: { ...tab, session: mine } })
+      return sent(request, deps.siteUrl, {
+        ...{ login: () => mine, address: null, upgrade: null },
+        trial: { ...tab, session: mine },
+      })
     },
 
     /** What went wrong before the app was even asked, on its way out under /app/ all the same. */

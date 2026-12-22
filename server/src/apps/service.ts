@@ -2,7 +2,7 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { SourceMap } from 'node:module'
 import { join, posix } from 'node:path'
 import { commit, type WriteMeta } from '../changes/committer'
-import { type AtLeast, memberOpens } from '../core/access'
+import { type AtLeast, atLeast, memberOpens } from '../core/access'
 import { principalOf, type Session } from '../core/actor'
 import {
   type AppBuild,
@@ -60,6 +60,7 @@ export type Say = (line: string) => void
 export type PushResult = { readonly ok: true } | { readonly ok: false; readonly why: string }
 
 const folderOf = (app: AppRow) => `apps/${app.dir}`
+const hasTerminal = (view: ReadView) => view.nodes().some((n) => n.kind === 'terminal')
 const headOf = (view: Pick<ReadView, 'get'>) => view.get(appRepoTable, { branch: mainBranch })?.head ?? null
 
 /** `檔案:行:欄 說明`, the way compilers write it, so an agent goes straight to the place. */
@@ -340,6 +341,11 @@ export function createApps(deps: AppDeps) {
         folder: folderOf(app),
         howTo: t.howTo(folderOf(app), here),
         components: uiCatalog,
+        /** Where the app shows as it is being written, once `aina-dev` runs in its folder. */
+        devUrl:
+          here && atLeast(h.role, 'develop') && hasTerminal(view)
+            ? `${deps.siteUrl}${pathOf({ label, at: { kind: 'dev' } })}`
+            : null,
         head: headOf(view),
         building: running.has(nodeId),
         latest: latest && {
@@ -604,6 +610,7 @@ export function createApps(deps: AppDeps) {
       projectId: h.project.id,
       nodeId,
       title: node.title,
+      folder: folderOf(app),
       build: found,
       /** Whether the build can be sent out as it is, building it again first when it is an old one. */
       async ready(): Promise<boolean> {
@@ -626,16 +633,23 @@ export function createApps(deps: AppDeps) {
     }
   }
 
-  /** What stands there for someone with an account, whether or not it runs now. null: nothing they may open. */
-  function standingFor(session: Session, place: AppPlace) {
-    const host = aina.apps.host(place.label)
-    if (!host || place.at.kind === 'link') return null
-    const preview = place.at.kind === 'preview'
-    const h = gate.open(session, host.projectId, { mode: 'read', role: preview ? 'develop' : 'view' })
-    if (!h.ok || !(preview || memberOpens(aina.apps.access(host.nodeId), h.value.role))) return null
-    const app = standing(h.value, host.nodeId, place.at.kind === 'preview' ? place.at.number : null)
+  /**
+   * What stands there for someone with an account, whether or not it runs now. null: nothing they may open.
+   * In development it is whatever runs in the project's terminal, for who may run commands there. What it may
+   * read is what the newest build declares, since only a build is checked.
+   */
+  function standingFor(session: Session, { label, at }: AppPlace) {
+    const host = aina.apps.host(label)
+    if (!host || at.kind === 'link') return null
+    const live = at.kind === 'live'
+    const h = gate.open(session, host.projectId, { mode: 'read', role: live ? 'view' : 'develop' })
+    if (!h.ok || (live && !memberOpens(aina.apps.access(host.nodeId), h.value.role))) return null
+    if (at.kind === 'dev' && !hasTerminal(h.value.view())) return null
+    const newest = at.kind === 'dev' ? builds.ready(storeOf(h.value), host.nodeId)[0] : null
+    if (newest === undefined) return null
+    const app = standing(h.value, host.nodeId, at.kind === 'preview' ? at.number : (newest?.number ?? null))
     const runs = appsRun(h.value.project.lifecycle)
-    return app && { runs, app: { ...app, scope: scopeOf(host.projectId, app.build.manifest, preview) } }
+    return app && { runs, app: { ...app, scope: scopeOf(host.projectId, app.build.manifest, !live) } }
   }
 
   const web = {

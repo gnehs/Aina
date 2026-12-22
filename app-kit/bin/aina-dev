@@ -1,0 +1,104 @@
+#!/usr/bin/env bun
+/**
+ * `aina-dev`, run in an app's folder: Vite, set up so that Aina shows the app at /app/<name>/dev/ while it is
+ * being written. Aina makes the page itself and takes only the modules, styles and updates from here.
+ */
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
+import react from '@vitejs/plugin-react'
+import { createServer } from 'vite'
+
+const root = realpathSync(process.cwd())
+const name = basename(root)
+const port = Number(process.env.AINA_DEV_PORT)
+if (basename(dirname(root)) !== 'apps' || !existsSync(join(root, 'aina.json'))) {
+  console.error('請在 APP 的資料夾裡執行，例如 cd ~/app/apps/<名稱>')
+  process.exit(1)
+}
+if (!port) {
+  console.error('只能在 Aina 的終端機裡執行')
+  process.exit(1)
+}
+
+/** What the page loads: the same start as a build has, then the app. */
+const start = '@aina/start'
+const kit = join(import.meta.dir, '..', 'node_modules')
+const sdk = realpathSync(join(kit, '@aina/sdk/src'))
+
+const packages = join(dirname(dirname(root)), 'packages')
+/** The repo's own packages by the name each gives itself, as a build finds them. */
+function shared() {
+  const found = new Map()
+  for (const dir of existsSync(packages) ? readdirSync(packages) : []) {
+    const file = join(packages, dir, 'package.json')
+    if (!existsSync(file)) continue
+    const { name: called, main = 'src/index' } = JSON.parse(readFileSync(file, 'utf8'))
+    if (called) found.set(called, { dir: join(packages, dir), main })
+  }
+  return found
+}
+
+const server = await createServer({
+  root,
+  // As a build: nothing in the repo changes how it is made.
+  configFile: false,
+  envDir: false,
+  base: `/app/${name}/dev/`,
+  appType: 'custom',
+  // Not in the repo, where git would show it.
+  cacheDir: join(process.env.HOME ?? root, '.cache', 'aina-dev', name),
+  resolve: { dedupe: ['react', 'react-dom'] },
+  optimizeDeps: {
+    entries: ['src/main.tsx'],
+    include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
+  },
+  server: {
+    host: '127.0.0.1',
+    port,
+    strictPort: true,
+    // A Mac tells of changes everywhere or not at all, so a project's commands are not told (macos-profile.ts).
+    watch: process.platform === 'darwin' ? { usePolling: true, interval: 300 } : undefined,
+    fs: {
+      allow: [
+        dirname(dirname(root)),
+        ...['@aina/sdk', '@aina/ui', 'vite', 'react'].map((p) => realpathSync(join(kit, p))),
+      ],
+    },
+  },
+  plugins: [
+    react(),
+    {
+      name: 'aina',
+      enforce: 'pre',
+      async resolveId(id, importer) {
+        if (id === `/${start}` || id === start) return `\0${start}`
+        const called = id
+          .split('/')
+          .slice(0, id.startsWith('@') ? 2 : 1)
+          .join('/')
+        const own = shared().get(called)
+        if (!own) return null
+        const sub = id.slice(called.length + 1)
+        for (const path of sub ? [join('src', sub), sub] : [own.main]) {
+          const hit = await this.resolve(join(own.dir, path), importer, { skipSelf: true })
+          if (hit) return hit
+        }
+        return null
+      },
+      load: (id) =>
+        id === `\0${start}`
+          ? `import ${JSON.stringify(join(sdk, 'page.ts'))}
+import { injectIntoGlobalHook } from '/@react-refresh'
+injectIntoGlobalHook(window)
+// Vite waits for a restarted server in a worker, and an app may have none. Without this it waits in the page.
+Reflect.deleteProperty(window, 'SharedWorker')
+window.$RefreshReg$ = () => {}
+window.$RefreshSig$ = () => (type) => type
+await import('/src/main.tsx')
+`
+          : null,
+    },
+  ],
+})
+await server.listen()
+console.log(`開發伺服器在執行：${name}。在 Aina 打開 /app/${name}/dev/`)

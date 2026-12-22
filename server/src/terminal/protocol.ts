@@ -64,6 +64,7 @@ type WithRules = { readonly rules: Rules; readonly rulesAt: number }
 type Someone = { readonly tag: string; readonly author: Author }
 export type Author = { readonly name: string; readonly email: string }
 type OnCommand = On & { readonly id: string }
+type OnSocket = On & { readonly socket: string }
 type OnExchange = On & { readonly exchange: string }
 type Empty = Record<never, never>
 
@@ -129,6 +130,15 @@ export type Requests = {
   git_answer: { in: OnExchange & { readonly status: number; readonly type: string }; out: Empty }
   /** Answers once git has taken it. The last one ends the answer. */
   git_give: { in: OnExchange & { readonly last: boolean }; out: Empty }
+  /** What the server an app is developed with says to a GET. */
+  dev_get: {
+    in: On & { readonly path: string; readonly accept: string }
+    out: { readonly status: number; readonly type: string; readonly lasting: boolean }
+  }
+  /** Listens to that server for updates. `socket` is a name for it, new each time, so none is told before it is known. */
+  dev_open: { in: OnSocket & { readonly path: string; readonly protocol: string }; out: Empty }
+  dev_send: { in: OnSocket & { readonly data: string }; out: Empty }
+  dev_close: { in: OnSocket; out: Empty }
   /** Ends everything of a project. What it wrote stays readable. */
   stop_project: { in: On; out: Empty }
   /** Projects someone is looking at: they are not idle. */
@@ -145,6 +155,8 @@ export type Events = {
   command: On & { readonly command: CommandInfo }
   refused: On & { readonly host: string; readonly port: number; readonly why: Refusal }
   usage: On & Usage
+  dev_said: OnSocket & { readonly data: string }
+  dev_gone: OnSocket
   /** A command's git asks for its project's repo (door.ts). `tag` is that command's. */
   git: OnExchange & {
     readonly tag: string
@@ -171,6 +183,8 @@ export type FailureCode =
   | 'not_a_file'
   | 'not_allowed'
   | 'unknown_transfer'
+  /** Nothing in the project answers at the port apps are developed at. */
+  | 'no_server'
   | 'timeout'
   /** More than one message between aina and the program holds. */
   | 'too_large'

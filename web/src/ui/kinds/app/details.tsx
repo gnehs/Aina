@@ -177,6 +177,19 @@ function Body({ store, developer, owner }: Opened) {
             )}
           </section>
 
+          {app.devUrl ? (
+            <section aria-labelledby="app-dev">
+              <h3 id="app-dev" className="block-title">
+                {t.dev}
+              </h3>
+              <p className="app-version-meta">{t.devLead}</p>
+              <CopyField label={t.devCommand} value={`cd ~/app/${app.folder} && aina-dev`} copyLabel={t.copy} />
+              <div className="app-actions">
+                <OpenLink href={app.devUrl}>{t.devOpen}</OpenLink>
+              </div>
+            </section>
+          ) : null}
+
           {app.runtimeErrors.length ? (
             <details className="app-more">
               <summary>{t.errors(app.runtimeErrors.length)}</summary>
