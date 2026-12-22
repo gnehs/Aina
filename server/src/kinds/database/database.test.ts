@@ -632,11 +632,30 @@ describe('query', () => {
         { column: '預算', kind: 'sum' },
         { column: '預算', kind: 'avg' },
         { column: '日期', kind: 'count' },
+        { column: '標籤', kind: 'count' },
       ],
       limit: 1,
     })
-    expect(r.summaries?.map((x) => x.value)).toEqual([400, 200, 2])
+    expect(r.summaries?.map((x) => x.value)).toEqual([400, 200, 2, 1])
     s.w.close()
+  })
+
+  test.each<[string, unknown[], number, number]>([
+    ['what binary fractions add', [0.1, 0.2], 0.3, 0.15],
+    ['a long number', ['123456789012345'], 123456789012345, 123456789012345],
+    ['long numbers', ['123456789012345', '123456789012346'], 246913578024691, 123456789012345.5],
+    ['cents of a big amount', ['1234567890123.45', '0.01'], 1234567890123.46, 617283945061.73],
+    ['what is left after taking most away', ['1200.1', -1200], 0.1, 0.05],
+    ['big and small', ['999999999999999', '0.000001', '-999999999999999'], 0.000001, 3.3333333333333335e-7],
+    ['a third', [1, 0, 0], 1, 1 / 3],
+    ['very small', [1e-7, 2e-7], 3e-7, 1.5e-7],
+  ])('sums and averages keep every digit: %s', async (_, numbers, sum, avg) => {
+    const { w, add, schema, query } = await setup()
+    value(await schema([{ op: 'add', name: '金額', type: 'number' }]))
+    await add(numbers.map((n) => ({ 金額: n })))
+    const summaries = ['sum', 'avg'].map((kind) => ({ column: '金額', kind }))
+    expect((await query({ summaries })).summaries?.map((s) => s.value)).toEqual([sum, avg])
+    w.close()
   })
 
   test('any of several conditions, chosen columns, and errors that say what is possible', async () => {
