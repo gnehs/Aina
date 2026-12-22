@@ -14,6 +14,7 @@ import { failureOf, notify, reportFailure } from '../../../state/feedback'
 import { text } from '../../../text'
 import { iconOfKind } from '../../icons'
 import { Confirm } from '../../share/parts'
+import { Packages } from './Packages'
 import type { AppStore, Version } from './store'
 
 const t = text.app
@@ -121,6 +122,7 @@ export function useChoosing(store: AppStore) {
                 <AlertDialogTitle className="dialog-title">{t.publishTitle(asking.number ?? 0)}</AlertDialogTitle>
                 <AlertDialogDescription className="dialog-description">{t.publishBody}</AlertDialogDescription>
                 <Uses version={asking} than={running} />
+                <Packages now={asking.packages} live={running?.packages} />
                 <div className="dialog-actions">
                   <AlertDialogClose className="button">{t.cancel}</AlertDialogClose>
                   <button type="button" className="button primary" disabled={busy} onClick={() => void choose(asking)}>
