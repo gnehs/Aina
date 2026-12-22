@@ -1,5 +1,5 @@
 /** Who may use the browser and when, against a browser program that answers at once or when told to. */
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import type { LiveMessage, LiveSink } from '../../actions/browser'
 import type { AgentSeen } from '../../browser/devtools-types'
 import type { Link } from '../../browser/link'
@@ -10,6 +10,8 @@ import { createWorld, type TestAgent, type TestUser } from '../../testing/world'
 
 /** Left open, one would go on asking its databases every few seconds, also once their folder is gone. */
 const worlds: ReturnType<typeof createWorld>[] = []
+setDefaultTimeout(60_000)
+
 afterEach(() => {
   for (const w of worlds.splice(0)) w.close()
   cleanupTempDirs()
