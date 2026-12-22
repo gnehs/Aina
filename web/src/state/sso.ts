@@ -12,6 +12,19 @@ if (failure !== null) {
   history.replaceState(null, '', url)
 }
 
+/** A login with SSO settings that are not saved comes back with ?try=<which settings>. */
+let tried = url.searchParams.get('try')
+if (tried !== null) {
+  url.searchParams.delete('try')
+  history.replaceState(null, '', url)
+}
+/** Which settings were just tried, once. */
+export function takeTried(): string | null {
+  const it = tried
+  tried = null
+  return it
+}
+
 export function ssoFailureText(code: string): string {
   const known: Record<string, string> = text.sso.failures
   return (Object.hasOwn(known, code) ? known[code] : undefined) ?? text.signIn.failed

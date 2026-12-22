@@ -72,7 +72,9 @@ export const passwordLogin = (username: string, password: string) =>
  * Leaves for the identity service. The server sends the browser back to `returnTo` after a login, and
  * to the settings page after a link; a failure comes back as ?sso=<code>, read by state/sso.ts.
  */
-export async function startSso(trip: { purpose: 'login'; returnTo: string } | { purpose: 'link' }): Promise<void> {
+export async function startSso(
+  trip: { purpose: 'login'; returnTo: string } | { purpose: 'link' } | { purpose: 'try'; draft: string },
+): Promise<void> {
   const { url } = await post(
     '/auth/sso/start',
     trip.purpose === 'login' ? { ...trip, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } : trip,

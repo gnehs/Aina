@@ -423,7 +423,7 @@ try {
   await step('重設連結用掉後從清單消失；有人沒有 passkey 時不能關閉密碼登入', async () => {
     await admin.page.reload()
     await admin.page.getByText('沒有還沒用掉的重設連結。').waitFor()
-    await openSettings(admin.page, '登入設定')
+    await openSettings(admin.page, '登入和 SSO')
     const toggle = admin.page.getByRole('checkbox', { name: /允許用密碼登入/ })
     await toggle.click()
     await admin.page.getByText(/這些帳號還沒有 passkey.*小安、小布/).waitFor()

@@ -1,0 +1,315 @@
+/**
+ * The server's settings in headless Chromium, against a real server that is given nothing but its folder,
+ * port and address, and the fake identity service of server/src/testing/idp.ts. 小安 goes through every
+ * page, changes a size and takes it back, adds an address that works at once, cannot shut herself out,
+ * and sees what a proxy setting would do. She sets SSO up without restarting anything: a wrong secret is
+ * refused, the right one is tried with a real login, then saved. The server command undoes it all while
+ * the server runs. 小布, who is no admin, sees none of it. Screenshots go to web/out/settings/, the chosen
+ * ones to docs/decisions/assets/settings-*.png.
+ *
+ *   bun run --cwd web verify     build, then check (this runs after scripts/verify-sso.ts)
+ */
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { chromium, type Page } from 'playwright'
+import { startIdp } from '../../server/src/testing/idp'
+import {
+  assert,
+  call,
+  checkIconsOpaque,
+  checkNoOverflow,
+  createScript,
+  setupLink,
+  startServer,
+  stopServer,
+} from './harness'
+import { openSettings, settingsDialog } from './settings'
+
+const REPO = new URL('../..', import.meta.url).pathname
+const PORT = Number(process.env.VERIFY_PORT ?? 3917) + 20
+const BASE = `http://localhost:${PORT}`
+const OTHER = `http://127.0.0.1:${PORT}`
+
+/** Values the server does not take (422), an address it does not answer (403), a page not for them (404). */
+const EXPECTED = /Failed to load resource: the server responded with a status of (401|403|404|409|422)/
+const { step, open, shot, finish } = createScript({
+  name: 'settings',
+  expected: EXPECTED,
+  pictures: {
+    'sso-tried': 'settings-sso',
+    address: 'settings-address',
+    browser: 'settings-browser',
+    other: 'settings-changes',
+    'sso-mobile-dark': 'settings-sso-mobile-dark',
+  },
+})
+
+const idp = await startIdp()
+const family = idp.addGroup('family', '家人')
+const admins = idp.addGroup('aina-admins', 'Aina 管理員')
+const ann = idp.addPerson('ann', { displayName: '小安', groups: [family, admins] })
+const bob = idp.addPerson('bob', { displayName: '小布', groups: [family] })
+const { clientId } = idp.config()
+
+const dataDir = mkdtempSync(join(tmpdir(), 'aina-verify-settings-'))
+const start = () => startServer(dataDir, PORT, {})
+const command = (...args: string[]) => {
+  const env = { ...process.env, AINA_DATA: dataDir, PORT: String(PORT), AINA_ORIGIN: BASE }
+  const r = spawnSync('bun', ['src/cli.ts', 'settings', ...args], { cwd: join(REPO, 'server'), env, encoding: 'utf8' })
+  assert(r.status === 0, `settings ${args.join(' ')}: ${r.stderr}`)
+  return r.stdout
+}
+const serverPages = [
+  '帳號和邀請',
+  '登入和 SSO',
+  '網址和代理',
+  '檔案',
+  '瀏覽器',
+  '終端機',
+  '內網和 DNS',
+  '紀錄和其他',
+] as const
+const answers = (origin: string) => fetch(`${origin}/auth/methods`).then((r) => r.status)
+async function eventually(what: string, holds: () => Promise<boolean>) {
+  for (let i = 0; i < 40; i++) {
+    if (await holds()) return
+    await Bun.sleep(100)
+  }
+  throw new Error(what)
+}
+const region = (page: Page, name: string) => settingsDialog(page).getByRole('region', { name, exact: true })
+const save = (page: Page, title: string) =>
+  region(page, title).getByRole('button', { name: '儲存', exact: true }).click()
+const saved = async (page: Page) => {
+  await page.locator('.toast').getByText('已儲存，立刻生效').first().waitFor()
+  await page.locator('.toast-close').first().click()
+  await page.locator('.toast').first().waitFor({ state: 'detached' })
+}
+
+let server = start()
+let failed = true
+try {
+  const setup = await setupLink(server)
+  const browser = await chromium.launch()
+  const { page } = await open(browser)
+
+  await step(page, '小安建立管理員帳號，設定分成個人和伺服器兩組', async () => {
+    await page.goto(setup)
+    await page.locator('input[name="username"]').fill('ann')
+    await page.locator('input[name="displayName"]').fill('小安')
+    await page.getByRole('button', { name: '建立並登入' }).click()
+    await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+    for (const name of serverPages) {
+      await openSettings(page, name)
+      await settingsDialog(page).getByText('讀取中…').first().waitFor({ state: 'detached' })
+      const bad = await checkIconsOpaque(page)
+      assert(bad.length === 0, `${name}: ${bad.join('; ')}`)
+    }
+    const groups = await settingsDialog(page).getByRole('navigation').getByRole('heading').allTextContents()
+    assert(groups.join() === '個人,伺服器', groups.join())
+  })
+
+  await step(page, '檔案上限：看不懂的值說明原因並移到那一格，好的值存了就看得到，也能改回預設', async () => {
+    await openSettings(page, '檔案')
+    const max = region(page, '檔案大小').getByLabel('單一檔案', { exact: true })
+    assert((await max.inputValue()) === '2048', await max.inputValue())
+    await max.fill('很大')
+    await save(page, '檔案大小')
+    await region(page, '檔案大小')
+      .getByText(/要填 1 到 \d+ 的整數/)
+      .waitFor()
+    assert(await max.evaluate((el) => el === document.activeElement), 'the wrong field has the focus')
+    await max.fill('1024')
+    assert(
+      (await region(page, '檔案大小')
+        .getByText(/要填 1 到/)
+        .count()) === 0,
+      'the error goes as it is corrected',
+    )
+    await save(page, '檔案大小')
+    await saved(page)
+    await page.reload()
+    assert((await max.inputValue()) === '1024', 'it stays after a reload')
+    await region(page, '檔案大小').getByRole('button', { name: '「單一檔案」改回預設' }).click()
+    await saved(page)
+    assert((await max.inputValue()) === '2048', 'and goes back')
+  })
+
+  await step(page, '網址：不能拿掉正在用的，加上去的立刻能用', async () => {
+    await openSettings(page, '網址和代理')
+    const form = region(page, '網址和反向代理')
+    const origins = form.getByLabel('網址', { exact: true })
+    await origins.fill(OTHER)
+    await save(page, '網址和反向代理')
+    await form.getByText(`要包含你現在用的網址 ${BASE}`).waitFor()
+    assert((await answers(OTHER)) === 403, 'not open at the other address yet')
+    await origins.fill(`${BASE}\n${OTHER}`)
+    await save(page, '網址和反向代理')
+    await saved(page)
+    assert((await answers(OTHER)) === 200, 'open there at once')
+    assert((await answers(BASE)) === 200, 'and still here')
+  })
+
+  await step(page, '反向代理：填的時候就看得到 Aina 會看到哪個位址，看不出來時先問', async () => {
+    const form = region(page, '網址和反向代理')
+    await form.getByText(/Aina 現在看到你的位址是 /).waitFor()
+    await form.getByLabel('反向代理', { exact: true }).fill('1')
+    await form.getByLabel('網址', { exact: true }).focus()
+    await form.getByText('這樣設，Aina 看不出你的位址').waitFor()
+    await save(page, '網址和反向代理')
+    const ask = form.getByRole('region', { name: '儲存前請先確認' })
+    await ask.getByText(/登入次數就不能依位址限制/).waitFor()
+    await ask.scrollIntoViewIfNeeded()
+    await shot(page, 'address')
+    await ask.getByRole('button', { name: '先不要' }).click()
+    await page.reload()
+    assert((await form.getByLabel('反向代理', { exact: true }).inputValue()) === '', 'nothing was saved')
+  })
+
+  const sso = region(page, 'SSO')
+  await step(page, 'SSO：密鑰錯的測試不過，對的可以試登入，試完才儲存，不用重新啟動', async () => {
+    await openSettings(page, '登入和 SSO')
+    await sso.getByLabel('身分服務的網址').fill(idp.issuer)
+    await sso.getByLabel('Client ID').fill(clientId)
+    await sso.getByLabel('Client secret').fill('not-the-secret')
+    await sso.getByLabel('按鈕上的名稱').fill('Pocket ID')
+    await sso.getByText('群組', { exact: true }).click()
+    await sso.getByLabel('可以自己加入的群組').fill(family.name)
+    await sso.getByLabel('管理員群組').fill(admins.name)
+    await sso.getByRole('button', { name: '測試連線' }).click()
+    await sso.getByText('身分服務不接受這組 client ID 和 secret').waitFor()
+    assert((await sso.getByRole('button', { name: '試登入一次' }).count()) === 0, 'nothing to try yet')
+
+    await sso.getByLabel('Client secret').fill(idp.clientSecret)
+    await sso.getByRole('button', { name: '測試連線' }).click()
+    idp.signIn(ann)
+    await sso.getByRole('button', { name: '試登入一次' }).click()
+    await sso.getByText('試登入成功：小安').waitFor()
+    assert(page.url() === `${BASE}/admin/login`, page.url())
+    assert((await sso.getByLabel('Client ID').inputValue()) === clientId, 'what was entered is back')
+    await sso.getByText('試登入成功：小安').scrollIntoViewIfNeeded()
+    await shot(page, 'sso-tried')
+    const before = (await fetch(`${BASE}/auth/methods`).then((r) => r.json())) as { sso: unknown }
+    assert(before.sso === null, 'not saved yet')
+    await sso.getByRole('button', { name: '儲存 SSO 設定' }).click()
+    await saved(page)
+    const after = (await fetch(`${BASE}/auth/methods`).then((r) => r.json())) as { sso: { name: string } | null }
+    assert(after.sso?.name === 'Pocket ID', JSON.stringify(after))
+  })
+
+  await step(page, '密鑰只說已設定，換身分服務時要重新填', async () => {
+    await page.reload()
+    await sso.getByText('已設定', { exact: true }).waitFor()
+    const listed = JSON.stringify(await call(page, 'admin.server_settings', {}))
+    assert(!listed.includes(idp.clientSecret), 'the answer has no secret')
+    await sso.getByLabel('身分服務的網址').fill('http://localhost:9/')
+    await sso.getByRole('button', { name: '測試連線' }).click()
+    await sso.getByText(/換了身分服務，請重新填 client secret/).waitFor()
+    await page.reload()
+  })
+
+  await step(page, '小布用 SSO 登入就有帳號，但看不到也改不了伺服器的設定', async () => {
+    const other = await open(browser)
+    idp.signIn(bob)
+    await other.page.goto(BASE)
+    await other.page.getByRole('button', { name: '用 Pocket ID 登入' }).click()
+    await other.page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+    await openSettings(other.page, '個人資料')
+    const names = await settingsDialog(other.page).getByRole('navigation').getByRole('button').allTextContents()
+    assert(!names.some((n) => serverPages.some((p) => p === n.trim())), names.join())
+    for (const [name, input] of [
+      ['admin.server_settings', {}],
+      ['admin.setting_changes', {}],
+      ['admin.update_server_settings', { changes: { 'files.max_mb': '1' } }],
+    ] as const) {
+      const refused = await call(other.page, name, input).then(
+        () => 'done',
+        (e: Error) => e.message,
+      )
+      assert(refused.includes('not_found'), `${name}: ${refused}`)
+    }
+    await other.context.close()
+  })
+
+  await step(page, '瀏覽器：關掉立刻生效，再打開也是', async () => {
+    await openSettings(page, '瀏覽器')
+    const form = region(page, '開關和上限')
+    await form.getByRole('checkbox', { name: '提供瀏覽器' }).uncheck()
+    await save(page, '開關和上限')
+    await saved(page)
+    await settingsDialog(page).getByText('管理員沒有開啟瀏覽器').waitFor()
+    await form.getByRole('checkbox', { name: '提供瀏覽器' }).check()
+    await form.getByLabel('一個瀏覽器的記憶體').fill('3072')
+    await save(page, '開關和上限')
+    await saved(page)
+    await settingsDialog(page).getByText('管理員沒有開啟瀏覽器').waitFor({ state: 'detached' })
+    await shot(page, 'browser')
+  })
+
+  await step(page, '紀錄寫得出誰改了什麼，沒有密鑰的內容；啟動前決定的只能看', async () => {
+    await openSettings(page, '紀錄和其他')
+    const changes = region(page, '修改紀錄').getByRole('listitem')
+    await changes.filter({ hasText: 'Client secret' }).getByText('更換了').waitFor()
+    await changes.filter({ hasText: '單一檔案' }).getByText('從「2048 MB」改成「1024 MB」').waitFor()
+    const all = (await settingsDialog(page).textContent()) ?? ''
+    assert(!all.includes(idp.clientSecret), 'no secret in the record')
+    const startup = region(page, '只能在啟動前決定的')
+    await startup.getByText(`AINA_DATA = ${dataDir}`).waitFor()
+    assert((await startup.locator('input, textarea, select, button').count()) === 0, 'read only')
+    await shot(page, 'other')
+  })
+
+  await step(page, '手機和深色：每一頁都放得下', async () => {
+    const phone = await open(browser, { mobile: true, dark: true, state: await page.context().storageState() })
+    await phone.page.goto(`${BASE}/admin/login`)
+    for (const name of serverPages) {
+      await openSettings(phone.page, name)
+      await phone.page.waitForTimeout(300)
+      await checkNoOverflow(phone.page, '.settings-body')
+      const bad = await checkIconsOpaque(phone.page)
+      assert(bad.length === 0, `${name}: ${bad.join('; ')}`)
+      await shot(phone.page, `mobile-${serverPages.indexOf(name)}`)
+    }
+    await openSettings(phone.page, '登入和 SSO')
+    await region(phone.page, 'SSO').scrollIntoViewIfNeeded()
+    await shot(phone.page, 'sso-mobile-dark')
+    await phone.context.close()
+  })
+
+  await step(page, '重新啟動後都還在', async () => {
+    await stopServer(server)
+    server = start()
+    await server.ready
+    assert((await answers(OTHER)) === 200, 'the address')
+    await page.goto(`${BASE}/admin/browser`)
+    const memory = region(page, '開關和上限').getByLabel('一個瀏覽器的記憶體')
+    assert((await memory.inputValue()) === '3072', 'the limit')
+  })
+
+  await step(page, '伺服器指令在執行中救得回來', async () => {
+    const list = command()
+    assert(list.includes('sso.issuer') && !list.includes(idp.clientSecret), 'the list names settings, not the secret')
+    command('reset', 'origins')
+    await eventually('the other address is closed again', async () => (await answers(OTHER)) === 403)
+    command('reset', 'sso')
+    await eventually('SSO is off again', async () =>
+      fetch(`${BASE}/auth/methods`).then(async (r) => ((await r.json()) as { sso: unknown }).sso === null),
+    )
+    await openSettings(page, '紀錄和其他')
+    await region(page, '修改紀錄')
+      .getByText(/伺服器指令 · /)
+      .first()
+      .waitFor()
+  })
+
+  await browser.close()
+  failed = false
+} finally {
+  await stopServer(server)
+  await idp.stop()
+  if (failed) console.log(server.log())
+  rmSync(dataDir, { recursive: true, force: true })
+}
+finish()

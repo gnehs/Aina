@@ -220,7 +220,7 @@ try {
   })
 
   await step('管理頁提醒還沒有 SCIM，而且還不能開「只允許 SSO 登入」', async () => {
-    await openSettings(admin.page, '登入設定')
+    await openSettings(admin.page, '登入和 SSO')
     await admin.page.getByText(/還沒有設定 SCIM。在 Pocket ID 停用或移除的人，還要到「帳號和邀請」手動停用/).waitFor()
     assert(await admin.page.getByRole('checkbox', { name: /只允許 SSO 登入/ }).isDisabled(), 'SSO-only is not open yet')
     await admin.page.getByRole('button', { name: '到「登入方式」連結' }).waitFor()
@@ -313,7 +313,7 @@ try {
   })
 
   await step('產生 SCIM token，同步後管理頁顯示名冊', async () => {
-    await openSettings(admin.page, '登入設定')
+    await openSettings(admin.page, '登入和 SSO')
     await admin.page.getByRole('button', { name: '產生 token' }).click()
     token = await admin.page.getByRole('textbox', { name: 'SCIM token' }).inputValue()
     assert(token.startsWith('aina_scim_'), 'a SCIM token')
@@ -365,7 +365,7 @@ try {
     const row = admin.page.getByRole('list', { name: '帳號' }).getByRole('listitem').filter({ hasText: '小貓' })
     await row.getByRole('button', { name: '停用帳號', exact: true }).click()
     await row.getByText('已停用', { exact: true }).waitFor()
-    await openSettings(admin.page, '登入設定')
+    await openSettings(admin.page, '登入和 SSO')
     const warning = admin.page.getByText(/產生這把 token 的「小貓」已經不是啟用中的管理員/)
     await warning.waitFor()
     await checkIconsOpaque(admin.page)
@@ -380,7 +380,7 @@ try {
 
   await step('小安先用 SSO 登入一次，才能開「只允許 SSO 登入」', async () => {
     idp.signIn(people.ann)
-    await openSettings(admin.page, '登入設定')
+    await openSettings(admin.page, '登入和 SSO')
     await admin.page.getByRole('button', { name: '用 Pocket ID 登入' }).click()
     const only = admin.page.getByRole('checkbox', { name: /只允許 SSO 登入/ })
     // Enabled only on the page that comes back after the trip.
