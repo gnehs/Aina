@@ -101,7 +101,7 @@ type Desk = {
   readonly wakers: Set<() => void>
   /** The login the person last used here, for what they download themselves. */
   grantee: Grantee | null
-  /** Downloads that were turned down when they began, however they end. */
+  /** Downloads that were turned down when they began, until nothing more can be said of them. */
   readonly refused: Set<string>
 }
 
@@ -472,19 +472,24 @@ export function createBrowser(deps: BrowserDeps) {
     const agentId = d.lane === 'owner' ? null : (d.lane as AgentId)
     const lane = agentId && desk.lanes.get(agentId)
     const host = hostOf(desk.tabs.find((t) => t.id === d.tab)?.url ?? '')
-    const drop = () => void quietly(link?.ask('drop_file', { profile: desk.key, id: d.id }))
+    const drop = async () => {
+      await quietly(link?.ask('drop_file', { profile: desk.key, id: d.id }))
+      desk.refused.delete(d.id)
+    }
     const done = (fileId: string | null, problem: string | null) => {
       if (lane) lane.downloads.push({ name: d.name, fileId, problem })
-      note(desk, agentId, problem ? 'download_failed' : 'download', { label: d.name, host, reason: problem })
-      drop()
+      // One that keeps failing is one line, or a page could push everything else out of the record.
+      const kind = problem ? 'download_failed' : 'download'
+      note(desk, agentId, kind, { label: d.name, host, reason: problem }, problem !== null)
+      void drop()
     }
-    if (d.state !== 'started' && desk.refused.delete(d.id)) return drop()
+    if (d.state !== 'started' && desk.refused.has(d.id)) return
     const why = whyNoDownload(desk, d)
     if (why !== null) {
       if (d.state === 'started') desk.refused.add(d.id)
       // Its name is the page's to choose: out of what the person is typing right now, for one.
       if (agentId && aina.browserState(agentId, desk.projectId) !== 'human') return done(null, why)
-      return drop()
+      return void drop()
     }
     if (d.state === 'started') return
     if (d.state === 'too_big') return done(null, text.browser.downloadTooBig)

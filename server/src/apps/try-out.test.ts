@@ -156,7 +156,11 @@ function program() {
     async ask(name, input, body) {
       const i = input as Requests['navigate']['in'] & Requests['app_answer']['in'] & Requests['take_file']['in']
       const tab = `t${opened.length + 1}`
-      if (name === 'drop_file') dropped.push(i.id)
+      if (name === 'drop_file') {
+        dropped.push(i.id)
+        // What the program said before it hears this is still on its way.
+        await new Promise(() => undefined)
+      }
       if (name === 'app_answer') waiting.get(i.ask)?.({ head: i.head, body: Buffer.from(body ?? []) })
       if (name === 'navigate' && i.app) opened.push({ profile: i.profile, app: i.app, tab })
       const at = { id: tab, lane: i.lane, url: 'http://a.test/', title: '', loading: false, opener: null, app: null }
