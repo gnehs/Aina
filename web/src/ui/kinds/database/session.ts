@@ -196,6 +196,12 @@ export class TableSession {
     return next
   }
 
+  /** An edit that was still open when the table, or the right to change it, went away. */
+  private keep() {
+    if (this.state.phase === 'missing') this.strand('gone')
+    else if (!this.editable) this.strand('readOnly')
+  }
+
   private strand(why: StrandedWork['why']) {
     const t = text.database.strandedCell
     const lines = [...this.pending].flatMap(([id, p]) =>
@@ -486,6 +492,7 @@ export class TableSession {
         who: null,
       }
       this.set({ clashes: [...this.state.clashes, clash] })
+      this.keep()
       void this.nameWriters(new Set([rowId]))
       return
     }
@@ -498,6 +505,7 @@ export class TableSession {
     if (sameValue(value, base) && sameValue(base, known) && !p.create && sent.length === 0) p.cells.delete(columnId)
     if (!p.create && !p.move && p.cells.size === 0) this.pending.delete(rowId)
     this.render()
+    this.keep()
     void this.save()
   }
 

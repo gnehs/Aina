@@ -28,7 +28,7 @@ import {
   readCell,
 } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
-import { Chip } from './values'
+import { CellContent, Chip } from './values'
 
 const t = text.database.edit
 
@@ -57,6 +57,7 @@ function useTyped({ column, value, onCommit, onCancel, onRefused }: TypedProps) 
   const composing = useRef(false)
   const settled = useRef(false)
   const latest = useRef(draft)
+  const [opened] = useState(draft)
 
   const finish = (leave: Leave, closing: boolean) => {
     if (settled.current) return
@@ -70,6 +71,17 @@ function useTyped({ column, value, onCommit, onCancel, onRefused }: TypedProps) 
       onCancel()
     }
   }
+  // The page can go away under the editor, when its project does, without the field losing focus first.
+  const leaving = useRef(finish)
+  useEffect(() => {
+    leaving.current = finish
+  })
+  useEffect(
+    () => () => {
+      if (latest.current !== opened) leaving.current('stay', true)
+    },
+    [opened],
+  )
   return {
     wrong,
     finish,
@@ -180,6 +192,19 @@ export function TypedPanel(props: TypedProps & { closing: React.RefObject<(() =>
         </button>
       </div>
     </form>
+  )
+}
+
+/** All of what a cell holds, for someone who may read the table but not change it. */
+export function FullCell({ column, value }: { column: Column; value: CellValue | null }) {
+  return column.type === 'url' && typeof value === 'string' ? (
+    <a className="db-full" href={value} target="_blank" rel="noopener noreferrer">
+      {value}
+    </a>
+  ) : (
+    <div className="db-full">
+      <CellContent value={value ?? undefined} column={column} />
+    </div>
   )
 }
 

@@ -1,5 +1,18 @@
 /**
- * Databases in headless Chromium against a real server.
+ * Databases in headless Chromium against a real server, with a real MCP client. 小安 fills in a list of
+ * sights with the keyboard, the mouse and an input method (CDP composition events), adds columns of every
+ * type, sorts, filters and sums. An agent queries, writes and is told how to fix its mistakes. Changing a
+ * type says first how many cells it touches, and undo brings them back. Two browsers edit one row: both
+ * cells stay, and for one same cell the later person sees both versions. Offline edits wait. The command
+ * palette finds a row and jumps to it. 小明, who may only read, sees all of a cell; he is given the right
+ * to edit, and removed while typing, and can still copy what was not saved. A phone-width, dark table.
+ * Also measured: opening, scrolling, editing and sorting 10,000 rows.
+ *
+ * Screenshots go to web/out/database/, the chosen ones to docs/decisions/assets/database-*.png. Exits
+ * non-zero on any failed step or console error (CSP violations included).
+ *
+ *   bun run --cwd web verify     build, then check (runs last)
+ *   VERIFY_PORT=4000 bun scripts/verify-database.ts    when the default port is taken
  */
 import { type ChildProcess, spawn } from 'node:child_process'
 import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
@@ -19,10 +32,25 @@ const BASE = `http://localhost:${PORT}`
 const PROJECT = '京都旅行'
 const AGENT = 'Rakazo'
 
-/** Statuses the app gets on purpose: a conflict on save, a request while offline. */
-const EXPECTED = /Failed to load resource: (the server responded with a status of (409)|net::ERR_INTERNET_DISCONNECTED)/
+const MING = { username: 'ming', displayName: '小明', password: 'verify-only-password-3' }
 
-const PUBLISH: Record<string, string> = {}
+/** Statuses the app gets on purpose: a conflict on save, a project one was removed from, a request while offline. */
+const EXPECTED =
+  /Failed to load resource: (the server responded with a status of (404|409)|net::ERR_INTERNET_DISCONNECTED)/
+
+const PUBLISH: Record<string, string> = {
+  table: 'database-table',
+  filter: 'database-filter',
+  retype: 'database-retype',
+  history: 'database-history',
+  conflict: 'database-conflict',
+  offline: 'database-offline',
+  search: 'database-search',
+  stranded: 'database-stranded',
+  'mobile-dark': 'database-mobile-dark',
+  'mobile-edit': 'database-mobile-edit',
+  'ten-thousand': 'database-ten-thousand',
+}
 
 type StepResult = { step: string; ok: boolean; detail?: string }
 
@@ -132,6 +160,13 @@ async function checkIconsOpaque(page: Page): Promise<string[]> {
     return [...new Set(bad)]
   })
 }
+
+/** 「小安把你加進了…」, when it is there. */
+const dismissNotice = (page: Page) =>
+  page
+    .getByRole('button', { name: '知道了' })
+    .click({ timeout: 1000 })
+    .catch(() => {})
 
 async function dismissToasts(page: Page) {
   for (const close of await page.locator('.toast button').all()) await close.click().catch(() => {})
@@ -410,6 +445,7 @@ try {
     const bad = await checkIconsOpaque(page)
     assert(bad.length === 0, bad.join('; '))
     await page.mouse.move(700, 600)
+    await page.locator('.db-scroll').evaluate((el) => el.scrollTo({ left: 0 }))
     await shot(page, 'table')
   })
 
@@ -774,6 +810,67 @@ try {
     await page.getByRole('checkbox', { name: '官網' }).click()
     await page.keyboard.press('Escape')
     await header(page, '官網').waitFor()
+  })
+
+  await step('只能看的人看得到整格內容、改不了；打字打到一半被移出專案，沒存到的字還能複製', async () => {
+    const invite = await call<{ path: string }>(ann.page, 'admin.create_invite', {
+      username: MING.username,
+      isAdmin: false,
+    })
+    const ming = await open(browser)
+    try {
+      const { page } = ming
+      await page.goto(`${BASE}${invite.path}`)
+      await page.locator('input[name="displayName"]').fill(MING.displayName)
+      await page.locator('input[name="password"]').fill(MING.password)
+      await page.getByRole('button', { name: '用密碼建立帳號' }).click()
+      await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+      const { members } = await call<{ members: { userId: string; username: string }[] }>(ann.page, 'members.add', {
+        projectId,
+        username: MING.username,
+        role: 'view',
+      })
+      const userId = members.find((m) => m.username === MING.username)?.userId
+      assert(userId, '小明 is a member')
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      await page.goto(tableUrl)
+      await grid(page).waitFor()
+      assert((await grid(page).getAttribute('aria-readonly')) === 'true', 'the grid says it is read-only')
+      const full = await cellText(page, 1, '名稱')
+      await (await cell(page, 1, '名稱')).click()
+      await page.keyboard.press('Enter')
+      await panel(page).getByText(full).waitFor()
+      assert((await page.locator('.db textarea, .db-editor textarea').count()) === 0, 'nothing to type in')
+      assert((await page.getByRole('button', { name: '新增一列' }).count()) === 0, 'no way to add a row')
+      const bad = await checkIconsOpaque(page)
+      assert(bad.length === 0, bad.join('; '))
+      await dismissNotice(page)
+      await shot(page, 'read-only')
+      await page.keyboard.press('Escape')
+      await panel(page).waitFor({ state: 'detached' })
+
+      await call(ann.page, 'members.set_role', { projectId, userId, role: 'use' })
+      await page.reload()
+      await grid(page).waitFor()
+      await (await cell(page, 1, '名稱')).click()
+      await editor(page).waitFor()
+      await page.keyboard.press(`${mod}+A`)
+      await page.keyboard.type('小明打到一半')
+      await call(ann.page, 'members.remove', { projectId, userId })
+      const card = page.locator('.stranded')
+      await card.waitFor({ timeout: 10000 })
+      const said = (await card.textContent()) ?? ''
+      assert(said.includes('景點清單') && said.includes('不在這個專案裡'), `says what and why: ${said}`)
+      const kept = await card.getByRole('textbox').inputValue()
+      assert(kept.includes('小明打到一半') && kept.includes('名稱'), `kept: ${kept}`)
+      await dismissNotice(page)
+      await shot(page, 'stranded')
+      await card.getByRole('button', { name: '不需要了' }).click()
+      await card.waitFor({ state: 'detached' })
+      assert((await query()).rows[0]?.cells.名稱 === full, 'nothing of it was saved')
+    } finally {
+      await ming.close()
+    }
   })
 
   await step('手機寬度、深色：橫向捲動、第一欄固定，點格子有大的編輯區', async () => {
