@@ -76,8 +76,11 @@ export type FileDeps = {
   readonly resume: (grantee: Grantee) => Session | null
   /** kinds/files: the version's row. null when it, or its file, is not there or is deleted. */
   readonly locate: (view: ReadView, fileId: FileId, version: number | null) => FileVersion | null
-  /** kinds/files: makes the app's folder if it has none, and refuses when no more files fit in it. */
-  readonly prepareFolder: (tx: WriteTx, app: AppUpload) => void
+  /**
+   * kinds/files: makes the app's folder if it has none, and refuses when no more files fit in it or when
+   * the place asked for in it is another app's. That is asked again when the file is listed: folders move.
+   */
+  readonly prepareFolder: (tx: WriteTx, app: AppUpload, folder: string) => void
 }
 
 /** A complete file about to enter the list. Its bytes are already in place under `sha256`. */
@@ -330,7 +333,7 @@ export function createFiles(deps: FileDeps) {
       const { folder, name, size, replace } = input
       const app = { ...(h.session.app?.page ?? fail.notFound()), replace }
       refuseUnlessFits(h.project.id, size)
-      commit(h, meta, h.view().basis(), (tx) => deps.prepareFolder(tx, app))
+      commit(h, meta, h.view().basis(), (tx) => deps.prepareFolder(tx, app, folder))
       const r = open(
         h,
         meta,

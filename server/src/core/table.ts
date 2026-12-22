@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { AppFolder } from './apps'
 import type { NodeId, Rev } from './ids'
 
 /** Tracked columns hold only these. Booleans are 0/1, JSON is a string. */
@@ -57,6 +58,8 @@ export type Reach = {
   findNode(id: NodeId): object | null
   /** Whether they see all rows that belong to no node, which are the file library's. An app may see some. */
   wholeProject(): boolean
+  /** The folder of the app they come through; null for everyone else. */
+  appFolder(): AppFolder | null
 }
 
 /**

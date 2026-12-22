@@ -2,7 +2,9 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { filePolicy } from '../actions/files'
 import type { NodeId, ProjectId } from '../core/ids'
+import { limits } from '../kinds/database/model'
 import { appFileLimits } from '../kinds/files/library'
+import { appFoldersTable } from '../kinds/files/tables'
 import { checkout, createNode, openTo, overview, publish, type ServedWorld, serveWorld, visitor } from '../testing/apps'
 import { bytesOf, filesClient } from '../testing/files'
 import { cleanupTempDirs } from '../testing/tmp'
@@ -297,6 +299,43 @@ describe('the folder follows the app', () => {
     expect(await paths(files)).toEqual(['/一.txt', '法務/合約.txt', '相片牆/二.txt'].sort())
   })
 
+  test('nor given the name of a folder Aina saves into herself', async () => {
+    const { app, files } = await setup(['匯出'])
+    const p = await using(bo, app.url)
+    await p.upload('一.txt', '一')
+    expect(await paths(files)).toEqual(['匯出 (2)/一.txt'])
+    for (const to of ['匯出', '瀏覽器下載']) {
+      await expect(files.write('files.move_folder', { from: '匯出 (2)', to })).rejects.toThrow(
+        'Aina 自己放檔案的資料夾',
+      )
+    }
+    await files.write('files.move_folder', { from: '匯出 (2)', to: '備份/匯出' })
+    expect(await p.list()).toEqual(['一.txt'])
+  })
+
+  test('its files moved to the top and a new folder begun, undoing the move says why it cannot be the old one', async () => {
+    const { app, files, project } = await setup(['相片牆'])
+    const p = await using(bo, app.url)
+    await p.upload('一.txt', '一')
+    await files.write('files.move_folder', { from: '相片牆', to: '牆' })
+    await files.write('files.move_folder', { from: '牆', to: '' })
+    const { changes } = await s.world.ok<{ changes: { id: string }[] }>(ann.session, 'history.list_changes', {
+      projectId: project,
+      limit: 1,
+    })
+    await p.upload('二.txt', '二')
+    const undo = (resolutions: object[]) =>
+      s.world.invoke(ann.session, 'history.undo', { projectId: project, changeId: changes[0]?.id, resolutions })
+    const refused = await undo([])
+    if (refused.ok || refused.error.code !== 'undo_conflict') throw new Error(JSON.stringify(refused))
+    const [clash] = refused.error.conflicts
+    expect(clash).toMatchObject({ table: appFoldersTable.name, rule: expect.stringContaining('後來有了新的資料夾') })
+    // The files go back without the folder being the app's again.
+    expect(await undo([{ table: clash?.table, key: clash?.key, choice: 'keep' }])).toMatchObject({ ok: true })
+    expect(await paths(files)).toEqual(['牆/一.txt', '相片牆/二.txt'].sort())
+    expect(await p.list()).toEqual(['二.txt'])
+  })
+
   test('everything in it deleted, the next file goes to the same place; undoing the first file keeps the folder', async () => {
     const { app, files, project } = await setup(['相片牆'])
     const p = await using(bo, app.url)
@@ -430,6 +469,34 @@ describe('nothing outside its folder', () => {
     )
   })
 
+  test('a write refused because of someone else says nothing of what is above its folder', async () => {
+    for (const manifest of [{}, { files: true }]) {
+      const { app, files, clock } = await setup(['相片牆'], manifest)
+      const p = await using(bo, app.url)
+      const file = await p.upload('一.txt', '一', { folder: '照片' })
+      const basis = await clock()
+      await files.write('files.move_folder', { from: '相片牆', to: '裁員名單/相片牆' })
+      for (const [action, input] of [
+        ['files.rename', { fileId: file.id, name: '二.txt' }],
+        ['files.delete', { fileIds: [file.id] }],
+      ] as const) {
+        const { status, body } = await p.api(action, { basis, ...input })
+        expect(status).toBe(409)
+        expect(body.error).toMatchObject({ code: 'conflict', rows: [{ current: { folder: '照片', name: '一.txt' } }] })
+        expect(JSON.stringify(body)).not.toContain('裁員')
+      }
+    }
+    // No write of an app changes this row once it is there. If one ever does, it is told the same way.
+    const own = { path: '裁員名單/牆', holds: (f: string) => f === '裁員名單/牆', taken: () => false }
+    const reader = { get: () => null, list: () => [], findNode: () => null, wholeProject: () => false }
+    const row = { folder_id: 'afd_1', node_id: 'nd_1', folder: '裁員名單/牆' }
+    expect(appFoldersTable.shown?.(row, { ...reader, appFolder: () => own })).toEqual({
+      folder_id: 'afd_1',
+      node_id: '',
+      folder: '',
+    })
+  })
+
   test("another app's folder inside its own is not its own", async () => {
     const { apps, files, clock } = await setup(['甲', '乙'])
     const [a, b] = await Promise.all(apps.map((x) => using(ann, x.url)))
@@ -440,7 +507,12 @@ describe('nothing outside its folder', () => {
     expect(await a.list()).toEqual(['甲.txt'])
     expect((await a.read(theirs.id, 1)).status).toBe(404)
     expect((await a.api('files.delete', { basis: await clock(), fileIds: [theirs.id] })).status).toBe(404)
-    await expect(a.upload('乙.txt', '蓋掉', { folder: '乙', replace: true })).rejects.toThrow()
+    // Said before anything of the file is sent, and again at the end for a folder that moved there meanwhile.
+    expect((await a.start('乙.txt', 6, { folder: '乙', replace: true })).status).toBe(404)
+    expect((await a.start('乙.txt', 6, { folder: '乙/裡面' })).status).toBe(404)
+    const early = await openUpload(a, '丙.txt', 3, { folder: '搬來的' })
+    await files.write('files.move_folder', { from: '甲/乙', to: '甲/搬來的' })
+    expect((await a.send(early, 0, '丙')).status).toBe(404)
     expect(await b.list()).toEqual(['乙.txt'])
     expect(await (await b.read(theirs.id)).text()).toBe('乙')
   })
@@ -687,6 +759,15 @@ describe('beside the rows it keeps', () => {
     )
     expect((await write(null)).status).toBe(200)
     expect(await stored()).toEqual([`薪資.txt (${secret.id})`])
+
+    // Together with the ones it cannot see there is one too many: it is told, and none of them goes.
+    const more: string[] = []
+    while (more.length < limits.links) more.push((await p.upload(`${more.length}`, `${more.length}`)).id)
+    const refused = await write(more)
+    expect([refused.status, JSON.stringify(refused.body)]).toEqual([422, expect.stringContaining('最多放')])
+    expect(await stored()).toEqual([`薪資.txt (${secret.id})`])
+    expect((await write(more.slice(1))).status).toBe(200)
+    expect(await stored()).toHaveLength(limits.links)
   })
 })
 

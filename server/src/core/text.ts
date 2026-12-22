@@ -351,6 +351,7 @@ export const text = {
     badRange: (range: string) => `範圍「${range}」看不懂。請用 A1 寫法，例如 B3 或 B3:D10`,
     outOfRange: (range: string, rows: number, cols: string) =>
       `範圍「${range}」超出工作表（目前 ${rows} 列，欄到 ${cols}）。請先插入列或欄，或重新讀取`,
+    own: '自己在 basis 之後寫過的版本（回應裡的 change.rev）。最後由這些版本改過的格子不算衝突。',
     valuesShape: (rows: number, cols: number) =>
       `values 要是 ${rows} 列、每列 ${cols} 個值的二維陣列，和範圍的大小相同`,
     unknownMutation: (id: string) => `不支援的試算表操作（${id}）。畫面會回到伺服器上的內容`,
@@ -786,6 +787,10 @@ export const text = {
       alreadyCurrent: '這個版本的內容和目前的一樣，不需要取回',
       folderIntoItself: '不能把資料夾搬進它自己裡面',
       appFolderTaken: (folder: string) => `「${folder}」裡已經有其他檔案，APP 的資料夾不能和它合併。請換一個名稱或位置`,
+      appFolderReserved: (folder: string) =>
+        `「${folder}」是 Aina 自己放檔案的資料夾，APP 的資料夾不能用這個名稱。請換一個名稱或位置`,
+      appFolderReplaced: (folder: string) =>
+        `「${folder}」原本是一個 APP 的資料夾，那個 APP 後來有了新的資料夾，不能再把這個給它`,
       appFolderInUse: 'APP 的資料夾裡還有檔案，不能取消它們的關係',
       appFolderFull: (max: number) => `這個 APP 的資料夾已經有 ${max} 個檔案，放不下了。請先刪掉一些`,
       tooManyAppUploads: (max: number) => `你在這個 APP 同時進行的上傳太多了（最多 ${max} 個），請等一些傳完再試`,
