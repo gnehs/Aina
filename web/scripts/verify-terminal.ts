@@ -314,7 +314,8 @@ try {
 
   await step(page, '切換分頁再回來，程式問過終端機的話不會再回答一次，也不會漏字', async () => {
     const other = tabs.getByRole('tab').filter({ hasNotText: '我的 shell' }).last()
-    await enter('printf \'\\e[c\'; read -rsd c a; echo -n "answered "; echo -n $a | wc -c | tr -d " "')
+    // No pipe in it: macOS's bash now and then writes "child setpgid: Operation not permitted" for one.
+    await enter(`printf '\\e[c'; read -rsd c a; echo "answered \${#a}"`)
     // Asked while the person looks, it is answered: ESC [ ? 1 ; 2, up to the c.
     await sees(page, 'answered 6')
     await enter("printf '\\e[c\\e[6n\\e]11;?\\a'; read -rs -t 1 -n 100 a; clear; echo ready")
