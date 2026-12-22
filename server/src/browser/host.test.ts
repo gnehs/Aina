@@ -1,5 +1,5 @@
 /** The browser program with a real Chromium and local websites. */
-import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, test as bunTest, describe, expect, setDefaultTimeout } from 'bun:test'
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,7 +12,7 @@ import type { ActResult, Events, HumanInput, Requests, TabInfo } from './protoco
 setDefaultTimeout(30_000)
 const exe = findChromium(process.env.AINA_CHROMIUM ?? null)
 
-test('reads a process from /proc whatever it is called', () => {
+bunTest('reads a process from /proc whatever it is called', () => {
   const stat = `4242 (a) b (c) S 17 4242 4242 0 -1 4194304 900 0 0 0 5 3 0 0 20 0 9 0 12345 99999744 2500 18446744073709551615`
   expect(parseStat(stat)).toEqual({ pid: 4242, parent: 17, session: 4242, residentKb: 10_000 })
 })
@@ -84,12 +84,33 @@ describe.skipIf(!exe)('browser program', () => {
       .split('\n')
       .filter((l) => l.includes(`--user-data-dir=${dir}`))
 
+  /** Set while a test runs, and left set by one that failed or ran out of time. */
+  let unfinished: object | null = null
+  const test = (name: string, work: () => Promise<void> | void, ms?: number) =>
+    bunTest(
+      name,
+      async () => {
+        const mine = {}
+        unfinished = mine
+        await work()
+        if (unfinished === mine) unfinished = null
+      },
+      ms,
+    )
+
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), 'aina-browser-test-'))
     sites = startWebsites()
     link = start()
   })
   afterEach(async () => {
+    if (unfinished) {
+      // When a test runs out of time, bun ends every program started so far, the one all tests share
+      // too, and the test itself goes on. A new program, once the old one is gone, keeps that from the next test.
+      await link.stop()
+      link = start()
+      await link.ask('wipe', { profile })
+    }
     await link.ask('close_lane', { profile, lane })
   })
   afterAll(async () => {
@@ -444,7 +465,8 @@ describe.skipIf(!exe)('browser program', () => {
       await closing
       await link.ask('close_lane', { profile, lane })
     }
-  }, 30_000)
+    // Thirteen browsers are started and closed one after another.
+  }, 180_000)
 
   test('opens only the web: no files, no browser pages', async () => {
     for (const url of [
@@ -640,20 +662,27 @@ describe.skipIf(!exe)('browser program', () => {
     const p = 'u_idle/p_one'
     const tabs = async () => (await quick.ask('tabs', { profile: p })).value
     try {
-      const at = { profile: p, lane, person: false }
-      const tab = (await quick.ask('navigate', { ...at, tab: null, url: `${sites.url}/menu` })).value.id
+      // Made by the other program, which does not close it meanwhile, and left asleep.
+      const page = { profile: p, lane, tab: null, url: `${sites.url}/menu`, person: false }
+      const tab = (await link.ask('navigate', page)).value.id
+      await link.ask('sleep', { profile: p })
+      // While somebody watches it, it stays open however long the next steps take.
+      await quick.ask('watch', { profile: p, tab })
       expect((await tabs()).running).toBe(true)
-      const until = Date.now() + 12_000
-      while ((await tabs()).running && Date.now() < until) await Bun.sleep(200)
+      await quick.ask('unwatch', { profile: p, tab })
+      const stops = () => events.filter((e) => e.name === 'stopped' && (e.value as Events['stopped']).profile === p)
+      await eventually(() => stops().length > 0, 40_000)
+      expect(stops().map((e) => e.value)).toEqual([{ profile: p, why: 'idle' }])
       expect((await tabs()).running).toBe(false)
-      expect(events.findLast((e) => e.name === 'stopped')?.value).toEqual({ profile: p, why: 'idle' })
-      const page = (await quick.ask('read', { profile: p, lane, tab, from: 0, limit: 20_000 })).value
-      expect(page.tab.url).toBe(`${sites.url}/menu`)
+      await quick.ask('watch', { profile: p, tab })
+      const again = (await quick.ask('read', { profile: p, lane, tab, from: 0, limit: 20_000 })).value
+      expect(again.tab.url).toBe(`${sites.url}/menu`)
+      expect(again.text).toContain('手沖 160 元')
       expect((await tabs()).running).toBe(true)
     } finally {
       await quick.stop()
     }
-  })
+  }, 90_000)
 
   test('never runs without its sandbox: says so when the machine refuses one', async () => {
     const fake = join(dir, 'chromium-without-sandbox')
