@@ -120,7 +120,9 @@ export async function startProxy(o: ProxyOptions) {
     const path = plain?.[2] ?? ''
     // The host that was checked is the one the other side reads: one address may answer for many sites.
     const kept = headers.filter((h) => !hopHeaders.test(h) && !/^host:/i.test(h))
-    const lines = [`host: ${plain?.[1]}`, ...kept, 'connection: close']
+    // Bun's HTTP server, told to close a Unix socket, drops what a slow reader has not read yet. There the
+    // reader is the one to close (door.ts says so to it).
+    const lines = [`host: ${plain?.[1]}`, ...kept, ...(address === null ? [] : ['connection: close'])]
     up.write(
       `${method} ${path.startsWith('/') ? path : `/${path}`} ${version}\r\n${lines.join('\r\n')}\r\n\r\n`,
       'latin1',
