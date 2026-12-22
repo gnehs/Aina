@@ -142,7 +142,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 44. `login-link` 這類指令是另一個程序，伺服器可能正在跑。底座的「單一寫入者」指的是每個專案的 `data.db` 只有一條連線，靠同步交易不用鎖。aina.db 不靠這個假設：伺服器不快取 aina.db 的任何東西，每個請求重新讀；寫入一律走 `Db.tx` 的 `BEGIN IMMEDIATE`；連線開 WAL 和 `busy_timeout = 5000`。所以第二個程序寫 aina.db 時由 SQLite 的檔案鎖排隊，伺服器下一個請求就讀得到。指令只寫一列 `login_links`，交易很短。
 45. 指令不開專案檔，不跑 migration，也不建立 aina.db（`app.ts` 的 `inAinaDb()`）。它在同一個 `BEGIN IMMEDIATE` 交易裡先確認 aina.db 沒有待套用的 migration，再寫入。有待套用的就拒絕，請人先用新版本啟動伺服器。這樣指令不會在伺服器升級途中寫進一個結構不對的資料庫；升級前的複製（`VACUUM INTO`）也是在待套用時才做，所以兩者不會同時發生。
 46. 指令分派在 `server/src/cli.ts`，一張指令表，`package.json` 每個指令一行 script 指向同一個入口。之後的重設連結等指令加在表裡。
-47. 連結的網址用 `AINA_ORIGIN` 的第一個值，沒設定時是 `http://localhost:<PORT>`。從別台電腦連線時要設定 `AINA_ORIGIN`，否則印出的連結打不開，cookie 寫入的 `Origin` 比對則退回「和 Host 相同」。
+47. 連結的網址用 `AINA_ORIGIN` 的第一個值，沒設定時是 `http://localhost:<PORT>`。從別台電腦連線時要設定 `AINA_ORIGIN`，否則印出的連結打不開，連線也會被拒絕（第 114 條）。
 
 **底座審查後的修正**
 
@@ -252,7 +252,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 
 **啟動和關閉**
 
-114. **只回應設定的網址（取代第 41 條的 Origin 退路）。** 原本沒設 `AINA_ORIGIN` 時，cookie 寫入的 `Origin` 只要和請求的 `Host` 相同就接受。DNS rebinding 讓攻擊者的網域解析到這台機器，瀏覽器送出的 `Host` 和 `Origin` 都是攻擊者的網域，比對照樣通過，讀取更是完全不檢查。現在每個請求（GET 也是）的 `Host` 都要是 Aina 被打開的網址之一：`AINA_ORIGIN` 列出的主機，沒設時是 `localhost`、`127.0.0.1`、`[::1]` 加上實際監聽的埠。`Origin` 也只比對同一份清單。不符回 403 和說明要設 `AINA_ORIGIN` 的純文字，啟動紀錄也印出目前只能從哪裡連。`/healthz` 不檢查，因為 Docker 的 HEALTHCHECK 用 `127.0.0.1` 連，而它只回 `ok`。`X-Forwarded-Host` 不讀，設了 `AINA_TRUSTED_PROXIES` 也一樣：反向代理本來就被要求原樣轉送 `Host`，多一個來源只會多一個要判斷該信誰的地方。代價是以前不設也能從區網 IP 連，現在一定要設；Docker 對外的連接埠和容器內不同時，連本機也要設。
+114. **只回應設定的網址（取代第 47 條的 Origin 退路）。** 原本沒設 `AINA_ORIGIN` 時，cookie 寫入的 `Origin` 只要和請求的 `Host` 相同就接受。DNS rebinding 讓攻擊者的網域解析到這台機器，瀏覽器送出的 `Host` 和 `Origin` 都是攻擊者的網域，比對照樣通過，讀取更是完全不檢查。現在每個請求（GET 也是）的 `Host` 都要是 Aina 被打開的網址之一：`AINA_ORIGIN` 列出的主機，沒設時是 `localhost`、`127.0.0.1`、`[::1]` 加上實際監聽的埠。`Origin` 也只比對同一份清單。不符回 403 和說明要設 `AINA_ORIGIN` 的純文字，啟動紀錄也印出目前只能從哪裡連。`/healthz` 不檢查，因為 Docker 的 HEALTHCHECK 用 `127.0.0.1` 連，而它只回 `ok`。`X-Forwarded-Host` 不讀，設了 `AINA_TRUSTED_PROXIES` 也一樣：反向代理本來就被要求原樣轉送 `Host`，多一個來源只會多一個要判斷該信誰的地方。代價是以前不設也能從區網 IP 連，現在一定要設；Docker 對外的連接埠和容器內不同時，連本機也要設。
 115. **正常關閉不留 `-wal`。** 收到 SIGTERM 或 SIGINT 時，伺服器停止接新的連線，等進行中的請求結束，最多 6 秒（Docker 預設 10 秒後強制結束，留時間給下一步），超過就切斷連線。接著關閉每個資料庫：`readwrite` 的連線先做 `wal_checkpoint(TRUNCATE)` 再關。這寫在 `store/sqlite.ts` 的 `close()`，所以 `aina.db`、每個專案的 `data.db`、`log.db` 和 `snapshots/points.db` 都一樣，points.db 的內容仍然只經過 `snapshots/engine.ts`。連線開啟時也關掉 `SQLITE_FCNTL_PERSIST_WAL`：macOS 內建的 SQLite 預設在最後一個連線關閉後留下空的 `-wal` 和 `-shm`，Linux 上 Bun 自帶的 SQLite 不會，關掉後兩邊一樣都刪掉。寫入交易和建立還原點都是同步的，中間沒有 `await`，所以訊號處理只會在兩者之間執行，不需要另外等它們收尾。等請求結束是為了 argon2 這類非同步的步驟，不讓它們在連線關閉後才寫入。
 
 ## Open questions and risks
