@@ -20,10 +20,15 @@ export function IconPickerBody(props: IconGridProps) {
   )
 }
 
-/** The one popover that every node's icon opens. */
+/**
+ * The one popover that every node's icon opens. It has to be modal: it renders in the shell and a controller
+ * opens it, so @ui-sdk/react (0.1.0-beta.26) does not see that it came from the phone's sidebar drawer. Any layer
+ * over the drawer that goes away, like the menu this was picked from, makes the drawer mark everything it does
+ * not know inert again, and only modal layers opened after it are always known.
+ */
 export function IconPicker() {
   return (
-    <Popover controller={iconPicker}>
+    <Popover controller={iconPicker} modal>
       <PopoverContent<{ id: Parameters<typeof workspace.setIcon>[0]; icon: string | null }>
         className="popover icon-picker"
         side="bottom"
