@@ -25,14 +25,14 @@ describe.skipIf(!exe)('browser program', () => {
   const profile = 'u_one/p_one'
   const lane = 'a_one'
 
-  const start = (env: Record<string, string> = {}) => {
+  const start = (env: Record<string, string> = {}, origins = 'https://aina.test') => {
     const socket = join(mkdtempSync(join(tmpdir(), 'ab-')), 'b.sock')
     return createLink(
       {
         socket: null,
         ownSocket: socket,
         users: join(dir, 'users'),
-        origins: 'https://aina.test',
+        origins,
         env: { ...process.env, AINA_BROWSER_ALLOW_PRIVATE: sites.allow.join(','), ...env },
       },
       (e, body) => events.push({ name: e.event, value: e.value, body }),
@@ -702,6 +702,15 @@ describe.skipIf(!exe)('browser program', () => {
     const asked = refused.ask('navigate', { profile, lane, tab: null, url: sites.url })
     expect(await failure(asked)).toBe('no_sandbox')
     await refused.stop()
+  })
+
+  test('opens nothing without an address of Aina’s to keep it from', async () => {
+    const lost = start({}, '')
+    expect((await lost.ask('hello', {})).value.problem).toBe('no_address')
+    const asked = lost.ask('navigate', { profile, lane, tab: null, url: sites.url })
+    expect(await failure(asked)).toBe('no_address')
+    expect(await failure(lost.ask('visit', { profile, lane, tab: null, url: sites.url }))).toBe('no_address')
+    await lost.stop()
   })
 
   test('says so when there is no Chromium', async () => {

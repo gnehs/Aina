@@ -18,6 +18,8 @@ export const ownNames = (...origins: readonly (string | undefined)[]): OwnName[]
       const url = o.trim()
       if (!URL.canParse(url)) return []
       const u = new URL(url)
+      // `localhost:3000` is a URL of its own kind, with no host in it.
+      if (!/^https?:$/.test(u.protocol)) return []
       const port = Number(u.port) || (u.protocol === 'https:' ? 443 : 80)
       // An IPv6 address stands in brackets in a URL and nowhere else.
       return [{ host: u.hostname.replace(/^\[(.*)\]$/, '$1'), port }]
@@ -34,7 +36,10 @@ const ownAddressesMs = 60_000
 /** Sooner when a name of Aina's own could not be looked up. */
 const askAgainMs = 5_000
 
-/** The parts of a policy that hold for the whole program. `own` also covers where those names lead. */
+/**
+ * The parts of a policy that hold for the whole program. `own` also covers where those names lead. What is
+ * learned later joins it and nothing leaves: a name taken off Aina's list may go on leading to Aina.
+ */
 export function createReach(
   opts: Lookup & {
     readonly own: readonly OwnName[]
@@ -45,14 +50,20 @@ export function createReach(
   },
 ) {
   const mayOpen = opts.mayOpen ?? mayBeOpened
+  const own = new Map<string, OwnName>()
   /** Where each of Aina's names led when it last led anywhere: a failed lookup does not open Aina. */
   const led = new Map<string, readonly string[]>()
   let asked: { until: number; done: Promise<void> } | null = null
+  function learn(names: readonly OwnName[]) {
+    for (const o of names) own.set(`${o.host} ${o.port}`, o)
+    asked = null
+  }
+  learn(opts.own)
   async function isOwnAddress(address: string, port: number): Promise<boolean> {
     if (!asked || Date.now() > asked.until) {
       const round = { until: Date.now() + ownAddressesMs, done: Promise.resolve() }
       round.done = Promise.all(
-        [...new Set(opts.own.map((o) => o.host))].map(async (name) => {
+        [...new Set([...own.values()].map((o) => o.host))].map(async (name) => {
           const found = await resolveWith(opts, name).catch(() => [])
           if (typeof found !== 'string' && found.length) led.set(name, found)
           else round.until = Date.now() + askAgainMs
@@ -61,10 +72,14 @@ export function createReach(
       asked = round
     }
     await asked.done
-    return opts.own.some((o) => o.port === port && (led.get(o.host) ?? []).some((a) => sameIp(a, address)))
+    return [...own.values()].some((o) => o.port === port && (led.get(o.host) ?? []).some((a) => sameIp(a, address)))
   }
 
   return {
+    /** More addresses of Aina's. They count from the next connection on; open ones have to be rechecked. */
+    learn,
+    /** Without one address of Aina's, nothing here can keep anything away from it. */
+    knowsAina: () => own.size > 0,
     lookup: { resolve: opts.resolve, realDns: opts.realDns, resolveReal: opts.resolveReal } as Lookup,
     /** `sites` null: any public host. Both are asked at each connection, so a change counts at once. */
     policy(may: { sites(): readonly string[] | null; opened(): readonly OpenedAddress[] }): Policy {
@@ -75,7 +90,7 @@ export function createReach(
       return {
         trusts: (t) => opts.allowPrivate.includes(`${t.host}:${t.port}`),
         byName(t) {
-          if (t.host === insideName || opts.own.some((o) => o.host === t.host)) return 'aina'
+          if (t.host === insideName || [...own.values()].some((o) => o.host === t.host)) return 'aina'
           if (listed(t) || may.opened().some((a) => opens(a, t, null))) return null
           const ip = parseIp(t.host)
           return ip && !isPublicIp(ip) ? (mayOpen(t.host) ? 'not_opened' : 'never') : 'not_listed'

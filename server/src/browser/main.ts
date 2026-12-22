@@ -3,6 +3,7 @@
  * or started by aina with the same settings, in which case it ends when aina does.
  */
 import { join } from 'node:path'
+import { text } from '../core/text'
 import { untilStopped } from '../programs/serve'
 import { hostConfig } from './config'
 import { startHost } from './host'
@@ -14,5 +15,7 @@ const config = hostConfig(process.env, {
   socket,
 })
 const host = await startHost(config)
-console.error(config.chromium ? `browser program ready: ${config.chromium}` : 'browser program: no Chromium found')
+if (!config.chromium) console.error('browser program: no Chromium found')
+else if (host.problem()) console.error(`browser program: not offered, no_address ${text.browser.notReady.no_address}`)
+else console.error(`browser program ready: ${config.chromium}`)
 untilStopped(host)

@@ -51,6 +51,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
 
   let opened: readonly OpenedAddress[] = []
   const reach = createReach({ own: config.own, allowPrivate: config.allowPrivate, realDns: config.realDns })
+  const problem = () => (reach.knowsAina() ? null : 'no_address')
   const policy = reach.policy({ sites: () => null, opened: () => opened })
 
   const emit = <N extends EventName>(event: N, value: Events[N], body?: Uint8Array) => {
@@ -88,6 +89,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
   let making: Promise<unknown> = Promise.resolve()
   async function ready(profile: string): Promise<Chrome> {
     if (!config.chromium) throw new BrowserFailure('no_chromium')
+    if (!reach.knowsAina()) throw new BrowserFailure('no_address')
     const chrome = chromeOf(profile)
     chrome.touch()
     await chrome.stopped()
@@ -129,7 +131,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
   }
 
   const handlers: Handlers<Requests> = {
-    hello: async () => ({ version: config.chromium, graphics: graphics.report() }),
+    hello: async () => ({ version: config.chromium, problem: problem(), graphics: graphics.report() }),
     open_addresses: async ({ addresses }) => {
       opened = addresses
       await Promise.all([...chromes.values()].map((c) => c.recheck()))
@@ -278,6 +280,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
   }, 60_000)
 
   return {
+    problem,
     whenDisconnected: server.whenDisconnected,
     async stop() {
       clearInterval(tick)

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { Env } from '../programs/config'
 import { processes } from '../programs/processes'
 import { failure, idOf, none, someone, toolsFor } from '../testing/terminal'
 import { hostConfig } from './config'
@@ -23,12 +24,19 @@ afterEach(async () => {
   for (const stop of stops.splice(0).reverse()) await stop()
 })
 
-type Over = Partial<Omit<HostConfig, 'limits'>> & { limits?: Partial<HostConfig['limits']>; sandbox?: Partial<Sandbox> }
-async function started({ limits, sandbox: other, ...over }: Over = {}) {
+type Over = Partial<Omit<HostConfig, 'limits'>> & {
+  limits?: Partial<HostConfig['limits']>
+  sandbox?: Partial<Sandbox>
+  env?: Env
+}
+async function started({ limits, env, sandbox: other, ...over }: Over = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aina-host-')))
   const workspaces = join(dir, 'workspaces')
   mkdirSync(workspaces)
-  const usual = hostConfig({}, { workspaces, socket: join(dir, 's.sock'), self: [] })
+  const usual = hostConfig(
+    { AINA_ORIGIN: 'http://aina.test:3000', ...env },
+    { workspaces, socket: join(dir, 's.sock'), self: [] },
+  )
   const config: HostConfig = {
     ...usual,
     self: [process.execPath, join(import.meta.dir, 'main.ts')],
@@ -103,24 +111,38 @@ async function started({ limits, sandbox: other, ...over }: Over = {}) {
   return { link, ask: link.ask, connected, ...toolsFor(link), hold, opened, exits, rechecked, logged, left, home, dir }
 }
 
+async function refusesAll(t: Awaited<ReturnType<typeof started>>) {
+  const asked = [
+    t.begin(A, 'true'),
+    t.ask('shell', { project: A, ...someone, cols: 80, rows: 24, rules: none, rulesAt: 0 }),
+    t.ask('checkout', { project: A, ...someone, head: null, rules: none, rulesAt: 0 }),
+    t.ask('read_file', { project: A, path: 'a', offset: 0, max: 9 }),
+    t.ask('write_file', { project: A, path: 'a' }, Buffer.from('x')),
+    t.ask('put_start', { project: A, path: 'a', size: 1 }),
+    t.ask('take_start', { project: A, path: 'a' }),
+  ]
+  expect(await Promise.all(asked.map(failure))).toEqual(asked.map(() => 'not_ready'))
+  // Nor is a door to its repositories left open.
+  expect(existsSync(join(t.dir, 'run')) ? readdirSync(join(t.dir, 'run')) : []).toEqual([])
+}
+
 test('without a passed check nothing is started, for nobody', async () => {
   for (const problem of ['no_users', 'no_network', 'not_apart', 'missing_tools', 'system'] as const) {
     const t = await started({ sandbox: { check: async () => ({ problem, detail: 'why' }) } })
     mkdirSync(t.home(B))
     expect((await t.ask('hello', {})).value).toMatchObject({ problem, detail: 'why' })
-    const asked = [
-      t.begin(A, 'true'),
-      t.ask('shell', { project: A, ...someone, cols: 80, rows: 24, rules: none, rulesAt: 0 }),
-      t.ask('read_file', { project: A, path: 'a', offset: 0, max: 9 }),
-      t.ask('write_file', { project: A, path: 'a' }, Buffer.from('x')),
-      t.ask('put_start', { project: A, path: 'a', size: 1 }),
-      t.ask('take_start', { project: A, path: 'a' }),
-    ]
-    expect(await Promise.all(asked.map(failure))).toEqual(asked.map(() => 'not_ready'))
+    await refusesAll(t)
     expect((await t.ask('keep', { projects: [] })).value.deleted).toBe(0)
     expect(existsSync(t.home(B))).toBe(true)
     expect(t.opened).toEqual([])
   }
+})
+
+test('without an address of Aina’s nothing is started, for nobody', async () => {
+  const t = await started({ env: { AINA_ORIGIN: '' } })
+  expect((await t.ask('hello', {})).value).toMatchObject({ problem: 'no_address' })
+  await refusesAll(t)
+  expect(t.opened).toEqual([])
 })
 
 describe('commands at once', () => {

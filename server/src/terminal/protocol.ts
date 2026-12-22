@@ -56,6 +56,8 @@ export type Problem =
   | 'no_network'
   | 'not_apart'
   | 'missing_tools'
+  /** It was told no address of Aina's, or one it cannot read, so it could not keep commands away from it. */
+  | 'no_address'
 
 type On = { readonly project: string }
 /** `rulesAt` counts aina's readings of the rules: an earlier reading that arrives later changes nothing. */

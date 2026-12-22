@@ -248,7 +248,7 @@ export function createBrowser(deps: BrowserDeps) {
     try {
       const { value } = await link.ask('hello', {})
       graphics = value.graphics
-      why = value.version ? null : 'no_chromium'
+      why = value.version ? value.problem : 'no_chromium'
     } catch {
       why = 'no_program'
     }
