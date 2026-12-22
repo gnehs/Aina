@@ -112,7 +112,7 @@ export function createWorld(dir: string = tempDir('aina-world'), site: SiteOptio
     /** An MCP client connected to this session's tool table over the SDK's in-memory transport. */
     async mcp(session: Session) {
       const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
-      const server = createMcpServer({ registry: aina.registry, invoke: aina.invoke }, session)
+      const server = createMcpServer({ registry: aina.registry, invoke: aina.invoke, visible: aina.visible }, session)
       await server.connect(serverSide)
       const client = new Client({ name: 'test', version: '0.0.0' })
       await client.connect(clientSide)
@@ -120,10 +120,22 @@ export function createWorld(dir: string = tempDir('aina-world'), site: SiteOptio
         async tools(): Promise<string[]> {
           return (await client.listTools()).tools.map((t) => t.name)
         },
-        async call(tool: string, args: Record<string, unknown>): Promise<{ isError: boolean; text: string }> {
+        async call(
+          tool: string,
+          args: Record<string, unknown>,
+        ): Promise<{
+          isError: boolean
+          text: string
+          images: { mimeType: string; data: string }[]
+        }> {
           const r = await client.callTool({ name: tool, arguments: args })
-          const content = r.content as { type: string; text: string }[]
-          return { isError: r.isError === true, text: content[0]?.text ?? '' }
+          const content = r.content as (
+            | { type: 'text'; text: string }
+            | { type: 'image'; mimeType: string; data: string }
+          )[]
+          const images = content.flatMap((c) => (c.type === 'image' ? [{ mimeType: c.mimeType, data: c.data }] : []))
+          const [first] = content
+          return { isError: r.isError === true, text: first?.type === 'text' ? first.text : '', images }
         },
         async close() {
           await client.close()

@@ -1,5 +1,6 @@
 import { type Context, Hono, type MiddlewareHandler } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
+import type { Browser } from '../actions/browser'
 import type { Exports } from '../actions/exports'
 import type { Files } from '../actions/files'
 import type { Invoke } from '../actions/invoke'
@@ -25,7 +26,8 @@ import type { AppSite } from './apps'
 import { bodyLimit, withinBodyLimit } from './body'
 import { createFileRoutes, fileResponse, linkGone } from './files'
 import { gitLoginRequired } from './git'
-import { handleMcpRequest } from './mcp'
+import { type LiveHandler, openLive } from './live'
+import { handleMcpRequest, type McpDeps } from './mcp'
 import {
   appProblemPage,
   invitePage,
@@ -101,7 +103,13 @@ export const securityHeaders: Readonly<Record<string, string>> = {
 }
 
 /** Bun.serve passes the server as env; app.request() in tests passes nothing. */
-type Env = { Bindings: { requestIP?(request: Request): { address: string } | null } }
+type Env = {
+  Bindings: {
+    requestIP?(request: Request): { address: string } | null
+    /** Turns this request into a WebSocket. false when it is not asking for one. */
+    upgrade?(handler: LiveHandler): boolean
+  }
+}
 
 const setupForm = z.object({ username: UsernameSchema, displayName: DisplayNameSchema, timezone: TimeZoneSchema })
 const passwordLoginBody = z.object({ username: UsernameSchema, password: PasswordSchema })
@@ -130,6 +138,8 @@ export function createHttpApp(deps: {
   /** Agents' web pages, each at an address of its own (adapters/apps.ts). */
   apps: AppSite
   git: (session: Session, request: Request, repo: string, path: string) => Promise<Response>
+  browser: Browser
+  visible: McpDeps['visible']
   config: HttpConfig
   /** The built web app, served after the API routes; the last handler is the SPA fallback. */
   staticFiles: readonly StaticHandler[]
@@ -302,6 +312,21 @@ export function createHttpApp(deps: {
   app.get('/api/exports/get/:token', (c) => {
     const file = deps.exports.serveLink(c.req.param('token'))
     return file ? fileResponse(c.req.raw, file, { inline: false, link: true }) : linkGone()
+  })
+
+  /**
+   * A browser opens a WebSocket for any site that asks and sends the cookie along, and an upgrade is a
+   * GET, which the Origin rule above lets by. So this one names its Origin itself.
+   */
+  app.get('/api/browser/live/:projectId', (c) => {
+    if (!originAllowed(c.req.raw)) return failure('bad_origin', text.errors.badOrigin, 403)
+    const who = identify(c, 'web')
+    if ('error' in who) return who.error
+    const live = openLive(deps.browser, who.session, c.req.param('projectId'))
+    if (!live) return failure('not_found', text.errors.notFound, 404)
+    if (c.env?.upgrade?.(live)) return new Response(null)
+    live.close()
+    return failure('invalid', text.errors.invalid, 426)
   })
 
   app.all('/mcp', async (c) => {

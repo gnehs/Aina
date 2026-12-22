@@ -2,6 +2,7 @@ import { commit } from '../changes/committer'
 import { atLeast, ceilingOf } from '../core/access'
 import { assertSession, principalOf, type Session } from '../core/actor'
 import { Abort, internalError, invalid, notFound, type Outcome } from '../core/errors'
+import type { ProjectId } from '../core/ids'
 import { BasisSchema, explainIssues, ProjectIdSchema, writeMetaShape, z } from '../core/schema'
 import { text } from '../core/text'
 import type { Gate } from '../gate/gate'
@@ -42,13 +43,20 @@ export function availableTo(def: ActionDef, session: Session): boolean {
   return true
 }
 
-/** availableTo, plus the admin flag, which lives in aina.db rather than on the actor. */
-export function visibleTo(def: ActionDef, session: Session, aina: Pick<AinaDb, 'user'>): boolean {
+type Known = Pick<AinaDb, 'user' | 'mayBrowse' | 'browserState'>
+
+/** availableTo, plus what lives in aina.db rather than on the actor: the admin flag and `requires`. */
+export function visibleTo(def: ActionDef, session: Session, aina: Known): boolean {
   if (!availableTo(def, session)) return false
+  if (def.requires && !(session.actor.kind === 'agent' && aina.mayBrowse(session.actor.agentId))) return false
   if (def.scope !== 'account' || !def.adminOnly) return true
   const user = session.actor.kind === 'human' ? aina.user(session.actor.userId) : null
   return user?.isAdmin === true && !user.disabled
 }
+
+/** `requires` in one project. Whether the project is open to the agent at all is still the gate's to say. */
+const holdsIn = (def: ActionDef, { actor }: Session, projectId: ProjectId, aina: Known): boolean =>
+  !def.requires || (actor.kind === 'agent' && aina.browserState(actor.agentId, projectId) !== null)
 
 export type Invoke = (def: ActionDef, session: Session, raw: unknown) => Promise<Outcome<unknown>>
 
@@ -115,6 +123,7 @@ export function createInvoke(deps: {
         return { ok: false, error: v.error ?? invalid([{ path: 'projectId', message: text.issues.required }]) }
       }
       const { projectId } = target.data
+      if (!holdsIn(def, session, projectId, deps.aina)) return { ok: false, error: notFound }
       switch (def.effect) {
         case 'read': {
           const h = deps.gate.open(session, projectId, { mode: 'read', role: def.role })

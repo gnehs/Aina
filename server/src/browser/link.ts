@@ -4,9 +4,8 @@ import { existsSync, rmSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
 import { dirname, join } from 'node:path'
 import {
+  type BrowserEvent,
   BrowserFailure,
-  type EventName,
-  type Events,
   encodeFrame,
   type FromBrowser,
   frameReader,
@@ -28,7 +27,7 @@ export type Answer<N extends RequestName> = { readonly value: Requests[N]['out']
 /** Longer than anything the program allows itself, so its own answer arrives first. */
 const requestMs = 55_000
 
-export function createLink(opts: LinkOptions, onEvent: (e: FromBrowser & { event: EventName }, body: Buffer) => void) {
+export function createLink(opts: LinkOptions, onEvent: (e: BrowserEvent, body: Buffer) => void) {
   const waiting = new Map<number, { resolve(a: { value: unknown; body: Buffer }): void; reject(e: Error): void }>()
   let nextId = 0
   let socket: Socket | null = null
@@ -149,4 +148,3 @@ export function createLink(opts: LinkOptions, onEvent: (e: FromBrowser & { event
   }
 }
 export type Link = ReturnType<typeof createLink>
-export type LinkEvents = Events

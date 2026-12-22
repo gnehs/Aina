@@ -145,8 +145,9 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
   async function inTurn<T>(
     i: { profile: string; lane: string },
     work: (c: Chrome, turn: AbortSignal) => Promise<T>,
+    person = false,
   ): Promise<T> {
-    const turn = chromeOf(i.profile).turn(i.lane)
+    const turn = chromeOf(i.profile).turn(i.lane, person)
     return work(await ready(i.profile), turn)
   }
 
@@ -168,7 +169,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       const c = chromeOf(profile)
       return { running: c.running, tabs: c.tabs() }
     },
-    navigate: (i) => inTurn(i, (c, turn) => c.navigate(i.lane, turn, i.tab, i.url)),
+    navigate: (i) => inTurn(i, (c, turn) => c.navigate(i.lane, turn, i.tab, i.url), i.person),
     read: (i) => inTurn(i, (c, turn) => c.read(i.lane, turn, i.tab, i.from, i.limit)),
     act: (i) => inTurn(i, (c, turn) => c.act(i.lane, turn, i.tab, i.action, i.pass, handedOver)),
     inspect: (i) => inTurn(i, (c, turn) => c.inspect(i.lane, turn, i.tab, i.ref)),
@@ -177,7 +178,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       return { value: tab, body: jpeg }
     },
     close_tab: async (i) => {
-      await chromeOf(i.profile).closeTab(i.tab)
+      await chromeOf(i.profile).closeTab(i.tab, i.lane)
       return {}
     },
     close_lane: async (i) => {

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { startWebsites, type Websites } from '../testing/websites'
 import { findChromium } from './launch'
 import { createLink, type Link } from './link'
-import type { ActResult, Events, FromBrowser, HumanInput, Requests, TabInfo } from './protocol'
+import type { ActResult, Events, HumanInput, Requests, TabInfo } from './protocol'
 
 setDefaultTimeout(30_000)
 const exe = findChromium(process.env.AINA_CHROMIUM ?? null)
@@ -29,13 +29,19 @@ describe.skipIf(!exe)('browser program', () => {
         denyHosts: ['aina.test'],
         env: { ...process.env, AINA_BROWSER_ALLOW_PRIVATE: sites.allow.join(','), ...env },
       },
-      (e: FromBrowser & { event: string }, body) => {
-        if ('value' in e) events.push({ name: e.event, value: e.value, body })
-      },
+      (e, body) => events.push({ name: e.event, value: e.value, body }),
     )
   }
   const open = async (path: string, tab: string | null = null): Promise<TabInfo> =>
-    (await link.ask('navigate', { profile, lane, tab, url: path.startsWith('http') ? path : sites.url + path })).value
+    (
+      await link.ask('navigate', {
+        profile,
+        lane,
+        tab,
+        url: path.startsWith('http') ? path : sites.url + path,
+        person: false,
+      })
+    ).value
   const read = async (tab: string) => (await link.ask('read', { profile, lane, tab, from: 0, limit: 20_000 })).value
   const refIn = (text: string, like: RegExp): string => {
     const line = text.split('\n').find((l) => like.test(l))
@@ -181,7 +187,7 @@ describe.skipIf(!exe)('browser program', () => {
     expect(await failure(link.ask('read', { profile, lane: 'a_two', tab: child?.id ?? '', from: 0, limit: 100 }))).toBe(
       'no_tab',
     )
-    await link.ask('close_tab', { profile, tab: child?.id ?? '' })
+    await link.ask('close_tab', { profile, lane, tab: child?.id ?? '' })
   })
 
   test('never gives an agent what the person typed', async () => {
@@ -263,7 +269,10 @@ describe.skipIf(!exe)('browser program', () => {
       'javascript:1',
       'about:blank',
     ]) {
-      expect([url, await failure(link.ask('navigate', { profile, lane, tab: null, url }))]).toEqual([url, 'bad_url'])
+      expect([url, await failure(link.ask('navigate', { profile, lane, tab: null, url, person: false }))]).toEqual([
+        url,
+        'bad_url',
+      ])
     }
   })
 
@@ -367,7 +376,9 @@ describe.skipIf(!exe)('browser program', () => {
   test('says so when there is no Chromium', async () => {
     const none = start({ AINA_CHROMIUM: '/nowhere/chromium' })
     expect((await none.ask('hello', {})).value.version).toBeNull()
-    expect(await failure(none.ask('navigate', { profile, lane, tab: null, url: sites.url }))).toBe('no_chromium')
+    expect(await failure(none.ask('navigate', { profile, lane, tab: null, url: sites.url, person: false }))).toBe(
+      'no_chromium',
+    )
     await none.stop()
     expect(existsSync(join(dir, 'users'))).toBe(true)
   })

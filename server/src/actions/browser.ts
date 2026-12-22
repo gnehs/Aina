@@ -1,0 +1,1132 @@
+/**
+ * aina's side of the browser: whose browser it is, whether an agent may act right now, and what the
+ * person is shown. The browser program (server/src/browser/) does as it is told and knows none of this.
+ *
+ * One browser belongs to one person in one project. In it, each of their agents has a lane of tabs, and
+ * the person has their own. A lane is `on` (the agent acts), `paused`, or `human` (the person has taken
+ * over). Every change of that raises the lane's `turn`; an answer from an earlier turn is thrown away,
+ * so nothing seen or done while the person was in control ever reaches the agent.
+ */
+import { randomBytes } from 'node:crypto'
+import { existsSync, readdirSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Answer, Link } from '../browser/link'
+import {
+  type AgentAction,
+  type BrowserEvent,
+  BrowserFailure,
+  type Events,
+  type GraphicsReport,
+  type HumanInput,
+  type Inspected,
+  type ProfileKey,
+  type RequestName,
+  type Requests,
+  type TabId,
+  type TabInfo,
+} from '../browser/protocol'
+import { type Grantee, granteeOf, type Session } from '../core/actor'
+import type { BrowserLogEntry, BrowserLogKind, BrowserState } from '../core/browse'
+import { Abort, fail } from '../core/errors'
+import type { AgentId, FileId, ProjectId, UploadId, UserId } from '../core/ids'
+import { Picture } from '../core/picture'
+import { text } from '../core/text'
+import type { Gate, Handle } from '../gate/gate'
+import type { AinaDb } from '../store/aina-db'
+import type { Files } from './files'
+import { writeMetaFor } from './services'
+
+export const browserPolicy = {
+  approvalMs: 10 * 60_000,
+  maxApprovals: 5,
+  /** Longest an agent's call waits for the person: Bun drops a request that is quiet for a minute. */
+  maxWaitSeconds: 50,
+  /** An agent counts as working for this long after its last call. */
+  actingMs: 15_000,
+  /** What one reading answers with, in characters. */
+  readChars: 20_000,
+  /** A page kept open for someone who was asked to help. */
+  holdForHelpMs: 30 * 60_000,
+  logShown: 200,
+} as const
+
+type Help = { readonly why: 'login' | 'captcha' | 'other'; readonly message: string; readonly at: number }
+export type ApprovalKind = 'pay' | 'send' | 'publish' | 'delete' | 'other'
+type ApprovalState = 'waiting' | 'approved' | 'rejected' | 'taken' | 'used' | 'expired'
+type Approval = {
+  readonly id: string
+  readonly tab: TabId
+  readonly kind: ApprovalKind
+  readonly what: string
+  readonly target: string | null
+  readonly amount: string | null
+  /** What the platform itself saw at that place, as opposed to what the agent says about it. */
+  readonly seen: Inspected
+  readonly at: number
+  state: ApprovalState
+}
+export type DownloadNote = { readonly name: string; readonly fileId: string | null; readonly problem: string | null }
+
+type Lane = {
+  readonly agentId: AgentId
+  turn: number
+  running: number
+  lastAt: number
+  help: Help | null
+  readonly approvals: Map<string, Approval>
+  /** Downloads since the agent's last answer. */
+  downloads: DownloadNote[]
+  /** The token the agent last came with: a download that ends later is filed in its name. */
+  grantee: Grantee | null
+}
+/** One person's browser in one project. */
+type Desk = {
+  readonly key: ProfileKey
+  readonly userId: UserId
+  readonly projectId: ProjectId
+  running: boolean
+  tabs: readonly TabInfo[]
+  readonly lanes: Map<AgentId, Lane>
+  readonly viewers: Set<Viewer>
+  readonly wakers: Set<() => void>
+  /** The login the person last used here, for what they download themselves. */
+  grantee: Grantee | null
+}
+
+export type DeskState = {
+  readonly ready: boolean
+  /** Why not, in words for the person. */
+  readonly problem: string | null
+  readonly running: boolean
+  /** `lane` is the agent whose tab it is; null for the person's own. */
+  readonly tabs: readonly (Omit<TabInfo, 'lane'> & { readonly lane: AgentId | null })[]
+  /** The person's agents in this project. `state` null: not allowed to use the browser. */
+  readonly agents: readonly {
+    readonly agentId: AgentId
+    readonly name: string
+    readonly state: BrowserState | null
+    readonly acting: boolean
+    readonly help: { readonly why: Help['why']; readonly message: string } | null
+    readonly approvals: readonly {
+      readonly id: string
+      readonly tab: TabId
+      readonly kind: ApprovalKind
+      readonly what: string
+      readonly target: string | null
+      readonly amount: string | null
+      /** The button's own text and the site it is on, read by the platform. */
+      readonly button: string
+      readonly host: string | null
+      readonly expiresAt: string
+    }[]
+  }[]
+  readonly log: ReturnType<AinaDb['browserLog']>
+}
+export type LiveMessage =
+  | { readonly type: 'state'; readonly state: DeskState }
+  | { readonly type: 'point'; readonly tab: TabId; readonly x: number; readonly y: number }
+  | {
+      readonly type: 'dialog'
+      readonly tab: TabId
+      readonly kind: 'alert' | 'confirm' | 'prompt'
+      readonly message: string
+      readonly preset: string
+    }
+  | { readonly type: 'chooser'; readonly tab: TabId; readonly multiple: boolean }
+export type FrameHead = { readonly tab: TabId; readonly width: number; readonly height: number }
+export type LiveSink = {
+  tell(message: LiveMessage): void
+  show(head: FrameHead, jpeg: Uint8Array): void
+  /** The person may not watch any more. */
+  end(): void
+}
+export type LiveCommand =
+  | { readonly type: 'watch'; readonly tab: TabId | null }
+  | { readonly type: 'drawn' }
+  | { readonly type: 'input'; readonly input: HumanInput }
+  | { readonly type: 'resize'; readonly size: { readonly width: number; readonly height: number } | null }
+  | { readonly type: 'dialog'; readonly accept: boolean; readonly text: string }
+
+type Viewer = {
+  readonly sink: LiveSink
+  readonly grantee: Grantee
+  tab: TabId | null
+  /** A picture is on its way to the screen; the newest one after it waits here, older ones are dropped. */
+  drawing: boolean
+  next: { head: FrameHead; jpeg: Uint8Array } | null
+}
+
+export type BrowserDeps = {
+  readonly aina: AinaDb
+  readonly gate: Gate
+  readonly files: Files
+  readonly resume: (grantee: Grantee) => Session | null
+  /** Lists an upload whose bytes have arrived, through files.upload. */
+  readonly finishUpload: (
+    session: Session,
+    projectId: ProjectId,
+    id: UploadId,
+    reason: string,
+  ) => Promise<string | null>
+  /** Holds one folder per person. */
+  readonly users: string
+  /** Why there is no browser here, or how to reach it. */
+  readonly connect: (onEvent: (e: BrowserEvent, body: Buffer) => void) => Link | NotReady
+  readonly log: (message: string) => void
+}
+export type NotReady = keyof typeof text.browser.notReady
+
+const hostOf = (url: string): string | null => (URL.canParse(url) ? new URL(url).host || null : null)
+
+/** Parts of an address that let anyone who has them in: kept from the agent and from the record. */
+const secretParam = /token|secret|pass|pwd|auth|session|sid|sig|code|key|otp|ticket|credential/i
+export function shownUrl(url: string): string {
+  if (!URL.canParse(url)) return ''
+  const u = new URL(url)
+  u.username = ''
+  u.password = ''
+  for (const name of [...u.searchParams.keys()]) if (secretParam.test(name)) u.searchParams.set(name, '***')
+  if (/[=&]/.test(u.hash) && secretParam.test(u.hash)) u.hash = ''
+  return u.href
+}
+
+const isWaiting = (a: Approval) => a.state === 'waiting' || a.state === 'approved'
+
+export function createBrowser(deps: BrowserDeps) {
+  const { aina, gate } = deps
+  const desks = new Map<ProfileKey, Desk>()
+  const reached = deps.connect((e, body) => onEvent(e, body))
+  const link = typeof reached === 'string' ? null : reached
+  let why: NotReady | null = typeof reached === 'string' ? reached : null
+  let graphics: GraphicsReport | null = null
+
+  /** Whether a browser can run, asked of the program at most every few seconds while the answer is no. */
+  let asked = 0
+  async function check(): Promise<NotReady | null> {
+    if (!link) return why
+    if (why === null && graphics) return null
+    if (Date.now() - asked < 5_000) return why
+    asked = Date.now()
+    try {
+      const { value } = await link.ask('hello', {})
+      graphics = value.graphics
+      why = value.version ? null : 'no_chromium'
+    } catch {
+      why = 'no_program'
+    }
+    return why
+  }
+  if (link) why = null
+
+  const deskOf = (userId: UserId, projectId: ProjectId): Desk => {
+    const key = `${userId}/${projectId}`
+    let desk = desks.get(key)
+    if (!desk) {
+      desk = {
+        key,
+        userId,
+        projectId,
+        running: false,
+        tabs: [],
+        lanes: new Map(),
+        viewers: new Set(),
+        wakers: new Set(),
+        grantee: null,
+      }
+      desks.set(key, desk)
+    }
+    return desk
+  }
+  const laneOf = (desk: Desk, agentId: AgentId): Lane => {
+    let lane = desk.lanes.get(agentId)
+    if (!lane) {
+      lane = {
+        agentId,
+        turn: 0,
+        running: 0,
+        lastAt: 0,
+        help: null,
+        approvals: new Map(),
+        downloads: [],
+        grantee: null,
+      }
+      desk.lanes.set(agentId, lane)
+    }
+    return lane
+  }
+
+  const note = (
+    desk: Desk,
+    agent: AgentId | null,
+    kind: BrowserLogKind,
+    more: Partial<BrowserLogEntry> = {},
+    again = false,
+  ) => {
+    const entry = { kind, label: null, host: null, reason: null, ...more }
+    aina.addBrowserLog(desk.userId, desk.projectId, agent, entry, again)
+    changed(desk)
+  }
+
+  /** Every request to the program, with its failures in words an agent or a person can act on. */
+  async function ask<N extends RequestName>(name: N, input: Requests[N]['in'], body?: Uint8Array): Promise<Answer<N>> {
+    if (!link) return fail.notAllowed(text.browser.notReady[why ?? 'off'])
+    try {
+      return await link.ask(name, input, body)
+    } catch (e) {
+      if (!(e instanceof BrowserFailure)) throw e
+      if (e.code === 'no_chromium' || e.detail === 'program') graphics = null
+      const said = text.browser.failures[e.code]
+      return fail.notAllowed(typeof said === 'function' ? said(e.detail) : said)
+    }
+  }
+
+  // ——— What the person sees ———
+
+  const state = (desk: Desk): DeskState => {
+    const now = Date.now()
+    const agents = aina.agentsOf(desk.userId).flatMap((agent) => {
+      const role = aina.grant({ agent: agent.id }, desk.projectId)
+      if (role === null) return []
+      const lane = desk.lanes.get(agent.id)
+      return [
+        {
+          agentId: agent.id,
+          name: agent.name,
+          state: aina.browserState(agent.id, desk.projectId),
+          acting: lane !== undefined && isActing(lane, now),
+          help: lane?.help ? { why: lane.help.why, message: lane.help.message } : null,
+          approvals: [...(lane?.approvals.values() ?? [])]
+            .filter((a) => a.state === 'waiting' && !expired(a))
+            .map((a) => ({
+              id: a.id,
+              tab: a.tab,
+              kind: a.kind,
+              what: a.what,
+              target: a.target,
+              amount: a.amount,
+              button: a.seen.label,
+              host: hostOf(a.seen.url),
+              expiresAt: new Date(a.at + browserPolicy.approvalMs).toISOString(),
+            })),
+        },
+      ]
+    })
+    return {
+      ready: why === null,
+      problem: why === null ? null : text.browser.notReady[why],
+      running: desk.running,
+      tabs: desk.tabs.map((t) => ({ ...t, lane: t.lane === 'owner' ? null : (t.lane as AgentId) })),
+      agents,
+      log: aina.browserLog(desk.userId, desk.projectId, browserPolicy.logShown),
+    }
+  }
+
+  const isActing = (lane: Lane, now: number) => lane.running > 0 || now - lane.lastAt < browserPolicy.actingMs
+  const expired = (a: Approval) => Date.now() - a.at > browserPolicy.approvalMs
+
+  const telling = new Set<Desk>()
+  /** Tells everyone watching, and wakes agents that wait for the person. Many changes at once are one message. */
+  function changed(desk: Desk) {
+    for (const wake of [...desk.wakers]) wake()
+    if (telling.has(desk) || desk.viewers.size === 0) return
+    telling.add(desk)
+    setTimeout(() => {
+      telling.delete(desk)
+      if (desk.viewers.size === 0) return
+      const now = state(desk)
+      for (const v of desk.viewers) v.sink.tell({ type: 'state', state: now })
+    }, 60)
+  }
+
+  function onEvent(e: BrowserEvent, body: Buffer) {
+    const desk = desks.get(e.value.profile)
+    if (!desk) return
+    switch (e.event) {
+      case 'tabs':
+        desk.running = e.value.running
+        desk.tabs = e.value.tabs
+        return changed(desk)
+      case 'frame':
+        for (const v of desk.viewers) if (v.tab === e.value.tab) show(v, e.value, body)
+        return
+      case 'point':
+        for (const v of desk.viewers) if (v.tab === e.value.tab) v.sink.tell({ ...e.value, type: 'point' })
+        return
+      case 'dialog':
+        for (const v of desk.viewers) if (v.tab === e.value.tab) v.sink.tell({ ...e.value, type: 'dialog' })
+        return
+      case 'chooser':
+        for (const v of desk.viewers) if (v.tab === e.value.tab) v.sink.tell({ ...e.value, type: 'chooser' })
+        return
+      case 'download':
+        return onDownload(desk, e.value)
+      case 'stopped':
+        if (e.value.why !== 'idle') note(desk, null, e.value.why)
+        return
+    }
+  }
+
+  function show(v: Viewer, head: FrameHead, jpeg: Uint8Array) {
+    const { tab, width, height } = head
+    if (v.drawing) {
+      v.next = { head: { tab, width, height }, jpeg }
+      return
+    }
+    v.drawing = true
+    v.sink.show({ tab, width, height }, jpeg)
+  }
+
+  // ——— Files ———
+
+  function onDownload(desk: Desk, d: Events['download']) {
+    if (d.state === 'started') return
+    const agentId = d.lane === 'owner' ? null : (d.lane as AgentId)
+    const lane = agentId && desk.lanes.get(agentId)
+    const host = hostOf(desk.tabs.find((t) => t.lane === d.lane)?.url ?? '')
+    const done = (fileId: string | null, problem: string | null) => {
+      if (lane) lane.downloads.push({ name: d.name, fileId, problem })
+      note(desk, agentId, problem ? 'download_failed' : 'download', { label: d.name, host, reason: problem })
+      void link?.ask('drop_file', { profile: desk.key, id: d.id }).catch(() => undefined)
+    }
+    if (d.state === 'too_big') return done(null, text.browser.downloadTooBig)
+    if (d.state === 'failed') return done(null, text.browser.downloadBroken)
+    // Whoever is in control when it ends: the agent, or the person who took over.
+    const byAgent = lane && aina.browserState(lane.agentId, desk.projectId) !== 'human'
+    const grantee = byAgent ? lane.grantee : desk.grantee
+    void receive(desk, d, grantee, host)
+      .then((fileId) => done(fileId, null))
+      .catch((e: unknown) => done(null, reasonOf(e)))
+  }
+
+  const messageOf = (e: unknown): string | null => (e instanceof Abort ? e.error.message : null)
+  const reasonOf = (e: unknown): string => {
+    const said = messageOf(e)
+    if (said === null) deps.log(`browser download: ${e instanceof Error ? e.message : String(e)}`)
+    return said ?? text.browser.downloadBroken
+  }
+
+  /** A finished download → the project's file library, by the same steps an upload takes. */
+  async function receive(desk: Desk, d: Events['download'], g: Grantee | null, host: string | null) {
+    const session = g && deps.resume(g)
+    const h = session && gate.open(session, desk.projectId, { mode: 'write', role: 'use' })
+    if (!session || !h?.ok) return fail.notAllowed(text.browser.downloadNoOne)
+    const reason = text.browser.downloadReason(host ?? '')
+    const upload = deps.files.project.startUpload(
+      h.value,
+      writeMetaFor(aina, session, 'browser.download', { reason }),
+      { folder: text.browser.downloadFolder, name: d.name, size: d.size },
+    )
+    let offset = 0
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        const piece = await ask('take_file', { profile: desk.key, id: d.id, offset })
+        if (piece.body.length === 0) return controller.close()
+        offset += piece.body.length
+        controller.enqueue(new Uint8Array(piece.body))
+      },
+    })
+    const done = await deps.files.web.append(session, desk.projectId, upload.uploadId, 0, body)
+    if (done.kind === 'refused') return fail.notAllowed(done.message)
+    if (done.kind !== 'complete') return fail.notAllowed(text.browser.downloadBroken)
+    return deps.finishUpload(session, desk.projectId, upload.uploadId, reason)
+  }
+
+  /** Files of the library, copied to where the browser program can hand them to a page. */
+  async function handOver(h: Handle, desk: Desk, ids: readonly FileId[]) {
+    const out: string[] = []
+    const names: string[] = []
+    for (const fileId of ids) {
+      const f = deps.files.project.read(h, { fileId }, { maxBytes: Number.MAX_SAFE_INTEGER })
+      let id: string | null = null
+      if (f.size === 0) id = (await ask('put_file', { profile: desk.key, id, name: f.name })).value.id
+      for await (const piece of f.stream()) {
+        id = (await ask('put_file', { profile: desk.key, id, name: f.name }, piece)).value.id
+      }
+      if (id) out.push(id)
+      names.push(f.name)
+    }
+    return { ids: out, names }
+  }
+
+  // ——— What an agent may do ———
+
+  type Call = { readonly desk: Desk; readonly lane: Lane; readonly h: Handle }
+
+  function callOf(h: Handle): Call {
+    const actor = h.session.actor
+    if (actor.kind !== 'agent') return fail.notFound()
+    const desk = deskOf(actor.owner, h.project.id)
+    const lane = laneOf(desk, actor.agentId)
+    lane.grantee = granteeOf(h.session)
+    return { desk, lane, h }
+  }
+
+  /** Refuses unless the agent may act this very moment. */
+  function mayAct({ desk, lane }: Call): void {
+    const now = aina.browserState(lane.agentId, desk.projectId)
+    if (now === null) fail.notFound()
+    if (now === 'paused') fail.notAllowed(text.browser.rules.paused)
+    if (now === 'human') fail.notAllowed(text.browser.rules.human)
+  }
+
+  /**
+   * Runs one agent call. `step` sends one request to the program, each only while the lane is still in
+   * the turn the call began in; and the answer is given only if it still is at the end.
+   */
+  async function asAgent<T>(
+    call: Call,
+    work: (
+      step: <N extends RequestName>(name: N, input: Requests[N]['in'], body?: Uint8Array) => Promise<Answer<N>>,
+    ) => Promise<T>,
+  ): Promise<T> {
+    const { desk, lane, h } = call
+    const problem = await check()
+    if (problem) fail.notAllowed(text.browser.notReady[problem])
+    mayAct(call)
+    if (
+      !h
+        .view()
+        .nodes()
+        .some((n) => n.kind === 'browser')
+    )
+      fail.notAllowed(text.browser.rules.noNode)
+    const { turn } = lane
+    const still = () => {
+      mayAct(call)
+      if (lane.turn !== turn) fail.notAllowed(text.browser.failures.interrupted)
+    }
+    lane.running++
+    changed(desk)
+    try {
+      const value = await work(async (name, input, body) => {
+        still()
+        return ask(name, input, body)
+      })
+      still()
+      return value
+    } catch (e) {
+      still()
+      throw e
+    } finally {
+      lane.running--
+      lane.lastAt = Date.now()
+      changed(desk)
+    }
+  }
+
+  const tabShape = (t: TabInfo) => ({ tab: t.id, url: shownUrl(t.url), title: t.title })
+  type Step = Parameters<Parameters<typeof asAgent>[1]>[0]
+
+  async function reading({ desk, lane }: Call, step: Step, tab: TabId, from: number) {
+    const { value } = await step('read', {
+      profile: desk.key,
+      lane: lane.agentId,
+      tab,
+      from,
+      limit: browserPolicy.readChars,
+    })
+    note(desk, lane.agentId, 'read', { host: hostOf(value.tab.url) }, true)
+    return {
+      ...tabShape(value.tab),
+      notice: text.browser.outsideNotice,
+      page: text.browser.outside(randomBytes(4).toString('hex'), value.text),
+      next: value.next,
+      ...(value.captcha ? { hint: text.browser.captchaHint } : {}),
+    }
+  }
+
+  const takeDownloads = (lane: Lane) => {
+    const { downloads } = lane
+    lane.downloads = []
+    return downloads.length ? { downloads } : {}
+  }
+
+  /** Waits until `ready` gives something, the time is up, or the agent may not wait any more. */
+  async function until<T>(desk: Desk, seconds: number, ready: () => T | null): Promise<T | null> {
+    const end = Date.now() + Math.min(seconds, browserPolicy.maxWaitSeconds) * 1000
+    for (;;) {
+      const value = ready()
+      const left = end - Date.now()
+      if (value !== null || left <= 0) return value
+      await new Promise<void>((resolve) => {
+        const wake = () => {
+          clearTimeout(timer)
+          desk.wakers.delete(wake)
+          resolve()
+        }
+        const timer = setTimeout(wake, left)
+        desk.wakers.add(wake)
+      })
+    }
+  }
+
+  const agentSide = {
+    open(h: Handle, input: { url: string; tab: TabId | null; read: boolean }) {
+      const call = callOf(h)
+      const { desk, lane } = call
+      return asAgent(call, async (step) => {
+        const host = hostOf(input.url)
+        try {
+          const { value } = await step('navigate', {
+            profile: desk.key,
+            lane: lane.agentId,
+            tab: input.tab,
+            url: input.url,
+            person: false,
+          })
+          note(desk, lane.agentId, 'open', { host: hostOf(value.url) ?? host })
+          return { ...(input.read ? await reading(call, step, value.id, 0) : tabShape(value)), ...takeDownloads(lane) }
+        } catch (e) {
+          note(desk, lane.agentId, 'refused_address', { host, reason: messageOf(e) })
+          throw e
+        }
+      })
+    },
+
+    read(h: Handle, input: { tab: TabId; from: number }) {
+      const call = callOf(h)
+      return asAgent(call, async (step) => ({
+        ...(await reading(call, step, input.tab, input.from)),
+        ...takeDownloads(call.lane),
+      }))
+    },
+
+    screenshot(h: Handle, tab: TabId) {
+      const call = callOf(h)
+      const { desk, lane } = call
+      return asAgent(call, async (step) => {
+        const { value, body } = await step('screenshot', { profile: desk.key, lane: lane.agentId, tab })
+        note(desk, lane.agentId, 'screenshot', { host: hostOf(value.url) }, true)
+        return { ...tabShape(value), notice: text.browser.outsideNotice, picture: new Picture('image/jpeg', body) }
+      })
+    },
+
+    closeTab(h: Handle, tab: TabId) {
+      const call = callOf(h)
+      return asAgent(call, async (step) => {
+        await step('close_tab', { profile: call.desk.key, lane: call.lane.agentId, tab })
+        return { closed: tab }
+      })
+    },
+
+    act(
+      h: Handle,
+      input: {
+        tab: TabId
+        action: Exclude<AgentAction, { type: 'upload' }> | { type: 'upload'; ref: string; fileIds: readonly FileId[] }
+        approvalId: string | null
+        reason: string | null
+        read: boolean
+      },
+    ) {
+      const call = callOf(h)
+      const { desk, lane } = call
+      return asAgent(call, async (step) => {
+        const approval = input.approvalId === null ? null : lane.approvals.get(input.approvalId)
+        if (
+          approval === undefined ||
+          (approval && (approval.state !== 'approved' || approval.tab !== input.tab || expired(approval)))
+        ) {
+          return fail.notAllowed(text.browser.rules.badApproval)
+        }
+        let action: AgentAction
+        let files: string | null = null
+        if (input.action.type === 'upload') {
+          const given = await handOver(h, desk, input.action.fileIds)
+          files = given.names.join('、')
+          action = { type: 'upload', ref: input.action.ref, files: given.ids }
+        } else action = input.action
+        // Spent before it is used: whatever happens next, the same approval never presses twice.
+        if (approval) approval.state = 'used'
+        const pass = approval && { ref: approval.seen.ref, fingerprint: approval.seen.fingerprint }
+        const { value } = await step('act', { profile: desk.key, lane: lane.agentId, tab: input.tab, action, pass })
+        if (value.blocked) {
+          const { label, ref, url } = value.blocked
+          note(desk, lane.agentId, 'held', { label, host: hostOf(url), reason: input.reason })
+          return fail.notAllowed(text.browser.rules.held(label, ref))
+        }
+        const kind = action.type === 'click_at' ? 'click' : action.type
+        const label = files ?? (value.label || null)
+        note(desk, lane.agentId, kind, { label, host: hostOf(value.tab.url), reason: input.reason }, kind === 'scroll')
+        return {
+          ...(input.read ? await reading(call, step, input.tab, 0) : tabShape(value.tab)),
+          ...(value.dialog ? { dialog: text.browser.dialog(value.dialog.message, value.dialog.accepted) } : {}),
+          ...(value.newTabs.length ? { newTabs: value.newTabs.map(tabShape) } : {}),
+          ...takeDownloads(lane),
+        }
+      })
+    },
+
+    async requestHelp(h: Handle, input: { why: Help['why']; message: string; waitSeconds: number }) {
+      const { desk, lane } = callOf(h)
+      const now = aina.browserState(lane.agentId, desk.projectId)
+      if (now === null) return fail.notFound()
+      if (now === 'paused') return fail.notAllowed(text.browser.rules.paused)
+      if (now === 'on' && !lane.help) {
+        lane.help = { why: input.why, message: input.message, at: Date.now() }
+        note(desk, lane.agentId, 'help', { label: input.message })
+      }
+      // Given back, or waved off: either way the agent goes on.
+      const answered = await until(desk, input.waitSeconds, () => {
+        const s = aina.browserState(lane.agentId, desk.projectId)
+        return s !== 'human' && lane.help === null ? s : null
+      })
+      return {
+        state:
+          answered === null ? ('waiting' as const) : answered === 'on' ? ('returned' as const) : ('paused' as const),
+      }
+    },
+
+    async requestApproval(
+      h: Handle,
+      input:
+        | { approvalId: string; waitSeconds: number }
+        | {
+            approvalId: null
+            tab: TabId
+            ref: string
+            kind: ApprovalKind
+            what: string
+            target: string | null
+            amount: string | null
+            waitSeconds: number
+          },
+    ) {
+      const call = callOf(h)
+      const { desk, lane } = call
+      let approval: Approval
+      if (input.approvalId !== null)
+        approval = lane.approvals.get(input.approvalId) ?? fail.notAllowed(text.browser.rules.badApproval)
+      else {
+        const { tab, ref, kind, what, target, amount } = input
+        for (const [id, a] of lane.approvals) if (!isWaiting(a) || expired(a)) lane.approvals.delete(id)
+        if (lane.approvals.size >= browserPolicy.maxApprovals) {
+          return fail.notAllowed(text.browser.rules.approvals(browserPolicy.maxApprovals))
+        }
+        approval = await asAgent(call, async (step) => {
+          const { value: seen } = await step('inspect', { profile: desk.key, lane: lane.agentId, tab, ref })
+          return {
+            id: `ap_${randomBytes(9).toString('base64url')}`,
+            tab,
+            kind,
+            what,
+            target,
+            amount,
+            seen,
+            at: Date.now(),
+            state: 'waiting',
+          }
+        })
+        lane.approvals.set(approval.id, approval)
+        note(desk, lane.agentId, 'asked', { label: approval.seen.label, host: hostOf(approval.seen.url), reason: what })
+      }
+      const mine = approval
+      await until(desk, input.waitSeconds, () => (mine.state === 'waiting' && !expired(mine) ? null : true))
+      if (mine.state === 'waiting' && expired(mine)) mine.state = 'expired'
+      return { approvalId: mine.id, state: mine.state }
+    },
+  }
+
+  // ——— What the person may do ———
+
+  /** The caller's own browser. Never anyone else's: no answer or request names another person's desk. */
+  function mine(h: Handle): Desk {
+    const { actor } = h.session
+    if (actor.kind !== 'human') return fail.notFound()
+    const desk = deskOf(actor.userId, h.project.id)
+    desk.grantee = granteeOf(h.session)
+    return desk
+  }
+  function ownLane(desk: Desk, agentId: AgentId): { lane: Lane; now: BrowserState } {
+    const agent = aina.agent(agentId)
+    const now =
+      agent && !agent.revoked && agent.owner === desk.userId ? aina.browserState(agentId, desk.projectId) : null
+    return now ? { lane: laneOf(desk, agentId), now } : fail.notFound()
+  }
+
+  /** The new state is stored first: from then on every check refuses the agent, whatever the program does. */
+  function turnTo(desk: Desk, lane: Lane, to: BrowserState): void {
+    aina.setBrowserState(lane.agentId, desk.projectId, to)
+    lane.turn++
+    changed(desk)
+  }
+  const quietly = async (p: Promise<unknown> | undefined) => {
+    await p?.catch(() => undefined)
+  }
+
+  async function take(desk: Desk, lane: Lane): Promise<void> {
+    turnTo(desk, lane, 'human')
+    // What was asked for before is the person's to do now.
+    for (const a of lane.approvals.values()) if (isWaiting(a)) a.state = 'taken'
+    note(desk, lane.agentId, 'taken')
+    await quietly(link?.ask('interrupt', { profile: desk.key, lane: lane.agentId, human: true }))
+  }
+
+  const personSide = {
+    async state(h: Handle) {
+      const desk = mine(h)
+      const problem = await check()
+      if (!problem && !desk.tabs.length) await loadTabs(desk)
+      return { ...state(desk), others: othersIn(desk.projectId, desk.userId) }
+    },
+
+    async control(
+      h: Handle,
+      input: { agentId: AgentId; to: 'pause' | 'resume' | 'take' | 'give_back' | 'dismiss' | 'close' },
+    ) {
+      const desk = mine(h)
+      const { lane, now } = ownLane(desk, input.agentId)
+      const only = (...from: BrowserState[]) => {
+        if (!from.includes(now)) fail.notAllowed(text.browser.rules.notNow)
+      }
+      switch (input.to) {
+        case 'pause':
+          only('on')
+          turnTo(desk, lane, 'paused')
+          note(desk, lane.agentId, 'paused')
+          await quietly(link?.ask('interrupt', { profile: desk.key, lane: lane.agentId, human: false }))
+          break
+        case 'resume':
+          only('paused')
+          turnTo(desk, lane, 'on')
+          note(desk, lane.agentId, 'resumed')
+          break
+        case 'take':
+          only('on', 'paused')
+          await take(desk, lane)
+          break
+        case 'give_back': {
+          only('human')
+          // First everything the person filled in is marked as theirs; only then does the agent see again.
+          const { turn } = lane
+          await seal(desk, lane)
+          if (lane.turn !== turn || aina.browserState(lane.agentId, desk.projectId) !== 'human') {
+            fail.notAllowed(text.browser.rules.notNow)
+          }
+          lane.help = null
+          turnTo(desk, lane, 'on')
+          note(desk, lane.agentId, 'returned')
+          break
+        }
+        case 'dismiss':
+          lane.help = null
+          changed(desk)
+          break
+        case 'close':
+          lane.turn++
+          await quietly(link?.ask('close_lane', { profile: desk.key, lane: lane.agentId }))
+          break
+      }
+      return { state: aina.browserState(input.agentId, desk.projectId) }
+    },
+
+    async decide(h: Handle, input: { approvalId: string; decision: 'approve' | 'reject' | 'take' }) {
+      const desk = mine(h)
+      const lane = [...desk.lanes.values()].find((l) => l.approvals.has(input.approvalId))
+      const a = lane?.approvals.get(input.approvalId)
+      if (!lane || !a || a.state !== 'waiting' || expired(a)) return fail.notAllowed(text.browser.rules.notWaiting)
+      ownLane(desk, lane.agentId)
+      const about = { label: a.seen.label, host: hostOf(a.seen.url) }
+      if (input.decision === 'take') await take(desk, lane)
+      else {
+        a.state = input.decision === 'approve' ? 'approved' : 'rejected'
+        note(desk, lane.agentId, a.state, about)
+      }
+      return { state: a.state }
+    },
+
+    async visit(h: Handle, input: { tab: TabId | null; url: string }) {
+      const desk = mine(h)
+      const problem = await check()
+      if (problem) fail.notAllowed(text.browser.notReady[problem])
+      const lane = input.tab === null ? 'owner' : personTab(desk, input.tab).lane
+      const { value } = await ask('navigate', { profile: desk.key, lane, tab: input.tab, url: input.url, person: true })
+      return { tab: value.id }
+    },
+
+    async closeTab(h: Handle, tab: TabId) {
+      const desk = mine(h)
+      await ask('close_tab', { profile: desk.key, lane: null, tab })
+      return {}
+    },
+
+    async attach(h: Handle, input: { tab: TabId; fileIds: readonly FileId[] }) {
+      const desk = mine(h)
+      personTab(desk, input.tab)
+      const given = await handOver(h, desk, input.fileIds)
+      await ask('answer_chooser', { profile: desk.key, tab: input.tab, files: given.ids })
+      return {}
+    },
+
+    async wipe(h: Handle) {
+      const desk = mine(h)
+      for (const lane of desk.lanes.values()) {
+        lane.turn++
+        for (const a of lane.approvals.values()) if (isWaiting(a)) a.state = 'expired'
+      }
+      await ask('wipe', { profile: desk.key })
+      note(desk, null, 'wiped')
+      return {}
+    },
+  }
+
+  /** A tab the person may work in: their own, or one of a lane they have taken over. */
+  function personTab(desk: Desk, id: TabId): TabInfo {
+    const t = desk.tabs.find((x) => x.id === id) ?? fail.notAllowed(text.browser.failures.no_tab(id))
+    if (t.lane !== 'owner' && aina.browserState(t.lane as AgentId, desk.projectId) !== 'human') {
+      fail.notAllowed(text.browser.rules.notHuman)
+    }
+    return t
+  }
+
+  async function seal(desk: Desk, lane: Lane): Promise<void> {
+    if (!link) return
+    try {
+      await link.ask('seal', { profile: desk.key, lane: lane.agentId })
+    } catch (e) {
+      // A browser that is gone has no filled-in fields left. Anything else: the person keeps control.
+      if (!(e instanceof BrowserFailure && (e.code === 'crashed' || e.code === 'no_chromium'))) {
+        fail.notAllowed(text.browser.failures.internal)
+      }
+    }
+  }
+
+  async function loadTabs(desk: Desk): Promise<void> {
+    const r = await link?.ask('tabs', { profile: desk.key }).catch(() => null)
+    if (!r) return
+    desk.running = r.value.running
+    desk.tabs = r.value.tabs
+  }
+
+  /** People other than `viewer` whose agent is working here right now. Their names and nothing else. */
+  const othersIn = (projectId: ProjectId, viewer: UserId): string[] => {
+    const now = Date.now()
+    return [...desks.values()].flatMap((d) =>
+      d.projectId === projectId && d.userId !== viewer && [...d.lanes.values()].some((l) => isActing(l, now))
+        ? [aina.user(d.userId)?.name ?? '']
+        : [],
+    )
+  }
+
+  const account = {
+    /** For the badges in the tree and the notice when an agent needs the person. */
+    overview(session: Session) {
+      const { actor } = session
+      if (actor.kind !== 'human') return fail.notFound()
+      const now = Date.now()
+      return {
+        projects: gate.readable(session).flatMap((h) => {
+          const desk = desks.get(`${actor.userId}/${h.project.id}`)
+          const lanes = [...(desk?.lanes.values() ?? [])]
+          const named = (l: Lane) => aina.agent(l.agentId)?.name ?? ''
+          const acting = lanes.filter((l) => isActing(l, now)).map(named)
+          const needs = lanes.flatMap((l) => [
+            ...(l.help && aina.browserState(l.agentId, h.project.id) === 'on'
+              ? [{ id: `${l.agentId}:${l.help.at}`, agent: named(l), kind: 'help' as const, message: l.help.message }]
+              : []),
+            ...[...l.approvals.values()]
+              .filter((a) => a.state === 'waiting' && !expired(a))
+              .map((a) => ({ id: a.id, agent: named(l), kind: 'approval' as const, message: a.what })),
+          ])
+          const others = othersIn(h.project.id, actor.userId)
+          return acting.length || needs.length || others.length
+            ? [{ projectId: h.project.id, projectName: h.project.name, acting, needs, others }]
+            : []
+        }),
+      }
+    },
+
+    async setAllowed(session: Session, input: { agentId: AgentId; projectId: ProjectId; allowed: boolean }) {
+      const { actor } = session
+      const agent = aina.agent(input.agentId)
+      if (actor.kind !== 'human' || !agent || agent.revoked || agent.owner !== actor.userId) return fail.notFound()
+      const h = gate.open(session, input.projectId, { mode: 'read', role: 'view' })
+      if (!h.ok) return fail.notFound()
+      const before = aina.browserState(agent.id, h.value.project.id)
+      if ((before !== null) === input.allowed) return {}
+      if (!aina.setBrowserState(agent.id, h.value.project.id, input.allowed ? 'on' : null)) {
+        fail.notAllowed(text.browser.rules.agentNotInProject)
+      }
+      const desk = deskOf(actor.userId, h.value.project.id)
+      note(desk, agent.id, input.allowed ? 'allowed' : 'disallowed', { label: agent.name })
+      if (!input.allowed) await dropLane(desk, agent.id)
+      return {}
+    },
+
+    async status() {
+      const problem = await check()
+      // Asked again each time: which card is used is known only once a browser has started.
+      const now = problem || !link ? null : await link.ask('hello', {}).catch(() => null)
+      if (now) graphics = now.value.graphics
+      return {
+        ready: problem === null,
+        problem: problem && text.browser.notReady[problem],
+        graphics: problem ? null : graphics,
+        running: [...desks.values()].filter((d) => d.running).length,
+      }
+    },
+  }
+
+  async function dropLane(desk: Desk, agentId: AgentId) {
+    const lane = desk.lanes.get(agentId)
+    if (lane) lane.turn++
+    desk.lanes.delete(agentId)
+    changed(desk)
+    await quietly(link?.ask('close_lane', { profile: desk.key, lane: agentId }))
+  }
+
+  // ——— Watching live ———
+
+  /** null when this session may not: not a person, or no such project for them. */
+  function live(session: Session, projectId: ProjectId, sink: LiveSink) {
+    const { actor } = session
+    const grantee = granteeOf(session)
+    const allowed = (s: Session) => gate.open(s, projectId, { mode: 'read', role: 'view' }).ok
+    if (actor.kind !== 'human' || !grantee || !allowed(session)) return null
+    const desk = deskOf(actor.userId, projectId)
+    desk.grantee = grantee
+    const viewer: Viewer = { sink, grantee, tab: null, drawing: false, next: null }
+    desk.viewers.add(viewer)
+    void check().then(async () => {
+      if (!desk.tabs.length) await loadTabs(desk)
+      changed(desk)
+    })
+    const watchers = (tab: TabId) => [...desk.viewers].filter((v) => v.tab === tab).length
+    const leave = () => {
+      const { tab } = viewer
+      viewer.tab = null
+      viewer.next = null
+      viewer.drawing = false
+      if (tab !== null && watchers(tab) === 0) void quietly(link?.ask('unwatch', { profile: desk.key, tab }))
+    }
+    const watch = async (id: TabId | null) => {
+      const t = desk.tabs.find((x) => x.id === id)
+      if (!t) return
+      viewer.tab = t.id
+      // A program started since the person took over does not know they did.
+      const held = t.lane !== 'owner' && aina.browserState(t.lane as AgentId, projectId) === 'human'
+      if (held) await quietly(link?.ask('interrupt', { profile: desk.key, lane: t.lane, human: true }))
+      await quietly(link?.ask('watch', { profile: desk.key, tab: t.id }))
+    }
+    const control = <N extends 'input' | 'resize' | 'answer_dialog'>(name: N, input: Requests[N]['in']) => {
+      const t = desk.tabs.find((x) => x.id === viewer.tab)
+      const ours = t && (t.lane === 'owner' || aina.browserState(t.lane as AgentId, projectId) === 'human')
+      if (ours) void quietly(link?.ask(name, input))
+    }
+    return {
+      command(c: LiveCommand) {
+        const { tab } = viewer
+        switch (c.type) {
+          case 'watch':
+            // The same tab again is how a page asks for a browser that closed to come back.
+            if (c.tab !== tab) leave()
+            viewer.drawing = false
+            viewer.next = null
+            void watch(c.tab)
+            return
+          case 'drawn': {
+            const { next } = viewer
+            viewer.next = null
+            viewer.drawing = false
+            if (next) show(viewer, next.head, next.jpeg)
+            return
+          }
+          case 'input':
+            if (tab !== null) control('input', { profile: desk.key, tab, input: c.input })
+            return
+          case 'resize':
+            if (tab !== null) control('resize', { profile: desk.key, tab, size: c.size })
+            return
+          case 'dialog':
+            if (tab !== null) control('answer_dialog', { profile: desk.key, tab, accept: c.accept, text: c.text })
+            return
+        }
+      },
+      /** Whether the login and the person's place in the project still hold. */
+      holds(): boolean {
+        const s = deps.resume(grantee)
+        return s !== null && allowed(s)
+      },
+      close() {
+        leave()
+        desk.viewers.delete(viewer)
+      },
+      end: () => sink.end(),
+    }
+  }
+
+  // ——— Keeping up with who may ———
+
+  /** Grants and memberships change elsewhere, in many ways; this asks again instead of being told. */
+  function sweep() {
+    for (const desk of desks.values()) {
+      const person = { kind: 'human', userId: desk.userId } as const
+      if (!gate.holds(person, desk.projectId, 'view')) {
+        for (const id of [...desk.lanes.keys()]) void dropLane(desk, id)
+        for (const v of [...desk.viewers]) v.sink.end()
+        if (desk.running) void quietly(link?.ask('sleep', { profile: desk.key }))
+        continue
+      }
+      for (const v of [...desk.viewers]) if (!deps.resume(v.grantee)) v.sink.end()
+      const lanes = new Set([
+        ...desk.lanes.keys(),
+        ...desk.tabs.flatMap((t) => (t.lane === 'owner' ? [] : [t.lane as AgentId])),
+      ])
+      for (const agentId of lanes) {
+        const agent = { kind: 'agent', agentId, owner: desk.userId, tokenProjects: 'all' } as const
+        const may = aina.browserState(agentId, desk.projectId) !== null && gate.holds(agent, desk.projectId, 'use')
+        if (!may) {
+          void dropLane(desk, agentId)
+          continue
+        }
+        const lane = desk.lanes.get(agentId)
+        if (!lane) continue
+        if ([...lane.approvals.values()].some((a) => a.state === 'waiting' && expired(a))) changed(desk)
+        const since = Math.max(lane.help?.at ?? 0, ...[...lane.approvals.values()].filter(isWaiting).map((a) => a.at))
+        if (desk.running && Date.now() - since < browserPolicy.holdForHelpMs) {
+          void quietly(link?.ask('touch', { profile: desk.key }))
+        }
+      }
+    }
+  }
+  const timer = link ? setInterval(sweep, 1000) : null
+  timer?.unref()
+
+  /** Deletes the logins of people who are no longer in the project: they could not clear them themselves. */
+  async function tidy() {
+    if (!link || !existsSync(deps.users)) return
+    for (const userId of readdirSync(deps.users)) {
+      const root = join(deps.users, userId, 'browser')
+      if (!userId.startsWith('u') || !existsSync(root)) continue
+      for (const projectId of readdirSync(root)) {
+        const user = aina.user(userId as UserId)
+        const project = aina.project(projectId as ProjectId)
+        const role =
+          project && (project.owner === userId ? 'owner' : aina.grant({ user: userId as UserId }, project.id))
+        if (user && role) continue
+        await quietly(link.ask('wipe', { profile: `${userId}/${projectId}` }))
+        rmSync(join(root, projectId), { recursive: true, force: true })
+        desks.delete(`${userId}/${projectId}`)
+      }
+    }
+  }
+
+  return {
+    project: { agent: agentSide, person: personSide },
+    account,
+    live,
+    tidy,
+    /** Before the databases close: nothing here may ask them anything after that. */
+    close() {
+      if (timer) clearInterval(timer)
+      desks.clear()
+    },
+    async stop() {
+      if (timer) clearInterval(timer)
+      for (const d of desks.values()) for (const v of [...d.viewers]) v.sink.end()
+      await link?.stop()
+    },
+  }
+}
+
+export type Browser = ReturnType<typeof createBrowser>

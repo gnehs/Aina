@@ -50,6 +50,24 @@ import { importFile, importRows, importSource, previewImport, previewRows } from
 import { importsTable } from './imports/tables'
 import { getApp, nodeVersions, publish, requestPublish } from './kinds/app/actions'
 import { initApp } from './kinds/app/init'
+import {
+  browserAct,
+  browserAttach,
+  browserCloseTab,
+  browserControl,
+  browserDecide,
+  browserOpen,
+  browserOverview,
+  browserRead,
+  browserScreenshot,
+  browserState,
+  browserStatus,
+  browserVisit,
+  browserWipe,
+  requestApproval,
+  requestHelp,
+  setAgentBrowser,
+} from './kinds/browser/actions'
 import { changeSchemaAction, queryTable, setView, tableRows, writeRowsAction } from './kinds/database/actions'
 import { initDatabase } from './kinds/database/load'
 import { listTables, querySql } from './kinds/database/sql'
@@ -237,6 +255,22 @@ export const actions: readonly ActionDef[] = [
   requestPublish,
   publish,
   nodeVersions,
+  browserOpen,
+  browserRead,
+  browserAct,
+  browserScreenshot,
+  requestHelp,
+  requestApproval,
+  browserState,
+  browserControl,
+  browserDecide,
+  browserVisit,
+  browserCloseTab,
+  browserAttach,
+  browserWipe,
+  browserOverview,
+  setAgentBrowser,
+  browserStatus,
 ]
 
 registerNodeInit('sheet', initSheet)
@@ -391,6 +425,22 @@ export const contracted = {
   'apps.request_publish': requestPublish,
   'apps.publish': publish,
   'apps.versions': nodeVersions,
+  'browser.open': browserOpen,
+  'browser.read': browserRead,
+  'browser.act': browserAct,
+  'browser.screenshot': browserScreenshot,
+  'browser.request_help': requestHelp,
+  'browser.request_approval': requestApproval,
+  'browser.state': browserState,
+  'browser.control': browserControl,
+  'browser.decide': browserDecide,
+  'browser.visit': browserVisit,
+  'browser.close_tab': browserCloseTab,
+  'browser.attach': browserAttach,
+  'browser.wipe': browserWipe,
+  'browser.overview': browserOverview,
+  'agents.set_browser': setAgentBrowser,
+  'admin.browser': browserStatus,
 } as const
 
 type Contracted = typeof contracted

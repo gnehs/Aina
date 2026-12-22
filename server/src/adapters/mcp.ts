@@ -1,9 +1,11 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
-import { availableTo, type Invoke, wireSchema } from '../actions/invoke'
+import type { ActionDef } from '../actions/define'
+import { type Invoke, wireSchema } from '../actions/invoke'
 import type { Session } from '../core/actor'
-import { notFound } from '../core/errors'
+import { notFound, type Outcome } from '../core/errors'
+import { Picture } from '../core/picture'
 import { z } from '../core/schema'
 import type { Registry } from '../registry'
 import { renderOutcome } from './render'
@@ -13,9 +15,16 @@ import { renderOutcome } from './render'
  * (spec §12). Validation is not done by the SDK: arguments go to invoke unchanged, so MCP and HTTP
  * report errors the same way.
  */
-export function createMcpServer(deps: { registry: Registry; invoke: Invoke }, session: Session): Server {
+export type McpDeps = {
+  readonly registry: Registry
+  readonly invoke: Invoke
+  /** Whether this session may see an action at all (actions/invoke.ts visibleTo). */
+  readonly visible: (def: ActionDef, session: Session) => boolean
+}
+
+export function createMcpServer(deps: McpDeps, session: Session): Server {
   const server = new Server({ name: 'aina', version: '0.0.0' }, { capabilities: { tools: {} } })
-  const visible = deps.registry.actions.filter((a) => a.mcp && availableTo(a, session))
+  const visible = deps.registry.actions.filter((a) => a.mcp && deps.visible(a, session))
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({
     tools: visible.map((a) => ({
@@ -31,17 +40,28 @@ export function createMcpServer(deps: { registry: Registry; invoke: Invoke }, se
       def && visible.includes(def)
         ? await deps.invoke(def, session, request.params.arguments ?? {})
         : { ok: false as const, error: notFound }
-    return { content: [{ type: 'text', text: renderOutcome(outcome) }], isError: !outcome.ok }
+    const { rest, picture } = withoutPicture(outcome)
+    return {
+      content: [
+        { type: 'text' as const, text: renderOutcome(rest) },
+        ...(picture ? [{ type: 'image' as const, data: picture.base64, mimeType: picture.mime }] : []),
+      ],
+      isError: !outcome.ok,
+    }
   })
   return server
 }
 
+/** A picture goes as an image the model can see, not as text beside the rest. */
+function withoutPicture(outcome: Outcome<unknown>): { rest: Outcome<unknown>; picture: Picture | null } {
+  if (!outcome.ok || typeof outcome.value !== 'object' || outcome.value === null)
+    return { rest: outcome, picture: null }
+  const { picture, ...value } = outcome.value as { picture?: unknown }
+  return picture instanceof Picture ? { rest: { ...outcome, value }, picture } : { rest: outcome, picture: null }
+}
+
 /** Streamable HTTP, stateless: one server and transport per request, identity already resolved. */
-export async function handleMcpRequest(
-  deps: { registry: Registry; invoke: Invoke },
-  session: Session,
-  request: Request,
-): Promise<Response> {
+export async function handleMcpRequest(deps: McpDeps, session: Session, request: Request): Promise<Response> {
   const server = createMcpServer(deps, session)
   const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true })
   await server.connect(transport)

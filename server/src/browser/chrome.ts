@@ -55,6 +55,7 @@ export type Tab = {
   readonly sealed: Set<string>
   size: Size | null
   watched: boolean
+  lastFrame: number
   lastDialog: { message: string; accepted: boolean } | null
   /** An open file chooser: the input it is for. */
   chooser: { place: Place; multiple: boolean } | null
@@ -86,6 +87,9 @@ export type ChromeOptions = {
   readonly words: { readonly hidden: string; readonly captcha: string }
   readonly emit: Emit
 }
+
+/** At most 20 pictures a second. A still page sends none. */
+const frameMs = 50
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const webUrl = (url: string) => /^https?:\/\//i.test(url)
@@ -143,6 +147,7 @@ export function createChrome(opts: ChromeOptions) {
     sealed: new Set(),
     size: null,
     watched: false,
+    lastFrame: 0,
     lastDialog: null,
     chooser: null,
     dialogOpen: false,
@@ -524,7 +529,12 @@ export function createChrome(opts: ChromeOptions) {
         return
       }
       case 'Page.screencastFrame': {
-        void page.send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => undefined)
+        // Chromium draws the next one only after this answer, so waiting is what bounds the encoding.
+        const wait = Math.max(0, t.lastFrame + frameMs - Date.now())
+        t.lastFrame = Date.now() + wait
+        setTimeout(() => {
+          void page.send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => undefined)
+        }, wait)
         const size = t.size ?? viewport
         frame(t, size, Buffer.from(String(params.data), 'base64'))
         return
@@ -682,9 +692,9 @@ export function createChrome(opts: ChromeOptions) {
      * Taken when a request arrives, before anything is waited for: a browser takes a second to start, and
      * an interrupt that comes meanwhile must end the request that is still waiting for it.
      */
-    turn(id: LaneId): AbortSignal {
+    turn(id: LaneId, person = false): AbortSignal {
       const lane = laneOf(id)
-      return lane.human && id !== 'owner' ? AbortSignal.abort() : lane.abort.signal
+      return lane.human && !person && id !== 'owner' ? AbortSignal.abort() : lane.abort.signal
     },
 
     navigate: (lane: LaneId, turn: AbortSignal, id: TabId | null, url: string) =>
@@ -787,7 +797,7 @@ export function createChrome(opts: ChromeOptions) {
         }
       }),
 
-    closeTab: (id: TabId) => closeTab(tabOf(id)),
+    closeTab: (id: TabId, lane: LaneId | null) => closeTab(tabOf(id, lane)),
     async closeLane(id: LaneId) {
       laneOf(id).abort.abort()
       for (const t of [...tabs.values()]) if (t.lane === id) await closeTab(t)
