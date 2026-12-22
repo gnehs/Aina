@@ -84,6 +84,13 @@ const cookieNames = {
 const deviceCookie = 'aina_device'
 const ssoCallback = '/auth/sso/callback'
 
+/** A policy has no way to write an IPv6 address, so apps do not open at one. */
+const frames = (origins: readonly string[]) =>
+  origins
+    .filter((o) => !o.includes('['))
+    .flatMap((o) => [`${o}${appsPath}`, `${o}/api/files/content/`])
+    .join(' ') || "'none'"
+
 /**
  * On every response of Aina's own; what is under /app/ has its own (adapters/app-policy.ts). Scripts,
  * styles and requests come only from this origin, so injected markup cannot run or call out; no other
@@ -98,7 +105,7 @@ export const securityHeaders = (origins: readonly string[]): Readonly<Record<str
     "script-src 'self'",
     "style-src 'self'",
     "img-src 'self' data: blob:",
-    `frame-src ${origins.flatMap((o) => [`${o}${appsPath}`, `${o}/api/files/content/`]).join(' ')}`,
+    `frame-src ${frames(origins)}`,
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",
