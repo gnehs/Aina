@@ -30,6 +30,8 @@ export const text = {
     parentDeleted: '要放進去的位置已經被刪除',
     afterNotSibling: 'afterId 必須是新父節點底下的節點，或填 null 排第一個',
     agentCannotCreateProjects: '這個 AI 夥伴沒有建立專案的權限',
+    notRestorable: '這種內容不能單獨還原',
+    noSuchScreen: '這個動作不能用來讀還原點',
     restorePointGone: '這個還原點已被刪除',
     restorePointDamaged: '這個還原點的內容已損毀，無法取出。現有的內容沒有被改動',
     wrongPassword: '目前的密碼不正確',
@@ -109,6 +111,10 @@ export const text = {
     createRestorePoint: '為整個專案建立一個還原點。',
     listRestorePoints: '列出專案的還原點，新的在前。',
     treeAt: '看某個還原點當時的整棵樹，唯讀。',
+    nodeAt: '看一份內容在某個還原點當時叫什麼、現在還在不在。',
+    readAt: '用平常的讀取動作，讀某個還原點當時的內容。',
+    restoreFromPoint:
+      '把一份文件、試算表或資料庫換回某個還原點當時的內容。是一筆普通的修改，可以撤銷。刪掉的會放回原本的位置。',
     rewind: '把整個專案倒回某個還原點。倒回前自動建立還原點，反悔就倒回那一點。',
     deleteRestorePoint: '刪除一個還原點。',
     search:

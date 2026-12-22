@@ -44,6 +44,14 @@ export function putLayout(
   if (past > nextId(tx, at)) tx.put(idsTable, { ...at, next: past })
 }
 
+/** An id used in the restore point is used, even where the project was since rewound to before it was. */
+export function carryIds(past: ReadView, nodeId: NodeId) {
+  const then = past.list(idsTable, { node_id: nodeId })
+  return (tx: WriteTx) => {
+    for (const row of then) if (row.next > nextId(tx, row)) tx.put(idsTable, row)
+  }
+}
+
 /** One tab as read: its ids in display order and its content by position. */
 export type TabModel = {
   readonly id: string

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { ReadView } from '../../actions/define'
+import { type NodeTable, nodeTable } from '../../actions/kinds'
 import type { NodeId } from '../../core/ids'
 import { nodesTable } from '../../core/nodes'
 import { type AnyTable, defineTable, eraseTable, type RowOf, type RuleChange, type RuleReader } from '../../core/table'
@@ -135,6 +136,16 @@ export const sheetTables: readonly AnyTable[] = [
   eraseTable(dimsTable),
   eraseTable(notesTable),
   eraseTable(validationsTable),
+]
+/** The same ones, for putting a sheet back from a restore point. */
+export const sheetNodeTables: readonly NodeTable[] = [
+  nodeTable(tabsTable),
+  nodeTable(layoutTable),
+  nodeTable(cellsTable),
+  nodeTable(mergesTable),
+  nodeTable(dimsTable),
+  nodeTable(notesTable),
+  nodeTable(validationsTable),
 ]
 export const derivedSheetTables: readonly AnyTable[] = [
   eraseTable(calcTable),

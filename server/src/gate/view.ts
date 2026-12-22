@@ -18,6 +18,11 @@ export interface ReadView {
   findNode(id: NodeId): NodeRow | null
   /** A deleted node whose ancestors are all visible (so it can be restored), or Abort(not_found). */
   trashedNode(id: NodeId): NodeRow
+  /**
+   * The node's row whatever state it is in: in the trash, or under something that is. null when it was
+   * never there, is there no more, or this reader may not reach it.
+   */
+  storedNode(id: NodeId): NodeRow | null
   /** Every visible node, parents before children, siblings by position. */
   nodes(): NodeRow[]
   children(parent: NodeId | null): NodeRow[]
@@ -107,6 +112,21 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
     return node === null ? view.wholeProject() : load().visible.has(node)
   }
 
+  const reachable = (id: string) => {
+    if (!declared(id)) return false
+    const all = load().all
+    const seen = new Set<string>()
+    let cur = all.get(id)
+    while (cur) {
+      if (seen.has(cur.id)) throw new Error(`corrupt tree: parent chain of ${id} loops at ${cur.id}`)
+      seen.add(cur.id)
+      if (hidden(cur)) return false
+      if (cur.parent_id === null) return true
+      cur = all.get(cur.parent_id)
+    }
+    return false
+  }
+
   const view: ReadView = {
     basis() {
       const r = db.get<{ clock: number }>('SELECT clock FROM _aina_meta WHERE id = 1')
@@ -125,6 +145,9 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
       if (hidden(row)) return fail.notFound()
       if (row.parent_id !== null && !t.visible.has(row.parent_id)) return fail.notFound()
       return row
+    },
+    storedNode(id) {
+      return reachable(id) ? (load().all.get(id) ?? null) : null
     },
     nodes() {
       return [...load().order]
@@ -178,20 +201,7 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
     invalidate() {
       tree = null
     },
-    reachable(id) {
-      if (!declared(id)) return false
-      const all = load().all
-      const seen = new Set<string>()
-      let cur = all.get(id)
-      while (cur) {
-        if (seen.has(cur.id)) throw new Error(`corrupt tree: parent chain of ${id} loops at ${cur.id}`)
-        seen.add(cur.id)
-        if (hidden(cur)) return false
-        if (cur.parent_id === null) return true
-        cur = all.get(cur.parent_id)
-      }
-      return false
-    },
+    reachable,
     unreachable() {
       const t = load()
       const kids = new Map<string | null, NodeRow[]>()

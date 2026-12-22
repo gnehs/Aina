@@ -14,7 +14,7 @@ import {
 } from '../core/actor'
 import type { ChangeDetail, ChangeRecord } from '../core/change'
 import type { ConnectDesk } from '../core/connect'
-import { type ChangeReceipt, fail } from '../core/errors'
+import { Abort, type ChangeReceipt, fail } from '../core/errors'
 import {
   type InviteId,
   type LoginId,
@@ -31,7 +31,8 @@ import { text } from '../core/text'
 import { isPast } from '../core/time'
 import { searchProjects } from '../fts/search'
 import type { Gate, Handle, WriteHandle } from '../gate/gate'
-import type { Snapshots } from '../snapshots/engine'
+import type { ReadView } from '../gate/view'
+import type { RestorePoint, Snapshots } from '../snapshots/engine'
 import { activeAdmin, changeAdmin, disableAccount, enableAccount, ssoOnly } from '../store/account-state'
 import type { AinaDb, SecurityActor, SecurityEvent, SecurityEventKind } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
@@ -709,14 +710,18 @@ export function createServices(deps: ServiceDeps) {
     create: (h: Handle<'write', AtLeast<'develop'>>, meta: WriteMeta, name: string | null) =>
       snapshots.create(h, { kind: 'manual', cause: 'manual', name, by: meta.actor }),
     list: (h: Handle) => snapshots.list(h),
-    treeAt(h: Handle, id: string) {
-      const at = snapshots.readAt(h, id)
-      try {
-        return at.view.nodes().map((n) => ({ id: n.id, parentId: n.parent_id, kind: n.kind, title: n.title }))
-      } finally {
-        at.close()
-      }
-    },
+    /** Reads a restore point as this handle may, after making sure it still may: taking the point out takes a while. */
+    readAt: <T>(h: Handle, id: RestorePointId, read: (view: ReadView, point: RestorePoint) => T): Promise<T> =>
+      snapshots.readAt(
+        h,
+        id,
+        () => {
+          const again = gate.open(h.session, h.project.id, { mode: h.mode, role: h.minimum })
+          if (!again.ok) throw new Abort(again.error)
+          return again.value
+        },
+        read,
+      ),
     rewind: (h: Handle<'manage', 'owner'>, meta: WriteMeta, id: RestorePointId) => snapshots.rewind(h, meta, id),
     remove: (h: Handle<'manage', 'owner'>, id: string) => snapshots.remove(h, id),
     /** Runs one write with a restore point made just before it, kept only if the write changed something. */

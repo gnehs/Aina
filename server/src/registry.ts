@@ -16,7 +16,7 @@ import {
 } from './account/actions'
 import type { ActionDef, VisitorRead } from './actions/define'
 import { registerFileRefs } from './actions/file-refs'
-import { registerNodeInit, registerPartName } from './actions/kinds'
+import { nodeTable, registerKindHistories, registerNodeInit, registerPartName } from './actions/kinds'
 import {
   closeAddress,
   createInvite,
@@ -123,8 +123,8 @@ import {
 import { mimeOfVersion, refsOfFiles } from './kinds/files/library'
 import { filesTable, versionsTable } from './kinds/files/tables'
 import { applyMutations, editSheet, editStructure, loadWorkbook, readSheet, sheetVersion } from './kinds/sheet/actions'
-import { initSheet } from './kinds/sheet/snapshot'
-import { derivedSheetTables, sheetTables } from './kinds/sheet/tables'
+import { carryIds, initSheet } from './kinds/sheet/snapshot'
+import { derivedSheetTables, sheetNodeTables, sheetTables } from './kinds/sheet/tables'
 import {
   terminalCheck,
   terminalCopyFile,
@@ -170,6 +170,9 @@ import {
   createRestorePoint,
   deleteRestorePoint,
   listRestorePoints,
+  nodeAtRestorePoint,
+  readAtRestorePoint,
+  restoreNodeFromPoint,
   rewind,
   treeAtRestorePoint,
 } from './timemachine/actions'
@@ -198,6 +201,9 @@ export const actions: readonly ActionDef[] = [
   createRestorePoint,
   listRestorePoints,
   treeAtRestorePoint,
+  nodeAtRestorePoint,
+  readAtRestorePoint,
+  restoreNodeFromPoint,
   rewind,
   deleteRestorePoint,
   search,
@@ -352,6 +358,25 @@ registerPartName('database', (view, nodeId, id) => {
 registerNodeInit('app', initApp)
 registerFileRefs(refsOfFiles, mimeOfVersion)
 
+const madeFrom = nodeTable(importsTable)
+registerKindHistories({
+  doc: { tables: [nodeTable(docBlocksTable), madeFrom], reads: [docBlocks] },
+  sheet: { tables: [...sheetNodeTables, madeFrom], reads: [loadWorkbook], carry: carryIds },
+  database: {
+    tables: [
+      nodeTable(dbTablesTable),
+      nodeTable(dbColumnsTable),
+      nodeTable(dbRowsTable),
+      nodeTable(dbViewsTable),
+      madeFrom,
+    ],
+    reads: [tableRows, tableNames],
+  },
+  app: null,
+  browser: null,
+  terminal: null,
+})
+
 const byName = new Map(actions.map((a) => [a.name, a]))
 const byTool = new Map(actions.flatMap((a) => (a.mcp ? [[a.mcp.tool, a] as const] : [])))
 
@@ -419,6 +444,9 @@ export const contracted = {
   'timemachine.create_restore_point': createRestorePoint,
   'timemachine.list_restore_points': listRestorePoints,
   'timemachine.tree_at': treeAtRestorePoint,
+  'timemachine.node_at': nodeAtRestorePoint,
+  'timemachine.read_at': readAtRestorePoint,
+  'timemachine.restore_node': restoreNodeFromPoint,
   'timemachine.rewind': rewind,
   'timemachine.delete_restore_point': deleteRestorePoint,
   'search.query': search,

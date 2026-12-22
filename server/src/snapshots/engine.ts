@@ -12,7 +12,16 @@ import { failpoint } from '../store/failpoint'
 import { removeDbFiles, sha256File } from '../store/files'
 import type { ProjectStore } from '../store/project-store'
 import { type Db, openDb } from '../store/sqlite'
-import { ensurePointSchema, extract, ingest, pageSizeOf, storedPointIds, sweep } from './points'
+import {
+  type Extracted,
+  ensurePointSchema,
+  extract,
+  extractSlowly,
+  ingest,
+  pageSizeOf,
+  storedPointIds,
+  sweep,
+} from './points'
 
 export type RestorePointKind = 'manual' | 'auto'
 export type RestorePointCause =
@@ -144,21 +153,24 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date; 
     )
   }
 
-  /**
-   * A point extracted to incoming/ and migrated, for reading or for swapping in. Refuses a point whose
-   * pages no longer hash to what was recorded, so a damaged point is never read or swapped in.
-   */
-  function scratchCopy(store: ProjectStore, row: PointRow, name: string, prepare?: (db: Db) => void): string {
+  /** Where a point goes when it is taken out. */
+  function emptySpot(store: ProjectStore, name: string): string {
     const target = join(store.paths.incoming, `${name}.db`)
     removeDbFiles(target)
-    const got = extract(store.points, row.id, target, row.sha256)
+    return target
+  }
+
+  /**
+   * Migrates an extracted point, for reading or for swapping in. Refuses a point whose pages no longer
+   * hash to what was recorded, so a damaged point is never read or swapped in.
+   */
+  function upgraded(target: string, got: Extracted): string {
     if (got === 'missing') fail.notFound()
     if (got === 'damaged') fail.notAllowed(text.rules.restorePointDamaged)
     try {
       const db = openDb(target, 'scratch')
       try {
         deps.upgrade(db)
-        prepare?.(db)
       } finally {
         db.close()
       }
@@ -182,20 +194,33 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date; 
   }
 
   /**
-   * The project as it was at a point, read-only and filtered like any other read. A node this handle
-   * may not reach now stays hidden in the past too. Call close() after.
+   * Reads the project as it was at a point, filtered like any other read. A node this handle may not
+   * reach now stays hidden in the past too. `read` is synchronous and gets the point's own facts along.
+   * Taking a point out lets other requests in, so `current` gives the handle to read with afterwards.
    */
-  function readAt(h: Handle, id: string): { view: ReadView; close(): void } {
+  async function readAt<T>(
+    h: Handle,
+    id: string,
+    current: () => Handle,
+    read: (view: ReadView, point: RestorePoint) => T,
+  ): Promise<T> {
     const store = storeOf(h)
-    const hiddenNow = createView(store.db, h.visibility).unreachable()
-    const path = scratchCopy(store, find(store, id), `read-${newId.change()}`)
-    const db = openDb(path, 'readonly')
-    return {
-      view: createView(db, h.visibility, hiddenNow).view,
-      close() {
+    const row = find(store, id)
+    const target = emptySpot(store, `read-${newId.change()}`)
+    const got = await extractSlowly(store.points, row.id, target, row.sha256)
+    try {
+      const now = current()
+      // Deleted meanwhile, and its pages with it: that is not damage.
+      const point = toPoint(find(storeOf(now), id))
+      const db = openDb(upgraded(target, got), 'readonly')
+      try {
+        const hiddenNow = createView(storeOf(now).db, now.visibility).unreachable()
+        return read(createView(db, now.visibility, hiddenNow).view, point)
+      } finally {
         db.close()
-        removeDbFiles(path)
-      },
+      }
+    } finally {
+      removeDbFiles(target)
     }
   }
 
@@ -209,7 +234,8 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date; 
     const store = storeOf(h)
     const target = find(store, id)
     const opId = newId.change()
-    const prepared = scratchCopy(store, target, opId)
+    const spot = emptySpot(store, opId)
+    const prepared = upgraded(spot, extract(store.points, target.id, spot, target.sha256))
     let event: ChangeRecord
     let before: RestorePoint
     let newClock: ReturnType<typeof asRev>
