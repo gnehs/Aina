@@ -555,7 +555,7 @@ try {
   const log = page.locator('#node-details .browser-log')
   const detailsOf = (p: Page) => p.getByRole('button', { name: '詳細資訊', exact: true })
 
-  await step(page, '小安建立瀏覽器節點，還沒有 Agent 能用時詳細資訊說去哪裡允許', async () => {
+  await step(page, '小安建立瀏覽器節點，還沒有 AI 夥伴能用時詳細資訊說去哪裡允許', async () => {
     await page.goto(setup)
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
