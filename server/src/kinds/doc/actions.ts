@@ -1,6 +1,6 @@
 /**
  * Docs (decision 15-1). People's editors save changed blocks as JSON; agents read and write Markdown,
- * which the server turns into blocks inside the write transaction. Either way the version check is
+ * which an isolate turns into blocks before the write (markdown-worker.ts). Either way the version check is
  * per block (decision 03): two people editing different paragraphs never reject each other.
  */
 import { defineAction, type ReadView, type WriteTx } from '../../actions/define'
@@ -9,9 +9,11 @@ import { idPrefix, type NodeId } from '../../core/ids'
 import { BasisSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
 import { text } from '../../core/text'
 import { align, editedBlocks, sameText } from './agent-edit'
-import { MAX_BLOCK_JSON, parseBlock } from './blocks'
-import { dependOn, docNode, loadDoc, type Rendered, rendered, type Stored, writeRun } from './document'
-import { documentMarkdown, parseMarkdown, readerMarkdown, type TitleOf } from './markdown'
+import { type DocBlock, MAX_BLOCK_JSON, parseBlock } from './blocks'
+import { dependOn, docNode, loadDoc, type Rendered, type Stored, writeRun } from './document'
+import { MAX_MARKDOWN, MAX_SAVE } from './limits'
+import { documentMarkdown, readerMarkdown, type TitleOf } from './markdown'
+import { parsed, rendered } from './markdown-worker'
 import { applySave } from './save'
 import { docBlocksTable } from './tables'
 
@@ -20,16 +22,9 @@ const exampleNode = `${idPrefix.node}01JEXAMPLE0000000000000000`
 const exampleBlock = '3f0c1b8e-5d2a-4c7e-9a41-2b6f0d9c8e17'
 
 const BlockIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, { message: text.doc.issues.blockId })
-/** An agent's Markdown for one edit. A whole long chapter fits; a whole book should be split. */
-const MarkdownSchema = z.string().max(200_000)
+/** An agent's Markdown for one edit. */
+const MarkdownSchema = z.string().max(MAX_MARKDOWN)
 const target = { projectId: ProjectIdSchema, basis: BasisSchema, nodeId: NodeIdSchema }
-
-function parsedOrFail(markdown: string, path: string) {
-  if (markdown.trim() === '') return []
-  const r = parseMarkdown(markdown)
-  if (!r.ok) return fail.invalid(r.issues.map((i) => ({ path: `${path}.${i.path}`, message: i.message })))
-  return r.blocks
-}
 
 function indexOfBlock(doc: readonly Stored[], blockId: string, path: string): number {
   const i = doc.findIndex((s) => s.row.block_id === blockId)
@@ -64,16 +59,27 @@ function report(view: ReadView, nodeId: NodeId, r: { written: readonly Stored[];
   }
 }
 
-/** Puts the blocks parsed from `markdown` in place of `doc[start..end)`. */
-function replaceRegion(tx: WriteTx, nodeId: NodeId, doc: Stored[], start: number, end: number, markdown: string) {
+/** An edit worked out before the write: the blocks it rewrites and what goes in their place. Null changes nothing. */
+type Edit = { readonly ids: readonly string[]; readonly fresh: readonly Rendered[] } | null
+
+/**
+ * Puts the prepared blocks where the ones they rewrite are now. Everything rewritten is depended on, so
+ * a block changed, deleted or slipped in between since the caller's basis, or since the edit was worked
+ * out, turns the write into a conflict.
+ */
+function applyEdit(tx: WriteTx, nodeId: NodeId, edit: Edit) {
+  docNode(tx, nodeId)
+  if (!edit) return report(tx, nodeId, { written: [], removed: [] })
+  const doc = loadDoc(tx, nodeId)
+  const wanted = new Set(edit.ids)
+  const at = doc.flatMap((s, i) => (wanted.delete(s.row.block_id) ? [i] : []))
+  const [start, end] = [at[0] ?? doc.length, (at.at(-1) ?? doc.length - 1) + 1]
   const old = doc.slice(start, end)
   dependOn(tx, nodeId, old)
-  const fresh = parsedOrFail(markdown, 'markdown').map(rendered)
+  for (const block_id of wanted) tx.depend(docBlocksTable, { node_id: nodeId, block_id })
   const follows = doc[start - 1]?.block.type === 'numberedListItem'
-  return writeRun(tx, nodeId, doc, { start, end }, align(old, fresh, follows))
+  return report(tx, nodeId, writeRun(tx, nodeId, doc, { start, end }, align(old, edit.fresh, follows)))
 }
-
-const unchanged = (view: ReadView, nodeId: NodeId) => report(view, nodeId, { written: [], removed: [] })
 
 export const readDoc = defineAction({
   name: 'doc.read',
@@ -99,7 +105,7 @@ export const replaceSpan = defineAction({
   scope: 'project',
   effect: 'write',
   role: 'use',
-  input: z.object({ ...target, find: z.string().min(1).max(200_000), replace: MarkdownSchema }),
+  input: z.object({ ...target, find: z.string().min(1).max(MAX_MARKDOWN), replace: MarkdownSchema }),
   example: {
     projectId: exampleProject,
     basis: 0,
@@ -107,18 +113,19 @@ export const replaceSpan = defineAction({
     find: '第二天去嵐山。',
     replace: '第二天去奈良。',
   },
-  run(tx, input) {
-    docNode(tx, input.nodeId)
-    const doc = loadDoc(tx, input.nodeId)
-    const { markdown, spans } = markdownOf(tx, doc)
+  async prepare(view, input, { principal }): Promise<Edit> {
+    docNode(view, input.nodeId)
+    const { markdown, spans } = markdownOf(view, loadDoc(view, input.nodeId))
     const at = markdown.indexOf(input.find)
     if (at === -1) fail.invalid([{ path: 'find', message: text.doc.issues.findMissing }])
     const count = markdown.split(input.find).length - 1
     if (count > 1) fail.invalid([{ path: 'find', message: text.doc.issues.findAmbiguous(count) }])
     const edit = editedBlocks(markdown, spans, at, input.find.length, input.replace)
-    if (sameText(edit.after, edit.before)) return unchanged(tx, input.nodeId)
-    return report(tx, input.nodeId, replaceRegion(tx, input.nodeId, doc, edit.first, edit.last + 1, edit.after))
+    if (sameText(edit.after, edit.before)) return null
+    const ids = spans.slice(edit.first, edit.last + 1).map((s) => s.id)
+    return { ids, fresh: await parsed(principal, edit.after, 'replace') }
   },
+  run: (tx, input, edit) => applyEdit(tx, input.nodeId, edit),
 })
 
 export const insertBlocks = defineAction({
@@ -130,11 +137,18 @@ export const insertBlocks = defineAction({
   role: 'use',
   input: z.object({ ...target, afterBlockId: BlockIdSchema.nullable(), markdown: MarkdownSchema.min(1) }),
   example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, afterBlockId: null, markdown: '## 第三天\n' },
-  run(tx, input) {
+  async prepare(view, input, { principal }) {
+    docNode(view, input.nodeId)
+    if (input.afterBlockId !== null) indexOfBlock(loadDoc(view, input.nodeId), input.afterBlockId, 'afterBlockId')
+    return parsed(principal, input.markdown, 'markdown')
+  },
+  run(tx, input, fresh) {
     docNode(tx, input.nodeId)
     const doc = loadDoc(tx, input.nodeId)
     const at = input.afterBlockId === null ? 0 : indexOfBlock(doc, input.afterBlockId, 'afterBlockId') + 1
-    return report(tx, input.nodeId, replaceRegion(tx, input.nodeId, doc, at, at, input.markdown))
+    const follows = doc[at - 1]?.block.type === 'numberedListItem'
+    const items = align([], fresh, follows)
+    return report(tx, input.nodeId, writeRun(tx, input.nodeId, doc, { start: at, end: at }, items))
   },
 })
 
@@ -153,14 +167,15 @@ export const replaceBlock = defineAction({
     blockId: exampleBlock,
     markdown: '第二天去奈良。',
   },
-  run(tx, input) {
-    docNode(tx, input.nodeId)
-    const doc = loadDoc(tx, input.nodeId)
+  async prepare(view, input, { principal }): Promise<Edit> {
+    docNode(view, input.nodeId)
+    const doc = loadDoc(view, input.nodeId)
     const i = indexOfBlock(doc, input.blockId, 'blockId')
-    const { markdown, spans } = markdownOf(tx, doc)
-    if (sameText(markdown.slice(spans[i]?.start, spans[i]?.end), input.markdown)) return unchanged(tx, input.nodeId)
-    return report(tx, input.nodeId, replaceRegion(tx, input.nodeId, doc, i, i + 1, input.markdown))
+    const { markdown, spans } = markdownOf(view, doc)
+    if (sameText(markdown.slice(spans[i]?.start, spans[i]?.end), input.markdown)) return null
+    return { ids: [input.blockId], fresh: await parsed(principal, input.markdown, 'markdown') }
   },
+  run: (tx, input, edit) => applyEdit(tx, input.nodeId, edit),
 })
 
 export const deleteBlocks = defineAction({
@@ -257,9 +272,11 @@ export const putBlocks = defineAction({
     ],
     deletes: [],
   },
-  run(tx, input) {
-    docNode(tx, input.nodeId)
-    const sent = new Map<string, Rendered>()
+  async prepare(view, input, { principal }) {
+    docNode(view, input.nodeId)
+    const chars = input.puts.reduce((n, p) => n + (p.content?.length ?? 0), 0)
+    if (chars > MAX_SAVE) fail.invalid([{ path: 'puts', message: text.doc.issues.saveTooBig(MAX_SAVE) }])
+    const blocks: DocBlock[] = []
     for (const [n, p] of input.puts.entries()) {
       if (p.content === undefined && p.after === undefined) {
         fail.invalid([{ path: `puts.${n}`, message: text.doc.issues.putNeedsSomething }])
@@ -269,8 +286,13 @@ export const putBlocks = defineAction({
       if (!r.ok) return fail.invalid(r.issues.map((i) => ({ path: `puts.${n}.content.${i.path}`, message: i.message })))
       if (r.block.id !== p.blockId)
         fail.invalid([{ path: `puts.${n}.content.id`, message: text.doc.issues.idMismatch }])
-      sent.set(p.blockId, rendered(r.block))
+      blocks.push(r.block)
     }
+    const sent = await rendered(principal, blocks, chars, 'puts')
+    return new Map(sent.map((r) => [r.block.id, r]))
+  },
+  run(tx, input, sent) {
+    docNode(tx, input.nodeId)
     applySave(tx, input.nodeId, sent, input.puts, input.deletes)
     return { saved: input.puts.length, deleted: input.deletes.length }
   },
