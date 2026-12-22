@@ -12,6 +12,15 @@ type Surface = {
   /** The page is laid out for a phone and takes real touches. */
   readonly touch: () => boolean
   readonly send: (input: HumanInput) => void
+  readonly press: (key: string, keyCode: number, modifiers?: number, text?: string) => void
+  /** The right button went down on the page, or a finger stayed: the page hears of it here. */
+  readonly menu: (ask: {
+    readonly at: { readonly x: number; readonly y: number } | null
+    readonly client: { readonly x: number; readonly y: number }
+    readonly modifiers: number
+    readonly word: boolean
+  }) => void
+  readonly copy: (cut: boolean) => void
   /** The way out for the keyboard: every other key belongs to the page. */
   readonly leave: () => void
 }
@@ -20,6 +29,7 @@ const buttons = ['left', 'middle', 'right'] as const
 const DOUBLE_MS = 500
 const DOUBLE_PX = 6
 const TAP_PX = 10
+const HOLD_MS = 500
 const LINE_PX = 40
 /** Something for a phone's backspace to delete: over an empty field it reports nothing. */
 const FILLER = '\u200b'
@@ -31,8 +41,10 @@ const modifiersOf = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; s
 const pageShortcut = /^[az]$/i
 
 const enter = '\r'
+/** On a Mac, Ctrl with a click is the right button. */
+const isMac = /^(Mac|iP)/.test(navigator.platform)
 
-export function takeInput({ canvas, field, size, touch, send, leave }: Surface): () => void {
+export function takeInput({ canvas, field, size, touch, send, press, menu, copy, leave }: Surface): () => void {
   const off = new AbortController()
   const on = { signal: off.signal }
 
@@ -83,9 +95,25 @@ export function takeInput({ canvas, field, size, touch, send, leave }: Surface):
 
   let last = { time: 0, x: 0, y: 0, clicks: 0 }
   const fingers = new Map<number, At>()
+  let held: { clientX: number; clientY: number } | null = null
   const points = () => [...fingers].map(([id, p]) => ({ ...p, id: id % 100 }))
   /** A finger over a page laid out for a mouse: a tap presses, a drag scrolls. */
   let drag: { from: { clientX: number; clientY: number }; last: At; moved: boolean } | null = null
+
+  /** Ctrl was held as a Mac's right button: the same press is let go of as one. */
+  let rightByCtrl = false
+  let hold: ReturnType<typeof setTimeout> | undefined
+  const holdForMenu = (e: PointerEvent, p: At) => {
+    const client = { x: e.clientX, y: e.clientY }
+    hold = setTimeout(() => {
+      if (fingers.size) send({ type: 'touch', kind: 'cancel', points: [] })
+      fingers.clear()
+      drag = null
+      navigator.vibrate?.(8)
+      menu({ at: p, client, modifiers: 0, word: true })
+      mouse('up', p, { button: 'right', clicks: 1 })
+    }, HOLD_MS)
+  }
 
   canvas.addEventListener(
     'pointerdown',
@@ -100,6 +128,9 @@ export function takeInput({ canvas, field, size, touch, send, leave }: Surface):
           fingers.set(e.pointerId, p)
           send({ type: 'touch', kind: 'start', points: points() })
         } else if (e.isPrimary) drag = { from: e, last: p, moved: false }
+        clearTimeout(hold)
+        held = e
+        if (e.isPrimary) holdForMenu(e, p)
         return
       }
       place(e)
@@ -109,6 +140,12 @@ export function takeInput({ canvas, field, size, touch, send, leave }: Surface):
         Math.hypot(e.clientX - last.x, e.clientY - last.y) < DOUBLE_PX &&
         last.clicks < 3
       last = { time: e.timeStamp, x: e.clientX, y: e.clientY, clicks: again ? last.clicks + 1 : 1 }
+      rightByCtrl = isMac && e.button === 0 && e.ctrlKey
+      if (e.button === 2 || rightByCtrl) {
+        const client = { x: e.clientX, y: e.clientY }
+        menu({ at: p, client, modifiers: rightByCtrl ? modifiersOf(e) & ~2 : modifiersOf(e), word: false })
+        return
+      }
       mouse('down', p, {
         button: buttons[e.button] ?? 'none',
         buttons: e.buttons,
@@ -124,6 +161,7 @@ export function takeInput({ canvas, field, size, touch, send, leave }: Surface):
       const p = at(e)
       if (!p) return
       if (e.pointerType === 'touch') {
+        if (held && Math.hypot(e.clientX - held.clientX, e.clientY - held.clientY) > TAP_PX) clearTimeout(hold)
         if (fingers.has(e.pointerId)) {
           fingers.set(e.pointerId, p)
           move = () => send({ type: 'touch', kind: 'move', points: points() })
@@ -135,10 +173,10 @@ export function takeInput({ canvas, field, size, touch, send, leave }: Surface):
         }
         return
       }
-      const held = (['left', 'right', 'middle'] as const).find((_, bit) => e.buttons & (1 << bit)) ?? 'none'
+      const button = (['left', 'right', 'middle'] as const).find((_, bit) => e.buttons & (1 << bit)) ?? 'none'
       const { buttons: down } = e
       const modifiers = modifiersOf(e)
-      move = () => mouse('move', p, { button: held, buttons: down, modifiers })
+      move = () => mouse('move', p, { button, buttons: down, modifiers })
       soon()
     },
     on,
@@ -147,8 +185,10 @@ export function takeInput({ canvas, field, size, touch, send, leave }: Surface):
     const p = at(e)
     if (!p) return
     flush()
+    clearTimeout(hold)
     if (e.pointerType !== 'touch') {
-      const button = buttons[e.button] ?? 'none'
+      const button = rightByCtrl ? 'right' : (buttons[e.button] ?? 'none')
+      rightByCtrl = false
       mouse('up', p, { button, buttons: e.buttons, clicks: last.clicks, modifiers: modifiersOf(e) })
       return
     }
@@ -190,11 +230,6 @@ export function takeInput({ canvas, field, size, touch, send, leave }: Surface):
     field.value = FILLER
     field.setSelectionRange(1, 1)
   }
-  const tap = (key: string, keyCode: number, text = '') => {
-    for (const kind of ['down', 'up'] as const) {
-      send({ type: 'key', kind, key, code: key, keyCode, text: kind === 'down' ? text : '', modifiers: 0 })
-    }
-  }
   /** Keys whose press was sent: only those are let go of again. */
   const down = new Set<string>()
   reset()
@@ -209,7 +244,18 @@ export function takeInput({ canvas, field, size, touch, send, leave }: Surface):
         leave()
         return
       }
+      if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+        e.preventDefault()
+        const { left, top, height } = field.getBoundingClientRect()
+        menu({ at: null, client: { x: left, y: top + height }, modifiers: 0, word: false })
+        return
+      }
       const command = e.ctrlKey || e.metaKey
+      if (command && !e.altKey && !e.shiftKey && /^[cx]$/i.test(e.key)) {
+        e.preventDefault()
+        copy(e.key.toLowerCase() === 'x')
+        return
+      }
       const printable = e.key.length === 1
       if (command && printable && !e.altKey && !pageShortcut.test(e.key)) return
       if (e.key === 'Dead' || e.key === 'Unidentified' || /^F\d+$/.test(e.key)) return
@@ -246,8 +292,8 @@ export function takeInput({ canvas, field, size, touch, send, leave }: Surface):
     (e) => {
       const { inputType, data, isComposing } = e as InputEvent
       if (isComposing || /composition/i.test(inputType)) return
-      if (inputType === 'insertLineBreak') tap('Enter', 13, enter)
-      else if (inputType.startsWith('delete')) tap('Backspace', 8)
+      if (inputType === 'insertLineBreak') press('Enter', 13, 0, enter)
+      else if (inputType.startsWith('delete')) press('Backspace', 8)
       else if (data) send({ type: 'text', text: data })
       reset()
     },
@@ -267,5 +313,6 @@ export function takeInput({ canvas, field, size, touch, send, leave }: Surface):
   return () => {
     off.abort()
     cancelAnimationFrame(frame)
+    clearTimeout(hold)
   }
 }

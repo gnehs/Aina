@@ -7,11 +7,11 @@ import type { ChildProcess } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
-import { act, inspect, previousEntry, shortcut } from './acting'
+import { act, entryBeside, inspect, shortcut } from './acting'
 import { type Cdp, type CdpEvent, connectCdp, type Json } from './cdp'
 import { createFrames, type Frames, type Place } from './frames'
 import type { Graphics } from './graphics'
-import { launchChromium, viewport } from './launch'
+import { identityOf, launchChromium, viewport, windowBar } from './launch'
 import {
   type ActResult,
   type AgentAction,
@@ -22,16 +22,16 @@ import {
   type HumanInput,
   type Inspected,
   type LaneId,
+  type PageSize,
   type Pass,
   type Snapshot,
+  type Spot,
   type TabId,
   type TabInfo,
 } from './protocol'
 import { type ProxyRules, startProxy } from './proxy'
 import { filledFields, keyOf, readPage } from './reading'
 import { script } from './script'
-
-export type Size = { readonly width: number; readonly height: number }
 
 /** The running side of a tab. */
 export type Page = {
@@ -53,7 +53,10 @@ export type Tab = {
   nextRef: number
   /** Fields a person filled in. Their contents are never read out to an agent. */
   readonly sealed: Set<string>
-  size: Size | null
+  size: PageSize | null
+  opener: TabId | null
+  /** The right button is going down: what comes after it waits until the page has seen it. */
+  pressing: Promise<unknown>
   watched: boolean
   lastFrame: number
   lastDialog: { message: string; accepted: boolean } | null
@@ -65,8 +68,11 @@ export type Tab = {
 export const lanePolicy = {
   /** Popups count: a page cannot open windows without end. */
   maxTabs: 8,
+  ownTabs: 20,
   settleMs: 8_000,
 } as const
+const mostTabs = (lane: LaneId) => (lane === 'owner' ? lanePolicy.ownTabs : lanePolicy.maxTabs)
+const usual: PageSize = { ...viewport, touch: false, sharp: false }
 
 type Lane = {
   /** The person is in control: pages may ask them things, and agents are answered nothing. */
@@ -87,6 +93,12 @@ export type ChromeOptions = {
   readonly words: { readonly hidden: string; readonly captcha: string }
   readonly emit: Emit
 }
+
+/**
+ * What starts held until it is let go. Workers are named although nothing here needs them: Chromium holds
+ * them as well once it holds anything, and one that is not attached would never be let go.
+ */
+const heldTargets = [{ type: 'iframe' }, { type: 'worker' }]
 
 /** At most 20 pictures a second. A still page sends none. */
 const frameMs = 50
@@ -132,6 +144,10 @@ export function createChrome(opts: ChromeOptions) {
   let stopping: Events['stopped']['why'] | 'asked' | null = null
   let nextTab = 1
   let lastUsed = Date.now()
+  /** Pages being made by this program and not yet attached. */
+  let making = 0
+  /** Where a person last pressed: a tab opened with Ctrl or the middle button does not say what it came from. */
+  let pressed: { tab: TabId; at: number } | null = null
   const crashes: number[] = []
 
   const makeTab = (id: TabId, lane: LaneId, url: string, title: string): Tab => ({
@@ -146,6 +162,8 @@ export function createChrome(opts: ChromeOptions) {
     nextRef: 1,
     sealed: new Set(),
     size: null,
+    opener: null,
+    pressing: Promise.resolve(),
     watched: false,
     lastFrame: 0,
     lastDialog: null,
@@ -170,6 +188,7 @@ export function createChrome(opts: ChromeOptions) {
     url: redact(t.url),
     title: redact(t.title),
     loading: t.loading,
+    opener: t.opener !== null && tabs.has(t.opener) ? t.opener : null,
   })
   const infos = () => [...tabs.values()].map(infoOf)
 
@@ -213,6 +232,7 @@ export function createChrome(opts: ChromeOptions) {
   // ——— Starting and stopping ———
 
   async function start(): Promise<Running> {
+    const identity = identityOf(opts.exe)
     const recent = crashes.filter((at) => Date.now() - at < 120_000)
     if (recent.length >= 3) throw new BrowserFailure('crash_loop')
     const proxy = await startProxy({
@@ -222,7 +242,12 @@ export function createChrome(opts: ChromeOptions) {
         if (refused.length > 50) refused.shift()
       },
     })
-    const proc = launchChromium(opts.exe, { dir, proxyPort: proxy.port, graphics: opts.graphics.flags() })
+    const proc = launchChromium(opts.exe, {
+      dir,
+      proxyPort: proxy.port,
+      graphics: opts.graphics.flags(),
+      userAgent: identity.userAgent,
+    })
     const cdp = connectCdp(proc.stdio[3] as Writable, proc.stdio[4] as Readable, (e) => onEvent(e))
     const r: Running = { proc, cdp, proxy }
     // Kept only until it has started: later it could name pages.
@@ -340,6 +365,32 @@ export function createChrome(opts: ChromeOptions) {
     return { target, session, send, frames: createFrames(send, session) }
   }
 
+  /**
+   * What pages are told about this browser. `navigator.webdriver` is for telling a program's hand from a
+   * person's, so it is true while an agent works the tab and false while the person does.
+   */
+  const introduce = (t: Tab, send: (method: string, params: Json) => Promise<unknown>) => {
+    const { userAgent, hints } = identityOf(opts.exe)
+    return Promise.all([
+      send('Emulation.setUserAgentOverride', { userAgent, userAgentMetadata: hints }),
+      send('Emulation.setAutomationOverride', { enabled: !laneOf(t.lane).human }),
+    ]).catch(() => undefined)
+  }
+  const introduceAll = (lane: LaneId) =>
+    Promise.all(
+      [...tabs.values()].flatMap(({ lane: l, page }) =>
+        l === lane && page
+          ? page.frames
+              .sessions()
+              .map((s) =>
+                page
+                  .send('Emulation.setAutomationOverride', { enabled: !laneOf(lane).human }, s)
+                  .catch(() => undefined),
+              )
+          : [],
+      ),
+    )
+
   /** Called with every new page target while it is still held before its first script. */
   async function adopt(t: Tab, target: string, session: string, cdp: Cdp) {
     const page = pageFor(target, session, cdp)
@@ -355,20 +406,26 @@ export function createChrome(opts: ChromeOptions) {
         autoAttach: true,
         waitForDebuggerOnStart: true,
         flatten: true,
-        filter: [{ type: 'iframe' }],
+        filter: heldTargets,
       }),
       applySize(t, page),
+      introduce(t, page.send),
       quiet('Runtime.runIfWaitingForDebugger'),
     ])
     if (t.watched) await cast(t)
   }
 
-  function applySize(t: Tab, page: Page) {
-    const size = t.size ?? viewport
-    const touch = t.size !== null
-    return Promise.all([
-      page.send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: touch ? 2 : 1, mobile: touch }),
+  async function applySize(t: Tab, page: Page) {
+    const { width, height, touch, sharp } = t.size ?? usual
+    const metrics = { width, height, deviceScaleFactor: sharp ? 2 : 1, mobile: touch }
+    const fitWindow = async () => {
+      const { windowId } = await page.send('Browser.getWindowForTarget', { targetId: page.target })
+      await page.send('Browser.setWindowBounds', { windowId, bounds: { width, height: height + windowBar } })
+    }
+    await Promise.all([
+      page.send('Emulation.setDeviceMetricsOverride', metrics),
       page.send('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: touch ? 5 : 1 }),
+      touch ? undefined : fitWindow(),
     ]).catch(() => undefined)
   }
 
@@ -379,7 +436,10 @@ export function createChrome(opts: ChromeOptions) {
     const { cdp } = await ensure()
     if (t.page) return t.page
     // A window of its own, so agents working side by side never hide each other's pages.
-    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank', newWindow: true })
+    making++
+    const { targetId } = await cdp
+      .send('Target.createTarget', { url: 'about:blank', newWindow: true })
+      .finally(() => making--)
     const target = String(targetId)
     if (!tabByTarget(target)) {
       await new Promise<void>((resolve, reject) => {
@@ -395,6 +455,7 @@ export function createChrome(opts: ChromeOptions) {
         if (early) claim(target, early, cdp)
       })
     }
+    if (!making) for (const [other, session] of unclaimed) openedByPage(other, session, null, '', cdp)
     return t.page ?? Promise.reject(new BrowserFailure('crashed'))
   }
   /** Pages attached before the call that made them had answered. */
@@ -497,23 +558,29 @@ export function createChrome(opts: ChromeOptions) {
       void cdp.send('Accessibility.enable', {}, session).catch(() => undefined)
       void cdp.send('DOM.enable', {}, session).catch(() => undefined)
       void cdp.send('Page.setInterceptFileChooserDialog', { enabled: true }, session).catch(() => undefined)
-      const nested = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'iframe' }] }
+      const nested = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: heldTargets }
       void cdp.send('Target.setAutoAttach', nested, session).catch(() => undefined)
       return go()
     }
     if (info.type !== 'page') return go()
     if (claim(target, session, cdp)) return
-    const opener = info.openerId ? tabByTarget(String(info.openerId)) : undefined
-    if (!opener) {
-      unclaimed.set(target, session)
-      return
-    }
-    if ([...tabs.values()].filter((t) => t.lane === opener.lane).length >= lanePolicy.maxTabs) {
+    const opener = info.openerId ? String(info.openerId) : null
+    if (opener === null && making) unclaimed.set(target, session)
+    else openedByPage(target, session, opener, String(info.url ?? ''), cdp)
+  }
+
+  /** A tab that a link or a script opened. One that nothing here asked for is closed. */
+  function openedByPage(target: string, session: string, openerTarget: string | null, url: string, cdp: Cdp) {
+    unclaimed.delete(target)
+    const recent = pressed && Date.now() - pressed.at < 3_000 ? tabs.get(pressed.tab) : undefined
+    const opener = openerTarget === null ? recent : tabByTarget(openerTarget)
+    if (!opener || [...tabs.values()].filter((t) => t.lane === opener.lane).length >= mostTabs(opener.lane)) {
       void cdp.send('Target.closeTarget', { targetId: target }).catch(() => undefined)
       return
     }
-    const t = makeTab(`t${nextTab++}`, opener.lane, String(info.url ?? ''), '')
+    const t = makeTab(`t${nextTab++}`, opener.lane, url, '')
     t.size = opener.size
+    t.opener = opener.id
     tabs.set(t.id, t)
     void adopt(t, target, session, cdp)
     tabsChanged()
@@ -559,8 +626,8 @@ export function createChrome(opts: ChromeOptions) {
         setTimeout(() => {
           void page.send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => undefined)
         }, wait)
-        const size = t.size ?? viewport
-        frame(t, size, Buffer.from(String(params.data), 'base64'))
+        const { width, height } = t.size ?? usual
+        frame(t, { width, height }, Buffer.from(String(params.data), 'base64'))
         return
       }
       case 'Page.javascriptDialogOpening':
@@ -630,10 +697,17 @@ export function createChrome(opts: ChromeOptions) {
 
   // ——— Watching ———
 
-  const castOptions = { format: 'jpeg', quality: 75, maxWidth: 1280, maxHeight: 1280, everyNthFrame: 1 }
-  let frame: (t: Tab, size: Size, jpeg: Buffer) => void = () => undefined
+  let frame: (t: Tab, size: { width: number; height: number }, jpeg: Buffer) => void = () => undefined
   async function cast(t: Tab) {
-    await t.page?.send('Page.startScreencast', castOptions).catch(() => undefined)
+    const { width, height, sharp } = t.size ?? usual
+    const dots = sharp ? 2 : 1
+    const limits = { maxWidth: width * dots, maxHeight: height * dots }
+    // Stopped even when it is about to go on: only a start sends the current picture, at the size it says.
+    await t.page?.send('Page.stopScreencast').catch(() => undefined)
+    await t.page
+      // Two dots to a pixel hide what a lower quality costs, and the picture is a fifth smaller.
+      ?.send('Page.startScreencast', { format: 'jpeg', quality: sharp ? 60 : 75, everyNthFrame: 1, ...limits })
+      .catch(() => undefined)
   }
 
   // ——— What the program is asked to do ———
@@ -730,8 +804,11 @@ export function createChrome(opts: ChromeOptions) {
         let t: Tab
         if (id === null) {
           const mine = [...tabs.values()].filter((x) => x.lane === lane)
-          if (mine.length >= lanePolicy.maxTabs) throw new BrowserFailure('too_many_tabs', String(lanePolicy.maxTabs))
+          const most = mostTabs(lane)
+          if (mine.length >= most) throw new BrowserFailure('too_many_tabs', String(most))
           t = makeTab(`t${nextTab++}`, lane, '', '')
+          // Laid out like the one the person has now, not redone once they see it.
+          if (lane === 'owner') t.size = mine.findLast((x) => x.size)?.size ?? null
           tabs.set(t.id, t)
         } else t = tabOf(id, lane)
         try {
@@ -839,6 +916,7 @@ export function createChrome(opts: ChromeOptions) {
       await lane.queue
       lane.abort = new AbortController()
       lane.human = human
+      await introduceAll(id)
     },
 
     /** Must finish before the agent may ask anything: everything filled in so far becomes the person's own. */
@@ -863,14 +941,13 @@ export function createChrome(opts: ChromeOptions) {
         }
       }
       laneOf(id).human = false
+      await introduceAll(id)
     },
 
     async watch(id: TabId) {
       const t = tabOf(id)
       t.watched = true
       await front(t)
-      // Started again even when already on: that is what makes Chromium send the current picture.
-      await t.page?.send('Page.stopScreencast').catch(() => undefined)
       await cast(t)
     },
     async unwatch(id: TabId) {
@@ -887,9 +964,46 @@ export function createChrome(opts: ChromeOptions) {
       lastUsed = Date.now()
       const { page } = t
       if (!page) return
+      if (input.type === 'pointer' && input.kind !== 'move') pressed = { tab: id, at: Date.now() }
+      await t.pressing
       await humanInput(page, input)
     },
-    async resize(id: TabId, size: Size | null) {
+    async menu(
+      id: TabId,
+      at: { x: number; y: number } | null,
+      modifiers: number,
+      word: boolean,
+    ): Promise<{ spot: Spot | null }> {
+      const t = tabOf(id)
+      const { page } = t
+      if (!laneOf(t.lane).human || !page) return { spot: null }
+      lastUsed = Date.now()
+      const press = async (p: { x: number; y: number }) => {
+        const place = await page.frames.at(p.x, p.y)
+        await page.frames.call(place, script.expectMenu)
+        const button = { button: 'right', buttons: 2, clickCount: 1, ...forMouse(modifiers) }
+        const down = page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...p, ...button })
+        // A page may answer with an alert, which holds this until the person has read it.
+        await Promise.race([down, sleep(1_000)])
+        return place
+      }
+      const pressing = at ? press(at) : page.frames.active(script.active)
+      t.pressing = pressing.catch(() => undefined)
+      const place = await pressing
+      const [seen, back, forward] = await Promise.all([
+        page.frames.call<Omit<Spot, 'back' | 'forward'> | null>(place, script.spot, [word]),
+        entryBeside(page, 'back'),
+        entryBeside(page, 'forward'),
+      ])
+      return { spot: seen && { ...seen, back: back !== null, forward: forward !== null } }
+    },
+    async selection(id: TabId): Promise<{ text: string }> {
+      const t = tabOf(id)
+      const { page } = t
+      if (!laneOf(t.lane).human || !page) return { text: '' }
+      return { text: await page.frames.call<string>(await page.frames.active(script.active), script.selected) }
+    },
+    async resize(id: TabId, size: PageSize | null) {
       const t = tabOf(id)
       t.size = size
       if (!t.page) return
@@ -941,6 +1055,11 @@ export type Chrome = ReturnType<typeof createChrome>
 const pointerTypes = { move: 'mouseMoved', down: 'mousePressed', up: 'mouseReleased', wheel: 'mouseWheel' } as const
 const touchTypes = { start: 'touchStart', move: 'touchMove', end: 'touchEnd', cancel: 'touchCancel' } as const
 
+/** Ctrl and Cmd both mean "in a new tab" with a click, whichever the person's keyboard and this system have. */
+const forMouse = (modifiers: number) => ({
+  modifiers: modifiers & 6 ? (modifiers & ~6) | (process.platform === 'darwin' ? 4 : 2) : modifiers,
+})
+
 async function humanInput(page: Page, i: HumanInput): Promise<void> {
   switch (i.type) {
     case 'pointer':
@@ -951,7 +1070,7 @@ async function humanInput(page: Page, i: HumanInput): Promise<void> {
         button: i.button,
         buttons: i.buttons,
         clickCount: i.clicks,
-        modifiers: i.modifiers,
+        ...forMouse(i.modifiers),
         ...(i.kind === 'wheel' ? { deltaX: i.dx, deltaY: i.dy } : {}),
       })
       return
@@ -973,7 +1092,7 @@ async function humanInput(page: Page, i: HumanInput): Promise<void> {
       return
     case 'go': {
       if (i.to === 'reload') return void (await page.send('Page.reload'))
-      const entry = await previousEntry(page)
+      const entry = await entryBeside(page, i.to)
       if (entry !== null) await page.send('Page.navigateToHistoryEntry', { entryId: entry })
       return
     }

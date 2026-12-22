@@ -36,6 +36,59 @@ export function findChromium(named: string | null): string | null {
 }
 
 export const viewport = { width: 1280, height: 800 } as const
+/** A window is taller than its page by the tabs and the address bar, as in any Chrome. */
+export const windowBar = 87
+
+/** Who the browser says it is. */
+export type Identity = {
+  readonly userAgent: string
+  /** What Chromium leaves empty in its client hints once the user agent is given. */
+  readonly hints: Readonly<Record<string, unknown>>
+}
+
+const identities = new Map<string, Identity>()
+
+/**
+ * Chromium without a window calls itself HeadlessChrome, and sites answer that with other pages or none.
+ * This is what the same Chromium says with a window: its true version and system, and still Chromium.
+ */
+export function identityOf(exe: string): Identity {
+  const known = identities.get(exe)
+  if (known) return known
+  const said = Bun.spawnSync([exe, '--version'], { stderr: 'ignore' }).stdout.toString()
+  const version = said.match(/\d+(\.\d+){3}/)?.[0]
+  if (!version) throw new Error(`${exe} --version said: ${said.slice(0, 200)}`)
+  const major = Number.parseInt(version, 10)
+  const mac = process.platform === 'darwin'
+  const arm = process.arch === 'arm64'
+  const { brand, version: other } = grease(major)
+  const list = [
+    { brand: 'Chromium', version },
+    { brand, version: `${other}.0.0.0` },
+  ]
+  const identity = {
+    userAgent: `Mozilla/5.0 (${mac ? 'Macintosh; Intel Mac OS X 10_15_7' : 'X11; Linux x86_64'}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`,
+    hints: {
+      fullVersion: version,
+      fullVersionList: major % 2 ? list : list.reverse(),
+      platform: mac ? 'macOS' : 'Linux',
+      platformVersion: mac ? Bun.spawnSync(['sw_vers', '-productVersion']).stdout.toString().trim() : '',
+      architecture: arm ? 'arm' : 'x86',
+      bitness: '64',
+      model: '',
+      mobile: false,
+    },
+  }
+  identities.set(exe, identity)
+  return identity
+}
+
+/** The made-up brand Chromium adds to its list, chosen by its version: the short list has it too. */
+function grease(major: number) {
+  const marks = [' ', '(', ':', '-', '.', '/', ')', ';', '=', '?', '_']
+  const mark = (n: number) => marks[n % marks.length]
+  return { brand: `Not${mark(major)}A${mark(major + 1)}Brand`, version: ['8', '99', '24'][major % 3] }
+}
 
 /** What Chromium itself must not remember: typed forms and passwords. Logins live in cookies. */
 const preferences = {
@@ -51,15 +104,28 @@ const offFeatures = [
   ...['InterestFeedContentSuggestions', 'CertificateTransparencyComponentUpdater', 'WebOTP', 'GlobalMediaControls'],
 ]
 
+type LaunchOptions = {
+  readonly dir: string
+  readonly proxyPort: number
+  readonly graphics: readonly string[]
+  readonly userAgent: string
+}
+
 /**
  * `--no-sandbox` and `--disable-gpu-sandbox` never belong here, and neither does a debugging port:
  * host.test.ts looks at the running processes for them.
  */
-export const chromiumFlags = (opts: { dir: string; proxyPort: number; graphics: readonly string[] }): string[] => [
+export const chromiumFlags = (opts: LaunchOptions): string[] => [
   '--headless=new',
   '--remote-debugging-pipe',
   `--user-data-dir=${opts.dir}`,
-  `--window-size=${viewport.width},${viewport.height}`,
+  `--user-agent=${opts.userAgent}`,
+  // Chromium without a window tells every page that a program drives it. Here often a person does:
+  // chrome.ts says so tab by tab.
+  '--disable-blink-features=AutomationControlled',
+  `--window-size=${viewport.width},${viewport.height + windowBar}`,
+  // Two dots to a pixel, or pictures of a page never have more than one. chrome.ts asks for fewer when it can.
+  '--screen-info={2560x1440 devicePixelRatio=2}',
   // Every connection goes to the proxy, loopback included, and no name can be resolved around it.
   `--proxy-server=http://127.0.0.1:${opts.proxyPort}`,
   '--proxy-bypass-list=<-loopback>',
@@ -123,10 +189,7 @@ function commandOf(pid: number): string {
   return Bun.spawnSync(['ps', '-o', 'command=', '-p', String(pid)]).stdout.toString()
 }
 
-export function launchChromium(
-  exe: string,
-  opts: { dir: string; proxyPort: number; graphics: readonly string[] },
-): ChildProcess {
+export function launchChromium(exe: string, opts: LaunchOptions): ChildProcess {
   mkdirSync(join(opts.dir, 'Default'), { recursive: true, mode: 0o700 })
   clearStaleLock(opts.dir)
   const prefs = join(opts.dir, 'Default', 'Preferences')

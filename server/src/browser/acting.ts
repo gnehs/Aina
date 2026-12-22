@@ -239,15 +239,15 @@ async function scroll(s: Scene, ref: ElementRef | null, direction: 'up' | 'down'
   return { blocked: null, label: '' }
 }
 
-/** The page before this one in the tab, if there is one. */
-export async function previousEntry(page: Pick<Page, 'send'>): Promise<number | null> {
+/** The page before or after this one in the tab, if there is one. */
+export async function entryBeside(page: Pick<Page, 'send'>, to: 'back' | 'forward'): Promise<number | null> {
   const { currentIndex, entries } = await page.send('Page.getNavigationHistory')
-  const to = (entries as { id: number; url: string }[])[Number(currentIndex) - 1]
-  return to && to.url !== 'about:blank' ? to.id : null
+  const entry = (entries as { id: number; url: string }[])[Number(currentIndex) + (to === 'back' ? -1 : 1)]
+  return entry && entry.url !== 'about:blank' ? entry.id : null
 }
 
 async function back(s: Scene): Promise<Done> {
-  const entryId = await previousEntry(s.page)
+  const entryId = await entryBeside(s.page, 'back')
   if (entryId === null) throw new BrowserFailure('unreachable', '')
   step(s)
   await s.page.send('Page.navigateToHistoryEntry', { entryId })

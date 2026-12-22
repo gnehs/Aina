@@ -74,6 +74,10 @@ describe.skipIf(!exe)('browser program', () => {
     expect(what()).toBe(true)
   }
   const human = (tab: string, input: HumanInput) => link.ask('input', { profile, tab, input })
+  const titleOf = (tab: string) => {
+    const last = events.findLast((e) => e.name === 'tabs')?.value as Events['tabs'] | undefined
+    return last?.tabs.find((t) => t.id === tab)?.title ?? ''
+  }
   const chromiums = () =>
     Bun.spawnSync(['ps', '-axo', 'pid=,command='])
       .stdout.toString()
@@ -218,6 +222,157 @@ describe.skipIf(!exe)('browser program', () => {
     expect(after).not.toContain('mei@example.test')
     expect(after).not.toMatch(/[•●]/)
     expect(after).toContain('不提供')
+  })
+
+  const owner = async (path: string) => {
+    const url = sites.url + path
+    const { value } = await link.ask('navigate', { profile, lane: 'owner', tab: null, url, person: true })
+    await link.ask('watch', { profile, tab: value.id })
+    return value.id
+  }
+  const tabsNow = async () => (await link.ask('tabs', { profile })).value.tabs
+  const menuAt = async (tab: string, x: number, y: number, word = false) => {
+    const { value } = await link.ask('menu', { profile, tab, at: { x, y }, modifiers: 0, word })
+    const up = { kind: 'up', button: 'right', buttons: 0, clicks: 1, modifiers: 0, dx: 0, dy: 0 } as const
+    await human(tab, { type: 'pointer', ...up, x, y })
+    return value.spot
+  }
+  const click = async (tab: string, x: number, y: number, more: { modifiers?: number; button?: 'middle' } = {}) => {
+    const at = { type: 'pointer', x, y, button: 'left', clicks: 1, modifiers: 0, dx: 0, dy: 0, ...more } as const
+    await human(tab, { ...at, kind: 'down', buttons: more.button ? 4 : 1 })
+    await human(tab, { ...at, kind: 'up', buttons: 0 })
+  }
+
+  test('looks like any Chrome to a page, and says a program drives it only while one does', async () => {
+    type Seen = Record<string, string> & {
+      hints: { architecture: string; uaFullVersion: string; fullVersionList: { brand: string; version: string }[] }
+      driven: boolean
+      window: [number, number, number, number, number, number]
+    }
+    const see = async (tab: string): Promise<Seen> => {
+      for (let i = 0; i < 100; i++) {
+        const found = (await read(tab)).text.match(/\{.*\}/)?.[0]
+        if (found) return JSON.parse(found)
+        await Bun.sleep(50)
+      }
+      throw new Error(`the page never finished: ${(await read(tab)).text}`)
+    }
+    const t = await open('/whoami')
+    const seen = await see(t.id)
+    expect(JSON.stringify(seen)).not.toMatch(/headless/i)
+    for (const said of [seen.header, seen.page, seen.version, seen.worker, seen.shared, seen.service]) {
+      expect(said).toMatch(/ Chrome\/\d+\.0\.0\.0 Safari\/537\.36/)
+    }
+    expect(seen.hints.architecture).toMatch(/^(arm|x86)$/)
+    const versions = seen.hints.fullVersionList
+    expect(versions.find((b) => b.brand === 'Chromium')?.version).toBe(seen.hints.uaFullVersion)
+    expect(seen.driven).toBe(true)
+    const [innerW, innerH, outerW, outerH, screenW, screenH] = seen.window
+    expect([innerW, innerH]).toEqual([1280, 800])
+    expect(outerW).toBeGreaterThanOrEqual(innerW)
+    expect(outerH).toBeGreaterThan(innerH)
+    expect(screenW).toBeGreaterThanOrEqual(outerW)
+    expect(screenH).toBeGreaterThanOrEqual(outerH)
+
+    // The person takes over and loads it again: now it is a person's browser.
+    await link.ask('interrupt', { profile, lane, human: true })
+    const size = { width: 1500, height: 900, touch: false, sharp: true }
+    await link.ask('resize', { profile, tab: t.id, size })
+    await human(t.id, { type: 'go', to: 'reload' })
+    await Bun.sleep(1500)
+    await link.ask('seal', { profile, lane })
+    const theirs = await see(t.id)
+    expect(theirs.driven).toBe(false)
+    expect(theirs.window.slice(0, 3)).toEqual([1500, 900, 1500])
+  })
+
+  test('says what is under the pointer, and leaves pages their own menus', async () => {
+    const tab = await owner('/things')
+    const nothing = { link: null, image: null, selection: '', editable: false, back: false, forward: false }
+    expect(await menuAt(tab, 300, 20)).toEqual(nothing)
+    expect(await menuAt(tab, 20, 60)).toMatchObject({ link: `${sites.url}/menu#a` })
+    expect(await menuAt(tab, 20, 100)).toMatchObject({ link: 'mailto:mei@example.test' })
+    expect(await menuAt(tab, 20, 140)).toMatchObject({ image: `${sites.url}/dot.svg`, link: null })
+    expect(await menuAt(tab, 60, 180)).toMatchObject({ editable: true })
+    // The page answered by itself, and hears the button come up like in any browser.
+    expect(await menuAt(tab, 20, 260)).toBeNull()
+    const whole = { profile, lane: 'owner', tab, from: 0, limit: 5000 }
+    expect((await link.ask('read', whole)).value.text).toContain('自己的選單 放開')
+    // A frame of another site.
+    expect((await menuAt(tab, 20, 340))?.link).toBeNull()
+
+    // Text, by a long press on a word and by selecting everything.
+    expect((await menuAt(tab, 10, 20, true))?.selection).toBe('京都')
+    expect((await link.ask('selection', { profile, tab })).value.text).toBe('京都')
+    // A field says what is selected in it, a password field never does.
+    const all = { type: 'key', key: 'a', code: 'KeyA', keyCode: 65, text: '', modifiers: 2 } as const
+    const selectAllAt = async (y: number) => {
+      await click(tab, 60, y)
+      await human(tab, { ...all, kind: 'down' })
+      await human(tab, { ...all, kind: 'up' })
+      return (await link.ask('selection', { profile, tab })).value.text
+    }
+    expect(await selectAllAt(180)).toBe('王小明')
+    expect(await selectAllAt(220)).toBe('')
+    expect(JSON.stringify(await menuAt(tab, 60, 220))).not.toContain('hunter2')
+    await link.ask('close_tab', { profile, lane: null, tab })
+  })
+
+  test('sends pictures as sharp as the page is large', async () => {
+    const tab = await owner('/menu')
+    /** The size a JPEG says it has, in its start-of-frame part. */
+    const dots = (jpeg: Buffer) => {
+      for (let i = 2; i < jpeg.length; i += 2 + jpeg.readUInt16BE(i + 2)) {
+        if ([0xc0, 0xc1, 0xc2].includes(jpeg[i + 1] ?? 0)) return [jpeg.readUInt16BE(i + 7), jpeg.readUInt16BE(i + 5)]
+      }
+      return []
+    }
+    for (const [width, height, sharp] of [
+      [900, 620, false],
+      [1500, 940, false],
+      [1100, 700, true],
+    ] as const) {
+      await link.ask('resize', { profile, tab, size: { width, height, sharp, touch: false } })
+      const times = sharp ? 2 : 1
+      await eventually(() => {
+        const last = events.findLast((e) => e.name === 'frame')
+        return !!last && String(dots(last.body)) === String([width * times, height * times])
+      })
+    }
+    await link.ask('close_tab', { profile, lane: null, tab })
+  })
+
+  test('nobody asks about an agent’s page unless a person has it', async () => {
+    const t = await open('/things')
+    expect(
+      (await link.ask('menu', { profile, tab: t.id, at: { x: 20, y: 60 }, modifiers: 0, word: true })).value.spot,
+    ).toBeNull()
+    expect((await link.ask('selection', { profile, tab: t.id })).value.text).toBe('')
+  })
+
+  test('Ctrl, Cmd and the middle button open a link in a new tab; back and forward walk the history', async () => {
+    const tab = await owner('/things')
+    for (const more of [{ modifiers: 2 }, { modifiers: 4 }, { button: 'middle' }] as const) {
+      const before = (await tabsNow()).length
+      await click(tab, 20, 60, more)
+      let opened: TabInfo | undefined
+      for (let i = 0; i < 60 && opened?.title !== '菜單'; i++) {
+        await Bun.sleep(50)
+        const now = await tabsNow()
+        opened = now.length > before ? now.at(-1) : undefined
+      }
+      expect(opened).toMatchObject({ title: '菜單', lane: 'owner', opener: tab })
+      if (opened) await link.ask('close_tab', { profile, lane: null, tab: opened.id })
+    }
+    await click(tab, 20, 60)
+    await eventually(() => titleOf(tab) === '菜單')
+    expect(await menuAt(tab, 300, 300)).toMatchObject({ back: true, forward: false })
+    await human(tab, { type: 'go', to: 'back' })
+    await eventually(() => titleOf(tab).startsWith('各種東西'))
+    expect(await menuAt(tab, 300, 20)).toMatchObject({ back: false, forward: true })
+    await human(tab, { type: 'go', to: 'forward' })
+    await eventually(() => titleOf(tab) === '菜單')
+    await link.ask('close_tab', { profile, lane: null, tab })
   })
 
   test('takes a download and hands a file over', async () => {
@@ -477,7 +632,10 @@ describe.skipIf(!exe)('browser program', () => {
 
   test('never runs without its sandbox: says so when the machine refuses one', async () => {
     const fake = join(dir, 'chromium-without-sandbox')
-    await Bun.write(fake, '#!/bin/sh\necho "FATAL:zygote_host_impl_linux.cc No usable sandbox!" >&2\nexit 1\n')
+    await Bun.write(
+      fake,
+      '#!/bin/sh\n[ "$1" = --version ] && echo "Chromium 161.0.0.1" && exit\necho "FATAL:zygote_host_impl_linux.cc No usable sandbox!" >&2\nexit 1\n',
+    )
     Bun.spawnSync(['chmod', '+x', fake])
     const refused = start({ AINA_CHROMIUM: fake })
     const asked = refused.ask('navigate', { profile, lane, tab: null, url: sites.url, person: false })

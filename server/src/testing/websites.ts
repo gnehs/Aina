@@ -159,6 +159,49 @@ const pages: Readonly<Record<string, Make>> = {
       'WebRTC',
       `<p id="r">試探中</p><script>(async()=>{ const p=new RTCPeerConnection({iceServers:[{urls:'stun:127.0.0.1:${Number(url.searchParams.get('udp'))}'}]}); p.createDataChannel('x'); const found=[]; p.onicecandidate=e=>{ if(e.candidate) found.push(e.candidate.candidate) }; await p.setLocalDescription(await p.createOffer()); setTimeout(()=>{document.getElementById('r').textContent='done '+found.join('|')},2500) })()</script>`,
     ),
+  /** Everything a page can learn about the browser it is in, by every road that has its own copy. */
+  '/whoami': (_, req) =>
+    page(
+      '你是誰',
+      `<p id="r">試探中</p><script>(async()=>{
+        const from = (make) => new Promise((r) => { setTimeout(r, 3000, 'silent'); try { make(r) } catch (e) { r(String(e)) } })
+        const o = { header: ${JSON.stringify(req.headers.get('user-agent'))}, page: navigator.userAgent, version: navigator.appVersion }
+        o.worker = await from((r) => { new Worker('/whoami.js').onmessage = (e) => r(e.data) })
+        o.shared = await from((r) => { new SharedWorker('/whoami.js').port.onmessage = (e) => r(e.data) })
+        const service = await navigator.serviceWorker.register('/whoami.js'); await navigator.serviceWorker.ready
+        o.service = await from((r) => { navigator.serviceWorker.onmessage = (e) => r(e.data); service.active.postMessage(1) })
+        o.hints = await navigator.userAgentData.getHighEntropyValues(['architecture','bitness','platformVersion','fullVersionList','uaFullVersion'])
+        o.driven = navigator.webdriver
+        o.window = [innerWidth, innerHeight, outerWidth, outerHeight, screen.width, screen.height]
+        document.getElementById('r').textContent = JSON.stringify(o)
+      })()</script>`,
+    ),
+  '/whoami.js': (_, req) =>
+    new Response(
+      `const said = navigator.userAgent + ' | ' + ${JSON.stringify(req.headers.get('user-agent'))}
+      if ('onconnect' in self) onconnect = (e) => e.ports[0].postMessage(said)
+      else if ('clients' in self) onmessage = (e) => e.source.postMessage(said)
+      else postMessage(said)`,
+      { headers: { 'content-type': 'text/javascript' } },
+    ),
+  /** One thing of each kind to press with the right button, each 40 pixels high. */
+  '/things': (_, __, { port }) =>
+    page(
+      '各種東西',
+      `<style>body{margin:0;font:20px/40px sans-serif} body>:not(style,script){display:block;height:40px;margin:0;box-sizing:border-box;border:0;padding:0}</style>
+      <p id="words">京都 三日 行程</p><a href="/menu#a">看菜單</a><a href="mailto:mei@example.test">寫信</a>
+      <img src="/dot.svg" width="40" height="40" alt="點"><input id="name" value="王小明"><input type="password" id="pw" value="hunter2-secret">
+      <div id="own" oncontextmenu="event.preventDefault();this.textContent='自己的選單'">自己有選單</div>
+      <iframe title="內頁" src="http://other.localhost:${port}/menu" style="height:120px;width:400px"></iframe>
+      <script>addEventListener('mouseup',(e)=>{if(e.button===2)document.getElementById('own').textContent+=' 放開'})</script>`,
+    ),
+  '/dot.svg': () =>
+    new Response(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><circle cx="20" cy="20" r="20"/></svg>',
+      {
+        headers: { 'content-type': 'image/svg+xml' },
+      },
+    ),
   '/captcha': (_, __, { port }) =>
     page('驗證', `<h1>請證明你是人</h1><iframe title="驗證" src="http://other.localhost:${port}/menu"></iframe>`),
 }
