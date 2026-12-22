@@ -13,6 +13,11 @@ export const kindViews: Record<NodeKind, Chunk> = {
   browser: chunk(() => import('./browser')),
 }
 
+/** What a kind adds to the details column. Most add nothing. */
+export const kindDetails: Partial<Record<NodeKind, Chunk>> = {
+  browser: chunk(() => import('./browser/details')),
+}
+
 /** Fetches a kind's editor ahead of the click that will most likely follow. */
 export const preloadKind = (kind: string) => {
   if (isNodeKind(kind)) preload(kindViews[kind])

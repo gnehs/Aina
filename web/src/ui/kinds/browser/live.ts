@@ -1,4 +1,5 @@
 /** The live view: one WebSocket that brings pictures and the state of the person's browser, and takes input. */
+import { useEffect, useState } from 'react'
 import type { DeskState, FrameHead, LiveCommand, LiveMessage } from '../../../../../server/src/actions/browser'
 import type { Spot } from '../../../../../server/src/browser/protocol'
 import { ApiError, api } from '../../../api/client'
@@ -205,4 +206,24 @@ export class LiveView {
     // Only now may the next one come, so a slow screen skips pictures instead of falling behind.
     this.send({ type: 'drawn' })
   }
+}
+
+/** Views in use, and by how many: the page and its details share one. */
+const views = new Map<ProjectId, { readonly view: LiveView; users: number }>()
+
+export function useLive(projectId: ProjectId): LiveView | null {
+  const [live, setLive] = useState<LiveView | null>(null)
+  useEffect(() => {
+    const shared = views.get(projectId) ?? { view: new LiveView(projectId), users: 0 }
+    views.set(projectId, shared)
+    shared.users++
+    setLive(shared.view)
+    return () => {
+      shared.users--
+      if (shared.users > 0) return
+      views.delete(projectId)
+      shared.view.close()
+    }
+  }, [projectId])
+  return live
 }

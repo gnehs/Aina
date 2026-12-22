@@ -1604,7 +1604,7 @@ export const text = {
     chooserSend: '交給網頁',
 
     others: (names: readonly string[]) => `${names.join('、')} 的 Agent 正在使用瀏覽器`,
-    agents: '其他 Agent',
+    agents: '可以用瀏覽器的 Agent',
     log: '動作紀錄',
     logEmpty: '還沒有動作。',
     logYou: '你',

@@ -8,6 +8,8 @@ import { text } from '../../text'
 import { useIsWide, useMediaQuery } from '../hooks'
 import { iconOfKind, NodeIcon } from '../icons'
 import { ImportSource } from '../import/ImportSource'
+import { kindDetails } from '../kinds/registry'
+import { OnDemand } from '../OnDemand'
 import { canExport, detailsLeft, iconPicker, rowMenu, setPanel, setPinned, usePanel, usePinned } from '../overlays'
 import { nodeKey } from '../sidebar/rows'
 
@@ -92,6 +94,7 @@ export function DetailsPanel({ actions, children }: { actions?: ReactNode; child
 }
 
 export function Details({ node, project }: { node: TreeNode; project: Project }) {
+  const more = isNodeKind(node.kind) ? kindDetails[node.kind] : undefined
   return (
     <DetailsPanel
       actions={
@@ -108,6 +111,7 @@ export function Details({ node, project }: { node: TreeNode; project: Project })
       }
     >
       <DetailsBody node={node} project={project} />
+      {more ? <OnDemand of={more} fallback={null} /> : null}
     </DetailsPanel>
   )
 }
