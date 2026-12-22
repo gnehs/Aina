@@ -16,39 +16,48 @@ import { CellSchema, DimSchema, JsonObjectSchema, SettingsSchema } from './cell'
 import type { Computed, Edit } from './engine-child'
 import { loadSheet, type SheetModel, type TabModel, toWorkbook, writeCalc } from './snapshot'
 import { calcStateTable } from './tables'
-import { a1, type CellJson, columnName, type WireMutation } from './wire'
+import { a1, type CellJson, columnName, limits, type WireMutation } from './wire'
 
 const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
 const exampleNode = `${idPrefix.node}01JEXAMPLE0000000000000000`
 const target = { projectId: ProjectIdSchema, nodeId: NodeIdSchema }
 
-const pos = z.number().int().min(0).max(1_000_000)
+const pos = z.number().int().min(0).max(limits.rows)
 const RangeSchema = z.strictObject({ startRow: pos, endRow: pos, startColumn: pos, endColumn: pos })
 const MutationSchema = z.strictObject({
   id: z.string().min(1).max(120),
   params: JsonObjectSchema,
   cells: z
     .array(z.tuple([z.string().max(64), pos, pos, CellSchema.nullable()]))
-    .max(250_000)
+    .max(limits.touchedCells)
     .optional(),
   rows: z
     .array(z.tuple([pos, DimSchema.nullable()]))
-    .max(200_000)
+    .max(limits.rows)
     .optional(),
   cols: z
     .array(z.tuple([pos, DimSchema.nullable()]))
-    .max(20_000)
+    .max(limits.columns)
     .optional(),
-  merges: z.array(RangeSchema).max(20_000).optional(),
+  merges: z.array(RangeSchema).max(limits.mergesPerTab).optional(),
   tab: z.strictObject({ name: z.string().min(1).max(100), settings: SettingsSchema }).optional(),
-  order: z.array(z.string().max(64)).max(200).optional(),
+  order: z.array(z.string().max(64)).max(limits.tabs).optional(),
 }) as z.ZodType<WireMutation>
+
+const MutationsSchema = z
+  .array(MutationSchema)
+  .min(1)
+  .max(limits.mutations)
+  .refine((ms) => ms.reduce((n, m) => n + (m.cells?.length ?? 0), 0) <= limits.touchedCells, {
+    message: text.sheet.tooMuchAtOnce,
+  })
 
 /** Applies a batch and records what the log should show. Shared by the browser path and agent writes. */
 function applyBatch(tx: WriteTx, nodeId: NodeId, mutations: readonly WireMutation[]) {
   if (tx.node(nodeId).kind !== 'sheet') fail.invalid([{ path: 'nodeId', message: text.sheet.notSheet }])
   const w = sheetWriter(tx, nodeId)
   for (const m of mutations) w.apply(m)
+  w.finish()
   tx.detail(w.detail())
   return w
 }
@@ -88,7 +97,7 @@ export const applyMutations = defineAction({
   scope: 'project',
   effect: 'write',
   role: 'use',
-  input: z.object({ ...target, basis: BasisSchema, mutations: z.array(MutationSchema).min(1).max(500) }),
+  input: z.object({ ...target, basis: BasisSchema, mutations: MutationsSchema }),
   example: {
     projectId: exampleProject,
     basis: 0,
@@ -258,6 +267,8 @@ export const readSheet = defineAction({
     }
     const tab = pickTab(model, input.tab)
     const rect = rectIn(tab, input.range)
+    const cells = (rect.r1 - rect.r0 + 1) * (rect.c1 - rect.c0 + 1)
+    if (cells > limits.readCells) fail.invalid([{ path: 'range', message: text.sheet.readTooMuch(cells) }])
     if (!formulasIn(tab, rect).length) return { basis, ...describeRange(tab, rect) }
     const calculation = await fillValues(model, principalOf(ctx.handle.session.actor))
     return {
@@ -363,7 +374,11 @@ export const editSheet = defineAction({
         fail.invalid([{ path: 'values', message: text.sheet.valuesShape(rows, cols) }])
       }
       const values = input.values.map((row) =>
-        row.map((v) => (typeof v === 'string' && v.startsWith('=') && v.length > 1 ? { f: v } : { v })),
+        row.map((v) => {
+          if (typeof v !== 'string' || !v.startsWith('=') || v.length === 1) return { v }
+          if (v.length > limits.formulaLength) fail.invalid([{ path: 'values', message: text.sheet.cellTooLarge }])
+          return { f: v }
+        }),
       )
       return { kind: 'values', rect, values }
     })
