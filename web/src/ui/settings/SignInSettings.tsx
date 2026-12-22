@@ -1,5 +1,5 @@
 import { LogIn, PlugZap } from 'lucide-react'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { CeremonyError, startSso } from '../../api/auth'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
@@ -119,6 +119,7 @@ function SsoForm({ listing, onSaved }: { listing: Listing; onSaved: (now: Listin
       <h2 id={`${id}-title`}>{text.admin.ssoTitle}</h2>
       <p className="lead">{text.admin.ssoLead}</p>
       <Problems listing={listing} />
+      {draft?.tried && !tested ? <TriedResult tried={draft.tried} /> : null}
       <form
         className="account-form"
         ref={form}
@@ -142,8 +143,6 @@ function SsoForm({ listing, onSaved }: { listing: Listing; onSaved: (now: Listin
           <p className={tested.ok ? 'notice-box' : 'notice-box warn'} role="status">
             {tested.message}
           </p>
-        ) : draft?.tried ? (
-          <TriedResult tried={draft.tried} />
         ) : null}
         <Confirm saving={saving} onSaved={start} />
         <div className="form-actions">
@@ -180,9 +179,14 @@ function SsoForm({ listing, onSaved }: { listing: Listing; onSaved: (now: Listin
 
 /** Who came back from the identity service, and what that person would be here. */
 function TriedResult({ tried }: { tried: NonNullable<Draft['tried']> }) {
+  const box = useRef<HTMLDivElement>(null)
+  // The page was left and opened again: this is what the person came back for.
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: 'center' })
+  }, [])
   const name = tried.displayName ?? tried.username
   return (
-    <div className="notice-box" role="status">
+    <div className="notice-box" role="status" ref={box}>
       <strong>{name ? t.ssoTried(name) : t.ssoTriedNobody}</strong>
       <p>
         {t.ssoTriedAccount[tried.account]}
