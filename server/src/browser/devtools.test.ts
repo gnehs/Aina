@@ -316,6 +316,8 @@ describe.skipIf(!exe)('developer tools', () => {
       link.ask('input', { profile, tab, input: { type: 'text', text: key } }).then(() => Bun.sleep(50))
     const run = (code: string) => answer(tab, { kind: 'run', code }, 'done')
     await run('p.focus()')
+    // `done` says that it was sent. Typed before it has run, the text would go nowhere.
+    await until(async () => (await panel(tab)).said.some((e) => e.type === 'result'))
     await type('horse-battery-7')
     await run('go.click()')
     const seen = await until(async () => {
