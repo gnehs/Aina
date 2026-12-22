@@ -107,8 +107,11 @@ async function appFrame(page: Page): Promise<Frame> {
 
 /** An app that is nothing but the SDK, for the steps to call. */
 const benchApp = `import * as sdk from '@aina/sdk'
+import { createRoot } from 'react-dom/client'
 Object.assign(window, { sdk })
 document.body.append(Object.assign(document.createElement('h1'), { textContent: '工具' }))
+const Kept = () => <output aria-label="檔案數">{sdk.useFiles().data?.total}</output>
+createRoot(document.body.appendChild(document.createElement('div'))).render(<Kept />)
 `
 type Sdk = typeof import('../../sdk/src/index')
 declare const sdk: Sdk
@@ -251,7 +254,7 @@ try {
     page,
     '大檔案：斷線後接著傳，內容一個位元組都不差；取消後什麼都沒留下；一次三十個；沒收到回應也只有一份',
     async () => {
-      await visit(await release(bench, { write: [budget] }, benchApp))
+      await visit(await release(bench, { write: [budget, trips] }, benchApp))
       await app.getByRole('heading', { name: '工具' }).waitFor()
       const big = randomBytes(20 * 1024 * 1024)
       const path = join(work, '影片.bin')
@@ -400,6 +403,33 @@ try {
     assert(names.join() === '改過.html,改過.html', names.join())
   })
 
+  await step(page, '畫面一直看著檔案清單時，別人改過的列照樣不會被蓋掉', async () => {
+    const rowId = await app.evaluate(async (id) => {
+      const rowId = await sdk.database(id).insert({ 名稱: '清水寺' })
+      await sdk.database(id).query()
+      return rowId
+    }, trips)
+    await act('database.write_rows', { nodeId: trips, rows: [{ rowId, cells: { 名稱: '嵐山' } }] })
+    await app
+      .getByLabel('檔案數')
+      .filter({ hasText: /^[1-9]/ })
+      .waitFor()
+    // The first may have been on its way already.
+    for (let i = 0; i < 2; i++) await tab.waitForResponse((r) => r.url().endsWith('/files.list_own'))
+    const said = await app.evaluate(
+      ([id, rowId]) =>
+        sdk
+          .database(id)
+          .update(rowId, { 名稱: '蓋掉' })
+          .then(
+            () => 'written',
+            (e) => (e as { code: string }).code,
+          ),
+      [trips, rowId] as const,
+    )
+    assert(said === 'conflict', said)
+  })
+
   await step(page, '寫入試算表；別人插入一列之後，舊的位置被退回，重新讀取就能寫', async () => {
     const wrote = await app.evaluate(async (id) => {
       const [tab] = await sdk.sheetTabs(id)
@@ -426,6 +456,19 @@ try {
     }, budget)
     assert(said.join() === 'conflict,empty,14000', said.join())
     await tab.close()
+  })
+
+  await step(page, '什麼都沒宣告的 APP，上線前也說它會在自己的資料夾存檔', async () => {
+    const { folder } = await appOf(bench)
+    const said = await push({ [`${folder}/aina.json`]: '{}' }, '不用資料了')
+    assert(said.includes('建置成功'), said)
+    await page.goto(`${BASE}/p/${projectId}/n/${bench}`)
+    await page.getByRole('button', { name: '把第 2 版上線' }).click()
+    const dialog = page.getByRole('alertdialog')
+    await dialog.getByRole('listitem').filter({ hasText: '檔案庫裡它自己的資料夾' }).getByText('讀取和寫入').waitFor()
+    await dialog.getByText('它不讀寫這個專案的其他資料。').waitFor()
+    await shot(page, 'publish-files-only')
+    await dialog.getByRole('button', { name: '取消' }).click()
   })
 
   await step(page, '手機、深色：檔案庫的標示和 APP 都不超出畫面，icon 不透明', async () => {
