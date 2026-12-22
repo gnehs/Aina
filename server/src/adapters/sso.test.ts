@@ -452,6 +452,42 @@ test('groups named only at the userinfo endpoint count too', async () => {
   expect(await trip(browser(w), idp.addPerson('ann', { groups: [idp.addGroup('family')] }))).toBe('/')
 })
 
+test('a userinfo answer that cannot be used fails the login instead of taking the groups away', async () => {
+  world({ group: 'family', adminGroup: 'admins' })
+  w.user('管理員', { admin: true, username: 'root' })
+  idp.state.groupsAtUserinfoOnly = true
+  const ann = idp.addPerson('ann', { groups: [idp.addGroup('family'), idp.addGroup('admins')] })
+  const b = browser(w)
+  await trip(b, ann)
+  for (const [status, body, reason] of [
+    [429, {}, 'unavailable'],
+    [401, { error: 'invalid_token' }, 'unavailable'],
+    [500, {}, 'unavailable'],
+    [200, { sub: 'someone-else', groups: ['family', 'admins'] }, 'rejected'],
+    [200, 'not claims', 'rejected'],
+  ] as const) {
+    idp.state.userinfo = { status, body }
+    expect([status, await trip(b, ann)]).toEqual([status, `/?sso=${reason}`])
+    expect(await me(b)).toMatchObject({ isAdmin: true })
+  }
+})
+
+test('an ID token for several clients has to name this one as the client it was issued to', async () => {
+  world({ group: 'family' })
+  w.user('管理員', { admin: true, username: 'root' })
+  const ann = idp.addPerson('ann', { groups: [idp.addGroup('family')] })
+  const { clientId } = idp.config()
+  const answer = async (claims: Record<string, unknown>) => {
+    idp.state.claims = claims
+    return trip(browser(w), ann)
+  }
+  expect(await answer({ aud: [clientId, 'other'] })).toBe('/?sso=rejected')
+  expect(await answer({ aud: [clientId, 'other'], azp: 'other' })).toBe('/?sso=rejected')
+  expect(await answer({ azp: 'other' })).toBe('/?sso=rejected')
+  expect(await answer({ aud: [clientId, 'other'], azp: clientId })).toBe('/')
+  expect(await answer({ aud: clientId })).toBe('/')
+})
+
 test('SSO-only needs an SSO login the admin just made; then passwords and passkeys are closed everywhere', async () => {
   world()
   const root = w.user('管理員', { admin: true, username: 'root' })

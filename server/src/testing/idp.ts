@@ -69,6 +69,10 @@ export async function startIdp(opts: { port?: number } = {}) {
     groupsAtUserinfoOnly: false,
     /** Scopes the person unticked on the consent page. */
     withheld: [] as string[],
+    /** Added to the next ID tokens, over what they would say. */
+    claims: {} as Record<string, unknown>,
+    /** What the userinfo endpoint answers instead of the person's claims. */
+    userinfo: null as { status: number; body: unknown } | null,
   }
   /** Every request, as "METHOD /path", so a test can count what was asked. */
   const requests: string[] = []
@@ -104,6 +108,7 @@ export async function startIdp(opts: { port?: number } = {}) {
       iat: breakage === 'expired' ? now - 7200 : now,
       exp: breakage === 'expired' ? now - 3600 : now + 3600,
       ...(breakage === 'no_nonce' ? {} : { nonce: breakage === 'wrong_nonce' ? 'someone-elses-nonce' : nonce }),
+      ...state.claims,
     }
     if (breakage === 'alg_none') return `${b64({ alg: 'none', typ: 'JWT' })}.${b64(payload)}.`
     if (breakage === 'hmac_client_secret' || breakage === 'hmac_public_key') {
@@ -186,6 +191,7 @@ export async function startIdp(opts: { port?: number } = {}) {
       })
     },
     'GET /api/oidc/userinfo': (request) => {
+      if (state.userinfo) return Response.json(state.userinfo.body, { status: state.userinfo.status })
       const grant = accessTokens.get((request.headers.get('authorization') ?? '').slice(7))
       return grant ? Response.json(claimsOf(grant.person, grant.scope)) : oauthError('invalid_token', 401)
     },

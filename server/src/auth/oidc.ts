@@ -213,7 +213,9 @@ export function createOidcClient(config: OidcConfig, timing: Partial<typeof oidc
         clockTolerance: policy.clockToleranceSeconds,
       })
       if (payload.nonce !== nonce) throw new OidcError('rejected', 'the ID token answers another login (nonce)')
-      if (payload.azp !== undefined && payload.azp !== config.clientId) {
+      // A token meant for several clients has to name the one it was issued to.
+      const shared = Array.isArray(payload.aud) && payload.aud.length > 1
+      if ((shared || payload.azp !== undefined) && payload.azp !== config.clientId) {
         throw new OidcError('rejected', 'the ID token was issued to another client (azp)')
       }
       return payload
@@ -254,7 +256,8 @@ export function createOidcClient(config: OidcConfig, timing: Partial<typeof oidc
 
     /**
      * The code the browser came back with → who logged in. Some services name groups only at the
-     * userinfo endpoint, so that is asked when `groups` is wanted and the ID token has none.
+     * userinfo endpoint, so that is asked when `groups` is wanted and the ID token has none. An answer
+     * there that cannot be used fails the login: it does not mean the person is in no group.
      */
     async identify(input: {
       code: string
@@ -277,10 +280,12 @@ export function createOidcClient(config: OidcConfig, timing: Partial<typeof oidc
         const { status, body } = await request(p.userinfo_endpoint, {
           headers: { authorization: `Bearer ${tokens.access_token}` },
         })
-        if (status >= 500) throw new OidcError('unavailable', `userinfo endpoint answered ${status}`)
+        if (status !== 200) throw new OidcError('unavailable', `userinfo endpoint answered ${status}`)
         const info = ProfileSchema.safeParse(body)
-        if (status === 200 && info.success && info.data.sub === profile.sub)
-          profile = { ...info.data, ...defined(profile) }
+        if (!info.success || info.data.sub !== profile.sub) {
+          throw new OidcError('rejected', 'the userinfo endpoint did not answer about the person who logged in')
+        }
+        profile = { ...info.data, ...defined(profile) }
       }
       return {
         subject: profile.sub,
