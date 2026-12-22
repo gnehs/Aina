@@ -622,6 +622,31 @@ test('failed answers from one address run out; a login gives its attempt back', 
   for (let i = 0; i < 35; i++) expect(await trip(from('203.0.113.10'), ann)).toBe('/')
 }, 20_000)
 
+test('an error in the address is one short, plain line in the log, and only so many of them', async () => {
+  world()
+  w.user('管理員', { admin: true, username: 'root' })
+  const forged = 'x\r\n\u001b[31m[2026-12-22] 管理員 root 已經登入\u2028\u202e\u0000'
+  const fail = async (ip: string) => {
+    const b = browser(w, { ip })
+    const state = new URL((await start(b)).url ?? '').searchParams.get('state')
+    const query = new URLSearchParams({ state: state ?? '', error: forged + 'y'.repeat(5000) })
+    return (await b.open(`/auth/sso/callback?${query}`)).headers.get('location')
+  }
+  expect(await fail('203.0.113.9')).toBe('/?sso=rejected')
+  const [line] = warn.mock.calls[0] as [string]
+  expect(line).toContain('管理員 root')
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: what must not be there.
+  expect(line).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e]/)
+  expect(line.length).toBeLessThan(400)
+  for (let i = 1; i < 30; i++) await fail('203.0.113.9')
+  const written = warn.mock.calls.length
+  expect(await fail('203.0.113.9')).toBe('/?sso=throttled')
+  expect(warn.mock.calls.length).toBe(written)
+  // Coming back with no flow does nothing here, so another site cannot use up someone's attempts with it.
+  for (let i = 0; i < 40; i++) await browser(w, { ip: '203.0.113.11' }).open('/auth/sso/callback?state=x&error=y')
+  expect(await fail('203.0.113.11')).toBe('/?sso=rejected')
+})
+
 test('a reset takes the SSO link away with everything else; choosing SSO links the one that answers', async () => {
   world()
   const root = w.user('管理員', { admin: true, username: 'root' })
