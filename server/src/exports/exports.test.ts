@@ -351,7 +351,7 @@ describe('a document', () => {
     const { s, id } = await made()
     const out = await s.export(id, 'md')
     expect(out.name).toBe('京都.md')
-    const again = await s.bring('again.md', out.bytes)
+    const again = await s.bring('again.md', out.bytes, { title: '再一次' })
     expect(await s.markdown(again)).toBe(await s.markdown(id))
     s.w.close()
   })
