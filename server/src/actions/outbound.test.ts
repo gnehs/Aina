@@ -53,6 +53,32 @@ test('this machine, the network inside, cloud metadata and aina itself are out o
   }
 })
 
+test('the name that stands for aina inside a work folder is closed here, wherever it leads and whatever is opened', async () => {
+  const r = receiver()
+  const asked: string[] = []
+  const { send, neverTo } = outbound(
+    {},
+    {
+      resolve: async (h) => {
+        asked.push(h)
+        return ['127.0.0.1']
+      },
+      opened: () => ['aina.internal', 'nas.example.com'].map((host) => ({ host, ports: [] })),
+      mayOpen: () => true,
+    },
+  )
+  const door = r.url('/app.git/info/refs', 'aina.internal')
+  for (const url of ['http://aina.internal/', 'https://AINA.internal./npm/x', door]) {
+    expect([url, await send(get(url))]).toMatchObject([url, { ok: false, problem: 'address_never', reached: false }])
+  }
+  expect(neverTo({ host: 'aina.internal', port: 80 })).toBe(true)
+  r.answers(() => new Response('', { status: 302, headers: { location: door } }))
+  expect(await send(get(r.url('/a', 'nas.example.com')))).toMatchObject({ ok: false, problem: 'address_never' })
+  expect(asked).toContain('nas.example.com')
+  expect(asked).not.toContain('aina.internal')
+  expect(r.received.map((v) => v.path)).toEqual(['/a'])
+})
+
 test('an address an admin opened is reached, and a redirect is checked like the first address', async () => {
   const r = receiver()
   const opened: OpenedAddress[] = [{ host: '127.0.0.1', ports: [r.port] }]

@@ -214,6 +214,18 @@ test('no secret is written anywhere readable: not in a file, a restore point, hi
   }
 })
 
+test('no secret goes to the name that stands for aina inside a work folder', async () => {
+  const x = await setup()
+  const site = `aina.internal:${x.service.port}`
+  const { id } = await x.w.ok<{ id: string }>(x.ann.session, 'secrets.save_mine', secret(x, { sites: [site] }))
+  const url = x.url('/app.git/info/refs', 'aina.internal')
+  expect(await x.w.invoke(x.bot, 'secrets.send', send(x, id, { url }))).toMatchObject({
+    error: { code: 'not_allowed', message: expect.stringContaining('不能連到這個位址') },
+  })
+  expect(x.service.received).toEqual([])
+  x.w.close()
+})
+
 test('with another master key nothing is sent, and each says that it has to be given again', async () => {
   const key = (n: number) => ({ AINA_MASTER_KEY: `${n}`.repeat(64) })
   const site = { masterKey: key(1) }

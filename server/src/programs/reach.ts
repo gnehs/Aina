@@ -23,6 +23,12 @@ export const ownNames = (...origins: readonly (string | undefined)[]): OwnName[]
       return [{ host: u.hostname.replace(/^\[(.*)\]$/, '$1'), port }]
     })
 
+/**
+ * What stands for Aina inside a project's work folder. To everything that goes out from anywhere else it is
+ * Aina, and closed, whatever the network's own DNS says about it and whatever was opened.
+ */
+export const insideName = 'aina.internal'
+
 const ownAddressesMs = 60_000
 /** Sooner when a name of Aina's own could not be looked up. */
 const askAgainMs = 5_000
@@ -68,7 +74,7 @@ export function createReach(
       return {
         trusts: (t) => opts.allowPrivate.includes(`${t.host}:${t.port}`),
         byName(t) {
-          if (opts.own.some((o) => o.host === t.host)) return 'aina'
+          if (t.host === insideName || opts.own.some((o) => o.host === t.host)) return 'aina'
           if (listed(t) || may.opened().some((a) => opens(a, t, null))) return null
           const ip = parseIp(t.host)
           return ip && !isPublicIp(ip) ? (mayOpen(t.host) ? 'not_opened' : 'never') : 'not_listed'
