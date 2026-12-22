@@ -253,7 +253,10 @@ export const typeSpecs: { readonly [T in ColumnType]: TypeSpec } = {
   number: {
     valid: (v) => typeof v === 'number' && Number.isFinite(v),
     read(raw) {
-      if (typeof raw === 'number') return Number.isFinite(raw) ? ok(raw) : bad(raw)
+      // From 2^53 on, reading the JSON may already have changed the number: 12345678901234567890 arrives as 12345678901234567000.
+      if (typeof raw === 'number') {
+        return Number.isFinite(raw) && (!Number.isInteger(raw) || Number.isSafeInteger(raw)) ? ok(raw) : bad(raw)
+      }
       const n = typeof raw === 'string' ? readNumber(raw) : null
       return n === null ? bad(raw) : ok(n)
     },
