@@ -7,7 +7,7 @@ import type { Output } from './api/contract'
 export type { ActorSnapshot, NodeId, ProjectId, RestorePointId, Role }
 
 /** The kinds the web can show. The type check below fails if the server gains or loses one. */
-export const NODE_KINDS = ['doc', 'sheet', 'database'] as const
+export const NODE_KINDS = ['doc', 'sheet', 'database', 'app'] as const
 export type NodeKind = (typeof NODE_KINDS)[number]
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 const kindsMatchServer: Same<NodeKind, ServerNodeKind> = true

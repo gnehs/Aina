@@ -15,7 +15,7 @@ function Drawn({ size = 16, className, d }: GlyphProps & { d: string }) {
   )
 }
 
-/* Solar Icons (bold): document-text, sheet, database, notebook, kanban-square. */
+/* Solar Icons (bold): document-text, sheet, database, window-frame, notebook, kanban-square. */
 const DocGlyph = (p: GlyphProps) => (
   <Drawn
     {...p}
@@ -34,6 +34,12 @@ const DatabaseGlyph = (p: GlyphProps) => (
     d="M20 18C20 20.21 16.42 22 12 22C7.58 22 4 20.21 4 18V13.97C4.5 14.59 5.21 15.1 6.01 15.5C7.58 16.29 9.7 16.75 12 16.75C14.3 16.75 16.42 16.29 17.99 15.5C18.79 15.1 19.5 14.59 20 13.97V18ZM12 10.75C14.3 10.75 16.42 10.29 17.99 9.5C18.79 9.1 19.5 8.59 20 7.97V12C20 12.5 18.21 13.59 17.32 14.16C16 14.82 14.12 15.25 12 15.25C9.88 15.25 8 14.82 6.68 14.16C5.5 13.57 4 12.5 4 12V7.97C4.5 8.59 5.21 9.1 6.01 9.5C7.58 10.29 9.7 10.75 12 10.75ZM17.32 8.16C16 8.82 14.12 9.25 12 9.25C9.88 9.25 8 8.82 6.68 8.16C6.16 7.96 5.01 7.31 4.2 6.28C4.06 6.1 4.01 5.88 4.04 5.66C4.06 5.51 4.09 5.36 4.14 5.26C4.83 3.41 8.09 2 12 2C15.91 2 19.17 3.41 19.86 5.26C19.91 5.36 19.94 5.51 19.96 5.66C19.99 5.88 19.94 6.1 19.8 6.28C18.99 7.31 17.84 7.96 17.32 8.16Z"
   />
 )
+const AppGlyph = (p: GlyphProps) => (
+  <Drawn
+    {...p}
+    d="M21.25 10.25C21.25 10.79 21.25 11.37 21.25 12C21.25 14.38 21.25 16.09 21.07 17.39C20.9 18.66 20.57 19.44 20 20C19.44 20.57 18.66 20.9 17.39 21.07C16.09 21.25 14.38 21.25 12 21.25C11.17 21.25 10.43 21.25 9.75 21.24V10.25H21.25ZM8.25 10.25V21.21C7.64 21.18 7.1 21.14 6.61 21.07C5.34 20.9 4.56 20.57 4 20C3.43 19.44 3.1 18.66 2.93 17.39C2.75 16.09 2.75 14.38 2.75 12C2.75 11.37 2.75 10.79 2.75 10.25H8.25ZM12 2.75C14.38 2.75 16.09 2.75 17.39 2.93C18.66 3.1 19.44 3.43 20 4C20.57 4.56 20.9 5.34 21.07 6.61C21.16 7.23 21.2 7.93 21.22 8.75H2.78C2.8 7.93 2.84 7.23 2.93 6.61C3.1 5.34 3.43 4.56 4 4C4.56 3.43 5.34 3.1 6.61 2.93C7.91 2.75 9.62 2.75 12 2.75ZM6 5C5.45 5 5 5.45 5 6C5 6.55 5.45 7 6 7C6.55 7 7 6.55 7 6C7 5.45 6.55 5 6 5ZM9 5C8.45 5 8 5.45 8 6C8 6.55 8.45 7 9 7C9.55 7 10 6.55 10 6C10 5.45 9.55 5 9 5ZM12 5C11.45 5 11 5.45 11 6C11 6.55 11.45 7 12 7C12.55 7 13 6.55 13 6C13 5.45 12.55 5 12 5Z"
+  />
+)
 const NotesGlyph = (p: GlyphProps) => (
   <Drawn
     {...p}
@@ -47,7 +53,12 @@ const ProjectGlyph = (p: GlyphProps) => (
   />
 )
 
-const kindIcon: Record<string, Glyph> = { doc: DocGlyph, sheet: SheetGlyph, database: DatabaseGlyph }
+const kindIcon: Record<string, Glyph> = {
+  doc: DocGlyph,
+  sheet: SheetGlyph,
+  database: DatabaseGlyph,
+  app: AppGlyph,
+}
 
 export const iconOfKind = (kind: string): Glyph => (isNodeKind(kind) ? (kindIcon[kind] ?? FileQuestion) : FileQuestion)
 

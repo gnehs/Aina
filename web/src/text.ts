@@ -4,6 +4,7 @@ const kindName: Record<NodeKind, string> = {
   doc: '文件',
   sheet: '試算表',
   database: '資料庫',
+  app: '網頁',
 }
 
 const causeName = {
@@ -377,6 +378,13 @@ export const text = {
       rowsRemoved: (names: readonly string[], total: number) => `刪除${someRows(names, total)}`,
       cells: (rows: readonly string[], total: number) => `改了${someRows(rows, rows.length)}的 ${total} 格`,
       rowsMoved: '調整列的順序',
+      appPushed: (message: string) => `推送網頁程式：${message.split('\n')[0]}`,
+      appPublished: (name: string, d: { number: number | null; before: number | null }) =>
+        d.number === null
+          ? `把「${name}」下線`
+          : d.before !== null && d.number < d.before
+            ? `把「${name}」回到第 ${d.number} 版`
+            : `把「${name}」的第 ${d.number} 版上線`,
     },
     cellIn: (row: string, column: string) => `${row || '沒有名稱的列'}：${column}`,
     cellEmpty: '（空白）',
@@ -1146,6 +1154,65 @@ export const text = {
     noticeOk: '知道了',
   },
 
+  app: {
+    loading: '讀取中…',
+    loadFailed: '讀取失敗。',
+    retry: '再試一次',
+    version: (n: number) => `第 ${n} 版`,
+    meta: (by: string, when: string) => `${by} · ${when}`,
+    liveTitle: '上線版',
+    live: '上線中',
+    open: '開啟網頁',
+    newTab: '（在新分頁開啟）',
+    notLive: '還沒有上線。上線之後，看得到這個專案的人都能從這裡打開它。',
+    notLiveReader: '這個網頁還沒有上線。',
+    noAddress:
+      '這個 Aina 還沒有設定網頁的網址，所以建好的網頁打不開。請管理員設定 AINA_APP_ORIGIN，做法在 README 的「網頁的網址」。',
+    takeDown: '下線',
+    takeDownTitle: '讓這個網頁下線？',
+    takeDownBody: '大家會馬上打不開它。版本和資料都會留著，之後可以再上線。',
+    tookDown: '已下線',
+    building: '正在建置…',
+    built: (n: number) => `第 ${n} 版建好了`,
+    failed: (n: number) => `最新的程式建置失敗，有 ${n} 個問題`,
+    failedBody: '上線版不受影響。你的 Agent 用 get_app 工具會看到同樣的訊息。',
+    place: (file: string, line: number | null) => (line === null ? file : `${file} 第 ${line} 行`),
+    asks: (who: string, n: number) => `${who} 請你把第 ${n} 版上線`,
+    versions: '版本',
+    noVersions: '還沒有建好的版本。',
+    older: (n: number) => `更早的 ${n} 個版本`,
+    preview: '預覽',
+    previewOf: (n: number) => `預覽第 ${n} 版`,
+    publish: '上線',
+    publishOf: (n: number) => `把第 ${n} 版上線`,
+    goBack: '回到這版',
+    goBackOf: (n: number) => `回到第 ${n} 版`,
+    wasLive: '曾經上線',
+    ownerPublishes: '上線由專案擁有者決定。預覽只能讀資料，不能寫入。',
+    previewHint: '預覽只能讀資料，不能寫入。',
+    publishTitle: (n: number) => `把第 ${n} 版上線？`,
+    publishBody:
+      '看得到這個專案的人會馬上換成這一版。它用打開的人自己的權限讀寫資料，修改紀錄會寫明是誰、透過這個網頁。',
+    asksFor: '它會用到',
+    asksForNothing: '它不讀寫這個專案的任何資料。',
+    reads: '讀取',
+    writes: '讀取和寫入',
+    files: '專案的所有檔案',
+    gone: '已經不在的節點',
+    isNew: '新增',
+    published: (n: number) => `第 ${n} 版上線了`,
+    cancel: '取消',
+    errors: (n: number) => `打開時發生的錯誤（${n}）`,
+    errorMeta: (n: number | null, times: number, when: string) =>
+      [n === null ? null : `第 ${n} 版`, `${times} 次`, when].filter(Boolean).join(' · '),
+    agentTitle: '交給 Agent',
+    agentLead:
+      '告訴你的 Agent 這個網頁的名稱和想要的樣子。它用 get_app 工具會拿到程式碼的位置和寫法，推送之後 Aina 會自動建置。',
+    repo: 'Git 位址',
+    folder: '這個網頁的資料夾',
+    copy: '複製',
+  },
+
   admin: {
     loading: '讀取中…',
     inviteTitle: '邀請',
@@ -1325,10 +1392,12 @@ export const text = {
     claim: (who: string) => `${who}自稱的理由`,
     human: '理由',
     model: (model: string) => `自稱模型：${model}`,
+    viaApp: (title: string | null) => (title ? `透過「${title}」` : '透過一個網頁'),
     via: {
       mcp: '透過 MCP',
       web: '網頁',
-      app: '透過 app',
+      app: '透過網頁',
+      git: '透過 git',
       cron: '排程',
       webhook: 'webhook',
       import: '匯入',
