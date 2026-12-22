@@ -460,6 +460,7 @@ describe('what keeps a page in', () => {
       ['GET', '/api/files/content/x/y/1'],
       ['GET', `/git/${project}.git/info/refs`],
       ['GET', `/api/browser/live/${project}`],
+      ['GET', `/api/browser/icon/${project}/${'f'.repeat(24)}`],
       ['GET', `/api/terminal/live/${project}`],
       ['POST', '/api/actions/account.me'],
       // The page where a person lets an AI partner in, and what its button sends.

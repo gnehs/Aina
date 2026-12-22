@@ -144,7 +144,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | C20 | 在畫面改網址和兩個程式的「不能連 Aina」 | 管理員改網址後，瀏覽器和終端機立刻擋新的，也繼續擋舊的到舊網址失效 | 改 `origins` 後，不重新啟動就連不到新網址。沒找到這個測試 | 有擋但沒測試，見 G10 |
 | C21 | 連接 AI 夥伴的核准頁和 APP | APP 不能替人按核准，也打不開核准頁 | `adapters/apps.test.ts`「Aina answers no page without an origin, to read or to write, not even with the login」（`/connect`、`agents.open_connection`、`agents.approve_connection`），`adapters/connect.test.ts`「a web page an agent made cannot call any of it」 | 有測試 |
 | C22 | 檔案庫、終端機和瀏覽器上傳 | 指令的成果可以經由檔案庫，由 AI 夥伴在瀏覽器上傳。允許清單管不到這條路 | 上傳後的送出按鈕要核准，`browser/host.test.ts`「holds back buttons that send something, however they are reached」 | 擋不住，只剩核准 |
-| C23 | 網站圖示的網址和同源的 APP | APP 和 Aina 同一個網址之後，也不能用圖示猜本人去過哪些網站 | 代號猜不出來（B9）。併入 `app-path` 後，還要從 APP 裡載入 `/api/browser/icon/…`，確認拿不到 | 代號有測試，合起來沒有 |
+| C23 | 網站圖示的網址和同源的 APP | APP 不能用圖示知道本人去過哪些網站。APP 的 CSP 不准載入 Aina 的網址，伺服器也拒絕沒有來源和跨站的請求。真的有的圖示和編造的代號，APP 得到的結果一樣。代號也猜不出來（B9） | `browser-live.test.ts`「the person’s own tabs, and the icons in them, are theirs alone」、`adapters/apps.test.ts`「Aina answers no page without an origin, to read or to write, not even with the login」，`web/scripts/verify-apps.ts` 的「惡意 APP」步驟（`icon-…`，三種瀏覽器） | 有測試 |
 
 ## 4. 預設值和失敗時的行為
 
