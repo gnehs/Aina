@@ -820,7 +820,7 @@ try {
     await row('換算.py').click()
     await page.keyboard.press('ControlOrMeta+a')
     await page.keyboard.press('Delete')
-    await page.getByText('已刪除 2 個檔案').waitFor()
+    await page.locator('.toast').getByText('已刪除 2 個檔案').waitFor()
     await page.getByRole('heading', { name: '這個資料夾還是空的' }).waitFor()
     await page.getByRole('button', { name: '復原' }).click()
     await row('換算.py').waitFor()
