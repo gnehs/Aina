@@ -322,6 +322,34 @@ try {
     assert(many === 30 && (await library('工具/很多')).length === 30, 'all thirty are kept')
   })
 
+  await step(page, 'APP 錄的影片存進檔案庫，在 APP 裡播得出來，也能只拿中間一段', async () => {
+    const played = await app.evaluate(async () => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 320, height: 180 })
+      const draw = canvas.getContext('2d')
+      const recorder = new MediaRecorder(canvas.captureStream(15), { mimeType: 'video/webm' })
+      const parts: Blob[] = []
+      recorder.ondataavailable = (e) => parts.push(e.data)
+      const stopped = new Promise((r) => {
+        recorder.onstop = r
+      })
+      recorder.start()
+      for (let i = 0; i < 15; i++) {
+        draw?.fillRect(i * 20, 0, 20, 180)
+        await new Promise((r) => setTimeout(r, 66))
+      }
+      recorder.stop()
+      await stopped
+      const saved = await sdk.files.upload(new Blob(parts), { name: '鴨川.webm', folder: '影片' })
+      const video = Object.assign(document.createElement('video'), { muted: true, src: sdk.fileUrl(saved) })
+      document.body.append(video)
+      await video.play()
+      const width = video.videoWidth
+      const part = await fetch(video.src, { headers: { range: 'bytes=10-19' } })
+      return [width, part.status, (await part.arrayBuffer()).byteLength]
+    })
+    assert(played.join() === '320,206,10', played.join())
+  })
+
   await step(page, '下載、改名、刪除；上傳的 HTML 和 SVG 只會下載，不會執行', async () => {
     const urls = await app.evaluate(async () => {
       const evil = '<script>top.stolen = 1; parent.stolen = 1</script>'
