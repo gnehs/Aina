@@ -168,8 +168,16 @@ const dismissNotice = (page: Page) =>
     .click({ timeout: 1000 })
     .catch(() => {})
 
+/** One at a time: closing a toast brings out the one behind it. */
 async function dismissToasts(page: Page) {
-  for (const close of await page.locator('.toast button').all()) await close.click().catch(() => {})
+  const close = page.locator('.toast .toast-close')
+  await until('the toasts gone', async () => {
+    await close
+      .first()
+      .click({ timeout: 500 })
+      .catch(() => {})
+    return (await page.locator('.toast').count()) === 0
+  })
 }
 
 type Outcome<T> =

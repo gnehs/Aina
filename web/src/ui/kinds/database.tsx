@@ -437,7 +437,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
     else if (action === 'up' && i > 0) session.move(rowId, before(i - 2))
     else if (action === 'down' && i < rows.length - 1) session.move(rowId, before(i + 1))
     else if (action === 'copy') pasting.copyRow(rowId)
-    else if (action === 'paste') pasting.askFrom(i)
+    else if (action === 'paste') pasting.askFrom(rowId)
     else if (action === 'delete') removeRow(rowId)
   }
 
