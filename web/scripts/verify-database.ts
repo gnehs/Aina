@@ -867,6 +867,7 @@ try {
       await panel(page).getByText(full).waitFor()
       assert((await page.locator('.db textarea, .db-editor textarea').count()) === 0, 'nothing to type in')
       assert((await page.getByRole('button', { name: '新增一列' }).count()) === 0, 'no way to add a row')
+      assert((await page.getByRole('button', { name: '新增檢視' }).count()) === 0, 'no way to add a view or a database')
       const bad = await checkIconsOpaque(page)
       assert(bad.length === 0, bad.join('; '))
       await dismissNotice(page)

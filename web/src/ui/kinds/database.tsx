@@ -21,9 +21,9 @@ import { isReadOnly, type NodeId, type ProjectId } from '../../domain'
 import { notify, takeBack } from '../../state/feedback'
 import { receiveFiles } from '../../state/imports'
 import { rememberView } from '../../state/lastView'
-import { useRoute } from '../../state/router'
+import { navigate, useRoute } from '../../state/router'
 import { addUploads, whenUploaded } from '../../state/uploads'
-import { useWorkspace, workspace } from '../../state/workspace'
+import { nodeById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { carriesFiles, readDrop } from '../files/drop'
 import { Preview as FilePreview, type Previewed } from '../files/Preview'
@@ -554,6 +554,14 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
     for (let n = 2; names.has(name); n++) name = `${t.types.date} ${n}`
     return session.change([{ op: 'add', name, type: 'date' }])
   }
+  const addDatabase = async () => {
+    const here = nodeById(nodeId)
+    if (!here) return
+    const created = await workspace.createNode(projectId, here.parentId, 'database')
+    if (!created) return
+    navigate({ name: 'node', projectId, nodeId: created })
+    workspace.startRename(created, 'title')
+  }
   return (
     <InProject value={projectId}>
       <section ref={section} className="db" aria-label={t.label} {...fileDrop.props}>
@@ -578,6 +586,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
               onSelect={(viewId) => session.selectView(viewId)}
               onChange={(change) => void changeView(change)}
               onView={(patch) => session.setView(patch)}
+              onNewDatabase={() => void addDatabase()}
             />
           }
           fields={view === 'table' || view === 'gallery'}

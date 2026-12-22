@@ -575,7 +575,7 @@ try {
   const addView = async (page: Page, type: string) => {
     await page.getByRole('button', { name: '新增檢視' }).click()
     await pick(page, type)
-    await page.locator('.db-tab[aria-selected="true"]', { hasText: type }).waitFor()
+    await page.locator('.db-tab[aria-selected="true"]', { hasText: `${type}檢視` }).waitFor()
   }
   const drag = async (page: Page, from: Locator, dx: number, dy: number, at: 'middle' | 'end' = 'middle') => {
     const box = await from.boundingBox()
@@ -682,7 +682,7 @@ try {
     assert((await page.getByRole('dialog').count()) === 0, 'a drag is not a click')
     await page.getByText('週', { exact: true }).click()
     await shot(page, 'timeline')
-    await tab(page, '月曆').click()
+    await tab(page, '月曆檢視').click()
     await page.locator(`[data-day="${on(10)}"]`, { hasText: '清水寺' }).waitFor()
   })
 
@@ -727,28 +727,28 @@ try {
     const other = await open(browser, { state: await ann.context.storageState() })
     try {
       await other.page.goto(url(trip))
-      await tab(other.page, '圖庫').click()
+      await tab(other.page, '圖庫檢視').click()
       await tab(page, '表格').click()
       await until('the filter only here', async () => (await page.locator('.db-body .db-row').count()) === 1)
       assert((await other.page.locator('.db-card').count()) === 9, 'all of them on the cards')
-      await tab(page, '圖庫').click()
-      await page.getByRole('button', { name: '「圖庫」的設定' }).click()
+      await tab(page, '圖庫檢視').click()
+      await page.getByRole('button', { name: '「圖庫檢視」的設定' }).click()
       await page.getByRole('button', { name: '刪除檢視' }).click()
       await until(
         'back on the first view',
         async () => (await tab(page, '表格').getAttribute('aria-selected')) === 'true',
       )
-      await until('there as well', async () => (await tab(other.page, '圖庫').count()) === 0)
+      await until('there as well', async () => (await tab(other.page, '圖庫檢視').count()) === 0)
       await grid(other.page).waitFor()
       await page.locator('.toast').getByRole('button', { name: '復原' }).click()
-      await tab(page, '圖庫').waitFor()
-      await tab(other.page, '圖庫').waitFor()
+      await tab(page, '圖庫檢視').waitFor()
+      await tab(other.page, '圖庫檢視').waitFor()
       await page.reload()
-      await tab(page, '圖庫').click()
+      await tab(page, '圖庫檢視').click()
       await page.reload()
       await until(
         'the view last looked at',
-        async () => (await tab(page, '圖庫').getAttribute('aria-selected')) === 'true',
+        async () => (await tab(page, '圖庫檢視').getAttribute('aria-selected')) === 'true',
       )
     } finally {
       await other.close()
@@ -963,17 +963,17 @@ try {
     try {
       const { page } = phone
       await page.goto(url(trip))
-      await tab(page, '月曆').tap()
+      await tab(page, '月曆檢視').tap()
       await page.locator(`[data-day="${on(8)}"]`).tap()
       await page.locator('.db-agenda').getByText('住町家').waitFor()
       await shot(page, 'mobile-calendar')
       const wide = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
       assert(await wide(), 'nothing sticks out')
-      await tab(page, '時間軸').tap()
+      await tab(page, '時間軸檢視').tap()
       await page.locator('.db-bar').first().waitFor()
       await shot(page, 'mobile-timeline')
       assert(await wide(), 'nothing sticks out')
-      await tab(page, '圖庫').tap()
+      await tab(page, '圖庫檢視').tap()
       await page.locator('.db-card img').waitFor()
       await shot(page, 'mobile-gallery')
       await page.locator('.db-card', { hasText: '清水寺' }).tap()
@@ -1151,6 +1151,56 @@ try {
     await card.waitFor({ state: 'detached' })
     await saved(page)
     assert((await query(full)).total === 997, 'none of it was there')
+  })
+
+  await step('加號加的是同一份資料的檢視，名字看得出來；要第二個資料庫就在同一個選單，放在同一層', async () => {
+    const { page } = ann
+    current = page
+    const home = (await createNode('doc', '出差')).id
+    const under = await act<{ id: string }>('tree.create_node', { parentId: home, kind: 'database', title: '報帳' })
+    await write(under.id, { 名稱: '車票' })
+    await page.goto(url(under.id))
+    await grid(page).waitFor()
+    const plus = page.getByRole('button', { name: '新增檢視' })
+    await plus.click()
+    await page.getByRole('menu').getByText('同一份資料，另一種看法').waitFor()
+    await shot(page, 'add-view')
+    await pick(page, '表格')
+    await tab(page, '表格檢視 2').waitFor()
+    await until('the same rows', async () => (await cellText(page, 1, '名稱')) === '車票')
+    await plus.click()
+    await pick(page, '月曆')
+    await tab(page, '月曆檢視').waitFor()
+
+    await plus.click()
+    await pick(page, '新增另一個資料庫')
+    const title = page.getByRole('textbox', { name: '名稱', exact: true })
+    await title.waitFor()
+    await until('ready to name', () => title.evaluate((el) => el === document.activeElement))
+    await title.fill('住宿')
+    await title.press('Enter')
+    await page.getByRole('heading', { name: '住宿' }).waitFor()
+    await grid(page).waitFor()
+    assert((await page.getByRole('tab').allTextContents()).join() === '表格', 'one view of its own')
+    const made = page.url().split('/n/')[1] ?? ''
+    assert(made !== under.id && (await query(made)).total === 0, 'data of its own')
+    const { tree } = await call<{ tree: { id: string; parentId: string | null }[] }>(page, 'projects.get', {
+      projectId,
+    })
+    assert(tree.find((n) => n.id === made)?.parentId === home, 'beside the one it was made from')
+    assert((await query(under.id)).total === 1, 'the first one is as it was')
+
+    const phone = await open(browser, { mobile: true, scheme: 'dark', state: await ann.context.storageState() })
+    try {
+      await phone.page.goto(url(under.id))
+      await phone.page.getByRole('button', { name: '新增檢視' }).tap()
+      await phone.page.getByText('同一份資料，另一種看法').waitFor()
+      await shot(phone.page, 'mobile-add-view')
+      const bad = await checkIconsOpaque(phone.page)
+      assert(bad.length === 0, bad.join('; '))
+    } finally {
+      await phone.close()
+    }
   })
 
   await mcp?.close()
