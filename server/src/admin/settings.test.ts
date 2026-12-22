@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { settingIds, settingRow } from '../core/settings'
 import { text } from '../core/text'
+import { hour, setup, stopServices, webhook } from '../testing/automation'
 import { type Browser, browser, site } from '../testing/browser'
 import { type Idp, startIdp } from '../testing/idp'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
@@ -18,6 +19,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   for (const w of worlds.splice(0)) w.close()
+  stopServices()
   warn.mockRestore()
   cleanupTempDirs()
 })
@@ -195,6 +197,42 @@ describe('not locking anyone out', () => {
     }
     expect((await update({ origins: `https://new.example, ${here}/` })).value.saved).toBe(true)
     expect(w.aina.siteUrl()).toBe('https://new.example')
+  })
+
+  test('automations reach no address Aina was just given, and their webhooks carry it', async () => {
+    // This machine stands for one inside the network, which an admin may open to automations.
+    const x = await setup({ outbound: { allowPrivate: [], mayOpen: () => true, resolve: async () => ['127.0.0.1'] } })
+    worlds.push(x.w)
+    const page = browser(x.w, { origins: ['http://localhost:3000'] })
+    page.cookie = `aina_login=${x.w.login(x.ann.id)}`
+    const { port } = x.service
+    const use = { browser: false, terminal: false, automation: true }
+    await x.w.ok(x.ann.session, 'admin.open_address', { host: 'svc.example.com', ports: [port], ...use })
+    await x.w.ok(x.ann.session, 'admin.open_address', { host: 'other.example.com', ports: [port], ...use })
+    const source = { kind: 'cron', cron: '0 * * * *', timezone: 'Asia/Taipei' }
+    const saved = await Promise.all(
+      ['svc.example.com', 'other.example.com'].map((host) =>
+        x.save(x.ann.session, { name: host, source, action: x.call('/in', { url: x.url('/in', host) }) }),
+      ),
+    )
+    const hook = await x.save(x.ann.session, { name: '收信', source: webhook, action: x.call() })
+    await x.pass(hour)
+    expect(x.service.received).toHaveLength(2)
+
+    const moved = `http://svc.example.com:${port}`
+    const done = await page.action('admin.update_server_settings', {
+      changes: { origins: `${moved},http://localhost:3000` },
+    })
+    expect(await done.json()).toMatchObject({ ok: true, value: { saved: true } })
+    await x.pass(hour)
+    // By its name, and by where that name leads.
+    for (const t of saved) {
+      expect((await x.runs(t.id))[0]).toMatchObject({ state: 'failed', problem: { code: 'address_never' } })
+    }
+    expect(x.service.received).toHaveLength(2)
+    const { url } = (await x.act(x.ann.session, 'address', { triggerId: hook.id, renew: false })) as { url: string }
+    expect(url).toStartWith(`${moved}/hooks/${hook.id}/`)
+    expect((await x.post(url, '{}')).status).toBe(200)
   })
 
   test('a new address answers at once, and one taken off no longer does', async () => {
