@@ -545,6 +545,101 @@ test('a document, a sheet and a file it declared are read through its own addres
   expect((await b.api(at, 'doc.read', { nodeId: doc })).status).toBe(200)
 })
 
+describe('a relation out of the app', () => {
+  test('says nothing about a database the page did not declare, and is written without touching the other side', async () => {
+    const w = s.world
+    const p = await w.createProject(ann, '關聯')
+    const clock = async () => (await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: p })).basis
+    const act = async <T>(action: string, input: object) =>
+      w.ok<T>(ann.session, action, { projectId: p, basis: await clock(), ...input })
+    const places = await createNode(w, ann.session, p, 'database', '秘密基地')
+    const costs = await createNode(w, ann.session, p, 'database', '開銷')
+    const relation = { op: 'add', name: '地點', type: 'relation', database: '秘密基地' }
+    await act('database.change_schema', { nodeId: costs, ops: [relation, { op: 'add', name: '收據', type: 'file' }] })
+    const rowIds = async (nodeId: NodeId, rows: object[]) =>
+      (await act<{ rows: { rowId: string }[] }>('database.write_rows', { nodeId, rows })).rows.map((r) => r.rowId)
+    const [spot = '', other = ''] = await rowIds(places, [{ cells: { 名稱: '山洞' } }, { cells: { 名稱: '樹屋' } }])
+    const receipt = await filesClient(w, ann, p, s.site).upload('祕密收據.txt', '1200')
+    const [cost = ''] = await rowIds(costs, [{ cells: { 名稱: '門票', 地點: [spot], 收據: [receipt.id] } }])
+
+    const showing = await createNode(w, ann.session, p, 'app', '記帳')
+    const develop = w.agent(ann, '寫的', { grants: [{ project: p, role: 'develop' }] })
+    const clone = await checkout(s, p, w.agentToken(develop))
+    const { folder } = await overview(w, ann.session, p, showing)
+    const declare = async (manifest: object) => {
+      clone.write({ [`${folder}/aina.json`]: JSON.stringify(manifest) })
+      expect((await clone.push('宣告')).code).toBe(0)
+      const { versions } = await overview(w, ann.session, p, showing)
+      await publish(w, ann, p, showing, versions[0]?.buildId ?? null)
+      return originOf((await overview(w, ann.session, p, showing)).live?.url)
+    }
+    const b = loginOf(ann)
+    const ask = async (at: string, action: string, input: object) => {
+      const r = await b.api(at, action, input)
+      return { status: r.status, body: await r.text() }
+    }
+    const linked = async () => {
+      const { rows } = await w.ok<{ rows: { cells: Record<string, unknown> }[] }>(ann.session, 'database.query', {
+        projectId: p,
+        nodeId: costs,
+        rowIds: [cost],
+      })
+      return rows[0]?.cells.地點
+    }
+
+    const at = await declare({ write: [costs] })
+    await b.open(at)
+    const write = async (cells: object) => ({
+      nodeId: costs,
+      basis: await clock(),
+      rows: [{ rowId: cost, cells }],
+    })
+    const find = (value: string) => ({ nodeId: costs, filter: [{ column: '地點', op: 'contains', value }] })
+    const asked = [
+      await ask(at, 'database.query', { nodeId: costs }),
+      await ask(at, 'database.query', { nodeId: costs, sort: [{ column: '地點' }] }),
+      await ask(at, 'database.query', find('山洞')),
+      await ask(at, 'database.tables', {}),
+      await ask(at, 'database.sql', { sql: 'SELECT * FROM "開銷"' }),
+      await ask(at, 'database.sql', { sql: 'SELECT name, sql FROM sqlite_schema' }),
+      await ask(at, 'database.write_rows', await write({ 地點: ['山洞'] })),
+      await ask(at, 'database.write_rows', await write({ 地點: ['沒有這裡'] })),
+      await ask(at, 'database.write_rows', await write({ 地點: [spot] })),
+      await ask(at, 'database.write_rows', await write({ 收據: ['祕密收據.txt'] })),
+    ]
+    for (const { body } of asked) {
+      // An error repeats what it was sent.
+      const said = body.replaceAll('「山洞」', '').replaceAll('「祕密收據.txt」', '')
+      for (const word of ['秘密基地', '山洞', '樹屋', '祕密收據', places, spot, receipt.id]) {
+        expect(said).not.toContain(word)
+      }
+    }
+    expect(asked[2]?.body).toContain('"total":0')
+    // A name that is there and one that is not get the same answer.
+    expect([asked[6]?.status, asked[6]?.body]).toEqual([asked[7]?.status ?? 0, asked[7]?.body ?? ''])
+    const sql = { sql: `SELECT * FROM "${places}"` }
+    const nowhere = w.unknownNodeId()
+    const missing = await ask(at, 'database.sql', { sql: `SELECT * FROM "${nowhere}"` })
+    expect((await ask(at, 'database.sql', sql)).body.replaceAll(places, nowhere)).toBe(missing.body)
+    // What it was not shown stays, whatever else it saves in the row.
+    expect((await ask(at, 'database.write_rows', await write({ 地點: null }))).status).toBe(422)
+    expect((await ask(at, 'database.write_rows', await write({ 名稱: '船票' }))).status).toBe(200)
+    expect(await linked()).toEqual([`山洞 (${spot})`])
+
+    const wider = await declare({ read: [places], write: [costs] })
+    await b.open(wider)
+    const seen = await ask(wider, 'database.query', { nodeId: costs })
+    expect(seen.body).toContain(`山洞 (${spot})`)
+    expect(seen.body).not.toContain('祕密收據')
+    // Declared to be read is enough to point at: nothing is written over there.
+    expect((await ask(wider, 'database.write_rows', await write({ 地點: ['樹屋'] }))).status).toBe(200)
+    expect(await linked()).toEqual([`樹屋 (${other})`])
+    expect((await ask(wider, 'database.query', { nodeId: places })).body).toContain(`船票 (${cost})`)
+    const joined = `SELECT p."名稱" AS n FROM "開銷" c, json_each(c."地點") j JOIN "秘密基地" p ON p._row_id = j.value`
+    expect((await ask(wider, 'database.sql', { sql: joined })).body).toContain('樹屋')
+  })
+})
+
 test('an error in the page is kept with its place in the source, for the agent to read', async () => {
   const w = s.world
   await write(

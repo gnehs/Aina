@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
 import { call, get, toAinaError } from './client'
-import type { AinaError, Database, Me, NodeId, QueryOptions, QueryResult, RowsState, Sdk } from './types'
+import type {
+  AinaError,
+  CellValue,
+  Database,
+  Link,
+  Me,
+  NodeId,
+  QueryOptions,
+  QueryResult,
+  RowsState,
+  Sdk,
+} from './types'
 
 export type * from './types'
 
@@ -23,17 +34,18 @@ async function versions(nodeIds: readonly NodeId[]) {
 const visible = () => document.visibilityState === 'visible'
 
 /** Calls back when any of the nodes changed after `from`, for as long as the page is on screen. */
-function follow(nodeIds: readonly NodeId[], onChange: () => void, onError: (e: unknown) => void): () => void {
-  let known: string | null = null
+function follow(nodeIds: () => readonly NodeId[], onChange: () => void, onError: (e: unknown) => void): () => void {
+  const known = new Map<string, number>()
   let stopped = false
   let busy = false
   const tick = async () => {
     if (busy || stopped || !visible()) return
     busy = true
     try {
-      const now = JSON.stringify((await versions(nodeIds)).changedAt)
-      if (known !== null && now !== known && !stopped) onChange()
-      known = now
+      const now = Object.entries((await versions(nodeIds())).changedAt)
+      const changed = now.some(([id, rev]) => known.has(id) && known.get(id) !== rev)
+      for (const [id, rev] of now) known.set(id, rev)
+      if (changed && !stopped) onChange()
     } catch (e) {
       if (!stopped) onError(e)
     } finally {
@@ -85,12 +97,15 @@ function database(nodeId: NodeId): Database {
       const failed = (e: unknown) => {
         if (!stopped) onError?.(toAinaError(e))
       }
+      // A linked row's name is kept in the database it is in.
+      let linked: NodeId[] = []
       const load = () =>
         query(options).then((r) => {
+          linked = r.columns.flatMap((c) => c.database?.nodeId ?? []).filter((id) => id !== nodeId)
           if (!stopped) onChange(r)
         }, failed)
       void load()
-      const stop = follow([nodeId], load, failed)
+      const stop = follow(() => [nodeId, ...new Set(linked)].slice(0, 100), load, failed)
       return () => {
         stopped = true
         stop()
@@ -119,9 +134,18 @@ function useRows(id: NodeId, options: QueryOptions = {}): RowsState {
   return { data, error, refresh: useCallback(() => setRound((n) => n + 1), []) }
 }
 
+function links(value: CellValue | undefined): Link[] {
+  if (!Array.isArray(value)) return []
+  return value.map((said) => {
+    const [, name = '', id = said] = said.match(/^([\s\S]*) \((\w+)\)$/) ?? []
+    return { id, name }
+  })
+}
+
 const sdk: Sdk = {
   me: () => get<Me>('/_aina/me'),
   database,
+  links,
   async sql(query) {
     const { value } = await call('database.sql', { sql: query, limit: 500 })
     const { columns, rows, total, more } = value
@@ -140,9 +164,14 @@ const sdk: Sdk = {
     return value.unchanged ? { files: [], total: 0 } : { files: value.files, total: value.total }
   },
   fileUrl: (file, options = {}) => `/_aina/files/${file.id}/${file.version}${options.download ? '?download' : ''}`,
-  watch: (ids, onChange) => follow(ids, onChange, () => undefined),
+  watch: (ids, onChange) =>
+    follow(
+      () => ids,
+      onChange,
+      () => undefined,
+    ),
   useRows,
 }
 
 export const { me, sql, readDoc, readSheet, listFiles, fileUrl, watch } = sdk
-export { database, useRows }
+export { database, links, useRows }
