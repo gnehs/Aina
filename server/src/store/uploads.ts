@@ -80,10 +80,30 @@ type Live = {
   /** Ends the request now writing, when a newer one takes over. */
   stop: (() => void) | null
   received: number
+  /** How much of `received` is certain to be on disk. */
+  synced: number
 }
+
+/** How much may arrive before the disk is asked again, and before one upload's bytes are synced. */
+const checkEvery = 32 * 1024 * 1024
 
 export function createUploads(deps: { freeBytes: (dir: string) => number; reserveBytes: number }) {
   const live = new Map<string, Live>()
+  /** Of all uploads together: many connections that each bring little can fill the disk too. */
+  let sinceCheck = 0
+
+  /**
+   * Bytes not synced yet are taken off, because a file system may not have counted them. While the
+   * answer is yes it is asked for every piece, so every upload stops, not only the one that asked.
+   */
+  function diskFull(dir: string): boolean {
+    let unsynced = 0
+    for (const l of live.values()) unsynced += l.received - l.synced
+    const full = deps.freeBytes(dir) - unsynced < deps.reserveBytes
+    if (!full) sinceCheck = 0
+    return full
+  }
+
   const recordPath = (dir: string, id: string) => join(dir, `${id}.json`)
   const partPath = (dir: string, id: string) => join(dir, `${id}.part`)
 
@@ -115,7 +135,7 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
       } else {
         received = r.state.size
       }
-      l = { tail: Promise.resolve(), turns: 0, stop: null, received }
+      l = { tail: Promise.resolve(), turns: 0, stop: null, received, synced: received }
       live.set(r.id, l)
     }
     return l
@@ -128,6 +148,16 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
     return next
   }
 
+  /** What a failed sync wrote may be lost without another error, so it has to be sent again. */
+  async function sync(l: Live, file: FileHandle) {
+    try {
+      await file.sync()
+      l.synced = l.received
+    } finally {
+      l.received = l.synced
+    }
+  }
+
   async function receive(l: Live, dir: string, file: FileHandle, body: ReadableStream<Uint8Array>, limit: number) {
     const reader = body.getReader()
     let stopped = false
@@ -135,7 +165,6 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
       stopped = true
       reader.cancel().catch(() => undefined)
     }
-    let checkedAt = l.received
     try {
       while (true) {
         const { value, done } = await reader.read()
@@ -145,15 +174,14 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
           reader.cancel().catch(() => undefined)
           return 'too_large'
         }
-        if (l.received - checkedAt > 32 * 1024 * 1024) {
-          checkedAt = l.received
-          if (deps.freeBytes(dir) < deps.reserveBytes) return 'disk_full'
-        }
+        sinceCheck += value.length
+        if (sinceCheck > checkEvery && diskFull(dir)) return 'disk_full'
         for (let sent = 0; sent < value.length; ) {
           const { bytesWritten } = await file.write(value, sent, value.length - sent, l.received + sent)
           sent += bytesWritten
         }
         l.received += value.length
+        if (l.received - l.synced > checkEvery) await sync(l, file)
       }
     } catch (e) {
       if (isDiskFull(e)) return 'disk_full'
@@ -209,10 +237,10 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
         if (r.state.kind !== 'open') return { at: 'elsewhere', received: l.received, stop: null }
         if (offset === null && l.received > 0) {
           truncateSync(partPath(dir, id), 0)
-          l.received = 0
+          l.received = l.synced = 0
         }
         if (offset !== null && offset !== l.received) return { at: 'elsewhere', received: l.received, stop: null }
-        if (deps.freeBytes(dir) < deps.reserveBytes) return { at: 'written', received: l.received, stop: 'disk_full' }
+        if (diskFull(dir)) return { at: 'written', received: l.received, stop: 'disk_full' }
         if (r.link) r = write(dir, { ...r, expiresAt: keepUntil() })
         const file = await open(partPath(dir, id), existsSync(partPath(dir, id)) ? 'r+' : 'w+')
         let stop: Stop
@@ -220,7 +248,7 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
           stop = body ? await receive(l, dir, file, body, limit) : null
           // A failed write can leave part of a piece past the last whole one.
           await file.truncate(l.received)
-          await file.sync()
+          await sync(l, file)
         } finally {
           await file.close()
         }
@@ -237,7 +265,8 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
     /** Drops the bytes and keeps the upload, for one whose content turned out wrong. */
     restart(dir: string, r: UploadRecord): void {
       truncateSync(partPath(dir, r.id), 0)
-      liveOf(dir, r).received = 0
+      const l = liveOf(dir, r)
+      l.received = l.synced = 0
       write(dir, { ...r, state: { kind: 'open', received: 0 } })
     },
 

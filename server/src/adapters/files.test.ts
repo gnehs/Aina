@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { existsSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { configFromEnv } from '../app'
 import { bytesOf, filesClient } from '../testing/files'
@@ -81,6 +81,28 @@ test('an upload longer than announced is refused, an empty file is a file', asyn
   const { uploadId } = await files.start('a.bin', 3)
   expect((await files.send(uploadId, 0, 'abcd')).status).toBe(413)
   expect((await files.upload('空的.txt', '')).size).toBe(0)
+  w.close()
+})
+
+test('many connections together leave the reserved space alone, though each brings little', async () => {
+  const MiB = 1024 * 1024
+  let free = () => Number.MAX_SAFE_INTEGER
+  const { w, projectId, files } = await setup({ fileLimits: { reserveBytes: 512 * MiB }, freeBytes: () => free() })
+  const dir = join(w.dir, 'projects', projectId, 'uploads')
+  const onDisk = () => uploadsOf(w, projectId).reduce((sum, f) => sum + statSync(join(dir, f)).size, 0)
+  free = () => 552 * MiB - onDisk()
+  const send = async (i: number) => {
+    const { uploadId } = await files.start(`${i}.bin`, 31 * MiB)
+    let left = 31
+    const body = new ReadableStream<Uint8Array>(
+      { pull: (c) => (left-- > 0 ? c.enqueue(new Uint8Array(MiB)) : c.close()) },
+      { highWaterMark: 0 },
+    )
+    return (await files.send(uploadId, 0, body)).status
+  }
+  const statuses = await Promise.all(Array.from({ length: 6 }, (_, i) => send(i)))
+  expect(statuses).toContain(507)
+  expect(onDisk() / MiB).toBeLessThan(40 + 32 + 6)
   w.close()
 })
 
