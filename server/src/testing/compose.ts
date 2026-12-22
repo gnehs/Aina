@@ -18,7 +18,16 @@ export type Service = {
   readonly ports?: readonly string[]
   readonly mem_limit?: string
   readonly pids_limit?: number
+  readonly user?: string
+  readonly shm_size?: string
+  readonly environment?: Readonly<Record<string, string>>
   readonly [other: string]: unknown
+}
+
+/** `${NAME:-otherwise}`, also one inside the other, as compose fills it in. */
+export function filledIn(text: string, env: Readonly<Record<string, string>> = {}): string {
+  const once = text.replace(/\$\{(\w+)(?::-([^${}]*))?\}/g, (_, name, otherwise) => env[name] || (otherwise ?? ''))
+  return once === text ? text : filledIn(once, env)
 }
 
 export function serviceOf(name: string): Service {

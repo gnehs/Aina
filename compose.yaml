@@ -55,6 +55,16 @@ services:
       - aina-data:/data
       - browser-socket:/run/aina-browser
       - terminal-socket:/run/aina-terminal
+    # It starts as root for two things: to give /data to PUID:PGID, which needs CHOWN and, for folders that
+    # belong to someone else, DAC_OVERRIDE, and then to become that user. The server itself has none of these
+    # rights and can never get them back. Outside /data nothing can be written but /tmp, which is in memory.
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:mode=1777
     # Time Docker waits after SIGTERM before it sends SIGKILL.
     stop_grace_period: 20s
 
