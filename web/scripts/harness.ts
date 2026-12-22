@@ -212,6 +212,19 @@ export function createScript(script: {
     }
   }
 
+  /** One more tab for the same person. */
+  async function openTab(context: BrowserContext): Promise<Page> {
+    const page = await context.newPage()
+    page.setDefaultTimeout(10000)
+    page.on('console', (m) => {
+      if (m.type() !== 'error' && m.type() !== 'warning') return
+      if (script.expected.test(m.text())) expectedHttp++
+      else consoleErrors.push(`${m.type()}: ${m.text()}`)
+    })
+    page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
+    return page
+  }
+
   async function open(
     browser: Browser,
     opts: { mobile?: boolean; dark?: boolean; state?: Awaited<ReturnType<BrowserContext['storageState']>> } = {},
@@ -234,14 +247,7 @@ export function createScript(script: {
         )
       })
     })
-    const page = await context.newPage()
-    page.setDefaultTimeout(10000)
-    page.on('console', (m) => {
-      if (m.type() !== 'error' && m.type() !== 'warning') return
-      if (script.expected.test(m.text())) expectedHttp++
-      else consoleErrors.push(`${m.type()}: ${m.text()}`)
-    })
-    page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
+    const page = await openTab(context)
     return { page, context, cdp: await context.newCDPSession(page) }
   }
 
@@ -281,5 +287,5 @@ export function createScript(script: {
     }
     process.exit(failed ? 1 : 0)
   }
-  return { out, step, open, shot, measured, finish }
+  return { out, step, open, openTab, shot, measured, finish }
 }
