@@ -1,6 +1,6 @@
 import type { NodeId } from '../../core/ids'
 import { z } from '../../core/schema'
-import { defineTable, type RowRule } from '../../core/table'
+import { defineTable, type RowRule, type RuleReader, type TableDef } from '../../core/table'
 import { text } from '../../core/text'
 import { parseBlock, plainTextOf } from './blocks'
 
@@ -17,7 +17,43 @@ const validBlock: RowRule<BlockRow> = ({ after }) => {
   return r.block.id === after.block_id ? null : text.doc.rules.invalidBlock
 }
 
-export const docBlocksTable = defineTable({
+/** Every id in each doc a write touched, with the rows it is in. One write's reader is one object. */
+const idsOfWrite = new WeakMap<RuleReader, Map<string, Map<string, string[]>>>()
+
+const idsIn = (content: string): string[] => {
+  const ids: string[] = []
+  const walk = (b: { id: string; children?: { id: string }[] }) => {
+    ids.push(b.id)
+    for (const c of b.children ?? []) walk(c)
+  }
+  walk(JSON.parse(content))
+  return ids
+}
+
+function idsInDoc(read: RuleReader, nodeId: string): Map<string, string[]> {
+  const docs = idsOfWrite.get(read) ?? new Map<string, Map<string, string[]>>()
+  idsOfWrite.set(read, docs)
+  const known = docs.get(nodeId)
+  if (known) return known
+  const rowsOf = new Map<string, string[]>()
+  for (const row of read.list(docBlocksTable, { node_id: nodeId }))
+    for (const id of idsIn(row.content)) rowsOf.set(id, [...(rowsOf.get(id) ?? []), row.block_id])
+  docs.set(nodeId, rowsOf)
+  return rowsOf
+}
+
+/**
+ * An id names one block in the whole doc, blocks inside list items included. The editor finds blocks
+ * by id, so two with the same one would be edited, moved and deleted as if they were one. The table's
+ * key only keeps the ids of top-level blocks apart.
+ */
+const uniqueIds: RowRule<BlockRow> = ({ after }, read) => {
+  if (!after) return null
+  const rowsOf = idsInDoc(read, after.node_id)
+  return idsIn(after.content).every((id) => rowsOf.get(id)?.length === 1) ? null : text.doc.rules.duplicateId
+}
+
+export const docBlocksTable: TableDef<BlockRow> = defineTable({
   name: '_aina_doc_blocks',
   key: ['node_id', 'block_id'],
   columns: {
@@ -32,5 +68,5 @@ export const docBlocksTable = defineTable({
     const parsed = parseBlock(r.content)
     return parsed.ok ? plainTextOf(parsed.block) : null
   },
-  rules: [validBlock],
+  rules: [validBlock, uniqueIds],
 })
