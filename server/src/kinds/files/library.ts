@@ -124,7 +124,8 @@ export const appFolders = (view: ReadView) =>
     return node ? [{ folder, nodeId: node.id as NodeId, title: node.title, icon: node.icon }] : []
   })
 
-export const appFileLimits = { files: 10_000 } as const
+/** Tests lower it: ten thousand files take minutes to make. */
+export const appFileLimits = { files: 10_000 }
 
 /** Where Aina itself puts files. An app with that name would get what others save there. */
 const reserved: readonly string[] = [text.exports.folder, text.browser.downloadFolder]
