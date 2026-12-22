@@ -8,7 +8,7 @@
 
 - 路徑省略開頭的 `server/src/`。`compose.yaml`、`docker-entrypoint.sh`、`deploy/`、`web/` 從 repo 根目錄算起。
 - 「」裡是測試名稱的原文。
-- 前面有 `[分支]` 的還沒併入，行號會變，所以只寫檔案和測試名稱。`[app-data]` 指 `feat/app-data`，其他相同。用到的有 `work-in-place`、`devtools`、`settings`、`app-data`。
+- 前面有 `[分支]` 的還沒併入，行號會變，所以只寫檔案和測試名稱。`[devtools]` 指 `feat/devtools`，其他相同。用到的有 `work-in-place`、`devtools`、`settings`。
 - 沒有查證的標「推測」。
 - G 開頭的編號指第 6 節的缺口。
 
@@ -120,7 +120,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | N4 | 平台代發的請求不能到內網和 aina | `programs/dial.ts`，和瀏覽器、終端機的代理是同一份 | `actions/outbound.test.ts`「this machine, the network inside, cloud metadata and aina itself are out of reach, by address and by name」 | 有測試 |
 | N5 | AI 夥伴不能從開發者工具看到人控制時的內容 | `[devtools]` | `[devtools] browser/devtools.test.ts`「never lets an agent read what happened while the person was in control」 | 有測試，未併入 |
 | N6 | AI 夥伴和 APP 不能改伺服器設定 | `[settings]` 只限管理員本人 | `[settings] admin/settings.test.ts`「only an admin, in person: to everyone else the settings do not exist」、「no app a person has open can ask for them」 | 有測試，未併入 |
-| N7 | APP 不能碰到別的 APP 和人的檔案 | `[app-data]`。要接在 `/app/<名稱>/_aina/` 底下，身分從 `auth/apps.ts` 的憑證來，不再從子網域來 | `[app-data] adapters/app-files.test.ts`「files of people and of other apps are not there to read, list, rename, delete or replace」。檔案的簽章網址只能讀一個檔案、有期限：`adapters/apps.test.ts`「a document, a sheet and a file it declared are read through its own address」 | 有測試，`[app-data]` 未併入 |
+| N7 | APP 不能碰到別的 APP 和人的檔案 | 每個 APP 只看得到自己的資料夾（`gate/view.ts` 的 `appFolder`），寫入時 `changes/committer.ts` 再查一次。走 `/app/<名稱>/_aina/`，身分從 `auth/apps.ts` 的憑證來（決定 25） | `adapters/app-files.test.ts`「files of people and of other apps are not there to read, list, rename, delete or replace」，`web/scripts/verify-apps.ts` 的「惡意 APP」步驟（`file-*`、`upload-*`，之後檢查檔案庫沒有被動過）。檔案的簽章網址只能讀一個檔案、有期限：`adapters/apps.test.ts`「a document, a sheet and a file it declared are read through its own address」 | 有測試 |
 | N8 | 套件的 `install` 腳本不能在伺服器執行 | 決定 32，自己讀 lockfile，不跑 pnpm | `apps/packages/packages.test.ts`「.npmrc, pnpmfile, workspace settings and scripts change nothing and never run」 | 有測試 |
 | N9 | APP 後端 | 決定 28 | 決定 28 的威脅和測試表 | 還沒做 |
 
@@ -132,7 +132,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 |---|---|---|---|---|
 | C1 | 同源的 APP 和 Aina 的登入 | APP 在 `/app/<名稱>/`，用 CSP `sandbox` 變成不透明來源。WebKit 仍會帶上 Aina 的 cookie（決定 26），所以 Aina 的所有路由都拒絕 `Origin: null` 和跨站請求。平台自己出錯的 500 也帶同樣的標頭 | `adapters/apps.test.ts`「Aina answers no page without an origin, to read or to write, not even with the login」、「nothing at all goes out under /app/ without it」，`web/scripts/verify-apps.ts` 的「惡意 APP」步驟（三種瀏覽器） | 有測試 |
 | C2 | 同源的 APP 和另一個 APP | 每個 APP 的 CSP 只准自己的路徑，token 只能用在自己的 APP 和版本 | `adapters/apps.test.ts`「it opens neither Aina, nor another app, nor another version」，`web/scripts/verify-apps.ts` 的「惡意 APP」步驟（`other-app`、`other-app-api`） | 有測試 |
-| C3 | APP 上傳的檔案和同源的 `/app/` | HTML 和 SVG 只能下載，不能變成 Aina 來源的網頁。檔案庫的檔案也不會以程式的類型送出，所以 APP 不能把它當程式載入 | 檔案庫的檔案：`adapters/apps.test.ts`「a document, a sheet and a file it declared are read through its own address」。APP 自己上傳的：`[app-data] adapters/app-files.test.ts`「what someone uploaded never runs as the app: only pictures, sound and video are shown」，要用新網址再跑 | 檔案庫的有測試，`[app-data]` 的還沒合起來測 |
+| C3 | APP 上傳的檔案和同源的 `/app/` | HTML 和 SVG 只能下載，不能變成 Aina 來源的網頁。檔案庫的檔案也不會以程式的類型送出，所以 APP 不能把它當程式載入 | 檔案庫的檔案：`adapters/apps.test.ts`「a document, a sheet and a file it declared are read through its own address」。APP 自己上傳的：`adapters/app-files.test.ts`「what someone uploaded never runs as the app: only pictures, sound and video are shown」，`web/scripts/verify-apps.ts` 的「惡意 APP」步驟（`own-script`、`own-html`、`own-html-says`） | 有測試 |
 | C4 | 開發模式的 Vite 和終端機使用者 | 同專案的任何指令都能換掉畫面。也能讀到畫面讀得到的資料，和拿走頁面的 token。所以只能讀，只給可以在終端機執行指令的人，和 APP 用同一套 CSP，token 最多 2 小時 | `adapters/app-dev.test.ts`「a developer sees it in the same confinement as a build, reading only」、「nothing else of what the server says gets through: no page, no redirect, no script by another name」、「its modules come under a key, each after what closes WebRTC, and lead to the others under it」、「all of it ends when …」三項、「when the project is deleted its updates end, and its address is one that never was」。`terminal/host.test.ts`「is asked for a path and says what is there; of its headers only the kind of content comes back」、「another project at the same port of this machine is not taken for it」。「it writes nothing…」、「what it was given to work with ends after two hours…」、「it ends when the person logs out…」、「after a push the open page goes on…」。真的瀏覽器在 `web/scripts/verify-app-dev.ts` | 有測試 |
 | C4b | 開發模式的 Vite 和整個 Aina | 專案的程式不停地送更新、送很大的檔案、不回答，都只影響自己的專案：太多就斷線，還沒送完的有總量，卡住的讓路 | `terminal/host.test.ts`「one that says too much is hung up on, and nobody else waits for it」、「one message that never ends is not kept until it does」、「so many are asked for at once…」、「one nobody waits for any more gives its place up at once」。`adapters/app-dev.test.ts`「answers nobody reads take a share of the room and no more, and give it back」、「an answer that grows too large…」、「a page that talks without end is hung up on…」。`core/flow.test.ts` | 有測試 |
 | C5 | 開發模式和分享連結 | 訪客永遠打不開 `dev`，拿分享連結的 token 和鑰匙去也不行 | `adapters/app-dev.test.ts`「to everyone else there is nothing, with the live version and its link open to them too」 | 有測試 |
