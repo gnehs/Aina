@@ -50,6 +50,8 @@ export type GridHandle = {
   /** Moves to a cell: scrolls it into view and puts the focus there. */
   focus(at: At): void
   element(at: At): HTMLElement | null
+  /** The cell the keyboard is on. */
+  active(): HTMLElement | null
 }
 
 type GridProps = {
@@ -304,7 +306,8 @@ export function Grid(props: GridProps) {
     const colGone = active.col !== GUTTER && active.col !== ADD && !columns.some((c) => c.id === active.col)
     if (!rowGone && !colGone) return
     const near = rows[Math.min(lastIndex.current, rows.length - 1)]
-    if (rowGone && document.activeElement === document.body) wantsFocus.current = true
+    // An editor open in it took the focus along; without it back in the table no key does anything.
+    if (document.activeElement === document.body) wantsFocus.current = true
     setActive({
       row: rowGone ? (near?.id ?? HEAD) : active.row,
       col: colGone ? (columns[0]?.id ?? GUTTER) : active.col,
@@ -368,7 +371,7 @@ export function Grid(props: GridProps) {
     },
     [reveal],
   )
-  useImperativeHandle(handle, () => ({ focus: go, element }), [go, element])
+  useImperativeHandle(handle, () => ({ focus: go, element, active: () => element(active) }), [go, element, active])
   useLayoutEffect(() => {
     if (!wantsFocus.current) return
     const el = element(active)
