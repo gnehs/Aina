@@ -324,6 +324,82 @@ export const text = {
       removeTab: (tab: string) => `刪除工作表「${tab}」`,
     },
   },
+  database: {
+    defaults: { name: '名稱', date: '日期', category: '類別', view: '表格' },
+    types: {
+      text: '文字',
+      number: '數字',
+      date: '日期',
+      bool: '勾選',
+      select: '單選',
+      multi: '多選',
+      url: '網址',
+    },
+    actions: {
+      query:
+        '查資料庫：依欄位篩選、排序，一次最多 500 列（預設 100，用 offset 接著讀，nextOffset 是 null 就讀完了）。欄位一律用名稱。回傳欄位定義（單選、多選附選項）、符合的總列數和每一列的 rowId 與值；沒出現在 cells 裡的欄位就是空白（勾選欄是沒勾）。filter 的 op：文字和網址用 contains、not_contains、eq、neq，數字和日期用 eq、neq、gt、gte、lt、lte，單選用 eq、neq，多選用 contains、not_contains，勾選用 eq 配 true 或 false，每種都能用 empty、not_empty。要總和、平均或筆數就用 summaries，會算符合條件的全部列，不只這一頁。先帶 limit: 1 可以只看有哪些欄位。回傳的 basis 是之後寫入要帶的版本。',
+      writeRows:
+        '寫入資料庫的列。rows 的每一筆不給 rowId 就是新增一列，給 query_table 讀到的 rowId 就是修改那一列；cells 寫「欄位名稱: 值」，只會改有寫到的欄位，null 清掉那一格。日期寫 2026-04-01 或 2026-04-01T09:30（當地時間，不換時區），數字寫數字，勾選寫 true 或 false，單選寫選項名稱，多選寫選項名稱的陣列。單選、多選的值要是現有的選項，要順便新增沒有的選項時加 addOptions: true。after 指定排在哪一列後面（null 是最前面），不寫就加在最後。deletes 是要刪除的 rowId。整批一起成功或一起退回。有人在你讀取後改了同一列或你用到的欄位時會被退回，請重新 query_table 再寫。',
+      changeSchema:
+        '改資料庫的欄位，一次可以做好幾件，照順序執行。op：add 新增（type 是 text、number、date、bool、select、multi、url，select 和 multi 可附 options 選項名稱）、rename 改名、retype 改型態、add_options 加選項、set_options 換掉整份選項（照給的順序；改名寫 { name: 新名稱, from: 舊名稱 }，沒列到的選項會刪掉）、move 搬到 after 欄位後面（null 是最前面）、delete 刪除。column 和 after 都寫欄位名稱。會清掉格子內容的操作會先被退回並說明影響幾格，確定要做再加 discard: true；想先看影響可以用 dry_run: true 加 discard: true。刪除欄位和改型態前會自動建立還原點。欄位名稱在同一個資料庫裡不能重複。',
+      setView: '網頁用：儲存資料庫的篩選、排序、欄寬、隱藏的欄位和底部小計。',
+      rows: '網頁用：讀資料庫的欄位、檢視和某個版本之後改過的列。',
+    },
+    rules: {
+      badCells: '資料列的內容不是 Aina 能存的格式',
+      noColumn: '資料列裡有已經不存在的欄位的值',
+      badValue: (column: string) => `「${column}」裡有不符合欄位型態的值`,
+      badColumn: '欄位的設定不正確',
+      sameName: (name: string) => `已經有叫「${name}」的欄位`,
+      sameOption: '同一個欄位不能有兩個同名的選項',
+      stranded: (column: string) => `「${column}」裡還有值，這樣改會讓那些值找不到位置`,
+      badView: '檢視的設定不正確',
+    },
+    issues: {
+      notADatabase: '這個節點不是資料庫',
+      rowId: 'rowId 要用 query_table 讀到的編號（row_ 開頭）',
+      noColumn: (name: string, columns: string) =>
+        `沒有「${name}」這個欄位。現有的欄位：${columns}。欄位可能剛被改名或刪除，請用 query_table 重新讀取`,
+      noRow: (id: string) => `沒有 ${id} 這一列，它可能已被刪除。請用 query_table 重新讀取最新的 rowId`,
+      sameRowTwice: (id: string) => `${id} 在同一次寫入裡出現了兩次，請合併成一筆`,
+      sameColumnTwice: (column: string) => `「${column}」在同一列裡寫了兩次`,
+      noOption: (column: string, got: string, options: string) =>
+        `「${column}」沒有「${got}」這個選項。${options ? `現有的選項：${options}` : '目前沒有任何選項'}。要新增的話，寫入時加 addOptions: true，或先用 change_schema 的 add_options`,
+      tooLong: (column: string) => `「${column}」的內容太長了`,
+      badValue: {
+        text: (column: string, got: string) => `「${column}」是文字欄，不能存「${got}」`,
+        number: (column: string, got: string) =>
+          `「${column}」是數字欄，看不懂「${got}」。請只寫數字，例如 1200 或 3.5`,
+        date: (column: string, got: string) =>
+          `「${column}」是日期欄，看不懂「${got}」。請寫 2026-04-01，有時間就寫 2026-04-01T09:30`,
+        bool: (column: string, got: string) => `「${column}」是勾選欄，看不懂「${got}」。請寫 true 或 false`,
+        select: (column: string, got: string) => `「${column}」是單選欄，不能存「${got}」。請寫一個選項的名稱`,
+        multi: (column: string, got: string) => `「${column}」是多選欄，不能存「${got}」。請寫選項名稱的陣列`,
+        url: (column: string, got: string) =>
+          `「${column}」是網址欄，「${got}」不是網址。請寫 http:// 或 https:// 開頭的網址`,
+      },
+      noOp: (column: string, type: string, ops: string) => `「${column}」是${type}欄，篩選可以用：${ops}`,
+      filterNeedsValue: '這個篩選條件要附上 value。要找空白的格子請用 op: empty',
+      noSummary: (column: string, kinds: string) => `「${column}」只能算：${kinds}。總和和平均要用數字欄`,
+      nameTaken: (name: string) => `已經有叫「${name}」的欄位，請換一個名稱`,
+      columnLimit: '一個資料庫最多 100 個欄位',
+      optionLimit: '一個欄位最多 200 個選項，每個選項的名稱最多 100 個字',
+      optionsOnlyInChoice: '只有單選和多選欄有選項',
+      sameOption: (name: string) => `選項「${name}」重複了`,
+      lastColumn: '至少要留一個欄位',
+      wouldLose: (column: string, lost: number, samples: readonly string[]) =>
+        `這會清掉「${column}」裡 ${lost} 格的內容${samples.length ? `（例如：${samples.join('、')}）` : ''}。確定要這樣做，就加上 discard: true 再送一次；會先自動建立還原點`,
+    },
+    describe: {
+      add: (name: string, type: string) => `新增欄位「${name}」（${type}）`,
+      rename: (from: string, to: string) => `欄位「${from}」改名為「${to}」`,
+      retype: (name: string, from: string, to: string) => `「${name}」從${from}改成${to}`,
+      move: (name: string) => `移動欄位「${name}」`,
+      options: (name: string) => `修改「${name}」的選項`,
+      remove: (name: string) => `刪除欄位「${name}」`,
+      view: '調整表格的顯示方式',
+    },
+  },
   doc: {
     actions: {
       read: '把一份文件讀成 Markdown。blocks 是每個頂層區塊的編號和它在 markdown 裡的起訖位置（start、end，字元索引），改某一段時用它指定；start 和 end 相同的是空白段落。編號清單的數字是依位置算出來的，只有清單第一項的數字會存下來。回傳的 basis 是之後寫入要帶的版本。嵌入是一行 ![標題](aina://sheet/節點編號)，標題是那個節點現在的標題，要改標題請用 rename_node；標題空白表示找不到那個節點，或你看不到它。',

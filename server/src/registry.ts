@@ -44,6 +44,9 @@ import { nodesTable } from './core/nodes'
 import type { z } from './core/schema'
 import { type AnyTable, eraseTable, type TableResolver } from './core/table'
 import { listChanges, undo } from './history/actions'
+import { changeSchemaAction, queryTable, setView, tableRows, writeRowsAction } from './kinds/database/actions'
+import { ensureInit } from './kinds/database/load'
+import { dbColumnsTable, dbRowsTable, dbViewsTable } from './kinds/database/tables'
 import {
   deleteBlocks,
   docBlocks,
@@ -178,9 +181,15 @@ export const actions: readonly ActionDef[] = [
   deleteBlocks,
   docBlocks,
   putBlocks,
+  queryTable,
+  writeRowsAction,
+  changeSchemaAction,
+  setView,
+  tableRows,
 ]
 
 registerNodeInit('sheet', initSheet)
+registerNodeInit('database', ensureInit)
 
 const byName = new Map(actions.map((a) => [a.name, a]))
 const byTool = new Map(actions.flatMap((a) => (a.mcp ? [[a.mcp.tool, a] as const] : [])))
@@ -194,7 +203,14 @@ export const registry = {
 export type Registry = typeof registry
 
 /** Every tracked table, for undo and the schema test. Kinds add theirs here. */
-export const trackedTables: readonly AnyTable[] = [eraseTable(nodesTable), ...sheetTables, eraseTable(docBlocksTable)]
+export const trackedTables: readonly AnyTable[] = [
+  eraseTable(nodesTable),
+  ...sheetTables,
+  eraseTable(docBlocksTable),
+  eraseTable(dbColumnsTable),
+  eraseTable(dbRowsTable),
+  eraseTable(dbViewsTable),
+]
 /** Tables of computed values: no _rev, no log, no undo. The schema test checks them too. */
 export const derivedTables: readonly AnyTable[] = derivedSheetTables
 const tableByName = new Map(trackedTables.map((t) => [t.name, t]))
@@ -286,6 +302,11 @@ export const contracted = {
   'doc.delete_blocks': deleteBlocks,
   'doc.blocks': docBlocks,
   'doc.put_blocks': putBlocks,
+  'database.query': queryTable,
+  'database.write_rows': writeRowsAction,
+  'database.change_schema': changeSchemaAction,
+  'database.set_view': setView,
+  'database.rows': tableRows,
 } as const
 
 type Contracted = typeof contracted

@@ -68,6 +68,25 @@ export type ChangeDetail =
       readonly cells: readonly string[]
       readonly cellCount: number
     }
+  /** A database write: what it did to the columns, and its first rows and cells in words. The counts are of all. */
+  | {
+      readonly change: 'database'
+      readonly structure: readonly string[]
+      readonly cells: readonly DatabaseCellChange[]
+      readonly cellCount: number
+      readonly added: readonly string[]
+      readonly addedCount: number
+      readonly removed: readonly string[]
+      readonly removedCount: number
+    }
+
+/** One database cell, by its row's first column and its own column's name; '' means empty. */
+export type DatabaseCellChange = {
+  readonly row: string
+  readonly column: string
+  readonly before: string
+  readonly after: string
+}
 
 /**
  * Who reads each kind of detail in the history. 'everyone': anyone who may read the history. 'people':
@@ -91,6 +110,7 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: 'everyone
   member_agents: 'people',
   hidden_along: 'people',
   sheet: 'everyone',
+  database: 'everyone',
 }
 
 const isKnown = (change: unknown): change is ChangeDetail['change'] =>

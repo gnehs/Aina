@@ -1,0 +1,500 @@
+/**
+ * What a table is made of and how it behaves: the column types and their values, filters, sorting and
+ * summaries. Pure, with no imports, because both sides run it: the server checks and queries with it,
+ * and the web app bundles it so what a person sees while offline is what the server would answer.
+ *
+ * A cell with no value is absent from `Cells`; there is no null, empty string, false or empty list.
+ */
+
+export const columnTypes = ['text', 'number', 'date', 'bool', 'select', 'multi', 'url'] as const
+export type ColumnType = (typeof columnTypes)[number]
+
+export const optionColors = [
+  'gray',
+  'blue',
+  'green',
+  'orange',
+  'purple',
+  'pink',
+  'yellow',
+  'red',
+  'teal',
+  'brown',
+] as const
+export type OptionColor = (typeof optionColors)[number]
+export type Option = { readonly id: string; readonly name: string; readonly color: OptionColor }
+
+/** `options` is empty for every type but select and multi. */
+export type Column = {
+  readonly id: string
+  readonly name: string
+  readonly type: ColumnType
+  readonly options: readonly Option[]
+}
+
+/**
+ * text, url: string. number: number. bool: true. date: `2026-04-01` for a whole day or
+ * `2026-04-01T09:30` with a time, both as written on the wall clock there: no zone, no conversion.
+ * select: an option id. multi: option ids.
+ */
+export type CellValue = string | number | true | readonly string[]
+export type Cells = { readonly [columnId: string]: CellValue }
+export type TableRow = { readonly id: string; readonly pos: string; readonly cells: Cells }
+
+export const limits = { text: 20_000, url: 4000, options: 200, columns: 100, name: 100 } as const
+
+/** Option ids are recognisable on their own, so a row's search text can leave them out. */
+export const isOptionId = (s: string) => /^opt_[0-9A-Za-z]{1,40}$/.test(s)
+
+export type Read =
+  | { readonly ok: true; readonly value: CellValue | null }
+  | { readonly ok: false; readonly reason: 'format' | 'tooLong' | 'option'; readonly got: string }
+
+export const filterOps = [
+  'eq',
+  'neq',
+  'contains',
+  'not_contains',
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'empty',
+  'not_empty',
+] as const
+export type FilterOp = (typeof filterOps)[number]
+export const opNeedsValue = (op: FilterOp) => op !== 'empty' && op !== 'not_empty'
+
+type TypeSpec = {
+  /** Whether a stored value is one this column may hold. The table's rules ask this on every write. */
+  valid(value: unknown, column: Column): boolean
+  /** Reads what a person or an agent gave, forgivingly; null clears the cell. */
+  read(raw: string | number | boolean | readonly string[], column: Column): Read
+  text(value: CellValue, column: Column): string
+  compare(a: CellValue, b: CellValue, column: Column): number
+  /** `wanted` has passed `valid`, or for `contains` on text is any string. */
+  test(op: FilterOp, value: CellValue | undefined, wanted: CellValue): boolean
+  readonly ops: readonly FilterOp[]
+}
+
+const ok = (value: CellValue | null): Read => ({ ok: true, value })
+const bad = (raw: unknown, reason: 'format' | 'tooLong' | 'option' = 'format'): Read => ({
+  ok: false,
+  reason,
+  got: Array.isArray(raw) ? raw.join('、') : String(raw),
+})
+
+const collator = new Intl.Collator('zh-TW', { numeric: true, sensitivity: 'base' })
+const fold = (s: string) => s.normalize('NFKC').toLowerCase()
+
+/** A plain decimal, with thousands separators and a currency sign allowed. Anything it would round is refused. */
+export function readNumber(raw: string): number | null {
+  const s = raw
+    .normalize('NFKC')
+    .replace(/\s/g, '')
+    .replace(/^([-+]?)(?:NT\$|US\$|HK\$|[$¥€£₩])/i, '$1')
+    .replace(/[元円圓]$/, '')
+  const plain = /^[-+]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s) ? s.replaceAll(',', '') : s
+  if (!/^[-+]?(\d+(\.\d+)?|\.\d+)$/.test(plain)) return null
+  // A leading zero means a phone number or a code, not a quantity.
+  if (/^[-+]?0\d/.test(plain)) return null
+  if (plain.replace(/^[-+]?0*\.?0*|\./g, '').length > 15) return null
+  return Number(plain) || 0
+}
+
+const DATE = /^(\d{4})-(\d{2})-(\d{2})(?:T([01]\d|2[0-3]):([0-5]\d))?$/
+
+export function isDate(s: string): boolean {
+  const m = DATE.exec(s)
+  if (!m) return false
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  const d = new Date(Date.UTC(2000, month - 1, day))
+  d.setUTCFullYear(year, month - 1, day)
+  return d.getUTCMonth() === month - 1 && d.getUTCDate() === day
+}
+
+export function readDate(raw: string): string | null {
+  const m =
+    /^(\d{4})(?:[-/.](\d{1,2})[-/.](\d{1,2})|年(\d{1,2})月(\d{1,2})日)(?:(?:T|\s*)(\d{1,2}):(\d{2})(?::00(?:\.0+)?)?)?$/i.exec(
+      raw.normalize('NFKC').trim(),
+    )
+  if (!m) return null
+  const two = (s: string | undefined) => (s ?? '').padStart(2, '0')
+  const day = `${m[1]}-${two(m[2] ?? m[4])}-${two(m[3] ?? m[5])}`
+  const date = m[6] === undefined ? day : `${day}T${two(m[6])}:${m[7]}`
+  return isDate(date) ? date : null
+}
+
+export function readUrl(raw: string): string | null {
+  const s = raw.trim()
+  const full = /^[a-z][a-z0-9+.-]*:/i.test(s) ? s : /^[^\s/]+\.[^\s/]{2,}/.test(s) ? `https://${s}` : s
+  return isUrl(full) ? full : null
+}
+
+/** Only web addresses, so a cell can be a link without becoming a way to run script. */
+function isUrl(s: string): boolean {
+  if (/\s/.test(s) || !URL.canParse(s)) return false
+  const { protocol } = new URL(s)
+  return protocol === 'https:' || protocol === 'http:'
+}
+
+export function optionNamed(options: readonly Option[], name: string): Option | undefined {
+  const wanted = name.trim()
+  return (
+    options.find((o) => o.id === wanted) ??
+    options.find((o) => o.name === wanted) ??
+    options.find((o) => fold(o.name) === fold(wanted))
+  )
+}
+
+export const splitNames = (s: string) => [
+  ...new Set(
+    s
+      .split(/[,，、;；\n]/)
+      .map((x) => x.trim())
+      .filter(Boolean),
+  ),
+]
+
+const order = (a: number, b: number) => (a < b ? -1 : a > b ? 1 : 0)
+const rankOf = (column: Column, id: string) => column.options.findIndex((o) => o.id === id)
+const nameOf = (column: Column, id: string) => column.options.find((o) => o.id === id)?.name ?? ''
+
+const equalOps = ['eq', 'neq'] as const
+const emptyOps = ['empty', 'not_empty'] as const
+const orderOps = ['gt', 'gte', 'lt', 'lte'] as const
+const containOps = ['contains', 'not_contains'] as const
+
+/** eq/neq and the four comparisons, given how the value compares with what is wanted. */
+function ordered(op: FilterOp, sign: number | null): boolean {
+  if (sign === null) return op === 'neq'
+  switch (op) {
+    case 'eq':
+      return sign === 0
+    case 'neq':
+      return sign !== 0
+    case 'gt':
+      return sign > 0
+    case 'gte':
+      return sign >= 0
+    case 'lt':
+      return sign < 0
+    case 'lte':
+      return sign <= 0
+    default:
+      return false
+  }
+}
+
+const textual = (max: number): Pick<TypeSpec, 'text' | 'compare' | 'test' | 'ops'> & { max: number } => ({
+  max,
+  text: (v) => String(v),
+  compare: (a, b) => collator.compare(String(a), String(b)),
+  ops: [...containOps, ...equalOps, ...emptyOps],
+  test(op, value, wanted) {
+    const have = value === undefined ? '' : fold(String(value))
+    const want = fold(String(wanted))
+    if (op === 'contains') return have.includes(want)
+    if (op === 'not_contains') return !have.includes(want)
+    return ordered(op, have === want ? 0 : 1)
+  },
+})
+
+/** One entry per column type. A new type is a new entry here (and its editor on the web). */
+export const typeSpecs: { readonly [T in ColumnType]: TypeSpec } = {
+  text: {
+    ...textual(limits.text),
+    valid: (v) => typeof v === 'string' && v !== '' && v.length <= limits.text,
+    read(raw) {
+      const s = Array.isArray(raw) ? raw.join('、') : String(raw)
+      if (s.length > limits.text) return bad(`${s.slice(0, 40)}…`, 'tooLong')
+      return ok(s.trim() === '' ? null : s)
+    },
+  },
+  number: {
+    valid: (v) => typeof v === 'number' && Number.isFinite(v),
+    read(raw) {
+      if (typeof raw === 'number') return Number.isFinite(raw) ? ok(raw) : bad(raw)
+      const n = typeof raw === 'string' ? readNumber(raw) : null
+      return n === null ? bad(raw) : ok(n)
+    },
+    text: (v) => String(v),
+    compare: (a, b) => order(Number(a), Number(b)),
+    ops: [...equalOps, ...orderOps, ...emptyOps],
+    test: (op, value, wanted) => ordered(op, value === undefined ? null : order(Number(value), Number(wanted))),
+  },
+  date: {
+    valid: (v) => typeof v === 'string' && isDate(v),
+    read(raw) {
+      const d = typeof raw === 'string' ? readDate(raw) : null
+      return d === null ? bad(raw) : ok(d)
+    },
+    text: (v) => String(v).replace('T', ' '),
+    compare: (a, b) => (a < b ? -1 : a > b ? 1 : 0),
+    ops: [...equalOps, ...orderOps, ...emptyOps],
+    /** Against a whole day, a time counts as that day: 09:30 on the 1st equals the 1st and is not after it. */
+    test(op, value, wanted) {
+      if (value === undefined) return ordered(op, null)
+      const [have, want] = [String(value).slice(0, String(wanted).length), String(wanted)]
+      return ordered(op, have < want ? -1 : have > want ? 1 : 0)
+    },
+  },
+  bool: {
+    valid: (v) => v === true,
+    read(raw) {
+      if (typeof raw === 'boolean') return ok(raw || null)
+      const s = fold(String(raw)).trim()
+      if (['true', 'yes', 'y', '1', '✓', '✔', 'v', '是', '有'].includes(s)) return ok(true)
+      return ['false', 'no', 'n', '0', '否', '沒有'].includes(s) ? ok(null) : bad(raw)
+    },
+    text: () => '✓',
+    compare: () => 0,
+    ops: [...emptyOps],
+    test: () => false,
+  },
+  select: {
+    valid: (v, c) => typeof v === 'string' && c.options.some((o) => o.id === v),
+    read(raw, c) {
+      const names = Array.isArray(raw) ? raw : [String(raw)]
+      const found = names.length === 1 ? optionNamed(c.options, String(names[0])) : undefined
+      return found ? ok(found.id) : bad(raw, 'option')
+    },
+    text: (v, c) => nameOf(c, String(v)),
+    compare: (a, b, c) => order(rankOf(c, String(a)), rankOf(c, String(b))),
+    ops: [...equalOps, ...emptyOps],
+    test: (op, value, wanted) => ordered(op, value === wanted ? 0 : 1),
+  },
+  multi: {
+    valid: (v, c) =>
+      Array.isArray(v) &&
+      v.length > 0 &&
+      new Set(v).size === v.length &&
+      v.every((id) => c.options.some((o) => o.id === id)),
+    read(raw, c) {
+      const whole = typeof raw === 'string' ? optionNamed(c.options, raw) : undefined
+      if (whole) return ok([whole.id])
+      const names = Array.isArray(raw) ? raw : splitNames(String(raw))
+      const found = names.map((n) => optionNamed(c.options, n))
+      const missing = names.filter((_, i) => !found[i])
+      if (missing.length) return bad(missing, 'option')
+      const ids = [...new Set(found.flatMap((o) => (o ? [o.id] : [])))]
+      return ok(ids.length ? ids : null)
+    },
+    text: (v, c) =>
+      idsOf(v)
+        .map((id) => nameOf(c, id))
+        .join('、'),
+    compare(a, b, c) {
+      const [x, y] = [idsOf(a), idsOf(b)]
+      for (let i = 0; i < Math.min(x.length, y.length); i++) {
+        const d = order(rankOf(c, x[i] ?? ''), rankOf(c, y[i] ?? ''))
+        if (d) return d
+      }
+      return order(x.length, y.length)
+    },
+    ops: [...containOps, ...emptyOps],
+    test(op, value, wanted) {
+      const [want] = idsOf(wanted)
+      const has = value !== undefined && want !== undefined && idsOf(value).includes(want)
+      return op === 'contains' ? has : !has
+    },
+  },
+  url: {
+    ...textual(limits.url),
+    valid: (v) => typeof v === 'string' && v.length <= limits.url && isUrl(v),
+    read(raw) {
+      const u = typeof raw === 'string' ? readUrl(raw) : null
+      if (u === null) return bad(raw)
+      return u.length > limits.url ? bad(`${u.slice(0, 40)}…`, 'tooLong') : ok(u)
+    },
+  },
+}
+
+/** A multi value's ids; a single id reads as a list of one, which filters rely on. */
+export const idsOf = (v: CellValue): readonly string[] => (typeof v === 'object' ? v : typeof v === 'string' ? [v] : [])
+
+/** What someone gave for a cell. null, an empty string and an empty list clear it, in every type. */
+export function readCell(raw: unknown, column: Column): Read {
+  if (raw === null || raw === undefined) return ok(null)
+  if (typeof raw === 'string' && raw.trim() === '') return ok(null)
+  if (Array.isArray(raw)) {
+    if (raw.length === 0) return ok(null)
+    if (!raw.every((x): x is string => typeof x === 'string')) return bad(raw)
+    return typeSpecs[column.type].read(raw, column)
+  }
+  if (typeof raw !== 'string' && typeof raw !== 'number' && typeof raw !== 'boolean') return bad(raw)
+  return typeSpecs[column.type].read(raw, column)
+}
+
+export const cellText = (value: CellValue | undefined, column: Column): string =>
+  value === undefined ? '' : typeSpecs[column.type].text(value, column)
+
+export function sameValue(a: CellValue | null | undefined, b: CellValue | null | undefined): boolean {
+  if (typeof a === 'object' && a !== null && typeof b === 'object' && b !== null) {
+    return a.length === b.length && a.every((x, i) => x === b[i])
+  }
+  return (a ?? null) === (b ?? null)
+}
+
+/** `cells` with some values replaced; null removes one. */
+export function withCells(cells: Cells, patch: { readonly [columnId: string]: CellValue | null }): Cells {
+  const next: Record<string, CellValue> = { ...cells }
+  for (const [id, value] of Object.entries(patch)) {
+    if (value === null) delete next[id]
+    else next[id] = value
+  }
+  return next
+}
+
+/**
+ * A value as another type would hold it, by way of its text. `lost`: something in it cannot be kept,
+ * so whoever asked for the change has to agree to that first.
+ */
+export function convertCell(value: CellValue, from: Column, to: Column): { value: CellValue | null; lost: boolean } {
+  const choices = (t: ColumnType) => t === 'select' || t === 'multi'
+  if (choices(from.type) && choices(to.type)) {
+    const ids = idsOf(value)
+    if (to.type === 'multi') return { value: ids, lost: false }
+    return { value: ids[0] ?? null, lost: ids.length > 1 }
+  }
+  const r = readCell(cellText(value, from), to)
+  return r.ok ? { value: r.value, lost: false } : { value: null, lost: true }
+}
+
+export type Filter = { readonly column: string; readonly op: FilterOp; readonly value?: CellValue }
+export type Sort = { readonly column: string; readonly desc: boolean }
+export const summaryKinds = ['count', 'sum', 'avg'] as const
+export type SummaryKind = (typeof summaryKinds)[number]
+export const summariesOf = (type: ColumnType): readonly SummaryKind[] => (type === 'number' ? summaryKinds : ['count'])
+
+/** Everything about how a table is shown. Shared by everyone who opens it; the columns' order is on the columns. */
+export type ViewConfig = {
+  readonly filters: readonly Filter[]
+  readonly match: 'all' | 'any'
+  readonly sorts: readonly Sort[]
+  /** Pixels, by column id. A column without one gets its type's default. */
+  readonly widths: { readonly [columnId: string]: number }
+  readonly hidden: readonly string[]
+  readonly summaries: { readonly [columnId: string]: SummaryKind }
+}
+
+export const emptyConfig: ViewConfig = { filters: [], match: 'all', sorts: [], widths: {}, hidden: [], summaries: {} }
+
+export function filterFits(f: Filter, column: Column | undefined): boolean {
+  if (!column || !typeSpecs[column.type].ops.includes(f.op)) return false
+  if (!opNeedsValue(f.op)) return true
+  if (f.value === undefined) return false
+  if (f.op === 'contains' || f.op === 'not_contains') {
+    return column.type === 'multi' ? typeSpecs.multi.valid(idsOf(f.value), column) : typeof f.value === 'string'
+  }
+  if (column.type === 'url') return typeof f.value === 'string'
+  return typeSpecs[column.type].valid(f.value, column)
+}
+
+/** The parts of a view that still apply to these columns: a deleted or retyped column leaves none behind. */
+export function fitConfig(config: ViewConfig, columns: readonly Column[]): ViewConfig {
+  const byId = new Map(columns.map((c) => [c.id, c]))
+  const known = <V>(record: { readonly [id: string]: V }, keep: (c: Column, v: V) => boolean = () => true) =>
+    Object.fromEntries(
+      Object.entries(record).filter(([id, v]) => {
+        const c = byId.get(id)
+        return c !== undefined && keep(c, v)
+      }),
+    )
+  return {
+    filters: config.filters.filter((f) => filterFits(f, byId.get(f.column))),
+    match: config.match,
+    sorts: config.sorts.filter((s) => byId.has(s.column)),
+    widths: known(config.widths),
+    hidden: config.hidden.filter((id) => byId.has(id)),
+    summaries: known(config.summaries, (c, v) => summariesOf(c.type).includes(v)),
+  }
+}
+
+export function filterRows<R extends { readonly cells: Cells }>(
+  rows: readonly R[],
+  columns: readonly Column[],
+  filters: readonly Filter[],
+  match: 'all' | 'any',
+): readonly R[] {
+  const byId = new Map(columns.map((c) => [c.id, c]))
+  const tests = filters.flatMap((f) => {
+    const column = byId.get(f.column)
+    if (!column || !filterFits(f, column)) return []
+    const spec = typeSpecs[column.type]
+    return [
+      ({ cells }: R) => {
+        const value = cells[f.column]
+        if (f.op === 'empty') return value === undefined
+        if (f.op === 'not_empty') return value !== undefined
+        return f.value !== undefined && spec.test(f.op, value, f.value)
+      },
+    ]
+  })
+  if (tests.length === 0) return rows
+  return rows.filter((r) => (match === 'all' ? tests.every((t) => t(r)) : tests.some((t) => t(r))))
+}
+
+/** Sorted copies keep the given order between equal rows, and rows without a value come last either way. */
+export function sortRows<R extends { readonly cells: Cells }>(
+  rows: readonly R[],
+  columns: readonly Column[],
+  sorts: readonly Sort[],
+): readonly R[] {
+  const byId = new Map(columns.map((c) => [c.id, c]))
+  const keys = sorts.flatMap((s) => {
+    const column = byId.get(s.column)
+    return column ? [{ id: s.column, column, spec: typeSpecs[column.type], sign: s.desc ? -1 : 1 }] : []
+  })
+  if (keys.length === 0) return rows
+  return [...rows].sort((x, y) => {
+    for (const k of keys) {
+      const [a, b] = [x.cells[k.id], y.cells[k.id]]
+      if (a === undefined && b === undefined) continue
+      if (a === undefined) return 1
+      if (b === undefined) return -1
+      const d = k.spec.compare(a, b, k.column) * k.sign
+      if (d !== 0) return d
+    }
+    return 0
+  })
+}
+
+/** count: cells with a value. sum and avg skip empty cells; avg of nothing is null. */
+export function summarize(
+  rows: readonly { readonly cells: Cells }[],
+  columnId: string,
+  kind: SummaryKind,
+): number | null {
+  let count = 0
+  let sum = 0
+  for (const { cells } of rows) {
+    const v = cells[columnId]
+    if (v === undefined) continue
+    count++
+    if (typeof v === 'number') sum += v
+  }
+  if (kind === 'count') return count
+  if (kind === 'avg' && count === 0) return null
+  // Adding 0.1 and 0.2 should read 0.3: round off what binary fractions add at the end.
+  return Number((kind === 'sum' ? sum : sum / count).toPrecision(14))
+}
+
+/** The option colour to give next, so neighbours differ. */
+export const nextColor = (options: readonly Option[]): OptionColor =>
+  optionColors[options.length % optionColors.length] ?? 'gray'
+
+/**
+ * A fingerprint of which version of which rows someone holds. A reader that applied the changes since
+ * its last read and gets another number than the server missed something (a deletion, a rewind) and
+ * reads everything again.
+ */
+export function digestOf(rows: Iterable<readonly [id: string, rev: number]>): number {
+  let sum = 0
+  for (const [id, rev] of rows) {
+    let h = 2166136261 ^ rev
+    for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619)
+    sum = (sum + (h >>> 0)) % 2 ** 52
+  }
+  return sum
+}

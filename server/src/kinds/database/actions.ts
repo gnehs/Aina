@@ -1,0 +1,292 @@
+/**
+ * Databases: a typed table people edit cell by cell and agents query and write through MCP. Agents
+ * name columns and options by what people see; ids work everywhere a name does. The version check is
+ * per row (decision 03), and every column a write goes through is depended on, so a value never lands
+ * in a column that was renamed or retyped since the caller read it.
+ */
+import { defineAction } from '../../actions/define'
+import { fail } from '../../core/errors'
+import { idPrefix } from '../../core/ids'
+import { BasisSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
+import { text } from '../../core/text'
+import { changeLog } from './describe'
+import { databaseNode, ensureInit, loadColumns, loadRows, loadView } from './load'
+import {
+  type Cells,
+  type CellValue,
+  type Column,
+  digestOf,
+  type Filter,
+  type FilterOp,
+  filterOps,
+  filterRows,
+  fitConfig,
+  idsOf,
+  opNeedsValue,
+  sortRows,
+  summariesOf,
+  summarize,
+  summaryKinds,
+  typeSpecs,
+} from './model'
+import { columnOrFail, readOrFail, writeRows } from './rows'
+import { ColumnOpSchema, changeSchema, columnFacts, losesSomething } from './structure'
+import { dbViewsTable, ViewConfigSchema, viewConfigOf } from './tables'
+
+const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
+const exampleNode = `${idPrefix.node}01JEXAMPLE0000000000000000`
+const target = { projectId: ProjectIdSchema, nodeId: NodeIdSchema }
+
+const ColumnRef = z.string().min(1).max(100)
+const RowIdSchema = z.string().regex(/^row_[0-9A-Za-z]{1,40}$/, { message: text.database.issues.rowId })
+const GivenValue = z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.string()).max(200)])
+
+const FilterSchema = z.strictObject({ column: ColumnRef, op: z.enum(filterOps), value: GivenValue.optional() })
+
+/** A filter as an agent wrote it, against the column it names. */
+function readFilter(f: z.infer<typeof FilterSchema>, columns: readonly Column[], path: string): Filter {
+  const t = text.database.issues
+  const column = columnOrFail(columns, f.column, `${path}.column`)
+  const at = { column: column.id }
+  if (column.type === 'bool' && (f.op === 'eq' || f.op === 'neq')) {
+    const wanted = readOrFail(f.value, column, `${path}.value`) === true
+    return { ...at, op: wanted === (f.op === 'eq') ? 'not_empty' : 'empty' }
+  }
+  const { ops } = typeSpecs[column.type]
+  if (!ops.includes(f.op)) {
+    fail.invalid([
+      { path: `${path}.op`, message: t.noOp(column.name, text.database.types[column.type], ops.join('、')) },
+    ])
+  }
+  if (!opNeedsValue(f.op)) return { ...at, op: f.op }
+  const partial: readonly FilterOp[] = ['contains', 'not_contains']
+  const words = column.type === 'text' || (column.type === 'url' && partial.includes(f.op))
+  const value =
+    words && typeof f.value !== 'object' ? String(f.value ?? '') : readOrFail(f.value, column, `${path}.value`)
+  if (value === null || value === '') return fail.invalid([{ path: `${path}.value`, message: t.filterNeedsValue }])
+  return { ...at, op: f.op, value }
+}
+
+/** Option names instead of ids; everything else as stored. */
+function namedValue(value: CellValue, column: Column): string | number | boolean | string[] {
+  const nameOf = (id: string) => column.options.find((o) => o.id === id)?.name ?? id
+  if (column.type === 'select') return nameOf(String(value))
+  if (column.type === 'multi') return idsOf(value).map(nameOf)
+  return typeof value === 'object' ? [...value] : value
+}
+
+const namedCells = (cells: Cells, columns: readonly Column[]) =>
+  Object.fromEntries(
+    columns.flatMap((c) => {
+      const value = cells[c.id]
+      return value === undefined ? [] : [[c.name, namedValue(value, c)] as const]
+    }),
+  )
+
+export const queryTable = defineAction({
+  name: 'database.query',
+  summary: text.database.actions.query,
+  mcp: { tool: 'query_table' },
+  scope: 'project',
+  effect: 'read',
+  role: 'view',
+  input: z.object({
+    ...target,
+    filter: z.array(FilterSchema).max(20).optional(),
+    match: z.enum(['all', 'any']).default('all'),
+    sort: z
+      .array(z.strictObject({ column: ColumnRef, direction: z.enum(['asc', 'desc']).default('asc') }))
+      .max(5)
+      .optional(),
+    columns: z.array(ColumnRef).min(1).max(100).optional(),
+    rowIds: z.array(RowIdSchema).min(1).max(500).optional(),
+    summaries: z
+      .array(z.strictObject({ column: ColumnRef, kind: z.enum(summaryKinds) }))
+      .max(20)
+      .optional(),
+    limit: z.number().int().min(1).max(500).default(100),
+    offset: z.number().int().min(0).default(0),
+  }),
+  example: {
+    projectId: exampleProject,
+    nodeId: exampleNode,
+    filter: [{ column: '日期', op: 'gte', value: '2026-04-01' }],
+    sort: [{ column: '日期', direction: 'asc' }],
+  },
+  run(view, input) {
+    const node = databaseNode(view, input.nodeId)
+    const columns = loadColumns(view, input.nodeId)
+    const filters = (input.filter ?? []).map((f, i) => readFilter(f, columns, `filter.${i}`))
+    const sorts = (input.sort ?? []).map((s, i) => ({
+      column: columnOrFail(columns, s.column, `sort.${i}.column`).id,
+      desc: s.direction === 'desc',
+    }))
+    const shown = input.columns?.map((ref, i) => columnOrFail(columns, ref, `columns.${i}`)) ?? columns
+    const wanted = input.rowIds && new Set(input.rowIds)
+    const all = loadRows(view, input.nodeId).filter((r) => !wanted || wanted.has(r.id))
+    const found = sortRows(filterRows(all, columns, filters, input.match), columns, sorts)
+    const summaries = (input.summaries ?? []).map((s, i) => {
+      const column = columnOrFail(columns, s.column, `summaries.${i}.column`)
+      const kinds = summariesOf(column.type)
+      if (!kinds.includes(s.kind)) {
+        fail.invalid([
+          { path: `summaries.${i}.kind`, message: text.database.issues.noSummary(column.name, kinds.join('、')) },
+        ])
+      }
+      return { column: column.name, kind: s.kind, value: summarize(found, column.id, s.kind) }
+    })
+    const page = found.slice(input.offset, input.offset + input.limit)
+    const next = input.offset + page.length
+    return {
+      nodeId: node.id,
+      title: node.title,
+      basis: view.basis(),
+      columns: columns.map(columnFacts),
+      total: found.length,
+      rows: page.map((r) => ({ rowId: r.id, cells: namedCells(r.cells, shown) })),
+      nextOffset: next < found.length ? next : null,
+      ...(summaries.length ? { summaries } : {}),
+    }
+  },
+})
+
+export const writeRowsAction = defineAction({
+  name: 'database.write_rows',
+  summary: text.database.actions.writeRows,
+  mcp: { tool: 'write_rows' },
+  scope: 'project',
+  effect: 'write',
+  role: 'use',
+  input: z.object({
+    ...target,
+    basis: BasisSchema,
+    rows: z
+      .array(
+        z.strictObject({
+          rowId: RowIdSchema.optional(),
+          /** With a rowId: makes the row under that id if there is none, so sending it twice adds it once. */
+          create: z.boolean().optional(),
+          after: RowIdSchema.nullable().optional(),
+          cells: z.record(ColumnRef, GivenValue).optional(),
+        }),
+      )
+      .max(1000)
+      .default([]),
+    deletes: z.array(RowIdSchema).max(5000).default([]),
+    addOptions: z.boolean().default(false),
+  }),
+  example: {
+    projectId: exampleProject,
+    basis: 0,
+    nodeId: exampleNode,
+    rows: [{ cells: { 名稱: '伏見稻荷大社', 日期: '2026-04-01' } }],
+  },
+  run(tx, input) {
+    databaseNode(tx, input.nodeId)
+    return writeRows(tx, input.nodeId, input)
+  },
+})
+
+export const changeSchemaAction = defineAction({
+  name: 'database.change_schema',
+  summary: text.database.actions.changeSchema,
+  mcp: { tool: 'change_schema' },
+  scope: 'project',
+  effect: 'write',
+  role: 'use',
+  input: z.object({
+    ...target,
+    basis: BasisSchema,
+    ops: z.array(ColumnOpSchema).min(1).max(100),
+    discard: z.boolean().default(false),
+  }),
+  example: {
+    projectId: exampleProject,
+    basis: 0,
+    nodeId: exampleNode,
+    ops: [{ op: 'add', name: '預算', type: 'number' }],
+  },
+  restorePointBefore: (view, input) => losesSomething(view, input.nodeId, input.ops),
+  run(tx, input) {
+    databaseNode(tx, input.nodeId)
+    return changeSchema(tx, input.nodeId, input)
+  },
+})
+
+const byColumn = <V extends z.ZodType>(value: V) => z.record(ColumnRef, value.nullable())
+
+export const setView = defineAction({
+  name: 'database.set_view',
+  summary: text.database.actions.setView,
+  mcp: null,
+  scope: 'project',
+  effect: 'write',
+  role: 'use',
+  input: z.object({
+    ...target,
+    basis: BasisSchema,
+    /** Only what changes. Widths and summaries go column by column, null taking one away. */
+    config: z.strictObject({
+      ...ViewConfigSchema.pick({ filters: true, match: true, sorts: true, hidden: true }).partial().shape,
+      widths: byColumn(z.number().int().min(40).max(1200)).optional(),
+      summaries: byColumn(z.enum(summaryKinds)).optional(),
+    }),
+  }),
+  example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, config: { hidden: [] } },
+  run(tx, input) {
+    databaseNode(tx, input.nodeId)
+    ensureInit(tx, input.nodeId)
+    const stored = loadView(tx, input.nodeId)
+    const now = viewConfigOf(stored)
+    const { widths, summaries, ...rest } = input.config
+    const merged = ViewConfigSchema.parse({
+      ...now,
+      ...rest,
+      widths: withoutNulls({ ...now.widths, ...widths }),
+      summaries: withoutNulls({ ...now.summaries, ...summaries }),
+    })
+    tx.put(dbViewsTable, { ...stored, config: JSON.stringify(merged) })
+    const log = changeLog()
+    log.structure(text.database.describe.view)
+    log.write(tx)
+    return { saved: true as const }
+  },
+})
+
+const withoutNulls = <V>(record: { readonly [k: string]: V | null }) =>
+  Object.fromEntries(Object.entries(record).filter((e): e is [string, V] => e[1] !== null))
+
+/**
+ * What the web keeps on screen: the columns, the view and the rows changed after `since`. `total` and
+ * `digest` describe all rows; a reader whose own rows do not add up to them (some were deleted, or a
+ * rewind brought back old versions) asks again without `since`.
+ */
+export const tableRows = defineAction({
+  name: 'database.rows',
+  summary: text.database.actions.rows,
+  mcp: null,
+  scope: 'project',
+  effect: 'read',
+  role: 'view',
+  input: z.object({ ...target, since: z.number().int().nonnegative().optional() }),
+  example: { projectId: exampleProject, nodeId: exampleNode },
+  run(view, input) {
+    databaseNode(view, input.nodeId)
+    const basis = view.basis()
+    if (input.since !== undefined && view.changedAt(input.nodeId) <= input.since) {
+      return { basis, unchanged: true as const }
+    }
+    const columns = loadColumns(view, input.nodeId)
+    const rows = loadRows(view, input.nodeId)
+    const since = input.since ?? -1
+    return {
+      basis,
+      unchanged: false as const,
+      columns: columns.map(({ pos: _, ...c }) => c),
+      config: fitConfig(viewConfigOf(loadView(view, input.nodeId)), columns),
+      rows: rows.filter((r) => r.rev > since),
+      total: rows.length,
+      digest: digestOf(rows.map((r) => [r.id, r.rev])),
+    }
+  },
+})
