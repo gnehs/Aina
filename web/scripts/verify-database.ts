@@ -948,6 +948,7 @@ try {
     await page.locator(`.db-body [aria-rowindex="${row + 1}"] .db-gutter`).click()
     await pick(page, '刪除這一列')
   }
+  const undoToast = (page: Page) => page.locator('.toast').getByRole('button', { name: '復原' })
   const same = (what: string, got: unknown, want: unknown) =>
     assert(JSON.stringify(got) === JSON.stringify(want), `${what}: ${JSON.stringify(got)}`)
 
@@ -1010,6 +1011,31 @@ try {
     await page.unroute(writes)
     same('on the server', await it.cells(), [{ 名稱: '清水寺' }])
     assert((await page.locator('.db-body .db-row').count()) === 1, 'and on screen')
+    await dismissToasts(page)
+  })
+
+  await step('剛打的字，馬上刪列再按「復原」：字也回來', async () => {
+    const { page } = ann
+    const it = await situation(page, '刪除後復原', [{ 名稱: '清水寺' }, { 名稱: '嵐山' }])
+    const reads = '**/api/actions/database.rows'
+    await page.route(reads, async (r) => {
+      await new Promise((x) => setTimeout(x, 1200))
+      await r.continue().catch(() => {})
+    })
+    await (await cell(page, 1, '名稱')).click()
+    await editor(page).waitFor()
+    // A read is under way, so what is typed now has to wait behind it.
+    await page.waitForRequest(reads)
+    await page.keyboard.type('（剛打的字）')
+    await page.keyboard.press('Enter')
+    await deleteRow(page, 1)
+    await until('the row gone', async () => (await cellText(page, 1, '名稱')) === '嵐山')
+    await saved(page)
+    await undoToast(page).click()
+    await until('the words back', async () => (await cellText(page, 1, '名稱')) === '清水寺（剛打的字）')
+    await page.unroute(reads)
+    await until('and saved', async () => (await it.cells())[0]?.名稱 === '清水寺（剛打的字）')
+    same('nothing else changed', await it.cells(), [{ 名稱: '清水寺（剛打的字）' }, { 名稱: '嵐山' }])
     await dismissToasts(page)
   })
 

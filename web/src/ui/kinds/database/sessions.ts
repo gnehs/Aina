@@ -1,11 +1,11 @@
 /** The open databases of this tab, each joined to the server. */
 import { api } from '../../../api/client'
 import type { NodeId, ProjectId } from '../../../domain'
-import { actorName, reportFailure } from '../../../state/feedback'
+import { actorName, failureOf, reportFailure } from '../../../state/feedback'
 import { keepStranded } from '../../../state/stranded'
 import { getWorkspace, nodeById, workspace } from '../../../state/workspace'
 import { text } from '../../../text'
-import { type Link, TableSession } from './session'
+import { type Link, TableSession, unanswered } from './session'
 
 function serverLink(projectId: ProjectId, nodeId: NodeId): Link {
   const at = { projectId, nodeId }
@@ -26,8 +26,10 @@ function serverLink(projectId: ProjectId, nodeId: NodeId): Link {
     },
     async undo(changeId) {
       const r = await workspace.undo(projectId, { changeId })
-      if (!r.ok) reportFailure(r.error)
-      return r.ok
+      if (r.ok) return true
+      if (unanswered(failureOf(r.error))) throw r.error
+      reportFailure(r.error)
+      return false
     },
     async writers() {
       const { changes } = await api.call('history.list_changes', { projectId, limit: 30 })

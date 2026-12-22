@@ -39,7 +39,8 @@ async function setup(seed = 1) {
     kind: 'database',
     title: '景點',
   })
-  const net = { loss: 0, refusal: null as ApiFailure | null }
+  /** `loss` is the chance a request or its answer gets lost; with `answers` 0, writes arrive but no answer does. */
+  const net = { loss: 0, answers: 1, refusal: null as ApiFailure | null }
   /** Everything waiting for its turn: steps of the network and timers. */
   const events: (() => void)[] = []
   const pause = () => new Promise<void>((r) => events.push(r))
@@ -72,7 +73,7 @@ async function setup(seed = 1) {
     const r = await w.invoke(ann.session, action, { projectId, ...input })
     await pause()
     // The write is done; only its answer is lost.
-    if (chance(net.loss)) throw down()
+    if (net.answers === 0 || chance(net.loss)) throw down()
     if (!r.ok) throw new ApiError(r.error as ApiFailure)
     return { value: r.value as T, changeId: r.change?.changeId ?? null }
   }
@@ -282,6 +283,43 @@ describe('one table, step by step', () => {
     await through(a.save())
     expect(cell(a)).toBe('清水寺')
     expect((await server()).rows.map((r) => r.id)).toEqual([id])
+    close()
+  })
+
+  test.each([
+    ['the deletion was saved', 0, 0],
+    ['its answer was lost', 1, 0],
+    ['neither the deletion nor undoing it got an answer', 1, 1],
+  ])('typed, deleted at once and undone when %s: the words come back too', async (_, lost, undoLost) => {
+    const { open, through, server, net, a, id, close } = await named('清水寺')
+    await through(a.change([{ op: 'add', name: '備註', type: 'text' }]))
+    const other = a.create(undefined)
+    a.edit(other, columnOf(a, 'col_name'), '嵐山', null)
+    await through(a.save())
+    const note = a.snapshot().columns.at(-1)?.id ?? ''
+    const name = columnOf(a, 'col_name')
+    // A read in front of them in the queue: the words have not gone out when the row is deleted.
+    void a.sync()
+    a.edit(id, name, '清水寺（剛打的字）', '清水寺')
+    a.edit(id, columnOf(a, note), '早上去', null)
+    const back = a.remove(id)
+    if (lost) net.answers = 0
+    await through(a.save())
+    net.answers = 1
+    if (undoLost) net.answers = 0
+    const undone = back()
+    if (!undoLost) await through(undone)
+    else await through(undone.then(() => a.save()))
+    net.answers = 1
+    await through(a.save())
+    const want = [
+      [id, { col_name: '清水寺（剛打的字）', [note]: '早上去' }],
+      [other, { col_name: '嵐山' }],
+    ]
+    expect(shown((await server()).rows)).toEqual(want)
+    const b = await open()
+    for (const s of [a, b]) expect(shown(s.snapshot().rows)).toEqual(want)
+    expect(a.snapshot().clashes).toEqual([])
     close()
   })
 
