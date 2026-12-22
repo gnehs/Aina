@@ -14,7 +14,7 @@ import { isPublicAddress } from './address'
 export type ProxyRules = {
   /** `host:port` that may be reached although it is private. Only from how the program was started. */
   readonly allowPrivate: readonly string[]
-  /** Names Aina itself answers to: never reachable, wherever they resolve to. */
+  /** Names Aina itself answers to: refused wherever they resolve to, unless `allowPrivate` names that port. */
   readonly denyHosts: readonly string[]
   readonly resolve?: (host: string) => Promise<readonly string[]>
   /** Told `host:port` for each connection refused. */
@@ -30,9 +30,10 @@ const systemResolve = async (host: string) => (await lookup(host, { all: true, v
 
 /** The addresses that may be connected to for this host, or null when it is not allowed. */
 async function allowed({ host, port }: Target, rules: ProxyRules): Promise<readonly string[] | null> {
-  if (rules.denyHosts.includes(host)) return null
+  const named = rules.allowPrivate.includes(`${host}:${port}`)
+  if (rules.denyHosts.includes(host) && !named) return null
   const addresses = await (rules.resolve ?? systemResolve)(host)
-  if (rules.allowPrivate.includes(`${host}:${port}`)) return addresses
+  if (named) return addresses
   return addresses.length > 0 && addresses.every((a) => isPublicAddress(a)) ? addresses : null
 }
 

@@ -415,6 +415,11 @@ export function createChrome(opts: ChromeOptions) {
     await sleep(250)
     while (t.loading && Date.now() < until && t.page && !signal?.aborted) await sleep(50)
     await sleep(150)
+    await lookAgain(t)
+  }
+
+  /** Chromium announces a new address with the title it has then, often none, and is silent once it is known. */
+  async function lookAgain(t: Tab): Promise<void> {
     const target = t.page?.target
     const now = target && (await running?.cdp.send('Target.getTargetInfo', { targetId: target }).catch(() => null))
     if (now) onInfo(now.targetInfo as Json)
@@ -519,6 +524,7 @@ export function createChrome(opts: ChromeOptions) {
       case 'Page.frameStoppedLoading':
         if (params.frameId !== page.target) return
         t.loading = method === 'Page.frameStartedLoading'
+        if (!t.loading) void lookAgain(t)
         return tabsChanged()
       case 'Page.frameNavigated': {
         const frame = params.frame as { id: string; parentId?: string }
@@ -606,7 +612,7 @@ export function createChrome(opts: ChromeOptions) {
 
   // ——— Watching ———
 
-  const castOptions = { format: 'jpeg', quality: 60, maxWidth: 1280, maxHeight: 1280, everyNthFrame: 1 }
+  const castOptions = { format: 'jpeg', quality: 75, maxWidth: 1280, maxHeight: 1280, everyNthFrame: 1 }
   let frame: (t: Tab, size: Size, jpeg: Buffer) => void = () => undefined
   async function cast(t: Tab) {
     await t.page?.send('Page.startScreencast', castOptions).catch(() => undefined)

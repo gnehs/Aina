@@ -113,6 +113,11 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
     if (linked) live.watch(onScreen ? tabId : null)
   }, [live, tabId, onScreen, linked])
 
+  // The mark in the tree follows at once what this page already knows.
+  const standing = desk?.agents.map((a) => `${a.state} ${a.acting} ${!!a.help} ${a.approvals.length}`).join() ?? ''
+  // biome-ignore lint/correctness/useExhaustiveDependencies: asked again when an agent's standing changes
+  useEffect(refreshBrowsers, [standing])
+
   const [narrow, setNarrow] = useState(false)
   useEffect(() => {
     if (!stage) return

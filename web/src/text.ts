@@ -1521,6 +1521,7 @@ export const text = {
 
     status: {
       acting: (name: string) => `${name} 正在操作`,
+      waiting: (name: string) => `${name} 在等你`,
       idle: (name: string) => `${name} 沒有在操作`,
       paused: (name: string) => `${name} 已暫停`,
       human: (name: string) => `你正在操作 ${name} 的分頁`,
@@ -1568,7 +1569,7 @@ export const text = {
     approvalButton: (button: string, host: string | null) => (host ? `「${button}」，在 ${host}` : `「${button}」`),
     approvalTarget: '對象',
     approvalAmount: '金額',
-    approvalCheck: '說明是 Agent 寫的，請對照畫面再決定。',
+    approvalCheck: '說明、對象和金額是 Agent 寫的，請對照畫面再決定。',
     approve: '核准這一次',
     reject: '拒絕',
     takeInstead: '我自己來',
