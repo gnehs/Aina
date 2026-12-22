@@ -126,7 +126,8 @@ test('with the proxy declared, each client behind it has its own address limit',
     expect((await login(client(`203.0.113.${51 + n * 2}`), `p${n}one-more`, wrong)).status).toBe(401)
   }
   w.close()
-})
+  // About 200 argon2 checks run for real here, which can pass bun's 5 second default on a busy machine.
+}, 30_000)
 
 test('an address the proxy did not add cannot be forged through X-Forwarded-For', () => {
   const trust = parseTrustedProxies('10.0.0.0/8') ?? { kind: 'none' as const }
