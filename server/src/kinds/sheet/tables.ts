@@ -2,10 +2,11 @@ import { z } from 'zod'
 import type { ReadView } from '../../actions/define'
 import type { NodeId } from '../../core/ids'
 import { nodesTable } from '../../core/nodes'
-import { type AnyTable, defineTable, eraseTable, type RowOf, type RuleReader } from '../../core/table'
+import { type AnyTable, defineTable, eraseTable, type RowOf, type RuleChange, type RuleReader } from '../../core/table'
 import { text } from '../../core/text'
 import { type Axis, decode, type Runs } from './layout'
-import { limits } from './wire'
+import { formulaOf, moves, type Order, type Ref, refsOf, sharedOf } from './refs'
+import { type CellJson, limits } from './wire'
 
 const nodeOf = (row: { node_id: string }) => row.node_id as NodeId
 const id = z.number().int().min(1)
@@ -20,7 +21,7 @@ export const tabsTable = defineTable({
   key: ['node_id', 'tab_id'],
   columns: tabColumns,
   node: nodeOf,
-  rules: [tabLeavesNothing, tabNamesDiffer, someTabShows],
+  rules: [tabLeavesNothing, tabNamesDiffer, someTabShows, undoneNameUnused],
 })
 
 const layoutColumns = { ...base, axis: z.enum(['row', 'col']), ids: z.string() }
@@ -35,7 +36,7 @@ export const layoutTable = defineTable({
   key: ['node_id', 'tab_id', 'axis'],
   columns: layoutColumns,
   node: nodeOf,
-  rules: [layoutIsSound, noStrandedContent, mergesFit, validationsFit],
+  rules: [layoutIsSound, noStrandedContent, mergesFit, validationsFit, undoneOrderUnused],
 })
 
 /** One cell, the version unit of a sheet (decision 03). Formula cells keep the formula, not its result. */
@@ -44,7 +45,7 @@ export const cellsTable = defineTable({
   key: ['node_id', 'tab_id', 'row_id', 'col_id'],
   columns: { ...base, row_id: id, col_id: id, cell: z.string() },
   node: nodeOf,
-  rules: [onLayout],
+  rules: [onLayout, undoneFormulaStillPoints],
 })
 
 /** A merged range, keyed by its top-left ids. Inserting inside it grows it without a write. */
@@ -137,7 +138,6 @@ export const rangesOf = (row: { rule: string }): IdRange[] =>
   (JSON.parse(row.rule) as { ranges?: IdRange[] }).ranges ?? []
 
 type Tab = { readonly node_id: string; readonly tab_id: string }
-type Change<R> = { readonly before: R | null; readonly after: R | null }
 
 /** What the rules below read of a tab, worked out once per write however many rows it changed. */
 const memo = new WeakMap<RuleReader, Map<string, unknown>>()
@@ -155,7 +155,7 @@ const positionsOf = (read: RuleReader, { node_id, tab_id }: Tab, axis: Axis): Re
     return new Map((row ? idsOf(row) : []).map((i, at) => [i, at]))
   })
 
-function layoutIsSound({ after }: Change<LayoutRow>): string | null {
+function layoutIsSound({ after }: RuleChange<LayoutRow>): string | null {
   if (!after) return null
   const ids = idsOf(after)
   const max = after.axis === 'row' ? limits.rows : limits.columns
@@ -163,7 +163,7 @@ function layoutIsSound({ after }: Change<LayoutRow>): string | null {
   return ids.length > 0 && new Set(ids).size === ids.length ? null : text.sheet.brokenLayout
 }
 
-function onLayout({ after }: Change<Tab & { row_id: number; col_id: number }>, read: RuleReader): string | null {
+function onLayout({ after }: RuleChange<Tab & { row_id: number; col_id: number }>, read: RuleReader): string | null {
   if (!after) return null
   return positionsOf(read, after, 'row').has(after.row_id) && positionsOf(read, after, 'col').has(after.col_id)
     ? null
@@ -171,7 +171,7 @@ function onLayout({ after }: Change<Tab & { row_id: number; col_id: number }>, r
 }
 
 /** Every merge covers at least two cells, runs top to bottom and left to right, and none overlaps another. */
-function mergesFit({ before, after }: Change<Tab>, read: RuleReader): string | null {
+function mergesFit({ before, after }: RuleChange<Tab>, read: RuleReader): string | null {
   const at = after ?? before
   if (!at) return null
   return once(read, `merges\u0000${at.node_id}\u0000${at.tab_id}`, () => {
@@ -201,7 +201,7 @@ function mergesFit({ before, after }: Change<Tab>, read: RuleReader): string | n
 }
 
 /** Every validation names cells that exist. */
-function validationsFit({ before, after }: Change<Tab>, read: RuleReader): string | null {
+function validationsFit({ before, after }: RuleChange<Tab>, read: RuleReader): string | null {
   const at = after ?? before
   if (!at) return null
   return once(read, `rules\u0000${at.node_id}\u0000${at.tab_id}`, () => {
@@ -224,8 +224,7 @@ function validationsFit({ before, after }: Change<Tab>, read: RuleReader): strin
  * write, so this holds; it fails when an undo puts back a layout without rows someone has written
  * into since (decision 15-9's undoGuard). The undo then lists those cells as a conflict.
  */
-function noStrandedContent(change: { before: LayoutRow | null; after: LayoutRow | null }, read: RuleReader) {
-  const { before, after } = change
+function noStrandedContent({ before, after }: RuleChange<LayoutRow>, read: RuleReader) {
   if (!before) return null
   const kept = new Set(after ? idsOf(after) : [])
   const dropped = idsOf(before).filter((i) => !kept.has(i))
@@ -247,7 +246,7 @@ function noStrandedContent(change: { before: LayoutRow | null; after: LayoutRow 
 }
 
 /** A tab row goes only together with its layout, so no cells are left without a sheet to show them. */
-function tabLeavesNothing({ before, after }: { before: TabRow | null; after: TabRow | null }, read: RuleReader) {
+function tabLeavesNothing({ before, after }: RuleChange<TabRow>, read: RuleReader) {
   if (after !== null || before === null) return null
   return read.list(layoutTable, { node_id: before.node_id, tab_id: before.tab_id }).length
     ? text.sheet.strandedContent
@@ -255,17 +254,94 @@ function tabLeavesNothing({ before, after }: { before: TabRow | null; after: Tab
 }
 
 /** Formulas name a tab, so two with one name would make every reference to it ambiguous. */
-function tabNamesDiffer({ after }: Change<TabRow>, read: RuleReader): string | null {
+function tabNamesDiffer({ after }: RuleChange<TabRow>, read: RuleReader): string | null {
   if (!after) return null
   const same = read.list(tabsTable, { node_id: after.node_id, name: after.name })
   return same.length > 1 ? text.sheet.tabNameTaken(after.name) : null
 }
 
 /** A sheet that still exists shows at least one tab, however many people delete or hide one at once. */
-function someTabShows({ before, after }: Change<TabRow>, read: RuleReader): string | null {
+function someTabShows({ before, after }: RuleChange<TabRow>, read: RuleReader): string | null {
   const node_id = (after ?? before)?.node_id
   if (!node_id) return null
   const tabs = read.list(tabsTable, { node_id })
   if (tabs.some((t) => (JSON.parse(t.settings) as { hidden?: unknown }).hidden !== 1)) return null
   return tabs.length === 0 && read.get(nodesTable, { id: node_id }) === null ? null : text.sheet.lastTab
+}
+
+type CellRow = Tab & { row_id: number; col_id: number; cell: string }
+
+/**
+ * The formulas in `cells` that name `tab` and satisfy `test`. A cell filled from another keeps only the
+ * shared formula's id, so it counts when that formula names the tab at all, or cannot be found here.
+ */
+export function formulasNaming<C extends CellRow>(
+  cells: readonly C[],
+  tab: { readonly tab_id: string; readonly name: string },
+  test: (ref: Ref) => boolean,
+): C[] {
+  const named = (row: CellRow, ref: Ref) => (ref.tab === null ? row.tab_id === tab.tab_id : ref.tab === tab.name)
+  const shared = new Map<string, boolean>()
+  const later: [C, string][] = []
+  const out: C[] = []
+  for (const row of cells) {
+    const cell = JSON.parse(row.cell) as CellJson
+    const formula = formulaOf(cell)
+    const si = sharedOf(cell)
+    if (si !== null) later.push([row, `${row.tab_id}\u0000${si}`])
+    if (formula === null) continue
+    const refs = refsOf(formula).filter((r) => named(row, r))
+    if (typeof cell.si === 'string') shared.set(`${row.tab_id}\u0000${cell.si}`, refs.length > 0)
+    if (refs.some(test)) out.push(row)
+  }
+  for (const [row, si] of later) if (shared.get(si) ?? true) out.push(row)
+  return out
+}
+
+/**
+ * An undo puts rows back in an older order, but it only rewrites the formulas its own change rewrote.
+ * One written since names its cells in the newer order and would point somewhere else.
+ */
+function undoneOrderUnused({ before, after, undoes }: RuleChange<LayoutRow>, read: RuleReader): string | null {
+  if (undoes === null || !before) return null
+  const tab = read.get(tabsTable, before)
+  if (!tab) return null
+  const order = (row: LayoutRow | null): Order => {
+    const ids = row ? idsOf(row) : []
+    return before.axis === 'row' ? { rows: ids, cols: [] } : { rows: [], cols: ids }
+  }
+  const [was, now] = [order(before), order(after)]
+  const cells = read.listSince(cellsTable, { node_id: before.node_id }, undoes)
+  return formulasNaming(cells, tab, (r) => moves(r, was, now)).length ? text.sheet.formulaSince(tab.name) : null
+}
+
+/** The same for a tab's name: formulas written since use the newer one. */
+function undoneNameUnused({ before, after, undoes }: RuleChange<TabRow>, read: RuleReader): string | null {
+  if (undoes === null || !before || before.name === after?.name) return null
+  const cells = read.listSince(cellsTable, { node_id: before.node_id }, undoes)
+  const users = formulasNaming(cells, before, () => true).filter((c) => c.tab_id !== before.tab_id)
+  return users.length ? text.sheet.formulaSince(before.name) : null
+}
+
+/** An older formula names its cells in the older order. Where that order changed since, it stays gone. */
+function undoneFormulaStillPoints({ before, after, undoes }: RuleChange<CellRow>, read: RuleReader): string | null {
+  if (undoes === null || !after) return null
+  const { node_id, tab_id } = after
+  const cell = JSON.parse(after.cell) as CellJson
+  const formula = formulaOf(cell)
+  if (formula === null && sharedOf(cell) === null) return null
+  // Undoing a change of style only: the formula is the one that is there now.
+  if (before && formula !== null && formula === formulaOf(JSON.parse(before.cell) as CellJson)) return null
+  const moved = once(read, `moved\u0000${node_id}\u0000${undoes}`, () => {
+    const changed = new Set(read.listSince(layoutTable, { node_id }, undoes).map((l) => l.tab_id))
+    const renamed = new Set(read.listSince(tabsTable, { node_id }, undoes).map((t) => t.tab_id))
+    return { changed, renamed, byName: new Map(read.list(tabsTable, { node_id }).map((t) => [t.name, t.tab_id])) }
+  })
+  if (moved.changed.size === 0 && moved.renamed.size === 0) return null
+  const lost = (name: string | null) => {
+    const id = name === null ? tab_id : moved.byName.get(name)
+    return id === undefined ? moved.renamed.size > 0 : moved.changed.has(id)
+  }
+  const broken = formula === null ? moved.changed.size > 0 : refsOf(formula).some((r) => lost(r.tab))
+  return broken ? text.sheet.formulaOutdated : null
 }

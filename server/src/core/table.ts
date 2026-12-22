@@ -40,6 +40,8 @@ export type RuleReader = {
   get<R extends Row>(table: TableDef<R>, key: KeyOf<R>): R | null
   /** Rows matching every column = value pair in `where`. */
   list<R extends Row>(table: TableDef<R>, where: Partial<R>): R[]
+  /** Those of them written at version `rev` or later, leaving out what this write itself writes. */
+  listSince<R extends Row>(table: TableDef<R>, where: Partial<R>, rev: number): R[]
 }
 
 /**
@@ -50,10 +52,18 @@ export type RuleReader = {
  * whichever table's change can break it (deleting a parent breaks its children: that rule lives on
  * the parent's delete).
  */
-export type RowRule<R extends Row> = (
-  change: { readonly before: R | null; readonly after: R | null },
-  read: RuleReader,
-) => string | null
+export type RowRule<R extends Row> = (change: RuleChange<R>, read: RuleReader) => string | null
+
+export type RuleChange<R> = {
+  readonly before: R | null
+  readonly after: R | null
+  /**
+   * Set by an undo: the version of the earliest change it takes back, so `after` is what the row held
+   * just before that version. A row that means something only next to others (a formula and the order
+   * of the rows it names) can then ask what of those changed since.
+   */
+  readonly undoes: number | null
+}
 
 export type KeyOf<R extends Row> = { readonly [column: string]: Cell } & Partial<R>
 
@@ -131,7 +141,7 @@ export type AnyTable = {
   readonly searchOf: ((row: Row) => string | null) | null
   readonly derived: boolean
   /** The first broken rule's message for this change, or null. */
-  readonly brokenRule: (before: Row | null, after: Row | null, read: RuleReader) => string | null
+  readonly brokenRule: (change: RuleChange<Row>, read: RuleReader) => string | null
 }
 
 export function eraseTable<R extends Row>(t: TableDef<R>): AnyTable {
@@ -145,8 +155,8 @@ export function eraseTable<R extends Row>(t: TableDef<R>): AnyTable {
     nodeOf: (row) => t.node(t.parse(content(t, row))),
     searchOf: search ? (row) => search(t.parse(content(t, row))) : null,
     derived: t.derived,
-    brokenRule(before, after, read) {
-      const change = { before: typed(before), after: typed(after) }
+    brokenRule({ before, after, undoes }, read) {
+      const change = { before: typed(before), after: typed(after), undoes }
       for (const rule of t.rules) {
         const broken = rule(change, read)
         if (broken !== null) return broken

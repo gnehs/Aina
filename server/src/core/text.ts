@@ -285,6 +285,8 @@ export const text = {
     tooMuchAtOnce: '一次最多改 12 萬格，請分成幾次',
     badScope: '這個操作的範圍不在表格裡，或超過一次能改的 12 萬格',
     readTooMuch: (cells: number) => `範圍有 ${cells} 格，一次最多讀 5 萬格，請分段讀`,
+    formulaSince: (tab: string) => `之後有人寫了引用「${tab}」的公式，復原會讓公式指到別的格子`,
+    formulaOutdated: '這個公式引用的列、欄或工作表名稱之後改過，復原會讓它指到別的格子',
     brokenLayout: '列或欄的順序不正確，請重新載入試算表',
     brokenMerges: '合併的範圍重疊了，或只有一格',
     badCell: '格子的內容不是試算表能存的格式',

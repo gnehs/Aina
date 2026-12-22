@@ -53,9 +53,9 @@ const MutationsSchema = z
   })
 
 /** Applies a batch and records what the log should show. Shared by the browser path and agent writes. */
-function applyBatch(tx: WriteTx, nodeId: NodeId, mutations: readonly WireMutation[]) {
+function applyBatch(tx: WriteTx, nodeId: NodeId, mutations: readonly WireMutation[], basis: Rev) {
   if (tx.node(nodeId).kind !== 'sheet') fail.invalid([{ path: 'nodeId', message: text.sheet.notSheet }])
-  const w = sheetWriter(tx, nodeId)
+  const w = sheetWriter(tx, nodeId, basis)
   for (const m of mutations) w.apply(m)
   w.finish()
   tx.detail(w.detail())
@@ -112,7 +112,7 @@ export const applyMutations = defineAction({
   },
   run(tx, input) {
     const before = tx.changedAt(input.nodeId)
-    applyBatch(tx, input.nodeId, input.mutations)
+    applyBatch(tx, input.nodeId, input.mutations, input.basis)
     // Nothing else changed this node since the caller's basis, so its view plus this write is current.
     return { rev: tx.rev, current: before <= input.basis }
   },
@@ -312,9 +312,9 @@ async function prepareEdit(
 }
 
 /** Writes the prepared batch and its formula results, and stamps the version the results belong to. */
-function commitEdit(tx: WriteTx, nodeId: NodeId, p: Prepared) {
+function commitEdit(tx: WriteTx, nodeId: NodeId, basis: Rev, p: Prepared) {
   const before = tx.changedAt(nodeId)
-  const w = applyBatch(tx, nodeId, p.mutations)
+  const w = applyBatch(tx, nodeId, p.mutations, basis)
   if (p.computed === null) {
     // What is stored for these cells belongs to the formulas they held before.
     if (p.rect)
@@ -384,7 +384,7 @@ export const editSheet = defineAction({
     })
   },
   run(tx, input, prepared) {
-    const detail = commitEdit(tx, input.nodeId, prepared)
+    const detail = commitEdit(tx, input.nodeId, input.basis, prepared)
     const rect = prepared.rect
     const values = new Map<string, CellJson | null>()
     const own = prepared.computed?.find(([tab]) => tab === prepared.tab)
@@ -441,7 +441,7 @@ export const editStructure = defineAction({
     })
   },
   run(tx, input, prepared) {
-    const detail = commitEdit(tx, input.nodeId, prepared)
+    const detail = commitEdit(tx, input.nodeId, input.basis, prepared)
     return {
       changed: detail.structure,
       formulasRewritten: detail.cellCount,

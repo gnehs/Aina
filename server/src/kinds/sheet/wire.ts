@@ -329,13 +329,16 @@ export function normalizeCell(raw: unknown): CellJson | null {
   return isObject(c) ? (c as CellJson) : null
 }
 
+/** The formula engine's own bookkeeping. Names for ranges and tables are content Aina has no place for. */
+const isEngineWork = (id: string) => id.startsWith('formula.') && !/defined-name$|super-table/.test(id)
+
 /**
  * The mutation with its scope read back, or null when it leaves nothing to store: local-only work
  * (Univer marks the formula engine's results and per-client bookkeeping `onlyLocal`), formula and
  * document mutations, and the ignore list. Unknown ids are passed on so the server refuses them.
  */
 export function capture(id: string, params: unknown, onlyLocal: boolean, port: SheetPort): WireMutation | null {
-  if (onlyLocal || id.startsWith('formula.') || id.startsWith('doc.') || kindOf(id) === 'ignore') return null
+  if (onlyLocal || isEngineWork(id) || id.startsWith('doc.') || kindOf(id) === 'ignore') return null
   // Params keep their nulls: a cleared cell is `{ v: null }`, and the scope is read from the keys.
   const p = JSON.parse(JSON.stringify(params ?? {})) as Json
   if (!isObject(p)) return { id, params: {} }
