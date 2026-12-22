@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
+import { sawSheet, seen, versions, type Watched, writeAtBasis, writeSheetAt } from './basis'
 import { ApiError, call, get, toAinaError } from './client'
+import { files, useFiles } from './files'
 import { fileAddress } from './host'
 import type {
   AinaError,
@@ -20,23 +22,6 @@ import type {
 export type * from './types'
 
 const pollMs = 2000
-
-/**
- * The version of the data this page has seen. A write carries it, so changing a row someone else
- * changed in between is refused instead of overwriting them.
- */
-let basis = 0
-const seen = (at: number) => {
-  basis = Math.max(basis, at)
-}
-
-/** `ifThere` may be deleted or out of reach, and is null then. Any of `nodeIds` that is fails the call. */
-type Watched = { readonly nodeIds?: readonly NodeId[]; readonly ifThere?: readonly NodeId[] }
-
-async function versions({ nodeIds = [], ifThere = [] }: Watched) {
-  const { value } = await call('apps.versions', { nodeIds: [...nodeIds], ifThere: [...ifThere] })
-  return value
-}
 
 const visible = () => document.visibilityState === 'visible'
 
@@ -69,20 +54,6 @@ function follow(watched: () => Watched, onChange: () => void, onError: (e: unkno
   }
 }
 
-/** Writes with what this page has seen so far of the database, or with `at` alone. */
-async function writing<T>(
-  nodeId: NodeId,
-  send: (basis: number) => Promise<{ value: T; change?: { rev: number } }>,
-  at?: number,
-) {
-  if (basis === 0) seen((await versions({ nodeIds: [nodeId] })).basis)
-  const from = at ?? basis
-  const { value, change } = await send(from)
-  // Nobody wrote in between, so this page has now seen everything up to its own write.
-  if (change && change.rev === from + 1) seen(change.rev)
-  return { value, changed: change !== undefined }
-}
-
 const idsOf = ({ rows }: { readonly rows: readonly { readonly rowId: string }[] }) => ({
   rowIds: rows.map((r) => r.rowId),
 })
@@ -100,7 +71,7 @@ function table(nodeId: NodeId, name?: string): Table {
     return { title, table, columns, rows, total }
   }
   const send = ({ rows, deletes, addOptions }: TableWrite & WriteOptions, from?: number) =>
-    writing(nodeId, (basis) => call('database.write_rows', { ...at, basis, rows, deletes, addOptions }), from)
+    writeAtBasis((basis) => call('database.write_rows', { ...at, basis, rows, deletes, addOptions }), from)
   const write = async (change: TableWrite & WriteOptions) => idsOf((await send(change)).value)
   return {
     query,
@@ -175,7 +146,7 @@ function database(nodeId: NodeId): Database {
       }))
     },
     async writeTables(writes, { addOptions } = {}) {
-      const { value } = await writing(nodeId, (basis) =>
+      const { value } = await writeAtBasis((basis) =>
         call('database.write_tables', { nodeId, basis, writes, addOptions }),
       )
       return value.tables.map(idsOf)
@@ -237,8 +208,19 @@ const sdk: Sdk = {
   },
   async readSheet(nodeId, tab, range) {
     const { value } = await call('sheet.read', { nodeId, tab, range })
+    sawSheet(nodeId, value.basis)
     return { values: 'values' in value ? value.values : [] }
   },
+  async sheetTabs(nodeId) {
+    const { value } = await call('sheet.read', { nodeId })
+    if (!('tabs' in value) || !value.tabs) return []
+    sawSheet(nodeId, value.basis)
+    return value.tabs.map(({ name, rows, columns, used }) => ({ name, rows, columns, used }))
+  },
+  async writeSheet(nodeId, tab, range, values) {
+    await writeSheetAt(nodeId, (basis) => call('sheet.edit_range', { nodeId, basis, tab, range, values }))
+  },
+  files,
   async listFiles(options = {}) {
     const { value } = await call('files.list', options)
     return value.unchanged ? { files: [], total: 0 } : { files: value.files, total: value.total }
@@ -251,7 +233,8 @@ const sdk: Sdk = {
       () => undefined,
     ),
   useRows,
+  useFiles,
 }
 
-export const { me, sql, readDoc, readSheet, listFiles, fileUrl, watch } = sdk
-export { database, links, newRowId, useRows }
+export const { me, sql, readDoc, readSheet, sheetTabs, writeSheet, listFiles, fileUrl, watch } = sdk
+export { database, files, links, newRowId, useFiles, useRows }

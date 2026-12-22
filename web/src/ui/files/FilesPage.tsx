@@ -1,5 +1,6 @@
 import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator } from '@ui-sdk/react/menu'
 import {
+  AppWindow,
   Download,
   Eye,
   FileInput,
@@ -20,6 +21,7 @@ import '../../styles/files.css'
 import { canSeeHistory, isReadOnly, type Project } from '../../domain'
 import { notify } from '../../state/feedback'
 import {
+  type AppFolder,
   baseOf,
   beginEdit,
   contentUrl,
@@ -106,7 +108,8 @@ const typedName = (raw: string) => raw.normalize('NFC').trim()
 
 function Files({ project, route, state }: { project: Project; route: FilesRoute; state: Ready }) {
   const { folder, trash } = route
-  const { files } = state
+  const { files, appFolders } = state
+  const apps = useMemo(() => new Map(appFolders.map((a) => [a.folder, a])), [appFolders])
   const readOnly = isReadOnly(project)
   const newFolders = useNewFolders(project.id)
   const [filter, setFilter] = useState(noFilter)
@@ -191,7 +194,9 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
   const holdsFiles = (path: string) => files.some((f) => inFolder(f.folder, path))
   /** Runs `go`, after asking when it would put one folder's files in with those of another. */
   const merging = (from: string, to: string, go: () => void, stay: () => void) => {
-    if (from === to || !holdsFiles(from) || !holdsFiles(to)) return go()
+    // An app's own folder does not become part of another; the server says so, and there is nothing to agree to.
+    const apart = apps.has(from)
+    if (from === to || apart || !holdsFiles(from) || !holdsFiles(to)) return go()
     setMerge({ from: baseOf(from), to, onAnswer: (agreed) => (agreed ? go() : stay()) })
   }
 
@@ -285,7 +290,9 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
     const targets = menuRows(fileMenu.getPayload())
     const [only] = targets
     if (!only) return
+    const app = only.kind === 'folder' ? apps.get(only.path) : undefined
     if (value === 'open') open(only)
+    else if (value === 'app' && app) navigate({ name: 'node', projectId: project.id, nodeId: app.nodeId })
     else if (value === 'download' && only.kind === 'file')
       save(`${contentUrl(project.id, only.file.id, only.file.version)}?download`)
     else if (value === 'rename') startRename(only.key)
@@ -350,6 +357,7 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
         {rows.length ? (
           <FileList
             rows={rows}
+            apps={apps}
             selection={selection}
             sort={sort}
             readOnly={readOnly}
@@ -389,12 +397,20 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
           files={files}
           known={tags}
           usage={state.usage}
+          apps={apps}
           readOnly={readOnly}
           trash={trash}
           actions={actions}
         />
       </DetailsPanel>
-      <RowActions rowsOf={menuRows} readOnly={readOnly} trash={trash} history={canSeeHistory(project)} onAction={act} />
+      <RowActions
+        apps={apps}
+        rowsOf={menuRows}
+        readOnly={readOnly}
+        trash={trash}
+        history={canSeeHistory(project)}
+        onAction={act}
+      />
       <Preview
         projectId={project.id}
         file={shown}
@@ -475,12 +491,14 @@ function Empty({
 }
 
 function RowActions({
+  apps,
   rowsOf,
   readOnly,
   trash,
   history,
   onAction,
 }: {
+  apps: ReadonlyMap<string, AppFolder>
   rowsOf: (key: string | undefined) => readonly Row[]
   readOnly: boolean
   history: boolean
@@ -518,7 +536,10 @@ function RowActions({
           return (
             <>
               {trash || !only ? null : only.kind === 'folder' ? (
-                item('open', text.files.open, FolderOpen)
+                <>
+                  {item('open', text.files.open, FolderOpen)}
+                  {apps.has(only.path) ? item('app', text.files.openApp, AppWindow) : null}
+                </>
               ) : (
                 <>
                   {item('open', text.files.preview, Eye)}

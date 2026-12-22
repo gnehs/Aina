@@ -121,7 +121,7 @@ export function refsOfFiles(view: Pick<Reach, 'get' | 'list'>, ids: ReadonlySet<
 export const appFolders = (view: ReadView) =>
   view.list(appFoldersTable).flatMap(({ folder, node_id }) => {
     const node = view.findNode(node_id as NodeId)
-    return node ? [{ folder, nodeId: node.id as NodeId, title: node.title }] : []
+    return node ? [{ folder, nodeId: node.id as NodeId, title: node.title, icon: node.icon }] : []
   })
 
 export const appFileLimits = { files: 10_000 } as const

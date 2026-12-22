@@ -5,11 +5,13 @@ import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { MenuContextTrigger, MenuTrigger } from '@ui-sdk/react/menu'
 import { ArrowDown, ArrowUp, Check, Minus, MoreHorizontal } from 'lucide-react'
 import { type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { AppFolder } from '../../state/files'
 import { text } from '../../text'
 import { dataAttrs } from '../dom'
 import { absoluteTime, fileSize, relativeTime } from '../format'
 import { useMediaQuery } from '../hooks'
 import { InlineRename } from '../InlineRename'
+import { NodeIcon } from '../icons'
 import { FileIcon } from './fileIcon'
 import { fileMenu } from './fileMenu'
 import type { Row, Sort, SortKey } from './rows'
@@ -29,6 +31,8 @@ export type Renaming = { readonly key: string; readonly draft?: string }
 
 type ListProps = {
   rows: readonly Row[]
+  /** By folder: the app that keeps its files there. */
+  apps: ReadonlyMap<string, AppFolder>
   selection: Selection
   sort: Sort
   readOnly: boolean
@@ -283,6 +287,7 @@ function Header({
 
 function FileRowView({
   row,
+  apps,
   index,
   top,
   height,
@@ -315,6 +320,7 @@ function FileRowView({
     : row.kind === 'folder' && row.updatedAt
   const size = fileSize(file ? file.size : row.kind === 'folder' ? row.size : 0)
   const count = row.kind === 'folder' ? text.files.count(row.count) : null
+  const app = row.kind === 'folder' ? apps.get(row.path) : undefined
   return (
     <div
       id={rowId(index)}
@@ -366,6 +372,13 @@ function FileRowView({
           ) : (
             <span className="files-name-line">
               <FileName name={row.name} />
+              {app ? (
+                <span className="files-app" title={text.files.ofApp(app.title)}>
+                  <NodeIcon kind="app" icon={app.icon} size={14} />
+                  <span className="visually-hidden">{text.files.ofApp(app.title)}</span>
+                  <span aria-hidden="true">{app.title}</span>
+                </span>
+              ) : null}
               {file?.tags.length ? (
                 <span className="files-tags">
                   {file.tags.slice(0, 3).map((t) => (

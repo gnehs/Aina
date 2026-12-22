@@ -127,8 +127,10 @@ export type Database = Table & {
 }
 
 export type FileInfo = {
+  /** 寫進資料庫的檔案欄就用它，例如 { 照片: [file.id] }。 */
   id: string
   name: string
+  /** 子資料夾，用 / 分隔，空字串是最外層。files 的從這個 APP 的資料夾算起，listFiles 的從檔案庫最上層算起。 */
   folder: string
   tags: string[]
   size: number
@@ -137,13 +139,70 @@ export type FileInfo = {
   updatedAt: string
 }
 
+export type ListOptions = {
+  /** 只看這個資料夾和它裡面的。 */
+  folder?: string
+  /** 比對檔名和標籤。 */
+  query?: string
+  /** 最多 1000，預設 200。 */
+  limit?: number
+  offset?: number
+}
+
+export type UploadOptions = {
+  /** 放進哪個子資料夾，例如 '照片/2026'。不用先建立。不給就放在最外層。 */
+  folder?: string
+  /** 存成什麼檔名。不給就用檔案原本的名稱。 */
+  name?: string
+  /** 同名時存成新版本。不給或 false 時兩個都留著，後來的叫「名稱 (2)」，以回傳的 name 為準。 */
+  replace?: boolean
+  /** 傳了多少位元組，可以直接放進 <progress value max>。 */
+  onProgress?: (sent: number, total: number) => void
+  /** 取消：controller.abort() 之後，upload 會丟出 name 是 AbortError 的錯誤。 */
+  signal?: AbortSignal
+}
+
+/**
+ * 這個 APP 在檔案庫裡自己的資料夾。不用在 aina.json 宣告，第一次上傳時自動建立，人在檔案庫裡看得到也能管理。
+ * 看不到、也改不了別的 APP 和檔案庫其他地方的檔案。
+ */
+export interface AppFiles {
+  list(options?: ListOptions): Promise<{ files: FileInfo[]; total: number }>
+  /**
+   * 上傳一個檔案，全部存好才回傳。大檔案會自動分段，斷線會自動接著傳。可以用 Promise.all 一次傳很多個，SDK 會排隊。
+   * 自己產生的內容用 new Blob([文字])，這時一定要給 name。
+   */
+  upload(file: File, options?: UploadOptions): Promise<FileInfo>
+  upload(content: Blob, options: UploadOptions & { name: string }): Promise<FileInfo>
+  rename(id: string, name: string): Promise<FileInfo>
+  /** 丟進垃圾桶，人可以在檔案庫復原。 */
+  remove(ids: string | readonly string[]): Promise<void>
+}
+
+export type FilesState = {
+  /** 第一次讀到之前是 null。 */
+  data: { files: FileInfo[]; total: number } | null
+  error: AinaError | null
+  refresh: () => void
+}
+
+/** 試算表的格子。寫入時 '=' 開頭的字串是公式，null 是清空。 */
+export type SheetValue = string | number | boolean | null
+export type SheetTab = {
+  name: string
+  rows: number
+  columns: number
+  /** 有內容的範圍，例如 'A1:D20'。整張空白時是 null。要加在最後面就寫到它的下一列，不能超過 rows。 */
+  used: string | null
+}
+
 export type Me = {
   /** 用公開連結打開的訪客沒有帳號，id 和 name 都是 null。 */
   id: string | null
   name: string | null
   /** 預覽還沒上線的版本時是 true，這時只能讀。 */
   preview: boolean
-  /** 這個人在這個專案能不能寫資料。 */
+  /** 這個人能不能寫資料和上傳檔案。false 時不要顯示那些按鈕。 */
   canWrite: boolean
 }
 
@@ -184,18 +243,28 @@ export interface Sdk {
    */
   sql(query: string): Promise<{ columns: string[]; rows: (string | number | null)[][]; total: number; more: boolean }>
   readDoc(id: NodeId): Promise<{ title: string; markdown: string }>
-  readSheet(id: NodeId, tab: string, range: string): Promise<{ values: (string | number | boolean | null)[][] }>
-  /** aina.json 要有 "files": true。 */
-  listFiles(options?: {
-    folder?: string
-    query?: string
-    limit?: number
-    offset?: number
-  }): Promise<{ files: FileInfo[]; total: number }>
-  /** 可以直接放在 <img src> 或 <a href>。 */
-  fileUrl(file: Pick<FileInfo, 'id' | 'version'>, options?: { download?: boolean }): string
+  /** 一塊格子的值，range 例如 'A1:D20'。公式讀到的是算好的結果。 */
+  readSheet(id: NodeId, tab: string, range: string): Promise<{ values: SheetValue[][] }>
+  /** 有哪些工作表，各用到哪裡。 */
+  sheetTabs(id: NodeId): Promise<SheetTab[]>
+  /**
+   * 寫入一塊格子。values 的列數和欄數要和 range 一樣。試算表要寫在 aina.json 的 write。
+   * 讀取之後別人改過這些格子，或插入、刪除過列和欄，會丟出 code 是 conflict 的 AinaError，什麼都沒寫。這時重新讀取，再決定寫到哪裡。
+   */
+  writeSheet(id: NodeId, tab: string, range: string, values: SheetValue[][]): Promise<void>
+  /** 這個 APP 自己的檔案：列出、上傳、改名、刪除。 */
+  files: AppFiles
+  /** 整個檔案庫，只能讀。aina.json 要有 "files": true。只要自己的檔案就用 files.list，不用宣告。 */
+  listFiles(options?: ListOptions): Promise<{ files: FileInfo[]; total: number }>
+  /**
+   * 檔案的網址，可以直接放在 <img src>、<video src> 或 <a href>。可以給 FileInfo，也可以給檔案欄 links() 拆開的一筆。
+   * 圖片、影片、聲音和 PDF 會直接顯示，其他的（包括 SVG 和 HTML）一律下載。網址會過期，要用時再呼叫，不要存起來。
+   */
+  fileUrl(file: { id: string; version?: number }, options?: { download?: boolean }): string
   /** 任何一個節點有變、被刪除或還原，就呼叫一次。 */
   watch(ids: NodeId[], onChange: () => void): () => void
   /** React hook：查一張表，資料有變時自動更新。只給編號就是資料庫的第一張表。 */
   useRows(from: NodeId | { database: NodeId; table: string }, options?: QueryOptions): RowsState
+  /** React hook：這個 APP 自己的檔案，有變時自動更新。 */
+  useFiles(options?: ListOptions): FilesState
 }

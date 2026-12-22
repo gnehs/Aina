@@ -220,6 +220,8 @@ function describeFiles(c: Change): string {
   const name = titleOf(first?.after ?? null) ?? text.history.untitledRow
   const what = files.length === 1 ? d.fileOne(name) : d.fileMany(files.length)
   switch (c.action) {
+    case 'files.start_own_upload':
+      return d.appFolderMade(String(c.rows[0]?.after?.folder ?? ''))
     case 'files.upload': {
       const version = first?.after?.version
       return typeof version === 'number' && version > 1 ? d.fileVersion(name, version) : d.fileAdded(name)

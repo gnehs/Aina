@@ -21,7 +21,7 @@ const MB = 1024 * 1024
 export function sdkDeclaration(): string {
   const types = readFileSync(sdkTypes, 'utf8')
   const body = types.slice(types.indexOf('*/') + 2).trim()
-  const names = [...(body.match(/export interface Sdk \{[\s\S]*?\n\}/)?.[0] ?? '').matchAll(/^ {2}(\w+)\(/gm)].map(
+  const names = [...(body.match(/export interface Sdk \{[\s\S]*?\n\}/)?.[0] ?? '').matchAll(/^ {2}(\w+)[(:]/gm)].map(
     (m) => m[1],
   )
   const indented = body.replace(/^(?=.)/gm, '  ')
@@ -33,7 +33,7 @@ const agents = `# 這個 repo 是什麼
 
 Aina 專案裡的 APP。每個 \`apps/<名稱>/\` 是一個 APP，對應樹上一個「APP」節點。\`git push\` 到 main 之後，平台自動建成靜態檔；人在 Aina 預覽，按上線後才會給其他人用。
 
-沒有伺服器端程式。資料放在 Aina 的資料庫、文件和試算表，用 \`@aina/sdk\` 讀寫。
+沒有伺服器端程式。資料放在 Aina 的資料庫和試算表，檔案放在這個 APP 自己的資料夾，用 \`@aina/sdk\` 讀寫。文件只能讀。
 
 ## 資料夾
 
@@ -52,14 +52,14 @@ Aina 專案裡的 APP。每個 \`apps/<名稱>/\` 是一個 APP，對應樹上�
 \`\`\`json
 {
   "read": ["nd_只讀的節點"],
-  "write": ["nd_要寫入的資料庫"],
+  "write": ["nd_要寫入的資料庫或試算表"],
   "files": false
 }
 \`\`\`
 
-- 沒寫的節點，APP 讀不到，也寫不進去。\`write\` 只能放資料庫，寫了就能讀。
+- 沒寫的節點，APP 讀不到，也寫不進去。\`write\` 只能放資料庫和試算表，寫了就能讀。
 - 節點編號用 MCP 的 \`get_project\` 查，資料庫有哪些表和欄位用 \`list_tables\` 查。宣告一個資料庫，裡面的表就都能用。
-- 要讀檔案庫就把 \`files\` 設成 true。
+- 這個 APP 自己上傳的檔案不用宣告。要讀檔案庫其他地方才把 \`files\` 設成 true，那些只能讀。
 
 ## 讀寫資料庫
 
@@ -104,10 +104,109 @@ await database(trip).writeTables([
 - 不指定表的 \`database(id).query()\` 和 \`useRows(id)\` 用的是建立資料庫時的第一張表。
 - 統計和跨表的查詢用 \`sql()\`，表名用 \`tables()\` 的 \`sql\`。
 - 關聯連到別的資料庫時，那個資料庫也要寫進 \`read\`，不然那一欄是空的。別的表連過來的欄位（\`readOnly\`）不能寫，要改 \`writeTo\` 說的那一欄。
-- 檔案欄位要有 \`files: true\` 才讀得到。\`fileUrl\` 要的 \`version\` 用 \`listFiles\` 查。
+- 檔案欄位只看得到這個 APP 自己的檔案，有 \`files: true\` 才看得到全部。看不到的不會出現在格子裡，寫入時也會原封不動留著。
 - 讀寫都用打開 APP 的那個人的權限，修改紀錄寫「誰，透過這個 APP」。所以寫入可能被拒絕，錯誤的 \`message\` 可以直接顯示。
-- 預覽還沒上線的版本時只能讀。用 \`me()\` 的 \`canWrite\` 決定要不要顯示寫入的按鈕。
+- 預覽還沒上線的版本時只能讀。用 \`me()\` 的 \`canWrite\` 決定要不要顯示寫入和上傳的按鈕。
 - 擁有者可以把 APP 開放給有連結的人，不用登入。他們只能讀擁有者同意過的資料，其他的回 \`not_found\`；\`me()\` 的 \`id\` 和 \`name\` 是 null。給人看的說明不要假設一定有名字。
+
+## 檔案
+
+每個 APP 在檔案庫裡有一個自己的資料夾，第一次上傳時自動建立。人在檔案庫裡看得到，也會改名、搬移和刪除裡面的檔案。
+
+| 要做什麼 | 怎麼寫 |
+|---|---|
+| 上傳 | \`await files.upload(file, { folder: '照片', onProgress })\`，回傳的 \`id\` 寫進檔案欄 |
+| 列出，並自動更新 | \`useFiles({ folder: '照片' })\` |
+| 改名、刪除 | \`files.rename(id, name)\`、\`files.remove(id)\` |
+| 顯示、下載 | \`<img src={fileUrl(photo)}>\`、\`<a href={fileUrl(photo, { download: true })}>\` |
+
+選照片、上傳、寫進一列，再列出來：
+
+\`\`\`tsx
+import { database, fileUrl, files, links, type Me, me, useRows } from '@aina/sdk'
+import '@aina/sdk/style.css'
+import { type ChangeEvent, useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+
+// 寫在 aina.json 的 write。「照片」是檔案欄。
+const trips = 'nd_…'
+
+function App() {
+  const { data, error, refresh } = useRows(trips)
+  const [person, setPerson] = useState<Me | null>(null)
+  const [progress, setProgress] = useState<number | null>(null)
+  const [problem, setProblem] = useState('')
+  useEffect(() => {
+    void me().then(setPerson)
+  }, [])
+
+  const add = async (e: ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget
+    const [photo] = input.files ?? []
+    if (!photo) return
+    setProblem('')
+    setProgress(0)
+    try {
+      const saved = await files.upload(photo, {
+        folder: '照片',
+        onProgress: (sent, total) => setProgress(total ? sent / total : 1),
+      })
+      await database(trips).insert({ 名稱: photo.name, 照片: [saved.id] })
+      refresh()
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e))
+    }
+    setProgress(null)
+    input.value = ''
+  }
+
+  return (
+    <main>
+      <h1>相片牆</h1>
+      {person?.canWrite ? (
+        <label>
+          加照片 <input type="file" accept="image/*" disabled={progress !== null} onChange={add} />
+        </label>
+      ) : null}
+      {progress === null ? null : <progress value={progress} aria-label="上傳進度" />}
+      {problem || error ? <p className="error" role="alert">{problem || error?.message}</p> : null}
+      <ul>
+        {data?.rows.map((row) => (
+          <li key={row.rowId}>
+            {row.cells['名稱']}
+            {links(row.cells['照片']).map((photo) => (
+              <img key={photo.id} src={fileUrl(photo)} alt={photo.name} width={240} loading="lazy" />
+            ))}
+          </li>
+        ))}
+      </ul>
+    </main>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(<App />)
+\`\`\`
+
+- 一次選很多個就 \`await Promise.all([...input.files].map((f) => files.upload(f)))\`，SDK 會排隊。
+- 同名的檔案兩個都留著，後來的叫「名稱 (2)」。要換掉原本的內容就加 \`replace: true\`，舊版本人還看得到。
+- 取消用 \`AbortController\`，把 \`signal\` 傳給 \`upload\`。
+- 資料夾的名稱和位置會被人改，程式裡只用子資料夾，不要寫死外層的名稱。
+- SVG 和 HTML 只能下載，不能顯示。
+
+## 試算表
+
+\`\`\`tsx
+import { readSheet, sheetTabs, writeSheet } from '@aina/sdk'
+
+const budget = 'nd_…'
+const [tab] = await sheetTabs(budget)
+const { values } = await readSheet(budget, tab.name, 'A1:B10')
+await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
+\`\`\`
+
+- \`values\` 的列數和欄數要和範圍一樣。\`=\` 開頭的是公式，\`null\` 是清空。
+- 寫入前先讀。讀取之後有人改過那些格子或插入了列，會丟出 \`code\` 是 \`conflict\` 的錯誤，什麼都沒寫。重新讀取，再決定寫到哪裡。
+- 要一列一列新增的資料放資料庫，不要放試算表。
 
 ## 畫面
 
