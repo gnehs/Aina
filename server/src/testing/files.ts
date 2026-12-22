@@ -10,6 +10,27 @@ export type Listed = { basis: number; total: number; files: FileInfo[]; usage: {
 export const bytesOf = (content: string | Uint8Array): Uint8Array<ArrayBuffer> =>
   typeof content === 'string' ? new TextEncoder().encode(content) : new Uint8Array(content)
 
+/** A connection that brings `content` and then neither goes on nor ends. `taken`: the server has written that and asks for more. */
+export function hangingAfter(content: string) {
+  const asked = Promise.withResolvers<void>()
+  let pulls = 0
+  let cancelled = false
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(c) {
+        if (pulls++ === 0) return c.enqueue(bytesOf(content))
+        asked.resolve()
+        return new Promise(() => undefined)
+      },
+      cancel() {
+        cancelled = true
+      },
+    },
+    { highWaterMark: 0 },
+  )
+  return { body, taken: asked.promise, cancelled: () => cancelled }
+}
+
 /** Many rows of the list in one write, with no content behind them: for tests of how the list is arranged. */
 export function putFiles(
   w: World,
