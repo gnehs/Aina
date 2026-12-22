@@ -1,19 +1,11 @@
-import {
-  Dialog,
-  DialogBackdrop,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@ui-sdk/react/dialog'
-import { useEffect, useId, useState } from 'react'
+import { Button, Dialog, DialogClose, Field, Form, Inline, RadioGroup, Select } from '@aina/ui'
+import { useEffect, useState } from 'react'
 import { ApiError, api } from '../api/client'
 import type { Output } from '../api/contract'
 import { notify } from '../state/feedback'
 import { recallView } from '../state/lastView'
 import { text } from '../text'
 import { type ExportTarget, setPanel, useExportTarget, usePanel } from './overlays'
-import '../styles/auth.css'
 
 const t = text.exporting
 
@@ -44,19 +36,16 @@ export default function ExportDialog() {
     <Dialog
       open={open}
       onOpenChange={(o) => setPanel('export', o)}
-      onOpenChangeComplete={(o) => !o && setTurn((n) => n + 1)}
+      onClosed={() => setTurn((n) => n + 1)}
+      title={target ? t.title(target.name) : ''}
     >
-      <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog">
-        {target ? <ExportForm key={`${target.nodeId}:${turn}`} target={target} /> : null}
-      </DialogContent>
+      {target ? <ExportForm key={`${target.nodeId}:${turn}`} target={target} /> : null}
     </Dialog>
   )
 }
 
 function ExportForm({ target }: { target: ExportTarget }) {
   const { projectId, nodeId, kind } = target
-  const id = useId()
   const [format, setFormat] = useState<Format>(kind === 'doc' ? 'docx' : 'xlsx')
   const [tabs, setTabs] = useState<readonly string[]>([])
   const [tab, setTab] = useState('')
@@ -109,106 +98,75 @@ function ExportForm({ target }: { target: ExportTarget }) {
     setBusy(false)
   }
 
+  if (done)
+    return (
+      <div className="form">
+        <p role="status">
+          {t.started(done.name)}
+          {t.leftOut}
+        </p>
+        <ul className="export-lost">
+          {done.lost.map((l) => (
+            <li key={l.what}>
+              {l.what}
+              {l.where.length ? <span>{t.where(l.where)}</span> : null}
+            </li>
+          ))}
+        </ul>
+        <Inline end>
+          <Button onClick={() => download(done)}>{t.again}</Button>
+          <DialogClose variant="primary">{t.close}</DialogClose>
+        </Inline>
+      </div>
+    )
   return (
-    <>
-      <DialogTitle className="dialog-title">{t.title(target.name)}</DialogTitle>
-      {done ? (
-        <div className="form">
-          <DialogDescription role="status">
-            {t.started(done.name)}
-            {t.leftOut}
-          </DialogDescription>
-          <ul className="export-lost">
-            {done.lost.map((l) => (
-              <li key={l.what}>
-                {l.what}
-                {l.where.length ? <span>{t.where(l.where)}</span> : null}
-              </li>
+    <Form onSubmit={submit}>
+      <RadioGroup
+        label={t.format}
+        name="format"
+        value={format}
+        onChange={setFormat}
+        options={formats[kind].map((f) => ({
+          value: f,
+          label: t.formats[f].name,
+          hint: kind === 'database' && f === 'xlsx' ? t.typedHint : t.formats[f].hint,
+        }))}
+      />
+      {kind === 'sheet' && format === 'csv' && tabs.length > 1 ? (
+        <Field label={t.tab}>
+          <Select name="tab" value={tab} onChange={(e) => setTab(e.currentTarget.value)}>
+            <option value="">{t.firstTab}</option>
+            {tabs.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
             ))}
-          </ul>
-          <div className="dialog-actions">
-            <button type="button" className="button" onClick={() => download(done)}>
-              {t.again}
-            </button>
-            <DialogClose className="button primary" type="button">
-              {t.close}
-            </DialogClose>
-          </div>
-        </div>
-      ) : (
-        <form
-          className="form"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (!busy) void submit()
-          }}
-        >
-          <fieldset className="choices">
-            <legend className="field-label">{t.format}</legend>
-            {formats[kind].map((f) => (
-              <label key={f} className="choice">
-                <input type="radio" name="format" value={f} checked={format === f} onChange={() => setFormat(f)} />
-                <span>
-                  {t.formats[f].name}
-                  <span className="field-hint">
-                    {kind === 'database' && f === 'xlsx' ? t.typedHint : t.formats[f].hint}
-                  </span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-          {kind === 'sheet' && format === 'csv' && tabs.length > 1 ? (
-            <div className="field">
-              <label className="field-label" htmlFor={`${id}-tab`}>
-                {t.tab}
-              </label>
-              <select
-                id={`${id}-tab`}
-                name="tab"
-                className="input select"
-                value={tab}
-                onChange={(e) => setTab(e.target.value)}
-              >
-                <option value="">{t.firstTab}</option>
-                {tabs.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : null}
-          {kind === 'database' ? (
-            <fieldset className="choices">
-              <legend className="field-label">{t.rows}</legend>
-              {[false, true].map((view) => (
-                <label key={String(view)} className="choice">
-                  <input
-                    type="radio"
-                    name="rows"
-                    checked={currentView === view}
-                    onChange={() => setCurrentView(view)}
-                  />
-                  <span>{view ? t.currentView : t.everything}</span>
-                </label>
-              ))}
-            </fieldset>
-          ) : null}
-          {error ? (
-            <p className="field-error" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <div className="dialog-actions">
-            <DialogClose className="button" type="button">
-              {t.cancel}
-            </DialogClose>
-            <button type="submit" className="button primary" disabled={busy}>
-              {busy ? t.making : t.download}
-            </button>
-          </div>
-        </form>
-      )}
-    </>
+          </Select>
+        </Field>
+      ) : null}
+      {kind === 'database' ? (
+        <RadioGroup
+          label={t.rows}
+          name="rows"
+          value={currentView ? 'view' : 'all'}
+          onChange={(v) => setCurrentView(v === 'view')}
+          options={[
+            { value: 'all', label: t.everything },
+            { value: 'view', label: t.currentView },
+          ]}
+        />
+      ) : null}
+      {error ? (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <Inline end>
+        <DialogClose>{t.cancel}</DialogClose>
+        <Button type="submit" variant="primary" busy={busy}>
+          {busy ? t.making : t.download}
+        </Button>
+      </Inline>
+    </Form>
   )
 }

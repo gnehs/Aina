@@ -1,12 +1,5 @@
+import { Button, Dialog, DialogClose, Field, Form, Inline, Input } from '@aina/ui'
 import { isComposing } from '@ui-sdk/core'
-import {
-  Dialog,
-  DialogBackdrop,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@ui-sdk/react/dialog'
 import { useState } from 'react'
 import { notify } from '../state/feedback'
 import { navigate } from '../state/router'
@@ -43,55 +36,35 @@ export default function NewProjectDialog() {
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => setPanel('newProject', o)} onOpenChangeComplete={(o) => !o && reset()}>
-      <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog">
-        <DialogTitle className="dialog-title">{text.newProject.title}</DialogTitle>
-        <DialogDescription className="dialog-description">{text.newProject.description}</DialogDescription>
-        <form
-          className="form"
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (!busy) void submit()
-          }}
-        >
-          <div className="field">
-            <label className="field-label" htmlFor="project-name">
-              {text.newProject.name}
-            </label>
-            <input
-              id="project-name"
-              className="input"
-              value={name}
-              autoComplete="off"
-              placeholder={text.newProject.namePlaceholder}
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? 'project-name-error' : undefined}
-              onChange={(e) => {
-                setName(e.target.value)
-                setError(null)
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && isComposing(e)) e.preventDefault()
-              }}
-            />
-            {error ? (
-              <p id="project-name-error" className="field-error">
-                {error}
-              </p>
-            ) : null}
-          </div>
-          <div className="dialog-actions">
-            <DialogClose className="button" type="button">
-              {text.newProject.cancel}
-            </DialogClose>
-            <button type="submit" className="button primary" disabled={busy}>
-              {busy ? text.newProject.creating : text.newProject.create}
-            </button>
-          </div>
-        </form>
-      </DialogContent>
+    <Dialog
+      open={open}
+      onOpenChange={(o) => setPanel('newProject', o)}
+      onClosed={reset}
+      title={text.newProject.title}
+      description={text.newProject.description}
+    >
+      <Form noValidate onSubmit={submit}>
+        <Field label={text.newProject.name} error={error}>
+          <Input
+            value={name}
+            autoComplete="off"
+            placeholder={text.newProject.namePlaceholder}
+            onChange={(e) => {
+              setName(e.currentTarget.value)
+              setError(null)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && isComposing(e)) e.preventDefault()
+            }}
+          />
+        </Field>
+        <Inline end>
+          <DialogClose>{text.newProject.cancel}</DialogClose>
+          <Button type="submit" variant="primary" busy={busy}>
+            {busy ? text.newProject.creating : text.newProject.create}
+          </Button>
+        </Inline>
+      </Form>
     </Dialog>
   )
 }
