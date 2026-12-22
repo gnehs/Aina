@@ -293,6 +293,12 @@ export const text = {
     sweepFailed: '清除逾期的上傳失敗',
     badMegabytes: (name: string, value: string) =>
       `${name} 看不懂：「${value}」。請填一個正整數，單位是 MB（例如 2048）`,
+    badMasterKey: (from: string) =>
+      `${from} 不是可以用的主金鑰。要 32 bytes，寫成 64 個十六進位字元或 base64，例如 openssl rand -hex 32 的結果。伺服器沒有啟動，也沒有動到任何資料`,
+    noMasterKeyFile: (path: string) =>
+      `找不到主金鑰 ${path}（AINA_MASTER_KEY_FILE）。請確認檔案掛進來了，或拿掉這個設定`,
+    secretsUnreadable: (names: readonly string[]) =>
+      `主金鑰換過了，這些設定解不開，要重新填：${names.join('、')}。如果不是故意換的，請把原本的 master.key 放回去再重新啟動`,
     usage: (commands: string) => `用法：bun run --cwd server <指令> [參數]\n指令：${commands}`,
     badOidcIssuer: (value: string) =>
       `AINA_OIDC_ISSUER 要填身分服務的網址，例如 https://id.example.com，現在是「${value}」`,

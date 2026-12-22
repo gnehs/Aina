@@ -550,6 +550,14 @@ CREATE TABLE app_access (
 );
 CREATE INDEX app_access_project ON app_access(project_id);
 
+-- migrations/aina/0018_server_secrets.sql
+-- 屬於這台伺服器、要保密的設定，例如 SSO 的 client secret。sealed 是用主金鑰加密的內容（store/vault.ts）。
+CREATE TABLE server_secrets (
+  name       TEXT PRIMARY KEY,                   -- 用途，例如 sso.client_secret
+  sealed     TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+) WITHOUT ROWID;
+
 -- ===================================================================
 -- projects/<id>/data.db：內容。跟著倒回。平台的表以 _aina_ 開頭。
 -- ===================================================================

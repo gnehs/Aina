@@ -48,7 +48,9 @@ import { createPointSchedule } from './snapshots/schedule'
 import { type AinaDb, createAinaDb } from './store/aina-db'
 import { dataPaths, pathsOfExisting } from './store/paths'
 import { createProjectStores } from './store/project-store'
+import { createServerSecrets } from './store/server-secrets'
 import { openDb } from './store/sqlite'
+import { createVault, loadMasterKey } from './store/vault'
 import { createLink as createTerminalLink } from './terminal/link'
 
 const MB = 1024 * 1024
@@ -146,6 +148,8 @@ export type SiteOptions = {
   /** Shorter waits for tests. */
   ssoTiming?: Parameters<typeof createSso>[2]['timing']
   fileLimits?: Partial<FileLimits>
+  /** Where the master key comes from when it is not the data folder's own file (store/vault.ts). */
+  masterKey?: Record<string, string | undefined>
   /** Settings of the browser part, or null (tests that do not need it) for none at all. */
   browser?: Record<string, string | undefined> | null
   /** Another way to the browser program. Tests give one that answers by itself. */
@@ -178,12 +182,17 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   const now = site.now ?? (() => new Date())
   const everywhere = dataPaths(dataDir)
   mkdirSync(everywhere.root, { recursive: true })
+  // Before anything is opened or migrated: with a wrong key the server does not start and touches nothing.
+  const vault = createVault(loadMasterKey(everywhere.masterKey, site.masterKey ?? {}))
   const ainaFile = openDb(everywhere.ainaDb)
   // What is deleted from it, a project's rows above all, does not stay readable in the file.
   ainaFile.run('PRAGMA secure_delete = ON')
   const paths = pathsOfExisting(everywhere, (id) => aina.project(id) !== null)
   migrate(ainaFile, loadMigrations(srcRoot, 'aina'), preMigrationCopier(paths.preMigration, 'aina'))
   const aina = createAinaDb(ainaFile)
+  const serverSecrets = createServerSecrets(ainaFile, vault)
+  const lost = serverSecrets.unreadable()
+  if (lost.length) console.warn(text.cli.secretsUnreadable(lost))
   const migrations = { project: loadMigrations(srcRoot, 'project'), log: loadMigrations(srcRoot, 'log') }
   const stores = createProjectStores({
     paths,
@@ -427,6 +436,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   return {
     paths: everywhere,
     aina,
+    serverSecrets,
     stores,
     gate,
     services,
