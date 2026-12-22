@@ -65,6 +65,8 @@ export const layers: readonly Layer[] = [
 /** Packages that may be imported only from the listed files or folders. */
 export const packageHomes: Readonly<Record<string, readonly string[]>> = {
   'bun:sqlite': ['store/sqlite.ts'],
+  // Calls into the system by hand: what a child locks itself in with, and what a program uses on a Mac.
+  'bun:ffi': ['isolate/', 'programs/footprint.ts', 'testing/'],
   hono: ['adapters/http.ts'],
   '@hono/bun': ['main.ts'],
   '@modelcontextprotocol/sdk': ['adapters/mcp.ts', 'testing/'],

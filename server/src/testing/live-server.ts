@@ -5,8 +5,13 @@ import { join } from 'node:path'
 
 export type LiveServer = Awaited<ReturnType<typeof startLiveServer>>
 
-export async function startLiveServer(dir: string, env: Record<string, string>) {
-  const proc = Bun.spawn([process.execPath, join(import.meta.dir, '..', 'main.ts')], {
+export async function startLiveServer(
+  dir: string,
+  env: Record<string, string>,
+  /** Around the command that starts it. */
+  within: (command: string[]) => string[] = (command) => command,
+) {
+  const proc = Bun.spawn(within([process.execPath, join(import.meta.dir, '..', 'main.ts')]), {
     env: { ...process.env, AINA_DATA: dir, PORT: '0', AINA_ORIGIN: '', ...env },
     stdout: 'pipe',
     stderr: 'pipe',
@@ -17,7 +22,8 @@ export async function startLiveServer(dir: string, env: Record<string, string>) 
   }
   void read(proc.stdout)
   void read(proc.stderr)
-  for (let i = 0; i < 200 && !/listening on (\S+)/.test(log); i++) await Bun.sleep(50)
+  // As long as a slow machine takes. One that failed to start is not waited for.
+  for (let i = 0; i < 1200 && proc.exitCode === null && !/listening on (\S+)/.test(log); i++) await Bun.sleep(50)
   const base = log.match(/listening on (\S+)/)?.[1] ?? ''
   type Who = { readonly token: string } | { readonly cookie: string }
   const headersOf = (who: Who) =>

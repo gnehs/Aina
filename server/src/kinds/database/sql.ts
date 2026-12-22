@@ -198,6 +198,7 @@ function known(tables: readonly Table[], read: readonly Table[]): string {
 
 function refuse(r: Extract<SqlAnswer, { ok: false }>, tables: readonly Table[], read: readonly Table[]): never {
   if (r.why === 'busy') return fail.notAllowed(t.busy)
+  if (r.why === 'unconfined') return fail.notAllowed(text.isolate.off)
   const because = (message: string) => fail.invalid([{ path: 'sql', message }])
   if (r.why === 'sql')
     return because(t.failed(r.message, known(tables, r.message.includes('no such table') ? [] : read)))

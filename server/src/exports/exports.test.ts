@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { createWriteStream } from 'node:fs'
 import { join } from 'node:path'
 import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
@@ -238,7 +239,8 @@ describe('a sheet', () => {
       notes: [],
       rules: [],
     })
-    const lost = await writeWorkbook(out, names.map(tab), [
+    const file = createWriteStream(out)
+    const lost = await writeWorkbook(file, names.map(tab), [
       [0, 0, 0, { v: '=HYPERLINK(1)', t: 1 }],
       [0, 0, 1, { v: 'a\u0001b\ud800', t: 1 }],
       [0, 0, 2, { v: 'x'.repeat(33_000), t: 1 }],
@@ -246,6 +248,7 @@ describe('a sheet', () => {
       [0, 0, 4, { v: '00123', t: 4 }],
       [1, 0, 0, { f: `='${names[0]}'!D1` }],
     ])
+    await new Promise<void>((done) => file.end(() => done()))
     const read = new ExcelJS.Workbook()
     await read.xlsx.readFile(out)
     const [a, b, c] = read.worksheets

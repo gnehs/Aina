@@ -59,4 +59,4 @@ export const jobs = {
     }),
 }
 
-serve(jobs)
+await serve(jobs)

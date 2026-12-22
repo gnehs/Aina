@@ -8,7 +8,7 @@ import type { FileVersion } from '../actions/files'
 import { fail } from '../core/errors'
 import type { FileId } from '../core/ids'
 import { text } from '../core/text'
-import type { JobResult } from '../isolate/pool'
+import type { JobFiles, JobResult } from '../isolate/pool'
 import { isolate } from '../isolate/pool'
 import type { ImportJobs } from './child'
 import type { Answer, Encoding, Format, ImportKind, Lost } from './shape'
@@ -22,10 +22,15 @@ export const child = isolate<ImportJobs>({
   maxMemoryMb: 2048,
 })
 
+/** The one file the child may ask for. */
+export const given = (source: { readonly path: string }): JobFiles => ({ read: [source.path] })
+
 /** What the child made of the file, or the refusal in the person's words. */
 export function answered<T>(r: JobResult<Answer<T>, unknown>): { readonly value: T; readonly lost: readonly Lost[] } {
-  if (!r.ok)
+  if (!r.ok) {
+    if (r.why === 'unconfined') return fail.notAllowed(text.isolate.off)
     return fail.notAllowed(r.why === 'busy' ? text.imports.unreadable.busy : text.imports.unreadable.tooComplex)
+  }
   return r.value.ok ? r.value : fail.notAllowed(r.value.message)
 }
 

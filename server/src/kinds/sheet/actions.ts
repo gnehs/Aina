@@ -347,7 +347,10 @@ async function prepareEdit(
   const tab = pickTab(model, tabName)
   const edit = plan(tab)
   const r = await runEdit(model, tab.id, edit, owner)
-  if (!r.ok) return fail.notAllowed(r.why === 'busy' ? text.sheet.calc.busyEdit : text.sheet.calc.editFailed)
+  if (!r.ok) {
+    if (r.why === 'unconfined') return fail.notAllowed(text.isolate.off)
+    return fail.notAllowed(r.why === 'busy' ? text.sheet.calc.busyEdit : text.sheet.calc.editFailed)
+  }
   return { ...r, readAt, tab: tab.id, rect: edit.kind === 'values' ? edit.rect : null }
 }
 

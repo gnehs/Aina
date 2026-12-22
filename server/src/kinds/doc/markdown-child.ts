@@ -26,4 +26,4 @@ const jobs = {
 }
 export type MarkdownJobs = typeof jobs
 
-serve(jobs)
+await serve(jobs)
