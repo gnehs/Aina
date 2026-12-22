@@ -8,6 +8,7 @@ import { createFiles, type FileLimits } from './actions/files'
 import { createInvoke, visibleTo } from './actions/invoke'
 import type { CredentialOps } from './actions/services'
 import { createServices, writeMetaFor } from './actions/services'
+import { createTerminal, type TerminalDeps } from './actions/terminal'
 import { clientAddress, parseTrustedProxies, type TrustedProxies } from './adapters/address'
 import { createAppSite } from './adapters/apps'
 import { uploadFinisher } from './adapters/files'
@@ -46,6 +47,7 @@ import { type AinaDb, createAinaDb } from './store/aina-db'
 import { dataPaths } from './store/paths'
 import { createProjectStores } from './store/project-store'
 import { openDb } from './store/sqlite'
+import { createLink as createTerminalLink } from './terminal/link'
 
 const MB = 1024 * 1024
 /** Defaults for a personal server: a long video fits, and one project cannot fill the disk by itself. */
@@ -149,6 +151,9 @@ export type SiteOptions = {
   browser?: Record<string, string | undefined> | null
   /** Another way to the browser program. Tests give one that answers by itself. */
   browserLink?: BrowserDeps['connect']
+  /** The same two for the terminal. */
+  terminal?: Record<string, string | undefined> | null
+  terminalLink?: TerminalDeps['connect']
   /** Free space on the disk holding a folder. Tests give their own. */
   freeBytes?: (dir: string) => number
 }
@@ -280,28 +285,44 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   })
   const openTo = (who: 'browser' | 'terminal') => () =>
     aina.addresses.all().flatMap(({ host, ports, ...use }) => (use[who] ? [{ host, ports }] : []))
-  const addresses = createAddresses(aina, () => browser.addressesChanged(openTo('browser')()))
+  const addresses = createAddresses(aina, () => {
+    browser.addressesChanged(openTo('browser')())
+    void terminal.addressesChanged()
+  })
+  // `invoke` exists by the time a program beside aina has a file to hand in.
+  const finishUpload: BrowserDeps['finishUpload'] = async (session, projectId, id, reason) => {
+    const done = await uploadFinisher({ files: files.web, invoke, registry })(session, projectId, {
+      id,
+      meta: { reason, taskId: null, model: null },
+    })
+    if (!done) return fail.notFound()
+    if (!done.ok) throw new Abort(done.error)
+    return (done.value as { id: string }).id
+  }
   const browser = createBrowser({
     aina,
     gate,
     files,
     resume: (grantee) => resumeSession(aina, grantee, now()),
-    // `invoke` exists by the time anything has been downloaded.
-    async finishUpload(session, projectId, id, reason) {
-      const done = await uploadFinisher({ files: files.web, invoke, registry })(session, projectId, {
-        id,
-        meta: { reason, taskId: null, model: null },
-      })
-      if (!done) return fail.notFound()
-      if (!done.ok) throw new Abort(done.error)
-      return (done.value as { id: string }).id
-    },
+    finishUpload,
     users: paths.users,
     connect:
       site.browserLink ??
       ((onEvent) =>
         browserLink(site.browser ?? null, { users: paths.users, siteUrl, opened: openTo('browser') }, onEvent)),
     log: (message) => console.warn(message),
+  })
+  const terminal = createTerminal({
+    aina,
+    stores,
+    gate,
+    files,
+    resume: (grantee) => resumeSession(aina, grantee, now()),
+    finishUpload,
+    connect:
+      site.terminalLink ??
+      ((onEvent, onClose) =>
+        terminalLink(site.terminal ?? null, { workspaces: paths.workspaces, siteUrl }, onEvent, onClose)),
   })
   const services = createServices({
     aina,
@@ -315,6 +336,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     exports: exported.project,
     apps: apps.project,
     browser,
+    terminal,
     addresses,
   })
   const invoke = createInvoke({ aina, gate, services })
@@ -363,6 +385,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     visible,
     registry,
     browser,
+    terminal,
     pointSchedule,
     sweepUploads: async () => {
       await exported.sweep()
@@ -398,6 +421,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         apps: createAppSite({ apps, auth: appAuth, invoke, registry, files: files.web, siteUrl }),
         git: createGitRoutes(apps),
         browser,
+        terminal,
         visible,
         config: {
           origins: opts.origins ?? site.origins ?? null,
@@ -414,6 +438,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     },
     close() {
       browser.close()
+      terminal.close()
       stores.closeAll()
       ainaFile.close()
     },
@@ -440,6 +465,27 @@ function browserLink(
   return createLink(
     { socket, ownSocket: ownSocketPath('browser'), users: opts.users, origins, env, opened: opts.opened },
     onEvent,
+  )
+}
+
+/**
+ * How to reach the terminal program. With AINA_TERMINAL_SOCKET it runs beside aina (compose). On a Mac,
+ * where projects are kept apart less well, aina starts it itself, and only when told to.
+ */
+function terminalLink(
+  env: Record<string, string | undefined> | null,
+  opts: { workspaces: string; siteUrl: string },
+  ...on: Parameters<TerminalDeps['connect']>
+) {
+  const socket = env?.AINA_TERMINAL_SOCKET?.trim() || null
+  const here = env?.AINA_TERMINAL?.trim() === 'macos' && process.platform === 'darwin'
+  if (!env || (!socket && !here)) return 'off'
+  const origins = env.AINA_ORIGIN || opts.siteUrl
+  // Beside aina, the terminal program sees only this folder, which has to exist to be mounted.
+  mkdirSync(opts.workspaces, { recursive: true, mode: 0o700 })
+  return createTerminalLink(
+    { socket, ownSocket: ownSocketPath('terminal'), workspaces: opts.workspaces, origins, env },
+    ...on,
   )
 }
 

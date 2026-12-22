@@ -5,6 +5,7 @@ import { sectionOf } from '../domain'
 import { watchBrowsers } from '../state/browsers'
 import { useImportRequest } from '../state/imports'
 import { navigate, useRoute, useSettingsSection } from '../state/router'
+import { terminalActivity } from '../state/terminals'
 import { useUploads } from '../state/uploads'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
@@ -67,6 +68,7 @@ export default function Shell() {
   }, [])
 
   useEffect(watchBrowsers, [])
+  useEffect(terminalActivity.watch, [])
 
   useEffect(() => {
     if (wide) setPanel('drawer', false)

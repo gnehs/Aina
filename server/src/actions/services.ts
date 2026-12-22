@@ -40,6 +40,7 @@ import type { Exports } from './exports'
 import type { Files } from './files'
 import { createSharing, type TokenIssuer } from './sharing'
 import { refuseSimilarName } from './similar'
+import type { Terminal } from './terminal'
 
 /**
  * Platform capabilities handed to `platform` and `account` actions. Each function takes the handle it
@@ -95,6 +96,7 @@ export type ServiceDeps = {
   readonly exports: Exports['project']
   readonly apps: Apps['project']
   readonly browser: Browser
+  readonly terminal: Terminal
   readonly addresses: Addresses
   /** Where people and agents reach this Aina (AINA_ORIGIN, else localhost), without a trailing slash. */
   readonly siteUrl: string
@@ -728,6 +730,7 @@ export function createServices(deps: ServiceDeps) {
       exports: deps.exports,
       apps: deps.apps,
       browser: deps.browser.project,
+      terminal: deps.terminal.project,
     },
     account: {
       projects,
@@ -741,6 +744,7 @@ export function createServices(deps: ServiceDeps) {
       members: { candidates: sharing.members.candidates, notices: sharing.members.notices },
       agents: sharing.agents,
       browser: deps.browser.account,
+      terminal: deps.terminal.account,
       addresses: deps.addresses,
     },
   }

@@ -1,12 +1,15 @@
 /**
- * The live view of a browser over a WebSocket. Text messages are JSON both ways. A picture is one binary
- * message: the header's length (uint32), the header as JSON, then the JPEG.
+ * The live views, of a browser and of a terminal, over a WebSocket. Text messages are JSON both ways. A
+ * picture or a piece of output is one binary message: the header's length (uint32), the header as JSON,
+ * then the JPEG or the bytes.
  *
  * A socket outlives the request that opened it, so who is watching is asked again every second and
  * whenever they send something, not only at the start.
  */
-import type { Browser, LiveSink } from '../actions/browser'
+import type { Browser } from '../actions/browser'
+import type { Terminal } from '../actions/terminal'
 import type { Session } from '../core/actor'
+import type { ProjectId } from '../core/ids'
 import { ProjectIdSchema, z } from '../core/schema'
 
 /** What Bun's ServerWebSocket is to this file. */
@@ -56,7 +59,7 @@ const input = z.discriminatedUnion('type', [
 ])
 /** Comes back with the answer. */
 const ask = z.number().int().min(0)
-const command = z.discriminatedUnion('type', [
+const browserCommand = z.discriminatedUnion('type', [
   z.object({ type: z.literal('watch'), tab: z.string().max(16).nullable() }),
   z.object({ type: z.literal('drawn') }),
   z.object({ type: z.literal('input'), input }),
@@ -82,11 +85,46 @@ const command = z.discriminatedUnion('type', [
   z.object({ type: z.literal('dialog'), accept: z.boolean(), text: z.string().max(2000) }),
 ])
 
+const id = z.string().max(16)
+const terminalCommand = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('watch'), id: id.nullable() }),
+  z.object({ type: z.literal('drawn') }),
+  z.object({ type: z.literal('input'), id, data: z.string().max(100_000) }),
+  z.object({
+    type: z.literal('resize'),
+    id,
+    cols: z.number().int().min(10).max(500),
+    rows: z.number().int().min(4).max(300),
+  }),
+])
+
 export const liveClosed = { code: 4401, reason: 'no longer allowed' } as const
 const recheckMs = 1000
 
+type Sink = {
+  tell(message: object): void
+  show(head: object, body: Uint8Array): void
+  end(): void
+}
+/** What actions/ hands out for one watching person. */
+type Viewer<C> = {
+  command(c: C): void
+  /** Whether they still may. */
+  holds(): boolean
+  close(): void
+}
+
 /** null when this session may not watch this project's browser: the route answers not_found. */
-export function openLive(browser: Browser, session: Session, projectId: string): LiveHandler | null {
+export const openBrowserLive = (browser: Browser, session: Session, projectId: string) =>
+  open(projectId, browserCommand, (id, sink) => browser.live(session, id, sink))
+export const openTerminalLive = (terminal: Terminal, session: Session, projectId: string) =>
+  open(projectId, terminalCommand, (id, sink) => terminal.live(session, id, sink))
+
+function open<C>(
+  projectId: string,
+  command: z.ZodType<C>,
+  watch: (id: ProjectId, sink: Sink) => Viewer<C> | null,
+): LiveHandler | null {
   const id = ProjectIdSchema.safeParse(projectId)
   if (!id.success) return null
   let socket: LiveSocket | null = null
@@ -95,17 +133,17 @@ export function openLive(browser: Browser, session: Session, projectId: string):
     if (socket) socket.send(data)
     else waiting.push(data)
   }
-  const sink: LiveSink = {
+  const sink: Sink = {
     tell: (message) => send(JSON.stringify(message)),
-    show(head, jpeg) {
+    show(head, body) {
       const header = Buffer.from(JSON.stringify(head))
       const length = Buffer.alloc(4)
       length.writeUInt32BE(header.length)
-      send(Buffer.concat([length, header, jpeg]))
+      send(Buffer.concat([length, header, body]))
     },
     end: () => socket?.close(liveClosed.code, liveClosed.reason),
   }
-  const viewer = browser.live(session, id.data, sink)
+  const viewer = watch(id.data, sink)
   if (!viewer) return null
   let checkedAt = Date.now()
   const stillAllowed = () => {

@@ -18,6 +18,7 @@ import { createAddressTable } from './addresses'
 import { createAppTables } from './apps'
 import { createIdentityTables } from './identities'
 import type { Db } from './sqlite'
+import { createTerminalTables } from './terminal'
 
 export type DisabledBy = 'admin' | 'idp'
 export type UserFacts = {
@@ -419,6 +420,7 @@ export function createAinaDb(db: Db) {
     /** Where agent-made web pages are opened, and who is using them (store/apps.ts). */
     apps: createAppTables(db),
     addresses: createAddressTable(db),
+    terminal: createTerminalTables(db),
 
     /**
      * A new account always comes with its notes project, in the same transaction. `id` is given when a
@@ -1058,6 +1060,15 @@ export function createAinaDb(db: Db) {
         const value = fn()
         queueEvent(project, event)
         return value
+      })
+    },
+
+    /** The same for a change that may turn out to change nothing: then nothing is recorded. */
+    withEventIf(project: ProjectId, event: ChangeRecord, fn: () => boolean): boolean {
+      return transaction(() => {
+        const changed = fn()
+        if (changed) queueEvent(project, event)
+        return changed
       })
     },
 

@@ -1,0 +1,409 @@
+/**
+ * The terminal, with a real server, real commands (macOS's sandbox-exec) and a real MCP client. 小安 watches
+ * her agent write a program and run it: the output comes as it is written, in Chinese and in colour. She
+ * stops a command, opens a shell of her own and types in it with the keyboard and an input method, pauses
+ * the agent, lets a site through that a command could not reach. 阿寶, who may only use the project, sees
+ * that something runs and nothing more. Then a phone in the dark theme, and a server that leaves nothing
+ * running.
+ *
+ * Nothing goes to the internet: the site is refused before its name is looked up.
+ *
+ * Screenshots go to web/out/terminal/, the chosen ones to docs/decisions/assets/terminal-*.png. Exits
+ * non-zero on any failed step or console error (CSP violations included).
+ *
+ *   bun run --cwd web verify     build, then check
+ *   VERIFY_PORT=4000 bun scripts/verify-terminal.ts    when the default port is taken
+ */
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { chromium, type Page } from 'playwright'
+import {
+  assert,
+  call,
+  checkIconsOpaque,
+  checkNoOverflow,
+  connect,
+  createScript,
+  dismissToasts,
+  must,
+  setupLink,
+  startServer,
+  stopServer,
+  tool,
+} from './harness'
+import { closeSettings, openSettings, settingsDialog } from './settings'
+
+if (process.platform !== 'darwin') {
+  console.log('\nterminal: skipped, this script runs commands with sandbox-exec, which only macOS has')
+  process.exit(0)
+}
+
+const PORT = Number(process.env.VERIFY_PORT ?? 3986)
+const BASE = `http://localhost:${PORT}`
+const PROJECT = '展覽資料'
+const AGENT = 'Rakazo'
+
+const { step, open, shot, measured, finish } = createScript({
+  name: 'terminal',
+  // The server going away at the end, and a site that is not one.
+  expected: /status of 422|WebSocket connection to .* failed|Failed to load resource: net::ERR_CONNECTION_REFUSED/,
+  pictures: {
+    empty: 'terminal-empty',
+    running: 'terminal-running',
+    failed: 'terminal-failed',
+    shell: 'terminal-shell',
+    blocked: 'terminal-blocked',
+    others: 'terminal-others',
+    settings: 'terminal-settings',
+    history: 'terminal-history',
+    'desktop-dark': 'terminal-desktop-dark',
+    'mobile-dark': 'terminal-mobile-dark',
+    'mobile-shell': 'terminal-mobile-shell',
+  },
+})
+
+const work = mkdtempSync(join(tmpdir(), 'aina-verify-terminal-'))
+const dataDir = join(work, 'data')
+const server = startServer(dataDir, PORT, { AINA_BROWSER: 'off', AINA_TERMINAL: 'macos' })
+
+const commandLines = () =>
+  execFileSync('ps', ['-axo', 'command='], { maxBuffer: 1 << 26 })
+    .toString()
+    .split('\n')
+const sleepers = () => commandLines().filter((l) => /^\S*sleep 4321$/.test(l.trim())).length
+const programs = () => sleepers() + commandLines().filter((l) => l.includes(work)).length
+
+const PROGRAM = `import time
+names = ["入口", "常設展", "特展", "兒童區", "書店"]
+for i, name in enumerate(names, 1):
+    print(f"\\033[32m完成\\033[0m {i}/{len(names)} {name}", flush=True)
+    time.sleep(0.6)
+print("共 5 區，\\033[33m2 區缺照片\\033[0m")
+`
+
+type Ran = { id: string; output: string; exitCode?: number | null; running?: boolean }
+
+/** What the screen shows. xterm.js draws each cell's text into its row. */
+const screenText = (page: Page) => page.locator('.xterm-rows').innerText()
+async function sees(page: Page, what: string, ms = 5000) {
+  const end = Date.now() + ms
+  let text = ''
+  while (Date.now() < end) {
+    text = (await screenText(page).catch(() => '')).replaceAll('\u00a0', ' ')
+    if (text.includes(what)) return
+    await page.waitForTimeout(30)
+  }
+  throw new Error(`「${what}」 is not on the screen:\n${text}`)
+}
+
+try {
+  const setup = await setupLink(server)
+  const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
+  const ann = await open(browser)
+  const { page } = ann
+  let projectId = ''
+  let agentId = ''
+  let paneUrl = ''
+  let mcp: Client | null = null
+  const client = () => {
+    assert(mcp, 'no MCP client')
+    return mcp
+  }
+  const use = async <T = Ran>(name: string, args: Record<string, unknown> = {}) =>
+    must(await tool<T>(client(), name, { projectId, ...args }))
+  const run = (command: string, args: Record<string, unknown> = {}) =>
+    use('run_command', { command, reason: '整理展區清單', ...args })
+  const bar = page.locator('.terminal-bar')
+  const tabs = page.getByRole('tablist', { name: '指令和 shell' })
+  const details = page.locator('.terminal-details')
+
+  await step(page, '小安加入終端機節點，空的時候說明會看到什麼', async () => {
+    await page.goto(setup)
+    await page.locator('input[name="username"]').fill('ann')
+    await page.locator('input[name="displayName"]').fill('小安')
+    await page.getByRole('button', { name: '建立並登入' }).click()
+    await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+    projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
+    await page.goto(`${BASE}/p/${projectId}`)
+    await page.getByRole('main').getByRole('button', { name: '終端機' }).click()
+    await page.getByRole('heading', { name: '還沒有跑過指令' }).waitFor()
+    await page.keyboard.press('Enter')
+    paneUrl = page.url()
+    await shot(page, 'empty')
+  })
+
+  await step(page, 'Agent 寫程式並執行，輸出一邊寫一邊出現，中文和顏色都對', async () => {
+    agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })).id
+    await call(page, 'agents.set_grant', { agentId, projectId, role: 'develop' })
+    const issue = { agentId, name: null, projects: 'all', expiresAt: null }
+    const { token } = await call<{ token: string }>(page, 'agents.issue_token', issue)
+    mcp = await connect(`${BASE}/mcp`, token)
+    await use('write_file', { path: 'areas.py', content: PROGRAM, reason: '寫整理展區的程式' })
+    const { id } = await run('python3 areas.py', { waitSeconds: 0 })
+    await sees(page, '完成 1/5 入口')
+    assert(!(await screenText(page)).includes('書店'), 'the output came all at once')
+    await bar.getByText(new RegExp(`${AGENT}.*執行中`)).waitFor()
+    await page.getByRole('treeitem', { name: /Agent 正在跑指令/ }).waitFor()
+    await sees(page, '完成 3/5 特展')
+    await shot(page, 'running')
+    await sees(page, '共 5 區，2 區缺照片')
+    await bar.getByText(/完成，\d/).waitFor()
+    const green = await page
+      .locator('.xterm-rows span', { hasText: /^完成$/ })
+      .first()
+      .evaluate((el) => getComputedStyle(el).color)
+    assert(green !== 'rgb(43, 42, 39)', `the colours are blocked: ${green}`)
+    const r = await use('check_command', { id })
+    assert(r.output.includes('共 5 區，2 區缺照片') && !r.output.includes('\u001b'), JSON.stringify(r))
+  })
+
+  await step(page, '輸出到畫面上的延遲', async () => {
+    const took: number[] = []
+    for (let i = 0; i < 6; i++) {
+      const { id } = await run(
+        `for n in 1 2 3; do sleep 0.3; python3 -c 'import time; print(int(time.time()*1000))'; done`,
+        {
+          waitSeconds: 0,
+        },
+      )
+      const seen = await page.evaluate(
+        () =>
+          new Promise<number>((resolve, reject) => {
+            const end = Date.now() + 5000
+            const look = () => {
+              const all = [...(document.querySelector('.xterm-rows')?.textContent ?? '').matchAll(/1\d{12}/g)]
+              const last = Number(all.at(-1)?.[0] ?? 0)
+              if (last > Date.now() - 400) return resolve(Date.now() - last)
+              if (Date.now() > end) return reject(new Error('nothing came'))
+              requestAnimationFrame(look)
+            }
+            look()
+          }),
+      )
+      took.push(seen)
+      await use('check_command', { id })
+    }
+    measured.push(`a program prints → it is on the person's screen: ${took.join(', ')} ms`)
+    assert(Math.max(...took) < 1000, `too slow: ${took}`)
+  })
+
+  await step(page, '失敗的指令看得到代碼，很長的輸出只留頭尾給 Agent', async () => {
+    await run('echo 找不到 photos/hall-2.jpg >&2; exit 2')
+    await bar.getByText(/失敗，代碼 2/).waitFor()
+    await sees(page, '找不到 photos/hall-2.jpg')
+    await shot(page, 'failed')
+    const long = await run('seq 1 60000')
+    assert(long.output.length < 20_000, `${long.output.length} characters to the agent`)
+    await sees(page, '60000', 10_000)
+  })
+
+  await step(page, '小安停止一個指令，Agent 知道是人停的', async () => {
+    const { id } = await run('echo 開始; sleep 4321', { waitSeconds: 0 })
+    await bar.getByText(/執行中/).waitFor()
+    await sees(page, '開始')
+    const at = Date.now()
+    await bar.getByRole('button', { name: '停止' }).click()
+    await bar.getByText(/已停止/).waitFor()
+    measured.push(`press stop → the command has ended: ${Date.now() - at} ms`)
+    const r = await use<Ran & { note?: string }>('check_command', { id })
+    assert(!r.running, JSON.stringify(r))
+    assert(!sleepers(), 'still running')
+  })
+
+  await step(page, '小安開自己的 shell，用鍵盤和中文輸入法打字', async () => {
+    await page.getByRole('button', { name: '開一個 shell' }).click()
+    await bar.getByText('只有你看得到').waitFor()
+    await page.waitForFunction(() => document.activeElement?.classList.contains('xterm-helper-textarea'))
+    await sees(page, '$')
+    await page.keyboard.type('echo ')
+    // At a person's speed: xterm.js reads what was composed a moment after each of these.
+    await ann.cdp.send('Input.imeSetComposition', { text: 'ㄓㄢˇ', selectionStart: 3, selectionEnd: 3 })
+    await page.waitForTimeout(30)
+    await ann.cdp.send('Input.imeSetComposition', { text: '展覽', selectionStart: 2, selectionEnd: 2 })
+    await page.waitForTimeout(30)
+    await ann.cdp.send('Input.insertText', { text: '展覽' })
+    await page.waitForTimeout(30)
+    await page.keyboard.type('$((40+2))')
+    await page.keyboard.press('Enter')
+    await sees(page, '\n展覽42')
+    await page.keyboard.type('ls; stty size')
+    await page.keyboard.press('Enter')
+    await sees(page, 'areas.py')
+    const size = (await screenText(page)).match(/\n(\d+) (\d+)/)
+    assert(size && Number(size[2]) > 60 && Number(size[1]) > 15, `the shell thinks it is ${size?.[0]}`)
+    // Interrupting, and what is on the screen when the window gets narrower.
+    await page.keyboard.type('sleep 4321')
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(200)
+    await page.keyboard.press('Control+c')
+    await sees(page, '^C')
+    await shot(page, 'shell')
+    await page.keyboard.press('F6')
+    const role = await page.evaluate(() => document.activeElement?.getAttribute('role'))
+    assert(role === 'tab', `F6 leaves the focus on ${role}`)
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('Enter')
+    await bar.getByText(/已停止/).waitFor()
+    await tabs.getByRole('tab', { name: '我的 shell' }).click()
+    await sees(page, '展覽42')
+    await bar.getByRole('button', { name: '關閉' }).click()
+    await tabs.getByRole('tab', { name: '我的 shell' }).waitFor({ state: 'detached' })
+  })
+
+  await step(page, '連不到的網站可以當場允許，內網位址由管理員開放、專案勾選', async () => {
+    await openSettings(page, '瀏覽器和終端機')
+    const dialog = settingsDialog(page)
+    await dialog.getByText('可以使用，現在沒有在跑的指令。').waitFor()
+    await dialog.getByRole('heading', { name: '終端機', exact: true }).scrollIntoViewIfNeeded()
+    await dismissToasts(page)
+    await shot(page, 'settings')
+    await closeSettings(page)
+    await call(page, 'admin.open_address', { host: '192.168.50.20', ports: [8123], browser: false, terminal: true })
+    const curl = 'curl -sS -m 10 https://api.example.com/areas'
+    const r = await run(curl)
+    assert(r.output.includes('api.example.com') || r.exitCode !== 0, JSON.stringify(r))
+    await page.locator('.terminal-blocked').getByText('api.example.com').waitFor()
+    await page.getByRole('button', { name: '詳細資訊' }).click()
+    await details.getByRole('heading', { name: '被擋下的連線' }).waitFor()
+    await shot(page, 'blocked')
+    await page.locator('.terminal-blocked').getByRole('button', { name: '允許' }).click()
+    await page.locator('.terminal-blocked').waitFor({ state: 'detached' })
+    await details.getByRole('button', { name: '不再允許 api.example.com' }).waitFor()
+    await details.getByRole('button', { name: '加入 Python' }).click()
+    await details.getByRole('button', { name: '不再允許 files.pythonhosted.org' }).waitFor()
+    await details.getByLabel('允許一個網站').fill('不是網站')
+    await details.getByRole('button', { name: '允許', exact: true }).click()
+    await page.locator('.toast').first().waitFor()
+    await dismissToasts(page)
+    await details.getByRole('checkbox', { name: /192\.168\.50\.20/ }).click()
+    await page.waitForFunction(
+      () => document.querySelector<HTMLInputElement>('.terminal-details input[type="checkbox"]')?.checked,
+    )
+  })
+
+  await step(page, '暫停後 Agent 不能再跑指令，繼續後可以', async () => {
+    const job = await run('sleep 4321', { waitSeconds: 0 })
+    await details.getByRole('button', { name: `暫停 ${AGENT}` }).click()
+    await details.getByRole('button', { name: `讓 ${AGENT} 繼續` }).waitFor()
+    const r = await tool(client(), 'run_command', { projectId, command: 'date', reason: '再試' })
+    assert(!r.ok && r.error.message.includes('暫停'), JSON.stringify(r))
+    // What already runs is hers to stop.
+    await bar.getByText(/執行中/).waitFor()
+    await bar.getByRole('button', { name: '停止' }).click()
+    await bar.getByText(/已停止/).waitFor()
+    await details.getByRole('button', { name: `讓 ${AGENT} 繼續` }).click()
+    await details.getByRole('button', { name: `暫停 ${AGENT}` }).waitFor()
+    assert(!(await use('check_command', { id: job.id })).running, 'still running')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await tabs
+      .getByRole('tab', { name: /areas\.py/ })
+      .click({ timeout: 2000 })
+      .catch(async () => {
+        await details
+          .locator('.terminal-older')
+          .getByRole('button', { name: /areas\.py/ })
+          .click()
+      })
+    await sees(page, '共 5 區')
+    await shot(page, 'desktop-dark')
+    await page.emulateMedia({ colorScheme: 'light' })
+    const icons = await checkIconsOpaque(page)
+    assert(icons.length === 0, icons.join('; '))
+  })
+
+  await step(page, '紀錄裡有跑過的指令和允許的網站', async () => {
+    await page.getByRole('button', { name: '「新終端機」的動作' }).last().click()
+    await page.getByRole('menuitem', { name: '修改紀錄' }).click()
+    const history = page.getByRole('dialog', { name: /修改紀錄/ })
+    await history.getByText(/執行 python3 areas\.py（完成/).waitFor()
+    await history.getByText('允許指令連到 api.example.com').waitFor()
+    await history.getByText('打開 shell').waitFor()
+    assert((await history.getByRole('button', { name: /^撤銷/ }).count()) === 0, 'offers to undo a command')
+    await shot(page, 'history')
+    await history.getByRole('button', { name: '關閉' }).first().click()
+    await history.waitFor({ state: 'detached' })
+  })
+
+  await step(page, '阿寶只有「使用」權限，看不到指令和輸出', async () => {
+    const invite = await call<{ path: string }>(page, 'admin.create_invite', { username: 'bob', isAdmin: false })
+    const bob = await open(browser)
+    await bob.page.goto(BASE + invite.path)
+    await bob.page.locator('input[name="displayName"]').fill('阿寶')
+    await bob.page.locator('input[name="password"]').fill('correct horse battery 8')
+    await bob.page.getByRole('button', { name: '用密碼建立帳號' }).click()
+    await bob.page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+    await call(page, 'members.add', { projectId, username: 'bob', role: 'use' })
+    const { id } = await run('echo 機密; sleep 4321', { waitSeconds: 0 })
+    await bob.page.goto(paneUrl)
+    await bob.page.getByText('有「開發」權限的成員才能看指令和輸出。').waitFor()
+    await bob.page
+      .getByText(/正在跑指令/)
+      .first()
+      .waitFor()
+    const body = await bob.page.getByRole('main').innerText()
+    for (const theirs of ['機密', 'sleep', 'areas.py']) assert(!body.includes(theirs), `sees「${theirs}」`)
+    await shot(bob.page, 'others')
+    await bob.context.close()
+    await use('check_command', { id, stop: true })
+  })
+
+  await step(page, '手機深色：分頁可以滑動，用手指捲動輸出，特殊按鍵能用', async () => {
+    const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
+    const m = phone.page
+    await run('seq 1 200 | sed "s/$/ 號展品/"')
+    await m.goto(paneUrl)
+    await sees(m, '200 號展品')
+    await checkNoOverflow(m, '.terminal-panel')
+    await shot(m, 'mobile-dark')
+    const box = await m.locator('.terminal-screen').boundingBox()
+    assert(box, 'no screen')
+    const at = { x: box.x + 100, y: box.y + 80 }
+    await phone.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
+    for (let i = 1; i <= 10; i++) {
+      await phone.cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: at.x, y: at.y + i * 25 }],
+      })
+    }
+    await phone.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await m.waitForTimeout(200)
+    assert(!(await screenText(m)).includes('200 號展品'), 'a finger does not scroll it')
+    await m.getByRole('button', { name: '開一個 shell' }).tap()
+    await sees(m, '$')
+    await m.locator('.terminal-screen').tap()
+    await m.keyboard.type('ls -a')
+    await phone.cdp.send('Input.insertText', { text: ' 手機' })
+    await m.waitForTimeout(200)
+    await m.getByRole('button', { name: 'Ctrl+C' }).tap()
+    await sees(m, '手機\n~ $')
+    const focused = await m.evaluate(() => document.activeElement?.className)
+    assert(focused === 'xterm-helper-textarea', `the keyboard would close: ${focused}`)
+    await m.getByRole('button', { name: '上', exact: true }).tap()
+    await m.waitForTimeout(200)
+    await shot(m, 'mobile-shell')
+    const small = await m
+      .locator('.terminal-keys button')
+      .evaluateAll((all) => all.filter((b) => b.getBoundingClientRect().height < 36).map((b) => b.textContent))
+    assert(small.length === 0, `too small to press: ${small}`)
+    const icons = await checkIconsOpaque(m)
+    assert(icons.length === 0, icons.join('; '))
+    await phone.context.close()
+  })
+
+  await step(page, '關掉伺服器後沒有留下在跑的東西', async () => {
+    await run('sleep 4321', { waitSeconds: 1 })
+    assert(programs() > 0, 'nothing was running, so this proves nothing')
+    await (mcp as Client | null)?.close()
+    await stopServer(server)
+    await page.waitForTimeout(300)
+    assert(programs() === 0, `${programs()} left`)
+  })
+  await browser.close()
+} finally {
+  if (server.proc.exitCode === null) await stopServer(server)
+  rmSync(work, { recursive: true, force: true })
+}
+finish()

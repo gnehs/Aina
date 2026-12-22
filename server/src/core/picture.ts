@@ -1,7 +1,7 @@
 /** A picture in an action's answer. MCP sends it as an image; everywhere else it is base64 in the JSON. */
 export class Picture {
   constructor(
-    readonly mime: 'image/jpeg',
+    readonly mime: 'image/jpeg' | 'image/png',
     readonly bytes: Uint8Array,
   ) {}
   get base64(): string {

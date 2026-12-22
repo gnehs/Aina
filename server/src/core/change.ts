@@ -92,6 +92,19 @@ export type ChangeDetail =
   | { readonly change: 'app_pushed'; readonly commits: number; readonly message: string }
   /** Which version of a web page is live now, and which was. null: none. */
   | { readonly change: 'app_published'; readonly number: number | null; readonly before: number | null }
+  /** A command that ended. `code`: null when it did not end by itself; `why` is why (terminal/protocol.ts). */
+  | {
+      readonly change: 'terminal_command'
+      readonly text: string
+      readonly code: number | null
+      readonly why: string
+      readonly seconds: number
+    }
+  /** A person's own shell. What they typed is not kept. */
+  | { readonly change: 'terminal_shell'; readonly open: boolean; readonly seconds: number | null }
+  | { readonly change: 'terminal_paused'; readonly agentId: string; readonly name: string; readonly paused: boolean }
+  /** A site or an address that commands may now reach, or no longer. */
+  | { readonly change: 'terminal_reach'; readonly what: string; readonly allowed: boolean }
 
 /** One database cell, by its row's first column and its own column's name; '' means empty. */
 export type DatabaseCellChange = {
@@ -102,12 +115,13 @@ export type DatabaseCellChange = {
 }
 
 /**
- * Who reads each kind of detail in the history. 'everyone': anyone who may read the history. 'people':
+ * Who reads each kind of detail in the history. 'everyone': anyone who may read the history. 'developers':
+ * whoever may develop in the project, agents too; for others the event is left out whole. 'people':
  * agents and automations never get it, and an event carrying it is left out of their history whole,
  * actor included. Agents cannot list who is in a project, so nothing about members or other agents
  * reaches them here either. A new kind of detail does not compile until it is listed.
  */
-export const detailAudience: { readonly [K in ChangeDetail['change']]: 'everyone' | 'people' } = {
+export const detailAudience: { readonly [K in ChangeDetail['change']]: 'everyone' | 'developers' | 'people' } = {
   created: 'everyone',
   lifecycle: 'everyone',
   renamed: 'everyone',
@@ -127,6 +141,10 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: 'everyone
   database: 'everyone',
   app_pushed: 'everyone',
   app_published: 'everyone',
+  terminal_command: 'developers',
+  terminal_shell: 'people',
+  terminal_paused: 'people',
+  terminal_reach: 'people',
 }
 
 const isKnown = (change: unknown): change is ChangeDetail['change'] =>

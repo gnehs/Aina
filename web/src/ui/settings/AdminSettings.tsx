@@ -55,6 +55,7 @@ export function ToolSettings() {
   return (
     <>
       <BrowserSection />
+      <TerminalSection />
       <OpenAddresses />
     </>
   )
@@ -90,6 +91,39 @@ function BrowserSection() {
         </>
       ) : (
         <p>{status.problem}</p>
+      )}
+    </section>
+  )
+}
+
+/** Whether agents can run commands here, and within what limits. */
+function TerminalSection() {
+  const id = useId()
+  const [status, setStatus] = useState<Output<'admin.terminal'> | null>(null)
+  useEffect(() => {
+    api.call('admin.terminal', {}).then(setStatus, reportFailure)
+  }, [])
+  const t = text.terminal.admin
+  const { limits, kind } = status ?? {}
+  return (
+    <section className="account-section" aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`}>{t.title}</h2>
+      <p className="lead">{t.lead}</p>
+      {status === null ? (
+        <p className="muted">{text.admin.loading}</p>
+      ) : status.problem ? (
+        <>
+          <p>{status.problem}</p>
+          {status.detail ? <p className="field-hint">{status.detail}</p> : null}
+        </>
+      ) : (
+        <>
+          <p>
+            {t.ready}，{t.running(status.running)}。
+          </p>
+          {limits ? <p>{t.limits(limits)}</p> : null}
+          {kind === 'macos' ? <p className="field-hint">{text.terminal.macNote}</p> : null}
+        </>
       )}
     </section>
   )

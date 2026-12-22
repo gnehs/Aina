@@ -98,7 +98,8 @@ export const text = {
     moveNode: '把節點搬到另一個父節點底下，或在同一層換位置。after 是要排在誰後面，null 表示排第一個。',
     deleteNode: '刪除一個節點，它底下的節點一起看不到。可以用 restore_node 復原。',
     restoreNode: '復原一個被刪除的節點，連同它底下的節點。',
-    listChanges: '列出專案的修改紀錄，新的在前。',
+    listChanges:
+      '列出專案的修改紀錄，新的在前。kind 填 content 只列內容的修改，填 event 只列跑過的指令、上線這類事件。',
     undo: '撤銷一筆修改或整組任務。那些地方之後被改過時不覆蓋，回傳衝突讓你逐一選擇。',
     createRestorePoint: '為整個專案建立一個還原點。',
     listRestorePoints: '列出專案的還原點，新的在前。',
@@ -241,6 +242,7 @@ export const text = {
     badAppOrigin: (value: string) =>
       `AINA_APP_ORIGIN 看不懂：「${value}」。請填網頁用的網址，其中一段用 {app} 代替，例如 https://{app}-aina.example.com`,
     browserStopFailed: '關閉瀏覽器時出錯',
+    terminalStopFailed: '關閉終端機時出錯',
     sweepFailed: '清除逾期的上傳失敗',
     badMegabytes: (name: string, value: string) =>
       `${name} 看不懂：「${value}」。請填一個正整數，單位是 MB（例如 2048）`,
@@ -844,6 +846,87 @@ export const text = {
     tooMany: (max: number) => `最多 ${max} 筆，請改用網段`,
   },
   terminal: {
+    actions: {
+      run: '在專案的工作資料夾跑一段 shell 指令（bash），回傳結束代碼和輸出。工作資料夾就是 ~，檔案會留著，下次可以接著用。有 Python、git、ffmpeg、qpdf、pdftotext 和 Bun（node、npm 的指令請改用 bun、bunx）；沒有 root，不能安裝系統套件，Python 套件請裝進 venv。最多等 waitSeconds 秒（預設 45，最多 50）；還沒跑完會回傳 running 和 id，用 check_command 接著等，不要重跑。伺服器這類不會結束的指令請設 waitSeconds 為 2，用 minutes 給它時間（預設 10，最多 60）；指令結束時，它在背景啟動的程式也會一起結束。預設連不到任何網站，要連的網域由專案擁有者允許。密碼和金鑰不要放在指令的參數裡。工作資料夾不在還原點裡，要留的成果用 copy_file 存進檔案庫。專案的樹上還沒有終端機時，先用 create_node 建一個 kind 為 terminal 的節點。',
+      check:
+        '看一個還在跑的指令：等到它結束或 waitSeconds 秒（預設 45，最多 50），回傳你還沒讀過的輸出。stop 填 true 會停掉它和它啟動的程式，只能停自己跑的。all 填 true 會從頭回傳輸出。',
+      readFile:
+        '讀工作資料夾裡的一個文字檔，path 從 ~ 算起。line 是從第幾行開始，lines 是最多幾行；檔案還沒讀完時會回傳 next，把它填進 line 接著讀。JPEG 和 PNG 會直接回傳圖片。',
+      writeFile:
+        '寫工作資料夾裡的一個文字檔，path 從 ~ 算起，中間的資料夾會自動建立。給 content 是寫入整個檔案；給 find 和 replace 是只改其中一段，find 必須和檔案的內容完全相同，而且只出現一次，要全部取代就把 all 設為 true。',
+      copyFile:
+        '在檔案庫和工作資料夾之間複製一個檔案。to 填 terminal 是把檔案庫的 fileId 放進工作資料夾，沒給 path 就放在 files/ 裡；to 填 library 是把工作資料夾的 path 存進檔案庫，可以用 folder 和 name 指定位置和名稱，同名的檔案會多一個版本。檔案庫的檔案有版本、能還原，所以成果請存進去。',
+      state: '網頁用：這個專案的終端機現在的樣子：指令、對外清單、被擋下的連線和用量。',
+      openShell: '網頁用：開一個自己的 shell。',
+      stop: '網頁用：停止一個指令或 shell，或整個專案的。',
+      pause: '網頁用：暫停或繼續讓一個 Agent 使用這個專案的終端機。',
+      setSite: '網頁用：允許或不再允許這個專案的指令連到一個網站。',
+      setAddress: '網頁用：允許或不再允許這個專案的指令連到一個管理員開放的內網位址。',
+      overview: '網頁用：哪些專案有 Agent 正在跑指令。',
+      admin: '終端機能不能用、為什麼，以及它的上限。',
+    },
+    notReady: {
+      off: '這台伺服器沒有開啟終端機。請管理員照 README「終端機」一節開啟；只用單一容器的裝法隔不開專案，所以不提供',
+      no_program: '終端機服務沒有回應，所以現在不能用。請管理員照 README「終端機」一節檢查 terminal 服務有沒有啟動',
+      closed: '伺服器正在關閉，請稍後再試',
+      system: '終端機沒有通過啟動時的隔離檢查，所以不提供。請管理員看 terminal 服務的紀錄',
+      no_users:
+        '終端機服務換不了使用者，隔不開專案，所以不提供。請管理員照 README「終端機」一節設定容器的 cap_add，不要用一般使用者執行它',
+      no_network: '終端機服務不能替專案建立自己的網路，所以不提供。請管理員照 README「終端機」一節設定容器的 seccomp',
+      not_apart: '終端機的隔離檢查沒有通過：一個專案讀得到另一個專案的檔案，所以不提供。請管理員看 terminal 服務的紀錄',
+      missing_tools: '終端機服務缺少必要的工具，所以不提供。請管理員改用 README 的映像',
+    },
+    failures: {
+      not_ready: '終端機現在不能用。請稍後再試，還是不行就請管理員看 terminal 服務的紀錄',
+      busy: '同時跑的指令已經到上限。請用 check_command 等前面的結束，或把 stop 設為 true 停掉一個',
+      unknown_command: '沒有這個指令，可能太舊已經清掉，或服務重新啟動過。請重新用 run_command',
+      ended: '這個指令已經結束了',
+      disk_full: '工作資料夾或伺服器的磁碟滿了，沒有寫入。請先刪掉用不到的檔案',
+      no_file: (path: string) => `工作資料夾裡沒有 ${path}。請用 run_command 執行 ls 確認位置`,
+      outside: (path: string) => `${path} 不在工作資料夾裡，或經過指到外面的連結。只能用 ~ 底下的路徑`,
+      not_a_file: (path: string) => `${path} 不是一般的檔案。資料夾請先打包成一個檔案`,
+      not_allowed: (path: string) => `沒有辦法讀寫 ${path}。請用 run_command 執行 ls -l 確認它的權限`,
+      unknown_transfer: '傳送中斷了，請再試一次',
+      timeout: '終端機太久沒有反應，請再試一次',
+      crashed: '終端機服務中途關閉了，正在跑的指令都停了。請再試一次',
+      internal: '終端機發生沒有預期的錯誤，請再試一次',
+    },
+    /** Why a command ended when it did not end by itself. */
+    ended: {
+      stopped: '有人停止了它',
+      timeout: '時間到了，所以停止。需要更久時用 minutes 設定',
+      memory: '專案用的記憶體超過上限，所以停止',
+      disk: '工作資料夾超過上限或磁碟快滿了，所以停止。請先刪掉用不到的檔案',
+      idle: '太久沒有人使用，所以停止',
+      lost: '終端機服務中斷了，不確定它做到哪裡。請先確認目前的狀態再決定要不要重跑',
+    },
+    /** Beside a connection that was turned away: whom to ask. */
+    blocked: {
+      not_listed: '要連這個網站，請專案擁有者在終端機節點的「允許的網站」加上它',
+      not_opened: '這是內網的位址。要先由管理員在「設定」開放給終端機，專案擁有者再在終端機節點允許',
+      aina: '不能從終端機連到 Aina。請用 Aina 的工具讀寫資料',
+      never: '這個位址永遠不開放',
+      stand_in: '伺服器的網路把網站換成了假位址。請管理員設定 AINA_DNS，例如 1.1.1.1',
+    },
+    stillRunning: '還在跑。用 check_command 接著等，或把 stop 設為 true 停掉',
+    shortened: '輸出太長，只留了頭尾。需要全部時，請把輸出存成檔案再用 read_file 分段讀',
+    omitted: (chars: number) => `〔中間省略 ${chars} 個字〕`,
+    dropped: (bytes: number) => `〔中間有 ${sizeText(bytes)} 沒有留下〕`,
+    repeated: (times: number) => `〔同一行再重複 ${times} 次〕`,
+    rules: {
+      noNode: '這個專案的樹上還沒有終端機。請先用 create_node 建一個 kind 為 terminal 的節點，大家才看得到你在做什麼',
+      paused: '已由使用者暫停你使用終端機。請停下來，等使用者告訴你可以繼續再試',
+      notYours: '只能停止自己跑的指令。別人的請使用者在終端機節點停止',
+      notText: (path: string) => `${path} 不是文字檔。請用 run_command 以適合的工具處理，或用 copy_file 存進檔案庫`,
+      tooLong: (path: string) => `${path} 太大，不能這樣讀寫。請用 run_command 以 sed、head 或 python 處理`,
+      notFound: (path: string) => `在 ${path} 找不到 find 的內容。請用 read_file 確認，空白和換行也要完全相同`,
+      foundMany: (times: number) =>
+        `find 的內容出現 ${times} 次。請多給前後文讓它只出現一次，或把 all 設為 true 全部取代`,
+      writeNeeds: '給 content，或同時給 find 和 replace',
+      copyNeeds: (field: string) => `這個方向要給 ${field}`,
+      badSite: '請填網域，例如 github.com、*.pypi.org 或 example.com:8443。內網位址由管理員在「設定」開放',
+      tooManySites: (max: number) => `允許的網站最多 ${max} 個`,
+    },
     /** What a refused connection reads, so the agent knows whom to ask for what. */
     refused: {
       not_listed: (host: string) =>

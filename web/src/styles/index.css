@@ -2106,6 +2106,9 @@ textarea {
   &[data-kind="browser"] {
     --kind-color: light-dark(#b0447a, #ee93bd);
   }
+  &[data-kind="terminal"] {
+    --kind-color: light-dark(#56616e, #a9b6c5);
+  }
   &[data-kind="project"] {
     --kind-color: light-dark(#6b55c0, #ab9cf0);
   }
