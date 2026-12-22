@@ -275,6 +275,9 @@ export type Events = {
   download: {
     profile: ProfileKey
     lane: LaneId
+    tab: TabId
+    /** The ticket of a tab with a page an agent made. */
+    app: string | null
     id: string
     name: string
     size: number

@@ -42,6 +42,19 @@ const pages: Record<string, (port: number) => Response> = {
   '/data': () => Response.json({ body: 'body-of-the-answer' }, { headers: { 'x-hop': 'last' } }),
   '/picture': () => new Response(new Uint8Array(3000), { headers: { 'content-type': 'image/png' } }),
   '/quiet': () => html('<h1>安靜</h1>'),
+  // Everything a page can make longer than anybody would: a million letters each.
+  '/long': () =>
+    html(`<script>
+      const long = 'A'.repeat(1e6)
+      const failing = { [long]() { console.error(new Error('壞').message) } }[long]
+      window.go = async () => {
+        failing()
+        new Worker('data:text/javascript,' + encodeURIComponent('for (let i = 0; i < 100; i++) console.log("w" + i)//') + long)
+        for (let i = 0; i < 30; i++) await fetch('/data', { method: long + i }).catch(() => 0)
+        await fetch('/data', { headers: { [long]: 'x' } }).catch(() => 0)
+        document.title = '說完了'
+      }
+    </script>`),
   '/login': () =>
     html(`<label>密碼 <input type="password" id="p"></label><button type="button" id="go">登入</button><script>
       setInterval(() => console.log('還在'), 100)
@@ -340,6 +353,95 @@ describe.skipIf(!exe)('developer tools', () => {
     await link.ask('interrupt', { profile, lane, human: true })
     expect((await panel(tab)).said.map(textOf)).toContain('登入用的密碼是 horse-battery-8')
     await link.ask('seal', { profile, lane })
+  })
+
+  test('nor by the number of a request', async () => {
+    const tab = await open('/login')
+    await look(tab)
+    const lookAt = (request: number) => look(tab, { show: 'request', request })
+    await press(tab, '後來')
+    const mine = await until(async () => (await look(tab, { show: 'network' })).requests.at(-1))
+    expect((await lookAt(mine.n)).requests).toEqual([mine])
+    await link.ask('interrupt', { profile, lane, human: true })
+    await panel(tab)
+    await answer(tab, { kind: 'run', code: `p.value = 'horse-battery-9'; go.click()` }, 'done')
+    const theirs = await until(async () => (await panel(tab)).requests.find((r) => r.url.includes('login=1')))
+    await link.ask('seal', { profile, lane })
+    expect(await lookAt(theirs.n)).toMatchObject({ requests: [], contents: null })
+  })
+
+  test('tells an agent nothing of what a website sent or was sent', async () => {
+    const tab = await open('/quiet')
+    await look(tab)
+    await link.ask('act', { profile, lane, tab, action: { type: 'reload' }, pass: null })
+    const { requests } = await look(tab, { show: 'network' })
+    const one = await look(tab, { show: 'request', request: requests[0]?.n ?? 0 })
+    expect(one.requests.map((r) => r.url)).toEqual([`${url}/quiet`])
+    expect(one.contents).toBeNull()
+  })
+
+  test('says that a page did not open, also to who looks for errors alone', async () => {
+    const tab = await open('/quiet')
+    await look(tab)
+    const url = 'https://localhost:45999/'
+    const refused = await link.ask('navigate', { profile, lane, tab, url, person: false }).catch((e) => e.code)
+    expect(refused).toBe('refused_address')
+    const { requests } = await look(tab, { show: 'network', level: 'error', since: 0 })
+    expect(requests).toMatchObject([
+      { url, state: 'failed', failure: 'net::ERR_TUNNEL_CONNECTION_FAILED', status: null },
+    ])
+  })
+
+  test('keeps little of what a page makes endlessly long, and goes on answering', async () => {
+    const tab = await open('/long', null, 'owner')
+    await panel(tab)
+    await answer(tab, { kind: 'run', code: 'go()' }, 'done')
+    const { said, requests } = await until(async () => {
+      const p = await panel(tab)
+      return p.requests.length > 30 && p.said.some((e) => e.from) && p
+    })
+    expect(requests.some((r) => r.method.startsWith('AAA'))).toBe(true)
+    expect(JSON.stringify([said, requests]).length).toBeLessThan(300_000)
+    const { n } = requests.at(-1) ?? { n: 0 }
+    expect(JSON.stringify(await answer(tab, { kind: 'detail', n }, 'detail')).length).toBeLessThan(10_000)
+
+    const agents = await open('/long')
+    await look(agents)
+    await link.ask('act', { profile, lane, tab: agents, action: { type: 'reload' }, pass: null })
+    await panel(agents)
+    await link.ask('interrupt', { profile, lane, human: true })
+    await answer(agents, { kind: 'run', code: 'setTimeout(go, 1500)' }, 'done')
+    await link.ask('seal', { profile, lane })
+    await until(async () => (await look(agents, { show: 'network' })).requests.length > 20)
+    for (const show of ['network', 'console'] as const) {
+      const seen = await look(agents, { show })
+      expect(JSON.stringify([seen.lines, seen.requests]).length).toBeLessThan(40_000)
+    }
+  })
+
+  test('lets go of the oldest objects past five thousand', async () => {
+    const tab = await open('/quiet', null, 'owner')
+    await panel(tab)
+    const refs = async () => (await panel(tab)).said.flatMap((e) => e.pieces.flatMap((p) => p.ref ?? []))
+    const log = async (many: number) => {
+      const before = Math.max(0, ...(await refs()))
+      await answer(
+        tab,
+        { kind: 'run', code: `for (let i = 0; i < ${many}; i++) console.log({ i }, { i }, { i })` },
+        'done',
+      )
+      return until(async () => {
+        const all = await refs()
+        return (all.at(-1) ?? 0) > before && all
+      })
+    }
+    const [first = 0] = await log(1)
+    expect((await ask(tab, { kind: 'expand', ref: first })).kind).toBe('properties')
+    await log(900)
+    await log(900)
+    await until(async () => (await ask(tab, { kind: 'expand', ref: first })).kind === 'gone')
+    const newest = (await log(1)).at(-1) ?? 0
+    expect((await ask(tab, { kind: 'expand', ref: newest })).kind).toBe('properties')
   })
 
   test('answers an agent only about its own tabs', async () => {

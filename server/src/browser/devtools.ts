@@ -27,10 +27,15 @@ export const devtoolsPolicy = {
   requests: 500,
   /** Of one message. */
   textChars: 10_000,
+  pieces: 500,
   /** Of all that is kept for a tab. Many long messages leave sooner than a thousand short ones. */
   totalChars: 4_000_000,
   headerChars: 32_000,
+  /** Requests known only by their headers so far. */
+  headersAlone: 50,
   urlChars: 2_000,
+  /** Of what is a word or two unless a page makes it longer: a method, a type, a reason, where it comes from. */
+  wordChars: 300,
   contentChars: 1_000_000,
   /** Objects of the page that can still be opened. Each one is kept alive in the page. */
   handles: 5_000,
@@ -54,8 +59,8 @@ const policy = devtoolsPolicy
 
 /** Whose doing it is. Fixed when it happens: what came of a person's turn is never an agent's to read. */
 type By = 'person' | 'agent'
-type Kept<T> = { entry: T; readonly by: By; readonly chars: number }
-type Line = Kept<ConsoleEntry> & { readonly session: string; readonly exception: string | null; readonly same: string }
+type Kept<T> = { entry: T; readonly by: By; chars: number }
+type Line = Kept<ConsoleEntry> & { readonly session: string; readonly exception: string | null }
 type Ask = Kept<RequestEntry> & {
   readonly track: Track
   readonly startedAt: number
@@ -69,6 +74,8 @@ type Ask = Kept<RequestEntry> & {
 }
 /** One request and the ones it was sent on to. Their events share an id. */
 type Track = {
+  /** Of the headers here, counted once there is a request they belong to. */
+  chars: number
   readonly id: string
   readonly hops: Ask[]
   /** In the order of the hops, but often before them. */
@@ -109,10 +116,13 @@ const levelOf: Readonly<Record<string, Level>> = {
 const withStack = new Set(['error', 'warning', 'trace', 'assert'])
 
 const cutText = (s: string, most: number) => (s.length > most ? `${s.slice(0, most)}…` : s)
+/** Everything a page can put a long text into goes through one of these before it is kept. */
+const word = (s: unknown) => cutText(String(s ?? ''), policy.wordChars)
+const labelOf = (from: From | null): From | null => from && { ...from, name: word(from.name) }
 function cutPieces(pieces: readonly Piece[]): Piece[] {
   let left: number = policy.textChars
   const out: Piece[] = []
-  for (const p of pieces) {
+  for (const p of pieces.slice(0, policy.pieces)) {
     if (left <= 0) break
     out.push(p.text.length > left ? { ...p, text: cutText(p.text, left) } : p)
     left -= p.text.length
@@ -124,12 +134,36 @@ function headersOf(raw: unknown): Header[] {
   const out: Header[] = []
   for (const [name, value] of Object.entries((raw ?? {}) as Record<string, unknown>)) {
     if (left <= 0) break
+    const named = cutText(name, policy.wordChars)
     const text = cutText(String(value), left)
-    out.push([name, text])
-    left -= name.length + text.length
+    out.push([named, text])
+    left -= named.length + text.length
   }
   return out
 }
+const sum = <T>(all: readonly T[], sizeOf: (t: T) => number) => all.reduce((n, t) => n + sizeOf(t), 0)
+const headerChars = (all: readonly Header[]) => sum(all, ([name, value]) => name.length + value.length)
+/** What an entry holds besides its text, so that very many tiny ones count as well. */
+const entryChars = 100
+const lineChars = (e: ConsoleEntry) =>
+  entryChars +
+  sum(e.pieces, (p) => p.text.length + 20) +
+  sum(e.stack, (s) => s.length) +
+  (e.source?.length ?? 0) +
+  (e.from?.name.length ?? 0)
+type RequestWords = Pick<RequestEntry, 'method' | 'url' | 'type' | 'mime' | 'failure' | 'from'>
+const requestChars = (e: RequestWords) =>
+  entryChars + sum([e.method, e.url, e.type, e.mime, e.failure, e.from?.name], (s) => s?.length ?? 0)
+/** Whether two messages say the same, so that one can stand for both. */
+const isSame = (a: ConsoleEntry, b: ConsoleEntry) =>
+  a.type === b.type &&
+  a.level === b.level &&
+  a.source === b.source &&
+  a.depth === b.depth &&
+  a.from?.kind === b.from?.kind &&
+  a.from?.name === b.from?.name &&
+  a.pieces.length === b.pieces.length &&
+  a.pieces.every((p, i) => p.text === b.pieces[i]?.text)
 const originOf = (url: string) => (URL.canParse(url) ? new URL(url).origin : '')
 const isBad = (r: RequestEntry) => r.state === 'failed' || (r.status ?? 0) >= 400
 
@@ -182,29 +216,51 @@ export function createDevtools(opts: DevtoolsOptions) {
     while (asks.length > policy.requests || (chars > policy.totalChars && asks.length > 1)) {
       const gone = asks.shift()
       if (!gone) break
+      const { track } = gone
       chars -= gone.chars
-      gone.track.hops.splice(0, gone.track.hops.indexOf(gone) + 1)
-      if (!gone.track.hops.length) tracks.delete(gone.track.id)
+      track.hops.splice(0, track.hops.indexOf(gone) + 1)
+      if (track.hops.length) continue
+      chars -= track.chars
+      tracks.delete(track.id)
     }
+  }
+  /** After what is kept of one has changed. */
+  function weigh(ask: Ask) {
+    const now =
+      requestChars(ask.entry) + ask.statusText.length + headerChars([...ask.requestHeaders, ...ask.responseHeaders])
+    chars += now - ask.chars
+    ask.chars = now
   }
 
   type Said = Pick<ConsoleEntry, 'type' | 'level' | 'at'> & Partial<ConsoleEntry>
   function say(session: string, said: Said, by: By, exception: string | null = null) {
-    const { pieces: raw = [], source = null, stack = [], depth = 0, from = null } = said
-    const pieces = cutPieces(raw)
-    const same = JSON.stringify([said.type, said.level, source, from, depth, pieces.map((p) => p.text)])
+    const { source = null, stack = [], depth = 0, from = null, type, level, at } = said
+    const pieces = cutPieces(said.pieces ?? [])
+    const entry: ConsoleEntry = {
+      n: nextN,
+      seq: ++seq,
+      page,
+      times: 1,
+      type,
+      level,
+      at,
+      pieces,
+      source,
+      stack,
+      depth,
+      from,
+    }
     // What the others said so far may come in between.
     const last = replaying.has(session) ? lines.findLast((l) => l.session === session) : lines.at(-1)
-    const repeats = ['message', 'exception', 'browser'].includes(said.type)
-    if (repeats && last && last.same === same && last.by === by && last.entry.page === page) {
+    const repeats = ['message', 'exception', 'browser'].includes(type)
+    if (repeats && last && last.by === by && last.entry.page === page && isSame(last.entry, entry)) {
       // The newest object is the one that opens: an older one may be let go sooner.
-      last.entry = { ...last.entry, seq: ++seq, at: said.at, times: last.entry.times + 1, pieces }
+      last.entry = { ...last.entry, seq, at, times: last.entry.times + 1, pieces }
       return changed()
     }
-    const size = pieces.reduce((n, p) => n + p.text.length, 0) + stack.reduce((n, s) => n + s.length, 0)
-    const { type, level, at } = said
-    const entry = { n: nextN++, seq: ++seq, page, times: 1, type, level, at, pieces, source, stack, depth, from }
-    lines.push({ entry, by, session, exception, same, chars: size })
+    nextN++
+    const size = lineChars(entry)
+    lines.push({ entry, by, session, exception, chars: size })
     chars += size
     fit()
     changed()
@@ -335,17 +391,27 @@ export function createDevtools(opts: DevtoolsOptions) {
   function trackOf(id: string, session: string): Track {
     let track = tracks.get(id)
     if (!track) {
-      track = { id, hops: [], sent: [], got: [], session }
+      track = { id, hops: [], sent: [], got: [], session, chars: 0 }
       tracks.set(id, track)
       // Headers may come before their request. Those whose request never comes must not pile up.
-      if (tracks.size > policy.requests * 2) {
-        for (const [key, t] of tracks) if (!t.hops.length && t !== track) tracks.delete(key)
-      }
+      const alone = [...tracks.values()].filter((t) => !t.hops.length)
+      if (alone.length > policy.headersAlone) for (const t of alone.slice(0, -1)) tracks.delete(t.id)
     }
     return track
   }
+  function addHeaders(track: Track, to: 'sent' | 'got', raw: unknown) {
+    const headers = headersOf(raw)
+    const size = headerChars(headers)
+    track[to].push(headers)
+    track.chars += size
+    if (!track.hops.length) return
+    chars += size
+    fit()
+  }
   const amend = (ask: Ask, change: Partial<RequestEntry>) => {
     ask.entry = { ...ask.entry, ...change, seq: ++seq }
+    weigh(ask)
+    fit()
     changed()
   }
 
@@ -362,9 +428,9 @@ export function createDevtools(opts: DevtoolsOptions) {
         seq: ++seq,
         page,
         at: s.at,
-        method: s.method,
+        method: word(s.method),
         url,
-        type: s.type,
+        type: word(s.type),
         status: null,
         mime: '',
         size: null,
@@ -372,11 +438,10 @@ export function createDevtools(opts: DevtoolsOptions) {
         ms: null,
         state: 'pending',
         failure: null,
-        from: own ?? (inFrame ? { kind: 'frame', name: originOf(String(p.documentURL)) } : null),
+        from: own ?? (inFrame ? { kind: 'frame', name: word(originOf(String(p.documentURL))) } : null),
       },
       by: s.by,
-      // Counted before they are known, because most requests end up with both.
-      chars: url.length + 3 * JSON.stringify(requestHeaders).length,
+      chars: 0,
       track,
       startedAt: Number(p.timestamp ?? 0),
       loader: String(p.loaderId ?? ''),
@@ -386,20 +451,22 @@ export function createDevtools(opts: DevtoolsOptions) {
       responseHeaders: [],
       waitMs: null,
     }
+    // From here on its headers count, also those that were here before it.
+    if (!track.hops.length) chars += track.chars
     track.hops.push(ask)
     asks.push(ask)
-    chars += ask.chars
+    weigh(ask)
     fit()
     changed()
     return ask
   }
   function answered(ask: Ask, r: Json, at: number, extra: boolean): Partial<RequestEntry> {
     ask.extra = extra
-    ask.statusText = String(r.statusText ?? '')
+    ask.statusText = word(r.statusText)
     ask.responseHeaders = headersOf(r.headers)
     ask.waitMs = Math.max(0, (at - ask.startedAt) * 1000)
     const cached = r.fromDiskCache === true || r.fromServiceWorker === true || ask.entry.cached
-    return { status: Number(r.status), mime: String(r.mimeType ?? ''), cached }
+    return { status: Number(r.status), mime: word(r.mimeType), cached }
   }
 
   function onRequest(session: string, p: Json) {
@@ -426,10 +493,10 @@ export function createDevtools(opts: DevtoolsOptions) {
     const id = String(p.requestId)
     if (method === 'Network.requestWillBeSent') return onRequest(session, p)
     if (method === 'Network.requestWillBeSentExtraInfo') {
-      return void trackOf(id, session).sent.push(headersOf(p.headers))
+      return addHeaders(trackOf(id, session), 'sent', p.headers)
     }
     if (method === 'Network.responseReceivedExtraInfo') {
-      return void trackOf(id, session).got.push(headersOf(p.headers))
+      return addHeaders(trackOf(id, session), 'got', p.headers)
     }
     if (method === 'Network.webSocketCreated') {
       const at = Date.now()
@@ -449,25 +516,27 @@ export function createDevtools(opts: DevtoolsOptions) {
         track.session = session
         return amend(ask, {
           ...answered(ask, p.response as Json, Number(p.timestamp), p.hasExtraInfo === true),
-          type: String(p.type),
+          type: word(p.type),
         })
       case 'Network.loadingFinished':
         track.session = session
+        // Said of the page Chromium shows in place of one that failed, too. That one stays failed.
+        if (ask.entry.state === 'failed') return
         return amend(ask, { size: Number(p.encodedDataLength), ms, state: 'done' })
       case 'Network.loadingFailed': {
         const cors = (p.corsErrorStatus as Json | undefined)?.corsError
         const why = String(p.blockedReason ?? p.errorText ?? '')
-        return amend(ask, { ms, state: 'failed', failure: cors ? `${why} (${cors})` : why })
+        return amend(ask, { ms, state: 'failed', failure: word(cors ? `${why} (${cors})` : why) })
       }
       case 'Network.webSocketHandshakeResponseReceived': {
         const r = p.response as Json
         ask.requestHeaders = headersOf(r.requestHeaders)
         ask.responseHeaders = headersOf(r.headers)
-        ask.statusText = String(r.statusText)
+        ask.statusText = word(r.statusText)
         return amend(ask, { status: Number(r.status) })
       }
       case 'Network.webSocketFrameError':
-        return amend(ask, { state: 'failed', failure: cutText(String(p.errorMessage), 300) })
+        return amend(ask, { state: 'failed', failure: word(p.errorMessage) })
       case 'Network.webSocketClosed':
         return ask.entry.state === 'failed' ? undefined : amend(ask, { state: 'done' })
     }
@@ -477,7 +546,7 @@ export function createDevtools(opts: DevtoolsOptions) {
 
   async function collect(session: string, label: From | null) {
     if (sessions.has(session)) return
-    sessions.set(session, label)
+    sessions.set(session, labelOf(label))
     replay(session)
     await Promise.all(domains.map((d) => opts.send(`${d}.enable`, settings[d], session).catch(() => undefined)))
     replaying.delete(session)
@@ -501,7 +570,11 @@ export function createDevtools(opts: DevtoolsOptions) {
       if (!line.entry.pieces.some((p) => p.ref !== null && texts.has(p.ref))) continue
       const pieces = line.entry.pieces.map((p) => ({ ...p, text: texts.get(p.ref ?? 0) ?? p.text }))
       line.entry = { ...line.entry, pieces: cutPieces(pieces), seq: ++seq }
+      const size = lineChars(line.entry)
+      chars += size - line.chars
+      line.chars = size
     }
+    fit()
     changed()
   }
   function forget() {
@@ -648,10 +721,13 @@ export function createDevtools(opts: DevtoolsOptions) {
       )
     const from = (f: From | null) => f && { ...f, name: mask.url(f.name) }
     function newest<T>(all: readonly T[], sizeOf: (t: T) => number) {
-      let size = 0
+      let left: number = policy.agentChars
       let start = all.length
-      while (start > 0 && all.length - start < policy.agentEntries && size < policy.agentChars) {
-        size += sizeOf(all[--start] as T)
+      for (const t of all.slice(-policy.agentEntries).reverse()) {
+        left -= sizeOf(t)
+        // The newest is shown whatever its size. No single one comes near the limit.
+        if (left < 0 && start < all.length) break
+        start--
       }
       return { shown: all.slice(start), omitted: start }
     }
@@ -671,7 +747,7 @@ export function createDevtools(opts: DevtoolsOptions) {
         .filter(({ entry }) => consoleLevels.indexOf(isBad(entry) ? 'error' : 'info') >= least)
         .map(asRequest)
         .filter((r) => holds(r.url, r.method, r.type))
-      const { shown, omitted } = newest(found, (r) => r.url.length)
+      const { shown, omitted } = newest(found, requestChars)
       return { ...rest, omitted, lines: [], requests: shown }
     }
     const found = mine(lines)
@@ -692,7 +768,9 @@ export function createDevtools(opts: DevtoolsOptions) {
         from: from(e.from),
       }))
       .filter((l) => holds(l.text, l.source))
-    const { shown, omitted } = newest(found, (l) => l.text.length + l.stack.join('').length)
+    const { shown, omitted } = newest(found, (l) =>
+      sum([l.text, ...l.stack, l.source, l.from?.name], (s) => s?.length ?? 0),
+    )
     return { ...rest, omitted, lines: shown, requests: [] }
   }
 
@@ -736,6 +814,11 @@ export function createDevtools(opts: DevtoolsOptions) {
       changed()
     },
 
+    /** Something was said that could not be taken in. */
+    missed() {
+      flooded = true
+      changed()
+    },
     event(session: string, method: string, params: Json) {
       if (!sessions.has(session)) return
       if (method.startsWith('Network.')) return onNetwork(session, method, params)
@@ -754,7 +837,7 @@ export function createDevtools(opts: DevtoolsOptions) {
         }
         case 'Runtime.executionContextCreated': {
           const c = params.context as { id: number; origin: string; auxData?: { frameId?: string } }
-          contexts.set(`${session}:${c.id}`, { frame: c.auxData?.frameId ?? '', origin: c.origin })
+          contexts.set(`${session}:${c.id}`, { frame: c.auxData?.frameId ?? '', origin: word(c.origin) })
           return
         }
         case 'Runtime.executionContextDestroyed':
@@ -789,18 +872,18 @@ export function createDevtools(opts: DevtoolsOptions) {
       }
     },
 
-    /** `own`: the address of the page an agent made that this tab is for, if it is for one. */
+    /** `isOwn`: whether an address is of the page an agent made that this tab is for. */
     async agentLook(
       want: AgentLook,
       maskOf: () => Mask,
       fresh: boolean,
       signal: AbortSignal,
-      own: string | null,
+      isOwn: (url: string) => boolean,
     ): Promise<AgentSeen> {
       if (want.show === 'request') {
         const seen = look(want, maskOf(), fresh)
         const ask = seen.requests.length ? askOf(want.request ?? 0) : undefined
-        if (!ask || own === null || originOf(ask.entry.url) !== own) return seen
+        if (!ask || !isOwn(ask.entry.url)) return seen
         const { request, response } = await contents(ask)
         const mask = maskOf()
         const shown = (c: Content): Content =>

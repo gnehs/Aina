@@ -101,6 +101,8 @@ type Desk = {
   readonly wakers: Set<() => void>
   /** The login the person last used here, for what they download themselves. */
   grantee: Grantee | null
+  /** Downloads that were turned down when they began, however they end. */
+  readonly refused: Set<string>
 }
 
 export type DeskState = {
@@ -262,6 +264,7 @@ export function createBrowser(deps: BrowserDeps) {
         viewers: new Set(),
         wakers: new Set(),
         grantee: null,
+        refused: new Set(),
       }
       desks.set(key, desk)
     }
@@ -397,10 +400,7 @@ export function createBrowser(deps: BrowserDeps) {
     if (!desk) return
     switch (e.event) {
       case 'tabs':
-        desk.running = e.value.running
-        desk.tabs = e.value.tabs
-        appTabs.listed(desk.key, new Set(desk.tabs.flatMap((t) => t.app ?? [])))
-        return changed(desk)
+        return hearTabs(desk, e.value)
       case 'app_request':
         return void answerApp(desk, e.value, body)
       case 'frame':
@@ -428,6 +428,13 @@ export function createBrowser(deps: BrowserDeps) {
     }
   }
 
+  function hearTabs(desk: Desk, now: { readonly running: boolean; readonly tabs: readonly TabInfo[] }) {
+    desk.running = now.running
+    desk.tabs = now.tabs
+    appTabs.listed(desk.key, new Set(now.tabs.flatMap((t) => t.app ?? [])))
+    changed(desk)
+  }
+
   async function answerApp(desk: Desk, { app, ask: id, request }: Events['app_request'], body: Buffer) {
     const answer = await appTabs.answer(desk.key, app, request, body).catch((e: unknown) => {
       deps.log(`browser app: ${e instanceof Error ? e.message : String(e)}`)
@@ -449,16 +456,37 @@ export function createBrowser(deps: BrowserDeps) {
 
   // ——— Files ———
 
+  /**
+   * A page an agent wrote saves nothing in the library while the agent may not act either, and a preview
+   * never does. Asked when a download begins and when it ends.
+   */
+  function whyNoDownload(desk: Desk, d: Events['download']): string | null {
+    if (d.app === null) return null
+    const about = appTabs.info(d.app)
+    const now = about && aina.browserState(d.lane as AgentId, desk.projectId)
+    if (!about || now !== 'on') return text.browser.downloadNotNow
+    return about.preview ? text.browser.downloadPreview : null
+  }
+
   function onDownload(desk: Desk, d: Events['download']) {
-    if (d.state === 'started') return
     const agentId = d.lane === 'owner' ? null : (d.lane as AgentId)
     const lane = agentId && desk.lanes.get(agentId)
-    const host = hostOf(desk.tabs.find((t) => t.lane === d.lane)?.url ?? '')
+    const host = hostOf(desk.tabs.find((t) => t.id === d.tab)?.url ?? '')
+    const drop = () => void quietly(link?.ask('drop_file', { profile: desk.key, id: d.id }))
     const done = (fileId: string | null, problem: string | null) => {
       if (lane) lane.downloads.push({ name: d.name, fileId, problem })
       note(desk, agentId, problem ? 'download_failed' : 'download', { label: d.name, host, reason: problem })
-      void link?.ask('drop_file', { profile: desk.key, id: d.id }).catch(() => undefined)
+      drop()
     }
+    if (d.state !== 'started' && desk.refused.delete(d.id)) return drop()
+    const why = whyNoDownload(desk, d)
+    if (why !== null) {
+      if (d.state === 'started') desk.refused.add(d.id)
+      // Its name is the page's to choose: out of what the person is typing right now, for one.
+      if (agentId && aina.browserState(agentId, desk.projectId) !== 'human') return done(null, why)
+      return drop()
+    }
+    if (d.state === 'started') return
     if (d.state === 'too_big') return done(null, text.browser.downloadTooBig)
     if (d.state === 'failed') return done(null, text.browser.downloadBroken)
     // Whoever is in control when it ends: the agent, or the person who took over.
@@ -643,7 +671,7 @@ export function createBrowser(deps: BrowserDeps) {
             ...takeDownloads(lane),
           }
         } catch (e) {
-          if (own) appTabs.forget(own.app.ticket)
+          if (own) await forgetUnopened(desk, own.app.ticket)
           note(desk, lane.agentId, 'refused_address', { host, reason: messageOf(e) })
           throw e
         }
@@ -970,11 +998,23 @@ export function createBrowser(deps: BrowserDeps) {
     }
   }
 
+  /**
+   * After an opening that failed. An interrupted one leaves its tab for the person to see, and that is of
+   * no use to anyone once its ticket is forgotten: only one whose tab is certainly not there is.
+   */
+  async function forgetUnopened(desk: Desk, ticket: string): Promise<void> {
+    const now = await link?.ask('tabs', { profile: desk.key }).then(
+      ({ value }) => value,
+      (e: unknown) => (isGone(e) ? { running: false, tabs: [] } : null),
+    )
+    if (!now) return
+    hearTabs(desk, now)
+    if (!now.tabs.some((t) => t.app === ticket)) appTabs.forget(ticket)
+  }
+
   async function loadTabs(desk: Desk): Promise<void> {
     const r = await link?.ask('tabs', { profile: desk.key }).catch(() => null)
-    if (!r) return
-    desk.running = r.value.running
-    desk.tabs = r.value.tabs
+    if (r) hearTabs(desk, r.value)
   }
 
   /** People other than `viewer` whose agent is working here right now. Their names and nothing else. */

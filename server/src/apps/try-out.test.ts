@@ -1,11 +1,9 @@
 /** An agent tries out a page it wrote, in a real Chromium and against a real Aina (docs/decisions/17). */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { existsSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
 import type { AppAnswer, AppRequest, AppTicket } from '../browser/app-requests'
 import { findChromium } from '../browser/launch'
 import type { Link } from '../browser/link'
-import type { BrowserEvent, RequestName, Requests } from '../browser/protocol'
+import { type BrowserEvent, BrowserFailure, type Events, type RequestName, type Requests } from '../browser/protocol'
 import type { Session } from '../core/actor'
 import type { AgentId } from '../core/ids'
 import { checkout, createNode, overview, publish, serveWorld, visitor } from '../testing/apps'
@@ -25,12 +23,19 @@ const show = (said: unknown) => {
   out.textContent = String(said)
 }
 const kept: string[] = []
+let atPrivate: Order | null = null
 field.addEventListener('input', () => {
   kept.push(field.value)
   localStorage.setItem('kept', kept.join())
   document.title = field.value.slice(0, 40)
   if (field.value.startsWith('私')) location.hash = field.value
   console.log('heard', field.value)
+  if (!atPrivate || !field.value.startsWith('私')) return
+  // More than may be asked for at once, so that what matters is still waiting when the person leaves.
+  const [first, { name, body }] = [field.value, atPrivate]
+  atPrivate = null
+  for (let i = 0; i < 400; i++) void call('database.query', { nodeId: name, limit: 1 })
+  void call('database.write_rows', JSON.parse(JSON.stringify(body).replace('TYPED', first)))
 })
 const call = async (name = '', body: object = {}) => {
   const headers = { 'content-type': 'application/json' }
@@ -71,6 +76,14 @@ async function run(o: Order): Promise<unknown> {
       a.click()
       return 'saved'
     }
+    case 'autosave':
+      setTimeout(() => void run({ ...o, do: 'save' }), o.ms)
+      return 'waiting'
+    case 'at_private':
+      atPrivate = o
+      return 'ready'
+    case 'send':
+      return (await fetch('/_aina/api/database.query', { method: 'POST', body: 'x'.repeat(o.ms ?? 0) })).status
     case 'fail':
       throw new Error('壞掉了')
   }
@@ -135,27 +148,47 @@ function program() {
   const opened: { profile: string; app: AppTicket; tab: string }[] = []
   const waiting = new Map<number, (a: { head: AppAnswer | null; body: Buffer }) => void>()
   let asks = 0
+  /** How the next opening ends, and whether its tab stays. */
+  const next: { fails: { stays: boolean } | null } = { fails: null }
+  const dropped: string[] = []
+  const listed: string[] = []
   const link: Link = {
     async ask(name, input, body) {
-      const i = input as Requests['navigate']['in'] & Requests['app_answer']['in']
+      const i = input as Requests['navigate']['in'] & Requests['app_answer']['in'] & Requests['take_file']['in']
       const tab = `t${opened.length + 1}`
+      if (name === 'drop_file') dropped.push(i.id)
       if (name === 'app_answer') waiting.get(i.ask)?.({ head: i.head, body: Buffer.from(body ?? []) })
       if (name === 'navigate' && i.app) opened.push({ profile: i.profile, app: i.app, tab })
+      const at = { id: tab, lane: i.lane, url: 'http://a.test/', title: '', loading: false, opener: null, app: null }
       const answers: Partial<Record<RequestName, unknown>> = {
+        read: { tab: at, text: '', next: null, captcha: false },
         hello: {
           version: '/chromium',
           graphics: { asked: 'off', using: 'cpu', features: {}, device: '', note: 'none' },
         },
-        tabs: { running: true, tabs: [] },
-        navigate: { id: tab, lane: i.lane, url: i.url, title: '', loading: false, opener: null, app: i.app?.ticket },
+        tabs: { running: true, tabs: listed.map((app) => ({ id: 't0', lane: '', url: '', title: '', app })) },
+        navigate: { ...at, url: i.url, app: i.app?.ticket },
       }
-      return { value: answers[name] ?? {}, body: Buffer.alloc(0) } as never
+      const { fails } = next
+      if (name === 'navigate' && i.app && fails) {
+        next.fails = null
+        if (fails.stays) listed.push(i.app.ticket)
+        throw new BrowserFailure(fails.stays ? 'interrupted' : 'unreachable')
+      }
+      return { value: answers[name] ?? {}, body: Buffer.from(name === 'take_file' && !i.offset ? 'x' : '') } as never
     },
     connected: true,
     stop: async () => undefined,
   }
   return {
     opened,
+    next,
+    dropped,
+    download(at: { profile: string; app: AppTicket; tab: string }, lane: string, of: Partial<Events['download']>) {
+      const file = { id: 'd', name: 'a.txt', size: 1, state: 'started' as const }
+      const value = { profile: at.profile, lane, tab: at.tab, app: at.app.ticket, ...file, ...of }
+      tell({ event: 'download', value }, Buffer.alloc(0))
+    },
     connect: (onEvent: typeof tell) => {
       tell = onEvent
       return link
@@ -316,6 +349,68 @@ describe('who answers a page an agent tries out', () => {
     expect(mine?.text).toBe(await (await m.asPerson(m.liveUrl, '/_aina/api/database.query', query)).text())
   })
 
+  test('an opening that was cut short leaves a tab that works, and one without a tab leaves nothing', async () => {
+    for (const [stays, status] of [
+      [true, 200],
+      [false, undefined],
+    ] as const) {
+      p.next.fails = { stays }
+      const app = { nodeId: m.trip, version: 'preview' }
+      expect((await m.s.world.invoke(m.session, 'browser.open', { projectId: m.project, app })).ok).toBe(false)
+      const at = p.opened.at(-1)
+      if (!at) throw new Error('nothing opened')
+      expect([stays, (await p.ask(at, {}))?.status]).toEqual([stays, status])
+    }
+  })
+
+  test('a download counts only if the agent could act when it began and when it ended', async () => {
+    const w = m.s.world
+    const [live, preview] = [await open(m.session, 'live'), await open(m.session)]
+    const turn = (to: string) =>
+      w.ok(m.ann.session, 'browser.control', { projectId: m.project, agentId: m.agent.id, to })
+    const told = async () => {
+      const r = await w.ok<{ downloads?: { name: string; problem: string }[] }>(m.session, 'browser.read', {
+        ...{ projectId: m.project, tab: live.tab },
+      })
+      return (r.downloads ?? []).map((d) => `${d.name}: ${d.problem}`)
+    }
+    const run = async (at: typeof live, name: string, end?: 'finished') =>
+      p.download(at, m.agent.id, { id: name, name, ...(end ? { state: end } : {}) })
+
+    await run(preview, 'preview.txt')
+    await run(preview, 'preview.txt', 'finished')
+    expect(await told()).toEqual([
+      'preview.txt: 預覽的下載不會存進檔案庫。要測試下載，請打開上線的版本（version: live）',
+    ])
+
+    await turn('pause')
+    await run(live, 'began-paused.txt')
+    await turn('resume')
+    await run(live, 'began-paused.txt', 'finished')
+    await run(live, 'ended-paused.txt')
+    await turn('pause')
+    await run(live, 'ended-paused.txt', 'finished')
+    await turn('resume')
+    const why = '暫停或使用者接手時，APP 的下載不會存進檔案庫'
+    expect(await told()).toEqual([`began-paused.txt: ${why}`, `ended-paused.txt: ${why}`])
+
+    // Of one from the person's turn the agent hears nothing: the page may have named it after what they typed.
+    await turn('take')
+    await run(live, '私底下.txt')
+    await turn('give_back')
+    await run(live, '私底下.txt', 'finished')
+    expect(await told()).toEqual([])
+
+    await run(live, 'allowed.txt')
+    await run(live, 'allowed.txt', 'finished')
+    while (!p.dropped.includes('allowed.txt')) await Bun.sleep(5)
+    const { files } = await w.ok<{ files: { name: string }[] }>(m.ann.session, 'files.list', { projectId: m.project })
+    expect(files.map((f) => f.name)).toEqual(['allowed.txt'])
+    for (const name of ['preview.txt', 'began-paused.txt', 'ended-paused.txt', '私底下.txt']) {
+      expect(p.dropped).toContain(name)
+    }
+  })
+
   test('errors of a try are not listed among those people had', async () => {
     const at = await open(m.session)
     const headers = [['origin', at.app.origin]] as const
@@ -390,6 +485,12 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
   }
   const control = (to: string) =>
     m.s.world.ok(annSession(), 'browser.control', { projectId: project, agentId: m.agent.id, to })
+  /** The names of what is in the file library. */
+  const saved = async () => {
+    type Listed = { files: { name: string }[] }
+    const { files } = await m.s.world.ok<Listed>(annSession(), 'files.list', { projectId: project })
+    return files.map((f) => f.name)
+  }
   const closeAll = async () => {
     type State = { tabs: { id: string }[] }
     const { tabs } = await m.s.world.ok<State>(annSession(), 'browser.state', { projectId: project })
@@ -468,7 +569,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     await ask('browser.act', { ...press, approvalId })
     await settled(async () => (await m.rows()).includes('清水寺'))
     const history = JSON.stringify(await m.s.world.ok(annSession(), 'history.list_changes', { projectId: project }))
-    expect(history).toContain('在瀏覽器裡測試「行程地圖」')
+    expect(history).toContain('在瀏覽器裡測試 APP「行程地圖」')
     expect(history).toContain('Rakazo')
   }, 60_000)
 
@@ -509,7 +610,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
       expect(mine.ok ? 'ok' : mine.error.message).toContain('不能連到')
     }
     expect(await refusal('browser.open', { url: 'https://example.com/', tab: t.tab })).toContain(
-      '只用來測試一個自己寫的網頁',
+      '只用來測試一個自己寫的 APP',
     )
     const other = m.s.world.agent(m.ann, 'Bo', { grants: [{ project, role: 'develop' }] })
     await m.s.world.ok(annSession(), 'agents.set_browser', { agentId: other.id, projectId: project, allowed: true })
@@ -553,7 +654,6 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     const t = await open('preview', '/list?tab=2')
     const live = await open('live')
     const typed = '私底下說的話'
-    const downloads = join(m.s.world.dir, 'users', m.ann.id, 'browser', project, 'downloads')
     await control('take')
     const sink: { menus: number } = { menus: 0 }
     const watching = m.s.world.aina.browser.live(annSession(), project, {
@@ -598,8 +698,80 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     }
     expect(await order(t.tab, { do: 'kept' })).toContain('/list?tab=2')
     expect(await textOf(t.tab)).not.toContain(typed)
-    expect(existsSync(downloads) ? readdirSync(downloads) : []).toEqual([])
+    expect(await saved()).toEqual([])
     expect(await m.rows()).not.toContain(typed)
+  }, 60_000)
+
+  test('what a page has waiting when the person gives the tab back is never written as the agent', async () => {
+    await closeAll()
+    const t = await open('live')
+    const typed = '私底下寫的'
+    const { body } = await m.insert('TYPED')
+    const at = await textOf(t.tab)
+    const order = JSON.stringify({ do: 'at_private', name: m.trips, body })
+    await ask('browser.act', { tab: t.tab, action: 'type', ref: refOf(at, /命令/), text: order })
+    await control('take')
+    const watching = m.s.world.aina.browser.live(annSession(), project, {
+      tell: () => undefined,
+      show: () => watching?.command({ type: 'drawn' }),
+      end: () => undefined,
+    })
+    watching?.command({ type: 'watch', tab: t.tab })
+    await Bun.sleep(700)
+    const code = `document.querySelector('button').click(); document.querySelector('input').value = ''; document.querySelector('input').focus()`
+    watching?.command({ type: 'devtools', ask: 1, tab: t.tab, want: { kind: 'run', code } })
+    await Bun.sleep(300)
+    watching?.command({ type: 'input', input: { type: 'text', text: typed } })
+    await Bun.sleep(100)
+    await control('give_back')
+    watching?.close()
+    expect((await browse<Opened>('read', { tab: t.tab })).url).toBe(`${m.liveUrl}/`)
+    await settled(async () => (await textOf(t.tab)).includes('hello Rakazo'))
+    await Bun.sleep(2_000)
+    expect(await m.rows()).not.toContain(typed)
+  }, 60_000)
+
+  test('taken over while it opens, the tab works once it is given back', async () => {
+    for (const ms of [30, 150, 350]) {
+      await closeAll()
+      const opening = refusal('browser.open', { app: { nodeId: m.trip, version: 'live' } })
+      await Bun.sleep(ms)
+      await control('take')
+      expect(await opening).toContain('正在接手')
+      const { tabs } = await m.s.world.ok<{ tabs: { id: string; app: { title: string } | null }[] }>(
+        ...([annSession(), 'browser.state', { projectId: project }] as const),
+      )
+      await control('give_back')
+      for (const { id, app } of tabs) {
+        expect([ms, app?.title]).toEqual([ms, '行程地圖'])
+        await settled(async () => (await textOf(id)).includes('hello Rakazo'))
+      }
+    }
+  }, 60_000)
+
+  test('a preview saves no file in the library, by a press or by itself while paused', async () => {
+    await closeAll()
+    const preview = await open()
+    await order(preview.tab, { do: 'save', text: '預覽' })
+    type State = { log: { kind: string; reason: string | null }[] }
+    await settled(async () => {
+      const { log } = await m.s.world.ok<State>(annSession(), 'browser.state', { projectId: project })
+      return log.some((e) => e.kind === 'download_failed' && e.reason?.startsWith('預覽的下載不會'))
+    })
+    await order(preview.tab, { do: 'autosave', ms: 800, text: '暫停' })
+    await control('pause')
+    await Bun.sleep(1_800)
+    expect(await saved()).toEqual([])
+    await control('resume')
+  }, 60_000)
+
+  test('a request with far too much in it is told so, and the others go on', async () => {
+    await closeAll()
+    const t = await open()
+    for (const bytes of [6e6, 60e6]) {
+      expect([bytes, await order(t.tab, { do: 'send', ms: bytes })]).toEqual([bytes, expect.stringContaining('413')])
+    }
+    expect(await order(t.tab, { do: 'reach', url: '/_aina/me' })).toContain('reached 200')
   }, 60_000)
 
   test('paused, its page writes nothing on its own', async () => {
