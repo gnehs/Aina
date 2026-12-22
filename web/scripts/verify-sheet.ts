@@ -638,6 +638,58 @@ try {
     await waitCell(ann.page, 'G13', '還在路上', 8000)
   })
 
+  await step('選單裡沒有保護範圍和表格主題，從別處叫出來也不會做', async () => {
+    const shown: string[] = []
+    const look = async (where: string) => {
+      const words = await other.page.evaluate(() =>
+        [...document.querySelectorAll('body *')]
+          .filter((e) => e.childElementCount === 0 && e.checkVisibility())
+          .map((e) => e.textContent?.trim() ?? '')
+          .filter((t) => /保護|權限|主題|名稱/.test(t)),
+      )
+      const labels = await other.page.locator('[aria-label*="保護"], [title*="保護"], [aria-label*="主題"]').count()
+      if (words.length || labels) shown.push(`${where}: ${words.join('、')} ${labels}`)
+    }
+    for (const tab of ['插入', '公式', '資料', '視圖', '開始']) {
+      await other.page.locator('.sheet-host').getByText(tab, { exact: true }).first().click()
+      await other.page.waitForTimeout(300)
+      const more = other.page.locator('.sheet-host button[aria-label="更多"]:visible').last()
+      const overflows = await more.isVisible()
+      if (overflows) await more.click()
+      await other.page.waitForTimeout(300)
+      await shot(other.page, `ribbon-${tab}`)
+      await look(tab)
+      if (overflows) await other.page.keyboard.press('Escape')
+    }
+    const p = await cellPoint(other.page, 'C6')
+    await other.page.mouse.click(p.x, p.y, { button: 'right' })
+    await other.page.waitForTimeout(500)
+    await shot(other.page, 'context-menu')
+    await look('格子的右鍵選單')
+    await other.page.keyboard.press('Escape')
+    await other.page.locator('[data-u-comp="slide-tab-item"]').first().click({ button: 'right' })
+    await other.page.waitForTimeout(500)
+    await look('工作表的右鍵選單')
+    await shot(other.page, 'tab-menu')
+    await other.page.keyboard.press('Escape')
+    await other.page.mouse.click(p.x, p.y)
+    assert(shown.length === 0, shown.join('; '))
+    const done = await other.page.evaluate(() => {
+      try {
+        const book = window.ainaSheet?.api.getActiveWorkbook()
+        return (
+          book?.insertDefinedName('總額', '工作表1!$A$1') !== undefined && (book?.getDefinedNames().length ?? 0) > 0
+        )
+      } catch {
+        return false
+      }
+    })
+    assert(!done, 'naming a range did nothing')
+    await other.page.getByText('這裡沒有這個功能').first().waitFor()
+    await settled(other.page)
+    await dismissToasts(other.page)
+  })
+
   await step('建立還原點、修改、倒回，內容回來', async () => {
     await other.close()
     const before = [await cell(ann.page, 'A3'), await cell(ann.page, 'B3'), await cell(ann.page, 'B6')]
