@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, setSystemTime, test } from 'bun:test'
 import { type AddressInfo, connect, createServer, isIP } from 'node:net'
 import { range } from '../core/ip'
 import type { OpenedAddress, Refusal, Target } from '../core/reach'
-import { isPublicAddress, mayBeOpened } from './address'
+import { isPublicAddress, mayBeOpened, readGateways } from './address'
 import { type Lookup, type ProxyServer, startProxy } from './proxy'
 import { createReach, type OwnName, ownNames } from './reach'
 
@@ -53,6 +53,21 @@ describe('what an admin may open', () => {
     expect(at('192.168.1.20', false)).toBe(true)
     expect(at('192.168.1.20', true)).toBe(false)
   })
+})
+
+test('the gateways are read as the kernel writes them, and refused like the rest of the container’s network', () => {
+  const v4 = `Iface\tDestination\tGateway \tFlags
+eth0\t00000000\t010015AC\t0003
+eth0\t000015AC\t00000000\t0001\n`
+  const v6 = `fd120000000000000000000000000000 40 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 1 0 1 eth0
+00000000000000000000000000000000 00 00000000000000000000000000000000 00 fd120000000000000000000000000001 00000400 1 0 3 eth0\n`
+  const found = readGateways(v4, v6)
+  expect(found).toEqual([range('172.21.0.1'), range('fd12::1')])
+  expect(['172.21.0.1', '::ffff:172.21.0.1', 'fd12::1'].map((a) => mayBeOpened(a, found, true))).toEqual([
+    ...[false, false, false],
+  ])
+  expect(mayBeOpened('172.21.0.2', found, true)).toBe(true)
+  expect(readGateways('', '')).toEqual([])
 })
 
 describe('proxy', () => {
@@ -245,6 +260,57 @@ describe('proxy', () => {
       expect(await raw(port, tunnel(`nas.test:${aina.port}`))).toStartWith('HTTP/1.1 403')
       expect(await raw(port, tunnel(`nas.test:${nas.port}`))).toStartWith('HTTP/1.1 200')
       expect(aina.seen).toEqual([])
+    })
+
+    test('never where Aina answers, however the address is written, nor when its name cannot be looked up', async () => {
+      let where: () => string[] = () => ['10.1.2.3']
+      const reach = createReach({
+        own: ownNames('http://aina.test:3000', 'http://[fd12:0::5]:3000'),
+        allowPrivate: [],
+        mayOpen: () => true,
+        resolve: async (host) => (host === 'aina.test' ? where() : [host]),
+      })
+      const policy = reach.policy({
+        sites: () => null,
+        opened: () => [
+          { host: '10.0.0.0/8', ports: [] },
+          { host: 'fd12::/16', ports: [] },
+        ],
+      })
+      const at = (address: string, port = 3000) => policy.byAddress({ host: 'nas.test', port }, address)
+      for (const a of [
+        '10.1.2.3',
+        '::ffff:10.1.2.3',
+        '::ffff:0a01:0203',
+        '64:ff9b::a01:203',
+        'fd12::5',
+        'fd12:0:0::0:5',
+      ]) {
+        expect([a, await at(a)]).toEqual([a, 'aina'])
+        expect([a, await at(a, 8080)]).toEqual([a, null])
+      }
+      expect(policy.byName({ host: 'fd12::5', port: 3000 })).toBe('aina')
+
+      const now = Date.now()
+      for (const [minutes, answer] of [
+        [2, () => []],
+        [4, () => ['198.18.0.7']],
+        [
+          6,
+          () => {
+            throw new Error('no DNS')
+          },
+        ],
+      ] as const) {
+        where = answer
+        setSystemTime(now + minutes * 60_000)
+        expect([minutes, await at('10.1.2.3')]).toEqual([minutes, 'aina'])
+      }
+      // It moved. Known as soon as names can be looked up again, not a minute later.
+      where = () => ['10.9.9.9']
+      setSystemTime(now + 6 * 60_000 + 6_000)
+      expect([await at('10.9.9.9'), await at('10.1.2.3')]).toEqual(['aina', null])
+      setSystemTime()
     })
 
     test('closing one ends the connections it had opened, and no others', async () => {

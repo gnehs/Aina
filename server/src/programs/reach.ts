@@ -2,7 +2,7 @@
  * What a browser, or a project's commands, may connect to. Public hosts, or only the sites a project
  * allows; addresses inside the network only when an admin opened them; Aina itself and this machine never.
  */
-import { isPublicIp, parseIp } from '../core/ip'
+import { isPublicIp, parseIp, sameIp } from '../core/ip'
 import { type OpenedAddress, opens, siteCovers, type Target } from '../core/reach'
 import { isPublicAddress, mayBeOpened } from './address'
 import { type Lookup, type Policy, resolveWith } from './proxy'
@@ -22,7 +22,8 @@ export const ownNames = (...origins: readonly (string | undefined)[]): OwnName[]
       if (!URL.canParse(url)) return []
       const u = new URL(url)
       const port = Number(u.port) || (u.protocol === 'https:' ? 443 : 80)
-      return [{ host: u.hostname.replace('any--app', '*'), port }]
+      // An IPv6 address stands in brackets in a URL and nowhere else.
+      return [{ host: u.hostname.replace('any--app', '*').replace(/^\[(.*)\]$/, '$1'), port }]
     })
 
 const isNamed = (name: string, host: string) => {
@@ -32,6 +33,8 @@ const isNamed = (name: string, host: string) => {
 }
 
 const ownAddressesMs = 60_000
+/** Sooner when a name of Aina's own could not be looked up. */
+const askAgainMs = 5_000
 
 /** The parts of a policy that hold for the whole program. `own` also covers where those names lead. */
 export function createReach(
@@ -44,16 +47,23 @@ export function createReach(
   },
 ) {
   const mayOpen = opts.mayOpen ?? mayBeOpened
-  let known: { at: number; addresses: Promise<{ address: string; port: number }[]> } | null = null
-  function ownAddresses() {
-    if (!known || Date.now() - known.at > ownAddressesMs) {
-      const addresses = opts.own.map(async ({ host, port }) => {
-        const found = await resolveWith(opts, host.replace('*', 'any--app')).catch(() => [])
-        return typeof found === 'string' ? [] : found.map((address) => ({ address, port }))
-      })
-      known = { at: Date.now(), addresses: Promise.all(addresses).then((a) => a.flat()) }
+  /** Where each of Aina's names led when it last led anywhere: a failed lookup does not open Aina. */
+  const led = new Map<string, readonly string[]>()
+  let asked: { until: number; done: Promise<void> } | null = null
+  async function isOwnAddress(address: string, port: number): Promise<boolean> {
+    if (!asked || Date.now() > asked.until) {
+      const round = { until: Date.now() + ownAddressesMs, done: Promise.resolve() }
+      round.done = Promise.all(
+        [...new Set(opts.own.map((o) => o.host))].map(async (name) => {
+          const found = await resolveWith(opts, name.replace('*', 'any--app')).catch(() => [])
+          if (typeof found !== 'string' && found.length) led.set(name, found)
+          else round.until = Date.now() + askAgainMs
+        }),
+      ).then(() => undefined)
+      asked = round
     }
-    return known.addresses
+    await asked.done
+    return opts.own.some((o) => o.port === port && (led.get(o.host) ?? []).some((a) => sameIp(a, address)))
   }
 
   return {
@@ -73,10 +83,10 @@ export function createReach(
           return ip && !isPublicIp(ip) ? (mayOpen(t.host) ? 'not_opened' : 'never') : 'not_listed'
         },
         async byAddress(t, address) {
+          // Also where Aina's own name leads to a public address: behind a CDN that is many sites' address.
           if (isPublicAddress(address)) return null
           if (!mayOpen(address)) return 'never'
-          const own = (await ownAddresses()).some((o) => o.address === address && o.port === t.port)
-          if (own) return 'aina'
+          if (await isOwnAddress(address, t.port)) return 'aina'
           return may.opened().some((a) => opens(a, t, address)) ? null : 'not_opened'
         },
       }
