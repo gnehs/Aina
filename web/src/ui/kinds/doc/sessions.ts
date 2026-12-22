@@ -1,7 +1,8 @@
 /** The open docs of this tab, each joined to the server. */
 import { api } from '../../../api/client'
-import type { NodeId, ProjectId } from '../../../domain'
+import type { NodeId, ProjectId, RestorePointId } from '../../../domain'
 import { actorName, notify } from '../../../state/feedback'
+import { readScreen } from '../../../state/past'
 import { keepStranded } from '../../../state/stranded'
 import { getWorkspace, nodeById, workspace } from '../../../state/workspace'
 import { text } from '../../../text'
@@ -11,10 +12,10 @@ import { DocSession, type DocState, type Link } from './session'
 /** Files asked for at a time, the most the server gives. */
 const PAGE = 20_000
 
-export function serverLink(projectId: ProjectId, nodeId: NodeId): Link {
+export function serverLink(projectId: ProjectId, nodeId: NodeId, at: RestorePointId | null = null): Link {
   return {
     async read(since) {
-      const r = await api.call('doc.blocks', {
+      const r = await readScreen(at, 'doc.blocks', {
         projectId,
         nodeId,
         ...(since === undefined ? {} : { since }),
@@ -68,6 +69,7 @@ export function serverLink(projectId: ProjectId, nodeId: NodeId): Link {
       notify(why === 'purged' ? text.doc.image.purged : text.doc.image.elsewhere)
     },
     inTree() {
+      if (at) return true
       const tree = getWorkspace().trees[projectId]
       return tree?.status !== 'ready' || tree.nodes.some((n) => n.id === nodeId)
     },
@@ -97,6 +99,10 @@ export function sessionFor(projectId: ProjectId, nodeId: NodeId): DocSession {
   }
   return s
 }
+
+/** A doc as a restore point has it. It takes no edits, so nothing is lost when the page lets go of it. */
+export const pastSession = (projectId: ProjectId, nodeId: NodeId, at: RestorePointId) =>
+  new DocSession(serverLink(projectId, nodeId, at))
 
 /** Asks before closing the tab while any doc, open or not, has work the server has not taken. */
 window.addEventListener('beforeunload', (e) => {

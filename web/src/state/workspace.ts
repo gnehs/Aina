@@ -519,6 +519,23 @@ export const workspace = {
     })
   },
 
+  /**
+   * Puts one node back as a restore point has it. `basis` is from when the person began to look, so a
+   * change made since is reported, not overwritten; the caller says so in its own words.
+   */
+  restoreFrom(projectId: ProjectId, input: Omit<Input<'timemachine.restore_node'>, 'projectId'>) {
+    return enqueue(projectId, async () => {
+      try {
+        const { value, change } = await api.commit('timemachine.restore_node', { projectId, ...input })
+        await loadTree(projectId)
+        set((s) => ({ revision: s.revision + 1 }))
+        return { ok: true as const, ...value, changeId: change?.changeId ?? null }
+      } catch (error) {
+        return { ok: false as const, error }
+      }
+    })
+  },
+
   async createRestorePoint(projectId: ProjectId, name: string) {
     try {
       const trimmed = name.trim()

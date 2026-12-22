@@ -2355,11 +2355,85 @@ textarea:where(:not([class*="aina-"])) {
   list-style: none;
 
   & li {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 28px;
+    display: grid;
   }
+}
+
+.past-node {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 2px 8px;
+  border-radius: var(--radius-s);
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+
+  &:is(a):hover {
+    background: var(--hover-main);
+  }
+}
+
+span.past-node {
+  color: var(--ink-muted);
+}
+
+@media (pointer: coarse) {
+  .past-node {
+    min-height: 44px;
+  }
+}
+
+/* One node as a restore point has it: the bar says so and stays in sight, the node's own view is below it. */
+
+.past[data-fills] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  block-size: 100%;
+}
+
+.past-bar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  border-block-end: 1px solid var(--line);
+  background: color-mix(in oklab, var(--accent) 8%, var(--paper));
+}
+
+.past-what {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  margin: 0;
+}
+
+.past-when {
+  font-weight: 600;
+}
+
+.past-note {
+  font-size: 13px;
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.past-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.past-failed {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
 }
 
 .command-status:empty {
@@ -2412,6 +2486,10 @@ textarea:where(:not([class*="aina-"])) {
   font-size: 13px;
   color: var(--ink-muted);
   overflow-wrap: anywhere;
+}
+
+.time-machine .panel-description + .point-list {
+  margin-block-start: 14px;
 }
 
 .time-machine .point {

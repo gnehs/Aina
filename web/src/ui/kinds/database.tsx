@@ -18,10 +18,11 @@ import {
   slotsOf,
 } from '../../../../server/src/kinds/database/model'
 import { api } from '../../api/client'
-import { isReadOnly, type NodeId, type ProjectId } from '../../domain'
+import type { NodeId, ProjectId, RestorePointId } from '../../domain'
 import { notify, reportFailure, takeBack } from '../../state/feedback'
 import { receiveFiles } from '../../state/imports'
 import { recallTable, rememberTable, rememberView } from '../../state/lastView'
+import { type Shown, useShown } from '../../state/past'
 import { navigate, useRoute } from '../../state/router'
 import { addUploads, whenUploaded } from '../../state/uploads'
 import { nodeById, useWorkspace, workspace } from '../../state/workspace'
@@ -52,7 +53,7 @@ import {
   type TableState,
   type ViewChange,
 } from './database/session'
-import { sessionFor } from './database/sessions'
+import { pastSession, sessionFor } from './database/sessions'
 import type { Step } from './database/steps'
 import { TableTabs } from './database/TableTabs'
 import { Timeline } from './database/Timeline'
@@ -66,13 +67,14 @@ const POLL_MS = 3000
 const FLASH_MS = 2400
 
 /** Reads others' changes every few seconds while the page is visible, and right after any write here. */
-function usePolling(session: TableSession) {
+function usePolling(session: TableSession | null) {
   const revision = useWorkspace((s) => s.revision)
   useEffect(() => {
     void revision
-    void session.sync()
+    void session?.sync()
   }, [session, revision])
   useEffect(() => {
+    if (!session) return
     const tick = () => {
       if (document.visibilityState === 'visible') void session.sync()
     }
@@ -120,6 +122,7 @@ function OpenTable({
   siblings,
   panelId,
   editable,
+  past,
 }: {
   projectId: ProjectId
   nodeId: NodeId
@@ -128,16 +131,21 @@ function OpenTable({
   siblings: readonly TableInfo[]
   panelId: string
   editable: boolean
+  /** The restore point it is seen in, or null for now. */
+  past: RestorePointId | null
 }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: another name is not another table
-  const session = useMemo(() => sessionFor(projectId, nodeId, table), [projectId, nodeId, table.id])
+  const session = useMemo(
+    () => (past ? pastSession(projectId, nodeId, table, past) : sessionFor(projectId, nodeId, table)),
+    [projectId, nodeId, table.id, past],
+  )
   useEffect(() => {
     session.setEditable(editable)
     if (session.ready) void session.sync()
     else void session.load()
     return () => session.flush()
   }, [session, editable])
-  usePolling(session)
+  usePolling(past ? null : session)
   const state = useSyncExternalStore(session.subscribe, session.snapshot)
   const { columns, config, rows } = state
   const compact = useMediaQuery('(max-width: 640px), (pointer: coarse)')
@@ -148,12 +156,12 @@ function OpenTable({
   const dateColumn = slotsOf[view].includes('date') ? slotColumn('date', config, columns) : undefined
   const endColumn = view === 'timeline' ? slotColumn('end', config, columns) : undefined
   useEffect(() => {
-    if (state.viewId) rememberView(table.id, state.viewId)
-  }, [table.id, state.viewId])
+    if (state.viewId && !past) rememberView(table.id, state.viewId)
+  }, [table.id, state.viewId, past])
   // Someone else may have deleted it: the list, read again, says where to go.
   useEffect(() => {
-    if (state.phase === 'missing') void readTables(projectId, nodeId)
-  }, [projectId, nodeId, state.phase])
+    if (state.phase === 'missing') void readTables(projectId, nodeId, past)
+  }, [projectId, nodeId, state.phase, past])
 
   const grid = useRef<GridHandle>(null)
   const [popovers] = useState(() => ({
@@ -612,7 +620,7 @@ function OpenTable({
           onAddRow={() => addRow()}
           canUndo={state.canUndo}
           onUndo={() => void travel('undo')}
-          status={<Status state={state} editable={editable} onRetry={() => session.again()} />}
+          status={past ? null : <Status state={state} editable={editable} onRetry={() => session.again()} />}
         />
         {state.clashes.length || state.refused.length ? (
           <ul className="db-clashes" aria-live="polite">
@@ -952,17 +960,13 @@ function useFileDropOnDatabase(editable: boolean, onDrop: (data: DataTransfer, a
 
 /** The tables of a database, and the one on screen: the one in the address, or the one last looked at here. */
 function Database({
-  projectId,
-  nodeId,
+  shown: { projectId, nodeId, editable, at: past },
   asked,
-  editable,
 }: {
-  projectId: ProjectId
-  nodeId: NodeId
+  shown: Shown
   asked: string | undefined
-  editable: boolean
 }) {
-  const tables = useTables(projectId, nodeId)
+  const tables = useTables(projectId, nodeId, past)
   const panelId = useId()
   const [renaming, setRenaming] = useState<string | null>(null)
   const list = tables.status === 'ready' ? tables.list : []
@@ -970,22 +974,23 @@ function Database({
   const current = find(asked) ?? find(recallTable(nodeId)) ?? list[0]
   const currentId = current?.id
   const show = useCallback(
-    (tableId?: string) => navigate({ name: 'node', projectId, nodeId, tableId }, { replace: true }),
-    [projectId, nodeId],
+    (tableId?: string) =>
+      navigate({ name: 'node', projectId, nodeId, tableId, ...(past ? { at: past } : {}) }, { replace: true }),
+    [projectId, nodeId, past],
   )
   /** The table asked for that was looked for once more. One just made elsewhere is not in the list yet. */
   const [sought, setSought] = useState<string>()
   const seeking = tables.status === 'ready' && asked !== undefined && !find(asked) && sought !== asked
   useEffect(() => {
-    if (seeking) void readTables(projectId, nodeId).then(() => setSought(asked))
-  }, [seeking, asked, projectId, nodeId])
+    if (seeking) void readTables(projectId, nodeId, past).then(() => setSought(asked))
+  }, [seeking, asked, projectId, nodeId, past])
   // The address says which one it is, for a link to it and for reloading; with only one there is nothing to say.
   const addressed = list.length > 1 ? currentId : undefined
   useEffect(() => {
     if (!currentId) return
-    rememberTable(nodeId, currentId)
+    if (!past) rememberTable(nodeId, currentId)
     if (!seeking && addressed !== asked) show(addressed)
-  }, [nodeId, currentId, addressed, asked, seeking, show])
+  }, [nodeId, currentId, addressed, asked, seeking, show, past])
 
   /** The table that was on screen, to tell when someone else takes it away. */
   const seen = useRef<TableInfo | null>(null)
@@ -1036,7 +1041,7 @@ function Database({
       <p className="page-fill-loading muted">
         {tables.status === 'missing' ? t.gone : tables.status === 'failed' ? t.loadFailed : t.loading}{' '}
         {tables.status === 'failed' ? (
-          <button type="button" className="button small" onClick={() => void readTables(projectId, nodeId)}>
+          <button type="button" className="button small" onClick={() => void readTables(projectId, nodeId, past)}>
             {t.retry}
           </button>
         ) : null}
@@ -1065,6 +1070,7 @@ function Database({
         siblings={list}
         panelId={panelId}
         editable={editable}
+        past={past}
       />
     </div>
   )
@@ -1072,18 +1078,8 @@ function Database({
 
 /** A database. Loaded on its own, only when one is opened. */
 export default function View() {
+  const shown = useShown()
   const route = useRoute()
-  const project = useWorkspace((s) =>
-    route.name === 'node' ? s.projects.find((p) => p.id === route.projectId) : undefined,
-  )
-  if (route.name !== 'node' || !project) return null
-  return (
-    <Database
-      key={route.nodeId}
-      projectId={route.projectId}
-      nodeId={route.nodeId}
-      asked={route.tableId}
-      editable={!isReadOnly(project)}
-    />
-  )
+  const asked = route.name === 'node' ? route.tableId : undefined
+  return shown && <Database key={`${shown.nodeId} ${shown.at}`} shown={shown} asked={asked} />
 }

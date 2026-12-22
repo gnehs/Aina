@@ -130,6 +130,7 @@ export function describe(c: Change): string {
   if (ran !== null) return ran
   if (c.detail?.change === 'app_access') return d.appAccess(c.detail)
   if (c.detail?.change === 'imported') return d.imported(c.detail.name, c.detail.amount, c.detail.kind)
+  if (c.detail?.change === 'restored') return d.restoredFrom(c.detail.title, c.detail.name, absoluteTime(c.detail.at))
   if (c.action !== 'history.undo' && isDocChange(c)) {
     const added = c.rows.filter((r) => !r.before && r.after).length
     const removed = c.rows.filter((r) => r.before && !r.after).length

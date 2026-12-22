@@ -14,11 +14,12 @@ kinds/<name>/
 └─ <name>.test.ts  行為測試，用 testing/world.ts 的 createWorld()
 ```
 
-接上底座要改三個共用檔，各加一行：
+接上底座要改這些地方：
 
 1. `server/src/core/kinds.ts` 的 `nodeKinds`：在樹上的 kind 加名字。doc、sheet、database 已經在裡面。檔案庫不在樹上，不加。
 2. `server/src/registry.ts` 的 `trackedTables`：每張表加 `eraseTable(table)`。撤銷靠它找表，`tables.test.ts` 靠它比對 migration 建出來的欄位。
 3. `server/src/registry.ts` 的 `actions`：每個動作加一行。`registry.test.ts` 會掃 `kinds/**/actions.ts`，漏加會失敗。加進去之後，每個動作自動跑契約測試：範例要通過 schema、HTTP 和 MCP 各跑一次、沒權限和不存在的回應位元組相同。
+4. `server/src/registry.ts` 的 `registerKindHistories`：這種內容怎麼從還原點看和還原（決定 35）。能還原的把名字加進 `core/kinds.ts` 的 `restorableKinds`，在這裡列出內容所在的每張受追蹤表（`nodeTable(...)`，表要有 `node_id`）和畫面讀取用的 `read` 動作；不能的寫 `null`。沒寫會編譯不過，少列一張表 `restore-node.test.ts` 會失敗。畫面讀內容一律經過 `web/src/state/past.ts` 的 `readScreen`，還原點的預覽才讀得到。
 
 新增 migration 後跑 `bun run --cwd server migrations:lock` 登記雜湊，再跑 `bun run --cwd server schema:doc` 更新 `schema.sql`。沒發布前要改自己的 migration，先刪掉 `server/migrations.lock.json` 裡那一行再重跑。
 

@@ -1,10 +1,19 @@
 import { useSyncExternalStore } from 'react'
-import type { NodeId, ProjectId } from '../domain'
+import type { NodeId, ProjectId, RestorePointId } from '../domain'
 
 export type Route = { name: 'home' } | { name: 'project'; projectId: ProjectId } | NodeRoute | FilesRoute
 
-/** `tableId`: the table of a database to show. Left out: the one last looked at. */
-export type NodeRoute = { name: 'node'; projectId: ProjectId; nodeId: NodeId; tableId?: string }
+/**
+ * `tableId`: the table of a database to show. Left out: the one last looked at.
+ * With `at`, the node as that restore point has it, whether or not it is in the tree now.
+ */
+export type NodeRoute = {
+  name: 'node'
+  projectId: ProjectId
+  nodeId: NodeId
+  tableId?: string
+  at?: RestorePointId
+}
 
 /** A project's file library. `folder` is '' at the top; `fileId` is the file open in the preview. */
 export type FilesRoute = {
@@ -47,12 +56,19 @@ export function parseRoute(path: string, search = ''): Route {
   const parts = path.split('/').filter(Boolean).map(decodeURIComponent)
   if (parts[0] === 'p' && parts[1]) {
     const projectId = parts[1] as ProjectId
+    const query = new URLSearchParams(search)
     if (parts[2] === 'n' && parts[3]) {
-      const tableId = new URLSearchParams(search).get('table')
-      return { name: 'node', projectId, nodeId: parts[3] as NodeId, ...(tableId ? { tableId } : {}) }
+      const tableId = query.get('table')
+      const at = query.get('at')
+      return {
+        name: 'node',
+        projectId,
+        nodeId: parts[3] as NodeId,
+        ...(tableId ? { tableId } : {}),
+        ...(at ? { at: at as RestorePointId } : {}),
+      }
     }
     if (parts[2] === 'files') {
-      const query = new URLSearchParams(search)
       return filesRoute(projectId, parts.slice(3).join('/'), {
         trash: query.has('trash'),
         fileId: query.get('file'),
@@ -69,10 +85,13 @@ export function hrefOf(route: Route): string {
       return '/'
     case 'project':
       return `/p/${encodeURIComponent(route.projectId)}`
-    case 'node':
-      return `/p/${encodeURIComponent(route.projectId)}/n/${encodeURIComponent(route.nodeId)}${
-        route.tableId ? `?table=${encodeURIComponent(route.tableId)}` : ''
-      }`
+    case 'node': {
+      const query = new URLSearchParams({
+        ...(route.tableId ? { table: route.tableId } : {}),
+        ...(route.at ? { at: route.at } : {}),
+      }).toString()
+      return `/p/${encodeURIComponent(route.projectId)}/n/${encodeURIComponent(route.nodeId)}${query && `?${query}`}`
+    }
     case 'files': {
       const path = ['p', route.projectId, 'files', ...route.folder.split('/').filter(Boolean)]
       const query = route.trash ? '?trash' : route.fileId ? `?file=${encodeURIComponent(route.fileId)}` : ''

@@ -1,7 +1,7 @@
 import type { Role } from '../../server/src/core/access'
 import type { ActorSnapshot } from '../../server/src/core/actor'
 import type { NodeId, ProjectId, RestorePointId } from '../../server/src/core/ids'
-import type { NodeKind as ServerNodeKind } from '../../server/src/core/kinds'
+import type { RestorableKind, NodeKind as ServerNodeKind } from '../../server/src/core/kinds'
 import type { Output } from './api/contract'
 
 export type { ActorSnapshot, NodeId, ProjectId, RestorePointId, Role }
@@ -13,6 +13,12 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 const kindsMatchServer: Same<NodeKind, ServerNodeKind> = true
 void kindsMatchServer
 
+/** The kinds of which one node can be looked at in a restore point and put back. Checked the same way. */
+const RESTORABLE_KINDS = ['doc', 'sheet', 'database'] as const
+const restorableMatchServer: Same<(typeof RESTORABLE_KINDS)[number], RestorableKind> = true
+void restorableMatchServer
+
+export const isRestorable = (k: string) => (RESTORABLE_KINDS as readonly string[]).includes(k)
 export const isNodeKind = (k: string): k is NodeKind => (NODE_KINDS as readonly string[]).includes(k)
 
 export type Me = Output<'account.me'>
