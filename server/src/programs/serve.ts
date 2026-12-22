@@ -3,7 +3,7 @@ import { chmodSync, chownSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { type EventOf, encodeFrame, frameReader, ProgramFailure, type RequestTable } from './wire'
+import { type EventOf, encodeFrame, frameReader, isObject, ProgramFailure, type RequestTable } from './wire'
 
 type Reply<O> = O | { readonly value: O; readonly body: Uint8Array }
 export type Handlers<R extends RequestTable> = {
@@ -24,10 +24,12 @@ export async function serveProgram<R extends RequestTable, E>(opts: {
   let client: Socket | null = null
   let onDisconnect: (() => void) | null = null
   const send = (header: object, body?: Uint8Array) => client?.write(encodeFrame(header, body))
+  const isAsked = (m: Readonly<Record<string, unknown>>) =>
+    typeof m.id === 'number' && typeof m.name === 'string' && isObject(m.input)
 
   async function answer({ id, name, input }: { id: number; name: string; input: object }, body: Buffer) {
     try {
-      const run = opts.handlers[name]
+      const run = Object.hasOwn(opts.handlers, name) ? opts.handlers[name] : undefined
       if (!run) throw new ProgramFailure('internal', name)
       const r = await run(input, body)
       if ('body' in r && r.body instanceof Uint8Array) send({ id, ok: true, value: r.value }, r.body)
@@ -44,7 +46,7 @@ export async function serveProgram<R extends RequestTable, E>(opts: {
   const server = createServer((socket) => {
     if (client) return socket.destroy()
     client = socket
-    const read = frameReader<Parameters<typeof answer>[0]>((m, body) => void answer(m, Buffer.from(body)))
+    const read = frameReader<Parameters<typeof answer>[0]>(isAsked, (m, body) => void answer(m, Buffer.from(body)))
     socket.on('data', (chunk: Buffer) => {
       try {
         read(chunk)
@@ -71,7 +73,11 @@ export async function serveProgram<R extends RequestTable, E>(opts: {
 
   return {
     emit(e: EventOf<E>, body?: Uint8Array) {
-      send(e, body)
+      try {
+        send(e, body)
+      } catch (why) {
+        opts.log(`${e.event}: ${why instanceof Error ? why.message : String(why)}`)
+      }
     },
     whenDisconnected(then: () => void) {
       onDisconnect = then

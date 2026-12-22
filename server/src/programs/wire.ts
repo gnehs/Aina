@@ -32,16 +32,25 @@ export class ProgramFailure<C extends string = string> extends Error {
 const noBody = new Uint8Array(0)
 const maxFrame = 64 * 1024 * 1024
 
+/** Throws `too_large` for what the other side would hang up on, so only the one who sends it is told no. */
 export function encodeFrame(header: object, body: Uint8Array = noBody): Buffer {
   const head = Buffer.from(JSON.stringify(header))
+  if (head.length + body.length > maxFrame) throw new ProgramFailure('too_large')
   const lengths = Buffer.alloc(8)
   lengths.writeUInt32BE(head.length, 0)
   lengths.writeUInt32BE(body.length, 4)
   return Buffer.concat([lengths, head, body])
 }
 
-/** Feed it what the socket gives; it calls back once per whole frame. Throws on a frame no side sends. */
-export function frameReader<T>(onFrame: (header: T, body: Buffer) => void): (chunk: Uint8Array) => void {
+export const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** Feed it what the socket gives; it calls back once per whole frame. Throws on what no side sends. */
+export function frameReader<T>(
+  /** Whether this is something the other side says at all. */
+  isHeader: (header: Readonly<Record<string, unknown>>) => boolean,
+  onFrame: (header: T, body: Buffer) => void,
+): (chunk: Uint8Array) => void {
   let held: Buffer[] = []
   let size = 0
   let need = 8
@@ -57,7 +66,9 @@ export function frameReader<T>(onFrame: (header: T, body: Buffer) => void): (chu
       if (head + body > maxFrame) throw new Error('frame too large')
       need = 8 + head + body
       if (all.length < need) break
-      onFrame(JSON.parse(all.toString('utf8', 8, 8 + head)) as T, all.subarray(8 + head, need))
+      const header: unknown = JSON.parse(all.toString('utf8', 8, 8 + head))
+      if (!isObject(header) || !isHeader(header)) throw new Error('not a header')
+      onFrame(header as T, all.subarray(8 + head, need))
       all = all.subarray(need)
     }
     held = all.length ? [all] : []
