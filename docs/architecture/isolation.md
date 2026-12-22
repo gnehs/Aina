@@ -25,11 +25,11 @@
 | APP 前端 | 打開的人的瀏覽器分頁，沒有來源（CSP `sandbox`） | 不在伺服器上 | 頁面裡 15 分鐘的 token，每個請求重新檢查登入和權限。沒有 cookie | 自己的 `/app/<名稱>/` 和宣告過的節點 |
 | 開發中的 APP | 還沒做。決定 26 設計成終端機裡的 Vite | 專案的使用者 | 設計上沒有 | 和終端機指令相同 |
 | APP 後端 | 還沒做。決定 28 設計成終端機容器裡的程序 | 每個 APP 一個，從 40000 起 | 設計上沒有，金鑰由平台代加 | 設計上沒有網路 |
-| APP 的建置 | aina 的子程序（`apps/build.ts:10`） | **和 aina 相同** | 沒有，環境變數只有 `NODE_ENV` | 沒有限制，見 G1 |
+| APP 的建置 | aina 的子程序（`apps/build.ts`） | 和 aina 相同，但先鎖住自己（決定 33） | 沒有，環境變數只有 `NODE_ENV` | 不能開 socket |
 | 終端機指令 | 終端機容器裡的程序 | 每個專案一個，從 20000 起 | 沒有。`[work-in-place]` 多一把指令執行期間有效的 git 鑰匙 | 自己的工作資料夾、`/dev/shm`、專案的代理 |
 | 瀏覽器裡的網頁 | 瀏覽器容器裡 Chromium 的 renderer | 全部人共用 `PUID` | 那個人在各網站的登入狀態 | 每個人一個資料夾，網路只有代理 |
-| 匯入和匯出的檔案 | aina 的子程序（`imports/read.ts:20`、`exports/actions.ts:30`） | **和 aina 相同** | 沒有 | 沒有限制，見 G1 |
-| Markdown、公式、SQL | aina 的子程序（`kinds/doc/markdown-worker.ts:19`、`kinds/sheet/calc.ts:13`、`sql/query.ts:20`） | **和 aina 相同** | 沒有 | 沒有限制，見 G1 |
+| 匯入和匯出的檔案 | aina 的子程序（`imports/read.ts`、`exports/actions.ts`） | 同上 | 沒有。這次的檔案由 aina 遞進去 | 不能開 socket |
+| Markdown、公式、SQL | aina 的子程序（`kinds/doc/markdown-worker.ts`、`kinds/sheet/calc.ts`、`sql/query.ts`） | 同上 | 沒有 | 不能開 socket |
 | npm 套件 | `[app-packages]` 只有決定 32。下載在 aina，解開和打包在子程序，`pnpm` 在終端機 | aina、aina、專案的使用者 | 沒有 | 同上面各自那一列 |
 | webhook 內容 | `[automation]` aina 只儲存和轉交，不執行 | aina | 沒有 | AI 夥伴會讀到，見第 5 節 |
 
@@ -82,16 +82,16 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | A3 | 別的專案 | `gate/gate.ts:101` | 沒有 | `adapters/apps.test.ts`「another project is out of reach even when the visitor owns it」 | 有測試 |
 | A4 | 超過打開的人的權限 | 取兩者較低的（`gate/gate.ts:102`、`core/access.ts:80`） | 每次寫入由 committer 再查 | `adapters/apps.test.ts`「it reads and writes what it declared, as its visitor, and the history says through what」 | 有測試 |
 | A5 | 外部網站 | CSP 只准自己的路徑，直接打開時平台的外框頁擋住導覽，`sdk/src/closed.ts` 拿掉 WebRTC | `Connection-Allowlist`，只有 Chromium | `adapters/apps.test.ts`「it loads and reaches its own path, and only Aina frames it」、「listens to the app in its frame and nobody else, and only about places in this app」，`web/scripts/verify-apps.ts` 的「惡意 APP」步驟：三種瀏覽器各 48 種方法，外站收到 0 個請求、0 個 UDP 封包 | 有測試。Safari 的 `preconnect` 擋不住，見第 5 節 |
-| A6 | 建置時執行 repo 裡的程式 | 只轉譯（`apps/bundle.ts:267-288`），設定檔只當檔案 | 沒有 | `apps/build.test.ts`「the tool itself cannot read the disk」、`apps/git.test.ts`「hooks, filters and config inside the repo never run on the server」 | 有測試。esbuild 自己有漏洞時沒有第二層，見 G1 |
+| A6 | 建置時執行 repo 裡的程式 | 只轉譯（`apps/bundle.ts`），設定檔只當檔案 | 建置的子程序鎖住自己，esbuild 有漏洞也開不了檔案和 socket（`isolate/confine.ts`） | `apps/build.test.ts`「the tool itself cannot read the disk」、`apps/git.test.ts`「hooks, filters and config inside the repo never run on the server」、`isolate/confine.test.ts`「apps/build-child.ts: databases, restore points, keys, this process, the network, other programs」 | 有測試 |
 
 ### 平台自己的解析和計算
 
 | 編號 | 不能碰到什麼 | 由哪一層擋 | 失效時的第二層 | 測試 | 狀態 |
 |---|---|---|---|---|---|
-| P1 | SQL 讀到別的表、檔案或專案 | 記憶體裡的複本（`sql/child.ts:26-53`），只收一句 SELECT（`sql/statement.ts:19-56`） | 沒有 | `kinds/database/sql.test.ts`「files, other projects, and databases it may not see」 | 有測試 |
-| P2 | 檔案、公式、Markdown 拖垮伺服器 | 逾時、記憶體和同時數量上限（`isolate/pool.ts:113-138`） | 沒有 | `isolate/pool.test.ts`「kills a job that never yields, without blocking this process, and works again after」 | 有測試 |
-| P3 | 子程序看到機密的環境變數 | 只傳 `NODE_ENV`（`isolate/pool.ts:115`） | 沒有。同一個使用者讀得到父程序的 `/proc/<pid>/environ`（推測） | `isolate/pool.test.ts`「the child sees no secrets in its environment」 | 有測試，第二層見 G1 |
-| P4 | 解析器被攻破後碰到 `/data` 和網路 | **沒有** | 沒有 | 沒有 | 還沒做，見 G1 |
+| P1 | SQL 讀到別的表、檔案或專案 | 記憶體裡的複本（`sql/child.ts`），只收一句 SELECT（`sql/statement.ts:19-56`） | 子程序開不了任何檔案（`isolate/confine.ts`） | `kinds/database/sql.test.ts`「files, other projects, and databases it may not see」、`isolate/confine.test.ts`「sql/child.ts: databases, restore points, keys, this process, the network, other programs」 | 有測試 |
+| P2 | 檔案、公式、Markdown 拖垮伺服器 | 逾時、記憶體和同時數量上限（`isolate/pool.ts`） | 說太多或格式不對的子程序立刻結束。aina 在 Linux 上從外面再看一次記憶體和閒置時的 CPU（`isolate/usage.ts`） | `isolate/pool.test.ts`「kills a job that never yields, without blocking this process, and works again after」、`isolate/confine.test.ts`「is ended when it says what no child says, or talks without being asked」、「is ended from outside when it holds too much or goes on after its job」 | 有測試 |
+| P3 | 子程序看到機密的環境變數 | 只傳 `NODE_ENV`（`isolate/pool.ts`） | 讀不到 aina 的 `/proc/<pid>/environ` | `isolate/pool.test.ts`「the child sees no secrets in its environment」，第二層在 P4 的測試裡 | 有測試 |
+| P4 | 解析器被攻破後碰到 `/data`、網路和其他程序 | 子程序收到內容前先鎖住自己：Linux 用 seccomp，macOS 用系統的沙盒（`isolate/confine.ts`、`isolate/seccomp.ts`、決定 33），並試過鎖得住 | 要用的檔案由 aina 逐一指名遞進去（`isolate/pool.ts` 的 `answer`），一個子程序只替一個人工作 | `isolate/confine.test.ts`「apps/build-child.ts: databases, restore points, keys, this process, the network, other programs」、「exports/child.ts: databases, restore points, keys, this process, the network, other programs」、「imports/child.ts: databases, restore points, keys, this process, the network, other programs」、「kinds/doc/markdown-child.ts: databases, restore points, keys, this process, the network, other programs」、「kinds/sheet/engine-child.ts: databases, restore points, keys, this process, the network, other programs」、「sql/child.ts: databases, restore points, keys, this process, the network, other programs」、「nothing of it is out of reach for a process that is not locked in」、「a child is handed none of the databases, listeners and connections the server has open」、「a job reads the ones named with it and no others, whatever the job before it had」、「meets nobody else: it works for one owner only」、「a child with more threads than one step of the list can jump over」、「no job runs in a child whose own locks do not hold, whatever the trial found」，`isolate/seccomp.test.ts`「the same calls get through, however many threads the child has」 | 有測試 |
 | P5 | 匯入的內容在網頁上執行 | 轉成文件時去掉（`imports/`），上傳的檔案不當網頁提供（`adapters/files.ts:16-37`） | `sandbox` 和 `default-src 'none'` | `imports/imports.test.ts`「Markdown, HTML and plain text become docs with nothing in them that could run」、`adapters/files.test.ts`「nothing uploaded is ever served as a page: every active type is a sandboxed, nameless download」 | 有測試 |
 
 ### 部署
@@ -130,7 +130,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | C6 | git 通道和 Aina 的其他網址 | `aina.internal` 只有三個 git 路徑。直接連 `AINA_ORIGIN` 仍被擋 | N1 的測試，加上同一個指令用 git 通道成功、連 `AINA_ORIGIN` 失敗 | 前半有測試，後半沒有 |
 | C7 | git 通道和平台代發 | 兩條分支都改 `programs/proxy.ts`。合併後 `aina.internal` 只有終端機的代理認得，瀏覽器和平台代發認不得 | 瀏覽器和 `send_request` 連 `http://aina.internal/` 都被拒絕 | 還沒做，見 G6 |
 | C8 | 套件通道和對外連線 | 走同一扇門的 `/npm/`。只收 GET 和 npm 的兩種路徑，不開放 `registry.npmjs.org` | 發佈、登入、搜尋、查詢字串和其他主機都是 404，aina 沒有送出請求。不存在的名稱每小時最多 30 個 | 還沒做，見 G8 |
-| C9 | 套件和 APP 的建置 | aina 解開別人的壓縮檔。版本和雜湊不符時建置失敗 | 雜湊不符、路徑跳脫、連結和過大的壓縮檔都是建置錯誤，磁碟上沒有新檔案 | 還沒做。G1 沒修前只有一層 |
+| C9 | 套件和 APP 的建置 | aina 解開別人的壓縮檔。版本和雜湊不符時建置失敗 | 雜湊不符、路徑跳脫、連結和過大的壓縮檔都是建置錯誤，磁碟上沒有新檔案 | 還沒做。建置的子程序已經鎖住（決定 33），壓縮檔要用 `read` 逐一遞進去，不要整個資料夾放進 `folders` |
 | C10 | 套件和工作資料夾 | 套件的 `install` 腳本在終端機裡以專案的使用者執行，和其他指令一樣關著 | 腳本讀不到別的專案，連不到外網 | 還沒做 |
 | C11 | APP 後端和內網清單 | 後端沒有網路，只能請平台代發。終端機勾選的內網位址不會自動開給後端 | 位址只勾終端機時，後端代發被拒絕。勾了平台代發但 APP 沒宣告時也被拒絕 | 還沒做 |
 | C12 | APP 後端和終端機指令 | 不同的使用者，指令讀不到後端的程式和記憶體 | 終端機指令讀不到 40000 以上使用者的 `/proc/<pid>/environ` 和檔案，反過來也是 | 還沒做 |
@@ -140,7 +140,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | C16 | 瀏覽器和 APP 的網址 | 一般分頁打不開 `/app/`，只有測試分頁可以開自己的 APP。一張票只開一個位置，上線版的票開不了預覽版。分頁裡的 token 在 HTTP 上和別的分頁沒有用 | `apps/try-out.test.ts`「its address stays closed in every other tab, and its tab is for nothing else」、「a tab is for one address: the live one opens no preview under it, nor a preview another」、「what a tab’s page was given is worth nothing over HTTP or in another tab, nor a person’s in a tab」 | 有測試 |
 | C17 | 開發者工具和密碼 | AI 夥伴讀到的網址、標頭和 console 都遮掉密碼和 token | `[devtools] browser/devtools.test.ts`「tells an agent nothing of what a website sent or was sent」、`[devtools] browser/devtools-mask.test.ts`「a password, however the page wrote it」。APP 的 bearer token 要加進遮罩測試 | 前半有測試，未併入 |
 | C18 | webhook 內容和叫醒 AI 夥伴 | 內容標成外部來源，AI 夥伴的權限不變 | `[automation] automation/webhooks.test.ts`「what arrives is stored before it is answered, and wakes the agent marked as coming from outside」 | 有測試，未併入。提示注入擋不住 |
-| C19 | 主金鑰和解析用的子程序 | 匯入一個檔案不能讀到 `/data/master.key` | 子程序讀 `master.key` 和 `aina.db` 都失敗 | 還沒做，見 G1 |
+| C19 | 主金鑰和解析用的子程序 | 匯入一個檔案不能讀到 `/data/master.key` | `isolate/confine.test.ts`「imports/child.ts: databases, restore points, keys, this process, the network, other programs」，其他種類同 P4。金鑰是模擬的檔案。`main.ts` 的啟動檢查會試 `/data` 最上層的每個檔案，所以 `automation` 併入後真的金鑰也在裡面 | 有測試 |
 | C20 | 在畫面改網址和兩個程式的「不能連 Aina」 | 管理員改網址後，瀏覽器和終端機立刻擋新的，也繼續擋舊的到舊網址失效 | 改 `origins` 後，不重新啟動就連不到新網址。沒找到這個測試 | 有擋但沒測試，見 G10 |
 | C21 | 連接 AI 夥伴的核准頁和 APP | APP 不能替人按核准，也打不開核准頁 | `adapters/apps.test.ts`「Aina answers no page without an origin, to read or to write, not even with the login」（`/connect`、`agents.open_connection`、`agents.approve_connection`），`adapters/connect.test.ts`「a web page an agent made cannot call any of it」 | 有測試 |
 | C22 | 檔案庫、終端機和瀏覽器上傳 | 指令的成果可以經由檔案庫，由 AI 夥伴在瀏覽器上傳。允許清單管不到這條路 | 上傳後的送出按鈕要核准，`browser/host.test.ts`「holds back buttons that send something, however they are reached」 | 擋不住，只剩核准 |
@@ -159,7 +159,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | APP 沒有能分開的網址 | APP 打不開。設定錯誤時伺服器不啟動 | `apps/sites.test.ts`「unset, apps open on this machine only; anywhere else they have no address」、「a pattern that would not keep apps apart is refused at start」 | 是 |
 | 沒設 `AINA_ORIGIN` | 只回應 localhost | `adapters/http.test.ts`「without AINA_ORIGIN, a name rebound to this machine reads and writes nothing; localhost on the port works」 | 是 |
 | `AINA_ORIGIN` 沒有傳給終端機或瀏覽器容器 | 指令可能連得到 Aina 的公開網址，因為名稱清單是空的（推測） | `programs/config.ts:12-20` 沒有檢查空值。`compose.yaml` 有傳 | **否**，見 G10 |
-| aina 的子程序沒有被關住 | 照常執行，也沒有提示 | `isolate/pool.ts:112-119` 沒有自我檢查 | **否**，見 G1 |
+| aina 的子程序關不住 | 停用匯入、匯出、APP 建置、SQL、公式和 Markdown，紀錄寫原因和修法。其他照常 | `isolate/confine.test.ts`「no job runs when one child says so, or when the trial shows that a lock does not hold」、「Aina starts and serves, and its log says what is off, why, and what to do」、「every feature that needs a child says so, does nothing, and the rest works」 | 是 |
 | `aina` 容器沒有額外限制 | 照常啟動 | `compose.yaml:2-59` | **否**，見 G3 |
 | `[automation]` 主金鑰遺失 | 密鑰用不了，伺服器照常啟動 | `store/vault.ts` | 是，只停密鑰 |
 | APP 的開發模式和分享連結還沒做 | 和不存在的網址相同 | 決定 26 | 是 |
@@ -177,13 +177,14 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 - **Aina 有另一個公開名稱時，指令連得到那個名稱。** 沒有登入就讀不到資料。
 - **開放整個內網網段時，指令也連得到那裡的其他服務。** 請只開放單一位址和埠。
 - **瀏覽器程式把每個人的登入狀態放在同一個系統帳號底下。** 有人攻破 Chromium 的沙盒時，其他人的登入狀態也有危險。
+- **主機的核心沒有 seccomp 時，不能匯入、匯出、建置 APP、查 SQL、算公式和寫 Markdown。** 有些 Synology 是這樣。
 - **管理員看得到伺服器上的所有檔案。** 主金鑰擋得住只拿到資料庫檔案的人，擋不住能登入主機的人。
 
 ## 6. 缺口，由重到輕
 
 | 編號 | 缺口 | 在哪裡 | 誰修 | 最小的修法 | 要補的測試 |
 |---|---|---|---|---|---|
-| G1 | 匯入、匯出、建置、SQL、公式和 Markdown 的子程序和 aina 是同一個使用者，讀得到整個 `/data`，也連得到網路。解析器有漏洞時，直接違反規則 1。2026-12-22 用一個子程序實測，讀到了資料夾外的檔案，也連上了本機的伺服器。主金鑰和套件的壓縮檔會讓損失更大 | main | 新開一條分支，在 `automation` 和 `app-packages` 併入前完成 | 子程序開始解析前先限制自己：不能開啟工作需要以外的檔案，不能建立 socket。Linux 用 Landlock 和 seccomp，macOS 用 `sandbox-exec`。啟動時檢查，不過就停用這些功能（推測，要先在 amd64 和 Unraid 的核心上試）。不可行時改成沒有網路、沒有 `/data` 的另一個容器 | 每一種子程序都讀不到 `aina.db`、`master.key` 和 `/proc/<父程序>/environ`，也連不到本機的埠。檢查不過時不執行 |
+| G1 | 已修好（決定 33）。匯入、匯出、建置、SQL、公式和 Markdown 的子程序在收到內容前先鎖住自己。還沒鎖的是 `git`：`git push` 送來的 pack 由 aina 啟動的 `git` 解開，`git` 自己有漏洞時沒有第二層 | `feat/confined-children` | 已完成 | `git` 另外處理，v0.1 先寫明 | P4、C19 |
 | G2 | Linux 上，AI 夥伴可以按 Control+V 貼出人複製過的內容，例如從密碼管理員複製的密碼 | main | `feat/devtools` 已修好（`c374943`） | 先單獨併入那一個 commit。`git merge-tree` 顯示它套到 main 沒有衝突 | 已有 `[devtools] browser/host.test.ts`「an agent pastes nothing: the clipboard may hold what the person copied」 |
 | G3 | `aina` 容器沒有 `no-new-privileges`、`cap_drop` 和 `read_only`。瀏覽器和終端機都有 | main 的 `compose.yaml` | 和 G5 同一條分支 | 加 `no-new-privileges`、`cap_drop: ALL`，只加回啟動時換擁有者和換使用者要的權限。`read_only` 加上 `/tmp` 的 tmpfs（推測，要用舊的資料夾試一次升級） | 比照 `terminal/compose.test.ts` 列出 `aina` 剛好需要的權限 |
 | G4 | 終端機的 Linux 隔離測試不在 `bun run test` 裡，repo 也沒有 CI。amd64 沒跑過。沒有 Chromium 時瀏覽器測試會跳過而不是失敗 | main | 做隔離總檢查的人 | 加一個指令，把所有隔離測試放在一起跑，任何一個跳過就算失敗 | 那個指令在 amd64 容器裡跑過，結果寫進這份文件 |
