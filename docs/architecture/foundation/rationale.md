@@ -25,7 +25,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 
 **節點種類。** 新增一種節點是一個資料夾，加上共用清單裡的幾行（實際位置見 Implementation reconciliation 第 35 條）。
 
-**生命週期。** 狀態轉換寫成一張表，筆記區沒有任何出路。封存的專案 `Gate.open(..., { mode: 'write' })` 回 `read_only`，讀取和搜尋照常。改狀態寫 aina.db，事件在同一個交易寫進 aina.db 的 `event_outbox`，再搬到專案的 log.db，和內容修改同一套保證。
+**生命週期。** 狀態轉換寫成一張表。封存的專案 `Gate.open(..., { mode: 'write' })` 回 `read_only`，讀取和搜尋照常。改狀態寫 aina.db，事件在同一個交易寫進 aina.db 的 `event_outbox`，再搬到專案的 log.db，和內容修改同一套保證。
 
 **時光機。** 還原點藏在介面後面：建立、列出、取出某個時間點的唯讀資料、倒回、刪除。內容依頁切塊去重加 zstd，存在 `snapshots/points.db`（決定 15-8，實作見 Implementation reconciliation 第 61 條），清單和每個影像的雜湊在 log.db。倒回先建一個 `before_rewind` 還原點，反悔就是倒回到那一點。自動還原點由排程建立和清理（第 62 條）。
 
@@ -527,3 +527,8 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 304. **Agent 的名稱改用 `AgentNameSchema`，比標題嚴格。** 名稱現在可能來自不認得的 Agent，手動建立和改名也用同一條規則。以前存的名稱不動。emoji 裡的連接符號照收，其他看不見的字元都退回。
 305. **IPv6 的來源以 /64 計。** 一般網路一次就分到一個 /64，照單一位址算等於沒有限制。只用在連接申請，登入的限制沒有改。
 306. **`verify-connect.ts` 的伺服器用可以撥快的時鐘（`web/scripts/clock.ts`）。** 過期要十分鐘，產品裡不加只給測試用的設定。
+
+**拿掉筆記區（決定 19）**
+
+310. **`aina/0014` 用原本的名字重建 `users` 和 `projects`，不是建好新表再改名。** migration 在交易裡跑，這時 `PRAGMA foreign_keys` 改不動，SQLite 文件建議的「先關外鍵」用不上。外鍵開著時，`DROP TABLE` 會先刪掉每一列，參照它的列都算違反；`defer_foreign_keys` 讓檢查等到 COMMIT。之後把同樣的主鍵插回同名的表，計數才會抵銷；改名不會，COMMIT 會失敗。所以先把列複製到暫時的表，刪掉原表，建新的，再填回。少填一列，整個升級就退回。隱含的刪除會觸發 `ON DELETE`，之後要重建有 `ON DELETE CASCADE` 子表的表（例如 `logins`），不能照抄。
+311. **`readProjects` 一次只有一個在跑（`web/.../workspace.ts`）。** 空的首頁每 4 秒問一次有沒有被加進專案。同時建立專案時，比較慢的舊回應不能把剛建好的專案蓋掉，所以和建立後的重讀走同一個 `latest`。
