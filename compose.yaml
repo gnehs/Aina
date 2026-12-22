@@ -95,6 +95,8 @@ services:
       # Addresses inside your network that agents may open, as host:port. Everyone who may use a
       # browser gets them, so leave this out unless you need it.
       # AINA_BROWSER_ALLOW_PRIVATE: "192.168.1.20:8123"
+      # Only on a network where a tool such as Surge or Clash answers every name with 198.18.x.x.
+      # AINA_BROWSER_DNS: "1.1.1.1"
     volumes:
       # Needs Docker 26 or newer. If /data above is a path on the host, use its users folder instead:
       # - /mnt/cache/appdata/aina/users:/profiles

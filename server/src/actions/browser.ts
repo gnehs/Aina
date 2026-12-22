@@ -200,12 +200,12 @@ export function createBrowser(deps: BrowserDeps) {
   let why: NotReady | null = typeof reached === 'string' ? reached : null
   let graphics: GraphicsReport | null = null
 
-  /** Whether a browser can run, asked of the program at most every few seconds while the answer is no. */
+  /** Whether a browser can run: asked again when the program went away, and at most every few seconds while the answer is no. */
   let asked = 0
   async function check(): Promise<NotReady | null> {
     if (!link) return why
-    if (why === null && graphics) return null
-    if (Date.now() - asked < 5_000) return why
+    if (why === null && graphics && link.connected) return null
+    if (why !== null && Date.now() - asked < 5_000) return why
     asked = Date.now()
     try {
       const { value } = await link.ask('hello', {})

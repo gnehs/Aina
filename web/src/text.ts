@@ -1658,6 +1658,7 @@ export const text = {
         none: '',
         no_device: '找不到顯示卡裝置，已改用 CPU。',
         not_used: '顯示卡沒有用上，已改用 CPU。請檢查驅動程式。',
+        not_sandboxed: '用這張顯示卡時，Chromium 的繪圖程序無法進入沙箱，為了安全已改用 CPU。',
         gpu_crashed: '顯示卡程序一直當掉，已改用 CPU。重新啟動瀏覽器服務會再試一次。',
       },
       screenNote: '這只加速網頁本身的繪圖。傳到你畫面上的影像仍由 CPU 壓縮。',

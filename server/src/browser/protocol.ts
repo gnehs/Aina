@@ -35,6 +35,7 @@ export const failureCodes = [
   'too_many_tabs',
   'bad_url',
   'refused_address',
+  'stand_in_address',
   'unreachable',
   'stale_ref',
   'not_visible',
@@ -150,7 +151,7 @@ export type GraphicsReport = {
   /** Chromium's own feature status, as chrome://gpu shows it. */
   readonly features: Readonly<Record<string, string>>
   readonly device: string
-  readonly note: 'none' | 'no_device' | 'not_used' | 'gpu_crashed'
+  readonly note: 'none' | 'no_device' | 'not_used' | 'not_sandboxed' | 'gpu_crashed'
 }
 
 export type Requests = {

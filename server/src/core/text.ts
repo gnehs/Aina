@@ -853,6 +853,8 @@ export const text = {
       bad_url: '網址要以 http:// 或 https:// 開頭',
       refused_address: (host: string) =>
         `不能連到 ${host}：瀏覽器只能連公開的網站，不能連內部網路、這台伺服器或 Aina 自己`,
+      stand_in_address: (host: string) =>
+        `不能連到 ${host}：伺服器所在的網路有 Surge、Clash 這類代理工具，把網站換成了假位址，Aina 沒辦法確認它是不是公開的網站。請管理員設定 AINA_BROWSER_DNS（例如 1.1.1.1）再重新啟動，見 README「瀏覽器」`,
       unreachable: (what: string) => (what ? `打不開 ${what}，請確認網址` : '沒有上一頁可以返回'),
       stale_ref: '這個編號已經失效，頁面換過或更新過了。請重新用 browser_read 取得新的編號',
       not_visible: '這個元素現在看不到，可能被收起來或不在畫面上。請先展開或捲動，再用 browser_read 確認',

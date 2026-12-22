@@ -23,6 +23,7 @@ function fakeProgram() {
   const calls: { name: RequestName; input: Record<string, unknown> }[] = []
   const gates = new Map<RequestName, { enter(): void; opened: Promise<void> }>()
   let tell: (e: BrowserEvent, body: Buffer) => void = () => undefined
+  let up = true
   const answers: Partial<Record<RequestName, (input: Record<string, unknown>) => unknown>> = {}
   const usual = (name: RequestName, i: Record<string, unknown>): unknown => {
     const tab = tabOf(String(i.lane), (i.tab as string) ?? 't1')
@@ -54,6 +55,7 @@ function fakeProgram() {
     async ask(name, input) {
       const i = input as Record<string, unknown>
       calls.push({ name, input: i })
+      if (!up) throw new BrowserFailure('crashed', 'program')
       const gate = gates.get(name)
       if (gate) {
         gates.delete(name)
@@ -63,12 +65,17 @@ function fakeProgram() {
       const value = (answers[name] ?? ((x) => usual(name, x)))(i)
       return { value, body: Buffer.from('jpeg') } as never
     },
-    connected: true,
+    get connected() {
+      return up
+    },
     stop: async () => undefined,
   }
   return {
     calls,
     names: () => calls.map((c) => c.name),
+    running(value: boolean) {
+      up = value
+    },
     answers,
     connect: (onEvent: typeof tell) => {
       tell = onEvent
@@ -465,6 +472,16 @@ describe('watching live', () => {
     expect(viewer?.holds()).toBe(false)
     await Bun.sleep(1300)
     expect(theirs.ended()).toBeGreaterThan(0)
+    w.close()
+  })
+
+  test('says so when the browser service stops after it has been used', async () => {
+    const { w, ann, project, program } = await desk()
+    const state = () =>
+      w.ok<{ ready: boolean; problem: string | null }>(ann.session, 'browser.state', { projectId: project })
+    expect(await state()).toMatchObject({ ready: true, problem: null })
+    program.running(false)
+    expect(await state()).toMatchObject({ ready: false, problem: expect.stringContaining('瀏覽器服務沒有回應') })
     w.close()
   })
 

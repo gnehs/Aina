@@ -7,9 +7,9 @@
  * One proxy per browser, on loopback, because Chromium can reach a proxy only over TCP. It leads
  * nowhere a process on this machine could not go by itself.
  */
-import { lookup } from 'node:dns/promises'
-import { type AddressInfo, connect, createServer, type Socket } from 'node:net'
-import { isPublicAddress } from './address'
+import { lookup, Resolver } from 'node:dns/promises'
+import { type AddressInfo, connect, createServer, isIP, type Socket } from 'node:net'
+import { isPublicAddress, isStandIn } from './address'
 
 export type ProxyRules = {
   /** `host:port` that may be reached although it is private. Only from how the program was started. */
@@ -17,8 +17,11 @@ export type ProxyRules = {
   /** Names Aina itself answers to, `*` for any one label or part of it: refused wherever they resolve to, unless `allowPrivate` names that port. */
   readonly denyHosts: readonly string[]
   readonly resolve?: (host: string) => Promise<readonly string[]>
-  /** Told `host:port` for each connection refused. */
-  readonly onRefused?: (target: string) => void
+  /** DNS servers to ask for the real address when this machine gives a stand-in. None: the name is refused. */
+  readonly realDns?: readonly string[]
+  readonly resolveReal?: (host: string) => Promise<readonly string[]>
+  /** Told `host:port` for each connection refused, and whether only a stand-in was known for it. */
+  readonly onRefused?: (target: string, standIn: boolean) => void
 }
 
 const headLimit = 64 * 1024
@@ -28,6 +31,13 @@ type Target = { readonly host: string; readonly port: number }
 
 const systemResolve = async (host: string) => (await lookup(host, { all: true, verbatim: false })).map((a) => a.address)
 
+async function askServers(servers: readonly string[], host: string): Promise<readonly string[]> {
+  const dns = new Resolver({ timeout: 3_000, tries: 2 })
+  dns.setServers(servers)
+  const found = await Promise.all([dns.resolve4(host).catch(() => []), dns.resolve6(host).catch(() => [])])
+  return found.flat()
+}
+
 const isOneOf = (names: readonly string[], host: string) =>
   names.some((name) => {
     const [before = '', after] = name.split('*')
@@ -35,13 +45,19 @@ const isOneOf = (names: readonly string[], host: string) =>
     return host.length > name.length - 1 && host.startsWith(before) && host.endsWith(after)
   })
 
-/** The addresses that may be connected to for this host, or null when it is not allowed. */
-async function allowed({ host, port }: Target, rules: ProxyRules): Promise<readonly string[] | null> {
+/** The addresses that may be connected to for this host, or why there are none. */
+async function allowed({ host, port }: Target, rules: ProxyRules): Promise<readonly string[] | 'refused' | 'stand_in'> {
   const named = rules.allowPrivate.includes(`${host}:${port}`)
-  if (isOneOf(rules.denyHosts, host) && !named) return null
-  const addresses = await (rules.resolve ?? systemResolve)(host)
+  if (isOneOf(rules.denyHosts, host) && !named) return 'refused'
+  let addresses = await (rules.resolve ?? systemResolve)(host)
   if (named) return addresses
-  return addresses.length > 0 && addresses.every((a) => isPublicAddress(a)) ? addresses : null
+  if (!isIP(host) && addresses.some(isStandIn)) {
+    const servers = rules.realDns ?? []
+    if (!servers.length && !rules.resolveReal) return 'stand_in'
+    addresses = await (rules.resolveReal ?? ((h) => askServers(servers, h)))(host)
+    if (!addresses.length) throw new Error('no address')
+  }
+  return addresses.length > 0 && addresses.every((a) => isPublicAddress(a)) ? addresses : 'refused'
 }
 
 function connectTo(address: string, port: number): Promise<Socket> {
@@ -113,14 +129,14 @@ export async function startProxy(rules: ProxyRules): Promise<{ readonly port: nu
     const target = tunnel ? targetOf(url, 443) : plain ? targetOf(plain[1] ?? '', 80) : null
     if (!target) return answer(client, '400 Bad Request')
 
-    let addresses: readonly string[] | null
+    let addresses: Awaited<ReturnType<typeof allowed>>
     try {
       addresses = await allowed(target, rules)
     } catch {
       return answer(client, '502 Bad Gateway')
     }
-    if (!addresses) {
-      rules.onRefused?.(`${target.host}:${target.port}`)
+    if (typeof addresses === 'string') {
+      rules.onRefused?.(`${target.host}:${target.port}`, addresses === 'stand_in')
       return answer(client, '403 Forbidden')
     }
     let upstream: Socket | null = null

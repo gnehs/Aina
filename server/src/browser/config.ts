@@ -38,6 +38,7 @@ export function hostConfig(
     chromium: findChromium(env.AINA_CHROMIUM || null),
     graphics: graphics(env.AINA_BROWSER_GPU),
     allowPrivate: list(env.AINA_BROWSER_ALLOW_PRIVATE),
+    realDns: list(env.AINA_BROWSER_DNS),
     maxBrowsers: positive(env.AINA_BROWSER_MAX, 4),
     maxPerPerson: positive(env.AINA_BROWSER_MAX_PER_PERSON, 2),
     maxMemoryMb: positive(env.AINA_BROWSER_MEMORY_MB, 2048),

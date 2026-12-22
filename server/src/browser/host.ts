@@ -40,6 +40,7 @@ export type HostConfig = {
   readonly chromium: string | null
   readonly graphics: GraphicsReport['asked']
   readonly allowPrivate: readonly string[]
+  readonly realDns: readonly string[]
   readonly denyHosts: readonly string[]
   readonly maxBrowsers: number
   readonly maxPerPerson: number
@@ -127,7 +128,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       profile,
       dir: folderOf(profile),
       exe: config.chromium ?? '',
-      rules: { allowPrivate: config.allowPrivate, denyHosts: config.denyHosts },
+      rules: { allowPrivate: config.allowPrivate, denyHosts: config.denyHosts, realDns: config.realDns },
       graphics,
       maxDownloadBytes: config.maxDownloadBytes,
       words: config.words,

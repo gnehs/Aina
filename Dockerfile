@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 ARG BUN_VERSION=1.4.4
 
-FROM oven/bun:${BUN_VERSION}-alpine AS build
+# Runs on the machine that builds: what it makes is the same for every kind of processor.
+FROM --platform=$BUILDPLATFORM oven/bun:${BUN_VERSION}-alpine AS build
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY server/package.json server/

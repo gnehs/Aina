@@ -11,9 +11,17 @@ import type { GraphicsReport } from './protocol'
 
 const vendors = { intel: '0x8086', nvidia: '0x10de' } as const
 
-const cpuOnly = ['--disable-gpu', '--disable-accelerated-video-decode']
+const onLinux = process.platform === 'linux'
+/**
+ * Chromium on Linux cannot sandbox a GPU process that draws WebGL in software (its threads are running
+ * by the time it tries), and that process works on whatever a page hands it. Without the software
+ * drawing the sandbox holds, and a browser without a card has no WebGL.
+ */
+const noSoftwareGl = onLinux ? ['--disable-software-rasterizer'] : []
+const cpuOnly = ['--disable-gpu', '--disable-accelerated-video-decode', ...noSoftwareGl]
 /** ANGLE over the card's own driver. No sandbox switch is ever part of this. */
 const cardFlags = (vendor: 'intel' | 'nvidia' | null): string[] => [
+  ...noSoftwareGl,
   '--ignore-gpu-blocklist',
   '--enable-gpu-rasterization',
   ...(vendor === 'intel' ? ['--use-angle=gl-egl', '--enable-features=AcceleratedVideoDecodeLinuxGL'] : []),
@@ -43,7 +51,6 @@ export function createGraphics(asked: GraphicsReport['asked'], log: (message: st
     device: '',
     note: 'none',
   }
-  const onLinux = process.platform === 'linux'
   const card = asked === 'off' || !onLinux ? null : linuxCard(asked)
   let usable = asked !== 'off' && (!onLinux || card !== null)
   if (asked !== 'off' && !usable) report = { ...report, using: 'cpu', note: 'no_device' }
@@ -73,7 +80,7 @@ export function createGraphics(asked: GraphicsReport['asked'], log: (message: st
     } else if (settled) giveUp(report.using === 'gpu' ? 'gpu_crashed' : 'not_used', features)
   }
   /** Browsers started from now on do not try the card again; starting the program anew does. */
-  function giveUp(note: 'gpu_crashed' | 'not_used', features: GraphicsReport['features'] = {}) {
+  function giveUp(note: 'gpu_crashed' | 'not_used' | 'not_sandboxed', features: GraphicsReport['features'] = {}) {
     usable = false
     report = { ...report, using: 'cpu', features, device: '', note }
     say()
@@ -83,6 +90,24 @@ export function createGraphics(asked: GraphicsReport['asked'], log: (message: st
   return {
     report: () => report,
     flags: (): readonly string[] => (usable ? cardFlags(card) : cpuOnly),
+    /**
+     * Before the first page opens: whether this browser may go on. A card's driver can keep the GPU
+     * process out of its sandbox, and then the card is given up, never the sandbox.
+     */
+    async mayGoOn(cdp: Cdp): Promise<boolean> {
+      if (!usable || !onLinux) return true
+      for (const until = Date.now() + 5_000; Date.now() < until; await Bun.sleep(50)) {
+        const { gpu } = await cdp.send('SystemInfo.getInfo')
+        const { auxAttributes } = gpu as { auxAttributes?: Json }
+        // Until its GPU process has started, Chromium says `gl=none`.
+        if (/gl=(?!none)/.test(String(auxAttributes?.glImplementationParts ?? ''))) {
+          if (auxAttributes?.sandboxed === true) return true
+          break
+        }
+      }
+      giveUp('not_sandboxed')
+      return false
+    },
     /** A browser just started. Its GPU process may still be starting too, so only the second look counts against it. */
     started(cdp: Cdp) {
       for (const [ms, settled] of [
