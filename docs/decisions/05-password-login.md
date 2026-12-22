@@ -2,6 +2,8 @@
 
 日期：2026-12-21
 
+SSO 的設定改成在畫面上改，見 [29-server-settings.md](29-server-settings.md)。
+
 ## 決定
 
 登入方式加上帳號密碼。取代第 17 節「passkey 或 OIDC SSO，不做密碼」。

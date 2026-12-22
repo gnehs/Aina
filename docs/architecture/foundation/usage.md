@@ -142,9 +142,9 @@ test('只授權 A 的 token 讀 B 的節點，回應和專案不存在逐位元�
 - 登入狀態存在 aina.db 的 `logins`，cookie `aina_login` 裝的是隨機代碼，資料庫只存雜湊值。cookie 是 `HttpOnly`、`SameSite=Lax`、不設 `Domain`。這個請求的 `Origin` 是 `https://` 時加 `Secure`，所以同一台伺服器用 HTTPS 和區網 HTTP 兩個網址開都能登入。用 HTTPS 的網址打開時，名稱是 `__Host-aina_login` 和 `__Host-aina_sso`，網頁所在的子網域不能替 Aina 塞 cookie（決定 13）。
 - 登入成功時另外設 `aina_device`（`Path=/auth`、`HttpOnly`、`SameSite=Strict`，400 天）：這個瀏覽器登入過哪些帳號。帶著它的密碼嘗試另外計次，陌生人打錯不會讓本人等（rationale 第 83 條）。
 - 閒置 30 天或登入滿 180 天就失效，數字在 `auth/logins.ts` 的 `loginPolicy`。帳號停用後下一個請求就失效，因為每次都經過 `humanSession()`。
-- 每個請求的 `Host` 都要是 Aina 被打開的網址之一，GET 也一樣：有設定 `AINA_ORIGIN`（可以用逗號分隔多個）時是那些網址的主機，沒設定時是 `localhost`、`127.0.0.1`、`[::1]` 加上實際監聽的埠。不符回 403 和說明要設 `AINA_ORIGIN` 的純文字，擋 DNS rebinding。只有 `/healthz` 不檢查。代理要原樣轉送 `Host`，`X-Forwarded-Host` 一律不讀。
+- 每個請求的 `Host` 都要是 Aina 被打開的網址之一，GET 也一樣：有設定網址（設定 `origins`，環境變數 `AINA_ORIGIN`，可以好幾個）時是那些網址的主機，沒設定時是 `localhost`、`127.0.0.1`、`[::1]` 加上實際監聽的埠。不符回 403 和說明怎麼加網址的純文字，擋 DNS rebinding。只有 `/healthz` 不檢查。代理要原樣轉送 `Host`，`X-Forwarded-Host` 一律不讀。
 - GET、HEAD 以外沒帶 `Authorization` 的請求一定要帶 `Origin`，而且是上面那些網址之一。兩個檢查都在 `adapters/http.ts` 開頭的中介層，新路由不用自己做。不符或沒帶回 403 `bad_origin`。
-- 來源位址預設是連線的位址。放在反向代理後面時設 `AINA_TRUSTED_PROXIES`（幾層代理的數字，或代理的 IP／CIDR 清單），才會讀 `X-Forwarded-For`。
+- 來源位址預設是連線的位址。放在反向代理後面時設 `proxies`（環境變數 `AINA_TRUSTED_PROXIES`，幾層代理的數字，或代理的 IP／CIDR 清單），才會讀 `X-Forwarded-For`。
 - 每個回應都有 CSP（`script-src 'self'; style-src 'self'`，沒有 inline）、`frame-ancestors 'none'`、`X-Content-Type-Options: nosniff` 和 `Referrer-Policy: same-origin`。伺服器頁面的樣式和程式在 `/auth/page.css`、`/auth/page.js`。
 - 失效的 cookie 會收到 401 和清除 cookie 的 `Set-Cookie`。
 
@@ -210,12 +210,14 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 | `account.logout` | `{}` | `{}`，目前這個 cookie 失效 |
 | `account.list_logins` | `{}` | `{ logins: [{ id, device, ip, createdAt, lastUsedAt, current }] }`，最近用過的在前 |
 | `account.logout_others` | `{}` | `{ ended }`，目前這個以外的登入全部失效 |
+| `account.end_login` | `{ loginId }` | `{ logins }`，那一台登出後剩下的。別人的登入回 `not_found` |
 | `account.update_profile` | `{ displayName, timezone }` | 同 `account.me` |
 | `account.security` | `{}` | `{ sso, hasPassword, passwordLogin, rpId, userHandle, passkeys: [{ id, credentialId, name, createdAt, lastUsedAt }] }`；`rpId` 是 null 時這個網址不能用 passkey。`sso` 是 `{ name, only, link }`，沒有設定 SSO 時 null；`link` 是 `{ label, linkedAt, lastUsedAt, managed }` 或 null |
 | `account.set_password` | `{ currentPassword?, newPassword }` | `{ ended }`。已經有密碼時要附目前的密碼；其他裝置的登入全部失效 |
 | `account.remove_password` | `{}` | 同 `account.security`。最後一種登入方式不能移除 |
 | `account.passkey_options` | `{}` | 建立 passkey 的挑戰 |
 | `account.add_passkey` | `{ credential }`（`credential.toJSON()`） | 同 `account.security`，名稱是目前登入的裝置 |
+| `account.rename_passkey` | `{ passkeyId, name }` | 同 `account.security` |
 | `account.remove_passkey` | `{ passkeyId }` | 同 `account.security` |
 | `account.unlink_sso` | `{}` | 同 `account.security`。最後一種登入方式不能解除。連結走 `POST /auth/sso/start` |
 | `account.security_log` | `{}` | `{ events: [{ id, kind, by, device, ip, label, at }] }`，最新的在前，最多 200 筆。`by` 是 `self`、`admin`、`idp`（帶當時的名稱）或 `server`。沒有動作能改或刪 |
@@ -284,7 +286,7 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 | `agents.approve_connection` | `{ code, agent: { agentId } \| { name, canCreateProjects }, grants: [{ projectId, role, browser }], expiresAt }` | 同上。全部成功或什麼都沒做；專案的規則和 `agents.set_grant` 相同。同一個人再按一次結果不變 |
 | `agents.refuse_connection` | `{ code }` | 同上 |
 
-`mcpUrl` 是 `AINA_ORIGIN` 的第一個網址加 `/mcp`。Token 列表的「最近使用」記錄來源（`MCP` 或 `API`、IP、User-Agent 的第一段），同一個來源十分鐘內只寫一次。
+`mcpUrl` 是設定的第一個網址加 `/mcp`。Token 列表的「最近使用」記錄來源（`MCP` 或 `API`、IP、User-Agent 的第一段），同一個來源十分鐘內只寫一次。
 
 ## 文件
 

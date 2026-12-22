@@ -32,6 +32,8 @@ services:
     ports:
       # host:container. AINA_PORT in .env is another port on the host.
       - "${AINA_PORT:-3000}:3000"
+    # Most settings are changed in Aina itself, under 設定 → 伺服器, without a restart. What is set there
+    # counts before what is written here, which is only the value until then. The README lists them all.
     environment:
       <<: *shared
       # Port inside the container. Leave it at 3000 and change `ports` instead.
@@ -48,9 +50,6 @@ services:
       # Without it Aina ignores X-Forwarded-For and treats the address as unknown.
       # AINA_TRUSTED_PROXIES: "1"
       # AINA_TRUSTED_PROXIES: "172.18.0.0/16"
-      # Largest single file, and all files of one project together, in MB.
-      # AINA_MAX_FILE_MB: "2048"
-      # AINA_MAX_PROJECT_FILES_MB: "51200"
       # The key that encrypts stored secrets. Without this it is /data/master.key, made on the first start.
       # Set it before that start and keep a copy: without the key, every stored secret has to be entered again.
       # AINA_MASTER_KEY_FILE: /run/secrets/aina-master-key
@@ -58,14 +57,6 @@ services:
       AINA_BROWSER_SOCKET: /run/aina-browser/b.sock
       # The same for the `terminal` service.
       AINA_TERMINAL_SOCKET: /run/aina-terminal/t.sock
-      # Log in with an identity service such as Pocket ID. docs/guide/accounts.md has the steps. Keep the
-      # secret in an .env file beside this one, or mount it and set AINA_OIDC_CLIENT_SECRET_FILE.
-      # AINA_OIDC_ISSUER: "https://id.example.com"
-      # AINA_OIDC_CLIENT_ID: "${AINA_OIDC_CLIENT_ID}"
-      # AINA_OIDC_CLIENT_SECRET: "${AINA_OIDC_CLIENT_SECRET}"
-      # AINA_OIDC_NAME: "Pocket ID"
-      # AINA_OIDC_GROUP: "family"
-      # AINA_OIDC_ADMIN_GROUP: "aina-admins"
     volumes:
       # The only data volume. On Unraid or a NAS, replace it with a path on a cache pool or a
       # local disk, such as /mnt/cache/appdata/aina:/data, not a /mnt/user share.
@@ -114,16 +105,10 @@ services:
       AINA_BROWSER_USERS: /profiles
       <<: *shared
       TZ: "${TZ:-Asia/Taipei}"
-      # Browsers at once, for everyone and for one person; memory of one browser in MB; idle minutes.
-      # AINA_BROWSER_MAX: "4"
-      # AINA_BROWSER_MAX_PER_PERSON: "2"
-      # AINA_BROWSER_MEMORY_MB: "4096"
-      # AINA_BROWSER_IDLE_MINUTES: "10"
+      # How many, how much memory and for how long is set in Aina: 設定 → 瀏覽器.
       # Addresses inside your network are opened by an admin in Aina's settings. This one skips the
       # checks made there, even for this server itself, so leave it out unless you need it.
       # AINA_BROWSER_ALLOW_PRIVATE: "192.168.1.20:8123"
-      # Only on a network where a tool such as Surge or Clash answers every name with 198.18.x.x.
-      # AINA_DNS: "1.1.1.1"
     volumes:
       # Needs Docker 26 or newer. If /data above is a path on the host, use its users folder instead:
       # - /mnt/cache/appdata/aina/users:/profiles
@@ -171,17 +156,7 @@ services:
       AINA_TERMINAL_WORKSPACES: /workspaces
       <<: *shared
       TZ: "${TZ:-Asia/Taipei}"
-      # For each project: commands at once, processes, memory and work folder in MB, minutes a command
-      # may take when nothing is said and at most, and minutes without use until everything is stopped.
-      # AINA_TERMINAL_COMMANDS: "4"
-      # AINA_TERMINAL_PROCESSES: "200"
-      # AINA_TERMINAL_MEMORY_MB: "2048"
-      # AINA_TERMINAL_DISK_MB: "10240"
-      # AINA_TERMINAL_MINUTES: "10"
-      # AINA_TERMINAL_MAX_MINUTES: "60"
-      # AINA_TERMINAL_IDLE_MINUTES: "30"
-      # Only on a network where a tool such as Surge or Clash answers every name with 198.18.x.x.
-      # AINA_DNS: "1.1.1.1"
+      # The limits of each project are set in Aina: 設定 → 終端機.
     volumes:
       # Needs Docker 26 or newer. If /data above is a path on the host, use its workspaces folder instead:
       # - /mnt/cache/appdata/aina/workspaces:/workspaces

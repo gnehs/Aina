@@ -15,6 +15,8 @@
 | `bun run build:web` | 建置前端到 `web/dist`，`server/src/main.ts` 會直接提供這些檔案 |
 | `bun run --cwd server start` | 啟動伺服器（`AINA_DATA` 指定資料夾，`PORT` 預設 3000，`AINA_ORIGIN` 是對外網址）。全新資料夾會在啟動紀錄印出建立第一個管理員的連結 |
 | `bun run --cwd server login-link <帳號名稱>` | 印出一次性登入連結，伺服器執行中也能用。新指令加在 `server/src/cli.ts` 的指令表 |
+| `bun run --cwd server settings` | 列出伺服器的設定和從哪裡來。`settings reset <項目>` 改回，`settings set <項目> <值>` 改，伺服器執行中也能用 |
+| `bun run --cwd server settings:doc` | 從 `server/src/core/settings.ts` 重新產生 README 的設定表 |
 | `bun run --cwd web dev` | Vite 開發伺服器（http://localhost:5173），把 `/api`、`/auth`、`/mcp`、`/healthz`、`/git`、`/app/`、`/hooks` 轉給 `AINA_BACKEND`（預設 http://localhost:3000）。後端一定要用 `AINA_ORIGIN=http://localhost:5173 bun run --cwd server start` 起：伺服器只回應 `AINA_ORIGIN` 的網址（沒設時只有 `localhost:<PORT>`），印出的登入連結也才會指到開發伺服器 |
 | `bun run --cwd web verify` | 建置前端，用全新的暫存資料夾啟動真的伺服器，以 headless Chromium 跑完整流程（桌面和手機、淺色和深色、兩個瀏覽器的版本衝突）。截圖在 `web/out/`，挑過的複製到 `docs/decisions/assets/web-shell-*.png`。第一次先 `bunx playwright install chromium` |
 | `bun run --cwd server test:terminal` | 在 Docker 裡用 `compose.yaml` 的同一組權限跑終端機的測試，包括 `bun run test` 會跳過的 Linux 隔離測試。要有 Docker，後面可以加 `bun test` 的參數，例如 `-t apart`。改到 `server/src/terminal/`、`server/src/programs/` 或 `compose.yaml` 的 `terminal` 時要跑 |
@@ -91,6 +93,13 @@ docs/          規格、決定、架構
 6. 刪除就用 `tx.del`。committer 會留下刪除時的版本，用刪除前讀到的 `basis` 寫回同一個主鍵會被退回，你不用自己記。
 
 committer 替你擋的事：可見範圍（寫到或依賴的列屬於看不到的節點就回 `not_found`，在衝突檢查之前）、版本衝突（含已刪除的列和比時鐘新的 `basis`）、表的 `rules`、蓋 `_rev`、紀錄、搜尋索引。
+
+## 新增一個伺服器設定
+
+1. 在 `server/src/core/settings.ts` 加一列：哪一頁、型別和範圍、預設、環境變數、誰用、什麼時候算數。只能在啟動前決定的加在 `startupSettings`，要寫理由。
+2. 名稱和說明加在 `core/text.ts` 的 `settings`。畫面、驗證和 `settings` 指令不用另外寫。
+3. 在 aina 用 `settings.value('<項目>')` 讀，每次要用時才讀，不要存起來。瀏覽器和終端機從 `programSettings` 讀。
+4. 跑 `bun run --cwd server settings:doc`。直接讀清單以外的環境變數，`settings-env.test.ts` 會失敗。
 
 ## 不能做的事
 

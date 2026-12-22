@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { serverSettings, startupSettings } from './core/settings'
+import { withSettingsDoc } from './core/settings-doc'
 
 const root = join(import.meta.dir, '..', '..')
 const listed = new Set<string>(
@@ -74,10 +75,14 @@ test('the environment is taken in the programs’ entries only, never picked fro
   }
 })
 
+test('the README lists them as they are (bun run --cwd server settings:doc)', () => {
+  expect(read('README.md')).toBe(withSettingsDoc(read('README.md')))
+})
+
 test('the scan finds what it is there to find', () => {
   expect(inCode("const a = process.env.AINA_NEW, b = env['AINA_B'], c = opts.env?.HOMEY")).toEqual([
     ...['AINA_NEW', 'HOMEY', 'AINA_B', 'AINA_B'],
   ])
   expect(inCode('const { AINA_C } = process.env')).toEqual(['AINA_C'])
-  expect(inDeploy('    # AINA_D: "x"\n  user: "${AINA_E:-1}"')).toEqual(['AINA_E', 'AINA_D'])
+  expect(inDeploy('    # AINA_D: "x"\n  user: "$AINA_E"')).toEqual(['AINA_E', 'AINA_D'])
 })
