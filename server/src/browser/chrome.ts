@@ -8,6 +8,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, wri
 import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { act, entryBeside, inspect, shortcut } from './acting'
+import { type Cast, createCast } from './cast'
 import { type Cdp, type CdpEvent, connectCdp, type Json } from './cdp'
 import { createFrames, type Frames, type Place } from './frames'
 import type { Graphics } from './graphics'
@@ -38,6 +39,7 @@ export type Page = {
   readonly target: string
   readonly session: string
   readonly frames: Frames
+  readonly cast: Cast
   readonly send: (method: string, params?: Json, session?: string) => Promise<Json>
 }
 export type Tab = {
@@ -59,8 +61,6 @@ export type Tab = {
   pressing: Promise<unknown>
   watched: boolean
   lastFrame: number
-  /** Asked to send pictures and none has come yet. */
-  casting: symbol | null
   lastDialog: { message: string; accepted: boolean } | null
   /** An open file chooser: the input it is for. */
   chooser: { place: Place; multiple: boolean } | null
@@ -168,7 +168,6 @@ export function createChrome(opts: ChromeOptions) {
     pressing: Promise.resolve(),
     watched: false,
     lastFrame: 0,
-    casting: null,
     lastDialog: null,
     chooser: null,
     dialogOpen: false,
@@ -330,6 +329,7 @@ export function createChrome(opts: ChromeOptions) {
     tabsChanged()
   }
   function asleep(t: Tab) {
+    t.page?.cast.drop()
     t.page = null
     t.loading = false
     t.refs.clear()
@@ -377,7 +377,7 @@ export function createChrome(opts: ChromeOptions) {
 
   const pageFor = (target: string, session: string, cdp: Cdp): Page => {
     const send = (method: string, params: Json = {}, s: string = session) => cdp.send(method, params, s)
-    return { target, session, send, frames: createFrames(send, session) }
+    return { target, session, send, frames: createFrames(send, session), cast: createCast(send) }
   }
 
   /**
@@ -638,7 +638,7 @@ export function createChrome(opts: ChromeOptions) {
         // Chromium draws the next one only after this answer, so waiting is what bounds the encoding.
         const wait = Math.max(0, t.lastFrame + frameMs - Date.now())
         t.lastFrame = Date.now() + wait
-        t.casting = null
+        page.cast.seen()
         setTimeout(() => {
           void page.send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => undefined)
         }, wait)
@@ -714,26 +714,12 @@ export function createChrome(opts: ChromeOptions) {
   // ——— Watching ———
 
   let frame: (t: Tab, size: { width: number; height: number }, jpeg: Buffer) => void = () => undefined
-  /**
-   * Sends pictures of the tab from now on. Chromium loses a start now and then while the tab is still being
-   * made, says nothing about it, and a page that stands still would never show: until the first picture
-   * arrives, it is asked again.
-   */
-  async function cast(t: Tab, againMs = 400) {
-    const casting = Symbol()
-    t.casting = casting
-    setTimeout(() => {
-      if (t.casting === casting && t.watched && t.page) void cast(t, Math.min(againMs * 2, 5_000))
-    }, againMs)
+  /** Sends pictures of the tab from now on. */
+  async function cast(t: Tab) {
     const { width, height, sharp } = t.size ?? usual
     const dots = sharp ? 2 : 1
-    const limits = { maxWidth: width * dots, maxHeight: height * dots }
-    // Stopped even when it is about to go on: only a start sends the current picture, at the size it says.
-    await t.page?.send('Page.stopScreencast').catch(() => undefined)
-    await t.page
-      // Two dots to a pixel hide what a lower quality costs, and the picture is a fifth smaller.
-      ?.send('Page.startScreencast', { format: 'jpeg', quality: sharp ? 60 : 75, everyNthFrame: 1, ...limits })
-      .catch(() => undefined)
+    // Two dots to a pixel hide what a lower quality costs, and the picture is a fifth smaller.
+    await t.page?.cast.start({ width: width * dots, height: height * dots, quality: sharp ? 60 : 75 })
   }
 
   // ——— What the program is asked to do ———
@@ -989,7 +975,7 @@ export function createChrome(opts: ChromeOptions) {
       if (!t) return
       t.watched = false
       lastUsed = Date.now()
-      await t.page?.send('Page.stopScreencast').catch(() => undefined)
+      await t.page?.cast.stop()
     },
 
     async input(id: TabId, input: HumanInput) {
