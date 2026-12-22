@@ -1,7 +1,7 @@
 import { mintSession, type Session, type Via } from '../core/actor'
 import type { LoginId, UserId } from '../core/ids'
 import { isPast } from '../core/time'
-import type { AinaDb } from '../store/aina-db'
+import type { AinaDb, TokenFacts } from '../store/aina-db'
 import { sha256Text } from '../store/files'
 
 /**
@@ -27,7 +27,12 @@ export function hashToken(token: string): string {
 /** Bearer token → agent Session. Re-reads aina.db every call: revoked, expired or orphaned tokens fail. */
 export function agentSessionFromToken(aina: AinaDb, token: string, via: Via, now: Date = new Date()): Session | null {
   const t = aina.tokenByHash(hashToken(token))
-  if (!t || t.revoked) return null
+  return t && sessionOfToken(aina, t, via, now)
+}
+
+/** The same checks for a token already looked up: what a stored Grantee resumes through. */
+export function sessionOfToken(aina: AinaDb, t: TokenFacts, via: Via, now: Date = new Date()): Session | null {
+  if (t.revoked) return null
   if (t.expiresAt !== null && isPast(t.expiresAt, now.getTime())) return null
   const agent = aina.agent(t.agentId)
   if (!agent || agent.revoked) return null

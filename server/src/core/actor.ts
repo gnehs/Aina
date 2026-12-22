@@ -66,6 +66,29 @@ export function assertSession(session: Session): void {
   if (!minted.has(session)) throw new Error('not a Session minted by auth/')
 }
 
+/**
+ * The credential a link or an upload was made with, in a form that can be stored: which login or token,
+ * never its secret. auth/grantee.ts turns it back into a Session, or into nothing once that login has
+ * ended or that token no longer works.
+ */
+export type Grantee =
+  | { readonly kind: 'login'; readonly userId: UserId; readonly loginId: LoginId; readonly via: 'web' | 'mcp' }
+  | { readonly kind: 'token'; readonly tokenId: TokenId; readonly via: 'web' | 'mcp' }
+
+/** null for automations and other surfaces, which make no links and no uploads. */
+export function granteeOf(session: Session): Grantee | null {
+  const { actor, via } = session
+  if (via.kind !== 'web' && via.kind !== 'mcp') return null
+  switch (actor.kind) {
+    case 'human':
+      return { kind: 'login', userId: actor.userId, loginId: actor.loginId, via: via.kind }
+    case 'agent':
+      return { kind: 'token', tokenId: actor.tokenId, via: via.kind }
+    case 'automation':
+      return null
+  }
+}
+
 /** The human whose role bounds this actor. */
 export function principalOf(actor: Actor): UserId {
   switch (actor.kind) {
