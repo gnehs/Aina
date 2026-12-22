@@ -78,7 +78,7 @@ repo 放在 `projects/` 而不是決定 01 寫的 `workspaces/<id>/app/`。做�
 
 代價是沒有 Vite 的外掛、Tailwind 和 HMR。範本附一份基本樣式。平台不做型別檢查，Agent 在自己的電腦上做。
 
-核准的套件：`react`、`react-dom`、`@aina/sdk`（含 `@aina/sdk/style.css`）。
+核准的套件：`react`、`react-dom`、`@aina/sdk`（含 `@aina/sdk/style.css`）。（其他 npm 套件見[決定 32](32-app-packages.md)，不再逐一核准。）
 
 ## 威脅和對策
 
