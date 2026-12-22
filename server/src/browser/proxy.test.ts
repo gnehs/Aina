@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { connect } from 'node:net'
+import { connect, isIP } from 'node:net'
 import { isPublicAddress, range } from './address'
 import { hostsOf } from './config'
 import { type ProxyRules, startProxy } from './proxy'
@@ -80,6 +80,33 @@ describe('proxy', () => {
     expect(await raw(port, `GET http://mixed.test:${o.port}/ HTTP/1.1\r\nHost: mixed.test\r\n\r\n`)).toStartWith(
       'HTTP/1.1 403',
     )
+    expect(o.seen).toEqual([])
+  })
+
+  test('looks past a stand-in address to the real one, and judges that', async () => {
+    const o = origin()
+    const real: Record<string, string[]> = {
+      'inside.test': ['127.0.0.1'],
+      'outside.test': ['192.0.2.1'],
+      'gone.test': [],
+    }
+    const refused: [string, boolean][] = []
+    const rules = {
+      resolve: async (host: string) => [isIP(host) ? host : '198.18.0.7'],
+      onRefused: (t: string, standIn: boolean) => refused.push([t, standIn]),
+    }
+    const unset = await proxy(rules)
+    expect(await raw(unset, tunnel(`outside.test:${o.port}`))).toStartWith('HTTP/1.1 403')
+    expect(refused.splice(0)).toEqual([[`outside.test:${o.port}`, true]])
+
+    const port = await proxy({ ...rules, resolveReal: async (host) => real[host] ?? [] })
+    expect(await raw(port, tunnel(`inside.test:${o.port}`))).toStartWith('HTTP/1.1 403')
+    expect(await raw(port, tunnel(`198.18.0.7:${o.port}`))).toStartWith('HTTP/1.1 403')
+    expect(await raw(port, tunnel(`gone.test:${o.port}`))).toStartWith('HTTP/1.1 502')
+    expect(refused).toEqual([
+      [`inside.test:${o.port}`, false],
+      [`198.18.0.7:${o.port}`, false],
+    ])
     expect(o.seen).toEqual([])
   })
 

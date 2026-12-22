@@ -67,6 +67,16 @@ const v6Refused = ['2001::/23', '2001:db8::/32', '2002::/16', '3fff::/20'].map(r
 /** Forms that carry an IPv4 address in their last four bytes: judged by that address. */
 const v6CarriesV4 = ['::ffff:0:0/96', '64:ff9b::/96'].map(range)
 
+const standIn = range('198.18.0.0/15')
+/**
+ * What a proxy tool such as Surge, Clash or sing-box answers in place of a name's address, keeping the
+ * real one to itself. Names inside the network get one too, so it says nothing about where they lead.
+ */
+export function isStandIn(address: string): boolean {
+  const bytes = parse(address)
+  return bytes !== null && within(bytes, standIn)
+}
+
 /** Networks this machine is on. A home network often gives every device a public IPv6 address. */
 const localNetworks = (): Range[] =>
   Object.values(networkInterfaces()).flatMap((list) =>

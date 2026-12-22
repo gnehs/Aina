@@ -99,6 +99,7 @@ CDP 截圖串流夠快，不需要 VNC 或 WebRTC。
 - **驗證碼交給人。** Agent 用 `request_help`，平台不解也不繞。
 - **清除瀏覽資料會清掉登入和分頁，不清動作紀錄。** 紀錄是主人用來查 Agent 做過什麼的。
 - **離開專案的人，設定檔會被刪掉。** 停用帳號只關閉瀏覽器，不刪，因為停用可以恢復。
+- **代理工具的假位址不放行，改問真的 DNS。** Surge、Clash、sing-box 會把每個名稱都解析成 `198.18.0.0/15` 裡的位址，內網的名稱也一樣，所以從假位址看不出它通往哪裡。直接放行等於沒有內網檢查。設了 `AINA_BROWSER_DNS` 才向那個伺服器查真位址，照同一套規則檢查，也連到檢查過的位址。沒設就拒絕，訊息會說明原因。
 - **`AINA_BROWSER_ALLOW_PRIVATE` 只能從啟動參數設定**，要寫到主機和埠。它對所有人有效，所以沒有放在介面上。
 - **手機接手時，網頁換成手機寬度**，交還時復原。可以按「電腦版面」換回去。
 - **網頁裡選取的文字不能複製到自己的剪貼簿。** 貼上可以。這輪沒做反方向。
@@ -110,7 +111,8 @@ CDP 截圖串流夠快，不需要 VNC 或 WebRTC。
 - **加速的範圍。** 網頁的合成、光柵化和 WebGL；Intel 另有 VA-API 影片解碼。CDP screencast 的 JPEG 編碼在 CPU，不會變快。
 - **看 Chromium 自己的回報，不看旗標。** 啟動後問 `SystemInfo.getInfo`，`gpu_compositing` 是 `enabled` 才算用上，之後每 5 秒再看一次。結果寫進伺服器紀錄，管理員設定也看得到。
 - **退回 CPU。** 在這台 Mac 實測：連續砍掉 GPU 程序三次，Chromium 自己改用軟體繪製（`disabled_software`），砍到第六次整個瀏覽器結束。所以 Aina 一看到它退回，就讓之後的瀏覽器直接用 CPU，不會走到第六次。重新啟動瀏覽器服務才會再試。
-- **安全優先。** 保留 GPU 程序的沙箱，只掛一個 render node，不用 privileged。驅動在沙箱裡跑不動的話，結果是退回 CPU，不是放寬。
+- **安全優先。** 保留 GPU 程序的沙箱，只掛一個 render node，不用 privileged。驅動在沙箱裡跑不動的話，結果是退回 CPU，不是放寬。每個瀏覽器打開第一個網頁之前，先問 Chromium 繪圖程序有沒有在沙箱裡（`SystemInfo.getInfo` 的 `sandboxed`）；沒有就關掉重開，改用 CPU，並記成 `not_sandboxed`。
+- **Linux 上沒有顯示卡就沒有 WebGL。** 容器實測：Chromium 用 SwiftShader 畫 WebGL 時，繪圖程序啟動沙箱前已經有多條執行緒，沙箱上不去（`sandboxed: false`）。那個程序直接處理網頁給的內容，而容器裡有每個人的登入狀態。加上 `--disable-software-rasterizer` 後沙箱就回來。要用 3D 網頁就開顯示卡。macOS 沒有這個問題，不受影響。
 - **驅動放在另一個映像（`browser-gpu`）**，主映像不變，不用顯示卡的人也不必下載。
 
 ## 容器
@@ -120,7 +122,11 @@ CDP 截圖串流夠快，不需要 VNC 或 WebRTC。
 - **沒有新套件。** npm 這邊一個都沒加。映像裡的 Chromium 是 BSD 授權，Noto 字型是 OFL，Mesa 和 intel-media-driver 是 MIT。
 - **seccomp 是 Docker 預設清單加四個呼叫。** `clone`、`unshare`、`setns`、`chroot`。Playwright 官方的做法是前三個；第四個因為這裡把 capability 全部拿掉，Docker 預設就不給了。
 
-**沒有驗證的。** 開發機的 Docker 沒有在跑，所以映像沒建過，compose 只檢查過 YAML 語法，seccomp 在 Linux 上能不能讓 Chromium 啟動也還不知道。啟動不了時訊息會指名是沙箱。
+- **主建置階段跑在建置的機器上（`$BUILDPLATFORM`）。** 它的產物和處理器無關，跨架構建置時不必在模擬器裡跑 bun。
+
+**驗證過的（2026-12-22，arm64、Ubuntu 24.04、Docker 29.5，`apparmor_restrict_unprivileged_userns=1`）。** 三個映像建得起來。compose 啟動後 Chromium 帶著沙箱執行，網頁和繪圖程序各有自己的 seccomp 過濾。內網、主機、metadata 和 Aina 自己的位址都打不開，WebRTC 沒有送出繞過代理的 UDP。Chromium 被砍掉、瀏覽器服務停止再啟動、Aina 重新啟動後，分頁都還在。
+
+**沒有驗證的。** 真的 UHD 730 和 RTX 5060 Ti。
 
 ## 畫面
 

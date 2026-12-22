@@ -123,7 +123,7 @@ export function createChrome(opts: ChromeOptions) {
   const lanes = new Map<LaneId, Lane>()
   const downloads = new Map<string, { lane: LaneId; name: string; done: boolean }>()
   /** Hosts the proxy turned away, newest last, to explain a page that did not open. */
-  const refused: string[] = []
+  const refused: { readonly target: string; readonly standIn: boolean }[] = []
   /** Passwords seen in fields when a person gave control back. In memory only, to take them out of readings. */
   const secrets = new Set<string>()
   type Running = { proc: ChildProcess; cdp: Cdp; proxy: { stop(): void } }
@@ -217,8 +217,8 @@ export function createChrome(opts: ChromeOptions) {
     if (recent.length >= 3) throw new BrowserFailure('crash_loop')
     const proxy = await startProxy({
       ...opts.rules,
-      onRefused(target) {
-        refused.push(target)
+      onRefused(target, standIn) {
+        refused.push({ target, standIn })
         if (refused.length > 50) refused.shift()
       },
     })
@@ -237,6 +237,15 @@ export function createChrome(opts: ChromeOptions) {
     stopping = null
     try {
       await cdp.send('Browser.getVersion', {}, null, 30_000)
+      if (!(await opts.graphics.mayGoOn(cdp))) {
+        running = null
+        cdp.end()
+        proxy.stop()
+        const exited = new Promise((resolve) => proc.once('exit', resolve))
+        proc.kill('SIGKILL')
+        await exited
+        return start()
+      }
       const cookies = readJson<Json[]>(paths.cookies, [])
       if (cookies.length) await cdp.send('Storage.setCookies', { cookies }).catch(() => undefined)
       mkdirSync(paths.downloads, { recursive: true, mode: 0o700 })
@@ -736,9 +745,10 @@ export function createChrome(opts: ChromeOptions) {
           await settle(t, signal)
           const turnedAway = refused.slice(before)
           // The page itself was refused, or the address it was sent on to: the proxy's 403 is all it shows.
-          if (turnedAway.includes(asked) || (turnedAway.length > 0 && (await emptyPage(t)))) {
-            throw new BrowserFailure('refused_address', turnedAway.includes(asked) ? host : (turnedAway[0] ?? ''))
-          }
+          const own = turnedAway.find((r) => r.target === asked)
+          const why = own ?? (turnedAway.length > 0 && (await emptyPage(t)) ? turnedAway[0] : undefined)
+          if (why)
+            throw new BrowserFailure(why.standIn ? 'stand_in_address' : 'refused_address', own ? host : why.target)
           const error = String(r.errorText ?? '')
           if (error && error !== 'net::ERR_ABORTED') throw new BrowserFailure('unreachable', `${host} (${error})`)
         } catch (e) {
