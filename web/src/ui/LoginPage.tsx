@@ -136,9 +136,7 @@ export default function LoginPage() {
   return (
     <main className="login">
       <div className="login-card">
-        <div className="login-brand" aria-hidden="true">
-          🌱
-        </div>
+        <img className="login-brand" src="/icon.png" alt="" width={48} height={48} />
         <h1 className="login-title" id="login-title">
           {text.signIn.title}
         </h1>
