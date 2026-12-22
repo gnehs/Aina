@@ -8,21 +8,10 @@ import { fail } from '../../core/errors'
 import { idPrefix, type NodeId } from '../../core/ids'
 import { BasisSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
 import { text } from '../../core/text'
-import { type DocBlock, MAX_BLOCK_JSON, parseBlock } from './blocks'
-import {
-  boundsOf,
-  carryIds,
-  dependOn,
-  docNode,
-  loadDoc,
-  place,
-  putBlock,
-  type Stored,
-  type WrittenBlock,
-  writeRun,
-} from './document'
+import { MAX_BLOCK_JSON, parseBlock } from './blocks'
+import { carryIds, dependOn, docNode, loadDoc, type Rendered, rendered, type Stored, writeRun } from './document'
 import { documentMarkdown, parseMarkdown, readerMarkdown, type TitleOf } from './markdown'
-import { keyAfter } from './positions'
+import { applySave } from './save'
 import { docBlocksTable } from './tables'
 
 const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
@@ -60,7 +49,7 @@ const markdownOf = (view: ReadView, doc: readonly Stored[]) =>
   )
 
 /** What an agent's write reports back, so it can check what changed (spec §12). */
-function report(view: ReadView, nodeId: NodeId, r: { written: readonly WrittenBlock[]; removed: string[] }) {
+function report(view: ReadView, nodeId: NodeId, r: { written: readonly Stored[]; removed: string[] }) {
   const titleOf = titlesIn(view)
   return {
     nodeId,
@@ -158,7 +147,7 @@ export const insertBlocks = defineAction({
         input.nodeId,
         doc,
         { start: at, end: at },
-        fresh.map((block) => ({ block, old: null })),
+        fresh.map((block) => ({ ...rendered(block), old: null })),
       ),
     )
   },
@@ -249,22 +238,6 @@ const PutSchema = z.strictObject({
   /** The block it now follows, null for first. Left out when its place does not change. */
   after: BlockIdSchema.nullable().optional(),
 })
-type Put = z.infer<typeof PutSchema>
-
-/**
- * Puts that follow one another (each placed right after the one before) are placed together, so a
- * pasted run of a hundred paragraphs gets evenly spread positions in one gap.
- */
-function runsOf(puts: readonly Put[]): Put[][] {
-  const runs: Put[][] = []
-  for (const p of puts) {
-    const last = runs.at(-1)
-    const prev = last?.at(-1)
-    if (last && prev && p.after !== undefined && p.after === prev.blockId && prev.after !== undefined) last.push(p)
-    else runs.push([p])
-  }
-  return runs
-}
 
 export const putBlocks = defineAction({
   name: 'doc.put_blocks',
@@ -299,7 +272,7 @@ export const putBlocks = defineAction({
   },
   run(tx, input) {
     docNode(tx, input.nodeId)
-    const sent = new Map<string, DocBlock>()
+    const sent = new Map<string, Rendered>()
     for (const [n, p] of input.puts.entries()) {
       if (p.content === undefined && p.after === undefined) {
         fail.invalid([{ path: `puts.${n}`, message: text.doc.issues.putNeedsSomething }])
@@ -309,46 +282,9 @@ export const putBlocks = defineAction({
       if (!r.ok) return fail.invalid(r.issues.map((i) => ({ path: `puts.${n}.content.${i.path}`, message: i.message })))
       if (r.block.id !== p.blockId)
         fail.invalid([{ path: `puts.${n}.content.id`, message: text.doc.issues.idMismatch }])
-      sent.set(p.blockId, r.block)
+      sent.set(p.blockId, rendered(r.block))
     }
-    for (const id of input.deletes) tx.del(docBlocksTable, { node_id: input.nodeId, block_id: id })
-
-    // A block or neighbour that is missing now is written at the end and depended on: if someone
-    // deleted it since `basis`, its tombstone turns the whole save into a conflict; if it never
-    // existed, the content is kept rather than refused.
-    for (const run of runsOf(input.puts)) {
-      const doc = loadDoc(tx, input.nodeId)
-      const head = run[0]
-      if (!head) continue
-      if (head.after === undefined) {
-        const block = sent.get(head.blockId)
-        const s = doc.find((x) => x.row.block_id === head.blockId)
-        if (block) putBlock(tx, input.nodeId, block, s?.row.pos ?? keyAfter(doc.at(-1)?.row.pos ?? null))
-        continue
-      }
-      const moving = new Set(run.map((p) => p.blockId))
-      const rest = doc.filter((s) => !moving.has(s.row.block_id))
-      const found = head.after === null ? 0 : rest.findIndex((s) => s.row.block_id === head.after) + 1
-      if (head.after !== null && found === 0) tx.depend(docBlocksTable, { node_id: input.nodeId, block_id: head.after })
-      const at = head.after !== null && found === 0 ? rest.length : found
-      const { lower, upper, trailing } = boundsOf(rest, { start: at, end: at })
-      const items = [
-        ...run.map((p) => {
-          const old = doc.find((x) => x.row.block_id === p.blockId) ?? null
-          return { block: sent.get(p.blockId) ?? old?.block, old }
-        }),
-        ...trailing.map((s) => ({ block: s.block, old: s })),
-      ]
-      const positions = place(
-        items.map((x) => x.old?.row.pos ?? null),
-        lower,
-        upper,
-      )
-      for (const [i, item] of items.entries()) {
-        if (!item.block) return fail.invalid([{ path: 'puts', message: text.doc.issues.newBlockNeedsContent }])
-        putBlock(tx, input.nodeId, item.block, positions[i] ?? '')
-      }
-    }
+    applySave(tx, input.nodeId, sent, input.puts, input.deletes)
     return { saved: input.puts.length, deleted: input.deletes.length }
   },
 })

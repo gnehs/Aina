@@ -14,7 +14,9 @@ import { blockMarkdown } from './markdown'
 import { keysBetween } from './positions'
 import { type BlockRow, docBlocksTable } from './tables'
 
-export type Stored = { readonly row: Stamped<BlockRow>; readonly block: DocBlock }
+/** A block and its own Markdown, which are stored together. */
+export type Rendered = { readonly block: DocBlock; readonly md: string }
+export type Stored<R extends BlockRow = BlockRow> = { readonly row: R; readonly block: DocBlock }
 
 /** The node, which must be a doc this caller can see. Any other kind is refused as if it were missing. */
 export function docNode(view: ReadView, nodeId: NodeId): NodeRow {
@@ -27,7 +29,7 @@ const byPosition = (a: Stored, b: Stored) =>
   a.row.pos < b.row.pos ? -1 : a.row.pos > b.row.pos ? 1 : a.row.block_id < b.row.block_id ? -1 : 1
 
 /** Every top-level block of the doc, in order. Rows the committer accepted always parse. */
-export function loadDoc(view: ReadView, nodeId: NodeId): Stored[] {
+export function loadDoc(view: ReadView, nodeId: NodeId): Stored<Stamped<BlockRow>>[] {
   return view
     .list(docBlocksTable, { node_id: nodeId })
     .map((row) => {
@@ -38,10 +40,13 @@ export function loadDoc(view: ReadView, nodeId: NodeId): Stored[] {
     .sort(byPosition)
 }
 
-export function putBlock(tx: WriteTx, nodeId: NodeId, block: DocBlock, pos: string): BlockRow {
-  const row = { node_id: nodeId, block_id: block.id, pos, content: JSON.stringify(block), md: blockMarkdown(block) }
+export const rendered = (block: DocBlock): Rendered => ({ block, md: blockMarkdown(block) })
+export const renderedOf = (s: Stored): Rendered => ({ block: s.block, md: s.row.md })
+
+export function putBlock(tx: WriteTx, nodeId: NodeId, { block, md }: Rendered, pos: string): Stored {
+  const row = { node_id: nodeId, block_id: block.id, pos, content: JSON.stringify(block), md }
   tx.put(docBlocksTable, row)
-  return row
+  return { row, block }
 }
 
 const keyOf = (nodeId: NodeId, blockId: string) => ({ node_id: nodeId, block_id: blockId })
@@ -119,8 +124,7 @@ export function boundsOf(doc: readonly Stored[], region: Region) {
   return { lower, upper: doc[end]?.row.pos ?? null, trailing: doc.slice(region.end, end) }
 }
 
-export type WrittenBlock = { readonly block: DocBlock; readonly row: BlockRow }
-export type Placed = { readonly block: DocBlock; readonly old: Stored | null }
+export type Placed = Rendered & { readonly old: Stored | null }
 
 /**
  * Writes `items` in place of `doc[region]`: each item's block at a position in order, rows whose
@@ -135,17 +139,17 @@ export function writeRun(
   items: readonly Placed[],
 ) {
   const { lower, upper, trailing } = boundsOf(doc, region)
-  const all: Placed[] = [...items, ...trailing.map((s) => ({ block: s.block, old: s }))]
+  const all: Placed[] = [...items, ...trailing.map((s) => ({ ...renderedOf(s), old: s }))]
   const positions = place(
     all.map((p) => p.old?.row.pos ?? null),
     lower,
     upper,
   )
-  const written: WrittenBlock[] = []
+  const written: Stored[] = []
   for (const [i, item] of all.entries()) {
     const pos = positions[i] ?? ''
     if (item.old && item.old.row.pos === pos && item.old.block === item.block) continue
-    written.push({ block: item.block, row: putBlock(tx, nodeId, item.block, pos) })
+    written.push(putBlock(tx, nodeId, item, pos))
   }
   const kept = new Set(all.map((p) => p.block.id))
   const removed: string[] = []
@@ -165,18 +169,18 @@ export function writeRun(
  */
 export function carryIds(old: readonly Stored[], fresh: readonly DocBlock[]): Placed[] {
   const free = new Set(old.map((_, i) => i))
-  const matched = fresh.map((b) => {
-    const md = blockMarkdown(b)
+  const ready = fresh.map(rendered)
+  const matched = ready.map(({ md }) => {
     const i = [...free].find((j) => old[j]?.row.md === md)
     if (i === undefined) return null
     free.delete(i)
     return old[i] ?? null
   })
   const leftovers = [...free].map((i) => old[i]).filter((s): s is Stored => s !== undefined)
-  return fresh.map((b, i) => {
+  return ready.map(({ block, md }, i) => {
     const same = matched[i]
-    if (same) return { block: same.block, old: same }
+    if (same) return { ...renderedOf(same), old: same }
     const reuse = leftovers.shift()
-    return reuse ? { block: { ...b, id: reuse.row.block_id }, old: reuse } : { block: b, old: null }
+    return reuse ? { block: { ...block, id: reuse.row.block_id }, md, old: reuse } : { block, md, old: null }
   })
 }
