@@ -379,6 +379,7 @@ export const text = {
     menu: '檔案',
     summary: (n: number, size: string) => (n ? `${n.toLocaleString()} 個檔案 · ${size}` : '還沒有檔案'),
     cardHint: '拖檔案進去、預覽、下載、取回舊版',
+    cardHintReadOnly: '預覽、下載、取回舊版',
     trash: '已刪除的檔案',
     list: '檔案清單',
     cut: (shown: number, total: number) =>
@@ -433,6 +434,13 @@ export const text = {
     more: '更多動作',
     newFolder: '新增資料夾',
     newFolderName: '新資料夾',
+    typed: (name: string) => `你輸入的是「${name}」。`,
+    renameAgain: '再改一次',
+    mergeTitle: (path: string) => `已經有「${path}」了，要合併嗎？`,
+    mergeBody: (from: string, path: string) =>
+      `「${from}」裡的檔案會搬進「${path}」，和原本的檔案放在一起。合併後要分開，得自己搬回來。`,
+    mergeConfirm: '合併',
+    mergeCancel: '取消',
     back: '回到檔案',
 
     columns: { name: '名稱', size: '大小', updatedAt: '修改時間', actions: '動作' },

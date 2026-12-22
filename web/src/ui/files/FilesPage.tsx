@@ -13,16 +13,21 @@ import {
   Upload,
 } from 'lucide-react'
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { folderProblem, nameProblem } from '../../../../server/src/core/filename'
 import '../../styles/files.css'
 import { isReadOnly, type Project } from '../../domain'
 import { notify } from '../../state/feedback'
 import {
   baseOf,
+  beginEdit,
   contentUrl,
+  type Edit,
   type FileInfo,
+  inFolder,
   joinPath,
   type Library,
   library,
+  offerAgain,
   parentOf,
   setNewFolders,
   useLibrary,
@@ -36,12 +41,13 @@ import { DetailsPanel, useDetails } from '../main/Details'
 import { EmptyHero } from '../main/EmptyHero'
 import { Stranded } from '../main/Stranded'
 import { leaveDetails } from '../overlays'
-import { MoveDialog, TagDialog, whatOf } from './dialogs'
+import { type Merge, MergeDialog, MoveDialog, TagDialog, whatOf } from './dialogs'
 import { carriesFiles, readDrop, readPicked } from './drop'
 import { type FileActions, FileDetails } from './FileDetails'
-import { FileList, noSelection, type Selection } from './FileList'
+import { FileList, noSelection, type Renaming, type Selection } from './FileList'
 import { fileMenu } from './fileMenu'
 import { Preview } from './Preview'
+import { reveal, useReveal } from './reveal'
 import {
   allFolders,
   fileKey,
@@ -87,7 +93,13 @@ function LibraryPage({ project, route }: { project: Project; route: FilesRoute }
 }
 
 type Ready = Extract<Library, { status: 'ready' }>
-type Asking = { readonly kind: 'move' | 'tags'; readonly rows: readonly Row[] }
+/** An edit begins when its box or dialog opens: what it is checked against is what the person saw then. */
+type Asking = { readonly kind: 'move' | 'tags'; readonly rows: readonly Row[]; readonly edit: Edit }
+
+const focusList = () => document.querySelector<HTMLElement>('.files-grid')?.focus({ preventScroll: true })
+
+/** A name as the server will store it. */
+const typedName = (raw: string) => raw.normalize('NFC').trim()
 
 function Files({ project, route, state }: { project: Project; route: FilesRoute; state: Ready }) {
   const { folder, trash } = route
@@ -97,7 +109,8 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
   const [filter, setFilter] = useState(noFilter)
   const [sort, setSort] = useState<Sort>({ key: 'name', descending: false })
   const [asking, setAsking] = useState<Asking | null>(null)
-  const [renaming, setRenaming] = useState<string | null>(null)
+  const [merge, setMerge] = useState<Merge | null>(null)
+  const [renaming, setRenaming] = useState<(Renaming & { readonly edit: Edit }) | null>(null)
   const details = useDetails()
 
   const flat = trash || isFiltered(filter)
@@ -110,9 +123,38 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
   // What is selected belongs to the place on screen: another folder starts with nothing selected.
   const place = `${folder}?${trash}`
   const [held, setHeld] = useState<{ place: string; selection: Selection }>({ place, selection: noSelection })
-  const selection = held.place === place ? held.selection : noSelection
+  const picked = held.place === place ? held.selection : noSelection
   const select = (next: Selection) => setHeld({ place, selection: next })
-  const selected = useMemo(() => rows.filter((r) => selection.keys.has(r.key)), [rows, selection])
+  const selected = useMemo(() => rows.filter((r) => picked.keys.has(r.key)), [rows, picked])
+  // A row that a search hides is not selected: nothing counts it or acts on it.
+  const selection = useMemo(() => ({ ...picked, keys: new Set(selected.map((r) => r.key)) }), [picked, selected])
+
+  const startRename = (key: string, draft?: string, edit = beginEdit(project.id)) => setRenaming({ key, draft, edit })
+  const ask = (kind: Asking['kind'], rows: readonly Row[]) => setAsking({ kind, rows, edit: beginEdit(project.id) })
+  /** Opens the name again from a message, wherever in Aina the person is by then. */
+  const renameAgain = (where: string, key: string) => (draft: string) => {
+    navigate(filesRoute(project.id, where))
+    reveal({ projectId: project.id, key, draft })
+  }
+
+  const wanted = useReveal()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the functions are new each time and say nothing
+  useEffect(() => {
+    if (wanted?.projectId !== project.id) return
+    const at = rows.findIndex((r) => r.key === wanted.key)
+    if (at < 0 && isFiltered(filter)) return setFilter(noFilter)
+    reveal(null)
+    if (at < 0) return
+    select({ keys: new Set([wanted.key]), active: wanted.key, anchor: at })
+    if (wanted.draft !== undefined) startRename(wanted.key, wanted.draft)
+  }, [wanted, rows, filter, project.id])
+
+  const lost = renaming !== null && !rows.some((r) => r.key === renaming.key)
+  useEffect(() => {
+    if (!lost) return
+    setRenaming(null)
+    notify(text.toast.notFound, { type: 'error', description: text.toast.notFoundBody })
+  }, [lost])
 
   const upload = (picked: readonly Picked[]) => {
     if (picked.length) addUploads(project.id, picked)
@@ -129,28 +171,85 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
 
   const actions: FileActions = {
     preview: open,
-    rename: (row) => leaveDetails(() => setRenaming(row.key)),
-    move: (rows) => leaveDetails(() => setAsking({ kind: 'move', rows })),
+    rename: (row) => leaveDetails(() => startRename(row.key)),
+    move: (rows) => leaveDetails(() => ask('move', rows)),
     remove: (rows) => {
       const inside = filesIn(rows, files)
       const paths = rows.flatMap((r) => (r.kind === 'folder' ? [r.path] : []))
-      setNewFolders(project.id, (all) => all.filter((f) => !paths.some((p) => f === p || f.startsWith(`${p}/`))))
       select(noSelection)
-      void library.remove(project.id, inside)
+      void library.remove(beginEdit(project.id), inside, paths)
     },
     restore: (rows) => {
       select(noSelection)
-      void library.restore(project.id, filesIn(rows, files))
+      void library.restore(beginEdit(project.id, true), filesIn(rows, files))
     },
   }
 
-  const rename = (row: Row, name: string | null) => {
+  const holdsFiles = (path: string) => files.some((f) => inFolder(f.folder, path))
+  /** Runs `go`, after asking when it would put one folder's files in with those of another. */
+  const merging = (from: string, to: string, go: () => void, stay: () => void) => {
+    if (from === to || !holdsFiles(from) || !holdsFiles(to)) return go()
+    setMerge({ from: baseOf(from), to, onAnswer: (agreed) => (agreed ? go() : stay()) })
+  }
+
+  const rename = (row: Row, typed: string | null) => {
+    if (!renaming) return
+    const { edit } = renaming
     setRenaming(null)
-    if (name === null) return
-    if (row.kind === 'file') return library.rename(project.id, row.file, name)
-    const to = joinPath(parentOf(row.path), name.trim())
-    select({ keys: new Set([folderKey(to)]), active: folderKey(to), anchor: 0 })
-    void library.moveFolder(project.id, row.path, to)
+    if (typed === null) return
+    const name = typedName(typed)
+    if (row.kind === 'file') return library.rename(edit, row.file, name, renameAgain(row.file.folder, row.key))
+    const parent = parentOf(row.path)
+    const to = joinPath(parent, name)
+    const only = (key: string): Selection => ({ keys: new Set([key]), active: key, anchor: 0 })
+    const go = async () => {
+      select(only(folderKey(to)))
+      if (await library.moveFolder(edit, row.path, to, renameAgain(parent, row.key))) return
+      setHeld((h) => (h.selection.active === folderKey(to) ? { ...h, selection: only(row.key) } : h))
+    }
+    merging(
+      row.path,
+      to,
+      () => void go(),
+      () => startRename(row.key, name, edit),
+    )
+  }
+
+  /** The server's own rules, before anything is sent. A file's upload would quietly get another folder name. */
+  const refuseName = (row: Row, typed: string, leaving: boolean) => {
+    const name = typedName(typed)
+    const parent = row.kind === 'folder' ? parentOf(row.path) : row.file.folder
+    const problem = nameProblem(name) ?? (row.kind === 'folder' ? folderProblem(joinPath(parent, name)) : null)
+    if (problem === null) return false
+    if (leaving) offerAgain(name, renameAgain(parent, row.key))(text.toast.invalid, problem)
+    else notify(text.toast.invalid, { type: 'error', description: problem })
+    return true
+  }
+
+  const move = (to: string) => {
+    if (!asking) return
+    const { edit, rows } = asking
+    setAsking(null)
+    const paths = rows.flatMap((r) => (r.kind === 'folder' ? [r.path] : []))
+    const go = () =>
+      void library.move(
+        edit,
+        rows.flatMap((r) => (r.kind === 'file' ? [r.file] : [])),
+        paths,
+        to,
+      )
+    // Each folder that would become part of another is asked about, and one no stops them all.
+    const askFrom = (i: number) => {
+      const from = paths[i]
+      if (from === undefined) return go()
+      merging(
+        from,
+        joinPath(to, baseOf(from)),
+        () => askFrom(i + 1),
+        () => undefined,
+      )
+    }
+    askFrom(0)
   }
 
   const newFolder = () => {
@@ -161,16 +260,16 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
     setFilter(noFilter)
     setNewFolders(project.id, (all) => [...all, path])
     select({ keys: new Set([folderKey(path)]), active: folderKey(path), anchor: 0 })
-    setRenaming(folderKey(path))
+    startRename(folderKey(path))
   }
 
   const onKey = (e: KeyboardEvent) => {
     const [only] = selected
     if (e.key === 'Escape' && selected.length) select({ ...selection, keys: new Set() })
-    else if (e.key === 'F2' && only && selected.length === 1 && !readOnly && !trash) setRenaming(only.key)
-    else if (e.key === 'Backspace' && !e.metaKey && folder) navigate(filesRoute(project.id, parentOf(folder)))
-    else if ((e.key === 'Delete' || e.key === 'Backspace') && selected.length && !readOnly && !trash)
-      actions.remove(selected)
+    else if (e.key === 'F2' && only && selected.length === 1 && !readOnly && !trash) startRename(only.key)
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && selected.length) {
+      if (!readOnly && !trash) actions.remove(selected)
+    } else if (e.key === 'Backspace' && !e.metaKey && folder) navigate(filesRoute(project.id, parentOf(folder)))
     else return
     e.preventDefault()
   }
@@ -186,8 +285,8 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
     if (value === 'open') open(only)
     else if (value === 'download' && only.kind === 'file')
       save(`${contentUrl(project.id, only.file.id, only.file.version)}?download`)
-    else if (value === 'rename') setRenaming(only.key)
-    else if (value === 'move' || value === 'tags') setAsking({ kind: value, rows: targets })
+    else if (value === 'rename') startRename(only.key)
+    else if (value === 'move' || value === 'tags') ask(value, targets)
     else if (value === 'details') {
       select({ keys: new Set(targets.map((r) => r.key)), active: only.key, anchor: rows.indexOf(only) })
       details.setOpen(true)
@@ -215,8 +314,8 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
             count={selected.length}
             trash={trash}
             readOnly={readOnly}
-            onMove={() => setAsking({ kind: 'move', rows: selected })}
-            onTag={() => setAsking({ kind: 'tags', rows: selected })}
+            onMove={() => ask('move', selected)}
+            onTag={() => ask('tags', selected)}
             onDelete={() => actions.remove(selected)}
             onRestore={() => actions.restore(selected)}
             onClear={() => select({ ...selection, keys: new Set() })}
@@ -259,6 +358,7 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
             }
             onOpen={open}
             onRename={rename}
+            onRefuseName={refuseName}
             onKey={onKey}
           />
         ) : (
@@ -295,12 +395,13 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
         onClose={() => closeFile(route)}
       />
       <MoveDialog
-        projectId={project.id}
         rows={asking?.kind === 'move' ? asking.rows : null}
         folder={folder}
         folders={allFolders(files, newFolders)}
+        onMove={move}
         onClose={() => setAsking(null)}
       />
+      <MergeDialog merge={merge} onClose={() => setMerge(null)} />
       <TagDialog
         projectId={project.id}
         what={asking ? whatOf(asking.rows) : ''}
@@ -391,8 +492,16 @@ function RowActions({
     </MenuItem>
   )
   return (
-    <Menu controller={fileMenu} onAction={onAction}>
-      <MenuContent<string> className="menu" align="start" sideOffset={4}>
+    <Menu
+      controller={fileMenu}
+      onAction={onAction}
+      onOpenChangeComplete={(open) => {
+        // Closed by a press elsewhere, or before it had the focus: the keys still belong to the list.
+        const at = document.activeElement
+        if (!open && (at === document.body || at?.closest('.files-cell-more'))) focusList()
+      }}
+    >
+      <MenuContent<string> className="menu" align="start" sideOffset={4} finalFocus=".files-grid">
         {(state) => {
           const rows = rowsOf(state.payload)
           const only = rows.length === 1 ? rows[0] : undefined

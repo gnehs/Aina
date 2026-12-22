@@ -24,6 +24,9 @@ export const noSelection: Selection = { keys: new Set(), active: null, anchor: 0
 
 const rowId = (index: number) => `file-row-${index}`
 
+/** The row whose name is open for editing, and what was typed in it before. */
+export type Renaming = { readonly key: string; readonly draft?: string }
+
 type ListProps = {
   rows: readonly Row[]
   selection: Selection
@@ -32,13 +35,14 @@ type ListProps = {
   trash: boolean
   /** Whether rows come from many folders, so each says which. */
   flat: boolean
-  renaming: string | null
+  renaming: Renaming | null
   /** The folder a drag of files is over. */
   dropFolder: string | null
   onSelect: (s: Selection) => void
   onSort: (key: SortKey) => void
   onOpen: (row: Row) => void
   onRename: (row: Row, name: string | null) => void
+  onRefuseName: (row: Row, name: string, leaving: boolean) => boolean
   onKey: (e: KeyboardEvent) => void
 }
 
@@ -89,8 +93,16 @@ export function FileList(props: ListProps) {
 
   const first = Math.max(0, Math.floor(view.top / rowHeight) - OVERSCAN)
   const last = Math.min(rows.length, Math.ceil((view.top + view.height) / rowHeight) + OVERSCAN)
-  const shown = Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i)
-  if (active >= 0 && (active < first || active >= last)) shown.push(active)
+  // A name being typed stays on the page however far the list scrolls. The rows stay in order, because
+  // moving an element takes the focus out of it.
+  const kept = [active, renaming === null ? -1 : rows.findIndex((r) => r.key === renaming.key)]
+  const shown = [
+    ...new Set([
+      ...kept.filter((i) => i >= 0 && i < first),
+      ...Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i),
+      ...kept.filter((i) => i >= last),
+    ]),
+  ].sort((a, b) => a - b)
 
   const range = (from: number, to: number) =>
     new Set(rows.slice(Math.min(from, to), Math.max(from, to) + 1).map((r) => r.key))
@@ -108,6 +120,7 @@ export function FileList(props: ListProps) {
     if (!keys.delete(row.key)) keys.add(row.key)
     props.onSelect({ keys, active: row.key, anchor: index })
   }
+  const takeKeys = () => grid.current?.focus({ preventScroll: true })
   const all = rows.length > 0 && selection.keys.size === rows.length
   const selectAll = () => props.onSelect({ ...selection, keys: all ? new Set() : new Set(rows.map((r) => r.key)) })
 
@@ -124,7 +137,10 @@ export function FileList(props: ListProps) {
     }
     const to = moves[e.key]
     const current = rows[active]
-    if (to !== undefined) goTo(to, e.shiftKey)
+    if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+      if (!current) return
+      void fileMenu.open({ payload: current.key, anchor: document.getElementById(rowId(active)) ?? undefined })
+    } else if (to !== undefined) goTo(to, e.shiftKey)
     else if (e.key === ' ') toggle(active)
     else if (e.key === 'Enter' && current) props.onOpen(current)
     else if (e.key.toLowerCase() === 'a' && (e.metaKey || e.ctrlKey)) selectAll()
@@ -172,7 +188,15 @@ export function FileList(props: ListProps) {
           if (row) props.onSelect({ ...selection, active: row.key, anchor: index })
         }}
       >
-        <Header {...props} all={all} some={selection.keys.size > 0} onSelectAll={selectAll} />
+        <Header
+          {...props}
+          all={all}
+          some={selection.keys.size > 0}
+          onSelectAll={() => {
+            selectAll()
+            if (!document.activeElement?.matches(':focus-visible')) takeKeys()
+          }}
+        />
         <div ref={setScroller} className="files-scroll" role="rowgroup">
           <div className="files-space" role="presentation" style={{ blockSize: rows.length * rowHeight }}>
             {shown.map((index) => {
@@ -188,7 +212,10 @@ export function FileList(props: ListProps) {
                   selected={selection.keys.has(row.key)}
                   active={index === active}
                   onClick={onClick}
-                  onToggle={toggle}
+                  onToggle={(i) => {
+                    toggle(i)
+                    takeKeys()
+                  }}
                 />
               ) : null
             })}
@@ -269,6 +296,7 @@ function FileRowView({
   onToggle,
   onOpen,
   onRename,
+  onRefuseName,
 }: ListProps & {
   row: Row
   index: number
@@ -323,14 +351,16 @@ function FileRowView({
       <span role="gridcell" className="files-cell-name">
         <FileIcon family={file ? file.family : 'folder'} />
         <span className="files-name-lines">
-          {renaming === row.key ? (
+          {renaming?.key === row.key ? (
             <span data-own-press="" className="files-rename-box">
               <InlineRename
                 className="files-rename"
                 initial={row.name}
+                draft={renaming.draft}
                 keepExtension={file !== null}
                 onCommit={(name) => onRename(row, name)}
                 onCancel={() => onRename(row, null)}
+                refuse={(name, leaving) => onRefuseName(row, name, leaving)}
               />
             </span>
           ) : (

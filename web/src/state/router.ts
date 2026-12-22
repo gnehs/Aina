@@ -82,7 +82,18 @@ let current = parseRoute(location.pathname, location.search)
 const notify = () => {
   for (const l of listeners) l()
 }
+/**
+ * Going back takes a moment, and until then the page still looks as it did. A second press in that time
+ * must not go back once more.
+ */
+let goingBack = false
+function goBack() {
+  if (goingBack) return
+  goingBack = true
+  history.back()
+}
 const refresh = () => {
+  goingBack = false
   section = sectionOfPath(location.pathname)
   if (section === null) current = parseRoute(location.pathname, location.search)
   notify()
@@ -115,7 +126,7 @@ export function openFile(route: FilesRoute, fileId: string) {
 }
 
 export function closeFile(route: FilesRoute) {
-  if (history.state === PREVIEW_HERE) history.back()
+  if (history.state === PREVIEW_HERE) goBack()
   else navigate({ ...route, fileId: null }, { replace: true })
 }
 
@@ -132,7 +143,7 @@ export function openSettings(to: SettingsSection) {
 
 export function closeSettings() {
   if (section === null) return
-  if (history.state === OPENED_HERE) history.back()
+  if (history.state === OPENED_HERE) goBack()
   else {
     history.replaceState(null, '', hrefOf(current))
     refresh()
