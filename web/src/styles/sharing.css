@@ -6,7 +6,7 @@
   gap: 18px;
   overscroll-behavior: contain;
 
-  & .dialog-description {
+  & > .dialog-description {
     margin: -12px 0 0;
   }
 }
@@ -32,6 +32,25 @@
 .share-title {
   font-size: 14px;
   font-weight: 600;
+}
+
+.share-delete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+
+  & .button {
+    flex: none;
+  }
+}
+
+.delete-list {
+  margin: -10px 0 18px;
+  padding-inline-start: 20px;
+  font-size: 14px;
+  line-height: 1.7;
+  list-style: disc;
 }
 
 .share-subtitle {
