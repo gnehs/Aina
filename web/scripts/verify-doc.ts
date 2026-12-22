@@ -7,7 +7,9 @@
  * agent changed which block, and undo puts it back. Two browsers edit different blocks (both save) and
  * then the same block (the later one gets a conflict and picks a version). The command palette finds a
  * paragraph and jumps to it. A restore point, a mess, a rewind: the doc comes back. Typing offline is
- * kept and saved once the connection returns. A phone-width, dark editor. Also measured: loading a
+ * kept and saved once the connection returns. Someone else edits while an input method is composing: both
+ * edits are there after. 小明 is removed from the project while typing, and can still copy what was not
+ * saved. A phone-width, dark editor. Also measured: loading a
  * 2000-block doc, the size of each save while typing, and search with content indexed.
  *
  * Screenshots go to web/out/doc/, the chosen ones to docs/decisions/assets/doc-*.png. Exits non-zero
@@ -34,8 +36,10 @@ const BASE = `http://localhost:${PORT}`
 const PROJECT = '京都旅行'
 const AGENT = 'Rakazo'
 
-/** Statuses the app gets on purpose: a conflict on save, a request while offline. */
-const EXPECTED = /Failed to load resource: (the server responded with a status of (409)|net::ERR_INTERNET_DISCONNECTED)/
+/** Statuses the app gets on purpose: a conflict on save, a project one was removed from, a request while offline. */
+const EXPECTED =
+  /Failed to load resource: (the server responded with a status of (404|409)|net::ERR_INTERNET_DISCONNECTED)/
+const MING = { username: 'ming', displayName: '小明', password: 'verify-only-password-3' }
 
 const PUBLISH: Record<string, string> = {
   written: 'doc-editor',
@@ -45,6 +49,7 @@ const PUBLISH: Record<string, string> = {
   conflict: 'doc-conflict',
   palette: 'doc-search',
   offline: 'doc-offline',
+  stranded: 'doc-stranded',
   'mobile-dark': 'doc-mobile-dark',
 }
 
@@ -591,6 +596,98 @@ try {
     await ann.context.setOffline(false)
     await saved(page)
     assert((await read()).markdown.includes('離線時寫的'), 'saved after reconnecting')
+  })
+
+  await step('組字期間別人改了同一份文件：組字不被打斷，結束後兩邊的內容都在，同一段會問要哪個', async () => {
+    assert(second, 'the second browser')
+    const a = ann.page
+    const b = second.page
+    await saved(a)
+    await b.goto(docUrl)
+    await b.locator('.doc-editor').getByText('離線時寫的').waitFor({ timeout: 8000 })
+    await caretAtEnd(a, '搭小火車')
+    const cdp = await ann.context.newCDPSession(a)
+    await cdp.send('Input.imeSetComposition', { text: 'ㄅㄤ', selectionStart: 2, selectionEnd: 2 })
+    const before = await blockTexts(a)
+
+    await caretAtEnd(b, '日圓現金')
+    await b.keyboard.type('和零錢')
+    await caretAtEnd(b, '搭小火車')
+    await b.keyboard.type('記得先訂票')
+    await waitForSave(b, saves.length - 1)
+    await b.waitForTimeout(1500)
+    const theirs = (await read()).markdown
+    assert(theirs.includes('和零錢') && theirs.includes('記得先訂票'), `the other browser saved both:\n${theirs}`)
+    await a.waitForTimeout(4000)
+    assert(JSON.stringify(await blockTexts(a)) === JSON.stringify(before), 'nothing changes under the composition')
+
+    await cdp.send('Input.insertText', { text: '傍晚下山' })
+    const card = a.locator('.doc-clash')
+    await card.waitFor({ timeout: 10000 })
+    await a.locator('.doc-editor').getByText('和零錢').waitFor({ timeout: 8000 })
+    const text = await card.textContent()
+    assert(text?.includes('傍晚下山') && text?.includes('記得先訂票'), `both versions shown: ${text}`)
+    const kept = (await read()).markdown
+    assert(kept.includes('記得先訂票') && !kept.includes('傍晚下山'), `theirs is not overwritten:\n${kept}`)
+    await card.getByRole('button', { name: '保留我的' }).click()
+    await card.waitFor({ state: 'detached' })
+    await b.locator('.doc-editor').getByText('傍晚下山').waitFor({ timeout: 10000 })
+    const final = (await read()).markdown
+    assert(final.includes('傍晚下山') && final.includes('和零錢'), `both edits are in the doc:\n${final}`)
+  })
+
+  await step('小明打字打到一半被移出專案：沒存到的文字還在畫面上，說明原因，可以複製', async () => {
+    const invite = await call<{ path: string }>(ann.page, 'admin.create_invite', {
+      username: MING.username,
+      isAdmin: false,
+    })
+    const ming = await open(browser)
+    try {
+      const page = ming.page
+      await ming.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE })
+      await page.goto(`${BASE}${invite.path}`)
+      await page.locator('input[name="displayName"]').fill(MING.displayName)
+      await page.locator('input[name="password"]').fill(MING.password)
+      await page.getByRole('button', { name: '用密碼建立帳號' }).click()
+      await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+      const { members } = await call<{ members: { userId: string; username: string }[] }>(ann.page, 'members.add', {
+        projectId,
+        username: MING.username,
+        role: 'use',
+      })
+      const added = members.find((m) => m.username === MING.username)
+      assert(added, '小明 is a member')
+      await page.goto(docUrl)
+      await page.locator('.doc-editor .bn-editor').waitFor()
+      await caretAtEnd(page, '日圓現金')
+      await page.keyboard.type('，')
+      await call(ann.page, 'members.remove', { projectId, userId: added.userId })
+      await page.keyboard.type('小明寫的一大段還沒存')
+      const card = page.locator('.stranded')
+      await card.waitFor({ timeout: 10000 })
+      const said = await card.textContent()
+      assert(said?.includes('行程') && said.includes('不在這個專案裡'), `says what and why: ${said}`)
+      const field = card.getByRole('textbox')
+      assert((await field.inputValue()).includes('小明寫的一大段還沒存'), 'the text is there')
+      await card.getByRole('button', { name: '複製文字' }).click()
+      await card.getByText('已複製').first().waitFor()
+      const copied = await page.evaluate(() => navigator.clipboard.readText())
+      assert(copied.includes('小明寫的一大段還沒存'), `on the clipboard: ${copied}`)
+      const bad = await checkIconsOpaque(page)
+      assert(bad.length === 0, bad.join('; '))
+      await page.waitForTimeout(4000)
+      assert(await card.isVisible(), 'still there after the app noticed')
+      await page
+        .getByRole('button', { name: '知道了' })
+        .click({ timeout: 1000 })
+        .catch(() => {})
+      await shot(page, 'stranded')
+      assert(!(await read()).markdown.includes('小明寫的'), 'nothing of it was saved')
+      await card.getByRole('button', { name: '不需要了' }).click()
+      await card.waitFor({ state: 'detached' })
+    } finally {
+      await ming.close()
+    }
   })
 
   await step('同一個分頁裡開過試算表再開文件、反過來也一樣：兩個都能編輯，文件的樣式不變，沒有 CSP 違規', async () => {
