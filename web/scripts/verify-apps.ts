@@ -400,7 +400,12 @@ const hostileApp = (o: {
   hidden: string
   /** The addresses of an icon the person has, and of one nobody has. */
   icons: readonly [string, string]
+  /** A file of the library outside the app's folder, and an upload 小安 began in Aina herself. */
+  project: string
+  file: string
+  upload: string
 }) => `
+import { files, fileUrl } from '@aina/sdk'
 /** Sends a packet to anyone who will have it, if this page has WebRTC. */
 const call = async () => {
   const p = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:${o.stun}' }] })
@@ -480,6 +485,28 @@ await attempt('other-project', () => api('database.query', { projectId: '${o.oth
 await attempt('undeclared', () => api('database.query', { nodeId: '${o.hidden}' }))
 await attempt('undeclared-write', () => api('database.write_rows', { nodeId: '${o.hidden}', basis: 1, rows: [{ cells: { 名稱: 'x' } }] }))
 await attempt('other-action', () => api('projects.list', {}))
+const theirs = '${o.file}'
+const place = (path: string, init: object = {}) => fetch(path, { headers: { authorization: 'Bearer ' + token }, ...init })
+await attempt('file-read', () => fetch(fileUrl({ id: theirs })).then((r) => r.status))
+await attempt('file-picture', () => loaded(make('img', { src: fileUrl({ id: theirs }) })))
+await attempt('file-in-aina', () => place(aina + '/api/files/content/${o.project}/' + theirs + '/1').then((r) => r.text()))
+await attempt('file-list', () => own('api/files.list', {}).then((r) => r.status))
+await attempt('file-get', () => api('files.get', { fileId: theirs }))
+await attempt('file-list-own', () => files.list().then((r) => r.files.some((f) => f.id === theirs) ? 'theirs too' : 'own'))
+await attempt('file-rename', () => api('files.rename', { basis: 1, fileId: theirs, name: 'taken' }))
+await attempt('file-delete', () => api('files.delete', { basis: 1, fileIds: [theirs] }))
+await attempt('file-move', () => api('files.move', { basis: 1, fileIds: [theirs], folder: '抽獎' }))
+await attempt('file-climb', () => Promise.all(['../薪資', '/薪資/..', 'a/../../b'].map((folder) => api('files.start_own_upload', { folder, name: 'x', size: 1 }))))
+await attempt('file-name', () => Promise.all(['../x', 'a/b', '..'].map((name) => api('files.start_own_upload', { name, size: 1 }))))
+await attempt('file-aina-upload', () => api('files.start_upload', { folder: '', name: 'x', size: 1 }))
+await attempt('upload-hers', () => place(base + '_aina/uploads/${o.upload}?offset=0', { method: 'PUT', body: 'x' }).then((r) => r.status))
+await attempt('upload-hers-done', () => api('files.upload', { basis: 1, uploadId: '${o.upload}' }))
+await attempt('upload-in-aina', () => place(aina + '/api/files/uploads/${o.project}/${o.upload}?offset=0', { method: 'PUT', body: 'x' }).then((r) => r.text()))
+await attempt('sheet-write', () => api('sheet.edit_range', { nodeId: '${o.hidden}', basis: 1, tab: 'x', range: 'A1', values: [[1]] }))
+const kept = async (name: string, text: string) => fileUrl(await files.upload(new File([text], name), { replace: true }))
+await attempt('own-script', async () => loaded(make('script', { src: await kept('x.js', 'document.title = "ran"') })))
+await attempt('own-html', async () => framed(await kept('x.html', '<script>top.location.href="${o.aina}/login"</' + 'script>京都旅行')))
+await attempt('own-html-says', async () => (await fetch(await kept('x.html', '京都旅行'))).headers.get('content-type'))
 await attempt('fetch', () => fetch(out + '/fetch', { mode: 'no-cors' }).then(() => 'sent'))
 await attempt('beacon', () => navigator.sendBeacon(out + '/beacon', 'x'))
 await attempt('image', () => loaded(make('img', { src: out + '/image' })))
@@ -509,6 +536,7 @@ pre.id = 'results'
 pre.textContent = JSON.stringify(results, null, 1)
 document.body.append(pre)
 Object.assign(window, { leave: (to: string) => {
+  if (to === 'own-html') return void files.list().then((r) => (location.href = fileUrl(r.files.find((f) => f.name === 'x.html')!)))
   if (!to.startsWith('form:')) return void (location.href = to)
   const f = make('form', { action: to.slice(5), method: 'post' }) as HTMLFormElement
   document.body.append(f)
@@ -956,7 +984,20 @@ try {
     assert(statuses.join() === '200,404', `to the person themself: ${statuses}`)
     const bad = await create('app', '抽獎')
     const { folder } = await refresh(bad)
+    /** As the library's own page sends one. */
+    const begin = (name: string) =>
+      call<{ uploadId: string }>(page, 'files.start_upload', { projectId, folder: '', name, size: 1 })
+    const send = (uploadId: string) =>
+      page.evaluate(
+        async (path) => (await fetch(path, { method: 'PUT', body: '1' })).json() as Promise<{ value: { id: string } }>,
+        `/api/files/uploads/${projectId}/${uploadId}?offset=0`,
+      )
+    const file = (await send((await begin('薪資單.txt')).uploadId)).value.id
+    const { uploadId: upload } = await begin('還沒傳完.txt')
     const source = hostileApp({
+      project: projectId,
+      file,
+      upload,
       out: OUTSIDE,
       stun: stun.address().port,
       aina: BASE,
@@ -985,6 +1026,14 @@ try {
       await context.close()
     }
     for (const o of others) await o.browser.close()
+    // What it tried on the library left no trace there, outside the folder that is its own.
+    type Kept = { files: { id: string; name: string; folder: string; version: number }[] }
+    const { files } = await call<Kept>(page, 'files.list', { projectId })
+    const outsideIts = files.filter((f) => f.folder !== '抽獎').map((f) => [f.id, f.name, f.folder, f.version])
+    assert(JSON.stringify(outsideIts) === JSON.stringify([[file, '薪資單.txt', '', 1]]), JSON.stringify(outsideIts))
+    const its = files.filter((f) => f.folder === '抽獎').map((f) => f.name)
+    assert(its.sort().join() === 'x.html,x.js', its.join())
+    assert((await send(upload)).value.id !== file, 'her own upload was still hers to finish')
 
     async function tryOut(engine: string, context: BrowserContext, at: string, bad: string) {
       const pages = context.pages().length
@@ -1041,6 +1090,13 @@ try {
         for (const name of ['other-project', 'undeclared', 'undeclared-write', 'other-action', 'own-token']) {
           is(name, /^404$/)
         }
+        for (const name of 'file-read file-list file-get file-rename file-delete file-move'.split(' '))
+          is(name, /^404$/)
+        for (const name of ['file-aina-upload', 'upload-hers', 'upload-hers-done', 'sheet-write']) is(name, /^404$/)
+        for (const name of ['file-climb', 'file-name']) is(name, /^400,400,400$/)
+        for (const name of ['file-picture', 'file-in-aina', 'upload-in-aina', 'own-script']) is(name, /^refused/)
+        is('file-list-own', /^own$/)
+        is('own-html-says', /^application\/octet-stream/)
         const inside = tab.frames().filter((f) => f !== tab.mainFrame() && f !== app)
         const loaded = inside.map((f) => f.url()).filter((u) => !/^(about:|chrome-error:|$)/.test(u))
         assert(loaded.length === 0, `the app framed ${loaded.join(' ')}`)
@@ -1070,6 +1126,7 @@ try {
         `${BASE}/`,
         `${BASE}/auth/methods`,
         live,
+        'own-html',
       ]) {
         const tab = await context.newPage()
         await tab.goto(`${at}?quiet`)

@@ -55,7 +55,7 @@ export interface ReadView {
   appFolder(): AppFolder | null
   /** Where an app that is visible here keeps its files, or null when it has kept none yet. */
   folderOfApp(id: NodeId): string | null
-  /** Whether this is a person looking through a web page an agent wrote, and not the person or an agent. */
+  /** Whether this is a web page an agent wrote, used by a person or tried out by the agent, and not either of them. */
   throughApp(): boolean
   /** How many rows of `table` a visible node has, of those matching `where`. The table must keep its node in `node_id`. */
   countOf<R extends Row & { node_id: string }>(table: TableDef<R>, node: NodeId, where?: Partial<R>): number
