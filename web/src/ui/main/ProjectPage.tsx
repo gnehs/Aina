@@ -1,17 +1,5 @@
-import { FileInput, Plus } from 'lucide-react'
-import {
-  can,
-  childrenOf,
-  isNodeKind,
-  isReadOnly,
-  NODE_KINDS,
-  type NodeKind,
-  type Project,
-  type TreeNode,
-} from '../../domain'
-import { pickAndImport } from '../../state/imports'
+import { can, childrenOf, isNodeKind, isReadOnly, type Project, type TreeNode } from '../../domain'
 import { navigate } from '../../state/router'
-import { workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { FilesCard } from '../files/FilesCard'
 import { iconOfKind, NodeIcon, ProjectIcon } from '../icons'
@@ -28,14 +16,6 @@ export function ProjectPage({ project, nodes }: { project: Project; nodes: reado
       : project.lifecycle === 'retired'
         ? text.main.statusRetired
         : text.main.statusActive
-
-  const add = async (kind: NodeKind) => {
-    const created = await workspace.createNode(project.id, null, kind)
-    if (created) {
-      navigate({ name: 'node', projectId: project.id, nodeId: created })
-      workspace.startRename(created, 'title')
-    }
-  }
 
   return (
     <article className="page" aria-labelledby="page-title">
@@ -111,31 +91,8 @@ export function ProjectPage({ project, nodes }: { project: Project; nodes: reado
             })}
           </ul>
         ) : (
-          <p className="muted">{text.main.emptyProject}</p>
+          <p className="muted">{readOnly ? text.main.emptyProjectReadOnly : text.main.emptyProject}</p>
         )}
-        {!readOnly ? (
-          <fieldset className="add-row">
-            <legend className="visually-hidden">{text.main.addNode}</legend>
-            {NODE_KINDS.map((kind) => {
-              const Icon = iconOfKind(kind)
-              return (
-                <button key={kind} type="button" className="button subtle" onClick={() => void add(kind)}>
-                  <Plus size={14} strokeWidth={2} aria-hidden="true" />
-                  <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
-                  {text.kindName[kind]}
-                </button>
-              )
-            })}
-            <button
-              type="button"
-              className="button subtle"
-              onClick={() => pickAndImport(project.id, { kind: 'new', place: { parentId: null } })}
-            >
-              <FileInput size={15} strokeWidth={1.75} aria-hidden="true" />
-              {text.imports.add}
-            </button>
-          </fieldset>
-        ) : null}
       </section>
 
       <FilesCard project={project} />

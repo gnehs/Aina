@@ -740,7 +740,8 @@ try {
     const other = await open(browser, { storage })
     try {
       await other.page.goto(`${BASE}/p/${projectId}`)
-      await other.page.getByRole('group', { name: '新增' }).getByRole('button', { name: '試算表', exact: true }).click()
+      await other.page.getByRole('main').getByRole('button', { name: '新增', exact: true }).click()
+      await other.page.getByRole('menuitem', { name: '試算表', exact: true }).click()
       const name = other.page.getByRole('main').getByRole('textbox', { name: '名稱' })
       await name.waitFor()
       await other.page.waitForTimeout(2000)
