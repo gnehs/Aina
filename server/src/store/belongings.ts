@@ -70,6 +70,8 @@ const places: Readonly<Record<Exclude<keyof DataPaths, 'root'>, Places>> = {
     of: (paths, id) => foldersIn(paths.users).map((user) => join(paths.users, user, 'browser', id)),
   },
   workspaces: { by: 'terminal', of: (paths, id) => [join(paths.workspaces, id)] },
+  /** Every project's, as npm publishes them. Nothing there says who uses which (apps/packages/store.ts). */
+  packages: { by: 'aina', of: () => [] },
   /** Only aina writes here, and what it starts itself: git, builds, imports and exports. */
   project: { by: 'aina', of: (paths, id) => [paths.project(id).dir] },
 }

@@ -138,6 +138,9 @@ export type BuildIssue = {
   readonly source: string | null
 }
 
+/** An npm package that is part of a build, and how much of the built files came from it. */
+export type UsedPackage = { readonly name: string; readonly version: string; readonly bytes: number }
+
 export type AppBuild = {
   readonly id: BuildId
   readonly nodeId: NodeId
@@ -147,7 +150,9 @@ export type AppBuild = {
   readonly message: string
   readonly by: ActorSnapshot
   readonly at: string
+  /** Why it failed; of one that worked, what in it will not work when it runs. */
   readonly issues: readonly BuildIssue[]
+  readonly packages: readonly UsedPackage[]
   readonly manifest: AppManifest | null
   /** It has been live, or was about to be: it is never cleaned up. */
   readonly kept: boolean

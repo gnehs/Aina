@@ -12,9 +12,18 @@ import { repoRoot } from './compose'
 
 /** One of them with AINA_TEST_TARGET, for a machine without room for both. */
 const targets = process.env.AINA_TEST_TARGET ? [process.env.AINA_TEST_TARGET] : ['aina', 'single']
-/** Not all that builds an app: the images have no type checker, which apps/ui-guide.test.ts runs as well. */
+/**
+ * Not all that builds an app: the images have no type checker, which apps/ui-guide.test.ts runs as well, nor
+ * the packages of apps/packages/real.test.ts.
+ */
 const withAll = [
   ...['src/isolate/', 'src/imports/', 'src/exports/', 'src/apps/build.test.ts'],
+  ...[
+    'src/apps/packages/packages.test.ts',
+    'src/apps/packages/mirror.test.ts',
+    'src/apps/app-packages.test.ts',
+    'src/apps/icons.test.ts',
+  ],
   ...['src/kinds/database/sql.test.ts', 'src/kinds/sheet/', 'src/kinds/doc/', 'src/sql/'],
 ]
 const platform = process.env.AINA_TEST_PLATFORM ? ['--platform', process.env.AINA_TEST_PLATFORM] : []

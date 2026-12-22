@@ -81,6 +81,8 @@ export const packageHomes: Readonly<Record<string, readonly string[]>> = {
   docx: ['exports/doc.ts'],
   // Only the child process that builds loads it, and nothing of an app's own code runs even there.
   'esbuild-wasm': ['apps/bundle.ts'],
+  // Reads the package.json of npm packages, in that same child process.
+  'resolve.exports': ['apps/bundle.ts', 'apps/packages/modules.ts'],
 }
 
 /** Exported names that only some layers may import, even from a layer they may otherwise use. */

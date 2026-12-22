@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { buildLimits, pushLimits } from './limits'
+import { buildLimits, packageLimits, pushLimits } from './limits'
 import { lucideVersion, uiDeclaration } from './ui-guide'
 
 /**
@@ -114,7 +114,7 @@ await database(trip).writeTables([
 用 \`@aina/ui\` 的元件，不要自己寫按鈕、表單、對話框、表格和圖表。它和 Aina 的介面是同一套，深色、手機、鍵盤和讀屏都處理好了。元件目錄和一個儀表板的完整範例在 MCP 的 \`get_app\`（\`components\`），每個 props 的說明在 \`types/aina-ui.d.ts\`。
 
 - 最外層用 \`Page\`。樣式會自己載入，不用引用 CSS，也不用再引用 \`@aina/sdk/style.css\`（舊的 APP 照常能用）。
-- 圖示：\`import { Plus } from 'lucide-react'\`，直接放進元件，不用給大小。圖示和裡面的線不要用 \`opacity\` 變淡，改用 \`var(--aina-icon)\`。
+- 圖示：按鈕和動作用 \`import { Plus } from 'lucide-react'\`；代表一個東西（分類、地點、空狀態）用 \`<AinaIcon name="map-point" />\`，從 \`@aina/ui\` 引用，名稱和專案圖示相同。直接放進元件，不用給大小。圖示和裡面的線不要用 \`opacity\` 變淡，改用 \`var(--aina-icon)\`。
 - 自己的 CSS 用 \`--aina-\` 變數：\`--aina-ink\`、\`--aina-ink-muted\`、\`--aina-paper\`、\`--aina-line\`、\`--aina-accent\`、\`--aina-danger\`、\`--aina-space-1\` 到 \`5\`、\`--aina-radius-s\`、\`m\`、\`l\`。深色會自己換。class 不要用 \`aina-\` 開頭。
 - 深淺色跟著 Aina，不要自己做切換。
 - 不要用 \`alert()\` 和 \`confirm()\`，用 \`toast()\` 和 \`ConfirmDialog\`。
@@ -129,7 +129,11 @@ APP 開在 \`<Aina 的網址>/app/<名稱>/\`，預覽多一段 \`preview/<第�
 
 ## 可以用什麼
 
-- 套件：\`react\`、\`react-dom\`、\`@aina/sdk\`、\`@aina/ui\`、\`lucide-react\`，和 \`packages/\` 裡自己的。版本由平台決定（React ${reactVersion}），不看 package.json，也不執行任何 script。
+- 現成的：\`react\`、\`react-dom\`、\`@aina/sdk\`、\`@aina/ui\`、\`lucide-react\`。版本由平台決定（React ${reactVersion}），不看 package.json。
+- 其他 npm 套件：平台照 repo 根目錄的 \`package.json\` 和 \`pnpm-lock.yaml\` 下載並打包，不執行任何 script。Aina 的終端機目前還不能安裝套件，在那裡做的 APP 先用現成的。
+  - 只能用 npm 上公開的、給瀏覽器用的套件。要 Node 內建模組的、原生模組、git 或本機路徑的都不行，建置錯誤會說是哪一個。
+  - 套件的 CSS 自己引用：\`import 'leaflet/dist/leaflet.css'\`。字型和圖片會一起打包。
+  - 圖表、表格、對話框和日期先看 \`@aina/ui\` 有沒有。套件越少，APP 開得越快，上線的人也要看過清單。
 - TypeScript、JSX、CSS（含 \`*.module.css\`）、JSON、圖片、字型、音訊、影片。用相對路徑引用，不支援 tsconfig 的 paths。
 - 不能連外：APP 只連得到 Aina。外部的圖片、字型和程式要放進 repo。外部連結也打不開。
 - 不能用 worker、service worker、iframe、\`eval\` 和 HTML 裡的行內 script，也不能開新視窗或把整頁帶到別的網址。
@@ -139,7 +143,7 @@ APP 開在 \`<Aina 的網址>/app/<名稱>/\`，預覽多一段 \`preview/<第�
 
 ## 上限
 
-一次推送 ${pushLimits.packBytes / MB} MB；整個 repo ${pushLimits.files} 個檔案、${pushLimits.treeBytes / MB} MB；單一檔案 ${pushLimits.fileBytes / MB} MB；建置 ${buildLimits.timeoutMs / 1000} 秒。不能有符號連結、submodule 和 Git LFS。只收 main，不收強制推送。
+npm 套件最多 ${packageLimits.packages} 個（含它們用到的）、壓縮後共 ${packageLimits.totalBytes / MB} MB。一次推送 ${pushLimits.packBytes / MB} MB；整個 repo ${pushLimits.files} 個檔案、${pushLimits.treeBytes / MB} MB；單一檔案 ${pushLimits.fileBytes / MB} MB；建置 ${buildLimits.timeoutMs / 1000} 秒。不能有符號連結、submodule 和 Git LFS。只收 main，不收強制推送。
 
 ## 流程
 
@@ -150,7 +154,7 @@ APP 開在 \`<Aina 的網址>/app/<名稱>/\`，預覽多一段 \`preview/<第�
 4. 自己先試。主人允許你用瀏覽器時，\`browser_open\` 的 \`app\` 填 \`{ "nodeId": "這個 APP 的編號", "version": "preview" }\`，用 \`browser_read\` 看畫面，用 \`browser_devtools\` 看主控台和請求。錯誤的位置是 repo 裡的檔案和行號。有錯就回到第 2 步。
 5. 完成後用 \`request_app_publish\` 請人上線，寫清楚改了什麼。上線一定要由人按。
 
-平台建置時不檢查型別，所以推送前先跑 \`bun run typecheck\`。在自己的電腦上要先 \`bun install\`；在 \`~/app\` 不用。
+平台建置時不檢查型別，所以推送前先跑 \`bun run typecheck\`。在自己的電腦上要先 \`pnpm install\`；在 \`~/app\` 不用。
 `
 
 const rootFiles = (): RepoFile[] => [
@@ -161,7 +165,6 @@ const rootFiles = (): RepoFile[] => [
     content: json({
       private: true,
       type: 'module',
-      workspaces: ['apps/*', 'packages/*'],
       scripts: { typecheck: 'tsc --noEmit' },
       devDependencies: {
         '@types/react': '19',
@@ -172,6 +175,11 @@ const rootFiles = (): RepoFile[] => [
         typescript: '6 || 7',
       },
     }),
+  },
+  // Read by pnpm where the code is written, never by the platform.
+  {
+    path: 'pnpm-workspace.yaml',
+    content: `packages:\n  - apps/*\n  - packages/*\n# 加在根目錄的套件，每個 APP 都能用。\nignoreWorkspaceRootCheck: true\n`,
   },
   {
     path: 'tsconfig.json',

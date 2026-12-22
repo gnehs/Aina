@@ -5,11 +5,18 @@ import * as esbuild from 'esbuild-wasm/esm/browser'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import { build } from './build'
 import { type BundleResult, isTextSource, type SourceFile } from './bundle'
+import { createPackageStore } from './packages/store'
 
 const file = (path: string, content: string): SourceFile => ({ path, encoding: 'utf8', content })
 const root = 'apps/trip'
-const make = (files: Record<string, string>) =>
-  build('user:a', { root, files: Object.entries(files).map(([path, content]) => file(path, content)) })
+const packages = createPackageStore({
+  dir: tempDir('aina-packages'),
+  npm: () => Promise.reject(new Error('nothing here asks npm')),
+})('prj')
+const make = (files: Record<string, string>) => {
+  const source = { root, files: Object.entries(files).map(([path, content]) => file(path, content)) }
+  return build('user:a', source, null, packages)
+}
 const main = (code: string) => ({ [`${root}/src/main.tsx`]: code })
 
 const textOf = (r: BundleResult) => {
@@ -53,13 +60,11 @@ test('an app becomes one script and one stylesheet, with what it shows bundled i
 })
 
 test('images become files next to the script', async () => {
-  const r = await build('user:a', {
-    root,
-    files: [
-      file(`${root}/src/main.tsx`, "import cat from './cat.png'\ndocument.body.append(cat)"),
-      { path: `${root}/src/cat.png`, encoding: 'base64', content: Buffer.from([1, 2, 3]).toString('base64') },
-    ],
-  })
+  const files: SourceFile[] = [
+    file(`${root}/src/main.tsx`, "import cat from './cat.png'\ndocument.body.append(cat)"),
+    { path: `${root}/src/cat.png`, encoding: 'base64', content: Buffer.from([1, 2, 3]).toString('base64') },
+  ]
+  const r = await build('user:a', { root, files }, null, packages)
   expect(isTextSource('a.png')).toBe(false)
   const image = r.ok && r.files.find((f) => f.path.startsWith('assets/cat-'))
   expect(image && [...Buffer.from(image.base64, 'base64')]).toEqual([1, 2, 3])
@@ -102,7 +107,7 @@ describe('nothing in a repo runs or reaches past it', () => {
       ...main("import '../../other/src/a'"),
       'apps/other/src/a.ts': 'export const s = "OUTSIDE_SECRET"',
     },
-    'a package nobody approved': main("import 'lodash'"),
+    'a package nobody added': main("import 'lodash'"),
   }
   for (const [name, files] of Object.entries(cases)) {
     test(name, async () => {
@@ -146,7 +151,7 @@ describe('what is wrong is said where it is', () => {
     expect(issue).toMatchObject({ file: `${root}/src/main.tsx` })
     expect(issue?.line).toBeGreaterThan(1)
   })
-  test('a missing file, a package that is not approved and a Git LFS pointer, all at once', async () => {
+  test('a missing file, a package nobody added and a Git LFS pointer, all at once', async () => {
     const issues = issuesOf(
       await make({
         ...main("import './nope'\nimport 'lodash'\nimport d from './d.txt'\nconsole.log(d)"),
@@ -156,7 +161,7 @@ describe('what is wrong is said where it is', () => {
     expect(issues.map((i) => i.line)).toEqual(expect.arrayContaining([1, 2]))
     const messages = issues.map((i) => i.message).join('\n')
     expect(messages).toContain('找不到「./nope」')
-    expect(messages).toContain('「lodash」不在核准的套件裡')
+    expect(messages).toContain('pnpm add lodash')
     expect(messages).toContain('Git LFS')
     expect(JSON.stringify(issues)).not.toContain(import.meta.dir)
   })

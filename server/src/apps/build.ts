@@ -5,6 +5,8 @@ import { type FailureReason, isolate } from '../isolate/pool'
 import type { BuildJobs } from './build-child'
 import type { BundleInput, BundleResult } from './bundle'
 import { buildLimits } from './limits'
+import type { Plan, PlanResult } from './packages/lockfile'
+import type { PackageStore } from './packages/store'
 import { platformFolders } from './platform'
 
 const worker = isolate<BuildJobs>({
@@ -24,19 +26,51 @@ const why: Record<FailureReason, string> = {
 }
 const about = (message: string): BuildIssue => ({ file: null, line: null, column: null, message, source: null })
 
+type Source = Pick<BundleInput, 'root' | 'files'>
+type Again = {
+  /** Nothing is wrong with the source, so the same one is worth another try. */
+  readonly again?: true
+}
+const stopped = (r: { readonly why: FailureReason }) => ({
+  ok: false as const,
+  issues: [about(why[r.why])],
+  ...((r.why === 'busy' || r.why === 'unconfined') && { again: true as const }),
+})
+
+/** The npm packages an app uses, by the repo's lockfile. Whatever the lockfile says, only its child pays. */
+export async function planOf(owner: string, source: Source): Promise<PlanResult & Again> {
+  const files = source.files.filter((f) => f.encoding === 'utf8')
+  const r = await worker.run('plan', owner, { root: source.root, files })
+  return r.ok ? r.value : stopped(r)
+}
+
 /**
  * An app's source as static files, or why it could not be built. Whatever the source does, only its child
- * pays. `again`: nothing is wrong with the source, so the same one is worth another try.
+ * pays. `plan` is null for a repo without a lockfile, which needs no packages from npm.
  */
-export async function build(owner: string, input: BundleInput): Promise<BundleResult & { readonly again?: true }> {
-  const r = await worker.run('bundle', owner, input)
-  if (!r.ok)
-    return {
-      ok: false,
-      issues: [about(why[r.why])],
-      ...((r.why === 'busy' || r.why === 'unconfined') && { again: true }),
-    }
-  if (!r.value.ok) return r.value
-  const bytes = r.value.files.reduce((sum, f) => sum + (f.base64.length * 3) / 4, 0)
-  return bytes > buildLimits.outputBytes ? { ok: false, issues: [about(text.apps.build.tooLarge)] } : r.value
+export async function build(
+  owner: string,
+  source: Source,
+  plan: Plan | null,
+  store: PackageStore,
+): Promise<BundleResult & Again> {
+  const once = async (): Promise<BundleResult & Again> => {
+    const got = plan && (await store.get(plan.packages))
+    if (got && !got.ok) return { ok: false, issues: [about(got.why)], ...(got.again && { again: true }) }
+    const tarballs = got?.tarballs ?? {}
+    const packages = plan && { plan, tarballs }
+    // Its child is handed these files and no other: not the folder they are in, which every project shares.
+    const r = await worker.run('bundle', owner, { ...source, packages }, { read: Object.values(tarballs) })
+    if (!r.ok) return stopped(r)
+    const { value } = r
+    if (!value.ok) return { ...value, ...(value.damaged && { again: true }) }
+    const bytes = value.files.reduce((sum, f) => sum + (f.base64.length * 3) / 4, 0)
+    return bytes > buildLimits.outputBytes ? { ok: false, issues: [about(text.apps.build.tooLarge)] } : value
+  }
+  const result = await once()
+  const bad = result.ok ? undefined : plan?.packages.find((p) => p.id === result.damaged)
+  if (!bad) return result
+  // A file that went bad on the disk is thrown away and asked for once more.
+  store.drop(bad)
+  return once()
 }

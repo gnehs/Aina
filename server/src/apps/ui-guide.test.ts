@@ -5,12 +5,17 @@ import { appPage } from '../adapters/pages'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import { build } from './build'
 import type { BundleResult } from './bundle'
+import { createPackageStore } from './packages/store'
 import { templateFor } from './template'
 import { dashboardExample, uiCatalog, uiEntries } from './ui-guide'
 
 const root = 'apps/trip'
+const packages = createPackageStore({
+  dir: tempDir('aina-packages'),
+  npm: () => Promise.reject(new Error('nothing here asks npm')),
+})('prj')
 const make = (code: string): Promise<BundleResult> =>
-  build('user:a', { root, files: [{ path: `${root}/src/main.tsx`, encoding: 'utf8', content: code }] })
+  build('user:a', { root, files: [{ path: `${root}/src/main.tsx`, encoding: 'utf8', content: code }] }, null, packages)
 const parts = (r: BundleResult) => {
   if (!r.ok) throw new Error(JSON.stringify(r.issues))
   const text = (ext: string) =>
