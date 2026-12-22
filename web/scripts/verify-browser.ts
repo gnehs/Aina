@@ -250,11 +250,6 @@ const stopServer = (s: Server) =>
   })
 
 const consoleErrors: string[] = []
-/** A refusal the step itself asked for, which the browser reports as a failed request. */
-const expectRefusal = () => {
-  const at = consoleErrors.findIndex((e) => /status of 409/.test(e))
-  if (at >= 0) consoleErrors.splice(at, 1)
-}
 let expectedHttp = 0
 
 type Viewer = { page: Page; context: BrowserContext; cdp: CDPSession }
@@ -469,7 +464,7 @@ async function checkBare(page: Page) {
   assert((await page.locator('.browser-bar').count()) === 0, 'there is a bar over the own tab')
   await checkFills(page)
   const [address, stage, main] = await Promise.all(
-    ['.browser-address', '.browser-stage', '.browser-main'].map((s) => page.locator(s).boundingBox()),
+    ['.browser-tools', '.browser-stage', '.browser-main'].map((s) => page.locator(s).boundingBox()),
   )
   assert(address && stage && main, 'nothing to measure')
   assert(Math.abs(address.y + address.height - stage.y) <= 1, 'something is between the address and the page')
@@ -560,7 +555,7 @@ try {
   const log = page.locator('#node-details .browser-log')
   const detailsOf = (p: Page) => p.getByRole('button', { name: '詳細資訊', exact: true })
 
-  await step(page, '小安建立瀏覽器節點，空的時候說明怎麼開始', async () => {
+  await step(page, '小安建立瀏覽器節點，還沒有 Agent 能用時詳細資訊說去哪裡允許', async () => {
     await page.goto(setup)
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
@@ -570,11 +565,13 @@ try {
     await page.goto(`${BASE}/p/${projectId}`)
     await page.getByRole('main').getByRole('button', { name: '新增', exact: true }).click()
     await page.getByRole('menuitem', { name: '瀏覽器', exact: true }).click()
-    await page.getByRole('heading', { name: '還沒有打開的網頁' }).waitFor()
+    await page.locator('.browser-new').waitFor()
     await page.keyboard.press('Enter')
     paneUrl = page.url()
-    await page.getByText('你的 AI 夥伴都還不能用這個瀏覽器').waitFor()
+    await detailsOf(page).click()
+    await page.getByText('AI 夥伴要先在設定裡允許，才能用瀏覽器。').waitFor()
     await shot(page, 'empty')
+    await detailsOf(page).click()
   })
 
   await step(page, 'AI 夥伴預設沒有瀏覽器工具，本人在設定裡允許後才有', async () => {
@@ -639,7 +636,7 @@ try {
   })
 
   await step(page, '暫停在一秒內擋下新的動作，繼續後照常', async () => {
-    const pause = bar.getByRole('button', { name: '暫停' })
+    const pause = bar.getByRole('button', { name: `暫停 ${AGENT}` })
     const at = Date.now()
     await pause.click()
     let message = ''
@@ -652,8 +649,8 @@ try {
     assert(message.includes('已由使用者暫停'), message)
     await bar.getByText(`${AGENT} 已暫停`).waitFor()
     await shot(page, 'paused')
-    await bar.getByRole('button', { name: '繼續' }).click()
-    await bar.getByRole('button', { name: '暫停' }).waitFor()
+    await bar.getByRole('button', { name: `讓 ${AGENT} 繼續` }).click()
+    await bar.getByRole('button', { name: `暫停 ${AGENT}` }).waitFor()
     await read()
   })
 
@@ -698,7 +695,7 @@ try {
     await page.getByRole('img', { name: '瀏覽器畫面：購物車' }).waitFor()
     assert(logins[0] === `u=ann小安&p=${PASSWORD}`, `the site received ${logins[0]?.replace(PASSWORD, '***')}`)
     await bar.getByRole('button', { name: `交還給 ${AGENT}` }).click()
-    await bar.getByRole('button', { name: '暫停' }).waitFor()
+    await bar.getByRole('button', { name: `暫停 ${AGENT}` }).waitFor()
     assert((await read()).page.includes('NT$1,290'), 'the agent does not see the cart')
   })
 
@@ -750,14 +747,14 @@ try {
     for (let i = 0; i < 50 && !uploads.length; i++) await page.waitForTimeout(50)
     assert(uploads[0]?.includes('橡木立燈,1290'), `the site received ${uploads[0]}`)
     await bar.getByRole('button', { name: `交還給 ${AGENT}` }).click()
-    await bar.getByRole('button', { name: '暫停' }).waitFor()
+    await bar.getByRole('button', { name: `暫停 ${AGENT}` }).waitFor()
     await page.getByRole('button', { name: '關閉詳細資訊' }).click()
     await log.waitFor({ state: 'detached' })
   })
 
   await step(page, '自己開的分頁不用接手就能操作，延遲在一秒內', async () => {
-    await page.getByRole('button', { name: '開新分頁' }).click()
-    await page.getByRole('textbox', { name: '網址' }).fill(SITE)
+    await page.getByRole('button', { name: '新分頁', exact: true }).click()
+    await page.getByRole('textbox', { name: '網址', exact: true }).fill(SITE)
     await page.keyboard.press('Enter')
     await page.getByRole('img', { name: '瀏覽器畫面：木與光燈具' }).waitFor()
     await checkBare(page)
@@ -777,7 +774,10 @@ try {
     assert(await typing.evaluate((el) => el === document.activeElement), 'the keyboard is not on the page')
     assert(!(await ringed(page)), 'a press with the mouse draws the focus ring')
     await page.keyboard.press('F6')
-    assert(await page.evaluate(() => document.activeElement?.id === 'browser-address'), 'F6 does not leave the page')
+    assert(
+      await page.evaluate(() => document.activeElement?.closest('.browser-omnibox') !== null),
+      'F6 does not leave the page',
+    )
     await tabTo(page, 'browser-field')
     assert(await ringed(page), 'no focus ring after moving there by keyboard')
     await shot(page, 'keyboard-focus')
@@ -886,9 +886,8 @@ try {
 
   await step(page, '開發者工具：主控台、網路、執行程式，內容都是純文字，高度可以調', async () => {
     const tools = page.getByRole('region', { name: '開發者工具' })
-    const button = page.locator('.browser-tab-tools').getByRole('button', { name: '開發者工具' })
     const go = async (url: string) => {
-      await page.getByRole('textbox', { name: '網址' }).fill(url)
+      await page.getByRole('textbox', { name: '網址', exact: true }).fill(url)
       await page.keyboard.press('Enter')
     }
     await go(`${SITE}/remote`)
@@ -898,7 +897,6 @@ try {
     // Opened after the page said it all.
     await page.keyboard.press('F12')
     await tools.waitFor()
-    assert((await button.getAttribute('aria-pressed')) === 'true', 'the button does not show it is open')
     await tools.getByText('遙控器已連線').waitFor()
     await tools.getByText('電池剩下 12%').waitFor()
     await tools.getByText('<img src=x onerror="document.title=1"> 只是一段文字').waitFor()
@@ -972,7 +970,8 @@ try {
 
     await tools.getByRole('button', { name: '關閉開發者工具' }).click()
     await tools.waitFor({ state: 'detached' })
-    assert(await button.evaluate((el) => el === document.activeElement), 'the keyboard is lost')
+    const more = page.getByRole('button', { name: '更多' })
+    assert(await more.evaluate((el) => el === document.activeElement), 'the keyboard is lost')
     assert((await checkFills(page)).height === before.height, 'the page does not get its room back')
     await pressAt(page, 600, 500, { button: 'right' })
     await pick('檢查')
@@ -1029,13 +1028,13 @@ try {
     await prompt.press('Enter')
     await tools.locator('[data-type="message"]', { hasText: TOKEN }).waitFor()
     await bar.getByRole('button', { name: `交還給 ${AGENT}` }).click()
-    await bar.getByRole('button', { name: '暫停' }).waitFor()
+    await bar.getByRole('button', { name: `暫停 ${AGENT}` }).waitFor()
     const after = JSON.stringify([await look('console'), await look('network')])
     assert(after.includes('遙控器已連線'), after)
     assert(!after.includes(TOKEN) && !after.includes('mine-only'), `the agent sees:\n${after}`)
     await page.keyboard.press('F12')
     // Two windows of one person on the same tab would both set its size: the phone comes next.
-    await page.getByRole('button', { name: /燈光遙控.*我的分頁/ }).click()
+    await page.locator('.browser-tab:not([data-group])', { hasText: '燈光遙控' }).click()
     await bar.waitFor({ state: 'detached' })
   })
 
@@ -1117,17 +1116,16 @@ try {
     await detailsOf(page).click()
 
     // Its own address stays closed to the person's tab, which would be them and not the agent.
-    const address = page.getByRole('textbox', { name: '網址' })
+    const address = page.getByRole('textbox', { name: '網址', exact: true })
     const url = await address.inputValue()
-    await page.getByRole('button', { name: '開新分頁' }).click()
+    await page.getByRole('button', { name: '新分頁', exact: true }).click()
     await address.fill(url)
     await address.press('Enter')
+    await page.getByRole('heading', { name: '這個網址不能打開' }).waitFor()
     await page
-      .getByText(/不能連到 localhost/)
-      .first()
+      .locator('.browser-trouble')
+      .getByText(/\/app\/[^/]+\/preview/)
       .waitFor()
-    expectRefusal()
-    await dismissToasts(page)
     await page.getByRole('button', { name: new RegExp(`燈具預算.*${AGENT}`) }).click()
 
     await bar.getByRole('button', { name: `接手 ${AGENT} 的分頁` }).click()
@@ -1141,10 +1139,10 @@ try {
     await shot(page, 'own-page-mobile')
     if (wide) await page.setViewportSize(wide)
     await bar.getByRole('button', { name: `交還給 ${AGENT}` }).click()
-    await bar.getByRole('button', { name: '暫停' }).waitFor()
+    await bar.getByRole('button', { name: `暫停 ${AGENT}` }).waitFor()
     assert((await use<Read>('browser_read', { tab: own })).url === mended.url, 'not back where it was')
     await use('browser_act', { tab: own, action: 'close', reason: '測完了' })
-    await page.getByRole('button', { name: /燈光遙控.*我的分頁/ }).click()
+    await page.locator('.browser-tab:not([data-group])', { hasText: '燈光遙控' }).click()
     await bar.waitFor({ state: 'detached' })
   })
 
@@ -1176,7 +1174,13 @@ try {
     const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
     const m = phone.page
     await m.goto(paneUrl)
-    await m.getByRole('button', { name: new RegExp(`會員登入.*${AGENT}`) }).tap()
+    const pickTab = async (title: string) => {
+      await m.locator('.browser-count').tap()
+      const list = m.getByRole('dialog', { name: /個分頁$/ })
+      await list.locator('li[data-group]', { hasText: title }).locator('.browser-list-pick').first().tap()
+      await list.waitFor({ state: 'detached' })
+    }
+    await pickTab('會員登入')
     await m.locator('.browser-screen[data-ready] canvas').waitFor()
     const width = (await m.locator('.browser-screen').boundingBox())?.width ?? 0
     assert(width >= 388 && width <= 390, `the picture is ${width} wide`)
@@ -1201,9 +1205,15 @@ try {
     const box = await canvas.boundingBox()
     assert(box, 'no picture')
     // The developer tools take the place of the page.
-    await m.locator('.browser-bar').getByRole('button', { name: '開發者工具' }).tap()
+    const more = m.getByRole('button', { name: '更多' })
+    await more.tap()
+    await m.getByRole('menuitem', { name: '開發者工具' }).tap()
     const tools = m.getByRole('region', { name: '開發者工具' })
     const prompt = tools.getByRole('textbox', { name: '執行 JavaScript' })
+    await m
+      .locator('.browser-bar')
+      .getByRole('button', { name: `交還給 ${AGENT}` })
+      .tap({ trial: true })
     await prompt.fill("console.warn('手機上也看得到', { width: innerWidth })")
     await prompt.press('Enter')
     await tools.locator('[data-type="message"]', { hasText: '手機上也看得到' }).waitFor()
@@ -1232,32 +1242,33 @@ try {
     await shot(m, 'mobile-menu')
     await m.keyboard.press('Escape')
     await m.getByRole('menu', { name: '網頁選單' }).waitFor({ state: 'detached' })
-    const agents = m.locator('.browser-tab[data-shown] .browser-tab-pick')
-    const back = (await agents.getAttribute('title')) ?? ''
-    // Their own tab: the three buttons sit beside the tabs.
-    await m.locator('.browser-tab-pick', { hasText: '我的分頁' }).first().tap()
-    await m.getByRole('button', { name: '電腦版面' }).waitFor()
+    // Their own tab: the page has all the room below the address.
+    await m.locator('.browser-count').tap()
+    const own = m.locator('.browser-list li:not([data-group]) .browser-list-pick').first()
+    await own.tap()
+    await m.locator('.browser-list').waitFor({ state: 'detached' })
     await m.getByRole('button', { name: '鍵盤' }).waitFor()
     await checkBare(m)
+    await more.tap()
+    await m.getByRole('menuitemcheckbox', { name: '電腦版面' }).waitFor()
+    await m.keyboard.press('Escape')
     await m.waitForTimeout(500)
     await shot(m, 'mobile-own-dark')
     await m.emulateMedia({ colorScheme: 'light' })
     await shot(m, 'mobile-own-light')
     await m.emulateMedia({ colorScheme: 'dark' })
-    const beside = await m.locator('.browser-tab-tools').boundingBox()
-    assert(beside && beside.x + beside.width <= 390, `the buttons are off the screen: ${JSON.stringify(beside)}`)
-    await m
-      .locator('.browser-tab-pick', { hasText: AGENT })
-      .and(m.getByTitle(back, { exact: true }))
-      .first()
-      .tap()
+    await checkNoOverflow(m, '.browser-tools')
+    await pickTab('會員登入')
     const icons = await checkIconsOpaque(m)
     assert(icons.length === 0, icons.join('; '))
     await m
       .locator('.browser-bar')
       .getByRole('button', { name: `交還給 ${AGENT}` })
       .tap()
-    await m.locator('.browser-bar').getByRole('button', { name: '暫停' }).waitFor()
+    await m
+      .locator('.browser-bar')
+      .getByRole('button', { name: `暫停 ${AGENT}` })
+      .waitFor()
     const seen = await read()
     assert(!seen.page.includes('ann手機') && seen.page.includes('不提供'), `the agent sees:\n${seen.page}`)
     await phone.context.close()

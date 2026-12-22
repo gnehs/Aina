@@ -1,0 +1,566 @@
+/**
+ * The frame around a page: tabs, toolbar, menus, keys, find, zoom, the pages that stand in for one, and
+ * all of it on a phone. A real server, a real Chromium behind it, a real MCP client and a local website.
+ *
+ * Pictures go to web/out/browser-ui/, the chosen ones to docs/decisions/assets/browser-ui-*.png. Exits
+ * non-zero on any failed step or console error (CSP violations included).
+ *
+ *   VERIFY_PORT=4000 bun scripts/verify-browser-ui.ts    when the default port is taken
+ */
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { chromium, type Page } from 'playwright'
+import {
+  assert,
+  call,
+  checkIconsOpaque,
+  checkNoOverflow,
+  connect,
+  createScript,
+  must,
+  setupLink,
+  startServer,
+  stopServer,
+  tool,
+} from './harness'
+
+const PORT = Number(process.env.VERIFY_PORT ?? 4197)
+const BASE = `http://localhost:${PORT}`
+/** Nothing listens there. Chromium itself refuses the usual ones. */
+const CLOSED = 47111
+const AGENT = '採購小幫手'
+
+const colors = ['#c8553d', '#2f7d5b', '#2f6bd0', '#a2459c', '#b98a1d', '#4b5a66']
+const names = ['木與光燈具', '島上郵局', '慢慢旅行', '巷口書店', '週末市集', '山屋預約']
+const hits: string[] = []
+/** Answers of the slow page, held until they are let go. */
+const waiting: (() => void)[] = []
+const page = (title: string, body: string, icon = 0) =>
+  new Response(
+    `<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+    <title>${title}</title><link rel="icon" href="/icon/${icon % colors.length}">
+    <style>body{font:17px/1.8 system-ui;margin:0;color:#222}header{background:${colors[icon % colors.length]};color:#fff;padding:14px 32px;font-weight:600}
+    main{padding:28px 32px;max-width:720px}a{color:#2456b3}input{font:inherit;padding:6px 10px;width:240px}</style>
+    <header>${title}</header><main>${body}</main>`,
+    { headers: { 'content-type': 'text/html; charset=utf-8' } },
+  )
+const site = Bun.serve({
+  port: 0,
+  async fetch(req) {
+    const { pathname } = new URL(req.url)
+    hits.push(pathname)
+    const n = Number(pathname.match(/\d+$/)?.[0] ?? 0)
+    if (pathname.startsWith('/icon/')) {
+      return new Response(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="${colors[n]}"/><circle cx="8" cy="8" r="3.5" fill="#fff"/></svg>`,
+        { headers: { 'content-type': 'image/svg+xml' } },
+      )
+    }
+    if (pathname.startsWith('/shop/')) return page(`${names[n % names.length]}　第 ${n + 1} 頁`, '<p>慢慢逛。</p>', n)
+    switch (decodeURIComponent(pathname)) {
+      case '/':
+        return page(
+          '木與光燈具',
+          `<p><a id="link" href="/商品/橡木立燈?from=home">橡木立燈</a>　<a href="/slow">很慢的一頁</a></p>
+           <p><input aria-label="找燈具"></p>
+           <h2>橡木立燈</h2><p>橡木底座，亞麻燈罩。這盞燈放在沙發旁邊剛好，晚上看書時開小燈就夠亮。</p>
+           <h2>紙燈</h2><p>手工和紙做的燈，燈光很柔和。</p>`,
+        )
+      case '/商品/橡木立燈':
+        return page('橡木立燈', '<p>NT$1,290</p>', 1)
+      case '/slow':
+        await new Promise<void>((r) => waiting.push(r))
+        return page('很慢的一頁', '<p>終於到了。</p>', 2)
+      case '/moving':
+        return page(
+          '動來動去',
+          '<div id="d" style="width:80px;height:80px;background:#c8553d"></div><script>let x=0;setInterval(()=>{d.style.marginLeft=(x=(x+7)%500)+"px"},16)</script>',
+          3,
+        )
+      default:
+        return new Response('沒有這一頁', { status: 404 })
+    }
+  },
+})
+const HERE = `localhost:${site.port}`
+const SITE = `http://${HERE}`
+
+const { step, open, shot, measured, finish } = createScript({
+  name: 'browser-ui',
+  expected: /Failed to load resource: the server responded with a status of 401/,
+  pictures: {
+    'new-light': 'browser-ui-new',
+    'one-light': 'browser-ui-one',
+    'one-dark': 'browser-ui-one-dark',
+    'loading-light': 'browser-ui-loading',
+    'more-light': 'browser-ui-more',
+    'find-light': 'browser-ui-find',
+    'trouble-light': 'browser-ui-trouble',
+    'twelve-light': 'browser-ui-twelve',
+    'twelve-dark': 'browser-ui-twelve-dark',
+    'agent-light': 'browser-ui-agent',
+    'agent-dark': 'browser-ui-agent-dark',
+    'phone-light': 'browser-ui-phone',
+    'phone-tabs-light': 'browser-ui-phone-tabs',
+    'phone-tabs-dark': 'browser-ui-phone-tabs-dark',
+    'phone-more-dark': 'browser-ui-phone-more',
+  },
+})
+
+const work = mkdtempSync(join(tmpdir(), 'aina-verify-browser-ui-'))
+const server = startServer(join(work, 'data'), PORT, {
+  AINA_BROWSER_ALLOW_PRIVATE: `localhost:${site.port},localhost:${CLOSED}`,
+})
+
+const both = async (p: Page, name: string, now: 'light' | 'dark' = 'light') => {
+  for (const scheme of ['light', 'dark'] as const) {
+    await p.emulateMedia({ colorScheme: scheme })
+    await shot(p, `${name}-${scheme}`)
+  }
+  await p.emulateMedia({ colorScheme: now })
+}
+const focusOn = (p: Page) =>
+  p.evaluate(() => {
+    const el = document.activeElement
+    return el?.closest('.browser-omnibox')
+      ? 'address'
+      : el?.closest('.browser-find')
+        ? 'find'
+        : el?.classList.contains('browser-field')
+          ? 'page'
+          : (el?.tagName ?? '')
+  })
+const until = async (p: Page, what: string, ask: () => Promise<unknown> | unknown) => {
+  const end = Date.now() + 8000
+  while (!(await ask())) {
+    assert(Date.now() < end, `never: ${what}`)
+    await p.waitForTimeout(40)
+  }
+}
+
+try {
+  const setup = await setupLink(server)
+  const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
+  const ann = await open(browser)
+  const p = ann.page
+  let projectId = ''
+  let paneUrl = ''
+  let mcp: Client | null = null
+
+  const tabs = p.locator('.browser-tab')
+  const front = p.locator('.browser-tab[data-shown]')
+  const address = p.getByRole('textbox', { name: '網址', exact: true })
+  const short = p.locator('.browser-omni-short')
+  const more = p.getByRole('button', { name: '更多' })
+  const moreMenu = p.getByRole('menu', { name: '更多' })
+  const screen = p.locator('.browser-screen canvas')
+  const button = (name: string) => p.locator('.browser-tools').getByRole('button', { name, exact: true })
+  const go = async (to: string, title: string) => {
+    await address.fill(to)
+    await address.press('Enter')
+    await front.locator('.browser-tab-title', { hasText: title }).waitFor()
+    await p.locator('.browser-tab[data-shown] .browser-spin').waitFor({ state: 'detached' })
+  }
+  /** Where something of the website is on the person's screen. */
+  const spot = async (x: number, y: number) => {
+    const box = await screen.boundingBox()
+    assert(box, 'no picture')
+    return { x: box.x + x, y: box.y + y }
+  }
+
+  await step(p, '一打開是新分頁：一個搜尋框，什麼都還沒啟動', async () => {
+    await p.goto(setup)
+    await p.locator('input[name="username"]').fill('ann')
+    await p.locator('input[name="displayName"]').fill('小安')
+    await p.getByRole('button', { name: '建立並登入' }).click()
+    await p.getByRole('navigation', { name: '側邊欄' }).waitFor()
+    projectId = (await call<{ id: string }>(p, 'projects.create', { name: '客廳重新布置' })).id
+    await p.goto(`${BASE}/p/${projectId}`)
+    await p.getByRole('main').getByRole('button', { name: '新增', exact: true }).click()
+    await p.getByRole('menuitem', { name: '瀏覽器', exact: true }).click()
+    await p.locator('.browser-new input').waitFor()
+    await p.keyboard.press('Enter')
+    paneUrl = p.url()
+    assert((await p.locator('.browser-main').innerText()).trim() === '新分頁', 'there is more to read than that')
+    await both(p, 'new')
+  })
+
+  await step(p, '輸入網址按 Enter 就去：分頁有圖示和標題，鍵盤交給網頁', async () => {
+    assert((await p.getByRole('button', { name: '前往' }).count()) === 0, 'there still is a button for it')
+    await go(HERE, '木與光燈具')
+    await screen.waitFor()
+    await until(p, 'the icon', () =>
+      front
+        .locator('img.browser-icon')
+        .evaluateAll((all) => all.some((el) => (el as HTMLImageElement).naturalWidth === 32)),
+    )
+    const src = await front.locator('img').getAttribute('src')
+    assert(src?.startsWith(`/api/browser/icon/${projectId}/`), `the icon comes from ${src}`)
+    assert((await focusOn(p)) === 'page', `the keyboard is on ${await focusOn(p)}`)
+    assert((await short.innerText()).trim() === HERE, `shows ${await short.innerText()}`)
+    await p.waitForTimeout(400)
+    await both(p, 'one')
+    const icons = await checkIconsOpaque(p)
+    assert(icons.length === 0, icons.join('; '))
+  })
+
+  await step(p, '網址平常是短的，點進去是全選的完整網址，Esc 還原', async () => {
+    await go(`${HERE}/商品/橡木立燈?from=home`, '橡木立燈')
+    assert((await short.innerText()).replace(/\s/g, '') === `${HERE}/商品/橡木立燈?from=home`, await short.innerText())
+    await address.click()
+    const chosen = () =>
+      address.evaluate((el: HTMLInputElement) => el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0))
+    assert(
+      (await chosen()) === `${SITE}/%E5%95%86%E5%93%81/%E6%A9%A1%E6%9C%A8%E7%AB%8B%E7%87%88?from=home`,
+      await chosen(),
+    )
+    await p.keyboard.type('打到一半')
+    await p.keyboard.press('Escape')
+    await until(p, 'everything selected again', async () => (await chosen()).startsWith('http'))
+    await p.keyboard.press('Escape')
+    assert((await focusOn(p)) === 'page', 'the second Esc does not go back to the page')
+    // Enter on the address as it is loads it again.
+    const before = hits.length
+    await address.click()
+    await p.keyboard.press('Enter')
+    await until(p, 'the page asked for again', () => hits.length > before)
+    await p.getByRole('button', { name: '網站資訊' }).click()
+    await p.getByText('連線不安全').waitFor()
+    await shot(p, 'site')
+    await p.keyboard.press('Escape')
+    // An input method's Enter only settles the words.
+    await address.click()
+    await ann.cdp.send('Input.imeSetComposition', { text: 'ㄉㄥ', selectionStart: 2, selectionEnd: 2 })
+    await address.press('Enter')
+    assert((await focusOn(p)) === 'address', 'the Enter of an input method opened something')
+    await ann.cdp.send('Input.insertText', { text: '' })
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Escape')
+  })
+
+  await step(p, '上一頁、下一頁只有能用時才亮，鍵盤也可以', async () => {
+    assert(await button('下一頁').isDisabled(), 'there is a page to go on to')
+    await button('上一頁').click()
+    await front.locator('.browser-tab-title', { hasText: '木與光燈具' }).waitFor()
+    await until(p, 'forward', () => button('下一頁').isEnabled())
+    await p.keyboard.press(process.platform === 'darwin' ? 'Meta+]' : 'Alt+ArrowRight')
+    await front.locator('.browser-tab-title', { hasText: '橡木立燈' }).waitFor()
+    await p.keyboard.press(process.platform === 'darwin' ? 'Meta+[' : 'Alt+ArrowLeft')
+    await front.locator('.browser-tab-title', { hasText: '木與光燈具' }).waitFor()
+  })
+
+  await step(p, '載入中會轉圈，重新整理變成停止，而且真的停', async () => {
+    await address.fill(`${HERE}/slow`)
+    await address.press('Enter')
+    await button('停止載入').waitFor()
+    await front.locator('.browser-spin').waitFor()
+    await until(p, 'the request', () => waiting.length > 0)
+    await both(p, 'loading')
+    await button('停止載入').click()
+    await button('重新整理').waitFor()
+    await front.locator('.browser-spin').waitFor({ state: 'detached' })
+    for (const answer of waiting.splice(0)) answer()
+    await p.waitForTimeout(500)
+    assert(!(await front.innerText()).includes('很慢'), 'the page came anyway')
+    await until(p, 'the address of the page that stayed', async () => (await short.innerText()).trim() === HERE)
+    // And with Esc, from the page.
+    await address.fill(`${HERE}/slow`)
+    await address.press('Enter')
+    await button('停止載入').waitFor()
+    await p.keyboard.press('Escape')
+    await button('重新整理').waitFor()
+    for (const answer of waiting.splice(0)) answer()
+  })
+
+  await step(p, '停在連結上：左下角有網址，游標跟著變', async () => {
+    const link = await spot(60, 118)
+    await p.mouse.move(link.x, link.y)
+    const line = p.locator('.browser-link')
+    await line.waitFor()
+    assert((await line.innerText()) === `${SITE}/商品/橡木立燈?from=home`, await line.innerText())
+    const cursor = () => screen.evaluate((el: HTMLCanvasElement) => el.style.cursor)
+    assert((await cursor()) === 'pointer', `over a link: ${await cursor()}`)
+    await shot(p, 'link')
+    const field = await spot(100, 175)
+    await p.mouse.move(field.x, field.y)
+    await until(p, 'the cursor of a text field', async () => (await cursor()) === 'text')
+    await line.waitFor({ state: 'hidden' })
+  })
+
+  await step(p, '在頁面中尋找：數量、上一個、下一個，Esc 回到網頁', async () => {
+    await p.keyboard.press('ControlOrMeta+f')
+    assert((await focusOn(p)) === 'find', `the keyboard is on ${await focusOn(p)}`)
+    await p.keyboard.type('燈')
+    const found = p.locator('.browser-found')
+    await found.getByText('1/').waitFor()
+    const total = Number((await found.innerText()).split('/')[1])
+    assert(total >= 8, `found ${total}`)
+    await p.keyboard.press('Enter')
+    await found.getByText(`2/${total}`).waitFor()
+    await p.keyboard.press('Shift+Enter')
+    await p.keyboard.press('Shift+Enter')
+    await found.getByText(`${total}/${total}`).waitFor()
+    await p.getByRole('button', { name: '下一個' }).click()
+    await found.getByText(`1/${total}`).waitFor()
+    // From the page as well.
+    await p.locator('.browser-field').focus()
+    await p.keyboard.press('ControlOrMeta+g')
+    await found.getByText(`2/${total}`).waitFor()
+    await p.keyboard.press('ControlOrMeta+Shift+g')
+    await found.getByText(`1/${total}`).waitFor()
+    await both(p, 'find')
+    await p.locator('.browser-find input').fill('沒有這個')
+    await found.getByText('找不到').waitFor()
+    await p.locator('.browser-find input').press('Escape')
+    assert((await focusOn(p)) === 'page', 'not back on the page')
+  })
+
+  await step(p, '縮放：鍵盤和 ⋮ 選單，這個網站記得住', async () => {
+    const width = () =>
+      p.evaluate(() => document.querySelector<HTMLElement>('.browser-screen')?.style.getPropertyValue('--page-w'))
+    const before = Number(await width())
+    await p.keyboard.press('ControlOrMeta+=')
+    await until(p, 'a larger page', async () => Number(await width()) < before)
+    await more.click()
+    await moreMenu.getByText('110%').waitFor()
+    await moreMenu.getByRole('menuitem', { name: '放大' }).click()
+    await moreMenu.getByText('125%').waitFor()
+    await both(p, 'more')
+    await p.keyboard.press('Escape')
+    await go(`${HERE}/商品/橡木立燈`, '橡木立燈')
+    await more.click()
+    await moreMenu.getByText('125%').waitFor()
+    await moreMenu.getByRole('menuitem', { name: /恢復成 100%/ }).click()
+    await moreMenu.getByText('100%').waitFor()
+    // Find from the menu: the keyboard goes there and stays.
+    await moreMenu.getByRole('menuitem', { name: /尋找/ }).click()
+    await p.locator('.browser-find').waitFor()
+    await p.waitForTimeout(300)
+    assert((await focusOn(p)) === 'find', `the keyboard is on ${await focusOn(p)}`)
+    await p.keyboard.press('Escape')
+  })
+
+  await step(p, '打不開時說清楚，按重新載入再試一次', async () => {
+    await address.fill(`localhost:${CLOSED}`)
+    await address.press('Enter')
+    await p.getByRole('heading', { name: '連不上這個網站' }).waitFor()
+    await both(p, 'trouble')
+    await p.getByRole('button', { name: '重新載入' }).click()
+    await p.getByRole('heading', { name: '連不上這個網站' }).waitFor()
+    await address.fill('192.168.0.1')
+    await address.press('Enter')
+    await p.getByRole('heading', { name: '這個網址還沒開放' }).waitFor()
+    await go(HERE, '木與光燈具')
+    assert((await p.locator('.browser-trouble').count()) === 0, 'the page of the error stays')
+    assert((await focusOn(p)) === 'page', `the keyboard is on ${await focusOn(p)}`)
+  })
+
+  await step(p, '十二個分頁：等寬縮窄，加號在最後一個後面，游標下的叉叉不會跑掉', async () => {
+    await p.getByRole('button', { name: '新分頁', exact: true }).click()
+    await until(p, 'the keyboard on the address', async () => (await focusOn(p)) === 'address')
+    await go(`${HERE}/shop/1`, '島上郵局')
+    const wide = (await tabs.first().boundingBox())?.width ?? 0
+    assert(wide === 220, `two tabs are ${wide} wide`)
+    for (let i = 2; i < 12; i++) {
+      await call(p, 'browser.visit', { projectId, tab: null, url: `${SITE}/shop/${i}`, beside: null })
+    }
+    await p.mouse.move(700, 600)
+    await until(p, 'twelve tabs', async () => (await tabs.count()) === 12)
+    await until(p, 'their icons', async () => (await p.locator('.browser-tab img').count()) === 12)
+    const boxes = await tabs.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON() as DOMRect))
+    const widths = new Set(boxes.map((b) => Math.round(b.width)))
+    assert(widths.size === 1 && boxes[0] && boxes[0].width < 120, `widths ${[...widths]}`)
+    const plus = await p.getByRole('button', { name: '新分頁', exact: true }).boundingBox()
+    const last = boxes.at(-1)
+    assert(plus && last && plus.x - last.right < 16, 'the + is not behind the last tab')
+    await both(p, 'twelve')
+
+    // Two closed in a row without moving the hand.
+    await tabs.nth(4).click()
+    const x = tabs.nth(4).getByRole('button', { name: /^關閉分頁/ })
+    const at = await x.boundingBox()
+    assert(at, 'no ×')
+    const hand = { x: at.x + at.width / 2, y: at.y + at.height / 2 }
+    const fifth = await tabs.nth(5).innerText()
+    await p.mouse.click(hand.x, hand.y)
+    await until(p, 'eleven', async () => (await tabs.count()) === 11)
+    assert((await tabs.nth(4).innerText()) === fifth, 'the next one did not come up')
+    await p.mouse.click(hand.x, hand.y)
+    await until(p, 'ten', async () => (await tabs.count()) === 10)
+    const held = (await tabs.first().boundingBox())?.width ?? 0
+    assert(boxes[0] && Math.abs(held - boxes[0].width) < 0.6, `the width jumped to ${held}`)
+    await p.mouse.move(400, 500)
+    await until(p, 'wider tabs', async () => ((await tabs.first().boundingBox())?.width ?? 0) > held + 4)
+
+    await tabs.last().click({ button: 'middle' })
+    await until(p, 'nine', async () => (await tabs.count()) === 9)
+  })
+
+  await step(p, '停留的小卡、右鍵選單、關掉後回到旁邊的分頁', async () => {
+    await tabs.nth(3).hover()
+    const card = p.locator('.browser-tab-card:visible')
+    await card.getByText(HERE).waitFor()
+    await shot(p, 'card')
+    await tabs.nth(3).click({ button: 'right' })
+    const menu = p.getByRole('menu', { name: '分頁選單' })
+    await menu.waitFor()
+    await card.waitFor({ state: 'detached' })
+    await shot(p, 'tab-menu')
+    await menu.getByRole('menuitem', { name: '複製分頁' }).click()
+    await until(p, 'the copy', async () => (await tabs.count()) === 10)
+    await front.locator('img').waitFor()
+    const title = (at: number) => tabs.nth(at).locator('.browser-tab-title').innerText()
+    await until(p, 'the copy beside it', async () => (await title(3)) === (await title(4)))
+    await until(p, 'the copy in front', async () => (await tabs.nth(4).getAttribute('data-shown')) !== null)
+    // It was opened from the one before it, and gives way to that again.
+    await front.getByRole('button', { name: /^關閉分頁/ }).click()
+    await until(p, 'nine again', async () => (await tabs.count()) === 9)
+    assert((await tabs.nth(3).getAttribute('data-shown')) !== null, 'another tab came to the front')
+    await tabs.nth(1).click({ button: 'right' })
+    await menu.getByRole('menuitem', { name: '關閉右側分頁' }).click()
+    await until(p, 'two', async () => (await tabs.count()) === 2)
+    await tabs.nth(0).click({ button: 'right' })
+    await menu.getByRole('menuitem', { name: '關閉其他分頁' }).click()
+    await until(p, 'one', async () => (await tabs.count()) === 1)
+  })
+
+  await step(p, '串流畫面不經過介面：畫了很多張，介面一次都沒動', async () => {
+    let pictures = 0
+    const watched = await open(browser, { state: await ann.context.storageState() })
+    watched.page.on('websocket', (ws) =>
+      ws.on('framereceived', ({ payload }) => {
+        if (typeof payload !== 'string') pictures++
+      }),
+    )
+    await go(`${HERE}/moving`, '動來動去')
+    const w = watched.page
+    await w.goto(paneUrl)
+    await w.locator('.browser-screen[data-ready]').waitFor()
+    await w.waitForTimeout(1500)
+    const from = pictures
+    const changes = await w.evaluate(async () => {
+      let n = 0
+      const pane = document.querySelector('.browser-pane')
+      if (!pane) return -1
+      const watch = new MutationObserver((all) => {
+        n += all.length
+      })
+      watch.observe(pane, { subtree: true, childList: true, attributes: true, characterData: true })
+      await new Promise((r) => setTimeout(r, 3000))
+      watch.disconnect()
+      return n
+    })
+    measured.push(`3 seconds of a moving page: ${pictures - from} pictures, ${changes} changes to the page around it`)
+    assert(pictures - from > 20 && changes === 0, `${pictures - from} pictures, ${changes} changes`)
+    await watched.context.close()
+    await go(HERE, '木與光燈具')
+  })
+
+  await step(p, 'Agent 的分頁成一組：名字、狀態、顏色，暫停和接手一直看得到', async () => {
+    const agentId = (await call<{ id: string }>(p, 'agents.create', { name: AGENT, canCreateProjects: false })).id
+    await call(p, 'agents.set_grant', { agentId, projectId, role: 'use' })
+    await call(p, 'agents.set_browser', { agentId, projectId, allowed: true })
+    const { token } = await call<{ token: string }>(p, 'agents.issue_token', {
+      agentId,
+      name: null,
+      projects: 'all',
+      expiresAt: null,
+    })
+    mcp = await connect(`${BASE}/mcp`, token)
+    const client = mcp
+    const use = async <T>(name: string, args: Record<string, unknown>) =>
+      must(await tool<T>(client, name, { projectId, ...args }))
+    await use('browser_open', { url: `${SITE}/shop/2` })
+    const { tab } = await use<{ tab: string }>('browser_open', { url: `${SITE}/shop/3` })
+    const group = p.getByRole('button', { name: new RegExp(`^${AGENT} 的分頁`) })
+    await group.waitFor()
+    assert((await group.innerText()).includes('操作中'), await group.innerText())
+    assert((await p.locator('.browser-bar').count()) === 0, 'a bar over the own tab')
+    await tabs.filter({ hasText: names[3] }).click()
+    const bar = p.locator('.browser-bar')
+    await bar.getByRole('button', { name: `接手 ${AGENT} 的分頁` }).waitFor()
+    await p.waitForTimeout(400)
+    await use('browser_read', { tab })
+    await both(p, 'agent')
+    assert((await address.getAttribute('readonly')) !== null, 'the address of an agent’s tab can be written')
+    assert(
+      (await p.locator('.browser-main').innerText()).includes('我的分頁') === false,
+      'own tabs still carry a label',
+    )
+    await more.click()
+    assert((await moreMenu.getByText('尋找').count()) === 0, 'offers to work in the tab of an agent')
+    await p.keyboard.press('Escape')
+    // Folded, the one in front stays, and so does the bar.
+    await group.click()
+    await until(p, 'the group folded', async () => (await tabs.count()) === 2)
+    await bar.getByRole('button', { name: `暫停 ${AGENT}` }).click()
+    await group.getByText('已暫停').waitFor()
+    await bar.getByRole('button', { name: `讓 ${AGENT} 繼續` }).click()
+    await group.click()
+    await until(p, 'the group open', async () => (await tabs.count()) === 3)
+    const icons = await checkIconsOpaque(p)
+    assert(icons.length === 0, icons.join('; '))
+    await tabs.filter({ hasText: '木與光燈具' }).click()
+  })
+
+  await step(p, '手機：上面是網址列，分頁數量打開清單，⋮ 裡有上一頁', async () => {
+    const phone = await open(browser, { mobile: true, state: await ann.context.storageState() })
+    const m = phone.page
+    await m.goto(paneUrl)
+    await m.locator('.browser-count').waitFor()
+    assert((await m.locator('.browser-tabs').count()) === 0, 'there is a row of tabs')
+    await m.locator('.browser-count').tap()
+    const list = m.getByRole('dialog', { name: '3 個分頁' })
+    await list.waitFor()
+    await list.getByRole('heading', { name: new RegExp(AGENT) }).waitFor()
+    await both(m, 'phone-tabs')
+    await list
+      .getByRole('button', { name: /木與光燈具/ })
+      .first()
+      .tap()
+    await list.waitFor({ state: 'detached' })
+    await m.locator('.browser-screen[data-ready]').waitFor()
+    await m.waitForTimeout(700)
+    await both(m, 'phone')
+    await checkNoOverflow(m, '.browser-pane')
+    await m.emulateMedia({ colorScheme: 'dark' })
+    await m.getByRole('button', { name: '更多' }).tap()
+    const menu = m.getByRole('menu', { name: '更多' })
+    await menu.getByRole('menuitem', { name: '上一頁' }).waitFor()
+    assert((await menu.getByText('縮放').count()) === 0, 'zoom on a phone')
+    await shot(m, 'phone-more-dark')
+    await menu.getByRole('menuitem', { name: '重新整理' }).tap()
+    await menu.waitFor({ state: 'detached' })
+    await m.locator('.browser-count').tap()
+    await list.getByRole('button', { name: '新分頁' }).tap()
+    await m.locator('.browser-new input').waitFor()
+    await shot(m, 'phone-new-dark')
+    const icons = await checkIconsOpaque(m)
+    assert(icons.length === 0, icons.join('; '))
+    await phone.context.close()
+  })
+
+  await step(p, '清除瀏覽資料：分頁和圖示都不在了', async () => {
+    await tabs.filter({ hasText: '木與光燈具' }).click()
+    const icon = await front.locator('img').getAttribute('src')
+    const status = () => p.request.get(`${BASE}${icon}`).then((r) => r.status())
+    assert((await status()) === 200, 'no icon to clear')
+    await more.click()
+    await moreMenu.getByRole('menuitem', { name: /清除瀏覽資料/ }).click()
+    await p.getByRole('alertdialog').getByRole('button', { name: '清除瀏覽資料' }).click()
+    await p.locator('.browser-new').waitFor()
+    await until(p, 'no tab left', async () => (await p.locator('.browser-tab-close').count()) === 0)
+    assert((await status()) === 404, 'the icon is still there')
+  })
+
+  await (mcp as Client | null)?.close()
+  await browser.close()
+} finally {
+  for (const answer of waiting) answer()
+  if (server.proc.exitCode === null) await stopServer(server)
+  await site.stop(true)
+  rmSync(work, { recursive: true, force: true })
+}
+finish()

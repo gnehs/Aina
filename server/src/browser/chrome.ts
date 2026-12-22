@@ -1289,7 +1289,7 @@ export function createChrome(opts: ChromeOptions) {
       }
       const t = tabOf(id, lane)
       if (url !== null) {
-        if (t.app && !isAppAddress(t.app, url)) throw new BrowserFailure('app_tab')
+        if (t.app && !isAppAddress(t.app.base, url)) throw new BrowserFailure('app_tab')
         await sendTo(t, url)
       }
       return infoOf(t)

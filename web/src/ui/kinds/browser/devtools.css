@@ -20,11 +20,6 @@
   }
 }
 
-.browser-bar .icon-button[aria-pressed="true"] {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
 .browser-main:has(> .devtools:not([data-full])) .browser-stage {
   flex-basis: 160px;
 }

@@ -1,7 +1,8 @@
 /** The live view: one WebSocket that brings pictures and the state of the person's browser, and takes input. */
 import type { DeskState, FrameHead, LiveCommand, LiveMessage } from '../../../../../server/src/actions/browser'
 import type { DevtoolsAnswer, DevtoolsWant } from '../../../../../server/src/browser/devtools-types'
-import type { Spot } from '../../../../../server/src/browser/protocol'
+import type { HumanInput, Spot } from '../../../../../server/src/browser/protocol'
+import type { FindStep, Found, Under } from '../../../../../server/src/core/browse-view'
 import { api } from '../../../api/client'
 import type { ProjectId } from '../../../domain'
 import { type LinkState, LiveSocket, sharedViews, useShared } from '../live-socket'
@@ -25,6 +26,8 @@ export class LiveView {
   openBehind = false
   /** The developer tools of a tab have something new. */
   onDevtools: (tab: string) => void = () => undefined
+  /** What the pointer is over. It changes as the pointer moves, so it is drawn without going through the state. */
+  onUnder: (under: Under) => void = () => undefined
   private readonly listeners = new Set<() => void>()
   private readonly socket: LiveSocket
   private canvas: HTMLCanvasElement | null = null
@@ -59,7 +62,10 @@ export class LiveView {
 
   /** The tab to show, or none while nobody looks: then the server stops making pictures of it. */
   watch(tab: string | null) {
-    if (tab !== this.tab) this.set({ frame: null, point: null, dialog: null, chooser: null })
+    if (tab !== this.tab) {
+      this.set({ frame: null, point: null, dialog: null, chooser: null })
+      this.onUnder({ cursor: 'default', link: null })
+    }
     this.tab = tab
     this.send({ type: 'watch', tab })
   }
@@ -90,6 +96,14 @@ export class LiveView {
   async selected(): Promise<string> {
     const r = await this.ask((ask) => ({ type: 'copy', ask }))
     return r?.type === 'copied' ? r.text : ''
+  }
+  /** Marks the words in the page, and goes to the first, the next or the one before. null: nobody answered. */
+  async find(text: string, step: FindStep): Promise<Found | null> {
+    const r = await this.ask((ask) => ({ type: 'find', ask, text, step }), 8000)
+    return r?.type === 'found' ? r : null
+  }
+  go(to: Extract<HumanInput, { type: 'go' }>['to']) {
+    this.send({ type: 'input', input: { type: 'go', to } })
   }
   /** null: nobody answered, or it is not the person's to ask right now. */
   async devtools(tab: string, want: DevtoolsWant): Promise<DevtoolsAnswer | null> {
@@ -146,8 +160,12 @@ export class LiveView {
       case 'chooser':
         this.set({ chooser: { tab: m.tab, multiple: m.multiple } })
         return
+      case 'under':
+        if (m.tab === this.tab) this.onUnder(m)
+        return
       case 'menu':
       case 'copied':
+      case 'found':
       case 'devtools':
         this.asked.get(m.ask)?.(m)
         return

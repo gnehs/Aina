@@ -4,12 +4,12 @@ import { useState, useSyncExternalStore } from 'react'
 import { api } from '../../../api/client'
 import type { ProjectId } from '../../../domain'
 import { refreshBrowsers, useBrowserActivity } from '../../../state/browsers'
-import { notify, reportFailure } from '../../../state/feedback'
-import { useRoute } from '../../../state/router'
+import { reportFailure } from '../../../state/feedback'
+import { openSettings, useRoute } from '../../../state/router'
 import { text } from '../../../text'
-import { Confirm } from '../../share/parts'
 import { type LiveView, useLive } from './live'
 import { AgentList, Log } from './Side'
+import { Wipe } from './Wipe'
 
 const t = text.browser
 
@@ -53,10 +53,18 @@ function Body({ live, projectId }: { live: LiveView; projectId: ProjectId }) {
             onControl={(a, to) => void run(() => api.call('browser.control', { projectId, agentId: a.agentId, to }))}
           />
         </>
-      ) : null}
+      ) : (
+        <p className="browser-note">
+          {t.noAgent}{' '}
+          <button type="button" className="link-button" onClick={() => openSettings('agents')}>
+            {t.openSettings}
+          </button>
+        </p>
+      )}
       <h3 className="block-title">{t.log}</h3>
       <Log desk={desk} />
       <div className="browser-foot">
+        <p className="muted">{t.ownOnly}</p>
         <p className="muted">{t.ownTabs}</p>
         <p className="muted">{t.fieldHint}</p>
         <p className="muted">{t.guardNote}</p>
@@ -65,21 +73,7 @@ function Body({ live, projectId }: { live: LiveView; projectId: ProjectId }) {
           {t.wipe}
         </button>
       </div>
-      <Confirm
-        open={wiping}
-        title={t.wipeTitle}
-        body={t.wipeBody}
-        confirm={t.wipe}
-        danger
-        onClose={() => setWiping(false)}
-        onConfirm={() => {
-          setWiping(false)
-          void run(async () => {
-            await api.call('browser.wipe', { projectId })
-            notify(t.wiped, { type: 'success' })
-          })
-        }}
-      />
+      <Wipe projectId={projectId} open={wiping} onClose={() => setWiping(false)} />
     </div>
   )
 }
