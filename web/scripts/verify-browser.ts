@@ -524,7 +524,8 @@ try {
     const allow = settingsDialog(page).getByRole('checkbox', { name: `可以用「${PROJECT}」的瀏覽器` })
     assert(!(await allow.isChecked()), 'on by default')
     await allow.click()
-    await page.getByText(`已允許使用「${PROJECT}」的瀏覽器`).waitFor()
+    // For a moment the toast is there twice: once more for screen readers.
+    await page.getByText(`已允許使用「${PROJECT}」的瀏覽器`).first().waitFor()
     await allow.scrollIntoViewIfNeeded()
     await dismissToasts(page)
     await shot(page, 'settings')
