@@ -4,6 +4,7 @@
  */
 import type { OpenedAddress, Refusal } from '../core/reach'
 import { type Asked, type EventOf, ProgramFailure } from '../programs/wire'
+import type { CheckedOut } from './checkout'
 
 /** What a project's commands may connect to. */
 export type Rules = {
@@ -59,7 +60,11 @@ export type Problem =
 type On = { readonly project: string }
 /** `rulesAt` counts aina's readings of the rules: an earlier reading that arrives later changes nothing. */
 type WithRules = { readonly rules: Rules; readonly rulesAt: number }
+/** aina's own note of whom something runs for, given back as it was, and what their commits say. */
+type Someone = { readonly tag: string; readonly author: Author }
+export type Author = { readonly name: string; readonly email: string }
 type OnCommand = On & { readonly id: string }
+type OnExchange = On & { readonly exchange: string }
 type Empty = Record<never, never>
 
 export type Requests = {
@@ -74,12 +79,17 @@ export type Requests = {
   }
   /** Starts a command and answers at once. */
   run: {
-    in: On & WithRules & { readonly text: string; readonly tag: string; readonly minutes: number | null }
+    in: On & WithRules & Someone & { readonly text: string; readonly minutes: number | null }
     out: CommandInfo
+  }
+  /** Sees to it that the project's repo is at ~/app, and there up to `head` if nothing stands in the way. */
+  checkout: {
+    in: On & WithRules & Someone & { readonly head: string | null }
+    out: { readonly state: CheckedOut }
   }
   /** A shell a person types in. */
   shell: {
-    in: On & WithRules & { readonly tag: string; readonly cols: number; readonly rows: number }
+    in: On & WithRules & Someone & { readonly cols: number; readonly rows: number }
     out: CommandInfo
   }
   /** Answers when the command ends or the time is up. */
@@ -110,6 +120,11 @@ export type Requests = {
   }
   take_piece: { in: { readonly transfer: string }; out: { readonly last: boolean } }
   drop_transfer: { in: { readonly transfer: string }; out: Empty }
+  /** The next piece of what a command's git sends. */
+  git_take: { in: OnExchange; out: { readonly last: boolean } }
+  git_answer: { in: OnExchange & { readonly status: number; readonly type: string }; out: Empty }
+  /** Answers once git has taken it. The last one ends the answer. */
+  git_give: { in: OnExchange & { readonly last: boolean }; out: Empty }
   /** Ends everything of a project. What it wrote stays readable. */
   stop_project: { in: On; out: Empty }
   /** Projects someone is looking at: they are not idle. */
@@ -126,6 +141,14 @@ export type Events = {
   command: On & { readonly command: CommandInfo }
   refused: On & { readonly host: string; readonly port: number; readonly why: Refusal }
   usage: On & Usage
+  /** A command's git asks for its project's repo (door.ts). `tag` is that command's. */
+  git: OnExchange & {
+    readonly tag: string
+    readonly method: string
+    readonly path: string
+    readonly search: string
+    readonly headers: Readonly<Record<string, string>>
+  }
 }
 export type EventName = keyof Events
 export type ToTerminal = Asked<Requests>

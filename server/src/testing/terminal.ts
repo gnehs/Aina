@@ -5,6 +5,7 @@ import type { CommandInfo, Rules } from '../terminal/protocol'
 
 export const idOf = (n: number) => `prj_${String(n).padStart(26, '0')}`
 export const none: Rules = { sites: [], opened: [] }
+export const someone = { tag: '', author: { name: 'Rakazo', email: 'agt@localhost' } }
 
 export const failure = (p: Promise<unknown>) =>
   p.then(
@@ -20,7 +21,7 @@ export function toolsFor(link: Link) {
     return value
   }
   const begin = async (project: string, text: string, rules = none, minutes: number | null = null) =>
-    (await link.ask('run', { project, text, tag: '', minutes, rules, rulesAt: 0 })).value.id
+    (await link.ask('run', { project, text, ...someone, minutes, rules, rulesAt: 0 })).value.id
   /** Runs it to its end. */
   const sh = async (project: string, text: string, rules = none) => {
     const id = await begin(project, text, rules)

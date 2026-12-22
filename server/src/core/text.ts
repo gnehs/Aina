@@ -854,8 +854,13 @@ export const text = {
       slow: '打開得太頻繁了，請過一會兒再試',
     },
     /** Shown to agents with every get_app: how to write an app here. */
-    howTo: (dir: string) =>
-      `先 git clone（帳號隨意填，密碼是你的 Aina token），再改 ${dir}/。完整說明在 repo 根目錄的 AGENTS.md。git push 之後平台會自動建置，push 的輸出和 get_app 都看得到結果。讀寫資料用 @aina/sdk，畫面用 components 列的 @aina/ui 元件，要用到的節點編號先寫進 ${dir}/aina.json。資料庫的表用 database('節點編號').table('表名') 讀、寫和監看，React 用 useRows({ database, table })，好幾張表要一起成功或失敗用 writeTables，錯誤的 code 是 conflict 就重讀再試；有哪些表和欄位先用 list_tables 查。建置成功後自己先試：browser_open 的 app 填這個節點和 version: preview，再用 browser_devtools 看主控台，有錯就修（要主人先允許你用瀏覽器）。上線要由人按，做好後用 request_app_publish 說明改了什麼`,
+    /** `here`: whether the terminal is on, so the code can be written in it. */
+    howTo: (dir: string, here: boolean) =>
+      `${
+        here
+          ? `直接在 Aina 裡改：repo 在工作資料夾的 ~/app，不用 clone、登入或安裝套件。用 read_file 和 edit_file 改 app/${dir}/，再用 run_command 跑 cd ~/app && bun run typecheck，然後 git add、git commit、git push。你自己的電腦有開發環境時，也可以 git clone 出去改（帳號隨意填，密碼是你的 Aina token）`
+          : `先 git clone（帳號隨意填，密碼是你的 Aina token），再改 ${dir}/`
+      }。完整說明在 repo 根目錄的 AGENTS.md。git push 之後平台會自動建置，push 的輸出和 get_app 都看得到結果。讀寫資料用 @aina/sdk，畫面用 components 列的 @aina/ui 元件，要用到的節點編號先寫進 ${dir}/aina.json。資料庫的表用 database('節點編號').table('表名') 讀、寫和監看，React 用 useRows({ database, table })，好幾張表要一起成功或失敗用 writeTables，錯誤的 code 是 conflict 就重讀再試；有哪些表和欄位先用 list_tables 查。建置成功後自己先試：browser_open 的 app 填這個節點和 version: preview，再用 browser_devtools 看主控台，有錯就修（要主人先允許你用瀏覽器）。上線要由人按，做好後用 request_app_publish 說明改了什麼`,
     /** Also with every get_app: the components an app's screen is made of. */
     uiCatalog: (lines: string, example: string) =>
       `import { … } from '@aina/ui'。樣式會自己載入，深色、手機和鍵盤都處理好了，不用另外寫 CSS。
@@ -1078,13 +1083,14 @@ ${example}`,
   },
   terminal: {
     actions: {
-      run: '在專案的工作資料夾跑一段 shell 指令（bash），回傳結束代碼和輸出。工作資料夾就是 ~，檔案會留著，下次可以接著用。有 Python、git、ffmpeg、qpdf、pdftotext 和 Bun（node、npm 的指令請改用 bun、bunx）；沒有 root，不能安裝系統套件，Python 套件請裝進 venv。最多等 waitSeconds 秒（預設 45，最多 50）；還沒跑完會回傳 running 和 id，用 check_command 接著等，不要重跑。伺服器這類不會結束的指令請設 waitSeconds 為 2，用 minutes 給它時間（預設 10，最多 60）；指令結束時，它在背景啟動的程式也會一起結束。預設連不到任何網站，要連的網域由專案擁有者允許。密碼和金鑰不要放在指令的參數裡。工作資料夾不在還原點裡，要留的成果用 copy_file 存進檔案庫。專案的樹上還沒有終端機時，先用 create_node 建一個 kind 為 terminal 的節點。',
+      run: '在專案的工作資料夾（~）跑一段 bash，回傳輸出和結束代碼。檔案會留著，下次接著用。git、grep、ls 都用它跑。有 Bun、tsc、Python、git、ffmpeg、qpdf、pdftotext；node、npm 的指令改用 bun、bunx；沒有 root，Python 套件裝進 venv。專案有 APP 時，它的 repo 在 ~/app，git pull 和 git push 直接能用，push 的輸出就有建置結果。timeout 是最多跑幾秒（預設 600）。最多等 waitSeconds 秒（預設 45，最多 50），還沒跑完會回傳 running 和 id，用 check_command 接著等，不要重跑。不會結束的指令（例如開發伺服器）把 waitSeconds 設為 2；指令結束時，它在背景啟動的程式也會結束。預設連不到外面的網站，要連的網域由專案擁有者允許。不要把密碼放在參數裡。工作資料夾不在還原點裡：程式用 git push，其他成果用 copy_file 存進檔案庫。專案還沒有終端機時，先用 create_node 建一個 kind 為 terminal 的節點。',
       check:
         '看一個還在跑的指令：等到它結束或 waitSeconds 秒（預設 45，最多 50），回傳你還沒讀過的輸出。stop 填 true 會停掉它和它啟動的程式，只能停自己跑的。all 填 true 會從頭回傳輸出。',
       readFile:
-        '讀工作資料夾裡的一個文字檔，path 從 ~ 算起。line 是從第幾行開始，lines 是最多幾行；檔案還沒讀完時會回傳 next，把它填進 line 接著讀。JPEG 和 PNG 會直接回傳圖片。',
-      writeFile:
-        '寫工作資料夾裡的一個文字檔，path 從 ~ 算起，中間的資料夾會自動建立。給 content 是寫入整個檔案；給 find 和 replace 是只改其中一段，find 必須和檔案的內容完全相同，而且只出現一次，要全部取代就把 all 設為 true。',
+        '讀工作資料夾裡的一個文字檔或圖片（JPEG、PNG）。path 從 ~ 算起，例如 app/AGENTS.md。offset 是從第幾行開始，limit 是最多幾行。還沒讀完會回傳 next，填進 offset 接著讀。',
+      writeFile: '寫工作資料夾裡的一個文字檔。檔案已經有了就整個蓋掉，資料夾會自動建立。只改一小段請用 edit_file。',
+      editFile:
+        '改工作資料夾裡的一個文字檔：把 oldText 換成 newText。oldText 要和檔案內容完全相同（含空白和換行），而且只出現一次。',
       copyFile:
         '在檔案庫和工作資料夾之間複製一個檔案。to 填 terminal 是把檔案庫的 fileId 放進工作資料夾，沒給 path 就放在 files/ 裡；to 填 library 是把工作資料夾的 path 存進檔案庫，可以用 folder 和 name 指定位置和名稱，同名的檔案會多一個版本。檔案庫的檔案有版本、能還原，所以成果請存進去。',
       state: '網頁用：這個專案的終端機現在的樣子：指令、對外清單、被擋下的連線和用量。',
@@ -1132,7 +1138,7 @@ ${example}`,
     /** Why a command ended when it did not end by itself. */
     ended: {
       stopped: '有人停止了它',
-      timeout: '時間到了，所以停止。需要更久時用 minutes 設定',
+      timeout: '時間到了，所以停止。需要更久時把 timeout 設大一點',
       memory: '專案用的記憶體超過上限，所以停止',
       disk: '工作資料夾超過上限或磁碟快滿了，所以停止。請先刪掉用不到的檔案',
       idle: '太久沒有人使用，所以停止',
@@ -1147,6 +1153,16 @@ ${example}`,
       stand_in: '伺服器的網路把網站換成了假位址。請管理員設定 AINA_DNS，例如 1.1.1.1',
     },
     stillRunning: '還在跑。用 check_command 接著等，或把 stop 設為 true 停掉',
+    /** What a command's git reads once its command has ended. git shows it after `remote: `. */
+    gitExpired: '這個指令已經結束，不能再用它的身分連到 repo\n',
+    /** Beside a command's output, when ~/app is not what the agent may think it is. */
+    repo: {
+      other: '~/app 不是這個專案的 repo，所以沒有動它。把它改名或移走，下次用到時就會放好',
+      behind:
+        '~/app 落後了：有人推送了新的程式，而你這裡有還沒推送或還沒 commit 的東西，所以沒有動它。先 commit，再 git pull',
+      failed:
+        '專案的 repo 沒有放進 ~/app。請再試一次，還是不行就跑 git clone http://aina.internal/app.git ~/app 看錯誤',
+    },
     shortened: '輸出太長，只留了頭尾。需要全部時，請把輸出存成檔案再用 read_file 分段讀',
     omitted: (chars: number) => `〔中間省略 ${chars} 個字〕`,
     dropped: (bytes: number) => `〔中間有 ${sizeText(bytes)} 沒有留下〕`,
@@ -1159,13 +1175,11 @@ ${example}`,
       notText: (path: string) => `${path} 不是文字檔。請用 run_command 以適合的工具處理，或用 copy_file 存進檔案庫`,
       tooLong: (path: string) => `${path} 太大，不能這樣讀寫。請用 run_command 以 sed、head 或 python 處理`,
       wouldBeTooLong: (path: string, max: number) =>
-        `這樣取代後 ${path} 會超過 ${sizeText(max)}，沒有寫入。請縮短 replace，或用 run_command 以 python 處理`,
+        `這樣取代後 ${path} 會超過 ${sizeText(max)}，沒有寫入。請縮短 newText，或用 run_command 以 python 處理`,
       notUtf8: (path: string) =>
         `${path} 不是 UTF-8 編碼的文字，這樣讀寫會弄壞內容，所以沒有動它。請先用 run_command 轉成 UTF-8，例如 iconv -f BIG5 -t UTF-8，或用 python 指定編碼處理`,
-      notFound: (path: string) => `在 ${path} 找不到 find 的內容。請用 read_file 確認，空白和換行也要完全相同`,
-      foundMany: (times: number) =>
-        `find 的內容出現 ${times} 次。請多給前後文讓它只出現一次，或把 all 設為 true 全部取代`,
-      writeNeeds: '給 content，或同時給 find 和 replace',
+      notFound: (path: string) => `在 ${path} 找不到 oldText。請用 read_file 確認，空白和換行也要完全相同`,
+      foundMany: 'oldText 出現不只一次。請多給前後文讓它只出現一次；要全部取代就用 run_command 跑 sed',
       copyNeeds: (field: string) => `這個方向要給 ${field}`,
       badSite: '請填網域，例如 github.com、*.pypi.org 或 example.com:8443。內網位址由管理員在「設定」開放',
       tooManySites: (max: number) => `允許的網站最多 ${max} 個`,

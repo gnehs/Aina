@@ -155,6 +155,7 @@ import { derivedSheetTables, sheetNodeTables, sheetTables } from './kinds/sheet/
 import {
   terminalCheck,
   terminalCopyFile,
+  terminalEditFile,
   terminalOpenShell,
   terminalOverview,
   terminalPause,
@@ -365,6 +366,7 @@ export const actions: readonly ActionDef[] = [
   terminalCheck,
   terminalReadFile,
   terminalWriteFile,
+  terminalEditFile,
   terminalCopyFile,
   terminalState,
   terminalOpenShell,
@@ -627,6 +629,7 @@ export const contracted = {
   'terminal.check': terminalCheck,
   'terminal.read_file': terminalReadFile,
   'terminal.write_file': terminalWriteFile,
+  'terminal.edit_file': terminalEditFile,
   'terminal.copy_file': terminalCopyFile,
   'terminal.state': terminalState,
   'terminal.open_shell': terminalOpenShell,

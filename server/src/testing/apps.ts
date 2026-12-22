@@ -61,10 +61,15 @@ const clean = {
 export type Ran = { readonly code: number; readonly out: string }
 
 /** The agent's own git, on its own computer. Not the server's: it runs with ordinary settings. */
-export async function runGit(cwd: string, args: readonly string[], stdin?: string): Promise<Ran> {
+export async function runGit(
+  cwd: string,
+  args: readonly string[],
+  stdin?: string,
+  env: Record<string, string> = {},
+): Promise<Ran> {
   const proc = Bun.spawn(['git', ...args], {
     cwd,
-    env: clean,
+    env: { ...clean, ...env },
     stdin: stdin === undefined ? 'ignore' : Buffer.from(stdin),
     stdout: 'pipe',
     stderr: 'pipe',

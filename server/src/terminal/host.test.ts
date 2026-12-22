@@ -21,7 +21,7 @@ import {
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { OpenedAddress } from '../core/reach'
-import { alive, failure, idOf, none, toolsFor } from '../testing/terminal'
+import { alive, failure, idOf, none, someone, toolsFor } from '../testing/terminal'
 import { hostConfig } from './config'
 import { type HostConfig, startHost } from './host'
 import { createLink, type Link } from './link'
@@ -231,7 +231,14 @@ sys.exit(0 if ctypes.CDLL(None).ptrace(16, pid, 0, 0) == 0 else 1)`,
       expect([out, ranBy()]).toEqual(['fine', 'nobody'])
       expect((await ask('write_file', { project: D, path: 'x' }, Buffer.from('x'))).value.size).toBe(1)
       expect((await ask('read_file', { project: D, path: 'x', offset: 0, max: 9 })).value.size).toBe(1)
-      const { value: shell } = await ask('shell', { project: D, tag: '', cols: 80, rows: 24, rules: none, rulesAt: 0 })
+      const { value: shell } = await ask('shell', {
+        project: D,
+        ...someone,
+        cols: 80,
+        rows: 24,
+        rules: none,
+        rulesAt: 0,
+      })
       await ask('input', { project: D, id: shell.id }, Buffer.from('echo $((40+2))\n'))
       await until(D, shell.id, '42')
       await ask('stop_project', { project: D })
@@ -477,7 +484,14 @@ time.sleep(4)'`,
   })
 
   test('a shell a person types in: size, Chinese, Ctrl+C, and its end', async () => {
-    const { value: shell } = await ask('shell', { project: A, tag: 'x', cols: 100, rows: 30, rules: none, rulesAt: 0 })
+    const { value: shell } = await ask('shell', {
+      project: A,
+      ...someone,
+      cols: 100,
+      rows: 30,
+      rules: none,
+      rulesAt: 0,
+    })
     const at = { project: A, id: shell.id }
     const type = (s: string) => ask('input', at, Buffer.from(s))
     await type('stty size; echo 中文 $((6*7))\n')
@@ -494,7 +508,14 @@ time.sleep(4)'`,
     expect((await ended(A, shell.id)).end).toMatchObject({ code: 4, why: 'exited' })
     expect(await failure(type('x'))).toBe('ended')
 
-    const { value: second } = await ask('shell', { project: A, tag: 'x', cols: 80, rows: 24, rules: none, rulesAt: 0 })
+    const { value: second } = await ask('shell', {
+      project: A,
+      ...someone,
+      cols: 80,
+      rows: 24,
+      rules: none,
+      rulesAt: 0,
+    })
     const stopped = await ask('stop', { project: A, id: second.id })
     expect(stopped.value.end).toMatchObject({ why: 'stopped' })
   })
@@ -619,7 +640,7 @@ time.sleep(4)'`
     const { begin, ended, sh } = toolsFor(t.link)
     const { value: shell } = await t.link.ask('shell', {
       project: A,
-      tag: '',
+      ...someone,
       cols: 80,
       rows: 24,
       rules: none,
@@ -686,7 +707,7 @@ test('refuses names that are not a project', async () => {
   if (!able) return
   const t = await started()
   const run = (project: string): Promise<{ value: Requests['run']['out'] }> =>
-    t.link.ask('run', { project, text: 'true', tag: '', minutes: null, rules: none, rulesAt: 0 })
+    t.link.ask('run', { project, text: 'true', ...someone, minutes: null, rules: none, rulesAt: 0 })
   for (const bad of ['..', '../x', 'prj_x', `${A}/..`, '']) expect(await failure(run(bad))).toBe('internal')
   await t.stop()
 })
@@ -716,7 +737,7 @@ describe.skipIf(!able || mac)('Linux', () => {
     const logged: string[] = []
     const make = (tools: Partial<Tools>, self: string[] = []) =>
       createLinux({
-        ...{ workspaces: join(dir, 'w'), runtime: join(dir, 'r'), processes: 100, self },
+        ...{ workspaces: join(dir, 'w'), runtime: join(dir, 'r'), processes: 100, kit: null, self },
         ...{ log: (m: string) => logged.push(m), tools: { ...found, ...tools } },
       })
     const stand = (name: string, text: string) => {
@@ -806,7 +827,13 @@ describe.skipIf(!mac)('a Mac', () => {
     ['only writing works', open + without('pbpaste'), 'clipboard, write'],
   ])('the check tries both ways of the clipboard: %s', async (_, moreRules, detail) => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aina-mac-')))
-    const places = { workspaces: join(dir, 'w'), runtime: join(dir, 'r'), processes: 9, log: () => undefined }
+    const places = {
+      workspaces: join(dir, 'w'),
+      runtime: join(dir, 'r'),
+      processes: 9,
+      kit: null,
+      log: () => undefined,
+    }
     const problem = await createMacos({ ...places, moreRules }).check()
     expect(problem).toEqual(detail === null ? null : { problem: 'not_apart', detail })
     rmSync(dir, { recursive: true, force: true })
@@ -814,7 +841,13 @@ describe.skipIf(!mac)('a Mac', () => {
 
   test('the check says which files can be read that should not', async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aina-mac-')))
-    const places = { workspaces: join(dir, 'w'), runtime: join(dir, 'r'), processes: 9, log: () => undefined }
+    const places = {
+      workspaces: join(dir, 'w'),
+      runtime: join(dir, 'r'),
+      processes: 9,
+      kit: null,
+      log: () => undefined,
+    }
     const reading = (path: string) =>
       createMacos({ ...places, moreRules: `(allow file-read* (subpath "${path}"))` }).check()
     expect(await reading(dir)).toEqual({ problem: 'not_apart', detail: "another project's files" })

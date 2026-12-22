@@ -6,6 +6,7 @@
  * Agents run commands; a person types in a shell of their own. Anyone else in the project learns only that
  * something is running.
  */
+import { createHmac, randomBytes } from 'node:crypto'
 import { basename } from 'node:path/posix'
 import type { WriteMeta } from '../changes/committer'
 import { atLeast, type Role } from '../core/access'
@@ -33,7 +34,9 @@ import type { AinaDb } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
 import type { Answer, Link } from '../terminal/link'
 import type {
+  Author,
   CommandInfo,
+  Events,
   FailureCode,
   Limits,
   Problem,
@@ -78,7 +81,10 @@ type Tag = {
   readonly user: UserId
   readonly agent: AgentId | null
   readonly grantee: Grantee | null
+  /** Shows that aina wrote this and nobody changed it. Checked where it opens something. */
+  readonly seal: string
 }
+type Unsealed = Omit<Tag, 'seal'>
 type Command = { readonly info: CommandInfo; readonly tag: Tag }
 
 type Blocked = { readonly host: string; readonly port: number; readonly why: Refusal; at: number; count: number }
@@ -140,6 +146,10 @@ export type TerminalDeps = {
   readonly files: Files
   readonly finishUpload: FinishUpload
   readonly resume: (grantee: Grantee) => Session | null
+  /** Where main of the project's repo is, or undefined when it has no app for them. */
+  readonly repo: (h: Handle) => Promise<string | null | undefined>
+  /** git over HTTP, the same as from outside, in the name of whoever was handed `grantee`. null: they no longer may. */
+  readonly git: (grantee: Grantee, project: ProjectId, request: Request, path: string) => Promise<Response | null>
   readonly connect: (onEvent: (e: TerminalEvent) => void, onClose: () => void) => Link | 'off'
   readonly log: (message: string) => void
 }
@@ -154,6 +164,7 @@ const secondsOf = ({ startedAt, end }: CommandInfo) =>
 
 export function createTerminal(deps: TerminalDeps) {
   const { aina, gate } = deps
+  const sealKey = aina.serverKey('terminal-command', () => randomBytes(32).toString('hex'))
   const desks = new Map<ProjectId, Desk>()
   const reached = deps.connect(onEvent, onClose)
   const link = reached === 'off' ? null : reached
@@ -363,6 +374,7 @@ export function createTerminal(deps: TerminalDeps) {
     safely(`the event ${e.event}`, () => happened(e))
   }
   function happened(e: TerminalEvent) {
+    if (e.event === 'git') return void serveGit(e.value)
     const desk = desks.get(e.value.project as ProjectId)
     if (!desk) return
     switch (e.event) {
@@ -388,6 +400,68 @@ export function createTerminal(deps: TerminalDeps) {
     }
     changed(desk)
   }
+
+  // ——— git from inside ———
+
+  /** Over all that says who a command runs for and where, with a key the program never holds. */
+  const sealOf = (projectId: ProjectId, { change, user, agent, grantee }: Unsealed) =>
+    createHmac('sha256', sealKey)
+      .update(JSON.stringify([projectId, change, user, agent, grantee]))
+      .digest('hex')
+
+  /** Why a command's git may not use the repo, as git gets it, or whom it uses the repo for. */
+  function gitCaller(projectId: ProjectId, tag: Tag): Grantee | Response {
+    const refused = (said: string, status: number) =>
+      new Response(said, { status, headers: { 'content-type': 'text/plain; charset=utf-8' } })
+    if (tag.seal !== sealOf(projectId, tag) || !tag.grantee) return refused(text.apps.git.notFound, 404)
+    if (tag.agent && aina.terminal.paused(tag.agent, projectId)) return refused(`${text.terminal.rules.paused}\n`, 403)
+    const may = gate.holds(partyOf(tag), projectId, 'develop') && gate.hasNode(projectId, 'terminal')
+    return may ? tag.grantee : refused(text.apps.git.notFound, 404)
+  }
+
+  /**
+   * One request of a command's git for its project's repo. From here on it is what git from outside is
+   * (adapters/git.ts); only who asks is known from the command and not from a token.
+   */
+  async function serveGit({ project, exchange, tag: note, method, path, search, headers }: Events['git']) {
+    if (!link) return
+    const { ask } = link
+    const at = { project, exchange }
+    const projectId = project as ProjectId
+    try {
+      const tag = JSON.parse(note) as Tag
+      const sent = () =>
+        new ReadableStream<Uint8Array>({
+          async pull(c) {
+            const { value, body } = await ask('git_take', at)
+            // It took time to arrive. What is refused now is as if it never did.
+            if (gitCaller(projectId, tag) instanceof Response) return c.error(new Error('no longer allowed'))
+            if (body.length) c.enqueue(body)
+            if (value.last) c.close()
+          },
+        })
+      const answered = async (): Promise<Response> => {
+        const caller = gitCaller(projectId, tag)
+        if (caller instanceof Response) return caller
+        const request = new Request(`http://aina/${path}${search}`, {
+          ...{ method, headers },
+          body: method === 'POST' ? sent() : null,
+        })
+        const answer = await deps.git(caller, projectId, request, path)
+        return answer ?? new Response(text.apps.git.notFound, { status: 404 })
+      }
+      const answer = await answered()
+      const type = answer.headers.get('content-type') ?? 'text/plain'
+      await ask('git_answer', { ...at, status: answer.status, type })
+      for await (const piece of answer.body ?? []) await ask('git_give', { ...at, last: false }, piece)
+      await ask('git_give', { ...at, last: true })
+    } catch (e) {
+      // git was stopped with its command, or the program is gone.
+      if (!(e instanceof ProgramFailure)) report('git', e)
+      await quietly(ask('git_give', { ...at, last: true }))
+    }
+  }
+
   function onClose() {
     known = null
     for (const desk of desks.values()) {
@@ -579,8 +653,36 @@ export function createTerminal(deps: TerminalDeps) {
   }
 
   const tagFor = (h: Handle, meta: WriteMeta, user: UserId, agent: AgentId | null): string => {
-    const tag: Tag = { meta, change: newId.change(), user, agent, grantee: granteeOf(h.session) }
+    const said: Unsealed = { meta, change: newId.change(), user, agent, grantee: granteeOf(h.session) }
+    const tag: Tag = { ...said, seal: sealOf(h.project.id, said) }
     return JSON.stringify(tag)
+  }
+
+  /** What the commits say that someone's command makes. No real address of theirs: commits travel. */
+  function authorOf(user: UserId, agent: AgentId | null): Author {
+    const id = agent ?? user
+    const name = (agent ? aina.agent(agent)?.name : aina.user(user)?.name) ?? ''
+    // git leaves these out, and refuses a name with nothing left.
+    const kept = name.replace(/[<>\p{Cc}]/gu, '').trim()
+    return { name: /[^\s.,:;"'\\]/.test(kept) ? kept : id, email: `${id}@localhost` }
+  }
+
+  /** The project's repo at ~/app, from the first time anyone needs it. null: there is no app, so no repo. */
+  async function repoFor(
+    { desk, agentId, owner, still, step }: Call,
+    meta: WriteMeta,
+  ): Promise<Requests['checkout']['out']['state'] | null> {
+    const h = still()
+    const head = await deps.repo(h)
+    if (head === undefined) return null
+    const { value } = await step('checkout', {
+      project: desk.projectId,
+      tag: tagFor(h, meta, owner, agentId),
+      author: authorOf(owner, agentId),
+      head,
+      ...readRules(desk.projectId),
+    })
+    return value.state
   }
 
   /** What this agent has not read yet of a command, in a form that costs little to read. */
@@ -627,19 +729,22 @@ export function createTerminal(deps: TerminalDeps) {
   }
 
   const agentSide = {
-    run: (h: AgentHandle, meta: WriteMeta, i: { command: string; wait: number; minutes: number | null }) =>
+    run: (h: AgentHandle, meta: WriteMeta, i: { command: string; wait: number; timeout: number | null }) =>
       asAgent(h, async (call) => {
         const { desk, agentId, owner, step } = call
         const project = desk.projectId
+        const repo = await repoFor(call, meta)
         const { value: started } = await step('run', {
           project,
           text: i.command,
           tag: tagFor(h, meta, owner, agentId),
-          minutes: i.minutes,
+          author: authorOf(owner, agentId),
+          minutes: i.timeout === null ? null : i.timeout / 60,
           ...readRules(project),
         })
         const { value: info } = await step('wait', { project, id: started.id, ms: i.wait * 1000 })
-        return reportOf(call, info, true)
+        const report = await reportOf(call, info, true)
+        return repo && repo !== 'ready' ? { ...report, repo: text.terminal.repo[repo] } : report
       }),
 
     check: (h: AgentHandle, i: { id: string; wait: number; stop: boolean; all: boolean }) =>
@@ -656,8 +761,10 @@ export function createTerminal(deps: TerminalDeps) {
         return reportOf(call, info, i.all)
       }),
 
-    readFile: (h: AgentHandle, i: { path: string; line: number; lines: number }) =>
-      asAgent(h, async ({ desk, step }) => {
+    readFile: (h: AgentHandle, meta: WriteMeta, i: { path: string; offset: number; limit: number }) =>
+      asAgent(h, async (call) => {
+        const { desk, step } = call
+        await repoFor(call, meta)
         const max = terminalPolicy.maxTextBytes
         const { value, body } = await step('read_file', { project: desk.projectId, path: i.path, offset: 0, max })
         const mime = pictureOf(body)
@@ -666,7 +773,7 @@ export function createTerminal(deps: TerminalDeps) {
         if (value.size > max) return fail.notAllowed(text.terminal.rules.tooLong(value.path))
         const lines = textIn(value.path, body).split('\n')
         if (lines.at(-1) === '') lines.pop()
-        const wanted = lines.slice(i.line - 1, i.line - 1 + i.lines)
+        const wanted = lines.slice(i.offset - 1, i.offset - 1 + i.limit)
         const given: string[] = []
         let room: number = terminalPolicy.readChars
         for (const l of wanted) {
@@ -674,7 +781,7 @@ export function createTerminal(deps: TerminalDeps) {
           if (room < 0 && given.length) break
           given.push(l)
         }
-        const next = i.line + given.length
+        const next = i.offset + given.length
         return {
           path: value.path,
           text: given.join('\n').slice(0, terminalPolicy.readChars),
@@ -682,33 +789,36 @@ export function createTerminal(deps: TerminalDeps) {
         }
       }),
 
-    writeFile: (
-      h: AgentHandle,
-      i: { path: string } & ({ content: string } | { find: string; replace: string; all: boolean }),
-    ) =>
-      asAgent(h, async ({ desk, step }) => {
+    writeFile: (h: AgentHandle, meta: WriteMeta, i: { path: string; content: string }) =>
+      asAgent(h, async (call) => {
+        // Before the file: made first, it would stand where the repo belongs.
+        await repoFor(call, meta)
+        const { desk, step } = call
+        return (await step('write_file', { project: desk.projectId, path: i.path }, Buffer.from(i.content))).value
+      }),
+
+    editFile: (h: AgentHandle, meta: WriteMeta, i: { path: string; oldText: string; newText: string }) =>
+      asAgent(h, async (call) => {
+        const { desk, step } = call
+        await repoFor(call, meta)
         const project = desk.projectId
-        let content: string
-        if ('content' in i) content = i.content
-        else {
-          const max = terminalPolicy.maxTextBytes
-          const { value, body } = await step('read_file', { project, path: i.path, offset: 0, max })
-          if (value.size > max) return fail.notAllowed(text.terminal.rules.tooLong(value.path))
-          const before = textIn(value.path, body)
-          const times = timesIn(before, i.find)
-          if (times === 0) return fail.notAllowed(text.terminal.rules.notFound(value.path))
-          if (times > 1 && !i.all) return fail.notAllowed(text.terminal.rules.foundMany(times))
-          // Before it is made: a few small arguments can ask for more than this machine has.
-          const size = body.length + times * (Buffer.byteLength(i.replace) - Buffer.byteLength(i.find))
-          if (size > max) return fail.notAllowed(text.terminal.rules.wouldBeTooLong(value.path, max))
-          content = before.replaceAll(i.find, () => i.replace)
-        }
-        return (await step('write_file', { project, path: i.path }, Buffer.from(content))).value
+        const max = terminalPolicy.maxTextBytes
+        const { value, body } = await step('read_file', { project, path: i.path, offset: 0, max })
+        if (value.size > max) return fail.notAllowed(text.terminal.rules.tooLong(value.path))
+        const before = textIn(value.path, body)
+        const at = before.indexOf(i.oldText)
+        if (at < 0) return fail.notAllowed(text.terminal.rules.notFound(value.path))
+        if (before.indexOf(i.oldText, at + 1) >= 0) return fail.notAllowed(text.terminal.rules.foundMany)
+        const after = Buffer.from(before.slice(0, at) + i.newText + before.slice(at + i.oldText.length))
+        if (after.length > max) return fail.notAllowed(text.terminal.rules.wouldBeTooLong(value.path, max))
+        return (await step('write_file', { project, path: i.path }, after)).value
       }),
 
     /** Library → folder. */
-    fetchFile: (h: AgentHandle, i: { fileId: FileId; version: number | null; path: string | null }) =>
-      asAgent(h, async ({ desk, step, still }) => {
+    fetchFile: (h: AgentHandle, meta: WriteMeta, i: { fileId: FileId; version: number | null; path: string | null }) =>
+      asAgent(h, async (call) => {
+        const { desk, step, still } = call
+        await repoFor(call, meta)
         const file = deps.files.project.read(
           still(),
           { fileId: i.fileId, ...(i.version === null ? {} : { version: i.version }) },
@@ -734,7 +844,9 @@ export function createTerminal(deps: TerminalDeps) {
       meta: WriteMeta,
       i: { path: string; folder: string; name: string | null; reason: string },
     ) =>
-      asAgent(h, async ({ desk, step, still }) => {
+      asAgent(h, async (call) => {
+        const { desk, step, still } = call
+        await repoFor(call, meta)
         const { value } = await step('take_start', { project: desk.projectId, path: i.path })
         let last = false
         try {
@@ -782,9 +894,12 @@ export function createTerminal(deps: TerminalDeps) {
       await load(desk)
       // Without its place in the tree nobody would see it, and it would be stopped at once.
       if (!terminalNode(openedAgain(h))) fail.notAllowed(text.terminal.rules.noNodeForPeople)
+      const who = { project: desk.projectId, tag: tagFor(h, meta, userId, null), author: authorOf(userId, null) }
+      const head = await deps.repo(h)
+      // Without it they still get their shell, where they see what is wrong.
+      if (head !== undefined) await quietly(askFor('checkout', { ...who, head, ...readRules(desk.projectId) }))
       const { value } = await askFor('shell', {
-        project: desk.projectId,
-        tag: tagFor(h, meta, userId, null),
+        ...who,
         ...readRules(desk.projectId),
         ...size,
       })
@@ -1021,7 +1136,12 @@ export function createTerminal(deps: TerminalDeps) {
   }
 
   return {
-    project: { agent: agentSide, person: personSide },
+    project: {
+      agent: agentSide,
+      person: personSide,
+      /** Whether commands can be run on this Aina at all. */
+      ready: async () => (await check()) === null,
+    },
     account,
     live,
     /** An admin changed what is open inside the network: connections it no longer covers end now. */
@@ -1080,13 +1200,6 @@ function textIn(path: string, bytes: Buffer): string {
   } catch {
     return fail.notAllowed(text.terminal.rules.notUtf8(path))
   }
-}
-
-/** Counted without making the pieces between: a file can hold millions of matches. */
-function timesIn(all: string, find: string): number {
-  let times = 0
-  for (let at = all.indexOf(find); at >= 0; at = all.indexOf(find, at + find.length)) times++
-  return times
 }
 
 /** By how the file begins, not by its name. */

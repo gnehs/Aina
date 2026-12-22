@@ -291,8 +291,11 @@ export function createApps(deps: AppDeps) {
   })
 
   const project = {
-    /** Everything about one app: where its code goes, how its builds went, what is live. */
-    async overview(h: Handle, nodeId: NodeId) {
+    /**
+     * Everything about one app: where its code goes, how its builds went, what is live. `here`: whether
+     * its code can be written in the terminal.
+     */
+    async overview(h: Handle, nodeId: NodeId, here: boolean) {
       appOf(h.view(), nodeId)
       const { session } = h
       await seed(session, h.project.id)
@@ -335,7 +338,7 @@ export function createApps(deps: AppDeps) {
         repo: `${deps.siteUrl}/git/${h.project.id}.git`,
         branch: mainBranch,
         folder: folderOf(app),
-        howTo: t.howTo(folderOf(app)),
+        howTo: t.howTo(folderOf(app), here),
         components: uiCatalog,
         head: headOf(view),
         building: running.has(nodeId),
@@ -435,6 +438,13 @@ export function createApps(deps: AppDeps) {
   }
 
   const code = {
+    /** Where main is, with a folder for every app. undefined: no app here that this caller sees. */
+    async main(h: Handle): Promise<string | null | undefined> {
+      if (!visibleApps(h.view()).length) return undefined
+      await seed(h.session, h.project.id)
+      return headOf(h.view())
+    },
+
     /** The first answer to a clone, pull or push: what main is. null: no such repo for this caller. */
     async refs(
       session: Session,

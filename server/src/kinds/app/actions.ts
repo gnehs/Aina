@@ -22,7 +22,9 @@ export const getApp = defineAction({
   mutates: false,
   input: z.object(target),
   example: { projectId: exampleProject, nodeId: exampleNode },
-  run: ({ handle, services }, input) => services.apps.overview(handle, input.nodeId),
+  async run({ handle, services }, input) {
+    return services.apps.overview(handle, input.nodeId, await services.terminal.ready())
+  },
 })
 
 export const requestPublish = defineAction({

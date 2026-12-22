@@ -2,7 +2,7 @@
  * The terminal in a project's tree. The node marks where to look; what runs, the working folder and what
  * commands wrote are the terminal program's, so nothing here is stored in data.db.
  *
- * The first five are the agents' tools. The rest is what people do on the web.
+ * The first six are the agents' tools. The rest is what people do on the web.
  */
 import { defineAction } from '../../actions/define'
 import { terminalPolicy } from '../../actions/terminal'
@@ -34,15 +34,15 @@ export const terminalRun = defineAction({
   input: z.object({
     ...project,
     command: z.string().min(1).max(100_000),
+    timeout: z.number().int().min(1).max(86_400).optional(),
     waitSeconds: WaitSchema,
-    minutes: z.number().int().min(1).max(1440).optional(),
   }),
   example: { projectId: exampleProject, command: 'python3 --version' },
   run: ({ handle, services, meta }, i) =>
     services.terminal.agent.run(handle, meta, {
       command: i.command,
       wait: i.waitSeconds ?? defaultWaitSeconds,
-      minutes: i.minutes ?? null,
+      timeout: i.timeout ?? null,
     }),
 })
 
@@ -78,12 +78,16 @@ export const terminalReadFile = defineAction({
   input: z.object({
     ...project,
     path: PathSchema,
-    line: z.number().int().min(1).optional(),
-    lines: z.number().int().min(1).max(readLines).optional(),
+    offset: z.number().int().min(1).optional(),
+    limit: z.number().int().min(1).max(readLines).optional(),
   }),
   example: { projectId: exampleProject, path: 'src/main.py' },
-  run: ({ handle, services }, i) =>
-    services.terminal.agent.readFile(handle, { path: i.path, line: i.line ?? 1, lines: i.lines ?? readLines }),
+  run: ({ handle, services, meta }, i) =>
+    services.terminal.agent.readFile(handle, meta, {
+      path: i.path,
+      offset: i.offset ?? 1,
+      limit: i.limit ?? readLines,
+    }),
 })
 
 export const terminalWriteFile = defineAction({
@@ -95,21 +99,28 @@ export const terminalWriteFile = defineAction({
   input: z.object({
     ...project,
     path: PathSchema,
-    content: z.string().max(5_000_000).optional(),
-    find: z.string().min(1).max(100_000).optional(),
-    replace: z.string().max(1_000_000).optional(),
-    all: z.boolean().optional(),
+    content: z.string().max(5_000_000),
   }),
   example: { projectId: exampleProject, path: 'src/main.py', content: 'print("hello")\n' },
-  run({ handle, services }, { path, content, find, replace, all }) {
-    if (content !== undefined && find === undefined && replace === undefined) {
-      return services.terminal.agent.writeFile(handle, { path, content })
-    }
-    if (content === undefined && find !== undefined && replace !== undefined) {
-      return services.terminal.agent.writeFile(handle, { path, find, replace, all: all ?? false })
-    }
-    return fail.invalid([{ path: 'content', message: text.terminal.rules.writeNeeds }])
-  },
+  run: ({ handle, services, meta }, { path, content }) =>
+    services.terminal.agent.writeFile(handle, meta, { path, content }),
+})
+
+export const terminalEditFile = defineAction({
+  ...tool,
+  name: 'terminal.edit_file',
+  summary: said.editFile,
+  mcp: { tool: 'edit_file' },
+  mutates: true,
+  input: z.object({
+    ...project,
+    path: PathSchema,
+    oldText: z.string().min(1).max(1_000_000),
+    newText: z.string().max(1_000_000),
+  }),
+  example: { projectId: exampleProject, path: 'src/main.py', oldText: 'hello', newText: 'world' },
+  run: ({ handle, services, meta }, { path, oldText, newText }) =>
+    services.terminal.agent.editFile(handle, meta, { path, oldText, newText }),
 })
 
 export const terminalCopyFile = defineAction({
@@ -131,7 +142,11 @@ export const terminalCopyFile = defineAction({
   async run({ handle, services, meta }, i) {
     if (i.to === 'terminal') {
       const fileId = i.fileId ?? fail.invalid([{ path: 'fileId', message: text.terminal.rules.copyNeeds('fileId') }])
-      return services.terminal.agent.fetchFile(handle, { fileId, version: i.version ?? null, path: i.path ?? null })
+      return services.terminal.agent.fetchFile(handle, meta, {
+        fileId,
+        version: i.version ?? null,
+        path: i.path ?? null,
+      })
     }
     const path = i.path ?? fail.invalid([{ path: 'path', message: text.terminal.rules.copyNeeds('path') }])
     return services.terminal.agent.saveFile(handle, meta, {

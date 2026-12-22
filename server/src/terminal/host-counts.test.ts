@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { processes } from '../programs/processes'
-import { failure, idOf, none, toolsFor } from '../testing/terminal'
+import { failure, idOf, none, someone, toolsFor } from '../testing/terminal'
 import { hostConfig } from './config'
 import { type HostConfig, startHost } from './host'
 import { createLink } from './link'
@@ -109,7 +109,7 @@ test('without a passed check nothing is started, for nobody', async () => {
     expect((await t.ask('hello', {})).value).toMatchObject({ problem, detail: 'why' })
     const asked = [
       t.begin(A, 'true'),
-      t.ask('shell', { project: A, tag: '', cols: 80, rows: 24, rules: none, rulesAt: 0 }),
+      t.ask('shell', { project: A, ...someone, cols: 80, rows: 24, rules: none, rulesAt: 0 }),
       t.ask('read_file', { project: A, path: 'a', offset: 0, max: 9 }),
       t.ask('write_file', { project: A, path: 'a' }, Buffer.from('x')),
       t.ask('put_start', { project: A, path: 'a', size: 1 }),
@@ -239,7 +239,14 @@ describe('the rules', () => {
     const t = await started()
     const opening = Promise.withResolvers<void>()
     t.hold.open = () => opening.promise
-    const run = t.ask('run', { project: A, text: 'sleep 9', tag: '', minutes: null, rules: site('a.test'), rulesAt: 1 })
+    const run = t.ask('run', {
+      project: A,
+      text: 'sleep 9',
+      ...someone,
+      minutes: null,
+      rules: site('a.test'),
+      rulesAt: 1,
+    })
     while (!t.opened.length) await Bun.sleep(5)
     expect(may(t.exits.get(A), 'a.test')).toBe(true)
     const taken = t.ask('rules', { project: A, rules: none, rulesAt: 2 })
@@ -253,7 +260,7 @@ describe('the rules', () => {
   test('an older reading that arrives later changes nothing, and the next aina counts from the beginning', async () => {
     const t = await started()
     const run = (link: typeof t.link, rules: Rules, rulesAt: number) =>
-      link.ask('run', { project: A, text: 'true', tag: '', minutes: null, rules, rulesAt })
+      link.ask('run', { project: A, text: 'true', ...someone, minutes: null, rules, rulesAt })
     await run(t.link, site('new.test'), 7)
     await run(t.link, site('old.test'), 6)
     expect(['new.test', 'old.test'].map((h) => may(t.exits.get(A), h))).toEqual([true, false])
