@@ -12,6 +12,7 @@ import {
   serveWorld,
   visitor,
 } from '../testing/apps'
+import { filesClient } from '../testing/files'
 import { cleanupTempDirs } from '../testing/tmp'
 import type { TestAgent, TestUser } from '../testing/world'
 
@@ -482,6 +483,66 @@ describe('versions', () => {
     expect((await loginOf(bo).open(newest?.previewUrl ?? '')).status).toBe(404)
     void w
   })
+})
+
+test('a document, a sheet and a file it declared are read through its own address', async () => {
+  const w = s.world
+  const p = await w.createProject(ann, '素材')
+  const doc = await createNode(w, ann.session, p, 'doc', '說明')
+  const sheet = await createNode(w, ann.session, p, 'sheet', '預算')
+  const showing = await createNode(w, ann.session, p, 'app', '展示')
+  const clock = async () => (await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: p })).basis
+  await w.ok(ann.session, 'doc.insert_blocks', {
+    projectId: p,
+    basis: await clock(),
+    nodeId: doc,
+    afterBlockId: null,
+    markdown: '第一天去清水寺',
+  })
+  await w.ok(ann.session, 'sheet.edit_range', {
+    projectId: p,
+    basis: await clock(),
+    nodeId: sheet,
+    tab: '工作表1',
+    range: 'A1:B1',
+    values: [['機票', 12000]],
+  })
+  const files = filesClient(w, ann, p, s.site)
+  const page = await files.upload('note.html', '<script>top.stolen = 1</script>')
+  const clone = await checkout(s, p, w.agentToken(w.agent(ann, '展示', { grants: [{ project: p, role: 'develop' }] })))
+  const { folder } = await overview(w, ann.session, p, showing)
+  await clone.git('pull', '-q', '--rebase')
+  const declare = async (manifest: object) => {
+    clone.write({ [`${folder}/aina.json`]: JSON.stringify(manifest) })
+    const pushed = await clone.push('宣告')
+    expect(pushed.code).toBe(0)
+    const { versions } = await overview(w, ann.session, p, showing)
+    await publish(w, ann, p, showing, versions[0]?.buildId ?? null)
+    return originOf((await overview(w, ann.session, p, showing)).live?.url)
+  }
+
+  const at = await declare({ read: [doc, sheet], files: true })
+  const b = loginOf(ann)
+  await b.open(at)
+  const value = async (action: string, input: object) =>
+    ((await (await b.api(at, action, input)).json()) as { value: Record<string, unknown> }).value
+  expect((await value('doc.read', { nodeId: doc })).markdown).toContain('第一天去清水寺')
+  expect((await value('sheet.read', { nodeId: sheet, tab: '工作表1', range: 'A1:B1' })).values).toEqual([
+    ['機票', 12000],
+  ])
+  expect(await value('files.list', {})).toMatchObject({ total: 1, files: [{ id: page.id, name: 'note.html' }] })
+  const url = `${at}/_aina/files/${page.id}/${page.version}`
+  const file = await b.request(url)
+  expect(file.status).toBe(200)
+  expect(await file.text()).toContain('top.stolen')
+  // Someone's upload must not become a page with the app's session.
+  expect(file.headers.get('content-security-policy')).toContain('sandbox')
+  expect(file.headers.get('content-security-policy')).not.toContain('allow-same-origin')
+
+  await declare({ read: [doc] })
+  expect((await b.request(url)).status).toBe(404)
+  expect((await b.api(at, 'sheet.read', { nodeId: sheet })).status).toBe(404)
+  expect((await b.api(at, 'doc.read', { nodeId: doc })).status).toBe(200)
 })
 
 test('an error in the page is kept with its place in the source, for the agent to read', async () => {

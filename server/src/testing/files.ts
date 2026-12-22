@@ -38,8 +38,7 @@ export function putFiles(
  * The library as a browser with a real login cookie, or an agent's curl, uses it: through the HTTP
  * app, so permission checks, headers and streaming are the real ones.
  */
-export function filesClient(w: World, who: TestUser, projectId: string) {
-  const site = 'http://localhost:3000'
+export function filesClient(w: World, who: TestUser, projectId: string, site = 'http://localhost:3000') {
   const cookie = `aina_login=${w.login(who.id)}`
   const app = () => w.aina.http()
   const request = (path: string, init: RequestInit & { headers?: Record<string, string> } = {}) =>
