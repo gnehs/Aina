@@ -1535,7 +1535,8 @@ export const text = {
     publishBody:
       '打得開這個 APP 的人會馬上換成這一版。它用打開的人自己的權限讀寫資料，修改紀錄會寫明是誰、透過這個 APP。',
     asksFor: '它會用到',
-    asksForNothing: '它不讀寫這個專案的任何資料。',
+    asksForNothing: '它不讀寫這個專案的其他資料。',
+    ownFiles: '檔案庫裡它自己的資料夾',
     reads: '讀取',
     writes: '讀取和寫入',
     files: '專案的所有檔案',

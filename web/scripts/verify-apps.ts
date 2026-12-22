@@ -735,7 +735,9 @@ try {
       .click()
     const dialog = page.getByRole('alertdialog')
     await dialog.getByText('行程', { exact: true }).waitFor()
-    await dialog.getByText('讀取和寫入').waitFor()
+    for (const what of ['行程', '檔案庫裡它自己的資料夾']) {
+      await dialog.getByRole('listitem').filter({ hasText: what }).getByText('讀取和寫入').waitFor()
+    }
     await shot(page, 'publish')
     await dialog.getByRole('button', { name: '上線', exact: true }).click()
     await liveIs(2)

@@ -7,7 +7,7 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
 } from '@ui-sdk/react/alert-dialog'
-import { ExternalLink } from 'lucide-react'
+import { ExternalLink, FolderOpen } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '../../../api/client'
 import { failureOf, notify, reportFailure } from '../../../state/feedback'
@@ -45,7 +45,6 @@ function Uses({ version, than }: { version: Version; than: Version | undefined }
     ...version.read.map((u) => ({ ...u, how: t.reads, fresh: !has(than?.read, u) && !has(than?.write, u) })),
     ...version.write.map((u) => ({ ...u, how: t.writes, fresh: !has(than?.write, u) })),
   ]
-  if (!rows.length && !version.files) return <p className="app-uses-none">{t.asksForNothing}</p>
   return (
     <>
       <p className="field-label">{t.asksFor}</p>
@@ -68,7 +67,13 @@ function Uses({ version, than }: { version: Version; than: Version | undefined }
             {than && !than.files ? <span className="badge">{t.isNew}</span> : null}
           </li>
         ) : null}
+        <li>
+          <FolderOpen size={15} aria-hidden="true" />
+          <span className="app-uses-name">{t.ownFiles}</span>
+          <span className="muted">{t.writes}</span>
+        </li>
       </ul>
+      {rows.length || version.files ? null : <p className="app-uses-none">{t.asksForNothing}</p>}
     </>
   )
 }
