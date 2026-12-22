@@ -14,26 +14,13 @@ import { CellInput, ChoicePanel, DatePanel, isTyped, type Leave, TypedPanel } fr
 import { ADD, type At, FOOT, Grid, type GridHandle, GUTTER, HEAD } from './database/Grid'
 import { layoutFor } from './database/layout'
 import { type ColumnAction, ColumnMenu, type RowAction, RowMenu, SummaryMenu } from './database/menus'
-import {
-  anyUnsaved,
-  type CellClash,
-  type ColumnOp,
-  sessionFor,
-  type TableSession,
-  type TableState,
-} from './database/session'
+import type { CellClash, ColumnOp, TableSession, TableState } from './database/session'
+import { sessionFor } from './database/sessions'
 import { type Draft, draftFor, draftsOf, NewColumnForm, Toolbar } from './database/Toolbar'
 
 const t = text.database
 const POLL_MS = 3000
 const FLASH_MS = 2400
-
-/** Asks before closing the tab while any database has work the server has not taken. */
-function onBeforeUnload(e: BeforeUnloadEvent) {
-  if (!anyUnsaved()) return
-  e.preventDefault()
-  e.returnValue = t.leaveWarning
-}
 
 /** Reads others' changes every few seconds while the page is visible, and right after any write here. */
 function usePolling(session: TableSession) {
@@ -50,13 +37,11 @@ function usePolling(session: TableSession) {
     document.addEventListener('visibilitychange', tick)
     window.addEventListener('focus', tick)
     window.addEventListener('online', session.retry)
-    window.addEventListener('beforeunload', onBeforeUnload)
     return () => {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', tick)
       window.removeEventListener('focus', tick)
       window.removeEventListener('online', session.retry)
-      window.removeEventListener('beforeunload', onBeforeUnload)
     }
   }, [session])
 }

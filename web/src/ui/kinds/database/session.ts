@@ -14,11 +14,10 @@ import {
   type ViewConfig,
   withCells,
 } from '../../../../../server/src/kinds/database/model'
-import { api } from '../../../api/client'
 import type { Input, Output } from '../../../api/contract'
-import type { NodeId, ProjectId } from '../../../domain'
-import { actorName, failureOf, reportFailure } from '../../../state/feedback'
-import { getWorkspace, workspace } from '../../../state/workspace'
+import { failureOf } from '../../../state/feedback'
+import type { StrandedWork } from '../../../state/stranded'
+import { text } from '../../../text'
 
 type Loaded = Extract<Output<'database.rows'>, { unchanged: false }>
 type ServerRow = Loaded['rows'][number]
@@ -45,6 +44,29 @@ export type SaveStatus =
   | { readonly kind: 'offline' }
   | { readonly kind: 'failed'; readonly message: string }
 
+type Target = 'projectId' | 'nodeId'
+/** What a session needs from around it, so its timing can be tested without a network or a clock. */
+export type Link = {
+  /** The table, or `unchanged` when nothing in it is newer than `since`. */
+  rows(since?: number): Promise<Output<'database.rows'>>
+  /** The id of the change it became, or null when it changed nothing. */
+  writeRows(input: Omit<Input<'database.write_rows'>, Target>): Promise<string | null>
+  setView(input: Omit<Input<'database.set_view'>, Target>): Promise<void>
+  changeSchema(
+    input: Omit<Input<'database.change_schema'>, Target>,
+  ): Promise<{ effects: Effects; changeId: string | null }>
+  /** Undoes a change; false, once the person has been told why, when it could not. */
+  undo(changeId: string): Promise<boolean>
+  /** Who last wrote each row, among the latest changes. */
+  writers(): Promise<ReadonlyMap<string, string>>
+  /** False once the tree, read since, no longer has this node (deleted here or by someone else). */
+  inTree(): boolean
+  /** Tells the person why something they asked for did not happen. */
+  report(error: unknown): void
+  /** Runs `job` after `ms`; the function returned stops it. */
+  later(ms: number, job: () => void): () => void
+}
+
 export type TableState = {
   readonly phase: 'loading' | 'ready' | 'missing' | 'failed'
   readonly save: SaveStatus
@@ -54,6 +76,8 @@ export type TableState = {
   /** The rows to show, in order, with what the person typed already in them. */
   readonly rows: readonly TableRow[]
   readonly total: number
+  /** Set while there are unsaved changes and no right, or nowhere, to save them. */
+  readonly stranded: Pick<StrandedWork, 'why' | 'text'> | null
 }
 
 /** What the person did to one row that the server has not confirmed. `base` is the value they saw when they did it. */
@@ -117,8 +141,8 @@ export class TableSession {
   private pinned = new Set<string>()
 
   private queue: Promise<unknown> = Promise.resolve()
-  private viewTimer: ReturnType<typeof setTimeout> | null = null
-  private retryTimer: ReturnType<typeof setTimeout> | null = null
+  private viewTimer: (() => void) | null = null
+  private retryTimer: (() => void) | null = null
   private retries = 0
   private state: TableState = {
     phase: 'loading',
@@ -128,13 +152,11 @@ export class TableSession {
     config: emptyConfig,
     rows: [],
     total: 0,
+    stranded: null,
   }
   private readonly listeners = new Set<() => void>()
 
-  constructor(
-    readonly projectId: ProjectId,
-    readonly nodeId: NodeId,
-  ) {}
+  constructor(private readonly link: Link) {}
 
   subscribe = (l: () => void) => {
     this.listeners.add(l)
@@ -149,10 +171,17 @@ export class TableSession {
   get ready() {
     return this.state.phase === 'ready'
   }
+  /** Whether the person may change this table now; losing that keeps what they had not saved yet where they can copy it. */
   setEditable(editable: boolean) {
+    if (editable === this.editable) return
+    if (!editable && this.ready) this.strand('readOnly')
     this.editable = editable
+    if (editable && this.state.stranded) this.set({ stranded: null })
+    if (editable) void this.save()
   }
   unsaved(): boolean {
+    if (this.basis < 0) return false
+    if (this.state.phase === 'missing' || !this.editable) return this.state.stranded !== null
     return (
       this.pending.size > 0 ||
       this.deletes.size > 0 ||
@@ -165,6 +194,38 @@ export class TableSession {
     const next = this.queue.then(task, task)
     this.queue = next.catch(() => undefined)
     return next
+  }
+
+  private strand(why: StrandedWork['why']) {
+    const t = text.database.strandedCell
+    const lines = [...this.pending].flatMap(([id, p]) =>
+      [...p.cells].flatMap(([columnId, { value }]) => {
+        const column = this.columns.find((c) => c.id === columnId)
+        return column && value !== null
+          ? [t(this.labelOf(id), column.name, typeSpecs[column.type].text(value, column))]
+          : []
+      }),
+    )
+    for (const c of this.state.clashes) {
+      if (c.mine !== null) lines.push(t(c.label, c.column.name, typeSpecs[c.column.type].text(c.mine, c.column)))
+    }
+    this.set({ stranded: lines.length ? { why, text: lines.join('\n') } : null })
+  }
+
+  /** The person has what they need of what could not be saved: back to what the server has. */
+  discard() {
+    this.pending.clear()
+    this.deletes.clear()
+    this.overlaid.clear()
+    this.viewPatch = null
+    this.basis = -1
+    this.set({ phase: 'loading', save: { kind: 'idle' }, clashes: [], stranded: null })
+    void this.load()
+  }
+
+  private missing() {
+    this.strand('gone')
+    this.set({ phase: 'missing' })
   }
 
   // What is on screen
@@ -196,9 +257,8 @@ export class TableSession {
       .filter((r) => !moving.has(r.id))
       .sort((a, b) => (a.pos < b.pos ? -1 : a.pos > b.pos ? 1 : a.id < b.id ? -1 : 1))
       .map((r) => r.id)
-    for (const [id, p] of this.pending) {
+    for (const [id, p, after] of this.inOrder()) {
       if (!p.move) continue
-      const { after } = p.move
       const at = after === undefined ? -1 : after === null ? 0 : ids.indexOf(after) + 1
       if (at === -1 || (after !== null && at === 0)) ids.push(id)
       else ids.splice(at, 0, id)
@@ -246,13 +306,18 @@ export class TableSession {
     return this.run(async () => {
       this.set({ phase: 'loading' })
       try {
-        const r = await api.call('database.rows', { projectId: this.projectId, nodeId: this.nodeId })
+        const r = await this.link.rows()
         if (r.unchanged) return
+        const had = this.server
         this.take(r, new Map(r.rows.map((x) => [x.id, x])))
+        // Opened again after it was out of reach: what was not saved then still stands, or is a clash now.
+        this.rebase(had)
         this.arrange()
-        this.set({ phase: 'ready' })
+        this.set({ phase: 'ready', stranded: null })
+        void this.save()
       } catch (error) {
-        this.set({ phase: failureOf(error).code === 'not_found' ? 'missing' : 'failed' })
+        if (failureOf(error).code === 'not_found') this.missing()
+        else this.set({ phase: 'failed' })
       }
     })
   }
@@ -270,27 +335,20 @@ export class TableSession {
       try {
         await this.syncNow()
       } catch (error) {
-        if (failureOf(error).code === 'not_found') this.set({ phase: 'missing' })
+        if (failureOf(error).code === 'not_found') this.missing()
       }
     })
   }
 
-  /** False once the tree, read since, no longer has this node (deleted here or by someone else). */
-  private inTree(): boolean {
-    const tree = getWorkspace().trees[this.projectId]
-    return tree?.status !== 'ready' || tree.nodes.some((n) => n.id === this.nodeId)
-  }
-
   private async syncNow(): Promise<void> {
-    if (this.state.phase !== 'ready' || !this.inTree()) return
-    const at = { projectId: this.projectId, nodeId: this.nodeId }
-    const r = await api.call('database.rows', { ...at, since: this.basis })
+    if (this.state.phase !== 'ready' || !this.link.inTree()) return
+    const r = await this.link.rows(this.basis)
     if (r.unchanged) return this.rebase(this.server)
     let next = new Map(this.server)
     for (const row of r.rows) next.set(row.id, row)
     let read: Loaded = r
     if (next.size !== r.total || digestOf([...next.values()].map((x) => [x.id, x.rev])) !== r.digest) {
-      const all = await api.call('database.rows', at)
+      const all = await this.link.rows()
       if (all.unchanged) return
       read = all
       next = new Map(all.rows.map((x) => [x.id, x]))
@@ -306,13 +364,16 @@ export class TableSession {
     this.take(read, next)
     if (JSON.stringify(read.columns) === columns) this.columns = this.state.columns
     this.rebase(had)
+    const onScreen = new Set(this.shown)
     const same =
       JSON.stringify(read.columns) === columns &&
       JSON.stringify(read.config) === config &&
+      (read.config.sorts.length > 0 ||
+        String(this.shown) === String(this.ordered().filter((id) => onScreen.has(id)))) &&
       [...next.keys()].every((id) => had.has(id) || this.shown.includes(id)) &&
       this.shown.every((id, i) => {
         const [a, b] = [before[i], this.withEdits(id)]
-        return (a && b && (a.pos === b.pos || a.pos === '') && sameCells(a.cells, b.cells)) || a === b
+        return a === b || (a && b && sameCells(a.cells, b.cells))
       })
     // The person's own save coming back is no reason to filter and sort again under their hands.
     if (same) this.render()
@@ -383,16 +444,7 @@ export class TableSession {
 
   private async nameWriters(rows: ReadonlySet<string>) {
     try {
-      const { changes } = await api.call('history.list_changes', { projectId: this.projectId, limit: 30 })
-      const who = new Map<string, string>()
-      for (const c of changes) {
-        for (const r of c.rows) {
-          const id = r.key[1]
-          if (r.table === '_aina_db_rows' && r.key[0] === this.nodeId && typeof id === 'string' && !who.has(id)) {
-            who.set(id, actorName(c.actor))
-          }
-        }
-      }
+      const who = await this.link.writers()
       this.set({
         clashes: this.state.clashes.map((c) =>
           rows.has(c.rowId) && !c.who ? { ...c, who: who.get(c.rowId) ?? null } : c,
@@ -440,8 +492,10 @@ export class TableSession {
     const p = this.pendingFor(rowId)
     const { base, sent } = p.cells.get(columnId) ?? { base: seen, sent: [] }
     p.cells.set(columnId, { value, base, sent })
-    // Back to what it was: nothing to send, unless a value in between may have reached the server.
-    if (sameValue(value, base) && !p.create && sent.length === 0) p.cells.delete(columnId)
+    // Back to what it was: nothing to send, unless a value in between may have reached the server, or did
+    // and has not been read back.
+    const known = this.server.get(rowId)?.cells[columnId] ?? null
+    if (sameValue(value, base) && sameValue(base, known) && !p.create && sent.length === 0) p.cells.delete(columnId)
     if (!p.create && !p.move && p.cells.size === 0) this.pending.delete(rowId)
     this.render()
     void this.save()
@@ -461,33 +515,52 @@ export class TableSession {
 
   move(rowId: string, after: string | null) {
     const p = this.pendingFor(rowId)
+    this.closeGap(rowId)
     this.pending.delete(rowId)
-    this.closeGap(rowId, p)
     this.place(rowId, { ...p, move: { after } }, after)
     this.arrange()
     void this.save()
   }
 
-  /**
-   * Puts a change that places a row among the ones waiting. They are carried out in order, each beside
-   * a row that must be there by then, so it goes right behind its neighbour if that one is waiting too.
-   * Whatever was to follow the same neighbour now follows this row, which is nearer.
-   */
+  /** A change that places a row. Whatever was to follow the same neighbour now follows this row, which is nearer. */
   private place(id: string, p: Pending, after: string | null | undefined) {
     if (after !== undefined) {
-      for (const x of this.pending.values()) if (x.move?.after === after) x.move = { after: id }
+      for (const x of this.pending.values()) if (x !== p && x.move?.after === after) x.move = { after: id }
     }
-    const waiting = [...this.pending]
-    const beside = waiting.findIndex(([k]) => k === after) + 1
-    this.pending = new Map(waiting.toSpliced(after === undefined ? waiting.length : beside, 0, [id, p]))
+    this.pending.set(id, p)
     this.touch(id)
     this.pinned.add(id)
   }
 
-  /** A waiting row leaves its place: what was to follow it follows what it was to follow. */
-  private closeGap(id: string, left: Pending) {
-    if (!left.move) return
-    for (const x of this.pending.values()) if (x.move?.after === id) x.move = { after: left.move.after }
+  /**
+   * The waiting changes in an order they can be carried out in, one after the other: each row that goes
+   * beside another waits until that one is in its own place. One whose neighbour will not be there goes last.
+   */
+  private inOrder(): [string, Pending, after: string | null | undefined][] {
+    const out: [string, Pending, string | null | undefined][] = []
+    const seen = new Set<string>()
+    const placed = new Set(this.server.keys())
+    const visit = (id: string, p: Pending) => {
+      if (seen.has(id)) return
+      seen.add(id)
+      const after = p.move?.after
+      const beside = typeof after === 'string' ? this.pending.get(after) : undefined
+      if (typeof after === 'string' && beside) visit(after, beside)
+      out.push([id, p, typeof after === 'string' && !placed.has(after) ? undefined : after])
+      placed.add(id)
+    }
+    for (const [id, p] of this.pending) visit(id, p)
+    return out
+  }
+
+  /** A row leaves its place: what was to follow it follows what is before it now. */
+  private closeGap(id: string) {
+    const followers = [...this.pending.values()].filter((x) => x.move?.after === id)
+    if (followers.length === 0) return
+    const move = this.pending.get(id)?.move
+    const all = this.ordered()
+    const after = move ? move.after : (all[all.indexOf(id) - 1] ?? null)
+    for (const x of followers) x.move = { after }
   }
 
   /**
@@ -497,8 +570,8 @@ export class TableSession {
   remove(rowId: string): () => Promise<void> {
     const waiting = this.pending.get(rowId)
     const place = this.shown.indexOf(rowId)
+    this.closeGap(rowId)
     this.pending.delete(rowId)
-    if (waiting) this.closeGap(rowId, waiting)
     this.shown = this.shown.filter((id) => id !== rowId)
     this.deletes.add(rowId)
     this.set({ clashes: this.state.clashes.filter((c) => c.rowId !== rowId) })
@@ -517,8 +590,7 @@ export class TableSession {
       await sent
       const changeId = this.deletedBy.get(rowId)
       if (!changeId) return this.deletes.has(rowId) || waiting ? putBack() : undefined
-      const r = await workspace.undo(this.projectId, { changeId })
-      if (!r.ok) return reportFailure(r.error)
+      if (!(await this.link.undo(changeId))) return
       this.pinned.add(rowId)
       await this.sync()
     }
@@ -552,18 +624,23 @@ export class TableSession {
         await this.syncNow()
         this.render()
       } catch (error) {
-        const f = failureOf(error)
-        if (f.code === 'network') {
+        let f = failureOf(error)
+        if (f.code === 'conflict' || f.code === 'invalid') {
+          await this.syncNow().catch((again) => {
+            f = failureOf(again)
+          })
+        }
+        if (f.code === 'network' || f.code === 'unauthenticated') {
           this.set({ save: { kind: 'offline' } })
           this.retryLater()
           return
         }
         if (f.code === 'conflict' || f.code === 'invalid') {
-          await this.syncNow().catch(() => undefined)
           // Reading moved us forward, so what was refused may fit now; the same refusal twice is final.
           if (this.basis !== basis && tries < 5) continue
         }
-        if (f.code === 'not_found') return this.set({ phase: 'missing' })
+        if (f.code === 'not_found') return this.missing()
+        if (f.code === 'forbidden' || f.code === 'read_only') this.strand('readOnly')
         const message = f.code === 'invalid' ? f.issues.map((i) => i.message).join('；') || f.message : f.message
         this.set({ save: { kind: 'failed', message } })
         return
@@ -573,20 +650,19 @@ export class TableSession {
   }
 
   private async sendRows(): Promise<void> {
-    let wrote = false
-    const at = { projectId: this.projectId, nodeId: this.nodeId }
     if (this.pending.size) {
-      const sent = [...this.pending].slice(0, 1000).map(([id, p]) => {
-        for (const e of p.cells.values()) e.sent = [...e.sent, e.value]
-        return { id, p, cells: new Map([...p.cells].map(([c, e]) => [c, e.value])) }
-      })
-      const write = api.commit('database.write_rows', {
-        ...at,
+      const sent = this.inOrder()
+        .slice(0, 1000)
+        .map(([id, p, after]) => {
+          for (const e of p.cells.values()) e.sent = [...e.sent, e.value]
+          return { id, p, after, cells: new Map([...p.cells].map(([c, e]) => [c, e.value])) }
+        })
+      const write = this.link.writeRows({
         basis: this.basis,
-        rows: sent.map(({ id, p, cells }) => ({
+        rows: sent.map(({ id, p, after, cells }) => ({
           rowId: id,
           ...(p.create ? { create: true } : {}),
-          ...(p.move && p.move.after !== undefined ? { after: p.move.after } : {}),
+          ...(after !== undefined ? { after } : {}),
           cells: Object.fromEntries(
             [...cells].map(([c, v]) => [c, typeof v === 'object' && v ? [...v] : (v as string | number | true | null)]),
           ),
@@ -610,29 +686,21 @@ export class TableSession {
           }
         }
       }
-      wrote = true
     }
     const ids = [...this.deletes].filter((id) => this.server.has(id))
     if (ids.length) {
-      const { change } = await api.commit('database.write_rows', { ...at, basis: this.basis, deletes: ids })
+      const changeId = await this.link.writeRows({ basis: this.basis, deletes: ids })
       for (const id of ids) {
-        if (change) this.deletedBy.set(id, change.changeId)
+        if (changeId) this.deletedBy.set(id, changeId)
         this.deletes.delete(id)
         this.server.delete(id)
       }
-      wrote = true
     }
-    if (wrote) workspace.contentChanged()
   }
   private async sendView(): Promise<void> {
     if (!this.viewPatch || this.viewTimer) return
     const patch = this.viewPatch
-    await api.commit('database.set_view', {
-      projectId: this.projectId,
-      nodeId: this.nodeId,
-      basis: this.basis,
-      config: patch,
-    })
+    await this.link.setView({ basis: this.basis, config: patch })
     this.config = applyPatch(this.config, patch)
     if (this.viewPatch === patch) this.viewPatch = null
   }
@@ -641,15 +709,15 @@ export class TableSession {
     if (this.retryTimer) return
     const wait = RETRY_MS[Math.min(this.retries, RETRY_MS.length - 1)] ?? 15000
     this.retries++
-    this.retryTimer = setTimeout(() => {
+    this.retryTimer = this.link.later(wait, () => {
       this.retryTimer = null
       void this.save()
-    }, wait)
+    })
   }
 
   /** The browser is back online, or the person asked to try again. */
   retry = () => {
-    if (this.retryTimer) clearTimeout(this.retryTimer)
+    this.retryTimer?.()
     this.retryTimer = null
     this.retries = 0
     if (this.unsaved()) void this.save()
@@ -657,7 +725,7 @@ export class TableSession {
 
   /** Sends what is still waiting for a quiet moment, for leaving the page. */
   flush() {
-    if (this.viewTimer) clearTimeout(this.viewTimer)
+    this.viewTimer?.()
     this.viewTimer = null
     if (this.unsaved()) void this.save()
   }
@@ -685,11 +753,11 @@ export class TableSession {
       this.arrange()
     } else this.render()
     if (!this.editable) return
-    if (this.viewTimer) clearTimeout(this.viewTimer)
-    this.viewTimer = setTimeout(() => {
+    this.viewTimer?.()
+    this.viewTimer = this.link.later(VIEW_QUIET_MS, () => {
       this.viewTimer = null
       void this.save()
-    }, VIEW_QUIET_MS)
+    })
   }
 
   /** Shows a row the filters would leave out, for a search that led to it. False when there is no such row. */
@@ -719,26 +787,19 @@ export class TableSession {
       await this.saveNow()
       for (let tries = 0; ; tries++) {
         try {
-          const { value, change } = await api.commit('database.change_schema', {
-            projectId: this.projectId,
-            nodeId: this.nodeId,
-            basis: this.basis,
-            ops,
-            ...options,
-          })
-          if (options.dry_run) return { effects: value.effects, changeId: null }
+          const done = await this.link.changeSchema({ basis: this.basis, ops, ...options })
+          if (options.dry_run) return done
           await this.syncNow()
           this.pinned.clear()
           this.arrange()
-          workspace.contentChanged()
-          return { effects: value.effects, changeId: change?.changeId ?? null }
+          return done
         } catch (error) {
           const stale = failureOf(error).code === 'conflict' && (options.dry_run || !options.discard)
           if (stale && tries < 3) {
             await this.syncNow().catch(() => undefined)
             continue
           }
-          reportFailure(error)
+          this.link.report(error)
           return null
         }
       }
@@ -750,14 +811,3 @@ function sameCells(a: Cells, b: Cells): boolean {
   const keys = Object.keys(a)
   return keys.length === Object.keys(b).length && keys.every((k) => sameValue(a[k], b[k]))
 }
-
-const sessions = new Map<NodeId, TableSession>()
-
-/** The session for a database, kept while it has unsaved work so leaving the page does not drop it. */
-export function sessionFor(projectId: ProjectId, nodeId: NodeId): TableSession {
-  const s = sessions.get(nodeId) ?? new TableSession(projectId, nodeId)
-  sessions.set(nodeId, s)
-  return s
-}
-
-export const anyUnsaved = () => [...sessions.values()].some((s) => s.unsaved())

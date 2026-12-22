@@ -404,6 +404,7 @@ export const text = {
     gone: '這個資料庫已經不在了，或你沒有權限看。',
     readOnly: '只能檢視',
     leaveWarning: '還有修改沒存到伺服器，離開會遺失。',
+    strandedCell: (row: string, column: string, value: string) => `${row || '新的一列'}　${column}：${value}`,
     types: {
       text: '文字',
       number: '數字',

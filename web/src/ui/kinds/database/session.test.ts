@@ -1,0 +1,259 @@
+/**
+ * Two people editing one database over a network that delays and loses answers. Every run is random
+ * with a fixed seed, down to the order in which steps of the network and timers happen; the seed is in
+ * the test's name.
+ */
+import { afterAll, describe, expect, test } from 'bun:test'
+import { type CellValue, sameValue } from '../../../../../server/src/kinds/database/model'
+import { cleanupTempDirs } from '../../../../../server/src/testing/tmp'
+import { createWorld } from '../../../../../server/src/testing/world'
+import { ApiError, type ApiFailure } from '../../../api/client'
+import type { Output } from '../../../api/contract'
+import { type Link, TableSession } from './session'
+
+afterAll(cleanupTempDirs)
+
+type Rows = Extract<Output<'database.rows'>, { unchanged: false }>
+
+function random(seed: number) {
+  let s = seed
+  const next = () => {
+    s = (s * 1103515245 + 12345) & 0x7fffffff
+    return s / 0x7fffffff
+  }
+  return { chance: (p: number) => next() < p, int: (n: number) => Math.floor(next() * n) }
+}
+
+/** A real server with one database, and sessions on it whose network can be told to fail. */
+async function setup(seed = 1) {
+  const { chance, int } = random(seed)
+  const w = createWorld()
+  const ann = w.user('小安')
+  const projectId = await w.createProject(ann)
+  const { basis } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId })
+  const { id: nodeId } = await w.ok<{ id: string }>(ann.session, 'tree.create_node', {
+    projectId,
+    basis,
+    parentId: null,
+    kind: 'database',
+    title: '景點',
+  })
+  const net = { loss: 0, refusal: null as ApiFailure | null }
+  /** Everything waiting for its turn: steps of the network and timers. */
+  const events: (() => void)[] = []
+  const pause = () => new Promise<void>((r) => events.push(r))
+  const settle = () => new Promise((r) => setImmediate(r))
+  /** Lets up to `n` of them happen, in whatever order the seed picks. */
+  async function happen(n: number) {
+    for (let i = 0; i < n && events.length; i++) {
+      events.splice(int(events.length), 1)[0]?.()
+      await settle()
+    }
+  }
+  /** Lets everything happen until `job` is done. */
+  async function through<T>(job: Promise<T>): Promise<T> {
+    let done = false
+    const watched = job.finally(() => {
+      done = true
+    })
+    while (!done) {
+      await happen(1)
+      await settle()
+    }
+    return watched
+  }
+
+  async function send<T>(action: string, input: object) {
+    await pause()
+    if (net.refusal) throw new ApiError(net.refusal)
+    const down = () => new ApiError({ code: 'network', message: 'down' })
+    if (chance(net.loss)) throw down()
+    const r = await w.invoke(ann.session, action, { projectId, ...input })
+    await pause()
+    // The write is done; only its answer is lost.
+    if (chance(net.loss)) throw down()
+    if (!r.ok) throw new ApiError(r.error as ApiFailure)
+    return { value: r.value as T, changeId: r.change?.changeId ?? null }
+  }
+  const link: Link = {
+    rows: async (since) =>
+      (await send<Output<'database.rows'>>('database.rows', { nodeId, ...(since === undefined ? {} : { since }) }))
+        .value,
+    writeRows: async (input) => (await send('database.write_rows', { nodeId, ...input })).changeId,
+    setView: async (input) => void (await send('database.set_view', { nodeId, ...input })),
+    async changeSchema(input) {
+      const r = await send<Output<'database.change_schema'>>('database.change_schema', { nodeId, ...input })
+      return { effects: r.value.effects, changeId: r.changeId }
+    },
+    undo: async (changeId) => (await send('history.undo', { changeId })) !== null,
+    writers: async () => new Map(),
+    inTree: () => true,
+    report: (error) => {
+      throw error
+    },
+    later: (_, job) => {
+      let live = true
+      events.push(() => (live ? job() : undefined))
+      return () => {
+        live = false
+      }
+    },
+  }
+  const open = async () => {
+    const s = new TableSession(link)
+    s.setEditable(true)
+    await through(s.load())
+    return s
+  }
+  const server = () => w.ok<Rows>(ann.session, 'database.rows', { projectId, nodeId })
+  return { open, server, net, chance, int, happen, through, close: () => w.close() }
+}
+
+const shown = (rows: readonly { id: string; cells: object }[]) => rows.map((r) => [r.id, r.cells])
+
+describe('one table, step by step', () => {
+  const named = async (words: string) => {
+    const it = await setup()
+    const a = await it.open()
+    const id = a.create(undefined)
+    a.edit(id, 'col_name', words, null)
+    await it.through(a.save())
+    return { ...it, a, id, cell: (s: TableSession) => s.row(id)?.cells.col_name }
+  }
+
+  test('someone else changed the same cell: both versions are kept until one is picked', async () => {
+    const { open, through, server, a, id, cell, close } = await named('清水寺')
+    const b = await open()
+    a.edit(id, 'col_name', '清水寺（早上）', '清水寺')
+    await through(a.save())
+    b.edit(id, 'col_name', '清水寺（晚上）', '清水寺')
+    await through(b.save())
+    const [clash] = b.snapshot().clashes
+    expect(clash).toMatchObject({ mine: '清水寺（晚上）', theirs: { value: '清水寺（早上）' } })
+    expect(cell(b)).toBe('清水寺（早上）')
+    expect(b.unsaved()).toBe(true)
+    if (clash) b.resolve(clash, 'mine')
+    await through(b.save())
+    expect((await server()).rows[0]?.cells.col_name).toBe('清水寺（晚上）')
+    expect(b.unsaved()).toBe(false)
+    close()
+  })
+
+  test('someone deleted the row while it was being edited: the words are shown, the row stays deleted', async () => {
+    const { open, through, server, a, id, close } = await named('清水寺')
+    const b = await open()
+    a.remove(id)
+    await through(a.save())
+    b.edit(id, 'col_name', '清水寺（晚上）', '清水寺')
+    await through(b.save())
+    expect(b.snapshot().clashes).toMatchObject([{ mine: '清水寺（晚上）', theirs: { gone: 'row' }, label: '清水寺' }])
+    expect((await server()).rows).toEqual([])
+    close()
+  })
+
+  test('a deleted row comes back where it was, whether or not the deletion had reached the server', async () => {
+    const { through, server, net, a, id, cell, close } = await named('清水寺')
+    const back = a.remove(id)
+    await through(a.save())
+    expect((await server()).rows).toEqual([])
+    await through(back())
+    expect((await server()).rows.map((r) => r.id)).toEqual([id])
+    net.loss = 1
+    const again = a.remove(id)
+    await through(a.save().then(again))
+    net.loss = 0
+    await through(a.save())
+    expect(cell(a)).toBe('清水寺')
+    expect((await server()).rows.map((r) => r.id)).toEqual([id])
+    close()
+  })
+
+  test('losing the right to change it keeps what was not saved, and getting it back saves it', async () => {
+    const { through, server, net, a, id, close } = await named('清水寺')
+    net.loss = 1
+    a.edit(id, 'col_name', '清水寺（晚上）', '清水寺')
+    await through(a.save())
+    net.loss = 0
+    a.setEditable(false)
+    expect(a.snapshot().stranded).toEqual({ why: 'readOnly', text: '清水寺　名稱：清水寺（晚上）' })
+    expect(a.unsaved()).toBe(true)
+    a.setEditable(true)
+    await through(a.save())
+    expect(a.snapshot().stranded).toBeNull()
+    expect((await server()).rows[0]?.cells.col_name).toBe('清水寺（晚上）')
+    close()
+  })
+
+  test('the table is gone: what was not saved can be copied, and is saved if the table comes back', async () => {
+    const { through, server, net, a, id, close } = await named('清水寺')
+    net.refusal = { code: 'not_found', message: 'gone' }
+    a.edit(id, 'col_name', '清水寺（晚上）', '清水寺')
+    await through(a.save())
+    expect(a.snapshot()).toMatchObject({
+      phase: 'missing',
+      stranded: { why: 'gone', text: '清水寺　名稱：清水寺（晚上）' },
+    })
+    net.refusal = null
+    await through(a.load())
+    await through(a.save())
+    expect(a.snapshot()).toMatchObject({ phase: 'ready', stranded: null })
+    expect((await server()).rows[0]?.cells.col_name).toBe('清水寺（晚上）')
+    close()
+  })
+})
+
+describe('two people, a bad network', () => {
+  test.each([...Array(60).keys(), 79, 105, 604, 643, 5520])(
+    'seed %i: nothing typed is lost and both end up alike',
+    async (seed) => {
+      const { open, server, net, chance, int, happen, through, close } = await setup(seed)
+      const a = await open()
+      await through(a.change([{ op: 'add', name: '預算', type: 'number' }]))
+      const b = await open()
+      const budget = a.snapshot().columns.at(-1)?.id ?? ''
+      net.loss = 0.3
+      // Each types in a column of their own, so there is never a reason to ask which version to keep.
+      const typed = new Map<string, CellValue | null>()
+      const removed = new Set<string>()
+      const made = new Set<string>()
+      for (let i = 0; i < 120; i++) {
+        const mine = chance(0.5)
+        const s = mine ? a : b
+        const column = mine ? 'col_name' : budget
+        const { rows } = s.snapshot()
+        const any = () => rows[int(rows.length)]
+        const [row, other] = [any(), any()]
+        const what = int(100)
+        if (!row || !other || what < 15) made.add(s.create(chance(0.3) ? null : chance(0.5) ? other?.id : undefined))
+        else if (what < 75) {
+          const value = chance(0.2) ? null : mine ? `v${int(3)}` : int(3)
+          s.edit(row.id, column, value, row.cells[column] ?? null)
+          typed.set(`${row.id} ${column}`, value)
+        } else if (what < 85 && row !== other) s.move(row.id, chance(0.2) ? null : other.id)
+        else if (what < 89) {
+          void s.remove(row.id)
+          removed.add(row.id)
+        } else if (what < 95) void s.sync()
+        await happen(int(4))
+      }
+      net.loss = 0
+      for (let i = 0; i < 4; i++) for (const s of [a, b]) await through(s.save().then(() => s.sync()))
+
+      const now = await server()
+      for (const s of [a, b]) {
+        const state = s.snapshot()
+        expect(state.save).not.toMatchObject({ kind: 'failed' })
+        expect(shown(state.rows)).toEqual(shown([...now.rows].sort((x, y) => (x.pos < y.pos ? -1 : 1))))
+        expect(state.clashes.filter((c) => !removed.has(c.rowId))).toEqual([])
+      }
+      const stored = new Map(now.rows.map((r) => [r.id, r.cells]))
+      for (const id of made) if (!removed.has(id)) expect(stored.has(id)).toBe(true)
+      for (const [key, value] of typed) {
+        const [id = '', column = ''] = key.split(' ')
+        const cells = stored.get(id)
+        if (cells && !removed.has(id)) expect([key, sameValue(cells[column], value)]).toEqual([key, true])
+      }
+      close()
+    },
+  )
+})
