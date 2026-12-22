@@ -455,6 +455,26 @@ describe.skipIf(!exe)('browser program', () => {
     }
   })
 
+  test('closes when nobody uses it, and opens again with the same tabs', async () => {
+    const quick = start({ AINA_BROWSER_IDLE_MINUTES: '0.02' })
+    const p = 'u_idle/p_one'
+    const tabs = async () => (await quick.ask('tabs', { profile: p })).value
+    try {
+      const at = { profile: p, lane, person: false }
+      const tab = (await quick.ask('navigate', { ...at, tab: null, url: `${sites.url}/menu` })).value.id
+      expect((await tabs()).running).toBe(true)
+      const until = Date.now() + 12_000
+      while ((await tabs()).running && Date.now() < until) await Bun.sleep(200)
+      expect((await tabs()).running).toBe(false)
+      expect(events.findLast((e) => e.name === 'stopped')?.value).toEqual({ profile: p, why: 'idle' })
+      const page = (await quick.ask('read', { profile: p, lane, tab, from: 0, limit: 20_000 })).value
+      expect(page.tab.url).toBe(`${sites.url}/menu`)
+      expect((await tabs()).running).toBe(true)
+    } finally {
+      await quick.stop()
+    }
+  })
+
   test('never runs without its sandbox: says so when the machine refuses one', async () => {
     const fake = join(dir, 'chromium-without-sandbox')
     await Bun.write(fake, '#!/bin/sh\necho "FATAL:zygote_host_impl_linux.cc No usable sandbox!" >&2\nexit 1\n')
