@@ -19,7 +19,7 @@ import {
   withCells,
 } from './model'
 import { byPos, keysBetween } from './positions'
-import { cellsOf, dbColumnsTable, dbRowsTable } from './tables'
+import { cellsOf, dbColumnsTable, dbRowsTable, searchText } from './tables'
 
 export type RowWrite = {
   readonly rowId?: string | undefined
@@ -186,9 +186,10 @@ export function writeRows(
     after: RowWrite['after']
   }
   let [touched, growth] = [0, 0]
-  /** Every character of a row whose content changes goes out of the search index and into it again. */
-  const touch = (characters: number, path: string) => {
-    touched += characters
+  /** All of a row's text goes out of the search index and in again when any of it changes. */
+  const touch = (before: Cells, after: Cells, path: string) => {
+    const [was, is] = [searchText(before), searchText(after)]
+    if (was !== is) touched += was.length + is.length
     if (touched > limits.write) fail.invalid([{ path, message: text.database.issues.tooMuchAtOnce }])
   }
   const seen = new Set<string>()
@@ -203,9 +204,8 @@ export function writeRows(
     }
     const before = stored ? { id, pos: stored.pos, cells: cellsOf(stored) } : null
     const cells = withCells(before?.cells ?? {}, patchOf(r.cells, path))
-    const [was, is] = [stored?.cells ?? '', JSON.stringify(cells)]
-    if (was !== is) touch(was.length + is.length, path)
-    growth += is.length - was.length
+    touch(before?.cells ?? {}, cells, path)
+    growth += JSON.stringify(cells).length - (stored?.cells.length ?? 0)
     return { id, before, cells, places: !before || r.after !== undefined, after: r.after }
   })
   const added = items.filter((x) => !x.before).length
@@ -243,7 +243,7 @@ export function writeRows(
   for (const [n, id] of input.deletes.entries()) {
     const row = tx.get(dbRowsTable, { node_id: nodeId, row_id: id })
     if (!row) return fail.invalid([{ path: `deletes.${n}`, message: text.database.issues.noRow(id) }])
-    touch(row.cells.length, `deletes.${n}`)
+    touch(cellsOf(row), {}, `deletes.${n}`)
     log.removed(cellsOf(row), columns)
     tx.del(dbRowsTable, { node_id: nodeId, row_id: id })
   }
