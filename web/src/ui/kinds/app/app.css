@@ -318,3 +318,39 @@
     min-block-size: 44px;
   }
 }
+
+.app-packages {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+
+  & li {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+}
+
+.app-packages-name {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.app-packages-size {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-packages-more {
+  margin-block-start: 6px;
+}
+
+.app-packages-note {
+  margin: 8px 0 18px;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
