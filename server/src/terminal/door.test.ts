@@ -340,6 +340,8 @@ time.sleep(0.5)`
     await put('app/apps/trip/index.html', '<div id="root"></div><script type="module" src="/src/main.tsx"></script>')
     const built = await t.sh(B, 'cd app/apps/trip && vite build && ls dist/assets')
     expect([built.out, built.code]).toEqual([expect.stringMatching(/index-.*\.js/), 0])
+    // The components bring their own styles, so they were built in and not left out.
+    expect((await t.sh(B, 'cat app/apps/trip/dist/assets/*.css')).out).toContain('aina-')
     await put(
       'app/apps/trip/vite.config.ts',
       "import react from '@vitejs/plugin-react'\nexport default { plugins: [react()] }\n",
