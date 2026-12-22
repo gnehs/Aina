@@ -2,12 +2,11 @@
  * The spreadsheet editor: Univer in the page, kept in step with the server.
  *
  * - Edits show at once (Univer applies them locally). Each mutation is read back in its scope by the
- *   same capture() the server uses, batched for a moment, and sent to sheet.apply one batch at a time.
- * - A refused batch (conflict or rule) drops the queue, reloads the server's state and says why.
+ *   same capture() the server uses and handed to SheetSync, which owns everything about sending,
+ *   retrying, conflicts and reloading (sync.ts, sync-state.ts). This class only knows Univer.
  * - Others' edits arrive by polling sheet.version every two seconds while the page is visible: one
- *   small read, no connection to keep alive, and a reload on change. Simple and reliable for the few
- *   people and agents a project has; a push channel can replace the timer later without changing the
- *   rest. The reload waits while a cell is being edited or a batch is pending.
+ *   small read, no connection to keep alive. Simple and reliable for the few people and agents a
+ *   project has; a push channel can replace the timer later without changing the rest.
  */
 // First: it must be in place before Univer's modules run.
 import './csp-styles'
@@ -34,19 +33,30 @@ import {
 import '@univerjs/preset-sheets-core/lib/index.css'
 import '@univerjs/preset-sheets-data-validation/lib/index.css'
 import '@univerjs/preset-sheets-note/lib/index.css'
-import { capture, portOf, type WireMutation } from '../../../../../server/src/kinds/sheet/wire'
+import { capture, portOf } from '../../../../../server/src/kinds/sheet/wire'
 import { ApiError, api } from '../../../api/client'
+import type { Output } from '../../../api/contract'
 import type { NodeId, ProjectId } from '../../../domain'
-import { failureOf, notify, reportFailure } from '../../../state/feedback'
+import { notify, reportFailure } from '../../../state/feedback'
 import { workspace } from '../../../state/workspace'
 import { text } from '../../../text'
+import { type Failure, SheetSync } from './sync'
+import { addLosses, earlierEditsSent, holdPage, type Place, placeOf, signedInAt } from './unsaved'
 
-/** How long edits gather before they are sent as one batch (one change in the log). */
-const BATCH_MS = 60
 /** How often an open sheet asks whether someone else changed it. */
 const POLL_MS = 2000
+/** No answer after this long counts as none: the batch is sent again, and the server writes it once. */
+const ANSWER_MS = 30_000
+/** Edits on their way for longer than this are worth telling the person about. */
+const SLOW_MS = 3000
 
 export type EditorStatus = 'loading' | 'ready' | 'failed'
+/** `waiting`: edits have not reached the server and it is taking long, or nobody answers. */
+export type Saving = 'fine' | 'waiting'
+
+/** Commands that move cells, rows, columns or tabs: everything typed after one depends on it going through. */
+const reordering =
+  /^sheet\.command\.(insert-(row|col|multi|sheet|range)|append-row|remove-(row|col|sheet)|delete-range|move-(rows|cols|range)|copy-sheet|set-worksheet-(order|name|row-count|column-count))/
 
 type Options = {
   readonly container: HTMLElement
@@ -55,6 +65,7 @@ type Options = {
   readonly readOnly: boolean
   readonly mobile: boolean
   readonly onStatus: (s: EditorStatus) => void
+  readonly onSaving: (s: Saving) => void
 }
 
 type Univer = ReturnType<typeof createUniver>
@@ -91,24 +102,27 @@ function boot(container: HTMLElement, mobile: boolean): Univer {
 export class SheetEditor {
   private readonly univer: Univer
   private readonly opts: Options
-  private basis = 0
-  /** The newest version of this sheet this page has seen, its own writes included. */
-  private version = 0
-  private pending: WireMutation[] = []
-  private timer: ReturnType<typeof setTimeout> | null = null
-  private sending: Promise<void> | null = null
+  private readonly sync: SheetSync<Output<'sheet.load'>['workbook']>
+  private readonly hold: { release(): void }
+  private readonly screen = newScreenId()
+  private readonly place: Place
   /** True while the page itself replaces the workbook, so nothing it does is sent back. */
   private quiet = false
   private poller: ReturnType<typeof setInterval> | null = null
+  private slow: ReturnType<typeof setTimeout> | null = null
   private disposed = false
   private readonly dark = matchMedia('(prefers-color-scheme: dark)')
   private readonly onScheme = () => this.univer.univerAPI.toggleDarkMode(this.dark.matches)
   private readonly onVisible = () => {
-    if (document.visibilityState === 'visible') void this.poll()
+    if (document.visibilityState !== 'visible') return this.sync.flush()
+    this.sync.nudge()
+    void this.poll()
   }
+  private readonly onOnline = () => this.sync.nudge()
 
   constructor(opts: Options) {
     this.opts = opts
+    this.place = placeOf(opts.nodeId)
     this.univer = boot(opts.container, opts.mobile)
     const { univerAPI } = this.univer
     univerAPI.toggleDarkMode(this.dark.matches)
@@ -119,7 +133,19 @@ export class SheetEditor {
       const book = univerAPI.getActiveWorkbook()
       if (!book) return
       const m = capture(e.id, e.params, e.options?.onlyLocal === true, portOf(book.getWorkbook()))
-      if (m) this.enqueue(m)
+      if (m && !opts.readOnly) this.sync.record(m)
+    })
+    univerAPI.addEvent(univerAPI.Event.BeforeCommandExecute, (e) => {
+      if (this.quiet || this.disposed) return
+      if (this.sync.status !== 'offline' || !reordering.test(e.id)) return
+      e.cancel = true
+      notify(text.sheet.notWhileOffline.title, { type: 'warning', description: text.sheet.notWhileOffline.body })
+    })
+    this.sync = this.connect()
+    this.hold = holdPage(this.place, {
+      unsaved: () => this.sync.unsaved,
+      sendNow: () => this.sendNow(),
+      drained: () => this.sync.drained(),
     })
     window.ainaSheet = this
   }
@@ -130,13 +156,92 @@ export class SheetEditor {
 
   /** Whether everything typed so far has reached the server. */
   get settled() {
-    return this.pending.length === 0 && this.sending === null && this.timer === null
+    return !this.sync.unsaved && this.sync.state?.behind === false
+  }
+
+  private connect() {
+    const target = { projectId: this.opts.projectId, nodeId: this.opts.nodeId }
+    return new SheetSync<Output<'sheet.load'>['workbook']>({
+      send: async ({ basis, own, batch, mutations }) => {
+        // Not under someone else's name: these wait until the person who made them is back.
+        if (!signedInAt(this.place)) throw new ApiError({ code: 'unauthenticated', message: 'signed out' })
+        const r = await answered(
+          api.call('sheet.apply', {
+            ...target,
+            basis,
+            own: [...own],
+            screen: { id: this.screen, batch },
+            mutations: [...mutations],
+          }),
+        )
+        workspace.noteChanged()
+        return r
+      },
+      load: async () => {
+        const r = await answered(api.call('sheet.load', target))
+        return { basis: r.basis, version: r.version, content: r.workbook }
+      },
+      version: async () => (await answered(api.call('sheet.version', target))).version,
+      failureOf: failureKind,
+      show: (workbook) => {
+        const first = this.sync.state === null
+        this.show(workbook)
+        if (!first) workspace.noteChanged()
+      },
+      typing: () => this.typing(),
+      finishTyping: () => void this.finishTyping(),
+      tab: () => this.api.getActiveWorkbook()?.getActiveSheet().getSheetName() ?? '',
+      changed: () => this.onSync(),
+      loadFailed: reportFailure,
+      after: (ms, run) => {
+        const t = setTimeout(run, ms)
+        return () => clearTimeout(t)
+      },
+    })
+  }
+
+  private onSync() {
+    const { state, status, unsaved } = this.sync
+    if (state?.lost.length) {
+      addLosses(this.place, state.lost)
+      return this.sync.dismiss()
+    }
+    if (this.disposed) return
+    // Rows on the screen are not where the server has them; the reload that is under way mends it.
+    if (state?.stranded) this.api.getActiveWorkbook()?.setEditable(false)
+    if (!unsaved && this.slow) {
+      clearTimeout(this.slow)
+      this.slow = null
+    }
+    if (unsaved && !this.slow) this.slow = setTimeout(() => this.opts.onSaving('waiting'), SLOW_MS)
+    if (status !== 'saving') this.opts.onSaving(status === 'offline' ? 'waiting' : 'fine')
+  }
+
+  private typing() {
+    return !this.disposed && this.api.getActiveWorkbook()?.isCellEditing() === true
+  }
+
+  /** Ends typing in a cell as Enter does; Univer applies it, and records it, before this returns. */
+  private finishTyping(): Promise<unknown> | null {
+    return this.typing() ? (this.api.getActiveWorkbook()?.endEditingAsync(true) ?? null) : null
+  }
+
+  private sendNow() {
+    this.finishTyping()
+    this.sync.nudge()
   }
 
   async start() {
     this.opts.onStatus('loading')
     try {
-      await this.load()
+      // An earlier screen of this sheet may still be sending; loading first would show it without those.
+      const late = setTimeout(() => !this.disposed && this.opts.onSaving('waiting'), SLOW_MS)
+      await earlierEditsSent(this.place)
+      clearTimeout(late)
+      this.opts.onSaving('fine')
+      if (this.disposed) return
+      await this.sync.open()
+      if (this.disposed) return
       this.opts.onStatus('ready')
     } catch (error) {
       if (this.disposed) return
@@ -146,17 +251,25 @@ export class SheetEditor {
     }
     this.poller = setInterval(() => void this.poll(), POLL_MS)
     document.addEventListener('visibilitychange', this.onVisible)
+    window.addEventListener('online', this.onOnline)
   }
 
+  /** Takes the screen away. Edits not sent yet are still sent, and the page asks before closing on them. */
   dispose() {
+    const typed = this.finishTyping()
+    this.sync.close()
     this.disposed = true
-    if (this.timer) clearTimeout(this.timer)
+    this.hold.release()
     if (this.poller) clearInterval(this.poller)
+    if (this.slow) clearTimeout(this.slow)
     document.removeEventListener('visibilitychange', this.onVisible)
+    window.removeEventListener('online', this.onOnline)
     this.dark.removeEventListener('change', this.onScheme)
     this.opts.container.removeEventListener('pointerup', this.onPointerUp)
     if (window.ainaSheet === this) window.ainaSheet = undefined
-    this.univer.univer.dispose()
+    // Univer has recorded what was typed, and tidies up after its cell editor before this resolves.
+    if (typed) void typed.finally(() => this.univer.univer.dispose())
+    else this.univer.univer.dispose()
   }
 
   /**
@@ -194,10 +307,8 @@ export class SheetEditor {
     wait()
   }
 
-  /** Loads the server's sheet, keeping the open tab, the selection and the scroll position. */
-  private async load() {
-    const loaded = await api.call('sheet.load', { projectId: this.opts.projectId, nodeId: this.opts.nodeId })
-    if (this.disposed) return
+  /** Shows the server's sheet, keeping the open tab, the selection and the scroll position. */
+  private show(workbook: Output<'sheet.load'>['workbook']) {
     const { univerAPI } = this.univer
     const old = univerAPI.getActiveWorkbook()
     const sheet = old?.getActiveSheet()
@@ -208,10 +319,8 @@ export class SheetEditor {
     try {
       if (old) univerAPI.disposeUnit(old.getId())
       // The server's id is the node id; Univer keys units by it.
-      const book = univerAPI.createWorkbook(loaded.workbook as Parameters<typeof univerAPI.createWorkbook>[0])
+      const book = univerAPI.createWorkbook(workbook as Parameters<typeof univerAPI.createWorkbook>[0])
       book.setEditable(!this.opts.readOnly)
-      this.basis = loaded.basis
-      this.version = Math.max(loaded.version, this.version)
       const ws = keep && book.getSheetBySheetId(keep.tab) ? book.setActiveSheet(keep.tab) : null
       if (ws && keep) {
         const r = keep.range
@@ -233,83 +342,47 @@ export class SheetEditor {
     }
   }
 
-  private enqueue(m: WireMutation) {
-    if (this.opts.readOnly) return
-    this.pending.push(m)
-    if (this.timer) clearTimeout(this.timer)
-    this.timer = setTimeout(() => {
-      this.timer = null
-      void this.flush()
-    }, BATCH_MS)
-  }
-
-  private async flush() {
-    const inFlight = this.sending
-    if (inFlight) {
-      // The batch in flight sends the rest when it finishes.
-      await inFlight
-      return
-    }
-    if (!this.pending.length || this.disposed) return
-    const mutations = this.pending
-    this.pending = []
-    this.sending = this.send(mutations).finally(() => {
-      this.sending = null
-      if (this.pending.length && !this.timer) void this.flush()
-    })
-    await this.sending
-  }
-
-  private async send(mutations: WireMutation[]) {
-    try {
-      const r = await api.call('sheet.apply', {
-        projectId: this.opts.projectId,
-        nodeId: this.opts.nodeId,
-        basis: this.basis,
-        mutations,
-      })
-      this.version = Math.max(this.version, r.rev)
-      workspace.noteChanged()
-      if (r.current) this.basis = r.rev
-      // Someone else wrote in between: this page has not seen their edit yet.
-      else if (this.pending.length === 0) await this.reloadQuietly()
-    } catch (error) {
-      this.pending = []
-      if (this.timer) clearTimeout(this.timer)
-      this.timer = null
-      this.explain(error)
-      await this.reloadQuietly()
-    }
-  }
-
-  private explain(error: unknown) {
-    const f = failureOf(error)
-    if (f.code === 'conflict') {
-      notify(text.sheet.conflict, { type: 'warning', description: text.sheet.conflictBody, duration: 9000 })
-    } else if (f.code === 'invalid') {
-      const why = f.issues.map((i) => i.message).join('；') || f.message
-      notify(text.sheet.refused, { type: 'error', description: text.sheet.refusedBody(why), duration: 9000 })
-    } else reportFailure(error)
-  }
-
-  private async reloadQuietly() {
-    try {
-      await this.load()
-    } catch (error) {
-      if (!(error instanceof ApiError) || error.code !== 'network') reportFailure(error)
-    }
-  }
-
   private async poll() {
-    if (this.disposed || document.visibilityState !== 'visible' || !this.settled) return
-    try {
-      const { version } = await api.call('sheet.version', { projectId: this.opts.projectId, nodeId: this.opts.nodeId })
-      if (version <= this.version || !this.settled) return
-      if (this.univer.univerAPI.getActiveWorkbook()?.isCellEditing()) return
-      await this.load()
-      workspace.noteChanged()
-    } catch {
-      // The next tick tries again; a lasting failure shows up on the next write.
+    if (this.disposed || document.visibilityState !== 'visible') return
+    await this.sync.poll()
+  }
+}
+
+/** A random UUID. `crypto.randomUUID` is missing where Aina is opened over plain HTTP on a LAN address. */
+function newScreenId(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16))
+  b[6] = ((b[6] ?? 0) & 0x0f) | 0x40
+  b[8] = ((b[8] ?? 0) & 0x3f) | 0x80
+  return [...b].map((x, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + x.toString(16).padStart(2, '0')).join('')
+}
+
+/** The answer, or a failure like a lost connection when none comes. */
+function answered<T>(call: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new ApiError({ code: 'network', message: 'no answer' })), ANSWER_MS)
+    call.then(resolve, reject).finally(() => clearTimeout(t))
+  })
+}
+
+function failureKind(error: unknown): Failure {
+  if (!(error instanceof ApiError)) return { kind: 'internal', message: String(error) }
+  const f = error.failure
+  switch (f.code) {
+    case 'network':
+    case 'unauthenticated':
+      return { kind: 'unanswered' }
+    case 'internal':
+      return { kind: 'internal', message: f.message }
+    case 'conflict':
+      return { kind: 'refused', why: { code: 'conflict' }, final: false }
+    case 'invalid': {
+      const message = f.issues.map((i) => i.message).join('；') || f.message
+      return { kind: 'refused', why: { code: 'refused', message }, final: false }
     }
+    case 'not_allowed':
+      return { kind: 'refused', why: { code: 'refused', message: f.message }, final: false }
+    default:
+      // The sheet is gone, or this person may not write any more: nothing they send will be taken.
+      return { kind: 'refused', why: { code: 'refused', message: f.message }, final: true }
   }
 }

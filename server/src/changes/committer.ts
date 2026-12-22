@@ -66,6 +66,12 @@ export interface WriteTx extends ReadView {
    */
   changed(): boolean
   /**
+   * Versions the caller wrote itself after its basis, on top of what it had read. A row last changed by
+   * one of them is not news to the caller. It is trusted as far as `basis` is: both only say what the
+   * caller has seen, and claiming too much overwrites only what it could have overwritten anyway.
+   */
+  ownRevs(revs: readonly Rev[]): void
+  /**
    * What the change log shows for this write besides its rows, as JSON (a sheet records the A1
    * addresses it wrote, which the rows' stable ids cannot tell a reader). The last call wins.
    */
@@ -133,6 +139,7 @@ export function commit<T>(
   startView.view.nodes()
   const live = createView(db, handle.visibility)
   const touched = new Map<string, Touched>()
+  const own = new Set<number>()
   let detail: ChangeDetail | null = null
 
   const touch = (table: AnyTable, keyCells: Cell[]): Touched => {
@@ -217,6 +224,9 @@ export function commit<T>(
       if (erased.derived) throw new Error(`depend: ${table.name} is derived and has no versions`)
       touch(erased, keyValues(table, key))
     },
+    ownRevs: (revs) => {
+      for (const r of revs) own.add(r)
+    },
     changed: () =>
       [...touched.values()].some((t) => t.written && !sameContent(t.table, t.before, select(db, t.table, t.keyCells))),
     detail: (value) => {
@@ -289,7 +299,7 @@ export function commit<T>(
       const stale: ConflictRow[] = []
       for (const t of touched.values()) {
         const effective = Math.max(t.version, floor)
-        if (effective <= basis) continue
+        if (effective <= basis || own.has(effective)) continue
         stale.push({
           table: t.table.name,
           key: t.keyCells,

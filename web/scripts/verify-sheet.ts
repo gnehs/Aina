@@ -29,8 +29,8 @@ const BASE = `http://localhost:${PORT}`
 const PROJECT = '家庭旅行'
 const AGENT = 'Rakazo'
 
-/** Statuses the app gets on purpose: a refused write (409 conflict, 400 invalid). */
-const EXPECTED_HTTP = /Failed to load resource: the server responded with a status of (400|409)/
+/** Answers the app gets on purpose: a refused write (409 conflict, 400 invalid), or none while a step cuts the connection. */
+const EXPECTED_HTTP = /Failed to load resource: (the server responded with a status of (400|409)|net::ERR_FAILED)/
 
 const PUBLISH: Record<string, string> = {
   'typed-formula': 'sheet-formula',
@@ -161,6 +161,19 @@ async function dismissToasts(page: Page) {
     .catch(() => {})
 }
 
+/** The notice of an edit that was not saved, with the cell and the value in it. */
+async function expectLost(page: Page, a1: string, value: string) {
+  const line = page.locator('.sheet-lost dl > div', { hasText: `!${a1}` })
+  await line.waitFor({ timeout: 8000 })
+  const text = await line.innerText()
+  assert(text.includes(value), `${a1} is listed with what was typed: ${text}`)
+}
+
+async function dismissLost(page: Page) {
+  await page.locator('.sheet-lost').getByRole('button', { name: '知道了' }).click()
+  await page.locator('.sheet-lost').waitFor({ state: 'detached' })
+}
+
 /** One action through the same endpoint the app uses, as the signed-in person. */
 async function call(page: Page, name: string, input: unknown): Promise<{ status: number; body: string }> {
   return page.evaluate(
@@ -256,7 +269,7 @@ async function step(name: string, fn: () => Promise<void>) {
     steps.push({ step: name, ok: true })
   } catch (e) {
     broken = true
-    steps.push({ step: name, ok: false, detail: (e as Error).message.replace(/\s+/g, ' ').slice(0, 300) })
+    steps.push({ step: name, ok: false, detail: (e as Error).message.replace(/\s+/g, ' ').slice(0, 900) })
   }
 }
 
@@ -491,10 +504,10 @@ try {
     await ann.page.keyboard.press('Enter')
     await settled(ann.page)
     await other.page.keyboard.press('Enter')
-    await other.page.getByText('別人剛改過這張試算表').first().waitFor({ timeout: 8000 })
+    await expectLost(other.page, 'E4', '後')
     await waitCell(other.page, 'E4', '先', 8000)
     await shot(other.page, 'conflict-same-cell')
-    await dismissToasts(other.page)
+    await dismissLost(other.page)
   })
 
   await step('一邊插入列之後，另一邊照舊位置寫入被退回並說明', async () => {
@@ -507,15 +520,122 @@ try {
     await ann.page.evaluate(() => window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().insertRowBefore(0))
     await settled(ann.page)
     await other.page.keyboard.press('Enter')
-    await other.page.getByText('別人剛改過這張試算表').first().waitFor({ timeout: 8000 })
-    await other.page.getByText('插入、刪除了列欄').first().waitFor()
+    await expectLost(other.page, 'F3', '舊位置')
     await settled(other.page)
     const f = await cell(other.page, 'F3')
     const f4 = await cell(other.page, 'F4')
     assert(f.v !== '舊位置' && f4.v !== '舊位置', `the refused write is gone: ${JSON.stringify([f, f4])}`)
     await waitCell(other.page, 'A3', '機票', 4000)
     await shot(other.page, 'conflict-moved-row')
+    await dismissLost(other.page)
+  })
+
+  await step('別人改了別處，自己連續改同一格都存到；重新載入途中改的格子撞到別人會看得到', async () => {
+    await settled(ann.page)
+    await settled(other.page)
+    // Slow enough that both edits below happen on the old screen.
+    await other.page.route('**/api/actions/sheet.load', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      // The step may have stopped slowing loads down meanwhile.
+      await route.continue().catch(() => {})
+    })
+    await typeInto(ann.page, 'H8', '安的')
+    await settled(ann.page)
+    await typeInto(other.page, 'G8', '第一次')
+    await other.page.waitForTimeout(250)
+    await typeInto(other.page, 'G8', '第二次')
+    await other.page.waitForTimeout(250)
+    await typeInto(other.page, 'H8', '沒看到安的')
+    await expectLost(other.page, 'H8', '沒看到安的')
+    assert(!(await other.page.locator('.sheet-lost').innerText()).includes('第二次'), 'only the collision is lost')
+    await other.page.unroute('**/api/actions/sheet.load')
+    await waitCell(other.page, 'H8', '安的', 8000)
+    await waitCell(ann.page, 'G8', '第二次', 8000)
+    assert((await cell(ann.page, 'H8')).v === '安的', 'nothing was overwritten')
+    await dismissLost(other.page)
+  })
+
+  await step('斷線時修改留著、不能搬動列欄，連上後全部存到；回應遺失的不會寫兩次', async () => {
+    await settled(other.page)
+    const writes = '**/api/actions/sheet.*'
+    const wrote = async () =>
+      JSON.parse((await call(ann.page, 'history.list_changes', { projectId, limit: 200 })).body).value.changes.filter(
+        (c: { action: string }) => c.action === 'sheet.apply',
+      ).length
+    const before = await wrote()
+    await other.page.route(writes, (route) => route.abort())
+    await typeInto(other.page, 'G9', '斷線一')
+    await other.page.locator('.sheet-waiting').waitFor({ timeout: 8000 })
+    await typeInto(other.page, 'G10', '斷線二')
+    const rowsBefore = await other.page.evaluate(() =>
+      window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().getMaxRows(),
+    )
+    await other.page.evaluate(() => {
+      try {
+        window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().insertRowBefore(0)
+      } catch {
+        // Univer throws when a command is cancelled from outside its own menus.
+      }
+    })
+    await other.page.getByText('先不要搬動列、欄').first().waitFor()
+    const rowsAfter = await other.page.evaluate(() =>
+      window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().getMaxRows(),
+    )
+    assert(rowsAfter === rowsBefore, `no row was inserted: ${rowsBefore} → ${rowsAfter}`)
+    await shot(other.page, 'offline')
+    await other.page.unroute(writes)
+    await settled(other.page)
+    await waitCell(ann.page, 'G9', '斷線一', 8000)
+    await waitCell(ann.page, 'G10', '斷線二', 8000)
+    await other.page.locator('.sheet-waiting').waitFor({ state: 'detached' })
+    assert((await wrote()) - before <= 2, 'each edit was written once')
+
+    // The server writes it, the answer never arrives.
+    let dropped = 0
+    await other.page.route('**/api/actions/sheet.apply', async (route) => {
+      if (dropped++ > 0) return route.continue()
+      await route.fetch()
+      await route.abort()
+    })
+    const count = await wrote()
+    await other.page.evaluate(() => window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().insertRowBefore(10))
+    await settled(other.page)
+    await other.page.unroute('**/api/actions/sheet.apply')
+    assert(dropped === 2 && (await wrote()) === count + 1, `sent ${dropped} times, written ${(await wrote()) - count}`)
+    assert((await other.page.locator('.sheet-lost').count()) === 0, 'and not reported as lost')
+    await other.page.evaluate(() => window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().deleteRows(10, 1))
+    await settled(other.page)
     await dismissToasts(other.page)
+  })
+
+  await step('打完馬上離開，連還沒按 Enter 的都存到；斷線時關閉頁面會先問', async () => {
+    const away = other.page.getByRole('navigation', { name: '側邊欄' }).getByText(PROJECT, { exact: true }).first()
+    await typeInto(other.page, 'G11', '馬上離開')
+    await away.click()
+    await other.page.locator('.sheet-host').waitFor({ state: 'detached' })
+    await waitCell(ann.page, 'G11', '馬上離開', 8000)
+    await other.page.goBack()
+    await settled(other.page)
+    await waitCell(other.page, 'G11', '馬上離開')
+    const p = await cellPoint(other.page, 'G12')
+    await other.page.mouse.click(p.x, p.y)
+    await other.page.waitForTimeout(80)
+    await other.page.keyboard.type('沒按 Enter', { delay: 15 })
+    await away.click()
+    await waitCell(ann.page, 'G12', '沒按 Enter', 8000)
+    await other.page.goBack()
+    await settled(other.page)
+
+    await other.page.route('**/api/actions/sheet.apply', (route) => route.abort())
+    await typeInto(other.page, 'G13', '還在路上')
+    const asked = other.page.waitForEvent('dialog', { timeout: 8000 })
+    await other.page.close({ runBeforeUnload: true })
+    const dialog = await asked
+    assert(dialog.type() === 'beforeunload', `asked before closing: ${dialog.type()}`)
+    await dialog.dismiss()
+    await other.page.unroute('**/api/actions/sheet.apply')
+    await settled(other.page)
+    await waitCell(ann.page, 'G13', '還在路上', 8000)
   })
 
   await step('建立還原點、修改、倒回，內容回來', async () => {
