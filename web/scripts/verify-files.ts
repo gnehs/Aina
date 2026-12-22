@@ -976,6 +976,14 @@ try {
     assert((await saved()).includes('小安的版本.txt'), 'and is saved the second time')
 
     await fromMenu('附件.txt', '搬移…')
+    await page.getByRole('dialog').waitFor()
+    await page.mouse.move(0, 0)
+    await page.keyboard.press('Escape')
+    await page.getByRole('dialog').waitFor({ state: 'hidden' })
+    const back = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))
+    assert(back === '「附件.txt」的動作', `closing the move dialog goes back to the file's menu button: ${back}`)
+
+    await fromMenu('附件.txt', '搬移…')
     await page.keyboard.type('小安放的')
     await byBob('files.move', { fileIds: [await idOf('附件.txt')], folder: 'Bob 放的' })
     await page.waitForTimeout(5500)
