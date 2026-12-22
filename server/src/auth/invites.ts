@@ -41,7 +41,8 @@ function addCredential(aina: AinaDb, userId: UserId, credential: FirstCredential
   }
   if (credential.kind === 'sso') {
     const { issuer, subject, label } = credential
-    aina.identities.link({ issuer, subject, label, userId, at: now.toISOString() })
+    // An admin's invite or reset link: allowed by hand, whatever groups they are in.
+    aina.identities.link({ issuer, subject, label, userId, joinedBy: null, at: now.toISOString() })
     return { kind: 'sso' }
   }
   const passkeyId = aina.insertPasskey({ ...credential.passkey, userId, name: credential.name, at: now.toISOString() })

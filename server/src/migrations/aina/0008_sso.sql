@@ -7,6 +7,9 @@ CREATE TABLE sso_identities (
   subject      TEXT NOT NULL,                    -- ID token 的 sub
   user_id      TEXT NOT NULL REFERENCES users(id),
   label        TEXT,                             -- 在身分服務的帳號名稱，只給人看
+  -- 帳號靠哪個條件自動建立：允許的群組、管理員群組、SCIM 名冊。之後每次登入都要再符合同一個條件。
+  -- NULL：有人明確允許（邀請、重設連結，或本人在帳號設定連結），不受群組限制。
+  joined_by    TEXT CHECK (joined_by IN ('group', 'admin_group', 'directory')),
   created_at   TEXT NOT NULL,
   last_used_at TEXT,
   unlinked_at  TEXT,

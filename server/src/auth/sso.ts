@@ -5,6 +5,7 @@ import { text } from '../core/text'
 import { isPast } from '../core/time'
 import { changeAdmin } from '../store/account-state'
 import type { AinaDb, SecurityActor } from '../store/aina-db'
+import type { JoinedBy } from '../store/identities'
 import { acceptInvite, completeReset } from './invites'
 import type { Limits } from './limits'
 import { type Client, describeDevice, randomSecret, startLogin } from './logins'
@@ -18,7 +19,10 @@ export type SsoConfig = {
   readonly clientSecret: string | null
   /** What the button calls the identity service. */
   readonly name: string
-  /** People in this group get an account at their first login. null: they need an invite, or to be in the directory. */
+  /**
+   * People in this group get an account at their first login, and have to be in it at the later ones.
+   * null: they need an invite, or to be in the directory.
+   */
   readonly group: string | null
   /** Whoever is in this group is an admin, decided again at every SSO login. null: SSO leaves admins alone. */
   readonly adminGroup: string | null
@@ -53,8 +57,8 @@ type Flow = z.infer<typeof FlowSchema>
 export type SsoPurpose = Flow['purpose']
 
 /**
- * not_allowed covers a disabled account, someone outside the group, and someone the directory has
- * turned off. They get the same answer, so it never says whether an account exists.
+ * not_allowed covers a disabled account, someone outside the group or no longer in it, and someone the
+ * directory has turned off. They get the same answer, so it never says whether an account exists.
  */
 export type SsoFailure =
   | 'unavailable'
@@ -186,12 +190,34 @@ export function createSso(
     if (config.adminGroup !== null) changeAdmin(aina, userId, inGroup(identity, config.adminGroup), service, at)
   }
 
-  /** Whether someone without an account may get one by logging in. */
-  const mayJoin = (identity: OidcIdentity): boolean => {
+  const inDirectory = (identity: OidcIdentity) =>
+    aina.directory.personBySubject(config.issuer, identity.subject) !== null
+
+  /** What lets someone without an account get one by logging in, or null when nothing does. */
+  const joining = (identity: OidcIdentity): JoinedBy | null => {
+    const member = inGroup(identity, config.group)
     // Before there is any account, only an admin may be the first: anyone else would use up the setup link.
-    if (aina.userCount() === 0) return inGroup(identity, config.adminGroup)
-    if (config.group !== null) return inGroup(identity, config.group)
-    return aina.directory.personBySubject(config.issuer, identity.subject) !== null
+    if (aina.userCount() === 0) {
+      if (!inGroup(identity, config.adminGroup)) return null
+      return member ? 'group' : 'admin_group'
+    }
+    if (config.group !== null) return member ? 'group' : null
+    return inDirectory(identity) ? 'directory' : null
+  }
+
+  /**
+   * Whether what made the account still holds. A group that is no longer configured asks nothing of
+   * anyone: taking the setting away must not lock out everyone who came in by it.
+   */
+  const stillMeets = (joinedBy: JoinedBy, identity: OidcIdentity): boolean => {
+    switch (joinedBy) {
+      case 'group':
+        return config.group === null || inGroup(identity, config.group)
+      case 'admin_group':
+        return config.adminGroup === null || inGroup(identity, config.adminGroup) || inGroup(identity, config.group)
+      case 'directory':
+        return inDirectory(identity)
+    }
   }
 
   type Finished = { readonly secret: string | null } | { readonly reason: SsoFailure }
@@ -208,13 +234,19 @@ export function createSso(
     let userId: UserId
     if (linked) {
       userId = linked.userId
+      if (linked.joinedBy !== null && !stillMeets(linked.joinedBy, identity)) {
+        // The account stays, with whatever else opens it, but not as an admin the group no longer names.
+        if (!inGroup(identity, config.adminGroup)) followAdminGroup(userId, identity, at)
+        return { reason: 'not_allowed' }
+      }
       aina.identities.touch(linked.id, label, at)
     } else {
-      if (!mayJoin(identity)) return { reason: 'not_allowed' }
+      const joinedBy = joining(identity)
+      if (!joinedBy) return { reason: 'not_allowed' }
       const username = usernameFrom(aina, identity.username)
       const name = displayNameFrom(identity, username)
       userId = aina.createUser({ username, name, timezone: purpose.timezone }).userId
-      aina.identities.link({ issuer: config.issuer, subject: identity.subject, userId, label, at })
+      aina.identities.link({ issuer: config.issuer, subject: identity.subject, userId, label, joinedBy, at })
     }
     followAdminGroup(userId, identity, at)
     // Logging in again in the same browser replaces its login instead of leaving one nobody can use.
@@ -238,7 +270,11 @@ export function createSso(
     if (aina.identities.ofUser(config.issuer, userId)) return { reason: 'already_linked' }
     const at = now.toISOString()
     const label = identity.username ?? null
-    aina.identities.link({ issuer: config.issuer, subject: identity.subject, userId, label, at })
+    const { issuer } = config
+    const { subject } = identity
+    // Unlinking and linking the same person again does not turn a group's member into someone allowed by hand.
+    const joinedBy = aina.identities.joinedBefore(issuer, subject, userId)
+    aina.identities.link({ issuer, subject, userId, label, joinedBy, at })
     const device = describeDevice(from.client.userAgent)
     aina.addSecurityEvent(userId, { kind: 'sso_linked', by: { kind: 'self' }, device, ip: from.client.ip, label }, at)
     return { secret: null }
@@ -246,6 +282,13 @@ export function createSso(
 
   const credentialOf = (identity: OidcIdentity) =>
     ({ kind: 'sso', issuer: config.issuer, subject: identity.subject, label: identity.username ?? null }) as const
+
+  /** An invite or a reset link just linked this person and logged them in: the admin group counts there too. */
+  function entered(secret: string, identity: OidcIdentity, now: Date): Finished {
+    const userId = aina.identities.bySubject(config.issuer, identity.subject)?.userId
+    if (userId) followAdminGroup(userId, identity, now.toISOString())
+    return { secret }
+  }
 
   function finish(purpose: SsoPurpose, identity: OidcIdentity, from: Returning, now: Date): Finished {
     // Unlinking first, or coming in through another door, is no way around having been turned off.
@@ -262,13 +305,11 @@ export function createSso(
         const r = acceptInvite(aina, purpose.token, purpose.account, credentialOf(identity), from.client, {}, now)
         if (!r) return { reason: 'expired' }
         if (!r.ok) return { reason: r.reason === 'taken' ? 'username_taken' : 'linked_elsewhere' }
-        const userId = aina.identities.bySubject(config.issuer, identity.subject)?.userId
-        if (userId) followAdminGroup(userId, identity, now.toISOString())
-        return { secret: r.secret }
+        return entered(r.secret, identity, now)
       }
       case 'reset': {
         const secret = completeReset(aina, purpose.token, credentialOf(identity), from.client, {}, now)
-        return secret ? { secret } : { reason: 'linked_elsewhere' }
+        return secret ? entered(secret, identity, now) : { reason: 'linked_elsewhere' }
       }
     }
   }
