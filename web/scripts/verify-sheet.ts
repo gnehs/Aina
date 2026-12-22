@@ -201,12 +201,16 @@ async function tool(client: Client, name: string, args: Record<string, unknown>)
   return JSON.parse(text) as { ok: boolean; value?: Record<string, unknown>; error?: { code: string } }
 }
 
-/** Waits until the editor on this page is loaded and has sent everything typed so far. */
+/**
+ * Waits until the editor on this page takes typing and has sent everything typed so far. The grid shows about
+ * 150 ms before Univer's hidden input is there; nobody clicks and types that fast, this script does.
+ */
 async function settled(page: Page) {
   await page.waitForFunction(
     () =>
       window.ainaSheet?.settled === true &&
       !document.querySelector('.sheet-overlay') &&
+      document.getElementById('__editor___INTERNAL_EDITOR__DOCS_NORMAL') !== null &&
       [...document.querySelectorAll('.sheet-host canvas')].some((c) => c.clientWidth > 200 && c.clientHeight > 200),
     null,
     { timeout: 15000 },

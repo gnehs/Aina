@@ -12,6 +12,7 @@ import { dataAttrs } from '../dom'
 import { useMediaQuery } from '../hooks'
 import { InlineRename } from '../InlineRename'
 import { NodeIcon, ProjectIcon } from '../icons'
+import { preloadKind } from '../kinds/registry'
 import { rowMenu, setPanel } from '../overlays'
 import { nodeTree, type RowMeta, type RowMoveDetails } from '../tree/node-tree'
 import { holdToDrag } from './long-press'
@@ -235,6 +236,7 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
           payload={{ key: rowKey, mode: 'all' }}
           className="tree-row-inner"
           disabled={touch}
+          onPointerEnter={() => node && preloadKind(node.kind)}
           onPointerDown={(e: PointerEvent<HTMLElement>) => {
             if (!node || readOnly || isRenaming || (e.target as HTMLElement).closest('[data-no-press]')) return
             holdToDrag(e.nativeEvent, (down) => ctx.handle.api.reorder.pointerdown(down, rowKey))

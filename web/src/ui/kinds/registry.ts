@@ -1,14 +1,19 @@
-import { type ComponentType, type LazyExoticComponent, lazy } from 'react'
 import { isNodeKind, type NodeKind } from '../../domain'
+import { type Chunk, chunk, preload } from '../OnDemand'
 
 /**
  * One chunk per kind, loaded when a node of that kind opens. Heavy editors (the spreadsheet alone is
- * ~2.9 MB gzipped) must never land in the shell's own bundle: add them here, not as static imports.
+ * 1.4 MB compressed) must never land in the shell's own bundle: add them here, not as static imports.
  */
-export const kindViews: Record<NodeKind, LazyExoticComponent<ComponentType>> = {
-  doc: lazy(() => import('./doc')),
-  sheet: lazy(() => import('./sheet')),
-  database: lazy(() => import('./database')),
+export const kindViews: Record<NodeKind, Chunk> = {
+  doc: chunk(() => import('./doc')),
+  sheet: chunk(() => import('./sheet')),
+  database: chunk(() => import('./database')),
+}
+
+/** Fetches a kind's editor ahead of the click that will most likely follow. */
+export const preloadKind = (kind: string) => {
+  if (isNodeKind(kind)) preload(kindViews[kind])
 }
 
 /**

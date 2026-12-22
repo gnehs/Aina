@@ -757,6 +757,7 @@ try {
         () =>
           window.ainaSheet?.settled === true &&
           !document.querySelector('.sheet-overlay') &&
+          document.getElementById('__editor___INTERNAL_EDITOR__DOCS_NORMAL') !== null &&
           [...document.querySelectorAll('.sheet-host canvas')].some((c) => c.clientWidth > 200 && c.clientHeight > 200),
         null,
         { timeout: 15000 },

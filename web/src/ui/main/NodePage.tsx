@@ -1,25 +1,23 @@
-import { Suspense } from 'react'
 import { isNodeKind, isReadOnly, type Project, type TreeNode } from '../../domain'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { InlineRename } from '../InlineRename'
 import { fillsMain, kindViews } from '../kinds/registry'
+import { OnDemand } from '../OnDemand'
 
 export function NodePage({ node, project }: { node: TreeNode; project: Project }) {
   const renaming = useWorkspace((s) => s.renaming)
   const readOnly = isReadOnly(project)
   const editing = renaming?.id === node.id && renaming.where === 'title'
-  const View = isNodeKind(node.kind) ? kindViews[node.kind] : null
+  const view = isNodeKind(node.kind) ? kindViews[node.kind] : null
 
-  if (View && fillsMain(node.kind)) {
+  if (view && fillsMain(node.kind)) {
     return (
       <article className="page-fill" aria-labelledby="page-title">
         <h1 id="page-title" className="visually-hidden">
           {node.title}
         </h1>
-        <Suspense fallback={<p className="page-fill-loading muted">{text.main.loading}</p>}>
-          <View />
-        </Suspense>
+        <OnDemand key={node.kind} of={view} fallback={<p className="page-fill-loading muted">{text.main.loading}</p>} />
       </article>
     )
   }
@@ -52,10 +50,8 @@ export function NodePage({ node, project }: { node: TreeNode; project: Project }
           )}
         </h1>
       )}
-      {View ? (
-        <Suspense fallback={<p className="muted">{text.main.loading}</p>}>
-          <View />
-        </Suspense>
+      {view ? (
+        <OnDemand key={node.kind} of={view} fallback={<p className="muted late">{text.main.loading}</p>} />
       ) : null}
     </article>
   )

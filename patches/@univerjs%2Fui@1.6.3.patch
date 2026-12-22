@@ -1,0 +1,13 @@
+diff --git a/lib/es/index.js b/lib/es/index.js
+index 00594b564daa469040a290b29dfae387a5085bc3..d564698306146ddf996908d774aa90e5bf81ac95 100644
+--- a/lib/es/index.js
++++ b/lib/es/index.js
+@@ -26199,7 +26199,7 @@ var SingleUnitUIController = class extends Disposable {
+ 					this._steadyTimeout = window.setTimeout(() => {
+ 						this._lifecycleService.stage = LifecycleStages.Steady;
+ 					}, STEADY_TIMEOUT);
+-				}, 300);
++				}, 0);
+ 			} catch (error) {
+ 				clearTimeout(this._steadyTimeout);
+ 				clearTimeout(this._renderTimeout);
