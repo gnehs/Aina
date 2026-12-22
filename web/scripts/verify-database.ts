@@ -1141,6 +1141,30 @@ try {
     await dismissToasts(page)
   })
 
+  await step('日期欄看得懂「4/1」；看不懂的字會說沒有存進去', async () => {
+    const { page } = ann
+    const it = await situation(page, '日期', [{ 名稱: '清水寺', 日期: '2025-12-31' }, { 名稱: '嵐山' }])
+    const field = panel(page).getByLabel('日期', { exact: true })
+    const elsewhere = () => page.mouse.click(1000, 700)
+    await (await cell(page, 1, '日期')).click()
+    await field.fill('過幾天')
+    await elsewhere()
+    await page.locator('.toast').getByText('「過幾天」沒有存進去').waitFor()
+    same('the old date stays', (await it.cells())[0]?.日期, '2025-12-31')
+    await dismissToasts(page)
+    await panel(page).waitFor({ state: 'detached' })
+    await (await cell(page, 1, '日期')).click()
+    await field.fill('4/1')
+    await elsewhere()
+    await until('in the year the cell has', async () => (await cellText(page, 1, '日期')).startsWith('2025/4/1 '))
+    await panel(page).waitFor({ state: 'detached' })
+    await (await cell(page, 2, '日期')).click()
+    await field.fill('４月２日 9:30')
+    await page.keyboard.press('Enter')
+    const year = new Date().getFullYear()
+    await until('else in this one', async () => (await it.cells())[1]?.日期 === `${year}-04-02T09:30`)
+  })
+
   await step('確認要清掉幾格的時候別人又填了值：先更新數字再問一次，不會多清', async () => {
     const { page } = ann
     const it = await situation(page, '確認', [{ 名稱: 'a', 日期: '2026-01-01' }, { 名稱: 'b' }, { 名稱: 'c' }])

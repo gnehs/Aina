@@ -29,6 +29,7 @@ import {
   sameValue,
 } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
+import { inYear } from './dates'
 import { CellContent, Chip } from './values'
 
 const t = text.database.edit
@@ -264,7 +265,7 @@ export function DatePanel(props: EditorProps) {
 
   const whole = (d: string, on: boolean, at: string) => (d ? (on ? `${d}T${at || '09:00'}` : d) : null)
   const read = (words: string) => {
-    const r = readCell(words, column)
+    const r = readCell(inYear(words, day.slice(0, 4) || new Date().getFullYear()), column)
     return r.ok && (r.value === null || typeof r.value === 'string') ? r.value : undefined
   }
   const { wrong, setWrong, commit, finish } = useEditing(props, {
