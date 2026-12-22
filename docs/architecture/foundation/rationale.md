@@ -399,7 +399,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 164. **上傳的內容和 Aina 同一個來源，靠回應的標頭讓它不能執行。** 只有一份寫死的清單（點陣圖、影片、音訊、PDF）會用自己的型別直接顯示，而且型別是伺服器看內容判斷的。其他一律是 `application/octet-stream` 加 `attachment`，包括 HTML、SVG、XML 和純文字。每個回應都有 `nosniff`、`Content-Security-Policy: default-src 'none'; frame-ancestors 'self'; sandbox`、`Cross-Origin-Resource-Policy: same-origin`、`Referrer-Policy: no-referrer`。
     - 全站的 CSP 沒有改。PDF 用 `<iframe>` 指到同源的網址，原本的 `default-src 'self'` 就允許。文字和程式碼由頁面 `fetch` 後當成文字節點放進去，不經過 HTML。
     - 檔案回應是 `private, no-cache` 加上以雜湊當 `ETag`：瀏覽器可以留副本，但每次用之前都要問，問的時候會重新檢查權限。有期限的網址是 `no-store`。
-165. **有期限的網址綁在產生它的登入或 token 上。** 網址裡是簽章過的「專案、檔案、版本、雜湊、哪一個登入或 token、期限」，沒有任何能登入的東西。每次使用時用 `auth/grantee.ts` 的 `resumeSession` 變回那個登入現在的 Session，再走一次 `Gate.open`。所以登出、撤銷 token、停用帳號、移出專案，任何一個都讓網址立刻失效，不用另外記一份「已撤銷的網址」。簽章金鑰是 `aina.db` 裡隨機產生的一把，只給這件事用。
+165. **有期限的網址綁在產生它的登入或 token 上。** 網址裡是簽章過的「專案、檔案、版本、雜湊、哪一個登入或 token、期限」，沒有任何能登入的東西。每次使用時用 `auth/grantee.ts` 的 `resumeSession` 變回那個登入現在的 Session，再走一次 `Gate.open`。所以登出、撤銷 token、停用帳號、移出專案，任何一個都讓網址立刻失效，不用另外記一份「已撤銷的網址」。上傳進行中也一樣：收完之後、算雜湊之前，以及寫清單之前，各再變回一次 Session，變不回來就當作這個上傳不存在，內容不進清單。網頁的上傳也走同一段（`seal`）。簽章金鑰是 `aina.db` 裡隨機產生的一把，只給這件事用。
     - 上傳網址另外帶一個隨機的密碼，伺服器只存它的雜湊。網址固定了專案、資料夾和檔名，也記下產生時那個名字是哪個檔案的第幾版；用的時候對不上就拒絕。15 分鐘只管開始使用：開始傳的那一刻，期限就改成和一般上傳一樣的 24 小時閒置，並先寫進 `.json`，所以傳超過 15 分鐘的檔案收得下來，中途重新啟動也能重傳。上傳中斷時同一個網址可以從頭再傳，成功後立刻作廢。
     - 用過、過期、被撤銷、亂編的網址，回應完全相同。
 166. **上傳以外的請求維持 128 MiB 上限，而且先檢查身分才讀內容。** `Bun.serve` 的 `maxRequestBodySize` 只有一個值，要收 2 GB 的檔案就得調高，而其他路由都把內容讀進記憶體。上限在 `adapters/http.ts` 每個路由讀內容的地方套用，數字在 `adapters/body.ts` 的 `bodyLimit`，超過回 413：

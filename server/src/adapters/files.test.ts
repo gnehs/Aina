@@ -385,6 +385,39 @@ test('fifteen minutes are for starting: a link in use lasts as long as bytes kee
   w.close()
 })
 
+test('an upload whose login or token ended while it arrived is not listed', async () => {
+  const { w, ann, projectId, files } = await setup()
+  /** The content arrives whole, and before it ends `then` happens. */
+  const body = (content: string, then: () => Promise<unknown>) => {
+    let sent = false
+    return new ReadableStream<Uint8Array>(
+      {
+        async pull(c) {
+          if (!sent) c.enqueue(bytesOf(content))
+          else await then().then(() => c.close())
+          sent = true
+        },
+      },
+      { highWaterMark: 0 },
+    )
+  }
+  const missing = await files.send(`up_${'0'.repeat(26)}`, 0, 'abc')
+  const { uploadId } = await files.start('a.txt', 3)
+  const logOut = () => w.ok(ann.session, 'account.logout_others', {})
+  expect(await files.send(uploadId, 0, body('abc', logOut))).toEqual(missing)
+
+  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] })
+  const session = w.agentSession(agent)
+  const { url } = await w.ok<Link>(session, 'files.upload_url', { projectId, name: 'b.txt', reason: '測試' })
+  const tokenId = session.actor.kind === 'agent' ? session.actor.tokenId : ''
+  const revoke = () => w.ok(ann.session, 'agents.revoke_token', { tokenId })
+  const res = await files.curl(url, { method: 'PUT', body: body('abc', revoke) })
+  expect([res.status, await res.text()]).toEqual([404, await (await files.curl(url, { method: 'PUT' })).text()])
+  expect((await w.ok<{ total: number }>(ann.session, 'files.list', { projectId })).total).toBe(0)
+  expect(readdirSync(join(w.dir, 'projects', projectId, 'blobs'))).toEqual([])
+  w.close()
+})
+
 test('a signed download link opens that one version and cannot be altered', async () => {
   const { w, ann, projectId, files } = await setup()
   const f = await files.upload('a.txt', '第一版')
