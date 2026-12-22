@@ -1,0 +1,101 @@
+import { afterEach, expect, test } from 'bun:test'
+import type { OpenedAddress } from '../core/reach'
+import { createReceiver, type Receiver } from '../testing/receiver'
+import { createMask } from './mask'
+import { createOutbound, type OutRequest } from './outbound'
+
+const running: Receiver[] = []
+afterEach(() => {
+  for (const r of running.splice(0)) r.stop()
+})
+function receiver() {
+  const r = createReceiver()
+  running.push(r)
+  return r
+}
+const get = (url: string, more: Partial<OutRequest> = {}): OutRequest => ({
+  ...{ method: 'GET', url, headers: {}, body: null, secret: null, mask: null, follow: true },
+  mayGo: () => true,
+  ...more,
+})
+/** Names lead where the test says. Nothing here leaves this machine: what is public must be refused first. */
+const outbound = (dns: Record<string, string>, more: Partial<Parameters<typeof createOutbound>[0]> = {}) =>
+  createOutbound({
+    own: [{ host: 'aina.example.com', port: 443 }],
+    allowPrivate: [],
+    opened: () => [],
+    resolve: async (h) => (dns[h] ? [dns[h]] : [h]),
+    ...more,
+  })
+
+test('this machine, the network inside, cloud metadata and aina itself are out of reach, by address and by name', async () => {
+  const { send } = outbound({
+    'local.example.com': '127.0.0.1',
+    'inside.example.com': '192.168.1.20',
+    'meta.example.com': '169.254.169.254',
+    'six.example.com': '::ffff:127.0.0.1',
+  })
+  for (const [url, problem] of [
+    ['http://127.0.0.1:3000/', 'address_never'],
+    ['http://2130706433/', 'address_never'],
+    ['http://[::1]/', 'address_never'],
+    ['http://169.254.169.254/latest/meta-data/', 'address_never'],
+    ['http://local.example.com/', 'address_never'],
+    ['http://six.example.com/', 'address_never'],
+    ['http://meta.example.com/', 'address_never'],
+    ['https://aina.example.com/', 'address_never'],
+    ['http://192.168.1.20/', 'address_not_opened'],
+    ['https://inside.example.com/', 'address_not_opened'],
+    ['ftp://example.com/', 'bad_url'],
+    ['https://user:pass@example.com/', 'bad_url'],
+  ] as const) {
+    expect([url, await send(get(url))]).toMatchObject([url, { ok: false, problem, reached: false }])
+  }
+})
+
+test('an address an admin opened is reached, and a redirect is checked like the first address', async () => {
+  const r = receiver()
+  const opened: OpenedAddress[] = [{ host: '127.0.0.1', ports: [r.port] }]
+  // Tests have only loopback, so here it stands for a machine inside the network.
+  const { send } = outbound(
+    { 'nas.example.com': '127.0.0.1' },
+    { opened: () => opened, mayOpen: (a) => a === '127.0.0.1' },
+  )
+  expect(await send(get(r.url('/a')))).toMatchObject({ ok: true, status: 200, text: 'ok' })
+  for (const [to, problem] of [
+    ['http://169.254.169.254/', 'address_never'],
+    ['http://127.0.0.1:1/', 'address_not_opened'],
+    ['file:///etc/passwd', 'redirect_refused'],
+  ] as const) {
+    r.answers(() => new Response('', { status: 302, headers: { location: to } }))
+    expect([to, await send(get(r.url('/a')))]).toMatchObject([to, { ok: false, problem }])
+  }
+  r.answers(() => new Response('', { status: 302, headers: { location: '/a' } }))
+  expect(await send(get(r.url('/a')))).toMatchObject({ problem: 'too_many_redirects' })
+  opened.length = 0
+  expect(await send(get(r.url('/a')))).toMatchObject({ problem: 'address_not_opened' })
+})
+
+test('a secret does not go over plain HTTP to the internet', async () => {
+  const { send } = outbound({ 'api.example.com': '93.184.215.14' })
+  const secret = { header: 'x-key', value: 'v', covers: () => true }
+  expect(await send(get('http://api.example.com/', { secret }))).toMatchObject({
+    problem: 'needs_https',
+    reached: false,
+  })
+})
+
+test('an answer has a limit and a request a time limit; a cut answer cannot end in half a secret', async () => {
+  const r = receiver()
+  const { send } = outbound({}, { allowPrivate: [`127.0.0.1:${r.port}`], timeoutMs: 300 })
+  const value = 'abcdefghijklmnopqrstuvwxyz'
+  const half = 256 * 1024 - 10
+  r.answers(() => new Response(`${'.'.repeat(half)}${value}${'.'.repeat(1_000)}`))
+  const cut = await send(get(r.url(), { mask: createMask('', value) }))
+  expect(cut).toMatchObject({ ok: true, cut: true })
+  expect(cut.ok && cut.text).toMatch(/^\.+$/)
+  r.answers(() => Bun.sleep(2_000).then(() => new Response('late')))
+  expect(await send(get(r.url()))).toMatchObject({ problem: 'timeout', reached: true })
+  r.answers(() => new Response(new Uint8Array([0, 1, 2, 255])))
+  expect(await send(get(r.url()))).toMatchObject({ ok: true, text: null })
+})

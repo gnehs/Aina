@@ -5,7 +5,7 @@
  */
 import { statfsSync } from 'node:fs'
 import type { Refusal } from '../core/reach'
-import type { Lookup } from '../programs/proxy'
+import type { Lookup } from '../programs/dial'
 import { createReach, type OwnName } from '../programs/reach'
 import { type Handlers, serveProgram } from '../programs/serve'
 import { answerBytes, type FileAnswer, type FileJob, readAnswer } from './files'

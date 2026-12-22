@@ -1,4 +1,4 @@
-/** What agents' browsers and commands may connect to beyond the default, as people write it. */
+/** What agents' browsers and commands, and aina itself, may connect to beyond the default, as people write it. */
 import { isOpenableRange, isPublicIp, parseIp, parseRange, plainIp, within } from './ip'
 
 export type Target = { readonly host: string; readonly port: number }
@@ -56,6 +56,21 @@ export function readSite(raw: string): string | null {
   // One label is a name inside the network, and `*.com` is not one site.
   if (!host.includes('.')) return null
   return `${m?.[1] ?? ''}${host}${port === null || port === 80 || port === 443 ? '' : `:${port}`}`
+}
+
+/** Where aina itself may send something: a site, or a machine inside the network by its name or IP. */
+export function readDestination(raw: string): string | null {
+  const site = readSite(raw)
+  if (site) return site
+  const m = raw
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/.*$/, '')
+    .match(/^([^:]+)(?::(\d{1,5}))?$/)
+  const read = readOpenHost(m?.[1] ?? '')
+  const port = m?.[2] ? Number(m[2]) : 80
+  return 'host' in read && port > 0 && port < 65536 ? siteOf({ host: read.host, port }) : null
 }
 
 export function siteCovers(site: string, { host, port }: Target): boolean {

@@ -85,7 +85,13 @@ describe('what commands may reach', () => {
     const w = createWorld(undefined, { terminalLink: p.connect })
     const ann = w.user('小安', { admin: true })
     const project = await w.createProject(ann)
-    await w.ok(ann.session, 'admin.open_address', { host: 'nas.lan', ports: [], browser: false, terminal: true })
+    await w.ok(ann.session, 'admin.open_address', {
+      host: 'nas.lan',
+      ports: [],
+      browser: false,
+      terminal: true,
+      automation: false,
+    })
     const [address] = w.aina.aina.addresses.all()
     const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project, role: 'develop' }] }))
     const mcp = await w.mcp(agent)

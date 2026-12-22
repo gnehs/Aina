@@ -835,7 +835,7 @@ describe('addresses inside the network', () => {
     const { w, ann, bob, as, state, program, run } = await desk()
     const open = (host: string, use: { browser: boolean; terminal: boolean }) =>
       w.ok<{ addresses: { id: string; host: string }[] }>(ann.session, 'admin.open_address', {
-        ...{ host, ports: [], ...use },
+        ...{ host, ports: [], automation: false, ...use },
       })
     await open('10.0.0.9', { browser: true, terminal: false })
     const { addresses } = await open('nas.lan', { browser: false, terminal: true })

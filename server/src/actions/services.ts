@@ -38,10 +38,12 @@ import type { AinaDb, SecurityActor, SecurityEvent, SecurityEventKind } from '..
 import type { ProjectStores } from '../store/project-store'
 import type { Addresses } from './addresses'
 import { createAppAccess } from './app-access'
+import type { Automation } from './automation'
 import type { Browser } from './browser'
 import type { Deletion } from './deletion'
 import type { Exports } from './exports'
 import type { Files } from './files'
+import type { Secrets } from './secrets'
 import { createSharing, type TokenIssuer } from './sharing'
 import { refuseSimilarName } from './similar'
 import type { Terminal } from './terminal'
@@ -104,6 +106,8 @@ export type ServiceDeps = {
   readonly addresses: Addresses
   readonly deletion: Deletion
   readonly connect: ConnectDesk
+  readonly automation: Automation
+  readonly secrets: Secrets
   /** Where people and agents reach this Aina (AINA_ORIGIN, else localhost), without a trailing slash. */
   readonly siteUrl: string
 }
@@ -186,12 +190,19 @@ export const draftLimit = 5
 export function createServices(deps: ServiceDeps) {
   const { aina, stores, gate, snapshots, tables, credentials } = deps
 
+  /** Whatever runs by itself in a project stops in the very step that archives it. */
+  const setLifecycle = (id: ProjectId, to: ProjectLifecycle, event: ChangeRecord) =>
+    aina.transaction(() => {
+      aina.setLifecycle(id, to, event)
+      if (to === 'retired') deps.automation.archived(id)
+    })
+
   const lifecycle = {
     transition(h: Handle<'manage', 'owner'>, meta: WriteMeta, to: ProjectLifecycle): ProjectFacts {
       const now = aina.project(h.project.id) ?? fail.notFound()
       if (!canTransition(now.lifecycle, to)) fail.notAllowed(text.rules.lifecycleTransition(now.lifecycle, to))
       if (to === 'retired') snapshots.create(h, { kind: 'auto', cause: 'before_retire', by: meta.actor })
-      aina.setLifecycle(now.id, to, eventRecord(meta, 0, { change: 'lifecycle', from: now.lifecycle, to }))
+      setLifecycle(now.id, to, eventRecord(meta, 0, { change: 'lifecycle', from: now.lifecycle, to }))
       stores.drainEvents(now.id)
       return aina.project(now.id) ?? fail.notFound()
     },
@@ -227,11 +238,7 @@ export function createServices(deps: ServiceDeps) {
         (actor.kind === 'human' ? h.role === 'owner' : actor.kind === 'agent' && now.createdByAgent === actor.agentId)
       if (!mine) fail.notAllowed(text.rules.draftOnly)
       snapshots.create(h, { kind: 'auto', cause: 'before_retire', by: meta.actor })
-      aina.setLifecycle(
-        now.id,
-        'retired',
-        eventRecord(meta, 0, { change: 'lifecycle', from: now.lifecycle, to: 'retired' }),
-      )
+      setLifecycle(now.id, 'retired', eventRecord(meta, 0, { change: 'lifecycle', from: now.lifecycle, to: 'retired' }))
       stores.drainEvents(now.id)
       return aina.project(now.id) ?? fail.notFound()
     },
@@ -722,7 +729,16 @@ export function createServices(deps: ServiceDeps) {
         },
         read,
       ),
-    rewind: (h: Handle<'manage', 'owner'>, meta: WriteMeta, id: RestorePointId) => snapshots.rewind(h, meta, id),
+    /** What runs by itself waits afterwards for a person to start it again: it may have acted already. */
+    rewind(h: Handle<'manage', 'owner'>, meta: WriteMeta, id: RestorePointId) {
+      const startAgain = deps.automation.rewinding(h.project.id)
+      try {
+        return snapshots.rewind(h, meta, id)
+      } catch (e) {
+        startAgain()
+        throw e
+      }
+    },
     remove: (h: Handle<'manage', 'owner'>, id: string) => snapshots.remove(h, id),
     /** Runs one write with a restore point made just before it, kept only if the write changed something. */
     around<T extends { readonly receipt: ChangeReceipt | null }>(h: WriteHandle, meta: WriteMeta, write: () => T): T {
@@ -763,6 +779,8 @@ export function createServices(deps: ServiceDeps) {
       appAccess,
       browser: deps.browser.project,
       terminal: deps.terminal.project,
+      automation: deps.automation.project,
+      secrets: deps.secrets.project,
     },
     account: {
       projects,
@@ -778,6 +796,8 @@ export function createServices(deps: ServiceDeps) {
       browser: deps.browser.account,
       terminal: deps.terminal.account,
       addresses: deps.addresses,
+      automation: deps.automation.account,
+      secrets: deps.secrets.account,
     },
   }
 }

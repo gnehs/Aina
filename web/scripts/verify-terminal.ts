@@ -384,7 +384,13 @@ try {
     await form.scrollIntoViewIfNeeded()
     await shot(page, 'addresses')
     await closeSettings(page)
-    await call(page, 'admin.open_address', { host: '192.168.50.20', ports: [8123], browser: false, terminal: true })
+    await call(page, 'admin.open_address', {
+      host: '192.168.50.20',
+      ports: [8123],
+      browser: false,
+      terminal: true,
+      automation: false,
+    })
     const curl = 'curl -sS -m 10 https://api.example.com/areas'
     const r = await run(curl)
     assert(r.output.includes('api.example.com') || r.exitCode !== 0, JSON.stringify(r))

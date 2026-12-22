@@ -167,7 +167,7 @@ async function full(s: ReturnType<typeof serveWorld>, ann: TestUser, bob: TestUs
   put(join(paths.preMigration, `20260101-${project}-log`, 'log.db'))
   aina.terminal.setSite(project, `${mark}.test`, true, ann.id)
   const address = 'adr_1' as AddressId
-  const [use, at] = [{ browser: true, terminal: true }, new Date().toISOString()]
+  const [use, at] = [{ browser: true, terminal: true, automation: true }, new Date().toISOString()]
   aina.addresses.add({ id: address, host: 'nas.test', ports: [], ...use, addedBy: ann.id, at })
   aina.terminal.setAddress(project, address, true, ann.id)
   aina.addBrowserLog(
@@ -177,6 +177,21 @@ async function full(s: ReturnType<typeof serveWorld>, ann: TestUser, bob: TestUs
     { kind: 'open', label: mark, host: `${mark}.test`, reason: null } as never,
     false,
   )
+  // Inside the network and not opened: the run fails without a look at the network, and leaves its marks.
+  const site = '10.0.0.9:80'
+  const secret = await w.ok<{ id: string }>(ann.session, 'secrets.save_project', {
+    ...{ projectId: project, name: mark, sites: [site], header: 'x-key', prefix: '', value: `${mark} key` },
+  })
+  const hook = await w.ok<{ url: string }>(w.agentSession(agent), 'automation.save', {
+    ...{ projectId: project, reason: mark, name: mark, source: { kind: 'webhook' } },
+    action: { kind: 'call', method: 'POST', url: `http://${site}/${mark}`, forward: true, secretId: secret.id },
+  })
+  await w.ok(ann.session, 'automation.set_site', { projectId: project, site, allowed: true })
+  const event = { method: 'POST', body: `${mark} 事件`, headers: { 'x-event-id': mark } }
+  expect((await s.fetch(hook.url, event)).status).toBe(200)
+  w.aina.automation.tick()
+  await w.aina.automation.idle()
+  await w.ok(ann.session, 'automation.pause_all', { projectId: project, paused: true })
   aina.blockAgent(w.agent(bob, '別人的').id, project, `user:${ann.id}`)
   return { project, agent, token, file, page, url, shared: shared ?? '', visit, files, repo }
 }

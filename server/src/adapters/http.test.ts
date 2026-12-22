@@ -57,6 +57,9 @@ test('an agent token works end to end over the production HTTP and MCP paths', a
   w.close()
 })
 
+/** Other services send here, and name no site. What it takes goes by the secret in its path. */
+const webhook = '/hooks/:id/:secret'
+
 test('every route that can change state refuses a browser from another site, or one that names no site', async () => {
   const w = createWorld()
   w.user('管理員', { admin: true, username: 'root' })
@@ -73,7 +76,8 @@ test('every route that can change state refuses a browser from another site, or 
   // An agent without a token yet is no browser and names no site. It reads and sets no cookie there.
   const forAgents = ['/api/connect', '/api/connect/token']
   expect(writes).toEqual(expect.arrayContaining(forAgents))
-  for (const path of writes) {
+  expect(writes).toContain(webhook)
+  for (const path of writes.filter((path) => path !== webhook)) {
     for (const origin of ['https://evil.example', 'null', ...(forAgents.includes(path) ? [] : [undefined])]) {
       const res = await app.request(`http://aina.test${path.replaceAll(/:\w+/g, 'x')}`, {
         method: 'POST',
@@ -84,6 +88,19 @@ test('every route that can change state refuses a browser from another site, or 
       expect(res.headers.get('set-cookie')).toBeNull()
       expect(await res.json()).toMatchObject({ ok: false, error: { code: 'bad_origin' } })
     }
+  }
+  w.close()
+})
+
+test('a webhook goes by the secret in its address alone: a login that comes along changes nothing', async () => {
+  const w = createWorld()
+  const cookie = `aina_login=${w.login(w.user('小安').id)}`
+  const app = w.aina.http({ origins: ['http://aina.test'] })
+  const send = (headers: Record<string, string>) =>
+    app.request('http://aina.test/hooks/trg_01JEXAMPLE0000000000000000/nope', { method: 'POST', headers, body: '{}' })
+  for (const res of [await send({}), await send({ cookie, origin: 'http://aina.test' })]) {
+    expect([res.status, await res.json()]).toEqual([404, { ok: false }])
+    expect(res.headers.get('set-cookie')).toBeNull()
   }
   w.close()
 })

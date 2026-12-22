@@ -1,34 +1,15 @@
 /**
  * The only way out for a browser and for a project's commands. Neither can resolve a name or open a
- * connection by itself, so this is where one is really made: resolve once, refuse unless the policy
- * allows every answer, then connect to the address that was checked. A name that changes its answer
- * afterwards, a redirect, an iframe, a WebSocket and a script's fetch all meet the same check.
+ * connection by itself, so this is where one is really made (dial.ts). A redirect, an iframe, a
+ * WebSocket and a script's fetch all meet the same check.
  *
  * It listens on loopback, or on a Unix socket for commands that have a network of their own.
  */
-import { lookup, Resolver } from 'node:dns/promises'
-import { type AddressInfo, connect, createServer, isIP, type Socket } from 'node:net'
-import { isStandIn } from '../core/ip'
+import { type AddressInfo, createServer, type Socket } from 'node:net'
 import type { Refusal, Target } from '../core/reach'
+import { type DialOptions, dial, type Unreachable, Unreached } from './dial'
 
-export type Policy = {
-  /** Asked with the name alone, before it is looked up: a name is itself a way to send something out. */
-  readonly byName: (target: Target) => Refusal | null
-  /** Asked about each address the name led to, and again when the policy changes. */
-  readonly byAddress: (target: Target, address: string) => Promise<Refusal | null>
-  /** Opened by whoever started the program: connected to wherever it leads, stand-ins included. */
-  readonly trusts: (target: Target) => boolean
-}
-export type Lookup = {
-  readonly resolve?: (host: string) => Promise<readonly string[]>
-  /** DNS servers to ask for the real address when this machine gives a stand-in. None: the name is refused. */
-  readonly realDns?: readonly string[]
-  readonly resolveReal?: (host: string) => Promise<readonly string[]>
-}
-/** There is no such name, or nobody answers there. */
-export type Unreachable = 'no_name' | 'no_answer'
-export type ProxyOptions = Lookup & {
-  readonly policy: Policy
+export type ProxyOptions = DialOptions & {
   readonly onRefused?: (target: Target, why: Refusal) => void
   /** Allowed, and still not reached. */
   readonly onUnreachable?: (target: Target, why: Unreachable) => void
@@ -39,56 +20,6 @@ export type ProxyOptions = Lookup & {
 }
 
 const headLimit = 64 * 1024
-const connectMs = 15_000
-
-const systemResolve = async (host: string) => (await lookup(host, { all: true, verbatim: false })).map((a) => a.address)
-
-async function askServers(servers: readonly string[], host: string): Promise<readonly string[]> {
-  const dns = new Resolver({ timeout: 3_000, tries: 2 })
-  dns.setServers(servers)
-  const found = await Promise.all([dns.resolve4(host).catch(() => []), dns.resolve6(host).catch(() => [])])
-  return found.flat()
-}
-
-/** Where a name really leads, or 'stand_in' when only a proxy tool's own address is known for it. */
-export async function resolveWith(l: Lookup, host: string): Promise<readonly string[] | 'stand_in'> {
-  const addresses = await (l.resolve ?? systemResolve)(host)
-  if (isIP(host) || !addresses.some(isStandIn)) return addresses
-  const servers = l.realDns ?? []
-  if (!servers.length && !l.resolveReal) return 'stand_in'
-  return (l.resolveReal ?? ((h) => askServers(servers, h)))(host)
-}
-
-/** The addresses that may be connected to for this host, or why there are none. */
-async function allowed(target: Target, o: ProxyOptions): Promise<readonly string[] | Refusal> {
-  const { host } = target
-  if (o.policy.trusts(target)) return (o.resolve ?? systemResolve)(host)
-  const refused = o.policy.byName(target)
-  if (refused) return refused
-  const addresses = await resolveWith(o, host)
-  if (typeof addresses === 'string') return addresses
-  if (!addresses.length) throw new Error('no address')
-  for (const a of addresses) {
-    const why = await o.policy.byAddress(target, a)
-    if (why) return why
-  }
-  return addresses
-}
-
-function connectTo(address: string, port: number): Promise<Socket> {
-  return new Promise((resolve, reject) => {
-    const socket = connect({ host: address, port })
-    const timer = setTimeout(() => socket.destroy(new Error('timeout')), connectMs)
-    socket.once('connect', () => {
-      clearTimeout(timer)
-      resolve(socket)
-    })
-    socket.once('error', (e) => {
-      clearTimeout(timer)
-      reject(e)
-    })
-  })
-}
 
 const answer = (socket: Socket, status: string, body = '') =>
   socket.end(
@@ -149,28 +80,19 @@ export async function startProxy(o: ProxyOptions) {
     const target = tunnel ? targetOf(url, 443) : plain ? targetOf(plain[1] ?? '', 80) : null
     if (!target) return answer(client, '400 Bad Request')
 
-    let addresses: Awaited<ReturnType<typeof allowed>>
+    let dialed: Awaited<ReturnType<typeof dial>>
     try {
-      addresses = await allowed(target, o)
-    } catch {
-      o.onUnreachable?.(target, 'no_name')
+      dialed = await dial(target, o)
+    } catch (e) {
+      o.onUnreachable?.(target, e instanceof Unreached ? e.why : 'no_name')
       return answer(client, '502 Bad Gateway')
     }
-    if (typeof addresses === 'string') {
-      o.onRefused?.(target, addresses)
-      return answer(client, '403 Forbidden', o.explain?.(target, addresses))
+    if (typeof dialed === 'string') {
+      o.onRefused?.(target, dialed)
+      return answer(client, '403 Forbidden', o.explain?.(target, dialed))
     }
-    let upstream: Socket | null = null
-    let address = ''
-    for (address of addresses) {
-      upstream = await connectTo(address, target.port).catch(() => null)
-      if (upstream) break
-    }
-    if (!upstream) {
-      o.onUnreachable?.(target, 'no_answer')
-      return answer(client, '502 Bad Gateway')
-    }
-    const up = upstream
+    const { address } = dialed
+    const up = dialed.socket
     sockets.add(up)
     open.set(up, { target, address })
     up.once('close', () => {
