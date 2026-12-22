@@ -5,7 +5,8 @@
  * document open all along and sees both. Someone changes it while she looks: she is told, and nothing is
  * overwritten until she asks again. The sheet and the database show what they held then in their own
  * views, read-only. A deleted sheet is found through the project's restore points and goes back where it
- * was. Then a phone in the dark theme.
+ * was. Then a phone in the dark theme. Only looking, then or now, sends no change. Renamed or deleted while
+ * she looks, the page says so and leads back to somewhere that is there.
  *
  * Screenshots go to web/out/restore/, the chosen ones to docs/decisions/assets/restore-*.png. Exits
  * non-zero on any failed step or console error (CSP violations included).
@@ -325,6 +326,89 @@ try {
     await dark.page.getByText('清水寺').first().waitFor()
     await shot(dark.page, 'desktop-dark')
     await dark.context.close()
+  })
+
+  await step(page, '只是打開來看：當時的和現在的都不會送出修改，文字存得比較碎也一樣', async () => {
+    const { id: nodeId } = await act<{ id: string }>('tree.create_node', { kind: 'doc', title: '匯入', parentId: null })
+    // As a file brought in used to be stored: more runs than the editor makes of the same text.
+    const put = (...runs: string[]) =>
+      act('doc.put_blocks', {
+        nodeId,
+        puts: [
+          {
+            blockId: 'split',
+            after: null,
+            content: JSON.stringify({
+              ...{ id: 'split', type: 'paragraph', children: [] },
+              props: { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' },
+              content: runs.map((text) => ({ type: 'text', text, styles: {} })),
+            }),
+          },
+        ],
+        deletes: [],
+      })
+    await put('一般 ', '底線', ' 後面')
+    const { id: point } = await call<{ id: string }>(page, 'timemachine.create_restore_point', {
+      projectId,
+      name: '碎',
+    })
+    const sent: string[] = []
+    page.on('request', (r) => {
+      if (r.url().endsWith('/doc.put_blocks')) sent.push(r.postData() ?? '')
+    })
+    const look = async (now: string) => {
+      const before = await basis()
+      await page.goto(`${BASE}/p/${projectId}/n/${nodeId}?at=${point}`)
+      await page.locator('.doc-editor').getByText('一般 底線 後面').waitFor()
+      await bar(page).getByRole('button', { name: '回到現在' }).click()
+      await bar(page).waitFor({ state: 'hidden' })
+      await page.locator('.doc-editor').getByText(now).waitFor()
+      await page.locator('.breadcrumb').getByText('京都旅行').click()
+      await page.locator('.doc-editor').waitFor({ state: 'detached' })
+      // Longer than a save waits for, and than the first time it would be tried again.
+      await page.waitForTimeout(3000)
+      assert(sent.length === 0, `looking sent ${sent.length} saves: ${sent[0]}`)
+      assert((await basis()) === before, 'the project has not moved')
+    }
+    await look('一般 底線 後面')
+    await put('後來', '改過')
+    sent.length = 0
+    await look('後來改過')
+  })
+
+  await step(page, '看的時候改了名字、被刪掉：標題和橫條跟著說清楚，不會停在找不到的頁面', async () => {
+    const draft = async (title: string) =>
+      (await act<{ id: string }>('tree.create_node', { kind: 'doc', title, parentId: ids.trip })).id
+    const [mine, theirs] = [await draft('草稿'), await draft('筆記')]
+    await write(mine, '原本的草稿。')
+    await write(theirs, '原本的筆記。')
+    await call(page, 'timemachine.create_restore_point', { projectId, name: '改名前' })
+    await goTo(page, mine)
+    // By someone else, which this page has not heard of.
+    await act('tree.rename_node', { nodeId: mine, title: '定稿' })
+    await lookAt(page, '改名前')
+    await bar(page).getByText('改名前 · 當時叫「草稿」 · 不能編輯').waitFor()
+    await page.getByRole('heading', { name: '定稿' }).waitFor()
+    await shot(page, 'renamed')
+
+    // Deleted here, in the sidebar, with its past on screen.
+    await page.getByRole('treeitem', { name: '旅行', exact: true }).focus()
+    await page.keyboard.press('ArrowRight')
+    await page.getByRole('treeitem', { name: '定稿', exact: true }).focus()
+    await page.keyboard.press('Delete')
+    await bar(page).getByText('現在已經刪除').waitFor()
+    assert(await bar(page).getByText('不能編輯').isVisible(), 'still says it cannot be edited')
+    await page.locator('.doc-editor').getByText('原本的草稿。').waitFor()
+    await shot(page, 'deleted-while-looking')
+    await bar(page).getByRole('button', { name: '回到專案' }).click()
+    await page.waitForURL(`${BASE}/p/${projectId}`)
+
+    // Deleted by someone else: going back finds out, and moves on to what it was under.
+    await goTo(page, theirs)
+    await lookAt(page, '改名前')
+    await act('tree.delete_node', { nodeId: theirs })
+    await bar(page).getByRole('button', { name: '回到現在' }).click()
+    await page.waitForURL(`${BASE}/p/${projectId}/n/${ids.trip}`)
   })
 
   await browser.close()
