@@ -944,6 +944,10 @@ try {
       cells: async () => (await call<Queried>(ann.page, 'database.query', at)).rows.map((r) => r.cells),
     }
   }
+  const deleteRow = async (page: Page, row: number) => {
+    await page.locator(`.db-body [aria-rowindex="${row + 1}"] .db-gutter`).click()
+    await pick(page, '刪除這一列')
+  }
   const same = (what: string, got: unknown, want: unknown) =>
     assert(JSON.stringify(got) === JSON.stringify(want), `${what}: ${JSON.stringify(got)}`)
 
@@ -987,6 +991,26 @@ try {
     await shot(page, 'conflict-retyped')
     await card.getByRole('button', { name: '知道了' }).click()
     await card.waitFor({ state: 'detached' })
+  })
+
+  await step('新增列後馬上刪掉（慢網路）：那一列不會自己回來', async () => {
+    const { page } = ann
+    const it = await situation(page, '新增後刪除', [{ 名稱: '清水寺' }])
+    const writes = '**/api/actions/database.write_rows'
+    await page.route(writes, async (r) => {
+      await new Promise((x) => setTimeout(x, 900))
+      await r.continue()
+    })
+    await page.locator('.db-add').click()
+    await editor(page).waitFor()
+    await page.keyboard.press('Escape')
+    await deleteRow(page, 2)
+    await saved(page)
+    await page.waitForTimeout(3300)
+    await page.unroute(writes)
+    same('on the server', await it.cells(), [{ 名稱: '清水寺' }])
+    assert((await page.locator('.db-body .db-row').count()) === 1, 'and on screen')
+    await dismissToasts(page)
   })
 
   await step('一萬列：打開、捲到底、編輯和捲動時的每一格畫面', async () => {
