@@ -173,7 +173,10 @@ async function openHistory(page: Page) {
     .getByRole('button', { name: /的動作$/ })
     .click()
   await page.getByRole('menuitem', { name: '修改紀錄' }).click()
-  await page.getByRole('dialog', { name: /修改紀錄/ }).waitFor()
+  const panel = page.getByRole('dialog', { name: /修改紀錄/ })
+  await panel.waitFor()
+  // A press while it still slides in scrolls it, to reach what is not on the screen yet.
+  await panel.evaluate((el) => Promise.allSettled(el.getAnimations().map((a) => a.finished)))
 }
 /** From the project, since a document's own restore points only offer to look at that document. */
 async function openRestorePoints(page: Page, run: Run, project: string) {
