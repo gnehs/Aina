@@ -116,7 +116,7 @@ CREATE TABLE _aina_doc_blocks (
 | 表 | 主鍵 | 內容 |
 |---|---|---|
 | `_aina_db_columns` | node, column | 名稱、型態、設定（單選和多選的選項）、`pos` |
-| `_aina_db_rows` | node, row | `cells`：`{ column_id: 值 }`，空白的格子不出現；`pos` |
+| `_aina_db_rows` | node, row | `cells`：`{ column_id: 值 }`，空白的格子不出現；`pos`（`positions.ts`：往上、往下和同一列後面都用數的，所以一直插在同一個地方也不會越來越長） |
 | `_aina_db_views` | node, view | 名稱、型態（目前只有 `table`）、設定（篩選、排序、欄寬、隱藏的欄位、底部小計）、`pos` |
 
 型態有 `text`、`number`、`date`、`bool`、`select`、`multi`、`url`。每種型態的合法值、讀法、文字、比較方式和可用的篩選條件都在 `model.ts` 的 `typeSpecs`，加型態就是在 `columnTypes` 和 `typeSpecs` 各加一項，漏掉會編譯不過。`file` 等檔案庫，`relation` 等第二輪。`model.ts` 不 import 任何東西，網頁直接用同一份。
@@ -126,14 +126,14 @@ CREATE TABLE _aina_doc_blocks (
 | 動作 | MCP 工具 | 角色 | 說明 |
 |---|---|---|---|
 | `database.query` | `query_table` | view | 依欄位名稱篩選、排序、分頁（一次最多 500 列），小計算符合條件的全部列。回傳欄位定義、`rowId`、值和 `basis`。`rowIds` 直接讀搜尋找到的列 |
-| `database.write_rows` | `write_rows` | use | `{ rows: [{ rowId?, after?, cells }], deletes, addOptions }`，整批一起成功或退回。用到的欄位都 `tx.depend` |
+| `database.write_rows` | `write_rows` | use | `{ rows: [{ rowId?, after?, cells }], deletes, addOptions }`，整批一起成功或退回，牽涉的文字一次最多 500 萬字。用到的欄位都 `tx.depend` |
 | `database.change_schema` | `change_schema` | use | 新增、改名、改型態、加選項、換整份選項、搬動、刪除欄位，可以一次做好幾件。會清掉值的操作沒帶 `discard: true` 就退回並說明影響幾格；帶了就先建還原點。`dry_run` 只回傳影響 |
-| `database.set_view` | 不給 MCP | use | 檢視設定，只送改變的部分；欄寬和小計一欄一欄合併 |
+| `database.set_view` | 不給 MCP | use | 檢視設定，只送改變的部分；欄寬和小計一欄一欄合併。指到不存在的欄位會被退回 |
 | `database.rows` | 不給 MCP | view | 網頁讀取：`since` 之後改過的列、欄位、檢視，加上總列數和摘要，用來發現刪除和倒回；沒動時只回 `unchanged` |
 
 新節點由 `load.ts` 的 `initDatabase` 寫入預設的三欄和一個檢視；在這個種類做好之前建立的節點由 migration `0002_first_columns.sql` 補上一樣的內容，所以每個資料庫都至少有一欄和一個檢視。
 
-測試在 `kinds/database/database.test.ts`，瀏覽器情境是 `web/scripts/verify-database.ts`，一萬列的時間用 `server/src/testing/database-bench.ts` 量。
+測試在 `kinds/database/database.test.ts`，瀏覽器情境是 `web/scripts/verify-database.ts`，一萬列的時間用 `server/src/testing/database-bench.ts` 量，裝滿時最慢的請求用 `server/src/testing/database-limits-bench.ts` 量。各種上限和理由在 rationale 第 154 條。
 
 ## 檔案庫 `files`
 
