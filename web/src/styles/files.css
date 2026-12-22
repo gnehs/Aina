@@ -94,6 +94,13 @@
   gap: 8px;
 }
 
+/* Several files selected: what can be done with them takes the toolbar's place. */
+@container files (min-width: 460.01px) {
+  .files-selection ~ .files-bar {
+    display: none;
+  }
+}
+
 .files-selected {
   margin-inline-end: auto;
   font-size: 14px;
@@ -138,8 +145,12 @@
   .files-bar > .button.primary {
     margin-inline-start: auto;
   }
+  /* On a phone it comes in at the bottom instead, so ticking a row never moves the rows. */
   .files-selection {
+    order: 1;
     gap: 4px;
+    padding-block-end: max(8px, env(safe-area-inset-bottom));
+    border-block-start: 1px solid var(--line);
 
     & .button > svg {
       display: none;
@@ -945,5 +956,8 @@
   .uploads {
     inset-inline: 12px;
     inline-size: auto;
+  }
+  :root:has(.files-selection) .uploads {
+    inset-block-end: calc(max(16px, env(safe-area-inset-bottom)) + 60px);
   }
 }

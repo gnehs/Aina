@@ -642,6 +642,15 @@ try {
     truncateSync(big, 3)
     await tray.getByRole('button', { name: '關閉上傳清單' }).click()
 
+    await page.route('**/api/actions/files.start_upload', (r) =>
+      r.fulfill({ json: { ok: false, error: { code: 'internal', message: '伺服器出錯了' } } }),
+    )
+    await dropPaths(ann, [write('再試一次.txt', '第二次就好\n')], '.files')
+    await trayRow('再試一次.txt').getByText('伺服器出錯了').waitFor()
+    await page.unroute('**/api/actions/files.start_upload')
+    await trayRow('再試一次.txt').getByRole('button', { name: '重試上傳「再試一次.txt」' }).click()
+    await settled(1)
+
     await throttle(8 * 1024 * 1024)
     await dropPaths(
       ann,
@@ -940,6 +949,18 @@ try {
     await list.getByRole('row').filter({ hasText: '鳥居.png' }).waitFor()
     await checkNoOverflow(m, '.main')
     await shot(m, 'mobile-dark')
+    const top = await list.boundingBox()
+    await list
+      .getByRole('checkbox', { name: '選取「行程.txt」' })
+      .or(list.getByRole('checkbox', { name: '選取「車票.txt」' }))
+      .first()
+      .tap()
+    await list.getByRole('checkbox', { name: '選取「空白.txt」' }).tap()
+    await m.getByRole('region', { name: '已選 2 個' }).waitFor()
+    assert((await list.boundingBox())?.y === top?.y, 'ticking a row does not move the rows')
+    await checkNoOverflow(m, '.main')
+    await shot(m, 'mobile-selected')
+    await m.getByRole('button', { name: '取消選取' }).tap()
     const icons = await checkIconsOpaque(m)
     assert(icons.length === 0, icons.join('; '))
     await list.getByRole('row').filter({ hasText: '鳥居.png' }).tap()

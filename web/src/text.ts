@@ -389,7 +389,6 @@ export const text = {
       folder: '上傳資料夾',
       dropHere: (folder: string) => (folder ? `放開就上傳到「${folder}」` : '放開就上傳到這裡'),
       dropHint: '可以一次放很多檔案，也可以放整個資料夾',
-      reading: '正在讀取資料夾…',
       nothing: '裡面沒有檔案可以上傳',
       noAccess: '找不到上傳的目的地，或你沒有權限上傳',
       signedOut: '登入已經失效，重新登入後再按重試',
@@ -436,12 +435,11 @@ export const text = {
     newFolderName: '新資料夾',
     back: '回到檔案',
 
-    columns: { select: '選取', name: '名稱', size: '大小', updatedAt: '修改時間', actions: '動作' },
+    columns: { name: '名稱', size: '大小', updatedAt: '修改時間', actions: '動作' },
     select: (name: string) => `選取「${name}」`,
     selectAll: '選取全部',
     selected: (n: number) => `已選 ${n.toLocaleString()} 個`,
     clearSelection: '取消選取',
-    folderRow: (name: string, n: number) => `資料夾「${name}」，${n} 個檔案`,
     count: (n: number) => `${n.toLocaleString()} 個檔案`,
     actionsOf: (name: string) => `「${name}」的動作`,
     found: (n: number) => (n ? `找到 ${n.toLocaleString()} 個檔案` : '沒有符合的檔案'),
@@ -453,7 +451,6 @@ export const text = {
     emptyFolder: '這個資料夾還是空的',
     emptyFolderBody: '放檔案進來，資料夾才會留下。',
     emptyTrash: '沒有已刪除的檔案',
-    deletedAt: (when: string) => `${when}刪除`,
 
     open: '打開',
     preview: '預覽',
@@ -506,7 +503,6 @@ export const text = {
     versionRestoreOf: (n: number) => `取回第 ${n} 版`,
     versionsFailed: '讀不到版本，稍後再試。',
     nothingSelected: '選一個檔案，這裡會顯示它的版本、標籤和最近的修改。',
-    folderKind: '資料夾',
 
     family: {
       image: '圖片',
