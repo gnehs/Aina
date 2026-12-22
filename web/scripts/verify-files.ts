@@ -1,0 +1,1011 @@
+/**
+ * The file library in headless Chromium against a real server, with a real MCP client and curl. 小安 drops
+ * several files and a whole folder (real drags, through the DevTools protocol), previews an image, a
+ * video, audio, a PDF, text and code, and opens a hostile HTML and SVG that must never run. An upload is
+ * cut off by losing the network and another by the server restarting; both go on from where they were
+ * and arrive byte for byte. The same name makes a new version and the old one comes back. An agent lists,
+ * uploads and downloads with the curl lines its tools hand out, and its links stop the moment its access
+ * does. 200 files go in at once, 3000 scroll. Then tags, moves, deletes and undo, the keyboard, and a phone
+ * in the dark theme.
+ *
+ * Screenshots go to web/out/files/, the chosen ones to docs/decisions/assets/files-*.png. Exits non-zero
+ * on any failed step or console error (CSP violations included).
+ *
+ *   bun run --cwd web verify     build, then check
+ *   VERIFY_PORT=4000 bun scripts/verify-files.ts    when the default port is taken
+ */
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { type Browser, type BrowserContext, type CDPSession, chromium, type Page } from 'playwright'
+
+const WEB = new URL('..', import.meta.url).pathname
+const REPO = join(WEB, '..')
+const OUT = join(WEB, 'out', 'files')
+const ASSETS = join(REPO, 'docs/decisions/assets')
+const PORT = Number(process.env.VERIFY_PORT ?? 3960)
+const BASE = `http://localhost:${PORT}`
+const PROJECT = '京都旅行'
+const AGENT = 'Rakazo'
+
+/** Statuses the app gets on purpose: a piece at an old offset, a server that is down, a browser offline. */
+const EXPECTED =
+  /Failed to load resource: (the server responded with a status of (409)|net::ERR_(INTERNET_DISCONNECTED|CONNECTION_REFUSED|CONNECTION_RESET|EMPTY_RESPONSE|SOCKET_NOT_CONNECTED))/
+
+const PUBLISH: Record<string, string> = {
+  library: 'files-library',
+  uploading: 'files-uploading',
+  'preview-pdf': 'files-preview-pdf',
+  'preview-html': 'files-preview-html',
+  versions: 'files-versions',
+  selected: 'files-selected',
+  'mobile-dark': 'files-mobile-dark',
+  'mobile-details': 'files-mobile-details',
+}
+
+type StepResult = { step: string; ok: boolean; detail?: string }
+
+function assert(cond: unknown, message: string): asserts cond {
+  if (!cond) throw new Error(message)
+}
+
+const work = mkdtempSync(join(tmpdir(), 'aina-verify-files-'))
+const dataDir = join(work, 'data')
+const local = join(work, 'local')
+
+type Server = { proc: ChildProcess; log: () => string; ready: Promise<void> }
+function startServer(): Server {
+  const proc = spawn('bun', ['server/src/main.ts'], {
+    cwd: REPO,
+    env: { ...process.env, AINA_DATA: dataDir, PORT: String(PORT), AINA_ORIGIN: BASE, AINA_MAX_FILE_MB: '100' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let log = ''
+  const ready = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`the server did not start:\n${log}`)), 15000)
+    const onData = (chunk: Buffer) => {
+      log += chunk.toString()
+      if (!log.includes('listening on')) return
+      clearTimeout(timer)
+      resolve()
+    }
+    proc.stdout?.on('data', onData)
+    proc.stderr?.on('data', onData)
+  })
+  return { proc, log: () => log, ready }
+}
+
+const stopServer = (s: Server) =>
+  new Promise<void>((resolve) => {
+    s.proc.once('exit', () => resolve())
+    s.proc.kill()
+  })
+
+const consoleErrors: string[] = []
+let expectedHttp = 0
+
+type Viewer = { page: Page; context: BrowserContext; cdp: CDPSession }
+async function open(
+  browser: Browser,
+  opts: { mobile?: boolean; state?: Awaited<ReturnType<BrowserContext['storageState']>> } = {},
+): Promise<Viewer> {
+  const mobile = opts.mobile ?? false
+  const context = await browser.newContext({
+    viewport: mobile ? { width: 390, height: 844 } : { width: 1360, height: 860 },
+    colorScheme: mobile ? 'dark' : 'light',
+    isMobile: mobile,
+    hasTouch: mobile,
+    deviceScaleFactor: 1,
+    locale: 'zh-TW',
+    timezoneId: 'Asia/Taipei',
+    ...(opts.state ? { storageState: opts.state } : {}),
+  })
+  await context.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (e) => {
+      console.error(`CSP ${e.violatedDirective} blocked ${e.blockedURI || 'inline'} at ${e.sourceFile}:${e.lineNumber}`)
+    })
+  })
+  const page = await context.newPage()
+  page.setDefaultTimeout(10000)
+  page.on('console', (m) => {
+    if (m.type() !== 'error' && m.type() !== 'warning') return
+    if (EXPECTED.test(m.text())) expectedHttp++
+    else consoleErrors.push(`${m.type()}: ${m.text()}`)
+  })
+  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
+  return { page, context, cdp: await context.newCDPSession(page) }
+}
+
+async function shot(page: Page, name: string) {
+  await page.waitForTimeout(350)
+  await page.screenshot({ path: join(OUT, `${name}.png`) })
+}
+
+async function checkIconsOpaque(page: Page): Promise<string[]> {
+  await page.waitForTimeout(700)
+  return page.evaluate(() => {
+    const bad: string[] = []
+    const alphaOf = (color: string) => {
+      const m = color.match(/rgba?\(([^)]+)\)/)
+      if (m?.[1]) {
+        const parts = m[1].split(/[ ,/]+/).filter(Boolean)
+        return parts.length === 4 ? Number(parts[3]) : 1
+      }
+      const c = color.match(/color\([^)]*\/\s*([\d.]+)\)/)
+      return c?.[1] ? Number(c[1]) : 1
+    }
+    for (const svg of document.querySelectorAll('svg')) {
+      const rect = svg.getBoundingClientRect()
+      if (!rect.width || !svg.checkVisibility()) continue
+      let el: Element | null = svg
+      while (el && el !== document.documentElement) {
+        const cs = getComputedStyle(el)
+        if (Number(cs.opacity) < 1 && !el.matches('[data-starting-style],[data-ending-style]')) {
+          bad.push(`opacity ${cs.opacity} on ${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}`)
+          break
+        }
+        el = el.parentElement
+      }
+      const color = getComputedStyle(svg).color
+      if (alphaOf(color) < 1) bad.push(`translucent icon color ${color} in .${svg.parentElement?.className}`)
+    }
+    return [...new Set(bad)]
+  })
+}
+
+async function checkNoOverflow(page: Page, selector: string): Promise<void> {
+  const over = await page.evaluate((sel) => {
+    const out: string[] = []
+    for (const root of document.querySelectorAll(sel)) {
+      for (const el of root.querySelectorAll('*')) {
+        const r = el.getBoundingClientRect()
+        if (r.width && r.right > window.innerWidth + 1) out.push(`${el.tagName.toLowerCase()}.${el.className}`)
+      }
+    }
+    return out.slice(0, 5)
+  }, selector)
+  assert(over.length === 0, `overflows the viewport: ${over.join(', ')}`)
+}
+
+/** One action through the same endpoint the app uses, as the signed-in person. */
+async function call<T>(page: Page, name: string, input: unknown): Promise<T> {
+  const r = await page.evaluate(
+    async ([n, i]) => {
+      const res = await fetch(`/api/actions/${n}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(i),
+      })
+      return res.text()
+    },
+    [name, input] as const,
+  )
+  const out = JSON.parse(r) as Outcome<T>
+  if (!out.ok) throw new Error(`${name}: ${out.error.code} ${out.error.message}`)
+  return out.value
+}
+
+async function connect(url: string, token: string): Promise<Client> {
+  const client = new Client({ name: 'aina-verify', version: '1.0.0' })
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    requestInit: { headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'aina-verify/1.0' } },
+  })
+  await client.connect(transport)
+  return client
+}
+
+/** Drags real files and folders from the disk onto the page, the way a file manager does. */
+async function dropPaths({ page, cdp }: Viewer, paths: string[], onto: string, beforeDrop?: () => Promise<void>) {
+  const box = await page.locator(onto).first().boundingBox()
+  assert(box, `nothing to drop onto: ${onto}`)
+  const at = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + Math.min(box.height / 2, 200)) }
+  const data = { items: [], files: paths, dragOperationsMask: 1 }
+  await cdp.send('Input.dispatchDragEvent', { type: 'dragEnter', ...at, data })
+  await cdp.send('Input.dispatchDragEvent', { type: 'dragOver', ...at, data })
+  await beforeDrop?.()
+  await cdp.send('Input.dispatchDragEvent', { type: 'drop', ...at, data })
+}
+
+const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+const write = (path: string, body: string | Uint8Array) => {
+  const full = join(local, path)
+  mkdirSync(join(full, '..'), { recursive: true })
+  writeFileSync(full, body)
+  return full
+}
+
+/** One second of a tone, as a WAV file. */
+function wav(): Uint8Array {
+  const rate = 8000
+  const out = Buffer.alloc(44 + rate * 2)
+  out.write('RIFF', 0)
+  out.writeUInt32LE(36 + rate * 2, 4)
+  out.write('WAVEfmt ', 8)
+  out.writeUInt32LE(16, 16)
+  out.writeUInt16LE(1, 20)
+  out.writeUInt16LE(1, 22)
+  out.writeUInt32LE(rate, 24)
+  out.writeUInt32LE(rate * 2, 28)
+  out.writeUInt16LE(2, 32)
+  out.writeUInt16LE(16, 34)
+  out.write('data', 36)
+  out.writeUInt32LE(rate * 2, 40)
+  for (let i = 0; i < rate; i++)
+    out.writeInt16LE(Math.round(Math.sin((i * 440 * 2 * Math.PI) / rate) * 8000), 44 + i * 2)
+  return out
+}
+
+/** A one-page PDF whose open action tries to run a script. */
+function pdf(line: string): string {
+  const stream = `BT /F1 28 Tf 60 720 Td (${line}) Tj ET`
+  const objects = [
+    '<</Type/Catalog/Pages 2 0 R/OpenAction<</S/JavaScript/JS(app.alert\\(1\\))>>>>',
+    '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+    '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>',
+    `<</Length ${stream.length}>>stream\n${stream}\nendstream`,
+    '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>',
+  ]
+  let out = '%PDF-1.4\n'
+  const offsets = objects.map((o, i) => {
+    const at = out.length
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`
+    return at
+  })
+  const xref = out.length
+  const lines = offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')
+  return `${out}xref\n0 6\n0000000000 65535 f \n${lines}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`
+}
+
+/** A picture and a short film, drawn by the browser itself. */
+const drawn = (page: Page) =>
+  page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 960, height: 600 })
+    const g = canvas.getContext('2d')
+    if (!g) throw new Error('no canvas')
+    const paint = (t: number) => {
+      const sky = g.createLinearGradient(0, 0, 0, 600)
+      sky.addColorStop(0, '#f6c28b')
+      sky.addColorStop(1, '#7fa7c9')
+      g.fillStyle = sky
+      g.fillRect(0, 0, 960, 600)
+      g.fillStyle = '#c4432b'
+      for (let i = 0; i < 6; i++) {
+        const x = 90 + i * 140 + t * 20
+        g.fillRect(x, 260, 14, 300)
+        g.fillRect(x + 80, 260, 14, 300)
+        g.fillRect(x - 16, 236, 126, 18)
+        g.fillRect(x - 4, 284, 102, 12)
+      }
+      g.fillStyle = '#35513b'
+      g.fillRect(0, 540, 960, 60)
+    }
+    const bytes = async (blob: Blob) => [...new Uint8Array(await blob.arrayBuffer())]
+    paint(0)
+    const png = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'))
+    const recorder = new MediaRecorder(canvas.captureStream(15), { mimeType: 'video/webm' })
+    const parts: Blob[] = []
+    recorder.ondataavailable = (e) => parts.push(e.data)
+    recorder.start()
+    for (let t = 1; t <= 12; t++) {
+      paint(t / 6)
+      await new Promise((r) => setTimeout(r, 70))
+    }
+    const stopped = new Promise((r) => {
+      recorder.onstop = r
+    })
+    recorder.stop()
+    await stopped
+    if (!png) throw new Error('no picture')
+    return { png: await bytes(png), webm: await bytes(new Blob(parts)) }
+  })
+
+async function dismissToasts(page: Page) {
+  for (const close of await page.locator('.toast button').all()) await close.click().catch(() => {})
+}
+
+type FileInfo = {
+  id: string
+  folder: string
+  name: string
+  version: number
+  size: number
+  mime: string
+  tags: string[]
+}
+type Outcome<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }
+type ToolText = { content: { type: string; text: string }[] }
+
+async function tool<T>(client: Client, name: string, args: Record<string, unknown>): Promise<Outcome<T>> {
+  const r = (await client.callTool({ name, arguments: args })) as ToolText
+  return JSON.parse(r.content.map((c) => c.text).join('')) as Outcome<T>
+}
+const must = <T>(o: Outcome<T>): T => {
+  if (!o.ok) throw new Error(`${o.error.code} ${o.error.message}`)
+  return o.value
+}
+
+const steps: StepResult[] = []
+let broken = false
+async function step(page: Page, name: string, fn: () => Promise<void>) {
+  if (broken) {
+    steps.push({ step: name, ok: false, detail: 'skipped after an earlier failure' })
+    return
+  }
+  try {
+    await fn()
+    steps.push({ step: name, ok: true })
+  } catch (e) {
+    broken = true
+    await shot(page, 'failure').catch(() => undefined)
+    steps.push({ step: name, ok: false, detail: (e as Error).message.replace(/\s+/g, ' ').slice(0, 400) })
+  }
+}
+
+const hostileHtml = `<!doctype html><html><head><title>pwned</title></head><body onload="fetch('/pwned')">
+<h1>活動報名</h1>
+<script>
+  fetch('/pwned');
+  try { top.document.title = 'pwned' } catch {}
+  document.cookie = 'pwned=1';
+</script>
+<img src=x onerror="fetch('/pwned')">
+</body></html>
+`
+const hostileSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" onload="fetch('/pwned')">
+  <script>fetch('/pwned'); document.cookie = 'pwned=1'</script>
+  <circle cx="100" cy="100" r="80" fill="red"/>
+</svg>
+`
+
+let server = startServer()
+let failed = false
+rmSync(OUT, { recursive: true, force: true })
+mkdirSync(OUT, { recursive: true })
+const measured: string[] = []
+try {
+  await server.ready
+  const setupLink = () => server.log().match(/https?:\/\/\S+\/auth\/setup\/\S+/)?.[0]
+  for (let i = 0; i < 50 && !setupLink(); i++) await new Promise((r) => setTimeout(r, 100))
+  const setup = setupLink()
+  assert(setup, 'no setup link in the startup log')
+  // The headless shell has no PDF viewer; the full browser does.
+  const browser = await chromium.launch({ channel: 'chromium', args: ['--proxy-server=direct://'] })
+  const ann = await open(browser)
+  const { page } = ann
+  const pwned: string[] = []
+  page.on('request', (r) => {
+    if (r.url().includes('pwned')) pwned.push(r.url())
+  })
+  let projectId = ''
+  let mcp: Client | null = null
+  let agentId = ''
+
+  const grid = page.getByRole('grid', { name: '檔案清單' })
+  const row = (name: string) => grid.getByRole('row').filter({ hasText: name })
+  const tray = page.getByRole('region', { name: '上傳', exact: true })
+  const trayRow = (name: string) => tray.getByRole('listitem').filter({ hasText: name })
+  const details = page.getByRole('complementary', { name: '詳細資訊' })
+  const preview = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: '關閉預覽' }) })
+  const files = async () => (await call<{ files: FileInfo[] }>(page, 'files.list', { projectId, limit: 20000 })).files
+  const fileNamed = async (name: string) => {
+    const f = (await files()).find((x) => x.name === name)
+    assert(f, `「${name}」 is not in the list`)
+    return f
+  }
+  const settled = async (n: number) => {
+    await tray.locator('.uploads-summary').getByText(`${n} 個檔案上傳完成`, { exact: true }).waitFor({ timeout: 30000 })
+    await tray.getByRole('button', { name: '關閉上傳清單' }).click()
+  }
+  const contentHash = async (f: FileInfo, version = f.version) => {
+    const res = await page.request.get(`${BASE}/api/files/content/${projectId}/${f.id}/${version}`)
+    assert(res.ok(), `content answered ${res.status()}`)
+    return sha256(await res.body())
+  }
+  const throttle = (bytesPerSecond: number, offline = false) =>
+    ann.cdp.send('Network.emulateNetworkConditions', {
+      offline,
+      latency: 0,
+      downloadThroughput: -1,
+      uploadThroughput: bytesPerSecond,
+    })
+  const openFile = async (name: string) => {
+    await row(name).dblclick()
+    await preview.waitFor()
+  }
+  const closePreview = async () => {
+    await preview.getByRole('button', { name: '關閉預覽' }).click()
+    await preview.waitFor({ state: 'hidden' })
+  }
+
+  await step(page, '小安建立帳號和專案，從專案首頁和側邊欄都進得去檔案', async () => {
+    await page.goto(setup)
+    await page.locator('input[name="username"]').fill('ann')
+    await page.locator('input[name="displayName"]').fill('小安')
+    await page.getByRole('button', { name: '建立並登入' }).click()
+    await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+    projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
+    await page.goto(`${BASE}/p/${projectId}`)
+    await page.getByRole('link', { name: `打開「${PROJECT}」的檔案` }).click()
+    await page.getByRole('heading', { name: '還沒有檔案' }).waitFor()
+    assert(page.url().endsWith(`/p/${projectId}/files`), page.url())
+    await shot(page, 'empty')
+    await page.goto(`${BASE}/p/${projectId}`)
+    const item = page.getByRole('treeitem', { name: PROJECT })
+    await item.hover()
+    await item.locator('.tree-action-files').click()
+    await page.getByRole('heading', { name: '還沒有檔案' }).waitFor()
+  })
+
+  const media = await drawn(page)
+  const png = new Uint8Array(media.png)
+  const report = '京都行程\n\n第一天去伏見稻荷，早上人比較少。\n'
+
+  await step(page, '拖入多個檔案和整個資料夾，每個檔案各有狀態，資料夾保留層級', async () => {
+    const top = [
+      write('鳥居.png', png),
+      write('鴨川散步.webm', new Uint8Array(media.webm)),
+      write('車站廣播.wav', wav()),
+      write('住宿確認.pdf', pdf('Kyoto Station Hotel')),
+      write('行程.txt', report),
+      write('舊的清單.txt', new Uint8Array([0xa4, 0xa4, 0xa4, 0xe5, 0xb4, 0xfa, 0xb8, 0xd5])),
+      write('換算.py', 'def yen(twd):\n    """台幣換日圓"""\n    return twd * 4.6\n'),
+      write('活動報名.html', hostileHtml),
+      write('地圖.svg', hostileSvg),
+      write('空白.txt', ''),
+    ]
+    write('收據/交通/特急券.txt', '特急券 3,600 円\n')
+    write('收據/交通/巴士一日券.txt', '巴士 700 円\n')
+    write('收據/湯豆腐.txt', '湯豆腐 2,400 円\n')
+    write('收據/.DS_Store', 'junk')
+    await dropPaths(ann, [...top, join(local, '收據')], '.files', async () => {
+      await page.locator('.files-drop').waitFor()
+      await shot(page, 'dropping')
+    })
+    await tray.waitFor()
+    await settled(13)
+    const all = await files()
+    assert(all.length === 13, `13 files expected, got ${all.length}`)
+    assert(!all.some((f) => f.name === '.DS_Store'), 'system files stay behind')
+    assert(all.find((f) => f.name === '特急券.txt')?.folder === '收據/交通', 'the folder keeps its shape')
+    await row('收據').locator('.files-cell-size').getByText('3 個檔案').waitFor()
+    for (const f of all) {
+      const from = f.folder ? join(local, f.folder, f.name) : join(local, f.name)
+      assert((await contentHash(f)) === sha256(readFileSync(from)), `「${f.name}」 differs from what was sent`)
+    }
+    const types = Object.fromEntries(all.map((f) => [f.name, f.mime]))
+    assert(types['活動報名.html'] === 'text/html' && types['地圖.svg'] === 'image/svg+xml', JSON.stringify(types))
+  })
+
+  await step(page, '從按鈕選檔也能上傳，副檔名騙不了型別', async () => {
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: '上傳檔案' }).click()
+    await (await chooser).setFiles([write('其實是圖片.txt', png)])
+    await settled(1)
+    assert((await fileNamed('其實是圖片.txt')).mime === 'image/png', 'the type comes from the content')
+    await page.locator('.titlebar').getByRole('button', { name: '詳細資訊' }).click()
+    await row('鳥居.png').click()
+    await details.getByText('image/png').waitFor()
+    await shot(page, 'library')
+  })
+
+  await step(page, '預覽圖片、影片、音訊、PDF、文字和程式碼', async () => {
+    await openFile('鳥居.png')
+    assert(page.url().includes('?file='), 'the preview has an address')
+    await page.waitForFunction(
+      () => (document.querySelector<HTMLImageElement>('.preview-image')?.naturalWidth ?? 0) === 960,
+    )
+    await shot(page, 'preview-image')
+    await page.goBack()
+    await preview.waitFor({ state: 'hidden' })
+    await openFile('鴨川散步.webm')
+    await page.waitForFunction(
+      () => (document.querySelector<HTMLVideoElement>('.preview-video')?.videoWidth ?? 0) === 960,
+    )
+    await closePreview()
+    await openFile('車站廣播.wav')
+    await page.waitForFunction(() => (document.querySelector<HTMLAudioElement>('.preview-audio')?.duration ?? 0) > 0.9)
+    await closePreview()
+    await openFile('住宿確認.pdf')
+    await page.waitForTimeout(1200)
+    const frame = await page.locator('.preview-frame').screenshot()
+    const colors = await page.evaluate(
+      async (bytes) => {
+        const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]))
+        const canvas = new OffscreenCanvas(image.width, image.height)
+        const g = canvas.getContext('2d')
+        g?.drawImage(image, 0, 0)
+        const { data } = g?.getImageData(0, 0, image.width, image.height) ?? { data: [] }
+        const seen = new Set<number>()
+        for (let i = 0; i < data.length; i += 4)
+          seen.add(((data[i] ?? 0) << 16) | ((data[i + 1] ?? 0) << 8) | (data[i + 2] ?? 0))
+        return seen.size
+      },
+      [...frame],
+    )
+    assert(colors > 20, `the PDF frame looks blank (${colors} colors)`)
+    await shot(page, 'preview-pdf')
+    await closePreview()
+    await openFile('行程.txt')
+    await preview.locator('pre').getByText('伏見稻荷').waitFor()
+    await page.keyboard.press('Escape')
+    await preview.waitFor({ state: 'hidden' })
+    await openFile('舊的清單.txt')
+    await preview.locator('pre').getByText('中文測試').waitFor()
+    await closePreview()
+    await openFile('換算.py')
+    await preview.locator('pre').getByText('台幣換日圓').waitFor()
+    await closePreview()
+  })
+
+  await step(page, '惡意的 HTML 和 SVG 只顯示原始碼，直接打開網址也不會執行', async () => {
+    for (const name of ['活動報名.html', '地圖.svg']) {
+      await openFile(name)
+      await preview.locator('pre').getByText("fetch('/pwned')").first().waitFor()
+      if (name.endsWith('html')) await shot(page, 'preview-html')
+      await closePreview()
+      const f = await fileNamed(name)
+      const url = `${BASE}/api/files/content/${projectId}/${f.id}/${f.version}`
+      const res = await page.request.get(url)
+      const h = res.headers()
+      assert(h['x-content-type-options'] === 'nosniff', 'nosniff')
+      assert(h['content-security-policy']?.includes('sandbox'), 'a sandbox policy')
+      assert(h['content-type'] === 'application/octet-stream', `type ${h['content-type']}`)
+      assert(h['content-disposition']?.startsWith('attachment'), 'an attachment')
+      const tab = await ann.context.newPage()
+      tab.on('request', (r) => {
+        if (r.url().includes('pwned')) pwned.push(r.url())
+      })
+      const download = tab.waitForEvent('download')
+      await tab.goto(url).catch(() => undefined)
+      assert((await download).suggestedFilename() === name, 'the address downloads the file')
+      await tab.close()
+      // Embedded by a page of Aina's own origin, the closest a hostile file gets to running.
+      await page.evaluate(async (src) => {
+        for (const [tag, attr] of [
+          ['iframe', 'src'],
+          ['img', 'src'],
+        ] as const) {
+          const el = document.createElement(tag)
+          el.setAttribute(attr, src)
+          document.body.append(el)
+          await new Promise((r) => setTimeout(r, 300))
+          el.remove()
+        }
+      }, url)
+    }
+    assert(pwned.length === 0, `something ran: ${pwned.join(', ')}`)
+    assert(!(await page.context().cookies()).some((c) => c.name === 'pwned'), 'no cookie was set')
+    assert(!(await page.title()).includes('pwned'), 'the title is untouched')
+  })
+
+  const film = randomBytes(40 * 1024 * 1024)
+  await step(page, '上傳中斷線，恢復後從斷掉的地方接著傳，內容一致', async () => {
+    const path = write('旅行影片.bin', film)
+    await throttle(12 * 1024 * 1024)
+    const offsets: number[] = []
+    page.on('request', (r) => {
+      const m = r.url().match(/\/api\/files\/uploads\/.*offset=(\d+)/)
+      if (m) offsets.push(Number(m[1]))
+    })
+    await dropPaths(ann, [path], '.files')
+    await trayRow('旅行影片.bin')
+      .getByText(/^[3-6]\d%$/)
+      .waitFor({ timeout: 20000 })
+    await throttle(0, true)
+    await trayRow('旅行影片.bin').getByText('連線中斷，恢復後會接著傳').waitFor()
+    await shot(page, 'offline')
+    await throttle(-1)
+    await settled(1)
+    const f = await fileNamed('旅行影片.bin')
+    assert((await contentHash(f)) === sha256(film), 'the resumed upload is byte for byte the same')
+    assert(offsets.filter((o) => o === 0).length === 1, `sent from the start again: ${offsets.join(', ')}`)
+  })
+
+  await step(page, '上傳中伺服器重啟，起來後接著傳，內容一致', async () => {
+    const bytes = randomBytes(40 * 1024 * 1024)
+    await throttle(12 * 1024 * 1024)
+    await dropPaths(ann, [write('相機備份.bin', bytes)], '.files')
+    await trayRow('相機備份.bin')
+      .getByText(/^[3-6]\d%$/)
+      .waitFor({ timeout: 20000 })
+    await stopServer(server)
+    await trayRow('相機備份.bin').getByText('連線中斷，恢復後會接著傳').waitFor()
+    server = startServer()
+    await server.ready
+    await throttle(-1)
+    await settled(1)
+    assert((await contentHash(await fileNamed('相機備份.bin'))) === sha256(bytes), 'the same bytes after a restart')
+  })
+
+  await step(page, '太大的檔案自己失敗，其他照常；取消的不留下東西；換頁後繼續傳', async () => {
+    const big = write('太大的備份.bin', '')
+    truncateSync(big, 101 * 1024 * 1024)
+    await dropPaths(ann, [big, write('車票.txt', '京都 → 大阪\n')], '.files')
+    await trayRow('太大的備份.bin').getByText('單一檔案最多 100 MB').waitFor()
+    await trayRow('車票.txt').getByText('完成').waitFor()
+    await tray.locator('.uploads-summary').getByText('1 個完成，1 個失敗').waitFor()
+    await shot(page, 'failed')
+    truncateSync(big, 3)
+    await tray.getByRole('button', { name: '關閉上傳清單' }).click()
+
+    await throttle(8 * 1024 * 1024)
+    await dropPaths(
+      ann,
+      [write('不要了.bin', film), write('路上拍的.bin', film.subarray(0, 24 * 1024 * 1024))],
+      '.files',
+    )
+    await trayRow('不要了.bin')
+      .getByText(/^[1-9]\d?%$/)
+      .waitFor()
+    await shot(page, 'uploading')
+    await trayRow('不要了.bin').getByRole('button', { name: '取消上傳「不要了.bin」' }).click()
+    await page.locator('.breadcrumb').getByRole('link', { name: PROJECT }).click()
+    await page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor()
+    assert(await trayRow('路上拍的.bin').isVisible(), 'the tray follows to other pages')
+    await throttle(-1)
+    await tray.locator('.uploads-summary').getByText('1 個檔案上傳完成').waitFor({ timeout: 20000 })
+    await trayRow('路上拍的.bin').getByRole('button', { name: '在資料夾裡顯示「路上拍的.bin」' }).click()
+    await row('路上拍的.bin').waitFor()
+    await row('舊的清單.txt').waitFor()
+    await tray.getByRole('button', { name: '關閉上傳清單' }).click()
+    assert(!(await files()).some((f) => f.name === '不要了.bin'), 'a cancelled upload is not listed')
+    const left = readdirSync(dataDir, { recursive: true }).filter((p) => /uploads\/up_/.test(String(p)))
+    assert(left.length === 0, `half files left behind: ${left.join(', ')}`)
+  })
+
+  await step(page, '同名上傳是新版本，舊版可以下載和取回', async () => {
+    await dropPaths(ann, [write('行程.txt', `${report}第二天去嵐山。\n`)], '.files')
+    await trayRow('行程.txt').getByText('完成，這是第 2 版').waitFor()
+    await settled(1)
+    await row('行程.txt').click()
+    const versions = details.getByRole('region', { name: '版本' })
+    await versions.getByText('第 2 版').waitFor()
+    const [old] = await Promise.all([
+      page.waitForEvent('download'),
+      versions.getByRole('link', { name: '下載第 1 版' }).click(),
+    ])
+    assert(old.suggestedFilename() === '行程.txt', old.suggestedFilename())
+    assert(readFileSync(await old.path(), 'utf8') === report, 'the old version is what was first sent')
+    await versions.getByRole('button', { name: '取回第 1 版' }).click()
+    await versions.getByText('第 3 版').waitFor()
+    await details.getByText('取回「行程.txt」的舊版').waitFor()
+    const f = await fileNamed('行程.txt')
+    assert(
+      f.version === 3 && (await contentHash(f)) === sha256(Buffer.from(report)),
+      'the old content is current again',
+    )
+    await dismissToasts(page)
+    await shot(page, 'versions')
+  })
+
+  await step(page, 'Agent 用 MCP 列出檔案，照 curl 說明上傳和下載', async () => {
+    const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })
+    agentId = agent.id
+    await call(page, 'agents.set_grant', { agentId, projectId, role: 'use' })
+    const issued = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', {
+      agentId,
+      name: null,
+      projects: [projectId],
+      expiresAt: null,
+    })
+    const client = await connect(issued.mcpUrl, issued.token)
+    mcp = client
+    const names = (await client.listTools()).tools.map((t) => t.name)
+    for (const n of ['list_files', 'get_download_url', 'create_upload_url']) assert(names.includes(n), `no ${n} tool`)
+    const listed = must(await tool<{ files: FileInfo[] }>(client, 'list_files', { projectId, folder: '收據' }))
+    assert(listed.files.length === 3, `the agent sees 3 receipts, got ${listed.files.length}`)
+
+    const body = randomBytes(300_000)
+    const source = write('from-agent.bin', body)
+    type Link = { url: string; curl: string }
+    const up = must(
+      await tool<Link>(client, 'create_upload_url', {
+        projectId,
+        folder: '報告',
+        name: '交通費.bin',
+        reason: '整理收據',
+      }),
+    )
+    assert(!up.url.includes(issued.token), 'no long-lived token in the address')
+    const run = (line: string) => execFileSync('sh', ['-c', line], { cwd: local, encoding: 'utf8', stdio: 'pipe' })
+    const quotedPath = up.curl.match(/-T ('[^']*')/)?.[1]
+    assert(quotedPath, up.curl)
+    const answer = JSON.parse(run(up.curl.replace(quotedPath, `'${source}'`))) as Outcome<FileInfo>
+    assert(must(answer).folder === '報告', JSON.stringify(answer))
+    let refused = ''
+    try {
+      run(up.curl.replace(quotedPath, `'${source}'`))
+    } catch (e) {
+      refused = String((e as { stdout: string }).stdout)
+    }
+    assert(refused.includes('not_found'), `a used link answered ${refused}`)
+
+    const down = must(await tool<Link>(client, 'get_download_url', { projectId, fileId: must(answer).id }))
+    run(down.curl)
+    assert(sha256(readFileSync(join(local, '交通費.bin'))) === sha256(body), 'curl got the same bytes')
+
+    const spare = must(
+      await tool<Link>(client, 'create_upload_url', { projectId, name: '不該出現.bin', reason: '測試權限' }),
+    )
+    assert((await fetch(down.url)).status === 200, 'the link works while the agent may read')
+    await call(page, 'agents.set_grant', { agentId, projectId, role: null })
+    const [read, put] = [await fetch(down.url), await fetch(spare.url, { method: 'PUT', body: 'x' })]
+    assert(read.status === 404 && put.status === 404, `links outlived the access: ${read.status}, ${put.status}`)
+    const gone = await tool(client, 'list_files', { projectId })
+    assert(!gone.ok && gone.error.code === 'not_found', JSON.stringify(gone))
+    await row('報告').waitFor()
+  })
+
+  await step(page, '一次上傳 200 個檔案', async () => {
+    for (let i = 1; i <= 200; i++)
+      write(`相片/IMG_${String(i).padStart(4, '0')}.png`, Buffer.concat([png, Buffer.from(`${i}`)]))
+    const t0 = Date.now()
+    await dropPaths(ann, [join(local, '相片')], '.files')
+    await tray
+      .locator('.uploads-summary')
+      .getByText(/^正在上傳/)
+      .waitFor()
+    await settled(200)
+    measured.push(`200 files of ${Math.round(png.length / 1024)} KB dropped to all listed: ${Date.now() - t0} ms`)
+    await row('相片').locator('.files-cell-size').getByText('200 個檔案').waitFor()
+  })
+
+  await step(page, '標籤、篩選、搜尋、排序、多選搬移、刪除和復原', async () => {
+    await row('住宿確認.pdf').click()
+    await details.getByRole('combobox', { name: '加標籤' }).fill('住宿')
+    await page.keyboard.press('Enter')
+    await row('住宿確認.pdf').getByText('住宿', { exact: true }).waitFor()
+    await page.getByRole('searchbox', { name: '搜尋檔名和標籤' }).fill('券')
+    await row('特急券.txt').getByText('收據/交通').waitFor()
+    assert((await grid.getByRole('row').count()) === 3, 'two tickets and the header')
+    await page.getByRole('button', { name: '清除搜尋' }).click()
+    await page.getByRole('button', { name: '篩選' }).click()
+    await page.getByRole('menuitemcheckbox', { name: '住宿' }).click()
+    await page.keyboard.press('Escape')
+    await row('住宿確認.pdf').waitFor()
+    assert((await grid.getByRole('row').count()) === 2, 'one file has the tag')
+    await page.getByRole('button', { name: /^篩選/ }).click()
+    await page.getByRole('menuitem', { name: '清除篩選' }).click()
+    await grid.getByRole('button', { name: '大小' }).click()
+    const first = grid.locator('.files-row[data-index]').filter({ hasNotText: '個檔案' }).first()
+    await first.getByText('相機備份.bin').or(first.getByText('旅行影片.bin')).waitFor()
+    await grid.getByRole('button', { name: '名稱' }).click()
+
+    await row('行程.txt').click()
+    await row('換算.py').click({ modifiers: ['ControlOrMeta'] })
+    await page.getByText('已選 2 個').first().waitFor()
+    await shot(page, 'selected')
+    const bar = page.getByRole('region', { name: '已選 2 個' })
+    await bar.getByRole('button', { name: '搬移' }).click()
+    await page.keyboard.type('筆記/程式')
+    await page.getByRole('option', { name: /新增「筆記\/程式」並搬過去/ }).click()
+    await row('筆記').locator('.files-cell-size').getByText('2 個檔案').waitFor()
+    await row('筆記').dblclick()
+    await row('程式').dblclick()
+    await row('換算.py').click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.press('Delete')
+    await page.getByText('已刪除 2 個檔案').waitFor()
+    await page.getByRole('heading', { name: '這個資料夾還是空的' }).waitFor()
+    await page.getByRole('button', { name: '復原' }).click()
+    await row('換算.py').waitFor()
+    await dismissToasts(page)
+    await row('換算.py').click()
+    await page.keyboard.press('Delete')
+    await dismissToasts(page)
+    await page.goto(`${BASE}/p/${projectId}/files?trash`)
+    const deleted = page.getByRole('grid', { name: '已刪除的檔案' })
+    await deleted.getByRole('row').filter({ hasText: '換算.py' }).click()
+    await shot(page, 'trash')
+    await details.getByRole('button', { name: '復原' }).click()
+    await page.getByRole('heading', { name: '沒有已刪除的檔案' }).waitFor()
+    assert((await fileNamed('換算.py')).folder === '筆記/程式', 'it came back where it was')
+    await dismissToasts(page)
+  })
+
+  await step(page, '只用鍵盤：移動、選取、改名、開預覽、撤銷', async () => {
+    await page.goto(`${BASE}/p/${projectId}/files/${encodeURIComponent('收據')}`)
+    await row('湯豆腐.txt').waitFor()
+    await page.getByRole('searchbox').focus()
+    for (let i = 0; i < 12 && !(await grid.evaluate((el) => el === document.activeElement)); i++)
+      await page.keyboard.press('Tab')
+    assert(await grid.evaluate((el) => el === document.activeElement), 'Tab reaches the list')
+    await page.keyboard.press('ArrowDown')
+    const named = await grid.evaluate(
+      (el) => document.getElementById(el.getAttribute('aria-activedescendant') ?? '')?.textContent,
+    )
+    assert(named?.includes('湯豆腐'), `the active row is named: ${named}`)
+    await page.keyboard.press('F2')
+    const field = page.getByRole('textbox', { name: '名稱' })
+    await field.waitFor()
+    const picked = await field.evaluate((el: HTMLInputElement) =>
+      el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0),
+    )
+    assert(picked === '湯豆腐', `F2 selects the name without its extension: ${picked}`)
+    await page.keyboard.type('午餐')
+    await page.keyboard.press('Enter')
+    await row('午餐.txt').waitFor()
+    await page.keyboard.press('Enter')
+    await preview.locator('pre').getByText('2,400').waitFor()
+    await page.keyboard.press('Escape')
+    await preview.waitFor({ state: 'hidden' })
+    assert(await grid.evaluate((el) => el === document.activeElement), 'focus comes back to the list')
+    await details.getByText('把「湯豆腐.txt」改名為「午餐.txt」').waitFor()
+    await details.getByRole('button', { name: /^撤銷/ }).first().click()
+    await row('湯豆腐.txt').waitFor()
+    await dismissToasts(page)
+  })
+
+  await step(page, '指令面板找得到檔名，選了就在它的資料夾打開', async () => {
+    await page.keyboard.press('ControlOrMeta+k')
+    await page.getByRole('combobox', { name: '搜尋節點、檔案、專案或指令' }).fill('特急券')
+    await page.getByRole('option', { name: /特急券\.txt/ }).click()
+    await preview.locator('pre').getByText('3,600').waitFor()
+    assert(decodeURIComponent(page.url()).includes('/files/收據/交通?file='), page.url())
+    await closePreview()
+  })
+
+  await step(page, '3000 個檔案的專案，捲動和篩選都順', async () => {
+    const many = await call<{ id: string }>(page, 'projects.create', { name: '相簿備份' })
+    const cookie = (await ann.context.cookies()).map((c) => `${c.name}=${c.value}`).join('; ')
+    const headers = { cookie, origin: BASE, 'content-type': 'application/json' }
+    const seed = async (i: number) => {
+      const started = await fetch(`${BASE}/api/actions/files.start_upload`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          projectId: many.id,
+          folder: '',
+          name: `IMG_${String(i).padStart(4, '0')}.txt`,
+          size: 4,
+        }),
+      })
+      const { uploadId } = must((await started.json()) as Outcome<{ uploadId: string }>)
+      const url = `${BASE}/api/files/uploads/${many.id}/${uploadId}?offset=0`
+      const res = await fetch(url, {
+        method: 'PUT',
+        headers: { cookie, origin: BASE },
+        body: String(i).padStart(4, '0'),
+      })
+      assert(res.ok, `seeding answered ${res.status}`)
+      await res.arrayBuffer()
+    }
+    let next = 0
+    await Promise.all(
+      Array.from({ length: 12 }, async () => {
+        while (next < 3000) await seed(next++)
+      }),
+    )
+    const t0 = Date.now()
+    await page.goto(`${BASE}/p/${many.id}/files`)
+    await row('IMG_0000.txt').waitFor()
+    const loaded = Date.now() - t0
+    const drawnRows = await grid.getByRole('row').count()
+    assert(drawnRows < 80, `${drawnRows} rows in the page`)
+    assert((await grid.getAttribute('aria-rowcount')) === '3001', 'the grid says how many there are')
+    const frames = await page.evaluate(async () => {
+      const el = document.querySelector('.files-scroll')
+      if (!el) throw new Error('no list')
+      const gaps: number[] = []
+      let last = performance.now()
+      for (let i = 0; i < 90; i++) {
+        el.scrollTop += 900
+        await new Promise((r) => requestAnimationFrame(r))
+        const now = performance.now()
+        gaps.push(now - last)
+        last = now
+      }
+      return { worst: Math.max(...gaps), median: gaps.sort((a, b) => a - b)[45] ?? 0 }
+    })
+    // A press on a row halfway down picks that row: taking the focus must not move the list first.
+    const middle = await page.evaluate(() => {
+      const box = document.querySelector('.files-scroll')?.getBoundingClientRect()
+      const at = box ? document.elementFromPoint(box.left + 200, box.top + 300) : null
+      return at?.closest('.files-row')?.querySelector('.file-name')?.textContent ?? ''
+    })
+    assert(middle && middle !== 'IMG_0000.txt', `a row in the middle: ${middle}`)
+    await row(middle).click()
+    await details.getByText(middle, { exact: true }).first().waitFor()
+    await grid.focus()
+    await page.keyboard.press('End')
+    await row('IMG_2999.txt').waitFor()
+    const t1 = Date.now()
+    await page.getByRole('searchbox').fill('0420')
+    await row('IMG_0420.txt').waitFor()
+    measured.push(
+      `3000 files: open to first rows ${loaded} ms; ${drawnRows} rows drawn; 90 scrolls of 900 px, frame median ${frames.median.toFixed(1)} ms, worst ${frames.worst.toFixed(1)} ms; filter ${Date.now() - t1} ms`,
+    )
+    assert(frames.median < 34, `scrolling is slow: ${frames.median} ms a frame`)
+  })
+
+  await step(page, '手機深色：清單、預覽、詳細資訊、選檔上傳，不超出畫面', async () => {
+    const phone = await open(browser, { mobile: true, state: await ann.context.storageState() })
+    const m = phone.page
+    const list = m.getByRole('grid', { name: '檔案清單' })
+    await m.goto(`${BASE}/p/${projectId}/files`)
+    await list.getByRole('row').filter({ hasText: '鳥居.png' }).waitFor()
+    await checkNoOverflow(m, '.main')
+    await shot(m, 'mobile-dark')
+    const icons = await checkIconsOpaque(m)
+    assert(icons.length === 0, icons.join('; '))
+    await list.getByRole('row').filter({ hasText: '鳥居.png' }).tap()
+    const image = m.locator('.preview-image')
+    await image.waitFor()
+    await checkNoOverflow(m, '.preview')
+    await shot(m, 'mobile-preview')
+    await m.goBack()
+    await image.waitFor({ state: 'hidden' })
+    await list.getByRole('button', { name: '「住宿確認.pdf」的動作' }).tap()
+    await m.getByRole('menuitem', { name: '詳細資訊' }).tap()
+    const drawer = m.getByRole('dialog', { name: '詳細資訊' })
+    await drawer.getByText('application/pdf').waitFor()
+    await shot(m, 'mobile-details')
+    await checkNoOverflow(m, '.panel')
+    await drawer.getByRole('button', { name: '關閉詳細資訊' }).tap()
+    await drawer.waitFor({ state: 'hidden' })
+    const chooser = m.waitForEvent('filechooser')
+    await m.getByRole('button', { name: '取消選取' }).tap()
+    await m.getByRole('button', { name: '上傳檔案' }).tap()
+    await (await chooser).setFiles([write('手機拍的.png', png)])
+    const phoneTray = m.getByRole('region', { name: '上傳', exact: true })
+    await phoneTray.locator('.uploads-summary').getByText('1 個檔案上傳完成').waitFor()
+    await checkNoOverflow(m, '.uploads')
+    await shot(m, 'mobile-uploaded')
+    await phone.context.close()
+  })
+
+  await step(page, '桌面的 icon 都不透明，沒有行內 style 標籤', async () => {
+    await page.goto(`${BASE}/p/${projectId}/files`)
+    await row('鳥居.png').click()
+    const icons = await checkIconsOpaque(page)
+    assert(icons.length === 0, icons.join('; '))
+    assert((await page.locator('style').count()) === 0, 'no style elements')
+  })
+
+  await (mcp as Client | null)?.close()
+  await browser.close()
+} finally {
+  await stopServer(server)
+  rmSync(work, { recursive: true, force: true })
+}
+const okCount = steps.filter((s) => s.ok).length
+console.log(
+  `\nfiles: ${okCount}/${steps.length} steps, ${consoleErrors.length} console errors, ${expectedHttp} expected`,
+)
+for (const s of steps) console.log(`  ${s.ok ? 'PASS' : 'FAIL'} ${s.step}${s.detail ? ` (${s.detail})` : ''}`)
+for (const e of consoleErrors) console.log(`  CONSOLE ${e}`)
+for (const m of measured) console.log(`  MEASURE ${m}`)
+if (okCount !== steps.length || consoleErrors.length) failed = true
+mkdirSync(ASSETS, { recursive: true })
+for (const [from, to] of Object.entries(PUBLISH)) {
+  const src = join(OUT, `${from}.png`)
+  try {
+    statSync(src)
+  } catch {
+    console.log(`  ASSET missing ${from}.png`)
+    failed = true
+    continue
+  }
+  const dest = join(ASSETS, `${to}.png`)
+  copyFileSync(src, dest)
+  const kb = statSync(dest).size / 1024
+  if (kb > 200) {
+    console.log(`  ASSET ${to}.png is ${kb.toFixed(0)} KB, over the 200 KB limit`)
+    failed = true
+  }
+}
+process.exit(failed ? 1 : 0)
