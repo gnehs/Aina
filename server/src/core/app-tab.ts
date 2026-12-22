@@ -23,6 +23,13 @@ export function isAppAddress(base: AppBase, url: string): boolean {
   return at(asked.pathname) === own.pathname || asked.pathname.startsWith(platformPath)
 }
 
+/** Whether a tab that is for one address may go on to the other: a newer preview of the app takes the place of the last. */
+export function isNextOf(had: AppBase, next: AppBase): boolean {
+  const [a, b] = [URL.parse(had), URL.parse(next)]
+  const [from, to] = [a && placeAt(a.pathname)?.place, b && placeAt(b.pathname)?.place]
+  return !!from && !!to && a?.origin === b?.origin && from.label === to.label && from.at.kind === to.at.kind
+}
+
 /** The address of a page of the app, or null: outside of it, or one of the platform's own beside its pages. */
 export function appPageAt(base: AppBase, path: string): string | null {
   if (!path.startsWith('/')) return null

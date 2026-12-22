@@ -3,7 +3,6 @@ import type { Files } from '../actions/files'
 import type { Invoke } from '../actions/invoke'
 import type { Apps } from '../apps/service'
 import type { AppPages, Tab } from '../auth/apps'
-import type { AppRequest } from '../browser/app-requests'
 import type { Session } from '../core/actor'
 import { isAppAddress } from '../core/app-tab'
 import { type AppPlace, appsPath, pathOf, placeAt } from '../core/apps'
@@ -325,13 +324,17 @@ export function createAppSite(deps: {
      */
     async tryOut(
       { session, place, ...tab }: Trial & { readonly place: AppPlace },
-      asked: AppRequest,
+      asked: {
+        readonly method: string
+        readonly path: string
+        readonly headers: readonly (readonly [string, string])[]
+      },
       body: Buffer,
     ): Promise<{ response: Response; build: Build | null }> {
       const url = URL.parse(`${deps.siteUrl}${asked.path}`)
       const mine = url && isAppAddress(`${deps.siteUrl}${pathOf(place)}`, url.href) ? session : null
       const { method } = asked
-      const request = new Request(url ?? deps.siteUrl, {
+      const request = new Request(url?.href ?? deps.siteUrl, {
         method,
         headers: asked.headers.map(([name, value]): [string, string] => [name, value]),
         ...(method === 'GET' || method === 'HEAD' ? {} : { body: new Uint8Array(body) }),

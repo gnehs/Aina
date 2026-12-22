@@ -140,7 +140,13 @@ export function createAppRequests(tell: (ask: number, ticket: string, request: A
       })
     },
     /** One whose body was too much to even take in: what aina says of any that is over its limit. */
-    tooLong: (requestId: string, send: Send) => end(send, 'Fetch.fulfillRequest', { requestId, responseCode: 413 }),
+    tooLong: (requestId: string, send: Send) =>
+      end(send, 'Fetch.fulfillRequest', {
+        requestId,
+        responseCode: 413,
+        // The page has no origin, so it hears of no answer that does not say so.
+        responseHeaders: [{ name: 'access-control-allow-origin', value: '*' }],
+      }),
     answer(id: number, head: AppAnswer | null, body: Buffer) {
       asked.get(id)?.settle(head && { head, body })
     },

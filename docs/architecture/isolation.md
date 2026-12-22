@@ -133,7 +133,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | C13 | 分享連結的訪客和後端密鑰 | 訪客預設叫不到後端。擁有者開啟後，也只能用標為 `project` 的金鑰 | 訪客呼叫後端回 `not_found`。開啟後用到個人金鑰的請求仍被拒絕 | 還沒做 |
 | C14 | 分享連結的訪客和資料庫、檔案 | 只能讀宣告過的節點 | 訪客寫入、讀沒宣告的節點、讀別人在 APP 上傳的檔案都回 `not_found` | 還沒做 |
 | C15 | 瀏覽器登入狀態和 AI 夥伴 | AI 夥伴能用人登入過的網站，看不到密碼，送出要核准 | B4 和 B6 的測試，加上剪貼簿（G2） | 剪貼簿還沒做 |
-| C16 | 瀏覽器和 APP 的網址 | 一般分頁打不開 `/app/`，只有測試分頁可以開自己的 APP | `[devtools] apps/try-out.test.ts`「its address stays closed in every other tab, and its tab is for nothing else」。要用新網址再跑 | 合起來會壞，見 G6 |
+| C16 | 瀏覽器和 APP 的網址 | 一般分頁打不開 `/app/`，只有測試分頁可以開自己的 APP。一張票只開一個位置，上線版的票開不了預覽版。分頁裡的 token 在 HTTP 上和別的分頁沒有用 | `apps/try-out.test.ts`「its address stays closed in every other tab, and its tab is for nothing else」、「a tab is for one address: the live one opens no preview under it, nor a preview another」、「what a tab’s page was given is worth nothing over HTTP or in another tab, nor a person’s in a tab」 | 有測試 |
 | C17 | 開發者工具和密碼 | AI 夥伴讀到的網址、標頭和 console 都遮掉密碼和 token | `[devtools] browser/devtools.test.ts`「tells an agent nothing of what a website sent or was sent」、`[devtools] browser/devtools-mask.test.ts`「a password, however the page wrote it」。APP 的 bearer token 要加進遮罩測試 | 前半有測試，未併入 |
 | C18 | webhook 內容和叫醒 AI 夥伴 | 內容標成外部來源，AI 夥伴的權限不變 | `[automation] automation/webhooks.test.ts`「what arrives is stored before it is answered, and wakes the agent marked as coming from outside」 | 有測試，未併入。提示注入擋不住 |
 | C19 | 主金鑰和解析用的子程序 | 匯入一個檔案不能讀到 `/data/master.key` | 子程序讀 `master.key` 和 `aina.db` 都失敗 | 還沒做，見 G1 |
@@ -183,7 +183,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | G3 | `aina` 容器沒有 `no-new-privileges`、`cap_drop` 和 `read_only`。瀏覽器和終端機都有 | main 的 `compose.yaml` | 和 G5 同一條分支 | 加 `no-new-privileges`、`cap_drop: ALL`，只加回啟動時換擁有者和換使用者要的權限。`read_only` 加上 `/tmp` 的 tmpfs（推測，要用舊的資料夾試一次升級） | 比照 `terminal/compose.test.ts` 列出 `aina` 剛好需要的權限 |
 | G4 | 終端機的 Linux 隔離測試不在 `bun run test` 裡，repo 也沒有 CI。amd64 沒跑過。沒有 Chromium 時瀏覽器測試會跳過而不是失敗 | main | 做隔離總檢查的人 | 加一個指令，把所有隔離測試放在一起跑，任何一個跳過就算失敗 | 那個指令在 amd64 容器裡跑過，結果寫進這份文件 |
 | G5 | 瀏覽器容器的使用者、capability、seccomp、唯讀和掛載範圍沒有測試，改壞了不會有人知道 | main | 和 G3 同一條分支 | 只加測試 | 讀 `compose.yaml`，確認只掛 `/data/users`、`cap_drop: ALL` 和 seccomp 檔 |
-| G6 | 三條分支接在一起會壞。`devtools` 的測試分頁只轉送五個標頭，會丟掉 `app-path` 的 `Authorization`，而且攔的是 `*.localhost`。`work-in-place` 和 `automation` 都改了 `programs/proxy.ts` | `devtools`、`app-path`、`work-in-place`、`automation` | 後併入的那一條 | 測試分頁改攔 `/app/<名稱>/`，多轉送 `Authorization` 和 `Sec-Fetch-*`。`inner` 只留給終端機的代理 | C7、C16 |
+| G6 | `work-in-place` 和 `automation` 都改了 `programs/proxy.ts`，接在一起會壞。測試分頁和 `/app/<名稱>/` 已經接好，見 C16 | `work-in-place`、`automation` | 後併入的那一條 | `inner` 只留給終端機的代理 | C7 |
 | G7 | 開發模式還沒做。CSP 的路徑在轉址後不比對，所以 dev server 的轉址可能把畫面帶到 Aina 的其他網址（推測） | `app-path` 之後的段落 | 做開發模式的人 | 走 APP 的同一個出口。只轉送列出的回應標頭，拿掉 `Location` 和 `Set-Cookie` | C4、C5 |
 | G8 | 套件只有設計，終端機那一半要等 `work-in-place` | `app-packages` | 該分支 | 照決定 32 | C8、C9、C10 |
 | G9 | 已補上：`verify-apps.ts` 的「惡意 APP」步驟在 Chromium、WebKit、Firefox 都跑。沒裝 WebKit 和 Firefox 時只跑 Chromium，結果會寫明 | main | 升級瀏覽器或改 `app-policy.ts` 的人 | 加 `VERIFY_ENGINES=webkit,firefox` 再跑，少一個就失敗 | 三種瀏覽器都拿不到 Aina 的資料 |

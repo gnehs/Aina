@@ -1,6 +1,6 @@
 /** Which addresses belong to an app, wherever Aina puts apps (docs/decisions/17). */
 import { expect, test } from 'bun:test'
-import { appPageAt, appRequestHeaders, isAppAddress } from './app-tab'
+import { appPageAt, appRequestHeaders, isAppAddress, isNextOf } from './app-tab'
 
 const path = 'https://aina.test/app/x/'
 const preview = 'https://aina.test/app/x/preview/3/'
@@ -44,6 +44,14 @@ test('the live version and each preview are places of their own, though one lies
   }
   expect(appPageAt(path, '/preview/3/')).toBeNull()
   expect(appPageAt(preview, '/../4/')).toBeNull()
+})
+
+test('a tab goes on to another preview of its app, and to nothing else', () => {
+  const next = (from: string, to: string) => isNextOf(`https://aina.test/app/${from}`, `https://aina.test/app/${to}`)
+  expect([next('x/preview/3/', 'x/preview/4/'), next('x/', 'x/')]).toEqual([true, true])
+  expect([next('x/', 'x/preview/4/'), next('x/preview/3/', 'x/'), next('x/', 'y/')]).toEqual([false, false, false])
+  expect(next('x/preview/3/', 'y/preview/3/')).toBe(false)
+  expect(isNextOf(path, 'https://other.test/app/x/')).toBe(false)
 })
 
 test('only a page of the app is opened, not a part of the platform beside it', () => {
