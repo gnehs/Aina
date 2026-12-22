@@ -1,4 +1,5 @@
-/* Aina 的基本樣式：字級、間距、表單、表格和按鈕，淺色和深色都能看。顏色都是變數，可以在自己的 CSS 裡改。 */
+/* Aina 的基本樣式：字級、間距、表單、表格和按鈕，淺色和深色都能看。顏色都是變數，可以在自己的 CSS 裡改。
+   新的 APP 用 @aina/ui 的元件就好。兩個一起用時，這裡的規則會跳過 @aina/ui 的元件。 */
 :root {
   color-scheme: light dark;
   --bg: light-dark(#ffffff, #1b1b1d);
@@ -18,26 +19,26 @@
 *::after {
   box-sizing: border-box;
 }
-body {
+body:where(:not(:has(.aina-page))) {
   margin: 0;
   background: var(--bg);
   color: var(--text);
 }
-main {
+main:where(:not([class*="aina-"])) {
   max-width: 60rem;
   margin-inline: auto;
   padding: 1.5rem 1rem 4rem;
 }
-h1 {
+h1:where(:not([class*="aina-"])) {
   font-size: 1.5rem;
   line-height: 1.3;
   margin: 0 0 1rem;
 }
-h2 {
+h2:where(:not([class*="aina-"])) {
   font-size: 1.125rem;
   margin: 2rem 0 0.5rem;
 }
-a {
+a:where(:not([class*="aina-"])) {
   color: var(--accent);
 }
 img,
@@ -45,10 +46,10 @@ video {
   max-width: 100%;
   height: auto;
 }
-button,
-input,
-select,
-textarea {
+button:where(:not([class*="aina-"])),
+input:where(:not([class*="aina-"])),
+select:where(:not([class*="aina-"])),
+textarea:where(:not([class*="aina-"])) {
   font: inherit;
   color: inherit;
   min-height: 2.5rem;
@@ -57,7 +58,7 @@ textarea {
   border-radius: var(--radius);
   background: var(--bg);
 }
-button {
+button:where(:not([class*="aina-"])) {
   cursor: pointer;
   background: var(--surface);
 }
@@ -66,36 +67,36 @@ button.primary {
   border-color: var(--accent);
   color: var(--on-accent);
 }
-button:disabled {
+button:disabled:where(:not([class*="aina-"])) {
   cursor: default;
   color: var(--muted);
 }
-:focus-visible {
+:focus-visible:where(:not([class*="aina-"])) {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-label {
+label:where(:not([class*="aina-"])) {
   display: grid;
   gap: 0.25rem;
 }
-form {
+form:where(:not([class*="aina-"])) {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
   align-items: end;
 }
-table {
+table:where(:not([class*="aina-"])) {
   width: 100%;
   border-collapse: collapse;
 }
-th,
-td {
+th:where(:not([class*="aina-"])),
+td:where(:not([class*="aina-"])) {
   padding: 0.5rem 0.75rem;
   border-bottom: 1px solid var(--line);
   text-align: start;
   vertical-align: top;
 }
-th {
+th:where(:not([class*="aina-"])) {
   color: var(--muted);
   font-weight: 600;
 }
@@ -112,10 +113,10 @@ th {
   color: var(--danger);
 }
 @media (pointer: coarse) {
-  button,
-  input,
-  select,
-  textarea {
+  button:where(:not([class*="aina-"])),
+  input:where(:not([class*="aina-"])),
+  select:where(:not([class*="aina-"])),
+  textarea:where(:not([class*="aina-"])) {
     min-height: 2.75rem;
     font-size: 1rem;
   }

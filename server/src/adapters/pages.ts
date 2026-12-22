@@ -160,13 +160,16 @@ export const linkInvalidPage = page(
 /** Served at every app's address, for the pages below: an app cannot load anything from Aina's. */
 export const appPageStyle = '/_aina/page.css'
 
-/** An app's one document. Its script fills #root; everything it loads is named after its content. */
+/**
+ * An app's one document. Its script fills #root; everything it loads is named after its content.
+ * The empty nonce tells @ui-sdk/react, under @aina/ui, to add its styles without a <style>, which the policy refuses.
+ */
 export function appPage(title: string, files: readonly string[]): string {
   const styles = files.filter((f) => /^app-[A-Z0-9]+\.css$/.test(f))
   const scripts = files.filter((f) => /^app-[A-Z0-9]+\.js$/.test(f))
   return `<!doctype html>
 <html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light dark"><title>${esc(title)}</title>
+<meta name="color-scheme" content="light dark"><meta property="csp-nonce"><title>${esc(title)}</title>
 ${styles.map((f) => `<link rel="stylesheet" href="/${esc(f)}">`).join('')}
 ${scripts.map((f) => `<script type="module" src="/${esc(f)}"></script>`).join('')}</head>
 <body><div id="root"></div></body></html>`
