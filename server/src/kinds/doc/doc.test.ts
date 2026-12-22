@@ -321,6 +321,47 @@ describe('versions are per block (decision 03)', () => {
   })
 })
 
+describe('two people delete the same paragraph', () => {
+  test('the second delete succeeds and the rest of that save is kept', async () => {
+    const { w, ann, bob, read, put, ids, changes } = await setup()
+    const old = (await read()).basis
+    const [, a = '', b = ''] = await ids()
+    value(await put(bob.session, old, [], [a]))
+    const r = await put(ann.session, old, [{ blockId: b, content: paragraph(b, '第二天改去奈良。') }], [a])
+    expect(r.ok && r.change?.rows.map((x) => [x.key[1], x.op])).toEqual([[b, 'update']])
+    expect((await read()).markdown).toContain('第二天改去奈良。')
+    const before = (await changes()).length
+    expect(await put(ann.session, old, [], [a])).toMatchObject({ ok: true })
+    expect((await changes()).length).toBe(before)
+    w.close()
+  })
+
+  test('deleting a paragraph someone changed since is still a conflict', async () => {
+    const { w, ann, bob, read, put, ids } = await setup()
+    const old = (await read()).basis
+    const [, a = ''] = await ids()
+    value(await put(bob.session, old, [{ blockId: a, content: paragraph(a, '阿寶剛改的') }]))
+    expect(await put(ann.session, old, [], [a])).toMatchObject({ ok: false, error: { code: 'conflict' } })
+    w.close()
+  })
+
+  test('delete_doc_blocks deletes what is there and names what was not', async () => {
+    const { w, ann, agent, read, put, ids, projectId, nodeId } = await setup()
+    const old = (await read()).basis
+    const [, a = '', b = ''] = await ids()
+    value(await put(ann.session, old, [], [a]))
+    const r = await w.ok(agent, 'doc.delete_blocks', {
+      projectId,
+      nodeId,
+      basis: old,
+      blockIds: [a, b],
+      reason: '整理',
+    })
+    expect(r).toMatchObject({ changed: true, removed: [b], missing: [a] })
+    w.close()
+  })
+})
+
 describe('people save blocks', () => {
   test('any mix of new, moved, changed and deleted blocks ends in the order and content sent', async () => {
     const { w, ann, read, put, ids } = await setup('')

@@ -49,7 +49,8 @@ export function applySave(
 
   const gone = new Set<string>()
   for (const id of deletes) {
-    blocks.delete(id)
+    // Someone else already deleted it: that is what this save wants too.
+    if (!blocks.delete(id)) continue
     tx.del(docBlocksTable, { node_id: nodeId, block_id: id })
     gone.add(id)
   }
