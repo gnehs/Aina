@@ -12,6 +12,7 @@ const spent = Array.from({ length: 42 }, (_, i) => {
 const rowsOf = (cells: readonly Sdk.Row['cells'][]) => cells.map((c, i) => ({ rowId: `row_${i}`, cells: c }))
 const expenses: Sdk.QueryResult = {
   title: '花費',
+  table: '花費',
   columns: [
     { name: '名稱', type: 'text' },
     { name: '日期', type: 'date' },
@@ -23,6 +24,7 @@ const expenses: Sdk.QueryResult = {
 }
 const budgets: Sdk.QueryResult = {
   title: '預算',
+  table: '預算',
   columns: [
     { name: '類別', type: 'select' },
     { name: '金額', type: 'number' },
@@ -32,7 +34,11 @@ const budgets: Sdk.QueryResult = {
 }
 
 const sdk: Pick<Sdk.Sdk, 'useRows' | 'watch' | 'sql'> = {
-  useRows: (id) => ({ data: id.includes('預算') ? budgets : expenses, error: null, refresh: () => {} }),
+  useRows: (from) => ({
+    data: JSON.stringify(from).includes('預算') ? budgets : expenses,
+    error: null,
+    refresh: () => {},
+  }),
   watch: () => () => {},
   async sql() {
     const days = new Map<string, number>()
