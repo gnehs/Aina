@@ -255,6 +255,54 @@ test('a link’s size limit and hash are kept; after a wrong hash the right file
   w.close()
 })
 
+test('what a link has brought so far counts against the project, and is dropped when it no longer fits', async () => {
+  const { w, ann, projectId, files } = await setup({ fileLimits: { maxProjectBytes: 100 } })
+  const sizes = () =>
+    uploadsOf(w, projectId)
+      .filter((f) => f.endsWith('.part'))
+      .map((f) => statSync(join(w.dir, 'projects', projectId, 'uploads', f)).size)
+  /** A PUT that goes on only when told to. */
+  const put = async (name: string) => {
+    const link = await uploadLink(w, ann, projectId, { name })
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
+    const writer = writable.getWriter()
+    const answer = files.curl(link.url, { method: 'PUT', body: readable })
+    return {
+      send: (n: number) =>
+        writer.write(new Uint8Array(n)).then(
+          () => Bun.sleep(5),
+          () => undefined,
+        ),
+      async end() {
+        writer.close().catch(() => undefined)
+        const res = await answer
+        return { status: res.status, body: await res.text() }
+      },
+    }
+  }
+  const start = async (size: number) =>
+    (await w.invoke(ann.session, 'files.start_upload', { projectId, folder: '', name: 'x', size })).ok
+
+  const a = await put('a.bin')
+  await a.send(60)
+  expect(await start(41)).toBe(false)
+  const b = await put('b.bin')
+  await b.send(50)
+  const refused = await b.end()
+  expect(refused.status).toBe(413)
+  expect(refused.body).toContain('空間不夠')
+  expect(sizes()).toEqual([60])
+
+  // Room that was there when the upload began is gone by the time its next bytes arrive.
+  await files.upload('c.bin', new Uint8Array(35))
+  await a.send(10)
+  expect((await a.end()).status).toBe(413)
+  expect(sizes()).toEqual([])
+  expect(await start(65)).toBe(true)
+  expect((await files.list()).total).toBe(1)
+  w.close()
+})
+
 test('links stop working the moment their maker loses access, and when they expire', async () => {
   let now = new Date()
   const { w, ann, projectId, files } = await setup({ now: () => now })
