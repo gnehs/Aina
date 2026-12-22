@@ -892,6 +892,11 @@ export const text = {
       crashed: '終端機服務中途關閉了，正在跑的指令都停了。請再試一次',
       internal: '終端機發生沒有預期的錯誤，請再試一次',
     },
+    /** The same for a person, where an agent is told which tool to use. */
+    failuresForPeople: {
+      busy: '這個專案同時開的 shell 已經到上限。請先關閉一個再開',
+      unknown_command: '這個指令或 shell 已經不在了，可能太舊已經清掉，或終端機服務重新啟動過',
+    },
     /** Why a command ended when it did not end by itself. */
     ended: {
       stopped: '有人停止了它',
@@ -916,10 +921,15 @@ export const text = {
     repeated: (times: number) => `〔同一行再重複 ${times} 次〕`,
     rules: {
       noNode: '這個專案的樹上還沒有終端機。請先用 create_node 建一個 kind 為 terminal 的節點，大家才看得到你在做什麼',
+      noNodeForPeople: '這個專案的終端機已經刪除。請先還原它，或加入一個新的終端機',
       paused: '已由使用者暫停你使用終端機。請停下來，等使用者告訴你可以繼續再試',
       notYours: '只能停止自己跑的指令。別人的請使用者在終端機節點停止',
       notText: (path: string) => `${path} 不是文字檔。請用 run_command 以適合的工具處理，或用 copy_file 存進檔案庫`,
       tooLong: (path: string) => `${path} 太大，不能這樣讀寫。請用 run_command 以 sed、head 或 python 處理`,
+      wouldBeTooLong: (path: string, max: number) =>
+        `這樣取代後 ${path} 會超過 ${sizeText(max)}，沒有寫入。請縮短 replace，或用 run_command 以 python 處理`,
+      notUtf8: (path: string) =>
+        `${path} 不是 UTF-8 編碼的文字，這樣讀寫會弄壞內容，所以沒有動它。請先用 run_command 轉成 UTF-8，例如 iconv -f BIG5 -t UTF-8，或用 python 指定編碼處理`,
       notFound: (path: string) => `在 ${path} 找不到 find 的內容。請用 read_file 確認，空白和換行也要完全相同`,
       foundMany: (times: number) =>
         `find 的內容出現 ${times} 次。請多給前後文讓它只出現一次，或把 all 設為 true 全部取代`,

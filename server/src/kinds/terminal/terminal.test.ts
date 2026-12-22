@@ -36,6 +36,8 @@ function fakeProgram() {
     up: true,
     problem: null as Problem | null,
     says: (command: string): string => `ran ${command}\n`,
+    /** What happens in the world while the program is still busy with a request. */
+    meanwhile: null as ((name: RequestName) => unknown) | null,
     rules: () => calls.findLast((c) => c.name === 'rules' || c.name === 'run')?.input.rules as Rules,
     stopped: () => calls.filter((c) => c.name === 'stop').map((c) => c.input.id),
     connect: (onEvent: typeof tell, onClose: typeof closed): Link => {
@@ -56,9 +58,17 @@ function fakeProgram() {
       tell({ event: 'command', value: { project: c.project, command: c.info } })
       return c.info
     },
+    /** The number its end is written down under. */
+    changeOf: (id: string): string => JSON.parse(found(id).info.tag).change,
     drop() {
       self.up = false
       closed()
+    },
+    /** A new program in its place, which knows nothing of what ran before. */
+    restart() {
+      self.drop()
+      commands.clear()
+      self.up = true
     },
   }
   const found = (id: string) => commands.get(id) ?? raise('unknown_command')
@@ -132,6 +142,7 @@ function fakeProgram() {
       const i = input as Record<string, unknown>
       calls.push({ name, input: i })
       if (!self.up) throw new TerminalFailure('crashed', 'program')
+      if (self.meanwhile) await self.meanwhile(name)
       return { body: Buffer.alloc(0), ...usual(name, i, Buffer.from(body ?? [])) } as never
     },
     get connected() {
@@ -151,14 +162,20 @@ async function desk(over: { node?: boolean } = {}) {
   const project = await w.createProject(ann)
   w.grant(bob, project, 'develop', ann)
   w.grant(cat, project, 'use', ann)
+  let nodeId = ''
   if (over.node !== false) {
     const { basis } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })
-    const node = { projectId: project, basis, parentId: null, kind: 'terminal', title: '終端機' }
-    await w.ok(ann.session, 'tree.create_node', node)
+    const made = { projectId: project, basis, parentId: null, kind: 'terminal', title: '終端機' }
+    nodeId = (await w.ok<{ id: string }>(ann.session, 'tree.create_node', made)).id
   }
   await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: true })
   const agent = w.agent(bob, 'Rakazo', { grants: [{ project, role: 'develop' }] })
   const session = w.agentSession(agent)
+  /** The terminal's place in the tree, taken away or put back. */
+  const node = async (what: 'delete' | 'restore') => {
+    const { basis } = await w.ok<Tree>(bob.session, 'projects.get', { projectId: project })
+    return w.ok(bob.session, `tree.${what}_node`, { projectId: project, basis, nodeId })
+  }
   const act = <T = Report>(action: string, input: Record<string, unknown> = {}) =>
     w.invoke(session, action, { projectId: project, ...input }) as Promise<Outcome<T>>
   const run = (command: string, input: Record<string, unknown> = {}) =>
@@ -168,8 +185,9 @@ async function desk(over: { node?: boolean } = {}) {
   const state = (who: TestUser) => w.ok<State>(who.session, 'terminal.state', { projectId: project })
   const history = (who: { session: TestUser['session'] }) =>
     w.ok<{ changes: Change[] }>(who.session, 'history.list_changes', { projectId: project })
-  return { w, program, ann, bob, cat, project, agent, session, act, run, as, state, history }
+  return { w, program, ann, bob, cat, project, agent, session, act, run, as, state, history, node }
 }
+type Tree = { basis: number }
 type Report = {
   id: string
   output: string
@@ -291,6 +309,147 @@ describe('pausing', () => {
   })
 })
 
+describe('what a project runs ends with', () => {
+  const ends: Record<string, (d: Awaited<ReturnType<typeof desk>>) => unknown> = {
+    'its place in the tree': ({ node }) => node('delete'),
+    'the project itself': ({ w, ann, project }) => w.ok(ann.session, 'projects.retire', { projectId: project }),
+  }
+  for (const [what, end] of Object.entries(ends)) {
+    test(`${what}: commands, shells and what they left behind`, async () => {
+      const d = await desk()
+      const { w, run, as, bob, program, project } = d
+      const running = () => program.calls.filter((c) => c.name === 'stop_project').length
+      await run('sleep 60')
+      await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 })
+      await Bun.sleep(1_100)
+      expect(running()).toBe(0)
+      await end(d)
+      await until(() => running() > 0)
+      // Nothing with a name runs any more, but something still takes memory.
+      program.tell({ event: 'usage', value: { project, memoryMb: 9, diskMb: 1 } })
+      const before = running()
+      await until(() => running() > before)
+      program.tell({ event: 'usage', value: { project, memoryMb: 0, diskMb: 1 } })
+      const after = running()
+      await Bun.sleep(1_200)
+      expect(running()).toBe(after)
+      w.close()
+    }, 10_000)
+  }
+
+  test('the login that opened a shell', async () => {
+    const { w, as, bob, program } = await desk()
+    const { id } = valueIn(await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 })) as { id: string }
+    await Bun.sleep(1_100)
+    expect(program.stopped()).toEqual([])
+    await w.ok(bob.session, 'account.logout', {})
+    await until(() => program.stopped().includes(id))
+    w.close()
+  })
+
+  test('and once its place is back, everything works as before', async () => {
+    const { w, run, as, bob, program, node } = await desk()
+    await run('sleep 60')
+    await node('delete')
+    expect(messageOf(await run('ls'))).toContain('create_node')
+    expect(codeOf(await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 }))).toBe('not_allowed')
+    await until(() => program.calls.some((c) => c.name === 'stop_project'))
+    await node('restore')
+    const { id } = valueIn(await run('sleep 60'))
+    await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 })
+    const stops = program.calls.filter((c) => c.name === 'stop_project').length
+    await Bun.sleep(1_200)
+    expect(program.calls.filter((c) => c.name === 'stop_project').length).toBe(stops)
+    expect(program.stopped()).not.toContain(id)
+    w.close()
+  })
+})
+
+describe('losing the right to it while the program is busy', () => {
+  type Desk = Awaited<ReturnType<typeof desk>>
+  /** Each way of losing it, all of which end the call as if it had been made afterwards. */
+  const losses: Record<string, (d: Desk) => unknown> = {
+    paused: ({ as, bob, agent }) => as(bob, 'terminal.pause', { agentId: agent.id, paused: true }),
+    'out of the project': ({ w, bob, project }) => w.ok(bob.session, 'members.leave', { projectId: project }),
+    'a lower role': ({ w, agent, project, bob }) => w.aina.aina.setGrant({ agent: agent.id }, project, 'use', bob.id),
+    'no token': ({ w, bob, agent }) => w.ok(bob.session, 'agents.revoke', { agentId: agent.id }),
+    'no node': ({ node }) => node('delete'),
+  }
+  const calls: Record<string, { at: RequestName; make: (d: Desk, id: string) => Promise<Outcome<unknown>> }> = {
+    run_command: { at: 'wait', make: ({ run }) => run('cat secret') },
+    check_command: { at: 'wait', make: ({ act }, id) => act('terminal.check', { id, all: true }) },
+    read_file: { at: 'read_file', make: ({ act }) => act('terminal.read_file', { path: 'secret' }) },
+    'read_file of nothing': { at: 'read_file', make: ({ act }) => act('terminal.read_file', { path: 'gone' }) },
+    'write_file in place': {
+      at: 'read_file',
+      make: ({ act }) => act('terminal.write_file', { path: 'secret', find: 'SECRET', replace: 'x', reason: '測試' }),
+    },
+    'copy_file to the library': {
+      at: 'take_piece',
+      make: ({ act }) => act('terminal.copy_file', { to: 'library', path: 'secret', reason: '測試' }),
+    },
+  }
+
+  for (const [call, { at, make }] of Object.entries(calls)) {
+    test(`${call} gives nothing away and finishes nothing`, async () => {
+      for (const [how, lose] of Object.entries(losses)) {
+        const d = await desk()
+        const { program, w, project, ann } = d
+        program.says = () => 'SECRET\n'
+        program.files.set('~/secret', Buffer.from('SECRET\n'))
+        const { id } = valueIn(await d.run('sleep 60'))
+        program.meanwhile = async (name) => {
+          if (name !== at) return
+          program.meanwhile = null
+          await lose(d)
+        }
+        const during = await make(d, id)
+        expect(program.meanwhile).toBeNull()
+        expect([how, during]).toEqual([how, await make(d, id)])
+        expect(during.ok).toBe(false)
+        expect(JSON.stringify(during)).not.toContain('SECRET')
+        expect(program.files.get('~/secret')?.toString()).toBe('SECRET\n')
+        expect(await w.ok<object>(ann.session, 'files.list', { projectId: project })).toMatchObject({ files: [] })
+        w.close()
+      }
+    }, 20_000)
+  }
+
+  test('nothing is started once it is lost while aina was still looking', async () => {
+    const { w, run, as, bob, agent, program } = await desk()
+    program.meanwhile = async (name) => {
+      if (name !== 'list') return
+      program.meanwhile = null
+      await as(bob, 'terminal.pause', { agentId: agent.id, paused: true })
+    }
+    expect(messageOf(await run('ls'))).toContain('已由使用者暫停')
+    expect(program.calls.some((c) => c.name === 'run')).toBe(false)
+    w.close()
+  })
+
+  test('a file whose agent is paused once all its bytes are here does not get in', async () => {
+    const { w, act, as, bob, ann, agent, program, project } = await desk()
+    program.files.set('~/big', Buffer.alloc(48 * 1024 * 1024, 'x'))
+    const paused = Promise.withResolvers<unknown>()
+    program.meanwhile = (name) => {
+      if (name !== 'take_piece') return
+      setTimeout(() => paused.resolve(as(bob, 'terminal.pause', { agentId: agent.id, paused: true })), 5)
+    }
+    const saved = await act('terminal.copy_file', { to: 'library', path: 'big', reason: '測試' })
+    expect(await paused.promise).toMatchObject({ ok: true })
+    expect(messageOf(saved)).toContain('已由使用者暫停')
+    expect(await w.ok<object>(ann.session, 'files.list', { projectId: project })).toMatchObject({ files: [] })
+    w.close()
+  })
+
+  test('a person who may no longer develop is not shown what is inside', async () => {
+    const { w, state, program, project, ann, bob } = await desk()
+    program.meanwhile = () => w.grant(bob, project, 'use', ann)
+    expect((await state(bob)).inside).toBeNull()
+    w.close()
+  })
+})
+
 describe('commands', () => {
   test('one call answers with the exit code and what was written', async () => {
     const { w, run, program } = await desk()
@@ -331,6 +490,24 @@ describe('commands', () => {
     )
     expect(program.stopped()).toEqual([])
     expect(valueIn(await act('terminal.check', { id, stop: true }))).toMatchObject({ exitCode: null })
+    w.close()
+  })
+
+  test('a person and an agent are each told what they can do themselves', async () => {
+    const { w, run, act, as, bob, program } = await desk()
+    const busy = () => {
+      throw new TerminalFailure('busy')
+    }
+    program.meanwhile = (name) => (name === 'run' || name === 'shell' ? busy() : undefined)
+    expect(messageOf(await run('ls'))).toContain('check_command')
+    const refused = messageOf(await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 }))
+    expect(refused).toContain('上限')
+    expect(refused).not.toMatch(/check_command|run_command|stop/)
+    program.meanwhile = null
+    expect(messageOf(await act('terminal.check', { id: 'ffffffff' }))).toContain('run_command')
+    const gone = messageOf(await as(bob, 'terminal.stop', { id: 'ffffffff' }))
+    expect(gone).toContain('已經不在')
+    expect(gone).not.toContain('run_command')
     w.close()
   })
 
@@ -393,6 +570,54 @@ describe('files', () => {
     w.close()
   })
 
+  test('a picture reaches the model as a picture', async () => {
+    const { w, session, project, program } = await desk()
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
+    program.files.set('~/chart.png', png)
+    const mcp = await w.mcp(session)
+    const r = await mcp.call('read_file', { projectId: project, path: 'chart.png' })
+    expect(r.images).toEqual([{ mimeType: 'image/png', data: png.toString('base64') }])
+    expect(r.text).toContain('~/chart.png')
+    expect(r.text).not.toContain(png.toString('base64'))
+    await mcp.close()
+    w.close()
+  })
+
+  test('a replacement that would make the file too large is refused before it is made', async () => {
+    const { w, act, program } = await desk()
+    const replaceAll = (path: string, replace: string) =>
+      act('terminal.write_file', { path, find: 'x', replace, all: true, reason: '測試' })
+    program.files.set('~/small', Buffer.from('x'.repeat(100)))
+    expect(messageOf(await replaceAll('small', 'y'.repeat(1_000_000)))).toContain('超過')
+    // Counted in bytes, as the limit is.
+    expect(messageOf(await replaceAll('small', '字'.repeat(20_000)))).toContain('超過')
+    expect(program.calls.some((c) => c.name === 'write_file')).toBe(false)
+    expect(codeOf(await replaceAll('small', '字'.repeat(17_000)))).toBe('ok')
+    expect(program.files.get('~/small')?.length).toBe(100 * 17_000 * 3)
+    // As many matches as a file can hold, and nothing added.
+    program.files.set('~/full', Buffer.alloc(5 * 1024 * 1024, 'x'))
+    expect(messageOf(await replaceAll('full', 'yy'))).toContain('超過')
+    expect(codeOf(await replaceAll('full', 'y'))).toBe('ok')
+    w.close()
+  })
+
+  test('text in another encoding is refused, not read wrong or written back broken', async () => {
+    const { w, act, program } = await desk()
+    const big5 = Buffer.from([0xa4, 0xa4, 0xa4, 0xe5, 0x2c, ...Buffer.from('old')])
+    program.files.set('~/data.csv', big5)
+    const edit = { path: 'data.csv', find: 'old', replace: 'new', reason: '測試' }
+    for (const r of [await act('terminal.read_file', { path: 'data.csv' }), await act('terminal.write_file', edit)]) {
+      expect(messageOf(r)).toContain('UTF-8')
+      expect(messageOf(r)).toContain('iconv')
+    }
+    expect(program.files.get('~/data.csv')).toEqual(big5)
+    // A byte order mark is part of the file.
+    program.files.set('~/data.csv', Buffer.from('\ufeff中文,old'))
+    expect(codeOf(await act('terminal.write_file', edit))).toBe('ok')
+    expect(program.files.get('~/data.csv')?.toString()).toBe('\ufeff中文,new')
+    w.close()
+  })
+
   test('to the library and back; what goes in is a file of the project with a history', async () => {
     const { w, act, program, project, bob } = await desk()
     program.files.set('~/out/報告.txt', Buffer.from('done'))
@@ -437,6 +662,107 @@ describe('what is written down', () => {
     expect(JSON.stringify(await history(bob))).not.toContain('OUTPUT')
     w.close()
   })
+
+  test('what a project may reach and what people do to agents is for people who develop', async () => {
+    const { w, ann, bob, cat, as, agent, session, history } = await desk()
+    await as(ann, 'terminal.set_site', { site: 'nas.example.com', allowed: true })
+    await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 })
+    await as(bob, 'terminal.pause', { agentId: agent.id, paused: true })
+    const kinds = async (who: { session: TestUser['session'] }) =>
+      (await history(who)).changes.map((c) => c.detail?.change).filter((c) => c?.toString().startsWith('terminal_'))
+    const all = ['terminal_paused', 'terminal_shell', 'terminal_reach']
+    expect((await kinds(ann)).sort()).toEqual([...all].sort())
+    expect((await kinds(bob)).sort()).toEqual([...all].sort())
+    expect(await kinds(cat)).toEqual([])
+    expect(await kinds({ session })).toEqual([])
+    expect(JSON.stringify([await history(cat), await history({ session })])).not.toContain('nas.example.com')
+    w.close()
+  })
+
+  test('an end that could not be written down is kept and written once, and aina goes on', async () => {
+    const { w, run, as, bob, history, program } = await desk()
+    const { db } = w.aina.aina
+    const ended = async () =>
+      (await history(bob)).changes.filter((c) => c.detail?.change === 'terminal_command').map((c) => c.detail?.text)
+    const { id } = valueIn(await run('sleep 60'))
+    db.run(
+      `CREATE TRIGGER full BEFORE INSERT ON event_outbox BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`,
+    )
+    expect(() => program.end(id, 0)).not.toThrow()
+    expect(valueIn(await run('echo boom'))).toMatchObject({ exitCode: 0 })
+    expect(await ended()).toEqual([])
+    db.run('DROP TRIGGER full')
+    for (const end = Date.now() + 6_000; (await ended()).length < 2 && Date.now() < end; ) await Bun.sleep(50)
+    expect((await ended()).sort()).toEqual(['echo boom', 'sleep 60'])
+    await Bun.sleep(1_200)
+    await w.aina.terminal.tidy()
+    expect((await ended()).length).toBe(2)
+    expect(codeOf(await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 }))).toBe('ok')
+    w.close()
+  }, 15_000)
+
+  test('an end waiting to be moved into the log is not lost or doubled', async () => {
+    const { w, run, history, bob, program, project } = await desk()
+    const { id } = valueIn(await run('sleep 60'))
+    const { stores } = w.aina
+    const drain = stores.drainEvents
+    stores.drainEvents = () => {
+      throw new Error('another project’s log.db is broken')
+    }
+    expect(() => program.end(id, 0)).not.toThrow()
+    program.tell({ event: 'usage', value: { project, memoryMb: 1, diskMb: 1 } })
+    stores.drainEvents = drain
+    const ended = async () => (await history(bob)).changes.filter((c) => c.detail?.change === 'terminal_command').length
+    for (const end = Date.now() + 6_000; (await ended()) < 1 && Date.now() < end; ) await Bun.sleep(50)
+    expect(await ended()).toBe(1)
+    w.close()
+  }, 15_000)
+
+  test('one end that will not go in does not keep the others out', async () => {
+    const { w, run, history, bob, program } = await desk()
+    const { id: first } = valueIn(await run('sleep 60'))
+    const { id: second } = valueIn(await run('sleep 61'))
+    const { db } = w.aina.aina
+    db.run(
+      `CREATE TRIGGER one BEFORE INSERT ON event_outbox WHEN NEW.id = (SELECT id FROM kept) BEGIN SELECT RAISE(ABORT, 'no'); END`,
+    )
+    db.run('CREATE TABLE kept (id TEXT)')
+    db.run('INSERT INTO kept VALUES (?)', [program.changeOf(first)])
+    program.end(first, 0)
+    program.end(second, 0)
+    const ended = async () =>
+      (await history(bob)).changes.filter((c) => c.detail?.change === 'terminal_command').map((c) => c.detail?.text)
+    for (const end = Date.now() + 6_000; !(await ended()).length && Date.now() < end; ) await Bun.sleep(50)
+    expect(await ended()).toEqual(['sleep 61'])
+    db.run('DROP TRIGGER one')
+    db.run('DROP TABLE kept')
+    for (const end = Date.now() + 9_000; (await ended()).length < 2 && Date.now() < end; ) await Bun.sleep(50)
+    expect((await ended()).sort()).toEqual(['sleep 60', 'sleep 61'])
+    w.close()
+  }, 20_000)
+
+  test('what ran when the program went away is written down as lost, once, without anyone looking', async () => {
+    const { w, run, act, as, history, bob, state, program } = await desk()
+    const { id } = valueIn(await run('sleep 60'))
+    await run('echo before')
+    await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 })
+    program.restart()
+    const lost = async () =>
+      (await history(bob)).changes.flatMap(({ detail: d }) =>
+        d?.why === 'lost' || (d?.change === 'terminal_shell' && d.open === false) ? [d.text ?? 'shell'] : [],
+      )
+    for (const end = Date.now() + 8_000; (await lost()).length < 2 && Date.now() < end; ) await Bun.sleep(50)
+    expect((await lost()).sort()).toEqual(['shell', 'sleep 60'])
+    expect(valueIn(await act('terminal.check', { id }))).toMatchObject({ exitCode: null, stopped: expect.any(String) })
+    expect((await state(bob)).inside?.commands.filter((c) => c.end === null)).toEqual([])
+    const { id: next } = valueIn(await run('sleep 61'))
+    program.drop()
+    program.up = true
+    await state(bob)
+    expect((await state(bob)).inside?.commands.find((c) => c.id === next)?.end).toBeNull()
+    expect((await lost()).length).toBe(2)
+    w.close()
+  }, 15_000)
 
   test('one that ended while aina was away is written down once', async () => {
     const { w, run, history, bob, program } = await desk()
@@ -484,17 +810,18 @@ describe('addresses inside the network', () => {
 
 describe('watching live', () => {
   function screen(w: Awaited<ReturnType<typeof desk>>['w'], who: TestUser, project: string) {
-    const seen = { state: null as State | null, shown: '', frames: 0, ended: false }
+    const seen = { state: null as State | null, shown: '', frames: 0, ended: null as string | null, old: '' }
     const sink: TerminalSink = {
       tell: (m) => {
         seen.state = (m as { state: State }).state
       },
-      show: (_head, bytes) => {
+      show: ({ old }, bytes) => {
         seen.frames++
+        if (old) seen.old += Buffer.from(bytes).toString()
         seen.shown += Buffer.from(bytes).toString()
       },
-      end: () => {
-        seen.ended = true
+      end: (why) => {
+        seen.ended = why
       },
     }
     return { seen, view: w.aina.terminal.live(who.session, project as never, sink) }
@@ -514,6 +841,65 @@ describe('watching live', () => {
     view?.command({ type: 'drawn' })
     await until(() => seen.shown === 'ran sleep 60\none\ntwo\n')
     expect(seen.frames).toBe(2)
+    w.close()
+  })
+
+  test('what was there before is told apart from what comes, so that nothing in it is answered twice', async () => {
+    const { w, as, program, project, bob } = await desk()
+    const { id } = valueIn(await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 })) as { id: string }
+    program.write(id, `${'long '.repeat(40_000)}\n`)
+    const { seen, view } = screen(w, bob, project)
+    await until(() => seen.state !== null)
+    view?.command({ type: 'watch', id })
+    await until(() => seen.frames === 1)
+    // New output that would fit in the same frame as the end of the old.
+    program.write(id, 'vim asks\n')
+    for (let i = 0; i < 4; i++) {
+      view?.command({ type: 'drawn' })
+      await Bun.sleep(10)
+    }
+    expect(seen.shown).toEndWith('long \nvim asks\n')
+    expect(seen.old).toBe(seen.shown.slice(0, -'vim asks\n'.length))
+    w.close()
+  })
+
+  test('someone who may not develop gets no output, whatever id they know', async () => {
+    const { w, run, as, program, project, ann, bob, cat } = await desk()
+    const { id } = valueIn(await run('sleep 60'))
+    const { seen, view } = screen(w, cat, project)
+    await until(() => seen.state !== null)
+    view?.command({ type: 'watch', id })
+    program.write(id, 'more\n')
+    await Bun.sleep(30)
+    expect(seen.shown).toBe('')
+    const shell = valueIn(await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 })) as { id: string }
+    const before = screen(w, bob, project)
+    await until(() => before.seen.state !== null)
+    w.grant(bob, project, 'use', ann)
+    const after = screen(w, bob, project)
+    const asked = () => program.calls.filter((c) => c.name === 'input' || c.name === 'resize').length
+    for (const v of [before.view, after.view]) {
+      v?.command({ type: 'input', id: shell.id, data: 'rm -rf ~\r' })
+      v?.command({ type: 'resize', id: shell.id, cols: 10, rows: 4 })
+      v?.command({ type: 'watch', id: shell.id })
+      v?.command({ type: 'watch', id })
+    }
+    await Bun.sleep(30)
+    expect(asked()).toBe(0)
+    expect([before.seen.shown, after.seen.shown]).toEqual(['', ''])
+    w.close()
+  })
+
+  test('a server that closes says so, which is not the same as not being allowed', async () => {
+    const { w, project, ann, bob } = await desk()
+    const [a, b] = [screen(w, ann, project), screen(w, bob, project)]
+    await until(() => a.seen.state !== null && b.seen.state !== null)
+    await w.ok(bob.session, 'members.leave', { projectId: project })
+    await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: false })
+    await w.invoke(ann.session, 'terminal.set_site', { projectId: project, site: 'example.com', allowed: true })
+    await until(() => b.seen.ended === 'not_allowed')
+    await w.aina.terminal.stop()
+    expect(a.seen.ended).toBe('closing')
     w.close()
   })
 

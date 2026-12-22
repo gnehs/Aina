@@ -129,6 +129,8 @@ export function createFiles(deps: FileDeps) {
   const blobs = createBlobs()
   const uploads = createUploads({ freeBytes: deps.freeBytes, reserveBytes: limits.reserveBytes })
   const dirs = (id: ProjectId) => deps.paths.project(id)
+  /** For uploads whose sender can be stopped by more than losing the project or the login. */
+  const guards = new Map<UploadId, () => unknown>()
   const live = (r: UploadRecord | null): r is UploadRecord =>
     r !== null && (uploads.active(r.id) || !isPast(r.expiresAt, now().getTime()))
 
@@ -262,16 +264,25 @@ export function createFiles(deps: FileDeps) {
       usedBytes: blobs.used(dirs(h.project.id).blobs),
     }),
 
-    startUpload(h: WriteHandle, meta: WriteMeta, input: { folder: string; name: string; size: number }) {
+    /** `still` throws once the upload may no longer become a file. It lasts as long as this process. */
+    startUpload(
+      h: WriteHandle,
+      meta: WriteMeta,
+      input: { folder: string; name: string; size: number },
+      still?: () => unknown,
+    ) {
       refuseUnlessFits(h.project.id, input.size)
       const r = open(h, meta, { ...input, maxBytes: input.size, sha256: null, link: null }, filePolicy.uploadIdleMs)
+      if (still) guards.set(r.id, still)
       return { uploadId: r.id, folder: r.folder, name: r.name, chunkBytes: filePolicy.chunkBytes }
     },
 
     async cancelUpload(h: WriteHandle, id: UploadId): Promise<void> {
       const dir = dirs(h.project.id).uploads
       const r = uploads.read(dir, id)
-      if (!r || !holds(r, h.session.actor)) return
+      if (r && !holds(r, h.session.actor)) return
+      guards.delete(id)
+      if (!r) return
       await uploads.remove(dir, id)
     },
 
@@ -319,6 +330,7 @@ export function createFiles(deps: FileDeps) {
       const { uploads: dir, blobs: blobDir } = dirs(h.project.id)
       const known = uploads.read(dir, id)
       if (!live(known) || !holds(known, h.session.actor) || ended(h.session)) return fail.notFound()
+      guards.get(id)?.()
       const sealed = await uploads.seal(dir, id, async (r, part, save) => {
         let { state } = r
         if (state.kind === 'open') {
@@ -343,6 +355,7 @@ export function createFiles(deps: FileDeps) {
         return { r, state }
       })
       if (!sealed || ended(h.session)) return fail.notFound()
+      guards.get(id)?.()
       const { r, state } = sealed
       return {
         folder: r.folder,
@@ -433,7 +446,10 @@ export function createFiles(deps: FileDeps) {
     },
 
     /** The file is listed; the upload, and its link, are spent. */
-    settle: (projectId: ProjectId, id: UploadId): Promise<void> => uploads.remove(dirs(projectId).uploads, id),
+    settle(projectId: ProjectId, id: UploadId): Promise<void> {
+      guards.delete(id)
+      return uploads.remove(dirs(projectId).uploads, id)
+    },
   }
 
   return {

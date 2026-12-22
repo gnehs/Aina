@@ -323,6 +323,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       site.terminalLink ??
       ((onEvent, onClose) =>
         terminalLink(site.terminal ?? null, { workspaces: paths.workspaces, siteUrl }, onEvent, onClose)),
+    log: (message) => console.error(message),
   })
   const services = createServices({
     aina,
