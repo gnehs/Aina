@@ -1,0 +1,188 @@
+/**
+ * The terminal emulator, xterm.js, and everything that is particular to it. The rest of the app knows only
+ * `Emulator`, so another one can take its place here. See docs/decisions/16-terminal.md for what was compared.
+ */
+import '@xterm/xterm/css/xterm.css'
+import { Unicode11Addon } from '@xterm/addon-unicode11'
+import { type ITheme, Terminal } from '@xterm/xterm'
+
+export type Emulator = {
+  /** Empties it, for output that starts from the beginning. */
+  clear(): void
+  write(output: Uint8Array | string, drawn?: () => void): void
+  readonly size: { readonly cols: number; readonly rows: number }
+  setDark(dark: boolean): void
+  /** Whether what the person types goes anywhere. */
+  setTyping(typing: boolean): void
+  /** Puts the output where a screen reader finds it. Off by default: it costs memory and some speed. */
+  setReadable(on: boolean): void
+  focus(): void
+  /** Moves what is shown by this many pixels, as a finger does. */
+  scroll(px: number): void
+  allText(): string
+  close(): void
+}
+
+/** The app's own paper and ink, with colours that can be read on each. */
+const light: ITheme = {
+  ...{ background: '#ffffff', foreground: '#2b2a27', cursor: '#2b2a27', cursorAccent: '#ffffff' },
+  ...{ selectionBackground: '#cfdef7', black: '#2b2a27', red: '#b3352d', green: '#2f7d45', yellow: '#8a5a00' },
+  ...{ blue: '#2f63bd', magenta: '#9a3a86', cyan: '#12707a', white: '#6f6d68', brightBlack: '#6f6d68' },
+  ...{ brightRed: '#c8423a', brightGreen: '#2f8a4c', brightYellow: '#96640a', brightBlue: '#2f6bd0' },
+  ...{ brightMagenta: '#b0447a', brightCyan: '#14808a', brightWhite: '#2b2a27' },
+  ...{ scrollbarSliderBackground: '#cfccc5', scrollbarSliderHoverBackground: '#b5b2ab' },
+  ...{ scrollbarSliderActiveBackground: '#97958f' },
+}
+const dark: ITheme = {
+  ...{ background: '#191919', foreground: '#e7e6e2', cursor: '#e7e6e2', cursorAccent: '#191919' },
+  ...{ selectionBackground: '#2d4366', black: '#3e3e3e', red: '#f07a70', green: '#6cc78c', yellow: '#e9b45a' },
+  ...{ blue: '#78a8f2', magenta: '#ee93bd', cyan: '#5fc4cd', white: '#cfccc5', brightBlack: '#a19f9a' },
+  ...{ brightRed: '#f59a92', brightGreen: '#8cd8a6', brightYellow: '#f1c87f', brightBlue: '#9dbff6' },
+  ...{ brightMagenta: '#f4b3d0', brightCyan: '#86d5dc', brightWhite: '#ffffff' },
+  ...{ scrollbarSliderBackground: '#4a4a4a', scrollbarSliderHoverBackground: '#5e5e5e' },
+  ...{ scrollbarSliderActiveBackground: '#7d7b76' },
+}
+const fontFamily = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang TC", "Noto Sans TC", monospace'
+/** What xterm.js keeps free for its scrollbar. */
+const scrollbarPx = 14
+
+/**
+ * xterm.js writes its colours into `<style>` elements and `style` attributes, which the page's CSP
+ * (`style-src 'self'`) blocks. A constructed style sheet and the `style` property say the same and are
+ * allowed. (Its `documentOverride` option would be the place for this, but the scrollbar and the cells are
+ * made with the page's own document whatever it is given.)
+ *
+ * This one stays for the rest of the visit: cells are made at any time.
+ */
+const setAttribute = Element.prototype.setAttribute
+HTMLElement.prototype.setAttribute = function (name, value) {
+  if (name === 'style') this.style.cssText = value
+  else setAttribute.call(this, name, value)
+}
+
+/** The `<style>` elements all come while it opens. An inert `<template>` stands in for each. */
+function withOwnStyles(open: () => void): () => void {
+  const sheets: CSSStyleSheet[] = []
+  const make = document.createElement.bind(document)
+  function createElement(tag: string, options?: ElementCreationOptions) {
+    if (tag !== 'style') return make(tag, options)
+    const sheet = new CSSStyleSheet()
+    sheets.push(sheet)
+    return Object.defineProperty(make('template'), 'textContent', {
+      set: (css: string) => sheet.replaceSync(css),
+      get: () => '',
+    })
+  }
+  Object.defineProperty(document, 'createElement', { configurable: true, value: createElement })
+  try {
+    open()
+  } finally {
+    // The document's own method is on its prototype.
+    Reflect.deleteProperty(document, 'createElement')
+  }
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, ...sheets]
+  return () => {
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => !sheets.includes(s))
+  }
+}
+
+export function openEmulator(
+  el: HTMLElement,
+  on: {
+    /** A command's output has bare line ends; a shell's comes through a terminal and has none. */
+    readonly bareLines: boolean
+    readonly label: string
+    readonly dark: boolean
+    readonly typed: (data: string) => void
+    readonly resized: (cols: number, rows: number) => void
+    /** The person asked, with the keyboard, to be let out. */
+    readonly leave: () => void
+    /** Output can carry links under any words. The person sees the address first. */
+    readonly mayOpen: (address: string) => boolean
+  },
+): Emulator {
+  const xterm = new Terminal({
+    // For `unicode`, below.
+    allowProposedApi: true,
+    convertEol: on.bareLines,
+    fontFamily,
+    fontSize: 13,
+    lineHeight: 1.25,
+    minimumContrastRatio: 4.5,
+    scrollback: 20_000,
+    theme: on.dark ? dark : light,
+    linkHandler: {
+      activate(_, address) {
+        if (on.mayOpen(address)) window.open(address, '_blank', 'noopener,noreferrer')
+      },
+    },
+  })
+  // Without it an emoji is one column wide here and two in every program.
+  xterm.loadAddon(new Unicode11Addon())
+  xterm.unicode.activeVersion = '11'
+  const dropStyles = withOwnStyles(() => xterm.open(el))
+  xterm.textarea?.setAttribute('aria-label', on.label)
+  xterm.attachCustomKeyEventHandler((e) => {
+    if (e.key !== 'F6') return true
+    if (e.type === 'keydown') on.leave()
+    e.preventDefault()
+    return false
+  })
+  xterm.onData(on.typed)
+  xterm.onResize(({ cols, rows }) => on.resized(cols, rows))
+
+  const screen = el.querySelector('.xterm-screen')
+  const fit = () => {
+    if (!screen || el.clientWidth === 0) return
+    const style = getComputedStyle(el)
+    const inner = (side: number, a: string, b: string) => side - Number.parseFloat(a) - Number.parseFloat(b)
+    const width = inner(el.clientWidth, style.paddingLeft, style.paddingRight) - scrollbarPx
+    const height = inner(el.clientHeight, style.paddingTop, style.paddingBottom)
+    const cell = screen.getBoundingClientRect()
+    const cols = Math.floor(width / (cell.width / xterm.cols))
+    const rows = Math.floor(height / (cell.height / xterm.rows))
+    if (cols >= 10 && rows >= 4) xterm.resize(Math.min(cols, 500), Math.min(rows, 300))
+  }
+  fit()
+  const watched = new ResizeObserver(fit)
+  watched.observe(el)
+
+  let rest = 0
+  return {
+    clear: () => xterm.reset(),
+    write: (output, drawn) => xterm.write(output, drawn),
+    get size() {
+      return { cols: xterm.cols, rows: xterm.rows }
+    },
+    setDark(on) {
+      xterm.options.theme = on ? dark : light
+    },
+    setTyping(typing) {
+      xterm.options.disableStdin = !typing
+      xterm.options.cursorInactiveStyle = typing ? 'outline' : 'none'
+    },
+    setReadable(on) {
+      xterm.options.screenReaderMode = on
+    },
+    focus: () => xterm.focus(),
+    scroll(px) {
+      const lines = px / ((screen?.clientHeight ?? 0) / xterm.rows || 16) + rest
+      rest = lines - Math.trunc(lines)
+      if (Math.trunc(lines)) xterm.scrollLines(Math.trunc(lines))
+    },
+    allText() {
+      const { active } = xterm.buffer
+      let all = ''
+      for (let i = 0; i < active.length; i++) {
+        const line = active.getLine(i)
+        all += `${line?.isWrapped || i === 0 ? '' : '\n'}${line?.translateToString(!active.getLine(i + 1)?.isWrapped) ?? ''}`
+      }
+      return all.trimEnd()
+    },
+    close() {
+      watched.disconnect()
+      xterm.dispose()
+      dropStyles()
+    },
+  }
+}

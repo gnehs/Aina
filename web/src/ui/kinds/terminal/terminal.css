@@ -136,6 +136,7 @@
 }
 
 .terminal-panel {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -174,6 +175,26 @@
   }
 }
 
+/* There for whoever goes through the page with the keyboard. */
+.terminal-readable {
+  align-self: flex-start;
+  margin-inline-start: 16px;
+
+  &:not(:focus-visible) {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  &[aria-pressed="true"]::after {
+    content: "✓";
+  }
+}
+
+.terminal-copy {
+  align-self: flex-start;
+  margin: 0 16px 6px;
+}
+
 .terminal-screen {
   position: relative;
   flex: 1;
@@ -185,6 +206,13 @@
 
   & .xterm {
     block-size: 100%;
+  }
+
+  /* Below 16px, iOS zooms the page in when the field is touched. */
+  @media (pointer: coarse) {
+    & .xterm-helper-textarea {
+      font-size: 16px;
+    }
   }
 
   /* Black by default, and it shows below the last whole row. */

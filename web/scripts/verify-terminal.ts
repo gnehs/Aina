@@ -172,12 +172,12 @@ try {
       const seen = await page.evaluate(
         () =>
           new Promise<number>((resolve, reject) => {
-            const end = Date.now() + 5000
+            const began = Date.now()
             const look = () => {
               const all = [...(document.querySelector('.xterm-rows')?.textContent ?? '').matchAll(/1\d{12}/g)]
               const last = Number(all.at(-1)?.[0] ?? 0)
-              if (last > Date.now() - 400) return resolve(Date.now() - last)
-              if (Date.now() > end) return reject(new Error('nothing came'))
+              if (last > began) return resolve(Date.now() - last)
+              if (Date.now() > began + 5000) return reject(new Error('nothing came'))
               requestAnimationFrame(look)
             }
             look()
@@ -188,6 +188,28 @@ try {
     }
     measured.push(`a program prints → it is on the person's screen: ${took.join(', ')} ms`)
     assert(Math.max(...took) < 1000, `too slow: ${took}`)
+  })
+
+  await step(page, '全彩、emoji 的寬度和報讀器', async () => {
+    await run("printf '\\033[38;2;200;30;40m紅色\\033[0m 😀|\\n中文中|\\n'")
+    await sees(page, '中文中|')
+    const looks = await page.evaluate(() => {
+      const spans = [...document.querySelectorAll('.xterm-rows span')]
+      const row = (like: string) =>
+        [...document.querySelectorAll('.xterm-rows > div')].find((r) => r.textContent?.includes(like))
+      const endOf = (like: string) => row(like)?.lastElementChild?.getBoundingClientRect().right ?? 0
+      const red = spans.find((s) => s.textContent === '紅色')
+      return { red: red && getComputedStyle(red).color, emoji: endOf('😀'), wide: endOf('中文中') }
+    })
+    assert(looks.red === 'rgb(200, 30, 40)', `red is ${looks.red}`)
+    // 紅色 + space + emoji + bar is 8 columns, 中文中 + bar is 7.
+    const apart = looks.emoji - looks.wide
+    assert(apart > 6 && apart < 10, `an emoji is not two columns wide: the rows end ${apart} px apart`)
+    await page.getByRole('button', { name: '讓螢幕報讀器讀輸出' }).focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('list').getByText('中文中|').waitFor({ state: 'attached' })
+    await page.keyboard.press('Enter')
+    await page.locator('.xterm-accessibility').waitFor({ state: 'detached' })
   })
 
   await step(page, '失敗的指令看得到代碼，很長的輸出只留頭尾給 Agent', async () => {
@@ -371,6 +393,12 @@ try {
     await phone.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     await m.waitForTimeout(200)
     assert(!(await screenText(m)).includes('200 號展品'), 'a finger does not scroll it')
+    await phone.context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await m.getByRole('button', { name: '複製輸出' }).tap()
+    await m.locator('.toast').getByText('已複製輸出').waitFor()
+    const copied = await m.evaluate(() => navigator.clipboard.readText())
+    assert(copied.startsWith('1 號展品\n2 號展品\n') && copied.endsWith('200 號展品'), `copied ${copied.length}`)
+    await dismissToasts(m)
     await m.getByRole('button', { name: '開一個 shell' }).tap()
     await sees(m, '$')
     await m.locator('.terminal-screen').tap()
