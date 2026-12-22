@@ -381,6 +381,8 @@ export const text = {
           `「${column}」是網址欄，「${got}」不是網址。請寫 http:// 或 https:// 開頭的網址`,
       },
       noOp: (column: string, type: string, ops: string) => `「${column}」是${type}欄，篩選可以用：${ops}`,
+      filterTooLong: '篩選的值最多 1,000 個字',
+      viewTooBig: '檢視的設定太多了，請刪掉幾個篩選條件',
       filterNeedsValue: '這個篩選條件要附上 value。要找空白的格子請用 op: empty',
       noSummary: (column: string, kinds: string) => `「${column}」只能算：${kinds}。總和和平均要用數字欄`,
       nameTaken: (name: string) => `已經有叫「${name}」的欄位，請換一個名稱`,

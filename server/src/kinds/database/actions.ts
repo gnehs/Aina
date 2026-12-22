@@ -22,6 +22,7 @@ import {
   filterRows,
   fitConfig,
   idsOf,
+  limits,
   opNeedsValue,
   sortRows,
   summariesOf,
@@ -41,7 +42,13 @@ const ColumnRef = z.string().min(1).max(100)
 const RowIdSchema = z.string().regex(/^row_[0-9A-Za-z]{1,40}$/, { message: text.database.issues.rowId })
 const GivenValue = z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.string()).max(200)])
 
-const FilterSchema = z.strictObject({ column: ColumnRef, op: z.enum(filterOps), value: GivenValue.optional() })
+const short = (v: z.infer<typeof GivenValue>) =>
+  (typeof v === 'string' ? v.length : Array.isArray(v) ? v.join('').length : 0) <= limits.filterValue
+const FilterSchema = z.strictObject({
+  column: ColumnRef,
+  op: z.enum(filterOps),
+  value: GivenValue.refine(short, { message: text.database.issues.filterTooLong }).optional(),
+})
 
 /** A filter as an agent wrote it, against the column it names. */
 function readFilter(f: z.infer<typeof FilterSchema>, columns: readonly Column[], path: string): Filter {
@@ -92,11 +99,11 @@ export const queryTable = defineAction({
   role: 'view',
   input: z.object({
     ...target,
-    filter: z.array(FilterSchema).max(20).optional(),
+    filter: z.array(FilterSchema).max(limits.filters).optional(),
     match: z.enum(['all', 'any']).default('all'),
     sort: z
       .array(z.strictObject({ column: ColumnRef, direction: z.enum(['asc', 'desc']).default('asc') }))
-      .max(5)
+      .max(limits.sorts)
       .optional(),
     columns: z.array(ColumnRef).min(1).max(100).optional(),
     rowIds: z.array(RowIdSchema).min(1).max(500).optional(),
@@ -213,6 +220,10 @@ export const changeSchemaAction = defineAction({
   },
 })
 
+/** A stored filter's value: what GivenValue takes, less what no column stores. */
+const StoredValue = z
+  .union([z.string(), z.number(), z.literal(true), z.array(z.string()).max(limits.options)])
+  .refine(short, { message: text.database.issues.filterTooLong })
 const byColumn = <V extends z.ZodType>(value: V) => z.record(ColumnRef, value.nullable())
 
 export const setView = defineAction({
@@ -227,7 +238,16 @@ export const setView = defineAction({
     basis: BasisSchema,
     /** Only what changes. Widths and summaries go column by column, null taking one away. */
     config: z.strictObject({
-      ...ViewConfigSchema.pick({ filters: true, match: true, sorts: true, hidden: true }).partial().shape,
+      filters: z
+        .array(z.strictObject({ column: ColumnRef, op: z.enum(filterOps), value: StoredValue.optional() }))
+        .max(limits.filters)
+        .optional(),
+      match: z.enum(['all', 'any']).optional(),
+      sorts: z
+        .array(z.strictObject({ column: ColumnRef, desc: z.boolean() }))
+        .max(limits.sorts)
+        .optional(),
+      hidden: z.array(ColumnRef).max(limits.columns).optional(),
       widths: byColumn(z.number().int().min(40).max(1200)).optional(),
       summaries: byColumn(z.enum(summaryKinds)).optional(),
     }),
@@ -237,20 +257,53 @@ export const setView = defineAction({
     databaseNode(tx, input.nodeId)
     const stored = loadView(tx, input.nodeId)
     const now = viewConfigOf(stored)
+    const columns = loadColumns(tx, input.nodeId)
     const { widths, summaries, ...rest } = input.config
+    // What a deleted column left in the view may be sent again: it is there for when an undo brings it back.
+    const known = new Set([...columns.map((c) => c.id), ...Object.values(columnsNamed(now)).flat()])
+    for (const [part, ids] of Object.entries(columnsNamed(input.config))) {
+      const id = ids.find((x) => !known.has(x))
+      if (id !== undefined) {
+        const names = columns.map((c) => c.name).join('、')
+        fail.invalid([{ path: `config.${part}`, message: text.database.issues.noColumn(id, names) }])
+      }
+    }
     const merged = ViewConfigSchema.parse({
       ...now,
       ...rest,
       widths: withoutNulls({ ...now.widths, ...widths }),
       summaries: withoutNulls({ ...now.summaries, ...summaries }),
     })
-    tx.put(dbViewsTable, { ...stored, config: JSON.stringify(merged) })
+    const whole = JSON.stringify(merged)
+    const config =
+      whole.length > limits.view
+        ? JSON.stringify(fitConfig(viewConfigOf({ ...stored, config: whole }), columns))
+        : whole
+    if (config.length > limits.view) fail.invalid([{ path: 'config', message: text.database.issues.viewTooBig }])
+    tx.put(dbViewsTable, { ...stored, config })
     const log = changeLog()
     log.structure(text.database.describe.view)
     log.write(tx)
     return { saved: true as const }
   },
 })
+
+type Settings = { [K in 'filters' | 'sorts']?: readonly { readonly column: string }[] | undefined } & {
+  [K in 'widths' | 'summaries']?: { readonly [columnId: string]: unknown } | undefined
+} & { hidden?: readonly string[] | undefined }
+
+/** The columns each part of a view names. A null, which takes a width or summary away, names none. */
+function columnsNamed({ filters = [], sorts = [], hidden = [], widths = {}, summaries = {} }: Settings) {
+  const set = (record: { readonly [columnId: string]: unknown }) =>
+    Object.keys(record).filter((id) => record[id] !== null)
+  return {
+    filters: filters.map((f) => f.column),
+    sorts: sorts.map((s) => s.column),
+    hidden,
+    widths: set(widths),
+    summaries: set(summaries),
+  }
+}
 
 const withoutNulls = <V>(record: { readonly [k: string]: V | null }) =>
   Object.fromEntries(Object.entries(record).filter((e): e is [string, V] => e[1] !== null))
