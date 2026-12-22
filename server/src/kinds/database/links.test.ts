@@ -7,7 +7,7 @@ import { putFiles } from '../../testing/files'
 import { logInvariantProblems } from '../../testing/invariant'
 import { cleanupTempDirs } from '../../testing/tmp'
 import { createWorld } from '../../testing/world'
-import { type Column, convertCell, type Links, matchNames, type Ref, refsNamed } from './model'
+import { type Column, convertCell, type Links, limits, matchNames, type Ref, refsNamed } from './model'
 
 afterEach(cleanupTempDirs)
 
@@ -230,6 +230,20 @@ describe('a relation', () => {
     await schema(places, [{ op: 'add', name: '付款', type: 'relation', database: '開銷', after: null }])
     expect((await query(places)).total).toBe(3)
     expect((await query(costs)).total).toBe(1)
+  })
+
+  test('a cell full together with what it still names and the writer is not shown is refused, not cut', async () => {
+    const { places, costs, spots, add, write, must, query, ann } = await setup()
+    const [gone = ''] = spots
+    const [costId = ''] = await add(costs, { 名稱: '門票', 地點: [gone] })
+    await must(ann.session, 'database.write_rows', { nodeId: places, deletes: [gone] })
+    const names = Array.from({ length: limits.links }, (_, i) => ({ 名稱: `第 ${i} 站` }))
+    const stops = await add(places, ...names)
+    const put = (ids: string[]) => write(costs, { rows: [{ rowId: costId, cells: { 地點: ids } }] })
+    expect(issues(await put(stops))).toContain('最多放')
+    expect((await query(costs)).rows[0]?.cells.地點).toBeUndefined()
+    expect((await put(stops.slice(1))).ok).toBe(true)
+    expect((await query(costs)).rows[0]?.cells.地點).toHaveLength(limits.links - 1)
   })
 
   test('columns turn into relations by name and back into text, and what does not fit is counted', async () => {
