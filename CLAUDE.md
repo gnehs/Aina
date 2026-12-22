@@ -39,6 +39,7 @@ server/src/
   actions/     defineAction 和 invoke
   account/ tree/ projects/ history/ timemachine/ search/   動作
   kinds/       內容種類，一種一個資料夾
+  imports/     把檔案庫的檔案變成試算表、資料庫或文件。別人的檔案只在 imports/child.ts 的子程序裡打開
   registry.ts  動作名單
   adapters/    HTTP（Hono）和 MCP
   testing/     createWorld 等測試工具
