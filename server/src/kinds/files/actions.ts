@@ -47,7 +47,9 @@ const NameSchema = checked(nameProblem, (s) => s.trim())
 /** 「/報告/2026/」 and 「報告/2026」 are the same folder. */
 const FolderSchema = checked(folderProblem, (s) => s.replace(/^\/+|\/+$/g, ''))
 const TagSchema = checked(tagProblem, (s) => s.trim())
-const FileIdsSchema = z.array(FileIdSchema).min(1).max(5000)
+/** As many as one listing returns, so everything on screen can be selected and moved at once. */
+const MAX_LISTED = 20_000
+const FileIdsSchema = z.array(FileIdSchema).min(1).max(MAX_LISTED)
 const project = { projectId: ProjectIdSchema }
 const target = { ...project, basis: BasisSchema }
 
@@ -67,7 +69,7 @@ export const listFiles = defineAction({
     folder: FolderSchema.optional(),
     query: z.string().max(200).optional(),
     deleted: z.boolean().optional(),
-    limit: z.number().int().min(1).max(20_000).optional(),
+    limit: z.number().int().min(1).max(MAX_LISTED).optional(),
     offset: z.number().int().min(0).optional(),
     since: BasisSchema.optional(),
   }),
