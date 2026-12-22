@@ -1283,6 +1283,29 @@ try {
     }
   })
 
+  await step('手機寬度：很長的選項名稱不會把選單撐出畫面', async () => {
+    const long = `${'京都的'.repeat(30)}景點`
+    await situation(ann.page, '長選項', [{ 名稱: '清水寺', 類別: long }])
+    const phone = await open(browser, { mobile: true, scheme: 'dark', state: await ann.context.storageState() })
+    try {
+      const { page } = phone
+      await page.goto(ann.page.url())
+      await grid(page).waitFor()
+      await (await cell(page, 1, '類別')).tap()
+      await page.getByRole('option').first().waitFor()
+      await page.waitForTimeout(600)
+      const out = await panel(page).evaluate((el) =>
+        [...el.querySelectorAll('input, .db-option, .db-chip, .db-unpick, .db-option-on')]
+          .map((x) => ({ is: x.className || x.tagName, right: x.getBoundingClientRect().right }))
+          .filter((x) => x.right > window.innerWidth),
+      )
+      same('nothing past the edge of the screen', out, [])
+      await shot(page, 'mobile-long-option')
+    } finally {
+      await phone.close()
+    }
+  })
+
   await step('一萬列：打開、捲到底、編輯和捲動時的每一格畫面', async () => {
     const { page } = ann
     const big = (await createNode('database', '一萬列')).id
