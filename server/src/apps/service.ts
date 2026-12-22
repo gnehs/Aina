@@ -443,7 +443,8 @@ export function createApps(deps: AppDeps) {
           if (!h) return { ok: false as const, why: text.errors.notFound }
           const meta = deps.metaFor(session, 'apps.push', message || t.git.onlyMain)
           moveMain(h, meta, wanted.from, wanted.to, commits, message)
-          await repo.tidy()
+          // The push is in by now; packs left unjoined are only slower to read.
+          await repo.tidy().catch((e) => console.error(`apps: could not tidy the repo of ${id}`, e))
           return { ok: true as const, h, meta }
         })
         if (!landed.ok) return landed
