@@ -15,6 +15,7 @@ COPY web web
 COPY server server
 RUN bun run build:web
 RUN bun build server/src/browser/main.ts --target bun --outfile browser.js
+RUN bun build server/src/terminal/main.ts --target bun --outfile terminal.js
 
 FROM oven/bun:${BUN_VERSION}-alpine AS prod-deps
 WORKDIR /app
@@ -49,6 +50,20 @@ RUN apt-get update \
 		libgl1-mesa-dri libegl1 libgles2 libvulkan1 vainfo \
 	&& rm -rf /var/lib/apt/lists/*
 USER 1000:1000
+
+# The terminal program and the tools agents' commands use, for the `terminal` service in compose.yaml.
+# One bundled file of Aina's, like the browser's. It starts as root because each project is a system
+# user of its own, and keeps only the rights compose.yaml lists. iproute2, util-linux and procps are what
+# it separates projects with.
+FROM oven/bun:${BUN_VERSION}-slim AS terminal
+RUN apt-get update \
+	&& apt-get install -y --no-install-recommends ca-certificates curl ffmpeg fonts-noto-cjk git iproute2 \
+		poppler-utils procps python3 python3-pip python3-venv qpdf util-linux \
+	&& rm -rf /var/lib/apt/lists/* \
+	&& ln -s /usr/local/bin/bun /usr/local/bin/node
+COPY --from=build /app/terminal.js /opt/aina/terminal.js
+ENV NODE_ENV=production
+CMD ["bun", "/opt/aina/terminal.js"]
 
 # Aina and Chromium in one container, for people without compose. Less separated: see the README.
 FROM browser AS single
