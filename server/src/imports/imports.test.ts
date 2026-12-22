@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { join } from 'node:path'
+import { BlockNoteEditor, blockToNode, nodeToBlock } from '@blocknote/core'
 import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
 import { bytesOf, filesClient } from '../testing/files'
@@ -214,6 +215,41 @@ test('a Word file becomes a doc with its pictures in the library beside it', asy
   })
   await s.w.ok(s.ann.session, 'history.undo', { projectId: s.projectId, changeId: changes[0]?.id })
   expect(await folders()).toEqual(['', '報告的圖片'])
+  s.w.close()
+})
+
+test('a document brought in reads the same once the editor has opened it, so opening it is no change', async () => {
+  const s = await setup()
+  const editor = BlockNoteEditor.create({ links: { isValidLink: () => true } })
+  const inline = (block: unknown) => {
+    const found: unknown[] = []
+    JSON.stringify(block, (key, value) => {
+      if (key === 'content' && Array.isArray(value)) found.push(value)
+      return value
+    })
+    return found
+  }
+  const looks =
+    '一般 <u>底線</u> 後面\n\n<span style="color:red">紅</span>字 [壞<u>連</u>結](javascript:alert(1))，好\n'
+  const files: [string, string | Uint8Array][] = [
+    ['a.md', looks],
+    ['a.html', '<p>一般 <u>底線</u> 後面</p><ul><li><u>甲</u>乙</li></ul><table><tr><td><u>丙</u>丁</td></tr></table>'],
+    ['r.docx', await fixture('report.docx')],
+  ]
+  for (const [name, body] of files) {
+    const { nodeId } = await s.run(name, body)
+    const { blocks } = await s.w.ok<{ blocks: { content: string }[] }>(s.ann.session, 'doc.blocks', {
+      projectId: s.projectId,
+      nodeId,
+    })
+    expect(blocks.length).toBeGreaterThan(0)
+    for (const { content } of blocks) {
+      const stored = JSON.parse(content)
+      const node = blockToNode(stored, editor.pmSchema)
+      const opened = nodeToBlock(node, node)
+      expect(inline(opened), name).toEqual(inline(stored))
+    }
+  }
   s.w.close()
 })
 
