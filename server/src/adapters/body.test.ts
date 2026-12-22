@@ -4,11 +4,28 @@ import { join } from 'node:path'
 import { bytesOf } from '../testing/files'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import { createWorld } from '../testing/world'
+import { isUpload } from './body'
 
 afterEach(cleanupTempDirs)
 
 const MiB = 1024 * 1024
 const site = 'http://localhost:3000'
+
+test('an upload is known by its address, so main.ts gives it longer: from Aina, by a link and from an app', () => {
+  const is = (path: string, method = 'PUT') => isUpload(new Request(`${site}${path}`, { method }))
+  for (const path of [
+    '/api/files/uploads/pj_1/up_1?offset=0',
+    '/api/files/put/pj_1/up_1/secret',
+    '/app/photos/_aina/uploads/up_1?offset=0',
+    '/app/photos/preview/3/_aina/uploads/up_1',
+  ]) {
+    expect([path, is(path)]).toEqual([path, true])
+    expect([path, is(path, 'POST')]).toEqual([path, false])
+  }
+  for (const path of ['/app/photos/uploads/up_1', '/app/photos/_aina/api/files.upload', '/app/_aina/uploads/up_1']) {
+    expect([path, is(path)]).toEqual([path, false])
+  }
+})
 
 function setup() {
   const w = createWorld()

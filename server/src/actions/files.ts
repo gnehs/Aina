@@ -52,6 +52,8 @@ export const filePolicy = {
   linkMs: 15 * 60_000,
   /** An unfinished upload is kept this long after its last byte arrived. */
   uploadIdleMs: 24 * 60 * 60_000,
+  /** One an app started: a page that was closed or reloaded cannot go on with it, and it holds a place. */
+  appUploadIdleMs: 60 * 60_000,
   /** Unfinished uploads and unused links one project may have at once. */
   maxPending: 1000,
   /** Of those, one person with their agents. The web sends four files at a time; the rest wait in the browser. */
@@ -142,7 +144,9 @@ export function createFiles(deps: FileDeps) {
   /** For uploads whose sender can be stopped by more than losing the project or the login. */
   const guards = new Map<UploadId, () => unknown>()
   const live = (r: UploadRecord | null): r is UploadRecord =>
-    r !== null && (uploads.active(r.id) || !isPast(r.expiresAt, now().getTime()))
+    r !== null && r.state.kind !== 'listed' && (uploads.active(r.id) || !isPast(r.expiresAt, now().getTime()))
+  const idleFrom = (r: Pick<UploadRecord, 'app'>) =>
+    new Date(now().getTime() + (r.app ? filePolicy.appUploadIdleMs : filePolicy.uploadIdleMs)).toISOString()
 
   /** The same person or agent, and through the same app or through none. */
   const holds = (r: UploadRecord, { actor, app }: Session) =>
@@ -271,8 +275,7 @@ export function createFiles(deps: FileDeps) {
       projectFull = left < r.maxBytes
       return Math.min(r.maxBytes, left, piece)
     }
-    const keepUntil = () => new Date(now().getTime() + filePolicy.uploadIdleMs).toISOString()
-    const done = await uploads.append(dir, r.id, offset, body, limit, keepUntil)
+    const done = await uploads.append(dir, r.id, offset, body, limit, () => idleFrom(r))
     if (done.at === 'gone') return { kind: 'gone' }
     if (done.stop === 'disk_full') return { kind: 'refused', why: 'disk_full', message: text.files.rules.diskFull }
     if (done.stop === 'too_large') {
@@ -280,7 +283,7 @@ export function createFiles(deps: FileDeps) {
       return { kind: 'refused', why: 'too_large', message }
     }
     const upload = uploads.read(dir, r.id)
-    if (!upload) return { kind: 'gone' }
+    if (!upload || upload.state.kind === 'listed') return { kind: 'gone' }
     if (upload.state.kind === 'open' && (done.stop !== null || upload.state.received !== upload.size)) {
       return { kind: done.at === 'elsewhere' ? 'elsewhere' : 'partial', received: done.received }
     }
@@ -332,7 +335,7 @@ export function createFiles(deps: FileDeps) {
         h,
         meta,
         { folder, name, size, maxBytes: size, sha256: null, link: null, app },
-        filePolicy.uploadIdleMs,
+        filePolicy.appUploadIdleMs,
       )
       return { uploadId: r.id, folder, name, chunkBytes: filePolicy.chunkBytes }
     },
@@ -393,6 +396,7 @@ export function createFiles(deps: FileDeps) {
       guards.get(id)?.()
       const sealed = await uploads.seal(dir, id, async (r, part, save) => {
         let { state } = r
+        if (state.kind === 'listed') return null
         if (state.kind === 'open') {
           // An empty file is complete only once its empty request has made the .part.
           if (r.size === null || state.received !== r.size || !existsSync(part)) {
@@ -507,10 +511,19 @@ export function createFiles(deps: FileDeps) {
       return h.ok ? h.value.view().basis() : null
     },
 
-    /** The file is listed; the upload, and its link, are spent. */
-    settle(projectId: ProjectId, id: UploadId): Promise<void> {
+    /** The file is listed; the upload, and its link, are spent. An app that asks again is told `answer`. */
+    settle(projectId: ProjectId, id: UploadId, answer: string): Promise<void> {
       guards.delete(id)
-      return uploads.remove(dirs(projectId).uploads, id)
+      const dir = dirs(projectId).uploads
+      const r = uploads.read(dir, id)
+      return r?.app ? uploads.listed(dir, id, answer, idleFrom(r)) : uploads.remove(dir, id)
+    },
+
+    /** What `settle` was given, for whoever may still send to that upload: they may never have heard it. */
+    answered(session: Session, projectId: ProjectId, id: UploadId): string | null {
+      const r = uploads.read(dirs(projectId).uploads, id)
+      if (r?.state.kind !== 'listed' || isPast(r.expiresAt, now().getTime()) || !holds(r, session)) return null
+      return gate.open(session, projectId, { mode: 'write', role: 'use' }).ok ? r.state.answer : null
     },
   }
 

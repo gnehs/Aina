@@ -1,3 +1,4 @@
+import { placeAt } from '../core/apps'
 import { text } from '../core/text'
 
 const MiB = 1024 * 1024
@@ -16,9 +17,12 @@ export const bodyLimit = {
   connect: 4 * 1024,
 } as const
 
-/** Paths whose bodies are streamed to disk and limited there. */
-export const isUpload = (request: Request): boolean =>
-  request.method === 'PUT' && /^\/api\/files\/(?:put|uploads)\//.test(new URL(request.url).pathname)
+/** Paths whose bodies are streamed to disk and limited there: Aina's own, and one under every app's address. */
+export function isUpload(request: Request): boolean {
+  if (request.method !== 'PUT') return false
+  const { pathname } = new URL(request.url)
+  return /^\/api\/files\/(?:put|uploads)\//.test(pathname) || !!placeAt(pathname)?.rest?.startsWith('_aina/uploads/')
+}
 
 const blockBytes = 64 * 1024
 

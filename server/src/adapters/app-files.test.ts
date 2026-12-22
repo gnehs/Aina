@@ -183,6 +183,71 @@ describe('its own folder', () => {
   })
 })
 
+describe('a sender that never heard the answer', () => {
+  test('is told the file is there, whether it was new or a new version, and nothing is made twice', async () => {
+    const { app, files } = await setup(['相片牆'])
+    const p = await using(bo, app.url)
+    const first = await openUpload(p, '照片.txt', 3)
+    const { body: heard } = await p.send(first, 0, '一')
+    // The whole piece again, and the empty one the SDK asks with.
+    for (const [offset, piece] of [
+      [0, '一'],
+      [0, ''],
+      [3, ''],
+    ] as const) {
+      expect(await p.send(first, offset, piece)).toEqual({ status: 200, body: heard })
+    }
+    const second = await openUpload(p, '照片.txt', 3, { replace: true })
+    const { body: replaced } = await p.send(second, 0, '二')
+    expect(replaced.value).toMatchObject({ id: heard.value?.id, version: 2 })
+    s.restart()
+    const later = await using(bo, app.url)
+    expect(await later.send(second, 0, '')).toEqual({ status: 200, body: replaced })
+    expect(await paths(files)).toEqual(['相片牆/照片.txt'])
+    expect(await (await later.read(heard.value?.id ?? '')).text()).toBe('二')
+  })
+
+  test('hears it when it asks while the first request is still being answered', async () => {
+    const { app, files } = await setup(['相片牆'])
+    const p = await using(bo, app.url)
+    const id = await openUpload(p, '照片.txt', 3)
+    // Sent again before the first has answered, as the SDK does when a connection breaks.
+    const slow = p.send(id, 0, '一')
+    let received = 0
+    let heard: Own | undefined
+    while (!heard) {
+      const r = await p.send(id, received, received ? '' : '一')
+      expect([200, 409]).toContain(r.status)
+      received = r.body.received ?? received
+      heard = r.body.value
+    }
+    const first = await slow
+    expect([200, 409]).toContain(first.status)
+    if (first.body.value) expect(first.body.value).toEqual(heard)
+    expect(await paths(files)).toEqual(['相片牆/照片.txt'])
+  })
+
+  test('only the same person through the same app hears it, while they may still write, and not for ever', async () => {
+    const { apps, project } = await setup(['甲', '乙'])
+    const [a, b] = [apps[0]?.url ?? '', apps[1]?.url ?? '']
+    const mine = await using(ann, a)
+    const own = await openUpload(mine, '她的.txt', 1)
+    expect((await mine.send(own, 0, '1')).status).toBe(200)
+    expect((await (await using(ann, apps[0]?.previewUrl ?? '')).send(own, 1, '')).status).toBe(404)
+    const p = await using(bo, a)
+    const id = await openUpload(p, '一.txt', 1)
+    expect((await p.send(id, 0, '1')).status).toBe(200)
+    expect((await mine.send(id, 1, '')).status).toBe(404)
+    expect((await (await using(bo, b)).send(id, 1, '')).status).toBe(404)
+    s.world.grant(bo, project, 'view', ann)
+    expect((await p.send(id, 1, '')).status).toBe(404)
+    s.world.grant(bo, project, 'use', ann)
+    expect((await p.send(id, 1, '')).status).toBe(200)
+    s.advance(filePolicy.appUploadIdleMs)
+    expect((await (await using(bo, a)).send(id, 1, '')).status).toBe(404)
+  })
+})
+
 describe('the folder follows the app', () => {
   test('renaming the app keeps the folder; renaming, moving or nesting the folder keeps the app in it', async () => {
     const { app, files, project, clock } = await setup(['相片牆'])
@@ -500,6 +565,21 @@ describe('an upload under way', () => {
     expect((await p.start('再一個', 1)).body.error?.message).toContain('同時進行的上傳太多了')
     const tooBig = await p.start('太大', 1e15)
     expect(tooBig.body.error?.message).toContain('檔案太大了')
+  })
+
+  test('an upload left behind gives its place back after an hour; one that goes on, or is done, holds none', async () => {
+    const { app } = await setup(['甲'])
+    let p = await using(ann, app.url)
+    const going = await openUpload(p, '慢.txt', 3)
+    for (let i = 1; i < filePolicy.maxPendingPerApp; i++) await openUpload(p, `${i}`, 1)
+    expect((await p.start('再一個', 1)).status).toBe(409)
+    s.advance(filePolicy.appUploadIdleMs - 60_000)
+    p = await using(ann, app.url)
+    expect((await p.start('還是滿的', 1)).status).toBe(409)
+    expect((await p.send(going, 0, '1')).body.received).toBe(1)
+    s.advance(60_000)
+    for (let i = 0; i < filePolicy.maxPendingPerApp + 1; i++) await p.upload(`完成${i}`, '1')
+    expect((await p.send(going, 1, '23')).body.value).toMatchObject({ name: '慢.txt' })
   })
 })
 

@@ -153,7 +153,7 @@ export function uploadFinisher(deps: { files: Files['web']; invoke: Invoke; regi
         ...meta,
       })
       if (!outcome.ok && outcome.error.code === 'conflict' && attempt < 5) continue
-      if (outcome.ok) await files.settle(projectId, r.id)
+      if (outcome.ok) await files.settle(projectId, r.id, renderOutcome(outcome))
       return outcome
     }
   }
@@ -200,11 +200,10 @@ export function createFileRoutes(deps: { files: Files['web']; invoke: Invoke; re
       const offset = offsetSchema.safeParse(new URL(request.url).searchParams.get('offset') ?? undefined)
       if (!p.success || !offset.success) return fileNotFound()
       const { projectId, uploadId } = p.data
-      return answer(
-        projectId,
-        await files.append(session, projectId, uploadId, offset.data, request.body),
-        fileNotFound,
-      )
+      return answer(projectId, await files.append(session, projectId, uploadId, offset.data, request.body), () => {
+        const answer = files.answered(session, projectId, uploadId)
+        return answer === null ? fileNotFound() : json(answer, 200)
+      })
     },
 
     async put(request: Request, params: Record<string, string>): Promise<Response> {

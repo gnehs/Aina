@@ -25,6 +25,7 @@ function setup() {
     by: { kind: 'human', userId, name: '小安' },
     meta: { reason: null, taskId: null, model: null },
     expiresAt: later,
+    app: null,
     link: null,
     state: { kind: 'open', received: 0 },
   })
