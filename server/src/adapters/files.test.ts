@@ -5,7 +5,6 @@ import { configFromEnv } from '../app'
 import { bytesOf, filesClient } from '../testing/files'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld, type TestUser, type World } from '../testing/world'
-import { withinBodyLimit } from './body'
 import { contentDisposition, parseRange } from './files'
 
 afterEach(cleanupTempDirs)
@@ -300,24 +299,6 @@ test('another site cannot start, feed or read uploads with someone’s cookie', 
   expect((await files.content(f)).headers.get('cross-origin-resource-policy')).toBe('same-origin')
   expect((await files.curl(`http://localhost:3000/api/files/content/${projectId}/${f.id}/1`)).status).toBe(401)
   w.close()
-})
-
-test('requests other than uploads keep the small body limit, counted when no length is given', async () => {
-  const stream = (n: number) =>
-    new ReadableStream<Uint8Array>({
-      start(c) {
-        c.enqueue(new Uint8Array(n))
-        c.close()
-      },
-    })
-  const url = 'http://localhost:3000/api/actions/x'
-  const outcome = async (body: ReadableStream<Uint8Array> | string, headers = {}) => {
-    const r = await withinBodyLimit(new Request(url, { method: 'POST', body, headers }), 10)
-    return r instanceof Response ? r.status : (await r.arrayBuffer()).byteLength
-  }
-  expect(await outcome(stream(11))).toBe(413)
-  expect(await outcome(stream(10))).toBe(10)
-  expect(await outcome('12345678901', { 'content-length': '11' })).toBe(413)
 })
 
 test('the size limits come from the environment in MB, and a typo stops the start instead of being ignored', () => {

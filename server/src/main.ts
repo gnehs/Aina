@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { serveStatic } from '@hono/bun'
-import { isUpload, maxBodyBytes, withinBodyLimit } from './adapters/body'
+import { bodyLimit, isUpload } from './adapters/body'
 import { webApp } from './adapters/static'
 import { configFromEnv, openAina, publicUrl, ssoFromEnv } from './app'
 import { loginPolicy } from './auth/logins'
@@ -18,14 +18,14 @@ const server = Bun.serve({
   port: config.port,
   // Bun drops a request that is quiet for 10 seconds; one that waits for an isolate may take longer.
   idleTimeout: 60,
-  maxRequestBodySize: Math.max(config.fileLimits.maxFileBytes, maxBodyBytes),
-  async fetch(original, bun) {
-    const address = bun.requestIP(original)
+  // For uploads. Bodies of every other route are limited where adapters/http.ts reads them.
+  maxRequestBodySize: Math.max(config.fileLimits.maxFileBytes, bodyLimit.signedIn),
+  fetch(request, bun) {
+    const address = bun.requestIP(request)
     // Reading a large upload back to hash it can be quiet for longer than idleTimeout.
-    if (isUpload(original)) bun.timeout(original, 255)
-    const request = await withinBodyLimit(original)
-    if (request instanceof Response) return request
+    if (isUpload(request)) bun.timeout(request, 255)
     aina.rememberClientIp(request, address?.address ?? null)
+    // Not `bun` itself: a route that has read its body holds another Request, which Bun does not know.
     return app.fetch(request, { requestIP: () => address })
   },
 })
