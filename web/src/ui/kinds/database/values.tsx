@@ -1,8 +1,21 @@
 import { isComposing } from '@ui-sdk/core'
-import { Calendar, CircleChevronDown, Hash, Link, ListChecks, type LucideIcon, SquareCheck, Type } from 'lucide-react'
-import type { KeyboardEvent } from 'react'
+import {
+  Calendar,
+  CircleChevronDown,
+  Hash,
+  Link,
+  ListChecks,
+  type LucideIcon,
+  Paperclip,
+  SquareCheck,
+  Type,
+  Waypoints,
+} from 'lucide-react'
+import { createContext, type KeyboardEvent, useContext } from 'react'
 import type { CellValue, Column, ColumnType, Option, SummaryKind } from '../../../../../server/src/kinds/database/model'
+import type { ProjectId } from '../../../domain'
 import { text } from '../../../text'
+import { FileChips, RowChips } from './linked'
 
 const t = text.database
 
@@ -14,6 +27,8 @@ export const typeIcon: { readonly [T in ColumnType]: LucideIcon } = {
   select: CircleChevronDown,
   multi: ListChecks,
   url: Link,
+  file: Paperclip,
+  relation: Waypoints,
 }
 
 export function TypeIcon({ type, size = 15 }: { type: ColumnType; size?: number }) {
@@ -53,6 +68,14 @@ export function Chip({ option }: { option: Option }) {
   )
 }
 
+/** The project whose files the cells show. */
+export const InProject = createContext<ProjectId | null>(null)
+
+function FilesHere({ value, column }: { value: CellValue | undefined; column: Column }) {
+  const projectId = useContext(InProject)
+  return projectId ? <FileChips projectId={projectId} value={value} column={column} /> : null
+}
+
 const optionOf = (column: Column, id: string) => column.options.find((o) => o.id === id)
 
 /** A cell as it reads when nobody is editing it. */
@@ -90,6 +113,10 @@ export function CellContent({ value, column }: { value: CellValue | undefined; c
       return typeof value === 'string' ? <span className="db-text">{showDate(value)}</span> : null
     case 'url':
       return typeof value === 'string' ? <span className="db-text db-link-text">{showUrl(value)}</span> : null
+    case 'relation':
+      return <RowChips value={value} column={column} />
+    case 'file':
+      return <FilesHere value={value} column={column} />
     case 'text':
       return typeof value === 'string' ? <span className="db-text">{value}</span> : null
   }

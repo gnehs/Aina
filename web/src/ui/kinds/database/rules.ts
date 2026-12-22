@@ -5,6 +5,7 @@ import {
   type Column,
   convertCell,
   idsOf,
+  sameKind,
   sameValue,
   typeSpecs,
 } from '../../../../../server/src/kinds/database/model'
@@ -27,8 +28,8 @@ export type Theirs = { readonly gone: 'row' | 'column' } | { readonly value: Cel
 
 /** A value as the server has it once its column has become `to`. `lost`: not all of it fits there. */
 export function carry(value: CellValue | null, from: Column, to: Column): { value: CellValue | null; lost: boolean } {
-  if (value === null || (from.type === to.type && typeSpecs[to.type].valid(value, to))) return { value, lost: false }
-  const r = from.type === to.type ? { value, lost: true } : convertCell(value, from, to)
+  if (value === null || (sameKind(from, to) && typeSpecs[to.type].valid(value, to))) return { value, lost: false }
+  const r = sameKind(from, to) ? { value, lost: true } : convertCell(value, from, to)
   if (r.value === null || typeSpecs[to.type].valid(r.value, to)) return { value: r.value, lost: r.lost }
   // An option that was taken away leaves the cells that had it with their others.
   const left = to.type === 'multi' ? idsOf(r.value).filter((id) => typeSpecs.multi.valid([id], to)) : []

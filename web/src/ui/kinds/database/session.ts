@@ -6,6 +6,11 @@ import {
   emptyConfig,
   filterRows,
   fitConfig,
+  idsOf,
+  isLink,
+  type Links,
+  linkColumns,
+  type Ref,
   sameValue,
   sortRows,
   type TableRow,
@@ -67,8 +72,8 @@ export type SaveStatus =
 type Target = 'projectId' | 'nodeId'
 /** What a session needs from around it, so its timing can be tested without a network or a clock. */
 export type Link = {
-  /** The table, or `unchanged` when nothing in it is newer than `since`. */
-  rows(since?: number): Promise<Output<'database.rows'>>
+  /** The table, or `unchanged` when nothing in it is newer than `since`. `links`: the mark of the links read before. */
+  rows(since?: number, links?: string): Promise<Output<'database.rows'>>
   /** The id of the change it became, or null when it changed nothing. */
   writeRows(input: Omit<Input<'database.write_rows'>, Target>): Promise<string | null>
   setView(input: Omit<Input<'database.set_view'>, Target>): Promise<void>
@@ -172,7 +177,13 @@ function withColumns(patch: ViewPatch, known: ReadonlySet<string>): ViewPatch {
 export class TableSession {
   private basis = -1
   private server = new Map<string, ServerRow>()
+  /** The columns as they are shown: the stored ones with what their links stand for, then other tables' relations. */
   private columns: readonly Column[] = []
+  private stored: Loaded['columns'] = []
+  private links: Links = { databases: {}, refs: {}, inverse: [], inverseCells: {} }
+  private mark: string | undefined
+  /** By column: rows and files picked here that the server has not named yet. */
+  private readonly picked = new Map<string, Map<string, Ref>>()
   private config: ViewConfig = emptyConfig
 
   private pending = new Map<string, Pending>()
@@ -293,7 +304,10 @@ export class TableSession {
   // What is on screen
 
   /** The rows with the person's changes in them. Rows and cells that did not change keep their identity. */
-  private overlaid = new Map<string, { row: ServerRow | null; edit: number; out: TableRow }>()
+  private overlaid = new Map<
+    string,
+    { row: ServerRow | null; edit: number; linked: Cells | undefined; out: TableRow }
+  >()
   private edits = new Map<string, number>()
   private withEdits(id: string): TableRow | null {
     const row = this.server.get(id) ?? null
@@ -301,11 +315,12 @@ export class TableSession {
     if ((!row && !p?.create) || this.deletes.has(id)) return null
     const edit = p ? (this.edits.get(id) ?? 0) : -1
     const had = this.overlaid.get(id)
-    if (had && had.row === row && had.edit === edit) return had.out
-    let cells: Cells = row?.cells ?? {}
+    const linked = this.links.inverseCells[id]
+    if (had && had.row === row && had.edit === edit && had.linked === linked) return had.out
+    let cells: Cells = linked ? { ...row?.cells, ...linked } : (row?.cells ?? {})
     if (p) cells = withCells(cells, Object.fromEntries([...p.cells].map(([c, e]) => [c, e.value])))
     const out = { id, pos: row?.pos ?? '', cells }
-    this.overlaid.set(id, { row, edit, out })
+    this.overlaid.set(id, { row, edit, linked, out })
     return out
   }
   private touch(id: string) {
@@ -388,8 +403,38 @@ export class TableSession {
   private take(r: Loaded, rows: Map<string, ServerRow>) {
     this.basis = r.basis
     this.server = rows
-    this.columns = r.columns
     this.config = r.config
+    this.mark = r.links.mark
+    if (r.links.now) this.links = r.links.now
+    const waiting = new Set(
+      [...this.pending.values()].flatMap((p) => [...p.cells.values()]).flatMap((e) => idsOf(e.value ?? [])),
+    )
+    let settled = false
+    for (const refs of this.picked.values()) {
+      for (const id of refs.keys()) if (!waiting.has(id)) settled = refs.delete(id)
+    }
+    const stored = JSON.stringify(r.columns) !== JSON.stringify(this.stored)
+    if (stored) this.stored = r.columns
+    if (stored || r.links.now || settled) this.nameLinks()
+  }
+
+  private nameLinks() {
+    const refs = { ...this.links.refs }
+    for (const [columnId, picked] of this.picked) {
+      const known = refs[columnId] ?? []
+      const ids = new Set(known.map((r) => r.id))
+      if (picked.size) refs[columnId] = [...known, ...[...picked.values()].filter((r) => !ids.has(r.id))]
+    }
+    this.columns = linkColumns(this.stored, { ...this.links, refs })
+  }
+
+  /** What the rows or files a person is about to put in a cell are called, to show them before the server does. */
+  pick = (columnId: string, refs: readonly Ref[]) => {
+    const picked = this.picked.get(columnId) ?? new Map<string, Ref>()
+    this.picked.set(columnId, picked)
+    for (const r of refs) picked.set(r.id, r)
+    this.nameLinks()
+    this.render()
   }
 
   /** Reads what changed since `basis` and folds it in under the person's own changes. */
@@ -406,7 +451,7 @@ export class TableSession {
   /** False when there is nothing to read: the table is out of reach, or no longer in the tree. */
   private async syncNow(): Promise<boolean> {
     if (this.state.phase !== 'ready' || !this.link.inTree()) return false
-    const r = await this.link.rows(this.basis)
+    const r = await this.link.rows(this.basis, this.mark)
     if (r.unchanged) {
       this.rebase(this.server)
       return true
@@ -426,15 +471,15 @@ export class TableSession {
       }
     }
     const before = this.shown.map((id) => this.withEdits(id))
-    const [columns, config] = [JSON.stringify(this.columns), JSON.stringify(this.config)]
+    const [stored, columns, config] = [this.stored, this.columns, JSON.stringify(this.config)]
     const had = this.server
     this.take(read, next)
-    if (JSON.stringify(read.columns) === columns) this.columns = this.state.columns
     const back = this.rebase(had)
     const onScreen = new Set(this.shown)
     const same =
       !back &&
-      JSON.stringify(read.columns) === columns &&
+      stored === this.stored &&
+      !this.reordering(columns) &&
       JSON.stringify(read.config) === config &&
       (read.config.sorts.length > 0 ||
         String(this.shown) === String(this.ordered().filter((id) => onScreen.has(id)))) &&
@@ -447,6 +492,18 @@ export class TableSession {
     if (same) this.render()
     else this.arrange()
     return true
+  }
+
+  /** Whether the rows may belong in another order, or in another selection, because what they link to has another name now. */
+  private reordering(before: readonly Column[]): boolean {
+    if (before === this.columns) return false
+    const { filters, sorts } = this.shownConfig()
+    const by = new Set([...filters, ...sorts].map((x) => x.column))
+    return before.some((c) => {
+      if (!by.has(c.id) || !isLink(c)) return false
+      const now = new Map(this.columns.find((x) => x.id === c.id)?.refs?.map((r) => [r.id, r.name]))
+      return (c.refs ?? []).some((r) => now.get(r.id) !== r.name)
+    })
   }
 
   /**
@@ -573,7 +630,7 @@ export class TableSession {
    * typed, instead of being overwritten or dropped.
    */
   edit(rowId: string, column: Column, value: CellValue | null, seen: CellValue | null) {
-    if (sameValue(value, seen)) return
+    if (sameValue(value, seen) || column.inverseOf) return
     const row = this.withEdits(rowId)
     const to = this.columns.find((c) => c.id === column.id)
     // An option added while its list was open is only in the column as it is now.
@@ -798,6 +855,7 @@ export class TableSession {
         })
       const write = this.link.writeRows({
         basis: this.basis,
+        keepMissing: true,
         rows: sent.map(({ id, after, create, cells }) => ({
           rowId: id,
           ...(create ? { create: true } : {}),

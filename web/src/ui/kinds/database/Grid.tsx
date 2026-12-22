@@ -74,6 +74,8 @@ type GridProps = {
   /** Enter, F2 or a click: edit a cell, open a header's, a row's or a summary's menu, add a column. */
   readonly onOpen: (at: At, element: HTMLElement) => void
   readonly onClear: (at: At) => void
+  /** A click on a file in a cell, where there is a pointer fine enough to mean just that. */
+  readonly onFile: (at: At, fileId: string) => void
   readonly onAddRow: () => void
   readonly onResize: (columnId: string, width: number) => void
   readonly onMenu: (at: At, element: HTMLElement) => void
@@ -135,7 +137,7 @@ const Row = memo(function Row({
             {...dataAttrs({ 'data-first': i === 0, 'data-open': open, 'data-marked': marked === c.id })}
             tabIndex={active === c.id ? 0 : -1}
             aria-colindex={i + 2}
-            aria-readonly={editable ? undefined : true}
+            aria-readonly={editable && !c.inverseOf ? undefined : true}
           >
             {open ? editor : <CellContent value={value} column={c} />}
             {!open && c.type === 'url' && typeof value === 'string' ? (
@@ -261,7 +263,7 @@ const Foot = memo(function Foot({
             ) : kind ? (
               <span className="db-summary">
                 <span className="db-summary-kind">{t.summary[kind]}</span>
-                {showSummary(kind, summarize(rows, c.id, kind))}
+                {showSummary(kind, summarize(rows, c, kind))}
               </span>
             ) : editable ? (
               <span className="db-summary-add" aria-hidden="true">
@@ -563,7 +565,9 @@ export function Grid(props: GridProps) {
           if (!hit) return
           leaving.current = false
           go(hit.at)
-          props.onOpen(hit.at, hit.el)
+          const file = (e.target as HTMLElement).closest<HTMLElement>('[data-file]')?.dataset.file
+          if (file && !layout.compact) props.onFile(hit.at, file)
+          else props.onOpen(hit.at, hit.el)
         }}
         onContextMenu={(e) => {
           const hit = cellAt(e.target)

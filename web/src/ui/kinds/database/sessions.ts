@@ -10,7 +10,8 @@ import { type Link, TableSession } from './session'
 function serverLink(projectId: ProjectId, nodeId: NodeId): Link {
   const at = { projectId, nodeId }
   return {
-    rows: (since) => api.call('database.rows', { ...at, ...(since === undefined ? {} : { since }) }),
+    rows: (since, links) =>
+      api.call('database.rows', { ...at, ...(since === undefined ? {} : { since }), ...(links ? { links } : {}) }),
     async writeRows(input) {
       const { change } = await api.commit('database.write_rows', { ...at, ...input })
       workspace.contentChanged()

@@ -89,9 +89,10 @@ async function setup(seed = 1) {
     return { value: r.value as T, changeId: r.change?.changeId ?? null }
   }
   const link: Link = {
-    rows: async (since) =>
-      (await send<Output<'database.rows'>>('database.rows', { nodeId, ...(since === undefined ? {} : { since }) }))
-        .value,
+    rows: async (since, links) => {
+      const known = { ...(since === undefined ? {} : { since }), ...(links ? { links } : {}) }
+      return (await send<Output<'database.rows'>>('database.rows', { nodeId, ...known })).value
+    },
     writeRows: async (input) => (await send('database.write_rows', { nodeId, ...input })).changeId,
     setView: async (input) => void (await send('database.set_view', { nodeId, ...input })),
     async changeSchema(input) {
@@ -119,7 +120,7 @@ async function setup(seed = 1) {
     return s
   }
   const server = () => w.ok<Rows>(ann.session, 'database.rows', { projectId, nodeId })
-  return { open, server, net, chance, int, happen, through, close: () => w.close() }
+  return { nodeId, open, server, net, chance, int, happen, through, close: () => w.close() }
 }
 
 const columnOf = (s: TableSession, id: string): Column => {
@@ -169,6 +170,38 @@ describe('one table, step by step', () => {
     await through(b.save())
     expect(b.snapshot().clashes).toMatchObject([{ mine: '清水寺（晚上）', theirs: { gone: 'row' }, label: '清水寺' }])
     expect((await server()).rows).toEqual([])
+    close()
+  })
+
+  test('a row picked is called by its name before the server knows, and rows sorted by it follow a new name', async () => {
+    const { nodeId, open, through, server, a, id, close } = await named('清水寺')
+    const [other, last] = ['嵐山', '錦市場'].map((name) => {
+      const made = a.create(undefined)
+      a.edit(made, columnOf(a, 'col_name'), name, null)
+      return made
+    })
+    if (!other || !last) throw new Error('no rows')
+    await through(a.save())
+    await through(a.change([{ op: 'add', name: '順路', type: 'relation', database: nodeId }]))
+    const near = a.snapshot().columns.find((c) => c.name === '順路' && !c.inverseOf)?.id ?? ''
+    const text = (s: TableSession, row: string) => cellText(s.row(row)?.cells[near], columnOf(s, near))
+    a.pick(near, [{ id: other, name: '嵐山' }])
+    a.edit(id, columnOf(a, near), [other], null)
+    expect(text(a, id)).toBe('嵐山')
+    a.pick(near, [{ id: last, name: '錦市場' }])
+    a.edit(other, columnOf(a, near), [last], null)
+    await through(a.save())
+    a.setView({ sorts: [{ column: near, desc: false }] })
+    await through(a.save())
+    const order = () => a.snapshot().rows.map((r) => r.id)
+    const before = order()
+    const b = await open()
+    b.edit(other, columnOf(b, 'col_name'), '鷹峯', '嵐山')
+    await through(b.save())
+    await through(a.sync())
+    expect(text(a, id)).toBe('鷹峯')
+    expect(order()).not.toEqual(before)
+    expect((await server()).rows.find((r) => r.id === id)?.cells[near]).toEqual([other])
     close()
   })
 
