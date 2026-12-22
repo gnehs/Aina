@@ -29,6 +29,7 @@ import { ProjectPage } from './ProjectPage'
 import { Stranded } from './Stranded'
 
 const filesPage = chunk(() => import('../files/FilesPage'))
+const automationPage = chunk(() => import('../automation/AutomationPage'))
 
 /**
  * When the node being shown disappears (deleted here or by someone else, undone, rewound), go to the
@@ -70,7 +71,7 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
   const place = route.name === 'node' ? nodes.find((n) => n.id === route.nodeId) : undefined
   const node = at ? undefined : place
   const crumbs = place ? ancestorsOf(nodes, place.id) : []
-  const onProject = project && !place && !at && route.name !== 'files'
+  const onProject = project && route.name === 'project'
   useLeaveVanishedNode(route, nodes, tree?.status === 'ready')
   const mark = node && isNodeKind(node.kind) ? kindMarks[node.kind] : undefined
 
@@ -88,15 +89,7 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
           </button>
         ) : null}
         <nav className="breadcrumb" aria-label={text.main.breadcrumb}>
-          {project ? (
-            <Crumbs
-              project={project}
-              crumbs={crumbs}
-              node={place}
-              past={!!at}
-              files={route.name === 'files' ? route : null}
-            />
-          ) : null}
+          {project ? <Crumbs project={project} crumbs={crumbs} node={place} route={route} /> : null}
         </nav>
         {onProject && tree?.status === 'ready' && !isReadOnly(project) ? (
           <MenuTrigger
@@ -124,9 +117,10 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
       </header>
 
       <div className="main-body">
-        {project && route.name === 'files' ? (
+        {project && (route.name === 'files' || route.name === 'automation') ? (
           <OnDemand
-            of={filesPage}
+            key={route.name}
+            of={route.name === 'files' ? filesPage : automationPage}
             fallback={
               <p className="page muted late" role="status">
                 {text.main.loading}
@@ -180,15 +174,14 @@ function Crumbs({
   project,
   crumbs,
   node,
-  past,
-  files,
+  route,
 }: {
   project: Project
   crumbs: TreeNode[]
   node: TreeNode | undefined
-  past: boolean
-  files: FilesRoute | null
+  route: Route
 }) {
+  const past = route.name === 'node' && !!route.at
   return (
     <ol>
       <li>
@@ -198,13 +191,18 @@ function Crumbs({
             e.preventDefault()
             navigate({ name: 'project', projectId: project.id })
           }}
-          aria-current={!node && !files && !past ? 'page' : undefined}
+          aria-current={route.name === 'project' ? 'page' : undefined}
           aria-label={project.name}
         >
           <ProjectIcon project={project} size={14} /> <span className="crumb-name">{project.name}</span>
         </a>
       </li>
-      {files ? <FileCrumbs route={files} /> : null}
+      {route.name === 'files' ? <FileCrumbs route={route} /> : null}
+      {route.name === 'automation' ? (
+        <li>
+          <span aria-current="page">{text.automation.title}</span>
+        </li>
+      ) : null}
       {crumbs.map((c) => (
         <li key={c.id} className="crumb-mid">
           <a
