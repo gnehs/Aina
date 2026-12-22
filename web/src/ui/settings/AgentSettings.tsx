@@ -12,6 +12,7 @@ import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
 import { Confirm, CopyField, expiryChoices, type GrantRole, grantRoles, maxRoleIn, RoleSelect } from '../share/parts'
+import { AgentWake, type Wakes } from './AgentWake'
 
 type Listing = Output<'agents.list'>
 type Agent = Listing['agents'][number]
@@ -29,10 +30,13 @@ const refreshMs = 5000
  */
 export default function AgentSettings() {
   const [listing, setListing] = useState<Listing | null>(null)
+  const [wakes, setWakes] = useState<Wakes>({ agents: [], triggers: [] })
   const [issued, setIssued] = useState<Issued | null>(null)
   const reload = useCallback(async () => {
     try {
-      setListing(await api.call('agents.list', {}))
+      const [agents, wake] = await Promise.all([api.call('agents.list', {}), api.call('agents.wakes', {})])
+      setListing(agents)
+      setWakes(wake)
     } catch (error) {
       reportFailure(error)
     }
@@ -67,6 +71,7 @@ export default function AgentSettings() {
             <AgentSection
               key={a.id}
               agent={a}
+              wakes={wakes}
               reload={reload}
               issued={issued?.agentId === a.id ? issued : null}
               onIssued={(i) => setIssued(i && { ...i, agentId: a.id, agentName: text.agents.label(a.name, a.system) })}
@@ -164,11 +169,13 @@ function CreateAgent({ reload }: { reload: () => Promise<void> }) {
 
 function AgentSection({
   agent,
+  wakes,
   reload,
   issued,
   onIssued,
 }: {
   agent: Agent
+  wakes: Wakes
   reload: () => Promise<void>
   issued: Issued | null
   onIssued: (issued: Output<'agents.issue_token'> | null) => void
@@ -269,6 +276,7 @@ function AgentSection({
         <Tokens agent={agent} busy={busy} run={run} onIssued={onIssued} />
       </details>
       {issued ? <IssuedToken issued={issued} onDone={() => onIssued(null)} /> : null}
+      <AgentWake agent={agent} name={text.agents.label(agent.name, agent.system)} wakes={wakes} reload={reload} />
 
       <Confirm
         open={confirming}

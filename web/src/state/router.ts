@@ -1,7 +1,12 @@
 import { useSyncExternalStore } from 'react'
 import type { NodeId, ProjectId, RestorePointId } from '../domain'
 
-export type Route = { name: 'home' } | { name: 'project'; projectId: ProjectId } | NodeRoute | FilesRoute
+export type Route =
+  | { name: 'home' }
+  | { name: 'project'; projectId: ProjectId }
+  | NodeRoute
+  | FilesRoute
+  | { name: 'automation'; projectId: ProjectId }
 
 /**
  * `tableId`: the table of a database to show. Left out: the one last looked at.
@@ -33,6 +38,8 @@ export const filesRoute = (projectId: ProjectId, folder = '', more: Partial<File
   ...more,
 })
 
+export const automationRoute = (projectId: ProjectId): Route => ({ name: 'automation', projectId })
+
 /**
  * The sections of the settings dialog. Each has an address, so links, reloads and the trip to an identity
  * service land on the right one. The dialog lies over the workspace: while it is open the address is the
@@ -43,6 +50,7 @@ export const settingsPaths = {
   login: '/settings/login',
   devices: '/settings/devices',
   agents: '/agents',
+  secrets: '/settings/secrets',
   people: '/admin',
   site: '/admin/login',
   tools: '/admin/tools',
@@ -74,6 +82,7 @@ export function parseRoute(path: string, search = ''): Route {
         fileId: query.get('file'),
       })
     }
+    if (parts[2] === 'automation') return automationRoute(projectId)
     return { name: 'project', projectId }
   }
   return { name: 'home' }
@@ -92,6 +101,8 @@ export function hrefOf(route: Route): string {
       }).toString()
       return `/p/${encodeURIComponent(route.projectId)}/n/${encodeURIComponent(route.nodeId)}${query && `?${query}`}`
     }
+    case 'automation':
+      return `/p/${encodeURIComponent(route.projectId)}/automation`
     case 'files': {
       const path = ['p', route.projectId, 'files', ...route.folder.split('/').filter(Boolean)]
       const query = route.trash ? '?trash' : route.fileId ? `?file=${encodeURIComponent(route.fileId)}` : ''

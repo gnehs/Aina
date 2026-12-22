@@ -123,10 +123,28 @@ function describeTerminal(detail: Change['detail']): string | null {
   }
 }
 
+function describeAutomation(detail: Change['detail']): string | null {
+  const d = text.history.describe.automation
+  switch (detail?.change) {
+    case 'trigger':
+      return d.trigger(detail.name, detail.did)
+    case 'automation_paused':
+      return d.paused(detail.paused)
+    case 'automation_site':
+      return d.site(detail.site, detail.allowed)
+    case 'wake_consent':
+      return d.consent(detail.name, detail.agent, detail.allowed)
+    case 'secret':
+      return d.secret(detail.name, detail.did)
+    default:
+      return null
+  }
+}
+
 /** One line per change, in words a person reads; built from the rows' before and after values. */
 export function describe(c: Change): string {
   const d = text.history.describe
-  const ran = describeTerminal(c.detail)
+  const ran = describeTerminal(c.detail) ?? describeAutomation(c.detail)
   if (ran !== null) return ran
   if (c.detail?.change === 'app_access') return d.appAccess(c.detail)
   if (c.detail?.change === 'imported') return d.imported(c.detail.name, c.detail.amount, c.detail.kind)
@@ -292,10 +310,13 @@ export function RecentChanges({
   project,
   nodeId,
   row,
+  about,
 }: {
   project: Project
   nodeId?: NodeId | undefined
   row?: NonNullable<Input<'history.list_changes'>['row']> | undefined
+  /** What was done with the project's automations and secrets instead of its content. */
+  about?: 'automation'
 }) {
   const revision = useWorkspace((s) => s.revision)
   const [changes, setChanges] = useState<Change[] | null | 'failed'>(null)
@@ -305,7 +326,7 @@ export function RecentChanges({
 
   const rowKey = row && JSON.stringify(row)
   // Commands are listed at the terminal, not among the edits: there can be hundreds in between.
-  const kind = nodeId && nodeById(nodeId)?.kind === 'terminal' ? 'event' : 'content'
+  const kind = about || (nodeId && nodeById(nodeId)?.kind === 'terminal') ? 'event' : 'content'
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: rowKey stands for row, which is a new object each time
   useEffect(() => {
@@ -332,11 +353,15 @@ export function RecentChanges({
     }
     const shown = list
       .filter((c) =>
-        kind === 'event' ? describeTerminal(c.detail) !== null : !nodeId || c.rows.some((r) => r.node === nodeId),
+        about
+          ? describeAutomation(c.detail) !== null
+          : kind === 'event'
+            ? describeTerminal(c.detail) !== null
+            : !nodeId || c.rows.some((r) => r.node === nodeId),
       )
       .slice(0, 30)
     return { shown, undone, grouped }
-  }, [changes, nodeId, kind])
+  }, [changes, nodeId, kind, about])
 
   const run = async (target: Target, resolutions?: Input<'history.undo'>['resolutions']) => {
     setBusy(true)

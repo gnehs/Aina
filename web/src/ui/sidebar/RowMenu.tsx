@@ -23,11 +23,12 @@ import {
   SmilePlus,
   SquareArrowOutUpRight,
   Trash2,
+  Zap,
 } from 'lucide-react'
 import { can, canSeeHistory, isReadOnly, NODE_KINDS, type NodeKind, type Project } from '../../domain'
 import { notify } from '../../state/feedback'
 import { pickAndImport } from '../../state/imports'
-import { filesRoute, navigate } from '../../state/router'
+import { automationRoute, filesRoute, navigate } from '../../state/router'
 import { nodeById, projectById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { iconOfKind } from '../icons'
@@ -122,6 +123,9 @@ export function RowMenu() {
     } else if (value === 'files') {
       navigate(filesRoute(project.id))
       setPanel('drawer', false)
+    } else if (value === 'automation') {
+      navigate(automationRoute(project.id))
+      setPanel('drawer', false)
     } else if (value === 'rename' && node) {
       workspace.startRename(node.id, onPage ? 'title' : 'tree')
     } else if (value === 'icon' && node) {
@@ -187,6 +191,14 @@ export function RowMenu() {
                   {text.files.menu}
                 </MenuItem>
               )}
+              {!target.node && can(target.project, 'develop') ? (
+                <MenuItem value="automation" className="menu-item">
+                  <MenuItemIcon className="menu-icon">
+                    <Zap size={16} strokeWidth={1.75} />
+                  </MenuItemIcon>
+                  {text.automation.title}
+                </MenuItem>
+              ) : null}
               {!readOnly && target.node ? (
                 <>
                   <MenuItem value="rename" className="menu-item">

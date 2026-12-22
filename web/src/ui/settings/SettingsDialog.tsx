@@ -4,6 +4,7 @@ import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from 
 import {
   Bot,
   KeyRound,
+  LockKeyhole,
   type LucideIcon,
   MonitorSmartphone,
   ShieldCheck,
@@ -19,6 +20,7 @@ import { text } from '../../text'
 import { DeviceSettings, LoginSettings, ProfileSettings } from './AccountSettings'
 
 const AgentSettings = lazy(() => import('./AgentSettings'))
+const SecretSettings = lazy(() => import('./SecretSettings'))
 const PeopleSettings = lazy(() => import('./AdminSettings').then((m) => ({ default: m.PeopleSettings })))
 const SiteSettings = lazy(() => import('./AdminSettings').then((m) => ({ default: m.SiteSettings })))
 const ToolSettings = lazy(() => import('./AdminSettings').then((m) => ({ default: m.ToolSettings })))
@@ -33,6 +35,7 @@ const groups: readonly { readonly id: 'account' | 'admin'; readonly sections: re
       { id: 'login', icon: KeyRound, component: LoginSettings },
       { id: 'devices', icon: MonitorSmartphone, component: DeviceSettings },
       { id: 'agents', icon: Bot, component: AgentSettings },
+      { id: 'secrets', icon: LockKeyhole, component: SecretSettings },
     ],
   },
   {

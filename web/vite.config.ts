@@ -58,6 +58,7 @@ export default defineConfig({
       '/healthz': forward,
       '/git': forward,
       '/app/': forward,
+      '/hooks': forward,
       '/connect.md': forward,
     },
   },

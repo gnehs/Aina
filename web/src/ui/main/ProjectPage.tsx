@@ -1,6 +1,7 @@
 import { can, childrenOf, isNodeKind, isReadOnly, type Project, type TreeNode } from '../../domain'
 import { navigate } from '../../state/router'
 import { text } from '../../text'
+import { AutomationCard } from '../automation/AutomationCard'
 import { FilesCard } from '../files/FilesCard'
 import { iconOfKind, NodeIcon, ProjectIcon } from '../icons'
 import { DraftOrigin, ShareButton } from '../share/ShareButton'
@@ -96,6 +97,7 @@ export function ProjectPage({ project, nodes }: { project: Project; nodes: reado
       </section>
 
       <FilesCard project={project} />
+      <AutomationCard project={project} />
     </article>
   )
 }
