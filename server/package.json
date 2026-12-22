@@ -8,7 +8,8 @@
     "reset-link": "bun src/cli.ts reset-link",
     "migrations:lock": "bun src/migrations/lock-cli.ts",
     "schema:doc": "bun src/migrations/schema-doc-cli.ts",
-    "test:terminal": "bun src/testing/terminal-docker.ts"
+    "test:terminal": "bun src/testing/terminal-docker.ts",
+    "test:confined": "bun src/testing/confined-docker.ts"
   },
   "dependencies": {
     "@blocknote/core": "0.58.0",
