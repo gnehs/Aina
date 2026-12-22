@@ -1,12 +1,14 @@
 {
   "name": "@aina/app-kit",
   "private": true,
-  "description": "What the code of APPs is written with inside the terminal, without a network. React as in sdk/package.json.",
+  "description": "What the code of APPs is written with inside the terminal, without a network. React as in sdk/package.json, the icons as in ui/package.json.",
   "dependencies": {
     "@aina/sdk": "workspace:*",
+    "@aina/ui": "workspace:*",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "lucide-react": "1.94.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "typescript": "7.1.2",

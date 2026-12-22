@@ -58,7 +58,7 @@ RUN apt-get update \
 	&& rm -rf /var/lib/apt/lists/*
 USER 1000:1000
 
-# What APPs are written with: types, tsc, Vite, React and the SDK. For the kind of machine that runs it.
+# What APPs are written with: types, tsc, Vite, React, the SDK and the components. For the kind of machine that runs it.
 FROM oven/bun:${BUN_VERSION}-slim AS app-kit
 WORKDIR /opt/aina/kit
 COPY package.json bun.lock ./
@@ -68,8 +68,10 @@ COPY ui/package.json ui/
 COPY web/package.json web/
 COPY app-kit/package.json app-kit/
 COPY patches patches
-RUN bun install --frozen-lockfile --production --filter @aina/app-kit --filter @aina/sdk
+RUN bun install --frozen-lockfile --production --filter @aina/app-kit --filter @aina/sdk --filter @aina/ui
+RUN cd ui/node_modules/lucide-react/dist && rm -rf cjs umd && find . -name '*.map' -delete
 COPY sdk/src sdk/src
+COPY ui/src ui/src
 
 # The tools agents' commands use, and what the terminal program separates projects with: iproute2,
 # util-linux and procps. `bun run --cwd server test:terminal` runs the tests on this stage.

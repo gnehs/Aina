@@ -7,13 +7,14 @@ import { sdkDeclaration } from './template'
 const root = join(import.meta.dir, '..', '..', '..')
 type Package = { dependencies: Record<string, string>; devDependencies: Record<string, string> }
 const packageOf = (name: string): Package => JSON.parse(readFileSync(join(root, name, 'package.json'), 'utf8'))
-const [kit, sdk] = [packageOf('app-kit'), packageOf('sdk')]
+const [kit, sdk, ui] = [packageOf('app-kit'), packageOf('sdk'), packageOf('ui')]
 
-test('the same React, and every version is fixed', () => {
+test('the same React and icons, and every version is fixed', () => {
   expect(kit.dependencies).toMatchObject(sdk.dependencies)
+  expect(kit.dependencies['lucide-react']).toBe(ui.dependencies['lucide-react'] ?? 'none')
   expect(kit.dependencies['@types/react']).toBe(sdk.devDependencies['@types/react'])
   for (const [name, version] of Object.entries(kit.dependencies)) {
-    if (name !== '@aina/sdk') expect([name, version]).toEqual([name, expect.stringMatching(/^\d+\.\d+\.\d+$/)])
+    if (!name.startsWith('@aina/')) expect([name, version]).toEqual([name, expect.stringMatching(/^\d+\.\d+\.\d+$/)])
   }
 })
 
