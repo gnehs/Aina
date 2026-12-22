@@ -30,9 +30,9 @@ const BASE = `http://localhost:${PORT}`
 const PROJECT = '京都旅行'
 const AGENT = 'Rakazo'
 
-/** Statuses the app gets on purpose: a conflict on save, a project one was removed from, a save after someone else logged in, a request while offline or cut off here. */
+/** Statuses the app gets on purpose: a conflict on save, more than a database holds, a view that is gone, a project one was removed from, a save after someone else logged in, a request while offline or cut off here. */
 const EXPECTED =
-  /Failed to load resource: (the server responded with a status of (401|404|409)|net::ERR_INTERNET_DISCONNECTED|net::ERR_FAILED)/
+  /Failed to load resource: (the server responded with a status of (401|404|409|422)|net::ERR_INTERNET_DISCONNECTED|net::ERR_FAILED)/
 
 const PUBLISH: Record<string, string> = {
   relation: 'database-2-relation',
@@ -47,6 +47,7 @@ const PUBLISH: Record<string, string> = {
   range: 'database-2-range',
   missed: 'database-2-missed',
   refused: 'database-2-undo-refused',
+  'not-saved': 'database-2-not-saved',
   'mobile-calendar': 'database-2-mobile-calendar',
   'mobile-gallery': 'database-2-mobile-gallery',
 }
@@ -985,6 +986,173 @@ try {
     } finally {
       await phone.close()
     }
+  })
+
+  await step('時間軸：結束比開始早的列說得出來，移動後結束日期還在', async () => {
+    const { page } = ann
+    const plan = (await createNode('database', '退房')).id
+    await act('database.change_schema', { nodeId: plan, ops: [{ op: 'add', name: '到', type: 'date' }] })
+    await write(plan, { 名稱: '寫反了', 日期: on(12), 到: `${on(9)}T18:00` })
+    const dates = async () => {
+      const { 日期, 到 } = (await query(plan)).rows[0]?.cells ?? {}
+      return `${日期} ${到}`
+    }
+    await page.goto(url(plan))
+    await grid(page).waitFor()
+    await addView(page, '時間軸')
+    await page.getByText('日', { exact: true }).click()
+    const bar = page.getByRole('button', { name: /^寫反了，.*比開始還早/ })
+    await page.locator('.db-line').first().waitFor()
+    const go = page.getByRole('button', { name: /^捲到「寫反了」/ })
+    if (await go.count()) await go.click()
+    await drag(page, bar, 44 * 2, 0)
+    await page.mouse.up()
+    await until('moved', async () => (await dates()) === `${on(14)} ${on(9)}T18:00`)
+    await bar.focus()
+    await page.keyboard.press('Shift+ArrowRight')
+    await until('moved again', async () => (await dates()) === `${on(15)} ${on(9)}T18:00`)
+    await saved(page)
+    await shot(page, 'timeline-slip')
+    await page.keyboard.press('Shift+Alt+ArrowRight')
+    await until('an end again', async () => (await dates()) === `${on(15)} ${on(16)}T18:00`)
+    await saved(page)
+  })
+
+  await step('很多列連到同一列：格子說總數，打開可以一直往下列完', async () => {
+    const { page } = ann
+    const [town, days] = [(await createNode('database', '城市')).id, (await createNode('database', '日子')).id]
+    await act('database.change_schema', {
+      nodeId: days,
+      ops: [{ op: 'add', name: '在', type: 'relation', database: town }],
+    })
+    const [kyoto] = await write(town, { 名稱: '京都' })
+    await write(days, ...Array.from({ length: 700 }, (_, i) => ({ 名稱: `第 ${i + 1} 天`, 在: [kyoto] })))
+    await page.goto(url(town))
+    await grid(page).waitFor()
+    await until('how many', async () => (await cellText(page, 1, '日子・在')).startsWith('700 列第 1 天'))
+    assert((await (await cell(page, 1, '日子・在')).locator('.db-row-chip').count()) === 20, 'no more than it can show')
+    await openPanel(page, 1, '日子・在')
+    await panel(page).getByText('共 700 列，先列出 100 列').waitFor()
+    await shot(page, 'many')
+    const more = panel(page).getByRole('button', { name: '再列出一些' })
+    await more.focus()
+    await page.keyboard.press('Enter')
+    await panel(page).getByText('先列出 600 列').waitFor()
+    await until('on to the new ones', async () =>
+      page.evaluate(() => document.activeElement?.textContent?.includes('第 101 天') ?? false),
+    )
+    await more.click()
+    await until('all of them', async () => (await panel(page).locator('.db-held > li').count()) === 700)
+    assert((await more.count()) === 0, 'nothing more to list')
+    await page.keyboard.press('Escape')
+  })
+
+  await step('一格最多 200 個：選第 201 列、一次上傳 201 個檔案都先擋下來，直接說原因', async () => {
+    const { page } = ann
+    const [many, one] = [(await createNode('database', '候選')).id, (await createNode('database', '清單')).id]
+    await act('database.change_schema', {
+      nodeId: one,
+      ops: [
+        { op: 'add', name: '挑', type: 'relation', database: many },
+        { op: 'add', name: '附件', type: 'file' },
+      ],
+    })
+    const all = await write(many, ...Array.from({ length: 201 }, (_, i) => ({ 名稱: `店 ${i + 1}` })))
+    await write(one, { 名稱: '想去', 挑: all.slice(0, 200) })
+    await page.goto(url(one))
+    await grid(page).waitFor()
+    await openPanel(page, 1, '挑')
+    await panel(page).getByRole('combobox').fill('店 201')
+    await page.getByRole('option', { name: '店 201' }).click()
+    await page.locator('.toast').getByText('一格最多 200 個').waitFor()
+    await page.keyboard.press('Escape')
+    await dismissToasts(page)
+    const held = async () => (await call<{ total: number }>(page, 'files.list', { projectId, limit: 1 })).total
+    const before = await held()
+    await openPanel(page, 1, '附件')
+    await panel(page)
+      .locator('input[type=file]')
+      .setInputFiles(
+        Array.from({ length: 201 }, (_, i) => ({
+          name: `${i}.txt`,
+          mimeType: 'text/plain',
+          buffer: Buffer.from(String(i)),
+        })),
+      )
+    await page.locator('.toast').getByText('一格最多 200 個').waitFor()
+    await shot(page, 'too-many')
+    assert((await held()) === before, 'nothing went up')
+    await dismissToasts(page)
+  })
+
+  await step('匯出：上次看的檢視被別人刪掉後，改用第一個檢視', async () => {
+    const { page } = ann
+    const { id, title } = { ...(await createNode('database', '會員')), title: '會員' }
+    await write(id, { 名稱: '小安' })
+    await page.goto(url(id))
+    await grid(page).waitFor()
+    await addView(page, '圖庫')
+    await until('remembered', () => page.evaluate((k) => localStorage.getItem(k) !== null, `aina-view-${id}`))
+    const { views } = await call<{ views: { id: string; type: string }[] }>(page, 'database.rows', {
+      projectId,
+      nodeId: id,
+    })
+    await page.goto(url(costs))
+    await grid(page).waitFor()
+    await act('database.change_view', { nodeId: id, change: { op: 'delete', viewId: views[1]?.id } })
+    const row = page.getByRole('treeitem', { name: title })
+    await row.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: '匯出…' }).click()
+    const dialog = page.getByRole('dialog', { name: `匯出「${title}」` })
+    await dialog.getByRole('radio', { name: /CSV/ }).check()
+    await dialog.getByRole('radio', { name: /目前的檢視/ }).check()
+    const download = page.waitForEvent('download')
+    await dialog.getByRole('button', { name: '下載', exact: true }).click()
+    assert((await download).suggestedFilename().startsWith(title), 'a file came')
+  })
+
+  await step('資料庫滿了：貼不進去的說得出來、可以帶走，後面的修改照常存，⌘Z 直接丟掉', async () => {
+    const { page } = ann
+    const full = (await createNode('database', '書摘')).id
+    const words = '一'.repeat(19_990)
+    await write(full, { 名稱: '第一章' })
+    for (let i = 0; i < 4; i++) await write(full, ...Array.from({ length: 249 }, () => ({ 名稱: words })))
+    await page.goto(url(full))
+    await grid(page).waitFor()
+    await page.locator('.db-foot [aria-colindex="2"]').focus()
+    await page.evaluate(
+      (text) => navigator.clipboard.writeText(text),
+      Array.from({ length: 12 }, (_, i) => `${i}${words}`).join('\n'),
+    )
+    await page.keyboard.press('ControlOrMeta+v')
+    const card = page.locator('.db-clash', { hasText: '「貼上」沒有存到：12 格' })
+    await card.getByText('2,000 萬字').waitFor({ timeout: 20000 })
+    await dismissToasts(page)
+    await (await cell(page, 1, '名稱')).click()
+    await page.locator('.db-cell textarea, .db-cell input').first().fill('序章')
+    await page.keyboard.press('Enter')
+    await until('what came after it saved', async () => (await query(full)).rows[0]?.cells.名稱 === '序章', 20000)
+    await card.getByRole('button', { name: '複製沒存到的內容' }).click()
+    await card.getByRole('status').getByText('已複製').waitFor()
+    const kept = await page.evaluate(() => navigator.clipboard.readText())
+    assert(kept.split('\n').length === 12 && kept.startsWith('0一'), kept.slice(0, 40))
+    await shot(page, 'not-saved')
+    const bad = await checkIconsOpaque(page)
+    assert(bad.length === 0, bad.join('; '))
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await shot(page, 'mobile-not-saved')
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'nothing sticks out')
+    await page.setViewportSize({ width: 1280, height: 860 })
+    await page.emulateMedia({ colorScheme: 'light' })
+    await (await cell(page, 1, '名稱')).focus()
+    await page.keyboard.press('ControlOrMeta+z')
+    await until('the edit undone', async () => (await query(full)).rows[0]?.cells.名稱 === '第一章', 20000)
+    await page.keyboard.press('ControlOrMeta+z')
+    await page.locator('.toast').getByText('已丟掉沒存到的「貼上」').waitFor()
+    await card.waitFor({ state: 'detached' })
+    await saved(page)
+    assert((await query(full)).total === 997, 'none of it was there')
   })
 
   await mcp?.close()

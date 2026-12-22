@@ -2,6 +2,7 @@ import {
   type Cells,
   type CellValue,
   type Column,
+  cellText,
   digestOf,
   emptyConfig,
   filterRows,
@@ -9,9 +10,11 @@ import {
   idsOf,
   isLink,
   type Links,
+  limits,
   linkColumns,
   type Ref,
   sameValue,
+  searchText,
   slots,
   sortRows,
   type TableRow,
@@ -25,6 +28,7 @@ import type { Input, Output } from '../../../api/contract'
 import { failureOf } from '../../../state/feedback'
 import type { StrandedWork } from '../../../state/stranded'
 import { text } from '../../../text'
+import { toTsv } from './clipboard'
 import { type CellEdit, type CellNow, carry, changedSince, judge, type Theirs } from './rules'
 import { type Deed, type Step, Steps } from './steps'
 
@@ -73,6 +77,16 @@ export type SaveStatus =
   | { readonly kind: 'offline' }
   | { readonly kind: 'failed'; readonly message: string }
 
+/** Something the person did that the server would not have: how much of it is only here, and why. */
+export type Refusal = {
+  readonly step: Step
+  readonly message: string
+  readonly rows: number
+  readonly cells: number
+  /** Whether some of it was saved before that. */
+  readonly partly: boolean
+}
+
 type Target = 'projectId' | 'nodeId'
 /** What a session needs from around it, so its timing can be tested without a network or a clock. */
 export type Link = {
@@ -99,6 +113,7 @@ export type TableState = {
   readonly phase: 'loading' | 'ready' | 'missing' | 'failed'
   readonly save: SaveStatus
   readonly clashes: readonly Clash[]
+  readonly refused: readonly Refusal[]
   readonly columns: readonly Column[]
   readonly views: readonly View[]
   /** The view on screen, with what the person changed about it in `config`. */
@@ -135,8 +150,21 @@ export type Travelled =
   /** Something has not been saved yet, so what it would go back to is not settled. */
   | { readonly kind: 'waiting' }
   | { readonly kind: 'unsure'; readonly step: Step }
-  /** Someone changed it since. `partly`: some of it was put back before that came up. */
-  | { readonly kind: 'refused'; readonly step: Step; readonly who: readonly string[]; readonly partly: boolean }
+  /** It had been refused, so it was only here, and there is nothing to do again. */
+  | { readonly kind: 'dropped'; readonly step: Step }
+  /** Mostly because someone changed it since. `partly`: some of it was put back before that came up. */
+  | {
+      readonly kind: 'refused'
+      readonly step: Step
+      readonly who: readonly string[]
+      readonly partly: boolean
+      /** Set when it was not that, but what putting it back would break. */
+      readonly rule: string | null
+    }
+
+const placed = (p: Pending) => p.create !== null || p.move !== null
+/** Whether anything of it is still to be sent. */
+const owed = (p: Pending) => (placed(p) && !p.by?.refused) || [...p.cells.values()].some((e) => !e.by.refused)
 
 /** A row's part in one write. */
 type Outgoing = {
@@ -162,6 +190,8 @@ type Removed = {
 const RETRY_MS = [2000, 4000, 8000, 15000]
 /** Resizing and typing into a filter send a change per step; the last one a moment later is enough. */
 const VIEW_QUIET_MS = 500
+/** The server takes this many in one write. */
+const ROWS_AT_ONCE = 1000
 /** This many steps go out one by one. Further behind, as after a while offline, the older ones go in one change. */
 const APART = 20
 
@@ -256,6 +286,7 @@ export class TableSession {
     phase: 'loading',
     save: { kind: 'idle' },
     clashes: [],
+    refused: [],
     columns: [],
     views: [],
     viewId: '',
@@ -424,7 +455,26 @@ export class TableSession {
     const created = [...this.pending].filter(([id, p]) => p.create && !this.server.has(id)).length
     const total = this.server.size + created - [...this.deletes.keys()].filter((id) => this.server.has(id)).length
     const seen = { columns: this.columns, views: this.views, viewId: this.view()?.id ?? '', config: this.shownConfig() }
-    this.set({ rows, total, ...seen, ...this.travels(), ...patch })
+    this.set({ rows, total, ...seen, refused: this.refusals(), ...this.travels(), ...patch })
+  }
+
+  private refusals(): readonly Refusal[] {
+    const found = new Map<Step, { rows: Set<string>; cells: number }>()
+    const count = (step: Step | null, id: string, cells: number) => {
+      if (!step?.refused) return
+      const of = found.get(step) ?? { rows: new Set(), cells: 0 }
+      found.set(step, of)
+      of.rows.add(id)
+      of.cells += cells
+    }
+    for (const [id, p] of this.pending) {
+      if (placed(p)) count(p.by, id, 0)
+      for (const e of p.cells.values()) count(e.by, id, 1)
+    }
+    const now = [...found].map(([step, { rows, cells }]) => ({
+      ...{ step, message: step.refused ?? '', rows: rows.size, cells, partly: step.changes.length > 0 },
+    }))
+    return JSON.stringify(now) === JSON.stringify(this.state.refused) ? this.state.refused : now
   }
 
   private travels() {
@@ -917,7 +967,10 @@ export class TableSession {
 
   /** Whether there is something to send now; the view waits for its quiet moment. */
   private waiting(): boolean {
-    return this.pending.size > 0 || this.deletes.size > 0 || (this.viewPatches.size > 0 && this.viewTimer === null)
+    return this.owing() || (this.viewPatches.size > 0 && this.viewTimer === null)
+  }
+  private owing(): boolean {
+    return this.deletes.size > 0 || [...this.pending.values()].some(owed)
   }
 
   private async saveNow(): Promise<void> {
@@ -952,11 +1005,82 @@ export class TableSession {
         if (f.code === 'not_found') return this.missing()
         if (f.code === 'forbidden' || f.code === 'read_only') this.strand('readOnly')
         const message = f.code === 'invalid' ? f.issues.map((i) => i.message).join('；') || f.message : f.message
+        if ((f.code === 'invalid' || f.code === 'not_allowed') && this.going.length) {
+          this.refuse(message)
+          tries = -1
+          continue
+        }
         this.set({ save: { kind: 'failed', message } })
         return
       }
     }
-    if (this.state.save.kind !== 'idle') this.set({ save: { kind: 'saved' } })
+    const [refused] = this.state.refused
+    if (refused) this.set({ save: { kind: 'failed', message: refused.message } })
+    else if (this.state.save.kind !== 'idle') this.set({ save: { kind: 'saved' } })
+  }
+
+  /** What the write under way is of, the earliest first; empty when it is not about rows. */
+  private going: readonly Step[] = []
+  /** Set to find which of several things sent together is the one refused. */
+  private alone = false
+
+  /** The server read what was sent and will not have it, and would say so again. */
+  private refuse(message: string) {
+    const [first, ...others] = this.going
+    if (others.length && !this.alone) this.alone = true
+    else if (first) {
+      first.refused = message
+      this.alone = false
+    }
+    this.render()
+  }
+
+  /** What was refused goes out once more, or only this. */
+  again = (step?: Step) => {
+    for (const r of this.state.refused) if (!step || r.step === step) r.step.refused = null
+    this.render()
+    this.retry()
+  }
+
+  /** What was refused of this is let go: the cells are as the server has them. What had been saved of it stays. */
+  abandon(step: Step) {
+    this.drop(step)
+    if (step.changes.length === 0) this.steps.forget(step)
+    this.arrange()
+    void this.save()
+  }
+
+  /** The refused cells, as they can be pasted into this table or any other. */
+  refusedText(step: Step): string {
+    const mine = [...this.pending].flatMap(([id, p]) => {
+      const cells = new Map([...p.cells].filter(([, e]) => e.by === step))
+      return cells.size ? [[id, cells] as const] : []
+    })
+    const at = new Map(this.shown.map((id, i) => [id, i]))
+    mine.sort(([a], [b]) => (at.get(a) ?? 0) - (at.get(b) ?? 0))
+    const columns = this.columns.filter((c) => mine.some(([, cells]) => cells.has(c.id)))
+    return toTsv(mine.map(([, cells]) => columns.map((c) => cellText(cells.get(c.id)?.value ?? undefined, c))))
+  }
+
+  private drop(step: Step) {
+    for (const [id, p] of [...this.pending]) {
+      for (const [columnId, e] of [...p.cells]) if (e.by === step) p.cells.delete(columnId)
+      if (placed(p) && p.by === step) {
+        // Someone went on to fill in a row it made: that keeps the row.
+        const [since] = [...p.cells.values()].map((e) => e.by)
+        if (!p.create) p.move = null
+        else if (since) p.by = since
+        else {
+          this.closeGap(id)
+          this.pending.delete(id)
+          this.shown = this.shown.filter((x) => x !== id)
+          continue
+        }
+      }
+      this.touch(id)
+      if (!placed(p) && p.cells.size === 0) this.pending.delete(id)
+    }
+    step.refused = null
   }
 
   /**
@@ -964,15 +1088,19 @@ export class TableSession {
    * that each can be undone without the others. A row that goes beside another takes that one along.
    */
   private due(): Outgoing[] {
-    const placed = (p: Pending) => p.create !== null || p.move !== null
     const steps = new Set<Step>()
     for (const p of this.pending.values()) {
-      if (p.by && placed(p)) steps.add(p.by)
-      for (const e of p.cells.values()) steps.add(e.by)
+      if (p.by && !p.by.refused && placed(p)) steps.add(p.by)
+      for (const e of p.cells.values()) if (!e.by.refused) steps.add(e.by)
     }
-    const last = [...steps].sort((a, b) => b.n - a.n)[Math.min(steps.size, APART) - 1]
-    const due = (s: Step | null) => s !== null && last !== undefined && s.n <= last.n
-    const out = this.inOrder()
+    const last = [...steps].sort((a, b) => b.n - a.n)[Math.min(steps.size, this.alone ? steps.size : APART) - 1]
+    const due = (s: Step | null) => s !== null && !s.refused && last !== undefined && s.n <= last.n
+    /** Beside a row that is not going to be there, it goes where that one would have gone. */
+    const besideOne = (after: string | null | undefined): string | null | undefined => {
+      const p = typeof after === 'string' ? this.pending.get(after) : undefined
+      return p?.create && !owed(p) && p.create !== 'made' ? besideOne(p.move?.after) : after
+    }
+    const out = this.inOrder().map(([id, p, after]) => [id, p, besideOne(after)] as const)
     const placing = new Set<string>()
     for (const [id, p, after] of out.toReversed()) {
       if (placed(p) && (due(p.by) || (p.create && [...p.cells.values()].some((e) => due(e.by))))) placing.add(id)
@@ -986,8 +1114,21 @@ export class TableSession {
     })
   }
 
+  /** As much of it as one write may hold. The server counts the words in a row before and after. One row always fits. */
+  private portion(due: readonly Outgoing[]): readonly Outgoing[] {
+    let chars = 0
+    const end = due.findIndex(({ id, cells }, i) => {
+      const before = this.server.get(id)?.cells ?? {}
+      const after = withCells(before, Object.fromEntries([...cells].map(([c, e]) => [c, e.value])))
+      chars += searchText(before).length + searchText(after).length
+      return i === ROWS_AT_ONCE || (i > 0 && chars > limits.write)
+    })
+    return end === -1 ? due : due.slice(0, end)
+  }
+
   private async sendRows(): Promise<void> {
-    const out = this.due().slice(0, 1000)
+    this.going = []
+    const out = this.portion(this.due())
     if (out.length) {
       const by = new Set<Step>()
       const sent = out.map(({ id, p, place, after, cells }) => {
@@ -1000,6 +1141,7 @@ export class TableSession {
         if (create === 'new') p.create = 'sent'
         return { id, p, place, after, create, cells: new Map([...cells].map(([c, e]) => [c, e.value])) }
       })
+      this.going = [...by].sort((a, b) => a.n - b.n)
       const write = this.link.writeRows({
         basis: this.basis,
         rows: sent.map(({ id, after, create, cells }) => ({
@@ -1030,6 +1172,7 @@ export class TableSession {
           step.unsure = false
         }
       }
+      this.going = []
       // From here on the person's next change to one of these cells is on top of what was just saved.
       for (const { p, place, cells } of sent) {
         if (place && p.create) p.create = 'made'
@@ -1097,7 +1240,7 @@ export class TableSession {
     return this.run(async () => {
       await this.saveNow()
       if (!this.ready || !this.editable) return { kind: 'nothing' }
-      if (this.pending.size || this.deletes.size) return { kind: 'waiting' }
+      if (this.owing()) return { kind: 'waiting' }
       let went: Travelled = { kind: 'nothing' }
       while (went.kind === 'nothing') {
         const step = from.pop()
@@ -1112,6 +1255,10 @@ export class TableSession {
           this.remove(step.again)
           from.push(...rest)
           went = { kind: 'done', step }
+        } else if (step.refused) {
+          // What was saved of it before that is in the history, and is undone there.
+          this.drop(step)
+          went = step.changes.length ? await this.reverse(step, from, to) : { kind: 'dropped', step }
         } else if (step.changes.length) went = await this.reverse(step, from, to)
         // What came to nothing, or went into a later step, is passed over.
         else if (step.unsure) went = { kind: 'unsure', step }
@@ -1144,7 +1291,8 @@ export class TableSession {
         const rows = new Set(f.code === 'undo_conflict' ? f.conflicts.map((c) => c.key[1]) : [])
         const who = await this.link.writers().catch(() => new Map<string, string>())
         const names = new Set([...who].filter(([row]) => rows.has(row)).map(([, name]) => name))
-        return { kind: 'refused', step, who: [...names], partly: back.changes.length > 0 }
+        const rule = (f.code === 'undo_conflict' && f.conflicts.find((c) => c.rule)?.rule) || null
+        return { kind: 'refused', step, who: [...names], partly: back.changes.length > 0, rule }
       }
     }
     keep()

@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom'
 import type { Column, TableRow } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
 import { dataAttrs } from '../../dom'
-import { clampDay, dayNumber, dayOf, dragDates, monthFrom, today, weekdayOf } from './dates'
+import { clampDay, type Dates, dayNumber, dayOf, dragDates, endDrawn, monthFrom, today, weekdayOf } from './dates'
 import { startDrag } from './drag'
 import { type LaidProps, titleOf, Undated, useMoved } from './laid'
 import { showDate } from './values'
@@ -22,7 +22,6 @@ const HEAD = 52
 /** How far the page scrolls before what is drawn sideways is worked out again. */
 const CHUNK = 100
 
-type Dates = { readonly start: string; readonly end: string | null }
 type Item = Dates & { readonly row: TableRow }
 type Part = 'whole' | 'start' | 'end'
 
@@ -60,7 +59,8 @@ export function Timeline({
   end: Column | undefined
   /** Whether the view puts the rows in an order; without one they go by when they start. */
   sorted: boolean
-  onDates: (rowId: string, dates: Dates) => void
+  /** `from`: the dates it was moved from. */
+  onDates: (rowId: string, from: Dates, to: Dates) => void
 }) {
   const endId = endColumn?.id
   const [items, undated] = useMemo(() => {
@@ -73,9 +73,7 @@ export function Timeline({
         none.push(row)
         continue
       }
-      // An end before the start is a slip: the bar says where it starts and no more.
-      const ends = typeof end === 'string' && end.slice(0, 10) >= start.slice(0, 10)
-      dated.push({ row, start, end: ends ? end : null })
+      dated.push({ row, start, end: typeof end === 'string' ? end : null })
     }
     if (!sorted) dated.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0))
     return [dated, none] as const
@@ -127,7 +125,7 @@ export function Timeline({
 
   const [dragged, setDragged] = useState<{ id: string; part: Part; days: number } | null>(null)
   const save = (item: Item, dates: Dates) => {
-    onDates(item.row.id, dates)
+    onDates(item.row.id, item, dates)
     moved(item.row.id, titleOf(item.row, columns), dates.start)
   }
   const drag = (e: PointerEvent<HTMLElement>, item: Item) => {
@@ -223,10 +221,12 @@ export function Timeline({
             const { row } = item
             const title = titleOf(row, columns)
             const held = dragged?.id === row.id ? dragged : null
-            const { start, end } = held ? dragDates(item, held.part, held.days) : item
+            const dates = held ? dragDates(item, held.part, held.days) : item
+            const [{ start }, end] = [dates, endDrawn(dates)]
             const [a, b] = [dayNumber(start), dayNumber(end ?? start)]
             const [left, right] = [place(a), place(b + 1)]
-            const span = end ? t.span(showDate(start), showDate(end)) : showDate(start)
+            const says = end ? t.span : t.endsFirst
+            const span = dates.end ? says(showDate(start), showDate(dates.end)) : showDate(start)
             const out = away(left, right)
             const Arrow = out === 'left' ? ArrowLeft : ArrowRight
             return (

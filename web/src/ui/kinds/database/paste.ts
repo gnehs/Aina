@@ -4,6 +4,7 @@ import {
   type Column,
   idsOf,
   isLink,
+  limits,
   matchNames,
   namedValue,
   type Read,
@@ -93,7 +94,9 @@ export function namesIn(spots: readonly Spot[]): ReadonlyMap<string, ReadonlySet
     if (!isLink(column) || !writable(column) || !words.trim() || from?.here) continue
     const names = wanted.get(column.id) ?? new Set<string>()
     wanted.set(column.id, names)
-    for (const name of [words, ...matchNames(words, column).missed.map((m) => m.name)]) names.add(name.trim())
+    for (const name of [words, ...matchNames(words, column).missed.map((m) => m.name)]) {
+      if (name.length <= limits.linkName) names.add(name.trim())
+    }
   }
   return wanted
 }

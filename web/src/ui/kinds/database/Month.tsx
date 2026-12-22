@@ -29,7 +29,7 @@ export function Month({
   onAdd,
 }: LaidProps & {
   column: Column
-  onDate: (rowId: string, value: string) => void
+  onDate: (rowId: string, from: string, to: string) => void
   onAdd: (day: string) => void
 }) {
   const now = today()
@@ -87,7 +87,7 @@ export function Month({
     const value = row.cells[column.id]
     if (typeof value !== 'string' || value.startsWith(day)) return
     const next = onDay(value, day)
-    onDate(row.id, next)
+    onDate(row.id, value, next)
     moved(row.id, titleOf(row, columns), next)
   }
   const show = (day: string) => {

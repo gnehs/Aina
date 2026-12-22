@@ -10,12 +10,14 @@ import {
   fold,
   idsOf,
   isBlank,
+  limits,
   type Ref,
   refOf,
   sameValue,
 } from '../../../../../server/src/kinds/database/model'
 import { api } from '../../../api/client'
 import type { NodeId, ProjectId } from '../../../domain'
+import { notify } from '../../../state/feedback'
 import { contentUrl, type FileInfo, useLibrary } from '../../../state/files'
 import { workspace } from '../../../state/workspace'
 import { text } from '../../../text'
@@ -47,13 +49,18 @@ const missingFile = (id: string): Ref => ({
 export const filesIn = (value: CellValue | null | undefined, column: Column): Ref[] =>
   idsOf(value ?? []).map((id) => refOf(column, id) ?? missingFile(id))
 
+/** A cell shows this many: tens of thousands of rows can link to one, and there is no seeing them side by side. */
+const CHIPS = 20
+
 export function RowChips({ value, column }: { value: CellValue | undefined; column: Column }) {
   if (value === undefined) return null
   if (column.database === null) return <span className="db-unseen">{t.unseen}</span>
   if (isBlank(value, column)) return null
+  const refs = presentRefs(value, column)
   return (
     <span className="db-chips">
-      {presentRefs(value, column).map((r) => (
+      {refs.length > CHIPS ? <span className="db-chip-count">{t.count(refs.length)}</span> : null}
+      {refs.slice(0, CHIPS).map((r) => (
         <span key={r.id} className="db-chip db-row-chip">
           {r.name || text.database.untitled}
         </span>
@@ -145,6 +152,10 @@ const rowLink = (projectId: ProjectId, column: Column, r: Ref) => (
   </button>
 )
 
+/** Rows listed when the panel opens, and with each press for more. */
+const LISTED = 100
+const MORE = 500
+
 /** The rows a cell links to, for someone who cannot change them here, and where they can be changed. */
 export function LinkedRows({
   projectId,
@@ -156,11 +167,26 @@ export function LinkedRows({
   value: CellValue | null
 }) {
   const rows = presentRefs(value, column)
+  const [shown, setShown] = useState(LISTED)
+  const panel = useRef<HTMLDivElement>(null)
+  // The button went down with the list, or away: on to the first of what it brought.
+  useEffect(() => {
+    if (shown === LISTED) return
+    panel.current?.querySelector<HTMLElement>(`.db-held > li:nth-child(${shown - MORE + 1}) button`)?.focus()
+  }, [shown])
   return (
-    <div className="db-panel" data-editor="">
+    <div className="db-panel" data-editor="" ref={panel}>
       {column.database === null ? <p className="db-note">{t.unseenWhy}</p> : null}
       {column.database !== null && rows.length === 0 ? <p className="db-note">{t.none}</p> : null}
-      <Held items={rows.map((r) => ({ ref: r, body: rowLink(projectId, column, r) }))} />
+      <Held items={rows.slice(0, shown).map((r) => ({ ref: r, body: rowLink(projectId, column, r) }))} />
+      {rows.length > shown ? (
+        <div className="db-held-more">
+          <p className="db-note">{t.showing(shown, rows.length)}</p>
+          <button type="button" className="button small" onClick={() => setShown(shown + MORE)}>
+            {t.showMore}
+          </button>
+        </div>
+      ) : null}
       {column.inverseOf ? (
         <p className="db-note">{t.changeThere(column.database ?? '', column.inverseOf.name)}</p>
       ) : null}
@@ -206,6 +232,9 @@ function usePicks(props: EditorProps, shown: (id: string) => boolean) {
     entered: () => ({ value: result() }),
   })
   const set = (next: readonly string[]) => {
+    if (next.length > limits.links && next.length > latest.current.length) {
+      return notify(t.full, { type: 'warning', description: t.fullRow })
+    }
     latest.current = next
     setPicked(next)
   }

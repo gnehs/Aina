@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { dayNumber, dayOf, dragDates, monthFrom, weekdayOf, weeksOf } from './dates'
+import { dayNumber, dayOf, dragDates, endDrawn, monthFrom, weekdayOf, weeksOf } from './dates'
 
 test('a day survives being a number, in any year that can be stored', () => {
   for (const day of ['0001-01-01', '0099-12-31', '1969-12-31', '2024-02-29', '2026-04-01', '9999-12-31']) {
@@ -31,4 +31,12 @@ test('dragging moves the dates and leaves the times; an end stops at the start',
     end: '2026-04-03',
   })
   expect(dragDates({ start: '2026-04-01', end: null }, 'whole', -1)).toEqual({ start: '2026-03-31', end: null })
+})
+
+test('an end before the start is not drawn, and dragging does not take it away', () => {
+  const slip = { start: '2026-04-05', end: '2026-04-01T18:00' }
+  expect([endDrawn(slip), endDrawn({ start: '2026-04-05T10:00', end: '2026-04-05' })]).toEqual([null, '2026-04-05'])
+  expect(dragDates(slip, 'whole', 1)).toEqual({ start: '2026-04-06', end: '2026-04-01T18:00' })
+  expect(dragDates(slip, 'start', -2)).toEqual({ start: '2026-04-03', end: '2026-04-01T18:00' })
+  expect(dragDates(slip, 'end', 2)).toEqual({ start: '2026-04-05', end: '2026-04-07T18:00' })
 })

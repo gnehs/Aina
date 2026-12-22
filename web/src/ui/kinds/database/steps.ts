@@ -13,6 +13,11 @@ export type Step = {
   changes: string[]
   /** It went out and no answer came back, so it may be on the server under an id nobody told us. */
   unsure: boolean
+  /**
+   * Why the server would not have what is left of it. It stays on screen and is not sent again until the
+   * person asks for that, and what they did after it goes on without it.
+   */
+  refused: string | null
   /** A deleted row comes back with what was typed in it, which the history does not know of. */
   readonly bring?: () => Promise<void>
   /** Doing it again means deleting this row again. */
@@ -28,7 +33,7 @@ export class Steps {
 
   /** A step that counts once something comes of it: `use` is called with each thing it does. */
   begin(deed: Deed, at: At | null = null, more: Pick<Step, 'bring' | 'again'> = {}): Step {
-    return { n: ++this.count, deed, at, changes: [], unsure: false, ...more }
+    return { n: ++this.count, deed, at, changes: [], unsure: false, refused: null, ...more }
   }
 
   use(step: Step): Step {

@@ -47,16 +47,20 @@ export function weeksOf(month: string): string[][] {
   return weeks
 }
 
-/** Where a drag leaves the start and end of something. Neither end can pass the other. */
-export function dragDates(
-  { start, end }: { readonly start: string; readonly end: string | null },
-  part: 'whole' | 'start' | 'end',
-  days: number,
-): { start: string; end: string | null } {
-  const [from, to] = [dayNumber(start), end === null ? null : dayNumber(end)]
+/** As they are stored; `end` is null when there is none. */
+export type Dates = { readonly start: string; readonly end: string | null }
+/** Where a bar ends. An end before the start is a slip, and there is no drawing it: the bar says where it starts and no more. */
+export const endDrawn = ({ start, end }: Dates): string | null =>
+  end !== null && end.slice(0, 10) >= start.slice(0, 10) ? end : null
+
+/** Where a drag leaves the start and end of something. Neither end can pass the other. One that is not drawn stays as it is, unless it is the end that is set. */
+export function dragDates(dates: Dates, part: 'whole' | 'start' | 'end', days: number): Dates {
+  const { start, end } = dates
+  const drawn = endDrawn(dates)
+  const [from, to] = [dayNumber(start), drawn === null ? null : dayNumber(drawn)]
   const last = to ?? from
   const at = (value: string, n: number) => onDay(value, dayOf(clampDay(n)))
   if (part === 'start') return { start: at(start, Math.min(from + days, last)), end }
   if (part === 'end') return { start, end: at(end ?? start.slice(0, 10), Math.max(last + days, from)) }
-  return { start: at(start, from + days), end: end === null || to === null ? null : at(end, to + days) }
+  return { start: at(start, from + days), end: end === null || to === null ? end : at(end, to + days) }
 }
