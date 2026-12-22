@@ -1,5 +1,5 @@
 import { atLeast, decide, type GrantRole, type ProjectFacts, type Role, type Visibility } from '../core/access'
-import { assertSession, principalOf, type Session } from '../core/actor'
+import { assertSession, type Party, principalOf, type Session } from '../core/actor'
 import { type ActionError, notFound, type Outcome } from '../core/errors'
 import type { ProjectId } from '../core/ids'
 import { writable } from '../core/lifecycle'
@@ -49,10 +49,9 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
   const { aina, stores } = deps
 
   function grants(
-    session: Session,
+    actor: Party,
     project: ProjectId,
   ): { actorGrant: GrantRole | null; principalGrant: GrantRole | null; active: boolean } {
-    const actor = session.actor
     const principal = aina.user(principalOf(actor))
     const principalGrant = aina.grant({ user: principalOf(actor) }, project)
     switch (actor.kind) {
@@ -69,10 +68,10 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
     }
   }
 
-  function decideFor(session: Session, project: ProjectFacts) {
-    const g = grants(session, project.id)
+  function decideFor(actor: Party, project: ProjectFacts) {
+    const g = grants(actor, project.id)
     return decide({
-      actor: session.actor,
+      actor,
       project,
       actorGrant: g.actorGrant,
       principalGrant: g.principalGrant,
@@ -110,13 +109,23 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
       assertSession(session)
       const project = aina.project(id)
       if (!project) return { ok: false, error: notFound }
-      const d = decideFor(session, project)
+      const d = decideFor(session.actor, project)
       if (!d.allow) return { ok: false, error: notFound }
       if (!atLeast(d.role, need.role)) return { ok: false, error: forbidden(need.role) }
       if (need.mode === 'write' && !writable(project.lifecycle)) {
         return { ok: false, error: { code: 'read_only', message: text.errors.readOnly } }
       }
       return { ok: true, value: mint(session, project, need, d.role, d.visibility) }
+    },
+
+    /**
+     * Whether someone who left something in this project could still reach it with this role, through any
+     * login or token of theirs. An answer for bookkeeping: it opens nothing.
+     */
+    holds(party: Party, id: ProjectId, need: Role): boolean {
+      const project = aina.project(id)
+      const d = project && decideFor(party, project)
+      return d?.allow === true && atLeast(d.role, need)
     },
 
     /** Every project this session can read, as read handles. Projects it cannot read are never opened. */
@@ -133,7 +142,7 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
       for (const id of candidates) {
         const project = aina.project(id)
         if (!project) continue
-        const d = decideFor(session, project)
+        const d = decideFor(actor, project)
         if (d.allow) out.push(mint(session, project, { mode: 'read', role: 'view' }, d.role, d.visibility))
       }
       return out

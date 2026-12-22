@@ -12,7 +12,7 @@ import { type FileHandle, open } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ActorSnapshot } from '../core/actor'
 import type { LoginId } from '../core/ids'
-import { FileIdSchema, TokenIdSchema, UploadIdSchema, UserIdSchema, z } from '../core/schema'
+import { AgentIdSchema, FileIdSchema, TokenIdSchema, UploadIdSchema, UserIdSchema, z } from '../core/schema'
 import { isPast } from '../core/time'
 import { replaceFile } from './files'
 
@@ -39,8 +39,11 @@ const record = z.object({
   maxBytes: z.number(),
   /** What the uploader says the hash is, checked once the last byte is in. */
   sha256: z.string().nullable(),
-  /** core/actor.ts actorKey: only the same person or agent may send bytes to it. */
-  actorKey: z.string(),
+  /** Only the same person or agent may send bytes to it, and it counts only while they may. */
+  holder: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('human'), userId: UserIdSchema }),
+    z.object({ kind: z.literal('agent'), agentId: AgentIdSchema, owner: UserIdSchema }),
+  ]),
   by: z.custom<ActorSnapshot>((v) => typeof v === 'object' && v !== null),
   /** What the change log will say about the file this becomes. */
   meta: z.object({ reason: z.string().nullable(), taskId: z.string().nullable(), model: z.string().nullable() }),
