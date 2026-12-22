@@ -317,6 +317,7 @@ export const text = {
     },
     rules: {
       invalidBlock: '文件區塊的內容不是 Aina 能存的格式',
+      duplicateId: '區塊編號在同一份文件裡重複了。每個區塊（包括清單裡的子區塊）都要有自己的編號',
     },
     issues: {
       notADoc: '這個節點不是文件',

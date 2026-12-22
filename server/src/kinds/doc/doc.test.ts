@@ -362,6 +362,68 @@ describe('two people delete the same paragraph', () => {
   })
 })
 
+describe('an id names one block in the whole doc', () => {
+  const item = (id: string, words: string, children: string[] = []) =>
+    JSON.stringify({
+      ...JSON.parse(paragraph(id, words)),
+      type: 'bulletListItem',
+      children: children.map((c) => JSON.parse(c)),
+    })
+
+  test('a block inside a list item cannot take the id of another block, wherever that one is', async () => {
+    const { w, ann, basis, put, ids } = await setup('')
+    value(
+      await put(ann.session, await basis(), [
+        { blockId: 'a', after: null, content: item('a', '甲', [item('a1', '甲之一')]) },
+        { blockId: 'b', after: 'a', content: item('b', '乙') },
+      ]),
+    )
+    const taken = [
+      [{ blockId: 'b', content: item('b', '乙', [item('a1', '撞到別人的子區塊')]) }],
+      [{ blockId: 'b', content: item('b', '乙', [item('a', '撞到頂層區塊')]) }],
+      [{ blockId: 'a1', after: 'b', content: paragraph('a1', '頂層撞到子區塊') }],
+      ['c', 'd'].map((id) => ({ blockId: id, after: 'b', content: item(id, '同一次的兩塊', [item('x', '同號')]) })),
+    ]
+    for (const puts of taken) {
+      expect(await put(ann.session, await basis(), puts)).toMatchObject({
+        ok: false,
+        error: { code: 'not_allowed', message: expect.stringContaining('區塊編號') },
+      })
+    }
+    expect(await ids()).toEqual(['a', 'b'])
+    w.close()
+  })
+
+  test('a block may move in and out of a list item in one save', async () => {
+    const { w, ann, basis, put, ids } = await setup('')
+    const nested = [{ blockId: 'a', after: null, content: item('a', '甲', [item('a1', '甲之一')]) }]
+    const flat = [
+      { blockId: 'a', content: item('a', '甲') },
+      { blockId: 'a1', after: 'a', content: item('a1', '甲之一') },
+    ]
+    value(await put(ann.session, await basis(), nested))
+    value(await put(ann.session, await basis(), flat))
+    expect(await ids()).toEqual(['a', 'a1'])
+    value(await put(ann.session, await basis(), nested, ['a1']))
+    expect(await ids()).toEqual(['a'])
+    w.close()
+  })
+
+  test('undoing cannot bring back an id that is used elsewhere now', async () => {
+    const { w, ann, projectId, basis, put, ids } = await setup('')
+    value(await put(ann.session, await basis(), [{ blockId: 'a', after: null, content: item('a', '甲') }]))
+    value(await put(ann.session, await basis(), [{ blockId: 'x', after: 'a', content: item('x', '原本在外面') }]))
+    const gone = await put(ann.session, await basis(), [], ['x'])
+    value(
+      await put(ann.session, await basis(), [{ blockId: 'a', content: item('a', '甲', [item('x', '現在在裡面')]) }]),
+    )
+    const r = await w.invoke(ann.session, 'history.undo', { projectId, changeId: gone.ok && gone.change?.changeId })
+    expect(r).toMatchObject({ ok: false, error: { code: 'undo_conflict' } })
+    expect(await ids()).toEqual(['a'])
+    w.close()
+  })
+})
+
 describe('people save blocks', () => {
   test('any mix of new, moved, changed and deleted blocks ends in the order and content sent', async () => {
     const { w, ann, read, put, ids } = await setup('')
