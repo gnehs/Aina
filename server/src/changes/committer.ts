@@ -96,6 +96,8 @@ type Touched = {
   /** The row's version for the conflict check: its _rev, or when it was deleted (tombstone), or 0. */
   readonly version: number
   written: boolean
+  /** The row as the body left it, once the body is done. */
+  after: Stamped<Row> | null
   undoes: number | null
 }
 
@@ -153,7 +155,7 @@ export function commit<T>(
         db.get<{ rev: number }>('SELECT rev FROM _aina_tombstones WHERE tbl = ? AND row_key = ?', [table.name, key])
           ?.rev ??
         0
-      t = { table, keyCells, key, before, version, written: false, undoes: null }
+      t = { table, keyCells, key, before, version, written: false, after: null, undoes: null }
       touched.set(id, t)
     }
     return t
@@ -257,6 +259,7 @@ export function commit<T>(
     for (const t of touched.values()) {
       if (!t.written) continue
       const after = select(db, t.table, t.keyCells)
+      t.after = after
       if (sameContent(t.table, t.before, after)) {
         if (after && t.before)
           db.run(`UPDATE ${t.table.name} SET _rev = ? WHERE ${whereKey(t.table)}`, [t.before._rev, ...t.keyCells])
@@ -284,12 +287,8 @@ export function commit<T>(
     // the write (trash counts, agent-hidden does not); a new row only if it lands on a visible node.
     const endView = createView(db, handle.visibility).view
     for (const t of touched.values()) {
-      const node = t.before
-        ? t.table.nodeOf(t.before)
-        : (() => {
-            const after = select(db, t.table, t.keyCells)
-            return after ? t.table.nodeOf(after) : null
-          })()
+      const row = t.before ?? t.after
+      const node = row ? t.table.nodeOf(row) : null
       if (node === null) continue
       const allowed = t.before ? startView.reachable(node) : endView.findNode(node) !== null
       if (!allowed) throw new Abort(notFound)
@@ -314,10 +313,9 @@ export function commit<T>(
     const broken: BrokenRule[] = []
     for (const t of touched.values()) {
       if (!t.written) continue
-      const after = select(db, t.table, t.keyCells)
       const before = t.before ? content(t.table, t.before) : null
       const message = t.table.brokenRule(
-        { before, after: after ? content(t.table, after) : null, undoes: t.undoes },
+        { before, after: t.after ? content(t.table, t.after) : null, undoes: t.undoes },
         ruleReader,
       )
       if (message !== null) broken.push({ table: t.table.name, key: t.keyCells, message })
@@ -334,7 +332,7 @@ export function commit<T>(
     }
     for (const t of touched.values()) {
       if (!t.written) continue
-      if (select(db, t.table, t.keyCells)) {
+      if (t.after) {
         db.run('DELETE FROM _aina_tombstones WHERE tbl = ? AND row_key = ?', [t.table.name, t.key])
       } else {
         db.run('INSERT OR REPLACE INTO _aina_tombstones (tbl, row_key, rev) VALUES (?, ?, ?)', [
@@ -345,15 +343,13 @@ export function commit<T>(
       }
     }
     const indexed: IndexedRow[] = []
-    for (const t of touched.values()) {
-      if (!t.written || !t.table.searchOf) continue
-      const after = select(db, t.table, t.keyCells)
-      indexed.push({
-        table: t.table.name,
-        key: t.key,
-        node: after ? t.table.nodeOf(after) : null,
-        text: after ? t.table.searchOf(after) : null,
-      })
+    for (const { table, key, before, after, written } of touched.values()) {
+      if (!written || !table.searchOf) continue
+      const words = after ? table.searchOf(after) : null
+      const node = after ? table.nodeOf(after) : null
+      // Taking a row out of the index reads all of the index, so a write that leaves its text alone stays out of it.
+      if (before && after && table.searchOf(before) === words && table.nodeOf(before) === node) continue
+      indexed.push({ table: table.name, key, node, text: words })
     }
     reindexRows(db, indexed)
 
