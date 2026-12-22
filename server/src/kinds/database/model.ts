@@ -6,8 +6,11 @@
  * A cell with no value is absent from `Cells`; there is no null, empty string, false or empty list.
  */
 
-export const columnTypes = ['text', 'number', 'date', 'bool', 'select', 'multi', 'url'] as const
+export const columnTypes = ['text', 'number', 'date', 'bool', 'select', 'multi', 'url', 'file', 'relation'] as const
 export type ColumnType = (typeof columnTypes)[number]
+/** Those a file of rows can become: it has names in it, and no rows or files for them to stand for. */
+export const plainTypes = ['text', 'number', 'date', 'bool', 'select', 'multi', 'url'] as const satisfies ColumnType[]
+export type PlainType = (typeof plainTypes)[number]
 
 export const optionColors = [
   'gray',
@@ -24,18 +27,45 @@ export const optionColors = [
 export type OptionColor = (typeof optionColors)[number]
 export type Option = { readonly id: string; readonly name: string; readonly color: OptionColor }
 
+/** What one id in a relation or file column stands for: a row by its first column, or a file by its name. */
+export type Ref = {
+  readonly id: string
+  readonly name: string
+  /** A file as it is in the library. `gone`: it is in the trash, or not even there any more. */
+  readonly file?: {
+    readonly folder: string
+    readonly version: number
+    readonly mime: string
+    readonly size: number
+    readonly gone: boolean
+  }
+}
+
 /** `options` is empty for every type but select and multi. */
 export type Column = {
   readonly id: string
   readonly name: string
   readonly type: ColumnType
   readonly options: readonly Option[]
+  /** Of a relation: the database its ids are rows of. */
+  readonly target?: string
+  /** That database's title. null: it is deleted, or the reader may not see it; which of the two is not said. */
+  readonly database?: string | null
+  /** Of a relation seen from its other side: the column over there. It is worked out, and never stored or written here. */
+  readonly inverseOf?: { readonly column: string; readonly name: string }
+  /** What the ids stand for, looked up by whoever read the column and never stored. An id not in it has no row any more. */
+  readonly refs?: readonly Ref[]
 }
+
+export const isLink = (c: Pick<Column, 'type'>) => c.type === 'relation' || c.type === 'file'
+/** Whether a value of one can go in the other as it is. */
+export const sameKind = (a: Column, b: Column) => a.type === b.type && a.target === b.target
 
 /**
  * text, url: string. number: number. bool: true. date: `2026-04-01` for a whole day or
  * `2026-04-01T09:30` with a time, both as written on the wall clock there: no zone, no conversion.
- * select: an option id. multi: option ids.
+ * select: an option id. multi: option ids. relation: row ids of its target. file: file ids. A row or a
+ * file may be deleted and come back, so an id that stands for nothing just now is kept.
  */
 export type CellValue = string | number | true | readonly string[]
 export type Cells = { readonly [columnId: string]: CellValue }
@@ -58,6 +88,8 @@ export const limits = {
   filters: 20,
   sorts: 5,
   filterValue: 1000,
+  /** Rows or files in one cell. */
+  links: 200,
   /** Characters of a view's stored settings. */
   view: 200_000,
 } as const
@@ -65,9 +97,14 @@ export const limits = {
 /** Option ids are recognisable on their own, so a row's search text can leave them out. */
 export const isOptionId = (s: string) => /^opt_[0-9A-Za-z]{1,40}$/.test(s)
 
+export const isRowId = (s: string) => /^row_[0-9A-Za-z]{1,40}$/.test(s)
+export const isFileId = (s: string) => /^fl_[0-9A-Za-z]{1,40}$/.test(s)
+
+/** `option`, `none`: nothing goes by that name. `many`: several do. `unseen`: the target is out of reach. */
+export type Unread = 'format' | 'tooLong' | 'option' | 'none' | 'many' | 'unseen'
 export type Read =
   | { readonly ok: true; readonly value: CellValue | null }
-  | { readonly ok: false; readonly reason: 'format' | 'tooLong' | 'option'; readonly got: string }
+  | { readonly ok: false; readonly reason: Unread; readonly got: string }
 
 export const filterOps = [
   'eq',
@@ -92,14 +129,16 @@ type TypeSpec = {
   text(value: CellValue, column: Column): string
   compare(a: CellValue, b: CellValue, column: Column): number
   /** What `test` compares instead of the value itself. Filtering makes it once per cell and once per filter. */
-  comparable?(value: CellValue): CellValue
+  comparable?(value: CellValue, column: Column): CellValue
+  /** A stored value that shows as an empty cell. */
+  blank?(value: CellValue, column: Column): boolean
   /** `wanted` has passed `valid`, or for `contains` on text is any string. Both are `comparable` already. */
   test(op: FilterOp, value: CellValue | undefined, wanted: CellValue): boolean
   readonly ops: readonly FilterOp[]
 }
 
 const ok = (value: CellValue | null): Read => ({ ok: true, value })
-const bad = (raw: unknown, reason: 'format' | 'tooLong' | 'option' = 'format'): Read => ({
+const bad = (raw: unknown, reason: Unread = 'format'): Read => ({
   ok: false,
   reason,
   got: Array.isArray(raw) ? raw.join('、') : String(raw),
@@ -237,6 +276,87 @@ const textual: Pick<TypeSpec, 'text' | 'compare' | 'comparable' | 'test' | 'ops'
   },
 }
 
+type RefIndex = { readonly byId: ReadonlyMap<string, Ref>; readonly named: ReadonlyMap<string, readonly Ref[]> }
+const refIndexes = new WeakMap<readonly Ref[], RefIndex>()
+const noRefs: readonly Ref[] = []
+function refsOf({ refs = noRefs }: Column): RefIndex {
+  const known = refIndexes.get(refs)
+  if (known) return known
+  const byId = new Map(refs.map((r) => [r.id, r]))
+  let named: Map<string, Ref[]> | null = null
+  const index = {
+    byId,
+    // Only reading what someone wrote looks up by name.
+    get named() {
+      if (named) return named
+      named = new Map()
+      for (const r of refs) {
+        if (r.file?.gone) continue
+        for (const name of new Set([
+          fold(r.name.trim()),
+          ...(r.file?.folder ? [fold(`${r.file.folder}/${r.name}`)] : []),
+        ])) {
+          if (name) named.set(name, [...(named.get(name) ?? []), r])
+        }
+      }
+      return named
+    },
+  }
+  refIndexes.set(refs, index)
+  return index
+}
+export const isLinkValue = (v: unknown, column: Column): v is readonly string[] =>
+  isLink(column) && typeSpecs[column.type].valid(v, column)
+export const refOf = (column: Column, id: string): Ref | undefined => refsOf(column).byId.get(id)
+
+/** Those that go by this name now. */
+export const refsNamed = (column: Column, name: string): readonly Ref[] =>
+  refsOf(column).named.get(fold(name.trim())) ?? []
+
+/** Written after a name to say which one is meant: 「小王 (row_…)」. */
+const withId = /^(.*?)\s*\(((?:row|fl)_[0-9A-Za-z]{1,40})\)$/s
+/** The ids named in what someone wrote, for looking them up before it is read. null: it goes by names. */
+export function idIn(name: string): string | null {
+  const id = withId.exec(name)?.[2] ?? name.trim()
+  return isRowId(id) || isFileId(id) ? id : null
+}
+
+/** Relations and files: lists of ids that mean something only together with the column's `refs`. */
+const linking = (isId: (s: string) => boolean): Omit<TypeSpec, 'blank'> => ({
+  valid: (v) =>
+    Array.isArray(v) &&
+    v.length > 0 &&
+    v.length <= limits.links &&
+    new Set(v).size === v.length &&
+    v.every((id) => typeof id === 'string' && isId(id)),
+  read(raw, c) {
+    if (c.database === null) return bad(raw, 'unseen')
+    if (typeof raw !== 'string' && typeof raw !== 'object') return bad(raw)
+    const find = (name: string) => {
+      const id = idIn(name)
+      const ref = id === null ? undefined : refOf(c, id)
+      return ref ? [ref] : refsNamed(c, name)
+    }
+    const names = typeof raw === 'object' ? raw : find(raw).length ? [raw] : splitNames(raw)
+    const ids = new Set<string>()
+    for (const name of names) {
+      const [ref, ...others] = find(name)
+      if (!ref) return bad(name, 'none')
+      if (others.length) return bad(name, 'many')
+      ids.add(ref.id)
+    }
+    return ids.size > limits.links ? bad(names.slice(0, 3), 'tooLong') : ok(ids.size ? [...ids] : null)
+  },
+  text: (v, c) =>
+    idsOf(v)
+      .flatMap((id) => refOf(c, id)?.name || [])
+      .join('、'),
+  compare: (a, b, c) => collator.compare(cellText(a, c), cellText(b, c)),
+  ops: [...containOps, ...emptyOps],
+  comparable: (v, c) => fold(typeof v === 'string' ? v : cellText(v, c)),
+  test: textual.test,
+})
+
 /** One entry per column type. A new type is a new entry here (and its editor on the web). */
 export const typeSpecs: { readonly [T in ColumnType]: TypeSpec } = {
   text: {
@@ -353,13 +473,63 @@ export const typeSpecs: { readonly [T in ColumnType]: TypeSpec } = {
       return u.length > limits.url ? bad(`${u.slice(0, 40)}…`, 'tooLong') : ok(u)
     },
   },
+  file: linking(isFileId),
+  /** A deleted file is still shown, as deleted. A deleted row is not. */
+  relation: { ...linking(isRowId), blank: (v, c) => !idsOf(v).some((id) => refOf(c, id)) },
 }
+
+/** Whether a cell shows nothing: it has no value, or only links to what is not there any more. */
+export const isBlank = (value: CellValue | undefined, column: Column): boolean =>
+  value === undefined || (typeSpecs[column.type].blank?.(value, column) ?? false)
 
 /** A multi value's ids; a single id reads as a list of one, which filters rely on. */
 export const idsOf = (v: CellValue): readonly string[] => (typeof v === 'object' ? v : typeof v === 'string' ? [v] : [])
 
-/** Option names instead of ids; everything else as stored. */
+/** The names in a text one by one: which stand for something here, and which for nothing or for several. */
+export function matchNames(words: string, column: Column) {
+  const whole = readCell(words, column)
+  const names = whole.ok ? [words] : splitNames(words)
+  const ids = new Set<string>()
+  const missed: { readonly name: string; readonly reason: Unread }[] = []
+  for (const name of names) {
+    const r = readCell(name, column)
+    if (!r.ok) missed.push({ name, reason: r.reason })
+    else for (const id of idsOf(r.value ?? [])) ids.add(id)
+  }
+  return { ids: [...ids].slice(0, limits.links), missed }
+}
+
+/** What the ids in a table's cells stand for, and what other tables say about its rows. Worked out for one reader. */
+export type Links = {
+  /** By relation column: the title of the database it points at, as `Column.database`. */
+  readonly databases: { readonly [columnId: string]: string | null }
+  /** By relation or file column, those a cell names and that are there. */
+  readonly refs: { readonly [columnId: string]: readonly Ref[] }
+  /** The relations of other tables that point here, seen from this side. */
+  readonly inverse: readonly Column[]
+  readonly inverseCells: { readonly [rowId: string]: Cells }
+}
+
+/** The stored columns with what their links stand for, then the ones only other tables fill in. */
+export function linkColumns<C extends Column>(columns: readonly C[], links: Links): (C | Column)[] {
+  return [
+    ...columns.map((c) => {
+      if (!isLink(c)) return c
+      const refs = links.refs[c.id] ?? noRefs
+      return c.type === 'relation' ? { ...c, refs, database: links.databases[c.id] ?? null } : { ...c, refs }
+    }),
+    ...links.inverse,
+  ]
+}
+
+/** Option names instead of ids, rows and files as 「name (id)」 so that writing them back means the same ones; everything else as stored. */
 export function namedValue(value: CellValue, column: Column): string | number | boolean | string[] {
+  if (isLink(column)) {
+    return idsOf(value).flatMap((id) => {
+      const ref = refOf(column, id)
+      return ref ? [ref.name.trim() ? `${ref.name} (${id})` : id] : []
+    })
+  }
   const nameOf = (id: string) => optionNamed(column.options, id)?.name ?? id
   if (column.type === 'select') return nameOf(String(value))
   if (column.type === 'multi') return idsOf(value).map(nameOf)
@@ -404,13 +574,17 @@ export function withCells(cells: Cells, patch: { readonly [columnId: string]: Ce
  * so whoever asked for the change has to agree to that first.
  */
 export function convertCell(value: CellValue, from: Column, to: Column): { value: CellValue | null; lost: boolean } {
+  if (sameKind(from, to) && isLink(to)) return { value, lost: false }
   const choices = (t: ColumnType) => t === 'select' || t === 'multi'
   if (choices(from.type) && choices(to.type)) {
     const ids = idsOf(value)
     if (to.type === 'multi') return { value: ids, lost: false }
     return { value: ids[0] ?? null, lost: ids.length > 1 }
   }
-  const r = readCell(cellText(value, from), to)
+  const words = cellText(value, from)
+  // A row or a file that is not there any more has no name to carry over.
+  if (isLink(from) && words === '') return { value: null, lost: true }
+  const r = readCell(words, to)
   return r.ok ? { value: r.value, lost: false } : { value: null, lost: true }
 }
 
@@ -472,14 +646,14 @@ export function filterRows<R extends { readonly cells: Cells }>(
 ): readonly R[] {
   const byId = new Map(columns.map((c) => [c.id, c]))
   type Test = (value: CellValue | undefined) => boolean
-  const byColumn = new Map<string, { comparable: NonNullable<TypeSpec['comparable']>; tests: Test[] }>()
+  const byColumn = new Map<string, { column: Column; comparable: NonNullable<TypeSpec['comparable']>; tests: Test[] }>()
   for (const f of filters) {
     const column = byId.get(f.column)
     if (!column || !filterFits(f, column)) continue
     const { comparable = (v: CellValue) => v, test } = typeSpecs[column.type]
-    const group = byColumn.get(f.column) ?? { comparable, tests: [] }
+    const group = byColumn.get(f.column) ?? { column, comparable, tests: [] }
     byColumn.set(f.column, group)
-    const wanted = f.value === undefined ? undefined : comparable(f.value)
+    const wanted = f.value === undefined ? undefined : comparable(f.value, column)
     group.tests.push((value) => {
       if (f.op === 'empty') return value === undefined
       if (f.op === 'not_empty') return value !== undefined
@@ -489,9 +663,9 @@ export function filterRows<R extends { readonly cells: Cells }>(
   if (byColumn.size === 0) return rows
   const groups = [...byColumn]
   return rows.filter(({ cells }) => {
-    const passes = ([id, { comparable, tests }]: (typeof groups)[number]) => {
+    const passes = ([id, { column, comparable, tests }]: (typeof groups)[number]) => {
       const stored = cells[id]
-      const value = stored === undefined ? undefined : comparable(stored)
+      const value = stored === undefined || isBlank(stored, column) ? undefined : comparable(stored, column)
       return match === 'all' ? tests.every((t) => t(value)) : tests.some((t) => t(value))
     }
     return match === 'all' ? groups.every(passes) : groups.some(passes)
@@ -512,7 +686,8 @@ export function sortRows<R extends { readonly cells: Cells }>(
   if (keys.length === 0) return rows
   return [...rows].sort((x, y) => {
     for (const k of keys) {
-      const [a, b] = [x.cells[k.id], y.cells[k.id]]
+      const shown = (v: CellValue | undefined) => (v !== undefined && isBlank(v, k.column) ? undefined : v)
+      const [a, b] = [shown(x.cells[k.id]), shown(y.cells[k.id])]
       if (a === undefined && b === undefined) continue
       if (a === undefined) return 1
       if (b === undefined) return -1
@@ -545,10 +720,10 @@ function addUp(numbers: readonly number[]): { units: bigint; places: number } {
 /** count: cells with a value. sum and avg skip empty cells; avg of nothing is null. */
 export function summarize(
   rows: readonly { readonly cells: Cells }[],
-  columnId: string,
+  column: Column,
   kind: SummaryKind,
 ): number | null {
-  const values = rows.map(({ cells }) => cells[columnId]).filter((v) => v !== undefined)
+  const values = rows.map(({ cells }) => cells[column.id]).filter((v) => v !== undefined && !isBlank(v, column))
   if (kind === 'count') return values.length
   const numbers = values.filter((v) => typeof v === 'number')
   if (kind === 'avg' && numbers.length === 0) return null

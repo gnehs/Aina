@@ -2,11 +2,22 @@
 import type { ReadView } from '../actions/define'
 import type { NodeId } from '../core/ids'
 import { text } from '../core/text'
+import { linkReader } from '../kinds/database/links'
 import { loadColumns, loadRows } from '../kinds/database/load'
-import { type Column, cellText, fold, readCell, sameValue, splitNames } from '../kinds/database/model'
+import {
+  type Column,
+  cellText,
+  fold,
+  isLink,
+  matchNames,
+  readCell,
+  sameValue,
+  splitNames,
+} from '../kinds/database/model'
 import type { writeRows } from '../kinds/database/rows'
 import type { MappedRow } from './mapping'
 import { losses } from './shape'
+import { problems } from './table'
 
 type Writes = Parameters<typeof writeRows>[2]['rows']
 type Plan = {
@@ -20,7 +31,7 @@ type Plan = {
 /** Two values are the same key when they read the same, however wide or large the letters are. */
 const keyText = (s: string) => fold(s).replace(/\s+/g, ' ').trim()
 
-function incomingKey(raw: string | number | boolean | undefined, column: Column): string {
+function incomingKey(raw: MappedRow['cells'][string] | undefined, column: Column): string {
   if (raw === undefined) return ''
   if (column.type === 'multi') return keyText(splitNames(String(raw)).join('、'))
   if (column.type === 'select') return keyText(String(raw))
@@ -28,12 +39,34 @@ function incomingKey(raw: string | number | boolean | undefined, column: Column)
   return r.ok && r.value !== null ? keyText(cellText(r.value, column)) : ''
 }
 
-export function mergePlan(view: ReadView, nodeId: NodeId, rows: readonly MappedRow[], match: string | null): Plan {
+/** Names of rows and files as their ids. One that is not there, or that several go by, is listed and left out. */
+function linked(row: MappedRow, columns: readonly Column[], lost: ReturnType<typeof losses>): MappedRow['cells'] {
+  const cells = { ...row.cells }
+  for (const c of columns) {
+    const words = cells[c.id]
+    if (words === undefined) continue
+    const { ids, missed } = matchNames(String(words), c)
+    for (const { name, reason } of missed) lost.add(problems[reason](c.name), `${row.number}：${name.slice(0, 40)}`)
+    if (ids.length) cells[c.id] = ids
+    else delete cells[c.id]
+  }
+  return cells
+}
+
+export function mergePlan(view: ReadView, nodeId: NodeId, read: readonly MappedRow[], match: string | null): Plan {
   const lost = losses()
-  const columns = new Map(loadColumns(view, nodeId).map((c) => [c.id, c]))
+  const links = linkReader(view)
+  const columns = new Map(loadColumns(view, nodeId).map((c) => [c.id, links.for(c)]))
+  const linking = [...columns.values()].filter(isLink)
+  const rows =
+    linking.length === 0
+      ? read
+      : read.map((r) => ({ ...r, cells: linked(r, linking, lost) })).filter((r) => Object.keys(r.cells).length > 0)
   const by = match === null ? undefined : columns.get(match)
-  if (!by)
-    return { writes: rows.map((r) => ({ cells: r.cells })), added: rows.length, updated: 0, unchanged: 0, lost: [] }
+  if (!by) {
+    const writes = rows.map((r) => ({ cells: r.cells }))
+    return { writes, added: rows.length, updated: 0, unchanged: 0, lost: lost.list() }
+  }
 
   const existing = new Map<string, ReturnType<typeof loadRows>[number]>()
   for (const row of loadRows(view, nodeId)) {

@@ -2,7 +2,7 @@
 import ExcelJS from 'exceljs'
 import { text } from '../core/text'
 import { losses } from '../imports/shape'
-import { type CellValue, type Column, cellText, idsOf, namedValue } from '../kinds/database/model'
+import { type CellValue, type Column, cellText, idsOf, namedValue, refOf } from '../kinds/database/model'
 import { BOM, csvLine } from './csv'
 import { tabNames } from './formula'
 import { xmlSafe } from './shape'
@@ -77,6 +77,14 @@ export async function writeTableXlsx(
         case 'select':
           cell.value = words(String(namedValue(value, column)), where)
           break
+        case 'relation':
+        case 'file': {
+          cell.value = words(cellText(value, column), where)
+          if (idsOf(value).some((id) => /[,，、;；\n]/.test(refOf(column, id)?.name ?? ''))) {
+            lost.add(t.separatorInOption, where)
+          }
+          break
+        }
         case 'multi':
           cell.value = words(nameList(value, column), where)
           if (idsOf(value).some((id) => /[,，、;；\n]/.test(String(namedValue(id, { ...column, type: 'select' }))))) {

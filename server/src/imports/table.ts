@@ -7,15 +7,16 @@ import { newColumnId, newOptionId } from '../kinds/database/ids'
 import {
   type CellValue,
   type Column,
-  type ColumnType,
   fold,
   limits,
   nextColor,
   type Option,
+  type PlainType,
   readCell,
   readDate,
   readNumber,
   splitNames,
+  type Unread,
 } from '../kinds/database/model'
 import { columnName } from '../kinds/sheet/wire'
 import { type Losses, type ReadTable, type TableHead, type TableOptions, Unreadable, type Value } from './shape'
@@ -61,7 +62,7 @@ const code =
 /** 112/4/1 or 民國112年4月1日: a year counted from 1911, which nothing but a person can be sure of. */
 const rocDate = /^(?:民國\s*)?\d{2,3}\s*(?:[-/.]\s*\d{1,2}\s*[-/.]\s*\d{1,2}|年\s*\d{1,2}\s*月\s*\d{1,2}\s*日)$/
 
-function typeOf(values: readonly Value[], name: string): ColumnType {
+function typeOf(values: readonly Value[], name: string): PlainType {
   const every = (test: (v: Value) => boolean) => values.every(test)
   const known = values.filter((v) => typeof v !== 'object' || v === null || 'date' in v)
   if (known.length === 0) return 'text'
@@ -167,7 +168,7 @@ export function layOut(grid: Grid, options: TableOptions, lost: Losses): Laid {
 }
 
 /** The names a choice column would offer, in the order they first appear. One too many ends the list. */
-function optionNames(type: ColumnType, values: readonly Value[]): string[] {
+function optionNames(type: PlainType, values: readonly Value[]): string[] {
   if (type !== 'select' && type !== 'multi') return []
   const names = new Map<string, string>()
   for (const v of values) {
@@ -181,7 +182,14 @@ function optionNames(type: ColumnType, values: readonly Value[]): string[] {
   return [...names.values()]
 }
 
-const problems = { format: t.lost.wrongType, tooLong: t.lost.tooLong, option: t.lost.noOption } as const
+export const problems: { readonly [R in Unread]: (column: string) => string } = {
+  format: t.lost.wrongType,
+  tooLong: t.lost.tooLong,
+  option: t.lost.noOption,
+  none: t.lost.noLinked,
+  many: t.lost.manyLinked,
+  unseen: t.lost.noTarget,
+}
 
 /** One value for one column, or null with what was lost said. `where` is the cell in the file. */
 export function readValue(v: Value | undefined, column: Column, where: () => string, lost: Losses): CellValue | null {

@@ -262,6 +262,43 @@ describe('a sheet', () => {
 })
 
 describe('a database', () => {
+  test('writes linked rows and files by name, and takes the names back in', async () => {
+    const s = await setup()
+    const places = await s.node('database', '景點')
+    const rows = (...names: string[]) => names.map((名稱) => ({ cells: { 名稱 } }))
+    await s.write('database.write_rows', { nodeId: places, rows: rows('清水寺', '嵐山', '同名', '同名') })
+    await s.files.upload('收據.pdf', 'x')
+    const costs = await s.node('database', '開銷')
+    const columns = [
+      { op: 'add', name: '地點', type: 'relation', database: '景點' },
+      { op: 'add', name: '單據', type: 'file' },
+      { op: 'delete', column: '日期' },
+      { op: 'delete', column: '類別' },
+    ]
+    await s.write('database.change_schema', { nodeId: costs, ops: columns })
+    const cells = { 名稱: '門票', 地點: ['清水寺', '嵐山'], 單據: '收據.pdf' }
+    await s.write('database.write_rows', { nodeId: costs, rows: [{ cells }, { cells: { 名稱: '茶' } }] })
+    const out = await s.export(costs, 'csv')
+    const csv = '\uFEFF名稱,地點,單據\r\n門票,清水寺、嵐山,收據.pdf\r\n茶,,\r\n'
+    expect(text(out.bytes)).toBe(csv)
+    // Relations of other tables stay out of the file.
+    expect(text((await s.export(places, 'csv')).bytes)).toStartWith('\uFEFF名稱,日期,類別\r\n')
+    const book = await s.bring('開銷.xlsx', (await s.export(costs, 'xlsx')).bytes, { as: 'database' })
+    expect((await s.table(book)).rows[0]).toMatchObject({ 地點: '清水寺、嵐山', 單據: '收據.pdf' })
+
+    const more = `${csv}拉麵,嵐山、錦市場,\r\n紀念品,同名,沒有.pdf\r\n`
+    const file = await s.files.upload('更多.csv', more)
+    const done = await s.write<{ lost: Lost[] }>('import.rows', { nodeId: costs, fileId: file.id, match: '名稱' })
+    expect(done).toMatchObject({ added: 2, updated: 0, unchanged: 2 })
+    expect(done.lost.map((l) => [l.what, l.where])).toEqual([
+      ['「地點」找不到同名的列或檔案', ['4：錦市場']],
+      ['「地點」有好幾個同名的列或檔案，不知道是哪一個', ['5：同名']],
+      ['「單據」找不到同名的列或檔案', ['5：沒有.pdf']],
+    ])
+    const again = await s.export(costs, 'csv')
+    expect(text(again.bytes)).toBe(`${csv}拉麵,嵐山,\r\n紀念品,,\r\n`)
+  })
+
   const csv =
     '名稱,金額,到期,完成,分類,標籤,網址\n=1+1,"1,200",2026-04-01,是,甲,"紅,藍",https://example.com\n-12,-3.5,2026-04-15 09:30,否,乙,藍,\n,,,,,,\n__proto__,0,1850-01-01,,甲,,\n'
   const columns = ['text', 'number', 'date', 'bool', 'select', 'multi', 'url'].map((type, i) => ({

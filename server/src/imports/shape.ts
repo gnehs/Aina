@@ -1,5 +1,5 @@
 /** What passes between the parsing child and the server: plain JSON, nothing trusted beyond its shape. */
-import type { CellValue, ColumnType, Option } from '../kinds/database/model'
+import type { CellValue, Option, PlainType } from '../kinds/database/model'
 import type { CellJson, JsonObject, Range } from '../kinds/sheet/wire'
 
 export const formats = ['xlsx', 'csv', 'docx', 'markdown', 'html', 'text'] as const
@@ -29,7 +29,7 @@ export type Value =
 export type TabInfo = { readonly name: string; readonly rows: number; readonly columns: number }
 
 /** One column of a file and what it becomes. `source` counts the file's columns from 1. */
-export type WantedColumn = { readonly source: number; readonly name: string; readonly type: ColumnType }
+export type WantedColumn = { readonly source: number; readonly name: string; readonly type: PlainType }
 export type TableOptions = {
   readonly tab?: string | undefined
   /** The row with the column names, from 1. null: there is none. Left out: found. */

@@ -1,6 +1,6 @@
 /** A file's columns onto the columns of a database that already exists. */
 import { text } from '../core/text'
-import { type Column, fold, readCell } from '../kinds/database/model'
+import { type Column, fold, isLink, readCell } from '../kinds/database/model'
 import { columnName } from '../kinds/sheet/wire'
 import { type Losses, Unreadable } from './shape'
 import { type Laid, readValue, valueText } from './table'
@@ -10,7 +10,7 @@ export type Mapping = readonly { readonly source: number; readonly column: strin
 export type MappedRow = {
   /** Its row in the file. */
   readonly number: number
-  readonly cells: { readonly [columnId: string]: string | number | boolean }
+  readonly cells: { readonly [columnId: string]: string | number | boolean | readonly string[] }
 }
 
 /** By name, ignoring case and width; what has no namesake stays out. */
@@ -38,7 +38,8 @@ export function mapRows(laid: Laid, columns: readonly Column[], given: Mapping |
     for (const { source, column } of pairs) {
       const v = values[source - 1]
       // Names of choices go over as they are: the ones the column does not have yet are added to it.
-      if (column.type === 'select' || column.type === 'multi') {
+      // What the names of rows and files stand for is looked up where the project is (merge.ts).
+      if (column.type === 'select' || column.type === 'multi' || isLink(column)) {
         const name = valueText(v).trim()
         if (name && readCell(name, { ...column, type: 'text' }).ok) cells[column.id] = name
         continue

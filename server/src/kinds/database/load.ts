@@ -98,6 +98,6 @@ export const putColumn = (tx: WriteTx, nodeId: NodeId, c: StoredColumn): void =>
     column_id: c.id,
     name: c.name,
     type: c.type,
-    config: configJson(c.options),
+    config: configJson(c),
     pos: c.pos,
   })

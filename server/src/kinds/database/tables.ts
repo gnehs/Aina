@@ -1,4 +1,4 @@
-import type { NodeId } from '../../core/ids'
+import { idPrefix, type NodeId } from '../../core/ids'
 import { z } from '../../core/schema'
 import { defineTable, type RowOf, type RowRule, type RuleReader } from '../../core/table'
 import { text } from '../../core/text'
@@ -9,7 +9,6 @@ import {
   filterOps,
   isOptionId,
   limits,
-  type Option,
   optionColors,
   summaryKinds,
   typeSpecs,
@@ -24,7 +23,14 @@ const OptionSchema = z.strictObject({
   name: z.string().min(1).max(limits.name),
   color: z.enum(optionColors),
 })
-const ConfigSchema = z.strictObject({ options: z.array(OptionSchema).max(limits.options).optional() })
+const ConfigSchema = z.strictObject({
+  options: z.array(OptionSchema).max(limits.options).optional(),
+  target: z
+    .string()
+    .regex(new RegExp(`^${idPrefix.node}[0-9A-Z]{1,40}$`))
+    .optional(),
+})
+type ColumnConfig = z.infer<typeof ConfigSchema>
 
 export const ViewConfigSchema = z.strictObject({
   filters: z
@@ -66,18 +72,14 @@ export type ColumnRow = RowOf<typeof columnColumns>
 export type DataRow = RowOf<typeof rowColumns>
 export type ViewRow = RowOf<typeof viewColumns>
 
-const optionsOf = (config: string): readonly Option[] | null => {
-  const r = ConfigSchema.safeParse(json(config))
-  return r.success ? (r.data.options ?? []) : null
-}
+const configOf = (config: string): ColumnConfig | null => ConfigSchema.safeParse(json(config)).data ?? null
 
-export const toColumn = (r: ColumnRow): Column => ({
-  id: r.column_id,
-  name: r.name,
-  type: r.type,
-  options: optionsOf(r.config) ?? [],
-})
-export const configJson = (options: readonly Option[]) => JSON.stringify(options.length ? { options } : {})
+export const toColumn = (r: ColumnRow): Column => {
+  const { options = [], target } = configOf(r.config) ?? {}
+  return { id: r.column_id, name: r.name, type: r.type, options, ...(target ? { target } : {}) }
+}
+export const configJson = ({ options, target }: Column) =>
+  JSON.stringify({ ...(options.length ? { options } : {}), ...(target ? { target } : {}) })
 
 /** The cells of a stored row; its rule has made sure they parse. */
 export const cellsOf = (r: DataRow): Cells => JSON.parse(r.cells)
@@ -123,9 +125,11 @@ const cellsFitColumns: RowRule<DataRow> = ({ after }, read) => {
 
 const validColumn: RowRule<ColumnRow> = ({ after }, read) => {
   if (!after) return null
-  const options = optionsOf(after.config)
-  if (options === null || after.name.trim() === '' || after.name.length > limits.name)
+  const config = configOf(after.config)
+  if (config === null || after.name.trim() === '' || after.name.length > limits.name)
     return text.database.rules.badColumn
+  const { options = [], target } = config
+  if ((after.type === 'relation') !== (target !== undefined)) return text.database.rules.badColumn
   if (options.length > 0 && after.type !== 'select' && after.type !== 'multi') return text.database.rules.badColumn
   if (new Set(options.map((o) => o.id)).size < options.length) return text.database.rules.badColumn
   if (new Set(options.map((o) => o.name)).size < options.length) return text.database.rules.sameOption
