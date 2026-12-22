@@ -47,7 +47,7 @@ export const limits = {
   options: 200,
   columns: 100,
   name: 100,
-  /** Of one database, since every query reads all of it: rows, and characters of stored cells. */
+  /** Of one database, since every query reads all of it: rows, and characters of their cells and places. */
   rows: 50_000,
   size: 20_000_000,
   /** Rows times columns one request may retype, delete or take options out of. One column always may. */
