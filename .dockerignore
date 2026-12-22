@@ -12,6 +12,7 @@ docs
 server/src/testing
 web/scripts
 web/out
+ui/gallery
 coverage
 playwright-report
 test-results
