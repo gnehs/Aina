@@ -619,6 +619,22 @@
   padding: 10px;
 }
 
+.db-full {
+  max-block-size: 50dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+
+  & > * {
+    white-space: inherit;
+    overflow: visible;
+  }
+
+  & .db-chips {
+    flex-wrap: wrap;
+  }
+}
+
 .db-popover {
   inline-size: 380px;
   max-inline-size: calc(100vw - 24px);

@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "verify": "vite build && bun scripts/verify.ts && bun scripts/verify-auth.ts && bun scripts/verify-members.ts && bun scripts/verify-sheet.ts && bun scripts/verify-doc.ts && bun scripts/verify-sso.ts"
+    "verify": "vite build && bun scripts/verify.ts && bun scripts/verify-auth.ts && bun scripts/verify-members.ts && bun scripts/verify-sheet.ts && bun scripts/verify-doc.ts && bun scripts/verify-sso.ts && bun scripts/verify-database.ts"
   },
   "dependencies": {
     "@blocknote/core": "0.58.0",

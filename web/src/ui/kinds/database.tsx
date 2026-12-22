@@ -10,7 +10,7 @@ import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { useMediaQuery } from '../hooks'
 import { ConfirmChange, OptionsDialog, type Pending } from './database/dialogs'
-import { CellInput, ChoicePanel, DatePanel, isTyped, type Leave, TypedPanel } from './database/editors'
+import { CellInput, ChoicePanel, DatePanel, FullCell, isTyped, type Leave, TypedPanel } from './database/editors'
 import { ADD, type At, FOOT, Grid, type GridHandle, GUTTER, HEAD } from './database/Grid'
 import { layoutFor } from './database/layout'
 import { type ColumnAction, ColumnMenu, type RowAction, RowMenu, SummaryMenu } from './database/menus'
@@ -139,7 +139,11 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
       const row = session.row(at.row)
       if (!column || !row) return
       const value = row.cells[column.id] ?? null
-      if (!editable) return
+      if (!editable) {
+        if (value === null || column.type === 'bool') return
+        setBeside({ at, column, value })
+        return void popovers.editor.open({ anchor: element })
+      }
       if (column.type === 'bool') return session.edit(at.row, column.id, value === true ? null : true, value)
       const next = { at, column, value }
       if (isTyped(column) && !compact) return setInCell(next)
@@ -148,6 +152,15 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
     },
     [columns, compact, editable, popovers, session],
   )
+
+  // Losing the right to edit closes what is open; what was typed in it is kept with the rest that was not saved.
+  useEffect(() => {
+    if (editable) return
+    setInCell(null)
+    closing.current?.()
+    closing.current = null
+  }, [editable])
+  useEffect(() => () => closing.current?.(), [])
 
   /** Goes to the cell beside one just edited and edits that too, so a row fills in without the mouse. */
   const leave = (at: At, how: Leave) => {
@@ -442,7 +455,9 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
               <PopoverTitle className={compact ? 'popover-title' : 'visually-hidden'}>
                 {t.edit.title(besideColumn.name)}
               </PopoverTitle>
-              {isTyped(besideColumn) ? (
+              {!editable ? (
+                <FullCell column={besideColumn} value={beside.value} />
+              ) : isTyped(besideColumn) ? (
                 <TypedPanel
                   key={`${beside.at.row}:${beside.at.col}`}
                   column={besideColumn}
