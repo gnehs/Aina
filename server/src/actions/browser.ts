@@ -957,12 +957,12 @@ export function createBrowser(deps: BrowserDeps) {
     },
 
     /** Answers once the tab is there. How its page does is in the tab. No address: an empty new tab. */
-    async visit(h: Handle, input: { tab: TabId | null; url: string | null }) {
+    async visit(h: Handle, input: { tab: TabId | null; url: string | null; beside: TabId | null }) {
       const desk = mine(h)
       const problem = await check()
       if (problem) fail.notAllowed(text.browser.notReady[problem])
       const lane = input.tab === null ? 'owner' : personTab(desk, input.tab).lane
-      const { value } = await ask('visit', { profile: desk.key, lane, tab: input.tab, url: input.url })
+      const { value } = await ask('visit', { profile: desk.key, lane, ...input })
       // The program tells of it a moment later, and the screen asks for it at once.
       if (!desk.tabs.some((t) => t.id === value.id)) {
         desk.tabs = [...desk.tabs, value]

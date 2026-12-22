@@ -295,9 +295,14 @@ export const browserVisit = defineAction({
   summary: said.visit,
   role: 'use',
   mutates: true,
-  input: z.object({ ...project, tab: TabSchema.nullable(), url: UrlSchema.nullable() }),
-  example: { projectId: exampleProject, tab: null, url: 'https://example.com/' },
-  run: ({ handle, services }, i) => services.browser.person.visit(handle, { tab: i.tab, url: i.url }),
+  input: z.object({
+    ...project,
+    tab: TabSchema.nullable(),
+    url: UrlSchema.nullable(),
+    beside: TabSchema.nullable().default(null),
+  }),
+  example: { projectId: exampleProject, tab: null, url: 'https://example.com/', beside: null },
+  run: ({ handle, services }, i) => services.browser.person.visit(handle, { tab: i.tab, url: i.url, beside: i.beside }),
 })
 
 export const browserCloseTab = defineAction({
