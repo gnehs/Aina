@@ -59,6 +59,8 @@ export type Tab = {
   pressing: Promise<unknown>
   watched: boolean
   lastFrame: number
+  /** Asked to send pictures and none has come yet. */
+  casting: symbol | null
   lastDialog: { message: string; accepted: boolean } | null
   /** An open file chooser: the input it is for. */
   chooser: { place: Place; multiple: boolean } | null
@@ -166,6 +168,7 @@ export function createChrome(opts: ChromeOptions) {
     pressing: Promise.resolve(),
     watched: false,
     lastFrame: 0,
+    casting: null,
     lastDialog: null,
     chooser: null,
     dialogOpen: false,
@@ -623,6 +626,7 @@ export function createChrome(opts: ChromeOptions) {
         // Chromium draws the next one only after this answer, so waiting is what bounds the encoding.
         const wait = Math.max(0, t.lastFrame + frameMs - Date.now())
         t.lastFrame = Date.now() + wait
+        t.casting = null
         setTimeout(() => {
           void page.send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => undefined)
         }, wait)
@@ -698,7 +702,17 @@ export function createChrome(opts: ChromeOptions) {
   // ——— Watching ———
 
   let frame: (t: Tab, size: { width: number; height: number }, jpeg: Buffer) => void = () => undefined
-  async function cast(t: Tab) {
+  /**
+   * Sends pictures of the tab from now on. Chromium loses a start now and then while the tab is still being
+   * made, says nothing about it, and a page that stands still would never show: until the first picture
+   * arrives, it is asked again.
+   */
+  async function cast(t: Tab, againMs = 400) {
+    const casting = Symbol()
+    t.casting = casting
+    setTimeout(() => {
+      if (t.casting === casting && t.watched && t.page) void cast(t, Math.min(againMs * 2, 5_000))
+    }, againMs)
     const { width, height, sharp } = t.size ?? usual
     const dots = sharp ? 2 : 1
     const limits = { maxWidth: width * dots, maxHeight: height * dots }
