@@ -7,7 +7,7 @@ import type { ChildProcess } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
-import { hideAppKeys, isAppAddress } from '../core/app-tab'
+import { hideAppKeys, isAppAddress, isNextOf } from '../core/app-tab'
 import { cleanName } from '../core/filename'
 import type { Refusal } from '../core/reach'
 import { type ProxyOptions, type ProxyServer, startProxy } from '../programs/proxy'
@@ -987,7 +987,9 @@ export function createChrome(opts: ChromeOptions) {
           t = tabOf(id, lane)
           // What a tab is for is settled when it opens: nothing it did before may meet a page an agent made.
           const own = app ?? t.app
-          if (own && (t.app?.base !== own.base || !isAppAddress(own.base, url))) throw new BrowserFailure('app_tab')
+          if (own && !(t.app && isNextOf(t.app.base, own.base) && isAppAddress(own.base, url))) {
+            throw new BrowserFailure('app_tab')
+          }
           if (app) t.app = app
         }
         // Where it opens again if a person takes over before it has opened at all.

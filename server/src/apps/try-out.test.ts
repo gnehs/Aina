@@ -164,7 +164,7 @@ async function made(site: Parameters<typeof serveWorld>[0]) {
 type Made = Awaited<ReturnType<typeof made>>
 
 /** One tab. `token` is what its page was given, once it has loaded. */
-type At = { readonly profile: string; readonly app: AppTicket; readonly tab: string; token?: string }
+type At = { readonly profile: string; readonly app: AppTicket; readonly tab: string; token?: string | undefined }
 type Asks = Partial<AppRequest> & {
   /** The path as it is, and not one under the app's own. */
   readonly whole?: boolean
@@ -624,6 +624,8 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     expect(seen.console).toContain('壞掉了')
     expect(seen.console).toMatch(new RegExp(`${m.app.folder}/src/main\\.tsx:\\d+:\\d+`))
     expect(seen.console).not.toMatch(/app-[A-Z0-9]+\.js/)
+    // What the platform does around the app puts nothing there for the agent to look into.
+    expect(seen.console).not.toMatch(/iframe|sandbox|Content.Security/i)
   })
 
   test('what one request sent and got can be read, without a header; of any other site it cannot', async () => {
@@ -738,6 +740,8 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     expect(await refusal('browser.open', { url: 'https://example.com/', tab: t.tab })).toContain(
       '只用來測試一個自己寫的 APP',
     )
+    const live = { nodeId: m.trip, version: 'live' }
+    expect(await refusal('browser.open', { app: live, tab: t.tab })).toContain('只用來測試一個自己寫的 APP')
     const other = m.s.world.agent(m.ann, 'Bo', { grants: [{ project, role: 'develop' }] })
     await m.s.world.ok(annSession(), 'agents.set_browser', { agentId: other.id, projectId: project, allowed: true })
     const bo = m.s.world.agentSession(other)

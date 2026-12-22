@@ -328,7 +328,7 @@ export function createApps(deps: AppDeps) {
       const store = storeOf(h)
       const build = preview ? builds.ready(store, nodeId)[0] : builds.find(store, app.live ?? '')
       if (!build || !isReady(build)) return fail.notAllowed(preview ? t.issues.nothingToTry : t.issues.nothingLive)
-      const label = addressOf(h, app) ?? ''
+      const label = labelOf(h, app)
       const latest = preview ? builds.latest(store, nodeId) : null
       const place: AppPlace = { label, at: preview ? { kind: 'preview', number: build.number } : { kind: 'live' } }
       return {

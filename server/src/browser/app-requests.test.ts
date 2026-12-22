@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { appRequestPolicy, createAppRequests } from './app-requests'
 import type { Json } from './cdp'
 
-const app = { base: 'http://app-x.localhost:3000/', ticket: 'k', readOnly: false }
+const app = { base: 'http://localhost:3000/app/x/', ticket: 'k', readOnly: false }
 
 function requests() {
   const told: { ask: number; path: string; bytes: number }[] = []
@@ -31,11 +31,11 @@ test('what waits when its page goes is never asked, and the place it held is fre
   for (const id of [...many, 'late1', 'late2']) r.ask(gone, id)
   r.ask(stays, 'mine')
   await soon()
-  expect(r.told.map((t) => t.path)).toEqual(many.map((id) => `/${id}`))
+  expect(r.told.map((t) => t.path)).toEqual(many.map((id) => `/app/x/${id}`))
   gone.there = false
   r.all.forget(gone)
   await soon()
-  expect(r.told.at(-1)?.path).toBe('/mine')
+  expect(r.told.at(-1)?.path).toBe('/app/x/mine')
   expect(r.told.some((t) => t.path.includes('late'))).toBe(false)
   r.answer(r.told.at(-1)?.ask ?? 0)
   await soon()
@@ -44,7 +44,7 @@ test('what waits when its page goes is never asked, and the place it held is fre
   // As many as before may go at once.
   for (const id of many) r.ask(stays, `again-${id}`)
   await soon()
-  expect(r.told.filter((t) => t.path.startsWith('/again'))).toHaveLength(many.length)
+  expect(r.told.filter((t) => t.path.startsWith('/app/x/again'))).toHaveLength(many.length)
 })
 
 test('one whose turn comes when its tab shows another page is not asked either', async () => {

@@ -948,11 +948,10 @@ describe('the tables of a database', () => {
     expect((await clone.push('宣告')).code).toBe(0)
     const { versions } = await overview(w, ann.session, p, showing)
     await publish(w, ann, p, showing, versions[0]?.buildId ?? null)
-    const at = originOf((await overview(w, ann.session, p, showing)).live?.url)
-    const b = loginOf(ann)
-    await b.open(at)
-    const ask = async <T>(action: string, input: object, to = at) => {
-      const r = await b.api(to, action, input)
+    const at = (await overview(w, ann.session, p, showing)).live?.url ?? ''
+    const b = await loginOf(ann).open(at)
+    const ask = async <T>(action: string, input: object, from = b) => {
+      const r = await from.api(action, input)
       return {
         status: r.status,
         body: (await r.json()) as { value: T; error: { code: string; issues: { message: string }[] } },
@@ -1038,16 +1037,14 @@ describe('the tables of a database', () => {
     const nowhere = w.unknownNodeId()
     const to = async (nodeId: string) => ask('database.write_tables', { ...(await both('x')), nodeId })
     expect(JSON.stringify(await to(other))).toBe(JSON.stringify(await to(nowhere)))
-    const preview = originOf(versions[0]?.previewUrl)
-    await b.open(preview)
+    const preview = await loginOf(ann).open(versions[0]?.previewUrl ?? '')
     expect((await ask('database.query', { nodeId: shop, table: '訂單' }, preview)).status).toBe(200)
     expect((await ask('database.write_tables', await both('x'), preview)).body.error).toMatchObject({
       code: 'not_allowed',
     })
     // Someone who may only look can do no more through a page that may write.
-    const looking = loginOf(bo)
-    await looking.open(at)
-    expect((await looking.api(at, 'database.write_tables', await both('x'))).status).toBe(403)
+    const looking = await loginOf(bo).open(at)
+    expect((await looking.api('database.write_tables', await both('x'))).status).toBe(403)
 
     const drop = { nodeId: shop, basis: await clock(), ops: [{ op: 'delete', table: '訂單' }] }
     for (const action of ['database.change_tables', 'database.change_schema', 'database.table_names']) {

@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import ExcelJS from 'exceljs'
-import { chromium, type Page } from 'playwright'
+import { chromium, type FrameLocator, type Page } from 'playwright'
 import {
   assert,
   call,
@@ -128,8 +128,10 @@ function App() {
   const more = (rowId: string) =>
     shop.table('明細').change(rowId, (cells) => ({ 數量: Number(cells.數量 ?? 0) + 1 }))
   const drop = async () => {
-    const r = await fetch('/_aina/api/database.change_tables', {
+    const { base, token } = JSON.parse(document.querySelector<HTMLMetaElement>('meta[name="aina-app"]')!.content)
+    const r = await fetch(base + '_aina/api/database.change_tables', {
       method: 'POST',
+      headers: { authorization: 'Bearer ' + token },
       body: JSON.stringify({ nodeId: '${id}', basis: 1, ops: [{ op: 'delete', table: '訂單' }] }),
     })
     setSaid('刪除資料表：' + r.status)
@@ -560,10 +562,11 @@ try {
       await act('apps.publish', { nodeId: node, buildId: (await overview()).versions[0]?.buildId })
       const live = (await overview()).live?.url ?? ''
 
-      const [one, two] = [await ann.context.newPage(), await ann.context.newPage()]
-      for (const p of [one, two]) {
-        p.setDefaultTimeout(10000)
-        await p.goto(live)
+      const tabs = [await ann.context.newPage(), await ann.context.newPage()] as const
+      const [one, two] = [tabs[0].frameLocator('iframe.app-alone'), tabs[1].frameLocator('iframe.app-alone')]
+      for (const [i, p] of [one, two].entries()) {
+        tabs[i]?.setDefaultTimeout(10000)
+        await tabs[i]?.goto(live)
         await p.getByRole('cell', { name: '抹茶' }).waitFor()
       }
       await one.getByText('訂單、明細、客人').waitFor()
@@ -578,7 +581,7 @@ try {
         .getByText(/^invalid：.*沒有這欄/)
         .waitFor()
       assert((await query(shop, '訂單')).total === 2, 'nothing of the half that was right')
-      const plus = (p: Page) => p.getByRole('row', { name: /抹茶/ }).getByRole('button', { name: '加一' })
+      const plus = (p: FrameLocator) => p.getByRole('row', { name: /抹茶/ }).getByRole('button', { name: '加一' })
       // 小安 presses in one page; the other has read the row, but hears of it only after it has seen the change.
       // Both count to the same number, which the server takes for nothing new.
       let release = () => {}
@@ -586,7 +589,7 @@ try {
         release = r
       })
       let held = false
-      await two.route('**/_aina/api/database.query', async (route) => {
+      await tabs[1].route('**/_aina/api/database.query', async (route) => {
         if (held || !route.request().postData()?.includes('rowIds')) return route.continue()
         held = true
         const response = await route.fetch()
@@ -603,12 +606,11 @@ try {
         return rows.some((r) => r.cells.品項 === '抹茶' && r.cells.數量 === 4)
       })
       await one.getByRole('cell', { name: /^4/ }).waitFor()
-      await shot(one, 'app')
+      await shot(tabs[0], 'app')
       await one.getByRole('button', { name: '刪除資料表' }).click()
       await one.getByRole('status').getByText('刪除資料表：404').waitFor()
       assert((await tablesOf(shop)).length === 3, 'still three')
-      await one.close()
-      await two.close()
+      for (const t of tabs) await t.close()
     },
   )
 
