@@ -544,6 +544,48 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await settle(page)
   })
 
+  await step('CPU 慢的時候，從節點選單打開的東西能用，關閉後焦點回到「⋯」', async () => {
+    const cdp = await context.newCDPSession(page)
+    await openSidebar(page, run)
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+    const opened = [
+      ['換圖示', '選擇圖示'],
+      ['匯出…', /^匯出/],
+      ['修改紀錄', /修改紀錄/],
+    ] as const
+    for (const [item, title] of opened) {
+      await rowMenu(page, run, n.doc)
+      const menu = page.getByRole('menu')
+      await menu.waitFor()
+      // A menu pressed before its opening animation has drawn closes without one, and no layer changes hands.
+      await menu.evaluate(async (el) => {
+        while (el.matches('[data-starting-style]')) await new Promise(requestAnimationFrame)
+        await Promise.all(el.getAnimations().map((a) => a.finished))
+      })
+      await page.getByRole('menuitem', { name: item, exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: title })
+      await dialog.waitFor()
+      await page.waitForFunction(() => !document.querySelector('.menu'))
+      const at = await dialog.evaluate((el) => ({
+        inert: el.closest('[inert]') !== null,
+        focused: el.contains(document.activeElement),
+      }))
+      assert(!at.inert && at.focused, `${item} can be used once the menu is gone: ${JSON.stringify(at)}`)
+      if (item === '換圖示') {
+        const search = dialog.getByRole('searchbox')
+        await search.click()
+        await page.keyboard.type('飛機')
+        await dialog.getByRole('group', { name: '搜尋結果' }).waitFor()
+      }
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+      const back = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))
+      assert(back === `「${n.doc}」的更多動作`, `focus after ${item} is back on the row's menu button: ${back}`)
+    }
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+    await cdp.detach()
+  })
+
   await step('換圖示', async () => {
     await openSidebar(page, run)
     await rowMenu(page, run, n.doc)
