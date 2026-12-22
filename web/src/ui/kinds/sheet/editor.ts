@@ -41,6 +41,7 @@ import { notify, reportFailure } from '../../../state/feedback'
 import { readScreen } from '../../../state/past'
 import { workspace } from '../../../state/workspace'
 import { text } from '../../../text'
+import { newId } from '../../new-id'
 import { pasteOverride } from './paste'
 import { type Failure, SheetSync } from './sync'
 import { addLosses, earlierEditsSent, holdPage, type Place, placeOf, signedInAt } from './unsaved'
@@ -129,7 +130,7 @@ export class SheetEditor {
   private readonly opts: Options
   private readonly sync: SheetSync<Output<'sheet.load'>['workbook']>
   private readonly hold: { release(): void }
-  private readonly screen = newScreenId()
+  private readonly screen = newId()
   private readonly place: Place
   /** True while the page itself replaces the workbook, so nothing it does is sent back. */
   private quiet = false
@@ -387,14 +388,6 @@ export class SheetEditor {
     if (this.disposed || document.visibilityState !== 'visible') return
     await this.sync.poll()
   }
-}
-
-/** A random UUID. `crypto.randomUUID` is missing where Aina is opened over plain HTTP on a LAN address. */
-function newScreenId(): string {
-  const b = crypto.getRandomValues(new Uint8Array(16))
-  b[6] = ((b[6] ?? 0) & 0x0f) | 0x40
-  b[8] = ((b[8] ?? 0) & 0x3f) | 0x80
-  return [...b].map((x, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + x.toString(16).padStart(2, '0')).join('')
 }
 
 /** The answer, or a failure like a lost connection when none comes. */
