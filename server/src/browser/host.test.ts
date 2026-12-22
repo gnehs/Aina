@@ -449,6 +449,8 @@ describe.skipIf(!exe)('browser program', () => {
       `http://[::1]:${s}/`,
       `http://[::ffff:7f00:1]:${s}/`,
       `http://aina.test/`,
+      'http://aina.internal/',
+      'https://aina.internal/app.git/info/refs',
       `${sites.url}/bounce?to=${encodeURIComponent(`http://127.0.0.1:${s}/redirected`)}`,
     ]) {
       const code = await failure(open(url))
