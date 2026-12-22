@@ -51,6 +51,13 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    proxy: { '/api': forward, '/auth': forward, '/mcp': forward, '/healthz': forward, '/git': forward },
+    proxy: {
+      '/api': forward,
+      '/auth': forward,
+      '/mcp': forward,
+      '/healthz': forward,
+      '/git': forward,
+      '/connect.md': forward,
+    },
   },
 })

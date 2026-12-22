@@ -1634,10 +1634,65 @@ export const text = {
       reason ? `${agent} 建立了這份草稿：「${reason}」（Agent 自稱的理由）` : `${agent} 建立了這份草稿。`,
   },
 
+  /** Connecting an agent with a prompt: the card in settings, and the page the agent's link opens. */
+  connect: {
+    title: '連接 Agent',
+    lead: '把這段話貼給 Agent。它會給你一個連結和代碼，打開確認就連上了。',
+    promptLabel: '貼給 Agent 的話',
+    prompt: (origin: string) =>
+      `請連到我的 Aina：${origin}\n先讀 ${origin}/connect.md，照著做。\n名字用你平常的稱呼，系統寫你在哪個工具或平台上執行。`,
+    copyPrompt: '複製',
+    willTick: (project: string) => `確認時會先勾「${project}」。`,
+    logInFirst: '登入後就能確認要不要連接 Agent。',
+    codeTitle: '確認 Agent 的連接',
+    codeLead: '輸入 Agent 給你的代碼。',
+    code: '代碼',
+    codeSubmit: '繼續',
+    missing: {
+      gone: { title: '找不到這個申請', body: '它可能過期了、處理過了，或代碼打錯。請 Agent 重新申請。' },
+      late: {
+        title: 'Agent 沒有來連線',
+        body: '請它重新申請，並在確認時選「接到已有的 Agent」，剛才的設定都還在。',
+      },
+    },
+    wants: ' 想連到你的 Aina',
+    compare: '和 Agent 給你的代碼不一樣，就不要連接。',
+    claimed: '名字和系統是 Agent 自己回報的。',
+    asked: (when: string, ip: string | null) => `${when}申請${ip ? `，來自 ${ip}` : ''}。`,
+    connectAs: '接到',
+    asNew: '新的 Agent',
+    asExisting: '已有的 Agent',
+    whichAgent: '哪一個 Agent',
+    keeps: (grants: readonly string[]) =>
+      grants.length ? `名稱不變。它原本就能進：${grants.join('、')}` : '名稱不變。它還不能進任何專案。',
+    namesake: (name: string) => `你已經有一個「${name}」。換電腦或重新安裝的話，選「已有的 Agent」。`,
+    projects: '能進的專案',
+    moreProjects: '再加專案',
+    preticked: (project: string) => `你從「${project}」過來，所以先勾好了。`,
+    noProjects: '沒有可以加的專案。',
+    more: '其他權限',
+    browserNeeds: '要先選一個「使用」以上的專案。',
+    connect: '連接',
+    notMine: '這不是我的',
+    asWhom: (name: string, until: string) => `以「${name}」的身分連接。申請到 ${until} 為止有效。`,
+    decided: {
+      approved: { title: ' 正在連線', body: '你已經同意，它幾秒內會自己連上。可以關掉這一頁。' },
+      connected: { title: ' 連上了', body: '回到 Agent 那邊繼續。' },
+      refused: { title: '已經拒絕', body: '這個申請不能再用了，Agent 什麼都沒拿到。' },
+    },
+    manage: '看 Agent 設定',
+    open: '打開 Aina',
+  },
+
   agents: {
+    /** How an agent is named wherever a person reads it. Both parts are its own words. */
+    label: (name: string, system: string | null) =>
+      system === null || system === name ? name : `${name} on ${system}`,
     loading: '讀取中…',
-    createTitle: '建立 Agent',
-    createLead: '每個 Agent 都掛在你名下，權限不會超過你自己的權限。',
+    byHand: '手動建立',
+    createLead: '給不能照上面做的工具用。建立後，從它的詳細資訊發 token。',
+    details: '詳細資訊和 token',
+    neverConnected: '還沒連上過',
     name: '名稱',
     namePlaceholder: '例如：Rakazo',
     canCreate: '可以主動建立專案',

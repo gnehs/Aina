@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { connectPath } from '../state/connect'
 import { announceSsoFailure } from '../state/sso'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
@@ -7,6 +8,7 @@ import { Toasts } from './Toasts'
 
 /** Each screen is its own chunk: someone signed out never downloads the workspace, and the reverse. */
 const shell = chunk(() => import('./Shell'))
+const connectPage = chunk(() => import('./ConnectPage'))
 const loginPage = chunk(() => import('./LoginPage'))
 
 export function App() {
@@ -26,6 +28,8 @@ export function App() {
     <>
       {passingThrough ? (
         <Boot />
+      ) : status === 'ready' && location.pathname === connectPath ? (
+        <OnDemand key="connect" of={connectPage} fallback={<Boot />} />
       ) : status === 'ready' ? (
         <OnDemand key="shell" of={shell} fallback={<Boot />} />
       ) : status === 'signed-out' ? (

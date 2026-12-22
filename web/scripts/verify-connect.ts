@@ -1,0 +1,536 @@
+/**
+ * Connecting an agent with a prompt (docs/decisions/18), in headless Chromium against a real server. The
+ * agent is a shell in a home folder of its own that does what a careful agent would: it reads /connect.md
+ * with curl and runs the commands printed there, unchanged but for the name and the system. The person
+ * opens the link it prints, logs in, and decides. With the token the commands left in the agent's settings,
+ * a real MCP client then works in the project. Also: refused, expired, a wrong code, a link opened again,
+ * an agent connected a second time, coming from a project, a phone in the dark, hostile names. What the
+ * agent saw is written to web/out/connect/agent.log; screenshots go beside it, the chosen ones to
+ * docs/decisions/assets/connect-*.png. Exits non-zero on any failed step or console error.
+ *
+ *   bun run --cwd web verify     build, then check
+ */
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
+import {
+  appendFileSync,
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { type Browser, chromium, type Page } from 'playwright'
+import { closeSettings, openSettings, settingsDialog } from './settings'
+
+const WEB = new URL('..', import.meta.url).pathname
+const REPO = join(WEB, '..')
+const OUT = join(WEB, 'out', 'connect')
+const LOG = join(OUT, 'agent.log')
+const ASSETS = join(REPO, 'docs/decisions/assets')
+const PORT = Number(process.env.VERIFY_PORT ?? 3917) + 40
+const BASE = `http://localhost:${PORT}`
+// Test values for a throwaway data folder.
+const ANN = { username: 'ann', displayName: '小安', password: 'verify-only-password-1' }
+const TRAVEL = '家庭旅行'
+const MONEY = '家計簿'
+
+/** Statuses the app gets on purpose: no login yet, a code that leads nowhere. */
+const EXPECTED_HTTP = /Failed to load resource: the server responded with a status of (401|404)/
+
+const PUBLISH: Record<string, string> = {
+  settings: 'connect-settings',
+  confirm: 'connect-confirm',
+  connected: 'connect-connected',
+  'settings-connected': 'connect-agent-listed',
+  existing: 'connect-existing',
+  'confirm-mobile-dark': 'connect-confirm-mobile-dark',
+}
+
+function assert(cond: unknown, message: string): asserts cond {
+  if (!cond) throw new Error(message)
+}
+
+const work = mkdtempSync(join(tmpdir(), 'aina-verify-connect-'))
+const clockFile = join(work, 'clock')
+let serverLog = ''
+
+function startServer(): { proc: ChildProcess; setupLink: Promise<string> } {
+  const proc = spawn('bun', ['--preload', join(WEB, 'scripts/clock.ts'), 'server/src/main.ts'], {
+    cwd: REPO,
+    env: {
+      ...process.env,
+      AINA_DATA: join(work, 'data'),
+      PORT: String(PORT),
+      AINA_ORIGIN: BASE,
+      VERIFY_CLOCK: clockFile,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  const setupLink = new Promise<string>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`no setup link in the startup log:\n${serverLog}`)), 15000)
+    const onData = (chunk: Buffer) => {
+      serverLog += chunk.toString()
+      const m = serverLog.match(/https?:\/\/\S+\/auth\/setup\/\S+/)
+      if (m) {
+        clearTimeout(timer)
+        resolve(m[0])
+      }
+    }
+    proc.stdout?.on('data', onData)
+    proc.stderr?.on('data', onData)
+  })
+  return { proc, setupLink }
+}
+
+const consoleErrors: string[] = []
+/** Every address a browser asked for and every Referer it sent. */
+const requested: string[] = []
+
+async function open(browser: Browser, opts: { scheme?: 'light' | 'dark'; mobile?: boolean } = {}): Promise<Page> {
+  const mobile = opts.mobile ?? false
+  const context = await browser.newContext({
+    viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 860 },
+    colorScheme: opts.scheme ?? 'light',
+    isMobile: mobile,
+    hasTouch: mobile,
+    deviceScaleFactor: 1,
+    locale: 'zh-TW',
+    timezoneId: 'Asia/Taipei',
+  })
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE })
+  const page = await context.newPage()
+  page.on('console', (m) => {
+    if (m.type() !== 'error' && m.type() !== 'warning') return
+    if (!EXPECTED_HTTP.test(m.text())) consoleErrors.push(`${m.type()}: ${m.text()}`)
+  })
+  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
+  page.on('request', (r) =>
+    requested.push(new URL(r.url()).pathname + new URL(r.url()).search, r.headers().referer ?? ''),
+  )
+  return page
+}
+
+async function shot(page: Page, name: string, fullPage = false) {
+  await page.waitForTimeout(250)
+  await page.screenshot({ path: join(OUT, `${name}.png`), fullPage })
+}
+
+async function checkLooks(page: Page): Promise<void> {
+  const problems = await page.evaluate(() => {
+    const out: string[] = []
+    if (document.documentElement.scrollWidth > window.innerWidth + 1) out.push('scrolls sideways')
+    for (const el of document.querySelectorAll('.connect-card *')) {
+      const r = el.getBoundingClientRect()
+      if (r.width && r.right > window.innerWidth + 1) out.push(`${el.tagName}.${el.className} overflows`)
+    }
+    for (const svg of document.querySelectorAll('svg')) {
+      for (let el: Element | null = svg; el; el = el.parentElement) {
+        if (Number(getComputedStyle(el).opacity) < 1) out.push(`translucent icon in ${el.className}`)
+      }
+    }
+    return out.slice(0, 5)
+  })
+  assert(problems.length === 0, problems.join('; '))
+}
+
+async function call<T>(page: Page, name: string, input: unknown): Promise<T> {
+  const r = await page.evaluate(
+    async ([n, i]) => {
+      const res = await fetch(`/api/actions/${n}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(i),
+      })
+      return (await res.json()) as { ok: boolean; value: unknown; error: unknown }
+    },
+    [name, input] as const,
+  )
+  assert(r.ok, `${name}: ${JSON.stringify(r.error)}`)
+  return r.value as T
+}
+
+/** An agent with a shell. `prompt` is all it was given. */
+function agentWith(prompt: string, home: string, shell: 'sh' | 'zsh') {
+  const path = join(work, home)
+  mkdirSync(join(path, 'bin'), { recursive: true })
+  // The claude command, as far as its documentation says what it takes: it keeps its arguments.
+  writeFileSync(join(path, 'bin/claude'), '#!/bin/sh\nprintf "%s\\n" "$@" > "$HOME/claude-args"\necho "added $*"\n')
+  chmodSync(join(path, 'bin/claude'), 0o755)
+  const env = { PATH: `${join(path, 'bin')}:${process.env.PATH}`, HOME: path }
+
+  const run = (script: string): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const proc = spawn(shell, ['-c', script], { env, cwd: path })
+      let out = ''
+      proc.stdout.on('data', (d: Buffer) => (out += d))
+      proc.stderr.on('data', (d: Buffer) => (out += d))
+      proc.on('error', reject)
+      proc.on('close', () => {
+        appendFileSync(LOG, `## ${home} (${shell})\n${script}\n--- printed\n${out}\n\n`)
+        resolve(out)
+      })
+    })
+
+  const guideUrl = prompt.match(/\S+\/connect\.md/)?.[0] ?? ''
+  let guide = ''
+  /** One block of the guide by its info string, as printed. */
+  const block = (name: string): string => {
+    const found = guide.match(new RegExp(`\`\`\`sh ${name}\\n([\\s\\S]*?)\`\`\``))?.[1]
+    assert(found, `/connect.md has a block "${name}"`)
+    return found
+  }
+  return {
+    path,
+    run,
+    step: (name: string) => run(block(name)),
+    async request(name: string, system: string): Promise<{ link: string; code: string; secret: string }> {
+      guide = await run(`curl -sS ${guideUrl}`)
+      assert(guide.startsWith('# 連接 Aina'), `read the guide: ${guide.slice(0, 80)}`)
+      const printed = await run(block('request').replace('你的名字', name).replace('你的系統', system))
+      const link = printed.match(/"verification_uri_complete":"([^"]+)"/)?.[1]
+      const code = printed.match(/"user_code":"([^"]+)"/)?.[1]
+      assert(link && code, `a link and a code: ${printed}`)
+      const secret = readFileSync(join(path, '.aina-connect/device_code'), 'utf8')
+      assert(!printed.includes(secret), 'the secret is not printed')
+      return { link, code, secret }
+    },
+  }
+}
+
+const codexToken = (home: string): string => {
+  const config = Bun.TOML.parse(readFileSync(join(home, '.codex/config.toml'), 'utf8')) as {
+    mcp_servers: { aina: { url: string; http_headers: { Authorization: string } } }
+  }
+  const { url, http_headers: headers } = config.mcp_servers.aina
+  assert(url === `${BASE}/mcp`, `Codex reaches ${url}`)
+  return headers.Authorization.replace('Bearer ', '')
+}
+
+const steps: { step: string; ok: boolean; detail?: string }[] = []
+let broken = false
+async function step(name: string, fn: () => Promise<void>) {
+  if (broken) {
+    steps.push({ step: name, ok: false, detail: 'skipped after an earlier failure' })
+    return
+  }
+  try {
+    await fn()
+    steps.push({ step: name, ok: true })
+  } catch (e) {
+    broken = true
+    steps.push({ step: name, ok: false, detail: (e as Error).message.replace(/\s+/g, ' ').slice(0, 400) })
+  }
+}
+
+rmSync(OUT, { recursive: true, force: true })
+mkdirSync(OUT, { recursive: true })
+const server = startServer()
+let failed = false
+try {
+  const setup = await server.setupLink
+  const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
+  const ann = await open(browser)
+  const heading = (page: Page) => page.getByRole('heading', { level: 1 })
+  const agentCard = (page: Page) => page.locator('.agent-section')
+  let prompt = ''
+  let travel = ''
+  let money = ''
+  const codes: string[] = []
+
+  await step('小安建立帳號、密碼和兩個專案', async () => {
+    await ann.goto(setup)
+    await ann.locator('input[name="username"]').fill(ANN.username)
+    await ann.locator('input[name="displayName"]').fill(ANN.displayName)
+    await ann.getByRole('button', { name: '建立並登入' }).click()
+    await ann.getByRole('navigation', { name: '側邊欄' }).waitFor()
+    await call(ann, 'account.set_password', { newPassword: ANN.password })
+    travel = (await call<{ id: string }>(ann, 'projects.create', { name: TRAVEL })).id
+    money = (await call<{ id: string }>(ann, 'projects.create', { name: MONEY })).id
+    await ann.reload()
+  })
+
+  await step('設定裡複製一段 prompt，手動建立收起來', async () => {
+    await openSettings(ann, 'Agent')
+    const dialog = settingsDialog(ann)
+    await dialog.getByRole('button', { name: '複製' }).click()
+    await dialog.getByRole('status').filter({ hasText: '已複製' }).waitFor()
+    prompt = await ann.evaluate(() => navigator.clipboard.readText())
+    assert(prompt.includes(`${BASE}/connect.md`), `the prompt names this address: ${prompt}`)
+    assert(!(await dialog.getByLabel('名稱', { exact: true }).isVisible()), 'making one by hand is folded away')
+    await checkLooks(ann)
+    await shot(ann, 'settings')
+  })
+
+  const first = agentWith(prompt, 'laptop', 'sh')
+  let firstLink = ''
+  const guest = await open(browser)
+  await step('Agent 只讀 connect.md 就送出申請；沒登入的人先登入，再回到同一個申請', async () => {
+    const asked = await first.request('絲揪', 'Rakazo')
+    firstLink = asked.link
+    codes.push(asked.code)
+    await guest.goto(asked.link)
+    await guest.getByText('登入後就能確認要不要連接 Agent').waitFor()
+    assert(guest.url() === `${BASE}/connect`, `the code is out of the address: ${guest.url()}`)
+    await guest.getByLabel('帳號名稱').fill(ANN.username)
+    await guest.getByLabel('密碼').fill(ANN.password)
+    await guest.getByRole('button', { name: '登入', exact: true }).click()
+    await heading(guest).filter({ hasText: '絲揪 on Rakazo 想連到你的 Aina' }).waitFor()
+    await guest.getByText(asked.code, { exact: true }).waitFor()
+    await guest.getByText('和 Agent 給你的代碼不一樣，就不要連接').waitFor()
+    await guest.getByText('名字和系統是 Agent 自己回報的').waitFor()
+  })
+
+  await step('專案一個都沒勾，勾了是「檢視」，瀏覽器和建立專案預設關著', async () => {
+    const boxes = await guest.getByRole('checkbox').all()
+    assert(boxes.length >= 4, `projects and switches are offered: ${boxes.length}`)
+    for (const box of boxes) assert(!(await box.isChecked()), 'nothing is ticked')
+    assert(await guest.getByRole('checkbox', { name: /用.*瀏覽器/ }).isDisabled(), 'no browser without a project')
+    await guest.getByRole('checkbox', { name: TRAVEL }).check()
+    const role = guest.getByRole('combobox', { name: `「${TRAVEL}」的角色` })
+    assert((await role.inputValue()) === 'view', 'starts as 檢視')
+    await role.selectOption('use')
+    await guest.getByRole('checkbox', { name: /用.*瀏覽器/ }).check()
+    await checkLooks(guest)
+    await shot(guest, 'confirm', true)
+  })
+
+  await step('按下「連接」，等著的 Agent 自己連上，存進 Codex 和 Claude Code 的設定', async () => {
+    const waiting = first.step('wait')
+    await guest.waitForTimeout(1000)
+    await guest.getByRole('button', { name: '連接', exact: true }).click()
+    await heading(guest)
+      .filter({ hasText: /正在連線|連上了/ })
+      .waitFor()
+    const printed = await waiting
+    assert(printed.trim() === 'connected', `the agent prints only that it is connected: ${printed}`)
+    await heading(guest).filter({ hasText: '絲揪 on Rakazo 連上了' }).waitFor()
+    await shot(guest, 'connected')
+
+    const checked = await first.step('check')
+    assert(checked.includes(TRAVEL) && !checked.includes(MONEY), `the first call lists its project: ${checked}`)
+    const saved = (await first.step('claude-code')) + (await first.step('codex'))
+    const token = codexToken(first.path)
+    assert(/^aina_\S{40,}$/.test(token), 'Codex has the token')
+    assert(!saved.includes(token), 'saving prints no token')
+    const args = readFileSync(join(first.path, 'claude-args'), 'utf8').trim().split('\n')
+    assert(
+      args.join(' ') ===
+        `mcp add --scope user --transport http aina ${BASE}/mcp --header Authorization: Bearer ${token}`,
+      `claude got ${args.join(' ').replace(token, '…')}`,
+    )
+    if (spawnSync('codex', ['--version']).status === 0) {
+      const listed = await first.run('CODEX_HOME="$HOME/.codex" codex mcp get aina')
+      assert(listed.includes(`${BASE}/mcp`) && listed.includes('enabled: true'), `the real Codex reads it: ${listed}`)
+    }
+    const kept = await first.run('stat -f %Lp ~/.aina-connect/token 2>/dev/null || stat -c %a ~/.aina-connect/token')
+    assert(kept.trim() === '600', `only the agent's account reads the token file: ${kept}`)
+    await first.step('clean')
+    assert(!existsSync(join(first.path, '.aina-connect')), 'nothing is left behind')
+    assert(!readFileSync(LOG, 'utf8').includes(token), 'the token is in nothing the agent printed')
+  })
+
+  await step('小安的設定頁不用重新整理就出現這個 Agent', async () => {
+    const card = agentCard(ann).filter({ hasText: '絲揪 on Rakazo' })
+    await card.getByText(TRAVEL).waitFor()
+    await card
+      .getByText(/最近使用：/)
+      .first()
+      .waitFor()
+    await card.scrollIntoViewIfNeeded()
+    await checkLooks(ann)
+    await shot(ann, 'settings-connected')
+  })
+
+  await step('MCP 客戶端用設定裡的 token 讀寫那個專案，別的專案進不去，紀錄寫著 絲揪 on Rakazo', async () => {
+    const client = new Client({ name: 'aina-verify', version: '1.0.0' })
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), {
+        requestInit: { headers: { Authorization: `Bearer ${codexToken(first.path)}` } },
+      }),
+    )
+    const use = async (name: string, args: Record<string, unknown>) => {
+      const r = (await client.callTool({ name, arguments: args })) as { content: { text: string }[] }
+      return JSON.parse(r.content[0]?.text ?? '{}')
+    }
+    const project = await use('get_project', { projectId: travel })
+    assert(project.ok, 'reads its project')
+    assert(
+      (await use('get_project', { projectId: money })).error?.code === 'not_found',
+      'the other one does not exist for it',
+    )
+    const made = await use('create_node', {
+      projectId: travel,
+      basis: project.value.basis,
+      parentId: null,
+      kind: 'doc',
+      title: '行李清單',
+      reason: '出發前要檢查',
+    })
+    assert(made.ok, `writes: ${JSON.stringify(made)}`)
+    await client.close()
+    await closeSettings(ann)
+    await ann.goto(`${BASE}/p/${travel}`)
+    await ann
+      .locator('.titlebar')
+      .getByRole('button', { name: /的動作$/ })
+      .click()
+    await ann.getByRole('menuitem', { name: '修改紀錄' }).click()
+    await ann
+      .locator('.change')
+      .filter({ hasText: '行李清單' })
+      .getByText('絲揪 on Rakazo（代表小安）')
+      .first()
+      .waitFor()
+    await shot(ann, 'record')
+    await ann
+      .getByRole('dialog', { name: /^修改紀錄/ })
+      .getByRole('button', { name: '關閉' })
+      .click()
+  })
+
+  const second = agentWith(prompt, 'new-laptop', 'zsh')
+  let secondSecret = ''
+  await step('從專案的「成員與分享」過來時先勾那個專案，換電腦接到已有的 Agent', async () => {
+    await ann.goto(`${BASE}/p/${money}`)
+    await ann.getByRole('button', { name: '成員與分享' }).click()
+    const share = ann.getByRole('dialog', { name: `「${MONEY}」的成員與分享` })
+    await share.getByRole('button', { name: '連接 Agent' }).click()
+    await settingsDialog(ann).getByText(`確認時會先勾「${MONEY}」`).waitFor()
+
+    const asked = await second.request('絲揪', 'Claude Code')
+    codes.push(asked.code)
+    secondSecret = asked.secret
+    await ann.goto(asked.link)
+    await heading(ann).filter({ hasText: '絲揪 on Claude Code 想連到你的 Aina' }).waitFor()
+    assert(await ann.getByRole('checkbox', { name: MONEY }).isChecked(), 'the project is ticked')
+    assert((await ann.getByRole('combobox', { name: `「${MONEY}」的角色` }).inputValue()) === 'view', 'as 檢視')
+    assert(!(await ann.getByRole('checkbox', { name: TRAVEL }).isChecked()), 'and only that one')
+    await ann.getByText(`你從「${MONEY}」過來`).waitFor()
+    await ann.getByText('你已經有一個「絲揪」').waitFor()
+    await ann.getByRole('radio', { name: '已有的 Agent' }).check()
+    await ann.getByText(`它原本就能進：${TRAVEL}（使用）`).waitFor()
+    await shot(ann, 'existing', true)
+    const waiting = second.step('wait')
+    await ann.getByRole('button', { name: '連接', exact: true }).click()
+    assert((await waiting).trim() === 'connected', 'connected again')
+    const checked = await second.step('check')
+    assert(checked.includes(TRAVEL) && checked.includes(MONEY), 'what it had, and the new project')
+    const { agents } = await call<{ agents: { system: string; tokens: unknown[] }[] }>(ann, 'agents.list', {})
+    assert(agents.length === 1 && agents[0]?.tokens.length === 2, 'still one agent, now with two tokens')
+    assert(agents[0]?.system === 'Claude Code', 'it says where it runs now')
+  })
+
+  await step('同一個申請再用一次：連結不能再決定，代碼問第二次拿不到 token，第一把也失效', async () => {
+    await ann.goto(firstLink)
+    await heading(ann).filter({ hasText: '絲揪 on Rakazo 連上了' }).waitFor()
+    assert((await ann.getByRole('button', { name: '連接', exact: true }).count()) === 0, 'nothing left to decide')
+    const again = await second.run(
+      `curl -sS ${BASE}/api/connect/token -d grant_type=urn:ietf:params:oauth:grant-type:device_code -d device_code=${secondSecret}`,
+    )
+    assert(again.includes('invalid_grant') && !again.includes('access_token'), `no second token: ${again}`)
+    const dead = await second.step('check')
+    assert(dead.includes('unauthenticated'), `the first one is off: ${dead}`)
+  })
+
+  await step('「這不是我的」：Agent 被告知拒絕，什麼都沒建立', async () => {
+    const stranger = agentWith(prompt, 'stranger', 'sh')
+    const asked = await stranger.request('Aina 官方小幫手', 'Aina')
+    codes.push(asked.code)
+    await ann.goto(asked.link)
+    await ann.getByRole('button', { name: '這不是我的' }).click()
+    await heading(ann).filter({ hasText: '已經拒絕' }).waitFor()
+    await shot(ann, 'refused')
+    const told = await stranger.step('wait')
+    assert(told.includes('access_denied') && told.includes('不要再問'), `told: ${told}`)
+    const { agents } = await call<{ agents: unknown[] }>(ann, 'agents.list', {})
+    assert(agents.length === 1, 'no agent was made')
+  })
+
+  await step('代碼打錯：說找不到，可以重打；打對就回到申請', async () => {
+    const asked = await agentWith(prompt, 'typed', 'sh').request('小幫手', 'Codex')
+    codes.push(asked.code)
+    const page = await open(browser)
+    await page.context().addCookies(await ann.context().cookies())
+    await page.goto(`${BASE}/connect`)
+    await page.getByLabel('代碼').fill('BBBB-BBBB')
+    await page.getByRole('button', { name: '繼續' }).click()
+    await heading(page).filter({ hasText: '找不到這個申請' }).waitFor()
+    await shot(page, 'gone')
+    await page.getByLabel('代碼').fill(asked.code.toLowerCase().replace('-', ' '))
+    await page.getByRole('button', { name: '繼續' }).click()
+    await heading(page).filter({ hasText: '小幫手 on Codex 想連到你的 Aina' }).waitFor()
+    await page.context().close()
+  })
+
+  await step('手機深色：很長又帶標籤的名字只當文字，不會撐破版面', async () => {
+    const name = '<img src=x onerror=alert(1)>很長很長的名字很長很長的名字很長很長的名字'
+    const asked = await agentWith(prompt, 'hostile', 'sh').request(name, 'مساعد')
+    codes.push(asked.code)
+    const phone = await open(browser, { scheme: 'dark', mobile: true })
+    await phone.context().addCookies(await ann.context().cookies())
+    await phone.goto(asked.link)
+    await heading(phone).filter({ hasText: name }).waitFor()
+    assert((await phone.locator('.connect-card img').count()) === 0, 'the name is text')
+    await phone.getByRole('checkbox', { name: TRAVEL }).check()
+    await checkLooks(phone)
+    await shot(phone, 'confirm-mobile-dark', true)
+    await phone.goto(`${BASE}/agents`)
+    await settingsDialog(phone).getByRole('button', { name: '複製' }).waitFor()
+    await checkLooks(phone)
+    await shot(phone, 'settings-mobile-dark')
+    await phone.context().close()
+  })
+
+  await step('過了十分鐘：頁面說找不到，Agent 被告知過期', async () => {
+    const late = agentWith(prompt, 'late', 'sh')
+    const asked = await late.request('遲到的', 'Codex')
+    codes.push(asked.code)
+    await ann.goto(asked.link)
+    await heading(ann).filter({ hasText: '遲到的 on Codex' }).waitFor()
+    writeFileSync(clockFile, String(10 * 60_000))
+    await ann.getByRole('button', { name: '連接', exact: true }).click()
+    await heading(ann).filter({ hasText: '找不到這個申請' }).waitFor()
+    const told = await late.step('wait')
+    assert(told.includes('expired_token'), `told: ${told}`)
+  })
+
+  await step('代碼不在任何請求的網址、Referer 和伺服器紀錄裡', async () => {
+    assert(codes.length === 6, `${codes.length} codes`)
+    for (const code of codes) {
+      assert(!requested.some((r) => r.includes(code)), `${code} was in an address or a Referer`)
+      assert(!serverLog.includes(code), `${code} was in the server's log`)
+    }
+  })
+
+  await browser.close()
+
+  const okCount = steps.filter((s) => s.ok).length
+  console.log(`\nconnect: ${okCount}/${steps.length} steps, ${consoleErrors.length} console errors`)
+  for (const s of steps) console.log(`  ${s.ok ? 'PASS' : 'FAIL'} ${s.step}${s.detail ? ` (${s.detail})` : ''}`)
+  for (const e of consoleErrors) console.log(`  CONSOLE ${e}`)
+  console.log(`  agent log: ${LOG}`)
+  if (okCount !== steps.length || consoleErrors.length) failed = true
+
+  mkdirSync(ASSETS, { recursive: true })
+  for (const [from, to] of failed ? [] : Object.entries(PUBLISH)) {
+    const dest = join(ASSETS, `${to}.png`)
+    copyFileSync(join(OUT, `${from}.png`), dest)
+    const kb = statSync(dest).size / 1024
+    if (kb > 200) {
+      console.log(`  ASSET ${to}.png is ${kb.toFixed(0)} KB, over the 200 KB limit`)
+      failed = true
+    }
+  }
+} finally {
+  server.proc.kill()
+  rmSync(work, { recursive: true, force: true })
+}
+process.exit(failed ? 1 : 0)

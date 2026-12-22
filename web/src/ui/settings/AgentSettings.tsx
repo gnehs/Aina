@@ -1,29 +1,31 @@
 import '../../styles/sharing.css'
+import '../../styles/connect.css'
 import { isComposing } from '@ui-sdk/core'
 import { Bot, KeyRound } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
-import { can, type Project } from '../../domain'
+import type { Project } from '../../domain'
+import { connectProject } from '../../state/connect'
 import { notify, reportFailure } from '../../state/feedback'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
-import { Confirm, CopyField, type GrantRole, grantRoles, RoleSelect } from '../share/parts'
+import { Confirm, CopyField, expiryChoices, type GrantRole, grantRoles, maxRoleIn, RoleSelect } from '../share/parts'
 
 type Listing = Output<'agents.list'>
 type Agent = Listing['agents'][number]
 type Token = Agent['tokens'][number]
 type Issued = Output<'agents.issue_token'> & { readonly agentId: string; readonly agentName: string }
 
-const expiryChoices = [null, 7, 30, 90] as const
 const roleOf = (r: string) => text.roles[r] ?? r
-/** The highest role an agent can be given in a project: the person's own, and never above develop. */
-const maxRoleIn = (p: Project): GrantRole => (can(p, 'develop') ? 'develop' : can(p, 'use') ? 'use' : 'view')
+/** Someone who just gave the prompt to an agent is waiting to see it here. */
+const refreshMs = 5000
 
 /**
- * The person's agents (spec §11): create, rename, let into projects, issue and revoke tokens. A new
- * token is shown once, with the MCP address and header ready to paste into an AI tool.
+ * The person's agents (spec §11). One is connected by giving it a prompt (docs/decisions/18); making one
+ * and its token by hand is for tools that cannot follow it. A new token is shown once, with the MCP
+ * address and header ready to paste.
  */
 export default function AgentSettings() {
   const [listing, setListing] = useState<Listing | null>(null)
@@ -37,27 +39,69 @@ export default function AgentSettings() {
   }, [])
   useEffect(() => {
     void reload()
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return
+      api.call('agents.list', {}).then(setListing, () => {
+        // The next one may get through; this one was not asked for.
+      })
+    }
+    const timer = setInterval(refresh, refreshMs)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
   }, [reload])
 
   return (
     <>
-      <CreateAgent reload={reload} />
+      <ConnectAgent reload={reload} />
       {listing === null ? (
         <p className="muted">{text.agents.loading}</p>
       ) : listing.agents.length === 0 ? (
         <p className="muted">{text.agents.empty}</p>
       ) : (
-        listing.agents.map((a) => (
-          <AgentSection
-            key={a.id}
-            agent={a}
-            reload={reload}
-            issued={issued?.agentId === a.id ? issued : null}
-            onIssued={(i) => setIssued(i && { ...i, agentId: a.id, agentName: a.name })}
-          />
-        ))
+        listing.agents
+          .toReversed()
+          .map((a) => (
+            <AgentSection
+              key={a.id}
+              agent={a}
+              reload={reload}
+              issued={issued?.agentId === a.id ? issued : null}
+              onIssued={(i) => setIssued(i && { ...i, agentId: a.id, agentName: text.agents.label(a.name, a.system) })}
+            />
+          ))
       )}
     </>
+  )
+}
+
+/** The prompt names the address Aina is open at here, since that is one the person can open its link at. */
+function ConnectAgent({ reload }: { reload: () => Promise<void> }) {
+  const id = useId()
+  const me = useWorkspace((s) => s.me)
+  const projects = useWorkspace((s) => s.projects)
+  const from = connectProject(me?.id ?? '')
+  const project = projects.find((p) => p.id === from)
+  return (
+    <section className="account-section" aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`}>{text.connect.title}</h2>
+      <p className="lead">{text.connect.lead}</p>
+      <div className="connect-steps">
+        <CopyField
+          label={text.connect.promptLabel}
+          value={text.connect.prompt(location.origin)}
+          copyLabel={text.connect.copyPrompt}
+          multiline
+        />
+        {project ? <p className="field-hint">{text.connect.willTick(project.name)}</p> : null}
+      </div>
+      <details className="agent-more">
+        <summary>{text.agents.byHand}</summary>
+        <CreateAgent reload={reload} />
+      </details>
+    </section>
   )
 }
 
@@ -83,41 +127,38 @@ function CreateAgent({ reload }: { reload: () => Promise<void> }) {
     }
   }
   return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{text.agents.createTitle}</h2>
-      <p className="lead">{text.agents.createLead}</p>
-      <form className="account-form" onSubmit={(e) => void submit(e)}>
-        <div className="field">
-          <label className="field-label" htmlFor={`${id}-name`}>
-            {text.agents.name}
-          </label>
-          <input
-            className="input"
-            id={`${id}-name`}
-            name="name"
-            required
-            maxLength={64}
-            autoComplete="off"
-            placeholder={text.agents.namePlaceholder}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && isComposing(e)) e.preventDefault()
-            }}
-          />
-        </div>
-        <label className="check-row">
-          <input type="checkbox" name="canCreate" />
-          <span>
-            {text.agents.canCreate}
-            <small className="field-hint">{text.agents.canCreateHint}</small>
-          </span>
+    <form className="account-form" onSubmit={(e) => void submit(e)}>
+      <p className="field-hint">{text.agents.createLead}</p>
+      <div className="field">
+        <label className="field-label" htmlFor={`${id}-name`}>
+          {text.agents.name}
         </label>
-        <div className="form-actions">
-          <button type="submit" className="button primary" disabled={busy}>
-            {text.agents.create}
-          </button>
-        </div>
-      </form>
-    </section>
+        <input
+          className="input"
+          id={`${id}-name`}
+          name="name"
+          required
+          maxLength={64}
+          autoComplete="off"
+          placeholder={text.agents.namePlaceholder}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && isComposing(e)) e.preventDefault()
+          }}
+        />
+      </div>
+      <label className="check-row">
+        <input type="checkbox" name="canCreate" />
+        <span>
+          {text.agents.canCreate}
+          <small className="field-hint">{text.agents.canCreateHint}</small>
+        </span>
+      </label>
+      <div className="form-actions">
+        <button type="submit" className="button primary" disabled={busy}>
+          {text.agents.create}
+        </button>
+      </div>
+    </form>
   )
 }
 
@@ -136,6 +177,11 @@ function AgentSection({
   const [renaming, setRenaming] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
+
+  const used = agent.tokens.reduce<string | null>(
+    (last, { lastUsedAt: at }) => (at !== null && (last === null || at > last) ? at : last),
+    null,
+  )
 
   const run = async (work: () => Promise<string | null>) => {
     setBusy(true)
@@ -189,7 +235,7 @@ function AgentSection({
             </button>
           </form>
         ) : (
-          <h2 id={`${id}-title`}>{agent.name}</h2>
+          <h2 id={`${id}-title`}>{text.agents.label(agent.name, agent.system)}</h2>
         )}
         <span className="agent-head-actions">
           {renaming ? null : (
@@ -202,7 +248,7 @@ function AgentSection({
           </button>
         </span>
       </div>
-      <p className="lead">{text.agents.since(absoluteTime(agent.createdAt))}</p>
+      <p className="lead">{used ? text.agents.tokenUsed(relativeTime(used), null) : text.agents.neverConnected}</p>
       <label className="check-row">
         <input
           type="checkbox"
@@ -217,7 +263,11 @@ function AgentSection({
       </label>
 
       <Grants agent={agent} busy={busy} run={run} />
-      <Tokens agent={agent} busy={busy} run={run} onIssued={onIssued} />
+      <details className="agent-more">
+        <summary>{text.agents.details}</summary>
+        <p className="field-hint">{text.agents.since(absoluteTime(agent.createdAt))}</p>
+        <Tokens agent={agent} busy={busy} run={run} onIssued={onIssued} />
+      </details>
       {issued ? <IssuedToken issued={issued} onDone={() => onIssued(null)} /> : null}
 
       <Confirm

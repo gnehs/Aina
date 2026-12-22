@@ -35,5 +35,6 @@ export function ShareButton({ project }: { project: Project }) {
 
 /** Who made a draft and the reason it gave, labelled as the agent's own words. */
 export function DraftOrigin({ project }: { project: Project }) {
-  return project.draft ? <p>{text.draft.origin(project.draft.agentName, project.draft.reason)}</p> : null
+  const { draft } = project
+  return draft ? <p>{text.draft.origin(text.agents.label(draft.agentName, draft.agentSystem), draft.reason)}</p> : null
 }

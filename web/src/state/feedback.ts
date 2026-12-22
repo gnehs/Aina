@@ -10,7 +10,7 @@ export function actorName(actor: ActorSnapshot): string {
     case 'human':
       return actor.name
     case 'agent':
-      return text.actor.agentFor(actor.name, actor.onBehalfOf.name)
+      return text.actor.agentFor(text.agents.label(actor.name, actor.system ?? null), actor.onBehalfOf.name)
     case 'automation':
       return text.actor.automation(actor.source)
   }

@@ -115,6 +115,14 @@
   }
 }
 
+.share-connect {
+  justify-self: start;
+
+  & svg {
+    color: var(--icon-strong);
+  }
+}
+
 .change-reason {
   font-size: 13px;
   color: var(--ink);
