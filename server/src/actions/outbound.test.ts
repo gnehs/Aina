@@ -137,6 +137,39 @@ test('stopped or overdue while TLS is being agreed on, the connection is closed 
   silent.close()
 })
 
+test('a request on its way ends when its address is closed or becomes one of Aina’s own, and one that was trusted at the start goes on', async () => {
+  const r = receiver()
+  const port = r.port
+  let arrived = 0
+  let finish = () => {}
+  const answered = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  r.answers(async () => {
+    arrived++
+    await answered
+    return new Response('ok')
+  })
+  const names = { 'nas.example.com': '127.0.0.1', 'moved.example.com': '127.0.0.1', 'start.example.com': '127.0.0.1' }
+  let opened: OpenedAddress[] = ['nas.example.com', 'moved.example.com'].map((host) => ({ host, ports: [port] }))
+  const { send, recheck, learn } = outbound(names, {
+    opened: () => opened,
+    mayOpen: () => true,
+    allowPrivate: [`start.example.com:${port}`],
+  })
+  const [nas, moved, trusted] = Object.keys(names).map((host) => send(get(r.url('/', host))))
+  while (arrived < 3) await Bun.sleep(5)
+
+  opened = opened.slice(1)
+  await recheck()
+  expect(await nas).toMatchObject({ ok: false, problem: 'address_not_opened', reached: true })
+  learn([{ host: 'moved.example.com', port }])
+  await recheck()
+  expect(await moved).toMatchObject({ ok: false, problem: 'address_never', reached: true })
+  finish()
+  expect(await trusted).toMatchObject({ ok: true, text: 'ok' })
+})
+
 test('an answer has a limit and a request a time limit; a cut answer cannot end in half a secret', async () => {
   const r = receiver()
   const { send } = outbound({}, { allowPrivate: [`127.0.0.1:${r.port}`], timeoutMs: 300 })

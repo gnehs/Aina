@@ -1,5 +1,7 @@
 // Server commands: `bun run --cwd server <command> [args]`. One entry point, one table of commands.
-import { type Config, configFromEnv, inAinaDb, linkUrl, publicUrl } from './app'
+
+import { settingsCommand } from './actions/settings-command'
+import { configFromEnv, inAinaDb, linkUrl, publicUrl } from './app'
 import { issueResetLink } from './auth/invites'
 import { issueLink, loginPolicy } from './auth/logins'
 import type { UserId } from './core/ids'
@@ -7,7 +9,8 @@ import { UsernameSchema } from './core/schema'
 import { text } from './core/text'
 import type { AinaDb } from './store/aina-db'
 
-type Command = (args: readonly string[], config: Config) => number
+type Command = (args: readonly string[]) => number
+const config = configFromEnv()
 
 const linkMinutes = loginPolicy.linkMs / 60_000
 const resetHours = loginPolicy.resetLinkMs / 3_600_000
@@ -16,18 +19,19 @@ const resetHours = loginPolicy.resetLinkMs / 3_600_000
 function linkCommand(
   usage: string,
   issue: (aina: AinaDb, userId: UserId) => string,
-  print: (username: string, token: string, config: Config) => string[],
+  print: (username: string, token: string, base: string) => string[],
 ): Command {
-  return (args, config) => {
+  return (args) => {
     const [given] = args
     if (!given) {
       console.error(usage)
       return 2
     }
     const username = UsernameSchema.safeParse(given)
-    const issued = inAinaDb(config.dataDir, (aina) => {
+    const issued = inAinaDb(config.dataDir, process.env, (aina, settings) => {
       const user = username.success ? aina.userByUsername(username.data) : null
-      return user && !user.disabled ? issue(aina, user.id) : null
+      const base = publicUrl(settings.value('origins'), config.port)
+      return user && !user.disabled ? print(given, issue(aina, user.id), base) : null
     })
     if (!issued.ok) {
       console.error(issued.message)
@@ -37,7 +41,7 @@ function linkCommand(
       console.error(text.cli.noSuchUser(given))
       return 1
     }
-    for (const line of print(given, issued.value, config)) console.log(line)
+    for (const line of issued.value) console.log(line)
     return 0
   }
 }
@@ -46,16 +50,22 @@ const commands: Readonly<Record<string, Command>> = {
   'login-link': linkCommand(
     text.cli.loginLinkUsage,
     (aina, userId) => issueLink(aina, { purpose: 'login', userId }),
-    (username, token, config) => [
-      text.cli.loginLinkFor(username, linkMinutes),
-      linkUrl.login(publicUrl(config), token),
-    ],
+    (username, token, base) => [text.cli.loginLinkFor(username, linkMinutes), linkUrl.login(base, token)],
   ),
   'reset-link': linkCommand(
     text.cli.resetLinkUsage,
     (aina, userId) => issueResetLink(aina, userId, null).token,
-    (username, token, config) => [text.cli.resetLinkFor(username, resetHours), linkUrl.reset(publicUrl(config), token)],
+    (username, token, base) => [text.cli.resetLinkFor(username, resetHours), linkUrl.reset(base, token)],
   ),
+  settings(args) {
+    const done = inAinaDb(config.dataDir, process.env, (aina, settings) => settingsCommand(args, aina, settings))
+    if (!done.ok) {
+      console.error(done.message)
+      return 1
+    }
+    for (const line of done.value.lines) (done.value.code ? console.error : console.log)(line)
+    return done.value.code
+  },
 }
 
 const [name, ...args] = process.argv.slice(2)
@@ -65,4 +75,4 @@ if (!command) {
   console.error(text.cli.usage(Object.keys(commands).join(', ')))
   process.exit(2)
 }
-process.exit(command(args, configFromEnv()))
+process.exit(command(args))

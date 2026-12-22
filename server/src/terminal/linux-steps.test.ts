@@ -61,7 +61,7 @@ describe('on the way in', () => {
   const told = '/bin/pwd; echo "$PATH $LD_PRELOAD $NODE_OPTIONS"; choom'
 
   test('no step runs a program of the project’s, sees its variables or stands in its folder; the command does', () => {
-    const { out, seen, theirs } = run(createSteps(tools, 9).enter(20_000, 1, ['/bin/bash', '-c', told], within()))
+    const { out, seen, theirs } = run(createSteps(tools).enter(20_000, 1, 9, ['/bin/bash', '-c', told], within()))
     expect(seen.map((l) => l.split(' ')[0])).toEqual(['choom', 'prlimit', 'setpriv', 'nsenter', 'setpriv'])
     for (const line of seen) {
       expect(line.split(' ')[1]).toBe('/')
@@ -74,7 +74,7 @@ describe('on the way in', () => {
   })
 
   test('the same for the process that keeps the network, which gets nothing of the project’s at all', () => {
-    const { out, seen } = run(createSteps(tools, 9).apart(20_000, ['/bin/bash', '-c', '/bin/pwd; echo "$PATH"']))
+    const { out, seen } = run(createSteps(tools).apart(20_000, 9, ['/bin/bash', '-c', '/bin/pwd; echo "$PATH"']))
     expect(seen.map((l) => l.split(' ')[0])).toEqual(['choom', 'prlimit', 'setpriv', 'unshare', 'ip', 'setpriv'])
     expect(out).toBe(`/\n${systemPath}\n`)
   })

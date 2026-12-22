@@ -9,11 +9,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Env } from '../programs/config'
 import { processes } from '../programs/processes'
-import { failure, idOf, none, someone, toolsFor } from '../testing/terminal'
+import { failure, idOf, limited, none, someone, toolsFor } from '../testing/terminal'
 import { hostConfig } from './config'
 import { type HostConfig, startHost } from './host'
 import { createLink } from './link'
-import type { Rules } from './protocol'
+import type { Limits, Rules } from './protocol'
 import { type Exit, familyOf, folderKb, type Place, type Sandbox } from './sandbox'
 
 const [A, B] = [idOf(1), idOf(2)]
@@ -24,26 +24,26 @@ afterEach(async () => {
   for (const stop of stops.splice(0).reverse()) await stop()
 })
 
-type Over = Partial<Omit<HostConfig, 'limits'>> & {
-  limits?: Partial<HostConfig['limits']>
+type Over = Partial<HostConfig> & {
+  limits?: Partial<Limits>
+  minFreeMb?: number
   sandbox?: Partial<Sandbox>
   env?: Env
 }
-async function started({ limits, env, sandbox: other, ...over }: Over = {}) {
+async function started({ limits, minFreeMb, env, sandbox: other, ...over }: Over = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aina-host-')))
   const workspaces = join(dir, 'workspaces')
   mkdirSync(workspaces)
-  const usual = hostConfig(
-    { AINA_ORIGIN: 'http://aina.test:3000', ...env },
-    { workspaces, socket: join(dir, 's.sock'), self: [] },
+  const usual = limited(
+    hostConfig({ AINA_ORIGIN: 'http://aina.test:3000', ...env }, { workspaces, socket: join(dir, 's.sock'), self: [] }),
+    limits,
+    minFreeMb,
   )
   const config: HostConfig = {
     ...usual,
     self: [process.execPath, join(import.meta.dir, 'main.ts')],
     runtime: join(dir, 'run'),
-    minFreeMb: 1,
     ...over,
-    limits: { ...usual.limits, ...limits },
   }
   const opened: string[] = []
   const exits = new Map<string, Exit>()
@@ -98,7 +98,10 @@ async function started({ limits, env, sandbox: other, ...over }: Over = {}) {
   const logged: string[] = []
   const host = await startHost(config, sandbox, (m) => logged.push(m))
   const connected = () =>
-    createLink({ socket: config.socket, ownSocket: '', workspaces: '', origins: '', env: {} }, () => undefined)
+    createLink(
+      { socket: config.socket, ownSocket: '', workspaces: '', told: () => ({ set: {}, origins: '' }), env: {} },
+      () => undefined,
+    )
   const link = connected()
   stops.push(async () => {
     await link.stop()

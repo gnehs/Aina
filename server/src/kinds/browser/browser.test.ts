@@ -127,6 +127,8 @@ function fakeProgram() {
     get connected() {
       return up
     },
+    rest: () => undefined,
+    wake: () => undefined,
     stop: async () => undefined,
   }
   return {

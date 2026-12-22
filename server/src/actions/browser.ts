@@ -36,8 +36,10 @@ import type { AgentId, FileId, ProjectId, UserId } from '../core/ids'
 import type { HangUp } from '../core/live'
 import { Picture } from '../core/picture'
 import type { OpenedAddress } from '../core/reach'
+import type { SettingTexts } from '../core/settings'
 import { text } from '../core/text'
 import type { Gate, Handle } from '../gate/gate'
+import type { Told } from '../programs/config'
 import { isGone } from '../programs/link'
 import { ProgramFailure } from '../programs/wire'
 import type { AinaDb } from '../store/aina-db'
@@ -209,6 +211,9 @@ export type BrowserDeps = {
   readonly users: string
   /** Why there is no browser here, or how to reach it. */
   readonly connect: (onEvent: (e: BrowserEvent, body: Buffer) => void) => Link | NotReady
+  /** Whether an admin wants it offered, and what else they set: asked again at `settingsChanged`. */
+  readonly on: () => boolean
+  readonly told: () => Told
   readonly log: (message: string) => void
 }
 export type NotReady = keyof typeof text.browser.notReady
@@ -237,25 +242,58 @@ export function createBrowser(deps: BrowserDeps) {
   const link = typeof reached === 'string' ? null : reached
   let why: NotReady | null = typeof reached === 'string' ? reached : null
   let graphics: GraphicsReport | null = null
+  let given: SettingTexts | null = null
 
   /** Whether a browser can run: asked again when the program went away, and at most every few seconds while the answer is no. */
   let asked = 0
   async function check(): Promise<NotReady | null> {
-    if (!link) return why
+    if (!link || why === 'off') return why
     if (why === null && graphics && link.connected) return null
     if (why !== null && Date.now() - asked < 5_000) return why
     asked = Date.now()
     try {
       const { value } = await link.ask('hello', {})
+      if (isOff()) return why
       graphics = value.graphics
+      given = value.given
       why = value.version ? value.problem : 'no_chromium'
     } catch {
-      why = 'no_program'
+      if (!isOff()) why = 'no_program'
     }
     return why
   }
-  if (link) why = null
+  const isOff = () => why === 'off'
+  if (link && !deps.on()) {
+    link.rest()
+    why = 'off'
+  }
 
+  /** Switched off, every browser closes as when it sleeps: tabs and logins are there again once it is on. */
+  async function settingsChanged() {
+    if (!link) return
+    if (!deps.on()) {
+      if (isOff()) return
+      why = 'off'
+      graphics = null
+      link.rest()
+      for (const desk of desks.values()) {
+        desk.running = false
+        changed(desk)
+      }
+      return
+    }
+    if (isOff()) {
+      why = null
+      link.wake()
+      await check()
+      for (const desk of desks.values()) {
+        if (desk.viewers.size) await loadTabs(desk)
+        changed(desk)
+      }
+    } else if (link.connected) await quietly(link.ask('configure', deps.told()))
+  }
+
+  const running = () => [...desks.values()].filter((d) => d.running).length
   const deskOf = (userId: UserId, projectId: ProjectId): Desk => {
     const key = `${userId}/${projectId}`
     let desk = desks.get(key)
@@ -309,7 +347,7 @@ export function createBrowser(deps: BrowserDeps) {
 
   /** Every request to the program, with its failures in words an agent or a person can act on. */
   async function ask<N extends RequestName>(name: N, input: Requests[N]['in'], body?: Uint8Array): Promise<Answer<N>> {
-    if (!link) return fail.notAllowed(text.browser.notReady[why ?? 'off'])
+    if (!link || isOff()) return fail.notAllowed(text.browser.notReady[why ?? 'absent'])
     try {
       return await link.ask(name, input, body)
     } catch (e) {
@@ -1109,12 +1147,17 @@ export function createBrowser(deps: BrowserDeps) {
       const problem = await check()
       // Asked again each time: which card is used is known only once a browser has started.
       const now = problem || !link ? null : await link.ask('hello', {}).catch(() => null)
-      if (now) graphics = now.value.graphics
+      if (now) {
+        graphics = now.value.graphics
+        given = now.value.given
+      }
       return {
         ready: problem === null,
         problem: problem && text.browser.notReady[problem],
         graphics: problem ? null : graphics,
-        running: [...desks.values()].filter((d) => d.running).length,
+        running: running(),
+        /** What the program's own environment says of its settings. null until it was reached. */
+        given,
       }
     },
   }
@@ -1325,6 +1368,8 @@ export function createBrowser(deps: BrowserDeps) {
   }
 
   return {
+    /** In how many places something runs, without asking the program. */
+    running,
     project: { agent: agentSide, person: personSide },
     account,
     icon,
@@ -1333,6 +1378,7 @@ export function createBrowser(deps: BrowserDeps) {
     forget,
     /** Whether this aina has a browser program, reachable now or not. */
     exists: link !== null,
+    settingsChanged,
     /** An admin changed what is open inside the network: connections it no longer covers end now. */
     addressesChanged(addresses: readonly OpenedAddress[]) {
       if (link?.connected) void quietly(link.ask('open_addresses', { addresses }))

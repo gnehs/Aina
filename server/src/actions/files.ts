@@ -68,7 +68,7 @@ export type FileDeps = {
   readonly aina: AinaDb
   readonly gate: Gate
   readonly paths: DataPaths
-  readonly siteUrl: string
+  readonly siteUrl: () => string
   readonly limits: FileLimits
   readonly now: () => Date
   readonly freeBytes: (dir: string) => number
@@ -374,7 +374,7 @@ export function createFiles(deps: FileDeps) {
       const link = { hash: sha256(secret), grantee, replaces: input.replaces }
       const { folder, name } = input
       const r = open(h, meta, { folder, name, size: null, maxBytes, sha256: input.sha256, link }, filePolicy.linkMs)
-      const url = `${deps.siteUrl}/api/files/put/${h.project.id}/${r.id}/${secret}`
+      const url = `${deps.siteUrl()}/api/files/put/${h.project.id}/${r.id}/${secret}`
       return { url, expiresAt: r.expiresAt, maxBytes }
     },
 
@@ -384,7 +384,7 @@ export function createFiles(deps: FileDeps) {
       const g = granteeOf(h.session) ?? fail.notFound()
       const e = now().getTime() + filePolicy.linkMs
       const body = base64url(JSON.stringify({ p: h.project.id, f: v.fileId, v: v.version, h: v.sha256, g, e }))
-      const url = `${deps.siteUrl}/api/files/get/${body}.${signature(body)}`
+      const url = `${deps.siteUrl()}/api/files/get/${body}.${signature(body)}`
       return { url, expiresAt: new Date(e).toISOString(), ...v }
     },
 

@@ -8,6 +8,8 @@
 
 import type { FindStep, Found, Trouble, Under } from '../core/browse-view'
 import type { OpenedAddress } from '../core/reach'
+import type { SettingTexts } from '../core/settings'
+import type { Told } from '../programs/config'
 import { type Asked, type EventOf, ProgramFailure } from '../programs/wire'
 import type { AppAnswer, AppRequest, AppTicket } from './app-requests'
 import type { AgentLook, AgentSeen, DevtoolsAnswer, DevtoolsWant } from './devtools-types'
@@ -199,8 +201,12 @@ export type Requests = {
       /** It was told no address of Aina's, or one it cannot read, so it could not keep pages away from it. */
       readonly problem: 'no_address' | null
       readonly graphics: GraphicsReport
+      /** What the program's own environment says of the settings. */
+      readonly given: SettingTexts
     }
   }
+  /** The settings as an admin has them now. What runs is not closed for it. */
+  configure: { in: Told; out: object }
   /** What an admin opened inside the network, as of now. Connections it no longer covers end. */
   open_addresses: { in: { addresses: readonly OpenedAddress[] }; out: object }
   tabs: { in: { profile: ProfileKey }; out: { running: boolean; tabs: readonly TabInfo[] } }

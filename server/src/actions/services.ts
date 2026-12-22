@@ -45,6 +45,7 @@ import type { Deletion } from './deletion'
 import type { Exports } from './exports'
 import type { Files } from './files'
 import type { Secrets } from './secrets'
+import { type SettingsAdmin, ssoConnection } from './settings'
 import { createSharing, type TokenIssuer } from './sharing'
 import { refuseSimilarName } from './similar'
 import type { Starters } from './starters'
@@ -71,14 +72,14 @@ export type CredentialOps = {
   /** The account's current password, counted by the login throttle. */
   checkPassword(userId: UserId, password: string): Promise<'ok' | 'wrong' | { readonly retryAfterMs: number }>
   /** null when this Aina's address cannot use passkeys (plain HTTP that is not localhost). */
-  readonly passkeys: {
+  readonly passkeys: () => {
     readonly rpId: string
     options(account: { userId: UserId; username: string; displayName: string }): Promise<PasskeyCreationOptions>
     /** Verifies a registration for this account and stores the passkey. False when it does not verify. */
     register(userId: UserId, response: unknown, name: string): Promise<boolean>
   } | null
-  /** null when AINA_OIDC_ISSUER is not set. The client secret is not here, so no action can return it. */
-  readonly sso: {
+  /** null while SSO is not set up. The client secret is not here, so no action can return it. */
+  readonly sso: () => {
     readonly issuer: string
     readonly name: string
     readonly group: string | null
@@ -113,8 +114,9 @@ export type ServiceDeps = {
   readonly connect: ConnectDesk
   readonly automation: Automation
   readonly secrets: Secrets
-  /** Where people and agents reach this Aina (AINA_ORIGIN, else localhost), without a trailing slash. */
-  readonly siteUrl: string
+  readonly settings: SettingsAdmin
+  /** Where people and agents reach this Aina now, without a trailing slash. */
+  readonly siteUrl: () => string
 }
 
 export function snapshotOf(aina: AinaDb, actor: Actor): ActorSnapshot {
@@ -386,9 +388,13 @@ export function createServices(deps: ServiceDeps) {
     },
   }
 
-  const { sso } = credentials
-  const onlySso = () => ssoOnly(aina, sso?.issuer ?? null)
-  const linkOf = (userId: UserId) => (sso ? aina.identities.ofUser(sso.issuer, userId) : null)
+  /** Asked each time, as admins change it while the server runs. */
+  const ssoNow = credentials.sso
+  const onlySso = () => ssoOnly(aina, ssoNow()?.issuer ?? null)
+  const linkOf = (userId: UserId) => {
+    const sso = ssoNow()
+    return sso ? aina.identities.ofUser(sso.issuer, userId) : null
+  }
 
   /** The ways the person could log in with today, not counting one-time links. */
   const waysIn = (userId: UserId) => {
@@ -404,6 +410,7 @@ export function createServices(deps: ServiceDeps) {
     read(session: Session) {
       const user = aina.user(humanOf(session).userId) ?? fail.notFound()
       const link = linkOf(user.id)
+      const sso = ssoNow()
       return {
         /** null when this Aina has no SSO. */
         sso: sso && {
@@ -420,7 +427,7 @@ export function createServices(deps: ServiceDeps) {
         hasPassword: user.hasPassword,
         passwordLogin: aina.setting('password_login') === 'on',
         /** null when passkeys cannot be used at this address. */
-        rpId: credentials.passkeys?.rpId ?? null,
+        rpId: credentials.passkeys()?.rpId ?? null,
         /** The WebAuthn user handle, base64url, for the browser's credential-sync signals. */
         userHandle: Buffer.from(user.id).toString('base64url'),
         passkeys: aina.passkeysOf(user.id).map((p) => ({
@@ -466,13 +473,13 @@ export function createServices(deps: ServiceDeps) {
 
     passkeyOptions(session: Session) {
       const user = aina.user(humanOf(session).userId) ?? fail.notFound()
-      const passkeys = credentials.passkeys ?? fail.notAllowed(text.rules.passkeysUnavailable)
+      const passkeys = credentials.passkeys() ?? fail.notAllowed(text.rules.passkeysUnavailable)
       return passkeys.options({ userId: user.id, username: user.username ?? user.id, displayName: user.name })
     },
 
     async addPasskey(session: Session, response: unknown) {
       const actor = humanOf(session)
-      const passkeys = credentials.passkeys ?? fail.notAllowed(text.rules.passkeysUnavailable)
+      const passkeys = credentials.passkeys() ?? fail.notAllowed(text.rules.passkeysUnavailable)
       const device = aina.loginsOf(actor.userId).find((l) => l.id === actor.loginId)?.device ?? text.auth.unknownDevice
       if (!(await passkeys.register(actor.userId, response, device)))
         fail.notAllowed(text.rules.passkeyRegistrationFailed)
@@ -519,8 +526,22 @@ export function createServices(deps: ServiceDeps) {
   }
   const ssoConfirmed = (actor: { userId: UserId; loginId: LoginId }) => {
     const login = aina.loginsOf(actor.userId).find((l) => l.id === actor.loginId)
+    const sso = ssoNow()
     if (!sso || login?.method !== 'sso' || !linkOf(actor.userId)) return false
+    // It has to have been with the identity service and the client as they are now.
+    const changed = aina.settings.changedAt(ssoConnection)
+    if (changed && Date.parse(login.createdAt) <= Date.parse(changed)) return false
     return !isPast(Date.parse(login.createdAt) + sso.confirmedForMs, Date.now())
+  }
+  /** For the settings that have an action of their own: the others write theirs in store/server-settings.ts. */
+  const changedSetting = (by: UserId, change: Omit<Parameters<AinaDb['settings']['note']>[0], 'at'>) =>
+    aina.settings.note({ ...change, at: new Date().toISOString() }, { userId: by, name: aina.user(by)?.name ?? by })
+  function noted(by: UserId, key: string, was: boolean, is: boolean, set: () => void) {
+    aina.transaction(() => {
+      set()
+      if (was === is) return
+      changedSetting(by, { key, change: 'set', before: was ? 'on' : 'off', after: is ? 'on' : 'off' })
+    })
   }
   const targetOf = (userId: UserId) => aina.user(userId) ?? fail.notFound()
 
@@ -629,6 +650,7 @@ export function createServices(deps: ServiceDeps) {
     /** How SSO is set up, what is still open about it, and the directory SCIM keeps. */
     ssoStatus(session: Session) {
       const actor = adminOf(session)
+      const sso = ssoNow()
       if (!sso) return { sso: null }
       const token = aina.scimToken.current(sso.issuer)
       const people = aina.directory.people(sso.issuer)
@@ -646,7 +668,7 @@ export function createServices(deps: ServiceDeps) {
           /** Enabled accounts that SSO-only would leave without a way in. */
           unlinked: aina.users().flatMap((u) => (u.disabled || linkOf(u.id) ? [] : [u.name])),
           scim: {
-            endpoint: `${deps.siteUrl}/scim/v2`,
+            endpoint: `${deps.siteUrl()}/scim/v2`,
             token: token && {
               createdBy: aina.user(token.createdBy)?.name ?? token.createdBy,
               createdAt: token.createdAt,
@@ -670,21 +692,24 @@ export function createServices(deps: ServiceDeps) {
      */
     setSsoOnly(session: Session, only: boolean) {
       const actor = adminOf(session)
-      const { issuer, name } = sso ?? fail.notAllowed(text.rules.ssoNotSetUp)
+      const { issuer, name } = ssoNow() ?? fail.notAllowed(text.rules.ssoNotSetUp)
       if (only && !ssoConfirmed(actor)) fail.notAllowed(text.rules.ssoOnlyNeedsLogin(name))
-      aina.setSetting('sso_only', only ? issuer : '')
+      noted(actor.userId, 'login.sso_only', onlySso(), only, () => aina.setSetting('sso_only', only ? issuer : ''))
       return admin.ssoStatus(session)
     },
 
     issueScimToken(session: Session) {
       const actor = adminOf(session)
-      const { issuer } = sso ?? fail.notAllowed(text.rules.ssoNotSetUp)
-      return { token: credentials.issueScimToken(issuer, actor.userId), endpoint: `${deps.siteUrl}/scim/v2` }
+      const { issuer } = ssoNow() ?? fail.notAllowed(text.rules.ssoNotSetUp)
+      const token = credentials.issueScimToken(issuer, actor.userId)
+      changedSetting(actor.userId, { key: 'login.scim_token', change: 'replaced', before: null, after: null })
+      return { token, endpoint: `${deps.siteUrl()}/scim/v2` }
     },
 
     revokeScimToken(session: Session) {
-      adminOf(session)
+      const actor = adminOf(session)
       if (!aina.scimToken.revoke()) fail.notFound()
+      changedSetting(actor.userId, { key: 'login.scim_token', change: 'cleared', before: null, after: null })
       return {}
     },
 
@@ -693,16 +718,19 @@ export function createServices(deps: ServiceDeps) {
      * and every enabled account to have a passkey or an SSO link already.
      */
     updateSettings(session: Session, input: { passwordLogin: boolean }) {
-      adminOf(session)
+      const actor = adminOf(session)
       aina.transaction(() => {
         if (!input.passwordLogin) {
-          if (!credentials.passkeys && !sso) fail.notAllowed(text.rules.passwordOffNeedsPasskeys)
-          const hasAnother = (id: UserId) =>
-            (credentials.passkeys !== null && aina.passkeysOf(id).length > 0) || linkOf(id) !== null
+          const passkeys = credentials.passkeys() !== null
+          if (!passkeys && !ssoNow()) fail.notAllowed(text.rules.passwordOffNeedsPasskeys)
+          const hasAnother = (id: UserId) => (passkeys && aina.passkeysOf(id).length > 0) || linkOf(id) !== null
           const without = aina.users().filter((u) => !u.disabled && !hasAnother(u.id))
           if (without.length) fail.notAllowed(text.rules.passwordOffWithoutPasskey(without.map((u) => u.name)))
         }
-        aina.setSetting('password_login', input.passwordLogin ? 'on' : 'off')
+        const was = aina.setting('password_login') === 'on'
+        noted(actor.userId, 'login.password', was, input.passwordLogin, () =>
+          aina.setSetting('password_login', input.passwordLogin ? 'on' : 'off'),
+        )
       })
       return admin.settings(session)
     },
@@ -768,7 +796,7 @@ export function createServices(deps: ServiceDeps) {
     issueToken: credentials.issueToken,
     connect: deps.connect,
     allowBrowser: deps.browser.account.letIn,
-    mcpUrl: `${deps.siteUrl}/mcp`,
+    mcpUrl: () => `${deps.siteUrl()}/mcp`,
   })
 
   const appAccess = createAppAccess({ aina, stores, apps: deps.apps })
@@ -810,6 +838,7 @@ export function createServices(deps: ServiceDeps) {
       addresses: deps.addresses,
       automation: deps.automation.account,
       secrets: deps.secrets.account,
+      settings: deps.settings,
     },
   }
 }

@@ -27,7 +27,8 @@ import {
 } from './passkeys'
 import { type Argon2Queue, passwordLogin, passwordLoginEnabled } from './passwords'
 import { hashToken } from './session'
-import { localPath, type Sso, type SsoOutcome, type SsoPurpose, ssoPolicy } from './sso'
+import { localPath, type SsoOutcome, type SsoPurpose, ssoPolicy } from './sso'
+import type { SsoNow } from './sso-now'
 
 const InvitePayload = z.object({
   inviteId: z.string(),
@@ -53,33 +54,36 @@ const parsePayload = <T>(schema: z.ZodType<T>, payload: string | null): T | null
 export function createWebAuth(
   aina: AinaDb,
   opts: {
-    readonly rp: RelyingParty | null
+    /** null when no address Aina is opened at can use passkeys. Asked each time, as all settings are. */
+    readonly rp: () => RelyingParty | null
     readonly limits: Limits
     readonly argon2: Argon2Queue
-    /** null when AINA_OIDC_ISSUER is not set. */
-    readonly sso: Sso | null
+    readonly sso: SsoNow
     readonly via?: Via
   },
 ) {
-  const { limits, argon2, sso } = opts
+  const { limits, argon2 } = opts
   const via: Via = opts.via ?? { kind: 'web' }
   /** Every ceremony asks these, invites and resets included, so SSO-only closes them all at once. */
-  const onlySso = () => ssoOnly(aina, sso?.config.issuer ?? null)
+  const onlySso = () => ssoOnly(aina, opts.sso.now()?.config.issuer ?? null)
   const passwordOn = () => passwordLoginEnabled(aina) && !onlySso()
-  const relyingParty = () => (onlySso() ? null : opts.rp)
+  const relyingParty = () => (onlySso() ? null : opts.rp())
 
-  const startSso = async (origin: string, purpose: SsoPurpose) =>
+  const startSso = async (origin: string, purpose: SsoPurpose, sso = opts.sso.now()) =>
     sso ? ((await sso.start(purpose, origin)) ?? ('unavailable' as const)) : null
 
   return {
     session: (secret: string) => sessionFromLogin(aina, secret, via),
     /** Which ways of logging in the login page should offer. */
-    methods: () => ({
-      password: passwordOn(),
-      passkey: relyingParty() !== null,
-      sso: sso ? { name: sso.config.name } : null,
-      ssoOnly: onlySso(),
-    }),
+    methods() {
+      const sso = opts.sso.now()
+      return {
+        password: passwordOn(),
+        passkey: relyingParty() !== null,
+        sso: sso ? { name: sso.config.name } : null,
+        ssoOnly: onlySso(),
+      }
+    },
 
     /** The display name a login link would log in as, for the confirm page; null when unusable. */
     loginLinkName: (token: string) => linkAccount(aina, token, 'login')?.user.name ?? null,
@@ -202,6 +206,11 @@ export function createWebAuth(
     ssoLogin: (origin: string, input: { returnTo?: string | undefined; timezone: string }) =>
       startSso(origin, { kind: 'login', returnTo: localPath(input.returnTo), timezone: input.timezone }),
     ssoLink: (origin: string, loginId: LoginId) => startSso(origin, { kind: 'link', loginId }),
+    /** Settings an admin has not saved yet, tried by the login that wrote them (auth/sso-now.ts). */
+    async ssoTry(origin: string, loginId: LoginId, draft: string) {
+      const found = opts.sso.draft(draft, loginId)
+      return found ? startSso(origin, { kind: 'try', loginId, draft }, found.sso) : null
+    },
     async ssoInvite(origin: string, token: string, account: NewAccount) {
       const invite = openInvite(aina, token)
       if (!invite) return null
@@ -222,7 +231,7 @@ export function createWebAuth(
     ): Promise<SsoOutcome | null> {
       const actor = browser.login ? sessionFromLogin(aina, browser.login, via)?.actor : null
       const login = actor?.kind === 'human' ? { id: actor.loginId, userId: actor.userId } : null
-      return sso ? sso.complete(query, { flow: browser.flow, login, client }) : null
+      return opts.sso.complete(query, { flow: browser.flow, login, client })
     },
     ssoFlowMaxAge: Math.floor(ssoPolicy.flowMs / 1000),
 

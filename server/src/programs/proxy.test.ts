@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { range } from '../core/ip'
 import type { OpenedAddress, Refusal, Target } from '../core/reach'
 import { isPublicAddress, mayBeOpened, readGateways } from './address'
-import { networkFrom } from './config'
+import { everyOwnName } from './config'
 import type { Lookup, Unreachable } from './dial'
 import { type ProxyServer, startProxy } from './proxy'
 import { createReach, type OwnName, ownNames } from './reach'
@@ -95,7 +95,7 @@ describe('proxy', () => {
   }
   type Rules = Lookup & {
     allowPrivate?: string[]
-    own?: OwnName[]
+    own?: readonly OwnName[]
     sites?: () => string[] | null
     opened?: () => OpenedAddress[]
     onRefused?: (target: string, why: Refusal) => void
@@ -230,7 +230,7 @@ describe('proxy', () => {
 
   test('no address of Aina’s, or one that cannot be read, counts as knowing none', () => {
     const known = (AINA_ORIGIN?: string) =>
-      createReach({ allowPrivate: [], ...networkFrom({ AINA_ORIGIN, AINA_PORT: '3000' }) }).knowsAina()
+      createReach({ allowPrivate: [], own: everyOwnName({ AINA_ORIGIN, AINA_PORT: '3000' }, '') }).knowsAina()
     expect(known('https://aina.test, http://10.0.0.5:3000')).toBe(true)
     for (const unclear of [undefined, '', ' , ', 'aina.test', 'aina.test:3000', 'https://aina.test,nas:3000']) {
       expect([unclear, known(unclear)]).toEqual([unclear, false])
@@ -322,8 +322,9 @@ describe('proxy', () => {
 
     test('never where Aina answers, however the address is written, nor when its name cannot be looked up', async () => {
       let where: () => string[] = () => ['10.1.2.3']
+      const own = ownNames('http://aina.test:3000', 'http://[fd12:0::5]:3000')
       const reach = createReach({
-        own: ownNames('http://aina.test:3000', 'http://[fd12:0::5]:3000'),
+        own,
         allowPrivate: [],
         mayOpen: () => true,
         resolve: async (host) => (host === 'aina.test' ? where() : [host]),

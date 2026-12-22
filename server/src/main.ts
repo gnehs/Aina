@@ -1,11 +1,11 @@
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { serveStatic } from '@hono/bun'
-import { outboundFrom } from './actions/outbound'
-import { bodyLimit, isUpload } from './adapters/body'
+import { isSafeIssuer } from './actions/settings'
+import { isUpload } from './adapters/body'
 import type { LiveHandler } from './adapters/live'
 import { webApp } from './adapters/static'
-import { configFromEnv, openAina, publicUrl, ssoFromEnv } from './app'
+import { configFromEnv, openAina } from './app'
 import { loginPolicy } from './auth/logins'
 import { text } from './core/text'
 import { isolates } from './isolate/pool'
@@ -14,23 +14,16 @@ import { isolates } from './isolate/pool'
 const config = configFromEnv()
 const webDist = join(import.meta.dir, '..', '..', 'web', 'dist')
 
-const sso = ssoFromEnv()
-const aina = openAina(config.dataDir, {
-  ...config,
-  sso,
-  masterKey: process.env,
-  outbound: outboundFrom(process.env),
-  browser: process.env,
-  terminal: process.env,
-})
+const aina = openAina(config.dataDir, { ...config, env: process.env })
 // Requests are handled after this module has run, so `app` exists by the first one; it needs the
 // port actually bound (PORT=0 picks one) to know this machine's own addresses.
 const server = Bun.serve({
   port: config.port,
   // Bun drops a request that is quiet for 10 seconds; one that waits for an isolate may take longer.
   idleTimeout: 60,
-  // For uploads. Bodies of every other route are limited where adapters/http.ts reads them.
-  maxRequestBodySize: Math.max(config.fileLimits.maxFileBytes, bodyLimit.signedIn),
+  // No limit of its own: this one cannot change while it runs. An upload is counted as it is written, against
+  // the setting of that moment, and every other body where adapters/http.ts reads it.
+  maxRequestBodySize: Number.MAX_SAFE_INTEGER,
   fetch(request, bun) {
     const address = bun.requestIP(request)
     // Reading a large upload back to hash it can be quiet for longer than idleTimeout.
@@ -63,16 +56,16 @@ const app = aina.http({
   port,
 })
 console.log(`aina listening on http://localhost:${port} (data: ${config.dataDir})`)
-if (!config.origins) console.log(text.cli.localOnly(port))
-if (sso && !/^https:|^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(sso.issuer))
-  console.warn(text.cli.insecureOidcIssuer(sso.issuer))
+if (!aina.settings.value('origins').length) console.log(text.cli.localOnly(port))
+const issuer = aina.settings.value('sso.issuer')
+if (issuer && !isSafeIssuer(issuer)) console.warn(text.cli.insecureOidcIssuer(issuer))
 
 // Whether children that open other people's files can reach ours: the databases and keys next to them. When
 // they can, the features that need them stay off and the log says why. Everything else works.
 const own = readdirSync(config.dataDir, { withFileTypes: true }).filter((f) => f.isFile())
 void isolates.check(own.map((f) => join(config.dataDir, f.name)))
 
-const setup = aina.setupLink(publicUrl(config, port))
+const setup = aina.setupLink()
 if (setup) console.log(`${text.cli.setupLink(loginPolicy.linkMs / 60_000)}\n${setup}`)
 
 // Automatic restore points. The schedule keeps its state in each project's log.db, so a restart picks up
@@ -91,6 +84,14 @@ const sweepTimer = setInterval(sweepUploads, 5 * 60_000)
 const clearDeleted = () => aina.deletion.settle().catch((e) => console.error(text.cli.sweepFailed, e))
 void clearDeleted()
 const deletedTimer = setInterval(clearDeleted, 5 * 60_000)
+/** What `bun run --cwd server settings` changed meanwhile, in a process of its own. */
+const followSettings = setInterval(() => {
+  try {
+    if (aina.settings.follow()) for (const problem of aina.settings.problems()) console.warn(problem)
+  } catch (e) {
+    console.error(text.cli.settingsNotRead, e)
+  }
+}, 1_000)
 void aina.browser.tidy()
 void aina.terminal.tidy()
 
@@ -120,6 +121,7 @@ async function shutdown() {
   clearInterval(sweepTimer)
   clearInterval(deletedTimer)
   clearInterval(automationTimer)
+  clearInterval(followSettings)
   // First, and beside the drain: agents' calls end with it, and no Chromium or command may be left behind.
   const browserGone = aina.browser.stop().catch((e) => console.error(text.cli.browserStopFailed, e))
   const terminalGone = aina.terminal.stop().catch((e) => console.error(text.cli.terminalStopFailed, e))

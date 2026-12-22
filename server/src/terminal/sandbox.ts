@@ -45,6 +45,13 @@ export type Place = {
   close(): Promise<void>
 }
 export type Exit = Omit<ProxyOptions, 'socket'>
+/** What the settings say of a place. */
+export type Given = {
+  /** How many processes it may have. Asked for each command. */
+  readonly processes: () => number
+  /** null: the system's own. */
+  readonly timeZone: string | null
+}
 
 /** One word of a shell script, whatever is in it. */
 export const quoted = (s: string) => `'${s.replaceAll("'", "'\\''")}'`
@@ -53,7 +60,7 @@ export type Sandbox = {
   readonly kind: 'linux' | 'macos'
   /** Tries every promise this program makes about projects. Without them there is no terminal. */
   check(): Promise<{ readonly problem: Problem; readonly detail: string } | null>
-  open(project: string, exit: Exit): Promise<Place>
+  open(project: string, exit: Exit, given: Given): Promise<Place>
   /** The folders there are. */
   projects(): readonly string[]
   /** false when something of the project still runs: the folder then stays. */
@@ -70,7 +77,7 @@ export function commonEnv(
   home: string,
   proxyPort: number,
   devPort: number,
-  kit: string | null,
+  { kit, timeZone }: { readonly kit: string | null; readonly timeZone: string | null },
 ): Record<string, string> {
   const proxy = `http://127.0.0.1:${proxyPort}`
   const direct = 'localhost,127.0.0.1,::1'
@@ -95,7 +102,7 @@ export function commonEnv(
     PIP_DISABLE_PIP_VERSION_CHECK: '1',
     // Bun looks no further than a folder it may not list, as the one above every project's is.
     ...(kit ? { NODE_PATH: kit } : {}),
-    ...(process.env.TZ ? { TZ: process.env.TZ } : {}),
+    ...(timeZone ? { TZ: timeZone } : {}),
   }
 }
 

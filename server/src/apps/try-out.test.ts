@@ -188,6 +188,8 @@ function program() {
   const dropped: string[] = []
   const listed: string[] = []
   const link: Link = {
+    rest: () => undefined,
+    wake: () => undefined,
     async ask(name, input, body) {
       const i = input as Requests['navigate']['in'] & Requests['app_answer']['in'] & Requests['take_file']['in']
       const tab = `t${opened.length + 1}`

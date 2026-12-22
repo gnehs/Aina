@@ -26,8 +26,10 @@ import {
 import type { HangUp } from '../core/live'
 import { Picture } from '../core/picture'
 import { type Refusal, readSite, siteCovers } from '../core/reach'
+import type { SettingTexts } from '../core/settings'
 import { text } from '../core/text'
 import type { Gate, Handle, Mode } from '../gate/gate'
+import type { Told } from '../programs/config'
 import { isGone } from '../programs/link'
 import { ProgramFailure } from '../programs/wire'
 import type { AinaDb } from '../store/aina-db'
@@ -73,7 +75,7 @@ export const terminalPolicy = {
   retryMs: [1_000, 60_000],
 } as const
 
-export type TerminalNotReady = 'off' | 'no_program' | 'closed' | Problem
+export type TerminalNotReady = 'off' | 'absent' | 'no_program' | 'closed' | Problem
 
 /** What aina tells the program about a command, to get back with it: also after aina was restarted. */
 type Tag = {
@@ -153,7 +155,13 @@ export type TerminalDeps = {
   readonly repo: (h: Handle) => Promise<string | null | undefined>
   /** git over HTTP, the same as from outside, in the name of whoever was handed `grantee`. null: they no longer may. */
   readonly git: (grantee: Grantee, project: ProjectId, request: Request, path: string) => Promise<Response | null>
-  readonly connect: (onEvent: (e: TerminalEvent) => void, onClose: () => void) => Link | 'off'
+  /** `absent`: there is no program here, nor a way to start one. */
+  readonly connect: (onEvent: (e: TerminalEvent) => void, onClose: () => void) => Link | 'absent'
+  /** Whether an admin wants it offered, and what else they set: asked again at `settingsChanged`. */
+  readonly on: () => boolean
+  readonly told: () => Told
+  /** Whether a project has a working folder. */
+  readonly hasFolder: (project: ProjectId) => boolean
   readonly log: (message: string) => void
 }
 
@@ -170,8 +178,8 @@ export function createTerminal(deps: TerminalDeps) {
   const sealKey = aina.serverKey('terminal-command', () => randomBytes(32).toString('hex'))
   const desks = new Map<ProjectId, Desk>()
   const reached = deps.connect(onEvent, onClose)
-  const link = reached === 'off' ? null : reached
-  let why: TerminalNotReady | null = link ? null : 'off'
+  const link = reached === 'absent' ? null : reached
+  let why: TerminalNotReady | null = link ? null : 'absent'
   let known: Requests['hello']['out'] | null = null
   let asked = 0
 
@@ -192,20 +200,74 @@ export function createTerminal(deps: TerminalDeps) {
   // ——— The program ———
 
   async function check(): Promise<TerminalNotReady | null> {
-    if (!link || why === 'closed') return why
+    if (!link || isShut()) return why
     if (known && link.connected) return why
     if (why !== null && Date.now() - asked < 5_000) return why
     asked = Date.now()
     try {
-      known = (await link.ask('hello', {})).value
-      why = known.problem
+      const { value } = await link.ask('hello', {})
+      if (isShut()) return why
+      known = value
+      why = value.problem
       void told()
       if (!why) tidied = tidy(link).catch((e) => report('tidying', e))
     } catch {
       known = null
-      why = 'no_program'
+      if (!isShut()) why = 'no_program'
     }
     return why
+  }
+  const isOff = () => why === 'off'
+  const isShut = () => isOff() || why === 'closed'
+  if (link && !deps.on()) {
+    link.rest()
+    why = 'off'
+  }
+
+  /** Switched off, every command ends, and its end is written down. The projects' folders stay. */
+  async function applySettings() {
+    if (!link || why === 'closed') return
+    if (!deps.on()) {
+      if (isOff()) return
+      why = 'off'
+      await endAll(link)
+      link.rest()
+      for (const desk of desks.values()) changed(desk)
+      return
+    }
+    if (isOff()) {
+      why = null
+      link.wake()
+      await check()
+      for (const desk of desks.values()) changed(desk)
+    } else if (link.connected) {
+      await quietly(link.ask('configure', deps.told()))
+      known = (await link.ask('hello', {}).catch(() => null))?.value ?? null
+    }
+  }
+  /** One after the other: switched on again while its commands still end, it has to have ended first. */
+  let applying = Promise.resolve()
+  function settingsChanged(): Promise<void> {
+    applying = applying.then(applySettings).catch((e) => report('changed settings', e))
+    return applying
+  }
+  /** In turn with the settings, so that it is not switched on or off halfway. */
+  function whileOff(work: () => Promise<void>): Promise<void> {
+    const done = applying.then(async () => {
+      if (!link || !isOff()) return
+      link.wake()
+      await work().finally(() => link.rest())
+    })
+    applying = done.catch(() => undefined)
+    return done
+  }
+  async function endAll(from: Link) {
+    const open = [...desks.values()].filter((d) => runningOf(d).length > 0)
+    if (from.connected) {
+      await Promise.all(open.map((d) => quietly(from.ask('stop_project', { project: d.projectId }))))
+    }
+    // The program that ran these is gone, or did not say.
+    for (const d of open) for (const { info } of runningOf(d)) take(d, { ...info, written: 0, end: lostNow() })
   }
 
   /**
@@ -227,7 +289,7 @@ export function createTerminal(deps: TerminalDeps) {
     words: Words = text.terminal.failures,
   ): Promise<Answer<N>> {
     const problem = await check()
-    if (!link || problem) return fail.notAllowed(text.terminal.notReady[problem ?? 'off'])
+    if (!link || problem) return fail.notAllowed(text.terminal.notReady[problem ?? 'absent'])
     try {
       return await link.ask(name, input, body)
     } catch (e) {
@@ -244,6 +306,7 @@ export function createTerminal(deps: TerminalDeps) {
     await p?.catch(() => undefined)
   }
 
+  const running = () => [...desks.values()].filter((d) => runningOf(d).length > 0).length
   const deskOf = (projectId: ProjectId): Desk => {
     let desk = desks.get(projectId)
     if (!desk) {
@@ -1013,6 +1076,8 @@ export function createTerminal(deps: TerminalDeps) {
       kind: 'linux' | 'macos' | null
       limits: Limits | null
       running: number
+      /** What the program's own environment says of its settings. null until it was reached. */
+      given: SettingTexts | null
     }> {
       const problem = await check()
       return {
@@ -1020,7 +1085,8 @@ export function createTerminal(deps: TerminalDeps) {
         detail: problem ? (known?.detail ?? '') : '',
         kind: problem ? null : (known?.kind ?? null),
         limits: problem ? null : (known?.limits ?? null),
-        running: [...desks.values()].filter((d) => runningOf(d).length > 0).length,
+        running: running(),
+        given: known?.given ?? null,
       }
     },
   }
@@ -1172,6 +1238,8 @@ export function createTerminal(deps: TerminalDeps) {
   }
 
   return {
+    /** In how many places something runs, without asking the program. */
+    running,
     project: {
       agent: agentSide,
       person: personSide,
@@ -1181,6 +1249,9 @@ export function createTerminal(deps: TerminalDeps) {
     account,
     live,
     dev,
+    /** There is no program here, nor a way to start one. */
+    absent: link === null,
+    settingsChanged,
     /** An admin changed what is open inside the network: connections it no longer covers end now. */
     async addressesChanged() {
       await Promise.all([...desks.values()].map(rulesChanged)).catch((e) => report('changed addresses', e))
@@ -1193,14 +1264,20 @@ export function createTerminal(deps: TerminalDeps) {
     /**
      * The project was deleted: what runs in it ends, and its working folder goes. Only the program can delete
      * that: the files are another system user's, and what still runs there could lead aina astray. While it is
-     * away, or cannot end what runs, the folder stays, and this is asked again.
+     * away, or cannot end what runs, the folder stays, and this is asked again. Switched off, it is reached for
+     * this alone: deleting runs no command.
      */
     async forget(projectId: ProjectId) {
       const desk = desks.get(projectId)
       for (const v of [...(desk?.viewers ?? [])]) v.sink.end('not_allowed')
       desk?.viewers.clear()
       dev.forget(projectId)
-      if (!(await check())) await link?.ask('keep', { projects: aina.projectSummaries().map((p) => p.id) })
+      const clear = async () => {
+        await link?.ask('keep', { projects: aina.projectSummaries().map((p) => p.id) })
+      }
+      const problem = await check()
+      if (!problem) await clear()
+      else if (problem === 'off' && deps.hasFolder(projectId)) await whileOff(clear)
       desks.delete(projectId)
     },
     /** Whether this aina has a terminal program, reachable now or not. */
@@ -1208,12 +1285,7 @@ export function createTerminal(deps: TerminalDeps) {
     /** Ends every command and waits for that, so their ends are still written down. Before `close`. */
     async stop() {
       if (timer) clearInterval(timer)
-      const open = [...desks.values()].filter((d) => runningOf(d).length > 0)
-      if (link?.connected) {
-        await Promise.all(open.map((d) => quietly(link.ask('stop_project', { project: d.projectId }))))
-      }
-      // The program that ran these is gone, or did not say.
-      for (const d of open) for (const { info } of runningOf(d)) take(d, { ...info, written: 0, end: lostNow() })
+      if (link) await endAll(link)
       if (unwritten.size || unmoved) writeDown()
       leave()
       await link?.stop()

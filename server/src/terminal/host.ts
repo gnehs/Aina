@@ -8,10 +8,13 @@ import { join } from 'node:path'
 import { devLimits } from '../core/dev-limits'
 import { createRoom } from '../core/flow'
 import type { Refusal } from '../core/reach'
+import type { SettingTexts } from '../core/settings'
+import { nothingTold, type Told } from '../programs/config'
 import type { Lookup } from '../programs/dial'
-import { createReach, insideName, type OwnName } from '../programs/reach'
+import { createReach, insideName } from '../programs/reach'
 import { type Handlers, serveProgram } from '../programs/serve'
 import { type CheckedOut, checkedOut, checkoutScript } from './checkout'
+import type { Live } from './config'
 import { createDevClient, type DevClient, type DevLimits } from './dev'
 import { type Door, gitSettings, openDoor } from './door'
 import { answerBytes, type FileAnswer, type FileJob, readAnswer } from './files'
@@ -32,18 +35,18 @@ import {
 } from './protocol'
 import { familyOf, type OwnProcess, type Place, quoted, type Sandbox, signal } from './sandbox'
 
-export type HostConfig = Lookup & {
+export type HostConfig = Omit<Lookup, 'realDns'> & {
   readonly socket: string
   readonly workspaces: string
   readonly runtime: string
   readonly kit: string | null
-  readonly limits: Limits
   readonly outputBytes: number
   /** Ended commands kept for each project. */
   readonly kept: number
-  /** Below this much free space on the disk, commands that write are stopped. */
-  readonly minFreeMb: number
-  readonly own: readonly OwnName[]
+  /** What the program's own environment says of the settings. */
+  readonly given: SettingTexts
+  /** The settings, with what aina told last. */
+  readonly read: (told: Told) => Live
   readonly allowPrivate: readonly string[]
   /** What a refused connection reads. */
   readonly explain: (host: string, why: Refusal) => string
@@ -88,6 +91,8 @@ type Project = {
   checkingOut: { readonly head: string | null; readonly done: Promise<CheckedOut> } | null
   /** The process that does it. */
   checkoutPid: number | null
+  /** The limits when its place opened: it does not get less than that until the next time. */
+  promised: Limits | null
   closing: Promise<void> | null
   readonly commands: Map<string, Command>
   /** Let in, and not yet among the commands. */
@@ -147,10 +152,10 @@ function atMostEvery(ms: number, run: () => void) {
 export const isProjectId = (id: string) => /^prj_[0-9A-Z]{26}$/.test(id)
 
 export async function startHost(config: HostConfig, sandbox: Sandbox, log: (message: string) => void = console.error) {
-  const { limits } = config
+  let live = config.read(nothingTold)
   const projects = new Map<string, Project>()
   const transfers = new Map<string, Transfer>()
-  const reach = createReach(config)
+  const reach = createReach({ ...config, own: live.network.own, realDns: () => live.network.realDns })
   let doors = 0
   const broken: { problem: Problem; detail: string } | null = await sandbox.check()
   const problem = () => broken ?? (reach.knowsAina() ? null : { problem: 'no_address' as const, detail: '' })
@@ -174,6 +179,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
         movedAt: 0,
         checkingOut: null,
         checkoutPid: null,
+        promised: null,
         closing: null,
         commands: new Map(),
         starting: { command: 0, shell: 0 },
@@ -190,6 +196,9 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     }
     return p
   }
+  /** A lower limit does not end what was started under a higher one. */
+  const most = (p: Project, what: 'memoryMb' | 'diskMb' | 'processes') =>
+    Math.max(p.promised?.[what] ?? 0, live.limits[what])
   const failed = (p: Project) => (e: unknown) => log(`terminal ${p.id}: ${e instanceof Error ? e.message : String(e)}`)
   const running = (p: Project) => [...p.commands.values()].filter((c) => !c.info.end)
   const commandOf = (project: string, id: string): Command => {
@@ -205,14 +214,19 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     await p.closing
     p.usedAt = Date.now()
     if (!p.place) {
+      p.promised = live.limits
       const door = openDoorOf(p)
-      const opening = sandbox.open(p.id, {
-        ...reach.lookup,
-        inner: { host: insideName, socket: door.socket },
-        policy: reach.policy({ sites: () => p.rules.sites, opened: () => p.rules.opened }),
-        onRefused: ({ host, port }, why) => emit('refused', { project: p.id, host, port, why }),
-        explain: ({ host }, why) => config.explain(host, why),
-      })
+      const opening = sandbox.open(
+        p.id,
+        {
+          ...reach.lookup,
+          inner: { host: insideName, socket: door.socket },
+          policy: reach.policy({ sites: () => p.rules.sites, opened: () => p.rules.opened }),
+          onRefused: ({ host, port }, why) => emit('refused', { project: p.id, host, port, why }),
+          explain: ({ host }, why) => config.explain(host, why),
+        },
+        { processes: () => most(p, 'processes'), timeZone: live.timeZone },
+      )
       p.place = opening
       opening.catch((e) => {
         failed(p)(e)
@@ -313,6 +327,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       p.dev = null
       await Promise.all(open.map((c) => c.ended))
       p.place = null
+      p.promised = null
       p.usage = { ...p.usage, memoryMb: 0 }
       emit('usage', { project: p.id, ...p.usage })
     })().finally(() => {
@@ -355,7 +370,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     const cut = setRules(p, rules.rules, rules.rulesAt)
     await p.closing
     const now = running(p).filter((c) => c.info.kind === kind).length + p.starting[kind]
-    if (now >= limits.commands) {
+    if (now >= live.limits.commands) {
       await cut
       throw new TerminalFailure('busy')
     }
@@ -644,7 +659,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       p.usage = { ...p.usage, diskMb: Math.round(kb / 1024) }
       // Over the limit a project may still clean up. Only when it grows on does everything in it end, also
       // what left its command.
-      if (kb > limits.diskMb * 1024 && before && kb > before.kb) void closeProject(p, 'disk')
+      if (kb > most(p, 'diskMb') * 1024 && before && kb > before.kb) void closeProject(p, 'disk')
     })().finally(() => {
       p.measuring = null
       p.measuredAt = performance.now()
@@ -657,9 +672,9 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     const mb = 1024 * 1024
     const sum = (rooms: Iterable<Room>) => [...rooms].reduce((n, r) => n + r.bytes, 0)
     const fits = () => {
-      if (!p.disk || p.disk.kb * 1024 + sum(p.rooms) + bytes > limits.diskMb * mb) return false
+      if (!p.disk || p.disk.kb * 1024 + sum(p.rooms) + bytes > live.limits.diskMb * mb) return false
       const coming = [...projects.values()].flatMap((q) => [...q.rooms].filter((r) => r.endedAt === null))
-      return freeMb() * mb - sum(coming) - bytes >= config.minFreeMb * mb
+      return freeMb() * mb - sum(coming) - bytes >= live.minFreeMb * mb
     }
     if (!fits()) {
       // What is known may be old, and the project may just have cleaned up.
@@ -681,7 +696,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       p.usage = { ...p.usage, memoryMb }
       emit('usage', { project: p.id, ...p.usage })
     }
-    if (memoryMb > limits.memoryMb) {
+    if (memoryMb > most(p, 'memoryMb')) {
       const sizes = running(p).map((c) => {
         const family = familyOf(new Set([c.pid]), all)
         return { c, kb: family.reduce((n, q) => n + q.memoryKb, 0) }
@@ -693,17 +708,17 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     }
     const free = freeMb()
     const works = all.some((q) => q.pid !== place.keeper() && !p.helpers.has(q.pid))
-    if (free < config.minFreeMb && (running(p).length || works)) return closeProject(p, 'disk')
+    if (free < live.minFreeMb && (running(p).length || works)) return closeProject(p, 'disk')
     const { disk } = p
     const wrote = disk ? disk.freeMb - free : 0
     const due = performance.now() - p.measuredAt > Math.max(15_000, (disk?.tookMs ?? 0) * 20)
-    if (due || (disk && wrote > 64 && disk.kb / 1024 + wrote > limits.diskMb)) {
+    if (due || (disk && wrote > 64 && disk.kb / 1024 + wrote > most(p, 'diskMb'))) {
       measureDisk(p, place).catch(failed(p))
     }
 
     const active = p.watched || running(p).some((c) => c.info.kind === 'command')
     if (active) p.usedAt = Date.now()
-    else if (Date.now() - p.usedAt > limits.idleMinutes * 60_000) await closeProject(p, 'idle')
+    else if (Date.now() - p.usedAt > live.limits.idleMinutes * 60_000) await closeProject(p, 'idle')
   }
   const timer = setInterval(() => {
     for (const p of projects.values()) {
@@ -719,11 +734,24 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       kind: sandbox.kind,
       problem: problem()?.problem ?? null,
       detail: problem()?.detail ?? '',
-      limits,
+      limits: live.limits,
+      given: config.given,
     }),
+    async configure(told) {
+      live = config.read(told)
+      reach.learn(live.network.own)
+      // Aina may be somewhere else now, which the open connections have to be asked about.
+      await Promise.all(
+        [...projects.values()].map(async (p) => {
+          const place = await p.place?.catch(() => null)
+          await place?.recheck().catch(failed(p))
+        }),
+      )
+      return {}
+    },
     async run({ project, text, tag, author, minutes, ...rules }) {
       const p = projectOf(project)
-      const given = Math.min(minutes ?? limits.defaultMinutes, limits.maxMinutes)
+      const given = Math.min(minutes ?? live.limits.defaultMinutes, live.limits.maxMinutes)
       return infoOf(await start(p, 'command', { text, tag, author, minutes: given }, rules))
     },
     async shell({ project, tag, author, cols, rows, ...rules }) {

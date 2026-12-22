@@ -33,6 +33,7 @@
   "migrations/aina/0019_automation.sql": "c5757a9bd0b25c7980aaa5a43e8d65f8f164b8579809a5b89b717208372e50cb",
   "migrations/aina/0020_starter_projects.sql": "c072962a6e1ede04de95eab07e317e436223c714ec14aca3b5bce150b78214b2",
   "migrations/aina/0021_view_links.sql": "bda11b9b2badc721a8306fd5313a8087812ac95a36c864a48661f4f7530c2a89",
+  "migrations/aina/0022_setting_changes.sql": "1af3019be238180044df6a57feeb8f656729b955b70a9b291f6ac171637fd72c",
   "migrations/log/0001_init.sql": "1559f55ed037fd9daafe3ee45d63442ca7843d6bfbb8414c8d53e8d85db166b5",
   "migrations/log/0002_doc_embed_titles.sql": "cd104016f7a750c36d6b38f8656b14680a4969a1ac17d98941e74cbfcdf16e29",
   "migrations/log/0003_apps.sql": "882404713b932c60f29df2f6023d1b3c412b7253c317f3638d85cafb01e64473",

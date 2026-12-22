@@ -19,7 +19,7 @@ export type Policy = {
 export type Lookup = {
   readonly resolve?: (host: string) => Promise<readonly string[]>
   /** DNS servers to ask for the real address when this machine gives a stand-in. None: the name is refused. */
-  readonly realDns?: readonly string[]
+  readonly realDns?: () => readonly string[]
   readonly resolveReal?: (host: string) => Promise<readonly string[]>
 }
 export type DialOptions = Lookup & { readonly policy: Policy }
@@ -46,10 +46,14 @@ async function askServers(servers: readonly string[], host: string): Promise<rea
 export async function resolveWith(l: Lookup, host: string): Promise<readonly string[] | 'stand_in'> {
   const addresses = await (l.resolve ?? systemResolve)(host)
   if (isIP(host) || !addresses.some(isStandIn)) return addresses
-  const servers = l.realDns ?? []
+  const servers = l.realDns?.() ?? []
   if (!servers.length && !l.resolveReal) return 'stand_in'
   return (l.resolveReal ?? ((h) => askServers(servers, h)))(host)
 }
+
+/** Whether a connection already made is still one the policy allows, now that it may have changed: null, or why not. */
+export const refusedNow = async (policy: Policy, target: Target, address: string): Promise<Refusal | null> =>
+  policy.trusts(target) ? null : (policy.byName(target) ?? (await policy.byAddress(target, address)))
 
 const noName = (): never => {
   throw new Unreached('no_name')

@@ -53,7 +53,8 @@ export type AppDeps = {
   readonly aina: AinaDb
   readonly gate: Gate
   readonly paths: DataPaths
-  readonly siteUrl: string
+  /** It follows Aina's own addresses, which an admin may change. */
+  readonly siteUrl: () => string
   readonly now: () => Date
   /** Where npm is asked. Only tests have another place. */
   readonly npm?: string | undefined
@@ -323,7 +324,7 @@ export function createApps(deps: AppDeps) {
     return {
       level: access.level,
       /** Only the owner is given the link, and told what it shows. */
-      link: owner && link ? `${deps.siteUrl}${pathOf({ label, at: { kind: 'link', link: link.link } })}` : null,
+      link: owner && link ? `${deps.siteUrl()}${pathOf({ label, at: { kind: 'link', link: link.link } })}` : null,
       closesTo: owner && link ? link.closesTo : null,
       exposes,
       asksForMore: exposes.some((item) => item.added),
@@ -387,13 +388,13 @@ export function createApps(deps: AppDeps) {
         files: b.manifest.files,
         /** From npm, with the bytes of this version that are theirs. Largest first. */
         packages: b.packages,
-        previewUrl: `${deps.siteUrl}${pathOf({ label, at: { kind: 'preview', number: b.number } })}`,
+        previewUrl: `${deps.siteUrl()}${pathOf({ label, at: { kind: 'preview', number: b.number } })}`,
       }))
       return {
         nodeId,
         title: view.node(nodeId).title,
         basis: view.basis(),
-        repo: `${deps.siteUrl}/git/${h.project.id}.git`,
+        repo: `${deps.siteUrl()}/git/${h.project.id}.git`,
         branch: mainBranch,
         folder: folderOf(app),
         howTo: t.howTo(folderOf(app), here),
@@ -401,7 +402,7 @@ export function createApps(deps: AppDeps) {
         /** Where the app shows as it is being written, once `aina-dev` runs in its folder. */
         devUrl:
           here && atLeast(h.role, 'develop') && hasTerminal(view)
-            ? `${deps.siteUrl}${pathOf({ label, at: { kind: 'dev' } })}`
+            ? `${deps.siteUrl()}${pathOf({ label, at: { kind: 'dev' } })}`
             : null,
         /** Where its files are in the library now. People move and rename it, so the code never names it. */
         filesFolder: view.folderOfApp(nodeId),
@@ -414,7 +415,7 @@ export function createApps(deps: AppDeps) {
         },
         live: live && {
           ...describeBuild(live),
-          url: `${deps.siteUrl}${pathOf({ label, at: { kind: 'live' } })}`,
+          url: `${deps.siteUrl()}${pathOf({ label, at: { kind: 'live' } })}`,
         },
         versions,
         access: describeAccess(h, nodeId, label, live),
@@ -446,7 +447,7 @@ export function createApps(deps: AppDeps) {
       const place: AppPlace = { label, at: preview ? { kind: 'preview', number: build.number } : { kind: 'live' } }
       return {
         place,
-        base: `${deps.siteUrl}${pathOf(place)}`,
+        base: `${deps.siteUrl()}${pathOf(place)}`,
         build,
         title: h.view().node(nodeId).title,
         behind: latest !== null && latest.id !== build.id,
@@ -496,7 +497,7 @@ export function createApps(deps: AppDeps) {
       if (!latest || !isReady(latest)) return fail.notAllowed(t.issues.nothingToPublish)
       if (latest.id === app.live) return fail.notAllowed(t.issues.alreadyLive)
       builds.request(store, latest.id, { at: iso(), note, by: meta.actor })
-      return { buildId: latest.id, number: latest.number, url: `${deps.siteUrl}/p/${h.project.id}/n/${nodeId}` }
+      return { buildId: latest.id, number: latest.number, url: `${deps.siteUrl()}/p/${h.project.id}/n/${nodeId}` }
     },
 
     /** A version about to go live, kept from now on; and the number of the one that is live. */

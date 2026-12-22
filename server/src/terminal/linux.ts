@@ -66,11 +66,12 @@ const withoutTools = (detail: string): Sandbox => ({
   kill: () => undefined,
 })
 
+const probeProcesses = 50
+
 export function createLinux(opts: {
   readonly workspaces: string
   /** Sockets and scripts, not on the data disk. Root's, so no project can put a link there. */
   readonly runtime: string
-  readonly processes: number
   /** The packages every project finds (sandbox.ts), or null for none. */
   readonly kit: string | null
   /** This program, as started: it also is the bridge and the file helper. */
@@ -82,7 +83,7 @@ export function createLinux(opts: {
   const found = opts.tools ?? findTools()
   if ('missing' in found) return withoutTools(found.missing)
   const tools = found
-  const steps = createSteps(tools, opts.processes)
+  const steps = createSteps(tools)
   const open = new Set<number>()
 
   const runNow = ({ argv, cwd, env }: Start) =>
@@ -164,9 +165,9 @@ export function createLinux(opts: {
       : []
 
   /** Keeps the project's network while nothing else runs in it, and is the bridge to the way out. */
-  function startHolder(uid: number, socket: string, wayIn: string): Promise<ChildProcess> {
+  function startHolder(uid: number, processes: number, socket: string, wayIn: string): Promise<ChildProcess> {
     return new Promise((resolve, reject) => {
-      const { argv, cwd, env } = steps.apart(uid, [
+      const { argv, cwd, env } = steps.apart(uid, processes, [
         ...[...opts.self, '--bridge'],
         ...[socket, String(bridgePort)],
         ...[wayIn, String(devPort)],
@@ -213,14 +214,14 @@ export function createLinux(opts: {
         if (others.out !== 'secret') return no('not_apart', `a project's own files: ${others.err}`)
 
         const own = readlinkSync('/proc/self/ns/net')
-        const { argv, cwd, env } = steps.apart(probeA, [tools.bash, '-c', 'sleep 20'])
+        const { argv, cwd, env } = steps.apart(probeA, probeProcesses, [tools.bash, '-c', 'sleep 20'])
         const holder = Bun.spawn([...argv], { cwd, env, stdio: ['ignore', 'ignore', 'ignore'] })
         try {
           let problem: Problem | null = 'no_network'
           let seen = { ok: false, out: '', err: '' }
           for (let i = 0; i < 40 && problem === 'no_network'; i++) {
             await Bun.sleep(50)
-            seen = await run(steps.enter(probeA, holder.pid, [tools.bash, '-c', lookAround], system))
+            seen = await run(steps.enter(probeA, holder.pid, probeProcesses, [tools.bash, '-c', lookAround], system))
             // Until the holder has its own network, this still is the program's.
             problem = seen.ok ? apartProblem(seen.out, own) : 'no_network'
           }
@@ -234,7 +235,7 @@ export function createLinux(opts: {
       }
     },
 
-    async open(project, exit) {
+    async open(project, exit, given) {
       const uid = userOf(project)
       const home = realpathSync(join(opts.workspaces, project))
       await endUser(uid)
@@ -271,7 +272,7 @@ export function createLinux(opts: {
         if (child && child.exitCode === null && child.signalCode === null) return child
         // Of the commands that found it gone together, the first starts the new one for all.
         if (holder !== found) return held()
-        const next = startHolder(uid, socket, wayIn)
+        const next = startHolder(uid, given.processes(), socket, wayIn)
         holder = next
         try {
           const started = await next
@@ -301,7 +302,7 @@ export function createLinux(opts: {
         home,
         dev,
         env: {
-          ...commonEnv(home, bridgePort, devPort, opts.kit),
+          ...commonEnv(home, bridgePort, devPort, { kit: opts.kit, timeZone: given.timeZone }),
           PATH: [
             `${home}/.local/bin`,
             `${home}/.bun/bin`,
@@ -313,7 +314,7 @@ export function createLinux(opts: {
           const holder = (await held()).pid ?? 0
           // A project that closed its folder to itself could never open it again: the way in ends there.
           chmodSync(home, 0o700)
-          return steps.enter(uid, holder, argv, within)
+          return steps.enter(uid, holder, given.processes(), argv, within)
         },
         diskKb: () => folderKb(tools.du, home, system),
         started({ pid, exited }) {

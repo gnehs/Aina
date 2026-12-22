@@ -38,6 +38,8 @@ function program() {
     get connected() {
       return self.up
     },
+    rest: () => undefined,
+    wake: () => undefined,
     stop: async () => undefined,
   }
   return self
@@ -68,12 +70,13 @@ test('folders of projects that are gone go when the program is first reached, al
 }, 15_000)
 
 test('no terminal unless it is asked for by name, also where it could run', async () => {
-  for (const terminal of [{}, { AINA_TERMINAL: '1' }, { AINA_TERMINAL: 'on' }]) {
-    const w = createWorld(undefined, { terminal })
+  const { off, absent } = text.terminal.notReady
+  for (const env of [{}, { AINA_TERMINAL: '1' }, { AINA_TERMINAL: 'on' }]) {
+    const w = createWorld(undefined, { env })
     const ann = w.user('小安')
     const projectId = await w.createProject(ann)
     const state = await w.ok<{ problem: string }>(ann.session, 'terminal.state', { projectId })
-    expect(state.problem).toBe(text.terminal.notReady.off)
+    expect(state.problem).toBe(process.platform === 'darwin' ? off : absent)
     w.close()
   }
 })

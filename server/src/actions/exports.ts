@@ -26,7 +26,7 @@ export type ExportDeps = {
   readonly aina: AinaDb
   readonly gate: Gate
   readonly paths: DataPaths
-  readonly siteUrl: string
+  readonly siteUrl: () => string
   readonly now: () => Date
   readonly reserveBytes: number
   readonly freeBytes: (dir: string) => number
@@ -76,7 +76,9 @@ export function createExports(deps: ExportDeps) {
   }
 
   const project = {
-    siteUrl: deps.siteUrl,
+    get siteUrl() {
+      return deps.siteUrl()
+    },
 
     /** A folder to build in, removed when `work` ends however it ends. */
     async scratch<T>(h: Handle, work: (at: Scratch) => Promise<T>): Promise<T> {
@@ -107,7 +109,7 @@ export function createExports(deps: ExportDeps) {
       const body = base64url(
         JSON.stringify({ p: h.project.id, n: nodeId, id, o: owner, name, mime, size, h: sha256, g: grantee, e }),
       )
-      const url = `${deps.siteUrl}/api/exports/get/${body}.${signature(body)}`
+      const url = `${deps.siteUrl()}/api/exports/get/${body}.${signature(body)}`
       return { url, expiresAt: new Date(e).toISOString(), name, mime, size, sha256 }
     },
   }

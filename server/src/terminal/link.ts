@@ -1,5 +1,6 @@
 /** aina's end of the terminal program's socket. */
 import { join } from 'node:path'
+import { envFor, type Told } from '../programs/config'
 import { createLink as createProgramLink, type Answer as ProgramAnswer } from '../programs/link'
 import type { Events, Requests, TerminalEvent } from './protocol'
 
@@ -8,33 +9,32 @@ export type LinkOptions = {
   readonly socket: string | null
   readonly ownSocket: string
   readonly workspaces: string
-  /** What Aina answers to, as in AINA_ORIGIN: no command may reach it. */
-  readonly origins: string
+  /** The settings an admin changed, and what Aina answers to: said to the program each time it is reached. */
+  readonly told: () => Told
   readonly env: Readonly<Record<string, string | undefined>>
 }
 
-const passed = ['PATH', 'HOME', 'TMPDIR', 'TZ', 'AINA_DNS', 'AINA_BROWSER_DNS', 'AINA_PORT']
+const passed = [
+  ...['PATH', 'HOME', 'TMPDIR', 'AINA_PORT'],
+  ...['AINA_TERMINAL_RUNTIME', 'AINA_TERMINAL_KIT', 'AINA_TERMINAL_ALLOW_PRIVATE'],
+]
 
 export function createLink(
   opts: LinkOptions,
   onEvent: (e: TerminalEvent, body: Buffer) => void,
   onClose: () => void = () => undefined,
 ) {
-  const env: Record<string, string> = {}
-  for (const [k, v] of Object.entries(opts.env)) {
-    if (v && (passed.includes(k) || k.startsWith('AINA_TERMINAL_'))) env[k] = v
-  }
   return createProgramLink<Requests, Events>(
     {
       socket: opts.socket,
       ownSocket: opts.ownSocket,
       entry: join(import.meta.dir, 'main.ts'),
       env: {
-        ...env,
+        ...envFor('terminal', opts.env, passed),
         AINA_TERMINAL_SOCKET: opts.ownSocket,
         AINA_TERMINAL_WORKSPACES: opts.workspaces,
-        AINA_ORIGIN: opts.origins,
       },
+      greeting: () => [{ name: 'configure', input: opts.told() }],
     },
     onEvent,
     onClose,

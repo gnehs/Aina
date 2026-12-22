@@ -342,7 +342,7 @@ describe('commands', () => {
     const none = createWorld()
     const dan = none.user('小丹')
     const seen = await none.ok<State>(dan.session, 'terminal.state', { projectId: await none.createProject(dan) })
-    expect(seen.problem).toContain('沒有開啟終端機')
+    expect(seen.problem).toContain('沒有終端機服務')
     none.close()
   })
 })

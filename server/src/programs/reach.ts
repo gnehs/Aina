@@ -42,6 +42,7 @@ const askAgainMs = 5_000
  */
 export function createReach(
   opts: Lookup & {
+    /** What is known at the start. `learn` adds to it. */
     readonly own: readonly OwnName[]
     /** `host:port`, from how the program was started. Beats every other rule. */
     readonly allowPrivate: readonly string[]
@@ -53,8 +54,11 @@ export function createReach(
   const own = new Map<string, OwnName>()
   /** Where each of Aina's names led when it last led anywhere: a failed lookup does not open Aina. */
   const led = new Map<string, readonly string[]>()
+  /** Whether what was said last could be read. */
+  let told = false
   let asked: { until: number; done: Promise<void> } | null = null
   function learn(names: readonly OwnName[]) {
+    told = names.length > 0
     for (const o of names) own.set(`${o.host} ${o.port}`, o)
     asked = null
   }
@@ -76,10 +80,13 @@ export function createReach(
   }
 
   return {
-    /** More addresses of Aina's. They count from the next connection on; open ones have to be rechecked. */
+    /**
+     * Where Aina is now. It counts from the next connection on; open ones have to be rechecked. None: it was
+     * not said, or could not be read.
+     */
     learn,
-    /** Without one address of Aina's, nothing here can keep anything away from it. */
-    knowsAina: () => own.size > 0,
+    /** Without every address of Aina's, nothing here can keep anything away from it. */
+    knowsAina: () => told,
     lookup: { resolve: opts.resolve, realDns: opts.realDns, resolveReal: opts.resolveReal } as Lookup,
     /** `sites` null: any public host. Both are asked at each connection, so a change counts at once. */
     policy(may: { sites(): readonly string[] | null; opened(): readonly OpenedAddress[] }): Policy {

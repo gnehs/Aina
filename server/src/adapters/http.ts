@@ -2,6 +2,7 @@ import { type Context, Hono, type MiddlewareHandler } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
 import { type Automation, automationPolicy } from '../actions/automation'
 import type { Browser } from '../actions/browser'
+import type { RequestFrom } from '../actions/define'
 import type { Exports } from '../actions/exports'
 import type { Files } from '../actions/files'
 import type { Invoke, VisitorInvoke } from '../actions/invoke'
@@ -13,6 +14,7 @@ import type { Client } from '../auth/logins'
 import type { WebAuth } from '../auth/web'
 import type { Session } from '../core/actor'
 import { appsPath } from '../core/apps'
+import { clientAddress, type TrustedProxies } from '../core/client-address'
 import { connectGuide } from '../core/connect-guide'
 import { notFound } from '../core/errors'
 import {
@@ -30,7 +32,6 @@ import {
 import { text } from '../core/text'
 import type { LinkVisitor } from '../core/visitor'
 import type { Registry } from '../registry'
-import { clientAddress, type TrustedProxies } from './address'
 import { type AppSite, isAppPath } from './apps'
 import { bodyLimit, withinBodyLimit } from './body'
 import { createFileRoutes, fileNotFound, fileResponse, linkGone } from './files'
@@ -60,19 +61,19 @@ export type { WebAuth }
 
 export type HttpConfig = {
   /**
-   * Where people open Aina (AINA_ORIGIN). Requests must name one of these hosts, and cookie writes one
-   * of these origins. null: only this machine's own names on `port`.
+   * Where people open Aina. Requests must name one of these hosts, and cookie writes one of these
+   * origins. Empty: only this machine's own names on `port`. An admin changes it while the server runs.
    */
-  readonly origins: readonly string[] | null
+  readonly origins: () => readonly string[]
   /** The port the server listens on. */
   readonly port: number
-  /** Proxies whose X-Forwarded-For says who the client is (AINA_TRUSTED_PROXIES). */
-  readonly trustedProxies: TrustedProxies
+  /** Proxies whose X-Forwarded-For says who the client is. */
+  readonly trustedProxies: () => TrustedProxies
   /** Told once when requests look proxied but no proxy is declared. */
   readonly warn?: (message: string) => void
 }
 
-/** Where Aina may be opened without AINA_ORIGIN: this machine's own names on the port it listens on. */
+/** Where Aina may be opened while no address is set: this machine's own names on the port it listens on. */
 export const localOrigins = (port: number): string[] =>
   ['localhost', '127.0.0.1', '[::1]'].map((host) => `http://${host}:${port}`)
 
@@ -142,6 +143,7 @@ const accountForm = setupForm.extend({ password: NewPasswordSchema })
 const ssoStartBody = z.discriminatedUnion('purpose', [
   z.object({ purpose: z.literal('login'), returnTo: z.string().optional(), timezone: TimeZoneSchema }),
   z.object({ purpose: z.literal('link') }),
+  z.object({ purpose: z.literal('try'), draft: z.string().max(100) }),
 ])
 /** Called by an agent that has no token yet, so by no browser: one with an Origin is held to the Origin rule. */
 const forAgents: ReadonlySet<string> = new Set(['/api/connect', '/api/connect/token'])
@@ -173,10 +175,10 @@ export function createHttpApp(deps: {
   guestBudget: GuestBudget
   /** Agents asking to be connected, before they have a token. */
   connections: Connections
-  /** What the identity service keeps over SCIM. null while SSO is not set up. */
-  directories: Directories | null
+  /** What the identity service keeps over SCIM. */
+  directories: Directories
   /** The address SCIM resources name themselves by. */
-  siteUrl: string
+  siteUrl: () => string
   files: Files['web']
   exports: Exports['web']
   /** The apps agents write, under /app/ (adapters/apps.ts). */
@@ -204,7 +206,7 @@ export function createHttpApp(deps: {
     const address = clientAddress(
       c.req.raw.headers,
       c.env?.requestIP?.(c.req.raw)?.address ?? null,
-      deps.config.trustedProxies,
+      deps.config.trustedProxies(),
     )
     if (!address.known && address.ip && !warnedProxy) {
       warnedProxy = true
@@ -224,8 +226,31 @@ export function createHttpApp(deps: {
    */
   const isHttps = (request: Request) => request.headers.get('origin')?.startsWith('https://') ?? false
 
-  const origins = deps.config.origins ?? localOrigins(deps.config.port)
-  const sites = origins.flatMap((o) => (URL.canParse(o) ? [new URL(o)] : []))
+  let known: {
+    readonly set: readonly string[]
+    readonly origins: readonly string[]
+    readonly sites: readonly URL[]
+    readonly headers: readonly (readonly [string, string])[]
+    /** The page of a view link frames that link's files, and no app. */
+    readonly ofSharedPage: readonly (readonly [string, string])[]
+  }
+  /** Where Aina is open right now, read again only when it was changed. */
+  const open = () => {
+    const set = deps.config.origins()
+    if (known?.set !== set) {
+      const origins = set.length ? set : localOrigins(deps.config.port)
+      const sites = origins.flatMap((o) => (URL.canParse(o) ? [new URL(o)] : []))
+      const headersFor = (...framed: [] | [string[]]) =>
+        Object.entries(
+          securityHeaders(
+            sites.map((u) => u.origin),
+            ...framed,
+          ),
+        )
+      known = { set, origins, sites, headers: headersFor(), ofSharedPage: headersFor([`${sharedRoutes}/`]) }
+    }
+    return known
+  }
 
   /**
    * A site whose name resolves to this machine (DNS rebinding) makes the browser send its own name as
@@ -235,7 +260,7 @@ export function createHttpApp(deps: {
   const sitesAt = (request: Request): URL[] => {
     const host = request.headers.get('host') ?? new URL(request.url).host
     if (!/^[A-Za-z0-9.:[\]-]+$/.test(host)) return []
-    return sites.filter(
+    return open().sites.filter(
       (u) => URL.canParse(`${u.protocol}//${host}`) && new URL(`${u.protocol}//${host}`).host === u.host,
     )
   }
@@ -243,21 +268,27 @@ export function createHttpApp(deps: {
   /** Where this request opened Aina, for an address to hand out: HTTPS when Aina is opened both ways there. */
   const siteOf = (request: Request): string => {
     const at = sitesAt(request)
-    return (at.find((u) => u.protocol === 'https:') ?? at[0])?.origin ?? deps.siteUrl
+    return (at.find((u) => u.protocol === 'https:') ?? at[0])?.origin ?? deps.siteUrl()
   }
 
   /** SameSite stops neither a sibling name nor, in Safari, an app's page: cookie writes must name an allowed Origin. */
-  const originAllowed = (request: Request) => origins.includes(request.headers.get('origin') ?? '')
+  const originAllowed = (request: Request) => open().origins.includes(request.headers.get('origin') ?? '')
 
   /**
    * The names go by how Aina is opened at this Host, not by what the request says of itself: a proxy
-   * speaks plain HTTP to this server for a site whose people are on HTTPS.
+   * speaks plain HTTP to this server for a site whose people are on HTTPS. When this Host is open both
+   * ways, a write says by its Origin which one it came from, and a read by the cookie it brought.
    */
   const names = (request: Request) => {
     const host = request.headers.get('host') ?? new URL(request.url).host
-    return sites.some((u) => u.protocol === 'https:' && u.host === host.replace(/:443$/, ''))
-      ? cookieNames.https
-      : cookieNames.http
+    const { sites } = open()
+    if (!sites.some((u) => u.protocol === 'https:' && u.host === host.replace(/:443$/, ''))) return cookieNames.http
+    if (!sites.some((u) => u.protocol === 'http:' && u.host === host.replace(/:80$/, ''))) return cookieNames.https
+    const origin = request.headers.get('origin')
+    const secure = origin
+      ? origin.startsWith('https://')
+      : /(^|;\s*)__Host-aina_/.test(request.headers.get('cookie') ?? '')
+    return secure ? cookieNames.https : cookieNames.http
   }
   const clearCookie = (name: string) =>
     `${name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${name.startsWith('__Host-') ? '; Secure' : ''}`
@@ -286,18 +317,11 @@ export function createHttpApp(deps: {
     return { session }
   }
 
-  const own = Object.entries(securityHeaders(sites.map((u) => u.origin)))
-  /** The page of a view link frames that link's files, and no app. */
-  const ofSharedPage = Object.entries(
-    securityHeaders(
-      sites.map((u) => u.origin),
-      [`${sharedRoutes}/`],
-    ),
-  )
   app.use('*', async (c, next) => {
     await next()
     if (isAppPath(c.req.path)) return
-    for (const [name, value] of c.req.path === sharedPage ? ofSharedPage : own) {
+    const { headers, ofSharedPage } = open()
+    for (const [name, value] of c.req.path === sharedPage ? ofSharedPage : headers) {
       if (!c.res.headers.has(name)) c.res.headers.set(name, value)
     }
     if (c.req.path === sharedPage || c.req.path.startsWith(`${sharedRoutes}/`)) {
@@ -319,9 +343,8 @@ export function createHttpApp(deps: {
       return deps.apps.handle(c.req.raw, siteOf(c.req.raw), { login, address, upgrade: c.env?.upgrade ?? null })
     }
     if (c.req.path === '/healthz' || allowed) return next()
-    const why = deps.config.origins
-      ? text.errors.unknownHost(origins[0] ?? '')
-      : text.errors.localOnly(deps.config.port)
+    const [first] = deps.config.origins()
+    const why = first ? text.errors.unknownHost(first) : text.errors.localOnly(deps.config.port)
     const refused = new Response(why, { status: 403, headers: { 'content-type': 'text/plain; charset=utf-8' } })
     return isAppPath(c.req.path) ? deps.apps.sealed(refused) : refused
   })
@@ -390,7 +413,12 @@ export function createHttpApp(deps: {
     } catch {
       body = null
     }
-    const outcome = def ? await deps.invoke(def, who.session, body) : { ok: false as const, error: notFound }
+    const from: RequestFrom = {
+      origin: c.req.header('origin') ?? null,
+      headers: c.req.raw.headers,
+      connection: c.env?.requestIP?.(c.req.raw)?.address ?? null,
+    }
+    const outcome = def ? await deps.invoke(def, who.session, body, from) : { ok: false as const, error: notFound }
     return json(renderOutcome(outcome), statusOf(outcome))
   })
 
@@ -601,9 +629,9 @@ export function createHttpApp(deps: {
 
   /** The identity service's own token, and only here: agents' tokens and login cookies open nothing under /scim. */
   app.all('/scim/v2/*', async (c) => {
-    const directory = deps.directories?.open(c.req.raw) ?? null
+    const directory = deps.directories.open(c.req.raw)
     const refused = directory && (await takeBody(c, bodyLimit.signedIn))
-    return refused ?? handleScimRequest(directory, c.req.raw, deps.siteUrl)
+    return refused ?? handleScimRequest(directory, c.req.raw, deps.siteUrl())
   })
 
   /** The login cookie, and the device cookie that lets this browser past a stranger's failures next time. */
@@ -760,7 +788,14 @@ export function createHttpApp(deps: {
     const who = identify(c, 'web')
     if ('error' in who) return who.error
     const { actor } = who.session
-    return ssoStarted(c, actor.kind === 'human' ? await deps.auth.ssoLink(originOf(c), actor.loginId) : null)
+    if (actor.kind !== 'human') return ssoStarted(c, null)
+    const [origin, asked] = [originOf(c), parsed.data]
+    return ssoStarted(
+      c,
+      asked.purpose === 'try'
+        ? await deps.auth.ssoTry(origin, actor.loginId, asked.draft)
+        : await deps.auth.ssoLink(origin, actor.loginId),
+    )
   })
 
   /**

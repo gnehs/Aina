@@ -12,7 +12,7 @@ import { createLink, type Link } from '../terminal/link'
 import { createLinux } from '../terminal/linux'
 import { createMacos } from '../terminal/macos'
 import { createNode } from '../testing/apps'
-import { alive, toolsFor } from '../testing/terminal'
+import { alive, limited, toolsFor } from '../testing/terminal'
 import { createWorld } from '../testing/world'
 
 setDefaultTimeout(60_000)
@@ -32,20 +32,21 @@ test.skipIf(!able)('its commands end and its working folder goes, and another pr
   const workspaces = join(dir, 'workspaces')
   mkdirSync(workspaces, { mode: 0o711 })
   const config = {
-    ...hostConfig(
-      { AINA_ORIGIN: 'http://aina.test:3000' },
-      {
-        workspaces,
-        socket: join(dir, 's.sock'),
-        self: [process.execPath, join(import.meta.dir, '../terminal/main.ts')],
-      },
+    ...limited(
+      hostConfig(
+        { AINA_ORIGIN: 'http://aina.test:3000' },
+        {
+          workspaces,
+          socket: join(dir, 's.sock'),
+          self: [process.execPath, join(import.meta.dir, '../terminal/main.ts')],
+        },
+      ),
     ),
     runtime: join(dir, 'run'),
-    minFreeMb: 1,
   }
-  const places = { ...config, processes: config.limits.processes, log: console.error }
+  const places = { ...config, log: console.error }
   let host = await startHost(config, mac ? createMacos(places) : createLinux(places))
-  const to = { socket: config.socket, ownSocket: '', workspaces: '', origins: '', env: {} }
+  const to = { socket: config.socket, ownSocket: '', workspaces: '', told: () => ({ set: {}, origins: '' }), env: {} }
   // The program knows one aina at a time, so this asks through the same connection.
   let link: Link | undefined
   const w = createWorld(dir, {

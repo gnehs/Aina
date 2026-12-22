@@ -146,7 +146,7 @@ export function createAppSite(deps: {
   files: Files['web']
   dev: Pick<DevServers, 'there' | 'get' | 'listen'>
   /** The address the tabs of agents are at. */
-  siteUrl: string
+  siteUrl: () => string
 }) {
   const { apps, pages } = deps
   const { web } = apps
@@ -493,15 +493,15 @@ export function createAppSite(deps: {
       },
       body: Buffer,
     ): Promise<{ response: Response; build: Build | null }> {
-      const url = URL.parse(`${deps.siteUrl}${asked.path}`)
-      const mine = url && isAppAddress(`${deps.siteUrl}${pathOf(place)}`, url.href) ? session : null
+      const url = URL.parse(`${deps.siteUrl()}${asked.path}`)
+      const mine = url && isAppAddress(`${deps.siteUrl()}${pathOf(place)}`, url.href) ? session : null
       const { method } = asked
-      const request = new Request(url?.href ?? deps.siteUrl, {
+      const request = new Request(url?.href ?? deps.siteUrl(), {
         method,
         headers: asked.headers.map(([name, value]): [string, string] => [name, value]),
         ...(method === 'GET' || method === 'HEAD' ? {} : { body: new Uint8Array(body) }),
       })
-      return sent(request, deps.siteUrl, {
+      return sent(request, deps.siteUrl(), {
         ...{ login: () => mine, address: null, upgrade: null },
         trial: { ...tab, session: mine },
       })

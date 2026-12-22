@@ -1,4 +1,4 @@
-import type { TrustedProxies } from '../adapters/address'
+import type { TrustedProxies } from '../core/client-address'
 import type { World } from './world'
 
 export const site = 'http://aina.test'

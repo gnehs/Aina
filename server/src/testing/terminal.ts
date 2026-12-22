@@ -1,11 +1,21 @@
 /** Asking the terminal program for things, as its tests do. */
 import { ProgramFailure } from '../programs/wire'
+import type { HostConfig } from '../terminal/host'
 import type { Link } from '../terminal/link'
-import type { CommandInfo, Rules } from '../terminal/protocol'
+import type { CommandInfo, Limits, Rules } from '../terminal/protocol'
 
 export const idOf = (n: number) => `prj_${String(n).padStart(26, '0')}`
 export const none: Rules = { sites: [], opened: [] }
 export const someone = { tag: '', author: { name: 'Rakazo', email: 'agt@localhost' } }
+
+/** With other limits than the settings give it. */
+export const limited = (config: HostConfig, limits: Partial<Limits> = {}, minFreeMb = 1): HostConfig => ({
+  ...config,
+  read(told) {
+    const live = config.read(told)
+    return { ...live, limits: { ...live.limits, ...limits }, minFreeMb }
+  },
+})
 
 export const failure = (p: Promise<unknown>) =>
   p.then(

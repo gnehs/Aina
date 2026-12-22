@@ -31,7 +31,7 @@ if (job === '--bridge') {
     socket,
     self: [process.execPath, entry],
   })
-  const places = { ...config, processes: config.limits.processes, log: console.error }
+  const places = { ...config, log: console.error }
   const host = await startHost(config, process.platform === 'darwin' ? createMacos(places) : createLinux(places))
   const problem = host.problem()
   console.error(

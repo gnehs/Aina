@@ -23,7 +23,7 @@ const closedKinds: ReadonlySet<string> = new Set<NodeKind>(['app', 'browser', 't
 type Deps = {
   readonly aina: AinaDb
   readonly stores: ProjectStores
-  readonly siteUrl: string
+  readonly siteUrl: () => string
 }
 
 export function createViewLinks({ aina, stores, siteUrl }: Deps) {
@@ -44,7 +44,7 @@ export function createViewLinks({ aina, stores, siteUrl }: Deps) {
           /** null for the whole project. */
           page: node && { title: node.title, kind: node.kind, icon: node.icon },
           library: l.library,
-          url: `${siteUrl}/share#${l.secret}`,
+          url: `${siteUrl()}/share#${l.secret}`,
           at: l.at,
         }
       }),

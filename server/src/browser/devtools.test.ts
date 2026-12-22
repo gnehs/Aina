@@ -98,7 +98,7 @@ describe.skipIf(!exe)('developer tools', () => {
         socket: null,
         ownSocket: join(mkdtempSync(join(tmpdir(), 'ab-')), 'b.sock'),
         users: join(dir, users),
-        origins: 'https://aina.test',
+        told: () => ({ set: {}, origins: 'https://aina.test' }),
         env: {
           ...process.env,
           AINA_BROWSER_ALLOW_PRIVATE: `localhost:${site.port},other.localhost:${site.port}`,

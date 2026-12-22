@@ -12,7 +12,7 @@
  *             and the server's login-link command.
  *   address   every other browser at one client address, across all accounts. Generous: it only
  *             caps one address spraying many accounts, and it is skipped when the address is not
- *             known to be the client's (adapters/address.ts).
+ *             known to be the client's (core/client-address.ts).
  *   signed-in a logged-in person re-entering their current password.
  *   passkey   failed passkey assertions from one address.
  *   sso       SSO answers from one address that did not end in a login. Each may make a request to

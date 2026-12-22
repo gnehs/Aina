@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, statfsSync } from 'node:fs'
+import { existsSync, mkdirSync, statfsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createAddresses } from './actions/addresses'
 import { createAutomation } from './actions/automation'
@@ -8,18 +8,18 @@ import { createDeletion, nothing } from './actions/deletion'
 import { createExports } from './actions/exports'
 import { createFiles, type FileLimits } from './actions/files'
 import { createInvoke, createVisitorInvoke, visibleTo } from './actions/invoke'
-import { createOutbound, type OutboundOptions } from './actions/outbound'
+import { allowedPrivately, createOutbound, type OutboundOptions } from './actions/outbound'
 import { createSecrets } from './actions/secrets'
 import type { CredentialOps } from './actions/services'
 import { createServices, writeMetaFor } from './actions/services'
 import { createStarters } from './actions/starters'
+import { createSettingsAdmin } from './actions/settings'
 import { createTerminal, type TerminalDeps } from './actions/terminal'
-import { clientAddress, parseTrustedProxies, type TrustedProxies } from './adapters/address'
 import { createAppSite } from './adapters/apps'
 import { uploadFinisher } from './adapters/files'
 import { createGitRoutes } from './adapters/git'
 import { createGuestBudget, type GuestBudget } from './adapters/guest-budget'
-import { type Authenticate, createHttpApp, type StaticHandler } from './adapters/http'
+import { type Authenticate, createHttpApp, localOrigins, type StaticHandler } from './adapters/http'
 import { createApps } from './apps/service'
 import { createAppPages } from './auth/apps'
 import { createConnections } from './auth/connect'
@@ -31,22 +31,25 @@ import { firstRunSetupLink } from './auth/logins'
 import { registrationOptions, relyingParty, verifyRegistration } from './auth/passkeys'
 import { checkPassword, createArgon2Queue } from './auth/passwords'
 import { agentSessionFromToken } from './auth/session'
-import { createSso, type SsoConfig, ssoPolicy } from './auth/sso'
+import { type SsoOptions, ssoConfigOf, ssoPolicy } from './auth/sso'
+import { createSsoNow } from './auth/sso-now'
 import { issueAgentToken, issueScimToken } from './auth/tokens'
 import { visitorOf } from './auth/view-links'
 import { createWebAuth } from './auth/web'
 import { findChromium } from './browser/launch'
 import { createLink } from './browser/link'
 import type { Session } from './core/actor'
+import { clientAddress, type TrustedProxies } from './core/client-address'
 import { Abort, fail } from './core/errors'
 import type { TokenId } from './core/ids'
 import type { OpenedAddress } from './core/reach'
+import { isSettingId, type SettingTexts, settingWords, startupSettings } from './core/settings'
 import { text } from './core/text'
 import { isPast } from './core/time'
 import { createGate } from './gate/gate'
 import { createFilesShown, hasFolder, locateFile, placeUnder, refuseIfFull } from './kinds/files/library'
 import { loadMigrations, migrate, migrationState, preMigrationCopier, srcRoot } from './migrations/migrate'
-import { ownNames } from './programs/reach'
+import { everyOwnName, type Told } from './programs/config'
 import { ownSocketPath } from './programs/serve'
 import { registry, resolveTable, trackedTables, visitorReads } from './registry'
 import { createSnapshots, recoverPoints } from './snapshots/engine'
@@ -56,24 +59,13 @@ import { type AinaDb, createAinaDb } from './store/aina-db'
 import { dataPaths, folderMode, pathsOfExisting } from './store/paths'
 import { createProjectStores } from './store/project-store'
 import { createServerSecrets } from './store/server-secrets'
+import { createServerSettings, type ServerSettings } from './store/server-settings'
 import { openDb } from './store/sqlite'
-import { createVault, loadMasterKey } from './store/vault'
+import { createVault, loadMasterKey, type Vault } from './store/vault'
 import { createLink as createTerminalLink } from './terminal/link'
 
 const MB = 1024 * 1024
-/** Defaults for a personal server: a long video fits, and one project cannot fill the disk by itself. */
-const defaultFileLimits: FileLimits = {
-  maxFileBytes: 2048 * MB,
-  maxProjectBytes: 50 * 1024 * MB,
-  reserveBytes: 512 * MB,
-}
-
-function megabytes(env: Record<string, string | undefined>, name: string, fallback: number): number {
-  const raw = env[name]?.trim()
-  if (!raw) return fallback
-  if (!/^[1-9]\d{0,8}$/.test(raw)) throw new Error(text.cli.badMegabytes(name, raw))
-  return Number(raw) * MB
-}
+type Env = Readonly<Record<string, string | undefined>>
 
 /** Packages come from npm. A script that checks apps without a network may stand in for it, on this machine only. */
 function testNpm(at: string | undefined, production: boolean): string | undefined {
@@ -82,59 +74,32 @@ function testNpm(at: string | undefined, production: boolean): string | undefine
   return at || undefined
 }
 
-/** Everything read from the environment, in one place. main.ts and cli.ts share it. */
-export function configFromEnv(env: Record<string, string | undefined> = process.env) {
-  const origins = (env.AINA_ORIGIN ?? '')
-    .split(',')
-    .map((o) => o.trim().replace(/\/+$/, ''))
-    .filter(Boolean)
-  const port = Number(env.PORT ?? 3000)
-  const trustedProxies = parseTrustedProxies(env.AINA_TRUSTED_PROXIES)
-  if (!trustedProxies) throw new Error(text.cli.badTrustedProxies(env.AINA_TRUSTED_PROXIES ?? ''))
+/** What must be known before aina.db is opened. All other settings are in core/settings.ts. */
+export function configFromEnv(env: Env = process.env) {
   return {
     dataDir: env.AINA_DATA ?? join(import.meta.dir, '..', '..', 'data'),
-    port,
-    /** Allowed origins for cookie writes; the first is the public URL printed in links. */
-    origins: origins.length ? origins : null,
-    /** Proxies allowed to name the client in X-Forwarded-For; none unless declared. */
-    trustedProxies,
+    port: Number(env.PORT ?? 3000),
     npm: testNpm(env.AINA_NPM_REGISTRY?.trim(), env.NODE_ENV === 'production'),
-    fileLimits: {
-      ...defaultFileLimits,
-      maxFileBytes: megabytes(env, 'AINA_MAX_FILE_MB', defaultFileLimits.maxFileBytes),
-      maxProjectBytes: megabytes(env, 'AINA_MAX_PROJECT_FILES_MB', defaultFileLimits.maxProjectBytes),
-    },
   }
 }
+
+/** Where people open Aina: the first of its addresses, else localhost on the port actually bound. */
+export const publicUrl = (origins: readonly string[], port: number) => origins[0] ?? `http://localhost:${port}`
+
+/** On a Mac, where projects are kept apart less well, the terminal is off until someone says so. */
+const defaultsHere = (env: Env, terminalElsewhere: boolean): SettingTexts => ({
+  'terminal.on': terminalElsewhere || env.AINA_TERMINAL_SOCKET?.trim() ? 'on' : 'off',
+})
 
 /**
- * SSO is set up here and nowhere else: the client secret stays out of aina.db and its copies, and no
- * answer or log can carry it (rationale.md). Apart from configFromEnv because a server command must
- * still print a login link when these are wrong. null when AINA_OIDC_ISSUER is not set.
+ * What the environment says and nobody can mean stops the start, as it always has: going on with a default
+ * would quietly be another server than the one that was asked for. What pages stored never does.
  */
-export function ssoFromEnv(env: Record<string, string | undefined> = process.env): SsoConfig | null {
-  const value = (name: string) => env[name]?.trim() || null
-  const issuer = value('AINA_OIDC_ISSUER')?.replace(/(\/\.well-known\/openid-configuration)?\/*$/, '')
-  if (!issuer) return null
-  if (!/^https?:\/\//.test(issuer) || !URL.canParse(issuer)) throw new Error(text.cli.badOidcIssuer(issuer))
-  const clientId = value('AINA_OIDC_CLIENT_ID')
-  if (!clientId) throw new Error(text.cli.missingOidcClientId)
-  const secretFile = value('AINA_OIDC_CLIENT_SECRET_FILE')
-  return {
-    issuer,
-    clientId,
-    clientSecret: value('AINA_OIDC_CLIENT_SECRET') ?? (secretFile ? readFileSync(secretFile, 'utf8').trim() : null),
-    name: value('AINA_OIDC_NAME') ?? 'SSO',
-    group: value('AINA_OIDC_GROUP'),
-    adminGroup: value('AINA_OIDC_ADMIN_GROUP'),
-  }
-}
-
-export type Config = ReturnType<typeof configFromEnv>
-
-/** Where people open Aina: the first AINA_ORIGIN, else localhost on the port actually bound. */
-export function publicUrl(config: Config, port: number = config.port): string {
-  return config.origins?.[0] ?? `http://localhost:${port}`
+function refuseBadEnv(settings: ServerSettings) {
+  const [bad] = settings.unreadableEnv()
+  if (bad) throw new Error(text.cli.badEnv(bad.name, bad.raw, settingWords[bad.id].label))
+  const [issuer, client] = [settings.now('sso.issuer'), settings.now('sso.client_id')]
+  if (issuer.from === 'env' && client.from !== 'stored' && !client.text) throw new Error(text.cli.missingOidcClientId)
 }
 
 /** The pages a one-time link opens; adapters/http.ts serves them. */
@@ -144,38 +109,34 @@ export const linkUrl = {
   setup: (base: string, token: string) => `${base}/auth/setup/${token}`,
 }
 
-/**
- * Assembly: aina.db → project stores → gate. Everything that needs a connection gets it injected here.
- * Opening runs pending migrations (with the pre-migration copy) and moves any events or outbox rows a
- * crash left behind. `origins` are where people open Aina (AINA_ORIGIN, else localhost on `port`);
- * passkeys belong to the first of them a browser allows WebAuthn on.
- */
-/** Request → client address, filled by main.ts before routing. Requests are dropped with the map entry. */
+/** Request → connection address, filled by main.ts before routing. Requests are dropped with the map entry. */
 const clientIps = new WeakMap<Request, string>()
 const tokenTouchEveryMs = 10 * 60_000
 
 export type SiteOptions = {
-  origins?: readonly string[] | null
+  /** What the server was started with. The settings pages beat it, item by item. */
+  env?: Env
+  /** Settings that beat the environment. Tests say theirs this way. */
+  given?: SettingTexts
   port?: number
   now?: () => Date
-  trustedProxies?: TrustedProxies
-  sso?: SsoConfig | null
   /** Another npm, for tests. */
   npm?: string | undefined
   /** Shorter waits for tests. */
-  ssoTiming?: Parameters<typeof createSso>[2]['timing']
-  fileLimits?: Partial<FileLimits>
-  /** Where the master key comes from when it is not the data folder's own file (store/vault.ts). */
-  masterKey?: Record<string, string | undefined>
-  /** Settings of the browser part, or null (tests that do not need it) for none at all. */
-  browser?: Record<string, string | undefined> | null
+  ssoTiming?: SsoOptions['timing']
+  /** Free space files must leave on the disk. */
+  reserveBytes?: number
+  /** Where the master key comes from when it is not the data folder's own file (store/vault.ts). Else `env`. */
+  masterKey?: Env
+  /** The environment of the browser part. Else `env`; with neither there is none (tests that do not need it). */
+  browser?: Env
   /** Another way to the browser program. Tests give one that answers by itself. */
   browserLink?: BrowserDeps['connect']
   /** The same two for the terminal. */
-  terminal?: Record<string, string | undefined> | null
+  terminal?: Env
   terminalLink?: TerminalDeps['connect']
   /** How automations and secrets reach other services. */
-  outbound?: Partial<Omit<OutboundOptions, 'opened'>>
+  outbound?: Partial<Omit<OutboundOptions, 'opened' | 'own'>>
   /** Free space on the disk holding a folder. Tests give their own. */
   freeBytes?: (dir: string) => number
   /** How much of the server people without an account may take. Tests give less. */
@@ -197,14 +158,20 @@ const gitPassword = (header: string): string | undefined => {
     : undefined
 }
 
+/**
+ * Assembly: aina.db → project stores → gate. Everything that needs a connection gets it injected here.
+ * Opening runs pending migrations (with the pre-migration copy) and moves any events or outbox rows a
+ * crash left behind. Settings are asked for each time they are needed, so a change counts at once.
+ */
 export function openAina(dataDir: string, site: SiteOptions = {}) {
   const now = site.now ?? (() => new Date())
   /** One for everybody without an account, whichever kind of link they came with. */
   const guestBudget = site.guestBudget ?? createGuestBudget()
+  const env = site.env ?? {}
   const everywhere = dataPaths(dataDir)
   mkdirSync(everywhere.root, { recursive: true, mode: folderMode })
   // Before anything is opened or migrated: with a wrong key the server does not start and touches nothing.
-  const vault = createVault(loadMasterKey(everywhere.masterKey, site.masterKey ?? {}))
+  const vault = createVault(loadMasterKey(everywhere.masterKey, site.masterKey ?? env))
   const ainaFile = openDb(everywhere.ainaDb)
   // What is deleted from it, a project's rows above all, does not stay readable in the file.
   ainaFile.run('PRAGMA secure_delete = ON')
@@ -213,7 +180,17 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   const aina = createAinaDb(ainaFile)
   const serverSecrets = createServerSecrets(ainaFile, vault)
   const lost = serverSecrets.unreadable()
-  if (lost.length) console.warn(text.cli.secretsUnreadable(lost))
+  if (lost.length)
+    console.warn(text.cli.secretsUnreadable(lost.map((id) => (isSettingId(id) ? settingWords[id].label : id))))
+  const settings = createServerSettings({
+    aina,
+    secrets: serverSecrets,
+    env,
+    given: site.given ?? {},
+    defaults: defaultsHere(site.terminal ?? env, site.terminalLink !== undefined),
+  })
+  refuseBadEnv(settings)
+  for (const problem of settings.problems()) console.warn(problem)
   const migrations = { project: loadMigrations(srcRoot, 'project'), log: loadMigrations(srcRoot, 'log') }
   const stores = createProjectStores({
     paths,
@@ -228,7 +205,22 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     },
   })
   const gate = createGate({ aina, stores, filesShown: createFilesShown(trackedTables) })
-  const siteUrl = site.origins?.[0] ?? `http://localhost:${site.port ?? 3000}`
+  /** The port actually bound, once main.ts knows it (PORT=0 picks one). */
+  let port = site.port ?? 3000
+  const origins = () => settings.value('origins')
+  const openAt = (set: readonly string[]) => (set.length ? set : localOrigins(port))
+  const siteUrl = () => publicUrl(origins(), port)
+  /** What aina and the programs beside it may never connect to. */
+  const siteNames = () => origins().join(',') || siteUrl()
+  /** Made again only when the addresses changed. */
+  const perOrigins = <T>(make: (open: readonly string[]) => T) => {
+    let last: { readonly set: readonly string[]; readonly port: number; readonly made: T } | null = null
+    return () => {
+      const set = origins()
+      if (last?.set !== set || last.port !== port) last = { set, port, made: make(openAt(set)) }
+      return last.made
+    }
+  }
   const apps = createApps({
     aina,
     gate,
@@ -258,36 +250,38 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     store: (id) => stores.get(id),
     now,
   })
-  const rp = relyingParty(site.origins ?? [`http://localhost:${site.port ?? 3000}`])
+  const rp = perOrigins(relyingParty)
   const limits = createLimits(loginLimits, () => now().getTime())
   const connections = createConnections(aina, { limits, now })
   const argon2 = createArgon2Queue()
-  const sso = site.sso
-    ? createSso(aina, site.sso, {
-        limits,
-        log: (message) => console.warn(message),
-        ...(site.ssoTiming ? { timing: site.ssoTiming } : {}),
-      })
-    : null
+  const sso = createSsoNow(aina, () => ssoConfigOf(settings.value), {
+    limits,
+    log: (message) => console.warn(message),
+    ...(site.ssoTiming ? { timing: site.ssoTiming } : {}),
+  })
   const credentials: CredentialOps = {
     hashPassword: argon2.hash,
     checkPassword: (userId, password) => checkPassword({ aina, limits, argon2 }, userId, password),
-    passkeys: rp && {
-      rpId: rp.id,
-      options: (account) => registrationOptions(aina, rp, account, 'register', null),
-      async register(userId, response, name) {
-        const verified = await verifyRegistration(aina, rp, response, 'register')
-        if (!verified || verified.challenge.userId !== userId) return false
-        aina.insertPasskey({ ...verified.passkey, userId, name, at: now().toISOString() })
-        return true
-      },
+    passkeys() {
+      const party = rp()
+      return (
+        party && {
+          rpId: party.id,
+          options: (account) => registrationOptions(aina, party, account, 'register', null),
+          async register(userId, response, name) {
+            const verified = await verifyRegistration(aina, party, response, 'register')
+            if (!verified || verified.challenge.userId !== userId) return false
+            aina.insertPasskey({ ...verified.passkey, userId, name, at: now().toISOString() })
+            return true
+          },
+        }
+      )
     },
-    sso: sso && {
-      issuer: sso.config.issuer,
-      name: sso.config.name,
-      group: sso.config.group,
-      adminGroup: sso.config.adminGroup,
-      confirmedForMs: ssoPolicy.confirmedForMs,
+    sso() {
+      const config = sso.now()?.config
+      if (!config) return null
+      const { issuer, name, group, adminGroup } = config
+      return { issuer, name, group, adminGroup, confirmedForMs: ssoPolicy.confirmedForMs }
     },
     issueScimToken: (issuer, by) => issueScimToken(aina, issuer, by),
     issueInvite: (by, opts) => issueInvite(aina, by, opts),
@@ -299,14 +293,24 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         ...(opts.expiresAt === null ? {} : { expiresAt: opts.expiresAt }),
       }),
   }
+  const fileLimits: FileLimits = {
+    get maxFileBytes() {
+      return settings.value('files.max_mb') * MB
+    },
+    get maxProjectBytes() {
+      return settings.value('files.project_mb') * MB
+    },
+    reserveBytes: site.reserveBytes ?? 512 * MB,
+  }
+  const freeBytes = site.freeBytes ?? diskFree
   const files = createFiles({
     aina,
     gate,
     paths,
     siteUrl,
     now,
-    limits: { ...defaultFileLimits, ...site.fileLimits },
-    freeBytes: site.freeBytes ?? diskFree,
+    limits: fileLimits,
+    freeBytes,
     resume: (grantee) => resumeSession(aina, grantee, now()),
     locate: locateFile,
     prepareFolder(tx, app, folder) {
@@ -320,8 +324,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     paths,
     siteUrl,
     now,
-    reserveBytes: { ...defaultFileLimits, ...site.fileLimits }.reserveBytes,
-    freeBytes: site.freeBytes ?? diskFree,
+    reserveBytes: fileLimits.reserveBytes,
+    freeBytes,
     resume: (grantee) => resumeSession(aina, grantee, now()),
   })
   const openTo = (who: keyof AddressUse) => () =>
@@ -329,6 +333,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   const addresses = createAddresses(aina, () => {
     browser.addressesChanged(openTo('browser')())
     void terminal.addressesChanged()
+    void outbound.recheck()
   })
   // `invoke` exists by the time a program beside aina has a file to hand in.
   const finishUpload: BrowserDeps['finishUpload'] = async (session, projectId, id, reason) => {
@@ -340,6 +345,11 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     if (!done.ok) throw new Abort(done.error)
     return (done.value as { id: string }).id
   }
+  /** For a program beside aina: what the pages set of its settings, and where Aina is open. */
+  const toldTo = (who: 'browser' | 'terminal') => (): Told => ({
+    set: settings.storedFor(who),
+    origins: siteNames(),
+  })
   const browser = createBrowser({
     aina,
     gate,
@@ -353,7 +363,13 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     connect:
       site.browserLink ??
       ((onEvent) =>
-        browserLink(site.browser ?? null, { users: paths.users, siteUrl, opened: openTo('browser') }, onEvent)),
+        browserLink(
+          site.browser ?? site.env ?? null,
+          { users: paths.users, told: toldTo('browser'), opened: openTo('browser') },
+          onEvent,
+        )),
+    on: () => settings.value('browser.on'),
+    told: toldTo('browser'),
     log: (message) => console.warn(message),
   })
   const git = createGitRoutes(apps)
@@ -372,13 +388,23 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     connect:
       site.terminalLink ??
       ((onEvent, onClose) =>
-        terminalLink(site.terminal ?? null, { workspaces: paths.workspaces, siteUrl }, onEvent, onClose)),
+        terminalLink(
+          site.terminal ?? site.env ?? null,
+          { workspaces: paths.workspaces, told: toldTo('terminal') },
+          onEvent,
+          onClose,
+        )),
+    on: () => settings.value('terminal.on'),
+    told: toldTo('terminal'),
+    hasFolder: (id) => existsSync(join(paths.workspaces, id)),
     log: (message) => console.error(message),
   })
+  const ownNow = () => everyOwnName(env, siteNames())
   const outbound = createOutbound({
-    allowPrivate: [],
+    allowPrivate: allowedPrivately(env),
+    realDns: () => settings.value('network.dns'),
     ...site.outbound,
-    own: [...(site.outbound?.own ?? []), ...ownNames(siteUrl)],
+    own: ownNow(),
     opened: openTo('automation'),
   })
   const secrets = createSecrets({ aina, stores, gate, vault, outbound, now })
@@ -411,9 +437,45 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       credentials: nothing,
       siteUrl: nothing,
       starters: nothing,
+      settings: nothing,
     },
     has: (program) => ({ browser, terminal })[program].exists,
     log: (message, error) => console.error(message, error),
+  })
+  settings.onChange(() => {
+    void browser.settingsChanged()
+    void terminal.settingsChanged()
+    outbound.learn(ownNow())
+    void outbound.recheck()
+  })
+  const settingsAdmin = createSettingsAdmin({
+    aina,
+    settings,
+    trial: {
+      async probe(after, origin) {
+        const config = ssoConfigOf(after)
+        return config ? sso.probe(config, origin) : { issuer: 'unreachable', client: 'unknown' }
+      },
+      begin(after, changes, loginId) {
+        const config = ssoConfigOf(after)
+        return config ? sso.begin(config, changes, loginId) : fail.notFound()
+      },
+      read: sso.draft,
+      drop: sso.drop,
+    },
+    browser,
+    terminal,
+    rpId: (at) => relyingParty(at)?.id ?? null,
+    openAt,
+    startup: () => startupValues(env, { AINA_DATA: paths.root, PORT: String(port) }),
+    freeBytes: () => freeBytes(paths.workspaces),
+    async given() {
+      const [b, t] = await Promise.all([
+        env.AINA_BROWSER_SOCKET ? soon(browser.account.status()) : null,
+        env.AINA_TERMINAL_SOCKET ? soon(terminal.account.status()) : null,
+      ])
+      return { browser: b?.given ?? null, terminal: t?.given ?? null }
+    },
   })
   const services = createServices({
     aina,
@@ -434,6 +496,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     connect: connections.desk,
     automation,
     secrets,
+    settings: settingsAdmin,
   })
   const invoke = createInvoke({ aina, gate, services })
   const starters = createStarters({
@@ -505,6 +568,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     paths: everywhere,
     aina,
     serverSecrets,
+    settings,
+    siteUrl,
     stores,
     gate,
     services,
@@ -525,7 +590,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
      * 「來源」. Behind a declared proxy it is the client's address; behind an undeclared one, nothing.
      */
     rememberClientIp(request: Request, ip: string | null) {
-      const client = clientAddress(request.headers, ip, site.trustedProxies ?? { kind: 'none' })
+      const client = clientAddress(request.headers, ip, settings.value('trusted_proxies'))
       if (client.known) clientIps.set(request, client.ip)
     },
     http: (
@@ -537,8 +602,11 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         /** The port actually bound, when it differs from the configured one (PORT=0). */
         port?: number
       } = {},
-    ) =>
-      createHttpApp({
+    ) => {
+      const { origins: fixed, trustedProxies } = opts
+      port = opts.port ?? port
+      outbound.learn(ownNow())
+      return createHttpApp({
         registry,
         invoke,
         authenticate: opts.authenticate ?? authenticate,
@@ -547,7 +615,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         visitorInvoke,
         guestBudget,
         connections,
-        directories: site.sso ? createDirectory(aina, site.sso, now) : null,
+        directories: createDirectory(aina, () => ssoConfigOf(settings.value), now),
         siteUrl,
         files: files.web,
         exports: exported.web,
@@ -558,15 +626,16 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         hook: automation.hook,
         visible,
         config: {
-          origins: opts.origins ?? site.origins ?? null,
-          port: opts.port ?? site.port ?? 3000,
-          trustedProxies: opts.trustedProxies ?? site.trustedProxies ?? { kind: 'none' },
+          origins: fixed ? () => fixed : origins,
+          port,
+          trustedProxies: trustedProxies ? () => trustedProxies : () => settings.value('trusted_proxies'),
           warn: (message) => console.warn(message),
         },
         staticFiles: opts.staticFiles ?? [],
-      }),
+      })
+    },
     /** On a fresh data folder, the link that creates the first admin; null once any account exists. */
-    setupLink(base = 'http://localhost'): string | null {
+    setupLink(base = siteUrl()): string | null {
       const token = firstRunSetupLink(aina)
       return token ? linkUrl.setup(base, token) : null
     },
@@ -583,46 +652,59 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
 
 export type Aina = ReturnType<typeof openAina>
 
+/** The settings pages do not wait for a program that is not there: compose names its socket either way. */
+const soon = <T>(answer: Promise<T>) => Promise.race([answer, Bun.sleep(500).then(() => null)])
+
+/** What only the start decides, for an admin to see. A secret is said to be there and no more. */
+function startupValues(env: Env, known: Readonly<Record<string, string>>) {
+  const secret: readonly string[] = startupSettings.master_key.secret
+  return Object.values(startupSettings).flatMap((s) =>
+    s.env.flatMap((name) => {
+      const value = known[name] ?? env[name]?.trim()
+      return value ? [{ name, value: secret.includes(name) ? null : value }] : []
+    }),
+  )
+}
+
 /**
  * How to reach the browser program, or why there is none. With AINA_BROWSER_SOCKET it runs beside aina
  * (compose); otherwise aina starts it when it is first needed, and only if there is a Chromium to run.
  */
 function browserLink(
-  env: Record<string, string | undefined> | null,
-  opts: { users: string; siteUrl: string; opened: () => readonly OpenedAddress[] },
+  env: Env | null,
+  opts: { users: string; told: () => Told; opened: () => readonly OpenedAddress[] },
   onEvent: Parameters<typeof createLink>[1],
 ) {
-  if (!env || env.AINA_BROWSER?.trim() === 'off') return 'off'
+  if (!env) return 'absent'
   const socket = env.AINA_BROWSER_SOCKET?.trim() || null
   if (!socket && !findChromium(env.AINA_CHROMIUM || null)) return 'no_chromium'
-  const origins = env.AINA_ORIGIN || opts.siteUrl
   // Beside aina, the browser program sees only this folder, which has to exist to be mounted.
   mkdirSync(opts.users, { recursive: true, mode: 0o700 })
-  return createLink(
-    { socket, ownSocket: ownSocketPath('browser'), users: opts.users, origins, env, opened: opts.opened },
-    onEvent,
-  )
+  return createLink({ ...opts, socket, ownSocket: ownSocketPath('browser'), env }, onEvent)
 }
 
 /**
  * How to reach the terminal program. With AINA_TERMINAL_SOCKET it runs beside aina (compose). On a Mac,
- * where projects are kept apart less well, aina starts it itself, and only when told to.
+ * where projects are kept apart less well, aina starts it itself once it is switched on.
  */
 function terminalLink(
-  env: Record<string, string | undefined> | null,
-  opts: { workspaces: string; siteUrl: string },
+  env: Env | null,
+  opts: { workspaces: string; told: () => Told },
   ...on: Parameters<TerminalDeps['connect']>
 ) {
   const socket = env?.AINA_TERMINAL_SOCKET?.trim() || null
-  const here = env?.AINA_TERMINAL?.trim() === 'macos' && process.platform === 'darwin'
-  if (!env || (!socket && !here)) return 'off'
-  const origins = env.AINA_ORIGIN || opts.siteUrl
+  if (!env || (!socket && process.platform !== 'darwin')) return 'absent'
   // Beside aina, the terminal program sees only this folder, which has to exist to be mounted.
   mkdirSync(opts.workspaces, { recursive: true, mode: 0o700 })
-  return createTerminalLink(
-    { socket, ownSocket: ownSocketPath('terminal'), workspaces: opts.workspaces, origins, env },
-    ...on,
-  )
+  return createTerminalLink({ ...opts, socket, ownSocket: ownSocketPath('terminal'), env }, ...on)
+}
+
+/** A server command says of a secret that there is one, and can forget it. It never needs the master key. */
+const sealedVault: Vault = {
+  open: () => 'set',
+  seal: () => {
+    throw new Error('a server command stores no secret')
+  },
 }
 
 /**
@@ -632,7 +714,8 @@ function terminalLink(
  */
 export function inAinaDb<T>(
   dataDir: string,
-  fn: (aina: AinaDb) => T,
+  env: Env,
+  fn: (aina: AinaDb, settings: ServerSettings) => T,
 ): { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string } {
   const path = dataPaths(dataDir).ainaDb
   if (!existsSync(path)) return { ok: false, message: text.cli.noDatabase(path) }
@@ -642,7 +725,18 @@ export function inAinaDb<T>(
     return db.tx(() =>
       migrationState(db, loadMigrations(srcRoot, 'aina')).pending.length > 0
         ? { ok: false as const, message: text.cli.pendingMigrations }
-        : { ok: true as const, value: fn(aina) },
+        : {
+            ok: true as const,
+            value: fn(
+              aina,
+              createServerSettings({
+                aina,
+                secrets: createServerSecrets(db, sealedVault),
+                env,
+                defaults: defaultsHere(env, false),
+              }),
+            ),
+          },
     )
   } finally {
     db.close()

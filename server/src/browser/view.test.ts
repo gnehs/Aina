@@ -245,7 +245,7 @@ describe.skipIf(!exe)('around the page', () => {
         socket: null,
         ownSocket: join(mkdtempSync(join(tmpdir(), 'ab-')), 'b.sock'),
         users: join(dir, 'users'),
-        origins: 'https://aina.test',
+        told: () => ({ set: {}, origins: 'https://aina.test' }),
         env: {
           ...process.env,
           NO_PROXY: '*',

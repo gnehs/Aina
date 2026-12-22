@@ -50,6 +50,8 @@ export function createLink<R extends RequestTable, E>(
   let connecting: Promise<Socket> | null = null
   let child: ChildProcess | null = null
   let stopped = false
+  /** Not to be reached, nor started, until `wake`. */
+  let resting = false
 
   const path = opts.socket ?? opts.ownSocket
 
@@ -71,13 +73,14 @@ export function createLink<R extends RequestTable, E>(
   }
 
   async function open(): Promise<Socket> {
-    startProgram()
     const until = Date.now() + (opts.socket ? 2_000 : 10_000)
     for (;;) {
+      // In the loop: the one before may still be on its way out.
+      startProgram()
       try {
         return ready(await attempt())
       } catch {
-        if (stopped || Date.now() > until) throw gone()
+        if (stopped || resting || Date.now() > until) throw gone()
         await new Promise((r) => setTimeout(r, 50))
       }
     }
@@ -113,7 +116,7 @@ export function createLink<R extends RequestTable, E>(
   }
 
   async function ask<N extends keyof R & string>(name: N, input: R[N]['in'], body?: Uint8Array): Promise<Answer<R, N>> {
-    if (stopped) throw gone()
+    if (stopped || resting) throw gone()
     if (!socket) {
       connecting ??= open().finally(() => {
         connecting = null
@@ -147,6 +150,14 @@ export function createLink<R extends RequestTable, E>(
     ask,
     get connected() {
       return socket !== null
+    },
+    /** Says goodbye for now: the program ends all it did for aina, and nothing reaches it until `wake`. */
+    rest() {
+      resting = true
+      socket?.destroy()
+    },
+    wake() {
+      resting = false
     },
     /** Returns once nothing the program started is left. */
     async stop() {

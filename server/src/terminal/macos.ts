@@ -101,7 +101,6 @@ export function createMacos(opts: {
   readonly runtime: string
   /** The packages every project finds (sandbox.ts), or null for none. */
   readonly kit: string | null
-  readonly processes: number
   readonly log: (message: string) => void
   /** Added to the profile, to try what happens when it no longer holds. */
   readonly moreRules?: string
@@ -204,7 +203,7 @@ export function createMacos(opts: {
       }
     },
 
-    async open(project, exit) {
+    async open(project, exit, given) {
       const dir = join(opts.workspaces, project)
       mkdirSync(dir, { recursive: true, mode: 0o700 })
       chmodSync(dir, 0o700)
@@ -232,7 +231,7 @@ export function createMacos(opts: {
         home,
         dev,
         env: {
-          ...commonEnv(home, proxy.port, dev.port, opts.kit),
+          ...commonEnv(home, proxy.port, dev.port, { kit: opts.kit, timeZone: given.timeZone }),
           LANG: 'en_US.UTF-8',
           BASH_SILENCE_DEPRECATION_WARNING: '1',
           ...(sdk ? { SDKROOT: sdk } : {}),

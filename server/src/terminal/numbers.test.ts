@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { alive, idOf } from '../testing/terminal'
 import { createLinux } from './linux'
 import { createMacos } from './macos'
+import type { Exit } from './sandbox'
 
 const mac = process.platform === 'darwin'
 const able = mac || (process.platform === 'linux' && process.getuid?.() === 0 && !!process.env.AINA_TERMINAL_TEST)
@@ -22,13 +23,14 @@ async function opened() {
   const dir = realpathSync(mkdtempSync(join(process.env.AINA_TERMINAL_TEST ?? tmpdir(), 'aina-numbers-')))
   if (!mac) chmodSync(dir, 0o711)
   const sandbox = (mac ? createMacos : createLinux)({
-    ...{ workspaces: join(dir, 'w'), runtime: join(dir, 'r'), processes: 100, kit: null },
+    ...{ workspaces: join(dir, 'w'), runtime: join(dir, 'r'), kit: null },
     ...{ self: [process.execPath, join(import.meta.dir, 'main.ts')], log: console.error },
   })
   expect(await sandbox.check()).toBeNull()
-  const place = await sandbox.open(idOf(1), {
+  const way: Exit = {
     policy: { byName: () => 'not_listed', byAddress: async () => 'not_listed', trusts: () => false },
-  })
+  }
+  const place = await sandbox.open(idOf(1), way, { processes: () => 100, timeZone: 'UTC' })
   stops.push(async () => {
     await place.close()
     rmSync(dir, { recursive: true, force: true })

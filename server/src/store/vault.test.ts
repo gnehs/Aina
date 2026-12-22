@@ -94,7 +94,7 @@ test('with the key lost the server starts, names what has to be entered again, a
   const warned = spyOn(console, 'warn').mockImplementation(() => undefined)
   try {
     const again = createWorld(w.dir)
-    expect(warned.mock.calls.flat().join('\n')).toContain('sso.client_secret')
+    expect(warned.mock.calls.flat().join('\n')).toContain('Client secret')
     expect(warned.mock.calls.flat().join('\n')).not.toContain(value)
     expect(again.aina.serverSecrets.read('sso.client_secret')).toEqual({ state: 'unreadable' })
     again.close()

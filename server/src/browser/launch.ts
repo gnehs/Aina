@@ -110,6 +110,7 @@ type LaunchOptions = {
   readonly dir: string
   readonly proxyPort: number
   readonly graphics: readonly string[]
+  readonly timeZone: string | null
   readonly userAgent: string
 }
 
@@ -203,11 +204,10 @@ export function launchChromium(exe: string, opts: LaunchOptions): ChildProcess {
     // handed to a page. C.UTF-8 is always there; the language comes from LANGUAGE.
     LC_ALL: 'C.UTF-8',
     LANGUAGE: 'zh_TW',
-    TZ: process.env.TZ ?? 'Asia/Taipei',
+    TZ: opts.timeZone ?? 'Asia/Taipei',
   }
-  for (const name of ['PATH', 'HOME', 'TMPDIR', 'XDG_RUNTIME_DIR', 'FONTCONFIG_PATH', 'LIBVA_DRIVER_NAME']) {
-    const value = process.env[name]
-    if (value) env[name] = value
-  }
+  const { PATH, HOME, TMPDIR, XDG_RUNTIME_DIR, FONTCONFIG_PATH, LIBVA_DRIVER_NAME } = process.env
+  const passed = { PATH, HOME, TMPDIR, XDG_RUNTIME_DIR, FONTCONFIG_PATH, LIBVA_DRIVER_NAME }
+  for (const [name, value] of Object.entries(passed)) if (value) env[name] = value
   return spawn(exe, chromiumFlags(opts), { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], env })
 }
