@@ -1,6 +1,6 @@
 import { atLeast } from '../core/access'
 import type { ActorSnapshot, Via } from '../core/actor'
-import { type ChangeDetail, detailAudience, readDetail } from '../core/change'
+import { type Audience, type ChangeDetail, detailAudience, readDetail } from '../core/change'
 import { Abort, fail, RuleViolation, type UndoConflict } from '../core/errors'
 import type { ChangeId } from '../core/ids'
 import { type AnyTable, type Cell, type Row, sameContent, type TableResolver } from '../core/table'
@@ -113,6 +113,15 @@ function historyView(h: Handle) {
   }
 }
 
+const develops = (h: Handle) => atLeast(h.role, 'develop')
+const isPerson = (h: Handle) => h.session.actor.kind === 'human'
+const mayRead: Readonly<Record<Audience, (h: Handle) => boolean>> = {
+  everyone: () => true,
+  developers: develops,
+  developing_people: (h) => develops(h) && isPerson(h),
+  people: isPerson,
+}
+
 /**
  * The detail this handle may read, by who its kind is for (core/change.ts detailAudience). An
  * unrecognised detail is for people.
@@ -120,10 +129,7 @@ function historyView(h: Handle) {
 function detailFor(h: Handle, stored: string | null): { detail: ChangeDetail | null; withheld: boolean } {
   const detail = readDetail(parse(stored))
   const audience = detail ? detailAudience[detail.change] : 'people'
-  const open =
-    audience === 'everyone' ||
-    (audience === 'developers' ? atLeast(h.role, 'develop') : h.session.actor.kind === 'human')
-  return open ? { detail, withheld: false } : { detail: null, withheld: stored !== null }
+  return mayRead[audience](h) ? { detail, withheld: false } : { detail: null, withheld: stored !== null }
 }
 
 /** Logged rows as this handle may have them. A row on a node it sees can name others it does not. */

@@ -116,12 +116,14 @@ export type DatabaseCellChange = {
 
 /**
  * Who reads each kind of detail in the history. 'everyone': anyone who may read the history. 'developers':
- * whoever may develop in the project, agents too; for others the event is left out whole. 'people':
- * agents and automations never get it, and an event carrying it is left out of their history whole,
+ * whoever may develop in the project, agents too; for others the event is left out whole.
+ * 'developing_people': the same without the agents, for what an agent is not to know about its own bounds
+ * and other people. 'people': agents and automations never get it, and an event carrying it is left out of their history whole,
  * actor included. Agents cannot list who is in a project, so nothing about members or other agents
  * reaches them here either. A new kind of detail does not compile until it is listed.
  */
-export const detailAudience: { readonly [K in ChangeDetail['change']]: 'everyone' | 'developers' | 'people' } = {
+export type Audience = 'everyone' | 'developers' | 'developing_people' | 'people'
+export const detailAudience: { readonly [K in ChangeDetail['change']]: Audience } = {
   created: 'everyone',
   lifecycle: 'everyone',
   renamed: 'everyone',
@@ -142,9 +144,9 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: 'everyone
   app_pushed: 'everyone',
   app_published: 'everyone',
   terminal_command: 'developers',
-  terminal_shell: 'people',
-  terminal_paused: 'people',
-  terminal_reach: 'people',
+  terminal_shell: 'developing_people',
+  terminal_paused: 'developing_people',
+  terminal_reach: 'developing_people',
 }
 
 const isKnown = (change: unknown): change is ChangeDetail['change'] =>
