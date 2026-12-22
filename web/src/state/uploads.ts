@@ -84,8 +84,17 @@ function syncLeaveWarning() {
 
 export type Picked = { readonly file: File; readonly folder: string }
 
-export function addUploads(projectId: ProjectId, picked: readonly Picked[]) {
-  if (!picked.length) return
+/** Who waits for one upload to end: told the listed file, or null when it was taken off the tray first. */
+const waiting = new Map<number, (file: FileInfo | null) => void>()
+export const whenUploaded = (id: number): Promise<FileInfo | null> => new Promise((resolve) => waiting.set(id, resolve))
+function ended(id: number, file: FileInfo | null) {
+  waiting.get(id)?.(file)
+  waiting.delete(id)
+}
+
+/** Queues the files and returns their ids in the tray. */
+export function addUploads(projectId: ProjectId, picked: readonly Picked[]): readonly number[] {
+  if (!picked.length) return []
   flush()
   const added = picked.map(({ file, folder }): Upload => {
     const id = nextId++
@@ -106,6 +115,7 @@ export function addUploads(projectId: ProjectId, picked: readonly Picked[]) {
   uploads = [...uploads, ...added]
   flush()
   pump()
+  return added.map((u) => u.id)
 }
 
 const queue: number[] = []
@@ -290,6 +300,7 @@ async function send(upload: Upload, job: Job, signal: AbortSignal) {
         jobs.delete(id)
         update(id, { status: 'done', sent: file.size, result: answer.file })
         noteUploaded(projectId, answer.file, answer.rev)
+        ended(id, answer.file)
         void follow(upload, job.folder, answer.file, answer.rev)
         return
       case 'received': {
@@ -366,6 +377,7 @@ export function dropUploads(ids: readonly number[]) {
     if (job?.uploadId) abandon(u.projectId, job.uploadId)
   }
   uploads = uploads.filter((u) => !gone.has(u.id))
+  for (const id of ids) ended(id, null)
   flush()
   syncLeaveWarning()
 }

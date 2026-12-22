@@ -7,6 +7,7 @@ import { canSeeHistory, isNodeKind, isReadOnly, type Project, type TreeNode } fr
 import { text } from '../../text'
 import { useIsWide, useMediaQuery } from '../hooks'
 import { iconOfKind, NodeIcon } from '../icons'
+import { ImportSource } from '../import/ImportSource'
 import { detailsLeft, iconPicker, rowMenu, setPanel, setPinned, usePanel, usePinned } from '../overlays'
 import { nodeKey } from '../sidebar/rows'
 
@@ -130,6 +131,7 @@ function DetailsBody({ node, project }: { node: TreeNode; project: Project }) {
           {isNodeKind(node.kind) ? text.kindName[node.kind] : text.unknownKind}
         </span>
       </Field>
+      <ImportSource node={node} project={project} />
       {isReadOnly(project) ? null : (
         <Field label={text.details.icon}>
           <button

@@ -1,0 +1,458 @@
+/* The import dialogs: a head, a body that scrolls, and the actions always in reach. */
+.dialog.import {
+  width: min(760px, calc(100vw - 32px));
+  height: min(720px, calc(100dvh - 48px));
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior: contain;
+
+  &:focus {
+    outline: none;
+  }
+
+  /* The app's primary button keeps its color when disabled; here it has to look unavailable. */
+  & .button.primary:disabled {
+    border-color: var(--line-strong);
+    background: var(--paper);
+    color: var(--ink-subtle);
+  }
+}
+
+.import-form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.import-head {
+  padding: 18px 22px 12px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.import-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 22px 20px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 18px;
+}
+
+.import-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 22px max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+
+  & > p {
+    margin-inline-end: auto;
+    font-size: 13px;
+  }
+}
+
+.import-muted {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.import-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 12px 16px;
+
+  & > .field {
+    flex: 0 1 auto;
+    min-width: 140px;
+  }
+
+  & > .import-title {
+    flex: 1 1 220px;
+  }
+}
+
+/* A legend sits outside its fieldset's grid, so it spaces itself like the labels beside it. */
+.import-options legend {
+  margin-bottom: 6px;
+  padding: 0;
+}
+
+.import-segmented,
+.import-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.import-segmented label,
+.import-radio,
+.import-include {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+}
+
+.import-segmented label {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  font-size: 14px;
+  cursor: pointer;
+
+  &:has(:checked) {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+}
+
+.import-tabs .button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.import-working {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+
+.import-spinner {
+  appearance: none;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  background: none;
+  animation: import-spin 0.9s linear infinite;
+
+  &::-webkit-progress-bar,
+  &::-webkit-progress-value {
+    display: none;
+  }
+
+  &::-moz-progress-bar {
+    background: none;
+  }
+}
+
+@keyframes import-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .import-spinner {
+    animation: none;
+  }
+}
+
+.import-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.import-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+
+  &[aria-busy] {
+    cursor: progress;
+  }
+}
+
+.import-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+
+  & h3,
+  & legend {
+    margin: 0;
+    padding: 0;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  & legend {
+    margin-bottom: 8px;
+  }
+}
+
+.import-scroll {
+  max-height: 320px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+}
+
+.import-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+
+  & th,
+  & td {
+    min-width: 96px;
+    max-width: 240px;
+    padding: 5px 10px;
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    text-align: start;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  & th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 6px 8px;
+    background: var(--paper);
+    font-weight: 400;
+    vertical-align: top;
+  }
+
+  &.columns th {
+    min-width: 184px;
+  }
+
+  & td[data-off] {
+    color: var(--ink-subtle);
+    background: var(--paper-sidebar);
+  }
+
+  & th[data-off] {
+    background: var(--paper-sidebar);
+  }
+}
+
+.import-column {
+  display: grid;
+  gap: 6px;
+}
+
+.import-include input[type="checkbox"],
+.import-radio input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.import-type {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline-start: 1px;
+}
+
+.import-doc {
+  max-height: 260px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  overflow-wrap: anywhere;
+  font-size: 14px;
+
+  & p {
+    margin: 0 0 6px;
+    white-space: pre-wrap;
+  }
+
+  & p[data-type="heading"] {
+    font-weight: 600;
+    font-size: 15px;
+  }
+}
+
+.import-lost {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+
+  & li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    overflow-wrap: anywhere;
+  }
+}
+
+.import-lost-count,
+.import-lost-where {
+  color: var(--ink-muted);
+}
+
+.import-mapping ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  & li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+  }
+}
+
+.import-from {
+  display: grid;
+  min-width: 0;
+
+  & span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.import-match {
+  max-width: 320px;
+}
+
+.import-source {
+  align-items: start;
+
+  & dt {
+    padding-top: 5px;
+  }
+
+  & dd {
+    display: grid;
+    gap: 4px;
+    padding-top: 5px;
+    overflow-wrap: anywhere;
+  }
+
+  & .link-button {
+    justify-self: start;
+    text-align: start;
+  }
+
+  & summary {
+    cursor: pointer;
+    color: var(--ink-muted);
+  }
+}
+
+/* Pictures of the library inside a doc. */
+.doc-image {
+  margin: 0;
+  max-width: 100%;
+
+  & img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border-radius: var(--radius-s);
+  }
+
+  & figcaption {
+    margin-top: 4px;
+    font-size: 13px;
+    color: var(--ink-muted);
+  }
+}
+
+@media (max-width: 640px) {
+  .dialog.import {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .import-head,
+  .import-body {
+    padding-inline: 16px;
+  }
+
+  .import-foot {
+    padding-inline: 16px;
+
+    & > p {
+      flex-basis: 100%;
+    }
+
+    & .button {
+      flex: 1 1 auto;
+    }
+  }
+
+  .import-options > .field {
+    flex: 1 1 140px;
+  }
+}
+
+@media (pointer: coarse) {
+  .dialog.import {
+    & .button,
+    & .input,
+    & .import-segmented label,
+    & .import-radio,
+    & .import-include,
+    & summary {
+      min-height: 44px;
+    }
+
+    & .import-include input[type="checkbox"] {
+      width: 22px;
+      height: 22px;
+    }
+  }
+
+  .import-source summary,
+  .import-source .link-button {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+
+  .import-source dt {
+    padding-top: 13px;
+  }
+
+  .import-source dd {
+    padding-top: 0;
+  }
+}

@@ -2,19 +2,22 @@ import type { TreeReorderMessage } from '@ui-sdk/core'
 import { MenuContextTrigger, MenuTrigger } from '@ui-sdk/react/menu'
 import { usePart, usePrimitive } from '@ui-sdk/react/primitive'
 import { ChevronRight, Folder, MoreHorizontal, Plus } from 'lucide-react'
-import { createContext, type PointerEvent, useContext, useMemo, useRef } from 'react'
+import { createContext, type DragEvent, type PointerEvent, useContext, useMemo, useRef, useState } from 'react'
 import { isReadOnly, type Project, type TreeNode } from '../../domain'
 import { notify } from '../../state/feedback'
+import { receiveFiles } from '../../state/imports'
 import { filesRoute, navigate } from '../../state/router'
 import { getWorkspace, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { dataAttrs } from '../dom'
+import { carriesFiles, readDrop } from '../files/drop'
 import { useMediaQuery } from '../hooks'
 import { InlineRename } from '../InlineRename'
 import { NodeIcon, ProjectIcon } from '../icons'
 import { preloadKind } from '../kinds/registry'
 import { rowMenu, setPanel } from '../overlays'
 import { nodeTree, type RowMeta, type RowMoveDetails } from '../tree/node-tree'
+import { placeFor, type Zone, zoneAt } from './file-drop'
 import { holdToDrag } from './long-press'
 import { buildSection, landingOf, parseKey, type SectionModel } from './rows'
 
@@ -24,7 +27,10 @@ type Ctx = {
   model: SectionModel
   projects: Map<string, Project>
   nodes: Map<string, TreeNode>
+  fileOver: FileOver | null
 }
+/** The row a dragged file is over, and which part of it. */
+type FileOver = { readonly key: string; readonly zone: Zone }
 const TreeContext = createContext<Ctx | null>(null)
 
 const emptyMeta: RowMeta = { label: '', branch: false, expanded: false, current: false, position: 1, setSize: 1 }
@@ -172,32 +178,84 @@ export function SectionTree({
   })
   handleRef.current = handle
 
+  const [fileOver, setFileOver] = useState<FileOver | null>(null)
+  /**
+   * Where a file would land: null outside a row, 'refused' over a project the person cannot write to.
+   * Taking the event either way keeps an open file library behind from claiming the same file.
+   */
+  const landingFile = (e: DragEvent): FileOver | 'refused' | null => {
+    const row = (e.target as Element).closest<HTMLElement>('[data-row-key]')
+    const key = row?.dataset.rowKey
+    const project = key ? projectOf(key) : undefined
+    if (!row || !key || !project) return null
+    if (isReadOnly(project)) return 'refused'
+    if (parseKey(key).kind === 'project') return { key, zone: 'into' }
+    const { top, height } = row.getBoundingClientRect()
+    return { key, zone: zoneAt((e.clientY - top) / height) }
+  }
+  const onFileOver = (e: DragEvent) => {
+    if (!carriesFiles(e.nativeEvent)) return
+    const at = landingFile(e)
+    if (!at) return setFileOver(null)
+    e.preventDefault()
+    e.dataTransfer.dropEffect = at === 'refused' ? 'none' : 'copy'
+    if (at === 'refused') setFileOver(null)
+    else if (at.key !== fileOver?.key || at.zone !== fileOver.zone) setFileOver(at)
+  }
+  const onFileDrop = (e: DragEvent) => {
+    if (!carriesFiles(e.nativeEvent)) return
+    setFileOver(null)
+    const at = landingFile(e)
+    if (!at) return
+    e.preventDefault()
+    if (at === 'refused') return
+    const ref = parseKey(at.key)
+    const project = projectOf(at.key)
+    if (!project) return
+    const node = ref.kind === 'node' ? nodeMap.get(ref.id) : undefined
+    const tree = trees[project.id]
+    const nodes = tree?.status === 'ready' ? tree.nodes : []
+    const place = placeFor(at.zone, node, nodes, model.meta.get(at.key)?.expanded ?? false)
+    setPanel('drawer', false)
+    void readDrop(e.dataTransfer, '').then((picked) => receiveFiles(project.id, { kind: 'new', place }, picked))
+  }
+
   const visibleKeys = useMemo(() => new Set(model.visible.map((r) => r.key)), [model.visible])
 
   return (
-    <TreeContext.Provider value={{ handle, model, projects: projectMap, nodes: nodeMap }}>
-      {usePart(
-        handle,
-        'root',
-        {},
-        {
-          'aria-label': label,
-          'aria-describedby': helpId,
-          className: 'tree',
-          children: ({ rows, moving }) => {
-            const movingKey = moving?.key ?? null
-            let invalid = false
-            if (movingKey && moving && moving.keys.length > 0) {
-              const landing = landingOf(rows, movingKey)
-              invalid = !landing.parent || landing.root !== `p:${model.meta.get(movingKey)?.projectId}`
-            }
-            return rows
-              .filter((r) => visibleKeys.has(r.key))
-              .map((r) => <TreeRow key={r.key} rowKey={r.key} invalid={invalid} />)
+    <TreeContext.Provider value={{ handle, model, projects: projectMap, nodes: nodeMap, fileOver }}>
+      {/* Files from outside the page. Rows are reordered with the pointer, which never comes through here. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: files are dragged here; the menus import without dragging */}
+      <div
+        onDragOver={onFileOver}
+        onDrop={onFileDrop}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFileOver(null)
+        }}
+      >
+        {usePart(
+          handle,
+          'root',
+          {},
+          {
+            'aria-label': label,
+            'aria-describedby': helpId,
+            className: 'tree',
+            children: ({ rows, moving }) => {
+              const movingKey = moving?.key ?? null
+              let invalid = false
+              if (movingKey && moving && moving.keys.length > 0) {
+                const landing = landingOf(rows, movingKey)
+                invalid = !landing.parent || landing.root !== `p:${model.meta.get(movingKey)?.projectId}`
+              }
+              return rows
+                .filter((r) => visibleKeys.has(r.key))
+                .map((r) => <TreeRow key={r.key} rowKey={r.key} invalid={invalid} />)
+            },
           },
-        },
-        'div',
-      )}
+          'div',
+        )}
+      </div>
     </TreeContext.Provider>
   )
 }
@@ -229,6 +287,8 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
         'data-invalid-drop': invalid,
         'data-pending': !!node?.pending,
         'data-readonly': readOnly,
+        'data-file-drop': ctx.fileOver?.key === rowKey ? ctx.fileOver.zone : false,
+        'data-open': meta.expanded,
       }),
       children: (state) => (
         <MenuContextTrigger

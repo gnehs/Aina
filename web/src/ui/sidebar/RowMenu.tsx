@@ -14,6 +14,7 @@ import {
   Archive,
   ArchiveRestore,
   ChevronRight,
+  FileInput,
   Folder,
   History,
   Pencil,
@@ -24,12 +25,29 @@ import {
 } from 'lucide-react'
 import { can, canSeeHistory, isReadOnly, NODE_KINDS, type NodeKind, type Project } from '../../domain'
 import { notify } from '../../state/feedback'
+import { pickAndImport } from '../../state/imports'
 import { filesRoute, navigate } from '../../state/router'
 import { nodeById, projectById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { iconOfKind } from '../icons'
 import { iconPicker, leaveDetails, openHistory, type RowMenuPayload, rowMenu, setPanel } from '../overlays'
 import { parseKey } from './rows'
+
+/** Everything that can be added under a row: a blank one of each kind, or one made from a file. */
+function AddItems() {
+  return (
+    <>
+      <KindItems />
+      <MenuSeparator className="menu-separator" />
+      <MenuItem value="import" className="menu-item">
+        <MenuItemIcon className="menu-icon">
+          <FileInput size={16} strokeWidth={1.75} />
+        </MenuItemIcon>
+        {text.imports.add}
+      </MenuItem>
+    </>
+  )
+}
 
 function KindItems() {
   return NODE_KINDS.map((kind) => {
@@ -107,6 +125,12 @@ export function RowMenu() {
       void changeLifecycle(project, 'retired')
     } else if (value === 'activate') {
       void changeLifecycle(project, 'active')
+    } else if (value === 'import') {
+      setPanel('drawer', false)
+      pickAndImport(project.id, { kind: 'new', place: { parentId: node ? node.id : null } })
+    } else if (value === 'import-rows' && node) {
+      setPanel('drawer', false)
+      pickAndImport(project.id, { kind: 'rows', nodeId: node.id })
     } else if (value.startsWith('add:')) {
       const kind = value.slice(4) as NodeKind
       void workspace.createNode(project.id, node ? node.id : null, kind).then((created) => {
@@ -129,7 +153,7 @@ export function RowMenu() {
             return (
               <MenuGroup>
                 <MenuGroupLabel className="menu-label">{text.sidebar.addChild(target.name)}</MenuGroupLabel>
-                <KindItems />
+                <AddItems />
               </MenuGroup>
             )
           }
@@ -180,9 +204,17 @@ export function RowMenu() {
                     <ChevronRight className="menu-sub-chevron" size={14} aria-hidden="true" />
                   </MenuSubTrigger>
                   <MenuSubContent className="menu">
-                    <KindItems />
+                    <AddItems />
                   </MenuSubContent>
                 </MenuSub>
+              ) : null}
+              {!readOnly && target.node?.kind === 'database' ? (
+                <MenuItem value="import-rows" className="menu-item">
+                  <MenuItemIcon className="menu-icon">
+                    <FileInput size={16} strokeWidth={1.75} />
+                  </MenuItemIcon>
+                  {text.imports.intoDatabase}
+                </MenuItem>
               ) : null}
               {canSeeHistory(target.project) ? (
                 <MenuItem value="history" className="menu-item">

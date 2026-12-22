@@ -1,8 +1,14 @@
 .db {
+  position: relative;
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
   min-block-size: 0;
   block-size: 100%;
+}
+
+/* A file dragged over the table: the hint lies over everything, headers included. */
+.db-drop {
+  z-index: 10;
 }
 
 /* Toolbar */
