@@ -161,7 +161,7 @@ export async function createPasskey(
 
 /** Keeps the password manager's list of passkeys for this site in step with the server's. */
 export async function syncPasskeys(rpId: string, userId: string, credentialIds: readonly string[]) {
-  if (!PublicKeyCredential.signalAllAcceptedCredentials) return
+  if (!window.PublicKeyCredential?.signalAllAcceptedCredentials) return
   try {
     await PublicKeyCredential.signalAllAcceptedCredentials({
       rpId,
@@ -174,7 +174,7 @@ export async function syncPasskeys(rpId: string, userId: string, credentialIds: 
 }
 
 export async function syncUserDetails(rpId: string, userId: string, name: string, displayName: string) {
-  if (!PublicKeyCredential.signalCurrentUserDetails) return
+  if (!window.PublicKeyCredential?.signalCurrentUserDetails) return
   try {
     await PublicKeyCredential.signalCurrentUserDetails({ rpId, userId, name, displayName })
   } catch (e) {
