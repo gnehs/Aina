@@ -327,7 +327,6 @@ export const text = {
       findMissing: '在文件的 Markdown 裡找不到 find 的文字。請重新 read_doc，從回傳的 markdown 原樣複製要換掉的那段',
       findAmbiguous: (count: number) => `find 的文字在文件裡出現了 ${count} 次。請多帶一些前後文，讓它只出現一次`,
       putNeedsSomething: '每一筆至少要有 content 或 after 其中一個',
-      newBlockNeedsContent: '新的區塊要附上 content',
       idMismatch: 'content 裡的 id 必須和 blockId 相同',
       controlChars: '文字裡不能有控制字元',
       oneLine: '這裡只能是一行文字',

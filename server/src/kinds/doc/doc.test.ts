@@ -345,6 +345,23 @@ describe('two people delete the same paragraph', () => {
     w.close()
   })
 
+  test('moving a paragraph someone deleted since is a conflict, and changes nothing by itself', async () => {
+    const { w, ann, bob, read, put, ids } = await setup()
+    const old = (await read()).basis
+    const [first = '', a = '', b = ''] = await ids()
+    value(await put(bob.session, old, [], [a]))
+    const { markdown } = await read()
+    const move = { blockId: a, after: b }
+    expect(await put(ann.session, old, [move])).toEqual({ ok: true, value: { saved: 1, deleted: 0 } })
+    for (const also of [
+      { blockId: first, content: paragraph(first, '一起存的') },
+      { blockId: 'new', after: a, content: paragraph('new', '接在後面') },
+    ])
+      expect(await put(ann.session, old, [move, also])).toMatchObject({ ok: false, error: { code: 'conflict' } })
+    expect((await read()).markdown).toBe(markdown)
+    w.close()
+  })
+
   test('delete_doc_blocks deletes what is there and names what was not', async () => {
     const { w, ann, agent, read, put, ids, projectId, nodeId } = await setup()
     const old = (await read()).basis
