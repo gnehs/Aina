@@ -1929,6 +1929,11 @@ export const text = {
     field: 'shell 輸入。按 F6 離開',
     output: '指令輸出。按 F6 離開',
     gap: '〔中間的輸出太長，沒有留下〕',
+    readable: '讓螢幕報讀器讀輸出',
+    copyAll: '複製輸出',
+    copied: '已複製輸出',
+    copyFailed: '複製失敗。瀏覽器不允許這個網頁寫入剪貼簿。',
+    openLink: (address: string) => `要在新分頁打開這個網址嗎？\n\n${address}`,
     keys: { label: '特殊按鍵', left: '左', up: '上', down: '下', right: '右' },
 
     blockedNow: (site: string) => `指令連不到 ${site}，因為它不在允許的網站裡。`,
