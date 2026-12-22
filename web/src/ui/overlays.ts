@@ -3,7 +3,8 @@ import { createPopoverController } from '@ui-sdk/react/popover'
 import { useSyncExternalStore } from 'react'
 import type { NodeId } from '../domain'
 
-export type RowMenuPayload = { key: string; mode: 'all' | 'add' }
+/** `page` is the menu of the node on screen: it leaves out what the page already offers, and names in place. */
+export type RowMenuPayload = { key: string; mode: 'all' | 'add' | 'page' }
 
 /** One menu and one icon picker serve every row; each trigger passes its row as the payload. */
 export const rowMenu = createMenuController<RowMenuPayload>()
@@ -31,6 +32,24 @@ export function setPanel(name: keyof Panels, open: boolean) {
   if (panels[name] === open) return
   panels = { ...panels, [name]: open }
   for (const l of listeners) l()
+}
+
+let afterDetails: (() => void) | null = null
+
+/**
+ * Runs `next` once the details drawer is gone: closing hands focus back to its trigger, which would end
+ * a rename that had already started. Beside the content there is no drawer to wait for.
+ */
+export function leaveDetails(next: () => void) {
+  if (!panels.details) return next()
+  afterDetails = next
+  setPanel('details', false)
+}
+
+export function detailsLeft() {
+  const next = afterDetails
+  afterDetails = null
+  next?.()
 }
 
 export function usePanel(name: keyof Panels): boolean {

@@ -131,7 +131,7 @@ export function createWorld(dir: string = tempDir('aina-world'), site: SiteOptio
         },
       }
     },
-    /** Marks a node agent_hidden, as the owner would on the web (there is no action for it yet). */
+    /** Marks a node agent_hidden. No action does this any more (docs/decisions/06). */
     hide(owner: TestUser, projectId: ProjectId, nodeId: NodeId | string): void {
       const h = aina.gate.open(owner.session, projectId, { mode: 'write', role: 'use' })
       if (!h.ok) throw new Error(`hide: ${h.error.code}`)

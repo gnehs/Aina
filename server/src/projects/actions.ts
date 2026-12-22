@@ -46,7 +46,6 @@ export const getProject = defineAction({
       icon: n.icon,
       pos: n.pos,
       rev: n._rev,
-      agentHidden: n.agent_hidden === 1,
     })),
   }),
 })

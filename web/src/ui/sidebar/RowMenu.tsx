@@ -26,7 +26,7 @@ import { navigate } from '../../state/router'
 import { nodeById, projectById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { iconOfKind } from '../icons'
-import { emojiPicker, type RowMenuPayload, rowMenu, setPanel } from '../overlays'
+import { emojiPicker, leaveDetails, type RowMenuPayload, rowMenu, setPanel } from '../overlays'
 import { parseKey } from './rows'
 
 function KindItems() {
@@ -74,16 +74,23 @@ export function RowMenu() {
   useWorkspace((s) => s.trees)
 
   const onAction = (value: string) => {
-    const target = targetOf(rowMenu.getPayload())
+    const payload = rowMenu.getPayload()
+    if (payload?.mode === 'page') leaveDetails(() => act(value, payload))
+    else act(value, payload)
+  }
+
+  const act = (value: string, payload: RowMenuPayload | undefined) => {
+    const target = targetOf(payload)
     if (!target) return
     const { node, project } = target
+    const onPage = payload?.mode === 'page'
     if (value === 'open') {
       navigate(
         node ? { name: 'node', projectId: project.id, nodeId: node.id } : { name: 'project', projectId: project.id },
       )
       setPanel('drawer', false)
     } else if (value === 'rename' && node) {
-      workspace.startRename(node.id, 'tree')
+      workspace.startRename(node.id, onPage ? 'title' : 'tree')
     } else if (value === 'icon' && node) {
       const row = document.querySelector<HTMLElement>(`[data-row-key="n:${CSS.escape(node.id)}"]`)
       void emojiPicker.open({ payload: { id: node.id }, anchor: row ?? undefined })
@@ -96,7 +103,9 @@ export function RowMenu() {
     } else if (value.startsWith('add:')) {
       const kind = value.slice(4) as NodeKind
       void workspace.createNode(project.id, node ? node.id : null, kind).then((created) => {
-        if (created) workspace.startRename(created, 'tree')
+        if (!created) return
+        if (onPage) navigate({ name: 'node', projectId: project.id, nodeId: created })
+        workspace.startRename(created, onPage ? 'title' : 'tree')
       })
     }
   }
@@ -108,6 +117,7 @@ export function RowMenu() {
           const target = targetOf(state.payload)
           if (!target) return null
           const readOnly = isReadOnly(target.project)
+          const onPage = state.payload?.mode === 'page'
           if (state.payload?.mode === 'add') {
             return (
               <MenuGroup>
@@ -118,12 +128,14 @@ export function RowMenu() {
           }
           return (
             <>
-              <MenuItem value="open" className="menu-item">
-                <MenuItemIcon className="menu-icon">
-                  <SquareArrowOutUpRight size={16} strokeWidth={1.75} />
-                </MenuItemIcon>
-                {text.nodeMenu.open}
-              </MenuItem>
+              {onPage ? null : (
+                <MenuItem value="open" className="menu-item">
+                  <MenuItemIcon className="menu-icon">
+                    <SquareArrowOutUpRight size={16} strokeWidth={1.75} />
+                  </MenuItemIcon>
+                  {text.nodeMenu.open}
+                </MenuItem>
+              )}
               {!readOnly && target.node ? (
                 <>
                   <MenuItem value="rename" className="menu-item">
@@ -131,14 +143,16 @@ export function RowMenu() {
                       <Pencil size={16} strokeWidth={1.75} />
                     </MenuItemIcon>
                     {text.nodeMenu.rename}
-                    <kbd className="menu-shortcut">F2</kbd>
+                    {onPage ? null : <kbd className="menu-shortcut">F2</kbd>}
                   </MenuItem>
-                  <MenuItem value="icon" className="menu-item">
-                    <MenuItemIcon className="menu-icon">
-                      <SmilePlus size={16} strokeWidth={1.75} />
-                    </MenuItemIcon>
-                    {text.nodeMenu.changeIcon}
-                  </MenuItem>
+                  {onPage ? null : (
+                    <MenuItem value="icon" className="menu-item">
+                      <MenuItemIcon className="menu-icon">
+                        <SmilePlus size={16} strokeWidth={1.75} />
+                      </MenuItemIcon>
+                      {text.nodeMenu.changeIcon}
+                    </MenuItem>
+                  )}
                 </>
               ) : null}
               {!readOnly ? (
@@ -183,7 +197,7 @@ export function RowMenu() {
                       <Trash2 size={16} strokeWidth={1.75} />
                     </MenuItemIcon>
                     {text.nodeMenu.delete}
-                    <kbd className="menu-shortcut">Del</kbd>
+                    {onPage ? null : <kbd className="menu-shortcut">Del</kbd>}
                   </MenuItem>
                 </>
               ) : null}

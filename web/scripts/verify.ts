@@ -145,6 +145,26 @@ async function row(page: Page, name: string): Promise<Locator> {
   return r
 }
 
+async function stayedOn(page: Page, heading: string) {
+  await page
+    .getByRole('heading', { name: heading, level: 1 })
+    .waitFor({ timeout: 5000 })
+    .catch(async () => {
+      throw new Error(`no heading ${heading} at ${page.url()}: ${await page.getByRole('main').innerText()}`)
+    })
+  assert((await page.getByText('找不到這個頁面').count()) === 0, `not-found page shown instead of ${heading}`)
+}
+
+/** From the title bar on a project's page, from the details panel on a node's. */
+async function openTimeMachine(page: Page) {
+  if (/\/n\//.test(page.url()) && !(await page.locator('#node-details').isVisible())) await openDetails(page)
+  await page.getByRole('main').or(page.locator('#node-details')).getByRole('button', { name: '時光機' }).first().click()
+}
+async function openDetails(page: Page) {
+  await page.locator('.titlebar').getByRole('button', { name: '詳細資訊' }).click()
+  await page.locator('#node-details').waitFor()
+}
+
 async function rowMenu(page: Page, run: Run, name: string) {
   const r = await row(page, name)
   if (!run.mobile) await r.hover()
@@ -542,33 +562,73 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
       await page.getByText(`已刪除「${name}」`).waitFor()
       await closeSidebar(page, run)
     }
-    const stayedOn = async (heading: string) => {
-      await page
-        .getByRole('heading', { name: heading, level: 1 })
-        .waitFor({ timeout: 5000 })
-        .catch(async () => {
-          throw new Error(`no heading ${heading} at ${page.url()}: ${await page.getByRole('main').innerText()}`)
-        })
-      assert((await page.getByText('找不到這個頁面').count()) === 0, `not-found page shown instead of ${heading}`)
-    }
     await openNode(n.database)
     await deleteShown(n.database)
-    await stayedOn(n.doc)
+    await stayedOn(page, n.doc)
     assert(/\/n\/nd_/.test(page.url()), `moved to the parent node: ${page.url()}`)
     await page.getByRole('button', { name: '復原', exact: true }).last().click()
-    await stayedOn(n.database)
+    await stayedOn(page, n.database)
     await openNode(n.doc)
     await deleteShown(n.doc)
-    await stayedOn(projectName)
+    await stayedOn(page, projectName)
     assert(!/\/n\//.test(page.url()), `moved to the project page: ${page.url()}`)
     await page.getByRole('button', { name: '復原', exact: true }).last().click()
-    await stayedOn(n.doc)
+    await stayedOn(page, n.doc)
     await shot(page, run, '11b-restored-in-place')
+  })
+
+  await step('詳細資訊的「⋯」：在頁面上改名、新增子節點、刪除它', async () => {
+    await closeSidebar(page, run)
+    assert(
+      (await page
+        .locator('.titlebar')
+        .getByRole('button', { name: /動作|時光機/ })
+        .count()) === 0,
+      'a clean title bar',
+    )
+    const home = page.url()
+    const choose = async (item: string) => {
+      if (!(await page.locator('#node-details').isVisible())) await openDetails(page)
+      await page
+        .locator('#node-details')
+        .getByRole('button', { name: /的動作$/ })
+        .click()
+      assert(
+        (await page.getByRole('menuitem', { name: /打開|換圖示/ }).count()) === 0,
+        'nothing the page already offers',
+      )
+      await page.getByRole('menuitem', { name: item }).click()
+    }
+    const field = page.getByRole('main').getByRole('textbox', { name: '名稱' })
+    const nameIt = async (name: string) => {
+      await field.waitFor()
+      await page.waitForTimeout(400)
+      assert(await field.evaluate((e) => e === document.activeElement), 'the name has focus once the menu is gone')
+      await field.fill(name)
+      await field.press('Enter')
+      await page.getByRole('heading', { name, level: 1 }).waitFor()
+    }
+    await choose('改名')
+    await nameIt(`${n.doc}改`)
+    await choose('改名')
+    await nameIt(n.doc)
+    await choose('新增子節點')
+    await page.getByRole('menuitem', { name: '文件' }).click()
+    await nameIt(`附件${tag}`)
+    assert(page.url() !== home, 'the new child is on screen')
+    await choose('刪除')
+    await page.getByText(`已刪除「附件${tag}」`).first().waitFor()
+    await stayedOn(page, n.doc)
+    if (!(await page.locator('#node-details').isVisible())) await openDetails(page)
+    await shot(page, run, '12-details')
+    if (run.mobile) await page.keyboard.press('Escape')
+    else await page.getByRole('button', { name: '關閉詳細資訊' }).click()
+    await settle(page)
   })
 
   await step('建立還原點', async () => {
     await closeSidebar(page, run)
-    await page.locator('.titlebar').getByRole('button', { name: '時光機' }).click()
+    await openTimeMachine(page)
     const panel = page.getByRole('dialog', { name: /時光機/ })
     await panel.waitFor()
     await panel.getByLabel('還原點名稱').fill('改之前')
@@ -594,7 +654,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
 
   await step('看看還原點當時的樹，再倒回整個專案', async () => {
     await closeSidebar(page, run)
-    await page.locator('.titlebar').getByRole('button', { name: '時光機' }).click()
+    await openTimeMachine(page)
     const panel = page.getByRole('dialog', { name: /時光機/ })
     await panel.waitFor()
     const point = panel.getByRole('listitem').filter({ hasText: '改之前' })

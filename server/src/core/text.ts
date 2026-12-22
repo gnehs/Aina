@@ -124,8 +124,6 @@ export const text = {
     renameProject: '改專案名稱。人只有擁有者能改；Agent 只能改自己建立、還是草稿的專案。',
     setProjectIcon: '換專案的圖示（emoji 或短文字）。null 表示用預設圖示。',
     retireDraft: '退休你自己建立、還是草稿的專案。退休後內容唯讀，主人隨時可以復職。',
-    setAgentHidden:
-      '把節點設成「不給 Agent 看」，或取消。設定後所有 Agent 都讀不到它和它底下的節點，連標題和搜尋結果都不出現。',
     listMembers: '列出專案的擁有者、成員和進得來的 Agent。',
     addMember: '依帳號名稱把一個人加進專案並指定角色；已經是成員就改成這個角色。',
     setMemberRole: '改一位成員的角色。',

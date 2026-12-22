@@ -7,7 +7,7 @@ import {
   AlertDialogTitle,
 } from '@ui-sdk/react/alert-dialog'
 import { Undo2 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { api } from '../../api/client'
 import type { ActionError, Input } from '../../api/contract'
 import { type Change, isReadOnly, type NodeId, type Project } from '../../domain'
@@ -165,7 +165,7 @@ function GroupConfirm({
  * The project's (or one node's) latest changes, each undoable. A group is listed in full before it
  * is undone. When later edits stand in the way, the person picks per row: put it back or keep it.
  */
-export function RecentChanges({ project, nodeId }: { project: Project; nodeId?: NodeId }) {
+export function RecentChanges({ project, nodeId, aside }: { project: Project; nodeId?: NodeId; aside?: ReactNode }) {
   const revision = useWorkspace((s) => s.revision)
   const [changes, setChanges] = useState<Change[] | null | 'failed'>(null)
   const [dialog, setDialog] = useState<Dialog | null>(null)
@@ -233,9 +233,12 @@ export function RecentChanges({ project, nodeId }: { project: Project; nodeId?: 
 
   return (
     <section className="block" aria-labelledby={`sec-changes-${nodeId ?? 'project'}`}>
-      <h2 id={`sec-changes-${nodeId ?? 'project'}`} className="block-title">
-        {nodeId ? text.history.nodeTitle : text.history.title}
-      </h2>
+      <div className="block-head">
+        <h2 id={`sec-changes-${nodeId ?? 'project'}`} className="block-title">
+          {text.history.title}
+        </h2>
+        {aside}
+      </div>
       {changes === null ? (
         <p className="muted">{text.history.loading}</p>
       ) : changes === 'failed' ? (

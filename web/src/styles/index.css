@@ -1243,6 +1243,17 @@ textarea {
   margin-bottom: 0;
 }
 
+.block-head:has(+ .change-list, + .muted) {
+  min-block-size: 30px;
+  margin-block-end: 4px;
+}
+
+.panel-buttons {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
 .card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));

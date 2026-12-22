@@ -1,19 +1,20 @@
 import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from '@ui-sdk/react/drawer'
+import { MenuTrigger } from '@ui-sdk/react/menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
-import { PanelRight, X } from 'lucide-react'
+import { History, MoreHorizontal, PanelRight, X } from 'lucide-react'
 import { type ReactNode, useEffect } from 'react'
 import { canSeeHistory, isNodeKind, isReadOnly, type Project, type TreeNode } from '../../domain'
 import { text } from '../../text'
 import { useIsWide, useMediaQuery } from '../hooks'
 import { iconOfKind, NodeIcon } from '../icons'
-import { emojiPicker, setPanel, setPinned, usePanel, usePinned } from '../overlays'
-import { AgentVisibility } from '../share/AgentVisibility'
+import { detailsLeft, emojiPicker, leaveDetails, rowMenu, setPanel, setPinned, usePanel, usePinned } from '../overlays'
+import { nodeKey } from '../sidebar/rows'
 import { RecentChanges } from './RecentChanges'
 
 const ID = 'node-details'
 
 /**
- * Everything about a node that is not its content: kind, icon, agent switch, changes. With room it is
+ * Everything about a node that is not its content: kind, icon, menu, changes. With room it is
  * a column beside the content, and whether it is open is remembered; otherwise it is a drawer.
  */
 function useDetails() {
@@ -53,10 +54,22 @@ export function Details({ node, project }: { node: TreeNode; project: Project })
 
   useEffect(() => () => setPanel('details', false), [])
 
-  const close = (
-    <button type="button" className="icon-button" aria-label={text.details.close} onClick={() => setOpen(false)}>
-      <X size={18} strokeWidth={1.75} aria-hidden="true" />
-    </button>
+  const buttons = (
+    <div className="panel-buttons">
+      {isReadOnly(project) ? null : (
+        <MenuTrigger
+          controller={rowMenu}
+          payload={{ key: nodeKey(node.id), mode: 'page' }}
+          className="icon-button"
+          aria-label={text.nodeMenu.actions(node.title)}
+        >
+          <MoreHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />
+        </MenuTrigger>
+      )}
+      <button type="button" className="icon-button" aria-label={text.details.close} onClick={() => setOpen(false)}>
+        <X size={18} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+    </div>
   )
   if (beside) {
     return open ? (
@@ -65,7 +78,7 @@ export function Details({ node, project }: { node: TreeNode; project: Project })
           <h2 id="details-title" className="panel-title">
             {text.details.title}
           </h2>
-          {close}
+          {buttons}
         </div>
         <DetailsBody node={node} project={project} />
       </aside>
@@ -73,12 +86,12 @@ export function Details({ node, project }: { node: TreeNode; project: Project })
   }
   const side = wide ? 'right' : 'bottom'
   return (
-    <Drawer open={open} onOpenChange={setOpen} side={side}>
+    <Drawer open={open} onOpenChange={setOpen} onOpenChangeComplete={(o) => !o && detailsLeft()} side={side}>
       <DrawerBackdrop className="drawer-backdrop" />
       <DrawerContent id={ID} className="panel" data-side={side}>
         <div className="panel-head">
           <DrawerTitle className="panel-title">{text.details.title}</DrawerTitle>
-          {close}
+          {buttons}
         </div>
         <DetailsBody node={node} project={project} />
       </DrawerContent>
@@ -92,6 +105,20 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       <dt>{label}</dt>
       <dd>{children}</dd>
     </div>
+  )
+}
+
+function TimeMachineButton() {
+  return (
+    <button
+      type="button"
+      className="button ghost small"
+      aria-description={text.main.timeMachineHint}
+      onClick={() => leaveDetails(() => setPanel('timeMachine', true))}
+    >
+      <History size={14} strokeWidth={1.75} aria-hidden="true" />
+      {text.main.timeMachine}
+    </button>
   )
 }
 
@@ -119,11 +146,10 @@ function DetailsBody({ node, project }: { node: TreeNode; project: Project }) {
             </button>
           </Field>
         )}
-        <Field label={text.details.agent}>
-          <AgentVisibility node={node} project={project} />
-        </Field>
       </dl>
-      {canSeeHistory(project) ? <RecentChanges project={project} nodeId={node.id} /> : null}
+      {canSeeHistory(project) ? (
+        <RecentChanges project={project} nodeId={node.id} aside={<TimeMachineButton />} />
+      ) : null}
     </div>
   )
 }

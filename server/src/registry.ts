@@ -85,7 +85,6 @@ import {
   treeAtRestorePoint,
 } from './timemachine/actions'
 import { createNode, deleteNode, moveNode, renameNode, restoreNode } from './tree/actions'
-import { setAgentHidden } from './tree/hide-actions'
 import { setNodeIcon } from './tree/icon-actions'
 
 /**
@@ -137,7 +136,6 @@ export const actions: readonly ActionDef[] = [
   renameProject,
   setProjectIcon,
   retireDraft,
-  setAgentHidden,
   listMembers,
   addMember,
   setMemberRole,
@@ -241,7 +239,6 @@ export const contracted = {
   'projects.rename': renameProject,
   'projects.set_icon': setProjectIcon,
   'projects.retire_draft': retireDraft,
-  'tree.set_agent_hidden': setAgentHidden,
   'members.list': listMembers,
   'members.add': addMember,
   'members.set_role': setMemberRole,
