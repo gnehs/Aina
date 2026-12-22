@@ -94,8 +94,8 @@ async function startServer() {
 }
 async function stopServer() {
   const proc = server
-  if (!proc) return
   server = null
+  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return
   const gone = new Promise((resolve) => proc.once('exit', resolve))
   proc.kill()
   await gone
