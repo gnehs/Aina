@@ -87,8 +87,10 @@ export const readerMarkdown = (block: DocBlock, md: string, titleOf: TitleOf) =>
 function renderSelf(block: DocBlock | ListItem['children'][number]): string {
   if (block.type === 'embed') return embedMarkdown(block, '')
   const self = bnMarkdown(block)
-  // BlockNote writes an empty todo as `* [ ]`, which reads back as a bullet whose text is "[ ]".
-  return block.type === 'checkListItem' && /^\* \[[ x]\]$/.test(self) ? `${self} ` : self
+  // A marker alone reads back as that text ("*"). An item keeps its place with a space after it; a
+  // heading has no such form, so an empty one shows nothing, like an empty paragraph.
+  if (block.type === 'heading') return /^#+$/.test(self) ? '' : self
+  return /^(\* \[[ x]\]|\*|\d+\.)$/.test(self) ? `${self} ` : self
 }
 
 const indent = (s: string, width: number) =>
@@ -99,66 +101,75 @@ const indent = (s: string, width: number) =>
 
 type AnyBlock = DocBlock | ListItem['children'][number]
 
-/** One block with its children, numbered `number` when it is a numbered list item. */
-export function renderBlock(block: AnyBlock, number: number): string {
+/** The Markdown stored with a block: the block alone with its children, numbered as if nothing came before it. */
+export function blockMarkdown(block: AnyBlock): string {
+  const number = numberOf(block, null)
   let self = renderSelf(block)
-  if (block.type === 'numberedListItem') self = self.replace(/^\d+\. /, `${number}. `)
-  if (!isListItem(block) || block.children.length === 0) return self
-  const children = renderSiblings(block.children).markdown
+  if (block.type === 'numberedListItem') self = renumbered(self, number)
+  if (!isListItem(block)) return self
+  // Children that show nothing must not show in how the others are spaced either: read back, they are gone.
+  const own = new Map(block.children.map((c) => [c, blockMarkdown(c)]))
+  const shown = block.children.filter((c) => own.get(c))
+  if (shown.length === 0) return self
+  const children = renderSiblings(shown, (c) => own.get(c) ?? '').markdown
   const width = block.type === 'numberedListItem' ? `${number}. `.length : 2
-  const gap = block.children.every(isListItem) ? '\n' : '\n\n'
+  const gap = shown.every(isListItem) ? '\n' : '\n\n'
   return `${self}${gap}${indent(children, width)}`
 }
 
-/** The number a numbered item shows: its own start, one past the item before it, or 1. */
-const numberOf = (block: AnyBlock, prev: { type: string; number: number } | null) =>
-  block.type === 'numberedListItem'
-    ? (block.props.start ?? (prev?.type === 'numberedListItem' ? prev.number + 1 : 1))
-    : 0
+/**
+ * The number a numbered item shows: one past the item before it, or its own `start` at the head of a
+ * list. The editor counts the same way, and Markdown has no other: "1." then "5." is one list of two.
+ */
+const numberOf = (block: AnyBlock, prev: { type: string; number: number } | null) => {
+  if (block.type !== 'numberedListItem') return 0
+  return prev?.type === 'numberedListItem' ? prev.number + 1 : (block.props.start ?? 1)
+}
 
-/** The number a block's stored Markdown was rendered with, before it knows its neighbours. */
-export const ownNumber = (block: DocBlock) => (block.type === 'numberedListItem' ? (block.props.start ?? 1) : 0)
+/**
+ * A numbered item's Markdown with another number on it. What is inside the item is indented by the
+ * width of the number, so it moves when the width changes.
+ */
+export function renumbered(md: string, number: number): string {
+  const was = /^\d+/.exec(md)?.[0] ?? ''
+  const now = String(number)
+  const [first = '', ...rest] = md.split('\n')
+  const by = now.length - was.length
+  const moved = rest.map((line) => (!line || by === 0 ? line : by > 0 ? ' '.repeat(by) + line : line.slice(-by)))
+  return [now + first.slice(was.length), ...moved].join('\n')
+}
 
-/** Blocks of the same list kind sit one line apart; anything else is a paragraph break. */
-function separator(prev: AnyBlock, next: AnyBlock): string {
+/** Items of the same list kind sit one line apart unless one has a break inside; anything else is a paragraph break. */
+function separator(prev: AnyBlock, next: AnyBlock, markdown: readonly string[]): string {
   const tight =
     isListItem(prev) && isListItem(next) && (prev.type === 'numberedListItem') === (next.type === 'numberedListItem')
-  const loose = [prev, next].some((b) => isListItem(b) && b.children.some((c) => !isListItem(c)))
-  return tight && !loose ? '\n' : '\n\n'
+  return tight && !markdown.some((md) => md.includes('\n\n')) ? '\n' : '\n\n'
 }
 
 export type Span = { readonly id: string; readonly start: number; readonly end: number }
 
 /**
- * Siblings joined into one Markdown text, with where each one sits in it. `known` gives a block's
- * Markdown already rendered with `ownNumber`, so a long document is assembled without BlockNote.
+ * Siblings joined into one Markdown text, with where each one sits in it. `markdownOf` gives a block's
+ * own Markdown under any number, so a long document is assembled without BlockNote.
  */
-function renderSiblings(blocks: readonly AnyBlock[], known?: (block: AnyBlock) => string | undefined) {
+function renderSiblings<B extends AnyBlock>(blocks: readonly B[], markdownOf: (block: B) => string) {
   let markdown = ''
   const spans: Span[] = []
-  let prev: AnyBlock | null = null
+  let prev: { block: AnyBlock; rendered: string } | null = null
   let prevNumber: { type: string; number: number } | null = null
   for (const block of blocks) {
     const number = numberOf(block, prevNumber)
     prevNumber = { type: block.type, number }
-    const stored = known?.(block)
-    const own = block.type === 'numberedListItem' ? (block.props.start ?? 1) : 0
-    const rendered =
-      stored === undefined
-        ? renderBlock(block, number)
-        : number === own
-          ? stored
-          : block.type === 'numberedListItem' && block.children.length === 0
-            ? stored.replace(/^\d+\. /, `${number}. `)
-            : renderBlock(block, number)
+    const own = markdownOf(block)
+    const rendered = block.type === 'numberedListItem' ? renumbered(own, number) : own
     if (!rendered) {
       spans.push({ id: block.id, start: markdown.length, end: markdown.length })
       continue
     }
-    if (prev) markdown += separator(prev, block)
+    if (prev) markdown += separator(prev.block, block, [prev.rendered, rendered])
     spans.push({ id: block.id, start: markdown.length, end: markdown.length + rendered.length })
     markdown += rendered
-    prev = block
+    prev = { block, rendered }
   }
   return { markdown, spans }
 }
@@ -171,13 +182,10 @@ export function documentMarkdown(
   const md = new Map(blocks.map((b) => [b.block, readerMarkdown(b.block, b.md, titleOf)]))
   const { markdown, spans } = renderSiblings(
     blocks.map((b) => b.block),
-    (b) => md.get(b as DocBlock),
+    (b) => md.get(b) ?? '',
   )
   return { markdown: markdown ? `${markdown}\n` : '', spans }
 }
-
-/** The Markdown stored with a block: the block alone, numbered as if nothing came before it. */
-export const blockMarkdown = (block: DocBlock) => renderBlock(block, ownNumber(block))
 
 /**
  * BlockNote's blocks in Aina's terms: `![t](aina://sheet/x)` is an embed, not an image (15-1 section 3),

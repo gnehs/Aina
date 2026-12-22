@@ -304,12 +304,13 @@ export const text = {
   },
   doc: {
     actions: {
-      read: '把一份文件讀成 Markdown。blocks 是每個頂層區塊的編號和它在 markdown 裡的起訖位置（start、end，字元索引），改某一段時用它指定。回傳的 basis 是之後寫入要帶的版本。嵌入是一行 ![標題](aina://sheet/節點編號)，標題是那個節點現在的標題，要改標題請用 rename_node；標題空白表示找不到那個節點，或你看不到它。',
+      read: '把一份文件讀成 Markdown。blocks 是每個頂層區塊的編號和它在 markdown 裡的起訖位置（start、end，字元索引），改某一段時用它指定；start 和 end 相同的是空白段落。編號清單的數字是依位置算出來的，只有清單第一項的數字會存下來。回傳的 basis 是之後寫入要帶的版本。嵌入是一行 ![標題](aina://sheet/節點編號)，標題是那個節點現在的標題，要改標題請用 rename_node；標題空白表示找不到那個節點，或你看不到它。',
       replaceSpan:
         '把文件裡的一段文字換成另一段（Markdown）。find 必須在 read_doc 讀到的 markdown 裡剛好出現一次，找不到或出現多次都會退回；請多帶一些前後文讓它唯一。只會重寫被 find 碰到的段落，其他段落不動。',
       insert:
         '在指定的區塊後面插入新的段落（Markdown）。afterBlockId 是 read_doc 回傳的區塊編號，填 null 表示插在最前面。',
-      replaceBlock: '用新的 Markdown 取代一個區塊（可以變成好幾段）。markdown 填空字串表示刪除這個區塊。',
+      replaceBlock:
+        '用新的 Markdown 取代一個區塊（可以變成好幾段）。markdown 填空字串表示刪除這個區塊；空白段落的 markdown 本來就是空字串，要刪它請用 delete_doc_blocks。',
       deleteBlocks:
         '刪除文件裡的一個或多個區塊。可以用 undo 復原。已經不在文件裡的區塊列在回傳的 missing，不影響其他區塊的刪除。',
       blocks: '編輯器用：讀文件每個區塊的 JSON 和版本。',

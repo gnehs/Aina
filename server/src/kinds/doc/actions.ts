@@ -8,8 +8,9 @@ import { fail } from '../../core/errors'
 import { idPrefix, type NodeId } from '../../core/ids'
 import { BasisSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
 import { text } from '../../core/text'
+import { align, editedBlocks, sameText } from './agent-edit'
 import { MAX_BLOCK_JSON, parseBlock } from './blocks'
-import { carryIds, dependOn, docNode, loadDoc, type Rendered, rendered, type Stored, writeRun } from './document'
+import { dependOn, docNode, loadDoc, type Rendered, rendered, type Stored, writeRun } from './document'
 import { documentMarkdown, parseMarkdown, readerMarkdown, type TitleOf } from './markdown'
 import { applySave } from './save'
 import { docBlocksTable } from './tables'
@@ -24,6 +25,7 @@ const MarkdownSchema = z.string().max(200_000)
 const target = { projectId: ProjectIdSchema, basis: BasisSchema, nodeId: NodeIdSchema }
 
 function parsedOrFail(markdown: string, path: string) {
+  if (markdown.trim() === '') return []
   const r = parseMarkdown(markdown)
   if (!r.ok) return fail.invalid(r.issues.map((i) => ({ path: `${path}.${i.path}`, message: i.message })))
   return r.blocks
@@ -62,13 +64,16 @@ function report(view: ReadView, nodeId: NodeId, r: { written: readonly Stored[];
   }
 }
 
-/** Replaces `doc[start..end)` with the blocks parsed from `markdown`, keeping ids per `carryIds`. */
+/** Puts the blocks parsed from `markdown` in place of `doc[start..end)`. */
 function replaceRegion(tx: WriteTx, nodeId: NodeId, doc: Stored[], start: number, end: number, markdown: string) {
   const old = doc.slice(start, end)
   dependOn(tx, nodeId, old)
-  const fresh = markdown.trim() === '' ? [] : parsedOrFail(markdown, 'markdown')
-  return writeRun(tx, nodeId, doc, { start, end }, carryIds(old, fresh))
+  const fresh = parsedOrFail(markdown, 'markdown').map(rendered)
+  const follows = doc[start - 1]?.block.type === 'numberedListItem'
+  return writeRun(tx, nodeId, doc, { start, end }, align(old, fresh, follows))
 }
+
+const unchanged = (view: ReadView, nodeId: NodeId) => report(view, nodeId, { written: [], removed: [] })
 
 export const readDoc = defineAction({
   name: 'doc.read',
@@ -110,18 +115,9 @@ export const replaceSpan = defineAction({
     if (at === -1) fail.invalid([{ path: 'find', message: text.doc.issues.findMissing }])
     const count = markdown.split(input.find).length - 1
     if (count > 1) fail.invalid([{ path: 'find', message: text.doc.issues.findAmbiguous(count) }])
-    const end = at + input.find.length
-    const touched = spans.flatMap((s, i) =>
-      (s.end > at && s.start < end) || (s.start === s.end && s.start > at && s.start < end) ? [i] : [],
-    )
-    const first = touched[0] ?? spans.findIndex((s) => s.start >= at)
-    const last = touched.at(-1) ?? first - 1
-    const regionStart = spans[first]?.start ?? at
-    const regionEnd = spans[last]?.end ?? end
-    const before = markdown.slice(regionStart, regionEnd)
-    const after = markdown.slice(regionStart, at) + input.replace + markdown.slice(end, regionEnd)
-    if (after === before) return report(tx, input.nodeId, { written: [], removed: [] })
-    return report(tx, input.nodeId, replaceRegion(tx, input.nodeId, doc, first, last + 1, after))
+    const edit = editedBlocks(markdown, spans, at, input.find.length, input.replace)
+    if (sameText(edit.after, edit.before)) return unchanged(tx, input.nodeId)
+    return report(tx, input.nodeId, replaceRegion(tx, input.nodeId, doc, edit.first, edit.last + 1, edit.after))
   },
 })
 
@@ -138,18 +134,7 @@ export const insertBlocks = defineAction({
     docNode(tx, input.nodeId)
     const doc = loadDoc(tx, input.nodeId)
     const at = input.afterBlockId === null ? 0 : indexOfBlock(doc, input.afterBlockId, 'afterBlockId') + 1
-    const fresh = parsedOrFail(input.markdown, 'markdown')
-    return report(
-      tx,
-      input.nodeId,
-      writeRun(
-        tx,
-        input.nodeId,
-        doc,
-        { start: at, end: at },
-        fresh.map((block) => ({ ...rendered(block), old: null })),
-      ),
-    )
+    return report(tx, input.nodeId, replaceRegion(tx, input.nodeId, doc, at, at, input.markdown))
   },
 })
 
@@ -172,6 +157,8 @@ export const replaceBlock = defineAction({
     docNode(tx, input.nodeId)
     const doc = loadDoc(tx, input.nodeId)
     const i = indexOfBlock(doc, input.blockId, 'blockId')
+    const { markdown, spans } = markdownOf(tx, doc)
+    if (sameText(markdown.slice(spans[i]?.start, spans[i]?.end), input.markdown)) return unchanged(tx, input.nodeId)
     return report(tx, input.nodeId, replaceRegion(tx, input.nodeId, doc, i, i + 1, input.markdown))
   },
 })
