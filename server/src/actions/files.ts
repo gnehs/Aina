@@ -34,6 +34,7 @@ export type FileLimits = {
 export const filePolicy = {
   /** What the web sends in one request. A dropped connection loses at most this much. */
   chunkBytes: 8 * 1024 * 1024,
+  /** How long a link may wait to be used. An upload through it is then kept like any other. */
   linkMs: 15 * 60_000,
   /** An unfinished upload is kept this long after its last byte arrived. */
   uploadIdleMs: 24 * 60 * 60_000,
@@ -96,7 +97,8 @@ export function createFiles(deps: FileDeps) {
   const blobs = createBlobs()
   const uploads = createUploads({ freeBytes: deps.freeBytes, reserveBytes: limits.reserveBytes })
   const dirs = (id: ProjectId) => deps.paths.project(id)
-  const live = (r: UploadRecord | null): r is UploadRecord => r !== null && !isPast(r.expiresAt, now().getTime())
+  const live = (r: UploadRecord | null): r is UploadRecord =>
+    r !== null && (uploads.active(r.id) || !isPast(r.expiresAt, now().getTime()))
 
   /** Bytes this project may still take, counting what other uploads have been promised. */
   function room(projectId: ProjectId, except: UploadId | null = null): number {
@@ -163,7 +165,7 @@ export function createFiles(deps: FileDeps) {
   ): Promise<AppendResult> {
     const dir = dirs(projectId).uploads
     const limit = r.link ? Math.min(r.maxBytes, room(projectId, r.id)) : r.maxBytes
-    const keepUntil = r.link ? null : new Date(now().getTime() + filePolicy.uploadIdleMs).toISOString()
+    const keepUntil = () => new Date(now().getTime() + filePolicy.uploadIdleMs).toISOString()
     const done = await uploads.append(dir, r.id, offset, body, limit, keepUntil)
     if (done.at === 'gone') return { kind: 'gone' }
     if (done.stop === 'disk_full') return { kind: 'refused', why: 'disk_full', message: text.files.rules.diskFull }

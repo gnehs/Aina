@@ -75,6 +75,8 @@ const isDiskFull = (e: unknown) =>
 type Live = {
   /** Work on one upload runs one at a time; each task waits for the one before. */
   tail: Promise<unknown>
+  /** How many tasks are running or waiting. While there are any, nothing about the upload is idle. */
+  turns: number
   /** Ends the request now writing, when a newer one takes over. */
   stop: (() => void) | null
   received: number
@@ -113,14 +115,15 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
       } else {
         received = r.state.size
       }
-      l = { tail: Promise.resolve(), stop: null, received }
+      l = { tail: Promise.resolve(), turns: 0, stop: null, received }
       live.set(r.id, l)
     }
     return l
   }
 
   function inTurn<T>(l: Live, task: () => Promise<T>): Promise<T> {
-    const next = l.tail.then(task, task)
+    l.turns++
+    const next = l.tail.then(task, task).finally(() => l.turns--)
     l.tail = next.catch(() => undefined)
     return next
   }
@@ -178,14 +181,15 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
 
     received: (dir: string, r: UploadRecord): number => liveOf(dir, r).received,
 
-    /** Whether a request is writing to it right now. */
-    active: (id: string): boolean => live.get(id)?.stop != null,
+    /** Whether a request is sending to it, or its content is being checked, right now. */
+    active: (id: string): boolean => (live.get(id)?.turns ?? 0) > 0,
 
     /**
      * Writes `body` at `offset`, which must be where the upload stands (null: start over). A request
      * still holding the same upload is a connection the sender gave up on, so it is ended first. What
      * arrived is synced and recorded even when the sender goes away half way, so the next request
-     * continues from there. `limit` is the most the whole file may be.
+     * continues from there. `limit` is the most the whole file may be. `keepUntil` is asked when bytes
+     * start and again when they stop: a link's few minutes are for starting, not for the sending.
      */
     async append(
       dir: string,
@@ -193,14 +197,14 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
       offset: number | null,
       body: ReadableStream<Uint8Array> | null,
       limit: number,
-      expiresAt: string | null,
+      keepUntil: () => string,
     ): Promise<{ readonly at: 'gone' | 'elsewhere' | 'written'; readonly received: number; readonly stop: Stop }> {
       const first = read(dir, id)
       if (!first) return { at: 'gone', received: 0, stop: null }
       const l = liveOf(dir, first)
       l.stop?.()
       return inTurn(l, async () => {
-        const r = read(dir, id)
+        let r = read(dir, id)
         if (!r) return { at: 'gone', received: 0, stop: null }
         if (r.state.kind !== 'open') return { at: 'elsewhere', received: l.received, stop: null }
         if (offset === null && l.received > 0) {
@@ -209,6 +213,7 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
         }
         if (offset !== null && offset !== l.received) return { at: 'elsewhere', received: l.received, stop: null }
         if (deps.freeBytes(dir) < deps.reserveBytes) return { at: 'written', received: l.received, stop: 'disk_full' }
+        if (r.link) r = write(dir, { ...r, expiresAt: keepUntil() })
         const file = await open(partPath(dir, id), existsSync(partPath(dir, id)) ? 'r+' : 'w+')
         let stop: Stop
         try {
@@ -223,7 +228,7 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
           ...r,
           size: r.link ? (stop === null ? l.received : null) : r.size,
           state: { kind: 'open', received: l.received },
-          expiresAt: expiresAt ?? r.expiresAt,
+          expiresAt: keepUntil(),
         })
         return { at: 'written', received: l.received, stop }
       })

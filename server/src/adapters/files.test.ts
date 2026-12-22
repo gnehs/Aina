@@ -268,6 +268,53 @@ test('links stop working the moment their maker loses access, and when they expi
   w.close()
 })
 
+test('fifteen minutes are for starting: a link in use lasts as long as bytes keep coming, and works once', async () => {
+  let now = new Date()
+  const { w, ann, projectId, files } = await setup({ now: () => now })
+  const minutes = (n: number) => {
+    now = new Date(now.getTime() + n * 60_000)
+  }
+  const slowly = (parts: string[], between: () => unknown) =>
+    new ReadableStream<Uint8Array>(
+      {
+        async pull(c) {
+          const part = parts.shift()
+          if (part === undefined) return c.close()
+          c.enqueue(bytesOf(part))
+          await between()
+        },
+      },
+      { highWaterMark: 0 },
+    )
+  const link = await uploadLink(w, ann, projectId, { name: '慢.txt' })
+  minutes(14)
+  const body = slowly(['一', '二', '三'], async () => {
+    minutes(13 * 60)
+    await w.aina.sweepUploads()
+  })
+  expect((await files.curl(link.url, { method: 'PUT', body })).status).toBe(200)
+  const [made] = (await files.list()).files
+  expect(await files.text({ id: made?.id ?? '', version: 1 })).toBe('一二三')
+  expect((await files.curl(link.url, { method: 'PUT', body: '再一次' })).status).toBe(404)
+
+  // Cut off half way, across a restart: the same address starts over while the upload is not idle for a day.
+  const cut = await uploadLink(w, ann, projectId, { name: '斷.txt' })
+  const broken = slowly(['半'], () => {
+    throw new Error('gone')
+  })
+  await files.curl(cut.url, { method: 'PUT', body: broken })
+  w.reopen()
+  minutes(23 * 60)
+  await w.aina.sweepUploads()
+  expect((await files.curl(cut.url, { method: 'PUT', body: '完整' })).status).toBe(200)
+
+  const idle = await uploadLink(w, ann, projectId, { name: '閒置.txt' })
+  await files.curl(idle.url, { method: 'PUT', body: slowly(['半'], () => Promise.reject(new Error('gone'))) })
+  minutes(24 * 60)
+  expect((await files.curl(idle.url, { method: 'PUT', body: '太晚' })).status).toBe(404)
+  w.close()
+})
+
 test('a signed download link opens that one version and cannot be altered', async () => {
   const { w, ann, projectId, files } = await setup()
   const f = await files.upload('a.txt', '第一版')
