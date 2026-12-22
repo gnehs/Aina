@@ -58,6 +58,7 @@ export const text = {
     ownerCannotLeave: '擁有者不能離開專案。請先把擁有權移交給其他成員',
     projectSettingsOwnerOnly: '只有擁有者能改專案的名稱和圖示。Agent 只能改它自己建立、還是草稿的專案',
     agentAboveOwner: 'Agent 的權限不能超過你自己在這個專案的權限',
+    connectionLookupsThrottled: (seconds: number) => `代碼試了太多次，請 ${seconds} 秒後再試`,
     memberAgentsOff: (owner: string) =>
       `這個專案的擁有者${owner}還沒開放成員帶自己的 Agent 進來。請${owner}在「成員與分享」打開「成員可以帶自己的 Agent 進來」`,
     agentRemovedByOwner: (owner: string) =>
@@ -81,6 +82,9 @@ export const text = {
     invalidValue: (options: string) => `只能是其中之一：${options}`,
     generic: '值不正確',
     titleBlank: '標題不能是空白',
+    agentNameBlank: '名字不能是空白，至少要有一個看得見的字',
+    agentSystemBlank: '系統不能是空白，至少要有一個看得見的字',
+    unseenCharacters: '不能有換行、控制字元、改變文字方向的字元或看不見的空白',
     basis: '請帶上讀取時拿到的 basis（數字）',
     basisFromFuture: (clock: number) => `basis 比專案目前的版本 ${clock} 還新，請帶讀取時拿到的 basis`,
     expiryInPast: '到期時間必須是未來的時間（ISO 8601，例如 2027-01-31T00:00:00Z），或填 null 表示不會到期',
@@ -158,6 +162,10 @@ export const text = {
     setAgentGrant: '讓 Agent 進入我的一個專案並指定角色，role 填 null 表示移除。不能超過我自己的角色。',
     issueToken: '替 Agent 發一把 token，可以限定專案、設到期時間和取名。明文只在這次回應出現。',
     revokeToken: '撤銷一把 token，下一個請求就失效。',
+    openConnection: '用代碼找出一個 Agent 的連接申請：它自稱的名字和系統、來源位址，以及處理到哪裡。',
+    approveConnection:
+      '核准一個連接申請，接到新的或已有的 Agent，並指定它能進的專案。Agent、授權和 token 一起建立，token 只交給送出申請的那一方。',
+    refuseConnection: '拒絕一個連接申請，之後不能再核准。',
   },
   auth: {
     unknownDevice: '未知裝置',
@@ -216,6 +224,20 @@ export const text = {
       linked_elsewhere: '這個身分已經連結到另一個 Aina 帳號，不能再連結一次',
       already_linked: '你的帳號已經連結了另一個身分。請先解除，再連結新的',
       username_taken: '這個帳號名稱已經有人用了，請換一個',
+    },
+  },
+  /** What an agent asking to be connected is told. How to connect is in core/connect-guide.ts. */
+  connect: {
+    busy: (seconds: number) => `現在的連接申請太多，請 ${seconds} 秒後再試`,
+    wrongGrant: 'grant_type 要填 urn:ietf:params:oauth:grant-type:device_code',
+    noSecret: '缺少 device_code',
+    why: {
+      waiting: '使用者還沒決定。5 秒後再問一次',
+      slow_down: '問得太快。間隔再多 5 秒',
+      refused: '使用者沒有同意這次連接。不要再問，也不要自己重新申請',
+      gone: '這次申請過期了，或伺服器重新啟動過。請從頭申請一次。使用者按過「連接」的話，請他這次選「接到已有的 Agent」',
+      spent:
+        'token 只交出一次，這次的已經領過。為了安全，那把 token 現在失效了。請從頭申請一次，並請使用者選「接到已有的 Agent」',
     },
   },
   scim: {

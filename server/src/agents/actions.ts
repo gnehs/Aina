@@ -4,13 +4,15 @@
  */
 import { defineAction } from '../actions/define'
 import { idPrefix } from '../core/ids'
-import { AgentIdSchema, ProjectIdSchema, TitleSchema, TokenIdSchema, z } from '../core/schema'
+import { AgentIdSchema, AgentNameSchema, ProjectIdSchema, TitleSchema, TokenIdSchema, z } from '../core/schema'
 import { text } from '../core/text'
 
 const exampleAgent = `${idPrefix.agent}01JEXAMPLE0000000000000000`
 const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
 const exampleToken = `${idPrefix.token}01JEXAMPLE0000000000000000`
-const AgentNameSchema = TitleSchema.pipe(z.string().max(64))
+const GrantRoleSchema = z.enum(['view', 'use', 'develop'])
+/** As the person typed it. auth/connect.ts reads what it means; a wrong one is simply not found. */
+const ConnectCodeSchema = z.string().min(1).max(40)
 
 export const listAgents = defineAction({
   name: 'agents.list',
@@ -70,7 +72,7 @@ export const setAgentGrant = defineAction({
   input: z.object({
     agentId: AgentIdSchema,
     projectId: ProjectIdSchema,
-    role: z.enum(['view', 'use', 'develop']).nullable(),
+    role: GrantRoleSchema.nullable(),
   }),
   example: { agentId: exampleAgent, projectId: exampleProject, role: 'use' },
   run: (ctx, input) => ctx.services.agents.setGrant(ctx.session, ctx.meta, input),
@@ -105,4 +107,56 @@ export const revokeToken = defineAction({
   input: z.object({ tokenId: TokenIdSchema }),
   example: { tokenId: exampleToken },
   run: (ctx, input) => ctx.services.agents.revokeToken(ctx.session, input.tokenId),
+})
+
+export const openConnection = defineAction({
+  name: 'agents.open_connection',
+  summary: text.actions.openConnection,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: false,
+  input: z.object({ code: ConnectCodeSchema }),
+  example: { code: 'WDJB-MJHT' },
+  run: (ctx, input) => ctx.services.agents.connections.open(ctx.session, input.code),
+})
+
+export const approveConnection = defineAction({
+  name: 'agents.approve_connection',
+  summary: text.actions.approveConnection,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: true,
+  input: z.object({
+    code: ConnectCodeSchema,
+    /** One of my agents, which keeps its name and what it may do, or a new one. */
+    agent: z.union([
+      z.object({ agentId: AgentIdSchema }),
+      z.object({ name: AgentNameSchema, canCreateProjects: z.boolean() }),
+    ]),
+    /** Projects to let it into, on top of any it is in already. */
+    grants: z.array(z.object({ projectId: ProjectIdSchema, role: GrantRoleSchema, browser: z.boolean() })).max(100),
+    /** ISO 8601, or null for a token that does not expire. */
+    expiresAt: z.string().max(40).nullable(),
+  }),
+  example: {
+    code: 'WDJB-MJHT',
+    agent: { name: '絲揪', canCreateProjects: false },
+    grants: [{ projectId: exampleProject, role: 'view', browser: false }],
+    expiresAt: null,
+  },
+  run: (ctx, input) => ctx.services.agents.connections.approve(ctx.session, ctx.meta, input),
+})
+
+export const refuseConnection = defineAction({
+  name: 'agents.refuse_connection',
+  summary: text.actions.refuseConnection,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: true,
+  input: z.object({ code: ConnectCodeSchema }),
+  example: { code: 'WDJB-MJHT' },
+  run: (ctx, input) => ctx.services.agents.connections.refuse(ctx.session, input.code),
 })

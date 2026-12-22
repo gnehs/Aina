@@ -67,6 +67,30 @@ export const BasisSchema = z
 
 export const TitleSchema = z.string().trim().min(1, { message: text.issues.titleBlank }).max(200)
 
+/** One emoji, with what only means something inside it: joiners, skin tones, the colour selector. */
+const emoji = /\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|\u200D(?=\p{Extended_Pictographic}))*/gu
+/**
+ * Characters nobody can see: line breaks and other controls, marks that turn the text around them the
+ * other way, blanks of no width. With them a name can read as one it is not, or as no name at all.
+ */
+const unseen = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u
+const something = /[\p{L}\p{N}\p{Extended_Pictographic}]/u
+
+/**
+ * One line that agents say about themselves and people read: a name, or the system they run on. It is
+ * shown as text everywhere and decides nothing; this keeps what is shown and what is stored the same.
+ */
+const label = (blank: string) =>
+  z
+    .string()
+    .trim()
+    .max(64)
+    .refine((s) => something.test(s), { message: blank })
+    .refine((s) => !unseen.test(s.replace(emoji, '')), { message: text.issues.unseenCharacters })
+    .transform((s) => s.normalize('NFC').replace(/\p{Zs}+/gu, ' '))
+export const AgentNameSchema = label(text.issues.agentNameBlank)
+export const AgentSystemSchema = label(text.issues.agentSystemBlank)
+
 /** The login handle: stored lowercase, so 「Ann」 and 「ann」 are one account. */
 export const UsernameSchema = z
   .string()

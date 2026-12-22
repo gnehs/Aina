@@ -336,6 +336,26 @@ export function createBrowser(deps: BrowserDeps) {
   const isActing = (lane: Lane, now: number) => lane.running > 0 || now - lane.lastAt < browserPolicy.actingMs
   const expired = (a: Approval) => Date.now() - a.at > browserPolicy.approvalMs
 
+  /** Whether one of the caller's own agents may use the browser in a project. null when nothing changed. */
+  function setAllowed(
+    session: Session,
+    input: { agentId: AgentId; projectId: ProjectId; allowed: boolean },
+  ): Desk | null {
+    const { actor } = session
+    const agent = aina.agent(input.agentId)
+    if (actor.kind !== 'human' || !agent || agent.revoked || agent.owner !== actor.userId) return fail.notFound()
+    const h = gate.open(session, input.projectId, { mode: 'read', role: 'view' })
+    if (!h.ok) return fail.notFound()
+    const before = aina.browserState(agent.id, h.value.project.id)
+    if ((before !== null) === input.allowed) return null
+    if (!aina.setBrowserState(agent.id, h.value.project.id, input.allowed ? 'on' : null)) {
+      fail.notAllowed(text.browser.rules.agentNotInProject)
+    }
+    const desk = deskOf(actor.userId, h.value.project.id)
+    note(desk, agent.id, input.allowed ? 'allowed' : 'disallowed', { label: agent.name })
+    return desk
+  }
+
   const telling = new Set<Desk>()
   /** Tells everyone watching, and wakes agents that wait for the person. Many changes at once are one message. */
   function changed(desk: Desk) {
@@ -946,20 +966,14 @@ export function createBrowser(deps: BrowserDeps) {
     },
 
     async setAllowed(session: Session, input: { agentId: AgentId; projectId: ProjectId; allowed: boolean }) {
-      const { actor } = session
-      const agent = aina.agent(input.agentId)
-      if (actor.kind !== 'human' || !agent || agent.revoked || agent.owner !== actor.userId) return fail.notFound()
-      const h = gate.open(session, input.projectId, { mode: 'read', role: 'view' })
-      if (!h.ok) return fail.notFound()
-      const before = aina.browserState(agent.id, h.value.project.id)
-      if ((before !== null) === input.allowed) return {}
-      if (!aina.setBrowserState(agent.id, h.value.project.id, input.allowed ? 'on' : null)) {
-        fail.notAllowed(text.browser.rules.agentNotInProject)
-      }
-      const desk = deskOf(actor.userId, h.value.project.id)
-      note(desk, agent.id, input.allowed ? 'allowed' : 'disallowed', { label: agent.name })
-      if (!input.allowed) await dropLane(desk, agent.id)
+      const desk = setAllowed(session, input)
+      if (desk && !input.allowed) await dropLane(desk, input.agentId)
       return {}
+    },
+
+    /** The same for an agent only just let into the project, inside the transaction that does so. */
+    letIn(session: Session, input: { agentId: AgentId; projectId: ProjectId }): void {
+      setAllowed(session, { ...input, allowed: true })
     },
 
     async status() {

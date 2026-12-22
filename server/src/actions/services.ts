@@ -13,6 +13,7 @@ import {
   type Via,
 } from '../core/actor'
 import type { ChangeDetail, ChangeRecord } from '../core/change'
+import type { ConnectDesk } from '../core/connect'
 import { type ChangeReceipt, fail } from '../core/errors'
 import {
   type InviteId,
@@ -98,6 +99,7 @@ export type ServiceDeps = {
   readonly browser: Browser
   readonly terminal: Terminal
   readonly addresses: Addresses
+  readonly connect: ConnectDesk
   /** Where people and agents reach this Aina (AINA_ORIGIN, else localhost), without a trailing slash. */
   readonly siteUrl: string
 }
@@ -107,13 +109,16 @@ export function snapshotOf(aina: AinaDb, actor: Actor): ActorSnapshot {
   switch (actor.kind) {
     case 'human':
       return { kind: 'human', userId: actor.userId, name: nameOf(actor.userId) }
-    case 'agent':
+    case 'agent': {
+      const agent = aina.agent(actor.agentId)
       return {
         kind: 'agent',
         agentId: actor.agentId,
-        name: aina.agent(actor.agentId)?.name ?? actor.agentId,
+        name: agent?.name ?? actor.agentId,
+        ...(agent?.system ? { system: agent.system } : {}),
         onBehalfOf: { userId: actor.owner, name: nameOf(actor.owner) },
       }
+    }
     case 'automation':
       return { kind: 'automation', source: actor.source, authorizedBy: actor.authorizedBy }
   }
@@ -164,7 +169,11 @@ export function eventRecord(meta: WriteMeta, rev: number, detail: ChangeDetail):
 }
 
 /** Who made a draft and why, for the drafts area of the sidebar (spec §3). null once it is kept. */
-export type DraftInfo = { readonly agentName: string; readonly reason: string | null } | null
+export type DraftInfo = {
+  readonly agentName: string
+  readonly agentSystem: string | null
+  readonly reason: string | null
+} | null
 export type ProjectSummary = ProjectFacts & { readonly role: string; readonly draft: DraftInfo }
 
 /** Drafts one agent may have open at once (spec §3). */
@@ -218,10 +227,15 @@ export function createServices(deps: ServiceDeps) {
     },
   }
 
-  const draftOf = (p: ProjectFacts): DraftInfo =>
-    p.lifecycle === 'draft' && p.createdByAgent
-      ? { agentName: aina.agent(p.createdByAgent)?.name ?? p.createdByAgent, reason: aina.createdReason(p.id) }
-      : null
+  const draftOf = (p: ProjectFacts): DraftInfo => {
+    if (p.lifecycle !== 'draft' || !p.createdByAgent) return null
+    const agent = aina.agent(p.createdByAgent)
+    return {
+      agentName: agent?.name ?? p.createdByAgent,
+      agentSystem: agent?.system ?? null,
+      reason: aina.createdReason(p.id),
+    }
+  }
 
   const projects = {
     /** Humans create active projects; agents with the permission create drafts owned by their person. */
@@ -716,6 +730,8 @@ export function createServices(deps: ServiceDeps) {
     stores,
     gate,
     issueToken: credentials.issueToken,
+    connect: deps.connect,
+    allowBrowser: deps.browser.account.letIn,
     mcpUrl: `${deps.siteUrl}/mcp`,
   })
 

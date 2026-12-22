@@ -138,6 +138,8 @@ export type ActorSnapshot =
       readonly kind: 'agent'
       readonly agentId: string
       readonly name: string
+      /** Where it said it runs. Absent when it never said, and in records from before agents did. */
+      readonly system?: string
       readonly onBehalfOf: { readonly userId: string; readonly name: string }
     }
   | { readonly kind: 'automation'; readonly source: string; readonly authorizedBy: string }

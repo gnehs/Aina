@@ -70,8 +70,11 @@ test('every route that can change state refuses a browser from another site, or 
   expect(writes).toContain('/auth/reset/:token')
   expect(writes).toContain('/auth/login/:token')
   expect(writes).toContain('/auth/sso/start')
+  // An agent without a token yet is no browser and names no site. It reads and sets no cookie there.
+  const forAgents = ['/api/connect', '/api/connect/token']
+  expect(writes).toEqual(expect.arrayContaining(forAgents))
   for (const path of writes) {
-    for (const origin of ['https://evil.example', 'null', undefined]) {
+    for (const origin of ['https://evil.example', 'null', ...(forAgents.includes(path) ? [] : [undefined])]) {
       const res = await app.request(`http://aina.test${path.replaceAll(/:\w+/g, 'x')}`, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded', ...(origin ? { origin } : {}) },
