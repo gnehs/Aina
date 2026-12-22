@@ -102,6 +102,14 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | D2 | 三個容器互相連線 | 各自的網路，只用 Unix socket（`compose.yaml:185-203`） | socket 0600 | `terminal/compose.test.ts`「off until asked for, and nothing of /data but the work folders, no socket of Docker’s, no way in」 | 有測試 |
 | D3 | 單一容器時瀏覽器和 aina 分開 | 沒有。同一個使用者 | Chromium 的沙盒 | `browser/host.test.ts`「never runs without its sandbox: says so when the machine refuses one」 | 擋不住 |
 
+### 刪除專案
+
+| 編號 | 不能碰到什麼 | 由哪一層擋 | 失效時的第二層 | 測試 | 狀態 |
+|---|---|---|---|---|---|
+| R1 | 專案以外的檔案（刪除時） | 路徑只從 `project_deletions` 的編號組（`store/belongings.ts`），上一層要真的在 data 資料夾裡，連結只刪連結（`store/removal.ts`） | 還有別的程式會寫的資料夾，aina 不走進去：終端機和瀏覽器先確定停了再刪（`store/belongings.ts` 的 `by`） | `store/removal.test.ts` 全部、`projects/delete.test.ts`「only what was deleted here is cleared: a folder aina.db does not know stays」、「where a program still runs something, aina deletes nothing itself and asks again」，`projects/delete-terminal.test.ts`（真的終端機程式） | 有測試 |
+| R2 | 刪掉的專案的內容 | 列在同一個交易刪掉，之後每個入口都是 `not_found`；檔案在背景清，沒清完會重試 | 提供服務的程式組不出已刪除專案的路徑（`store/paths.ts`） | `projects/delete.test.ts`「nothing is left…」、「every way in answers as for a project that never was」 | 有測試 |
+| R3 | 不是擁有者本人來刪 | 動作只限人、要擁有者、要封存、要名稱（`projects/actions.ts`） | 交易裡沒有第二次檢查身分，動作和交易在同一個同步段落 | `projects/delete.test.ts`「who may」 | 有測試 |
+
 ### 還沒併入的功能
 
 | 編號 | 誰不能碰到什麼 | 由哪一層擋 | 測試 | 狀態 |

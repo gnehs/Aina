@@ -345,6 +345,7 @@ git clone http://agent:<token>@localhost:3000/git/<專案>.git   # 帳號隨意�
 ### 內容種類常用的幾個擴充
 
 - **要先非同步算好才寫的動作**：寫入動作加 `prepare(view, input, ctx)`（可以 `await`，在交易外；`ctx` 有 `principal`、`handle` 和 `services.files`、`exports`、`apps`），回傳值是 `run(tx, input, prepared)` 的第三個參數。試算表的 `edit_sheet` 用它跑伺服器上的 Univer 和重算公式。準備時讀到的東西在交易前被別人改了，衝突檢查照常退回。
+- **替專案存東西在 `data.db` 外面**：刪除專案時要跟著走（決定 36）。`aina.db` 的表在自己的 `store/*.ts` 匯出 `ProjectRows`，加進 `store/belongings.ts` 的 `projectRows`；漏掉時 `belongings.test.ts` 會失敗，`projects/delete.test.ts` 的 `full()` 也要替它放一列。`dataPaths` 多一個位置時，`places` 沒寫會編譯不過。記憶體裡或別的程式裡還拿著專案的東西時，寫一個 `forget(專案)`，填進 `app.ts` 的 `keepers`；新的服務沒填會編譯不過。別的程式（終端機、瀏覽器）會寫的位置，在 `places` 標 `by`，由它的 `forget` 刪，aina 不走進去。
 - **會清掉很多內容的寫入**：寫入動作加 `restorePointBefore(view, input)`，回傳 `true` 時先建一個自動還原點再寫。寫入被退回或什麼都沒改時，那個點會拿掉。資料庫帶 `discard: true` 刪除欄位、改型態或換選項時用它。
 - **算出來的值**（公式結果、縮圖之類）：`defineTable({ derived: true, … })`。沒有版本、不記紀錄、不撤銷，寫入仍受可見範圍檢查。內容撤銷後由種類自己重算。
 - **讀上傳的檔案**：平台動作和 `prepare` 用 `ctx.services.files.read(handle, { fileId, version? }, { maxBytes })`，拿到路徑和 `stream()`。版本的內容不會變，所以可以慢慢讀。檔案怎麼上傳和下載見 `kinds-contract.md` 的「檔案庫」。
