@@ -20,6 +20,7 @@ import {
 import { text } from '../core/text'
 import type { Registry } from '../registry'
 import { clientAddress, type TrustedProxies } from './address'
+import { bodyLimit, withinBodyLimit } from './body'
 import { createFileRoutes } from './files'
 import { handleMcpRequest } from './mcp'
 import {
@@ -224,9 +225,23 @@ export function createHttpApp(deps: {
     return originAllowed(request) ? next() : failure('bad_origin', text.errors.badOrigin, 403)
   })
 
+  /**
+   * Bodies are read only from here on, past the Host and Origin checks, and by each route only once it
+   * knows who is asking. /auth is for people nobody knows yet, so its limit is small instead.
+   */
+  const takeBody = async (c: Context<Env>, max: number): Promise<Response | null> => {
+    const taken = await withinBodyLimit(c.req.raw, max)
+    if (taken instanceof Response) return taken
+    c.req.raw = taken
+    return null
+  }
+  app.use('/auth/*', async (c, next) => (await takeBody(c, bodyLimit.anyone)) ?? next())
+
   app.post('/api/actions/:name', async (c) => {
     const who = identify(c, 'web')
     if ('error' in who) return who.error
+    const refused = await takeBody(c, bodyLimit.signedIn)
+    if (refused) return refused
     const def = deps.registry.byName(c.req.param('name'))
     let body: unknown = {}
     try {
@@ -254,14 +269,18 @@ export function createHttpApp(deps: {
   app.all('/mcp', async (c) => {
     const who = identify(c, 'mcp')
     if ('error' in who) return who.error
-    return handleMcpRequest(deps, who.session, c.req.raw)
+    return (await takeBody(c, bodyLimit.mcp)) ?? handleMcpRequest(deps, who.session, c.req.raw)
   })
 
   const loginCookieOptions = (secure: boolean) =>
     ({ path: '/', httpOnly: true, sameSite: 'Lax', secure, maxAge: deps.auth.cookieMaxAge }) as const
 
   /** The identity service's own token, and only here: agents' tokens and login cookies open nothing under /scim. */
-  app.all('/scim/v2/*', (c) => handleScimRequest(deps.directories?.open(c.req.raw) ?? null, c.req.raw, deps.siteUrl))
+  app.all('/scim/v2/*', async (c) => {
+    const directory = deps.directories?.open(c.req.raw) ?? null
+    const refused = directory && (await takeBody(c, bodyLimit.signedIn))
+    return refused ?? handleScimRequest(directory, c.req.raw, deps.siteUrl)
+  })
 
   /** The login cookie, and the device cookie that lets this browser past a stranger's failures next time. */
   const setLoginCookie = (c: Context<Env>, secret: string) => {

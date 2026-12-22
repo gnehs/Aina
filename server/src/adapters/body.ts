@@ -1,11 +1,24 @@
 import { text } from '../core/text'
 
-/** The most any request but an upload may carry: Bun's own default, which uploads need raised. */
-export const maxBodyBytes = 128 * 1024 * 1024
+const MiB = 1024 * 1024
+/**
+ * The most each kind of route reads into memory. main.ts raises Bun's own limit for uploads, which
+ * stream to disk and are limited in store/uploads.ts, so every other route is limited here.
+ */
+export const bodyLimit = {
+  /** Bun's default. For a caller already identified by a login or a token. */
+  signedIn: 128 * MiB,
+  /** What the MCP SDK stops at too; read here first because it keeps a string for every piece that arrives. */
+  mcp: 4 * MiB,
+  /** /auth: anyone who can reach Aina can send to it, and nothing there needs more than a form. */
+  anyone: MiB,
+} as const
 
 /** Paths whose bodies are streamed to disk and limited there. */
 export const isUpload = (request: Request): boolean =>
   request.method === 'PUT' && /^\/api\/files\/(?:put|uploads)\//.test(new URL(request.url).pathname)
+
+const blockBytes = 64 * 1024
 
 const tooLarge = () =>
   new Response(JSON.stringify({ ok: false, error: { code: 'too_large', message: text.files.http.tooLargeRequest } }), {
@@ -14,25 +27,46 @@ const tooLarge = () =>
   })
 
 /**
- * main.ts raises the server's body limit so a large file can arrive in one request. Every other route
- * reads its body into memory, so this puts the old limit back for them. A body without a length is
- * counted as it comes in, and handed on whole.
+ * The request with a body of at most `max` bytes, or the answer to give instead. Call it only once
+ * nothing but the body is left to check: until then the body stays unread, and costs nothing. One with
+ * a length is judged by it; one without is counted as it is copied into blocks, because a piece may be
+ * one byte long and keeping each would cost hundreds of times what it holds.
  */
-export async function withinBodyLimit(request: Request, max: number = maxBodyBytes): Promise<Request | Response> {
-  if (isUpload(request) || request.body === null) return request
+export async function withinBodyLimit(request: Request, max: number): Promise<Request | Response> {
+  // Before `request.body` is touched: that alone turns Bun's one buffer into a stream of pieces.
   const length = request.headers.get('content-length')
   if (length !== null) return Number(length) > max ? tooLarge() : request
-  const pieces: Uint8Array[] = []
+  if (request.body === null) return request
+  const blocks: Uint8Array<ArrayBuffer>[] = []
   let size = 0
-  for await (const piece of request.body) {
-    size += piece.length
-    if (size > max) return tooLarge()
-    pieces.push(piece)
+  const reader = request.body.getReader()
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      if (size + value.length > max) {
+        reader.cancel().catch(() => undefined)
+        return tooLarge()
+      }
+      for (let at = 0; at < value.length; ) {
+        const filled = size % blockBytes
+        if (filled === 0) blocks.push(new Uint8Array(blockBytes))
+        const part = value.subarray(at, at + blockBytes - filled)
+        blocks.at(-1)?.set(part, filled)
+        at += part.length
+        size += part.length
+      }
+      // While nobody waits for it, Bun joins what arrives into one piece.
+      if (value.length < blockBytes) await new Promise(setImmediate)
+    }
+  } catch {
+    // The sender went away; nobody is there to read an answer.
+    return new Response(null, { status: 400 })
   }
   return new Request(request.url, {
     method: request.method,
     headers: request.headers,
-    body: new Blob(pieces),
+    body: new Blob(blocks).slice(0, size),
     signal: request.signal,
   })
 }
