@@ -1,0 +1,944 @@
+/**
+ * One person's browser in one project: a Chromium process, its proxy, and its tabs. A tab outlives the
+ * process: closing for idleness, running out of memory and crashing all just put every tab to sleep, and
+ * the next use of one starts what is needed and opens its address again.
+ */
+import type { ChildProcess } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Readable, Writable } from 'node:stream'
+import { act, inspect } from './acting'
+import { type Cdp, type CdpEvent, connectCdp, type Json } from './cdp'
+import { createFrames, type Frames, type Place } from './frames'
+import type { Graphics } from './graphics'
+import { launchChromium, viewport } from './launch'
+import {
+  type ActResult,
+  type AgentAction,
+  BrowserFailure,
+  type ElementRef,
+  type EventName,
+  type Events,
+  type HumanInput,
+  type Inspected,
+  type LaneId,
+  type Pass,
+  type Snapshot,
+  type TabId,
+  type TabInfo,
+} from './protocol'
+import { type ProxyRules, startProxy } from './proxy'
+import { filledFields, keyOf, readPage } from './reading'
+import { script } from './script'
+
+export type Size = { readonly width: number; readonly height: number }
+
+/** The running side of a tab. */
+export type Page = {
+  readonly target: string
+  readonly session: string
+  readonly frames: Frames
+  readonly send: (method: string, params?: Json, session?: string) => Promise<Json>
+}
+export type Tab = {
+  readonly id: TabId
+  readonly lane: LaneId
+  url: string
+  title: string
+  loading: boolean
+  page: Page | null
+  /** Element numbers. They keep counting for as long as the tab lives, so an old one never means a new element. */
+  readonly refs: Map<ElementRef, Place>
+  readonly refByPlace: Map<string, ElementRef>
+  nextRef: number
+  /** Fields a person filled in. Their contents are never read out to an agent. */
+  readonly sealed: Set<string>
+  size: Size | null
+  watched: boolean
+  lastDialog: { message: string; accepted: boolean } | null
+  /** An open file chooser: the input it is for. */
+  chooser: { place: Place; multiple: boolean } | null
+  dialogOpen: boolean
+}
+
+export const lanePolicy = {
+  /** Popups count: a page cannot open windows without end. */
+  maxTabs: 8,
+  settleMs: 8_000,
+} as const
+
+type Lane = {
+  /** The person is in control: pages may ask them things, and agents are answered nothing. */
+  human: boolean
+  abort: AbortController
+  queue: Promise<unknown>
+}
+
+type Emit = <N extends EventName>(name: N, value: Events[N]) => void
+export type ChromeOptions = {
+  readonly profile: string
+  /** The profile's own folder. */
+  readonly dir: string
+  readonly exe: string
+  readonly rules: Omit<ProxyRules, 'onRefused'>
+  readonly graphics: Graphics
+  readonly maxDownloadBytes: number
+  readonly words: { readonly hidden: string; readonly captcha: string }
+  readonly emit: Emit
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+const webUrl = (url: string) => /^https?:\/\//i.test(url)
+/** What a tab may show: the web, a blank page, and Chromium's own page for a site that did not answer. */
+const mayShow = (url: string) => url === '' || /^(https?|blob|data|chrome-error):|^about:(blank|srcdoc)/i.test(url)
+
+function writePrivate(path: string, content: string) {
+  writeFileSync(`${path}.new`, content, { mode: 0o600 })
+  renameSync(`${path}.new`, path)
+}
+function readJson<T>(path: string, fallback: T): T {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')) as T
+  } catch {
+    return fallback
+  }
+}
+
+export function createChrome(opts: ChromeOptions) {
+  const { emit, profile, dir } = opts
+  const paths = {
+    tabs: join(dir, 'aina-tabs.json'),
+    cookies: join(dir, 'aina-cookies.json'),
+    downloads: join(dir, 'aina-downloads'),
+  }
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  chmodSync(dir, 0o700)
+  rmSync(paths.downloads, { recursive: true, force: true })
+
+  const tabs = new Map<TabId, Tab>()
+  const lanes = new Map<LaneId, Lane>()
+  const downloads = new Map<string, { lane: LaneId; name: string; done: boolean }>()
+  /** Hosts the proxy turned away, newest last, to explain a page that did not open. */
+  const refused: string[] = []
+  /** Passwords seen in fields when a person gave control back. In memory only, to take them out of readings. */
+  const secrets = new Set<string>()
+  type Running = { proc: ChildProcess; cdp: Cdp; proxy: { stop(): void } }
+  let running: Running | null = null
+  let starting: Promise<Running> | null = null
+  let stopping: Events['stopped']['why'] | 'asked' | null = null
+  let nextTab = 1
+  let lastUsed = Date.now()
+  const crashes: number[] = []
+
+  const makeTab = (id: TabId, lane: LaneId, url: string, title: string): Tab => ({
+    id,
+    lane,
+    url,
+    title,
+    loading: false,
+    page: null,
+    refs: new Map(),
+    refByPlace: new Map(),
+    nextRef: 1,
+    sealed: new Set(),
+    size: null,
+    watched: false,
+    lastDialog: null,
+    chooser: null,
+    dialogOpen: false,
+  })
+  const saved = readJson<{ next: number; tabs: { id: string; lane: string; url: string; title: string }[] }>(
+    paths.tabs,
+    { next: 1, tabs: [] },
+  )
+  nextTab = saved.next
+  for (const t of saved.tabs) tabs.set(t.id, makeTab(t.id, t.lane, t.url, t.title))
+
+  const redact = (s: string) => {
+    let out = s
+    for (const secret of secrets) out = out.replaceAll(secret, opts.words.hidden)
+    return out
+  }
+  const infoOf = (t: Tab): TabInfo => ({
+    id: t.id,
+    lane: t.lane,
+    url: redact(t.url),
+    title: redact(t.title),
+    loading: t.loading,
+  })
+  const infos = () => [...tabs.values()].map(infoOf)
+
+  let changed: ReturnType<typeof setTimeout> | null = null
+  /** Told and written down together, at most every 100 ms. */
+  function tabsChanged() {
+    changed ??= setTimeout(() => {
+      changed = null
+      save()
+      emit('tabs', { profile, running: running !== null, tabs: infos() })
+    }, 100)
+  }
+  function save() {
+    if (!existsSync(dir)) return
+    writePrivate(
+      paths.tabs,
+      JSON.stringify({
+        next: nextTab,
+        tabs: [...tabs.values()].map(({ id, lane, url, title }) => ({ id, lane, url, title })),
+      }),
+    )
+  }
+
+  const laneOf = (id: LaneId): Lane => {
+    let lane = lanes.get(id)
+    if (!lane) {
+      lane = { human: id === 'owner', abort: new AbortController(), queue: Promise.resolve() }
+      lanes.set(id, lane)
+    }
+    return lane
+  }
+  const tabOf = (id: TabId, lane: LaneId | null = null): Tab => {
+    const t = tabs.get(id)
+    if (!t || (lane !== null && t.lane !== lane)) throw new BrowserFailure('no_tab', id)
+    return t
+  }
+  const tabBySession = (session: string | null) =>
+    session === null ? undefined : [...tabs.values()].find((t) => t.page?.frames.sessions().includes(session))
+  const tabByTarget = (target: string) => [...tabs.values()].find((t) => t.page?.target === target)
+
+  // ——— Starting and stopping ———
+
+  async function start(): Promise<Running> {
+    const recent = crashes.filter((at) => Date.now() - at < 120_000)
+    if (recent.length >= 3) throw new BrowserFailure('crash_loop')
+    const proxy = await startProxy({
+      ...opts.rules,
+      onRefused(target) {
+        refused.push(target)
+        if (refused.length > 50) refused.shift()
+      },
+    })
+    const proc = launchChromium(opts.exe, { dir, proxyPort: proxy.port, graphics: opts.graphics.flags() })
+    const cdp = connectCdp(proc.stdio[3] as Writable, proc.stdio[4] as Readable, (e) => onEvent(e))
+    const r: Running = { proc, cdp, proxy }
+    proc.once('error', () => gone(r))
+    proc.once('exit', () => gone(r))
+    running = r
+    stopping = null
+    try {
+      await cdp.send('Browser.getVersion', {}, null, 30_000)
+      const cookies = readJson<Json[]>(paths.cookies, [])
+      if (cookies.length) await cdp.send('Storage.setCookies', { cookies }).catch(() => undefined)
+      mkdirSync(paths.downloads, { recursive: true, mode: 0o700 })
+      await cdp.send('Browser.setDownloadBehavior', {
+        behavior: 'allowAndName',
+        downloadPath: paths.downloads,
+        eventsEnabled: true,
+      })
+      await cdp.send('Target.setDiscoverTargets', { discover: true })
+      await cdp.send('Target.setAutoAttach', {
+        autoAttach: true,
+        waitForDebuggerOnStart: true,
+        flatten: true,
+        filter: [{ type: 'page' }],
+      })
+    } catch (e) {
+      proc.kill('SIGKILL')
+      throw e
+    }
+    opts.graphics.started(cdp)
+    tabsChanged()
+    return r
+  }
+  async function ensure(): Promise<Running> {
+    lastUsed = Date.now()
+    if (running && !starting) return running
+    starting ??= start().finally(() => {
+      starting = null
+    })
+    return starting
+  }
+
+  /** The process ended, asked to or not. */
+  function gone(r: Running) {
+    if (running !== r) return
+    running = null
+    r.cdp.end()
+    r.proxy.stop()
+    for (const t of tabs.values()) asleep(t)
+    for (const [id, d] of downloads) {
+      if (!d.done) {
+        downloads.delete(id)
+        emit('download', { profile, lane: d.lane, id, name: d.name, size: 0, state: 'failed' })
+      }
+    }
+    if (stopping === null) {
+      crashes.push(Date.now())
+      emit('stopped', { profile, why: 'crashed' })
+    } else if (stopping !== 'asked') emit('stopped', { profile, why: stopping })
+    tabsChanged()
+  }
+  function asleep(t: Tab) {
+    t.page = null
+    t.loading = false
+    t.refs.clear()
+    t.refByPlace.clear()
+    t.sealed.clear()
+    t.chooser = null
+    t.dialogOpen = false
+  }
+
+  /** Logins many sites keep only until the browser closes: kept here so that closing for idleness does not log out. */
+  async function saveCookies(r: Running) {
+    const { cookies } = await r.cdp.send('Storage.getCookies', {}, null, 3_000)
+    const kept = (cookies as Json[]).filter((c) => c.session === true)
+    writePrivate(paths.cookies, JSON.stringify(kept))
+  }
+
+  async function stop(why: Events['stopped']['why'] | 'asked') {
+    const r = running
+    if (!r) return
+    stopping = why
+    await saveCookies(r).catch(() => undefined)
+    save()
+    const exited = new Promise<void>((resolve) => r.proc.once('exit', () => resolve()))
+    r.cdp.send('Browser.close', {}, null, 4_000).catch(() => undefined)
+    await Promise.race([exited, sleep(4_000)])
+    if (r.proc.exitCode === null && r.proc.signalCode === null) {
+      r.proc.kill('SIGKILL')
+      await exited
+    }
+    gone(r)
+  }
+
+  // ——— Tabs ———
+
+  const pageFor = (target: string, session: string, cdp: Cdp): Page => {
+    const send = (method: string, params: Json = {}, s: string = session) => cdp.send(method, params, s)
+    return { target, session, send, frames: createFrames(send, session) }
+  }
+
+  /** Called with every new page target while it is still held before its first script. */
+  async function adopt(t: Tab, target: string, session: string, cdp: Cdp) {
+    const page = pageFor(target, session, cdp)
+    t.page = page
+    const quiet = (method: string, params: Json = {}) => page.send(method, params).catch(() => undefined)
+    await Promise.all([
+      quiet('Page.enable'),
+      quiet('Accessibility.enable'),
+      quiet('DOM.enable'),
+      quiet('Page.setInterceptFileChooserDialog', { enabled: true }),
+      quiet('Emulation.setFocusEmulationEnabled', { enabled: true }),
+      quiet('Target.setAutoAttach', {
+        autoAttach: true,
+        waitForDebuggerOnStart: true,
+        flatten: true,
+        filter: [{ type: 'iframe' }],
+      }),
+      applySize(t, page),
+      quiet('Runtime.runIfWaitingForDebugger'),
+    ])
+    if (t.watched) await cast(t)
+  }
+
+  function applySize(t: Tab, page: Page) {
+    const size = t.size ?? viewport
+    const touch = t.size !== null
+    return Promise.all([
+      page.send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: touch ? 2 : 1, mobile: touch }),
+      page.send('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: touch ? 5 : 1 }),
+    ]).catch(() => undefined)
+  }
+
+  /** Tabs being created: the next page Chromium attaches by this id belongs to that tab. */
+  const expected = new Map<string, { tab: Tab; ready(): void }>()
+
+  async function createPage(t: Tab): Promise<Page> {
+    const { cdp } = await ensure()
+    if (t.page) return t.page
+    // A window of its own, so agents working side by side never hide each other's pages.
+    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank', newWindow: true })
+    const target = String(targetId)
+    if (!tabByTarget(target)) {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new BrowserFailure('timeout', 'attach')), 10_000)
+        expected.set(target, {
+          tab: t,
+          ready: () => {
+            clearTimeout(timer)
+            resolve()
+          },
+        })
+        const early = unclaimed.get(target)
+        if (early) claim(target, early, cdp)
+      })
+    }
+    return t.page ?? Promise.reject(new BrowserFailure('crashed'))
+  }
+  /** Pages attached before the call that made them had answered. */
+  const unclaimed = new Map<string, string>()
+  function claim(target: string, session: string, cdp: Cdp) {
+    const e = expected.get(target)
+    if (!e) return false
+    expected.delete(target)
+    unclaimed.delete(target)
+    void adopt(e.tab, target, session, cdp).then(e.ready)
+    return true
+  }
+
+  /** The tab's page, started and showing its address if it was asleep. */
+  async function wake(t: Tab): Promise<Page> {
+    await ensure()
+    if (t.page) return t.page
+    const { url } = t
+    const page = await createPage(t)
+    if (webUrl(url)) {
+      await page.send('Page.navigate', { url }).catch(() => undefined)
+      await settle(t)
+    }
+    return page
+  }
+
+  /** Brings the tab to the front of its window: one behind another draws nothing. */
+  async function front(t: Tab): Promise<Page> {
+    const page = await wake(t)
+    await page.send('Page.bringToFront').catch(() => undefined)
+    return page
+  }
+
+  async function settle(t: Tab, signal?: AbortSignal) {
+    const until = Date.now() + lanePolicy.settleMs
+    await sleep(250)
+    while (t.loading && Date.now() < until && t.page && !signal?.aborted) await sleep(50)
+    await sleep(150)
+    const target = t.page?.target
+    const now = target && (await running?.cdp.send('Target.getTargetInfo', { targetId: target }).catch(() => null))
+    if (now) onInfo(now.targetInfo as Json)
+  }
+
+  /** Whether the tab shows nothing but the proxy's refusal. */
+  async function emptyPage(t: Tab): Promise<boolean> {
+    const r = await t.page?.send('Runtime.evaluate', {
+      expression: `performance.getEntriesByType('navigation')[0]?.responseStatus`,
+      returnByValue: true,
+    })
+    const status = (r?.result as { value?: unknown } | undefined)?.value
+    return status === 403 || status === 0 || status === undefined
+  }
+
+  async function closeTab(t: Tab) {
+    tabs.delete(t.id)
+    tabsChanged()
+    if (t.page && running)
+      await running.cdp.send('Target.closeTarget', { targetId: t.page.target }).catch(() => undefined)
+  }
+
+  // ——— What Chromium tells ———
+
+  function onEvent(e: CdpEvent) {
+    const r = running
+    if (!r) return
+    const { method, params } = e
+    if (method === 'Target.attachedToTarget') return onAttached(params, e.sessionId, r.cdp)
+    if (method === 'Target.detachedFromTarget') {
+      tabBySession(e.sessionId)?.page?.frames.detached(String(params.sessionId))
+      return
+    }
+    if (method === 'Target.targetDestroyed') {
+      const t = tabByTarget(String(params.targetId))
+      if (t && stopping === null) {
+        tabs.delete(t.id)
+        tabsChanged()
+      }
+      return
+    }
+    if (method === 'Target.targetInfoChanged') return onInfo(params.targetInfo as Json)
+    if (method === 'Browser.downloadProgress') return onDownload(params, r.cdp)
+    const t = tabBySession(e.sessionId)
+    if (t) onPageEvent(t, method, params, e.sessionId ?? '')
+  }
+
+  function onAttached(params: Json, parentSession: string | null, cdp: Cdp) {
+    const session = String(params.sessionId)
+    const info = params.targetInfo as Json
+    const target = String(info.targetId)
+    const go = () => void cdp.send('Runtime.runIfWaitingForDebugger', {}, session).catch(() => undefined)
+    if (info.type === 'iframe') {
+      const page = tabBySession(parentSession)?.page
+      page?.frames.attached(target, session, info.parentFrameId ? String(info.parentFrameId) : null, String(info.url))
+      void cdp.send('Page.enable', {}, session).catch(() => undefined)
+      void cdp.send('Accessibility.enable', {}, session).catch(() => undefined)
+      void cdp.send('DOM.enable', {}, session).catch(() => undefined)
+      void cdp.send('Page.setInterceptFileChooserDialog', { enabled: true }, session).catch(() => undefined)
+      const nested = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'iframe' }] }
+      void cdp.send('Target.setAutoAttach', nested, session).catch(() => undefined)
+      return go()
+    }
+    if (info.type !== 'page') return go()
+    if (claim(target, session, cdp)) return
+    const opener = info.openerId ? tabByTarget(String(info.openerId)) : undefined
+    if (!opener) {
+      unclaimed.set(target, session)
+      return
+    }
+    if ([...tabs.values()].filter((t) => t.lane === opener.lane).length >= lanePolicy.maxTabs) {
+      void cdp.send('Target.closeTarget', { targetId: target }).catch(() => undefined)
+      return
+    }
+    const t = makeTab(`t${nextTab++}`, opener.lane, String(info.url ?? ''), '')
+    t.size = opener.size
+    tabs.set(t.id, t)
+    void adopt(t, target, session, cdp)
+    tabsChanged()
+  }
+
+  function onInfo(info: Json) {
+    const t = tabByTarget(String(info.targetId))
+    if (!t) return
+    const url = String(info.url)
+    if (!mayShow(url)) {
+      void t.page?.send('Page.navigate', { url: 'about:blank' }).catch(() => undefined)
+      return
+    }
+    if (!url.startsWith('chrome-error:')) {
+      t.url = url
+      t.title = String(info.title ?? '')
+    }
+    tabsChanged()
+  }
+
+  function onPageEvent(t: Tab, method: string, params: Json, session: string) {
+    const page = t.page
+    if (!page) return
+    switch (method) {
+      case 'Page.frameStartedLoading':
+      case 'Page.frameStoppedLoading':
+        if (params.frameId !== page.target) return
+        t.loading = method === 'Page.frameStartedLoading'
+        return tabsChanged()
+      case 'Page.frameNavigated': {
+        const frame = params.frame as { id: string; parentId?: string }
+        if (frame.parentId !== undefined || session !== page.session) return
+        t.refs.clear()
+        t.refByPlace.clear()
+        t.sealed.clear()
+        return
+      }
+      case 'Page.screencastFrame': {
+        void page.send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => undefined)
+        const size = t.size ?? viewport
+        frame(t, size, Buffer.from(String(params.data), 'base64'))
+        return
+      }
+      case 'Page.javascriptDialogOpening':
+        return onDialog(t, page, session, params)
+      case 'Page.fileChooserOpened': {
+        t.chooser = {
+          place: { frame: String(params.frameId), node: Number(params.backendNodeId) },
+          multiple: params.mode === 'selectMultiple',
+        }
+        if (laneOf(t.lane).human) emit('chooser', { profile, tab: t.id, multiple: t.chooser.multiple })
+        return
+      }
+      case 'Page.downloadWillBegin':
+        downloads.set(String(params.guid), { lane: t.lane, name: String(params.suggestedFilename), done: false })
+        emit('download', {
+          profile,
+          lane: t.lane,
+          id: String(params.guid),
+          name: String(params.suggestedFilename),
+          size: 0,
+          state: 'started',
+        })
+        return
+      case 'Inspector.targetCrashed':
+        asleep(t)
+        return tabsChanged()
+    }
+  }
+
+  function onDialog(t: Tab, page: Page, session: string, params: Json) {
+    const type = String(params.type)
+    const message = String(params.message).slice(0, 2000)
+    const answer = (accept: boolean) =>
+      void page.send('Page.handleJavaScriptDialog', { accept }, session).catch(() => undefined)
+    if (type === 'beforeunload') return answer(true)
+    if (laneOf(t.lane).human) {
+      t.dialogOpen = true
+      const kind = type === 'confirm' || type === 'prompt' ? type : 'alert'
+      emit('dialog', { profile, tab: t.id, kind, message, preset: String(params.defaultPrompt ?? '') })
+      return
+    }
+    // A question may be the last step of paying or deleting: for an agent the answer is always no.
+    t.lastDialog = { message: redact(message), accepted: type === 'alert' }
+    answer(type === 'alert')
+  }
+
+  function onDownload(params: Json, cdp: Cdp) {
+    const id = String(params.guid)
+    const d = downloads.get(id)
+    if (!d || d.done) return
+    const size = Number(params.receivedBytes)
+    const { lane, name } = d
+    if (Math.max(size, Number(params.totalBytes)) > opts.maxDownloadBytes) {
+      downloads.delete(id)
+      void cdp.send('Browser.cancelDownload', { guid: id }).catch(() => undefined)
+      rmSync(join(paths.downloads, id), { force: true })
+      return emit('download', { profile, lane, id, name, size: Number(params.totalBytes), state: 'too_big' })
+    }
+    if (params.state === 'completed') {
+      d.done = true
+      emit('download', { profile, lane, id, name, size, state: 'finished' })
+    } else if (params.state === 'canceled') {
+      downloads.delete(id)
+      emit('download', { profile, lane, id, name, size, state: 'failed' })
+    }
+  }
+
+  // ——— Watching ———
+
+  const castOptions = { format: 'jpeg', quality: 60, maxWidth: 1280, maxHeight: 1280, everyNthFrame: 1 }
+  let frame: (t: Tab, size: Size, jpeg: Buffer) => void = () => undefined
+  async function cast(t: Tab) {
+    await t.page?.send('Page.startScreencast', castOptions).catch(() => undefined)
+  }
+
+  // ——— What the program is asked to do ———
+
+  /**
+   * Runs one agent request at a time per lane, so two calls of one agent never act on the page at once.
+   * `interrupt` aborts it: every step checks before it touches the page.
+   */
+  async function inLane<T>(id: LaneId, signal: AbortSignal, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const lane = laneOf(id)
+    const mine = lane.queue.then(async () => {
+      if (signal.aborted) throw new BrowserFailure('interrupted')
+      const stopped = new Promise<never>((_, reject) =>
+        signal.addEventListener('abort', () => reject(new BrowserFailure('interrupted')), { once: true }),
+      )
+      const run = work(signal)
+      try {
+        return await Promise.race([run, stopped])
+      } catch (e) {
+        // It stops at its next step; a page that holds up the current one must not hold up the person.
+        await Promise.race([run.catch(() => undefined), sleep(500)])
+        throw e
+      }
+    })
+    lane.queue = mine.catch(() => undefined)
+    return mine
+  }
+
+  const refOf = (t: Tab) => (p: Place) => {
+    const key = keyOf(p)
+    let ref = t.refByPlace.get(key)
+    if (!ref) {
+      ref = `e${t.nextRef++}`
+      t.refByPlace.set(key, ref)
+      t.refs.set(ref, p)
+    }
+    return ref
+  }
+  const readerOf = (t: Tab, page: Page) => ({
+    send: page.send,
+    frames: page.frames,
+    refOf: refOf(t),
+    sealed: t.sealed,
+    words: opts.words,
+  })
+  const scene = (t: Tab, page: Page, signal: AbortSignal) => ({
+    tab: t,
+    page,
+    signal,
+    refOf: refOf(t),
+    onPoint: (x: number, y: number) => emit('point', { profile, tab: t.id, x, y }),
+  })
+  const plain = (i: Inspected): Inspected => ({ ...i, label: redact(i.label), url: redact(i.url) })
+
+  return {
+    get running() {
+      return running !== null
+    },
+    get pid() {
+      return running?.proc.pid ?? null
+    },
+    get lastUsed() {
+      return lastUsed
+    },
+    get watched() {
+      return [...tabs.values()].some((t) => t.watched)
+    },
+    tabs: infos,
+    touch() {
+      lastUsed = Date.now()
+    },
+    onFrame(listener: typeof frame) {
+      frame = listener
+    },
+    saveCookies: async () => {
+      if (running && !starting) await saveCookies(running).catch(() => undefined)
+    },
+
+    /**
+     * Taken when a request arrives, before anything is waited for: a browser takes a second to start, and
+     * an interrupt that comes meanwhile must end the request that is still waiting for it.
+     */
+    turn(id: LaneId): AbortSignal {
+      const lane = laneOf(id)
+      return lane.human && id !== 'owner' ? AbortSignal.abort() : lane.abort.signal
+    },
+
+    navigate: (lane: LaneId, turn: AbortSignal, id: TabId | null, url: string) =>
+      inLane(lane, turn, async (signal): Promise<TabInfo> => {
+        if (!webUrl(url) || !URL.canParse(url)) throw new BrowserFailure('bad_url', url.slice(0, 200))
+        let t: Tab
+        if (id === null) {
+          const mine = [...tabs.values()].filter((x) => x.lane === lane)
+          if (mine.length >= lanePolicy.maxTabs) throw new BrowserFailure('too_many_tabs', String(lanePolicy.maxTabs))
+          t = makeTab(`t${nextTab++}`, lane, '', '')
+          tabs.set(t.id, t)
+        } else t = tabOf(id, lane)
+        try {
+          const page = t.page ?? (await createPage(t))
+          if (signal.aborted) throw new BrowserFailure('interrupted')
+          const { hostname, protocol, port } = new URL(url)
+          const host = hostname.replace(/^\[|\]$/g, '')
+          const asked = `${host}:${port || (protocol === 'https:' ? 443 : 80)}`
+          const before = refused.length
+          const r = await page.send('Page.navigate', { url })
+          await settle(t, signal)
+          const turnedAway = refused.slice(before)
+          // The page itself was refused, or the address it was sent on to: the proxy's 403 is all it shows.
+          if (turnedAway.includes(asked) || (turnedAway.length > 0 && (await emptyPage(t)))) {
+            throw new BrowserFailure('refused_address', turnedAway.includes(asked) ? host : (turnedAway[0] ?? ''))
+          }
+          const error = String(r.errorText ?? '')
+          if (error && error !== 'net::ERR_ABORTED') throw new BrowserFailure('unreachable', `${host} (${error})`)
+        } catch (e) {
+          if (id === null && !(e instanceof BrowserFailure && e.code === 'interrupted')) await closeTab(t)
+          throw e
+        }
+        tabsChanged()
+        return infoOf(t)
+      }),
+
+    read: (lane: LaneId, turn: AbortSignal, id: TabId, from: number, limit: number) =>
+      inLane(lane, turn, async (): Promise<Snapshot> => {
+        const t = tabOf(id, lane)
+        const page = await front(t)
+        const whole = await readPage(readerOf(t, page))
+        const text = redact(whole.text)
+        let end = Math.min(text.length, from + limit)
+        if (end < text.length) end = Math.max(text.lastIndexOf('\n', end), from + 1)
+        return {
+          tab: infoOf(t),
+          text: text.slice(from, end),
+          next: end < text.length ? end : null,
+          captcha: whole.captcha,
+        }
+      }),
+
+    act: (
+      lane: LaneId,
+      turn: AbortSignal,
+      id: TabId,
+      action: AgentAction,
+      pass: Pass | null,
+      fileOf: (id: string) => string,
+    ) =>
+      inLane(lane, turn, async (signal): Promise<ActResult> => {
+        const t = tabOf(id, lane)
+        const page = await front(t)
+        const before = new Set(tabs.keys())
+        t.lastDialog = null
+        const r = await act(scene(t, page, signal), action, pass, fileOf)
+        if (r.blocked) return { blocked: plain(r.blocked) }
+        await settle(t, signal)
+        return {
+          blocked: null,
+          tab: infoOf(t),
+          label: redact(r.label),
+          dialog: t.lastDialog,
+          newTabs: [...tabs.values()].filter((x) => !before.has(x.id) && x.lane === lane).map(infoOf),
+        }
+      }),
+
+    inspect: (lane: LaneId, turn: AbortSignal, id: TabId, ref: ElementRef) =>
+      inLane(lane, turn, async (signal): Promise<Inspected> => {
+        const t = tabOf(id, lane)
+        return plain(await inspect(scene(t, await front(t), signal), ref))
+      }),
+
+    screenshot: (lane: LaneId, turn: AbortSignal, id: TabId) =>
+      inLane(lane, turn, async (): Promise<{ tab: TabInfo; jpeg: Buffer }> => {
+        const t = tabOf(id, lane)
+        const page = await front(t)
+        const hidden = [...t.sealed].flatMap((key) => {
+          const p = t.refs.get(t.refByPlace.get(key) ?? '')
+          return p ? [p] : []
+        })
+        const dots = (on: boolean) =>
+          Promise.all(hidden.map((p) => page.frames.call(p, script.dots, [on]).catch(() => undefined)))
+        await dots(true)
+        try {
+          const { data } = await page.send('Page.captureScreenshot', { format: 'jpeg', quality: 60 })
+          return { tab: infoOf(t), jpeg: Buffer.from(String(data), 'base64') }
+        } finally {
+          await dots(false)
+        }
+      }),
+
+    closeTab: (id: TabId) => closeTab(tabOf(id)),
+    async closeLane(id: LaneId) {
+      laneOf(id).abort.abort()
+      for (const t of [...tabs.values()]) if (t.lane === id) await closeTab(t)
+      lanes.delete(id)
+    },
+
+    /** Ends the lane's current request and holds its queue; `human` says whether a person takes over. */
+    async interrupt(id: LaneId, human: boolean) {
+      const lane = laneOf(id)
+      lane.abort.abort()
+      await lane.queue
+      lane.abort = new AbortController()
+      lane.human = human
+    },
+
+    /** Must finish before the agent may ask anything: everything filled in so far becomes the person's own. */
+    async seal(id: LaneId) {
+      for (const t of tabs.values()) {
+        const { page } = t
+        if (t.lane !== id || !page) continue
+        if (t.dialogOpen) {
+          t.dialogOpen = false
+          await page.send('Page.handleJavaScriptDialog', { accept: false }).catch(() => undefined)
+        }
+        t.chooser = null
+        const found = await filledFields(readerOf(t, page))
+        for (const p of found.places) {
+          refOf(t)(p)
+          t.sealed.add(keyOf(p))
+        }
+        for (const s of found.secrets) if (s.length >= 4) secrets.add(s)
+        if (t.size) {
+          t.size = null
+          await applySize(t, page)
+        }
+      }
+      laneOf(id).human = false
+    },
+
+    async watch(id: TabId) {
+      const t = tabOf(id)
+      t.watched = true
+      await front(t)
+      // Started again even when already on: that is what makes Chromium send the current picture.
+      await t.page?.send('Page.stopScreencast').catch(() => undefined)
+      await cast(t)
+    },
+    async unwatch(id: TabId) {
+      const t = tabs.get(id)
+      if (!t) return
+      t.watched = false
+      lastUsed = Date.now()
+      await t.page?.send('Page.stopScreencast').catch(() => undefined)
+    },
+
+    async input(id: TabId, input: HumanInput) {
+      const t = tabOf(id)
+      if (!laneOf(t.lane).human) return
+      lastUsed = Date.now()
+      const { page } = t
+      if (!page) return
+      await humanInput(page, input)
+    },
+    async resize(id: TabId, size: Size | null) {
+      const t = tabOf(id)
+      t.size = size
+      if (!t.page) return
+      await applySize(t, t.page)
+      if (t.watched) await cast(t)
+    },
+    async answerDialog(id: TabId, accept: boolean, promptText: string) {
+      const t = tabOf(id)
+      if (!t.dialogOpen) return
+      t.dialogOpen = false
+      for (const s of t.page?.frames.sessions() ?? []) {
+        await t.page?.send('Page.handleJavaScriptDialog', { accept, promptText }, s).catch(() => undefined)
+      }
+    },
+    async answerChooser(id: TabId, files: readonly string[]) {
+      const t = tabOf(id)
+      const { chooser, page } = t
+      t.chooser = null
+      if (!chooser || !page || !files.length) return
+      const { session } = await page.frames.find(chooser.place.frame)
+      await page.send('DOM.setFileInputFiles', { files, backendNodeId: chooser.place.node }, session)
+    },
+
+    downloadPath: (id: string) => (downloads.get(id)?.done ? join(paths.downloads, id) : null),
+    dropDownload(id: string) {
+      if (!downloads.delete(id)) return
+      rmSync(join(paths.downloads, id), { force: true })
+    },
+
+    stop,
+    async wipe() {
+      for (const lane of lanes.values()) lane.abort.abort()
+      await stop('asked')
+      if (changed) clearTimeout(changed)
+      changed = null
+      tabs.clear()
+      lanes.clear()
+      secrets.clear()
+      rmSync(dir, { recursive: true, force: true })
+      mkdirSync(dir, { recursive: true, mode: 0o700 })
+      emit('tabs', { profile, running: false, tabs: [] })
+    },
+    /** Nothing may outlive the program. */
+    kill: () => running?.proc.kill('SIGKILL'),
+  }
+}
+export type Chrome = ReturnType<typeof createChrome>
+
+const pointerTypes = { move: 'mouseMoved', down: 'mousePressed', up: 'mouseReleased', wheel: 'mouseWheel' } as const
+const touchTypes = { start: 'touchStart', move: 'touchMove', end: 'touchEnd', cancel: 'touchCancel' } as const
+
+async function humanInput(page: Page, i: HumanInput): Promise<void> {
+  switch (i.type) {
+    case 'pointer':
+      await page.send('Input.dispatchMouseEvent', {
+        type: pointerTypes[i.kind],
+        x: i.x,
+        y: i.y,
+        button: i.button,
+        buttons: i.buttons,
+        clickCount: i.clicks,
+        modifiers: i.modifiers,
+        ...(i.kind === 'wheel' ? { deltaX: i.dx, deltaY: i.dy } : {}),
+      })
+      return
+    case 'touch':
+      await page.send('Input.dispatchTouchEvent', { type: touchTypes[i.kind], touchPoints: i.points })
+      return
+    case 'key':
+      await page.send('Input.dispatchKeyEvent', {
+        type: i.kind === 'up' ? 'keyUp' : i.text ? 'keyDown' : 'rawKeyDown',
+        key: i.key,
+        code: i.code,
+        windowsVirtualKeyCode: i.keyCode,
+        modifiers: i.modifiers,
+        ...(i.kind === 'down' && i.text ? { text: i.text } : {}),
+      })
+      return
+    case 'text':
+      await page.send('Input.insertText', { text: i.text })
+      return
+    case 'compose':
+      await page.send('Input.imeSetComposition', {
+        text: i.text,
+        selectionStart: i.text.length,
+        selectionEnd: i.text.length,
+      })
+      return
+  }
+}

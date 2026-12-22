@@ -786,6 +786,13 @@ export const text = {
       tooLarge: '內容太大了',
     },
   },
+  browser: {
+    /** Said in the middle of a page's text, so never in words a page would use. */
+    page: {
+      hidden: '〔使用者填的內容，不提供〕',
+      captcha: '〔真人驗證，請用 request_help 請主人處理〕',
+    },
+  },
 } as const
 
 const sizeUnits = ['位元組', 'KB', 'MB', 'GB', 'TB'] as const

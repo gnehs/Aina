@@ -1,0 +1,374 @@
+/** The browser program with a real Chromium and local websites. */
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { startWebsites, type Websites } from '../testing/websites'
+import { findChromium } from './launch'
+import { createLink, type Link } from './link'
+import type { ActResult, Events, FromBrowser, HumanInput, Requests, TabInfo } from './protocol'
+
+setDefaultTimeout(30_000)
+const exe = findChromium(process.env.AINA_CHROMIUM ?? null)
+
+describe.skipIf(!exe)('browser program', () => {
+  let sites: Websites
+  let link: Link
+  let dir: string
+  const events: { name: string; value: unknown; body: Buffer }[] = []
+  const profile = 'u_one/p_one'
+  const lane = 'a_one'
+
+  const start = (env: Record<string, string> = {}) => {
+    const socket = join(mkdtempSync(join(tmpdir(), 'ab-')), 'b.sock')
+    return createLink(
+      {
+        socket: null,
+        ownSocket: socket,
+        users: join(dir, 'users'),
+        denyHosts: ['aina.test'],
+        env: { ...process.env, AINA_BROWSER_ALLOW_PRIVATE: sites.allow.join(','), ...env },
+      },
+      (e: FromBrowser & { event: string }, body) => {
+        if ('value' in e) events.push({ name: e.event, value: e.value, body })
+      },
+    )
+  }
+  const open = async (path: string, tab: string | null = null): Promise<TabInfo> =>
+    (await link.ask('navigate', { profile, lane, tab, url: path.startsWith('http') ? path : sites.url + path })).value
+  const read = async (tab: string) => (await link.ask('read', { profile, lane, tab, from: 0, limit: 20_000 })).value
+  const refIn = (text: string, like: RegExp): string => {
+    const line = text.split('\n').find((l) => like.test(l))
+    const ref = line?.match(/\[(e\d+)\]/)?.[1]
+    if (!ref) throw new Error(`no ref for ${like} in\n${text}`)
+    return ref
+  }
+  const act = async (
+    tab: string,
+    action: Requests['act']['in']['action'],
+    pass: Requests['act']['in']['pass'] = null,
+  ): Promise<ActResult> => (await link.ask('act', { profile, lane, tab, action, pass })).value
+  const failure = async (p: Promise<unknown>) => {
+    try {
+      await p
+      return 'none'
+    } catch (e) {
+      return (e as { code?: string }).code ?? String(e)
+    }
+  }
+  const eventually = async (what: () => boolean, ms = 5_000) => {
+    const until = Date.now() + ms
+    while (!what() && Date.now() < until) await Bun.sleep(25)
+    expect(what()).toBe(true)
+  }
+  const human = (tab: string, input: HumanInput) => link.ask('input', { profile, tab, input })
+  const chromiums = () =>
+    Bun.spawnSync(['ps', '-axo', 'pid=,command='])
+      .stdout.toString()
+      .split('\n')
+      .filter((l) => l.includes(`--user-data-dir=${dir}`))
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'aina-browser-test-'))
+    sites = startWebsites()
+    link = start()
+  })
+  afterEach(async () => {
+    await link.ask('close_lane', { profile, lane })
+  })
+  afterAll(async () => {
+    await link.stop()
+    await sites.stop()
+    expect(chromiums()).toEqual([])
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  test('reads a page as numbered lines and acts on them', async () => {
+    const t = await open('/')
+    expect(t.title).toBe('小島咖啡')
+    const page = await read(t.id)
+    expect(page.text).toContain('- heading "小島咖啡訂位"')
+    expect(page.text).toContain('週一公休。')
+    await act(t.id, { type: 'type', ref: refIn(page.text, /姓名/), text: '王小明', append: false })
+    await act(t.id, { type: 'select', ref: refIn(page.text, /人數/), options: ['4 位'] })
+    await act(t.id, { type: 'click', ref: refIn(page.text, /查空位/) })
+    expect((await read(t.id)).text).toContain('查到 王小明 4 位')
+    // Out of view until it is pressed.
+    const low = await act(t.id, { type: 'click', ref: refIn(page.text, /最底下/) })
+    expect(low.blocked).toBeNull()
+    expect((await read(t.id)).tab.title).toBe('按到底下的')
+    expect(await failure(act(t.id, { type: 'select', ref: refIn(page.text, /人數/), options: ['9 位'] }))).toBe(
+      'no_option',
+    )
+  })
+
+  test('numbers from before a page change are refused, and back works', async () => {
+    const t = await open('/')
+    const old = refIn((await read(t.id)).text, /查空位/)
+    await act(t.id, { type: 'click', ref: refIn((await read(t.id)).text, /看菜單/) })
+    expect((await read(t.id)).text).toContain('手沖 160 元')
+    expect(await failure(act(t.id, { type: 'click', ref: old }))).toBe('stale_ref')
+    await act(t.id, { type: 'back' })
+    expect((await read(t.id)).text).toContain('小島咖啡訂位')
+  })
+
+  test('works inside a frame from another site', async () => {
+    const t = await open('/frames')
+    const page = await read(t.id)
+    expect(page.text).toContain('frame "付款框"')
+    await act(t.id, { type: 'type', ref: refIn(page.text, /優惠碼/), text: 'OK10', append: false })
+    await act(t.id, { type: 'click', ref: refIn(page.text, /套用/) })
+    expect((await read(t.id)).text).toContain('套用了 OK10')
+  })
+
+  test('holds back buttons that send something, however they are reached', async () => {
+    const t = await open('/shop')
+    const { text } = await read(t.id)
+    const pay = refIn(text, /確認付款/)
+    const orders = () => sites.hits.filter((h) => h.startsWith('POST /order')).length
+    const held = await act(t.id, { type: 'click', ref: pay })
+    expect(held.blocked).toMatchObject({ label: '確認付款', guard: 'pay' })
+    // Enter in the form's field is the same press.
+    await act(t.id, { type: 'type', ref: refIn(text, /備註/), text: '門口放', append: false })
+    const enter = (await act(t.id, { type: 'press', key: 'Enter' })).blocked
+    expect(enter?.guard).toBe('pay')
+    // What the person is shown for that field is what Enter would do, so it can be approved too.
+    const field = enter?.ref ?? ''
+    expect((await link.ask('inspect', { profile, lane, tab: t.id, ref: field })).value).toMatchObject({
+      label: '確認付款',
+      guard: 'pay',
+      fingerprint: enter?.fingerprint,
+    })
+    // A paying button laid over a harmless link.
+    expect(await failure(act(t.id, { type: 'click', ref: refIn(text, /看說明/) }))).toBe('covered')
+    const at = await act(t.id, { type: 'click', ref: refIn(text, /立即購買/) })
+    expect(at.blocked?.guard).toBe('pay')
+    expect(orders()).toBe(0)
+
+    const seen = (await link.ask('inspect', { profile, lane, tab: t.id, ref: pay })).value
+    await act(t.id, { type: 'type', ref: refIn(text, /備註/), text: '改了', append: false })
+    expect(await failure(act(t.id, { type: 'click', ref: pay }, { ref: pay, fingerprint: seen.fingerprint }))).toBe(
+      'approval_changed',
+    )
+    expect(orders()).toBe(0)
+    const again = (await link.ask('inspect', { profile, lane, tab: t.id, ref: pay })).value
+    const done = await act(t.id, { type: 'click', ref: pay }, { ref: pay, fingerprint: again.fingerprint })
+    expect(done.blocked).toBeNull()
+    expect(sites.hits.at(-1)).toContain(`POST /order note=${encodeURIComponent('改了')}`)
+  })
+
+  test('a search goes through without asking', async () => {
+    const t = await open('/shop')
+    const { text } = await read(t.id)
+    await act(t.id, { type: 'type', ref: refIn(text, /找商品/), text: '燈', append: false })
+    expect((await act(t.id, { type: 'press', key: 'Enter' })).blocked).toBeNull()
+    expect((await read(t.id)).text).toContain('找到 燈')
+  })
+
+  test('answers no to a question the page asks an agent', async () => {
+    const t = await open('/dialogs')
+    const r = await act(t.id, { type: 'click', ref: refIn((await read(t.id)).text, /清一下/) })
+    expect(r).toMatchObject({ dialog: { message: '真的要刪掉嗎', accepted: false } })
+    expect((await read(t.id)).text).toContain('false')
+  })
+
+  test('a new tab the page opens belongs to the same agent and nobody else', async () => {
+    const t = await open('/popup')
+    const r = await act(t.id, { type: 'click', ref: refIn((await read(t.id)).text, /新分頁/) })
+    const child = r.blocked === null ? r.newTabs[0] : undefined
+    expect(child?.lane).toBe(lane)
+    expect((await read(child?.id ?? '')).text).toContain('菜單')
+    expect(await failure(link.ask('read', { profile, lane: 'a_two', tab: child?.id ?? '', from: 0, limit: 100 }))).toBe(
+      'no_tab',
+    )
+    await link.ask('close_tab', { profile, tab: child?.id ?? '' })
+  })
+
+  test('never gives an agent what the person typed', async () => {
+    const t = await open('/login')
+    const password = 'sup3r-Secret-詞'
+    const field = refIn((await read(t.id)).text, /密碼/)
+    expect(await failure(act(t.id, { type: 'type', ref: field, text: 'x', append: false }))).toBe('secret_field')
+
+    await link.ask('interrupt', { profile, lane, human: true })
+    await link.ask('watch', { profile, tab: t.id })
+    // Tab into the account, then the password, as a person would.
+    const tabKey = { type: 'key', key: 'Tab', code: 'Tab', keyCode: 9, text: '', modifiers: 0 } as const
+    for (const typed of ['mei@example.test', password]) {
+      await human(t.id, { ...tabKey, kind: 'down' })
+      await human(t.id, { ...tabKey, kind: 'up' })
+      await human(t.id, { type: 'text', text: typed })
+    }
+    await link.ask('unwatch', { profile, tab: t.id })
+    await link.ask('seal', { profile, lane })
+    const after = (await read(t.id)).text
+    expect(after).not.toContain(password)
+    expect(after).not.toContain('mei@example.test')
+    expect(after).not.toMatch(/[•●]/)
+    expect(after).toContain('不提供')
+  })
+
+  test('takes a download and hands a file over', async () => {
+    const t = await open('/files')
+    const { text } = await read(t.id)
+    await act(t.id, { type: 'click', ref: refIn(text, /下載報表/) })
+    const done = () =>
+      events.findLast((e) => e.name === 'download' && (e.value as Events['download']).state === 'finished')
+    await eventually(() => done() !== undefined)
+    const d = done()?.value as Events['download']
+    expect(d).toMatchObject({ name: 'report.csv', lane })
+    const got = await link.ask('take_file', { profile, id: d.id, offset: 0 })
+    expect(got.body.toString()).toContain('10,1200')
+    expect((await link.ask('take_file', { profile, id: d.id, offset: got.body.length })).body.length).toBe(0)
+    await link.ask('drop_file', { profile, id: d.id })
+
+    const put = await link.ask('put_file', { profile, id: null, name: '附件.txt' }, Buffer.from('hello'))
+    await link.ask('put_file', { profile, id: put.value.id, name: '' }, Buffer.from(' there'))
+    await act(t.id, { type: 'upload', ref: refIn(text, /附件/), files: [put.value.id] })
+    expect((await read(t.id)).text).toContain('收到 附件.txt 11')
+    expect(await failure(act(t.id, { type: 'upload', ref: refIn(text, /附件/), files: ['../../x'] }))).toBe('internal')
+  })
+
+  test('reaches nothing inside the network', async () => {
+    const before = sites.secret.hits.length
+    const t = await open('/probe')
+    let text = ''
+    const until = Date.now() + 15_000
+    while (!text.includes('done') && Date.now() < until) {
+      await Bun.sleep(200)
+      text = (await read(t.id)).text
+    }
+    expect(text).toContain('own-ws-ok')
+    expect(text).not.toContain('REACHED')
+    const s = sites.secret.port
+    for (const url of [
+      `http://127.0.0.1:${s}/`,
+      `http://[::1]:${s}/`,
+      `http://[::ffff:7f00:1]:${s}/`,
+      `http://aina.test/`,
+      `${sites.url}/bounce?to=${encodeURIComponent(`http://127.0.0.1:${s}/redirected`)}`,
+    ]) {
+      const code = await failure(open(url))
+      expect([url, code]).toEqual([url, 'refused_address'])
+    }
+    expect(sites.secret.hits.length).toBe(before)
+  })
+
+  test('opens only the web: no files, no browser pages', async () => {
+    for (const url of [
+      'file:///etc/passwd',
+      'chrome://version',
+      'devtools://devtools/x',
+      'view-source:http://a.b',
+      'javascript:1',
+      'about:blank',
+    ]) {
+      expect([url, await failure(link.ask('navigate', { profile, lane, tab: null, url }))]).toEqual([url, 'bad_url'])
+    }
+  })
+
+  test('sends no UDP around the proxy for WebRTC', async () => {
+    let packets = 0
+    const udp = await Bun.udpSocket({ hostname: '127.0.0.1', socket: { data: () => void packets++ } })
+    const t = await open(`/webrtc?udp=${udp.port}`)
+    let text = ''
+    const until = Date.now() + 8_000
+    while (!text.includes('done') && Date.now() < until) {
+      await Bun.sleep(300)
+      text = (await read(t.id)).text
+    }
+    udp.close()
+    expect(text).toContain('done')
+    expect(packets).toBe(0)
+    expect(text).not.toMatch(/typ host|typ srflx/)
+  })
+
+  test('listens on no debugging port', () => {
+    const line = chromiums().find((l) => !l.includes('--type='))
+    expect(line).toContain('--remote-debugging-pipe')
+    const all = chromiums().join('\n')
+    expect(all).not.toMatch(/--remote-debugging-port|--no-sandbox|--disable-gpu-sandbox|--disable-setuid-sandbox/)
+  })
+
+  test('streams pictures while watched, and shows where an agent pressed', async () => {
+    const t = await open('/slow-click')
+    const { text } = await read(t.id)
+    await link.ask('watch', { profile, tab: t.id })
+    const frames = () => events.filter((e) => e.name === 'frame' && (e.value as Events['frame']).tab === t.id)
+    await eventually(() => frames().length > 0)
+    const [first] = frames()
+    expect(first?.body.subarray(0, 2).toString('hex')).toBe('ffd8')
+    const had = frames().length
+    await act(t.id, { type: 'click', ref: refIn(text, /加一/) })
+    await eventually(() => frames().length > had)
+    expect(events.some((e) => e.name === 'point' && (e.value as Events['point']).tab === t.id)).toBe(true)
+    await link.ask('unwatch', { profile, tab: t.id })
+  })
+
+  test('an interrupt ends what runs and what waits', async () => {
+    const t = await open('/slow-click')
+    const ref = refIn((await read(t.id)).text, /加一/)
+    const calls = [1, 2, 3].map(() => failure(act(t.id, { type: 'click', ref })))
+    await Bun.sleep(50)
+    const at = performance.now()
+    await link.ask('interrupt', { profile, lane, human: true })
+    expect(performance.now() - at).toBeLessThan(1000)
+    const codes = await Promise.all(calls)
+    expect(codes.slice(1)).toEqual(['interrupted', 'interrupted'])
+    await link.ask('seal', { profile, lane })
+    const count = (await read(t.id)).text.match(/^\s*(\d)$/m)?.[1]
+    expect(Number(count)).toBeLessThanOrEqual(1)
+  })
+
+  test('an interrupt also ends a request still waiting for the browser to start', async () => {
+    const t = await open('/slow-click')
+    await link.ask('sleep', { profile })
+    const before = sites.hits.length
+    const call = failure(open('/shop', t.id))
+    await link.ask('interrupt', { profile, lane, human: true })
+    expect(await call).toBe('interrupted')
+    await link.ask('seal', { profile, lane })
+    expect(sites.hits.slice(before)).not.toContain('GET /shop')
+  })
+
+  test('comes back after a crash with its tabs and logins', async () => {
+    const t = await open('/session')
+    expect((await read(t.id)).text).toContain('已登入')
+    await Bun.sleep(300)
+    await link.ask('sleep', { profile })
+    expect(chromiums()).toEqual([])
+    expect((await read(t.id)).text).toContain('已登入')
+
+    const main = chromiums().find((l) => !l.includes('--type='))
+    process.kill(Number(main?.trim().split(' ')[0]), 'SIGKILL')
+    await eventually(() => events.some((e) => e.name === 'stopped' && (e.value as Events['stopped']).why === 'crashed'))
+    expect((await read(t.id)).tab.url).toBe(`${sites.url}/account`)
+  })
+
+  test('forgets everything when wiped', async () => {
+    const t = await open('/session')
+    expect((await read(t.id)).text).toContain('已登入')
+    await link.ask('wipe', { profile })
+    expect(readdirSync(join(dir, 'users', 'u_one', 'browser', 'p_one'))).toEqual([])
+    expect((await link.ask('tabs', { profile })).value.tabs).toEqual([])
+    const again = await open('/account')
+    expect((await read(again.id)).text).toContain('請先登入')
+  })
+
+  test('leaves nothing running when aina is gone', async () => {
+    await open('/')
+    expect(chromiums().length).toBeGreaterThan(0)
+    await link.stop()
+    expect(chromiums()).toEqual([])
+    link = start()
+    await open('/')
+  })
+
+  test('says so when there is no Chromium', async () => {
+    const none = start({ AINA_CHROMIUM: '/nowhere/chromium' })
+    expect((await none.ask('hello', {})).value.version).toBeNull()
+    expect(await failure(none.ask('navigate', { profile, lane, tab: null, url: sites.url }))).toBe('no_chromium')
+    await none.stop()
+    expect(existsSync(join(dir, 'users'))).toBe(true)
+  })
+})

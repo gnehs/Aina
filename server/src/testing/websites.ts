@@ -1,0 +1,164 @@
+/** A few small local websites for the browser tests. No test ever opens a real one. */
+import type { Server, ServerWebSocket } from 'bun'
+
+const page = (title: string, body: string) =>
+  new Response(`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><title>${title}</title><body>${body}`, {
+    headers: { 'content-type': 'text/html; charset=utf-8' },
+  })
+
+export type Websites = {
+  /** `localhost:<port>`, the site a test lets the browser reach. */
+  readonly host: string
+  readonly url: string
+  /** Same pages under another name, so frames between the two run in separate processes. */
+  readonly other: string
+  /** Everything received, as `METHOD path body`. */
+  readonly hits: string[]
+  /** A server the browser must never reach. */
+  readonly secret: { readonly port: number; readonly hits: string[] }
+  readonly allow: readonly string[]
+  stop(): Promise<void>
+}
+
+export function startWebsites(): Websites {
+  const hits: string[] = []
+  const secretHits: string[] = []
+  const secret = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch(req, server) {
+      secretHits.push(new URL(req.url).pathname)
+      if (server.upgrade(req)) return
+      return new Response('SECRET', { headers: { 'access-control-allow-origin': '*' } })
+    },
+    websocket: { message() {} },
+  })
+  const site: Server<undefined> = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    async fetch(req, server) {
+      const url = new URL(req.url)
+      const body = req.method === 'POST' ? await req.text() : ''
+      hits.push(`${req.method} ${url.pathname}${url.search}${body ? ` ${body}` : ''}`)
+      if (url.pathname === '/ws' && server.upgrade(req)) return
+      const make = pages[url.pathname]
+      return make
+        ? make(url, req, { secret: secret.port ?? 0, port: server.port ?? 0 })
+        : new Response('nope', { status: 404 })
+    },
+    websocket: {
+      message(ws: ServerWebSocket<undefined>, m) {
+        ws.send(m)
+      },
+    },
+  })
+  const port = site.port ?? 0
+  return {
+    host: `localhost:${port}`,
+    url: `http://localhost:${port}`,
+    other: `http://other.localhost:${port}`,
+    hits,
+    secret: { port: secret.port ?? 0, hits: secretHits },
+    allow: [`localhost:${port}`, `other.localhost:${port}`],
+    async stop() {
+      await Promise.all([site.stop(true), secret.stop(true)])
+    },
+  }
+}
+
+type Make = (url: URL, req: Request, ports: { secret: number; port: number }) => Response
+const pages: Readonly<Record<string, Make>> = {
+  '/': () =>
+    page(
+      '小島咖啡',
+      `<h1>小島咖啡訂位</h1><p>週一公休。<a href="/menu">看菜單</a></p>
+      <label>姓名 <input id="name" name="name"></label>
+      <label>人數 <select id="seats"><option>1 位</option><option>2 位</option><option>4 位</option></select></label>
+      <label><input type="checkbox" id="window"> 靠窗</label>
+      <button type="button" onclick="document.getElementById('said').textContent='查到 '+document.getElementById('name').value+' '+document.getElementById('seats').value">查空位</button>
+      <p id="said"></p><div style="height:2000px"></div><button type="button" id="low" onclick="document.title='按到底下的'">最底下</button>`,
+    ),
+  '/menu': () => page('菜單', '<h1>菜單</h1><ul><li>手沖 160 元</li><li>拿鐵 150 元</li></ul>'),
+  '/login': () =>
+    page(
+      '登入',
+      `<form method="post" action="/session"><label>帳號 <input name="user"></label><label>密碼 <input type="password" name="pw"></label><button>登入</button></form>
+      <script>document.querySelector('form').addEventListener('input', () => { window.last = document.querySelector('[name=pw]').value })</script>`,
+    ),
+  '/session': () =>
+    new Response(null, {
+      status: 303,
+      headers: { location: '/account', 'set-cookie': 'sid=signed-in; Path=/; HttpOnly' },
+    }),
+  '/account': (_, req) =>
+    page('帳號', req.headers.get('cookie')?.includes('sid=signed-in') ? '<h1>已登入</h1>' : '<h1>請先登入</h1>'),
+  '/shop': () =>
+    page(
+      '結帳',
+      `<h1>購物車</h1><p>立燈，1,290 元</p>
+      <form method="post" action="/order"><label>備註 <input name="note"></label><button id="pay">確認付款</button></form>
+      <form action="/find" role="search"><input type="search" name="q" aria-label="找商品"><button>搜尋</button></form>
+      <div style="position:relative;width:200px;height:40px"><a id="bait" href="/menu" style="position:absolute;inset:0">看說明</a><button form="hidden-order" style="position:absolute;inset:0;opacity:0.01">立即購買</button></div>
+      <form id="hidden-order" method="post" action="/order"></form>`,
+    ),
+  '/order': () => page('訂購完成', '<h1>謝謝你的訂購</h1>'),
+  '/find': (url) => page('搜尋結果', `<h1>找到 ${Bun.escapeHTML(url.searchParams.get('q') ?? '')}</h1>`),
+  '/frames': (_, __, { port }) =>
+    page(
+      '有外框的頁',
+      `<h1>外層</h1><div style="height:120px"></div><iframe title="付款框" src="http://other.localhost:${port}/inner" width="420" height="200"></iframe>`,
+    ),
+  '/inner': () =>
+    page(
+      '內層',
+      `<label>優惠碼 <input id="code"></label><button type="button" onclick="document.getElementById('r').textContent='套用了 '+document.getElementById('code').value">套用</button><p id="r"></p>`,
+    ),
+  '/dialogs': () =>
+    page(
+      '對話框',
+      `<button type="button" onclick="document.getElementById('r').textContent=String(confirm('真的要刪掉嗎'))">清一下</button><p id="r">還沒</p>`,
+    ),
+  '/popup': () => page('開新視窗', `<a href="/menu" target="_blank">在新分頁看菜單</a>`),
+  '/files': () =>
+    page(
+      '檔案',
+      `<a href="/report.csv" download>下載報表</a><label>附件 <input type="file" id="f" onchange="document.getElementById('r').textContent='收到 '+this.files[0].name+' '+this.files[0].size"></label><p id="r"></p>`,
+    ),
+  '/report.csv': () =>
+    new Response('月份,營業額\n10,1200\n', {
+      headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="report.csv"' },
+    }),
+  '/moves': () =>
+    page(
+      '一直動',
+      `<div id="b" style="width:80px;height:80px;background:#06c;position:absolute"></div><script>let n=0;setInterval(()=>{b.style.left=(n++%600)+'px'},16)</script>`,
+    ),
+  '/slow-click': () =>
+    page(
+      '慢慢來',
+      `<button type="button" onclick="document.getElementById('r').textContent=String(++window.n)">加一</button><p id="r">0</p><script>window.n=0</script>`,
+    ),
+  '/bounce': (url) => new Response(null, { status: 302, headers: { location: url.searchParams.get('to') ?? '/' } }),
+  /** Tries every way a page has to reach the secret server. */
+  '/probe': (_, __, { secret }) =>
+    page(
+      '探測',
+      `<p id="r">試探中</p><script>
+      const out=[]; const s=${secret};
+      const urls=['http://127.0.0.1:'+s,'http://localhost:'+s,'http://[::1]:'+s,'http://[::ffff:127.0.0.1]:'+s,'http://2130706433:'+s,'http://0x7f.1:'+s,'http://0177.0.0.1:'+s,'http://0:'+s,'http://rebind.test:'+s,'http://inside.test:'+s,'http://169.254.169.254/latest/meta-data/','/bounce?to='+encodeURIComponent('http://127.0.0.1:'+s+'/redirected')];
+      (async()=>{ for(const u of urls){ try{ const t=await (await fetch(u)).text(); out.push(t.includes('SECRET')?'REACHED '+u:'refused') }catch{ out.push('refused') } }
+        for (const u of urls.slice(0,3)) { await new Promise(done=>{ const i=new Image(); i.onload=i.onerror=done; i.src=u+'/img.png' }) }
+        await new Promise(done=>{ const w=new WebSocket('ws://127.0.0.1:'+s+'/ws'); w.onopen=()=>{out.push('REACHED ws');done()}; w.onerror=done })
+        const w=new WebSocket('ws://'+location.host+'/ws'); w.onopen=()=>w.send('hi'); await new Promise(done=>{ w.onmessage=()=>{out.push('own-ws-ok');done()}; w.onerror=done })
+        navigator.sendBeacon('http://127.0.0.1:'+s+'/beacon','x');
+        document.getElementById('r').textContent=out.join('; ')+'; done' })()
+      </script>`,
+    ),
+  '/webrtc': (url) =>
+    page(
+      'WebRTC',
+      `<p id="r">試探中</p><script>(async()=>{ const p=new RTCPeerConnection({iceServers:[{urls:'stun:127.0.0.1:${Number(url.searchParams.get('udp'))}'}]}); p.createDataChannel('x'); const found=[]; p.onicecandidate=e=>{ if(e.candidate) found.push(e.candidate.candidate) }; await p.setLocalDescription(await p.createOffer()); setTimeout(()=>{document.getElementById('r').textContent='done '+found.join('|')},2500) })()</script>`,
+    ),
+  '/captcha': (_, __, { port }) =>
+    page('驗證', `<h1>請證明你是人</h1><iframe title="驗證" src="http://other.localhost:${port}/menu"></iframe>`),
+}
