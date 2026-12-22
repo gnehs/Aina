@@ -30,6 +30,7 @@ server/src/
 ├─ changes/      committer（WriteTx）、暫存紀錄搬移、撤銷、讀紀錄
 ├─ snapshots/    還原點：建立、列出、取出唯讀資料、倒回、刪除；切塊儲存、保留規則和排程
 ├─ apps/         Agent 寫的網頁：git.ts（唯一呼叫 git 的地方）、receive.ts（檢查推送）、bundle.ts 和 build-child.ts（子程序裡打包）、builds.ts（版本和產物）、sites.ts（網址格式）、service.ts（把它們串起來）
+├─ browser/      瀏覽器程式：啟動 Chromium、當它唯一的出口（proxy.ts、address.ts）、讀頁面和執行操作（chrome.ts、reading.ts、acting.ts）。另一個程序，只 import core；link.ts 是 aina 這端的連線
 ├─ actions/      defineAction、invoke（唯一的執行流程）、平台能力的注入
 ├─ tree/         樹的動作（範例動作，之後的人照這裡抄）
 ├─ projects/     專案的建立、列出、取得、退休、復職
@@ -39,7 +40,7 @@ server/src/
 ├─ account/      我是誰、登出、登入裝置
 ├─ kinds/        內容種類，一種一個資料夾；registry.ts 是唯一的清單
 ├─ registry.ts   動作名單
-├─ adapters/     http.ts（唯一 import hono 的檔案，含登入連結的端點）、mcp.ts（唯一 import MCP SDK 的檔案）、scim.ts（SCIM 的線路格式）、files.ts（檔案本體的路由和回應標頭）、git.ts（git 的 HTTP 線路格式）、apps.ts（網頁自己的網址上的所有回應）、body.ts（上傳以外的請求大小上限）、pages.ts（建立管理員的表單）
+├─ adapters/     http.ts（唯一 import hono 的檔案，含登入連結的端點）、mcp.ts（唯一 import MCP SDK 的檔案）、scim.ts（SCIM 的線路格式）、files.ts（檔案本體的路由和回應標頭）、git.ts（git 的 HTTP 線路格式）、apps.ts（網頁自己的網址上的所有回應）、body.ts（上傳以外的請求大小上限）、live.ts（瀏覽器畫面的 WebSocket）、pages.ts（建立管理員的表單）
 ├─ app.ts        組裝：aina.db → 連線池 → Gate → invoke → 轉接器
 ├─ main.ts       啟動伺服器（@hono/bun），全新資料夾時印出建立管理員的連結
 ├─ cli.ts        伺服器指令的入口和指令表（login-link）
