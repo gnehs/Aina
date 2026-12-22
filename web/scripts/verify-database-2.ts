@@ -424,7 +424,7 @@ try {
     )
   })
 
-  await step('Agent 用名字寫關聯，重名會被告知是哪幾列；SQL 照 list_tables 的寫法就能接', async () => {
+  await step('AI 夥伴用名字寫關聯，重名會被告知是哪幾列；SQL 照 list_tables 的寫法就能接', async () => {
     const { page } = ann
     await act('database.write_rows', { nodeId: places, rows: [{ rowId: spots[0], cells: { 名稱: '清水寺' } }] })
     const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })

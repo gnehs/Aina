@@ -418,7 +418,7 @@ try {
     assert(JSON.stringify(after) === JSON.stringify(before), `same blocks after reload:\n${before}\n${after}`)
   })
 
-  await step('Agent 經 MCP 讀 Markdown、在中間插入一段、帶理由改寫一塊；正在打字的那塊不被打斷', async () => {
+  await step('AI 夥伴經 MCP 讀 Markdown、在中間插入一段、帶理由改寫一塊；正在打字的那塊不被打斷', async () => {
     const page = ann.page
     const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })
     await call(page, 'agents.set_grant', { agentId: agent.id, projectId, role: 'use' })
@@ -480,7 +480,7 @@ try {
     await shot(page, 'agent-edit')
   })
 
-  await step('修改紀錄看得出哪個 Agent 改了哪一塊，撤銷後回到原本', async () => {
+  await step('修改紀錄看得出哪個 AI 夥伴改了哪一塊，撤銷後回到原本', async () => {
     const page = ann.page
     assert((await page.locator('.page .change, .page .kind-chip').count()) === 0, 'only the title and the text')
     await page.getByRole('button', { name: '詳細資訊', exact: true }).click()

@@ -395,13 +395,13 @@ try {
     }
   }
 
-  await step('擁有者沒開放前，小明帶不進自己的 Agent，分享視窗和錯誤都說明找誰', async () => {
+  await step('擁有者沒開放前，小明帶不進自己的 AI 夥伴，分享視窗和錯誤都說明找誰', async () => {
     await ming.page.goto(projectUrl)
     await openShare(ming.page)
-    await shareDialog(ming.page).getByText('擁有者小安還沒開放成員帶自己的 Agent 進來').waitFor()
+    await shareDialog(ming.page).getByText('擁有者小安還沒開放成員帶自己的 AI 夥伴進來').waitFor()
     await shot(ming.page, 'ming-agents-closed')
     await shareDialog(ming.page).getByRole('button', { name: '關閉' }).click()
-    await openSettings(ming.page, 'Agent')
+    await openSettings(ming.page, 'AI 夥伴')
     await byHand(ming.page)
     await ming.page.getByLabel('名稱', { exact: true }).fill(mingsAgent)
     await ming.page.getByRole('button', { name: '建立', exact: true }).click()
@@ -410,36 +410,36 @@ try {
       .filter({ hasText: mingsAgent })
       .getByRole('heading', { name: mingsAgent })
       .waitFor()
-    await mingGrants('成員可以帶自己的 Agent 進來')
+    await mingGrants('成員可以帶自己的 AI 夥伴進來')
   })
 
-  await step('小安打開「成員可以帶自己的 Agent 進來」，小明就能帶進來', async () => {
+  await step('小安打開「成員可以帶自己的 AI 夥伴進來」，小明就能帶進來', async () => {
     await ann.page.goto(projectUrl)
     await openShare(ann.page)
     const dialog = shareDialog(ann.page)
-    await dialog.getByRole('checkbox', { name: /成員可以帶自己的 Agent 進來/ }).click()
-    await ann.page.getByText('成員現在可以帶自己的 Agent 進來').first().waitFor()
+    await dialog.getByRole('checkbox', { name: /成員可以帶自己的 AI 夥伴進來/ }).click()
+    await ann.page.getByText('成員現在可以帶自己的 AI 夥伴進來').first().waitFor()
     await dialog.getByRole('button', { name: '關閉' }).click()
     await mingGrants(null)
     await openShare(ann.page)
-    await shareDialog(ann.page).getByRole('list', { name: '進得來的 Agent' }).getByText('成員帶進來的').waitFor()
+    await shareDialog(ann.page).getByRole('list', { name: '進得來的 AI 夥伴' }).getByText('成員帶進來的').waitFor()
   })
 
-  await step('小安移出小明的 Agent，小明自己加不回來', async () => {
+  await step('小安移出小明的 AI 夥伴，小明自己加不回來', async () => {
     const dialog = shareDialog(ann.page)
     await dialog.getByRole('button', { name: `把 ${mingsAgent} 移出專案` }).click()
-    await dialog.getByRole('list', { name: '擁有者移出的 Agent' }).getByText(`${mingsAgent}（小明的）`).waitFor()
+    await dialog.getByRole('list', { name: '擁有者移出的 AI 夥伴' }).getByText(`${mingsAgent}（小明的）`).waitFor()
     await dismissToasts(ann.page)
-    await dialog.getByRole('list', { name: '擁有者移出的 Agent' }).scrollIntoViewIfNeeded()
+    await dialog.getByRole('list', { name: '擁有者移出的 AI 夥伴' }).scrollIntoViewIfNeeded()
     await shot(ann.page, 'share-removed-agent')
     await dialog.getByRole('button', { name: '關閉' }).click()
     await ming.page.reload()
     await settingsDialog(ming.page).waitFor()
-    await mingGrants('小安把這個 Agent 移出了這個專案')
+    await mingGrants('小安把這個 AI 夥伴移出了這個專案')
   })
 
-  await step('小安建立 Agent、授權專案、發只限這個專案的 token', async () => {
-    await openSettings(ann.page, 'Agent')
+  await step('小安建立 AI 夥伴、授權專案、發只限這個專案的 token', async () => {
+    await openSettings(ann.page, 'AI 夥伴')
     await byHand(ann.page)
     await ann.page.getByLabel('名稱', { exact: true }).fill(AGENT)
     await ann.page.getByRole('button', { name: '建立', exact: true }).click()
@@ -506,23 +506,23 @@ try {
       basis: read.outcome.value.basis,
       parentId: null,
       kind: 'doc',
-      title: 'Agent 整理的清單',
+      title: 'AI 夥伴整理的清單',
       reason: '把行程拆成待辦清單，方便出發前檢查',
       model: 'claude-test',
     })
     assert(!made.isError, `created over MCP: ${JSON.stringify(made.outcome)}`)
   })
 
-  await step('瀏覽器看得到新節點，修改紀錄寫著哪個 Agent（誰的）和理由', async () => {
+  await step('瀏覽器看得到新節點，修改紀錄寫著哪個 AI 夥伴（誰的）和理由', async () => {
     await ann.page.goto(projectUrl)
     await ann.page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor()
-    await ann.page.getByRole('link', { name: 'Agent 整理的清單' }).first().waitFor()
+    await ann.page.getByRole('link', { name: 'AI 夥伴整理的清單' }).first().waitFor()
     await ann.page
       .locator('.titlebar')
       .getByRole('button', { name: /的動作$/ })
       .click()
     await ann.page.getByRole('menuitem', { name: '修改紀錄' }).click()
-    const change = ann.page.locator('.change').filter({ hasText: 'Agent 整理的清單' }).first()
+    const change = ann.page.locator('.change').filter({ hasText: 'AI 夥伴整理的清單' }).first()
     await change.getByText(`${AGENT}（代表小安）`).first().waitFor()
     await change.getByText('把行程拆成待辦清單，方便出發前檢查').waitFor()
     await change.getByText(`${AGENT}（代表小安）自稱的理由`).waitFor()
@@ -534,18 +534,27 @@ try {
       .click()
   })
 
-  await step('Agent 的權限只在專案設定：頁面上沒有開關，分享視窗列出能進來的 Agent', async () => {
+  await step('AI 夥伴的權限只在專案設定：頁面上沒有開關，分享視窗列出能進來的 AI 夥伴', async () => {
     await ann.page.getByRole('link', { name: '私人筆記' }).first().click()
     await ann.page.getByRole('heading', { name: '私人筆記', level: 1 }).waitFor()
     await ann.page.getByRole('button', { name: '詳細資訊', exact: true }).click()
     const details = ann.page.locator('#node-details')
     await details.getByText('類型').waitFor()
-    assert((await details.locator('dl').getByText(/Agent/).count()) === 0, 'no agent setting on a page')
+    assert(
+      (await details
+        .locator('dl')
+        .getByText(/AI 夥伴/)
+        .count()) === 0,
+      'no agent setting on a page',
+    )
     const bad = await checkIconsOpaque(ann.page)
     assert(bad.length === 0, bad.join('; '))
     await ann.page.goto(projectUrl)
     await openShare(ann.page)
-    await shareDialog(ann.page).getByRole('list', { name: '進得來的 Agent' }).getByText(`${AGENT}（小安的）`).waitFor()
+    await shareDialog(ann.page)
+      .getByRole('list', { name: '進得來的 AI 夥伴' })
+      .getByText(`${AGENT}（小安的）`)
+      .waitFor()
     await shareDialog(ann.page).getByRole('button', { name: '關閉' }).click()
   })
 
@@ -606,7 +615,7 @@ try {
     await shot(ming.page, 'ming-removed')
   })
 
-  await step('手機深色：分享視窗和 Agent 頁', async () => {
+  await step('手機深色：分享視窗和 AI 夥伴頁', async () => {
     const phone = await open(browser, { scheme: 'dark', mobile: true })
     try {
       await phone.page.context().addCookies(await ann.page.context().cookies())

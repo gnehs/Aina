@@ -714,7 +714,7 @@ try {
     await shot(page, 'versions')
   })
 
-  await step(page, 'Agent 用 MCP 列出檔案，照 curl 說明上傳和下載', async () => {
+  await step(page, 'AI 夥伴用 MCP 列出檔案，照 curl 說明上傳和下載', async () => {
     const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })
     agentId = agent.id
     await call(page, 'agents.set_grant', { agentId, projectId, role: 'use' })
