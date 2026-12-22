@@ -45,7 +45,8 @@ mock.module('@univerjs/presets', () => ({
 }))
 mock.module('@ui-sdk/react/toast', () => ({ toast: (title: string) => toasts.push(title) }))
 
-const page = Object.assign(new EventTarget(), { location: { pathname: '/' } })
+let reloads = 0
+const page = Object.assign(new EventTarget(), { location: { pathname: '/', reload: () => void reloads++ } })
 const doc = Object.assign(new EventTarget(), {
   visibilityState: 'visible',
   getElementById: () => null,
@@ -274,13 +275,13 @@ test('edits waiting when the login ends are never written under the name of the 
   p.set('A1', '小安寫的')
   await sleep(100)
   p.editor.dispose()
+  reloads = 0
   network.as = mei.session
   await mods.workspace.boot()
-  const hers = await open(s)
+  // She gets a fresh page, and until it loads this one sends nothing.
+  expect(reloads).toBe(1)
   await sleep(1300)
-  expect(hers.shown('A1')).toBe(null)
   expect(await held(0, 0)).toBe(null)
-  hers.editor.dispose()
 
   network.as = s.ann.session
   await mods.workspace.boot()
