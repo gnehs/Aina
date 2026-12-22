@@ -103,7 +103,12 @@ function styleOf(book: Book, cell: ExcelJS.Cell, where: string, lost: Losses): J
       ht: a?.horizontal && horizontal[a.horizontal],
       vt: a?.vertical && vertical[a.vertical],
       tb: a?.wrapText ? 3 : undefined,
-      tr: typeof a?.textRotation === 'number' && a.textRotation !== 0 ? { a: -a.textRotation } : undefined,
+      tr:
+        a?.textRotation === 'vertical'
+          ? { a: 0, v: 1 }
+          : typeof a?.textRotation === 'number' && a.textRotation !== 0
+            ? { a: -a.textRotation }
+            : undefined,
       n: numFmt && numFmt !== 'General' ? { pattern: numFmt } : undefined,
     }),
   )
