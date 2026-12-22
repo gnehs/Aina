@@ -570,6 +570,19 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 473. **伺服器執行時會讀 `ui/src`、`ui/examples` 和 `ui/node_modules`。** 和 `sdk/` 一樣，所以映像檔也要複製這個資料夾。
 474. **`@aina/ui` 的每個元素都有 `aina-` 開頭的 class。** `index.css` 和 `sdk/style.css` 的標籤規則不在 layer 裡，靠 `:where(:not([class*="aina-"]))` 跳過它們。畫面全部搬完、標籤規則收進 layer 之後，這個限制就可以拿掉。
 
+**直接在 Aina 裡寫 APP（決定 30）**
+
+510. **git 走專案原本的代理，代理多認一個名稱（`programs/proxy.ts` 的 `inner`）。** 這個名稱不查政策、不解析、不連網路，直接接到終端機程式的 Unix socket。只認 `http://` 和埠 80，`CONNECT` 照一般網站處理而被拒。瀏覽器的代理沒有設，所以沒有這條路。
+511. **程式問 aina 的方向仍然只有事件。** `wire.ts` 只能由 aina 發問，所以一次 git 請求是事件 `git`，接著由 aina 來拿內容（`git_take`）和交回應（`git_give`）。每一塊都要等對方收下，所以大的 push 和 clone 不會堆在記憶體。aina 每拿一塊就重新檢查一次權限。
+512. **`resumeSession` 多一個 `via`。** 指令是用 MCP 啟動的，裡面的 push 要記成 `git`，和從外面 push 相同。`Session` 仍然只在 `auth/` 產生。
+513. **鑰匙放在 `place.script` 寫的檔案，不放在啟動程式的環境變數。** `env -i K=V` 的參數在 `/proc` 裡，別的專案看得到。檔案只有那個專案的使用者讀得到。
+514. **準備 `~/app` 時關掉 hooks 和 fsmonitor。** 那段 script 由平台發起，用的是剛好來的那個人的身分。同專案的程式仍然可以用 `.git/config` 的 filter 讓它跑別的東西，影響和借用鑰匙相同。
+515. **`@aina/sdk` 多了 `src/package.d.ts`。** `index.ts` 引用伺服器的型別，在 repo 外面讀不到，tsc 會報錯。`exports` 的 `types` 指到這個檔案，`apps/kit.test.ts` 檢查它和範本的宣告列出相同的名稱。
+516. **平台的套件要同時設連結和 `NODE_PATH`。** 上一層資料夾不能列出內容，才看不到別的專案。tsc、Node 和 Vite 只問特定的路徑，所以找得到連結；Bun 會先列出資料夾，所以找不到。
+517. **`aina.internal` 在 `programs/reach.ts` 算 Aina 自己的名稱。** 瀏覽器、平台代發和一般網站都經過同一套政策，所以預設是拒絕，不查 DNS。只有被告知 `inner` 的代理在查政策之前先認得它，那只有終端機的代理。新增出口時不用另外擋。
+518. **代理在上游關閉後，先把讀到的資料送完才關。** 原本一關就 `destroy`，讀得慢的一方會少掉結尾，大的下載和 clone 都會中。另外，Bun 的 HTTP 伺服器在 Unix socket 上關連線時會丟掉對方還沒讀的資料（TCP 不會），所以 `inner` 那一段不叫伺服器關，改由門回 `Proxy-Connection: close`，git 收完自己關。
+519. **指令的紀錄（`Tag`）有 aina 的簽章。** 以前那份紀錄只用來寫修改紀錄，現在還會打開 repo。終端機程式是另一個容器，不能讓它說是誰就是誰。鑰匙是 `serverKey`，所以 aina 重開後，還在跑的指令仍然能 push。
+
 ### 一個資料庫很多張表（決定 24）
 
 410. **`table_id` 是一般欄位，不放進主鍵。** 修改紀錄、刪除標記和搜尋索引裡存的主鍵因此都不用改寫，開著的畫面拿舊主鍵照樣寫得進去，同一個列編號也不可能出現在兩張表。只讀一張表的列靠索引 `(node_id, table_id, row_id)`。

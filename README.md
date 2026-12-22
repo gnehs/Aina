@@ -443,9 +443,11 @@ COMPOSE_PROFILES=browser AINA_ORIGIN=http://192.168.1.10:3000 docker compose up 
 
 ## 終端機
 
-AI 夥伴用 MCP 跑指令、讀寫檔案，你在「終端機」節點上看輸出、停止指令、開自己的 shell。看和用都要「開發」權限。映像裡有 Bun、Python、git、ffmpeg、qpdf、poppler-utils 和中文字型；其他套件用 `pip install` 或 `bun add` 裝進工作資料夾。
+AI 夥伴用 MCP 跑指令、讀寫檔案，你在「終端機」節點上看輸出、停止指令、開自己的 shell。看和用都要「開發」權限。映像裡有 Bun、Python、git、ffmpeg、qpdf、poppler-utils 和中文字型，以及寫 APP 要用的 React、型別、`tsc` 和 Vite；其他套件用 `pip install` 或 `bun add` 裝進工作資料夾。
 
 > 容器已在 arm64 的 Ubuntu 24.04（Docker 29）上實際跑過，下面「檢查」的每一項都通過。amd64 和 Unraid 還沒有試過。
+
+專案有 APP 時，它的 git repo 會自動放在 `~/app`，`git pull` 和 `git push` 直接能用，所以 AI 夥伴自己的電腦上什麼都不用有。上線仍然要你按。
 
 ### 啟動
 
@@ -473,6 +475,7 @@ COMPOSE_PROFILES=terminal AINA_ORIGIN=http://192.168.1.10:3000 docker compose up
 
 - 允許一個能上傳的網站（例如 GitHub），就等於允許把工作資料夾的內容送過去。
 - 不要把密碼放在程式的參數裡，例如 `curl -u 帳號:密碼`。別的專案的指令看得到正在跑的程式和它的參數。指令全文、檔案內容和環境變數看不到，所以密碼放在檔案或環境變數。`/dev/shm` 也是所有專案共用的，裡面的檔名別人看得到，內容看不到。
+- 同專案的指令也能在別人的指令執行期間，用那個人的名義 pull 和 push 這個專案的 repo，修改紀錄就會寫錯人。它不能上線，也碰不到 Aina 的其他資料。shell 不用時請關掉。
 - 不要在 shell 裡輸入密碼。其他成員看不到你的 shell，但同專案的程式（包括 AI 夥伴寫的）和它用同一個系統帳號，看得到。
 
 ### 設定

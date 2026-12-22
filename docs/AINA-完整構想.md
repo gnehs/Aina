@@ -729,7 +729,7 @@ Jev 這類決策模型不產生文字，只從選項中挑一個並附上信心�
 | 時光機 | `create_restore_point`、`list_restore_points`、`restore` |
 | 分身 | `create_fork`、`list_forks`、`compare_fork`、`request_adopt_fork` |
 | 瀏覽器 | `browser_open`、`browser_read`、`browser_act`、`browser_screenshot`、`browser_run_task`（有決策模型時） |
-| 工作環境 | `run_command`、`read_file`、`write_file` |
+| 工作環境 | `run_command`、`read_file`、`write_file`、`edit_file` |
 | 找人 | `request_approval`、`request_help` |
 
 **讓不聰明的 Agent 也能用好：**

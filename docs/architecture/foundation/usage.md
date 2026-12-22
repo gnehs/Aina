@@ -367,11 +367,14 @@ git clone http://agent:<token>@localhost:3000/git/<專案>.git   # 帳號隨意�
 
 ## 終端機
 
-- Agent 的五個工具是 `run_command`、`check_command`、`read_file`、`write_file`、`copy_file`，要「開發」。`run_command` 最多等 `waitSeconds` 秒，還沒結束就回編號，用 `check_command` 接著等或停止。
+- AI 夥伴的六個工具是 `run_command`、`check_command`、`read_file`、`write_file`、`edit_file`、`copy_file`，要「開發」。參數照 pi 的名稱（決定 30）。`run_command` 最多等 `waitSeconds` 秒，還沒結束就回編號，用 `check_command` 接著等或停止。
 - 輸出每次只回還沒讀過的部分，太長留頭尾，重複的行合併，完整的用 `all: true` 拿。被擋下的連線列在 `blocked`，附上請誰允許什麼。
 - 畫面是 `GET /api/terminal/live/<專案>` 的 WebSocket，檢查和瀏覽器的相同。權限收回就斷線，那個人的 shell 也會結束。
 - 測試：`server/src/terminal/host.test.ts` 真的跑指令，macOS 用 `sandbox-exec`，Linux 要在有那七項 capability 的容器裡跑（`AINA_TERMINAL_TEST=1`）。
-- 範圍、隔離和部署見 `docs/decisions/16-terminal.md`。
+- 專案有 APP 時，第一次用到就把 repo 放在 `~/app`（`terminal/checkout.ts`）。裡面的 git 連 `http://aina.internal/app.git`：專案的代理認得這個名稱，交給 `terminal/door.ts` 核對指令的鑰匙，再由 `serveGit`（`actions/terminal.ts`）重新檢查權限並交給 `adapters/git.ts`。要改 git 的規則，改 `apps/` 和 `adapters/git.ts`，兩邊一起生效。
+- 離線就有的套件是 `app-kit/package.json`。加一個就改那裡，跑 `bun install`，映像和 Mac 都會有。
+- 測試：`terminal/door.test.ts` 是真的指令配假的 aina，`work-in-place.test.ts` 是真的 aina 配假的終端機程式，`web/scripts/verify-work-in-place.ts` 是全部真的。
+- 範圍、隔離和部署見 `docs/decisions/16-terminal.md` 和 `30-work-in-place.md`。
 
 ## 撤銷和分組
 
