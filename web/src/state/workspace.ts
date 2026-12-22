@@ -223,6 +223,9 @@ export async function loadTree(projectId: ProjectId): Promise<void> {
 
 const projectKeyOf = (key: string) => (key.startsWith('p:') ? (key.slice(2) as ProjectId) : null)
 
+/** Numbers nodes the server has not named yet. `crypto.randomUUID` does not exist on a plain HTTP address. */
+let drafts = 0
+
 /** Whose tab this is. Kept after logging out: the same person finds their unsaved text again. */
 let person: Me['username'] = null
 
@@ -330,7 +333,7 @@ export const workspace = {
   async createNode(projectId: ProjectId, parentId: NodeId | null, kind: NodeKind): Promise<NodeId | undefined> {
     await workspace.ensureTree(projectId)
     const title = text.newNodeName(kind)
-    const tempId = `tmp-${crypto.randomUUID()}` as NodeId
+    const tempId = `tmp-${++drafts}` as NodeId
     workspace.expand(parentId ? `n:${parentId}` : `p:${projectId}`)
     const created = await mutate(projectId, {
       apply: (nodes) => {
