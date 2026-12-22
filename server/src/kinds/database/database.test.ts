@@ -135,6 +135,16 @@ describe('a new database', () => {
   })
 })
 
+test('a database stops growing before reading it could hold everyone up, and still takes smaller changes', async () => {
+  const { w, write, add, names } = await setup()
+  const [a] = await add([{ 名稱: '甲' }])
+  const full = await write({ rows: Array.from({ length: 1000 }, () => ({ cells: { 名稱: '字'.repeat(20_000) } })) })
+  expect(full).toMatchObject({ ok: false, error: { code: 'invalid', issues: [{ path: 'rows' }] } })
+  value(await write({ rows: [{ rowId: a, cells: { 名稱: '乙' } }] }))
+  expect(await names()).toEqual(['乙'])
+  w.close()
+})
+
 describe('versions', () => {
   test('two people changing different rows never reject each other', async () => {
     const { w, bob, ann, write, add, basis, query } = await setup()
