@@ -2,7 +2,7 @@ import './database/database.css'
 import { createMenuController } from '@ui-sdk/react/menu'
 import { createPopoverController, Popover, PopoverContent, PopoverTitle } from '@ui-sdk/react/popover'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { type CellValue, type Column, cellText, type Option } from '../../../../server/src/kinds/database/model'
+import { type CellValue, type Column, cellText, idsOf, type Option } from '../../../../server/src/kinds/database/model'
 import { isReadOnly, type NodeId, type ProjectId } from '../../domain'
 import { notify, reportFailure, takeBack } from '../../state/feedback'
 import { useRoute } from '../../state/router'
@@ -11,7 +11,16 @@ import { text } from '../../text'
 import { useMediaQuery } from '../hooks'
 import { CopyField } from '../share/parts'
 import { ConfirmChange, OptionsDialog, type Pending } from './database/dialogs'
-import { CellInput, ChoicePanel, DatePanel, FullCell, isTyped, type Leave, TypedPanel } from './database/editors'
+import {
+  CellInput,
+  ChoicePanel,
+  DatePanel,
+  FullCell,
+  isTyped,
+  type Leave,
+  type OpenEditor,
+  TypedPanel,
+} from './database/editors'
 import { ADD, type At, FOOT, Grid, type GridHandle, GUTTER, HEAD } from './database/Grid'
 import { layoutFor } from './database/layout'
 import { type ColumnAction, ColumnMenu, type RowAction, RowMenu, SummaryMenu } from './database/menus'
@@ -179,7 +188,14 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
   }))
   const [inCell, setInCell] = useState<Editing | null>(null)
   const [beside, setBeside] = useState<Editing | null>(null)
-  const closing = useRef<(() => void) | null>(null)
+  /** The editor that is open in the table or beside it. */
+  const editorRef = useRef<OpenEditor | null>(null)
+  useEffect(() => {
+    session.takeOpen = () => editorRef.current?.save() ?? true
+    return () => {
+      session.takeOpen = () => true
+    }
+  }, [session])
   const [renaming, setRenaming] = useState<string | null>(null)
   const [options, setOptions] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<Pending | null>(null)
@@ -210,11 +226,9 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
   // Losing the right to edit closes what is open; what was typed in it is kept with the rest that was not saved.
   useEffect(() => {
     if (editable) return
+    editorRef.current?.close()
     setInCell(null)
-    closing.current?.()
-    closing.current = null
   }, [editable])
-  useEffect(() => () => closing.current?.(), [])
 
   /** Goes to the cell beside one just edited and edits that too, so a row fills in without the mouse. */
   const leave = (at: At, how: Leave) => {
@@ -239,6 +253,10 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
   }
 
   const store = (e: Editing, value: CellValue | null) => session.edit(e.at.row, e.column, value, e.value)
+  const alsoPick = ({ at, column }: Editing, id: string) => {
+    const now = session.row(at.row)?.cells[column.id] ?? null
+    session.edit(at.row, column, column.type === 'multi' ? [...(now === null ? [] : idsOf(now)), id] : id, now)
+  }
   const refused = (typed: string, why: string) =>
     notify(t.edit.notKept(typed.length > 40 ? `${typed.slice(0, 40)}…` : typed), { type: 'warning', description: why })
 
@@ -404,15 +422,11 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
     beside && (columns.find((c) => c.id === beside.column.id && c.type === beside.column.type) ?? beside.column)
   const commitBeside = (value: CellValue | null, how: Leave) => {
     if (!beside) return
-    closing.current = null
     store(beside, value)
     popovers.editor.close()
     leave(beside.at, how)
   }
-  const cancelBeside = () => {
-    closing.current = null
-    popovers.editor.close()
-  }
+  const cancelBeside = () => popovers.editor.close()
   const filtered = config.filters.length > 0
   return (
     <section className="db" aria-label={t.label}>
@@ -462,6 +476,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
               key={`${inCell.at.row}:${inCell.at.col}`}
               column={inCell.column}
               value={inCell.value}
+              open={editorRef}
               onCommit={(value, how) => {
                 store(inCell, value)
                 setInCell(null)
@@ -507,8 +522,8 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
         presentation={compact ? 'sheet' : 'popover'}
         onOpenChange={(open, details) => {
           if (open) return
-          if (details.reason !== 'escape-key') closing.current?.()
-          closing.current = null
+          if (details.reason === 'escape-key') editorRef.current?.drop()
+          else editorRef.current?.close()
         }}
         onOpenChangeComplete={(open) => {
           if (!open && !popovers.editor.isOpen()) setBeside(null)
@@ -533,7 +548,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
                   key={`${beside.at.row}:${beside.at.col}`}
                   column={besideColumn}
                   value={beside.value}
-                  closing={closing}
+                  open={editorRef}
                   onCommit={commitBeside}
                   onCancel={cancelBeside}
                   onRefused={refused}
@@ -543,18 +558,22 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
                   key={`${beside.at.row}:${beside.at.col}`}
                   column={besideColumn}
                   value={beside.value}
-                  closing={closing}
+                  open={editorRef}
                   onCommit={commitBeside}
+                  onCancel={cancelBeside}
+                  onRefused={refused}
                 />
               ) : (
                 <ChoicePanel
                   key={`${beside.at.row}:${beside.at.col}`}
                   column={besideColumn}
                   value={beside.value}
-                  closing={closing}
+                  open={editorRef}
                   onCommit={commitBeside}
                   onCancel={cancelBeside}
+                  onRefused={refused}
                   onCreate={(name) => createOption(besideColumn, name)}
+                  onCreatedLate={(id) => alsoPick(beside, id)}
                 />
               )}
             </>
