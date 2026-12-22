@@ -154,6 +154,8 @@ export class TableSession {
   private pending = new Map<string, Pending>()
   private deletes = new Map<string, Removed>()
   private viewPatch: ViewPatch | null = null
+  /** How someone who may only look has arranged it for themselves. Never sent, and let go when they may change it. */
+  private ownView: ViewPatch | null = null
   /** A viewer may filter and resize for themselves; it is never sent. */
   private editable = false
 
@@ -204,6 +206,10 @@ export class TableSession {
     if (editable === this.editable) return
     if (!editable && this.ready) this.strand('readOnly')
     this.editable = editable
+    if (editable && this.ownView) {
+      this.ownView = null
+      this.arrange()
+    }
     if (editable && this.state.stranded) this.set({ stranded: null })
     if (editable) void this.save()
   }
@@ -309,7 +315,8 @@ export class TableSession {
   }
 
   private shownConfig(): ViewConfig {
-    return fitConfig(this.viewPatch ? applyPatch(this.config, this.viewPatch) : this.config, this.columns)
+    const shared = this.viewPatch ? applyPatch(this.config, this.viewPatch) : this.config
+    return fitConfig(this.ownView ? applyPatch(shared, this.ownView) : shared, this.columns)
   }
 
   private render(patch: Partial<TableState> = {}) {
@@ -850,13 +857,8 @@ export class TableSession {
   // The view and the columns
 
   setView(patch: ViewPatch) {
-    const { widths, summaries, ...rest } = patch
-    this.viewPatch = {
-      ...this.viewPatch,
-      ...rest,
-      ...(widths ? { widths: { ...this.viewPatch?.widths, ...widths } } : {}),
-      ...(summaries ? { summaries: { ...this.viewPatch?.summaries, ...summaries } } : {}),
-    }
+    if (this.editable) this.viewPatch = addPatch(this.viewPatch, patch)
+    else this.ownView = addPatch(this.ownView, patch)
     if (patch.filters || patch.sorts || patch.match) {
       this.pinned.clear()
       this.arrange()
@@ -913,6 +915,15 @@ export class TableSession {
         }
       }
     })
+  }
+}
+
+function addPatch(earlier: ViewPatch | null, { widths, summaries, ...rest }: ViewPatch): ViewPatch {
+  return {
+    ...earlier,
+    ...rest,
+    ...(widths ? { widths: { ...earlier?.widths, ...widths } } : {}),
+    ...(summaries ? { summaries: { ...earlier?.summaries, ...summaries } } : {}),
   }
 }
 
