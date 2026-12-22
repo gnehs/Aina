@@ -183,6 +183,8 @@ export function fakeProgram() {
     get connected() {
       return self.up
     },
+    rest: () => undefined,
+    wake: () => undefined,
     stop: async () => undefined,
   }
   return self

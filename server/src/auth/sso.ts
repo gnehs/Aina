@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { LoginId, UserId } from '../core/ids'
 import { DisplayNameSchema, UsernameSchema, z } from '../core/schema'
+import type { SettingId, SettingValue } from '../core/settings'
 import { text } from '../core/text'
 import { isPast } from '../core/time'
 import { changeAdmin } from '../store/account-state'
@@ -12,7 +13,7 @@ import { type Client, describeDevice, randomSecret, startLogin } from './logins'
 import { createOidcClient, OidcError, type OidcIdentity } from './oidc'
 import { hashToken } from './session'
 
-/** SSO as the deployer set it up (AINA_OIDC_*). Read from the environment only; none of it is in aina.db. */
+/** SSO as an admin set it up on the settings page, or the deployer in the environment (AINA_OIDC_*). */
 export type SsoConfig = {
   readonly issuer: string
   readonly clientId: string
@@ -26,6 +27,20 @@ export type SsoConfig = {
   readonly group: string | null
   /** Whoever is in this group is an admin, decided again at every SSO login. null: SSO leaves admins alone. */
   readonly adminGroup: string | null
+}
+
+/** null while there is no identity service, or not all it takes to use one. */
+export function ssoConfigOf(value: <I extends SettingId>(id: I) => SettingValue<I>): SsoConfig | null {
+  const [issuer, clientId] = [value('sso.issuer'), value('sso.client_id')]
+  if (!issuer || !clientId) return null
+  return {
+    issuer,
+    clientId,
+    clientSecret: value('sso.client_secret'),
+    name: value('sso.name'),
+    group: value('sso.group'),
+    adminGroup: value('sso.admin_group'),
+  }
 }
 
 export const ssoPolicy = {
@@ -50,6 +65,7 @@ const FlowSchema = z.object({
       account: z.object({ username: z.string(), displayName: z.string(), timezone: z.string() }),
     }),
     z.object({ kind: z.literal('reset'), token: z.string() }),
+    z.object({ kind: z.literal('try'), loginId: z.string(), draft: z.string() }),
   ]),
 })
 type Flow = z.infer<typeof FlowSchema>
@@ -70,6 +86,16 @@ export type SsoFailure =
   | 'linked_elsewhere'
   | 'already_linked'
   | 'username_taken'
+
+/** What a login with settings that are not saved yet found out. It changed nothing. */
+export type Tried = {
+  readonly username: string | null
+  readonly displayName: string | null
+  /** Whose account that person's identity opens: the admin's own, someone else's or nobody's. */
+  readonly account: 'mine' | 'other' | 'none'
+  /** Whether they are in the admin group. null when there is none. */
+  readonly admin: boolean | null
+}
 
 export type SsoOutcome =
   /**
@@ -131,13 +157,46 @@ const displayNameFrom = (identity: OidcIdentity, username: string) => {
  */
 const logLine = (message: string) => message.slice(0, 300).replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ')
 
+export type SsoOptions = {
+  readonly limits: Limits
+  readonly log: (message: string) => void
+  readonly timing?: Parameters<typeof createOidcClient>[1]
+}
+
+/**
+ * The flow lives in a cookie in the browser that started it, signed, so starting one costs no row
+ * and an answer opened in any other browser has no flow to complete.
+ */
+function flowSeal(aina: AinaDb) {
+  const mac = (body: string) =>
+    createHmac('sha256', aina.serverKey('sso-flow', randomSecret)).update(`aina sso flow ${body}`).digest()
+  return {
+    seal(flow: Flow) {
+      const body = Buffer.from(JSON.stringify(flow)).toString('base64url')
+      return `${body}.${mac(body).toString('base64url')}`
+    },
+    unseal(cookie: string | null): Flow | null {
+      const [body = '', sent = ''] = cookie?.split('.') ?? []
+      const given = Buffer.from(sent, 'base64url')
+      const expected = mac(body)
+      if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null
+      const parsed = FlowSchema.safeParse(JSON.parse(Buffer.from(body, 'base64url').toString('utf8')))
+      return parsed.success ? parsed.data : null
+    },
+  }
+}
+/** The draft a browser's flow is trying out, if that is what it is for. */
+export function draftOf(aina: AinaDb, cookie: string | null): string | null {
+  const purpose = flowSeal(aina).unseal(cookie)?.purpose
+  return purpose?.kind === 'try' ? purpose.draft : null
+}
+
 export function createSso(
   aina: AinaDb,
   config: SsoConfig,
-  opts: {
-    readonly limits: Limits
-    readonly log: (message: string) => void
-    readonly timing?: Parameters<typeof createOidcClient>[1]
+  opts: SsoOptions & {
+    /** For settings that are only being tried: no login of theirs does anything but this. */
+    readonly onTried?: (found: Tried) => void
   },
 ) {
   const oidc = createOidcClient(config, opts.timing)
@@ -145,24 +204,7 @@ export function createSso(
   const service: SecurityActor = { kind: 'idp', name: config.name }
   const logFailure = (why: string) => opts.log(text.cli.ssoFailed(config.name, logLine(why)))
 
-  /**
-   * The flow lives in a cookie in the browser that started it, signed, so starting one costs no row
-   * and an answer opened in any other browser has no flow to complete.
-   */
-  const mac = (body: string) =>
-    createHmac('sha256', aina.serverKey('sso-flow', randomSecret)).update(`aina sso flow ${body}`).digest()
-  const seal = (flow: Flow) => {
-    const body = Buffer.from(JSON.stringify(flow)).toString('base64url')
-    return `${body}.${mac(body).toString('base64url')}`
-  }
-  const unseal = (cookie: string | null): Flow | null => {
-    const [body = '', sent = ''] = cookie?.split('.') ?? []
-    const given = Buffer.from(sent, 'base64url')
-    const expected = mac(body)
-    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null
-    const parsed = FlowSchema.safeParse(JSON.parse(Buffer.from(body, 'base64url').toString('utf8')))
-    return parsed.success ? parsed.data : null
-  }
+  const { seal, unseal } = flowSeal(aina)
 
   /** Where the browser goes when the flow ends, and where a failure is explained. */
   const back = (purpose: SsoPurpose): string => {
@@ -175,6 +217,8 @@ export function createSso(
         return `/auth/invite/${purpose.token}`
       case 'reset':
         return `/auth/reset/${purpose.token}`
+      case 'try':
+        return `/admin/login?try=${purpose.draft}`
     }
   }
 
@@ -280,6 +324,19 @@ export function createSso(
     return { secret: null }
   }
 
+  /** Tells what a login with these settings would find, for the login that asked, and changes nothing. */
+  function tryOut(purpose: Extract<SsoPurpose, { kind: 'try' }>, identity: OidcIdentity, from: Returning): Finished {
+    if (!opts.onTried || from.login?.id !== purpose.loginId) return { reason: 'expired' }
+    const holder = aina.identities.bySubject(config.issuer, identity.subject)?.userId
+    opts.onTried({
+      username: identity.username ?? null,
+      displayName: identity.name ?? null,
+      account: holder === undefined ? 'none' : holder === from.login.userId ? 'mine' : 'other',
+      admin: config.adminGroup === null ? null : inGroup(identity, config.adminGroup),
+    })
+    return { secret: null }
+  }
+
   const credentialOf = (identity: OidcIdentity) =>
     ({ kind: 'sso', issuer: config.issuer, subject: identity.subject, label: identity.username ?? null }) as const
 
@@ -291,6 +348,9 @@ export function createSso(
   }
 
   function finish(purpose: SsoPurpose, identity: OidcIdentity, from: Returning, now: Date): Finished {
+    if (purpose.kind === 'try') return tryOut(purpose, identity, from)
+    // Settings that are not saved open nothing.
+    if (opts.onTried) return { reason: 'expired' }
     // Unlinking first, or coming in through another door, is no way around having been turned off.
     const off =
       aina.directory.personBySubject(config.issuer, identity.subject)?.active === false ||
@@ -316,6 +376,8 @@ export function createSso(
 
   return {
     config,
+    /** Asks the identity service about these settings, without anyone logging in. */
+    probe: (redirectUri: string) => oidc.probe(redirectUri),
 
     /**
      * Where to send the browser, and the flow to keep in its cookie meanwhile. `origin` is the address
@@ -376,7 +438,7 @@ export function createSso(
         const done = aina.transaction(() => finish(flow.purpose, identity, from, clock()))
         if ('reason' in done) return failed(done.reason)
         taken?.refund()
-        const landing = flow.purpose.kind === 'login' || flow.purpose.kind === 'link' ? to : '/'
+        const landing = flow.purpose.kind === 'invite' || flow.purpose.kind === 'reset' ? '/' : to
         return { ok: true, to: landing, secret: done.secret, https: flow.redirectUri.startsWith('https:') }
       } catch (e) {
         if (!(e instanceof OidcError)) throw e

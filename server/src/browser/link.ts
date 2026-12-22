@@ -1,6 +1,7 @@
 /** aina's end of the browser program's socket. */
 import { join } from 'node:path'
 import type { OpenedAddress } from '../core/reach'
+import { envFor, type Told } from '../programs/config'
 import { createLink as createProgramLink, type Answer as ProgramAnswer } from '../programs/link'
 import type { BrowserEvent, Events, Requests } from './protocol'
 
@@ -9,31 +10,33 @@ export type LinkOptions = {
   readonly socket: string | null
   readonly ownSocket: string
   readonly users: string
-  /** What Aina answers to, as in AINA_ORIGIN: the browser must not open it. */
-  readonly origins: string
+  /** The settings an admin changed, and what Aina answers to: said to the program each time it is reached. */
+  readonly told: () => Told
   readonly env: Readonly<Record<string, string | undefined>>
   /** What an admin opened inside the network, told to the program each time it is reached. */
   readonly opened?: () => readonly OpenedAddress[]
 }
 
-const passed = ['PATH', 'HOME', 'TMPDIR', 'TZ', 'XDG_RUNTIME_DIR', 'FONTCONFIG_PATH', 'LIBVA_DRIVER_NAME']
-const settings = (k: string) => k.startsWith('AINA_BROWSER') || ['AINA_CHROMIUM', 'AINA_DNS', 'AINA_PORT'].includes(k)
+const passed = [
+  ...['PATH', 'HOME', 'TMPDIR', 'XDG_RUNTIME_DIR', 'FONTCONFIG_PATH', 'LIBVA_DRIVER_NAME'],
+  ...['AINA_CHROMIUM', 'AINA_BROWSER_ALLOW_PRIVATE', 'AINA_PORT'],
+]
 
 export function createLink(opts: LinkOptions, onEvent: (e: BrowserEvent, body: Buffer) => void) {
-  const env: Record<string, string> = {}
-  for (const [k, v] of Object.entries(opts.env)) if (v && (passed.includes(k) || settings(k))) env[k] = v
   return createProgramLink<Requests, Events>(
     {
       socket: opts.socket,
       ownSocket: opts.ownSocket,
       entry: join(import.meta.dir, 'main.ts'),
       env: {
-        ...env,
+        ...envFor('browser', opts.env, passed),
         AINA_BROWSER_SOCKET: opts.ownSocket,
         AINA_BROWSER_USERS: opts.users,
-        AINA_ORIGIN: opts.origins,
       },
-      greeting: () => [{ name: 'open_addresses', input: { addresses: opts.opened?.() ?? [] } }],
+      greeting: () => [
+        { name: 'configure', input: opts.told() },
+        { name: 'open_addresses', input: { addresses: opts.opened?.() ?? [] } },
+      ],
     },
     onEvent,
   )

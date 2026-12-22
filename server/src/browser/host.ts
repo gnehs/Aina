@@ -7,34 +7,27 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSyn
 import { join, relative, resolve, sep } from 'node:path'
 import { cleanName } from '../core/filename'
 import type { OpenedAddress } from '../core/reach'
+import type { SettingTexts } from '../core/settings'
+import { nothingTold, type Told } from '../programs/config'
 import { treeMemory } from '../programs/processes'
-import { createReach, type OwnName } from '../programs/reach'
+import { createReach } from '../programs/reach'
 import { type Handlers, serveProgram } from '../programs/serve'
 import { type Chrome, createChrome } from './chrome'
+import type { Live } from './config'
 import { createGraphics } from './graphics'
-import {
-  type BrowserEvent,
-  BrowserFailure,
-  type EventName,
-  type Events,
-  type GraphicsReport,
-  type Requests,
-} from './protocol'
+import { type BrowserEvent, BrowserFailure, type EventName, type Events, type Requests } from './protocol'
 
 export type HostConfig = {
   readonly socket: string
   /** Holds one folder per person: `<user>/browser/<project>`. */
   readonly users: string
   readonly chromium: string | null
-  readonly graphics: GraphicsReport['asked']
   readonly allowPrivate: readonly string[]
-  readonly realDns: readonly string[]
-  readonly own: readonly OwnName[]
-  readonly maxBrowsers: number
-  readonly maxPerPerson: number
-  readonly maxMemoryMb: number
-  readonly idleMs: number
   readonly maxDownloadBytes: number
+  /** What the program's own environment says of the settings. */
+  readonly given: SettingTexts
+  /** The settings, with what aina told last. */
+  readonly read: (told: Told) => Live
   readonly words: { readonly hidden: string; readonly captcha: string }
 }
 
@@ -43,19 +36,23 @@ const takeBytes = 1024 * 1024
 const inUseMs = 60_000
 
 export async function startHost(config: HostConfig, log: (message: string) => void = console.error) {
-  const graphics = createGraphics(config.graphics, log)
+  let live = config.read(nothingTold)
+  let graphics = createGraphics(live.graphics, log)
   const chromes = new Map<string, Chrome>()
   const incoming = join(config.users, '.incoming')
   rmSync(incoming, { recursive: true, force: true })
   mkdirSync(incoming, { recursive: true, mode: 0o700 })
 
   let opened: readonly OpenedAddress[] = []
-  const reach = createReach({ own: config.own, allowPrivate: config.allowPrivate, realDns: config.realDns })
+  const reach = createReach({
+    own: live.network.own,
+    realDns: () => live.network.realDns,
+    allowPrivate: config.allowPrivate,
+  })
   const problem = () => (reach.knowsAina() ? null : 'no_address')
   const policy = reach.policy({ sites: () => null, opened: () => opened })
 
   const emit = <N extends EventName>(event: N, value: Events[N], body?: Uint8Array) => {
-    if (event === 'stopped' && (value as Events['stopped']).why === 'crashed') graphics.crashed()
     server.emit({ event, value } as BrowserEvent, body)
   }
 
@@ -75,7 +72,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       dir: folderOf(profile),
       exe: config.chromium ?? '',
       proxy: { ...reach.lookup, policy },
-      graphics,
+      atStart: () => ({ graphics, timeZone: live.timeZone, maxMemoryMb: live.maxMemoryMb }),
       maxDownloadBytes: config.maxDownloadBytes,
       words: config.words,
       emit,
@@ -99,7 +96,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       for (;;) {
         const others = [...chromes].filter(([k, c]) => k !== profile && c.running)
         const own = others.filter(([k]) => k.split('/')[0] === person)
-        const over = own.length >= config.maxPerPerson ? own : others.length >= config.maxBrowsers ? others : null
+        const over = own.length >= live.maxPerPerson ? own : others.length >= live.maxBrowsers ? others : null
         if (!over) return
         const free = over.filter(([, c]) => !c.watched && Date.now() - c.lastUsed > inUseMs)
         const oldest = free.sort((a, b) => a[1].lastUsed - b[1].lastUsed)[0]
@@ -131,7 +128,24 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
   }
 
   const handlers: Handlers<Requests> = {
-    hello: async () => ({ version: config.chromium, problem: problem(), graphics: graphics.report() }),
+    hello: async () => ({
+      version: config.chromium,
+      problem: problem(),
+      graphics: graphics.report(),
+      given: config.given,
+    }),
+    /**
+     * Nothing that runs is closed for it: a lower memory limit, another card and another time zone wait for
+     * a browser's next start, and fewer browsers for one of them to end by itself.
+     */
+    configure: async (told) => {
+      const before = live
+      live = config.read(told)
+      if (live.graphics !== before.graphics) graphics = createGraphics(live.graphics, log)
+      reach.learn(live.network.own)
+      await Promise.all([...chromes.values()].map((c) => c.recheck()))
+      return {}
+    },
     open_addresses: async ({ addresses }) => {
       opened = addresses
       await Promise.all([...chromes.values()].map((c) => c.recheck()))
@@ -270,10 +284,13 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     if (!running.length) return
     for (const c of running) {
       c.lookAtGraphics()
-      if (!c.watched && Date.now() - c.lastUsed > config.idleMs) void c.stop('idle')
+      if (!c.watched && Date.now() - c.lastUsed > live.idleMs) void c.stop('idle')
     }
     const used = treeMemory(running.flatMap((c) => c.pid ?? []))
-    for (const c of running) if ((used.get(c.pid ?? 0) ?? 0) > config.maxMemoryMb) void c.stop('memory')
+    for (const c of running) {
+      const limit = Math.max(c.promisedMb ?? 0, live.maxMemoryMb)
+      if ((used.get(c.pid ?? 0) ?? 0) > limit) void c.stop('memory')
+    }
   }, 5_000)
   const minutely = setInterval(() => {
     for (const c of chromes.values()) void c.saveCookies()

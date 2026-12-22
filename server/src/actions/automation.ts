@@ -119,7 +119,7 @@ export function createAutomation(deps: {
   vault: Vault
   secrets: Secrets
   outbound: Outbound
-  siteUrl: string
+  siteUrl: () => string
   now: () => Date
   log: (message: string, error: unknown) => void
 }) {
@@ -432,7 +432,7 @@ export function createAutomation(deps: {
   }
   const hookUrl = (t: Trigger): string | null => {
     const secret = t.on.source === 'webhook' ? vault.open(hookPlace(t.id), t.on.hook.sealed) : null
-    return secret === null ? null : `${deps.siteUrl}/hooks/${t.id}/${secret}`
+    return secret === null ? null : `${deps.siteUrl()}/hooks/${t.id}/${secret}`
   }
 
   const shapeRun = (r: Run) => ({

@@ -1,7 +1,6 @@
 import { afterEach, expect, test } from 'bun:test'
 import { existsSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { configFromEnv } from '../app'
 import { bytesOf, filesClient, hangingAfter } from '../testing/files'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import { createWorld, type TestUser, type World } from '../testing/world'
@@ -495,10 +494,15 @@ test('another site cannot start, feed or read uploads with someone’s cookie', 
 })
 
 test('the size limits come from the environment in MB, and a typo stops the start instead of being ignored', () => {
-  const limits = (env: Record<string, string>) => configFromEnv(env).fileLimits
-  expect(limits({}).maxFileBytes).toBe(2048 * 1024 * 1024)
-  expect(limits({ AINA_MAX_FILE_MB: '10' }).maxFileBytes).toBe(10 * 1024 * 1024)
-  expect(limits({ AINA_MAX_PROJECT_FILES_MB: '100' }).maxProjectBytes).toBe(100 * 1024 * 1024)
+  const limits = (env: Record<string, string>) => {
+    const w = createWorld(undefined, { env })
+    const { value } = w.aina.settings
+    const found = [value('files.max_mb'), value('files.project_mb')]
+    w.close()
+    return found
+  }
+  expect(limits({})).toEqual([2048, 51_200])
+  expect(limits({ AINA_MAX_FILE_MB: '10', AINA_MAX_PROJECT_FILES_MB: '100' })).toEqual([10, 100])
   for (const bad of ['0', '-1', '2GB', '1.5'])
     expect(() => limits({ AINA_MAX_FILE_MB: bad })).toThrow('AINA_MAX_FILE_MB')
 })

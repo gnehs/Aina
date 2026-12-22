@@ -1,5 +1,9 @@
 import { expect, test } from 'bun:test'
-import { limitsFrom } from './config'
+import { nothingTold } from '../programs/config'
+import { hostConfig } from './config'
+
+const limitsFrom = (env: Record<string, string>) =>
+  hostConfig(env, { workspaces: '', socket: '', self: [] }).read(nothingTold).limits
 
 const usual = {
   ...{ commands: 4, processes: 200, memoryMb: 2048, diskMb: 10_240 },

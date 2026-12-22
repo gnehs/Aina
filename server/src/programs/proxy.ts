@@ -7,7 +7,7 @@
  */
 import { type AddressInfo, createServer, type Socket } from 'node:net'
 import type { Refusal, Target } from '../core/reach'
-import { connectTo, type DialOptions, dial, type Unreachable, Unreached } from './dial'
+import { connectTo, type DialOptions, dial, refusedNow, type Unreachable, Unreached } from './dial'
 
 export type ProxyOptions = DialOptions & {
   readonly onRefused?: (target: Target, why: Refusal) => void
@@ -56,8 +56,6 @@ export type ProxyServer = Awaited<ReturnType<typeof startProxy>>
 export async function startProxy(o: ProxyOptions) {
   const sockets = new Set<Socket>()
   const open = new Map<Socket, { readonly target: Target; readonly address: string }>()
-  const stillAllowed = async (target: Target, address: string) =>
-    o.policy.trusts(target) || (o.policy.byName(target) ?? (await o.policy.byAddress(target, address))) === null
 
   async function serve(client: Socket) {
     let head = Buffer.alloc(0)
@@ -106,7 +104,7 @@ export async function startProxy(o: ProxyOptions) {
       if (!up.readableEnded) client.destroy()
     })
     // The policy may have changed while it was connecting.
-    if (client.destroyed || (address !== null && !(await stillAllowed(target, address)))) return up.destroy()
+    if (client.destroyed || (address !== null && (await refusedNow(o.policy, target, address)))) return up.destroy()
     up.on('error', () => client.destroy())
     client.once('close', () => up.destroy())
 
@@ -163,7 +161,7 @@ export async function startProxy(o: ProxyOptions) {
     port: o.socket ? 0 : (server.address() as AddressInfo).port,
     /** After the policy changed: ends every connection it no longer allows. */
     async recheck() {
-      for (const [up, { target, address }] of open) if (!(await stillAllowed(target, address))) up.destroy()
+      for (const [up, { target, address }] of open) if (await refusedNow(o.policy, target, address)) up.destroy()
     },
     stop() {
       server.close()

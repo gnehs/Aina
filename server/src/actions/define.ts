@@ -124,8 +124,19 @@ export type PlatformAction<
   run(ctx: ProjectContext<M, R>, input: z.output<S> & ProjectInput): O | Promise<O>
 }
 
+/** How the request reached the server, for the few actions about just that. */
+export type RequestFrom = {
+  /** The address the browser has Aina open at. The adapter has checked it is one of Aina's own. */
+  readonly origin: string | null
+  readonly headers: Headers
+  /** Who the connection is with: the browser, or the last proxy before Aina. */
+  readonly connection: string | null
+}
+
 export type AccountContext = {
   readonly session: Session
+  /** null when it came another way than over HTTP. */
+  readonly from: RequestFrom | null
   readonly meta: WriteMeta
   readonly services: AccountServices
 }

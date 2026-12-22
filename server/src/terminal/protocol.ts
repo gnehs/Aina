@@ -3,6 +3,8 @@
  * program knows projects by id only: who may do what is decided in aina before anything is asked here.
  */
 import type { OpenedAddress, Refusal } from '../core/reach'
+import type { SettingTexts } from '../core/settings'
+import type { Told } from '../programs/config'
 import { type Asked, type EventOf, ProgramFailure } from '../programs/wire'
 import type { CheckedOut } from './checkout'
 
@@ -78,8 +80,15 @@ export type Requests = {
       readonly problem: Problem | null
       readonly detail: string
       readonly limits: Limits
+      /** What the program's own environment says of the settings. */
+      readonly given: SettingTexts
     }
   }
+  /**
+   * The settings as an admin has them now. A project that is open keeps the memory, disk and processes it
+   * was promised until it is next opened, unless the new limit is higher.
+   */
+  configure: { in: Told; out: Empty }
   /** Starts a command and answers at once. */
   run: {
     in: On & WithRules & Someone & { readonly text: string; readonly minutes: number | null }

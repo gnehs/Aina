@@ -37,9 +37,12 @@ function programs(dir: string) {
     terminalUp: true,
     /** Something in it does not end: the programs then delete nothing. */
     stuck: false,
+    /** aina said goodbye to the terminal's one. */
+    resting: false,
   }
   const terminal = {
     async ask(name: string, input: Record<string, unknown>) {
+      if (self.resting) throw new ProgramFailure('crashed', 'program')
       asked.push({ name: `terminal.${name}`, input })
       if (name === 'keep' && !self.stuck) {
         const keep = input.projects as string[]
@@ -63,6 +66,12 @@ function programs(dir: string) {
     get connected() {
       return self.terminalUp
     },
+    rest: () => {
+      self.resting = true
+    },
+    wake: () => {
+      self.resting = false
+    },
     stop: async () => undefined,
   }
   const browser = {
@@ -74,6 +83,8 @@ function programs(dir: string) {
       return { value, body: Buffer.alloc(0) }
     },
     connected: true,
+    rest: () => undefined,
+    wake: () => undefined,
     stop: async () => undefined,
   }
   const options: SiteOptions = {
@@ -651,6 +662,22 @@ describe('busy when it is deleted', () => {
     p.self.stuck = false
     await w.aina.deletion.settle()
     expect(leftOf(w, project)).toEqual([])
+    await s.close()
+  })
+
+  test('with the terminal switched off its program is reached to delete the working folder, and for nothing else', async () => {
+    const dir = tempDir('aina-apps')
+    const p = programs(dir)
+    const s = serveWorld({ ...p.options, env: { AINA_TERMINAL: 'off' } }, dir)
+    const w = s.world
+    const ann = w.user('小安')
+    const [project, without] = [await w.createProject(ann, projectName), await w.createProject(ann, projectName)]
+    mkdirSync(join(dir, 'workspaces', project, 'in'), { recursive: true })
+    for (const id of [without, project]) await gone(w, ann, id)
+    await w.aina.deletion.settle()
+    expect(leftOf(w, project)).toEqual([])
+    expect(p.asked.filter((c) => c.name.startsWith('terminal.')).map((c) => c.name)).toEqual(['terminal.keep'])
+    expect(p.self.resting).toBe(true)
     await s.close()
   })
 

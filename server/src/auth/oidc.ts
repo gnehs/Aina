@@ -8,7 +8,7 @@ import { z } from '../core/schema'
  * has a deadline.
  */
 export type OidcConfig = {
-  /** AINA_OIDC_ISSUER without a trailing slash. */
+  /** Without a trailing slash. */
   readonly issuer: string
   readonly clientId: string
   /** null for a public client, which PKCE alone protects. */
@@ -87,6 +87,12 @@ export class OidcError extends Error {
   ) {
     super(message, options)
   }
+}
+
+export type Probe = {
+  readonly issuer: 'ok' | 'unreachable' | 'other_issuer' | 'no_keys'
+  /** unknown: the service answered in a way that does not tell. A login does. */
+  readonly client: 'accepted' | 'rejected' | 'unknown'
 }
 
 const base64url = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64url')
@@ -174,7 +180,7 @@ export function createOidcClient(config: OidcConfig, timing: Partial<typeof oidc
     return current.provider
   }
 
-  async function exchange(p: Provider, input: { code: string; verifier: string; redirectUri: string }) {
+  async function askForTokens(p: Provider, input: { code: string; verifier: string; redirectUri: string }) {
     const form = new URLSearchParams({
       grant_type: 'authorization_code',
       code: input.code,
@@ -193,7 +199,11 @@ export function createOidcClient(config: OidcConfig, timing: Partial<typeof oidc
       form.set('client_id', config.clientId)
       if (config.clientSecret !== null) form.set('client_secret', config.clientSecret)
     }
-    const { status, body } = await request(p.token_endpoint, { method: 'POST', headers, body: form })
+    return request(p.token_endpoint, { method: 'POST', headers, body: form })
+  }
+
+  async function exchange(p: Provider, input: { code: string; verifier: string; redirectUri: string }) {
+    const { status, body } = await askForTokens(p, input)
     if (status >= 500) throw new OidcError('unavailable', `token endpoint answered ${status}`)
     const parsed = TokenSchema.safeParse(body)
     if (status !== 200 || !parsed.success) {
@@ -228,6 +238,31 @@ export function createOidcClient(config: OidcConfig, timing: Partial<typeof oidc
   }
 
   return {
+    /**
+     * How far these settings get without a person: the discovery document, the keys, and the client. For
+     * the client a made-up code is redeemed. A service checks who asks before it looks at the code, so
+     * what it complains about tells whether it knows this client and its secret.
+     */
+    async probe(redirectUri: string): Promise<Probe> {
+      try {
+        const p = await provider()
+        const { status, body } = await request(p.jwks_uri)
+        if (status !== 200 || !z.object({ keys: z.array(z.unknown()).min(1) }).safeParse(body).success) {
+          return { issuer: 'no_keys', client: 'unknown' }
+        }
+        const code = base64url(crypto.getRandomValues(new Uint8Array(24)))
+        const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
+        const answer = await askForTokens(p, { code, verifier, redirectUri })
+        const said = z.object({ error: z.string() }).safeParse(answer.body)
+        const error = said.success ? said.data.error : ''
+        const refused = answer.status === 401 || error === 'invalid_client' || error === 'unauthorized_client'
+        return { issuer: 'ok', client: refused ? 'rejected' : error === 'invalid_grant' ? 'accepted' : 'unknown' }
+      } catch (e) {
+        if (!(e instanceof OidcError)) throw e
+        return { issuer: e.reason === 'unavailable' ? 'unreachable' : 'other_issuer', client: 'unknown' }
+      }
+    },
+
     /** The address that asks the person to log in there. `groups` adds the scope that names their groups. */
     async authorizationUrl(input: {
       state: string

@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { templateFor } from '../apps/template'
-import { failure, idOf, none, someone, toolsFor } from '../testing/terminal'
+import { failure, idOf, limited, none, someone, toolsFor } from '../testing/terminal'
 import { hostConfig } from './config'
 import { repoUrl } from './door'
 import { startHost } from './host'
@@ -49,17 +49,18 @@ async function started() {
   const aina = { port: site.port ?? 0, visits }
   const self = [process.execPath, join(import.meta.dir, 'main.ts')]
   const config = {
-    ...hostConfig(
-      {
-        AINA_TERMINAL_KIT: process.env.AINA_TERMINAL_KIT,
-        AINA_ORIGIN: `http://localhost:${aina.port},http://aina.test`,
-      },
-      { workspaces: join(dir, 'workspaces'), socket, self },
+    ...limited(
+      hostConfig(
+        {
+          AINA_TERMINAL_KIT: process.env.AINA_TERMINAL_KIT,
+          AINA_ORIGIN: `http://localhost:${aina.port},http://aina.test`,
+        },
+        { workspaces: join(dir, 'workspaces'), socket, self },
+      ),
     ),
     runtime: join(dir, 'run'),
-    minFreeMb: 1,
   }
-  const places = { ...config, processes: config.limits.processes, log: console.error }
+  const places = { ...config, log: console.error }
   const host = await startHost(config, mac ? createMacos(places) : createLinux(places))
 
   const bare = join(dir, 'app.git')
@@ -82,9 +83,12 @@ async function started() {
   const asks: Ask[] = []
   /** Set to leave git without an answer. */
   const hold = { answers: false }
-  const link = createLink({ socket, ownSocket: '', workspaces: '', origins: '', env: {} }, (e) => {
-    if (e.event === 'git') void serve(e.value)
-  })
+  const link = createLink(
+    { socket, ownSocket: '', workspaces: '', told: () => ({ set: {}, origins: '' }), env: {} },
+    (e) => {
+      if (e.event === 'git') void serve(e.value)
+    },
+  )
   /** As aina does, with git's own programs in place of its checks. */
   async function serve(e: Ask) {
     asks.push(e)

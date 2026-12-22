@@ -179,11 +179,11 @@ export const revokeScimToken = defineAction({
   run: (ctx) => ctx.services.admin.revokeScimToken(ctx.session),
 })
 
-const addresses = { mcp: null, humanOnly: true, adminOnly: true, scope: 'account' } as const
+const forAdmins = { mcp: null, humanOnly: true, adminOnly: true, scope: 'account' } as const
 const use = { browser: z.boolean(), terminal: z.boolean(), automation: z.boolean() }
 
 export const listOpenAddresses = defineAction({
-  ...addresses,
+  ...forAdmins,
   name: 'admin.list_open_addresses',
   summary: text.addresses.actions.list,
   mutates: false,
@@ -193,7 +193,7 @@ export const listOpenAddresses = defineAction({
 })
 
 export const openAddress = defineAction({
-  ...addresses,
+  ...forAdmins,
   name: 'admin.open_address',
   summary: text.addresses.actions.open,
   mutates: true,
@@ -207,7 +207,7 @@ export const openAddress = defineAction({
 })
 
 export const setAddressUse = defineAction({
-  ...addresses,
+  ...forAdmins,
   name: 'admin.set_address_use',
   summary: text.addresses.actions.setUse,
   mutates: true,
@@ -217,11 +217,86 @@ export const setAddressUse = defineAction({
 })
 
 export const closeAddress = defineAction({
-  ...addresses,
+  ...forAdmins,
   name: 'admin.close_address',
   summary: text.addresses.actions.close,
   mutates: true,
   input: z.object({ addressId: AddressIdSchema }),
   example: { addressId: exampleAddress },
   run: (ctx, input) => ctx.services.addresses.close(ctx.session, input.addressId),
+})
+
+/** By setting, written as in core/settings.ts. null: back to the environment's value or the default. */
+const SettingChanges = z
+  .record(z.string().max(60), z.string().max(5_000).nullable())
+  .refine((c) => Object.keys(c).length <= 60)
+
+export const serverSettings = defineAction({
+  ...forAdmins,
+  name: 'admin.server_settings',
+  summary: text.settings.actions.list,
+  mutates: false,
+  input: z.object({}),
+  example: {},
+  run: (ctx) => ctx.services.settings.list(ctx.session, ctx.from),
+})
+
+export const updateServerSettings = defineAction({
+  ...forAdmins,
+  name: 'admin.update_server_settings',
+  summary: text.settings.actions.update,
+  mutates: true,
+  input: z.object({
+    changes: SettingChanges,
+    /** Settings that were tested (`admin.test_sso`), saved together with `changes`. */
+    draft: z.string().max(100).nullable().default(null),
+    /** Warnings of an earlier answer the person agrees to. */
+    accept: z.array(z.string().max(60)).max(20).default([]),
+  }),
+  example: { changes: { 'files.max_mb': '1024' } },
+  run: (ctx, input) => ctx.services.settings.update(ctx.session, ctx.from, input),
+})
+
+export const previewProxies = defineAction({
+  ...forAdmins,
+  name: 'admin.preview_proxies',
+  summary: text.settings.actions.previewProxies,
+  mutates: false,
+  input: z.object({ value: z.string().max(5_000) }),
+  example: { value: '1' },
+  run: (ctx, input) => ctx.services.settings.previewProxies(ctx.session, ctx.from, input.value),
+})
+
+export const testSso = defineAction({
+  ...forAdmins,
+  name: 'admin.test_sso',
+  summary: text.settings.actions.testSso,
+  mutates: false,
+  input: z.object({
+    changes: SettingChanges,
+    /** Settings tested before that `changes` go on top of: their secret cannot be read back. */
+    draft: z.string().max(100).nullable().default(null),
+  }),
+  example: { changes: {} },
+  run: (ctx, input) => ctx.services.settings.testSso(ctx.session, ctx.from, input),
+})
+
+export const ssoDraft = defineAction({
+  ...forAdmins,
+  name: 'admin.sso_draft',
+  summary: text.settings.actions.ssoDraft,
+  mutates: false,
+  input: z.object({ draft: z.string().max(100) }),
+  example: { draft: 'x' },
+  run: (ctx, input) => ctx.services.settings.ssoDraft(ctx.session, input.draft),
+})
+
+export const settingChanges = defineAction({
+  ...forAdmins,
+  name: 'admin.setting_changes',
+  summary: text.settings.actions.changes,
+  mutates: false,
+  input: z.object({}),
+  example: {},
+  run: (ctx) => ctx.services.settings.changes(ctx.session),
 })

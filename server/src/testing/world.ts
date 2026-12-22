@@ -1,10 +1,12 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import type { FileLimits } from '../actions/files'
 import { writeMetaFor } from '../actions/services'
 import { createMcpServer } from '../adapters/mcp'
 import { type Aina, openAina, type SiteOptions } from '../app'
 import { type Client as Browser, sessionFromLogin, startLogin } from '../auth/logins'
 import { agentSessionFromToken } from '../auth/session'
+import type { SsoConfig } from '../auth/sso'
 import { issueAgentToken } from '../auth/tokens'
 import { commit } from '../changes/committer'
 import type { GrantRole } from '../core/access'
@@ -17,11 +19,42 @@ import { tempDir } from './tmp'
 export type TestUser = { readonly id: UserId; readonly session: Session }
 export type TestAgent = { readonly id: AgentId; readonly owner: UserId }
 
+type WorldOptions = Omit<SiteOptions, 'given' | 'reserveBytes'> & {
+  origins?: readonly string[]
+  sso?: SsoConfig
+  fileLimits?: Partial<FileLimits>
+}
+/** What a test sets, as an admin or the environment would have written it. */
+function siteOf({ origins, sso, fileLimits = {}, ...rest }: WorldOptions): SiteOptions {
+  const { maxFileBytes, maxProjectBytes, reserveBytes } = fileLimits
+  const mb = (bytes: number) => String(bytes / 1024 ** 2)
+  return {
+    ...rest,
+    ...(reserveBytes === undefined ? {} : { reserveBytes }),
+    given: {
+      ...(origins ? { origins: origins.join(',') } : {}),
+      ...(sso
+        ? {
+            'sso.issuer': sso.issuer,
+            'sso.client_id': sso.clientId,
+            'sso.client_secret': sso.clientSecret ?? '',
+            'sso.name': sso.name,
+            'sso.group': sso.group ?? '',
+            'sso.admin_group': sso.adminGroup ?? '',
+          }
+        : {}),
+      ...(maxFileBytes === undefined ? {} : { 'files.max_mb': mb(maxFileBytes) }),
+      ...(maxProjectBytes === undefined ? {} : { 'files.project_mb': mb(maxProjectBytes) }),
+    },
+  }
+}
+
 /**
  * Real Aina minus the network: a temp data dir with real aina.db, data.db and log.db files, the real
  * gate, committer and outbox. Sessions come from the same auth functions the adapters use.
  */
-export function createWorld(dir: string = tempDir('aina-world'), site: SiteOptions = {}) {
+export function createWorld(dir: string = tempDir('aina-world'), options: WorldOptions = {}) {
+  const site = siteOf(options)
   let aina: Aina = openAina(dir, site)
   const web: Via = { kind: 'web' }
 
@@ -99,14 +132,11 @@ export function createWorld(dir: string = tempDir('aina-world'), site: SiteOptio
       const app = aina.http({
         authenticate: (req) => bearer.get(req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '') ?? null,
       })
-      const res = await app.request(
-        `${site.origins?.[0] ?? `http://localhost:${site.port ?? 3000}`}/api/actions/${action}`,
-        {
-          method: 'POST',
-          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-          body: JSON.stringify(input),
-        },
-      )
+      const res = await app.request(`${aina.siteUrl()}/api/actions/${action}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(input),
+      })
       return { status: res.status, body: await res.text() }
     },
     /** An MCP client connected to this session's tool table over the SDK's in-memory transport. */

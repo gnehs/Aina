@@ -10,7 +10,7 @@ import { filesClient, putFiles } from '../testing/files'
 import { sheetWorld } from '../testing/sheet'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld, type World } from '../testing/world'
-import { parseTrustedProxies } from './address'
+import { parseTrustedProxies } from '../core/client-address'
 import { createGuestBudget, type GuestPolicy, guestAnswers, guestPolicy } from './guest-budget'
 
 afterEach(cleanupTempDirs)

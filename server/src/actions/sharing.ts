@@ -28,7 +28,7 @@ export type SharingDeps = {
   /** Lets one of the caller's agents use the browser in a project it was just let into. */
   readonly allowBrowser: (session: Session, input: { agentId: AgentId; projectId: ProjectId }) => void
   /** Where agents reach this Aina: the public address plus /mcp. */
-  readonly mcpUrl: string
+  readonly mcpUrl: () => string
 }
 
 /**
@@ -357,7 +357,7 @@ export function createSharing(deps: SharingDeps) {
       const names = new Map([...visible].map(([id, h]) => [id, h.project.name]))
       const now = Date.now()
       return {
-        mcpUrl: deps.mcpUrl,
+        mcpUrl: deps.mcpUrl(),
         agents: aina.agentsOf(actor.userId).map((agent) => ({
           id: agent.id,
           name: agent.name,
@@ -439,7 +439,7 @@ export function createSharing(deps: SharingDeps) {
       checkExpiry(input.expiresAt)
       const projects = input.projects === 'all' ? 'all' : [...new Set(input.projects)]
       const issued = deps.issueToken(agent.id, { name: input.name, projects, expiresAt: input.expiresAt })
-      return { tokenId: issued.tokenId, token: issued.token, mcpUrl: deps.mcpUrl }
+      return { tokenId: issued.tokenId, token: issued.token, mcpUrl: deps.mcpUrl() }
     },
 
     revokeToken(session: Session, tokenId: TokenId) {

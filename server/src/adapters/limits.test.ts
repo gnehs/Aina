@@ -1,11 +1,11 @@
 import { afterEach, expect, test } from 'bun:test'
 import { hashPassword } from '../auth/passwords'
+import { clientAddress, parseTrustedProxies } from '../core/client-address'
 import type { UserId } from '../core/ids'
 import { createAuthenticator } from '../testing/authenticator'
 import { type Browser, browser } from '../testing/browser'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld, type World } from '../testing/world'
-import { clientAddress, parseTrustedProxies } from './address'
 
 afterEach(cleanupTempDirs)
 

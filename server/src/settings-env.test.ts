@@ -1,0 +1,83 @@
+import { expect, test } from 'bun:test'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import { serverSettings, startupSettings } from './core/settings'
+
+const root = join(import.meta.dir, '..', '..')
+const listed = new Set<string>(
+  [...Object.values(serverSettings), ...Object.values(startupSettings)].flatMap((s) => [...s.env]),
+)
+
+/** Where the whole environment is taken, to be handed on. Everything else gets an `env` or a setting. */
+const entries = ['server/src/app.ts', 'server/src/cli.ts', 'server/src/main.ts', 'server/src/browser/main.ts'].concat(
+  'server/src/terminal/main.ts',
+)
+
+const filesIn = (dir: string, kind: RegExp) =>
+  readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' })
+    .filter((f) => kind.test(f) && !/\.test\.tsx?$|(^|\/)testing\//.test(f))
+    .map((f) => join(dir, f))
+const code = [
+  ...filesIn('server/src', /\.ts$/),
+  ...filesIn('web/src', /\.tsx?$/),
+  ...filesIn('sdk/src', /\.ts$/),
+  'web/vite.config.ts',
+]
+const read = (file: string) => readFileSync(join(root, file), 'utf8')
+
+/** Named on `env`, whatever it is called there, or written out as text to be looked up. */
+const inCode = (source: string) =>
+  [
+    ...source.matchAll(/\b(?:env|Env|process\.env|Bun\.env)\??\.([A-Z][A-Z0-9_]*)\b/g),
+    ...source.matchAll(/\benv\[\s*['"`](\w+)['"`]/g),
+    ...source.matchAll(/['"`](AINA_[A-Z0-9_]+)['"`]/g),
+    ...source.matchAll(/\{([^{}]*)\}\s*=\s*(?:process|Bun)\.env/g),
+  ].flatMap((m) => (m[1] ?? '').match(/[A-Z][A-Z0-9_]+/g) ?? [])
+/** Set for a container or read by its scripts, commented out or not. */
+const inDeploy = (source: string) => [
+  ...[...source.matchAll(/\$\{?([A-Z][A-Z0-9_]*)/g)].map((m) => m[1] ?? ''),
+  ...[...source.matchAll(/^\s*(?:#\s*|ENV\s+)?([A-Z][A-Z0-9_]*)\s*[:=]\s*["'/\w]/gm)].map((m) => m[1] ?? ''),
+]
+/** Build arguments and Docker's own words, never in a running container. */
+const building = /^(BUN_VERSION|BUILDPLATFORM|TARGET\w*|ALL)$/
+
+test('every environment variable the code reads is in the table of core/settings.ts', () => {
+  for (const file of code) {
+    const unknown = inCode(read(file)).filter((name) => !listed.has(name))
+    expect([file, unknown]).toEqual([file, []])
+  }
+})
+
+test('and so is every one that a container is given', () => {
+  const files = [
+    'compose.yaml',
+    'compose.gpu-intel.yaml',
+    'compose.gpu-nvidia.yaml',
+    'Dockerfile',
+    'docker-entrypoint.sh',
+  ]
+  for (const file of files) {
+    const unknown = inDeploy(read(file)).filter((name) => !listed.has(name) && !building.test(name))
+    expect([file, unknown]).toEqual([file, []])
+  }
+})
+
+test('the environment is taken in the programs’ entries only, never picked from by a name that is made up', () => {
+  for (const file of code) {
+    const source = read(file)
+      .replaceAll(/\{[^{}]*\}\s*=\s*process\.env/g, '')
+      // Only the words, for the bundler to put something else in their place.
+      .replaceAll(/'process\.env'/g, '')
+    const whole = [...source.matchAll(/(?:process|Bun)\.env\b(?!\??\.[A-Z])/g)]
+    if (whole.length && !entries.includes(file)) expect(`${relative('.', file)} takes the whole environment`).toBe('')
+    expect([file, source.match(/(?:process|Bun)\.env\[/g)]).toEqual([file, null])
+  }
+})
+
+test('the scan finds what it is there to find', () => {
+  expect(inCode("const a = process.env.AINA_NEW, b = env['AINA_B'], c = opts.env?.HOMEY")).toEqual([
+    ...['AINA_NEW', 'HOMEY', 'AINA_B', 'AINA_B'],
+  ])
+  expect(inCode('const { AINA_C } = process.env')).toEqual(['AINA_C'])
+  expect(inDeploy('    # AINA_D: "x"\n  user: "${AINA_E:-1}"')).toEqual(['AINA_E', 'AINA_D'])
+})

@@ -125,6 +125,11 @@ type Lane = {
   queue: Promise<unknown>
 }
 
+export type StartedWith = {
+  readonly graphics: Graphics
+  readonly timeZone: string | null
+  readonly maxMemoryMb: number
+}
 type Emit = <N extends EventName>(name: N, value: Events[N], body?: Uint8Array) => void
 export type ChromeOptions = {
   readonly profile: string
@@ -132,7 +137,8 @@ export type ChromeOptions = {
   readonly dir: string
   readonly exe: string
   readonly proxy: Pick<ProxyOptions, 'policy' | 'resolve' | 'realDns' | 'resolveReal'>
-  readonly graphics: Graphics
+  /** For the next start. A browser that runs keeps what it started with. */
+  readonly atStart: () => StartedWith
   readonly maxDownloadBytes: number
   readonly words: { readonly hidden: string; readonly captcha: string }
   readonly emit: Emit
@@ -194,7 +200,7 @@ export function createChrome(opts: ChromeOptions) {
   const icons = createIcons(paths.icons, openPainter)
   /** Passwords seen in fields when a person gave control back. In memory only, to take them out of readings. */
   const secrets = new Set<string>()
-  type Running = { proc: ChildProcess; cdp: Cdp; proxy: ProxyServer }
+  type Running = { proc: ChildProcess; cdp: Cdp; proxy: ProxyServer; with: StartedWith }
   let running: Running | null = null
   let starting: Promise<Running> | null = null
   let stopping: Events['stopped']['why'] | 'asked' | null = null
@@ -317,14 +323,16 @@ export function createChrome(opts: ChromeOptions) {
       onRefused: ({ host, port }, why) => turnedAway.add(`${host}:${port}`, why),
       onUnreachable: ({ host, port }, why) => turnedAway.add(`${host}:${port}`, why),
     })
+    const startedWith = opts.atStart()
     const proc = launchChromium(opts.exe, {
       dir,
       proxyPort: proxy.port,
-      graphics: opts.graphics.flags(),
+      graphics: startedWith.graphics.flags(),
+      timeZone: startedWith.timeZone,
       userAgent: identity.userAgent,
     })
     const cdp = connectCdp(proc.stdio[3] as Writable, proc.stdio[4] as Readable, onEvent, onTooLong)
-    const r: Running = { proc, cdp, proxy }
+    const r: Running = { proc, cdp, proxy, with: startedWith }
     // Kept only until it has started: later it could name pages.
     let complaint = ''
     let launching = true
@@ -337,7 +345,7 @@ export function createChrome(opts: ChromeOptions) {
     stopping = null
     try {
       await cdp.send('Browser.getVersion', {}, null, 30_000)
-      if (!(await opts.graphics.mayGoOn(cdp))) {
+      if (!(await startedWith.graphics.mayGoOn(cdp))) {
         running = null
         cdp.end()
         proxy.stop()
@@ -364,7 +372,7 @@ export function createChrome(opts: ChromeOptions) {
       throw e
     }
     launching = false
-    opts.graphics.started(cdp)
+    startedWith.graphics.started(cdp)
     tabsChanged()
     return r
   }
@@ -390,6 +398,7 @@ export function createChrome(opts: ChromeOptions) {
     for (const [id, { of, done }] of downloads) if (!done) ended(id, of, 0, 'failed')
     if (stopping === null) {
       crashes.push(Date.now())
+      r.with.graphics.crashed()
       emit('stopped', { profile, why: 'crashed' })
     } else if (stopping !== 'asked') emit('stopped', { profile, why: stopping })
     tabsChanged()
@@ -1092,7 +1101,11 @@ export function createChrome(opts: ChromeOptions) {
       return running?.proc.pid ?? null
     },
     lookAtGraphics() {
-      if (running) opts.graphics.again(running.cdp)
+      running?.with.graphics.again(running.cdp)
+    },
+    /** The memory it was promised when it started. null while it does not run. */
+    get promisedMb() {
+      return running?.with.maxMemoryMb ?? null
     },
     get lastUsed() {
       return lastUsed

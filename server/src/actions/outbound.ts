@@ -9,8 +9,8 @@ import { connect as tlsConnect } from 'node:tls'
 import type { SendProblem } from '../core/automation'
 import type { OpenedAddress, Refusal, Target } from '../core/reach'
 import { isPublicAddress } from '../programs/address'
-import { type Env, list, networkFrom } from '../programs/config'
-import { type DialOptions, dial } from '../programs/dial'
+import { type Env, list } from '../programs/config'
+import { type DialOptions, dial, refusedNow } from '../programs/dial'
 import { createReach } from '../programs/reach'
 import type { Mask } from './mask'
 
@@ -195,10 +195,7 @@ export type OutboundOptions = Parameters<typeof createReach>[0] & {
 }
 
 /** AINA_AUTOMATION_ALLOW_PRIVATE, like the browser's and the terminal's: `host:port` that beats every rule. */
-export const outboundFrom = (env: Env): Omit<OutboundOptions, 'opened'> => ({
-  ...networkFrom(env),
-  allowPrivate: list(env.AINA_AUTOMATION_ALLOW_PRIVATE),
-})
+export const allowedPrivately = (env: Env): readonly string[] => list(env.AINA_AUTOMATION_ALLOW_PRIVATE)
 
 export function createOutbound(o: OutboundOptions) {
   const reach = createReach(o)
@@ -217,18 +214,33 @@ export function createOutbound(o: OutboundOptions) {
     },
   }
 
-  async function connect(url: URL, target: Target, withSecret: boolean, signal: AbortSignal): Promise<Socket> {
+  type Connected = { readonly target: Target; readonly address: string; readonly end: AbortController }
+  const connected = new Set<Connected>()
+  /** Ends it when it is one that may not be any more. */
+  async function check({ target, address, end }: Connected): Promise<void> {
+    const why = await refusedNow(policy, target, address)
+    if (why) end.abort(new Failed(refusalProblem[why], false))
+  }
+
+  async function connect(url: URL, target: Target, withSecret: boolean, end: AbortController): Promise<Socket> {
+    const { signal } = end
     const secure = url.protocol === 'https:'
     const dialed = await dial(target, withSecret && !secure ? wayInClear : way).catch((e) => {
       throw e instanceof Failed ? e : new Failed('unreachable', false)
     })
     if (typeof dialed === 'string') throw new Failed(refusalProblem[dialed], false)
-    const { socket } = dialed
+    const { socket, address } = dialed
     // Until something listens, an error on it would end the process.
     socket.on('error', () => undefined)
     // Also while TLS is being agreed on. Too late for anyone to use it, when it is over already.
     if (signal.aborted) socket.destroy()
     else signal.addEventListener('abort', () => socket.destroy(), { once: true })
+    const open = { target, address, end }
+    connected.add(open)
+    socket.once('close', () => connected.delete(open))
+    // What may be reached can have changed while it was connecting.
+    await check(open)
+    if (signal.aborted) throw signal.reason
     return secure ? secured(socket, target.host) : socket
   }
 
@@ -261,7 +273,7 @@ export function createOutbound(o: OutboundOptions) {
           ...Object.fromEntries(own),
           ...(secret ? { [secret.header]: secret.value } : {}),
         }
-        const connecting = connect(url, target, secret !== null, signal)
+        const connecting = connect(url, target, secret !== null, end)
         connecting.catch(() => undefined)
         const socket = await Promise.race([ended, connecting])
         reached = true
@@ -299,6 +311,15 @@ export function createOutbound(o: OutboundOptions) {
     return why === 'aina' || why === 'never'
   }
 
-  return { send, neverTo }
+  return {
+    send,
+    neverTo,
+    /** Where Aina is now (programs/reach.ts). `recheck` ends what is on its way there. */
+    learn: reach.learn,
+    /** After what may be reached changed: ends every request that is on its way to where none may go now. */
+    async recheck() {
+      await Promise.all([...connected].map(check))
+    },
+  }
 }
 export type Outbound = ReturnType<typeof createOutbound>

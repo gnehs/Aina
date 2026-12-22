@@ -21,14 +21,14 @@ import {
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { OpenedAddress } from '../core/reach'
-import { alive, failure, idOf, none, someone, toolsFor } from '../testing/terminal'
+import { alive, failure, idOf, limited, none, someone, toolsFor } from '../testing/terminal'
 import { hostConfig } from './config'
 import { type HostConfig, startHost } from './host'
 import { createLink, type Link } from './link'
 import { createLinux } from './linux'
 import { findTools, type Tools } from './linux-steps'
 import { createMacos } from './macos'
-import type { Requests, Rules, TerminalEvent } from './protocol'
+import type { Limits, Requests, Rules, TerminalEvent } from './protocol'
 
 const mac = process.platform === 'darwin'
 const able = mac || (process.platform === 'linux' && process.getuid?.() === 0 && !!process.env.AINA_TERMINAL_TEST)
@@ -38,12 +38,16 @@ if (process.env.AINA_TERMINAL_TEST && !able) throw new Error('AINA_TERMINAL_TEST
 const [A, B, C, D] = [idOf(1), idOf(2), idOf(3), idOf(4)]
 const strip = (s: string) => Bun.stripANSI(s).replaceAll('\r', '')
 
-async function started(over: Partial<HostConfig> = {}, before: (workspaces: string) => void = () => undefined) {
+async function started(
+  { limits, ...over }: Partial<HostConfig> & { limits?: Partial<Limits> } = {},
+  before: (workspaces: string) => void = () => undefined,
+) {
+  const configOf = (...a: Parameters<typeof hostConfig>) => limited(hostConfig(...a), limits)
   const dir = realpathSync(mkdtempSync(join(process.env.AINA_TERMINAL_TEST ?? tmpdir(), 'aina-terminal-test-')))
   // Passed through by the projects' users, as /data is.
   if (!mac) chmodSync(dir, 0o711)
   const config: HostConfig = {
-    ...hostConfig(
+    ...configOf(
       { AINA_ORIGIN: 'http://aina.test:3000', AINA_TERMINAL_KIT: process.env.AINA_TERMINAL_KIT },
       {
         workspaces: join(dir, 'workspaces'),
@@ -52,15 +56,15 @@ async function started(over: Partial<HostConfig> = {}, before: (workspaces: stri
       },
     ),
     runtime: join(dir, 'run'),
-    minFreeMb: 1,
     ...over,
   }
   before(config.workspaces)
-  const places = { ...config, processes: config.limits.processes, log: console.error }
+  const places = { ...config, log: console.error }
   const host = await startHost(config, mac ? createMacos(places) : createLinux(places))
   const events: TerminalEvent[] = []
-  const link = createLink({ socket: config.socket, ownSocket: '', workspaces: '', origins: '', env: {} }, (e) =>
-    events.push(e),
+  const link = createLink(
+    { socket: config.socket, ownSocket: '', workspaces: '', told: () => ({ set: {}, origins: '' }), env: {} },
+    (e) => events.push(e),
   )
   return {
     host,
@@ -719,6 +723,9 @@ time.sleep(4)'`,
   })
 })
 
+// Linux counts a user's processes on the whole machine, so those of another container count too.
+const given = { processes: () => 100, timeZone: null }
+
 describe.skipIf(!able)('answers of a server an app is developed with', () => {
   const stuck = `Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.AINA_DEV_PORT), idleTimeout: 60,
     fetch: async (r) => { if (r.url.endsWith('/stuck')) await Bun.sleep(60_000); return new Response('here') } })
@@ -767,15 +774,10 @@ describe.skipIf(!able)('answers of a server an app is developed with', () => {
 })
 
 describe.skipIf(!able)('limits', () => {
-  const limited = (limits: Partial<HostConfig['limits']>, over: Partial<HostConfig> = {}) =>
-    started({
-      ...over,
-      limits: { ...hostConfig({}, { workspaces: '', socket: '', self: [] }).limits, ...limits },
-      kept: 3,
-    })
+  const startLimited = (limits: Partial<Limits>) => started({ limits, kept: 3 })
 
   test('time, commands at once, and how many ended ones are kept', async () => {
-    const t = await limited({ commands: 2 })
+    const t = await startLimited({ commands: 2 })
     const { sh, begin, ended } = toolsFor(t.link)
     const slow = await begin(A, 'sleep 60', none, 0.01)
     const second = await begin(A, 'sleep 60')
@@ -790,7 +792,7 @@ describe.skipIf(!able)('limits', () => {
   })
 
   test('memory: the command that uses most is stopped, the other goes on', async () => {
-    const t = await limited({ memoryMb: 300 })
+    const t = await startLimited({ memoryMb: 300 })
     const { begin, ended } = toolsFor(t.link)
     const calm = await begin(A, 'sleep 60')
     const greedy = await begin(
@@ -803,7 +805,7 @@ describe.skipIf(!able)('limits', () => {
   }, 60_000)
 
   test('disk: what makes the folder grow past its limit is stopped, and cleaning up still works', async () => {
-    const t = await limited({ diskMb: 50 })
+    const t = await startLimited({ diskMb: 50 })
     const { sh, begin, ended } = toolsFor(t.link)
     await sh(A, 'true')
     await Bun.sleep(2_500)
@@ -842,7 +844,7 @@ time.sleep(4)'`
   }
 
   test('disk and memory: what left its command is ended too', async () => {
-    const t = await limited({ diskMb: 50, memoryMb: 300 })
+    const t = await startLimited({ diskMb: 50, memoryMb: 300 })
     const { sh } = toolsFor(t.link)
     const writer = await strayOf(
       t,
@@ -857,7 +859,7 @@ time.sleep(4)'`
   }, 60_000)
 
   test('a project nobody uses is closed; a running command or someone watching keeps it', async () => {
-    const t = await limited({ idleMinutes: 0.03 })
+    const t = await startLimited({ idleMinutes: 0.03 })
     const { begin, ended, sh } = toolsFor(t.link)
     const { value: shell } = await t.link.ask('shell', {
       project: A,
@@ -881,7 +883,7 @@ time.sleep(4)'`
   test.if(!mac)(
     'a fork bomb stays inside its own limit and goes at once',
     async () => {
-      const t = await limited({ processes: 100 })
+      const t = await startLimited({ processes: 100 })
       const { begin, sh } = toolsFor(t.link)
       const id = await begin(A, ':(){ :|:& };:; sleep 30')
       await Bun.sleep(1_500)
@@ -905,7 +907,7 @@ time.sleep(4)'`
   )
 
   test('when aina goes, everything it had started goes, and what was written can still be read', async () => {
-    const t = await limited({})
+    const t = await startLimited({})
     const { begin, until } = toolsFor(t.link)
     const id = await begin(A, 'sleep 60 & echo pid=$!; wait')
     const pid = Number((await until(A, id, 'pid=')).match(/pid=(\d+)/)?.[1])
@@ -913,7 +915,7 @@ time.sleep(4)'`
     for (let i = 0; i < 100 && alive(pid); i++) await Bun.sleep(50)
     expect(alive(pid)).toBe(false)
     const again = createLink(
-      { socket: t.config.socket, ownSocket: '', workspaces: '', origins: '', env: {} },
+      { socket: t.config.socket, ownSocket: '', workspaces: '', told: () => ({ set: {}, origins: '' }), env: {} },
       () => undefined,
     )
     const { value } = await again.ask('wait', { project: A, id, ms: 5_000 })
@@ -1010,7 +1012,7 @@ describe.skipIf(!able || mac)('Linux', () => {
     const logged: string[] = []
     const make = (tools: Partial<Tools>, self: string[] = []) =>
       createLinux({
-        ...{ workspaces: join(dir, 'w'), runtime: join(dir, 'r'), processes: 100, kit: null, self },
+        ...{ workspaces: join(dir, 'w'), runtime: join(dir, 'r'), kit: null, self },
         ...{ log: (m: string) => logged.push(m), tools: { ...found, ...tools } },
       })
     const stand = (name: string, text: string) => {
@@ -1047,9 +1049,13 @@ describe.skipIf(!able || mac)('Linux', () => {
     const bridge = stand('bridge', `if [ -e ${broken} ]; then echo no >&2; exit 1; fi; echo up; exec sleep 60`)
     const sandbox = make({}, [bridge])
     expect(await sandbox.check()).toBeNull()
-    const place = await sandbox.open(A, {
-      policy: { byName: () => 'not_listed', byAddress: async () => 'not_listed', trusts: () => false },
-    })
+    const place = await sandbox.open(
+      A,
+      {
+        policy: { byName: () => 'not_listed', byAddress: async () => 'not_listed', trusts: () => false },
+      },
+      given,
+    )
     const enter = () =>
       place.enter(['/bin/true'], { cwd: place.home, env: {} }).then(
         () => 'in',
@@ -1100,13 +1106,7 @@ describe.skipIf(!mac)('a Mac', () => {
     ['only writing works', open + without('pbpaste'), 'clipboard, write'],
   ])('the check tries both ways of the clipboard: %s', async (_, moreRules, detail) => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aina-mac-')))
-    const places = {
-      workspaces: join(dir, 'w'),
-      runtime: join(dir, 'r'),
-      processes: 9,
-      kit: null,
-      log: () => undefined,
-    }
+    const places = { workspaces: join(dir, 'w'), runtime: join(dir, 'r'), kit: null, log: () => undefined }
     const problem = await createMacos({ ...places, moreRules }).check()
     expect(problem).toEqual(detail === null ? null : { problem: 'not_apart', detail })
     rmSync(dir, { recursive: true, force: true })
@@ -1114,13 +1114,7 @@ describe.skipIf(!mac)('a Mac', () => {
 
   test('the check says which files can be read that should not', async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aina-mac-')))
-    const places = {
-      workspaces: join(dir, 'w'),
-      runtime: join(dir, 'r'),
-      processes: 9,
-      kit: null,
-      log: () => undefined,
-    }
+    const places = { workspaces: join(dir, 'w'), runtime: join(dir, 'r'), kit: null, log: () => undefined }
     const reading = (path: string) =>
       createMacos({ ...places, moreRules: `(allow file-read* (subpath "${path}"))` }).check()
     expect(await reading(dir)).toEqual({ problem: 'not_apart', detail: "another project's files" })

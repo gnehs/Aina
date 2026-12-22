@@ -32,7 +32,7 @@ describe.skipIf(!exe)('browser program', () => {
         socket: null,
         ownSocket: socket,
         users: join(dir, 'users'),
-        origins,
+        told: () => ({ set: {}, origins }),
         env: { ...process.env, AINA_BROWSER_ALLOW_PRIVATE: sites.allow.join(','), ...env },
       },
       (e, body) => events.push({ name: e.event, value: e.value, body }),
@@ -616,7 +616,10 @@ describe.skipIf(!exe)('browser program', () => {
         .filter((l) => l.includes(join(dir, 'apart'))).length
     try {
       await eventually(() => existsSync(socket))
-      const aina = createLink({ socket, ownSocket: '', users: '', origins: '', env: {} }, () => undefined)
+      const aina = createLink(
+        { socket, ownSocket: '', users: '', told: () => ({ set: {}, origins: '' }), env: {} },
+        () => undefined,
+      )
       const at = { profile, lane, tab: null }
       expect((await aina.ask('navigate', { ...at, url: `${sites.url}/menu` })).value.id).toBeTruthy()
       expect(await failure(aina.ask('navigate', { ...at, url: 'http://aina.test/' }))).toBe('refused_address')

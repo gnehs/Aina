@@ -9,7 +9,7 @@ import type { Visitor } from '../core/visitor'
 import type { Gate } from '../gate/gate'
 import type { ReadView } from '../gate/view'
 import type { AinaDb } from '../store/aina-db'
-import { type ActionDef, mutates, type VisitorRead } from './define'
+import { type ActionDef, mutates, type RequestFrom, type VisitorRead } from './define'
 import { type createServices, writeMetaFor } from './services'
 
 type Services = ReturnType<typeof createServices>
@@ -60,7 +60,12 @@ export function visibleTo(def: ActionDef, session: Session, aina: Known): boolea
 const holdsIn = (def: ActionDef, { actor }: Session, projectId: ProjectId, aina: Known): boolean =>
   !def.requires || (actor.kind === 'agent' && aina.browserState(actor.agentId, projectId) !== null)
 
-export type Invoke = (def: ActionDef, session: Session, raw: unknown) => Promise<Outcome<unknown>>
+export type Invoke = (
+  def: ActionDef,
+  session: Session,
+  raw: unknown,
+  from?: RequestFrom | null,
+) => Promise<Outcome<unknown>>
 
 function split(def: Pick<ActionDef, 'input' | 'example'>, raw: unknown, takesMeta: boolean) {
   const record =
@@ -122,7 +127,7 @@ export function createInvoke(deps: {
     return target.success && deps.aina.wasDeleted(target.data.projectId)
   }
 
-  return async (def, session, raw) => {
+  return async (def, session, raw, from = null) => {
     try {
       assertSession(session)
       if (!visibleTo(def, session, deps.aina)) return { ok: false, error: notFound }
@@ -130,7 +135,10 @@ export function createInvoke(deps: {
       if (def.scope === 'account') {
         const v = validate(def, session, raw)
         if (v.error) return { ok: false, error: v.error }
-        return { ok: true, value: await def.run({ session, meta: v.meta, services: deps.services.account }, v.input) }
+        return {
+          ok: true,
+          value: await def.run({ session, from, meta: v.meta, services: deps.services.account }, v.input),
+        }
       }
 
       // A projectId that is not even well formed names no project; validation explains it.

@@ -28,8 +28,8 @@ export function findTools(path = systemPath): Tools | { readonly missing: ToolNa
   return found as Tools
 }
 
-export function createSteps(t: Tools, processes: number) {
-  const limits = [
+export function createSteps(t: Tools) {
+  const limits = (processes: number) => [
     ...[t.choom, '-n', '500', '--'],
     ...[t.prlimit, `--nproc=${processes}:${processes}`, '--core=0', '--'],
   ]
@@ -45,17 +45,17 @@ export function createSteps(t: Tools, processes: number) {
     /** Only as another user. For small jobs of this program itself. */
     user: (uid: number, argv: readonly string[]) => start([...asUser(uid), ...argv]),
     /** In a new network that holds nothing but loopback. */
-    apart: (uid: number, argv: readonly string[]) =>
+    apart: (uid: number, processes: number, argv: readonly string[]) =>
       start([
-        ...[...limits, ...asUser(uid)],
+        ...[...limits(processes), ...asUser(uid)],
         ...[t.unshare, '--user', '--map-current-user', '--keep-caps', '--net', '--ipc', '--'],
         ...[t.sh, '-c', '"$0" link set lo up && exec "$@"', t.ip],
         ...[...withoutRights, ...as(system), ...argv],
       ]),
     /** In the network that process `holder` keeps. */
-    enter: (uid: number, holder: number, argv: readonly string[], within: Within) =>
+    enter: (uid: number, holder: number, processes: number, argv: readonly string[], within: Within) =>
       start([
-        ...[...limits, ...asUser(uid)],
+        ...[...limits(processes), ...asUser(uid)],
         ...[t.nsenter, '--preserve-credentials', '--user', '--net', '--ipc', '-t', `${holder}`, '--'],
         ...[...withoutRights, ...as(within), ...argv],
       ]),

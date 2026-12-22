@@ -49,9 +49,15 @@ export type Directories = {
   open(request: Request): Directory | null
 }
 
-export function createDirectory(aina: AinaDb, config: SsoConfig, clock: () => Date = () => new Date()): Directories {
+export function createDirectory(
+  aina: AinaDb,
+  configNow: () => SsoConfig | null,
+  clock: () => Date = () => new Date(),
+): Directories {
   return {
     open(request) {
+      const config = configNow()
+      if (!config) return null
       const token = request.headers.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1]
       const hash = token ? hashToken(token) : null
       const known = hash ? aina.scimToken.byHash(config.issuer, hash) : null
