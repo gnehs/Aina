@@ -247,80 +247,99 @@ try {
     await tab.close()
   })
 
-  await step(page, '大檔案：斷線後接著傳，內容一個位元組都不差；取消後什麼都沒留下；一次三十個', async () => {
-    await visit(await release(bench, { write: [budget] }, benchApp))
-    await app.getByRole('heading', { name: '工具' }).waitFor()
-    const big = randomBytes(20 * 1024 * 1024)
-    const path = join(work, '影片.bin')
-    writeFileSync(path, big)
-    await app.evaluate(() => {
-      const input = Object.assign(document.createElement('input'), { type: 'file', id: 'pick' })
-      document.body.append(input)
-    })
-    await app.locator('#pick').setInputFiles(path)
-    const cdp = await ann.context.newCDPSession(tab)
-    const line = (offline: boolean, uploadThroughput = 6 * 1024 * 1024) =>
-      cdp.send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput })
-    await cdp.send('Network.enable')
-    const start = () =>
-      app.evaluate(() => {
-        const file = (document.querySelector('#pick') as HTMLInputElement).files?.[0]
-        if (!file) throw new Error('nothing picked')
-        const stop = new AbortController()
-        const state = { sent: 0, stop: () => stop.abort(), result: '' }
-        Object.assign(window, { state })
-        const onProgress = (sent: number) => {
-          state.sent = sent
-        }
-        sdk.files.upload(file, { folder: '影片', onProgress, signal: stop.signal }).then(
-          (f) => {
-            state.result = f.id
-          },
-          (e) => {
-            state.result = (e as Error).name
-          },
-        )
+  await step(
+    page,
+    '大檔案：斷線後接著傳，內容一個位元組都不差；取消後什麼都沒留下；一次三十個；沒收到回應也只有一份',
+    async () => {
+      await visit(await release(bench, { write: [budget] }, benchApp))
+      await app.getByRole('heading', { name: '工具' }).waitFor()
+      const big = randomBytes(20 * 1024 * 1024)
+      const path = join(work, '影片.bin')
+      writeFileSync(path, big)
+      await app.evaluate(() => {
+        const input = Object.assign(document.createElement('input'), { type: 'file', id: 'pick' })
+        document.body.append(input)
       })
-    const state = () =>
-      app.evaluate(() => ({ ...(window as unknown as { state: { sent: number; result: string } }).state }))
-    const until = async (what: string, done: (s: { sent: number; result: string }) => boolean) => {
-      for (let i = 0; i < 300; i++) {
-        const s = await state()
-        if (done(s)) return s
-        await app.waitForTimeout(100)
+      await app.locator('#pick').setInputFiles(path)
+      const cdp = await ann.context.newCDPSession(tab)
+      const line = (offline: boolean, uploadThroughput = 6 * 1024 * 1024) =>
+        cdp.send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput })
+      await cdp.send('Network.enable')
+      const start = () =>
+        app.evaluate(() => {
+          const file = (document.querySelector('#pick') as HTMLInputElement).files?.[0]
+          if (!file) throw new Error('nothing picked')
+          const stop = new AbortController()
+          const state = { sent: 0, stop: () => stop.abort(), result: '' }
+          Object.assign(window, { state })
+          const onProgress = (sent: number) => {
+            state.sent = sent
+          }
+          sdk.files.upload(file, { folder: '影片', onProgress, signal: stop.signal }).then(
+            (f) => {
+              state.result = f.id
+            },
+            (e) => {
+              state.result = (e as Error).name
+            },
+          )
+        })
+      const state = () =>
+        app.evaluate(() => ({ ...(window as unknown as { state: { sent: number; result: string } }).state }))
+      const until = async (what: string, done: (s: { sent: number; result: string }) => boolean) => {
+        for (let i = 0; i < 300; i++) {
+          const s = await state()
+          if (done(s)) return s
+          await app.waitForTimeout(100)
+        }
+        throw new Error(`${what}: ${JSON.stringify(await state())}`)
       }
-      throw new Error(`${what}: ${JSON.stringify(await state())}`)
-    }
-    await line(false)
-    await start()
-    await until('under way', (s) => s.sent > 9 * 1024 * 1024)
-    await line(true)
-    await app.waitForTimeout(1500)
-    assert((await state()).result === '', 'it waits for the connection')
-    await line(false, -1)
-    const { result } = await until('arrived', (s) => s.result !== '')
-    const back = await app.evaluate(async (id) => {
-      const bytes = await (await fetch(sdk.fileUrl({ id }))).arrayBuffer()
-      const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-      return [...hash].map((b) => b.toString(16).padStart(2, '0')).join('')
-    }, result)
-    assert(back === createHash('sha256').update(big).digest('hex'), 'not the same bytes')
+      await line(false)
+      await start()
+      await until('under way', (s) => s.sent > 9 * 1024 * 1024)
+      await line(true)
+      await app.waitForTimeout(1500)
+      assert((await state()).result === '', 'it waits for the connection')
+      await line(false, -1)
+      const { result } = await until('arrived', (s) => s.result !== '')
+      const back = await app.evaluate(async (id) => {
+        const bytes = await (await fetch(sdk.fileUrl({ id }))).arrayBuffer()
+        const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+        return [...hash].map((b) => b.toString(16).padStart(2, '0')).join('')
+      }, result)
+      assert(back === createHash('sha256').update(big).digest('hex'), 'not the same bytes')
 
-    await line(false)
-    await start()
-    await until('under way again', (s) => s.sent > 1024 * 1024)
-    await app.evaluate(() => (window as unknown as { state: { stop: () => void } }).state.stop())
-    await until('called off', (s) => s.result === 'AbortError')
-    await line(false, -1)
-    assert((await library('工具')).length === 1, 'nothing is left of it')
+      await line(false)
+      await start()
+      await until('under way again', (s) => s.sent > 1024 * 1024)
+      await app.evaluate(() => (window as unknown as { state: { stop: () => void } }).state.stop())
+      await until('called off', (s) => s.result === 'AbortError')
+      await line(false, -1)
+      assert((await library('工具')).length === 1, 'nothing is left of it')
 
-    const many = await app.evaluate(async () => {
-      const made = Array.from({ length: 30 }, (_, i) => new Blob([`第 ${i} 個`]))
-      const saved = await Promise.all(made.map((b, i) => sdk.files.upload(b, { name: `${i}.txt`, folder: '很多' })))
-      return saved.length
-    })
-    assert(many === 30 && (await library('工具/很多')).length === 30, 'all thirty are kept')
-  })
+      const many = await app.evaluate(async () => {
+        const made = Array.from({ length: 30 }, (_, i) => new Blob([`第 ${i} 個`]))
+        const saved = await Promise.all(made.map((b, i) => sdk.files.upload(b, { name: `${i}.txt`, folder: '很多' })))
+        return saved.length
+      })
+      assert(many === 30 && (await library('工具/很多')).length === 30, 'all thirty are kept')
+
+      // The file is kept, and the connection goes before the page is told.
+      let lost = 0
+      const sending = /\/_aina\/uploads\//
+      await tab.route(sending, async (route) => {
+        if (lost > 0) return route.continue()
+        const answer = await route.fetch()
+        assert(answer.ok(), `the first request was refused: ${answer.status()}`)
+        lost++
+        await route.abort('connectionreset')
+      })
+      const told = await app.evaluate(() => sdk.files.upload(new Blob(['一次']), { name: '一次.txt', folder: '斷線' }))
+      await tab.unroute(sending)
+      const once = await library('工具/斷線')
+      assert(lost === 1 && once.length === 1 && once[0]?.name === told.name, JSON.stringify({ lost, told, once }))
+    },
+  )
 
   await step(page, 'APP 錄的影片存進檔案庫，在 APP 裡播得出來，也能只拿中間一段', async () => {
     const played = await app.evaluate(async () => {

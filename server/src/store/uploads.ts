@@ -32,10 +32,13 @@ import { replaceFile } from './files'
  *   open    `received` bytes are written and synced. After a restart the .part is cut back to that.
  *   sealed  every byte arrived and was read back: this is its hash, size and type. It is written
  *           before the .part becomes a blob, so a crash in between is finished by asking again.
+ *   listed  it is a file now and holds no place. What was answered is kept for a while, for a sender
+ *           that never heard it. Only an app's uploads end here; the others are removed.
  */
 const state = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('open'), received: z.number() }),
   z.object({ kind: z.literal('sealed'), sha256: z.string(), size: z.number(), mime: z.string() }),
+  z.object({ kind: z.literal('listed'), answer: z.string() }),
 ])
 
 const record = z.object({
@@ -165,7 +168,7 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
         const onDisk = statSync(part, { throwIfNoEntry: false })?.size ?? 0
         received = Math.min(onDisk, r.state.received)
         if (onDisk > received) truncateSync(part, received)
-      } else {
+      } else if (r.state.kind === 'sealed') {
         received = r.state.size
       }
       l = { tail: Promise.resolve(), turns: 0, newest: null, received, synced: received }
@@ -247,10 +250,10 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
 
     /**
      * Disk space an upload has a claim to: what it said it would bring, or for a link, which says
-     * nothing, what has arrived. A sealed one is a blob by now and counted there.
+     * nothing, what has arrived. Any other is a blob by now and counted there.
      */
     claim: (dir: string, r: UploadRecord): number =>
-      r.state.kind === 'sealed' ? 0 : (r.size ?? liveOf(dir, r).received),
+      r.state.kind === 'open' ? (r.size ?? liveOf(dir, r).received) : 0,
 
     /** Whether a request is sending to it, or its content is being checked, right now. */
     active: (id: string): boolean => (live.get(id)?.turns ?? 0) > 0,
@@ -333,6 +336,17 @@ export function createUploads(deps: { freeBytes: (dir: string) => number; reserv
         const r = read(dir, id)
         return r ? task(r, partPath(dir, id), write) : null
       })
+    },
+
+    /** The upload has become a file: from now on only `answer` is left of it. */
+    async listed(dir: string, id: string, answer: string, expiresAt: string): Promise<void> {
+      const first = read(dir, id)
+      if (!first) return
+      await inTurn(liveOf(dir, first), async () => {
+        const r = read(dir, id)
+        if (r) write(dir, { ...r, state: { kind: 'listed', answer }, expiresAt })
+      })
+      live.delete(id)
     },
 
     /** Forgets an upload and its bytes. One already sealed leaves its blob. */
