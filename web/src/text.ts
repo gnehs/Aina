@@ -160,16 +160,14 @@ export const text = {
 
   details: {
     title: '詳細資訊',
-    hint: '類型、圖示、Agent 看不看得到、最近的修改',
+    hint: '類型、圖示、最近的修改',
     close: '關閉詳細資訊',
     kind: '類型',
     icon: '圖示',
-    agent: 'Agent',
   },
 
   history: {
     title: '最近的修改',
-    nodeTitle: '最近的修改',
     loading: '正在讀取修改紀錄…',
     loadFailed: '修改紀錄讀取失敗。',
     empty: '還沒有修改。',
@@ -634,22 +632,10 @@ export const text = {
     unblock: '解除',
     unblockOf: (name: string) => `解除 ${name}，讓它的主人可以再加回來`,
     agentUnblocked: (name: string) => `${name} 的主人現在可以再把它加回來`,
-    hiddenTitle: '不給 Agent 看的節點',
-    hiddenLead: '所有 Agent 都讀不到這些節點和它們底下的內容，連標題和搜尋結果都不出現。在節點頁上切換。',
-    hiddenEmpty: '沒有。',
     notesNotice: '筆記區只有你看得到，不能分享。要讓 Agent 讀寫，到「Agent」頁授權給它。',
     addedNotice: (by: string, project: string) => `${by}把你加進了「${project}」`,
     addedNoticeBody: (role: string) => `你的角色是「${role}」。不想參加的話，在專案的「成員與分享」可以離開。`,
     addedNoticeAck: '知道了',
-  },
-
-  agentHidden: {
-    visible: 'Agent 看得到',
-    hidden: '不給 Agent 看',
-    hide: '不給 Agent 看',
-    show: '讓 Agent 看得到',
-    hiddenDone: (title: string) => `「${title}」不再給 Agent 看`,
-    shownDone: (title: string) => `Agent 現在看得到「${title}」`,
   },
 
   reason: {

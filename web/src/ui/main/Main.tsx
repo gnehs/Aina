@@ -10,7 +10,7 @@ import { InlineRename } from '../InlineRename'
 import { NodeIcon, ProjectIcon } from '../icons'
 import { fillsMain } from '../kinds/registry'
 import { emojiPicker, rowMenu, setPanel } from '../overlays'
-import { nodeKey, projectKey } from '../sidebar/rows'
+import { projectKey } from '../sidebar/rows'
 import { Details, DetailsButton } from './Details'
 import { NodePage } from './NodePage'
 import { ProjectPage } from './ProjectPage'
@@ -52,7 +52,6 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
   const nodes = tree?.status === 'ready' ? tree.nodes : []
   const node = route.name === 'node' ? nodes.find((n) => n.id === route.nodeId) : undefined
   const crumbs = node ? ancestorsOf(nodes, node.id) : []
-  const actionsName = node ? node.title : project?.name
   useLeaveVanishedNode(route, nodes, tree?.status === 'ready')
 
   return (
@@ -71,17 +70,17 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
         <nav className="breadcrumb" aria-label={text.main.breadcrumb}>
           {project ? <Crumbs project={project} crumbs={crumbs} node={node} /> : null}
         </nav>
-        {project && actionsName ? (
+        {project && !node ? (
           <MenuTrigger
             controller={rowMenu}
-            payload={{ key: node ? nodeKey(node.id) : projectKey(project.id), mode: 'all' }}
+            payload={{ key: projectKey(project.id), mode: 'all' }}
             className="icon-button titlebar-more"
-            aria-label={text.nodeMenu.actions(actionsName)}
+            aria-label={text.nodeMenu.actions(project.name)}
           >
             <MoreHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />
           </MenuTrigger>
         ) : null}
-        {project && canSeeHistory(project) ? (
+        {project && !node && canSeeHistory(project) ? (
           <Tooltip>
             <TooltipTrigger
               className="button ghost titlebar-action"

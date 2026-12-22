@@ -186,7 +186,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 74. 一個 Agent 可以有多把 token，每把有名稱、到期、限定專案。規格寫「每個 Agent 一把 token」；多把是為了讓同一個 Agent 在兩台電腦上各用一把，撤銷其中一把不影響另一把。明文只在 `agents.issue_token` 的回應出現一次，`agents.test.ts` 掃整個資料夾的每個檔確認找不到它。
 75. Token 最近使用的來源需要用戶端 IP，但 Hono 拿不到 Bun 的 socket。`main.ts` 在 `fetch` 裡呼叫 `aina.rememberClientIp(request, ip)`，`app.ts` 用和登入相同的 `clientAddress()`（第 84 條）換成用戶端位址，再用 `WeakMap` 以 request 為鍵記住，驗證 token 時讀出。來源不變時十分鐘內只寫一次 `tokens.last_used_*`，避免每個請求都寫 aina.db。
 76. Agent 建立的專案（規格 §3）：要 `can_create_projects`；草稿最多 5 個；名稱和看得到的專案的雙字重疊達一半時回 `not_allowed` 列出相似專案，Agent 確認後帶 `ignoreSimilar: true` 再建。建立的理由存在 `projects.created_reason`，草稿頁面顯示並標明是 Agent 自稱。擁有者自己改內容、加成員或按「保留」時轉成使用中；30 天自動退休沒做。
-77. `tree.set_agent_hidden` 要「使用」而不是「開發」：會寫內容的人就該能決定 Agent 看不看得到。它是 `humanOnly`，Agent 不能把自己看不到的東西打開。
+77. （已取消）單一節點「不給 Agent 看」的動作。Agent 的權限改成只以專案為單位，見 `docs/decisions/06-agent-access-per-project.md`。
 78. 前端新畫面都在新檔案：`ui/share/`（分享視窗、節點頁的 Agent 可見開關、修改紀錄的理由）、`ui/agents/`（Agent 頁），既有頁面只各加一個掛載點。瀏覽器情境在 `web/scripts/verify-members.ts`，用 `@modelcontextprotocol/sdk` 的客戶端走真的 HTTP。
 79. 修改紀錄的 `detail` 有型別：`core/change.ts` 的 `ChangeDetail`，每種用 `change` 區分，`detailAudience` 逐種寫誰讀得到。`everyone` 是建立、狀態、改名、圖示、倒回；`people` 是成員和 Agent 的進出、角色、移交。Agent 和自動化讀 `history.list_changes` 時，`people` 的事件整筆不出現，連做這件事的人也不出現，因為 Agent 本來就不能列出專案裡有誰。表的型別是 `{ [K in ChangeDetail['change']]: … }`，新增一種沒寫進去就編譯不過。舊的事件沒有 `change`，`readDetail` 依形狀認出建立、狀態和倒回，認不出的只給人看。內容修改的 `actor` 照舊給 Agent 看：那是這筆內容是誰改的，和成員名單不同。
 80. 規格的「檢視：看不到歷史」以前沒守住：`history.list_changes`、`timemachine.list_restore_points`、`timemachine.tree_at` 要的是「檢視」。現在三個都要「使用」，網頁對檢視的人不顯示最近修改、還原點和時光機（`domain.ts` 的 `canSeeHistory`）。

@@ -3,7 +3,7 @@
  * project with 小明 as 檢視 and then 使用, creates an agent, lets it into the project, issues a token
  * limited to that project, and an MCP client from @modelcontextprotocol/sdk connects over HTTP with it,
  * lists tools, reads the tree and creates a node with a reason. The browser shows the node and the
- * agent's reason in the change list; a node hidden from agents disappears from MCP; a revoked token
+ * agent's reason in the change list; a revoked token
  * fails on the next call; a removed member loses the project on the next action. 小明 is told who added
  * him; he cannot bring his own agent until 小安 allows member agents, nor bring it back after 小安 takes
  * it out; the agent reading the log over MCP gets no member's name. Screenshots go to
@@ -43,7 +43,6 @@ const PUBLISH: Record<string, string> = {
   'agents-issued': 'members-token-issued',
   'agents-tokens': 'members-tokens',
   'changes-agent': 'members-agent-change',
-  'node-hidden': 'members-agent-hidden',
   'ming-removed': 'members-removed',
   'share-mobile-dark': 'members-share-mobile-dark',
   'agents-mobile-dark': 'members-agents-mobile-dark',
@@ -239,7 +238,6 @@ try {
   const ming = await open(browser)
   let projectId = ''
   let projectUrl = ''
-  let secretNodeId = ''
   let mcpUrl = ''
   let token = ''
   let mcp: Client | null = null
@@ -290,9 +288,7 @@ try {
         title,
       })
       assert(r.status === 200, `created ${title}: ${r.body}`)
-      if (title === '私人筆記') secretNodeId = JSON.parse(r.body).value.id
     }
-    assert(secretNodeId.startsWith('nd_'), `node id: ${secretNodeId}`)
     await ann.page.reload()
     await ann.page.getByRole('link', { name: '私人筆記' }).first().waitFor()
   })
@@ -480,7 +476,7 @@ try {
     for (const need of ['get_project', 'create_node', 'list_projects', 'list_changes']) {
       assert(names.includes(need), `tool ${need} listed`)
     }
-    for (const forbidden of ['members.add', 'agents.issue_token', 'agents.set_grant', 'tree.set_agent_hidden']) {
+    for (const forbidden of ['members.add', 'agents.issue_token', 'agents.set_grant']) {
       assert(!names.includes(forbidden), `${forbidden} is not offered to agents`)
     }
     const listed = await tool(mcp, 'list_projects', {})
@@ -519,27 +515,17 @@ try {
     await shot(ann.page, 'changes-agent')
   })
 
-  await step('小安把「私人筆記」設成不給 Agent 看，MCP 讀不到', async () => {
+  await step('Agent 的權限只在專案設定：頁面上沒有開關，分享視窗列出能進來的 Agent', async () => {
     await ann.page.getByRole('link', { name: '私人筆記' }).first().click()
     await ann.page.getByRole('heading', { name: '私人筆記', level: 1 }).waitFor()
     await ann.page.getByRole('button', { name: '詳細資訊', exact: true }).click()
-    await ann.page.getByText('Agent 看得到').waitFor()
-    await ann.page.getByRole('button', { name: '不給 Agent 看' }).click()
-    await ann.page.getByRole('button', { name: '讓 Agent 看得到' }).waitFor()
-    await ann.page.locator('.agent-chip[data-hidden]').waitFor()
-    assert(mcp, 'connected')
-    const read = await tool(mcp, 'get_project', { projectId })
-    const titles = read.outcome.value.tree.map((n: { title: string }) => n.title)
-    assert(!titles.includes('私人筆記'), `hidden node not in the agent's tree: ${titles}`)
-    const search = await tool(mcp, 'search', { query: '私人筆記' })
-    assert(!JSON.stringify(search.outcome).includes(secretNodeId), 'hidden node not in search')
+    const details = ann.page.locator('#node-details')
+    await details.getByText('最近的修改').waitFor()
+    assert((await details.locator('dl').getByText(/Agent/).count()) === 0, 'no agent setting on a page')
     const bad = await checkIconsOpaque(ann.page)
     assert(bad.length === 0, bad.join('; '))
-    await dismissToasts(ann.page)
-    await shot(ann.page, 'node-hidden')
     await ann.page.goto(projectUrl)
     await openShare(ann.page)
-    await shareDialog(ann.page).getByRole('list', { name: '不給 Agent 看的節點' }).getByText('私人筆記').waitFor()
     await shareDialog(ann.page).getByRole('list', { name: '進得來的 Agent' }).getByText(`${AGENT}（小安的）`).waitFor()
     await shareDialog(ann.page).getByRole('button', { name: '關閉' }).click()
   })

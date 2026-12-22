@@ -7,11 +7,11 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@ui-sdk/react/dialog'
-import { Bot, EyeOff, X } from 'lucide-react'
+import { Bot, X } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
-import { nodeFromWire, type Project, type TreeNode } from '../../domain'
+import type { Project } from '../../domain'
 import { notify, reportFailure } from '../../state/feedback'
 import { navigate } from '../../state/router'
 import { workspace } from '../../state/workspace'
@@ -20,7 +20,6 @@ import { Confirm, type GrantRole, RoleSelect } from './parts'
 
 type Listing = Output<'members.list'>
 type Member = Listing['members'][number]
-type Hidden = Pick<TreeNode, 'id' | 'title'>
 type Pending = { kind: 'transfer'; member: Member } | { kind: 'leave' } | null
 
 /**
@@ -38,7 +37,6 @@ export default function ShareDialog({
   onOpenChange: (open: boolean) => void
 }) {
   const [listing, setListing] = useState<Listing | null>(null)
-  const [hidden, setHidden] = useState<Hidden[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<Pending>(null)
   const owner = project.role === 'owner'
@@ -46,12 +44,7 @@ export default function ShareDialog({
 
   const reload = useCallback(async () => {
     try {
-      const [members, tree] = await Promise.all([
-        notes ? Promise.resolve(null) : api.call('members.list', { projectId: project.id }),
-        api.call('projects.get', { projectId: project.id }),
-      ])
-      setListing(members)
-      setHidden(tree.tree.filter((n) => n.agentHidden).map((n) => nodeFromWire(project.id, n)))
+      setListing(notes ? null : await api.call('members.list', { projectId: project.id }))
     } catch (error) {
       reportFailure(error)
     }
@@ -329,34 +322,6 @@ export default function ShareDialog({
             )}
           </section>
         )}
-
-        <section className="share-section" aria-labelledby="share-hidden">
-          <h2 id="share-hidden" className="share-title">
-            {text.share.hiddenTitle}
-          </h2>
-          <p className="field-hint">{text.share.hiddenLead}</p>
-          {hidden === null ? null : hidden.length === 0 ? (
-            <p className="muted">{text.share.hiddenEmpty}</p>
-          ) : (
-            <ul className="hidden-list" aria-label={text.share.hiddenTitle}>
-              {hidden.map((n) => (
-                <li key={n.id}>
-                  <EyeOff size={14} strokeWidth={1.75} aria-hidden="true" />
-                  <a
-                    href={`/p/${project.id}/n/${n.id}`}
-                    onClick={(e) => {
-                      e.preventDefault()
-                      onOpenChange(false)
-                      navigate({ name: 'node', projectId: project.id, nodeId: n.id })
-                    }}
-                  >
-                    {n.title}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
 
         <Confirm
           open={pending !== null}
