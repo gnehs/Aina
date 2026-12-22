@@ -53,7 +53,7 @@ const indexesOf = (db: Db) =>
   db.all("SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name")
 
 /** An aina.db as it was with a notes area for every account (through 0012), and a row in everything that points at one. */
-function before0013(path: string): Db {
+function beforeNotesWent(path: string): Db {
   const db = openDb(path)
   migrate(
     db,
@@ -181,7 +181,7 @@ function before0013(path: string): Db {
 }
 
 test('upgrading drops the two columns and nothing else: every row, index and reference is still there', () => {
-  const db = before0013(join(tempDir(), 'aina.db'))
+  const db = beforeNotesWent(join(tempDir(), 'aina.db'))
   const pointing = tablesPointingAt(db, ['users', 'projects'])
   const before = { contents: contents(db), indexes: indexesOf(db) }
   for (const table of pointing) expect(before.contents[table], `the fixture has no row in ${table}`).not.toEqual([])
@@ -202,7 +202,7 @@ test('upgrading drops the two columns and nothing else: every row, index and ref
 
 test('a notes area becomes a project like any other: still private, and its owner can share, retire and transfer it', async () => {
   const dir = tempDir('aina-notes')
-  before0013(join(dir, 'aina.db')).close()
+  beforeNotesWent(join(dir, 'aina.db')).close()
   const w = createWorld(dir)
   const asAnn = w.humanSession(ann)
   const asMing = w.humanSession(ming)

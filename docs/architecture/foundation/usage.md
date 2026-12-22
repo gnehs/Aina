@@ -161,7 +161,7 @@ test('只授權 A 的 token 讀 B 的節點，回應和專案不存在逐位元�
 | `GET /auth/setup/<代碼>` | 建立第一個管理員的表單（伺服器產生的 HTML） |
 | `POST /auth/setup/<代碼>` | 表單送出：`username`、`displayName`、`timezone`（選填）。成功時設定 cookie，303 導回 `/`；欄位錯誤回 422 和附錯誤說明的表單 |
 | `GET /auth/invite/<代碼>` | 接受邀請的表單：顯示名稱，加上密碼或 passkey 其中一種。全站關掉密碼登入時只有 passkey |
-| `POST /auth/invite/<代碼>` | 用密碼接受：`username`（邀請沒指定時）、`displayName`、`password`、`timezone`。成功 303 導回 `/`，新帳號自動有筆記專案。名稱已有人用時回 422，每張邀請最多回答 5 次，之後作廢；關掉密碼登入時回 403 |
+| `POST /auth/invite/<代碼>` | 用密碼接受：`username`（邀請沒指定時）、`displayName`、`password`、`timezone`。成功 303 導回 `/`，新帳號還沒有專案。名稱已有人用時回 422，每張邀請最多回答 5 次，之後作廢；關掉密碼登入時回 403 |
 | `POST /auth/invite/<代碼>/passkey/options`、`…/passkey` | 用 passkey 接受：先拿建立 passkey 的挑戰（帶帳號欄位，這一步不查名稱），再送 `credential.toJSON()`；名稱已有人用時這一步回 409，同樣計入 5 次 |
 | `GET /auth/reset/<代碼>`、`POST /auth/reset/<代碼>` | 重設連結：設新密碼（`password`），或走 `…/passkey/options` 和 `…/passkey` 新增一把 passkey。完成後原本的密碼、所有 passkey、所有 SSO 連結（包括以前解除的）、所有登入和認得的瀏覽器都清掉，只留新設的那一種，並寫進帳號安全紀錄。產生連結的管理員已不是啟用中的管理員時連結失效。關掉密碼登入時只能用 passkey |
 | `POST /auth/sso/start` | `{ purpose: 'login', returnTo?, timezone }`，或 `{ purpose: 'link' }`（要已經登入）。回 `{ ok, url }`，由頁面自己前往 `url`；同時設 10 分鐘的 `aina_sso` cookie（`SameSite=Lax`；HTTP 時只送到 callback，HTTPS 時是 `__Host-` 開頭，一定要送到整個網址）。身分服務連不上回 503 `sso_unavailable`，沒有設定 SSO 回 404 |
