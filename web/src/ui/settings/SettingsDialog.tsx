@@ -1,7 +1,17 @@
 import '../../styles/auth.css'
 import '../../styles/settings.css'
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
-import { Bot, KeyRound, type LucideIcon, MonitorSmartphone, ShieldCheck, UserRound, Users, X } from 'lucide-react'
+import {
+  Bot,
+  KeyRound,
+  type LucideIcon,
+  MonitorSmartphone,
+  ShieldCheck,
+  SquareTerminal,
+  UserRound,
+  Users,
+  X,
+} from 'lucide-react'
 import { type ComponentType, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { closeSettings, openSettings, type SettingsSection, useSettingsSection } from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
@@ -11,6 +21,7 @@ import { DeviceSettings, LoginSettings, ProfileSettings } from './AccountSetting
 const AgentSettings = lazy(() => import('./AgentSettings'))
 const PeopleSettings = lazy(() => import('./AdminSettings').then((m) => ({ default: m.PeopleSettings })))
 const SiteSettings = lazy(() => import('./AdminSettings').then((m) => ({ default: m.SiteSettings })))
+const ToolSettings = lazy(() => import('./AdminSettings').then((m) => ({ default: m.ToolSettings })))
 
 type Section = { readonly id: SettingsSection; readonly icon: LucideIcon; readonly component: ComponentType }
 
@@ -29,6 +40,7 @@ const groups: readonly { readonly id: 'account' | 'admin'; readonly sections: re
     sections: [
       { id: 'people', icon: Users, component: PeopleSettings },
       { id: 'site', icon: ShieldCheck, component: SiteSettings },
+      { id: 'tools', icon: SquareTerminal, component: ToolSettings },
     ],
   },
 ]

@@ -9,6 +9,7 @@ import { ssoFailureText } from '../../state/sso'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
+import { OpenAddresses } from './OpenAddresses'
 
 type Listing = Output<'admin.list_users'>
 type User = Listing['users'][number]
@@ -45,7 +46,16 @@ export function SiteSettings() {
     <>
       <SiteSection />
       <SsoSection />
+    </>
+  )
+}
+
+/** The programs agents work with, and what in the network they may reach. */
+export function ToolSettings() {
+  return (
+    <>
       <BrowserSection />
+      <OpenAddresses />
     </>
   )
 }

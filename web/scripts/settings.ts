@@ -1,6 +1,6 @@
 import type { Page } from 'playwright'
 
-type Section = '個人資料' | '登入方式' | '登入裝置' | 'Agent' | '帳號和邀請' | '登入設定'
+type Section = '個人資料' | '登入方式' | '登入裝置' | 'Agent' | '帳號和邀請' | '登入設定' | '瀏覽器和終端機'
 
 export const settingsDialog = (page: Page) => page.getByRole('dialog', { name: '設定', exact: true })
 

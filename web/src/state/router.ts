@@ -37,6 +37,7 @@ export const settingsPaths = {
   agents: '/agents',
   people: '/admin',
   site: '/admin/login',
+  tools: '/admin/tools',
 } as const
 export type SettingsSection = keyof typeof settingsPaths
 
