@@ -223,6 +223,19 @@ export async function loadTree(projectId: ProjectId): Promise<void> {
 
 const projectKeyOf = (key: string) => (key.startsWith('p:') ? (key.slice(2) as ProjectId) : null)
 
+/** Whose tab this is. Kept after logging out: the same person finds their unsaved text again. */
+let person: Me['username'] = null
+
+/**
+ * Someone else logged in to this tab. What it holds of the person before, unsaved text above all, is not
+ * theirs to see and must not be saved in their name; a fresh page holds none of it.
+ */
+function startOver() {
+  // An editor's question about unsaved text would show that there is some, and could keep it here.
+  window.addEventListener('beforeunload', (e) => e.stopImmediatePropagation(), { capture: true })
+  location.reload()
+}
+
 export const workspace = {
   /** A content editor wrote or saw a new version: open lists of changes and restore points read again. */
   noteChanged() {
@@ -233,6 +246,8 @@ export const workspace = {
     set({ status: 'booting' })
     try {
       const me = await api.call('account.me', {})
+      if (person !== null && person !== me.username) return startOver()
+      person = me.username
       const { projects } = await api.call('projects.list', {})
       set({ status: 'ready', expired: false, me, projects })
       for (const key of state.expanded) {

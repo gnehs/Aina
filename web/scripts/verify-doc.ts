@@ -39,6 +39,7 @@ const AGENT = 'Rakazo'
 /** Statuses the app gets on purpose: a conflict on save, a project one was removed from, a request while offline. */
 const EXPECTED =
   /Failed to load resource: (the server responded with a status of (404|409)|net::ERR_INTERNET_DISCONNECTED)/
+const ANN_PASSWORD = 'verify-only-password-1'
 const MING = { username: 'ming', displayName: '小明', password: 'verify-only-password-3' }
 
 const PUBLISH: Record<string, string> = {
@@ -636,7 +637,7 @@ try {
     assert(final.includes('傍晚下山') && final.includes('和零錢'), `both edits are in the doc:\n${final}`)
   })
 
-  await step('小明打字打到一半被移出專案：沒存到的文字還在畫面上，說明原因，可以複製', async () => {
+  await step('小明打字打到一半被移出專案：沒存到的文字還在畫面上，說明原因，可以複製；換人登入就看不到', async () => {
     const invite = await call<{ path: string }>(ann.page, 'admin.create_invite', {
       username: MING.username,
       isAdmin: false,
@@ -661,8 +662,12 @@ try {
       await page.locator('.doc-editor .bn-editor').waitFor()
       await caretAtEnd(page, '日圓現金')
       await page.keyboard.type('，')
+      const other = await ming.context.newPage()
+      await other.goto(docUrl)
+      await other.locator('.doc-editor .bn-editor').waitFor()
+      await caretAtEnd(other, '日圓現金')
       await call(ann.page, 'members.remove', { projectId, userId: added.userId })
-      await page.keyboard.type('小明寫的一大段還沒存')
+      await Promise.all([page.keyboard.type('小明寫的一大段還沒存'), other.keyboard.type('另一個分頁')])
       const card = page.locator('.stranded')
       await card.waitFor({ timeout: 10000 })
       const said = await card.textContent()
@@ -683,8 +688,29 @@ try {
         .catch(() => {})
       await shot(page, 'stranded')
       assert(!(await read()).markdown.includes('小明寫的'), 'nothing of it was saved')
-      await card.getByRole('button', { name: '不需要了' }).click()
-      await card.waitFor({ state: 'detached' })
+
+      await other.locator('.stranded').getByRole('button', { name: '不需要了' }).click({ timeout: 10000 })
+      await other.locator('.stranded').waitFor({ state: 'detached' })
+      await other.close()
+
+      await call(ann.page, 'account.set_password', { newPassword: ANN_PASSWORD })
+      const switchTo = async (username: string, password: string) => {
+        await page.getByRole('button', { name: /^帳號選單/ }).click()
+        await page.getByRole('menuitem', { name: '登出' }).click()
+        await page.getByLabel('帳號名稱').fill(username)
+        await page.getByLabel('密碼').fill(password)
+        await page.getByRole('button', { name: '登入', exact: true }).click()
+        await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+      }
+      await switchTo(MING.username, MING.password)
+      await card.waitFor()
+      await switchTo('ann', ANN_PASSWORD)
+      await page
+        .getByRole('button', { name: /^帳號選單/ })
+        .getByText('小安')
+        .waitFor()
+      await page.waitForTimeout(1000)
+      assert((await card.count()) === 0, 'the next person to log in to this tab does not see the text')
     } finally {
       await ming.close()
     }
