@@ -158,9 +158,18 @@ export const text = {
     retiredNotice: '這個專案已退休，內容是唯讀的。',
   },
 
+  details: {
+    title: '詳細資訊',
+    hint: '類型、圖示、Agent 看不看得到、最近的修改',
+    close: '關閉詳細資訊',
+    kind: '類型',
+    icon: '圖示',
+    agent: 'Agent',
+  },
+
   history: {
     title: '最近的修改',
-    nodeTitle: '這個節點最近的修改',
+    nodeTitle: '最近的修改',
     loading: '正在讀取修改紀錄…',
     loadFailed: '修改紀錄讀取失敗。',
     empty: '還沒有修改。',

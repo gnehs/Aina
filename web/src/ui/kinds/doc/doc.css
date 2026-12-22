@@ -4,11 +4,30 @@
   margin: 8px 0 40px;
 }
 
+.page:has(> .doc) {
+  position: relative;
+}
+
+/* Quiet states sit in the page's top margin, so nothing comes between the title and the text. */
 .doc-status-row {
+  position: absolute;
+  inset-block-start: 14px;
+  inset-inline-end: 48px;
+}
+
+/* A problem needs reading and a button, so it takes a row of its own. */
+.doc-status-row:has(> [data-state="offline"], > [data-state="failed"], > [data-state="conflict"]) {
+  position: static;
   display: flex;
   justify-content: flex-end;
-  min-height: 24px;
   margin-bottom: 4px;
+}
+
+@container main (max-width: 600px) {
+  .doc-status-row {
+    inset-block-start: 4px;
+    inset-inline-end: 20px;
+  }
 }
 
 .doc-status {

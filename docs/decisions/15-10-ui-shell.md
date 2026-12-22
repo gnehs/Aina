@@ -40,6 +40,12 @@
 | 通知 | 可以，直接用 | 沒有。手機版用 `maxVisible={2}`，避免通知蓋住半個畫面 |
 | 圖示選擇 | 可以，直接用 | `Popover` 用 controller 定位到該列 |
 
+## 節點頁的版面（2026-12-22）
+
+- **內容區只放標題和內容。** 類型、圖示、Agent 看不看得到、最近的修改都在右邊的「詳細資訊」側邊欄，從標題列開關。視窗 1100px 以上是並排的一欄，開關狀態記在這個瀏覽器，預設關閉；比較窄時是抽屜。
+- **試算表填滿標題列以下的全部空間**，沒有大標題，名稱和圖示在標題列上改。哪種內容填滿由 `web/src/ui/kinds/registry.ts` 的 `kindLayouts` 決定。
+- 文件的「已儲存」放在頁面上緣的留白裡。離線、存檔失敗和衝突才自己佔一列。
+
 ## 驗證
 
 `cd experiments/ui-shell && bun install && bunx playwright install chromium && bun run verify` 會建置、啟動 `vite preview`，再用 headless Chromium 跑四輪：桌面 1280×800 和手機 390×844，各跑亮色和暗色。截圖寫到 `out/`（不進 git），挑選的截圖複製到 `docs/decisions/assets/15-10-*.png`。
