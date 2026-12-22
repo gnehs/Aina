@@ -1,0 +1,272 @@
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuItemIcon,
+  MenuItemIndicator,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuSub,
+  MenuSubContent,
+  MenuSubTrigger,
+} from '@ui-sdk/react/menu'
+import {
+  ArrowDown,
+  ArrowDownNarrowWide,
+  ArrowDownToLine,
+  ArrowDownWideNarrow,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ArrowUpToLine,
+  Check,
+  ChevronRight,
+  EyeOff,
+  ListFilter,
+  type LucideIcon,
+  Pencil,
+  Repeat2,
+  Tags,
+  Trash2,
+} from 'lucide-react'
+import type { ReactNode } from 'react'
+import {
+  type Column,
+  type ColumnType,
+  columnTypes,
+  type SummaryKind,
+  summariesOf,
+  summaryKinds,
+} from '../../../../../server/src/kinds/database/model'
+import { text } from '../../../text'
+import { TypeIcon } from './values'
+
+const t = text.database
+
+type MenuController = NonNullable<Parameters<typeof Menu>[0]['controller']>
+
+function Item({
+  value,
+  icon: Icon,
+  children,
+  destructive,
+  disabled,
+}: {
+  value: string
+  icon: LucideIcon
+  children: ReactNode
+  destructive?: boolean
+  disabled?: boolean
+}) {
+  return (
+    <MenuItem value={value} className="menu-item" destructive={destructive} disabled={disabled}>
+      <MenuItemIcon className="menu-icon">
+        <Icon size={16} strokeWidth={1.75} />
+      </MenuItemIcon>
+      {children}
+    </MenuItem>
+  )
+}
+
+export type ColumnAction =
+  | 'rename'
+  | 'options'
+  | 'filter'
+  | 'ascending'
+  | 'descending'
+  | 'left'
+  | 'right'
+  | 'hide'
+  | 'delete'
+  | `type:${ColumnType}`
+
+/** What a column's header opens. Someone who may only look gets the parts that change nothing for others. */
+export function ColumnMenu({
+  controller,
+  columns,
+  editable,
+  onAction,
+}: {
+  controller: MenuController
+  columns: readonly Column[]
+  editable: boolean
+  onAction: (action: ColumnAction, column: Column) => void
+}) {
+  const m = t.columnMenu
+  const current = () => columns.find((c) => c.id === (controller.getPayload() as string | undefined))
+  return (
+    <Menu
+      controller={controller}
+      onAction={(value) => {
+        const column = current()
+        if (column) onAction(value as ColumnAction, column)
+      }}
+    >
+      <MenuContent<string> className="menu" align="start" sideOffset={2}>
+        {({ payload }) => {
+          const column = columns.find((c) => c.id === payload)
+          if (!column) return null
+          const i = columns.indexOf(column)
+          return (
+            <>
+              {editable ? (
+                <>
+                  <Item value="rename" icon={Pencil}>
+                    {m.rename}
+                  </Item>
+                  <MenuSub>
+                    <MenuSubTrigger className="menu-item">
+                      <MenuItemIcon className="menu-icon">
+                        <Repeat2 size={16} strokeWidth={1.75} />
+                      </MenuItemIcon>
+                      {m.retype}
+                      <ChevronRight className="menu-sub-chevron" size={14} aria-hidden="true" />
+                    </MenuSubTrigger>
+                    <MenuSubContent className="menu">
+                      {columnTypes.map((type) => (
+                        <MenuItem
+                          key={type}
+                          value={`type:${type}`}
+                          className="menu-item"
+                          aria-current={type === column.type ? 'true' : undefined}
+                        >
+                          <MenuItemIcon className="menu-icon">
+                            <TypeIcon type={type} size={16} />
+                          </MenuItemIcon>
+                          {t.types[type]}
+                          {type === column.type ? (
+                            <Check className="menu-sub-chevron" size={14} aria-hidden="true" />
+                          ) : null}
+                        </MenuItem>
+                      ))}
+                    </MenuSubContent>
+                  </MenuSub>
+                  {column.type === 'select' || column.type === 'multi' ? (
+                    <Item value="options" icon={Tags}>
+                      {m.options}
+                    </Item>
+                  ) : null}
+                  <MenuSeparator className="menu-separator" />
+                </>
+              ) : null}
+              <Item value="filter" icon={ListFilter}>
+                {m.filter}
+              </Item>
+              <Item value="ascending" icon={ArrowDownNarrowWide}>
+                {m.ascending}
+              </Item>
+              <Item value="descending" icon={ArrowDownWideNarrow}>
+                {m.descending}
+              </Item>
+              {editable ? (
+                <>
+                  <MenuSeparator className="menu-separator" />
+                  <Item value="left" icon={ArrowLeft} disabled={i === 0}>
+                    {m.left}
+                  </Item>
+                  <Item value="right" icon={ArrowRight} disabled={i === columns.length - 1}>
+                    {m.right}
+                  </Item>
+                </>
+              ) : null}
+              <Item value="hide" icon={EyeOff} disabled={i === 0}>
+                {m.hide}
+              </Item>
+              {editable ? (
+                <>
+                  <MenuSeparator className="menu-separator" />
+                  <Item value="delete" icon={Trash2} destructive disabled={columns.length === 1}>
+                    {m.delete}
+                  </Item>
+                </>
+              ) : null}
+            </>
+          )
+        }}
+      </MenuContent>
+    </Menu>
+  )
+}
+
+export type RowAction = 'above' | 'below' | 'up' | 'down' | 'delete'
+
+export function RowMenu({
+  controller,
+  sorted,
+  onAction,
+}: {
+  controller: MenuController
+  /** With a sort in place the rows' own order does not show, so moving one would seem to do nothing. */
+  sorted: boolean
+  onAction: (action: RowAction, rowId: string) => void
+}) {
+  return (
+    <Menu
+      controller={controller}
+      onAction={(value) => onAction(value as RowAction, String(controller.getPayload() ?? ''))}
+    >
+      <MenuContent className="menu" align="start" sideOffset={2}>
+        <Item value="above" icon={ArrowUpToLine}>
+          {t.row.above}
+        </Item>
+        <Item value="below" icon={ArrowDownToLine}>
+          {t.row.below}
+        </Item>
+        <MenuSeparator className="menu-separator" />
+        <Item value="up" icon={ArrowUp} disabled={sorted}>
+          {t.row.up}
+        </Item>
+        <Item value="down" icon={ArrowDown} disabled={sorted}>
+          {t.row.down}
+        </Item>
+        {sorted ? <p className="menu-label">{t.row.sorted}</p> : null}
+        <MenuSeparator className="menu-separator" />
+        <Item value="delete" icon={Trash2} destructive>
+          {t.row.delete}
+        </Item>
+      </MenuContent>
+    </Menu>
+  )
+}
+
+export function SummaryMenu({
+  controller,
+  columns,
+  chosen,
+  onChoose,
+}: {
+  controller: MenuController
+  columns: readonly Column[]
+  chosen: { readonly [columnId: string]: SummaryKind }
+  onChoose: (columnId: string, kind: SummaryKind | null) => void
+}) {
+  return (
+    <Menu controller={controller}>
+      <MenuContent<string> className="menu" side="top" align="start" sideOffset={2}>
+        {({ payload }) => {
+          const column = columns.find((c) => c.id === payload)
+          if (!column) return null
+          const offered = summariesOf(column.type)
+          return (
+            <MenuRadioGroup
+              value={chosen[column.id] ?? 'off'}
+              onValueChange={(v) => onChoose(column.id, summaryKinds.find((k) => k === v) ?? null)}
+            >
+              {(['off', ...offered] as const).map((k) => (
+                <MenuRadioItem key={k} value={k} className="menu-item" closeOnSelect>
+                  <span className="menu-icon db-menu-check">
+                    <MenuItemIndicator>
+                      <Check size={16} strokeWidth={1.75} />
+                    </MenuItemIndicator>
+                  </span>
+                  {t.summary[k]}
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          )
+        }}
+      </MenuContent>
+    </Menu>
+  )
+}

@@ -20,6 +20,7 @@ import { ChangeReason } from '../share/ChangeReason'
 type UndoConflict = Extract<ActionError, { code: 'undo_conflict' }>['conflicts'][number]
 type Target = Omit<Input<'history.undo'>, 'projectId' | 'resolutions'>
 type Row = Change['rows'][number]['after']
+type DatabaseDetail = Extract<NonNullable<Change['detail']>, { change: 'database' }>
 type SheetDetail = Extract<NonNullable<Change['detail']>, { change: 'sheet' }>
 
 /** A group of more than this many changes is called out as large before it can be undone. */
@@ -35,7 +36,19 @@ const mdOf = (row: Row) => {
   const line = row.md.replace(/\s+/g, ' ').trim()
   return line.length > 60 ? `${line.slice(0, 60)}…` : line
 }
-const titleOf = (row: Row) => (row && typeof row.title === 'string' ? row.title : mdOf(row))
+/** A database row by what is readable in it: its words and numbers, without the ids of options. */
+const cellsOf = (row: Row) => {
+  if (!row || typeof row.cells !== 'string') return null
+  const values = Object.values(JSON.parse(row.cells) as Record<string, unknown>)
+  const readable = values.filter((v) => typeof v === 'number' || (typeof v === 'string' && !v.startsWith('opt_')))
+  return readable.slice(0, 3).join('、').slice(0, 60)
+}
+const titleOf = (row: Row) => {
+  if (row && typeof row.title === 'string') return row.title
+  // A database's columns and views go by their name.
+  if (row && typeof row.name === 'string') return row.name
+  return cellsOf(row) ?? mdOf(row)
+}
 const isDocChange = (c: Change) => c.rows.some((r) => r.table === '_aina_doc_blocks')
 
 /** Up to three of a doc change's blocks, each with its text before and after. */
@@ -65,6 +78,29 @@ function DocRows({ change }: { change: Change }) {
           </li>
         )
       })}
+    </ul>
+  )
+}
+
+/** Up to three of a database change's cells, each with its value before and after. */
+function DatabaseCells({ detail }: { detail: DatabaseDetail }) {
+  if (detail.structure.length || !detail.cells.length) return null
+  const { blockBefore, blockAfter, cellEmpty, cellIn } = text.history
+  return (
+    <ul className="change-blocks">
+      {detail.cells.slice(0, 3).map((c) => (
+        <li key={`${c.row}:${c.column}`} className="change-block">
+          <span className="change-block-label">{cellIn(c.row, c.column)}</span>
+          <del>
+            <span className="change-block-label">{blockBefore}</span>
+            {c.before || cellEmpty}
+          </del>
+          <ins>
+            <span className="change-block-label">{blockAfter}</span>
+            {c.after || cellEmpty}
+          </ins>
+        </li>
+      ))}
     </ul>
   )
 }
@@ -100,8 +136,18 @@ export function describe(c: Change): string {
     case 'sheet.edit_structure':
       return c.detail?.change === 'sheet' ? describeSheet(c.detail) : d.rows(c.rows.length)
     default:
-      return d.rows(c.rows.length)
+      return c.detail?.change === 'database' ? describeDatabase(c.detail) : d.rows(c.rows.length)
   }
+}
+
+function describeDatabase(change: DatabaseDetail): string {
+  const { structure, cells, cellCount, added, addedCount, removed, removedCount } = change
+  const d = text.history.describe
+  const parts = [...structure]
+  if (addedCount) parts.push(d.rowsAdded(added, addedCount))
+  if (removedCount) parts.push(d.rowsRemoved(removed, removedCount))
+  if (cellCount) parts.push(d.cells([...new Set(cells.map((c) => c.row))], cellCount))
+  return parts.length ? parts.join('；') : d.rowsMoved
 }
 
 /** A sheet write's detail, recorded at write time: structure changes and the A1 addresses of cells. */
@@ -255,6 +301,7 @@ export function RecentChanges({ project, nodeId }: { project: Project; nodeId?: 
                   </span>
                   <ChangeReason change={c} />
                   {isDocChange(c) ? <DocRows change={c} /> : null}
+                  {c.detail?.change === 'database' ? <DatabaseCells detail={c.detail} /> : null}
                 </span>
                 {readOnly ? null : undone.has(c.id) ? (
                   <span className="change-undone">{text.history.undone}</span>
