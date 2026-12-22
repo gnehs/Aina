@@ -10,6 +10,7 @@ export const kindViews: Record<NodeKind, Chunk> = {
   sheet: chunk(() => import('./sheet')),
   database: chunk(() => import('./database')),
   app: chunk(() => import('./app')),
+  browser: chunk(() => import('./browser')),
 }
 
 /** Fetches a kind's editor ahead of the click that will most likely follow. */
@@ -26,6 +27,7 @@ export const kindLayouts: Record<NodeKind, 'page' | 'fill'> = {
   sheet: 'fill',
   database: 'fill',
   app: 'page',
+  browser: 'fill',
 }
 
 export const fillsMain = (kind: string) => isNodeKind(kind) && kindLayouts[kind] === 'fill'

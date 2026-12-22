@@ -140,6 +140,7 @@ export type HumanInput =
   | { readonly type: 'text'; readonly text: string }
   /** Text an input method is still composing. */
   | { readonly type: 'compose'; readonly text: string }
+  | { readonly type: 'go'; readonly to: 'back' | 'reload' }
 
 /** What draws pages. `asked` is the setting, `using` what a running browser reported. */
 export type GraphicsReport = {

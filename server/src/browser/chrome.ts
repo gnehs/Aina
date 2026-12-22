@@ -7,7 +7,7 @@ import type { ChildProcess } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
-import { act, inspect } from './acting'
+import { act, inspect, previousEntry, shortcut } from './acting'
 import { type Cdp, type CdpEvent, connectCdp, type Json } from './cdp'
 import { createFrames, type Frames, type Place } from './frames'
 import type { Graphics } from './graphics'
@@ -936,13 +936,19 @@ async function humanInput(page: Page, i: HumanInput): Promise<void> {
         key: i.key,
         code: i.code,
         windowsVirtualKeyCode: i.keyCode,
-        modifiers: i.modifiers,
+        ...shortcut(i.key, i.modifiers),
         ...(i.kind === 'down' && i.text ? { text: i.text } : {}),
       })
       return
     case 'text':
       await page.send('Input.insertText', { text: i.text })
       return
+    case 'go': {
+      if (i.to === 'reload') return void (await page.send('Page.reload'))
+      const entry = await previousEntry(page)
+      if (entry !== null) await page.send('Page.navigateToHistoryEntry', { entryId: entry })
+      return
+    }
     case 'compose':
       await page.send('Input.imeSetComposition', {
         text: i.text,

@@ -173,6 +173,17 @@ const keys: Readonly<Record<string, readonly [code: string, keyCode: number, tex
 export const keyNames = Object.keys(keys)
 const modifierBits: Readonly<Record<string, number>> = { Alt: 1, Control: 2, Meta: 4, Shift: 8 }
 
+/**
+ * Select all and undo by the keys of any system. Chromium on macOS takes neither from a sent key alone,
+ * and elsewhere it knows them by Control, whatever the keyboard in front of the person has.
+ */
+export function shortcut(key: string, modifiers: number): { modifiers: number; commands?: string[] } {
+  if (!(modifiers & 6)) return { modifiers }
+  if (process.platform !== 'darwin') return { modifiers: (modifiers & ~4) | 2 }
+  const command = { a: 'selectAll', z: modifiers & 8 ? 'redo' : 'undo' }[key.toLowerCase()]
+  return command ? { modifiers: (modifiers & ~2) | 4, commands: [command] } : { modifiers }
+}
+
 async function key(s: Scene, name: string, modifiers: number) {
   const known = keys[name]
   const letter = /^[A-Za-z0-9]$/.test(name) ? name : null
@@ -184,7 +195,12 @@ async function key(s: Scene, name: string, modifiers: number) {
     letter ?? '',
   ]
   const text = modifiers & ~8 ? undefined : said
-  const event = { key: name === 'Space' ? ' ' : name, code, windowsVirtualKeyCode: keyCode, modifiers }
+  const event = {
+    key: name === 'Space' ? ' ' : name,
+    code,
+    windowsVirtualKeyCode: keyCode,
+    ...shortcut(name, modifiers),
+  }
   await s.page.send('Input.dispatchKeyEvent', {
     ...event,
     type: text ? 'keyDown' : 'rawKeyDown',
@@ -223,13 +239,18 @@ async function scroll(s: Scene, ref: ElementRef | null, direction: 'up' | 'down'
   return { blocked: null, label: '' }
 }
 
+/** The page before this one in the tab, if there is one. */
+export async function previousEntry(page: Pick<Page, 'send'>): Promise<number | null> {
+  const { currentIndex, entries } = await page.send('Page.getNavigationHistory')
+  const to = (entries as { id: number; url: string }[])[Number(currentIndex) - 1]
+  return to && to.url !== 'about:blank' ? to.id : null
+}
+
 async function back(s: Scene): Promise<Done> {
-  const { currentIndex, entries } = await s.page.send('Page.getNavigationHistory')
-  const list = entries as { id: number; url: string }[]
-  const to = list[Number(currentIndex) - 1]
-  if (!to || to.url === 'about:blank') throw new BrowserFailure('unreachable', '')
+  const entryId = await previousEntry(s.page)
+  if (entryId === null) throw new BrowserFailure('unreachable', '')
   step(s)
-  await s.page.send('Page.navigateToHistoryEntry', { entryId: to.id })
+  await s.page.send('Page.navigateToHistoryEntry', { entryId })
   return { blocked: null, label: '' }
 }
 

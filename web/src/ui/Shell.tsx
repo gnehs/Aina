@@ -2,6 +2,7 @@ import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from '@ui-sdk/reac
 import { Resizable, ResizableHandle, ResizablePanel } from '@ui-sdk/react/resizable'
 import { type ComponentType, lazy, Suspense, useEffect, useState } from 'react'
 import { sectionOf } from '../domain'
+import { watchBrowsers } from '../state/browsers'
 import { useImportRequest } from '../state/imports'
 import { navigate, useRoute, useSettingsSection } from '../state/router'
 import { useUploads } from '../state/uploads'
@@ -64,6 +65,8 @@ export default function Shell() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+
+  useEffect(watchBrowsers, [])
 
   useEffect(() => {
     if (wide) setPanel('drawer', false)

@@ -1,0 +1,271 @@
+/**
+ * What the person does over the picture, sent on as input to the page. Text goes through a real text
+ * field, so input methods, phone keyboards, dictation and paste work the way they do anywhere else.
+ */
+import type { HumanInput } from '../../../../../server/src/browser/protocol'
+
+type Surface = {
+  readonly canvas: HTMLCanvasElement
+  readonly field: HTMLTextAreaElement
+  /** The page's size in its own pixels. */
+  readonly size: () => { readonly width: number; readonly height: number } | null
+  /** The page is laid out for a phone and takes real touches. */
+  readonly touch: () => boolean
+  readonly send: (input: HumanInput) => void
+  /** The way out for the keyboard: every other key belongs to the page. */
+  readonly leave: () => void
+}
+
+const buttons = ['left', 'middle', 'right'] as const
+const DOUBLE_MS = 500
+const DOUBLE_PX = 6
+const TAP_PX = 10
+const LINE_PX = 40
+/** Something for a phone's backspace to delete: over an empty field it reports nothing. */
+const FILLER = '\u200b'
+
+const modifiersOf = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) =>
+  (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0)
+
+/** Shortcuts that act on the text in the page. Any other with Ctrl or Cmd stays the person's own browser's. */
+const pageShortcut = /^[az]$/i
+
+const enter = '\r'
+
+export function takeInput({ canvas, field, size, touch, send, leave }: Surface): () => void {
+  const off = new AbortController()
+  const on = { signal: off.signal }
+
+  // ——— Pointer ———
+  const at = (e: { clientX: number; clientY: number }) => {
+    const box = canvas.getBoundingClientRect()
+    const page = size()
+    if (!page || !box.width || !box.height) return null
+    return {
+      x: ((e.clientX - box.left) / box.width) * page.width,
+      y: ((e.clientY - box.top) / box.height) * page.height,
+    }
+  }
+  type At = { x: number; y: number }
+  const mouse = (kind: 'move' | 'down' | 'up' | 'wheel', p: At, more: Partial<HumanInput & { type: 'pointer' }> = {}) =>
+    send({
+      type: 'pointer',
+      kind,
+      x: p.x,
+      y: p.y,
+      button: 'none',
+      buttons: 0,
+      clicks: 0,
+      modifiers: 0,
+      dx: 0,
+      dy: 0,
+      ...more,
+    })
+  /** Moves and scrolling come faster than a page needs them: one of each per frame, wheel steps added up. */
+  let frame = 0
+  let move: (() => void) | null = null
+  let wheel: { p: At; dx: number; dy: number; modifiers: number } | null = null
+  const flush = () => {
+    cancelAnimationFrame(frame)
+    frame = 0
+    move?.()
+    move = null
+    if (wheel) mouse('wheel', wheel.p, { dx: wheel.dx, dy: wheel.dy, modifiers: wheel.modifiers })
+    wheel = null
+  }
+  const soon = () => {
+    if (!frame) frame = requestAnimationFrame(flush)
+  }
+  const roll = (p: At, dx: number, dy: number, modifiers = 0) => {
+    wheel = { p, dx: (wheel?.dx ?? 0) + dx, dy: (wheel?.dy ?? 0) + dy, modifiers }
+    soon()
+  }
+
+  let last = { time: 0, x: 0, y: 0, clicks: 0 }
+  const fingers = new Map<number, At>()
+  const points = () => [...fingers].map(([id, p]) => ({ ...p, id: id % 100 }))
+  /** A finger over a page laid out for a mouse: a tap presses, a drag scrolls. */
+  let drag: { from: { clientX: number; clientY: number }; last: At; moved: boolean } | null = null
+
+  canvas.addEventListener(
+    'pointerdown',
+    (e) => {
+      const p = at(e)
+      if (!p) return
+      e.preventDefault()
+      canvas.setPointerCapture(e.pointerId)
+      flush()
+      if (e.pointerType === 'touch') {
+        if (touch()) {
+          fingers.set(e.pointerId, p)
+          send({ type: 'touch', kind: 'start', points: points() })
+        } else if (e.isPrimary) drag = { from: e, last: p, moved: false }
+        return
+      }
+      place(e)
+      field.focus({ preventScroll: true })
+      const again =
+        e.timeStamp - last.time < DOUBLE_MS &&
+        Math.hypot(e.clientX - last.x, e.clientY - last.y) < DOUBLE_PX &&
+        last.clicks < 3
+      last = { time: e.timeStamp, x: e.clientX, y: e.clientY, clicks: again ? last.clicks + 1 : 1 }
+      mouse('down', p, {
+        button: buttons[e.button] ?? 'none',
+        buttons: e.buttons,
+        clicks: last.clicks,
+        modifiers: modifiersOf(e),
+      })
+    },
+    on,
+  )
+  canvas.addEventListener(
+    'pointermove',
+    (e) => {
+      const p = at(e)
+      if (!p) return
+      if (e.pointerType === 'touch') {
+        if (fingers.has(e.pointerId)) {
+          fingers.set(e.pointerId, p)
+          move = () => send({ type: 'touch', kind: 'move', points: points() })
+          soon()
+        } else if (drag && e.isPrimary) {
+          drag.moved ||= Math.hypot(e.clientX - drag.from.clientX, e.clientY - drag.from.clientY) > TAP_PX
+          if (drag.moved) roll(p, drag.last.x - p.x, drag.last.y - p.y)
+          drag.last = p
+        }
+        return
+      }
+      const held = (['left', 'right', 'middle'] as const).find((_, bit) => e.buttons & (1 << bit)) ?? 'none'
+      const { buttons: down } = e
+      const modifiers = modifiersOf(e)
+      move = () => mouse('move', p, { button: held, buttons: down, modifiers })
+      soon()
+    },
+    on,
+  )
+  const lift = (e: PointerEvent) => {
+    const p = at(e)
+    if (!p) return
+    flush()
+    if (e.pointerType !== 'touch') {
+      const button = buttons[e.button] ?? 'none'
+      mouse('up', p, { button, buttons: e.buttons, clicks: last.clicks, modifiers: modifiersOf(e) })
+      return
+    }
+    if (fingers.delete(e.pointerId)) {
+      send({ type: 'touch', kind: e.type === 'pointercancel' ? 'cancel' : 'end', points: points() })
+    } else if (drag && e.isPrimary) {
+      if (!drag.moved && e.type === 'pointerup') {
+        mouse('move', p)
+        mouse('down', p, { button: 'left', buttons: 1, clicks: 1 })
+        mouse('up', p, { button: 'left', clicks: 1 })
+      }
+      drag = null
+    }
+  }
+  canvas.addEventListener('pointerup', lift, on)
+  canvas.addEventListener('pointercancel', lift, on)
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault(), on)
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      const p = at(e)
+      // With Ctrl it is a pinch or the browser's own zoom.
+      if (!p || e.ctrlKey) return
+      e.preventDefault()
+      const unit = e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 1 : LINE_PX
+      roll(p, e.deltaX * unit, e.deltaY * unit, modifiersOf(e))
+    },
+    { ...on, passive: false },
+  )
+
+  // ——— Keys and text ———
+  /** Where the input method's own window opens. */
+  const place = (e: { clientX: number; clientY: number }) => {
+    const box = (field.offsetParent ?? canvas).getBoundingClientRect()
+    field.style.left = `${Math.max(0, Math.min(e.clientX - box.left, box.width - 24))}px`
+    field.style.top = `${Math.max(0, Math.min(e.clientY - box.top, box.height - 24))}px`
+  }
+  const reset = () => {
+    field.value = FILLER
+    field.setSelectionRange(1, 1)
+  }
+  const tap = (key: string, keyCode: number, text = '') => {
+    for (const kind of ['down', 'up'] as const) {
+      send({ type: 'key', kind, key, code: key, keyCode, text: kind === 'down' ? text : '', modifiers: 0 })
+    }
+  }
+  /** Keys whose press was sent: only those are let go of again. */
+  const down = new Set<string>()
+  reset()
+
+  field.addEventListener(
+    'keydown',
+    (e) => {
+      // 229: the key went to an input method. Safari says so only this way for the Enter that ends one.
+      if (e.isComposing || e.keyCode === 229) return
+      if (e.key === 'F6') {
+        e.preventDefault()
+        leave()
+        return
+      }
+      const command = e.ctrlKey || e.metaKey
+      const printable = e.key.length === 1
+      if (command && printable && !e.altKey && !pageShortcut.test(e.key)) return
+      if (e.key === 'Dead' || e.key === 'Unidentified' || /^F\d+$/.test(e.key)) return
+      e.preventDefault()
+      down.add(e.code)
+      const typed = command && !e.altKey ? '' : printable ? e.key : e.key === 'Enter' ? enter : ''
+      const { key, code, keyCode } = e
+      // A letter already is what Shift or Option made of it.
+      const modifiers = typed && printable ? modifiersOf(e) & 8 : modifiersOf(e)
+      send({ type: 'key', kind: 'down', key, code, keyCode, text: typed, modifiers })
+    },
+    on,
+  )
+  field.addEventListener(
+    'keyup',
+    (e) => {
+      if (!down.delete(e.code)) return
+      send({ type: 'key', kind: 'up', key: e.key, code: e.code, keyCode: e.keyCode, text: '', modifiers: 0 })
+    },
+    on,
+  )
+  field.addEventListener('compositionupdate', (e) => send({ type: 'compose', text: e.data }), on)
+  field.addEventListener(
+    'compositionend',
+    (e) => {
+      // Empty: the person backed out, which clears what was being composed.
+      send(e.data ? { type: 'text', text: e.data } : { type: 'compose', text: '' })
+      reset()
+    },
+    on,
+  )
+  field.addEventListener(
+    'input',
+    (e) => {
+      const { inputType, data, isComposing } = e as InputEvent
+      if (isComposing || /composition/i.test(inputType)) return
+      if (inputType === 'insertLineBreak') tap('Enter', 13, enter)
+      else if (inputType.startsWith('delete')) tap('Backspace', 8)
+      else if (data) send({ type: 'text', text: data })
+      reset()
+    },
+    on,
+  )
+  field.addEventListener(
+    'paste',
+    (e) => {
+      e.preventDefault()
+      const text = e.clipboardData?.getData('text/plain')
+      if (text) send({ type: 'text', text: text.slice(0, 20_000) })
+    },
+    on,
+  )
+  field.addEventListener('blur', () => down.clear(), on)
+
+  return () => {
+    off.abort()
+    cancelAnimationFrame(frame)
+  }
+}

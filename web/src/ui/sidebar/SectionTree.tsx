@@ -4,6 +4,7 @@ import { usePart, usePrimitive } from '@ui-sdk/react/primitive'
 import { ChevronRight, Folder, MoreHorizontal, Plus } from 'lucide-react'
 import { createContext, type DragEvent, type PointerEvent, useContext, useMemo, useRef, useState } from 'react'
 import { isReadOnly, type Project, type TreeNode } from '../../domain'
+import { useBrowserActivity } from '../../state/browsers'
 import { notify } from '../../state/feedback'
 import { receiveFiles } from '../../state/imports'
 import { filesRoute, navigate } from '../../state/router'
@@ -273,6 +274,11 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
   const readOnly = !project || isReadOnly(project)
   const name = node ? node.title : (project?.name ?? '')
   const isRenaming = !!node && renaming?.id === node.id && renaming.where === 'tree'
+  // On the browser's own row, or on the project's while that row is folded away.
+  const activity = useBrowserActivity(meta.projectId)
+  const markHere = node ? node.kind === 'browser' : !meta.expanded
+  const now =
+    !activity || !markHere ? null : activity.needs.length ? 'needs' : activity.acting.length ? 'acting' : 'others'
 
   return usePart(
     ctx.handle,
@@ -280,7 +286,7 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
     { value: rowKey },
     {
       className: 'tree-row',
-      'aria-label': name,
+      'aria-label': now ? text.browser.badgeLabel[now](name) : name,
       ...dataAttrs({
         'data-row-key': rowKey,
         'data-kind': node ? node.kind : 'project',
@@ -339,6 +345,11 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
           ) : (
             <span className="tree-label">{name}</span>
           )}
+          {now ? (
+            <span className="tree-badge" data-now={now}>
+              {text.browser.badge[now]}
+            </span>
+          ) : null}
           {project?.lifecycle === 'draft' && !node ? (
             <span className="tree-badge">{text.sidebar.draftBadge}</span>
           ) : null}
