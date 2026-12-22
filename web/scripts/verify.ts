@@ -175,9 +175,14 @@ async function openHistory(page: Page) {
   await page.getByRole('menuitem', { name: '修改紀錄' }).click()
   await page.getByRole('dialog', { name: /修改紀錄/ }).waitFor()
 }
-async function openRestorePoints(page: Page) {
+/** From the project, since a document's own restore points only offer to look at that document. */
+async function openRestorePoints(page: Page, run: Run, project: string) {
+  await openSidebar(page, run)
+  await (await row(page, project)).click()
+  await closeSidebar(page, run)
+  await page.getByRole('heading', { name: project, level: 1 }).waitFor()
   await openHistory(page)
-  await page.getByRole('button', { name: '還原點' }).click()
+  await page.getByRole('button', { name: '還原點', exact: true }).click()
 }
 async function openDetails(page: Page) {
   await page.locator('.titlebar').getByRole('button', { name: '詳細資訊' }).click()
@@ -715,8 +720,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
   })
 
   await step('建立還原點', async () => {
-    await closeSidebar(page, run)
-    await openRestorePoints(page)
+    await openRestorePoints(page, run, projectName)
     const panel = page.getByRole('dialog', { name: /^還原點/ })
     await panel.waitFor()
     await panel.getByLabel('還原點名稱').fill('改之前')
@@ -741,8 +745,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
   })
 
   await step('看看還原點當時的樹，再倒回整個專案', async () => {
-    await closeSidebar(page, run)
-    await openRestorePoints(page)
+    await openRestorePoints(page, run, projectName)
     const panel = page.getByRole('dialog', { name: /^還原點/ })
     await panel.waitFor()
     const point = panel.getByRole('listitem').filter({ hasText: '改之前' })
