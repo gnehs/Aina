@@ -176,7 +176,8 @@ export async function startProxy(o: ProxyOptions) {
     up.once('close', () => {
       sockets.delete(up)
       open.delete(up)
-      client.destroy()
+      // Once the other side is done, `pipe` ends this one after what is still on its way to it.
+      if (!up.readableEnded) client.destroy()
     })
     // The policy may have changed while it was connecting.
     if (client.destroyed || !(await stillAllowed(target, address))) return up.destroy()
