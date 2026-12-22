@@ -19,9 +19,62 @@ import { useId, useState } from 'react'
 import { type Column, nextColor, type OptionColor, optionColors } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
 import type { ColumnOp, Preview } from './session'
+import { type DatabaseChoice, DatabaseSelect } from './Toolbar'
 import { keepComposing } from './values'
 
 const t = text.database
+
+/** Which database a column turned into a relation points at, or where a relation points instead. */
+export function RelateDialog({
+  column,
+  databases,
+  onClose,
+  onRelate,
+}: {
+  column: Column | null
+  databases: readonly DatabaseChoice[]
+  onClose: () => void
+  onRelate: (column: Column, database: string) => void
+}) {
+  return (
+    <Dialog open={column !== null} onOpenChange={(o) => (o ? undefined : onClose())}>
+      <DialogBackdrop className="dialog-backdrop" />
+      <DialogContent className="dialog">
+        {column ? <RelateForm key={column.id} column={column} databases={databases} onRelate={onRelate} /> : null}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function RelateForm({
+  column,
+  databases,
+  onRelate,
+}: Omit<Parameters<typeof RelateDialog>[0], 'column' | 'onClose'> & { column: Column }) {
+  const now = databases.find((d) => d.id === column.target) ?? databases[0]
+  const [database, setDatabase] = useState(now?.id ?? '')
+  return (
+    <form
+      className="form"
+      onSubmit={(e) => {
+        e.preventDefault()
+        onRelate(column, database)
+      }}
+    >
+      <div>
+        <DialogTitle className="dialog-title">{t.links.relateTitle(column.name)}</DialogTitle>
+        <DialogDescription className="dialog-description">{t.links.relateHint}</DialogDescription>
+      </div>
+      <DatabaseSelect databases={databases} value={database} onChange={setDatabase} />
+      <div className="dialog-actions">
+        <DialogClose className="button">{t.links.cancel}</DialogClose>
+        <button type="submit" className="button primary">
+          {t.links.relate}
+        </button>
+      </div>
+    </form>
+  )
+}
 
 export type Pending = {
   readonly column: Column

@@ -8,6 +8,7 @@ import {
   type Filter,
   type FilterOp,
   filterFits,
+  isLink,
   opNeedsValue,
   readCell,
   typeSpecs,
@@ -121,7 +122,7 @@ export function filterOf(d: Draft, columns: readonly Column[]): Filter | null {
   if (d.typed.trim() === '') return null
   let value: CellValue | null = d.typed
   if (column.type === 'multi') value = d.typed
-  else if (column.type !== 'text' && column.type !== 'url') {
+  else if (column.type !== 'text' && column.type !== 'url' && !isLink(column)) {
     const r = readCell(d.typed, column)
     value = r.ok ? r.value : null
   }
@@ -400,16 +401,48 @@ export function Toolbar({
   )
 }
 
+export type DatabaseChoice = { readonly id: string; readonly title: string }
+
+export function DatabaseSelect({
+  databases,
+  value,
+  onChange,
+}: {
+  databases: readonly DatabaseChoice[]
+  value: string
+  onChange: (id: string) => void
+}) {
+  const id = useId()
+  return (
+    <div className="db-field">
+      <label className="field-label" htmlFor={id}>
+        {t.newColumn.database}
+      </label>
+      <select id={id} className="input select" value={value} onChange={(e) => onChange(e.currentTarget.value)}>
+        {databases.map((d) => (
+          <option key={d.id} value={d.id}>
+            {d.title}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+}
+
 /** Name and type of a new column. */
 export function NewColumnForm({
+  databases,
   taken,
   onSubmit,
 }: {
+  /** What a relation can point at; this database itself is the last of them. */
+  databases: readonly DatabaseChoice[]
   taken: (name: string) => boolean
-  onSubmit: (column: { name: string; type: Column['type'] }) => void
+  onSubmit: (column: { name: string; type: Column['type']; database?: string }) => void
 }) {
   const [name, setName] = useState('')
   const [type, setType] = useState<Column['type']>('text')
+  const [database, setDatabase] = useState(databases[0]?.id ?? '')
   const id = useId()
   const clash = name.trim() !== '' && taken(name.trim())
   return (
@@ -417,7 +450,7 @@ export function NewColumnForm({
       className="db-new-column"
       onSubmit={(e) => {
         e.preventDefault()
-        if (name.trim() && !clash) onSubmit({ name: name.trim(), type })
+        if (name.trim() && !clash) onSubmit({ name: name.trim(), type, ...(type === 'relation' ? { database } : {}) })
       }}
     >
       <label className="field-label" htmlFor={`${id}-name`}>
@@ -454,6 +487,7 @@ export function NewColumnForm({
           </label>
         ))}
       </fieldset>
+      {type === 'relation' ? <DatabaseSelect databases={databases} value={database} onChange={setDatabase} /> : null}
       <button type="submit" className="button primary" disabled={!name.trim() || clash}>
         {t.newColumn.submit}
       </button>

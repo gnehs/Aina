@@ -108,9 +108,14 @@ export function ColumnMenu({
           const column = columns.find((c) => c.id === payload)
           if (!column) return null
           const i = columns.indexOf(column)
+          const own = editable && !column.inverseOf
+          const last = columns.findLastIndex((c) => !c.inverseOf)
           return (
             <>
-              {editable ? (
+              {column.inverseOf ? (
+                <p className="menu-label db-menu-note">{t.links.from(column.database ?? '')}</p>
+              ) : null}
+              {own ? (
                 <>
                   <Item value="rename" icon={Pencil}>
                     {m.rename}
@@ -159,13 +164,13 @@ export function ColumnMenu({
               <Item value="descending" icon={ArrowDownWideNarrow}>
                 {m.descending}
               </Item>
-              {editable ? (
+              {own ? (
                 <>
                   <MenuSeparator className="menu-separator" />
                   <Item value="left" icon={ArrowLeft} disabled={i === 0}>
                     {m.left}
                   </Item>
-                  <Item value="right" icon={ArrowRight} disabled={i === columns.length - 1}>
+                  <Item value="right" icon={ArrowRight} disabled={i >= last}>
                     {m.right}
                   </Item>
                 </>
@@ -173,10 +178,10 @@ export function ColumnMenu({
               <Item value="hide" icon={EyeOff} disabled={i === 0}>
                 {m.hide}
               </Item>
-              {editable ? (
+              {own ? (
                 <>
                   <MenuSeparator className="menu-separator" />
-                  <Item value="delete" icon={Trash2} destructive disabled={columns.length === 1}>
+                  <Item value="delete" icon={Trash2} destructive disabled={last === 0}>
                     {m.delete}
                   </Item>
                 </>

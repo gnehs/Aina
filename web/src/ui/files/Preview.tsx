@@ -21,6 +21,9 @@ const shows = {
   audio: /^audio\/(mpeg|mp4|aac|ogg|wav|flac)$/,
 } as const
 
+/** What a preview needs to know of a file. */
+export type Previewed = Pick<FileInfo, 'id' | 'name' | 'version' | 'size' | 'mime' | 'family'>
+
 export function Preview({
   projectId,
   file,
@@ -30,7 +33,7 @@ export function Preview({
 }: {
   projectId: ProjectId
   /** The file to show, or null while closed. */
-  file: FileInfo | null
+  file: Previewed | null
   /** The address names a file that is not in the list. */
   missing: boolean
   onStep: ((by: 1 | -1) => void) | null
@@ -132,7 +135,7 @@ function Message({ title, body, children }: { title: string; body?: string; chil
   )
 }
 
-function Content({ file, url }: { file: FileInfo; url: string }) {
+function Content({ file, url }: { file: Previewed; url: string }) {
   const [failed, setFailed] = useState(false)
   const onError = () => setFailed(true)
   const download = (

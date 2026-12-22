@@ -22,6 +22,8 @@ const widths: { readonly [T in ColumnType]: readonly [wide: number, compact: num
   select: [120, 96],
   multi: [190, 140],
   url: [200, 140],
+  file: [190, 130],
+  relation: [200, 140],
 }
 const COMPACT_MAX = 220
 export const MIN_WIDTH = 60

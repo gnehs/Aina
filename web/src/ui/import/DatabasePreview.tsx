@@ -1,6 +1,6 @@
 import { isComposing } from '@ui-sdk/core'
 import { useState } from 'react'
-import { type ColumnType, columnTypes } from '../../../../server/src/kinds/database/model'
+import { type PlainType, plainTypes } from '../../../../server/src/kinds/database/model'
 import { text } from '../../text'
 import { TypeIcon } from '../kinds/database/values'
 import '../kinds/database/database.css'
@@ -11,7 +11,7 @@ const t = text.imports
 export type ColumnDraft = {
   readonly source: number
   readonly name: string
-  readonly type: ColumnType
+  readonly type: PlainType
   readonly include: boolean
 }
 
@@ -115,10 +115,10 @@ export function DatabasePreview({
                         value={c.type}
                         disabled={disabled || !c.include}
                         onChange={(e) =>
-                          patch(c.source, { type: columnTypes.find((x) => x === e.currentTarget.value) ?? 'text' })
+                          patch(c.source, { type: plainTypes.find((x) => x === e.currentTarget.value) ?? 'text' })
                         }
                       >
-                        {columnTypes.map((type) => (
+                        {plainTypes.map((type) => (
                           <option key={type} value={type}>
                             {text.database.types[type]}
                           </option>
