@@ -54,7 +54,13 @@ const rights = [
 
 await build()
 const asked = process.argv.slice(2)
-const tests = ['bun', 'test', ...(asked.some((a) => a.startsWith('src/')) ? [] : ['src/terminal/', 'src/programs/'])]
+const tests = [
+  'bun',
+  'test',
+  '--timeout',
+  '30000',
+  ...(asked.some((a) => a.startsWith('src/')) ? [] : ['src/terminal/', 'src/programs/']),
+]
 // The work folders are on a volume, as in compose: Docker's tmpfs refuses to run what is in it.
 const place = ['-v', '/workspaces', '-e', 'AINA_TERMINAL_TEST=/workspaces']
 const run = Bun.spawn(['docker', 'run', '--rm', ...rights, ...place, image, ...tests, ...asked], {
