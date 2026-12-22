@@ -42,7 +42,9 @@ server/src/
   kinds/       內容種類，一種一個資料夾
   imports/     把檔案庫的檔案變成試算表、資料庫或文件。別人的檔案只在 imports/child.ts 的子程序裡打開
   exports/     把節點存成 xlsx、csv、docx、md，在 exports/child.ts 的子程序裡產生
-  browser/     瀏覽器程式：另一個程序，跑 Chromium 和它唯一的出口（proxy）。權限、暫停和核准在 actions/browser.ts，見 docs/decisions/11-browser.md
+  programs/    瀏覽器和終端機程式共用的：socket 協定、唯一出口的 proxy、內網位址的判斷、程序清單
+  browser/     瀏覽器程式：另一個程序，跑 Chromium。權限、暫停和核准在 actions/browser.ts，見 docs/decisions/11-browser.md
+  terminal/    終端機程式：另一個程序，替每個專案跑指令並隔開它們（Linux 用系統使用者和 namespace，macOS 用 sandbox-exec）。權限和紀錄在 actions/terminal.ts，見 docs/decisions/16-terminal.md
   registry.ts  動作名單
   adapters/    HTTP（Hono）和 MCP
   testing/     createWorld 等測試工具
