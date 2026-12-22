@@ -843,6 +843,19 @@ export const text = {
     already: '這個位址和埠已經在清單裡了',
     tooMany: (max: number) => `最多 ${max} 筆，請改用網段`,
   },
+  terminal: {
+    /** What a refused connection reads, so the agent knows whom to ask for what. */
+    refused: {
+      not_listed: (host: string) =>
+        `這個專案的指令不能連到 ${host}。需要的話，請專案擁有者在終端機節點的「允許的網站」加上 ${host}\n`,
+      not_opened: (host: string) =>
+        `不能連到 ${host}：這是內網的位址。要先由管理員在「設定」開放給終端機，專案擁有者再在終端機節點允許\n`,
+      aina: () => '不能從終端機連到 Aina。請用 Aina 的工具讀寫資料\n',
+      never: (host: string) => `不能連到 ${host}：這是伺服器自己、它的容器網路或不開放的位址\n`,
+      stand_in: (host: string) =>
+        `不能連到 ${host}：伺服器的網路把網站換成了假位址。請管理員設定 AINA_DNS，例如 1.1.1.1\n`,
+    },
+  },
   browser: {
     /** Said in the middle of a page's text, so never in words a page would use. */
     page: {
