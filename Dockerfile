@@ -68,7 +68,8 @@ COPY ui/package.json ui/
 COPY web/package.json web/
 COPY app-kit/package.json app-kit/
 COPY patches patches
-RUN bun install --frozen-lockfile --production --filter @aina/app-kit --filter @aina/sdk --filter @aina/ui
+# Not --production: tsc reads the source of @aina/ui, and that needs the types it is developed with.
+RUN bun install --frozen-lockfile --filter @aina/app-kit --filter @aina/sdk --filter @aina/ui
 RUN cd ui/node_modules/lucide-react/dist && rm -rf cjs umd && find . -name '*.map' -delete
 COPY sdk/src sdk/src
 COPY ui/src ui/src
