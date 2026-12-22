@@ -166,17 +166,24 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
     e.preventDefault()
   }
 
+  const menuRows = (key: string | undefined) => {
+    const own = key === undefined || selection.keys.has(key) ? undefined : rows.find((r) => r.key === key)
+    return own ? [own] : selected
+  }
   const act = (value: string) => {
-    const [only] = selected
+    const targets = menuRows(fileMenu.getPayload())
+    const [only] = targets
     if (!only) return
     if (value === 'open') open(only)
     else if (value === 'download' && only.kind === 'file')
       save(`${contentUrl(project.id, only.file.id, only.file.version)}?download`)
     else if (value === 'rename') setRenaming(only.key)
-    else if (value === 'move' || value === 'tags') setAsking({ kind: value, rows: selected })
-    else if (value === 'details') details.setOpen(true)
-    else if (value === 'delete') actions.remove(selected)
-    else if (value === 'restore') actions.restore(selected)
+    else if (value === 'move' || value === 'tags') setAsking({ kind: value, rows: targets })
+    else if (value === 'details') {
+      select({ keys: new Set(targets.map((r) => r.key)), active: only.key, anchor: rows.indexOf(only) })
+      details.setOpen(true)
+    } else if (value === 'delete') actions.remove(targets)
+    else if (value === 'restore') actions.restore(targets)
   }
 
   const shown = route.fileId === null ? null : (files.find((f) => f.id === route.fileId) ?? null)
@@ -205,20 +212,19 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
             onRestore={() => actions.restore(selected)}
             onClear={() => select({ ...selection, keys: new Set() })}
           />
-        ) : (
-          <Toolbar
-            filter={filter}
-            sort={sort}
-            tags={tags}
-            readOnly={readOnly}
-            trash={trash}
-            onFilter={setFilter}
-            onSort={setSort}
-            onPick={(list) => upload(readPicked(list, folder))}
-            onNewFolder={newFolder}
-            onTrash={(on) => navigate(filesRoute(project.id, '', { trash: on }))}
-          />
-        )}
+        ) : null}
+        <Toolbar
+          filter={filter}
+          sort={sort}
+          tags={tags}
+          readOnly={readOnly}
+          trash={trash}
+          onFilter={setFilter}
+          onSort={setSort}
+          onPick={(list) => upload(readPicked(list, folder))}
+          onNewFolder={newFolder}
+          onTrash={(on) => navigate(filesRoute(project.id, '', { trash: on }))}
+        />
         <p className="visually-hidden" role="status">
           {isFiltered(filter) ? text.files.found(rows.length) : ''}
         </p>
@@ -271,7 +277,7 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
           actions={actions}
         />
       </DetailsPanel>
-      <RowActions rows={selected} readOnly={readOnly} trash={trash} onAction={act} />
+      <RowActions rowsOf={menuRows} readOnly={readOnly} trash={trash} onAction={act} />
       <Preview
         projectId={project.id}
         file={shown}
@@ -351,18 +357,16 @@ function Empty({
 }
 
 function RowActions({
-  rows,
+  rowsOf,
   readOnly,
   trash,
   onAction,
 }: {
-  rows: readonly Row[]
+  rowsOf: (key: string | undefined) => readonly Row[]
   readOnly: boolean
   trash: boolean
   onAction: (value: string) => void
 }) {
-  const [first] = rows
-  const only = rows.length === 1 ? first : undefined
   const item = (
     value: string,
     label: string,
@@ -379,31 +383,39 @@ function RowActions({
   )
   return (
     <Menu controller={fileMenu} onAction={onAction}>
-      <MenuContent className="menu" align="start" sideOffset={4}>
-        {trash || !only ? null : only.kind === 'folder' ? (
-          item('open', text.files.open, FolderOpen)
-        ) : (
-          <>
-            {item('open', text.files.preview, Eye)}
-            {item('download', text.files.download, Download)}
-          </>
-        )}
-        {readOnly ? null : trash ? (
-          item('restore', text.files.restore, RotateCcw)
-        ) : (
-          <>
-            {only ? item('rename', text.files.rename, Pencil, { shortcut: 'F2' }) : null}
-            {item('move', text.files.move, FolderInput)}
-            {item('tags', text.files.tags, Tag)}
-          </>
-        )}
-        {item('details', text.files.details, PanelRight)}
-        {readOnly || trash ? null : (
-          <>
-            <MenuSeparator className="menu-separator" />
-            {item('delete', text.files.delete, Trash2, { shortcut: 'Del', destructive: true })}
-          </>
-        )}
+      <MenuContent<string> className="menu" align="start" sideOffset={4}>
+        {(state) => {
+          const rows = rowsOf(state.payload)
+          const only = rows.length === 1 ? rows[0] : undefined
+          return (
+            <>
+              {trash || !only ? null : only.kind === 'folder' ? (
+                item('open', text.files.open, FolderOpen)
+              ) : (
+                <>
+                  {item('open', text.files.preview, Eye)}
+                  {item('download', text.files.download, Download)}
+                </>
+              )}
+              {readOnly ? null : trash ? (
+                item('restore', text.files.restore, RotateCcw)
+              ) : (
+                <>
+                  {only ? item('rename', text.files.rename, Pencil, { shortcut: 'F2' }) : null}
+                  {item('move', text.files.move, FolderInput)}
+                  {item('tags', text.files.tags, Tag)}
+                </>
+              )}
+              {item('details', text.files.details, PanelRight)}
+              {readOnly || trash ? null : (
+                <>
+                  <MenuSeparator className="menu-separator" />
+                  {item('delete', text.files.delete, Trash2, { shortcut: 'Del', destructive: true })}
+                </>
+              )}
+            </>
+          )
+        }}
       </MenuContent>
     </Menu>
   )

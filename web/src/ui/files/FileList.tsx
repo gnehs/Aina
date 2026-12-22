@@ -189,9 +189,6 @@ export function FileList(props: ListProps) {
                   active={index === active}
                   onClick={onClick}
                   onToggle={toggle}
-                  onPick={() => {
-                    if (!selection.keys.has(row.key)) goTo(index, false)
-                  }}
                 />
               ) : null
             })}
@@ -270,7 +267,6 @@ function FileRowView({
   dropFolder,
   onClick,
   onToggle,
-  onPick,
   onOpen,
   onRename,
 }: ListProps & {
@@ -282,7 +278,6 @@ function FileRowView({
   active: boolean
   onClick: (e: MouseEvent, index: number) => void
   onToggle: (index: number) => void
-  onPick: () => void
 }) {
   const file = row.kind === 'file' ? row.file : null
   const at = file
@@ -376,8 +371,7 @@ function FileRowView({
           className="icon-button"
           tabIndex={-1}
           aria-label={text.files.actionsOf(row.name)}
-          onPointerDown={onPick}
-          onClick={onPick}
+          payload={row.key}
         >
           <MoreHorizontal size={16} strokeWidth={2} aria-hidden="true" />
         </MenuTrigger>
