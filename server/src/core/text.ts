@@ -873,7 +873,7 @@ export const text = {
       no_users:
         '終端機服務換不了使用者，隔不開專案，所以不提供。請管理員照 README「終端機」一節設定容器的 cap_add，不要用一般使用者執行它',
       no_network: '終端機服務不能替專案建立自己的網路，所以不提供。請管理員照 README「終端機」一節設定容器的 seccomp',
-      not_apart: '終端機的隔離檢查沒有通過：一個專案讀得到另一個專案的檔案，所以不提供。請管理員看 terminal 服務的紀錄',
+      not_apart: '終端機有一項隔離檢查沒有通過，所以不提供。請管理員看 terminal 服務的紀錄，裡面寫了是哪一項',
       missing_tools: '終端機服務缺少必要的工具，所以不提供。請管理員改用 README 的映像',
     },
     failures: {
@@ -881,6 +881,7 @@ export const text = {
       busy: '同時跑的指令已經到上限。請用 check_command 等前面的結束，或把 stop 設為 true 停掉一個',
       unknown_command: '沒有這個指令，可能太舊已經清掉，或服務重新啟動過。請重新用 run_command',
       ended: '這個指令已經結束了',
+      stopped: '開始之前，這個專案的程式被全部停止了，所以沒有執行。需要的話請再試一次',
       disk_full: '工作資料夾或伺服器的磁碟滿了，沒有寫入。請先刪掉用不到的檔案',
       no_file: (path: string) => `工作資料夾裡沒有 ${path}。請用 run_command 執行 ls 確認位置`,
       outside: (path: string) => `${path} 不在工作資料夾裡，或經過指到外面的連結。只能用 ~ 底下的路徑`,

@@ -62,6 +62,8 @@ type Project = {
   rules: Rules
   /** Which of aina's readings those are. */
   rulesAt: number
+  /** How often everything was told to stop. What was on its way in then must not start after it. */
+  stops: number
   place: Promise<Place> | null
   closing: Promise<void> | null
   readonly commands: Map<string, Command>
@@ -136,6 +138,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
         id,
         rules: noRules,
         rulesAt: 0,
+        stops: 0,
         place: null,
         closing: null,
         commands: new Map(),
@@ -196,6 +199,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   }
 
   async function closeProject(p: Project, why: Why) {
+    if (why !== 'idle') p.stops++
     if (p.closing) return p.closing
     const place = p.place
     if (!place) return
@@ -245,6 +249,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     input: Input,
     rules: { rules: Rules; rulesAt: number },
   ): Promise<Command> {
+    const { stops } = p
     const cut = setRules(p, rules.rules, rules.rulesAt)
     await p.closing
     const now = running(p).filter((c) => c.info.kind === kind).length + p.starting[kind]
@@ -256,6 +261,8 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     try {
       const place = await placeOf(p)
       await cut
+      // "Stop everything" came while this was on its way in, and it is part of everything.
+      if (p.stops !== stops) throw new TerminalFailure('stopped')
       return await launch(p, place, kind, input)
     } finally {
       p.starting[kind]--

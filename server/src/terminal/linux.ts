@@ -222,15 +222,32 @@ export function createLinux(opts: {
       let holder: Promise<ChildProcess> | null = null
       let keeper: number | null = null
       // A project may end its own bridge. The next command gets a new one.
-      const held = async () => {
+      const held = async (): Promise<ChildProcess> => {
         if (!open.has(uid)) throw new Error('closed')
-        const child = await holder
+        const found = holder
+        const child = await found
         if (child && child.exitCode === null && child.signalCode === null) return child
-        holder = startHolder(uid, socket)
-        keeper = (await holder).pid ?? null
-        return holder
+        // Of the commands that found it gone together, the first starts the new one for all.
+        if (holder !== found) return held()
+        const next = startHolder(uid, socket)
+        holder = next
+        try {
+          const started = await next
+          keeper = started.pid ?? null
+          return started
+        } catch (e) {
+          // Kept, its failure would be the answer to every later command too.
+          holder = null
+          throw e
+        }
       }
-      await held()
+      try {
+        await held()
+      } catch (e) {
+        open.delete(uid)
+        proxy.stop()
+        throw e
+      }
 
       // For a moment a new command still is root's, not yet the project's.
       const started = new Set<number>()

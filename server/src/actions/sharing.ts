@@ -59,7 +59,7 @@ export function createSharing(deps: SharingDeps) {
   /** Records a change of who may get in, in the same aina.db transaction as the change itself. */
   const logged = <T>(project: ProjectId, meta: WriteMeta, detail: ChangeDetail, fn: () => T): T => {
     const value = aina.withEvent(project, eventRecord(meta, 0, detail), fn)
-    stores.drainEvents()
+    stores.drainEvents(project)
     return value
   }
 

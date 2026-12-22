@@ -331,6 +331,14 @@ export function createTerminal(deps: TerminalDeps) {
     retryMs = Math.min(retryMs * 2, terminalPolicy.retryMs[1])
   }
 
+  function inHistory(projectId: ProjectId, change: ChangeId): boolean {
+    try {
+      return deps.stores.hasEvent(projectId, change)
+    } catch {
+      return false
+    }
+  }
+
   /** The change's id was made when the command started, so writing it again after a restart adds nothing. */
   function record(desk: Desk, { info, tag }: Command) {
     if (!info.end || why === 'closed') return
@@ -346,6 +354,8 @@ export function createTerminal(deps: TerminalDeps) {
             why: ended,
             seconds,
           }
+    // After aina restarts the program lists again what ended before, and nearly all of it is in the history.
+    if (inHistory(desk.projectId, tag.change)) return
     note(desk.projectId, { ...eventRecord(tag.meta, 0, detail), id: tag.change, at: info.end.at })
   }
 

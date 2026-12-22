@@ -181,7 +181,7 @@ export function createServices(deps: ServiceDeps) {
         fail.notAllowed(text.rules.lifecycleTransition(now.lifecycle, to))
       if (to === 'retired') snapshots.create(h, { kind: 'auto', cause: 'before_retire', by: meta.actor })
       aina.setLifecycle(now.id, to, eventRecord(meta, 0, { change: 'lifecycle', from: now.lifecycle, to }))
-      stores.drainEvents()
+      stores.drainEvents(now.id)
       return aina.project(now.id) ?? fail.notFound()
     },
 
@@ -213,7 +213,7 @@ export function createServices(deps: ServiceDeps) {
         'retired',
         eventRecord(meta, 0, { change: 'lifecycle', from: now.lifecycle, to: 'retired' }),
       )
-      stores.drainEvents()
+      stores.drainEvents(now.id)
       return aina.project(now.id) ?? fail.notFound()
     },
   }
@@ -255,7 +255,7 @@ export function createServices(deps: ServiceDeps) {
         eventRecord(meta, 0, { change: 'created', name: input.name, lifecycle: facts.lifecycle }),
         'develop',
       )
-      stores.drainEvents()
+      stores.drainEvents(facts.id)
       return facts
     },
     list(session: Session): ProjectSummary[] {
