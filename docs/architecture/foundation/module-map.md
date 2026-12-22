@@ -19,10 +19,12 @@ server/src/
 │  ├─ aina-db.ts   aina.db 的型別化存取
 │  ├─ identities.ts SSO 連結、SCIM 名冊和 SCIM token 的表
 │  ├─ account-state.ts 停用、啟用、改管理員的唯一做法，管理頁、SCIM 和 SSO 共用
+│  ├─ blobs.ts     檔案本體：依雜湊存一份，寫入後不改
+│  ├─ uploads.ts   進行中的上傳：收到多少、續傳、逾期清掉
 │  ├─ project-store.ts 專案連線池、單一寫入者、換檔、啟動時對帳
 │  └─ failpoint.ts 測試用的強制終止點
 ├─ migrations/   aina/、project/、log/ 三套 .sql，migrate.ts，lock.ts
-├─ auth/         Session 的唯一鑄造處：Bearer token 查雜湊；登入狀態（cookie）和一次性連結（logins.ts）；OIDC 協定（oidc.ts）、SSO 對帳號的規則（sso.ts）、SCIM 名冊（directory.ts）
+├─ auth/         Session 的唯一鑄造處：Bearer token 查雜湊；登入狀態（cookie）和一次性連結（logins.ts）；OIDC 協定（oidc.ts）、SSO 對帳號的規則（sso.ts）、SCIM 名冊（directory.ts）；存起來的登入或 token 變回現在的 Session（grantee.ts）
 ├─ gate/         Gate.open → ReadHandle / WriteHandle；ReadView 套用可見範圍
 ├─ fts/          中文雙字切分、FTS 表的寫入、跨專案搜尋
 ├─ changes/      committer（WriteTx）、暫存紀錄搬移、撤銷、讀紀錄
@@ -36,7 +38,7 @@ server/src/
 ├─ account/      我是誰、登出、登入裝置
 ├─ kinds/        內容種類，一種一個資料夾；registry.ts 是唯一的清單
 ├─ registry.ts   動作名單
-├─ adapters/     http.ts（唯一 import hono 的檔案，含登入連結的端點）、mcp.ts（唯一 import MCP SDK 的檔案）、scim.ts（SCIM 的線路格式）、pages.ts（建立管理員的表單）
+├─ adapters/     http.ts（唯一 import hono 的檔案，含登入連結的端點）、mcp.ts（唯一 import MCP SDK 的檔案）、scim.ts（SCIM 的線路格式）、files.ts（檔案本體的路由和回應標頭）、body.ts（上傳以外的請求大小上限）、pages.ts（建立管理員的表單）
 ├─ app.ts        組裝：aina.db → 連線池 → Gate → invoke → 轉接器
 ├─ main.ts       啟動伺服器（@hono/bun），全新資料夾時印出建立管理員的連結
 ├─ cli.ts        伺服器指令的入口和指令表（login-link）

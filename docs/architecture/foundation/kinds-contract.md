@@ -137,36 +137,37 @@ CREATE TABLE _aina_doc_blocks (
 
 ## 檔案庫 `files`
 
-不在樹上，不加進 `nodeKinds`。表的 `node()` 回傳 `null`。檔案本體依內容雜湊存在 `data/projects/<id>/blobs/<sha256>`，寫入後不改。清單是受追蹤的列，還原點只認清單加 blobs。`data/workspaces/<id>/files/` 是 M3 攤開給 runner 的副本，這一輪不做。
+已經實作，程式在 `server/src/kinds/files/`，設計理由在 `rationale.md` 第 160–169 條。
 
-```sql
-CREATE TABLE _aina_files (
-  file_id    TEXT NOT NULL PRIMARY KEY,
-  path       TEXT NOT NULL,            -- 邏輯資料夾
-  name       TEXT NOT NULL,
-  version    INTEGER NOT NULL,         -- 同名上傳成為新版本
-  prev_id    TEXT,
-  blob       TEXT NOT NULL,            -- sha256
-  size       INTEGER NOT NULL,
-  mime       TEXT NOT NULL,            -- 依內容判斷，不依副檔名
-  tags       TEXT,                     -- JSON 陣列
-  deleted_at TEXT,
-  _rev       INTEGER NOT NULL
-);
-```
+不在樹上，不加進 `nodeKinds`。表的 `node()` 回傳 `null`。檔案本體依內容雜湊存在 `data/projects/<id>/blobs/<sha256>`，寫入後不改，也不刪。清單是受追蹤的列，還原點只認清單加 blobs。`data/workspaces/<id>/files/` 是 M3 攤開給 runner 的副本，還沒做。
 
-```ts
-defineTable({ name: '_aina_files', key: ['file_id'], node: () => null, columns: …,
-              search: r => `${r.name} ${tagsOf(r)}` })   // 依 03：只搜名稱和標籤
-```
+| 表 | 主鍵 | 內容 |
+|---|---|---|
+| `_aina_files` | `file_id` | `folder`（邏輯資料夾，`''` 是最上層）、`name`、`version`（目前版本）、`tags`、`deleted_at` |
+| `_aina_file_versions` | `file_id, version` | `sha256`、`size`、`mime`（依內容判斷）、`created_at`、`created_by`。加了就不改 |
 
 | 動作 | MCP 工具 | 角色 | 說明 |
 |---|---|---|---|
-| `files.list` | `list_files` | view | |
-| `files.download_url` | `get_download_url` | view | 有期限的下載網址，Agent 自己解析內容 |
-| `files.upload` | `create_upload_url` | use | 分段上傳，寫 blob 在交易外（`prepare` 階段），清單列在交易內 |
+| `files.list` | `list_files` | view | 依資料夾、檔名和標籤找；`deleted: true` 列垃圾桶；`since` 沒變就只回 `unchanged` |
+| `files.get` | `get_file` | view | 一個檔案和它的所有版本 |
+| `files.download_url` | `get_download_url` | view | 15 分鐘的下載網址和可以直接執行的 curl 指令。Agent 自己解析內容 |
+| `files.upload_url` | `create_upload_url` | use | 15 分鐘、只能用一次的上傳網址和 curl 指令。只能傳到指定的資料夾和檔名，不能讀 |
+| `files.start_upload`、`files.cancel_upload` | 沒有 | use | 網頁的分段上傳 |
+| `files.upload` | 沒有 | use | 收齊後由 HTTP 轉接器呼叫：`prepare` 驗內容、放進 `blobs/`，`run` 寫清單列 |
+| `files.restore_version` | `restore_file_version` | use | 把舊版的內容加成最新的一版 |
+| `files.rename`、`files.move`、`files.move_folder`、`files.tag` | `rename_file`、`move_files`、`move_folder`、`tag_files` | use | |
+| `files.delete`、`files.restore` | `delete_files`、`restore_files` | use | 移到垃圾桶和放回來 |
 
-blob 的寫入在交易外，這一輪的 `defineAction` 沒有 `prepare`。檔案庫的子代理要加它，形狀照候選 1 的 `prepare(handle, input) → Promise<P>`，結果交給同步的 `run`。這是對 `actions/define.ts` 的擴充，要在 `rationale.md` 記一筆。
+本體走自己的路由（`adapters/files.ts`），不經過動作：
+
+| 路由 | 用途 |
+|---|---|
+| `GET /api/files/content/:projectId/:fileId/:version` | 登入或 token 讀一個版本。加 `?download` 一定下載 |
+| `PUT /api/files/uploads/:projectId/:uploadId?offset=N` | 送一段。送空的一段等於問收到多少 |
+| `GET /api/files/get/:token` | 有期限的下載網址 |
+| `PUT /api/files/put/:projectId/:uploadId/:secret` | 一次性的上傳網址 |
+
+伺服器裡的程式（例如之後的匯入）用 `ctx.services.files.read(handle, { fileId, version? }, { maxBytes })` 讀一個版本，拿到雜湊、大小、型別、不會變的路徑和 `stream()`。超過 `maxBytes` 就拒絕，不截斷。解析別人上傳的內容要放進 `isolate/` 的子程序。
 
 ## 不做
 

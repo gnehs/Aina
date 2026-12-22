@@ -300,9 +300,10 @@ await w.ok(session, 'timemachine.tree_at', { projectId, pointId })
 
 ### 內容種類常用的幾個擴充
 
-- **要先非同步算好才寫的動作**：寫入動作加 `prepare(view, input)`（可以 `await`，在交易外），回傳值是 `run(tx, input, prepared)` 的第三個參數。試算表的 `edit_sheet` 用它跑伺服器上的 Univer 和重算公式。準備時讀到的東西在交易前被別人改了，衝突檢查照常退回。
+- **要先非同步算好才寫的動作**：寫入動作加 `prepare(view, input, ctx)`（可以 `await`，在交易外；`ctx` 有 `principal`、`handle` 和 `services.files`），回傳值是 `run(tx, input, prepared)` 的第三個參數。試算表的 `edit_sheet` 用它跑伺服器上的 Univer 和重算公式。準備時讀到的東西在交易前被別人改了，衝突檢查照常退回。
 - **會清掉很多內容的寫入**：寫入動作加 `restorePointBefore(view, input)`，回傳 `true` 時先建一個自動還原點再寫。寫入被退回或什麼都沒改時，那個點會拿掉。資料庫帶 `discard: true` 刪除欄位、改型態或換選項時用它。
 - **算出來的值**（公式結果、縮圖之類）：`defineTable({ derived: true, … })`。沒有版本、不記紀錄、不撤銷，寫入仍受可見範圍檢查。內容撤銷後由種類自己重算。
+- **讀上傳的檔案**：平台動作和 `prepare` 用 `ctx.services.files.read(handle, { fileId, version? }, { maxBytes })`，拿到路徑和 `stream()`。版本的內容不會變，所以可以慢慢讀。檔案怎麼上傳和下載見 `kinds-contract.md` 的「檔案庫」。
 - **新節點的初始內容**：`registerNodeInit(kind, (tx, nodeId) => …)`，在 `registry.ts` 註冊，`tree.create_node` 在同一個交易裡呼叫。
 - **紀錄要寫給人看的說明**：`tx.detail({ change: '<種類>', … })`，`history.list_changes` 回傳在 `detail`。種類先加進 `core/change.ts` 的 `ChangeDetail`，並在 `detailAudience` 寫誰讀得到：只談這個節點內容的（試算表的 `sheet`：改了哪些格、插入或刪除哪些列欄）給 `everyone`，看得到這筆修改的 Agent 就讀得到；會帶出別的節點或成員的給 `people`。
 - **編輯器問「變了沒」**：`view.changedAt(nodeId)` 回這個節點最後被改的版本（含倒回）。
