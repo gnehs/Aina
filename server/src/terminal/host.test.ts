@@ -507,6 +507,21 @@ sys.exit(0 if ctypes.CDLL(None).ptrace(16, pid, 0, 0) == 0 else 1)`,
       )
     })
 
+    test('where Aina is moves with its settings, and stays closed there even when opened and listed', async () => {
+      const there = `http://moved.test:${site.port}/x`
+      const all: Rules = {
+        sites: [`moved.test:${site.port}`],
+        opened: [{ host: 'moved.test', ports: [] }],
+      }
+      expect((await sh(A, get(there), all)).out).toBe('site /x')
+      await ask('configure', { set: {}, origins: `http://moved.test:${site.port}` })
+      expect((await sh(A, get(there), all)).out).toContain('Aina')
+      expect((await sh(A, get(`http://aina.test:3000/`), { sites: ['aina.test:3000'], opened: [] })).out).toContain(
+        'Aina',
+      )
+      await ask('configure', { set: {}, origins: '' })
+    })
+
     test('taking an address back cuts what is connected', async () => {
       const slow = Bun.serve({
         port: 0,
@@ -801,6 +816,24 @@ describe.skipIf(!able)('limits', () => {
     )
     expect((await ended(A, greedy)).end?.why).toBe('memory')
     expect((await t.link.ask('wait', { project: A, id: calm, ms: 0 })).value.end).toBeNull()
+    await t.stop()
+  }, 60_000)
+
+  test('told of a lower limit, what runs keeps the one it started with; a higher one holds at once', async () => {
+    const t = await started({ kept: 3 })
+    const { begin, ended } = toolsFor(t.link)
+    const tell = (set: Record<string, string>) => t.link.ask('configure', { set, origins: '' })
+    await tell({ 'terminal.commands': '2', 'terminal.memory_mb': '1024' })
+    const greedy = await begin(
+      A,
+      `python3 -c 'import time; b=bytearray(500_000_000); b[::4096]=b"x"*len(b[::4096]); time.sleep(4)'`,
+    )
+    await tell({ 'terminal.commands': '1', 'terminal.memory_mb': '128' })
+    expect(await failure(begin(A, 'true'))).toBe('busy')
+    expect((await ended(A, greedy)).end).toMatchObject({ why: 'exited', code: 0 })
+    await tell({ 'terminal.commands': '3' })
+    const both = [await begin(A, 'sleep 60'), await begin(A, 'sleep 60')]
+    expect(both.length).toBe(2)
     await t.stop()
   }, 60_000)
 

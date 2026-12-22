@@ -652,6 +652,51 @@ describe('addresses inside the network', () => {
   })
 })
 
+describe('the settings of the server', () => {
+  type Saved = { saved: boolean; warnings: { id: string }[] }
+  const change = (d: Awaited<ReturnType<typeof desk>>, changes: Record<string, string>, accept: string[] = []) =>
+    d.w.ok<Saved>(d.ann.session, 'admin.update_server_settings', { changes, accept })
+
+  test('switched off, what runs is counted first, then ended and written down; on again it works', async () => {
+    const d = await desk()
+    const { id } = valueIn(await d.run('sleep 60'))
+    const asked = await change(d, { 'terminal.on': 'off' })
+    expect([asked.saved, asked.warnings.map((w) => w.id)]).toEqual([false, ['commandsStop']])
+    expect(valueIn(await d.act('terminal.check', { id })).running).toBe(true)
+
+    expect((await change(d, { 'terminal.on': 'off' }, ['commandsStop'])).saved).toBe(true)
+    await until(() => d.program.calls.some((c) => c.name === 'stop_project'))
+    expect(messageOf(await d.run('ls'))).toContain('管理員沒有開啟終端機')
+    expect((await d.history(d.ann)).changes.some((c) => c.detail?.why === 'stopped')).toBe(true)
+
+    expect((await change(d, { 'terminal.on': 'on' }, ['macTerminal'])).saved).toBe(true)
+    expect(codeOf(await d.run('ls'))).toBe('ok')
+    d.w.close()
+  })
+
+  test('switched on, a program that failed its own check still offers nothing', async () => {
+    const d = await desk()
+    d.program.problem = 'not_apart'
+    await change(d, { 'terminal.on': 'off' })
+    await change(d, { 'terminal.on': 'on' }, ['macTerminal'])
+    expect(messageOf(await d.run('ls'))).toContain('隔離檢查沒有通過')
+    expect(d.program.calls.some((c) => c.name === 'run')).toBe(false)
+    d.w.close()
+  })
+
+  test('a changed limit is told to the program, and nothing it has no use for', async () => {
+    const d = await desk()
+    const { id } = valueIn(await d.run('sleep 60'))
+    await change(d, { 'terminal.memory_mb': '512', 'files.max_mb': '100' })
+    const told = () => d.program.calls.findLast((c) => c.name === 'configure')?.input
+    await until(() => told() !== undefined)
+    expect(told()?.set).toEqual({ 'terminal.memory_mb': '512' })
+    expect(d.program.stopped()).toEqual([])
+    expect(valueIn(await d.act('terminal.check', { id })).running).toBe(true)
+    d.w.close()
+  })
+})
+
 describe('watching live', () => {
   function screen(w: Awaited<ReturnType<typeof desk>>['w'], who: TestUser, project: string) {
     const seen = { state: null as State | null, shown: '', frames: 0, ended: null as string | null, old: '' }

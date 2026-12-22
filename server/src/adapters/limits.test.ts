@@ -107,7 +107,8 @@ test('behind a proxy nobody declared, the proxy’s address is not a switch for 
   expect(checked).toBe(150)
   expect((await login(viaProxy('198.51.100.20'), 'ann', password)).status).toBe(200)
   w.close()
-})
+  // About 150 argon2 checks run for real here too, see below.
+}, 30_000)
 
 test('with the proxy declared, each client behind it has its own address limit', async () => {
   const w = createWorld()

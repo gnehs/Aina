@@ -473,6 +473,21 @@ describe.skipIf(!exe)('browser program', () => {
     // Thirteen browsers are started and closed one after another.
   }, 180_000)
 
+  test('told of lower limits, an open browser stays open; the next one has to fit', async () => {
+    const tell = (set: Record<string, string>) => link.ask('configure', { set, origins: 'https://aina.test' })
+    const t = await open('/')
+    await tell({ 'browser.memory_mb': '512', 'browser.max': '1' })
+    await Bun.sleep(3_000)
+    expect((await link.ask('tabs', { profile })).value.running).toBe(true)
+    expect((await read(t.id)).text).toContain('小島咖啡')
+    const second = { profile: 'u_two/p_one', lane, tab: null, url: sites.url, person: false }
+    expect(await failure(link.ask('navigate', second))).toBe('busy')
+    await tell({})
+    expect(await failure(link.ask('navigate', second))).toBe('none')
+    await link.ask('close_lane', { profile: second.profile, lane })
+    await link.ask('sleep', { profile: second.profile })
+  })
+
   test('opens only the web: no files, no browser pages', async () => {
     for (const url of [
       'file:///etc/passwd',

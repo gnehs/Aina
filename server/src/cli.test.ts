@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
+import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { cleanupTempDirs, tempDir } from './testing/tmp'
 
@@ -113,3 +114,46 @@ test('a restart after the first account exists prints no setup link', async () =
   await Bun.sleep(300)
   expect(await again.stop()).not.toContain('/auth/setup/')
 }, 20_000)
+
+test('settings that keep everyone out are taken back by the command while the server runs', async () => {
+  const dir = tempDir('aina-cli-settings')
+  const server = await startServer(dir, /\/auth\/setup\/\S+\n/)
+  const answers = async () => (await fetch(`${server.base}/auth/methods`)).status
+  const becomes = async (status: number) => {
+    for (let i = 0; i < 100 && (await answers()) !== status; i++) await Bun.sleep(50)
+    return answers()
+  }
+  expect(await answers()).toBe(200)
+
+  const set = command(dir, '', 'settings', 'set', 'origins', 'https://typo.example')
+  expect([set.code, set.err]).toEqual([0, ''])
+  expect(await becomes(403)).toBe(403)
+
+  const listed = command(dir, '', 'settings')
+  expect(listed.out).toContain('https://typo.example')
+  const reset = command(dir, '', 'settings', 'reset', 'origins')
+  expect([reset.code, reset.err]).toEqual([0, ''])
+  expect(await becomes(200)).toBe(200)
+
+  for (const args of [
+    ['set', 'sso.client_secret', 'in-the-shell-history'],
+    ['set', 'files.max_mb', 'many'],
+    ['set', 'no.such', '1'],
+    ['reset', 'no.such'],
+  ]) {
+    const refused = command(dir, '', 'settings', ...args)
+    expect([args[1], refused.code]).toEqual([args[1], 1])
+    expect(refused.err).not.toContain('in-the-shell-history')
+  }
+  const log = await server.stop()
+  expect(log).not.toContain('in-the-shell-history')
+}, 30_000)
+
+test('the settings command neither needs the master key nor makes one', async () => {
+  const dir = tempDir('aina-cli-key')
+  const server = await startServer(dir, /\/auth\/setup\/\S+\n/)
+  await server.stop()
+  rmSync(join(dir, 'master.key'))
+  expect(command(dir, '', 'settings', 'reset', 'all').code).toBe(0)
+  expect(existsSync(join(dir, 'master.key'))).toBe(false)
+}, 30_000)
