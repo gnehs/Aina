@@ -7,10 +7,12 @@ WORKDIR /app
 COPY package.json bun.lock ./
 COPY server/package.json server/
 COPY sdk/package.json sdk/
+COPY ui/package.json ui/
 COPY web/package.json web/
 COPY patches patches
 RUN bun install --frozen-lockfile
 COPY web web
+COPY ui ui
 # The web app shares pure rules with the server (web/src imports from server/src).
 COPY server server
 RUN bun run build:web
@@ -22,9 +24,10 @@ WORKDIR /app
 COPY package.json bun.lock ./
 COPY server/package.json server/
 COPY sdk/package.json sdk/
+COPY ui/package.json ui/
 COPY web/package.json web/
 COPY patches patches
-RUN bun install --frozen-lockfile --production --filter @aina/server --filter @aina/sdk
+RUN bun install --frozen-lockfile --production --filter @aina/server --filter @aina/sdk --filter @aina/ui
 
 # The browser program and Chromium, for the `browser` service in compose.yaml. It holds one bundled
 # file of Aina's: no server code, no database code. Debian, because Chromium's sandbox, fonts and
@@ -80,6 +83,8 @@ COPY server server
 COPY --from=prod-deps /app/server/node_modules server/node_modules
 COPY sdk sdk
 COPY --from=prod-deps /app/sdk/node_modules sdk/node_modules
+COPY ui ui
+COPY --from=prod-deps /app/ui/node_modules ui/node_modules
 COPY --from=build /app/web/dist web/dist
 COPY docker-entrypoint.sh /usr/local/bin/
 RUN mkdir /data && chown 1000:1000 /data
@@ -103,6 +108,8 @@ COPY --from=prod-deps /app/server/node_modules server/node_modules
 # Bundled into agent-made pages, with the React they get.
 COPY sdk sdk
 COPY --from=prod-deps /app/sdk/node_modules sdk/node_modules
+COPY ui ui
+COPY --from=prod-deps /app/ui/node_modules ui/node_modules
 COPY --from=build /app/web/dist web/dist
 COPY docker-entrypoint.sh /usr/local/bin/
 RUN mkdir /data && chown 1000:1000 /data
