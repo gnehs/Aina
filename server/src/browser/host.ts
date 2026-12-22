@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync } from 'node:fs'
-import { join, resolve, sep } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import { cleanName } from '../core/filename'
 import type { OpenedAddress } from '../core/reach'
 import { treeMemory } from '../programs/processes'
@@ -118,9 +118,11 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     return work(await ready(i.profile), turn)
   }
 
+  /** Where files wait that a page in this browser is given. */
+  const handover = (profile: string) => join(incoming, relative(config.users, folderOf(profile)))
   /** A handed-over file, by the id put_file gave. Nothing outside that folder can be named. */
-  const handedOver = (id: string) => {
-    const dir = resolve(incoming, id)
+  const handedOver = (profile: string, id: string) => {
+    const dir = resolve(handover(profile), id)
     if (!dir.startsWith(incoming + sep) || !/^[\w-]+$/.test(id)) throw new BrowserFailure('internal', 'file')
     const name = readFileSync(join(dir, '.name'), 'utf8')
     return join(dir, name)
@@ -147,7 +149,10 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     },
     icon: async (i) => ({ value: {}, body: chromeOf(i.profile).icon(i.icon) ?? Buffer.alloc(0) }),
     read: (i) => inTurn(i, (c, turn) => c.read(i.lane, turn, i.tab, i.from, i.limit)),
-    act: (i) => inTurn(i, (c, turn) => c.act(i.lane, turn, i.tab, i.action, i.pass, handedOver)),
+    act: (i) => {
+      const fileOf = (id: string) => handedOver(i.profile, id)
+      return inTurn(i, (c, turn) => c.act(i.lane, turn, i.tab, i.action, i.pass, fileOf))
+    },
     inspect: (i) => inTurn(i, (c, turn) => c.inspect(i.lane, turn, i.tab, i.ref)),
     screenshot: async (i) => {
       const { tab, jpeg } = await inTurn(i, (c, turn) => c.screenshot(i.lane, turn, i.tab))
@@ -202,16 +207,20 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       return {}
     },
     answer_chooser: async (i) => {
-      await chromeOf(i.profile).answerChooser(i.tab, i.files.map(handedOver))
+      await chromeOf(i.profile).answerChooser(
+        i.tab,
+        i.files.map((id) => handedOver(i.profile, id)),
+      )
       return {}
     },
     put_file: async (i, body) => {
       const id = i.id ?? randomUUID()
       if (i.id === null) {
-        mkdirSync(join(incoming, id), { mode: 0o700 })
-        await Bun.write(join(incoming, id, '.name'), cleanName(i.name))
+        const dir = join(handover(i.profile), id)
+        mkdirSync(dir, { recursive: true, mode: 0o700 })
+        await Bun.write(join(dir, '.name'), cleanName(i.name))
       }
-      appendFileSync(handedOver(id), body, { mode: 0o600 })
+      appendFileSync(handedOver(i.profile, id), body, { mode: 0o600 })
       return { id }
     },
     take_file: async (i) => {
@@ -235,6 +244,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     },
     wipe: async (i) => {
       await chromeOf(i.profile).wipe()
+      rmSync(handover(i.profile), { recursive: true, force: true })
       return {}
     },
   }

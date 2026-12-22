@@ -565,7 +565,12 @@ describe.skipIf(!exe)('browser program', () => {
   test('forgets everything when wiped', async () => {
     const t = await open('/session')
     expect((await read(t.id)).text).toContain('已登入')
+    await link.ask('put_file', { profile, id: null, name: '附件.txt' }, Buffer.from('hello'))
+    const handed = () =>
+      readdirSync(join(dir, 'users', '.incoming'), { recursive: true }).filter((f) => String(f).endsWith('附件.txt'))
+    expect(handed().length).toBeGreaterThan(0)
     await link.ask('wipe', { profile })
+    expect(handed()).toEqual([])
     expect(readdirSync(join(dir, 'users', 'u_one', 'browser', 'p_one'))).toEqual([])
     expect((await link.ask('tabs', { profile })).value.tabs).toEqual([])
     const again = await open('/account')
