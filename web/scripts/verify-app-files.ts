@@ -40,9 +40,9 @@ const AGENT = 'Rakazo'
 
 const { step, open, openTab, shot, finish } = createScript({
   name: 'app-files',
-  // On purpose: a browser that is offline, a piece at an old place, and writes that are refused.
+  // On purpose: a browser that is offline or loses an answer, a piece at an old place, and writes that are refused.
   expected:
-    /Failed to load resource: (the server responded with a status of (403|404|409)|net::ERR_INTERNET_DISCONNECTED)/,
+    /Failed to load resource: (the server responded with a status of (403|404|409)|net::ERR_(?:INTERNET_DISCONNECTED|CONNECTION_RESET))/,
   pictures: {
     wall: 'app-files-page',
     library: 'app-files-library',
