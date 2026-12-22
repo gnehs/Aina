@@ -7,7 +7,7 @@ type InputOf<A extends Name> = Omit<ActionContract[A]['input'], 'projectId'>
 type Failure = { code: ErrorCode; message: string; issues?: { path: string; message: string }[] }
 type Wire<T> = { ok: true; value: T; change?: ChangeReceipt } | { ok: false; error: Failure }
 
-class ApiError extends Error implements AinaError {
+export class ApiError extends Error implements AinaError {
   readonly code: ErrorCode
   readonly issues: { path: string; message: string }[]
   constructor(failure: Failure) {
