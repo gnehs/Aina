@@ -602,6 +602,7 @@ export const text = {
       keepMine: '保留我的',
       keepTheirs: '改用對方的',
       dismiss: '知道了',
+      copy: '複製',
     },
     jump: {
       gone: '找不到那一列，它可能已經被刪除。',

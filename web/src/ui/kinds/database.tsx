@@ -9,6 +9,7 @@ import { useRoute } from '../../state/router'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { useMediaQuery } from '../hooks'
+import { CopyField } from '../share/parts'
 import { ConfirmChange, OptionsDialog, type Pending } from './database/dialogs'
 import { CellInput, ChoicePanel, DatePanel, FullCell, isTyped, type Leave, TypedPanel } from './database/editors'
 import { ADD, type At, FOOT, Grid, type GridHandle, GUTTER, HEAD } from './database/Grid'
@@ -70,18 +71,20 @@ function Clash({ clash, session }: { clash: CellClash; session: TableSession }) 
     <li className="db-clash">
       <p className="db-clash-title">{c.title(clash.label || t.untitled, clash.column.name)}</p>
       <p>{!gone ? c.changed(clash.who) : theirs.gone === 'row' ? c.rowGone(clash.who) : c.columnGone}</p>
-      <dl className="db-clash-versions">
-        <div>
-          <dt>{c.mine}</dt>
-          <dd>{show(clash.mine)}</dd>
-        </div>
-        {gone ? null : (
+      {gone ? (
+        <CopyField label={c.mine} value={show(clash.mine)} copyLabel={c.copy} multiline />
+      ) : (
+        <dl className="db-clash-versions">
+          <div>
+            <dt>{c.mine}</dt>
+            <dd>{show(clash.mine)}</dd>
+          </div>
           <div>
             <dt>{c.theirs}</dt>
             <dd>{show(theirs.value)}</dd>
           </div>
-        )}
-      </dl>
+        </dl>
+      )}
       <div className="db-clash-actions">
         <button type="button" className="button small" onClick={() => session.resolve(clash, 'theirs')}>
           {gone ? c.dismiss : c.keepTheirs}
@@ -144,7 +147,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
         setBeside({ at, column, value })
         return void popovers.editor.open({ anchor: element })
       }
-      if (column.type === 'bool') return session.edit(at.row, column.id, value === true ? null : true, value)
+      if (column.type === 'bool') return session.edit(at.row, column, value === true ? null : true, value)
       const next = { at, column, value }
       if (isTyped(column) && !compact) return setInCell(next)
       setBeside(next)
@@ -184,7 +187,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
     })
   }
 
-  const store = (e: Editing, value: CellValue | null) => session.edit(e.at.row, e.column.id, value, e.value)
+  const store = (e: Editing, value: CellValue | null) => session.edit(e.at.row, e.column, value, e.value)
   const refused = (typed: string, why: string) =>
     notify(t.edit.notKept(typed.length > 40 ? `${typed.slice(0, 40)}…` : typed), { type: 'warning', description: why })
 
@@ -420,8 +423,9 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
         onRename={onRename}
         onOpen={onOpen}
         onClear={(at) => {
+          const column = columns.find((c) => c.id === at.col)
           const value = session.row(at.row)?.cells[at.col] ?? null
-          if (editable && value !== null) session.edit(at.row, at.col, null, value)
+          if (editable && column && value !== null) session.edit(at.row, column, null, value)
         }}
         onAddRow={() => addRow()}
         onResize={(columnId, width) => session.setView({ widths: { [columnId]: width } })}

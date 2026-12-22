@@ -442,7 +442,11 @@ export class TableSession {
       }
       if (!p.create && !p.move && p.cells.size === 0) this.pending.delete(id)
     }
-    if (fresh.length === 0) return
+    if (fresh.length) this.clash(fresh)
+  }
+
+  /** Puts these to the person, each in place of an earlier one about the same cell. */
+  private clash(fresh: readonly CellClash[]) {
     const again = (c: CellClash) => fresh.some((f) => f.rowId === c.rowId && f.column.id === c.column.id)
     this.set({ clashes: [...this.state.clashes.filter((c) => !again(c)), ...fresh] })
     void this.nameWriters(new Set(fresh.map((c) => c.rowId)))
@@ -472,28 +476,22 @@ export class TableSession {
   }
 
   /**
-   * One cell. `seen` is what the cell held when the person started on it: if someone else has changed
-   * it since, that shows up as a clash instead of being overwritten.
+   * One cell. `column` and `seen` are the column and what the cell held when the person started on it:
+   * if someone else has changed the cell or taken it away since, that shows up as a clash, with what was
+   * typed, instead of being overwritten or dropped.
    */
-  edit(rowId: string, columnId: string, value: CellValue | null, seen: CellValue | null) {
-    const now = this.withEdits(rowId)?.cells[columnId] ?? null
-    const column = this.columns.find((c) => c.id === columnId)
-    if (sameValue(value, seen) && this.withEdits(rowId)) return
-    if (!column || !this.withEdits(rowId) || (!sameValue(now, seen) && !sameValue(now, value))) {
-      const known = column ?? this.state.columns.find((c) => c.id === columnId)
-      if (!known) return
-      const gone = !column ? ('column' as const) : !this.withEdits(rowId) ? ('row' as const) : null
-      const clash: CellClash = {
-        rowId,
-        column: known,
-        label: this.labelOf(rowId),
-        mine: value,
-        theirs: gone ? { gone } : { value: now },
-        who: null,
-      }
-      this.set({ clashes: [...this.state.clashes, clash] })
+  edit(rowId: string, column: Column, value: CellValue | null, seen: CellValue | null) {
+    if (sameValue(value, seen)) return
+    const columnId = column.id
+    const row = this.withEdits(rowId)
+    const now = row?.cells[columnId] ?? null
+    const gone = !row ? 'row' : this.columns.some((c) => c.id === columnId) ? null : 'column'
+    if (gone || (!sameValue(now, seen) && !sameValue(now, value))) {
+      // Emptying a cell that is no longer there leaves nothing to tell.
+      if (gone && value === null) return
+      const theirs: CellClash['theirs'] = gone ? { gone } : { value: now }
+      this.clash([{ rowId, column, label: this.labelOf(rowId), mine: value, theirs, who: null }])
       this.keep()
-      void this.nameWriters(new Set([rowId]))
       return
     }
     const p = this.pendingFor(rowId)
@@ -743,7 +741,7 @@ export class TableSession {
     this.set({ clashes: this.state.clashes.filter((c) => c !== clash) })
     if (keep === 'theirs' || 'gone' in clash.theirs) return
     const now = this.withEdits(clash.rowId)?.cells[clash.column.id] ?? null
-    this.edit(clash.rowId, clash.column.id, clash.mine, now)
+    this.edit(clash.rowId, clash.column, clash.mine, now)
   }
 
   // The view and the columns
