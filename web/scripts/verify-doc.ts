@@ -38,7 +38,7 @@ const AGENT = 'Rakazo'
 
 /** Statuses the app gets on purpose: a conflict on save, a project one was removed from, a request while offline. */
 const EXPECTED =
-  /Failed to load resource: (the server responded with a status of (404|409)|net::ERR_INTERNET_DISCONNECTED)/
+  /Failed to load resource: (the server responded with a status of (401|404|409)|net::ERR_INTERNET_DISCONNECTED)/
 const ANN_PASSWORD = 'verify-only-password-1'
 const MING = { username: 'ming', displayName: '小明', password: 'verify-only-password-3' }
 
@@ -637,84 +637,112 @@ try {
     assert(final.includes('傍晚下山') && final.includes('和零錢'), `both edits are in the doc:\n${final}`)
   })
 
-  await step('小明打字打到一半被移出專案：沒存到的文字還在畫面上，說明原因，可以複製；換人登入就看不到', async () => {
-    const invite = await call<{ path: string }>(ann.page, 'admin.create_invite', {
-      username: MING.username,
-      isAdmin: false,
-    })
-    const ming = await open(browser)
-    try {
-      const page = ming.page
-      await ming.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE })
-      await page.goto(`${BASE}${invite.path}`)
-      await page.locator('input[name="displayName"]').fill(MING.displayName)
-      await page.locator('input[name="password"]').fill(MING.password)
-      await page.getByRole('button', { name: '用密碼建立帳號' }).click()
-      await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
-      const { members } = await call<{ members: { userId: string; username: string }[] }>(ann.page, 'members.add', {
-        projectId,
+  await step(
+    '小明打字打到一半被移出專案：沒存到的文字還在畫面上，說明原因，可以複製；換人登入就看不到，也不會用他的名義存',
+    async () => {
+      const invite = await call<{ path: string }>(ann.page, 'admin.create_invite', {
         username: MING.username,
-        role: 'use',
+        isAdmin: false,
       })
-      const added = members.find((m) => m.username === MING.username)
-      assert(added, '小明 is a member')
-      await page.goto(docUrl)
-      await page.locator('.doc-editor .bn-editor').waitFor()
-      await caretAtEnd(page, '日圓現金')
-      await page.keyboard.type('，')
-      const other = await ming.context.newPage()
-      await other.goto(docUrl)
-      await other.locator('.doc-editor .bn-editor').waitFor()
-      await caretAtEnd(other, '日圓現金')
-      await call(ann.page, 'members.remove', { projectId, userId: added.userId })
-      await Promise.all([page.keyboard.type('小明寫的一大段還沒存'), other.keyboard.type('另一個分頁')])
-      const card = page.locator('.stranded')
-      await card.waitFor({ timeout: 10000 })
-      const said = await card.textContent()
-      assert(said?.includes('行程') && said.includes('不在這個專案裡'), `says what and why: ${said}`)
-      const field = card.getByRole('textbox')
-      assert((await field.inputValue()).includes('小明寫的一大段還沒存'), 'the text is there')
-      await card.getByRole('button', { name: '複製文字' }).click()
-      await card.getByText('已複製').first().waitFor()
-      const copied = await page.evaluate(() => navigator.clipboard.readText())
-      assert(copied.includes('小明寫的一大段還沒存'), `on the clipboard: ${copied}`)
-      const bad = await checkIconsOpaque(page)
-      assert(bad.length === 0, bad.join('; '))
-      await page.waitForTimeout(4000)
-      assert(await card.isVisible(), 'still there after the app noticed')
-      await page
-        .getByRole('button', { name: '知道了' })
-        .click({ timeout: 1000 })
-        .catch(() => {})
-      await shot(page, 'stranded')
-      assert(!(await read()).markdown.includes('小明寫的'), 'nothing of it was saved')
-
-      await other.locator('.stranded').getByRole('button', { name: '不需要了' }).click({ timeout: 10000 })
-      await other.locator('.stranded').waitFor({ state: 'detached' })
-      await other.close()
-
-      await call(ann.page, 'account.set_password', { newPassword: ANN_PASSWORD })
-      const switchTo = async (username: string, password: string) => {
-        await page.getByRole('button', { name: /^帳號選單/ }).click()
-        await page.getByRole('menuitem', { name: '登出' }).click()
-        await page.getByLabel('帳號名稱').fill(username)
-        await page.getByLabel('密碼').fill(password)
-        await page.getByRole('button', { name: '登入', exact: true }).click()
+      const ming = await open(browser)
+      try {
+        const page = ming.page
+        await ming.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE })
+        await page.goto(`${BASE}${invite.path}`)
+        await page.locator('input[name="displayName"]').fill(MING.displayName)
+        await page.locator('input[name="password"]').fill(MING.password)
+        await page.getByRole('button', { name: '用密碼建立帳號' }).click()
         await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+        const { members } = await call<{ members: { userId: string; username: string }[] }>(ann.page, 'members.add', {
+          projectId,
+          username: MING.username,
+          role: 'use',
+        })
+        const added = members.find((m) => m.username === MING.username)
+        assert(added, '小明 is a member')
+        await page.goto(docUrl)
+        await page.locator('.doc-editor .bn-editor').waitFor()
+        await caretAtEnd(page, '日圓現金')
+        await page.keyboard.type('，')
+        const other = await ming.context.newPage()
+        await other.goto(docUrl)
+        await other.locator('.doc-editor .bn-editor').waitFor()
+        await caretAtEnd(other, '日圓現金')
+        await call(ann.page, 'members.remove', { projectId, userId: added.userId })
+        await Promise.all([page.keyboard.type('小明寫的一大段還沒存'), other.keyboard.type('另一個分頁')])
+        const card = page.locator('.stranded')
+        await card.waitFor({ timeout: 10000 })
+        const said = await card.textContent()
+        assert(said?.includes('行程') && said.includes('不在這個專案裡'), `says what and why: ${said}`)
+        const field = card.getByRole('textbox')
+        assert((await field.inputValue()).includes('小明寫的一大段還沒存'), 'the text is there')
+        await card.getByRole('button', { name: '複製文字' }).click()
+        await card.getByText('已複製').first().waitFor()
+        const copied = await page.evaluate(() => navigator.clipboard.readText())
+        assert(copied.includes('小明寫的一大段還沒存'), `on the clipboard: ${copied}`)
+        const bad = await checkIconsOpaque(page)
+        assert(bad.length === 0, bad.join('; '))
+        await page.waitForTimeout(4000)
+        assert(await card.isVisible(), 'still there after the app noticed')
+        await page
+          .getByRole('button', { name: '知道了' })
+          .click({ timeout: 1000 })
+          .catch(() => {})
+        await shot(page, 'stranded')
+        assert(!(await read()).markdown.includes('小明寫的'), 'nothing of it was saved')
+
+        await other.locator('.stranded').getByRole('button', { name: '不需要了' }).click({ timeout: 10000 })
+        await other.locator('.stranded').waitFor({ state: 'detached' })
+        await other.close()
+
+        await call(ann.page, 'account.set_password', { newPassword: ANN_PASSWORD })
+        const logIn = async (page: Page, username: string, password: string) => {
+          await page.getByLabel('帳號名稱').fill(username)
+          await page.getByLabel('密碼').fill(password)
+          await page.getByRole('button', { name: '登入', exact: true }).click()
+          await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+        }
+        const switchTo = async (username: string, password: string) => {
+          await page.getByRole('button', { name: /^帳號選單/ }).click()
+          await page.getByRole('menuitem', { name: '登出' }).click()
+          await logIn(page, username, password)
+        }
+        await switchTo(MING.username, MING.password)
+        await card.waitFor()
+        await switchTo('ann', ANN_PASSWORD)
+        await page
+          .getByRole('button', { name: /^帳號選單/ })
+          .getByText('小安')
+          .waitFor()
+        await page.waitForTimeout(1000)
+        assert((await card.count()) === 0, 'the next person to log in to this tab does not see the text')
+
+        // The login is the whole browser's: 小明 logs in on another tab while 小安's stays open.
+        await call(ann.page, 'members.add', { projectId, username: MING.username, role: 'use' })
+        await page.goto(docUrl)
+        await page.locator('.doc-editor .bn-editor').waitFor()
+        const beside = await ming.context.newPage()
+        await beside.goto(`${BASE}/`)
+        await beside.getByRole('button', { name: /^帳號選單/ }).click()
+        await beside.getByRole('menuitem', { name: '登出' }).click()
+        await logIn(beside, MING.username, MING.password)
+        await caretAtEnd(page, '日圓現金')
+        await page.keyboard.type('小安在舊分頁打的')
+        await page.getByLabel('帳號名稱').waitFor({ timeout: 10000 })
+        assert(!(await read()).markdown.includes('小安在舊分頁打的'), 'not saved in the name of 小明')
+        await logIn(page, 'ann', ANN_PASSWORD)
+        const saved = async () => (await read()).markdown.includes('小安在舊分頁打的')
+        for (let i = 0; i < 50 && !(await saved()); i++) await page.waitForTimeout(100)
+        assert(await saved(), 'saved once 小安 is back')
+        const { changes } = await call<{ changes: { actor: { name: string } }[] }>(ann.page, 'history.list_changes', {
+          projectId,
+        })
+        assert(changes[0]?.actor.name === '小安', `written by ${changes[0]?.actor.name}`)
+      } finally {
+        await ming.close()
       }
-      await switchTo(MING.username, MING.password)
-      await card.waitFor()
-      await switchTo('ann', ANN_PASSWORD)
-      await page
-        .getByRole('button', { name: /^帳號選單/ })
-        .getByText('小安')
-        .waitFor()
-      await page.waitForTimeout(1000)
-      assert((await card.count()) === 0, 'the next person to log in to this tab does not see the text')
-    } finally {
-      await ming.close()
-    }
-  })
+    },
+  )
 
   await step('同一個分頁裡開過試算表再開文件、反過來也一樣：兩個都能編輯，文件的樣式不變，沒有 CSP 違規', async () => {
     const page = ann.page

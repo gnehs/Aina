@@ -3,6 +3,8 @@
  * Each success sets the login cookie; the caller then boots the workspace.
  */
 
+import { personHeader } from './client'
+
 export type Methods = {
   readonly password: boolean
   readonly passkey: boolean
@@ -33,7 +35,7 @@ async function post(path: string, body: unknown): Promise<Answer> {
   try {
     res = await fetch(path, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...personHeader() },
       credentials: 'same-origin',
       body: JSON.stringify(body),
     })

@@ -183,6 +183,12 @@ export function createHttpApp(deps: {
       if (secret) res.headers.append('set-cookie', `${loginCookie}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`)
       return { error: res }
     }
+    // Another tab logged someone else in: what this page still wants done must not be done in their name.
+    // The cookie stays, since the login is good; it is this page that has to be opened again.
+    const meant = request.headers.get('x-aina-user')
+    if (meant !== null && !(session.actor.kind === 'human' && session.actor.userId === meant)) {
+      return { error: failure('unauthenticated', text.errors.otherPerson, 401) }
+    }
     return { session }
   }
 

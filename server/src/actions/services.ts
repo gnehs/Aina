@@ -295,6 +295,7 @@ export function createServices(deps: ServiceDeps) {
     const user = aina.user(humanOf(session).userId) ?? fail.notFound()
     const reset = aina.unseenReset(user.id)
     return {
+      id: user.id,
       username: user.username,
       displayName: user.name,
       isAdmin: user.isAdmin,

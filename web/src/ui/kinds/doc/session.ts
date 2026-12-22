@@ -249,7 +249,8 @@ export class DocSession {
 
   private async failed(error: unknown): Promise<void> {
     const f = failureOf(error)
-    if (f.code === 'network') {
+    // Logged out, or someone else has logged in since: it waits here until the person is back.
+    if (f.code === 'network' || f.code === 'unauthenticated') {
       this.set({ save: { kind: 'offline' } })
       return this.retryLater()
     }
@@ -305,7 +306,7 @@ export class DocSession {
     })
   }
 
-  /** Called when the browser says it is back online. */
+  /** Called when the browser says it is back online, and when the doc is on screen again. */
   online() {
     this.stopRetry?.()
     this.stopRetry = null

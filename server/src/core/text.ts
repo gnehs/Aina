@@ -10,6 +10,7 @@ export const text = {
     conflict: '你讀取之後，有人改過這些內容。請重新讀取，依現在的內容再送一次',
     undoConflict: '這些地方在那次修改之後又被改過。請逐一選擇要還原（revert）或保留（keep）後再送一次',
     unauthenticated: '需要登入，或 token 無效',
+    otherPerson: '這個瀏覽器已經改用另一個帳號登入',
     internal: '伺服器發生錯誤',
     unknownAction: '沒有這個動作',
     badOrigin: '請求的來源網站不符，已拒絕。請從 Aina 的網址操作',
