@@ -22,6 +22,7 @@ export function OpenAddresses() {
   const t = text.admin.addresses
   const [addresses, setAddresses] = useState<readonly Address[] | null>(null)
   const [portsWrong, setPortsWrong] = useState(false)
+  const [useMissing, setUseMissing] = useState(false)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     api.call('admin.list_open_addresses', {}).then((r) => setAddresses(r.addresses), reportFailure)
@@ -51,11 +52,16 @@ export function OpenAddresses() {
       formEl.querySelector<HTMLInputElement>('[name=ports]')?.focus()
       return
     }
+    const use = { browser: form.get('browser') === 'on', terminal: form.get('terminal') === 'on' }
+    setUseMissing(!use.browser && !use.terminal)
+    if (!use.browser && !use.terminal) {
+      formEl.querySelector<HTMLInputElement>('[name=browser]')?.focus()
+      return
+    }
     const input = {
       host: String(form.get('host') ?? ''),
       ports,
-      browser: form.get('browser') === 'on',
-      terminal: form.get('terminal') === 'on',
+      ...use,
     }
     if (await change(api.call('admin.open_address', input), t.opened)) formEl.reset()
   }
@@ -148,14 +154,23 @@ export function OpenAddresses() {
             {portsWrong ? t.portsWrong : t.portsHint}
           </small>
         </div>
-        <fieldset className="check-group">
+        <fieldset className="check-group" aria-describedby={`${id}-warning ${id}-use-wrong`}>
           <legend className="field-label">{t.usedBy}</legend>
           {uses.map((use) => (
-            <label key={use} className="check-row compact">
-              <input type="checkbox" name={use} defaultChecked />
-              <span>{t.uses[use]}</span>
+            <label key={use} className="check-row">
+              <input type="checkbox" name={use} onChange={() => setUseMissing(false)} />
+              <span>
+                {t.uses[use]}
+                <small className="field-hint">{t.reach[use]}</small>
+              </span>
             </label>
           ))}
+          <small className="field-hint" id={`${id}-warning`}>
+            {t.warning}
+          </small>
+          <small className="field-error" id={`${id}-use-wrong`} aria-live="polite">
+            {useMissing ? t.usedByWrong : null}
+          </small>
         </fieldset>
         <div className="form-actions">
           <button type="submit" className="button primary" disabled={busy}>

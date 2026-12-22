@@ -276,14 +276,14 @@
 }
 
 .check-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 12px;
+  display: grid;
+  gap: 8px;
   margin: 0;
   padding: 0;
   border: 0;
 
   & legend {
+    margin-bottom: 6px;
     padding: 0;
   }
 }
