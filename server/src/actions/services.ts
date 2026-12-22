@@ -12,7 +12,7 @@ import {
   type Via,
 } from '../core/actor'
 import type { ChangeDetail, ChangeRecord } from '../core/change'
-import { fail } from '../core/errors'
+import { type ChangeReceipt, fail } from '../core/errors'
 import {
   type InviteId,
   type LoginId,
@@ -685,6 +685,18 @@ export function createServices(deps: ServiceDeps) {
     },
     rewind: (h: Handle<'manage', 'owner'>, meta: WriteMeta, id: RestorePointId) => snapshots.rewind(h, meta, id),
     remove: (h: Handle<'manage', 'owner'>, id: string) => snapshots.remove(h, id),
+    /** Runs one write with a restore point made just before it, kept only if the write changed something. */
+    around<T extends { readonly receipt: ChangeReceipt | null }>(h: WriteHandle, meta: WriteMeta, write: () => T): T {
+      const point = snapshots.create(h, { kind: 'auto', cause: 'before_schema_change', by: meta.actor })
+      let kept = false
+      try {
+        const result = write()
+        kept = result.receipt !== null
+        return result
+      } finally {
+        if (!kept) snapshots.remove(h, point.id)
+      }
+    },
   }
 
   const sharing = createSharing({

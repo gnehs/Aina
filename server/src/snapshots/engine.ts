@@ -15,7 +15,8 @@ import { type Db, openDb } from '../store/sqlite'
 import { ensurePointSchema, extract, ingest, pageSizeOf, storedPointIds, sweep } from './points'
 
 export type RestorePointKind = 'manual' | 'auto'
-export type RestorePointCause = 'manual' | 'hourly' | 'before_rewind' | 'before_retire' | 'before_migration'
+export type RestorePointCause =
+  'manual' | 'hourly' | 'before_rewind' | 'before_retire' | 'before_migration' | 'before_schema_change'
 
 export type RestorePoint = {
   readonly id: RestorePointId

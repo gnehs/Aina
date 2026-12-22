@@ -143,7 +143,11 @@ export function createInvoke(deps: {
           // Opened again after any await, so a grant revoked while preparing still stops the write.
           const h = def.prepare ? deps.gate.open(session, projectId, need) : early
           if (!h.ok) return h
-          const { value, receipt } = commit(h.value, v.meta, basis, (tx) => def.run(tx, args, prepared))
+          const write = () => commit(h.value, v.meta, basis, (tx) => def.run(tx, args, prepared))
+          const guarded = !v.meta.dryRun && def.restorePointBefore?.(h.value.view(), args)
+          const { value, receipt } = guarded
+            ? deps.services.project.restorePoints.around(h.value, v.meta, write)
+            : write()
           if (receipt) deps.services.project.lifecycle.keepEditedDraft(session, projectId, v.meta)
           return receipt ? { ok: true, value, change: receipt } : { ok: true, value }
         }
