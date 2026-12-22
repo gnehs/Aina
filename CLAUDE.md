@@ -15,7 +15,7 @@
 | `bun run build:web` | 建置前端到 `web/dist`，`server/src/main.ts` 會直接提供這些檔案 |
 | `bun run --cwd server start` | 啟動伺服器（`AINA_DATA` 指定資料夾，`PORT` 預設 3000，`AINA_ORIGIN` 是對外網址）。全新資料夾會在啟動紀錄印出建立第一個管理員的連結 |
 | `bun run --cwd server login-link <帳號名稱>` | 印出一次性登入連結，伺服器執行中也能用。新指令加在 `server/src/cli.ts` 的指令表 |
-| `bun run --cwd web dev` | Vite 開發伺服器（http://localhost:5173），把 `/api`、`/auth`、`/mcp`、`/healthz`、`/git`、`/app/` 轉給 `AINA_BACKEND`（預設 http://localhost:3000）。後端一定要用 `AINA_ORIGIN=http://localhost:5173 bun run --cwd server start` 起：伺服器只回應 `AINA_ORIGIN` 的網址（沒設時只有 `localhost:<PORT>`），印出的登入連結也才會指到開發伺服器 |
+| `bun run --cwd web dev` | Vite 開發伺服器（http://localhost:5173），把 `/api`、`/auth`、`/mcp`、`/healthz`、`/git`、`/app/`、`/hooks` 轉給 `AINA_BACKEND`（預設 http://localhost:3000）。後端一定要用 `AINA_ORIGIN=http://localhost:5173 bun run --cwd server start` 起：伺服器只回應 `AINA_ORIGIN` 的網址（沒設時只有 `localhost:<PORT>`），印出的登入連結也才會指到開發伺服器 |
 | `bun run --cwd web verify` | 建置前端，用全新的暫存資料夾啟動真的伺服器，以 headless Chromium 跑完整流程（桌面和手機、淺色和深色、兩個瀏覽器的版本衝突）。截圖在 `web/out/`，挑過的複製到 `docs/decisions/assets/web-shell-*.png`。第一次先 `bunx playwright install chromium` |
 | `bun run --cwd server test:terminal` | 在 Docker 裡用 `compose.yaml` 的同一組權限跑終端機的測試，包括 `bun run test` 會跳過的 Linux 隔離測試。要有 Docker，後面可以加 `bun test` 的參數，例如 `-t apart`。改到 `server/src/terminal/`、`server/src/programs/` 或 `compose.yaml` 的 `terminal` 時要跑 |
 | `bun run --cwd server test:confined` | 在 Docker 裡用 `aina` 和 `single` 兩種映像、最少的權限，跑子程序的隔離測試和所有在子程序裡做的功能。要有 Docker，後面可以加 `bun test` 的參數。有測試被跳過就算失敗。改到 `server/src/isolate/`、任何 `*child.ts` 或 `Dockerfile` 時要跑 |
@@ -45,6 +45,7 @@ server/src/
   kinds/       內容種類，一種一個資料夾
   imports/     把檔案庫的檔案變成試算表、資料庫或文件。別人的檔案只在 imports/child.ts 的子程序裡打開
   exports/     把節點存成 xlsx、csv、docx、md，在 exports/child.ts 的子程序裡產生
+  automation/  排程、webhook 和密鑰的動作。怎麼跑、怎麼往外送在 actions/automation.ts、secrets.ts 和 outbound.ts，見 docs/decisions/21-automation.md
   programs/    瀏覽器和終端機程式共用的：socket 協定、唯一出口的 proxy、內網位址的判斷、程序清單
   browser/     瀏覽器程式：另一個程序，跑 Chromium。權限、暫停和核准在 actions/browser.ts，見 docs/decisions/11-browser.md
   terminal/    終端機程式：另一個程序，替每個專案跑指令並隔開它們（Linux 用系統使用者和 namespace，macOS 用 sandbox-exec）。權限和紀錄在 actions/terminal.ts，見 docs/decisions/16-terminal.md
