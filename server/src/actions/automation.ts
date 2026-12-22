@@ -128,7 +128,10 @@ export function createAutomation(deps: {
   const isoNow = () => deps.now().toISOString()
   const arrivals = createWindow(automationPolicy.hooksPerMinute, minute)
   const byHand = createWindow(automationPolicy.byHand.max, automationPolicy.byHand.ms)
-  const sending = new Map<RunId, { readonly project: ProjectId; readonly done: Promise<void> }>()
+  const sending = new Map<
+    RunId,
+    { readonly project: ProjectId; readonly stop: AbortController; readonly done: Promise<void> }
+  >()
   /** No more is begun. What is out may still end. */
   let stopping = false
   /** The databases are gone. */
@@ -221,11 +224,12 @@ export function createAutomation(deps: {
       const here = busy.get(projectId) ?? 0
       if (here >= automationPolicy.sendingPerProject || !store.begin(id)) continue
       busy.set(projectId, here + 1)
-      const done = attempt(id)
+      const stop = new AbortController()
+      const done = attempt(id, stop.signal)
         .finally(() => sending.delete(id))
         .then(start)
         .catch((e) => deps.log(`automation run ${id}`, e))
-      sending.set(id, { project: projectId, done })
+      sending.set(id, { project: projectId, stop, done })
     }
   }
 
@@ -241,14 +245,14 @@ export function createAutomation(deps: {
 
   const failed = (problem: RunProblem) => ({ state: 'failed', problem, status: null, response: null }) as const
 
-  async function attempt(id: RunId) {
+  async function attempt(id: RunId, stop: AbortSignal) {
     const run = store.run(id)
     const t = run && store.trigger(run.triggerId)
     if (!run || !t) return
     const why = standing(t)
     if (why) return store.end(id, { ...failed(why), at: isoNow() })
     failpoint('run.begun')
-    const sent = await deliver(t, run)
+    const sent = await deliver(t, run, stop)
     failpoint('run.answered')
     if (!closed) settle(run, sent)
   }
@@ -296,7 +300,7 @@ export function createAutomation(deps: {
     }
   }
 
-  async function deliver(t: Trigger, run: Run): Promise<Sent> {
+  async function deliver(t: Trigger, run: Run, stop: AbortSignal): Promise<Sent> {
     const content = run.hasContent ? store.content(run.id) : null
     const { action } = t
     if (action.kind === 'wake') {
@@ -312,6 +316,7 @@ export function createAutomation(deps: {
         // Its owner named one address. An agent's token goes nowhere else, and neither does what it reads.
         mayGo: () => true,
         follow: false,
+        stop,
       })
     }
     const secret = action.secretId ? secretOf(t, action.secretId) : null
@@ -331,6 +336,7 @@ export function createAutomation(deps: {
       body,
       mayGo: (target) => approved(t.projectId, target) || (ready?.secret?.covers(target) ?? false),
       follow: true,
+      stop,
     })
     if (secret) secrets.noteUse(secret, { kind: 'trigger', name: t.name }, action.method, action.url, sent)
     return sent
@@ -843,6 +849,12 @@ export function createAutomation(deps: {
         aina.transaction(() => {
           for (const t of before) store.saveTrigger(t)
         })
+    },
+    /** After the project was deleted: its triggers and runs went with it, and what is being sent ends here. */
+    async forget(id: ProjectId) {
+      const out = [...sending.values()].filter((s) => s.project === id)
+      for (const { stop } of out) stop.abort()
+      await Promise.all(out.map((s) => s.done))
     },
   }
 

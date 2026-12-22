@@ -635,6 +635,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 336. **平台自己往外送只有 `actions/outbound.ts` 一個出口。** 它用 `programs/dial.ts`：名稱解析一次、每個位址都檢查、連的就是檢查過的那個。瀏覽器和終端機的 proxy 也改用同一份。轉址由它自己走，每一步重新檢查位址，並問呼叫的人那個網站准不准。
 337. **`forbidden` 和 `not_found` 照 `Gate` 的規則分。** 看得到專案但權限不夠是 `forbidden`，看不到專案是 `not_found`。自動化沒有另外一套。
 338. **webhook 不經過 `invoke`。** 送來的人沒有身分，也就沒有 `Session`。`adapters/http.ts` 的 `/hooks` 直接交給 `automation.hook`，它只會存下內容和排一筆執行，碰不到專案資料。
+339. **往外送的請求一定要帶 `stop`（`actions/outbound.ts`）。** 型別上是必填，新的呼叫者才會想到誰能中止它。逾時和中止走同一個 signal，連 TLS 交握到一半也會關掉連線；原本逾時只停止等待，交握不回應的連線會一直留著。
 
 ### 找回一份舊內容（決定 35）
 

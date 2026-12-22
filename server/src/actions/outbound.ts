@@ -4,7 +4,7 @@
  * connection is made here from an address that was checked (programs/dial.ts), and HTTP is spoken over it.
  */
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http'
-import type { Socket } from 'node:net'
+import { isIP, type Socket } from 'node:net'
 import { connect as tlsConnect } from 'node:tls'
 import type { SendProblem } from '../core/automation'
 import type { OpenedAddress, Refusal, Target } from '../core/reach'
@@ -34,6 +34,8 @@ export type OutRequest = {
   /** Asked before every hop, about the host alone. */
   mayGo(target: Target): boolean
   readonly follow: boolean
+  /** Ends it at once, wherever it is: the connection closes and it counts as broken. */
+  readonly stop: AbortSignal
 }
 export type Answer = {
   readonly status: number
@@ -90,9 +92,11 @@ const shownHeaders = ['content-type', 'location', 'link', 'retry-after']
 const isCertificate = (e: Error & { code?: string }) =>
   /CERT|SELF_SIGNED|ALTNAME|UNABLE_TO|certificate/i.test(`${e.code ?? ''} ${e.message}`)
 
-function secured(socket: Socket, servername: string): Promise<Socket> {
+function secured(socket: Socket, host: string): Promise<Socket> {
   return new Promise((resolve, reject) => {
-    const tls = tlsConnect({ socket, servername, ALPNProtocols: ['http/1.1'] })
+    // An address may not be a server name. The certificate is checked against `host` either way.
+    const named = isIP(host) ? {} : { servername: host }
+    const tls = tlsConnect({ socket, host, ...named, ALPNProtocols: ['http/1.1'] })
     tls.once('secureConnect', () => resolve(tls))
     tls.on('error', (e) => {
       socket.destroy()
@@ -120,6 +124,7 @@ type Hop = {
   readonly body: Uint8Array | null
 }
 
+/** `signal` ends it, and its reason is the `Failed` to answer with. */
 function speak(socket: Socket, hop: Hop, signal: AbortSignal) {
   type Read = { status: number; headers: IncomingHttpHeaders; bytes: Uint8Array; cut: boolean }
   return new Promise<Read>((resolve, reject) => {
@@ -127,8 +132,12 @@ function speak(socket: Socket, hop: Hop, signal: AbortSignal) {
       socket.destroy()
       reject(new Failed(problem, true))
     }
-    if (signal.aborted) return failed('timeout')
-    signal.addEventListener('abort', () => failed('timeout'), { once: true })
+    const ended = () => {
+      socket.destroy()
+      reject(signal.reason)
+    }
+    if (signal.aborted) return ended()
+    signal.addEventListener('abort', ended, { once: true })
     const req = httpRequest(
       {
         method: hop.method,
@@ -208,7 +217,7 @@ export function createOutbound(o: OutboundOptions) {
     },
   }
 
-  async function connect(url: URL, target: Target, withSecret: boolean): Promise<Socket> {
+  async function connect(url: URL, target: Target, withSecret: boolean, signal: AbortSignal): Promise<Socket> {
     const secure = url.protocol === 'https:'
     const dialed = await dial(target, withSecret && !secure ? wayInClear : way).catch((e) => {
       throw e instanceof Failed ? e : new Failed('unreachable', false)
@@ -217,16 +226,23 @@ export function createOutbound(o: OutboundOptions) {
     const { socket } = dialed
     // Until something listens, an error on it would end the process.
     socket.on('error', () => undefined)
+    // Also while TLS is being agreed on. Too late for anyone to use it, when it is over already.
+    if (signal.aborted) socket.destroy()
+    else signal.addEventListener('abort', () => socket.destroy(), { once: true })
     return secure ? secured(socket, target.host) : socket
   }
 
   async function send(r: OutRequest): Promise<Sent> {
-    const deadline = new AbortController()
-    const timer = setTimeout(() => deadline.abort(), o.timeoutMs ?? outboundPolicy.timeoutMs)
-    const overdue = new Promise<never>((_, reject) => {
-      deadline.signal.addEventListener('abort', () => reject(new Failed('timeout', false)), { once: true })
+    const end = new AbortController()
+    const { signal } = end
+    const ended = new Promise<never>((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
     })
-    overdue.catch(() => undefined)
+    ended.catch(() => undefined)
+    const timer = setTimeout(() => end.abort(new Failed('timeout', false)), o.timeoutMs ?? outboundPolicy.timeoutMs)
+    const stopped = () => end.abort(new Failed('broken', false))
+    if (r.stop.aborted) stopped()
+    else r.stop.addEventListener('abort', stopped, { once: true })
     const hide = (s: string) => r.mask?.hide(s) ?? s
     let host: string | null = null
     let reached = false
@@ -245,12 +261,11 @@ export function createOutbound(o: OutboundOptions) {
           ...Object.fromEntries(own),
           ...(secret ? { [secret.header]: secret.value } : {}),
         }
-        const connecting = connect(url, target, secret !== null)
-        // Too late for anyone to use it.
-        connecting.then((s) => deadline.signal.aborted && s.destroy()).catch(() => undefined)
-        const socket = await Promise.race([connecting, overdue])
+        const connecting = connect(url, target, secret !== null, signal)
+        connecting.catch(() => undefined)
+        const socket = await Promise.race([ended, connecting])
         reached = true
-        const answer = await speak(socket, { ...next, url, headers }, deadline.signal)
+        const answer = await speak(socket, { ...next, url, headers }, signal)
         const { status, bytes, cut } = answer
         const { location } = answer.headers
         if (r.follow && location && [301, 302, 303, 307, 308].includes(status)) {
@@ -262,18 +277,19 @@ export function createOutbound(o: OutboundOptions) {
         const said = decoded(bytes, answer.headers, cut)
         const shown = said === null ? null : hide(said)
         // A cut may go through the middle of the secret, and half of it would not be recognised.
-        const end = cut && shown !== null ? shown.length - (r.mask?.tail ?? 0) : undefined
+        const upTo = cut && shown !== null ? shown.length - (r.mask?.tail ?? 0) : undefined
         const about = shownHeaders.flatMap((h) => {
           const v = answer.headers[h]
           return typeof v === 'string' ? [[h, hide(v)] as const] : []
         })
-        return { ok: true, host, status, headers: Object.fromEntries(about), text: shown?.slice(0, end) ?? null, cut }
+        return { ok: true, host, status, headers: Object.fromEntries(about), text: shown?.slice(0, upTo) ?? null, cut }
       }
     } catch (e) {
       if (!(e instanceof Failed)) throw e
       return { ok: false, host, problem: e.problem, reached: e.reached || reached }
     } finally {
       clearTimeout(timer)
+      r.stop.removeEventListener('abort', stopped)
     }
   }
 
