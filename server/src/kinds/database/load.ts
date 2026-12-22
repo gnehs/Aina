@@ -32,13 +32,30 @@ export const loadColumns = (view: ReadView, nodeId: NodeId): StoredColumn[] =>
     .map((r) => ({ ...toColumn(r), pos: r.pos }))
     .sort(byPos)
 
-/** The one view, for now: the first by position. */
-export function loadView(view: ReadView, nodeId: NodeId): ViewRow {
-  const [first] = view
+/** The plain table every database starts with, and is shown as when undoing has left it no view at all. */
+const firstView = (nodeId: NodeId) => ({
+  node_id: nodeId,
+  view_id: 'view_table',
+  name: text.database.defaults.view,
+  type: 'table' as const,
+  config: JSON.stringify(emptyConfig),
+  pos: 'a1',
+})
+type StoredView = ReturnType<typeof firstView> | ViewRow
+
+/** Its views in order; never none. */
+export function loadViews(view: ReadView, nodeId: NodeId): readonly StoredView[] {
+  const views = view
     .list(dbViewsTable, { node_id: nodeId })
     .sort((a, b) => byPos({ id: a.view_id, pos: a.pos }, { id: b.view_id, pos: b.pos }))
-  if (!first) throw new Error('a database without a view')
-  return first
+  return views.length ? views : [firstView(nodeId)]
+}
+
+/** One view, or the first when none is named. */
+export function loadView(view: ReadView, nodeId: NodeId, viewId?: string): StoredView {
+  const views = loadViews(view, nodeId)
+  const found = viewId === undefined ? views[0] : views.find((v) => v.view_id === viewId)
+  return found ?? fail.invalid([{ path: 'viewId', message: text.database.issues.noView }])
 }
 
 export type LoadedRow = TableRow & { readonly rev: number }
@@ -63,7 +80,7 @@ export function initDatabase(tx: WriteTx, nodeId: NodeId): void {
   ])
 }
 
-/** A new database with these columns, its one view, and any rows it is made with. */
+/** A new database with these columns, its first view, and any rows it is made with. */
 export function startDatabase(
   tx: WriteTx,
   nodeId: NodeId,
@@ -72,14 +89,7 @@ export function startDatabase(
 ): void {
   const places = keysBetween(null, null, columns.length)
   for (const [i, c] of columns.entries()) putColumn(tx, nodeId, { ...c, pos: places[i] ?? '' })
-  tx.put(dbViewsTable, {
-    node_id: nodeId,
-    view_id: 'view_table',
-    name: text.database.defaults.view,
-    type: 'table',
-    config: JSON.stringify(emptyConfig),
-    pos: 'a1',
-  })
+  tx.put(dbViewsTable, firstView(nodeId))
   const pos = keysBetween(null, null, rows.length)
   for (const [i, cells] of rows.entries()) putRow(tx, nodeId, { id: newRowId(), pos: pos[i] ?? '', cells })
 }

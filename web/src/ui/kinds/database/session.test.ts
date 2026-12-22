@@ -95,6 +95,10 @@ async function setup(seed = 1) {
     },
     writeRows: async (input) => (await send('database.write_rows', { nodeId, ...input })).changeId,
     setView: async (input) => void (await send('database.set_view', { nodeId, ...input })),
+    async changeView(input) {
+      const r = await send<Output<'database.change_view'>>('database.change_view', { nodeId, ...input })
+      return { viewId: r.value.viewId, changeId: r.changeId }
+    },
     async changeSchema(input) {
       const r = await send<Output<'database.change_schema'>>('database.change_schema', { nodeId, ...input })
       return { effects: r.value.effects, changeId: r.changeId }
@@ -202,6 +206,30 @@ describe('one table, step by step', () => {
     expect(text(a, id)).toBe('鷹峯')
     expect(order()).not.toEqual(before)
     expect((await server()).rows.find((r) => r.id === id)?.cells[near]).toEqual([other])
+    close()
+  })
+
+  test('each view keeps what is changed in it, and one deleted under someone gives way to the first', async () => {
+    const { open, through, server, a, id, close } = await named('清水寺')
+    await through(a.changeView({ op: 'add', name: '沒有日期的', type: 'gallery' }))
+    const added = a.snapshot().viewId
+    a.setView({ filters: [{ column: 'col_date', op: 'not_empty' }] })
+    // Gone to another view before the change went out.
+    a.selectView('view_table')
+    expect(a.snapshot().rows.map((r) => r.id)).toEqual([id])
+    a.setView({ widths: { col_name: 300 } })
+    a.flush()
+    await through(a.save())
+    const b = await open()
+    b.selectView(added)
+    expect([b.snapshot().rows.length, b.snapshot().config.widths]).toEqual([0, {}])
+    await through(a.changeView({ op: 'delete', viewId: added }))
+    b.setView({ hidden: ['col_type'] })
+    b.flush()
+    await through(b.save())
+    expect([b.snapshot().viewId, b.snapshot().rows.length, b.snapshot().save.kind]).toEqual(['view_table', 1, 'saved'])
+    expect(b.unsaved()).toBe(false)
+    expect((await server()).views.map((v) => [v.id, v.config.widths])).toEqual([['view_table', { col_name: 300 }]])
     close()
   })
 

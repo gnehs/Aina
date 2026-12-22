@@ -3,7 +3,7 @@ import '../../styles/files.css'
 import { createMenuController } from '@ui-sdk/react/menu'
 import { createPopoverController, Popover, PopoverContent, PopoverTitle } from '@ui-sdk/react/popover'
 import { Upload } from 'lucide-react'
-import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { type DragEvent, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { familyOf } from '../../../../server/src/core/filetype'
 import {
   type CellValue,
@@ -13,10 +13,13 @@ import {
   isBlank,
   type Option,
   type Ref,
+  slotColumn,
+  slotsOf,
 } from '../../../../server/src/kinds/database/model'
 import { isReadOnly, type NodeId, type ProjectId } from '../../domain'
 import { notify, reportFailure, takeBack } from '../../state/feedback'
 import { receiveFiles } from '../../state/imports'
+import { rememberView } from '../../state/lastView'
 import { useRoute } from '../../state/router'
 import { addUploads, whenUploaded } from '../../state/uploads'
 import { useWorkspace, workspace } from '../../state/workspace'
@@ -24,26 +27,31 @@ import { text } from '../../text'
 import { carriesFiles, readDrop } from '../files/drop'
 import { Preview as FilePreview, type Previewed } from '../files/Preview'
 import { useMediaQuery } from '../hooks'
-import { CopyField } from '../share/parts'
+import { type CellActions, CellPanel, writable } from './database/CellPanel'
+import { CellClashCard, RowClashCard } from './database/clashes'
+import { today } from './database/dates'
 import { ConfirmChange, OptionsDialog, type Pending, RelateDialog } from './database/dialogs'
 import type { Leave, OpenEditor } from './database/editing'
-import { CellInput, ChoicePanel, DatePanel, FullCell, isTyped, TypedPanel } from './database/editors'
+import { CellInput, isTyped } from './database/editors'
+import { Gallery } from './database/Gallery'
 import { ADD, type At, FOOT, Grid, type GridHandle, GUTTER, HEAD } from './database/Grid'
 import { layoutFor } from './database/layout'
-import { FilePanel, filesIn, HeldFiles, LinkedRows, RelationPanel, refOfFile } from './database/linked'
+import { filesIn, refOfFile } from './database/linked'
+import { Month } from './database/Month'
 import { type ColumnAction, ColumnMenu, type RowAction, RowMenu, SummaryMenu } from './database/menus'
-import { fits } from './database/rules'
+import { type OpenRow, RowDialog } from './database/RowDialog'
 import {
-  type CellClash,
   type ColumnOp,
   clashKey,
   type Preview,
-  type RowClash,
   type TableSession,
   type TableState,
+  type ViewChange,
 } from './database/session'
 import { sessionFor } from './database/sessions'
+import { Timeline } from './database/Timeline'
 import { type DatabaseChoice, type Draft, draftFor, draftsOf, NewColumnForm, Toolbar } from './database/Toolbar'
+import { ViewTabs } from './database/ViewTabs'
 import { InProject } from './database/values'
 
 const t = text.database
@@ -91,82 +99,6 @@ function Status({ state, editable, onRetry }: { state: TableState; editable: boo
   )
 }
 
-/** What the person may still do with what they typed: put it in the cell, or copy it when it has no place there. */
-function CellClashCard({ clash, session }: { clash: CellClash; session: TableSession }) {
-  const c = t.clash
-  const { theirs, column } = clash
-  const show = (v: CellValue | null, of: Column) => cellText(v ?? undefined, of) || t.empty
-  const mine = show(clash.mine, column)
-  const why = () => {
-    if ('gone' in theirs) return theirs.gone === 'row' ? c.rowGone(clash.who) : c.columnGone
-    if (fits(clash.mine, column, theirs)) return c.changed(clash.who)
-    return theirs.column.type === column.type ? c.optionGone : c.retyped(t.types[theirs.column.type])
-  }
-  return (
-    <li className="db-clash">
-      <p className="db-clash-title">{c.title(clash.label || t.untitled, column.name)}</p>
-      <p>{why()}</p>
-      {'gone' in theirs || !fits(clash.mine, column, theirs) ? (
-        <>
-          <CopyField label={c.mine} value={mine} copyLabel={c.copy} multiline />
-          <div className="db-clash-actions">
-            <button type="button" className="button small" onClick={() => session.resolve(clash, 'theirs')}>
-              {c.dismiss}
-            </button>
-          </div>
-        </>
-      ) : (
-        <>
-          <dl className="db-clash-versions">
-            <div>
-              <dt>{c.mine}</dt>
-              <dd>{mine}</dd>
-            </div>
-            <div>
-              <dt>{c.theirs}</dt>
-              <dd>{show(theirs.value, theirs.column)}</dd>
-            </div>
-          </dl>
-          <div className="db-clash-actions">
-            <button type="button" className="button small" onClick={() => session.resolve(clash, 'theirs')}>
-              {c.keepTheirs}
-            </button>
-            <button type="button" className="button small primary" onClick={() => session.resolve(clash, 'mine')}>
-              {c.keepMine}
-            </button>
-          </div>
-        </>
-      )}
-    </li>
-  )
-}
-
-function RowClashCard({ clash, onKeep, onDelete }: { clash: RowClash; onKeep: () => void; onDelete: () => void }) {
-  const c = t.clash
-  return (
-    <li className="db-clash">
-      <p className="db-clash-title">{c.rowTitle(clash.label || t.untitled)}</p>
-      <p>{c.rowChanged(clash.who)}</p>
-      <dl className="db-clash-versions">
-        {clash.changed.map(({ column, value }) => (
-          <div key={column.id}>
-            <dt>{c.nowIs(column.name)}</dt>
-            <dd>{cellText(value ?? undefined, column) || t.empty}</dd>
-          </div>
-        ))}
-      </dl>
-      <div className="db-clash-actions">
-        <button type="button" className="button small" onClick={onKeep}>
-          {c.keepRow}
-        </button>
-        <button type="button" className="button small db-danger" onClick={onDelete}>
-          {c.deleteRow}
-        </button>
-      </div>
-    </li>
-  )
-}
-
 const deletedNotice = (rowId: string) => `deleted ${rowId}`
 
 /** The cell an editor is open for, and what was in it when it opened. */
@@ -186,6 +118,14 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
   const compact = useMediaQuery('(max-width: 640px), (pointer: coarse)')
   const layout = useMemo(() => layoutFor(compact), [compact])
   const shown = useMemo(() => columns.filter((c, i) => i === 0 || !config.hidden.includes(c.id)), [columns, config])
+
+  const view = state.views.find((v) => v.id === state.viewId)?.type ?? 'table'
+  const dateColumn = slotsOf[view].includes('date') ? slotColumn('date', config, columns) : undefined
+  const endColumn = view === 'timeline' ? slotColumn('end', config, columns) : undefined
+  const panelId = useId()
+  useEffect(() => {
+    if (state.viewId) rememberView(nodeId, state.viewId)
+  }, [nodeId, state.viewId])
 
   const grid = useRef<GridHandle>(null)
   const [popovers] = useState(() => ({
@@ -271,34 +211,64 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
   }
 
   const store = (e: Editing, value: CellValue | null) => session.edit(e.at.row, e.column, value, e.value)
-  const alsoPick = ({ at, column }: Editing, id: string) => {
-    const now = session.row(at.row)?.cells[column.id] ?? null
-    session.edit(at.row, column, column.type === 'multi' ? [...(now === null ? [] : idsOf(now)), id] : id, now)
+  const alsoPick = (rowId: string, column: Column, id: string) => {
+    const now = session.row(rowId)?.cells[column.id] ?? null
+    session.edit(rowId, column, column.type === 'multi' ? [...(now === null ? [] : idsOf(now)), id] : id, now)
   }
   const refused = (typed: string, why: string) =>
     notify(t.edit.notKept(typed.length > 40 ? `${typed.slice(0, 40)}…` : typed), { type: 'warning', description: why })
 
   /** Puts files in a cell once they are uploaded; each goes in as soon as it is there. */
-  const uploadTo = (at: At, column: Column, files: readonly File[]) => {
+  const uploadTo = (rowId: string, column: Column, files: readonly File[]) => {
     for (const id of addUploads(
       projectId,
       files.map((file) => ({ file, folder: '' })),
     )) {
       void whenUploaded(id).then((file) => {
         if (!file) return
-        const row = session.row(at.row)
+        const row = session.row(rowId)
         const live = session.snapshot().columns.find((c) => c.id === column.id)
         if (!row || live?.type !== 'file') return notify(t.links.uploadedLate(file.name), { type: 'warning' })
         session.pick(column.id, [refOfFile(file)])
         const now = row.cells[column.id] ?? null
         const named = session.snapshot().columns.find((c) => c.id === column.id) ?? live
-        session.edit(at.row, named, [...new Set([...idsOf(now ?? []), file.id])], now)
+        session.edit(rowId, named, [...new Set([...idsOf(now ?? []), file.id])], now)
       })
     }
   }
   const [previewing, setPreviewing] = useState<{ files: readonly Ref[]; at: string } | null>(null)
 
+  const actionsFor = (rowId: string, column: Column): CellActions => ({
+    onPick: session.pick,
+    onUpload: (files) => uploadTo(rowId, column, files),
+    onPreview: (files, at) => setPreviewing({ files, at }),
+    onCreate: (name) => createOption(column, name),
+    onCreatedLate: (id) => alsoPick(rowId, column, id),
+  })
+
+  const [opened, setOpened] = useState<OpenRow | null>(null)
+  const openRow = (rowId: string, columnId?: string) => {
+    const column = columns.find((c) => c.id === columnId)
+    const value = columnId ? (session.row(rowId)?.cells[columnId] ?? null) : null
+    setOpened({ rowId, field: column ? { column, value } : null })
+  }
+  /** Where a view goes by dates, a new row gets one, or it would not show. */
+  const addDated = (day: string) => {
+    const id = session.create(undefined)
+    if (dateColumn) session.edit(id, dateColumn, day, null)
+    openRow(id, columns[0]?.id)
+  }
+  const editDates = (rowId: string, dates: { start: string; end: string | null }) => {
+    const cells = session.row(rowId)?.cells ?? {}
+    if (dateColumn) session.edit(rowId, dateColumn, dates.start, cells[dateColumn.id] ?? null)
+    if (endColumn) session.edit(rowId, endColumn, dates.end, cells[endColumn.id] ?? null)
+  }
+
   const addRow = (after?: string | null) => {
+    if (view !== 'table') {
+      if (dateColumn) return addDated(today())
+      return openRow(session.create(undefined), columns[0]?.id)
+    }
     const id = session.create(after)
     const [first] = shown
     if (first) requestAnimationFrame(() => openAfterMove({ row: id, col: first.id }, true))
@@ -308,6 +278,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
     const [title] = columns
     const row = session.row(rowId)
     const name = title && row ? cellText(row.cells[title.id], title) : ''
+    setOpened(null)
     const undo = session.remove(rowId)
     notify(t.row.deleted(name.slice(0, 40)), {
       id: deletedNotice(rowId),
@@ -360,6 +331,12 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
     if (!done) return
     if (op.op === 'retype') undoable(t.columnMenu.retyped(column.name, t.types[op.type]), done.changeId)
     if (op.op === 'delete') undoable(t.columnMenu.deleted(column.name), done.changeId)
+  }
+
+  const changeView = async (change: ViewChange) => {
+    const name = change.op === 'delete' && state.views.find((v) => v.id === change.viewId)?.name
+    const done = await session.changeView(change)
+    if (done && name) undoable(t.views.deleted(name), done.changeId)
   }
 
   const onColumn = (action: ColumnAction, column: Column) => {
@@ -442,8 +419,9 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
     if (!jump.blockId.startsWith('row_')) return grid.current?.focus({ row: HEAD, col: jump.blockId })
     if (!first || !session.reveal(jump.blockId)) return notify(t.jump.gone, { type: 'warning' })
     setFlashing(jump.blockId)
+    if (view !== 'table') return setOpened({ rowId: jump.blockId, field: null })
     requestAnimationFrame(() => grid.current?.focus({ row: jump.blockId, col: first.id }))
-  }, [jump, nodeId, ready, session])
+  }, [jump, nodeId, ready, session, view])
   useEffect(() => {
     if (!flashing) return
     const timer = setTimeout(() => setFlashing(null), FLASH_MS)
@@ -455,7 +433,7 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
     void readDrop(data, '').then((picked) => {
       if (at && column)
         uploadTo(
-          at,
+          at.row,
           column,
           picked.map((p) => p.file),
         )
@@ -487,6 +465,23 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
   }
   const cancelBeside = () => popovers.editor.close()
   const filtered = config.filters.length > 0
+  const nothing = (
+    <>
+      <p>{filtered ? t.noMatches : editable ? t.noRows : t.noRowsReadOnly}</p>
+      {filtered ? (
+        <button type="button" className="button small" onClick={() => session.setView({ filters: [] })}>
+          {t.clearFilters}
+        </button>
+      ) : null}
+    </>
+  )
+  const laid = { rows, columns, editable, compact, onOpen: (rowId: string) => openRow(rowId) }
+  const addDateColumn = () => {
+    const names = new Set(columns.map((c) => c.name))
+    let name: string = t.types.date
+    for (let n = 2; names.has(name); n++) name = `${t.types.date} ${n}`
+    return session.change([{ op: 'add', name, type: 'date' }])
+  }
   return (
     <InProject value={projectId}>
       <section className="db" aria-label={t.label} {...fileDrop.props}>
@@ -500,6 +495,20 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
           </div>
         ) : null}
         <Toolbar
+          tabs={
+            <ViewTabs
+              views={state.views}
+              current={state.viewId}
+              columns={columns}
+              config={config}
+              editable={editable}
+              panelId={panelId}
+              onSelect={(viewId) => session.selectView(viewId)}
+              onChange={(change) => void changeView(change)}
+              onView={(patch) => session.setView(patch)}
+            />
+          }
+          fields={view === 'table' || view === 'gallery'}
           columns={columns}
           config={config}
           editable={editable}
@@ -526,73 +535,103 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
             )}
           </ul>
         ) : null}
-        <Grid
-          handle={grid}
-          columns={shown}
-          rows={rows}
-          total={state.total}
-          config={config}
-          layout={layout}
-          editable={editable}
-          busy={busy}
-          renaming={renaming}
-          flashing={flashing}
-          editing={cellThere ? (inCell?.at ?? null) : null}
-          marked={beside?.at ?? null}
-          editor={
-            inCell && cellThere ? (
-              <CellInput
-                key={`${inCell.at.row}:${inCell.at.col}`}
-                column={inCell.column}
-                value={inCell.value}
-                open={editorRef}
-                onCommit={(value, how) => {
-                  store(inCell, value)
-                  setInCell(null)
-                  leave(inCell.at, how)
-                }}
-                onCancel={() => {
-                  setInCell(null)
-                  grid.current?.focus(inCell.at)
-                }}
-                onRefused={refused}
-              />
-            ) : null
-          }
-          empty={
-            rows.length === 0 ? (
-              <div className="db-empty">
-                <p>{filtered ? t.noMatches : editable ? t.noRows : t.noRowsReadOnly}</p>
-                {filtered ? (
-                  <button type="button" className="button small" onClick={() => session.setView({ filters: [] })}>
-                    {t.clearFilters}
-                  </button>
-                ) : null}
-              </div>
-            ) : null
-          }
-          onRename={onRename}
-          onOpen={onOpen}
-          onClear={(at) => {
-            const column = columns.find((c) => c.id === at.col)
-            const value = session.row(at.row)?.cells[at.col] ?? null
-            if (editable && column && writable(column) && value !== null) session.edit(at.row, column, null, value)
-          }}
-          onFile={(at, fileId) => {
-            const column = columns.find((c) => c.id === at.col)
-            const files = column && filesIn(session.row(at.row)?.cells[at.col], column)
-            const file = files?.find((f) => f.id === fileId)
-            if (files && file && !file.file?.gone) return setPreviewing({ files, at: fileId })
-            const element = grid.current?.element(at)
-            if (element) openCell(at, element)
-          }}
-          onAddRow={() => addRow()}
-          onResize={(columnId, width) => session.setView({ widths: { [columnId]: width } })}
-          onMenu={(at, element) => {
-            if (at.row === HEAD || at.row === FOOT) onOpen(at, element)
-            else if (editable) void popovers.row.open({ payload: at.row, anchor: element })
-          }}
-        />
+        <div className="db-stage" id={panelId} role="tabpanel" aria-label={t.label}>
+          {view === 'table' ? (
+            <Grid
+              handle={grid}
+              columns={shown}
+              rows={rows}
+              total={state.total}
+              config={config}
+              layout={layout}
+              editable={editable}
+              busy={busy}
+              renaming={renaming}
+              flashing={flashing}
+              editing={cellThere ? (inCell?.at ?? null) : null}
+              marked={beside?.at ?? null}
+              editor={
+                inCell && cellThere ? (
+                  <CellInput
+                    key={`${inCell.at.row}:${inCell.at.col}`}
+                    column={inCell.column}
+                    value={inCell.value}
+                    open={editorRef}
+                    onCommit={(value, how) => {
+                      store(inCell, value)
+                      setInCell(null)
+                      leave(inCell.at, how)
+                    }}
+                    onCancel={() => {
+                      setInCell(null)
+                      grid.current?.focus(inCell.at)
+                    }}
+                    onRefused={refused}
+                  />
+                ) : null
+              }
+              empty={rows.length === 0 ? <div className="db-empty">{nothing}</div> : null}
+              onRename={onRename}
+              onOpen={onOpen}
+              onClear={(at) => {
+                const column = columns.find((c) => c.id === at.col)
+                const value = session.row(at.row)?.cells[at.col] ?? null
+                if (editable && column && writable(column) && value !== null) session.edit(at.row, column, null, value)
+              }}
+              onFile={(at, fileId) => {
+                const column = columns.find((c) => c.id === at.col)
+                const files = column && filesIn(session.row(at.row)?.cells[at.col], column)
+                const file = files?.find((f) => f.id === fileId)
+                if (files && file && !file.file?.gone) return setPreviewing({ files, at: fileId })
+                const element = grid.current?.element(at)
+                if (element) openCell(at, element)
+              }}
+              onAddRow={() => addRow()}
+              onResize={(columnId, width) => session.setView({ widths: { [columnId]: width } })}
+              onMenu={(at, element) => {
+                if (at.row === HEAD || at.row === FOOT) onOpen(at, element)
+                else if (editable) void popovers.row.open({ payload: at.row, anchor: element })
+              }}
+            />
+          ) : (view === 'calendar' || view === 'timeline') && !dateColumn ? (
+            <div className="db-needs">
+              <p>{t.views.needsDate}</p>
+              {editable ? (
+                <button type="button" className="button" onClick={() => void addDateColumn()}>
+                  {t.views.addDate}
+                </button>
+              ) : null}
+            </div>
+          ) : view === 'calendar' && dateColumn ? (
+            <Month
+              {...laid}
+              key={state.viewId}
+              column={dateColumn}
+              onDate={(rowId, value) => editDates(rowId, { start: value, end: null })}
+              onAdd={addDated}
+            />
+          ) : view === 'timeline' && dateColumn ? (
+            <Timeline
+              {...laid}
+              key={state.viewId}
+              start={dateColumn}
+              end={endColumn}
+              sorted={config.sorts.length > 0}
+              onDates={editDates}
+            />
+          ) : (
+            <Gallery
+              {...laid}
+              key={state.viewId}
+              projectId={projectId}
+              shown={shown}
+              cover={slotColumn('cover', config, columns)}
+            />
+          )}
+          {view !== 'table' && rows.length === 0 && (view === 'gallery' || filtered) ? (
+            <div className="db-needs">{nothing}</div>
+          ) : null}
+        </div>
 
         <Popover
           controller={popovers.editor}
@@ -618,76 +657,18 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
                 <PopoverTitle className={compact ? 'popover-title' : 'visually-hidden'}>
                   {t.edit.title(besideColumn.name)}
                 </PopoverTitle>
-                {besideColumn.type === 'relation' && (!editable || !writable(besideColumn)) ? (
-                  <LinkedRows projectId={projectId} column={besideColumn} value={beside.value} />
-                ) : besideColumn.type === 'file' && !editable ? (
-                  <HeldFiles
-                    projectId={projectId}
-                    column={besideColumn}
-                    value={beside.value}
-                    onPreview={(files, at) => setPreviewing({ files, at })}
-                  />
-                ) : !editable ? (
-                  <FullCell column={besideColumn} value={beside.value} />
-                ) : besideColumn.type === 'relation' ? (
-                  <RelationPanel
-                    key={`${beside.at.row}:${beside.at.col}`}
-                    projectId={projectId}
-                    column={besideColumn}
-                    value={beside.value}
-                    open={editorRef}
-                    onCommit={commitBeside}
-                    onCancel={cancelBeside}
-                    onRefused={refused}
-                    onPick={session.pick}
-                  />
-                ) : besideColumn.type === 'file' ? (
-                  <FilePanel
-                    key={`${beside.at.row}:${beside.at.col}`}
-                    projectId={projectId}
-                    column={besideColumn}
-                    value={beside.value}
-                    open={editorRef}
-                    onCommit={commitBeside}
-                    onCancel={cancelBeside}
-                    onRefused={refused}
-                    onPick={session.pick}
-                    onUpload={(files) => uploadTo(beside.at, besideColumn, files)}
-                    onPreview={(files, at) => setPreviewing({ files, at })}
-                  />
-                ) : isTyped(besideColumn) ? (
-                  <TypedPanel
-                    key={`${beside.at.row}:${beside.at.col}`}
-                    column={besideColumn}
-                    value={beside.value}
-                    open={editorRef}
-                    onCommit={commitBeside}
-                    onCancel={cancelBeside}
-                    onRefused={refused}
-                  />
-                ) : besideColumn.type === 'date' ? (
-                  <DatePanel
-                    key={`${beside.at.row}:${beside.at.col}`}
-                    column={besideColumn}
-                    value={beside.value}
-                    open={editorRef}
-                    onCommit={commitBeside}
-                    onCancel={cancelBeside}
-                    onRefused={refused}
-                  />
-                ) : (
-                  <ChoicePanel
-                    key={`${beside.at.row}:${beside.at.col}`}
-                    column={besideColumn}
-                    value={beside.value}
-                    open={editorRef}
-                    onCommit={commitBeside}
-                    onCancel={cancelBeside}
-                    onRefused={refused}
-                    onCreate={(name) => createOption(besideColumn, name)}
-                    onCreatedLate={(id) => alsoPick(beside, id)}
-                  />
-                )}
+                <CellPanel
+                  key={`${beside.at.row}:${beside.at.col}`}
+                  projectId={projectId}
+                  editable={editable}
+                  column={besideColumn}
+                  value={beside.value}
+                  open={editorRef}
+                  onCommit={commitBeside}
+                  onCancel={cancelBeside}
+                  onRefused={refused}
+                  actions={actionsFor(beside.at.row, besideColumn)}
+                />
               </>
             ) : null}
           </PopoverContent>
@@ -742,14 +723,25 @@ function Database({ projectId, nodeId, editable }: { projectId: ProjectId; nodeI
               void changeColumn(column, { op: 'retype', column: column.id, type: 'relation', database })
           }}
         />
+        <RowDialog
+          projectId={projectId}
+          open={opened}
+          row={opened && session.row(opened.rowId)}
+          columns={columns}
+          editable={editable}
+          editor={editorRef}
+          actionsFor={actionsFor}
+          onField={(columnId) => opened && openRow(opened.rowId, columnId ?? undefined)}
+          onEdit={(rowId, column, value, seen) => session.edit(rowId, column, value, seen)}
+          onRefused={refused}
+          onDelete={removeRow}
+          onClose={() => setOpened(null)}
+        />
         <CellFiles projectId={projectId} open={previewing} onStep={setPreviewing} />
       </section>
     </InProject>
   )
 }
-
-/** Whether what is in the column can be changed here: not when another table fills it, or what it points at is out of reach. */
-const writable = (c: Column) => !c.inverseOf && c.database !== null
 
 /** The project's databases, for a relation to point at: this one last, since pointing at itself is the rarer wish. */
 function useDatabases(projectId: ProjectId, nodeId: NodeId): readonly DatabaseChoice[] {
@@ -820,7 +812,9 @@ function useFileDropOnDatabase(editable: boolean, onDrop: (data: DataTransfer, a
         if (!carriesFiles(e.nativeEvent)) return
         e.preventDefault()
         e.dataTransfer.dropEffect = 'copy'
-        const el = (e.target as HTMLElement).closest<HTMLElement>('.db-body .db-cell[data-type="file"]')
+        const el = (e.target as HTMLElement).closest<HTMLElement>(
+          '.db-body .db-cell[data-type="file"], .db-card[data-at]',
+        )
         mark(el)
         setOver(!el)
       },

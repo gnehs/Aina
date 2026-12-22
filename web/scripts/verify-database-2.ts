@@ -2,7 +2,8 @@
  * Databases that know of one another, in headless Chromium against a real server. A column links costs
  * to sights: found by typing, followed to the row, seen from the other side, gone with a deleted row and
  * back with it. Files go into a cell from the disk, the library and by dropping them there, and open in
- * the preview; a deleted one says so.
+ * the preview; a deleted one says so. The same rows on a calendar, a timeline and a wall of cards, each
+ * with its own filter; dragging, or the keyboard, changes the dates; two people have one view each open.
  *
  * Screenshots go to web/out/database-2/, the chosen ones to docs/decisions/assets/database-2-*.png. Exits
  * non-zero on any failed step or console error (CSP violations included).
@@ -38,6 +39,12 @@ const PUBLISH: Record<string, string> = {
   files: 'database-2-files',
   'file-preview': 'database-2-file-preview',
   'mobile-relation': 'database-2-mobile-relation',
+  calendar: 'database-2-calendar',
+  timeline: 'database-2-timeline',
+  gallery: 'database-2-gallery',
+  row: 'database-2-row',
+  'mobile-calendar': 'database-2-mobile-calendar',
+  'mobile-gallery': 'database-2-mobile-gallery',
 }
 
 type StepResult = { step: string; ok: boolean; detail?: string }
@@ -539,6 +546,227 @@ try {
           .filter((x) => x.h < 43.5 || x.right > window.innerWidth),
       )
       assert(small.length === 0, JSON.stringify(small))
+      const bad = await checkIconsOpaque(page)
+      assert(bad.length === 0, bad.join('; '))
+    } finally {
+      await phone.close()
+    }
+  })
+
+  const month = await ann.page.evaluate(() => new Date().toLocaleDateString('sv').slice(0, 7))
+  const on = (day: number) => `${month}-${String(day).padStart(2, '0')}`
+  let trip = ''
+  let stops: string[] = []
+  const stop = async (i: number) => (await query(trip)).rows.find((r) => r.rowId === stops[i])?.cells ?? {}
+  const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true })
+  const addView = async (page: Page, type: string) => {
+    await page.getByRole('button', { name: '新增檢視' }).click()
+    await pick(page, type)
+    await page.locator('.db-tab[aria-selected="true"]', { hasText: type }).waitFor()
+  }
+  const drag = async (page: Page, from: Locator, dx: number, dy: number, at: 'middle' | 'end' = 'middle') => {
+    const box = await from.boundingBox()
+    assert(box, 'something to drag')
+    const [x, y] = [at === 'end' ? box.x + box.width - 2 : box.x + Math.min(30, box.width / 2), box.y + box.height / 2]
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 4 })
+    await page.mouse.move(x + dx, y + dy, { steps: 4 })
+  }
+
+  await step('月曆：新增後照日期欄排好；拖到別天就改日期，時間留著；鍵盤也能改', async () => {
+    const { page } = ann
+    current = page
+    trip = (await createNode('database', '行程')).id
+    await act('database.change_schema', {
+      nodeId: trip,
+      ops: [
+        { op: 'add', name: '到', type: 'date' },
+        { op: 'add', name: '照片', type: 'file' },
+      ],
+    })
+    stops = await write(
+      trip,
+      { 名稱: '搭新幹線', 日期: `${on(7)}T09:30`, 類別: '交通' },
+      { 名稱: '清水寺', 日期: on(8), 到: on(10), 類別: '景點' },
+      { 名稱: '嵐山竹林', 日期: on(9), 到: on(9), 類別: '景點' },
+      { 名稱: '住町家', 日期: on(8), 到: on(13), 類別: '住宿' },
+      { 名稱: '錦市場', 日期: on(8), 類別: '美食' },
+      { 名稱: '抹茶', 日期: on(8), 類別: '美食' },
+      { 名稱: '和服體驗', 日期: on(8), 類別: '景點' },
+      { 名稱: '還沒決定' },
+    )
+    await page.goto(url(trip))
+    await grid(page).waitFor()
+    await addView(page, '月曆')
+    const event = page.locator('.db-event', { hasText: '搭新幹線' })
+    const cellOf = async (day: number) =>
+      (await page.locator(`[data-day="${on(day)}"]`).boundingBox()) ?? { x: 0, y: 0 }
+    await page.getByRole('button', { name: '1 列沒有日期' }).waitFor()
+    const [a, b] = [await cellOf(7), await cellOf(17)]
+    await event.first().waitFor()
+    await drag(page, event, b.x - a.x, b.y - a.y)
+    await page.locator(`[data-day="${on(17)}"][data-over]`).waitFor()
+    await shot(page, 'calendar-drag')
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    assert((await page.getByRole('dialog').count()) === 0, 'calling it off is not a click')
+    await drag(page, event, b.x - a.x, b.y - a.y)
+    await page.mouse.up()
+    await page.locator(`[data-day="${on(17)}"]`, { hasText: '搭新幹線' }).waitFor()
+    await saved(page)
+    assert((await stop(0)).日期 === `${on(17)}T09:30`, JSON.stringify(await stop(0)))
+    await event.focus()
+    await page.keyboard.press('Shift+ArrowRight')
+    await page.locator(`[data-day="${on(18)}"]`, { hasText: '搭新幹線' }).waitFor()
+    assert(await event.evaluate((el) => el === document.activeElement), 'the focus goes along')
+    await page.getByRole('status').getByText('「搭新幹線」改到').waitFor()
+    await page.locator('.db-day-more').click()
+    await page.locator('.db-row-list').getByText('抹茶').waitFor()
+    await page.keyboard.press('Escape')
+    await shot(page, 'calendar')
+  })
+
+  await step('在月曆的某一天新增一列：帶著那天的日期，一欄一欄往下填', async () => {
+    const { page } = ann
+    const day = page.locator(`[data-day="${on(22)}"]`)
+    await day.hover()
+    await day.getByRole('button', { name: /新增一列/ }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('textbox').fill('回程')
+    await page.keyboard.press('Tab')
+    await until('on to the next column', async () => (await dialog.getByRole('textbox').inputValue()) === on(22))
+    await shot(page, 'row-date')
+    await page.keyboard.press('Escape')
+    await dialog.getByRole('button', { name: '關閉' }).waitFor()
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'detached' })
+    await day.getByText('回程').waitFor()
+    await saved(page)
+    const { rows } = await query(trip)
+    assert(
+      rows.some((r) => r.cells.名稱 === '回程' && r.cells.日期 === on(22)),
+      JSON.stringify(rows),
+    )
+  })
+
+  await step('時間軸：拖整條改兩個日期，拖尾端只改結束', async () => {
+    const { page } = ann
+    await addView(page, '時間軸')
+    await page.getByText('日', { exact: true }).click()
+    const bar = page.locator('.db-bar', { hasText: '清水寺' })
+    await page.locator('.db-line').first().waitFor()
+    const go = page.getByRole('button', { name: /^捲到「清水寺」/ })
+    if (await go.count()) await go.click()
+    await drag(page, bar, 44 * 2, 0)
+    await shot(page, 'timeline-drag')
+    await page.mouse.up()
+    await saved(page)
+    await until('both dates', async () => (await stop(1)).日期 === on(10) && (await stop(1)).到 === on(12))
+    await drag(page, bar, 44, 0, 'end')
+    await page.mouse.up()
+    await until('the end only', async () => (await stop(1)).日期 === on(10) && (await stop(1)).到 === on(13))
+    assert((await page.getByRole('dialog').count()) === 0, 'a drag is not a click')
+    await page.getByText('週', { exact: true }).click()
+    await shot(page, 'timeline')
+    await tab(page, '月曆').click()
+    await page.locator(`[data-day="${on(10)}"]`, { hasText: '清水寺' }).waitFor()
+  })
+
+  await step('圖庫：用檔案欄當封面；卡片點開看得到全部欄位，也能直接改', async () => {
+    const { page } = ann
+    const { files } = await call<{ files: { id: string; name: string }[] }>(page, 'files.list', {
+      projectId,
+      limit: 100,
+    })
+    const file = (name: string) => files.find((f) => f.name === name)?.id ?? ''
+    await act('database.write_rows', {
+      nodeId: trip,
+      rows: [
+        { rowId: stops[1], cells: { 照片: [file('鳥居.png')] } },
+        { rowId: stops[4], cells: { 照片: [file('門票收據.txt')] } },
+      ],
+    })
+    await addView(page, '圖庫')
+    const card = page.locator('.db-card', { hasText: '清水寺' })
+    await until('the picture', () =>
+      card.locator('.db-cover img').evaluate((el) => (el as HTMLImageElement).naturalWidth > 0),
+    )
+    await shot(page, 'gallery')
+    await card.click()
+    const dialog = page.getByRole('dialog', { name: '清水寺' })
+    await dialog.getByRole('button', { name: /類別/ }).click()
+    await dialog.getByRole('option', { name: '住宿' }).click()
+    await dialog.getByRole('button', { name: /類別.*住宿/ }).waitFor()
+    await shot(page, 'row')
+    await dialog.getByRole('button', { name: '關閉' }).click()
+    await saved(page)
+    assert((await stop(1)).類別 === '住宿', JSON.stringify(await stop(1)))
+  })
+
+  await step('兩個人：各看各的檢視，篩選各自獨立；正在看的被刪掉就回第一個，復原後又在', async () => {
+    const { page } = ann
+    await act('database.set_view', {
+      nodeId: trip,
+      viewId: 'view_table',
+      config: { filters: [{ column: 'col_date', op: 'empty' }] },
+    })
+    const other = await open(browser, { state: await ann.context.storageState() })
+    try {
+      await other.page.goto(url(trip))
+      await tab(other.page, '圖庫').click()
+      await tab(page, '表格').click()
+      await until('the filter only here', async () => (await page.locator('.db-body .db-row').count()) === 1)
+      assert((await other.page.locator('.db-card').count()) === 9, 'all of them on the cards')
+      await tab(page, '圖庫').click()
+      await page.getByRole('button', { name: '「圖庫」的設定' }).click()
+      await page.getByRole('button', { name: '刪除檢視' }).click()
+      await until(
+        'back on the first view',
+        async () => (await tab(page, '表格').getAttribute('aria-selected')) === 'true',
+      )
+      await until('there as well', async () => (await tab(other.page, '圖庫').count()) === 0)
+      await grid(other.page).waitFor()
+      await page.locator('.toast').getByRole('button', { name: '復原' }).click()
+      await tab(page, '圖庫').waitFor()
+      await tab(other.page, '圖庫').waitFor()
+      await page.reload()
+      await tab(page, '圖庫').click()
+      await page.reload()
+      await until(
+        'the view last looked at',
+        async () => (await tab(page, '圖庫').getAttribute('aria-selected')) === 'true',
+      )
+    } finally {
+      await other.close()
+    }
+    current = page
+    await dismissToasts(page)
+    const bad = await checkIconsOpaque(page)
+    assert(bad.length === 0, bad.join('; '))
+  })
+
+  await step('手機、深色：月曆點日子看當天，時間軸和圖庫都看得完整', async () => {
+    const phone = await open(browser, { mobile: true, scheme: 'dark', state: await ann.context.storageState() })
+    try {
+      const { page } = phone
+      await page.goto(url(trip))
+      await tab(page, '月曆').tap()
+      await page.locator(`[data-day="${on(8)}"]`).tap()
+      await page.locator('.db-agenda').getByText('住町家').waitFor()
+      await shot(page, 'mobile-calendar')
+      const wide = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+      assert(await wide(), 'nothing sticks out')
+      await tab(page, '時間軸').tap()
+      await page.locator('.db-bar').first().waitFor()
+      await shot(page, 'mobile-timeline')
+      assert(await wide(), 'nothing sticks out')
+      await tab(page, '圖庫').tap()
+      await page.locator('.db-card img').waitFor()
+      await shot(page, 'mobile-gallery')
+      await page.locator('.db-card', { hasText: '清水寺' }).tap()
+      await page.getByRole('dialog').getByRole('button', { name: /^名稱/ }).tap()
+      await shot(page, 'mobile-row')
       const bad = await checkIconsOpaque(page)
       assert(bad.length === 0, bad.join('; '))
     } finally {

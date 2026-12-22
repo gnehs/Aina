@@ -38,6 +38,7 @@ const what = {
   format: z.enum(exportFormats),
   tab: z.string().min(1).max(200).optional(),
   currentView: z.boolean().optional(),
+  viewId: z.string().max(100).optional(),
 }
 
 type Source = {

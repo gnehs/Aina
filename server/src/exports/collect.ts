@@ -36,6 +36,8 @@ export type Wanted = {
   readonly format: ExportFormat
   readonly tab?: string | undefined
   readonly currentView?: boolean | undefined
+  /** Which view `currentView` means; the first when left out. */
+  readonly viewId?: string | undefined
 }
 
 export type Collected = {
@@ -70,7 +72,7 @@ export async function collect(from: Source, wanted: Wanted): Promise<Collected> 
   if (wanted.tab !== undefined && !(kind === 'sheet' && wanted.format === 'csv')) {
     fail.invalid([{ path: 'tab', message: t.issues.tabOnlyInCsv }])
   }
-  if (wanted.currentView && kind !== 'database') {
+  if ((wanted.currentView || wanted.viewId !== undefined) && kind !== 'database') {
     fail.invalid([{ path: 'currentView', message: t.issues.viewOnlyInTables }])
   }
   return { sheet, database, doc }[kind](from, node, wanted)
@@ -121,7 +123,7 @@ async function database({ view, lost }: Source, node: NodeRow, wanted: Wanted): 
   const nodeId = node.id as NodeId
   const table = loadTable(view, nodeId)
   const all = table.columns
-  const config = fitConfig(viewConfigOf(loadView(view, nodeId)), all)
+  const config = fitConfig(viewConfigOf(loadView(view, nodeId, wanted.viewId)), all)
   let rows: readonly (typeof table.rows)[number][] = table.rows
   // What other tables say about these rows is in those tables' own files.
   let columns = all.filter((c) => !c.inverseOf)

@@ -12,9 +12,11 @@ import {
   linkColumns,
   type Ref,
   sameValue,
+  slots,
   sortRows,
   type TableRow,
   typeSpecs,
+  type View,
   type ViewConfig,
   withCells,
 } from '../../../../../server/src/kinds/database/model'
@@ -29,6 +31,7 @@ type Loaded = Extract<Output<'database.rows'>, { unchanged: false }>
 type ServerRow = Loaded['rows'][number]
 export type ColumnOp = Input<'database.change_schema'>['ops'][number]
 export type ViewPatch = Input<'database.set_view'>['config']
+export type ViewChange = Input<'database.change_view'>['change']
 export type Effects = Output<'database.change_schema'>['effects']
 
 /** A cell someone else changed, or whose row or column is gone, while the person had their own value for it. */
@@ -77,6 +80,7 @@ export type Link = {
   /** The id of the change it became, or null when it changed nothing. */
   writeRows(input: Omit<Input<'database.write_rows'>, Target>): Promise<string | null>
   setView(input: Omit<Input<'database.set_view'>, Target>): Promise<void>
+  changeView(input: Omit<Input<'database.change_view'>, Target>): Promise<{ viewId: string; changeId: string | null }>
   changeSchema(input: Omit<Input<'database.change_schema'>, Target> & { dry_run?: boolean }): Promise<SchemaChange>
   /** Undoes a change in the history. Throws when that was refused or got no answer. */
   undo(changeId: string): Promise<void>
@@ -95,6 +99,9 @@ export type TableState = {
   readonly save: SaveStatus
   readonly clashes: readonly Clash[]
   readonly columns: readonly Column[]
+  readonly views: readonly View[]
+  /** The view on screen, with what the person changed about it in `config`. */
+  readonly viewId: string
   readonly config: ViewConfig
   /** The rows to show, in order, with what the person typed already in them. */
   readonly rows: readonly TableRow[]
@@ -136,18 +143,24 @@ export const unanswered = (f: ApiFailure) => f.code === 'network' || f.code === 
 export const newRowId = () =>
   `row_${[...crypto.getRandomValues(new Uint8Array(13))].map((b) => b.toString(16).padStart(2, '0')).join('')}`
 
-const applyPatch = (config: ViewConfig, { widths, summaries, ...rest }: ViewPatch): ViewConfig => {
+const applyPatch = (config: ViewConfig, { widths, summaries, date, end, cover, ...rest }: ViewPatch): ViewConfig => {
   const merged = <V>(now: { readonly [k: string]: V }, patch: { readonly [k: string]: V | null } | undefined) =>
     Object.fromEntries(Object.entries({ ...now, ...patch }).filter((e): e is [string, V] => e[1] !== null))
-  return {
+  const laid = Object.entries({ date, end, cover }).filter(([, id]) => id !== undefined)
+  const next = {
     ...config,
     ...(rest as Partial<ViewConfig>),
     widths: merged(config.widths, widths),
     summaries: merged(config.summaries, summaries),
+    ...Object.fromEntries(laid),
   }
+  return laid.some(([, id]) => id === null)
+    ? (Object.fromEntries(Object.entries(next).filter(([, v]) => v !== null)) as ViewConfig)
+    : next
 }
 
-const namedIn = ({ filters, sorts, hidden, widths, summaries }: ViewConfig) => [
+const namedIn = ({ filters, sorts, hidden, widths, summaries, date, end, cover }: ViewConfig) => [
+  ...[date, end, cover].flatMap((id) => id ?? []),
   ...[...filters, ...sorts].map((x) => x.column),
   ...hidden,
   ...Object.keys(widths),
@@ -157,8 +170,10 @@ const namedIn = ({ filters, sorts, hidden, widths, summaries }: ViewConfig) => [
 function withColumns(patch: ViewPatch, known: ReadonlySet<string>): ViewPatch {
   const only = <V>(record: { readonly [k: string]: V }) =>
     Object.fromEntries(Object.entries(record).filter(([id]) => known.has(id)))
+  const laid = slots.filter((slot) => patch[slot] && !known.has(patch[slot]))
   return {
     ...patch,
+    ...Object.fromEntries(laid.map((slot) => [slot, undefined])),
     ...(patch.filters && { filters: patch.filters.filter((f) => known.has(f.column)) }),
     ...(patch.sorts && { sorts: patch.sorts.filter((s) => known.has(s.column)) }),
     ...(patch.hidden && { hidden: patch.hidden.filter((id) => known.has(id)) }),
@@ -184,13 +199,16 @@ export class TableSession {
   private mark: string | undefined
   /** By column: rows and files picked here that the server has not named yet. */
   private readonly picked = new Map<string, Map<string, Ref>>()
-  private config: ViewConfig = emptyConfig
+  private views: readonly View[] = []
+  /** The view the person chose; the first one while that is not there. */
+  private chosen: string | null = null
 
   private pending = new Map<string, Pending>()
   private deletes = new Map<string, Removed>()
-  private viewPatch: ViewPatch | null = null
-  /** How someone who may only look has arranged it for themselves. Never sent, and let go when they may change it. */
-  private ownView: ViewPatch | null = null
+  /** Changes to views, by view. */
+  private viewPatches = new Map<string, ViewPatch>()
+  /** How someone who may only look has arranged them for themselves. Never sent, and let go when they may change it. */
+  private ownViews = new Map<string, ViewPatch>()
   /** A viewer may filter and resize for themselves; it is never sent. */
   private editable = false
 
@@ -208,6 +226,8 @@ export class TableSession {
     save: { kind: 'idle' },
     clashes: [],
     columns: [],
+    views: [],
+    viewId: '',
     config: emptyConfig,
     rows: [],
     total: 0,
@@ -241,8 +261,8 @@ export class TableSession {
     if (editable === this.editable) return
     if (!editable && this.ready) this.strand('readOnly')
     this.editable = editable
-    if (editable && this.ownView) {
-      this.ownView = null
+    if (editable && this.ownViews.size) {
+      this.ownViews.clear()
       this.arrange()
     }
     if (editable && this.state.stranded) this.set({ stranded: null })
@@ -255,7 +275,7 @@ export class TableSession {
       this.pending.size > 0 ||
       this.deletes.size > 0 ||
       this.state.clashes.length > 0 ||
-      (this.editable && this.viewPatch !== null)
+      (this.editable && this.viewPatches.size > 0)
     )
   }
 
@@ -290,7 +310,7 @@ export class TableSession {
     this.pending.clear()
     this.deletes.clear()
     this.overlaid.clear()
-    this.viewPatch = null
+    this.viewPatches.clear()
     this.basis = -1
     this.set({ phase: 'loading', save: { kind: 'idle' }, clashes: [], stranded: null })
     void this.load()
@@ -354,15 +374,24 @@ export class TableSession {
   }
 
   private shownConfig(): ViewConfig {
-    const shared = this.viewPatch ? applyPatch(this.config, this.viewPatch) : this.config
-    return fitConfig(this.ownView ? applyPatch(shared, this.ownView) : shared, this.columns)
+    const view = this.view()
+    if (!view) return emptyConfig
+    const patches = [this.viewPatches.get(view.id), this.ownViews.get(view.id)]
+    return fitConfig(
+      patches.reduce((config, patch) => (patch ? applyPatch(config, patch) : config), view.config),
+      this.columns,
+    )
+  }
+  private view(): View | undefined {
+    return this.views.find((v) => v.id === this.chosen) ?? this.views[0]
   }
 
   private render(patch: Partial<TableState> = {}) {
     const rows = this.shown.flatMap((id) => this.withEdits(id) ?? [])
     const created = [...this.pending].filter(([id, p]) => p.create && !this.server.has(id)).length
     const total = this.server.size + created - [...this.deletes.keys()].filter((id) => this.server.has(id)).length
-    this.set({ rows, total, columns: this.columns, config: this.shownConfig(), ...patch })
+    const seen = { columns: this.columns, views: this.views, viewId: this.view()?.id ?? '', config: this.shownConfig() }
+    this.set({ rows, total, ...seen, ...patch })
   }
 
   row(id: string): TableRow | null {
@@ -403,7 +432,8 @@ export class TableSession {
   private take(r: Loaded, rows: Map<string, ServerRow>) {
     this.basis = r.basis
     this.server = rows
-    this.config = r.config
+    if (JSON.stringify(r.views) !== JSON.stringify(this.views)) this.views = r.views
+    for (const id of this.viewPatches.keys()) if (!r.views.some((v) => v.id === id)) this.viewPatches.delete(id)
     this.mark = r.links.mark
     if (r.links.now) this.links = r.links.now
     const waiting = new Set(
@@ -471,7 +501,7 @@ export class TableSession {
       }
     }
     const before = this.shown.map((id) => this.withEdits(id))
-    const [stored, columns, config] = [this.stored, this.columns, JSON.stringify(this.config)]
+    const [stored, columns, config] = [this.stored, this.columns, JSON.stringify(this.view())]
     const had = this.server
     this.take(read, next)
     const back = this.rebase(had)
@@ -480,8 +510,8 @@ export class TableSession {
       !back &&
       stored === this.stored &&
       !this.reordering(columns) &&
-      JSON.stringify(read.config) === config &&
-      (read.config.sorts.length > 0 ||
+      JSON.stringify(this.view()) === config &&
+      ((this.view()?.config.sorts.length ?? 0) > 0 ||
         String(this.shown) === String(this.ordered().filter((id) => onScreen.has(id)))) &&
       [...next.keys()].every((id) => had.has(id) || this.shown.includes(id)) &&
       this.shown.every((id, i) => {
@@ -803,7 +833,7 @@ export class TableSession {
 
   /** Whether there is something to send now; the view waits for its quiet moment. */
   private waiting(): boolean {
-    return this.pending.size > 0 || this.deletes.size > 0 || (this.viewPatch !== null && this.viewTimer === null)
+    return this.pending.size > 0 || this.deletes.size > 0 || (this.viewPatches.size > 0 && this.viewTimer === null)
   }
 
   private async saveNow(): Promise<void> {
@@ -813,7 +843,7 @@ export class TableSession {
       const basis = this.basis
       try {
         await this.sendRows()
-        await this.sendView()
+        await this.sendViews()
         this.retries = 0
         if (!(await this.syncNow())) return this.set({ save: { kind: 'idle' } })
         this.render()
@@ -896,13 +926,18 @@ export class TableSession {
       this.server.delete(id)
     }
   }
-  private async sendView(): Promise<void> {
-    if (!this.viewPatch || this.viewTimer) return
-    const patch = this.viewPatch
-    const known = new Set([...this.columns.map((c) => c.id), ...namedIn(this.config)])
-    await this.link.setView({ basis: this.basis, config: withColumns(patch, known) })
-    this.config = applyPatch(this.config, patch)
-    if (this.viewPatch === patch) this.viewPatch = null
+  private async sendViews(): Promise<void> {
+    if (this.viewTimer) return
+    for (const [viewId, patch] of [...this.viewPatches]) {
+      const view = this.views.find((v) => v.id === viewId)
+      if (view) {
+        const known = new Set([...this.columns.map((c) => c.id), ...namedIn(view.config)])
+        await this.link.setView({ basis: this.basis, viewId, config: withColumns(patch, known) })
+        const config = applyPatch(view.config, patch)
+        this.views = this.views.map((v) => (v.id === viewId ? { ...v, config } : v))
+      }
+      if (this.viewPatches.get(viewId) === patch) this.viewPatches.delete(viewId)
+    }
   }
 
   private retryLater() {
@@ -952,9 +987,35 @@ export class TableSession {
 
   // The view and the columns
 
+  /** Shows another view. Which one is each person's own business; before the table is read, it is the one to open with. */
+  selectView(viewId: string) {
+    if (this.view()?.id === viewId) return
+    this.chosen = viewId
+    if (!this.ready) return
+    this.pinned.clear()
+    this.arrange()
+  }
+
+  /** Adds, renames, moves or deletes a view; an added one is shown. Null when that did not happen. */
+  changeView(change: ViewChange): Promise<{ changeId: string | null } | null> {
+    return this.run(async () => {
+      await this.saveNow()
+      const done = await this.insist((basis) => this.link.changeView({ basis, change }))
+      if (!done) return null
+      const { viewId, changeId } = done
+      if (change.op === 'add') this.chosen = viewId
+      if (change.op === 'delete') this.viewPatches.delete(viewId)
+      await this.syncNow().catch(() => undefined)
+      this.arrange()
+      return { changeId }
+    })
+  }
+
   setView(patch: ViewPatch) {
-    if (this.editable) this.viewPatch = addPatch(this.viewPatch, patch)
-    else this.ownView = addPatch(this.ownView, patch)
+    const id = this.view()?.id
+    if (id === undefined) return
+    const patches = this.editable ? this.viewPatches : this.ownViews
+    patches.set(id, addPatch(patches.get(id) ?? null, patch))
     if (patch.filters || patch.sorts || patch.match) {
       this.pinned.clear()
       this.arrange()
@@ -980,7 +1041,7 @@ export class TableSession {
   preview(ops: ColumnOp[]): Promise<Preview | null> {
     return this.run(async () => {
       await this.saveNow()
-      return this.changeSchema(async (basis) => {
+      return this.insist(async (basis) => {
         const { effects } = await this.link.changeSchema({ basis, ops, discard: true, dry_run: true })
         return { effects, basis }
       })
@@ -991,7 +1052,7 @@ export class TableSession {
   change(ops: ColumnOp[]): Promise<SchemaChange | null> {
     return this.run(async () => {
       await this.saveNow()
-      return this.changeSchema(async (basis) => this.changed(await this.link.changeSchema({ basis, ops })))
+      return this.insist(async (basis) => this.changed(await this.link.changeSchema({ basis, ops })))
     })
   }
 
@@ -1022,7 +1083,7 @@ export class TableSession {
   }
 
   /** Asks again from what is there now while something changed under it: nothing is lost by that. */
-  private async changeSchema<T>(ask: (basis: number) => Promise<T>): Promise<T | null> {
+  private async insist<T>(ask: (basis: number) => Promise<T>): Promise<T | null> {
     for (let tries = 0; ; tries++) {
       try {
         return await ask(this.basis)

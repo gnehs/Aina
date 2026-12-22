@@ -10,8 +10,9 @@ import { idPrefix } from '../../core/ids'
 import { BasisSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
 import { text } from '../../core/text'
 import { changeLog } from './describe'
+import { newViewId } from './ids'
 import { linksOf, linksState, loadTable, rowRefs } from './links'
-import { databaseNode, loadColumns, loadRows, loadView } from './load'
+import { databaseNode, loadColumns, loadRows, loadView, loadViews } from './load'
 import {
   type Cells,
   type Column,
@@ -28,13 +29,19 @@ import {
   limits,
   linkColumns,
   namedValue,
+  newConfig,
   opNeedsValue,
+  type Slot,
+  slots,
   sortRows,
   summariesOf,
   summarize,
   summaryKinds,
   typeSpecs,
+  type View,
+  viewTypes,
 } from './model'
+import { keysBetween } from './positions'
 import { columnOrFail, readOrFail, writeRows } from './rows'
 import { ColumnOpSchema, changeSchema, columnFacts, losesSomething } from './structure'
 import { dbViewsTable, ViewConfigSchema, viewConfigOf } from './tables'
@@ -44,6 +51,7 @@ const exampleNode = `${idPrefix.node}01JEXAMPLE0000000000000000`
 const target = { projectId: ProjectIdSchema, nodeId: NodeIdSchema }
 
 const ColumnRef = z.string().min(1).max(100)
+const ViewIdSchema = z.string().regex(/^view_[0-9A-Za-z]{1,40}$/)
 const RowIdSchema = z.string().regex(/^row_[0-9A-Za-z]{1,40}$/, { message: text.database.issues.rowId })
 const GivenValue = z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.string()).max(200)])
 
@@ -238,7 +246,9 @@ export const setView = defineAction({
   input: z.object({
     ...target,
     basis: BasisSchema,
-    /** Only what changes. Widths and summaries go column by column, null taking one away. */
+    /** Left out: the first view. */
+    viewId: ViewIdSchema.optional(),
+    /** Only what changes. Null takes away a width, a summary, or the column a view is laid out by. */
     config: z.strictObject({
       filters: z
         .array(z.strictObject({ column: ColumnRef, op: z.enum(filterOps), value: StoredValue.optional() }))
@@ -252,16 +262,19 @@ export const setView = defineAction({
       hidden: z.array(ColumnRef).max(limits.columns).optional(),
       widths: byColumn(z.number().int().min(40).max(1200)).optional(),
       summaries: byColumn(z.enum(summaryKinds)).optional(),
+      date: ColumnRef.nullable().optional(),
+      end: ColumnRef.nullable().optional(),
+      cover: ColumnRef.nullable().optional(),
     }),
   }),
   example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, config: { hidden: [] } },
   run(tx, input) {
     databaseNode(tx, input.nodeId)
-    const stored = loadView(tx, input.nodeId)
+    const stored = loadView(tx, input.nodeId, input.viewId)
     const now = viewConfigOf(stored)
     const own = loadColumns(tx, input.nodeId)
     const columns = linkColumns(own, linksOf(tx, input.nodeId, own, []))
-    const { widths, summaries, ...rest } = input.config
+    const { widths, summaries, date = now.date, end = now.end, cover = now.cover, ...rest } = input.config
     // What a deleted column left in the view may be sent again: it is there for when an undo brings it back.
     const known = new Set([...columns.map((c) => c.id), ...Object.values(columnsNamed(now)).flat()])
     for (const [part, ids] of Object.entries(columnsNamed(input.config))) {
@@ -276,6 +289,9 @@ export const setView = defineAction({
       ...rest,
       widths: withoutNulls({ ...now.widths, ...widths }),
       summaries: withoutNulls({ ...now.summaries, ...summaries }),
+      date: date ?? undefined,
+      end: end ?? undefined,
+      cover: cover ?? undefined,
     })
     const whole = JSON.stringify(merged)
     const config =
@@ -285,18 +301,83 @@ export const setView = defineAction({
     if (config.length > limits.view) fail.invalid([{ path: 'config', message: text.database.issues.viewTooBig }])
     tx.put(dbViewsTable, { ...stored, config })
     const log = changeLog()
-    log.structure(text.database.describe.view)
+    log.structure(text.database.describe.view(stored.name))
     log.write(tx)
     return { saved: true as const }
   },
 })
 
+const ViewName = z.string().trim().min(1).max(limits.name)
+
+export const changeView = defineAction({
+  name: 'database.change_view',
+  summary: text.database.actions.changeView,
+  mcp: null,
+  scope: 'project',
+  effect: 'write',
+  role: 'use',
+  input: z.object({
+    ...target,
+    basis: BasisSchema,
+    change: z.discriminatedUnion('op', [
+      z.strictObject({ op: z.literal('add'), name: ViewName, type: z.enum(viewTypes) }),
+      z.strictObject({ op: z.literal('rename'), viewId: ViewIdSchema, name: ViewName }),
+      /** `after`: the view it goes behind, null for the front. */
+      z.strictObject({ op: z.literal('move'), viewId: ViewIdSchema, after: ViewIdSchema.nullable() }),
+      z.strictObject({ op: z.literal('delete'), viewId: ViewIdSchema }),
+    ]),
+  }),
+  example: {
+    projectId: exampleProject,
+    basis: 0,
+    nodeId: exampleNode,
+    change: { op: 'add', name: '行程月曆', type: 'calendar' },
+  },
+  run(tx, { nodeId, change }) {
+    databaseNode(tx, nodeId)
+    const t = text.database
+    const log = changeLog()
+    const views = loadViews(tx, nodeId)
+    const done = (viewId: string) => {
+      log.write(tx)
+      return { viewId }
+    }
+    if (change.op === 'add') {
+      if (views.length >= limits.views) fail.invalid([{ path: 'change', message: t.issues.tooManyViews(limits.views) }])
+      const viewId = newViewId()
+      const [pos = ''] = keysBetween(views.at(-1)?.pos ?? null, null, 1)
+      const config = JSON.stringify(newConfig(change.type, loadColumns(tx, nodeId)))
+      tx.put(dbViewsTable, { node_id: nodeId, view_id: viewId, name: change.name, type: change.type, config, pos })
+      log.structure(t.describe.addView(change.name))
+      return done(viewId)
+    }
+    const stored = loadView(tx, nodeId, change.viewId)
+    if (change.op === 'rename') {
+      tx.put(dbViewsTable, { ...stored, name: change.name })
+      log.structure(t.describe.renameView(stored.name, change.name))
+    } else if (change.op === 'delete') {
+      if (views.length === 1) fail.invalid([{ path: 'change', message: t.issues.lastView }])
+      tx.del(dbViewsTable, { node_id: nodeId, view_id: stored.view_id })
+      log.structure(t.describe.removeView(stored.name))
+    } else {
+      const others = views.filter((v) => v.view_id !== stored.view_id)
+      const { after } = change
+      const at = after === null ? 0 : others.findIndex((v) => v.view_id === after) + 1
+      if (after !== null && at === 0) fail.invalid([{ path: 'change.after', message: t.issues.noView }])
+      const [pos = ''] = keysBetween(others[at - 1]?.pos ?? null, others[at]?.pos ?? null, 1)
+      tx.put(dbViewsTable, { ...stored, pos })
+      log.structure(t.describe.moveView(stored.name))
+    }
+    return done(stored.view_id)
+  },
+})
+
 type Settings = { [K in 'filters' | 'sorts']?: readonly { readonly column: string }[] | undefined } & {
   [K in 'widths' | 'summaries']?: { readonly [columnId: string]: unknown } | undefined
-} & { hidden?: readonly string[] | undefined }
+} & { [K in Slot]?: string | null | undefined } & { hidden?: readonly string[] | undefined }
 
 /** The columns each part of a view names. A null, which takes a width or summary away, names none. */
-function columnsNamed({ filters = [], sorts = [], hidden = [], widths = {}, summaries = {} }: Settings) {
+function columnsNamed({ filters = [], sorts = [], hidden = [], widths = {}, summaries = {}, ...laid }: Settings) {
   const set = (record: { readonly [columnId: string]: unknown }) =>
     Object.keys(record).filter((id) => record[id] !== null)
   return {
@@ -305,6 +386,7 @@ function columnsNamed({ filters = [], sorts = [], hidden = [], widths = {}, summ
     hidden,
     widths: set(widths),
     summaries: set(summaries),
+    ...Object.fromEntries(slots.map((slot) => [slot, laid[slot] ? [laid[slot]] : []])),
   }
 }
 
@@ -347,12 +429,15 @@ export const tableRows = defineAction({
     const links = linksOf(view, input.nodeId, columns, rows)
     const now = state.any ? Bun.hash(JSON.stringify(links)).toString(36) : '0'
     const since = input.since ?? -1
+    const all = linkColumns(columns, links)
     return {
       basis,
       unchanged: false as const,
       columns: columns.map(({ pos: _, ...c }) => c),
       links: { mark: `${state.shape}.${now}`, ...(content === now && shape === state.shape ? {} : { now: links }) },
-      config: fitConfig(viewConfigOf(loadView(view, input.nodeId)), linkColumns(columns, links)),
+      views: loadViews(view, input.nodeId).map(
+        (v): View => ({ id: v.view_id, name: v.name, type: v.type, config: fitConfig(viewConfigOf(v), all) }),
+      ),
       rows: rows.filter((r) => r.rev > since),
       total: rows.length,
       digest: digestOf(rows.map((r) => [r.id, r.rev])),
