@@ -11,34 +11,46 @@ export type StateChange = 'done' | 'unchanged' | 'last_admin'
 const record = (aina: AinaDb, id: UserId, kind: SecurityEventKind, by: SecurityActor, at: string) =>
   aina.addSecurityEvent(id, { kind, by, device: null, ip: null, label: null }, at)
 
-/** Whether taking this account away would leave the site with no enabled admin. */
-const lastAdmin = (aina: AinaDb, id: UserId) => {
-  const user = aina.user(id)
-  return user?.isAdmin === true && !user.disabled && aina.activeAdminCount(id) === 0
+/** Whether `userId` is an admin whose account is enabled: only what such a person hands out keeps working. */
+export function activeAdmin(aina: AinaDb, userId: UserId): boolean {
+  const user = aina.user(userId)
+  return user?.isAdmin === true && !user.disabled
 }
 
+/** Whether taking this account away would leave the site with no enabled admin. */
+const lastAdmin = (aina: AinaDb, id: UserId) => activeAdmin(aina, id) && aina.activeAdminCount(id) === 0
+
 /**
- * The account's logins end now, its invites and reset links die, and its agents' tokens fail on their
- * next request for as long as it stays disabled (auth/session.ts). Refuses the last enabled admin.
+ * The account's logins end now, and so do the links that open it and the invites and reset links it made.
+ * Its agents' tokens fail on their next request for as long as it stays disabled (auth/session.ts).
+ * An admin can take over a disabling of the identity service's, which then can no longer lift it.
+ * Refuses the last enabled admin.
  */
 export function disableAccount(aina: AinaDb, id: UserId, by: SecurityActor, at: string): StateChange {
   return aina.transaction(() => {
     if (lastAdmin(aina, id)) return 'last_admin'
-    const already = aina.user(id)?.disabled === true
+    const before = aina.user(id)
+    const takenOver = by.kind !== 'idp' && before?.disabledBy === 'idp'
     aina.disableUser(id, by.kind === 'idp' ? 'idp' : 'admin')
-    if (already) return 'unchanged'
+    if (before?.disabled && !takenOver) return 'unchanged'
     aina.deleteLoginsOf(id)
+    aina.revokeLinksFor(id, at)
     aina.revokeLinksBy(id, at)
     record(aina, id, 'disabled', by, at)
     return 'done'
   })
 }
 
-/** The identity service only lifts a disabling of its own; an admin's stays until an admin lifts it. */
+/**
+ * The identity service only lifts a disabling of its own; an admin's stays until an admin lifts it. It
+ * never brings an admin right back: that comes from the admin group at the next SSO login, or from an
+ * admin, so whoever can make the service say "active" gets an ordinary account at most.
+ */
 export function enableAccount(aina: AinaDb, id: UserId, by: SecurityActor, at: string): StateChange {
   return aina.transaction(() => {
     const user = aina.user(id)
     if (!user?.disabled || (by.kind === 'idp' && user.disabledBy !== 'idp')) return 'unchanged'
+    if (by.kind === 'idp') changeAdmin(aina, id, false, by, at)
     aina.enableUser(id)
     record(aina, id, 'enabled', by, at)
     return 'done'

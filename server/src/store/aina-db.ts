@@ -836,6 +836,14 @@ export function createAinaDb(db: Db) {
       )
     },
 
+    /** Revokes every unused reset and login link that opens this account. */
+    revokeLinksFor(userId: UserId, at: string): void {
+      db.run('UPDATE login_links SET revoked_at = ? WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL', [
+        at,
+        userId,
+      ])
+    },
+
     /** Revokes every unused invite and reset link `userId` made. */
     revokeLinksBy(userId: UserId, at: string): void {
       db.run('UPDATE login_links SET revoked_at = ? WHERE created_by = ? AND used_at IS NULL AND revoked_at IS NULL', [

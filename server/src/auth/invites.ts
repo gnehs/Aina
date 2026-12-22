@@ -1,16 +1,8 @@
 import type { UserId } from '../core/ids'
 import { isPast } from '../core/time'
+import { activeAdmin } from '../store/account-state'
 import type { AinaDb, InviteFacts, LoginMethod, SecurityActor } from '../store/aina-db'
-import {
-  activeAdmin,
-  type Client,
-  describeDevice,
-  issueLink,
-  linkAccount,
-  loginPolicy,
-  randomSecret,
-  startLogin,
-} from './logins'
+import { type Client, describeDevice, issueLink, linkAccount, loginPolicy, randomSecret, startLogin } from './logins'
 import type { NewPasskey } from './passkeys'
 import { hashToken } from './session'
 
@@ -157,8 +149,8 @@ export function issueResetLink(
 }
 
 /**
- * Reset link + new credential → the account's old password, passkeys, SSO link, logins and known
- * devices are all gone, the new credential is its only way in, and this browser is logged in. Whoever held the
+ * Reset link + new credential → the account's old password, passkeys, SSO links, logins and known
+ * devices are all gone, whoever was linked before can no longer have it disabled, the new credential is its only way in, and this browser is logged in. Whoever held the
  * link, the owner or the admin who made it, ends up the only one who can log in, and the account's
  * security record says who made the link and which browser used it. null when the link is no longer
  * usable, or the new credential is an SSO identity that opens another account.
@@ -180,7 +172,7 @@ export function completeReset(
     if (linkedElsewhere(aina, credential, userId)) return null
     if (!aina.useLoginLink(found.link.id, now.toISOString())) return null
     aina.setPasswordHash(userId, null)
-    aina.identities.unlink(userId, now.toISOString())
+    aina.identities.forget(userId)
     aina.deletePasskeysOf(userId)
     aina.deleteLoginsOf(userId)
     aina.forgetDevices(userId, new Date(0).toISOString())

@@ -46,6 +46,8 @@ const refusals: Readonly<Record<DirectoryRefusal, () => ScimError>> = {
   // Not 403, which reads as a wrong token: the token is fine, the site's state is in the way.
   last_admin: () => new ScimError(409, null, text.scim.lastAdmin),
   unknown_member: () => new ScimError(400, 'invalidValue', text.scim.unknownMember),
+  token_limited: () => new ScimError(403, null, text.scim.tokenLimited),
+  unauthorized: () => new ScimError(401, null, text.scim.unauthorized),
 }
 const unwrap = <T>(r: { ok: true; value: T } | { ok: false; reason: DirectoryRefusal }): T => {
   if (!r.ok) throw refusals[r.reason]()
@@ -197,7 +199,13 @@ function patched(current: Doc, operations: readonly Operation[], allowed: readon
   return doc
 }
 
-export async function handleScimRequest(directory: Directory, request: Request, siteUrl: string): Promise<Response> {
+/** `directory` is null when the request does not carry the SCIM token, or SSO is not set up. */
+export async function handleScimRequest(
+  directory: Directory | null,
+  request: Request,
+  siteUrl: string,
+): Promise<Response> {
+  if (!directory) return json(401, errorBody(401, null, text.scim.unauthorized))
   const url = new URL(request.url)
   const [, , , resource = '', id, ...rest] = url.pathname.split('/')
   const { method } = request
@@ -324,7 +332,6 @@ export async function handleScimRequest(directory: Directory, request: Request, 
   }
 
   try {
-    if (!directory.authorized(request)) throw new ScimError(401, null, text.scim.unauthorized)
     if (rest.length === 0 && resource === 'Users') return await users()
     if (rest.length === 0 && resource === 'Groups') return await groups()
     if (id === undefined && resource === 'ServiceProviderConfig' && method === 'GET') {
@@ -346,6 +353,3 @@ export async function handleScimRequest(directory: Directory, request: Request, 
     return json(e.status, errorBody(e.status, e.scimType, e.message))
   }
 }
-
-/** The answer while SSO is not set up: there is no directory, so no token opens it. */
-export const noDirectory = () => json(401, errorBody(401, null, text.scim.unauthorized))

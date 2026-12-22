@@ -216,6 +216,8 @@ export const text = {
     notFound: '找不到',
     exists: '名冊裡已經有這個 externalId',
     lastAdmin: '這是最後一位啟用中的管理員，所以沒有停用。請先在 Aina 設定另一位管理員，下次同步就會停用',
+    tokenLimited:
+      '產生這把 SCIM token 的人已經不是啟用中的管理員，所以它只能停用帳號，不能啟用或加入新的人。請管理員在 Aina 的管理頁重新產生 token',
     unknownMember: '群組裡有名冊沒有的人。請先建立使用者，再放進群組',
     invalidValue: (path: string) => `「${path}」的值不正確`,
     invalidFilter: (attributes: string) => `只支援「屬性 eq "值"」的篩選，屬性可以是 ${attributes}`,
