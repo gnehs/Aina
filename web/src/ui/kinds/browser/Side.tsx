@@ -12,9 +12,11 @@ export const statusOf = (a: DeskAgent) =>
     ? t.status.human(a.name)
     : a.state === 'paused'
       ? t.status.paused(a.name)
-      : a.acting
-        ? t.status.acting(a.name)
-        : t.status.idle(a.name)
+      : a.help || a.approvals.length
+        ? t.status.waiting(a.name)
+        : a.acting
+          ? t.status.acting(a.name)
+          : t.status.idle(a.name)
 
 /** Agents that may use the browser and are not the one on screen. */
 export function AgentList({
