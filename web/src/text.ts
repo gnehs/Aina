@@ -281,6 +281,7 @@ export const text = {
     retry: '重新載入',
     waiting: '還沒存到，正在重試',
     waitingBody: '伺服器沒有回應。可以繼續改格子，連上後會自動存。',
+    unsupported: { title: '這裡沒有這個功能', body: 'Aina 的試算表不能設定保護範圍、表格主題和名稱範圍。' },
     notWhileOffline: {
       title: '還沒連上，先不要搬動列、欄或工作表',
       body: '之前的修改還沒存到。這時候搬動，之後改的格子可能對不上別人的內容。連上後再做一次。',

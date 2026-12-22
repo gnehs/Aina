@@ -104,3 +104,8 @@
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* The arrow opens the list of named ranges, which a sheet here does not have. The box still jumps to a cell. */
+.sheet-host [data-u-comp="defined-name"] > a {
+  display: none;
+}

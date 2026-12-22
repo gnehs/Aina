@@ -54,6 +54,17 @@ export type EditorStatus = 'loading' | 'ready' | 'failed'
 /** `waiting`: edits have not reached the server and it is taking long, or nobody answers. */
 export type Saving = 'fine' | 'waiting'
 
+/** Menus of things a sheet in Aina does not have. The commands behind them are refused as well. */
+const hiddenMenus = [
+  'sheet.command.add-range-protection-from-toolbar',
+  'sheet.contextMenu.permission',
+  'sheet.command.add-range-protection-from-sheet-bar',
+  'sheet.command.delete-worksheet-protection-from-sheet-bar',
+  'sheet.command.change-sheet-protection-from-sheet-bar',
+  'sheet.command.view-sheet-permission-from-sheet-bar',
+]
+const unsupported = /^sheet\.command\..*(protection|permission|range-theme|defined-name)|super-table|table-theme/
+
 /** Commands that move cells, rows, columns or tabs: everything typed after one depends on it going through. */
 const reordering =
   /^sheet\.command\.(insert-(row|col|multi|sheet|range)|append-row|remove-(row|col|sheet)|delete-range|move-(rows|cols|range)|copy-sheet|set-worksheet-(order|name|row-count|column-count))/
@@ -80,6 +91,7 @@ declare global {
 function boot(container: HTMLElement, mobile: boolean): Univer {
   const core = UniverSheetsCorePreset({
     container,
+    menu: Object.fromEntries(hiddenMenus.map((id) => [id, { hidden: true }])),
     formula: { initialFormulaComputing: CalculationMode.FORCED },
   })
   if (mobile) {
@@ -137,9 +149,14 @@ export class SheetEditor {
     })
     univerAPI.addEvent(univerAPI.Event.BeforeCommandExecute, (e) => {
       if (this.quiet || this.disposed) return
-      if (this.sync.status !== 'offline' || !reordering.test(e.id)) return
+      const why = unsupported.test(e.id)
+        ? text.sheet.unsupported
+        : this.sync.status === 'offline' && reordering.test(e.id)
+          ? text.sheet.notWhileOffline
+          : null
+      if (!why) return
       e.cancel = true
-      notify(text.sheet.notWhileOffline.title, { type: 'warning', description: text.sheet.notWhileOffline.body })
+      notify(why.title, { type: 'warning', description: why.body })
     })
     this.sync = this.connect()
     this.hold = holdPage(this.place, {
