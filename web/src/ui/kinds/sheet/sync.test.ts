@@ -347,21 +347,29 @@ async function scenario(seed: number, apart = false) {
   }
 }
 
-test('whatever the timing, every screen ends like the server and no edit disappears without a word', async () => {
-  const seeds = Number(process.env.SYNC_SEEDS ?? 80)
-  let saved = 0
-  let lost = 0
-  for (let seed = 1; seed <= seeds; seed++) {
-    const r = await scenario(seed)
-    expect(r.problems, `seed ${seed}`).toEqual([])
-    expect((await scenario(seed, true)).problems, `seed ${seed}, apart`).toEqual([])
-    saved += r.saved
-    lost += r.lost
-  }
-  // Both ends are reached: most edits land, and some do collide.
-  expect(saved).toBeGreaterThan(seeds * 10)
-  expect(lost).toBeGreaterThan(seeds)
-}, 60_000)
+// Every write waits for the disk, as it does for real, so the runs are shared out: a busy disk slows all of
+// them, and one test holding them all would run out of time without anything being wrong.
+const SEEDS = Number(process.env.SYNC_SEEDS ?? 80)
+const PARTS = 4
+const PER_PART = Math.ceil(SEEDS / PARTS)
+test.each(Array.from({ length: PARTS }, (_, i) => i + 1))(
+  'whatever the timing, every screen ends like the server and no edit disappears without a word (part %i)',
+  async (part) => {
+    let saved = 0
+    let lost = 0
+    for (let seed = (part - 1) * PER_PART + 1; seed <= part * PER_PART; seed++) {
+      const r = await scenario(seed)
+      expect(r.problems, `seed ${seed}`).toEqual([])
+      expect((await scenario(seed, true)).problems, `seed ${seed}, apart`).toEqual([])
+      saved += r.saved
+      lost += r.lost
+    }
+    // Both ends are reached: most edits land, and some do collide.
+    expect(saved).toBeGreaterThan(PER_PART * 10)
+    expect(lost).toBeGreaterThan(PER_PART)
+  },
+  60_000,
+)
 
 /** One screen on a sheet of its own, on a network that answers at once unless told otherwise. */
 async function alone() {
