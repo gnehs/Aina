@@ -240,7 +240,8 @@ export function writeRows(
     // The writer was not shown these, so leaving them out was no decision to take them away.
     const seen = had === undefined ? stored : links.for(stored, [...idsOf(had)])
     const unseen = idsOf(had ?? []).filter((id) => !refOf(seen, id))
-    const ids = [...new Set([...value, ...unseen])].slice(0, limits.links)
+    const ids = [...new Set([...value, ...unseen])]
+    if (ids.length > limits.links) fail.invalid([{ path: at, message: text.database.issues.tooManyLinks(column.name) }])
     return ids.length ? ids : null
   }
   /** A name meant whatever row had it when the caller looked. */
