@@ -17,8 +17,8 @@ export type ProxyRules = {
   /** Names Aina itself answers to: never reachable, wherever they resolve to. */
   readonly denyHosts: readonly string[]
   readonly resolve?: (host: string) => Promise<readonly string[]>
-  /** Told about each refused host, once per connection. */
-  readonly onRefused?: (host: string) => void
+  /** Told `host:port` for each connection refused. */
+  readonly onRefused?: (target: string) => void
 }
 
 const headLimit = 64 * 1024
@@ -26,8 +26,7 @@ const connectMs = 15_000
 
 type Target = { readonly host: string; readonly port: number }
 
-const systemResolve = async (host: string) =>
-  (await lookup(host, { all: true, verbatim: false })).map((a) => a.address)
+const systemResolve = async (host: string) => (await lookup(host, { all: true, verbatim: false })).map((a) => a.address)
 
 /** The addresses that may be connected to for this host, or null when it is not allowed. */
 async function allowed({ host, port }: Target, rules: ProxyRules): Promise<readonly string[] | null> {
@@ -37,7 +36,7 @@ async function allowed({ host, port }: Target, rules: ProxyRules): Promise<reado
   return addresses.length > 0 && addresses.every((a) => isPublicAddress(a)) ? addresses : null
 }
 
-function open(address: string, port: number): Promise<Socket> {
+function connectTo(address: string, port: number): Promise<Socket> {
   return new Promise((resolve, reject) => {
     const socket = connect({ host: address, port })
     const timer = setTimeout(() => socket.destroy(new Error('timeout')), connectMs)
@@ -70,7 +69,10 @@ function targetOf(authority: string, fallbackPort: number): Target | null {
  */
 function bodyLength(headers: readonly string[]): number | null {
   const value = (name: string) =>
-    headers.find((h) => h.toLowerCase().startsWith(`${name}:`))?.slice(name.length + 1).trim()
+    headers
+      .find((h) => h.toLowerCase().startsWith(`${name}:`))
+      ?.slice(name.length + 1)
+      .trim()
   if (value('transfer-encoding')) return null
   return Number(value('content-length') ?? 0)
 }
@@ -78,7 +80,7 @@ function bodyLength(headers: readonly string[]): number | null {
 const hopHeaders = /^(proxy-connection|proxy-authorization|connection|keep-alive):/i
 
 export async function startProxy(rules: ProxyRules): Promise<{ readonly port: number; stop(): void }> {
-  const open_ = new Set<Socket>()
+  const sockets = new Set<Socket>()
 
   async function serve(client: Socket) {
     let head = Buffer.alloc(0)
@@ -110,20 +112,20 @@ export async function startProxy(rules: ProxyRules): Promise<{ readonly port: nu
       return answer(client, '502 Bad Gateway')
     }
     if (!addresses) {
-      rules.onRefused?.(target.host)
+      rules.onRefused?.(`${target.host}:${target.port}`)
       return answer(client, '403 Forbidden')
     }
     let upstream: Socket | null = null
     for (const address of addresses) {
-      upstream = await open(address, target.port).catch(() => null)
+      upstream = await connectTo(address, target.port).catch(() => null)
       if (upstream) break
     }
     if (!upstream) return answer(client, '502 Bad Gateway')
     if (client.destroyed) return upstream.destroy()
     const up = upstream
-    open_.add(up)
+    sockets.add(up)
     up.once('close', () => {
-      open_.delete(up)
+      sockets.delete(up)
       client.destroy()
     })
     up.on('error', () => client.destroy())
@@ -138,7 +140,10 @@ export async function startProxy(rules: ProxyRules): Promise<{ readonly port: nu
     }
     const path = plain?.[2] ?? ''
     const kept = headers.filter((h) => !hopHeaders.test(h))
-    up.write(`${method} ${path.startsWith('/') ? path : `/${path}`} ${version}\r\n${kept.join('\r\n')}\r\nconnection: close\r\n\r\n`, 'latin1')
+    up.write(
+      `${method} ${path.startsWith('/') ? path : `/${path}`} ${version}\r\n${kept.join('\r\n')}\r\nconnection: close\r\n\r\n`,
+      'latin1',
+    )
     // Chromium sends the next request for any host down a connection it thinks is idle. This one leads
     // to a single host, so anything past this request's body ends it and Chromium starts a new one.
     let left = bodyLength(headers)
@@ -160,9 +165,9 @@ export async function startProxy(rules: ProxyRules): Promise<{ readonly port: nu
   }
 
   const server = createServer((client) => {
-    open_.add(client)
+    sockets.add(client)
     client.on('error', () => client.destroy())
-    client.once('close', () => open_.delete(client))
+    client.once('close', () => sockets.delete(client))
     void serve(client).catch(() => client.destroy())
   })
   await new Promise<void>((resolve, reject) => {
@@ -173,7 +178,7 @@ export async function startProxy(rules: ProxyRules): Promise<{ readonly port: nu
     port: (server.address() as AddressInfo).port,
     stop() {
       server.close()
-      for (const s of open_) s.destroy()
+      for (const s of sockets) s.destroy()
     },
   }
 }

@@ -46,7 +46,8 @@ function within(address: Bytes, [base, prefix]: Range): boolean {
   return true
 }
 
-const range = (cidr: string): Range => {
+/** A network from how it is written, e.g. `10.0.0.0/8`. */
+export const range = (cidr: string): Range => {
   const [base = '', prefix = ''] = cidr.split('/')
   const bytes = parse(base)
   if (!bytes) throw new Error(`bad range ${cidr}`)
