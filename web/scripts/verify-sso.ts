@@ -3,7 +3,8 @@
  * server/src/testing/idp.ts (the wire behaviour of Pocket ID v3.3.0): 小安 is a local admin and sees
  * that SCIM is not set up; someone outside the group is turned away; someone in it gets an account;
  * someone in the admin group is an admin; 小安 links her own account; an invite is accepted with SSO; a
- * person removed at the identity service is back on the login page after the sync; SSO-only opens only
+ * person removed at the identity service is back on the login page after the sync, and 小安 keeps them
+ * out for good; the page asks for a new SCIM token once the admin who made it is gone; SSO-only opens only
  * after 小安 logged in with SSO. Then the identity service goes away and Aina restarts without it: the
  * login page says so, and a link from the server command still gets in. Screenshots go to
  * web/out/sso/, the chosen ones to docs/decisions/assets/sso-*.png. Exits non-zero on any failed step
@@ -340,6 +341,40 @@ try {
     await admin.page.reload()
     const row = admin.page.getByRole('list', { name: '帳號' }).getByRole('listitem').filter({ hasText: '小布' })
     await row.getByText('由身分服務停用').waitFor()
+  })
+
+  await step('小安把小布改由管理員停用', async () => {
+    const row = admin.page.getByRole('list', { name: '帳號' }).getByRole('listitem').filter({ hasText: '小布' })
+    await row.scrollIntoViewIfNeeded()
+    await shot(admin.page, 'admin-disabled-by-idp')
+    await row.getByRole('button', { name: '改由管理員停用' }).click()
+    await row.getByText('已停用', { exact: true }).waitFor()
+    assert((await row.getByRole('button', { name: '改由管理員停用' }).count()) === 0, 'nothing left to take over')
+    await dismissToasts(admin.page)
+  })
+
+  await step('產生 token 的小貓被停用後，管理頁提醒重新產生', async () => {
+    const cat = await open(browser)
+    await ssoLogin(cat.page, people.cat)
+    await signedIn(cat.page)
+    await cat.page.goto(`${BASE}/admin`)
+    await cat.page.getByRole('button', { name: '重新產生 token' }).click()
+    await cat.page.getByRole('textbox', { name: 'SCIM token' }).waitFor()
+    await cat.close()
+    const row = admin.page.getByRole('list', { name: '帳號' }).getByRole('listitem').filter({ hasText: '小貓' })
+    await row.getByRole('button', { name: '停用帳號', exact: true }).click()
+    await row.getByText('已停用', { exact: true }).waitFor()
+    await admin.page.reload()
+    const warning = admin.page.getByText(/產生這把 token 的「小貓」已經不是啟用中的管理員/)
+    await warning.waitFor()
+    await checkIconsOpaque(admin.page)
+    await shotSso(admin.page, 'admin-scim-limited')
+    await admin.page.getByRole('button', { name: '重新產生 token' }).click()
+    token = await admin.page.getByRole('textbox', { name: 'SCIM token' }).inputValue()
+    await warning.waitFor({ state: 'detached' })
+    await idp.sync((path, init) => fetch(`${BASE}${path}`, init), token)
+    await admin.page.reload()
+    await row.getByText('已停用', { exact: true }).waitFor()
   })
 
   await step('小安先用 SSO 登入一次，才能開「只允許 SSO 登入」', async () => {
