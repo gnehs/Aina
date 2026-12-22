@@ -1,13 +1,11 @@
-/*
- * The browser: tabs, address and picture on one side, who is doing what on the other. The pane lays itself
- * out by its own width, so an open details column stacks it the way a phone does.
- */
+/* The browser: tabs, address and what waits for the person above, and the page in all the room that is left. */
 .browser-pane {
-  container: browser / size;
+  /* A long row of tabs scrolls; it never makes the pane wider than its room. */
+  contain: inline-size;
   block-size: 100%;
 }
 
-.browser-layout {
+.browser-main {
   display: flex;
   flex-direction: column;
   block-size: 100%;
@@ -15,32 +13,13 @@
   overscroll-behavior: contain;
 }
 
-.browser-main {
-  display: flex;
-  flex-direction: column;
-  flex: none;
-  min-inline-size: 0;
-}
-
-.browser-side {
-  padding: 16px;
-  padding-block-end: max(24px, env(safe-area-inset-bottom));
-  border-block-start: 1px solid var(--line);
-
-  & .block-title:not(:first-child) {
-    margin-block-start: 20px;
-  }
-}
-
 .browser-stage {
+  container-type: size;
   position: relative;
   display: grid;
   place-items: center;
+  flex: 1 0 300px;
   background: var(--paper-sidebar);
-
-  &:not([data-empty]) {
-    min-block-size: 200px;
-  }
 }
 
 .browser-screen {
@@ -66,32 +45,6 @@
     & canvas {
       touch-action: none;
     }
-  }
-}
-
-@container browser (inline-size >= 820px) {
-  .browser-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 300px;
-    grid-template-rows: minmax(0, 1fr);
-    overflow: hidden;
-  }
-
-  .browser-main {
-    min-block-size: 0;
-    overflow-y: auto;
-  }
-
-  .browser-side {
-    overflow-y: auto;
-    border-block-start: 0;
-    border-inline-start: 1px solid var(--line);
-  }
-
-  .browser-stage {
-    container-type: size;
-    flex: 1 0 300px;
-    min-block-size: 300px;
   }
 }
 
@@ -218,7 +171,7 @@
   display: flex;
   align-items: center;
   flex: 0 1 auto;
-  min-inline-size: 120px;
+  min-inline-size: 176px;
   max-inline-size: 240px;
   border-radius: var(--radius-s);
 
@@ -427,7 +380,15 @@
   overflow-wrap: anywhere;
 }
 
-/* Who else, and what happened */
+/* In the details column: who uses it, and what happened */
+
+.browser-details {
+  margin-block-start: 20px;
+
+  & .block-title:not(:first-child) {
+    margin-block-start: 20px;
+  }
+}
 
 .browser-note {
   margin-block-end: 16px;

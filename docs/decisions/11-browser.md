@@ -122,6 +122,10 @@ CDP 截圖串流夠快，不需要 VNC 或 WebRTC。
   | 1700×950 | 75% | 125% | 190% |
 
   都維持每秒 20 張。靜止的網頁不送畫面，沒有差別。
+- **動作紀錄、可以用瀏覽器的 Agent 和清除瀏覽資料放在「詳細資訊」裡**，網頁用滿整個寬度。待核准、求助、選檔案仍在網頁上方，不必打開詳細資訊也看得到。兩邊共用一條連線。
+- **語言是台灣中文。** 容器裡原本拿到英文：Debian 把 Chromium 的語言檔另外放在 `chromium-l10n`。映像裝了它，只留中文和英文。
+- **順便修好的錯：容器裡中文檔名的檔案交不給網頁。** Chromium 用系統的 locale 解讀檔名，`zh_TW.UTF-8` 在容器裡不存在，就退回只認英文的 `C`，上傳沒有反應也沒有錯誤。改用一定存在的 `C.UTF-8`，語言另外由 `LANGUAGE` 指定。
+- **順便修好的錯：畫面偶爾一直停在「正在打開」。** 分頁剛建立就開始觀看時，Chromium 偶爾會漏掉開始送畫面的要求，而且不回報；約 800 次有 4 次。現在一直到收到第一張畫面為止，會再要求一次。
 - **順便修好的錯：網頁的 Web Worker 從來沒有執行。** 分頁開著「新目標先停住」，名單只寫了 iframe，結果 Chromium 連 worker 也停住，卻沒有人放行。現在名單加上 worker。
 
 ## 顯示卡
@@ -153,6 +157,9 @@ CDP 截圖串流夠快，不需要 VNC 或 WebRTC。
 | | |
 |---|---|
 | 即時畫面和動作紀錄 | ![即時畫面](assets/browser-watching.png) |
+| 自己的分頁，用滿整個寬度 | ![自己的分頁](assets/browser-own-tab.png) |
+| 右鍵選單 | ![右鍵選單](assets/browser-menu.png) |
+| 手機的詳細資訊 | ![手機的詳細資訊](assets/browser-mobile-details.png) |
 | Agent 按下的位置 | ![按下的標記](assets/browser-press.png) |
 | 請人幫忙 | ![請人幫忙](assets/browser-help.png) |
 | 接手 | ![接手](assets/browser-control.png) |

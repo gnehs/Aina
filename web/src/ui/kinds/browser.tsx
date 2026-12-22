@@ -12,7 +12,6 @@ import {
   Plus,
   RotateCw,
   Smartphone,
-  Trash2,
   UserRound,
   X,
 } from 'lucide-react'
@@ -21,18 +20,17 @@ import type { DeskState } from '../../../../server/src/actions/browser'
 import type { PageSize } from '../../../../server/src/browser/protocol'
 import { api } from '../../api/client'
 import type { ProjectId } from '../../domain'
-import { refreshBrowsers, useBrowserActivity } from '../../state/browsers'
-import { notify, reportFailure } from '../../state/feedback'
+import { refreshBrowsers } from '../../state/browsers'
+import { reportFailure } from '../../state/feedback'
 import { openSettings, useRoute } from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { useMediaQuery } from '../hooks'
-import { Confirm } from '../share/parts'
 import { destination } from './browser/address'
 import { ApprovalCard, ChooserCard, type DeskAgent, DialogCard, HelpCard } from './browser/Cards'
-import { LiveView } from './browser/live'
+import { type LiveView, useLive } from './browser/live'
 import { PageMenu } from './browser/PageMenu'
-import { AgentList, type ControlTo, Log, statusOf } from './browser/Side'
+import { type ControlTo, statusOf } from './browser/Side'
 import { Stage } from './browser/Stage'
 
 const t = text.browser
@@ -48,16 +46,6 @@ export default function View() {
   )
   if (route.name !== 'node' || !project) return null
   return <BrowserPane key={route.projectId} projectId={route.projectId} retired={project.lifecycle === 'retired'} />
-}
-
-function useLive(projectId: ProjectId) {
-  const [live, setLive] = useState<LiveView | null>(null)
-  useEffect(() => {
-    const view = new LiveView(projectId)
-    setLive(view)
-    return () => view.close()
-  }, [projectId])
-  return live
 }
 
 /** Pictures are only made while someone can see them. */
@@ -96,11 +84,9 @@ function shownTab(desk: DeskState, picked: string | null): Tab | undefined {
 function Pane({ live, projectId, retired }: { live: LiveView; projectId: ProjectId; retired: boolean }) {
   const state = useSyncExternalStore(live.subscribe, live.get)
   const { desk } = state
-  const activity = useBrowserActivity(projectId)
   const [picked, setPicked] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [adding, setAdding] = useState(false)
-  const [wiping, setWiping] = useState(false)
   const onScreen = useOnScreen()
   const coarse = useMediaQuery('(pointer: coarse)')
   const [stage, setStage] = useState<HTMLDivElement | null>(null)
@@ -219,8 +205,6 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
   }
 
   const allowed = desk.agents.filter((a) => a.state !== null)
-  const elsewhere = allowed.filter((a) => a.agentId !== agent?.agentId)
-  const others = activity?.others ?? []
   const status = agent ? statusOf(agent) : t.status.own
   const hint = !tab
     ? null
@@ -238,240 +222,204 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
 
   return (
     <section className="browser-pane" aria-label={t.label}>
-      <div className="browser-layout">
-        <div className="browser-main">
-          <p className="visually-hidden" role="status">
-            {[tab ? status : '', ...waitingWords].filter(Boolean).join('。')}
-          </p>
+      <div className="browser-main">
+        <p className="visually-hidden" role="status">
+          {[tab ? status : '', ...waitingWords].filter(Boolean).join('。')}
+        </p>
 
-          <Tabs
-            tabs={desk.tabs}
-            agents={desk.agents}
-            shown={tabId}
-            adding={adding}
-            canAdd={!retired}
-            onPick={(id) => {
-              setPicked(id)
-              setAdding(false)
-            }}
-            onAdd={() => setAdding(true)}
-            onClose={(id) => void run(() => api.call('browser.close_tab', { projectId, tab: id }))}
-          />
+        <Tabs
+          tabs={desk.tabs}
+          agents={desk.agents}
+          shown={tabId}
+          adding={adding}
+          canAdd={!retired}
+          onPick={(id) => {
+            setPicked(id)
+            setAdding(false)
+          }}
+          onAdd={() => setAdding(true)}
+          onClose={(id) => void run(() => api.call('browser.close_tab', { projectId, tab: id }))}
+        />
 
-          <AddressBar
-            key={tab ? `${tab.id} ${tab.url}` : 'new'}
-            tab={tab}
-            control={control}
-            canOpen={!retired}
-            busy={busy}
-            fresh={adding}
-            onGo={(url) => visit(url, tab)}
-            onBack={() => live.send({ type: 'input', input: { type: 'go', to: 'back' } })}
-            onForward={() => live.send({ type: 'input', input: { type: 'go', to: 'forward' } })}
-            onReload={() => live.send({ type: 'input', input: { type: 'go', to: 'reload' } })}
-          />
+        <AddressBar
+          key={tab ? `${tab.id} ${tab.url}` : 'new'}
+          tab={tab}
+          control={control}
+          canOpen={!retired}
+          busy={busy}
+          fresh={adding}
+          onGo={(url) => visit(url, tab)}
+          onBack={() => live.send({ type: 'input', input: { type: 'go', to: 'back' } })}
+          onForward={() => live.send({ type: 'input', input: { type: 'go', to: 'forward' } })}
+          onReload={() => live.send({ type: 'input', input: { type: 'go', to: 'reload' } })}
+        />
 
-          {tab ? (
-            <div className="browser-bar" data-state={agent?.state ?? 'own'} data-acting={agent?.acting || undefined}>
-              <span className="browser-bar-icon" aria-hidden="true">
-                {control ? (
-                  tab.lane === null ? (
-                    <UserRound size={17} strokeWidth={1.75} />
-                  ) : (
-                    <Hand size={17} strokeWidth={1.75} />
-                  )
+        {tab ? (
+          <div className="browser-bar" data-state={agent?.state ?? 'own'} data-acting={agent?.acting || undefined}>
+            <span className="browser-bar-icon" aria-hidden="true">
+              {control ? (
+                tab.lane === null ? (
+                  <UserRound size={17} strokeWidth={1.75} />
                 ) : (
-                  <Bot size={17} strokeWidth={1.75} />
-                )}
-              </span>
-              <div className="browser-bar-text">
-                <strong>{status}</strong>
-                {hint ? <span className="muted">{hint}</span> : null}
-              </div>
-              <div className="browser-bar-actions">
-                {control && narrow ? (
-                  <button type="button" className="button small" onClick={() => setWideAnyway(!wideAnyway)}>
-                    {wideAnyway ? (
-                      <Smartphone size={15} strokeWidth={1.75} aria-hidden="true" />
-                    ) : (
-                      <Monitor size={15} strokeWidth={1.75} aria-hidden="true" />
-                    )}
-                    {wideAnyway ? t.phoneLayout : t.wideLayout}
-                  </button>
-                ) : null}
-                {control && coarse ? (
-                  <button type="button" className="button small" onClick={() => field.current?.focus()}>
-                    <Keyboard size={15} strokeWidth={1.75} aria-hidden="true" />
-                    {t.keyboard}
-                  </button>
-                ) : null}
-                {agent?.state === 'on' ? (
-                  <button type="button" className="button small" disabled={busy} onClick={() => steer(agent, 'pause')}>
-                    <Pause size={15} strokeWidth={1.75} aria-hidden="true" />
-                    {t.pause}
-                  </button>
-                ) : null}
-                {agent?.state === 'paused' ? (
-                  <button type="button" className="button small" disabled={busy} onClick={() => steer(agent, 'resume')}>
-                    <Play size={15} strokeWidth={1.75} aria-hidden="true" />
-                    {t.resume}
-                  </button>
-                ) : null}
-                {agent && agent.state !== 'human' && !retired ? (
-                  <button
-                    type="button"
-                    className="button small"
-                    disabled={busy}
-                    aria-label={t.takeOf(agent.name)}
-                    onClick={() => steer(agent, 'take')}
-                  >
-                    <Hand size={15} strokeWidth={1.75} aria-hidden="true" />
-                    {t.take}
-                  </button>
-                ) : null}
-                {agent?.state === 'human' ? (
-                  <button
-                    type="button"
-                    ref={giveBack}
-                    className="button small primary"
-                    disabled={busy}
-                    aria-label={t.giveBackTo(agent.name)}
-                    onClick={() => steer(agent, 'give_back')}
-                  >
-                    {t.giveBack}
-                  </button>
-                ) : null}
-              </div>
+                  <Hand size={17} strokeWidth={1.75} />
+                )
+              ) : (
+                <Bot size={17} strokeWidth={1.75} />
+              )}
+            </span>
+            <div className="browser-bar-text">
+              <strong>{status}</strong>
+              {hint ? <span className="muted">{hint}</span> : null}
             </div>
+            <div className="browser-bar-actions">
+              {control && narrow ? (
+                <button type="button" className="button small" onClick={() => setWideAnyway(!wideAnyway)}>
+                  {wideAnyway ? (
+                    <Smartphone size={15} strokeWidth={1.75} aria-hidden="true" />
+                  ) : (
+                    <Monitor size={15} strokeWidth={1.75} aria-hidden="true" />
+                  )}
+                  {wideAnyway ? t.phoneLayout : t.wideLayout}
+                </button>
+              ) : null}
+              {control && coarse ? (
+                <button type="button" className="button small" onClick={() => field.current?.focus()}>
+                  <Keyboard size={15} strokeWidth={1.75} aria-hidden="true" />
+                  {t.keyboard}
+                </button>
+              ) : null}
+              {agent?.state === 'on' ? (
+                <button type="button" className="button small" disabled={busy} onClick={() => steer(agent, 'pause')}>
+                  <Pause size={15} strokeWidth={1.75} aria-hidden="true" />
+                  {t.pause}
+                </button>
+              ) : null}
+              {agent?.state === 'paused' ? (
+                <button type="button" className="button small" disabled={busy} onClick={() => steer(agent, 'resume')}>
+                  <Play size={15} strokeWidth={1.75} aria-hidden="true" />
+                  {t.resume}
+                </button>
+              ) : null}
+              {agent && agent.state !== 'human' && !retired ? (
+                <button
+                  type="button"
+                  className="button small"
+                  disabled={busy}
+                  aria-label={t.takeOf(agent.name)}
+                  onClick={() => steer(agent, 'take')}
+                >
+                  <Hand size={15} strokeWidth={1.75} aria-hidden="true" />
+                  {t.take}
+                </button>
+              ) : null}
+              {agent?.state === 'human' ? (
+                <button
+                  type="button"
+                  ref={giveBack}
+                  className="button small primary"
+                  disabled={busy}
+                  aria-label={t.giveBackTo(agent.name)}
+                  onClick={() => steer(agent, 'give_back')}
+                >
+                  {t.giveBack}
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="browser-cards">
+          {allowed.flatMap((a) => [
+            ...(a.help && a.state === 'on'
+              ? [
+                  <HelpCard
+                    key={`${a.agentId}-help`}
+                    agent={{ ...a, help: a.help }}
+                    busy={busy}
+                    onTake={() => steer(a, 'take')}
+                    onDismiss={() => steer(a, 'dismiss')}
+                  />,
+                ]
+              : []),
+            ...a.approvals.map((ap) => (
+              <ApprovalCard
+                key={ap.id}
+                agent={a}
+                approval={ap}
+                busy={busy}
+                shown={ap.tab === tabId}
+                onSee={() => {
+                  setPicked(ap.tab)
+                  setAdding(false)
+                }}
+                onDecide={(decision) =>
+                  void run(async () => {
+                    await api.call('browser.decide', { projectId, approvalId: ap.id, decision })
+                    if (decision === 'take') setPicked(ap.tab)
+                  })
+                }
+              />
+            )),
+          ])}
+          {control && state.dialog ? (
+            <DialogCard dialog={state.dialog} onAnswer={(accept, answer) => live.answer(accept, answer)} />
           ) : null}
-
-          <div className="browser-cards">
-            {allowed.flatMap((a) => [
-              ...(a.help && a.state === 'on'
-                ? [
-                    <HelpCard
-                      key={`${a.agentId}-help`}
-                      agent={{ ...a, help: a.help }}
-                      busy={busy}
-                      onTake={() => steer(a, 'take')}
-                      onDismiss={() => steer(a, 'dismiss')}
-                    />,
-                  ]
-                : []),
-              ...a.approvals.map((ap) => (
-                <ApprovalCard
-                  key={ap.id}
-                  agent={a}
-                  approval={ap}
-                  busy={busy}
-                  shown={ap.tab === tabId}
-                  onSee={() => {
-                    setPicked(ap.tab)
-                    setAdding(false)
-                  }}
-                  onDecide={(decision) =>
-                    void run(async () => {
-                      await api.call('browser.decide', { projectId, approvalId: ap.id, decision })
-                      if (decision === 'take') setPicked(ap.tab)
-                    })
-                  }
-                />
-              )),
-            ])}
-            {control && state.dialog ? (
-              <DialogCard dialog={state.dialog} onAnswer={(accept, answer) => live.answer(accept, answer)} />
-            ) : null}
-            {control && state.chooser ? (
-              <ChooserCard
-                projectId={projectId}
-                tab={state.chooser.tab}
-                multiple={state.chooser.multiple}
-                onDone={() => live.dropChooser()}
-              />
-            ) : null}
-          </div>
-
-          <div ref={setStage} className="browser-stage" data-empty={tab ? undefined : ''}>
-            {tab ? (
-              <Stage
-                live={live}
-                state={state}
-                title={tab.title}
-                control={control}
-                phone={phone}
-                field={field}
-                onLeave={() => (giveBack.current ?? document.getElementById('browser-address'))?.focus()}
-              />
-            ) : (
-              <Empty retired={retired} anyAllowed={allowed.length > 0} />
-            )}
-            {tab && !state.frame ? (
-              <p className="browser-over muted" role="status">
-                {!linked ? (
-                  t.lost
-                ) : desk.running ? (
-                  <span className="late">{t.starting}</span>
-                ) : (
-                  <Asleep onReopen={() => live.watch(tab.id)} />
-                )}
-              </p>
-            ) : null}
-            {tab && state.frame && (!linked || !desk.running) ? (
-              <p className="browser-over" data-veil="" role="status">
-                {linked ? (
-                  <>
-                    {t.crashed}{' '}
-                    <button type="button" className="button small" onClick={() => live.watch(tab.id)}>
-                      {t.reopen}
-                    </button>
-                  </>
-                ) : (
-                  t.lost
-                )}
-              </p>
-            ) : null}
-          </div>
-          {control && !coarse ? <p className="browser-keys muted">{t.fieldHint}</p> : null}
+          {control && state.chooser ? (
+            <ChooserCard
+              projectId={projectId}
+              tab={state.chooser.tab}
+              multiple={state.chooser.multiple}
+              onDone={() => live.dropChooser()}
+            />
+          ) : null}
         </div>
 
-        <aside className="browser-side">
-          {others.length ? <p className="browser-note">{t.others(others)}</p> : null}
-          {elsewhere.length ? (
-            <>
-              <h2 className="block-title">{tab ? t.agents : 'Agent'}</h2>
-              <AgentList agents={elsewhere} busy={busy} onControl={steer} />
-            </>
+        <div ref={setStage} className="browser-stage">
+          {tab ? (
+            <Stage
+              live={live}
+              state={state}
+              title={tab.title}
+              control={control}
+              phone={phone}
+              field={field}
+              onLeave={() => (giveBack.current ?? document.getElementById('browser-address'))?.focus()}
+            />
+          ) : (
+            <Empty retired={retired} anyAllowed={allowed.length > 0} />
+          )}
+          {tab && !state.frame ? (
+            <p className="browser-over muted" role="status">
+              {!linked ? (
+                t.lost
+              ) : desk.running ? (
+                <span className="late">{t.starting}</span>
+              ) : (
+                <Asleep onReopen={() => live.watch(tab.id)} />
+              )}
+            </p>
           ) : null}
-          <h2 className="block-title">{t.log}</h2>
-          <Log desk={desk} />
-          <div className="browser-foot">
-            <p className="muted">{t.guardNote}</p>
-            <button type="button" className="button small ghost" onClick={() => setWiping(true)}>
-              <Trash2 size={15} strokeWidth={1.75} aria-hidden="true" />
-              {t.wipe}
-            </button>
-          </div>
-        </aside>
+          {tab && state.frame && (!linked || !desk.running) ? (
+            <p className="browser-over" data-veil="" role="status">
+              {linked ? (
+                <>
+                  {t.crashed}{' '}
+                  <button type="button" className="button small" onClick={() => live.watch(tab.id)}>
+                    {t.reopen}
+                  </button>
+                </>
+              ) : (
+                t.lost
+              )}
+            </p>
+          ) : null}
+        </div>
+        {control && !coarse ? <p className="browser-keys muted">{t.fieldHint}</p> : null}
       </div>
       <PageMenu
         live={live}
         onOpen={(url, show) => visit(url, undefined, show)}
         returnTo={() => (coarse ? null : field.current)}
-      />
-      <Confirm
-        open={wiping}
-        title={t.wipeTitle}
-        body={t.wipeBody}
-        confirm={t.wipe}
-        danger
-        onClose={() => setWiping(false)}
-        onConfirm={() => {
-          setWiping(false)
-          void run(async () => {
-            await api.call('browser.wipe', { projectId })
-            notify(t.wiped, { type: 'success' })
-          })
-        }}
       />
     </section>
   )
@@ -572,13 +520,11 @@ function sizeFor(stage: HTMLElement, phone: boolean, wideAnyway: boolean): PageS
   const { clientWidth, clientHeight } = stage
   if (phone) {
     const width = Math.max(320, clientWidth)
-    return { width, height: Math.round(width * 1.45), touch: true, sharp: true }
+    return { width, height: Math.max(320, clientHeight), touch: true, sharp: true }
   }
-  // Where the stage has a height of its own the page fills it; above the log it takes the usual shape.
-  const height = getComputedStyle(stage).containerType === 'size' ? clientHeight : clientWidth * 0.625
   return {
     width: Math.min(2560, Math.max(320, clientWidth)),
-    height: Math.min(1350, Math.max(200, Math.round(height))),
+    height: Math.min(1350, Math.max(200, clientHeight)),
     touch: false,
     sharp,
   }

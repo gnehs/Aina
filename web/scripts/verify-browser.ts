@@ -50,9 +50,12 @@ const PUBLISH: Record<string, string> = {
   approval: 'browser-approval',
   chooser: 'browser-chooser',
   others: 'browser-others',
+  filled: 'browser-own-tab',
+  'menu-link': 'browser-menu',
   'desktop-dark': 'browser-desktop-dark',
   'mobile-dark': 'browser-mobile-dark',
   'mobile-control': 'browser-mobile-control',
+  'mobile-details': 'browser-mobile-details',
 }
 
 type StepResult = { step: string; ok: boolean; detail?: string }
@@ -463,7 +466,8 @@ try {
     return ''
   }
   const bar = page.locator('.browser-bar')
-  const log = page.locator('.browser-log')
+  const log = page.locator('#node-details .browser-log')
+  const detailsOf = (p: Page) => p.getByRole('button', { name: '詳細資訊', exact: true })
 
   await step(page, '小安建立瀏覽器節點，空的時候說明怎麼開始', async () => {
     await page.goto(setup)
@@ -513,6 +517,9 @@ try {
     assert(opened.page.includes('橡木立燈'), opened.page)
     await page.locator('.browser-screen[data-ready] canvas').waitFor()
     await page.getByRole('img', { name: '瀏覽器畫面：木與光燈具' }).waitFor()
+    // What was done is in the details, out of the way until asked for.
+    assert((await log.count()) === 0, 'the record is on the page')
+    await detailsOf(page).click()
     await log.getByText('打開 localhost').waitFor()
     await page.waitForTimeout(300)
     await watchSpot(page)
@@ -647,6 +654,8 @@ try {
     assert(uploads[0]?.includes('橡木立燈,1290'), `the site received ${uploads[0]}`)
     await bar.getByRole('button', { name: `交還給 ${AGENT}` }).click()
     await bar.getByRole('button', { name: '暫停' }).waitFor()
+    await page.getByRole('button', { name: '關閉詳細資訊' }).click()
+    await log.waitFor({ state: 'detached' })
   })
 
   await step(page, '自己開的分頁不用接手就能操作，延遲在一秒內', async () => {
@@ -751,6 +760,9 @@ try {
     await page.unroute('**/api/actions/browser.visit')
     assert(asked === `https://www.google.com/search?q=${encodeURIComponent(word)}`, `asked for ${asked}`)
     await dismissToasts(page)
+    await page.locator('.browser-tab-title', { hasText: '木與光燈具' }).click()
+    await shown.filter({ hasText: '木與光燈具' }).waitFor()
+    await page.getByRole('img', { name: /木與光燈具/ }).waitFor()
 
     // Nothing in particular: the page itself.
     await pressAt(page, 600, 600)
@@ -772,10 +784,11 @@ try {
     await call(page, 'members.add', { projectId, username: 'bob', role: 'develop' })
     await read()
     await bob.page.goto(paneUrl)
+    await detailsOf(bob.page).click()
     await bob.page.getByText('小安 的 Agent 正在使用瀏覽器').waitFor()
     assert((await bob.page.locator('.browser-screen').count()) === 0, 'sees a picture')
     await bob.page.getByText('還沒有動作。').waitFor()
-    const body = await bob.page.locator('.browser-pane').innerText()
+    const body = await bob.page.locator('main').innerText()
     for (const theirs of ['木與光', AGENT, '估價單', 'localhost']) {
       assert(!body.includes(theirs), `sees「${theirs}」`)
     }
@@ -783,7 +796,7 @@ try {
     await bob.context.close()
   })
 
-  await step(page, '手機深色：全寬畫面、紀錄在下方，接手後換成手機版面，可以點和打字', async () => {
+  await step(page, '手機深色：全寬畫面、紀錄在詳細資訊，接手後換成手機版面，可以點和打字', async () => {
     await use('browser_open', { url: `${SITE}/login`, tab })
     const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
     const m = phone.page
@@ -791,14 +804,15 @@ try {
     await m.getByRole('button', { name: new RegExp(`會員登入.*${AGENT}`) }).tap()
     await m.locator('.browser-screen[data-ready] canvas').waitFor()
     const width = (await m.locator('.browser-screen').boundingBox())?.width ?? 0
-    assert(width >= 388, `the picture is ${width} wide`)
-    const [stage, record] = [
-      await m.locator('.browser-stage').boundingBox(),
-      await m.locator('.browser-log').boundingBox(),
-    ]
-    assert(stage && record && record.y >= stage.y + stage.height, 'the record is not below the picture')
-    await checkNoOverflow(m, '.browser-side')
+    assert(width >= 388 && width <= 390, `the picture is ${width} wide`)
     await shot(m, 'mobile-dark')
+    await detailsOf(m).tap()
+    await m.locator('#node-details .browser-log').waitFor()
+    await m.waitForTimeout(500)
+    await checkNoOverflow(m, '#node-details .panel-body')
+    await shot(m, 'mobile-details')
+    await m.getByRole('button', { name: '關閉詳細資訊' }).tap()
+    await m.locator('#node-details').waitFor({ state: 'detached' })
     await m
       .locator('.browser-bar')
       .getByRole('button', { name: `接手 ${AGENT} 的分頁` })
