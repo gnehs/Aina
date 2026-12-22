@@ -8,7 +8,7 @@
 
 - 路徑省略開頭的 `server/src/`。`compose.yaml`、`docker-entrypoint.sh`、`deploy/`、`web/` 從 repo 根目錄算起。
 - 「」裡是測試名稱的原文。
-- 前面有 `[分支]` 的還沒併入，行號會變，所以只寫檔案和測試名稱。`[app-data]` 指 `feat/app-data`，其他相同。用到的有 `work-in-place`、`devtools`、`settings`、`app-data`、`app-packages`。
+- 前面有 `[分支]` 的還沒併入，行號會變，所以只寫檔案和測試名稱。`[app-data]` 指 `feat/app-data`，其他相同。用到的有 `work-in-place`、`devtools`、`settings`、`app-data`。
 - 沒有查證的標「推測」。
 - G 開頭的編號指第 6 節的缺口。
 
@@ -30,7 +30,7 @@
 | 瀏覽器裡的網頁 | 瀏覽器容器裡 Chromium 的 renderer | 全部人共用 `PUID` | 那個人在各網站的登入狀態 | 每個人一個資料夾，網路只有代理 |
 | 匯入和匯出的檔案 | aina 的子程序（`imports/read.ts`、`exports/actions.ts`） | 同上 | 沒有。這次的檔案由 aina 遞進去 | 不能開 socket |
 | Markdown、公式、SQL | aina 的子程序（`kinds/doc/markdown-worker.ts`、`kinds/sheet/calc.ts`、`sql/query.ts`） | 同上 | 沒有 | 不能開 socket |
-| npm 套件 | `[app-packages]` 只有決定 32。下載在 aina，解開和打包在子程序，`pnpm` 在終端機 | aina、aina、專案的使用者 | 沒有 | 同上面各自那一列 |
+| npm 套件 | 決定 32，終端機那一半還沒接。下載在 aina，解開和打包在子程序，`pnpm` 在終端機 | aina、aina、專案的使用者 | 沒有 | 同上面各自那一列 |
 | webhook 內容 | aina 只儲存和轉交，不執行 | aina | 沒有 | AI 夥伴會讀到，見第 5 節 |
 
 AI 夥伴本身在 Aina 外面執行。Aina 只看得到它的 MCP 呼叫。
@@ -121,7 +121,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | N5 | AI 夥伴不能從開發者工具看到人控制時的內容 | `[devtools]` | `[devtools] browser/devtools.test.ts`「never lets an agent read what happened while the person was in control」 | 有測試，未併入 |
 | N6 | AI 夥伴和 APP 不能改伺服器設定 | `[settings]` 只限管理員本人 | `[settings] admin/settings.test.ts`「only an admin, in person: to everyone else the settings do not exist」、「no app a person has open can ask for them」 | 有測試，未併入 |
 | N7 | APP 不能碰到別的 APP 和人的檔案 | `[app-data]`。要接在 `/app/<名稱>/_aina/` 底下，身分從 `auth/apps.ts` 的憑證來，不再從子網域來 | `[app-data] adapters/app-files.test.ts`「files of people and of other apps are not there to read, list, rename, delete or replace」。檔案的簽章網址只能讀一個檔案、有期限：`adapters/apps.test.ts`「a document, a sheet and a file it declared are read through its own address」 | 有測試，`[app-data]` 未併入 |
-| N8 | 套件的 `install` 腳本不能在伺服器執行 | `[app-packages]` 決定 32，自己讀 lockfile，不跑 pnpm | 沒有 | 還沒做 |
+| N8 | 套件的 `install` 腳本不能在伺服器執行 | 決定 32，自己讀 lockfile，不跑 pnpm | `apps/packages/packages.test.ts`「.npmrc, pnpmfile, workspace settings and scripts change nothing and never run」 | 有測試 |
 | N9 | APP 後端 | 決定 28 | 決定 28 的威脅和測試表 | 還沒做 |
 
 ## 3. 接在一起時
@@ -138,8 +138,8 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | C5 | 開發模式和分享連結 | 訪客永遠打不開 `dev`，拿分享連結的 token 和鑰匙去也不行 | `adapters/app-dev.test.ts`「to everyone else there is nothing, with the live version and its link open to them too」 | 有測試 |
 | C6 | git 通道和 Aina 的其他網址 | `aina.internal` 只有三個 git 路徑。直接連 `AINA_ORIGIN` 仍被擋 | N1 的測試、`terminal/door.test.ts`「git goes through from the very command that cannot reach Aina itself」 | 有測試 |
 | C7 | git 通道和平台代發 | `programs/reach.ts` 的 `byName` 把 `aina.internal` 一律當成 Aina 自己，查名稱之前就拒絕，管理員開放了也一樣。只有終端機的代理另外拿到 `inner`，才會接到 git；`programs/dial.ts` 不知道有這扇門 | 終端機：`programs/proxy.test.ts`「the name for Aina inside a work folder is closed, except where a proxy is told it leads」。瀏覽器：`browser/host.test.ts`「reaches nothing inside the network」。平台代發：`actions/outbound.test.ts`「the name that stands for aina inside a work folder is closed here, wherever it leads and whatever is opened」，`automation/secrets.test.ts`「no secret goes to the name that stands for aina inside a work folder」 | 有測試 |
-| C8 | 套件通道和對外連線 | 走同一扇門的 `/npm/`。只收 GET 和 npm 的兩種路徑，不開放 `registry.npmjs.org` | 發佈、登入、搜尋、查詢字串和其他主機都是 404，aina 沒有送出請求。不存在的名稱每小時最多 30 個 | 還沒做，見 G8 |
-| C9 | 套件和 APP 的建置 | aina 解開別人的壓縮檔。版本和雜湊不符時建置失敗 | 雜湊不符、路徑跳脫、連結和過大的壓縮檔都是建置錯誤，磁碟上沒有新檔案 | 還沒做。建置的子程序已經鎖住（決定 33），壓縮檔要用 `read` 逐一遞進去，不要整個資料夾放進 `folders` |
+| C8 | 套件通道和對外連線 | 走同一扇門的 `/npm/`。只收 GET 和 npm 的兩種路徑，不開放 `registry.npmjs.org` | aina 那一半：`apps/packages/mirror.test.ts`「nothing else npm has, nor anywhere but npm: aina does not even ask」、「few names npm does not know, however many at once, each project for itself」、「names npm knows take nothing of that, however many at once, up to a limit on all requests」。額度和推送共用。從終端機走一次的還沒有 | aina 那一半有測試，沒有接上，見 G8 |
+| C9 | 套件和 APP 的建置 | 子程序在記憶體裡解開別人的壓縮檔。版本和雜湊不符時建置失敗。下載由 aina 做，lockfile 裡的名稱會送到 npm，每個專案每小時最多 30 個 npm 沒有的、3,000 次請求（`apps/packages/npm.ts`）。子程序鎖住了（決定 33），只拿得到這次建置的壓縮檔，用 `read` 逐一遞進去（`apps/build.ts`）。關不住時整個建置停用，也不問 npm | `apps/packages/packages.test.ts`「a file that is not the one in the lockfile is not used, and not kept」、「no path leads out of the package, and nothing is written but the file npm sent」、「links are left out, so they lead to nothing」、「one that unpacks to too much, has too many files, or is broken」、「a lockfile full of made-up names tells npm few of them, and commands have no more after it」；`isolate/confine.test.ts`「every feature that needs a child says so, does nothing, and the rest works」（有 lockfile 的 repo：假 npm 沒收到請求，沒有存下任何壓縮檔） | 有測試 |
 | C10 | 套件和工作資料夾 | 套件的 `install` 腳本在終端機裡以專案的使用者執行，和其他指令一樣關著 | 腳本讀不到別的專案，連不到外網 | 還沒做 |
 | C11 | APP 後端和內網清單 | 後端沒有網路，只能請平台代發。終端機勾選的內網位址不會自動開給後端 | 位址只勾終端機時，後端代發被拒絕。勾了平台代發但 APP 沒宣告時也被拒絕 | 還沒做 |
 | C12 | APP 後端和終端機指令 | 不同的使用者，指令讀不到後端的程式和記憶體 | 終端機指令讀不到 40000 以上使用者的 `/proc/<pid>/environ` 和檔案，反過來也是 | 還沒做 |
@@ -148,6 +148,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | C24 | 分享連結和 AI 夥伴、APP | 只有擁有者本人能開放。AI 夥伴和 APP 改不了設定，測試分頁也打不開連結 | `adapters/app-access.test.ts`「only the owner in person changes it」、`apps/try-out.test.ts`「what is live goes by who it is open to, and the link of an app is not for a tab」 | 有測試 |
 | C25 | 分享連結的訪客和其他人的速度 | 訪客用掉的時間有上限，每個位址和全部合計各一份。SQL 和公式的名額所有訪客合算一個人 | `adapters/guest-budget.test.ts`、`adapters/app-access.test.ts`「what visitors ask for is counted by the time it takes」、`isolate/pool.test.ts`「one owner's slow jobs leave a slot for everyone else」 | 有測試 |
 | C26 | 分享連結和 Aina 的其他資料 | 連結猜不到，錯的、換掉的和關掉的連結都和不存在的 APP 相同。訪客的 token 開不了 Aina，也開不了同一個 APP 給成員的網址。撤銷、倒回、救回刪掉的 APP 都不會重新開放 | `adapters/app-access.test.ts`「with a wrong, an old or a closed one there is nothing, as for an app that never was」、「through a deletion that is taken back, an undo, and a rewind to when it was open」、「the link rests while the project is archived」、「the link goes with the owner who gave it out」 | 有測試 |
+| C27 | 套件和開放設定 | 打不開 APP 的成員看不到它用了哪些套件。有連結的訪客只拿得到打包好的 APP，沒有網址通到套件的存放處或 npm。訪客打開舊格式的版本會用同一個 commit 重建，已經下載的不再問 npm | `apps/app-packages.test.ts`「only who may open the app sees what it is made of; someone with its link gets the app and nothing about npm」 | 有測試 |
 | C15 | 瀏覽器登入狀態和 AI 夥伴 | AI 夥伴能用人登入過的網站，看不到密碼，送出要核准 | B4 和 B6 的測試，加上剪貼簿（G2） | 剪貼簿還沒做 |
 | C16 | 瀏覽器和 APP 的網址 | 一般分頁打不開 `/app/`，只有測試分頁可以開自己的 APP。一張票只開一個位置，上線版的票開不了預覽版。分頁裡的 token 在 HTTP 上和別的分頁沒有用 | `apps/try-out.test.ts`「its address stays closed in every other tab, and its tab is for nothing else」、「a tab is for one address: the live one opens no preview under it, nor a preview another」、「what a tab’s page was given is worth nothing over HTTP or in another tab, nor a person’s in a tab」 | 有測試 |
 | C17 | 開發者工具和密碼 | AI 夥伴讀到的網址、標頭和 console 都遮掉密碼和 token | `[devtools] browser/devtools.test.ts`「tells an agent nothing of what a website sent or was sent」、`[devtools] browser/devtools-mask.test.ts`「a password, however the page wrote it」。APP 的 bearer token 要加進遮罩測試 | 前半有測試，未併入 |
@@ -205,7 +206,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | G5 | 瀏覽器容器的使用者、capability、seccomp、唯讀和掛載範圍沒有測試，改壞了不會有人知道 | main | 和 G3 同一條分支 | 只加測試 | 讀 `compose.yaml`，確認只掛 `/data/users`、`cap_drop: ALL` 和 seccomp 檔 |
 | G6 | `automation` 這一半接好了：連線的程式只有 `programs/dial.ts` 一份，匯出 `connectTo` 給 `inner` 用。剩下 `work-in-place` 把 `inner` 接到新的 `proxy.ts` | `work-in-place` | `work-in-place` | `inner` 只留在 `ProxyOptions`，開門用 `connectTo({ path })` | C7 再跑一次 |
 | G7 | 已補上：開發模式只轉送狀態碼、內容種類和內容，轉址變成 502 | 決定 38 | 不用 | 不用 | C4、C5 |
-| G8 | 套件只有設計，終端機那一半要等 `work-in-place` | `app-packages` | 該分支 | 照決定 32 | C8、C9、C10 |
+| G8 | 套件做好了平台那一半，終端機那一半還沒接 | main | 接終端機的人 | 照決定 32「終端機裡的 pnpm」的表 | C8、C9、C10 |
 | G9 | 已補上：`verify-apps.ts` 的「惡意 APP」步驟在 Chromium、WebKit、Firefox 都跑。沒裝 WebKit 和 Firefox 時只跑 Chromium，結果會寫明 | main | 升級瀏覽器或改 `app-policy.ts` 的人 | 加 `VERIFY_ENGINES=webkit,firefox` 再跑，少一個就失敗 | 三種瀏覽器都拿不到 Aina 的資料 |
 | G10 | 終端機和瀏覽器不知道 Aina 的網址時，不會停用。改網址後有沒有立刻擋住，也沒有測試 | main 和 `settings` | `settings` | 沒有收到任何網址時，啟動檢查不過 | C20，和「沒有網址時不執行指令」 |
 | G11 | APP 後端還沒做 | 決定 28 | 之後的分支 | 照決定 28 | C11 到 C13 |

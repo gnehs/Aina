@@ -29,7 +29,7 @@ server/src/
 ├─ fts/          中文雙字切分、FTS 表的寫入、跨專案搜尋
 ├─ changes/      committer（WriteTx）、暫存紀錄搬移、撤銷、讀紀錄
 ├─ snapshots/    還原點：建立、列出、取出唯讀資料、倒回、刪除；切塊儲存、保留規則和排程
-├─ apps/         Agent 寫的網頁：git.ts（唯一呼叫 git 的地方）、receive.ts（檢查推送）、bundle.ts 和 build-child.ts（子程序裡打包）、builds.ts（版本和產物）、service.ts（把它們串起來）
+├─ apps/         Agent 寫的網頁：git.ts（唯一呼叫 git 的地方）、receive.ts（檢查推送）、bundle.ts 和 build-child.ts（子程序裡打包）、packages/（npm 套件：讀 lockfile、下載、在子程序的記憶體裡解開和找檔案、給終端機的通道）、icons.ts（`AinaIcon` 的圖案）、builds.ts（版本和產物）、service.ts（把它們串起來）
 ├─ browser/      瀏覽器程式：啟動 Chromium、當它唯一的出口（proxy.ts、address.ts）、讀頁面和執行操作（chrome.ts、reading.ts、acting.ts）。另一個程序，只 import core；link.ts 是 aina 這端的連線
 ├─ actions/      defineAction、invoke（唯一的執行流程）、平台能力的注入
 ├─ tree/         樹的動作（範例動作，之後的人照這裡抄）
