@@ -24,7 +24,7 @@ x-shared: &shared
 services:
   aina:
     # Built from this checkout. To run the published images instead, set AINA_REGISTRY=ghcr.io/gnehs/ and
-    # AINA_TAG=main in .env, then `docker compose pull && docker compose up -d`: the README has the steps.
+    # AINA_TAG=main in .env, then `docker compose pull && docker compose up -d`: docs/guide/install.md has the steps.
     build:
       context: .
       target: aina
