@@ -1,5 +1,6 @@
 import { actionUrl } from './address'
 import { patiently } from './busy'
+import { heard } from './connection'
 import type { ActionError, ActionName, ChangeReceipt, Input, Output } from './contract'
 
 /** Failures the HTTP layer adds on top of the actions' own: no login, a refused Origin, no answer. */
@@ -43,6 +44,20 @@ export function onSignedOut(listener: () => void): () => void {
   return () => signedOut.delete(listener)
 }
 
+/** What a browser lets a request that outlives its page carry is 64 KB for all of them; a character is three bytes at most. */
+const OUTLIVES_MAX = 20_000
+let leaving = false
+
+/** What `send` asks for now still reaches the server when the page goes right after. */
+export function lastWords(send: () => void) {
+  leaving = true
+  send()
+  // Later than the requests, which start once the work before them has settled.
+  setTimeout(() => {
+    leaving = false
+  })
+}
+
 type CallOptions = { readonly signal?: AbortSignal }
 
 async function send<A extends ActionName>(
@@ -50,24 +65,29 @@ async function send<A extends ActionName>(
   input: Input<A>,
   { signal, as = personHeader() }: CallOptions & { readonly as?: Record<string, string> } = {},
 ): Promise<{ value: Output<A>; change?: ChangeReceipt }> {
+  const sent = JSON.stringify(input)
   let res: Response
   try {
     res = await patiently(actionUrl(action), {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...as },
       credentials: 'same-origin',
-      body: JSON.stringify(input),
+      body: sent,
       signal,
+      keepalive: leaving && sent.length < OUTLIVES_MAX,
     })
   } catch {
+    if (!signal?.aborted) heard(false)
     throw new ApiError({ code: 'network', message: 'network' })
   }
   let body: Wire<Output<A>>
   try {
     body = (await res.json()) as Wire<Output<A>>
   } catch {
+    if (!signal?.aborted) heard(false)
     throw new ApiError({ code: 'network', message: `HTTP ${res.status}` })
   }
+  heard(true)
   if (!body.ok) {
     if (body.error.code === 'unauthenticated') for (const l of signedOut) l()
     throw new ApiError(body.error)

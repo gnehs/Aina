@@ -41,16 +41,13 @@ function usePolling(session: DocSession | null) {
       if (document.visibilityState === 'visible') void session.sync()
     }
     const timer = setInterval(tick, POLL_MS)
-    const online = () => session.online()
-    online()
+    session.online()
     document.addEventListener('visibilitychange', tick)
     window.addEventListener('focus', tick)
-    window.addEventListener('online', online)
     return () => {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', tick)
       window.removeEventListener('focus', tick)
-      window.removeEventListener('online', online)
     }
   }, [session])
 }

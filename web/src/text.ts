@@ -833,7 +833,6 @@ export const text = {
     retry: '重試',
     gone: '這個資料庫已經不在了，或你沒有權限看。',
     readOnly: '只能檢視',
-    leaveWarning: '還有修改沒存到伺服器，離開會遺失。',
     strandedCell: (row: string, column: string, value: string) => `${row || '新的一列'}　${column}：${value}`,
     types: {
       text: '文字',
@@ -1240,7 +1239,6 @@ export const text = {
       retry: '再存一次',
       conflicts: (n: number) => `有 ${n} 段跟別人的修改衝突，還沒存`,
     },
-    leaveWarning: '還有修改沒存到伺服器，離開會遺失。',
     conflict: {
       title: '這一段你和別人同時改了',
       body: (who: string | null) =>

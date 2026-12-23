@@ -5,6 +5,7 @@
 import { a1, kindOf } from '../../../../../server/src/kinds/sheet/wire'
 import type { NodeId } from '../../../domain'
 import { notify } from '../../../state/feedback'
+import { hold } from '../../../state/unsaved'
 import { getWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import type { Edit, Lost } from './sync-state'
@@ -22,31 +23,26 @@ export const signedInAt = (place: Place): boolean => getWorkspace().status === '
 
 type Sender = {
   unsaved(): boolean
-  /** Turns what is being typed into an edit and sends it without waiting for more. */
+  /** Sends what waits, without a pause since the last try. */
+  nudge(): void
+  /** Turns what is being typed into an edit too, and sends it. */
   sendNow(): void
   drained(): Promise<void>
 }
 
 const senders = new Map<Place, Set<Sender>>()
 
-/** Asks before the page closes while an edit has not reached the server. */
-function onBeforeUnload(e: BeforeUnloadEvent) {
-  const all = [...senders.values()].flatMap((s) => [...s])
-  for (const s of all) s.sendNow()
-  if (all.some((s) => s.unsaved())) e.preventDefault()
-}
-
 /** Keeps the page from closing silently on this sheet's edits, from now until `release` finds them all sent. */
 export function holdPage(place: Place, sender: Sender): { release(): void } {
-  if (senders.size === 0) window.addEventListener('beforeunload', onBeforeUnload)
+  const letGo = hold({ unsaved: () => sender.unsaved(), send: () => sender.nudge(), sendAll: () => sender.sendNow() })
   const here = senders.get(place) ?? new Set()
   senders.set(place, here.add(sender))
   return {
     async release() {
       await sender.drained()
+      letGo()
       here.delete(sender)
       if (here.size === 0) senders.delete(place)
-      if (senders.size === 0) window.removeEventListener('beforeunload', onBeforeUnload)
     },
   }
 }
