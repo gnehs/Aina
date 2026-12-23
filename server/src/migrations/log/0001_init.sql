@@ -41,7 +41,7 @@ CREATE TABLE restore_points (                    -- 時間軸，存在 data.db �
   cause      TEXT NOT NULL,                      -- manual / hourly / before_rewind / before_retire / …
   name       TEXT,
   by         TEXT NOT NULL,                      -- JSON ActorSnapshot
-  sha256     TEXT NOT NULL,                      -- 快照檔的雜湊
+  sha256     TEXT NOT NULL,                      -- 頁面影像的雜湊
   deleted_at TEXT
 );
 
@@ -69,8 +69,7 @@ CREATE TABLE app_builds (
   issues         TEXT NOT NULL,                  -- JSON：失敗的原因；成功時是執行起來會有問題的地方
   manifest       TEXT,                           -- JSON：aina.json，失敗時 NULL
   files          TEXT,                           -- JSON：建出來的檔案，失敗時 NULL
-  format         INTEGER NOT NULL DEFAULT 1,
-  packages       TEXT NOT NULL DEFAULT '[]',     -- JSON：用到的 npm 套件，名稱、版本和在 APP 裡佔的大小
+  packages       TEXT NOT NULL,                  -- JSON：用到的 npm 套件，名稱、版本和在 APP 裡佔的大小
   kept_at        TEXT,                           -- 第一次上線的時間；有值就不清掉
   requested_at   TEXT,                           -- Agent 請人上線的時間
   requested_note TEXT,

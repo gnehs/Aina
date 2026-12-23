@@ -197,8 +197,6 @@ export type AppBuild = {
   readonly manifest: AppManifest | null
   /** It has been live, or was about to be: it is never cleaned up. */
   readonly kept: boolean
-  /** How its files expect to be served (apps/bundle.ts). An older one is built again before it opens. */
-  readonly format: number
   readonly requested: { readonly at: string; readonly note: string; readonly by: ActorSnapshot } | null
 }
 /** A build that can be shown: it has files, a number and a manifest. */

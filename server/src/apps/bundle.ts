@@ -50,13 +50,6 @@ export type BundleResult =
     }
 
 const t = text.apps.build
-/**
- * How these files expect to be served. Goes up when a build from before could not run any more; those
- * are then built again from their own commit the first time they are opened (service.ts).
- * 2: under /app/<name>/, in a page with no origin, files found from where the script is.
- */
-export const buildFormat = 2
-
 /** What the browser loads first: error reports, so an app that fails on its first line is still heard of. */
 const first = { path: 'start', namespace: 'aina' }
 

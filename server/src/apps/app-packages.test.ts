@@ -2,7 +2,6 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { configFromEnv } from '../app'
 import type { NodeId, ProjectId } from '../core/ids'
 import { text } from '../core/text'
-import { storeOf } from '../gate/gate'
 import {
   type Checkout,
   checkout,
@@ -106,13 +105,6 @@ test('only who may open the app sees what it is made of; someone with its link g
   expect(await page.renew()).toBe(200)
   for (const path of ['npm/left', 'packages/left', 'npm/left/-/left-1.1.0.tgz'])
     expect([path, (await page.ask(path)).status]).toEqual([path, 404])
-
-  // Made again for a newer way of serving, out of the same lockfile and what is here already.
-  const h = s.world.aina.gate.open(ann.session, project, { mode: 'write', role: 'owner' })
-  if (!h.ok) throw new Error('no project')
-  storeOf(h.value).log.run('UPDATE app_builds SET format = 1 WHERE id = ?', [version?.buildId ?? ''])
-  const again = await guest.open(link)
-  expect(await (await again.file(again.script())).text()).toContain('LEFT TWO')
   expect(npm.asked.length).toBe(asked)
   await openTo(s.world, ann, project, trip, 'private')
 })

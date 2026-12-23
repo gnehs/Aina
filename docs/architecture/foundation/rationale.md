@@ -168,7 +168,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
     - **先寫 points.db，再寫 log.db**。當機停在中間，points.db 多一個沒列出的點，下次開啟或回收時清掉；不會有列出了卻沒有內容的點。回收以 log.db 的清單為準，同一筆 points.db 交易裡刪掉沒列出的點和沒人用的塊。塊的編號用 `AUTOINCREMENT`，刪掉的編號不會被新塊重用。
     - **points.db 的快取上限**。預設的 `cache_size`（2000 頁，64 KiB 頁就是 128 MiB）加上 `cache_spill` 預設值，讓 1 GiB 專案的第一個還原點在一筆交易裡留著約 450 MiB 的髒頁。改成 `cache_size = -8192`、`cache_spill = 128`（`openPointsDb`）。
     - 檔案雜湊（`sha256File`）改成每次讀 1 MiB，倒回和啟動對帳不再把整個 data.db 讀進記憶體。
-    - **舊格式轉換，不拒絕**。開啟專案時，log.db 列出、points.db 沒有、`snapshots/<id>.db` 還在的點，照原樣切塊存進 points.db。完整複本本身就是資料庫影像，雜湊和 log.db 記的相同，不用改 log.db。雜湊不符或檔案不見的點從清單移除（舊引擎本來就取不出它們），伺服器紀錄寫一行說明。每一步都能重跑，轉到一半當機，下次開啟接著做。選轉換是因為目前只有開發者的資料，轉換的程式碼和建立還原點共用 `ingest`，多出來的只有十幾行。
+    - **（已拿掉）舊格式轉換**。見第 750 條。
     量測（M5 Pro、APFS、load average 3.7 到 4.6，`experiments/restore-points/engine-1gb.ts`，每一步各自一個程序，`/usr/bin/time -l` 的 maximum resident set size）：1 GiB 的資料庫（26 萬列，一半隨機十六進位一半重複文字），第一個還原點 8.4 秒、峰值 71 MiB、points.db 323 MiB；改 100 列後的下一個點 1.5 到 1.7 秒、峰值 62 MiB、多 1.3 MiB；取出 1.8 秒、峰值 69 MiB；串流算整個檔的雜湊 0.38 秒、峰值 20 MiB。同一個檔案用 `serialize()` 要 0.23 秒、峰值 1052 MiB。測試裡的小專案（4.6 MiB 的 data.db）連續 30 個改一個節點的還原點，snapshots/ 共 3.0 MiB。
 62. 自動還原點的排程（`snapshots/schedule.ts`）。`main.ts` 啟動時跑一次，之後每 5 分鐘 `tick()`。每個專案：data.db 的時鐘比最新的還原點新，而且最近的 `hourly` 點滿一小時，才建一個 `hourly` 點；接著套用保留規則，刪掉的點立刻回收。判斷用的東西都在 log.db 和 data.db，重啟後照常。時鐘由 `openAina(dir, { now })` 注入，測試不等真的時間。排程是平台自己做事，沒有 Session，所以 `app.ts` 直接把 `stores.get` 交給它，不經過 Gate。一個專案失敗不影響其他專案，錯誤寫進伺服器紀錄。
 63. 密碼、passkey、邀請和重設連結都是登入儀式（第 37 條）：各自驗證，結尾呼叫 `startLogin()`。儀式集中在 `auth/web.ts` 的 `createWebAuth()`，HTTP 轉接器只呼叫它。OIDC 照同樣的方式加一組方法。
@@ -452,7 +452,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 453. **換憑證時，舊的還能用 30 秒。** 換的那一刻可能有請求在路上。過了之後又有人拿舊的來換，表示有兩個人拿著同一份，兩份一起作廢。
 454. **檔案的簽章由頁面自己算。** `fileUrl()` 是同步的，已經寫好的 APP 直接放進 `<img src>`。頁面拿到自己的一把金鑰，用它簽 `檔案/版本/期限`。`crypto.subtle` 是非同步的，所以 `sdk/src/sign.ts` 有一份同步的 HMAC-SHA256，和 `node:crypto` 比對過 200 種長度。
 455. **iframe 和標頭的 sandbox 同一個來源（`core/app-frame.ts`）。** 主畫面、外框和回應標頭都 import 它，上層認訊息的函式也在那裡。外框的程式不能 import，所以把同一個函式的原始碼放進去。
-456. **舊版的重建用 `app_builds.format`。** 產物的格式改變時數字加一，第一次打開時用同一個 commit 重建。新檔案寫好、資料列指過去之後才刪掉舊的，中間當機也打得開。
+456. **（已拿掉）舊版的重建用 `app_builds.format`。** 見第 750 條。
 457. **JS 匯入的檔案網址用 `new URL(路徑, import.meta.url)`。** 每個登入的程式路徑不同，`publicPath` 不能寫死。
 458. **Aina 主站多了 `frame-src`。** `/app/` 給 APP，`/api/files/content/` 給 PDF 預覽，那裡本來就有 iframe，只是以前沒有寫明。`frame-ancestors 'none'` 沒有放寬。
 459. **`Visitor` 是新的 branded type，不是 `Session` 的一種。** 沒有帳號的人塞進 `Session`，每個動作都要記得多檢查一種身分，漏一個就是洞。分開之後，傳錯會編譯不過。只有 `auth/` 能造（`layers.ts`），資料只從 `Gate.visit` 拿，它給的 `ReadView` 只有同意過的節點。

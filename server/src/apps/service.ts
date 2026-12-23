@@ -33,7 +33,7 @@ import type { ProjectStore } from '../store/project-store'
 import type { Db } from '../store/sqlite'
 import { build, planOf } from './build'
 import { builds } from './builds'
-import { buildFormat, isTextSource, type SourceFile } from './bundle'
+import { isTextSource, type SourceFile } from './bundle'
 import { endGit, gitStream, type Repo, repoAt } from './git'
 import { pushLimits } from './limits'
 import { readManifest } from './manifest'
@@ -143,11 +143,6 @@ export function createApps(deps: AppDeps) {
   }
 
   const issue = (message: string): BuildIssue => ({ file: null, line: null, column: null, message, source: null })
-  type Source = { readonly root: string; readonly files: readonly SourceFile[] }
-  const planFor = async (owner: string, source: Source, locked: boolean) =>
-    locked ? planOf(owner, source) : ({ ok: true, plan: null } as const)
-  const buildWith = async (project: ProjectId, owner: string, source: Source, plan: Plan | null) =>
-    build(owner, source, plan, packagesFor(project))
 
   const running = new Set<string>()
 
@@ -176,7 +171,7 @@ export function createApps(deps: AppDeps) {
         const source = { root: folderOf(app), files: await sourcesOf(repo, head, app, from.locked) }
         const { files } = source
         const owner = principalOf(h.session.actor)
-        const planned = await planFor(owner, source, from.locked)
+        const planned = from.locked ? await planOf(owner, source) : ({ ok: true, plan: null } as const)
         const input = `${from.asked}${planned.ok ? resolvedOf(planned.plan) : ''}`
         if (planned.ok && latest && isReady(latest) && askedIn(latest.input)?.startsWith(from.own)) {
           if (resolvedIn(latest.input) === resolvedIn(input)) {
@@ -190,7 +185,7 @@ export function createApps(deps: AppDeps) {
           files.find((f) => f.path === manifestFile)?.content ?? null,
           h.view(),
         )
-        const built = planned.ok ? await buildWith(h.project.id, owner, source, planned.plan) : planned
+        const built = planned.ok ? await build(owner, source, planned.plan, packagesFor(h.project.id)) : planned
         const issues = [...(manifest.ok ? [] : manifest.issues), ...(built.ok ? [] : built.issues)]
         // Without its input on record, a later look at the page builds it again.
         if ('again' in built && manifest.ok) {
@@ -657,34 +652,6 @@ export function createApps(deps: AppDeps) {
 
   // ---- apps at their addresses ----
 
-  /** Versions that could not be made again, so a minute of people opening one is one try and not a queue of them. */
-  const failedAt = new Map<BuildId, number>()
-
-  /**
-   * The files of a build made for an older way of serving apps, made again from the same commit. The
-   * version keeps its number and its place, since nobody changed what it does. false: not now.
-   */
-  function bringUp(h: Handle | LinkHandle, app: AppRow, id: BuildId): Promise<boolean> {
-    const node = app.node_id as NodeId
-    const before = failedAt.get(id)
-    if (before !== undefined && deps.now().getTime() - before < 60_000) return Promise.resolve(false)
-    return inTurn(node, async () => {
-      const store = storeOf(h)
-      const old = builds.find(store, id)
-      if (!old || !isReady(old)) return false
-      if (old.format === buildFormat) return true
-      const repo = repoOf(h.project.id)
-      const { locked } = await inputsOf(repo, old.commit, app)
-      const source = { root: folderOf(app), files: await sourcesOf(repo, old.commit, app, locked) }
-      const planned = await planFor(node, source, locked)
-      const built = planned.ok ? await buildWith(h.project.id, node, source, planned.plan) : planned
-      if (built.ok) builds.replaceFiles(store, id, built)
-      else failedAt.set(id, deps.now().getTime())
-      if (!built.ok) console.error(`apps: ${id} could not be built again`, built.issues.map(issueLine).join('\n'))
-      return built.ok
-    })
-  }
-
   /**
    * What stands at an app's address, for as long as one request: the handle in it says who may see it now.
    * null for everything they may not open, whatever the reason.
@@ -702,16 +669,6 @@ export function createApps(deps: AppDeps) {
       title: node.title,
       folder: folderOf(app),
       build: found,
-      /** Whether the build can be sent out as it is, building it again first when it is an old one. */
-      async ready(): Promise<boolean> {
-        if (found.format === buildFormat) return true
-        try {
-          return await bringUp(h, app, found.id)
-        } catch (e) {
-          if (aina.wasDeleted(h.project.id)) return false
-          throw e
-        }
-      },
       file: (path: string) => builds.file(store, found.id, path),
       files: () => builds.fileNames(store, found.id),
       /** An error from someone's browser, its places turned back into the source's. */
