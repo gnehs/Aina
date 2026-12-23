@@ -220,7 +220,7 @@ await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
 
 用 \`@aina/ui\` 的元件，不要自己寫按鈕、表單、對話框、表格和圖表。它和 Aina 的介面是同一套，深色、手機、鍵盤和讀屏都處理好了。元件目錄和一個儀表板的完整範例是 \`read_skill\` 的 \`app-ui\` 的附檔，每個 props 的說明在 \`types/aina-ui.d.ts\`。
 
-- 最外層用 \`Page\`。樣式會自己載入，不用引用 CSS，也不用再引用 \`@aina/sdk/style.css\`（舊的 APP 照常能用）。
+- 最外層用 \`Page\`。樣式會自己載入，不用引用 CSS。
 - 圖示：按鈕和動作用 \`import { Plus } from 'lucide-react'\`；代表一個東西（分類、地點、空狀態）用 \`<AinaIcon name="map-point" />\`，從 \`@aina/ui\` 引用，名稱和專案圖示相同。直接放進元件，不用給大小。圖示和裡面的線不要用 \`opacity\` 變淡，改用 \`var(--aina-icon)\`。
 - 自己的 CSS 用 \`--aina-\` 變數：\`--aina-ink\`、\`--aina-ink-muted\`、\`--aina-paper\`、\`--aina-line\`、\`--aina-accent\`、\`--aina-danger\`、\`--aina-space-1\` 到 \`5\`、\`--aina-radius-s\`、\`m\`、\`l\`。深色會自己換。class 不要用 \`aina-\` 開頭。
 - 深淺色跟著 Aina，不要自己做切換。

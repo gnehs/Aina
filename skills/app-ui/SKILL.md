@@ -13,8 +13,6 @@ description: APP 的畫面怎麼做：有哪些元件、版面怎麼排、每個
 | 一個元件的所有 props | repo 的 `types/aina-ui.d.ts`，或附檔 [aina-ui.d.ts](aina-ui.d.ts) |
 | 合計、圖表和預算的完整一頁 | 附檔 [dashboard.tsx](dashboard.tsx) |
 
-repo 比較舊、沒有 `types/aina-ui.d.ts` 時，把附檔存成那個檔案，型別檢查才會過。
-
 ## 版面
 
 多數人用手機開，先想 390px 寬。
