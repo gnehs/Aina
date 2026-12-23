@@ -12,8 +12,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { apartProblem, createSteps, findTools, systemPath, type Tools } from './linux-steps'
-import type { Start } from './sandbox'
+import { apartProblem, createSteps, findTools, type Start, systemPath, type Tools } from './linux-steps'
 
 const names = [
   ...(['bash', 'choom', 'chown', 'du', 'env', 'ip', 'mkdir', 'nsenter'] as const),

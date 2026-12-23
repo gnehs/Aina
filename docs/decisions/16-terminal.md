@@ -29,7 +29,7 @@ Agent ─MCP─┐
 
 容器 `cap_drop: ALL`，只加 `SETUID SETGID CHOWN KILL DAC_OVERRIDE FOWNER SYS_RESOURCE`，加上 `no-new-privileges`、`read_only` 和瀏覽器用的那份 seccomp。每個指令經過：`prlimit` → `setpriv` 換成專案的使用者 → 進專案自己的空網路（只開 loopback）→ 丟掉所有 capability → 套上專案的環境變數和工作目錄。
 
-**專案的東西到最後一步才生效。** 前面幾步有的還是 root，有的還在容器的網路裡，所以用到的程式都是啟動時從固定的 PATH 找好的絕對路徑，環境變數是固定的，工作目錄是 `/`。專案的 PATH 和其他變數由最後的 `env` 套上，那時已經是專案自己的使用者，也已經在自己的網路裡。`chown`、`du`、清除程序用的程式也一樣。這些步驟都在 `server/src/terminal/linux-steps.ts`。
+**專案的東西到最後一步才生效。** 前面幾步有的還是 root，有的還在容器的網路裡，所以用到的程式都是啟動時從固定的 PATH 找好的絕對路徑，環境變數是固定的，工作目錄是 `/`。專案的 PATH 和其他變數由最後的 `env` 套上，那時已經是專案自己的使用者，也已經在自己的網路裡。`chown`、`du`、清除程序用的程式也一樣。這些步驟都在 `server/src/programs/linux-steps.ts`，APP 的後端也用同一份（決定 28）。
 
 | 攻擊 | 結果 |
 |---|---|

@@ -21,12 +21,12 @@ import {
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { OpenedAddress } from '../core/reach'
+import { findTools, type Tools } from '../programs/linux-steps'
 import { alive, failure, idOf, limited, none, someone, toolsFor } from '../testing/terminal'
 import { hostConfig } from './config'
 import { type HostConfig, startHost } from './host'
 import { createLink, type Link } from './link'
 import { createLinux } from './linux'
-import { findTools, type Tools } from './linux-steps'
 import { createMacos } from './macos'
 import type { Limits, Requests, Rules, TerminalEvent } from './protocol'
 
