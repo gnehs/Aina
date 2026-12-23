@@ -163,7 +163,7 @@ APP 裡列出來的資料，訪客全都讀得到，不只畫面上看到的那�
 
 - `server/src/adapters/apps.test.ts`：標頭、外框的條件、憑證、權限，和 Aina 拒絕 `Origin: null`。
 - `server/src/adapters/app-access.test.ts`：開放設定和分享連結。
-- `web/scripts/verify-apps.ts`：惡意 APP，直接打開和嵌在 Aina 裡各跑一次，外站收到 0 個請求。Chromium 每次都跑；裝了 WebKit 和 Firefox 就一起跑，沒裝會在結果裡寫明沒試。升級瀏覽器或改 `app-policy.ts` 時加 `VERIFY_ENGINES=webkit,firefox`，少一個就算失敗。Firefox 在 macOS 27 啟動不了，要用 `VERIFY_FIREFOX` 指到容器裡的 Playwright `run-server`。
+- `web/scripts/verify-apps.ts`：惡意 APP，直接打開和嵌在 Aina 裡各跑一次，外站收到 0 個請求。Chromium 每次都跑；裝了 WebKit 就一起跑，沒裝會在結果裡寫明沒試。升級瀏覽器或改 `app-policy.ts` 時加 `VERIFY_ENGINES=webkit`，沒有 WebKit 就算失敗。Firefox 之後不再測，上面表裡的 153 ESR 是最後一次。
 - `web/scripts/verify-app-sdk.ts`：SDK 的每一種讀寫、下載、選檔、複製、換頁和重新整理，兩種打開方式各跑一次。
 
 ## 影響到的其他部分

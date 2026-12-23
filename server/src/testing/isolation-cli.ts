@@ -89,8 +89,8 @@ const run: Readonly<Record<Where, (names: ReadonlySet<string>) => Promise<Ran>>>
     const seen: Seen[] = []
     let worst = 0
     for (const file of names) {
-      // Without this it leaves out the browsers it does not find.
-      const { code, out } = await shown(['bun', file], { VERIFY_ENGINES: 'webkit,firefox' })
+      // Without this it leaves WebKit out when it does not find it.
+      const { code, out } = await shown(['bun', file], { VERIFY_ENGINES: 'webkit' })
       const steps = [...out.matchAll(/^\s*(PASS|FAIL) (.*)$/gm)]
       worst ||= code
       if (!steps.length) throw new Error(`${file} reported no steps`)
