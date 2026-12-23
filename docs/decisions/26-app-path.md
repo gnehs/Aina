@@ -5,6 +5,7 @@
 ## 使用者看到什麼
 
 - APP 的網址是 `http://<Aina>/app/<名稱>/`。不用設定子網域、DNS 或萬用憑證，裝好就能用。
+- APP 裡連到別的網站的連結，按了會先問：列出主機名稱和完整網址，按「開啟」才在新分頁打開（2026-12-24 加的，見「連到別的網站」）。
 - 在 Aina 裡打開 APP 節點，APP 就在主畫面。「在新分頁開啟」也打得開，網址會跟著 APP 換頁。
 - 已經上線的 APP 照常打開，第一次打開會慢幾秒。
 - 舊的子網域網址不能用了，`AINA_APP_ORIGIN` 已經拿掉。
@@ -39,6 +40,8 @@
 | 直接打開時，用 `pushState` 把網址列改成 `/login` | **擋不住** | 擋住 | **擋不住** |
 | 放在 iframe 裡，做上面兩件事 | 擋住 | 擋住 | 擋住 |
 
+表裡的「新視窗」是指程式自己開。人用 ⌘、Shift 或中鍵按連結時，瀏覽器不看 sandbox，見「連到別的網站」。
+
 兩個守不住的地方這樣補：
 
 **WebKit 會帶 cookie。** 不能只靠瀏覽器，所以有三層：
@@ -54,7 +57,7 @@
 - `default-src 'none'`，`script-src` 只准一支固定的檔案，`frame-src` 只有這個 APP 的路徑，`frame-ancestors`、`base-uri`、`form-action`、`object-src` 都是 `'none'`。
 - 唯一來自專案的內容是標題，當文字輸出。
 - 只有 `Sec-Fetch-Dest: document` 才回外框。沒有這個標頭或是別的值，一律回帶 sandbox 的 APP。兩種都是 `private, no-store`，加 `Vary: Sec-Fetch-Dest, Cookie`。
-- 外框的程式只比對 `event.source`，只做兩件事：把網址列改成 APP 說的路徑、重新載入 iframe。兩件都限制在這個 APP 自己的路徑。
+- 外框的程式只比對 `event.source`，只做三件事：把網址列改成 APP 說的路徑、重新載入 iframe、問人要不要打開 APP 給的外部網址。前兩件限制在這個 APP 自己的路徑，第三件見「連到別的網站」。
 
 還守不住的：
 
@@ -99,8 +102,64 @@ APP 自己換頁或重新載入時，Chromium 和 Firefox 不帶登入 cookie，
 |---|---|---|
 | `{ aina: 'at', path }` | APP 換到這一頁 | 記住，直接打開時改網址列 |
 | `{ aina: 'load', path }` | 請重新載入這個路徑 | 重新放一個 iframe |
+| `{ aina: 'open', url }` | 人按了連到別的網站的連結 | 檢查網址，問人（下一節） |
 
 訊息不帶權限。上層比對 `event.source`，路徑不在這個 APP 底下就忽略。
+
+## 連到別的網站
+
+APP 的 iframe 仍然沒有 `allow-popups` 和 `allow-top-navigation`，它自己哪裡都去不了。它只能把網址交給外層（Aina 的畫面，或直接打開時的外框頁），由外層問人，人按的那一下開新分頁。
+
+考慮過的做法：
+
+| 做法 | 為什麼不選，或為什麼選 |
+|---|---|
+| sandbox 加 `allow-popups`、`allow-popups-to-escape-sandbox` | APP 能藉任何一次點擊自己開分頁，網址夾帶讀到的資料，人事前看不到。不選 |
+| sandbox 加 `allow-top-navigation-by-user-activation` | 同上，而且帶走的是 Aina 那一頁。不選 |
+| 伺服器做一張確認頁，APP 把 iframe 導過去 | iframe 裡一樣開不了新分頁，網址還會進伺服器和代理的紀錄。不選 |
+| APP 用 `postMessage` 交給外層，外層確認 | **選這個**。網址只在瀏覽器裡，檢查和確認都在 APP 碰不到的頁面上 |
+
+**APP 那一端**（`sdk/src/links.ts`，打包在每個 APP 最前面）讓一般的 `<a href>`、`<area>`、SVG 裡的連結、⌘／Ctrl／Shift／中鍵和 `window.open` 都變成同一個訊息。`window.open` 只在人剛按過畫面時轉送。APP 對那一下呼叫了 `preventDefault()` 就不轉。這支程式只是讓連結能用，**不是防線**：訊息誰都造得出來。
+
+**外層什麼時候問**（`core/app-frame.ts` 的 `linkGate`，兩個外層用同一份）：
+
+- 訊息來自那個 APP 的 iframe，人剛按過東西（`navigator.userActivation`）而且焦點在那個 iframe 裡。APP 不能一打開就跳出確認，按旁邊的 Aina 也不會讓它能跳。
+- 一次一個。按「取消」後安靜 1 秒，連續取消就加倍到 2、4、8 秒，最多 60 秒；打開一次或 30 秒沒事就重來。
+- 不問的時候主控台寫原因，開頭是「Aina 沒有打開連結」。
+
+**哪些網址問**（`outsideLink`）：只有 `http` 和 `https`，沒有帳號密碼，不超過 2000 字，不是 Aina 任何一個網址的主機名稱（不分埠），也不是這台電腦（`localhost`、`127.*`、`[::1]`、`0.0.0.0`）。擁有者同意過的外部網站（決定 46）一樣要問：網址可以夾帶資料。
+
+**確認畫面**：主機名稱放在最上面、完整不截斷，非英文字母照 `xn--` 編碼顯示並提醒可能是冒充；下面是實際會打開的完整網址，太長就在框裡捲。焦點在「取消」，「開啟」出現半秒後才能按，連按兩下不會直接打開。鍵盤和螢幕閱讀器走得完。「開啟」是一個 `rel="noopener noreferrer"` 的連結，新分頁沒有 opener，不送 `Referer`，也拿不到 Aina 的 cookie。
+
+沒有外層的時候（沒有 `Sec-Fetch-Dest` 的舊瀏覽器直接打開，或 AI 夥伴自己的測試分頁），連結什麼都不打開，只在主控台說明。
+
+### 瀏覽器自己的行為
+
+實測 Chromium 161 和 WebKit 27.2：
+
+- **沒有 `allow-popups` 擋不住人的手勢。** 在 sandbox 的 iframe 裡用 ⌘、Shift 或中鍵按連結，瀏覽器照樣開分頁。程式自己造的同樣事件開不了分頁。上面那支程式會把這些手勢接下來改成確認。
+- **那支程式看不到的地方**（closed shadow root、`srcdoc` 的 iframe），惡意的 APP 放得了連結。擋住的是瀏覽器：Chromium 由 APP 頁面的 `Connection-Allowlist` 擋，分頁會開但什麼都沒送出；WebKit 由外層頁面的 `frame-src` 擋，分頁不會開。所以這兩個標頭不能拿掉。WebKit 的這個行為規格沒有保證，`verify-app-links.ts` 每次看著。
+
+### 守不住的
+
+- **右鍵選「在新分頁開啟」、把連結拖到分頁列。** 那是瀏覽器自己的功能，不經過確認，也沒量過上面兩個標頭管不管。人看得到的只有瀏覽器顯示的網址。
+- **按了「開啟」之後，網址裡的東西就送到那個網站。** 確認畫面是唯一的保證。
+- Firefox 沒有驗證過。
+- **已經建好的版本沒有這支程式。** 要推送新版，連結才按得動。
+
+### 取捨
+
+替使用者先定的，之後可以改：
+
+- 每個外部連結都問，沒有「不要再問」。
+- Aina 的主機名稱不分埠都不收：cookie 不分埠。同一台 NAS 上用同一個名稱的其他服務因此不能從 APP 連過去。
+- 區域網路的其他名稱和位址照收，自架的人常常要連自己的服務。
+- `http` 收，畫面上的完整網址看得出來。`mailto:`、`tel:` 這次不做。
+- APP 不知道人按了開啟還是取消。
+
+![在 Aina 裡的確認畫面](assets/app-links-dialog.png)
+![直接打開 APP](assets/app-links-alone.png)
+![手機、深色](assets/app-links-mobile-dark.png)
 
 ## 給誰看
 
@@ -144,6 +203,7 @@ APP 裡列出來的資料，訪客全都讀得到，不只畫面上看到的那�
 | 功能 | 能不能用 |
 |---|---|
 | 模組、樣式、字型、圖片、`crypto.subtle`、下載、選檔 | 照常 |
+| 連到別的網站 | 一般的 `<a href>`，Aina 問過人才打開 |
 | 換頁 | 用 `#/路徑`。`pushState` 改路徑在 Safari 會被拒絕，平台改成只記狀態、不改網址 |
 | `localStorage`、`sessionStorage` | 沒有真的儲存空間。平台放了記憶體版，重新整理就清空。要留的寫進資料庫 |
 | IndexedDB、Cache、cookie、service worker | 不能用 |
@@ -159,6 +219,8 @@ APP 裡列出來的資料，訪客全都讀得到，不只畫面上看到的那�
 - `server/src/adapters/apps.test.ts`：標頭、外框的條件、憑證、權限，和 Aina 拒絕 `Origin: null`。
 - `server/src/adapters/app-access.test.ts`：開放設定和分享連結。
 - `web/scripts/verify-apps.ts`：惡意 APP，直接打開和嵌在 Aina 裡各跑一次，外站收到 0 個請求。Chromium 每次都跑；裝了 WebKit 就一起跑，沒裝會在結果裡寫明沒試。升級瀏覽器或改 `app-policy.ts` 時加 `VERIFY_ENGINES=webkit`，沒有 WebKit 就算失敗。Firefox 之後不再測，上面表裡的 153 ESR 是最後一次。
+- `server/src/core/app-frame.test.ts`：哪些網址問、什麼時候問。
+- `web/scripts/verify-app-links.ts`：一個用盡辦法往外走的 APP，在 Aina 裡、直接打開、訪客和手機，Chromium 和 WebKit 都走。`example.test` 全部指到一個會記下誰來過的代理，確認按「開啟」之前什麼都沒送出去。
 - `web/scripts/verify-app-sdk.ts`：SDK 的每一種讀寫、下載、選檔、複製、換頁和重新整理，兩種打開方式各跑一次。
 
 ## 影響到的其他部分
