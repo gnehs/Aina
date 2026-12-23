@@ -286,7 +286,7 @@ describe('a database', () => {
     expect(text(out.bytes)).toBe(csv)
     // Relations of other tables stay out of the file.
     expect(text((await s.export(places, 'csv')).bytes)).toStartWith('\uFEFF名稱,日期,類別\r\n')
-    const book = await s.bring('開銷.xlsx', (await s.export(costs, 'xlsx')).bytes, { as: 'database' })
+    const book = await s.bring('開銷.xlsx', (await s.export(costs, 'xlsx')).bytes, { into: 'database' })
     expect((await s.table(book)).rows[0]).toMatchObject({ 地點: '清水寺、嵐山', 單據: '收據.pdf' })
 
     const more = `${csv}拉麵,嵐山、錦市場,\r\n紀念品,同名,沒有.pdf\r\n`
@@ -324,7 +324,7 @@ describe('a database', () => {
       ExcelJS.ValueType.Date,
       ExcelJS.ValueType.Boolean,
     ])
-    const again = await s.bring('清單2.xlsx', out.bytes, { as: 'database', tables: [{ columns }] })
+    const again = await s.bring('清單2.xlsx', out.bytes, { into: 'database', tables: [{ columns }] })
     const after = await s.table(again)
     expect(after.columns).toEqual(before.columns)
     expect(after.rows).toEqual(before.rows)
@@ -384,7 +384,7 @@ test('a database with several tables is one workbook with a sheet for each, or o
     ['美食', '店名', '錦市場'],
     ['交通_票', '路線', ''],
   ])
-  const back = await s.bring('京都.xlsx', all.bytes, { as: 'database' })
+  const back = await s.bring('京都.xlsx', all.bytes, { into: 'database' })
   const { tables } = await s.w.ok<{ tables: { name: string }[] }>(s.ann.session, 'database.table_names', {
     ...{ projectId: s.projectId, nodeId: back },
   })

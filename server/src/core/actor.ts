@@ -139,6 +139,29 @@ export type ActorSnapshot =
       readonly name: string
       /** Where it said it runs. Absent when it never said. */
       readonly system?: string
+      /**
+       * Which of the AI partners behind this connection it was, by its own word. It says whom to show
+       * and nothing else: what may be done is the connection's (docs/decisions/44).
+       */
+      readonly persona?: { readonly id: string; readonly name: string }
       readonly onBehalfOf: { readonly userId: string; readonly name: string }
     }
   | { readonly kind: 'automation'; readonly source: string; readonly authorizedBy: string }
+
+type AgentSnapshot = Extract<ActorSnapshot, { kind: 'agent' }>
+
+/** One word for who did something, where there is room for no more. */
+export function actorShortName(a: ActorSnapshot): string {
+  if (a.kind === 'automation') return a.source
+  return a.kind === 'agent' ? shownAgent(a).name : a.name
+}
+
+/**
+ * Whom a person is shown for what an agent did: the persona when it named one, and then the connection is
+ * where it runs if the connection never said.
+ */
+export function shownAgent(a: Pick<AgentSnapshot, 'agentId' | 'name' | 'system' | 'persona'>) {
+  return a.persona
+    ? { id: a.persona.id, name: a.persona.name, system: a.system ?? a.name }
+    : { id: a.agentId, name: a.name, system: a.system ?? null }
+}

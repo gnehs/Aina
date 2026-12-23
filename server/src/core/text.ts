@@ -11,6 +11,9 @@ const usageOf = (command: string) => `用法：${inDocker} ${command}\n不是用
 const broughtBy = (via: string | null) => (via ? `（${via} 用到的）` : ' ')
 const needsScript = (scripted: boolean) => (scripted ? '。它要執行安裝腳本才會產生，平台不執行套件的腳本' : '')
 
+/** The names behind a connection, for an agent that has to pick its own. */
+const registered = (names: readonly string[]) => (names.length ? `已登記：${names.join('、')}` : '還沒有人登記')
+
 export const text = {
   errors: {
     notFound: '找不到',
@@ -311,6 +314,23 @@ export const text = {
     externalIdRequired: '一定要有 externalId，而且要和 OIDC 的 sub 相同，Aina 靠它認出是同一個人',
     externalIdFixed: 'externalId 建立後不能改',
     method: '不支援這個方法',
+  },
+  personas: {
+    /** Listed with every write tool, so it is short. */
+    asHint: '好幾個 AI 夥伴共用這條連線時填：你用 introduce 登記的名字',
+    agentsOnly: '只有 AI 夥伴可以用 as',
+    unknown: (name: string, names: readonly string[]) =>
+      `這條連線沒有登記過「${name}」。${registered(names)}。用 introduce 登記自己的名字`,
+    required: (names: readonly string[]) =>
+      `這條連線底下有好幾個 AI 夥伴，寫入要用 as 附上你的名字。${registered(names)}。沒有你的就先用 introduce 登記`,
+    full: (max: number) => `一條連線最多登記 ${max} 個 AI 夥伴。請主人在「設定 → AI 夥伴」移除不用的`,
+    next: (name: string) => `之後每次寫入都附 as: "${name}"。可以用 set_avatar 加上 as 設定你自己的頭貼`,
+    actions: {
+      introduce:
+        '好幾個 AI 夥伴共用這條連線時（例如同一個平台上的多個 bot），登記你自己的名字，人才分得出是誰做的。登記過的名字再登記一次沒關係。只有你一個用這條連線時不用',
+      remove: '移除一條連線底下的 AI 夥伴',
+      removeAvatar: '移除一條連線底下的 AI 夥伴的頭貼',
+    },
   },
   avatars: {
     actions: {
@@ -875,10 +895,10 @@ export const text = {
   imports: {
     actions: {
       preview:
-        '看檔案庫裡的一個檔案匯入後會是什麼樣子，不會改動任何東西。fileId 用 list_files 查，或先用 create_upload_url 上傳。能匯入：Excel（.xlsx、.xlsm）成試算表或資料庫，CSV 和 TSV 成資料庫或試算表，Word（.docx）、Markdown、HTML、純文字成文件。as 不填就用建議的那種。匯入成資料庫時，一張工作表變成一張資料表，一次預覽一張：回傳 tabs 是檔案裡全部的工作表（usual 是沒指定時會匯入的），以及這一張找到的標題列、每一欄的名稱和類型、前 20 列。要看別張或改讀法就給 table：tab 是工作表名稱，headerRow 是標題在第幾列（從 1 算，null 表示沒有標題列），columns 是要匯入的欄（source 是檔案裡的第幾欄，從 1 算）。中文變亂碼時用 encoding 指定編碼。lost 是不會帶過來的東西，匯入前先告訴使用者。',
+        '看檔案庫裡的一個檔案匯入後會是什麼樣子，不會改動任何東西。fileId 用 list_files 查，或先用 create_upload_url 上傳。能匯入：Excel（.xlsx、.xlsm）成試算表或資料庫，CSV 和 TSV 成資料庫或試算表，Word（.docx）、Markdown、HTML、純文字成文件。into 不填就用建議的那種。匯入成資料庫時，一張工作表變成一張資料表，一次預覽一張：回傳 tabs 是檔案裡全部的工作表（usual 是沒指定時會匯入的），以及這一張找到的標題列、每一欄的名稱和類型、前 20 列。要看別張或改讀法就給 table：tab 是工作表名稱，headerRow 是標題在第幾列（從 1 算，null 表示沒有標題列），columns 是要匯入的欄（source 是檔案裡的第幾欄，從 1 算）。中文變亂碼時用 encoding 指定編碼。lost 是不會帶過來的東西，匯入前先告訴使用者。',
       run: '把檔案庫裡的一個檔案匯入成新的節點，放在 parentId 底下（null 是最上層）。建議先用 preview_import 預覽。匯入成資料庫時，tables 是要匯入的工作表，每一項的 tab、headerRow、columns 和預覽的 table 一樣，另外可以用 name 取資料表的名稱；不寫 tables 就匯入每一張看得到而且有內容的工作表，全部放進同一個資料庫。原本的檔案留在檔案庫，回傳的 lost 是沒有帶過來的東西，請轉告使用者。',
       tables:
-        '把檔案庫裡的 Excel 或 CSV 匯入現有的資料庫，每一張工作表變成一張新的資料表。tables 的寫法和 import_file 一樣，建議先用 preview_import（as: database）預覽。名稱和現有的表重複時會自動加上編號，自己用 name 指定的則會退回。要把列加進已經有的表，請用 import_rows。',
+        '把檔案庫裡的 Excel 或 CSV 匯入現有的資料庫，每一張工作表變成一張新的資料表。tables 的寫法和 import_file 一樣，建議先用 preview_import（into: database）預覽。名稱和現有的表重複時會自動加上編號，自己用 name 指定的則會退回。要把列加進已經有的表，請用 import_rows。',
       previewRows:
         '看一個檔案匯入現有的資料表會怎樣，不會改動任何東西。nodeId 是資料庫，intoTable 是表名或編號，資料庫只有一張表時可以不寫；table 是要讀檔案裡的哪一張工作表和標題列。欄位依名稱對應，要自己指定就用 mapping（source 是檔案裡的第幾欄，從 1 算；column 是資料表的欄位名稱）。match 填一個欄位名稱，就用那一欄比對：值相同的列更新，沒有的新增。回傳會新增、更新和不變的列數；mapping 是空的表示沒有任何一欄對得上，請看 preview.columns 自己指定。',
       rows: '把檔案裡的列匯入現有的資料表，參數和 preview_import_rows 一樣。不填 match 就全部加在最後面；填了就用那一欄比對，更新已有的列、新增沒有的列，動手前會自動建立還原點。檔案裡空白的格子不會清掉原本的值。',
@@ -1118,7 +1138,9 @@ export const text = {
 
 也可以跑終端機指令、操作瀏覽器、設定定時或收到通知才做的自動化。工具清單裡有的才能用。
 
-先用 list_projects 和 get_project 看有沒有現成的內容，有就改原本那一份。第一次在 Aina 做事，用 read_skill 讀 work-in-aina。要做 APP，先讀 build-app。你可以用 set_avatar 設定自己的頭貼。`,
+先用 list_projects 和 get_project 看有沒有現成的內容，有就改原本那一份。第一次在 Aina 做事，用 read_skill 讀 work-in-aina。要做 APP，先讀 build-app。你可以用 set_avatar 設定自己的頭貼。
+
+好幾個 AI 夥伴共用這條連線時（例如同一個平台上的多個 bot），寫入前先用 introduce 登記使用者平常叫你的名字，之後每次寫入都附 as。set_avatar 也附 as，換的才是你的。只有你一個時不用。`,
     actions: {
       read: '讀 Aina 的做法說明：做 APP、讀寫資料、畫面、除錯，以及怎麼在 Aina 做事。做 APP 之前先讀 build-app。skill 是名稱，不給就列出全部；file 是那一份內文連到的附檔。',
     },

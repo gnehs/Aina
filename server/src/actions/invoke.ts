@@ -10,12 +10,18 @@ import type { Gate } from '../gate/gate'
 import type { ReadView } from '../gate/view'
 import type { AinaDb } from '../store/aina-db'
 import { type ActionDef, mutates, type RequestFrom, type VisitorRead } from './define'
+import { namedPersona } from './personas'
 import { type createServices, writeMetaFor } from './services'
 
 type Services = ReturnType<typeof createServices>
 
-const metaKeys = Object.keys(writeMetaShape)
 const metaSchema = z.strictObject(writeMetaShape)
+const { as: _as, ...namelessShape } = writeMetaShape
+/** What a write takes beside its own input. Reading takes none of it. */
+function metaShapeOf(def: ActionDef) {
+  if (!mutates(def)) return null
+  return def.scope === 'account' && def.namesCaller ? namelessShape : writeMetaShape
+}
 const projectKeys = z.object({ projectId: ProjectIdSchema })
 /** defineAction's types already require basis in every write schema; this states it at runtime too. */
 const writeKeys = z.object({ basis: BasisSchema })
@@ -25,7 +31,8 @@ const wireSchemas = new WeakMap<ActionDef, z.ZodObject>()
 export function wireSchema(def: ActionDef): z.ZodObject {
   let s = wireSchemas.get(def)
   if (!s) {
-    s = (mutates(def) ? def.input.extend(writeMetaShape) : def.input).strict()
+    const meta = metaShapeOf(def)
+    s = (meta ? def.input.extend(meta) : def.input).strict()
     wireSchemas.set(def, s)
   }
   return s
@@ -56,20 +63,25 @@ export function visibleTo(def: ActionDef, session: Session, aina: Known): boolea
   return user?.isAdmin === true && !user.disabled
 }
 
+/**
+ * `followUp`: Aina finishing what an earlier call began, such as listing an upload whose bytes are in.
+ * Whoever it was said so then, or could not, so `as` is not asked for again.
+ */
 export type Invoke = (
   def: ActionDef,
   session: Session,
   raw: unknown,
   from?: RequestFrom | null,
+  followUp?: boolean,
 ) => Promise<Outcome<unknown>>
 
-function split(def: Pick<ActionDef, 'input' | 'example'>, raw: unknown, takesMeta: boolean) {
+function split(def: Pick<ActionDef, 'input' | 'example'>, raw: unknown, taken: readonly string[]) {
   const record =
     raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null
   if (!record) return { error: invalid([{ path: '(root)', message: text.issues.expected('object') }], def.example) }
   const own: Record<string, unknown> = {}
   const meta: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(record)) (metaKeys.includes(k) && takesMeta ? meta : own)[k] = v
+  for (const [k, v] of Object.entries(record)) (taken.includes(k) ? meta : own)[k] = v
   const input = def.input.strict().safeParse(own)
   const wire = metaSchema.safeParse(meta)
   if (!input.success || !wire.success) {
@@ -95,8 +107,9 @@ export function createInvoke(deps: {
 }): Invoke {
   const log = deps.log ?? ((message, error) => console.error(message, error))
 
-  function validate(def: ActionDef, session: Session, raw: unknown) {
-    const parsed = split(def, raw, mutates(def))
+  function validate(def: ActionDef, session: Session, raw: unknown, followUp: boolean) {
+    const shape = metaShapeOf(def)
+    const parsed = split(def, raw, shape ? Object.keys(shape) : [])
     if (parsed.error) return { error: parsed.error }
     const { input, wire } = parsed
     if (mutates(def) && session.actor.kind !== 'human' && !wire.reason) {
@@ -105,7 +118,11 @@ export function createInvoke(deps: {
     if (wire.dry_run && !(def.scope === 'project' && def.effect === 'write')) {
       return { error: invalid([{ path: 'dry_run', message: text.errors.dryRunUnsupported }]) }
     }
-    return { input, meta: writeMetaFor(deps.aina, session, def.name, wire) }
+    // An app's page has nowhere to say a name, so what is done through one stays the agent's own.
+    const mustName = !followUp && !session.app && !(def.scope === 'account' && def.namesCaller)
+    const named = mutates(def) ? namedPersona(deps.aina, session, wire.as, mustName) : null
+    if (named && 'issue' in named) return { error: invalid([named.issue], def.example) }
+    return { input, meta: writeMetaFor(deps.aina, session, def.name, wire, named?.persona) }
   }
 
   /** What was open to others and is deleted now is closed for good, all of it from one look at the tree. */
@@ -123,7 +140,7 @@ export function createInvoke(deps: {
     return target.success && deps.aina.wasDeleted(target.data.projectId)
   }
 
-  return async (def, session, raw, from = null) => {
+  return async (def, session, raw, from = null, followUp = false) => {
     /**
      * Asked once more when a call that waited for something has its answer, or an error to tell about: what
      * was taken from the caller meanwhile is not told to them any more. Set once the project was opened. Not
@@ -135,7 +152,7 @@ export function createInvoke(deps: {
       if (!visibleTo(def, session, deps.aina)) return { ok: false, error: notFound }
 
       if (def.scope === 'account') {
-        const v = validate(def, session, raw)
+        const v = validate(def, session, raw, followUp)
         if (v.error) return { ok: false, error: v.error }
         return {
           ok: true,
@@ -146,7 +163,7 @@ export function createInvoke(deps: {
       // A projectId that is not even well formed names no project; validation explains it.
       const target = projectKeys.safeParse(raw)
       if (!target.success) {
-        const v = validate(def, session, raw)
+        const v = validate(def, session, raw, followUp)
         return { ok: false, error: v.error ?? invalid([{ path: 'projectId', message: text.issues.required }]) }
       }
       const { projectId } = target.data
@@ -160,7 +177,7 @@ export function createInvoke(deps: {
         case 'read': {
           const h = deps.gate.open(session, projectId, { mode: 'read', role: def.role })
           if (!h.ok) return h
-          const v = validate(def, session, raw)
+          const v = validate(def, session, raw, followUp)
           if (v.error) return { ok: false, error: v.error }
           const scoped = { ...v.input, projectId }
           const { project, role } = h.value
@@ -172,7 +189,7 @@ export function createInvoke(deps: {
           const need = { mode: 'write', role: def.role } as const
           const early = deps.gate.open(session, projectId, need)
           if (!early.ok) return early
-          const v = validate(def, session, raw)
+          const v = validate(def, session, raw, followUp)
           if (v.error) return { ok: false, error: v.error }
           const { basis } = writeKeys.parse(v.input)
           const args = { ...v.input, projectId, basis }
@@ -216,7 +233,7 @@ export function createInvoke(deps: {
         case 'platform': {
           const h = deps.gate.open(session, projectId, { mode: def.mode, role: def.role })
           if (!h.ok) return h
-          const v = validate(def, session, raw)
+          const v = validate(def, session, raw, followUp)
           if (v.error) return { ok: false, error: v.error }
           const ctx = { handle: h.value, view: h.value.view(), meta: v.meta, services: deps.services.project }
           const value = await def.run(ctx, { ...v.input, projectId })
@@ -256,7 +273,7 @@ export function createVisitorInvoke(deps: {
       const read = deps.reads[visitor.kind].get(name)
       const open = read && deps.gate.visit(visitor)
       if (!read || !open) return { ok: false, error: notFound }
-      const parsed = split(read, raw, false)
+      const parsed = split(read, raw, [])
       if (parsed.error) return { ok: false, error: parsed.error }
       if (parsed.input.projectId !== visitor.project) return { ok: false, error: notFound }
       const input = { ...parsed.input, projectId: visitor.project }

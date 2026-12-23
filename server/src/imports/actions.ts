@@ -71,7 +71,8 @@ const TableSchema = z.strictObject({
     .optional(),
 })
 const file = { projectId: ProjectIdSchema, fileId: FileIdSchema, encoding: z.enum(encodings).optional() }
-const what = { ...file, as: z.enum(importKinds).optional() }
+/** `into`, not `as`: that names the persona that writes (docs/decisions/44). */
+const what = { ...file, into: z.enum(importKinds).optional() }
 /** Each becomes a table of its own, called `name` or what the tab is called. */
 const Tables = z
   .array(TableSchema.extend({ name: z.string().trim().min(1).max(databaseLimits.name).optional() }))
@@ -83,7 +84,7 @@ const Tables = z
 function kindFor({ source }: Opened, as: ImportKind | undefined, options: 'table' | 'tables' | null): ImportKind {
   const possible = choices[source.format]
   const kind = as ?? possible[0] ?? fail.notFound()
-  if (!possible.includes(kind)) fail.invalid([{ path: 'as', message: t.issues.cannot(t.issues.kinds[kind]) }])
+  if (!possible.includes(kind)) fail.invalid([{ path: 'into', message: t.issues.cannot(t.issues.kinds[kind]) }])
   if (options && kind !== 'database') {
     fail.invalid([{ path: options, message: t.issues.optionsOnlyInTables(options) }])
   }
@@ -215,10 +216,10 @@ export const previewImport = defineAction({
   mutates: false,
   /** `table`: which tab to look at, and how to read it. */
   input: z.object({ ...what, table: TableSchema.optional() }),
-  example: { projectId: exampleProject, fileId: exampleFile, as: 'database', table: { headerRow: 1 } },
+  example: { projectId: exampleProject, fileId: exampleFile, into: 'database', table: { headerRow: 1 } },
   async run({ handle, view, services }, input) {
     const opened = openFile({ handle, services }, input.fileId, input.encoding)
-    const kind = kindFor(opened, input.as, input.table ? 'table' : null)
+    const kind = kindFor(opened, input.into, input.table ? 'table' : null)
     const owner = principalOf(handle.session.actor)
     const about = {
       basis: view.basis(),
@@ -265,14 +266,14 @@ type Content =
 type Prepared = { readonly file: FileVersion; readonly content: Content; readonly lost: readonly Lost[] }
 
 type Asked = {
-  readonly as?: ImportKind | undefined
+  readonly into?: ImportKind | undefined
   readonly tables?: readonly WantedTable[] | undefined
   readonly title?: string | undefined
 }
 
 async function prepareContent(opened: Opened, input: Asked, ctx: PrepareContext): Promise<Omit<Prepared, 'file'>> {
   const { source } = opened
-  const kind = kindFor(opened, input.as, input.tables ? 'tables' : null)
+  const kind = kindFor(opened, input.into, input.tables ? 'tables' : null)
   switch (kind) {
     case 'sheet': {
       const { tabs, fresh, lost } = await readSheet(source, ctx.principal)
@@ -365,7 +366,7 @@ export const importFile = defineAction({
     afterId: NodeIdSchema.nullable().optional(),
     title: TitleSchema.optional(),
   }),
-  example: { projectId: exampleProject, basis: 0, fileId: exampleFile, parentId: null, as: 'database' },
+  example: { projectId: exampleProject, basis: 0, fileId: exampleFile, parentId: null, into: 'database' },
   async prepare(view, input, ctx): Promise<Prepared> {
     // Before minutes of reading: a place that is not there is said at once.
     if (input.parentId !== null) view.node(input.parentId)

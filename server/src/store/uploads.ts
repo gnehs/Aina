@@ -57,7 +57,13 @@ const record = z.object({
   ]),
   by: z.custom<ActorSnapshot>((v) => typeof v === 'object' && v !== null),
   /** What the change log will say about the file this becomes. */
-  meta: z.object({ reason: z.string().nullable(), taskId: z.string().nullable(), model: z.string().nullable() }),
+  meta: z.object({
+    reason: z.string().nullable(),
+    taskId: z.string().nullable(),
+    model: z.string().nullable(),
+    /** The persona that started it, by name. */
+    as: z.string().optional(),
+  }),
   expiresAt: z.string(),
   /**
    * Set for an upload an app started: only through that app does it go on, and `folder` is inside the

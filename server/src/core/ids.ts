@@ -4,6 +4,8 @@ type Brand<T, B extends string> = T & { readonly [brand]: B }
 export type UserId = Brand<string, 'UserId'>
 export type AgentId = Brand<string, 'AgentId'>
 export type TokenId = Brand<string, 'TokenId'>
+/** One of the AI partners behind a connection that has several (docs/decisions/44). */
+export type PersonaId = Brand<string, 'PersonaId'>
 export type ProjectId = Brand<string, 'ProjectId'>
 export type NodeId = Brand<string, 'NodeId'>
 export type ChangeId = Brand<string, 'ChangeId'>
@@ -34,6 +36,7 @@ export const idPrefix = {
   user: 'usr_',
   agent: 'agt_',
   token: 'tok_',
+  persona: 'psn_',
   project: 'prj_',
   node: 'nd_',
   change: 'chg_',
@@ -92,6 +95,7 @@ export const newId = {
   user: () => `${idPrefix.user}${ulid()}` as UserId,
   agent: () => `${idPrefix.agent}${ulid()}` as AgentId,
   token: () => `${idPrefix.token}${ulid()}` as TokenId,
+  persona: () => `${idPrefix.persona}${ulid()}` as PersonaId,
   project: () => `${idPrefix.project}${ulid()}` as ProjectId,
   node: () => `${idPrefix.node}${ulid()}` as NodeId,
   change: () => `${idPrefix.change}${ulid()}` as ChangeId,

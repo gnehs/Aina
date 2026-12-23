@@ -2,6 +2,7 @@ import { defineAction } from '../actions/define'
 import { avatarPolicy } from '../core/avatar'
 import { idPrefix } from '../core/ids'
 import {
+  AgentNameSchema,
   DisplayNameSchema,
   FileIdSchema,
   LoginIdSchema,
@@ -113,7 +114,21 @@ export const setAvatar = defineAction({
   },
 })
 
-/** An agent's own picture. It is the one thing about itself an agent decides (docs/decisions/42). */
+/** How a bot that shares its connection with others gets a name and a face of its own (docs/decisions/44). */
+export const introduce = defineAction({
+  name: 'account.introduce',
+  summary: text.personas.actions.introduce,
+  mcp: { tool: 'introduce' },
+  scope: 'account',
+  mutates: true,
+  namesCaller: true,
+  availableTo: (actor) => actor.kind === 'agent',
+  input: z.object({ name: AgentNameSchema }),
+  example: { name: '記帳絲揪' },
+  run: (ctx, input) => ctx.services.personas.introduce(ctx.session, input.name),
+})
+
+/** An agent's own picture, or removes it. The one thing about itself it decides (decision 42). */
 export const setAgentAvatar = defineAction({
   name: 'account.set_agent_avatar',
   summary: text.avatars.actions.setAgent,

@@ -218,7 +218,12 @@ export function createFiles(deps: FileDeps) {
       id: newId.upload(),
       holder,
       by: meta.actor,
-      meta: { reason: meta.reason, taskId: meta.taskId, model: meta.model },
+      meta: {
+        reason: meta.reason,
+        taskId: meta.taskId,
+        model: meta.model,
+        ...(meta.actor.kind === 'agent' && meta.actor.persona && { as: meta.actor.persona.name }),
+      },
       expiresAt: new Date(now().getTime() + lifeMs).toISOString(),
       state: { kind: 'open', received: 0 },
     })

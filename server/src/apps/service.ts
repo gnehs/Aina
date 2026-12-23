@@ -4,7 +4,7 @@ import { SourceMap } from 'node:module'
 import { join, posix } from 'node:path'
 import { commit, type WriteMeta } from '../changes/committer'
 import { type AtLeast, atLeast, memberOpens } from '../core/access'
-import { type ActorSnapshot, principalOf, type Session } from '../core/actor'
+import { type ActorSnapshot, actorShortName, principalOf, type Session } from '../core/actor'
 import { type AppPlace, pathOf } from '../core/app-places'
 import {
   type AppBuild,
@@ -345,14 +345,14 @@ export function createApps(deps: AppDeps) {
     number: b.number,
     commit: b.commit,
     message: b.message,
-    by: b.by.kind === 'automation' ? b.by.source : b.by.name,
+    by: actorShortName(b.by),
     ...(who && { actor: who(b.by) }),
     at: b.at,
     /** Whether it has ever been live. */
     published: b.kept,
     requested: b.requested && {
       note: b.requested.note,
-      by: b.requested.by.kind === 'automation' ? b.requested.by.source : b.requested.by.name,
+      by: actorShortName(b.requested.by),
       ...(who && { actor: who(b.requested.by) }),
       at: b.requested.at,
     },

@@ -7,6 +7,7 @@
   "migrations/aina/0001_init.sql": "a921a3163e90953f50519d8051929e7b984d746cce2c26fbb9276c347d958d38",
   "migrations/aina/0002_agent_access.sql": "215bf99690392361a9a4fd56a0cdbf515d56b313b702c0964eedb6b301a58a35",
   "migrations/aina/0003_avatars.sql": "6aac4f4b131679dd859c57d65537c05af25fdf279c4bb4883e9c98ab5462b02b",
+  "migrations/aina/0004_personas.sql": "b97140aeff6833e4649eb708beefd0f6883b0c3344a289253abec5774d98cabb",
   "migrations/log/0001_init.sql": "b9ebd5ebf50bb773cb9231c668ed8ef8283a265c0cb73c85c1af7115ea6b53fb",
   "migrations/project/0001_init.sql": "2003ede3f20766bb16d594c33e3226347c146fba3aff8e3415e1f17fd83e342c"
 }

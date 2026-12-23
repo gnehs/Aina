@@ -37,6 +37,7 @@ import type { ReadView } from '../gate/view'
 import type { RestorePoint, Snapshots } from '../snapshots/engine'
 import { activeAdmin, changeAdmin, disableAccount, enableAccount, ssoOnly } from '../store/account-state'
 import type { AinaDb, SecurityActor, SecurityEvent, SecurityEventKind } from '../store/aina-db'
+import type { PersonaFacts } from '../store/personas'
 import type { ProjectStores } from '../store/project-store'
 import type { Addresses } from './addresses'
 import { createAppAccess } from './app-access'
@@ -47,6 +48,7 @@ import type { Deletion } from './deletion'
 import type { Exports } from './exports'
 import type { FaceBook, Faces } from './faces'
 import type { Files } from './files'
+import type { Personas } from './personas'
 import type { Secrets } from './secrets'
 import { type SettingsAdmin, ssoConnection } from './settings'
 import { createSharing, type TokenIssuer } from './sharing'
@@ -118,13 +120,16 @@ export type ServiceDeps = {
   readonly automation: Automation
   readonly faces: FaceBook
   readonly avatars: Avatars
+  readonly personas: Personas
   readonly secrets: Secrets
   readonly settings: SettingsAdmin
   /** Where people and agents reach this Aina now, without a trailing slash. */
   readonly siteUrl: () => string
 }
 
-export function snapshotOf(aina: AinaDb, actor: Actor): ActorSnapshot {
+type Persona = Pick<PersonaFacts, 'id' | 'name'>
+
+export function snapshotOf(aina: AinaDb, actor: Actor, persona?: Persona | null): ActorSnapshot {
   const nameOf = (id: string) => aina.user(principalOf(actor))?.name ?? id
   switch (actor.kind) {
     case 'human':
@@ -136,6 +141,7 @@ export function snapshotOf(aina: AinaDb, actor: Actor): ActorSnapshot {
         agentId: actor.agentId,
         name: agent?.name ?? actor.agentId,
         ...(agent?.system ? { system: agent.system } : {}),
+        ...(persona ? { persona: { id: persona.id, name: persona.name } } : {}),
         onBehalfOf: { userId: actor.owner, name: nameOf(actor.owner) },
       }
     }
@@ -154,11 +160,13 @@ export function writeMetaFor(
     model?: string | undefined
     dry_run?: boolean | undefined
   },
+  persona?: Persona | null,
 ): WriteMeta {
   return {
     action,
-    actor: snapshotOf(aina, session.actor),
-    actorKey: actorKey(session.actor),
+    actor: snapshotOf(aina, session.actor, persona),
+    // Changes of two personas in a row are not one run of work (store/outbox.ts).
+    actorKey: persona ? `${actorKey(session.actor)}/${persona.id}` : actorKey(session.actor),
     via: session.via,
     reason: wire.reason ?? null,
     reasonIsClaim: session.actor.kind !== 'human',
@@ -874,6 +882,7 @@ export function createServices(deps: ServiceDeps) {
       logins,
       profile,
       avatars: deps.avatars,
+      personas: deps.personas,
       security,
       securityLog,
       admin,

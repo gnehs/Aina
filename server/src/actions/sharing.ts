@@ -4,7 +4,7 @@ import { assertSession, type Session } from '../core/actor'
 import type { ChangeDetail } from '../core/change'
 import type { ConnectAnswer, ConnectDesk, Connection } from '../core/connect'
 import { fail } from '../core/errors'
-import type { AgentId, ProjectId, TokenId, UserId } from '../core/ids'
+import type { AgentId, PersonaId, ProjectId, TokenId, UserId } from '../core/ids'
 import { text } from '../core/text'
 import { isPast, isValidTime } from '../core/time'
 import type { Gate, Handle } from '../gate/gate'
@@ -283,6 +283,13 @@ export function createSharing(deps: SharingDeps) {
     return agent && agent.owner === actor.userId && !agent.revoked ? agent : fail.notFound()
   }
 
+  /** A persona behind one of the caller's own agents. */
+  const ownPersona = (session: Session, personaId: PersonaId) => {
+    const persona = aina.personas.get(personaId) ?? fail.notFound()
+    ownAgent(session, persona.agentId)
+    return persona
+  }
+
   /** The caller's role in a project, opened through the gate: not_found when they cannot see it. */
   const readableBy = (session: Session, projectId: ProjectId) => {
     const h = gate.open(session, projectId, { mode: 'read', role: 'view' })
@@ -323,6 +330,13 @@ export function createSharing(deps: SharingDeps) {
           canCreateProjects: agent.canCreateProjects,
           canBrowse: agent.canBrowse,
           createdAt: agent.createdAt,
+          personas: aina.personas.of(agent.id).map((p) => ({
+            id: p.id,
+            name: p.name,
+            ...image(p.id),
+            createdAt: p.createdAt,
+            lastUsedAt: p.lastUsedAt,
+          })),
           tokens: aina.tokensOf(agent.id).map((t) => shapeToken(t, names, now)),
         })),
       }
@@ -350,6 +364,16 @@ export function createSharing(deps: SharingDeps) {
     /** The agent may set another; its person can take that away too. */
     removeAvatar(session: Session, agentId: AgentId) {
       aina.avatars.remove({ agent: ownAgent(session, agentId).id })
+      return {}
+    },
+
+    removePersona(session: Session, personaId: PersonaId) {
+      aina.personas.remove(ownPersona(session, personaId).id)
+      return {}
+    },
+
+    removePersonaAvatar(session: Session, personaId: PersonaId) {
+      aina.avatars.remove({ persona: ownPersona(session, personaId).id })
       return {}
     },
 
