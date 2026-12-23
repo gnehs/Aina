@@ -67,28 +67,36 @@
   max-inline-size: min(420px, calc(100% - 32px));
 }
 
-.sheet-waiting {
+.sheet-waiting,
+.sheet-lost {
   margin: 0;
-  padding: 8px 12px;
-  border: 1px solid color-mix(in oklab, var(--aina-warning) 45%, var(--aina-paper));
-  border-radius: var(--aina-radius-m);
-  background: color-mix(in oklab, var(--aina-warning) 7%, var(--aina-paper));
-  font-size: 13px;
+  border-radius: var(--aina-radius-l);
+  background: var(--aina-paper-raised);
+  box-shadow: var(--aina-shadow-pop);
+  font-size: 14px;
+}
+
+.sheet-waiting {
+  padding: 10px 14px;
+  color: var(--aina-ink-muted);
+
+  & strong {
+    color: var(--aina-warning);
+    font-weight: 600;
+  }
 }
 
 .sheet-lost {
   display: grid;
   gap: 8px;
-  padding: 14px 16px;
-  border: 1px solid color-mix(in oklab, var(--aina-warning) 45%, var(--aina-paper));
-  border-radius: var(--aina-radius-l);
-  background: color-mix(in oklab, var(--aina-warning) 7%, var(--aina-paper));
-  font-size: 14px;
+  padding: 16px 18px;
 }
 
 .sheet-lost h2 {
   margin: 0;
-  font-size: 15px;
+  color: var(--aina-warning);
+  font-size: 16px;
+  font-weight: 600;
 }
 
 .sheet-lost p {
@@ -102,7 +110,6 @@
   overflow-y: auto;
   border: 1px solid var(--aina-line);
   border-radius: var(--aina-radius-m);
-  background: var(--aina-paper);
 }
 
 .sheet-lost dl > div {

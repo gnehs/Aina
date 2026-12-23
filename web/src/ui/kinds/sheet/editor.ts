@@ -51,6 +51,7 @@ import { newId } from '../../new-id'
 import { takeAhead } from './ahead'
 import { pasteOverride } from './paste'
 import { type Failure, SheetSync } from './sync'
+import { theme } from './theme'
 import { addLosses, earlierEditsSent, holdPage, type Place, placeOf, signedInAt } from './unsaved'
 
 /** How often an open sheet asks whether someone else changed it. */
@@ -152,6 +153,7 @@ function boot({ container, mobile, readOnly }: Options): Univer {
   )
   return createUniver({
     locale: LocaleType.ZH_TW,
+    theme,
     locales: { [LocaleType.ZH_TW]: mergeLocales(coreZhTW, dvZhTW, noteZhTW) },
     presets: [core, UniverSheetsDataValidationPreset(), UniverSheetsNotePreset()],
     override: readOnly
@@ -391,10 +393,22 @@ export class SheetEditor {
         (c) => c.clientWidth > 200 && c.clientHeight > 200,
       )
       if (!drawn || !editorInput()) return void requestAnimationFrame(wait)
+      this.nameSelection()
       focus()
       setTimeout(focus, 100)
     }
     wait()
+  }
+
+  /**
+   * The name box and the formula bar are put in after the first cell is selected and only listen from then on, so a
+   * sheet would open with a cell framed and neither saying which. Selecting it again tells them.
+   */
+  private nameSelection(tries = 0) {
+    if (this.disposed || tries > 60) return
+    const box = this.opts.container.querySelector<HTMLInputElement>('[data-u-comp="defined-name"] input')
+    if (!box) return void requestAnimationFrame(() => this.nameSelection(tries + 1))
+    if (!box.value && !this.typing()) this.api.getActiveWorkbook()?.getActiveRange()?.activate()
   }
 
   /** Shows the server's sheet, keeping the open tab, the selection and the scroll position. */
