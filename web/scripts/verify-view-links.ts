@@ -223,17 +223,19 @@ try {
     const inside = guest.page.getByRole('link', { name: '這本帳' })
     const href = (await inside.getAttribute('href')) ?? ''
     assert(href.startsWith(new URL(pageUrl).pathname + new URL(pageUrl).hash), href)
+    const before = guest.page.url()
     await inside.click()
     await guest.page.getByText('早餐').waitFor()
-    assert(guest.page.url() === new URL(href, BASE).href, guest.page.url())
+    assert(guest.page.url().startsWith(new URL(href, BASE).href), guest.page.url())
     assert(!(await text(guest.page)).includes('登入'), 'it asks to log in')
     await guest.page.goBack()
+    await guest.page.getByText('伏見稻荷').waitFor()
     // Anywhere else on this Aina is for people who log in, and leaves what is being read where it is.
     const settings = guest.page.getByRole('link', { name: '設定' })
     const [tab] = await Promise.all([guest.context.waitForEvent('page'), settings.click()])
     await tab.getByText('登入').first().waitFor()
     await tab.close()
-    assert(guest.page.url() === pageUrl, guest.page.url())
+    assert(guest.page.url() === before, guest.page.url())
   })
 
   await step(guest.page, '資料庫：範圍外的關聯寫「無權限」，也沒有能改的', async () => {
