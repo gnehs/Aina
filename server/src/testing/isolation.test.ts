@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { repoRoot } from './compose'
-import { boundariesOf, judge, type Named, readReport, skippedEverywhere } from './isolation'
+import { boundariesOf, judge, type Named, readReport, skippedEverywhere, unreadableRows } from './isolation'
 
 const table = [
   '| 編號 | 不能碰到什麼 | 測試 | 狀態 |',
@@ -28,6 +28,26 @@ test('a row that names a test is all it takes, and the gaps are not asked for', 
     ['R1', [':projects/delete.test.ts:d']],
     ['P9', []],
   ])
+})
+
+test.each([
+  ['a number in bold', '| **D1** | 資料庫 | `terminal/host.test.ts`「a」 | 有測試 |'],
+  ['a number with something after it', '| T2 (projects) | 資料庫 | `terminal/host.test.ts`「a」 | 有測試 |'],
+  ['a small letter', '| t2 | 資料庫 | `terminal/host.test.ts`「a」 | 有測試 |'],
+  ['no number at all', '|  | 資料庫 | `terminal/host.test.ts`「a」 | 有測試 |'],
+  ['a row that does not end', '| T2 | 資料庫 | `terminal/host.test.ts`「a」 | 有測試'],
+  ['no space around it', '|T2| 資料庫 | `terminal/host.test.ts`「a」 | 有測試 |'],
+])('a row that is not understood is an error, not a row less: %s', (_, bad) => {
+  expect(unreadableRows(`${table}\n${bad}`)).toEqual([bad])
+  expect(() => boundariesOf(`${table}\n${bad}`)).toThrow('讀不懂')
+})
+
+test('a number is also looked for in a table that has no column for it, and words are left alone', () => {
+  const other = '\n\n| 情況 | 結果 |\n|---|---|\n'
+  expect(unreadableRows(`${table}${other}| 沒有瀏覽器 | 不提供 |\n| APP 的建置 | 子程序 |\n| npm 套件 | 無 |`)).toEqual(
+    [],
+  )
+  expect(unreadableRows(`${table}${other}| *F1* 沒有瀏覽器 | 不提供 |`)).toHaveLength(1)
 })
 
 test('held only when every named test ran and passed: skipped, missing and failed are all broken', () => {
@@ -81,8 +101,9 @@ test('reads what bun wrote, and finds what was skipped everywhere', () => {
 })
 
 /** As it is written, or as one of those a test.each or a loop makes: `%s` and `${...}` stand for anything. */
-function isNamedIn(source: string, name: string): boolean {
-  if (source.includes(name)) return true
+function isNamedIn(source: string, name: string, whole: boolean): boolean {
+  // Up to the end of the name: one that goes on is another test, and the run would not find this one.
+  if (whole ? ["'", '`', '"'].some((end) => source.includes(`${name}${end}`)) : source.includes(name)) return true
   const made = source.match(/(['`"])(?:(?!\1|\n).)*(?:%s|\$\{[^}]*\})(?:(?!\1|\n).)*\1/g) ?? []
   return made.some((quoted) => {
     const fixed = quoted.slice(1, -1).split(/%s|\$\{[^}]*\}/)
@@ -94,7 +115,7 @@ function isNamedIn(source: string, name: string): boolean {
 const doc = () => boundariesOf(readFileSync(join(repoRoot, 'docs/architecture/isolation.md'), 'utf8'))
 const isThere = (t: Named) => {
   const path = join(repoRoot, t.file.startsWith('web/') ? '' : 'server/src', t.file)
-  return existsSync(path) && isNamedIn(readFileSync(path, 'utf8'), t.name)
+  return existsSync(path) && isNamedIn(readFileSync(path, 'utf8'), t.name, !t.file.startsWith('web/'))
 }
 const named = (which: (t: Named) => boolean) =>
   doc().flatMap((b) => b.tests.filter(which).map((t) => `${b.id} ${t.file}「${t.name}」`))
@@ -117,6 +138,11 @@ test('a row may name a group: then all in it have to pass, and none is as if it 
 
 test('a test that is here does not wait for its branch any more: nobody would run it', () => {
   expect(named((t) => t.branch !== null && isThere(t))).toEqual([])
+})
+
+test('no two rows have the same number: two branches may each have taken the next one', () => {
+  const numbers = doc().map((row) => row.id)
+  expect(numbers.filter((number, i) => numbers.indexOf(number) !== i)).toEqual([])
 })
 
 test('a row that says it has a test names it', () => {

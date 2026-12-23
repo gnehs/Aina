@@ -66,8 +66,10 @@ async function shown(argv: readonly string[], env: Readonly<Record<string, strin
   return { code: await p.exited, out: all }
 }
 
+/** `bun test` also ends badly for what is in no test: an error between two of them, or a file that does not load. */
+type Ran = { readonly code: number; readonly seen: Seen[] }
 /** Runs the files there and answers with what became of each test, or throws when they could not be run at all. */
-const run: Readonly<Record<Where, (names: ReadonlySet<string>) => Promise<Seen[]>>> = {
+const run: Readonly<Record<Where, (names: ReadonlySet<string>) => Promise<Ran>>> = {
   aina: (names) => inContainer('aina', names),
   browser: (names) => inContainer('browser', names),
   terminal: (names) => inContainer('terminal', names),
@@ -75,36 +77,38 @@ const run: Readonly<Record<Where, (names: ReadonlySet<string>) => Promise<Seen[]
     const dir = mkdtempSync(join(tmpdir(), 'aina-isolation-'))
     const report = join(dir, 'report.xml')
     const env = { AINA_TEST_CONTAINERS: images.name, AINA_TEST_PLATFORM: platform ?? '' }
-    await shown(testCommand(names, report), env, join(repoRoot, 'server'))
+    const { code } = await shown(testCommand(names, report), env, join(repoRoot, 'server'))
     if (!existsSync(report)) throw new Error('bun test left no report')
     const seen = readReport(readFileSync(report, 'utf8'))
     rmSync(dir, { recursive: true, force: true })
-    return seen
+    return { code, seen }
   },
   async web(names) {
     const built = await shown(['bun', 'run', 'build:web'])
     if (built.code !== 0) throw new Error('the web app was not built')
     const seen: Seen[] = []
+    let worst = 0
     for (const file of names) {
       // Without this it leaves out the browsers it does not find.
-      const { out } = await shown(['bun', file], { VERIFY_ENGINES: 'webkit,firefox' })
+      const { code, out } = await shown(['bun', file], { VERIFY_ENGINES: 'webkit,firefox' })
       const steps = [...out.matchAll(/^\s*(PASS|FAIL) (.*)$/gm)]
+      worst ||= code
       if (!steps.length) throw new Error(`${file} reported no steps`)
       seen.push(
         ...steps.map(([, how, name = '']) => ({ file, name, state: how === 'PASS' ? 'passed' : 'failed' }) as const),
       )
     }
-    return seen
+    return { code: worst, seen }
   },
 }
-async function inContainer(place: PlaceName, names: ReadonlySet<string>): Promise<Seen[]> {
+async function inContainer(place: PlaceName, names: ReadonlySet<string>): Promise<Ran> {
   await buildPlace(images, place)
   const report = `${diskOf(place)}/report.xml`
-  const script = `${testCommand(names, report).join(' ')}; echo '${mark}'; cat ${report}`
-  const { out } = await shown(['docker', ...inPlace(images, place, ['sh', '-c', script])])
+  const script = `${testCommand(names, report).join(' ')}; code=$?; echo '${mark}'; cat ${report}; exit $code`
+  const { code, out } = await shown(['docker', ...inPlace(images, place, ['sh', '-c', script])])
   const [, xml = ''] = out.split(mark)
   if (!xml.includes('<testsuites')) throw new Error('bun test left no report')
-  return readReport(xml)
+  return { code, seen: readReport(xml) }
 }
 
 /** The images each place needs. The terminal's tests bring their own. */
@@ -131,7 +135,9 @@ for (const [i, where] of order.entries()) {
       await buildReal(images, target)
       built.add(target)
     }
-    seen.push(...(await run[where](names)))
+    const ran = await run[where](names)
+    seen.push(...ran.seen)
+    if (ran.code !== 0) troubles.push(`${where} 的測試程序結束代碼是 ${ran.code}`)
   } catch (e) {
     troubles.push(`${where} 沒有跑起來：${e instanceof Error ? e.message : String(e)}`)
   }
