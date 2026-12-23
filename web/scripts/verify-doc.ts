@@ -519,6 +519,64 @@ try {
     await dismissToasts(page)
   })
 
+  await step('旁註只留上次看過以後的：重新整理、切到別的文件再回來都不再出現，按「知道了」馬上收起', async () => {
+    const page = ann.page
+    assert(mcp, 'the agent of the step before')
+    const agent = mcp
+    const notes = page.locator('.doc-note')
+    const note = (reason: string) => notes.filter({ hasText: reason })
+    const only = async (reason: string, why: string) => {
+      await note(reason).waitFor({ timeout: 8000 })
+      const said = await notes.allTextContents()
+      assert(said.length === 1, `${why}: ${JSON.stringify(said)}`)
+    }
+    const blockIds: string[] = []
+    const add = async (markdown: string, reason: string) => {
+      const doc = await tool<DocRead>(agent, 'read_doc', { projectId, nodeId: docId })
+      const after = doc.blocks.find((b) => doc.markdown.slice(b.start, b.end).startsWith('第二天去嵐山'))
+      const made = { projectId, nodeId: docId, basis: doc.basis, afterBlockId: after?.id, markdown, reason }
+      const { written } = await tool<{ written: { id: string }[] }>(agent, 'insert_doc', made)
+      blockIds.push(...written.map((b) => b.id))
+    }
+    const { basis: now } = await call<{ basis: number }>(page, 'projects.get', { projectId })
+    const other = { projectId, basis: now, parentId: null, kind: 'doc', title: '別的文件' }
+    await call(page, 'tree.create_node', other)
+    const open = (title: string) =>
+      page.getByRole('navigation', { name: '側邊欄' }).getByText(title, { exact: true }).click()
+
+    await page.reload()
+    await add('晚上看夜楓。', '重新整理後加的')
+    await only('重新整理後加的', 'what was there before the page was loaded again is not marked')
+
+    await open('別的文件')
+    await page.locator('.doc-editor').getByText('晚上看夜楓。').waitFor({ state: 'detached' })
+    await add('先訂和服。', '不在時加的')
+    await open('行程')
+    await only('不在時加的', 'what was there when the doc was left is not marked')
+
+    // The first tab is still open: what it showed is kept at once, not only when it closes.
+    const tab = await page.context().newPage()
+    await tab.goto(docUrl)
+    await tab.locator('.doc-editor').getByText('先訂和服。').waitFor()
+    await tab.waitForTimeout(2000)
+    assert((await tab.locator('.doc-note').count()) === 0, 'seen in one tab is seen in another')
+    await tab.close()
+
+    await add('穿好走的鞋。', '路很長')
+    await note('路很長').waitFor({ timeout: 8000 })
+    await note('不在時加的').getByRole('button', { name: '知道了' }).click()
+    await note('不在時加的').waitFor({ state: 'detached' })
+    await only('路很長', 'the other one stays')
+    await note('路很長').getByRole('button', { name: '知道了' }).click()
+    await note('路很長').waitFor({ state: 'detached' })
+    const lines = page.locator('.doc-editor .bn-block-outer[data-vein]')
+    assert((await lines.count()) === 0, 'the lines at the blocks go with the notes')
+
+    const { basis } = await read()
+    await tool(agent, 'delete_doc_blocks', { projectId, nodeId: docId, basis, blockIds, reason: '收拾' })
+    await page.locator('.doc-editor').getByText('先訂和服。').waitFor({ state: 'detached', timeout: 8000 })
+  })
+
   await step('修改紀錄看得出哪個 AI 夥伴改了哪一塊，撤銷後回到原本', async () => {
     const page = ann.page
     assert((await page.locator('.page .change, .page .kind-chip').count()) === 0, 'only the title and the text')

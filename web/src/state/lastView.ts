@@ -1,5 +1,5 @@
 /** What was last looked at in this browser. Which table and view are on screen is each person's own. */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { NodeId, ProjectId } from '../domain'
 
 function recall(key: string): string | null {
@@ -26,13 +26,14 @@ const tableOf = (nodeId: NodeId) => `aina-table-${nodeId}`
 export const recallTable = (nodeId: NodeId) => recall(tableOf(nodeId))
 export const rememberTable = (nodeId: NodeId, tableId: string) => remember(tableOf(nodeId), tableId)
 
-/** The time of the newest change that was there when a table or a doc was last left. */
+/** The time of the newest change that was there when a table or a doc was last on screen. */
 const seenOf = (id: string) => `aina-seen-${id}`
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /**
- * What an agent did after `since` is new to this person: after they last left this, and for a day at most. It
- * stays so until the page is left, so nothing vanishes while it is being read. `saw` takes the newest there is.
+ * What an agent did after `since` is new to this person: after they last had this open, and for a day at most.
+ * `since` stays the same until the page is left, so nothing vanishes while it is being read. `saw` takes the
+ * newest there is and keeps it at once: a phone or a computer may close the page without a word.
  */
 export function useSinceSeen(id: string): { readonly since: string; readonly saw: (at: string) => void } {
   const [since] = useState(() => {
@@ -40,18 +41,13 @@ export function useSinceSeen(id: string): { readonly since: string; readonly saw
     const seen = recall(seenOf(id))
     return seen && seen > day ? seen : day
   })
-  const newest = useRef<string>(null)
-  useEffect(() => {
-    const left = () => newest.current && remember(seenOf(id), newest.current)
-    window.addEventListener('pagehide', left)
-    return () => {
-      window.removeEventListener('pagehide', left)
-      left()
-    }
-  }, [id])
-  const saw = useCallback((at: string) => {
-    if (!newest.current || at > newest.current) newest.current = at
-  }, [])
+  const saw = useCallback(
+    (at: string) => {
+      // Another tab may have seen more.
+      if (at > (recall(seenOf(id)) ?? '')) remember(seenOf(id), at)
+    },
+    [id],
+  )
   return { since, saw }
 }
 
