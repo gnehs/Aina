@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { NodeId } from '../../domain'
 import { type Shown, useShown } from '../../state/past'
@@ -55,9 +56,7 @@ function SheetPane({ shown: { projectId, nodeId, editable, at } }: { shown: Show
       {status === 'failed' ? (
         <div className="sheet-overlay" role="alert">
           <p>{text.sheet.loadFailed}</p>
-          <button type="button" className="button" onClick={() => setAttempt((n) => n + 1)}>
-            {text.sheet.retry}
-          </button>
+          <Button onClick={() => setAttempt((n) => n + 1)}>{text.sheet.retry}</Button>
         </div>
       ) : null}
       <div className="sheet-notices">
@@ -110,12 +109,12 @@ function LostEdits({ nodeId }: { nodeId: NodeId }) {
       </dl>
       {lines.length > shownLines ? <p className="muted">{t.more(lines.length - shownLines)}</p> : null}
       <div className="sheet-lost-actions">
-        <button type="button" className="button small" onClick={() => void onCopy()}>
+        <Button small onClick={() => void onCopy()}>
           {copy?.of !== lost ? t.copy : copy.ok ? t.copied : t.copyFailed}
-        </button>
-        <button type="button" className="button small primary" onClick={() => forgetLosses(place)}>
+        </Button>
+        <Button small variant="primary" onClick={() => forgetLosses(place)}>
           {t.dismiss}
-        </button>
+        </Button>
       </div>
     </section>
   )

@@ -160,9 +160,9 @@ async function checkIconsOpaque(page: Page) {
 
 async function dismissToasts(page: Page) {
   for (let left = 10; left > 0; left--) {
-    const front = await page.$('.toast:not([data-ending-style])')
+    const front = await page.$('.aina-toast:not([data-ending-style])')
     if (!front) break
-    await (await front.$('.toast-close'))?.click()
+    await (await front.$('.aina-icon-button'))?.click()
     await front.waitForElementState('hidden')
   }
 }

@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { ProjectIcon } from '../icons'
@@ -13,9 +14,9 @@ export function NoProjects() {
       title={none ? text.main.noProjects : text.main.noneActive}
       body={none ? text.main.noProjectsBody : text.main.noneActiveBody}
     >
-      <button type="button" className="button primary" onClick={() => setPanel('newProject', true)}>
+      <Button variant="primary" onClick={() => setPanel('newProject', true)}>
         {none ? text.main.createFirst : text.sidebar.newProject}
-      </button>
+      </Button>
     </EmptyHero>
   )
 }

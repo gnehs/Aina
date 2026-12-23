@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 /** What waits for the person: an agent asking for help or approval, or the page itself asking something. */
 import { isComposing } from '@ui-sdk/core'
 import { CircleHelp, FileUp, MessageSquare, ShieldQuestion } from 'lucide-react'
@@ -47,12 +48,12 @@ export function HelpCard({
     >
       <p>{agent.help.message}</p>
       <div className="browser-card-actions">
-        <button type="button" className="button primary" disabled={busy} onClick={onTake}>
+        <Button variant="primary" disabled={busy} onClick={onTake}>
           {t.take}
-        </button>
-        <button type="button" className="button" disabled={busy} onClick={onDismiss}>
+        </Button>
+        <Button disabled={busy} onClick={onDismiss}>
           {t.dismiss}
-        </button>
+        </Button>
       </div>
     </Card>
   )
@@ -101,19 +102,19 @@ export function ApprovalCard({
       </dl>
       <p className="muted">{t.approvalCheck}</p>
       <div className="browser-card-actions">
-        <button type="button" className="button primary" disabled={busy} onClick={() => onDecide('approve')}>
+        <Button variant="primary" disabled={busy} onClick={() => onDecide('approve')}>
           {t.approve}
-        </button>
-        <button type="button" className="button" disabled={busy} onClick={() => onDecide('reject')}>
+        </Button>
+        <Button disabled={busy} onClick={() => onDecide('reject')}>
           {t.reject}
-        </button>
-        <button type="button" className="button" disabled={busy} onClick={() => onDecide('take')}>
+        </Button>
+        <Button disabled={busy} onClick={() => onDecide('take')}>
           {t.takeInstead}
-        </button>
+        </Button>
         {shown ? null : (
-          <button type="button" className="button ghost" onClick={onSee}>
+          <Button variant="ghost" onClick={onSee}>
             {t.seeTab}
-          </button>
+          </Button>
         )}
       </div>
     </Card>
@@ -138,7 +139,7 @@ export function DialogCard({
       <form className="browser-card-actions" onSubmit={submit}>
         {dialog.kind === 'prompt' ? (
           <input
-            className="input"
+            className="aina-input"
             aria-label={t.dialogAnswer}
             value={answer}
             maxLength={2000}
@@ -148,14 +149,10 @@ export function DialogCard({
             onChange={(e) => setAnswer(e.currentTarget.value)}
           />
         ) : null}
-        <button type="submit" className="button primary">
+        <Button type="submit" variant="primary">
           {t.ok}
-        </button>
-        {dialog.kind === 'alert' ? null : (
-          <button type="button" className="button" onClick={() => onAnswer(false, '')}>
-            {t.cancel}
-          </button>
-        )}
+        </Button>
+        {dialog.kind === 'alert' ? null : <Button onClick={() => onAnswer(false, '')}>{t.cancel}</Button>}
       </form>
     </Card>
   )
@@ -201,7 +198,7 @@ export function ChooserCard({
       <p className="muted">{t.chooserHint}</p>
       <form className="browser-chooser" onSubmit={(e) => void send(e)}>
         <input
-          className="input"
+          className="aina-input"
           type="search"
           aria-label={t.chooserFilter}
           placeholder={t.chooserFilter}
@@ -237,12 +234,10 @@ export function ChooserCard({
           ))}
         </ul>
         <div className="browser-card-actions">
-          <button type="submit" className="button primary" disabled={busy || picked.size === 0}>
+          <Button type="submit" variant="primary" disabled={busy || picked.size === 0}>
             {t.chooserSend}
-          </button>
-          <button type="button" className="button" onClick={onDone}>
-            {t.cancel}
-          </button>
+          </Button>
+          <Button onClick={onDone}>{t.cancel}</Button>
         </div>
       </form>
     </Card>

@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { type ComponentType, type ReactNode, useCallback, useEffect, useState } from 'react'
 import { reloadSaved } from '../state/unsaved'
 import { text } from '../text'
@@ -123,9 +124,9 @@ export function useWayOut(trouble: Trouble, again: () => void) {
   return {
     body: held ? t.unsaved : t[trouble],
     button: (
-      <button type="button" className="button primary" disabled={busy} onClick={gone ? () => void reload() : again}>
+      <Button variant="primary" disabled={busy} onClick={gone ? () => void reload() : again}>
         {gone ? t.reload : t.retry}
-      </button>
+      </Button>
     ),
   }
 }

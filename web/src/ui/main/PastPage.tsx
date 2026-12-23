@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { ArrowLeft, RotateCcw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
@@ -62,11 +63,7 @@ export function PastPage({ project, now, at }: { project: Project; now: NodeRout
       <div className="page past-failed">
         <p className="muted">{load.message}</p>
         <div className="past-actions">
-          {load.again ? (
-            <button type="button" className="button" onClick={() => setAttempt((n) => n + 1)}>
-              {t.retry}
-            </button>
-          ) : null}
+          {load.again ? <Button onClick={() => setAttempt((n) => n + 1)}>{t.retry}</Button> : null}
           <BackToNow now={now} here={nameNow !== null} />
         </div>
       </div>
@@ -106,10 +103,10 @@ function BackToNow({ now, here }: { now: NodeRoute; here: boolean }) {
     if (here) void workspace.refreshTree(now.projectId)
   }
   return (
-    <button type="button" className="button ghost" onClick={onClick}>
+    <Button variant="ghost" onClick={onClick}>
       <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
       {here ? t.back : t.backToProject}
-    </button>
+    </Button>
   )
 }
 
@@ -188,10 +185,10 @@ function PastBar({
       <div className="past-actions">
         <BackToNow now={now} here={here} />
         {isReadOnly(project) ? null : (
-          <button type="button" className="button primary" disabled={busy} onClick={() => void restore()}>
+          <Button variant="primary" disabled={busy} onClick={() => void restore()}>
             <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />
             {busy ? t.restoring : t.restore}
-          </button>
+          </Button>
         )}
       </div>
     </section>

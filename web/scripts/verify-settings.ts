@@ -83,9 +83,9 @@ const region = (page: Page, name: string) => settingsDialog(page).getByRole('reg
 const save = (page: Page, title: string) =>
   region(page, title).getByRole('button', { name: '儲存', exact: true }).click()
 const saved = async (page: Page) => {
-  await page.locator('.toast').getByText('已儲存，立刻生效').first().waitFor()
-  await page.locator('.toast-close').first().click()
-  await page.locator('.toast').first().waitFor({ state: 'detached' })
+  await page.locator('.aina-toast').getByText('已儲存，立刻生效').first().waitFor()
+  await page.locator('.aina-toast > .aina-icon-button').first().click()
+  await page.locator('.aina-toast').first().waitFor({ state: 'detached' })
 }
 
 let server = start()

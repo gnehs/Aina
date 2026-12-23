@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { can, childrenOf, isNodeKind, isReadOnly, type Project, type TreeNode } from '../../domain'
 import { navigate } from '../../state/router'
 import { text } from '../../text'
@@ -37,23 +38,23 @@ export function ProjectPage({ project, nodes }: { project: Project; nodes: reado
       </div>
 
       {project.lifecycle === 'draft' ? (
-        <div className="notice">
+        <div className="aina-notice" data-tone="neutral">
           <p>{text.main.draftNotice}</p>
           <DraftOrigin project={project} />
           {can(project, 'owner') ? (
-            <button type="button" className="button small" onClick={() => void changeLifecycle(project, 'active')}>
+            <Button small onClick={() => void changeLifecycle(project, 'active')}>
               {text.projectMenu.keepDraft}
-            </button>
+            </Button>
           ) : null}
         </div>
       ) : null}
       {project.lifecycle === 'retired' ? (
-        <div className="notice">
+        <div className="aina-notice" data-tone="neutral">
           <p>{text.main.retiredNotice}</p>
           {can(project, 'owner') ? (
-            <button type="button" className="button small" onClick={() => void changeLifecycle(project, 'active')}>
+            <Button small onClick={() => void changeLifecycle(project, 'active')}>
               {text.projectMenu.activate}
-            </button>
+            </Button>
           ) : null}
         </div>
       ) : null}

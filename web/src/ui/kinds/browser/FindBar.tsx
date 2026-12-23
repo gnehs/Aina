@@ -1,3 +1,4 @@
+import { IconButton } from '@aina/ui'
 import { isComposing } from '@ui-sdk/core'
 import { ChevronDown, ChevronUp, X } from 'lucide-react'
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from 'react'
@@ -73,29 +74,21 @@ export function FindBar({
       <span className="browser-found" role="status" data-none={none || undefined}>
         {!found ? '' : none ? t.none : t.count(found.at, found.count, mostFound)}
       </span>
-      <button
-        type="button"
-        className="icon-button small"
-        aria-label={t.previous}
+      <IconButton
+        small
+        label={t.previous}
         title={t.previous}
         disabled={!found?.count}
         onClick={() => void go('previous')}
       >
         <ChevronUp size={16} strokeWidth={1.75} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        className="icon-button small"
-        aria-label={t.next}
-        title={t.next}
-        disabled={!found?.count}
-        onClick={() => void go('next')}
-      >
+      </IconButton>
+      <IconButton small label={t.next} title={t.next} disabled={!found?.count} onClick={() => void go('next')}>
         <ChevronDown size={16} strokeWidth={1.75} aria-hidden="true" />
-      </button>
-      <button type="button" className="icon-button small" aria-label={t.close} title={t.close} onClick={onClose}>
+      </IconButton>
+      <IconButton small label={t.close} title={t.close} onClick={onClose}>
         <X size={16} strokeWidth={1.75} aria-hidden="true" />
-      </button>
+      </IconButton>
     </search>
   )
 }

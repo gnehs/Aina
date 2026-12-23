@@ -1,3 +1,4 @@
+import { IconButton } from '@aina/ui'
 /** All tabs on a phone, where a row of them has no room. */
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@ui-sdk/react/dialog'
 import { Plus, X } from 'lucide-react'
@@ -49,33 +50,28 @@ export function TabList({
               {hostOf(x.url) ? <small>{hostOf(x.url)}</small> : null}
             </span>
           </button>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t.closeTab(titleOf(x))}
-            onClick={() => actions.close([x.id])}
-          >
+          <IconButton label={t.closeTab(titleOf(x))} onClick={() => actions.close([x.id])}>
             <X size={18} strokeWidth={1.75} aria-hidden="true" />
-          </button>
+          </IconButton>
         </li>
       ))}
     </ul>
   )
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger className="icon-button browser-count" aria-label={t.tabCount(row.length)}>
+      <DialogTrigger className="aina-icon-button browser-count" aria-label={t.tabCount(row.length)}>
         <span aria-hidden="true">{row.length}</span>
       </DialogTrigger>
-      <DialogBackdrop className="dialog-backdrop" />
+      <DialogBackdrop className="aina-backdrop" />
       <DialogContent className="browser-list">
         <header>
           <DialogTitle className="browser-list-title">{t.tabCount(row.length)}</DialogTitle>
           {canAdd ? (
-            <button type="button" className="icon-button" aria-label={t.newTab} onClick={done(actions.add)}>
+            <IconButton label={t.newTab} onClick={done(actions.add)}>
               <Plus size={20} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            </IconButton>
           ) : null}
-          <DialogClose className="icon-button" aria-label={t.closeList}>
+          <DialogClose className="aina-icon-button" aria-label={t.closeList}>
             <X size={20} strokeWidth={1.75} aria-hidden="true" />
           </DialogClose>
         </header>

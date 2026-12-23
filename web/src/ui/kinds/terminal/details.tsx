@@ -1,3 +1,4 @@
+import { Button, IconButton } from '@aina/ui'
 import './terminal.css'
 import { Bot, Pause, Play, X } from 'lucide-react'
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
@@ -98,9 +99,9 @@ function StopAll({ view, busy, change }: Parts) {
   const [asking, setAsking] = useState(false)
   return (
     <>
-      <button type="button" className="button small ghost" disabled={busy} onClick={() => setAsking(true)}>
+      <Button small variant="ghost" disabled={busy} onClick={() => setAsking(true)}>
         {t.stopAll}
-      </button>
+      </Button>
       <Confirm
         open={asking}
         title={t.stopAllTitle}
@@ -130,10 +131,8 @@ function Agents({ inside, view, busy, change }: Parts) {
               {a.paused ? <span className="muted">{t.paused}</span> : null}
             </span>
             {a.mayPause ? (
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={a.paused ? t.resumeOf(a.name) : t.pauseOf(a.name)}
+              <IconButton
+                label={a.paused ? t.resumeOf(a.name) : t.pauseOf(a.name)}
                 title={a.paused ? t.resume : t.pause}
                 disabled={busy}
                 onClick={() =>
@@ -147,7 +146,7 @@ function Agents({ inside, view, busy, change }: Parts) {
                 ) : (
                   <Pause size={16} strokeWidth={1.75} aria-hidden="true" />
                 )}
-              </button>
+              </IconButton>
             ) : null}
           </li>
         ))}
@@ -176,16 +175,14 @@ function Sites({ inside, view, busy, change }: Parts) {
             <li key={site}>
               <span className="terminal-list-name">{site}</span>
               {mayAllow ? (
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label={t.forbid(site)}
+                <IconButton
+                  label={t.forbid(site)}
                   title={t.forbid(site)}
                   disabled={busy}
                   onClick={() => void change(() => set(site, false))}
                 >
                   <X size={16} strokeWidth={1.75} aria-hidden="true" />
-                </button>
+                </IconButton>
               ) : null}
             </li>
           ))}
@@ -200,7 +197,7 @@ function Sites({ inside, view, busy, change }: Parts) {
               {t.addSite}
             </label>
             <input
-              className="input"
+              className="aina-input"
               id={id}
               name="site"
               required
@@ -214,17 +211,17 @@ function Sites({ inside, view, busy, change }: Parts) {
               enterKeyHint="done"
               aria-describedby={`${id}-note`}
             />
-            <button type="submit" className="button small" disabled={busy}>
+            <Button type="submit" small disabled={busy}>
               {t.allow}
-            </button>
+            </Button>
           </form>
           {missing.length ? (
             <fieldset className="terminal-sets" aria-label={t.commonSites}>
               {missing.map((s) => (
-                <button
+                <Button
                   key={s.name}
-                  type="button"
-                  className="button small ghost"
+                  small
+                  variant="ghost"
                   title={s.sites.join('、')}
                   disabled={busy}
                   onClick={() =>
@@ -234,7 +231,7 @@ function Sites({ inside, view, busy, change }: Parts) {
                   }
                 >
                   {t.addSet(s.name)}
-                </button>
+                </Button>
               ))}
             </fieldset>
           ) : null}
@@ -265,9 +262,8 @@ function Refused({ inside, blocked, view, busy, change }: Parts & { blocked: rea
                 <span className="muted">{allowed ? t.allowedNow : t.blockedWhy[b.why](b.count)}</span>
               </span>
               {b.why === 'not_listed' && inside.mayAllow && !allowed ? (
-                <button
-                  type="button"
-                  className="button small"
+                <Button
+                  small
                   aria-label={t.allowOf(site)}
                   disabled={busy}
                   onClick={() =>
@@ -275,7 +271,7 @@ function Refused({ inside, blocked, view, busy, change }: Parts & { blocked: rea
                   }
                 >
                   {t.allow}
-                </button>
+                </Button>
               ) : null}
             </li>
           )

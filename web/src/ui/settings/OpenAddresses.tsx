@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { type FormEvent, useEffect, useId, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
@@ -105,27 +106,26 @@ export function OpenAddresses() {
                     <span>{t.uses[use]}</span>
                   </label>
                 ))}
-                <button
-                  type="button"
-                  className="button small"
+                <Button
+                  small
                   disabled={busy}
                   aria-label={t.closeOf(a.host)}
                   onClick={() => void change(api.call('admin.close_address', { addressId: a.id }), t.closed)}
                 >
                   {t.close}
-                </button>
+                </Button>
               </span>
             </li>
           ))}
         </ul>
       )}
       <form className="account-form" onSubmit={(e) => void open(e)} aria-labelledby={`${id}-title`}>
-        <div className="field">
-          <label className="field-label" htmlFor={`${id}-host`}>
+        <div className="aina-field">
+          <label className="aina-label" htmlFor={`${id}-host`}>
             {t.host}
           </label>
           <input
-            className="input"
+            className="aina-input"
             id={`${id}-host`}
             name="host"
             required
@@ -136,16 +136,16 @@ export function OpenAddresses() {
             spellCheck={false}
             aria-describedby={`${id}-host-hint`}
           />
-          <small className="field-hint" id={`${id}-host-hint`}>
+          <small className="aina-hint" id={`${id}-host-hint`}>
             {t.hostHint}
           </small>
         </div>
-        <div className="field">
-          <label className="field-label" htmlFor={`${id}-ports`}>
+        <div className="aina-field">
+          <label className="aina-label" htmlFor={`${id}-ports`}>
             {t.ports}
           </label>
           <input
-            className="input"
+            className="aina-input"
             id={`${id}-ports`}
             name="ports"
             autoComplete="off"
@@ -153,32 +153,32 @@ export function OpenAddresses() {
             aria-describedby={`${id}-ports-hint`}
             onChange={() => setPortsWrong(false)}
           />
-          <small className={portsWrong ? 'field-error' : 'field-hint'} id={`${id}-ports-hint`} aria-live="polite">
+          <small className={portsWrong ? 'aina-error' : 'aina-hint'} id={`${id}-ports-hint`} aria-live="polite">
             {portsWrong ? t.portsWrong : t.portsHint}
           </small>
         </div>
         <fieldset className="check-group" aria-describedby={`${id}-warning ${id}-use-wrong`}>
-          <legend className="field-label">{t.usedBy}</legend>
+          <legend className="aina-label">{t.usedBy}</legend>
           {uses.map((use) => (
             <label key={use} className="check-row">
               <input type="checkbox" name={use} onChange={() => setUseMissing(false)} />
               <span>
                 {t.uses[use]}
-                <small className="field-hint">{t.reach[use]}</small>
+                <small className="aina-hint">{t.reach[use]}</small>
               </span>
             </label>
           ))}
-          <small className="field-hint" id={`${id}-warning`}>
+          <small className="aina-hint" id={`${id}-warning`}>
             {t.warning}
           </small>
-          <small className="field-error" id={`${id}-use-wrong`} aria-live="polite">
+          <small className="aina-error" id={`${id}-use-wrong`} aria-live="polite">
             {useMissing ? t.usedByWrong : null}
           </small>
         </fieldset>
         <div className="form-actions">
-          <button type="submit" className="button primary" disabled={busy}>
+          <Button type="submit" variant="primary" disabled={busy}>
             {t.open}
-          </button>
+          </Button>
         </div>
       </form>
     </section>

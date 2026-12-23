@@ -253,8 +253,8 @@ async function connect(url: string, token: string): Promise<Client> {
 }
 
 async function dismissToasts(page: Page) {
-  for (const close of await page.locator('.toast-close').all()) await close.click().catch(() => {})
-  await page.locator('.toast').first().waitFor({ state: 'detached' })
+  for (const close of await page.locator('.aina-toast > .aina-icon-button').all()) await close.click().catch(() => {})
+  await page.locator('.aina-toast').first().waitFor({ state: 'detached' })
 }
 
 type Outcome<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }
@@ -945,7 +945,7 @@ try {
     await checkNoOverflow(phone.page, '.main')
     const icons = await checkIconsOpaque(phone.page)
     assert(icons.length === 0, icons.join('; '))
-    for (const b of await phone.page.locator('.app-access label, .app-link .button').all()) {
+    for (const b of await phone.page.locator('.app-access label, .app-link .aina-button').all()) {
       const box = await b.boundingBox()
       assert(!box || box.height >= 44, `${await b.innerText()} is ${box?.height}px high on a phone`)
     }
@@ -1180,7 +1180,7 @@ try {
     await checkNoOverflow(m, '.main')
     const icons = await checkIconsOpaque(m)
     assert(icons.length === 0, icons.join('; '))
-    for (const b of await m.locator('.app-details .button').all()) {
+    for (const b of await m.locator('.app-details .aina-button').all()) {
       const box = await b.boundingBox()
       assert(!box || box.height >= 44, `a ${box?.height}px button on a phone`)
     }

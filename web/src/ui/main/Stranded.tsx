@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import '../../styles/sharing.css'
 import { useStranded } from '../../state/stranded'
 import { text } from '../../text'
@@ -16,9 +17,9 @@ export function Stranded() {
           <p className="stranded-why">{t.why[w.why]}</p>
           <CopyField label={t.label} value={w.text} copyLabel={t.copy} multiline />
           <div className="stranded-actions">
-            <button type="button" className="button small ghost" onClick={w.discard}>
+            <Button small variant="ghost" onClick={w.discard}>
               {t.discard}
-            </button>
+            </Button>
           </div>
         </section>
       ))}

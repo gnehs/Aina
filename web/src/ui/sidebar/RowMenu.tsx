@@ -66,9 +66,9 @@ function AddItems() {
   return (
     <>
       <KindItems />
-      <MenuSeparator className="menu-separator" />
-      <MenuItem value="import" className="menu-item">
-        <MenuItemIcon className="menu-icon">
+      <MenuSeparator className="aina-menu-separator" />
+      <MenuItem value="import" className="aina-menu-item">
+        <MenuItemIcon className="aina-menu-icon">
           <FileInput size={16} strokeWidth={1.75} />
         </MenuItemIcon>
         {text.imports.add}
@@ -81,8 +81,8 @@ function KindItems() {
   return NODE_KINDS.map((kind) => {
     const Icon = iconOfKind(kind)
     return (
-      <MenuItem key={kind} value={`add:${kind}`} className="menu-item">
-        <MenuItemIcon className="menu-icon">
+      <MenuItem key={kind} value={`add:${kind}`} className="aina-menu-item">
+        <MenuItemIcon className="aina-menu-icon">
           <Icon size={16} strokeWidth={1.75} />
         </MenuItemIcon>
         {text.kindName[kind]}
@@ -122,14 +122,14 @@ export async function changeLifecycle(project: Project, to: 'retired' | 'active'
 function AgentAccessMenu({ project }: { project: Project }) {
   return (
     <MenuSub>
-      <MenuSubTrigger className="menu-item">
-        <MenuItemIcon className="menu-icon">
+      <MenuSubTrigger className="aina-menu-item">
+        <MenuItemIcon className="aina-menu-icon">
           <Bot size={16} strokeWidth={1.75} />
         </MenuItemIcon>
         {text.share.agentsTitle}
         <ChevronRight className="menu-sub-chevron" size={14} aria-hidden="true" />
       </MenuSubTrigger>
-      <MenuSubContent className="menu">
+      <MenuSubContent className="aina-menu">
         <MenuRadioGroup<AgentAccess>
           name="agent-access"
           aria-label={text.share.agentsTitle}
@@ -141,8 +141,8 @@ function AgentAccessMenu({ project }: { project: Project }) {
           }}
         >
           {agentAccesses.map((a) => (
-            <MenuRadioItem key={a} value={a} closeOnSelect className="menu-item">
-              <span className="menu-icon menu-check" aria-hidden="true">
+            <MenuRadioItem key={a} value={a} closeOnSelect className="aina-menu-item">
+              <span className="aina-menu-icon menu-check" aria-hidden="true">
                 <MenuItemIndicator>
                   <Check size={16} strokeWidth={2} />
                 </MenuItemIndicator>
@@ -216,7 +216,7 @@ export function RowMenu() {
 
   return (
     <Menu controller={rowMenu} onAction={onAction}>
-      <MenuContent<RowMenuPayload> className="menu" align="start" sideOffset={4}>
+      <MenuContent<RowMenuPayload> className="aina-menu" align="start" sideOffset={4}>
         {(state) => {
           const target = targetOf(state.payload)
           if (!target) return null
@@ -225,7 +225,7 @@ export function RowMenu() {
           if (state.payload?.mode === 'add' || state.payload?.mode === 'page-add') {
             return (
               <MenuGroup>
-                <MenuGroupLabel className="menu-label">{text.sidebar.addChild(target.name)}</MenuGroupLabel>
+                <MenuGroupLabel className="aina-menu-label">{text.sidebar.addChild(target.name)}</MenuGroupLabel>
                 <AddItems />
               </MenuGroup>
             )
@@ -233,24 +233,24 @@ export function RowMenu() {
           return (
             <>
               {onPage ? null : (
-                <MenuItem value="open" className="menu-item">
-                  <MenuItemIcon className="menu-icon">
+                <MenuItem value="open" className="aina-menu-item">
+                  <MenuItemIcon className="aina-menu-icon">
                     <SquareArrowOutUpRight size={16} strokeWidth={1.75} />
                   </MenuItemIcon>
                   {text.nodeMenu.open}
                 </MenuItem>
               )}
               {target.node ? null : (
-                <MenuItem value="files" className="menu-item">
-                  <MenuItemIcon className="menu-icon">
+                <MenuItem value="files" className="aina-menu-item">
+                  <MenuItemIcon className="aina-menu-icon">
                     <Folder size={16} strokeWidth={1.75} />
                   </MenuItemIcon>
                   {text.files.menu}
                 </MenuItem>
               )}
               {!target.node && can(target.project, 'develop') ? (
-                <MenuItem value="automation" className="menu-item">
-                  <MenuItemIcon className="menu-icon">
+                <MenuItem value="automation" className="aina-menu-item">
+                  <MenuItemIcon className="aina-menu-icon">
                     <Zap size={16} strokeWidth={1.75} />
                   </MenuItemIcon>
                   {text.automation.title}
@@ -259,16 +259,16 @@ export function RowMenu() {
               {target.node ? null : <AgentAccessMenu project={target.project} />}
               {!readOnly && target.node ? (
                 <>
-                  <MenuItem value="rename" className="menu-item">
-                    <MenuItemIcon className="menu-icon">
+                  <MenuItem value="rename" className="aina-menu-item">
+                    <MenuItemIcon className="aina-menu-icon">
                       <Pencil size={16} strokeWidth={1.75} />
                     </MenuItemIcon>
                     {text.nodeMenu.rename}
                     {onPage ? null : <kbd className="menu-shortcut">F2</kbd>}
                   </MenuItem>
                   {onPage ? null : (
-                    <MenuItem value="icon" className="menu-item">
-                      <MenuItemIcon className="menu-icon">
+                    <MenuItem value="icon" className="aina-menu-item">
+                      <MenuItemIcon className="aina-menu-icon">
                         <SmilePlus size={16} strokeWidth={1.75} />
                       </MenuItemIcon>
                       {text.nodeMenu.changeIcon}
@@ -278,45 +278,45 @@ export function RowMenu() {
               ) : null}
               {!readOnly ? (
                 <MenuSub>
-                  <MenuSubTrigger className="menu-item">
-                    <MenuItemIcon className="menu-icon">
+                  <MenuSubTrigger className="aina-menu-item">
+                    <MenuItemIcon className="aina-menu-icon">
                       <Plus size={16} strokeWidth={1.75} />
                     </MenuItemIcon>
                     {text.nodeMenu.addChild}
                     <ChevronRight className="menu-sub-chevron" size={14} aria-hidden="true" />
                   </MenuSubTrigger>
-                  <MenuSubContent className="menu">
+                  <MenuSubContent className="aina-menu">
                     <AddItems />
                   </MenuSubContent>
                 </MenuSub>
               ) : null}
               {!readOnly && target.node?.kind === 'database' ? (
-                <MenuItem value="import-rows" className="menu-item">
-                  <MenuItemIcon className="menu-icon">
+                <MenuItem value="import-rows" className="aina-menu-item">
+                  <MenuItemIcon className="aina-menu-icon">
                     <FileInput size={16} strokeWidth={1.75} />
                   </MenuItemIcon>
                   {text.imports.intoDatabase}
                 </MenuItem>
               ) : null}
               {canSeeHistory(target.project) ? (
-                <MenuItem value="history" className="menu-item">
-                  <MenuItemIcon className="menu-icon">
+                <MenuItem value="history" className="aina-menu-item">
+                  <MenuItemIcon className="aina-menu-icon">
                     <History size={16} strokeWidth={1.75} />
                   </MenuItemIcon>
                   {text.history.title}
                 </MenuItem>
               ) : null}
               {target.node && canExport(target.node.kind) ? (
-                <MenuItem value="export" className="menu-item">
-                  <MenuItemIcon className="menu-icon">
+                <MenuItem value="export" className="aina-menu-item">
+                  <MenuItemIcon className="aina-menu-icon">
                     <Download size={16} strokeWidth={1.75} />
                   </MenuItemIcon>
                   {text.nodeMenu.export}
                 </MenuItem>
               ) : null}
               {target.node && canLink(target.node.kind) && can(target.project, 'owner') ? (
-                <MenuItem value="link" className="menu-item">
-                  <MenuItemIcon className="menu-icon">
+                <MenuItem value="link" className="aina-menu-item">
+                  <MenuItemIcon className="aina-menu-icon">
                     <Link size={16} strokeWidth={1.75} />
                   </MenuItemIcon>
                   {text.links.menu}
@@ -324,17 +324,17 @@ export function RowMenu() {
               ) : null}
               {!target.node && (canRetire(target.project) || canActivate(target.project)) ? (
                 <>
-                  <MenuSeparator className="menu-separator" />
+                  <MenuSeparator className="aina-menu-separator" />
                   {canRetire(target.project) ? (
-                    <MenuItem value="retire" className="menu-item">
-                      <MenuItemIcon className="menu-icon">
+                    <MenuItem value="retire" className="aina-menu-item">
+                      <MenuItemIcon className="aina-menu-icon">
                         <Archive size={16} strokeWidth={1.75} />
                       </MenuItemIcon>
                       {text.projectMenu.retire}
                     </MenuItem>
                   ) : (
-                    <MenuItem value="activate" className="menu-item">
-                      <MenuItemIcon className="menu-icon">
+                    <MenuItem value="activate" className="aina-menu-item">
+                      <MenuItemIcon className="aina-menu-icon">
                         <ArchiveRestore size={16} strokeWidth={1.75} />
                       </MenuItemIcon>
                       {target.project.lifecycle === 'draft' ? text.projectMenu.keepDraft : text.projectMenu.activate}
@@ -344,9 +344,9 @@ export function RowMenu() {
               ) : null}
               {!readOnly && target.node ? (
                 <>
-                  <MenuSeparator className="menu-separator" />
-                  <MenuItem value="delete" destructive className="menu-item">
-                    <MenuItemIcon className="menu-icon">
+                  <MenuSeparator className="aina-menu-separator" />
+                  <MenuItem value="delete" destructive className="aina-menu-item">
+                    <MenuItemIcon className="aina-menu-icon">
                       <Trash2 size={16} strokeWidth={1.75} />
                     </MenuItemIcon>
                     {text.nodeMenu.delete}

@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -26,18 +27,18 @@ export function DeleteProject({ project, onDeleted }: { project: Project; onDele
         {text.share.deleteTitle}
       </h2>
       <div className="share-delete">
-        <p className="field-hint">{archived ? text.share.deleteLead : text.share.deleteArchiveFirst}</p>
+        <p className="aina-hint">{archived ? text.share.deleteLead : text.share.deleteArchiveFirst}</p>
         {archived ? (
-          <button type="button" className="button small danger" onClick={() => setOpen(true)}>
+          <Button small danger onClick={() => setOpen(true)}>
             {text.share.deleteOpen}
-          </button>
+          </Button>
         ) : null}
       </div>
       <AlertDialog open={open} onOpenChange={setOpen}>
-        <AlertDialogBackdrop className="dialog-backdrop" />
-        <AlertDialogContent className="dialog confirm" initialFocus="input">
-          <AlertDialogTitle className="dialog-title">{text.share.deleteAsk(project.name)}</AlertDialogTitle>
-          <AlertDialogDescription className="dialog-description">{text.share.deleteWhat}</AlertDialogDescription>
+        <AlertDialogBackdrop className="aina-backdrop" />
+        <AlertDialogContent className="aina-dialog" initialFocus="input">
+          <AlertDialogTitle className="aina-dialog-title">{text.share.deleteAsk(project.name)}</AlertDialogTitle>
+          <AlertDialogDescription className="aina-dialog-description">{text.share.deleteWhat}</AlertDialogDescription>
           <ul className="delete-list">
             {text.share.deleteList.map((what) => (
               <li key={what}>{what}</li>
@@ -78,12 +79,12 @@ function TypeName({ project, onDeleted }: { project: Project; onDeleted: () => v
 
   return (
     <form onSubmit={(e) => void submit(e)} noValidate>
-      <div className="field">
-        <label className="field-label" htmlFor={id}>
+      <div className="aina-field">
+        <label className="aina-label" htmlFor={id}>
           {text.share.deleteType(project.name)}
         </label>
         <input
-          className="input"
+          className="aina-input"
           id={id}
           name="name"
           autoComplete="off"
@@ -95,17 +96,17 @@ function TypeName({ project, onDeleted }: { project: Project; onDeleted: () => v
           aria-describedby={`${id}-wrong`}
           onChange={() => setWrong(false)}
         />
-        <p className="field-error" id={`${id}-wrong`} role="alert">
+        <p className="aina-error" id={`${id}-wrong`} role="alert">
           {wrong ? text.share.deleteMismatch : null}
         </p>
       </div>
-      <div className="dialog-actions">
-        <AlertDialogClose className="button" disabled={busy}>
+      <div className="aina-inline" data-end="">
+        <AlertDialogClose className="aina-button" disabled={busy}>
           {text.share.cancel}
         </AlertDialogClose>
-        <button type="submit" className="button danger" disabled={busy}>
+        <Button type="submit" danger disabled={busy}>
           {busy ? text.share.deleting : text.share.deleteConfirm}
-        </button>
+        </Button>
       </div>
     </form>
   )

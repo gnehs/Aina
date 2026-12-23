@@ -1,3 +1,4 @@
+import { ButtonLink, IconButton } from '@aina/ui'
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
 import { ChevronLeft, ChevronRight, Download, ExternalLink, X } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useEffect, useState } from 'react'
@@ -56,7 +57,7 @@ export function Preview({
 
   return (
     <Dialog open={file !== null || missing} onOpenChange={(o) => !o && onClose()}>
-      <DialogBackdrop className="dialog-backdrop" />
+      <DialogBackdrop className="aina-backdrop" />
       <DialogContent className="preview" initialFocus="content" onKeyDown={onKeyDown}>
         <header className="preview-head">
           <DialogTitle className="preview-title">
@@ -73,29 +74,19 @@ export function Preview({
           <div className="panel-buttons">
             {onStep ? (
               <>
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label={text.files.previewPrevious}
-                  onClick={() => onStep(-1)}
-                >
+                <IconButton label={text.files.previewPrevious} onClick={() => onStep(-1)}>
                   <ChevronLeft size={19} strokeWidth={1.75} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label={text.files.previewNext}
-                  onClick={() => onStep(1)}
-                >
+                </IconButton>
+                <IconButton label={text.files.previewNext} onClick={() => onStep(1)}>
                   <ChevronRight size={19} strokeWidth={1.75} aria-hidden="true" />
-                </button>
+                </IconButton>
               </>
             ) : null}
             {shown && url && !missing ? (
               <>
                 {shown.family === 'pdf' ? (
                   <a
-                    className="icon-button"
+                    className="aina-icon-button"
                     href={url}
                     target="_blank"
                     rel="noopener"
@@ -104,14 +95,14 @@ export function Preview({
                     <ExternalLink size={17} strokeWidth={1.75} aria-hidden="true" />
                   </a>
                 ) : null}
-                <a className="icon-button" href={`${url}?download`} download aria-label={text.files.download}>
+                <a className="aina-icon-button" href={`${url}?download`} download aria-label={text.files.download}>
                   <Download size={18} strokeWidth={1.75} aria-hidden="true" />
                 </a>
               </>
             ) : null}
-            <button type="button" className="icon-button" aria-label={text.files.previewClose} onClick={onClose}>
+            <IconButton label={text.files.previewClose} onClick={onClose}>
               <X size={19} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            </IconButton>
           </div>
         </header>
         <div className="preview-body">
@@ -140,10 +131,10 @@ function Content({ file, url }: { file: Previewed; url: string }) {
   const [failed, setFailed] = useState(false)
   const onError = () => setFailed(true)
   const download = (
-    <a className="button primary" href={`${url}?download`} download>
+    <ButtonLink variant="primary" href={`${url}?download`} download>
       <Download size={16} strokeWidth={1.75} aria-hidden="true" />
       {text.files.download}
-    </a>
+    </ButtonLink>
   )
   if (failed) {
     return (

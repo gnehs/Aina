@@ -52,7 +52,7 @@ const work = mkdtempSync(join(tmpdir(), 'aina-verify-restore-'))
 const server = startServer(join(work, 'data'), PORT, { AINA_BROWSER: 'off', AINA_TERMINAL: 'off' })
 
 const bar = (page: Page) => page.getByRole('region', { name: '還原點當時的內容' })
-const toast = (page: Page, words: string | RegExp) => page.locator('.toast').getByText(words).first()
+const toast = (page: Page, words: string | RegExp) => page.locator('.aina-toast').getByText(words).first()
 
 try {
   const setup = await setupLink(server)
@@ -198,7 +198,7 @@ try {
   })
 
   await step(page, '在提示按「撤銷」，回到還原之前；修改紀錄寫著還原了什麼', async () => {
-    await page.locator('.toast').getByRole('button', { name: '撤銷' }).click()
+    await page.locator('.aina-toast').getByRole('button', { name: '撤銷' }).click()
     await page.locator('.doc-editor').getByText('全部改成去大阪。').waitFor()
     await bob.locator('.doc-editor').getByText('全部改成去大阪。').waitFor({ timeout: 8000 })
     await dismissToasts(page)

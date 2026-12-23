@@ -99,10 +99,10 @@ export function TagEditor({
               add(draft)
             }}
           />
-          <AutocompleteContent className="menu tag-menu">
+          <AutocompleteContent className="aina-menu tag-menu">
             <AutocompleteList>
               {suggestions.map((t) => (
-                <AutocompleteItem key={t} value={t} className="menu-item">
+                <AutocompleteItem key={t} value={t} className="aina-menu-item">
                   {t}
                 </AutocompleteItem>
               ))}

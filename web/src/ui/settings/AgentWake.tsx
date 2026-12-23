@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import '../../styles/automation.css'
 import { type FormEvent, useId, useState } from 'react'
 import { api } from '../../api/client'
@@ -52,8 +53,8 @@ export function AgentWake({
 
   return (
     <div className="agent-block">
-      <h3 className="field-label">{t.title}</h3>
-      <p className="field-hint">{t.hint}</p>
+      <h3 className="aina-label">{t.title}</h3>
+      <p className="aina-hint">{t.hint}</p>
       {triggers
         .filter((v) => v.consent === null)
         .map((v) => (
@@ -61,12 +62,12 @@ export function AgentWake({
         ))}
       {editing ? (
         <form className="token-form" onSubmit={(e) => void save(e)} autoComplete="off">
-          <div className="field">
-            <label className="field-label" htmlFor={`${id}-url`}>
+          <div className="aina-field">
+            <label className="aina-label" htmlFor={`${id}-url`}>
               {t.url}
             </label>
             <input
-              className="input"
+              className="aina-input"
               id={`${id}-url`}
               name="url"
               type="url"
@@ -79,12 +80,12 @@ export function AgentWake({
               placeholder="https://"
             />
           </div>
-          <div className="field">
-            <label className="field-label" htmlFor={`${id}-token`}>
+          <div className="aina-field">
+            <label className="aina-label" htmlFor={`${id}-token`}>
               {t.token}
             </label>
             <input
-              className="input mono"
+              className="aina-input mono"
               id={`${id}-token`}
               name="token"
               type="password"
@@ -94,17 +95,15 @@ export function AgentWake({
               placeholder={own?.hasToken && own.readable ? t.tokenKept : undefined}
               aria-describedby={`${id}-token-hint`}
             />
-            <small className="field-hint" id={`${id}-token-hint`}>
+            <small className="aina-hint" id={`${id}-token-hint`}>
               {t.tokenHint}
             </small>
           </div>
           <div className="form-actions">
-            <button type="submit" className="button primary" disabled={busy}>
+            <Button type="submit" variant="primary" disabled={busy}>
               {text.agents.save}
-            </button>
-            <button type="button" className="button" onClick={() => setEditing(false)}>
-              {text.agents.cancel}
-            </button>
+            </Button>
+            <Button onClick={() => setEditing(false)}>{text.agents.cancel}</Button>
           </div>
         </form>
       ) : (
@@ -114,19 +113,18 @@ export function AgentWake({
             {own && !own.readable ? <span className="item-meta automation-problem">{t.unreadable}</span> : null}
           </span>
           <span className="item-actions">
-            <button type="button" className="button small" aria-label={t.editOf(name)} onClick={() => setEditing(true)}>
+            <Button small aria-label={t.editOf(name)} onClick={() => setEditing(true)}>
               {own?.url ? t.edit : t.set}
-            </button>
+            </Button>
             {own?.url ? (
-              <button
-                type="button"
-                className="button small"
+              <Button
+                small
                 disabled={busy}
                 aria-label={t.clearOf(name)}
                 onClick={() => void act(() => api.call('agents.set_wake', { agentId: agent.id, url: null }), t.cleared)}
               >
                 {t.clear}
-              </button>
+              </Button>
             ) : null}
           </span>
         </div>
@@ -152,7 +150,7 @@ export function AgentWake({
                   />
                   <span>
                     {t.allowed(v.name)}
-                    <small className="field-hint">
+                    <small className="aina-hint">
                       {v.project.name} · {whenOf(v)}
                     </small>
                   </span>

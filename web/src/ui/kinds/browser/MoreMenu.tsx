@@ -94,10 +94,10 @@ export function MoreMenu({
   ]
   return (
     <Menu>
-      <MenuTrigger ref={trigger} className="icon-button" aria-label={t.more.label} title={t.more.label}>
+      <MenuTrigger ref={trigger} className="aina-icon-button" aria-label={t.more.label} title={t.more.label}>
         <EllipsisVertical size={17} strokeWidth={1.75} aria-hidden="true" />
       </MenuTrigger>
-      <MenuContent className="menu browser-more" align="end" sideOffset={4} aria-label={m.label}>
+      <MenuContent className="aina-menu browser-more" align="end" sideOffset={4} aria-label={m.label}>
         {compact && control ? (
           <>
             <div className="browser-more-nav">
@@ -106,23 +106,23 @@ export function MoreMenu({
                   key={value}
                   value={value}
                   label={label}
-                  className="menu-item"
+                  className="aina-menu-item"
                   aria-label={label}
                   disabled={off}
                   onSelect={run}
                 >
-                  <MenuItemIcon className="menu-icon">
+                  <MenuItemIcon className="aina-menu-icon">
                     <Icon size={18} strokeWidth={1.75} />
                   </MenuItemIcon>
                 </MenuItem>
               ))}
             </div>
-            <MenuSeparator className="menu-separator" />
+            <MenuSeparator className="aina-menu-separator" />
           </>
         ) : null}
         {canAdd ? (
-          <MenuItem value="new" className="menu-item" onSelect={onAdd}>
-            <MenuItemIcon className="menu-icon">
+          <MenuItem value="new" className="aina-menu-item" onSelect={onAdd}>
+            <MenuItemIcon className="aina-menu-icon">
               <Plus size={16} strokeWidth={1.75} />
             </MenuItemIcon>
             {t.newTab}
@@ -135,7 +135,7 @@ export function MoreMenu({
               value="zoom-out"
               label={m.zoomOut}
               aria-label={m.zoomOut}
-              className="menu-item"
+              className="aina-menu-item"
               closeOnSelect={false}
               disabled={zoom <= lowest}
               onSelect={() => page.zoom(zoomFrom(zoom, 'out'))}
@@ -146,7 +146,7 @@ export function MoreMenu({
               value="zoom-reset"
               label={m.zoomReset}
               aria-label={`${Math.round(zoom * 100)}%，${m.zoomReset}`}
-              className="menu-item browser-zoom-now"
+              className="aina-menu-item browser-zoom-now"
               closeOnSelect={false}
               onSelect={() => page.zoom(1)}
             >
@@ -156,7 +156,7 @@ export function MoreMenu({
               value="zoom-in"
               label={m.zoomIn}
               aria-label={m.zoomIn}
-              className="menu-item"
+              className="aina-menu-item"
               closeOnSelect={false}
               disabled={zoom >= highest}
               onSelect={() => page.zoom(zoomFrom(zoom, 'in'))}
@@ -166,8 +166,8 @@ export function MoreMenu({
           </div>
         ) : null}
         {control && opened ? (
-          <MenuItem value="find" className="menu-item" onSelect={page.find}>
-            <MenuItemIcon className="menu-icon">
+          <MenuItem value="find" className="aina-menu-item" onSelect={page.find}>
+            <MenuItemIcon className="aina-menu-icon">
               <Search size={16} strokeWidth={1.75} />
             </MenuItemIcon>
             {m.find}
@@ -175,8 +175,8 @@ export function MoreMenu({
           </MenuItem>
         ) : null}
         {wide !== null ? (
-          <MenuCheckboxItem value="wide" className="menu-item" checked={wide} onCheckedChange={onWide}>
-            <MenuItemIcon className="menu-icon">
+          <MenuCheckboxItem value="wide" className="aina-menu-item" checked={wide} onCheckedChange={onWide}>
+            <MenuItemIcon className="aina-menu-icon">
               <Monitor size={16} strokeWidth={1.75} />
             </MenuItemIcon>
             {m.wide}
@@ -186,8 +186,8 @@ export function MoreMenu({
           </MenuCheckboxItem>
         ) : null}
         {opened ? (
-          <MenuItem value="devtools" className="menu-item" onSelect={onTools}>
-            <MenuItemIcon className="menu-icon">
+          <MenuItem value="devtools" className="aina-menu-item" onSelect={onTools}>
+            <MenuItemIcon className="aina-menu-icon">
               {toolsOpen ? <X size={16} strokeWidth={1.75} /> : <SquareTerminal size={16} strokeWidth={1.75} />}
             </MenuItemIcon>
             {toolsOpen ? t.devtools.close : m.devtools}
@@ -196,9 +196,9 @@ export function MoreMenu({
         ) : null}
         {canClear ? (
           <>
-            <MenuSeparator className="menu-separator" />
-            <MenuItem value="clear" className="menu-item" onSelect={onClear}>
-              <MenuItemIcon className="menu-icon">
+            <MenuSeparator className="aina-menu-separator" />
+            <MenuItem value="clear" className="aina-menu-item" onSelect={onClear}>
+              <MenuItemIcon className="aina-menu-icon">
                 <Trash2 size={16} strokeWidth={1.75} />
               </MenuItemIcon>
               {m.clear}

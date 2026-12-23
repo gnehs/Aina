@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -272,8 +273,8 @@ function GroupConfirm({
   const newest = changes?.at(0)
   return (
     <>
-      <AlertDialogTitle className="dialog-title">{text.history.groupTitle}</AlertDialogTitle>
-      <AlertDialogDescription className="dialog-description">
+      <AlertDialogTitle className="aina-dialog-title">{text.history.groupTitle}</AlertDialogTitle>
+      <AlertDialogDescription className="aina-dialog-description">
         {changes ? text.history.groupBody(changes.length, changes.length >= GROUP_LIMIT) : text.history.groupLoading}
       </AlertDialogDescription>
       {changes && wide && oldest && newest ? (
@@ -294,11 +295,11 @@ function GroupConfirm({
           ))}
         </ol>
       ) : null}
-      <div className="dialog-actions">
-        <AlertDialogClose className="button">{text.history.cancel}</AlertDialogClose>
-        <button type="button" className="button primary" disabled={!changes || busy} onClick={onConfirm}>
+      <div className="aina-inline" data-end="">
+        <AlertDialogClose className="aina-button">{text.history.cancel}</AlertDialogClose>
+        <Button variant="primary" disabled={!changes || busy} onClick={onConfirm}>
           {changes ? text.history.confirmGroup(changes.length) : text.history.confirm}
-        </button>
+        </Button>
       </div>
     </>
   )
@@ -423,25 +424,19 @@ export function RecentChanges({
                   <span className="change-undone">{text.history.undone}</span>
                 ) : (
                   <span className="change-actions">
-                    <button
-                      type="button"
-                      className="button small"
+                    <Button
+                      small
                       disabled={busy}
                       aria-label={`${text.history.undo}：${describe(c)}`}
                       onClick={() => void run({ changeId: c.id })}
                     >
                       <Undo2 size={14} strokeWidth={1.75} aria-hidden="true" />
                       {text.history.undo}
-                    </button>
+                    </Button>
                     {grouped.has(c.groupId) && firstOfGroup ? (
-                      <button
-                        type="button"
-                        className="button small ghost"
-                        disabled={busy}
-                        onClick={() => void openGroup(c.groupId)}
-                      >
+                      <Button small variant="ghost" disabled={busy} onClick={() => void openGroup(c.groupId)}>
                         {text.history.undoGroup}
-                      </button>
+                      </Button>
                     ) : null}
                   </span>
                 )}
@@ -457,14 +452,14 @@ export function RecentChanges({
           if (!o) setDialog(null)
         }}
       >
-        <AlertDialogBackdrop className="dialog-backdrop" />
-        <AlertDialogContent className="dialog confirm">
+        <AlertDialogBackdrop className="aina-backdrop" />
+        <AlertDialogContent className="aina-dialog">
           {dialog?.kind === 'group' ? (
             <GroupConfirm changes={dialog.changes} busy={busy} onConfirm={() => void run(dialog.target)} />
           ) : dialog?.kind === 'conflict' ? (
             <>
-              <AlertDialogTitle className="dialog-title">{text.history.conflictTitle}</AlertDialogTitle>
-              <AlertDialogDescription className="dialog-description">
+              <AlertDialogTitle className="aina-dialog-title">{text.history.conflictTitle}</AlertDialogTitle>
+              <AlertDialogDescription className="aina-dialog-description">
                 {text.history.conflictBody}
               </AlertDialogDescription>
               <ul className="undo-conflicts">
@@ -480,7 +475,7 @@ export function RecentChanges({
                         <legend>
                           「{was}」 · {now === null ? text.history.conflictGone : text.history.conflictNow(now)}
                         </legend>
-                        {c.rule ? <p className="field-error">{text.history.conflictRule(c.rule)}</p> : null}
+                        {c.rule ? <p className="aina-error">{text.history.conflictRule(c.rule)}</p> : null}
                         <label>
                           <input
                             type="radio"
@@ -505,11 +500,10 @@ export function RecentChanges({
                   )
                 })}
               </ul>
-              <div className="dialog-actions">
-                <AlertDialogClose className="button">{text.history.cancel}</AlertDialogClose>
-                <button
-                  type="button"
-                  className="button primary"
+              <div className="aina-inline" data-end="">
+                <AlertDialogClose className="aina-button">{text.history.cancel}</AlertDialogClose>
+                <Button
+                  variant="primary"
                   disabled={busy}
                   onClick={() =>
                     void run(
@@ -523,7 +517,7 @@ export function RecentChanges({
                   }
                 >
                   {text.history.conflictSubmit}
-                </button>
+                </Button>
               </div>
             </>
           ) : null}

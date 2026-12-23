@@ -47,7 +47,7 @@ function NameInput({
   }
   return (
     <input
-      className="input"
+      className="aina-input"
       aria-label={label}
       value={draft ?? value}
       maxLength={100}
@@ -110,7 +110,7 @@ export function DatabasePreview({
                     <span className="import-type">
                       <TypeIcon type={c.type} />
                       <select
-                        className="input select"
+                        className="aina-input aina-select"
                         aria-label={t.columnType(c.name)}
                         value={c.type}
                         disabled={disabled || !c.include}

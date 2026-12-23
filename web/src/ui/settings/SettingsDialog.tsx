@@ -89,8 +89,8 @@ export default function SettingsDialog() {
   if (!shown) return null
   return (
     <Dialog open={section !== null} onOpenChange={(open) => (open ? undefined : closeSettings())}>
-      <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog settings" initialFocus="[aria-current]">
+      <DialogBackdrop className="aina-backdrop" />
+      <DialogContent className="aina-dialog settings" initialFocus="[aria-current]">
         <div className="settings-side">
           <DialogTitle className="settings-title">{text.settings.title}</DialogTitle>
           <nav className="settings-nav" aria-label={text.settings.sections} ref={nav}>
@@ -121,7 +121,7 @@ export default function SettingsDialog() {
         <div className="settings-body" ref={body}>
           <OnDemand key={shown.id} of={shown.of} fallback={<p className="muted">{text.settings.loading}</p>} />
         </div>
-        <DialogClose className="icon-button settings-close" type="button" aria-label={text.settings.close}>
+        <DialogClose className="aina-icon-button settings-close" type="button" aria-label={text.settings.close}>
           <X size={18} strokeWidth={1.75} aria-hidden="true" />
         </DialogClose>
       </DialogContent>

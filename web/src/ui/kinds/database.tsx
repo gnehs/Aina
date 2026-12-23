@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import './database/database.css'
 import '../../styles/files.css'
 import { createMenuController } from '@ui-sdk/react/menu'
@@ -99,9 +100,9 @@ function Status({ state, editable, onRetry }: { state: TableState; editable: boo
     <p className="db-status" role="status" data-state={save.kind}>
       <span className="db-status-text">{save.kind === 'failed' ? t.save.failed(save.message) : t.save[save.kind]}</span>
       {save.kind === 'failed' || save.kind === 'offline' ? (
-        <button type="button" className="button small ghost" onClick={onRetry}>
+        <Button small variant="ghost" onClick={onRetry}>
           {t.save.retry}
-        </button>
+        </Button>
       ) : null}
     </p>
   )
@@ -548,9 +549,9 @@ function OpenTable({
     return (
       <p className="page-fill-loading muted">
         {t.loadFailed}{' '}
-        <button type="button" className="button small" onClick={() => void session.load()}>
+        <Button small onClick={() => void session.load()}>
           {t.retry}
-        </button>
+        </Button>
       </p>
     )
 
@@ -570,9 +571,9 @@ function OpenTable({
     <>
       <p>{filtered ? t.noMatches : editable ? t.noRows : t.noRowsReadOnly}</p>
       {filtered ? (
-        <button type="button" className="button small" onClick={() => session.setView({ filters: [] })}>
+        <Button small onClick={() => session.setView({ filters: [] })}>
           {t.clearFilters}
-        </button>
+        </Button>
       ) : null}
     </>
   )
@@ -698,11 +699,7 @@ function OpenTable({
           ) : (view === 'calendar' || view === 'timeline') && !dateColumn ? (
             <div className="db-needs">
               <p>{t.views.needsDate}</p>
-              {editable ? (
-                <button type="button" className="button" onClick={() => void addDateColumn()}>
-                  {t.views.addDate}
-                </button>
-              ) : null}
+              {editable ? <Button onClick={() => void addDateColumn()}>{t.views.addDate}</Button> : null}
             </div>
           ) : view === 'calendar' && dateColumn ? (
             <Month
@@ -748,7 +745,7 @@ function OpenTable({
           }}
         >
           <PopoverContent
-            className="popover db-editor"
+            className="aina-popover db-editor"
             align="start"
             sideOffset={2}
             initialFocus="input, textarea"
@@ -756,7 +753,7 @@ function OpenTable({
           >
             {beside && besideColumn ? (
               <>
-                <PopoverTitle className={compact ? 'popover-title' : 'visually-hidden'}>
+                <PopoverTitle className={compact ? 'aina-popover-title' : 'visually-hidden'}>
                   {t.edit.title(besideColumn.name)}
                 </PopoverTitle>
                 <CellPanel
@@ -777,8 +774,8 @@ function OpenTable({
         </Popover>
 
         <Popover controller={popovers.newColumn} presentation={compact ? 'sheet' : 'popover'}>
-          <PopoverContent className="popover db-popover" align="end" sideOffset={4} initialFocus="input">
-            <PopoverTitle className="popover-title">{t.newColumn.title}</PopoverTitle>
+          <PopoverContent className="aina-popover db-popover" align="end" sideOffset={4} initialFocus="input">
+            <PopoverTitle className="aina-popover-title">{t.newColumn.title}</PopoverTitle>
             <NewColumnForm
               targets={targets}
               taken={(name) => columns.some((c) => c.name === name)}
@@ -1040,9 +1037,9 @@ function Database({
       <p className="page-fill-loading muted">
         {tables.status === 'missing' ? t.gone : tables.status === 'failed' ? t.loadFailed : t.loading}{' '}
         {tables.status === 'failed' ? (
-          <button type="button" className="button small" onClick={() => void readTables(projectId, nodeId, past)}>
+          <Button small onClick={() => void readTables(projectId, nodeId, past)}>
             {t.retry}
-          </button>
+          </Button>
         ) : null}
       </p>
     )

@@ -1,28 +1,46 @@
+import { AinaIcon, Button, IconButton } from '@aina/ui'
 import { Toast, ToastAction, ToastClose, ToastDescription, ToastRegion, ToastTitle } from '@ui-sdk/react/toast'
-import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from 'lucide-react'
+import { isValidElement } from 'react'
 import { text as t } from '../text'
+import { useIsWide } from './hooks'
 
-const typeIcon = { success: CircleCheck, error: CircleAlert, warning: TriangleAlert } as const
-
+/** One at a time on a phone, where three would take half the screen. `data` may be an agent's avatar, for what an agent did: it stands where the icon would. */
 export function Toasts() {
   return (
-    <ToastRegion className="toast-region" side="top" align="end" maxVisible={1} aria-label={t.toast.region}>
-      {(item) => {
-        const Icon = item.type && item.type in typeIcon ? typeIcon[item.type as keyof typeof typeIcon] : Info
-        return (
-          <Toast className="toast">
-            <Icon className="toast-icon" size={18} strokeWidth={2} aria-hidden="true" />
-            <div className="toast-body">
-              <ToastTitle className="toast-title" />
-              {item.description ? <ToastDescription className="toast-description" /> : null}
-            </div>
-            {item.action ? <ToastAction className="button small toast-action" /> : null}
-            <ToastClose className="icon-button small toast-close" aria-label={t.toast.close}>
-              <X size={15} strokeWidth={2} aria-hidden="true" />
-            </ToastClose>
-          </Toast>
-        )
-      }}
+    <ToastRegion
+      className="aina-toasts"
+      side="bottom"
+      align="end"
+      maxVisible={useIsWide() ? 3 : 1}
+      aria-label={t.toast.region}
+    >
+      {(item) => (
+        <Toast className="aina-toast">
+          {isValidElement(item.data) ? (
+            item.data
+          ) : (
+            <AinaIcon
+              name={
+                item.type === 'success'
+                  ? 'check-circle'
+                  : item.type === 'warning'
+                    ? 'danger-triangle'
+                    : item.type === 'error'
+                      ? 'danger-circle'
+                      : 'info-circle'
+              }
+            />
+          )}
+          <div>
+            <ToastTitle className="aina-toast-title" />
+            {item.description ? <ToastDescription className="aina-toast-description" /> : null}
+          </div>
+          {item.action ? <ToastAction render={<Button small />} /> : null}
+          <ToastClose render={<IconButton small label={t.toast.close} />}>
+            <AinaIcon name="close" />
+          </ToastClose>
+        </Toast>
+      )}
     </ToastRegion>
   )
 }

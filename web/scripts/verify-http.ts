@@ -168,14 +168,14 @@ try {
     // One toast is shown at a time, so each place is asked before the next puts its own behind it.
     const noToast = async (where: string) => {
       await page.waitForTimeout(500)
-      const said = await page.locator('.toast').allInnerTexts()
+      const said = await page.locator('.aina-toast').allInnerTexts()
       assert(said.length === 0, `${where}: ${said}`)
     }
     await noToast('登入方式')
     await openSettings(page, '個人資料')
     await dialog.getByRole('button', { name: '儲存' }).click()
-    await page.locator('.toast').getByText('已儲存個人資料').waitFor()
-    await page.locator('.toast .toast-close').click()
+    await page.locator('.aina-toast').getByText('已儲存個人資料').waitFor()
+    await page.locator('.aina-toast > .aina-icon-button').click()
     await noToast('個人資料')
     await openSettings(page, '帳號和邀請')
     await dialog.getByLabel('帳號名稱（選填）').fill(MING.username)
@@ -366,7 +366,7 @@ try {
         await page.locator('.db-body [aria-rowindex="2"] .db-gutter').click({ button: 'right' })
         await page.getByRole('menuitem', { name: '複製這一列' }).click()
       },
-      () => page.locator('.toast').getByText('已複製這一列').waitFor({ timeout: 1500 }),
+      () => page.locator('.aina-toast').getByText('已複製這一列').waitFor({ timeout: 1500 }),
       (s) => s.includes('一號箱'),
     )
     await dismissToasts(page)
@@ -458,7 +458,7 @@ try {
       await copies(
         '終端機的輸出',
         () => phone.page.getByRole('button', { name: '複製輸出' }).tap(),
-        () => phone.page.locator('.toast').getByText('已複製輸出').waitFor({ timeout: 1500 }),
+        () => phone.page.locator('.aina-toast').getByText('已複製輸出').waitFor({ timeout: 1500 }),
         (s) => s.startsWith('1 號箱\n2 號箱'),
       )
       await phone.context.close()
@@ -518,7 +518,7 @@ try {
       await picture.click({ position: { x: 100, y: 160 } })
       await picture.click({ button: 'right', position: { x: 100, y: 160 } })
       await menu.getByRole('menuitem', { name: '貼上' }).click()
-      await page.locator('.toast').getByText('請按 Ctrl+V 或 ⌘V 貼上').waitFor()
+      await page.locator('.aina-toast').getByText('請按 Ctrl+V 或 ⌘V 貼上').waitFor()
       await shot(page, 'browser')
       await page.keyboard.press('ControlOrMeta+v')
       await until('the paste in the page', async () => got.at(-1) === `${SITE}/linked`)

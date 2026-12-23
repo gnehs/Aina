@@ -1,3 +1,4 @@
+import { Button, IconButton } from '@aina/ui'
 import './terminal/terminal.css'
 import { Check, CircleAlert, LoaderCircle, Plus, Square, SquareTerminal, X } from 'lucide-react'
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
@@ -94,10 +95,10 @@ function Pane({ view, retired }: { view: TerminalView; retired: boolean }) {
         <h2>{t.emptyTitle}</h2>
         <p className="muted">{t.emptyBody}</p>
         {retired ? null : (
-          <button type="button" className="button primary" disabled={busy} onClick={openShell}>
+          <Button variant="primary" disabled={busy} onClick={openShell}>
             <SquareTerminal size={16} strokeWidth={1.75} aria-hidden="true" />
             {t.openShell}
-          </button>
+          </Button>
         )}
       </div>
     )
@@ -108,16 +109,9 @@ function Pane({ view, retired }: { view: TerminalView; retired: boolean }) {
       <div className="terminal-top">
         <Tabs tabs={tabs} shown={shown.id} onPick={(id) => view.pick(id)} />
         {retired ? null : (
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t.openShell}
-            title={t.openShell}
-            disabled={busy}
-            onClick={openShell}
-          >
+          <IconButton label={t.openShell} title={t.openShell} disabled={busy} onClick={openShell}>
             <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
-          </button>
+          </IconButton>
         )}
       </div>
       {inside.mayAllow ? <Blocked sites={inside.sites} blocked={blocked} view={view} /> : null}
@@ -226,14 +220,14 @@ function Bar({
         </span>
       </div>
       {c.end ? null : (
-        <button type="button" className="button small" disabled={busy} onClick={onStop}>
+        <Button small disabled={busy} onClick={onStop}>
           {shell ? (
             <X size={15} strokeWidth={1.75} aria-hidden="true" />
           ) : (
             <Square size={13} strokeWidth={2} aria-hidden="true" />
           )}
           {shell ? t.closeShell : t.stop}
-        </button>
+        </Button>
       )}
     </div>
   )
@@ -283,17 +277,17 @@ function Blocked({
       <CircleAlert size={16} strokeWidth={1.75} aria-hidden="true" />
       <span>{t.blockedNow(site, notice.waiting.length - 1)}</span>
       <span className="terminal-blocked-actions">
-        <button type="button" className="button small" disabled={busy} onClick={() => void allow()}>
+        <Button small disabled={busy} onClick={() => void allow()}>
           {t.allow}
-        </button>
+        </Button>
         {open ? null : (
-          <button type="button" className="button small ghost" onClick={() => setOpen(true)}>
+          <Button small variant="ghost" onClick={() => setOpen(true)}>
             {t.seeAll}
-          </button>
+          </Button>
         )}
-        <button type="button" className="icon-button" aria-label={t.dismiss} onClick={dismiss}>
+        <IconButton label={t.dismiss} onClick={dismiss}>
           <X size={16} strokeWidth={1.75} aria-hidden="true" />
-        </button>
+        </IconButton>
       </span>
     </div>
   )

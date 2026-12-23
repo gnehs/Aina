@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
@@ -67,20 +68,19 @@ export function TriggerDetails({
       ) : null}
       {readOnly ? null : (
         <div className="form-actions">
-          <button
-            type="button"
-            className="button small"
+          <Button
+            small
             disabled={busy || trigger.standing !== null}
             onClick={() => void act(() => api.call('automation.run', at), t.started)}
           >
             {t.runNow}
-          </button>
-          <button type="button" className="button small" onClick={onEdit}>
+          </Button>
+          <Button small onClick={onEdit}>
             {t.edit}
-          </button>
-          <button type="button" className="button small danger" disabled={busy} onClick={() => setConfirming(true)}>
+          </Button>
+          <Button small danger disabled={busy} onClick={() => setConfirming(true)}>
             {t.remove}
-          </button>
+          </Button>
         </div>
       )}
       <Runs project={project} trigger={trigger} act={act} busy={busy} readOnly={readOnly} />
@@ -125,7 +125,7 @@ function Hook({
   return (
     <div className="automation-hook">
       {url ? <CopyField label={t.hookUrl} value={url} copyLabel={t.copyUrl} /> : null}
-      <p className="field-hint">{t.hookHint}</p>
+      <p className="aina-hint">{t.hookHint}</p>
       {key ? (
         <div className="link-result">
           <CopyField label={t.signingKey} value={key} copyLabel={t.copyKey} />
@@ -133,12 +133,12 @@ function Hook({
         </div>
       ) : null}
       <div className="form-actions">
-        <button type="button" className="button small ghost" disabled={busy} onClick={() => setRenewing(true)}>
+        <Button small variant="ghost" disabled={busy} onClick={() => setRenewing(true)}>
           {t.renew}
-        </button>
-        <button
-          type="button"
-          className="button small ghost"
+        </Button>
+        <Button
+          small
+          variant="ghost"
           disabled={busy}
           onClick={() =>
             void act(
@@ -154,9 +154,9 @@ function Hook({
           }
         >
           {signature ? t.stopSigning : t.startSigning}
-        </button>
+        </Button>
       </div>
-      {signature ? <p className="field-hint">{t.signedBy(signature)}</p> : null}
+      {signature ? <p className="aina-hint">{t.signedBy(signature)}</p> : null}
       <Confirm
         open={renewing}
         title={t.renewTitle}
@@ -207,7 +207,7 @@ function Runs({
   if (!runs) return null
   return (
     <section aria-label={t.runsOf(trigger.name)}>
-      <h3 className="field-label">{t.runs}</h3>
+      <h3 className="aina-label">{t.runs}</h3>
       {runs.length === 0 ? (
         <p className="muted">{t.noRuns}</p>
       ) : (
@@ -220,9 +220,9 @@ function Runs({
         </ul>
       )}
       {more ? (
-        <button type="button" className="button small ghost" onClick={() => setLimit(50)}>
+        <Button small variant="ghost" onClick={() => setLimit(50)}>
           {t.more}
-        </button>
+        </Button>
       ) : null}
     </section>
   )
@@ -273,21 +273,20 @@ function RunItem({
         ) : null}
         {detail?.hasContent ? (
           <>
-            <h4 className="field-label">{t.received}</h4>
+            <h4 className="aina-label">{t.received}</h4>
             <pre>{detail.content ?? t.notText}</pre>
           </>
         ) : null}
         {detail?.response ? (
           <>
-            <h4 className="field-label">{t.answered}</h4>
+            <h4 className="aina-label">{t.answered}</h4>
             <pre>{detail.response}</pre>
           </>
         ) : null}
         {detail && !detail.hasContent && !detail.response ? <p className="muted">{t.nothingInIt}</p> : null}
         {run.hasContent && !readOnly ? (
-          <button
-            type="button"
-            className="button small"
+          <Button
+            small
             disabled={busy || trigger.standing !== null}
             onClick={() =>
               void act(
@@ -297,7 +296,7 @@ function RunItem({
             }
           >
             {t.replay}
-          </button>
+          </Button>
         ) : null}
       </div>
     </details>

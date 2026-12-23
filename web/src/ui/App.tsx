@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { useEffect } from 'react'
 import { connectPath } from '../state/connect'
 import { sharePath } from '../state/router'
@@ -77,9 +78,9 @@ function Offline() {
       <div className="login-card">
         <h1 className="login-title">{text.boot.offlineTitle}</h1>
         <p className="login-lead">{text.boot.offlineBody}</p>
-        <button type="button" className="button primary wide" onClick={() => void workspace.boot()}>
+        <Button variant="primary" wide onClick={() => void workspace.boot()}>
           {text.boot.retry}
-        </button>
+        </Button>
       </div>
     </main>
   )

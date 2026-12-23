@@ -30,22 +30,22 @@ export type Emulator = {
 
 /** The app's own paper and ink, with colours that can be read on each. */
 const light: ITheme = {
-  ...{ background: '#ffffff', foreground: '#2b2a27', cursor: '#2b2a27', cursorAccent: '#ffffff' },
-  ...{ selectionBackground: '#cfdef7', black: '#2b2a27', red: '#b3352d', green: '#2f7d45', yellow: '#8a5a00' },
-  ...{ blue: '#2f63bd', magenta: '#9a3a86', cyan: '#12707a', white: '#6f6d68', brightBlack: '#6f6d68' },
+  ...{ background: '#ffffff', foreground: '#19241d', cursor: '#19241d', cursorAccent: '#ffffff' },
+  ...{ selectionBackground: '#cbe3d5', black: '#19241d', red: '#b3352d', green: '#2f7d45', yellow: '#8a5a00' },
+  ...{ blue: '#2f63bd', magenta: '#9a3a86', cyan: '#12707a', white: '#55625a', brightBlack: '#55625a' },
   ...{ brightRed: '#c8423a', brightGreen: '#2f8a4c', brightYellow: '#96640a', brightBlue: '#2f6bd0' },
-  ...{ brightMagenta: '#b0447a', brightCyan: '#14808a', brightWhite: '#2b2a27' },
-  ...{ scrollbarSliderBackground: '#cfccc5', scrollbarSliderHoverBackground: '#b5b2ab' },
-  ...{ scrollbarSliderActiveBackground: '#97958f' },
+  ...{ brightMagenta: '#b0447a', brightCyan: '#14808a', brightWhite: '#19241d' },
+  ...{ scrollbarSliderBackground: '#c9d2c5', scrollbarSliderHoverBackground: '#a9b5a9' },
+  ...{ scrollbarSliderActiveBackground: '#7a877f' },
 }
 const dark: ITheme = {
-  ...{ background: '#191919', foreground: '#e7e6e2', cursor: '#e7e6e2', cursorAccent: '#191919' },
-  ...{ selectionBackground: '#2d4366', black: '#3e3e3e', red: '#f07a70', green: '#6cc78c', yellow: '#e9b45a' },
-  ...{ blue: '#78a8f2', magenta: '#ee93bd', cyan: '#5fc4cd', white: '#cfccc5', brightBlack: '#a19f9a' },
+  ...{ background: '#171d19', foreground: '#e4eae5', cursor: '#e4eae5', cursorAccent: '#171d19' },
+  ...{ selectionBackground: '#2c4a39', black: '#3a463f', red: '#f07a70', green: '#6cc78c', yellow: '#e9b45a' },
+  ...{ blue: '#78a8f2', magenta: '#ee93bd', cyan: '#5fc4cd', white: '#b4c0b8', brightBlack: '#a3afa7' },
   ...{ brightRed: '#f59a92', brightGreen: '#8cd8a6', brightYellow: '#f1c87f', brightBlue: '#9dbff6' },
   ...{ brightMagenta: '#f4b3d0', brightCyan: '#86d5dc', brightWhite: '#ffffff' },
-  ...{ scrollbarSliderBackground: '#4a4a4a', scrollbarSliderHoverBackground: '#5e5e5e' },
-  ...{ scrollbarSliderActiveBackground: '#7d7b76' },
+  ...{ scrollbarSliderBackground: '#3a463f', scrollbarSliderHoverBackground: '#4f5d54' },
+  ...{ scrollbarSliderActiveBackground: '#6b7a70' },
 }
 const fontFamily = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang TC", "Noto Sans TC", monospace'
 /** What xterm.js keeps free for its scrollbar. */

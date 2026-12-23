@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { Command, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList } from '@ui-sdk/react/command'
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
 import { FolderPlus, Plus, Search } from 'lucide-react'
@@ -136,8 +137,8 @@ export function CommandPalette() {
 
   return (
     <Dialog open={open} onOpenChange={(o) => setPanel('palette', o)}>
-      <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog palette" initialFocus="auto">
+      <DialogBackdrop className="aina-backdrop" />
+      <DialogContent className="aina-dialog palette" initialFocus="auto">
         <DialogTitle className="visually-hidden">{text.palette.title}</DialogTitle>
         <Command
           onAction={(v) => void run(v)}
@@ -159,9 +160,9 @@ export function CommandPalette() {
                 : (search.why ?? (nothing ? text.palette.empty : ''))}
           </p>
           {search.why ? (
-            <button type="button" className="button command-again" onClick={again}>
+            <Button className="command-again" onClick={again}>
               {text.palette.again}
-            </button>
+            </Button>
           ) : null}
           <CommandList className="command-list">
             {hits.length ? (

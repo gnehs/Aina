@@ -12,7 +12,7 @@ const iconGrid = chunk<IconGridProps>(() => import('./IconGrid'))
 export function IconPickerBody(props: IconGridProps) {
   return (
     <>
-      <PopoverTitle className="popover-title">{text.icons.label}</PopoverTitle>
+      <PopoverTitle className="aina-popover-title">{text.icons.label}</PopoverTitle>
       <OnDemand of={iconGrid} props={props} fallback={<div className="icon-grid-wait" aria-busy="true" />} />
     </>
   )
@@ -28,7 +28,7 @@ export function IconPicker() {
   return (
     <Popover controller={iconPicker} modal>
       <PopoverContent<{ id: Parameters<typeof workspace.setIcon>[0]; icon: string | null }>
-        className="popover icon-picker"
+        className="aina-popover icon-picker"
         side="bottom"
         align="start"
         sideOffset={6}

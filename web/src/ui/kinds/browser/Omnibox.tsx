@@ -156,7 +156,7 @@ function SiteInfo({ tab, connection }: { tab: Tab; connection: Connection }) {
         <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
         {connection === 'open' ? <span>{s.notSecure}</span> : null}
       </PopoverTrigger>
-      <PopoverContent className="popover browser-site-info" side="bottom" align="start" sideOffset={8}>
+      <PopoverContent className="aina-popover browser-site-info" side="bottom" align="start" sideOffset={8}>
         {hostOf(tab.url) && connection !== 'app' ? <p className="browser-site-host">{hostOf(tab.url)}</p> : null}
         <div className="browser-site-fact" data-connection={connection}>
           <Mark size={17} strokeWidth={1.75} aria-hidden="true" />

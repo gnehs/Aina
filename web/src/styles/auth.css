@@ -14,19 +14,19 @@
   align-items: center;
   gap: 10px;
   font-size: 13px;
-  color: var(--ink-subtle);
+  color: var(--aina-ink-subtle);
 
   &::before,
   &::after {
     content: "";
     flex: 1;
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--aina-line);
   }
 }
 
 .auth-error {
   font-size: 14px;
-  color: var(--danger);
+  color: var(--aina-danger);
 
   &:empty {
     display: none;
@@ -35,14 +35,14 @@
 
 .notice-box {
   padding: 8px 12px;
-  border-radius: var(--radius-m);
-  background: var(--paper-sidebar);
-  color: var(--ink-muted);
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper-side);
+  color: var(--aina-ink-muted);
   font-size: 13px;
 
   &.warn {
-    background: color-mix(in oklab, var(--warning) 12%, var(--paper));
-    color: color-mix(in oklab, var(--warning) 80%, var(--ink));
+    background: color-mix(in oklab, var(--aina-warning) 12%, var(--aina-paper));
+    color: color-mix(in oklab, var(--aina-warning) 80%, var(--aina-ink));
   }
 }
 
@@ -50,13 +50,13 @@
   display: grid;
   gap: 8px;
   padding-top: 12px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--aina-line);
   font-size: 14px;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
 
   & > summary {
     cursor: pointer;
-    color: var(--ink);
+    color: var(--aina-ink);
     font-weight: 500;
   }
 
@@ -79,7 +79,7 @@
   & > .lead {
     margin-top: -8px;
     font-size: 14px;
-    color: var(--ink-muted);
+    color: var(--aina-ink-muted);
   }
 }
 
@@ -95,9 +95,9 @@
   gap: 8px;
 }
 
-.field-hint {
+.aina-hint {
   font-size: 12px;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
 }
 
 .item-list {
@@ -115,7 +115,7 @@
   padding: 12px 0;
 
   & + & {
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--aina-line);
   }
 }
 
@@ -137,7 +137,7 @@
 
 .item-meta {
   font-size: 13px;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
   overflow-wrap: anywhere;
 }
 
@@ -147,7 +147,7 @@
   flex-wrap: wrap;
   gap: 8px;
 
-  > .input {
+  > .aina-input {
     flex: 1 1 12rem;
   }
 }
@@ -163,28 +163,28 @@
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: var(--radius-m);
-  background: var(--paper-sidebar);
-  color: var(--icon-strong);
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper-side);
+  color: var(--aina-icon-strong);
   flex: none;
 }
 
 .badge {
   padding: 1px 7px;
   border-radius: 999px;
-  background: var(--accent-soft);
-  color: color-mix(in oklab, var(--accent) 80%, var(--ink));
+  background: var(--aina-accent-soft);
+  color: color-mix(in oklab, var(--aina-accent) 80%, var(--aina-ink));
   font-size: 12px;
   font-weight: 400;
 
   &.muted {
-    background: var(--paper-sidebar);
-    color: var(--ink-muted);
+    background: var(--aina-paper-side);
+    color: var(--aina-ink-muted);
   }
 
   &.danger {
-    background: var(--danger-soft);
-    color: var(--danger);
+    background: var(--aina-danger-soft);
+    color: var(--aina-danger);
   }
 }
 
@@ -192,14 +192,14 @@
   display: flex;
   gap: 6px;
 
-  & .input {
+  & .aina-input {
     flex: 1;
     min-width: 0;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 13px;
   }
 
-  & .button {
+  & .aina-button {
     flex: none;
   }
 }
@@ -212,7 +212,7 @@
   font-size: 14px;
 
   & dt {
-    color: var(--ink-muted);
+    color: var(--aina-ink-muted);
   }
 
   & dd {
@@ -234,13 +234,13 @@
   display: grid;
   gap: 8px;
   padding: 12px;
-  border: 1px solid color-mix(in oklab, var(--accent) 35%, var(--paper));
-  border-radius: var(--radius-m);
-  background: var(--accent-soft);
+  border: 1px solid color-mix(in oklab, var(--aina-accent) 35%, var(--aina-paper));
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-accent-soft);
 
   & p {
     font-size: 13px;
-    color: var(--ink-muted);
+    color: var(--aina-ink-muted);
   }
 }
 

@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { KeyRound, Link2 } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -98,28 +99,28 @@ function ProfileSection() {
     <section className="account-section" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>{text.settings.profileTitle}</h2>
       <form className="account-form" onSubmit={(e) => void save(e)}>
-        <div className="field">
-          <label className="field-label" htmlFor={`${id}-username`}>
+        <div className="aina-field">
+          <label className="aina-label" htmlFor={`${id}-username`}>
             {text.settings.username}
           </label>
           <input
-            className="input"
+            className="aina-input"
             id={`${id}-username`}
             value={me.username}
             readOnly
             autoComplete="username"
             aria-describedby={`${id}-username-hint`}
           />
-          <small className="field-hint" id={`${id}-username-hint`}>
+          <small className="aina-hint" id={`${id}-username-hint`}>
             {text.settings.usernameFixed}
           </small>
         </div>
-        <div className="field">
-          <label className="field-label" htmlFor={`${id}-name`}>
+        <div className="aina-field">
+          <label className="aina-label" htmlFor={`${id}-name`}>
             {text.settings.displayName}
           </label>
           <input
-            className="input"
+            className="aina-input"
             id={`${id}-name`}
             name="displayName"
             defaultValue={me.displayName}
@@ -128,11 +129,11 @@ function ProfileSection() {
             maxLength={64}
           />
         </div>
-        <div className="field">
-          <label className="field-label" htmlFor={`${id}-tz`}>
+        <div className="aina-field">
+          <label className="aina-label" htmlFor={`${id}-tz`}>
             {text.settings.timezone}
           </label>
-          <select className="input select" id={`${id}-tz`} name="timezone" defaultValue={me.timezone}>
+          <select className="aina-input aina-select" id={`${id}-tz`} name="timezone" defaultValue={me.timezone}>
             {options.map((z) => (
               <option key={z} value={z}>
                 {z}
@@ -141,9 +142,9 @@ function ProfileSection() {
           </select>
         </div>
         <div className="form-actions">
-          <button type="submit" className="button primary" disabled={busy}>
+          <Button type="submit" variant="primary" disabled={busy}>
             {text.settings.saveProfile}
-          </button>
+          </Button>
         </div>
       </form>
     </section>
@@ -205,12 +206,12 @@ function PasswordSection({ security, onChange }: { security: Security; onChange:
       <form className="account-form" onSubmit={(e) => void save(e)}>
         <input type="text" name="username" autoComplete="username" value={me?.username ?? ''} readOnly hidden />
         {security.hasPassword ? (
-          <div className="field">
-            <label className="field-label" htmlFor={`${id}-current`}>
+          <div className="aina-field">
+            <label className="aina-label" htmlFor={`${id}-current`}>
               {text.settings.currentPassword}
             </label>
             <input
-              className="input"
+              className="aina-input"
               id={`${id}-current`}
               name="currentPassword"
               type="password"
@@ -219,12 +220,12 @@ function PasswordSection({ security, onChange }: { security: Security; onChange:
             />
           </div>
         ) : null}
-        <div className="field">
-          <label className="field-label" htmlFor={`${id}-new`}>
+        <div className="aina-field">
+          <label className="aina-label" htmlFor={`${id}-new`}>
             {text.settings.newPassword}
           </label>
           <input
-            className="input"
+            className="aina-input"
             id={`${id}-new`}
             name="newPassword"
             type="password"
@@ -234,7 +235,7 @@ function PasswordSection({ security, onChange }: { security: Security; onChange:
             required
             aria-describedby={`${id}-hint`}
           />
-          <small className="field-hint" id={`${id}-hint`}>
+          <small className="aina-hint" id={`${id}-hint`}>
             {text.settings.newPasswordHint}
           </small>
         </div>
@@ -242,13 +243,13 @@ function PasswordSection({ security, onChange }: { security: Security; onChange:
           {error}
         </p>
         <div className="form-actions">
-          <button type="submit" className="button primary" disabled={busy}>
+          <Button type="submit" variant="primary" disabled={busy}>
             {security.hasPassword ? text.settings.changePassword : text.settings.savePassword}
-          </button>
+          </Button>
           {security.hasPassword && (security.passkeys.length > 0 || security.sso?.link) ? (
-            <button type="button" className="button danger" disabled={busy} onClick={() => void remove()}>
+            <Button danger disabled={busy} onClick={() => void remove()}>
               {text.settings.removePassword}
-            </button>
+            </Button>
           ) : null}
         </div>
       </form>
@@ -334,7 +335,7 @@ function PasskeySection({ security, onChange }: { security: Security; onChange: 
               <li key={p.id} className="item">
                 <form className="rename" onSubmit={(e) => void rename(e, p.id)}>
                   <input
-                    className="input"
+                    className="aina-input"
                     name="name"
                     aria-label={text.settings.passkeyName}
                     defaultValue={p.name}
@@ -351,12 +352,12 @@ function PasskeySection({ security, onChange }: { security: Security; onChange: 
                       endNaming(p.id)
                     }}
                   />
-                  <button type="submit" className="button small primary" disabled={busy}>
+                  <Button type="submit" small variant="primary" disabled={busy}>
                     {text.settings.save}
-                  </button>
-                  <button type="button" className="button small" onClick={() => endNaming(p.id)}>
+                  </Button>
+                  <Button small onClick={() => endNaming(p.id)}>
                     {text.settings.cancel}
-                  </button>
+                  </Button>
                 </form>
               </li>
             ) : (
@@ -374,25 +375,24 @@ function PasskeySection({ security, onChange }: { security: Security; onChange: 
                   </span>
                 </span>
                 <span className="item-actions">
-                  <button
-                    type="button"
+                  <Button
                     id={`${id}-${p.id}`}
-                    className="button small"
+                    small
                     aria-label={text.settings.renamePasskey(p.name)}
                     disabled={busy}
                     onClick={() => setNaming(p.id)}
                   >
                     {text.settings.rename}
-                  </button>
-                  <button
-                    type="button"
-                    className="button small danger"
+                  </Button>
+                  <Button
+                    small
+                    danger
                     aria-label={text.settings.removePasskey(p.name)}
                     disabled={busy}
                     onClick={() => void remove(p.id)}
                   >
                     {text.settings.remove}
-                  </button>
+                  </Button>
                 </span>
               </li>
             ),
@@ -401,10 +401,10 @@ function PasskeySection({ security, onChange }: { security: Security; onChange: 
       )}
       {support === 'ok' ? (
         <div className="form-actions">
-          <button type="button" className="button" disabled={busy} onClick={() => void add()}>
+          <Button disabled={busy} onClick={() => void add()}>
             <KeyRound size={16} strokeWidth={1.75} aria-hidden="true" />
             {text.settings.addPasskey}
-          </button>
+          </Button>
         </div>
       ) : null}
     </section>
@@ -459,9 +459,9 @@ function SsoSection({ sso, onChange }: { sso: NonNullable<Security['sso']>; onCh
                 </span>
               </span>
               <span className="item-actions">
-                <button type="button" className="button small danger" disabled={busy} onClick={() => void unlink()}>
+                <Button small danger disabled={busy} onClick={() => void unlink()}>
                   {text.settings.unlinkSso}
-                </button>
+                </Button>
               </span>
             </li>
           </ul>
@@ -469,10 +469,10 @@ function SsoSection({ sso, onChange }: { sso: NonNullable<Security['sso']>; onCh
         </>
       ) : (
         <div className="form-actions">
-          <button type="button" className="button" disabled={busy} onClick={() => void link()}>
+          <Button disabled={busy} onClick={() => void link()}>
             <Link2 size={16} strokeWidth={1.75} aria-hidden="true" />
             {text.settings.linkSso(sso.name)}
-          </button>
+          </Button>
         </div>
       )}
     </section>
@@ -531,29 +531,18 @@ function DevicesSection() {
                 {text.account.since(absoluteTime(l.createdAt))}
               </span>
               {l.current ? null : (
-                <button
-                  type="button"
-                  className="button small"
-                  aria-label={text.account.endLogin(l.device)}
-                  disabled={busy}
-                  onClick={() => void end(l)}
-                >
+                <Button small aria-label={text.account.endLogin(l.device)} disabled={busy} onClick={() => void end(l)}>
                   {text.account.end}
-                </button>
+                </Button>
               )}
             </li>
           ))}
         </ul>
       )}
       <div className="form-actions">
-        <button
-          type="button"
-          className="button danger"
-          disabled={busy || !logins || logins.every((l) => l.current)}
-          onClick={() => void logoutOthers()}
-        >
+        <Button danger disabled={busy || !logins || logins.every((l) => l.current)} onClick={() => void logoutOthers()}>
           {text.account.logoutOthers}
-        </button>
+        </Button>
       </div>
     </section>
   )

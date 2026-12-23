@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { DialogClose, DialogDescription, DialogTitle } from '@ui-sdk/react/dialog'
 import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { limits } from '../../../../server/src/kinds/database/model'
@@ -50,7 +51,7 @@ export function IntoDatabase({
     return (
       <div className="import-form">
         <header className="import-head">
-          <DialogTitle className="dialog-title">{t.rowsTitle(title)}</DialogTitle>
+          <DialogTitle className="aina-dialog-title">{t.rowsTitle(title)}</DialogTitle>
           <DialogDescription className="import-muted">{t.fileName(request.file.name)}</DialogDescription>
         </header>
         <div className="import-body">
@@ -63,15 +64,19 @@ export function IntoDatabase({
           )}
         </div>
         <footer className="import-foot">
-          <DialogClose className="button">{t.cancel}</DialogClose>
+          <DialogClose className="aina-button">{t.cancel}</DialogClose>
         </footer>
       </div>
     )
   }
   const choice = (
-    <label className="field">
-      <span className="field-label">{t.destination}</span>
-      <select className="input select" value={table?.id ?? NEW} onChange={(e) => setChosen(e.currentTarget.value)}>
+    <label className="aina-field">
+      <span className="aina-label">{t.destination}</span>
+      <select
+        className="aina-input aina-select"
+        value={table?.id ?? NEW}
+        onChange={(e) => setChosen(e.currentTarget.value)}
+      >
         {list.map((x) => (
           <option key={x.id} value={x.id}>
             {x.name}
@@ -204,7 +209,7 @@ function RowsImport({
       }}
     >
       <header className="import-head">
-        <DialogTitle className="dialog-title">{t.rowsTitle(title)}</DialogTitle>
+        <DialogTitle className="aina-dialog-title">{t.rowsTitle(title)}</DialogTitle>
         <DialogDescription className="import-muted">{t.fileName(file.name)}</DialogDescription>
       </header>
 
@@ -238,13 +243,9 @@ function RowsImport({
           <p className="callout warning import-problem" role="alert">
             {problem}
             {source.retry || plan.retry ? (
-              <button
-                type="button"
-                className="button small"
-                onClick={() => (source.retry ? source.again() : plan.again())}
-              >
+              <Button small onClick={() => (source.retry ? source.again() : plan.again())}>
                 {t.retry}
-              </button>
+              </Button>
             ) : null}
           </p>
         ) : null}
@@ -267,7 +268,7 @@ function RowsImport({
                       </span>
                     </span>
                     <select
-                      className="input select"
+                      className="aina-input aina-select"
                       aria-label={t.fileColumn(c.name)}
                       value={mapping[c.source] ?? ''}
                       onChange={(e) => setChosen({ ...mapping, [c.source]: e.currentTarget.value })}
@@ -301,10 +302,10 @@ function RowsImport({
               {matching ? (
                 candidates.length ? (
                   <>
-                    <label className="field import-match">
-                      <span className="field-label">{t.matchColumn}</span>
+                    <label className="aina-field import-match">
+                      <span className="aina-label">{t.matchColumn}</span>
                       <select
-                        className="input select"
+                        className="aina-input aina-select"
                         value={match ?? ''}
                         onChange={(e) => setMatchName(e.currentTarget.value)}
                       >
@@ -318,7 +319,7 @@ function RowsImport({
                     <p className="dialog-reassure">{t.matchHint}</p>
                   </>
                 ) : (
-                  <p className="field-error">{t.matchNone}</p>
+                  <p className="aina-error">{t.matchNone}</p>
                 )
               ) : null}
             </fieldset>
@@ -346,16 +347,16 @@ function RowsImport({
                   : ''}
         </p>
         {again ? (
-          <p className="field-error" role="alert">
+          <p className="aina-error" role="alert">
             {t.changed}
           </p>
         ) : null}
-        <DialogClose className="button" disabled={writing}>
+        <DialogClose className="aina-button" disabled={writing}>
           {t.cancel}
         </DialogClose>
-        <button type="submit" className="button primary" disabled={!counts || writing || (matching && !match)}>
+        <Button type="submit" variant="primary" disabled={!counts || writing || (matching && !match)}>
           {t.submit}
-        </button>
+        </Button>
       </footer>
     </form>
   )

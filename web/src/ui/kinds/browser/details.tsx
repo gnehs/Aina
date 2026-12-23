@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import './browser.css'
 import { Trash2 } from 'lucide-react'
 import { useState, useSyncExternalStore } from 'react'
@@ -67,10 +68,10 @@ function Body({ live, projectId }: { live: LiveView; projectId: ProjectId }) {
         <p className="muted">{t.ownTabs}</p>
         <p className="muted">{t.fieldHint}</p>
         <p className="muted">{t.guardNote}</p>
-        <button type="button" className="button small ghost" onClick={() => setWiping(true)}>
+        <Button small variant="ghost" onClick={() => setWiping(true)}>
           <Trash2 size={15} strokeWidth={1.75} aria-hidden="true" />
           {t.wipe}
-        </button>
+        </Button>
       </div>
       <Wipe projectId={projectId} open={wiping} onClose={() => setWiping(false)} />
     </div>

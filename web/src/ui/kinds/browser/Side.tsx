@@ -1,3 +1,4 @@
+import { IconButton } from '@aina/ui'
 import { Bot, Hand, Pause, Play } from 'lucide-react'
 import type { DeskState } from '../../../../../server/src/actions/browser'
 import { text } from '../../../text'
@@ -27,21 +28,12 @@ export function AgentList({
           <Bot size={16} strokeWidth={1.75} aria-hidden="true" />
           <span className="browser-agent-name">{statusOf(a)}</span>
           {a.state === 'on' ? (
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={t.pauseOf(a.name)}
-              title={t.pause}
-              disabled={busy}
-              onClick={() => onControl(a, 'pause')}
-            >
+            <IconButton label={t.pauseOf(a.name)} title={t.pause} disabled={busy} onClick={() => onControl(a, 'pause')}>
               <Pause size={16} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            </IconButton>
           ) : (
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={a.state === 'human' ? t.giveBackTo(a.name) : t.resumeOf(a.name)}
+            <IconButton
+              label={a.state === 'human' ? t.giveBackTo(a.name) : t.resumeOf(a.name)}
               title={a.state === 'human' ? t.giveBack : t.resume}
               disabled={busy}
               onClick={() => onControl(a, a.state === 'human' ? 'give_back' : 'resume')}
@@ -51,7 +43,7 @@ export function AgentList({
               ) : (
                 <Play size={16} strokeWidth={1.75} aria-hidden="true" />
               )}
-            </button>
+            </IconButton>
           )}
         </li>
       ))}

@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -24,7 +25,7 @@ function ExposedList({ items, live }: { items: readonly Exposed[]; live: boolean
     <>
       {items.length ? (
         <>
-          <p className="field-label">{t.exposes}</p>
+          <p className="aina-label">{t.exposes}</p>
           <ul className="app-uses">
             {items.map((item) => {
               const Icon = iconOf(item)
@@ -105,9 +106,9 @@ export function AccessSection({ control, owner }: { control: AccessControl; owne
           <p className="app-request-title">{t.moreTitle}</p>
           <p>{t.moreBody}</p>
           <div className="app-actions">
-            <button type="button" className="button small" disabled={busy} onClick={() => setOpening(true)}>
+            <Button small disabled={busy} onClick={() => setOpening(true)}>
               {t.moreLook}
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}
@@ -118,18 +119,18 @@ export function AccessSection({ control, owner }: { control: AccessControl; owne
           {access.link ? <CopyField label={t.link} value={access.link} copyLabel={text.app.copy} /> : null}
           {closesTo ? (
             <div className="app-actions">
-              <button type="button" className="button small" disabled={busy} onClick={() => setReplacing(true)}>
+              <Button small disabled={busy} onClick={() => setReplacing(true)}>
                 {t.replace}
-              </button>
-              <button
-                type="button"
-                className="button small ghost"
+              </Button>
+              <Button
+                small
+                variant="ghost"
                 disabled={busy}
                 aria-describedby="app-access-closes"
                 onClick={() => setClosing(closesTo)}
               >
                 {t.close}
-              </button>
+              </Button>
               <p id="app-access-closes" className="app-version-meta">
                 {t.closesTo[closesTo]}
               </p>
@@ -139,22 +140,17 @@ export function AccessSection({ control, owner }: { control: AccessControl; owne
       ) : null}
 
       <AlertDialog open={opening} onOpenChange={setOpening}>
-        <AlertDialogBackdrop className="dialog-backdrop" />
-        <AlertDialogContent className="dialog confirm">
-          <AlertDialogTitle className="dialog-title">{t.openTitle}</AlertDialogTitle>
-          <AlertDialogDescription className="dialog-description">{t.openBody}</AlertDialogDescription>
+        <AlertDialogBackdrop className="aina-backdrop" />
+        <AlertDialogContent className="aina-dialog">
+          <AlertDialogTitle className="aina-dialog-title">{t.openTitle}</AlertDialogTitle>
+          <AlertDialogDescription className="aina-dialog-description">{t.openBody}</AlertDialogDescription>
           <ExposedList items={access.exposes} live={control.live} />
           <p className="app-version-meta">{t.openRisk}</p>
-          <div className="dialog-actions">
-            <AlertDialogClose className="button">{text.app.cancel}</AlertDialogClose>
-            <button
-              type="button"
-              className="button primary"
-              disabled={busy}
-              onClick={() => void act(() => control.set('link'))}
-            >
+          <div className="aina-inline" data-end="">
+            <AlertDialogClose className="aina-button">{text.app.cancel}</AlertDialogClose>
+            <Button variant="primary" disabled={busy} onClick={() => void act(() => control.set('link'))}>
               {t.open}
-            </button>
+            </Button>
           </div>
         </AlertDialogContent>
       </AlertDialog>

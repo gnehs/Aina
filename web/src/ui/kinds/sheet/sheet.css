@@ -3,7 +3,7 @@
   min-block-size: 0;
   /* Keeps the sheet tabs above a phone's home indicator. */
   margin-block-end: env(safe-area-inset-bottom);
-  background: var(--paper);
+  background: var(--aina-paper);
 }
 
 .sheet-host {
@@ -33,7 +33,7 @@
   justify-items: center;
   gap: 12px;
   margin: 0;
-  background: var(--paper);
+  background: var(--aina-paper);
 }
 
 /* Over the grid's lower corner: news about saving never takes a row from the sheet. */
@@ -50,9 +50,9 @@
 .sheet-waiting {
   margin: 0;
   padding: 8px 12px;
-  border: 1px solid color-mix(in oklab, var(--warning) 45%, var(--paper));
-  border-radius: var(--radius-m);
-  background: color-mix(in oklab, var(--warning) 7%, var(--paper));
+  border: 1px solid color-mix(in oklab, var(--aina-warning) 45%, var(--aina-paper));
+  border-radius: var(--aina-radius-m);
+  background: color-mix(in oklab, var(--aina-warning) 7%, var(--aina-paper));
   font-size: 13px;
 }
 
@@ -60,9 +60,9 @@
   display: grid;
   gap: 8px;
   padding: 14px 16px;
-  border: 1px solid color-mix(in oklab, var(--warning) 45%, var(--paper));
-  border-radius: var(--radius-l);
-  background: color-mix(in oklab, var(--warning) 7%, var(--paper));
+  border: 1px solid color-mix(in oklab, var(--aina-warning) 45%, var(--aina-paper));
+  border-radius: var(--aina-radius-l);
+  background: color-mix(in oklab, var(--aina-warning) 7%, var(--aina-paper));
   font-size: 14px;
 }
 
@@ -73,16 +73,16 @@
 
 .sheet-lost p {
   margin: 0;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
 }
 
 .sheet-lost dl {
   max-block-size: 200px;
   margin: 0;
   overflow-y: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-m);
-  background: var(--paper);
+  border: 1px solid var(--aina-line);
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper);
 }
 
 .sheet-lost dl > div {
@@ -93,11 +93,11 @@
 }
 
 .sheet-lost dl > div + div {
-  border-block-start: 1px solid var(--line);
+  border-block-start: 1px solid var(--aina-line);
 }
 
 .sheet-lost dt {
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
   overflow-wrap: anywhere;
 }
 

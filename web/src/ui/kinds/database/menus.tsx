@@ -62,8 +62,8 @@ export function Item({
   disabled?: boolean
 }) {
   return (
-    <MenuItem value={value} className="menu-item" destructive={destructive} disabled={disabled}>
-      <MenuItemIcon className="menu-icon">
+    <MenuItem value={value} className="aina-menu-item" destructive={destructive} disabled={disabled}>
+      <MenuItemIcon className="aina-menu-icon">
         <Icon size={16} strokeWidth={1.75} />
       </MenuItemIcon>
       {children}
@@ -105,7 +105,7 @@ export function ColumnMenu({
         if (column) onAction(value as ColumnAction, column)
       }}
     >
-      <MenuContent<string> className="menu" align="start" sideOffset={2}>
+      <MenuContent<string> className="aina-menu" align="start" sideOffset={2}>
         {({ payload }) => {
           const column = columns.find((c) => c.id === payload)
           if (!column) return null
@@ -115,7 +115,7 @@ export function ColumnMenu({
           return (
             <>
               {column.inverseOf ? (
-                <p className="menu-label db-menu-note">{t.links.from(column.to?.label ?? '')}</p>
+                <p className="aina-menu-label db-menu-note">{t.links.from(column.to?.label ?? '')}</p>
               ) : null}
               {own ? (
                 <>
@@ -123,22 +123,22 @@ export function ColumnMenu({
                     {m.rename}
                   </Item>
                   <MenuSub>
-                    <MenuSubTrigger className="menu-item">
-                      <MenuItemIcon className="menu-icon">
+                    <MenuSubTrigger className="aina-menu-item">
+                      <MenuItemIcon className="aina-menu-icon">
                         <Repeat2 size={16} strokeWidth={1.75} />
                       </MenuItemIcon>
                       {m.retype}
                       <ChevronRight className="menu-sub-chevron" size={14} aria-hidden="true" />
                     </MenuSubTrigger>
-                    <MenuSubContent className="menu">
+                    <MenuSubContent className="aina-menu">
                       {columnTypes.map((type) => (
                         <MenuItem
                           key={type}
                           value={`type:${type}`}
-                          className="menu-item"
+                          className="aina-menu-item"
                           aria-current={type === column.type ? 'true' : undefined}
                         >
-                          <MenuItemIcon className="menu-icon">
+                          <MenuItemIcon className="aina-menu-icon">
                             <TypeIcon type={type} size={16} />
                           </MenuItemIcon>
                           {t.types[type]}
@@ -154,7 +154,7 @@ export function ColumnMenu({
                       {m.options}
                     </Item>
                   ) : null}
-                  <MenuSeparator className="menu-separator" />
+                  <MenuSeparator className="aina-menu-separator" />
                 </>
               ) : null}
               <Item value="filter" icon={ListFilter}>
@@ -168,7 +168,7 @@ export function ColumnMenu({
               </Item>
               {own ? (
                 <>
-                  <MenuSeparator className="menu-separator" />
+                  <MenuSeparator className="aina-menu-separator" />
                   <Item value="left" icon={ArrowLeft} disabled={i === 0}>
                     {m.left}
                   </Item>
@@ -182,7 +182,7 @@ export function ColumnMenu({
               </Item>
               {own ? (
                 <>
-                  <MenuSeparator className="menu-separator" />
+                  <MenuSeparator className="aina-menu-separator" />
                   <Item value="delete" icon={Trash2} destructive disabled={last === 0}>
                     {m.delete}
                   </Item>
@@ -213,29 +213,29 @@ export function RowMenu({
       controller={controller}
       onAction={(value) => onAction(value as RowAction, String(controller.getPayload() ?? ''))}
     >
-      <MenuContent className="menu" align="start" sideOffset={2}>
+      <MenuContent className="aina-menu" align="start" sideOffset={2}>
         <Item value="above" icon={ArrowUpToLine}>
           {t.row.above}
         </Item>
         <Item value="below" icon={ArrowDownToLine}>
           {t.row.below}
         </Item>
-        <MenuSeparator className="menu-separator" />
+        <MenuSeparator className="aina-menu-separator" />
         <Item value="up" icon={ArrowUp} disabled={sorted}>
           {t.row.up}
         </Item>
         <Item value="down" icon={ArrowDown} disabled={sorted}>
           {t.row.down}
         </Item>
-        {sorted ? <p className="menu-label">{t.row.sorted}</p> : null}
-        <MenuSeparator className="menu-separator" />
+        {sorted ? <p className="aina-menu-label">{t.row.sorted}</p> : null}
+        <MenuSeparator className="aina-menu-separator" />
         <Item value="copy" icon={Copy}>
           {t.row.copy}
         </Item>
         <Item value="paste" icon={ClipboardPaste}>
           {t.row.paste}
         </Item>
-        <MenuSeparator className="menu-separator" />
+        <MenuSeparator className="aina-menu-separator" />
         <Item value="delete" icon={Trash2} destructive>
           {t.row.delete}
         </Item>
@@ -257,7 +257,7 @@ export function SummaryMenu({
 }) {
   return (
     <Menu controller={controller}>
-      <MenuContent<string> className="menu" side="top" align="start" sideOffset={2}>
+      <MenuContent<string> className="aina-menu" side="top" align="start" sideOffset={2}>
         {({ payload }) => {
           const column = columns.find((c) => c.id === payload)
           if (!column) return null
@@ -268,8 +268,8 @@ export function SummaryMenu({
               onValueChange={(v) => onChoose(column.id, summaryKinds.find((k) => k === v) ?? null)}
             >
               {(['off', ...offered] as const).map((k) => (
-                <MenuRadioItem key={k} value={k} className="menu-item" closeOnSelect>
-                  <span className="menu-icon db-menu-check">
+                <MenuRadioItem key={k} value={k} className="aina-menu-item" closeOnSelect>
+                  <span className="aina-menu-icon db-menu-check">
                     <MenuItemIndicator>
                       <Check size={16} strokeWidth={1.75} />
                     </MenuItemIndicator>

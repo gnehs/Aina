@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 /** The views of a table: going from one to another, adding one, and what each is called and laid out by. */
 import {
   Menu,
@@ -94,18 +95,24 @@ export function ViewMenu({ views, current, columns, config, editable, onSelect, 
           if (type) onChange({ op: 'add', name: freeName(type, views), type })
         }}
       >
-        <MenuTrigger ref={trigger} className="button small ghost db-view" aria-label={t.current(view.name)}>
+        <MenuTrigger
+          ref={trigger}
+          className="aina-button db-view"
+          data-small=""
+          data-variant="ghost"
+          aria-label={t.current(view.name)}
+        >
           <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
           <span className="db-view-name">{view.name}</span>
           <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
         </MenuTrigger>
-        <MenuContent className="menu" align="start" sideOffset={6} aria-label={t.label}>
+        <MenuContent className="aina-menu" align="start" sideOffset={6} aria-label={t.label}>
           <MenuRadioGroup value={current} onValueChange={(id) => onSelect(String(id))}>
             {views.map((v) => {
               const Icon = icons[v.type]
               return (
-                <MenuRadioItem key={v.id} value={v.id} className="menu-item" closeOnSelect>
-                  <span className="menu-icon">
+                <MenuRadioItem key={v.id} value={v.id} className="aina-menu-item" closeOnSelect>
+                  <span className="aina-menu-icon">
                     <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
                   </span>
                   <span className="db-view-name">{v.name}</span>
@@ -118,20 +125,20 @@ export function ViewMenu({ views, current, columns, config, editable, onSelect, 
           </MenuRadioGroup>
           {editable ? (
             <>
-              <MenuSeparator className="menu-separator" />
+              <MenuSeparator className="aina-menu-separator" />
               <Item value={SETTINGS} icon={Settings2}>
                 {t.settingsItem}
               </Item>
               <MenuSub>
-                <MenuSubTrigger className="menu-item" disabled={views.length >= limits.views}>
-                  <MenuItemIcon className="menu-icon">
+                <MenuSubTrigger className="aina-menu-item" disabled={views.length >= limits.views}>
+                  <MenuItemIcon className="aina-menu-icon">
                     <Plus size={16} strokeWidth={1.75} />
                   </MenuItemIcon>
                   {t.add}
                   <ChevronRight className="menu-sub-chevron" size={14} aria-hidden="true" />
                 </MenuSubTrigger>
-                <MenuSubContent className="menu" aria-label={t.add}>
-                  <p className="menu-label db-menu-note">{t.addHint}</p>
+                <MenuSubContent className="aina-menu" aria-label={t.add}>
+                  <p className="aina-menu-label db-menu-note">{t.addHint}</p>
                   {viewTypes.map((type) => (
                     <Item key={type} value={`${ADD}${type}`} icon={icons[type]}>
                       {t.types[type]}
@@ -144,8 +151,8 @@ export function ViewMenu({ views, current, columns, config, editable, onSelect, 
         </MenuContent>
       </Menu>
       <Popover controller={settings} presentation="auto">
-        <PopoverContent className="popover db-popover" align="start" sideOffset={6}>
-          <PopoverTitle className="popover-title">{t.settings(view.name)}</PopoverTitle>
+        <PopoverContent className="aina-popover db-popover" align="start" sideOffset={6}>
+          <PopoverTitle className="aina-popover-title">{t.settings(view.name)}</PopoverTitle>
           <ViewSettings
             key={view.id}
             view={view}
@@ -179,12 +186,12 @@ function ViewSettings({
   return (
     <div className="db-panel">
       <div className="db-field">
-        <label className="field-label" htmlFor={id}>
+        <label className="aina-label" htmlFor={id}>
           {t.name}
         </label>
         <input
           id={id}
-          className="input"
+          className="aina-input"
           defaultValue={view.name}
           maxLength={limits.name}
           onBlur={(e) => rename(e.currentTarget.value)}
@@ -198,12 +205,12 @@ function ViewSettings({
         const fitting = columns.filter((c) => fitsSlot(slot, c))
         return (
           <div className="db-field" key={slot}>
-            <label className="field-label" htmlFor={`${id}-${slot}`}>
+            <label className="aina-label" htmlFor={`${id}-${slot}`}>
               {slot === 'date' && view.type === 'timeline' ? t.start : t.slots[slot]}
             </label>
             <select
               id={`${id}-${slot}`}
-              className="input select"
+              className="aina-input aina-select"
               value={slotColumn(slot, config, columns)?.id ?? ''}
               onChange={(e) => onView({ [slot]: e.currentTarget.value || null })}
             >
@@ -220,33 +227,23 @@ function ViewSettings({
         )
       })}
       <div className="db-view-actions">
-        <button
-          type="button"
-          className="button small"
-          disabled={at === 0}
-          onClick={() => move(views[at - 2]?.id ?? null)}
-        >
+        <Button small disabled={at === 0} onClick={() => move(views[at - 2]?.id ?? null)}>
           <ArrowUp size={16} strokeWidth={1.75} aria-hidden="true" />
           {t.up}
-        </button>
-        <button
-          type="button"
-          className="button small"
-          disabled={at === views.length - 1}
-          onClick={() => move(views[at + 1]?.id ?? null)}
-        >
+        </Button>
+        <Button small disabled={at === views.length - 1} onClick={() => move(views[at + 1]?.id ?? null)}>
           <ArrowDown size={16} strokeWidth={1.75} aria-hidden="true" />
           {t.down}
-        </button>
-        <button
-          type="button"
-          className="button small db-remove"
+        </Button>
+        <Button
+          className="db-remove"
+          small
           disabled={views.length === 1}
           onClick={() => onChange({ op: 'delete', viewId: view.id })}
         >
           <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
           {t.delete}
-        </button>
+        </Button>
       </div>
     </div>
   )

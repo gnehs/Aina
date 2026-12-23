@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import '../../styles/sharing.css'
 import {
   Dialog,
@@ -19,9 +20,9 @@ export default function LinkDialog() {
   const target = useLinkTarget()
   const open = usePanel('link')
   return (
-    <Dialog open={open} onOpenChange={(o) => setPanel('link', o)}>
-      <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog link-dialog">
+    <Dialog presentation="auto" open={open} onOpenChange={(o) => setPanel('link', o)}>
+      <DialogBackdrop className="aina-backdrop" />
+      <DialogContent className="aina-dialog link-dialog">
         {target ? <PageLink key={target.nodeId} target={target} open={open} /> : null}
       </DialogContent>
     </Dialog>
@@ -33,30 +34,29 @@ function PageLink({ target, open }: { target: LinkTarget; open: boolean }) {
   const link = on.links?.find((l) => l.nodeId === target.nodeId)
   return (
     <>
-      <DialogTitle className="dialog-title">{t.dialogTitle(target.name)}</DialogTitle>
-      <DialogDescription className="dialog-description">
+      <DialogTitle className="aina-dialog-title">{t.dialogTitle(target.name)}</DialogTitle>
+      <DialogDescription className="aina-dialog-description">
         {t.pageShows}
         <span className="link-also">{t.also}</span>
       </DialogDescription>
       {link ? (
         <>
           <CopyField label={t.urlOf(target.name)} value={link.url} copyLabel={t.copy} labelled />
-          <div className="dialog-actions">
-            <CloseLink link={link} name={target.name} on={on} className="button danger link-close" />
-            <DialogClose className="button">{t.done}</DialogClose>
+          <div className="aina-inline" data-end="">
+            <CloseLink link={link} name={target.name} on={on} className="aina-button link-close" data-danger="" />
+            <DialogClose className="aina-button">{t.done}</DialogClose>
           </div>
         </>
       ) : (
-        <div className="dialog-actions">
-          <DialogClose className="button">{text.share.cancel}</DialogClose>
-          <button
-            type="button"
-            className="button primary"
+        <div className="aina-inline" data-end="">
+          <DialogClose className="aina-button">{text.share.cancel}</DialogClose>
+          <Button
+            variant="primary"
             disabled={on.busy || on.links === null}
             onClick={() => void on.create(target.nodeId, false)}
           >
             {t.create}
-          </button>
+          </Button>
         </div>
       )}
     </>

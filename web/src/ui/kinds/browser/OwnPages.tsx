@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 /** What stands where a page would: a new tab, and a page that did not open. */
 import { isComposing } from '@ui-sdk/core'
 import { CircleAlert, Search, TriangleAlert } from 'lucide-react'
@@ -52,9 +53,9 @@ export function ErrorPage({ trouble, onRetry }: { trouble: Trouble; onRetry: (()
       {host ? <p className="browser-trouble-host">{host}</p> : null}
       <p>{body}</p>
       {onRetry ? (
-        <button type="button" className="button primary" onClick={onRetry}>
+        <Button variant="primary" onClick={onRetry}>
           {t.retry}
-        </button>
+        </Button>
       ) : null}
       {trouble.code ? <p className="browser-trouble-code">{trouble.code}</p> : null}
     </div>

@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { LogIn, PlugZap } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { CeremonyError, startSso } from '../../api/auth'
@@ -146,29 +147,24 @@ function SsoForm({ listing, onSaved }: { listing: Listing; onSaved: (now: Listin
         ) : null}
         <Confirm saving={saving} onSaved={start} />
         <div className="form-actions">
-          <button type="submit" className="button primary" disabled={saving.busy || !isDirty}>
+          <Button type="submit" variant="primary" disabled={saving.busy || !isDirty}>
             {t.ssoSave}
-          </button>
+          </Button>
           {issuer ? (
-            <button type="button" className="button" disabled={saving.busy} onClick={() => void test()}>
+            <Button disabled={saving.busy} onClick={() => void test()}>
               <PlugZap size={16} strokeWidth={1.75} aria-hidden="true" />
               {saving.busy ? t.ssoTesting : t.ssoTest}
-            </button>
+            </Button>
           ) : null}
           {tested?.draft ? (
-            <button
-              type="button"
-              className="button"
-              aria-describedby={`${id}-try`}
-              onClick={() => void tryOut(tested.draft ?? '')}
-            >
+            <Button aria-describedby={`${id}-try`} onClick={() => void tryOut(tested.draft ?? '')}>
               <LogIn size={16} strokeWidth={1.75} aria-hidden="true" />
               {t.ssoTry}
-            </button>
+            </Button>
           ) : null}
         </div>
         {tested?.draft ? (
-          <small className="field-hint" id={`${id}-try`}>
+          <small className="aina-hint" id={`${id}-try`}>
             {t.ssoTryHint}
           </small>
         ) : null}
@@ -240,7 +236,7 @@ function PasswordSection() {
         />
         <span>
           {text.admin.passwordLogin}
-          <small className="field-hint" id={`${id}-hint`}>
+          <small className="aina-hint" id={`${id}-hint`}>
             {text.admin.passwordLoginHint}
           </small>
         </span>
@@ -288,7 +284,7 @@ function SsoOnly({ sso, onChange }: SsoPart) {
         />
         <span>
           {text.admin.ssoOnly}
-          <small className="field-hint" id={`${id}-hint`}>
+          <small className="aina-hint" id={`${id}-hint`}>
             {text.admin.ssoOnlyHint}
             {needs === null
               ? null
@@ -300,16 +296,14 @@ function SsoOnly({ sso, onChange }: SsoPart) {
       </label>
       {needs === 'link' ? (
         <div className="form-actions">
-          <button type="button" className="button" onClick={() => openSettings('login')}>
-            {text.admin.ssoOpenSettings}
-          </button>
+          <Button onClick={() => openSettings('login')}>{text.admin.ssoOpenSettings}</Button>
         </div>
       ) : needs === 'login' ? (
         <div className="form-actions">
-          <button type="button" className="button" disabled={busy} onClick={() => void confirm()}>
+          <Button disabled={busy} onClick={() => void confirm()}>
             <LogIn size={16} strokeWidth={1.75} aria-hidden="true" />
             {text.admin.ssoConfirmLogin(sso.name)}
-          </button>
+          </Button>
         </div>
       ) : null}
       {sso.unlinked.length ? <p className="notice-box warn">{text.admin.ssoUnlinked(sso.unlinked)}</p> : null}
@@ -341,7 +335,7 @@ function Scim({ sso, onChange }: SsoPart) {
     })
   return (
     <>
-      <h3 className="field-label">{text.admin.scimTitle}</h3>
+      <h3 className="aina-label">{text.admin.scimTitle}</h3>
       {scim.refused.length ? <p className="notice-box warn">{text.admin.scimRefused(scim.refused)}</p> : null}
       {scim.token?.limited ? (
         <p className="notice-box warn">{text.admin.scimLimited(scim.token.createdBy, sso.name)}</p>
@@ -363,19 +357,19 @@ function Scim({ sso, onChange }: SsoPart) {
         </div>
       ) : null}
       {scim.token ? (
-        <p className="field-hint">
+        <p className="aina-hint">
           {text.admin.scimTokenMeta(scim.token.createdBy, absoluteTime(scim.token.createdAt))}{' '}
           {text.admin.replaceTokenHint}
         </p>
       ) : null}
       <div className="form-actions">
-        <button type="button" className="button" disabled={busy} onClick={() => void issue()}>
+        <Button disabled={busy} onClick={() => void issue()}>
           {scim.token ? text.admin.replaceToken : text.admin.issueToken}
-        </button>
+        </Button>
         {scim.token ? (
-          <button type="button" className="button danger" disabled={busy} onClick={() => void revoke()}>
+          <Button danger disabled={busy} onClick={() => void revoke()}>
             {text.admin.revokeToken}
-          </button>
+          </Button>
         ) : null}
       </div>
     </>

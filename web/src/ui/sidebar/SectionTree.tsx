@@ -1,3 +1,4 @@
+import { IconButton } from '@aina/ui'
 import type { TreeReorderMessage } from '@ui-sdk/core'
 import { MenuContextTrigger, MenuTrigger } from '@ui-sdk/react/menu'
 import { usePart, usePrimitive } from '@ui-sdk/react/primitive'
@@ -375,10 +376,9 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
             // actions are on F2, Delete, Shift+F10 and the page header's own actions button.
             <span className="tree-actions" aria-hidden="true" data-no-press="" data-no-drag="">
               {project && !node ? (
-                <button
-                  type="button"
-                  className="icon-button tree-action tree-action-files"
-                  aria-label={text.files.openFor(name)}
+                <IconButton
+                  className="tree-action tree-action-files"
+                  label={text.files.openFor(name)}
                   title={text.files.title}
                   tabIndex={-1}
                   data-no-press=""
@@ -388,13 +388,13 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
                   }}
                 >
                   <Folder size={15} strokeWidth={1.75} aria-hidden="true" />
-                </button>
+                </IconButton>
               ) : null}
               {!readOnly ? (
                 <MenuTrigger
                   controller={rowMenu}
                   payload={{ key: rowKey, mode: 'add' }}
-                  className="icon-button tree-action tree-action-add"
+                  className="aina-icon-button tree-action tree-action-add"
                   aria-label={text.sidebar.addChild(name)}
                   tabIndex={-1}
                   data-no-press=""
@@ -405,7 +405,7 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
               <MenuTrigger
                 controller={rowMenu}
                 payload={{ key: rowKey, mode: 'all' }}
-                className="icon-button tree-action"
+                className="aina-icon-button tree-action"
                 aria-label={text.sidebar.more(name)}
                 tabIndex={-1}
                 data-no-press=""

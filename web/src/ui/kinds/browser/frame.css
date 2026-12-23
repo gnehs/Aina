@@ -21,7 +21,7 @@
 
 .browser-tabs {
   --round: 10px;
-  --strip: color-mix(in oklab, var(--ink) 7%, var(--paper-sidebar));
+  --strip: color-mix(in oklab, var(--aina-ink) 7%, var(--aina-paper-side));
   display: flex;
   flex: none;
   align-items: center;
@@ -63,7 +63,7 @@
     z-index: 1;
     min-inline-size: 64px;
     border-radius: var(--round) var(--round) 0 0;
-    background: var(--paper);
+    background: var(--aina-paper);
 
     /* Its feet, which join it to the toolbar below. */
     &::before,
@@ -78,12 +78,12 @@
 
     &::before {
       inset-inline-end: 100%;
-      background: radial-gradient(circle at 0 0, transparent var(--round), var(--paper) calc(var(--round) + 0.5px));
+      background: radial-gradient(circle at 0 0, transparent var(--round), var(--aina-paper) calc(var(--round) + 0.5px));
     }
 
     &::after {
       inset-inline-start: 100%;
-      background: radial-gradient(circle at 100% 0, transparent var(--round), var(--paper) calc(var(--round) + 0.5px));
+      background: radial-gradient(circle at 100% 0, transparent var(--round), var(--aina-paper) calc(var(--round) + 0.5px));
     }
   }
 
@@ -94,7 +94,7 @@
     inset-block: 7px 11px;
     inset-inline-start: 0;
     inline-size: 1px;
-    background: var(--line-strong);
+    background: var(--aina-line-strong);
   }
 }
 
@@ -109,12 +109,12 @@
   border: 0;
   border-radius: 8px;
   background: none;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
   text-align: start;
   cursor: default;
 
   [data-shown] > & {
-    color: var(--ink);
+    color: var(--aina-ink);
   }
 
   /* The row cuts off what stands out of it. */
@@ -124,11 +124,11 @@
 
   & svg {
     flex: none;
-    color: var(--icon-strong);
+    color: var(--aina-icon-strong);
   }
 
   & .browser-spin {
-    color: var(--accent);
+    color: var(--aina-accent);
   }
 }
 
@@ -183,11 +183,11 @@
   border: 0;
   border-radius: 50%;
   background: none;
-  color: var(--icon-strong);
+  color: var(--aina-icon-strong);
   cursor: default;
 
   &:hover {
-    background: color-mix(in oklab, var(--ink) 14%, var(--strip));
+    background: color-mix(in oklab, var(--aina-ink) 14%, var(--strip));
   }
 
   &:focus-visible {
@@ -209,7 +209,7 @@
 }
 
 .browser-tab:not([data-shown]):hover > .browser-tab-pick::before {
-  background: color-mix(in oklab, var(--ink) 8%, var(--strip));
+  background: color-mix(in oklab, var(--aina-ink) 8%, var(--strip));
 }
 
 @container browser-tab (max-width: 96px) {
@@ -243,7 +243,7 @@
   border-radius: 50%;
 
   &:hover {
-    background: color-mix(in oklab, var(--ink) 8%, var(--strip));
+    background: color-mix(in oklab, var(--aina-ink) 8%, var(--strip));
   }
 }
 
@@ -251,11 +251,11 @@
   display: grid;
   max-inline-size: 280px;
   padding: 9px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-m);
-  background: var(--paper-raised);
-  color: var(--ink);
-  box-shadow: var(--shadow-pop);
+  border: 1px solid var(--aina-line);
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper-raised);
+  color: var(--aina-ink);
+  box-shadow: var(--aina-shadow-pop);
   font-size: 13px;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -269,7 +269,7 @@
   }
 
   & span {
-    color: var(--ink-muted);
+    color: var(--aina-ink-muted);
   }
 }
 
@@ -296,7 +296,7 @@
     border: 0;
     border-radius: 7px;
     background: color-mix(in oklab, var(--group) 22%, var(--strip));
-    color: var(--ink);
+    color: var(--aina-ink);
     font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
@@ -312,7 +312,7 @@
 
     & svg {
       flex: none;
-      color: color-mix(in oklab, var(--group) 80%, var(--ink));
+      color: color-mix(in oklab, var(--group) 80%, var(--aina-ink));
     }
   }
 
@@ -341,7 +341,7 @@
 .browser-group-standing {
   flex: none;
   font-weight: 400;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
 }
 
 .browser-tab[data-group] {
@@ -360,9 +360,9 @@
   align-items: center;
   gap: 2px;
   padding: 5px 8px;
-  border-block-end: 1px solid var(--line);
+  border-block-end: 1px solid var(--aina-line);
 
-  & > .icon-button {
+  & > .aina-icon-button {
     border-radius: 50%;
 
     &:disabled {
@@ -370,7 +370,7 @@
     }
 
     &:disabled svg {
-      color: var(--line-strong);
+      color: var(--aina-line-strong);
     }
   }
 }
@@ -384,15 +384,15 @@
   margin-inline: 4px;
   padding-inline: 4px 14px;
   border-radius: 17px;
-  background: var(--paper-sidebar);
+  background: var(--aina-paper-side);
 
   &:hover {
-    background: var(--hover);
+    background: var(--aina-hover);
   }
 
   &:focus-within:has(input:focus) {
-    background: var(--paper);
-    outline: 2px solid var(--focus);
+    background: var(--aina-paper);
+    outline: 2px solid var(--aina-accent);
     outline-offset: -1px;
   }
 }
@@ -415,16 +415,16 @@
   border: 0;
   border-radius: 13px;
   background: none;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
   font-size: 12.5px;
   white-space: nowrap;
 
   & svg {
-    color: var(--icon-strong);
+    color: var(--aina-icon-strong);
   }
 
   & .browser-spin {
-    color: var(--accent);
+    color: var(--aina-accent);
   }
 }
 
@@ -433,14 +433,14 @@
 
   &:hover,
   &[aria-expanded="true"] {
-    background: var(--press);
+    background: var(--aina-press);
   }
 
   &[data-connection="open"] {
-    color: var(--danger);
+    color: var(--aina-danger);
 
     & svg {
-      color: var(--danger);
+      color: var(--aina-danger);
     }
   }
 }
@@ -461,11 +461,11 @@
     border: 0;
     outline: none;
     background: none;
-    color: var(--ink);
+    color: var(--aina-ink);
     text-overflow: ellipsis;
 
     &::placeholder {
-      color: var(--ink-subtle);
+      color: var(--aina-ink-subtle);
     }
   }
 
@@ -497,7 +497,7 @@
   justify-content: flex-end;
   min-inline-size: 0;
   overflow: hidden;
-  color: var(--ink);
+  color: var(--aina-ink);
 }
 
 .browser-omni-rest {
@@ -505,7 +505,7 @@
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
 }
 
 .browser-site-info {
@@ -531,11 +531,11 @@
   & svg {
     flex: none;
     margin-block-start: 2px;
-    color: var(--icon-strong);
+    color: var(--aina-icon-strong);
   }
 
   &[data-connection="open"] svg {
-    color: var(--danger);
+    color: var(--aina-danger);
   }
 
   & .muted {
@@ -554,24 +554,24 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
 
-  & .menu-item {
+  & .aina-menu-item {
     justify-content: center;
     padding: 0;
   }
 }
 
-.browser-more .menu-item[data-disabled] {
-  color: var(--ink-subtle);
+.browser-more .aina-menu-item[data-disabled] {
+  color: var(--aina-ink-subtle);
 
   & svg {
-    color: var(--line-strong);
+    color: var(--aina-line-strong);
   }
 }
 
 .browser-more-check {
   display: grid;
   margin-inline-start: auto;
-  color: var(--accent);
+  color: var(--aina-accent);
 }
 
 .browser-zoom {
@@ -580,7 +580,7 @@
   min-block-size: 32px;
   padding-inline-start: 32px;
 
-  & .menu-item {
+  & .aina-menu-item {
     justify-content: center;
     min-inline-size: 36px;
     padding: 0;
@@ -609,19 +609,19 @@
   align-items: center;
   gap: 4px 8px;
   padding: 4px 8px 4px 16px;
-  border-block-end: 1px solid var(--line);
+  border-block-end: 1px solid var(--aina-line);
   font-size: 13px;
 
   &[data-standing="human"] {
-    background: var(--accent-soft);
+    background: var(--aina-accent-soft);
   }
 
   &:is([data-standing="paused"], [data-standing="waiting"]) .browser-bar-icon svg {
-    color: var(--warning);
+    color: var(--aina-warning);
   }
 
   &:is([data-standing="acting"], [data-standing="human"]) .browser-bar-icon svg {
-    color: var(--success);
+    color: var(--aina-success);
   }
 }
 
@@ -629,7 +629,7 @@
   display: grid;
 
   & svg {
-    color: var(--icon-strong);
+    color: var(--aina-icon-strong);
   }
 }
 
@@ -660,11 +660,11 @@
   inset-inline-start: 0;
   max-inline-size: 60%;
   padding: 3px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--aina-line);
   border-width: 1px 1px 0 0;
-  border-start-end-radius: var(--radius-s);
-  background: var(--paper-raised);
-  color: var(--ink-muted);
+  border-start-end-radius: var(--aina-radius-s);
+  background: var(--aina-paper-raised);
+  color: var(--aina-ink-muted);
   font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -676,7 +676,7 @@
     inset-inline: auto 0;
     border-width: 1px 0 0 1px;
     border-start-end-radius: 0;
-    border-start-start-radius: var(--radius-s);
+    border-start-start-radius: var(--aina-radius-s);
   }
 }
 
@@ -690,11 +690,11 @@
   gap: 2px;
   max-inline-size: calc(100% - 32px);
   padding: 6px 6px 6px 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--aina-line);
   border-block-start: 0;
-  border-radius: 0 0 var(--radius-m) var(--radius-m);
-  background: var(--paper-raised);
-  box-shadow: var(--shadow-pop);
+  border-radius: 0 0 var(--aina-radius-m) var(--aina-radius-m);
+  background: var(--aina-paper-raised);
+  box-shadow: var(--aina-shadow-pop);
 
   & input {
     flex: 1 1 180px;
@@ -704,11 +704,11 @@
     border: 0;
     outline: none;
     background: none;
-    color: var(--ink);
+    color: var(--aina-ink);
   }
 
   &:has(input:focus) {
-    border-color: var(--focus);
+    border-color: var(--aina-accent);
   }
 }
 
@@ -717,10 +717,10 @@
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
 
   &[data-none] {
-    color: var(--danger);
+    color: var(--aina-danger);
   }
 }
 
@@ -728,7 +728,7 @@
 .browser-trouble {
   position: absolute;
   inset: 0;
-  background: var(--paper);
+  background: var(--aina-paper);
 }
 
 .browser-new {
@@ -744,18 +744,18 @@
     inline-size: min(560px, 100%);
     block-size: 46px;
     padding-inline: 16px;
-    border: 1px solid var(--line-strong);
+    border: 1px solid var(--aina-line-strong);
     border-radius: 23px;
 
     &:focus-within {
-      outline: 2px solid var(--focus);
+      outline: 2px solid var(--aina-accent);
       outline-offset: -1px;
     }
   }
 
   & svg {
     flex: none;
-    color: var(--icon);
+    color: var(--aina-icon);
   }
 
   & input {
@@ -766,11 +766,11 @@
     border: 0;
     outline: none;
     background: none;
-    color: var(--ink);
+    color: var(--aina-ink);
     font-size: 16px;
 
     &::placeholder {
-      color: var(--ink-subtle);
+      color: var(--aina-ink-subtle);
     }
   }
 }
@@ -787,7 +787,7 @@
 
   & svg {
     margin-inline-start: -3px;
-    color: var(--icon);
+    color: var(--aina-icon);
   }
 
   & h2 {
@@ -796,7 +796,7 @@
     font-weight: 600;
   }
 
-  & .button {
+  & .aina-button {
     margin-block: 12px;
   }
 }
@@ -807,7 +807,7 @@
 
 .browser-trouble-code {
   font-size: 12px;
-  color: var(--ink-subtle);
+  color: var(--aina-ink-subtle);
 }
 
 /* A phone's list of tabs */
@@ -818,9 +818,9 @@
   min-inline-size: 20px;
   block-size: 20px;
   padding-inline: 3px;
-  border: 2px solid var(--icon-strong);
+  border: 2px solid var(--aina-icon-strong);
   border-radius: 5px;
-  color: var(--ink);
+  color: var(--aina-ink);
   font-size: 11px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -831,8 +831,8 @@
   inset: 0;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  background: var(--paper-sidebar);
-  color: var(--ink);
+  background: var(--aina-paper-side);
+  color: var(--aina-ink);
   transition: opacity 140ms ease;
 
   &[data-starting-style],
@@ -856,7 +856,7 @@
     font-weight: 600;
 
     & svg {
-      color: color-mix(in oklab, var(--group) 80%, var(--ink));
+      color: color-mix(in oklab, var(--group) 80%, var(--aina-ink));
     }
 
     & .muted {
@@ -880,16 +880,16 @@
     display: flex;
     align-items: center;
     padding-inline-end: 4px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-l);
-    background: var(--paper);
+    border: 1px solid var(--aina-line);
+    border-radius: var(--aina-radius-l);
+    background: var(--aina-paper);
 
     &[data-group] {
       border-inline-start: 4px solid var(--group);
     }
 
     &[data-shown] {
-      outline: 2px solid var(--accent);
+      outline: 2px solid var(--aina-accent);
       outline-offset: -1px;
     }
   }
@@ -917,12 +917,12 @@
   padding: 8px 4px 8px 14px;
   border: 0;
   background: none;
-  color: var(--ink);
+  color: var(--aina-ink);
   text-align: start;
 
   & svg {
     flex: none;
-    color: var(--icon-strong);
+    color: var(--aina-icon-strong);
   }
 
   & > span {
@@ -943,6 +943,6 @@
 
   & small {
     font-size: 12.5px;
-    color: var(--ink-muted);
+    color: var(--aina-ink-muted);
   }
 }

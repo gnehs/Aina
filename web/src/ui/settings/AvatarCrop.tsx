@@ -82,7 +82,7 @@ function Adjust({ picture, onDone }: { picture: Picture; onDone: () => void }) {
           {previewSizes.map((px) => (
             <li key={px}>
               <Shown preview={preview} px={px} />
-              <span className="field-hint">{px}</span>
+              <span className="aina-hint">{px}</span>
             </li>
           ))}
         </ul>
@@ -102,7 +102,7 @@ function Adjust({ picture, onDone }: { picture: Picture; onDone: () => void }) {
             }}
           />
         </label>
-        <p className="field-hint avatar-how" id={`${id}-how`}>
+        <p className="aina-hint avatar-how" id={`${id}-how`}>
           {t.how}
         </p>
       </div>

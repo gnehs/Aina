@@ -91,7 +91,7 @@ export default function IconGrid({ chosen, onPick }: IconGridProps) {
     <>
       <input
         type="search"
-        className="input"
+        className="aina-input"
         aria-label={text.icons.search}
         placeholder={text.icons.search}
         value={query}

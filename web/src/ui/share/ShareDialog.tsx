@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { isComposing } from '@ui-sdk/core'
 import {
   Dialog,
@@ -113,16 +114,16 @@ export default function ShareDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog share-dialog">
+    <Dialog presentation="auto" open={open} onOpenChange={onOpenChange}>
+      <DialogBackdrop className="aina-backdrop" />
+      <DialogContent className="aina-dialog share-dialog">
         <div className="share-head">
-          <DialogTitle className="dialog-title">{text.share.title(project.name)}</DialogTitle>
-          <DialogClose className="icon-button" aria-label={text.share.close}>
+          <DialogTitle className="aina-dialog-title">{text.share.title(project.name)}</DialogTitle>
+          <DialogClose className="aina-icon-button" aria-label={text.share.close}>
             <X size={16} strokeWidth={1.75} aria-hidden="true" />
           </DialogClose>
         </div>
-        <DialogDescription className="dialog-description">{text.share.description}</DialogDescription>
+        <DialogDescription className="aina-dialog-description">{text.share.description}</DialogDescription>
 
         {owner ? <SettingsSection project={project} /> : null}
 
@@ -175,35 +176,29 @@ export default function ShareDialog({
                           disabled={busy}
                           onChange={(role) => void setRole(m, role)}
                         />
-                        <button
-                          type="button"
-                          className="button small"
+                        <Button
+                          small
                           disabled={busy}
                           aria-label={text.share.transferOf(m.displayName)}
                           onClick={() => setPending({ kind: 'transfer', member: m })}
                         >
                           {text.share.transfer}
-                        </button>
-                        <button
-                          type="button"
-                          className="button small danger"
+                        </Button>
+                        <Button
+                          small
+                          danger
                           disabled={busy}
                           aria-label={text.share.removeOf(m.displayName)}
                           onClick={() => void remove(m)}
                         >
                           {text.share.remove}
-                        </button>
+                        </Button>
                       </span>
                     ) : self ? (
                       <span className="item-actions">
-                        <button
-                          type="button"
-                          className="button small danger"
-                          disabled={busy}
-                          onClick={() => setPending({ kind: 'leave' })}
-                        >
+                        <Button small danger disabled={busy} onClick={() => setPending({ kind: 'leave' })}>
                           {text.share.leave}
-                        </button>
+                        </Button>
                       </span>
                     ) : null}
                   </li>
@@ -259,7 +254,7 @@ function AgentsSection({
   const { mine, owner: ofOwner } = project.agentAccess ?? { mine: 'write', owner: 'write' }
   if (listing === null) return null
   if (!owner && !listing.memberAgents) {
-    return <p className="field-hint">{text.share.memberAgentsClosed(listing.owner.displayName)}</p>
+    return <p className="aina-hint">{text.share.memberAgentsClosed(listing.owner.displayName)}</p>
   }
   const set = async (access: AgentAccess) => {
     setSaving(true)
@@ -268,12 +263,12 @@ function AgentsSection({
   }
   return (
     <>
-      <div className="field">
-        <label className="field-label" htmlFor={`${id}-access`}>
+      <div className="aina-field">
+        <label className="aina-label" htmlFor={`${id}-access`}>
           {owner ? text.share.agentAccessLabel : text.share.agentAccessMine}
         </label>
         <select
-          className="input select role-select"
+          className="aina-input aina-select role-select"
           id={`${id}-access`}
           value={mine}
           disabled={saving}
@@ -286,7 +281,7 @@ function AgentsSection({
             </option>
           ))}
         </select>
-        <small className="field-hint" id={`${id}-hint`}>
+        <small className="aina-hint" id={`${id}-hint`}>
           {text.agentAccessHints[mine]}
           {owner || ofOwner === 'write' ? null : text.share.ownerLimits(text.agentAccess[ofOwner])}
         </small>
@@ -301,7 +296,7 @@ function AgentsSection({
           />
           <span>
             {text.share.memberAgentsLabel}
-            <small className="field-hint">{text.share.memberAgentsHint}</small>
+            <small className="aina-hint">{text.share.memberAgentsHint}</small>
           </span>
         </label>
       ) : null}
@@ -351,13 +346,13 @@ function AddMember({
 
   return (
     <form className="share-add" onSubmit={(e) => void submit(e)}>
-      <h3 className="field-label">{text.share.addTitle}</h3>
-      <p className="field-hint" id={`${id}-lead`}>
+      <h3 className="aina-label">{text.share.addTitle}</h3>
+      <p className="aina-hint" id={`${id}-lead`}>
         {text.share.addLead}
       </p>
       <div className="share-add-row">
         <input
-          className="input"
+          className="aina-input"
           name="username"
           aria-label={text.share.username}
           aria-describedby={`${id}-lead`}
@@ -382,9 +377,9 @@ function AddMember({
           )}
         </datalist>
         <RoleSelect value={role} label={text.share.role} onChange={setRole} />
-        <button type="submit" className="button primary" disabled={busy || disabled}>
+        <Button type="submit" variant="primary" disabled={busy || disabled}>
           {text.share.add}
-        </button>
+        </Button>
       </div>
     </form>
   )
@@ -417,15 +412,15 @@ function SettingsSection({ project }: { project: Project }) {
         {text.share.settingsTitle}
       </h2>
       <form className="share-settings" onSubmit={(e) => void submit(e)}>
-        <div className="field share-icon-field">
-          <span className="field-label" aria-hidden="true">
+        <div className="aina-field share-icon-field">
+          <span className="aina-label" aria-hidden="true">
             {text.share.icon}
           </span>
           <Popover controller={picker}>
-            <PopoverTrigger className="button share-icon-button" aria-label={text.share.changeIcon}>
+            <PopoverTrigger className="aina-button share-icon-button" aria-label={text.share.changeIcon}>
               <ProjectIcon project={{ icon }} size={18} />
             </PopoverTrigger>
-            <PopoverContent className="popover icon-picker" side="bottom" align="start" sideOffset={6}>
+            <PopoverContent className="aina-popover icon-picker" side="bottom" align="start" sideOffset={6}>
               <IconPickerBody
                 chosen={icon}
                 onPick={(next) => {
@@ -436,12 +431,12 @@ function SettingsSection({ project }: { project: Project }) {
             </PopoverContent>
           </Popover>
         </div>
-        <div className="field share-name-field">
-          <label className="field-label" htmlFor={`${id}-name`}>
+        <div className="aina-field share-name-field">
+          <label className="aina-label" htmlFor={`${id}-name`}>
             {text.share.name}
           </label>
           <input
-            className="input"
+            className="aina-input"
             id={`${id}-name`}
             name="name"
             defaultValue={project.name}
@@ -450,9 +445,9 @@ function SettingsSection({ project }: { project: Project }) {
             autoComplete="off"
           />
         </div>
-        <button type="submit" className="button" disabled={busy}>
+        <Button type="submit" disabled={busy}>
           {text.share.save}
-        </button>
+        </Button>
       </form>
     </section>
   )

@@ -15,10 +15,10 @@ export function Working({ label }: { label: string }) {
 
 export function EncodingSelect({ value, onChange }: { value: Encoding; onChange: (e: Encoding) => void }) {
   return (
-    <label className="field">
-      <span className="field-label">{t.encoding}</span>
+    <label className="aina-field">
+      <span className="aina-label">{t.encoding}</span>
       <select
-        className="input select"
+        className="aina-input aina-select"
         value={value}
         onChange={(e) => onChange(encodings.find((x) => x === e.currentTarget.value) ?? 'utf-8')}
       >
@@ -51,9 +51,9 @@ export function TableSelects({
   return (
     <>
       {tabs.length > 1 ? (
-        <label className="field">
-          <span className="field-label">{t.tab}</span>
-          <select className="input select" value={tab} onChange={(e) => onTab(e.currentTarget.value)}>
+        <label className="aina-field">
+          <span className="aina-label">{t.tab}</span>
+          <select className="aina-input aina-select" value={tab} onChange={(e) => onTab(e.currentTarget.value)}>
             {tabs.map((x) => (
               <option key={x.name} value={x.name}>
                 {x.name}
@@ -62,10 +62,10 @@ export function TableSelects({
           </select>
         </label>
       ) : null}
-      <label className="field">
-        <span className="field-label">{t.headerRow}</span>
+      <label className="aina-field">
+        <span className="aina-label">{t.headerRow}</span>
         <select
-          className="input select"
+          className="aina-input aina-select"
           value={headerRow ?? 0}
           onChange={(e) => onHeaderRow(Number(e.currentTarget.value) || null)}
         >

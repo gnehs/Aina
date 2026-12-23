@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import '../../styles/avatar.css'
 import { lazy, Suspense, useId, useRef, useState } from 'react'
 import { api } from '../../api/client'
@@ -73,20 +74,15 @@ export function AvatarSection({ me }: { me: Me }) {
               e.currentTarget.value = ''
             }}
           />
-          <button type="button" className="button" disabled={busy} onClick={() => input.current?.click()}>
+          <Button disabled={busy} onClick={() => input.current?.click()}>
             {me.image ? t.change : t.choose}
-          </button>
+          </Button>
           {me.image ? (
-            <button
-              type="button"
-              className="button ghost"
-              disabled={busy}
-              onClick={() => me.image && void remove(me.image)}
-            >
+            <Button variant="ghost" disabled={busy} onClick={() => me.image && void remove(me.image)}>
               {t.remove}
-            </button>
+            </Button>
           ) : null}
-          <p className="field-hint">{t.hint}</p>
+          <p className="aina-hint">{t.hint}</p>
         </div>
       </div>
       {picture ? (

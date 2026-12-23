@@ -1,3 +1,4 @@
+import { Button, IconButton } from '@aina/ui'
 import { DateInput } from '@aina/ui/date'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
 import { ArrowUpDown, Columns3, ListFilter, type LucideIcon, Plus, Undo2, X } from 'lucide-react'
@@ -49,7 +50,12 @@ function ToolPopover({
         if (open && details.reason !== 'imperative') onOpen?.()
       }}
     >
-      <PopoverTrigger className="button small ghost db-tool" {...(count ? { 'data-on': '' } : {})}>
+      <PopoverTrigger
+        className="aina-button db-tool"
+        data-small=""
+        data-variant="ghost"
+        {...(count ? { 'data-on': '' } : {})}
+      >
         <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
         <span className="db-tool-label">{label}</span>
         {count ? (
@@ -59,8 +65,8 @@ function ToolPopover({
           </span>
         ) : null}
       </PopoverTrigger>
-      <PopoverContent className="popover db-popover" align="start" sideOffset={6}>
-        <PopoverTitle className="popover-title">{label}</PopoverTitle>
+      <PopoverContent className="aina-popover db-popover" align="start" sideOffset={6}>
+        <PopoverTitle className="aina-popover-title">{label}</PopoverTitle>
         {children}
       </PopoverContent>
     </Popover>
@@ -80,7 +86,7 @@ function ColumnSelect({
 }) {
   return (
     <select
-      className="input select"
+      className="aina-input aina-select"
       aria-label={label}
       value={value}
       onChange={(e) => {
@@ -136,7 +142,7 @@ function FilterValue({ column, draft, onChange }: { column: Column; draft: Draft
   const common = { 'aria-label': t.filter.value, value: draft.typed }
   if (column.type === 'select' || column.type === 'multi') {
     return (
-      <select className="input select" {...common} onChange={(e) => onChange(e.currentTarget.value)}>
+      <select className="aina-input aina-select" {...common} onChange={(e) => onChange(e.currentTarget.value)}>
         <option value="" />
         {column.options.map((o) => (
           <option key={o.id} value={o.id}>
@@ -147,11 +153,11 @@ function FilterValue({ column, draft, onChange }: { column: Column; draft: Draft
     )
   }
   if (column.type === 'date') {
-    return <DateInput className="input" {...common} onChange={(e) => onChange(e.currentTarget.value)} />
+    return <DateInput {...common} onChange={(e) => onChange(e.currentTarget.value)} />
   }
   return (
     <input
-      className="input"
+      className="aina-input"
       type="text"
       inputMode={column.type === 'number' ? 'decimal' : undefined}
       {...common}
@@ -204,7 +210,7 @@ function Filters({
                 onChange={(c) => update(drafts.with(i, draftFor(c)))}
               />
               <select
-                className="input select"
+                className="aina-input aina-select"
                 aria-label={t.filter.op}
                 value={d.op}
                 onChange={(e) => {
@@ -221,33 +227,28 @@ function Filters({
               {opNeedsValue(d.op) ? (
                 <FilterValue column={column} draft={d} onChange={(typed) => put({ typed })} />
               ) : null}
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={t.filter.remove}
-                onClick={() => update(drafts.toSpliced(i, 1))}
-              >
+              <IconButton label={t.filter.remove} onClick={() => update(drafts.toSpliced(i, 1))}>
                 <X size={16} strokeWidth={1.75} aria-hidden="true" />
-              </button>
+              </IconButton>
             </li>
           )
         })}
       </ul>
       <div className="db-popover-foot">
         {first ? (
-          <button
-            type="button"
-            className="button small ghost"
+          <Button
+            small
+            variant="ghost"
             onClick={() => setDrafts([...drafts, draftFor(first)])}
             disabled={drafts.length >= 20}
           >
             <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
             {t.filter.add}
-          </button>
+          </Button>
         ) : null}
         {drafts.length > 1 ? (
           <select
-            className="input select db-match"
+            className="aina-input aina-select db-match"
             aria-label={t.filter.match}
             value={config.match}
             onChange={(e) => onChange({ match: e.currentTarget.value === 'any' ? 'any' : 'all' })}
@@ -288,7 +289,7 @@ function Sorts({
               onChange={(c) => put(sorts.with(i, { ...s, column: c.id }))}
             />
             <select
-              className="input select"
+              className="aina-input aina-select"
               aria-label={t.sort.direction}
               value={s.desc ? 'desc' : 'asc'}
               onChange={(e) => put(sorts.with(i, { ...s, desc: e.currentTarget.value === 'desc' }))}
@@ -296,27 +297,18 @@ function Sorts({
               <option value="asc">{t.sort.asc}</option>
               <option value="desc">{t.sort.desc}</option>
             </select>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={t.sort.remove}
-              onClick={() => put(sorts.toSpliced(i, 1))}
-            >
+            <IconButton label={t.sort.remove} onClick={() => put(sorts.toSpliced(i, 1))}>
               <X size={16} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            </IconButton>
           </li>
         ))}
       </ul>
       {next ? (
         <div className="db-popover-foot">
-          <button
-            type="button"
-            className="button small ghost"
-            onClick={() => put([...sorts, { column: next.id, desc: false }])}
-          >
+          <Button small variant="ghost" onClick={() => put([...sorts, { column: next.id, desc: false }])}>
             <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
             {t.sort.add}
-          </button>
+          </Button>
         </div>
       ) : null}
     </>
@@ -407,23 +399,16 @@ export function Toolbar({
         </ToolPopover>
       ) : null}
       {editable ? (
-        <button
-          type="button"
-          className="icon-button db-undo"
-          aria-label={t.undo.button}
-          title={t.undo.keys}
-          disabled={!canUndo}
-          onClick={onUndo}
-        >
+        <IconButton className="db-undo" label={t.undo.button} title={t.undo.keys} disabled={!canUndo} onClick={onUndo}>
           <Undo2 size={16} strokeWidth={1.75} aria-hidden="true" />
-        </button>
+        </IconButton>
       ) : null}
       {status}
       {editable ? (
-        <button type="button" className="button small primary db-add" onClick={onAddRow} aria-label={t.addRow}>
+        <Button className="db-add" small variant="primary" onClick={onAddRow} aria-label={t.addRow}>
           <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
           <span className="db-tool-label">{t.addRow}</span>
-        </button>
+        </Button>
       ) : null}
     </div>
   )
@@ -456,10 +441,15 @@ export function TableSelect({
     ))
   return (
     <div className="db-field">
-      <label className="field-label" htmlFor={id}>
+      <label className="aina-label" htmlFor={id}>
         {t.newColumn.table}
       </label>
-      <select id={id} className="input select" value={value} onChange={(e) => onChange(e.currentTarget.value)}>
+      <select
+        id={id}
+        className="aina-input aina-select"
+        value={value}
+        onChange={(e) => onChange(e.currentTarget.value)}
+      >
         {databases.length > 1
           ? databases.map(([nodeId, title]) => {
               const tables = choices.filter((c) => c.nodeId === nodeId)
@@ -505,12 +495,12 @@ export function NewColumnForm({
         if (name.trim() && !clash) onSubmit({ name: name.trim(), type, ...(type === 'relation' ? { table } : {}) })
       }}
     >
-      <label className="field-label" htmlFor={`${id}-name`}>
+      <label className="aina-label" htmlFor={`${id}-name`}>
         {t.newColumn.name}
       </label>
       <input
         id={`${id}-name`}
-        className="input"
+        className="aina-input"
         value={name}
         maxLength={100}
         aria-invalid={clash || undefined}
@@ -519,12 +509,12 @@ export function NewColumnForm({
         onChange={(e) => setName(e.currentTarget.value)}
       />
       {clash ? (
-        <p className="field-error" id={`${id}-taken`} role="alert">
+        <p className="aina-error" id={`${id}-taken`} role="alert">
           {t.columnMenu.nameTaken(name.trim())}
         </p>
       ) : null}
       <fieldset className="db-types">
-        <legend className="field-label">{t.newColumn.type}</legend>
+        <legend className="aina-label">{t.newColumn.type}</legend>
         {columnTypes.map((x) => (
           <label key={x} className="db-type">
             <input
@@ -540,9 +530,9 @@ export function NewColumnForm({
         ))}
       </fieldset>
       {type === 'relation' ? <TableSelect choices={targets} value={table} onChange={setChosen} /> : null}
-      <button type="submit" className="button primary" disabled={!name.trim() || clash}>
+      <Button type="submit" variant="primary" disabled={!name.trim() || clash}>
         {t.newColumn.submit}
-      </button>
+      </Button>
     </form>
   )
 }

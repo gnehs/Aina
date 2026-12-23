@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -117,13 +118,13 @@ export function TimeMachine({ project, node }: { project: Project; node: TreeNod
                 if (!creating) void create()
               }}
             >
-              <label className="field-label" htmlFor="point-name">
+              <label className="aina-label" htmlFor="point-name">
                 {text.timeMachine.createLabel}
               </label>
               <div className="field-row">
                 <input
                   id="point-name"
-                  className="input"
+                  className="aina-input"
                   value={name}
                   maxLength={100}
                   placeholder={text.timeMachine.createPlaceholder}
@@ -132,9 +133,9 @@ export function TimeMachine({ project, node }: { project: Project; node: TreeNod
                     if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault()
                   }}
                 />
-                <button type="submit" className="button primary" disabled={creating}>
+                <Button type="submit" variant="primary" disabled={creating}>
                   {creating ? text.timeMachine.creating : text.timeMachine.create}
-                </button>
+                </Button>
               </div>
             </form>
           ) : null}
@@ -168,25 +169,24 @@ export function TimeMachine({ project, node }: { project: Project; node: TreeNod
                     </span>
                   </span>
                   <span className="point-actions">
-                    <button
-                      type="button"
-                      className="button small ghost"
+                    <Button
+                      small
+                      variant="ghost"
                       aria-label={`${node ? text.timeMachine.viewContent : text.timeMachine.view}：${pointTitle(p)}`}
                       onClick={() => (node ? openPast(project.id, node.id, p.id) : void view(p))}
                     >
                       <Eye size={14} strokeWidth={1.75} aria-hidden="true" />
                       {node ? text.timeMachine.viewContent : text.timeMachine.view}
-                    </button>
+                    </Button>
                     {mayRewind ? (
-                      <button
-                        type="button"
-                        className="button small"
+                      <Button
+                        small
                         aria-label={`${text.timeMachine.rewind}：${pointTitle(p)}`}
                         onClick={() => setConfirming(p)}
                       >
                         <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />
                         {text.timeMachine.rewind}
-                      </button>
+                      </Button>
                     ) : null}
                   </span>
                 </li>
@@ -206,20 +206,20 @@ export function TimeMachine({ project, node }: { project: Project; node: TreeNod
           }
         }}
       >
-        <AlertDialogBackdrop className="dialog-backdrop" />
-        <AlertDialogContent className="dialog confirm">
-          <AlertDialogTitle className="dialog-title">
+        <AlertDialogBackdrop className="aina-backdrop" />
+        <AlertDialogContent className="aina-dialog">
+          <AlertDialogTitle className="aina-dialog-title">
             {confirming ? text.timeMachine.confirmTitle(labelOf(confirming)) : ''}
           </AlertDialogTitle>
-          <AlertDialogDescription className="dialog-description">
+          <AlertDialogDescription className="aina-dialog-description">
             {text.timeMachine.confirmBody}
             <span className="dialog-reassure">{text.timeMachine.confirmUndo}</span>
           </AlertDialogDescription>
-          <div className="dialog-actions">
-            <AlertDialogClose className="button" autoFocus>
+          <div className="aina-inline" data-end="">
+            <AlertDialogClose className="aina-button" autoFocus>
               {text.timeMachine.confirmCancel}
             </AlertDialogClose>
-            <AlertDialogClose className="button primary" value="confirm">
+            <AlertDialogClose className="aina-button" data-variant="primary" value="confirm">
               {text.timeMachine.confirmOk}
             </AlertDialogClose>
           </div>
@@ -249,10 +249,10 @@ function PastTreeView({ project, viewing, onBack }: { project: Project; viewing:
   }
   return (
     <section aria-labelledby="past-title">
-      <button type="button" className="button ghost small" onClick={onBack}>
+      <Button variant="ghost" small onClick={onBack}>
         <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
         {text.timeMachine.back}
-      </button>
+      </Button>
       <h3 id="past-title" className="block-title past-title">
         {text.timeMachine.viewTitle(labelOf(point))}
       </h3>

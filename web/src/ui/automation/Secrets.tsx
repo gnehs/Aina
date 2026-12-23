@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import '../../styles/automation.css'
 import { KeyRound } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react'
@@ -72,8 +73,8 @@ export function Secrets({ of, manages = true }: { of: Project | 'me'; manages?: 
       <h2 id={`${id}-title`} className={projectId ? 'block-title' : undefined}>
         {projectId ? t.projectTitle : t.myTitle}
       </h2>
-      <p className="field-hint">{!manages ? t.memberHint : projectId ? t.projectHint : t.myHint}</p>
-      {manages ? <p className="field-hint">{t.risk}</p> : null}
+      <p className="aina-hint">{!manages ? t.memberHint : projectId ? t.projectHint : t.myHint}</p>
+      {manages ? <p className="aina-hint">{t.risk}</p> : null}
       {manages ? (
         secrets.length ? (
           <ul className="item-list" aria-labelledby={`${id}-title`}>
@@ -91,22 +92,12 @@ export function Secrets({ of, manages = true }: { of: Project | 'me'; manages?: 
                   <Uses secret={s} />
                 </span>
                 <span className="item-actions">
-                  <button
-                    type="button"
-                    className="button small"
-                    aria-label={t.editOf(s.name)}
-                    onClick={() => setEditing(s)}
-                  >
+                  <Button small aria-label={t.editOf(s.name)} onClick={() => setEditing(s)}>
                     {t.edit}
-                  </button>
-                  <button
-                    type="button"
-                    className="button small danger"
-                    aria-label={t.removeOf(s.name)}
-                    onClick={() => setRemoving(s)}
-                  >
+                  </Button>
+                  <Button small danger aria-label={t.removeOf(s.name)} onClick={() => setRemoving(s)}>
                     {t.remove}
-                  </button>
+                  </Button>
                 </span>
                 {editing !== 'new' && editing?.id === s.id ? (
                   <SecretForm secret={s} onSave={save} onClose={() => setEditing(null)} />
@@ -128,9 +119,9 @@ export function Secrets({ of, manages = true }: { of: Project | 'me'; manages?: 
         <SecretForm secret={null} onSave={save} onClose={() => setEditing(null)} />
       ) : (
         <div className="form-actions">
-          <button type="button" className="button small" onClick={() => setEditing('new')}>
+          <Button small onClick={() => setEditing('new')}>
             {t.add}
-          </button>
+          </Button>
         </div>
       )}
       <Confirm
@@ -215,19 +206,19 @@ function SecretForm({
   })
   const wrong = (name: string) =>
     problem?.field === name ? (
-      <small className="field-error" id={`${id}-problem`}>
+      <small className="aina-error" id={`${id}-problem`}>
         {problem.message}
       </small>
     ) : null
 
   return (
     <form className="token-form secret-form" onSubmit={(e) => void submit(e)} autoComplete="off">
-      <div className="field">
-        <label className="field-label" htmlFor={`${id}-name`}>
+      <div className="aina-field">
+        <label className="aina-label" htmlFor={`${id}-name`}>
           {t.name}
         </label>
         <input
-          className="input"
+          className="aina-input"
           required
           maxLength={64}
           autoComplete="off"
@@ -239,12 +230,12 @@ function SecretForm({
         />
         {wrong('name')}
       </div>
-      <div className="field">
-        <label className="field-label" htmlFor={`${id}-value`}>
+      <div className="aina-field">
+        <label className="aina-label" htmlFor={`${id}-value`}>
           {t.value}
         </label>
         <input
-          className="input mono"
+          className="aina-input mono"
           type="password"
           required={!secret?.readable}
           minLength={8}
@@ -256,12 +247,12 @@ function SecretForm({
         />
         {wrong('value')}
       </div>
-      <div className="field">
-        <label className="field-label" htmlFor={`${id}-sites`}>
+      <div className="aina-field">
+        <label className="aina-label" htmlFor={`${id}-sites`}>
           {t.sites}
         </label>
         <input
-          className="input"
+          className="aina-input"
           required
           autoComplete="off"
           autoCapitalize="none"
@@ -270,15 +261,15 @@ function SecretForm({
           placeholder="api.example.com"
           {...field('sites')}
         />
-        <small className="field-hint">{t.sitesHint}</small>
+        <small className="aina-hint">{t.sitesHint}</small>
         {wrong('sites')}
       </div>
-      <div className="field">
-        <label className="field-label" htmlFor={`${id}-place`}>
+      <div className="aina-field">
+        <label className="aina-label" htmlFor={`${id}-place`}>
           {t.place}
         </label>
         <select
-          className="input select"
+          className="aina-input aina-select"
           id={`${id}-place`}
           value={place}
           onChange={(e) => {
@@ -296,7 +287,7 @@ function SecretForm({
       {place === 'custom' ? (
         <div className="automation-row">
           <input
-            className="input mono"
+            className="aina-input mono"
             required
             maxLength={100}
             aria-label={t.header}
@@ -306,7 +297,7 @@ function SecretForm({
             {...field('header')}
           />
           <input
-            className="input mono"
+            className="aina-input mono"
             maxLength={50}
             aria-label={t.prefix}
             placeholder={t.prefix}
@@ -319,12 +310,10 @@ function SecretForm({
         </div>
       ) : null}
       <div className="form-actions">
-        <button type="submit" className="button primary" disabled={busy}>
+        <Button type="submit" variant="primary" disabled={busy}>
           {t.save}
-        </button>
-        <button type="button" className="button" onClick={onClose}>
-          {t.cancel}
-        </button>
+        </Button>
+        <Button onClick={onClose}>{t.cancel}</Button>
       </div>
     </form>
   )

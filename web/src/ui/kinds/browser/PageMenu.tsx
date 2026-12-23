@@ -139,14 +139,14 @@ export function PageMenu({
         for (const item of groups(pageMenu.getPayload()).flat()) if (item.value === value) item.run()
       }}
     >
-      <MenuContent<Spot> className="menu" align="start" sideOffset={2} finalFocus={returnTo} aria-label={t.label}>
+      <MenuContent<Spot> className="aina-menu" align="start" sideOffset={2} finalFocus={returnTo} aria-label={t.label}>
         {(state) =>
           groups(state.payload).map((group, i) => (
             <Fragment key={group[0]?.value}>
-              {i ? <MenuSeparator className="menu-separator" /> : null}
+              {i ? <MenuSeparator className="aina-menu-separator" /> : null}
               {group.map(({ value, icon: Icon, label, disabled }) => (
-                <MenuItem key={value} value={value} className="menu-item" disabled={disabled}>
-                  <MenuItemIcon className="menu-icon">
+                <MenuItem key={value} value={value} className="aina-menu-item" disabled={disabled}>
+                  <MenuItemIcon className="aina-menu-icon">
                     <Icon size={16} strokeWidth={1.75} />
                   </MenuItemIcon>
                   {label}

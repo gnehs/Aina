@@ -157,12 +157,12 @@ export async function connect(url: string, token: string): Promise<Client> {
 
 /** One at a time: closing a toast brings out the one behind it. */
 export async function dismissToasts(page: Page) {
-  const toasts = page.locator('.toast')
+  const toasts = page.locator('.aina-toast')
   const end = Date.now() + 10000
   while ((await toasts.count()) > 0) {
     assert(Date.now() < end, 'the toasts do not close')
     await page
-      .locator('.toast .toast-close')
+      .locator('.aina-toast > .aina-icon-button')
       .first()
       .click({ timeout: 500 })
       .catch(() => {})
