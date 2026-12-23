@@ -243,7 +243,7 @@ const projectKeyOf = (key: string) => (key.startsWith('p:') ? (key.slice(2) as P
 let drafts = 0
 
 /** Whose tab this is. Kept after logging out: the same person finds their unsaved text again. */
-let person: Me['username'] = null
+let person: Me['username'] | null = null
 
 /**
  * Someone else logged in to this tab. What it holds of the person before, unsaved text above all, is not

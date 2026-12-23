@@ -127,7 +127,7 @@ const toToken = (r: TokenRow): ScimTokenFacts => ({
   lastUsedAt: r.last_used_at,
 })
 
-/** Part of createAinaDb: the tables of migration aina 0008. */
+/** Part of createAinaDb: the identity service's tables. */
 export function createIdentityTables(db: Db, transaction: <T>(fn: () => T) => T) {
   const setMembers = (id: ScimGroupId, members: readonly ScimUserId[]) => {
     db.run('DELETE FROM scim_group_members WHERE group_id = ?', [id])

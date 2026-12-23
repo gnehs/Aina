@@ -29,13 +29,13 @@ import { createViewLinkTable } from './view-links'
 export type DisabledBy = 'admin' | 'idp'
 export type UserFacts = {
   readonly id: UserId
-  /** The login handle, lowercase. null only for accounts created before migration aina 0002. */
-  readonly username: string | null
+  /** The login handle, lowercase. */
+  readonly username: string
   /** Display name. */
   readonly name: string
   readonly isAdmin: boolean
   readonly disabled: boolean
-  /** Who disabled it. The identity service may only lift its own; null when enabled or from before 0008. */
+  /** Who disabled it, null when enabled. The identity service may only lift its own. */
   readonly disabledBy: DisabledBy | null
   /** IANA time zone, for example Asia/Taipei. */
   readonly timezone: string
@@ -47,8 +47,8 @@ export type LoginFacts = {
   readonly userId: UserId
   readonly device: string
   readonly ip: string | null
-  /** What opened it; null for logins from before it was recorded. */
-  readonly method: LoginMethod['kind'] | null
+  /** What opened it. */
+  readonly method: LoginMethod['kind']
   readonly createdAt: string
   readonly lastUsedAt: string
   readonly expiresAt: string
@@ -177,7 +177,7 @@ export type Subject = { readonly user: UserId } | { readonly agent: AgentId }
 
 type UserRow = {
   id: string
-  username: string | null
+  username: string
   name: string
   is_admin: number
   disabled_at: string | null
@@ -347,7 +347,7 @@ type LoginRow = {
   user_id: string
   device: string
   ip: string | null
-  method: LoginMethod['kind'] | null
+  method: LoginMethod['kind']
   created_at: string
   last_used_at: string
   expires_at: string
@@ -772,16 +772,15 @@ export function createAinaDb(db: Db) {
       return id
     },
 
-    /**
-     * Ends the account's logins that `method` opened, and those from before logins recorded their
-     * method, except `keep`. Returns how many ended.
-     */
+    /** Ends the account's logins that `method` opened, except `keep`. Returns how many ended. */
     deleteLoginsOpenedBy(userId: UserId, method: Exclude<LoginMethod, { kind: 'link' }>, keep: LoginId): number {
       const passkeyId = method.kind === 'passkey' ? method.passkeyId : null
-      return db.run(
-        'DELETE FROM logins WHERE user_id = ? AND id != ? AND (method IS NULL OR (method = ? AND passkey_id IS ?))',
-        [userId, keep, method.kind, passkeyId],
-      ).changes
+      return db.run('DELETE FROM logins WHERE user_id = ? AND id != ? AND method = ? AND passkey_id IS ?', [
+        userId,
+        keep,
+        method.kind,
+        passkeyId,
+      ]).changes
     },
 
     loginByHash(hash: string): LoginFacts | null {

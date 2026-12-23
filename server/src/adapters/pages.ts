@@ -337,7 +337,7 @@ ${ssoChoice(text.auth.createWithSso, ways, ['username', 'displayName'])}
 
 export function resetPage(
   action: string,
-  account: { readonly username: string | null; readonly displayName: string },
+  account: { readonly username: string; readonly displayName: string },
   ways: Ways,
   issues: readonly Issue[] = [],
   failure: string | null = null,
@@ -347,7 +347,7 @@ export function resetPage(
     `<h1 class="login-title">${esc(text.auth.resetTitle)}</h1>
 <p class="login-lead">${esc(text.auth.resetIntro(account.displayName))}</p>
 <form class="form" method="post" action="${esc(action)}" id="account-form">
-<input type="text" name="username" autocomplete="username" value="${esc(account.username ?? '')}" hidden readonly>
+<input type="text" name="username" autocomplete="username" value="${esc(account.username)}" hidden readonly>
 ${passwordChoice(text.auth.resetWithPassword, ways, issues)}
 ${passkeyChoice(text.auth.resetWithPasskey, ways, [])}
 ${ssoChoice(text.auth.resetWithSso, ways, [])}

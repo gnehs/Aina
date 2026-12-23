@@ -79,7 +79,7 @@ function ProfileSection() {
       workspace.setMe(updated)
       notify(text.settings.profileSaved, { type: 'success' })
       const { rpId, userHandle } = await api.call('account.security', {})
-      if (rpId && updated.username) await syncUserDetails(rpId, userHandle, updated.username, updated.displayName)
+      if (rpId) await syncUserDetails(rpId, userHandle, updated.username, updated.displayName)
     } catch (error) {
       reportFailure(error)
     } finally {
@@ -98,7 +98,7 @@ function ProfileSection() {
           <input
             className="input"
             id={`${id}-username`}
-            value={me.username ?? ''}
+            value={me.username}
             readOnly
             autoComplete="username"
             aria-describedby={`${id}-username-hint`}

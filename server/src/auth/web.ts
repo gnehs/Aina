@@ -182,7 +182,7 @@ export function createWebAuth(
       return registrationOptions(
         aina,
         rp,
-        { userId: found.user.id, username: found.user.username ?? found.user.id, displayName: found.user.name },
+        { userId: found.user.id, username: found.user.username, displayName: found.user.name },
         'reset',
         found.link.id,
       )

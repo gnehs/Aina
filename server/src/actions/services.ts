@@ -480,7 +480,7 @@ export function createServices(deps: ServiceDeps) {
     passkeyOptions(session: Session) {
       const user = aina.user(humanOf(session).userId) ?? fail.notFound()
       const passkeys = credentials.passkeys() ?? fail.notAllowed(text.rules.passkeysUnavailable)
-      return passkeys.options({ userId: user.id, username: user.username ?? user.id, displayName: user.name })
+      return passkeys.options({ userId: user.id, username: user.username, displayName: user.name })
     },
 
     async addPasskey(session: Session, response: unknown) {
