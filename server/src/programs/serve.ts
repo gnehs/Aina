@@ -23,6 +23,8 @@ export async function serveProgram<R extends RequestTable, E>(opts: {
 }) {
   let client: Socket | null = null
   let onDisconnect: (() => void) | null = null
+  /** Everything done for the one before has ended. The next one is heard only then. */
+  let ended = Promise.resolve()
   const send = (header: object, body?: Uint8Array) => client?.write(encodeFrame(header, body))
   const isAsked = (m: Readonly<Record<string, unknown>>) =>
     typeof m.id === 'number' && typeof m.name === 'string' && isObject(m.input)
@@ -46,8 +48,12 @@ export async function serveProgram<R extends RequestTable, E>(opts: {
   const server = createServer((socket) => {
     if (client) return socket.destroy()
     client = socket
+    const before = ended
     const read = frameReader<Parameters<typeof answer>[0]>(isAsked, (m, body) => void answer(m, Buffer.from(body)))
-    socket.on('data', (chunk: Buffer) => {
+    socket.on('data', async (chunk: Buffer) => {
+      await before
+      // Nothing is begun for one that left while it waited.
+      if (client !== socket) return
       try {
         read(chunk)
       } catch {
@@ -57,7 +63,10 @@ export async function serveProgram<R extends RequestTable, E>(opts: {
     socket.on('error', () => socket.destroy())
     socket.once('close', () => {
       client = null
-      void opts.onGone().then(() => onDisconnect?.())
+      ended = opts
+        .onGone()
+        .catch((e) => opts.log(`ending: ${e instanceof Error ? e.message : String(e)}`))
+        .then(() => onDisconnect?.())
     })
   })
   await new Promise<void>((done, reject) => {
