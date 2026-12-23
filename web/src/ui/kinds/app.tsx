@@ -10,6 +10,7 @@ import { Alone } from './Alone'
 import { addressOf, frameAllow, frameMessage, frameSandbox } from './app/address'
 import { OpenLink, useChoosing } from './app/parts'
 import { Request } from './app/Request'
+import { reachedBy } from './app/reach'
 import { type Linked, linkedRequest, requestIn, type Standing, standingOf } from './app/standing'
 import { type Opened, useAppState, useOpened, type Version } from './app/store'
 
@@ -110,7 +111,12 @@ function Stage({ store, project, developer, owner }: Opened) {
       ) : null}
       {src ? (
         // A new version and another preview are each a new frame, so nothing of the one before stays.
-        <Frame key={`${src} ${preview?.buildId ?? app.live?.buildId}`} src={src} title={title} />
+        <Frame
+          // And when the owner agrees to a site or takes one back, since its headers then differ.
+          key={`${src} ${preview?.buildId ?? app.live?.buildId} ${reachedBy(app, preview ?? app.versions.find((v) => v.live) ?? null)}`}
+          src={src}
+          title={title}
+        />
       ) : standing === 'template' ? (
         <Template project={project.name} title={title} />
       ) : (

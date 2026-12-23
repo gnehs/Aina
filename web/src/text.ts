@@ -458,6 +458,16 @@ export const text = {
           : d.before !== null && d.number < d.before
             ? `把「${name}」回到第 ${d.number} 版`
             : `把「${name}」的第 ${d.number} 版上線`,
+      appSites: (d: {
+        title: string
+        agreed: readonly string[]
+        withdrawn: readonly string[]
+        how: 'chosen' | 'deleted'
+      }) => {
+        if (d.how === 'deleted') return `「${d.title}」刪除了，不再能連到 ${d.withdrawn.join('、')}`
+        if (d.agreed.length) return `同意「${d.title}」連到 ${d.agreed.join('、')}`
+        return `收回「${d.title}」連到 ${d.withdrawn.join('、')} 的同意`
+      },
       appAccess: (d: {
         title: string
         from: string
@@ -1734,6 +1744,34 @@ export const text = {
       moreTitle: '訪客還看不到新加的資料',
       moreBody: '這個 APP 多用了一些資料，或開始存自己的檔案。你看過、同意之後，有連結的人才看得到。',
       moreLook: '看看是哪些',
+    },
+    sites: {
+      title: '外部網站',
+      asks: '它要連到這些外部網站',
+      warning: 'APP 讀得到的資料和檔案，都能送到這些網站。打開的人登入過這些網站的話，APP 也可能用他的身分送出請求。',
+      agreed: '已同意',
+      notAgreed: '還沒同意',
+      unused: '已同意，目前的版本沒有用到',
+      ownerDecides: '要由專案擁有者同意，APP 才連得到。',
+      agree: '同意',
+      agreeOf: (site: string) => `同意連到 ${site}`,
+      agreeTitle: (site: string) => `讓 APP 連到 ${site}？`,
+      agreeAndPublish: '同意並上線',
+      publishWithout: '上線，先不連',
+      withdraw: '收回',
+      withdrawOf: (site: string) => `收回連到 ${site} 的同意`,
+      withdrawTitle: (site: string) => `不讓 APP 連到 ${site}？`,
+      withdrawBody:
+        '新打開的畫面馬上連不到。已經開著的畫面下一次讀寫資料時會重新載入，在那之前仍然連得到，要立刻停掉就關掉它。',
+      visitors: '有連結的人打開時，也讓它連到這些網站',
+      /** Beside one that visitors do not reach, among others that they do. */
+      notGiven: '訪客還連不到',
+      moreTitle: '訪客還連不到新加的網站',
+      moreBody: (sites: readonly string[]) =>
+        `APP 現在也會連到 ${sites.join('、')}。你看過、決定要不要勾選之後，這則提示就會消失。`,
+      visitorsNone: '訪客打開時，APP 不能連到外部網站。',
+      visitorsSome: (sites: readonly string[]) => `訪客打開時，APP 可以連到 ${sites.join('、')}。`,
+      visitorsChange: '更改訪客能連的網站',
     },
     errorMeta: (n: number | null, times: number, when: string) =>
       [n === null ? null : `第 ${n} 版`, `${times} 次`, when].filter(Boolean).join(' · '),
