@@ -259,7 +259,7 @@ try {
     await page.keyboard.press('Enter')
     const moved = page.locator('.files-row').filter({ hasText: '牆上的照片' })
     await moved.getByText('APP「相片牆」的資料夾').waitFor({ state: 'attached' })
-    await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
+    // The pane is still open from the step before: it stays as the person left it.
     await page.getByText('這個 APP 可以新增、改名和刪除裡面的檔案。').waitFor()
     await shot(page, 'library')
     const icons = await checkIconsOpaque(page)
