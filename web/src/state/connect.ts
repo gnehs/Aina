@@ -1,53 +1,39 @@
 import { useSyncExternalStore } from 'react'
+import { plainCode, shownCode } from '../../../server/src/core/connect'
 
 /**
- * An agent's link is /connect#WDJB-MJHT. The code sits after '#', so it is sent nowhere; it is taken out
- * of the address as soon as it is read, and kept in this tab for as long as logging in takes, a trip to
- * an identity service included.
+ * A request to be connected has an address of its own, /connect/WDJB-MJHT, and the code is kept nowhere
+ * else: a reload, logging in, a trip to an identity service and another browser all lead to the same
+ * request. /connect itself is only where a code is typed.
  */
 export const connectPath = '/connect'
-const codeKey = 'aina-connect-code'
+
+export const isConnectPage = (path: string): boolean => path === connectPath || path.startsWith(`${connectPath}/`)
+
+export function codeInAddress(): string | null {
+  if (!location.pathname.startsWith(`${connectPath}/`)) return null
+  const given = location.pathname.slice(connectPath.length + 1)
+  try {
+    return decodeURIComponent(given).slice(0, 40) || null
+  } catch {
+    return given.slice(0, 40)
+  }
+}
 
 const listeners = new Set<() => void>()
-/** Where the browser keeps nothing, the code still lasts until the page goes. */
-let code: string | null = null
 
-const stored = (): string | null => {
-  try {
-    return sessionStorage.getItem(codeKey)
-  } catch {
-    return null
-  }
-}
-const store = (value: string | null) => {
-  try {
-    if (value === null) sessionStorage.removeItem(codeKey)
-    else sessionStorage.setItem(codeKey, value)
-  } catch {
-    // Storage can be blocked; the person then types the code.
-  }
-}
-
-export function setConnectCode(next: string | null) {
-  code = next
-  store(next)
+/** To the address of the request a person typed the code of, however they typed it. */
+export function goToConnect(typed: string) {
+  history.pushState(null, '', `${connectPath}/${shownCode(plainCode(typed))}`)
   for (const l of listeners) l()
 }
 
-const readAddress = () => {
-  if (location.pathname !== connectPath) return
-  const given = location.hash.slice(1)
-  if (!given) return
-  history.replaceState(history.state, '', location.pathname + location.search)
-  setConnectCode(given.slice(0, 40))
-}
-code = stored()
-readAddress()
-// Another link opened in this tab changes nothing but what is after '#'.
-window.addEventListener('hashchange', readAddress)
-
 const subscribe = (l: () => void) => {
   listeners.add(l)
-  return () => listeners.delete(l)
+  window.addEventListener('popstate', l)
+  return () => {
+    listeners.delete(l)
+    window.removeEventListener('popstate', l)
+  }
 }
-export const useConnectCode = (): string | null => useSyncExternalStore(subscribe, () => code)
+export const useConnectCode = (): string | null => useSyncExternalStore(subscribe, codeInAddress)

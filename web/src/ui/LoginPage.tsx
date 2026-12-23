@@ -11,7 +11,7 @@ import {
   passwordLogin,
   startSso,
 } from '../api/auth'
-import { connectPath } from '../state/connect'
+import { isConnectPage } from '../state/connect'
 import { clearSsoFailure, ssoFailure, ssoFailureText } from '../state/sso'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
@@ -164,7 +164,7 @@ export default function LoginPage() {
           <p className="entry-lead" role="status">
             {text.signIn.expired}
           </p>
-        ) : location.pathname === connectPath ? (
+        ) : isConnectPage(location.pathname) ? (
           <p className="entry-lead">{text.connect.logInFirst}</p>
         ) : null}
         {methods === null ? (

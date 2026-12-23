@@ -1,4 +1,12 @@
-import type { ApprovedAgent, ConnectAnswer, ConnectClaim, ConnectDesk, Connection } from '../core/connect'
+import {
+  type ApprovedAgent,
+  type ConnectAnswer,
+  type ConnectClaim,
+  type ConnectDesk,
+  type Connection,
+  plainCode,
+  shownCode,
+} from '../core/connect'
 import type { AgentId, TokenId, UserId } from '../core/ids'
 import { verifies, withQuery } from '../core/oauth'
 import { isPast } from '../core/time'
@@ -33,9 +41,6 @@ function newCode(): string {
   }
   return code
 }
-const shownCode = (code: string) => `${code.slice(0, 4)}-${code.slice(4)}`
-/** However it was typed: small letters, spaces, no dash. */
-const plainCode = (typed: string) => typed.toUpperCase().replace(/[^A-Z]/g, '')
 
 /**
  * One party for the limits. A network hands out IPv6 by the /64, so everything in one is one party:

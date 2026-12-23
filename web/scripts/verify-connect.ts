@@ -95,8 +95,8 @@ function startServer(): { proc: ChildProcess; setupLink: Promise<string> } {
 }
 
 const consoleErrors: string[] = []
-/** Every address a browser asked for and every Referer it sent. */
-const requested: string[] = []
+/** Every Referer a browser sent. */
+const referers: string[] = []
 
 async function open(browser: Browser, opts: { scheme?: 'light' | 'dark'; mobile?: boolean } = {}): Promise<Page> {
   const mobile = opts.mobile ?? false
@@ -116,9 +116,7 @@ async function open(browser: Browser, opts: { scheme?: 'light' | 'dark'; mobile?
     if (!EXPECTED_HTTP.test(m.text())) consoleErrors.push(`${m.type()}: ${m.text()}`)
   })
   page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
-  page.on('request', (r) =>
-    requested.push(new URL(r.url()).pathname + new URL(r.url()).search, r.headers().referer ?? ''),
-  )
+  page.on('request', (r) => referers.push(r.headers().referer ?? ''))
   return page
 }
 
@@ -165,6 +163,8 @@ async function call<T>(page: Page, name: string, input: unknown): Promise<T> {
   assert(r.ok, `${name}: ${JSON.stringify(r.error)}`)
   return r.value as T
 }
+
+const codeAt = (page: Page): string => new URL(page.url()).pathname.split('/connect/')[1] ?? ''
 
 /** An agent with a shell. `prompt` is all it was given. */
 function agentWith(prompt: string, home: string, shell: 'sh' | 'zsh') {
@@ -289,7 +289,7 @@ try {
     codes.push(asked.code)
     await guest.goto(asked.link)
     await guest.getByText('登入後就能確認要不要連接 AI 夥伴').waitFor()
-    assert(guest.url() === `${BASE}/connect`, `the code is out of the address: ${guest.url()}`)
+    assert(guest.url() === asked.link, `the request has its own address: ${guest.url()}`)
     await guest.getByLabel('帳號名稱').fill(ANN.username)
     await guest.getByLabel('密碼').fill(ANN.password)
     await guest.getByRole('button', { name: '登入', exact: true }).click()
@@ -297,6 +297,13 @@ try {
     await guest.getByText(asked.code, { exact: true }).waitFor()
     await guest.getByText('和 AI 夥伴給你的代碼不一樣，就不要連接').waitFor()
     await guest.getByText('名字和系統是 AI 夥伴自己回報的').waitFor()
+    assert(guest.url() === asked.link, `still there after logging in: ${guest.url()}`)
+
+    const elsewhere = await open(browser)
+    await elsewhere.context().addCookies(await guest.context().cookies())
+    await elsewhere.goto(guest.url())
+    await elsewhere.getByText(asked.code, { exact: true }).waitFor()
+    await elsewhere.context().close()
   })
 
   await step('確認頁只有誰、代碼、名稱和一句話；到期日收在「更多」', async () => {
@@ -476,14 +483,26 @@ try {
     codes.push(asked.code)
     const page = await open(browser)
     await page.context().addCookies(await ann.context().cookies())
+    const theirs = heading(page).filter({ hasText: '小幫手 on Codex 想連到你的 Aina' })
+    const gone = heading(page).filter({ hasText: '找不到這個申請' })
     await page.goto(`${BASE}/connect`)
     await page.getByLabel('代碼').fill('BBBB-BBBB')
     await page.getByRole('button', { name: '繼續' }).click()
-    await heading(page).filter({ hasText: '找不到這個申請' }).waitFor()
+    await gone.waitFor()
+    assert(page.url() === `${BASE}/connect/BBBB-BBBB`, `at the address of what was typed: ${page.url()}`)
     await shot(page, 'gone')
     await page.getByLabel('代碼').fill(asked.code.toLowerCase().replace('-', ' '))
     await page.getByRole('button', { name: '繼續' }).click()
-    await heading(page).filter({ hasText: '小幫手 on Codex 想連到你的 Aina' }).waitFor()
+    await theirs.waitFor()
+    assert(page.url() === asked.link, `at the request's address: ${page.url()}`)
+    await page.goBack()
+    await gone.waitFor()
+    await page.goForward()
+    await theirs.waitFor()
+    await page.reload()
+    await theirs.waitFor()
+    await page.goto(`${BASE}/connect`)
+    await heading(page).filter({ hasText: '確認 AI 夥伴的連接' }).waitFor()
     await page.context().close()
   })
 
@@ -559,7 +578,7 @@ try {
     await ann.goto(authorize(await register('遠方的工具', far), far))
     await heading(ann).filter({ hasText: '遠方的工具 想連到你的 Aina' }).waitFor()
     await inEveryLight('tool-long')
-    codes.push(await ann.evaluate(() => sessionStorage.getItem('aina-connect-code') ?? ''))
+    codes.push(codeAt(ann))
 
     const clientId = await register('Rakazo', redirect)
     await ann.goto(authorize(clientId, redirect))
@@ -568,7 +587,8 @@ try {
     await ann.getByText(`127.0.0.1:${tool.port}`, { exact: true }).waitFor()
     await ann.getByText('不是你剛剛按「連接」的工具，就不要同意').waitFor()
     assert((await ann.getByText('代碼', { exact: false }).count()) === 0, 'no code to compare')
-    codes.push(await ann.evaluate(() => sessionStorage.getItem('aina-connect-code') ?? ''))
+    codes.push(codeAt(ann))
+    const itsAddress = ann.url()
     await inEveryLight('tool-confirm')
 
     await connect.click()
@@ -599,7 +619,7 @@ try {
     const listed = JSON.stringify(await client.callTool({ name: 'list_projects', arguments: {} }))
     assert(listed.includes(TRAVEL) && !listed.includes(MONEY), 'it reaches what an agent reaches')
     await client.close()
-    await ann.goto(`${BASE}/connect`)
+    await ann.goto(itsAddress)
     await heading(ann).filter({ hasText: 'Rakazo 連上了' }).waitFor()
     tool.stop(true)
   })
@@ -613,14 +633,15 @@ try {
     writeFileSync(clockFile, String(10 * 60_000))
     await ann.getByRole('button', { name: '連接', exact: true }).click()
     await heading(ann).filter({ hasText: '找不到這個申請' }).waitFor()
+    assert(ann.url() === asked.link, `said at that address: ${ann.url()}`)
     const told = await late.step('wait')
     assert(told.includes('expired_token'), `told: ${told}`)
   })
 
-  await step('代碼不在任何請求的網址、Referer 和伺服器紀錄裡', async () => {
+  await step('代碼不在伺服器紀錄裡，也沒有跟著 Referer 送到別的網站', async () => {
     assert(codes.length === 8 && codes.every(Boolean), `${codes.length} codes`)
     for (const code of codes) {
-      assert(!requested.some((r) => r.includes(code)), `${code} was in an address or a Referer`)
+      assert(!referers.some((r) => r.includes(code) && !r.startsWith(`${BASE}/`)), `${code} left in a Referer`)
       assert(!serverLog.includes(code), `${code} was in the server's log`)
     }
   })

@@ -549,7 +549,7 @@ export function createHttpApp(deps: {
       device_code: r.secret,
       user_code: r.code,
       verification_uri: page,
-      verification_uri_complete: `${page}#${r.code}`,
+      verification_uri_complete: `${page}/${r.code}`,
       expires_in: r.expiresInMs / 1000,
       interval: r.intervalMs / 1000,
     })
@@ -675,8 +675,7 @@ export function createHttpApp(deps: {
       return fail('temporarily_unavailable', text.connect.busy(Math.max(1, Math.ceil(r.retryAfterMs / 1000))))
     }
     c.header('cache-control', 'no-store')
-    // The code sits after '#', which no browser sends: it stays out of logs and of the Referer.
-    return c.redirect(`${issuer}/connect#${r.code}`, 302)
+    return c.redirect(`${issuer}/connect/${r.code}`, 302)
   })
 
   /** A person's own browser and an agent's token open files the same way; the project decides. */
