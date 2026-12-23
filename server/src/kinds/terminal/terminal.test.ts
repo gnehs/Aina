@@ -7,7 +7,7 @@ import type { Outcome } from '../../core/errors'
 import { type RequestName, TerminalFailure } from '../../terminal/protocol'
 import { codeOf, desk, messageOf, type State, until, valueIn } from '../../testing/fake-terminal'
 import { cleanupTempDirs } from '../../testing/tmp'
-import { createWorld, type TestUser } from '../../testing/world'
+import { createWorld, someSweeps, type TestUser } from '../../testing/world'
 
 afterEach(cleanupTempDirs)
 
@@ -65,7 +65,7 @@ describe('who may use the terminal', () => {
     for (const take of ['role', 'project', 'agent'] as const) {
       const { w, run, program, project, bob, agent } = await desk()
       const { id } = valueIn(await run('sleep 60'))
-      await Bun.sleep(1_100)
+      await someSweeps()
       expect(program.stopped()).toEqual([])
       if (take === 'role') w.aina.aina.setGrant({ agent: agent.id }, project, 'use', bob.id)
       else if (take === 'project') await w.ok(bob.session, 'members.leave', { projectId: project })
@@ -123,7 +123,7 @@ describe('what a project runs ends with', () => {
       const running = () => program.calls.filter((c) => c.name === 'stop_project').length
       await run('sleep 60')
       await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 })
-      await Bun.sleep(1_100)
+      await someSweeps()
       expect(running()).toBe(0)
       await end(d)
       await until(() => running() > 0)
@@ -133,7 +133,7 @@ describe('what a project runs ends with', () => {
       await until(() => running() > before)
       program.tell({ event: 'usage', value: { project, memoryMb: 0, diskMb: 1 } })
       const after = running()
-      await Bun.sleep(1_200)
+      await someSweeps()
       expect(running()).toBe(after)
       w.close()
     }, 10_000)
@@ -142,7 +142,7 @@ describe('what a project runs ends with', () => {
   test('the login that opened a shell', async () => {
     const { w, as, bob, program } = await desk()
     const { id } = valueIn(await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 })) as { id: string }
-    await Bun.sleep(1_100)
+    await someSweeps()
     expect(program.stopped()).toEqual([])
     await w.ok(bob.session, 'account.logout', {})
     await until(() => program.stopped().includes(id))
@@ -160,7 +160,7 @@ describe('what a project runs ends with', () => {
     const { id } = valueIn(await run('sleep 60'))
     await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 })
     const stops = program.calls.filter((c) => c.name === 'stop_project').length
-    await Bun.sleep(1_200)
+    await someSweeps()
     expect(program.calls.filter((c) => c.name === 'stop_project').length).toBe(stops)
     expect(program.stopped()).not.toContain(id)
     w.close()
@@ -492,7 +492,7 @@ describe('what is written down', () => {
     db.run('DROP TRIGGER full')
     for (const end = Date.now() + 6_000; (await ended()).length < 2 && Date.now() < end; ) await Bun.sleep(50)
     expect((await ended()).sort()).toEqual(['echo boom', 'sleep 60'])
-    await Bun.sleep(1_200)
+    await someSweeps()
     await w.aina.terminal.tidy()
     expect((await ended()).length).toBe(2)
     expect(codeOf(await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 }))).toBe('ok')

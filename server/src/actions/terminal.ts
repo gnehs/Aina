@@ -172,6 +172,7 @@ export type TerminalDeps = {
   /** Whether a project has a working folder. */
   readonly hasFolder: (project: ProjectId) => boolean
   readonly log: (message: string) => void
+  readonly sweepMs?: number | undefined
 }
 
 /** What each failure of the program is called, to whoever asked. */
@@ -1290,7 +1291,7 @@ export function createTerminal(deps: TerminalDeps) {
       })
     }
   }
-  const timer = link ? setInterval(sweep, 1000) : null
+  const timer = link ? setInterval(sweep, deps.sweepMs ?? 1000) : null
   timer?.unref()
 
   /** From here on nothing asks the databases anything: no viewer is told and no end is written down. */

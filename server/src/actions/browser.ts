@@ -215,6 +215,7 @@ export type BrowserDeps = {
   readonly on: () => boolean
   readonly told: () => Told
   readonly log: (message: string) => void
+  readonly sweepMs?: number | undefined
 }
 export type NotReady = keyof typeof text.browser.notReady
 
@@ -1337,7 +1338,7 @@ export function createBrowser(deps: BrowserDeps) {
       }
     }
   }
-  const timer = link ? setInterval(sweep, 1000) : null
+  const timer = link ? setInterval(sweep, deps.sweepMs ?? 1000) : null
   timer?.unref()
 
   /** Deletes the logins of people who are no longer in the project, or whose project is gone: they could not clear them themselves. */

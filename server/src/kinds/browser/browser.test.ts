@@ -6,7 +6,7 @@ import type { Link } from '../../browser/link'
 import { type BrowserEvent, BrowserFailure, type RequestName, type TabInfo } from '../../browser/protocol'
 import type { Outcome } from '../../core/errors'
 import { cleanupTempDirs } from '../../testing/tmp'
-import { createWorld, type TestAgent, type TestUser } from '../../testing/world'
+import { createWorld, someSweeps, type TestAgent, type TestUser } from '../../testing/world'
 
 /** Left open, one would go on asking its databases every few seconds, also once their folder is gone. */
 const worlds: ReturnType<typeof createWorld>[] = []
@@ -578,7 +578,7 @@ describe('watching live', () => {
     expect(viewer?.holds()).toBe(true)
     await w.ok(ann.session, 'members.remove', { projectId: project, userId: bob.id })
     expect(viewer?.holds()).toBe(false)
-    await Bun.sleep(1300)
+    await someSweeps()
     expect(theirs.ended()).toBeGreaterThan(0)
     expect(theirs.lastWord()).toBe('not_allowed')
     w.close()

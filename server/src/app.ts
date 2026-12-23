@@ -142,6 +142,8 @@ export type SiteOptions = {
   freeBytes?: (dir: string) => number
   /** How much of the server people without an account may take. Tests give less. */
   guestBudget?: GuestBudget
+  /** How often the browser and the terminal check that who runs something still may. Tests check more often. */
+  sweepMs?: number
   /** How the live databases are opened. Only tests give their own, which does not wait for the disk. */
   openDb?: typeof openDb | undefined
 }
@@ -378,6 +380,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     on: () => settings.value('browser.on'),
     told: toldTo('browser'),
     log: (message) => console.warn(message),
+    sweepMs: site.sweepMs,
   })
   const git = createGitRoutes(apps)
   const terminal = createTerminal({
@@ -406,6 +409,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     told: toldTo('terminal'),
     hasFolder: (id) => existsSync(join(paths.workspaces, id)),
     log: (message) => console.error(message),
+    sweepMs: site.sweepMs,
   })
   const ownNow = () => everyOwnName(env, siteNames())
   const outbound = createOutbound({

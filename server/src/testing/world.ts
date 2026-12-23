@@ -50,12 +50,15 @@ function siteOf({ origins, sso, fileLimits = {}, ...rest }: WorldOptions): SiteO
   }
 }
 
+/** Long enough for the terminal and the browser to have looked after what runs a few times. */
+export const someSweeps = () => Bun.sleep(250)
+
 /**
  * Real Aina minus the network: a temp data dir with real aina.db, data.db and log.db files, the real
  * gate, committer and outbox. Sessions come from the same auth functions the adapters use.
  */
 export function createWorld(dir: string = tempDir('aina-world'), options: WorldOptions = {}) {
-  const site = { openDb: quickDb, ...siteOf(options) }
+  const site = { openDb: quickDb, sweepMs: 50, ...siteOf(options) }
   let aina: Aina = openAina(dir, site)
   const web: Via = { kind: 'web' }
 
