@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { join } from 'node:path'
-import { loadMigrations, migrate, srcRoot } from '../../migrations/migrate'
-import { openDb } from '../../store/sqlite'
-import { cleanupTempDirs, tempDir } from '../../testing/tmp'
+import { cleanupTempDirs } from '../../testing/tmp'
 import { createWorld } from '../../testing/world'
 import type { DocBlock } from './blocks'
 import { blockMarkdown, documentMarkdown, parseMarkdown, renumbered } from './markdown'
@@ -222,36 +219,6 @@ describe('an edit that reaches into the space between blocks', () => {
     expect((await read()).blocks.map((b) => b.id)).toEqual(['a', 'b', 'c'])
     w.close()
   })
-})
-
-test('upgrading gives items and headings without text the Markdown they have now', () => {
-  const all = loadMigrations(srcRoot, 'project')
-  const db = openDb(join(tempDir(), 'data.db'))
-  migrate(
-    db,
-    all.filter((m) => m.set !== 'project.doc' || m.version < 3),
-    () => 'unused',
-  )
-  const rows: [DocBlock, string][] = [
-    [li('a', ''), '*'],
-    [n('b', '', 12), '12.'],
-    [block('c', 'heading', '', { level: 2 }), '##'],
-    [p('d', '*'), '\\*'],
-    [n('e', '字'), '1. 字'],
-  ]
-  for (const [b, md] of rows)
-    db.run('INSERT INTO _aina_doc_blocks (node_id, block_id, pos, content, md, _rev) VALUES (?, ?, ?, ?, ?, 1)', [
-      'nd_d',
-      b.id,
-      b.id,
-      JSON.stringify(b),
-      md,
-    ])
-  migrate(db, all, () => 'copy')
-  expect(db.all<{ md: string }>('SELECT md FROM _aina_doc_blocks ORDER BY block_id').map((r) => r.md)).toEqual(
-    rows.map(([b]) => blockMarkdown(b)),
-  )
-  db.close()
 })
 
 test('random docs: writing back is no change, and an edit changes only the block it names', async () => {

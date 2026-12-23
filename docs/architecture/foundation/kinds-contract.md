@@ -143,9 +143,9 @@ CREATE TABLE _aina_doc_blocks (
 
 指到一張表的動作都收 `table`：名稱或編號。資料庫只有一張表時可以省略；有好幾張又省略會退回並列出名稱。APP 省略時一律是建立時的第一張，編號由節點編號算出來（`firstTableId`）。
 
-新節點由 `load.ts` 的 `initDatabase` 寫入第一張表、預設的三欄和一個檢視；在這個種類做好之前建立的節點由 migration `0002_first_columns.sql` 補上一樣的內容，所以每個資料庫都至少有一欄和一個檢視。
+新節點由 `load.ts` 的 `initDatabase` 寫入第一張表、預設的三欄和一個檢視，所以每個資料庫都至少有一欄和一個檢視。
 
-測試在 `kinds/database/` 的 `*.test.ts`（關聯和檔案在 `links.test.ts`，檢視在 `views.test.ts`，資料表在 `tables.test.ts`，移轉在 `upgrade.test.ts`），瀏覽器情境是 `web/scripts/verify-database.ts`、`verify-database-2.ts` 和 `verify-database-tables.ts`，一萬列的時間用 `server/src/testing/database-bench.ts` 量，裝滿時最慢的請求用 `server/src/testing/database-limits-bench.ts` 量。各種上限和理由在 rationale 第 154 條。
+測試在 `kinds/database/` 的 `*.test.ts`（關聯和檔案在 `links.test.ts`，檢視在 `views.test.ts`，資料表在 `tables.test.ts`），瀏覽器情境是 `web/scripts/verify-database.ts`、`verify-database-2.ts` 和 `verify-database-tables.ts`，一萬列的時間用 `server/src/testing/database-bench.ts` 量，裝滿時最慢的請求用 `server/src/testing/database-limits-bench.ts` 量。各種上限和理由在 rationale 第 154 條。
 
 ## 檔案庫 `files`
 

@@ -1,4 +1,4 @@
--- 一列是一個「網頁」節點。跟著專案一起倒回，所以上線的是哪一版也會一起回去。
+-- 一列是一個「APP」節點。跟著專案一起倒回，所以上線的是哪一版也會一起回去。
 CREATE TABLE _aina_apps (
   node_id TEXT PRIMARY KEY,
   dir     TEXT NOT NULL,                         -- repo 裡的 apps/<dir>/，建立後不改

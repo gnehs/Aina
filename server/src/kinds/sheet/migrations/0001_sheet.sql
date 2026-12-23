@@ -1,5 +1,5 @@
 -- 試算表（決定 15-9）：格子綁穩定的列欄編號，位置由每個分頁的列、欄配置算出。
--- 每張表除了 _aina_sheet_calc 和 _aina_sheet_calc_state，都是受追蹤的表：每一列是一個版本單位。
+-- 除了標明是衍生的表，都是受追蹤的表：每一列是一個版本單位。
 
 CREATE TABLE _aina_sheet_tabs (                  -- 工作表
   node_id  TEXT NOT NULL,
@@ -16,8 +16,17 @@ CREATE TABLE _aina_sheet_layout (                -- 一個軸一列：編號由�
   tab_id  TEXT NOT NULL,
   axis    TEXT NOT NULL CHECK (axis IN ('row', 'col')),
   ids     TEXT NOT NULL,                         -- JSON：[[起始編號, 連續幾個], …]
-  next    INTEGER NOT NULL,                      -- 下一個可用的編號
   _rev    INTEGER NOT NULL,
+  PRIMARY KEY (node_id, tab_id, axis)
+);
+
+-- 衍生的表：列欄編號的下一個可用值。不和配置放在一起：撤銷會把配置整列寫回舊的，編號就會被再用一次，
+-- 舊編號上留著的列高、欄寬和隱藏會套到新插入的列。撤銷不會動這張，它只會往前。
+CREATE TABLE _aina_sheet_ids (
+  node_id TEXT NOT NULL,
+  tab_id  TEXT NOT NULL,
+  axis    TEXT NOT NULL CHECK (axis IN ('row', 'col')),
+  next    INTEGER NOT NULL,                      -- 這個軸從來沒用過的最小編號
   PRIMARY KEY (node_id, tab_id, axis)
 );
 
@@ -86,4 +95,15 @@ CREATE TABLE _aina_sheet_calc (
 CREATE TABLE _aina_sheet_calc_state (
   node_id TEXT PRIMARY KEY,
   rev     INTEGER NOT NULL
+);
+
+-- 每個開著的試算表畫面最後一批寫成功的修改。網路斷在回應的路上時，畫面不知道有沒有寫成功，只能重送；
+-- 重送的那一批在這裡找得到，就不會再寫一次，也不會被自己的寫入退回。衍生的表：不記錄、不撤銷。
+CREATE TABLE _aina_sheet_screens (
+  node_id TEXT NOT NULL,
+  screen  TEXT NOT NULL,                         -- 畫面自己產生的隨機編號
+  batch   INTEGER NOT NULL,                      -- 最後寫成功的是第幾批
+  rev     INTEGER NOT NULL,                      -- 那一批的版本
+  current INTEGER NOT NULL CHECK (current IN (0, 1)), -- 寫成功時，那個畫面有沒有漏看別人的修改
+  PRIMARY KEY (node_id, screen)
 );

@@ -1,10 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
-import { join } from 'node:path'
 import type { Session } from '../../core/actor'
 import type { NodeKind } from '../../core/kinds'
-import { loadMigrations, migrate, srcRoot } from '../../migrations/migrate'
-import { openDb } from '../../store/sqlite'
-import { cleanupTempDirs, tempDir } from '../../testing/tmp'
+import { cleanupTempDirs } from '../../testing/tmp'
 import { createWorld } from '../../testing/world'
 
 afterEach(cleanupTempDirs)
@@ -149,66 +146,4 @@ test('reading a doc with embeds and writing it back leaves no record, whoever do
     expect(whole.ok && whole.change).toBeFalsy()
   }
   w.close()
-})
-
-test('upgrading takes the titles out of stored embeds, their search entries and the change log', () => {
-  const dir = tempDir()
-  const upgradeOf = (kind: 'project' | 'log', set: string) => {
-    const all = loadMigrations(srcRoot, kind)
-    return { before: all.filter((m) => m.set !== set || m.version === 1), all }
-  }
-  const content = (title?: string) =>
-    JSON.stringify({
-      id: 'e1',
-      type: 'embed',
-      props: { kind: 'sheet', target: 'nd_1', view: 'v', ...(title === undefined ? {} : { title }) },
-      children: [],
-    })
-  const paragraph = JSON.stringify({ id: 'p1', type: 'paragraph', content: [{ type: 'text', text: SECRET }] })
-  const md = `![${SECRET}](aina://sheet/nd_1?view=v)`
-
-  const data = openDb(join(dir, 'data.db'))
-  const project = upgradeOf('project', 'project.doc')
-  migrate(data, project.before, () => 'unused')
-  const put = 'INSERT INTO _aina_doc_blocks (node_id, block_id, pos, content, md, _rev) VALUES (?, ?, ?, ?, ?, 7)'
-  data.run(put, ['nd_d', 'e1', 'a', content(SECRET), md])
-  data.run(put, ['nd_d', 'p1', 'b', paragraph, SECRET])
-  for (const id of ['e1', 'p1'])
-    data.run('INSERT INTO _aina_fts (body, tbl, row_key, node_id) VALUES (?, ?, ?, ?)', [
-      SECRET,
-      '_aina_doc_blocks',
-      JSON.stringify(['nd_d', id]),
-      'nd_d',
-    ])
-  migrate(data, project.all, () => 'copy')
-  expect(data.all('SELECT block_id, content, md, _rev FROM _aina_doc_blocks ORDER BY block_id')).toEqual([
-    { block_id: 'e1', content: content(), md: '![](aina://sheet/nd_1?view=v)', _rev: 7 },
-    { block_id: 'p1', content: paragraph, md: SECRET, _rev: 7 },
-  ])
-  expect(data.all('SELECT row_key FROM _aina_fts')).toEqual([{ row_key: '["nd_d","p1"]' }])
-  data.close()
-
-  const log = openDb(join(dir, 'log.db'))
-  const logs = upgradeOf('log', 'log')
-  migrate(log, logs.before, () => 'unused')
-  log.run(
-    `INSERT INTO changes (id, kind, rev, at, actor, actor_key, via, action, reason_is_claim, group_id)
-     VALUES ('chg_1', 'content', 7, '2026-12-01', '{}', 'user:u', '{}', 'doc.put_blocks', 0, 'g')`,
-  )
-  const row = (c: string, m: string) => JSON.stringify({ node_id: 'nd_d', block_id: 'e1', pos: 'a', content: c, md: m })
-  const add = 'INSERT INTO change_rows (change_id, seq, tbl, row_key, node_id, rev, before, after) VALUES '
-  log.run(`${add} ('chg_1', 0, '_aina_doc_blocks', '["nd_d","e1"]', 'nd_d', 7, NULL, ?)`, [row(content(SECRET), md)])
-  log.run(`${add} ('chg_1', 1, '_aina_doc_blocks', '["nd_d","e1"]', 'nd_d', 7, ?, ?)`, [
-    row(content(SECRET), md),
-    row(paragraph, SECRET),
-  ])
-  log.run(`${add} ('chg_1', 2, '_aina_nodes', '["nd_1"]', 'nd_1', 7, ?, NULL)`, [JSON.stringify({ title: SECRET })])
-  migrate(log, logs.all, () => 'copy')
-  const clean = row(content(), '![](aina://sheet/nd_1?view=v)')
-  expect(log.all('SELECT before, after FROM change_rows ORDER BY seq')).toEqual([
-    { before: null, after: clean },
-    { before: clean, after: row(paragraph, SECRET) },
-    { before: JSON.stringify({ title: SECRET }), after: null },
-  ])
-  log.close()
 })
