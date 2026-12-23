@@ -1,17 +1,10 @@
 import { Download, Eye, FolderInput, Pencil, RotateCcw, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { contentUrl } from '../../api/address'
 import { api } from '../../api/client'
 import type { Project } from '../../domain'
 import { actorName } from '../../state/feedback'
-import {
-  type AppFolder,
-  beginEdit,
-  contentUrl,
-  type FileInfo,
-  type FileUsage,
-  type FileVersion,
-  library,
-} from '../../state/files'
+import { type AppFolder, beginEdit, type FileInfo, type FileUsage, type FileVersion, library } from '../../state/files'
 import { text } from '../../text'
 import { absoluteTime, fileSize, relativeTime } from '../format'
 import { Field } from '../main/Details'
@@ -32,7 +25,7 @@ type Props = {
   rows: readonly Row[]
   files: readonly FileInfo[]
   known: readonly string[]
-  usage: FileUsage
+  usage: FileUsage | null
   apps: ReadonlyMap<string, AppFolder>
   readOnly: boolean
   trash: boolean
@@ -49,10 +42,14 @@ export function FileDetails(props: Props) {
       <>
         <dl className="details-fields">
           <Field label={text.files.field.contents}>{text.files.count(files.length)}</Field>
-          <Field label={text.files.field.usage}>
-            {text.files.usageOf(fileSize(usage.usedBytes), fileSize(usage.maxProjectBytes))}
-          </Field>
-          <Field label={text.files.field.limit}>{text.files.limitOf(fileSize(usage.maxFileBytes))}</Field>
+          {usage ? (
+            <>
+              <Field label={text.files.field.usage}>
+                {text.files.usageOf(fileSize(usage.usedBytes), fileSize(usage.maxProjectBytes))}
+              </Field>
+              <Field label={text.files.field.limit}>{text.files.limitOf(fileSize(usage.maxFileBytes))}</Field>
+            </>
+          ) : null}
         </dl>
         <p className="muted details-hint">{text.files.nothingSelected}</p>
       </>
@@ -131,7 +128,7 @@ export function FileDetails(props: Props) {
             <Field label={text.files.field.folder}>{single.folder || text.files.top}</Field>
             <Field label={trash ? text.files.field.deleted : text.files.field.updated}>
               <When at={(trash && single.deletedAt) || single.updatedAt} />
-              {trash ? null : <span className="muted">{actorName(single.updatedBy)}</span>}
+              {trash || !single.updatedBy ? null : <span className="muted">{actorName(single.updatedBy)}</span>}
             </Field>
           </>
         ) : null}
@@ -195,7 +192,8 @@ function Versions({ project, file, readOnly }: { project: Project; file: FileInf
                   ) : null}
                 </span>
                 <span className="muted">
-                  {fileSize(v.size)} · <When at={v.at} /> · {actorName(v.by)}
+                  {fileSize(v.size)} · <When at={v.at} />
+                  {v.by ? ` · ${actorName(v.by)}` : null}
                 </span>
               </span>
               <a

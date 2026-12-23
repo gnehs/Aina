@@ -21,6 +21,7 @@ import { text } from '../../text'
 import { IconPickerBody } from '../IconPicker'
 import { ProjectIcon } from '../icons'
 import { DeleteProject } from './DeleteProject'
+import { ProjectLinks } from './links'
 import { Confirm, type GrantRole, RoleSelect } from './parts'
 
 type Listing = Output<'members.list'>
@@ -223,6 +224,8 @@ export default function ShareDialog({
           )}
           {owner ? <AddMember projectId={project.id} disabled={busy} onAdded={reload} /> : null}
         </section>
+
+        {owner ? <ProjectLinks project={project} open={open} /> : null}
 
         <section className="share-section" aria-labelledby="share-agents">
           <h2 id="share-agents" className="share-title">

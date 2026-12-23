@@ -1,6 +1,7 @@
 import './doc/doc.css'
 import { ImagePlus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { contentUrl } from '../../api/address'
 import type { FileInfo } from '../../state/files'
 import { type Shown, useShown } from '../../state/past'
 import { useWorkspace } from '../../state/workspace'
@@ -8,7 +9,7 @@ import { text } from '../../text'
 import { imageBlockFor, textOf } from './doc/blocks'
 import { DocEditor, jumpToBlock } from './doc/DocEditor'
 import { ImageSettings, PendingPictures, PicturePicker, PictureSettings } from './doc/images'
-import { addPictures, contentPath, sizeOf, usePendingPictures } from './doc/pictures'
+import { addPictures, sizeOf, usePendingPictures } from './doc/pictures'
 import type { DocEditor as Editor } from './doc/schema'
 import { type DocSession, newId, type OpenClash } from './doc/session'
 import { pastSession, sessionFor, statusText } from './doc/sessions'
@@ -99,6 +100,7 @@ function Doc({ shown }: { shown: Shown }) {
   usePolling(at ? null : session)
   const state = useSyncExternalStore(session.subscribe, session.snapshot)
   const jump = useWorkspace((s) => s.jump)
+  const guest = useWorkspace((s) => s.guest)
   const root = useRef<HTMLDivElement>(null)
   const [editor, setEditor] = useState<Editor | null>(null)
   const [picking, setPicking] = useState<{ after: string | null } | null>(null)
@@ -150,7 +152,7 @@ function Doc({ shown }: { shown: Shown }) {
   }
   const upload = (files: File[], after: string | null) => addPictures({ projectId, nodeId, session }, files, after)
   const choose = async (file: FileInfo, after: string | null) => {
-    const size = await sizeOf(contentPath(projectId, file.id, file.version))
+    const size = await sizeOf(contentUrl(projectId, file.id, file.version))
     session.insert(imageBlockFor(newId(), file.id, file.version, size), after)
   }
   return (
@@ -172,7 +174,7 @@ function Doc({ shown }: { shown: Shown }) {
               </button>
             ) : null}
           </p>
-        ) : at ? null : (
+        ) : at || guest ? null : (
           <p className="doc-status">{text.doc.readOnly}</p>
         )}
         {editable ? (

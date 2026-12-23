@@ -2,13 +2,14 @@
 import { Button, Dialog, DialogClose, Field, FileDrop, Form, Inline, Input, RadioGroup } from '@aina/ui'
 import { ImageOff, SlidersHorizontal } from 'lucide-react'
 import { createContext, useContext, useEffect, useState } from 'react'
+import { contentUrl } from '../../../api/address'
 import type { ProjectId } from '../../../domain'
 import { type FileInfo, refreshLibrary, useHeldLibrary, useLibrary } from '../../../state/files'
 import { useRoute } from '../../../state/router'
 import { dropUploads, retryUploads, type Upload } from '../../../state/uploads'
 import { text } from '../../../text'
 import { parseStoredImage } from './blocks'
-import { contentPath, PICTURE_TYPES, sizeOf } from './pictures'
+import { PICTURE_TYPES, sizeOf } from './pictures'
 import type { DocEditor } from './schema'
 
 const t = text.doc.image
@@ -53,6 +54,38 @@ function roomOf({ previewWidth, naturalWidth, naturalHeight }: ImageBlock['props
   return { width, height: Math.max(1, Math.round((width * naturalHeight) / naturalWidth)) }
 }
 
+/** A picture that does not load is asked for again after each of these: the server can be busy, or away for a moment. */
+const AGAIN_MS = [3_000, 6_000, 12_000, 24_000, 48_000]
+
+function Picture({ src, alt, width, height }: { src: string; alt: string; width?: number; height?: number }) {
+  const [failures, setFailures] = useState(0)
+  const [turn, setTurn] = useState(0)
+  const [seen, setSeen] = useState(false)
+  useEffect(() => {
+    const wait = AGAIN_MS[failures - 1]
+    if (wait === undefined) return
+    const timer = setTimeout(() => setTurn(failures), wait)
+    return () => clearTimeout(timer)
+  }, [failures])
+  const failed = failures > 0 && !seen
+  return (
+    <>
+      {failed ? <Quiet words={failures > AGAIN_MS.length ? t.gone : t.again} /> : null}
+      <img
+        key={turn}
+        src={src}
+        alt={alt}
+        width={width}
+        height={height}
+        draggable={false}
+        hidden={failed}
+        onLoad={() => setSeen(true)}
+        onError={() => setFailures(failures + 1)}
+      />
+    </>
+  )
+}
+
 /**
  * The version of a library file the block names, or a quiet line when there is none to show. Never the
  * file's name.
@@ -68,7 +101,6 @@ function Shown({ projectId, block, editor }: { projectId: ProjectId; block: Imag
   const library = useLibrary(projectId)
   const file = library.status === 'ready' ? library.files.find((f) => f.id === at?.fileId) : undefined
   const [asked, setAsked] = useState('')
-  const [failed, setFailed] = useState('')
   const unknown = library.status === 'ready' && !file
   // One uploaded a moment ago by someone else is not in a list read before: ask once more before saying so.
   useEffect(() => {
@@ -79,11 +111,11 @@ function Shown({ projectId, block, editor }: { projectId: ProjectId; block: Imag
   const editable = editor.isEditable
   const { width, height } = roomOf(block.props)
   const loading = library.status === 'loading' || (unknown && asked !== block.props.url)
-  if (!loading && (!file || failed === block.props.url)) return <Quiet words={t.gone} />
+  if (!loading && !file) return <Quiet words={t.gone} />
   const newer = file && file.version > at.version ? file.version : null
   const takeNewVersion = async (version: number) => {
     const url = `aina://file/${at.fileId}/${version}`
-    const size = await sizeOf(contentPath(projectId, at.fileId, version))
+    const size = await sizeOf(contentUrl(projectId, at.fileId, version))
     editor.updateBlock(block.id, { props: { url, naturalWidth: undefined, naturalHeight: undefined, ...size } })
   }
   return (
@@ -91,13 +123,12 @@ function Shown({ projectId, block, editor }: { projectId: ProjectId; block: Imag
       {loading ? (
         <div className="doc-image-room" style={{ width, aspectRatio: height ? `${width} / ${height}` : undefined }} />
       ) : (
-        <img
-          src={contentPath(projectId, at.fileId, at.version)}
+        <Picture
+          key={block.props.url}
+          src={contentUrl(projectId, at.fileId, at.version)}
           alt={block.props.name || block.props.caption || t.untitled}
           width={width}
           height={height}
-          draggable={false}
-          onError={() => setFailed(block.props.url)}
         />
       )}
       {editable && newer ? (
@@ -190,7 +221,7 @@ export function PicturePicker({
                   onClose()
                 }}
               >
-                <img src={contentPath(projectId, f.id, f.version)} alt="" loading="lazy" />
+                <img src={contentUrl(projectId, f.id, f.version)} alt="" loading="lazy" />
               </button>
             </li>
           ))}

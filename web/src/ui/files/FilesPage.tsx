@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { folderProblem, nameProblem } from '../../../../server/src/core/filename'
+import { contentUrl } from '../../api/address'
 import '../../styles/files.css'
 import { canSeeHistory, isReadOnly, type Project } from '../../domain'
 import { notify } from '../../state/feedback'
@@ -24,7 +25,6 @@ import {
   type AppFolder,
   baseOf,
   beginEdit,
-  contentUrl,
   type Edit,
   type FileInfo,
   inFolder,
@@ -118,6 +118,7 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
   const [merge, setMerge] = useState<Merge | null>(null)
   const [renaming, setRenaming] = useState<(Renaming & { readonly edit: Edit }) | null>(null)
   const details = useDetails()
+  const guest = useWorkspace((s) => s.guest)
 
   const flat = trash || isFiltered(filter)
   const rows = useMemo(
@@ -390,24 +391,27 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
           </div>
         ) : null}
       </div>
-      <DetailsPanel>
-        <FileDetails
-          project={project}
-          rows={selected}
-          files={files}
-          known={tags}
-          usage={state.usage}
-          apps={apps}
-          readOnly={readOnly}
-          trash={trash}
-          actions={actions}
-        />
-      </DetailsPanel>
+      {guest ? null : (
+        <DetailsPanel>
+          <FileDetails
+            project={project}
+            rows={selected}
+            files={files}
+            known={tags}
+            usage={state.usage}
+            apps={apps}
+            readOnly={readOnly}
+            trash={trash}
+            actions={actions}
+          />
+        </DetailsPanel>
+      )}
       <RowActions
         apps={apps}
         rowsOf={menuRows}
         readOnly={readOnly}
         trash={trash}
+        details={!guest}
         history={canSeeHistory(project)}
         onAction={act}
       />
@@ -495,12 +499,14 @@ function RowActions({
   rowsOf,
   readOnly,
   trash,
+  details,
   history,
   onAction,
 }: {
   apps: ReadonlyMap<string, AppFolder>
   rowsOf: (key: string | undefined) => readonly Row[]
   readOnly: boolean
+  details: boolean
   history: boolean
   trash: boolean
   onAction: (value: string) => void
@@ -558,7 +564,7 @@ function RowActions({
               {!readOnly && !trash && only?.kind === 'file' && importable(only.name)
                 ? item('import', text.imports.fromLibrary, FileInput)
                 : null}
-              {item('details', text.files.details, PanelRight)}
+              {details ? item('details', text.files.details, PanelRight) : null}
               {history && only?.kind === 'file' && !trash ? item('history', text.history.title, History) : null}
               {readOnly || trash ? null : (
                 <>

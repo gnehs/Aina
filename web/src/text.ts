@@ -1020,6 +1020,7 @@ export const text = {
     },
     links: {
       unseen: '看不到',
+      noAccess: '無權限',
       unseenWhy: '這一欄連到的資料表看不到：可能已刪除，或你沒有權限。復原它之後，連好的列會回來。',
       none: '沒有連到任何一列。',
       changeThere: (table: string, column: string) => `這是「${table}」連過來的，要改請到那裡的「${column}」。`,
@@ -1261,6 +1262,7 @@ export const text = {
       hint: '圖片在別的網站上，這裡不直接載入。點了會在新分頁打開。',
       unsafe: '這個圖片網址不能打開',
       gone: '這張圖片現在看不到',
+      again: '圖片還沒讀到，等一下會再試',
       newer: '有新版',
       elsewhere: '這張圖片在別的專案，請重新上傳',
       purged: '這張圖片的檔案已經不在檔案庫，請重新上傳',
@@ -1818,6 +1820,46 @@ export const text = {
     addedNotice: (by: string, project: string) => `${by}把你加進了「${project}」`,
     addedNoticeBody: (role: string) => `你的角色是「${role}」。不想參加的話，在專案的「成員與分享」可以離開。`,
     addedNoticeAck: '知道了',
+  },
+
+  /** View links, as the owner makes and closes them. */
+  links: {
+    title: '檢視連結',
+    lead: '有連結的人不用帳號就能看，不能改。',
+    menu: '檢視連結…',
+    dialogTitle: (name: string) => `「${name}」的檢視連結`,
+    pageShows:
+      '有連結的人不用帳號就能看這一頁和它底下的頁面，包括以後加的、移進來的和從垃圾桶救回來的。連到其他頁面的內容不會顯示。',
+    projectTitle: '分享整個專案',
+    projectShows: '看得到所有頁面，包括以後加的和從垃圾桶救回來的。APP、瀏覽器和終端機只顯示名稱。',
+    also: '資料庫裡隱藏的欄位和篩掉的列也看得到，頁面用到的檔案可以下載。',
+    library: '也顯示專案的「檔案」',
+    libraryHint: '裡面每個檔案都能看和下載',
+    create: '建立連結',
+    whole: '整個專案',
+    withLibrary: '含「檔案」',
+    urlOf: (name: string) => `「${name}」的連結`,
+    copy: '複製',
+    close: '關閉連結',
+    closeOf: (name: string) => `關閉「${name}」的連結`,
+    closed: '連結已關閉，拿到的人都不能再看',
+    loading: '讀取中…',
+    done: '完成',
+  },
+
+  /** What someone with a view link reads. */
+  guest: {
+    closed: '這個連結打不開',
+    closedBody: '可能已經關閉，或網址不完整。',
+    busy: '請等一下',
+    empty: '這裡還沒有內容',
+    pages: '頁面',
+    openPages: '打開頁面清單',
+    closePages: '關閉頁面清單',
+    under: (title: string) => `「${title}」底下的頁面`,
+    notShown: { app: '這裡看不到 APP', browser: '這裡看不到瀏覽器', terminal: '這裡看不到終端機' } as Partial<
+      Record<NodeKind, string>
+    >,
   },
 
   reason: {

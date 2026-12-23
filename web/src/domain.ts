@@ -22,7 +22,11 @@ export const isRestorable = (k: string) => (RESTORABLE_KINDS as readonly string[
 export const isNodeKind = (k: string): k is NodeKind => (NODE_KINDS as readonly string[]).includes(k)
 
 export type Me = Output<'account.me'>
-export type Project = Output<'projects.list'>['projects'][number]
+/** As much of a project as the screens use. A view link says no more than this of the one it shows. */
+export type Project = Pick<
+  Output<'projects.list'>['projects'][number],
+  'id' | 'name' | 'icon' | 'role' | 'lifecycle' | 'memberAgents' | 'draft'
+>
 export type RestorePoint = Output<'timemachine.list_restore_points'>['points'][number]
 export type Change = Output<'history.list_changes'>['changes'][number]
 export type Login = Output<'account.list_logins'>['logins'][number]

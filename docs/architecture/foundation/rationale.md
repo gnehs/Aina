@@ -703,7 +703,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 693. **APP 的原始碼經過 `apps.start`：放範本，再疊上給定的檔案，一次推進去。** 紀錄的理由由呼叫的人給。不新增上線的路。
 694. **測試 `createWorld()` 不會多出範例專案。** 只有呼叫 `account.start` 才建。畫面的 verify 腳本用 `removeSamples` 在建帳號後刪掉，回到原本的起點。
 
-**檢視連結（決定 34）**
+### 檢視連結（決定 34）
 
 610. **檢視連結和 APP 連結的訪客是同一個型別 `Visitor`，分成 `app` 和 `link` 兩種。** 原本檢視連結的訪客是 `Actor` 的一種 `guest`，走一般的 `Session`。這樣每個用到擁有者的地方都要記得排除他，漏一個就會用到擁有者的權限或名額，和第 459 條說的一樣。改成 `Visitor` 之後，`Gate.open`、`invoke` 和 `principalOf` 都收不到他。`link` 這一種只帶專案和連結的編號，看得到什麼由 `Gate.visit` 每次從 `view_links` 那一列讀，不會和資料庫裡的不一致。
 611. **兩種訪客能呼叫的讀取是兩份名單（`visitorReads.app` 和 `visitorReads.link`），不合併。** APP 的名單有 SQL 和試算表公式，要用子程序；檢視連結的畫面用不到。檢視連結的名單有 `doc.blocks`、`database.rows` 這些給 Aina 自己畫面用的動作，回傳的內容沒有替 APP 想過。`shared.get` 只在檢視連結的名單裡，不是一般的動作，所以前端的型別從另一個 `LinkContract` 拿。

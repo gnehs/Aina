@@ -65,11 +65,14 @@ export function CopyField({
   value,
   copyLabel,
   multiline = false,
+  labelled = false,
 }: {
   label: string
   value: string
   copyLabel: string
   multiline?: boolean
+  /** What is beside it already says what the value is, to those who see it. */
+  labelled?: boolean
 }) {
   const id = useId()
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
@@ -83,7 +86,7 @@ export function CopyField({
   const select = (e: { currentTarget: HTMLInputElement | HTMLTextAreaElement }) => e.currentTarget.select()
   return (
     <div className="copy-field">
-      <label className="field-label" htmlFor={id}>
+      <label className={labelled ? 'visually-hidden' : 'field-label'} htmlFor={id}>
         {label}
       </label>
       <div className="copy-row">

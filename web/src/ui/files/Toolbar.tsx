@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react'
 import { useState } from 'react'
+import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { useMediaQuery } from '../hooks'
 import { type Family, type Filter, noFilter, type Sort, type SortKey } from './rows'
@@ -74,6 +75,7 @@ export function Toolbar({
   // Phones have no folder picker; the button would open an ordinary one that finds nothing.
   const coarse = useMediaQuery('(pointer: coarse)')
   const active = (filter.family ? 1 : 0) + filter.tags.length
+  const guest = useWorkspace((s) => s.guest)
 
   const more = (value: string) => {
     if (value === 'folder') folder.open()
@@ -213,7 +215,7 @@ export function Toolbar({
         </MenuContent>
       </Menu>
 
-      {trash ? null : (
+      {trash || guest ? null : (
         <>
           <Menu onAction={more}>
             <MenuTrigger className="button ghost files-tool" aria-label={text.files.more}>

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { Opening } from '../../../server/src/actions/starters'
 import type { SampleKind } from '../../../server/src/core/starters'
 import { ApiError, actAs, api, onSignedOut } from '../api/client'
-import type { ChangeReceipt, Input } from '../api/contract'
+import type { ChangeReceipt, Input, Output } from '../api/contract'
 import {
   childrenOf,
   descendantIds,
@@ -32,6 +32,8 @@ export type WorkspaceState = {
   readonly status: 'booting' | 'signed-out' | 'offline' | 'ready'
   /** Set when a login that was working stopped, so the login page can say why. */
   readonly expired: boolean
+  /** Opened from a view link: nobody is logged in, and there is one project, as much of it as the link shows. */
+  readonly guest: boolean
   readonly me: Me | null
   readonly projects: readonly Project[]
   readonly trees: Readonly<Record<string, TreeState>>
@@ -59,6 +61,7 @@ const readExpanded = (): string[] => {
 let state: WorkspaceState = {
   status: 'booting',
   expired: false,
+  guest: false,
   me: null,
   projects: [],
   trees: {},
@@ -308,6 +311,18 @@ export const workspace = {
     } catch (error) {
       set({ status: failureOf(error).code === 'unauthenticated' ? 'signed-out' : 'offline' })
     }
+  },
+
+  /** What a view link shows now, in place of what it showed before. */
+  showShared(r: Output<'shared.get'>) {
+    const { projectId: id, name, icon } = r
+    const project: Project = { id, name, icon, role: 'view', lifecycle: 'active', memberAgents: false, draft: null }
+    const nodes = r.tree.map((n) => nodeFromWire(r.projectId, n))
+    set({
+      guest: true,
+      projects: [project],
+      trees: { [r.projectId]: { status: 'ready', basis: r.basis, nodes } },
+    })
   },
 
   async signOut() {
