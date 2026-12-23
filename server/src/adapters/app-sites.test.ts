@@ -35,7 +35,11 @@ let live: string
 
 const browser = (u: TestUser) => visitor(s, s.world.login(u.id))
 const app = () => overview(s.world, ann.session, project, page)
-const newest = async () => (await app()).versions[0]?.buildId ?? ''
+/** The newest version. A rewind leaves one to be built: a person's look only starts that, an agent's waits for it. */
+const newest = async () => {
+  const { versions } = await overview(s.world, s.world.agentSession(agent), project, page)
+  return versions[0]?.buildId ?? ''
+}
 /** Pushes a version that declares these sites, unless the repo already says so. What the build said. */
 async function push(sites: readonly string[]) {
   await repo.git('pull', '-q', '--rebase')
