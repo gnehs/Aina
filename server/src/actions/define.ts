@@ -113,6 +113,8 @@ export type ProjectContext<M extends Mode = Mode, R extends Role = Role> = {
   readonly view: ReadView
   readonly meta: WriteMeta
   readonly services: ProjectServices
+  /** null when it came another way than over HTTP. */
+  readonly from: RequestFrom | null
 }
 
 export type PlatformAction<
@@ -137,6 +139,8 @@ export type RequestFrom = {
   readonly headers: Headers
   /** Who the connection is with: the browser, or the last proxy before Aina. */
   readonly connection: string | null
+  /** Where this request opened Aina, for an address handed back to the caller. */
+  readonly site: string
 }
 
 export type AccountContext = {

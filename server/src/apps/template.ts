@@ -262,7 +262,7 @@ npm 套件最多 ${packageLimits.packages} 個（含它們用到的）、壓縮�
    要讓人邊看邊改時，在 \`~/app/apps/<名稱>\` 跑 \`aina-dev\`，再請他打開 \`get_app\` 的 \`devUrl\`。存檔後他的畫面馬上更新，資料只能讀。改了 \`aina.json\` 要先 push 才算數。設定都是平台的，不要另外寫 \`vite.config\`。
 3. 用 MCP 的 \`get_app\` 看版本、建置錯誤，和 APP 執行時的錯誤。
 4. 自己先試。主人允許你用瀏覽器時，\`browser_open\` 的 \`app\` 填 \`{ "nodeId": "這個 APP 的編號", "version": "preview" }\`，用 \`browser_read\` 看畫面，用 \`browser_devtools\` 看主控台和請求。錯誤的位置是 repo 裡的檔案和行號。有錯就回到第 2 步。
-5. 完成後用 \`request_app_publish\` 請人上線，寫清楚改了什麼。上線一定要由人按。
+5. 完成後用 \`request_app_publish\` 請人上線，寫清楚改了什麼，把回應的 \`url\` 交給使用者。上線一定要由人按。
 
 平台建置時不檢查型別，所以推送前先跑 \`bun run typecheck\`。在自己的電腦上要先 \`pnpm install\`。在 \`~/app\` 只用現成的套件時不用；\`git pull\` 之後多了別人加的套件才要。
 `

@@ -38,7 +38,8 @@ export const requestPublish = defineAction({
   mutates: true,
   input: z.object({ ...target, note: z.string().trim().min(1).max(1000) }),
   example: { projectId: exampleProject, nodeId: exampleNode, note: '新增一欄合計，手機上改成卡片' },
-  run: ({ handle, meta, services }, input) => services.apps.requestPublish(handle, meta, input.nodeId, input.note),
+  run: ({ handle, meta, services, from }, input) =>
+    services.apps.requestPublish(handle, meta, input.nodeId, input.note, from?.site ?? null),
 })
 
 export const ignoreRequest = defineAction({

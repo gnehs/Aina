@@ -1,6 +1,7 @@
 import { AinaIcon, Button, IconButton } from '@aina/ui'
 import './app/app.css'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { linkAnswered, useRoute } from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { copyText } from '../clipboard'
@@ -9,7 +10,7 @@ import { Alone } from './Alone'
 import { addressOf, frameAllow, frameMessage, frameSandbox } from './app/address'
 import { OpenLink, useChoosing } from './app/parts'
 import { Request } from './app/Request'
-import { requestIn, type Standing, standingOf } from './app/standing'
+import { type Linked, linkedRequest, requestIn, type Standing, standingOf } from './app/standing'
 import { type Opened, useAppState, useOpened, type Version } from './app/store'
 
 export { ahead } from './app/store'
@@ -37,6 +38,8 @@ function Stage({ store, project, developer, owner }: Opened) {
     void revision
     void store.load()
   }, [store, revision])
+  const route = useRoute()
+  const ask = route.name === 'node' ? route.ask : undefined
 
   if (!app) {
     return (
@@ -56,6 +59,8 @@ function Stage({ store, project, developer, owner }: Opened) {
   const standing = standingOf(app, developer)
   const broken = developer && !app.building && app.latest !== null && !app.latest.ok
   const asked = owner ? requestIn(app) : undefined
+  const linked =
+    ask === undefined ? null : linkedRequest(app, ask, { archived: project.lifecycle === 'retired', owner })
   const openToOthers = () => {
     store.say({ firstLive: false, toAccess: true })
     details.setOpen(true)
@@ -63,6 +68,13 @@ function Stage({ store, project, developer, owner }: Opened) {
 
   return (
     <div className="app-stage">
+      {linked && ask !== undefined ? (
+        <Bar words={linkedWords(linked, ask)}>
+          <IconButton label={t.dismiss} onClick={linkAnswered}>
+            <AinaIcon name="close" />
+          </IconButton>
+        </Bar>
+      ) : null}
       {asked?.requested ? (
         <Request
           asked={asked}
@@ -118,6 +130,21 @@ function Stage({ store, project, developer, owner }: Opened) {
       {choosing.dialogs}
     </div>
   )
+}
+
+function linkedWords(linked: Linked, asked: number): string {
+  switch (linked.state) {
+    case 'replaced':
+    case 'passed':
+      return t.linked[linked.state](asked, linked.by)
+    case 'unknown':
+      return t.linked.unknown(asked, linked.by)
+    case 'archived':
+    case 'notOwner':
+      return t.linked[linked.state]
+    default:
+      return t.linked[linked.state](asked)
+  }
 }
 
 /** One line above the app, only when there is something to say. */

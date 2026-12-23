@@ -3,7 +3,8 @@ import type { NodeId, ProjectId, RestorePointId } from '../domain'
 
 export type Route =
   | { name: 'home' }
-  | { name: 'project'; projectId: ProjectId }
+  /** `draft`: came by the address an agent hands out to have its draft turned on. */
+  | { name: 'project'; projectId: ProjectId; draft?: true }
   | NodeRoute
   | FilesRoute
   | { name: 'automation'; projectId: ProjectId }
@@ -11,6 +12,7 @@ export type Route =
 /**
  * `tableId`: the table of a database to show. Left out: the one last looked at.
  * With `at`, the node as that restore point has it, whether or not it is in the tree now.
+ * `ask`: came by the address an agent hands out to have that version of an app put live.
  */
 export type NodeRoute = {
   name: 'node'
@@ -18,6 +20,7 @@ export type NodeRoute = {
   nodeId: NodeId
   tableId?: string
   at?: RestorePointId
+  ask?: number
 }
 
 /** A project's file library. `folder` is '' at the top; `fileId` is the file open in the preview. */
@@ -75,12 +78,14 @@ export function parseRoute(path: string, search = ''): Route {
     if (parts[2] === 'n' && parts[3]) {
       const tableId = query.get('table')
       const at = query.get('at')
+      const ask = Number(query.get('ask'))
       return {
         name: 'node',
         projectId,
         nodeId: parts[3] as NodeId,
         ...(tableId ? { tableId } : {}),
         ...(at ? { at: at as RestorePointId } : {}),
+        ...(Number.isInteger(ask) && ask > 0 ? { ask } : {}),
       }
     }
     if (parts[2] === 'files') {
@@ -90,7 +95,7 @@ export function parseRoute(path: string, search = ''): Route {
       })
     }
     if (parts[2] === 'automation') return automationRoute(projectId)
-    return { name: 'project', projectId }
+    return { name: 'project', projectId, ...(query.has('draft') ? { draft: true } : {}) }
   }
   return { name: 'home' }
 }
@@ -153,11 +158,12 @@ function pathOf(route: Route): string {
     case 'home':
       return '/'
     case 'project':
-      return `/p/${encodeURIComponent(route.projectId)}`
+      return `/p/${encodeURIComponent(route.projectId)}${route.draft ? '?draft' : ''}`
     case 'node': {
       const query = new URLSearchParams({
         ...(route.tableId ? { table: route.tableId } : {}),
         ...(route.at ? { at: route.at } : {}),
+        ...(route.ask ? { ask: String(route.ask) } : {}),
       }).toString()
       return `/p/${encodeURIComponent(route.projectId)}/n/${encodeURIComponent(route.nodeId)}${query && `?${query}`}`
     }
@@ -225,6 +231,16 @@ export function navigate(route: Route, { replace = false } = {}) {
   if (replace) history.replaceState(null, '', href)
   else history.pushState(null, '', href)
   refresh()
+}
+
+/** What a handed-out address asked for has been answered here, so the page stops speaking of it. */
+export function linkAnswered() {
+  if (current.name === 'node' && current.ask) {
+    const { ask: _, ...page } = current
+    navigate(page, { replace: true })
+  } else if (current.name === 'project' && current.draft) {
+    navigate({ name: 'project', projectId: current.projectId }, { replace: true })
+  }
 }
 
 const PREVIEW_HERE = 'file'

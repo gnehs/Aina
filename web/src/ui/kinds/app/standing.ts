@@ -31,3 +31,35 @@ export const requestIn = <V extends Pick<App['versions'][number], 'requested' | 
   const last = app.versions.find((v) => v.requested || v.published)
   return last?.published ? undefined : last
 }
+
+type Numbered = Pick<App['versions'][number], 'number' | 'requested' | 'published'>
+
+/**
+ * What has become of the request a handed-out address names, for this person. null: it still waits for
+ * them, and the question above the app says so itself. A project's apps do not say who may not see them,
+ * so someone who is not the owner is told only that.
+ */
+export type Linked =
+  | { readonly state: 'archived' }
+  | { readonly state: 'live' | 'notOwner' | 'wasLive' | 'gone' }
+  | { readonly state: 'replaced' | 'passed'; readonly by: number }
+  /** No such version is here: the number may never have been one. `by`: the one waiting instead. */
+  | { readonly state: 'unknown'; readonly by: number | null }
+
+export function linkedRequest(
+  app: { readonly live: { readonly number: number | null } | null; readonly versions: readonly Numbered[] },
+  asked: number,
+  may: { readonly archived: boolean; readonly owner: boolean },
+): Linked | null {
+  const live = app.live?.number ?? null
+  if (may.archived) return { state: 'archived' }
+  if (live === asked) return { state: 'live' }
+  if (!may.owner) return { state: 'notOwner' }
+  const waiting = requestIn(app)?.number
+  if (waiting === asked) return null
+  const named = app.versions.find((v) => v.number === asked)
+  if (!named) return { state: 'unknown', by: waiting ?? null }
+  if (waiting != null) return { state: 'replaced', by: waiting }
+  if (live !== null && live > asked) return { state: 'passed', by: live }
+  return { state: named.published ? 'wasLive' : 'gone' }
+}
