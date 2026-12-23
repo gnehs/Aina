@@ -12,7 +12,7 @@ import {
 } from '../core/apps'
 import { type BuildId, type NodeId, newId } from '../core/ids'
 import type { ProjectStore } from '../store/project-store'
-import { buildFormat, type OutputFile } from './bundle'
+import type { OutputFile } from './bundle'
 import { buildLimits } from './limits'
 
 type BuildRow = {
@@ -32,7 +32,6 @@ type BuildRow = {
   requested_at: string | null
   requested_note: string | null
   requested_by: string | null
-  format: number
 }
 const toBuild = (r: BuildRow): AppBuild => ({
   id: r.id,
@@ -47,7 +46,6 @@ const toBuild = (r: BuildRow): AppBuild => ({
   packages: JSON.parse(r.packages) as UsedPackage[],
   manifest: r.manifest === null ? null : (JSON.parse(r.manifest) as AppManifest),
   kept: r.kept_at !== null,
-  format: r.format,
   requested:
     r.requested_at === null
       ? null
@@ -127,8 +125,8 @@ export const builds = {
       ])
       store.log.run(
         `INSERT INTO app_builds
-           (id, node_id, number, input, commit_sha, message, by, at, issues, manifest, files, format, packages)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, node_id, number, input, commit_sha, message, by, at, issues, manifest, files, packages)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           b.nodeId,
@@ -141,24 +139,12 @@ export const builds = {
           JSON.stringify(ok ? done.notices : done.issues),
           ok ? JSON.stringify(done.manifest) : null,
           ok ? JSON.stringify(done.files.map((f) => f.path)) : null,
-          buildFormat,
           JSON.stringify(ok ? done.packages : []),
         ],
       )
     })
     builds.prune(store, b.nodeId)
     return builds.find(store, id) as AppBuild
-  },
-
-  /** The same version, built again. The old files go once the row names the new ones, so a crash leaves it openable. */
-  replaceFiles(store: ProjectStore, id: BuildId, done: Files): void {
-    const old = builds.fileNames(store, id)
-    const names = done.files.map((f) => f.path)
-    writeFiles(store, id, done)
-    store.log.run('UPDATE app_builds SET files = ?, format = ? WHERE id = ?', [JSON.stringify(names), buildFormat, id])
-    for (const f of old) {
-      if (!names.includes(f)) rmSync(join(store.paths.appBuilds, id, 'files', f), { force: true })
-    }
   },
 
   /** Versions that were never published make room for newer ones. Published ones, and what a restore point may name, stay. */

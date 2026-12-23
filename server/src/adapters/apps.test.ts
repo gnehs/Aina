@@ -1,6 +1,4 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
-import { existsSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
 import type { AppOverview } from '../apps/service'
 import { frameSandbox } from '../core/app-frame'
 import type { NodeId, ProjectId } from '../core/ids'
@@ -506,28 +504,6 @@ describe('what keeps a page in', () => {
     }
     expect((await a.file(a.script(), { ...says.asking, 'service-worker': 'script' })).status).toBe(404)
   })
-})
-
-test('a version from before apps had a path is built again from its own commit when someone opens it', async () => {
-  const w = s.world
-  const buildId = app.live?.buildId ?? ''
-  const before = await overview(w, ann.session, project, page)
-  const h = w.aina.gate.open(ann.session, project, { mode: 'write', role: 'owner' })
-  if (!h.ok) throw new Error('no project')
-  const { log, paths } = storeOf(h.value)
-  const old = join(paths.appBuilds, buildId, 'files', 'app-OLD0.js')
-  writeFileSync(old, "fetch('/_aina/me')")
-  log.run(`UPDATE app_builds SET format = 1, files = '["app-OLD0.js"]' WHERE id = ?`, [buildId])
-
-  const [a, b] = await Promise.all([loginOf(bo).open(live), loginOf(vi).open(live)])
-  expect([a.status, b.status]).toEqual([200, 200])
-  expect(a.body).not.toContain('OLD0')
-  expect(await (await a.file(a.script())).text()).toContain('"一"')
-  expect(existsSync(old)).toBe(false)
-  expect((await a.ask('me')).status).toBe(200)
-  const after = await overview(w, ann.session, project, page)
-  expect(after.versions).toEqual(before.versions)
-  expect(after.live).toEqual(before.live)
 })
 
 describe('what a page is given to ask with', () => {

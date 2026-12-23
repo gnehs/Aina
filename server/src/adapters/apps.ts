@@ -192,7 +192,6 @@ export function createAppSite(deps: {
       // The page around the app loads it from here once more, and that is the one that counts.
       if (alone) return { body: html(appFramePage(app.title, ground.base), 200), policy: framePolicy(ground) }
       if (!mayOpen(ask)) return tooMuch()
-      if (!(await app.ready())) return problem(t.page.notReadyTitle, t.page.notReadyBody, 503)
       const opened = pages.openLink(place, app.build.id)
       return opened ? itself(app, place, ground, opened) : problem(t.access.full, t.access.fullBody, 503)
     }
@@ -219,10 +218,8 @@ export function createAppSite(deps: {
         : [t.page.devOffTitle, t.page.devOffBody]
       return notice(appProblemPage({ title, body, home: false, again: true }), 503)
     }
-    const opened = (await app.ready()) ? pages.open(person, place, app.build.id, who.trial) : null
-    if (opened) return itself(app, place, ground, opened)
-    // Building it again takes a while, and by then it may be archived or deleted.
-    return web.at(person, place) ? problem(t.page.notReadyTitle, t.page.notReadyBody, 503) : closed()
+    const opened = pages.open(person, place, app.build.id, who.trial)
+    return opened ? itself(app, place, ground, opened) : closed()
   }
 
   /** The app's own page. */
