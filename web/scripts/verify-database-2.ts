@@ -572,9 +572,9 @@ try {
   let trip = ''
   let stops: string[] = []
   const stop = async (i: number) => (await query(trip)).rows.find((r) => r.rowId === stops[i])?.cells ?? {}
-  const viewButton = (page: Page) => page.getByRole('button', { name: /^檢視：/ })
+  const viewButton = (page: Page) => page.getByRole('button', { name: /^版面：/ })
   const onView = (page: Page, name: string) =>
-    page.getByRole('button', { name: `檢視：${name}`, exact: true }).waitFor()
+    page.getByRole('button', { name: `版面：${name}`, exact: true }).waitFor()
   const goToView = async (page: Page, name: string) => {
     await viewButton(page).click()
     await page.getByRole('menuitemradio', { name, exact: true }).click()
@@ -582,9 +582,9 @@ try {
   }
   const addView = async (page: Page, type: string) => {
     await viewButton(page).click()
-    await page.getByRole('menuitem', { name: '新增檢視' }).click()
+    await page.getByRole('menuitem', { name: '新增版面' }).click()
     await pick(page, type)
-    await onView(page, `${type}檢視`)
+    await onView(page, `${type}版面`)
   }
   const drag = async (page: Page, from: Locator, dx: number, dy: number, at: 'middle' | 'end' = 'middle') => {
     const box = await from.boundingBox()
@@ -691,7 +691,7 @@ try {
     assert((await page.getByRole('dialog').count()) === 0, 'a drag is not a click')
     await page.getByText('週', { exact: true }).click()
     await shot(page, 'timeline')
-    await goToView(page, '月曆檢視')
+    await goToView(page, '月曆版面')
     await page.locator(`[data-day="${on(10)}"]`, { hasText: '清水寺' }).waitFor()
   })
 
@@ -726,7 +726,7 @@ try {
     assert((await stop(1)).類別 === '住宿', JSON.stringify(await stop(1)))
   })
 
-  await step('兩個人：各看各的檢視，篩選各自獨立；正在看的被刪掉就回第一個，復原後又在', async () => {
+  await step('兩個人：各看各的版面，篩選各自獨立；正在看的被刪掉就回第一個，復原後又在', async () => {
     const { page } = ann
     await act('database.set_view', {
       nodeId: trip,
@@ -736,22 +736,22 @@ try {
     const other = await open(browser, { state: await ann.context.storageState() })
     try {
       await other.page.goto(url(trip))
-      await goToView(other.page, '圖庫檢視')
+      await goToView(other.page, '圖庫版面')
       await goToView(page, '表格')
       await until('the filter only here', async () => (await page.locator('.db-body .db-row').count()) === 1)
       assert((await other.page.locator('.db-card').count()) === 9, 'all of them on the cards')
-      await goToView(page, '圖庫檢視')
+      await goToView(page, '圖庫版面')
       await viewButton(page).click()
-      await pick(page, '檢視設定…')
-      await page.getByRole('button', { name: '刪除檢視' }).click()
+      await pick(page, '版面設定…')
+      await page.getByRole('button', { name: '刪除版面' }).click()
       await onView(page, '表格')
       await onView(other.page, '表格')
       await grid(other.page).waitFor()
       await page.locator('.aina-toast').getByRole('button', { name: '復原' }).click()
       await page.reload()
-      await goToView(page, '圖庫檢視')
+      await goToView(page, '圖庫版面')
       await page.reload()
-      await onView(page, '圖庫檢視')
+      await onView(page, '圖庫版面')
     } finally {
       await other.close()
     }
@@ -965,17 +965,17 @@ try {
     try {
       const { page } = phone
       await page.goto(url(trip))
-      await goToView(page, '月曆檢視')
+      await goToView(page, '月曆版面')
       await page.locator(`[data-day="${on(8)}"]`).tap()
       await page.locator('.db-agenda').getByText('住町家').waitFor()
       await shot(page, 'mobile-calendar')
       const wide = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
       assert(await wide(), 'nothing sticks out')
-      await goToView(page, '時間軸檢視')
+      await goToView(page, '時間軸版面')
       await page.locator('.db-bar').first().waitFor()
       await shot(page, 'mobile-timeline')
       assert(await wide(), 'nothing sticks out')
-      await goToView(page, '圖庫檢視')
+      await goToView(page, '圖庫版面')
       await page.locator('.db-card img').waitFor()
       await shot(page, 'mobile-gallery')
       await page.locator('.db-card', { hasText: '清水寺' }).tap()
@@ -1085,7 +1085,7 @@ try {
     await dismissToasts(page)
   })
 
-  await step('匯出：上次看的檢視被別人刪掉後，改用第一個檢視', async () => {
+  await step('匯出：上次看的版面被別人刪掉後，改用第一個版面', async () => {
     const { page } = ann
     const { id, title } = { ...(await createNode('database', '會員')), title: '會員' }
     await write(id, { 名稱: '小安' })
@@ -1107,7 +1107,7 @@ try {
     await page.getByRole('menuitem', { name: '匯出…' }).click()
     const dialog = page.getByRole('dialog', { name: `匯出「${title}」` })
     await dialog.getByRole('radio', { name: /CSV/ }).check()
-    await dialog.getByRole('radio', { name: /目前的檢視/ }).check()
+    await dialog.getByRole('radio', { name: /目前的版面/ }).check()
     const download = page.waitForEvent('download')
     await dialog.getByRole('button', { name: '下載', exact: true }).click()
     assert((await download).suggestedFilename().startsWith(title), 'a file came')
@@ -1157,7 +1157,7 @@ try {
     assert((await query(full)).total === 997, 'none of it was there')
   })
 
-  await step('新增檢視的選單寫明是同一份資料；加出來的看得到同樣的列，名字分得出來', async () => {
+  await step('新增版面的選單寫明是同一份資料；加出來的看得到同樣的列，名字分得出來', async () => {
     const { page } = ann
     current = page
     const { id } = await createNode('database', '報帳')
@@ -1165,11 +1165,11 @@ try {
     await page.goto(url(id))
     await grid(page).waitFor()
     await viewButton(page).click()
-    await page.getByRole('menuitem', { name: '新增檢視' }).click()
+    await page.getByRole('menuitem', { name: '新增版面' }).click()
     await page.getByRole('menu').getByText('同一份資料，另一種看法').waitFor()
     await shot(page, 'add-view')
     await pick(page, '表格')
-    await onView(page, '表格檢視 2')
+    await onView(page, '表格版面 2')
     await until('the same rows', async () => (await cellText(page, 1, '名稱')) === '車票')
     await addView(page, '月曆')
 
@@ -1177,7 +1177,7 @@ try {
     try {
       await phone.page.goto(url(id))
       await viewButton(phone.page).tap()
-      await phone.page.getByRole('menuitem', { name: '新增檢視' }).tap()
+      await phone.page.getByRole('menuitem', { name: '新增版面' }).tap()
       await phone.page.getByText('同一份資料，另一種看法').waitFor()
       await shot(phone.page, 'mobile-add-view')
       const bad = await checkIconsOpaque(phone.page)

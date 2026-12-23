@@ -1,4 +1,4 @@
-import { Button, IconButton } from '@aina/ui'
+import { AinaIcon, Button, IconButton, Inline } from '@aina/ui'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -15,7 +15,6 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@ui-sdk/react/dialog'
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { useId, useState } from 'react'
 import { type Column, nextColor, type OptionColor, optionColors } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
@@ -67,12 +66,12 @@ function RelateForm({
         <DialogDescription className="aina-dialog-description">{t.links.relateHint}</DialogDescription>
       </div>
       <TableSelect choices={targets} value={table} onChange={setChosen} />
-      <div className="aina-inline" data-end="">
+      <Inline end>
         <DialogClose className="aina-button">{t.links.cancel}</DialogClose>
         <Button type="submit" variant="primary">
           {t.links.relate}
         </Button>
-      </div>
+      </Inline>
     </form>
   )
 }
@@ -143,12 +142,12 @@ export function ConfirmChange({
               </div>
             ) : null}
             <p className="dialog-reassure">{c.restorePoint}</p>
-            <div className="aina-inline" data-end="">
+            <Inline end>
               <AlertDialogClose className="aina-button">{c.cancel}</AlertDialogClose>
               <Button variant="primary" danger={effect.lost > 0} disabled={busy} onClick={() => onConfirm(pending)}>
                 {words.submit}
               </Button>
-            </div>
+            </Inline>
           </>
         ) : null}
       </AlertDialogContent>
@@ -238,13 +237,13 @@ function OptionsForm({ column, onSave }: { column: Column; onSave: Parameters<ty
               ))}
             </select>
             <IconButton label={o.up(d.name)} disabled={i === 0} onClick={() => swap(i, -1)}>
-              <ArrowUp size={16} strokeWidth={1.75} aria-hidden="true" />
+              <AinaIcon name="arrow-up" />
             </IconButton>
             <IconButton label={o.down(d.name)} disabled={i === list.length - 1} onClick={() => swap(i, 1)}>
-              <ArrowDown size={16} strokeWidth={1.75} aria-hidden="true" />
+              <AinaIcon name="arrow-down" />
             </IconButton>
             <IconButton label={o.remove(d.name)} onClick={() => setList(list.filter((x) => x.key !== d.key))}>
-              <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
+              <AinaIcon name="trash-bin-minimalistic" />
             </IconButton>
           </li>
         ))}
@@ -265,15 +264,15 @@ function OptionsForm({ column, onSave }: { column: Column; onSave: Parameters<ty
           ])
         }
       >
-        <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+        <AinaIcon name="add" />
         {o.add}
       </Button>
-      <div className="aina-inline" data-end="">
+      <Inline end>
         <DialogClose className="aina-button">{o.cancel}</DialogClose>
         <Button type="submit" variant="primary">
           {o.save}
         </Button>
-      </div>
+      </Inline>
     </form>
   )
 }

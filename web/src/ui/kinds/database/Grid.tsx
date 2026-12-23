@@ -1,7 +1,7 @@
 // biome-ignore-all lint/a11y/useSemanticElements: rows are placed as they scroll by, which a table element cannot do
 // biome-ignore-all lint/a11y/useAriaPropsSupportedByRole: a row header in a grid is a cell and carries its place
 // biome-ignore-all lint/a11y/useFocusableInteractive: one cell at a time is in the tab order, never a row or a spacer
-import { Plus } from 'lucide-react'
+import { AinaIcon } from '@aina/ui'
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -29,8 +29,10 @@ import {
 import { text } from '../../../text'
 import { dataAttrs } from '../../dom'
 import { InlineRename } from '../../InlineRename'
+import { ActorAvatar } from '../../parts'
+import type { Agent } from './fresh'
 import { type Layout, MAX_WIDTH, MIN_WIDTH, widthOf } from './layout'
-import { CellContent, showSummary, TypeIcon } from './values'
+import { CellContent, showSummary } from './values'
 
 const t = text.database
 
@@ -77,6 +79,8 @@ type GridProps = {
   readonly marked: At | null
   readonly renaming: string | null
   readonly flashing: string | null
+  /** The rows an agent changed that are still news, and which agent. */
+  readonly fresh: ReadonlyMap<string, Agent> | null
   readonly empty: ReactNode
   readonly onRename: (columnId: string, name: string | null) => void
   /** Enter, F2 or a click: edit a cell, open a header's, a row's or a summary's menu, add a column. */
@@ -103,6 +107,8 @@ const Row = memo(function Row({
   marked,
   editable,
   flash,
+  by,
+  lead,
   from,
   to,
 }: {
@@ -115,16 +121,23 @@ const Row = memo(function Row({
   marked: string | null
   editable: boolean
   flash: boolean
+  /** The agent whose change to it is news. */
+  by: Agent | null
+  /** The first of the rows that agent changed next to each other: it shows whose they are. */
+  lead: boolean
   /** The columns of it that are selected with others, -1 for none. */
   from: number
   to: number
 }) {
+  const number = editable ? t.rowMenu(index + 1) : String(index + 1)
+  const gutterLabel = by ? `${number}，${t.fresh.row(by.name)}` : number
   return (
     <div
       role="row"
       className="db-row"
       aria-rowindex={index + 2}
-      {...dataAttrs({ 'data-flash': flash, 'data-editing': editing !== null })}
+      data-aina-on={by ? 'leaf' : undefined}
+      {...dataAttrs({ 'data-flash': flash, 'data-editing': editing !== null, 'data-fresh': by !== null })}
       style={{ '--at': index } as CSSProperties}
     >
       <div
@@ -134,9 +147,10 @@ const Row = memo(function Row({
         tabIndex={active === GUTTER ? 0 : -1}
         aria-colindex={1}
         aria-haspopup={editable ? 'menu' : undefined}
-        aria-label={editable ? t.rowMenu(index + 1) : String(index + 1)}
+        aria-label={gutterLabel}
+        title={by ? t.fresh.row(by.name) : undefined}
       >
-        <span aria-hidden="true">{index + 1}</span>
+        {by && lead ? <ActorAvatar actor={by} size={20} /> : <span aria-hidden="true">{index + 1}</span>}
       </div>
       {columns.map((c, i) => {
         const value = row.cells[c.id]
@@ -199,7 +213,7 @@ function Head({
             role="columnheader"
             className="db-cell"
             data-at={keyOf({ row: HEAD, col: c.id })}
-            {...dataAttrs({ 'data-first': i === 0, 'data-filtered': config.filters.some((f) => f.column === c.id) })}
+            {...dataAttrs({ 'data-first': i === 0 })}
             tabIndex={active === c.id ? 0 : -1}
             aria-colindex={i + 2}
             aria-haspopup="menu"
@@ -216,20 +230,11 @@ function Head({
               />
             ) : (
               <>
-                <TypeIcon type={c.type} />
                 <span className="db-head-name">{c.name}</span>
-                {sorted ? (
-                  <svg
-                    className="db-sorted"
-                    data-direction={direction}
-                    viewBox="0 0 12 12"
-                    width="12"
-                    height="12"
-                    aria-hidden="true"
-                  >
-                    <path d="M6 10V2M2.5 5.5 6 2l3.5 3.5" />
-                  </svg>
+                {config.filters.some((f) => f.column === c.id) ? (
+                  <AinaIcon name="filter" className="db-head-mark" />
                 ) : null}
+                {sorted ? <AinaIcon name={sorted.desc ? 'arrow-down' : 'arrow-up'} className="db-head-mark" /> : null}
               </>
             )}
             <span className="db-resize" data-resize={c.id} aria-hidden="true" />
@@ -246,7 +251,7 @@ function Head({
           aria-haspopup="dialog"
           aria-label={t.addColumn}
         >
-          <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="add" />
         </div>
       ) : null}
     </div>
@@ -357,6 +362,9 @@ export function Grid(props: GridProps) {
     return () => observer.disconnect()
   }, [measure])
 
+  /** What stays at the bottom over the rows: the summaries, and the line that adds a row. */
+  const floor = layout.footHeight + (editable ? layout.rowHeight : 0)
+
   const element = useCallback(
     (at: At) => canvas.current?.querySelector<HTMLElement>(`[data-at="${CSS.escape(keyOf(at))}"]`) ?? null,
     [],
@@ -370,7 +378,7 @@ export function Grid(props: GridProps) {
       const index = indexOf.get(at.row)
       if (index !== undefined) {
         const top = index * layout.rowHeight
-        const room = el.clientHeight - layout.headHeight * 2
+        const room = el.clientHeight - layout.headHeight - floor
         if (top < el.scrollTop) el.scrollTop = top
         else if (top + layout.rowHeight > el.scrollTop + room) el.scrollTop = top + layout.rowHeight - room
       }
@@ -385,7 +393,7 @@ export function Grid(props: GridProps) {
       if (start + shift < el.scrollLeft) el.scrollLeft = start
       else if (right > el.scrollLeft + el.clientWidth - pinned) el.scrollLeft = right - (el.clientWidth - pinned)
     },
-    [columns, indexOf, layout, widths],
+    [columns, floor, indexOf, layout, widths],
   )
 
   const go = useCallback(
@@ -587,7 +595,7 @@ export function Grid(props: GridProps) {
     const pull = (at: number, low: number, high: number) => (at < low ? at - low : at > high ? at - high : 0) / 3
     const reach = () => {
       const box = el.getBoundingClientRect()
-      const [top, bottom] = [box.top + layout.headHeight + 2, box.bottom - layout.headHeight - 2]
+      const [top, bottom] = [box.top + layout.headHeight + 2, box.bottom - floor - 2]
       const x = Math.min(box.right - 4, Math.max(box.left + 4, point.x))
       const y = Math.min(bottom, Math.max(top, point.y))
       const at = bodyCell(document.elementFromPoint(x, y))
@@ -599,7 +607,7 @@ export function Grid(props: GridProps) {
     const scroll = () => {
       const box = el.getBoundingClientRect()
       if (dragged.current) {
-        el.scrollTop += pull(point.y, box.top + layout.headHeight + EDGE, box.bottom - layout.headHeight - EDGE)
+        el.scrollTop += pull(point.y, box.top + layout.headHeight + EDGE, box.bottom - floor - EDGE)
         el.scrollLeft += pull(point.x, box.left + layout.gutter + (widths[0] ?? 0), box.right - EDGE)
         reach()
       }
@@ -688,6 +696,8 @@ export function Grid(props: GridProps) {
     const row = rows[activeIndex]
     if (row) visible[activeIndex < from ? 'unshift' : 'push']({ row, index: activeIndex })
   }
+  const leads = (id: string, index: number) =>
+    props.fresh?.get(id)?.agentId !== props.fresh?.get(rows[index - 1]?.id ?? '')?.agentId
   const activeIn = (row: string) => (active.row === row ? active.col : null)
 
   return (
@@ -716,6 +726,7 @@ export function Grid(props: GridProps) {
             '--width': `${totalWidth(widths)}px`,
             '--row': `${layout.rowHeight}px`,
             '--head': `${layout.headHeight}px`,
+            '--foot': `${layout.footHeight}px`,
             '--gutter': `${layout.gutter}px`,
             '--rows': rows.length,
           } as CSSProperties
@@ -781,6 +792,8 @@ export function Grid(props: GridProps) {
               marked={props.marked?.row === row.id ? props.marked.col : null}
               editable={editable}
               flash={props.flashing === row.id}
+              by={props.fresh?.get(row.id) ?? null}
+              lead={leads(row.id, index)}
               from={picked && index >= picked.lines[0] && index <= picked.lines[1] ? picked.cols[0] : -1}
               to={picked && index >= picked.lines[0] && index <= picked.lines[1] ? picked.cols[1] : -1}
             />
@@ -791,7 +804,7 @@ export function Grid(props: GridProps) {
           <div role="row" className="db-add-line">
             <div role="gridcell" className="db-add-cell">
               <button type="button" className="db-add-row" tabIndex={-1} onClick={props.onAddRow}>
-                <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+                <AinaIcon name="add" />
                 {t.addRow}
               </button>
             </div>

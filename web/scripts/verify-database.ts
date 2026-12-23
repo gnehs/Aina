@@ -330,7 +330,7 @@ try {
 
   await step('新增列後直接打字；Tab 一格一格往下填，日期選日曆，類別就地新增選項', async () => {
     const { page } = ann
-    await page.locator('.db-add').click()
+    await page.locator('.db-add-row').click()
     await editor(page).waitFor()
     await page.keyboard.type('伏見稻荷大社')
     await page.keyboard.press('Tab')
@@ -505,6 +505,12 @@ try {
         server.summaries[0]?.value === 3000,
       `same as the server: ${onScreen}`,
     )
+    await page.locator('.db-add-row').click()
+    await page.getByText('8 列中的 5 列').waitFor()
+    assert((await cellText(page, 5, '類別')) === '景點', 'a new row has the option the filter asks for')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('ControlOrMeta+z')
+    await page.getByText('7 列中的 4 列').waitFor()
     await page.getByRole('button', { name: /^篩選/ }).click()
     await page.getByRole('button', { name: '移除這個條件' }).click()
     await page.keyboard.press('Escape')
@@ -597,18 +603,18 @@ try {
     await saved(page)
   })
 
-  await step('改型態前先說會影響幾格；取消不動，確定後可以復原，還原點也在', async () => {
+  await step('改類型前先說會影響幾格；取消不動，確定後可以復原，還原點也在', async () => {
     const { page } = ann
     const retype = async (column: string, type: string) => {
       await header(page, column).click()
-      await page.getByRole('menuitem', { name: '改變型態' }).hover()
+      await page.getByRole('menuitem', { name: '改變類型' }).hover()
       await page.getByRole('menuitem', { name: type, exact: true }).click()
     }
     await retype('名稱', '數字')
     const dialog = page.getByRole('alertdialog')
     await dialog.waitFor()
     const words = (await dialog.textContent()) ?? ''
-    assert(words.includes('7 格的內容放不進新的型態') && words.includes('伏見稻荷大社'), words)
+    assert(words.includes('7 格的內容放不進新的類型') && words.includes('伏見稻荷大社'), words)
     await shot(page, 'retype')
     await dialog.getByRole('button', { name: '取消' }).click()
     await dialog.waitFor({ state: 'detached' })
@@ -652,7 +658,7 @@ try {
     await dialog.waitFor({ state: 'detached' })
     await until('the option renamed', async () => (await cellText(page, 1, '類別')) === '必去景點')
     await header(page, '去過').click()
-    await pick(page, '重新命名')
+    await pick(page, '改名')
     await page.keyboard.type('去過了')
     await page.keyboard.press('Enter')
     await header(page, '去過了').waitFor()
@@ -872,7 +878,7 @@ try {
       await panel(page).getByText(full).waitFor()
       assert((await page.locator('.db textarea, .db-editor textarea').count()) === 0, 'nothing to type in')
       assert((await page.getByRole('button', { name: '新增一列' }).count()) === 0, 'no way to add a row')
-      assert((await page.getByRole('button', { name: '新增檢視' }).count()) === 0, 'no way to add a view or a database')
+      assert((await page.getByRole('button', { name: '新增版面' }).count()) === 0, 'no way to add a view or a database')
       const bad = await checkIconsOpaque(page)
       assert(bad.length === 0, bad.join('; '))
       await dismissNotice(page)
@@ -1017,9 +1023,9 @@ try {
     await card.waitFor({ state: 'detached' })
   })
 
-  await step('打字中別人改了那一欄的型態：放不進去的字可以複製，不給一定會失敗的「保留我的」', async () => {
+  await step('打字中別人改了那一欄的類型：放不進去的字可以複製，不給一定會失敗的「保留我的」', async () => {
     const { page } = ann
-    const it = await situation(page, '改型態', [{ 名稱: '清水寺' }], [{ name: '備註', type: 'text' }])
+    const it = await situation(page, '改類型', [{ 名稱: '清水寺' }], [{ name: '備註', type: 'text' }])
     await (await cell(page, 1, '備註')).click()
     await editor(page).waitFor()
     await page.keyboard.type('早上去比較好')
@@ -1134,7 +1140,7 @@ try {
       await new Promise((x) => setTimeout(x, 900))
       await r.continue()
     })
-    await page.locator('.db-add').click()
+    await page.locator('.db-add-row').click()
     await editor(page).waitFor()
     await page.keyboard.press('Escape')
     await deleteRow(page, 2)
@@ -1303,7 +1309,7 @@ try {
       await page.locator('input[name="password"]').fill(MING.password)
       await page.getByRole('button', { name: '登入', exact: true }).click()
       await openFromSidebar(page, '自己的篩選')
-      await page.locator('.db-add').waitFor()
+      await page.locator('.db-add-row').waitFor()
       await page.getByText('共 2 列').waitFor()
       await page.waitForTimeout(1500)
       await ann.page.goto(it.url)
@@ -1436,7 +1442,7 @@ try {
       )
       const t1 = performance.now()
       item?.click()
-      while (!document.querySelector('.db-sorted')) await new Promise((r) => requestAnimationFrame(r))
+      while (!document.querySelector('.db-head-mark')) await new Promise((r) => requestAnimationFrame(r))
       return { opened: t1 - t, sorted: performance.now() - t1 }
     })
     measured.push(`sorting 10,000 rows in the browser: ${sort.sorted.toFixed(0)} ms to redraw`)

@@ -201,7 +201,7 @@ export function overview(
   const last = plan.days.at(-1) ?? ''
   return `這是一份範例行程，人名、旅館和價格都是虛構的。隨便改，或叫你的 AI 夥伴改。
 
-- 日期：${longDay(first)}到${longDay(last)}，共 ${tripDays} 天
+- 日期：${longDay(first)}到 ${longDay(last)}，共 ${tripDays} 天
 - 同行：小安、阿哲、美玲
 - 住宿：京都車站附近的旅館（虛構）
 - 時間都是日本當地時間
@@ -214,7 +214,7 @@ export function overview(
 
 ## 這個專案裡有什麼
 
-- [訂位月曆](${paths.calendar})：機票、住宿和餐廳訂在哪天。打開是本月，按「到最近有資料的」看出發那個月。
+- [訂位月曆](${paths.calendar})：機票、住宿和餐廳訂在哪天。打開就是出發那個月。
 - [${nodeNames.data}](${paths.data})：景點、訂位和行程三張表，彼此連著。
 - [${nodeNames.schedule}](${paths.schedule})：一天一欄的時間表，下面是花費。
 - [${nodeNames.app}](${paths.app})：列出當天行程的 APP，做完一項打一個勾。打開後按「上線」才能打勾。

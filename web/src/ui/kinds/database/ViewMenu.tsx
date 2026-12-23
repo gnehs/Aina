@@ -1,4 +1,4 @@
-import { Button } from '@aina/ui'
+import { AinaIcon, Button } from '@aina/ui'
 /** The views of a table: going from one to another, adding one, and what each is called and laid out by. */
 import {
   Menu,
@@ -14,22 +14,7 @@ import {
   MenuTrigger,
 } from '@ui-sdk/react/menu'
 import { createPopoverController, Popover, PopoverContent, PopoverTitle } from '@ui-sdk/react/popover'
-import {
-  ArrowDown,
-  ArrowUp,
-  CalendarDays,
-  ChartNoAxesGantt,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  LayoutGrid,
-  type LucideIcon,
-  Plus,
-  Settings2,
-  Table,
-  Trash2,
-} from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { type ReactNode, useId, useRef, useState } from 'react'
 import {
   type Column,
   fitsSlot,
@@ -47,11 +32,11 @@ import type { ViewChange, ViewPatch } from './session'
 import { keepComposing } from './values'
 
 const t = text.database.views
-const icons: Record<ViewType, LucideIcon> = {
-  table: Table,
-  calendar: CalendarDays,
-  timeline: ChartNoAxesGantt,
-  gallery: LayoutGrid,
+const icons: Record<ViewType, ReactNode> = {
+  table: <AinaIcon name="table-minimalistic" />,
+  calendar: <AinaIcon name="calendar" />,
+  timeline: <AinaIcon name="chart-gantt" />,
+  gallery: <AinaIcon name="gallery" />,
 }
 const SETTINGS = 'settings'
 const ADD = 'add:'
@@ -84,7 +69,6 @@ export function ViewMenu({ views, current, columns, config, editable, onSelect, 
   const trigger = useRef<HTMLButtonElement>(null)
   const view = views.find((v) => v.id === current)
   if (!view || (!editable && views.length === 1)) return null
-  const Icon = icons[view.type]
   return (
     <div className="db-views">
       <Menu
@@ -102,40 +86,35 @@ export function ViewMenu({ views, current, columns, config, editable, onSelect, 
           data-variant="ghost"
           aria-label={t.current(view.name)}
         >
-          <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+          {icons[view.type]}
           <span className="db-view-name">{view.name}</span>
-          <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="alt-arrow-down" />
         </MenuTrigger>
         <MenuContent className="aina-menu" align="start" sideOffset={6} aria-label={t.label}>
           <MenuRadioGroup value={current} onValueChange={(id) => onSelect(String(id))}>
-            {views.map((v) => {
-              const Icon = icons[v.type]
-              return (
-                <MenuRadioItem key={v.id} value={v.id} className="aina-menu-item" closeOnSelect>
-                  <span className="aina-menu-icon">
-                    <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
-                  </span>
-                  <span className="db-view-name">{v.name}</span>
-                  <MenuItemIndicator className="db-view-on">
-                    <Check size={16} strokeWidth={1.75} />
-                  </MenuItemIndicator>
-                </MenuRadioItem>
-              )
-            })}
+            {views.map((v) => (
+              <MenuRadioItem key={v.id} value={v.id} className="aina-menu-item" closeOnSelect>
+                <span className="aina-menu-icon">{icons[v.type]}</span>
+                <span className="db-view-name">{v.name}</span>
+                <MenuItemIndicator className="db-view-on">
+                  <AinaIcon name="check" />
+                </MenuItemIndicator>
+              </MenuRadioItem>
+            ))}
           </MenuRadioGroup>
           {editable ? (
             <>
               <MenuSeparator className="aina-menu-separator" />
-              <Item value={SETTINGS} icon={Settings2}>
+              <Item value={SETTINGS} icon={<AinaIcon name="tuning-2" />}>
                 {t.settingsItem}
               </Item>
               <MenuSub>
                 <MenuSubTrigger className="aina-menu-item" disabled={views.length >= limits.views}>
                   <MenuItemIcon className="aina-menu-icon">
-                    <Plus size={16} strokeWidth={1.75} />
+                    <AinaIcon name="add" />
                   </MenuItemIcon>
                   {t.add}
-                  <ChevronRight className="menu-sub-chevron" size={14} aria-hidden="true" />
+                  <AinaIcon name="alt-arrow-right" className="menu-sub-chevron" />
                 </MenuSubTrigger>
                 <MenuSubContent className="aina-menu" aria-label={t.add}>
                   <p className="aina-menu-label db-menu-note">{t.addHint}</p>
@@ -228,20 +207,21 @@ function ViewSettings({
       })}
       <div className="db-view-actions">
         <Button small disabled={at === 0} onClick={() => move(views[at - 2]?.id ?? null)}>
-          <ArrowUp size={16} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="arrow-up" />
           {t.up}
         </Button>
         <Button small disabled={at === views.length - 1} onClick={() => move(views[at + 1]?.id ?? null)}>
-          <ArrowDown size={16} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="arrow-down" />
           {t.down}
         </Button>
         <Button
-          className="db-remove"
           small
+          variant="ghost"
+          danger
           disabled={views.length === 1}
           onClick={() => onChange({ op: 'delete', viewId: view.id })}
         >
-          <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="trash-bin-minimalistic" />
           {t.delete}
         </Button>
       </div>

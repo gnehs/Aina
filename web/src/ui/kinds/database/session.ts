@@ -127,6 +127,8 @@ export type TableState = {
   /** The rows to show, in order, with what the person typed already in them. */
   readonly rows: readonly TableRow[]
   readonly total: number
+  /** How often something came in that was not already on screen: mostly what others did. */
+  readonly arrivals: number
   readonly canUndo: boolean
   readonly canRedo: boolean
   /** Set while there are unsaved changes and no right, or nowhere, to save them. */
@@ -272,6 +274,7 @@ export class TableSession {
   private pending = new Map<string, Pending>()
   private deletes = new Map<string, Removed>()
   /** Changes to views, by view. */
+  private arrivals = 0
   private viewPatches = new Map<string, ViewPatch>()
   /** How someone who may only look has arranged them for themselves. Never sent, and let go when they may change it. */
   private ownViews = new Map<string, ViewPatch>()
@@ -298,6 +301,7 @@ export class TableSession {
     config: emptyConfig,
     rows: [],
     total: 0,
+    arrivals: 0,
     canUndo: false,
     canRedo: false,
     stranded: null,
@@ -490,7 +494,7 @@ export class TableSession {
   }
 
   private travels() {
-    return { canUndo: this.steps.done.length > 0, canRedo: this.steps.undone.length > 0 }
+    return { arrivals: this.arrivals, canUndo: this.steps.done.length > 0, canRedo: this.steps.undone.length > 0 }
   }
 
   row(id: string): TableRow | null {
@@ -632,7 +636,10 @@ export class TableSession {
       })
     // The person's own save coming back is no reason to filter and sort again under their hands.
     if (same) this.render()
-    else this.arrange()
+    else {
+      this.arrivals++
+      this.arrange()
+    }
     return true
   }
 

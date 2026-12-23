@@ -60,9 +60,9 @@ test('views keep their own name, filters and order, and one at least always stay
   await change({ op: 'delete', viewId: 'view_table' })
   await change({ op: 'delete', viewId: gallery })
   expect(await change({ op: 'delete', viewId: calendar })).toMatchObject({
-    error: { code: 'not_allowed', message: '這是最後一個檢視，不能刪除' },
+    error: { code: 'not_allowed', message: '這是最後一個版面，不能刪除' },
   })
-  expect(issues(await set(gallery, { hidden: [] }))).toBe('找不到這個檢視，它可能已經被刪除')
+  expect(issues(await set(gallery, { hidden: [] }))).toBe('找不到這個版面，它可能已經被刪除')
   expect(await names()).toEqual(['月曆'])
   w.close()
 })
@@ -104,7 +104,7 @@ test('undoing brings a deleted view back, and never leaves a database without on
   const undone = await w.invoke(ann.session, 'history.undo', { projectId, changeId: changes[1]?.id })
   expect(undone).toMatchObject({
     ok: false,
-    error: { code: 'undo_conflict', conflicts: [{ rule: '這是最後一個檢視，不能刪除' }] },
+    error: { code: 'undo_conflict', conflicts: [{ rule: '這是最後一個版面，不能刪除' }] },
   })
   expect(await names()).toEqual(['清單'])
   w.close()

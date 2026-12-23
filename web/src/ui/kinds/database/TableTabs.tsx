@@ -1,7 +1,6 @@
-import { IconButton } from '@aina/ui'
+import { AinaIcon, IconButton } from '@aina/ui'
 /** The tables of a database, side by side as the sheets of a workbook are: going to one, making one, and naming, copying, moving and deleting it. */
 import { createMenuController, Menu, MenuContent, MenuSeparator } from '@ui-sdk/react/menu'
-import { ArrowLeft, ArrowRight, ChevronDown, Copy, Pencil, Plus, Trash2 } from 'lucide-react'
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import { limits } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
@@ -128,7 +127,7 @@ export function TableTabs({
               }}
             >
               <span>{table.name}</span>
-              {here && editable ? <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" /> : null}
+              {here && editable ? <AinaIcon name="alt-arrow-down" /> : null}
             </button>
           )
         })}
@@ -146,7 +145,7 @@ export function TableTabs({
             onChange({ op: 'add', name: t.newName(n) })
           }}
         >
-          <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="add" />
         </IconButton>
       ) : null}
       <Menu
@@ -173,20 +172,25 @@ export function TableTabs({
             const i = tables.findIndex((x) => x.id === payload)
             return (
               <>
-                <Item value="rename" icon={Pencil}>
+                <Item value="rename" icon={<AinaIcon name="pen" />}>
                   {t.rename}
                 </Item>
-                <Item value="duplicate" icon={Copy} disabled={tables.length >= limits.tables}>
+                <Item value="duplicate" icon={<AinaIcon name="copy" />} disabled={tables.length >= limits.tables}>
                   {t.duplicate}
                 </Item>
-                <Item value="left" icon={ArrowLeft} disabled={i <= 0}>
+                <Item value="left" icon={<AinaIcon name="arrow-left" />} disabled={i <= 0}>
                   {t.left}
                 </Item>
-                <Item value="right" icon={ArrowRight} disabled={i === tables.length - 1}>
+                <Item value="right" icon={<AinaIcon name="arrow-right" />} disabled={i === tables.length - 1}>
                   {t.right}
                 </Item>
                 <MenuSeparator className="aina-menu-separator" />
-                <Item value="delete" icon={Trash2} destructive disabled={tables.length === 1}>
+                <Item
+                  value="delete"
+                  icon={<AinaIcon name="trash-bin-minimalistic" />}
+                  destructive
+                  disabled={tables.length === 1}
+                >
                   {t.delete}
                 </Item>
               </>

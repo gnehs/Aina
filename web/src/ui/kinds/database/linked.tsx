@@ -1,8 +1,7 @@
-import { Button, IconButton } from '@aina/ui'
+import { AinaIcon, Button, IconButton } from '@aina/ui'
 /** Cells that hold rows of a table or files of the library: showing them, and choosing them. */
 import { isComposing } from '@ui-sdk/core'
 import { Command, CommandInput, CommandItem, CommandList } from '@ui-sdk/react/command'
-import { ArrowUpRight, Check, Upload, X } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { familyOf } from '../../../../../server/src/core/filetype'
 import {
@@ -131,7 +130,7 @@ function Held({ items }: { items: readonly { ref: Ref; body: ReactNode; onRemove
           {body}
           {onRemove ? (
             <IconButton label={text.database.edit.removeOption(ref.name || text.database.untitled)} onClick={onRemove}>
-              <X size={16} strokeWidth={1.75} aria-hidden="true" />
+              <AinaIcon name="close" />
             </IconButton>
           ) : null}
         </li>
@@ -147,7 +146,7 @@ const rowLink = (projectId: ProjectId, column: Column, r: Ref) => (
     onClick={() => column.to && workspace.jumpTo(projectId, column.to.node as NodeId, r.id, column.target)}
   >
     <span className="db-goto-name">{r.name || text.database.untitled}</span>
-    <ArrowUpRight size={16} strokeWidth={1.75} aria-hidden="true" />
+    <AinaIcon name="arrow-right-up" />
     <span className="visually-hidden">{t.goTo(column.to?.label ?? '')}</span>
   </button>
 )
@@ -331,7 +330,7 @@ export function RelationPanel(
 const Picked = ({ on }: { on: boolean }) =>
   on ? (
     <>
-      <Check className="db-option-on" size={16} strokeWidth={2} aria-hidden="true" />
+      <AinaIcon name="check" className="db-option-on" />
       <span className="visually-hidden">{text.database.checked}</span>
     </>
   ) : null
@@ -374,7 +373,7 @@ export function FilePanel(
         }))}
       />
       <label className="aina-button db-upload" htmlFor={input}>
-        <Upload size={16} strokeWidth={1.75} aria-hidden="true" />
+        <AinaIcon name="upload" />
         {t.upload}
       </label>
       <input

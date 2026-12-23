@@ -355,7 +355,7 @@ try {
     const rows = async () => JSON.stringify(await call(page, 'database.query', { projectId, nodeId: idOf(url) }))
     await page.goto(url)
     await page.getByRole('grid', { name: '資料表格' }).waitFor()
-    await page.locator('.db-add').click()
+    await page.locator('.db-add-row').click()
     await page.locator('.db-input textarea').waitFor()
     await page.keyboard.type('一號箱')
     await page.keyboard.press('Enter')

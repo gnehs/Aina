@@ -1,6 +1,5 @@
-import { Button, IconButton } from '@aina/ui'
+import { AinaIcon, Button, IconButton } from '@aina/ui'
 /** The rows as bars from one date to another. */
-import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { type CSSProperties, type PointerEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { Column, TableRow } from '../../../../../server/src/kinds/database/model'
@@ -89,7 +88,7 @@ export function Timeline({
     return { day: near || !items[0] ? now : dayNumber(items[0].start) }
   })
   const from = focus.day - REACH
-  const [side, line] = compact ? [104, 48] : [200, 38]
+  const [side, line] = compact ? [128, 48] : [200, 38]
 
   const scroller = useRef<HTMLDivElement>(null)
   const { said, moved } = useMoved(scroller)
@@ -229,7 +228,6 @@ export function Timeline({
             const says = end ? t.span : t.endsFirst
             const span = dates.end ? says(showDate(start), showDate(dates.end)) : showDate(start)
             const out = away(left, right)
-            const Arrow = out === 'left' ? ArrowLeft : ArrowRight
             return (
               <div key={row.id} className="db-line" style={{ insetBlockStart: HEAD + (seen.row + i) * line }}>
                 <div className="db-line-title">
@@ -238,7 +236,7 @@ export function Timeline({
                   </button>
                   {out ? (
                     <IconButton label={t.goToDate(title, span)} onClick={() => setFocus({ day: a })}>
-                      <Arrow size={16} strokeWidth={1.75} aria-hidden="true" />
+                      <AinaIcon name={out === 'left' ? 'arrow-left' : 'arrow-right'} />
                     </IconButton>
                   ) : null}
                 </div>

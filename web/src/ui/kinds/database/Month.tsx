@@ -1,7 +1,6 @@
-import { Button, IconButton } from '@aina/ui'
+import { AinaIcon, Button, IconButton } from '@aina/ui'
 /** The rows on a calendar, by one date column. */
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { type CSSProperties, type KeyboardEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Column, TableRow } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
@@ -16,6 +15,17 @@ const ITEM = 26
 /** The day's number, and room to breathe under the last item. */
 const DAY_HEAD = 34
 const STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }
+
+/** Where to look when `month` has nothing: the nearest day that has. */
+function nearestTo(days: Iterable<string>, month: string): string | null {
+  const from = dayNumber(month)
+  let best: string | null = null
+  for (const day of days) {
+    if (day.startsWith(month.slice(0, 7))) return null
+    if (best === null || Math.abs(dayNumber(day) - from) < Math.abs(dayNumber(best) - from)) best = day
+  }
+  return best
+}
 
 type Event = { readonly row: TableRow; readonly time: string }
 
@@ -34,15 +44,11 @@ export function Month({
   onAdd: (day: string) => void
 }) {
   const now = today()
-  const [month, setMonth] = useState(() => monthFrom(now))
-  const [picked, setPicked] = useState(now)
   const root = useRef<HTMLDivElement>(null)
   const grid = useRef<HTMLDivElement>(null)
   const ghost = useRef<HTMLDivElement>(null)
   const [carried, setCarried] = useState<TableRow | null>(null)
   const { said, moved } = useMoved(root)
-  const weeks = useMemo(() => weeksOf(month), [month])
-
   const [byDay, undated] = useMemo(() => {
     const days = new Map<string, Event[]>()
     const none: TableRow[] = []
@@ -62,16 +68,12 @@ export function Month({
     return [days, none] as const
   }, [rows, column.id])
 
-  /** Where to look when this month has nothing: the nearest day that has. */
-  const nearest = useMemo(() => {
-    const from = dayNumber(month)
-    let best: string | null = null
-    for (const day of byDay.keys()) {
-      if (day.startsWith(month.slice(0, 7))) return null
-      if (best === null || Math.abs(dayNumber(day) - from) < Math.abs(dayNumber(best) - from)) best = day
-    }
-    return best
-  }, [byDay, month])
+  /** Opens where there is something to see: this month, or the nearest one that has anything. */
+  const [opened] = useState(() => nearestTo(byDay.keys(), monthFrom(now)) ?? now)
+  const [month, setMonth] = useState(() => monthFrom(opened))
+  const [picked, setPicked] = useState(opened)
+  const weeks = useMemo(() => weeksOf(month), [month])
+  const nearest = useMemo(() => nearestTo(byDay.keys(), month), [byDay, month])
 
   const [room, setRoom] = useState(3)
   useLayoutEffect(() => {
@@ -144,7 +146,7 @@ export function Month({
   const add = (day: string) =>
     editable ? (
       <IconButton className="db-day-add" label={t.addOn(showDate(day))} onClick={() => onAdd(day)}>
-        <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+        <AinaIcon name="add" />
       </IconButton>
     ) : null
 
@@ -155,10 +157,10 @@ export function Month({
           {t.month(month)}
         </h2>
         <IconButton label={text.database.edit.previousMonth} onClick={() => setMonth(monthFrom(month, -1))}>
-          <ChevronLeft size={18} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="alt-arrow-left" />
         </IconButton>
         <IconButton label={text.database.edit.nextMonth} onClick={() => setMonth(monthFrom(month, 1))}>
-          <ChevronRight size={18} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="alt-arrow-right" />
         </IconButton>
         <Button small onClick={() => show(now)}>
           {text.database.edit.today}

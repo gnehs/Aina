@@ -1,6 +1,6 @@
+import { AinaIcon } from '@aina/ui'
 /** What the views that are not a table share: naming a row, moving it by keyboard, and rows that have no date. */
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
-import { ChevronDown } from 'lucide-react'
 import { type RefObject, useLayoutEffect, useRef, useState } from 'react'
 import { type Column, cellText, type TableRow } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
@@ -26,7 +26,7 @@ export function Undated({ rows, columns, onOpen }: Pick<LaidProps, 'rows' | 'col
     <Popover presentation="auto">
       <PopoverTrigger className="aina-button db-undated" data-small="" data-variant="ghost">
         {t.views.undated(rows.length)}
-        <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
+        <AinaIcon name="alt-arrow-down" />
       </PopoverTrigger>
       <PopoverContent className="aina-popover db-popover" align="end" sideOffset={6}>
         <PopoverTitle className="aina-popover-title">{t.views.undated(rows.length)}</PopoverTitle>
