@@ -1291,6 +1291,7 @@ export const text = {
       reason: (reason: string) => `「${reason}」`,
       undo: (places: number) => (places === 1 ? '撤銷' : `撤銷這 ${places} 處`),
       show: '看修改',
+      dismiss: '知道了',
       notUndone: '沒有撤銷：這裡後來又改過',
       notUndoneBody: '到修改紀錄按「撤銷」，可以一段一段選要還原還是保留。',
     },

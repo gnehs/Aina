@@ -30,11 +30,14 @@ export type Marks = {
   /** Those that have not been on the screen, once that is known. */
   readonly unseen: readonly Run[]
   readonly look: (nowOnScreen: readonly string[]) => void
+  /** Puts away what is said of a change, at all its places. */
+  readonly dismiss: (changeId: string) => void
 }
 
 /** `wanted` is false for a guest, for whoever may only look, and in a restore point. */
 export function useMarks({ projectId, nodeId, session }: Doc, basis: number, wanted: boolean): Marks {
-  const [runs, setRuns] = useState<readonly Run[]>([])
+  const [found, setFound] = useState<readonly Run[]>([])
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set())
   const [looked, setLooked] = useState<ReadonlySet<string> | null>(null)
   const { since, saw } = useSinceSeen(nodeId)
   const known = useRef(new Map<number, AgentChange | null>()).current
@@ -47,14 +50,14 @@ export function useMarks({ projectId, nodeId, session }: Doc, basis: number, wan
       const ask = unexplained(versions, known)
       for (let asked = false; ask.length; asked = true) {
         const some = ask.splice(0, asked ? ASIDE : 1)
-        const found = await Promise.all(
+        const answers = await Promise.all(
           some.map(({ blockId }) =>
             api.call('history.list_changes', { projectId, kind: 'content', row: rowOf(nodeId, blockId), limit: 1 }),
           ),
         )
         if (!live) return
         for (const [i, { rev }] of some.entries()) {
-          const change = found[i]?.changes[0]
+          const change = answers[i]?.changes[0]
           // Written once more since: the version it has by now is asked about when that is read.
           if (change?.rev !== rev) continue
           saw(change.at)
@@ -65,7 +68,7 @@ export function useMarks({ projectId, nodeId, session }: Doc, basis: number, wan
         }
       }
       const next = runsIn(versions, known)
-      setRuns((had) => (sameRuns(had, next) ? had : next))
+      setFound((had) => (sameRuns(had, next) ? had : next))
     }
     // Without an answer nothing is marked; the next version read asks again.
     const timer = setTimeout(() => void explain().catch(() => undefined), WAIT_MS)
@@ -75,12 +78,15 @@ export function useMarks({ projectId, nodeId, session }: Doc, basis: number, wan
     }
   }, [wanted, basis, projectId, nodeId, session, since, saw, known])
 
+  const runs = useMemo(() => found.filter((r) => !dismissed.has(r.change.id)), [found, dismissed])
   const unseen = useMemo(() => (looked ? runs.filter((r) => !looked.has(nameOf(r))) : []), [runs, looked])
   const look = useCallback((names: readonly string[]) => {
     setLooked((had) => (had && names.every((n) => had.has(n)) ? had : new Set([...(had ?? []), ...names])))
   }, [])
 
-  return { runs, unseen, look }
+  const dismiss = useCallback((changeId: string) => setDismissed((had) => new Set([...had, changeId])), [])
+
+  return { runs, unseen, look, dismiss }
 }
 
 /** Beside the title when there is something further down. Pressed, it goes to the next one. */
@@ -102,7 +108,7 @@ function what({ change, ids }: Run) {
   return added ? t.added(ids.length) : t.changed(ids.length)
 }
 
-function AgentNote({ run, projectId, nodeId, session }: Doc & { run: Run }) {
+function AgentNote({ run, projectId, nodeId, session, onDismiss }: Doc & { run: Run; onDismiss: () => void }) {
   const [busy, setBusy] = useState(false)
   const { change, nth, of } = run
   const { actor, reason, at } = change
@@ -143,6 +149,9 @@ function AgentNote({ run, projectId, nodeId, session }: Doc & { run: Run }) {
           <Button small variant="ghost" onClick={history}>
             {t.show}
           </Button>
+          <Button small variant="ghost" onClick={onDismiss}>
+            {t.dismiss}
+          </Button>
         </>
       }
     >
@@ -172,7 +181,7 @@ const GAP = 12
  * The notes lie over the page, never in the document: what is typed, copied or read out there is only the
  * text. With room they stand beside it; without, each under its blocks, which leave as much space as it takes.
  */
-export function Notes({ marks: { runs, look }, editor, ...doc }: Doc & { marks: Marks; editor: DocEditor }) {
+export function Notes({ marks: { runs, look, dismiss }, editor, ...doc }: Doc & { marks: Marks; editor: DocEditor }) {
   const layer = useRef<HTMLDivElement>(null)
   // What comes after this came while the doc was open.
   const [openedAt] = useState(() => doc.session.versions().basis)
@@ -259,7 +268,7 @@ export function Notes({ marks: { runs, look }, editor, ...doc }: Doc & { marks: 
           data-run={nameOf(run)}
           data-new={run.change.rev > openedAt || undefined}
         >
-          <AgentNote {...doc} run={run} />
+          <AgentNote {...doc} run={run} onDismiss={() => dismiss(run.change.id)} />
         </div>
       ))}
     </aside>
