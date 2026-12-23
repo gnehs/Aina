@@ -318,14 +318,15 @@ try {
     await shot(ann.page, 'share-dialog')
   })
 
-  await step('小明下次打開時看到誰把他加進哪個專案，按知道了就不再出現', async () => {
+  await step('小明下次打開時看到誰把他加進哪個專案，按打開就進專案，不再出現', async () => {
     await ming.page.reload()
     await signedIn(ming.page)
     const notice = ming.page.locator('.aina-toast').filter({ hasText: `小安把你加進了「${PROJECT}」` })
     await notice.waitFor()
     await notice.getByText('你的角色是「檢視」').waitFor()
     await shot(ming.page, 'ming-added-notice')
-    await notice.getByRole('button', { name: '知道了' }).click()
+    await notice.getByRole('button', { name: '打開' }).click()
+    await ming.page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor()
     await notice.waitFor({ state: 'detached' })
     await ming.page.reload()
     await signedIn(ming.page)

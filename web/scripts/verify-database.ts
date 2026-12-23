@@ -165,7 +165,8 @@ async function checkIconsOpaque(page: Page): Promise<string[]> {
 /** 「小安把你加進了…」, when it is there. */
 const dismissNotice = (page: Page) =>
   page
-    .getByRole('button', { name: '知道了' })
+    .locator('.aina-toast', { hasText: '把你加進了' })
+    .locator('.aina-icon-button')
     .click({ timeout: 1000 })
     .catch(() => {})
 

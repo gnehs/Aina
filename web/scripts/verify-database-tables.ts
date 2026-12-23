@@ -634,7 +634,7 @@ try {
         ...{ projectId, username: MING.username, role: 'view' },
       })
       await page.goto(url(trip))
-      await page.getByRole('button', { name: '知道了' }).tap()
+      await page.locator('.aina-toast', { hasText: '把你加進了' }).locator('.aina-icon-button').tap()
       await tab(page, '美食').tap()
       await showing(page, '美食')
       assert((await page.getByRole('button', { name: '新增資料表' }).count()) === 0, 'no way to add one')
