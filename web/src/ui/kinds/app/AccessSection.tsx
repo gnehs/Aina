@@ -54,6 +54,8 @@ export function AccessSection({ control, owner }: { control: AccessControl; owne
   const showsOwn = access.exposes.some((item) => (item.kind === 'own' || item.kind === 'file') && !item.added)
   const [opening, setOpening] = useState(false)
   const [replacing, setReplacing] = useState(false)
+  /** What it goes to once the link is closed for good, while that is asked about. */
+  const [closing, setClosing] = useState<Exclude<AccessLevel, 'link'> | null>(null)
   const [busy, setBusy] = useState(false)
 
   const act = async (work: () => Promise<void>) => {
@@ -66,9 +68,14 @@ export function AccessSection({ control, owner }: { control: AccessControl; owne
     setBusy(false)
     setOpening(false)
     setReplacing(false)
+    setClosing(null)
   }
-  /** Showing things to people without an account is asked about first. */
-  const choose = (level: AccessLevel) => (level === 'link' ? setOpening(true) : void act(() => control.set(level)))
+  /** Showing things to people without an account is asked about first, and so is ending their link. */
+  const choose = (level: AccessLevel) => {
+    if (level === 'link') setOpening(true)
+    else if (access.level === 'link') setClosing(level)
+    else void act(() => control.set(level))
+  }
 
   return (
     <section aria-labelledby="app-access">
@@ -119,7 +126,7 @@ export function AccessSection({ control, owner }: { control: AccessControl; owne
                 className="button small ghost"
                 disabled={busy}
                 aria-describedby="app-access-closes"
-                onClick={() => void act(() => control.set(closesTo))}
+                onClick={() => setClosing(closesTo)}
               >
                 {t.close}
               </button>
@@ -158,6 +165,15 @@ export function AccessSection({ control, owner }: { control: AccessControl; owne
         confirm={t.replace}
         onConfirm={() => void act(() => control.replaceLink())}
         onClose={() => setReplacing(false)}
+      />
+      <Confirm
+        open={closing !== null}
+        title={t.closeTitle}
+        body={t.closeBody}
+        confirm={t.close}
+        danger
+        onConfirm={() => closing && void act(() => control.set(closing))}
+        onClose={() => setClosing(null)}
       />
     </section>
   )

@@ -6,7 +6,7 @@ import { notify, reportFailure } from '../../state/feedback'
 import { workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { NodeIcon, ProjectIcon } from '../icons'
-import { CopyField } from './parts'
+import { Confirm, CopyField } from './parts'
 
 type ViewLink = Output<'links.list'>['links'][number]
 const t = text.links
@@ -48,6 +48,46 @@ export function useViewLinks(projectId: ProjectId, open: boolean) {
 }
 type ViewLinks = ReturnType<typeof useViewLinks>
 
+/** Closing is for good, so it is asked about first. */
+export function CloseLink({
+  link,
+  name,
+  on,
+  className,
+}: {
+  link: ViewLink
+  name: string
+  on: ViewLinks
+  className: string
+}) {
+  const [asking, setAsking] = useState(false)
+  return (
+    <>
+      <button
+        type="button"
+        className={className}
+        disabled={on.busy}
+        aria-label={t.closeOf(name)}
+        onClick={() => setAsking(true)}
+      >
+        {t.close}
+      </button>
+      <Confirm
+        open={asking}
+        title={t.closeTitle(name)}
+        body={t.closeBody}
+        confirm={t.close}
+        danger
+        onConfirm={() => {
+          setAsking(false)
+          void on.close(link)
+        }}
+        onClose={() => setAsking(false)}
+      />
+    </>
+  )
+}
+
 function LinkItem({ link, on }: { link: ViewLink; on: ViewLinks }) {
   const { page } = link
   const name = page?.title ?? t.whole
@@ -61,16 +101,10 @@ function LinkItem({ link, on }: { link: ViewLink; on: ViewLinks }) {
           {name}
           {link.library ? <span className="badge muted">{t.withLibrary}</span> : null}
         </span>
-        <button
-          type="button"
-          className="button small danger"
-          disabled={on.busy}
-          aria-label={t.closeOf(name)}
-          onClick={() => void on.close(link)}
-        >
-          {t.close}
-        </button>
+        <CloseLink link={link} name={name} on={on} className="button small danger" />
       </div>
+      {page ? null : <p className="field-hint">{t.projectShows}</p>}
+      {link.library ? <p className="field-hint">{t.libraryShows}</p> : null}
       <CopyField label={t.urlOf(name)} value={link.url} copyLabel={t.copy} labelled />
     </li>
   )
@@ -90,6 +124,7 @@ export function ProjectLinks({ project, open }: { project: Project; open: boolea
         {t.title}
       </h2>
       <p className="field-hint">{t.lead}</p>
+      <p className="field-hint">{t.also}</p>
       {on.links === null ? (
         <p className="muted">{t.loading}</p>
       ) : (
@@ -105,7 +140,6 @@ export function ProjectLinks({ project, open }: { project: Project; open: boolea
             <form className="share-add" onSubmit={submit}>
               <h3 className="field-label">{t.projectTitle}</h3>
               <p className="field-hint">{t.projectShows}</p>
-              <p className="field-hint">{t.also}</p>
               <label className="check-row">
                 <input type="checkbox" checked={library} onChange={(e) => setLibrary(e.currentTarget.checked)} />
                 <span>

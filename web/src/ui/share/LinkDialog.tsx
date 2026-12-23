@@ -9,7 +9,7 @@ import {
 } from '@ui-sdk/react/dialog'
 import { text } from '../../text'
 import { type LinkTarget, setPanel, useLinkTarget, usePanel } from '../overlays'
-import { useViewLinks } from './links'
+import { CloseLink, useViewLinks } from './links'
 import { CopyField } from './parts'
 
 const t = text.links
@@ -42,14 +42,7 @@ function PageLink({ target, open }: { target: LinkTarget; open: boolean }) {
         <>
           <CopyField label={t.urlOf(target.name)} value={link.url} copyLabel={t.copy} labelled />
           <div className="dialog-actions">
-            <button
-              type="button"
-              className="button danger link-close"
-              disabled={on.busy}
-              onClick={() => void on.close(link)}
-            >
-              {t.close}
-            </button>
+            <CloseLink link={link} name={target.name} on={on} className="button danger link-close" />
             <DialogClose className="button">{t.done}</DialogClose>
           </div>
         </>
