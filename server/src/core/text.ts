@@ -1126,7 +1126,7 @@ export const text = {
     howTo: (dir: string, here: boolean) =>
       `先呼叫 read_skill，參數 { "skill": "build-app" }，照回傳的步驟做。元件、讀寫資料和除錯的說明也用它讀。${
         here
-          ? `repo 在工作資料夾的 ~/app，不用 clone、登入或安裝套件。用 read_file 和 edit_file 改 app/${dir}/，用 run_command 檢查型別和 git push。要讓人邊看邊改，用 run_command 跑 cd ~/app/${dir} && aina-dev，再請他打開 devUrl`
+          ? `repo 在工作資料夾的 ~/app，不用 clone 或登入。用 read_file 和 edit_file 改 app/${dir}/，用 run_command 檢查型別和 git push。要用別的 npm 套件，在 ~/app 執行 pnpm add。要讓人邊看邊改，用 run_command 跑 cd ~/app/${dir} && aina-dev，再請他打開 devUrl`
           : `git clone 到你自己的電腦（帳號隨意填，密碼是你的 Aina token），再改 ${dir}/`
       }`,
     /** The file `components.md` of the skill app-ui: what an app's screen is made of. */
@@ -1489,7 +1489,7 @@ ${lines}`,
       stopped: '有人停止了它',
       timeout: '時間到了，所以停止。需要更久時把 timeout 設大一點',
       memory: '專案用的記憶體超過上限，所以停止',
-      disk: '工作資料夾超過上限或磁碟快滿了，所以停止。請先刪掉用不到的檔案',
+      disk: '工作資料夾超過上限或磁碟快滿了，所以停止。請先刪掉用不到的檔案。套件佔很多時，刪掉用不到的 node_modules，再執行 pnpm store prune',
       idle: '太久沒有人使用，所以停止',
       lost: '終端機服務中斷了，不確定它做到哪裡。請先確認目前的狀態再決定要不要重跑',
     },
@@ -1504,6 +1504,25 @@ ${lines}`,
     stillRunning: '還在跑。用 check_command 接著等，或把 stop 設為 true 停掉',
     /** What a command's git reads once its command has ended. git shows it after `remote: `. */
     gitExpired: '這個指令已經結束，不能再用它的身分連到 repo\n',
+    /** In the output of a command whose pnpm did not get what it asked for: pnpm itself only shows a number. */
+    npm: {
+      onlyPackages:
+        '在這裡只能從 npm 下載公開的套件，不能發佈、登入、搜尋或稽核。安裝用 pnpm add <套件名稱>，查版本用 pnpm view <套件名稱> versions',
+      notAllowed: '找不到，或你沒有權限',
+      busy: '同時下載的套件太多，請再執行一次',
+      notThere: (name: string) => `npm 上沒有「${name}」這個套件。檢查名稱有沒有打錯，私人套件不能用`,
+      noFile: (name: string, version: string) =>
+        `npm 上沒有 ${name} 的 ${version} 版。它可能已經被作者收回，換一個版本`,
+      noPath: (path: string) => `不能向 npm 要「${path}」。只能下載套件，寫法是 pnpm add <套件名稱>`,
+      unreachable: '現在連不到 npm。已經裝好的套件照常能用。過幾分鐘再試，一直不行就請管理員檢查伺服器的網路',
+      tooBig: (name: string, mb: number) => `${name} 太大了，一個套件最多 ${mb} MB。換一個比較小的套件`,
+      spent: {
+        requests: (minutes: number) =>
+          `這個專案這一小時向 npm 要太多次了，先停下來。${minutes} 分鐘後再試。推送後的建置也算在同一份額度裡`,
+        unknown: (minutes: number) =>
+          `這個專案這一小時要了太多 npm 上沒有的套件，先停下來。檢查套件名稱，${minutes} 分鐘後再試。推送後的建置也算在同一份額度裡`,
+      },
+    },
     /** Beside a command's output, when ~/app is not what the agent may think it is. */
     repo: {
       moved: '~/app 已經更新到最新，之前讀過的檔案可能變了，請重讀',

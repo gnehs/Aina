@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
+import { text } from '../../core/text'
 import { type FakeNpm, fakeNpm } from '../../testing/npm'
 import { askLimits } from '../limits'
 import { createMirror, type Mirror } from './mirror'
@@ -57,9 +58,9 @@ describe('npm for a project’s own commands', () => {
     const said = await Promise.all(asks)
     expect(npm.asked).toHaveLength(askLimits.unknown)
     expect(said.filter((s) => s === 404)).toHaveLength(askLimits.unknown)
-    expect(said.filter((s) => s === 429)).toHaveLength(200 - askLimits.unknown)
+    expect(said.filter((s) => s === 403)).toHaveLength(200 - askLimits.unknown)
     const res = await mirror('p1', 'left', null)
-    expect([res.status, Number(res.headers.get('retry-after')) > 0]).toEqual([429, true])
+    expect([res.status, await res.text()]).toEqual([403, text.terminal.npm.spent.unknown(60)])
     expect(npm.asked).toHaveLength(askLimits.unknown)
     expect(await status('left', 'p2')).toBe(200)
     now += 3_600_000
@@ -71,7 +72,7 @@ describe('npm for a project’s own commands', () => {
     mirror = createMirror({ npm: quick, base })
     const said = await Promise.all(Array.from({ length: askLimits.requests + 5 }, () => status('left')))
     expect(said.filter((s) => s === 200)).toHaveLength(askLimits.requests)
-    expect(said.filter((s) => s === 429)).toHaveLength(5)
+    expect(said.filter((s) => s === 403)).toHaveLength(5)
     expect(await status('left', 'p2')).toBe(200)
   })
 

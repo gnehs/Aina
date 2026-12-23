@@ -4,17 +4,21 @@
  * it runs (terminal/door.test.ts), and all of it together in web/scripts/verify-work-in-place.ts.
  */
 import { afterEach, describe, expect, test } from 'bun:test'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { askLimits } from './apps/limits'
 import type { NodeId } from './core/ids'
+import { text } from './core/text'
 import { startProxy } from './programs/proxy'
 import { insideName } from './programs/reach'
-import { gitSettings, openDoor, repoUrl } from './terminal/door'
+import { gitSettings, npmUrl, openDoor, repoUrl } from './terminal/door'
 import { TerminalFailure } from './terminal/protocol'
 import { createNode, overview, publish, runGit } from './testing/apps'
 import { codeOf, desk, messageOf, valueIn } from './testing/fake-terminal'
+import { fakeNpm } from './testing/npm'
 import { cleanupTempDirs, tempDir } from './testing/tmp'
+import { createWorld } from './testing/world'
 
 const open: (() => unknown)[] = []
 afterEach(async () => {
@@ -23,8 +27,8 @@ afterEach(async () => {
 })
 
 /** A desk with an app, and a git that comes in as a command's does. */
-async function inside() {
-  const d = await desk()
+async function inside(npm?: string) {
+  const d = await desk({ in: (program) => createWorld(undefined, { terminalLink: program.connect, npm }) })
   const { w, program, project, session } = d
   const app = (await createNode(w, session, project, 'app', '記帳')) as NodeId
   const dir = tempDir('aina-in')
@@ -34,7 +38,7 @@ async function inside() {
   /** Each piece of what git sends, before aina gets it. */
   const during = { take: null as (() => unknown) | null }
   program.meanwhile = async (name) => {
-    if (name !== 'git_take' || !during.take) return
+    if (name !== 'door_take' || !during.take) return
     const now = during.take
     during.take = null
     await now()
@@ -42,8 +46,11 @@ async function inside() {
   const door = openDoor({
     socket,
     tagOf: (key) => keys.get(key) ?? null,
-    ask: (request) => program.tell({ event: 'git', value: { ...request, ...from } }),
+    git: (request) => program.tell({ event: 'git', value: { ...request, ...from } }),
+    npm: (request) => program.tell({ event: 'npm', value: { ...request, ...from } }),
+    say: () => undefined,
     expired: 'ended\n',
+    onlyPackages: 'only packages',
   })
   program.door = door
   const closed = { byName: () => 'aina' as const, byAddress: async () => 'aina' as const, trusts: () => false }
@@ -66,6 +73,14 @@ async function inside() {
     return (...args: string[]) => runGit(clone, args, undefined, env)
   }
   const command = async () => gitOf(valueIn(await d.run('sleep 60')).id)
+  /** What pnpm gets for `path`, asked with the key of the last command. */
+  const packages = async (path: string) => {
+    const as = Buffer.from(`command:${[...keys.keys()].at(-1)}`).toString('base64')
+    const res = await fetch(`${npmUrl}${path}`, {
+      proxy: { url: `http://127.0.0.1:${proxy.port}`, headers: { 'proxy-authorization': `Basic ${as}` } },
+    })
+    return { status: res.status, body: Buffer.from(await res.arrayBuffer()) }
+  }
   const git = await command()
   expect(await git('clone', '-q', repoUrl, '.')).toMatchObject({ code: 0 })
   const main = `apps/${readdirSync(join(clone, 'apps'))[0]}/src/main.tsx`
@@ -73,9 +88,11 @@ async function inside() {
     writeFileSync(join(clone, main), source)
     expect(await git('commit', '-qam', message)).toMatchObject({ code: 0 })
   }
+  /** What the program was given to show in the command's output. */
+  const said = () => program.calls.flatMap((c) => (c.name === 'door_answer' && c.input.note ? [c.input.note] : []))
   const appNow = () => overview(w, session, project, app)
   const spent = () => door.expire([...keys.keys()].at(-1) ?? '')
-  const more = { app, clone, main, git, gitOf, command, commit, appNow, during, from, spent }
+  const more = { app, clone, main, git, gitOf, command, commit, appNow, during, from, spent, packages, said }
   return { ...d, ...more, closed: () => open.splice(0) }
 }
 type Inside = Awaited<ReturnType<typeof inside>>
@@ -133,7 +150,7 @@ test('what a command asked ends with its key, and aina stops answering it', asyn
   let answers = 0
   program.meanwhile = (name) => {
     // What there is, which branches, and then the commits themselves.
-    if (name === 'git_answer' && ++answers === 3) spent()
+    if (name === 'door_answer' && ++answers === 3) spent()
   }
   // More often than aina runs git at once.
   for (let i = 0; i < 9; i++) {
@@ -270,14 +287,15 @@ describe('the repo at ~/app', () => {
   })
 })
 
+const losses: Record<string, (d: Inside) => unknown> = {
+  'a lower role': ({ w, agent, project, bob }) => w.aina.aina.setGrant({ agent: agent.id }, project, 'use', bob.id),
+  'out of the project': ({ w, bob, project }) => w.ok(bob.session, 'members.leave', { projectId: project }),
+  'no token': ({ w, bob, agent }) => w.ok(bob.session, 'agents.revoke', { agentId: agent.id }),
+  paused: ({ as, bob, agent }) => as(bob, 'terminal.pause', { agentId: agent.id, paused: true }),
+  'no terminal': ({ node }) => node('delete'),
+}
+
 describe('git from inside is refused at once, and says nothing of why', () => {
-  const losses: Record<string, (d: Inside) => unknown> = {
-    'a lower role': ({ w, agent, project, bob }) => w.aina.aina.setGrant({ agent: agent.id }, project, 'use', bob.id),
-    'out of the project': ({ w, bob, project }) => w.ok(bob.session, 'members.leave', { projectId: project }),
-    'no token': ({ w, bob, agent }) => w.ok(bob.session, 'agents.revoke', { agentId: agent.id }),
-    paused: ({ as, bob, agent }) => as(bob, 'terminal.pause', { agentId: agent.id, paused: true }),
-    'no terminal': ({ node }) => node('delete'),
-  }
   for (const [how, lose] of Object.entries(losses)) {
     test(`${how}: before it asks, and while a push is on its way`, async () => {
       for (const late of [false, true]) {
@@ -330,4 +348,89 @@ test('a command of one project asks nothing of another’s repo, whatever the pr
   expect(await git('ls-remote')).toEqual(refused)
   from.project = w.unknownProjectId()
   expect(await git('ls-remote')).toEqual(refused)
+})
+
+describe('npm from inside', () => {
+  async function withNpm() {
+    const npm = fakeNpm()
+    open.push(() => npm.stop())
+    npm.add({ name: 'left', version: '1.0.0' }, { 'index.js': 'module.exports = 1' })
+    const d = await inside(npm.url)
+    return { ...d, npm }
+  }
+  const file = 'left/-/left-1.0.0.tgz'
+
+  test('a list and its file, whole, for a command of whoever may develop', async () => {
+    const { npm, packages, said } = await withNpm()
+    const list = await packages('left')
+    expect([list.status, list.body.toString()]).toEqual([200, expect.stringContaining(`${npmUrl}${file}`)])
+    const { status, body } = await packages(file)
+    expect([status, `sha512-${createHash('sha512').update(body).digest('base64')}`]).toEqual([
+      200,
+      npm.integrity('left'),
+    ])
+    expect(said()).toEqual([])
+  })
+
+  const all: typeof losses = {
+    ...losses,
+    archived: ({ w, ann, project }) => w.ok(ann.session, 'projects.retire', { projectId: project }),
+  }
+  for (const [how, lose] of Object.entries(all)) {
+    test(`${how}: refused at once, and also what npm was already asked for`, async () => {
+      for (const late of [false, true]) {
+        const d = await withNpm()
+        expect((await d.packages('left')).status).toBe(200)
+        const asked = d.npm.asked.length
+        const held = Promise.withResolvers<void>()
+        if (late) d.npm.state.hold = held.promise
+        else await lose(d)
+        const answer = d.packages(file)
+        if (late) {
+          while (d.npm.asked.length === asked) await Bun.sleep(5)
+          await lose(d)
+          held.resolve()
+        }
+        const { status, body } = await answer
+        expect([late, status, body.toString()]).toEqual([
+          late,
+          ...(how === 'paused' ? [403, `${text.terminal.rules.paused}\n`] : [404, text.terminal.npm.notAllowed]),
+        ])
+        expect(d.npm.asked.length).toBe(asked + (late ? 1 : 0))
+        for (const close of d.closed()) await close()
+      }
+    }, 30_000)
+  }
+
+  test('a person who logs out takes their shell’s packages along', async () => {
+    const { packages, gitOf, as, bob, w } = await withNpm()
+    gitOf((valueIn(await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 })) as { id: string }).id)
+    expect((await packages('left')).status).toBe(200)
+    await w.ok(bob.session, 'account.logout', {})
+    expect((await packages('left')).status).toBe(404)
+  })
+
+  test('names npm does not know count together with those of pushes, and the command is told why', async () => {
+    const { npm, packages, said, git, clone, commit, command } = await withNpm()
+    for (let i = 0; i < askLimits.unknown - 1; i++) expect((await packages(`made-up-${i}`)).status).toBe(404)
+    expect(said()[0]).toBe(text.terminal.npm.notThere('made-up-0'))
+    // One more, by a push whose lockfile names what nobody published.
+    npm.add({ name: 'gone', version: '1.0.0' }, { 'index.js': '' })
+    for (const [name, content] of Object.entries(npm.repo({ gone: '1.0.0' }))) writeFileSync(join(clone, name), content)
+    npm.remove('gone')
+    await git('add', '-A')
+    await commit("import 'gone'\n", '用一個不存在的套件')
+    expect((await git('push')).out).toContain('gone')
+    await command()
+    const { status, body } = await packages('left')
+    expect([status, body.toString()]).toEqual([403, expect.stringContaining('推送後的建置也算在同一份額度裡')])
+    expect(said().at(-1)).toBe(body.toString())
+  }, 30_000)
+
+  test('npm out of reach is said as that', async () => {
+    const { npm, packages, said } = await withNpm()
+    npm.state.down = true
+    expect((await packages('left')).status).toBe(502)
+    expect(said()).toEqual([text.terminal.npm.unreachable])
+  })
 })

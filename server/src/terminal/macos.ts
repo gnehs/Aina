@@ -20,7 +20,7 @@ import { answerAt } from './dev'
 import { createFamily, type Family, type Seen } from './macos-family'
 import { profile } from './macos-profile'
 import type { Problem } from './protocol'
-import { commonEnv, folderKb, kitTools, linkKit, type Place, type Sandbox, signal } from './sandbox'
+import { commonEnv, folderKb, kitPnpm, kitTools, linkKit, type Place, type Sandbox, signal } from './sandbox'
 
 const path = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
 
@@ -114,7 +114,11 @@ export function createMacos(opts: {
   // The real tools, not the ones that ask Xcode where they are and want to write a cache outside.
   const own = developer ? ['usr/bin', 'Toolchains/XcodeDefault.xctoolchain/usr/bin'].map((p) => join(developer, p)) : []
   const tools = [...own, dirname(process.execPath), ...path].filter((p) => existsSync(p))
-  if (opts.kit) tools.push(join(opts.kit, '.bin'), kitTools(opts.kit))
+  if (opts.kit) {
+    tools.push(join(opts.kit, '.bin'), kitTools(opts.kit))
+    // Before one this Mac may have.
+    tools.unshift(kitPnpm(opts.kit))
+  }
   // As in the image: what asks for Node gets Bun, unless this Mac has a Node.
   const nodeIsBun = join(opts.runtime, 'bin')
   tools.push(nodeIsBun)

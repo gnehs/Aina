@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
+import { turns } from '../../core/flow'
 import { text } from '../../core/text'
 import { packageLimits } from '../limits'
 import { digestOf, type Locked, tarballPath } from './names'
-import { type NpmFor, Spent, turns } from './npm'
+import { type NpmFor, Spent } from './npm'
 
 /**
  * The npm packages apps were built with, as npm sent them: data/packages/, one file for each version. Every

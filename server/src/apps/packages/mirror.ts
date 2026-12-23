@@ -1,13 +1,16 @@
+import { turns } from '../../core/flow'
+import { text } from '../../core/text'
 import { mirrorLimits, packageLimits } from '../limits'
 import { isPackageName, isVersion, packageOf, registry } from './names'
-import { type NpmFor, Spent, turns } from './npm'
+import { type NpmFor, Spent } from './npm'
 
 /**
  * npm for a project's own commands, which reach no website by themselves: aina asks in their place, and only
  * for a package's list of versions or one of its files. A command decides nothing about the request but the
  * name, the version and which of the two lists it wants. See docs/decisions/32 for what a name can carry out.
  *
- * `base` is the address the commands know this by; the lists they get name it for every download.
+ * `base` is the address the commands know this by; the lists they get name it for every download. Any other
+ * answer says in words what is wrong and what to do.
  */
 const lists = { short: 'application/vnd.npm.install-v1+json', full: 'application/json' } as const
 
@@ -25,6 +28,7 @@ export function askedFor(path: string): Asked | null {
   return isVersion(rest.slice(start.length, -'.tgz'.length)) ? { name, file: rest.slice(1) } : null
 }
 
+const words = text.terminal.npm
 const plain = (status: number, body = '', headers: Record<string, string> = {}) =>
   new Response(body, { status, headers: { 'content-type': 'text/plain; charset=utf-8', ...headers } })
 
@@ -45,24 +49,31 @@ export function createMirror(o: { readonly npm: NpmFor; readonly base: string })
   /** One GET. `path` is what follows `base`, still encoded, without a query: there is no way to give one. */
   return async (project: string, path: string, accept: string | null): Promise<Response> => {
     const asked = askedFor(path)
-    if (!asked) return plain(404)
+    if (!asked) return plain(404, words.noPath(path.slice(0, 100)))
     const { name, file } = asked
     const list = accept?.includes(lists.short) ? lists.short : lists.full
     const at = file ? `${name}/${file}` : name.replace('/', '%2f')
     const fetched = async (): Promise<Response> => {
       const signal = AbortSignal.timeout(mirrorLimits.timeoutMs)
       const res = await o.npm(project, at, { signal, ...(file ? {} : { accept: list }) })
-      if (res.status === 404) return plain(404)
-      if (!res.ok || !res.body) return plain(502)
-      const body = await upTo(res.body, file ? packageLimits.tarballBytes : mirrorLimits.listBytes)
-      if (!body) return plain(502)
+      if (res.status === 404) {
+        const version = file?.slice(`-/${name.split('/').at(-1)}-`.length, -'.tgz'.length)
+        return plain(404, version ? words.noFile(name, version) : words.notThere(name))
+      }
+      if (!res.ok || !res.body) return plain(502, words.unreachable)
+      const most = file ? packageLimits.tarballBytes : mirrorLimits.listBytes
+      const body = await upTo(res.body, most)
+      if (!body) return plain(413, words.tooBig(name, most / 1024 / 1024))
       if (file) return new Response(body, { headers: { 'content-type': 'application/octet-stream' } })
       // A quote inside anything a package's author wrote is escaped, so this is only ever the field itself.
       const here = body.toString('utf8').replaceAll(`"tarball":"${registry}/`, `"tarball":"${o.base}`)
       return new Response(here, { headers: { 'content-type': list } })
     }
     return inTurn(fetched).catch((e) =>
-      e instanceof Spent ? plain(429, '', { 'retry-after': String(e.seconds) }) : plain(502),
+      e instanceof Spent
+        ? // Not 429: pnpm would ask twice more before it says anything.
+          plain(403, words.spent[e.why](Math.ceil(e.seconds / 60)))
+        : plain(502, words.unreachable),
     )
   }
 }

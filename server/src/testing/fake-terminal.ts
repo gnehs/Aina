@@ -151,8 +151,11 @@ export function fakeProgram() {
         if (!self.dev.has(String(i.project))) raise('no_server')
         tell({ event: 'dev_said', value: { project: String(i.project), socket: String(i.socket), data: 'hello' } })
         return { value: {} }
-      case 'git_answer':
+      case 'door_answer':
         exchange(i).head(Number(i.status), String(i.type))
+        return { value: {} }
+      case 'door_drop':
+        exchange(i).drop()
         return { value: {} }
       default:
         return { value: {} }
@@ -161,11 +164,11 @@ export function fakeProgram() {
   const exchange = (i: Record<string, unknown>) => self.door?.exchange(String(i.exchange)) ?? raise('unknown_transfer')
   /** What takes its time in the real one too. */
   async function slow(name: RequestName, i: Record<string, unknown>, sent: Buffer) {
-    if (name === 'git_take') {
+    if (name === 'door_take') {
       const piece = await exchange(i).take()
       return { value: { last: piece === null }, body: Buffer.from(piece ?? []) }
     }
-    if (name === 'git_give') {
+    if (name === 'door_give') {
       if (sent.length) await exchange(i).give(sent)
       if (i.last) exchange(i).end()
       return { value: {} }

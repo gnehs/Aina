@@ -14,6 +14,7 @@ import { type Grantee, granteeOf, type Party, type Session } from '../core/actor
 import type { ChangeDetail, ChangeRecord } from '../core/change'
 import { Abort, fail } from '../core/errors'
 import { cleanName } from '../core/filename'
+import { createRoom, turns } from '../core/flow'
 import {
   type AddressId,
   type AgentId,
@@ -71,6 +72,12 @@ export const terminalPolicy = {
   maxSites: 200,
   /** One message to a watching screen. */
   frameBytes: 128 * 1024,
+  /** What npm sent and the commands have not taken yet. */
+  npmRoom: { all: 256 * 1024 * 1024, each: 96 * 1024 * 1024 },
+  /** Answers of npm on their way here, or waiting for that room. */
+  npmAtOnce: 8,
+  /** How long a command may take to read one of them. */
+  npmReadMs: 60_000,
   /** Between two tries to write down what could not be written: doubled each time, up to the second. */
   retryMs: [1_000, 60_000],
 } as const
@@ -155,6 +162,8 @@ export type TerminalDeps = {
   readonly repo: (h: Handle) => Promise<string | null | undefined>
   /** git over HTTP, the same as from outside, in the name of whoever was handed `grantee`. null: they no longer may. */
   readonly git: (grantee: Grantee, project: ProjectId, request: Request, path: string) => Promise<Response | null>
+  /** npm, asked for a project: a list of versions or a file (apps/packages/mirror.ts). A refusal is in words. */
+  readonly npm: (project: ProjectId, path: string, accept: string | null) => Promise<Response>
   /** `absent`: there is no program here, nor a way to start one. */
   readonly connect: (onEvent: (e: TerminalEvent) => void, onClose: () => void) => Link | 'absent'
   /** Whether an admin wants it offered, and what else they set: asked again at `settingsChanged`. */
@@ -449,6 +458,7 @@ export function createTerminal(deps: TerminalDeps) {
   }
   function happened(e: TerminalEvent) {
     if (e.event === 'git') return void serveGit(e.value)
+    if (e.event === 'npm') return void serveNpm(e.value)
     if (e.event === 'dev_said') return dev.said(e.value.socket, e.value.data)
     if (e.event === 'dev_gone') return dev.gone(e.value.socket)
     const desk = desks.get(e.value.project as ProjectId)
@@ -479,7 +489,7 @@ export function createTerminal(deps: TerminalDeps) {
 
   const dev = createDevServers({ link: async () => ((await check()) === null ? link : null), report })
 
-  // ——— git from inside ———
+  // ——— git and pnpm from inside ———
 
   /** Over all that says who a command runs for and where, with a key the program never holds. */
   const sealOf = (projectId: ProjectId, { change, user, agent, grantee }: Unsealed) =>
@@ -487,8 +497,8 @@ export function createTerminal(deps: TerminalDeps) {
       .update(JSON.stringify([projectId, change, user, agent, grantee]))
       .digest('hex')
 
-  /** Why a command's git may not use the repo, as git gets it, or whom it uses the repo for. */
-  function gitCaller(projectId: ProjectId, tag: Tag): Grantee | Response {
+  /** Why a command may not have what it asks for, as it gets it, or whom it asks for. */
+  function callerOf(projectId: ProjectId, tag: Tag): Grantee | Response {
     const refused = (said: string, status: number) =>
       new Response(said, { status, headers: { 'content-type': 'text/plain; charset=utf-8' } })
     if (tag.seal !== sealOf(projectId, tag) || !tag.grantee) return refused(text.apps.git.notFound, 404)
@@ -511,15 +521,15 @@ export function createTerminal(deps: TerminalDeps) {
       const sent = () =>
         new ReadableStream<Uint8Array>({
           async pull(c) {
-            const { value, body } = await ask('git_take', at)
+            const { value, body } = await ask('door_take', at)
             // It took time to arrive. What is refused now is as if it never did.
-            if (gitCaller(projectId, tag) instanceof Response) return c.error(new Error('no longer allowed'))
+            if (callerOf(projectId, tag) instanceof Response) return c.error(new Error('no longer allowed'))
             if (body.length) c.enqueue(body)
             if (value.last) c.close()
           },
         })
       const answered = async (): Promise<Response> => {
-        const caller = gitCaller(projectId, tag)
+        const caller = callerOf(projectId, tag)
         if (caller instanceof Response) return caller
         const request = new Request(`http://aina/${path}${search}`, {
           ...{ method, headers },
@@ -531,17 +541,68 @@ export function createTerminal(deps: TerminalDeps) {
       const answer = await answered()
       const type = answer.headers.get('content-type') ?? 'text/plain'
       try {
-        await ask('git_answer', { ...at, status: answer.status, type })
+        await ask('door_answer', { ...at, status: answer.status, type, note: null })
       } catch (e) {
         await answer.body?.cancel()
         throw e
       }
-      for await (const piece of answer.body ?? []) await ask('git_give', { ...at, last: false }, piece)
-      await ask('git_give', { ...at, last: true })
+      for await (const piece of answer.body ?? []) await ask('door_give', { ...at, last: false }, piece)
+      await ask('door_give', { ...at, last: true })
     } catch (e) {
       // git was stopped with its command, or the program is gone.
       if (!(e instanceof ProgramFailure)) report('git', e)
-      await quietly(ask('git_give', { ...at, last: true }))
+      await quietly(ask('door_drop', at))
+    }
+  }
+
+  const npmRoom = createRoom(terminalPolicy.npmRoom)
+  const npmTurn = turns(terminalPolicy.npmAtOnce)
+  /** One GET of a command's pnpm. Who asks is judged as for git, once more when npm has answered. */
+  async function serveNpm({ project, exchange, tag: note, path, accept }: Events['npm']) {
+    if (!link) return
+    const { ask } = link
+    const at = { project, exchange }
+    const projectId = project as ProjectId
+    let giveBack: () => void = () => undefined
+    try {
+      const tag = JSON.parse(note) as Tag
+      const refused = () => {
+        const caller = callerOf(projectId, tag)
+        if (caller instanceof Response && caller.status === 403) return caller
+        const archived = aina.project(projectId)?.lifecycle === 'retired'
+        const may = !(caller instanceof Response) && !archived && deps.resume(caller)
+        return may ? null : new Response(text.terminal.npm.notAllowed, { status: 404 })
+      }
+      const answered = async () => {
+        const res = await deps.npm(projectId, path, accept)
+        const bytes = Buffer.from(await res.arrayBuffer())
+        for (let tries = 0; tries < 100; tries++) {
+          const back = npmRoom.take(project, bytes.length)
+          if (back) {
+            giveBack = back
+            return new Response(bytes, res)
+          }
+          await Bun.sleep(100)
+        }
+        return new Response(text.terminal.npm.busy, { status: 503 })
+      }
+      const answer = refused() ?? (await npmTurn(answered))
+      const last = refused() ?? answer
+      const body = Buffer.from(await last.arrayBuffer())
+      const type = last.headers.get('content-type') ?? 'text/plain'
+      await ask('door_answer', { ...at, status: last.status, type, note: last.ok ? null : body.toString().trim() })
+      const size = terminalPolicy.frameBytes
+      const until = performance.now() + terminalPolicy.npmReadMs
+      for (let i = 0; i < body.length; i += size) {
+        if (performance.now() > until) throw new ProgramFailure('timeout', 'npm')
+        await ask('door_give', { ...at, last: false }, body.subarray(i, i + size))
+      }
+      await ask('door_give', { ...at, last: true })
+    } catch (e) {
+      if (!(e instanceof ProgramFailure)) report('npm', e)
+      await quietly(ask('door_drop', at))
+    } finally {
+      giveBack()
     }
   }
 

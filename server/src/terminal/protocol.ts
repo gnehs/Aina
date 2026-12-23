@@ -136,11 +136,17 @@ export type Requests = {
   }
   take_piece: { in: { readonly transfer: string }; out: { readonly last: boolean } }
   drop_transfer: { in: { readonly transfer: string }; out: Empty }
-  /** The next piece of what a command's git sends. */
-  git_take: { in: OnExchange; out: { readonly last: boolean } }
-  git_answer: { in: OnExchange & { readonly status: number; readonly type: string }; out: Empty }
-  /** Answers once git has taken it. The last one ends the answer. */
-  git_give: { in: OnExchange & { readonly last: boolean }; out: Empty }
+  /** The next piece of what a command sends through the door (door.ts). */
+  door_take: { in: OnExchange; out: { readonly last: boolean } }
+  /** `note` is for whoever reads the command's output: not every program says why it was refused. */
+  door_answer: {
+    in: OnExchange & { readonly status: number; readonly type: string; readonly note: string | null }
+    out: Empty
+  }
+  /** Answers once the command has taken it. The last one ends the answer. */
+  door_give: { in: OnExchange & { readonly last: boolean }; out: Empty }
+  /** Leaves the answer unfinished. */
+  door_drop: { in: OnExchange; out: Empty }
   /** What the server an app is developed with says to a GET. */
   dev_get: {
     in: On & { readonly id: string; readonly path: string; readonly accept: string }
@@ -178,6 +184,8 @@ export type Events = {
     readonly search: string
     readonly headers: Readonly<Record<string, string>>
   }
+  /** A command's pnpm asks for a package. `path` is still encoded. */
+  npm: OnExchange & { readonly tag: string; readonly path: string; readonly accept: string | null }
 }
 export type EventName = keyof Events
 export type ToTerminal = Asked<Requests>

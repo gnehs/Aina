@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { given } from '../apps/packages/names'
@@ -11,6 +11,8 @@ type Entry = {
   readonly content?: string | Uint8Array
   readonly type?: '0' | '1' | '2' | '5'
   readonly link?: string
+  /** Whether it can be run. */
+  readonly runs?: boolean
   /** What the header says, when that is not what follows. */
   readonly size?: number
 }
@@ -36,7 +38,7 @@ export function tarOf(entries: readonly Entry[]): Uint8Array<ArrayBuffer> {
     const content = typeof e.content === 'string' ? Buffer.from(e.content) : (e.content ?? new Uint8Array())
     const header = Buffer.alloc(512)
     header.write(e.path, 0, 100)
-    header.write('0000644\0', 100)
+    header.write(e.runs ? '0000755\0' : '0000644\0', 100)
     header.write(`${(e.size ?? content.length).toString(8).padStart(11, '0')}\0`, 124)
     header.write(`${e.type ?? '0'}${e.link ?? ''}`, 156, 101)
     header.write('ustar\x0000', 257)
@@ -63,7 +65,8 @@ const manifestIn = (dir: string) => JSON.parse(readFileSync(join(dir, 'package.j
 export function fakeNpm() {
   const published = new Map<string, Published>()
   const asked: { method: string; path: string; headers: Headers }[] = []
-  const state = { down: false }
+  /** `hold`: every answer waits for this. */
+  const state = { down: false, hold: null as Promise<void> | null }
 
   const of = (name: string, version?: string) =>
     [...published.values()].find((p) => p.manifest.name === name && (!version || p.manifest.version === version))
@@ -81,9 +84,10 @@ export function fakeNpm() {
   const server = Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
-    fetch(req) {
+    async fetch(req) {
       const path = decodeURIComponent(new URL(req.url).pathname.slice(1))
       asked.push({ method: req.method, path, headers: req.headers })
+      await state.hold
       if (state.down) return new Response(null, { status: 503 })
       const file = [...published.values()].find(
         ({ manifest: m }) => path === `${m.name}/-/${m.name.split('/').at(-1)}-${m.version}.tgz`,
@@ -116,6 +120,10 @@ export function fakeNpm() {
     asked,
     state,
     publish,
+    /** As if nobody had ever published it. */
+    remove(name: string): void {
+      for (const [id, { manifest }] of published) if (manifest.name === name) published.delete(id)
+    },
     integrity: (name: string) => must(name).integrity,
 
     /** A package made of these files. */
@@ -133,7 +141,8 @@ export function fakeNpm() {
       const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile())
       const entries = files.map((f) => {
         const path = join(f.parentPath, f.name)
-        return { path: `package/${path.slice(dir.length + 1)}`, content: readFileSync(path) }
+        const runs = (statSync(path).mode & 0o100) !== 0
+        return { path: `package/${path.slice(dir.length + 1)}`, content: readFileSync(path), runs }
       })
       const beside = join(dir, name.includes('/') ? '../..' : '..')
       const settled = Object.fromEntries(
@@ -141,6 +150,11 @@ export function fakeNpm() {
       )
       publish(manifest, gzipSync(tarOf(entries.filter((e) => e.path.length < 100))), settled)
       for (const [d, v] of Object.entries(settled)) this.addInstalled(d, v)
+      // One for each kind of machine. This one's is installed.
+      for (const [d, v] of Object.entries(manifest.optionalDependencies ?? {})) {
+        if (d.endsWith(`${process.platform}-${process.arch}`)) this.addInstalled(d, v)
+        else this.add({ name: d, version: v, os: ['none'] })
+      }
     },
 
     /** The lockfile pnpm would write for these: folder → name → version. */
