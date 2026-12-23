@@ -351,8 +351,9 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     aina,
     files: files.web,
     remake: remakeAvatar,
-    tooSoon(id) {
-      const taken = limits.take([{ kind: 'avatar', id }])
+    tooSoon(id, personasOf) {
+      const all = personasOf ? [{ kind: 'personaAvatars' as const, id: personasOf }] : []
+      const taken = limits.take([{ kind: 'avatar', id }, ...all])
       return taken.ok ? null : taken.retryAfterMs
     },
     now,

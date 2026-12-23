@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
+import { writePng } from '../account/avatar/png'
 import { personaPolicy } from '../actions/personas'
 import { mintSession, type Session } from '../core/actor'
 import { scopeOf } from '../core/apps'
@@ -6,7 +7,7 @@ import type { NodeId } from '../core/ids'
 import { text } from '../core/text'
 import { filesClient } from '../testing/files'
 import { cleanupTempDirs } from '../testing/tmp'
-import { createWorld } from '../testing/world'
+import { createWorld, type World } from '../testing/world'
 
 afterEach(cleanupTempDirs)
 
@@ -144,6 +145,59 @@ test('nobody else sees, uses or removes my personas', async () => {
     error: { code: 'not_found' },
   })
   expect(w.aina.aina.personas.get(mine.id as never)).not.toBeNull()
+  w.close()
+})
+
+const colour = (w: World) => w.aina.aina.db.all<{ hash: string }>('SELECT hash FROM avatars')
+const square = writePng(256, new Uint8Array(256 * 256 * 4).fill(200))
+
+test('each persona has its own picture, which goes with the connection', async () => {
+  const { w, ann, project, agent, session, introduce, add, changes, listed } = await setup()
+  const files = filesClient(w, ann, project)
+  const { id: fileId } = await files.upload('頭貼.png', square)
+  const set = (who: object) =>
+    w.invoke(session, 'account.set_agent_avatar', { image: { projectId: project, fileId }, reason, ...who })
+  expect(await set({})).toMatchObject({ ok: true })
+  const own = w.aina.aina.avatars.seenBy(ann.id).get(agent.id)
+  await introduce('絲揪')
+  await introduce('記帳絲揪')
+  expect(await set({ as: '絲揪' })).toMatchObject({ ok: true })
+  expect(w.aina.aina.avatars.seenBy(ann.id).get(agent.id)).toBe(own)
+  expect(colour(w)).toHaveLength(2)
+
+  const [one, other] = (await listed()).toSorted((a, b) => (a.name < b.name ? -1 : 1)).reverse()
+  const pictured = [one, other].find((p) => p?.name === '絲揪')
+  expect(pictured?.image).toStartWith(`/api/avatars/${pictured?.id}/`)
+  expect((await files.request(pictured?.image ?? '')).status).toBe(200)
+  // Without one of its own it is not given the connection's.
+  expect([one, other].find((p) => p?.name === '記帳絲揪')).not.toHaveProperty('image')
+  await add(session, 'x', { as: '記帳絲揪' })
+  expect((await changes())[0]?.actor).not.toHaveProperty('image')
+  await add(session, 'y', { as: '絲揪' })
+  expect((await changes())[0]?.actor.image).toBe(pictured?.image as string)
+
+  await w.ok(ann.session, 'agents.remove_persona_avatar', { personaId: pictured?.id })
+  expect(colour(w)).toHaveLength(1)
+  await set({ as: '絲揪' })
+  await w.ok(ann.session, 'agents.revoke', { agentId: agent.id })
+  expect(colour(w)).toEqual([])
+  expect(w.aina.aina.db.all('SELECT id FROM personas')).toEqual([])
+  w.close()
+})
+
+test('new names are no way past the limit on changing pictures', async () => {
+  const { w, session, introduce } = await setup()
+  const nothing = { projectId: w.unknownProjectId(), fileId: `fl_${'0'.repeat(26)}` }
+  const tries: string[] = []
+  for (let i = 0; i < 7; i++) {
+    await introduce(`${i}`)
+    for (let n = 0; n < 10; n++) {
+      const r = await w.invoke(session, 'account.set_agent_avatar', { image: nothing, as: `${i}`, reason })
+      if (!r.ok) tries.push(r.error.code)
+    }
+  }
+  expect(tries.filter((c) => c === 'not_found')).toHaveLength(60)
+  expect(tries.filter((c) => c === 'not_allowed')).toHaveLength(10)
   w.close()
 })
 
