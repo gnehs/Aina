@@ -99,6 +99,7 @@ export const saveExport = defineAction({
   name: 'export.save',
   summary: t.actions.save,
   mcp: { tool: 'save_export' },
+  impact: 'adds',
   scope: 'project',
   effect: 'write',
   role: 'use',

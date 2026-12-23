@@ -7,6 +7,7 @@ export const createProject = defineAction({
   name: 'projects.create',
   summary: text.actions.createProject,
   mcp: { tool: 'create_project' },
+  impact: 'adds',
   scope: 'account',
   mutates: true,
   availableTo: (actor) => actor.kind === 'human' || (actor.kind === 'agent' && actor.canCreateProjects),

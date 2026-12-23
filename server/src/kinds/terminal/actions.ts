@@ -51,6 +51,7 @@ export const terminalCheck = defineAction({
   name: 'terminal.check',
   summary: said.check,
   mcp: { tool: 'check_command' },
+  impact: 'destroys',
   mutates: false,
   input: z.object({
     ...project,

@@ -40,6 +40,12 @@ type Common<S extends ObjectSchema> = {
    * the action does not exist for the agent; without it anywhere the tool is not listed. Never for people.
    */
   readonly requires?: 'browser'
+  /**
+   * What MCP's annotations say of it. Unsaid, a read changes nothing and everything else may destroy, so
+   * one left out errs that way. 'adds': nothing that was there is changed or replaced. 'destroys': a read that
+   * can end or replace something.
+   */
+  readonly impact?: 'adds' | 'destroys'
   readonly input: S
   /** A valid wire input. Shown in errors and checked by the contract test. */
   readonly example: z.input<S>

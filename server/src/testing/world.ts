@@ -3,6 +3,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { FileLimits } from '../actions/files'
 import { writeMetaFor } from '../actions/services'
 import { createMcpServer } from '../adapters/mcp'
+import { selectTools } from '../adapters/mcp-groups'
 import { type Aina, openAina, type SiteOptions } from '../app'
 import { type Client as Browser, sessionFromLogin, startLogin } from '../auth/logins'
 import { agentSessionFromToken } from '../auth/session'
@@ -146,13 +147,19 @@ export function createWorld(dir: string = tempDir('aina-world'), options: WorldO
       return { status: res.status, body: await res.text() }
     },
     /** An MCP client connected to this session's tool table over the SDK's in-memory transport. */
-    async mcp(session: Session) {
+    async mcp(session: Session, groups = '') {
       const [clientSide, serverSide] = InMemoryTransport.createLinkedPair()
-      const server = createMcpServer({ registry: aina.registry, invoke: aina.invoke, visible: aina.visible }, session)
+      const asked = selectTools([groups])
+      if ('unknown' in asked) throw new Error(`no group ${asked.unknown}`)
+      const deps = { registry: aina.registry, invoke: aina.invoke, visible: aina.visible }
+      const server = createMcpServer(deps, session, asked.selection)
       await server.connect(serverSide)
       const client = new Client({ name: 'test', version: '0.0.0' })
       await client.connect(clientSide)
       return {
+        async list() {
+          return (await client.listTools()).tools
+        },
         async tools(): Promise<string[]> {
           return (await client.listTools()).tools.map((t) => t.name)
         },

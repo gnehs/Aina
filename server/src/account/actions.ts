@@ -119,6 +119,7 @@ export const introduce = defineAction({
   name: 'account.introduce',
   summary: text.personas.actions.introduce,
   mcp: { tool: 'introduce' },
+  impact: 'adds',
   scope: 'account',
   mutates: true,
   namesCaller: true,

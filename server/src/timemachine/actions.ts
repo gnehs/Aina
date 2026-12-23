@@ -16,6 +16,7 @@ export const createRestorePoint = defineAction({
   name: 'timemachine.create_restore_point',
   summary: text.actions.createRestorePoint,
   mcp: { tool: 'create_restore_point' },
+  impact: 'adds',
   scope: 'project',
   effect: 'platform',
   mode: 'write',
