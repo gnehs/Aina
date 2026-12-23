@@ -19,8 +19,9 @@ type Agent = Output<'agents.list'>['agents'][number]
 const pollMs = 2000
 
 /**
- * Where a person decides on an agent that asked to be connected (docs/decisions/18). The agent's link
- * leads here; what it asks for is read by its code, once the person is logged in.
+ * Where a person decides on an agent that asked to be connected (docs/decisions/18), or a tool that sent
+ * the browser here by the authorization address (docs/decisions/43). Either way the link leads here, and
+ * what is asked for is read by its code, once the person is logged in.
  */
 export default function ConnectPage() {
   const code = useConnectCode()
@@ -62,7 +63,10 @@ export default function ConnectPage() {
     return () => clearInterval(timer)
   }, [waiting, load])
 
-  if (code === null) return <AskCode missing={missing ? (waiting ? 'late' : 'gone') : null} />
+  if (code === null) {
+    const late = found?.returnsTo ? 'lateTool' : 'late'
+    return <AskCode missing={missing ? (waiting ? late : 'gone') : null} />
+  }
   if (found === null) {
     return (
       <Card>
@@ -95,7 +99,7 @@ function Heading({ children }: { children: React.ReactNode }) {
   )
 }
 
-function AskCode({ missing }: { missing: 'gone' | 'late' | null }) {
+function AskCode({ missing }: { missing: keyof typeof text.connect.missing | null }) {
   const submit = (form: FormData) => {
     const typed = String(form.get('code') ?? '').trim()
     if (typed) setConnectCode(typed)
@@ -134,7 +138,13 @@ function AskCode({ missing }: { missing: 'gone' | 'late' | null }) {
 function AgentLabel({ name, system }: { name: string; system: string }) {
   return (
     <strong className="connect-name">
-      <bdi>{name}</bdi> on <bdi>{system}</bdi>
+      <bdi>{name}</bdi>
+      {system === name ? null : (
+        <>
+          {' on '}
+          <bdi>{system}</bdi>
+        </>
+      )}
     </strong>
   )
 }
@@ -178,13 +188,15 @@ function Decide({
   }
   const connect = () => {
     const agent: InputOf<'agents.approve_connection'>['agent'] = chosen ? { agentId: chosen.id } : { name }
-    return decide('connect', () =>
-      api.call('agents.approve_connection', {
+    return decide('connect', async () => {
+      const approved = await api.call('agents.approve_connection', {
         code: asked.code,
         agent,
         expiresAt: days ? new Date(Date.now() + days * 86_400_000).toISOString() : null,
-      }),
-    )
+      })
+      if (approved.returnUrl) location.assign(approved.returnUrl)
+      return approved
+    })
   }
   const refuse = () => void decide('refuse', () => api.call('agents.refuse_connection', { code: asked.code }))
 
@@ -195,12 +207,22 @@ function Decide({
         <AgentLabel name={asked.name} system={asked.system} />
         {text.connect.wants}
       </Heading>
-      <div className="connect-code">
-        <output aria-label={text.connect.code}>{asked.code}</output>
-        <p>{text.connect.compare}</p>
-      </div>
+      {asked.returnsTo === null ? (
+        <div className="connect-code">
+          <output aria-label={text.connect.code}>{asked.code}</output>
+          <p>{text.connect.compare}</p>
+        </div>
+      ) : (
+        <div className="connect-code connect-back">
+          <p>{text.connect.returnsTo}</p>
+          <output>
+            <bdi>{asked.returnsTo}</bdi>
+          </output>
+          <p>{text.connect.returnsToCheck}</p>
+        </div>
+      )}
       <p className="aina-hint">
-        {text.connect.claimed}
+        {asked.returnsTo === null ? text.connect.claimed : text.connect.claimedByTool}
         {text.connect.asked(relativeTime(asked.requestedAt), asked.ip)}
       </p>
 
@@ -284,7 +306,9 @@ function Decide({
 }
 
 function Decided({ found }: { found: Connection }) {
-  const { title, body } = text.connect.decided[found.stage === 'waiting' ? 'approved' : found.stage]
+  const stage = found.stage === 'waiting' ? 'approved' : found.stage
+  const { title, body } =
+    stage === 'approved' && found.returnsTo !== null ? text.connect.returning : text.connect.decided[stage]
   return (
     <Card key={found.stage}>
       {found.agent ? <AgentAvatar agent={found.agent} size={64} beside /> : null}
