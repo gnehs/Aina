@@ -114,7 +114,7 @@ export async function checkIconsOpaque(page: Page | Frame): Promise<string[]> {
   })
 }
 
-export async function checkNoOverflow(page: Page, selector: string): Promise<void> {
+export async function checkNoOverflow(page: Page | Frame, selector: string): Promise<void> {
   const over = await page.evaluate((sel) => {
     const out: string[] = []
     for (const root of document.querySelectorAll(sel)) {
