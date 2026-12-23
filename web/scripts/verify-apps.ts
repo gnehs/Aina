@@ -972,6 +972,7 @@ try {
     await details.getByRole('radio', { name: '專案成員' }).click()
     await ending.getByText('關閉後不能恢復，再開放會是不同的網址').waitFor()
     await ending.getByRole('button', { name: '取消' }).click()
+    await ending.waitFor({ state: 'hidden' })
     await details.getByRole('radio', { name: '有連結的人', checked: true }).waitFor()
     await details.getByRole('button', { name: '關閉連結' }).click()
     await ending.getByRole('button', { name: '關閉連結' }).click()

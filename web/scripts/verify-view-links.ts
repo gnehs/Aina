@@ -156,7 +156,7 @@ try {
   await write('doc.insert_blocks', {
     nodeId: doc,
     afterBlockId: ids.at(-1),
-    markdown: `帳在[花費那一頁](${at(costs)})，一起去的是[這些人](${BASE}${at(people)})。`,
+    markdown: `錢都記在[這本帳](${at(costs)})裡，一起去的是[這些人](${BASE}${at(people)})。`,
   })
 
   let pageUrl = ''
@@ -218,7 +218,7 @@ try {
   await step(guest.page, '文件裡連到範圍內的頁面，打開的是連結自己的網址；範圍外的只是文字', async () => {
     await guest.page.getByText('一起去的是這些人').waitFor()
     assert((await guest.page.getByRole('link', { name: '這些人' }).count()) === 0, 'a link to a page not shown')
-    const inside = guest.page.getByRole('link', { name: '花費那一頁' })
+    const inside = guest.page.getByRole('link', { name: '這本帳' })
     const href = (await inside.getAttribute('href')) ?? ''
     assert(href.startsWith(new URL(pageUrl).pathname + new URL(pageUrl).hash), href)
     const [tab] = await Promise.all([guest.context.waitForEvent('page'), inside.click()])
