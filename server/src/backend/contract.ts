@@ -4,16 +4,6 @@
  */
 import type { NodeId } from '../core/ids'
 
-/**
- * The bundled program is one ES module, to be loaded from a file named `server.js`, so that places in what
- * it says read `server.js:line:column` and aina can turn them into the source's. Its default export has
- * `fetch`, `scheduled` or both, as a Worker's: `(request, env, ctx)` and `(controller, env, ctx)`, with the
- * standard `Request` and `Response` and `ctx.waitUntil`. A program with neither throws while it is loaded.
- * What the handlers are given as `env` is the run's `Env` below as it is: the program makes `env.database()`
- * and the rest out of it itself (sdk/src/backend.ts). The global `fetch` of the source is already replaced
- * in the program by one that says to declare a connection, so the runner's own is left alone.
- */
-
 /** SHA-256 of the bundled program, in hex: two versions with the same program are the same code. */
 export type CodeId = string
 
@@ -35,7 +25,7 @@ export type HeaderList = readonly (readonly [name: string, value: string])[]
 
 export type BackendRequest = {
   readonly method: string
-  /** Path and query below the app's own address: `/api/albums?page=2`. */
+  /** Path and query below the app's own address: `/api/albums?page=2`. The program sees it at `http://app.invalid`. */
   readonly path: string
   /** Already without cookies, logins and the app's own token. */
   readonly headers: HeaderList
@@ -79,9 +69,11 @@ export type EnvAnswer =
 export type Env = (call: EnvCall, signal: AbortSignal) => Promise<EnvAnswer>
 
 /**
- * What the bundled program is: an ES module whose default export is this. The run's `Env` is all it gets of
- * Aina: what people write against (`env.database`, `env.sql`, `env.<connection>.fetch`) is built on it
- * inside the bundle. A `value` answer arrives as JSON gave it.
+ * The bundled program: one ES module whose default export is this, loaded from a file named `server.js`, so
+ * that places in what it says read `server.js:line:column` and aina can turn them into the source's. One
+ * with neither handler throws while it is loaded. The run's `Env` is all it gets of Aina: what people write
+ * against (`env.database()`, `env.<connection>.fetch()`) is made out of it inside the bundle
+ * (sdk/src/backend.ts), where the global `fetch` is already one that says to declare a connection.
  */
 export type Program = {
   fetch?(request: Request, env: Env, context: RunContext): Response | Promise<Response>
@@ -109,7 +101,10 @@ export type RunFailureCode =
 export class RunFailure extends Error {
   constructor(
     readonly code: RunFailureCode,
-    /** What the program said, with the source file and line. Only for those who may develop the app. */
+    /**
+     * What the program said, with its file and line: only for those who may develop the app. For
+     * `unavailable`, why nothing runs here, in words for anyone.
+     */
     readonly detail: string = '',
   ) {
     super(detail ? `${code}: ${detail}` : code)
@@ -137,7 +132,10 @@ export type RunRecord = {
 export interface BackendRunner {
   /** null: it runs. Otherwise why nothing runs here. Never falls back to running without isolation. */
   problem(): Promise<string | null>
-  /** Loads the program once in isolation, without calling any handler. */
+  /**
+   * Loads the program once in isolation, without calling any handler. Rejects with `RunFailure` when it could
+   * not be tried now, which says nothing about the program.
+   */
   tryOut(
     code: CodeId,
     source: Uint8Array,

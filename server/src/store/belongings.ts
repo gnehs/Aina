@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ProjectId } from '../core/ids'
 import { appConsentRows } from './app-consents'
+import { appKeyRows } from './app-keys'
 import { appRows } from './apps'
 import { automationRows } from './automation'
 import type { DataPaths } from './paths'
@@ -24,6 +25,7 @@ export type ProjectRows = { readonly table: string; readonly where: string }
 export const projectRows: readonly ProjectRows[] = [
   ...appRows,
   ...appConsentRows,
+  ...appKeyRows,
   ...terminalRows,
   ...automationRows,
   ...secretRows,

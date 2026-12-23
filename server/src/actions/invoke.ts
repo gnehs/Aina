@@ -136,9 +136,12 @@ export function createInvoke(deps: {
   function closeGone(project: ProjectId, meta: WriteMeta): void {
     const { appAccess, appSites, viewLinks } = deps.services.project
     const agreed = deps.aina.appConsents.apps(project)
-    const gone = deps.gate.gone(project, [...appAccess.opened(project), ...viewLinks.opened(project), ...agreed])
+    const keyed = deps.aina.appKeys.apps(project)
+    const held = [...appAccess.opened(project), ...viewLinks.opened(project), ...agreed, ...keyed]
+    const gone = deps.gate.gone(project, held)
     if (!gone.size) return
     appSites.closeGone(project, gone, meta)
+    for (const id of keyed) if (gone.has(id)) deps.aina.appKeys.forget(id)
     appAccess.closeGone(project, gone, meta)
     viewLinks.closeGone(project, gone, meta)
   }

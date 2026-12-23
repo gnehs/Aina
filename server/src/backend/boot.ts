@@ -5,14 +5,13 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { readFileSync } from 'node:fs'
-import { SourceMap } from 'node:module'
 import { connect } from 'node:net'
 import { format } from 'node:util'
 import { encodeFrame, frameReader } from '../programs/wire'
 import type { Env, EnvAnswer, EnvCall, Program, RunContext } from './contract'
 import { type FromProcess, maxDetail, maxPiece, type ToProcess } from './pipe'
 
-/** What the program is called in its stack traces. */
+/** What the program is loaded as. */
 const programName = 'aina:program'
 /** What one run may print before the rest is left out. */
 const maxOutput = 64 * 1024
@@ -35,22 +34,8 @@ type Call = {
   arrived: (() => void) | null
 }
 
-/** Turns places in the bundle into places in the files it was made of, where it says which those are. */
-function mapper(source: string): (text: string) => string {
-  const inline = source.match(/\n\/\/# sourceMappingURL=data:application\/json[^,]*base64,([A-Za-z0-9+/=]+)\s*$/)?.[1]
-  let map: SourceMap | null = null
-  try {
-    if (inline) map = new SourceMap(JSON.parse(Buffer.from(inline, 'base64').toString()))
-  } catch {
-    map = null
-  }
-  return (text) =>
-    text.replaceAll(new RegExp(`${programName}:(\\d+):(\\d+)`, 'g'), (at, line, column) => {
-      const found = map?.findEntry(Number(line) - 1, Number(column) - 1)
-      if (!found || !('originalSource' in found)) return at
-      return `${found.originalSource}:${found.originalLine + 1}:${found.originalColumn + 1}`
-    })
-}
+/** Places in the program, as contract.ts says they read. */
+const placed = (text: string) => text.replaceAll(`${programName}:`, 'server.js:')
 
 export async function runProcess(socketPath: string): Promise<void> {
   // /dev/shm is one for the whole container. What is left there is its own user's alone, unless the program
@@ -69,7 +54,6 @@ export async function runProcess(socketPath: string): Promise<void> {
   const printed = new Map<string | null, number>()
   let nextCall = 0
   let program: Program = {}
-  let placed = (text: string) => text
 
   const describe = (e: unknown): string => {
     let text: string
@@ -207,7 +191,7 @@ export async function runProcess(socketPath: string): Promise<void> {
     return handle(m.run, async (r) => {
       if (typeof program.fetch !== 'function') throw new Error('the program has no fetch handler')
       const bodiless = !m.hasBody || m.method === 'GET' || m.method === 'HEAD'
-      const request = new Request(`http://app${m.path}`, {
+      const request = new Request(`http://app.invalid${m.path}`, {
         method: m.method,
         headers: m.headers.map(([k, v]): [string, string] => [k, v]),
         body: bodiless ? null : new Uint8Array(body),
@@ -250,7 +234,6 @@ export async function runProcess(socketPath: string): Promise<void> {
   async function load(file: string) {
     try {
       const source = readFileSync(file, 'utf8')
-      placed = mapper(source)
       // A name that does not change for a file that does: the platform's own code loads nothing by a path it
       // is handed (layers.ts).
       Bun.plugin({

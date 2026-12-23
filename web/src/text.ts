@@ -1759,6 +1759,51 @@ export const text = {
     dismiss: '關閉這則提示',
     cancel: '取消',
     errors: '打開時發生的錯誤',
+    connect: {
+      title: '連接',
+      waiting: '這個 APP 要連到別的服務，等你同意',
+      connectYours: (name: string) => `連接你的 ${name}，這個 APP 才看得到你的資料`,
+      look: '看看',
+      connect: '連接',
+      reads: '只讀取',
+      writes: '讀取和修改',
+      keys: { each: '每個人用自己的金鑰', project: '大家用擁有者放的金鑰', none: '不用金鑰' },
+      header: (header: string, prefix: string) =>
+        `金鑰放在 ${header} 標頭${prefix ? `，前面加「${prefix.trim()}」` : ''}`,
+      /** What an owner agrees to, and what someone pasting a key agrees to (decision 28). */
+      consent: {
+        each: (host: string, write: boolean) =>
+          `這個 APP 會用你的金鑰${write ? '讀取和修改' : '讀取'} ${host}。它看不到金鑰，但看得到用金鑰讀到的內容。能改這個 APP 的人，可以讓它把內容存進專案。`,
+        project: (host: string, write: boolean) =>
+          `這個 APP 會用你放的金鑰${write ? '讀取和修改' : '讀取'} ${host}。打得開 APP 的人都是用這把金鑰，看得到它讀到的內容。能改這個 APP 的人，可以讓它把內容存進專案。`,
+        none: (host: string, write: boolean) =>
+          `這個 APP 會${write ? '讀取和修改' : '讀取'} ${host}，不用金鑰。能改這個 APP 的人，可以讓它把專案裡它讀得到的資料送到那裡。`,
+      },
+      narrow: (name: string, write: boolean) =>
+        write ? `請到 ${name} 建一把只給這個 APP 需要權限的金鑰。` : `請到 ${name} 建一把只能讀取的金鑰。`,
+      onlyHere: '只貼在這一欄，不要貼進 APP 的畫面裡。',
+      agree: '同意',
+      agreed: '擁有者已同意',
+      withdraw: '收回同意',
+      waitingOwner: '等專案擁有者同意',
+      yourKey: (name: string) => `你的 ${name} 金鑰`,
+      sharedKey: (name: string) => `給大家用的 ${name} 金鑰`,
+      save: '儲存金鑰',
+      replace: '更換',
+      remove: '移除',
+      cancel: '取消',
+      set: { yours: '已貼上你的金鑰', shared: '已放好給大家用的金鑰' },
+      none: { shared: '擁有者還沒放金鑰' },
+      stale: '連接的設定改過了，原本的金鑰不能用，請重新貼一次。',
+      readOnly: '原本的金鑰是在只讀取時貼的。要讓 APP 修改，請重新貼一次。',
+      live: (url: string, write: boolean, agreed: boolean) =>
+        `上線版用的是 ${url}（${write ? '讀取和修改' : '只讀取'}），${
+          agreed
+            ? '現在照常能連。同意上面的新設定後，要把新版上線，APP 才連得到。'
+            : '現在連不到。把新版上線後，才用上面這一組。'
+        }`,
+      closed: '這是內網位址。要管理員先在「設定」把它開放給「平台代發」。',
+    },
     access: {
       title: '開放',
       levels: { private: '只有擁有者和開發者', members: '專案成員', link: '有連結的人' },
@@ -1839,7 +1884,7 @@ export const text = {
       reach: {
         browser: '所有能用瀏覽器的 AI 夥伴馬上都連得到。',
         terminal: '專案擁有者還要在專案裡允許，指令才連得到。',
-        automation: '排程、webhook 和帶密鑰的請求能送到這裡。專案擁有者或密鑰的主人還要允許。',
+        automation: '排程、webhook、帶密鑰的請求和 APP 的連接能送到這裡。專案擁有者或密鑰的主人還要同意。',
       },
       warning: '路由器、NAS 這類裝置如果沒有設密碼，AI 夥伴也能操作。',
       empty: '沒有開放任何內網位址。',
@@ -1852,7 +1897,7 @@ export const text = {
       portsOf: (ports: readonly number[]) => (ports.length ? `埠 ${ports.join('、')}` : '所有的埠'),
       usedBy: '給誰用',
       usedByWrong: '至少選一個',
-      uses: { browser: '瀏覽器', terminal: '終端機', automation: '自動化和密鑰' },
+      uses: { browser: '瀏覽器', terminal: '終端機', automation: '平台代發' },
       meta: (by: string, when: string) => `${by} 在 ${when} 開放`,
       usedByList: (uses: readonly string[]) => `給${uses.join('、')}用`,
       add: '開放位址',

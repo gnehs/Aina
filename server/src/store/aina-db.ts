@@ -16,6 +16,7 @@ import {
 import type { ProjectLifecycle } from '../core/lifecycle'
 import { createAddressTable } from './addresses'
 import { createAppConsentTable } from './app-consents'
+import { createAppKeyTable } from './app-keys'
 import { createAppTables } from './apps'
 import { createAutomationTables } from './automation'
 import { createAvatarTable } from './avatars'
@@ -449,6 +450,8 @@ export function createAinaDb(db: Db) {
     apps: createAppTables(db),
     /** What owners agreed their apps may reach (store/app-consents.ts). */
     appConsents: createAppConsentTable(db),
+    /** The keys people pasted for apps' connections (store/app-keys.ts). */
+    appKeys: createAppKeyTable(db),
     addresses: createAddressTable(db),
     terminal: createTerminalTables(db),
     /** Schedules, webhooks and their runs (store/automation.ts), and the sealed keys they send (store/secrets.ts). */

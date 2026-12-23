@@ -8,6 +8,7 @@ import { copyText } from '../clipboard'
 import { useDetails } from '../main/Details'
 import { Alone } from './Alone'
 import { addressOf, frameAllow, frameMessage, frameSandbox } from './app/address'
+import { needOf } from './app/connections-need'
 import { useLeave } from './app/Leave'
 import { OpenLink, useChoosing } from './app/parts'
 import { Request } from './app/Request'
@@ -28,7 +29,7 @@ export default function View() {
 }
 
 function Stage({ store, project, developer, owner }: Opened) {
-  const { app, failed, preview, firstLive } = useAppState(store)
+  const { app, connections, failed, preview, firstLive } = useAppState(store)
   const title = useWorkspace((s) => {
     const tree = s.trees[store.projectId]
     return (tree?.status === 'ready' ? tree.nodes.find((n) => n.id === store.nodeId)?.title : null) ?? app?.title ?? ''
@@ -68,6 +69,12 @@ function Stage({ store, project, developer, owner }: Opened) {
     details.setOpen(true)
   }
 
+  const need = needOf(connections, owner)
+  const toConnections = () => {
+    store.say({ toConnections: true })
+    details.setOpen(true)
+  }
+
   return (
     <div className="app-stage">
       {linked && ask !== undefined ? (
@@ -78,6 +85,13 @@ function Stage({ store, project, developer, owner }: Opened) {
         </Bar>
       ) : null}
       {app.backendOff ? <Bar words={app.backendOff} /> : null}
+      {need ? (
+        <Bar words={need.agree ? t.connect.waiting : t.connect.connectYours(need.name)}>
+          <Button small onClick={toConnections}>
+            {need.agree ? t.connect.look : t.connect.connect}
+          </Button>
+        </Bar>
+      ) : null}
       {asked?.requested ? (
         <Request
           asked={asked}

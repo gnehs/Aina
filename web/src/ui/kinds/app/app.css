@@ -177,6 +177,43 @@
   }
 }
 
+
+.app-connections {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-connection {
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+
+  & + & {
+    padding-block-start: 14px;
+    border-block-start: 1px solid var(--aina-line);
+  }
+
+  & p {
+    margin: 0;
+  }
+
+  & form {
+    display: grid;
+    gap: 8px;
+  }
+}
+
+.app-connection-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+
 /* The details column is narrow: everything stacks. */
 .app-details {
   display: grid;

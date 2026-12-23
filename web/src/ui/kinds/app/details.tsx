@@ -8,6 +8,7 @@ import { CopyField } from '../../share/parts'
 import { AccessSection } from './AccessSection'
 import { useAccess } from './access'
 import { addressOf } from './address'
+import { ConnectionsSection } from './Connections'
 import { OpenLink, useChoosing } from './parts'
 import { SitesSection } from './Sites'
 import { requestIn } from './standing'
@@ -133,6 +134,7 @@ function Body({ store, developer, owner }: Opened) {
       </section>
       {access ? <AccessSection control={access} owner={owner} store={store} /> : null}
       <SitesSection store={store} owner={owner} />
+      <ConnectionsSection store={store} owner={owner} />
 
       {developer ? (
         <>

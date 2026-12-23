@@ -62,7 +62,7 @@ type Work =
     }
   | { readonly kind: 'scheduled'; readonly cron: string; readonly scheduledTime: number }
   /** Only loads the program: `try_out`. */
-  | { readonly kind: 'load'; readonly source: Uint8Array; readonly said: (ok: boolean, detail: string) => void }
+  | { readonly kind: 'load'; readonly source: Uint8Array; readonly said: (failed: RunFailed | null) => void }
 
 type Run = {
   readonly id: string
@@ -164,7 +164,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     }
     const { work, unit } = run
     if (work.kind === 'load') {
-      work.said(!run.failure, run.failure?.detail ?? '')
+      work.said(run.failure)
     } else if (unit) {
       const cut = run.failure ?? { code: 'crashed' as const, detail: 'it ended before it answered' }
       if (work.kind === 'fetch' && (was === 'waiting' || was === 'placed')) {
@@ -199,7 +199,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   /** It took too long, and its process with it: there is no other way to stop what it does. */
   function outOfTime(run: Run) {
     const p = run.process
-    finish(run, { code: 'timeout', detail: '' })
+    finish(run, { code: 'timeout', detail: run.work.kind === 'load' ? 'it did not load in time' : '' })
     if (p) fail(p, { code: 'crashed', detail: 'another request in this process ran out of time' })
   }
   /** The answer is out, or nobody wants it: its place is free, and `waitUntil` has its time. */
@@ -617,8 +617,8 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     },
     async try_out(_, body) {
       await tryLimits()
-      const answer = Promise.withResolvers<{ ok: boolean; detail: string }>()
-      const said = (ok: boolean, detail: string) => answer.resolve({ ok, detail })
+      const answer = Promise.withResolvers<{ failed: RunFailed | null }>()
+      const said = (failed: RunFailed | null) => answer.resolve({ failed })
       accept(newRun(crypto.randomUUID(), null, { kind: 'load', source: new Uint8Array(body), said }))
       return answer.promise
     },

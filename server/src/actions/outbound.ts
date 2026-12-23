@@ -3,7 +3,7 @@
  * sending with a secret. Bun's own fetch would look the name up by itself and follow HTTP_PROXY, so the
  * connection is made here from an address that was checked (programs/dial.ts), and HTTP is spoken over it.
  */
-import { request as httpRequest, type IncomingHttpHeaders } from 'node:http'
+import { request as httpRequest, type IncomingHttpHeaders, type IncomingMessage } from 'node:http'
 import { isIP, type Socket } from 'node:net'
 import { connect as tlsConnect } from 'node:tls'
 import type { SendProblem } from '../core/automation'
@@ -17,6 +17,9 @@ import type { Mask } from './mask'
 export const outboundPolicy = {
   /** The whole request, redirects and answer included. */
   timeoutMs: 30_000,
+  /** For an answer that is passed on as it comes: all of it, and the longest the other side may say nothing. */
+  streamMs: 5 * 60_000,
+  idleMs: 30_000,
   maxRedirects: 5,
   /** The most of an answer that is read. */
   readBytes: 256 * 1024,
@@ -50,6 +53,22 @@ export type Sent =
   /** `reached`: the other side may have received it. */
   | { readonly ok: false; readonly host: string | null; readonly problem: SendProblem; readonly reached: boolean }
 
+/** A request whose answer is passed on as it arrives, however much it is. */
+export type StreamRequest = Pick<OutRequest, 'method' | 'url' | 'headers' | 'body' | 'secret' | 'stop'> & {
+  /** Asked before every hop, about the whole address. Redirects are followed only where it says yes. */
+  mayGo(url: URL): boolean
+}
+export type Streamed =
+  | {
+      readonly ok: true
+      readonly status: number
+      /** All of them, with nothing taken out: the caller says which go on and what is hidden. */
+      readonly headers: IncomingHttpHeaders
+      /** Fails when the other side breaks off, says nothing for too long, or may no longer be reached. */
+      readonly body: ReadableStream<Uint8Array>
+    }
+  | { readonly ok: false; readonly problem: SendProblem; readonly reached: boolean }
+
 class Failed extends Error {
   constructor(
     readonly problem: SendProblem,
@@ -78,13 +97,6 @@ export function readTarget(url: string): { readonly url: URL; readonly target: T
     .replace(/\.$/, '')
   return { url: u, target: { host, port: Number(u.port) || (u.protocol === 'https:' ? 443 : 80) } }
 }
-
-/** Headers about the connection itself are this file's to write. */
-export const reservedHeader = (name: string) =>
-  /^(host|content-length|transfer-encoding|connection|keep-alive|upgrade|te|trailer|expect|accept-encoding|proxy-.*)$/i.test(
-    name,
-  )
-export const isHeaderName = (name: string) => /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,100}$/.test(name)
 
 /** Of an answer's headers, the ones that help to understand it. */
 const shownHeaders = ['content-type', 'location', 'link', 'retry-after']
@@ -124,14 +136,9 @@ type Hop = {
   readonly body: Uint8Array | null
 }
 
-/** `signal` ends it, and its reason is the `Failed` to answer with. */
-function speak(socket: Socket, hop: Hop, signal: AbortSignal) {
-  type Read = { status: number; headers: IncomingHttpHeaders; bytes: Uint8Array; cut: boolean }
-  return new Promise<Read>((resolve, reject) => {
-    const failed = (problem: SendProblem) => {
-      socket.destroy()
-      reject(new Failed(problem, true))
-    }
+/** The request is out and the answer has begun. `signal` ends it, and its reason is the `Failed` to answer with. */
+function ask(socket: Socket, hop: Hop, signal: AbortSignal): Promise<IncomingMessage> {
+  return new Promise((resolve, reject) => {
     const ended = () => {
       socket.destroy()
       reject(signal.reason)
@@ -152,26 +159,88 @@ function speak(socket: Socket, hop: Hop, signal: AbortSignal) {
         },
         createConnection: () => socket,
       },
-      (res) => {
-        const parts: Buffer[] = []
-        let size = 0
-        const done = (cut: boolean) => {
-          socket.destroy()
-          const bytes = Buffer.concat(parts).subarray(0, outboundPolicy.readBytes)
-          resolve({ status: res.statusCode ?? 0, headers: res.headers, bytes, cut })
-        }
-        res.on('data', (part: Buffer) => {
-          parts.push(part)
-          size += part.length
-          if (size > outboundPolicy.readBytes) done(true)
-        })
-        res.on('end', () => done(false))
-        res.on('error', () => failed('broken'))
-        res.on('aborted', () => failed('broken'))
-      },
+      resolve,
     )
-    req.on('error', () => failed('broken'))
+    req.on('error', () => {
+      socket.destroy()
+      reject(new Failed('broken', true))
+    })
     req.end(hop.body ?? undefined)
+  })
+}
+
+/** The answer's text, up to what is read of one. */
+async function speak(socket: Socket, hop: Hop, signal: AbortSignal) {
+  const res = await ask(socket, hop, signal)
+  type Read = { status: number; headers: IncomingHttpHeaders; bytes: Uint8Array; cut: boolean }
+  return new Promise<Read>((resolve, reject) => {
+    const failed = () => {
+      socket.destroy()
+      reject(new Failed('broken', true))
+    }
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    if (signal.aborted) return reject(signal.reason)
+    const parts: Buffer[] = []
+    let size = 0
+    const done = (cut: boolean) => {
+      socket.destroy()
+      const bytes = Buffer.concat(parts).subarray(0, outboundPolicy.readBytes)
+      resolve({ status: res.statusCode ?? 0, headers: res.headers, bytes, cut })
+    }
+    res.on('data', (part: Buffer) => {
+      parts.push(part)
+      size += part.length
+      if (size > outboundPolicy.readBytes) done(true)
+    })
+    res.on('end', () => done(false))
+    res.on('error', failed)
+    res.on('aborted', failed)
+  })
+}
+
+/** The answer's bytes, read from the network no faster than they are taken. `over` runs once, however it ends. */
+function bodyOf(res: IncomingMessage, socket: Socket, signal: AbortSignal, idleMs: number, over: () => void) {
+  let done = false
+  let idle: ReturnType<typeof setTimeout> | undefined
+  let fail: () => void = () => undefined
+  const finish = () => {
+    if (done) return false
+    done = true
+    clearTimeout(idle)
+    signal.removeEventListener('abort', fail)
+    socket.destroy()
+    over()
+    return true
+  }
+  return new ReadableStream<Uint8Array>({
+    start(c) {
+      fail = () => {
+        if (finish()) c.error(new Error('the other side broke off'))
+      }
+      res.on('data', (part: Buffer) => {
+        if (done) return
+        clearTimeout(idle)
+        res.pause()
+        c.enqueue(new Uint8Array(part))
+      })
+      res.on('end', () => {
+        if (finish()) c.close()
+      })
+      res.on('error', fail)
+      res.on('aborted', fail)
+      res.pause()
+      if (signal.aborted) return fail()
+      signal.addEventListener('abort', fail, { once: true })
+    },
+    pull() {
+      if (done) return
+      clearTimeout(idle)
+      idle = setTimeout(fail, idleMs)
+      res.resume()
+    },
+    cancel() {
+      finish()
+    },
   })
 }
 
@@ -192,6 +261,8 @@ function redirected(from: Omit<Hop, 'url'>, at: URL, to: URL, status: number) {
 export type OutboundOptions = Parameters<typeof createReach>[0] & {
   readonly opened: () => readonly OpenedAddress[]
   readonly timeoutMs?: number
+  readonly streamMs?: number
+  readonly idleMs?: number
 }
 
 /** AINA_AUTOMATION_ALLOW_PRIVATE, like the browser's and the terminal's: `host:port` that beats every rule. */
@@ -306,6 +377,64 @@ export function createOutbound(o: OutboundOptions) {
     }
   }
 
+  /** Like `send`, for an answer that is passed on and never held here. Its time limit runs until it begins. */
+  async function stream(r: StreamRequest): Promise<Streamed> {
+    const end = new AbortController()
+    const { signal } = end
+    const ended = new Promise<never>((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    })
+    ended.catch(() => undefined)
+    const limit = (ms: number) => setTimeout(() => end.abort(new Failed('timeout', false)), ms)
+    let timer = limit(o.timeoutMs ?? outboundPolicy.timeoutMs)
+    const stopped = () => end.abort(new Failed('broken', false))
+    if (r.stop.aborted) stopped()
+    else r.stop.addEventListener('abort', stopped, { once: true })
+    const over = () => {
+      clearTimeout(timer)
+      r.stop.removeEventListener('abort', stopped)
+    }
+    let reached = false
+    let next: Omit<Hop, 'url'> & { readonly url: string } = r
+    try {
+      for (let hops = 0; ; hops++) {
+        const read = readTarget(next.url)
+        if (!read) throw new Failed(hops ? 'redirect_refused' : 'bad_url', false)
+        const { url, target } = read
+        if (!r.mayGo(url)) throw new Failed('redirect_refused', false)
+        const secret = r.secret?.covers(target) ? r.secret : null
+        const own = Object.entries(next.headers).filter(([k]) => k.toLowerCase() !== r.secret?.header.toLowerCase())
+        const headers = {
+          'user-agent': 'Aina',
+          ...Object.fromEntries(own),
+          ...(secret ? { [secret.header]: secret.value } : {}),
+        }
+        const connecting = connect(url, target, secret !== null, end)
+        connecting.catch(() => undefined)
+        const socket = await Promise.race([ended, connecting])
+        reached = true
+        const res = await ask(socket, { ...next, url, headers }, signal)
+        const status = res.statusCode ?? 0
+        const { location } = res.headers
+        if (location && [301, 302, 303, 307, 308].includes(status)) {
+          socket.destroy()
+          if (hops >= outboundPolicy.maxRedirects) throw new Failed('too_many_redirects', true)
+          if (!URL.canParse(location, url.href)) throw new Failed('broken', true)
+          next = redirected(next, url, new URL(location, url), status)
+          continue
+        }
+        clearTimeout(timer)
+        timer = limit(o.streamMs ?? outboundPolicy.streamMs)
+        const body = bodyOf(res, socket, signal, o.idleMs ?? outboundPolicy.idleMs, over)
+        return { ok: true, status, headers: res.headers, body }
+      }
+    } catch (e) {
+      over()
+      if (!(e instanceof Failed)) throw e
+      return { ok: false, problem: e.problem, reached: e.reached || reached }
+    }
+  }
+
   /** An address that no admin can open to it either: worth saying before it is ever tried. */
   function neverTo(target: Target): boolean {
     const why = policy.trusts(target) ? null : policy.byName(target)
@@ -314,6 +443,7 @@ export function createOutbound(o: OutboundOptions) {
 
   return {
     send,
+    stream,
     neverTo,
     /** Where Aina is now (programs/reach.ts). `recheck` ends what is on its way there. */
     learn: reach.learn,

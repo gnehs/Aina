@@ -380,7 +380,7 @@ try {
     await openSettings(page, '內網和 DNS')
     await dialog.getByRole('button', { name: '開放位址' }).click()
     const form = page.getByRole('dialog', { name: '開放一個內網位址' })
-    for (const use of ['瀏覽器', '終端機', '自動化和密鑰']) {
+    for (const use of ['瀏覽器', '終端機', '平台代發']) {
       assert(!(await form.getByRole('checkbox', { name: use }).isChecked()), `${use} is ticked before anyone chose it`)
     }
     await form.getByLabel('主機名稱、IP 或網段').fill('nas.lan')

@@ -95,7 +95,7 @@ export function createInProcessRunner() {
       }
     },
     async scheduled() {
-      throw new RunFailure('unavailable')
+      throw new RunFailure('unavailable', control.off ?? '')
     },
     async end(which, graceMs) {
       for (const [id, { key }] of units) {

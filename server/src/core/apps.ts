@@ -1,4 +1,5 @@
 import type { ActorSnapshot, Session } from './actor'
+import type { Connections } from './connections'
 import type { BuildId, NodeId, ProjectId } from './ids'
 import { z } from './schema'
 import { defineTable, type RowOf, type RowRule } from './table'
@@ -13,6 +14,8 @@ export type AppManifest = {
   readonly files: boolean
   /** Hosts outside Aina its pages ask to reach over https. Asking is not getting: the owner agrees to each. */
   readonly sites: readonly string[]
+  /** The services its server side may have aina call (core/connections.ts). Left out: none. */
+  readonly connect?: Connections
 }
 
 /** How many of those one version may name. Each is repeated in the headers of every page. */

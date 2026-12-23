@@ -27,13 +27,6 @@ import type { Sandbox } from './sandbox'
 
 type Started = Awaited<ReturnType<typeof startedBackend>>
 
-/** A source map that says each line of the bundle is the same line of `server/index.ts`. */
-const mapped = (source: string) => {
-  const mappings = source.split('\n').map((_, i) => (i ? 'AACA' : 'AAAA'))
-  const map = { version: 3, sources: ['server/index.ts'], names: [], mappings: mappings.join(';') }
-  return `${source}\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify(map)).toString('base64')}`
-}
-
 describe.skipIf(!able)('the backend program', () => {
   let b: Started
   beforeAll(async () => {
@@ -74,7 +67,7 @@ describe.skipIf(!able)('the backend program', () => {
       'set-cookie: b=2',
       'x-twice: a',
     ])
-    expect(await textOf(a)).toBe('PUT http://app/api/albums?page=2&q=%E4%B8%AD yes 你好')
+    expect(await textOf(a)).toBe('PUT http://app.invalid/api/albums?page=2&q=%E4%B8%AD yes 你好')
     const record = await eventually(() => b.records.at(-1))
     expect(record).toMatchObject({
       unit: { app: u.app, code: u.code, who: u.who, mode: 'live' },
@@ -318,9 +311,9 @@ describe.skipIf(!able)('the backend program', () => {
     expect([bad?.code, bad?.detail.includes('not today')]).toEqual(['threw', true])
   })
 
-  test('what a program throws is told with the file and line it was made of', async () => {
+  test('what a program throws is told with its line in the program', async () => {
     const u = unit(
-      mapped(`export default {
+      `export default {
   fetch(request) {
     if (request.url.endsWith('/late')) {
       return new Response(new ReadableStream({
@@ -329,7 +322,7 @@ describe.skipIf(!able)('the backend program', () => {
     }
     throw new TypeError('no albums')
   },
-}`),
+}`,
     )
     const thrown = await b.runner.fetch(u, asked(), noEnv).then(
       () => null,
@@ -337,7 +330,7 @@ describe.skipIf(!able)('the backend program', () => {
     )
     expect(thrown?.code).toBe('threw')
     expect(thrown?.detail).toContain('TypeError: no albums')
-    expect(thrown?.detail).toContain('server/index.ts:8:')
+    expect(thrown?.detail).toContain('server.js:8:')
     expect(await why(b.runner.scheduled(u, { cron: '* * * * *', scheduledTime: 0 }, noEnv))).toBe('threw')
     const late = await b.runner.fetch(u, asked('/late'), noEnv)
     expect(await why(textOf(late))).toBe('threw')
@@ -622,7 +615,7 @@ describe.skipIf(!able)('its limits', () => {
       },
     }
     expect(await why(act(b.runner, counted, 'return 1'))).toBe('unavailable')
-    expect(await b.runner.tryOut(u.code, await u.source())).toEqual({ ok: false, detail: backendWords.off })
+    expect(await why(b.runner.tryOut(u.code, await u.source()))).toBe('unavailable')
     expect(read).toBe(0)
   })
 

@@ -218,6 +218,19 @@ async function full(s: ReturnType<typeof serveWorld>, ann: TestUser, bob: TestUs
     agreedBy: ann.id,
     at: new Date().toISOString(),
   })
+  aina.appKeys.save({
+    nodeId: page,
+    projectId: project,
+    connection: mark,
+    holder: ann.id,
+    url: mark,
+    header: mark,
+    prefix: mark,
+    write: false,
+    sealed: mark,
+    updatedBy: ann.id,
+    updatedAt: new Date().toISOString(),
+  })
   return {
     project,
     agent,

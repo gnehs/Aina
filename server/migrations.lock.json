@@ -11,6 +11,7 @@
   "migrations/aina/0005_remove_wake.sql": "8d4a1c3e2ca49ab6a93a3cd3236174d2699e5738fe678a29c5b9ac615f2eef0d",
   "migrations/aina/0006_agent_projects.sql": "95f853db91af3bc5188d280d9dabc6a2a3b71b2cccf70d169a539c7bcb8ff4ac",
   "migrations/aina/0007_app_consents.sql": "5845759792ff9db2e78e249ac05ab952afd2921e4714b26f9de2d3e8daf58b8f",
+  "migrations/aina/0008_app_keys.sql": "ecedb3c5f35564b7c9bd167807eece8a1d3b323aca7ff0769efd79c399583f80",
   "migrations/log/0001_init.sql": "b9ebd5ebf50bb773cb9231c668ed8ef8283a265c0cb73c85c1af7115ea6b53fb",
   "migrations/project/0001_init.sql": "2003ede3f20766bb16d594c33e3226347c146fba3aff8e3415e1f17fd83e342c"
 }

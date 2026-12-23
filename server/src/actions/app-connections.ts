@@ -1,0 +1,381 @@
+/**
+ * The services an app's server side may have aina call, with a key that only aina ever holds
+ * (docs/decisions/28). The program names a connection from its aina.json and a path; aina decides here
+ * whether that may go, adds the key on the way out and takes it out of whatever comes back.
+ *
+ * Neither the app's pages, its program, an agent nor another member can read a key back: it leaves this
+ * file only for the wire.
+ */
+import type { IncomingHttpHeaders } from 'node:http'
+import type { Apps } from '../apps/service'
+import type { EnvAnswer, EnvCall, HeaderList, UnitKey } from '../backend/contract'
+import type { AppManifest } from '../core/apps'
+import { type AppConnection, connectionDetail, connectionOf } from '../core/connections'
+import { fail } from '../core/errors'
+import { isHeaderName, overridesMethod, reservedHeader } from '../core/headers'
+import type { NodeId, ProjectId, UserId } from '../core/ids'
+import { isPublicIp, parseIp } from '../core/ip'
+import { appsRun } from '../core/lifecycle'
+import { opens } from '../core/reach'
+import { whileAllowed } from '../core/streams'
+import { text } from '../core/text'
+import type { Handle } from '../gate/gate'
+import type { AinaDb } from '../store/aina-db'
+import type { KeyHolder } from '../store/app-keys'
+import type { Vault } from '../store/vault'
+import { createMask } from './mask'
+import { type Outbound, readTarget, type Streamed } from './outbound'
+
+export type ConnectCaller = {
+  readonly projectId: ProjectId
+  readonly app: NodeId
+  /** Whose process this is. null: a schedule, a webhook or a visitor, which may use the `project` key only. */
+  readonly person: UserId | null
+  /** `connect` of the aina.json of the version that is running, not of the newest commit. */
+  readonly declared: AppManifest['connect']
+  /** Anything but `live` sends GET and HEAD only. */
+  readonly mode: UnitKey['mode']
+}
+type ConnectCall = Extract<EnvCall, { kind: 'connect' }>
+export type AppConnections = {
+  send(caller: ConnectCaller, call: ConnectCall, signal: AbortSignal): Promise<EnvAnswer>
+}
+
+export const connectionPolicy = {
+  methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'] as readonly string[],
+  /** What one request may carry out. */
+  bodyBytes: 10 * 1024 * 1024,
+  pathChars: 8_000,
+  headers: 50,
+  headerChars: 32_000,
+  minKeyChars: 8,
+  maxKeyChars: 8_000,
+} as const
+
+/** Of an answer's headers, those the program is given. Cookies and whatever else signs someone in are not. */
+const passedOn = [
+  'accept-ranges',
+  'cache-control',
+  'content-disposition',
+  'content-language',
+  'content-length',
+  'content-range',
+  'content-type',
+  'date',
+  'etag',
+  'expires',
+  'last-modified',
+  'link',
+  'location',
+  'retry-after',
+]
+
+/** A piece of one of these cannot be a piece of an answer that writes the request back. */
+const binaryType = /^(image|video|audio)\/|^application\/octet-stream\b/i
+
+/** Where `path` leads on this connection, or null when it is not a path below its address. */
+function addressOf(origin: string, path: string): string | null {
+  // A parser reads `\` as `/`, drops tabs and line ends, and walks up at `..`: none of them may get there.
+  if (path.length > connectionPolicy.pathChars || !path.startsWith('/') || path.startsWith('//')) return null
+  if ([...path].some((c) => c < ' ' || c === '\x7f' || c === '\\' || c === '#')) return null
+  const [before = ''] = path.split('?')
+  if (before.split('/').some((part) => /^(\.|%2e){1,2}$/i.test(part))) return null
+  const url = new URL(`${origin}${path}`)
+  return url.origin === origin && !url.username && !url.password ? url.href : null
+}
+
+/** The program's headers as they go out, without those that are aina's to write. null: not headers at all. */
+function headersOut(list: HeaderList, keyHeader: string | undefined): Record<string, string> | null {
+  if (list.length > connectionPolicy.headers) return null
+  const out = new Map<string, string>()
+  let size = 0
+  for (const [name, value] of list) {
+    size += name.length + value.length
+    if (size > connectionPolicy.headerChars || !isHeaderName(name) || !/^[\t\x20-\x7e\x80-\xff]*$/.test(value)) {
+      return null
+    }
+    const low = name.toLowerCase()
+    // `accept-charset` could have the answer written in letters the key is not looked for in.
+    if (reservedHeader(low) || overridesMethod(low) || low === keyHeader || low === 'accept-charset') continue
+    const before = out.get(low)
+    out.set(low, before === undefined ? value : `${before}, ${value}`)
+  }
+  return Object.fromEntries(out)
+}
+
+type Secret = { readonly header: string; readonly prefix: string; readonly value: string }
+type Refused = keyof typeof text.appConnections.failed
+
+export type KeyState = 'none' | 'set' | 'read_only' | 'stale'
+
+export function createAppConnections(deps: {
+  aina: AinaDb
+  vault: Vault
+  outbound: Outbound
+  apps: Apps['project']
+  now: () => Date
+  log?: (message: string) => void
+}) {
+  const { aina, vault, outbound } = deps
+  const place = (app: NodeId, name: string, holder: KeyHolder, c: AppConnection) =>
+    JSON.stringify(['app_key', app, name, holder, c.url, c.key?.header])
+
+  /** What is on its way out or coming back, to end when its project is deleted. */
+  const sending = new Set<{ readonly project: ProjectId; readonly stop: AbortController }>()
+
+  /** The key to send, when this may go now: null for a connection without one, or why it may not. */
+  function ready(caller: ConnectCaller, name: string, c: AppConnection, reads: boolean): Secret | null | Refused {
+    const { app, projectId, person } = caller
+    const project = aina.project(projectId)
+    if (!project || !appsRun(project.lifecycle)) return 'not_connected'
+    if (!aina.appConsents.stands(app, 'connect', name, connectionDetail(c))) return 'not_agreed'
+    if (person !== null) {
+      const user = aina.user(person)
+      if (!user || user.disabled) return 'not_connected'
+      if (project.owner !== person && aina.grant(person, projectId) === null) return 'not_connected'
+    }
+    if (!c.key) return null
+    const holder: KeyHolder | null = c.key.of === 'project' ? 'project' : person
+    if (holder === null) return 'not_connected'
+    const key = aina.appKeys.get(app, name, holder)
+    const same =
+      key &&
+      key.projectId === projectId &&
+      key.url === c.url &&
+      key.header === c.key.header &&
+      key.prefix === c.key.prefix
+    // A key pasted when the screen said it only reads is not used to change anything.
+    if (!key || !same || (!reads && !key.write)) return 'not_connected'
+    const value = vault.open(place(app, name, holder, c), key.sealed)
+    return value === null ? 'not_connected' : { header: c.key.header, prefix: c.key.prefix, value }
+  }
+
+  const failed = (code: Refused): EnvAnswer => ({ kind: 'failed', code, message: text.appConnections.failed[code] })
+
+  async function send(caller: ConnectCaller, call: ConnectCall, signal: AbortSignal): Promise<EnvAnswer> {
+    const c = connectionOf(caller.declared, call.connection)
+    if (!c) return failed('not_declared')
+    const method = call.method.toUpperCase()
+    if (!connectionPolicy.methods.includes(method)) return failed('bad_request')
+    const reads = method === 'GET' || method === 'HEAD'
+    if (!reads && (!c.write || caller.mode !== 'live')) return failed('read_only')
+    const url = addressOf(c.url, call.path)
+    const headers = headersOut(call.headers, c.key?.header)
+    const body = reads ? null : call.body
+    if (!url || !headers || (body?.length ?? 0) > connectionPolicy.bodyBytes) return failed('bad_request')
+
+    const may = () => ready(caller, call.connection, c, reads)
+    const secret = may()
+    if (typeof secret === 'string') return failed(secret)
+    const fixed = readTarget(c.url)?.target
+    const mask = secret && createMask(secret.prefix, secret.value)
+
+    const out = { project: caller.projectId, stop: new AbortController() }
+    sending.add(out)
+    const done = () => sending.delete(out)
+    let sent: Streamed
+    try {
+      sent = await outbound.stream({
+        method,
+        url,
+        headers,
+        body,
+        secret: secret && {
+          header: secret.header,
+          value: `${secret.prefix}${secret.value}`,
+          covers: (t) => t.host === fixed?.host && t.port === fixed.port,
+        },
+        mayGo: (to) => to.origin === c.url,
+        stop: AbortSignal.any([signal, out.stop.signal]),
+      })
+    } catch (e) {
+      done()
+      // Only its name: what an error says may quote what was being sent.
+      deps.log?.(`app connection failed: ${e instanceof Error ? e.name : 'unknown'}`)
+      return failed('broken')
+    }
+    if (!sent.ok) {
+      done()
+      return { kind: 'failed', code: sent.problem, message: text.appConnections.problem(sent.problem) }
+    }
+    const refuse = (code: Refused) => {
+      done()
+      void sent.body.cancel()
+      return failed(code)
+    }
+    // Whatever was taken back while it was out counts for the answer too.
+    const still = may()
+    if (typeof still === 'string') return refuse(still)
+    // Packed, it could not be searched. Aina asked for it unpacked.
+    if (!/^(identity)?$/i.test(sent.headers['content-encoding']?.trim() ?? '')) return refuse('bad_answer')
+    if (mask && sent.status === 206 && !binaryType.test(sent.headers['content-type'] ?? '')) return refuse('bad_answer')
+
+    const shown = answerHeaders(sent.headers, (v) => mask?.starred(v) ?? v)
+    const masked = mask ? mask.stream(sent.body) : sent.body
+    const body_ = whileAllowed(masked, () => typeof may() !== 'string')
+    return { kind: 'response', status: sent.status, headers: shown, body: ending(body_, done) }
+  }
+
+  const answerHeaders = (from: IncomingHttpHeaders, hide: (v: string) => string): HeaderList =>
+    passedOn.flatMap((name) => {
+      const value = from[name]
+      return typeof value === 'string' ? [[name, hide(value)] as const] : []
+    })
+
+  // ---- what people see and decide ----
+
+  const humanOf = (h: Handle) => (h.session.actor.kind === 'human' ? h.session.actor.userId : fail.notFound())
+  const ownerOf = (h: Handle) => (humanOf(h) === h.project.owner ? h.project.owner : fail.notFound())
+
+  function stateOf(app: NodeId, name: string, holder: KeyHolder, c: AppConnection): KeyState {
+    const key = aina.appKeys.get(app, name, holder)
+    if (!key) return 'none'
+    const same = key.url === c.url && key.header === c.key?.header && key.prefix === c.key.prefix
+    if (!same || vault.open(place(app, name, holder, c), key.sealed) === null) return 'stale'
+    return c.write && !key.write ? 'read_only' : 'set'
+  }
+
+  /** An address inside the network written as one, which no admin has opened: it cannot be reached yet. */
+  function closed(c: AppConnection): boolean {
+    const target = readTarget(c.url)?.target
+    const ip = target && parseIp(target.host)
+    if (!target || !ip || isPublicIp(ip)) return false
+    return !aina.addresses.all().some((a) => a.automation && opens(a, target, target.host))
+  }
+
+  /** The declaration this person was shown, which may be the live version's or the newest one's. */
+  function declaredAs(h: Handle, nodeId: NodeId, name: string, detail: string): AppConnection {
+    const { live, newest } = deps.apps.connections(h, nodeId)
+    const found = [connectionOf(newest, name), connectionOf(live, name)].find(
+      (c) => c && connectionDetail(c) === detail,
+    )
+    return found ?? fail.notAllowed(text.appConnections.changed)
+  }
+
+  const stands = (app: NodeId, name: string, c: AppConnection) =>
+    aina.appConsents.stands(app, 'connect', name, connectionDetail(c))
+
+  function list(h: Handle, nodeId: NodeId) {
+    const person = humanOf(h)
+    const { live, newest } = deps.apps.connections(h, nodeId)
+    const names = [...new Set([...Object.keys(newest ?? {}), ...Object.keys(live ?? {})])].sort()
+    return {
+      manages: person === h.project.owner,
+      connections: names.flatMap((name) => {
+        const now = connectionOf(live, name)
+        const c = connectionOf(newest, name) ?? now
+        if (!c) return []
+        const detail = connectionDetail(c)
+        return [
+          {
+            name,
+            url: c.url,
+            write: c.write,
+            key: c.key,
+            detail,
+            agreed: stands(nodeId, name, c),
+            /** What the live version still does, when the newest one declares something else. */
+            live:
+              now && connectionDetail(now) !== detail
+                ? { url: now.url, write: now.write, agreed: stands(nodeId, name, now) }
+                : null,
+            yourKey: c.key?.of === 'each' ? stateOf(nodeId, name, person, c) : null,
+            sharedKey: c.key?.of === 'project' ? stateOf(nodeId, name, 'project', c) : null,
+            closed: closed(c),
+          },
+        ]
+      }),
+    }
+  }
+
+  return {
+    send,
+    list,
+
+    agree(h: Handle<'manage', 'owner'>, nodeId: NodeId, name: string, detail: string) {
+      const owner = ownerOf(h)
+      declaredAs(h, nodeId, name, detail)
+      aina.appConsents.agree({
+        nodeId,
+        projectId: h.project.id,
+        kind: 'connect',
+        target: name,
+        detail,
+        agreedBy: owner,
+        at: deps.now().toISOString(),
+      })
+      return list(h, nodeId)
+    },
+
+    withdraw(h: Handle<'manage', 'owner'>, nodeId: NodeId, name: string) {
+      ownerOf(h)
+      deps.apps.connections(h, nodeId)
+      aina.appConsents.withdraw(nodeId, 'connect', name)
+      return list(h, nodeId)
+    },
+
+    /** Pasting a key is agreeing that this app uses it at the address on the screen. */
+    setKey(h: Handle, input: { nodeId: NodeId; name: string; detail: string; value: string }) {
+      const person = humanOf(h)
+      const { nodeId, name, detail } = input
+      const c = declaredAs(h, nodeId, name, detail)
+      if (!c.key) return fail.notAllowed(text.appConnections.changed)
+      const holder: KeyHolder = c.key.of === 'project' ? 'project' : person
+      if (holder === 'project') ownerOf(h)
+      if (!stands(nodeId, name, c)) fail.notAllowed(text.appConnections.failed.not_agreed)
+      const value = input.value.trim()
+      const { minKeyChars, maxKeyChars } = connectionPolicy
+      if (value.length < minKeyChars || value.length > maxKeyChars || !/^[\x20-\x7e]+$/.test(value)) {
+        fail.invalid([{ path: 'value', message: text.appConnections.badKey }])
+      }
+      aina.appKeys.save({
+        nodeId,
+        projectId: h.project.id,
+        connection: name,
+        holder,
+        url: c.url,
+        header: c.key.header,
+        prefix: c.key.prefix,
+        write: c.write,
+        sealed: vault.seal(place(nodeId, name, holder, c), value),
+        updatedBy: person,
+        updatedAt: deps.now().toISOString(),
+      })
+      return list(h, nodeId)
+    },
+
+    removeKey(h: Handle, nodeId: NodeId, name: string, whose: 'mine' | 'shared') {
+      const person = whose === 'shared' ? ownerOf(h) : humanOf(h)
+      const holder: KeyHolder = whose === 'shared' ? 'project' : person
+      deps.apps.connections(h, nodeId)
+      aina.appKeys.remove(nodeId, name, holder)
+      return list(h, nodeId)
+    },
+
+    /** After the project was deleted: its keys went with it, and what is out with one ends here. */
+    forget(id: ProjectId): void {
+      for (const { project, stop } of sending) if (project === id) stop.abort()
+    },
+  }
+}
+export type AppConnectionsService = ReturnType<typeof createAppConnections>
+
+/** `body`, telling `done` once when it has been read to the end, failed or was given up. */
+function ending(body: ReadableStream<Uint8Array>, done: () => void): ReadableStream<Uint8Array> {
+  const reader = body.getReader()
+  return new ReadableStream<Uint8Array>({
+    async pull(c) {
+      const next = await reader.read().catch((e) => {
+        done()
+        throw e
+      })
+      if (!next.done) return c.enqueue(next.value)
+      done()
+      c.close()
+    },
+    cancel(why) {
+      done()
+      return reader.cancel(why)
+    },
+  })
+}

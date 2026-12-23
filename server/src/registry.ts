@@ -109,6 +109,13 @@ import {
   setAccess,
   withdrawSite,
 } from './kinds/app/actions'
+import {
+  agreeConnection,
+  listConnections,
+  removeConnectionKey,
+  setConnectionKey,
+  withdrawConnection,
+} from './kinds/app/connections'
 import { initApp } from './kinds/app/init'
 import {
   browserAct,
@@ -398,6 +405,11 @@ export const actions: readonly ActionDef[] = [
   agreeSites,
   withdrawSite,
   nodeVersions,
+  listConnections,
+  agreeConnection,
+  withdrawConnection,
+  setConnectionKey,
+  removeConnectionKey,
   browserOpen,
   browserRead,
   browserAct,
@@ -715,6 +727,11 @@ export const contracted = {
   'apps.agree_sites': agreeSites,
   'apps.withdraw_site': withdrawSite,
   'apps.versions': nodeVersions,
+  'apps.connections': listConnections,
+  'apps.agree_connection': agreeConnection,
+  'apps.withdraw_connection': withdrawConnection,
+  'apps.set_connection_key': setConnectionKey,
+  'apps.remove_connection_key': removeConnectionKey,
   'browser.open': browserOpen,
   'browser.read': browserRead,
   'browser.act': browserAct,

@@ -2,6 +2,7 @@ import { type AppManifest, type BuildIssue, maxSites, outsideHost } from '../cor
 import { explainIssues, NodeIdSchema, z } from '../core/schema'
 import { text } from '../core/text'
 import type { ReadView } from '../gate/view'
+import { ConnectSchema, readConnect } from './connect'
 
 const t = text.apps.build
 const ids = z.array(NodeIdSchema).max(100).default([])
@@ -10,6 +11,7 @@ export const ManifestSchema = z.strictObject({
   write: ids,
   files: z.boolean().default(false),
   sites: z.array(z.string().max(253)).max(maxSites).default([]),
+  connect: ConnectSchema,
 })
 
 type Parsed = { ok: true; manifest: AppManifest } | { ok: false; issues: BuildIssue[] }
@@ -43,6 +45,11 @@ export function readManifest(file: string, source: string | null, view: ReadView
   const { read, write, files, sites } = parsed.data
   const lines = source.split('\n')
   const at = (id: string) => lines.findIndex((l) => l.includes(id)) + 1
+  const connected = readConnect(parsed.data.connect)
+  if ('problems' in connected) {
+    return { ok: false, issues: connected.problems.map((p) => issue(p.message, at(`"${p.name}"`) || null)) }
+  }
+  const connect = Object.keys(connected.connect).length ? connected.connect : undefined
   const issues = [...new Set([...read, ...write])].flatMap((id) => {
     const kind = view.findNode(id)?.kind
     if (kind === undefined) return [issue(t.nodeMissing(id), at(id))]
@@ -53,5 +60,6 @@ export function readManifest(file: string, source: string | null, view: ReadView
   }
   if (issues.length) return { ok: false, issues }
   const unique = <T>(list: readonly T[]) => [...new Set(list)]
-  return { ok: true, manifest: { read: unique(read), write: unique(write), files, sites: unique(sites) } }
+  const manifest = { read: unique(read), write: unique(write), files, sites: unique(sites) }
+  return { ok: true, manifest: { ...manifest, ...(connect && { connect }) } }
 }
