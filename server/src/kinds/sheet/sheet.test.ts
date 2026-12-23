@@ -157,9 +157,9 @@ describe('writes from the browser', () => {
 })
 
 describe('agents', () => {
-  async function withAgent(role: 'use' | 'view' = 'use') {
+  async function withAgent() {
     const s = await seeded()
-    const agent = s.w.agentSession(s.w.agent(s.ann, 'Rakazo', { grants: [{ project: s.project, role }] }))
+    const agent = s.w.agentSession(s.w.agent(s.ann, 'Rakazo'))
     return { s, agent }
   }
 
@@ -257,7 +257,8 @@ describe('agents', () => {
   })
 
   test('an agent with view only cannot write, and a hidden sheet answers like a missing one', async () => {
-    const { s, agent } = await withAgent('view')
+    const { s, agent } = await withAgent()
+    s.w.letAgents(s.ann, s.project, 'read')
     const input = {
       projectId: s.project,
       nodeId: s.nodeId,
@@ -267,7 +268,8 @@ describe('agents', () => {
       reason: '測試',
     }
     expect((await s.w.invoke(agent, 'sheet.edit_range', input)).ok).toBe(false)
-    const user = s.w.agentSession(s.w.agent(s.ann, 'Mika', { grants: [{ project: s.project, role: 'use' }] }))
+    s.w.letAgents(s.ann, s.project, 'write')
+    const user = s.w.agentSession(s.w.agent(s.ann, 'Mika'))
     s.w.hide(s.ann, s.project, s.nodeId)
     const hidden = await s.w.invoke(user, 'sheet.read', { projectId: s.project, nodeId: s.nodeId, range: 'A1' })
     const missing = await s.w.invoke(user, 'sheet.read', {

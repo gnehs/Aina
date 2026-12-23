@@ -3,6 +3,7 @@ import type { Invoke } from '../actions/invoke'
 import type { Session } from '../core/actor'
 import type { FileId, ProjectId, UploadId } from '../core/ids'
 import { FileIdSchema, ProjectIdSchema, UploadIdSchema, z } from '../core/schema'
+import { type Continuing, whileAllowed } from '../core/streams'
 import { text } from '../core/text'
 import type { Visitor } from '../core/visitor'
 import type { Registry } from '../registry'
@@ -68,7 +69,7 @@ export function parseRange(header: string | null, size: number): { start: number
  */
 export function fileResponse(
   request: Request,
-  file: Omit<ServedFile, 'fileId' | 'version'>,
+  file: Omit<ServedFile, 'fileId' | 'version'> & Partial<Continuing>,
   opts: { inline: boolean; link: boolean },
 ): Response {
   const etag = `"${file.sha256}"`
@@ -97,13 +98,16 @@ export function fileResponse(
     headers.delete('content-disposition')
     return new Response(null, { status: 416, headers })
   }
+  const { still } = file
   if (range) {
     headers.set('content-range', `bytes ${range.start}-${range.end}/${file.size}`)
     headers.set('content-length', String(range.end - range.start + 1))
-    return new Response(head ? null : Bun.file(file.path).slice(range.start, range.end + 1), { status: 206, headers })
+    const part = Bun.file(file.path).slice(range.start, range.end + 1)
+    return new Response(head ? null : still ? whileAllowed(part.stream(), still) : part, { status: 206, headers })
   }
   headers.set('content-length', String(file.size))
   if (head) return new Response(null, { headers })
+  if (still) return new Response(whileAllowed(Bun.file(file.path).stream(), still), { headers })
   // Bun answers a Range header by itself for a file body; one ignored above must get the whole file.
   return new Response(asked === null ? Bun.file(file.path) : Bun.file(file.path).stream(), { headers })
 }
@@ -183,7 +187,7 @@ export function createFileRoutes(deps: { files: Files['web']; invoke: Invoke; re
     }
   }
 
-  type Find = (projectId: ProjectId, fileId: FileId, version: number) => ServedFile | null
+  type Find = (projectId: ProjectId, fileId: FileId, version: number) => (ServedFile & Partial<Continuing>) | null
   function content(request: Request, params: Record<string, string>, find: Find): Response {
     const p = fileTarget.safeParse(params)
     const file = p.success ? find(p.data.projectId, p.data.fileId, p.data.version) : null
@@ -192,8 +196,13 @@ export function createFileRoutes(deps: { files: Files['web']; invoke: Invoke; re
   }
 
   return {
+    /** A person's own browser loads many small files; an agent is asked again on the way. */
     content: (session: Session, request: Request, params: Record<string, string>) =>
-      content(request, params, (...of) => files.serve(session, ...of)),
+      content(request, params, (...of) => {
+        const file = files.serve(session, ...of)
+        if (!file || session.actor.kind === 'human') return file
+        return { ...file, still: () => files.serve(session, ...of) !== null }
+      }),
 
     contentFor: (visitor: Visitor, request: Request, params: Record<string, string>) =>
       content(request, { ...params, projectId: visitor.project }, (_, ...of) => files.serveVisitor(visitor, ...of)),

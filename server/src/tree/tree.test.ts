@@ -162,7 +162,7 @@ test('lifecycle follows the transition table', async () => {
     error: { code: 'forbidden' },
   })
 
-  const builder = w.agent(ann, 'Builder', { canCreateProjects: true })
+  const builder = w.agent(ann, 'Builder')
   const draft = await w.ok<{ id: string; lifecycle: string }>(w.agentSession(builder), 'projects.create', {
     name: '草稿',
     reason: '整理討論',

@@ -9,7 +9,7 @@ import { agentSessionFromToken } from '../auth/session'
 import type { SsoConfig } from '../auth/sso'
 import { issueAgentToken } from '../auth/tokens'
 import { commit } from '../changes/committer'
-import type { GrantRole } from '../core/access'
+import type { AgentAccess, GrantRole } from '../core/access'
 import type { Session, Via } from '../core/actor'
 import type { Outcome } from '../core/errors'
 import { type AgentId, type NodeId, newId, type ProjectId, type UserId } from '../core/ids'
@@ -94,14 +94,12 @@ export function createWorld(dir: string = tempDir('aina-world'), options: WorldO
       if (!s) throw new Error(`no active user ${userId}`)
       return s
     },
-    agent(
-      owner: TestUser,
-      name: string,
-      opts: { grants?: { project: ProjectId; role: GrantRole }[]; canCreateProjects?: boolean } = {},
-    ): TestAgent {
-      const id = aina.aina.createAgent({ owner: owner.id, name, canCreateProjects: opts.canCreateProjects ?? false })
-      for (const g of opts.grants ?? []) aina.aina.setGrant({ agent: id }, g.project, g.role, owner.id)
-      return { id, owner: owner.id }
+    agent(owner: TestUser, name: string): TestAgent {
+      return { id: aina.aina.createAgent({ owner: owner.id, name }), owner: owner.id }
+    },
+    /** What this person lets agents do in the project, 'write' until something else is said. */
+    letAgents(user: TestUser, project: ProjectId, access: AgentAccess): void {
+      aina.aina.setAgentAccess(user.id, project, access)
     },
     agentToken(agent: TestAgent, opts: { projects?: ProjectId[] } = {}): string {
       return issueAgentToken(aina.aina, agent.id, opts.projects ? { projects: opts.projects } : {}).token
@@ -117,7 +115,7 @@ export function createWorld(dir: string = tempDir('aina-world'), options: WorldO
       return p.id
     },
     grant(user: TestUser, project: ProjectId, role: GrantRole, by: TestUser): void {
-      aina.aina.setGrant({ user: user.id }, project, role, by.id)
+      aina.aina.setGrant(user.id, project, role, by.id)
     },
     /** Calls an action the way every adapter does, through invoke. */
     invoke(session: Session, action: string, input: unknown): Promise<Outcome<unknown>> {

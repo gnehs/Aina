@@ -9,7 +9,7 @@ type Project = { id: string; name: string; lifecycle: string; icon: string | nul
 async function draftWorld() {
   const w = createWorld()
   const ann = w.user('小安', { username: 'ann' })
-  const agentFacts = w.agent(ann, 'Rakazo', { canCreateProjects: true })
+  const agentFacts = w.agent(ann, 'Rakazo')
   const agent = w.agentSession(agentFacts)
   return { w, ann, agent, agentId: agentFacts.id }
 }
@@ -28,10 +28,9 @@ test('an agent’s project is a draft owned by its person, with the reason it ga
 })
 
 test('an agent is shown similar projects it can see before it makes a new one, and never ones it cannot', async () => {
-  const { w, ann, agent, agentId } = await draftWorld()
+  const { w, ann, agent } = await draftWorld()
   const seen = await w.createProject(ann, '東京旅行')
-  await w.createProject(ann, '東京旅遊')
-  w.aina.aina.setGrant({ agent: agentId }, seen, 'view', ann.id)
+  w.letAgents(ann, await w.createProject(ann, '東京旅遊'), 'private')
   const refused = await w.invoke(agent, 'projects.create', { name: '東京旅程', reason: '整理行程' })
   expect(refused).toMatchObject({ ok: false, error: { code: 'not_allowed' } })
   const message = refused.ok ? '' : refused.error.message
@@ -44,9 +43,8 @@ test('an agent is shown similar projects it can see before it makes a new one, a
 })
 
 test('an agent renaming its draft gets the same similar-projects check as creating one', async () => {
-  const { w, ann, agent, agentId } = await draftWorld()
+  const { w, ann, agent } = await draftWorld()
   const seen = await w.createProject(ann, '東京旅行')
-  w.aina.aina.setGrant({ agent: agentId }, seen, 'view', ann.id)
   const draft = await w.ok<Project>(agent, 'projects.create', { name: '京都行程', reason: '整理行程' })
   const mcp = await w.mcp(agent)
   expect(
@@ -70,7 +68,7 @@ test('an agent renaming its draft gets the same similar-projects check as creati
 })
 
 test('one agent has at most five drafts open; the sixth is refused with an explanation', async () => {
-  const { w, agent } = await draftWorld()
+  const { w, ann, agent } = await draftWorld()
   for (const name of ['甲案', '乙案', '丙案', '丁案', '戊案']) {
     await w.ok(agent, 'projects.create', { name, reason: '測試', ignoreSimilar: true })
   }
@@ -79,6 +77,12 @@ test('one agent has at most five drafts open; the sixth is refused with an expla
     ok: false,
     error: { code: 'not_allowed', message: expect.stringContaining('5 個草稿') },
   })
+  // Neither the limit nor anything else says that a draft it made is there and kept from it now.
+  const { projects } = await w.ok<{ projects: Project[] }>(agent, 'projects.list', {})
+  w.letAgents(ann, projects[0]?.id as never, 'private')
+  expect((await w.invoke(agent, 'projects.create', { name: '庚案', reason: '測試', ignoreSimilar: true })).ok).toBe(
+    true,
+  )
   w.close()
 })
 
@@ -118,14 +122,8 @@ test('sharing a draft keeps it', async () => {
 
 test('an agent renames and retires only the draft it created', async () => {
   const { w, ann, agent } = await draftWorld()
-  const other = w.agentSession(w.agent(ann, '另一個', { canCreateProjects: true }))
+  const other = w.agentSession(w.agent(ann, '另一個'))
   const draft = await w.ok<Project>(agent, 'projects.create', { name: '京都行程', reason: '測試' })
-  w.aina.aina.setGrant(
-    { agent: (other.actor as { agentId: string }).agentId as never },
-    draft.id as never,
-    'develop',
-    ann.id,
-  )
   expect(await w.invoke(other, 'projects.rename', { projectId: draft.id, name: '改名', reason: '試' })).toMatchObject({
     ok: false,
     error: { code: 'not_allowed' },

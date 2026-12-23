@@ -10,6 +10,7 @@ import { type Grantee, granteeOf, principalOf, type Session } from '../core/acto
 import { fail } from '../core/errors'
 import { type NodeId, newId, type ProjectId } from '../core/ids'
 import { NodeIdSchema, ProjectIdSchema, z } from '../core/schema'
+import type { Continuing } from '../core/streams'
 import { text } from '../core/text'
 import { isPast } from '../core/time'
 import type { Gate, Handle } from '../gate/gate'
@@ -116,19 +117,20 @@ export function createExports(deps: ExportDeps) {
 
   const web = {
     /** A signed address → the file, if whoever asked for it can still see the node it was made from. */
-    serveLink(token: string): Download | null {
+    serveLink(token: string): (Download & Continuing) | null {
       const [body = '', mac = '', extra] = token.split('.')
       const [given, expected] = [Buffer.from(mac), Buffer.from(signature(body))]
       if (extra !== undefined || given.length !== expected.length || !timingSafeEqual(given, expected)) return null
       const payload = payloadSchema.safeParse(JSON.parse(Buffer.from(body, 'base64url').toString()))
       if (!payload.success || isPast(payload.data.e, now().getTime())) return null
       const { p, n, id, o, name, mime, size, h, g } = payload.data
-      const session = deps.resume(g)
-      if (!session) return null
-      const handle = gate.open(session, p, { mode: 'read', role: 'view' })
-      if (!handle.ok || !handle.value.view().findNode(n)) return null
+      const still = () => {
+        const session = deps.resume(g)
+        const handle = session && gate.open(session, p, { mode: 'read', role: 'view' })
+        return handle?.ok === true && !!handle.value.view().findNode(n)
+      }
       const path = stored(p, o, id)
-      return existsSync(path) ? { name, mime, size, sha256: h, path } : null
+      return still() && existsSync(path) ? { name, mime, size, sha256: h, path, still } : null
     },
   }
 

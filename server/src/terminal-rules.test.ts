@@ -97,7 +97,7 @@ describe('what commands may reach', () => {
       automation: false,
     })
     const [address] = w.aina.aina.addresses.all()
-    const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project, role: 'develop' }] }))
+    const agent = w.agentSession(w.agent(ann, 'Rakazo'))
     const mcp = await w.mcp(agent)
     const tools = await mcp.tools()
     for (const [action, input] of [

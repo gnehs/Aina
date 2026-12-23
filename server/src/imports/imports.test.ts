@@ -429,7 +429,7 @@ test('nobody imports what they cannot see or where they cannot write', async () 
 test('an agent previews and imports with its tools', async () => {
   const s = await setup()
   const file = await s.upload('a.csv', '名稱,數量\n蘋果,3\n')
-  const agent = s.w.agent(s.ann, 'Rakazo', { grants: [{ project: s.projectId, role: 'use' }] })
+  const agent = s.w.agent(s.ann, 'Rakazo')
   const mcp = await s.w.mcp(s.w.agentSession(agent))
   const seen = await mcp.call('preview_import', { projectId: s.projectId, fileId: file.id })
   expect(seen).toMatchObject({ isError: false })

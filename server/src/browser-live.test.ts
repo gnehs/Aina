@@ -98,8 +98,7 @@ describe.skipIf(!findChromium(process.env.AINA_CHROMIUM ?? null))('browser, end 
       kind: 'browser',
       title: '訂位',
     })
-    const agent = w.agent(ann, 'Rakazo', { grants: [{ project, role: 'use' }] })
-    await w.ok(ann.session, 'agents.set_browser', { agentId: agent.id, projectId: project, allowed: true })
+    const agent = w.agent(ann, 'Rakazo')
     ids = { project, agent: agent.id, token: w.agentToken(agent), cookie: w.login(ann.id), bob: w.login(bob.id) }
     w.close()
     await startServer()

@@ -55,7 +55,7 @@ test('undoing one change puts its rows back and is recorded as an undo', async (
 test('undoing a task group reverts every change in it, and only those', async () => {
   const { w, ann, projectId, read, titles, changes, create } = await setup()
   await create('原本就有')
-  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] })
+  const agent = w.agent(ann, 'Rakazo')
   const s = w.agentSession(agent)
   const meta = { reason: '整理行程', task_id: 'trip-1' }
   const made = await w.ok<{ id: string }>(s, 'tree.create_node', {
@@ -217,7 +217,7 @@ test('undoing a group does not quietly revert what someone else did between two 
   const { w, ann, bob, projectId, read, changes, create } = await setup()
   const q = await create('Q')
   const x = await create('X')
-  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] })
+  const agent = w.agent(ann, 'Rakazo')
   const s = w.agentSession(agent)
   const meta = { reason: '整理', task_id: 'tidy' }
   await w.ok(s, 'tree.rename_node', { projectId, basis: (await read()).basis, nodeId: x, title: 'X1', ...meta })
@@ -278,7 +278,7 @@ test('an agent undoing a group that also touched a hidden node undoes only what 
   })
   const group = (await changes()).find((c) => c.action === 'tree.rename_node' && c.groupId.startsWith('task:'))?.groupId
 
-  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] })
+  const agent = w.agent(ann, 'Rakazo')
   const s = w.agentSession(agent)
   const http = await w.http(s, 'history.undo', { projectId, groupId: group, reason: '撤銷' })
   const mcp = await w.mcp(s)
@@ -302,7 +302,7 @@ test('listing history with a limit counts only changes the caller can see', asyn
     nodeId: secret,
     title: '私人二',
   })
-  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] })
+  const agent = w.agent(ann, 'Rakazo')
   const latest = await w.ok<{ changes: { action: string }[] }>(w.agentSession(agent), 'history.list_changes', {
     projectId,
     limit: 1,
@@ -324,7 +324,7 @@ test('asking for the changes of a hidden node answers an agent like a node that 
   await w.ok(ann.session, 'history.undo', { projectId, groupId })
   w.hide(ann, projectId, secret)
 
-  const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] }))
+  const agent = w.agentSession(w.agent(ann, 'Rakazo'))
   const of = (session: typeof agent, nodeId: string) =>
     w.ok(session, 'history.list_changes', { projectId, row: { table: '_aina_nodes', key: [nodeId] } })
   expect(await of(agent, secret)).toEqual(await of(agent, `${idPrefix.node}01JEXAMPLE0000000000000000`))
@@ -337,9 +337,8 @@ test('two agents using the same task_id get separate groups, so undoing one leav
   const { w, ann, projectId, read, titles, changes, create } = await setup()
   const a = await create('A')
   const b = await create('B')
-  const grants = { grants: [{ project: projectId, role: 'use' as const }] }
-  const one = w.agentSession(w.agent(ann, '甲', grants))
-  const two = w.agentSession(w.agent(ann, '乙', grants))
+  const one = w.agentSession(w.agent(ann, '甲'))
+  const two = w.agentSession(w.agent(ann, '乙'))
   const meta = { reason: '整理', task_id: 'cleanup' }
   await w.ok(one, 'tree.rename_node', { projectId, basis: (await read()).basis, nodeId: a, title: '甲改的', ...meta })
   await w.ok(two, 'tree.rename_node', { projectId, basis: (await read()).basis, nodeId: b, title: '乙改的', ...meta })
@@ -372,7 +371,7 @@ test('an agent deleting a folder takes hidden nodes along unseen; people see how
   await create('明細SECRET', { parentId: secret })
   await create('看得到的子節點', { parentId: folder })
   w.hide(ann, projectId, secret)
-  const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] }))
+  const agent = w.agentSession(w.agent(ann, 'Rakazo'))
   const mcp = await w.mcp(agent)
   const strip = (s: string) =>
     s.replace(/(chg|nd)_[0-9A-Z]{26}/g, 'ID').replace(/"(at|rev|basis)":("[^"]*"|\d+)/g, '"$1":X')

@@ -24,6 +24,7 @@ import {
 import { Abort, fail, RuleViolation } from '../core/errors'
 import { type BuildId, type NodeId, newId, type ProjectId } from '../core/ids'
 import { appsRun } from '../core/lifecycle'
+import { whileAllowed } from '../core/streams'
 import { text } from '../core/text'
 import { type Gate, type Handle, type LinkHandle, storeOf, type WriteHandle } from '../gate/gate'
 import type { ReadView } from '../gate/view'
@@ -570,7 +571,7 @@ export function createApps(deps: AppDeps) {
       if (!h || !repo.exists()) return null
       if (busyGit >= maxGit) return 'busy' as const
       busyGit++
-      return gitStream(repo.dir, ['upload-pack', '--stateless-rpc', repo.dir], {
+      const sent = gitStream(repo.dir, ['upload-pack', '--stateless-rpc', repo.dir], {
         ...(protocol ? { env: { GIT_PROTOCOL: protocol } } : {}),
         stdin: request,
         timeoutMs: 5 * pushLimits.timeoutMs,
@@ -578,7 +579,11 @@ export function createApps(deps: AppDeps) {
           busyGit--
         },
       })
+      return whileAllowed(sent, () => code.reads(session, id))
     },
+
+    /** Whether this caller still sees the code: for what takes longer than being let in. */
+    reads: (session: Session, id: ProjectId): boolean => open(session, id) !== null,
 
     /** Whether this caller may push here now, before any of the push is read. */
     mayPush(session: Session, id: ProjectId): 'yes' | 'read_only' | 'busy' | null {

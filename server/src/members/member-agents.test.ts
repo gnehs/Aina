@@ -1,15 +1,8 @@
 import { afterEach, expect, test } from 'bun:test'
-import type { AgentId } from '../core/ids'
 import { cleanupTempDirs } from '../testing/tmp'
-import { createWorld } from '../testing/world'
+import { createWorld, type TestUser } from '../testing/world'
 
 afterEach(cleanupTempDirs)
-
-type Listing = {
-  memberAgents: boolean
-  agents: { agentId: string; role: string; effectiveRole: string | null; byMember: boolean }[]
-  removedAgents: { agentId: string; name: string; owner: { displayName: string } }[]
-}
 
 async function world() {
   const w = createWorld()
@@ -17,94 +10,87 @@ async function world() {
   const ming = w.user('小明', { username: 'ming' })
   const project = await w.createProject(ann)
   await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'develop' })
-  const { id: mings } = await w.ok<{ id: string }>(ming.session, 'agents.create', {
-    name: '小明的助理',
-    canCreateProjects: false,
-  })
-  const grant = (role: string | null) =>
-    w.http(ming.session, 'agents.set_grant', { agentId: mings, projectId: project, role })
-  const listing = () => w.ok<Listing>(ann.session, 'members.list', { projectId: project })
-  return { w, ann, ming, project, mings, grant, listing }
+  const [anns, mings] = [w.agentSession(w.agent(ann, 'Rakazo')), w.agentSession(w.agent(ming, '小明的助理'))]
+  const bring = (allowed: boolean, by = ann) =>
+    w.ok(by.session, 'members.set_member_agents', { projectId: project, allowed })
+  const access = (who: TestUser, to: string) =>
+    w.ok(who.session, 'members.set_agent_access', { projectId: project, access: to })
+  /** The role each of the two agents has: Ann's, who owns the project, then Ming's. */
+  const roles = async () => {
+    const out: string[] = []
+    for (const session of [anns, mings]) {
+      const r = await w.invoke(session, 'projects.get', { projectId: project })
+      out.push(r.ok ? (r.value as { project: { role: string } }).project.role : r.error.code)
+    }
+    return out
+  }
+  return { w, ann, ming, project, anns, mings, bring, access, roles }
 }
 
-const errorOf = (r: { body: string }) => JSON.parse(r.body).error as { code: string; message: string }
-
-test('a member brings their own agent only after the owner allows it, never above their own role', async () => {
-  const { w, ann, ming, project, grant, listing } = await world()
-  const refused = await grant('use')
-  expect(errorOf(refused).code).toBe('not_allowed')
-  expect(errorOf(refused).message).toContain('小安')
-  expect(errorOf(refused).message).toContain('成員可以帶自己的 AI 夥伴進來')
-  expect((await listing()).agents).toEqual([])
-
+test('a member’s agents come in only while the owner lets members bring them, and then up to their own role', async () => {
+  const { w, ann, ming, project, bring, roles } = await world()
+  expect(await roles()).toEqual(['develop', 'not_found'])
   expect(await w.http(ming.session, 'members.set_member_agents', { projectId: project, allowed: true })).toMatchObject({
     status: 403,
   })
-  await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: true })
-  expect((await grant('develop')).status).toBe(200)
-  expect(await listing()).toMatchObject({
-    memberAgents: true,
-    agents: [{ role: 'develop', effectiveRole: 'develop', byMember: true }],
-  })
+  await bring(true)
+  expect(await roles()).toEqual(['develop', 'develop'])
   await w.ok(ann.session, 'members.set_role', { projectId: project, userId: ming.id, role: 'use' })
-  expect(errorOf(await grant('develop')).code).toBe('not_allowed')
+  expect(await roles()).toEqual(['develop', 'use'])
+  await bring(false)
+  expect(await roles()).toEqual(['develop', 'not_found'])
   w.close()
 })
 
-test('an agent the owner took out stays out until the owner lets it back', async () => {
-  const { w, ann, project, mings, grant, listing } = await world()
-  await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: true })
-  await grant('use')
-  await w.ok(ann.session, 'members.remove_agent', { projectId: project, agentId: mings })
-  const back = await grant('use')
-  expect(errorOf(back).code).toBe('not_allowed')
-  expect(errorOf(back).message).toContain('小安')
-  expect((await listing()).removedAgents).toEqual([
-    expect.objectContaining({
-      agentId: mings,
-      name: '小明的助理',
-      owner: expect.objectContaining({ displayName: '小明' }),
-    }),
-  ])
-  await w.ok(ann.session, 'members.unblock_agent', { projectId: project, agentId: mings })
-  expect((await listing()).removedAgents).toEqual([])
-  expect((await grant('use')).status).toBe(200)
+test('a person’s setting is for their own agents, the owner’s for all, and the strictest of them holds', async () => {
+  const { w, ann, ming, bring, access, roles } = await world()
+  await bring(true)
+  for (const [owner, member, expected] of [
+    ['write', 'read', ['develop', 'view']],
+    ['write', 'private', ['develop', 'not_found']],
+    ['read', 'write', ['view', 'view']],
+    ['read', 'private', ['view', 'not_found']],
+    ['private', 'write', ['not_found', 'not_found']],
+    ['private', 'read', ['not_found', 'not_found']],
+    ['write', 'write', ['develop', 'develop']],
+  ] as const) {
+    await access(ann, owner)
+    await access(ming, member)
+    expect([owner, member, await roles()]).toEqual([owner, member, [...expected]])
+  }
   w.close()
 })
 
-test('turning the setting off shuts member agents out on their next MCP call; on again lets them back', async () => {
-  const { w, ann, ming, project, mings, grant, listing } = await world()
-  await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: true })
-  await grant('use')
-  const own = w.agent(ann, 'Rakazo', { grants: [{ project, role: 'use' }] })
-  const theirs = await w.mcp(w.agentSession({ id: mings as AgentId, owner: ming.id }))
-  const mine = await w.mcp(w.agentSession(own))
-  expect(await theirs.call('get_project', { projectId: project })).toMatchObject({ isError: false })
-
-  await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: false })
-  expect(await theirs.call('get_project', { projectId: project })).toMatchObject({ isError: true })
-  expect(await mine.call('get_project', { projectId: project })).toMatchObject({ isError: false })
-  expect((await listing()).agents).toEqual(
-    expect.arrayContaining([expect.objectContaining({ agentId: mings, effectiveRole: null, byMember: true })]),
-  )
-
-  await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: true })
-  expect(await theirs.call('get_project', { projectId: project })).toMatchObject({ isError: false })
-  await theirs.close()
-  await mine.close()
+test('people see what they set and what the owner did; an agent is told nothing of it, nor may it change it', async () => {
+  const { w, ann, ming, project, anns, mings, bring, access } = await world()
+  await bring(true)
+  await access(ann, 'read')
+  await access(ming, 'private')
+  const listed = async (who: TestUser) => JSON.stringify(await w.ok(who.session, 'projects.list', {}))
+  expect(await listed(ann)).toContain('"agentAccess":{"mine":"read","owner":"read"}')
+  expect(await listed(ming)).toContain('"agentAccess":{"mine":"private","owner":"read"}')
+  for (const [action, input] of [
+    ['projects.list', {}],
+    ['projects.get', { projectId: project }],
+  ] as const) {
+    expect(JSON.stringify(await w.ok(anns, action, input))).not.toContain('agentAccess')
+  }
+  for (const session of [anns, mings]) {
+    const change = { projectId: project, access: 'write', reason: '我想寫' }
+    expect(await w.invoke(session, 'members.set_agent_access', change)).toMatchObject({ error: { code: 'not_found' } })
+  }
   w.close()
 })
 
-test('after a transfer the old owner’s agents follow the member rule of the new owner’s setting', async () => {
-  const { w, ann, ming, project } = await world()
-  const own = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project, role: 'develop' }] }))
-  expect(await w.ok(own, 'projects.get', { projectId: project })).toMatchObject({ project: { role: 'develop' } })
+test('after a transfer the new owner’s setting holds for all, and nothing the old one closed is opened by it', async () => {
+  const { w, ann, ming, project, bring, access, roles } = await world()
+  await access(ann, 'read')
   await w.ok(ann.session, 'members.transfer', { projectId: project, userId: ming.id })
-  expect(await w.invoke(own, 'projects.get', { projectId: project })).toMatchObject({
-    ok: false,
-    error: { code: 'not_found' },
-  })
-  await w.ok(ming.session, 'members.set_member_agents', { projectId: project, allowed: true })
-  expect(await w.ok(own, 'projects.get', { projectId: project })).toMatchObject({ project: { role: 'develop' } })
+  expect(await roles()).toEqual(['not_found', 'view'])
+  await bring(true, ming)
+  await access(ming, 'write')
+  expect(await roles()).toEqual(['view', 'develop'])
+  await access(ann, 'write')
+  expect(await roles()).toEqual(['develop', 'develop'])
   w.close()
 })

@@ -5,6 +5,7 @@ import type { NodeId, ProjectId } from '../core/ids'
 import { type Checkout, checkout, createNode, overview, runGit, type ServedWorld, serveWorld } from '../testing/apps'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import type { TestAgent, TestUser } from '../testing/world'
+import { flush, pkt } from './pktline'
 
 // Each starts git and a build, which takes seconds when the machine is busy.
 setDefaultTimeout(30_000)
@@ -20,7 +21,7 @@ beforeAll(async () => {
   const w = s.world
   ann = w.user('小安')
   project = await w.createProject(ann)
-  bo = w.agent(ann, '小波', { grants: [{ project, role: 'develop' }] })
+  bo = w.agent(ann, '小波')
   token = w.agentToken(bo)
   node = await createNode(w, w.agentSession(bo), project, 'app', 'Trip map')
 })
@@ -127,8 +128,9 @@ describe('who may reach a repo', () => {
   test('a repo someone may not use answers exactly like one that is not there', async () => {
     const w = s.world
     const stranger = w.user('路人')
-    const theirs = w.agent(stranger, '路人的', { canCreateProjects: true })
-    const user = w.agent(ann, '只能用', { grants: [{ project, role: 'use' }] })
+    const theirs = w.agent(stranger, '路人的')
+    const kept = await w.createProject(ann, '私人的')
+    w.letAgents(ann, kept, 'private')
     const elsewhere = await w.createProject(ann, '別的')
     const limited = w.agentToken(bo, { projects: [elsewhere] })
     const told = async (r: Response) => [r.status, await r.text()]
@@ -136,7 +138,7 @@ describe('who may reach a repo', () => {
     expect(missing[0]).toBe(404)
     for (const [id, auth] of [
       [project, w.agentToken(theirs)],
-      [project, w.agentToken(user)],
+      [kept, w.agentToken(w.agent(ann, '自己的'))],
       [project, limited],
       ['prj_../../etc', token],
     ] as const) {
@@ -150,10 +152,10 @@ describe('who may reach a repo', () => {
     }
   })
 
-  test('taking the grant back stops the next push; a retired project takes none', async () => {
+  test('making a project read-only for agents stops the next push; a retired project takes none', async () => {
     const w = s.world
     const p = await w.createProject(ann, '會收回')
-    const helper = w.agent(ann, '幫手', { grants: [{ project: p, role: 'develop' }] })
+    const helper = w.agent(ann, '幫手')
     await createNode(w, ann.session, p, 'app', 'x')
     const repo = await checkout(s, p, w.agentToken(helper))
     repo.write({ a: '1' })
@@ -163,12 +165,60 @@ describe('who may reach a repo', () => {
     expect((await repo.push()).code).not.toBe(0)
     await w.ok(ann.session, 'projects.activate', { projectId: p })
     expect((await repo.git('push', 'origin', 'main')).code).toBe(0)
-    w.aina.aina.setGrant({ agent: helper.id }, p, 'view', ann.id)
+    w.letAgents(ann, p, 'read')
     repo.write({ a: '3' })
     const refused = await repo.push()
     expect(refused.code).not.toBe(0)
     expect((await repo.git('fetch')).code).not.toBe(0)
   })
+})
+
+test('a pull and a push on their way stop when the project is made private', async () => {
+  const w = s.world
+  const p = await w.createProject(ann, '搬到一半')
+  const helper = w.agentToken(w.agent(ann, '幫手'))
+  await createNode(w, ann.session, p, 'app', 'x')
+  const repo = await checkout(s, p, helper)
+  repo.write({ 'big.bin': crypto.getRandomValues(new Uint8Array(60_000)) })
+  for (let i = 0; i < 60; i++) repo.write({ [`big/${i}.bin`]: crypto.getRandomValues(new Uint8Array(60_000)) })
+  expect((await repo.push()).code).toBe(0)
+  const head = (await repo.git('rev-parse', 'main')).out.trim()
+  const app = w.aina.http()
+  const ask = (service: string, body: Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array>) =>
+    app.request(`${s.site}/git/${p}.git/${service}`, {
+      method: 'POST',
+      headers: { authorization: `Basic ${Buffer.from(`x:${helper}`).toString('base64')}` },
+      body,
+    })
+
+  const pull = await ask('git-upload-pack', Buffer.concat([pkt(`want ${head}\n`), flush, pkt('done\n')]))
+  expect(pull.status).toBe(200)
+  const reader = pull.body?.getReader()
+  await reader?.read()
+  w.letAgents(ann, p, 'private')
+  await Bun.sleep(250)
+  const rest = async () => {
+    while (!(await reader?.read())?.done);
+    return 'all of it'
+  }
+  expect(await rest().catch(() => 'broken off')).toBe('broken off')
+
+  w.letAgents(ann, p, 'write')
+  let sent = 0
+  const endless = new ReadableStream<Uint8Array>({
+    pull(c) {
+      if (++sent === 5) w.letAgents(ann, p, 'read')
+      if (sent > 200) c.close()
+      else c.enqueue(new Uint8Array(1024))
+    },
+  })
+  const missing = await app.request(`${s.site}/git/${w.unknownProjectId()}.git/git-receive-pack`, {
+    method: 'POST',
+    headers: { authorization: `Basic ${Buffer.from(`x:${helper}`).toString('base64')}` },
+  })
+  const push = await ask('git-receive-pack', endless)
+  expect([push.status, await push.text()]).toEqual([missing.status, await missing.text()])
+  expect(sent).toBeLessThan(20)
 })
 
 describe('what a push may not bring', () => {
@@ -270,7 +320,7 @@ describe('what a push may not bring', () => {
 test('what an agent cannot see is in neither the push nor get_app', async () => {
   const w = s.world
   const p = await w.createProject(ann, '有秘密')
-  const helper = w.agent(ann, '幫手', { grants: [{ project: p, role: 'develop' }] })
+  const helper = w.agent(ann, '幫手')
   const secret = await createNode(w, ann.session, p, 'database', '薪資')
   const page = await createNode(w, ann.session, p, 'app', 'page')
   w.hide(ann, p, secret)

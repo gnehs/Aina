@@ -215,7 +215,7 @@ export async function desk(over: { node?: boolean; in?: (program: FakeProgram) =
     nodeId = (await w.ok<{ id: string }>(ann.session, 'tree.create_node', made)).id
   }
   await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: true })
-  const agent = w.agent(bob, 'Rakazo', { grants: [{ project, role: 'develop' }] })
+  const agent = w.agent(bob, 'Rakazo')
   const session = w.agentSession(agent)
   /** The terminal's place in the tree, taken away or put back. */
   const node = async (what: 'delete' | 'restore') => {

@@ -14,13 +14,8 @@ test('a token scoped to A reads B exactly like a project that does not exist, an
   await w.ok(ann.session, 'tree.create_node', { projectId: b, parentId: null, kind: 'doc', title: '帳戶', basis: 0 })
   w.reopen()
 
-  // The agent does hold a grant on B; only the token's scope keeps it out.
-  const agent = w.agent(ann, 'Rakazo', {
-    grants: [
-      { project: a, role: 'use' },
-      { project: b, role: 'use' },
-    ],
-  })
+  // The agent may write in B; only the token's scope keeps it out.
+  const agent = w.agent(ann, 'Rakazo')
   const scoped = w.agentSession(agent, { projects: [a] })
   const ghost = w.unknownProjectId()
 
@@ -55,7 +50,7 @@ test('a new account has no projects, and one it creates opens for nobody else', 
   const w = createWorld()
   const ann = w.user('小安')
   const bob = w.user('阿寶', { admin: true })
-  const agent = w.agent(ann, 'Rakazo')
+  const agent = w.agent(bob, 'Rakazo')
   expect(await w.ok(ann.session, 'projects.list', {})).toEqual({ projects: [] })
   const projectId = await w.createProject(ann, '日記')
   expect(await w.ok(ann.session, 'projects.list', {})).toEqual({
@@ -74,7 +69,8 @@ test('agents must give a reason for writes, and see only the tools they may use'
   const w = createWorld()
   const ann = w.user('小安')
   const plain = w.agent(ann, 'Rakazo')
-  const creator = w.agent(ann, 'Builder', { canCreateProjects: true })
+  w.aina.aina.updateAgent(plain.id, { name: 'Rakazo', canCreateProjects: false, canBrowse: true })
+  const creator = w.agent(ann, 'Builder')
   const s = w.agentSession(creator)
   expect(await w.invoke(s, 'projects.create', { name: '草稿' })).toMatchObject({
     ok: false,

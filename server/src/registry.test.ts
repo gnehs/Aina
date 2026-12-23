@@ -79,7 +79,7 @@ test("an agent's MCP tool list holds only tools its role ceiling can ever use", 
   const w = createWorld()
   const ann = w.user('小安')
   const project = await w.createProject(ann)
-  const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project, role: 'develop' }] }))
+  const agent = w.agentSession(w.agent(ann, 'Rakazo'))
   const mcp = await w.mcp(agent)
   const listed = await mcp.tools()
   await mcp.close()
@@ -114,8 +114,13 @@ async function contractWorld() {
   const ann = w.user('小安')
   const outsider = w.user('路人')
   const project = await w.createProject(ann)
-  const strangers = [outsider.session, w.agentSession(w.agent(ann, 'Rakazo'))]
-  return { w, ann, project, outsider, strangers, outside: await w.mcp(outsider.session) }
+  // Its own person's agent, kept out of this one project: for it the project is not there either.
+  w.letAgents(ann, project, 'private')
+  const agent = w.agentSession(w.agent(ann, 'Rakazo'))
+  const strangers = await Promise.all(
+    [outsider.session, agent].map(async (session) => ({ session, mcp: await w.mcp(session) })),
+  )
+  return { w, ann, project, strangers }
 }
 const contract = once(contractWorld, (c) => c.w)
 
@@ -160,7 +165,7 @@ describe('contract, for every registered action', () => {
 
       test('to a caller it is hidden from, any input, malformed or not, answers like no such action', async () => {
         const { w, project, strangers } = await contract()
-        for (const session of strangers) {
+        for (const { session } of strangers) {
           if (visibleTo(def, session, w.aina.aina)) continue
           const absent = await w.http(session, 'no.such_action', {})
           for (const input of [liveInput(def, project), { ...liveInput(def, project), bogus: 1 }, { bogus: 1 }, []]) {
@@ -170,27 +175,29 @@ describe('contract, for every registered action', () => {
       })
 
       if (def.scope === 'project') {
-        test('to someone without access, malformed input answers the same as for a project that does not exist', async () => {
-          const { w, project, outsider } = await contract()
-          for (const extra of [{ bogus: 1 }, { reason: '', basis: -1 }]) {
-            const real = await w.http(outsider.session, def.name, { projectId: project, ...extra })
-            const ghost = await w.http(outsider.session, def.name, { projectId: w.unknownProjectId(), ...extra })
-            expect(real).toEqual(ghost)
-            expect(real.status).toBe(statusOf({ ok: false, error: { code: 'not_found', message: '' } }))
+        test('to someone without access, or an agent it is private to, malformed input answers the same as for a project that does not exist', async () => {
+          const { w, project, strangers } = await contract()
+          for (const { session } of strangers) {
+            for (const extra of [{ bogus: 1 }, { reason: '', basis: -1 }]) {
+              const real = await w.http(session, def.name, { projectId: project, ...extra })
+              const ghost = await w.http(session, def.name, { projectId: w.unknownProjectId(), ...extra })
+              expect(real).toEqual(ghost)
+              expect(real.status).toBe(statusOf({ ok: false, error: { code: 'not_found', message: '' } }))
+            }
           }
         })
 
-        test('no access and no such project answer with the same bytes', async () => {
-          const { w, project, outsider, outside } = await contract()
+        test('no access, private to the agent, and no such project answer with the same bytes', async () => {
+          const { w, project, strangers } = await contract()
           const base = wireSchema(def).shape.reason ? { reason: '契約測試' } : {}
           const real = { ...liveInput(def, project), ...base }
           const ghost = { ...liveInput(def, w.unknownProjectId()), ...base }
-          const a = await w.http(outsider.session, def.name, real)
-          const b = await w.http(outsider.session, def.name, ghost)
-          expect(a).toEqual(b)
-          expect(a.status).toBe(statusOf({ ok: false, error: { code: 'not_found', message: '' } }))
-          if (def.mcp) {
-            expect(await outside.call(def.mcp.tool, real)).toEqual(await outside.call(def.mcp.tool, ghost))
+          for (const { session, mcp } of strangers) {
+            const a = await w.http(session, def.name, real)
+            const b = await w.http(session, def.name, ghost)
+            expect(a).toEqual(b)
+            expect(a.status).toBe(statusOf({ ok: false, error: { code: 'not_found', message: '' } }))
+            if (def.mcp) expect(await mcp.call(def.mcp.tool, real)).toEqual(await mcp.call(def.mcp.tool, ghost))
           }
         })
       }
@@ -250,7 +257,7 @@ async function hiddenWorld() {
   const secretChange = changes.changes.find(
     (c) => c.groupId.startsWith('task:') && c.rows.some((r) => r.key[0] === secret),
   )
-  const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project, role: 'develop' }] }))
+  const agent = w.agentSession(w.agent(ann, 'Rakazo'))
   return {
     w,
     agent,
@@ -305,4 +312,67 @@ describe('an agent never reads a hidden node through any action, error responses
       if (!onlyReads(def)) h.w.close()
     })
   }
+})
+
+/** Everything an agent has, called with what is in a project of its person's that is `access` to agents. */
+async function keptWorld(access: 'read' | 'private') {
+  const w = createWorld()
+  const ann = w.user('小安')
+  const agent = w.agentSession(w.agent(ann, 'Rakazo'))
+  const open = await w.createProject(ann, '旅行安排')
+  const kept = await w.createProject(ann, secretWord)
+  const input = { projectId: kept, basis: 0, parentId: null, kind: 'doc', title: `${secretWord}筆記` }
+  const { id: nodeId } = await w.ok<{ id: string }>(ann.session, 'tree.create_node', input)
+  w.letAgents(ann, kept, access)
+  // Nothing has the project's files open but what asks for them from here on.
+  w.reopen()
+  const defs = actions.filter((def) => visibleTo(def, agent, w.aina.aina))
+  const sent = (def: ActionDef, projectId: string) => {
+    const example = Object.entries(def.example as Record<string, unknown>).map(([k, v]) => {
+      if (k === 'projectId') return [k, projectId]
+      if (k === 'query') return [k, secretWord]
+      return [k, typeof v === 'string' && v.startsWith(idPrefix.node) ? nodeId : v]
+    })
+    return { ...Object.fromEntries(example), ...(wireSchema(def).shape.reason ? { reason: '試試看' } : {}) }
+  }
+  return { w, ann, agent, open, kept, defs, sent }
+}
+
+test('nothing an agent calls says that a private project is there, nor opens its files', async () => {
+  const { w, agent, open, kept, defs, sent } = await keptWorld('private')
+  const mcp = await w.mcp(agent)
+  for (const def of defs) {
+    for (const projectId of def.scope === 'project' ? [open, kept] : [open]) {
+      const input = sent(def, projectId)
+      const answers = [(await w.http(agent, def.name, input)).body]
+      if (def.mcp) answers.push((await mcp.call(def.mcp.tool, input)).text)
+      expect([def.name, answers.filter((said) => said.includes(secretWord))]).toEqual([def.name, []])
+    }
+  }
+  expect(w.openCount(kept)).toBe(0)
+  await mcp.close()
+  w.close()
+})
+
+test('every action that changes something is refused in a read-only project, and nothing there changes', async () => {
+  const { w, ann, agent, kept, defs, sent } = await keptWorld('read')
+  const inIt = defs.filter((def) => def.scope === 'project')
+  const state = async () => [
+    await w.ok(ann.session, 'projects.get', { projectId: kept }),
+    await w.ok(ann.session, 'history.list_changes', { projectId: kept }),
+    await w.ok(ann.session, 'files.list', { projectId: kept }),
+  ]
+  const before = await state()
+  const changing = inIt.filter((def) => def.effect === 'write' || (def.effect === 'platform' && def.mutates))
+  expect(changing.length).toBeGreaterThan(20)
+  for (const def of changing) {
+    expect([def.name, await w.invoke(agent, def.name, sent(def, kept))]).toMatchObject([
+      def.name,
+      { ok: false, error: { code: 'forbidden' } },
+    ])
+  }
+  // The rest may be called, and changes nothing either.
+  for (const def of inIt) if (!changing.includes(def)) await w.invoke(agent, def.name, sent(def, kept))
+  expect(await state()).toEqual(before)
+  w.close()
 })

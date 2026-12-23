@@ -15,7 +15,7 @@ test("waking someone else's agent waits for that person, and only they can say y
   const bo = x.w.user('小博')
   x.w.grant(bo, x.projectId, 'use', x.ann)
   await x.w.ok(x.ann.session, 'members.set_member_agents', { projectId: x.projectId, allowed: true })
-  const robo = x.w.agent(bo, '小博的助手', { grants: [{ project: x.projectId, role: 'view' }] })
+  const robo = x.w.agent(bo, '小博的助手')
   await x.address(robo, bo)
   const t = await x.save(x.ann.session, { name: '早報', source: daily, action: x.wake(robo) })
   expect(t).toMatchObject({ consent: null, standing: { code: 'needs_consent' }, yours: false })
@@ -49,7 +49,7 @@ test("an agent wakes only agents of its own person, and is not told of anyone el
   const bo = x.w.user('小博')
   x.w.grant(bo, x.projectId, 'use', x.ann)
   await x.w.ok(x.ann.session, 'members.set_member_agents', { projectId: x.projectId, allowed: true })
-  const robo = x.w.agent(bo, '小博的助手', { grants: [{ project: x.projectId, role: 'view' }] })
+  const robo = x.w.agent(bo, '小博的助手')
   const input = { projectId: x.projectId, name: '早報', source: daily, reason: '試' }
   expect(await x.w.invoke(x.bot, 'automation.save', { ...input, action: x.wake(robo) })).toMatchObject({
     error: { code: 'invalid' },

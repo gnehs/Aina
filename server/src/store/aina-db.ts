@@ -1,4 +1,4 @@
-import type { GrantRole, ProjectFacts } from '../core/access'
+import type { AgentAccess, GrantRole, ProjectFacts } from '../core/access'
 import type { BrowserLogEntry, BrowserLogKind, BrowserState } from '../core/browse'
 import type { ChangeRecord } from '../core/change'
 import { fail } from '../core/errors'
@@ -111,6 +111,8 @@ export type AgentFacts = {
   /** Where it runs, in its own words. null when it never said: made by hand. */
   readonly system: string | null
   readonly canCreateProjects: boolean
+  /** Whether it may use its person's browser, in the projects it may change. */
+  readonly canBrowse: boolean
   readonly revoked: boolean
   readonly createdAt: string
 }
@@ -120,10 +122,11 @@ type AgentRow = {
   name: string
   system: string | null
   can_create_projects: number
+  can_browse: number
   revoked_at: string | null
   created_at: string
 }
-const agentCols = ['id', 'owner_id', 'name', 'system', 'can_create_projects', 'revoked_at', 'created_at']
+const agentCols = ['id', 'owner_id', 'name', 'system', 'can_create_projects', 'can_browse', 'revoked_at', 'created_at']
   .map((c) => `agents.${c}`)
   .join(', ')
 const toAgent = (r: AgentRow): AgentFacts => ({
@@ -132,6 +135,7 @@ const toAgent = (r: AgentRow): AgentFacts => ({
   name: r.name,
   system: r.system,
   canCreateProjects: r.can_create_projects === 1,
+  canBrowse: r.can_browse === 1,
   revoked: r.revoked_at !== null,
   createdAt: r.created_at,
 })
@@ -173,7 +177,6 @@ const toToken = (r: TokenRow): TokenFacts => ({
   lastUsedAt: r.last_used_at,
   lastUsedFrom: r.last_used_from,
 })
-export type Subject = { readonly user: UserId } | { readonly agent: AgentId }
 
 type UserRow = {
   id: string
@@ -375,7 +378,6 @@ type ProjectRow = {
 }
 const projectCols = 'id, name, owner_id, lifecycle, icon, created_by_agent, member_agents'
 
-const subjectCols = (s: Subject): [string, string] => ('user' in s ? ['user', s.user] : ['agent', s.agent])
 const now = () => new Date().toISOString()
 
 /**
@@ -932,15 +934,13 @@ export function createAinaDb(db: Db) {
       return db.run('UPDATE login_links SET used_at = ? WHERE id = ? AND used_at IS NULL', [at, id]).changes === 1
     },
 
-    createAgent(input: { owner: UserId; name: string; canCreateProjects?: boolean }): AgentId {
+    /** It may use the browser and create projects until its person says otherwise (updateAgent). */
+    createAgent(input: { owner: UserId; name: string }): AgentId {
       const id = newId.agent()
-      db.run('INSERT INTO agents (id, owner_id, name, can_create_projects, created_at) VALUES (?, ?, ?, ?, ?)', [
-        id,
-        input.owner,
-        input.name,
-        input.canCreateProjects ? 1 : 0,
-        now(),
-      ])
+      db.run(
+        'INSERT INTO agents (id, owner_id, name, can_create_projects, can_browse, created_at) VALUES (?, ?, ?, 1, 1, ?)',
+        [id, input.owner, input.name, now()],
+      )
       return id
     },
 
@@ -992,37 +992,57 @@ export function createAinaDb(db: Db) {
       return r ? toFacts(r) : null
     },
 
-    grant(subject: Subject, project: ProjectId): GrantRole | null {
-      const [kind, id] = subjectCols(subject)
-      const r = db.get<{ role: GrantRole }>(
-        'SELECT role FROM grants WHERE subject_kind = ? AND subject_id = ? AND project_id = ?',
-        [kind, id, project],
-      )
+    /** The role a member was given. null for anyone else, the owner included. */
+    grant(user: UserId, project: ProjectId): GrantRole | null {
+      const r = db.get<{ role: GrantRole }>('SELECT role FROM members WHERE user_id = ? AND project_id = ?', [
+        user,
+        project,
+      ])
       return r?.role ?? null
     },
 
-    setGrant(subject: Subject, project: ProjectId, role: GrantRole, grantedBy: string): void {
-      const [kind, id] = subjectCols(subject)
+    setGrant(user: UserId, project: ProjectId, role: GrantRole, grantedBy: string): void {
       db.run(
-        `INSERT INTO grants (subject_kind, subject_id, project_id, role, granted_by, created_at) VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT (subject_kind, subject_id, project_id) DO UPDATE SET role = excluded.role`,
-        [kind, id, project, role, grantedBy, now()],
+        `INSERT INTO members (user_id, project_id, role, granted_by, created_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (user_id, project_id) DO UPDATE SET role = excluded.role`,
+        [user, project, role, grantedBy, now()],
       )
     },
 
-    /** Candidates only: decide() still runs on each. Owned plus granted, oldest first. */
-    projectIdsFor(subject: Subject): ProjectId[] {
-      const [kind, id] = subjectCols(subject)
-      const rows = db.all<{ id: string }>(
-        `SELECT id FROM projects WHERE ? = 'user' AND owner_id = ?
-         UNION SELECT project_id AS id FROM grants WHERE subject_kind = ? AND subject_id = ?
-         ORDER BY id`,
-        [kind, id, kind, id],
+    /** What this person lets agents do in the project. */
+    agentAccess(user: UserId, project: ProjectId): AgentAccess {
+      const r = db.get<{ access: AgentAccess }>(
+        'SELECT access FROM agent_access WHERE user_id = ? AND project_id = ?',
+        [user, project],
       )
-      return rows.map((r) => r.id as ProjectId)
+      return r?.access ?? 'write'
     },
 
-    createProject(p: ProjectFacts & { createdReason: string | null }, event: ChangeRecord, agentGrant?: GrantRole) {
+    setAgentAccess(user: UserId, project: ProjectId, access: AgentAccess): void {
+      if (access === 'write') {
+        db.run('DELETE FROM agent_access WHERE user_id = ? AND project_id = ?', [user, project])
+        return
+      }
+      db.run(
+        `INSERT INTO agent_access (user_id, project_id, access, at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (user_id, project_id) DO UPDATE SET access = excluded.access, at = excluded.at`,
+        [user, project, access, now()],
+      )
+    },
+
+    /** Candidates only: decide() still runs on each. Owned plus joined, oldest first. */
+    projectIdsFor(user: UserId): ProjectId[] {
+      return db
+        .all<{ id: ProjectId }>(
+          `SELECT id FROM projects WHERE owner_id = ?1
+           UNION SELECT project_id AS id FROM members WHERE user_id = ?1
+           ORDER BY id`,
+          [user],
+        )
+        .map((r) => r.id)
+    },
+
+    createProject(p: ProjectFacts & { createdReason: string | null }, event: ChangeRecord): void {
       db.tx(() => {
         db.run(
           'INSERT INTO projects (id, name, owner_id, lifecycle, icon, created_by_agent, member_agents, created_reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -1038,12 +1058,6 @@ export function createAinaDb(db: Db) {
             now(),
           ],
         )
-        if (p.createdByAgent && agentGrant) {
-          db.run(
-            'INSERT INTO grants (subject_kind, subject_id, project_id, role, granted_by, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-            ['agent', p.createdByAgent, p.id, agentGrant, p.owner, now()],
-          )
-        }
         queueEvent(p.id, event)
       })
     },
@@ -1136,34 +1150,6 @@ export function createAinaDb(db: Db) {
       db.run('UPDATE projects SET member_agents = ? WHERE id = ?', [allowed ? 1 : 0, id])
     },
 
-    blockAgent(agent: AgentId, project: ProjectId, by: string): void {
-      db.run(
-        'INSERT INTO agent_blocks (agent_id, project_id, blocked_by, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',
-        [agent, project, by, now()],
-      )
-    },
-
-    unblockAgent(agent: AgentId, project: ProjectId): boolean {
-      return db.run('DELETE FROM agent_blocks WHERE agent_id = ? AND project_id = ?', [agent, project]).changes === 1
-    },
-
-    isAgentBlocked(agent: AgentId, project: ProjectId): boolean {
-      return db.get('SELECT 1 AS x FROM agent_blocks WHERE agent_id = ? AND project_id = ?', [agent, project]) !== null
-    },
-
-    /** Agents the owner took out of the project and has not let back, revoked ones left out. */
-    blockedAgents(project: ProjectId): AgentFacts[] {
-      return db
-        .all<AgentRow>(
-          `SELECT ${agentCols}
-           FROM agent_blocks JOIN agents ON agents.id = agent_blocks.agent_id
-           WHERE agent_blocks.project_id = ? AND agents.revoked_at IS NULL
-           ORDER BY agent_blocks.created_at, agent_blocks.rowid`,
-          [project],
-        )
-        .map(toAgent)
-    },
-
     setProjectOwner(id: ProjectId, owner: UserId): void {
       db.run('UPDATE projects SET owner_id = ? WHERE id = ?', [owner, id])
     },
@@ -1173,21 +1159,8 @@ export function createAinaDb(db: Db) {
       return db.get<{ r: string | null }>('SELECT created_reason AS r FROM projects WHERE id = ?', [id])?.r ?? null
     },
 
-    /** Drafts the agent created that are still drafts: the per-agent cap counts these. */
-    draftCountOf(agent: AgentId): number {
-      return (
-        db.get<{ n: number }>("SELECT count(*) AS n FROM projects WHERE created_by_agent = ? AND lifecycle = 'draft'", [
-          agent,
-        ])?.n ?? 0
-      )
-    },
-
-    deleteGrant(subject: Subject, project: ProjectId): boolean {
-      const [kind, id] = subjectCols(subject)
-      return (
-        db.run('DELETE FROM grants WHERE subject_kind = ? AND subject_id = ? AND project_id = ?', [kind, id, project])
-          .changes === 1
-      )
+    deleteGrant(user: UserId, project: ProjectId): boolean {
+      return db.run('DELETE FROM members WHERE user_id = ? AND project_id = ?', [user, project]).changes === 1
     },
 
     /** People holding a grant on the project, oldest grant first. The owner holds none. */
@@ -1196,67 +1169,28 @@ export function createAinaDb(db: Db) {
         .all<UserRow & { role: GrantRole }>(
           `SELECT ${userCols}, g.role AS role
            FROM users JOIN (
-             SELECT subject_id, role, created_at AS granted_at, rowid AS seq FROM grants
-             WHERE subject_kind = 'user' AND project_id = ?
-           ) AS g ON g.subject_id = users.id
+             SELECT user_id, role, created_at AS granted_at, rowid AS seq FROM members WHERE project_id = ?
+           ) AS g ON g.user_id = users.id
            ORDER BY g.granted_at, g.seq`,
           [project],
         )
         .map((r) => ({ user: toUser(r), role: r.role }))
     },
 
-    /** Agents holding a grant on the project, revoked ones left out. */
-    agentGrants(project: ProjectId): { agent: AgentFacts; role: GrantRole }[] {
-      return db
-        .all<AgentRow & { role: GrantRole }>(
-          `SELECT ${agentCols},
-                  grants.role AS role
-           FROM grants JOIN agents ON agents.id = grants.subject_id
-           WHERE grants.subject_kind = 'agent' AND grants.project_id = ? AND agents.revoked_at IS NULL
-           ORDER BY grants.created_at, grants.rowid`,
-          [project],
-        )
-        .map((r) => ({ agent: toAgent(r), role: r.role }))
-    },
-
-    /** Every grant the agent holds, oldest first. */
-    grantsOfAgent(agent: AgentId): { project: ProjectId; role: GrantRole }[] {
-      return db
-        .all<{ project_id: string; role: GrantRole }>(
-          "SELECT project_id, role FROM grants WHERE subject_kind = 'agent' AND subject_id = ? ORDER BY created_at, rowid",
-          [agent],
-        )
-        .map((r) => ({ project: r.project_id as ProjectId, role: r.role }))
-    },
-
-    /** Whether, and how, the agent may use its person's browser here. null: not at all. */
-    browserState(agent: AgentId, project: ProjectId): BrowserState | null {
-      return (
-        db.get<{ browser: BrowserState | null }>(
-          "SELECT browser FROM grants WHERE subject_kind = 'agent' AND subject_id = ? AND project_id = ?",
-          [agent, project],
-        )?.browser ?? null
+    /** Who works the agent's browser tabs here. Whether it may have any is not said here. */
+    browserState(agent: AgentId, project: ProjectId): BrowserState {
+      const r = db.get<{ browser: BrowserState }>(
+        'SELECT browser FROM agent_controls WHERE agent_id = ? AND project_id = ?',
+        [agent, project],
       )
+      return r?.browser ?? 'on'
     },
 
-    /** false when the agent holds no grant here: only an agent in the project can be let into the browser. */
-    setBrowserState(agent: AgentId, project: ProjectId, state: BrowserState | null): boolean {
-      return (
-        db.run("UPDATE grants SET browser = ? WHERE subject_kind = 'agent' AND subject_id = ? AND project_id = ?", [
-          state,
-          agent,
-          project,
-        ]).changes === 1
-      )
-    },
-
-    /** Whether the agent may use the browser in any project at all. */
-    mayBrowse(agent: AgentId): boolean {
-      return (
-        db.get(
-          "SELECT 1 AS x FROM grants WHERE subject_kind = 'agent' AND subject_id = ? AND browser IS NOT NULL LIMIT 1",
-          [agent],
-        ) !== null
+    setBrowserState(agent: AgentId, project: ProjectId, state: BrowserState): void {
+      db.run(
+        `INSERT INTO agent_controls (agent_id, project_id, browser) VALUES (?, ?, ?)
+         ON CONFLICT (agent_id, project_id) DO UPDATE SET browser = excluded.browser`,
+        [agent, project, state],
       )
     },
 
@@ -1306,15 +1240,6 @@ export function createAinaDb(db: Db) {
       )
     },
 
-    /** Removes the grants that `owner`'s agents hold on the project: they leave with their person. */
-    deleteAgentGrantsOf(owner: UserId, project: ProjectId): number {
-      return db.run(
-        `DELETE FROM grants WHERE subject_kind = 'agent' AND project_id = ?
-           AND subject_id IN (SELECT id FROM agents WHERE owner_id = ?)`,
-        [project, owner],
-      ).changes
-    },
-
     /**
      * Grants someone else gave the user that the user has not acknowledged yet, oldest first. A grant
      * the user gave themselves (the old owner after a transfer) is not news.
@@ -1322,8 +1247,8 @@ export function createAinaDb(db: Db) {
     unseenGrants(user: UserId): { project: ProjectId; role: GrantRole; grantedBy: string; at: string }[] {
       return db
         .all<{ project_id: string; role: GrantRole; granted_by: string; created_at: string }>(
-          `SELECT project_id, role, granted_by, created_at FROM grants
-           WHERE subject_kind = 'user' AND subject_id = ?1 AND seen_at IS NULL AND granted_by != 'user:' || ?1
+          `SELECT project_id, role, granted_by, created_at FROM members
+           WHERE user_id = ?1 AND seen_at IS NULL AND granted_by != 'user:' || ?1
            ORDER BY created_at, rowid`,
           [user],
         )
@@ -1331,10 +1256,11 @@ export function createAinaDb(db: Db) {
     },
 
     markGrantSeen(user: UserId, project: ProjectId): void {
-      db.run(
-        "UPDATE grants SET seen_at = ? WHERE subject_kind = 'user' AND subject_id = ? AND project_id = ? AND seen_at IS NULL",
-        [now(), user, project],
-      )
+      db.run('UPDATE members SET seen_at = ? WHERE user_id = ? AND project_id = ? AND seen_at IS NULL', [
+        now(),
+        user,
+        project,
+      ])
     },
 
     /** Other people the user shares a project with (as owner or member), for picking a name to add. */
@@ -1343,10 +1269,10 @@ export function createAinaDb(db: Db) {
         .all<UserRow>(
           `WITH mine AS (
              SELECT id AS project_id FROM projects WHERE owner_id = ?1
-             UNION SELECT project_id FROM grants WHERE subject_kind = 'user' AND subject_id = ?1
+             UNION SELECT project_id FROM members WHERE user_id = ?1
            ), people AS (
              SELECT owner_id AS user_id FROM projects WHERE id IN (SELECT project_id FROM mine)
-             UNION SELECT subject_id FROM grants WHERE subject_kind = 'user' AND project_id IN (SELECT project_id FROM mine)
+             UNION SELECT user_id FROM members WHERE project_id IN (SELECT project_id FROM mine)
            )
            SELECT ${userCols} FROM users WHERE id IN (SELECT user_id FROM people) AND id != ?1 AND disabled_at IS NULL
            ORDER BY name, id`,
@@ -1365,10 +1291,11 @@ export function createAinaDb(db: Db) {
         .map(toAgent)
     },
 
-    updateAgent(id: AgentId, input: { name: string; canCreateProjects: boolean }): void {
-      db.run('UPDATE agents SET name = ?, can_create_projects = ? WHERE id = ?', [
+    updateAgent(id: AgentId, input: { name: string; canCreateProjects: boolean; canBrowse: boolean }): void {
+      db.run('UPDATE agents SET name = ?, can_create_projects = ?, can_browse = ? WHERE id = ?', [
         input.name,
         input.canCreateProjects ? 1 : 0,
+        input.canBrowse ? 1 : 0,
         id,
       ])
     },
@@ -1378,13 +1305,12 @@ export function createAinaDb(db: Db) {
       db.run('UPDATE agents SET system = ? WHERE id = ?', [system, id])
     },
 
-    /** Revoking an agent is final: its grants go and every token it holds stops working. */
+    /** Revoking an agent is final: every token it holds stops working. */
     revokeAgent(id: AgentId): void {
       transaction(() => {
         const at = now()
         db.run('UPDATE agents SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL', [at, id])
         db.run('UPDATE tokens SET revoked_at = ? WHERE agent_id = ? AND revoked_at IS NULL', [at, id])
-        db.run("DELETE FROM grants WHERE subject_kind = 'agent' AND subject_id = ?", [id])
         db.run('DELETE FROM agent_wakes WHERE agent_id = ?', [id])
       })
     },

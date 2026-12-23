@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { createConnections } from '../auth/connect'
 import { createLimits, loginLimits } from '../auth/limits'
-import type { ProjectId } from '../core/ids'
 import { type Browser, browser, site } from '../testing/browser'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import { createWorld, type TestUser, type World } from '../testing/world'
@@ -51,15 +50,13 @@ function personAt(w: World, user: TestUser): Browser {
 }
 
 type Decision = {
-  agent?: { agentId: string } | { name: string; canCreateProjects: boolean }
-  grants?: { projectId: string; role: string; browser: boolean }[]
+  agent?: { agentId: string } | { name: string }
   expiresAt?: string | null
 }
 const approve = (b: Browser, code: string, decision: Decision = {}) =>
   b.action('agents.approve_connection', {
     code,
-    agent: { name: '絲揪', canCreateProjects: false },
-    grants: [],
+    agent: { name: '絲揪' },
     expiresAt: null,
     ...decision,
   })
@@ -79,7 +76,7 @@ type Listed = {
     name: string
     system: string | null
     canCreateProjects: boolean
-    grants: { projectId: string; role: string; browser: boolean }[]
+    canBrowse: boolean
     tokens: { name: string; expiresAt: string | null }[]
   }[]
 }
@@ -88,7 +85,7 @@ const agentsOf = async (w: World, user: TestUser) => (await w.ok<Listed>(user.se
 const second = 1000
 const minute = 60 * second
 
-test('an agent asks, its person approves in the browser, and the token reaches what was chosen and nothing else', async () => {
+test('an agent asks, its person approves in the browser, and the token reaches every project of theirs but the private ones', async () => {
   const { w, ann, travel, money, agent, web } = await connectWorld()
   const res = await agent.ask()
   expect(res.status).toBe(200)
@@ -105,8 +102,8 @@ test('an agent asks, its person approves in the browser, and the token reaches w
     value: { name: '絲揪', system: 'Rakazo', code: asked.user_code, ip: '198.51.100.7', stage: 'waiting' },
   })
 
+  await w.ok(ann.session, 'members.set_agent_access', { projectId: money, access: 'private' })
   const approved = await approve(web, asked.user_code, {
-    grants: [{ projectId: travel, role: 'use', browser: true }],
     expiresAt: '2099-01-01T00:00:00.000Z',
   })
   expect(await approved.json()).toMatchObject({ ok: true, value: { stage: 'approved' } })
@@ -114,8 +111,8 @@ test('an agent asks, its person approves in the browser, and the token reaches w
     {
       name: '絲揪',
       system: 'Rakazo',
-      canCreateProjects: false,
-      grants: [{ projectId: travel, role: 'use', browser: true }],
+      canCreateProjects: true,
+      canBrowse: true,
       tokens: [],
     },
   ])
@@ -148,13 +145,9 @@ describe('a request someone else made: the link by itself gives nothing', () => 
   })
 
   test('someone who saw the link can only give away what is theirs', async () => {
-    const { w, ann, travel, agent } = await connectWorld()
+    const { w, ann, agent } = await connectWorld()
     const { user_code: code, device_code: secret } = await agent.asked()
     const eve = personAt(w, w.user('路人'))
-    const taken = await approve(eve, code, { grants: [{ projectId: travel, role: 'view', browser: false }] })
-    expect(taken.status).toBe(404)
-    // Refused as a whole: no agent is left behind, and the request still waits for its person.
-    expect(await agent.collect(secret)).toMatchObject({ error: 'authorization_pending' })
     expect((await approve(eve, code)).status).toBe(200)
     expect(await agentsOf(w, ann)).toEqual([])
     const token = (await agent.collect(secret)).access_token ?? ''
@@ -282,10 +275,10 @@ describe('what an agent says about itself', () => {
   test('the person can give another name, held to the same rule', async () => {
     const { w, ann, agent, web } = await connectWorld()
     const { user_code: code } = await agent.asked()
-    const bad = await approve(web, code, { agent: { name: 'a\u202eb', canCreateProjects: false } })
+    const bad = await approve(web, code, { agent: { name: 'a\u202eb' } })
     expect(bad.status).toBe(422)
-    await approve(web, code, { agent: { name: '小秘書', canCreateProjects: true } })
-    expect(await agentsOf(w, ann)).toMatchObject([{ name: '小秘書', system: 'Rakazo', canCreateProjects: true }])
+    await approve(web, code, { agent: { name: '小秘書' } })
+    expect(await agentsOf(w, ann)).toMatchObject([{ name: '小秘書', system: 'Rakazo' }])
     w.close()
   })
 })
@@ -434,7 +427,7 @@ describe('the token', () => {
   test('after a restart the agent is told to ask again, and can be connected to the one already made', async () => {
     const { w, ann, travel, agent, web } = await connectWorld()
     const first = await agent.asked()
-    await approve(web, first.user_code, { grants: [{ projectId: travel, role: 'use', browser: false }] })
+    await approve(web, first.user_code)
     w.reopen()
     const back = agentAt(w)
     expect(await back.collect(first.device_code)).toMatchObject({ error: 'expired_token' })
@@ -481,7 +474,7 @@ describe('only a person at their browser approves', () => {
     const token = w.agentToken(own)
     const absent = await (await agent.bearer(token, 'no.such_action')).text()
     for (const action of ['agents.open_connection', 'agents.approve_connection', 'agents.refuse_connection']) {
-      const input = { code, agent: { agentId: own.id }, grants: [], expiresAt: null }
+      const input = { code, agent: { agentId: own.id }, expiresAt: null }
       expect(await (await agent.bearer(token, action, input)).text()).toBe(absent)
     }
     const mcp = await w.mcp(w.agentSession(own))
@@ -493,7 +486,7 @@ describe('only a person at their browser approves', () => {
   test('another site cannot approve with the person’s cookie, or send requests from their browser', async () => {
     const { w, ann, agent, web } = await connectWorld()
     const { user_code: code } = await agent.asked()
-    const input = { code, agent: { name: '絲揪', canCreateProjects: false }, grants: [], expiresAt: null }
+    const input = { code, agent: { name: '絲揪' }, expiresAt: null }
     for (const headers of [{ origin: 'https://evil.example' }, {}] as Record<string, string>[]) {
       expect((await web.action('agents.approve_connection', input, headers)).status).toBe(403)
     }
@@ -519,66 +512,26 @@ describe('only a person at their browser approves', () => {
   })
 })
 
-describe('which projects', () => {
-  async function shared() {
-    const s = await connectWorld()
-    const bob = s.w.user('阿寶')
-    s.w.grant(bob, s.travel, 'use', s.ann)
-    const secrets = await s.agent.asked()
-    const grant = (projectId: ProjectId, role: string) => ({ grants: [{ projectId, role, browser: false }] })
-    return { ...s, bob, bobs: personAt(s.w, bob), code: secrets.user_code, grant }
-  }
-
-  test('a member brings an agent only where the owner lets them, and never above their own role', async () => {
-    const { w, ann, bob, bobs, travel, code, grant } = await shared()
-    expect((await approve(bobs, code, grant(travel, 'view'))).status).toBe(409)
-    await w.ok(ann.session, 'members.set_member_agents', { projectId: travel, allowed: true })
-    expect((await approve(bobs, code, grant(travel, 'develop'))).status).toBe(409)
-    expect(await agentsOf(w, bob)).toEqual([])
-    expect((await approve(bobs, code, grant(travel, 'use'))).status).toBe(200)
-    expect(await agentsOf(w, bob)).toMatchObject([{ grants: [{ projectId: travel, role: 'use' }] }])
-    w.close()
-  })
-
-  test('one project that is refused leaves none of the others and no agent', async () => {
-    const { w, ann, web, travel, money, code } = await shared()
-    const view = (projectId: string) => ({ projectId, role: 'view', browser: false })
-    const res = await approve(web, code, { grants: [view(travel), view(money), view(w.unknownProjectId())] })
-    expect(res.status).toBe(404)
-    expect(await agentsOf(w, ann)).toEqual([])
-    const members = await w.ok<{ agents: unknown[] }>(ann.session, 'members.list', { projectId: travel })
-    expect(members.agents).toEqual([])
-    w.close()
-  })
-
-  test('an agent I have keeps its name and what it could reach, gets the new system, and nobody else’s can be named', async () => {
-    const { w, ann, bob, web, travel, money, code } = await shared()
-    const mine = w.agent(ann, '絲揪', { grants: [{ project: travel, role: 'develop' }], canCreateProjects: true })
-    const theirs = w.agent(bob, '別人的')
+describe('who is connected', () => {
+  test('an agent I have keeps its name and settings, gets the new system, and nobody else’s can be named', async () => {
+    const { w, ann, web, travel, agent } = await connectWorld()
+    const { user_code: code } = await agent.asked()
+    const mine = w.agent(ann, '絲揪')
+    const kept = { name: '絲揪', canCreateProjects: false, canBrowse: false }
+    w.aina.aina.updateAgent(mine.id, kept)
+    await w.ok(ann.session, 'members.set_agent_access', { projectId: travel, access: 'private' })
+    const theirs = w.agent(w.user('阿寶'), '別人的')
     expect((await approve(web, code, { agent: { agentId: theirs.id } })).status).toBe(404)
-    await approve(web, code, {
-      agent: { agentId: mine.id },
-      grants: [{ projectId: money, role: 'view', browser: false }],
-    })
-    expect(await agentsOf(w, ann)).toMatchObject([
-      {
-        id: mine.id,
-        name: '絲揪',
-        system: 'Rakazo',
-        canCreateProjects: true,
-        grants: [
-          { projectId: travel, role: 'develop' },
-          { projectId: money, role: 'view' },
-        ],
-      },
-    ])
+    await approve(web, code, { agent: { agentId: mine.id } })
+    expect(await agentsOf(w, ann)).toMatchObject([{ id: mine.id, system: 'Rakazo', ...kept }])
+    expect(await w.invoke(w.agentSession(mine), 'projects.get', { projectId: travel })).toMatchObject({ ok: false })
     w.close()
   })
 
-  test('the project’s record and its people name the agent with its system', async () => {
-    const { w, ann, agent, web, travel } = await shared()
+  test('the project’s record names the agent with its system', async () => {
+    const { w, ann, agent, web, travel } = await connectWorld()
     const { user_code: code, device_code: secret } = await agent.asked()
-    await approve(web, code, { grants: [{ projectId: travel, role: 'use', browser: false }] })
+    await approve(web, code)
     const token = (await agent.collect(secret)).access_token ?? ''
     const { basis } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: travel })
     const made = await agent.bearer(token, 'tree.create_node', {
@@ -586,13 +539,9 @@ describe('which projects', () => {
       reason: '測試',
     })
     expect(made.status).toBe(200)
-    const members = await w.ok(ann.session, 'members.list', { projectId: travel })
-    expect(members).toMatchObject({ agents: [{ name: '絲揪', system: 'Rakazo' }] })
-    const history = await w.ok(ann.session, 'history.list_changes', { projectId: travel })
-    expect(history).toMatchObject({
+    expect(await w.ok(ann.session, 'history.list_changes', { projectId: travel })).toMatchObject({
       changes: expect.arrayContaining([
         expect.objectContaining({ actor: expect.objectContaining({ name: '絲揪', system: 'Rakazo' }) }),
-        expect.objectContaining({ detail: expect.objectContaining({ change: 'agent_set', name: '絲揪' }) }),
       ]),
     })
     w.close()

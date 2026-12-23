@@ -61,7 +61,7 @@ beforeAll(async () => {
   project = await w.createProject(ann)
   w.grant(bo, project, 'use', ann)
   w.grant(vi, project, 'view', ann)
-  agent = w.agent(ann, '小幫手', { grants: [{ project, role: 'develop' }] })
+  agent = w.agent(ann, '小幫手')
   trips = await createNode(w, ann.session, project, 'database', '行程')
   notes = await createNode(w, ann.session, project, 'database', '備註')
   secret = await createNode(w, ann.session, project, 'database', '薪資')
@@ -342,12 +342,7 @@ describe('what keeps a page in', () => {
     const w = s.world
     const opened = await w.createProject(ann, '開放的')
     const shared = await createNode(w, ann.session, opened, 'app', 'shared')
-    await overview(
-      w,
-      w.agentSession(w.agent(ann, '寫的', { grants: [{ project: opened, role: 'develop' }] })),
-      opened,
-      shared,
-    )
+    await overview(w, w.agentSession(w.agent(ann, '寫的')), opened, shared)
     const { versions } = await overview(w, ann.session, opened, shared)
     await publish(w, ann, opened, shared, versions[0]?.buildId ?? null)
     const link = new URL((await openTo(w, ann, opened, shared, 'link')).link ?? '').pathname
@@ -620,11 +615,7 @@ describe('what an app may do', () => {
     const p = await w.createProject(ann, '之後才藏')
     const diary = await createNode(w, ann.session, p, 'database', '日記')
     const reader = await createNode(w, ann.session, p, 'app', 'reader')
-    const clone = await checkout(
-      s,
-      p,
-      w.agentToken(w.agent(ann, '寫的', { grants: [{ project: p, role: 'develop' }] })),
-    )
+    const clone = await checkout(s, p, w.agentToken(w.agent(ann, '寫的')))
     const { folder } = await overview(w, ann.session, p, reader)
     clone.write({ [`${folder}/aina.json`]: JSON.stringify({ write: [diary] }) })
     expect((await clone.push()).out).toContain('建置成功')
@@ -713,7 +704,7 @@ describe('access is asked again on every request', () => {
     const query = async (of = a) => (await of.api('database.query', rowsOf(trips))).status
     const script = async (of = a) => (await of.file(of.script())).status
     expect([await query(), await script()]).toEqual([200, 200])
-    w.aina.aina.setGrant({ user: di.id }, project, 'view', ann.id)
+    w.grant(di, project, 'view', ann)
     expect((await a.api('database.write_rows', insert(trips, await basis()))).status).toBe(403)
 
     await w.ok(ann.session, 'members.remove', { projectId: project, userId: di.id })
@@ -868,7 +859,7 @@ test('a document, a sheet and a file it declared are read through its own addres
   })
   const files = filesClient(w, ann, p, s.site)
   const page = await files.upload('note.html', '<script>top.stolen = 1</script>')
-  const clone = await checkout(s, p, w.agentToken(w.agent(ann, '展示', { grants: [{ project: p, role: 'develop' }] })))
+  const clone = await checkout(s, p, w.agentToken(w.agent(ann, '展示')))
   const { folder } = await overview(w, ann.session, p, showing)
   await clone.git('pull', '-q', '--rebase')
   const declare = async (manifest: object) => {
@@ -941,11 +932,7 @@ describe('the tables of a database', () => {
     const shop = await createNode(w, ann.session, p, 'database', '店面')
     const other = await createNode(w, ann.session, p, 'database', '祕密帳本')
     const showing = await createNode(w, ann.session, p, 'app', '點餐')
-    const clone = await checkout(
-      s,
-      p,
-      w.agentToken(w.agent(ann, '寫的', { grants: [{ project: p, role: 'develop' }] })),
-    )
+    const clone = await checkout(s, p, w.agentToken(w.agent(ann, '寫的')))
     const { folder } = await overview(w, ann.session, p, showing)
     clone.write({ [`${folder}/aina.json`]: JSON.stringify({ write: [shop] }) })
     expect((await clone.push('宣告')).code).toBe(0)
@@ -1084,7 +1071,7 @@ describe('a relation out of the app', () => {
     const [cost = ''] = await rowIds(costs, [{ cells: { 名稱: '門票', 地點: [spot], 收據: [receipt.id] } }])
 
     const showing = await createNode(w, ann.session, p, 'app', '記帳')
-    const develop = w.agent(ann, '寫的', { grants: [{ project: p, role: 'develop' }] })
+    const develop = w.agent(ann, '寫的')
     const clone = await checkout(s, p, w.agentToken(develop))
     const { folder } = await overview(w, ann.session, p, showing)
     const declare = async (manifest: object) => {

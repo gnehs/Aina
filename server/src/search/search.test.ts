@@ -52,12 +52,7 @@ test('an agent finds only projects its token covers, and deleted nodes are never
   const { basis } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: a })
   await w.ok(ann.session, 'tree.delete_node', { projectId: a, basis, nodeId: gone })
 
-  const agent = w.agent(ann, 'Rakazo', {
-    grants: [
-      { project: a, role: 'use' },
-      { project: b, role: 'use' },
-    ],
-  })
+  const agent = w.agent(ann, 'Rakazo')
   expect(await find(w, w.agentSession(agent, { projects: [a] }), '飯店')).toEqual(['飯店比較'])
   w.close()
 })
@@ -86,7 +81,7 @@ test('the limit counts only nodes the caller can see, and hidden nodes do not ch
   expect(one.hits.map((h) => h.title)).toEqual(['第三季的營運檢討與報告整理備忘'])
   expect(Object.keys(one.hits[0] ?? {}).sort()).toEqual(['match', 'nodeId', 'projectId', 'projectName', 'title'])
 
-  const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project: p, role: 'use' }] }))
+  const agent = w.agentSession(w.agent(ann, 'Rakazo'))
   const before = await w.ok(agent, 'search.query', { query: '營運' })
   const secret = await node(w, ann.session, p, '營運 營運 機密')
   w.hide(ann, p, secret)

@@ -7,7 +7,7 @@ import type { LinkScope } from './visitor'
 /** Project roles, spec §11, in increasing order. */
 export const roles = ['view', 'use', 'develop', 'owner'] as const
 export type Role = (typeof roles)[number]
-/** Roles a grant row can carry. Ownership comes from projects.owner_id, never from a grant. */
+/** Roles a member can be given. Ownership comes from projects.owner_id, never from a grant. */
 export type GrantRole = Exclude<Role, 'owner'>
 
 /** Every role at or above R, so a handle opened for 'owner' is accepted where 'use' is required. */
@@ -58,15 +58,17 @@ export type ProjectFacts = {
 }
 
 /**
- * What an agent can do in a project: its grant, bounded by its person's role there and by the
- * non-human ceiling. A member's agent gets in only while the owner lets members bring agents, so
- * turning that off, or a transfer that makes the agent's person a member, shuts it out on the next
- * request without touching its grant.
+ * What a person lets agents do in a project, in increasing order. A person's own setting is for their own
+ * agents; the owner's is for every agent there (docs/decisions/41). Nobody has set anything: 'write'.
  */
-export function agentRole(project: ProjectFacts, principalRole: Role, grant: GrantRole | null): Role | null {
-  if (grant === null) return null
-  if (principalRole !== 'owner' && !project.memberAgents) return null
-  return meet(meet(grant, principalRole), nonHumanCeiling)
+export const agentAccesses = ['private', 'read', 'write'] as const
+export type AgentAccess = (typeof agentAccesses)[number]
+
+/** The highest role an agent holds under each. Under 'private' the project does not exist for it. */
+const agentCeiling: Record<AgentAccess, Role | null> = { private: null, read: 'view', write: nonHumanCeiling }
+
+export function stricter(a: AgentAccess, b: AgentAccess): AgentAccess {
+  return agentAccesses.indexOf(a) <= agentAccesses.indexOf(b) ? a : b
 }
 
 /** What a session may see inside one project. Computed once per handle, applied by every read. */
@@ -91,10 +93,10 @@ export type Decision =
 export type DecideInput = {
   readonly actor: Party
   readonly project: ProjectFacts
-  /** Grant held by the actor itself: the user for humans, the agent for agents. Unused for automation. */
-  readonly actorGrant: GrantRole | null
-  /** Grant held by the principal (the human behind the actor). Same as actorGrant for humans. */
+  /** The role the principal (the human behind the actor) was given here. Not looked at for the owner. */
   readonly principalGrant: GrantRole | null
+  /** What the principal, and what the project's owner, let agents do here. Only agents are bound by it. */
+  readonly agentAccess: { readonly principal: AgentAccess; readonly owner: AgentAccess }
   /** False when the principal is disabled, or the agent or token is revoked. */
   readonly principalActive: boolean
 }
@@ -102,6 +104,11 @@ export type DecideInput = {
 /**
  * The whole authorization policy. Gate loads the facts, this decides. Server admins are not an input:
  * an admin sees another person's project exactly as much as any other member does.
+ *
+ * An agent holds the least of its person's role, 'develop', and what its person and the owner let agents
+ * do. A member's agent gets in only while the owner lets members bring agents, and a token made for some
+ * projects opens no other. Nothing is stored per agent, so whatever a person changes holds for all of
+ * theirs from the next request on.
  */
 export function decide(input: DecideInput): Decision {
   const { actor, project } = input
@@ -110,22 +117,19 @@ export function decide(input: DecideInput): Decision {
   const principalRole: Role | null = principal === project.owner ? 'owner' : input.principalGrant
   if (principalRole === null) return deny
 
-  let role: Role | null
   switch (actor.kind) {
     case 'human':
-      role = principalRole
-      break
-    case 'agent':
+      return allow(principalRole, false)
+    case 'agent': {
       if (actor.tokenProjects !== 'all' && !actor.tokenProjects.has(project.id)) return deny
-      role = agentRole(project, principalRole, input.actorGrant)
-      break
+      if (principalRole !== 'owner' && !project.memberAgents) return deny
+      const ceiling = agentCeiling[stricter(input.agentAccess.principal, input.agentAccess.owner)]
+      return ceiling === null ? deny : allow(meet(principalRole, ceiling), true)
+    }
     case 'automation':
       if (actor.project !== project.id) return deny
-      role = meet(principalRole, ceilingOf(actor))
-      break
+      return allow(meet(principalRole, ceilingOf(actor)), true)
   }
-  if (role === null) return deny
-  return { allow: true, role, visibility: { hideAgentHidden: actor.kind !== 'human', app: null, link: null } }
 }
 
 /** Whether someone without an account may open the app at all: its owner, who is still here, said so, and the project is in use. */
@@ -149,3 +153,8 @@ export const memberOpens = (access: AppAccess, role: Role): boolean =>
   access.level !== 'private' || atLeast(role, 'develop')
 
 const deny: Decision = Object.freeze({ allow: false })
+const allow = (role: Role, hideAgentHidden: boolean): Decision => ({
+  allow: true,
+  role,
+  visibility: { hideAgentHidden, app: null, link: null },
+})

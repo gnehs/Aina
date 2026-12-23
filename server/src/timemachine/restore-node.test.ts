@@ -391,7 +391,7 @@ describe('where it ends up', () => {
     const p = await h.point()
     await h.must('tree.delete_node', { nodeId: secret })
     expect(await h.restore(p, pay)).toMatchObject({ ok: true, value: { placed: 'top' } })
-    const agent = h.w.agentSession(h.w.agent(h.ann, 'Rakazo', { grants: [{ project: h.projectId, role: 'use' }] }))
+    const agent = h.w.agentSession(h.w.agent(h.ann, 'Rakazo'))
     expect((await h.w.ok<Tree>(agent, 'projects.get', { projectId: h.projectId })).tree).toEqual([])
     expect((await h.tree()).tree.map((n) => n.title)).toEqual(['薪資表'])
     h.w.close()
@@ -528,7 +528,7 @@ describe('who may', () => {
     })
     expect(await h.restore(p, plan, {}, viewer.session)).toMatchObject({ ok: false, error: { code: 'forbidden' } })
 
-    const agent = h.w.agentSession(h.w.agent(h.ann, 'Rakazo', { grants: [{ project: h.projectId, role: 'develop' }] }))
+    const agent = h.w.agentSession(h.w.agent(h.ann, 'Rakazo'))
     for (const [action, input] of [
       ['timemachine.node_at', { nodeId: plan }],
       ['timemachine.read_at', { action: 'doc.blocks', input: { nodeId: plan } }],
@@ -576,7 +576,7 @@ describe('who may', () => {
       h.w.invoke(h.bob.session, 'timemachine.node_at', input),
       h.w.invoke(h.bob.session, 'timemachine.restore_node', { ...input, basis }),
     ]
-    h.w.aina.aina.deleteGrant({ user: h.bob.id }, h.projectId)
+    h.w.aina.aina.deleteGrant(h.bob.id, h.projectId)
     expect(await Promise.all(asked)).toEqual([notFound, notFound])
     expect(await h.doc(plan)).toContain('第零天')
     h.w.close()

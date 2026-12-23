@@ -22,12 +22,13 @@ type Edited = { values: unknown[][]; calculation?: { status: string; message: st
 
 async function shared() {
   const s = await sheetWorld()
-  const writer = s.w.agentSession(s.w.agent(s.ann, '寫手', { grants: [{ project: s.project, role: 'use' }] }))
-  const reader = s.w.agentSession(s.w.agent(s.ann, '讀者', { grants: [{ project: s.project, role: 'view' }] }))
+  const writer = s.w.agentSession(s.w.agent(s.ann, '寫手'))
+  const bo = s.w.user('小博')
+  s.w.grant(bo, s.project, 'view', s.ann)
   const at = { projectId: s.project, nodeId: s.nodeId }
   return {
     s,
-    read: (range: string) => s.w.ok<Read>(reader, 'sheet.read', { ...at, range }),
+    read: (range: string) => s.w.ok<Read>(bo.session, 'sheet.read', { ...at, range }),
     edit: async (range: string, values: unknown[][]) =>
       s.w.invoke(writer, 'sheet.edit_range', { ...at, basis: await s.basis(), range, values, reason: '測試' }),
   }

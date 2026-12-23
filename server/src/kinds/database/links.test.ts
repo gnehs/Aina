@@ -42,7 +42,7 @@ async function setup() {
   const w = createWorld()
   const ann = w.user('小安')
   const projectId = await w.createProject(ann)
-  const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] }))
+  const agent = w.agentSession(w.agent(ann, 'Rakazo'))
   const reason = { reason: '記帳' }
   const basis = async () => (await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId })).basis
   const act = async (who: Session, action: string, input: Record<string, unknown>) =>

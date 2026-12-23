@@ -105,9 +105,9 @@ beforeAll(async () => {
   w.grant(vi, project, 'use', ann)
   page = await createNode(w, ann.session, project, 'app', '旅行')
   terminal = await createNode(w, ann.session, project, 'terminal', '終端機')
-  await overview(w, w.agentSession(w.agent(ann, 'R', { grants: [{ project, role: 'develop' }] })), project, page)
+  await overview(w, w.agentSession(w.agent(ann, 'R')), project, page)
   list = await createNode(w, ann.session, project, 'database', '景點')
-  repo = await checkout(s, project, w.agentToken(w.agent(ann, 'S', { grants: [{ project, role: 'develop' }] })))
+  repo = await checkout(s, project, w.agentToken(w.agent(ann, 'S')))
   dev = new URL((await overview(w, ann.session, project, page)).devUrl ?? '').pathname
   own = dev.replace(/dev\/$/, '')
   await declare([list])

@@ -71,8 +71,7 @@ describe('who may', () => {
     const w = world()
     const { ann } = await admin(w)
     const bob = w.user('小白')
-    const project = await w.createProject(ann)
-    const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project, role: 'develop' }] }))
+    const agent = w.agentSession(w.agent(ann, 'Rakazo'))
     const asked: [string, unknown][] = [
       ['admin.server_settings', {}],
       ['admin.update_server_settings', { changes: { 'files.max_mb': '1' } }],

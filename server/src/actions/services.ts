@@ -2,7 +2,7 @@ import type { PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/ser
 import type { Apps } from '../apps/service'
 import type { WriteMeta } from '../changes/committer'
 import { type ChangeFilter, listChanges, type UndoResolution, type UndoTarget, undo } from '../changes/history'
-import type { AtLeast, ProjectFacts } from '../core/access'
+import type { AgentAccess, AtLeast, ProjectFacts } from '../core/access'
 import {
   type Actor,
   type ActorSnapshot,
@@ -189,7 +189,12 @@ export type DraftInfo = {
   readonly agentSystem: string | null
   readonly reason: string | null
 } | null
-export type ProjectSummary = ProjectFacts & { readonly role: string; readonly draft: DraftInfo }
+export type ProjectSummary = ProjectFacts & {
+  readonly role: string
+  readonly draft: DraftInfo
+  /** Only for people: an agent is not told that its person, or the owner, keeps anything from it. */
+  readonly agentAccess?: { readonly mine: AgentAccess; readonly owner: AgentAccess }
+}
 
 /** Drafts one agent may have open at once (spec §3). */
 export const draftLimit = 5
@@ -276,7 +281,10 @@ export function createServices(deps: ServiceDeps) {
         fail.notAllowed(text.rules.agentCannotCreateProjects)
       }
       if (actor.kind === 'agent') {
-        if (aina.draftCountOf(actor.agentId) >= draftLimit) fail.notAllowed(text.rules.draftLimit(draftLimit))
+        // Those it can see: how many its person keeps from it is not its to know.
+        const open = gate.readable(session).filter(({ project: p }) => p.lifecycle === 'draft')
+        if (open.filter((h) => h.project.createdByAgent === actor.agentId).length >= draftLimit)
+          fail.notAllowed(text.rules.draftLimit(draftLimit))
         if (!input.ignoreSimilar) refuseSimilarName(gate, session, input.name, null)
       }
       const facts: ProjectFacts = {
@@ -291,13 +299,18 @@ export function createServices(deps: ServiceDeps) {
       aina.createProject(
         { ...facts, createdReason: actor.kind === 'agent' ? meta.reason : null },
         eventRecord(meta, 0, { change: 'created', name: input.name, lifecycle: facts.lifecycle }),
-        'develop',
       )
       stores.drainEvents(facts.id)
       return facts
     },
     list(session: Session): ProjectSummary[] {
-      return gate.readable(session).map((h) => ({ ...h.project, role: h.role, draft: draftOf(h.project) }))
+      const human = session.actor.kind === 'human'
+      return gate.readable(session).map((h) => ({
+        ...h.project,
+        role: h.role,
+        draft: draftOf(h.project),
+        ...(human && { agentAccess: sharing.agentAccessOf(h) }),
+      }))
     },
   }
 
@@ -806,7 +819,6 @@ export function createServices(deps: ServiceDeps) {
     gate,
     issueToken: credentials.issueToken,
     connect: deps.connect,
-    allowBrowser: deps.browser.account.letIn,
     mcpUrl: () => `${deps.siteUrl()}/mcp`,
   })
 

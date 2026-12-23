@@ -45,20 +45,16 @@ export function availableTo(def: ActionDef, session: Session): boolean {
   return true
 }
 
-type Known = Pick<AinaDb, 'user' | 'mayBrowse' | 'browserState'>
+type Known = Pick<AinaDb, 'user' | 'agent'>
 
 /** availableTo, plus what lives in aina.db rather than on the actor: the admin flag and `requires`. */
 export function visibleTo(def: ActionDef, session: Session, aina: Known): boolean {
   if (!availableTo(def, session)) return false
-  if (def.requires && !(session.actor.kind === 'agent' && aina.mayBrowse(session.actor.agentId))) return false
+  if (def.requires && !(session.actor.kind === 'agent' && aina.agent(session.actor.agentId)?.canBrowse)) return false
   if (def.scope !== 'account' || !def.adminOnly) return true
   const user = session.actor.kind === 'human' ? aina.user(session.actor.userId) : null
   return user?.isAdmin === true && !user.disabled
 }
-
-/** `requires` in one project. Whether the project is open to the agent at all is still the gate's to say. */
-const holdsIn = (def: ActionDef, { actor }: Session, projectId: ProjectId, aina: Known): boolean =>
-  !def.requires || (actor.kind === 'agent' && aina.browserState(actor.agentId, projectId) !== null)
 
 export type Invoke = (
   def: ActionDef,
@@ -128,6 +124,12 @@ export function createInvoke(deps: {
   }
 
   return async (def, session, raw, from = null) => {
+    /**
+     * Asked once more when a call that waited for something has its answer, or an error to tell about: what
+     * was taken from the caller meanwhile is not told to them any more. Set once the project was opened. Not
+     * for what a person changes: leaving a project, or deleting it, is what takes it from them.
+     */
+    let still: () => Outcome<unknown> = () => ({ ok: true, value: null })
     try {
       assertSession(session)
       if (!visibleTo(def, session, deps.aina)) return { ok: false, error: notFound }
@@ -148,9 +150,11 @@ export function createInvoke(deps: {
         return { ok: false, error: v.error ?? invalid([{ path: 'projectId', message: text.issues.required }]) }
       }
       const { projectId } = target.data
-      if (!holdsIn(def, session, projectId, deps.aina)) return { ok: false, error: notFound }
       if (session.app?.preview && mutates(def)) {
         return { ok: false, error: { code: 'not_allowed', message: text.apps.rules.previewReadOnly } }
+      }
+      if (!mutates(def) || session.actor.kind !== 'human') {
+        still = () => deps.gate.open(session, projectId, { mode: 'read', role: def.role })
       }
       switch (def.effect) {
         case 'read': {
@@ -161,7 +165,8 @@ export function createInvoke(deps: {
           const scoped = { ...v.input, projectId }
           const { project, role } = h.value
           const value = await def.run(h.value.view(), scoped, { project, role, payer: principalOf(session.actor) })
-          return { ok: true, value }
+          const now = still()
+          return now.ok ? { ok: true, value } : now
         }
         case 'write': {
           const need = { mode: 'write', role: def.role } as const
@@ -216,11 +221,14 @@ export function createInvoke(deps: {
           const ctx = { handle: h.value, view: h.value.view(), meta: v.meta, services: deps.services.project }
           const value = await def.run(ctx, { ...v.input, projectId })
           if (def.mutates) closeGone(projectId, v.meta)
-          return { ok: true, value }
+          const now = still()
+          return now.ok ? { ok: true, value } : now
         }
       }
     } catch (e) {
       if (def.scope === 'project' && deletedMeanwhile(raw)) return { ok: false, error: notFound }
+      const now = still()
+      if (!now.ok) return now
       if (e instanceof Abort) return { ok: false, error: e.error }
       log(`invoke ${def.name}: unexpected error`, e)
       return { ok: false, error: internalError }

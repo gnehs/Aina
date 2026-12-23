@@ -235,7 +235,7 @@ describe('the repo at ~/app', () => {
     const { w, act, run, bob, project, session, program } = await desk()
     await createNode(w, session, project, 'app', '記帳')
     program.files.set('~/a', Buffer.from('x'))
-    const other = w.agentSession(w.agent(bob, 'Kiwi', { grants: [{ project, role: 'develop' }] }))
+    const other = w.agentSession(w.agent(bob, 'Kiwi'))
     const says = expect.stringContaining('請重讀')
     const read = (path = 'a') => act('terminal.read_file', { path })
     expect(valueIn(await read())).not.toHaveProperty('repo')
@@ -288,7 +288,9 @@ describe('the repo at ~/app', () => {
 })
 
 const losses: Record<string, (d: Inside) => unknown> = {
-  'a lower role': ({ w, agent, project, bob }) => w.aina.aina.setGrant({ agent: agent.id }, project, 'use', bob.id),
+  'its person made the project read-only': ({ w, project, bob }) => w.letAgents(bob, project, 'read'),
+  'its person made the project private': ({ w, project, bob }) => w.letAgents(bob, project, 'private'),
+  'the owner made the project private': ({ w, project, ann }) => w.letAgents(ann, project, 'private'),
   'out of the project': ({ w, bob, project }) => w.ok(bob.session, 'members.leave', { projectId: project }),
   'no token': ({ w, bob, agent }) => w.ok(bob.session, 'agents.revoke', { agentId: agent.id }),
   paused: ({ as, bob, agent }) => as(bob, 'terminal.pause', { agentId: agent.id, paused: true }),

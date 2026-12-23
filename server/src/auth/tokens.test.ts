@@ -13,7 +13,7 @@ test('a token issued for an empty project list can use no project at all', async
   const w = createWorld()
   const ann = w.user('小安')
   const p = await w.createProject(ann)
-  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: p, role: 'use' }] })
+  const agent = w.agent(ann, 'Rakazo')
   const s = w.agentSession(agent, { projects: [] })
   expect(await w.invoke(s, 'projects.get', { projectId: p })).toMatchObject({ ok: false, error: { code: 'not_found' } })
   expect(await w.ok(s, 'projects.list', {})).toEqual({ projects: [] })
@@ -44,11 +44,11 @@ test('a login whose stored times do not parse has ended', () => {
   w.close()
 })
 
-test('an agent allowed to create projects cannot do it with a token limited to some projects', async () => {
+test('an agent that may create projects cannot do it with a token limited to some projects', async () => {
   const w = createWorld()
   const ann = w.user('小安')
   const p = await w.createProject(ann)
-  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: p, role: 'use' }], canCreateProjects: true })
+  const agent = w.agent(ann, 'Rakazo')
   const scoped = w.agentSession(agent, { projects: [p] })
   expect(await w.invoke(scoped, 'projects.create', { name: '新專案', reason: '測試' })).toMatchObject({
     ok: false,

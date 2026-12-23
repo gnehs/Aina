@@ -90,7 +90,7 @@ beforeAll(async () => {
   w.grant(bo, project, 'use', ann)
   w.grant(vi, project, 'view', ann)
   w.grant(di, project, 'develop', ann)
-  agent = w.agent(ann, '夥伴甲', { grants: [{ project, role: 'develop' }] })
+  agent = w.agent(ann, '夥伴甲')
   trips = await createNode(w, ann.session, project, 'database', '行程')
   doc = await createNode(w, ann.session, project, 'doc', '說明')
   sheet = await createNode(w, ann.session, project, 'sheet', '預算')
@@ -536,11 +536,7 @@ describe('what visitors ask for is counted by the time it takes', () => {
       const p = await w.createProject(owner)
       const table = await createNode(w, owner.session, p, 'database', '資料')
       const node = await createNode(w, owner.session, p, 'app', '展示')
-      const clone = await checkout(
-        t,
-        p,
-        w.agentToken(w.agent(owner, '夥伴', { grants: [{ project: p, role: 'develop' }] })),
-      )
+      const clone = await checkout(t, p, w.agentToken(w.agent(owner, '夥伴')))
       const { folder: dir } = await overview(w, owner.session, p, node)
       await clone.git('pull', '-q', '--rebase')
       clone.write({ [`${dir}/aina.json`]: JSON.stringify({ read: [table] }) })

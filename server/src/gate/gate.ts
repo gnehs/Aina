@@ -4,7 +4,6 @@ import {
   atLeast,
   type Decision,
   decide,
-  type GrantRole,
   linkOpen,
   meet,
   type ProjectFacts,
@@ -22,7 +21,7 @@ import { writable } from '../core/lifecycle'
 import { nodesTable } from '../core/nodes'
 import { text } from '../core/text'
 import { type AppVisitor, assertVisitor, type LinkScope, type LinkVisitor, type Visitor } from '../core/visitor'
-import type { AinaDb } from '../store/aina-db'
+import type { AgentFacts, AinaDb } from '../store/aina-db'
 import type { ProjectStore, ProjectStores } from '../store/project-store'
 import { createView, type FilesShown, type ReadView } from './view'
 
@@ -38,7 +37,7 @@ declare const handleBrand: unique symbol
 
 /**
  * Proof that decide() allowed this session into this project with at least role R. Only Gate.open
- * creates one, and handles are per call, so a revoked grant takes effect on the very next call.
+ * creates one, and handles are per call, so access taken back is gone on the very next call.
  */
 export type Handle<M extends Mode = Mode, R extends Role = Role> = {
   readonly [handleBrand]: true
@@ -68,6 +67,14 @@ export type LinkHandle = {
 /** What someone without an account may read right now. `shows` is what their view link does; null for an app's. */
 export type Visit = { readonly project: ProjectFacts; readonly view: ReadView; readonly shows: LinkScope | null }
 
+/** An agent, whichever of its tokens it comes with: for asking whether it still may, when no call is there to ask. */
+export const anyToken = (agent: Pick<AgentFacts, 'id' | 'owner'>): Party => ({
+  kind: 'agent',
+  agentId: agent.id,
+  owner: agent.owner,
+  tokenProjects: 'all',
+})
+
 const storeOfHandle = new WeakMap<Handle | LinkHandle, () => ProjectStore>()
 
 /** The connection behind a handle. Reserved for changes/, snapshots/ and fts/ (layers.ts). */
@@ -86,34 +93,20 @@ const same = (a: string, b: string) => {
 export function createGate(deps: { aina: AinaDb; stores: ProjectStores; filesShown: FilesShown }) {
   const { aina, stores, filesShown } = deps
 
-  function grants(
-    actor: Party,
-    project: ProjectId,
-  ): { actorGrant: GrantRole | null; principalGrant: GrantRole | null; active: boolean } {
-    const principal = aina.user(principalOf(actor))
-    const principalGrant = aina.grant({ user: principalOf(actor) }, project)
-    switch (actor.kind) {
-      case 'human':
-        return { actorGrant: principalGrant, principalGrant, active: principal !== null && !principal.disabled }
-      case 'agent': {
-        const agent = aina.agent(actor.agentId)
-        const active =
-          principal !== null && !principal.disabled && agent !== null && !agent.revoked && agent.owner === actor.owner
-        return { actorGrant: aina.grant({ agent: actor.agentId }, project), principalGrant, active }
-      }
-      case 'automation':
-        return { actorGrant: null, principalGrant, active: principal !== null && !principal.disabled }
-    }
-  }
-
-  function decideFor(actor: Party, project: ProjectFacts) {
-    const g = grants(actor, project.id)
+  /** Loads what decide() asks for. An agent must also still be its person's, and not revoked. */
+  function decideFor(actor: Party, project: ProjectFacts): Decision {
+    const principal = principalOf(actor)
+    const agent = actor.kind === 'agent' ? aina.agent(actor.agentId) : null
+    const there = actor.kind !== 'agent' || (agent !== null && !agent.revoked && agent.owner === principal)
     return decide({
       actor,
       project,
-      actorGrant: g.actorGrant,
-      principalGrant: g.principalGrant,
-      principalActive: g.active,
+      principalGrant: aina.grant(principal, project.id),
+      agentAccess: {
+        principal: aina.agentAccess(principal, project.id),
+        owner: aina.agentAccess(project.owner, project.id),
+      },
+      principalActive: there && aina.user(principal)?.disabled === false,
     })
   }
 
@@ -194,8 +187,19 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores; filesSho
     return { project, view: createView(stores.get(id).db, visibility, { filesShown }).view, shows }
   }
 
+  /**
+   * Whether someone who left something in this project could still reach it with this role, through any
+   * login or token of theirs. An answer for bookkeeping: it opens nothing.
+   */
+  function holds(party: Party, id: ProjectId, need: Role): boolean {
+    const project = aina.project(id)
+    const d = project && decideFor(party, project)
+    return d?.allow === true && atLeast(d.role, need)
+  }
+
   return {
     openLink,
+    holds,
 
     /** null once their link is closed, changed, or opens nothing any more. */
     visit(visitor: Visitor): Visit | null {
@@ -220,14 +224,12 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores; filesSho
       return { ok: true, value: mint(session, project, need, d.role, d.visibility) }
     },
 
-    /**
-     * Whether someone who left something in this project could still reach it with this role, through any
-     * login or token of theirs. An answer for bookkeeping: it opens nothing.
-     */
-    holds(party: Party, id: ProjectId, need: Role): boolean {
+    /** The agents that hold at least this role here, whoever's they are: the owner's first. */
+    agentsIn(id: ProjectId, need: Role): AgentFacts[] {
       const project = aina.project(id)
-      const d = project && decideFor(party, project)
-      return d?.allow === true && atLeast(d.role, need)
+      if (!project) return []
+      const people = [project.owner, ...aina.memberGrants(id).map(({ user }) => user.id)]
+      return people.flatMap((person) => aina.agentsOf(person)).filter((agent) => holds(anyToken(agent), id, need))
     },
 
     /** Whether the project's tree has a node of this kind, for anyone. Bookkeeping too: it says no more. */
@@ -253,12 +255,7 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores; filesSho
     readable(session: Session): Handle<'read', 'view'>[] {
       assertSession(session)
       const actor = session.actor
-      const candidates =
-        actor.kind === 'agent'
-          ? aina.projectIdsFor({ agent: actor.agentId })
-          : actor.kind === 'automation'
-            ? [actor.project]
-            : aina.projectIdsFor({ user: actor.userId })
+      const candidates = actor.kind === 'automation' ? [actor.project] : aina.projectIdsFor(principalOf(actor))
       const out: Handle<'read', 'view'>[] = []
       for (const id of candidates) {
         const project = aina.project(id)
