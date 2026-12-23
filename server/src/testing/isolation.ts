@@ -27,9 +27,34 @@ export type Seen = {
 
 /** Rows of the gaps (G) say what is missing, so what they name does not exist yet. */
 const row = /^\| ([A-FH-Z]\d+) \|(.*)\|\s*$/
+const gap = /^\| G\d+ \|/
 const file = /`(?:\[([\w-]+)\] )?((?:web\/scripts\/)?[\w/.-]+\.(?:test\.ts|ts))`/
 
+/**
+ * Rows that should have a number and have none that can be read. Passed over, they would take their tests out
+ * of the check without anyone noticing. Looked for in the tables whose first column is the number, and anywhere
+ * else a row starts with something like one.
+ */
+export function unreadableRows(doc: string): string[] {
+  let numbered = false
+  return doc.split('\n').filter((line) => {
+    if (!line.trimStart().startsWith('|')) {
+      numbered = false
+      return false
+    }
+    const first = line.trimStart().slice(1).split('|')[0]?.trim() ?? ''
+    if (first === '編號') {
+      numbered = true
+      return false
+    }
+    if (/^:?-+:?$/.test(first) || row.test(line) || gap.test(line)) return false
+    return numbered || /^[^\p{L}\d]*[A-Z]\d+(?![\p{L}\d])/u.test(first)
+  })
+}
+
 export function boundariesOf(doc: string): Boundary[] {
+  const lost = unreadableRows(doc)
+  if (lost.length) throw new Error(`讀不懂這些列的編號：\n${lost.map((l) => l.slice(0, 80)).join('\n')}`)
   return doc.split('\n').flatMap((line) => {
     const [, id, cells] = line.match(row) ?? []
     if (!id || !cells) return []
