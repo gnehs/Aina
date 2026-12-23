@@ -521,7 +521,7 @@ try {
     const said = await push({ [`${folder}/aina.json`]: '{}' }, '不用資料了')
     assert(said.includes('建置成功'), said)
     await page.goto(`${BASE}/p/${projectId}/n/${bench}`)
-    await page.getByRole('button', { name: '把第 2 版上線' }).click()
+    await page.getByRole('button', { name: '把第 3 版上線' }).click()
     const dialog = page.getByRole('alertdialog')
     await dialog.getByRole('listitem').filter({ hasText: '檔案庫裡它自己的資料夾' }).getByText('讀取和寫入').waitFor()
     await dialog.getByText('它不讀寫這個專案的其他資料。').waitFor()
