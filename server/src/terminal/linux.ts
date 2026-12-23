@@ -36,10 +36,8 @@ import {
   type Start,
   signal,
 } from './sandbox'
+import { isProjectUser, probeA, probeB, userFor } from './users'
 
-const firstUser = 20_000
-/** Two users no project gets, for trying the locks. */
-const [probeA, probeB] = [firstUser - 2, firstUser - 1]
 const uidFile = '.last-uid'
 
 type Held = OwnProcess & { readonly uid: number }
@@ -120,22 +118,42 @@ export function createLinux(opts: {
     chmodSync(opts.runtime, 0o711)
   }
 
-  /** The owner of the folder is the project's user. A number is never given twice, or what an old project left behind would be the new one's. */
+  /** The owner of the folder is the project's user (users.ts). A number is never given twice, or what an old project left behind would be the new one's. */
   function userOf(project: string): number {
     const dir = join(opts.workspaces, project)
-    const owner = lstatSync(dir, { throwIfNoEntry: false })?.uid
-    if (owner !== undefined && owner >= firstUser) return owner
+    const found = lstatSync(dir, { throwIfNoEntry: false })
     const file = join(opts.workspaces, uidFile)
-    const last = existsSync(file) ? Number(readFileSync(file, 'utf8')) || 0 : 0
-    const used = projects().map((p) => lstatSync(join(opts.workspaces, p)).uid)
-    const uid = Math.max(firstUser - 1, last, ...used) + 1
+    const all = lstatSync(opts.workspaces)
+    const uid = userFor({
+      own: found?.uid,
+      others: projects().flatMap((p) => (p === project ? [] : [lstatSync(join(opts.workspaces, p)).uid])),
+      aina: [all.uid, all.gid],
+      last: existsSync(file) ? Number(readFileSync(file, 'utf8')) || 0 : 0,
+    })
+    if (uid === null) throw new Error('no number left for a project')
+    if (uid === found?.uid) return uid
     writeFileSync(`${file}.new`, String(uid), { mode: 0o600 })
     renameSync(`${file}.new`, file)
     mkdirSync(dir, { recursive: true, mode: 0o700 })
-    // Copied back from elsewhere, or /data was given to someone else: the folder may have content.
-    runNow({ argv: [tools.chown, '-Rh', `${uid}:${uid}`, dir], ...system })
+    // Copied back from elsewhere, or shared with another project: the folder may have content.
+    if (!runNow({ argv: [tools.chown, '-Rh', `${uid}:${uid}`, dir], ...system }).success) {
+      // So that the next time starts over, instead of taking the folder for done.
+      if (found) chownSync(dir, found.uid, found.gid)
+      throw new Error(`the files of ${project} could not be given to its user`)
+    }
     chmodSync(dir, 0o700)
     return uid
+  }
+
+  /** Before anything runs: a command of one project must not find the folder of another under its own number. */
+  function separate() {
+    for (const project of projects()) {
+      try {
+        userOf(project)
+      } catch (e) {
+        opts.log(`terminal: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
   }
 
   const projects = () =>
@@ -180,6 +198,7 @@ export function createLinux(opts: {
       const as = (uid: number, script: string) => run(steps.user(uid, [tools.bash, '-c', script]))
       try {
         prepare()
+        separate()
         const who = await as(probeA, 'id -u')
         if (who.out !== String(probeA)) return no('no_users', who.err)
 
@@ -328,7 +347,7 @@ export function createLinux(opts: {
       const dir = join(opts.workspaces, project)
       const uid = lstatSync(dir, { throwIfNoEntry: false })?.uid
       // What still runs could put links where this deletes as root.
-      if (uid !== undefined && uid >= firstUser && !(await endUser(uid))) return false
+      if (uid !== undefined && isProjectUser(uid) && !(await endUser(uid))) return false
       rmSync(dir, { recursive: true, force: true })
       return true
     },
