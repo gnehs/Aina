@@ -1,14 +1,15 @@
 /*
  * The one look of checkboxes and radios. They stay the browser's own inputs: only the drawing is ours.
  * It reaches .aina-box, and every native one under data-aina-controls, which only Aina's own page sets,
- * so an app's own inputs stay as the app styles them. Univer draws its own.
+ * so an app's own inputs stay as the app styles them. Univer draws its own. It also leaves its dark class on
+ * <html> once a sheet was open, which says nothing about the rest of the page.
  * Everything weighs nothing, so a screen places or resizes a box with any rule of its own.
  */
 @layer aina {
   :where(.aina-box),
   :where([data-aina-controls])
     :where(input[type="checkbox"], input[type="radio"]):where(
-      :not([class*="aina-"], [class*="univer-"], [class*="univer-"] *, [aria-hidden="true"])
+      :not([class*="aina-"], [class*="univer-"], :not(html)[class*="univer-"] *, [aria-hidden="true"])
     ) {
     appearance: none;
     position: relative;

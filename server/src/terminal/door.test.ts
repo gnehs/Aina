@@ -432,13 +432,13 @@ if os.fork() == 0:
   test('what apps are written with is there without a network, once for all projects, and nobody can change it', async () => {
     await t.sh(B, 'rm -rf app')
     expect(await t.checkout(B, t.head())).toBe('ready')
-    const main = 'app/apps/trip/src/main.tsx'
+    const main = 'app/apps/trip/src/App.tsx'
     const source = (await t.sh(B, `cat ${main}`)).out
     const put = (path: string, body: string) => t.link.ask('write_file', { project: B, path }, Buffer.from(body))
     const check = () => t.sh(B, 'cd app && bun run typecheck')
     expect(await check()).toMatchObject({ code: 0 })
     await put(main, source.replace('person.name', 'person.nmae'))
-    expect((await check()).out).toMatch(/apps\/trip\/src\/main\.tsx\(\d+,\d+\): error TS\d+: .*nmae/)
+    expect((await check()).out).toMatch(/apps\/trip\/src\/App\.tsx\(\d+,\d+\): error TS\d+: .*nmae/)
     await put(main, source)
     // Without the declarations each repo starts with, the package has its own.
     const bare = `mv types ~/kept; echo "declare module '*.css'" > apps/css.d.ts; bun run typecheck; c=$?`
