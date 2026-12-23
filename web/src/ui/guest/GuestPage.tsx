@@ -8,15 +8,15 @@ import { type FilesRoute, filesRoute, hrefOf, navigate, type Route, useRoute } f
 import { type LinkState, openLink, useLink, watchLink } from '../../state/shared'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
+import { filesPage } from '../files/page'
 import { useIsWide, useTryAgain } from '../hooks'
 import { NodeIcon, ProjectIcon } from '../icons'
 import { fillsMain } from '../kinds/registry'
 import { EmptyHero } from '../main/EmptyHero'
 import { FileCrumbs } from '../main/FileCrumbs'
 import { NodePage } from '../main/NodePage'
-import { chunk, OnDemand } from '../OnDemand'
+import { OnDemand } from '../OnDemand'
 
-const filesPage = chunk(() => import('../files/FilesPage'))
 const t = text.guest
 
 /** What someone with a view link sees. It never asks who they are, and nothing in it can write. */

@@ -418,7 +418,10 @@ try {
     const look = () =>
       page.evaluate(() => ({
         hacked: 'hacked' in window,
-        sheets: document.adoptedStyleSheets.length + document.styleSheets.length,
+        // Not Aina's own, which are fetched ahead for other pages in the meantime.
+        sheets:
+          document.adoptedStyleSheets.length +
+          [...document.styleSheets].filter((s) => !s.href?.startsWith(`${location.origin}/assets/`)).length,
         inBody: document.body.childElementCount,
         body: getComputedStyle(document.body).display + getComputedStyle(document.body).backgroundColor,
         host: getComputedStyle(document.querySelector('.sheet-host') ?? document.body).visibility,

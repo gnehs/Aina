@@ -195,6 +195,21 @@ export class DocSession {
     return next
   }
 
+  private opening: Promise<void> | null = null
+  /**
+   * The doc is about to be on the screen: reads what is new, or all of it if that is not under way already.
+   * Loading twice would build the editor twice.
+   */
+  open(): Promise<void> {
+    if (this.ready) return this.sync()
+    // Never read: a failure while nobody was looking is not news.
+    if (this.synced.basis < 0 && this.state.phase !== 'loading') this.set({ phase: 'loading' })
+    this.opening ??= this.load().finally(() => {
+      this.opening = null
+    })
+    return this.opening
+  }
+
   /** Opens the doc, or opens it again after it was out of reach, with what was not saved then. */
   load(): Promise<void> {
     return this.run(async () => {

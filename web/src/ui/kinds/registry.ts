@@ -1,5 +1,5 @@
-import { isNodeKind, type NodeKind } from '../../domain'
-import { type Chunk, chunk, preload } from '../OnDemand'
+import { isNodeKind, type NodeId, type NodeKind, type ProjectId } from '../../domain'
+import { type Chunk, chunk } from '../OnDemand'
 
 /**
  * One chunk per kind, loaded when a node of that kind opens. Heavy editors (the spreadsheet alone is
@@ -26,9 +26,13 @@ export const kindMarks: Partial<Record<NodeKind, Chunk>> = {
   app: chunk(() => import('./app/mark')),
 }
 
-/** Fetches a kind's editor ahead of the click that will most likely follow. */
-export const preloadKind = (kind: string) => {
-  if (isNodeKind(kind)) preload(kindViews[kind])
+type Ahead = (projectId: ProjectId, nodeId: NodeId) => unknown
+/** Reads what is in a node before it is on the screen. It comes with the kind's editor. */
+export const kindAhead: Partial<Record<NodeKind, () => Promise<Ahead>>> = {
+  doc: () => import('./doc').then((m) => m.ahead),
+  sheet: () => import('./sheet').then((m) => m.ahead),
+  database: () => import('./database').then((m) => m.ahead),
+  app: () => import('./app').then((m) => m.ahead),
 }
 
 /**

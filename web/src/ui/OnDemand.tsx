@@ -26,23 +26,31 @@ export function noticeBrokenStyles() {
   window.addEventListener('error', (e) => isStyles(e.target) && broken.add(e.target), { capture: true })
 }
 
-/** Asks for each of them again, and fails like the first time when one still does not come. */
-const mendStyles = () =>
-  Promise.all(
-    [...broken].map(
-      (old) =>
-        new Promise<void>((resolve, reject) => {
-          const next = document.createElement('link')
-          next.rel = 'stylesheet'
-          next.crossOrigin = old.crossOrigin
-          next.href = old.href
-          next.onload = () => resolve()
-          next.onerror = () => reject(new Error(`no styles: ${next.href}`))
-          broken.delete(old)
-          old.replaceWith(next)
-        }),
-    ),
-  )
+const mend = (old: HTMLLinkElement) =>
+  new Promise<void>((resolve, reject) => {
+    const next = document.createElement('link')
+    next.rel = 'stylesheet'
+    next.crossOrigin = old.crossOrigin
+    next.href = old.href
+    next.onload = () => resolve()
+    next.onerror = () => reject(new Error(`no styles: ${next.href}`))
+    broken.delete(old)
+    old.replaceWith(next)
+  })
+
+let mending: Promise<unknown> = Promise.resolve()
+/**
+ * Asks for each of them again, and fails like the first time when one still does not come. One at a time: what
+ * is fetched ahead may be mending the styles of the screen that is opened now.
+ */
+function mendStyles() {
+  const mended = mending.then(async () => {
+    const bad = (await Promise.allSettled([...broken].map(mend))).find((r) => r.status === 'rejected')
+    if (bad) throw bad.reason
+  })
+  mending = mended.catch(() => {})
+  return mended
+}
 
 async function bring<P>(of: Chunk<P>) {
   await mendStyles()
@@ -73,8 +81,8 @@ export async function fetchChunk<P>(of: Chunk<P>): Promise<Trouble | null> {
 }
 
 /** Fetches the code before it is shown. Failing is fine: showing it asks again. */
-export function preload(of: Chunk) {
-  if (!of.ready) bring(of).catch(() => {})
+export async function preload<P>(of: Chunk<P>): Promise<void> {
+  if (!of.ready) await bring(of).catch(() => {})
 }
 
 /**

@@ -14,6 +14,7 @@ import {
 import { navigate, type Route } from '../../state/router'
 import { type TreeState, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
+import { filesPage } from '../files/page'
 import { InlineRename } from '../InlineRename'
 import { NodeIcon, ProjectIcon } from '../icons'
 import { fillsMain, kindMarks } from '../kinds/registry'
@@ -29,7 +30,6 @@ import { PastPage } from './PastPage'
 import { ProjectPage } from './ProjectPage'
 import { Stranded } from './Stranded'
 
-const filesPage = chunk(() => import('../files/FilesPage'))
 const automationPage = chunk(() => import('../automation/AutomationPage'))
 
 /**

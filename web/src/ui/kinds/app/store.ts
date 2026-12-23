@@ -1,11 +1,12 @@
 /**
  * One app node as the main area and the details column both see it: what the server says of it, and
- * which version the person chose to preview. It lasts while either of them shows the node, so coming
- * back to a node starts at the live version again.
+ * which version the person chose to preview. What the server said is kept for coming back, and read again
+ * then; the choice lasts while either of them shows the node, so coming back starts at the live version.
  */
 import { useMemo, useSyncExternalStore } from 'react'
 import { api } from '../../../api/client'
 import type { Output } from '../../../api/contract'
+import { failureOf } from '../../../api/failure'
 import { can, isReadOnly, type NodeId, type Project, type ProjectId } from '../../../domain'
 import { useRoute } from '../../../state/router'
 import { useWorkspace } from '../../../state/workspace'
@@ -18,7 +19,7 @@ const BUILDING_POLL_MS = 1000
 
 type State = { readonly app: App | null; readonly failed: boolean; readonly preview: string | null }
 
-function createStore(projectId: ProjectId, nodeId: NodeId, gone: () => void) {
+function createStore(projectId: ProjectId, nodeId: NodeId) {
   let state: State = { app: null, failed: false, preview: null }
   const listeners = new Set<() => void>()
   let latest = 0
@@ -33,8 +34,8 @@ function createStore(projectId: ProjectId, nodeId: NodeId, gone: () => void) {
     try {
       const app = await api.call('apps.get', { projectId, nodeId })
       if (mine === latest) set({ app, failed: false })
-    } catch {
-      if (mine === latest) set({ failed: true })
+    } catch (error) {
+      if (mine === latest) set({ failed: true, app: failureOf(error).code === 'not_found' ? null : state.app })
     }
   }
   /** Asked again every few seconds while the page is visible, and sooner while it builds. */
@@ -55,6 +56,8 @@ function createStore(projectId: ProjectId, nodeId: NodeId, gone: () => void) {
     subscribe(listener: () => void) {
       listeners.add(listener)
       if (listeners.size === 1) {
+        // What failed before anyone looked is asked again now.
+        if (state.failed) state = { ...state, failed: false }
         document.addEventListener('visibilitychange', wake)
         window.addEventListener('focus', wake)
         wake()
@@ -67,7 +70,7 @@ function createStore(projectId: ProjectId, nodeId: NodeId, gone: () => void) {
           clearTimeout(timer)
           document.removeEventListener('visibilitychange', wake)
           window.removeEventListener('focus', wake)
-          gone()
+          state = { ...state, preview: null }
         })
       }
     },
@@ -80,9 +83,15 @@ function storeOf(projectId: ProjectId, nodeId: NodeId): AppStore {
   const key = `${projectId}/${nodeId}`
   const found = stores.get(key)
   if (found) return found
-  const store = createStore(projectId, nodeId, () => stores.delete(key))
+  const store = createStore(projectId, nodeId)
   stores.set(key, store)
   return store
+}
+
+/** Reads an app that will most likely be opened next. */
+export function ahead(projectId: ProjectId, nodeId: NodeId) {
+  const store = storeOf(projectId, nodeId)
+  if (!store.get().app) void store.load()
 }
 
 export type Opened = {

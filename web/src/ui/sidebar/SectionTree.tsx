@@ -17,7 +17,7 @@ import { carriesFiles, readDrop } from '../files/drop'
 import { useMediaQuery } from '../hooks'
 import { InlineRename } from '../InlineRename'
 import { NodeIcon, ProjectIcon } from '../icons'
-import { preloadKind } from '../kinds/registry'
+import { approach, approachFiles, fetchAhead, passBy } from '../kinds/ahead'
 import { rowMenu, setPanel } from '../overlays'
 import { AgentAvatar } from '../parts'
 import { nodeTree, type RowMeta, type RowMoveDetails } from '../tree/node-tree'
@@ -326,8 +326,10 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
           payload={{ key: rowKey, mode: 'all' }}
           className="tree-row-inner"
           disabled={touch}
-          onPointerEnter={() => node && preloadKind(node.kind)}
+          onPointerEnter={(e: PointerEvent) => node && approach(node, e)}
+          onPointerLeave={passBy}
           onPointerDown={(e: PointerEvent<HTMLElement>) => {
+            if (node && !(e.target as HTMLElement).closest('[data-no-press]')) void fetchAhead(node)
             if (!node || readOnly || isRenaming || (e.target as HTMLElement).closest('[data-no-press]')) return
             holdToDrag(e.nativeEvent, (down) => ctx.handle.api.reorder.pointerdown(down, rowKey))
           }}
@@ -390,6 +392,8 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
                   title={text.files.title}
                   tabIndex={-1}
                   data-no-press=""
+                  onPointerEnter={() => approachFiles(project.id)}
+                  onPointerLeave={passBy}
                   onClick={(e) => {
                     e.stopPropagation()
                     navigate(filesRoute(project.id))

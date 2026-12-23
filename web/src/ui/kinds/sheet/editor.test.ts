@@ -245,6 +245,31 @@ test('leaving sends what was typed last, even without Enter, and the next screen
   again.editor.dispose()
 })
 
+test('what was read before the sheet opened shows at once, and what changed since follows without being overwritten', async () => {
+  const s = current()
+  const { ahead } = await import('./ahead')
+  await other('B2', '原本')
+  ahead(s.project, s.nodeId as NodeId)
+  await sleep(30)
+  await other('B2', '小美剛寫的')
+  network.slow = { 'sheet.version': 20 }
+  const p = await open(s)
+  expect(p.shown('B2')).toBe('原本')
+  p.set('B2', '我看著原本改的')
+  await p.settled()
+  for (let i = 0; i < 100 && p.shown('B2') !== '小美剛寫的'; i++) await sleep(10)
+  expect([p.shown('B2'), await held(1, 1)]).toEqual(['小美剛寫的', '小美剛寫的'])
+  expect(losses()).toEqual([['conflict', '工作表1!B2', '我看著原本改的']])
+
+  // Not while it is open here: what is still on its way would be missing from what was read.
+  ahead(s.project, s.nodeId as NodeId)
+  p.set('C3', '最後一筆')
+  p.editor.dispose()
+  const again = await open(s)
+  expect(again.shown('C3')).toBe('最後一筆')
+  again.editor.dispose()
+})
+
 test('the page asks before closing while an edit is not saved, and only then', async () => {
   const p = await open(current())
   const asks = () => !page.dispatchEvent(new Event('beforeunload', { cancelable: true }))
