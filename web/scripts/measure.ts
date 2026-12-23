@@ -36,7 +36,8 @@ const sides = (positionals.length ? positionals : ['now=.']).map((s, i) => {
 })
 const parts = new Set(flags.only.split(','))
 
-type Kind = 'doc' | 'database' | 'sheet' | 'app' | 'files'
+/** `home` is the project's own page, which is there once it lists its pages. */
+type Kind = 'doc' | 'database' | 'sheet' | 'app' | 'files' | 'home'
 type Place = { readonly kind: Kind; readonly title: string; readonly mark: string }
 type Seeded = { readonly projectId: string; readonly project: string; readonly at: Record<string, string> }
 
@@ -283,6 +284,7 @@ function instrument() {
     if (want.kind === 'files') return !!document.querySelector('.files')?.textContent?.includes(want.mark)
     if (!titled(want)) return false
     const main = document.querySelector('.main-scroll')
+    if (want.kind === 'home') return !!main?.querySelector('a[href*="/n/"]') && !!main.textContent?.includes(want.mark)
     if (want.kind === 'doc') {
       const el = main?.querySelector('.bn-editor')
       return seen(el ?? null) && !!el?.textContent?.includes(want.mark)
@@ -295,11 +297,9 @@ function instrument() {
     return [...host.querySelectorAll('canvas')].some((c) => c.clientWidth > 200 && c.clientHeight > 200 && drawn(c))
   }
   const spinner = () =>
-    [
-      ...document.querySelectorAll(
-        '.main .muted, .main .waiting, .main .late, .main .app-note, .main .page-fill-loading, .boot',
-      ),
-    ].some((e) => seen(e) && (e.matches('.waiting') || /載入|讀取中|正在打開/.test(e.textContent ?? '')))
+    [...document.querySelectorAll('.main .muted, .main .waiting, .main .late, .main .app-note, .boot')].some(
+      (e) => seen(e) && (e.matches('.waiting') || /載入|讀取中|正在打開/.test(e.textContent ?? '')),
+    )
   const something = () => {
     const main = document.querySelector('.main-body')
     if (!main) return false
@@ -434,6 +434,7 @@ async function round(
   const { projectId, project, at } = data.seeded
   const app = place('app', data.app, '')
   const files = place('files', project, '收據 01.txt')
+  const home = place('home', project, TITLE.overview)
   const url = (title: string) => `${base}/p/${projectId}/n/${at[title]}`
 
   /** From typing the address to the content of `to`. */
@@ -549,6 +550,7 @@ async function round(
     say('首次打開文件 CSS KB', size.css)
     await page.waitForTimeout(1500)
     await land('重新整理文件', PLACES.docA, () => page.reload({ waitUntil: 'commit' }))
+    await land('重新整理專案首頁', home, () => page.goto(`${base}/p/${projectId}`, { waitUntil: 'commit' }))
     await land('重新整理資料庫', PLACES.dbA, () => page.goto(url(TITLE.dbA), { waitUntil: 'commit' }))
     await land('重新整理試算表（沒開過）', PLACES.sheetA, () => page.goto(url(TITLE.sheetA), { waitUntil: 'commit' }))
     await land('重新整理試算表', PLACES.sheetA, () => page.reload({ waitUntil: 'commit' }))
@@ -572,6 +574,7 @@ async function round(
       ['APP', app],
       // A phone has no button for it on the project's row.
       ...(p.mobile ? [] : [['檔案庫', files] as [string, Place]]),
+      ['專案首頁', home],
       ['另一份文件', PLACES.docB],
       ['另一個資料庫', PLACES.dbB],
       ['另一份試算表', PLACES.sheetB],
