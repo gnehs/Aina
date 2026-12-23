@@ -9,7 +9,18 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, type Page } from 'playwright'
-import { assert, call, connect, dismissToasts, must, setupLink, startServer, stopServer, tool } from './harness'
+import {
+  assert,
+  call,
+  connect,
+  dismissToasts,
+  must,
+  pressConnect,
+  setupLink,
+  startServer,
+  stopServer,
+  tool,
+} from './harness'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 3917) + 95
 const BASE = `http://localhost:${PORT}`
@@ -41,7 +52,7 @@ async function askToConnect(page: Page): Promise<{ token: string; card: Buffer }
   await page.setViewportSize({ width: 1280, height: 1000 })
   const card = await page.locator('.entry-paper').screenshot()
   await page.setViewportSize(desktop.viewport)
-  await page.getByRole('button', { name: '連接', exact: true }).click()
+  await pressConnect(page)
   for (let i = 0; i < 10; i++) {
     await new Promise((r) => setTimeout(r, 1500))
     const answer = (await (

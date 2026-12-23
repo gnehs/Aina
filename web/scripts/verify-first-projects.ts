@@ -23,6 +23,7 @@ import {
   connect,
   createScript,
   must,
+  pressConnect,
   setupLink,
   startServer,
   stopServer,
@@ -128,7 +129,7 @@ await step(page, 'AI 夥伴照 connect 流程申請；本人核對代碼後按�
   await page.goto(asked.verification_uri_complete)
   await page.getByText(asked.user_code).waitFor()
   await shot(page, 'confirm')
-  await page.getByRole('button', { name: '連接', exact: true }).click()
+  await pressConnect(page)
   for (let i = 0; i < 10 && !token; i++) {
     await new Promise((r) => setTimeout(r, 1500))
     const answer = (await (
