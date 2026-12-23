@@ -52,4 +52,15 @@
       transition: opacity 120ms ease !important;
     }
   }
+
+  /* A row of buttons. Here and not with the layouts: dialogs write it by hand. */
+  .aina-inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--aina-space-2);
+    &[data-end] {
+      justify-content: flex-end;
+    }
+  }
 }

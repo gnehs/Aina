@@ -143,15 +143,6 @@
     }
   }
 
-  .aina-inline {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--aina-space-2);
-    &[data-end] {
-      justify-content: flex-end;
-    }
-  }
   .aina-stack {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
