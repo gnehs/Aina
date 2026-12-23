@@ -803,7 +803,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
   })
 
   await step('倒回可以復原', async () => {
-    await page.getByRole('button', { name: '復原' }).click()
+    await page.locator('.aina-toast', { hasText: '已倒回' }).getByRole('button', { name: '復原' }).click()
     await page.getByText('已回到倒回之前').first().waitFor()
     await openSidebar(page, run)
     await row(page, `待辦${tag}`)
