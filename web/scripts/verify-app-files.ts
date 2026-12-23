@@ -48,6 +48,7 @@ const { step, open, openTab, shot, finish } = createScript({
     library: 'app-files-library',
     'library-dark': 'app-files-library-mobile-dark',
     'wall-dark': 'app-files-page-mobile-dark',
+    'access-files': 'app-files-access',
   },
 })
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-app-files-'))
@@ -133,6 +134,16 @@ try {
   /** The app in `tab`: a frame with no origin, inside Aina's page around it. */
   let app: Frame = page.mainFrame()
   const photo = join(work, '清水寺.png')
+  /** Where someone without an account opens the first app. */
+  let link = ''
+  const details = page.locator('#node-details')
+  const openAccess = async () => {
+    await page.goto(`${BASE}/p/${projectId}/n/${wall}`)
+    const button = page.getByRole('button', { name: '詳細資訊', exact: true })
+    await button.waitFor()
+    if (!(await details.isVisible())) await button.click()
+    await details.getByRole('heading', { name: '開放', exact: true }).waitFor()
+  }
 
   const basis = async () => (await call<{ basis: number }>(page, 'projects.get', { projectId })).basis
   const act = async <T>(name: string, input: object) =>
@@ -191,13 +202,30 @@ try {
     writeFileSync(photo, await page.screenshot())
   })
 
-  await step(page, 'AGENTS.md 裡的相片範例照抄就能用：型別正確，選照片、上傳、寫進一列、顯示出來', async () => {
+  const example = () => {
     const guide = readFileSync(join(clone, 'AGENTS.md'), 'utf8')
-    const example = [...guide.matchAll(/```tsx\n([\s\S]*?)```/g)]
+    const found = [...guide.matchAll(/```tsx\n([\s\S]*?)```/g)]
       .map((m) => m[1] ?? '')
       .find((code) => code.includes('files.upload('))
-    assert(example, 'no example for photos')
-    await visit(await release(wall, { write: [trips] }, example.replace('nd_…', trips)))
+    assert(found, 'no example for photos')
+    return found.replace('nd_…', trips)
+  }
+
+  await step(page, 'APP 還沒有檔案時開放連結：畫面說之後存的檔案訪客看不到', async () => {
+    await release(wall, { write: [trips] }, example())
+    await openAccess()
+    await details.getByRole('radio', { name: '有連結的人' }).click()
+    const dialog = page.getByRole('alertdialog')
+    await dialog.getByRole('listitem').filter({ hasText: '行程' }).waitFor()
+    await dialog.getByText('之後存的檔案訪客看不到').waitFor()
+    await shot(page, 'access-no-files')
+    await dialog.getByRole('button', { name: '開放', exact: true }).click()
+    link = await details.getByRole('textbox', { name: '公開連結' }).inputValue()
+    await details.getByText('訪客看不到這個 APP 自己存的檔案。').waitFor()
+  })
+
+  await step(page, 'AGENTS.md 裡的相片範例照抄就能用：型別正確，選照片、上傳、寫進一列、顯示出來', async () => {
+    await visit((await appOf(wall)).live?.url ?? '')
     symlinkSync(join(WEB, 'node_modules'), join(clone, 'node_modules'))
     await new Promise<void>((resolve, reject) => {
       const tsc = spawn(join(REPO, 'node_modules/.bin/tsc'), ['--noEmit', '-p', clone], {
@@ -248,6 +276,36 @@ try {
     await inside.getByLabel('加照片').setInputFiles(photo)
     await inside.getByRole('img', { name: '清水寺 (3).png' }).waitFor()
     await tab.close()
+  })
+
+  await step(page, '有連結的人看不到照片，直到擁有者看過這一項並同意；同意後也只能看', async () => {
+    const guest = await open(browser)
+    await guest.page.goto(link)
+    const shown = guest.page.frameLocator('iframe')
+    const row = shown.getByRole('listitem').filter({ hasText: '清水寺.png' }).first()
+    await row.waitFor()
+    assert((await shown.getByRole('img').count()) === 0, 'a guest sees a photo nobody agreed to show')
+
+    await openAccess()
+    await details.getByText('訪客看不到這個 APP 自己存的檔案。').waitFor()
+    await details.getByRole('button', { name: '看看是哪些' }).click()
+    const dialog = page.getByRole('alertdialog')
+    const own = dialog.getByRole('listitem').filter({ hasText: '這個 APP 自己的檔案，包含之後加入的' })
+    await own.getByText('新增', { exact: true }).waitFor()
+    assert((await dialog.getByText('新增', { exact: true }).count()) === 1, 'only what is new is marked')
+    await shot(page, 'access-files')
+    const icons = await checkIconsOpaque(page)
+    assert(icons.length === 0, icons.join('; '))
+    await dialog.getByRole('button', { name: '開放', exact: true }).click()
+    await details.getByText('訪客看不到這個 APP 自己存的檔案。').waitFor({ state: 'detached' })
+
+    await guest.page.reload()
+    const picture = row.getByRole('img')
+    await picture.waitFor()
+    await picture.evaluate((img: HTMLImageElement) => img.decode())
+    assert((await shown.getByLabel('加照片').count()) === 0, 'a guest is offered to add a photo')
+    await shot(guest.page, 'guest')
+    await guest.context.close()
   })
 
   await step(
