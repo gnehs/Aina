@@ -55,8 +55,11 @@ async function longestBlock(work: Promise<unknown>) {
 
 const browserWrote = async (s: SheetWorld, ...cells: WireMutation[]) => okValue(await s.apply(cells, await s.basis()))
 
-/** Little to write, tens of gigabytes to compute. */
-const huge = '=SUM(MAKEARRAY(20000,20000,LAMBDA(r,c,r*c)))'
+/**
+ * Little to write, 4 GB to compute. Long texts pass the memory limit in well under a second, long before the
+ * time limit even on a busy machine. Without a memory limit it would finish.
+ */
+const huge = '=SUM(MAKEARRAY(350,350,LAMBDA(r,c,REPT("x",32767))))'
 
 /** Whether the time or the memory limit comes first depends on the machine. */
 const stopped = expect.stringMatching(/^(timeout|crashed)$/)
