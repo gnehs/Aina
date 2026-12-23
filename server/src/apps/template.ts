@@ -45,7 +45,8 @@ Aina 專案裡的 APP。每個 \`apps/<名稱>/\` 是一個 APP，對應樹上�
 
 | 位置 | 用途 |
 |---|---|
-| \`apps/<名稱>/src/main.tsx\` | 進入點。畫面放進 \`<div id="root">\` |
+| \`apps/<名稱>/src/App.tsx\` | 畫面從這裡開始寫 |
+| \`apps/<名稱>/src/main.tsx\` | 進入點，把 \`App\` 放進 \`<div id="root">\`。不用改 |
 | \`apps/<名稱>/aina.json\` | 這個 APP 要用哪些節點 |
 | \`packages/<名稱>/\` | 幾個 APP 共用的程式。用它 package.json 的 name 引用，進入點是 \`src/index.ts\` |
 | \`types/aina-sdk.d.ts\` | SDK 的型別和說明，寫之前先看 |
@@ -311,15 +312,23 @@ const rootFiles = (): RepoFile[] => [
 const appFiles = (dir: string): RepoFile[] => [
   { path: `apps/${dir}/aina.json`, content: json({ read: [], write: [], files: false }) },
   { path: `apps/${dir}/package.json`, content: json({ name: dir, private: true, type: 'module' }) },
+  // Apart from the component, so that a save while aina-dev shows the app does not start the page over.
   {
     path: `apps/${dir}/src/main.tsx`,
+    content: `import { createRoot } from 'react-dom/client'
+import { App } from './App'
+
+createRoot(document.getElementById('root')!).render(<App />)
+`,
+  },
+  {
+    path: `apps/${dir}/src/App.tsx`,
     content: `import { type Me, me } from '@aina/sdk'
 import { EmptyState, Page } from '@aina/ui'
 import { Sprout } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { createRoot } from 'react-dom/client'
 
-function App() {
+export function App() {
   const [person, setPerson] = useState<Me | null>(null)
   useEffect(() => {
     void me().then(setPerson)
@@ -332,8 +341,6 @@ function App() {
     </Page>
   )
 }
-
-createRoot(document.getElementById('root')!).render(<App />)
 `,
   },
 ]

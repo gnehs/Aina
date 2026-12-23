@@ -67,6 +67,7 @@ export function usePaid() {
 - 數字欄只收數字。表單拿到的是字串，先用 `Number()` 轉。
 - 日期不要用 `toISOString()` 產生，那是 UTC，台灣早上八點前會變成前一天。用 `new Date().toLocaleDateString('sv')`。
 - 單選和多選寫了不存在的選項會被退回。要讓人自己加選項，寫入時給 `addOptions`。
+- 篩選關聯欄用 `contains`，`value` 放對方那一列的名稱，不是編號。
 - 關聯的對象被刪掉時，那一格會少一筆，不會報錯。金額這類計算要處理「沒有付款人」。
 
 ## 寫入

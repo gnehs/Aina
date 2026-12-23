@@ -125,7 +125,6 @@ try {
         for (const [from, to] of [
           ['example/aina.json', 'aina.json'],
           ['example/App.tsx', 'src/App.tsx'],
-          ['example/main.tsx', 'src/main.tsx'],
         ] as const) {
           const content = (await read('build-app', from)).replaceAll('nd_…', nodes.database ?? '')
           await use('write_file', { projectId, path: `app/${folder}/${to}`, content, reason: '寫書單' })
