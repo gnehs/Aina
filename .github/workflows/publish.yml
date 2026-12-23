@@ -1,5 +1,6 @@
-# Publishes the images to ghcr.io when main moves and when a version is tagged, after check.yml passes, and
-# every Monday with that week's Debian and Alpine packages, Chromium among them. docs/decisions/39-images.md.
+# Publishes the images to ghcr.io when main moves and when a version is tagged, and every Monday with that
+# week's Debian and Alpine packages, Chromium among them. The images are built while check.yml runs, and the
+# tags people follow move only once it has passed. docs/decisions/39-images.md.
 name: publish
 on:
   push:
@@ -33,7 +34,7 @@ jobs:
         run: echo "packages=$(deploy/publish.sh date)" >> "$GITHUB_OUTPUT"
 
   build:
-    needs: [check, date]
+    needs: date
     strategy:
       matrix:
         # arm64 is off until someone needs it. Turn it on with a repository variable AINA_ARM64 set to
@@ -63,7 +64,8 @@ jobs:
           AINA_PACKAGES_DATE: ${{ needs.date.outputs.packages }}
         run: AINA_IMAGES="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/" AINA_COMMIT="$GITHUB_SHA" deploy/publish.sh build ${{ matrix.arch }}
 
-  # The images just built, installed and started on a real amd64 machine. No tag moves unless this passes.
+  # The images just built, installed and started on a real amd64 machine. No tag moves unless this and
+  # check pass.
   start:
     needs: build
     runs-on: ubuntu-24.04
@@ -86,7 +88,14 @@ jobs:
   # images from this checkout. A failure shows on the run but does not yet hold the tags back: it has to
   # have run on GitHub's machines first.
   containers:
-    needs: check
+    name: containers (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: aina, run: 'test:confined', target: aina }
+          - { name: single, run: 'test:confined', target: single }
+          - { name: terminal, run: 'test:terminal' }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -96,10 +105,10 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
-      - run: bun run --cwd server test:confined
-      - run: bun run --cwd server test:terminal
-        if: ${{ !cancelled() }}
-      # For when one of the two fails: the machine may be out of room, or refuse what the tests need.
+      - run: bun run --cwd server ${{ matrix.run }}
+        env:
+          AINA_TEST_TARGET: ${{ matrix.target }}
+      # For when it fails: the machine may be out of room, or refuse what the tests need.
       - if: failure()
         run: |
           df -h /
@@ -108,7 +117,7 @@ jobs:
           sudo dmesg | grep -iE 'apparmor=.?DENIED|type=1326' | tail -n 40 || true
 
   tag:
-    needs: [date, build, start]
+    needs: [check, date, build, start]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
