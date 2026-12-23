@@ -1,6 +1,5 @@
 /** A doc's pictures as shown: the block itself, the list of uploads, and the two dialogs. */
-import { Button, Dialog, DialogClose, Field, FileDrop, Form, Inline, Input, RadioGroup } from '@aina/ui'
-import { ImageOff, SlidersHorizontal } from 'lucide-react'
+import { AinaIcon, Button, Dialog, DialogClose, Field, FileDrop, Form, Inline, Input, RadioGroup } from '@aina/ui'
 import { createContext, useContext, useEffect, useState } from 'react'
 import { contentUrl } from '../../../api/address'
 import type { ProjectId } from '../../../domain'
@@ -37,7 +36,7 @@ type Host = {
 function Quiet({ words }: { words: string }) {
   return (
     <div className="doc-image-quiet">
-      <ImageOff size={18} strokeWidth={1.75} aria-hidden="true" />
+      <AinaIcon name="gallery" />
       <span>{words}</span>
     </div>
   )
@@ -142,7 +141,7 @@ function Shown({ projectId, block, editor }: { projectId: ProjectId; block: Imag
       {block.props.caption ? <figcaption>{block.props.caption}</figcaption> : null}
       {editable ? (
         <button type="button" className="doc-image-edit" aria-label={t.settings} onClick={() => settings(block.id)}>
-          <SlidersHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="tuning-2" />
         </button>
       ) : null}
     </figure>

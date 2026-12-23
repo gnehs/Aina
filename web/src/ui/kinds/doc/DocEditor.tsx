@@ -1,3 +1,4 @@
+import { AinaIcon } from '@aina/ui'
 import '@blocknote/mantine/style.css'
 import { filterSuggestionItems } from '@blocknote/core/extensions'
 import { zhTW } from '@blocknote/core/locales'
@@ -17,7 +18,6 @@ import {
   useSelectedBlocks,
 } from '@blocknote/react'
 import { MantineProvider } from '@mantine/core'
-import { SlidersHorizontal } from 'lucide-react'
 import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useContext, useEffect, useMemo, useRef } from 'react'
 import { openHere } from '../../../state/router'
 import { workspace } from '../../../state/workspace'
@@ -160,7 +160,7 @@ function ImageSettingsButton({ editor }: { editor: Editor }) {
       className="bn-button doc-toolbar-image"
       label={label}
       mainTooltip={label}
-      icon={<SlidersHorizontal size={16} strokeWidth={1.75} />}
+      icon={<AinaIcon name="tuning-2" />}
       onClick={() => settings(block.id)}
     />
   )
@@ -206,6 +206,7 @@ export function DocEditor({
       // carry the same rules instead.
       disableExtensions: ['placeholder'],
       extensions: [placeholders(placeholderText, t.placeholder)],
+      domAttributes: { editor: { 'aria-label': text.doc.label, 'aria-description': text.doc.leave } },
       _tiptapOptions: { injectCSS: false },
       ...(initial.length ? { initialContent: editorBlocks(initial) } : {}),
     },
@@ -261,7 +262,8 @@ export function DocEditor({
   const onKeyDownCapture = (e: KeyboardEvent) => {
     // 229 is a key the input method takes; the words it makes come after.
     if ((e.key.length === 1 && !e.metaKey && !e.ctrlKey) || e.keyCode === 229) typeBelow()
-    if (e.key !== 'Tab' || e.shiftKey) return
+    // On a button in or beside the text, Tab goes to the next one.
+    if (e.key !== 'Tab' || e.shiftKey || !editor.isFocused()) return
     const { block, prevBlock } = editor.getTextCursorPosition()
     // A selected picture cannot nest: Tab goes on to its button in the toolbar instead.
     const button = block.type === 'image' ? e.currentTarget.querySelector<HTMLElement>('.doc-toolbar-image') : null

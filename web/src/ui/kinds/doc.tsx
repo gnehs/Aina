@@ -1,6 +1,5 @@
 import { Button } from '@aina/ui'
 import './doc/doc.css'
-import { ImagePlus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { contentUrl } from '../../api/address'
 import type { NodeId, ProjectId } from '../../domain'
@@ -13,6 +12,7 @@ import { imageBlockFor, textOf } from './doc/blocks'
 import { DocEditor, jumpToBlock } from './doc/DocEditor'
 import { ImageSettings, PendingPictures, PicturePicker, PictureSettings } from './doc/images'
 import { addPictures, sizeOf, usePendingPictures } from './doc/pictures'
+import { takeRequests } from './doc/requests'
 import type { DocEditor as Editor } from './doc/schema'
 import { type DocSession, newId, type OpenClash } from './doc/session'
 import { pastSession, sessionFor, statusText } from './doc/sessions'
@@ -83,7 +83,7 @@ function ClashCard({ clash, session, onJump }: { clash: OpenClash; session: DocS
         <Button small onClick={() => session.resolve(clash.id, 'theirs')}>
           {t.keepTheirs}
         </Button>
-        <Button small variant="primary" onClick={() => session.resolve(clash.id, 'mine')}>
+        <Button small onClick={() => session.resolve(clash.id, 'mine')}>
           {t.keepMine}
         </Button>
       </div>
@@ -113,6 +113,10 @@ function Doc({ shown }: { shown: Shown }) {
     return () => cancelAnimationFrame(frame)
   }, [editor, jump, nodeId])
 
+  // Asked for from the details, which are not part of the page.
+  const pick = useRef(() => {})
+  useEffect(() => (editable ? takeRequests(nodeId, () => pick.current()) : undefined), [nodeId, editable])
+
   useEffect(() => {
     const el = root.current
     if (!el) return
@@ -126,16 +130,22 @@ function Doc({ shown }: { shown: Shown }) {
     }
   })
 
-  if (state.phase === 'loading') return <Waiting of="text" />
-  if (state.phase === 'missing') return <p className="muted">{text.doc.gone}</p>
-  if (state.phase === 'failed')
+  if (state.phase !== 'ready')
     return (
-      <p className="muted">
-        {text.doc.loadFailed}{' '}
-        <Button small onClick={() => void session.load()}>
-          {text.doc.retry}
-        </Button>
-      </p>
+      <section className="doc" aria-label={text.doc.label} aria-busy={state.phase === 'loading'}>
+        {state.phase === 'loading' ? (
+          <Waiting of="text" />
+        ) : state.phase === 'missing' ? (
+          <p className="muted">{text.doc.gone}</p>
+        ) : (
+          <p className="muted">
+            {text.doc.loadFailed}{' '}
+            <Button small onClick={() => void session.load()}>
+              {text.doc.retry}
+            </Button>
+          </p>
+        )}
+      </section>
     )
 
   const status = statusText(state)
@@ -147,6 +157,7 @@ function Doc({ shown }: { shown: Shown }) {
     for (let up = editor.getParentBlock(block); up; up = editor.getParentBlock(block)) block = up
     return block.id
   }
+  pick.current = () => insertAt(cursor())
   const upload = (files: File[], after: string | null) => addPictures({ projectId, nodeId, session }, files, after)
   const choose = async (file: FileInfo, after: string | null) => {
     const asked = session.cursor()
@@ -175,12 +186,6 @@ function Doc({ shown }: { shown: Shown }) {
         ) : at || guest ? null : (
           <p className="doc-status">{text.doc.readOnly}</p>
         )}
-        {editable ? (
-          <Button className="doc-add-image" small variant="ghost" onClick={() => insertAt(cursor())}>
-            <ImagePlus size={16} strokeWidth={1.75} aria-hidden="true" />
-            {text.doc.image.insert}
-          </Button>
-        ) : null}
       </div>
       {at ? null : <PendingPictures uploads={pending} />}
       {state.clashes.length ? (

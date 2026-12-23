@@ -146,6 +146,11 @@ try {
   const basis = async () => (await call<{ basis: number }>(page, 'projects.get', { projectId })).basis
   const images = page.locator('.doc-image img')
   const editor = page.locator('.bn-editor')
+  /** From the details, for whoever does not know the slash menu. */
+  async function insertPicture(p: Page) {
+    await p.getByRole('button', { name: '詳細資訊', exact: true }).click()
+    await p.locator('#node-details').getByRole('button', { name: '插入圖片' }).click()
+  }
   // A click on a picture selects it, and a paste would take its place: Enter makes a line after it first.
   const endOfDoc = async () => {
     const last = editor.locator('.bn-block-content').last()
@@ -363,7 +368,7 @@ try {
     }
     await upload(`${SECRET}.png`, await drawn(page, 400, 300, 0))
     await endOfDoc()
-    await page.getByRole('button', { name: '插入圖片' }).click()
+    await insertPicture(page)
     await page.getByRole('button', { name: `插入 ${SECRET}.png` }).click()
     await loaded(page, 7)
     await saved(page)
@@ -418,7 +423,7 @@ try {
       await p.goto(`${BASE}/p/${projectId}/n/${nodeId}`)
       await p.locator('.doc-image img').first().waitFor()
       const before = await p.locator('.doc-image img').count()
-      await p.getByRole('button', { name: '插入圖片' }).tap()
+      await insertPicture(p)
       const picker = p.getByRole('dialog', { name: '插入圖片' })
       await picker.locator('.doc-picker img').first().waitFor()
       await checkNoOverflow(p, '[role="dialog"]')
@@ -526,7 +531,7 @@ try {
         files: [{ name: 'image.png', type: 'image/png', base64: await drawn(lan, 300, 200, 60) }],
       })
       await loaded(lan, 1)
-      await lan.getByRole('button', { name: '插入圖片' }).click()
+      await insertPicture(lan)
       await lan.getByRole('button', { name: /插入 圖片-/ }).click()
       await loaded(lan, 2)
       await saved(lan)
