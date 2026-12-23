@@ -44,7 +44,7 @@
 **WebKit 會帶 cookie。** 不能只靠瀏覽器，所以有三層：
 
 1. CSP 的 `connect-src`、`img-src` 等只列 `/app/<自己>/`，請求在瀏覽器裡就被擋掉。
-2. Aina 自己的路由拒絕 `Origin: null`，也拒絕 `Sec-Fetch-Site` 是 `cross-site` 或 `same-site` 而且不是頁面導覽的請求。讀和寫都擋。
+2. Aina 自己的路由拒絕 `Origin: null`，也拒絕 `Sec-Fetch-Site` 是 `cross-site` 或 `same-site` 而且不是頁面導覽的請求。讀和寫都擋。擁有者同意過外部網站之後，Safari 裡只剩這一層擋得住從那裡轉址回來的請求（[決定 46](46-app-sites.md)「守不住的」）。
 3. `/app/` 的回應只給 `Access-Control-Allow-Origin: *`，從來不給 `null` 或 `Access-Control-Allow-Credentials`。APP 的 HTML 完全不給。
 
 **直接打開時逃得出去。** 瀏覽器直接打開 APP 的網址時，回一張平台的外框頁，裡面用 iframe 放同一個網址的 APP。外框的 `frame-src` 只准這個 APP 的路徑，三個瀏覽器都因此守得住，網址列也只有外框能改。
@@ -67,7 +67,7 @@ CSP 寫不出 IPv6 位址，所以用 `http://[::1]:3000` 打開 Aina 時 APP �
 
 ### 標頭只有一個出口
 
-`adapters/app-policy.ts` 是唯一產生這些標頭的地方。輸入是 APP 的路徑，和「這個版本已同意的網站」。清單現在永遠是空的，型別是 `OutsideHost`，只有檢查過的主機名稱才造得出來。清單只影響 APP 內容的 CSP，不影響外框。
+`adapters/app-policy.ts` 是唯一產生這些標頭的地方。輸入是 APP 的路徑，和「這個版本已同意的網站」。清單由擁有者同意（[決定 46](46-app-sites.md)），型別是 `OutsideHost`，只有檢查過的主機名稱才造得出來。清單只影響 APP 內容的 CSP，不影響外框。
 
 `/app/` 的每個回應都從 `adapters/apps.ts` 的同一個地方送出，在那裡蓋上標頭。錯誤頁、平台自己出錯的 500、304、檔案、轉址和開發伺服器的回應都一樣。
 

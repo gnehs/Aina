@@ -100,7 +100,7 @@ docker compose logs aina
 - **給自己和信任的人用。** 沒有公開註冊，帳號由管理員邀請，或由你自己的身分服務建立。
 - **Agent 要能執行指令，或支援 MCP 的 OAuth 授權。** Claude Code、Codex 能執行指令。主動式的聊天助理（Grok、ChatGPT Dots 這類）要看平台支不支援 MCP 的 OAuth。
 - **Aina 不提供 HTTPS，也不做備份。** 對外開放前請放在反向代理或 VPN 後面，並[備份資料夾](docs/guide/data.md#備份)。
-- **APP 目前連不到外部網站。** 需要地圖圖磚這類外部資源的 APP 要等 v0.2。
+- **APP 要連外部網站得由你同意。** 例如載入地圖圖磚。同意之後，APP 讀得到的資料和檔案都能送到那些網站。
 
 ## 更多文件
 
