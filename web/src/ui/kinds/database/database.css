@@ -1,9 +1,22 @@
 .db {
   position: relative;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   min-block-size: 0;
   block-size: 100%;
+}
+
+.db-blank-page {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: 12px;
+  padding: 28px 24px;
+  color: var(--aina-ink-muted);
+
+  & > .waiting {
+    inline-size: 100%;
+  }
 }
 
 /* A file dragged over the table: the hint lies over everything, headers included. */
@@ -18,41 +31,60 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 4px 12px 6px;
+  min-block-size: 46px;
+  padding: 0 12px 0 8px;
   min-inline-size: 0;
+
+  & .db-view svg,
+  & .db-tool svg {
+    color: var(--aina-icon);
+  }
 }
 
-.db-tool {
-  color: var(--aina-ink-muted);
+/* In use: said by its color and its number, both without a hover. */
+.aina-button.db-tool[data-on] {
+  color: var(--aina-ink);
 
-  &[data-on] {
+  & svg {
     color: var(--aina-accent);
-
-    & svg {
-      color: var(--aina-accent);
-    }
-  }
-}
-
-@media (pointer: coarse) {
-  .db-toolbar .aina-button,
-  .db-pasting .aina-button {
-    min-block-size: 44px;
-  }
-  .db-undo.aina-icon-button {
-    inline-size: 44px;
-    block-size: 44px;
   }
 }
 
 .db-tool-count {
-  min-inline-size: 17px;
+  min-inline-size: 18px;
   padding: 0 5px;
   border-radius: 9px;
   background: var(--aina-accent-soft);
-  font-size: 11.5px;
-  line-height: 17px;
+  color: var(--aina-accent);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
   text-align: center;
+}
+
+.db-toolbar > .db-add {
+  margin-inline-start: 6px;
+}
+
+@media (pointer: coarse) {
+  .db-toolbar {
+    min-block-size: 52px;
+
+    & .aina-button {
+      min-block-size: 44px;
+    }
+  }
+  .db-pasting .aina-button {
+    min-block-size: 44px;
+  }
+  .db .aina-icon-button {
+    inline-size: 44px;
+    block-size: 44px;
+  }
+  .db-laid-head .aina-button,
+  .db-status-bar .aina-button {
+    min-block-size: 44px;
+  }
 }
 
 .db-status {
@@ -62,8 +94,8 @@
   flex: 1;
   justify-content: flex-end;
   min-inline-size: 0;
-  padding-inline: 8px;
-  font-size: 12.5px;
+  padding-inline: 8px 4px;
+  font-size: 13px;
   color: var(--aina-ink-muted);
 
   &[data-state="offline"],
@@ -78,6 +110,40 @@
   white-space: nowrap;
 }
 
+/* Under everything: how many rows there are, and what an agent did since you were last here. */
+
+.db-status-bar {
+  grid-row: 4;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-block-size: 38px;
+  padding-inline: 18px 8px;
+  border-block-start: 1px solid var(--aina-line);
+  font-size: 13px;
+  color: var(--aina-ink-muted);
+}
+
+.db-news {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+
+  .db-count + & {
+    margin-inline-start: auto;
+  }
+  & > .aina-button {
+    color: var(--aina-ink);
+  }
+}
+
+.db-news-words {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Two people changed one cell */
 
 .db-clashes {
@@ -85,7 +151,7 @@
   display: grid;
   gap: 8px;
   max-block-size: 40dvh;
-  margin: 0 12px 8px;
+  margin: 0 12px 10px;
   padding: 0;
   overflow-y: auto;
   list-style: none;
@@ -93,16 +159,15 @@
 
 .db-clash {
   display: grid;
-  gap: 6px;
-  padding: 10px 14px 12px;
+  gap: 8px;
+  padding: 12px 14px;
   border: 1px solid var(--aina-line-strong);
-  border-inline-start: 3px solid var(--aina-warning);
   border-radius: var(--aina-radius-m);
-  background: var(--aina-paper-raised);
-  font-size: 13.5px;
+  font-size: 14px;
 }
 
 .db-clash-title {
+  color: var(--aina-warning);
   font-weight: 600;
 }
 
@@ -177,7 +242,7 @@
   inset-block-start: 0;
   z-index: 4;
   block-size: var(--head);
-  border-block-end: 1px solid var(--aina-line-strong);
+  border-block-end: 1px solid var(--aina-line);
   font-size: 13px;
   color: var(--aina-ink-muted);
 }
@@ -198,6 +263,13 @@
     &[data-editing] {
       z-index: 3;
     }
+    &[data-fresh] {
+      background: var(--aina-leaf-soft);
+
+      & .db-gutter {
+        box-shadow: inset 4px 0 0 var(--aina-leaf);
+      }
+    }
   }
 }
 
@@ -206,8 +278,8 @@
   position: sticky;
   inset-block-end: 0;
   z-index: 4;
-  block-size: var(--head);
-  border-block-start: 1px solid var(--aina-line-strong);
+  block-size: var(--foot);
+  border-block-start: 1px solid var(--aina-line);
   font-size: 13px;
   color: var(--aina-ink-muted);
 }
@@ -243,9 +315,8 @@
     position: sticky;
     inset-inline-start: var(--gutter);
     z-index: 2;
-    border-inline-end-color: var(--aina-line-strong);
     color: var(--aina-ink);
-    font-weight: 500;
+    font-weight: 600;
   }
 
   &[data-open] {
@@ -274,8 +345,8 @@
   position: sticky;
   inset-inline-start: 0;
   z-index: 2;
-  justify-content: center;
-  padding: 0;
+  justify-content: flex-end;
+  padding: 0 10px 0 0;
   border-inline-end: 0;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -286,6 +357,7 @@
   & .db-gutter {
     position: relative;
     z-index: 0;
+    padding-inline-end: 8px;
   }
   & .db-cell[data-first] {
     inset-inline-start: 0;
@@ -294,9 +366,11 @@
 
 .db-head .db-cell,
 .db-foot .db-cell {
-  border-inline-end-color: var(--aina-line);
   font-weight: 500;
   color: var(--aina-ink-muted);
+}
+.db-foot .db-cell {
+  border-inline-end-color: transparent;
 }
 
 .db-head-name {
@@ -306,32 +380,34 @@
 }
 
 .db-type-icon {
+  display: grid;
   flex: none;
   color: var(--aina-icon);
-}
 
-.db-head .db-cell[data-filtered] .db-type-icon {
-  color: var(--aina-accent);
-}
-
-.db-sorted {
-  flex: none;
-  fill: none;
-  stroke: var(--aina-accent);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-
-  &[data-direction="descending"] {
-    rotate: 0.5turn;
+  & > svg {
+    inline-size: 16px;
+    block-size: 16px;
   }
+}
+
+/* That the table is filtered or sorted by this column. */
+.db-head-mark {
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+  color: var(--aina-accent);
 }
 
 .db-head .db-add-column {
   justify-content: center;
   padding: 0;
   border-inline-end: 0;
-  color: var(--aina-icon);
+  color: var(--aina-icon-strong);
+
+  & > svg {
+    inline-size: 16px;
+    block-size: 16px;
+  }
 }
 
 .db-rename {
@@ -478,14 +554,14 @@
 .db-chip-count {
   flex: none;
   color: var(--aina-ink-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 22px;
 }
 
 /* A row of another table: a card rather than a label, so it is not taken for an option. */
 .db-chip.db-row-chip {
   border: 1px solid var(--aina-line-strong);
-  background: var(--aina-paper-raised);
+  background: transparent;
   color: var(--aina-ink);
   line-height: 20px;
 }
@@ -649,14 +725,22 @@
   justify-items: start;
   gap: 10px;
   max-inline-size: 100cqi;
-  padding: 18px 16px 10px;
+  padding: 14px 16px 14px calc(var(--gutter) + 10px);
   font-size: 14px;
   color: var(--aina-ink-muted);
 }
 
+/* Under the last row, and over the rows once there are more than fit: it is always where it was. */
 .db-add-line {
   grid-row: 4;
+  position: sticky;
+  inset-block-end: var(--foot);
+  z-index: 4;
   display: grid;
+  block-size: var(--row);
+  margin-block-start: -1px;
+  border-block-start: 1px solid var(--aina-line);
+  background: var(--aina-paper);
 }
 
 .db-add-cell {
@@ -668,17 +752,19 @@
 .db-add-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  block-size: var(--row);
-  padding: 0 14px;
+  gap: 20px;
+  block-size: 100%;
+  padding: 0 14px 0 calc(var(--gutter) - 26px);
   border: 0;
   background: transparent;
   color: var(--aina-ink-muted);
-  font-size: 13.5px;
+  font-size: 14px;
   cursor: pointer;
 
   & svg {
-    color: var(--aina-icon);
+    inline-size: 16px;
+    block-size: 16px;
+    color: var(--aina-icon-strong);
   }
 }
 
@@ -701,7 +787,7 @@
     inline-size: 100%;
     min-block-size: calc(var(--row) - 1px);
     max-block-size: 240px;
-    padding: 7px 10px;
+    padding: 8px 10px;
     border: 0;
     border-radius: 2px;
     background: var(--aina-paper-raised);
@@ -736,11 +822,10 @@
   inline-size: max-content;
   max-inline-size: 280px;
   padding: 5px 10px;
-  border: 1px solid var(--aina-line);
   border-radius: var(--aina-radius-s);
   background: var(--aina-paper-raised);
   box-shadow: var(--aina-shadow-pop);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 400;
   color: var(--aina-danger);
   text-align: start;
@@ -765,7 +850,8 @@
   align-items: center;
   gap: 2px;
   min-inline-size: 0;
-  padding-inline: 12px;
+  min-block-size: 40px;
+  padding-inline: 8px;
   border-block-end: 1px solid var(--aina-line);
 }
 
@@ -785,17 +871,19 @@
   align-items: center;
   gap: 6px;
   max-inline-size: 200px;
-  min-block-size: 36px;
-  padding: 0 12px;
+  min-block-size: 40px;
+  padding: 0 10px;
   border: 0;
-  border-radius: var(--aina-radius-s) var(--aina-radius-s) 0 0;
   background: transparent;
   color: var(--aina-ink-muted);
-  font-size: 13.5px;
+  font-size: 14px;
   cursor: pointer;
 
   & svg {
     flex: none;
+    inline-size: 14px;
+    block-size: 14px;
+    margin-inline-end: -4px;
     color: var(--aina-icon);
   }
   & span {
@@ -805,6 +893,7 @@
   }
   &[data-current] {
     color: var(--aina-ink);
+    font-weight: 600;
 
     /* A border, so it still shows where colors are forced. */
     &::after {
@@ -812,7 +901,7 @@
       position: absolute;
       inset-inline: 10px;
       inset-block-end: 0;
-      border-block-end: 2px solid var(--aina-accent);
+      border-block-end: 2px solid var(--aina-ink);
     }
   }
   &:focus-visible {
@@ -855,13 +944,12 @@
 .db-views {
   flex: 0 1 auto;
   min-inline-size: 0;
-  margin-inline-end: 6px;
-  padding-inline-end: 6px;
-  border-inline-end: 1px solid var(--aina-line);
+  margin-inline-end: 4px;
 }
 
-.db-view {
+.aina-button.db-view {
   max-inline-size: min(200px, 100%);
+  color: var(--aina-ink);
 }
 
 .db-view-name {
@@ -881,35 +969,23 @@
   flex-wrap: wrap;
   gap: 8px;
 
-  & .db-remove {
+  & [data-danger] {
     margin-inline-start: auto;
-  }
-}
-
-.aina-button.db-remove {
-  color: var(--aina-danger);
-
-  & svg {
-    color: var(--aina-danger);
-  }
-  &:disabled,
-  &:disabled svg {
-    color: var(--aina-ink-subtle);
   }
 }
 
 .db-needs {
   z-index: 1;
-  align-self: center;
-  justify-self: center;
+  align-self: start;
+  justify-self: start;
   display: grid;
-  justify-items: center;
+  justify-items: start;
   gap: 12px;
-  max-inline-size: 34ch;
+  max-inline-size: 44ch;
+  margin-block-start: 48px;
   padding: 24px;
   color: var(--aina-ink-muted);
   font-size: 14px;
-  text-align: center;
 }
 
 .db-laid-head {
@@ -917,11 +993,12 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 8px 12px;
+  min-block-size: 48px;
+  padding: 6px 12px 6px 18px;
 }
 
 .db-laid-title {
-  min-inline-size: 96px;
+  min-inline-size: 104px;
   margin: 0;
   font-size: 16px;
   font-weight: 600;
@@ -976,14 +1053,19 @@
   flex-direction: column;
   gap: 2px;
   min-inline-size: 0;
-  padding: 2px 4px 4px;
+  padding: 3px 5px 5px;
   border-block-end: 1px solid var(--aina-line);
   border-inline-end: 1px solid var(--aina-line);
   overflow: hidden;
 
-  &[data-outside] {
-    background: color-mix(in oklab, var(--aina-ink) 2.5%, var(--aina-paper));
+  &:nth-child(7n) {
+    border-inline-end: 0;
+  }
+  &:nth-last-child(-n + 7) {
+    border-block-end: 0;
+  }
 
+  &[data-outside] {
     & .db-day-number {
       color: var(--aina-ink-subtle);
     }
@@ -1008,7 +1090,7 @@
   min-inline-size: 22px;
   block-size: 22px;
   border-radius: 11px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 
   [data-today] > &,
@@ -1040,9 +1122,9 @@
   padding: 0 7px;
   border: 1px solid transparent;
   border-radius: 5px;
-  background: var(--aina-accent-soft);
+  background: light-dark(var(--aina-paper-side), var(--aina-paper-raised));
   color: var(--aina-ink);
-  font-size: 12.5px;
+  font-size: 13px;
   text-align: start;
   cursor: pointer;
   user-select: none;
@@ -1078,7 +1160,7 @@
   border-radius: 5px;
   background: transparent;
   color: var(--aina-ink-muted);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -1088,8 +1170,7 @@
   z-index: 60;
   max-inline-size: 220px;
   padding: 5px 10px;
-  border: 1px solid var(--aina-accent);
-  border-radius: 6px;
+  border-radius: var(--aina-radius-s);
   background: var(--aina-paper-raised);
   box-shadow: var(--aina-shadow-pop);
   font-size: 13px;
@@ -1127,7 +1208,8 @@
     inline-size: 100%;
     block-size: 44px;
     padding-inline: 12px;
-    font-size: 14.5px;
+    border-radius: var(--aina-radius-m);
+    font-size: 15px;
   }
   & .db-day-add {
     inline-size: 44px;
@@ -1148,7 +1230,7 @@
     inline-size: 5px;
     block-size: 5px;
     border-radius: 50%;
-    background: var(--aina-accent);
+    background: var(--aina-icon);
   }
 }
 
@@ -1186,8 +1268,9 @@
   display: flex;
   margin: 0;
   padding: 2px;
-  border: 1px solid var(--aina-line-strong);
-  border-radius: var(--aina-radius-s);
+  border: 0;
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper-side);
 }
 
 .db-scale {
@@ -1195,14 +1278,15 @@
   place-items: center;
   min-inline-size: 36px;
   min-block-size: 26px;
-  border-radius: 4px;
+  border-radius: var(--aina-radius-s);
   color: var(--aina-ink-muted);
   font-size: 13px;
   cursor: pointer;
 
   &:has(:checked) {
-    background: var(--aina-accent-soft);
-    color: var(--aina-accent);
+    background: var(--aina-paper-raised);
+    box-shadow: 0 0 0 1px var(--aina-line);
+    color: var(--aina-ink);
     font-weight: 600;
   }
   &:has(:focus-visible) {
@@ -1226,7 +1310,7 @@
   inset-block-start: 0;
   z-index: 3;
   block-size: 52px;
-  border-block-end: 1px solid var(--aina-line-strong);
+  border-block-end: 1px solid var(--aina-line);
   background: var(--aina-paper);
 }
 
@@ -1236,14 +1320,14 @@
   z-index: 1;
   inline-size: var(--side);
   block-size: 100%;
-  border-inline-end: 1px solid var(--aina-line-strong);
+  border-inline-end: 1px solid var(--aina-line);
   background: var(--aina-paper);
 }
 
 .db-tick-month {
   position: absolute;
   inset-block-start: 5px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
 
@@ -1264,7 +1348,7 @@
 
   &[data-today] {
     color: var(--aina-accent);
-    font-weight: 700;
+    font-weight: 600;
   }
 }
 
@@ -1290,7 +1374,7 @@
   align-items: center;
   inline-size: var(--side);
   block-size: 100%;
-  border-inline-end: 1px solid var(--aina-line-strong);
+  border-inline-end: 1px solid var(--aina-line);
   background: var(--aina-paper);
 }
 
@@ -1298,11 +1382,11 @@
   flex: 1;
   block-size: 100%;
   min-inline-size: 0;
-  padding: 0 6px 0 12px;
+  padding: 0 6px 0 18px;
   border: 0;
   background: transparent;
   color: var(--aina-ink);
-  font-size: 13.5px;
+  font-size: 14px;
   text-align: start;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1320,11 +1404,11 @@
   display: flex;
   align-items: center;
   padding: 0 10px;
-  border: 1px solid color-mix(in oklab, var(--aina-accent) 45%, var(--aina-paper));
-  border-radius: 6px;
-  background: color-mix(in oklab, var(--aina-accent) 20%, var(--aina-paper));
+  border: 1px solid transparent;
+  border-radius: var(--aina-radius-s);
+  background: var(--aina-accent-soft);
   color: var(--aina-ink);
-  font-size: 12.5px;
+  font-size: 13px;
   cursor: grab;
   user-select: none;
   -webkit-touch-callout: none;
@@ -1399,9 +1483,9 @@
   inline-size: 100%;
   block-size: 100%;
   padding: 0 0 6px;
-  border: 1px solid var(--aina-line-strong);
-  border-radius: var(--aina-radius-m);
-  background: var(--aina-paper-raised);
+  border: 1px solid var(--aina-line);
+  border-radius: 10px;
+  background: var(--aina-paper);
   color: var(--aina-ink);
   font: inherit;
   text-align: start;
@@ -1418,7 +1502,7 @@
   flex: none;
   place-items: center;
   block-size: var(--cover);
-  background: var(--aina-hover);
+  background: var(--aina-paper-side);
 
   & img {
     display: block;
@@ -1450,11 +1534,15 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .db-card:hover,
-  .db-event:hover:not([data-carried]) {
-    border-color: var(--aina-icon);
+  .db-card:hover {
+    border-color: var(--aina-line-control);
   }
-  .db-tab:hover:not([data-current]),
+  .db-event:hover:not([data-carried]) {
+    background: var(--aina-press);
+  }
+  .db-tab:hover:not([data-current]) {
+    color: var(--aina-ink);
+  }
   .db-day-more:hover,
   .db-line-name:hover {
     background: var(--aina-hover);
@@ -1477,7 +1565,7 @@
     gap: 2px 12px;
     padding: 8px 0;
     border-block-end: 1px solid var(--aina-line);
-    font-size: 13.5px;
+    font-size: 14px;
     overflow-wrap: anywhere;
   }
 }
@@ -1495,7 +1583,7 @@
 
 .db-missed-why {
   grid-column: 1 / -1;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .db-paste-box {
@@ -1508,12 +1596,12 @@
 /* One row with all its columns */
 
 .db-row-dialog {
-  inline-size: min(560px, calc(100vw - 24px));
+  --aina-pad: 24px;
 }
 
 .db-row-fields {
   display: grid;
-  margin-block: 12px;
+  margin: 8px -8px 12px;
 }
 
 .db-row-field {
@@ -1535,7 +1623,7 @@
     grid-template-columns: minmax(0, 1fr);
     margin-block: 4px;
     padding: 10px;
-    border: 1px solid var(--aina-line-strong);
+    background: var(--aina-hover);
   }
 }
 
@@ -1561,14 +1649,15 @@ button.db-row-field:not(:disabled) {
 .db-row-value {
   min-inline-size: 0;
   overflow: hidden;
+
+  & .db-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
 }
 
 .db-blank {
   color: var(--aina-ink-subtle);
-}
-
-.db-row-actions .db-remove {
-  margin-inline-end: auto;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1657,7 +1746,7 @@ button.db-goto {
 .db-note,
 .db-option-hint {
   color: var(--aina-ink-muted);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .db-note {
@@ -1738,6 +1827,10 @@ button.db-goto {
 .db-popover {
   inline-size: 380px;
   max-inline-size: calc(100vw - 24px);
+
+  &:has(.db-fields) {
+    inline-size: 280px;
+  }
 }
 
 .db-editor,
@@ -1747,11 +1840,16 @@ button.db-goto {
     max-inline-size: 100%;
     max-block-size: 85dvh;
     padding: 18px 18px calc(18px + env(safe-area-inset-bottom));
-    border-width: 1px 0 0;
-    border-radius: var(--aina-radius-l) var(--aina-radius-l) 0 0;
+    border-radius: 20px 20px 0 0;
     overflow-y: auto;
     opacity: 1;
     scale: 1;
+
+    & > .aina-popover-title {
+      margin-block-end: 12px;
+      color: var(--aina-ink);
+      font-size: 16px;
+    }
   }
 }
 
@@ -1892,6 +1990,10 @@ button.db-goto {
   }
 }
 
+.db-popover-note:not(:first-child) {
+  margin-block-start: 10px;
+}
+
 .db-popover-note {
   font-size: 13px;
   color: var(--aina-ink-muted);
@@ -1935,7 +2037,7 @@ button.db-goto {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-block-start: 10px;
+  margin: 8px 0 0 -10px;
 }
 
 .db-match {
@@ -1976,8 +2078,8 @@ button.db-goto {
   gap: 7px;
   min-block-size: 34px;
   padding: 0 10px;
-  border: 1px solid var(--aina-line-strong);
-  border-radius: var(--aina-radius-s);
+  border: 1px solid var(--aina-line);
+  border-radius: var(--aina-radius-m);
   font-size: 14px;
   cursor: pointer;
 
@@ -2003,13 +2105,13 @@ button.db-goto {
 
 .db-again {
   margin-block: 0 12px;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
 }
 
 .db-samples {
   margin-block-end: 12px;
-  font-size: 13.5px;
+  font-size: 14px;
   color: var(--aina-ink-muted);
 
   & ul {
@@ -2053,11 +2155,15 @@ button.db-goto {
 
 .db-start {
   justify-self: start;
+  margin-inline-start: -12px;
 }
 
 @media (max-width: 640px) {
   .db-toolbar {
-    padding-inline: 8px;
+    padding-inline: 4px 8px;
+  }
+  .db-status-bar {
+    min-block-size: 44px;
   }
   .db-condition {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
@@ -2081,6 +2187,18 @@ button.db-goto {
     & .db-status-text {
       font-size: 12px;
     }
+  }
+}
+
+/* A phone has no room for it beside a filter to clear. That it was not saved still shows. */
+@media (max-width: 480px) {
+  .db-toolbar:has(.db-clear) .db-status[data-state="saved"],
+  .db-toolbar:has(.db-clear) .db-status[data-state="saving"] {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 

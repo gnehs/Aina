@@ -1,17 +1,6 @@
+import { AinaIcon } from '@aina/ui'
 import { isComposing } from '@ui-sdk/core'
-import {
-  Calendar,
-  CircleChevronDown,
-  Hash,
-  Link,
-  ListChecks,
-  type LucideIcon,
-  Paperclip,
-  SquareCheck,
-  Type,
-  Waypoints,
-} from 'lucide-react'
-import { createContext, type KeyboardEvent, useContext } from 'react'
+import { createContext, type KeyboardEvent, type ReactNode, useContext } from 'react'
 import type { CellValue, Column, ColumnType, Option, SummaryKind } from '../../../../../server/src/kinds/database/model'
 import type { ProjectId } from '../../../domain'
 import { text } from '../../../text'
@@ -19,22 +8,19 @@ import { FileChips, RowChips } from './linked'
 
 const t = text.database
 
-export const typeIcon: { readonly [T in ColumnType]: LucideIcon } = {
-  text: Type,
-  number: Hash,
-  date: Calendar,
-  bool: SquareCheck,
-  select: CircleChevronDown,
-  multi: ListChecks,
-  url: Link,
-  file: Paperclip,
-  relation: Waypoints,
+const typeIcons: { readonly [T in ColumnType]: ReactNode } = {
+  text: <AinaIcon name="text-field" />,
+  number: <AinaIcon name="hashtag" />,
+  date: <AinaIcon name="calendar" />,
+  bool: <AinaIcon name="check-square" />,
+  select: <AinaIcon name="round-alt-arrow-down" />,
+  multi: <AinaIcon name="list-check" />,
+  url: <AinaIcon name="link" />,
+  file: <AinaIcon name="paperclip" />,
+  relation: <AinaIcon name="branching-paths-down" />,
 }
 
-export function TypeIcon({ type, size = 15 }: { type: ColumnType; size?: number }) {
-  const Icon = typeIcon[type]
-  return <Icon className="db-type-icon" size={size} strokeWidth={1.75} aria-hidden="true" />
-}
+export const TypeIcon = ({ type }: { type: ColumnType }) => <span className="db-type-icon">{typeIcons[type]}</span>
 
 /** Enter that picks a character in an input method must not submit the form around the field. */
 export const keepComposing = (e: KeyboardEvent) => {

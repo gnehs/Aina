@@ -1,8 +1,7 @@
-import { Button } from '@aina/ui'
+import { AinaIcon, Button } from '@aina/ui'
 /** One row with all its columns, for the views that show only a part of it. */
 import { isComposing } from '@ui-sdk/core'
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
-import { Trash2 } from 'lucide-react'
 import { type RefObject, useEffect, useRef } from 'react'
 import { type CellValue, type Column, isBlank, type TableRow } from '../../../../../server/src/kinds/database/model'
 import type { ProjectId } from '../../../domain'
@@ -72,6 +71,7 @@ export function RowDialog({
   }
   return (
     <Dialog
+      presentation="auto"
       open={open !== null && row !== null}
       onOpenChange={(o) => {
         if (o) return
@@ -153,15 +153,15 @@ export function RowDialog({
                 )
               })}
             </div>
-            <div className="aina-inline db-row-actions" data-end="">
-              {editable ? (
-                <Button className="db-remove" variant="ghost" onClick={() => onDelete(row.id)}>
-                  <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
-                  {t.row.delete}
-                </Button>
-              ) : null}
-              <DialogClose className="aina-button">{t.views.close}</DialogClose>
-            </div>
+            {editable ? (
+              <Button className="db-start" variant="ghost" danger onClick={() => onDelete(row.id)}>
+                <AinaIcon name="trash-bin-minimalistic" />
+                {t.row.delete}
+              </Button>
+            ) : null}
+            <DialogClose className="aina-icon-button aina-dialog-close" aria-label={t.views.close}>
+              <AinaIcon name="close" />
+            </DialogClose>
           </>
         ) : null}
       </DialogContent>

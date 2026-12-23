@@ -5,14 +5,15 @@ export type Layout = {
   readonly compact: boolean
   readonly rowHeight: number
   readonly headHeight: number
+  readonly footHeight: number
   readonly gutter: number
   readonly add: number
 }
 /** `compact` is for phones and touch: taller rows, narrower columns, and only the first column stays put. */
 export const layoutFor = (compact: boolean): Layout =>
   compact
-    ? { compact, rowHeight: 44, headHeight: 42, gutter: 36, add: 48 }
-    : { compact, rowHeight: 36, headHeight: 36, gutter: 44, add: 44 }
+    ? { compact, rowHeight: 44, headHeight: 44, footHeight: 44, gutter: 36, add: 48 }
+    : { compact, rowHeight: 38, headHeight: 34, footHeight: 38, gutter: 48, add: 44 }
 
 const widths: { readonly [T in ColumnType]: readonly [wide: number, compact: number] } = {
   text: [220, 150],

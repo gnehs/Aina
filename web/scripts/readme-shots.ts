@@ -146,7 +146,7 @@ try {
   await page.waitForTimeout(500)
   const doc = await page.screenshot()
   await main.getByRole('link', { name: '訂位月曆' }).click()
-  await main.getByRole('button', { name: /到最近有資料的/ }).click()
+  await main.locator('.db-event').first().waitFor()
   await page.waitForTimeout(700)
   const calendar = await page.screenshot()
 

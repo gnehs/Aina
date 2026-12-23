@@ -328,7 +328,7 @@ describe('one table, step by step', () => {
     const adding = a.step('view')
     await through(a.changeView({ op: 'add', name: '月曆', type: 'calendar' }, adding))
     await through(a.changeView({ op: 'delete', viewId: 'view_table' }))
-    expect(await through(a.undo(adding))).toMatchObject({ kind: 'refused', rule: '這是最後一個檢視，不能刪除' })
+    expect(await through(a.undo(adding))).toMatchObject({ kind: 'refused', rule: '這是最後一個版面，不能刪除' })
     expect(a.snapshot().views.map((v) => v.name)).toEqual(['月曆'])
     close()
   })

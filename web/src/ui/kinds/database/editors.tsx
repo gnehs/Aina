@@ -1,4 +1,4 @@
-import { Button, ButtonLink } from '@aina/ui'
+import { AinaIcon, Button, ButtonLink } from '@aina/ui'
 /**
  * Editing one cell. On a desktop, words, numbers and addresses are typed right in the cell; dates and
  * options open beside it. On touch screens every kind opens as a sheet with room to type. Whatever way
@@ -7,7 +7,6 @@ import { Button, ButtonLink } from '@aina/ui'
 import { DateCalendar, TimeField } from '@aina/ui/date'
 import { isComposing } from '@ui-sdk/core'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@ui-sdk/react/command'
-import { Check, ExternalLink, Plus, X } from 'lucide-react'
 import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import {
   type CellValue,
@@ -142,7 +141,7 @@ export function TypedPanel(props: EditorProps) {
       <div className="db-panel-actions">
         {column.type === 'url' && typeof value === 'string' ? (
           <ButtonLink variant="ghost" href={value} target="_blank" rel="noopener noreferrer">
-            <ExternalLink size={16} strokeWidth={1.75} aria-hidden="true" />
+            <AinaIcon name="square-top-down" />
             {t.open}
           </ButtonLink>
         ) : null}
@@ -347,7 +346,7 @@ export function ChoicePanel(
                 aria-label={t.removeOption(o.name)}
                 onClick={() => (many ? toggle(o.id) : commit(null))}
               >
-                <X size={14} strokeWidth={2} aria-hidden="true" />
+                <AinaIcon name="close" />
               </button>
             </li>
           ))}
@@ -367,7 +366,7 @@ export function ChoicePanel(
               <Chip option={o} />
               {picked.includes(o.id) ? (
                 <>
-                  <Check className="db-option-on" size={16} strokeWidth={2} aria-hidden="true" />
+                  <AinaIcon name="check" className="db-option-on" />
                   <span className="visually-hidden">{text.database.checked}</span>
                 </>
               ) : null}
@@ -375,7 +374,7 @@ export function ChoicePanel(
           ))}
           {name && !optionNamed(column.options, name) ? (
             <CommandItem value={`new:${name}`} label={name} className="db-option db-option-new">
-              <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+              <AinaIcon name="add" />
               {t.create(name)}
             </CommandItem>
           ) : null}

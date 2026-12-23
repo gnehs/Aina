@@ -1,8 +1,7 @@
-import { Button, IconButton } from '@aina/ui'
+import { AinaIcon, Button, IconButton } from '@aina/ui'
 import { DateInput } from '@aina/ui/date'
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
-import { ArrowUpDown, Columns3, ListFilter, type LucideIcon, Plus, Undo2, X } from 'lucide-react'
-import { type ReactNode, useId, useState } from 'react'
+import { createPopoverController, Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
+import { type ReactNode, type RefObject, useId, useRef, useState } from 'react'
 import {
   type CellValue,
   type Column,
@@ -25,20 +24,22 @@ const t = text.database
 type PopoverController = NonNullable<Parameters<typeof Popover>[0]['controller']>
 
 function ToolPopover({
-  icon: Icon,
+  icon,
   label,
   count,
   badge,
   controller,
+  trigger,
   onOpen,
   children,
 }: {
-  icon: LucideIcon
+  icon: ReactNode
   label: string
   count: number
   /** What the number says, when it is not simply how many. */
   badge?: string
   controller?: PopoverController
+  trigger?: RefObject<HTMLButtonElement | null>
   onOpen?: () => void
   children: ReactNode
 }) {
@@ -51,12 +52,13 @@ function ToolPopover({
       }}
     >
       <PopoverTrigger
+        ref={trigger}
         className="aina-button db-tool"
         data-small=""
         data-variant="ghost"
         {...(count ? { 'data-on': '' } : {})}
       >
-        <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+        {icon}
         <span className="db-tool-label">{label}</span>
         {count ? (
           <span className="db-tool-count">
@@ -228,7 +230,7 @@ function Filters({
                 <FilterValue column={column} draft={d} onChange={(typed) => put({ typed })} />
               ) : null}
               <IconButton label={t.filter.remove} onClick={() => update(drafts.toSpliced(i, 1))}>
-                <X size={16} strokeWidth={1.75} aria-hidden="true" />
+                <AinaIcon name="close" />
               </IconButton>
             </li>
           )
@@ -242,7 +244,7 @@ function Filters({
             onClick={() => setDrafts([...drafts, draftFor(first)])}
             disabled={drafts.length >= 20}
           >
-            <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+            <AinaIcon name="add" />
             {t.filter.add}
           </Button>
         ) : null}
@@ -258,7 +260,7 @@ function Filters({
           </select>
         ) : null}
       </div>
-      {editable ? null : <p className="db-popover-note">{t.filter.mine}</p>}
+      <p className="db-popover-note">{editable ? t.filter.shared : t.filter.mine}</p>
     </>
   )
 }
@@ -267,9 +269,11 @@ function Sorts({
   columns,
   config,
   onChange,
+  editable,
 }: {
   columns: readonly Column[]
   config: ViewConfig
+  editable: boolean
   onChange: (patch: ViewPatch) => void
 }) {
   const { sorts } = config
@@ -298,7 +302,7 @@ function Sorts({
               <option value="desc">{t.sort.desc}</option>
             </select>
             <IconButton label={t.sort.remove} onClick={() => put(sorts.toSpliced(i, 1))}>
-              <X size={16} strokeWidth={1.75} aria-hidden="true" />
+              <AinaIcon name="close" />
             </IconButton>
           </li>
         ))}
@@ -306,11 +310,12 @@ function Sorts({
       {next ? (
         <div className="db-popover-foot">
           <Button small variant="ghost" onClick={() => put([...sorts, { column: next.id, desc: false }])}>
-            <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+            <AinaIcon name="add" />
             {t.sort.add}
           </Button>
         </div>
       ) : null}
+      <p className="db-popover-note">{editable ? t.sort.shared : t.filter.mine}</p>
     </>
   )
 }
@@ -325,6 +330,8 @@ export function Toolbar({
   drafts,
   setDrafts,
   onView,
+  onAddColumn,
+  compact,
   onAddRow,
   canUndo,
   onUndo,
@@ -340,16 +347,22 @@ export function Toolbar({
   drafts: readonly Draft[]
   setDrafts: (d: readonly Draft[]) => void
   onView: (patch: ViewPatch) => void
-  onAddRow: () => void
+  /** Opens the panel for a new column beside `anchor`. */
+  onAddColumn: (anchor: HTMLElement | null) => void
+  compact: boolean
+  /** Left out where the rows have a line of their own to add one. */
+  onAddRow: (() => void) | undefined
   canUndo: boolean
   onUndo: () => void
   status: ReactNode
 }) {
+  const [fieldsPopover] = useState(() => createPopoverController())
+  const fieldsTrigger = useRef<HTMLButtonElement>(null)
   return (
     <div className="db-toolbar">
       {views}
       <ToolPopover
-        icon={ListFilter}
+        icon={<AinaIcon name="filter" />}
         label={t.filter.button}
         count={config.filters.length}
         controller={filterPopover}
@@ -364,15 +377,28 @@ export function Toolbar({
           editable={editable}
         />
       </ToolPopover>
-      <ToolPopover icon={ArrowUpDown} label={t.sort.button} count={config.sorts.length}>
-        <Sorts columns={columns} config={config} onChange={onView} />
+      {config.filters.length ? (
+        <Button
+          className="db-clear"
+          small
+          variant="ghost"
+          aria-label={t.clearFilters}
+          onClick={() => onView({ filters: [] })}
+        >
+          {t.filter.clear}
+        </Button>
+      ) : null}
+      <ToolPopover icon={<AinaIcon name="sort-vertical" />} label={t.sort.button} count={config.sorts.length}>
+        <Sorts columns={columns} config={config} onChange={onView} editable={editable} />
       </ToolPopover>
       {fields ? (
         <ToolPopover
-          icon={Columns3}
+          icon={<AinaIcon name="columns-3" />}
           label={t.fields.button}
           count={config.hidden.length}
           badge={config.hidden.length ? t.fields.hidden(config.hidden.length) : undefined}
+          controller={fieldsPopover}
+          trigger={fieldsTrigger}
         >
           <ul className="db-fields">
             {columns.map((c, i) => (
@@ -396,17 +422,38 @@ export function Toolbar({
               </li>
             ))}
           </ul>
+          {editable ? (
+            <div className="db-popover-foot">
+              <Button
+                small
+                variant="ghost"
+                onClick={() => {
+                  fieldsPopover.close()
+                  onAddColumn(fieldsTrigger.current)
+                }}
+              >
+                <AinaIcon name="add" />
+                {t.addColumn}
+              </Button>
+            </div>
+          ) : null}
         </ToolPopover>
       ) : null}
       {editable ? (
         <IconButton className="db-undo" label={t.undo.button} title={t.undo.keys} disabled={!canUndo} onClick={onUndo}>
-          <Undo2 size={16} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="undo-left-round" />
         </IconButton>
       ) : null}
       {status}
-      {editable ? (
-        <Button className="db-add" small variant="primary" onClick={onAddRow} aria-label={t.addRow}>
-          <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+      {onAddRow ? (
+        <Button
+          className="db-add"
+          small
+          variant={compact ? 'subtle' : 'primary'}
+          onClick={onAddRow}
+          aria-label={t.addRow}
+        >
+          <AinaIcon name="add" />
           <span className="db-tool-label">{t.addRow}</span>
         </Button>
       ) : null}
@@ -473,15 +520,18 @@ export function TableSelect({
 /** Name and type of a new column. */
 export function NewColumnForm({
   targets,
+  suggested,
   taken,
   onSubmit,
 }: {
   /** What a relation can point at; this table itself is the last of its database. */
   targets: readonly TableChoice[]
+  /** A name to start from, selected so that typing replaces it. */
+  suggested: string
   taken: (name: string) => boolean
   onSubmit: (column: { name: string; type: Column['type']; table?: string }) => void
 }) {
-  const [name, setName] = useState('')
+  const [name, setName] = useState(suggested)
   const [type, setType] = useState<Column['type']>('text')
   const [chosen, setChosen] = useState<string>()
   const table = chosen ?? targets[0]?.id ?? ''
@@ -503,6 +553,7 @@ export function NewColumnForm({
         className="aina-input"
         value={name}
         maxLength={100}
+        onFocus={(e) => e.currentTarget.select()}
         aria-invalid={clash || undefined}
         aria-describedby={clash ? `${id}-taken` : undefined}
         onKeyDown={keepComposing}
@@ -524,7 +575,7 @@ export function NewColumnForm({
               checked={type === x}
               onChange={() => setType(x)}
             />
-            <TypeIcon type={x} size={16} />
+            <TypeIcon type={x} />
             {t.types[x]}
           </label>
         ))}

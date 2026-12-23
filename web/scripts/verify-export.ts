@@ -210,7 +210,7 @@ try {
     await close(page, '旅費')
   })
 
-  await step(page, '資料庫下載 xlsx 和照目前檢視的 csv', async () => {
+  await step(page, '資料庫下載 xlsx 和照目前版面的 csv', async () => {
     await openFromTree(page, '訂房')
     const xlsx = await download(page, '訂房')
     assert(xlsx.name === '訂房.xlsx', xlsx.name)
@@ -220,7 +220,7 @@ try {
     await openFromTree(page, '訂房')
     await dialogOf(page, '訂房').getByRole('radio', { name: /CSV/ }).check()
     await dialogOf(page, '訂房')
-      .getByRole('radio', { name: /目前的檢視/ })
+      .getByRole('radio', { name: /目前的版面/ })
       .check()
     const csv = await download(page, '訂房')
     assert(csv.bytes.toString('utf8').includes('京都車站旅館,,,8800'), csv.bytes.toString('utf8'))

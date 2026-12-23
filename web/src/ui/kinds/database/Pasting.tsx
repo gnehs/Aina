@@ -1,4 +1,4 @@
-import { Button } from '@aina/ui'
+import { Button, Inline } from '@aina/ui'
 /** Copying cells out of the table and pasting into it, with what did not fit put before the person. */
 import {
   Dialog,
@@ -250,12 +250,12 @@ function PasteHere({ open, onClose, onPaste }: { open: boolean; onClose: () => v
               onPaste(clip)
             }}
           />
-          <div className="aina-inline" data-end="">
+          <Inline end>
             <DialogClose className="aina-button">{t.cancel}</DialogClose>
             <Button type="submit" variant="primary">
               {t.submit}
             </Button>
-          </div>
+          </Inline>
         </form>
       </DialogContent>
     </Dialog>
@@ -302,7 +302,7 @@ function Missed({
           {missed.length > SHOWN ? <li>{t.more(missed.length - SHOWN)}</li> : null}
           {cut?.words.length ? <li>{t.cut(cut.columns, cut.words.slice(0, 20).join('、'))}</li> : null}
         </ul>
-        <div className="aina-inline" data-end="">
+        <Inline end>
           {options && report ? (
             <Button
               disabled={busy}
@@ -317,7 +317,7 @@ function Missed({
           <DialogClose className="aina-button" data-variant="primary">
             {t.close}
           </DialogClose>
-        </div>
+        </Inline>
       </DialogContent>
     </Dialog>
   )

@@ -24,3 +24,8 @@ export const rememberView = (tableId: string, viewId: string) => remember(viewOf
 const tableOf = (nodeId: NodeId) => `aina-table-${nodeId}`
 export const recallTable = (nodeId: NodeId) => recall(tableOf(nodeId))
 export const rememberTable = (nodeId: NodeId, tableId: string) => remember(tableOf(nodeId), tableId)
+
+/** The time of the newest change that was there when a table was last left. */
+const seenOf = (tableId: string) => `aina-seen-${tableId}`
+export const recallSeen = (tableId: string) => recall(seenOf(tableId))
+export const rememberSeen = (tableId: string, at: string) => remember(seenOf(tableId), at)

@@ -1,9 +1,8 @@
-import { Button } from '@aina/ui'
+import { AinaIcon, Button } from '@aina/ui'
 import './database/database.css'
 import '../../styles/files.css'
 import { createMenuController } from '@ui-sdk/react/menu'
 import { createPopoverController, Popover, PopoverContent, PopoverTitle } from '@ui-sdk/react/popover'
-import { Upload } from 'lucide-react'
 import { type DragEvent, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { familyOf } from '../../../../server/src/core/filetype'
 import {
@@ -31,12 +30,15 @@ import { text } from '../../text'
 import { carriesFiles, readDrop } from '../files/drop'
 import { Preview as FilePreview, type Previewed } from '../files/Preview'
 import { useMediaQuery } from '../hooks'
+import { openHistory } from '../overlays'
+import { ActorAvatar, Waiting } from '../parts'
 import { type CellActions, CellPanel } from './database/CellPanel'
 import { CellClashCard, RefusedCard, RowClashCard } from './database/clashes'
 import { type Dates, today } from './database/dates'
 import { ConfirmChange, OptionsDialog, type Pending, RelateDialog } from './database/dialogs'
 import type { Leave, OpenEditor } from './database/editing'
 import { CellInput, isTyped } from './database/editors'
+import { type Fresh, useFresh } from './database/fresh'
 import { Gallery } from './database/Gallery'
 import { ADD, type At, FOOT, Grid, type GridHandle, GUTTER, HEAD } from './database/Grid'
 import { layoutFor } from './database/layout'
@@ -53,6 +55,7 @@ import {
   type TableSession,
   type TableState,
   type ViewChange,
+  type ViewPatch,
 } from './database/session'
 import { pastSession, sessionFor } from './database/sessions'
 import type { Step } from './database/steps'
@@ -116,6 +119,19 @@ function Status({ state, editable, onRetry }: { state: TableState; editable: boo
   )
 }
 
+/** That an agent changed something here since this person was last here, and the way to what it was. */
+function News({ fresh, onOpen }: { fresh: Fresh; onOpen: () => void }) {
+  return (
+    <p className="db-news">
+      <ActorAvatar actor={fresh.by} size={20} />
+      <span className="db-news-words">{t.fresh.said(fresh.by.name, fresh.others, fresh.added, fresh.changed)}</span>
+      <Button small variant="ghost" onClick={onOpen}>
+        {t.fresh.see}
+      </Button>
+    </p>
+  )
+}
+
 /** The notice that something was undone, with the way to do it again. */
 const UNDONE = 'database undone'
 const deletedNotice = (rowId: string) => `deleted ${rowId}`
@@ -169,6 +185,14 @@ function OpenTable({
   useEffect(() => {
     if (state.phase === 'missing') void readTables(projectId, nodeId, past)
   }, [projectId, nodeId, state.phase, past])
+
+  const guest = useWorkspace((s) => s.guest)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a row is looked up again once there are others
+  const has = useCallback((rowId: string) => session.row(rowId) !== null, [session, rows])
+  const fresh = useFresh(
+    { projectId, nodeId, tableId: table.id },
+    { wanted: editable && !guest && state.phase === 'ready', arrivals: state.arrivals, has },
+  )
 
   const grid = useRef<GridHandle>(null)
   const [popovers] = useState(() => ({
@@ -307,10 +331,24 @@ function OpenTable({
     const value = columnId ? (session.row(rowId)?.cells[columnId] ?? null) : null
     setOpened({ rowId, field: column ? { column, value } : null })
   }
+  /**
+   * A new row starts with the options every row on screen has, or the filter would leave it out as soon as it is
+   * drawn again. Only what a filter names exactly is filled in; a comparison leaves too much to guess.
+   */
+  const create = (after: string | null | undefined, step: Step) => {
+    const id = session.create(after, step)
+    if (config.match === 'any' && config.filters.length > 1) return id
+    for (const f of config.filters) {
+      const column = columns.find((c) => c.id === f.column)
+      if (f.op !== 'eq' || column?.type !== 'select' || typeof f.value !== 'string') continue
+      session.edit(id, column, f.value, null, step)
+    }
+    return id
+  }
   /** Where a view goes by dates, a new row gets one, or it would not show. */
   const addDated = (day: string) => {
     const step = session.step('add')
-    const id = session.create(undefined, step)
+    const id = create(undefined, step)
     if (dateColumn) session.edit(id, dateColumn, day, null, step)
     openRow(id, columns[0]?.id)
   }
@@ -324,9 +362,9 @@ function OpenTable({
   const addRow = (after?: string | null) => {
     if (view !== 'table') {
       if (dateColumn) return addDated(today())
-      return openRow(session.create(undefined), columns[0]?.id)
+      return openRow(create(undefined, session.step('add')), columns[0]?.id)
     }
-    const id = session.create(after)
+    const id = create(after, session.step('add'))
     const [first] = shown
     if (first) requestAnimationFrame(() => openAfterMove({ row: id, col: first.id }, true))
   }
@@ -348,6 +386,13 @@ function OpenTable({
     for (const c of state.clashes) if (c.kind === 'row') takeBack(deletedNotice(c.rowId))
   }, [state.clashes])
 
+  /** Filters and sorts are saved as they are set and have no undo, which is worth saying to whoever tries. */
+  const viewChanged = useRef(false)
+  const setView = (patch: ViewPatch) => {
+    if (patch.filters || patch.sorts) viewChanged.current = true
+    session.setView(patch)
+  }
+
   /** Undoes the newest thing done here, or `step`, and says what became of that. */
   const travel = async (which: 'undo' | 'redo', step?: Step) => {
     const went = await (which === 'undo' ? session.undo(step) : session.redo())
@@ -356,7 +401,10 @@ function OpenTable({
       takeBack('database undo')
       notify(title, { id: 'database undo', ...more })
     }
-    if (went.kind === 'nothing') return say(which === 'undo' ? u.nothing : u.nothingAgain, { type: 'info' })
+    if (went.kind === 'nothing') {
+      if (which === 'undo' && viewChanged.current) return say(u.viewOnly, { type: 'info', description: u.viewOnlyHint })
+      return say(which === 'undo' ? u.nothing : u.nothingAgain, { type: 'info' })
+    }
     if (went.kind === 'waiting') return say(u.waiting, { type: 'warning', description: u.waitingHint })
     const { deed, at, again } = went.step
     if (went.kind === 'dropped') return say(u.dropped(u.deeds[deed]), { type: 'success' })
@@ -465,7 +513,7 @@ function OpenTable({
         return
       case 'ascending':
       case 'descending':
-        return session.setView({ sorts: [{ column: column.id, desc: action === 'descending' }] })
+        return setView({ sorts: [{ column: column.id, desc: action === 'descending' }] })
       case 'left':
         void session.change([{ op: 'move', column: column.id, after: shown[i - 2]?.id ?? null }])
         return
@@ -550,17 +598,9 @@ function OpenTable({
     })
   })
 
-  if (state.phase === 'loading') return <p className="page-fill-loading muted">{t.loading}</p>
-  if (state.phase === 'missing') return <p className="page-fill-loading muted">{t.gone}</p>
-  if (state.phase === 'failed')
-    return (
-      <p className="page-fill-loading muted">
-        {t.loadFailed}{' '}
-        <Button small onClick={() => void session.load()}>
-          {t.retry}
-        </Button>
-      </p>
-    )
+  if (state.phase === 'loading') return <Blank />
+  if (state.phase === 'missing') return <Blank says={t.gone} />
+  if (state.phase === 'failed') return <Blank says={t.loadFailed} onRetry={() => void session.load()} />
 
   // The live column, so an option added while the list is open appears in it. Once it has another type or is
   // gone, the editor stays as it was opened: what is in it is told apart from the new column when it is saved.
@@ -578,7 +618,7 @@ function OpenTable({
     <>
       <p>{filtered ? t.noMatches : editable ? t.noRows : t.noRowsReadOnly}</p>
       {filtered ? (
-        <Button small onClick={() => session.setView({ filters: [] })}>
+        <Button small onClick={() => setView({ filters: [] })}>
           {t.clearFilters}
         </Button>
       ) : null}
@@ -597,7 +637,7 @@ function OpenTable({
         {fileDrop.over ? (
           <div className="files-drop db-drop" aria-hidden="true">
             <p>
-              <Upload size={18} strokeWidth={1.75} aria-hidden="true" />
+              <AinaIcon name="upload" />
               <strong>{text.imports.dropOnDatabase}</strong>
               <span>{text.imports.dropOnDatabaseHint}</span>
             </p>
@@ -613,7 +653,7 @@ function OpenTable({
               editable={editable}
               onSelect={(viewId) => session.selectView(viewId)}
               onChange={(change) => void changeView(change)}
-              onView={(patch) => session.setView(patch)}
+              onView={setView}
             />
           }
           fields={view === 'table' || view === 'gallery'}
@@ -623,8 +663,10 @@ function OpenTable({
           filterPopover={popovers.filter}
           drafts={drafts}
           setDrafts={setDrafts}
-          onView={(patch) => session.setView(patch)}
-          onAddRow={() => addRow()}
+          onView={setView}
+          onAddColumn={(anchor) => void popovers.newColumn.open({ anchor: anchor ?? undefined })}
+          compact={compact}
+          onAddRow={editable && view !== 'table' ? () => addRow() : undefined}
           canUndo={state.canUndo}
           onUndo={() => void travel('undo')}
           status={past ? null : <Status state={state} editable={editable} onRetry={() => session.again()} />}
@@ -661,6 +703,7 @@ function OpenTable({
               busy={busy}
               renaming={renaming}
               flashing={flashing}
+              fresh={fresh?.rows ?? null}
               editing={cellThere ? (inCell?.at ?? null) : null}
               marked={beside?.at ?? null}
               editor={
@@ -738,6 +781,12 @@ function OpenTable({
             <div className="db-needs">{nothing}</div>
           ) : null}
         </div>
+        {view !== 'table' || fresh ? (
+          <div className="db-status-bar">
+            {view !== 'table' ? <span className="db-count">{t.count(rows.length, state.total)}</span> : null}
+            {fresh ? <News fresh={fresh} onOpen={() => openHistory({ projectId, nodeId })} /> : null}
+          </div>
+        ) : null}
 
         <Popover
           controller={popovers.editor}
@@ -785,6 +834,7 @@ function OpenTable({
             <PopoverTitle className="aina-popover-title">{t.newColumn.title}</PopoverTitle>
             <NewColumnForm
               targets={targets}
+              suggested={newColumnName(columns)}
               taken={(name) => columns.some((c) => c.name === name)}
               onSubmit={(column) => {
                 popovers.newColumn.close()
@@ -848,6 +898,13 @@ function OpenTable({
       </section>
     </InProject>
   )
+}
+
+function newColumnName(columns: readonly Column[]): string {
+  const taken = new Set(columns.map((c) => c.name))
+  let n = columns.length + 1
+  while (taken.has(t.newColumn.newName(n))) n++
+  return t.newColumn.newName(n)
 }
 
 /**
@@ -961,6 +1018,20 @@ function useFileDropOnDatabase(editable: boolean, onDrop: (data: DataTransfer, a
   }
 }
 
+/** In place of the table: lines where its rows will be, or why there are none. */
+function Blank({ says, onRetry }: { says?: string | undefined; onRetry?: (() => void) | undefined }) {
+  return (
+    <div className="db-blank-page">
+      {says === undefined ? <Waiting count={8} /> : <p>{says}</p>}
+      {onRetry ? (
+        <Button small onClick={onRetry}>
+          {t.retry}
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
 /** The tables of a database, and the one on screen: the one in the address, or the one last looked at here. */
 function Database({
   shown: { projectId, nodeId, editable, at: past },
@@ -1041,14 +1112,10 @@ function Database({
 
   if (tables.status !== 'ready' || !current) {
     return (
-      <p className="page-fill-loading muted">
-        {tables.status === 'missing' ? t.gone : tables.status === 'failed' ? t.loadFailed : t.loading}{' '}
-        {tables.status === 'failed' ? (
-          <Button small onClick={() => void readTables(projectId, nodeId, past)}>
-            {t.retry}
-          </Button>
-        ) : null}
-      </p>
+      <Blank
+        says={tables.status === 'missing' ? t.gone : tables.status === 'failed' ? t.loadFailed : undefined}
+        onRetry={tables.status === 'failed' ? () => void readTables(projectId, nodeId, past) : undefined}
+      />
     )
   }
   return (
