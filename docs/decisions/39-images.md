@@ -4,7 +4,7 @@
 
 ## 決定
 
-**GitHub Actions 把映像推到 `ghcr.io/gnehs/`，NAS 用 `docker compose pull && docker compose up -d` 更新。** 套件是私有的。要不要公開由 repo 的擁有者決定；公開的話 NAS 不用登入，任何人也都拉得到映像和裡面的程式碼。
+**GitHub Actions 把映像推到 `ghcr.io/gnehs/`，NAS 用 `docker compose pull && docker compose up -d` 更新。** repo 是公開的，映像裡沒有 repo 以外的東西。用 `GITHUB_TOKEN` 從公開 repo 發佈的套件應該跟著公開，第一次發佈後要不登入拉一次確認；是私有的就在套件設定逐一改公開（改了不能改回去），或在 NAS 上用只有 `read:packages` 的 token 登入。
 
 **內容沒變的層，從零重建也要是同一個 digest，不靠快取。** 做法：
 
@@ -20,18 +20,32 @@
 
 **層從少變的排到常變的。** 基礎映像、中文字型（`browser` 和 `terminal` 共用同一層）、Chromium 或終端機工具、很少動的大套件（univer、lucide、exceljs、docx、esbuild-wasm）、其他依賴、程式、網頁裡沒有引用其他檔案的檔案、網頁的其他部分。`browser` 的程式永遠是最後一層。
 
-**套件的安全更新有明確的時機。** `deploy/refresh-base.sh` 把基礎映像的 digest、Debian 的時間點和 Alpine 的日期移到今天。`base-age` workflow 在超過 14 天沒做時失敗。
+**Debian 和 Alpine 套件每週更新，不用人動手。** `publish` 除了推送時，每週一也自己跑。`deploy/publish.sh` 把 `DEBIAN_SNAPSHOT` 和 `ALPINE_REFRESH` 設成最近的星期一（UTC），所以同一週的建置共用同樣的層，下一週的第一次建置拿到新的安全修補（Chromium 在內）。日期寫在 `aina` 和 `aina-single` 的 label `io.github.aina.packages-date`。自己建置時用 `Dockerfile` 裡寫死的兩個日期。Bun 的版本和基礎映像的 digest 仍然寫在 `Dockerfile` 裡，升 Bun 時手動改三個 `ARG`（`docker buildx imagetools inspect oven/bun:<版本>-alpine` 和 `-slim`）。
+
+**不讓瀏覽器和終端機白白重建。** compose 看映像的 digest 決定要不要重新建立容器，寫 commit 的 label 和 provenance 每次建置都不同。所以只有 `aina` 和 `aina-single` 帶這些；`aina-browser`、`aina-terminal`、`aina-browser-gpu` 不帶，內容沒變就是同一個 digest，裡面開著的網頁和正在跑的指令不受更新影響。
+
+**compose 要的檔案放在 `aina-deploy` 映像裡。** NAS 上不用放原始碼。它是獨立的映像，改 `compose.yaml` 不會動到其他映像。
+
+**CI。** `check`（typecheck、lint、測試）過了才建置。只有建置和標籤兩個 job 有 `packages: write`，PR（包括 fork 的）只跑 `check`，沒有寫入權限。第三方 action 鎖完整的 commit SHA。
+
+**標籤移動之前，先在 amd64 的 runner 上真的啟動。** `start` job 用剛推的映像照安裝步驟跑 `deploy/smoke.sh`：`aina` healthy，瀏覽器和終端機都說 ready，否則標籤不動。失敗時紀錄裡有各容器的輸出、核心的 user namespace 和 AppArmor 設定，以及 AppArmor、seccomp 擋下了什麼。`containers` job 同時跑 `test:confined` 和 `test:terminal`，失敗看得到但先不擋發佈，在 GitHub 上跑過之後再決定。runner 的 AppArmor 和 user namespace 設定 GitHub 的文件沒有寫；同樣的容器在 `kernel.apparmor_restrict_unprivileged_userns=1` 的 Ubuntu 24.04（arm64）上跑得起來。
+
+**`main` 標籤不倒退，不混兩版。**
+
+- 同一個分支的發佈一次跑一個，跑到一半不取消。排隊的只留最新的。
+- 打 `main` 標籤之前確認 `main` 還在這個 commit；晚到或重跑的舊執行只加 `sha-` 標籤。
+- 六個套件的標籤沒辦法一次一起換。打標籤打到一半失敗時，`main` 會是一部分新、一部分舊，重跑成功後就一致。
+
+每次發佈另外打 `sha-<commit>-<套件日期>`。下週重新建置同一個 commit 會移動 `sha-<commit>`，帶日期的那個不動，所以壞掉的套件更新也退得回去。
 
 取捨：
 
-- 不自動更新。沒有人跑那支指令，Chromium 的漏洞就一直在。自動更新要給 workflow 寫入 repo 的權限，這裡不給。
+- 公開 repo 60 天沒有任何動靜，GitHub 會停掉排程，要到 Actions 頁面重新啟用，否則 `main` 的 Chromium 不再更新。
+- 版本號的標籤（`1.2.3`）發佈後不再更新，跟著它的人拿不到安全修補。
+- 每週的更新至少會換掉 Debian 升級和寫著套件來源日期的那一層，即使套件沒變。
 - `snapshot.debian.org` 比一般鏡像慢，偶爾限速，建置會重試 5 次。它掛掉時，沒有快取的建置會失敗。
-- Alpine 沒有這種封存。`aina` 映像裡 `git` 和 `su-exec` 那一層，快取清掉後重建時會拿當時的版本，Alpine 中間有更新就是新的層。那一層只有幾 MB。
+- Alpine 沒有這種封存。`aina` 映像裡 `git` 和 `su-exec` 那一層，快取清掉後重建時會拿當時的版本。那一層只有幾 MB。
 - 「大套件」和「沒有引用其他檔案的網頁檔」只影響下載量。猜錯時檔案照樣進映像。
-
-**compose 要的檔案放在 `aina-deploy` 映像裡。** repo 是私有的，NAS 上不用放原始碼，也不用另一組下載憑證。它是獨立的映像，改 `compose.yaml` 不會動到其他映像。
-
-**CI。** `check`（typecheck、lint、測試）過了才建置。只有 `publish` 的建置和標籤兩個 job 有 `packages: write`，PR 只跑 `check`，沒有寫入權限。第三方 action 鎖完整的 commit SHA。標籤最後才加，取消到一半不會讓 `main` 指向一半新一半舊的映像。
 
 ## 更新要下載多少
 
@@ -58,13 +72,9 @@ MB，壓縮後，2026-12-23 在 arm64 上量的。amd64 沒量。量的是 `03e5
 
 ## CI 沒跑的測試
 
-runner 上的 `bun run test` 跳過要瀏覽器的測試（`AINA_CHROMIUM=none`：Ubuntu 的 AppArmor 不讓 runner 的 Chrome 建沙箱）、要 `AINA_TERMINAL_TEST` 的 Linux 終端機測試，和只在 macOS 跑的測試。`test:confined`、`test:terminal` 和 `web` 的 `verify` 也不在 CI 裡，併入前在本機跑。
+runner 上的 `bun run test` 跳過要瀏覽器的測試（`AINA_CHROMIUM=none`：Ubuntu 的 AppArmor 不讓 runner 的 Chrome 建沙箱）、要 `AINA_TERMINAL_TEST` 的 Linux 終端機測試（`containers` job 在容器裡跑）和只在 macOS 跑的測試。`web` 的 `verify` 不在 CI 裡，併入前在本機跑。
 
-## 分鐘數
-
-以下是估計，workflow 還沒在 GitHub 上跑過。私有 repo 的標準 runner 是 2 核，Linux x64 每分鐘 0.006 美元；Free 方案每月含 12 美元（約 2000 分鐘）。`check` 約 13 分鐘（本機限 2 核的 arm64 容器量到安裝 138 秒、測試 613 秒）。建置有快取時約 5 分鐘，沒有快取約 25 分鐘。一次推送約 20 分鐘，一個月約 100 次。arm64 預設關閉，打開後建置的分鐘數約兩倍。
-
-ghcr.io 的儲存和流量目前不收費（GitHub 說改變前一個月通知）。建置快取放在 `aina-cache` 套件裡。
+公開 repo 用標準 runner 不收分鐘數，ghcr.io 的儲存和流量目前也不收費。建置快取放在 `aina-cache` 套件裡。
 
 ## 不做
 

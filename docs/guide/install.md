@@ -2,7 +2,79 @@
 
 ## 用 Docker 啟動
 
-需要 Docker 和 Docker Compose。
+需要 Docker 和 Docker Compose，用瀏覽器或終端機容器時要 Docker 26 以上。有兩種裝法：用發佈好的映像（下面這節，NAS 用這個），或[從原始碼建置](#從原始碼建置)。
+
+### 用發佈好的映像
+
+推到 `main` 和打 `v*` 標籤時，GitHub Actions 把映像推到 `ghcr.io/gnehs/`。目前只有 amd64。機器上不用放原始碼。
+
+1. 開一個資料夾：
+
+   ```sh
+   mkdir aina
+   cd aina
+   ```
+
+2. 在那個資料夾，從映像裡取出 `compose.yaml` 和它要的檔案：
+
+   ```sh
+   docker create --pull always --name aina-deploy ghcr.io/gnehs/aina-deploy:main -
+   docker cp aina-deploy:/aina/. .
+   docker rm aina-deploy
+   ```
+
+   不用登入。第一行回 `denied` 或 `unauthorized` 時，代表那個映像不是公開的，要先登入：到 GitHub 的「Settings → Developer settings → Personal access tokens → Tokens (classic)」建一個只勾 `read:packages` 的 token（fine-grained token 不能用在 ghcr.io），執行下面這行，在提示輸入密碼時貼上 token。Docker 會把它記在 `~/.docker/config.json`。
+
+   ```sh
+   docker login ghcr.io -u 你的GitHub帳號
+   ```
+
+3. 在同一個資料夾建 `.env`：
+
+   ```sh
+   AINA_REGISTRY=ghcr.io/gnehs/
+   AINA_TAG=main
+   AINA_ORIGIN=http://192.168.1.10:3000
+   PUID=1000
+   PGID=1000
+   # COMPOSE_PROFILES=browser,terminal
+   ```
+
+   `192.168.1.10:3000` 換成你在瀏覽器打開 Aina 的位址，`PUID` 和 `PGID` 見[檔案的擁有者](#檔案的擁有者)。`AINA_TAG` 可以是 `main`、版本號（例如 `1.2.3`）或 `sha-` 開頭的某一次建置，第 2 步的標籤用同一個。
+4. 啟動：
+
+   ```sh
+   docker compose pull && docker compose up -d
+   ```
+
+5. 用 `docker compose logs aina` 看紀錄，裡面有建立第一個管理員的連結，見下一節的第 3 步。
+
+### 自己的修改放在 compose.override.yaml
+
+重新取出檔案時 `compose.yaml` 會被蓋掉，所以不要改它。自己的修改寫在同一個資料夾的 `compose.override.yaml`，Compose 會自動合併。例如把資料放在主機的路徑：
+
+```yaml
+services:
+  aina:
+    volumes:
+      - /mnt/cache/appdata/aina:/data
+  browser:
+    volumes:
+      - /mnt/cache/appdata/aina/users:/profiles
+  terminal:
+    volumes:
+      - /mnt/cache/appdata/aina/workspaces:/workspaces
+```
+
+`.env` 裡設了 `COMPOSE_FILE`（顯示卡加速要用）時，Compose **只讀它列出的檔案**，不再自動讀 `compose.override.yaml`。要把它寫在最後面：
+
+```sh
+COMPOSE_FILE=compose.yaml:compose.gpu-intel.yaml:compose.override.yaml
+```
+
+漏掉的話，上面例子裡的 Aina 會改用一個空的具名卷啟動，看起來像資料全部不見了。停下來、補上再 `docker compose up -d` 就回來了。
+
+### 從原始碼建置
 
 1. 取得原始碼，在 repo 根目錄（`compose.yaml` 旁邊）建立 `.env`，再啟動：
 
@@ -227,6 +299,7 @@ AI 夥伴寫的 APP 就在 Aina 的網址底下的 `/app/<名稱>/`，不用另�
 ### Unraid 和 NAS
 
 - 把 `/data` 掛到 cache 或 pool 的直接路徑，例如 `/mnt/cache/appdata/aina`，不要放在 `/mnt/user`。SQLite 在 `/mnt/user` 的 FUSE 檔案系統上可能遇到檔案鎖定問題。
+- 用 Compose 時，掛載路徑寫在 [`compose.override.yaml`](#自己的修改放在-composeoverrideyaml)。
 - 在 Unraid 把 `PUID` 設 `99`，`PGID` 設 `100`（`nobody` 和 `users`）。其他 NAS 用 `id 使用者名稱` 查，例如 Synology 的第一個使用者通常是 `1026` 和 `100`。
 - 資料夾要放在本機磁碟。網路磁碟（NFS、SMB）上的 SQLite 不可靠。
 - 用 Unraid 的介面（Docker → Add Container）安裝時，打開右上角的「Advanced View」，把下面這行貼到「Extra Parameters」。Privileged 維持關閉。
@@ -260,16 +333,47 @@ Aina 每次啟動都會實際試一次。鎖不住時，**這六項功能會停�
 
 ## 升級
 
-升級是重新建置映像再啟動：
+用發佈好的映像時，在放 `compose.yaml` 的資料夾：
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+只會下載有變的層。只改程式的版本通常是幾 MB，各種情況的數字在[決定 39](../decisions/39-images.md)。`aina` 每個新版本都會重新建立容器，`browser` 和 `terminal` 只有自己的內容變了才會，沒變的話裡面開著的網頁和正在跑的指令不受影響。
+
+`main` 每週一會用當週的 Debian 和 Alpine 套件（包括 Chromium）重新發佈，所以沒有新版本時，每週跑一次上面那行就拿得到安全修補。版本號的標籤（例如 `1.2.3`）發佈後不再更新。
+
+版本說明提到 `compose.yaml` 有改時，照安裝的第 2 步重新取出檔案，再跑上面那行。
+
+從原始碼建置時：
 
 ```sh
 git pull
 docker compose up -d --build
 ```
 
+自己建置的映像，系統套件固定在 `Dockerfile` 開頭的 `DEBIAN_SNAPSHOT` 和 `ALPINE_REFRESH` 兩個日期。要拿比那更新的安全修補，建置時給今天的日期：
+
+```sh
+docker compose build --build-arg DEBIAN_SNAPSHOT=$(date -u +%Y%m%dT000000Z) --build-arg ALPINE_REFRESH=$(date -u +%F)
+docker compose up -d
+```
+
+這樣做之後，每次升級都用這兩行。改回 `up -d --build` 會用回 `Dockerfile` 寫的日期。
+
+### 升級前記下目前的版本
+
+用發佈好的映像時，升級前執行這行，它印出可以退回來的標籤，例如 `sha-0123456789ab-20261221`：
+
+```sh
+docker inspect -f 'sha-{{printf "%.12s" (index .Config.Labels "org.opencontainers.image.revision")}}-{{index .Config.Labels "io.github.aina.packages-date"}}' "$(docker compose ps -q aina)"
+```
+
+### 升級時資料庫的變化和退回舊版
+
 啟動時，如果有還沒套用的資料庫升級（migration），伺服器先用 `VACUUM INTO` 把要改的資料庫複製一份，再套用。複本放在 `/data/pre-migration/<時間>-<名稱>/`，名稱是 `aina`，或 `<專案編號>-data`、`<專案編號>-log`。每個資料庫保留最近 3 份。複製失敗時不升級，伺服器直接停下來報錯。資料庫裡有這個版本不認得的升級，或已套用的升級檔被改過時，伺服器會說明原因並拒絕啟動，不會改動資料夾。
 
-要退回舊版，停止容器，把 `pre-migration/` 裡對應的 `.db` 複製回原位置（先刪掉原位置的 `-wal` 和 `-shm`），再用舊版映像啟動。
+要退回舊版，把 `.env` 的 `AINA_TAG` 改成升級前記下的標籤（從原始碼建置時 `git checkout` 舊版），停止容器。新版本沒有升級過資料庫的話，直接啟動舊版就好：`docker compose pull && docker compose up -d`。舊版拒絕啟動、說有不認得的升級時，再把 `pre-migration/` 裡對應的 `.db` 複製回原位置（先刪掉原位置的 `-wal` 和 `-shm`），然後啟動。**這樣會失去升級之後寫進那些資料庫的所有資料。**
 
 ## 用 HTTP 的風險
 
