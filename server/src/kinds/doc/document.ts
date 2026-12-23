@@ -11,10 +11,10 @@ import type { Stamped } from '../../core/table'
 import { text } from '../../core/text'
 import { type DocBlock, parseBlock } from './blocks'
 import { keysBetween } from './positions'
+import { blockMarkdown, type Rendered } from './serialize'
 import { type BlockRow, docBlocksTable } from './tables'
 
-/** A block and its own Markdown, which are stored together. */
-export type Rendered = { readonly block: DocBlock; readonly md: string }
+export type { Rendered }
 export type Stored<R extends BlockRow = BlockRow> = { readonly row: R; readonly block: DocBlock }
 
 /** The node, which must be a doc this caller can see. Any other kind is refused as if it were missing. */
@@ -27,14 +27,18 @@ export function docNode(view: ReadView, nodeId: NodeId): NodeRow {
 const byPosition = (a: Stored, b: Stored) =>
   a.row.pos < b.row.pos ? -1 : a.row.pos > b.row.pos ? 1 : a.row.block_id < b.row.block_id ? -1 : 1
 
-/** Every top-level block of the doc, in order. Rows the committer accepted always parse. */
+/**
+ * Every top-level block of the doc, in order. Rows the committer accepted always parse. The Markdown is made
+ * from the block again: a row saved before decision 47 has a form the parser does not read back, so an agent
+ * that changed one word there would change the block around it.
+ */
 export function loadDoc(view: ReadView, nodeId: NodeId): Stored<Stamped<BlockRow>>[] {
   return view
     .list(docBlocksTable, { node_id: nodeId })
     .map((row) => {
       const parsed = parseBlock(row.content)
       if (!parsed.ok) throw new Error(`doc ${nodeId}: block ${row.block_id} does not parse`)
-      return { row, block: parsed.block }
+      return { row: { ...row, md: blockMarkdown(parsed.block) }, block: parsed.block }
     })
     .sort(byPosition)
 }

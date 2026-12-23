@@ -3,8 +3,14 @@
  * saw text, so what it left as it was is recognised by the text it saw, and what Markdown cannot show
  * (an empty paragraph) is never taken for something the agent removed.
  */
-import { type Placed, type Rendered, renderedOf, type Stored } from './document'
-import { renumbered, type Span } from './markdown'
+import type { DocBlock } from './blocks'
+import { type Rendered, renumbered, type Span } from './serialize'
+
+/** A block as it is stored now. The server hands in its rows, the Markdown editor what it has in hand. */
+type Old = { readonly row: { readonly md: string }; readonly block: DocBlock }
+type Placed<T extends Old> = Rendered & { readonly old: T | null }
+
+const renderedOf = (s: Old): Rendered => ({ block: s.block, md: s.row.md })
 
 export type TextEdit = {
   /** The blocks to rewrite, first and last index included. */
@@ -72,11 +78,15 @@ const keyOf = ({ block, md }: Rendered) => (isNumbered(block) ? renumbered(md, 1
  * A numbered item's `start` counts only at the head of a list. The agent reads "6." on an item that is
  * sixth because five come before it, so the number it writes back there is not a `start`.
  */
-export function align(old: readonly Stored[], fresh: readonly Rendered[], followsNumbered: boolean): Placed[] {
+export function align<T extends Old>(
+  old: readonly T[],
+  fresh: readonly Rendered[],
+  followsNumbered: boolean,
+): Placed<T>[] {
   const anyShown = old.some((s) => s.row.md !== '')
   const candidates = old.filter((s) => !anyShown || s.row.md !== '')
   const free = new Set(candidates)
-  const byKey = new Map<string, Stored[]>()
+  const byKey = new Map<string, T[]>()
   for (const s of candidates) {
     const key = keyOf(renderedOf(s))
     const same = byKey.get(key)
@@ -91,7 +101,7 @@ export function align(old: readonly Stored[], fresh: readonly Rendered[], follow
   })
   const leftovers = [...free].values()
 
-  const placed = fresh.map((f, i): Placed => {
+  const placed = fresh.map((f, i): Placed<T> => {
     const { block } = f
     const old = matched[i] ?? leftovers.next().value ?? null
     const kept = matched[i] ? renderedOf(matched[i]) : null
@@ -112,7 +122,7 @@ export function align(old: readonly Stored[], fresh: readonly Rendered[], follow
 
   if (!anyShown) return placed
   const at = new Map(placed.map((p, i) => [p.old, i]))
-  const follow = new Map<number, Stored[]>()
+  const follow = new Map<number, T[]>()
   for (const [i, s] of old.entries()) {
     if (s.row.md !== '') continue
     const before = old.slice(0, i).findLast((x) => x.row.md !== '')
@@ -121,6 +131,6 @@ export function align(old: readonly Stored[], fresh: readonly Rendered[], follow
     const spot = (before && at.get(before)) ?? (next === undefined ? undefined : next - 1)
     if (spot !== undefined) follow.set(spot, [...(follow.get(spot) ?? []), s])
   }
-  const unseen = (i: number) => (follow.get(i) ?? []).map((s): Placed => ({ ...renderedOf(s), old: s }))
+  const unseen = (i: number) => (follow.get(i) ?? []).map((s): Placed<T> => ({ ...renderedOf(s), old: s }))
   return [...unseen(-1), ...placed.flatMap((p, i) => [p, ...unseen(i)])]
 }

@@ -4,7 +4,7 @@
  * cut to size and what that cost is counted.
  */
 import { ulid } from '../../core/ids'
-import { checkBlock, type DocBlock, isSafeHref, LIST_TYPES, parseFileUrl } from './blocks'
+import { checkBlock, type DocBlock, isSafeHref, LIST_TYPES, MAX_START, parseFileUrl } from './blocks'
 
 export type Unfit = 'look' | 'link' | 'image' | 'media' | 'mergedCells' | 'block'
 export type Fitted = { readonly blocks: DocBlock[]; readonly unfit: { readonly [K in Unfit]?: number } }
@@ -209,12 +209,17 @@ export function fitBlocks(loose: readonly unknown[], images: Readonly<Record<str
       case 'toggleListItem': {
         const type = block.type === 'toggleListItem' ? 'bulletListItem' : block.type
         const start = Math.trunc(Number(props.start))
+        // The line starts with a date, and stays the line it is.
+        if (type === 'numberedListItem' && start > MAX_START) {
+          const number: Words = { type: 'text', text: `${start}. `, styles: {} }
+          return [paragraph(joined([number, ...inline(block.content)])), ...under(depth)]
+        }
         const item = draft(
           type,
           {
             ...textProps,
             ...(type === 'checkListItem' ? { checked: props.checked === true } : {}),
-            ...(type === 'numberedListItem' && start > 0 && start <= 1_000_000 ? { start } : {}),
+            ...(type === 'numberedListItem' && start > 0 ? { start } : {}),
           },
           inline(block.content),
         )
