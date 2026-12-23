@@ -1,9 +1,11 @@
 import './base.css'
 import './Button.css'
-import LoaderCircle from 'lucide-react/icons/loader-circle'
+import { useRef } from 'react'
 import { cx } from './cx'
+import { Spinner } from './glyphs'
 import type { ButtonLinkProps, ButtonProps, IconButtonProps } from './types'
 
+/** The width it was pressed at is the least it keeps while busy, so what stands beside it does not move. */
 export function Button({
   variant = 'default',
   danger,
@@ -14,11 +16,14 @@ export function Button({
   children,
   onClick,
   type = 'button',
+  style,
   ...rest
 }: ButtonProps) {
+  const pressedAt = useRef<number>(undefined)
   return (
     <button
       {...rest}
+      style={busy ? { minWidth: pressedAt.current, ...style } : style}
       type={type}
       className={cx('aina-button', className)}
       data-variant={variant}
@@ -26,9 +31,13 @@ export function Button({
       data-small={small || undefined}
       data-wide={wide || undefined}
       aria-disabled={busy || undefined}
-      onClick={busy ? (e) => e.preventDefault() : onClick}
+      onClick={(e) => {
+        if (busy) return e.preventDefault()
+        pressedAt.current = e.currentTarget.offsetWidth
+        onClick?.(e)
+      }}
     >
-      {busy ? <LoaderCircle className="aina-spin" /> : null}
+      {busy ? <Spinner /> : null}
       {children}
     </button>
   )

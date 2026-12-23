@@ -48,9 +48,11 @@
   }
   button.aina-date-button {
     cursor: pointer;
-    &:hover {
-      background: var(--aina-hover);
-      color: var(--aina-icon-strong);
+    @media (hover: hover) and (pointer: fine) {
+      &:hover:not(:disabled) {
+        background: var(--aina-hover);
+        color: var(--aina-ink);
+      }
     }
     &:disabled {
       background: transparent;
@@ -135,8 +137,10 @@
       width: 16px;
       height: 16px;
     }
-    &:hover:not(:disabled, [aria-disabled="true"]) {
-      background: var(--aina-hover);
+    @media (hover: hover) and (pointer: fine) {
+      &:hover:not(:disabled, [aria-disabled="true"]) {
+        background: var(--aina-hover);
+      }
     }
     &:is(:disabled, [aria-disabled="true"]) {
       color: var(--aina-line-strong);
@@ -162,7 +166,7 @@
     /* Today wears a ring, the chosen day a filled ground: told apart by shape, not only by colour. */
     &[data-today] {
       box-shadow: inset 0 0 0 1.5px var(--aina-accent);
-      font-weight: 700;
+      font-weight: 600;
     }
     &:focus-visible {
       outline: 2px solid var(--aina-accent);
@@ -171,7 +175,7 @@
     &[data-selected] {
       background: var(--aina-accent);
       color: var(--aina-accent-ink);
-      font-weight: 700;
+      font-weight: 600;
     }
     &[data-selected][data-today] {
       box-shadow:

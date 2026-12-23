@@ -31,7 +31,7 @@ description: APP 的畫面怎麼做：有哪些元件、版面怎麼排、每個
 | 狀態 | 怎麼做 |
 |---|---|
 | 讀取中 | `data` 是 `null` 而且沒有 `error`，放 `Loading` |
-| 空白 | `EmptyState` 說這裡會有什麼。能寫入的人附上第一步 |
+| 空白 | `EmptyState`：一句話說還沒有什麼，不放插圖、不解釋功能。能寫入的人附上第一步的按鈕 |
 | 讀取失敗 | `Notice` 顯示 `error.message`。它是寫給人看的中文 |
 | 儲存中 | `Form` 的 `onSubmit` 回傳 Promise，做完之前不會送出第二次。其他按鈕用 `busy` |
 | 儲存失敗 | 表單裡用 `Notice` 顯示 `message`，不關對話框，輸入的內容留著。清單上的動作用 `toast()` |

@@ -13,7 +13,7 @@ export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 type ButtonLook = {
   /** primary 一個畫面只放一個。subtle 和 ghost 給次要的動作。 */
   variant?: 'default' | 'primary' | 'subtle' | 'ghost'
-  /** 刪除這類動作，字用紅色。 */
+  /** 刪除這類動作，字用紅色。紅底只有 ConfirmDialog 最後那個按鈕用。 */
   danger?: boolean
   small?: boolean
   /** 和外框同寬，手機的主要動作常用。 */
@@ -21,7 +21,7 @@ type ButtonLook = {
 }
 export type ButtonProps = ComponentProps<'button'> &
   ButtonLook & {
-    /** 正在做：轉圈圈，再按沒有反應，焦點還在。 */
+    /** 正在做：前面轉圈，再按沒有反應，焦點還在，不會變窄。字也換掉，例如「儲存中」。 */
     busy?: boolean
   }
 export type ButtonLinkProps = ComponentProps<'a'> & ButtonLook
@@ -98,7 +98,7 @@ type Opening = {
 export type DialogProps = Opening & {
   title: ReactNode
   description?: ReactNode
-  /** 640px，預設 440px。 */
+  /** 760px，預設 560px。手機都是由下往上的面板。 */
   wide?: boolean
   /** 內容。最後放一個 <Inline end>，裡面是 DialogClose 和主要的按鈕。 */
   children: ReactNode
@@ -250,7 +250,7 @@ export type NoticeProps = {
   action?: ReactNode
 }
 export type EmptyStateProps = {
-  icon?: ReactNode
+  /** 一句話，例如「還沒有花費」。 */
   title: ReactNode
   /** 接下來可以做什麼。 */
   children?: ReactNode
@@ -314,7 +314,7 @@ export interface Ui {
    * @example <Grid><Stat label="總花費" value={12800} format="money" /><Stat label="天數" value={4} /></Grid> */
   Grid(props: GridProps): ReactElement
 
-  /** 實心圖示，代表一個東西：分類、地點、空狀態。按鈕和動作用 lucide-react。
+  /** 實心圖示，代表一個東西：分類、地點、清單的一列。按鈕和動作用 lucide-react。
    * @example <AinaIcon name="map-point" /> */
   AinaIcon(props: AinaIconProps): ReactElement | null
   /** 按鈕。圖示直接放在字前面。
@@ -348,7 +348,7 @@ export interface Ui {
   /** 核取，旁邊有字。
    * @example <Checkbox name="paid">已付款</Checkbox> */
   Checkbox(props: CheckboxProps): ReactElement
-  /** 開關，按了馬上生效的設定用。要送出才算的用 Checkbox。
+  /** 開關，「開啟」「允許」這類按了馬上生效的設定用，字在右邊。要和表單一起送出的用 Checkbox。
    * @example <Switch defaultChecked onChange={(e) => console.log(e.currentTarget.checked)}>每天提醒</Switch> */
   Switch(props: CheckboxProps): ReactElement
   /** 二到五個選一個，全部看得到。更多就用 Select。
@@ -358,7 +358,7 @@ export interface Ui {
    * @example <FileDrop accept=".csv" onFiles={([file]) => console.log(file?.name)} /> */
   FileDrop(props: FileDropProps): ReactElement
 
-  /** 對話框：新增、編輯這類要專心做的事。
+  /** 對話框：新增、編輯這類要專心做的事。右上角已經有關閉，最後那排按鈕捲動時會留在下面。
    * @example <Dialog trigger={<Button>新增</Button>} title="新增花費">…<Inline end><DialogClose>取消</DialogClose></Inline></Dialog> */
   Dialog(props: DialogProps): ReactElement
   DialogClose(props: ButtonProps): ReactElement
@@ -417,7 +417,7 @@ export interface Ui {
   /** 讀取中。很快就好的話不會閃出來。
    * @example <Loading /> */
   Loading(props: { children?: ReactNode }): ReactElement
-  /** 還沒有內容時的畫面，說明接下來做什麼。
-   * @example <EmptyState icon={<Wallet />} title="還沒有花費" action={<Button>新增</Button>}>記下第一筆。</EmptyState> */
+  /** 還沒有內容時，放在內容會出現的地方：一句話，加上第一步的按鈕。
+   * @example <EmptyState title="還沒有花費" action={<Button><Plus />記一筆</Button>} /> */
   EmptyState(props: EmptyStateProps): ReactElement
 }

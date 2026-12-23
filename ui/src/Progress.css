@@ -1,0 +1,55 @@
+@layer aina {
+  .aina-progress {
+    display: grid;
+    gap: 6px;
+    font-size: var(--aina-text-control);
+  }
+  .aina-progress-text {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+    & > :first-child {
+      flex: 1;
+    }
+    & > :last-child {
+      color: var(--aina-ink-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    & > strong {
+      font-weight: 600;
+      color: var(--aina-danger);
+    }
+  }
+  .aina-progress-track {
+    height: 6px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--aina-line);
+    forced-color-adjust: none;
+    & > div {
+      height: 100%;
+      border-radius: inherit;
+      background: var(--aina-accent);
+      transition: width 200ms linear;
+    }
+    [data-over] > & > div {
+      background: var(--aina-danger);
+    }
+    &:not([aria-valuenow]) > div {
+      width: 30%;
+      animation: aina-slide 1.4s ease-in-out infinite alternate;
+    }
+    @media (forced-colors: active) {
+      background: Canvas;
+      outline: 1px solid CanvasText;
+      & > div {
+        background: Highlight;
+      }
+    }
+  }
+  @keyframes aina-slide {
+    to {
+      translate: 233% 0;
+    }
+  }
+}

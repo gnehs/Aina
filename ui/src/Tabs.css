@@ -1,0 +1,60 @@
+@layer aina {
+  .aina-tabs {
+    display: flex;
+    gap: 2px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid var(--aina-line);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .aina-tab {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--aina-radius-s) var(--aina-radius-s) 0 0;
+    background: transparent;
+    color: var(--aina-ink-muted);
+    font: 400 var(--aina-text-control) / 1.6 var(--aina-font);
+    cursor: pointer;
+
+    & svg {
+      flex: none;
+      width: 16px;
+      height: 16px;
+      stroke-width: 1.75;
+      color: var(--aina-icon);
+    }
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+    &[aria-selected="true"] {
+      color: var(--aina-ink);
+      font-weight: 600;
+      & svg {
+        color: var(--aina-accent);
+      }
+      /* A border, so it still shows where colors are forced. */
+      &::after {
+        content: "";
+        position: absolute;
+        inset-inline: 8px;
+        inset-block-end: 0;
+        border-block-end: 2px solid var(--aina-accent);
+      }
+    }
+    @media (hover: hover) and (pointer: fine) {
+      &:hover:not([aria-selected="true"]) {
+        background: var(--aina-hover);
+      }
+    }
+    @media (pointer: coarse) {
+      min-height: 44px;
+    }
+  }
+}

@@ -1,12 +1,11 @@
 import './base.css'
 import './Chart.css'
-import ChartColumn from 'lucide-react/icons/chart-column'
-import Table2 from 'lucide-react/icons/table-2'
 import { type ReactNode, useCallback, useId, useState } from 'react'
 import { IconButton } from './Button'
 import { fullLabel, type Points, read } from './chart-data'
 import { Loading } from './Data'
 import { formatNumber } from './format'
+import { Bars, Grid } from './glyphs'
 import { Table } from './Table'
 import { text } from './text'
 import type { ChartProps } from './types'
@@ -73,7 +72,7 @@ export function ChartFrame({
             label={asTable ? text.chart.asChart : text.chart.asTable}
             onClick={() => setAsTable(!asTable)}
           >
-            {asTable ? <ChartColumn /> : <Table2 />}
+            {asTable ? <Bars /> : <Grid />}
           </IconButton>
         ) : null}
       </figcaption>

@@ -13,9 +13,8 @@ import {
   CalendarWeekdays,
   CalendarWeeks,
 } from '@ui-sdk/react/calendar'
-import ChevronLeft from 'lucide-react/icons/chevron-left'
-import ChevronRight from 'lucide-react/icons/chevron-right'
 import { useState } from 'react'
+import { ArrowLeft, ArrowRight } from '../glyphs'
 import { keepEscapeToTheList } from '../select-escape'
 import { text } from '../text'
 import { localDay, within } from './day'
@@ -72,7 +71,7 @@ export function DateCalendar({ value, min, max, onPick, again }: DateCalendarPro
     >
       <div className="aina-calendar-head">
         <CalendarPrevious className="aina-calendar-step" aria-label={t.previousMonth}>
-          <ChevronLeft aria-hidden="true" />
+          <ArrowLeft />
         </CalendarPrevious>
         <CalendarHeading className="aina-calendar-said" />
         <span className="aina-calendar-jump">
@@ -107,7 +106,7 @@ export function DateCalendar({ value, min, max, onPick, again }: DateCalendarPro
           </select>
         </span>
         <CalendarNext className="aina-calendar-step" aria-label={t.nextMonth}>
-          <ChevronRight aria-hidden="true" />
+          <ArrowRight />
         </CalendarNext>
       </div>
       <CalendarGrid>

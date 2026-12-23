@@ -7,6 +7,7 @@
   .aina-field {
     display: grid;
     gap: 6px;
+    align-content: start;
     min-width: 0;
     margin: 0;
     padding: 0;
@@ -17,27 +18,45 @@
     padding: 0;
     font-size: var(--aina-text-small);
     font-weight: 500;
-    color: var(--aina-ink-muted);
+    color: var(--aina-ink);
   }
   .aina-hint {
     margin: 0;
-    font-size: var(--aina-text-tiny);
+    font-size: var(--aina-text-small);
+    line-height: 1.5;
     color: var(--aina-ink-muted);
   }
   .aina-error {
     margin: 0;
     font-size: var(--aina-text-small);
+    line-height: 1.5;
     color: var(--aina-danger);
+    /* The words are the message; the mark is for the eye, and is not read out. */
+    &:not(:empty)::before {
+      content: "!" / "";
+      display: inline-grid;
+      place-items: center;
+      width: 14px;
+      height: 14px;
+      margin-inline-end: 6px;
+      border-radius: 50%;
+      background: var(--aina-danger);
+      color: var(--aina-danger-ink);
+      font-size: 10px;
+      font-weight: 600;
+      line-height: 1;
+      vertical-align: 1px;
+    }
   }
 
   .aina-input {
     display: block;
     width: 100%;
     min-width: 0;
-    min-height: 34px;
-    padding: 0 10px;
-    border: 1px solid var(--aina-line-strong);
-    border-radius: var(--aina-radius-s);
+    min-height: 38px;
+    padding: 0 12px;
+    border: 1px solid var(--aina-line-control);
+    border-radius: var(--aina-radius-m);
     background-color: var(--aina-paper);
     color: var(--aina-ink);
     /* 16px where fingers are: iOS zooms the page into a smaller field. */
@@ -57,14 +76,15 @@
       border-color: var(--aina-danger);
     }
     &:disabled {
+      border-color: var(--aina-line);
       background-color: var(--aina-paper-side);
-      color: var(--aina-ink-muted);
+      color: var(--aina-ink-subtle);
     }
     @media (pointer: fine) {
       font-size: var(--aina-text-control);
     }
     @media (pointer: coarse) {
-      min-height: 42px;
+      min-height: 44px;
     }
   }
   .aina-inline > .aina-input {
@@ -75,17 +95,22 @@
     width: auto;
     max-width: min(100%, 24ch);
   }
+  .aina-select {
+    align-content: center;
+    /* The arrow (select.css). */
+    padding-inline-end: 28px;
+  }
   .aina-textarea {
-    padding-block: 6px;
+    padding-block: 8px;
     resize: vertical;
     field-sizing: content;
-    min-height: calc(var(--aina-rows, 3) * 1.6em + 14px);
+    min-height: calc(var(--aina-rows, 3) * 1.6em + 18px);
     max-height: 60dvh;
   }
   .aina-check {
     display: flex;
     align-items: flex-start;
-    gap: 8px;
+    gap: 10px;
     font-size: var(--aina-text-control);
     cursor: pointer;
 
@@ -106,48 +131,81 @@
       padding-block: 9px;
     }
   }
-  .aina-check > .aina-switch {
+  /* The ground is the state, and so is the side the knob is on: never the color alone. */
+  .aina-switch {
     appearance: none;
     position: relative;
-    width: 34px;
-    height: 20px;
-    margin-top: 1px;
-    border: 1px solid var(--aina-icon);
+    flex: none;
+    box-sizing: border-box;
+    width: 38px;
+    height: 23px;
+    margin: 0;
+    border: 0;
     border-radius: 999px;
     background: var(--aina-icon);
-    cursor: inherit;
-    transition: background-color 120ms ease;
+    cursor: pointer;
+    transition: background-color 160ms ease;
 
     &::before {
       content: "";
       position: absolute;
-      inset-block: 2px;
-      inset-inline-start: 2px;
-      width: 14px;
+      inset-block: 3px;
+      inset-inline-start: 3px;
+      width: 17px;
       border-radius: 50%;
       background: #ffffff;
-      transition: translate 160ms var(--aina-ease-out);
+      box-shadow: 0 1px 2px rgb(12 24 16 / 0.2);
+      transition: translate 160ms var(--aina-ease-in-out);
     }
     &:checked {
-      border-color: var(--aina-accent);
       background: var(--aina-accent);
       &::before {
-        translate: 14px 0;
+        translate: 15px 0;
         background: var(--aina-accent-ink);
       }
     }
+    @media (hover: hover) and (pointer: fine) {
+      &:hover:not(:disabled) {
+        background: var(--aina-icon-strong);
+      }
+      &:checked:hover:not(:disabled) {
+        background: color-mix(in oklab, var(--aina-accent) 88%, var(--aina-ink));
+      }
+    }
     &:disabled {
-      border-color: var(--aina-line-strong);
       background: var(--aina-line-strong);
+      cursor: default;
+      &::before {
+        background: var(--aina-paper-side);
+        box-shadow: none;
+      }
+    }
+    @media (pointer: coarse) {
+      &::after {
+        content: "";
+        position: absolute;
+        inset: -11px -4px;
+      }
     }
     @media (forced-colors: active) {
+      border: 1px solid ButtonText;
       &::before {
-        background: CanvasText;
+        inset-block: 2px;
+        inset-inline-start: 2px;
+        background: ButtonText;
       }
       &:checked::before {
         background: Highlight;
       }
     }
+    @media (prefers-reduced-motion: reduce) {
+      &::before {
+        transition: none;
+      }
+    }
+  }
+  .aina-check > .aina-switch {
+    margin-top: 0;
   }
 
   .aina-choices {

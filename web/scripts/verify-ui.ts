@@ -458,12 +458,12 @@ async function gallery(browser: Browser) {
     const paper = (frame: Frame) => frame.evaluate(() => getComputedStyle(document.body).backgroundColor)
     assert((await paper(await show(plain, 'buttons'))) === 'rgb(255, 255, 255)', 'not light with the system')
     const dark = await paper(await show(plain, 'buttons', 'dark'))
-    assert(dark === 'rgb(25, 25, 25)', `${dark} inside a dark frame`)
+    assert(dark === 'rgb(23, 29, 25)', `${dark} inside a dark frame`)
     const frame = await show(plain, 'buttons')
     await frame.evaluate(() => {
       document.documentElement.dataset.ainaScheme = 'dark'
     })
-    assert((await paper(frame)) === 'rgb(25, 25, 25)', 'the attribute does not switch it')
+    assert((await paper(frame)) === 'rgb(23, 29, 25)', 'the attribute does not switch it')
     await plain.context().close()
   })
 

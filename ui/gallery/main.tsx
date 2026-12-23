@@ -50,6 +50,7 @@ import {
   CalendarDays,
   ChartColumn,
   Ellipsis,
+  Layers,
   LayoutDashboard,
   ListIcon,
   type LucideIcon,
@@ -60,11 +61,11 @@ import {
   Plus,
   SquarePen,
   Trash2,
-  Wallet,
 } from 'lucide-react'
-import { type ComponentType, useState } from 'react'
+import { type ComponentType, Fragment, type ReactNode, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Budget } from '../examples/budget'
+import './gallery.css'
 
 const tones: readonly Tone[] = ['neutral', 'accent', 'success', 'warning', 'danger']
 
@@ -527,7 +528,7 @@ function Data() {
               公車
             </Button>
           </Inline>
-          <EmptyState icon={<Wallet />} title="還沒有花費" action={<Button variant="primary">新增</Button>}>
+          <EmptyState title="還沒有花費" action={<Button variant="primary">新增</Button>}>
             記下第一筆，這裡會算出總共花了多少。
           </EmptyState>
         </Stack>
@@ -653,8 +654,193 @@ function Charts() {
   )
 }
 
+const looks = [
+  ['平常', undefined],
+  ['滑過', 'hover'],
+  ['按下', 'hover active'],
+  ['焦點', 'focus-visible'],
+] as const
+
+/** Every look side by side, held still by data-see (plugins.ts). The same names stand in the first column. */
+function States() {
+  const rows: readonly [string, (look: { 'data-see'?: string }) => ReactNode, ReactNode][] = [
+    [
+      '主要',
+      (look) => (
+        <Button variant="primary" {...look}>
+          上線
+        </Button>
+      ),
+      <Button variant="primary" disabled key="off">
+        上線
+      </Button>,
+    ],
+    [
+      '一般',
+      (look) => (
+        <Button {...look}>
+          <Pencil />
+          改名
+        </Button>
+      ),
+      <Button disabled key="off">
+        <Pencil />
+        改名
+      </Button>,
+    ],
+    [
+      '次要',
+      (look) => (
+        <Button variant="subtle" {...look}>
+          匯出
+        </Button>
+      ),
+      <Button variant="subtle" disabled key="off">
+        匯出
+      </Button>,
+    ],
+    [
+      '沒有框',
+      (look) => (
+        <Button variant="ghost" {...look}>
+          取消
+        </Button>
+      ),
+      <Button variant="ghost" disabled key="off">
+        取消
+      </Button>,
+    ],
+    [
+      '危險',
+      (look) => (
+        <Button danger {...look}>
+          刪除
+        </Button>
+      ),
+      <Button danger disabled key="off">
+        刪除
+      </Button>,
+    ],
+    [
+      '確認時的危險',
+      (look) => (
+        <Button variant="primary" danger {...look}>
+          刪除
+        </Button>
+      ),
+      <Button variant="primary" danger disabled key="off">
+        刪除
+      </Button>,
+    ],
+    [
+      '圖示',
+      (look) => (
+        <IconButton label="更多" {...look}>
+          <Ellipsis />
+        </IconButton>
+      ),
+      <IconButton label="更多，停用" disabled key="off">
+        <Ellipsis />
+      </IconButton>,
+    ],
+    [
+      '開關，關',
+      (look) => <Switch {...look}>每天提醒</Switch>,
+      <Switch disabled key="off">
+        每天提醒
+      </Switch>,
+    ],
+    [
+      '開關，開',
+      (look) => (
+        <Switch defaultChecked {...look}>
+          每天提醒
+        </Switch>
+      ),
+      <Switch defaultChecked disabled key="off">
+        每天提醒
+      </Switch>,
+    ],
+    [
+      '核取',
+      (look) => (
+        <Checkbox defaultChecked {...look}>
+          餐飲
+        </Checkbox>
+      ),
+      <Checkbox defaultChecked disabled key="off">
+        餐飲
+      </Checkbox>,
+    ],
+    [
+      '輸入框',
+      (look) => <Input aria-label="名稱" defaultValue="京都" {...look} />,
+      <Input aria-label="名稱，停用" defaultValue="京都" disabled key="off" />,
+    ],
+    [
+      '選單',
+      (look) => (
+        <Select aria-label="類別" {...look}>
+          <option>餐飲</option>
+        </Select>
+      ),
+      <Select aria-label="類別，停用" disabled key="off">
+        <option>餐飲</option>
+      </Select>,
+    ],
+  ]
+  return (
+    <>
+      {(['paper', 'side', 'raised'] as const).map((on) => (
+        <Section key={on} title={{ paper: '在紙上', side: '在桌面上', raised: '在浮起來的面上' }[on]}>
+          <div className="states" data-aina-on={on}>
+            <span />
+            {[...looks.map(([name]) => name), '停用'].map((name) => (
+              <span key={name} className="aina-meta">
+                {name}
+              </span>
+            ))}
+            {rows.map(([name, draw, off]) => (
+              <Fragment key={name}>
+                <span className="aina-meta">{name}</span>
+                {looks.map(([look, see]) => (
+                  <div key={look}>{draw({ 'data-see': see })}</div>
+                ))}
+                <div>{off}</div>
+              </Fragment>
+            ))}
+          </div>
+        </Section>
+      ))}
+      <Section title="錯誤和執行中">
+        <Grid size="large">
+          <Field label="網址" error="這個名稱有人用了">
+            <Input defaultValue="kyoto" />
+          </Field>
+          <Field label="給誰看" hint="之後可以在分享裡改">
+            <Input placeholder="寫名字" />
+          </Field>
+          <Inline>
+            <Button variant="primary" busy>
+              上線中
+            </Button>
+            <Button busy>
+              <Plus />
+              新增中
+            </Button>
+            <Button small busy>
+              讀取中
+            </Button>
+          </Inline>
+        </Grid>
+      </Section>
+    </>
+  )
+}
+
 const pages: Record<string, { name: string; icon: LucideIcon; body: ComponentType }> = {
   buttons: { name: '按鈕和浮層', icon: MousePointerClick, body: Buttons },
+  states: { name: '每種狀態', icon: Layers, body: States },
   fields: { name: '表單', icon: SquarePen, body: Fields },
   dates: { name: '日期', icon: CalendarDays, body: Dates },
   data: { name: '資料和狀態', icon: ListIcon, body: Data },

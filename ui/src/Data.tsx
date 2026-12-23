@@ -1,7 +1,7 @@
 import './base.css'
 import './Data.css'
-import LoaderCircle from 'lucide-react/icons/loader-circle'
 import type { ReactNode } from 'react'
+import { Spinner } from './glyphs'
 import { text } from './text'
 import type { BadgeProps, CardProps, EmptyStateProps, ListItemProps, ListProps, NoticeProps } from './types'
 
@@ -71,16 +71,15 @@ export function Notice({ tone = 'neutral', title, children, action }: NoticeProp
 export function Loading({ children = text.loading }: { children?: ReactNode }) {
   return (
     <div className="aina-loading" role="status">
-      <LoaderCircle className="aina-spin" />
+      <Spinner />
       {children}
     </div>
   )
 }
 
-export function EmptyState({ icon, title, children, action }: EmptyStateProps) {
+export function EmptyState({ title, children, action }: EmptyStateProps) {
   return (
     <div className="aina-empty">
-      {icon ? <span className="aina-empty-icon">{icon}</span> : null}
       <h2 className="aina-heading">{title}</h2>
       {children ? <div>{children}</div> : null}
       {action}

@@ -3,11 +3,11 @@ import '../Field.css'
 import '../Overlay.css'
 import './date.css'
 import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover'
-import CalendarIcon from 'lucide-react/icons/calendar'
 import { type KeyboardEvent, type MouseEvent, useRef, useState } from 'react'
 import { Button } from '../Button'
 import { Control } from '../control'
 import { cx } from '../cx'
+import { Calendar } from '../glyphs'
 import { text } from '../text'
 import type { DateInputProps } from '../types'
 import { useCoarse } from './coarse'
@@ -79,7 +79,7 @@ export function DateInput({ time, className, onClick, onKeyDown, ...rest }: Date
       </Control>
       {coarse ? (
         <span className="aina-date-button" aria-hidden="true">
-          <CalendarIcon />
+          <Calendar />
         </span>
       ) : (
         <Popover open={open} onOpenChange={show}>
@@ -90,7 +90,7 @@ export function DateInput({ time, className, onClick, onKeyDown, ...rest }: Date
             title={t.open}
             disabled={rest.disabled || rest.readOnly}
           >
-            <CalendarIcon aria-hidden="true" />
+            <Calendar />
           </PopoverTrigger>
           <PopoverContent
             className="aina-popover aina-date-popup"

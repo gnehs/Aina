@@ -40,7 +40,7 @@ Aina 還沒有的只有 `Switch` 和儀表板那幾個，用現成的變數畫�
 
 **核取和單選的外觀自己畫，行為還是原生的**（2026-12-23）。樣式只有 `ui/src/check.css` 一份：`appearance: none` 加 CSS，不用圖片也不用 JS，鍵盤、表單、讀屏和 label 照舊。它套在 `.aina-box`，以及 `<html data-aina-controls>` 底下所有原生的核取和單選。只有 Aina 自己的頁面標這個屬性，所以直接寫 `<input type="checkbox">` 就是這個樣子，APP 自己寫的 input 不受影響，Univer 的元件也跳過。所有 selector 的權重都是零，畫面要改大小或位置時直接寫就蓋得過。
 
-- 未選的框線用 `--aina-icon`，不是 `Input` 的 `--aina-line-strong`：後者對白底只有 1.5:1，看不到框在哪裡。`--aina-icon` 淺色 3.5:1、深色 5.3:1。
+- 未選的框線用 `--aina-icon`，不是裝飾用的 `--aina-line-strong`：後者對白底只有 1.5:1，看不到框在哪裡。`--aina-icon` 淺色 3.8:1、深色 5.8:1。輸入框和下拉選單的框線用 `--aina-line-control`，淺色 3.5:1、深色 3.8:1。
 - 停用時未選是淡框淡底，已選是 `--aina-ink-subtle` 實心，兩種分得出來。
 - 手機上框還是 18px，按得到的範圍用看不見的 `::after` 撐到 32px。
 
@@ -106,17 +106,17 @@ Aina 還沒有的只有 `Switch` 和儀表板那幾個，用現成的變數畫�
 
 ## 大小
 
-真的用平台的建置量出來的，gzip 之後。只有 React 的 APP 是 70 KB。
+真的用平台的建置量出來的，gzip 之後。只有 React 的 APP 是 71 KB。2026-12-23 換外觀後重量。
 
 | 用到 | 程式多 | 樣式 |
 |---|---|---|
-| `Button` | 1.7 KB | 1.7 KB |
-| `Page`、`Button`、一個圖示 | 1.9 KB | 2.3 KB |
-| `Stat`、`Progress` 和兩種圖 | 8.2 KB | 4.0 KB |
-| 全部的表單欄位 | 18 KB | |
-| `toast()` | 35 KB | |
-| `Dialog` | 57 KB | |
-| 全部元件 | 121 KB | 5.7 KB |
+| `Button` | 0.5 KB | 2.1 KB |
+| `Page`、`Button`、一個圖示 | 2.1 KB | 2.7 KB |
+| `Stat`、`Progress` 和兩種圖 | 8.0 KB | 4.2 KB |
+| 日期以外的表單欄位 | 30 KB | 4.0 KB |
+| `toast()` | 35 KB | 3.3 KB |
+| `Dialog` | 58 KB | 3.3 KB |
+| 全部元件，包括日期 | 132 KB | 8.1 KB |
 
 浮層的大小來自 `@ui-sdk/react`。esbuild 會把沒用到的元件的樣式也打包進去，所以平台先把 `@aina/ui` 和 `lucide-react` 的進入點縮成 APP 提到的名稱。這也讓名稱寫錯變成建置錯誤，而不是打開才壞。
 
@@ -159,16 +159,11 @@ APP 不自己決定，跟著 Aina。
 
 ## Aina 自己的介面
 
-設計變數搬到 `ui/src/tokens.css`，`index.css` 用原本的名字指過去（`--ink: var(--aina-ink)`），畫面一個像素都不變。這一輪改用元件的是 `NewProjectDialog`、`LoginPage` 的表單、`ExportDialog`。
+所有畫面都直接用 `--aina-` 的變數，按鈕、欄位、對話框、選單、浮出面板、通知和說明條都用 `@aina/ui` 的樣式（2026-12-23）。`index.css` 裡指向舊名字的那一段和重複的 `.button`、`.input`、`.dialog*`、`.menu*`、`.popover*`、`.toast*` 都刪了，沒有留別名。
 
-其他畫面等目前的工作都併入後再搬。順序是先搬獨立、重複多的，再搬大的：
+只有 Aina 用、APP 用不到的元件在 `web/src/ui/parts/`：頭貼、「請你決定」、AI 夥伴修改的旁註、設定列、載入中的灰塊。它們的嫩葉色和灰框也在那裡，不寫進元件目錄。展示頁是 `bun run --cwd web gallery`。
 
-1. **設定視窗和分享對話框**（`ui/settings/`、`ui/share/`）。幾乎都是 `Field`、`Button`、`List`、`Badge`、`Checkbox`。搬完刪掉 `auth.css` 的 `.item*`、`.badge`、`.check-row`、`.notice-box`、`.select`、`.field-hint`。
-2. **對話框和確認**（`TimeMachine`、`RecentChanges`、`ResetNotice`、`files/dialogs`、`kinds/app`、`database/dialogs`）。搬完刪掉 `.dialog*`、`.form`、`.field*`、`.choice*`。
-3. **選單和浮出面板**（`RowMenu`、`IconPicker`、`database/menus`、`browser`）。要先讓 `Menu` 收外部的 controller。搬完刪掉 `.menu*`、`.popover*`。
-4. **通知和提示**（`Toasts`、`Sidebar` 的 `Tooltip`）。搬完刪掉 `.toast*`、`.tooltip`。
-5. **按鈕和圖示按鈕**，剩下的全部一次換掉。搬完刪掉 `.button`、`.icon-button`、`.input`。
-6. **變數**。所有畫面都用 `--aina-` 之後，刪掉 `index.css` 開頭那一段指向，再把剩下的標籤規則收進自己的 layer，拿掉 `:where(:not([class*="aina-"]))`。
+還沒搬的，由改那個畫面的人一起換：`auth.css` 的 `.item*`、`.badge`、`.check-row`、`.notice-box`、`.choice*`，以及 `Sidebar` 的 `.tooltip`。
 
 每一步都在同一個 commit 刪掉舊樣式，不留兩套。側邊欄的樹、標題列、命令面板、試算表、資料庫格子和編輯器是 Aina 才有的東西，不放進 `@aina/ui`。
 
