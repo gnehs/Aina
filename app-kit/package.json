@@ -1,6 +1,7 @@
 {
   "name": "@aina/app-kit",
   "private": true,
+  "license": "MIT",
   "description": "What the code of APPs is written with inside the terminal, without a network. React as in sdk/package.json, the icons as in ui/package.json.",
   "dependencies": {
     "@aina/sdk": "workspace:*",
