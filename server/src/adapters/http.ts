@@ -44,6 +44,7 @@ import { text } from '../core/text'
 import type { LinkVisitor } from '../core/visitor'
 import type { Registry } from '../registry'
 import { type AppSite, isAppPath } from './apps'
+import { receiveAvatar } from './avatar-upload'
 import { bodyLimit, withinBodyLimit } from './body'
 import { contentPolicy, createFileRoutes, fileNotFound, fileResponse, linkGone } from './files'
 import { gitLoginRequired } from './git'
@@ -208,7 +209,7 @@ export function createHttpApp(deps: {
   /** The address SCIM resources name themselves by. */
   siteUrl: () => string
   files: Files['web']
-  avatars: Pick<Avatars, 'serve'>
+  avatars: Pick<Avatars, 'serve' | 'receive'>
   exports: Exports['web']
   /** The apps agents write, under /app/ (adapters/apps.ts). */
   apps: AppSite
@@ -392,7 +393,7 @@ export function createHttpApp(deps: {
     // Neither of these goes by a cookie: a token somebody has to hand over, and the secret in an address.
     if (
       h.get('origin') !== 'null' &&
-      (h.has('authorization') || /^\/api\/(files|exports)\/(get|put)\//.test(c.req.path))
+      (h.has('authorization') || /^\/api\/(files|exports|avatars)\/(get|put)\//.test(c.req.path))
     ) {
       return next()
     }
@@ -410,7 +411,7 @@ export function createHttpApp(deps: {
   app.use('*', async (c, next) => {
     const request = c.req.raw
     if (request.method === 'GET' || request.method === 'HEAD' || request.headers.has('authorization')) return next()
-    if (request.method === 'PUT' && c.req.path.startsWith('/api/files/put/')) return next()
+    if (request.method === 'PUT' && /^\/api\/(files|avatars)\/put\//.test(c.req.path)) return next()
     if (forAgents.has(c.req.path) && !request.headers.has('origin')) return next()
     if (request.method === 'POST' && c.req.path.startsWith('/hooks/')) return next()
     return originAllowed(request) ? next() : failure('bad_origin', text.errors.badOrigin, 403)
@@ -769,6 +770,7 @@ export function createHttpApp(deps: {
     c.header('vary', 'Cookie, Authorization')
     return c.body(new Uint8Array(webp))
   })
+  app.put('/api/avatars/put/:secret', (c) => receiveAvatar(deps.avatars, c.req.raw, c.req.param('secret')))
   app.get('/api/terminal/live/:projectId', (c) => live(c, (s, id) => openTerminalLive(deps.terminal, s, id)))
 
   app.all('/mcp', async (c) => {

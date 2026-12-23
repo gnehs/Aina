@@ -10,12 +10,30 @@ const cell = (of: AvatarOf) => {
 
 /** The part of aina.db for avatars: the one each person, each agent and each of its personas has now. */
 export function createAvatarTable(db: Db) {
+  /** How many times each one's picture has been claimed, by this process. */
+  const turns = new Map<string, number>()
+  /**
+   * Says that a newer picture, or none, is on its way for this one. The answer tells the caller, later,
+   * whether it is still the newest to say so.
+   */
+  const claim = (of: AvatarOf): (() => boolean) => {
+    const [, id] = cell(of)
+    const turn = (turns.get(id) ?? 0) + 1
+    turns.set(id, turn)
+    return () => turns.get(id) === turn
+  }
   const remove = (of: AvatarOf): boolean => {
+    claim(of)
     const [column, id] = cell(of)
     return db.run(`DELETE FROM avatars WHERE ${column} = ?`, [id]).changes > 0
   }
   return {
+    claim,
     remove,
+    of(who: AvatarOf): Uint8Array | null {
+      const [column, id] = cell(who)
+      return db.get<{ webp: Uint8Array }>(`SELECT webp FROM avatars WHERE ${column} = ?`, [id])?.webp ?? null
+    },
     /** Replaces the one there was. */
     set(of: AvatarOf, a: { readonly hash: string; readonly webp: Uint8Array; readonly at: string }): void {
       const [column, id] = cell(of)

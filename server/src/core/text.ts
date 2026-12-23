@@ -336,13 +336,21 @@ export const text = {
         '好幾個 AI 夥伴共用這條連線時（例如同一個平台上的多個 bot），登記你自己的名字，人才分得出是誰做的。登記過的名字再登記一次沒關係。只有你一個用這條連線時不用',
       remove: '移除一條連線底下的 AI 夥伴',
       removeAvatar: '移除一條連線底下的 AI 夥伴的頭貼',
+      whoami:
+        '看你是哪一條連線、底下用 introduce 登記過哪些名字、各自有沒有頭貼。給 name 會附上那張頭貼的圖；連線和某個登記的名字同名時，connection: true 看連線自己的。',
     },
   },
   avatars: {
+    uploadNote:
+      '用 PUT 把圖片檔原樣送到 url，回應 ok 就換好了。網址本身就是密鑰，只能用一次，不要印出來或寫進紀錄。之後用 whoami 加上你的名字看圖',
+    uploaded: '頭貼換好了。用 whoami 加上你的名字可以看圖',
+    superseded: '這張沒有存：在它處理完之前，頭貼又換過、移除或要了新的上傳網址',
+    uploadBusy: '同時在傳的圖太多，這張沒有收，網址也已經作廢。等一下再用 set_avatar 重新拿網址',
+    uploadSlow: '圖沒有完整傳到，頭貼沒換，網址已經作廢。要再傳就用 set_avatar 重新拿網址',
     actions: {
       setOwn: '換掉或移除自己的頭貼',
       setAgent:
-        '設定你自己的頭貼，人看到你的名字時旁邊就是這張圖。先用 create_upload_url 把一張 PNG、JPEG 或 WebP 放進檔案庫，再把 projectId 和 fileId 給這個工具；image 給 null 是移除。圖會裁成中間的正方形、縮成 256×256、顯示成圓形，背景透明的圖四周會留白。Aina 存的是重新做的圖，設好之後檔案庫裡那個檔案可以刪掉。',
+        '設定你自己的頭貼。image 給 "upload" 拿一次性的上傳網址，用 PUT 把一張 PNG、JPEG 或 WebP 原樣送上去就換好；圖已經在檔案庫裡就給 { projectId, fileId }；null 是移除。預設裁正中間的正方形，顯示成圓形；主體不在中間時用 focus：x、y 是正方形中心在寬高的幾分之幾，zoom 是放大幾倍。',
       removeAgent: '移除自己的 AI 夥伴的頭貼',
     },
     unreadable: {
@@ -1149,6 +1157,7 @@ export const text = {
       search: '搜尋',
       read_skill: '讀做法說明',
       set_avatar: '換頭貼',
+      whoami: '看我是誰',
       introduce: '登記名字',
       read_sheet: '讀取試算表',
       edit_sheet: '寫入試算表',

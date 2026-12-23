@@ -359,6 +359,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       return taken.ok ? null : taken.retryAfterMs
     },
     now,
+    siteUrl,
+    resume: (grantee) => resumeSession(aina, grantee, now()),
   })
   const exported = createExports({
     aina,

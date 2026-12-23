@@ -200,28 +200,55 @@ try {
     assert((await shown(page)) !== before, 'the picture is the same')
   })
 
-  await step(page, 'an agent sets its own with one tool, and its person takes it away', async () => {
-    const { id: agentId } = await call<{ id: string }>(page, 'agents.create', {
-      name: 'Rakazo',
-    })
-    const { id: projectId } = await call<{ id: string }>(page, 'projects.create', { name: '讀書會' })
-    const issue = { agentId, name: null, expiresAt: null }
-    const { token } = await call<{ token: string }>(page, 'agents.issue_token', issue)
-    const mcp = await connect(`${BASE}/mcp`, token)
-    const input = { projectId, name: 'logo.png', reason: '上傳頭貼' }
-    const { url } = must(await tool<{ url: string }>(mcp, 'create_upload_url', input))
-    const sent = await fetch(url, { method: 'PUT', body: new Uint8Array(await drawn(page, 'logo')) })
-    const { value } = (await sent.json()) as { value: { id: string } }
-    must(await tool(mcp, 'set_avatar', { image: { projectId, fileId: value.id }, reason: '讓人認得出我' }))
-    await mcp.close()
-    await openSettings(page, 'AI 夥伴')
-    const own = settingsDialog(page).locator('.agent-head .avatar-picture img')
-    await own.waitFor()
-    await own.evaluate((i: HTMLImageElement) => i.decode())
-    await shot(page, 'agent')
-    await pickMore(page, 'Rakazo', '移除頭貼')
-    await own.waitFor({ state: 'detached' })
-  })
+  await step(
+    page,
+    'an agent sets its own with one tool, the open page follows, and its person takes it away',
+    async () => {
+      const { id: agentId } = await call<{ id: string }>(page, 'agents.create', {
+        name: 'Rakazo',
+      })
+      const { id: projectId } = await call<{ id: string }>(page, 'projects.create', { name: '讀書會' })
+      const issue = { agentId, name: null, expiresAt: null }
+      const { token } = await call<{ token: string }>(page, 'agents.issue_token', issue)
+      const mcp = await connect(`${BASE}/mcp`, token)
+      const { basis } = must(await tool<{ basis: number }>(mcp, 'get_project', { projectId }))
+      const node = { projectId, basis, parentId: null, kind: 'doc', title: '書單', reason: '開一份書單' }
+      must(await tool(mcp, 'create_node', node))
+      // The list of who is in the project is read as it opens, before there is any picture, and not again.
+      await page.goto(`${BASE}/p/${projectId}`)
+      await page.getByRole('button', { name: '成員與分享' }).click()
+      const beside = page.locator('.aina-dialog .avatar[data-agent] .avatar-picture').first()
+      await beside.waitFor()
+      assert((await beside.locator('img').count()) === 0, 'there is a picture already')
+      const upload = async (bytes: Buffer) => {
+        const { url } = must(
+          await tool<{ url: string }>(mcp, 'set_avatar', { image: 'upload', reason: '讓人認得出我' }),
+        )
+        const sent = await fetch(url, { method: 'PUT', body: new Uint8Array(bytes) })
+        assert(sent.status === 200, `the address answers ${sent.status}`)
+      }
+      await upload(await drawn(page, 'logo'))
+      await beside.locator('img').waitFor()
+      const before = await beside.locator('img').getAttribute('src')
+      await upload(photo)
+      await beside.locator(`img:not([src="${before}"])`).waitFor()
+      await call(page, 'agents.remove_avatar', { agentId })
+      await beside.locator('img').waitFor({ state: 'detached' })
+      await upload(await drawn(page, 'logo'))
+      await beside.locator('img').waitFor()
+      const { total } = must(await tool<{ total: number }>(mcp, 'list_files', { projectId }))
+      assert(total === 0, `the picture went into the library: ${total}`)
+      await mcp.close()
+      await page.keyboard.press('Escape')
+      await openSettings(page, 'AI 夥伴')
+      const own = settingsDialog(page).locator('.agent-head .avatar-picture img')
+      await own.waitFor()
+      await own.evaluate((i: HTMLImageElement) => i.decode())
+      await shot(page, 'agent')
+      await pickMore(page, 'Rakazo', '移除頭貼')
+      await own.waitFor({ state: 'detached' })
+    },
+  )
 
   const state = await desk.context.storageState()
   for (const [name, dark, mobile] of [

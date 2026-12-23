@@ -306,6 +306,7 @@ http.host eq "aina.example.com" and (
   or starts_with(http.request.uri.path, "/api/files/get/")
   or starts_with(http.request.uri.path, "/api/files/put/")
   or starts_with(http.request.uri.path, "/api/exports/get/")
+  or starts_with(http.request.uri.path, "/api/avatars/put/")
   or starts_with(http.request.uri.path, "/git/")
   or starts_with(http.request.uri.path, "/hooks/")
 )
@@ -313,7 +314,7 @@ http.host eq "aina.example.com" and (
 
 `aina.example.com` 要換成你自己網址的主機名稱。有好幾個就都列，第一行改成 `http.host in {"aina.example.com" "aina.example.org"} and (`。
 
-`/connect.md` 到 `/api/connect/token` 是連接用的。`/api/files/` 和 `/api/exports/` 的三個是 AI 夥伴用指令上傳下載的網址，`/git/` 給 `git`，`/hooks/` 給別的服務呼叫，它們一樣不是瀏覽器。用 SCIM 同步帳號的，再加 `/scim/`。其他路徑照舊。
+`/connect.md` 到 `/api/connect/token` 是連接用的。`/api/files/`、`/api/exports/` 和 `/api/avatars/put/` 的四個是 AI 夥伴用指令上傳下載的網址，`/git/` 給 `git`，`/hooks/` 給別的服務呼叫，它們一樣不是瀏覽器。用 SCIM 同步帳號的，再加 `/scim/`。其他路徑照舊。
 
 放寬後少了什麼：Cloudflare 不再因為標頭可疑或沒有 User-Agent 而擋下這些路徑的請求，它們會直接到 Aina。Aina 自己的檢查不變：`/mcp` 和 `/git/` 要 token，上傳下載和 webhook 靠網址裡的密鑰，登記和申請連接本來就不用登入，其中登記不讓伺服器存任何東西，申請連接有次數限制（記得照上面填「反向代理」，不然所有來源共用一個額度）。這條規則只改這一個設定，你的 WAF 和速率限制照常。
 

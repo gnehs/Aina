@@ -1,16 +1,14 @@
-import type { Square } from '../../core/avatar'
+import { type Focus, type Square, squareOf } from '../../core/avatar'
 import type { Pixels } from './png'
 
 /**
- * The square in the middle of a picture, at most `most` wide. Each new pixel is the average of what it covers,
+ * The square of a picture that `focus` asks for, at most `most` wide. Each new pixel is the average of what it covers,
  * each colour counting as much as it can be seen. Bun's own resize lets the colour under see-through pixels
  * into the edges.
  */
-export function middle({ width, height, channels, data }: Pixels, most: number): Square {
-  const from = Math.min(width, height)
+export function cut({ width, height, channels, data }: Pixels, most: number, focus?: Focus): Square {
+  const { side: from, left, top } = squareOf({ width, height }, focus)
   const side = Math.min(from, most)
-  const left = (width - from) >> 1
-  const top = (height - from) >> 1
   const sums = new Float64Array(side * side * 4)
   for (let y = 0; y < from; y++) {
     for (const [row, tall] of shares(y, from, side)) {

@@ -62,9 +62,16 @@ export type ChangeReceipt = {
   }[]
 }
 
-export type Outcome<T> =
+/** Whom a write counts for: a persona, or the connection itself. */
+export type ActingAs = { readonly id: string; readonly name: string }
+
+export type Outcome<T> = (
   | { readonly ok: true; readonly value: T; readonly change?: ChangeReceipt }
   | { readonly ok: false; readonly error: ActionError }
+) & {
+  /** On what an agent writes, over any surface, so it can see it did not sign with another's name. */
+  readonly as?: ActingAs
+}
 
 /** Thrown inside action bodies and transactions to stop them. invoke() turns it into an Outcome. */
 export class Abort extends Error {
