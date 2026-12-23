@@ -1,0 +1,329 @@
+/*
+ * What several screens of Aina draw alike and apps do not have (index.ts). The leaf colors are only here:
+ * they mean an agent did something, and an app has no such thing to say.
+ */
+:root {
+  --aina-leaf: light-dark(#b7dd62, #b5da5c);
+  --aina-leaf-soft: light-dark(#f3f9e4, #1f2a16);
+  --aina-leaf-line: light-dark(#dcebb8, #37482a);
+  --aina-leaf-ink: light-dark(#46620f, #cfe894);
+  --aina-ring: #7f8c84;
+}
+[data-aina-on="leaf"] {
+  --aina-on: var(--aina-leaf-soft);
+}
+
+/* Avatars */
+
+.avatar {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+  vertical-align: middle;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.avatar-picture,
+.avatar-owner {
+  position: absolute;
+  display: block;
+  overflow: hidden;
+  border-radius: 50%;
+
+  & > * {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  & text {
+    font-family: var(--aina-font);
+    font-weight: 600;
+  }
+  /* An all white picture still ends somewhere on white, and an all black one on black. */
+  &:has(> img)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px light-dark(rgb(20 40 28 / 0.16), rgb(255 255 255 / 0.16));
+  }
+}
+
+.avatar-picture {
+  inset: 0;
+
+  .avatar[data-agent] > & {
+    outline: max(2px, calc(var(--size) * 0.045)) solid var(--aina-ring);
+  }
+}
+
+.avatar-owner {
+  right: -3px;
+  bottom: -3px;
+  width: var(--owner);
+  height: var(--owner);
+  box-shadow: 0 0 0 2px var(--aina-on);
+  background: var(--aina-on);
+}
+
+/* People one over the other; agents stand apart, where their owner's picture has room. */
+.avatars {
+  display: flex;
+  align-items: center;
+
+  & > .avatar + .avatar {
+    margin-inline-start: -6px;
+  }
+  & > .avatar:not([data-agent]) > .avatar-picture {
+    outline: 2px solid var(--aina-on);
+  }
+  & > .avatar + .avatar[data-agent] {
+    margin-inline-start: 8px;
+  }
+}
+
+.ai-tag {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--aina-leaf-soft);
+  color: var(--aina-leaf-ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  vertical-align: 1px;
+}
+
+/* An agent asks */
+
+.ask {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 18px;
+  padding: 18px 20px;
+  border-radius: var(--aina-radius-l);
+  background: var(--aina-leaf-soft);
+
+  & h3 {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+  @media (max-width: 767px) {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 12px 14px;
+    padding: 16px;
+  }
+}
+
+.ask-words {
+  min-width: 0;
+  overflow-wrap: anywhere;
+
+  & > div {
+    font-size: 14px;
+    color: var(--aina-ink-muted);
+  }
+}
+
+.ask-actions {
+  display: flex;
+  gap: 8px;
+
+  & > .aina-button[data-variant="default"]:not(:hover, :active) {
+    background: var(--aina-paper);
+  }
+  @media (max-width: 767px) {
+    grid-column: 1 / -1;
+
+    & > * {
+      flex: 1;
+      min-height: 44px;
+    }
+  }
+}
+
+/* What an agent changed */
+
+[data-vein] {
+  position: relative;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset-block: 0.2em;
+    inset-inline-start: -18px;
+    width: 4px;
+    border-radius: 2px;
+    background: var(--aina-leaf);
+    transform-origin: top;
+  }
+  &[data-vein="new"]::before {
+    transition: scale 260ms var(--aina-ease-out);
+    @starting-style {
+      scale: 1 0;
+    }
+  }
+  @media (max-width: 767px) {
+    &::before {
+      inset-inline-start: -12px;
+    }
+  }
+}
+
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--aina-ink-muted);
+
+  & strong {
+    font-weight: 600;
+    color: var(--aina-ink);
+  }
+}
+
+.note-why {
+  color: var(--aina-ink);
+  overflow-wrap: anywhere;
+}
+
+.note-actions {
+  display: flex;
+  gap: 2px;
+  /* The words of the first button stand under the words above it. */
+  margin: 2px 0 0 -10px;
+}
+
+/* Settings */
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 24px;
+  min-height: 52px;
+  padding-block: 10px;
+
+  & + & {
+    border-top: 1px solid var(--aina-line);
+  }
+  & > :is(.aina-input, .aina-date) {
+    flex: 0 1 220px;
+    width: auto;
+  }
+  @media (max-width: 480px) {
+    /* What takes words gets a line of its own; switches and buttons stay at the end of theirs. */
+    &:has(> :is(.aina-input, .aina-date)) {
+      flex-direction: column;
+      align-items: stretch;
+      & > :is(.aina-input, .aina-date) {
+        flex: none;
+      }
+    }
+  }
+}
+
+.setting-words {
+  min-width: 0;
+
+  & > label {
+    display: block;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.45;
+  }
+  & > p {
+    max-width: 40em;
+    margin-top: 2px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--aina-ink-muted);
+  }
+}
+
+/* Nothing to show yet */
+
+.waiting {
+  display: grid;
+  gap: 10px;
+  animation: waiting 160ms 150ms ease backwards;
+
+  &[data-of="cards"] {
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 18px;
+  }
+}
+
+.waiting-block {
+  height: 38px;
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper-side);
+
+  [data-of="text"] > & {
+    height: 16px;
+    border-radius: 5px;
+    &:last-child {
+      width: 60%;
+    }
+  }
+  [data-of="cards"] > & {
+    height: 132px;
+    border-radius: var(--aina-radius-l);
+  }
+}
+
+@keyframes waiting {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Closed until wanted */
+
+.fold {
+  border-top: 1px solid var(--aina-line);
+
+  & > summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    border-radius: var(--aina-radius-m);
+    font-size: 14px;
+    font-weight: 600;
+    list-style: none;
+    cursor: pointer;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+    & > svg {
+      width: 14px;
+      height: 14px;
+      color: var(--aina-icon);
+    }
+  }
+  &[open] > summary > svg {
+    rotate: 90deg;
+  }
+}
+
+.fold-count {
+  margin-inline-start: auto;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--aina-ink-muted);
+}

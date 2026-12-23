@@ -1,0 +1,162 @@
+import './parts.css'
+import { type CSSProperties, type ReactNode, useState } from 'react'
+import { text } from '../../text'
+import { agentArt, firstOf, HALVES, hueOf, LEAF, type Leaf } from './avatar-art'
+
+/** `image` is the address of a picture of their own; without one, or when it does not load, one is drawn. */
+export type Pictured = { readonly id: string; readonly name: string; readonly image?: string | null }
+
+type Shown = {
+  /** Pixels, the ring of an agent not counted. */
+  size?: number
+  /** The same name stands beside it, so a screen reader does not say it twice. */
+  beside?: boolean
+}
+
+/** From this size on there is room to see whose agent it is. */
+const ROOM_FOR_OWNER = 28
+
+type Sized = CSSProperties & Record<'--size' | '--owner', string>
+
+function Frame({
+  size,
+  label,
+  beside,
+  agent,
+  owner,
+  children,
+}: {
+  size: number
+  label: string
+  beside?: boolean
+  agent?: boolean
+  owner?: ReactNode
+  children: ReactNode
+}) {
+  const style: Sized = { '--size': `${size}px`, '--owner': `${Math.max(14, Math.round(size * 0.42))}px` }
+  return (
+    <span
+      className="avatar"
+      data-agent={agent || undefined}
+      style={style}
+      {...(beside ? { 'aria-hidden': true } : { role: 'img', 'aria-label': label })}
+    >
+      <span className="avatar-picture">{children}</span>
+      {owner ? <span className="avatar-owner">{owner}</span> : null}
+    </span>
+  )
+}
+
+/** Their own picture over the drawn one, which shows until it is there and when it never comes. */
+function Picture({ image, drawn }: { image?: string | null; drawn: ReactNode }) {
+  const [missing, setMissing] = useState<string>()
+  return (
+    <>
+      {drawn}
+      {image && image !== missing ? (
+        <img src={image} alt="" decoding="async" draggable={false} onError={() => setMissing(image)} />
+      ) : null}
+    </>
+  )
+}
+
+function Person({ person }: { person: Pictured }) {
+  const letter = firstOf(person.name)
+  const hue = hueOf(person.id)
+  return (
+    <Picture
+      image={person.image}
+      drawn={
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <rect
+            width="64"
+            height="64"
+            style={{ fill: `light-dark(oklch(0.9 0.055 ${hue}), oklch(0.37 0.06 ${hue}))` }}
+          />
+          <text
+            x="32"
+            y="33"
+            dominantBaseline="central"
+            textAnchor="middle"
+            fontSize={/[A-Z0-9]/.test(letter) ? 33 : 31}
+            style={{ fill: `light-dark(oklch(0.36 0.085 ${hue}), oklch(0.93 0.045 ${hue}))` }}
+          >
+            {letter}
+          </text>
+        </svg>
+      }
+    />
+  )
+}
+
+const place = (l: Leaf) => `translate(${l.x} ${l.y}) rotate(${l.turn}) scale(${l.size})`
+
+function Agent({ id, image }: { id: string; image?: string | null }) {
+  const { ground, inks, arrangement, turn } = agentArt(id)
+  const { first, second, half, dot } = arrangement
+  return (
+    <Picture
+      image={image}
+      drawn={
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <rect width="64" height="64" fill={ground} />
+          <g transform={`rotate(${turn} 32 32)`}>
+            {second.map((l) => (
+              <path key={place(l)} d={LEAF} transform={place(l)} fill={inks[1]} />
+            ))}
+            {first.map((l) =>
+              half ? (
+                <g key={place(l)} transform={place(l)}>
+                  <path d={HALVES[0]} fill={inks[0]} />
+                  <path d={HALVES[1]} fill={inks[1]} />
+                </g>
+              ) : (
+                <path key={place(l)} d={LEAF} transform={place(l)} fill={inks[0]} />
+              ),
+            )}
+            {dot ? <circle cx={dot.x} cy={dot.y} r={dot.r} fill={inks[1]} /> : null}
+          </g>
+        </svg>
+      }
+    />
+  )
+}
+
+/** A person. Never with a ring: that is what tells an agent apart. */
+export function PersonAvatar({ person, size = 28, beside }: Shown & { person: Pictured }) {
+  return (
+    <Frame size={size} label={person.name} beside={beside}>
+      <Person person={person} />
+    </Frame>
+  )
+}
+
+/**
+ * An agent: a grey ring, and whose it is at the lower right where there is room. Smaller than 28 the ring is
+ * all that tells it from a person, so its name, an AiTag or a tooltip has to be near.
+ */
+export function AgentAvatar({ agent, owner, size = 32, beside }: Shown & { agent: Pictured; owner: Pictured }) {
+  return (
+    <Frame
+      size={size}
+      label={text.avatar.agent(agent.name, owner.name)}
+      beside={beside}
+      agent
+      owner={size >= ROOM_FOR_OWNER ? <Person person={owner} /> : null}
+    >
+      <Agent id={agent.id} image={agent.image} />
+    </Frame>
+  )
+}
+
+/** An agent where people without an account can see it: neither its name nor whose it is. */
+export function GuestAgentAvatar({ id, image, size = 20, beside }: Shown & Omit<Pictured, 'name'>) {
+  return (
+    <Frame size={size} label={text.avatar.guest} beside={beside} agent>
+      <Agent id={id} image={image} />
+    </Frame>
+  )
+}
+
+/** Beside the name of an agent in a list of people. */
+export const AiTag = () => <span className="ai-tag">{text.avatar.tag}</span>
