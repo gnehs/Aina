@@ -53,7 +53,10 @@ mock.module('@univerjs/presets', () => ({
 mock.module('@ui-sdk/react/toast', () => ({ toast: (title: string) => toasts.push(title) }))
 
 let reloads = 0
-const page = Object.assign(new EventTarget(), { location: { pathname: '/', reload: () => void reloads++ } })
+/** At the sheet's own address: from '/', a new account would be taken to its sample project. */
+const page = Object.assign(new EventTarget(), {
+  location: { pathname: '/p/prj_x/n/nd_x', reload: () => void reloads++ },
+})
 const doc = Object.assign(new EventTarget(), {
   visibilityState: 'visible',
   getElementById: () => null,
