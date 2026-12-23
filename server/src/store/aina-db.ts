@@ -15,6 +15,7 @@ import {
 } from '../core/ids'
 import type { ProjectLifecycle } from '../core/lifecycle'
 import { createAddressTable } from './addresses'
+import { createAppConsentTable } from './app-consents'
 import { createAppTables } from './apps'
 import { createAutomationTables } from './automation'
 import { createAvatarTable } from './avatars'
@@ -446,6 +447,8 @@ export function createAinaDb(db: Db) {
     ...createIdentityTables(db, transaction),
     /** Where agent-made web pages are opened, and who is using them (store/apps.ts). */
     apps: createAppTables(db),
+    /** What owners agreed their apps may reach (store/app-consents.ts). */
+    appConsents: createAppConsentTable(db),
     addresses: createAddressTable(db),
     terminal: createTerminalTables(db),
     /** Schedules, webhooks and their runs (store/automation.ts), and the sealed keys they send (store/secrets.ts). */

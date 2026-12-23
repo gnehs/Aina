@@ -184,8 +184,8 @@ export function createSharing(deps: SharingDeps) {
 
     /**
      * The new owner must already be a member. The old owner stays on as a developer. The links the old
-     * owner gave out, to apps and to pages, are closed: the new one never agreed to them. What the old
-     * owner kept from agents stays kept until the new one says otherwise.
+     * owner gave out, to apps and to pages, are closed, and so is what they let apps reach: the new one never
+     * agreed to any of it. What the old owner kept from agents stays kept until the new one says otherwise.
      */
     transfer(h: Handle<'manage', 'owner'>, meta: WriteMeta, userId: UserId) {
       const user = memberOf(h.project, userId)
@@ -198,6 +198,7 @@ export function createSharing(deps: SharingDeps) {
         const access = stricter(aina.agentAccess(from, h.project.id), aina.agentAccess(user.id, h.project.id))
         aina.setAgentAccess(user.id, h.project.id, access)
         aina.apps.closeLinks(h.project.id)
+        aina.appConsents.withdrawAll(h.project.id)
         aina.viewLinks.removeAll(h.project.id)
       })
       return {}
