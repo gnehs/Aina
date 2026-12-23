@@ -384,12 +384,16 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     }
     await openSidebar(page, run)
     await rowMenu(page, run, n.doc)
-    await page.getByRole('menuitem', { name: '新增子節點' }).click()
+    await page.getByRole('menuitem', { name: '在裡面新增' }).click()
     await page.getByRole('menuitem', { name: '資料庫' }).click()
-    const input = page.getByRole('tree', { name: tree }).getByRole('textbox', { name: '名稱' })
+    // On a phone the drawer has gone, and the name is typed on the new page itself.
+    const place = run.mobile ? page.getByRole('main') : page.getByRole('tree', { name: tree })
+    const input = place.getByRole('textbox', { name: '名稱' })
     await input.waitFor()
     await input.fill(n.database)
     await input.press('Enter')
+    assert(/\/n\/nd_/.test(page.url()), `what was just made is on screen: ${page.url()}`)
+    await openSidebar(page, run)
     const db = await row(page, n.database)
     await settle(page)
     assert((await db.getAttribute('aria-level')) === '3', 'database was created under the document')
@@ -508,11 +512,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
       await page.keyboard.press('Space')
       await page.keyboard.press('Home')
       await page.keyboard.press('Space')
-      await page
-        .getByText('節點必須放在專案底下。')
-        .or(page.getByText('第一版不能把節點搬到別的專案。'))
-        .first()
-        .waitFor()
+      await page.getByText('頁面要放在專案裡面。').or(page.getByText('還不能搬到別的專案。')).first().waitFor()
       await page.waitForTimeout(300)
       const after = await labels(page, tree)
       assert(JSON.stringify(after) === JSON.stringify(before), `rows unchanged: ${after.join(', ')}`)
@@ -527,7 +527,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await page.keyboard.press('Shift+F10')
     const menu = page.getByRole('menu')
     await menu.waitFor()
-    for (const item of ['打開', '改名', '換圖示', '新增子節點', '刪除'])
+    for (const item of ['打開', '改名', '換圖示', '在裡面新增', '刪除'])
       await menu.getByRole('menuitem', { name: item }).waitFor()
     await menu.getByRole('menuitem', { name: '改名' }).click()
     const input = page.getByRole('tree', { name: tree }).getByRole('textbox', { name: '名稱' })
@@ -698,7 +698,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await shot(page, run, '11b-restored-in-place')
   })
 
-  await step('詳細資訊的「⋯」：在頁面上改名、新增子節點、刪除它', async () => {
+  await step('詳細資訊的「⋯」：在頁面上改名、在裡面新增、刪除它', async () => {
     await closeSidebar(page, run)
     assert(
       (await page
@@ -733,7 +733,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await nameIt(`${n.doc}改`)
     await choose('改名')
     await nameIt(n.doc)
-    await choose('新增子節點')
+    await choose('在裡面新增')
     await page.getByRole('menuitem', { name: '文件' }).click()
     await nameIt(`附件${tag}`)
     assert(page.url() !== home, 'the new child is on screen')
@@ -891,11 +891,11 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await closeSidebar(page, run)
     if (run.mobile) {
       await openSidebar(page, run)
-      await page.getByRole('button', { name: '搜尋與指令' }).click()
+      await page.getByRole('button', { name: '搜尋', exact: true }).click()
     } else {
       await page.keyboard.press('ControlOrMeta+K')
     }
-    const input = page.getByRole('combobox', { name: '搜尋節點、檔案、專案或指令' })
+    const input = page.getByRole('combobox', { name: '搜尋頁面、檔案和專案' })
     await input.waitFor()
     await input.fill(n.database)
     const hit = page.getByRole('option', { name: n.database }).first()
@@ -928,11 +928,11 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     assert((await page.getByRole('treeitem', { name: n.database, exact: true }).count()) === 0, 'tree not loaded')
     if (run.mobile) {
       await openSidebar(page, run)
-      await page.getByRole('button', { name: '搜尋與指令' }).click()
+      await page.getByRole('button', { name: '搜尋', exact: true }).click()
     } else {
       await page.keyboard.press('ControlOrMeta+K')
     }
-    const input = page.getByRole('combobox', { name: '搜尋節點、檔案、專案或指令' })
+    const input = page.getByRole('combobox', { name: '搜尋頁面、檔案和專案' })
     await input.fill(n.database)
     const hit = page.getByRole('option', { name: n.database }).first()
     await hit.waitFor()
@@ -1048,14 +1048,14 @@ async function newcomerFlow(browser: Browser, run: Run, host: Page, step: Step, 
       await openSidebar(page, run)
       const nav = page.getByRole('navigation', { name: '側邊欄' })
       await nav.getByText('還沒有專案。').waitFor()
-      await nav.getByText('還沒有人和你共用專案。').waitFor()
+      assert((await nav.getByText('與我共用').count()) === 0, 'nothing about what nobody shares')
       assert((await page.getByRole('tree').count()) === 0, 'no empty tree')
       await shot(page, run, '41-no-projects-sidebar')
-      await nav.getByRole('button', { name: '搜尋與指令' }).click()
-      const input = page.getByRole('combobox', { name: '搜尋節點、檔案、專案或指令' })
-      await page.getByRole('option', { name: '建立專案' }).waitFor()
+      await nav.getByRole('button', { name: '搜尋', exact: true }).click()
+      const input = page.getByRole('combobox', { name: '搜尋頁面、檔案和專案' })
+      await page.getByRole('option', { name: '新增專案' }).waitFor()
       await input.fill('京都飯店')
-      await page.getByRole('status').getByText('找不到符合的結果。').waitFor()
+      await page.getByRole('status').getByText('找不到「京都飯店」。').waitFor()
       await input.fill('')
       await input.press('Escape')
       await input.waitFor({ state: 'detached' })
@@ -1116,6 +1116,8 @@ async function newcomerFlow(browser: Browser, run: Run, host: Page, step: Step, 
 
       await page.goto(`${BASE}/p/${projectId}`)
       await page.getByRole('heading', { name, level: 1 }).waitFor()
+      // What its pages look like is still being read, and a read that comes after the removal is refused.
+      await page.waitForLoadState('networkidle')
       await call(host, 'members.remove', { projectId, userId })
       await page.getByRole('heading', { name: '找不到這個頁面' }).waitFor()
       await page.locator('.aina-toast', { hasText: name }).waitFor({ state: 'detached' })
@@ -1196,13 +1198,19 @@ async function notificationFlow(browser: Browser, dataDir: string, step: Step, c
         await dialog.getByLabel('專案名稱').press('Enter')
         await page.getByRole('heading', { name, level: 1 }).waitFor()
         await dialog.waitFor({ state: 'detached' })
+        await page
+          .locator('.titlebar')
+          .getByRole('button', { name: /的動作$/ })
+          .click()
+        await page.getByRole('menuitem', { name: '封存' }).click()
+        await page.locator('.aina-toast').getByText(`已封存「${name}」`).waitFor()
       }
       await away()
       await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100)
       const read = async () => (await shown()).map((t) => t.slice(6, 7)).join('')
       assert((await read()) === '四三二', `the newest three show: ${await shown()}`)
 
-      const front = page.locator('.aina-toast').filter({ hasText: '已建立「通知四」' })
+      const front = page.locator('.aina-toast').filter({ hasText: '已封存「通知四」' })
       await front.getByRole('button', { name: '關閉通知' }).click()
       await page.clock.runFor(1000)
       assert((await front.count()) === 0, 'the closed notification left the page')
@@ -1214,9 +1222,9 @@ async function notificationFlow(browser: Browser, dataDir: string, step: Step, c
       await page.clock.runFor(20000)
       assert((await shown()).length === 3, `held under the pointer: ${await shown()}`)
       await away()
-      await page.clock.runFor(6000)
+      await page.clock.runFor(9000)
       // The first admin came in by a link: that they cannot come back without a password is said last, for longer.
-      assert(!(await shown()).some((s) => s.includes('已建立')), `the three timed out: ${await shown()}`)
+      assert(!(await shown()).some((s) => s.includes('已封存')), `the three timed out: ${await shown()}`)
       await page.clock.runFor(13_000)
       const left = await page.locator('.aina-toast').count()
       assert(left === 0, `every notification timed out and left the page: ${left} still there`)

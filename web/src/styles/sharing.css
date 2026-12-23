@@ -334,17 +334,6 @@
   }
 }
 
-.share-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--aina-ink);
-
-  & svg {
-    color: var(--aina-icon-strong);
-  }
-}
-
 .token-form {
   display: grid;
   gap: 12px;

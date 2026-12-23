@@ -883,7 +883,7 @@ try {
 
   await step(page, '指令面板找得到檔名，選了就在它的資料夾打開', async () => {
     await page.keyboard.press('ControlOrMeta+k')
-    await page.getByRole('combobox', { name: '搜尋節點、檔案、專案或指令' }).fill('特急券')
+    await page.getByRole('combobox', { name: '搜尋頁面、檔案和專案' }).fill('特急券')
     await page.getByRole('option', { name: /特急券\.txt/ }).click()
     await preview.locator('pre').getByText('3,600').waitFor()
     assert(decodeURIComponent(page.url()).includes('/files/收據/交通?file='), page.url())
@@ -1204,7 +1204,7 @@ try {
     await page.getByRole('searchbox').fill('z01')
     await row('剛傳的.txt').waitFor({ state: 'hidden' })
     await page.keyboard.press('ControlOrMeta+k')
-    await page.getByRole('combobox', { name: '搜尋節點、檔案、專案或指令' }).fill('一月')
+    await page.getByRole('combobox', { name: '搜尋頁面、檔案和專案' }).fill('一月')
     await page.getByRole('option', { name: /一月\.txt/ }).click()
     await preview.waitFor()
     await closePreview()
@@ -1215,8 +1215,8 @@ try {
   await step(page, '檔案卡片收得下拖進來的檔案，放在別處也不會離開 Aina', async () => {
     await page.goto(`${BASE}/p/${shared}`)
     const tabs = ann.context.pages().length
-    await dropPaths(ann, [write('放在卡片.txt', '1')], '.files-card', async () => {
-      await page.locator('.files-card[data-drop]').waitFor()
+    await dropPaths(ann, [write('放在卡片.txt', '1')], '.home-row[href$="/files"]', async () => {
+      await page.locator('.home-row[data-drop]').waitFor()
       await shot(page, 'card-drop')
     })
     await settled(1)

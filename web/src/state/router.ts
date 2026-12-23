@@ -61,6 +61,8 @@ export const settingsPaths = {
   other: '/admin/other',
 } as const
 export type SettingsSection = keyof typeof settingsPaths
+/** The sections of the server, which only an admin has. */
+export const isServerSection = (s: SettingsSection) => settingsPaths[s].startsWith('/admin')
 
 const sectionOfPath = (path: string): SettingsSection | null =>
   (Object.keys(settingsPaths) as SettingsSection[]).find((s) => settingsPaths[s] === path) ?? null

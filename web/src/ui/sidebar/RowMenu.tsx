@@ -1,3 +1,4 @@
+import { AinaIcon } from '@aina/ui'
 import {
   Menu,
   MenuContent,
@@ -13,36 +14,19 @@ import {
   MenuSubContent,
   MenuSubTrigger,
 } from '@ui-sdk/react/menu'
-import {
-  Archive,
-  ArchiveRestore,
-  Bot,
-  Check,
-  ChevronRight,
-  Download,
-  FileInput,
-  Folder,
-  History,
-  Link,
-  Pencil,
-  Plus,
-  SmilePlus,
-  SquareArrowOutUpRight,
-  Trash2,
-  Zap,
-} from 'lucide-react'
+import type { ComponentProps, ReactNode } from 'react'
 import {
   type AgentAccess,
   agentAccesses,
   can,
   canSeeHistory,
   isReadOnly,
-  NODE_KINDS,
   type NodeKind,
   type Project,
 } from '../../domain'
 import { notify } from '../../state/feedback'
 import { pickAndImport } from '../../state/imports'
+import { useOfferedKinds } from '../../state/offered'
 import { automationRoute, filesRoute, navigate } from '../../state/router'
 import { nodeById, projectById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
@@ -52,6 +36,7 @@ import {
   canLink,
   iconPicker,
   leaveDetails,
+  leaveDrawer,
   openExport,
   openHistory,
   openLink,
@@ -61,32 +46,39 @@ import {
 } from '../overlays'
 import { parseKey } from './rows'
 
+function Item({
+  icon,
+  children,
+  ...item
+}: Omit<ComponentProps<typeof MenuItem>, 'children'> & { icon: ReactNode; children: ReactNode }) {
+  return (
+    <MenuItem {...item} className="aina-menu-item">
+      <MenuItemIcon className="aina-menu-icon">{icon}</MenuItemIcon>
+      {children}
+    </MenuItem>
+  )
+}
+
 /** Everything that can be added under a row: a blank one of each kind, or one made from a file. */
 function AddItems() {
   return (
     <>
       <KindItems />
       <MenuSeparator className="aina-menu-separator" />
-      <MenuItem value="import" className="aina-menu-item">
-        <MenuItemIcon className="aina-menu-icon">
-          <FileInput size={16} strokeWidth={1.75} />
-        </MenuItemIcon>
+      <Item value="import" icon={<AinaIcon name="upload-minimalistic" />}>
         {text.imports.add}
-      </MenuItem>
+      </Item>
     </>
   )
 }
 
 function KindItems() {
-  return NODE_KINDS.map((kind) => {
+  return useOfferedKinds().map((kind) => {
     const Icon = iconOfKind(kind)
     return (
-      <MenuItem key={kind} value={`add:${kind}`} className="aina-menu-item">
-        <MenuItemIcon className="aina-menu-icon">
-          <Icon size={16} strokeWidth={1.75} />
-        </MenuItemIcon>
+      <Item key={kind} value={`add:${kind}`} icon={<Icon size={16} />}>
         {text.kindName[kind]}
-      </MenuItem>
+      </Item>
     )
   })
 }
@@ -124,10 +116,10 @@ function AgentAccessMenu({ project }: { project: Project }) {
     <MenuSub>
       <MenuSubTrigger className="aina-menu-item">
         <MenuItemIcon className="aina-menu-icon">
-          <Bot size={16} strokeWidth={1.75} />
+          <AinaIcon name="leaf" />
         </MenuItemIcon>
         {text.share.agentsTitle}
-        <ChevronRight className="menu-sub-chevron" size={14} aria-hidden="true" />
+        <AinaIcon className="menu-sub-chevron" name="alt-arrow-right" />
       </MenuSubTrigger>
       <MenuSubContent className="aina-menu">
         <MenuRadioGroup<AgentAccess>
@@ -144,7 +136,7 @@ function AgentAccessMenu({ project }: { project: Project }) {
             <MenuRadioItem key={a} value={a} closeOnSelect className="aina-menu-item">
               <span className="aina-menu-icon menu-check" aria-hidden="true">
                 <MenuItemIndicator>
-                  <Check size={16} strokeWidth={2} />
+                  <AinaIcon name="check" />
                 </MenuItemIndicator>
               </span>
               {text.agentAccess[a]}
@@ -208,8 +200,12 @@ export function RowMenu() {
       const kind = value.slice(4) as NodeKind
       void workspace.createNode(project.id, node ? node.id : null, kind).then((created) => {
         if (!created) return
-        if (onPage) navigate({ name: 'node', projectId: project.id, nodeId: created })
-        workspace.startRename(created, onPage ? 'title' : 'tree')
+        const show = (where: 'title' | 'tree') => {
+          navigate({ name: 'node', projectId: project.id, nodeId: created })
+          workspace.startRename(created, where, true)
+        }
+        if (onPage) show('title')
+        else leaveDrawer(show)
       })
     }
   }
@@ -233,46 +229,31 @@ export function RowMenu() {
           return (
             <>
               {onPage ? null : (
-                <MenuItem value="open" className="aina-menu-item">
-                  <MenuItemIcon className="aina-menu-icon">
-                    <SquareArrowOutUpRight size={16} strokeWidth={1.75} />
-                  </MenuItemIcon>
+                <Item value="open" icon={<AinaIcon name="square-arrow-right-up" />}>
                   {text.nodeMenu.open}
-                </MenuItem>
+                </Item>
               )}
               {target.node ? null : (
-                <MenuItem value="files" className="aina-menu-item">
-                  <MenuItemIcon className="aina-menu-icon">
-                    <Folder size={16} strokeWidth={1.75} />
-                  </MenuItemIcon>
+                <Item value="files" icon={<AinaIcon name="folder" />}>
                   {text.files.menu}
-                </MenuItem>
+                </Item>
               )}
               {!target.node && can(target.project, 'develop') ? (
-                <MenuItem value="automation" className="aina-menu-item">
-                  <MenuItemIcon className="aina-menu-icon">
-                    <Zap size={16} strokeWidth={1.75} />
-                  </MenuItemIcon>
+                <Item value="automation" icon={<AinaIcon name="bolt" />}>
                   {text.automation.title}
-                </MenuItem>
+                </Item>
               ) : null}
               {target.node ? null : <AgentAccessMenu project={target.project} />}
               {!readOnly && target.node ? (
                 <>
-                  <MenuItem value="rename" className="aina-menu-item">
-                    <MenuItemIcon className="aina-menu-icon">
-                      <Pencil size={16} strokeWidth={1.75} />
-                    </MenuItemIcon>
+                  <Item value="rename" icon={<AinaIcon name="pen" />}>
                     {text.nodeMenu.rename}
                     {onPage ? null : <kbd className="menu-shortcut">F2</kbd>}
-                  </MenuItem>
+                  </Item>
                   {onPage ? null : (
-                    <MenuItem value="icon" className="aina-menu-item">
-                      <MenuItemIcon className="aina-menu-icon">
-                        <SmilePlus size={16} strokeWidth={1.75} />
-                      </MenuItemIcon>
+                    <Item value="icon" icon={<AinaIcon name="smile-circle" />}>
                       {text.nodeMenu.changeIcon}
-                    </MenuItem>
+                    </Item>
                   )}
                 </>
               ) : null}
@@ -280,10 +261,10 @@ export function RowMenu() {
                 <MenuSub>
                   <MenuSubTrigger className="aina-menu-item">
                     <MenuItemIcon className="aina-menu-icon">
-                      <Plus size={16} strokeWidth={1.75} />
+                      <AinaIcon name="add" />
                     </MenuItemIcon>
                     {text.nodeMenu.addChild}
-                    <ChevronRight className="menu-sub-chevron" size={14} aria-hidden="true" />
+                    <AinaIcon className="menu-sub-chevron" name="alt-arrow-right" />
                   </MenuSubTrigger>
                   <MenuSubContent className="aina-menu">
                     <AddItems />
@@ -291,67 +272,46 @@ export function RowMenu() {
                 </MenuSub>
               ) : null}
               {!readOnly && target.node?.kind === 'database' ? (
-                <MenuItem value="import-rows" className="aina-menu-item">
-                  <MenuItemIcon className="aina-menu-icon">
-                    <FileInput size={16} strokeWidth={1.75} />
-                  </MenuItemIcon>
+                <Item value="import-rows" icon={<AinaIcon name="upload-minimalistic" />}>
                   {text.imports.intoDatabase}
-                </MenuItem>
+                </Item>
               ) : null}
               {canSeeHistory(target.project) ? (
-                <MenuItem value="history" className="aina-menu-item">
-                  <MenuItemIcon className="aina-menu-icon">
-                    <History size={16} strokeWidth={1.75} />
-                  </MenuItemIcon>
+                <Item value="history" icon={<AinaIcon name="history" />}>
                   {text.history.title}
-                </MenuItem>
+                </Item>
               ) : null}
               {target.node && canExport(target.node.kind) ? (
-                <MenuItem value="export" className="aina-menu-item">
-                  <MenuItemIcon className="aina-menu-icon">
-                    <Download size={16} strokeWidth={1.75} />
-                  </MenuItemIcon>
+                <Item value="export" icon={<AinaIcon name="download-minimalistic" />}>
                   {text.nodeMenu.export}
-                </MenuItem>
+                </Item>
               ) : null}
               {target.node && canLink(target.node.kind) && can(target.project, 'owner') ? (
-                <MenuItem value="link" className="aina-menu-item">
-                  <MenuItemIcon className="aina-menu-icon">
-                    <Link size={16} strokeWidth={1.75} />
-                  </MenuItemIcon>
+                <Item value="link" icon={<AinaIcon name="link" />}>
                   {text.links.menu}
-                </MenuItem>
+                </Item>
               ) : null}
               {!target.node && (canRetire(target.project) || canActivate(target.project)) ? (
                 <>
                   <MenuSeparator className="aina-menu-separator" />
                   {canRetire(target.project) ? (
-                    <MenuItem value="retire" className="aina-menu-item">
-                      <MenuItemIcon className="aina-menu-icon">
-                        <Archive size={16} strokeWidth={1.75} />
-                      </MenuItemIcon>
+                    <Item value="retire" icon={<AinaIcon name="archive" />}>
                       {text.projectMenu.retire}
-                    </MenuItem>
+                    </Item>
                   ) : (
-                    <MenuItem value="activate" className="aina-menu-item">
-                      <MenuItemIcon className="aina-menu-icon">
-                        <ArchiveRestore size={16} strokeWidth={1.75} />
-                      </MenuItemIcon>
+                    <Item value="activate" icon={<AinaIcon name="archive-up" />}>
                       {target.project.lifecycle === 'draft' ? text.projectMenu.keepDraft : text.projectMenu.activate}
-                    </MenuItem>
+                    </Item>
                   )}
                 </>
               ) : null}
               {!readOnly && target.node ? (
                 <>
                   <MenuSeparator className="aina-menu-separator" />
-                  <MenuItem value="delete" destructive className="aina-menu-item">
-                    <MenuItemIcon className="aina-menu-icon">
-                      <Trash2 size={16} strokeWidth={1.75} />
-                    </MenuItemIcon>
+                  <Item value="delete" destructive icon={<AinaIcon name="trash-bin-trash" />}>
                     {text.nodeMenu.delete}
                     {onPage ? null : <kbd className="menu-shortcut">Del</kbd>}
-                  </MenuItem>
+                  </Item>
                 </>
               ) : null}
             </>

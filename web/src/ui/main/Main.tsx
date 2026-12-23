@@ -1,6 +1,5 @@
-import { IconButton } from '@aina/ui'
+import { AinaIcon, Button, IconButton } from '@aina/ui'
 import { MenuTrigger } from '@ui-sdk/react/menu'
-import { Menu as MenuIcon, MoreHorizontal, Plus } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import {
   ancestorsOf,
@@ -20,6 +19,7 @@ import { NodeIcon, ProjectIcon } from '../icons'
 import { fillsMain, kindMarks } from '../kinds/registry'
 import { chunk, OnDemand } from '../OnDemand'
 import { iconPicker, rowMenu, setPanel } from '../overlays'
+import { Waiting } from '../parts'
 import { projectKey } from '../sidebar/rows'
 import { Details, DetailsButton } from './Details'
 import { EmptyHero } from './EmptyHero'
@@ -29,6 +29,7 @@ import { NoProjects } from './NoProjects'
 import { PastPage } from './PastPage'
 import { ProjectPage } from './ProjectPage'
 import { Stranded } from './Stranded'
+import { writeIn } from './writing'
 
 const automationPage = chunk(() => import('../automation/AutomationPage'))
 
@@ -77,11 +78,15 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
   const mark = node && isNodeKind(node.kind) ? kindMarks[node.kind] : undefined
 
   return (
-    <main className="main" id="main">
+    <main
+      className="main"
+      id="main"
+      data-fills={route.name === 'files' || (place && fillsMain(place.kind)) ? '' : undefined}
+    >
       <header className="titlebar">
         {showMenuButton ? (
           <IconButton label={text.sidebar.open} onClick={() => setPanel('drawer', true)}>
-            <MenuIcon size={19} strokeWidth={1.75} aria-hidden="true" />
+            <AinaIcon name="hamburger-menu" />
           </IconButton>
         ) : null}
         <nav className="breadcrumb" aria-label={text.main.breadcrumb}>
@@ -94,7 +99,7 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
             className="aina-icon-button titlebar-more"
             aria-label={text.main.addNode}
           >
-            <Plus size={19} strokeWidth={1.75} aria-hidden="true" />
+            <AinaIcon name="add" />
           </MenuTrigger>
         ) : null}
         {onProject ? (
@@ -104,7 +109,7 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
             className="aina-icon-button titlebar-more"
             aria-label={text.nodeMenu.actions(project.name)}
           >
-            <MoreHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />
+            <AinaIcon name="menu-dots" />
           </MenuTrigger>
         ) : null}
         {mark ? <OnDemand key={node?.id} of={mark} fallback={null} quiet /> : null}
@@ -118,9 +123,9 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
             key={route.name}
             of={route.name === 'files' ? filesPage : automationPage}
             fallback={
-              <p className="page muted late" role="status">
-                {text.main.loading}
-              </p>
+              <div className="page">
+                <Waiting count={6} />
+              </div>
             }
           />
         ) : (
@@ -132,19 +137,14 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
                   <NoProjects />
                 )
               ) : !project || tree?.status === 'missing' ? (
-                <EmptyHero title={text.main.notFound} body={text.main.notFoundBody} />
+                <NotFound />
               ) : tree?.status === 'failed' ? (
-                <div className="page">
-                  <p className="muted">
-                    {text.main.loadFailed}{' '}
-                    <button type="button" className="link-button" onClick={() => void workspace.loadTree(project.id)}>
-                      {text.main.retry}
-                    </button>
-                  </p>
-                </div>
+                <EmptyHero title={text.trouble.title} body={text.main.loadFailed}>
+                  <Button onClick={() => void workspace.loadTree(project.id)}>{text.main.retry}</Button>
+                </EmptyHero>
               ) : tree?.status !== 'ready' ? (
                 <div className="page" aria-busy="true">
-                  <p className="muted">{text.main.loading}</p>
+                  <Waiting of={route.name === 'node' ? 'text' : 'cards'} count={6} />
                 </div>
               ) : route.name === 'node' ? (
                 at ? (
@@ -152,17 +152,27 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
                 ) : node ? (
                   <NodePage key={node.id} node={node} project={project} />
                 ) : (
-                  <EmptyHero title={text.main.notFound} body={text.main.notFoundBody} />
+                  <NotFound project={project} />
                 )
               ) : (
-                <ProjectPage project={project} nodes={nodes} />
+                <ProjectPage key={project.id} project={project} nodes={nodes} basis={tree.basis} />
               )}
             </div>
-            {project && node ? <Details key={node.id} node={node} project={project} /> : null}
+            {project && node ? <Details node={node} project={project} /> : null}
           </>
         )}
       </div>
     </main>
+  )
+}
+
+/** No such page, or none for this person: it never says which. `project` is where the page would have been. */
+function NotFound({ project }: { project?: Project }) {
+  const to: Route = project ? { name: 'project', projectId: project.id } : { name: 'home' }
+  return (
+    <EmptyHero title={text.main.notFound} body={text.main.notFoundBody}>
+      <Button onClick={() => navigate(to)}>{project ? text.main.backTo(project.name) : text.main.backHome}</Button>
+    </EmptyHero>
   )
 }
 
@@ -229,13 +239,14 @@ function Crumbs({
 
 /** The name and icon of a node that fills the main area: with no large title below, they are edited here. */
 function EditableCrumb({ node }: { node: TreeNode }) {
-  const editing = useWorkspace((s) => s.renaming?.id === node.id && s.renaming.where === 'title')
+  const renaming = useWorkspace((s) => s.renaming)
+  const editing = renaming?.id === node.id && renaming.where === 'title'
   return (
     <>
       <button
         type="button"
         className="crumb-icon"
-        aria-label={text.nodeMenu.changeIcon}
+        aria-label={text.nodeMenu.changeIconOf(node.title)}
         disabled={node.pending}
         onClick={(e) => void iconPicker.open({ payload: { id: node.id, icon: node.icon }, anchor: e.currentTarget })}
       >
@@ -250,6 +261,7 @@ function EditableCrumb({ node }: { node: TreeNode }) {
             void workspace.rename(node.id, v)
           }}
           onCancel={() => workspace.stopRename()}
+          onEnter={renaming.isNew ? () => writeIn(node.id) : undefined}
         />
       ) : (
         <button

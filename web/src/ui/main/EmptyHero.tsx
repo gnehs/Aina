@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-/** `children` is what to do next, when there is something. */
+/** A page with nothing on it but why, and in `children` what to do next when there is something. */
 export function EmptyHero({
   title,
   body,
@@ -15,7 +15,7 @@ export function EmptyHero({
   return (
     <div className="page">
       <div className="empty-hero">
-        {icon ? <span className="empty-icon">{icon}</span> : null}
+        {icon}
         <h1>{title}</h1>
         <p>{body}</p>
         {children}

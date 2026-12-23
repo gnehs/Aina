@@ -1,0 +1,266 @@
+/* A project's own page. What its pictures show is in home/thumb.css, which comes with them. */
+
+.home {
+  max-width: 1032px;
+  padding-top: 40px;
+}
+
+.home-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  margin-bottom: 28px;
+
+  & > .page-title {
+    flex: 1 1 min(100%, 320px);
+    font-size: 30px;
+    text-wrap: pretty;
+  }
+}
+
+.home-people {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.home-others {
+  margin-inline-start: 6px;
+  font-size: 13px;
+  color: var(--aina-ink-muted);
+}
+
+.home-standing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-basis: 100%;
+  margin-top: -8px;
+  color: var(--aina-ink-muted);
+
+  & > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--aina-icon-strong);
+  }
+}
+
+.asks {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 32px;
+}
+
+.home-empty {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  color: var(--aina-ink-muted);
+}
+
+.thumbs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 28px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thumb {
+  --frame: 160px;
+
+  position: relative;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 2px 8px;
+  color: inherit;
+  text-decoration: none;
+
+  & > .node-glyph {
+    align-self: start;
+    margin-top: 2px;
+  }
+  &:focus-visible {
+    outline: none;
+
+    & > .thumb-frame {
+      outline: 2px solid var(--aina-focus);
+      outline-offset: 2px;
+    }
+  }
+  &:active > .thumb-frame {
+    scale: 0.97;
+    transition: scale 120ms var(--aina-ease-out);
+  }
+}
+
+.thumb-frame {
+  grid-column: 1 / -1;
+  height: var(--frame);
+  margin-bottom: 8px;
+  overflow: hidden;
+  border: 1px solid var(--aina-line);
+  border-radius: var(--aina-radius-l);
+  transition:
+    translate 180ms ease-out,
+    scale 120ms var(--aina-ease-out);
+}
+
+.thumb-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.thumb-meta {
+  grid-column: 2;
+  font-size: 13px;
+  color: var(--aina-ink-muted);
+}
+
+.thumb-now {
+  position: absolute;
+  top: calc(var(--frame) - 38px);
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px 3px 5px;
+  border-radius: var(--aina-radius-m);
+  background: light-dark(var(--aina-ink), var(--aina-paper-raised));
+  color: light-dark(var(--aina-paper), var(--aina-ink));
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.home-rows {
+  margin-top: 36px;
+  border-top: 1px solid var(--aina-line);
+}
+
+.home-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--aina-line);
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  list-style: none;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+  & > svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--aina-icon-strong);
+  }
+  & > :last-child {
+    width: 14px;
+    height: 14px;
+    margin-inline-start: auto;
+    color: var(--aina-icon);
+  }
+  &[data-drop] {
+    background: var(--aina-accent-soft);
+    box-shadow: inset 0 0 0 2px var(--aina-accent);
+  }
+  &:active {
+    background: var(--aina-press);
+  }
+}
+
+.home-row-name {
+  font-weight: 600;
+}
+
+.home-row-count {
+  color: var(--aina-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.home-more[open] > summary {
+  border-bottom-color: transparent;
+
+  & > :last-child {
+    rotate: 90deg;
+  }
+}
+
+.home-list {
+  columns: 280px 2;
+  column-gap: 20px;
+  margin: 0;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--aina-line);
+  list-style: none;
+
+  & a {
+    display: flex;
+    gap: 10px;
+    padding: 7px 6px;
+    border-radius: var(--aina-radius-m);
+    color: inherit;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    break-inside: avoid;
+    line-height: 1.45;
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+    @media (pointer: coarse) {
+      padding-block: 12px;
+    }
+  }
+  & svg {
+    flex: none;
+    margin-top: 3px;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .thumb:hover > .thumb-frame {
+    translate: 0 -2px;
+    border-color: var(--aina-line-strong);
+  }
+  .home-row:hover,
+  .home-list a:hover {
+    background: var(--aina-hover);
+  }
+}
+
+@container main (max-width: 760px) {
+  .home {
+    padding-top: 20px;
+  }
+  .home-head > .page-title {
+    font-size: 26px;
+  }
+  .thumbs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 12px;
+  }
+  .thumb {
+    --frame: 128px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb:hover > .thumb-frame,
+  .thumb:active > .thumb-frame {
+    translate: none;
+    scale: none;
+  }
+}

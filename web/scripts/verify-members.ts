@@ -364,7 +364,6 @@ try {
     await ann.page.getByText(`${MING.displayName}現在是「使用」`).first().waitFor()
     await dialog.getByRole('button', { name: '關閉' }).click()
     await ming.page.reload()
-    await ming.page.getByText('你可以編輯').waitFor()
     await ming.page.getByRole('main').getByRole('button', { name: '新增', exact: true }).click()
     await ming.page.getByRole('menuitem', { name: '文件', exact: true }).click()
     const title = ming.page.locator('.page-title-input')

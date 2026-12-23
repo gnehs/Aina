@@ -3,6 +3,10 @@
 :root {
   color-scheme: light dark;
 
+  /* The sheet of paper everything is on, and the desk around it. */
+  --sheet-line: light-dark(#dfe6da, #222a25);
+  --sheet-gap: 8px;
+
   --row-h: 32px;
   --indent: 18px;
 
@@ -42,6 +46,7 @@ body {
   font-feature-settings: "palt" 0;
   /* One rule for the gap between CJK text and half-width letters or digits, in every browser that has it. */
   text-autospace: normal;
+  text-spacing-trim: trim-start;
 }
 
 #root {
@@ -120,6 +125,26 @@ textarea:where(:not([class*="aina-"])) {
 .boot {
   height: 100%;
   background: var(--aina-paper);
+
+  &[data-shell] {
+    background: var(--aina-paper-side);
+  }
+}
+
+.boot-paper {
+  height: 100%;
+  padding: 100px max(24px, calc(50% - 340px)) 0;
+  background: var(--aina-paper);
+}
+
+@media (min-width: 768px) {
+  .boot[data-shell] {
+    padding: var(--sheet-gap) var(--sheet-gap) var(--sheet-gap) 256px;
+  }
+  .boot-paper {
+    border: 1px solid var(--sheet-line);
+    border-radius: var(--aina-radius-l);
+  }
 }
 
 .link-button {
@@ -157,6 +182,7 @@ textarea:where(:not([class*="aina-"])) {
 .split {
   display: flex;
   height: 100%;
+  background: var(--aina-paper-side);
 }
 
 .split-sidebar {
@@ -166,16 +192,23 @@ textarea:where(:not([class*="aina-"])) {
 
 .split-main {
   min-width: 0;
+  padding: var(--sheet-gap) var(--sheet-gap) var(--sheet-gap) 0;
   overflow: hidden;
+
+  & > .main {
+    border: 1px solid var(--sheet-line);
+    border-radius: var(--aina-radius-l);
+    overflow: hidden;
+  }
 }
 
+/* Between the desk and the sheet, which has its own edge: a line shows while the pointer is there to drag it. */
 .split-handle {
   position: relative;
+  z-index: 1;
   flex: none;
-  width: 1px;
-  background: var(--aina-line);
+  width: 0;
   cursor: col-resize;
-  transition: background-color 120ms ease;
 
   &::before {
     content: "";
@@ -183,15 +216,25 @@ textarea:where(:not([class*="aina-"])) {
     inset: 0 -4px;
   }
 
-  &[data-dragging],
+  &::after {
+    content: "";
+    position: absolute;
+    inset: calc(var(--sheet-gap) + var(--aina-radius-l)) -1px;
+    border-radius: 2px;
+    transition: background-color 120ms ease;
+  }
+
   &:focus-visible {
-    background: var(--aina-accent);
     outline: none;
+  }
+
+  &:is([data-dragging], :focus-visible)::after {
+    background: var(--aina-accent);
   }
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .split-handle:hover {
+  .split-handle:hover:not([data-dragging], :focus-visible)::after {
     background: var(--aina-line-strong);
   }
 }
@@ -204,31 +247,27 @@ textarea:where(:not([class*="aina-"])) {
   height: 100%;
   background: var(--aina-paper-side);
   font-size: 14px;
-  line-height: 1.4;
+  line-height: 1.45;
 }
 
 .sidebar-header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 4px;
-  padding: 10px 8px 6px;
+  padding: 10px 8px 0;
   padding-top: max(10px, env(safe-area-inset-top));
-}
-
-.sidebar-header-actions {
-  display: flex;
-  margin-inline-start: auto;
 }
 
 .account-button {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
-  min-height: 32px;
-  padding: 0 8px 0 4px;
+  min-height: 36px;
+  padding: 0 8px 0 6px;
   border: 0;
-  border-radius: var(--aina-radius-s);
+  border-radius: var(--aina-radius-m);
   background: transparent;
   font-weight: 600;
   cursor: pointer;
@@ -236,11 +275,12 @@ textarea:where(:not([class*="aina-"])) {
   &:active {
     background: var(--aina-press);
   }
-}
 
-@media (hover: hover) and (pointer: fine) {
-  .account-button:hover {
-    background: var(--aina-hover);
+  & > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--aina-icon);
   }
 }
 
@@ -250,8 +290,57 @@ textarea:where(:not([class*="aina-"])) {
   white-space: nowrap;
 }
 
-.account-chevron {
-  color: var(--aina-icon);
+.sidebar-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 34px;
+  margin: 8px 8px 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-hover);
+  color: var(--aina-ink-muted);
+  text-align: start;
+  cursor: pointer;
+
+  &:active {
+    background: var(--aina-press);
+  }
+
+  & > svg {
+    flex: none;
+    color: var(--aina-icon-strong);
+  }
+
+  & > .kbd {
+    margin-inline-start: auto;
+    color: inherit;
+  }
+}
+
+@media (pointer: coarse) {
+  .account-button,
+  .sidebar-search {
+    min-height: 44px;
+  }
+  .sidebar .aina-icon-button {
+    width: 44px;
+    height: 44px;
+  }
+  .sidebar-search > .kbd {
+    display: none;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .account-button:hover {
+    background: var(--aina-hover);
+  }
+  .sidebar-search:hover {
+    background: var(--aina-press);
+  }
 }
 
 .sidebar-scroll {
@@ -259,7 +348,7 @@ textarea:where(:not([class*="aina-"])) {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 4px 6px 12px;
+  padding: 0 8px 12px;
   scrollbar-width: thin;
 }
 
@@ -271,27 +360,25 @@ textarea:where(:not([class*="aina-"])) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-height: 28px;
   padding: 0 4px 2px 10px;
-  min-height: 26px;
 }
 
 .sidebar-section-title {
   font-size: 12px;
-  font-weight: 600;
-  color: var(--aina-ink-subtle);
-  letter-spacing: 0.02em;
+  font-weight: 500;
+  color: var(--aina-ink-muted);
 }
 
 .sidebar-empty {
   padding: 4px 10px;
   font-size: 13px;
-  color: var(--aina-ink-subtle);
+  color: var(--aina-ink-muted);
 }
 
 .sidebar-footer {
-  border-top: 1px solid var(--aina-line);
-  padding: 6px 6px;
-  padding-bottom: max(6px, env(safe-area-inset-bottom));
+  padding: 6px 8px;
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
   max-height: 40%;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -301,15 +388,14 @@ textarea:where(:not([class*="aina-"])) {
   }
 }
 
-.sidebar-fold-summary {
+.sidebar-fold > summary {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-height: var(--row-h);
-  padding: 0 8px;
-  border-radius: var(--aina-radius-s);
+  padding: 0 8px 0 7px;
+  border-radius: var(--aina-radius-m);
   color: var(--aina-ink-muted);
-  font-size: 13px;
   cursor: pointer;
   list-style: none;
 
@@ -317,31 +403,29 @@ textarea:where(:not([class*="aina-"])) {
     display: none;
   }
 
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+
   & svg {
+    width: 14px;
+    height: 14px;
     color: var(--aina-icon);
   }
 
   & .count {
     margin-inline-start: auto;
     font-size: 12px;
-    color: var(--aina-ink-subtle);
+    font-variant-numeric: tabular-nums;
   }
 }
 
-.sidebar-fold {
-  & .fold-open {
-    display: none;
-  }
-  &[open] .fold-open {
-    display: block;
-  }
-  &[open] .fold-closed {
-    display: none;
-  }
+.sidebar-fold[open] > summary svg {
+  rotate: 90deg;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .sidebar-fold-summary:hover {
+  .sidebar-fold > summary:hover {
     background: var(--aina-hover);
   }
 }
@@ -355,7 +439,7 @@ textarea:where(:not([class*="aina-"])) {
 
 .tree-row {
   position: relative;
-  border-radius: var(--aina-radius-s);
+  border-radius: var(--aina-radius-m);
   cursor: default;
   outline: none;
   color: var(--aina-ink);
@@ -366,16 +450,13 @@ textarea:where(:not([class*="aina-"])) {
 
   &[data-current] {
     background: var(--aina-paper-raised);
-    font-weight: 500;
+    font-weight: 600;
   }
 
   &[data-pending] .tree-label {
     color: var(--aina-ink-muted);
   }
 
-  &[data-readonly] .tree-label {
-    color: var(--aina-ink-muted);
-  }
 
   &[data-moving] {
     background: var(--aina-accent-soft);
@@ -420,16 +501,13 @@ textarea:where(:not([class*="aina-"])) {
   }
 }
 
-.tree-row:active:not([data-dragging]) {
+.tree-row:active:not([data-dragging], [data-current]) {
   background: var(--aina-press);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .tree-row:hover:not([data-moving]) {
+  .tree-row:hover:not([data-moving], [data-current]) {
     background: var(--aina-hover);
-  }
-  .tree-row[data-current]:hover:not([data-moving]) {
-    background: color-mix(in oklab, var(--aina-ink) 11%, var(--aina-paper-side));
   }
 }
 
@@ -440,10 +518,6 @@ textarea:where(:not([class*="aina-"])) {
   min-height: var(--row-h);
   padding-inline-end: 4px;
   padding-inline-start: calc(var(--depth, 0) * var(--indent) + 4px);
-}
-
-.tree-indent {
-  display: none;
 }
 
 .tree-chevron {
@@ -457,7 +531,8 @@ textarea:where(:not([class*="aina-"])) {
   cursor: pointer;
 
   & svg {
-    transition: rotate 150ms var(--aina-ease-out);
+    width: 14px;
+    height: 14px;
   }
 
   &[data-expanded] svg {
@@ -516,7 +591,22 @@ textarea:where(:not([class*="aina-"])) {
 /* Beside the name, and still there when the row's buttons take the place of its badges. */
 .tree-lock {
   flex: none;
+  width: 14px;
+  height: 14px;
   color: var(--aina-icon);
+}
+
+/* Whose it is, of a project somebody shares. */
+.tree-owner {
+  flex: 0 1 auto;
+  max-width: 40%;
+  padding-inline-end: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--aina-ink-muted);
 }
 
 .tree-badge {
@@ -524,7 +614,9 @@ textarea:where(:not([class*="aina-"])) {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  padding-inline-end: 4px;
+  font-size: 12px;
+  font-weight: 400;
   color: var(--aina-ink-muted);
   white-space: nowrap;
 }
@@ -532,10 +624,6 @@ textarea:where(:not([class*="aina-"])) {
 .tree-badge[data-now="needs"] {
   color: var(--aina-warning);
   font-weight: 600;
-}
-
-.tree-badge[data-now="acting"] {
-  color: var(--aina-success);
 }
 
 .tree-actions {
@@ -547,6 +635,11 @@ textarea:where(:not([class*="aina-"])) {
 .tree-action {
   width: 24px;
   height: 24px;
+
+  & svg {
+    width: 16px;
+    height: 16px;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -558,7 +651,7 @@ textarea:where(:not([class*="aina-"])) {
     position: absolute;
     clip-path: inset(50%);
   }
-  .tree-row:hover .tree-badge {
+  .tree-row:hover :is(.tree-badge, .tree-owner) {
     display: none;
   }
 }
@@ -573,8 +666,6 @@ textarea:where(:not([class*="aina-"])) {
     display: none;
   }
   .tree-action {
-    width: 44px;
-    height: 44px;
     color: var(--aina-icon-strong);
   }
   .tree-row {
@@ -633,9 +724,14 @@ textarea:where(:not([class*="aina-"])) {
   align-items: center;
   gap: 6px;
   min-height: 46px;
-  padding: 6px 10px;
+  padding: 6px 12px;
   padding-top: max(6px, env(safe-area-inset-top));
-  border-bottom: 1px solid var(--aina-line);
+  border-bottom: 1px solid transparent;
+
+  /* What takes everything under the bar starts right at it. A page that scrolls has room there instead. */
+  .main[data-fills] > & {
+    border-bottom-color: var(--aina-line);
+  }
 }
 
 .breadcrumb {
@@ -661,6 +757,7 @@ textarea:where(:not([class*="aina-"])) {
 
   & li + li::before {
     content: "/";
+    content: "/" / "";
     padding: 0 4px;
     color: var(--aina-ink-subtle);
   }
@@ -668,8 +765,8 @@ textarea:where(:not([class*="aina-"])) {
   & a,
   & span[aria-current] {
     display: block;
-    padding: 3px 6px;
-    border-radius: var(--aina-radius-s);
+    padding: 4px 6px;
+    border-radius: var(--aina-radius-m);
     color: var(--aina-ink-muted);
     text-decoration: none;
     overflow: hidden;
@@ -678,13 +775,14 @@ textarea:where(:not([class*="aina-"])) {
 
   & [aria-current="page"] {
     color: var(--aina-ink);
+    font-weight: 600;
   }
 }
 
 .crumb-icon,
 .crumb-title {
   border: 0;
-  border-radius: var(--aina-radius-s);
+  border-radius: var(--aina-radius-m);
   background: transparent;
   color: var(--aina-ink);
   font: inherit;
@@ -702,7 +800,7 @@ textarea:where(:not([class*="aina-"])) {
 
 .crumb-title {
   min-inline-size: 0;
-  padding: 3px 6px;
+  padding: 4px 6px;
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: text;
@@ -748,8 +846,10 @@ textarea:where(:not([class*="aina-"])) {
     flex: 0 1 auto;
     min-width: 4em;
   }
+  /* Never less than its icon. */
   .breadcrumb li:first-child:not(:last-child) {
     flex: 0 3 auto;
+    min-width: 32px;
   }
 }
 
@@ -775,9 +875,11 @@ textarea:where(:not([class*="aina-"])) {
 }
 
 .main-body {
+  position: relative;
   display: flex;
   flex: 1;
   min-block-size: 0;
+  overflow: clip;
 }
 
 .details {
@@ -786,6 +888,34 @@ textarea:where(:not([class*="aina-"])) {
   flex: none;
   inline-size: 320px;
   border-inline-start: 1px solid var(--aina-line);
+  background: var(--aina-paper);
+
+  & > .panel-head {
+    border-bottom: 0;
+    padding-bottom: 4px;
+  }
+  & > .panel-body {
+    padding-block-start: 8px;
+  }
+
+  /* The page takes its new width at once; only the column moves, and goes over the page on its way out. */
+  &[data-slide="in"] {
+    animation: details-slide 220ms var(--aina-ease-out);
+  }
+
+  &[data-slide="out"] {
+    position: absolute;
+    z-index: 1;
+    inset-block: 0;
+    inset-inline-end: 0;
+    animation: details-slide 160ms var(--aina-ease-out) reverse forwards;
+  }
+}
+
+@keyframes details-slide {
+  from {
+    translate: 100%;
+  }
 }
 
 .details-fields {
@@ -793,6 +923,53 @@ textarea:where(:not([class*="aina-"])) {
   gap: 4px;
   margin: 0;
   font-size: 13px;
+}
+
+.details-actions {
+  display: grid;
+  margin: 12px 0 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--aina-line);
+  list-style: none;
+}
+
+.details-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(100% + 16px);
+  min-height: 36px;
+  margin-inline: -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--aina-radius-m);
+  background: transparent;
+  font-size: 14px;
+  text-align: start;
+  cursor: pointer;
+
+  & svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--aina-icon-strong);
+  }
+
+  &:active {
+    background: var(--aina-press);
+  }
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+  @media (pointer: coarse) {
+    min-height: 44px;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .details-action:hover {
+    background: var(--aina-hover);
+  }
 }
 
 .details-field {
@@ -841,13 +1018,13 @@ textarea:where(:not([class*="aina-"])) {
 }
 
 /* Loading text: only shown once loading takes long enough to be noticed. */
-.late,
-.page-fill-loading {
+.late {
   animation: appear 1ms 400ms backwards;
 }
 
-.page-fill-loading {
-  place-self: center;
+/* Where rows will stand in what takes everything under the title bar. */
+.page-fill-waiting {
+  padding: 16px;
 }
 
 .page {
@@ -863,25 +1040,10 @@ textarea:where(:not([class*="aina-"])) {
   }
 }
 
-.page-head {
-  display: grid;
-  gap: 10px;
-  margin-bottom: 32px;
-}
-
-/* What is drawn begins a little inside its square; this brings it under the first letter of the name. */
-.page-icon {
-  display: grid;
-  justify-content: start;
-  margin-inline-start: -2px;
-  padding-block: 12px 4px;
-}
-
 .page-title {
-  font-size: 32px;
-  line-height: 1.3;
-  font-weight: 700;
-  letter-spacing: 0.01em;
+  font-size: 34px;
+  line-height: 1.25;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
@@ -918,9 +1080,9 @@ textarea:where(:not([class*="aina-"])) {
   border: 1px solid var(--aina-accent);
   border-radius: var(--aina-radius-s);
   background: var(--aina-paper);
-  font-size: 32px;
-  line-height: 1.3;
-  font-weight: 700;
+  font-size: 34px;
+  line-height: 1.25;
+  font-weight: 600;
   box-shadow: 0 0 0 3px var(--aina-accent-soft);
   outline: none;
 }
@@ -928,21 +1090,11 @@ textarea:where(:not([class*="aina-"])) {
 @container main (max-width: 600px) {
   .page-title,
   .page-title-input {
-    font-size: 26px;
+    font-size: 27px;
   }
 }
 
-.page-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  font-size: 13px;
-  color: var(--aina-ink-muted);
-}
-
-.kind-chip,
-.status-chip {
+.kind-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -956,43 +1108,22 @@ textarea:where(:not([class*="aina-"])) {
   }
 }
 
-.status-chip {
-  &[data-status="active"] {
-    background: color-mix(in oklab, var(--aina-success) 14%, var(--aina-paper));
-    color: color-mix(in oklab, var(--aina-success) 75%, var(--aina-ink));
-  }
-  &[data-status="draft"] {
-    background: color-mix(in oklab, var(--aina-warning) 16%, var(--aina-paper));
-    color: color-mix(in oklab, var(--aina-warning) 75%, var(--aina-ink));
-  }
-}
-
-.empty-icon {
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  margin-bottom: 4px;
-  border-radius: 14px;
-  background: var(--aina-hover);
-  color: var(--aina-icon-strong);
-}
-
 .empty-hero {
   display: grid;
-  justify-items: center;
-  gap: 8px;
-  padding-top: 12vh;
-  text-align: center;
+  justify-items: start;
+  gap: 6px;
+  padding-top: min(8vh, 64px);
 
   & h1 {
     font-size: 20px;
+    font-weight: 600;
+    line-height: 1.4;
   }
 
   & p {
     max-width: 34em;
     color: var(--aina-ink-muted);
-    text-wrap: balance;
+    text-wrap: pretty;
   }
 
   & .aina-button {
@@ -1015,62 +1146,6 @@ textarea:where(:not([class*="aina-"])) {
   display: flex;
   align-items: center;
   gap: 2px;
-}
-
-.card-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.node-card {
-  display: grid;
-  gap: 6px;
-  height: 100%;
-  padding: 14px;
-  border: 1px solid var(--aina-line);
-  border-radius: var(--aina-radius-m);
-  color: inherit;
-  text-decoration: none;
-  transition:
-    border-color 120ms ease,
-    transform 120ms var(--aina-ease-out);
-
-  &:active {
-    transform: scale(0.98);
-  }
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .node-card:hover {
-    border-color: var(--aina-line-strong);
-    background: var(--aina-hover);
-  }
-}
-
-.node-card-icon {
-  font-size: 24px;
-  line-height: 1.1;
-}
-
-.node-card-name {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.node-card-meta {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  color: var(--aina-ink-muted);
-
-  & svg {
-    color: var(--aina-icon);
-  }
 }
 
 /* Restore points */
@@ -1137,10 +1212,13 @@ textarea:where(:not([class*="aina-"])) {
   body:has(.uploads) .aina-toasts {
     right: 392px;
   }
+  body:has(.details) .aina-toasts {
+    right: calc(320px + var(--sheet-gap) + 16px);
+  }
   body:has(.panel[data-side="right"]) .aina-toasts {
     right: calc(min(420px, 100vw) + 16px);
   }
-  body:has(.aina-dialog:not([data-presentation="sheet"])) .aina-toasts {
+  body:has(.aina-dialog:not([data-presentation="sheet"], .palette)) .aina-toasts {
     right: auto;
     left: 20px;
   }
@@ -1151,7 +1229,12 @@ textarea:where(:not([class*="aina-"])) {
     bottom: auto;
     top: max(6px, env(safe-area-inset-top));
   }
-  body:has(.aina-menu) .aina-toasts {
+  /* Over the open sidebar one lies on its last rows, which can then be scrolled out from under it. */
+  body:has(.aina-toast) .sidebar-scroll {
+    padding-bottom: 104px;
+  }
+  /* Its field is up there and its results are down here: they wait until it is closed. So with a menu. */
+  body:has(.palette, .aina-menu) .aina-toasts {
     visibility: hidden;
   }
 }
@@ -1238,9 +1321,9 @@ textarea:where(:not([class*="aina-"])) {
 /* Command palette */
 
 .palette {
-  top: 12vh;
+  top: 14vh;
   bottom: auto;
-  width: min(560px, calc(100vw - 24px));
+  width: min(620px, calc(100vw - 24px));
   padding: 0;
   transition: none;
 }
@@ -1249,71 +1332,74 @@ textarea:where(:not([class*="aina-"])) {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 16px;
+  padding: 0 18px;
   border-bottom: 1px solid var(--aina-line);
 
   & svg {
-    color: var(--aina-icon);
     flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--aina-icon-strong);
   }
 }
 
 .command-input {
   flex: 1;
   min-width: 0;
-  height: 50px;
+  height: 52px;
   border: 0;
   background: transparent;
   font-size: 16px;
   outline: none;
 
   &::placeholder {
-    color: var(--aina-ink-subtle);
+    color: var(--aina-ink-muted);
   }
 }
 
 .command-list {
-  max-height: min(400px, 56dvh);
+  max-height: min(436px, 60dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 6px;
+  padding: 8px;
 }
 
 .command-group + .command-group {
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .command-group-label {
-  padding: 6px 10px 4px;
+  padding: 4px 10px;
   font-size: 12px;
-  font-weight: 600;
-  color: var(--aina-ink-subtle);
+  font-weight: 500;
+  color: var(--aina-ink-muted);
 }
 
 .command-item {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 38px;
+  min-height: 36px;
   padding: 0 10px;
-  border-radius: var(--aina-radius-s);
+  border-radius: var(--aina-radius-m);
   font-size: 14px;
   cursor: default;
 
   &[data-highlighted] {
     background: var(--aina-hover);
   }
-}
-
-.command-node-icon {
-  width: 20px;
-  min-height: 20px;
-  text-align: center;
-}
-
-.command-icon {
-  color: var(--aina-icon);
-  flex: none;
+  @media (pointer: coarse) {
+    min-height: 44px;
+  }
+  & > svg,
+  & > .command-blank {
+    flex: none;
+    width: 16px;
+    height: 16px;
+  }
+  & > svg:not([data-family]) {
+    color: var(--aina-icon-strong);
+  }
 }
 
 .command-text {
@@ -1325,9 +1411,13 @@ textarea:where(:not([class*="aina-"])) {
 }
 
 .command-hint {
-  flex: none;
-  font-size: 12px;
-  color: var(--aina-ink-subtle);
+  flex: 0 1 auto;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--aina-ink-muted);
 }
 
 /* A passage of doc content: the snippet, and under it which doc it is in. */
@@ -1336,19 +1426,15 @@ textarea:where(:not([class*="aina-"])) {
 
   & .command-text {
     display: grid;
-    white-space: normal;
   }
 
   & .command-snippet {
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   & .command-hint {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    max-width: none;
   }
 }
 
@@ -1382,62 +1468,6 @@ textarea:where(:not([class*="aina-"])) {
 
 .icon-grid-wait {
   height: 396px;
-}
-
-.icon-grid {
-  height: min(320px, 50dvh);
-  margin-inline: -4px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-
-  & > .muted {
-    padding: 8px 4px;
-  }
-}
-
-.icon-group {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
-  padding: 0 4px 10px;
-
-  /* The first groups are what opening shows; the other fifteen hundred icons wait to be scrolled to. */
-  &:nth-child(n + 5) {
-    content-visibility: auto;
-    contain-intrinsic-size: auto none auto 220px;
-  }
-}
-
-.icon-group-label {
-  grid-column: 1 / -1;
-  padding: 4px;
-  font-size: 12px;
-  color: var(--aina-ink-muted);
-}
-
-.icon-cell {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 1;
-  padding: 0;
-  border: 0;
-  border-radius: var(--aina-radius-s);
-  background: transparent;
-  color: var(--aina-icon-strong);
-  cursor: pointer;
-
-  &:active {
-    background: var(--aina-press);
-  }
-  &[aria-selected="true"] {
-    background: var(--aina-press);
-    color: var(--aina-ink);
-  }
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .icon-cell:hover {
-    background: var(--aina-hover);
-  }
 }
 
 .tooltip {
@@ -1507,6 +1537,26 @@ textarea:where(:not([class*="aina-"])) {
     transition-duration: 1ms !important;
     animation-duration: 1ms !important;
   }
+  /* At 1 ms it would flicker. It says that something is under way without going round. */
+  .spin {
+    animation: breathe 1.2s ease-in-out infinite alternate !important;
+  }
+  .details:is([data-slide="in"], [data-slide="out"]) {
+    animation-name: details-fade;
+    animation-duration: 120ms !important;
+  }
+}
+
+@keyframes breathe {
+  to {
+    opacity: 0.35;
+  }
+}
+
+@keyframes details-fade {
+  from {
+    opacity: 0;
+  }
 }
 
 /* Node and project icons. Every kind color is opaque and mixed toward the ink, never alpha. */
@@ -1551,12 +1601,6 @@ textarea:where(:not([class*="aina-"])) {
 
 .titlebar-more {
   flex: none;
-}
-
-.icon-reset {
-  justify-self: start;
-  margin-top: 8px;
-  font-size: 13px;
 }
 
 /* Login */
@@ -1667,25 +1711,3 @@ textarea:where(:not([class*="aina-"])) {
   }
 }
 
-.files-card {
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  height: auto;
-
-  &[data-drop] {
-    background: var(--aina-accent-soft);
-    box-shadow: inset 0 0 0 2px var(--aina-accent);
-  }
-}
-
-.files-card-text {
-  display: grid;
-  gap: 2px;
-}
-
-.files-card-go {
-  width: 14px;
-  height: 14px;
-  color: var(--aina-icon);
-}

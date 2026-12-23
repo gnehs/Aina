@@ -27,7 +27,7 @@ export type Project = Pick<
   Output<'projects.list'>['projects'][number],
   'id' | 'name' | 'icon' | 'role' | 'lifecycle' | 'draft' | 'agentAccess'
 > &
-  Partial<Pick<Output<'projects.list'>['projects'][number], 'createdByAgent'>>
+  Partial<Pick<Output<'projects.list'>['projects'][number], 'createdByAgent' | 'ownerName'>>
 export type RestorePoint = Output<'timemachine.list_restore_points'>['points'][number]
 export type Change = Output<'history.list_changes'>['changes'][number]
 export type Login = Output<'account.list_logins'>['logins'][number]

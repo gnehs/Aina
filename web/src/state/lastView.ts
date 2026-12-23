@@ -1,6 +1,6 @@
 /** What was last looked at in this browser. Which table and view are on screen is each person's own. */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { NodeId } from '../domain'
+import type { NodeId, ProjectId } from '../domain'
 
 function recall(key: string): string | null {
   try {
@@ -53,4 +53,23 @@ export function useSinceSeen(id: string): { readonly since: string; readonly saw
     if (!newest.current || at > newest.current) newest.current = at
   }, [])
   return { since, saw }
+}
+
+/** Pages opened last, the newest first. Their ids only: whoever uses this browser next is not told what they were called. */
+type Page = readonly [ProjectId, NodeId]
+const KEPT_PAGES = 8
+const pagesOf = (userId: string) => `aina-recent-${userId}`
+
+export function recallPages(userId: string): readonly Page[] {
+  try {
+    const kept: unknown = JSON.parse(recall(pagesOf(userId)) ?? '[]')
+    return Array.isArray(kept) ? kept.filter((p): p is Page => Array.isArray(p) && p.length === 2) : []
+  } catch {
+    return []
+  }
+}
+
+export function rememberPage(userId: string, projectId: ProjectId, nodeId: NodeId) {
+  const others = recallPages(userId).filter(([, id]) => id !== nodeId)
+  remember(pagesOf(userId), JSON.stringify([[projectId, nodeId], ...others].slice(0, KEPT_PAGES)))
 }

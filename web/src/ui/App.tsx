@@ -7,6 +7,7 @@ import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
 import { useTryAgain } from './hooks'
 import { type Chunk, chunk, OnDemand, preload } from './OnDemand'
+import { Waiting } from './parts/Waiting'
 import { Toasts } from './Toasts'
 
 /** An app's address on this Aina, or Aina itself for anything else someone may have put in the link. */
@@ -52,11 +53,13 @@ function Workspace() {
   ) : status === 'ready' && location.pathname === connectPath ? (
     <Screen key="connect" of={connectPage} />
   ) : status === 'ready' ? (
-    <Screen key="shell" of={shell} />
+    <OnDemand key="shell" of={shell} fallback={<ShellToCome />} />
   ) : status === 'signed-out' ? (
     <Screen key="login" of={loginPage} />
   ) : status === 'offline' ? (
     <Offline />
+  ) : known || location.pathname.startsWith('/p/') ? (
+    <ShellToCome />
   ) : (
     <Boot />
   )
@@ -71,6 +74,17 @@ function Boot() {
   return (
     <div className="boot" role="status" aria-busy="true">
       <span className="visually-hidden">{text.boot.loading}</span>
+    </div>
+  )
+}
+
+/** The workspace as it will stand, without a word in it, for whoever waits long enough to see it. */
+function ShellToCome() {
+  return (
+    <div className="boot" data-shell="" aria-busy="true">
+      <div className="boot-paper">
+        <Waiting of="text" count={5} />
+      </div>
     </div>
   )
 }

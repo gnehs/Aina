@@ -4,6 +4,8 @@ import { text } from '../../text'
 import { InlineRename } from '../InlineRename'
 import { fillsMain, kindViews } from '../kinds/registry'
 import { OnDemand } from '../OnDemand'
+import { Waiting } from '../parts'
+import { writeIn } from './writing'
 
 export function NodePage({ node, project }: { node: TreeNode; project: Project }) {
   const renaming = useWorkspace((s) => s.renaming)
@@ -17,7 +19,15 @@ export function NodePage({ node, project }: { node: TreeNode; project: Project }
         <h1 id="page-title" className="visually-hidden">
           {node.title}
         </h1>
-        <OnDemand key={node.kind} of={view} fallback={<p className="page-fill-loading muted">{text.main.loading}</p>} />
+        <OnDemand
+          key={node.kind}
+          of={view}
+          fallback={
+            <div className="page-fill-waiting">
+              <Waiting count={8} />
+            </div>
+          }
+        />
       </article>
     )
   }
@@ -33,6 +43,7 @@ export function NodePage({ node, project }: { node: TreeNode; project: Project }
             void workspace.rename(node.id, v)
           }}
           onCancel={() => workspace.stopRename()}
+          onEnter={renaming.isNew ? () => writeIn(node.id) : undefined}
         />
       ) : (
         <h1 id="page-title" className="page-title">
@@ -50,9 +61,7 @@ export function NodePage({ node, project }: { node: TreeNode; project: Project }
           )}
         </h1>
       )}
-      {view ? (
-        <OnDemand key={node.kind} of={view} fallback={<p className="muted late">{text.main.loading}</p>} />
-      ) : null}
+      {view ? <OnDemand key={node.kind} of={view} fallback={<Waiting of="text" count={5} />} /> : null}
     </article>
   )
 }

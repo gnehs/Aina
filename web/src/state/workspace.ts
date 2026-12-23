@@ -42,7 +42,8 @@ export type WorkspaceState = {
   /** Row keys (`p:<id>` or `n:<id>`) open in the sidebar. Kept on this device. */
   readonly expanded: readonly string[]
   /** The node whose name is being edited in place, and where. */
-  readonly renaming: { readonly id: NodeId; readonly where: 'tree' | 'title' } | null
+  /** `isNew`: made a moment ago, so what is typed after its name goes in it. */
+  readonly renaming: { readonly id: NodeId; readonly where: 'tree' | 'title'; readonly isNew: boolean } | null
   /** Bumps after every write, so open lists of changes and restore points read again. */
   readonly revision: number
   /** A block to scroll to once its doc is open, from a search hit. */
@@ -404,8 +405,8 @@ export const workspace = {
     if (state.expanded.includes(key)) set({ expanded: state.expanded.filter((k) => k !== key) })
     else workspace.expand(key)
   },
-  startRename(id: NodeId, where: 'tree' | 'title' = 'tree') {
-    set({ renaming: { id, where } })
+  startRename(id: NodeId, where: 'tree' | 'title' = 'tree', isNew = false) {
+    set({ renaming: { id, where, isNew } })
   },
   stopRename() {
     set({ renaming: null })

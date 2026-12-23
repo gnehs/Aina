@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { landingProject } from '../domain'
 import { watchBrowsers } from '../state/browsers'
 import { closeImport, useImportRequest } from '../state/imports'
+import { rememberPage } from '../state/lastView'
 import { closeSettings, navigate, useRoute, useSettingsSection } from '../state/router'
 import { terminalActivity } from '../state/terminals'
 import { useUploads } from '../state/uploads'
@@ -16,9 +17,10 @@ import { useIsWide } from './hooks'
 import { IconPicker } from './IconPicker'
 import { warmUp } from './kinds/ahead'
 import { Main } from './main/Main'
-import { type Chunk, chunk } from './OnDemand'
+import { homeAhead } from './main/ProjectPage'
+import { type Chunk, chunk, preload } from './OnDemand'
 import { OnOpen } from './OnOpen'
-import { setPanel, usePanel } from './overlays'
+import { hasLeft, setPanel, usePanel } from './overlays'
 import { AddedNotices } from './share/AddedNotices'
 import { RowMenu } from './sidebar/RowMenu'
 import { Sidebar } from './sidebar/Sidebar'
@@ -30,6 +32,8 @@ const historyPanel = chunk(() => import('./HistoryPanel'))
 const uploadTray = chunk(() => import('./files/UploadTray'))
 const newProjectDialog = chunk(() => import('./NewProjectDialog'))
 const settingsDialog = chunk(() => import('./settings/SettingsDialog'))
+/** Each is one press away on every page. */
+const likely = [settingsDialog, historyPanel, newProjectDialog].map((of) => () => preload(of))
 
 function Panel({ of, name }: { of: Chunk; name: Parameters<typeof setPanel>[0] }) {
   return <OnOpen of={of} open={usePanel(name)} props={{}} onClose={() => setPanel(name, false)} />
@@ -38,6 +42,7 @@ function Panel({ of, name }: { of: Chunk; name: Parameters<typeof setPanel>[0] }
 export default function Shell() {
   const route = useRoute()
   const projects = useWorkspace((s) => s.projects)
+  const me = useWorkspace((s) => s.me?.id)
   const uploading = useUploads().length > 0
   const importing = useImportRequest()
   const wide = useIsWide()
@@ -45,7 +50,8 @@ export default function Shell() {
 
   useEffect(() => {
     if (route.name !== 'home') workspace.expand(`p:${route.projectId}`)
-  }, [route])
+    if (route.name === 'node' && me && !route.at) rememberPage(me, route.projectId, route.nodeId)
+  }, [route, me])
 
   useEffect(() => {
     if (route.name !== 'home') return
@@ -69,7 +75,7 @@ export default function Shell() {
     return tree?.status === 'ready' ? [...new Set(tree.nodes.map((n) => n.kind))].sort().join() : null
   })
   useEffect(() => {
-    if (kinds !== null) return warmUp([settingsDialog, historyPanel, newProjectDialog], kinds.split(','))
+    if (kinds !== null) return warmUp([...homeAhead, ...likely], kinds.split(','))
   }, [kinds])
 
   useEffect(workspace.watchProjects, [])
@@ -84,7 +90,7 @@ export default function Shell() {
     <div className="shell">
       {wide ? (
         <Resizable className="split" autoSaveId="aina-sidebar">
-          <ResizablePanel id="sidebar" className="split-sidebar" defaultSize="264px" minSize="208px" maxSize="420px">
+          <ResizablePanel id="sidebar" className="split-sidebar" defaultSize="256px" minSize="208px" maxSize="420px">
             <Sidebar route={route} />
           </ResizablePanel>
           <ResizableHandle className="split-handle" aria-label={text.sidebar.resize} />
@@ -95,7 +101,12 @@ export default function Shell() {
       ) : (
         <>
           <Main route={route} showMenuButton />
-          <Drawer open={drawerOpen} onOpenChange={(o) => setPanel('drawer', o)} side="left">
+          <Drawer
+            open={drawerOpen}
+            onOpenChange={(o) => setPanel('drawer', o)}
+            onOpenChangeComplete={(o) => !o && hasLeft('drawer')}
+            side="left"
+          >
             <DrawerBackdrop className="drawer-backdrop" />
             <DrawerContent className="nav-drawer" initialFocus="content">
               <DrawerTitle className="visually-hidden">{text.sidebar.label}</DrawerTitle>

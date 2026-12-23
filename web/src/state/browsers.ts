@@ -7,6 +7,7 @@ import { text } from '../text'
 import { AgentAvatar } from '../ui/parts'
 import { createActivity } from './activity'
 import { notify, takeBack } from './feedback'
+import { offer } from './offered'
 import { getRoute, navigate } from './router'
 
 export type BrowserActivity = Output<'browser.overview'>['projects'][number]
@@ -54,7 +55,11 @@ function tellNeeds(projects: readonly BrowserActivity[]) {
   }
 }
 
-const activity = createActivity(() => api.call('browser.overview', {}), tellNeeds)
+const activity = createActivity(async () => {
+  const answer = await api.call('browser.overview', {})
+  offer('browser', answer.offered)
+  return answer
+}, tellNeeds)
 export const watchBrowsers = activity.watch
 export const refreshBrowsers = activity.refresh
 export const useBrowserActivity = activity.use

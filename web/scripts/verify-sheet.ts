@@ -722,11 +722,11 @@ try {
     const gaps = () =>
       ann.page.evaluate(() => {
         const box = (s: string) => document.querySelector(s)?.getBoundingClientRect()
-        const [bar, host, side] = [box('.titlebar'), box('.sheet-host'), box('.details')]
+        const [paper, bar, host, side] = [box('.main'), box('.titlebar'), box('.sheet-host'), box('.details')]
         const canvas = [...document.querySelectorAll('.sheet-host canvas')].map((c) => c.getBoundingClientRect().right)
-        if (!bar || !host) throw new Error('no sheet on the page')
-        const right = side?.left ?? innerWidth
-        return [host.top - bar.bottom, innerHeight - host.bottom, host.left - bar.left, right - Math.max(...canvas)]
+        if (!paper || !bar || !host) throw new Error('no sheet on the page')
+        const right = side?.left ?? paper.right
+        return [host.top - bar.bottom, paper.bottom - host.bottom, host.left - bar.left, right - Math.max(...canvas)]
       })
     const snug = (g: number[]) => g.every((n) => Math.abs(n) <= 1)
     assert(snug(await gaps()), `fills the main area: ${await gaps()}`)
