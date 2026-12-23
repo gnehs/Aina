@@ -48,10 +48,26 @@ export const maxFromProcess = 5 * 1024 * 1024
 export const maxPiece = 256 * 1024
 export const maxDetail = 8 * 1024
 export const maxHeaderBytes = 32 * 1024
+/** Of what is given to an action. */
+export const maxDepth = 1_000
 
 const short = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max
 const count = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
 const status = (v: unknown): v is number => count(v) && v >= 200 && v <= 599
+/**
+ * Past some ten thousand levels, writing it out again takes the program over a second, and everyone waits.
+ * Loops, because this is done to megabytes: `Object.values` alone took two seconds of a long list.
+ */
+function isShallow(v: unknown, left = maxDepth): boolean {
+  if (typeof v !== 'object' || v === null) return true
+  if (left === 0) return false
+  if (Array.isArray(v)) {
+    for (const x of v) if (!isShallow(x, left - 1)) return false
+    return true
+  }
+  for (const name in v) if (!isShallow(v[name as keyof typeof v], left - 1)) return false
+  return true
+}
 const token = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 
 function headers(v: unknown): HeaderList | null {
@@ -71,13 +87,18 @@ function headers(v: unknown): HeaderList | null {
 
 function asked(v: unknown): AskedOfAina | null {
   if (!isObject(v)) return null
-  if (v.kind === 'action') return short(v.name, 100) ? { kind: 'action', name: v.name, input: v.input } : null
+  if (v.kind === 'action') {
+    return short(v.name, 100) && isShallow(v.input) ? { kind: 'action', name: v.name, input: v.input } : null
+  }
   const list = headers(v.headers)
   if (v.kind !== 'connect' || !list || typeof v.hasBody !== 'boolean') return null
   if (!short(v.connection, 100) || !short(v.method, 16) || !short(v.path, maxDetail)) return null
   const { connection, method, path, hasBody } = v
   return { kind: 'connect', connection, method, path, headers: list, hasBody }
 }
+
+/** Whether the other side takes it, by the reading it gets there. What it does not take ends the process. */
+export const isTaken = (m: FromProcess) => readSaid(m) !== null
 
 /** null: nothing a process of ours says. */
 export function readSaid(m: Readonly<Record<string, unknown>>): FromProcess | null {

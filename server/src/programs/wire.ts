@@ -30,12 +30,17 @@ export class ProgramFailure<C extends string = string> extends Error {
 }
 
 const noBody = new Uint8Array(0)
-const maxFrame = 64 * 1024 * 1024
+export const maxFrame = 64 * 1024 * 1024
 
 /** Throws `too_large` for what the other side would hang up on, so only the one who sends it is told no. */
-export function encodeFrame(header: object, body: Uint8Array = noBody): Buffer {
+export function encodeFrame(
+  header: object,
+  body: Uint8Array = noBody,
+  /** What the other side's `frameReader` takes. */
+  most: number = maxFrame,
+): Buffer {
   const head = Buffer.from(JSON.stringify(header))
-  if (head.length + body.length > maxFrame) throw new ProgramFailure('too_large')
+  if (head.length + body.length > most) throw new ProgramFailure('too_large')
   const lengths = Buffer.alloc(8)
   lengths.writeUInt32BE(head.length, 0)
   lengths.writeUInt32BE(body.length, 4)

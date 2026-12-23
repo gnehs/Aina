@@ -31,8 +31,8 @@ export function createLine<T>() {
       }
       return null
     },
-    /** Whose turn is next, whether or not it can be taken yet. */
-    first: (): T | null => waiting.values().next().value?.[0] ?? null,
+    /** For each who waits, in the order of their turns, the first of theirs that is `which`. */
+    firsts: (which: (item: T) => boolean): T[] => [...waiting.values()].flatMap((theirs) => theirs.find(which) ?? []),
     of: (who: string) => waiting.get(who)?.length ?? 0,
     all: (): T[] => [...owners.keys()],
   }

@@ -38,7 +38,7 @@ export type HostConfig = {
 
 /** How long a process without anything to do stays for the next request. */
 export const idleMs = 2_000
-/** How long a turn that has come waits before a place is made for it. */
+/** How long a turn that has come waits before a place is made for it, and then before another is. */
 const turnMs = 500
 /** A program that loads longer than this is not tried out. */
 const loadMs = 10_000
@@ -46,10 +46,15 @@ const loadMs = 10_000
 const callsAtOnce = 32
 /** What may wait for aina to read it before processes are told to wait. */
 const maxBehind = 64 * 1024 * 1024
-/** What one person may have waiting, and what the bodies of all who wait may come to. */
+/** What one person may have waiting. */
 const waitingEach = 200
-const waitingBytes = 64 * 1024 * 1024
+/** What is kept here for one person, of their requests and of answers their processes have not read yet. */
+const keptEach = 64 * 1024 * 1024
+/** What the requests of everyone may come to that no process has yet. */
+const keptBodies = 128 * 1024 * 1024
 const maxOutput = 64 * 1024
+/** For each request a process may handle at once, how many may be under way in all, with those in `waitUntil`. */
+const afterEach = 5
 
 type Work =
   | {
@@ -71,7 +76,7 @@ type Run = {
   /** Which processes may take it. */
   readonly key: string
   readonly app: string
-  readonly who: string
+  readonly share: string
   readonly work: Work
   readonly startedAt: number
   phase: 'waiting' | 'placed' | 'answering' | 'after' | 'over'
@@ -80,8 +85,8 @@ type Run = {
   status: number | null
   failure: RunFailed | null
   output: string
-  /** A process was told to take no more, so that this one gets a place. */
-  madeRoom: boolean
+  /** When a process was last told to take no more, so that this one gets a place. */
+  madeRoomAt: number
   /** What its process had used when it was given the run. */
   cpuAt: number
   /** A piece of the answer is on its way. */
@@ -92,12 +97,15 @@ type Process = {
   readonly id: number
   readonly key: string
   readonly app: string
+  readonly share: string
   readonly unit: UnitKey | null
   box: Boxed | null
   loaded: boolean
   readonly runs: Set<Run>
   /** Calls of `env` under way, by the process's own number for them. */
   readonly calls: Map<number, { readonly run: Run; pulled: boolean }>
+  /** Bytes it was sent and has not read. */
+  unread: number
   /** It takes no new runs, and ends as soon as it has none. */
   retired: boolean
   readonly since: number
@@ -210,16 +218,22 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     dispatch()
   }
 
+  const sum = (all: Iterable<number>) => [...all].reduce((n, x) => n + x, 0)
+  const keptFor = (share: string) =>
+    sum([...runs.values()].map((r) => (r.share === share ? bytesOf(r) : 0))) +
+    sum([...processes].map((p) => (p.share === share ? p.unread : 0)))
+
   function accept(run: Run) {
     runs.set(run.id, run)
     const why = problem()
     // While the locks are being tried, what was found before may no longer hold.
     if (why && !testing) return finish(run, { code: 'unavailable', detail: why })
-    const held = line.all().reduce((n, r) => n + bytesOf(r), 0)
-    if (ending.has(run.key) || line.of(run.who) >= waitingEach || held + bytesOf(run) > waitingBytes) {
+    // This one is among `runs` already.
+    const tooMuch = keptFor(run.share) > keptEach || sum([...runs.values()].map(bytesOf)) > keptBodies
+    if (ending.has(run.key) || line.of(run.share) >= waitingEach || (bytesOf(run) && tooMuch)) {
       return finish(run, { code: 'busy', detail: '' })
     }
-    line.push(run.who, run)
+    line.push(run.share, run)
     after(run, live.queueMs, () => finish(run, { code: 'busy', detail: '' }))
     dispatch()
   }
@@ -228,15 +242,33 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
 
   const current = (key: string) => [...processes].find((p) => p.key === key && !p.retired)
   const active = (p: Process) => [...p.runs].filter((r) => r.phase !== 'after').length
-  const ofApp = (app: string) => [...processes].filter((p) => p.app === app).length
+  /** How many processes there can really be. What one person and one app may have goes by this. */
+  const places = () => live.total
+  /** Half, so that there is something left for the next, however many apps they open. */
+  const personFull = (share: string) =>
+    [...processes].filter((p) => p.share === share).length >= Math.ceil(places() / 2)
+  /** What is set, and never all there are. */
+  const appFull = (app: string) =>
+    [...processes].filter((p) => p.app === app).length >= Math.min(live.perApp, Math.max(1, places() - 1))
 
   function fits(run: Run) {
     const p = current(run.key)
-    if (p) return active(p) < live.perProcess
-    return processes.size < live.total && ofApp(run.app) < live.perApp
+    if (p) return active(p) < live.perProcess && p.runs.size < live.perProcess * afterEach
+    return processes.size < places() && !personFull(run.share) && !appFull(run.app)
+  }
+
+  /** The processes one of which has to end before `run` gets one of its own. */
+  function inTheWay(run: Run): Process[] {
+    const all = [...processes]
+    const theirs = personFull(run.share) ? all.filter((p) => p.share === run.share) : all
+    const both = appFull(run.app) ? theirs.filter((p) => p.app === run.app) : theirs
+    // Both are full, and of different processes: one after the other.
+    return both.length ? both : theirs
   }
 
   let dispatching = false
+  let nextTurn: ReturnType<typeof setTimeout> | null = null
+  const turn = () => Math.min(turnMs, live.queueMs / 2)
   /** Gives places to whoever waits and fits, and frees one when only an idle process is in someone's way. */
   function dispatch() {
     if (dispatching || testing) return
@@ -251,32 +283,36 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       if ([...processes].some((p) => p.closing)) return
       for (const run of line.all()) {
         if (current(run.key)) continue
-        const appFull = ofApp(run.app) >= live.perApp
-        const idle = [...processes]
-          .filter((p) => !p.runs.size && (!appFull || p.app === run.app))
+        const idle = inTheWay(run)
+          .filter((p) => !p.runs.size)
           .sort((a, b) => a.idleSince - b.idleSince)[0]
         if (idle) return void close(idle)
       }
     } finally {
       dispatching = false
+      // Turns come with time too, not only when something ends.
+      if (nextTurn) clearTimeout(nextTurn)
+      nextTurn = line.all().length ? setTimeout(dispatch, turn()) : null
     }
   }
 
   /**
    * Someone's turn has come and every place is kept by processes that always have more to do: the one that
-   * has had its place longest takes no more.
+   * has had its place longest takes no more. That one may still be long at what it has, so the next follows
+   * after another turn. Whoever only waits for a full process of their own holds up nobody.
    */
   function makeRoom() {
-    const run = line.first()
-    if (!run || run.madeRoom || current(run.key)) return
-    if (Date.now() - run.startedAt < Math.min(turnMs, live.queueMs / 2)) return
-    const appFull = ofApp(run.app) >= live.perApp
-    const theirs = [...processes].filter((p) => !p.retired && (!appFull || p.app === run.app))
-    const oldest = theirs.sort((a, b) => a.since - b.since)[0]
-    if (!oldest) return
-    run.madeRoom = true
-    oldest.retired = true
-    if (!oldest.runs.size) void close(oldest)
+    const now = Date.now()
+    for (const run of line.firsts((r) => !current(r.key))) {
+      if (now - Math.max(run.startedAt, run.madeRoomAt) < turn()) continue
+      const oldest = inTheWay(run)
+        .filter((p) => !p.retired && now - p.since >= turn())
+        .sort((a, b) => a.since - b.since)[0]
+      if (!oldest) continue
+      run.madeRoomAt = now
+      oldest.retired = true
+      if (!oldest.runs.size) void close(oldest)
+    }
   }
 
   function place(run: Run) {
@@ -312,11 +348,13 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       id: ++count,
       key: first.key,
       app: first.app,
+      share: first.share,
       unit: first.unit,
       box: null,
       loaded: false,
       runs: new Set(),
       calls: new Map(),
+      unread: 0,
       retired: false,
       since: Date.now(),
       idle: null,
@@ -344,6 +382,9 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
         { source: code, limits, timeZone },
         {
           said: (m, body) => said(p, m, body),
+          unread: (bytes) => {
+            p.unread = bytes
+          },
           broken: () => fail(p, { code: 'crashed', detail: 'it said what no process of ours says' }),
           printed: (text) => printed(p, null, text),
           gone: (how) => {
@@ -403,6 +444,9 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     for (const r of mine) r.output += text.slice(0, Math.max(0, maxOutput - r.output.length))
   }
 
+  const refuse = (p: Process, call: number, code: string, message = '') =>
+    p.box?.send({ t: 'answer', call, answer: { kind: 'failed', code, message } })
+
   function said(p: Process, m: FromProcess, body: Buffer) {
     if (p.closing) return
     const lied = () => fail(p, { code: 'crashed', detail: 'it said what no process of ours says' })
@@ -433,13 +477,13 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     const run = runs.get(m.run)
     const mine = run && run.process === p ? run : null
     if (m.t === 'env') {
-      const refuse = (code: string) =>
-        p.box?.send({ t: 'answer', call: m.call, answer: { kind: 'failed', code, message: '' } })
       // A run that is over, also one that was never this process's.
-      if (!mine) return refuse('over')
+      if (!mine) return refuse(p, m.call, 'over')
       if (p.calls.has(m.call)) return lied()
       // Also when aina is behind with what it was already asked.
-      if (p.calls.size >= callsAtOnce || server.behind() > maxBehind) return refuse('busy')
+      if (p.calls.size >= callsAtOnce || server.behind() > maxBehind) {
+        return refuse(p, m.call, 'busy', backendWords.tooManyCalls)
+      }
       p.calls.set(m.call, { run: mine, pulled: false })
       return emit('env', { run: mine.id, call: `${p.id}.${m.call}`, asked: m.asked }, body)
     }
@@ -475,7 +519,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   // ——— Trying the locks and the limits ———
 
   /** Opens one process with the limits as they are now, which also looks around from inside. */
-  async function trial(limits: ProcessLimits): Promise<Obstacle | null> {
+  async function look(limits: ProcessLimits): Promise<Obstacle | null> {
     const { source, done } = sandbox.trial()
     const loaded = Promise.withResolvers<string | null>()
     let box: Boxed | null = null
@@ -485,6 +529,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
         { source, limits, timeZone: null },
         {
           said: (m) => m.t === 'loaded' && loaded.resolve(m.error),
+          unread: () => undefined,
           broken: () => loaded.resolve('it said what no process of ours says'),
           printed: () => undefined,
           gone: (how) => loaded.resolve(how),
@@ -495,14 +540,23 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       if (error === null) return null
       const found = error.match(/\b(no_network|not_apart):/)?.[1] as 'no_network' | 'not_apart' | undefined
       return { problem: found ?? 'cannot_start', detail: error }
-    } catch (e) {
-      return { problem: 'cannot_start', detail: e instanceof Error ? e.message : String(e) }
     } finally {
       clearTimeout(timer)
-      await box?.end()
-      done()
+      try {
+        await box?.end()
+      } finally {
+        done()
+      }
     }
   }
+  /** Also getting ready to try, or clearing up after it, may go wrong: with no room left, for one. */
+  const trial = (limits: ProcessLimits) =>
+    look(limits).catch(
+      (e): Obstacle => ({
+        problem: 'cannot_start',
+        detail: e instanceof Error ? e.message : String(e),
+      }),
+    )
 
   function tryLimits(): Promise<void> {
     const wantedNow = JSON.stringify(live.process)
@@ -523,7 +577,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
 
   // ——— Limits, looked at once a second ———
 
-  const watch = setInterval(() => {
+  const checkLimits = () => {
     for (const p of processes) {
       if (p.closing || !p.box) continue
       const usage = p.box.usage()
@@ -541,6 +595,14 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
         if (!p.runs.size) void close(p)
         dispatch()
       }
+    }
+  }
+  const watch = setInterval(() => {
+    try {
+      checkLimits()
+    } catch (e) {
+      // Looked at again in a second. It must not end the program, and everyone's processes with it.
+      log(`backend: limits: ${e instanceof Error ? e.message : String(e)}`)
     }
   }, 1_000)
 
@@ -564,12 +626,12 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   }
   const endAll = () => end(() => true, 0, [])
 
-  const newRun = (id: string, unit: UnitKey | null, work: Work): Run => ({
+  const newRun = (id: string, unit: UnitKey | null, share: string, work: Work): Run => ({
     id,
     unit,
     key: unit ? unitId(unit) : `load ${id}`,
     app: unit?.app ?? '',
-    who: unit?.who ?? '',
+    share,
     work,
     startedAt: Date.now(),
     phase: 'waiting',
@@ -578,7 +640,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     status: null,
     failure: null,
     output: '',
-    madeRoom: false,
+    madeRoomAt: 0,
     cpuAt: 0,
     pulling: false,
   })
@@ -606,20 +668,20 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       dispatch()
       return {}
     },
-    fetch({ run, unit, method, path, headers, hasBody }, body) {
+    fetch({ run, unit, share, method, path, headers, hasBody }, body) {
       const work: Work = { kind: 'fetch', method, path, headers, body: hasBody ? new Uint8Array(body) : null }
-      accept(newRun(run, unit, work))
+      accept(newRun(run, unit, share, work))
       return {}
     },
-    scheduled({ run, unit, cron, scheduledTime }) {
-      accept(newRun(run, unit, { kind: 'scheduled', cron, scheduledTime }))
+    scheduled({ run, unit, share, cron, scheduledTime }) {
+      accept(newRun(run, unit, share, { kind: 'scheduled', cron, scheduledTime }))
       return {}
     },
     async try_out(_, body) {
       await tryLimits()
       const answer = Promise.withResolvers<{ failed: RunFailed | null }>()
       const said = (failed: RunFailed | null) => answer.resolve({ failed })
-      accept(newRun(crypto.randomUUID(), null, { kind: 'load', source: new Uint8Array(body), said }))
+      accept(newRun(crypto.randomUUID(), null, '', { kind: 'load', source: new Uint8Array(body), said }))
       return answer.promise
     },
     give({ run, failed }, body) {
@@ -654,7 +716,9 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     env_answer({ call, answer }) {
       const found = callOf(call)
       if (!found) return {}
-      found.p.box?.send({ t: 'answer', call: found.call, answer })
+      if (answer.kind === 'value' && keptFor(found.p.share) > keptEach) {
+        refuse(found.p, found.call, 'busy', backendWords.answersUnread)
+      } else found.p.box?.send({ t: 'answer', call: found.call, answer })
       if (answer.kind !== 'response') found.p.calls.delete(found.call)
       return {}
     },

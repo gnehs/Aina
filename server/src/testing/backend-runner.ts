@@ -45,7 +45,7 @@ export function createInProcessRunner() {
     /** What programs asked of aina and were answered: the error's code, or null when it was done. */
     asked: [] as { what: string; code: string | null }[],
     /** Each request a program was given, as it was given. */
-    seen: [] as { method: string; path: string; headers: readonly (readonly [string, string])[] }[],
+    seen: [] as { method: string; path: string; headers: readonly (readonly [string, string])[]; share: string }[],
     stopped: false,
   }
 
@@ -62,9 +62,9 @@ export function createInProcessRunner() {
     },
     async fetch(unit, request, env) {
       if (control.failing) throw new RunFailure(control.failing)
-      control.seen.push({ method: request.method, path: request.path, headers: request.headers })
+      control.seen.push({ method: request.method, path: request.path, headers: request.headers, share: unit.share })
       const id = `${unit.app} ${unit.code} ${unit.who} ${unit.mode}`
-      const { source, ...key } = unit
+      const { source, share, ...key } = unit
       let running = units.get(id)
       if (!running) {
         // A scope of its own for each process: what one keeps in a variable, another does not see.

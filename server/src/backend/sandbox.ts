@@ -3,7 +3,7 @@
  * socket. linux.ts gives it a system user and an empty network of its own; macos.ts, for development, the
  * system's sandbox. Both come with the same way of talking to it (pipe.ts).
  */
-import { lstatSync, readdirSync } from 'node:fs'
+import { lstatSync, readdirSync, type Stats } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { encodeFrame, frameReader } from '../programs/wire'
@@ -26,6 +26,8 @@ export type Listener = {
   said(m: FromProcess, body: Buffer): void
   /** It said what no process of ours says. */
   broken(): void
+  /** How much of what it was sent it has not read. Said each time that changes. */
+  unread(bytes: number): void
   /** What it wrote to its standard output and error, past `console`. */
   printed(text: string): void
   /** The process ended. `how` is for whoever may develop the app. */
@@ -66,8 +68,10 @@ export type Sandbox = {
   kill(): void
 }
 
-/** What may wait for one process to read it. */
-const maxUnread = 128 * 1024 * 1024
+/** With more than this to read, a process is not heard: what it asks would only add to it. */
+const maxUnread = 1024 * 1024
+/** What keeping one frame takes besides its bytes, roughly. */
+const frameCost = 512
 /** What the temporary files of one process may come to. The container caps all of them together. */
 export const temporaryCap = { bytes: 64 * 1024 * 1024, entries: 10_000 } as const
 
@@ -85,7 +89,14 @@ export function folderUse(dir: string): { bytes: number; entries: number } {
     for (const name of names) {
       if (entries > temporaryCap.entries) return
       const path = join(at, name)
-      const found = lstatSync(path, { throwIfNoEntry: false })
+      let found: Stats | undefined
+      try {
+        found = lstatSync(path, { throwIfNoEntry: false })
+      } catch {
+        // Too long a path to be looked at, which the process can still reach step by step.
+        entries = temporaryCap.entries + 1
+        return
+      }
       if (!found) continue
       entries++
       bytes += found.blocks * 512
@@ -137,14 +148,19 @@ export function talk(socket: Socket, listener: Listener) {
     }
   })
   socket.on('error', () => socket.destroy())
+  let unread = 0
+  const changed = (by: number) => {
+    unread += by
+    listener.unread(unread)
+    if (unread > maxUnread) socket.pause()
+    else if (socket.isPaused()) socket.resume()
+  }
   return (m: ToProcess, body?: Uint8Array) => {
     if (socket.destroyed) return
-    socket.write(encodeFrame(m, body))
-    // It asks and does not read the answers, which would be kept here without end.
-    if (over || socket.writableLength <= maxUnread) return
-    over = true
-    socket.destroy()
-    listener.broken()
+    const frame = encodeFrame(m, body)
+    const cost = frame.length + frameCost
+    changed(cost)
+    socket.write(frame, () => changed(-cost))
   }
 }
 
@@ -170,7 +186,11 @@ export async function connected(
     const how = child.signalCode ? `ended by ${child.signalCode}` : `ended with ${child.exitCode}`
     return tail.trim() ? `${how}: ${tail.trim()}` : how
   })
-  void ended.then((how) => listener.gone(how))
+  void ended.then((how) => {
+    listener.gone(how)
+    // One that is not listened to does not say that its other end is closed.
+    void listening.connected.then((socket) => socket.destroy())
+  })
   const late = Promise.withResolvers<never>()
   const timer = setTimeout(() => late.reject(new Error('it did not start in time')), ms)
   try {

@@ -17,6 +17,8 @@ export type UnitKey = {
   readonly mode: 'live' | 'preview' | 'dev'
 }
 export type Unit = UnitKey & {
+  /** Whose share of the places it takes. An agent has a process of its own, in its owner's share. */
+  readonly share: string
   /** The bundled program. Asked for only when no process of this unit is running. */
   source(): Promise<Uint8Array>
 }

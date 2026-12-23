@@ -8,7 +8,7 @@ import { backendWords } from '../core/text-programs'
 import { type Env as Environment, envFor, type Told } from '../programs/config'
 import { createLink, isGone } from '../programs/link'
 import { ownSocketPath } from '../programs/serve'
-import type { EventOf } from '../programs/wire'
+import { type EventOf, maxFrame, ProgramFailure } from '../programs/wire'
 import {
   type BackendAnswer,
   type BackendRequest,
@@ -135,8 +135,8 @@ export function createBackendRunner(env: Environment | null, opts: { told: () =>
         return
       }
       if (answer.kind !== 'response') {
-        run.calls.delete(e.call)
         await link.ask('env_answer', { call: e.call, answer })
+        run.calls.delete(e.call)
         return
       }
       call.reader = answer.body.getReader()
@@ -145,6 +145,9 @@ export function createBackendRunner(env: Environment | null, opts: { told: () =>
     } catch (why) {
       if (run.calls.get(e.call) !== call || isGone(why)) return
       dropCall(run, e.call)
+      if (why instanceof ProgramFailure && why.code === 'too_large') {
+        return failed(e.call, why.code, backendWords.answerTooLarge(maxFrame / 1024 / 1024))
+      }
       console.error(`backend: env: ${why instanceof Error ? why.message : String(why)}`)
       failed(e.call, 'internal', '')
     }
@@ -341,7 +344,7 @@ export function createBackendRunner(env: Environment | null, opts: { told: () =>
         id,
         run,
         'fetch',
-        { run: id, unit: key, method, path, headers, hasBody: body !== null },
+        { run: id, unit: key, share: unit.share, method, path, headers, hasBody: body !== null },
         body ?? undefined,
       )
       return run.answered.promise
@@ -349,7 +352,13 @@ export function createBackendRunner(env: Environment | null, opts: { told: () =>
 
     async scheduled(unit, at, env) {
       const { id, run, key } = start(unit, env, true)
-      await send(id, run, 'scheduled', { run: id, unit: key, cron: at.cron, scheduledTime: at.scheduledTime })
+      await send(id, run, 'scheduled', {
+        run: id,
+        unit: key,
+        share: unit.share,
+        cron: at.cron,
+        scheduledTime: at.scheduledTime,
+      })
       await run.answered.promise
     },
 

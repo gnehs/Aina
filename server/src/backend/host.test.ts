@@ -538,7 +538,8 @@ describe.skipIf(!able)('its limits', () => {
     const hog = `const all = []
       for (;;) all.push(new Uint8Array(16 * 1024 * 1024).fill(1))`
     expect(['threw', 'crashed']).toContain(await why(act(b.runner, u, hog)))
-    expect(b.records.at(-1)?.failure?.detail).toMatch(/memory|SIG/i)
+    // The record comes when all of the run is done, which may be after its answer.
+    expect((await eventually(() => b.records.at(-1)))?.failure?.detail).toMatch(/memory|SIG/i)
     expect(await act<number>(b.runner, other, 'return 1')).toBe(1)
   }, 30_000)
 
