@@ -252,7 +252,7 @@ function UsersSection({ listing, reload }: { listing: Listing | null; reload: ()
                     ) : null}
                   </span>
                   <span className="item-meta">
-                    {u.username ?? '—'} · {text.admin.methods(u.hasPassword, u.passkeys, u.sso)} ·{' '}
+                    {u.username} · {text.admin.methods(u.hasPassword, u.passkeys, u.sso)} ·{' '}
                     {text.admin.lastSeen(u.lastSeenAt ? relativeTime(u.lastSeenAt) : null)}
                   </span>
                 </span>

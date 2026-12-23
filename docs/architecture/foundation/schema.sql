@@ -9,7 +9,7 @@
 -- migrations/aina/0001_init.sql
 CREATE TABLE users (
   id               TEXT PRIMARY KEY,             -- usr_<ulid>
-  username         TEXT,                         -- 登入用的代號（小寫）
+  username         TEXT NOT NULL,                -- 登入用的代號（小寫）
   name             TEXT NOT NULL,                -- 顯示名稱
   is_admin         INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1)),  -- decide() 從不讀這欄
   timezone         TEXT NOT NULL DEFAULT 'UTC',
@@ -18,7 +18,8 @@ CREATE TABLE users (
   disabled_by      TEXT CHECK (disabled_by IN ('admin', 'idp')),  -- 身分服務只能重新啟用它自己停用的
   starter_given    INTEGER NOT NULL DEFAULT 0,   -- 第一次打開時的範例專案給過了（決定 40）
   starter_building TEXT NOT NULL DEFAULT '[]',   -- JSON：正在填內容的範例專案。之後還留著的就是做到一半
-  created_at       TEXT NOT NULL
+  created_at       TEXT NOT NULL,
+  CHECK ((disabled_at IS NULL) = (disabled_by IS NULL))
 );
 CREATE UNIQUE INDEX users_username ON users(username);
 
@@ -30,7 +31,7 @@ CREATE TABLE logins (
   id           TEXT PRIMARY KEY,                 -- lgn_<ulid>
   user_id      TEXT NOT NULL REFERENCES users(id),
   hash         TEXT NOT NULL UNIQUE,             -- sha256(cookie 代碼)
-  method       TEXT CHECK (method IN ('password', 'passkey', 'link', 'sso')),
+  method       TEXT NOT NULL CHECK (method IN ('password', 'passkey', 'link', 'sso')),
   passkey_id   TEXT,                             -- method 是 passkey 時，是哪一把
   device       TEXT NOT NULL,                    -- 由 User-Agent 簡化，例如 "Safari · iOS"
   ip           TEXT,
@@ -221,7 +222,7 @@ CREATE TABLE tokens (
   hash           TEXT NOT NULL UNIQUE,           -- sha256(token)，原文不存
   name           TEXT,
   -- listed 而且 token_projects 沒有列，就是一個專案都不能用。
-  project_scope  TEXT NOT NULL DEFAULT 'all' CHECK (project_scope IN ('all', 'listed')),
+  project_scope  TEXT NOT NULL CHECK (project_scope IN ('all', 'listed')),
   expires_at     TEXT,
   revoked_at     TEXT,
   last_used_at   TEXT,                           -- 從沒用過是 NULL
