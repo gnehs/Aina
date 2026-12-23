@@ -96,8 +96,8 @@ export const sharePath = '/share'
 let shared: { readonly secret: string; readonly projectId: ProjectId } | null = null
 
 /** The secret in the address, and what of a page follows it. */
-function partsOfLink(): { secret: string; page: string } {
-  const [, secret = '', page = ''] = /^#([^/?]*)(.*)$/s.exec(location.hash) ?? []
+function partsOfLink(hash = location.hash): { secret: string; page: string } {
+  const [, secret = '', page = ''] = /^#([^/?]*)(.*)$/s.exec(hash) ?? []
   return { secret, page }
 }
 export const secretInAddress = () => partsOfLink().secret
@@ -110,8 +110,12 @@ export function followLink(secret: string, projectId: ProjectId) {
 
 function readAddress(): Route {
   if (!shared) return parseRoute(location.pathname, location.search)
-  const [path = '', search = ''] = partsOfLink().page.split('?')
-  return parseRoute(`/p/${encodeURIComponent(shared.projectId)}${path}`, search)
+  return pageOfLink(shared.projectId, partsOfLink().page)
+}
+
+function pageOfLink(projectId: ProjectId, page: string): Route {
+  const [path = '', search = ''] = page.split('?')
+  return parseRoute(`/p/${encodeURIComponent(projectId)}${path}`, search)
 }
 
 export function hrefOf(route: Route): string {
@@ -236,11 +240,18 @@ export function closeSettings() {
 
 /**
  * Shows a link to somewhere on this Aina in place, as pressing its way there would. false for every
- * other address, which the caller opens like any link.
+ * other address, which the caller opens like any link. Through a view link, only its own pages are here:
+ * settings and other projects are for people who log in.
  */
 export function openHere(href: string): boolean {
   if (!href.startsWith('/') || href.startsWith('//')) return false
   const url = new URL(href, location.origin)
+  if (shared) {
+    const { secret, page } = partsOfLink(url.hash)
+    if (url.pathname !== sharePath || secret !== shared.secret) return false
+    navigate(pageOfLink(shared.projectId, page))
+    return true
+  }
   const to = sectionOfPath(url.pathname)
   if (to !== null) openSettings(to)
   else if (parseRoute(url.pathname).name !== 'home') navigate(parseRoute(url.pathname, url.search))
