@@ -29,8 +29,8 @@ import { createRoot } from 'react-dom/client'
 
 const from = { database: ${JSON.stringify(database)}, table: ${JSON.stringify(table)} } as const
 
-// 行程在日本，所以「今天」以日本時間為準
-const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date())
+// 「今天」以打開的裝置所在地為準，到了日本就是日本的日期
+const today = () => new Intl.DateTimeFormat('en-CA').format(new Date())
 const dayLabel = (day: string) => {
   const date = new Date(day + 'T00:00:00Z')
   return \`\${date.getUTCMonth() + 1}/\${date.getUTCDate()}（\${'日一二三四五六'[date.getUTCDay()]}）\`
