@@ -2,11 +2,11 @@
  * What agents did to a table since this person last left it: the rows to mark, for a day at most. The marks stay
  * until the table is closed, so what is new does not vanish while it is being read.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../../api/client'
 import type { Output } from '../../../api/contract'
 import type { NodeId, ProjectId } from '../../../domain'
-import { recallSeen, rememberSeen } from '../../../state/lastView'
+import { useSinceSeen } from '../../../state/lastView'
 
 type Change = Output<'history.list_changes'>['changes'][number]
 export type Agent = Extract<Change['actor'], { kind: 'agent' }>
@@ -28,7 +28,6 @@ export type Fresh = {
   readonly changed: number
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000
 /** Long enough for the table itself to be on screen first, and for a burst of changes to be read once. */
 const WAIT_MS = 600
 
@@ -54,12 +53,7 @@ export function useFresh(
   { wanted, arrivals, has }: { wanted: boolean; arrivals: number; has: (rowId: string) => boolean },
 ): Fresh | null {
   const [marks, setMarks] = useState<ReadonlyMap<string, Mark>>(new Map())
-  const [since] = useState(() => {
-    const day = new Date(Date.now() - DAY_MS).toISOString()
-    const seen = recallSeen(tableId)
-    return seen && seen > day ? seen : day
-  })
-  const newest = useRef<string>(null)
+  const { since, saw } = useSinceSeen(tableId)
   useEffect(() => {
     if (!wanted) return
     void arrivals
@@ -68,7 +62,7 @@ export function useFresh(
       api.call('history.list_changes', { projectId, kind: 'content', limit: 100 }).then(
         ({ changes }) => {
           if (stale) return
-          newest.current = changes[0]?.at ?? newest.current
+          if (changes[0]) saw(changes[0].at)
           setMarks(marksOf(changes, nodeId, since))
         },
         // The marks are an extra: without them the table is what it always was.
@@ -79,15 +73,7 @@ export function useFresh(
       stale = true
       clearTimeout(timer)
     }
-  }, [projectId, nodeId, wanted, arrivals, since])
-  useEffect(() => {
-    const left = () => newest.current && rememberSeen(tableId, newest.current)
-    window.addEventListener('pagehide', left)
-    return () => {
-      window.removeEventListener('pagehide', left)
-      left()
-    }
-  }, [tableId])
+  }, [projectId, nodeId, wanted, arrivals, since, saw])
 
   return useMemo(() => {
     const here = [...marks].filter(([id]) => has(id))

@@ -1,4 +1,5 @@
 /** What was last looked at in this browser. Which table and view are on screen is each person's own. */
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { NodeId } from '../domain'
 
 function recall(key: string): string | null {
@@ -25,7 +26,31 @@ const tableOf = (nodeId: NodeId) => `aina-table-${nodeId}`
 export const recallTable = (nodeId: NodeId) => recall(tableOf(nodeId))
 export const rememberTable = (nodeId: NodeId, tableId: string) => remember(tableOf(nodeId), tableId)
 
-/** The time of the newest change that was there when a table was last left. */
-const seenOf = (tableId: string) => `aina-seen-${tableId}`
-export const recallSeen = (tableId: string) => recall(seenOf(tableId))
-export const rememberSeen = (tableId: string, at: string) => remember(seenOf(tableId), at)
+/** The time of the newest change that was there when a table or a doc was last left. */
+const seenOf = (id: string) => `aina-seen-${id}`
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/**
+ * What an agent did after `since` is new to this person: after they last left this, and for a day at most. It
+ * stays so until the page is left, so nothing vanishes while it is being read. `saw` takes the newest there is.
+ */
+export function useSinceSeen(id: string): { readonly since: string; readonly saw: (at: string) => void } {
+  const [since] = useState(() => {
+    const day = new Date(Date.now() - DAY_MS).toISOString()
+    const seen = recall(seenOf(id))
+    return seen && seen > day ? seen : day
+  })
+  const newest = useRef<string>(null)
+  useEffect(() => {
+    const left = () => newest.current && remember(seenOf(id), newest.current)
+    window.addEventListener('pagehide', left)
+    return () => {
+      window.removeEventListener('pagehide', left)
+      left()
+    }
+  }, [id])
+  const saw = useCallback((at: string) => {
+    if (!newest.current || at > newest.current) newest.current = at
+  }, [])
+  return { since, saw }
+}
