@@ -61,7 +61,7 @@ for (const target of targets) {
   await build(
     image,
     ['--target', target],
-    await context([...product, 'deploy', 'server', 'sdk', 'ui', 'web', 'app-kit']),
+    await context([...product, 'deploy', 'server', 'sdk', 'ui', 'web', 'app-kit', 'skills']),
   )
   const Dockerfile = `FROM ${image}\nCOPY . /app\nWORKDIR /app/server\n`
   await build(`${image}-tests`, [], await context(['server', 'compose.yaml', guideFolder], { Dockerfile }))

@@ -19,7 +19,7 @@ export type Images = {
 /** All that goes into the images people run. */
 const product = [
   ...['Dockerfile', '.dockerignore', 'docker-entrypoint.sh', 'package.json', 'bun.lock', 'patches', 'deploy'],
-  ...['server', 'sdk', 'ui', 'web', 'app-kit'],
+  ...['server', 'sdk', 'ui', 'web', 'app-kit', 'skills'],
 ]
 export const real = ['aina', 'browser', 'terminal', 'single'] as const
 export const buildReal = ({ name, platform }: Images, target: (typeof real)[number]) =>
