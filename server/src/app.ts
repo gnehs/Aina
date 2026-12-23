@@ -219,8 +219,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       migrate(db, migrations[kind], preMigrationCopier(paths.preMigration, label))
     },
     onOpen: (store) => {
-      const r = recoverPoints(store, now)
-      if (r.converted || r.lost) console.warn(text.cli.legacyRestorePoints(store.id, r.converted, r.lost))
+      const lost = recoverPoints(store, now)
+      if (lost) console.warn(text.cli.lostRestorePoints(store.id, lost))
       apps.follow(store)
     },
   })

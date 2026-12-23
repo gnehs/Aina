@@ -33,19 +33,6 @@ export function ensurePointSchema(points: Db): void {
   `)
 }
 
-/** The page size a database file declares in its header (bytes 16–17; 1 means 65536). */
-export function pageSizeOf(file: string): number {
-  const fd = openSync(file, 'r')
-  try {
-    const header = new Uint8Array(100)
-    readSync(fd, header, 0, 100, 0)
-    const size = ((header[16] ?? 0) << 8) | (header[17] ?? 0)
-    return size === 1 ? 65536 : size
-  } finally {
-    closeSync(fd)
-  }
-}
-
 function* pagesOf(file: string, pageSize: number, pageCount: number): Generator<Uint8Array> {
   const fd = openSync(file, 'r')
   try {
