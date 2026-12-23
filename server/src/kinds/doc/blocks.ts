@@ -15,7 +15,8 @@ const MAX_DEPTH = 6
 export const EMBED_KINDS = ['sheet', 'database', 'dashboard', 'app'] as const
 export type EmbedKind = (typeof EMBED_KINDS)[number]
 
-const EMBED_URL = /^aina:\/\/(sheet|database|dashboard|app)\/([A-Za-z0-9_-]{1,64})(?:\?view=([A-Za-z0-9_-]{1,64}))?$/
+export const EMBED_URL =
+  /^aina:\/\/(sheet|database|dashboard|app)\/([A-Za-z0-9_-]{1,64})(?:\?view=([A-Za-z0-9_-]{1,64}))?$/
 
 export function parseEmbedUrl(url: string): { kind: EmbedKind; target: string; view: string } | null {
   const m = EMBED_URL.exec(url)
@@ -204,7 +205,7 @@ const Embed = z.strictObject({
   ...noChildren,
 })
 
-type ListChild = z.infer<typeof Paragraph> | z.infer<typeof Code> | ListItem
+export type ListChild = z.infer<typeof Paragraph> | z.infer<typeof Code> | ListItem
 export type ListItem =
   | { id: string; type: 'bulletListItem'; props: z.infer<typeof BulletProps>; content: Inline; children: ListChild[] }
   | {
@@ -215,7 +216,7 @@ export type ListItem =
       children: ListChild[]
     }
   | { id: string; type: 'checkListItem'; props: z.infer<typeof CheckProps>; content: Inline; children: ListChild[] }
-type Inline = z.infer<typeof Inline>
+export type Inline = z.infer<typeof Inline>
 
 const BulletProps = z.strictObject(textProps)
 const NumberedProps = z.strictObject({ ...textProps, start: z.number().int().min(0).max(1_000_000).exactOptional() })
@@ -318,26 +319,6 @@ function describeIssue(i: z.core.$ZodIssue): string {
     default:
       return text.doc.issues.badValue
   }
-}
-
-const EMBED_URLS = new RegExp(EMBED_URL.source.slice(1, -1), 'g')
-/** No node has this id, so what names it is shown as naming nothing. */
-const NOBODY = 'unseen'
-
-/** A stored block with the nodes it names, in embeds and in links to them, replaced where `seen` says no. */
-export function withoutUnseen<R extends { readonly content: string; readonly md: string }>(
-  row: R,
-  seen: (target: string) => boolean,
-): R {
-  const urls = (s: string) =>
-    s.replace(EMBED_URLS, (url, kind: string, target: string) => (seen(target) ? url : `aina://${kind}/${NOBODY}`))
-  const parsed = row.content.includes('"embed"') ? parseBlock(row.content) : null
-  const block = parsed?.ok && parsed.block.type === 'embed' ? parsed.block : null
-  const content =
-    block && !seen(block.props.target)
-      ? JSON.stringify({ ...block, props: { ...block.props, target: NOBODY, view: '' } })
-      : urls(row.content)
-  return { ...row, content, md: urls(row.md) }
 }
 
 /** The words in a block and its children, for search and short previews. */

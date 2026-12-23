@@ -120,6 +120,23 @@ export function hrefOf(route: Route): string {
   return `${sharePath}#${shared.secret}${page}`
 }
 
+/**
+ * Where a link written in a doc leads. Through a view link, one to a page of the project leads to that page
+ * as the link shows it; the server has already made plain text of those to pages it does not show.
+ */
+export function hrefWritten(href: string): string {
+  if (!shared) return href
+  try {
+    const { pathname, search } = new URL(href, location.origin)
+    const route = parseRoute(pathname, search)
+    if (route.name !== 'node' || route.projectId !== shared.projectId) return href
+    const { at: _, ...page } = route
+    return hrefOf(page)
+  } catch {
+    return href
+  }
+}
+
 function pathOf(route: Route): string {
   switch (route.name) {
     case 'home':

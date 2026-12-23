@@ -2,7 +2,8 @@ import type { NodeId } from '../../core/ids'
 import { z } from '../../core/schema'
 import { defineTable, type RowRule, type RuleReader, type TableDef } from '../../core/table'
 import { text } from '../../core/text'
-import { parseBlock, parseFileUrl, plainTextOf, withoutUnseen } from './blocks'
+import { parseBlock, parseFileUrl, plainTextOf } from './blocks'
+import { withoutUnseen } from './unseen'
 
 export type BlockRow = { node_id: string; block_id: string; pos: string; content: string; md: string }
 

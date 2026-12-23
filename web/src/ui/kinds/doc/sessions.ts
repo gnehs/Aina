@@ -3,6 +3,7 @@ import { api } from '../../../api/client'
 import { isReadOnly, type NodeId, type ProjectId, type RestorePointId } from '../../../domain'
 import { actorName, notify } from '../../../state/feedback'
 import { readScreen } from '../../../state/past'
+import { hrefWritten } from '../../../state/router'
 import { keepStranded } from '../../../state/stranded'
 import { getWorkspace, nodeById, workspace } from '../../../state/workspace'
 import { text } from '../../../text'
@@ -40,7 +41,9 @@ function serverLink(projectId: ProjectId, nodeId: NodeId, at: RestorePointId | n
         ...(since === undefined ? {} : { since }),
       })
       if (r.unchanged) return null
-      const blocks = new Map(r.blocks.map((b) => [b.id, normalize(JSON.parse(b.content))]))
+      const reachable = (key: string, value: unknown) =>
+        key === 'href' && typeof value === 'string' ? hrefWritten(value) : value
+      const blocks = new Map(r.blocks.map((b) => [b.id, normalize(JSON.parse(b.content, reachable))]))
       return { basis: r.basis, ids: r.ids, revs: r.revs, blocks }
     },
     async writers(ids) {
