@@ -12,7 +12,7 @@ import {
 } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import type { SiteOptions } from '../app'
-import type { AddressId, ProjectId } from '../core/ids'
+import { type AddressId, newId, type ProjectId } from '../core/ids'
 import { ProgramFailure } from '../programs/wire'
 import type { Failpoint } from '../store/failpoint'
 import type { DataPaths } from '../store/paths'
@@ -341,7 +341,8 @@ test('every way in answers as for a project that never was', async () => {
     expect(a[0]).toBe(404)
   }
   await same((id) => `/api/files/content/${id}/${file.id}/1`)
-  await same((id) => `/api/files/uploads/${id}/upl_01JEXAMPLE0000000000000000?offset=0`, { method: 'PUT', body: 'x' })
+  const upload = newId.upload()
+  await same((id) => `/api/files/uploads/${id}/${upload}?offset=0`, { method: 'PUT', body: 'x' })
   if (link) expect((await files.curl(link.url)).status).toBe(404)
   const git = async (id: string) => {
     const r = await s.fetch(`${s.site}/git/${id}.git/info/refs?service=git-upload-pack`, {
