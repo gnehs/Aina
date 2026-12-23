@@ -28,7 +28,11 @@ type SearchState = { query: string; hits: SearchHit[] | null }
 /** Search needs two characters: the index is built from pairs of characters. */
 const MIN_QUERY = 2
 
-export default function CommandPalette() {
+/**
+ * Part of the shell, not a chunk of its own: the keys right after ⌘K have to land in its field, and until the
+ * code came they went into the page behind it.
+ */
+export function CommandPalette() {
   const open = usePanel('palette')
   const route = useRoute()
   const projects = useWorkspace((s) => s.projects)

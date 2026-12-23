@@ -578,6 +578,21 @@ try {
     assert(await jumped.isVisible(), 'in view')
   })
 
+  await step('重新整理後第一次按 ⌘K，馬上打的字全部進搜尋框，一個都不進文件', async () => {
+    const page = ann.page
+    await page.reload()
+    await caretAtEnd(page, '京都五天')
+    const before = await blockTexts(page)
+    await page.keyboard.press('ControlOrMeta+k')
+    await page.keyboard.type('嵐山')
+    const input = page.getByRole('combobox', { name: '搜尋節點、檔案、專案或指令' })
+    assert((await input.inputValue()) === '嵐山', `the field has ${await input.inputValue()}`)
+    assert(JSON.stringify(await blockTexts(page)) === JSON.stringify(before), 'the doc took some of it')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await input.waitFor({ state: 'detached' })
+  })
+
   await step('建還原點、亂改、倒回，內容回來', async () => {
     const page = ann.page
     const before = await blockTexts(page)
