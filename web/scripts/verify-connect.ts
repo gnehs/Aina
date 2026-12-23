@@ -4,13 +4,16 @@
  * with curl and runs the commands printed there, unchanged but for the name and the system. The person
  * opens the link it prints, logs in, and decides. With the token the commands left in the agent's settings,
  * a real MCP client then works in the project. Also: refused, expired, a wrong code, a link opened again,
- * an agent connected a second time, a private project, a phone in the dark, hostile names. What the
+ * an agent connected a second time, a private project, a phone in the dark, hostile names. And a tool
+ * that is given only the MCP address (docs/decisions/43): it listens for the browser on this machine,
+ * registers, sends the person to approve, and buys its token with the code they bring back. What the
  * agent saw is written to web/out/connect/agent.log; screenshots go beside it, the chosen ones to
  * docs/decisions/assets/connect-*.png. Exits non-zero on any failed step or console error.
  *
  *   bun run --cwd web verify     build, then check
  */
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
 import {
   appendFileSync,
   chmodSync,
@@ -268,7 +271,7 @@ try {
   await step('設定裡複製一段 prompt，手動建立收起來', async () => {
     await openSettings(ann, 'AI 夥伴')
     const dialog = settingsDialog(ann)
-    await dialog.getByRole('button', { name: '複製' }).click()
+    await dialog.getByRole('button', { name: '複製', exact: true }).click()
     await dialog.getByRole('status').filter({ hasText: '已複製' }).waitFor()
     prompt = await ann.evaluate(() => navigator.clipboard.readText())
     assert(prompt.includes(`${BASE}/connect.md`), `the prompt names this address: ${prompt}`)
@@ -498,10 +501,107 @@ try {
     await shot(phone, 'confirm-mobile-dark', true)
     await phone.goto(`${BASE}/agents`)
     await settingsDialog(phone).getByRole('button', { name: '連接另一個' }).click()
-    await settingsDialog(phone).getByRole('button', { name: '複製' }).waitFor()
+    await settingsDialog(phone).getByRole('button', { name: '複製', exact: true }).waitFor()
     await checkLooks(phone)
     await shot(phone, 'settings-mobile-dark')
     await phone.context().close()
+  })
+
+  await step('只收 MCP 網址的工具：確認頁寫會回到哪裡，按「連接」後回到工具，換到 token 就能用', async () => {
+    const visits: { url: URL; referer: string | null }[] = []
+    const tool = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: (req) => {
+        visits.push({ url: new URL(req.url), referer: req.headers.get('referer') })
+        return new Response('<!doctype html><title>tool</title><h1>ok</h1>', {
+          headers: { 'content-type': 'text/html' },
+        })
+      },
+    })
+    const redirect = `http://127.0.0.1:${tool.port}/callback`
+    const register = async (name: string, uri: string) => {
+      const res = await fetch(`${BASE}/oauth/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ client_name: name, redirect_uris: [uri] }),
+      })
+      assert(res.status === 201, `registered: ${res.status}`)
+      return ((await res.json()) as { client_id: string }).client_id
+    }
+    const verifier = randomBytes(32).toString('base64url')
+    const authorize = (clientId: string, uri: string) =>
+      `${BASE}/oauth/authorize?${new URLSearchParams({
+        response_type: 'code',
+        client_id: clientId,
+        redirect_uri: uri,
+        state: 'from-the-tool',
+        code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+        code_challenge_method: 'S256',
+      })}`
+    const connect = ann.getByRole('button', { name: '連接', exact: true })
+    const looks = async (name: string) => {
+      await checkLooks(ann)
+      await shot(ann, name, true)
+    }
+    const inEveryLight = async (name: string) => {
+      await looks(name)
+      await ann.emulateMedia({ colorScheme: 'dark' })
+      await looks(`${name}-dark`)
+      await ann.setViewportSize({ width: 390, height: 844 })
+      await looks(`${name}-mobile-dark`)
+      await ann.emulateMedia({ colorScheme: 'light' })
+      await looks(`${name}-mobile`)
+      await ann.setViewportSize({ width: 1280, height: 860 })
+    }
+
+    const far = `https://${'a-very-long-name.'.repeat(5)}example/callback`
+    await ann.goto(authorize(await register('遠方的工具', far), far))
+    await heading(ann).filter({ hasText: '遠方的工具 想連到你的 Aina' }).waitFor()
+    await inEveryLight('tool-long')
+    codes.push(await ann.evaluate(() => sessionStorage.getItem('aina-connect-code') ?? ''))
+
+    const clientId = await register('Rakazo', redirect)
+    await ann.goto(authorize(clientId, redirect))
+    await heading(ann).filter({ hasText: 'Rakazo 想連到你的 Aina' }).waitFor()
+    assert(!(await heading(ann).textContent())?.includes(' on '), 'the name of a tool is said once')
+    await ann.getByText(`127.0.0.1:${tool.port}`, { exact: true }).waitFor()
+    await ann.getByText('不是你剛剛按「連接」的工具，就不要同意').waitFor()
+    assert((await ann.getByText('代碼', { exact: false }).count()) === 0, 'no code to compare')
+    codes.push(await ann.evaluate(() => sessionStorage.getItem('aina-connect-code') ?? ''))
+    await inEveryLight('tool-confirm')
+
+    await connect.click()
+    await ann.waitForURL(`${redirect}?**`)
+    const back = visits.find((v) => v.url.pathname === '/callback')
+    assert(back, 'the browser came back to the tool')
+    assert(back.url.searchParams.get('state') === 'from-the-tool', 'with its state')
+    assert(back.url.searchParams.get('iss') === BASE, 'and who sent it')
+    assert(back.referer === null, `no Referer: ${back.referer}`)
+    const res = await fetch(`${BASE}/api/connect/token`, {
+      method: 'POST',
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code: back.url.searchParams.get('code') ?? '',
+        client_id: clientId,
+        redirect_uri: redirect,
+        code_verifier: verifier,
+      }),
+    })
+    const { access_token: token } = (await res.json()) as { access_token?: string }
+    assert(token, `a token: ${res.status}`)
+    const client = new Client({ name: 'aina-verify-tool', version: '1.0.0' })
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), {
+        requestInit: { headers: { Authorization: `Bearer ${token}` } },
+      }),
+    )
+    const listed = JSON.stringify(await client.callTool({ name: 'list_projects', arguments: {} }))
+    assert(listed.includes(TRAVEL) && !listed.includes(MONEY), 'it reaches what an agent reaches')
+    await client.close()
+    await ann.goto(`${BASE}/connect`)
+    await heading(ann).filter({ hasText: 'Rakazo 連上了' }).waitFor()
+    tool.stop(true)
   })
 
   await step('過了十分鐘：頁面說找不到，AI 夥伴被告知過期', async () => {
@@ -518,7 +618,7 @@ try {
   })
 
   await step('代碼不在任何請求的網址、Referer 和伺服器紀錄裡', async () => {
-    assert(codes.length === 6, `${codes.length} codes`)
+    assert(codes.length === 8 && codes.every(Boolean), `${codes.length} codes`)
     for (const code of codes) {
       assert(!requested.some((r) => r.includes(code)), `${code} was in an address or a Referer`)
       assert(!serverLog.includes(code), `${code} was in the server's log`)

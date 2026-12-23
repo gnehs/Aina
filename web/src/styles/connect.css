@@ -27,6 +27,13 @@
   }
 }
 
+/* A host name, not a code to read out letter by letter, and as long as the tool made it. */
+.connect-back output {
+  font: 600 24px / 1.4 var(--aina-font);
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+
 .aina-input.connect-code-input {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 18px;

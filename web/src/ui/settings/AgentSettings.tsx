@@ -121,6 +121,15 @@ function ConnectAgent({ reload }: { reload: () => Promise<void> }) {
         multiline
         labelled
       />
+      <div className="agent-address-only">
+        <p className="aina-hint">{text.connect.addressOnly}</p>
+        <CopyField
+          label={text.agents.mcpUrl}
+          value={`${location.origin}/mcp`}
+          copyLabel={text.agents.copyUrl}
+          labelled
+        />
+      </div>
       <Fold title={text.agents.byHand}>
         <CreateAgent reload={reload} />
       </Fold>

@@ -2077,15 +2077,26 @@ export const text = {
     code: '代碼',
     codeSubmit: '繼續',
     missing: {
-      gone: { title: '找不到這個申請', body: '它可能過期了、處理過了，或代碼打錯。請 AI 夥伴重新申請。' },
+      gone: {
+        title: '找不到這個申請',
+        body: '它可能過期了、處理過了，或代碼打錯。請 AI 夥伴重新申請，工具的話就再按一次「連接」。',
+      },
       late: {
         title: 'AI 夥伴沒有來連線',
         body: '請它重新申請，並在確認時打開「更多」，在「接到」選剛才那一個，設定都還在。',
+      },
+      lateTool: {
+        title: '工具沒有回來完成連接',
+        body: '在工具裡重新按一次「連接」，確認時打開「更多」，在「接到」選剛才那一個，設定都還在。',
       },
     },
     wants: ' 想連到你的 Aina',
     compare: '和 AI 夥伴給你的代碼不一樣，就不要連接。',
     claimed: '名字和系統是 AI 夥伴自己回報的。',
+    /** For a tool that has no code to compare: where approving sends the browser is what to check. */
+    returnsTo: '同意後會回到',
+    returnsToCheck: '不是你剛剛按「連接」的工具，就不要同意。',
+    claimedByTool: '名稱是工具自己填的。',
     asked: (when: string, ip: string | null) => `${when}申請${ip ? `，來自 ${ip}` : ''}。`,
     connectAs: '接到',
     asNew: '新的 AI 夥伴',
@@ -2105,6 +2116,9 @@ export const text = {
       connected: { title: ' 連上了', body: '回到 AI 夥伴那邊繼續。' },
       refused: { title: '已經拒絕', body: '這個申請不能再用了，AI 夥伴什麼都沒拿到。' },
     },
+    /** Approved, and the browser was sent back to the tool, which fetches its token from there. */
+    returning: { title: ' 可以回去了', body: '回到那個工具看看。沒有完成的話，在工具裡重新按一次「連接」。' },
+    addressOnly: '只能填網址的工具，貼上這個 MCP 網址再按「連接」。',
     manage: '看 AI 夥伴設定',
     open: '打開 Aina',
   },
