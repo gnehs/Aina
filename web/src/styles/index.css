@@ -1130,7 +1130,8 @@ textarea:where(:not([class*="aina-"])) {
 /*
  * Notifications never lie on something to press (verify.ts looks). A panel or the tray of uploads at the lower
  * right has their corner, so they stand beside it. Over a dialog, whose buttons are at its right, they go to the
- * lower left, and on a phone over the title bar, above the panel.
+ * lower left, and on a phone over the title bar, above the panel. A menu can open anywhere on a phone and is
+ * soon closed again: they wait until it is.
  */
 @media (min-width: 768px) {
   body:has(.uploads) .aina-toasts {
@@ -1145,10 +1146,13 @@ textarea:where(:not([class*="aina-"])) {
   }
 }
 @media (max-width: 767px) {
-  body:has(.uploads, .panel, .aina-dialog) .aina-toasts {
+  body:has(.uploads, .panel, .aina-dialog, .db-editor) .aina-toasts {
     right: 50%;
     bottom: auto;
     top: max(6px, env(safe-area-inset-top));
+  }
+  body:has(.aina-menu) .aina-toasts {
+    visibility: hidden;
   }
 }
 
