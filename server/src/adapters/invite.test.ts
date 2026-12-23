@@ -52,6 +52,7 @@ test('an invite opens a form, makes an account, and works once', async () => {
     value: {
       id: expect.any(String),
       username: 'bob',
+      canLogIn: true,
       displayName: '阿寶',
       isAdmin: false,
       timezone: 'Asia/Taipei',

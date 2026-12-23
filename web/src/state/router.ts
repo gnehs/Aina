@@ -169,8 +169,25 @@ function pathOf(route: Route): string {
   }
 }
 
+/** Marks the history entry the dialog added, so closing it goes back to the one before. */
+const OPENED_HERE = 'settings'
+/**
+ * Where there is no room for the list of sections beside one of them, the list is a step of its own, at the
+ * address of the first section. These mark the step after it: over a list the dialog opened, or over one that
+ * was the page's own address.
+ */
+const PAST_LIST = 'settings/section'
+const PAST_LIST_ALONE = 'settings/section-alone'
+
+function isListOfSettings(): boolean {
+  return (
+    sectionOfPath(location.pathname) === 'profile' && history.state !== PAST_LIST && history.state !== PAST_LIST_ALONE
+  )
+}
+
 const listeners = new Set<() => void>()
 let section = sectionOfPath(location.pathname)
+let listed = isListOfSettings()
 let current = readAddress()
 const notify = () => {
   for (const l of listeners) l()
@@ -180,14 +197,15 @@ const notify = () => {
  * must not go back once more.
  */
 let goingBack = false
-function goBack() {
+function goBack(steps = 1) {
   if (goingBack) return
   goingBack = true
-  history.back()
+  history.go(-steps)
 }
 const refresh = () => {
   goingBack = false
   section = sectionOfPath(location.pathname)
+  listed = isListOfSettings()
   if (section === null) current = readAddress()
   notify()
 }
@@ -223,8 +241,17 @@ export function closeFile(route: FilesRoute) {
   else navigate({ ...route, fileId: null }, { replace: true })
 }
 
-/** Marks the history entry the dialog added, so closing it goes back to the one before. */
-const OPENED_HERE = 'settings'
+/** From the list of sections to one of them, so that Back returns to the list. */
+export function enterSettings(to: SettingsSection) {
+  history.pushState(history.state === OPENED_HERE ? PAST_LIST : PAST_LIST_ALONE, '', settingsPaths[to])
+  refresh()
+}
+
+export function backToSettingsList() {
+  if (history.state === PAST_LIST || history.state === PAST_LIST_ALONE) return goBack()
+  history.replaceState(history.state, '', settingsPaths.profile)
+  refresh()
+}
 
 export function openSettings(to: SettingsSection) {
   if (section === to) return
@@ -237,6 +264,7 @@ export function openSettings(to: SettingsSection) {
 export function closeSettings() {
   if (section === null) return
   if (history.state === OPENED_HERE) goBack()
+  else if (history.state === PAST_LIST) goBack(2)
   else {
     history.replaceState(null, '', hrefOf(current))
     refresh()
@@ -278,4 +306,9 @@ export function useRoute(): Route {
 /** The open section of the settings dialog, or null while it is closed. */
 export function useSettingsSection(): SettingsSection | null {
   return useSyncExternalStore(subscribe, () => section)
+}
+
+/** Whether the address is the list of sections itself, for screens that show it on its own. */
+export function useSettingsListed(): boolean {
+  return useSyncExternalStore(subscribe, () => listed)
 }

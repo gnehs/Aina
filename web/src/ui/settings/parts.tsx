@@ -1,0 +1,115 @@
+import { AinaIcon, Button, Form, IconButton, Input, Menu } from '@aina/ui'
+import { type ReactNode, useEffect, useId, useState } from 'react'
+import { failureOf, reportFailure } from '../../state/feedback'
+import { text } from '../../text'
+import { SettingRow } from '../parts'
+
+/** A part of a settings page. Without a title it is the first thing on the page, whose title is above it. */
+export function Section({
+  title,
+  lead,
+  action,
+  children,
+}: {
+  title?: ReactNode
+  lead?: ReactNode
+  /** What starts something new here. It stands at the end of the title. */
+  action?: ReactNode
+  children?: ReactNode
+}) {
+  const id = useId()
+  return (
+    <section className="settings-section" aria-labelledby={title ? id : undefined}>
+      {title || lead || action ? (
+        <div className="settings-section-head">
+          <div>
+            {title ? <h3 id={id}>{title}</h3> : null}
+            {lead ? <p>{lead}</p> : null}
+          </div>
+          {action}
+        </div>
+      ) : null}
+      {children}
+    </section>
+  )
+}
+
+/** What else can be done to one thing in a list, behind three dots at the end of its row. */
+export function MoreMenu({ label, id, children }: { label: string; id?: string; children: ReactNode }) {
+  return (
+    <Menu
+      trigger={
+        <IconButton label={label} id={id}>
+          <AinaIcon name="menu-dots" />
+        </IconButton>
+      }
+    >
+      {children}
+    </Menu>
+  )
+}
+
+/** A setting in words. The button that keeps it is there once it says something else. */
+export function EditRow({
+  title,
+  hint,
+  value,
+  maxLength,
+  autoComplete = 'off',
+  onSave,
+}: {
+  title: string
+  hint?: ReactNode
+  value: string
+  maxLength: number
+  autoComplete?: string
+  onSave: (value: string) => Promise<unknown>
+}) {
+  const [draft, setDraft] = useState(value)
+  const [refused, setRefused] = useState<string | null>(null)
+  useEffect(() => setDraft(value), [value])
+  const save = async () => {
+    setRefused(null)
+    try {
+      await onSave(draft.trim())
+    } catch (error) {
+      const failure = failureOf(error)
+      if (failure.code === 'invalid') setRefused(failure.issues.map((i) => i.message).join('；') || failure.message)
+      else reportFailure(error)
+    }
+  }
+  return (
+    <SettingRow title={title} hint={hint}>
+      {(tied) => (
+        <Form className="setting-edit" onSubmit={save}>
+          <div>
+            <Input
+              {...tied}
+              value={draft}
+              maxLength={maxLength}
+              autoComplete={autoComplete}
+              required
+              aria-invalid={refused !== null || undefined}
+              aria-errormessage={refused ? `${tied.id}-error` : undefined}
+              onChange={(e) => {
+                setRefused(null)
+                setDraft(e.currentTarget.value)
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== 'Escape' || draft === value) return
+                // The dialog around it stays open.
+                e.preventDefault()
+                e.stopPropagation()
+                setDraft(value)
+              }}
+            />
+            {draft === value ? null : <Button type="submit">{text.settings.save}</Button>}
+          </div>
+          <p className="aina-error" id={`${tied.id}-error`} role="alert">
+            {refused}
+          </p>
+        </Form>
+      )}
+    </SettingRow>
+  )
+}

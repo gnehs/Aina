@@ -16,7 +16,7 @@ const t = text.settings.avatar
 const avatarCrop = chunk<ComponentProps<typeof AvatarCrop>>(() => import('./AvatarCrop'))
 
 /** The person's own picture: pick one and crop it, change it, or take it away. */
-export function AvatarSection({ me }: { me: Me }) {
+export function AvatarRow({ me }: { me: Me }) {
   const [picture, setPicture] = useState<Picture | null>(null)
   const [busy, setBusy] = useState(false)
   const input = useRef<HTMLInputElement>(null)
@@ -56,36 +56,37 @@ export function AvatarSection({ me }: { me: Me }) {
     })
 
   return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t.title}</h2>
-      <div className="avatar-row">
-        <PersonAvatar person={faceOf(me)} size={64} beside />
-        <div className="avatar-actions">
-          <input
-            ref={input}
-            className="visually-hidden"
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            tabIndex={-1}
-            aria-hidden="true"
-            onChange={(e) => {
-              pick(e.currentTarget.files?.[0])
-              // The same file can be picked again.
-              e.currentTarget.value = ''
-            }}
-          />
-          <Button disabled={busy} onClick={() => input.current?.click()}>
-            {me.image ? t.change : t.choose}
+    <div className="setting-row avatar-row">
+      <PersonAvatar person={faceOf(me)} size={64} beside />
+      <div className="setting-words">
+        <span id={id}>{t.title}</span>
+        <p>{t.hint}</p>
+      </div>
+      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset brings a look of its own */}
+      <div className="setting-actions" role="group" aria-labelledby={id}>
+        <input
+          ref={input}
+          className="visually-hidden"
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={(e) => {
+            pick(e.currentTarget.files?.[0])
+            // The same file can be picked again.
+            e.currentTarget.value = ''
+          }}
+        />
+        {me.image ? (
+          <Button variant="ghost" disabled={busy} onClick={() => me.image && void remove(me.image)}>
+            {t.remove}
           </Button>
-          {me.image ? (
-            <Button variant="ghost" disabled={busy} onClick={() => me.image && void remove(me.image)}>
-              {t.remove}
-            </Button>
-          ) : null}
-          <p className="aina-hint">{t.hint}</p>
-        </div>
+        ) : null}
+        <Button disabled={busy} onClick={() => input.current?.click()}>
+          {me.image ? t.change : t.choose}
+        </Button>
       </div>
       {picture ? <OnOpen of={avatarCrop} open props={{ picture, onClose }} onClose={onClose} /> : null}
-    </section>
+    </div>
   )
 }

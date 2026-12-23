@@ -1,35 +1,83 @@
-import { Button } from '@aina/ui'
-import { KeyRound, Link2 } from 'lucide-react'
-import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from 'react'
+import {
+  AinaIcon,
+  Badge,
+  Button,
+  Dialog,
+  DialogClose,
+  Field,
+  Form,
+  Inline,
+  Input,
+  List,
+  ListItem,
+  MenuItem,
+  Notice,
+} from '@aina/ui'
+import { useCallback, useEffect, useId, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { CeremonyError, createPasskey, passkeySupport, startSso, syncPasskeys, syncUserDetails } from '../../api/auth'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
-import type { Login, SecurityEvent } from '../../domain'
+import type { Login, Me, SecurityEvent } from '../../domain'
 import { failureOf, notify, reportFailure } from '../../state/feedback'
 import { ssoFailureText } from '../../state/sso'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
-import { Waiting } from '../parts'
-import { AvatarSection } from './AvatarSection'
+import { SettingRow, Waiting } from '../parts'
+import { AvatarRow } from './AvatarSection'
+import { EditRow, MoreMenu, Section } from './parts'
+import { TimeZoneRow } from './TimeZoneRow'
 
 type Security = Output<'account.security'>
+type Passkey = Security['passkeys'][number]
 
 /** Picture, name and time zone. */
 export function ProfileSettings() {
   const me = useWorkspace((s) => s.me)
+  if (!me) return null
+
+  const save = async (change: Partial<Pick<Me, 'displayName' | 'timezone'>>) => {
+    const { displayName, timezone } = { ...me, ...change }
+    const updated = await api.call('account.update_profile', { displayName, timezone })
+    workspace.setMe(updated)
+    notify(text.settings.profileSaved, { type: 'success' })
+    if (change.displayName === undefined) return
+    const { rpId, userHandle } = await api.call('account.security', {})
+    if (rpId) await syncUserDetails(rpId, userHandle, updated.username, updated.displayName)
+  }
+
   return (
-    <>
-      {me ? <AvatarSection me={me} /> : null}
-      <ProfileSection />
-    </>
+    <Section>
+      <AvatarRow me={me} />
+      <EditRow
+        title={text.settings.displayName}
+        value={me.displayName}
+        maxLength={64}
+        autoComplete="name"
+        onSave={(displayName) => save({ displayName })}
+      />
+      <SettingRow title={text.settings.username} hint={text.settings.usernameFixed}>
+        {(tied) => (
+          <output {...tied} className="setting-value">
+            {me.username}
+          </output>
+        )}
+      </SettingRow>
+      <TimeZoneRow value={me.timezone} onChange={(timezone) => void save({ timezone }).catch(reportFailure)} />
+    </Section>
   )
 }
 
 /** How the person logs in: password, passkeys and the identity service. */
 export function LoginSettings() {
   const [security, setSecurity] = useState<Security | null>(null)
+  const me = useWorkspace((s) => s.me)
+  const canLogIn = security && waysIn(security)
+  // What the rest of Aina says about it follows a change made here.
+  useEffect(() => {
+    if (me && canLogIn !== null && me.canLogIn !== canLogIn) workspace.setMe({ ...me, canLogIn })
+  }, [me, canLogIn])
   const reload = useCallback(async () => {
     try {
       const s = await api.call('account.security', {})
@@ -51,12 +99,24 @@ export function LoginSettings() {
   if (!security) return <Waiting />
   return (
     <>
-      <PasswordSection security={security} onChange={setSecurity} />
+      {canLogIn ? null : (
+        <Notice tone="warning" title={text.settings.noWayInTitle}>
+          {text.settings.noWayIn}
+        </Notice>
+      )}
+      {security.sso?.only ? <Notice tone="warning">{text.settings.ssoOnlySite(security.sso.name)}</Notice> : null}
+      <Section>
+        <PasswordRow security={security} onChange={setSecurity} />
+        {security.sso ? <SsoRow sso={security.sso} onChange={setSecurity} /> : null}
+      </Section>
       <PasskeySection security={security} onChange={setSecurity} />
-      {security.sso ? <SsoSection sso={security.sso} onChange={setSecurity} /> : null}
     </>
   )
 }
+
+/** Whether any of them lets the person in today. The server says the same in `account.me`. */
+const waysIn = (s: Security) =>
+  Boolean(s.sso?.link) || (!s.sso?.only && (s.passkeys.length > 0 || (s.hasPassword && s.passwordLogin)))
 
 /** Where the account is logged in now, and the record of every change to how it logs in. */
 export function DeviceSettings() {
@@ -68,193 +128,94 @@ export function DeviceSettings() {
   )
 }
 
-function ProfileSection() {
+function PasswordRow({ security, onChange }: { security: Security; onChange: (s: Security) => void }) {
   const me = useWorkspace((s) => s.me)
-  const [busy, setBusy] = useState(false)
-  const zones = useMemo(() => Intl.supportedValuesOf('timeZone'), [])
-  const id = useId()
-  if (!me) return null
-  const options = zones.includes(me.timezone) ? zones : [me.timezone, ...zones]
+  const [open, setOpen] = useState(false)
+  const [refused, setRefused] = useState<{ readonly of: 'current' | 'new'; readonly why: string } | null>(null)
+  const has = security.hasPassword
 
-  const save = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const form = new FormData(e.currentTarget)
-    setBusy(true)
-    try {
-      const updated = await api.call('account.update_profile', {
-        displayName: String(form.get('displayName') ?? ''),
-        timezone: String(form.get('timezone') ?? 'UTC'),
-      })
-      workspace.setMe(updated)
-      notify(text.settings.profileSaved, { type: 'success' })
-      const { rpId, userHandle } = await api.call('account.security', {})
-      if (rpId) await syncUserDetails(rpId, userHandle, updated.username, updated.displayName)
-    } catch (error) {
-      reportFailure(error)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{text.settings.profileTitle}</h2>
-      <form className="account-form" onSubmit={(e) => void save(e)}>
-        <div className="aina-field">
-          <label className="aina-label" htmlFor={`${id}-username`}>
-            {text.settings.username}
-          </label>
-          <input
-            className="aina-input"
-            id={`${id}-username`}
-            value={me.username}
-            readOnly
-            autoComplete="username"
-            aria-describedby={`${id}-username-hint`}
-          />
-          <small className="aina-hint" id={`${id}-username-hint`}>
-            {text.settings.usernameFixed}
-          </small>
-        </div>
-        <div className="aina-field">
-          <label className="aina-label" htmlFor={`${id}-name`}>
-            {text.settings.displayName}
-          </label>
-          <input
-            className="aina-input"
-            id={`${id}-name`}
-            name="displayName"
-            defaultValue={me.displayName}
-            autoComplete="name"
-            required
-            maxLength={64}
-          />
-        </div>
-        <div className="aina-field">
-          <label className="aina-label" htmlFor={`${id}-tz`}>
-            {text.settings.timezone}
-          </label>
-          <select className="aina-input aina-select" id={`${id}-tz`} name="timezone" defaultValue={me.timezone}>
-            {options.map((z) => (
-              <option key={z} value={z}>
-                {z}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="form-actions">
-          <Button type="submit" variant="primary" disabled={busy}>
-            {text.settings.saveProfile}
-          </Button>
-        </div>
-      </form>
-    </section>
-  )
-}
-
-function PasswordSection({ security, onChange }: { security: Security; onChange: (s: Security) => void }) {
-  const me = useWorkspace((s) => s.me)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const id = useId()
-
-  const save = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const formEl = e.currentTarget
-    const form = new FormData(formEl)
-    const current = String(form.get('currentPassword') ?? '')
-    setBusy(true)
-    setError(null)
+  const save = async (form: FormData, formEl: HTMLFormElement) => {
+    setRefused(null)
     try {
       const { ended } = await api.call('account.set_password', {
         newPassword: String(form.get('newPassword') ?? ''),
-        ...(security.hasPassword ? { currentPassword: current } : {}),
+        ...(has ? { currentPassword: String(form.get('currentPassword') ?? '') } : {}),
       })
-      formEl.reset()
+      setOpen(false)
       notify(text.settings.passwordSaved(ended), { type: 'success' })
       onChange({ ...security, hasPassword: true })
     } catch (err) {
       const f = failureOf(err)
-      if (f.code === 'not_allowed') setError(f.message)
-      else if (f.code === 'invalid') setError(f.issues.map((i) => i.message).join('；') || f.message)
-      else reportFailure(err)
-    } finally {
-      setBusy(false)
+      if (f.code !== 'not_allowed' && f.code !== 'invalid') return reportFailure(err)
+      const of = has && f.code === 'not_allowed' ? 'current' : 'new'
+      const why = (f.code === 'invalid' && f.issues.map((i) => i.message).join('；')) || f.message
+      flushSync(() => setRefused({ of, why }))
+      formEl.querySelector<HTMLInputElement>(`[name=${of}Password]`)?.focus()
     }
   }
 
   const remove = async () => {
-    setBusy(true)
     try {
       onChange(await api.call('account.remove_password', {}))
       notify(text.settings.passwordRemoved, { type: 'success' })
     } catch (err) {
       reportFailure(err)
-    } finally {
-      setBusy(false)
     }
   }
 
+  const about = has ? text.settings.passwordSet : text.settings.passwordNotSet
+  const label = has ? text.settings.changePassword : text.settings.savePassword
   return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{text.settings.passwordTitle}</h2>
-      <p className="lead">{security.hasPassword ? text.settings.passwordSet : text.settings.passwordNotSet}</p>
-      {security.sso?.only ? (
-        <p className="notice-box warn">{text.settings.ssoOnlySite(security.sso.name)}</p>
-      ) : !security.passwordLogin ? (
-        <p className="notice-box warn">{text.settings.passwordOffSite}</p>
-      ) : null}
-      <form className="account-form" onSubmit={(e) => void save(e)}>
-        <input type="text" name="username" autoComplete="username" value={me?.username ?? ''} readOnly hidden />
-        {security.hasPassword ? (
-          <div className="aina-field">
-            <label className="aina-label" htmlFor={`${id}-current`}>
-              {text.settings.currentPassword}
-            </label>
-            <input
-              className="aina-input"
-              id={`${id}-current`}
-              name="currentPassword"
-              type="password"
-              autoComplete="current-password"
-              required
-            />
-          </div>
-        ) : null}
-        <div className="aina-field">
-          <label className="aina-label" htmlFor={`${id}-new`}>
-            {text.settings.newPassword}
-          </label>
-          <input
-            className="aina-input"
-            id={`${id}-new`}
-            name="newPassword"
-            type="password"
-            autoComplete="new-password"
-            minLength={10}
-            maxLength={256}
-            required
-            aria-describedby={`${id}-hint`}
-          />
-          <small className="aina-hint" id={`${id}-hint`}>
-            {text.settings.newPasswordHint}
-          </small>
-        </div>
-        <p className="auth-error" role="alert">
-          {error}
-        </p>
-        <div className="form-actions">
-          <Button type="submit" variant="primary" disabled={busy}>
-            {security.hasPassword ? text.settings.changePassword : text.settings.savePassword}
+    <SettingRow
+      title={text.settings.passwordTitle}
+      hint={security.passwordLogin ? about : `${about}${text.settings.passwordOffSite}`}
+    >
+      {(tied) => (
+        <span className="setting-actions">
+          <Button {...tied} aria-label={label} onClick={() => setOpen(true)}>
+            {label}
           </Button>
-          {security.hasPassword && (security.passkeys.length > 0 || security.sso?.link) ? (
-            <Button danger disabled={busy} onClick={() => void remove()}>
-              {text.settings.removePassword}
-            </Button>
+          {has && (security.passkeys.length > 0 || security.sso?.link) ? (
+            <MoreMenu label={text.settings.morePassword}>
+              <MenuItem danger onSelect={() => void remove()}>
+                <AinaIcon name="trash-bin-minimalistic" />
+                {text.settings.removePassword}
+              </MenuItem>
+            </MoreMenu>
           ) : null}
-        </div>
-      </form>
-    </section>
+          <Dialog title={label} open={open} onOpenChange={setOpen} onClosed={() => setRefused(null)}>
+            <Form onSubmit={save}>
+              <input type="text" name="username" autoComplete="username" value={me?.username ?? ''} readOnly hidden />
+              {has ? (
+                <Field label={text.settings.currentPassword} error={refused?.of === 'current' ? refused.why : null}>
+                  <Input name="currentPassword" type="password" autoComplete="current-password" required />
+                </Field>
+              ) : null}
+              <Field
+                label={text.settings.newPassword}
+                hint={text.settings.newPasswordHint}
+                error={refused?.of === 'new' ? refused.why : null}
+              >
+                <Input
+                  name="newPassword"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={10}
+                  maxLength={256}
+                  required
+                />
+              </Field>
+              <Inline end>
+                <DialogClose>{text.settings.cancel}</DialogClose>
+                <Button type="submit" variant="primary">
+                  {label}
+                </Button>
+              </Inline>
+            </Form>
+          </Dialog>
+        </span>
+      )}
+    </SettingRow>
   )
 }
 
@@ -262,23 +223,18 @@ function PasskeySection({ security, onChange }: { security: Security; onChange: 
   const [busy, setBusy] = useState(false)
   const id = useId()
   const support = security.rpId ? passkeySupport() : 'insecure'
-  const [naming, setNaming] = useState<Security['passkeys'][number]['id'] | null>(null)
+  const [naming, setNaming] = useState<Passkey['id'] | null>(null)
 
-  /** Back to the button that asked for the name, which is there again only once this is drawn. */
+  /** Back to the button whose menu asked for the name, which is there again only once this is drawn. */
   const endNaming = (passkeyId: string) => {
     flushSync(() => setNaming(null))
     document.getElementById(`${id}-${passkeyId}`)?.focus()
   }
-  const rename = async (e: FormEvent<HTMLFormElement>, passkeyId: Security['passkeys'][number]['id']) => {
-    e.preventDefault()
-    const name = String(new FormData(e.currentTarget).get('name') ?? '')
-    setBusy(true)
+  const rename = async (passkeyId: Passkey['id'], name: string) => {
     try {
       onChange(await api.call('account.rename_passkey', { passkeyId, name }))
-      setBusy(false)
       endNaming(passkeyId)
     } catch (err) {
-      setBusy(false)
       reportFailure(err)
     }
   }
@@ -301,8 +257,7 @@ function PasskeySection({ security, onChange }: { security: Security; onChange: 
     }
   }
 
-  const remove = async (passkeyId: Security['passkeys'][number]['id']) => {
-    setBusy(true)
+  const remove = async (passkeyId: Passkey['id']) => {
     try {
       const next = await api.call('account.remove_passkey', { passkeyId })
       onChange(next)
@@ -315,107 +270,88 @@ function PasskeySection({ security, onChange }: { security: Security; onChange: 
         )
     } catch (err) {
       reportFailure(err)
-    } finally {
-      setBusy(false)
     }
   }
 
   return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{text.settings.passkeyTitle}</h2>
-      <p className="lead">{text.settings.passkeyLead}</p>
-      {security.sso?.only ? <p className="notice-box warn">{text.settings.ssoOnlySite(security.sso.name)}</p> : null}
-      {support === 'insecure' ? <p className="notice-box warn">{text.settings.passkeyInsecure}</p> : null}
-      {support === 'unsupported' ? <p className="notice-box warn">{text.settings.passkeyUnsupported}</p> : null}
-      {security.passkeys.length === 0 ? (
-        <p className="muted">{text.settings.passkeyEmpty}</p>
-      ) : (
-        <ul className="item-list" aria-label={text.settings.passkeyTitle}>
+    <Section
+      title={text.settings.passkeyTitle}
+      lead={text.settings.passkeyLead}
+      action={
+        support === 'ok' ? (
+          <Button busy={busy} onClick={() => void add()}>
+            {text.settings.addPasskey}
+          </Button>
+        ) : null
+      }
+    >
+      {support === 'insecure' ? <Notice tone="warning">{text.settings.passkeyInsecure}</Notice> : null}
+      {support === 'unsupported' ? <Notice tone="warning">{text.settings.passkeyUnsupported}</Notice> : null}
+      {security.passkeys.length ? (
+        <List label={text.settings.passkeyTitle}>
           {security.passkeys.map((p) =>
             naming === p.id ? (
-              <li key={p.id} className="item">
-                <form className="rename" onSubmit={(e) => void rename(e, p.id)}>
-                  <input
-                    className="aina-input"
+              <li key={p.id} className="aina-item">
+                <Form
+                  className="setting-rename"
+                  onSubmit={(form) => rename(p.id, String(form.get('name') ?? ''))}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Escape') return
+                    // The dialog around it stays open.
+                    e.preventDefault()
+                    e.stopPropagation()
+                    endNaming(p.id)
+                  }}
+                >
+                  <Input
                     name="name"
                     aria-label={text.settings.passkeyName}
                     defaultValue={p.name}
                     maxLength={60}
                     autoComplete="off"
                     required
-                    // biome-ignore lint/a11y/noAutofocus: it appears because its button was pressed
                     autoFocus
-                    onKeyDown={(e) => {
-                      if (e.key !== 'Escape') return
-                      // The dialog around it stays open.
-                      e.preventDefault()
-                      e.stopPropagation()
-                      endNaming(p.id)
-                    }}
                   />
-                  <Button type="submit" small variant="primary" disabled={busy}>
+                  <Button onClick={() => endNaming(p.id)}>{text.settings.cancel}</Button>
+                  <Button type="submit" variant="primary">
                     {text.settings.save}
                   </Button>
-                  <Button small onClick={() => endNaming(p.id)}>
-                    {text.settings.cancel}
-                  </Button>
-                </form>
+                </Form>
               </li>
             ) : (
-              <li key={p.id} className="item">
-                <span className="item-icon" aria-hidden="true">
-                  <KeyRound size={16} strokeWidth={1.75} />
-                </span>
-                <span className="item-main">
-                  <span className="item-title">{p.name}</span>
-                  <span className="item-meta">
-                    {text.settings.passkeyCreated(absoluteTime(p.createdAt))} ·{' '}
-                    {p.lastUsedAt
-                      ? text.settings.passkeyUsed(relativeTime(p.lastUsedAt))
-                      : text.settings.passkeyNeverUsed}
-                  </span>
-                </span>
-                <span className="item-actions">
-                  <Button
-                    id={`${id}-${p.id}`}
-                    small
-                    aria-label={text.settings.renamePasskey(p.name)}
-                    disabled={busy}
-                    onClick={() => setNaming(p.id)}
-                  >
-                    {text.settings.rename}
-                  </Button>
-                  <Button
-                    small
-                    danger
-                    aria-label={text.settings.removePasskey(p.name)}
-                    disabled={busy}
-                    onClick={() => void remove(p.id)}
-                  >
-                    {text.settings.remove}
-                  </Button>
-                </span>
-              </li>
+              <ListItem
+                key={p.id}
+                icon={<AinaIcon name="fingerprint" />}
+                title={p.name}
+                meta={`${text.settings.passkeyCreated(absoluteTime(p.createdAt))} · ${
+                  p.lastUsedAt ? text.settings.passkeyUsed(relativeTime(p.lastUsedAt)) : text.settings.passkeyNeverUsed
+                }`}
+                actions={
+                  <MoreMenu id={`${id}-${p.id}`} label={text.settings.more(p.name)}>
+                    <MenuItem onSelect={() => setNaming(p.id)}>
+                      <AinaIcon name="pen" />
+                      {text.settings.rename}
+                    </MenuItem>
+                    <MenuItem danger onSelect={() => void remove(p.id)}>
+                      <AinaIcon name="trash-bin-minimalistic" />
+                      {text.settings.remove}
+                    </MenuItem>
+                  </MoreMenu>
+                }
+              />
             ),
           )}
-        </ul>
-      )}
-      {support === 'ok' ? (
-        <div className="form-actions">
-          <Button disabled={busy} onClick={() => void add()}>
-            <KeyRound size={16} strokeWidth={1.75} aria-hidden="true" />
-            {text.settings.addPasskey}
-          </Button>
-        </div>
+        </List>
+      ) : support === 'ok' ? (
+        <p className="settings-none">{text.settings.passkeyEmpty}</p>
       ) : null}
-    </section>
+    </Section>
   )
 }
 
 /** The account's link to the identity service. Linking leaves for it and comes back to this section. */
-function SsoSection({ sso, onChange }: { sso: NonNullable<Security['sso']>; onChange: (s: Security) => void }) {
+function SsoRow({ sso, onChange }: { sso: NonNullable<Security['sso']>; onChange: (s: Security) => void }) {
   const [busy, setBusy] = useState(false)
-  const id = useId()
 
   const link = async () => {
     setBusy(true)
@@ -439,120 +375,118 @@ function SsoSection({ sso, onChange }: { sso: NonNullable<Security['sso']>; onCh
     }
   }
 
+  const { link: linked } = sso
   return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{sso.name}</h2>
-      <p className="lead">{text.settings.ssoLead(sso.name)}</p>
-      {sso.link ? (
-        <>
-          <ul className="item-list" aria-label={text.settings.ssoList(sso.name)}>
-            <li className="item">
-              <span className="item-icon" aria-hidden="true">
-                <Link2 size={16} strokeWidth={1.75} />
-              </span>
-              <span className="item-main">
-                <span className="item-title">{sso.link.label}</span>
-                <span className="item-meta">
-                  {text.settings.ssoLinkedAt(absoluteTime(sso.link.linkedAt))} ·{' '}
-                  {sso.link.lastUsedAt
-                    ? text.settings.passkeyUsed(relativeTime(sso.link.lastUsedAt))
-                    : text.settings.passkeyNeverUsed}
-                </span>
-              </span>
-              <span className="item-actions">
-                <Button small danger disabled={busy} onClick={() => void unlink()}>
-                  {text.settings.unlinkSso}
-                </Button>
-              </span>
-            </li>
-          </ul>
-          {sso.link.managed ? <p className="notice-box">{text.settings.ssoManaged(sso.name)}</p> : null}
-        </>
-      ) : (
-        <div className="form-actions">
-          <Button disabled={busy} onClick={() => void link()}>
-            <Link2 size={16} strokeWidth={1.75} aria-hidden="true" />
+    <SettingRow
+      title={sso.name}
+      hint={
+        linked ? (
+          <>
+            {text.settings.ssoLinked(linked.label)} ·{' '}
+            {linked.lastUsedAt
+              ? text.settings.passkeyUsed(relativeTime(linked.lastUsedAt))
+              : text.settings.passkeyNeverUsed}
+            {linked.managed ? <span className="setting-more">{text.settings.ssoManaged(sso.name)}</span> : null}
+          </>
+        ) : (
+          text.settings.ssoLead(sso.name)
+        )
+      }
+    >
+      {(tied) =>
+        linked ? (
+          <Button {...tied} aria-label={text.settings.unlinkSso} danger busy={busy} onClick={() => void unlink()}>
+            {text.settings.unlinkSso}
+          </Button>
+        ) : (
+          <Button {...tied} aria-label={text.settings.linkSso(sso.name)} busy={busy} onClick={() => void link()}>
             {text.settings.linkSso(sso.name)}
           </Button>
-        </div>
-      )}
-    </section>
+        )
+      }
+    </SettingRow>
   )
 }
 
+const phones = /iPhone|iPad|Android/
 function DevicesSection() {
   const [logins, setLogins] = useState<Login[] | null>(null)
   const [busy, setBusy] = useState(false)
-  const id = useId()
   useEffect(() => {
     api.call('account.list_logins', {}).then(
       (r) => setLogins(r.logins),
       (error: unknown) => reportFailure(error),
     )
   }, [])
-  const logoutOthers = async () => {
+  const during = async (work: () => Promise<void>) => {
     setBusy(true)
     try {
+      await work()
+    } catch (error) {
+      reportFailure(error)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const logoutOthers = () =>
+    during(async () => {
       const { ended } = await api.call('account.logout_others', {})
       notify(text.account.loggedOutOthers(ended), { type: 'success' })
       setLogins((l) => l?.filter((x) => x.current) ?? null)
-    } catch (error) {
-      reportFailure(error)
-    } finally {
-      setBusy(false)
-    }
-  }
-  const end = async (login: Login) => {
-    setBusy(true)
-    try {
+    })
+  const end = (login: Login) =>
+    during(async () => {
       setLogins((await api.call('account.end_login', { loginId: login.id })).logins)
       notify(text.account.endedLogin(login.device), { type: 'success' })
-    } catch (error) {
-      reportFailure(error)
-    } finally {
-      setBusy(false)
-    }
-  }
+    })
   return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{text.settings.devicesTitle}</h2>
-      <p className="lead">{text.account.devicesDescription}</p>
+    <Section
+      lead={text.account.devicesDescription}
+      action={
+        logins?.some((l) => !l.current) ? (
+          <Button danger disabled={busy} onClick={() => void logoutOthers()}>
+            {text.account.logoutOthers}
+          </Button>
+        ) : null
+      }
+    >
       {logins === null ? (
         <Waiting />
       ) : (
-        <ul className="device-list">
+        <List label={text.settings.section.devices}>
           {logins.map((l) => (
-            <li key={l.id} className="device">
-              <span className="device-name">
-                {l.device}
-                {l.current ? <span className="device-current">{text.account.current}</span> : null}
-              </span>
-              <span className="device-meta">
-                {l.ip ?? text.account.unknownIp} · {text.account.lastUsed(relativeTime(l.lastUsedAt))} ·{' '}
-                {text.account.since(absoluteTime(l.createdAt))}
-              </span>
-              {l.current ? null : (
-                <Button small aria-label={text.account.endLogin(l.device)} disabled={busy} onClick={() => void end(l)}>
-                  {text.account.end}
-                </Button>
-              )}
-            </li>
+            <ListItem
+              key={l.id}
+              icon={phones.test(l.device) ? <AinaIcon name="i-phone" /> : <AinaIcon name="monitor" />}
+              title={
+                <>
+                  {l.device} {l.current ? <Badge tone="accent">{text.account.current}</Badge> : null}
+                </>
+              }
+              meta={`${l.ip ?? text.account.unknownIp} · ${text.account.lastUsed(relativeTime(l.lastUsedAt))} · ${text.account.since(absoluteTime(l.createdAt))}`}
+              actions={
+                l.current ? null : (
+                  <Button
+                    variant="ghost"
+                    aria-label={text.account.endLogin(l.device)}
+                    disabled={busy}
+                    onClick={() => void end(l)}
+                  >
+                    {text.account.end}
+                  </Button>
+                )
+              }
+            />
           ))}
-        </ul>
+        </List>
       )}
-      <div className="form-actions">
-        <Button danger disabled={busy || !logins || logins.every((l) => l.current)} onClick={() => void logoutOthers()}>
-          {text.account.logoutOthers}
-        </Button>
-      </div>
-    </section>
+    </Section>
   )
 }
 
 /** The account's own security record: who changed how it logs in, and when. Read-only, for everyone. */
 function SecurityLogSection() {
   const [events, setEvents] = useState<SecurityEvent[] | null>(null)
-  const id = useId()
   useEffect(() => {
     api.call('account.security_log', {}).then(
       (r) => setEvents(r.events),
@@ -560,19 +494,17 @@ function SecurityLogSection() {
     )
   }, [])
   return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{text.settings.logTitle}</h2>
-      <p className="lead">{text.settings.logLead}</p>
+    <Section title={text.settings.logTitle} lead={text.settings.logLead}>
       {events === null ? (
         <Waiting />
       ) : events.length === 0 ? (
-        <p className="muted">{text.settings.logEmpty}</p>
+        <p className="settings-none">{text.settings.logEmpty}</p>
       ) : (
-        <ol className="device-list" aria-label={text.settings.logTitle}>
+        <ol className="settings-log" aria-label={text.settings.logTitle}>
           {events.map((e) => (
-            <li key={e.id} className="device" data-kind={e.kind}>
-              <span className="device-name">{text.settings.logWhat(e.kind, text.settings.logBy(e.by), e.label)}</span>
-              <span className="device-meta">
+            <li key={e.id} data-kind={e.kind}>
+              <span>{text.settings.logWhat(e.kind, text.settings.logBy(e.by), e.label)}</span>
+              <span className="aina-meta">
                 <time dateTime={e.at}>{absoluteTime(e.at)}</time>
                 {e.device || e.ip ? ` · ${text.settings.logFrom(e.device, e.ip)}` : null}
               </span>
@@ -580,6 +512,6 @@ function SecurityLogSection() {
           ))}
         </ol>
       )}
-    </section>
+    </Section>
   )
 }

@@ -1,21 +1,4 @@
-/* 設定 → 個人資料: the person's picture, and the dialog that crops one (ui/settings/AvatarCrop.tsx). */
-.avatar-row {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.avatar-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-
-  & .aina-hint {
-    flex-basis: 100%;
-    margin: 0;
-  }
-}
-
+/* The dialog that crops a person's picture (ui/settings/AvatarCrop.tsx). */
 .avatar-crop {
   display: grid;
   grid-template-columns: minmax(0, 320px) auto;

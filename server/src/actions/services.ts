@@ -372,6 +372,8 @@ export function createServices(deps: ServiceDeps) {
       timezone: user.timezone,
       ...faces.of(session).image(user.id),
       notice: reset ? shown(reset) : null,
+      /** False for someone who came in by a one-time link and has set nothing up yet: logging out would lock them out. */
+      canLogIn: Object.values(waysIn(user.id)).some((n) => n > 0),
     }
   }
 
