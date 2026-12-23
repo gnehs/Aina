@@ -9,7 +9,7 @@
  */
 export const connectGuide = (site: string): string => `# 連接 Aina
 
-Aina 是使用者自架的工作區。照下面做完，你就能用 MCP 讀寫使用者同意的專案。
+Aina 是使用者自架的工作區。照下面做完，你就能用 MCP 讀寫使用者的專案。
 
 - 指令只需要 \`sh\` 和 \`curl\`，照順序執行。
 - 不要把 \`device_code\` 和 token 印出來、寫進對話或存進專案資料夾。下面的指令只把它們放在只有你的帳號讀得到的檔案。
@@ -33,7 +33,7 @@ grep -oE '"(user_code|verification_uri_complete|error|error_description)":"[^"]*
 
 ## 2. 請使用者確認
 
-把 \`verification_uri_complete\` 的連結和 \`user_code\` 的代碼給使用者，請他打開連結，確認頁面上的代碼一樣，再選專案和權限。連結 10 分鐘內有效。
+把 \`verification_uri_complete\` 的連結和 \`user_code\` 的代碼給使用者，請他打開連結，確認頁面上的代碼一樣，再按「連接」。連結 10 分鐘內有效。
 
 先把這段話傳給使用者，再做下一步。
 
@@ -107,11 +107,13 @@ curl -sS ${site}/mcp -H @"$HOME/.aina-connect/header" \\
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_projects","arguments":{}}}'
 \`\`\`
 
-回應列出你能進的專案，就是連上了。確定 token 已經存進設定後，刪掉暫存：
+回應列出專案，就是連上了。確定 token 已經存進設定後，刪掉暫存：
 
 \`\`\`sh clean
 rm -rf ~/.aina-connect
 \`\`\`
 
-最後告訴使用者：連上了、你能進哪些專案，以及要不要重新啟動工具才會載入 Aina 的 MCP 工具。之後都用 MCP 工具，寫入時附上 \`reason\`，用一句話說明為什麼要改。
+最後告訴使用者：連上了，以及要不要重新啟動工具才會載入 Aina 的 MCP 工具。之後都用 MCP 工具，寫入時附上 \`reason\`，用一句話說明為什麼要改。
+
+使用者可以把專案設成「只讀」或「私人」。\`list_projects\` 裡 \`role\` 是 \`view\` 的只能讀，私人的不會列出來。
 `

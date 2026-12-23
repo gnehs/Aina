@@ -103,7 +103,7 @@ repo 會自動放進 `~/app`。寫檔之前一定先讀這個檔案，它是這�
 { "projectId": "prj_…", "app": { "nodeId": "nd_…", "version": "preview" }, "read": true }
 ```
 
-樹上要有瀏覽器節點（`kind` 是 `browser`），沒有才建。工具表裡沒有 `browser_open`，就是主人沒有允許你用瀏覽器：跳過，最後告訴使用者畫面你沒看過。看到問題時讀 `debug-app`。
+樹上要有瀏覽器節點（`kind` 是 `browser`），沒有才建。工具表裡沒有 `browser_open`，就是主人關掉了你的瀏覽器：跳過，最後告訴使用者畫面你沒看過。看到問題時讀 `debug-app`。
 
 使用者想邊看邊改時，讀 `debug-app` 的「邊改邊看」。
 

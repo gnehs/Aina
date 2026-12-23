@@ -168,7 +168,7 @@ Agent 的分頁 ─ Fetch 攔下 ─ 瀏覽器程式 ─ unix socket ─ aina：
 | 票不能拿到別人的瀏覽器用 | a ticket is good for its own browser only |
 | 上線版的票開不了預覽版，反過來和換一個預覽版也不行 | a tab is for one address、`core/app-tab.test.ts` |
 | 分頁裡的 token 和網址在 HTTP 上和別的分頁沒有用，人的在分頁裡也沒有用 | what a tab’s page was given is worth nothing |
-| 主人沒有允許用瀏覽器，就打不開 | an agent whose owner never let it use a browser |
+| 主人沒有允許用瀏覽器，就打不開 | an agent whose owner turned its browser off opens no app |
 | 沒宣告的節點、預覽的寫入，和人被退回的一字不差，沒有標題 | what a page may not do is refused with the same words |
 | 不給 Agent 看的節點不存在 | a node hidden from agents |
 | 接手時打的字、下載、寫入，交還後什麼都不剩 | what a person types while in control is gone |

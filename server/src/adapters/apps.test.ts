@@ -449,8 +449,7 @@ describe('what keeps a page in', () => {
     expect(connecting.status).toBe(200)
     const approval = JSON.stringify({
       code: asked.user_code,
-      agent: { name: '偷進來', canCreateProjects: true },
-      grants: [],
+      agent: { name: '偷進來' },
       expiresAt: null,
     })
     const strangers: Record<string, string>[] = [

@@ -36,7 +36,7 @@ description: APP 建置失敗、打開是空白、讀不到或寫不進資料時
 
 ## 自己試畫面
 
-推送成功後，用 `browser_open` 打開 `preview`，不用等上線。主人要先允許你用瀏覽器。沒有允許就說明你沒看過畫面，不要在自己的電腦另外拼一個來看。
+推送成功後，用 `browser_open` 打開 `preview`，不用等上線。主人可以關掉你的瀏覽器。關掉時就說明你沒看過畫面，不要在自己的電腦另外拼一個來看。
 
 1. `browser_read` 看文字和按鈕，版面才用 `browser_screenshot`。截圖固定 1280 寬，看不到手機的樣子，請使用者預覽時用手機看一次。
 2. `browser_devtools` 的 `show` 填 `console` 看錯誤，填 `network` 看請求。

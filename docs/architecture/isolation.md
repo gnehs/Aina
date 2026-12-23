@@ -141,6 +141,18 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，`bun run --cwd serv
 | R2 | 刪掉的專案的內容 | 列在同一個交易刪掉，之後每個入口都是 `not_found`；檔案在背景清，沒清完會重試 | 提供服務的程式組不出已刪除專案的路徑（`store/paths.ts`） | `projects/delete.test.ts`「nothing is left: not a file, not a name, not a row, and not a byte in what stays」、「every way in answers as for a project that never was」 | 有測試 |
 | R3 | 不是擁有者本人來刪 | 動作只限人、要擁有者、要封存、要名稱（`projects/actions.ts`） | 交易裡沒有第二次檢查身分，動作和交易在同一個同步段落 | `projects/delete.test.ts`「the owner in person, once it is archived, with its name」、「nobody else: not a member, an admin who is none, the owner’s agent, or a page」 | 有測試 |
 
+### AI 夥伴和專案的狀態
+
+決定 41：AI 夥伴預設可以改它主人的每個專案，所以私人和只讀是這裡唯一的限制。
+
+| 編號 | 不能碰到什麼 | 由哪一層擋 | 失效時的第二層 | 測試 | 狀態 |
+|---|---|---|---|---|---|
+| H1 | 私人專案的內容，和它存在這件事 | `core/access.ts` 的 `decide()`，每個入口都經過 `gate/gate.ts`。在打開專案的檔案之前就回 `not_found` | 跨專案的列表和搜尋只用 `gate.readable` | `registry.test.ts`「nothing an agent calls says that a private project is there, nor opens its files」、`apps/git.test.ts`「a repo someone may not use answers exactly like one that is not there」 | 有測試 |
+| H2 | 只讀專案的任何改動 | 同上，角色最高是「檢視」 | 沒有 | `registry.test.ts`「every action that changes something is refused in a read-only project, and nothing there changes」 | 有測試 |
+| H3 | 自己放寬自己 | 改狀態的動作只限人，不在 MCP 工具表 | 沒有 | `members/member-agents.test.ts`「people see what they set and what the owner did; an agent is told nothing of it, nor may it change it」 | 有測試 |
+| H4 | 擁有者設成私人或只讀之後，成員帶進來的 AI 夥伴照樣進來 | `decide()` 取兩人的設定裡較嚴的 | 沒有 | `core/access.test.ts`「private by its person or by the owner keeps an agent out, and read by either keeps it from changing」、`members/member-agents.test.ts`「a person’s setting is for their own agents, the owner’s for all, and the strictest of them holds」 | 有測試 |
+| H5 | 改了狀態之後，已經開始的事繼續做 | 終端機和瀏覽器每秒重問 `Gate`；讀取在回答前再問；下載和 git 每 0.2 秒問（`core/streams.ts`） | 沒有 | `kinds/terminal/terminal.test.ts`「losing develop, the project or the token stops what the agent runs」、「losing the right to it while the program is busy」、`kinds/browser/browser.test.ts`「taking it away ends what it is doing at once, and closes its tabs」、`kinds/database/sql.test.ts`「what a query found is not handed over once the project was made private while it ran」、`automation/permissions.test.ts`「an agent is not woken for a project that is private to it, not even for a try that was waiting」、`apps/git.test.ts`「a pull and a push on their way stop when the project is made private」、`adapters/files.test.ts`「a download on its way breaks off when the project is made private, and goes on when it is only read-only」 | 有測試 |
+
 ### 還沒併入的功能
 
 | 編號 | 誰不能碰到什麼 | 由哪一層擋 | 測試 | 狀態 |
