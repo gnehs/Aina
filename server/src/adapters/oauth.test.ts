@@ -19,7 +19,7 @@ const minute = 60_000
 
 type Fields = Record<string, string>
 type Answer = { access_token?: string; mcp_url?: string; error?: string; error_description?: string }
-type Approved = { ok: boolean; value: { stage: string; returnUrl: string | null; returnsTo: string | null } }
+type Approved = { ok: boolean; value: { stage: string; returnUrl: string | null } }
 
 /** A tool that runs on a server: no Origin, no cookies. */
 function toolAt(w: World, origins: readonly string[] = [site]) {
@@ -139,7 +139,12 @@ test('a tool given only the MCP address registers, gets approved and calls a too
   const code = opened.headers.get('location')?.split('/connect/')[1] ?? ''
   const seen = await (await web.action('agents.open_connection', { code })).json()
   expect(seen).toMatchObject({
-    value: { name: 'Rakazo', system: 'Rakazo', returnsTo: 'rakazo.example', stage: 'waiting' },
+    value: {
+      name: 'Rakazo',
+      system: 'Rakazo',
+      returnsTo: { host: 'rakazo.example', path: '/oauth/callback' },
+      stage: 'waiting',
+    },
   })
   const back = new URL((await approve(code)).value.returnUrl ?? '')
   expect(back.origin + back.pathname).toBe(callback)
@@ -232,6 +237,19 @@ describe('registration', () => {
     for (const redirect_uri of kept) {
       expect((await tool.authorize({ client_id: answer.client_id, redirect_uri })).code).toBeDefined()
     }
+    w.close()
+  })
+
+  test('tells the person the site and the path the browser goes back to, without the query', async () => {
+    const { w, web, tool } = await oauthWorld()
+    const redirect = 'https://script.google.com/macros/s/x/exec?user=a'
+    const clientId = await tool.registered(redirect)
+    const { code = '' } = await tool.authorize({ client_id: clientId, redirect_uri: redirect })
+    const seen = await (await web.action('agents.open_connection', { code })).json()
+    expect((seen as { value: { returnsTo: unknown } }).value.returnsTo).toEqual({
+      host: 'script.google.com',
+      path: '/macros/s/x/exec',
+    })
     w.close()
   })
 

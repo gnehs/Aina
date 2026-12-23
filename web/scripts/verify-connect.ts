@@ -574,7 +574,7 @@ try {
       await ann.setViewportSize({ width: 1280, height: 860 })
     }
 
-    const far = `https://${'a-very-long-name.'.repeat(5)}example/callback`
+    const far = `https://${'a-very-long-name.'.repeat(5)}example/${'a-very-long-path-'.repeat(8)}/callback`
     await ann.goto(authorize(await register('遠方的工具', far), far))
     await heading(ann).filter({ hasText: '遠方的工具 想連到你的 Aina' }).waitFor()
     await inEveryLight('tool-long')
@@ -585,6 +585,8 @@ try {
     await heading(ann).filter({ hasText: 'Rakazo 想連到你的 Aina' }).waitFor()
     assert(!(await heading(ann).textContent())?.includes(' on '), 'the name of a tool is said once')
     await ann.getByText(`127.0.0.1:${tool.port}`, { exact: true }).waitFor()
+    await ann.getByText('/callback', { exact: true }).waitFor()
+    assert((await ann.getByText(/申請，來自/).count()) === 0, 'the address of their own browser is not shown')
     await ann.getByText('不是你剛剛按「連接」的工具，就不要同意').waitFor()
     assert((await ann.getByText('代碼', { exact: false }).count()) === 0, 'no code to compare')
     codes.push(codeAt(ann))

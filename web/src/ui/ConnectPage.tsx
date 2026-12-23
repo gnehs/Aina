@@ -228,14 +228,16 @@ function Decide({
         <div className="connect-code connect-back">
           <p>{text.connect.returnsTo}</p>
           <output>
-            <bdi>{asked.returnsTo}</bdi>
+            <bdi>{asked.returnsTo.host}</bdi>
+            {asked.returnsTo.path === '/' ? null : <bdi className="connect-path">{asked.returnsTo.path}</bdi>}
           </output>
           <p>{text.connect.returnsToCheck}</p>
         </div>
       )}
       <p className="aina-hint">
         {asked.returnsTo === null ? text.connect.claimed : text.connect.claimedByTool}
-        {text.connect.asked(relativeTime(asked.requestedAt), asked.ip)}
+        {/* A tool's request comes from the person's own browser, so its address would only reassure. */}
+        {text.connect.asked(relativeTime(asked.requestedAt), asked.returnsTo === null ? asked.ip : null)}
       </p>
 
       <Form onSubmit={connect}>
