@@ -2130,6 +2130,14 @@ export const text = {
     done: '我已經複製好了',
   },
 
+  /** The browser or the terminal cannot be used. An admin is told why; everyone else, whom to ask. */
+  notReady: {
+    off: { browser: '還沒啟用瀏覽器', terminal: '還沒啟用終端機' },
+    broken: { browser: '瀏覽器現在不能用', terminal: '終端機現在不能用' },
+    askAdmin: { off: '請管理員啟用。', broken: '請管理員處理。' },
+    settings: { off: '去啟用', broken: '看設定' },
+  },
+
   browser: {
     label: '瀏覽器',
     loading: '正在連到瀏覽器…',

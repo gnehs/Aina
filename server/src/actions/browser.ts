@@ -113,6 +113,7 @@ export type DeskState = {
   readonly ready: boolean
   /** Why not, in words for the person. */
   readonly problem: string | null
+  readonly why: NotReady | null
   readonly running: boolean
   /** `lane` is the agent whose tab it is; null for the person's own. */
   readonly tabs: readonly (Omit<TabInfo, 'lane' | 'app'> & {
@@ -417,6 +418,7 @@ export function createBrowser(deps: BrowserDeps) {
     return {
       ready: why === null,
       problem: why === null ? null : text.browser.notReady[why],
+      why,
       running: desk.running,
       tabs: desk.tabs.map((t) => ({
         ...t,

@@ -1,0 +1,41 @@
+/* In the middle of the paper, with its lines beginning at one edge. */
+.alone {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  padding: 24px;
+
+  & > div {
+    display: grid;
+    justify-items: start;
+    gap: 4px;
+    max-inline-size: 34em;
+    text-wrap: pretty;
+  }
+
+  & .avatars {
+    margin-block-end: 8px;
+  }
+
+  & h2 {
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  & p {
+    font-size: 14px;
+    color: var(--aina-ink-muted);
+  }
+
+  & progress {
+    inline-size: 160px;
+  }
+}
+
+.alone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block-start: 12px;
+}

@@ -675,7 +675,7 @@ describe('the settings of the server', () => {
 
     expect((await change(d, { 'terminal.on': 'off' }, ['commandsStop'])).saved).toBe(true)
     await until(() => d.program.calls.some((c) => c.name === 'stop_project'))
-    expect(messageOf(await d.run('ls'))).toContain('管理員沒有開啟終端機')
+    expect(messageOf(await d.run('ls'))).toContain('還沒啟用終端機')
     expect((await d.history(d.ann)).changes.some((c) => c.detail?.why === 'stopped')).toBe(true)
 
     expect((await change(d, { 'terminal.on': 'on' }, ['macTerminal'])).saved).toBe(true)
