@@ -882,6 +882,15 @@ try {
         await call(ann.page, 'members.add', { projectId, username: MING.username, role: 'use' })
         await page.goto(docUrl)
         await page.locator('.doc-editor .bn-editor').waitFor()
+        // 小安's tab asks the server every few seconds, and must not hear of the other login before she types.
+        let hear = () => {}
+        const typed = new Promise<void>((done) => {
+          hear = done
+        })
+        await page.route('**/api/**', async (route) => {
+          await typed
+          await route.continue()
+        })
         const beside = await ming.context.newPage()
         await beside.goto(`${BASE}/`)
         await beside.getByRole('button', { name: /^帳號選單/ }).click()
@@ -889,6 +898,7 @@ try {
         await logIn(beside, MING.username, MING.password)
         await caretAtEnd(page, '日圓現金')
         await page.keyboard.type('小安在舊分頁打的')
+        hear()
         await page.getByLabel('帳號名稱').waitFor({ timeout: 10000 })
         assert(!(await read()).markdown.includes('小安在舊分頁打的'), 'not saved in the name of 小明')
         await logIn(page, 'ann', ANN_PASSWORD)
