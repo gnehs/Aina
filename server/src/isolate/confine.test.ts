@@ -90,6 +90,7 @@ describe('out of reach for a child', () => {
 
   test('all the kinds of children are tried below', () => {
     expect(children).toEqual([
+      'account/avatar/child.ts',
       'apps/build-child.ts',
       'exports/child.ts',
       'imports/child.ts',
@@ -362,7 +363,7 @@ describe('where children cannot be locked in', () => {
     const { tree, ...needing } = answers
     expect(tree).toBe('ok')
     for (const [what, said] of Object.entries(needing)) expect(`${what}: ${said}`).toContain('關不住處理檔案')
-    expect(Object.keys(needing)).toHaveLength(6)
+    expect(Object.keys(needing)).toHaveLength(7)
     expect(left).toBe(0)
     // The app that was built uses a package from npm: nothing was asked for it, and nothing of it is here.
     expect({ asked, kept }).toEqual({ asked: [], kept: [] })

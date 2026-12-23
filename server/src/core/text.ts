@@ -1099,7 +1099,7 @@ export const text = {
 
   skills: {
     /** Every client sends this with every connection, so it is one line. */
-    instructions: '要做 APP，或第一次在 Aina 做事，先用 read_skill 讀做法。',
+    instructions: '要做 APP，或第一次在 Aina 做事，先用 read_skill 讀做法。你可以用 set_avatar 設定自己的頭貼。',
     actions: {
       read: '讀 Aina 的做法說明：做 APP、讀寫資料、畫面、除錯，以及怎麼在 Aina 做事。做 APP 之前先讀 build-app。skill 是名稱，不給就列出全部；file 是那一份內文連到的附檔。',
     },
