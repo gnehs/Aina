@@ -62,6 +62,7 @@ export default function Shell() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  useEffect(workspace.watchProjects, [])
   useEffect(watchBrowsers, [])
   useEffect(terminalActivity.watch, [])
 

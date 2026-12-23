@@ -125,8 +125,21 @@ export const projectById = (id: ProjectId) => state.projects.find((p) => p.id ==
 /** One at a time, so a slow answer never puts back a list from before a project was made. */
 const readProjects = latest(async () => {
   const { projects } = await api.call('projects.list', {})
-  set({ projects })
+  if (state.status === 'ready') tookProjects(projects)
 })
+
+/** What the person can open now. Nothing read of a project before it came or after it went is kept. */
+function tookProjects(projects: readonly Project[]) {
+  if (JSON.stringify(projects) === JSON.stringify(state.projects)) return
+  const had = new Set<string>(state.projects.map((p) => p.id))
+  const has = new Set<string>(projects.map((p) => p.id))
+  const kept = Object.entries(state.trees).filter(([id, t]) => has.has(id) && (had.has(id) || t.status === 'ready'))
+  set({ projects, trees: Object.fromEntries(kept) })
+  for (const key of state.expanded) {
+    const id = projectKeyOf(key)
+    if (id && has.has(id)) void workspace.ensureTree(id)
+  }
+}
 
 /** Writes to one project go out one at a time, so each carries the basis the one before it left. */
 const queues = new Map<ProjectId, Promise<unknown>>()
