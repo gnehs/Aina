@@ -3,7 +3,13 @@
  * spreadsheet can cost as much as a thousand small requests, so what is counted is time and not requests.
  * Each address has some, and all of them together have some; both fill up again at a steady rate, and one
  * request may take more than is left, which is then owed. Kept in memory, like the login limits.
+ *
+ * And how much of its memory: an answer nobody reads stays here until the connection ends, so those that
+ * are still being read have a limit together, per address and for all of them.
  */
+import { createRoom } from '../core/flow'
+import { inPieces } from './pieces'
+
 export type GuestPolicy = {
   /** Milliseconds of work held back for a burst, and how many come back each second. */
   readonly address: { readonly size: number; readonly perSecond: number }
@@ -16,10 +22,26 @@ export const guestPolicy: GuestPolicy = {
   everyone: { size: 8_000, perSecond: 250 },
 }
 
+const mb = 1024 * 1024
+/** A class reads the same large sheet from a single address; those there is no room for ask again. */
+export const guestAnswers = {
+  room: { all: 192 * mb, each: 64 * mb },
+  /** One nobody read any of for this long is dropped. */
+  quietMs: 30_000,
+  /** What to tell those there is no room for. */
+  retryAfterMs: 3_000,
+}
+export type GuestAnswers = typeof guestAnswers
+
 const everyone = 'everyone'
 const maxAddresses = 10_000
 
-export function createGuestBudget(policy: GuestPolicy = guestPolicy, clock: () => number = () => performance.now()) {
+export function createGuestBudget(
+  policy: GuestPolicy = guestPolicy,
+  clock: () => number = () => performance.now(),
+  answers: GuestAnswers = guestAnswers,
+) {
+  const room = createRoom(answers.room)
   /** Time left as of `at`. One that is full again is the same as no entry. */
   const left = new Map<string, { readonly ms: number; readonly at: number }>()
   const ruleOf = (key: string) => (key === everyone ? policy.everyone : policy.address)
@@ -54,6 +76,17 @@ export function createGuestBudget(policy: GuestPolicy = guestPolicy, clock: () =
   }
 
   return {
+    /** The body of an answer, counted until it is read or given up; or how long to wait. */
+    carry(
+      address: string | null,
+      answer: string,
+    ): { readonly ok: true; readonly body: ReadableStream<Uint8Array> } | { readonly ok: false; retryAfterMs: number } {
+      const bytes = new TextEncoder().encode(answer)
+      // One larger than an address may have goes out when it is the only one, or it never would.
+      const back = room.take(address ?? 'unknown', Math.min(bytes.length, answers.room.each))
+      if (!back) return { ok: false, retryAfterMs: answers.retryAfterMs }
+      return { ok: true, body: inPieces(bytes, back, answers.quietMs) }
+    },
     /**
      * Runs `work` and counts the time it took, or says how long to wait. `address` null: it is not known,
      * and only what everyone has is counted. Do not wait for the guest in `work`: a slow sender would be

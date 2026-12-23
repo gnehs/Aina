@@ -760,7 +760,7 @@ export function createServices(deps: ServiceDeps) {
     },
   }
 
-  const viewLinks = createViewLinks({ aina, stores, gate, siteUrl: deps.siteUrl })
+  const viewLinks = createViewLinks({ aina, stores, siteUrl: deps.siteUrl })
   const sharing = createSharing({
     aina,
     stores,
@@ -771,7 +771,7 @@ export function createServices(deps: ServiceDeps) {
     mcpUrl: `${deps.siteUrl}/mcp`,
   })
 
-  const appAccess = createAppAccess({ aina, stores, gate, apps: deps.apps })
+  const appAccess = createAppAccess({ aina, stores, apps: deps.apps })
 
   return {
     project: {

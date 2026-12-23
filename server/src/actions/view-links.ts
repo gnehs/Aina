@@ -9,10 +9,13 @@ import { fail } from '../core/errors'
 import { type NodeId, newId, type ProjectId, type ViewLinkId } from '../core/ids'
 import type { NodeKind } from '../core/kinds'
 import { text } from '../core/text'
-import type { Gate, Handle } from '../gate/gate'
+import type { Gone, Handle } from '../gate/gate'
 import type { AinaDb } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
 import { eventRecord } from './services'
+
+/** A project's links, all together. Whoever wants more pages shown shares the page they are under. */
+export const maxLinks = 50
 
 /** What a guest is not shown, so a link to one alone would show a title and nothing else. */
 const closedKinds: ReadonlySet<string> = new Set<NodeKind>(['app', 'browser', 'terminal'])
@@ -20,31 +23,33 @@ const closedKinds: ReadonlySet<string> = new Set<NodeKind>(['app', 'browser', 't
 type Deps = {
   readonly aina: AinaDb
   readonly stores: ProjectStores
-  readonly gate: Gate
   readonly siteUrl: string
 }
 
-export function createViewLinks({ aina, stores, gate, siteUrl }: Deps) {
+export function createViewLinks({ aina, stores, siteUrl }: Deps) {
   const logged = (project: ProjectId, meta: WriteMeta, detail: ChangeDetail, fn: () => void) => {
     aina.withEvent(project, eventRecord(meta, 0, detail), fn)
     stores.drainEvents(project)
   }
 
-  const list = (h: Handle<'manage', 'owner'>) => ({
-    links: aina.viewLinks.of(h.project.id).flatMap((l) => {
-      const node = l.node && h.view().findNode(l.node)
-      if (l.node && !node) return []
-      return {
-        id: l.id,
-        nodeId: l.node,
-        /** null for the whole project. */
-        page: node && { title: node.title, kind: node.kind, icon: node.icon },
-        library: l.library,
-        url: `${siteUrl}/share#${l.secret}`,
-        at: l.at,
-      }
-    }),
-  })
+  const list = (h: Handle<'manage', 'owner'>) => {
+    const view = h.view()
+    return {
+      links: aina.viewLinks.of(h.project.id).flatMap((l) => {
+        const node = l.node && view.findNode(l.node)
+        if (l.node && !node) return []
+        return {
+          id: l.id,
+          nodeId: l.node,
+          /** null for the whole project. */
+          page: node && { title: node.title, kind: node.kind, icon: node.icon },
+          library: l.library,
+          url: `${siteUrl}/share#${l.secret}`,
+          at: l.at,
+        }
+      }),
+    }
+  }
 
   return {
     list,
@@ -56,9 +61,11 @@ export function createViewLinks({ aina, stores, gate, siteUrl }: Deps) {
       if (node && library) fail.notAllowed(text.viewLinks.rules.libraryOfPage)
       const { actor } = h.session
       if (actor.kind !== 'human') return fail.notFound()
-      const there = aina.viewLinks.of(h.project.id).find((l) => l.node === nodeId)
+      const links = aina.viewLinks.of(h.project.id)
+      const there = links.find((l) => l.node === nodeId)
       if (there && there.library !== library) fail.notAllowed(text.viewLinks.rules.other)
       if (there) return list(h)
+      if (links.length >= maxLinks) fail.notAllowed(text.viewLinks.rules.tooMany(maxLinks))
       logged(
         h.project.id,
         meta,
@@ -84,15 +91,17 @@ export function createViewLinks({ aina, stores, gate, siteUrl }: Deps) {
       )
       return list(h)
     },
+    /** The pages that have a link of their own. */
+    opened: (project: ProjectId): readonly NodeId[] => aina.viewLinks.of(project).flatMap((l) => l.node ?? []),
     /**
      * Called after every write: the link of a page that was deleted, or went with one above it, is closed,
      * so whoever brings the page back does not share it.
      */
-    closeGone(project: ProjectId, meta: WriteMeta): void {
+    closeGone(project: ProjectId, gone: Gone, meta: WriteMeta): void {
       for (const { id, node } of aina.viewLinks.of(project)) {
-        const gone = node && gate.gone(project, node)
-        if (!gone) continue
-        logged(project, meta, { change: 'link_closed', node, title: gone.title, how: 'deleted' }, () =>
+        const title = node === null ? undefined : gone.get(node)
+        if (title === undefined) continue
+        logged(project, meta, { change: 'link_closed', node, title, how: 'deleted' }, () =>
           aina.viewLinks.remove(project, id),
         )
       }

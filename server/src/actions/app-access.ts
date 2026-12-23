@@ -6,7 +6,7 @@ import type { AppAccessChange } from '../core/change'
 import { fail } from '../core/errors'
 import type { BuildId, NodeId, ProjectId } from '../core/ids'
 import { text } from '../core/text'
-import type { Gate, Handle } from '../gate/gate'
+import type { Gone, Handle } from '../gate/gate'
 import type { AinaDb } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
 import { eventRecord } from './services'
@@ -21,10 +21,9 @@ const newLink = () => randomBytes(24).toString('base64url')
 export function createAppAccess(deps: {
   readonly aina: AinaDb
   readonly stores: ProjectStores
-  readonly gate: Gate
   readonly apps: Apps['project']
 }) {
-  const { aina, stores, gate, apps } = deps
+  const { aina, stores, apps } = deps
 
   function record(
     project: ProjectId,
@@ -82,12 +81,14 @@ export function createAppAccess(deps: {
       return { level: now.level }
     },
 
+    /** The apps open to more than the project's owner and developers. */
+    opened: (project: ProjectId): readonly NodeId[] => aina.apps.opened(project),
     /** Called after every write: an app that was deleted is closed, so whoever brings it back does not open it. */
-    closeGone(project: ProjectId, meta: WriteMeta): void {
+    closeGone(project: ProjectId, gone: Gone, meta: WriteMeta): void {
       for (const id of aina.apps.opened(project)) {
-        const gone = gate.gone(project, id)
-        if (!gone) continue
-        const title = gone.title ?? aina.apps.hostOf(id)?.label ?? text.apps.access.unnamed
+        const left = gone.get(id)
+        if (left === undefined) continue
+        const title = left ?? aina.apps.hostOf(id)?.label ?? text.apps.access.unnamed
         record(project, meta, { id, title }, { level: 'private' }, 'deleted')
       }
     },

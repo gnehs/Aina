@@ -11,6 +11,32 @@ function withClock(address: { size: number; perSecond: number }, everyone: { siz
 }
 
 describe('how much of the server guests may take', () => {
+  test('answers still being read count for their address and for all, until read, left or not read for long', async () => {
+    const rule = { size: 1_000, perSecond: 100 }
+    const { carry } = createGuestBudget({ address: rule, everyone: rule }, () => 0, {
+      ...{ room: { all: 250, each: 100 }, quietMs: 50, retryAfterMs: 3_000 },
+    })
+    const some = 'a'.repeat(60)
+    const body = (address: string | null, answer = some) => {
+      const sent = carry(address, answer)
+      return sent.ok ? sent.body : null
+    }
+    const first = body('1.1.1.1')
+    expect(carry('1.1.1.1', some)).toEqual({ ok: false, retryAfterMs: 3_000 })
+    const others = [body('2.2.2.2'), body(null), body('3.3.3.3')]
+    expect([others.every((b) => b !== null), body('4.4.4.4')]).toEqual([true, null])
+    expect(await new Response(first).text()).toBe(some)
+    expect(body('4.4.4.4')).not.toBeNull()
+    await others[0]?.cancel()
+    expect(body('2.2.2.2')).not.toBeNull()
+    await Bun.sleep(120)
+    // Larger than an address may have: alone it goes out all the same.
+    const large = 'b'.repeat(400)
+    const alone = body('5.5.5.5', large)
+    expect(body('5.5.5.5', 'c')).toBeNull()
+    expect(await new Response(alone).text()).toBe(large)
+  })
+
   test('work is counted by the time it takes, for one address and for all together', async () => {
     const { spend, pass } = withClock({ size: 1_000, perSecond: 100 }, { size: 3_000, perSecond: 200 })
     expect(await spend('1.1.1.1', () => pass(1_500))).toMatchObject({ ok: true })

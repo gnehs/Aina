@@ -104,7 +104,7 @@ type Answer = {
   readonly build?: Build
 }
 
-const json = (body: string, status = 200) =>
+const json = (body: string | ReadableStream<Uint8Array>, status = 200) =>
   new Response(body, {
     status,
     headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
@@ -304,9 +304,11 @@ export function createAppSite(deps: {
     const { url, method, headers, signal } = taken
     const request = new Request(url, { method, headers, signal, ...(body ? { body } : {}) })
     const spent = await deps.guestBudget.spend(ask.who.address, () => service({ ...ask, request }))
-    if (spent.ok) return spent.value
+    return spent.ok ? spent.value : slow(spent.retryAfterMs)
+  }
+  function slow(ms: number): Response {
     const res = failure('not_allowed', t.access.slow, 429)
-    res.headers.set('retry-after', String(Math.max(1, Math.ceil(spent.retryAfterMs / 1000))))
+    res.headers.set('retry-after', String(Math.max(1, Math.ceil(ms / 1000))))
     return res
   }
 
@@ -391,10 +393,12 @@ export function createAppSite(deps: {
     const input = fields && { ...fields, projectId: app.projectId }
     const name = more.join('/')
     const def = deps.registry.byName(name)
-    const outcome =
-      visit.by === 'visitor'
-        ? await deps.visitorInvoke(name, visit.visitor, input)
-        : await act(def?.app ? def : null, visit.session, input, trial && { app: app.title, held })
+    if (visit.by === 'visitor') {
+      const outcome = await deps.visitorInvoke(name, visit.visitor, input)
+      const sent = deps.guestBudget.carry(ask.who.address, renderOutcome(outcome))
+      return sent.ok ? json(sent.body, statusOf(outcome)) : slow(sent.retryAfterMs)
+    }
+    const outcome = await act(def?.app ? def : null, visit.session, input, trial && { app: app.title, held })
     return json(renderOutcome(outcome), statusOf(outcome))
   }
 
