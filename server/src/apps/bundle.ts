@@ -274,7 +274,6 @@ function sources(
   }
 
   const bare = (path: string, importer: string, asked: Asked): esbuild.OnResolveResult => {
-    if (server && isBuiltin(path)) return { path, external: true }
     const name = packageOf(path)
     if (given.has(name)) return platform(path)
     // Like Node: the folder the file is in, then the root of the repo.
@@ -338,6 +337,7 @@ function sources(
         const asked = askedBy[a.kind] ?? 'import'
         if (/^(data:|#)/.test(a.path) && a.kind === 'url-token') return { path: a.path, external: true }
         if (a.namespace === 'npm' && modules) return asAddress(asked, within(modules, a))
+        if (server && isBuiltin(a.path)) return { path: a.path, external: true }
         if (/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(a.path)) return refuse(t.remote(a.path))
         if (a.path.startsWith('/')) return refuse(t.absolute(a.path))
         if (a.path.startsWith('.')) return asAddress(asked, local(a.path, a.importer))

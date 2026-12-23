@@ -89,6 +89,8 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，`bun run --cwd serv
 
 K 列的 Linux 部分只在 arm64 的容器裡跑過，amd64 還沒跑。
 
+`bun run --cwd web verify:app-backend` 用 `compose.yaml` 的權限開真的 aina、終端機和瀏覽器，從畫面走完一個連到 Immich 的 APP：每個人只用自己的金鑰，後端的環境、參數、暫存檔和記憶體，以及 `/data` 的每個檔案和各容器的紀錄都找不到金鑰，沒人用時沒有程序。
+
 ### 瀏覽器
 
 | 編號 | 不能碰到什麼 | 由哪一層擋 | 失效時的第二層 | 測試 | 狀態 |

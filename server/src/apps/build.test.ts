@@ -170,6 +170,17 @@ describe('what is wrong is said where it is', () => {
   })
 })
 
+test('a server side may import what Node brings, and a page may not', async () => {
+  const uses = "import { tmpdir } from 'node:os'\nimport 'fs'\n"
+  const r = await make({
+    ...main('document.title = "x"'),
+    [`${root}/server/index.ts`]: `${uses}export default { fetch: () => new Response(tmpdir()) }`,
+  })
+  if (!r.ok) throw new Error(JSON.stringify(r.issues))
+  expect(r.server?.source).toMatch(/from ?"node:os"/)
+  expect(issuesOf(await make(main(`${uses}document.title = tmpdir()`)))).toHaveLength(2)
+})
+
 describe('source made to be expensive costs only its own build', () => {
   const deep = 1_000_000
   test('nesting too deep for a parser is refused, and the next build works', async () => {

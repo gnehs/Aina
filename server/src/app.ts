@@ -2,10 +2,10 @@ import { existsSync, mkdirSync, statfsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { remakeAvatar } from './account/avatar/remake'
 import { createAddresses } from './actions/addresses'
-import { createAppConnections } from './actions/app-connections'
+import { type AppConnections, createAppConnections } from './actions/app-connections'
 import { createAutomation } from './actions/automation'
 import { createAvatars } from './actions/avatars'
-import { type AppConnections, absentRunner, createBackends, noConnections } from './actions/backends'
+import { createBackends } from './actions/backends'
 import { type BrowserDeps, createBrowser } from './actions/browser'
 import { type ActionDef, mutates } from './actions/define'
 import { createDeletion, nothing } from './actions/deletion'
@@ -43,6 +43,7 @@ import { issueAgentToken, issueScimToken } from './auth/tokens'
 import { visitorOf } from './auth/view-links'
 import { createWebAuth } from './auth/web'
 import type { BackendRunner } from './backend/contract'
+import { createBackendRunner } from './backend/runner'
 import { findChromium } from './browser/launch'
 import { createLink } from './browser/link'
 import type { Session } from './core/actor'
@@ -141,9 +142,9 @@ export type SiteOptions = {
   browser?: Env
   /** Another way to the browser program. Tests give one that answers by itself. */
   browserLink?: BrowserDeps['connect']
-  /** What runs the server side of apps. Without one nothing does, and a version that has one cannot go live. */
+  /** What runs the server side of apps instead of the program beside the terminal's. Only for tests. */
   backendRunner?: BackendRunner
-  /** The outside sites apps may ask. */
+  /** What answers their calls to other services, for tests of what is handed to it. */
   appConnections?: AppConnections
   /** The same two for the terminal. */
   terminal?: Env
@@ -246,6 +247,11 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   const siteHosts = () => openAt(origins()).map((origin) => new URL(origin).hostname)
   /** What aina and the programs beside it may never connect to. */
   const siteNames = () => origins().join(',') || siteUrl()
+  /** For a program beside aina: what the pages set of its settings, and where Aina is open. */
+  const toldTo = (who: 'browser' | 'terminal') => (): Told => ({
+    set: settings.storedFor(who),
+    origins: siteNames(),
+  })
   /** Made again only when the addresses changed. */
   const perOrigins = <T>(make: (open: readonly string[]) => T) => {
     let last: { readonly set: readonly string[]; readonly port: number; readonly made: T } | null = null
@@ -269,11 +275,13 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     pictured: (session) => (viewerOf(session) ? faces.of(session).actor : null),
     backend: { problem: () => backends.problem(), tryOut: (code, source) => backends.tryOut(code, source) },
   })
+  // In the terminal's container and with its settings, so it is reached and told like the terminal.
+  const backendRunner = createBackendRunner(site.terminal ?? site.env ?? null, { told: toldTo('terminal') })
   const backends = createBackends({
-    runner: site.backendRunner ?? absentRunner,
-    connections: site.appConnections ?? noConnections,
+    runner: site.backendRunner ?? backendRunner,
+    // There, like `invoke`, by the time a request can come in.
+    connections: { send: (...call) => (site.appConnections ?? appConnections).send(...call) },
     apps: apps.web,
-    // There by the time a request can come in.
     invoke: () => invoke,
     action: (name) => registry.byName(name),
     sweepMs: site.sweepMs ?? 5_000,
@@ -406,11 +414,6 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     if (!done.ok) throw new Abort(done.error)
     return (done.value as { id: string }).id
   }
-  /** For a program beside aina: what the pages set of its settings, and where Aina is open. */
-  const toldTo = (who: 'browser' | 'terminal') => (): Told => ({
-    set: settings.storedFor(who),
-    origins: siteNames(),
-  })
   const browser = createBrowser({
     aina,
     clockOf: (projectId) => stores.get(projectId).clock().clock,
@@ -521,6 +524,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   settings.onChange(() => {
     void browser.settingsChanged()
     void terminal.settingsChanged()
+    backendRunner.settingsChanged()
     outbound.learn(ownNow())
     void outbound.recheck()
   })
@@ -682,7 +686,6 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     terminal,
     automation,
     backends,
-    /** What the server side of apps calls other services through (actions/app-connections.ts). */
     appConnections,
     pointSchedule,
     deletion,

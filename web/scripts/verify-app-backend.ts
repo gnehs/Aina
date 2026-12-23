@@ -200,9 +200,10 @@ try {
     await open(page, `${BASE}/p/${projectId}/n/${node}`)
     await open(bob.page, live)
     // The signed address of a picture loads inside the page that has no origin.
-    const wide = await (await inner(page))
-      .locator('#badge')
-      .evaluate(async (img: HTMLImageElement) => (await img.decode(), img.naturalWidth))
+    const wide = await (await inner(page)).locator('#badge').evaluate(async (img: HTMLImageElement) => {
+      await img.decode()
+      return img.naturalWidth
+    })
     assert(wide === 40, `the picture is ${wide} wide`)
     await add(page)
     await shows(page, '小安 點了便當')
@@ -259,7 +260,10 @@ try {
     running = startServer(join(work, 'data'), PORT, {})
     await running.ready
     await open(page, `${BASE}/p/${projectId}/n/${node}`)
-    await page.getByRole('status').filter({ hasText: '這台 Aina 沒有開終端機服務' }).waitFor()
+    await page
+      .getByRole('status')
+      .filter({ hasText: /沒有開終端機服務|AINA_TERMINAL=macos/ })
+      .waitFor()
     await add(page)
     await shows(page, 'unavailable')
     await script.shot(page, 'no-runner')

@@ -4,7 +4,7 @@
  * keeping programs apart is the runner's work and is tested with the real one.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
-import type { AppConnections, ConnectCaller } from '../actions/backends'
+import type { AppConnections, ConnectCaller } from '../actions/app-connections'
 import type { AppOverview } from '../apps/service'
 import { apiSignature } from '../auth/apps'
 import type { EnvCall } from '../backend/contract'
