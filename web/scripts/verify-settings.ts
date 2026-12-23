@@ -297,6 +297,8 @@ try {
   })
 
   await step(page, '重新啟動後都還在', async () => {
+    // A page left open goes on asking for what changed, and would find nobody there.
+    await page.goto('about:blank')
     await stopServer(server)
     server = start()
     await server.ready
