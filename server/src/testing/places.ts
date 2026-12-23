@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { filledIn, repoRoot, serviceOf } from './compose'
+import { filledIn, guideFolder, repoRoot, serviceOf } from './compose'
 import { buildImage, rightsOf } from './docker'
 
 export type PlaceName = 'aina' | 'browser' | 'terminal'
@@ -56,7 +56,7 @@ const places: Readonly<Record<PlaceName, Place>> = {
 export const buildPlace = ({ name, platform }: Images, place: PlaceName) =>
   buildImage({
     tag: `${name}:in-${place}`,
-    from: [...product, 'compose.yaml', 'README.md'],
+    from: [...product, 'compose.yaml', guideFolder],
     dockerfile: places[place].dockerfile(name),
     platform,
   })

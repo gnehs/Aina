@@ -28,7 +28,7 @@
 
 ## 全部的環境變數
 
-`server/src/core/settings.ts` 是唯一的清單。畫面、驗證、伺服器指令和 README 的表都從它來，新增一項加一列，再到 `core/text.ts` 補名稱，最後跑 `bun run --cwd server settings:doc` 更新 README。程式讀了清單上沒有的環境變數，`settings-env.test.ts` 會失敗。
+`server/src/core/settings.ts` 是唯一的清單。畫面、驗證、伺服器指令和 `docs/guide/install.md` 的表都從它來，新增一項加一列，再到 `core/text.ts` 補名稱，最後跑 `bun run --cwd server settings:doc` 更新那張表。程式讀了清單上沒有的環境變數，`settings-env.test.ts` 會失敗。
 
 **畫面可改：**
 

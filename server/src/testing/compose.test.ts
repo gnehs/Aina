@@ -7,7 +7,7 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { firstUser, lastUser, probeA, probeB } from '../terminal/users'
-import { composeText, filledIn, readmeLines, readmeRuns, repoRoot, type Service, serviceOf, volumesOf } from './compose'
+import { composeText, filledIn, guideLines, guideRuns, repoRoot, type Service, serviceOf, volumesOf } from './compose'
 import { rightsOf } from './docker'
 
 const [aina, browser] = [serviceOf('aina'), serviceOf('browser')]
@@ -131,14 +131,14 @@ test('no project’s number can be aina’s: the start script refuses all of the
   const [, from, to] = script.match(/-ge (\d+) \] && \[ "\$2" -le (\d+) \]/) ?? []
   expect(Number(from)).toBeLessThanOrEqual(Math.min(probeA, probeB, firstUser))
   expect(Number(to)).toBeGreaterThanOrEqual(lastUser)
-  // Those are the numbers the README tells people not to use.
-  expect(readFileSync(join(repoRoot, 'README.md'), 'utf8')).toContain(`${from} 到 ${to}`)
+  // Those are the numbers the guide tells people not to use.
+  expect(guideLines().join('\n')).toContain(`${from} 到 ${to}`)
 })
 
-test('the README gives those who start aina without compose the same rights', () => {
-  const runs = readmeRuns()
+test('the guide gives those who start aina without compose the same rights', () => {
+  const runs = guideRuns()
   // What goes into Unraid's own field.
-  const fields = readmeLines().filter((line) => line.startsWith('--'))
+  const fields = guideLines().filter((line) => line.startsWith('--'))
   expect([runs.length, fields.length]).toEqual([2, 2])
   const words = rightsOf(aina).join(' ')
   for (const line of [...runs, ...fields]) expect(line).toContain(words)

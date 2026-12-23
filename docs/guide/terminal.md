@@ -1,8 +1,8 @@
 # 終端機
 
-AI 夥伴用 MCP 跑指令、讀寫檔案，你在「終端機」節點上看輸出、停止指令、開自己的 shell。看和用都要「開發」權限。映像裡有 Bun、Python、git、ffmpeg、qpdf、poppler-utils 和中文字型，以及寫 APP 要用的 React、型別、`tsc` 和 Vite；其他套件用 `pip install` 或 `bun add` 裝進工作資料夾，要先由專案擁有者允許套件的網站，見[可以連到哪裡](#可以連到哪裡)。
+AI 夥伴用 MCP 跑指令、讀寫檔案，你在「終端機」節點上看輸出、停止指令、開自己的 shell。看和用都要「開發」權限。映像裡有 Bun、Python、git、ffmpeg、qpdf、poppler-utils 和中文字型，以及寫 APP 要用的 React、型別、`tsc` 和 Vite；其他套件用 `pip install` 或 `bun add` 裝進工作資料夾，但預設連不到任何網站，要先由專案擁有者在「詳細資訊」允許套件的來源，那裡有「加入 npm」和「加入 Python」，見[可以連到哪裡](#可以連到哪裡)。
 
-> 容器已在 arm64 的 Ubuntu 24.04（Docker 29）上實際跑過，下面「檢查」的每一項都通過。amd64 和 Unraid 還沒有試過。
+> 容器已在 arm64 的 Ubuntu 24.04（Docker 29）上實際跑過，下面「檢查」的每一項都通過。amd64 只在模擬的虛擬機裡試過，真的 amd64 主機和 Unraid 還沒有。
 
 專案有 APP 時，它的 git repo 會自動放在 `~/app`，`git pull` 和 `git push` 直接能用，所以 AI 夥伴自己的電腦上什麼都不用有。上線仍然要你按。
 
@@ -12,12 +12,15 @@ AI 夥伴用 MCP 跑指令、讀寫檔案，你在「終端機」節點上看輸
 
 要 Docker 26 以上。終端機是另一個容器，看得到的只有 `/data/workspaces` 和一個 socket，看不到資料庫、檔案庫和還原點。沒有掛 Docker socket。
 
+在 `.env` 加一行 `COMPOSE_PROFILES=terminal`，再啟動：
+
 ```sh
-COMPOSE_PROFILES=terminal AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d --build
+docker compose up -d --build
 ```
 
 - 和瀏覽器一起用時寫 `COMPOSE_PROFILES=browser,terminal`。
 - `/data` 掛的是主機路徑（例如 Unraid）時，把 `terminal` 服務的第一個 volume 改成 `- /mnt/cache/appdata/aina/workspaces:/workspaces`。
+- 不知道 Aina 的網址，或有一個讀不懂時，不提供終端機，和[瀏覽器](browser.md#用-compose-啟動)一樣。
 - 容器用 root 啟動，因為它要替每個專案換成不同的系統使用者。`cap_add` 那七項和 seccomp 清單就是它需要的全部，不要改成 `privileged`，也不要加 `SYS_ADMIN`。隔離有一項不成立時，它不會提供終端機，節點上會寫原因。
 - 只有一個容器的跑法（`--target single` 或 `aina`）沒有終端機。
 - 映像裡工具的安全更新要重新建置才會拿到：`docker compose build --pull --no-cache terminal`。
@@ -27,8 +30,10 @@ COMPOSE_PROFILES=terminal AINA_ORIGIN=http://192.168.1.10:3000 docker compose up
 預設哪裡都連不到。
 
 - **網站**由專案擁有者在終端機節點的「詳細資訊」允許。指令被擋下時，那裡會列出網域，按一下就能允許。
-- **內網位址**先由管理員在「設定」的「瀏覽器和終端機」開放，專案擁有者再勾選。`localhost`、`169.254.x.x`、終端機自己那個容器的網路和 Aina 本身的內網位址永遠不能開。Aina 有公開的網址時，指到公開位址的那個名稱認不出來，擁有者允許了就連得到。這台伺服器的區網 IP 和其他 Docker 網路認不出來，所以請開放單一位址和埠，例如 `192.168.1.20:8123`。開放整個網段時，指令也連得到伺服器上的其他服務。
-- 只走 HTTP 代理，所以直接用 SSH 連不到。git 請用 `https://`。代理不看加密連線的內容，所以擁有者允許了 `github.com:22` 這類位址後，指令可能繞道用 SSH 連出去。
+- **內網位址**先由管理員在「設定」的「內網和 DNS」開放，專案擁有者再勾選。`localhost`、`169.254.x.x`、終端機自己那個容器的網路和 Aina 的網址永遠不能開。這台伺服器的區網 IP 和其他 Docker 網路認不出來，所以請開放單一位址和埠，例如 `192.168.1.20:8123`。開放整個網段時，指令也連得到伺服器上的其他服務。
+- **Aina 的其他公開網址認不出來。** 有另一個網域或公開 IP 也通到 Aina 時，擁有者允許了那個網址，指令就連得到 Aina 的登入頁。沒有登入讀不到資料。把那個網址也列進「設定 → 網址和代理」就會擋。
+- 所有連線都經過一個 HTTP 代理，它只檢查網域和埠，不看加密連線的內容。所以允許一個放在 CDN 上的網站時，同一個 CDN 上的其他網站也可能連得到。
+- 預設只有 80 和 443 埠。擁有者允許 `github.com:22` 這種寫法時，能用代理的程式就能走 SSH，但映像裡沒有 `ssh`。git 請用 `https://`。
 
 **要知道的事：**
 
@@ -39,22 +44,17 @@ COMPOSE_PROFILES=terminal AINA_ORIGIN=http://192.168.1.10:3000 docker compose up
 
 ## 設定
 
-設在 `terminal` 服務。上限都是每個專案各自計算。
+在「設定 → 終端機」改，範圍和預設見[全部的設定](install.md#全部的設定)。上限都是每個專案各自計算。
 
-| 變數 | 預設 | 說明 |
-|---|---|---|
-| `AINA_TERMINAL_COMMANDS` | `4` | 同時跑的指令。shell 另外算，也是這個數字。 |
-| `AINA_TERMINAL_PROCESSES` | `200` | 程序數。 |
-| `AINA_TERMINAL_MEMORY_MB` | `2048` | 記憶體。每秒看一次，超過就停止用最多的指令。一秒內衝過頭的，由容器的 `mem_limit` 擋下。 |
-| `AINA_TERMINAL_DISK_MB` | `10240` | 工作資料夾。放不下的檔案不會寫入；指令寫到超過還繼續變大，就停止這個專案的所有程式。 |
-| `AINA_TERMINAL_MINUTES`、`AINA_TERMINAL_MAX_MINUTES` | `10`、`60` | 指令沒說時能跑多久，以及最多多久。 |
-| `AINA_TERMINAL_IDLE_MINUTES` | `30` | 沒有指令也沒有人看多久，就停掉這個專案的所有程式。 |
-| `AINA_TERMINAL_MIN_FREE_MB` | `1024` | 磁碟剩不到這麼多時停止所有指令，也不收檔案，留給資料庫。 |
-| `AINA_DNS` | 空 | 和[瀏覽器](browser.md#設定)的同一個設定。用 Surge、Clash 這類工具的網路才需要。 |
+- 關掉終端機會停止所有正在跑的指令。工作資料夾留著。
+- 調低記憶體、工作資料夾或程序數的上限時，正在用的專案先照舊，等它閒置停掉、下次再用才算。
+- 記憶體每秒看一次，超過就停止用最多的指令。一秒內衝過頭的，由容器的 `mem_limit` 擋下，那個只能改 `compose.yaml`。
+- 工作資料夾放不下的檔案不會寫入；指令寫到超過還繼續變大，就停止這個專案的所有程式。
+- 同一台主機跑兩套 Aina 時，兩邊系統使用者編號相同的專案會共用程序數的額度，加起來超過就啟動不了新的指令。遇到時把「每個專案的程序數」調高。
 
 ## 在 Mac 上試用
 
-開發機不用容器：`AINA_TERMINAL=macos bun run --cwd server start`。它用系統的 `sandbox-exec` 隔離，**比容器弱**：指令以你的帳號執行，沒有程序數上限，只適合自己試用。沒有設這個變數就不會開。
+開發機不用容器：在「設定 → 終端機」打開，或用 `AINA_TERMINAL=macos bun run --cwd server start` 啟動。它用系統的 `sandbox-exec` 隔離，**比容器弱**：指令以你的帳號執行，沒有程序數上限，只適合自己試用。預設是關的。
 
 ## 檢查
 
@@ -68,4 +68,4 @@ COMPOSE_PROFILES=terminal AINA_ORIGIN=http://192.168.1.10:3000 docker compose up
 6. `curl -sS https://example.com`：回 403，「詳細資訊」的「被擋下的連線」出現 `example.com`。按允許後再跑一次就會成功。
 7. `curl -x $http_proxy --noproxy '' http://169.254.169.254/`：說不能連到，就算把它加進允許的網站也一樣。
 8. 建立第二個專案和它的終端機。在第一個專案跑 `python3 -m http.server 8000`，在第二個跑 `curl --noproxy '*' http://127.0.0.1:8000`：連不到。
-9. `docker compose stop terminal`，再到主機 `ps -eo uid,args | awk '$1 >= 20000 && $1 < 30000'`：沒有東西。
+9. `docker compose stop terminal`，再到主機 `ps -eo uid,args | awk '$1 >= 20000 && $1 < 40000'`：沒有東西。

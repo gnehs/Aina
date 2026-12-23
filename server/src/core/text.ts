@@ -325,7 +325,7 @@ export const text = {
     sweepFailed: '清除逾期的上傳失敗',
     automationFailed: '自動化這一輪沒有跑完，下一秒再試',
     badEnv: (name: string, value: string, item: string) =>
-      `環境變數 ${name}（${item}）的值看不懂：「${value}」。請改成 README「設定」的寫法，或拿掉它，改在畫面上設定`,
+      `環境變數 ${name}（${item}）的值看不懂：「${value}」。請改成使用說明「全部的設定」的寫法，或拿掉它，改在畫面上設定`,
     badMasterKey: (from: string) =>
       `${from} 不是可以用的主金鑰。要 32 bytes，寫成 64 個十六進位字元或 base64，例如 openssl rand -hex 32 的結果。伺服器沒有啟動，也沒有動到任何資料`,
     noMasterKeyFile: (path: string) =>
@@ -360,7 +360,7 @@ export const text = {
     setupLink: (minutes: number) =>
       `還沒有任何帳號。用下面的連結建立第一個管理員（${minutes} 分鐘內有效，過期就重新啟動伺服器）：`,
   },
-  /** The server's settings (core/settings.ts): the pages, the `settings` command and the README's table. */
+  /** The server's settings (core/settings.ts): the pages, the `settings` command and the guide's table. */
   settings: {
     pages: {
       login: '登入和 SSO',
@@ -404,7 +404,7 @@ export const text = {
         help: '超過就關閉，分頁留著。一個影片網站的分頁約 1 GB。容器自己的上限要比它大',
       },
       'browser.idle_minutes': { label: '閒置多久關閉', help: '沒有人看，也沒有 AI 夥伴在用。再打開時分頁都在' },
-      'browser.gpu': { label: '用顯示卡畫網頁', help: '容器要看得到顯示卡，做法在 README「用顯示卡」' },
+      'browser.gpu': { label: '用顯示卡畫網頁', help: '容器要看得到顯示卡，做法在使用說明「顯示卡加速」' },
       'terminal.on': { label: '提供終端機', help: '讓 AI 夥伴和人在專案裡執行指令' },
       'terminal.commands': { label: '同時執行的指令', help: '每個專案。人開的 shell 另外算，也是這個數字' },
       'terminal.minutes': { label: '指令平常能跑多久', help: 'AI 夥伴沒有特別說的時候' },
@@ -477,7 +477,7 @@ export const text = {
       secretForNewIssuer: '換了身分服務，請重新填 client secret。沒有的話選「沒有 secret」',
       withoutCurrent: (origin: string) => `要包含你現在用的網址 ${origin}，不然存了就打不開`,
       moreThanFree: (free: number) => `磁碟現在只剩 ${free} MB，這樣會停止所有指令`,
-      noProgram: '這台伺服器沒有這個服務，要先照 README 加上',
+      noProgram: '這台伺服器沒有這個服務，要先照使用說明加上',
       badEnv: (name: string) => `不能改回去：環境變數 ${name} 的值看不懂`,
       lockedOut: '這樣改之後，你自己就沒有方式能登入了',
       ssoIssuer: {
@@ -1438,7 +1438,8 @@ ${example}`,
     },
     notReady: {
       off: '管理員沒有開啟終端機',
-      absent: '這台伺服器沒有終端機服務。請管理員照使用說明「終端機」一節加上；只用單一容器的裝法隔不開專案，所以不提供',
+      absent:
+        '這台伺服器沒有終端機服務。請管理員照使用說明「終端機」一節加上；只用單一容器的裝法隔不開專案，所以不提供',
       no_program: '終端機服務沒有回應，所以現在不能用。請管理員照使用說明「終端機」一節檢查 terminal 服務有沒有啟動',
       closed: '伺服器正在關閉，請稍後再試',
       system: '終端機沒有通過啟動時的隔離檢查，所以不提供。請管理員看 terminal 服務的紀錄',

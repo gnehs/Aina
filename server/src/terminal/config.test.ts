@@ -10,7 +10,7 @@ const usual = {
   ...{ idleMinutes: 30, defaultMinutes: 10, maxMinutes: 60 },
 }
 
-test('the limits the README names, each with its own variable', () => {
+test('the limits the guide names, each with its own variable', () => {
   expect(limitsFrom({})).toEqual(usual)
   expect(
     limitsFrom({

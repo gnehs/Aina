@@ -29,7 +29,7 @@ function standard(id: (typeof settingIds)[number]): string {
   return value
 }
 
-/** The README's list of settings: `bun run --cwd server settings:doc` puts it between the marks. */
+/** The list of settings in docs/guide/install.md: `bun run --cwd server settings:doc` puts it between the marks. */
 export function renderSettingsDoc(): string {
   const onPage = (page: SettingPage) =>
     settingIds
@@ -55,8 +55,8 @@ export function renderSettingsDoc(): string {
 
 const [begin, end] = ['<!-- settings:doc -->', '<!-- /settings:doc -->']
 /** The same document with the list between the marks made anew. */
-export function withSettingsDoc(readme: string): string {
-  const [from, to] = [readme.indexOf(begin), readme.indexOf(end)]
-  if (from < 0 || to < from) throw new Error(`the README has no ${begin} … ${end}`)
-  return `${readme.slice(0, from + begin.length)}\n\n${renderSettingsDoc()}\n\n${readme.slice(to)}`
+export function withSettingsDoc(guide: string): string {
+  const [from, to] = [guide.indexOf(begin), guide.indexOf(end)]
+  if (from < 0 || to < from) throw new Error(`the guide has no ${begin} … ${end}`)
+  return `${guide.slice(0, from + begin.length)}\n\n${renderSettingsDoc()}\n\n${guide.slice(to)}`
 }

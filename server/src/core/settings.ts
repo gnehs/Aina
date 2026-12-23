@@ -1,6 +1,6 @@
 /**
  * Every setting of the server, once. The settings pages, their checks, the `settings` command and the
- * README's table are all made from this. To add one: a row here, and its words in core/text.ts. An
+ * guide's table are all made from this. To add one: a row here, and its words in core/text.ts. An
  * environment variable read anywhere without being listed here fails settings-env.test.ts.
  *
  * A value is written the same way everywhere: in the environment, in aina.db, on the command line and on

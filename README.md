@@ -92,7 +92,7 @@ docker compose logs aina
 
 登入後會看到兩個專案：「歡迎使用 Aina」帶你把第一個 Agent 接上來，「旅行安排」是一份可以隨便改的範例行程。Agent 在 Aina 的畫面上叫做「AI 夥伴」。
 
-要從手機或其他電腦打開，啟動時要設定網址，見[安裝和設定](docs/guide/install.md#從別的裝置連線要設-aina_origin)。
+要從手機或其他電腦打開，啟動時要設定網址，見[安裝和設定](docs/guide/install.md#從別的裝置連線要列出網址)。
 
 ## 裝之前先知道
 

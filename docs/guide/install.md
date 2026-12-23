@@ -4,15 +4,22 @@
 
 需要 Docker 和 Docker Compose。
 
-1. 取得原始碼，在 repo 根目錄啟動：
+1. 取得原始碼，在 repo 根目錄（`compose.yaml` 旁邊）建立 `.env`，再啟動：
 
    ```sh
    git clone https://github.com/gnehs/Aina.git aina
    cd aina
-   AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d --build
+   cat > .env <<END
+   AINA_ORIGIN=http://192.168.1.10:3000
+   PUID=$(id -u)
+   PGID=$(id -g)
+   END
+   docker compose up -d --build
    ```
 
-   把 `192.168.1.10:3000` 換成你在瀏覽器打開 Aina 的位址。第一次建置要幾分鐘。只在這台機器上用 `http://localhost:3000` 開的話，可以省略 `AINA_ORIGIN=…`。
+   把 `192.168.1.10:3000` 換成你在瀏覽器打開 Aina 的位址。`PUID` 和 `PGID` 是 `/data` 裡檔案的擁有者，上面填的是你自己；你是 root 的話要改成別的帳號，見下面的「檔案的擁有者」。第一次建置要幾分鐘。
+
+   `AINA_ORIGIN`、`AINA_PORT`、`PUID`、`PGID`、`UMASK` 和 `COMPOSE_PROFILES` 一律寫在 `.env`，不要改 `compose.yaml` 裡的某一個服務：這些值有好幾個容器要用，只改一個，瀏覽器和終端機就可能不提供服務或打不開檔案。其他設定裝好之後在畫面改，見下面的「設定」。
 2. 等容器變成 healthy，再看紀錄：
 
    ```sh
@@ -29,72 +36,187 @@
 
    指令印出連結，15 分鐘內有效，只能用一次。登入後瀏覽器保持登入，閒置 30 天或登入滿 180 天才會結束。
 
-不用 Compose 的話，一行 `docker run` 也行：
+不用 Compose 的話，用 `docker run`：
 
 ```sh
 docker build -t aina .
-docker run -d --name aina -p 3000:3000 -e AINA_ORIGIN=http://192.168.1.10:3000 -v aina-data:/data aina
+docker run -d --name aina --restart unless-stopped --stop-timeout 20 \
+  -p 3000:3000 -e AINA_ORIGIN=http://192.168.1.10:3000 -e PUID=1000 -e PGID=1000 -v aina-data:/data \
+  --read-only --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETGID --cap-add SETUID \
+  --security-opt no-new-privileges:true --tmpfs /tmp:mode=1777 \
+  aina
 ```
 
-### 從別的裝置連線要設 `AINA_ORIGIN`
+`--read-only` 到 `--tmpfs` 這兩行是容器的限制，和 `compose.yaml` 的 `aina` 服務一樣，請不要省略：容器只能寫 `/data` 和記憶體裡的 `/tmp`，伺服器也拿不到任何系統權限。以前沒加也能用，補上後重建容器就好，`/data` 不用改。少了其中一項 `--cap-add`，容器可能換不了檔案的擁有者或使用者，啟動就會結束，紀錄裡會寫原因。
 
-Aina 只回應 `AINA_ORIGIN` 列出的網址。沒設時，只回應這台機器自己的名稱：`http://localhost:<埠>`、`http://127.0.0.1:<埠>`、`http://[::1]:<埠>`，埠是伺服器實際監聽的連接埠。用區網 IP、主機名稱或網域打開的請求，包括只是讀取的請求，一律回 403，回應內容說明要設什麼。啟動紀錄也會印出一行說明目前只能從哪裡連線。
+### 從別的裝置連線要列出網址
+
+Aina 只回應「設定 → 網址和代理」列出的網址。第一次啟動還沒有畫面可以用，所以先用 `AINA_ORIGIN` 給一個，之後在畫面上加。都沒有時，只回應這台機器自己的名稱：`http://localhost:<埠>`、`http://127.0.0.1:<埠>`、`http://[::1]:<埠>`，埠是伺服器實際監聽的連接埠。用區網 IP、主機名稱或網域打開的請求，包括只是讀取的請求，一律回 403，回應內容說明要設什麼。啟動紀錄也會印出一行說明目前只能從哪裡連線。
 
 這是為了擋 DNS rebinding：別人的網站可以讓自己的網域解析到你的機器，瀏覽器就會帶著 Aina 的登入 cookie 去讀寫。Aina 只認得你設定的網址，所以這種請求一定被拒絕。
 
-以前沒設 `AINA_ORIGIN` 也能用區網 IP 打開，現在不行。最短的設定是把你在瀏覽器輸入的網址告訴 Aina：
+用區網 IP 開的話，第一次啟動這樣給：
 
 ```sh
-AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d
+# .env
+AINA_ORIGIN=http://192.168.1.10:3000
 ```
 
-用好幾個網址開的話，全部列出來，用逗號分隔，例如 `AINA_ORIGIN=https://aina.example.com,http://192.168.1.10:3000`。用 Docker 而且對外的連接埠不是 3000 時（例如 `-p 8080:3000`），容器內的伺服器不知道對外的連接埠，即使只在本機用 `http://localhost:8080` 開，也要設 `AINA_ORIGIN=http://localhost:8080`。Compose 沒設 `AINA_ORIGIN` 時預設是 `http://localhost:<AINA_PORT>`。
+改完執行 `docker compose up -d`。
+
+用好幾個網址開的話，在畫面上一行填一個。改的時候一定要包含你現在用的網址，不然存不了。
+
+用 Docker 而且對外的連接埠不是 3000 時（例如 `-p 8080:3000`），容器內的伺服器不知道對外的連接埠，即使只在本機用 `http://localhost:8080` 開，也要設 `AINA_ORIGIN=http://localhost:8080`。Compose 沒設 `AINA_ORIGIN` 時預設是 `http://localhost:<AINA_PORT>`。
 
 `/healthz` 不檢查網址，Docker 的健康檢查和監控程式可以用任何位址連。
 
 ## 設定
 
-| 變數 | 預設 | 說明 |
-|---|---|---|
-| `AINA_ORIGIN` | 空 | 你在瀏覽器輸入的位址，例如 `http://192.168.1.10:3000` 或 `https://aina.example.com`，用逗號分隔可以列多個。Aina 只回應這些網址，紀錄和 `login-link` 印出的連結用第一個。沒設時只回應 `http://localhost:<容器內的連接埠>`（和 `127.0.0.1`、`[::1]`），見上面的「從別的裝置連線要設 `AINA_ORIGIN`」。 |
-| `AINA_TRUSTED_PROXIES` | 空 | 前面有反向代理時才設，見下面的「放在反向代理後面」。可以是代理的層數（`1`），或代理的 IP 和網段，用逗號分隔（`172.18.0.0/16`）。沒設時 Aina 不讀 `X-Forwarded-For`。 |
-| `PORT` | `3000` | 容器內的連接埠。要換對外的連接埠，改 `ports` 的左邊那個數字，不要改這個。 |
-| `AINA_DATA` | `/data` | 資料夾位置。映像已經設好，不用動。 |
-| `AINA_MASTER_KEY_FILE` | 空 | 主金鑰放在別的檔案時填它的路徑，例如 Docker secret。沒設時用 `/data/master.key`，第一次啟動自動產生。見[主金鑰](data.md#主金鑰)。 |
-| `AINA_MASTER_KEY` | 空 | 直接給主金鑰的內容：64 個十六進位字元或 base64。設了就不看檔案。 |
-| `AINA_MAX_FILE_MB` | `2048` | 單一檔案的上限，單位 MB。前面有反向代理時，代理的請求大小上限也要夠：網頁一次送 8 MB，AI 夥伴用一次性網址時整個檔案一次送完。 |
-| `AINA_MAX_PROJECT_FILES_MB` | `51200` | 一個專案所有檔案的總量上限，單位 MB。算的是磁碟上實際的大小，包括舊版本和已刪除的檔案，內容相同的只算一次。 |
-| `AINA_OIDC_ISSUER` | 空 | 身分服務的網址，例如 `https://id.example.com`。設了才有 SSO，步驟見[用 Pocket ID 登入](accounts.md#用-pocket-id-登入sso-和-scim)。 |
-| `AINA_OIDC_CLIENT_ID` | 空 | 身分服務給 Aina 的 client ID。設了 `AINA_OIDC_ISSUER` 就一定要設。 |
-| `AINA_OIDC_CLIENT_SECRET` | 空 | client secret。也可以用 `AINA_OIDC_CLIENT_SECRET_FILE` 指向一個檔案，例如 Docker secret。public client 不用設。 |
-| `AINA_OIDC_NAME` | `SSO` | 按鈕上的名稱，例如 `Pocket ID`。 |
-| `AINA_OIDC_GROUP` | 空 | 這個群組的人第一次登入就建立帳號，之後每次用 SSO 登入也要還在群組裡。沒設時要有邀請，或在 SCIM 名冊裡。 |
-| `AINA_OIDC_ADMIN_GROUP` | 空 | 這個群組的人是管理員，每次用 SSO 登入時更新。沒設時 SSO 不改管理員身分。 |
-| `AINA_BROWSER` | 空 | 設成 `off` 就完全不提供瀏覽器。其他設定見[瀏覽器](browser.md#設定)。 |
-| `PUID`、`PGID` | `1000` | `/data` 裡檔案的擁有者。Unraid 通常設 `99` 和 `100`。不可以是 `0`。 |
+管理員在「設定」的「伺服器」那一組改，一個主題一頁。改了立刻生效，不用重新啟動；不是立刻的，那一項下面會說。誰改了哪一項，寫在「設定 → 紀錄和其他」。
 
-容器啟動時是 root，只做一件事：讓 `/data` 屬於 `PUID:PGID`，然後切換成那個使用者執行伺服器。伺服器本身不用 root 執行。
+**畫面上存的值優先，環境變數只是還沒改過時的值。** 所以現有的環境變數照樣有效，在畫面改過之後就不再看它，按「改回」又會回到它。密鑰加密後存放，畫面只說「已設定」，可以更換，不能讀回來。
 
-你也可以改用 Compose 的 `user: "99:100"`（或 `docker run --user 99:100`）。這時容器不會幫你改 `/data` 的擁有者，所以那個資料夾必須已經能被這個使用者寫入，否則伺服器啟動時會因為打不開資料庫而結束。
+### 改壞了怎麼救
+
+畫面打不開或登不進去時，在伺服器上執行指令。伺服器執行中也能用，一秒內生效：
+
+```sh
+bun run --cwd server settings                      # 列出每一項、目前的值、從哪裡來
+bun run --cwd server settings reset origins        # 一項改回環境變數或預設
+bun run --cwd server settings reset sso            # 整套 SSO 都改回
+bun run --cwd server settings reset all            # 全部改回
+bun run --cwd server settings set origins http://192.168.1.10:3000
+```
+
+用 Docker 時寫成 `docker compose exec aina bun server/src/cli.ts settings reset origins`。密鑰不能用 `set` 填，因為指令會留在 shell 的紀錄裡，請到畫面上填。
+
+存著的值壞掉時伺服器照常啟動，改用上一個能用的值，並在紀錄和畫面說明。
+
+### 全部的設定
+
+這張表是伺服器認得的全部環境變數。不只一個容器要用的（`AINA_ORIGIN`、`AINA_PORT`、`PUID`、`PGID`、`UMASK`）寫在 `.env`，其他的寫在 `compose.yaml` 對應的服務底下；在畫面改過的由 Aina 送過去，不用再改 compose。
+
+<!-- settings:doc -->
+
+**登入和 SSO**
+
+| 項目 | 預設 | 範圍 | 什麼時候算數 | 環境變數 |
+| --- | --- | --- | --- | --- |
+| 身分服務的網址 | 空白 | — | 立刻 | `AINA_OIDC_ISSUER` |
+| Client ID | 空白 | — | 立刻 | `AINA_OIDC_CLIENT_ID` |
+| Client secret | 空白 | — | 立刻 | `AINA_OIDC_CLIENT_SECRET`、`AINA_OIDC_CLIENT_SECRET_FILE` |
+| 按鈕上的名稱 | SSO | — | 立刻 | `AINA_OIDC_NAME` |
+| 可以自己加入的群組 | 空白 | — | 立刻 | `AINA_OIDC_GROUP` |
+| 管理員群組 | 空白 | — | 立刻 | `AINA_OIDC_ADMIN_GROUP` |
+
+**網址和代理**
+
+| 項目 | 預設 | 範圍 | 什麼時候算數 | 環境變數 |
+| --- | --- | --- | --- | --- |
+| 網址 | 空白 | — | 立刻 | `AINA_ORIGIN` |
+| 反向代理 | 空白 | — | 立刻 | `AINA_TRUSTED_PROXIES` |
+
+**檔案**
+
+| 項目 | 預設 | 範圍 | 什麼時候算數 | 環境變數 |
+| --- | --- | --- | --- | --- |
+| 單一檔案 | 2048 | 1–1048576 MB | 立刻 | `AINA_MAX_FILE_MB` |
+| 每個專案的檔案總量 | 51200 | 1–104857600 MB | 立刻 | `AINA_MAX_PROJECT_FILES_MB` |
+
+**瀏覽器**
+
+| 項目 | 預設 | 範圍 | 什麼時候算數 | 環境變數 |
+| --- | --- | --- | --- | --- |
+| 提供瀏覽器 | 開 | 開、關 | 立刻 | `AINA_BROWSER` |
+| 同時開著的瀏覽器 | 4 | 1–50 個 | 只影響之後新開的 | `AINA_BROWSER_MAX` |
+| 每個人同時開著的 | 2 | 1–50 個 | 只影響之後新開的 | `AINA_BROWSER_MAX_PER_PERSON` |
+| 一個瀏覽器的記憶體 | 4096 | 512–65536 MB | 調低時，正在用的先照舊 | `AINA_BROWSER_MEMORY_MB` |
+| 閒置多久關閉 | 10 | 1–1440 分鐘 | 立刻 | `AINA_BROWSER_IDLE_MINUTES` |
+| 用顯示卡畫網頁 | 不用 | 不用、自動選、Intel、NVIDIA | 下次啟動才用新的 | `AINA_BROWSER_GPU` |
+
+**終端機**
+
+| 項目 | 預設 | 範圍 | 什麼時候算數 | 環境變數 |
+| --- | --- | --- | --- | --- |
+| 提供終端機 | 開 | 開、關 | 立刻 | `AINA_TERMINAL` |
+| 同時執行的指令 | 4 | 1–50 個 | 只影響之後新開的 | `AINA_TERMINAL_COMMANDS` |
+| 指令平常能跑多久 | 10 | 1–1440 分鐘 | 只影響之後新開的 | `AINA_TERMINAL_MINUTES` |
+| 指令最多能跑多久 | 60 | 1–1440 分鐘 | 只影響之後新開的 | `AINA_TERMINAL_MAX_MINUTES` |
+| 每個專案的記憶體 | 2048 | 128–262144 MB | 調低時，正在用的先照舊 | `AINA_TERMINAL_MEMORY_MB` |
+| 每個專案的工作資料夾 | 10240 | 100–10485760 MB | 調低時，正在用的先照舊 | `AINA_TERMINAL_DISK_MB` |
+| 閒置多久停止 | 30 | 1–1440 分鐘 | 立刻 | `AINA_TERMINAL_IDLE_MINUTES` |
+| 每個專案的程序數 | 200 | 20–10000 個 | 調低時，正在用的先照舊 | `AINA_TERMINAL_PROCESSES` |
+| 磁碟至少要留多少 | 1024 | 100–1048576 MB | 立刻 | `AINA_TERMINAL_MIN_FREE_MB` |
+
+**內網和 DNS**
+
+| 項目 | 預設 | 範圍 | 什麼時候算數 | 環境變數 |
+| --- | --- | --- | --- | --- |
+| DNS | 空白 | — | 立刻 | `AINA_DNS`、`AINA_BROWSER_DNS` |
+| 時區 | 空白 | — | 下次啟動才用新的 | `TZ` |
+
+**只能在啟動前決定**
+
+| 環境變數 | 說明 | 為什麼不能在畫面改 |
+| --- | --- | --- |
+| `AINA_DATA` | 資料夾位置 | 設定就存在這個資料夾裡，要先知道它在哪裡 |
+| `PORT`、`AINA_PORT` | 連接埠 | 容器對外的連接埠由 Docker 決定，程式改不到 |
+| `PUID`、`PGID`、`UMASK` | 檔案的擁有者和權限 | 程式啟動前就要換好，Aina、瀏覽器和終端機要用一樣的 |
+| `AINA_MASTER_KEY_FILE`、`AINA_MASTER_KEY` | 主金鑰 | 用來解開存起來的密鑰，不能和密鑰放在一起 |
+| `AINA_BROWSER_SOCKET`、`AINA_BROWSER_USERS`、`AINA_TERMINAL_SOCKET`、`AINA_TERMINAL_WORKSPACES`、`AINA_TERMINAL_RUNTIME` | 服務之間的位置 | 容器之間共用，要在 compose 兩邊一起改 |
+| `AINA_CHROMIUM` | Chromium 的位置 | 指定要執行哪個程式，能在畫面改就等於能執行任何檔案 |
+| `AINA_BROWSER_ALLOW_PRIVATE`、`AINA_TERMINAL_ALLOW_PRIVATE`、`AINA_AUTOMATION_ALLOW_PRIVATE` | 測試用的例外位址 | 能連到伺服器自己，只給測試。一般的內網位址在「內網和 DNS」開放 |
+
+<!-- /settings:doc -->
+
+Compose 另外用到三個：`COMPOSE_PROFILES` 選要啟動哪些服務，`RENDER_NODE` 和 `RENDER_GID` 給顯示卡用，見[顯示卡加速](browser.md#顯示卡加速)。
+
+要換對外的連接埠，Compose 改 `.env` 的 `AINA_PORT`，`docker run` 改 `-p` 左邊的數字，不要改 `PORT`。
+
+### 檔案的擁有者
+
+`PUID` 和 `PGID` 只要設一次。用 Compose 時寫在 `.env`，Aina、瀏覽器、終端機和它們之間的 socket 都照這個值；用 `docker run` 時加 `-e PUID=… -e PGID=…`，只有一個容器的 `aina-single` 也一樣。
+
+**查自己的編號：** 在主機上執行 `id 使用者名稱`，`uid=` 後面是 `PUID`，`gid=` 後面是 `PGID`。
+
+**換編號：** 改 `.env`，再執行 `docker compose up -d`。Aina 啟動時會把 `/data` 改給新的擁有者，不用自己改，也不用刪除任何 volume。檔案多時要幾分鐘，做到一半被中斷的話，下次啟動會接著做完。以前的 `compose.yaml` 把編號寫在 socket 的 volume 上，所以升級後第一次啟動，Compose 會問要不要重新建立 `browser-socket` 和 `terminal-socket`。兩種回答都可以，裡面沒有資料。
+
+**不能用的編號：** `0`（root），還有 19998 到 59999。後面這一段留給終端機裡的專案，每個專案是一個系統使用者。Aina 用了其中一個，那個專案就能讀到不屬於它的東西，所以 Aina 會說明原因，然後不啟動。以前用過這段編號的話，換成別的就好，終端機啟動時會把編號重複的專案分開。
+
+啟動紀錄的前幾行會寫用哪個編號執行、`/data` 目前屬於誰，以及有沒有在改擁有者：
+
+```
+aina：以使用者 99、群組 100 執行（PUID、PGID），UMASK 是 022。
+aina：/data 目前屬於 1000:1000，裡面有 1234 個檔案或資料夾要改成 99:100，正在處理。檔案多時要幾分鐘，請不要中斷。
+aina：擁有者改好了。
+```
+
+改不了擁有者時 Aina 不會啟動，紀錄會寫原因。通常是 `/data` 在網路磁碟（NFS、SMB）上，請改放本機磁碟。
+
+**`UMASK` 不影響這些：** 資料庫（`.db`，包括還原點）和 `master.key` 一律只有擁有者讀得到，終端機裡的指令一律用 `077`。以前的版本建立的資料庫，主機上的其他使用者也讀得到，Aina 不會自己改掉。要收緊的話，停止容器後在資料夾裡執行 `find . -path ./workspaces -prune -o -name '*.db*' -exec chmod 600 {} +`。
+
+容器啟動時是 root，只做一件事：讓 `/data` 和 socket 屬於 `PUID:PGID`，然後切換成那個使用者執行伺服器。伺服器本身不用 root 執行，也沒有任何系統權限，除了 `/data` 和記憶體裡的 `/tmp` 都不能寫。
+
+`docker run --user 99:100`（或 Compose 的 `user:`）也能用，但那時 `PUID` 和 `PGID` 沒有作用，容器不會改擁有者，`/data` 必須已經能被這個使用者寫入。同時用瀏覽器或終端機容器時請用 `PUID` 和 `PGID`，不要用 `user:`，不然 Aina 連不到它們。
 
 ### 放在反向代理後面
 
-把 `AINA_ORIGIN` 設成使用者實際輸入的 HTTPS 位址，例如 `https://aina.example.com`。反向代理要原樣轉送 `Host` 標頭：Aina 用它判斷請求是不是打到你設定的網址，`Host` 不在 `AINA_ORIGIN` 裡就回 403。Aina 不讀 `X-Forwarded-Host`，設了 `AINA_TRUSTED_PROXIES` 也一樣。Caddy 和 Traefik 預設就原樣轉送；nginx 要加 `proxy_set_header Host $host;`。登入 cookie 是否標成只走加密連線，看的是瀏覽器自己用的網址，不用另外送 `X-Forwarded-Proto`。
+在「設定 → 網址和代理」加上使用者實際輸入的 HTTPS 網址，例如 `https://aina.example.com`，放第一個。反向代理要原樣轉送 `Host` 標頭：Aina 用它判斷請求是不是打到你設定的網址，不在清單裡就回 403。Aina 不讀 `X-Forwarded-Host`。Caddy 和 Traefik 預設就原樣轉送；nginx 要加 `proxy_set_header Host $host;`。登入 cookie 是否標成只走加密連線，看的是瀏覽器自己用的網址，不用另外送 `X-Forwarded-Proto`。
 
-再設 `AINA_TRUSTED_PROXIES` 告訴 Aina 前面有誰，它才會從 `X-Forwarded-For` 取得使用者的位址：
+再填同一頁的「反向代理」告訴 Aina 前面有誰，它才會從 `X-Forwarded-For` 取得使用者的位址。填的時候，畫面會顯示這樣設 Aina 看到你的位址是什麼，和你裝置的位址一樣才是對的：
 
-- 只有一層代理（Caddy、nginx、Traefik 直接接到 Aina）：設 `1`。
+- 只有一層代理（Caddy、nginx、Traefik 直接接到 Aina）：填 `1`。
 - 代理的位址固定：列出來，例如 `172.18.0.0/16` 或 `10.0.0.2,10.0.0.3`。Aina 從右往左跳過這些位址，取第一個不在清單裡的。
 
 代理必須自己覆寫或附加 `X-Forwarded-For`，不能原樣轉送使用者送來的值，否則使用者可以假造位址。
 
-沒設 `AINA_TRUSTED_PROXIES` 卻收到代理標頭時，Aina 在紀錄印一次警告，並把位址當作不知道：裝置清單不顯示位址，登入次數只以帳號和瀏覽器計，不以位址計。這時「一個位址對很多帳號猜密碼」的限制不會生效，其他保護照常。AI 夥伴的連接申請也分不出來源，全部共用一個額度，有人大量申請時別人會被擋住。用檢視連結或 APP 公開連結進來的訪客也共用一個額度，一個人就能讓其他訪客都要等。
+**層數不要多填。** 多填一層，使用者自己送的位址就會被當真，他可以一直換位址，躲過登入次數的限制。
 
-`compose.yaml` 裡有註解的範例。
+沒填卻收到代理標頭時，Aina 在紀錄印一次警告，並把位址當作不知道：裝置清單不顯示位址，登入次數只以帳號和瀏覽器計，不以位址計。這時「一個位址對很多帳號猜密碼」的限制不會生效，其他保護照常。AI 夥伴的連接申請也分不出來源，全部共用一個額度，有人大量申請時別人會被擋住。用檢視連結或 APP 公開連結進來的訪客也共用一個額度，一個人就能讓其他訪客都要等。
 
 ### APP 的網址
 
-AI 夥伴寫的 APP 就在 `AINA_ORIGIN` 底下的 `/app/<名稱>/`，不用另外設定網域、DNS 或憑證。反向代理要把 `/app/` 原樣轉送，也不要改掉 `Content-Security-Policy` 和 `Connection-Allowlist` 這兩個回應標頭：APP 靠它們和你的登入隔開。
+AI 夥伴寫的 APP 就在 Aina 的網址底下的 `/app/<名稱>/`，不用另外設定網域、DNS 或憑證。反向代理要把 `/app/` 原樣轉送，也不要改掉 `Content-Security-Policy` 和 `Connection-Allowlist` 這兩個回應標頭：APP 靠它們和你的登入隔開。
 
 反向代理也要能轉送 WebSocket。Aina 的終端機和瀏覽器即時畫面、APP 開發中的即時更新都用它。Caddy 和 Traefik 預設就可以，nginx 要加 `proxy_http_version 1.1;`、`proxy_set_header Upgrade $http_upgrade;` 和 `proxy_set_header Connection "upgrade";`。沒有轉送時，開發中的 APP 打得開，但存檔後要自己重新整理。
 
@@ -107,8 +229,21 @@ AI 夥伴寫的 APP 就在 `AINA_ORIGIN` 底下的 `/app/<名稱>/`，不用另�
 ### Unraid 和 NAS
 
 - 把 `/data` 掛到 cache 或 pool 的直接路徑，例如 `/mnt/cache/appdata/aina`，不要放在 `/mnt/user`。SQLite 在 `/mnt/user` 的 FUSE 檔案系統上可能遇到檔案鎖定問題。
-- 在 Unraid 把 `PUID` 設 `99`，`PGID` 設 `100`。
+- 在 Unraid 把 `PUID` 設 `99`，`PGID` 設 `100`（`nobody` 和 `users`）。其他 NAS 用 `id 使用者名稱` 查，例如 Synology 的第一個使用者通常是 `1026` 和 `100`。
 - 資料夾要放在本機磁碟。網路磁碟（NFS、SMB）上的 SQLite 不可靠。
+- 用 Unraid 的介面（Docker → Add Container）安裝時，打開右上角的「Advanced View」，把下面這行貼到「Extra Parameters」。Privileged 維持關閉。
+
+  ```
+  --read-only --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETGID --cap-add SETUID --security-opt no-new-privileges:true --tmpfs /tmp:mode=1777
+  ```
+
+  用含 Chromium 的 `aina-single` 時改貼這行。先把 repo 的 `deploy/browser-seccomp.json` 放到 `/mnt/user/appdata/aina-deploy/`，`seccomp=` 後面一定要是完整路徑：
+
+  ```
+  --read-only --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETGID --cap-add SETUID --security-opt no-new-privileges:true --tmpfs /tmp:mode=1777 --init --shm-size 1g --security-opt seccomp=/mnt/user/appdata/aina-deploy/browser-seccomp.json
+  ```
+
+  連接埠和 `/data` 的路徑填在同一頁的其他欄位。`AINA_ORIGIN`、`PUID`、`PGID` 和 `UMASK` 用「Add another Path, Port, Variable, Label or Device」各加一個 Variable。
 
 ### 子程序的隔離
 
