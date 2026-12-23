@@ -84,7 +84,7 @@ git ─ 專案的代理 ─ 終端機程式 ─ 原本的 socket ─ aina ─ �
 
 ## 說明文字
 
-`get_app` 的 `howTo` 和 repo 裡 `AGENTS.md` 的「流程」先教在 `~/app` 直接做，再寫怎麼從外面 clone。終端機沒開時只剩後者。`AGENTS.md` 只在建立 repo 時寫一次，所以裡面寫明以 `howTo` 為準。
+`get_app` 的 `howTo` 在終端機有開時教在 `~/app` 直接做，沒開時教怎麼從外面 clone。repo 裡 `AGENTS.md` 的「流程」兩種都寫，完整步驟在 skill `build-app`（決定 31）。`AGENTS.md` 只在建立 repo 時寫一次，所以裡面寫明以 `howTo` 為準。
 
 ## 權限
 
