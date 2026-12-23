@@ -151,6 +151,13 @@ try {
     ],
   })
   await node('app', '分帳', doc)
+  const { ids } = await call<{ ids: string[] }>(page, 'doc.blocks', { projectId, nodeId: doc })
+  const at = (id: string) => `/p/${projectId}/n/${id}`
+  await write('doc.insert_blocks', {
+    nodeId: doc,
+    afterBlockId: ids.at(-1),
+    markdown: `帳在[花費那一頁](${at(costs)})，一起去的是[這些人](${BASE}${at(people)})。`,
+  })
 
   let pageUrl = ''
   let projectUrl = ''
@@ -160,11 +167,13 @@ try {
     await page.getByRole('menuitem', { name: '檢視連結…' }).click()
     const dialog = page.getByRole('dialog', { name: '「行程」的檢視連結' })
     await dialog.getByText('包括以後加的、移進來的和從垃圾桶救回來的').waitFor()
-    await dialog.getByText('隱藏的欄位和篩掉的列也看得到').waitFor()
+    const hidden = /資料庫裡隱藏的欄位和篩掉的列，試算表裡隱藏的工作表、欄和列/
+    await dialog.getByText(hidden).waitFor()
     await shot(page, 'page-dialog-before')
     await dialog.getByRole('button', { name: '建立連結' }).click()
     pageUrl = await dialog.getByRole('textbox', { name: '「行程」的連結' }).inputValue()
     assert(pageUrl.startsWith(`${BASE}/share#`), pageUrl)
+    await dialog.getByText(hidden).waitFor()
     await shot(page, 'page-dialog')
     await dialog.getByRole('button', { name: '完成' }).click()
     await dialog.waitFor({ state: 'hidden' })
@@ -181,6 +190,8 @@ try {
     await links.getByRole('button', { name: '建立連結' }).click()
     projectUrl = await links.getByRole('textbox', { name: '「整個專案」的連結' }).inputValue()
     await links.getByText('含「檔案」').waitFor()
+    for (const said of [/看得到所有頁面，包括以後加的/, /隱藏的欄位和篩掉的列/, /每個檔案都能看和下載/])
+      await links.getByText(said).waitFor()
     await links.scrollIntoViewIfNeeded()
     await shot(page, 'share-dialog')
     const icons = await checkIconsOpaque(page)
@@ -202,6 +213,18 @@ try {
     for (const out of ['京都旅行', '小安', '不公開的名單', '唯讀', '檢視這份'])
       assert(!said.includes(out), `a visitor reads ${out}`)
     assert((await guest.page.title()) === '行程', await guest.page.title())
+  })
+
+  await step(guest.page, '文件裡連到範圍內的頁面，打開的是連結自己的網址；範圍外的只是文字', async () => {
+    await guest.page.getByText('一起去的是這些人').waitFor()
+    assert((await guest.page.getByRole('link', { name: '這些人' }).count()) === 0, 'a link to a page not shown')
+    const inside = guest.page.getByRole('link', { name: '花費那一頁' })
+    const href = (await inside.getAttribute('href')) ?? ''
+    assert(href.startsWith(new URL(pageUrl).pathname + new URL(pageUrl).hash), href)
+    const [tab] = await Promise.all([guest.context.waitForEvent('page'), inside.click()])
+    await tab.getByText('早餐').waitFor()
+    assert(!(await text(tab)).includes('登入'), 'it asks to log in')
+    await tab.close()
   })
 
   await step(guest.page, '資料庫：範圍外的關聯寫「無權限」，也沒有能改的', async () => {
@@ -433,10 +456,20 @@ try {
     await own.close()
   })
 
-  await step(page, '一鍵關閉後，正在看的人幾秒內就看不到', async () => {
+  await step(page, '關閉前先問，按取消就什麼都沒變；關閉後，正在看的人幾秒內就看不到', async () => {
     await page.goto(`${BASE}/p/${projectId}`)
     await page.getByRole('button', { name: '成員與分享' }).click()
-    await page.getByRole('button', { name: '關閉「整個專案」的連結' }).click()
+    const closing = async (name: string, answer: string) => {
+      await page.getByRole('button', { name: `關閉「${name}」的連結` }).click()
+      const asked = page.getByRole('alertdialog', { name: `關閉「${name}」的連結？` })
+      await asked.getByText('關閉後不能恢復，重新建立會是不同的網址').waitFor()
+      if (answer === '取消') await shot(page, 'close-confirm')
+      await asked.getByRole('button', { name: answer }).click()
+      await asked.waitFor({ state: 'hidden' })
+    }
+    await closing('整個專案', '取消')
+    assert((await page.getByRole('textbox', { name: '「整個專案」的連結' }).inputValue()) === projectUrl, 'closed')
+    await closing('整個專案', '關閉連結')
     await page.getByRole('textbox', { name: '「整個專案」的連結' }).waitFor({ state: 'detached' })
     await dark.page.getByText('這個連結打不開').waitFor({ timeout: 8000 })
     assert(!(await text(dark.page)).includes('訂房'), 'what was being read is still there')
@@ -444,7 +477,7 @@ try {
     // The other link is not touched by it.
     await guest.page.reload()
     await guest.page.getByText('這裡看不到 APP').waitFor()
-    await page.getByRole('button', { name: '關閉「行程」的連結' }).click()
+    await closing('行程', '關閉連結')
     await guest.page.getByText('這個連結打不開').waitFor({ timeout: 8000 })
     await shot(guest.page, 'closed')
   })
