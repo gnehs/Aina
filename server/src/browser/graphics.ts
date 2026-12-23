@@ -91,6 +91,8 @@ export function createGraphics(asked: GraphicsReport['asked'], log: (message: st
 
   return {
     report: () => report,
+    /** Whether there is a card to make H.264 with. On its own from what Chromium does with the card. */
+    films: asked !== 'off' && (!onLinux || card === 'nvidia'),
     flags: (): readonly string[] => (usable ? cardFlags(card) : cpuOnly),
     /**
      * Before the first page opens: whether this browser may go on. A card's driver can keep the GPU

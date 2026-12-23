@@ -101,12 +101,20 @@ FROM browser-base AS browser
 COPY --from=build /app/browser.js /opt/aina/browser.js
 CMD ["bun", "/opt/aina/browser.js"]
 
+# Makes H.264 of what a person watches, on an NVIDIA card.
+FROM debian AS h264
+RUN aina-apt install -y --no-install-recommends gcc libc6-dev libavcodec-dev
+COPY deploy/h264.c /h264.c
+RUN gcc -O2 -Wall -Wextra -Werror -s -o /h264 /h264.c -lavcodec -lavutil
+
 # The same with drivers for Intel and NVIDIA cards, amd64 only. NVIDIA's own files come from the host.
 FROM browser-base AS browser-gpu-base
 ARG SOURCE_DATE_EPOCH
 USER 0:0
 RUN aina-apt install -y --no-install-recommends intel-media-va-driver mesa-va-drivers mesa-vulkan-drivers \
-	libgl1-mesa-dri libegl1 libgles2 libvulkan1 vainfo
+	libgl1-mesa-dri libegl1 libgles2 libvulkan1 libavcodec61 libavutil59 vainfo
+COPY --from=h264 /h264 /opt/aina/h264
+ENV AINA_H264=/opt/aina/h264
 USER 1000:1000
 
 FROM browser-gpu-base AS browser-gpu

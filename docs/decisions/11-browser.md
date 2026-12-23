@@ -163,6 +163,13 @@ CDP 截圖串流夠快，不需要 VNC 或 WebRTC。
   | 高解析 | 20 張，154% | 30 張，136% |
 
   代價是流量：每張仍是完整的 JPEG，這個網頁在高解析螢幕上每張約 0.57 MB。5060 Ti 還沒量。
+- **給人看的畫面用 NVIDIA 編成 H.264（2026-12-23）。** Agent 的截圖不變。同一個一直捲動的網頁，在這台 Mac 上用軟體編碼器代替顯示卡、從 Aina 的畫面量：一般螢幕每秒 60 張，流量從 121 Mbps 降到 2.1 Mbps；高解析 30 張，1.7 Mbps。捲動的文字特別好壓，影片不會省這麼多。編碼每張多 3–9 ms。
+  - **從 JPEG 編，不是從原始畫面。** CDP 只給壓好的圖。要拿原始畫面，得讓 Chromium 畫在虛擬螢幕上再擷取，每個分頁各自出畫面的做法就要重來。
+  - **自己寫的小程式（`deploy/h264.c`），不用 `ffmpeg` 指令。** `ffmpeg` 會扣住最後一張，等下一張來才放行，靜止的網頁就停在前一格。小程式直接呼叫同一套 libavcodec，一張進、一張出。
+  - **每個觀看的人一個編碼器，跟不上時在編碼之前丟圖。** 每張只記和前一張的差別，編好以後就不能丟。影片每張小，所以同時最多三張在路上，JPEG 維持一張。
+  - **做不到就傳 JPEG。** 沒有 NVIDIA、編碼器開不了、畫面超過顯示卡的上限（H.264 是 4096 寬）、瀏覽器解不出來，都一樣。用 HTTP 打開的 Aina 沒有 WebCodecs，也是傳 JPEG。
+  - **不用 H.265。** 能不能播要看每個人的瀏覽器和硬體。
+  - **只有 `browser-gpu` 映像變大**，下載多約 26 MB（libavcodec 和它要的編碼庫，arm64 上算的）。
 - **看 Chromium 自己的回報，不看旗標。** 啟動後問 `SystemInfo.getInfo`，`gpu_compositing` 是 `enabled` 才算用上，之後每 5 秒再看一次。結果寫進伺服器紀錄，管理員設定也看得到。
 - **退回 CPU。** 在這台 Mac 實測：連續砍掉 GPU 程序三次，Chromium 自己改用軟體繪製（`disabled_software`），砍到第六次整個瀏覽器結束。所以 Aina 一看到它退回，就讓之後的瀏覽器直接用 CPU，不會走到第六次。重新啟動瀏覽器服務才會再試。
 - **安全優先。** 保留 GPU 程序的沙箱，只掛一個 render node，不用 privileged。驅動在沙箱裡跑不動的話，結果是退回 CPU，不是放寬。每個瀏覽器打開第一個網頁之前，先問 Chromium 繪圖程序有沒有在沙箱裡（`SystemInfo.getInfo` 的 `sandboxed`）；沒有就關掉重開，改用 CPU，並記成 `not_sandboxed`。
@@ -180,7 +187,7 @@ CDP 截圖串流夠快，不需要 VNC 或 WebRTC。
 
 **驗證過的（2026-12-22，arm64、Ubuntu 24.04、Docker 29.5，`apparmor_restrict_unprivileged_userns=1`）。** 三個映像建得起來。compose 啟動後 Chromium 帶著沙箱執行，網頁和繪圖程序各有自己的 seccomp 過濾。內網、主機、metadata 和 Aina 自己的位址都打不開，WebRTC 沒有送出繞過代理的 UDP。Chromium 被砍掉、瀏覽器服務停止再啟動、Aina 重新啟動後，分頁都還在。
 
-**沒有驗證的。** 顯示卡從 Aina 的畫面實際開網頁。5060 Ti 的 `video_decode` 顯示 `enabled`，但沒有確認影片真的由顯示卡解碼。UHD 730 以外的 Intel 顯示卡。
+**沒有驗證的。** 顯示卡從 Aina 的畫面實際開網頁。NVIDIA 真的編出 H.264，只在沒有卡的容器裡確認過編碼器在、開不了時會改傳 JPEG。5060 Ti 的 `video_decode` 顯示 `enabled`，但沒有確認影片真的由顯示卡解碼。UHD 730 以外的 Intel 顯示卡。
 
 ## 畫面
 

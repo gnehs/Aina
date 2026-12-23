@@ -539,7 +539,7 @@ export const startupSettings = {
     shown: true,
   },
   graphics_driver: {
-    env: ['LIBVA_DRIVER_NAME', 'NVIDIA_DRIVER_CAPABILITIES', 'RENDER_GID', 'RENDER_NODE'],
+    env: ['AINA_H264', 'LIBVA_DRIVER_NAME', 'NVIDIA_DRIVER_CAPABILITIES', 'RENDER_GID', 'RENDER_NODE'],
     shown: false,
   },
   system: {

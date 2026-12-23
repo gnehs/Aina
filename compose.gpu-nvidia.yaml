@@ -8,8 +8,8 @@ services:
     image: "${AINA_REGISTRY:-}aina-browser-gpu:${AINA_TAG:-local}"
     environment:
       AINA_BROWSER_GPU: nvidia
-      # Left out, the toolkit gives compute only, and pages cannot be drawn with that.
-      NVIDIA_DRIVER_CAPABILITIES: graphics,utility
+      # `graphics` draws the pages. `video` and `compute` together make the H.264 that people watch.
+      NVIDIA_DRIVER_CAPABILITIES: compute,graphics,utility,video
     deploy:
       resources:
         reservations:
