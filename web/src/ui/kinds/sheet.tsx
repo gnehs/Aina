@@ -5,6 +5,7 @@ import { type Shown, useShown } from '../../state/past'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { copyText } from '../clipboard'
+import { SaveStatus } from '../main/SaveStatus'
 import { type EditorStatus, type Saving, SheetEditor } from './sheet/editor'
 import './sheet/sheet.css'
 import { describeEdit, forgetLosses, lossesOf, placeOf, watchLosses } from './sheet/unsaved'
@@ -23,7 +24,7 @@ export default function View() {
 function SheetPane({ shown: { projectId, nodeId, editable, at } }: { shown: Shown }) {
   const host = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<EditorStatus>('loading')
-  const [saving, setSaving] = useState<Saving>('fine')
+  const [saving, setSaving] = useState<Saving>('idle')
   const [attempt, setAttempt] = useState(0)
   // Univer takes focus when it loads, which would end a name still being typed, so a new sheet waits for it.
   const naming = useWorkspace((s) => s.renaming !== null)
@@ -61,6 +62,7 @@ function SheetPane({ shown: { projectId, nodeId, editable, at } }: { shown: Show
           <Button onClick={() => setAttempt((n) => n + 1)}>{text.sheet.retry}</Button>
         </div>
       ) : null}
+      {editable ? <SaveStatus is={saving === 'waiting' ? 'offline' : saving} /> : null}
       <div className="sheet-notices">
         <div role="status">
           {saving === 'waiting' ? (

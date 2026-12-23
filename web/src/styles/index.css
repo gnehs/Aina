@@ -860,6 +860,20 @@ textarea:where(:not([class*="aina-"])) {
   }
 }
 
+.save-status {
+  flex: none;
+  margin: 0;
+  padding-inline: 4px;
+  font-size: 13px;
+  color: var(--aina-ink-muted);
+  white-space: nowrap;
+
+  & > :is([data-state="offline"], [data-state="failed"], [data-state="conflict"]) {
+    color: var(--aina-warning);
+    font-weight: 500;
+  }
+}
+
 .titlebar-action {
   flex: none;
 

@@ -229,7 +229,7 @@ test('a lost connection keeps every edit, says so, refuses to move rows, and sen
   page.dispatchEvent(new Event('online'))
   await p.settled()
   expect([await held(5, 0), await held(5, 1)]).toEqual(['第五列', '第五列的備註'])
-  expect(p.saving.at(-1)).toBe('fine')
+  expect(p.saving.at(-1)).toBe('saved')
   expect(losses()).toEqual([])
   p.editor.dispose()
 })

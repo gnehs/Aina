@@ -261,7 +261,7 @@ async function openPanel(page: Page, row: number, column: string) {
   await (await cell(page, row, column)).click()
   await panel(page).waitFor()
 }
-const saved = (page: Page) => page.locator('.db-status[data-state="saved"]').waitFor({ timeout: 10000 })
+const saved = (page: Page) => page.locator('.save-status [data-state="saved"]').waitFor({ timeout: 10000 })
 
 /** Which cell has the focus, as `row|column name`. */
 const focusedAt = (page: Page) =>

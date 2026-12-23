@@ -575,6 +575,7 @@ try {
     await other.page.route(writes, (route) => route.abort())
     await typeInto(other.page, 'G9', '斷線一')
     await other.page.locator('.sheet-waiting').waitFor({ timeout: 8000 })
+    await other.page.locator('.titlebar').getByText('沒存到').waitFor()
     await typeInto(other.page, 'G10', '斷線二')
     const rowsBefore = await other.page.evaluate(() =>
       window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().getMaxRows(),
@@ -597,6 +598,7 @@ try {
     await waitCell(ann.page, 'G9', '斷線一', 8000)
     await waitCell(ann.page, 'G10', '斷線二', 8000)
     await other.page.locator('.sheet-waiting').waitFor({ state: 'detached' })
+    await other.page.locator('.titlebar').getByText('已儲存').waitFor()
     assert((await wrote()) - before <= 2, 'each edit was written once')
 
     // The server writes it, the answer never arrives.

@@ -121,21 +121,16 @@ export const pastSession = (projectId: ProjectId, nodeId: NodeId, at: RestorePoi
   new DocSession(serverLink(projectId, nodeId, at))
 
 /** Text for the save status line. */
-export function statusText(state: DocState): string {
+/** Why something is not saved, and what happens next. Empty when there is nothing the matter. */
+export function troubleOf(state: DocState): string {
   const t = text.doc.save
   if (state.clashes.length) return t.conflicts(state.clashes.length)
   switch (state.save.kind) {
-    case 'idle':
-      return t.idle
-    case 'editing':
-      return t.editing
-    case 'saving':
-      return t.saving
-    case 'saved':
-      return t.saved
     case 'offline':
       return t.offline
     case 'failed':
       return t.failed(state.save.message)
+    default:
+      return ''
   }
 }

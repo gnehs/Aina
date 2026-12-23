@@ -257,7 +257,7 @@ async function blockTexts(page: Page): Promise<string[]> {
   )
 }
 
-const saved = (page: Page) => page.locator('.doc-status[data-state="saved"]').waitFor({ timeout: 10000 })
+const saved = (page: Page) => page.locator('.save-status [data-state="saved"]').waitFor({ timeout: 10000 })
 
 /** Waits for a save after the `n`th one to go out and the page to say it is saved. */
 async function waitForSave(page: Page, n: number) {
@@ -869,7 +869,7 @@ try {
           '.doc-editor [data-content-type="checkListItem"] input',
           '.doc-editor table td',
           '.doc-editor pre',
-          '.doc-status',
+          '.save-status',
         ]
         return selectors.map((sel) => {
           const el = document.querySelector(sel)

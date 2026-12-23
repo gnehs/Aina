@@ -28,6 +28,7 @@ import { NodePage } from './NodePage'
 import { NoProjects } from './NoProjects'
 import { PastPage } from './PastPage'
 import { ProjectPage } from './ProjectPage'
+import { SaveSlot } from './SaveStatus'
 import { Stranded } from './Stranded'
 import { writeIn } from './writing'
 
@@ -112,6 +113,7 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
             <AinaIcon name="menu-dots" />
           </MenuTrigger>
         ) : null}
+        {project && node && !isReadOnly(project) ? <SaveSlot /> : null}
         {mark ? <OnDemand key={node?.id} of={mark} fallback={null} quiet /> : null}
         {project && node ? <DetailsButton /> : null}
         {project && route.name === 'files' ? <DetailsButton hint={text.details.filesHint} /> : null}

@@ -199,7 +199,7 @@ try {
     page.locator(`.db-body [aria-rowindex="${row + 1}"] [aria-colindex="${col}"]`)
   const grid = (page: Page) => page.getByRole('grid', { name: '資料表格' })
   const naming = (page: Page) => page.locator('.db-tabs input')
-  const saved = (page: Page) => page.locator('.db-status[data-state="saved"]').waitFor()
+  const saved = (page: Page) => page.locator('.save-status [data-state="saved"]').waitFor()
   const texts = async (page: Page) =>
     (await page.locator('.db-body [aria-rowindex] [aria-colindex="2"]').allTextContents()).filter(Boolean)
   const typeInto = async (page: Page, row: number, words: string) => {

@@ -7,6 +7,7 @@ import type { FileInfo } from '../../state/files'
 import { type Shown, useShown } from '../../state/past'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
+import { SaveStatus } from '../main/SaveStatus'
 import { Waiting } from '../parts'
 import { imageBlockFor, textOf } from './doc/blocks'
 import { blockIn, DocEditor, jumpToBlock } from './doc/DocEditor'
@@ -16,7 +17,7 @@ import { addPictures, sizeOf, usePendingPictures } from './doc/pictures'
 import { takeRequests } from './doc/requests'
 import type { DocEditor as Editor } from './doc/schema'
 import { type DocSession, newId, type OpenClash } from './doc/session'
-import { pastSession, sessionFor, statusText } from './doc/sessions'
+import { pastSession, sessionFor, troubleOf } from './doc/sessions'
 
 const POLL_MS = 3000
 
@@ -150,7 +151,8 @@ function Doc({ shown }: { shown: Shown }) {
       </section>
     )
 
-  const status = statusText(state)
+  const trouble = troubleOf(state)
+  const standing = state.clashes.length ? 'conflict' : state.save.kind
   const insertAt = (after: string | null) => setPicking({ after })
   /** Where the cursor is, once it has been anywhere; the end of the doc before that. */
   const cursor = () => {
@@ -177,14 +179,19 @@ function Doc({ shown }: { shown: Shown }) {
     >
       <div className="doc-status-row">
         {editable ? (
-          <p className="doc-status" role="status" data-state={state.clashes.length ? 'conflict' : state.save.kind}>
-            {status}
-            {state.save.kind === 'failed' || state.save.kind === 'offline' ? (
-              <Button small variant="ghost" onClick={() => session.retry()}>
-                {text.doc.save.retry}
-              </Button>
+          <>
+            <SaveStatus is={standing} />
+            {trouble ? (
+              <p className="doc-status" role="status" data-state={standing}>
+                {trouble}
+                {state.save.kind === 'failed' || state.save.kind === 'offline' ? (
+                  <Button small variant="ghost" onClick={() => session.retry()}>
+                    {text.doc.save.retry}
+                  </Button>
+                ) : null}
+              </p>
             ) : null}
-          </p>
+          </>
         ) : at || guest ? null : (
           <p className="doc-status">{text.doc.readOnly}</p>
         )}

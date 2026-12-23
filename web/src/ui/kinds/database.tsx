@@ -30,6 +30,7 @@ import { text } from '../../text'
 import { carriesFiles, readDrop } from '../files/drop'
 import { Preview as FilePreview, type Previewed } from '../files/Preview'
 import { useMediaQuery } from '../hooks'
+import { SaveStatus } from '../main/SaveStatus'
 import { openHistory } from '../overlays'
 import { ActorAvatar, Waiting } from '../parts'
 import { type CellActions, CellPanel } from './database/CellPanel'
@@ -108,14 +109,21 @@ function Status({ state, editable, onRetry }: { state: TableState; editable: boo
   if (!editable) return guest ? null : <p className="db-status">{t.readOnly}</p>
   const { save } = state
   return (
-    <p className="db-status" role="status" data-state={save.kind}>
-      <span className="db-status-text">{save.kind === 'failed' ? t.save.failed(save.message) : t.save[save.kind]}</span>
-      {save.kind === 'failed' || save.kind === 'offline' ? (
-        <Button small variant="ghost" onClick={onRetry}>
-          {t.save.retry}
-        </Button>
-      ) : null}
-    </p>
+    <>
+      <SaveStatus is={save.kind} />
+      <p className="db-status" role="status" data-state={save.kind}>
+        {save.kind === 'failed' || save.kind === 'offline' ? (
+          <>
+            <span className="db-status-text">
+              {save.kind === 'failed' ? t.save.failed(save.message) : t.save.offline}
+            </span>
+            <Button small variant="ghost" onClick={onRetry}>
+              {t.save.retry}
+            </Button>
+          </>
+        ) : null}
+      </p>
+    </>
   )
 }
 
