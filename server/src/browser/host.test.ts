@@ -467,16 +467,27 @@ describe.skipIf(!exe)('browser program', () => {
   })
 
   test('what is asked for while the browser closes gets a new one', async () => {
-    for (let ms = 0; ms <= 120; ms += 10) {
-      await open('/')
-      const closing = link.ask('sleep', { profile })
-      await Bun.sleep(ms)
-      const next = await open('/').then((t) => t.title, String)
-      expect([ms, next]).toEqual([ms, '小島咖啡'])
-      await closing
-      await link.ask('close_lane', { profile, lane })
+    const waits = Array.from({ length: 13 }, (_, i) => i * 10)
+    // Thirteen browsers are started and closed, four people's at a time.
+    const many = start({ AINA_BROWSER_MAX: '8' })
+    const person = async (who: number) => {
+      const profile = `u_closing${who}/p_one`
+      const open = () => many.ask('navigate', { profile, lane, tab: null, url: `${sites.url}/` })
+      for (let ms = waits.shift(); ms !== undefined; ms = waits.shift()) {
+        await open()
+        const closing = many.ask('sleep', { profile })
+        await Bun.sleep(ms)
+        const next = await open().then((t) => t.value.title, String)
+        expect([ms, next]).toEqual([ms, '小島咖啡'])
+        await closing
+        await many.ask('close_lane', { profile, lane })
+      }
     }
-    // Thirteen browsers are started and closed one after another.
+    try {
+      await Promise.all([0, 1, 2, 3].map(person))
+    } finally {
+      await many.stop()
+    }
   }, 180_000)
 
   test('told of lower limits, an open browser stays open; the next one has to fit', async () => {
