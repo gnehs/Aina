@@ -96,6 +96,7 @@ test('reads what bun wrote, and finds what was skipped everywhere', () => {
     ['c', 'skipped'],
     ['d', 'failed'],
   ])
+  expect(() => readReport(xml.slice(0, xml.length / 2))).toThrow('no whole report')
   expect(skippedEverywhere(seen).map((s) => s.name)).toEqual(['c'])
   expect(skippedEverywhere([...seen, { file: 'a.test.ts', name: 'c', state: 'passed' }])).toEqual([])
 })

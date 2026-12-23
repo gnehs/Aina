@@ -103,12 +103,14 @@ const run: Readonly<Record<Where, (names: ReadonlySet<string>) => Promise<Ran>>>
 }
 async function inContainer(place: PlaceName, names: ReadonlySet<string>): Promise<Ran> {
   await buildPlace(images, place)
-  const report = `${diskOf(place)}/report.xml`
-  const script = `${testCommand(names, report).join(' ')}; code=$?; echo '${mark}'; cat ${report}; exit $code`
-  const { code, out } = await shown(['docker', ...inPlace(images, place, ['sh', '-c', script])])
-  const [, xml = ''] = out.split(mark)
-  if (!xml.includes('<testsuites')) throw new Error('bun test left no report')
-  return { code, seen: readReport(xml) }
+  const [report, code] = [`${diskOf(place)}/report.xml`, `${diskOf(place)}/code`]
+  // The tests get a pipe of their own: bun leaves the one it writes to in a state in which `cat` gives up
+  // halfway when nobody reads fast enough, and half a report looks like tests that were never run.
+  const tests = `{ ${testCommand(names, report).join(' ')}; echo $? > ${code}; } 2>&1 | cat`
+  const script = `${tests}; echo '${mark}'; cat ${report}; exit "$(cat ${code})"`
+  const ran = await shown(['docker', ...inPlace(images, place, ['sh', '-c', script])])
+  const [, xml = ''] = ran.out.split(mark)
+  return { code: ran.code, seen: readReport(xml) }
 }
 
 /** The images each place needs. The terminal's tests bring their own. */
