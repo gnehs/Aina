@@ -3,20 +3,10 @@
  * options open beside it. On touch screens every kind opens as a sheet with room to type. Whatever way
  * an editor closes, other than Escape, keeps what was entered.
  */
+import { DateCalendar, TimeField } from '@aina/ui/date'
 import { isComposing } from '@ui-sdk/core'
-import {
-  Calendar,
-  CalendarDay,
-  CalendarGrid,
-  CalendarHeading,
-  CalendarNext,
-  CalendarPrevious,
-  CalendarWeekday,
-  CalendarWeekdays,
-  CalendarWeeks,
-} from '@ui-sdk/react/calendar'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@ui-sdk/react/command'
-import { Check, ChevronLeft, ChevronRight, ExternalLink, Plus, X } from 'lucide-react'
+import { Check, ExternalLink, Plus, X } from 'lucide-react'
 import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import {
   type CellValue,
@@ -233,9 +223,9 @@ export function DatePanel(props: EditorProps) {
           }}
         />
         {timed ? (
-          <input
-            className="input db-time"
-            type="time"
+          <TimeField
+            className="input"
+            boxClassName="db-time"
             aria-label={t.time}
             value={time || '09:00'}
             onChange={(e) => {
@@ -250,41 +240,15 @@ export function DatePanel(props: EditorProps) {
           {t.bad.date}
         </p>
       ) : null}
-      <Calendar
-        className="db-calendar"
-        key={day.slice(0, 7)}
+      <DateCalendar
         value={day || null}
-        locale="zh-TW"
-        weekStartsOn={1}
-        weekdayFormat="narrow"
-        onValueChange={(v) => {
-          if (typeof v !== 'string') return
+        onPick={(v) => {
           setDay(v)
           setTyped(null)
           setWrong(false)
           if (!timed) commit(v)
         }}
-      >
-        <div className="db-calendar-head">
-          <CalendarPrevious className="icon-button" aria-label={t.previousMonth}>
-            <ChevronLeft size={16} aria-hidden="true" />
-          </CalendarPrevious>
-          <CalendarHeading className="db-calendar-title" />
-          <CalendarNext className="icon-button" aria-label={t.nextMonth}>
-            <ChevronRight size={16} aria-hidden="true" />
-          </CalendarNext>
-        </div>
-        <CalendarGrid>
-          <CalendarWeekdays>{(index) => <CalendarWeekday index={index} />}</CalendarWeekdays>
-          <CalendarWeeks>
-            {(cell) => (
-              <CalendarDay className="db-day" value={cell.date}>
-                {Number(cell.date.slice(8))}
-              </CalendarDay>
-            )}
-          </CalendarWeeks>
-        </CalendarGrid>
-      </Calendar>
+      />
       <label className="db-check-line">
         <input
           type="checkbox"

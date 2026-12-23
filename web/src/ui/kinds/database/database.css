@@ -1780,77 +1780,7 @@ button.db-goto {
 }
 
 .db-time {
-  flex: 0 0 118px;
-}
-
-.db-calendar-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.db-calendar-title {
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.db-calendar table {
-  inline-size: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
-}
-
-.db-calendar th {
-  padding: 4px 0;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ink-subtle);
-}
-
-.db-calendar td {
-  padding: 0;
-  text-align: center;
-}
-
-.db-day {
-  inline-size: 100%;
-  block-size: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-s);
-  background: transparent;
-  color: var(--ink);
-  font-size: 13.5px;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-
-  &[data-outside] {
-    color: var(--ink-subtle);
-  }
-  &[data-today] {
-    color: var(--accent);
-    font-weight: 700;
-  }
-  &:focus-visible {
-    outline-offset: -2px;
-  }
-  &[data-selected] {
-    background: var(--accent);
-    color: var(--accent-ink);
-  }
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .db-day:hover:not([data-selected]) {
-    background: var(--hover-main);
-  }
-}
-
-@media (pointer: coarse) {
-  .db-day {
-    block-size: 44px;
-    font-size: 15px;
-  }
+  flex: 0 0 128px;
 }
 
 .db-check-line {
@@ -2157,6 +2087,13 @@ button.db-goto {
     & .db-status-text {
       font-size: 12px;
     }
+  }
+}
+
+/* A date and its calendar button need more room than the column and the comparison beside them. */
+@media (min-width: 641px) {
+  .db-condition:has(> .aina-date) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1.5fr) auto;
   }
 }
 

@@ -1,0 +1,291 @@
+/*
+ * Date and time fields, and the calendar. Icons and words are solid colours: nothing here is see-through.
+ */
+@layer aina {
+  .aina-date {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+
+    & > .aina-input {
+      flex: 0 1 auto;
+      padding-inline-end: 34px;
+    }
+    /* The browser's own button for its own picker; ours stands in its place. */
+    & > input::-webkit-calendar-picker-indicator {
+      display: none;
+    }
+    & > input::-webkit-date-and-time-value {
+      text-align: start;
+    }
+    &:has(> input[hidden]) {
+      display: none;
+    }
+  }
+  .aina-inline > .aina-date {
+    flex: 1 1 160px;
+  }
+  .aina-date-button {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    margin: 0;
+    margin-inline-start: -32px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--aina-radius-s);
+    background: transparent;
+    color: var(--aina-icon);
+    position: relative;
+
+    & svg {
+      width: 16px;
+      height: 16px;
+      stroke-width: 1.75;
+    }
+  }
+  button.aina-date-button {
+    cursor: pointer;
+    &:hover {
+      background: var(--aina-hover);
+      color: var(--aina-icon-strong);
+    }
+    &:disabled {
+      background: transparent;
+      color: var(--aina-line-strong);
+      cursor: default;
+    }
+    @media (forced-colors: active) {
+      color: ButtonText;
+      &:disabled {
+        color: GrayText;
+      }
+    }
+  }
+  /* A finger goes through the picture to the field, which opens the system's wheel. */
+  span.aina-date-button {
+    pointer-events: none;
+  }
+
+  .aina-popover.aina-date-popup {
+    width: min(296px, calc(100vw - 24px));
+    max-height: var(--available-height);
+    overflow: auto;
+  }
+
+  .aina-calendar table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+  .aina-calendar th {
+    padding: 4px 0;
+    border: 0;
+    font-size: var(--aina-text-tiny);
+    font-weight: 500;
+    text-align: center;
+    color: var(--aina-ink-muted);
+  }
+  .aina-calendar td {
+    border: 0;
+    text-align: center;
+  }
+  .aina-calendar-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .aina-calendar-said {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .aina-calendar-jump {
+    display: flex;
+    gap: 4px;
+  }
+  .aina-calendar-jump > .aina-input {
+    width: 8em;
+    min-height: 30px;
+  }
+  .aina-calendar-jump > .aina-calendar-month {
+    width: 6em;
+  }
+  .aina-calendar-step {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--aina-radius-s);
+    background: transparent;
+    color: var(--aina-icon-strong);
+    cursor: pointer;
+
+    & svg {
+      width: 16px;
+      height: 16px;
+    }
+    &:hover:not(:disabled, [aria-disabled="true"]) {
+      background: var(--aina-hover);
+    }
+    &:is(:disabled, [aria-disabled="true"]) {
+      color: var(--aina-line-strong);
+      cursor: default;
+    }
+    @media (pointer: coarse) {
+      width: 40px;
+      height: 40px;
+    }
+  }
+  .aina-day {
+    height: 32px;
+    padding: 0;
+    border-radius: var(--aina-radius-s);
+    color: var(--aina-ink);
+    font-size: var(--aina-text-control);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+
+    &[data-outside] {
+      color: var(--aina-ink-subtle);
+    }
+    /* Today wears a ring, the chosen day a filled ground: told apart by shape, not only by colour. */
+    &[data-today] {
+      box-shadow: inset 0 0 0 1.5px var(--aina-accent);
+      font-weight: 700;
+    }
+    &:focus-visible {
+      outline: 2px solid var(--aina-accent);
+      outline-offset: -2px;
+    }
+    &[data-selected] {
+      background: var(--aina-accent);
+      color: var(--aina-accent-ink);
+      font-weight: 700;
+    }
+    &[data-selected][data-today] {
+      box-shadow:
+        inset 0 0 0 1.5px var(--aina-accent),
+        inset 0 0 0 3px var(--aina-accent-ink);
+    }
+    &[aria-disabled="true"] {
+      color: var(--aina-ink-subtle);
+      text-decoration: line-through;
+      cursor: default;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      &:hover:not([data-selected], [aria-disabled="true"]) {
+        background: var(--aina-hover);
+      }
+    }
+    @media (pointer: coarse) {
+      height: 44px;
+      font-size: 15px;
+    }
+    @media (forced-colors: active) {
+      &[data-today] {
+        border: 1px solid CanvasText;
+      }
+      &[data-selected] {
+        forced-color-adjust: none;
+        background: Highlight;
+        color: HighlightText;
+      }
+      &[aria-disabled="true"] {
+        color: GrayText;
+      }
+    }
+  }
+  .aina-date-time {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+    font-size: var(--aina-text-small);
+    color: var(--aina-ink-muted);
+
+    & > .aina-date {
+      width: 10em;
+    }
+  }
+  .aina-date-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 10px;
+
+    & > :first-child {
+      margin-inline-end: auto;
+    }
+  }
+
+  .aina-popover.aina-time-popup {
+    width: 9em;
+    max-height: min(280px, var(--available-height));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0;
+  }
+  .aina-times {
+    position: relative;
+    display: grid;
+    padding: 5px;
+    outline: none;
+  }
+  /* The rows of an open select: the same height, ground and tick. */
+  .aina-time {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 32px;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: var(--aina-radius-s);
+    background: transparent;
+    color: var(--aina-ink);
+    font: 400 var(--aina-text-control) / 1.5 var(--aina-font);
+    font-variant-numeric: tabular-nums;
+    outline: none;
+    cursor: default;
+
+    &:is(:hover, :focus) {
+      background: var(--aina-hover);
+    }
+    &[aria-selected="true"]::after {
+      content: "";
+      box-sizing: border-box;
+      width: 6px;
+      height: 11px;
+      margin: -3px 4px 0 0;
+      border: solid var(--aina-icon-strong);
+      border-width: 0 2px 2px 0;
+      rotate: 45deg;
+    }
+    &:disabled {
+      background: transparent;
+      color: var(--aina-ink-subtle);
+    }
+    @media (pointer: coarse) {
+      min-height: 44px;
+    }
+    @media (forced-colors: active) {
+      &:is(:hover, :focus) {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+      }
+      &[aria-selected="true"]::after {
+        border-color: CanvasText;
+      }
+    }
+  }
+}

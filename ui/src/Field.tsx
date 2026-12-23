@@ -2,13 +2,13 @@ import './base.css'
 import './Field.css'
 import './check.css'
 import './select.css'
-import { Field as BaseField, FieldControl, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/react/field'
-import { type CSSProperties, createContext, type ReactElement, useContext, useId, useRef } from 'react'
+import { Field as BaseField, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/react/field'
+import { type CSSProperties, useId, useRef } from 'react'
+import { Control, InField } from './control'
 import { cx } from './cx'
 import { keepEscapeToTheList } from './select-escape'
 import type {
   CheckboxProps,
-  DateInputProps,
   FieldProps,
   FormProps,
   InputProps,
@@ -40,8 +40,6 @@ export function Form({ onSubmit, className, ...rest }: FormProps) {
   )
 }
 
-const InField = createContext(false)
-
 export function Field({ label, hint, error, children }: FieldProps) {
   return (
     <InField value={true}>
@@ -59,11 +57,6 @@ export function Field({ label, hint, error, children }: FieldProps) {
       </BaseField>
     </InField>
   )
-}
-
-/** The native control as it is, tied to the label and messages when a Field is around it. */
-function Control({ children }: { children: ReactElement }) {
-  return useContext(InField) ? <FieldControl render={children} /> : children
 }
 
 export function Input({ className, ...rest }: InputProps) {
@@ -89,14 +82,6 @@ export function Select({ className, ...rest }: SelectProps) {
   return (
     <Control>
       <select {...rest} className={cx('aina-input aina-select', className)} />
-    </Control>
-  )
-}
-
-export function DateInput({ time, className, ...rest }: DateInputProps) {
-  return (
-    <Control>
-      <input {...rest} type={time ? 'datetime-local' : 'date'} className={cx('aina-input', className)} />
     </Control>
   )
 }

@@ -1,3 +1,4 @@
+import { DateInput } from '@aina/ui/date'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
 import { ArrowUpDown, Columns3, ListFilter, type LucideIcon, Plus, Undo2, X } from 'lucide-react'
 import { type ReactNode, useId, useState } from 'react'
@@ -145,10 +146,13 @@ function FilterValue({ column, draft, onChange }: { column: Column; draft: Draft
       </select>
     )
   }
+  if (column.type === 'date') {
+    return <DateInput className="input" {...common} onChange={(e) => onChange(e.currentTarget.value)} />
+  }
   return (
     <input
       className="input"
-      type={column.type === 'date' ? 'date' : 'text'}
+      type="text"
       inputMode={column.type === 'number' ? 'decimal' : undefined}
       {...common}
       onChange={(e) => onChange(e.currentTarget.value)}

@@ -45,7 +45,9 @@ import {
   type Tone,
   toast,
 } from '@aina/ui'
+import { DateCalendar, TimeField } from '@aina/ui/date'
 import {
+  CalendarDays,
   ChartColumn,
   Ellipsis,
   LayoutDashboard,
@@ -349,6 +351,82 @@ function Fields() {
   )
 }
 
+function Dates() {
+  const [day, setDay] = useState('2026-12-23')
+  const [at, setAt] = useState('09:10')
+  const [controlled, setControlled] = useState('2026-02-27')
+  const [sent, setSent] = useState('')
+  return (
+    <>
+      <Section title="日期欄位">
+        <Form onSubmit={(data) => setSent(JSON.stringify(Object.fromEntries(data)))}>
+          <Grid>
+            <Field label="沒選">
+              <DateInput name="empty" />
+            </Field>
+            <Field label="有值">
+              <DateInput name="day" defaultValue="2026-12-23" />
+            </Field>
+            <Field label="日期和時間">
+              <DateInput name="moment" time defaultValue="2026-03-08T02:30" />
+            </Field>
+            <Field label="受控" hint={`現在是 ${controlled || '空的'}`}>
+              <DateInput name="controlled" value={controlled} onChange={(e) => setControlled(e.currentTarget.value)} />
+            </Field>
+            <Field label="有範圍" hint="2026-04-10 到 2026-05-20">
+              <DateInput name="ranged" min="2026-04-10" max="2026-05-20" />
+            </Field>
+            <Field label="必填">
+              <DateInput name="needed" required defaultValue="2026-12-31" />
+            </Field>
+            <Field label="停用">
+              <DateInput disabled defaultValue="2026-12-23" />
+            </Field>
+            <Field label="唯讀">
+              <DateInput readOnly defaultValue="2026-12-23" />
+            </Field>
+            <Field label="出錯" error="要在出發之後。">
+              <DateInput defaultValue="2026-12-23" />
+            </Field>
+          </Grid>
+          <Inline end>
+            <Button type="reset">清掉</Button>
+            <Button type="submit" variant="primary">
+              儲存
+            </Button>
+          </Inline>
+        </Form>
+        <p role="status" data-sent="">
+          {sent}
+        </p>
+      </Section>
+      <Section title="對話框裡和畫面邊緣">
+        <Inline>
+          <Dialog trigger={<Button>選日期的對話框</Button>} title="改日期">
+            <Field label="哪一天">
+              <DateInput time defaultValue="2026-12-31T23:45" />
+            </Field>
+            <Inline end>
+              <DialogClose>取消</DialogClose>
+            </Inline>
+          </Dialog>
+        </Inline>
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <DateInput aria-label="靠右邊" style={{ width: 160 }} defaultValue="2026-12-23" />
+        </div>
+      </Section>
+      <Section title="Aina 自己用的月曆和時間">
+        <Grid>
+          <div style={{ width: 272 }}>
+            <DateCalendar value={day} min="2026-12-05" onPick={setDay} />
+          </div>
+          <TimeField aria-label="時間" value={at} onChange={(e) => setAt(e.currentTarget.value)} />
+        </Grid>
+      </Section>
+    </>
+  )
+}
+
 const people = [
   { id: 'a', name: '清水寺', day: '4 月 1 日', cost: 400, done: true },
   { id: 'b', name: '伏見稻荷大社和周邊的小路', day: '4 月 2 日', cost: 0, done: false },
@@ -578,6 +656,7 @@ function Charts() {
 const pages: Record<string, { name: string; icon: LucideIcon; body: ComponentType }> = {
   buttons: { name: '按鈕和浮層', icon: MousePointerClick, body: Buttons },
   fields: { name: '表單', icon: SquarePen, body: Fields },
+  dates: { name: '日期', icon: CalendarDays, body: Dates },
   data: { name: '資料和狀態', icon: ListIcon, body: Data },
   charts: { name: '圖表', icon: ChartColumn, body: Charts },
   budget: { name: '旅行預算', icon: LayoutDashboard, body: Budget },
