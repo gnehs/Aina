@@ -3,15 +3,14 @@
  * running server picks up what this writes within a second.
  */
 
+import { settingWords, startupWords } from '../core/setting-words'
 import {
   isSettingId,
   programOf,
   type SettingId,
   settingIds,
   settingRow,
-  settingWords,
   startupSettings,
-  startupWords,
   togetherWrong,
 } from '../core/settings'
 import { text } from '../core/text'

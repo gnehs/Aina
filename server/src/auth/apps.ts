@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { mintSession, type Session } from '../core/actor'
-import { type AppPlace, type AppScope, pathOf, type VisitorScope } from '../core/apps'
+import { type AppPlace, pathOf } from '../core/app-places'
+import type { AppScope, VisitorScope } from '../core/apps'
 import type { BuildId, LoginId, NodeId, ProjectId, UserId } from '../core/ids'
 import { type AppVisitor, mintVisitor } from '../core/visitor'
 import type { AinaDb } from '../store/aina-db'

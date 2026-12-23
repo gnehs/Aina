@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { settingWords } from '../core/setting-words'
 import {
   type GivenSettings,
   givenBy,
@@ -9,7 +10,6 @@ import {
   type SettingTexts,
   type SettingValue,
   settingRow,
-  settingWords,
 } from '../core/settings'
 import { text } from '../core/text'
 import type { AinaDb } from './aina-db'

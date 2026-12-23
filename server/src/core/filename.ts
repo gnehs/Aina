@@ -1,4 +1,4 @@
-import { text } from './text'
+import { fileNameWords } from './text-programs'
 
 /**
  * File names and folders as data. Nothing on disk is ever named after them (store/blobs.ts), so these
@@ -14,21 +14,21 @@ const bytes = (s: string) => new TextEncoder().encode(s).length
 
 /** Why this is not a usable name, or null. */
 export function nameProblem(name: string): string | null {
-  if (name.trim() === '') return text.files.issues.nameBlank
-  if (name !== name.trim() || name === '.' || name === '..') return text.files.issues.nameShape
-  if (!name.isWellFormed() || forbidden.test(name)) return text.files.issues.nameChars
-  if (name !== name.normalize('NFC')) return text.files.issues.nameShape
-  return bytes(name) > nameRules.nameBytes ? text.files.issues.nameLong : null
+  if (name.trim() === '') return fileNameWords.nameBlank
+  if (name !== name.trim() || name === '.' || name === '..') return fileNameWords.nameShape
+  if (!name.isWellFormed() || forbidden.test(name)) return fileNameWords.nameChars
+  if (name !== name.normalize('NFC')) return fileNameWords.nameShape
+  return bytes(name) > nameRules.nameBytes ? fileNameWords.nameLong : null
 }
 
 /** A folder is '' (the top) or names joined by '/'. */
 export function folderProblem(folder: string): string | null {
   if (folder === '') return null
   const parts = folder.split('/')
-  if (parts.length > nameRules.folderDepth || bytes(folder) > nameRules.folderBytes) return text.files.issues.folderLong
+  if (parts.length > nameRules.folderDepth || bytes(folder) > nameRules.folderBytes) return fileNameWords.folderLong
   for (const part of parts) {
     const problem = nameProblem(part)
-    if (problem) return part === '' ? text.files.issues.folderShape : problem
+    if (problem) return part === '' ? fileNameWords.folderShape : problem
   }
   return null
 }
@@ -38,10 +38,9 @@ export const inFolder = (folder: string, base: string): boolean =>
   base === '' || folder === base || folder.startsWith(`${base}/`)
 
 export function tagProblem(tag: string): string | null {
-  if (tag.trim() === '' || tag !== tag.trim() || tag !== tag.normalize('NFC')) return text.files.issues.tagShape
-  if (!tag.isWellFormed() || /[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(tag))
-    return text.files.issues.tagShape
-  return [...tag].length > nameRules.tagChars ? text.files.issues.tagLong : null
+  if (tag.trim() === '' || tag !== tag.trim() || tag !== tag.normalize('NFC')) return fileNameWords.tagShape
+  if (!tag.isWellFormed() || /[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(tag)) return fileNameWords.tagShape
+  return [...tag].length > nameRules.tagChars ? fileNameWords.tagLong : null
 }
 
 /** 'a.txt' → 'a' and '.txt'. What follows the last dot is only an extension when it is short. */

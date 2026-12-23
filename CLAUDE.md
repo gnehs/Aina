@@ -120,7 +120,7 @@ AI 夥伴讀的是 `skills/`、`apps/template.ts` 的 `agentsGuide`（repo 的 `
 - 不要繞過 `Gate.open` 拿專案連線，不要在 `auth/` 以外造 `Session`。
 - 沒有權限一律回 `not_found`，不要另外說明原因。
 - 不要用 `any`、`as unknown as` 或特例分支硬接型別。設計不夠用時，在 `docs/architecture/foundation/rationale.md` 的 Implementation reconciliation 記一筆再擴充。
-- 介面文字一律台灣繁體中文，集中在 `core/text.ts`，不要散在程式裡。
+- 介面文字一律台灣繁體中文，集中在 `core/text.ts`，不要散在程式裡。瀏覽器和終端機程式會載入的檔案用 `core/text-programs.ts`，不能引用 `core/text.ts`：不然每次改字，更新時那兩個容器都會重開（`program-files.test.ts` 會擋）。
 - 不要在伺服器上執行 `pnpm` 或套件的腳本。npm 套件一律經過 `apps/packages/`（決定 32）。
 - 不要讓平台執行或 checkout 專案 repo 裡的東西，也不要直接呼叫 `git`。一律經過 `apps/git.ts`。
 - `/app/` 底下的回應一律從 `adapters/apps.ts` 的 `handle` 送出。標頭只在 `adapters/app-policy.ts` 產生（決定 26）。

@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { text } from '../core/text'
+import { terminalWords } from '../core/text-programs'
 import { type Env, list, type Network, programSettings, type Told } from '../programs/config'
 import type { HostConfig } from './host'
 import type { Limits } from './protocol'
@@ -36,9 +36,9 @@ export function hostConfig(
     kept: 50,
     fileJobMs: 30_000,
     allowPrivate: list(env.AINA_TERMINAL_ALLOW_PRIVATE),
-    gitExpired: text.terminal.gitExpired,
-    npmOnlyPackages: text.terminal.npm.onlyPackages,
-    explain: (host, why) => text.terminal.refused[why](host),
+    gitExpired: terminalWords.gitExpired,
+    npmOnlyPackages: terminalWords.npmOnlyPackages,
+    explain: (host, why) => terminalWords.refused[why](host),
     given: settings.given,
     read(told: Told): Live {
       const { value, network } = settings.read(told)
