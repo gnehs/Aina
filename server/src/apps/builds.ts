@@ -33,6 +33,14 @@ type BuildRow = {
   requested_note: string | null
   requested_by: string | null
 }
+/** The `manifest` column: what aina.json declares, and the program the build made of `server/`, if any. */
+type Declared = AppManifest & { readonly server?: string }
+const declared = (column: string | null) => {
+  if (column === null) return { manifest: null, server: null }
+  const { server = null, ...manifest } = { sites: [], ...JSON.parse(column) } as Declared
+  return { manifest, server }
+}
+
 const toBuild = (r: BuildRow): AppBuild => ({
   id: r.id,
   nodeId: r.node_id,
@@ -44,7 +52,7 @@ const toBuild = (r: BuildRow): AppBuild => ({
   at: r.at,
   issues: JSON.parse(r.issues) as BuildIssue[],
   packages: JSON.parse(r.packages) as UsedPackage[],
-  manifest: r.manifest === null ? null : ({ sites: [], ...JSON.parse(r.manifest) } as AppManifest),
+  ...declared(r.manifest),
   kept: r.kept_at !== null,
   requested:
     r.requested_at === null
@@ -67,8 +75,12 @@ export type AppErrorEntry = {
 /** Different errors kept for one app; the ones seen longest ago go first. */
 const maxErrors = 50
 const mapFile = 'map.json'
+/** Beside `files/` and not in it: nothing here is ever served to a browser. */
+const serverFile = 'server.js'
+const serverMapFile = 'server.js.map'
 
-type Files = { readonly files: readonly OutputFile[]; readonly map: string }
+type Server = { readonly code: string; readonly source: string; readonly map: string }
+type Files = { readonly files: readonly OutputFile[]; readonly map: string; readonly server: Server | null }
 function writeFiles(store: ProjectStore, id: BuildId, done: Files): void {
   const dir = join(store.paths.appBuilds, id)
   for (const f of done.files) {
@@ -77,6 +89,9 @@ function writeFiles(store: ProjectStore, id: BuildId, done: Files): void {
     writeFileSync(path, Buffer.from(f.base64, 'base64'))
   }
   writeFileSync(join(dir, mapFile), done.map)
+  if (!done.server) return
+  writeFileSync(join(dir, serverFile), done.server.source)
+  writeFileSync(join(dir, serverMapFile), done.server.map)
 }
 
 type NewBuild = Pick<AppBuild, 'nodeId' | 'input' | 'commit' | 'message' | 'by'> & { readonly at: string }
@@ -137,7 +152,7 @@ export const builds = {
           JSON.stringify(b.by),
           b.at,
           JSON.stringify(ok ? done.notices : done.issues),
-          ok ? JSON.stringify(done.manifest) : null,
+          ok ? JSON.stringify({ ...done.manifest, ...(done.server && { server: done.server.code }) }) : null,
           ok ? JSON.stringify(done.files.map((f) => f.path)) : null,
           JSON.stringify(ok ? done.packages : []),
         ],
@@ -196,6 +211,15 @@ export const builds = {
   },
   map(store: ProjectStore, id: BuildId): string | null {
     const path = join(store.paths.appBuilds, id, mapFile)
+    return existsSync(path) ? readFileSync(path, 'utf8') : null
+  },
+
+  /** The bundled program of a version that has one. */
+  server(store: ProjectStore, id: BuildId): Uint8Array {
+    return readFileSync(join(store.paths.appBuilds, id, serverFile))
+  },
+  serverMap(store: ProjectStore, id: BuildId): string | null {
+    const path = join(store.paths.appBuilds, id, serverMapFile)
     return existsSync(path) ? readFileSync(path, 'utf8') : null
   },
 

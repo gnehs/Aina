@@ -4,6 +4,16 @@
  */
 import type { NodeId } from '../core/ids'
 
+/**
+ * The bundled program is one ES module, to be loaded from a file named `server.js`, so that places in what
+ * it says read `server.js:line:column` and aina can turn them into the source's. Its default export has
+ * `fetch`, `scheduled` or both, as a Worker's: `(request, env, ctx)` and `(controller, env, ctx)`, with the
+ * standard `Request` and `Response` and `ctx.waitUntil`. A program with neither throws while it is loaded.
+ * What the handlers are given as `env` is the run's `Env` below as it is: the program makes `env.database()`
+ * and the rest out of it itself (sdk/src/backend.ts). The global `fetch` of the source is already replaced
+ * in the program by one that says to declare a connection, so the runner's own is left alone.
+ */
+
 /** SHA-256 of the bundled program, in hex: two versions with the same program are the same code. */
 export type CodeId = string
 
@@ -42,7 +52,10 @@ export type BackendAnswer = {
 
 /** What a program asks of aina through its own socket, while one of its runs is open. */
 export type EnvCall =
-  /** One of aina's own actions, as the app's page would call it. */
+  /**
+   * One of aina's own actions, as the app's page would call it. The answer's `value` is what the page is
+   * answered: `{ value, change? }`. The name `me` asks who the run is for, as the page's `_aina/me` does.
+   */
   | { readonly kind: 'action'; readonly name: string; readonly input: unknown }
   /** `env.<connection>.fetch(path, init)`. */
   | {

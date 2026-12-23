@@ -94,3 +94,47 @@ export function fileAddress(file: string, version = 0): string {
   addresses.set(name, { url, until })
   return url
 }
+
+/** `/api/…` as the server will be asked for it, without the app's own address. */
+function backendPath(path: string): string {
+  const url = new URL(path, 'http://app.invalid')
+  if (url.host !== 'app.invalid' || !(url.pathname === '/api' || url.pathname.startsWith('/api/'))) {
+    throw new TypeError(`api() 的路徑要是 /api/ 開頭，例如 '/api/albums'，不是 '${path}'`)
+  }
+  return `${url.pathname.slice(1)}${url.search}`
+}
+
+/**
+ * The app's own server. Aina's word that the token is out of date is told apart from whatever the program
+ * answers by the header only Aina can set.
+ */
+export async function askBackend(path: string, init: RequestInit = {}): Promise<Response> {
+  const url = `${base}${backendPath(path)}`
+  const send = () => {
+    const headers = new Headers(init.headers)
+    headers.set('authorization', `Bearer ${keys.token}`)
+    return fetch(url, { ...init, headers })
+  }
+  if (changing || performance.now() > expiresAt - 60_000) await renew()
+  const used = keys.token
+  const res = await send()
+  if (res.headers.get('x-aina-error') !== 'unauthenticated') return res
+  if (used === keys.token) await renew()
+  const second = await send()
+  if (second.headers.get('x-aina-error') === 'unauthenticated') again()
+  return second
+}
+
+/** An address a picture can use: signed by the page, like a file's, and the same for half an hour. */
+export function apiAddress(path: string): string {
+  const now = Date.now() + ahead
+  const wanted = backendPath(path)
+  const name = `api ${wanted}`
+  const had = addresses.get(name)
+  if (had && had.until - now > hour / 2) return had.url
+  const until = Math.floor(now + hour - 60_000)
+  const mac = hmac(keys.fileKey, `api /${wanted}/${until}`)
+  const url = `${base}${wanted}${wanted.includes('?') ? '&' : '?'}_aina=${keys.page}.${until}.${mac}`
+  addresses.set(name, { url, until })
+  return url
+}

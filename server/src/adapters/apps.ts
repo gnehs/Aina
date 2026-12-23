@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import type { Backends } from '../actions/backends'
 import { type ActionDef, mutates } from '../actions/define'
 import type { Files } from '../actions/files'
 import type { Invoke, VisitorInvoke } from '../actions/invoke'
@@ -17,6 +18,7 @@ import type { BuildId } from '../core/ids'
 import { FileIdSchema, z } from '../core/schema'
 import { text } from '../core/text'
 import type { Registry } from '../registry'
+import { backendMethods, createBackendRoute, platformFailure } from './app-backend'
 import { appPolicy, framePolicy, inertPolicy, noticePolicy, type Policy, platformFiles } from './app-policy'
 import { withinBodyLimit } from './body'
 import { createFileRoutes, fileNotFound, fileResponse } from './files'
@@ -144,6 +146,7 @@ export function createAppSite(deps: {
   guestBudget: GuestBudget
   registry: Registry
   files: Files['web']
+  backends: Backends
   dev: Pick<DevServers, 'there' | 'get' | 'listen'>
   /** The address the tabs of agents are at. */
   siteUrl: () => string
@@ -153,6 +156,7 @@ export function createAppSite(deps: {
   const { apps, pages } = deps
   const { web } = apps
   const uploads = createFileRoutes(deps)
+  const backend = createBackendRoute(deps)
 
   type Ask = {
     readonly request: Request
@@ -445,6 +449,8 @@ export function createAppSite(deps: {
       return inert(new Response(null, { status: 308, headers: { location, 'cache-control': 'no-store' } }))
     }
     const ask = { request, url, place, path: rest, origin, who }
+    // Reserved for the app's server (decision 26), whether or not it has one.
+    if (rest === 'api' || rest.startsWith('api/')) return server(ask)
     if (!rest.startsWith(own)) return get ? document(ask) : nothing()
     if (request.method === 'OPTIONS') {
       const headers = {
@@ -460,6 +466,31 @@ export function createAppSite(deps: {
     const from = request.headers.get('origin')
     if (from !== null && from !== 'null') return inert(failure('bad_origin', t.http.badOrigin, 403))
     return inert(shared(await (place.at.kind === 'link' ? visitorService(ask) : service(ask))))
+  }
+
+  /**
+   * A request to the app's server. Every answer goes out with the words the app's page is held by, so
+   * nothing it says can run with Aina's own origin, and a page with no origin of its own can still show it.
+   */
+  async function server({ request, url, place, path, origin, who }: Ask): Promise<Answer> {
+    const app = appPolicy({ origin, base: pathOf(place) }, [], deps.siteHosts())
+    const held = (body: Response): Answer => ({
+      body,
+      policy: { ...inertPolicy, 'content-security-policy': app['content-security-policy'] ?? '' },
+    })
+    if (request.method === 'OPTIONS') {
+      const headers = {
+        'access-control-allow-methods': backendMethods.join(', '),
+        'access-control-allow-headers': request.headers.get('access-control-request-headers') ?? 'authorization',
+        'access-control-max-age': '600',
+      }
+      return held(shared(new Response(null, { status: 204, headers })))
+    }
+    const site = request.headers.get('sec-fetch-site')
+    if (site === 'same-origin' || site === 'same-site') return nothing()
+    const from = request.headers.get('origin')
+    if (from !== null && from !== 'null') return held(platformFailure('bad_origin', t.http.badOrigin, 403))
+    return held(shared(await backend({ request, url, place, path, trial: who.trial })))
   }
 
   /** An address no app could have is answered like one that nobody has. */

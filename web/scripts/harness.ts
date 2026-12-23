@@ -18,9 +18,15 @@ export function assert(cond: unknown, message: string): asserts cond {
 }
 
 export type Server = { proc: ChildProcess; log: () => string; ready: Promise<void> }
-/** `root` is the checkout to run; this one if left out. */
-export function startServer(dataDir: string, port: number, extra: Record<string, string>, root = REPO): Server {
-  const proc = spawn('bun', ['server/src/main.ts'], {
+/** `root` is the checkout to run; this one if left out. `entry`: a test server in place of the real one. */
+export function startServer(
+  dataDir: string,
+  port: number,
+  extra: Record<string, string>,
+  root = REPO,
+  entry = 'server/src/main.ts',
+): Server {
+  const proc = spawn('bun', [entry], {
     cwd: root,
     env: {
       ...process.env,

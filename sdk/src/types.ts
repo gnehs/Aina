@@ -267,6 +267,20 @@ export interface Sdk {
    * 圖片、影片、聲音和 PDF 會直接顯示，其他的（包括 SVG 和 HTML）一律下載。網址會過期，要用時再呼叫，不要存起來。
    */
   fileUrl(file: { id: string; version?: number }, options?: { download?: boolean }): string
+  /**
+   * 呼叫這個 APP 自己的後端（apps/<名稱>/server/index.ts），回傳標準的 Response。path 是 /api/ 開頭的路徑，
+   * 例如 api('/api/albums?page=2')。沒有 cookie；送給後端的標頭只留 accept、accept-language、content-type、range 和 if- 開頭的幾個，
+   * 其他要傳的東西放在查詢字串或內容裡。內容最多 4 MB。
+   * 回應帶 x-aina-error 標頭時是平台回的，不是你的後端：updated（APP 換版了，請人重新整理）、busy、timeout、
+   * crashed、threw（後端丟出錯誤，預覽時訊息裡有原始碼的行號）、unavailable、not_found。
+   * 內容是 { ok: false, error: { code, message } }，message 可以直接顯示。
+   */
+  api(path: string, init?: RequestInit): Promise<Response>
+  /**
+   * 後端某個 GET 路徑的網址，直接放進 <img src>、<video src> 或 <a href>，例如 apiUrl('/api/photos/1')。
+   * 只能用在 GET 和 HEAD。網址會過期，要用時再呼叫，不要存起來。
+   */
+  apiUrl(path: string): string
   /** 任何一個節點有變、被刪除或還原，就呼叫一次。 */
   watch(ids: NodeId[], onChange: () => void): () => void
   /** React hook：查一張表，資料有變時自動更新。只給編號就是資料庫的第一張表。 */
@@ -274,3 +288,53 @@ export interface Sdk {
   /** React hook：這個 APP 自己的檔案，有變時自動更新。 */
   useFiles(options?: ListOptions): FilesState
 }
+
+/**
+ * 後端寫在 apps/<名稱>/server/index.ts，有這個檔案就有後端。寫法和 Cloudflare Workers 一樣：
+ *
+ *   import type { Backend } from '@aina/sdk'
+ *
+ *   export default {
+ *     async fetch(request, env, ctx) {
+ *       const { pathname } = new URL(request.url)
+ *       if (pathname === '/api/count') return Response.json({ rows: (await env.database('nd_…').query()).total })
+ *       return new Response('not found', { status: 404 })
+ *     },
+ *   } satisfies Backend
+ *
+ * 每個請求都當成第一次執行：全域變數和暫存檔隨時會消失，要留的寫進資料庫。回應之後還要做的事放進 ctx.waitUntil()。
+ * 沒有網路，全域的 fetch 不能用。後端看到的路徑沒有 /app/<名稱>，一定是 /api/ 開頭。
+ * 只轉譯和打包，不做型別檢查。import '@aina/sdk' 只有型別、links 和 newRowId；要問 Aina 的事都用 env。
+ * GET 和 HEAD 的請求只能讀資料，要寫入就用 POST、PUT、PATCH 或 DELETE。預覽版只能讀。
+ */
+export type Backend = {
+  fetch?(request: Request, env: Env, ctx: ExecutionContext): Response | Promise<Response>
+  scheduled?(controller: ScheduledController, env: Env, ctx: ExecutionContext): void | Promise<void>
+}
+export type ExecutionContext = {
+  /** 回應結束或對方離開之後，還可以做最多 30 秒。 */
+  waitUntil(work: Promise<unknown>): void
+}
+export type ScheduledController = { readonly cron: string; readonly scheduledTime: number }
+export type BackendTable = Omit<Table, 'watch'>
+export type BackendDatabase = BackendTable & {
+  table(name: string): BackendTable
+  tables(): Promise<TableInfo[]>
+  writeTables(writes: (TableWrite & { table: string })[], options?: WriteOptions): Promise<{ rowIds: string[] }[]>
+}
+/** 和前端 SDK 同名的函式做同一件事。權限是打開 APP 的那個人，範圍是 aina.json 宣告的節點。 */
+export type BackendData = {
+  me(): Promise<Me>
+  database(id: NodeId): BackendDatabase
+  sql: Sdk['sql']
+  readDoc: Sdk['readDoc']
+  readSheet: Sdk['readSheet']
+  sheetTabs: Sdk['sheetTabs']
+  writeSheet: Sdk['writeSheet']
+  /** aina.json 要有 "files": true。 */
+  listFiles: Sdk['listFiles']
+}
+/** aina.json 的 connect 裡宣告的一個外部網站。path 只寫路徑，金鑰由 Aina 加上。 */
+export type Connection = { fetch(path: string, init?: RequestInit): Promise<Response> }
+/** env.<連接名稱> 就是那個 Connection。 */
+export type Env = BackendData & { readonly [connection: string]: Connection }

@@ -390,6 +390,7 @@ export const text = {
       `收到經過反向代理的請求（連線來自 ${address}），但沒有設定反向代理（設定 → 網址和代理，或環境變數 AINA_TRUSTED_PROXIES）。在設定之前，登入的位址限制不會使用這個位址，登入裝置清單也不顯示位址。`,
     browserStopFailed: '關閉瀏覽器時出錯',
     terminalStopFailed: '關閉終端機時出錯',
+    backendStopFailed: '停掉 APP 後端的程序時失敗：',
     settingsNotRead: '讀不到剛才改的設定，下一秒再試',
     sweepFailed: '清除逾期的上傳失敗',
     automationFailed: '自動化這一輪沒有跑完，下一秒再試',
@@ -1289,6 +1290,29 @@ export const text = {
     },
   },
   apps: {
+    /** The server side of apps (docs/decisions/28). */
+    backend: {
+      noTerminal: '這台 Aina 沒有開終端機服務，後端不會執行',
+      notConnected: '這個連接還沒有設定好',
+      /** A build or a publish that could not try the program out. `detail` is what was said while loading. */
+      load: (detail: string) => `後端載入時出錯：${detail}`,
+      busy: '執行後端的地方現在很忙，過一會兒重新打開這一頁會再試一次',
+      noDefault: 'server/index.ts 要 export default { async fetch(request, env, ctx) { … } }',
+      pageOnly: (name: string) => `後端不能引用 ${name}，那是畫面用的。@aina/sdk 在後端只有型別、links 和 newRowId`,
+      fileType: (ext: string) => `後端不能引用 ${ext} 檔案。圖片和樣式放在 src/，由畫面引用`,
+      /** `id`: what the server's log has beside what really went wrong. */
+      broke: (id: string) => `後端發生錯誤（編號 ${id}）`,
+      broken: (detail: string) => `後端發生錯誤：${detail}`,
+      timeout: '後端太久沒有回應',
+      full: '現在用這個 APP 的人太多了，請過一會兒再試',
+      updated: 'APP 有新版本了，請重新整理',
+      tooLarge: '送給後端的內容超過 4 MB',
+      badAnswer: '後端回了一個不能用的回應',
+      badRedirect: '後端只能轉址到自己這個 APP 裡面',
+      readOnly: 'GET 和 HEAD 的請求只能讀，要寫入或送出就用 POST、PUT、PATCH 或 DELETE',
+      agentReads: 'AI 夥伴和預覽版只能向外部網站送 GET 和 HEAD',
+      tooManyOut: (most: number) => `一次執行最多 ${most} 個往外的請求`,
+    },
     actions: {
       preview: '網頁用：專案首頁卡片上 APP 上線版的畫面，以本人的身分拍。',
       get: '讀取一個 APP 節點：程式要推到哪個 git repo 的哪個資料夾、怎麼寫、最近一次建置的結果和錯誤、APP 執行時的錯誤、目前上線的是哪一版。寫程式之前和 git push 之後都用它。要新增 APP，先用 create_node 建立 kind 是 app 的節點',

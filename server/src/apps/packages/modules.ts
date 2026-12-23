@@ -67,7 +67,8 @@ const jsonIn = (bytes: Uint8Array | undefined): Manifest => {
 }
 const nowhere = (why: string): Found => ({ in: 'nowhere', why })
 
-export function openModules(plan: Plan, tarballs: Readonly<Record<string, string>>) {
+/** `server`: for the program of an app's server, which runs in Bun: no `browser` maps, Node's own modules stay. */
+export function openModules(plan: Plan, tarballs: Readonly<Record<string, string>>, target: 'browser' | 'server') {
   const nodes = new Map(plan.nodes)
   const locks = new Map<string, Locked>(plan.packages.map((p) => [p.id, p]))
   const declared = new Map(plan.declared.map(([dir, deps]) => [dir, new Map(deps)]))
@@ -123,7 +124,7 @@ export function openModules(plan: Plan, tarballs: Readonly<Record<string, string
   function inFolder(pkg: Opened, dir: string, manifest: Manifest, asked: Asked): string | undefined {
     const fields =
       asked === 'css' ? ['style'] : asked === 'require' ? ['browser', 'main', 'module'] : ['browser', 'module', 'main']
-    for (const field of fields) {
+    for (const field of target === 'server' ? fields.filter((f) => f !== 'browser') : fields) {
       const entry = manifest[field as keyof Manifest]
       if (typeof entry !== 'string') continue
       const path = posix.join(dir, entry)
@@ -141,7 +142,7 @@ export function openModules(plan: Plan, tarballs: Readonly<Record<string, string
   }
 
   /** What the `browser` map of a package puts in the place of a file or another package. */
-  const browserMap = ({ browser }: Manifest) => (isRecord(browser) ? browser : undefined)
+  const browserMap = ({ browser }: Manifest) => (target === 'browser' && isRecord(browser) ? browser : undefined)
   function swapped(map: Record<string, unknown>, name: string): string | false | undefined {
     const to = Object.hasOwn(map, name) ? map[name] : undefined
     return to === false || typeof to === 'string' ? to : undefined
@@ -177,9 +178,14 @@ export function openModules(plan: Plan, tarballs: Readonly<Record<string, string
   }
 
   const conditions = (asked: Asked) => ({
-    browser: true,
+    browser: target === 'browser',
     require: asked === 'require',
-    conditions: ['module', 'production', ...(asked === 'css' ? ['style'] : [])],
+    conditions: [
+      ...(target === 'server' ? ['bun'] : []),
+      'module',
+      'production',
+      ...(asked === 'css' ? ['style'] : []),
+    ],
   })
 
   /** A package from outside it: by its `exports` when it has them, and by its files when not. */

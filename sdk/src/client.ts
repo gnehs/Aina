@@ -1,26 +1,14 @@
 import type { ActionContract, ChangeReceipt } from '../../server/src/registry'
+import { ApiError, type Failure } from './api-error'
 import { request } from './host'
-import type { AinaError, ErrorCode } from './types'
+
+export { ApiError, toAinaError } from './api-error'
 
 type Name = keyof ActionContract
 /** The server fills in the project: an app belongs to exactly one. */
 type InputOf<A extends Name> = Omit<ActionContract[A]['input'], 'projectId'>
-type Failure = { code: ErrorCode; message: string; issues?: { path: string; message: string }[] }
 type Done<T> = { ok: true; value: T; change?: ChangeReceipt }
 type Wire<T> = Done<T> | { ok: false; error: Failure }
-
-export class ApiError extends Error implements AinaError {
-  readonly code: ErrorCode
-  readonly issues: { path: string; message: string }[]
-  constructor(failure: Failure) {
-    super(failure.message)
-    this.name = 'AinaError'
-    this.code = failure.code
-    this.issues = failure.issues ?? []
-  }
-}
-export const toAinaError = (e: unknown): AinaError =>
-  e instanceof ApiError ? e : new ApiError({ code: 'internal', message: e instanceof Error ? e.message : String(e) })
 
 const offline = { code: 'offline', message: '連不上 Aina，請檢查網路後再試' }
 

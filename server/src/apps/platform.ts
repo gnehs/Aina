@@ -14,6 +14,13 @@ export const reactRoot = join(sdkRoot, 'node_modules')
 export const platformFolders = [sdkRoot, uiRoot, packages, join(root, 'node_modules')]
 
 export const esbuildWasm = join(packages, 'esbuild-wasm/esbuild.wasm')
+/**
+ * For the program of an app's server: what stands around it, what `@aina/sdk` is there, and what the global
+ * `fetch` is, since there is no network to reach with it.
+ */
+export const serverStart = realpathSync(join(sdk, 'backend.ts'))
+export const serverSdk = realpathSync(join(sdk, 'backend-sdk.ts'))
+export const noFetch = realpathSync(join(sdk, 'backend-fetch.ts'))
 /** What every app's page runs before the app. */
 export const pageStart = realpathSync(join(sdk, 'page.ts'))
 /** Aina's own icons, and the module of @aina/ui that a build fills in with the ones an app draws. */

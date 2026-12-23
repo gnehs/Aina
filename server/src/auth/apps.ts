@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { mintSession, type Session } from '../core/actor'
 import { type AppPlace, pathOf } from '../core/app-places'
-import type { AppScope, VisitorScope } from '../core/apps'
+import type { AppScope, ServerCaller, VisitorScope } from '../core/apps'
 import type { BuildId, LoginId, NodeId, ProjectId, UserId } from '../core/ids'
 import { type AppVisitor, mintVisitor } from '../core/visitor'
 import type { AinaDb } from '../store/aina-db'
@@ -94,6 +94,9 @@ export type PageKeys = {
 /** An address of one file: who may read it is the page's business, which file and until when is signed. */
 export const fileSignature = (fileKey: string, file: string, version: number, until: number) =>
   createHmac('sha256', fileKey).update(`${file}/${version}/${until}`).digest('base64url')
+/** The address of one GET of the app's server: which path and query, and until when (sdk/src/host.ts). */
+export const apiSignature = (fileKey: string, path: string, until: number) =>
+  createHmac('sha256', fileKey).update(`api ${path}/${until}`).digest('base64url')
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
 /**
@@ -161,6 +164,23 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
     return { by: 'member', session, app }
   }
 
+  function caller(page: Page, place: AppPlace, tab: Tab | null): ServerCaller | null {
+    const { holder, build, base } = page
+    if (holder.kind === 'link' || build === null || base !== pathOf(place)) return null
+    if (!memberOf(holder, tab)) return null
+    page.usedAt = time()
+    return {
+      build,
+      enter(resolve) {
+        const who = memberOf(holder, tab)
+        const app = who && resolve(who)
+        return who && app
+          ? { app, session: mintSession(who.actor, { kind: 'app', appId: app.nodeId }, app.scope) }
+          : null
+      },
+    }
+  }
+
   function hold(held: Held, lastsMs = Number.POSITIVE_INFINITY): { keys: PageKeys; program: string } {
     tidy(held)
     const page: Page = {
@@ -220,6 +240,26 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
       let present = 0
       for (const p of pages.values()) if (theSame(held, p) && time() - p.usedAt < pageLimits.presentMs) present++
       return present < pageLimits.visitors ? hold(held) : null
+    },
+
+    /** A request to the app's server with the page's token. null: no such page, or not a person's or an agent's. */
+    serverCaller(token: string, place: AppPlace, tab: Tab | null): ServerCaller | null {
+      const page = byToken.get(token)
+      if (!page || !current(page, token) || time() >= Math.min(page.expiresAt, page.endsAt)) return null
+      return caller(page, place, tab)
+    },
+
+    /** The same by the signed address of a GET, which is what a picture can use. */
+    signedCaller(
+      at: { page: string; until: number; mac: string; path: string },
+      place: AppPlace,
+      tab: Tab | null,
+    ): ServerCaller | null {
+      const page = pages.get(at.page)
+      if (!page || time() >= at.until || at.until > time() + pageLimits.fileMs) return null
+      if (!same(at.mac, apiSignature(page.fileKey, at.path, at.until))) return null
+      if (time() - page.usedAt > pageLimits.idleMs || time() >= page.endsAt) return null
+      return caller(page, place, tab)
     },
 
     /** The token a page sends with a request → their Session narrowed to this app, or a visitor. */

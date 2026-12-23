@@ -1,0 +1,80 @@
+/**
+ * What stands between the program of an app's server and whatever runs it (server/src/backend/contract.ts).
+ * A build puts it around `server/index.ts`, so the runner only has to pass calls on: `env.database()` and
+ * the rest are made here, in the program's own process, one for each request.
+ */
+import type { Env as Channel, EnvAnswer } from '../../server/src/backend/contract'
+import { ApiError } from './api-error'
+import type { Call } from './basis'
+import { createData } from './data'
+import type { Backend, Env, Me } from './types'
+
+/** For a call nobody can stop: the run's own end does. */
+const never = new AbortController().signal
+
+function envOf(channel: Channel): Env {
+  const ask = async (name: string, input: unknown): Promise<unknown> => {
+    const answer = await channel({ kind: 'action', name, input }, never)
+    if (answer.kind !== 'value') throw failureOf(answer)
+    return answer.value
+  }
+  const { database, sql, readDoc, readSheet, sheetTabs, writeSheet, listFiles } = createData(ask as Call)
+  const own: Record<string, unknown> = {
+    database,
+    sql,
+    readDoc,
+    readSheet,
+    sheetTabs,
+    writeSheet,
+    listFiles,
+    me: async () => ((await ask('me', {})) as { value: Me }).value,
+  }
+  const connection = (name: string) => ({
+    async fetch(path: string, init?: RequestInit): Promise<Response> {
+      // A Request reads the method, the headers and the body the way fetch would.
+      const read = new Request('http://app.invalid/', init)
+      const body = init?.body == null ? null : new Uint8Array(await read.arrayBuffer())
+      const sent = [...read.headers]
+      const call = { kind: 'connect' as const, connection: name, method: read.method, path, headers: sent, body }
+      const answer = await channel(call, init?.signal ?? never)
+      if (answer.kind !== 'response') throw failureOf(answer)
+      const bodiless = answer.status === 204 || answer.status === 205 || answer.status === 304
+      const headers = answer.headers.map(([n, v]): [string, string] => [n, v])
+      return new Response(bodiless ? null : answer.body, { status: answer.status, headers })
+    },
+  })
+  return new Proxy(own, {
+    get(target, name) {
+      // `then`: what returns `env` from an async function must get it back, and not wait for it.
+      if (typeof name !== 'string' || name === 'then') return undefined
+      return Object.hasOwn(target, name) ? target[name] : connection(name)
+    },
+  }) as unknown as Env
+}
+
+const failureOf = (answer: EnvAnswer) =>
+  new ApiError(
+    answer.kind === 'failed'
+      ? { code: answer.code, message: answer.message }
+      : { code: 'internal', message: 'Aina 回了看不懂的東西' },
+  )
+
+/** `app`: what `server/index.ts` exports by default. */
+export function serveBackend(app: unknown) {
+  const handlers = (typeof app === 'object' && app !== null ? app : {}) as Partial<Backend>
+  const { fetch, scheduled } = handlers
+  if (typeof fetch !== 'function' && typeof scheduled !== 'function') {
+    throw new Error('server/index.ts 要 export default { async fetch(request, env, ctx) { … } }')
+  }
+  type Ctx = Parameters<NonNullable<Backend['fetch']>>[2]
+  type Controller = Parameters<NonNullable<Backend['scheduled']>>[0]
+  return {
+    ...(typeof fetch === 'function' && {
+      fetch: (request: Request, channel: Channel, ctx: Ctx) => fetch.call(app, request, envOf(channel), ctx),
+    }),
+    ...(typeof scheduled === 'function' && {
+      scheduled: (controller: Controller, channel: Channel, ctx: Ctx) =>
+        scheduled.call(app, controller, envOf(channel), ctx),
+    }),
+  }
+}

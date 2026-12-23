@@ -45,6 +45,7 @@ import { createAppAccess } from './app-access'
 import { createAppSites } from './app-sites'
 import type { Automation } from './automation'
 import type { Avatars } from './avatars'
+import type { Backends } from './backends'
 import type { Browser } from './browser'
 import type { Deletion } from './deletion'
 import type { Exports } from './exports'
@@ -112,6 +113,7 @@ export type ServiceDeps = {
   readonly files: Files['project']
   readonly exports: Exports['project']
   readonly apps: Apps['project']
+  readonly backends: Pick<Backends, 'stopProject'>
   readonly browser: Browser
   readonly terminal: Terminal
   readonly addresses: Addresses
@@ -223,7 +225,10 @@ export function createServices(deps: ServiceDeps) {
   const setLifecycle = (id: ProjectId, to: ProjectLifecycle, event: ChangeRecord) =>
     aina.transaction(() => {
       aina.setLifecycle(id, to, event)
-      if (to === 'retired') deps.automation.archived(id)
+      if (to === 'retired') {
+        deps.automation.archived(id)
+        deps.backends.stopProject(id)
+      }
     })
 
   const lifecycle = {
@@ -848,6 +853,8 @@ export function createServices(deps: ServiceDeps) {
     /** What runs by itself waits afterwards for a person to start it again: it may have acted already. */
     rewind(h: Handle<'manage', 'owner'>, meta: WriteMeta, id: RestorePointId) {
       const startAgain = deps.automation.rewinding(h.project.id)
+      // The data goes back under whatever a program has in memory.
+      deps.backends.stopProject(h.project.id)
       try {
         return snapshots.rewind(h, meta, id)
       } catch (e) {
