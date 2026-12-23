@@ -19,7 +19,7 @@ const uploadsOf = (w: World, projectId: string) => {
   const dir = join(w.dir, 'projects', projectId, 'uploads')
   return existsSync(dir) ? readdirSync(dir) : []
 }
-type Link = { url: string; expiresAt: string; curl: string }
+type Link = { url: string; expiresAt: string; curl?: string }
 const uploadLink = (w: World, who: TestUser, projectId: string, input: object) =>
   w.ok<Link>(who.session, 'files.upload_url', { projectId, ...input })
 const downloadLink = (w: World, who: TestUser, projectId: string, fileId: string) =>
@@ -208,13 +208,39 @@ test('a file name cannot break out of the Content-Disposition header', () => {
   expect(parseRange('items=0-1', 10)).toBeNull()
 })
 
+test('the tools that hand out an address have it once in an answer, in a curl command only when asked', async () => {
+  const { w, ann, projectId, files } = await setup()
+  const mcp = await w.mcp(w.agentSession(w.agent(ann, 'Rakazo')))
+  const fileId = (await files.upload('a.txt', '內容')).id
+  const { id: nodeId } = await w.ok<{ id: string }>(ann.session, 'tree.create_node', {
+    projectId,
+    basis: await files.basis(),
+    parentId: null,
+    kind: 'doc',
+    title: '筆記',
+  })
+  for (const [tool, input, secret] of [
+    ['create_upload_url', { name: 'b.txt', reason: '試' }, /\/api\/files\/put\/[^"' ]+/g],
+    ['get_download_url', { fileId }, /\/api\/files\/get\/[^"' ]+/g],
+    ['export_node', { nodeId, format: 'md' }, /\/api\/exports\/get\/[^"' ]+/g],
+  ] as const) {
+    const plain = (await mcp.call(tool, { projectId, ...input })).text
+    expect([tool, plain.match(secret)?.length, plain.includes('curl -')]).toEqual([tool, 1, false])
+    const asked = (await mcp.call(tool, { projectId, ...input, curl: true })).text
+    const { value } = JSON.parse(asked) as { value: Partial<Link> }
+    expect([tool, asked.match(secret)?.length, value.url]).toEqual([tool, 1, undefined])
+    expect(value.curl).toContain('curl ')
+  }
+  await mcp.close()
+  w.close()
+})
+
 test('an agent uploads with nothing but curl’s request, once, to the one name the link is for', async () => {
   const { w, ann, projectId, files } = await setup()
   const agent = w.agent(ann, 'Rakazo')
   const mcp = await w.mcp(w.agentSession(agent))
   const made = await mcp.call('create_upload_url', { projectId, folder: '報告', name: '七月.txt', reason: '月報' })
   const { value } = JSON.parse(made.text) as { value: Link }
-  expect(value.curl).toContain(value.url)
   const put = (url: string, body: string) => files.curl(url, { method: 'PUT', body })
   expect((await put(value.url, '內容')).status).toBe(200)
   expect((await files.list()).files).toMatchObject([
@@ -258,7 +284,13 @@ case "$1 $2 $4" in "-fsS -o http"*) printf downloaded > "$3" ;; *) exit 2 ;; esa
     return { exit: r.exitCode, said: r.stderr.toString().trim() }
   }
   const command = async (name: string) =>
-    (await downloadLink(w, ann, projectId, (await files.upload(name, name)).id)).curl
+    (
+      await w.ok<Link>(ann.session, 'files.download_url', {
+        projectId,
+        fileId: (await files.upload(name, name)).id,
+        curl: true,
+      })
+    ).curl ?? ''
   writeFileSync(join(dir, '.zshrc'), 'mine')
   symlinkSync(join(dir, 'elsewhere'), join(dir, 'CLAUDE.md'))
   for (const taken of ['.zshrc', 'CLAUDE.md']) {
