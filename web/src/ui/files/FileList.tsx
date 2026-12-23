@@ -218,6 +218,7 @@ export function FileList(props: ListProps) {
                   {...props}
                   row={row}
                   who={who}
+                  narrow={narrow}
                   index={index}
                   top={index * rowHeight}
                   height={rowHeight}
@@ -299,6 +300,7 @@ function Header({
 function FileRowView({
   row,
   who,
+  narrow,
   apps,
   index,
   top,
@@ -317,6 +319,7 @@ function FileRowView({
 }: ListProps & {
   row: Row
   who: boolean
+  narrow: boolean
   index: number
   top: number
   height: number
@@ -406,8 +409,11 @@ function FileRowView({
               ) : null}
             </span>
           )}
-          {file && flat ? <span className="files-where">{file.folder || text.files.top}</span> : null}
+          {file && flat ? (
+            <span className={narrow ? 'visually-hidden' : 'files-where'}>{file.folder || text.files.top}</span>
+          ) : null}
           <span className="files-sub" aria-hidden="true">
+            {file && flat ? `${file.folder || text.files.top} · ` : ''}
             {count ?? size}
             {at ? ` · ${relativeTime(at)}` : ''}
           </span>
