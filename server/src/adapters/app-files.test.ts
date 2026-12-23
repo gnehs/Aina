@@ -377,6 +377,9 @@ describe('the folder follows the app', () => {
     expect([await paths(files), await marks()]).toEqual([['相片牆/一.txt'], []])
     await node('tree.restore_node')
     expect(await marks()).toHaveLength(1)
+    // Restored, it is open to nobody else until its owner says so again.
+    expect((await visitor(s, s.world.login(bo.id)).open(app.url)).status).toBe(404)
+    await openTo(s.world, ann, project, app.id, 'members')
     expect(await (await using(bo, app.url)).list()).toEqual(['一.txt'])
   })
 
