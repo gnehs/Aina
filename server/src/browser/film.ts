@@ -6,6 +6,7 @@
  * Nothing depends on it: null sends the JPEG instead.
  */
 import { type ChildProcess, spawn } from 'node:child_process'
+import { shownInOrder } from './sps'
 
 export type FilmPicture = { readonly key: boolean; readonly body: Buffer }
 type Film = {
@@ -41,7 +42,8 @@ export function createFilms(exe: string, log: (message: string) => void) {
         const end = 5 + read.readUInt32LE(0)
         const body = Buffer.from(read.subarray(5, end))
         made ||= body.length > 0
-        film.waiting.shift()?.(body.length ? { key: read[4] === 1, body } : null)
+        const key = read[4] === 1
+        film.waiting.shift()?.(body.length ? { key, body: key ? shownInOrder(body) : body } : null)
         read = read.subarray(end)
       }
     })

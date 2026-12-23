@@ -23,7 +23,7 @@ export class Film {
   constructor(
     private readonly show: (head: FrameHead, picture: VideoFrame) => void,
     /** It cannot go on. Nothing more is shown. */
-    private readonly failed: () => void,
+    private readonly over: (why: 'stuck' | 'failed') => void,
   ) {}
 
   add(head: FrameHead, data: Uint8Array<ArrayBuffer>) {
@@ -34,9 +34,9 @@ export class Film {
       this.decoder.decode(
         new EncodedVideoChunk({ type: head.film === 'key' ? 'key' : 'delta', timestamp: this.at++, data }),
       )
-      this.timer ??= setTimeout(this.fail, stuckMs)
+      this.timer ??= setTimeout(this.stuck, stuckMs)
     } catch {
-      this.fail()
+      this.end('failed')
     }
   }
 
@@ -55,18 +55,19 @@ export class Film {
         const head = this.decoder === decoder ? this.heads.shift() : undefined
         if (head) {
           clearTimeout(this.timer)
-          this.timer = this.heads.length ? setTimeout(this.fail, stuckMs) : undefined
+          this.timer = this.heads.length ? setTimeout(this.stuck, stuckMs) : undefined
           this.show(head, picture)
         }
         picture.close()
       },
-      error: () => this.decoder === decoder && this.fail(),
+      error: () => this.decoder === decoder && this.end('failed'),
     })
     decoder.configure(config)
     this.decoder = decoder
   }
-  private readonly fail = () => {
+  private readonly stuck = () => this.end('stuck')
+  private end(why: 'stuck' | 'failed') {
     this.close()
-    this.failed()
+    this.over(why)
   }
 }

@@ -76,6 +76,7 @@ const want = z.discriminatedUnion('kind', [
 ])
 const browserCommand = z.discriminatedUnion('type', [
   z.object({ type: z.literal('watch'), tab: z.string().max(16).nullable(), film: z.boolean().optional() }),
+  z.object({ type: z.literal('film_over'), why: z.enum(['stuck', 'failed']) }),
   z.object({ type: z.literal('drawn') }),
   z.object({ type: z.literal('input'), input }),
   z.object({

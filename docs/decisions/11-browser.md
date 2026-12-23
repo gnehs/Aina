@@ -168,6 +168,8 @@ CDP 截圖串流夠快，不需要 VNC 或 WebRTC。
   - **自己寫的小程式（`deploy/h264.c`），不用 `ffmpeg` 指令。** `ffmpeg` 會扣住最後一張，等下一張來才放行，靜止的網頁就停在前一格。小程式直接呼叫同一套 libavcodec，一張進、一張出。
   - **每個觀看的人一個編碼器，跟不上時在編碼之前丟圖。** 每張只記和前一張的差別，編好以後就不能丟。影片每張小，所以同時最多三張在路上，JPEG 維持一張。
   - **做不到就傳 JPEG。** 沒有 NVIDIA、編碼器開不了、畫面超過顯示卡的上限（H.264 是 4096 寬）、瀏覽器解不出來，都一樣。用 HTTP 打開的 Aina 沒有 WebCodecs，也是傳 JPEG。
+  - **在檔頭補上「畫面照順序顯示」（2026-12-24）。** NVENC 編出來的檔頭沒有寫這件事（`bitstream_restriction`），硬體解碼器就先等更多張才顯示，而 Aina 送了三張就等它顯示，兩邊互等到逾時，5060 Ti 配 Mac 的 Chrome 每次都退回 JPEG。x264 會寫，所以用它代替顯示卡測不出來。拿掉 x264 的這一段就能重現：Mac 的 Chrome 2.5 秒內一張都沒出來，補回去後 15 ms 內三張全出。`browser/sps.ts` 只改關鍵畫面的檔頭。沒有改用軟體解碼，那要用觀看裝置的 CPU。
+  - **觀看端放棄時也留紀錄。** 原本只有編碼失敗會記，播不出來時看起來一切正常，只是沒有省到流量。
   - **不用 H.265。** 能不能播要看每個人的瀏覽器和硬體。
   - **只有 `browser-gpu` 映像變大**，下載多約 26 MB（libavcodec 和它要的編碼庫，arm64 上算的）。
 - **看 Chromium 自己的回報，不看旗標。** 啟動後問 `SystemInfo.getInfo`，`gpu_compositing` 是 `enabled` 才算用上，之後每 5 秒再看一次。結果寫進伺服器紀錄，管理員設定也看得到。
@@ -187,7 +189,7 @@ CDP 截圖串流夠快，不需要 VNC 或 WebRTC。
 
 **驗證過的（2026-12-22，arm64、Ubuntu 24.04、Docker 29.5，`apparmor_restrict_unprivileged_userns=1`）。** 三個映像建得起來。compose 啟動後 Chromium 帶著沙箱執行，網頁和繪圖程序各有自己的 seccomp 過濾。內網、主機、metadata 和 Aina 自己的位址都打不開，WebRTC 沒有送出繞過代理的 UDP。Chromium 被砍掉、瀏覽器服務停止再啟動、Aina 重新啟動後，分頁都還在。
 
-**沒有驗證的。** 顯示卡從 Aina 的畫面實際開網頁。NVIDIA 真的編出 H.264，只在沒有卡的容器裡確認過編碼器在、開不了時會改傳 JPEG。5060 Ti 的 `video_decode` 顯示 `enabled`，但沒有確認影片真的由顯示卡解碼。UHD 730 以外的 Intel 顯示卡。
+**沒有驗證的。** 顯示卡從 Aina 的畫面實際開網頁。5060 Ti 編的 H.264 補上檔頭以後，從 Aina 的畫面一路播出來：檔頭的修正是用 x264 模擬的。5060 Ti 的 `video_decode` 顯示 `enabled`，但沒有確認影片真的由顯示卡解碼。UHD 730 以外的 Intel 顯示卡。
 
 ## 畫面
 
