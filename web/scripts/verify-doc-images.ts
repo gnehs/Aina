@@ -27,6 +27,7 @@ import {
   connect,
   createScript,
   must,
+  removeSamples,
   setupLink,
   startServer,
   stopServer,
@@ -157,6 +158,7 @@ try {
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
     await page.getByRole('button', { name: '建立並登入' }).click()
+    await removeSamples(page)
     await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: '京都旅行' })).id
     const node = { projectId, basis: await basis(), parentId: null, kind: 'doc', title: '遊記' }
@@ -491,6 +493,7 @@ try {
       await lan.locator('input[name="username"]').fill('ann')
       await lan.locator('input[name="displayName"]').fill('小安')
       await lan.getByRole('button', { name: '建立並登入' }).click()
+      await removeSamples(lan)
       await lan.getByRole('navigation', { name: '側邊欄' }).waitFor()
       assert(!(await lan.evaluate(() => window.isSecureContext)), 'this address is a secure context')
       const project = (await call<{ id: string }>(lan, 'projects.create', { name: '區網' })).id

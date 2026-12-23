@@ -13,7 +13,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Browser, type BrowserContext, chromium, type Locator, type Page } from 'playwright'
-import { call } from './harness'
+import { call, removeSamples } from './harness'
 import { closeSettings, openSettings, settingsDialog } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
@@ -317,6 +317,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
         await page.locator('input[name="displayName"]').fill('小安')
         await shot(page, run, '02-setup')
         await page.getByRole('button', { name: '建立並登入' }).click()
+        await removeSamples(page)
         await page.getByRole('heading', { name: '還沒有專案' }).waitFor()
       } else {
         await openLoginLink(page)
@@ -989,6 +990,7 @@ async function newcomerFlow(browser: Browser, run: Run, host: Page, step: Step, 
     await page.locator('input[name="displayName"]').fill(displayName)
     await page.locator('input[name="password"]').fill('verify-only-password-1')
     await page.getByRole('button', { name: '用密碼建立帳號' }).click()
+    await removeSamples(page)
     await page.getByRole('heading', { name: '還沒有專案', level: 1 }).waitFor()
   }
   const guest = await newContext(browser, run)

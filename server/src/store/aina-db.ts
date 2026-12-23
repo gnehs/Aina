@@ -420,6 +420,27 @@ export function createAinaDb(db: Db) {
     automation: createAutomationTables(db),
     secrets: createSecretTables(db),
 
+    /** Whether this account has had its sample projects, and which are being filled right now. */
+    starterState(id: UserId): { given: boolean; building: ProjectId[] } {
+      const row = db.get<{ starter_given: number; starter_building: string }>(
+        'SELECT starter_given, starter_building FROM users WHERE id = ?',
+        [id],
+      )
+      return {
+        given: row?.starter_given === 1,
+        building: JSON.parse(row?.starter_building ?? '[]') as ProjectId[],
+      }
+    },
+
+    /** `given` is never taken back. */
+    setStarterState(id: UserId, building: readonly ProjectId[], given = false): void {
+      db.run('UPDATE users SET starter_building = ?, starter_given = max(starter_given, ?) WHERE id = ?', [
+        JSON.stringify(building),
+        given ? 1 : 0,
+        id,
+      ])
+    },
+
     /** `id` is given when a passkey ceremony had to name the account before it existed. */
     createUser(input: {
       id?: UserId

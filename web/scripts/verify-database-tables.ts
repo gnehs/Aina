@@ -27,6 +27,7 @@ import {
   createScript,
   dismissToasts,
   must,
+  removeSamples,
   setupLink,
   startServer,
   stopServer,
@@ -214,6 +215,7 @@ try {
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
     await page.getByRole('button', { name: '建立並登入' }).click()
+    await removeSamples(page)
     await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
     trip = await createNode('database', '京都')
@@ -626,6 +628,7 @@ try {
       await page.locator('input[name="displayName"]').fill(MING.displayName)
       await page.locator('input[name="password"]').fill(MING.password)
       await page.getByRole('button', { name: '用密碼建立帳號' }).click()
+      await removeSamples(page)
       await until('signed in', async () => !page.url().includes('/auth/'))
       const { members } = await call<{ members: { userId: string; username: string }[] }>(ann.page, 'members.add', {
         ...{ projectId, username: MING.username, role: 'view' },

@@ -1,5 +1,6 @@
 import { defineAction } from '../actions/define'
 import { IconSchema, ProjectIdSchema, TitleSchema, z } from '../core/schema'
+import { sampleKinds } from '../core/starters'
 import { text } from '../core/text'
 
 export const createProject = defineAction({
@@ -13,6 +14,19 @@ export const createProject = defineAction({
   input: z.object({ name: TitleSchema, ignoreSimilar: z.boolean().optional() }),
   example: { name: '旅行安排' },
   run: (ctx, input) => ctx.services.projects.create(ctx.session, ctx.meta, input),
+})
+
+/** Another copy of a sample project, from 「新增專案」. */
+export const addSample = defineAction({
+  name: 'projects.add_sample',
+  summary: text.starters.add,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: true,
+  input: z.object({ sample: z.enum(sampleKinds) }),
+  example: { sample: 'travel' as const },
+  run: (ctx, input) => ctx.services.starters.add(ctx.session, input.sample),
 })
 
 export const listProjects = defineAction({

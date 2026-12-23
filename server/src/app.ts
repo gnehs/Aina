@@ -12,6 +12,7 @@ import { createOutbound, type OutboundOptions } from './actions/outbound'
 import { createSecrets } from './actions/secrets'
 import type { CredentialOps } from './actions/services'
 import { createServices, writeMetaFor } from './actions/services'
+import { createStarters } from './actions/starters'
 import { createTerminal, type TerminalDeps } from './actions/terminal'
 import { clientAddress, parseTrustedProxies, type TrustedProxies } from './adapters/address'
 import { createAppSite } from './adapters/apps'
@@ -401,6 +402,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       tables: nothing,
       credentials: nothing,
       siteUrl: nothing,
+      starters: nothing,
     },
     has: (program) => ({ browser, terminal })[program].exists,
     log: (message, error) => console.error(message, error),
@@ -420,11 +422,29 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     terminal,
     addresses,
     deletion,
+    starters: () => starters,
     connect: connections.desk,
     automation,
     secrets,
   })
   const invoke = createInvoke({ aina, gate, services })
+  const starters = createStarters({
+    aina,
+    deletion,
+    call: async <T>(session: Session, action: string, input: unknown): Promise<T> => {
+      const def = registry.byName(action)
+      if (!def) throw new Error(`no action ${action}`)
+      const done = await invoke(def, session, input)
+      if (!done.ok) throw new Abort(done.error)
+      return done.value as T
+    },
+    createProject: services.account.projects.create,
+    apps: apps.project,
+    has: { browser: browser.exists, terminal: terminal.exists },
+    siteUrl,
+    now,
+    log: (message, error) => console.error(message, error),
+  })
   const visitorInvoke = createVisitorInvoke({ gate, reads: visitorReads })
   const visible = (def: ActionDef, session: Session) => visibleTo(def, session, aina)
 

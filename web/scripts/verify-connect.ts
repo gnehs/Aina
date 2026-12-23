@@ -28,6 +28,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, chromium, type Page } from 'playwright'
+import { removeSamples } from './harness'
 import { closeSettings, openSettings, settingsDialog } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
@@ -250,6 +251,7 @@ try {
     await ann.locator('input[name="username"]').fill(ANN.username)
     await ann.locator('input[name="displayName"]').fill(ANN.displayName)
     await ann.getByRole('button', { name: '建立並登入' }).click()
+    await removeSamples(ann)
     await ann.getByRole('navigation', { name: '側邊欄' }).waitFor()
     await call(ann, 'account.set_password', { newPassword: ANN.password })
     travel = (await call<{ id: string }>(ann, 'projects.create', { name: TRAVEL })).id

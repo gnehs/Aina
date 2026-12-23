@@ -1591,6 +1591,21 @@ textarea:where(:not([class*="aina-"])) {
   margin-top: 4px;
 }
 
+/* New project: the samples below the name. */
+
+.samples {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.samples-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
 /* Export: one line to pick, big enough to tap. */
 
 .choices {

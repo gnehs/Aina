@@ -22,6 +22,7 @@ import {
   createScript,
   dismissToasts,
   must,
+  removeSamples,
   setupLink,
   startServer,
   stopServer,
@@ -146,6 +147,7 @@ try {
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
     await page.getByRole('button', { name: '建立並登入' }).click()
+    await removeSamples(page)
     await signedIn(page)
     const has = await page.evaluate(() => [isSecureContext, 'clipboard' in navigator, 'randomUUID' in crypto])
     assert(
@@ -215,6 +217,7 @@ try {
     await p.locator('input[name="displayName"]').fill(MING.displayName)
     await p.locator('input[name="password"]').fill(MING.password)
     await p.getByRole('button', { name: '用密碼建立帳號' }).click()
+    await removeSamples(p)
     await signedIn(p)
     await p.getByRole('button', { name: /^帳號選單/ }).click()
     await p.getByRole('menuitem', { name: '登出' }).click()

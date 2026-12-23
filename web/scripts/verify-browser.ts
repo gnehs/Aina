@@ -33,6 +33,7 @@ import { dirname, join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, type BrowserContext, type CDPSession, chromium, type Page } from 'playwright'
+import { removeSamples } from './harness'
 import { closeSettings, openSettings, settingsDialog } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
@@ -560,6 +561,7 @@ try {
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
     await page.getByRole('button', { name: '建立並登入' }).click()
+    await removeSamples(page)
     await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
     await page.goto(`${BASE}/p/${projectId}`)
@@ -1153,6 +1155,7 @@ try {
     await bob.page.locator('input[name="displayName"]').fill('阿寶')
     await bob.page.locator('input[name="password"]').fill('correct horse battery 8')
     await bob.page.getByRole('button', { name: '用密碼建立帳號' }).click()
+    await removeSamples(bob.page)
     await bob.page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     await call(page, 'members.add', { projectId, username: 'bob', role: 'develop' })
     await read()

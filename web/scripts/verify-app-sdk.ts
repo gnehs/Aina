@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { chromium, type Frame, type Page } from 'playwright'
-import { assert, call, createScript, setupLink, startServer, stopServer } from './harness'
+import { assert, call, createScript, removeSamples, setupLink, startServer, stopServer } from './harness'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 3983)
 const BASE = `http://localhost:${PORT}`
@@ -186,6 +186,7 @@ try {
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
     await page.getByRole('button', { name: '建立並登入' }).click()
+    await removeSamples(page)
     await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: '京都旅行' })).id
     trips = await create('database', '行程')

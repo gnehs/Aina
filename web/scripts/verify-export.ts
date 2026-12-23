@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
 import { type Browser, chromium, type Page } from 'playwright'
+import { removeSamples } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -155,6 +156,7 @@ try {
   await page.locator('input[name="username"]').fill('ann')
   await page.locator('input[name="displayName"]').fill('小安')
   await page.getByRole('button', { name: '建立並登入' }).click()
+  await removeSamples(page)
   await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
 
   const projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id

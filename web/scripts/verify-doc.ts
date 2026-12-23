@@ -25,6 +25,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright'
+import { removeSamples } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -304,6 +305,7 @@ try {
     await ann.page.locator('input[name="username"]').fill('ann')
     await ann.page.locator('input[name="displayName"]').fill('小安')
     await ann.page.getByRole('button', { name: '建立並登入' }).click()
+    await removeSamples(ann.page)
     await ann.page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     const p = await call<{ id: string }>(ann.page, 'projects.create', { name: PROJECT })
     projectId = p.id
@@ -661,6 +663,7 @@ try {
         await page.locator('input[name="displayName"]').fill(MING.displayName)
         await page.locator('input[name="password"]').fill(MING.password)
         await page.getByRole('button', { name: '用密碼建立帳號' }).click()
+        await removeSamples(page)
         await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
         const { members } = await call<{ members: { userId: string; username: string }[] }>(ann.page, 'members.add', {
           projectId,

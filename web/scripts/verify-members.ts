@@ -19,6 +19,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, chromium, type Locator, type Page } from 'playwright'
+import { removeSamples } from './harness'
 import { closeSettings, openSettings, settingsDialog } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
@@ -253,6 +254,7 @@ try {
     await ann.page.locator('input[name="username"]').fill('ann')
     await ann.page.locator('input[name="displayName"]').fill('小安')
     await ann.page.getByRole('button', { name: '建立並登入' }).click()
+    await removeSamples(ann.page)
     await signedIn(ann.page)
     await openSettings(ann.page, '帳號和邀請')
     await ann.page.getByLabel('帳號名稱（選填）').fill(MING.username)
@@ -264,6 +266,7 @@ try {
     await ming.page.locator('input[name="displayName"]').fill(MING.displayName)
     await ming.page.locator('input[name="password"]').fill(MING.password)
     await ming.page.getByRole('button', { name: '用密碼建立帳號' }).click()
+    await removeSamples(ming.page)
     await signedIn(ming.page)
   })
 

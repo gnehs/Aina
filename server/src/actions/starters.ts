@@ -1,0 +1,312 @@
+/**
+ * The sample projects (docs/decisions/40). Each is made through the same actions a person or an agent
+ * uses, in the person's name, and is an ordinary project from then on: nothing remembers what it was
+ * made from. All that is kept is on the account: whether it was given them, and which ones are still
+ * being filled, so that a half made one is removed before anyone sees it.
+ */
+import { assertSession, type Session } from '../core/actor'
+import { fail } from '../core/errors'
+import { type NodeId, newId, type ProjectId, type UserId } from '../core/ids'
+import type { NodeKind } from '../core/kinds'
+import type { SampleKind } from '../core/starters'
+import { dayIn } from '../core/starters/dates'
+import * as trip from '../core/starters/travel'
+import { travelAppFiles } from '../core/starters/travel-app'
+import * as welcome from '../core/starters/welcome'
+import { text } from '../core/text'
+import type { AinaDb } from '../store/aina-db'
+import { failpoint } from '../store/failpoint'
+import type { Deletion } from './deletion'
+import type { ProjectServices } from './services'
+import { writeMetaFor } from './services'
+
+export type StarterDeps = {
+  readonly aina: AinaDb
+  readonly deletion: Deletion
+  /** `invoke` by action name, answering the value and throwing when it is refused. */
+  readonly call: <T = unknown>(session: Session, action: string, input: unknown) => Promise<T>
+  readonly createProject: (
+    session: Session,
+    meta: ReturnType<typeof writeMetaFor>,
+    input: { name: string },
+    id: ProjectId,
+  ) => unknown
+  readonly apps: Pick<ProjectServices['apps'], 'start'>
+  /** Which programs beside aina this install has. */
+  readonly has: { readonly browser: boolean; readonly terminal: boolean }
+  readonly siteUrl: string
+  readonly now: () => Date
+  readonly log: (message: string, error: unknown) => void
+}
+
+/** Where to take someone who was just given something. */
+export type Opening = { readonly projectId: ProjectId; readonly nodeId: string }
+
+type Trip = NonNullable<welcome.WelcomeFacts['trip']>
+
+export function createStarters(deps: StarterDeps) {
+  const { aina, call } = deps
+  const reason = text.starters.reason
+
+  /** One at a time for each person, so two tabs never make two of anything. */
+  const queues = new Map<UserId, Promise<unknown>>()
+  function inTurn<T>(userId: UserId, work: () => Promise<T>): Promise<T> {
+    const mine = (queues.get(userId) ?? Promise.resolve()).then(work, work)
+    const settled = mine
+      .catch(() => undefined)
+      .then(() => {
+        if (queues.get(userId) === settled) queues.delete(userId)
+      })
+    queues.set(userId, settled)
+    return mine
+  }
+
+  const userOf = (session: Session): UserId => {
+    assertSession(session)
+    return session.actor.kind === 'human' ? session.actor.userId : fail.notFound()
+  }
+
+  /** Whatever is listed as being filled while nothing of this person's runs was left by a stop or a failure. */
+  function sweep(userId: UserId) {
+    const { building } = aina.starterState(userId)
+    for (const id of building) if (aina.project(id)) deps.deletion.delete(id, () => {})
+    if (building.length) aina.setStarterState(userId, [])
+  }
+
+  async function project(session: Session, userId: UserId, name: string, icon: string): Promise<ProjectId> {
+    const id = newId.project()
+    aina.setStarterState(userId, [...aina.starterState(userId).building, id])
+    deps.createProject(session, writeMetaFor(aina, session, 'projects.create', { reason }), { name }, id)
+    await call(session, 'projects.set_icon', { projectId: id, icon })
+    return id
+  }
+
+  /** A write on the project as it is now. */
+  async function write<T = unknown>(session: Session, projectId: ProjectId, action: string, input: object) {
+    const { basis } = await call<{ basis: number }>(session, 'projects.get', { projectId })
+    return call<T>(session, action, { ...input, projectId, basis, reason })
+  }
+
+  async function node(session: Session, projectId: ProjectId, kind: NodeKind, title: string, icon: string) {
+    const made = await write<{ id: NodeId }>(session, projectId, 'tree.create_node', {
+      parentId: null,
+      kind,
+      title,
+      icon,
+    })
+    return made.id
+  }
+
+  const fill = (session: Session, projectId: ProjectId, nodeId: string, markdown: string) =>
+    write(session, projectId, 'doc.insert_blocks', { nodeId, afterBlockId: null, markdown })
+
+  async function schedule(session: Session, projectId: ProjectId, nodeId: string, plan: trip.TravelPlan) {
+    const grid = trip.scheduleGrid(plan)
+    const tab = 'sheet1'
+    const style = (extra: object) => ({ vt: 2, tb: 3, ...extra })
+    const head = style({ bl: 1, bg: { rgb: '#eef0f2' }, cl: { rgb: '#1f2933' }, ht: 2 })
+    const styled: Record<number, Record<number, { s: object }>> = {}
+    const look = (r: number, c: number, s: object) => {
+      styled[r] = { ...styled[r], [c]: { s } }
+    }
+    for (let c = 0; c < grid.header.length; c++) look(0, c, head)
+    for (const b of grid.blocks) {
+      const s = style({ bg: { rgb: b.color }, cl: { rgb: '#1f2933' }, ht: 2 })
+      for (let r = b.row; r < b.row + b.rows; r++) look(r, b.col, s)
+    }
+    for (let c = 0; c < 2; c++) {
+      look(grid.expensesAt, c, style({ bl: 1 }))
+      look(grid.expensesAt + 1, c, head)
+      look(grid.expensesAt + grid.expenses.length - 2, c, style({ bl: 1 }))
+    }
+    const merges = grid.blocks
+      .filter((b) => b.rows > 1)
+      .map((b) => ({ startRow: b.row, endRow: b.row + b.rows - 1, startColumn: b.col, endColumn: b.col }))
+    // The readback lists exactly the cells the params name, in their order: by row, then column.
+    const cells = Object.entries(styled).flatMap(([r, row]) =>
+      Object.entries(row).map(([c, cell]) => [tab, Number(r), Number(c), cell]),
+    )
+    const widths = grid.header.map((_, c) => [c, { w: c === 0 ? 110 : 132 }] as const)
+    await write(session, projectId, 'sheet.apply', {
+      nodeId,
+      mutations: [
+        { id: 'sheet.mutation.set-range-values', params: { subUnitId: tab, cellValue: styled }, cells },
+        ...merges.map((range, i) => ({
+          id: 'sheet.mutation.add-worksheet-merge',
+          params: { subUnitId: tab, ranges: [range] },
+          merges: merges.slice(0, i + 1),
+        })),
+        {
+          id: 'sheet.mutation.set-worksheet-col-width',
+          params: {
+            subUnitId: tab,
+            ranges: [{ startRow: 0, endRow: 0, startColumn: 0, endColumn: widths.length - 1 }],
+          },
+          cols: widths,
+        },
+      ],
+    })
+    const lastColumn = String.fromCharCode('A'.charCodeAt(0) + grid.header.length - 1)
+    await write(session, projectId, 'sheet.edit_range', {
+      nodeId,
+      range: `A1:${lastColumn}${grid.body.length + 1}`,
+      values: [grid.header, ...grid.body.map((row) => row.map((v) => v || null))],
+    })
+    await write(session, projectId, 'sheet.edit_range', {
+      nodeId,
+      range: `A${grid.expensesAt + 1}:B${grid.expensesAt + grid.expenses.length}`,
+      values: grid.expenses.map((row) => row.map((v) => (v === '' ? null : v))),
+    })
+  }
+
+  /** The database with its three tables and their views; answers the view of the booking calendar. */
+  async function database(session: Session, projectId: ProjectId, nodeId: string, plan: trip.TravelPlan) {
+    const before = await call<{ tables: { name: string }[] }>(session, 'database.table_names', { projectId, nodeId })
+    await write(session, projectId, 'database.change_tables', {
+      nodeId,
+      ops: [
+        ...(['places', 'bookings', 'plan'] as const).map((key) => ({
+          op: 'add',
+          name: trip.tableNames[key],
+          columns: trip.tableColumns[key],
+        })),
+        ...before.tables.map((t) => ({ op: 'delete', table: t.name })),
+      ],
+    })
+    for (const key of ['places', 'bookings', 'plan'] as const) {
+      await write(session, projectId, 'database.write_rows', {
+        nodeId,
+        table: trip.tableNames[key],
+        rows: plan.rows[key].map((cells) => ({ cells })),
+      })
+    }
+    const view = async (table: string, name: string, type: 'calendar' | 'gallery') =>
+      (
+        await write<{ viewId: string }>(session, projectId, 'database.change_view', {
+          nodeId,
+          table,
+          change: { op: 'add', name, type },
+        })
+      ).viewId
+    await view(trip.tableNames.places, text.starters.gallery, 'gallery')
+    const calendar = await view(trip.tableNames.bookings, text.starters.calendar, 'calendar')
+    await view(trip.tableNames.plan, text.starters.calendar, 'calendar')
+    return calendar
+  }
+
+  async function travel(session: Session, userId: UserId) {
+    const timeZone = aina.user(userId)?.timezone ?? 'UTC'
+    const plan = trip.travelPlan(dayIn(timeZone, deps.now()))
+    const id = await project(session, userId, trip.travelName, trip.travelIcon)
+    const names = trip.nodeNames
+    const icons = trip.nodeIcons
+    const overview = await node(session, id, 'doc', names.overview, icons.overview)
+    const sheet = await node(session, id, 'sheet', names.schedule, icons.schedule)
+    const data = await node(session, id, 'database', names.data, icons.data)
+    const app = await node(session, id, 'app', names.app, icons.app)
+    await schedule(session, id, sheet, plan)
+    const calendar = await database(session, id, data, plan)
+    try {
+      const table = trip.tableNames.plan
+      await deps.apps.start(session, id, app, (dir) => travelAppFiles(dir, data, table))
+    } catch (e) {
+      // Without git here the APP keeps the template; the rest of the trip is whole all the same.
+      deps.log('the sample APP was not written:', e)
+    }
+    await fill(
+      session,
+      id,
+      overview,
+      trip.overview(plan, {
+        calendar: `aina://database/${data}?view=${calendar}`,
+        schedule: `aina://sheet/${sheet}`,
+        app: `aina://app/${app}`,
+      }),
+    )
+    const at = (n: string) => `/p/${id}/n/${n}`
+    const links: Trip = {
+      project: `/p/${id}`,
+      overview: at(overview),
+      schedule: at(sheet),
+      data: at(data),
+      app: at(app),
+    }
+    return { opening: { projectId: id, nodeId: overview } satisfies Opening, links }
+  }
+
+  /** The welcome project is made first, so it stands first, and written last, so it can link to the trip. */
+  async function welcomeProject(session: Session, userId: UserId, makeTrip: () => Promise<Trip | null>) {
+    const id = await project(session, userId, welcome.welcomeName, welcome.welcomeIcon)
+    const doc = await node(session, id, 'doc', welcome.welcomeDocName, welcome.welcomeDocIcon)
+    failpoint('starter.between')
+    const links = await makeTrip()
+    await fill(
+      session,
+      id,
+      doc,
+      welcome.welcomeDoc({
+        site: deps.siteUrl,
+        isAdmin: aina.user(userId)?.isAdmin === true,
+        ...deps.has,
+        here: { files: `/p/${id}/files`, automation: `/p/${id}/automation` },
+        trip: links,
+      }),
+    )
+    return { projectId: id, nodeId: doc } satisfies Opening
+  }
+
+  /** All of what `make` makes, or none of it. */
+  async function whole<T>(userId: UserId, make: () => Promise<T>, given: boolean): Promise<T> {
+    sweep(userId)
+    try {
+      const made = await make()
+      aina.setStarterState(userId, [], given)
+      return made
+    } catch (e) {
+      sweep(userId)
+      throw e
+    }
+  }
+
+  return {
+    /** The two projects, the first time this account asks. `open` is where to land, null when nothing was made. */
+    first(session: Session): Promise<{ open: Opening | null }> {
+      const userId = userOf(session)
+      return inTurn(userId, async () => {
+        if (aina.starterState(userId).given) {
+          sweep(userId)
+          return { open: null }
+        }
+        try {
+          const open = await whole(
+            userId,
+            () => welcomeProject(session, userId, async () => (await travel(session, userId)).links),
+            true,
+          )
+          return { open }
+        } catch (e) {
+          // Nobody is kept out of Aina by a sample. It is tried again the next time.
+          deps.log('the sample projects were not made:', e)
+          return { open: null }
+        }
+      })
+    },
+
+    /** One more copy, whenever someone asks. */
+    add(session: Session, kind: SampleKind): Promise<Opening> {
+      const userId = userOf(session)
+      return inTurn(userId, () =>
+        whole(
+          userId,
+          async () =>
+            kind === 'travel'
+              ? (await travel(session, userId)).opening
+              : await welcomeProject(session, userId, async () => null),
+          false,
+        ),
+      )
+    },
+  }
+}
+
+export type Starters = ReturnType<typeof createStarters>

@@ -1,3 +1,4 @@
+import { connectPrompt } from '../../server/src/core/connect'
 import type { NodeKind, SecurityActor, SecurityEventKind } from './domain'
 
 const kindName: Record<NodeKind, string> = {
@@ -568,6 +569,12 @@ export const text = {
     create: '建立',
     creating: '建立中…',
     nameRequired: '請輸入專案名稱。',
+    samples: '或從範例開始',
+    sample: {
+      welcome: { name: '歡迎', hint: '怎麼把 AI 夥伴接上來、可以做哪些事' },
+      travel: { name: '旅行', hint: '行程文件、時間表、訂位資料庫和一個 APP' },
+    },
+    addingSample: '建立中…',
   },
 
   sheet: {
@@ -1205,6 +1212,9 @@ export const text = {
   },
   doc: {
     label: '文件內容',
+    copyCode: '複製',
+    copied: '已複製',
+    copyFailed: '請選取文字複製',
     loading: '正在打開文件…',
     loadFailed: '文件讀取失敗。',
     retry: '重試',
@@ -1829,8 +1839,7 @@ export const text = {
     title: '連接 AI 夥伴',
     lead: '把這段話貼給 AI 夥伴。它會給你一個連結和代碼，打開確認就連上了。',
     promptLabel: '貼給 AI 夥伴的話',
-    prompt: (origin: string) =>
-      `請連到我的 Aina：${origin}\n先讀 ${origin}/connect.md，照著做。\n名字用你平常的稱呼，系統寫你在哪個工具或平台上執行。`,
+    prompt: connectPrompt,
     copyPrompt: '複製',
     willTick: (project: string) => `確認時會先勾「${project}」。`,
     logInFirst: '登入後就能確認要不要連接 AI 夥伴。',

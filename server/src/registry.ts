@@ -11,6 +11,7 @@ import {
   security,
   securityLog,
   setPassword,
+  start,
   unlinkSso,
   updateProfile,
 } from './account/actions'
@@ -184,6 +185,7 @@ import {
 } from './members/actions'
 import {
   activateProject,
+  addSample,
   createProject,
   deleteProject,
   getProject,
@@ -213,6 +215,8 @@ import { setNodeIcon } from './tree/icon-actions'
  */
 export const actions: readonly ActionDef[] = [
   createProject,
+  addSample,
+  start,
   listProjects,
   getProject,
   retireProject,
@@ -480,6 +484,8 @@ export const resolveTable: TableResolver = (name) => tableByName.get(name) ?? nu
  */
 export const contracted = {
   'projects.create': createProject,
+  'projects.add_sample': addSample,
+  'account.start': start,
   'projects.list': listProjects,
   'projects.get': getProject,
   'projects.retire': retireProject,
