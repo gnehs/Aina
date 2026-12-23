@@ -3,7 +3,7 @@
  * program knows projects by id only: who may do what is decided in aina before anything is asked here.
  */
 import type { OpenedAddress, Refusal } from '../core/reach'
-import type { SettingTexts } from '../core/settings'
+import type { GivenSettings } from '../core/settings'
 import type { Told } from '../programs/config'
 import { type Asked, type EventOf, ProgramFailure } from '../programs/wire'
 import type { CheckedOut } from './checkout'
@@ -81,7 +81,7 @@ export type Requests = {
       readonly detail: string
       readonly limits: Limits
       /** What the program's own environment says of the settings. */
-      readonly given: SettingTexts
+      readonly given: GivenSettings
     }
   }
   /**

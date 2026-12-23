@@ -434,6 +434,11 @@ export type SettingId = keyof typeof serverSettings
 export type SettingValue<I extends SettingId> = (typeof serverSettings)[I] extends Row<infer V> ? V : never
 /** Values by setting, each written the one way. */
 export type SettingTexts = Readonly<Partial<Record<SettingId, string>>>
+/** What an environment says of the settings, and the variable each was read from. */
+export type GivenSettings = {
+  readonly values: SettingTexts
+  readonly names: Readonly<Partial<Record<SettingId, string>>>
+}
 
 /** Every setting has its words, or this does not compile. */
 export const settingWords: Readonly<Record<SettingId, { readonly label: string; readonly help: string }>> =
@@ -443,27 +448,36 @@ export const settingIds = Object.keys(serverSettings) as SettingId[]
 export const isSettingId = (id: string): id is SettingId => Object.hasOwn(serverSettings, id)
 /** The row, for whoever handles settings one like the other. */
 export const settingRow = (id: SettingId): Row<unknown> => serverSettings[id]
+/** The program beside aina whose setting this is. null: aina acts on it too, so its own environment counts. */
+export const programOf = (id: SettingId): 'browser' | 'terminal' | null => {
+  const { by } = settingRow(id)
+  return by.includes('aina') ? null : (by.find((b) => b !== 'aina') ?? null)
+}
 
 /** What the environment says of these settings, where it says something usable. `problems` are the rest. */
 export function givenBy(
   env: Readonly<Record<string, string | undefined>>,
   by: SettingUser,
   readFile: (path: string) => string = () => '',
-): { readonly values: SettingTexts; readonly problems: readonly { id: SettingId; name: string; raw: string }[] } {
+): GivenSettings & { readonly problems: readonly { id: SettingId; name: string; raw: string }[] } {
   const values: Partial<Record<SettingId, string>> = {}
+  const names: Partial<Record<SettingId, string>> = {}
   const problems: { id: SettingId; name: string; raw: string }[] = []
   for (const id of settingIds) {
-    const { type, env: names, by: users } = settingRow(id)
-    const name = names.find((n) => env[n]?.trim())
+    const { type, env: known, by: users } = settingRow(id)
+    const name = known.find((n) => env[n]?.trim())
     if (!name || !users.includes(by)) continue
     const written = env[name]?.trim() ?? ''
     const raw = name.endsWith('_FILE') ? readFile(written).trim() : written
     const read = type.given ? type.given(raw) : textOf(type.read(raw))
     if (read === undefined) continue
     if (read === null) problems.push({ id, name, raw })
-    else values[id] = read
+    else {
+      values[id] = read
+      names[id] = name
+    }
   }
-  return { values, problems }
+  return { values, names, problems }
 }
 const textOf = (r: Read<unknown>) => ('problem' in r ? null : r.text)
 
@@ -478,12 +492,12 @@ export function meaning<I extends SettingId>(id: I, written: string): SettingVal
 
 /** For a program beside aina: what a page set, else its own environment, else the default. */
 export function settingsOf(env: Readonly<Record<string, string | undefined>>, by: SettingUser) {
-  const given = givenBy(env, by).values
+  const { values, names } = givenBy(env, by)
   return {
-    given,
+    given: { values, names },
     under(set: SettingTexts) {
       return <I extends SettingId>(id: I): SettingValue<I> =>
-        meaning(id, set[id] ?? given[id] ?? settingRow(id).default)
+        meaning(id, set[id] ?? values[id] ?? settingRow(id).default)
     },
   }
 }

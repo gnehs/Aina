@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { devLimits } from '../core/dev-limits'
 import { createRoom } from '../core/flow'
 import type { Refusal } from '../core/reach'
-import type { SettingTexts } from '../core/settings'
+import type { GivenSettings } from '../core/settings'
 import { nothingTold, type Told } from '../programs/config'
 import type { Lookup } from '../programs/dial'
 import { createReach, insideName } from '../programs/reach'
@@ -44,7 +44,7 @@ export type HostConfig = Omit<Lookup, 'realDns'> & {
   /** Ended commands kept for each project. */
   readonly kept: number
   /** What the program's own environment says of the settings. */
-  readonly given: SettingTexts
+  readonly given: GivenSettings
   /** The settings, with what aina told last. */
   readonly read: (told: Told) => Live
   readonly allowPrivate: readonly string[]

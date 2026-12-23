@@ -1,6 +1,8 @@
 /** A terminal program that answers as told, and a project with one in it: who may do what, without Linux or a Mac. */
+
 import { expect } from 'bun:test'
 import type { Outcome } from '../core/errors'
+import type { GivenSettings } from '../core/settings'
 import type { CheckedOut } from '../terminal/checkout'
 import type { Door } from '../terminal/door'
 import type { Link } from '../terminal/link'
@@ -34,6 +36,8 @@ export function fakeProgram() {
     files,
     up: true,
     problem: null as Problem | null,
+    /** What its own environment says of the settings. */
+    given: { values: {}, names: {} } as GivenSettings,
     /** How ~/app is when it is looked at. */
     repo: 'ready' as CheckedOut,
     movedAt: 0,
@@ -99,7 +103,7 @@ export function fakeProgram() {
     const path = String(i.path ?? '').replace(/^~?\/?/, '~/')
     switch (name) {
       case 'hello':
-        return { value: { kind: 'linux', problem: self.problem, detail: 'why', limits } }
+        return { value: { kind: 'linux', problem: self.problem, detail: 'why', limits, given: self.given } }
       case 'run':
       case 'shell':
         return { value: start(name === 'run' ? 'command' : 'shell', i) }

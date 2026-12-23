@@ -36,7 +36,7 @@ import type { AgentId, FileId, ProjectId, UserId } from '../core/ids'
 import type { HangUp } from '../core/live'
 import { Picture } from '../core/picture'
 import type { OpenedAddress } from '../core/reach'
-import type { SettingTexts } from '../core/settings'
+import type { GivenSettings } from '../core/settings'
 import { text } from '../core/text'
 import type { Gate, Handle } from '../gate/gate'
 import type { Told } from '../programs/config'
@@ -242,7 +242,7 @@ export function createBrowser(deps: BrowserDeps) {
   const link = typeof reached === 'string' ? null : reached
   let why: NotReady | null = typeof reached === 'string' ? reached : null
   let graphics: GraphicsReport | null = null
-  let given: SettingTexts | null = null
+  let given: GivenSettings | null = null
 
   /** Whether a browser can run: asked again when the program went away, and at most every few seconds while the answer is no. */
   let asked = 0

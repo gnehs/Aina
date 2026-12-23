@@ -1,16 +1,36 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { settingsCommand } from '../actions/settings-command'
 import { settingIds, settingRow } from '../core/settings'
 import { text } from '../core/text'
+import { besideOf } from '../store/server-settings'
 import { hour, setup, stopServices, webhook } from '../testing/automation'
 import { type Browser, browser, site } from '../testing/browser'
+import { fakeProgram } from '../testing/fake-terminal'
 import { type Idp, startIdp } from '../testing/idp'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import { createWorld, type TestUser, type World } from '../testing/world'
 
-type Row = { id: string; value: string; from: string; otherwise: string; min: number | null; max: number | null }
+type Row = {
+  id: string
+  value: string
+  from: string
+  /** The environment variable it comes from, or goes back to. */
+  envName: string | null
+  otherwise: string
+  otherwiseFrom: string
+  min: number | null
+  max: number | null
+}
 type Listed = { problems: string[]; settings: Row[]; here: { origin: string; address: string | null; known: boolean } }
 type Updated = { saved: boolean; warnings: { id: string; text: string }[]; now: Listed | null }
-type Reply<T> = { ok: boolean; value: T; error?: { code: string; issues?: { path: string; message: string }[] } }
+type Recorded = { changes: { label: string; what: string; by: string | null }[] }
+type Reply<T> = {
+  ok: boolean
+  value: T
+  error?: { code: string; message?: string; issues?: { path: string; message: string }[] }
+}
 
 const worlds: World[] = []
 let warn: ReturnType<typeof spyOn<Console, 'warn'>>
@@ -41,7 +61,9 @@ async function admin(w: World, opts: Parameters<typeof browser>[1] = {}) {
     call<Updated>('admin.update_server_settings', { changes, ...more })
   const listed = async () => (await call<Listed>('admin.server_settings')).value
   const row = async (id: string) => (await listed()).settings.find((s) => s.id === id)
-  return { ann, page, call, update, listed, row }
+  const recorded = async () =>
+    (await call<Recorded>('admin.setting_changes')).value.changes.map((c) => [c.label, c.what])
+  return { ann, page, call, update, listed, row, recorded }
 }
 
 describe('who may', () => {
@@ -157,6 +179,81 @@ describe('which value counts', () => {
     again.cookie = `aina_login=${w.login(ann?.id ?? ('' as never))}`
     const { value } = (await (await again.action('admin.server_settings')).json()) as Reply<Listed>
     expect(value.problems).toHaveLength(2)
+  })
+
+  test('a stored value nobody can use can be taken away, on the page and by the command', async () => {
+    const dir = tempDir('aina-settings')
+    const before = createWorld(dir)
+    for (const id of ['files.max_mb', 'files.project_mb', 'browser.max', 'terminal.commands'] as const)
+      before.aina.aina.settings.save(id, 'garbage')
+    before.close()
+    const w = world(dir)
+    const { row, update, listed, recorded } = await admin(w)
+    expect(await row('files.max_mb')).toMatchObject({ value: '2048', from: 'stored', otherwise: '2048 MB' })
+    const wrong = async () => (await listed()).problems.length
+    expect(await wrong()).toBe(4)
+    expect((await update({ 'files.max_mb': null })).value.saved).toBe(true)
+    expect([await wrong(), (await row('files.max_mb'))?.from]).toEqual([3, 'default'])
+    expect(await recorded()).toEqual([['單一檔案', text.settings.said.resetUnusable]])
+    // Saying the very value it fell back to is a change too.
+    expect((await update({ 'files.project_mb': '51200' })).value.saved).toBe(true)
+    expect(await wrong()).toBe(2)
+    const command = (...args: string[]) => settingsCommand(args, w.aina.aina, w.aina.settings, besideOf({}))
+    expect(command('reset', 'browser.max').lines.join()).toContain('browser.max = 4')
+    expect(await wrong()).toBe(1)
+    command('reset', 'all')
+    expect(await wrong()).toBe(0)
+    expect(w.aina.aina.settings.stored().size).toBe(0)
+  })
+
+  test('the variable that is named is the one that was read', async () => {
+    const file = join(tempDir('aina-secret'), 'secret')
+    writeFileSync(file, 'test-only-from-a-file\n')
+    const w = world(undefined, { env: { AINA_OIDC_CLIENT_SECRET_FILE: file, AINA_BROWSER_DNS: '1.1.1.1' } })
+    const { row, update } = await admin(w)
+    expect(await row('sso.client_secret')).toMatchObject({ from: 'env', envName: 'AINA_OIDC_CLIENT_SECRET_FILE' })
+    expect(await row('network.dns')).toMatchObject({ from: 'env', envName: 'AINA_BROWSER_DNS' })
+    expect(await row('files.max_mb')).toMatchObject({ from: 'default', envName: null })
+    await update({ 'network.dns': '9.9.9.9' })
+    expect(await row('network.dns')).toMatchObject({ from: 'stored', envName: 'AINA_BROWSER_DNS' })
+  })
+
+  describe('of a program with an environment of its own', () => {
+    const withTerminal = async () => {
+      const program = fakeProgram()
+      const w = world(undefined, { terminalLink: program.connect, env: { AINA_TERMINAL_SOCKET: '/beside/s.sock' } })
+      program.given = {
+        values: { 'terminal.max_minutes': '20', 'terminal.commands': '9' },
+        names: { 'terminal.max_minutes': 'AINA_TERMINAL_MAX_MINUTES', 'terminal.commands': 'AINA_TERMINAL_COMMANDS' },
+      }
+      return { w, program, ...(await admin(w)) }
+    }
+
+    test('what it says is checked against, gone back to and written down', async () => {
+      const { update, row, recorded } = await withTerminal()
+      // 60 minutes here, 20 where the commands run.
+      expect((await update({ 'terminal.minutes': '30' })).error?.issues?.[0]?.message).toBe(
+        text.settings.problems.longerThanMost(20),
+      )
+      expect((await update({ 'terminal.commands': '3' })).value.saved).toBe(true)
+      expect(await row('terminal.commands')).toMatchObject({ from: 'stored', otherwise: '9 個', otherwiseFrom: 'env' })
+      expect(await recorded()).toEqual([['同時執行的指令', '從「9 個」改成「3 個」']])
+      await update({ 'terminal.commands': null })
+      expect(await row('terminal.commands')).toMatchObject({ value: '9', from: 'env' })
+    })
+
+    test('while it does not answer, nobody claims to know', async () => {
+      const { w, program, update, row, recorded } = await withTerminal()
+      program.up = false
+      expect(await row('terminal.commands')).toMatchObject({ value: '4', from: 'unknown' })
+      expect((await update({ 'terminal.commands': '3' })).value.saved).toBe(true)
+      expect(await recorded()).toEqual([['同時執行的指令', '改成「3 個」']])
+      const command = (...args: string[]) =>
+        settingsCommand(args, w.aina.aina, w.aina.settings, besideOf({ AINA_TERMINAL_SOCKET: 'x' })).lines.join('\n')
+      expect(command()).toMatch(/terminal\.processes .*終端機服務/)
+      expect(command('reset', 'terminal.commands')).toContain('終端機服務')
+      expect(command()).toMatch(/files\.max_mb .*（預設）/)
+    })
   })
 
   test('nothing stored in any setting keeps the server from starting', () => {
@@ -462,6 +559,153 @@ describe('SSO', () => {
     expect(w.aina.aina.user(ann.id)?.isAdmin).toBe(true)
   })
 
+  describe('who still gets in when a group changes', () => {
+    const setGroups = (over: Record<string, string>) => settingsOf({ 'sso.group': 'family', ...over })
+    const come = async (w: World, username: string, groups: ReturnType<Idp['addGroup']>[]) => {
+      const page = browser(w)
+      const person = idp.addPerson(username, { groups })
+      idp.signIn(person)
+      const { url = '' } = await start(page, { purpose: 'login', timezone: 'UTC' })
+      expect(await follow(page, url)).toBe('/')
+      const change = async (changes: Record<string, string | null>, more: object = {}) =>
+        (await (await page.action('admin.update_server_settings', { changes, ...more })).json()) as Reply<Updated>
+      const id = w.aina.aina.userByUsername(username)?.id ?? ('' as never)
+      return { page, person, id, change }
+    }
+    /** Tries the changes with a login of whoever `idp` has now. */
+    const trying = async (page: Browser, changes: Record<string, string>) => {
+      const r = (await (await page.action('admin.test_sso', { changes })).json()) as Reply<{ draft: string }>
+      const { url = '' } = await start(page, { purpose: 'try', draft: r.value.draft })
+      await follow(page, url)
+      return r.value.draft
+    }
+
+    test('those who came in by it alone are named, and nobody else', async () => {
+      const { w, update } = await setUp()
+      await update(setGroups({}))
+      const family = idp.addGroup('family')
+      await come(w, 'mei', [family])
+      const lee = await come(w, 'lee', [family])
+      w.aina.aina.setPasswordHash(lee.id, 'not-a-hash')
+      const asked = await update({ 'sso.group': 'friends' })
+      expect(asked.value.warnings.map((x) => x.id)).toEqual(['withoutWayIn'])
+      expect(asked.value.warnings[0]?.text).toContain('mei')
+      expect(asked.value.warnings[0]?.text).not.toContain('lee')
+      // Without a group to be in, whoever is in stays in.
+      expect((await update({ 'sso.group': null })).value).toMatchObject({ saved: true })
+    })
+
+    test('an admin who came in by it shows first that they are in the new one', async () => {
+      const { w, update } = await setUp()
+      await update(setGroups({}))
+      const [family, friends] = [idp.addGroup('family'), idp.addGroup('friends')]
+      const mei = await come(w, 'mei', [family])
+      w.aina.aina.setAdmin(mei.id, true)
+      const changes = { 'sso.group': 'friends' }
+      const accept = { accept: ['withoutWayIn'] }
+      const problemOf = (r: Reply<Updated>) => r.error?.issues?.[0]
+      const { tryGroupFirst, notInGroup } = text.settings.problems
+      expect(problemOf(await mei.change(changes, accept))).toEqual({ path: 'sso.group', message: tryGroupFirst })
+
+      const outside = await trying(mei.page, changes)
+      expect(problemOf(await mei.change({}, { draft: outside, ...accept }))?.message).toBe(notInGroup)
+
+      mei.person.groups.push(friends.id)
+      const inside = await trying(mei.page, changes)
+      // It was shown for this group, and not for another one.
+      expect(problemOf(await mei.change({ 'sso.group': 'others' }, { draft: inside, ...accept }))?.message).toBe(
+        tryGroupFirst,
+      )
+      expect((await mei.change({}, { draft: inside })).value).toMatchObject({ saved: true })
+      expect(w.aina.settings.value('sso.group')).toBe('friends')
+    })
+
+    test('admins who log in by SSO are named when another group decides who is one', async () => {
+      const { w, update } = await setUp()
+      await update(setGroups({}))
+      const family = idp.addGroup('family')
+      const [mei, lee] = [await come(w, 'mei', [family]), await come(w, 'lee', [family])]
+      w.aina.aina.setAdmin(mei.id, true)
+      expect(lee.id).not.toBe(mei.id)
+      const asked = await update({ 'sso.admin_group': 'keepers' })
+      expect(asked.value.warnings.map((x) => x.id)).toEqual(['adminsFollow'])
+      expect(asked.value.warnings[0]?.text).toContain('mei')
+      expect(asked.value.warnings[0]?.text).not.toContain('lee')
+      expect((await update({ 'sso.admin_group': 'keepers' }, { accept: ['adminsFollow'] })).value.saved).toBe(true)
+      expect((await update({ 'sso.admin_group': null })).value.saved).toBe(true)
+    })
+  })
+
+  test('two admins at once never leave one’s identity service with the other’s secret', async () => {
+    const { w, update, call } = await setUp()
+    const other = await startIdp()
+    try {
+      await update(settingsOf())
+      const theirs = { 'sso.issuer': other.issuer, 'sso.client_id': other.config().clientId }
+      idp.state.delayMs = 150
+      for (const slow of [
+        () => update({ 'sso.client_secret': idp.clientSecret }),
+        () => call<Updated>('admin.test_sso', { changes: { 'sso.client_secret': idp.clientSecret } }),
+      ]) {
+        const waiting = slow()
+        await Bun.sleep(30)
+        const quick = await update({ ...theirs, 'sso.client_secret': other.clientSecret }, { accept: ['ssoOff'] })
+        expect(quick.value.saved).toBe(true)
+        expect((await waiting).error?.message).toBe(text.settings.problems.ssoChanged)
+        expect(w.aina.settings.value('sso.issuer')).toBe(other.issuer)
+        expect(w.aina.settings.value('sso.client_secret')).toBe(other.clientSecret)
+        expect((await update(settingsOf())).value.saved).toBe(true)
+      }
+      // Nor is what was tried with one of them saved onto the other.
+      const tested = await call<{ draft: string }>('admin.test_sso', {
+        changes: { 'sso.client_secret': idp.clientSecret },
+      })
+      expect((await update({ ...theirs, 'sso.client_secret': other.clientSecret })).value.saved).toBe(true)
+      const late = await update({}, { draft: tested.value.draft })
+      expect(late.error?.message).toBe(text.settings.problems.ssoChanged)
+      expect(w.aina.settings.value('sso.client_secret')).toBe(other.clientSecret)
+    } finally {
+      await other.stop()
+    }
+  })
+
+  test('with another master key SSO alone closes nothing: every other way in is open, and the secret can be given again', async () => {
+    const dir = tempDir('aina-settings')
+    const key = (n: number) => ({ AINA_MASTER_KEY: String(n).repeat(64) })
+    const before = createWorld(dir, { origins: [site], masterKey: key(1) })
+    const { update, ann } = await admin(before)
+    expect((await update(settingsOf())).value.saved).toBe(true)
+    before.aina.aina.setSetting('sso_only', idp.issuer)
+    const methods = async (w: World) => (await browser(w).open('/auth/methods')).json()
+    expect(await methods(before)).toMatchObject({ ssoOnly: true, password: false })
+    before.close()
+
+    const w = world(dir, { origins: [site], masterKey: key(2) })
+    expect(await methods(w)).toMatchObject({ ssoOnly: false, sso: null, password: true })
+    const page = browser(w)
+    page.cookie = `aina_login=${w.login(ann.id)}`
+    const change = async (changes: object, more: object = {}) =>
+      (await (await page.action('admin.update_server_settings', { changes, ...more })).json()) as Reply<Updated>
+    // What cannot be opened is not used with other settings either.
+    expect((await change({ 'sso.client_id': 'another' })).error?.issues?.[0]?.path).toBe('sso.client_secret')
+    expect((await change({ 'sso.client_secret': idp.clientSecret })).value.saved).toBe(true)
+    expect(await methods(w)).toMatchObject({ ssoOnly: false, sso: { name: 'Pocket ID' }, password: true })
+  })
+
+  test('with another master key SSO can be switched off without giving the secret again', async () => {
+    const dir = tempDir('aina-settings')
+    const before = createWorld(dir, { origins: [site], masterKey: { AINA_MASTER_KEY: '1'.repeat(64) } })
+    const { update, ann } = await admin(before)
+    expect((await update(settingsOf())).value.saved).toBe(true)
+    before.close()
+    const w = world(dir, { origins: [site], masterKey: { AINA_MASTER_KEY: '2'.repeat(64) } })
+    const page = browser(w)
+    page.cookie = `aina_login=${w.login(ann.id)}`
+    const res = await page.action('admin.update_server_settings', { changes: { 'sso.issuer': null } })
+    expect(((await res.json()) as Reply<Updated>).value?.saved).toBe(true)
+    expect(w.aina.settings.value('sso.issuer')).toBeNull()
+  })
+
   test('with another master key SSO is off and says so; everything else goes on', async () => {
     const dir = tempDir('aina-settings')
     const key = (n: number) => ({ AINA_MASTER_KEY: String(n).repeat(64) })
@@ -475,6 +719,34 @@ describe('SSO', () => {
     page.cookie = `aina_login=${w.login(ann.id)}`
     expect((await page.action('account.me')).status).toBe(200)
   })
+})
+
+test('who an address inside the network is open to is in the record, and so is each change of it', async () => {
+  const w = world(undefined, { origins: [site] })
+  const { call, recorded } = await admin(w)
+  const use = { browser: true, terminal: false, automation: false }
+  const opened = await call<{ addresses: { id: string }[] }>('admin.open_address', {
+    ...{ host: 'nas.lan', ports: [80, 443] },
+    ...use,
+  })
+  const addressId = opened.value.addresses[0]?.id
+  await call('admin.set_address_use', { addressId, ...use, terminal: true })
+  // The same again is no change.
+  await call('admin.set_address_use', { addressId, ...use, terminal: true })
+  await call('admin.close_address', { addressId })
+  expect(await recorded()).toEqual([
+    ['開放的內網位址', '關閉 nas.lan:80,443（給瀏覽器、終端機）'],
+    ['開放的內網位址', '從「nas.lan:80,443（給瀏覽器）」改成「nas.lan:80,443（給瀏覽器、終端機）」'],
+    ['開放的內網位址', '開放 nas.lan:80,443（給瀏覽器）'],
+  ])
+})
+
+test('whoever comes by an address Aina does not know reads the command, in Docker too', async () => {
+  for (const w of [world(undefined, { origins: [site] }), world()]) {
+    const res = await w.aina.http().request('http://192.168.1.10:3000/')
+    expect(res.status).toBe(403)
+    expect(await res.text()).toContain('docker compose exec aina bun server/src/cli.ts settings set origins')
+  }
 })
 
 test('the environment as it always was: what it says wrong stops the start, unless a page set that item', async () => {

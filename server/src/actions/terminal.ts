@@ -26,7 +26,7 @@ import {
 import type { HangUp } from '../core/live'
 import { Picture } from '../core/picture'
 import { type Refusal, readSite, siteCovers } from '../core/reach'
-import type { SettingTexts } from '../core/settings'
+import type { GivenSettings } from '../core/settings'
 import { text } from '../core/text'
 import type { Gate, Handle, Mode } from '../gate/gate'
 import type { Told } from '../programs/config'
@@ -1077,7 +1077,7 @@ export function createTerminal(deps: TerminalDeps) {
       limits: Limits | null
       running: number
       /** What the program's own environment says of its settings. null until it was reached. */
-      given: SettingTexts | null
+      given: GivenSettings | null
     }> {
       const problem = await check()
       return {
