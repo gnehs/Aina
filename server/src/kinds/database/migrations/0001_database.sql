@@ -12,7 +12,7 @@ CREATE INDEX _aina_db_tables_node ON _aina_db_tables(node_id);
 CREATE TABLE _aina_db_columns (
   node_id   TEXT NOT NULL,
   column_id TEXT NOT NULL,
-  table_id  TEXT NOT NULL DEFAULT '',
+  table_id  TEXT NOT NULL,
   name      TEXT NOT NULL,                       -- 同一張表裡不能重複，Agent 用名稱指定
   type      TEXT NOT NULL,                       -- kinds/database/model.ts 的 columnTypes
   config    TEXT NOT NULL,                       -- JSON：選項、關聯連到哪張表等，看型態；沒有就是 {}
@@ -25,7 +25,7 @@ CREATE INDEX _aina_db_columns_table ON _aina_db_columns(node_id, table_id, colum
 CREATE TABLE _aina_db_rows (
   node_id  TEXT NOT NULL,
   row_id   TEXT NOT NULL,
-  table_id TEXT NOT NULL DEFAULT '',
+  table_id TEXT NOT NULL,
   pos      TEXT NOT NULL,                        -- 分數索引，沒有排序時的順序
   cells    TEXT NOT NULL,                        -- JSON：{ column_id: 值 }，空白的格子不出現
   _rev     INTEGER NOT NULL,
@@ -37,7 +37,7 @@ CREATE INDEX _aina_db_rows_table ON _aina_db_rows(node_id, table_id, row_id);
 CREATE TABLE _aina_db_views (
   node_id  TEXT NOT NULL,
   view_id  TEXT NOT NULL,
-  table_id TEXT NOT NULL DEFAULT '',
+  table_id TEXT NOT NULL,
   name     TEXT NOT NULL,
   type     TEXT NOT NULL,                        -- kinds/database/model.ts 的檢視型態
   config   TEXT NOT NULL,                        -- JSON：篩選、排序、欄寬、隱藏欄、底部小計
