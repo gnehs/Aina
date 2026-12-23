@@ -1,21 +1,22 @@
 import { afterEach, expect, test } from 'bun:test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { SiteOptions } from '../app'
 import type { ProjectId } from '../core/ids'
 import { storeOf } from '../gate/gate'
 import { trackedTables } from '../registry'
 import type { Failpoint } from '../store/failpoint'
 import { filesClient } from './files'
 import { logInvariantProblems } from './invariant'
-import { cleanupTempDirs } from './tmp'
+import { cleanupTempDirs, tempDir } from './tmp'
 import { createWorld, type TestUser, type World } from './world'
 
 afterEach(cleanupTempDirs)
 
 type Tree = { basis: number; tree: { id: string; title: string }[] }
 
-async function setup() {
-  const w = createWorld()
+async function setup(site: SiteOptions = {}) {
+  const w = createWorld(tempDir('aina-world'), site)
   const ann = w.user('小安')
   const projectId = await w.createProject(ann)
   const node = await w.ok<{ id: string }>(ann.session, 'tree.create_node', {
@@ -146,7 +147,8 @@ test('killed mid-sweep: the deleted point stays deleted and every other point st
 })
 
 test('aina.db, data.db and log.db all sync every commit to disk, since a killed process cannot show a lost fsync', async () => {
-  const { w, ann, projectId } = await setup()
+  // Opened the way a real server opens them; every other test world leaves this out (quick-db.ts).
+  const { w, ann, projectId } = await setup({ openDb: undefined })
   const h = w.aina.gate.open(ann.session, projectId, { mode: 'read', role: 'view' })
   if (!h.ok) throw new Error(h.error.code)
   const store = storeOf(h.value)

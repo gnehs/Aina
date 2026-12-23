@@ -142,6 +142,8 @@ export type SiteOptions = {
   freeBytes?: (dir: string) => number
   /** How much of the server people without an account may take. Tests give less. */
   guestBudget?: GuestBudget
+  /** How the live databases are opened. Only tests give their own, which does not wait for the disk. */
+  openDb?: typeof openDb | undefined
 }
 
 const diskFree = (dir: string): number => {
@@ -173,7 +175,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   mkdirSync(everywhere.root, { recursive: true, mode: folderMode })
   // Before anything is opened or migrated: with a wrong key the server does not start and touches nothing.
   const vault = createVault(loadMasterKey(everywhere.masterKey, site.masterKey ?? env))
-  const ainaFile = openDb(everywhere.ainaDb)
+  const open = site.openDb ?? openDb
+  const ainaFile = open(everywhere.ainaDb)
   // What is deleted from it, a project's rows above all, does not stay readable in the file.
   ainaFile.run('PRAGMA secure_delete = ON')
   const paths = pathsOfExisting(everywhere, (id) => aina.project(id) !== null)
@@ -196,6 +199,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   const stores = createProjectStores({
     paths,
     aina,
+    openDb: open,
     migrate: (db, kind, label) => {
       migrate(db, migrations[kind], preMigrationCopier(paths.preMigration, label))
     },
