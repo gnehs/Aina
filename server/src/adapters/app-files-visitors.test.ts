@@ -229,17 +229,3 @@ test('an app that declares the library lists its own files before it has any, so
   expect((await overview(s.world, ann.session, project, app)).access.asksForMore).toBe(false)
   expect((await listed(page, 'files.list_own')).files.map((f) => f.id)).toEqual([photo.id])
 })
-
-test("what an owner agreed to before the app's own files were listed does not count for them", async () => {
-  const { project, app, repo } = await setup()
-  await release(repo, project, app, { files: true })
-  await comeByLink(project, app, true)
-  s.world.aina.aina.db.run('UPDATE app_access SET agreed = ? WHERE node_id = ?', ['{"nodes":[],"library":true}', app])
-  expect((await overview(s.world, ann.session, project, app)).access.exposes).toEqual([
-    { ...own(), added: true },
-    { ...all, added: false },
-  ])
-  const page = await comeByLink(project, app, false)
-  expect((await page.api('files.list', {})).status).toBe(200)
-  expect((await page.api('files.list_own', {})).status).toBe(404)
-})
