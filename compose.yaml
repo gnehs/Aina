@@ -6,7 +6,7 @@
 #   PGID=1000
 #   COMPOSE_PROFILES=browser,terminal
 #
-# The rest is set at each service below. The README ("設定") says what everything is.
+# The rest is set at each service below. docs/guide/install.md says what everything is.
 
 # What all three have to agree on. The browser and the terminal must never open Aina itself, so they have
 # to know its address as well as Aina does.
@@ -33,7 +33,7 @@ services:
       # host:container. AINA_PORT in .env is another port on the host.
       - "${AINA_PORT:-3000}:3000"
     # Most settings are changed in Aina itself, under 設定 → 伺服器, without a restart. What is set there
-    # counts before what is written here, which is only the value until then. The README lists them all.
+    # counts before what is written here, which is only the value until then. docs/guide/install.md has them all.
     environment:
       <<: *shared
       # Port inside the container. Leave it at 3000 and change `ports` instead.

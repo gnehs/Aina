@@ -11,7 +11,7 @@ setDefaultTimeout(40_000)
 type Report = { id: string; output: string; exitCode?: number | null; running?: boolean }
 type State = { inside: { commands: { id: string; end: unknown }[] } | null }
 
-// Linux needs the container's rights; there the same is done in the images (README, 「終端機」).
+// Linux needs the container's rights; there the same is done in the images (docs/guide/terminal.md).
 describe.skipIf(process.platform !== 'darwin')('terminal, end to end', () => {
   let dir: string
   let server: LiveServer

@@ -8,34 +8,48 @@ AI 夥伴透過 MCP 操作真的 Chromium，你在「瀏覽器」節點上即時
 
 要 Docker 26 以上。瀏覽器是另一個容器，看得到的只有 `/data/users` 和一個 socket，看不到資料庫和專案。
 
+在 `.env` 加一行 `COMPOSE_PROFILES=browser`，再啟動：
+
 ```sh
-COMPOSE_PROFILES=browser AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d --build
+docker compose up -d --build
 ```
 
 - `/data` 掛的是主機路徑（例如 Unraid）時，把 `browser` 服務的第一個 volume 改成 `- /mnt/cache/appdata/aina/users:/profiles`，舊版 Docker 也適用。
 - `deploy/browser-seccomp.json` 是 Docker 預設的清單，加上 Chromium 自己的沙箱要用的四個系統呼叫（`clone`、`unshare`、`setns`、`chroot`）。少了它 Chromium 不會啟動，畫面會說是沙箱的問題。不要改用 `seccomp=unconfined`、`privileged` 或 `--no-sandbox`，網頁裡的惡意程式就靠沙箱擋。
+- 瀏覽器服務要知道哪些網址是 Aina 的，才擋得住。Aina 連上時會把現在的網址告訴它，在畫面改過也會。在那之前沒有 `AINA_ORIGIN`，或有一個網址讀不懂時，不提供瀏覽器，啟動紀錄會寫 `not offered, no_address`。每個網址都要以 `http://` 或 `https://` 開頭。
+- 從 Aina 拿掉的網址，在瀏覽器服務重新啟動之前還是連不到，因為它可能仍然通到 Aina。終端機、自動化和密鑰也一樣，自動化和密鑰看的是 `aina` 服務。
 - 主機關掉了 user namespace 也會有同樣的訊息。Debian 系看 `sysctl kernel.unprivileged_userns_clone`，Ubuntu 看 `sysctl kernel.apparmor_restrict_unprivileged_userns`。
 - Chromium 的安全更新要重新建置才會拿到：`docker compose build --pull --no-cache browser`，建議每個月做一次。
 
 ## 一個容器
 
-不用 compose 時，`docker build --target single -t aina-single .` 會做出含 Chromium 的映像。啟動時加 `--init --shm-size 1g --security-opt seccomp=deploy/browser-seccomp.json`。這種跑法隔離比較弱：瀏覽器程式和 Aina 是同一個系統使用者，只靠 Chromium 的沙箱隔開。開發機直接執行也一樣，它會找系統上的 Chromium 或 Playwright 裝的那一份。
+不用 compose 時，用含 Chromium 的映像：
+
+```sh
+docker build --target single -t aina-single .
+docker run -d --name aina --restart unless-stopped --stop-timeout 20 \
+  -p 3000:3000 -e AINA_ORIGIN=http://192.168.1.10:3000 -e PUID=1000 -e PGID=1000 -v aina-data:/data \
+  --read-only --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETGID --cap-add SETUID \
+  --security-opt no-new-privileges:true --tmpfs /tmp:mode=1777 \
+  --init --shm-size 1g --security-opt seccomp=./deploy/browser-seccomp.json \
+  aina-single
+```
+
+`seccomp=` 後面是這個檔案在主機上的路徑，在 repo 以外的地方執行時請寫完整路徑。
+
+這種跑法隔離比較弱：瀏覽器程式和 Aina 是同一個系統使用者，只靠 Chromium 的沙箱隔開。開發機直接執行也一樣，它會找系統上的 Chromium 或 Playwright 裝的那一份。
 
 找不到 Chromium 時 Aina 照常運作，瀏覽器節點和管理員設定會說明原因。
 
 ## 設定
 
-有 `browser` 服務時設在那個服務，一個容器時設在 Aina。
+在「設定 → 瀏覽器」改，範圍和預設見[全部的設定](install.md#全部的設定)。
 
-| 變數 | 預設 | 說明 |
-|---|---|---|
-| `AINA_BROWSER_MAX`、`AINA_BROWSER_MAX_PER_PERSON` | `4`、`2` | 同時開著的瀏覽器，全部和每個人。 |
-| `AINA_BROWSER_MEMORY_MB` | `4096` | 一個瀏覽器所有分頁加起來的記憶體上限，超過就關閉，分頁會留著。一個 YouTube 分頁約 1 GB。全部瀏覽器加起來另外受 `browser` 服務的 `mem_limit`（8 GB）限制，記憶體小的主機兩個都調低。 |
-| `AINA_BROWSER_IDLE_MINUTES` | `10` | 沒有人看也沒有 AI 夥伴用多久就關閉。再打開時恢復分頁。 |
-| `AINA_BROWSER_ALLOW_PRIVATE` | 空 | 通常不用設：內網位址由管理員在「設定」的「瀏覽器和終端機」開放。這裡的 `主機:埠`（用逗號分隔）不受那份清單的限制，連伺服器自己和 Aina 都能開，只給測試或特殊情況用。 |
-| `AINA_DNS` | 空 | 主機或路由器用 Surge、Clash 這類代理工具、把網站解析成 `198.18.x.x` 假位址時才需要，例如 `1.1.1.1`，多個用逗號分隔。Aina 會向它查真的位址，確認是公開網站才連。瀏覽器打開的網站名稱會送到這個 DNS 伺服器。沒有設定時，這種網路上的網站一律打不開。以前叫 `AINA_BROWSER_DNS`，舊名稱還能用。 |
-| `AINA_BROWSER_GPU` | `off` | `off`、`auto`、`intel` 或 `nvidia`，見下面。 |
-| `AINA_CHROMIUM` | 空 | Chromium 的位置，映像已經設好。 |
+- 關掉瀏覽器會關閉正在開的，分頁留著，再打開時恢復。
+- 調低記憶體上限不會關掉正在用的瀏覽器，等它下次啟動才算。
+- 一個瀏覽器的記憶體是所有分頁加起來的，一個 YouTube 分頁約 1 GB。全部瀏覽器加起來另外受 `browser` 服務的 `mem_limit`（8 GB）限制，那個只能改 `compose.yaml`。記憶體小的主機兩個都調低。
+- **DNS**（「設定 → 內網和 DNS」）：主機或路由器用 Surge、Clash 這類代理工具、把網站解析成 `198.18.x.x` 假位址時才需要，例如 `1.1.1.1`。Aina 會向它查真的位址，確認是公開網站才連。瀏覽器打開的網站名稱會送到這個 DNS 伺服器。沒有設定時，這種網路上的網站一律打不開。終端機用同一個。
+- `AINA_BROWSER_ALLOW_PRIVATE`（`主機:埠`，用逗號分隔）不受內網位址清單的限制，連伺服器自己和 Aina 都能開。只給測試用，所以不在畫面上。
 
 ## 顯示卡加速
 

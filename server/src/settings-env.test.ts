@@ -75,8 +75,9 @@ test('the environment is taken in the programs’ entries only, never picked fro
   }
 })
 
-test('the README lists them as they are (bun run --cwd server settings:doc)', () => {
-  expect(read('README.md')).toBe(withSettingsDoc(read('README.md')))
+test('the guide lists them as they are (bun run --cwd server settings:doc)', () => {
+  const guide = read('docs/guide/install.md')
+  expect(guide).toBe(withSettingsDoc(guide))
 })
 
 test('the scan finds what it is there to find', () => {

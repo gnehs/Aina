@@ -5,7 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { nothingTold, type Told } from '../programs/config'
-import { filledIn, readmeRuns, serviceOf, volumesOf } from './compose'
+import { filledIn, guideRuns, serviceOf, volumesOf } from './compose'
 import { docker, rightsOf } from './docker'
 
 const images = process.env.AINA_TEST_CONTAINERS
@@ -379,7 +379,7 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
       await drop(second)
     }, 180_000)
 
-    test('the server commands of the README still write in the database', async () => {
+    test('the server commands of the guide still write in the database', async () => {
       const link = await exec(aina, 'bun', 'server/src/cli.ts', 'login-link', 'nobody-here')
       expect(link.out).not.toMatch(/SQLITE|readonly|permission|EACCES|unable to open/i)
       expect(link.out).toContain('nobody-here')
@@ -569,8 +569,8 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
   })
 
   describe('one container', () => {
-    test('started as the README says, serves with no rights left, and Chromium still has its own sandbox', async () => {
-      const line = readmeRuns().find((l) => l.endsWith(' aina-single')) ?? ''
+    test('started as the guide says, serves with no rights left, and Chromium still has its own sandbox', async () => {
+      const line = guideRuns().find((l) => l.endsWith(' aina-single')) ?? ''
       const given = line
         .replace(/^.*docker run/, '')
         .trim()

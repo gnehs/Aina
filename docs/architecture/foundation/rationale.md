@@ -748,7 +748,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 495. **給別的程式的設定走既有的 socket，aina 一連上就先送。** `Told` 只有畫面改過的項目和目前的網址，沒提到的由那個程式讀自己的環境變數，再用 `hello` 的 `given` 回報。這樣 compose 寫在 `browser` 服務上的值不必搬到 `aina` 服務。
 496. **開關由 aina 決定，不送給程式。** 關掉時 aina 斷開連線，兩個程式本來就會在斷線時收掉所有東西。終端機先逐一停止並寫下結束，再斷線。
 497. **`settings-env.test.ts` 掃原始碼，不靠人記得。** 它找程式、compose、Dockerfile 和 entrypoint 裡的環境變數名稱，不在 `core/settings.ts` 就失敗；整個 `process.env` 只准在進入點傳遞，其他地方拿到的是挑過的。
-498. **README 的表由程式產生。** `core/settings-doc.ts` 只組文字，寫檔在 `testing/settings-doc-cli.ts`，因為分層表不准根目錄多出檔案，`core` 也不能碰檔案系統。測試比對 README，忘了重新產生會失敗。
+498. **使用說明的設定表由程式產生。** `core/settings-doc.ts` 只組文字，寫檔在 `testing/settings-doc-cli.ts`，因為分層表不准根目錄多出檔案，`core` 也不能碰檔案系統。測試比對 `docs/guide/install.md`，忘了重新產生會失敗。
 499. **網路規則改了，正在送的請求也重新檢查。** `programs/dial.ts` 的 `refusedNow` 是唯一的判斷，瀏覽器和終端機的 proxy、`actions/outbound.ts`（自動化和密鑰）都用它。加了 Aina 的網址、改 DNS 或關掉內網位址時，不再准的連線立刻中斷。舊網址怎麼處理見第 591 條。啟動時就指定的例外（`allowPrivate`）照舊放行。
 500. **終端機關著時，刪除專案還是會連一次它的程式。** 工作資料夾是別的系統使用者的，只有它能刪。關掉的意思是不執行指令，而 `keep` 只刪資料夾；做完立刻斷線。沒有工作資料夾就不連。
 501. **`store/server-settings.ts` 的 `beside(programs)` 是管理員看到的那一份。** 「沒在畫面改過時是什麼」對瀏覽器和終端機的設定要問它們，對 aina 自己用的（例如自動化的 DNS）是 aina 的環境變數，所以有兩種看法，共用同一個 `over`。問不到是 `unknown`，不當成預設。

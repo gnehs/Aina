@@ -8,7 +8,7 @@
  * e.g. linux/amd64, is for a machine that has that processor: what emulates one has no locks to try.
  */
 import { join } from 'node:path'
-import { repoRoot } from './compose'
+import { guideFolder, repoRoot } from './compose'
 
 /** One of them with AINA_TEST_TARGET, for a machine without room for both. */
 const targets = process.env.AINA_TEST_TARGET ? [process.env.AINA_TEST_TARGET] : ['aina', 'single']
@@ -64,7 +64,7 @@ for (const target of targets) {
     await context([...product, 'deploy', 'server', 'sdk', 'ui', 'web', 'app-kit']),
   )
   const Dockerfile = `FROM ${image}\nCOPY . /app\nWORKDIR /app/server\n`
-  await build(`${image}-tests`, [], await context(['server', 'compose.yaml', 'README.md'], { Dockerfile }))
+  await build(`${image}-tests`, [], await context(['server', 'compose.yaml', guideFolder], { Dockerfile }))
   console.log(`\n${target}`)
   const run = Bun.spawn(
     [
