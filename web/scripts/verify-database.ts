@@ -263,7 +263,7 @@ const cellText = async (page: Page, row: number, column: string) =>
   ((await (await cell(page, row, column)).textContent()) ?? '').trim()
 const editor = (page: Page) => page.locator('.db-input textarea')
 const panel = (page: Page) => page.locator('.db-editor')
-const saved = (page: Page) => page.locator('.db-status[data-state="saved"]').waitFor({ timeout: 10000 })
+const saved = (page: Page) => page.locator('.save-status [data-state="saved"]').waitFor({ timeout: 10000 })
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 /** Which cell has the focus, as `row|column name`. */

@@ -2182,24 +2182,6 @@ button.db-goto {
       display: none;
     }
   }
-  .db-status[data-state="saved"],
-  .db-status[data-state="saving"] {
-    & .db-status-text {
-      font-size: 12px;
-    }
-  }
-}
-
-/* A phone has no room for it beside a filter to clear. That it was not saved still shows. */
-@media (max-width: 480px) {
-  .db-toolbar:has(.db-clear) .db-status[data-state="saved"],
-  .db-toolbar:has(.db-clear) .db-status[data-state="saving"] {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
 }
 
 /* A date and its calendar button need more room than the column and the comparison beside them. */

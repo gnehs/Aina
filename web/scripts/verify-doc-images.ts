@@ -126,7 +126,7 @@ const loaded = (page: Page, count: number) =>
     { timeout: 10000 },
   )
 
-const saved = (page: Page) => page.locator('.doc-status', { hasText: '已儲存' }).waitFor()
+const saved = (page: Page) => page.locator('.save-status', { hasText: '已儲存' }).waitFor()
 
 try {
   const setup = await setupLink(server)

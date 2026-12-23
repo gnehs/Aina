@@ -66,7 +66,8 @@ const editorInput = () => document.getElementById(`__editor_${DOCS_NORMAL_EDITOR
 
 export type EditorStatus = 'loading' | 'ready' | 'failed'
 /** `waiting`: edits have not reached the server and it is taking long, or nobody answers. */
-export type Saving = 'fine' | 'waiting'
+/** `waiting`: not for want of trying, or for longer than it should take. */
+export type Saving = 'idle' | 'saving' | 'saved' | 'waiting'
 
 /** Menus of things a sheet in Aina does not have. The commands behind them are refused as well. */
 const hiddenMenus = [
@@ -184,6 +185,7 @@ export class SheetEditor {
   private early = false
   private poller: ReturnType<typeof setInterval> | null = null
   private slow: ReturnType<typeof setTimeout> | null = null
+  private said: Saving = 'idle'
   private disposed = false
   private readonly dark = matchMedia('(prefers-color-scheme: dark)')
   private readonly onScheme = () => this.univer.univerAPI.toggleDarkMode(this.dark.matches)
@@ -300,8 +302,21 @@ export class SheetEditor {
       clearTimeout(this.slow)
       this.slow = null
     }
-    if (unsaved && !this.slow) this.slow = setTimeout(() => this.opts.onSaving('waiting'), SLOW_MS)
-    if (status !== 'saving') this.opts.onSaving(status === 'offline' ? 'waiting' : 'fine')
+    if (unsaved && !this.slow) this.slow = setTimeout(() => this.say('waiting'), SLOW_MS)
+    if (status === 'offline') this.say('waiting')
+    else if (status === 'saved') this.saidSaved()
+    else if (this.said !== 'waiting') this.say('saving')
+  }
+
+  private say(saving: Saving) {
+    if (saving === this.said) return
+    this.said = saving
+    this.opts.onSaving(saving)
+  }
+
+  /** A sheet nothing was done to says nothing. */
+  private saidSaved() {
+    if (this.said !== 'idle') this.say('saved')
   }
 
   private typing() {
@@ -322,10 +337,10 @@ export class SheetEditor {
     this.opts.onStatus('loading')
     try {
       // An earlier screen of this sheet may still be sending; loading first would show it without those.
-      const late = setTimeout(() => !this.disposed && this.opts.onSaving('waiting'), SLOW_MS)
+      const late = setTimeout(() => !this.disposed && this.say('waiting'), SLOW_MS)
       if (!this.opts.at) await earlierEditsSent(this.place)
       clearTimeout(late)
-      this.opts.onSaving('fine')
+      this.saidSaved()
       if (this.disposed) return
       await this.sync.open()
       if (this.disposed) return
