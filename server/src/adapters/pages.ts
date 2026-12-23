@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs'
-import { frameAllow, frameMessage, frameSandbox } from '../core/app-frame'
+import { frameAllow, frameMessage, frameSandbox, linkGate, outsideLink } from '../core/app-frame'
 import type { Issue } from '../core/errors'
 import { passwordRules } from '../core/schema'
 import { text } from '../core/text'
+import { linkDelayMs, linkText } from '../core/text-link'
 import { platformFiles } from './app-policy'
 
 /**
@@ -68,6 +69,18 @@ h1,h2,p{margin:0}
 .notice:empty{display:none}
 [hidden]{display:none!important}
 .app-alone{display:block;color-scheme:light dark;width:100%;height:100dvh;border:0}
+.leave{width:min(440px,100% - 32px);max-height:calc(100dvh - 32px);overflow:auto;padding:20px;border:1px solid var(--line-strong);
+border-radius:12px;background:var(--paper);color:var(--ink);font:14px/1.6 var(--font)}
+.leave:modal{overscroll-behavior:contain}
+.leave::backdrop{background:rgb(0 0 0/.45);overflow:hidden;overscroll-behavior:contain}
+.leave>*{margin:0 0 10px}
+.leave h1{font-size:17px}
+.leave-label{font-size:13px;color:var(--ink-muted);margin:0}
+.leave-host{font-size:19px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.leave-url{max-height:6.4em;overflow:auto;padding:8px 10px;border-radius:8px;background:var(--paper-sidebar);font-size:13px;word-break:break-all}
+.leave-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin:18px 0 0}
+.leave-actions .button{width:auto}
+.leave-actions .button[aria-disabled]{background:var(--paper-sidebar);border-color:var(--line);color:var(--ink-subtle);cursor:default}
 `
 
 const page = (title: string, body: string, script = false, style: string = pageAssets.style) => `<!doctype html>
@@ -181,14 +194,51 @@ var base=document.documentElement.dataset.base,frame=document.querySelector('ifr
 function here(){return location.pathname+location.search+location.hash}
 function put(path){var next=frame.cloneNode();next.src=path;frame.replaceWith(next);frame=next}
 var read=${frameMessage.toString()};
+${outsideLink.toString()}
+${linkGate.toString()}
+var gate;
+function ask(raw){
+  var root=document.documentElement;
+  gate=gate||linkGate((root.dataset.own||'').split(' ').concat(location.hostname));
+  var press=navigator.userActivation;
+  var link=gate.ask(raw,(press?press.isActive:true)&&document.activeElement===frame,Date.now());
+  if(typeof link==='string'){console.warn(${JSON.stringify(linkText.refused)}[link]);return}
+  var box=document.querySelector('dialog'),go=box.querySelector('a'),went=false,wait;
+  box.querySelector('.leave-host').textContent=link.host;
+  box.querySelector('.leave-url').textContent=link.url;
+  box.querySelector('#leave-foreign').hidden=!/(^|[.])xn--/.test(link.host);
+  go.href=link.url;go.setAttribute('aria-disabled','true');
+  wait=setTimeout(function(){go.removeAttribute('aria-disabled')},${linkDelayMs});
+  go.onclick=go.onauxclick=function(e){
+    if(e.button===2)return;
+    if(go.hasAttribute('aria-disabled')){e.preventDefault();return}
+    // After the browser has followed the link.
+    went=true;setTimeout(function(){box.close()});
+  };
+  box.querySelector('button').onclick=function(){box.close()};
+  box.onclose=function(){clearTimeout(wait);go.removeAttribute('href');gate.answer(went,Date.now())};
+  box.showModal();
+}
 addEventListener('message',function(e){
   if(e.source!==frame.contentWindow)return;
   var m=read(e.data,base,location.href);if(!m)return;
-  if(m.aina==='at')history.replaceState(null,'',m.path);else put(m.path);
+  if(m.aina==='open')ask(m.url);else if(m.aina==='at')history.replaceState(null,'',m.path);else put(m.path);
 });
 addEventListener('hashchange',function(){put(here())});
 put(here());
 })();`
+
+/** In the page around an app, shut until the app asks for an address. */
+const leaveDialog = `<dialog class="leave" aria-labelledby="leave-title" aria-describedby="leave-to leave-host leave-foreign leave-note">
+<h1 id="leave-title">${esc(linkText.title)}</h1>
+<p class="leave-label" id="leave-to">${esc(linkText.to)}</p>
+<p class="leave-host" id="leave-host"></p>
+<p class="notice error" id="leave-foreign" hidden>${esc(linkText.foreign)}</p>
+<p class="leave-label">${esc(linkText.address)}</p>
+<p class="leave-url" tabindex="0"></p>
+<p class="leave-label" id="leave-note">${esc(linkText.note)}</p>
+<div class="leave-actions"><button class="button" type="button" autofocus>${esc(linkText.cancel)}</button>
+<a class="button primary" target="_blank" rel="noopener noreferrer">${esc(linkText.open)}</a></div></dialog>`
 
 /**
  * An app moved by itself and its login did not come along: whoever holds the frame puts it in again. A page
@@ -208,13 +258,13 @@ const bare = (title: string, head: string, body: string, attributes = '') => `<!
 <meta name="color-scheme" content="light dark"><title>${esc(title)}</title>${head}</head>
 <body>${body}</body></html>`
 
-/** Only the title comes from the project. */
-export const appFramePage = (title: string, base: string): string =>
+/** Only the title comes from the project. `own`: every host name Aina is at, where no link of the app's goes. */
+export const appFramePage = (p: { title: string; base: string; own: readonly string[] }): string =>
   bare(
-    title,
+    p.title,
     `<link rel="stylesheet" href="${platformFiles.style}">`,
-    `<iframe class="app-alone" title="${esc(title)}" sandbox="${frameSandbox}" allow="${frameAllow}"></iframe><script src="${platformFiles.frame}"></script>`,
-    ` data-base="${esc(base)}"`,
+    `<iframe class="app-alone" title="${esc(p.title)}" sandbox="${frameSandbox}" allow="${frameAllow}"></iframe>${leaveDialog}<script src="${platformFiles.frame}"></script>`,
+    ` data-base="${esc(p.base)}" data-own="${esc(p.own.join(' '))}"`,
   )
 export const appHopPage: string = bare(text.auth.pageTitle, `<script src="${platformFiles.hop}"></script>`, '')
 

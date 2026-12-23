@@ -55,6 +55,37 @@
   background: var(--aina-paper);
 }
 
+.app-leave-host {
+  font-size: 18px;
+  color: var(--aina-ink);
+  overflow-wrap: anywhere;
+}
+
+.app-leave {
+  display: grid;
+  gap: 8px;
+
+  & p {
+    margin: 0;
+  }
+}
+
+.app-leave-foreign {
+  padding: 8px 10px;
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-danger-soft);
+}
+
+.app-leave-url {
+  max-block-size: 6.4em;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper-side);
+  font-size: 13px;
+  word-break: break-all;
+}
+
 .app-prompt-said {
   flex-basis: 100%;
 }

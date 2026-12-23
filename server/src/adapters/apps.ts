@@ -185,6 +185,10 @@ export function createAppSite(deps: {
     const problem = (title: string, body: string, status: number, home = false) =>
       notice(appProblemPage({ title, body, home }), status)
     const ground = { origin, base: pathOf(place) }
+    const around = (title: string): Answer => {
+      const page = appFramePage({ title, base: ground.base, own: deps.siteHosts() })
+      return { body: html(page, 200), policy: framePolicy(ground) }
+    }
     if (place.at.kind === 'link') {
       const tooMuch = () => problem(t.access.slow, t.access.fullBody, 429)
       const found = await deps.guestBudget.spend(who.address, () => (who.trial ? null : web.atLink(place)))
@@ -192,7 +196,7 @@ export function createAppSite(deps: {
       const app = found.value
       if (!app) return problem(t.page.notFoundTitle, t.page.notFoundBody, 404)
       // The page around the app loads it from here once more, and that is the one that counts.
-      if (alone) return { body: html(appFramePage(app.title, ground.base), 200), policy: framePolicy(ground) }
+      if (alone) return around(app.title)
       if (!mayOpen(ask)) return tooMuch()
       const opened = pages.openLink(place, app)
       return opened ? itself(app, place, ground, opened) : problem(t.access.full, t.access.fullBody, 503)
@@ -213,7 +217,7 @@ export function createAppSite(deps: {
         : problem(t.page.notFoundTitle, t.page.notFoundBody, 404, alone)
     const app = person && web.at(person, place)
     if (!app) return closed()
-    if (alone) return { body: html(appFramePage(app.title, ground.base), 200), policy: framePolicy(ground) }
+    if (alone) return around(app.title)
     if (place.at.kind === 'dev' && !(await runs(app, ground.base, request.signal))) {
       const [title, body] = (await deps.dev.there())
         ? [t.page.devTitle, t.page.devBody(app.folder)]
