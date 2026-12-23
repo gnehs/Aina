@@ -4,13 +4,12 @@ import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import type { Project } from '../../domain'
 import { reportFailure } from '../../state/feedback'
-import { openSettings } from '../../state/router'
 import { text } from '../../text'
 import { absoluteTime, comingTime } from '../format'
 import { Field } from '../main/Details'
-import { AgentAvatar, Waiting } from '../parts'
+import { Waiting } from '../parts'
 import { Confirm, CopyField } from '../share/parts'
-import { type Act, type Trigger, Trouble, whatOf, whenOf } from './AutomationPage'
+import { type Act, type Trigger, Trouble, whenOf } from './AutomationPage'
 
 type Run = Output<'automation.runs'>['runs'][number]
 type Detail = Output<'automation.run_detail'>
@@ -40,19 +39,13 @@ export function TriggerDetails({
       <Trouble trigger={trigger} />
       {readOnly ? null : (
         <div className="automation-actions">
-          {trigger.yours && trigger.standing?.code === 'agent_no_address' ? (
-            <Button small onClick={() => openSettings('agents')}>
-              {t.form.giveAddress}
-            </Button>
-          ) : (
-            <Button
-              small
-              disabled={busy || trigger.standing !== null}
-              onClick={() => void act(() => api.call('automation.run', at), t.started)}
-            >
-              {t.runNow}
-            </Button>
-          )}
+          <Button
+            small
+            disabled={busy || trigger.standing !== null}
+            onClick={() => void act(() => api.call('automation.run', at), t.started)}
+          >
+            {t.runNow}
+          </Button>
           <Button small onClick={onEdit}>
             {t.edit}
           </Button>
@@ -72,29 +65,14 @@ export function TriggerDetails({
             </ul>
           </Field>
         ) : null}
-        {action.kind === 'wake' ? (
-          <Field label={t.form.agent}>
-            {action.agent ? <AgentAvatar agent={action.agent} size={20} beside /> : null}
-            {whatOf(trigger)}
-          </Field>
-        ) : (
-          <>
-            <Field label={t.url}>
-              <span>
-                {action.method} {action.url}
-              </span>
-            </Field>
-            {action.secretName ? <Field label={t.secret}>{action.secretName}</Field> : null}
-          </>
-        )}
+        <Field label={t.url}>
+          <span>
+            {action.method} {action.url}
+          </span>
+        </Field>
+        {action.secretName ? <Field label={t.secret}>{action.secretName}</Field> : null}
         <Field label={t.savedBy}>{trigger.savedBy.name}</Field>
       </dl>
-      {action.kind === 'wake' ? (
-        <section>
-          <h3>{t.message}</h3>
-          <p className="automation-message">{action.message}</p>
-        </section>
-      ) : null}
       {source.kind === 'webhook' && !readOnly ? (
         <Hook project={project} trigger={trigger} signature={source.signature} act={act} busy={busy} />
       ) : null}

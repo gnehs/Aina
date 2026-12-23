@@ -1,83 +1,10 @@
 import { afterEach, expect, test } from 'bun:test'
-import type { ProjectId } from '../core/ids'
 import { daily, day, hour, setup, stopServices, webhook } from '../testing/automation'
 import { cleanupTempDirs } from '../testing/tmp'
 
 afterEach(() => {
   stopServices()
   cleanupTempDirs()
-})
-
-type Waking = { triggers: { id: string; name: string; yours: boolean; project: { id: ProjectId } }[] }
-
-test("waking someone else's agent waits for that person, and only they can say yes", async () => {
-  const x = await setup()
-  const bo = x.w.user('小博')
-  x.w.grant(bo, x.projectId, 'use', x.ann)
-  await x.w.ok(x.ann.session, 'members.set_member_agents', { projectId: x.projectId, allowed: true })
-  const robo = x.w.agent(bo, '小博的助手')
-  await x.address(robo, bo)
-  const t = await x.save(x.ann.session, { name: '早報', source: daily, action: x.wake(robo) })
-  expect(t).toMatchObject({ consent: null, standing: { code: 'needs_consent' }, yours: false })
-  await x.pass(hour)
-  expect(x.service.received).toHaveLength(0)
-  expect(await x.runs(t.id)).toMatchObject([{ state: 'skipped', problem: { code: 'needs_consent' } }])
-
-  const asked = await x.w.ok<Waking>(bo.session, 'agents.wakes', {})
-  expect(asked.triggers).toMatchObject([{ id: t.id, name: '早報', yours: true, project: { id: x.projectId } }])
-  const yes = { triggerId: t.id, allowed: true }
-  expect(await x.w.invoke(x.ann.session, 'agents.allow_wake', yes)).toMatchObject({ error: { code: 'not_found' } })
-  const his = x.w.agentSession(robo)
-  expect(await x.w.invoke(his, 'agents.allow_wake', yes)).toMatchObject({ ok: false })
-  await x.w.ok(bo.session, 'agents.allow_wake', yes)
-  await x.pass(day)
-  expect(x.service.received).toHaveLength(1)
-
-  // What was agreed to is what the message and the times were.
-  const changed = { triggerId: t.id, name: '早報', source: daily, action: x.wake(robo, '改做別的') }
-  expect(await x.save(x.ann.session, changed)).toMatchObject({ consent: null })
-  await x.w.ok(bo.session, 'agents.allow_wake', { ...yes, allowed: false })
-  const again = { ...changed, action: x.wake(robo, '再改一次') }
-  expect(await x.save(x.ann.session, again)).toMatchObject({ standing: { code: 'consent_refused' } })
-  await x.pass(day)
-  expect(x.service.received).toHaveLength(1)
-  x.w.close()
-})
-
-test("an agent wakes only agents of its own person, and is not told of anyone else's", async () => {
-  const x = await setup()
-  const bo = x.w.user('小博')
-  x.w.grant(bo, x.projectId, 'use', x.ann)
-  await x.w.ok(x.ann.session, 'members.set_member_agents', { projectId: x.projectId, allowed: true })
-  const robo = x.w.agent(bo, '小博的助手')
-  const input = { projectId: x.projectId, name: '早報', source: daily, reason: '試' }
-  expect(await x.w.invoke(x.bot, 'automation.save', { ...input, action: x.wake(robo) })).toMatchObject({
-    error: { code: 'invalid' },
-  })
-  await x.save(x.ann.session, { name: '早報', source: daily, action: x.wake(robo) })
-  const seen = JSON.stringify(await x.list(x.bot))
-  expect(seen).toContain('早報')
-  for (const hidden of [robo.id, '小博的助手', '小博']) expect(seen).not.toContain(hidden)
-
-  // For its own person's agents it may ask, and that person still has to agree.
-  const own = await x.save(x.bot, { name: '自己', source: daily, action: x.wake() })
-  expect(own).toMatchObject({ consent: null, savedBy: { kind: 'agent', name: '小幫手' } })
-  x.w.close()
-})
-
-test('an agent is not woken for a project that is private to it, not even for a try that was waiting', async () => {
-  const x = await setup()
-  await x.address(x.agent, x.ann)
-  const t = await x.save(x.ann.session, { name: '早報', source: daily, action: x.wake() })
-  x.service.answers(() => new Response('no', { status: 500 }))
-  await x.pass(day)
-  const tried = x.service.received.length
-  expect(tried).toBeGreaterThan(0)
-  x.w.letAgents(x.ann, x.projectId, 'private')
-  await x.pass(day)
-  expect(x.service.received).toHaveLength(tried)
-  expect(await x.runs(t.id)).toMatchObject([{ state: 'skipped' }, { problem: { code: 'agent_gone' } }])
-  x.w.close()
 })
 
 test('a site nobody approved is not sent to; the owner naming one is the approval, an agent naming one is not', async () => {
@@ -230,5 +157,22 @@ test('history says who did what with an automation', async () => {
     { action: 'automation.save', detail: { change: 'trigger', name: '通知', did: 'created' } },
   ])
   expect(JSON.stringify(changes[1])).toContain('小幫手')
+  x.w.close()
+})
+
+test('a try that was waiting is not sent once the person who answers for it may no longer develop', async () => {
+  const x = await setup()
+  const bo = x.w.user('小博')
+  x.w.grant(bo, x.projectId, 'develop', x.ann)
+  await x.act(x.ann.session, 'set_site', { site: `svc.example.com:${x.service.port}`, allowed: true })
+  const action = x.call('/in', { method: 'GET', body: undefined })
+  const t = await x.save(bo.session, { name: '通知', source: daily, action })
+  x.service.answers(() => new Response('no', { status: 500 }))
+  await x.pass(hour)
+  expect(await x.runs(t.id)).toMatchObject([{ state: 'waiting', attempts: 1 }])
+  x.w.grant(bo, x.projectId, 'use', x.ann)
+  await x.pass(hour)
+  expect(x.service.received).toHaveLength(1)
+  expect(await x.runs(t.id)).toMatchObject([{ state: 'failed', problem: { code: 'person_gone' } }])
   x.w.close()
 })

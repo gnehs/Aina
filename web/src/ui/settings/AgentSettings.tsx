@@ -26,7 +26,6 @@ import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
 import { AgentAvatar, Fold, faceOf, SettingRow, SwitchRow } from '../parts'
 import { Confirm, CopyField, expiryChoices } from '../share/parts'
-import { AgentWake, WakeAsks, type Wakes, wakeOf } from './AgentWake'
 import { MoreMenu, Reading, Section, useReading } from './parts'
 
 type Listing = Output<'agents.list'>
@@ -44,13 +43,10 @@ const refreshMs = 5000
  */
 export default function AgentSettings() {
   const [listing, setListing] = useState<Listing | null>(null)
-  const [wakes, setWakes] = useState<Wakes>({ agents: [], triggers: [] })
   const [issued, setIssued] = useState<Issued | null>(null)
   const reading = useReading(
     useCallback(async () => {
-      const [agents, wake] = await Promise.all([api.call('agents.list', {}), api.call('agents.wakes', {})])
-      setListing(agents)
-      setWakes(wake)
+      setListing(await api.call('agents.list', {}))
     }, []),
   )
   const reload = reading.again
@@ -99,7 +95,6 @@ export default function AgentSettings() {
             key={a.id}
             agent={a}
             alone={agents.length === 1}
-            wakes={wakes}
             reload={reload}
             issued={issued?.agentId === a.id ? issued : null}
             onIssued={(i) => setIssued(i && { ...i, agentId: a.id, agentName: text.agents.label(a.name, a.system) })}
@@ -163,7 +158,6 @@ function CreateAgent({ reload }: { reload: () => Promise<void> }) {
 function AgentSection({
   agent,
   alone,
-  wakes,
   reload,
   issued,
   onIssued,
@@ -171,7 +165,6 @@ function AgentSection({
   agent: Agent
   /** The only one there is. It opens by itself, as there is nothing to choose from. */
   alone: boolean
-  wakes: Wakes
   reload: () => Promise<void>
   issued: Issued | null
   onIssued: (issued: Output<'agents.issue_token'> | null) => void
@@ -180,10 +173,8 @@ function AgentSection({
   const me = useWorkspace((s) => s.me)
   const [open, setOpen] = useState(alone)
   const [renaming, setRenaming] = useState(false)
-  const [addressing, setAddressing] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
-  const label = text.agents.label(agent.name, agent.system)
 
   const used = agent.tokens.reduce<string | null>(
     (last, { lastUsedAt: at }) => (at !== null && (last === null || at > last) ? at : last),
@@ -269,16 +260,6 @@ function AgentSection({
                 {used ? text.agents.tokenUsed(relativeTime(used), null) : text.agents.neverConnected}
                 {agent.personas.length ? ` · ${text.agents.personas.count(agent.personas.length)}` : null}
               </p>
-              {open || wakeOf(agent, wakes)?.url ? null : (
-                <button
-                  type="button"
-                  className="link-button agent-address"
-                  aria-describedby={`${id}-name`}
-                  onClick={() => setAddressing(true)}
-                >
-                  {text.agents.wake.give}
-                </button>
-              )}
             </div>
             <AinaIcon name="alt-arrow-down" className="agent-open" />
             <MoreMenu id={`${id}-more`} label={text.settings.more(agent.name)}>
@@ -308,7 +289,6 @@ function AgentSection({
         )}
       </div>
       <Personas agent={agent} busy={busy} run={run} />
-      <WakeAsks agent={agent} wakes={wakes} reload={reload} />
       <div className="agent-more-of" id={`${id}-more-of`} hidden={!open && !issued}>
         <SwitchRow
           title={text.agents.canBrowse}
@@ -323,14 +303,6 @@ function AgentSection({
           checked={agent.canCreateProjects}
           disabled={busy}
           onChange={(canCreateProjects) => update({ canCreateProjects })}
-        />
-        <AgentWake
-          agent={agent}
-          name={label}
-          wakes={wakes}
-          reload={reload}
-          editing={addressing}
-          onEdit={setAddressing}
         />
         <Tokens agent={agent} busy={busy} run={run} onIssued={onIssued} />
         {issued ? <IssuedToken issued={issued} onDone={() => onIssued(null)} /> : null}

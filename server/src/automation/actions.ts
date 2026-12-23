@@ -1,17 +1,16 @@
 /**
- * Schedules and webhooks. The tools are for agents that may develop in the project; letting something
- * wake an agent, and letting a project send somewhere new, are for people only.
+ * Schedules and webhooks. The tools are for agents that may develop in the project; letting a project
+ * send somewhere new is for people only.
  */
 import { defineAction } from '../actions/define'
 import { callMethods } from '../core/automation'
 import { idPrefix } from '../core/ids'
-import { AgentIdSchema, ProjectIdSchema, RunIdSchema, SecretIdSchema, TriggerIdSchema, z } from '../core/schema'
+import { ProjectIdSchema, RunIdSchema, SecretIdSchema, TriggerIdSchema, z } from '../core/schema'
 import { text } from '../core/text'
 
 const example = (prefix: string) => `${prefix}01JEXAMPLE0000000000000000`
 const exampleProject = example(idPrefix.project)
 const exampleTrigger = example(idPrefix.trigger)
-const exampleAgent = example(idPrefix.agent)
 const said = text.automation.actions
 
 const project = { projectId: ProjectIdSchema }
@@ -26,11 +25,6 @@ const SourceSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('webhook') }),
 ])
 const ActionSchema = z.discriminatedUnion('kind', [
-  z.strictObject({
-    kind: z.literal('wake'),
-    agentId: AgentIdSchema,
-    message: z.string().trim().min(1).max(8_000),
-  }),
   z.strictObject({
     kind: z.literal('call'),
     method: z.enum(callMethods),
@@ -68,7 +62,7 @@ export const saveTrigger = defineAction({
     projectId: exampleProject,
     name: '每天早上查票價',
     source: { kind: 'cron', cron: '0 7 * * *', timezone: 'Asia/Taipei' },
-    action: { kind: 'wake', agentId: exampleAgent, message: '查今天的票價，寫進「票價」資料庫。' },
+    action: { kind: 'call', method: 'GET', url: 'https://api.example.com/fares' },
   },
   run: ({ handle, meta, services }, i) => services.automation.save(handle, meta, i),
 })
@@ -183,40 +177,4 @@ export const setAutomationSite = defineAction({
   input: z.object({ ...project, site: z.string().trim().min(1).max(300), allowed: z.boolean() }),
   example: { projectId: exampleProject, site: 'api.example.com', allowed: true },
   run: ({ handle, meta, services }, i) => services.automation.setSite(handle, meta, i),
-})
-
-const own = { ...byPerson, scope: 'account' } as const
-
-export const agentWakes = defineAction({
-  ...own,
-  name: 'agents.wakes',
-  summary: said.wakes,
-  mutates: false,
-  input: z.object({}),
-  example: {},
-  run: ({ session, services }) => services.automation.wakes(session),
-})
-
-export const setAgentWake = defineAction({
-  ...own,
-  name: 'agents.set_wake',
-  summary: said.setWake,
-  mutates: true,
-  input: z.object({
-    agentId: AgentIdSchema,
-    url: z.string().trim().max(2_000).nullable(),
-    token: z.string().trim().min(8).max(2_000).nullable().optional(),
-  }),
-  example: { agentId: exampleAgent, url: 'https://agent.example.com/hooks/wake' },
-  run: ({ session, services }, i) => services.automation.setWake(session, i),
-})
-
-export const allowWake = defineAction({
-  ...own,
-  name: 'agents.allow_wake',
-  summary: said.allowWake,
-  mutates: true,
-  input: z.object({ triggerId: TriggerIdSchema, allowed: z.boolean() }),
-  example: { triggerId: exampleTrigger, allowed: true },
-  run: ({ session, meta, services }, i) => services.automation.consent(session, meta, i),
 })

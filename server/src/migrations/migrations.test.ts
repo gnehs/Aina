@@ -192,3 +192,62 @@ test('rebuilding the table of avatars keeps every picture', () => {
   ])
   db.close()
 })
+
+test('removing the waking of agents takes those triggers and their token, and leaves every call as it was', () => {
+  const path = join(tempDir(), 'aina.db')
+  const db = openDb(path)
+  const all = loadMigrations(srcRoot, 'aina')
+  const removal = all.findIndex((m) => m.name === 'remove_wake')
+  migrate(db, all.slice(0, removal), () => 'unused')
+  db.exec(`
+    INSERT INTO users (id, username, name, created_at) VALUES ('usr_a', 'ann', '小安', 'T');
+    INSERT INTO agents (id, owner_id, name, created_at) VALUES ('agt_a', 'usr_a', '小幫手', 'T');
+    INSERT INTO projects (id, name, owner_id, lifecycle, created_at) VALUES ('prj_x', '旅行', 'usr_a', 'active', 'T');
+    INSERT INTO agent_wakes (agent_id, url, sealed, updated_at)
+      VALUES ('agt_a', 'https://agent.example.com/wake', 'SEALED-WAKE-TOKEN', 'T');
+    INSERT INTO triggers (id, project_id, name, source, cron, timezone, action, wakes, hook_hash, hook_sealed, consent,
+        paused, next_at, principal, saved_by, created_at, updated_at)
+      VALUES
+        ('trg_call', 'prj_x', '排程', 'cron', '0 9 * * *', 'Asia/Taipei', '{"kind":"call"}', NULL, NULL, NULL, NULL,
+         NULL, '2026-12-25T01:00:00.000Z', 'usr_a', '{}', 'T', 'T'),
+        ('trg_paused', 'prj_x', '暫停的', 'webhook', NULL, NULL, '{"kind":"call"}', NULL, 'h1', 's1', NULL,
+         'person', NULL, 'usr_a', '{}', 'T', 'T'),
+        ('trg_cron', 'prj_x', '叫醒排程', 'cron', '0 9 * * *', 'Asia/Taipei', '{"kind":"wake"}', 'agt_a', NULL, NULL,
+         'granted', NULL, '2026-12-25T01:00:00.000Z', 'usr_a', '{}', 'T', 'T'),
+        ('trg_hook', 'prj_x', '叫醒收信', 'webhook', NULL, NULL, '{"kind":"wake"}', 'agt_a', 'h2', 's2', NULL,
+         NULL, NULL, 'usr_a', '{}', 'T', 'T');
+    INSERT INTO runs (id, trigger_id, project_id, source, state, next_at, created_at, ended_at)
+      VALUES ('run_1', 'trg_call', 'prj_x', 'cron', 'done', NULL, 'T', 'T'),
+             ('run_2', 'trg_call', 'prj_x', 'manual', 'waiting', 'T', 'T', NULL),
+             ('run_3', 'trg_paused', 'prj_x', 'webhook', 'failed', NULL, 'T', 'T'),
+             ('run_4', 'trg_cron', 'prj_x', 'cron', 'done', NULL, 'T', 'T'),
+             ('run_5', 'trg_hook', 'prj_x', 'webhook', 'waiting', 'T', 'T', NULL);
+    INSERT INTO hook_events (trigger_id, event_id, at) VALUES ('trg_paused', 'e1', 'T'), ('trg_hook', 'e2', 'T');
+  `)
+  const calls = () => [
+    db.all(`SELECT id, name, source, cron, timezone, action, hook_hash, hook_sealed, paused, next_at, principal
+      FROM triggers WHERE action = '{"kind":"call"}' ORDER BY id`),
+    db.all(`SELECT * FROM runs WHERE trigger_id IN ('trg_call', 'trg_paused') ORDER BY id`),
+    db.all(`SELECT * FROM hook_events WHERE trigger_id = 'trg_paused'`),
+  ]
+  const before = calls()
+  expect(before.map((rows) => rows.length)).toEqual([2, 3, 1])
+  db.checkpoint()
+  expect(readFileSync(path).includes('SEALED-WAKE-TOKEN')).toBe(true)
+
+  migrate(db, all, () => 'unused')
+  expect(calls()).toEqual(before)
+  for (const [table, left] of [
+    ['triggers', 2],
+    ['runs', 3],
+    ['hook_events', 1],
+  ] as const) {
+    expect([table, db.get(`SELECT count(*) AS n FROM ${table}`)]).toEqual([table, { n: left }])
+  }
+  expect(db.all("SELECT name FROM sqlite_schema WHERE name IN ('agent_wakes', 'triggers_waking')")).toEqual([])
+  expect(db.all("SELECT name FROM pragma_table_info('triggers') WHERE name IN ('wakes', 'consent')")).toEqual([])
+  expect(db.all('PRAGMA foreign_key_check')).toEqual([])
+  db.checkpoint()
+  expect(readFileSync(path).includes('SEALED-WAKE-TOKEN')).toBe(false)
+  db.close()
+})

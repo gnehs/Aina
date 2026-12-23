@@ -8,6 +8,7 @@ afterEach(() => {
   cleanupTempDirs()
 })
 
+const get = { method: 'GET', body: undefined }
 const iso = (times: Date[]) => times.map((t) => t.toISOString())
 
 test('a schedule is read in its own time zone, across the days clocks change', () => {
@@ -55,20 +56,11 @@ test('a schedule shows its next three times in Taipei by default and runs once a
   x.w.close()
 })
 
-test('waking an agent goes to its address with its token, and is given up and shown after a few tries', async () => {
+test('a call that keeps failing is tried again, then given up and shown', async () => {
   const x = await setup()
-  await x.address(x.agent, x.ann, { token: 'agent-token-123' })
-  const t = await x.save(x.ann.session, { name: '早上', source: daily, action: x.wake() })
+  const t = await x.save(x.ann.session, { name: '早上', source: daily, action: x.call('/in', get) })
   await x.pass(hour)
-  const [first] = x.service.received
-  expect(first).toMatchObject({ method: 'POST', path: '/wake', headers: { authorization: 'Bearer agent-token-123' } })
-  const said = JSON.parse(first?.body ?? '')
-  expect(said).toMatchObject({
-    project: { id: x.projectId },
-    trigger: { id: t.id, name: '早上' },
-    run: { source: 'cron' },
-  })
-  expect(said.text).toContain('查票價')
+  expect(x.service.received).toHaveLength(1)
 
   x.service.answers(() => new Response('no', { status: 500 }))
   await x.pass(day)

@@ -13,7 +13,7 @@ import { dataAttrs } from '../dom'
 import { absoluteTime, comingTime } from '../format'
 import { EmptyHero } from '../main/EmptyHero'
 import { RecentChanges } from '../main/RecentChanges'
-import { AgentAvatar, Fold, Waiting } from '../parts'
+import { Fold, Waiting } from '../parts'
 import { Secrets } from './Secrets'
 import { SidePanel } from './SidePanel'
 import { scheduleText } from './schedule'
@@ -116,7 +116,6 @@ function Automations({ project }: { project: Project }) {
       <div className="main-scroll">
         <TriggerForm
           project={project}
-          listing={listing}
           trigger={editing === 'new' ? null : editing}
           onClose={(saved) => {
             setEditing(null)
@@ -259,7 +258,6 @@ function Automations({ project }: { project: Project }) {
 function Asks({ project, listing, act, busy }: { project: Project; listing: Listing; act: Act; busy: boolean }) {
   const { triggers, manages } = listing
   const sites = manages ? [...new Set(triggers.flatMap((v) => (v.siteWanted ? [v.siteWanted] : [])))] : []
-  const waking = triggers.filter((v) => v.yours && v.consent === null)
   const stopped = triggers.filter((v) => v.paused === 'archived' || v.paused === 'rewound')
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set())
   const chosen = stopped.filter((v) => !left.has(v.id))
@@ -328,74 +326,26 @@ function Asks({ project, listing, act, busy }: { project: Project; listing: List
           </Button>
         </div>
       ))}
-      {waking.map((v) => (
-        <WakeAsk key={v.id} trigger={v} act={act} busy={busy} />
-      ))}
     </>
-  )
-}
-
-/** Someone wants to wake one of the reader's agents. Shown in the project and among the agent's settings. */
-export function WakeAsk({
-  trigger,
-  act,
-  busy,
-  from,
-}: {
-  trigger: Trigger
-  act: Act
-  busy: boolean
-  from?: string | undefined
-}) {
-  if (trigger.action.kind !== 'wake') return null
-  const answer = (allowed: boolean) =>
-    void act(
-      () => api.call('agents.allow_wake', { triggerId: trigger.id, allowed }),
-      allowed ? t.wakeAllowed : t.wakeRefused,
-    )
-  return (
-    <div className="aina-notice automation-ask" data-tone="neutral">
-      {trigger.action.agent ? <AgentAvatar agent={trigger.action.agent} size={40} beside /> : null}
-      <div>
-        <p>{t.askWake(trigger.savedBy.name, trigger.name, agentOf(trigger.action) ?? '', from)}</p>
-        <p>{whenOf(trigger)}</p>
-        <blockquote>{trigger.action.message}</blockquote>
-      </div>
-      <span className="item-actions">
-        <Button small disabled={busy} onClick={() => answer(true)}>
-          {t.allow}
-        </Button>
-        <Button small variant="ghost" disabled={busy} onClick={() => answer(false)}>
-          {t.refuse}
-        </Button>
-      </span>
-    </div>
   )
 }
 
 export const whenOf = ({ source }: Trigger) =>
   source.kind === 'cron' ? scheduleText(source.cron, source.timezone) : t.sources.webhook
 
-/** null for an agent the reader is not told of. */
-const agentOf = (action: Extract<Trigger['action'], { kind: 'wake' }>) =>
-  action.name === null ? null : text.agents.label(action.name, action.system)
-
-export const whatOf = ({ action }: Trigger) =>
-  action.kind === 'wake' ? t.wakes(agentOf(action)) : t.calls(action.method, URL.parse(action.url)?.host ?? action.url)
+export const whatOf = ({ action }: Trigger) => t.calls(action.method, URL.parse(action.url)?.host ?? action.url)
 
 const pausedCodes: readonly string[] = ['paused', 'project_paused']
 /** Someone was asked and has not said yet: nothing is wrong. */
-const askedCodes: readonly string[] = ['needs_consent', 'needs_site']
+const askedCodes: readonly string[] = ['needs_site']
 
 /** What keeps it from running, or what went wrong the last time. That it is switched off, its switch says. */
 export function Trouble({ trigger }: { trigger: Trigger }) {
-  const { standing, lastRun, yours } = trigger
+  const { standing, lastRun } = trigger
   if (standing && pausedCodes.includes(standing.code)) return null
   const asked = standing !== null && askedCodes.includes(standing.code)
   const words = standing
-    ? standing.code === 'agent_no_address' && yours
-      ? t.noAddress
-      : standing.message
+    ? standing.message
     : lastRun?.state === 'failed' && lastRun.problem
       ? t.lastFailed(absoluteTime(lastRun.endedAt ?? lastRun.createdAt), lastRun.problem.message)
       : null
@@ -426,7 +376,7 @@ function TriggerRow({
   busy: boolean
   readOnly: boolean
 }) {
-  const { source, action, standing, paused } = trigger
+  const { source, standing, paused } = trigger
   const [next] = source.kind === 'cron' && !standing ? source.next : []
   return (
     <li className="automation-item" {...dataAttrs({ 'data-open': open, 'data-off': paused !== null })}>
@@ -443,9 +393,7 @@ function TriggerRow({
           {trigger.name}
         </button>
         <span className="automation-what">
-          {whenOf(trigger)} ·{' '}
-          {action.kind === 'wake' && action.agent ? <AgentAvatar agent={action.agent} size={20} beside /> : null}{' '}
-          {whatOf(trigger)}
+          {whenOf(trigger)} · {whatOf(trigger)}
         </span>
         <Trouble trigger={trigger} />
       </span>

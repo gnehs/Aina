@@ -895,7 +895,6 @@ export function createServices(deps: ServiceDeps) {
       browser: deps.browser.account,
       terminal: deps.terminal.account,
       addresses: deps.addresses,
-      automation: deps.automation.account,
       secrets: deps.secrets.account,
       settings: deps.settings,
     },

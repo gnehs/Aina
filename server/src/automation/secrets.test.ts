@@ -170,7 +170,6 @@ test('no secret is written anywhere readable: not in a file, a restore point, hi
   )
   const x = await setup()
   x.service.answers((r) => new Response(JSON.stringify(r.headers), { status: 500 }))
-  await x.address(x.agent, x.ann, { token: 'wake-token-in-clear' })
   const mine = await x.w.ok<{ id: string }>(x.ann.session, 'secrets.save_mine', secret(x))
   const shared = await x.w.ok<{ id: string }>(x.ann.session, 'secrets.save_project', {
     projectId: x.projectId,
@@ -182,16 +181,15 @@ test('no secret is written anywhere readable: not in a file, a restore point, hi
     source: webhook,
     action: x.call('/v1', { secretId: shared.id }),
   })
-  const wake = await x.save(x.ann.session, { name: '叫醒', source: webhook, action: x.wake() })
+  const signed = await x.save(x.ann.session, { name: '簽章', source: webhook, action: x.call('/signed') })
   const signing = 'a-signing-key-in-clear'
-  await x.act(x.ann.session, 'set_signature', { triggerId: wake.id, signature: { header: 'x-sign', key: signing } })
-  for (const t of [call, wake]) await x.act(x.ann.session, 'run', { triggerId: t.id })
+  await x.act(x.ann.session, 'set_signature', { triggerId: signed.id, signature: { header: 'x-sign', key: signing } })
+  for (const t of [call, signed]) await x.act(x.ann.session, 'run', { triggerId: t.id })
   await x.pass(hour)
   await x.w.ok(x.ann.session, 'timemachine.create_restore_point', { projectId: x.projectId, name: '點' })
   const wrong = await x.w.invoke(x.ann.session, 'secrets.save_mine', secret(x, { header: 'bad header' }))
   const answers = await Promise.all([
     x.list(),
-    x.w.ok(x.ann.session, 'agents.wakes', {}),
     x.w.ok(x.ann.session, 'secrets.mine', {}),
     x.w.ok(x.ann.session, 'secrets.of_project', { projectId: x.projectId }),
     x.w.ok(x.ann.session, 'history.list_changes', { projectId: x.projectId }),
@@ -202,10 +200,10 @@ test('no secret is written anywhere readable: not in a file, a restore point, hi
   x.w.close()
   for (const s of spies) s.mockRestore()
 
-  const hook = wake.url?.split('/').at(-1) ?? ''
+  const hook = signed.url?.split('/').at(-1) ?? ''
   const files = readdirSync(x.w.dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile())
   expect(files.length).toBeGreaterThan(4)
-  for (const s of [value, JSON.stringify(value).slice(1, -1), 'wake-token-in-clear', signing, hook]) {
+  for (const s of [value, JSON.stringify(value).slice(1, -1), signing, hook]) {
     expect(JSON.stringify([answers, wrong, said.map(String)])).not.toContain(s)
     for (const f of files) {
       const path = join(f.parentPath, f.name)
@@ -231,8 +229,12 @@ test('with another master key nothing is sent, and each says that it has to be g
   const site = { masterKey: key(1) }
   const x = await setup(site)
   const { id } = await x.w.ok<{ id: string }>(x.ann.session, 'secrets.save_mine', secret(x))
-  await x.address(x.agent, x.ann, { token: 'agent-token-123' })
-  const t = await x.save(x.ann.session, { name: '叫醒', source: webhook, action: x.wake() })
+  const shared = await x.w.ok<{ id: string }>(x.ann.session, 'secrets.save_project', {
+    projectId: x.projectId,
+    ...secret(x),
+  })
+  const action = x.call('/v1', { secretId: shared.id })
+  const t = await x.save(x.ann.session, { name: '呼叫', source: webhook, action })
   x.w.close()
   const { createWorld } = await import('../testing/world')
   const w = createWorld(x.w.dir, { masterKey: key(2) })

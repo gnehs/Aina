@@ -63,8 +63,6 @@ import {
   updateAgent,
 } from './agents/actions'
 import {
-  agentWakes,
-  allowWake,
   deleteTrigger,
   getRun,
   hookAddress,
@@ -76,7 +74,6 @@ import {
   previewSchedule,
   runTrigger,
   saveTrigger,
-  setAgentWake,
   setAutomationSite,
 } from './automation/actions'
 import {
@@ -427,9 +424,6 @@ export const actions: readonly ActionDef[] = [
   hookAddress,
   hookSignature,
   setAutomationSite,
-  agentWakes,
-  setAgentWake,
-  allowWake,
   listSecrets,
   sendRequest,
   mySecrets,
@@ -726,9 +720,6 @@ export const contracted = {
   'automation.address': hookAddress,
   'automation.set_signature': hookSignature,
   'automation.set_site': setAutomationSite,
-  'agents.wakes': agentWakes,
-  'agents.set_wake': setAgentWake,
-  'agents.allow_wake': allowWake,
   'secrets.list': listSecrets,
   'secrets.send': sendRequest,
   'secrets.mine': mySecrets,

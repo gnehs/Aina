@@ -1,8 +1,8 @@
 /**
- * Schedules, webhooks and secrets, with a real server and another service on this machine. 小安 sets
- * where her agent is woken, has it woken by a schedule, and forwards what a webhook receives. Her agent
- * makes an automation of its own through MCP, which waits for her because it goes somewhere new. 阿寶 is
- * asked before anything wakes his agent. Archiving stops all of it and then asks what to start again.
+ * Schedules, webhooks and secrets, with a real server and another service on this machine. 小安 has an
+ * address called by a schedule and forwards what a webhook receives. Her agent makes an automation of its
+ * own through MCP, which waits for her because it goes somewhere new. Archiving stops all of it and then
+ * asks what to start again.
  * Secrets are kept in the settings and in the project. Then a phone in the dark theme.
  *
  * Nothing goes to the internet. The schedules are run by hand: their times are for the server's tests,
@@ -48,7 +48,6 @@ const { step, open, shot, finish } = createScript({
     webhook: 'automation-webhook',
     asks: 'automation-asks',
     reopen: 'automation-reopen',
-    'agent-wake': 'automation-agent-wake',
     secrets: 'automation-secrets',
     'desktop-dark': 'automation-desktop-dark',
     'mobile-dark': 'automation-mobile-dark',
@@ -56,7 +55,7 @@ const { step, open, shot, finish } = createScript({
   },
 })
 
-type Received = { path: string; authorization: string | null; body: string }
+type Received = { path: string; body: string }
 const received: Received[] = []
 let answer = () => new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } })
 const service = Bun.serve({
@@ -64,7 +63,7 @@ const service = Bun.serve({
   port: 0,
   async fetch(req) {
     const { pathname: path } = new URL(req.url)
-    received.push({ path, authorization: req.headers.get('authorization'), body: await req.text() })
+    received.push({ path, body: await req.text() })
     return answer()
   },
 })
@@ -100,12 +99,11 @@ try {
   const { page } = ann
   const main = page.getByRole('main')
   let projectId = ''
-  let agentId = ''
   let mcp: Client | null = null
   let hookUrl = ''
   const show = (p: Page = page) => p.goto(`${BASE}/p/${projectId}/automation`)
 
-  await step(page, '小安設定叫醒 AI 夥伴的網址，token 存好後不再顯示', async () => {
+  await step(page, '小安建立帳號和專案，接上一個 AI 夥伴', async () => {
     await page.goto(setup)
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
@@ -113,20 +111,9 @@ try {
     await removeSamples(page)
     await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
-    agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT })).id
+    const agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT })).id
     const issue = { agentId, name: null, projects: 'all', expiresAt: null }
     mcp = await connect(`${BASE}/mcp`, (await call<{ token: string }>(page, 'agents.issue_token', issue)).token)
-    await page.goto(BASE)
-    await openSettings(page, 'AI 夥伴')
-    const dialog = settingsDialog(page)
-    await dialog.getByRole('button', { name: `設定「${AGENT}」的叫醒網址` }).click()
-    const wake = page.getByRole('dialog', { name: /叫醒網址/ })
-    await wake.getByLabel('叫醒網址').fill(`http://${SERVICE}/wake`)
-    await wake.getByLabel('Token（選填）').fill('wake-token-for-ann')
-    await wake.getByRole('button', { name: '儲存' }).click()
-    await dialog.getByText(`http://${SERVICE}/wake`).waitFor()
-    assert(!(await page.content()).includes('wake-token-for-ann'), 'the token is still on the page')
-    await closeSettings(page)
   })
 
   await step(page, '專案選單裡找得到自動化，沒有的時候就能新增', async () => {
@@ -151,19 +138,19 @@ try {
     await main.getByText('看不懂這個排程，或它永遠不會發生。').waitFor()
     await main.getByLabel('cron 表示式').fill('0 7 * * 1-5')
     await main.getByText(/接下來：.*07:00/).waitFor()
-    await main.getByLabel('要它做什麼').fill('查今天的票價，寫進「票價」資料庫。')
+    await main.getByLabel('網址', { exact: true }).fill(`http://${SERVICE}/fares`)
+    await main.getByLabel('內容（選填）').fill('{"route":"TPE-HND"}')
     await shot(page, 'form')
     await main.getByRole('button', { name: '儲存' }).click()
-    await item(page, '每天早上查票價').getByText(`平日 07:00 · 叫醒 ${AGENT}`).waitFor()
+    await item(page, '每天早上查票價').getByText(`平日 07:00 · POST ${SERVICE}`).waitFor()
   })
 
-  await step(page, '現在執行：AI 夥伴收到訊息和 token，紀錄自己更新', async () => {
+  await step(page, '現在執行：對方收到請求，紀錄自己更新', async () => {
     const it = panel(page, '每天早上查票價')
     await it.getByRole('button', { name: '現在執行' }).click()
-    await until('waking the agent', () => received.length === 1)
+    await until('calling', () => received.length === 1)
     const [got] = received
-    assert(got?.path === '/wake' && got.authorization === 'Bearer wake-token-for-ann', JSON.stringify(got))
-    assert(got.body.includes('查今天的票價'), got.body)
+    assert(got?.path === '/fares' && got.body === '{"route":"TPE-HND"}', JSON.stringify(got))
     await it.getByText('手動 · 小安').waitFor()
     await it.locator('[data-state="done"]').waitFor()
     await dismissToasts(page)
@@ -173,7 +160,6 @@ try {
     await main.getByRole('button', { name: '新增', exact: true }).click()
     await main.getByLabel('名稱').fill('訂位通知')
     await main.getByLabel('Webhook').check()
-    await main.getByLabel('呼叫網址').check()
     await main.getByLabel('網址', { exact: true }).fill(`http://${SERVICE}/notify`)
     await main.getByLabel('標頭（選填）').fill('Authorization: Bearer abc')
     await main.getByLabel('把 webhook 收到的內容原樣轉送').check()
@@ -229,26 +215,6 @@ try {
     answer = () => new Response('ok')
   })
 
-  await step(page, '選到叫不醒的 AI 夥伴，儲存前就說清楚，而且只能存成暫停', async () => {
-    await call(page, 'agents.create', { name: '小葉' })
-    await main.getByRole('button', { name: '新增', exact: true }).click()
-    await main.getByLabel('AI 夥伴', { exact: true }).selectOption({ label: '小葉（小安）' })
-    await main.getByText('這個 AI 夥伴還沒有叫醒網址').waitFor()
-    await main.getByRole('button', { name: '填叫醒網址' }).waitFor()
-    assert((await main.getByRole('button', { name: '儲存', exact: true }).count()) === 0, 'it can be saved as on')
-    await main.getByLabel('名稱').fill('整理相簿')
-    await main.getByLabel('要它做什麼').fill('把今天的照片整理好。')
-    await shot(page, 'unreachable')
-    await main.getByRole('button', { name: '存成暫停' }).click()
-    await item(page, '整理相簿').waitFor()
-    assert(!(await main.getByLabel('開啟「整理相簿」').isChecked()), 'it is on')
-    const it = panel(page, '整理相簿')
-    await it.getByRole('button', { name: '刪除' }).click()
-    await page.getByRole('alertdialog').getByRole('button', { name: '刪除' }).click()
-    await item(page, '整理相簿').waitFor({ state: 'detached' })
-    await dismissToasts(page)
-  })
-
   await step(page, 'AI 夥伴建立的自動化要送到新的網站，等小安允許', async () => {
     assert(mcp, 'no MCP client')
     const site = 'hooks.example.com'
@@ -268,40 +234,6 @@ try {
     await main.getByText('等專案擁有者核准這個網站').waitFor({ state: 'detached' })
     await main.getByRole('heading', { name: '可以送到的網站' }).waitFor()
     await dismissToasts(page)
-  })
-
-  await step(page, '阿寶在自己的設定裡決定誰能叫醒他的 AI 夥伴', async () => {
-    const invite = await call<{ path: string }>(page, 'admin.create_invite', { username: 'bob', isAdmin: false })
-    const bob = await open(browser)
-    const p = bob.page
-    await p.goto(BASE + invite.path)
-    await p.locator('input[name="displayName"]').fill('阿寶')
-    await p.locator('input[name="password"]').fill('correct horse battery 8')
-    await p.getByRole('button', { name: '用密碼建立帳號' }).click()
-    await removeSamples(p)
-    await p.getByRole('navigation', { name: '側邊欄' }).waitFor()
-    await call(page, 'members.add', { projectId, username: 'bob', role: 'use' })
-    await call(page, 'members.set_member_agents', { projectId, allowed: true })
-    const his = (await call<{ id: string }>(p, 'agents.create', { name: '小寶' })).id
-    await call(p, 'agents.set_wake', { agentId: his, url: `http://${SERVICE}/bob` })
-    await call(page, 'automation.save', {
-      projectId,
-      name: '提醒訂房',
-      source: { kind: 'cron', cron: '0 9 1 * *', timezone: 'Asia/Taipei' },
-      action: { kind: 'wake', agentId: his, message: '檢查下個月的住宿訂好了沒。' },
-    })
-    await item(page, '提醒訂房').getByText('等 AI 夥伴的主人同意').waitFor()
-    await p.goto(BASE)
-    await openSettings(p, 'AI 夥伴')
-    await dismissToasts(p)
-    await p.getByText('檢查下個月的住宿訂好了沒。').scrollIntoViewIfNeeded()
-    await shot(p, 'agent-wake')
-    await p.getByRole('button', { name: '允許', exact: true }).click()
-    await p.getByLabel('允許「提醒訂房」叫醒').waitFor()
-    await item(page, '提醒訂房').getByText('等 AI 夥伴的主人同意').waitFor({ state: 'detached' })
-    await p.goto(`${BASE}/p/${projectId}/automation`)
-    await p.getByRole('main').getByRole('heading', { name: '找不到' }).waitFor()
-    await bob.context.close()
   })
 
   await step(page, '密鑰：個人的在設定，專案的在自動化頁，存好後看不到內容', async () => {
@@ -340,12 +272,12 @@ try {
     await main.getByText('封存時停下了這些').waitFor()
     await main
       .getByRole('group', { name: /封存時停下了這些/ })
-      .getByLabel('提醒訂房')
+      .getByLabel('每週整理行程')
       .uncheck()
     await shot(page, 'reopen')
-    await main.getByRole('button', { name: '開啟 3 個' }).click()
+    await main.getByRole('button', { name: '開啟 2 個' }).click()
     await main.getByLabel('開啟「訂位通知」').and(page.locator(':checked')).waitFor()
-    assert(!(await main.getByLabel('開啟「提醒訂房」').isChecked()), 'opened one that was left out')
+    assert(!(await main.getByLabel('開啟「每週整理行程」').isChecked()), 'opened one that was left out')
     await main.getByText('修改紀錄').click()
     await main.getByText('允許送到 hooks.example.com').waitFor()
     await dismissToasts(page)
@@ -353,7 +285,7 @@ try {
 
   await step(page, '專案首頁有一行入口，深色也看得清楚', async () => {
     await page.goto(`${BASE}/p/${projectId}`)
-    const card = main.getByRole('link', { name: /4 個，2 個需要處理/ })
+    const card = main.getByRole('link', { name: /3 個，2 個需要處理/ })
     await card.waitFor()
     await page.emulateMedia({ colorScheme: 'dark' })
     await card.click()
