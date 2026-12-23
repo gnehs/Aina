@@ -2,6 +2,8 @@
  * What an app can do, as types with no imports: this file is also the declaration file each repo gets
  * (server/src/apps/template.ts), so it must read on its own. index.ts implements `Sdk`, and compiles
  * only while the server's actions still take and return what is written here.
+ *
+ * 連到別的網站不用 SDK：寫一般的 `<a href>`，Aina 問過人才打開（AGENTS.md「外部連結」）。
  */
 
 /** 節點編號，例如 nd_01J…。要先寫進 aina.json 才讀得到。 */

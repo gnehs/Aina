@@ -6,6 +6,7 @@
 import './closed'
 import './errors'
 import { base } from './host'
+import './links'
 
 /** The browser's own throws at every touch. This one lasts as long as the page. */
 function memory(): Storage {

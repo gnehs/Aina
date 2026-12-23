@@ -1,4 +1,5 @@
 import { connectPrompt } from '../../server/src/core/connect'
+import { linkText } from '../../server/src/core/text-link'
 import type { AgentAccess, NodeKind, SecurityActor, SecurityEventKind } from './domain'
 
 const kindName: Record<NodeKind, string> = {
@@ -1615,6 +1616,8 @@ export const text = {
     live: '上線中',
     openInTab: '在新分頁開啟',
     newTab: '（在新分頁開啟）',
+    /** Before an app takes the person to another website. */
+    leave: linkText,
     /** Why there is no app on screen, or null where the app is. */
     standing: {
       closed: '還沒有開放給你看',

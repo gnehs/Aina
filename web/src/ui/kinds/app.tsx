@@ -8,6 +8,7 @@ import { copyText } from '../clipboard'
 import { useDetails } from '../main/Details'
 import { Alone } from './Alone'
 import { addressOf, frameAllow, frameMessage, frameSandbox } from './app/address'
+import { useLeave } from './app/Leave'
 import { OpenLink, useChoosing } from './app/parts'
 import { Request } from './app/Request'
 import { reachedBy } from './app/reach'
@@ -116,6 +117,7 @@ function Stage({ store, project, developer, owner }: Opened) {
           key={`${src} ${preview?.buildId ?? app.live?.buildId} ${reachedBy(app, preview ?? app.versions.find((v) => v.live) ?? null)}`}
           src={src}
           title={title}
+          own={app.ownHosts}
         />
       ) : standing === 'template' ? (
         <Template project={project.name} title={title} />
@@ -163,13 +165,14 @@ function Bar({ words, children }: { words: string; children: ReactNode }) {
   )
 }
 
-function Frame({ src, title }: { src: string; title: string }) {
+function Frame({ src, title, own }: { src: string; title: string; own: readonly string[] }) {
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [attempt, setAttempt] = useState(0)
   /** Where in the app its page is. The frame itself says so, and goes there again when it is put in anew. */
   const [path, setPath] = useState(src)
   const frame = useRef<HTMLIFrameElement>(null)
   const at = useRef(src)
+  const { ask, dialog } = useLeave(own)
   const again = useCallback(() => {
     setPath(at.current)
     setState('loading')
@@ -180,12 +183,15 @@ function Frame({ src, title }: { src: string; title: string }) {
       if (e.source === null || e.source !== frame.current?.contentWindow) return
       const said = frameMessage(e.data, src, location.href)
       if (!said) return
+      // Just pressed something, and in this frame: a press beside the app does not let it ask.
+      const pressed = (navigator.userActivation?.isActive ?? true) && document.activeElement === frame.current
+      if (said.aina === 'open') return ask(said.url, pressed)
       at.current = said.path
       if (said.aina === 'load') again()
     }
     window.addEventListener('message', heard)
     return () => window.removeEventListener('message', heard)
-  }, [src, again])
+  }, [src, again, ask])
   useEffect(() => {
     if (state !== 'loading' || attempt < 0) return
     const timer = setTimeout(() => setState('failed'), FRAME_TIMEOUT_MS)
@@ -215,6 +221,7 @@ function Frame({ src, title }: { src: string; title: string }) {
           </Alone>
         </div>
       ) : null}
+      {dialog}
     </div>
   )
 }

@@ -277,6 +277,45 @@ describe('the page around an app opened by itself', () => {
     expect([put, shown]).toEqual([[base, `${base}list`], [`${base}list?a=1#b`]])
   })
 
+  test('asks the person about an outside address the app in its frame sends, and never about Aina’s own', async () => {
+    const { body } = await alone(live)
+    // Unset, Aina is at this computer's own names.
+    const own = ['localhost', '127.0.0.1', '[::1]']
+    expect(body).toContain(`data-own="${own.join(' ')}"`)
+    expect(body.match(/<dialog[^>]*>/g)).toHaveLength(1)
+    expect((await overview(s.world, ann.session, project, page)).ownHosts).toEqual(own)
+
+    const inside = {}
+    const shown: string[] = []
+    let hear: (e: { source: unknown; data: unknown }) => void = () => undefined
+    const part = () => ({ textContent: '', setAttribute: () => undefined, removeAttribute: () => undefined })
+    const parts = new Map<string, ReturnType<typeof part>>()
+    const box = {
+      querySelector: (name: string) => parts.get(name) ?? parts.set(name, part()).get(name),
+      showModal: () => shown.push(parts.get('.leave-url')?.textContent ?? ''),
+    }
+    const frame = { contentWindow: inside, cloneNode: () => frame, replaceWith: () => undefined }
+    const around = {
+      document: {
+        documentElement: { dataset: { base: '/app/trip/', own: 'aina.test nas.local' } },
+        activeElement: frame,
+        querySelector: (name: string) => (name === 'dialog' ? box : frame),
+      },
+      location: { pathname: '/app/trip/', search: '', hash: '', hostname: 'other.aina.test', href: live },
+      addEventListener: (name: string, f: typeof hear) => {
+        if (name === 'message') hear = f
+      },
+    }
+    new Function(...Object.keys(around), appFrameScript)(...Object.values(around))
+    const open = (url: string, source: unknown = inside) => hear({ source, data: { aina: 'open', url } })
+    open('https://example.com/', {})
+    for (const own of ['https://nas.local/', 'http://other.aina.test/', 'javascript:alert(1)']) open(own)
+    expect(shown).toEqual([])
+    open('https://example.com/a b')
+    open('https://second.example.com/')
+    expect(shown).toEqual(['https://example.com/a%20b'])
+  })
+
   test('is given only to a browser that says it opens a page by itself', async () => {
     const { 'sec-fetch-dest': _, ...silent } = says.opening
     const others = ['iframe', 'frame', 'embed', 'object', 'empty', 'Document', 'x'].map((d) => ({
