@@ -182,3 +182,16 @@ export const dismissNotice = defineAction({
   example: {},
   run: (ctx) => ctx.services.securityLog.dismissNotice(ctx.session),
 })
+
+/** What the web asks before it first lists projects: the sample projects, if this account has not had them. */
+export const start = defineAction({
+  name: 'account.start',
+  summary: text.starters.start,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: true,
+  input: z.object({}),
+  example: {},
+  run: (ctx) => ctx.services.starters.first(ctx.session),
+})

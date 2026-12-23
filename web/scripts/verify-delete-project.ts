@@ -19,6 +19,7 @@ import {
   checkIconsOpaque,
   checkNoOverflow,
   createScript,
+  removeSamples,
   setupLink,
   startServer,
   stopServer,
@@ -73,6 +74,7 @@ await step(ann.page, '小安和小明在同一個專案，裡面有文件和上�
   await ann.page.locator('input[name="username"]').fill('ann')
   await ann.page.locator('input[name="displayName"]').fill('小安')
   await ann.page.getByRole('button', { name: '建立並登入' }).click()
+  await removeSamples(ann.page)
   await signedIn(ann.page)
   await openSettings(ann.page, '帳號和邀請')
   await ann.page.getByLabel('帳號名稱（選填）').fill(MING.username)
@@ -83,6 +85,7 @@ await step(ann.page, '小安和小明在同一個專案，裡面有文件和上�
   await ming.page.locator('input[name="displayName"]').fill(MING.displayName)
   await ming.page.locator('input[name="password"]').fill(MING.password)
   await ming.page.getByRole('button', { name: '用密碼建立帳號' }).click()
+  await removeSamples(ming.page)
   await signedIn(ming.page)
 
   projectId = (await call<{ id: string }>(ann.page, 'projects.create', { name: PROJECT })).id

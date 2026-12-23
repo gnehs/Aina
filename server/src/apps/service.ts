@@ -42,7 +42,7 @@ import { askingFor, npmAt } from './packages/npm'
 import { createPackageStore } from './packages/store'
 import { pkt } from './pktline'
 import { inspect } from './receive'
-import { templateFor } from './template'
+import { type RepoFile, templateFor } from './template'
 import { uiCatalog } from './ui-guide'
 
 const t = text.apps
@@ -454,6 +454,27 @@ export function createApps(deps: AppDeps) {
       return live && isReady(live)
         ? { buildId: live.id, exposes: exposed(h.view(), live.manifest) }
         : { buildId: null, exposes: [] }
+    },
+
+    /**
+     * Writes a new app's first source instead of the template's (actions/starters.ts). Nothing is built or
+     * published: that happens when someone opens it, and going live stays a person's decision.
+     */
+    async start(session: Session, id: ProjectId, nodeId: NodeId, source: (dir: string) => readonly RepoFile[]) {
+      await inTurn(id, async () => {
+        const h = asDeveloper(session, id)
+        if (!h) return fail.notFound()
+        const view = h.view()
+        const app = appOf(view, nodeId)
+        const head = headOf(view)
+        const repo = repoOf(id)
+        repo.init()
+        const files = new Map(templateFor([app.dir], head === null).map((f) => [f.path, f]))
+        for (const f of source(app.dir)) files.set(f.path, f)
+        const message = t.git.templateCommit(folderOf(app))
+        const to = await repo.add(head, [...files.values()], message)
+        moveMain(h, deps.metaFor(session, 'apps.push', message), head, to, 1, message)
+      })
     },
 
     /** Leaves word on the newest version that it is ready for a person to publish. */

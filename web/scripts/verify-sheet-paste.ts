@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright'
 import { googleCell, hostile, longTable, type Sample, samples } from './clipboard-samples'
+import { removeSamples } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -293,6 +294,7 @@ try {
   await page.locator('input[name="username"]').fill('ann')
   await page.locator('input[name="displayName"]').fill('小安')
   await page.getByRole('button', { name: '建立並登入' }).click()
+  await removeSamples(page)
   await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
   const projectId = String((await call(page, 'projects.create', { name: '家庭旅行' })).id)
 

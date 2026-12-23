@@ -96,6 +96,14 @@ export const text = {
     basisFromFuture: (clock: number) => `basis 比專案目前的版本 ${clock} 還新，請帶讀取時拿到的 basis`,
     expiryInPast: '到期時間必須是未來的時間（ISO 8601，例如 2027-01-31T00:00:00Z），或填 null 表示不會到期',
   },
+  starters: {
+    /** Why, in the history of what the sample projects were made of. */
+    reason: '建立範例專案',
+    start: '第一次使用時建立範例專案',
+    add: '再加一份範例專案',
+    gallery: '圖庫',
+    calendar: '月曆',
+  },
   actions: {
     createProject: '建立一個新專案。人建立的直接是使用中；有建立權限的 AI 夥伴建立的是草稿，擁有者是 AI 夥伴的主人。',
     listProjects: '列出你看得到的專案。',

@@ -36,3 +36,7 @@ export type ConnectDesk = {
   approve(by: UserId, code: string, decide: (claim: ConnectClaim) => ApprovedAgent): ConnectAnswer
   refuse(by: UserId, code: string): ConnectAnswer
 }
+
+/** What a person pastes to an agent to connect it. `origin` is where they open this Aina. */
+export const connectPrompt = (origin: string): string =>
+  `請連到我的 Aina：${origin}\n先讀 ${origin}/connect.md，照著做。\n名字用你平常的稱呼，系統寫你在哪個工具或平台上執行。`

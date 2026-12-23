@@ -62,6 +62,26 @@ export async function setupLink(server: Server): Promise<string> {
   return link
 }
 
+/**
+ * A new account starts with two sample projects (docs/decisions/40). A script about something else
+ * takes them away, right after the account is made, and goes on from an empty workspace. The first
+ * boot has finished once it has opened the welcome doc.
+ */
+export async function removeSamples(page: Page): Promise<void> {
+  await page.waitForURL(/\/p\/[^/]+\/n\//, { timeout: 30_000 })
+  const home = new URL('/', page.url()).href
+  // Away from the app while they go, or the page still open on one of them asks for what is not there.
+  await page.goto(new URL('/healthz', home).href)
+  const { projects } = await call<{ projects: { id: string; name: string; role: string }[] }>(page, 'projects.list', {})
+  const samples = projects.filter((p) => p.role === 'owner' && ['歡迎使用 Aina', '旅行安排'].includes(p.name))
+  assert(samples.length === 2, `a new account has both samples, not ${samples.map((p) => p.name).join()}`)
+  for (const { id, name } of samples) {
+    await call(page, 'projects.retire', { projectId: id })
+    await call(page, 'projects.delete', { projectId: id, name })
+  }
+  await page.goto(home)
+}
+
 export async function checkIconsOpaque(page: Page | Frame): Promise<string[]> {
   await page.waitForTimeout(700)
   return page.evaluate(() => {

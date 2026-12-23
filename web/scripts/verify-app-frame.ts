@@ -14,6 +14,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright'
+import { removeSamples } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -244,6 +245,7 @@ try {
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
     await page.getByRole('button', { name: '建立並登入' }).click()
+    await removeSamples(page)
     await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: '京都旅行' })).id
     node = await create('app', APP)
@@ -422,6 +424,7 @@ try {
     await bob.page.locator('input[name="displayName"]').fill(BOB.displayName)
     await bob.page.locator('input[name="password"]').fill(BOB.password)
     await bob.page.getByRole('button', { name: '用密碼建立帳號' }).click()
+    await removeSamples(bob.page)
     await bob.page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     await call(page, 'members.add', { projectId, username: BOB.username, role: 'view' })
     await bob.page.goto(nodeUrl())

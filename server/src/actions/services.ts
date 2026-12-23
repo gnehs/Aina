@@ -26,6 +26,7 @@ import {
   type UserId,
 } from '../core/ids'
 import { canTransition, isNameOf, type ProjectLifecycle } from '../core/lifecycle'
+import type { SampleKind } from '../core/starters'
 import type { TableResolver } from '../core/table'
 import { text } from '../core/text'
 import { isPast } from '../core/time'
@@ -46,6 +47,7 @@ import type { Files } from './files'
 import type { Secrets } from './secrets'
 import { createSharing, type TokenIssuer } from './sharing'
 import { refuseSimilarName } from './similar'
+import type { Starters } from './starters'
 import type { Terminal } from './terminal'
 
 /**
@@ -105,6 +107,8 @@ export type ServiceDeps = {
   readonly terminal: Terminal
   readonly addresses: Addresses
   readonly deletion: Deletion
+  /** Made after the services, since it works through `invoke` like any caller. */
+  readonly starters: () => Starters
   readonly connect: ConnectDesk
   readonly automation: Automation
   readonly secrets: Secrets
@@ -260,6 +264,8 @@ export function createServices(deps: ServiceDeps) {
       session: Session,
       meta: WriteMeta,
       input: { name: string; ignoreSimilar?: boolean | undefined },
+      /** Chosen beforehand by a caller that must know the project whatever happens next (starters.ts). */
+      id: ProjectId = newId.project(),
     ): ProjectFacts {
       assertSession(session)
       const actor = session.actor
@@ -270,7 +276,6 @@ export function createServices(deps: ServiceDeps) {
         if (aina.draftCountOf(actor.agentId) >= draftLimit) fail.notAllowed(text.rules.draftLimit(draftLimit))
         if (!input.ignoreSimilar) refuseSimilarName(gate, session, input.name, null)
       }
-      const id: ProjectId = newId.project()
       const facts: ProjectFacts = {
         id,
         name: input.name,
@@ -793,6 +798,10 @@ export function createServices(deps: ServiceDeps) {
       admin,
       members: { candidates: sharing.members.candidates, notices: sharing.members.notices },
       agents: sharing.agents,
+      starters: {
+        first: (session: Session) => deps.starters().first(session),
+        add: (session: Session, kind: SampleKind) => deps.starters().add(session, kind),
+      },
       browser: deps.browser.account,
       terminal: deps.terminal.account,
       addresses: deps.addresses,

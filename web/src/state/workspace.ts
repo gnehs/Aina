@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from 'react'
+import type { Opening } from '../../../server/src/actions/starters'
+import type { SampleKind } from '../../../server/src/core/starters'
 import { ApiError, actAs, api, onSignedOut } from '../api/client'
 import type { ChangeReceipt, Input } from '../api/contract'
 import {
@@ -290,8 +292,15 @@ export const workspace = {
       if (person !== null && person !== me.username) return startOver()
       person = me.username
       actAs(me.id)
+      // Before the first list: a new account is given its sample projects here. Aina opens without them too.
+      const given = await api.call('account.start', {}).catch(() => null)
       const { projects } = await api.call('projects.list', {})
       set({ status: 'ready', expired: false, me, projects })
+      // Someone who came with an address of their own stays there.
+      if (given?.open && location.pathname === '/') {
+        const { projectId, nodeId } = given.open
+        navigate({ name: 'node', projectId, nodeId: nodeId as NodeId }, { replace: true })
+      }
       for (const key of state.expanded) {
         const id = projectKeyOf(key)
         if (id && projects.some((p) => p.id === id)) void workspace.ensureTree(id)
@@ -372,6 +381,18 @@ export const workspace = {
       const created = await api.call('projects.create', { name })
       await workspace.refreshProjects()
       return state.projects.find((p) => p.id === created.id)
+    } catch (error) {
+      reportFailure(error)
+      return undefined
+    }
+  },
+
+  /** Another copy of a sample project. */
+  async addSample(sample: SampleKind): Promise<Opening | undefined> {
+    try {
+      const made = await api.call('projects.add_sample', { sample })
+      await workspace.refreshProjects()
+      return made
     } catch (error) {
       reportFailure(error)
       return undefined

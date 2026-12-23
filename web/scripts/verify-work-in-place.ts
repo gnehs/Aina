@@ -24,6 +24,7 @@ import {
   connect,
   createScript,
   must,
+  removeSamples,
   setupLink,
   startServer,
   stopServer,
@@ -122,6 +123,7 @@ try {
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
     await page.getByRole('button', { name: '建立並登入' }).click()
+    await removeSamples(page)
     await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: '健康' })).id
     const agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })).id

@@ -20,6 +20,7 @@ import {
   connect,
   createScript,
   must,
+  removeSamples,
   setupLink,
   startServer,
   stopServer,
@@ -175,6 +176,7 @@ try {
     await p.locator('input[name="username"]').fill('ann')
     await p.locator('input[name="displayName"]').fill('小安')
     await p.getByRole('button', { name: '建立並登入' }).click()
+    await removeSamples(p)
     await p.getByRole('navigation', { name: '側邊欄' }).waitFor()
     projectId = (await call<{ id: string }>(p, 'projects.create', { name: '客廳重新布置' })).id
     await p.goto(`${BASE}/p/${projectId}`)

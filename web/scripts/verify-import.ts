@@ -16,6 +16,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Browser, type BrowserContext, type CDPSession, chromium, type Locator, type Page } from 'playwright'
+import { removeSamples } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -226,6 +227,7 @@ try {
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
     await page.getByRole('button', { name: '建立並登入' }).click()
+    await removeSamples(page)
     await sidebar.waitFor()
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: '京都旅行' })).id
     for (const title of ['出發前', '回來後']) {
@@ -421,6 +423,7 @@ try {
     await viewer.page.locator('input[name="displayName"]').fill('阿明')
     await viewer.page.locator('input[name="password"]').fill(PASSWORD)
     await viewer.page.getByRole('button', { name: '用密碼建立帳號' }).click()
+    await removeSamples(viewer.page)
     await viewer.page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     await call(page, 'members.add', { projectId, username: 'ming', role: 'view' })
     await viewer.page.goto(`${BASE}/p/${projectId}`)

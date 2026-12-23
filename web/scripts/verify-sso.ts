@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Browser, chromium, type Page } from 'playwright'
 import { type Person, startIdp } from '../../server/src/testing/idp'
+import { removeSamples } from './harness'
 import { openSettings, settingsDialog } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
@@ -214,6 +215,7 @@ try {
     await admin.page.locator('input[name="username"]').fill('ann')
     await admin.page.locator('input[name="displayName"]').fill('小安')
     await admin.page.getByRole('button', { name: '建立並登入' }).click()
+    await removeSamples(admin.page)
     await signedIn(admin.page)
   })
 
@@ -304,6 +306,7 @@ try {
     await dan.page.locator('input[name="displayName"]').fill('小丹')
     await shot(dan.page, 'invite-page')
     await dan.page.getByRole('button', { name: '用 Pocket ID 建立帳號' }).click()
+    await removeSamples(dan.page)
     await signedIn(dan.page)
     assert((await me(dan.page)).includes('"username":"dan"'), 'the invited account')
     await dan.close()

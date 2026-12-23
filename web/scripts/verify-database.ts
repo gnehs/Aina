@@ -21,6 +21,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, type BrowserContext, chromium, type Locator, type Page } from 'playwright'
+import { removeSamples } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -315,6 +316,7 @@ try {
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
     await page.getByRole('button', { name: '建立並登入' }).click()
+    await removeSamples(page)
     await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
     tableId = (await createNode('database', '景點清單')).id
@@ -852,6 +854,7 @@ try {
       await page.locator('input[name="displayName"]').fill(MING.displayName)
       await page.locator('input[name="password"]').fill(MING.password)
       await page.getByRole('button', { name: '用密碼建立帳號' }).click()
+      await removeSamples(page)
       await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
       const { members } = await call<{ members: { userId: string; username: string }[] }>(ann.page, 'members.add', {
         projectId,
@@ -991,6 +994,7 @@ try {
     await viewer.page.locator('input[name="displayName"]').fill(displayName)
     await viewer.page.locator('input[name="password"]').fill(MING.password)
     await viewer.page.getByRole('button', { name: '用密碼建立帳號' }).click()
+    await removeSamples(viewer.page)
     await viewer.page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     await call(ann.page, 'members.add', { projectId, username, role: 'use' })
     return viewer
