@@ -665,6 +665,8 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 592. **`aina` 容器只加回 `CHOWN`、`DAC_OVERRIDE`、`SETGID`、`SETUID`。** 前兩個給 `docker-entrypoint.sh` 接手別人的資料夾，後兩個用來換成 `PUID:PGID`。`DAC_OVERRIDE` 不能省：root 沒有它就進不去別人 `0700` 的資料夾，而 `workspaces/` 裡都是。換完使用者之後四項都沒有了，`no-new-privileges` 讓它拿不回來。`chown` 加了 `-h`：指令可以在工作資料夾放連結，沒有 `-h` 時 root 會把連結指到的檔案也送給 `PUID`。
 593. **`testing/docker.ts` 把 `compose.yaml` 的權限換成 `docker run` 的參數，遇到沒看過的鍵就失敗。** 測試的權限和使用者拿到的因此是同一份，之後加的鍵也一定要有人判斷。測試 VM 不一定有 compose 外掛，所以不呼叫 `docker compose`。環境變數也從 compose 來：少了 socket 的設定，`aina` 不會建立 `users/`，瀏覽器容器就掛不起來。
 594. **context 用 `tar --format=ustar` 送，不用 `Bun.Archive`。** `Bun.Archive` 不留執行權限，做出來的映像會說找不到 `docker-entrypoint.sh`。Mac 的 `tar` 預設用 pax 開頭，Docker 會把整包當成 Dockerfile。
+595. **隔離測試的名單就是 `docs/architecture/isolation.md`。** 另外列一份清單，兩邊遲早不同，而且漏列的不會有人發現。現在文件寫了測試名稱就一定要找得到、跑過、沒跳過；寫「有測試」卻沒有名稱也算失敗。檔案名稱只在同一欄裡有效，免得說明文字的「」被當成測試。
+596. **Chromium 的沙盒用核心的資料確認，不看它自己怎麼說。** 顯示網頁的程序在 `NSpid` 有第二個號碼，代表它在自己的 PID namespace 裡。檢查用的指令要避免找到自己：它的參數裡也有同樣的字。
 
 **刪除專案（決定 36）**
 
