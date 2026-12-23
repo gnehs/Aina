@@ -168,7 +168,7 @@ export const lookKept = (node: TreeNode): Look | null => looks.get(node.id)?.val
 export async function readLook(node: TreeNode, stamp: string, wanted: () => boolean): Promise<Look | null> {
   const read = readers[node.kind]
   const kept = looks.get(node.id)
-  if (!read || node.pending) return null
+  if (!read) return null
   if (kept?.stamp === stamp) return kept.value
   const run = node.kind === 'sheet' ? heavy : light
   return run(wanted, async () => {

@@ -54,8 +54,9 @@ export function reportFailure(error: unknown, retry?: () => void) {
 
 type Notice = NonNullable<Parameters<typeof toast>[1]>
 
-/** Long enough to read, and longer when there is something to take back. What went wrong stays until it is closed. */
-const staysFor = ({ type, action }: Notice) => (type === 'error' ? Number.POSITIVE_INFINITY : action ? 8000 : 5000)
+/** Long enough to read, and longer for a warning or something to take back. What went wrong stays until it is closed. */
+const staysFor = ({ type, action }: Notice) =>
+  type === 'error' ? Number.POSITIVE_INFINITY : type === 'warning' || action ? 8000 : 5000
 
 export function notify(title: string, options: Notice = {}) {
   toast(title, { duration: staysFor(options), ...options })

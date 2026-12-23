@@ -28,7 +28,7 @@ export default function Thumb({ node, stamp }: { node: TreeNode; stamp: string }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the node is read again when the project moved on, not when its object did
   useEffect(() => {
-    if (!seen) return
+    if (!seen || node.pending) return
     let live = true
     if (node.kind === 'app')
       void readApp(node, stamp).then((app) => {
