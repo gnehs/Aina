@@ -20,6 +20,8 @@ export const settingsDialog = (page: Page) => page.getByRole('dialog', { name: '
 /** Opens the settings dialog from the account menu, unless it is open, and goes to a section. */
 export async function openSettings(page: Page, section: Section) {
   const dialog = settingsDialog(page)
+  // A page loaded at one of its addresses opens the dialog by itself, a moment after the rest is there.
+  if (/^\/(settings|admin|agents)(\/|$)/.test(new URL(page.url()).pathname)) await dialog.waitFor()
   if (!(await dialog.isVisible())) {
     await page.getByRole('button', { name: /^帳號選單/ }).click()
     await page.getByRole('menuitem', { name: '設定' }).click()
