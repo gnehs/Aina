@@ -265,8 +265,17 @@ describe('who may use the browser', () => {
     const seen = await state(bob)
     expect(seen).toMatchObject({ agents: [], log: [], tabs: [], others: ['小安'] })
     expect(await w.ok(bob.session, 'browser.overview', {})).toMatchObject({
+      offered: true,
       projects: [{ projectId: project, acting: [], needs: [], others: ['小安'] }],
     })
+    w.close()
+  })
+
+  test('a server set up without one does not offer it', async () => {
+    const w = createWorld()
+    const ann = w.user('小安')
+    expect(await w.ok(ann.session, 'browser.overview', {})).toMatchObject({ offered: false })
+    expect(await w.ok(ann.session, 'terminal.overview', {})).toMatchObject({ offered: false })
     w.close()
   })
 

@@ -197,6 +197,8 @@ export type DraftInfo = {
 export type ProjectSummary = ProjectFacts & {
   readonly role: string
   readonly draft: DraftInfo | null
+  /** Only for people, and only of projects that are someone else's. */
+  readonly ownerName?: string | null
   /** Only for people: an agent is not told that its person, or the owner, keeps anything from it. */
   readonly agentAccess?: { readonly mine: AgentAccess; readonly owner: AgentAccess }
 }
@@ -316,7 +318,10 @@ export function createServices(deps: ServiceDeps) {
         ...h.project,
         role: h.role,
         draft: draftOf(h.project, seen),
-        ...(human && { agentAccess: sharing.agentAccessOf(h) }),
+        ...(human && {
+          agentAccess: sharing.agentAccessOf(h),
+          ...(h.role !== 'owner' && { ownerName: aina.user(h.project.owner)?.name ?? null }),
+        }),
       }))
     },
   }

@@ -1110,6 +1110,8 @@ export function createBrowser(deps: BrowserDeps) {
       const now = Date.now()
       const faces = deps.faces.of(session)
       return {
+        /** Whether this Aina has a browser at all. One that is only out of reach for a while still counts. */
+        offered: link !== null && !isOff(),
         projects: gate.readable(session).flatMap((h) => {
           const desk = desks.get(`${actor.userId}/${h.project.id}`)
           const lanes = [...(desk?.lanes.values() ?? [])]
