@@ -94,10 +94,27 @@ export function createSharing(deps: SharingDeps) {
       const project = aina.project(h.project.id) ?? fail.notFound()
       const viewer = humanOf(h.session)
       const seen = faces.of(h.session)
+      const ofOwner = aina.agentAccess(project.owner, project.id)
+      /**
+       * Everyone here sees which agents work here, and no more: whoever keeps theirs out is not told on.
+       * People always see their own. `agentAccess` is what holds, null when they do not get in.
+       */
+      const bringing = (id: UserId, gone = false) => {
+        const access = stricter(aina.agentAccess(id, project.id), ofOwner)
+        const shut = gone || access === 'private' || (id !== project.owner && !project.memberAgents)
+        const listed = !shut || id === viewer.userId
+        return {
+          agentAccess: shut ? null : access,
+          agents: listed
+            ? aina.agentsOf(id).map((a) => ({ id: a.id, name: a.name, system: a.system, ...seen.image(a.id) }))
+            : [],
+        }
+      }
       return {
-        owner: person(project.owner, seen),
+        owner: { ...person(project.owner, seen), ...bringing(project.owner) },
         members: aina.memberGrants(project.id).map(({ user, role }) => ({
           ...person(user.id, seen),
+          ...bringing(user.id, user.disabled),
           role,
           disabled: user.disabled,
         })),

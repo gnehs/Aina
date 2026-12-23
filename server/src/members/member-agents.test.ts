@@ -94,3 +94,30 @@ test('after a transfer the new owner’s setting holds for all, and nothing the 
   expect(await roles()).toEqual(['develop', 'develop'])
   w.close()
 })
+
+test('the list of members names the agents that get in, and tells nobody else that someone keeps theirs out', async () => {
+  const { w, ann, ming, project, bring, access } = await world()
+  type Listed = { username: string; agentAccess: string | null; agents: { name: string }[] }
+  const seenBy = async (who: TestUser) => {
+    const r = await w.ok<{ owner: Listed; members: Listed[] }>(who.session, 'members.list', { projectId: project })
+    return [r.owner, ...r.members].map((p) => [p.username, p.agentAccess, ...p.agents.map((a) => a.name)])
+  }
+  const anns = ['ann', 'write', 'Rakazo']
+  expect(await seenBy(ann)).toEqual([anns, ['ming', null]])
+  expect(await seenBy(ming)).toEqual([anns, ['ming', null, '小明的助理']])
+  await bring(true)
+  await access(ming, 'read')
+  expect(await seenBy(ann)).toEqual([anns, ['ming', 'read', '小明的助理']])
+  await access(ming, 'private')
+  expect(await seenBy(ann)).toEqual([anns, ['ming', null]])
+  await access(ann, 'private')
+  expect(await seenBy(ann)).toEqual([
+    ['ann', null, 'Rakazo'],
+    ['ming', null],
+  ])
+  expect(await seenBy(ming)).toEqual([
+    ['ann', null],
+    ['ming', null, '小明的助理'],
+  ])
+  w.close()
+})
