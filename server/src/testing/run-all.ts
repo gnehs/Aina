@@ -1,7 +1,8 @@
 /**
  * `bun run test`: every test that needs no browser window of its own. The server's files run side by side,
  * and web/, ui/ and sdk/ beside them. How long each file took is kept, so that the next run starts the
- * slowest first; it is only a hint, and may be deleted.
+ * slowest first; it is only a hint, and may be deleted. `--shard=1/3` runs a third of the files, for as many
+ * machines.
  */
 import { mkdirSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
@@ -15,9 +16,18 @@ mkdirSync(cache, { recursive: true })
 const mostAtOnce = 12
 const atOnce = Math.min(mostAtOnce, Math.max(1, availableParallelism() - 1))
 const times = join(cache, 'test-times.json')
-const test = [process.execPath, 'test', '--timeout', '30000']
+const asked = process.argv.slice(2)
+const shard = asked.filter((a) => /^--shard=[1-9]\d*\/[1-9]\d*$/.test(a))
+if (shard.length !== asked.length || shard.length > 1) {
+  console.error('usage: bun run test [--shard=<n>/<of>]')
+  process.exit(2)
+}
+const test = [process.execPath, 'test', '--timeout', '30000', ...shard]
 
-const server = Bun.spawn([...test, `--parallel=${atOnce}`, `--timings=${times}`, '--update-timings'], {
+// Bun would also share the files out by these times. Machines that kept other times, or a second shard here
+// after the first has changed them, would then leave some files out and run others twice.
+const hint = shard.length ? [] : [`--timings=${times}`, '--update-timings']
+const server = Bun.spawn([...test, `--parallel=${atOnce}`, ...hint], {
   cwd: join(root, 'server'),
   stdio: ['ignore', 'inherit', 'inherit'],
 })

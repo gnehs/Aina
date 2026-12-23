@@ -1,6 +1,6 @@
 /**
  * `bun run --cwd server test:confined`: what children of the server can and cannot do on Linux (isolate/),
- * and that everything done in one still works there. In both images people run Aina from, built here, with
+ * and that what is done in one still works there. In both images people run Aina from, built here, with
  * the least rights a container can have. `bun run test` tries the same on whatever it runs on. Anything
  * after the command goes to `bun test`. A test that is skipped here counts as one that failed.
  *
@@ -10,7 +10,7 @@
 import { join } from 'node:path'
 import { guideFolder, repoRoot } from './compose'
 
-/** One of them with AINA_TEST_TARGET, for a machine without room for both. */
+/** One of them with AINA_TEST_TARGET: for a machine without room for both, or to have each on its own. */
 const targets = process.env.AINA_TEST_TARGET ? [process.env.AINA_TEST_TARGET] : ['aina', 'single']
 /**
  * Not all that builds an app: the images have no type checker, which apps/ui-guide.test.ts runs as well, nor
@@ -25,6 +25,15 @@ const withAll = [
     'src/apps/icons.test.ts',
   ],
   ...['src/kinds/database/sql.test.ts', 'src/kinds/sheet/', 'src/kinds/doc/', 'src/sql/'],
+]
+/**
+ * `aina` has musl and `single` glibc, whose system calls differ. So every kind of child does its work in
+ * `single` too, but not all that is tested around it, which is the same program in both.
+ */
+const withEachChild = [
+  ...['src/isolate/', 'src/imports/', 'src/exports/', 'src/account/avatar/', 'src/apps/build.test.ts'],
+  ...['src/kinds/database/sql.test.ts', 'src/kinds/sheet/calc.test.ts', 'src/kinds/sheet/formulas.test.ts'],
+  'src/kinds/doc/markdown-worker.test.ts',
 ]
 const platform = process.env.AINA_TEST_PLATFORM ? ['--platform', process.env.AINA_TEST_PLATFORM] : []
 
@@ -53,7 +62,7 @@ const rights = [
   ...['--tmpfs', '/tmp:mode=1777', '-e', 'HOME=/tmp', '-e', 'NODE_ENV=test'],
 ]
 const asked = process.argv.slice(2)
-const tests = [...(asked.some((a) => a.startsWith('src/')) ? [] : withAll), ...asked]
+const named = asked.some((a) => a.startsWith('src/'))
 let bad = false
 for (const target of targets) {
   const image = `aina-confined-test:${target}`
@@ -69,7 +78,7 @@ for (const target of targets) {
   const run = Bun.spawn(
     [
       ...['docker', 'run', '--rm', ...platform, ...rights, '--entrypoint', 'bun', `${image}-tests`],
-      ...['test', '--timeout', '60000', ...tests],
+      ...['test', '--timeout', '60000', ...(named ? [] : target === 'single' ? withEachChild : withAll), ...asked],
     ],
     { stdin: 'ignore', stdout: 'inherit', stderr: 'pipe' },
   )
