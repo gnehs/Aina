@@ -4,7 +4,7 @@ import { text } from '../core/text'
 
 /**
  * What agents are told about @aina/ui, all of it read from the comments in ui/src/types.ts: the
- * declaration file each repo gets, and the short catalog that comes with every get_app.
+ * declaration file each repo gets, and the short catalog. The skill app-ui hands out both.
  */
 const ui = join(import.meta.dir, '..', '..', '..', 'ui')
 const types = readFileSync(join(ui, 'src', 'types.ts'), 'utf8')
@@ -35,5 +35,4 @@ export const dashboardExample = readFileSync(join(ui, 'examples', 'budget.tsx'),
 /** One line for each component. Those without a comment are parts, and shown in the example of the whole. */
 export const uiCatalog = text.apps.uiCatalog(
   uiEntries.flatMap(({ name, use, example }) => (use && example ? [`- ${name}：${use} ${example}`] : [])).join('\n'),
-  dashboardExample,
 )

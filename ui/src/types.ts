@@ -1,6 +1,6 @@
 /**
  * What @aina/ui offers, as types with nothing but React imported: this file is also the declaration file
- * each repo gets, and its comments are the catalog get_app sends (server/src/apps/ui-guide.ts). index.ts
+ * each repo gets, and its comments are the catalog agents read (read_skill's app-ui, server/src/apps/ui-guide.ts). index.ts
  * implements `Ui`, and compiles only while the components take what is written here.
  *
  * In `Ui`, the first sentence says what a component is for and `@example` is one line that works.

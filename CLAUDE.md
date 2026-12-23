@@ -52,6 +52,7 @@ server/src/
   browser/     瀏覽器程式：另一個程序，跑 Chromium。權限、暫停和核准在 actions/browser.ts，見 docs/decisions/11-browser.md
   terminal/    終端機程式：另一個程序，替每個專案跑指令並隔開它們（Linux 用系統使用者和 namespace，macOS 用 sandbox-exec）。權限和紀錄在 actions/terminal.ts，見 docs/decisions/16-terminal.md
   registry.ts  動作名單
+  skills/      動作 `skills.read`。內容在根目錄的 skills/，由 actions/skills.ts 讀進來
   adapters/    HTTP（Hono）和 MCP
   testing/     createWorld 等測試工具
 web/src/
@@ -59,6 +60,7 @@ web/src/
   state/       workspace.ts 是唯一的狀態：專案、各專案的樹和 basis、寫入佇列、樂觀更新和還原
   ui/          畫面。kinds/registry.ts 每種內容一個延遲載入的 chunk，大的編輯器只能加在那裡
   text.ts      介面文字，全部集中在這裡
+skills/        給 AI 夥伴讀的做法說明，用 MCP 的 `read_skill` 拿（決定 31）
 sdk/           @aina/sdk，打包進 Agent 寫的網頁。src/types.ts 是給 Agent 看的型別和說明
 ui/            @aina/ui，Agent 寫的 APP 和 Aina 自己共用的設計變數和元件（決定 27）。class 和變數都是 aina- 開頭。
                src/types.ts 的註解就是給 Agent 的元件目錄。`bun run --cwd ui gallery` 開展示頁，只在開發時有
@@ -100,6 +102,15 @@ committer 替你擋的事：可見範圍（寫到或依賴的列屬於看不到�
 2. 名稱和說明加在 `core/text.ts` 的 `settings`。畫面、驗證和 `settings` 指令不用另外寫。
 3. 在 aina 用 `settings.value('<項目>')` 讀，每次要用時才讀，不要存起來。瀏覽器和終端機從 `programSettings` 讀。
 4. 跑 `bun run --cwd server settings:doc`。直接讀清單以外的環境變數，`settings-env.test.ts` 會失敗。
+
+## 改到 AI 夥伴會用的東西
+
+AI 夥伴讀的是 `skills/`、`apps/template.ts` 的 `agentsGuide`（repo 的 `AGENTS.md`）、`sdk/src/types.ts` 和 `ui/src/types.ts` 的註解。改了 MCP 工具、SDK、`aina.json` 或 APP 的限制，同一個 commit 就要改它們。
+
+- 規則和語法寫在 `agentsGuide` 或型別的註解，步驟、怎麼選和怎麼除錯寫在 skill。同一件事只寫一處。
+- 只寫已經能用的，而且讀了會改變做法的事。一般的 React 和 CSS 知識不寫。
+- 程式碼區塊的第一行要寫語言。JSON 後面接工具名稱，`skills.test.ts` 會用那個工具的 schema 檢查，`build-app` 的還會照順序真的執行。
+- 改了 `build-app` 或它的範例，跑 `bun web/scripts/verify-skills.ts`。
 
 ## 不能做的事
 

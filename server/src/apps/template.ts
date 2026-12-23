@@ -29,11 +29,17 @@ export function sdkDeclaration(): string {
   return `// 由 Aina 放進來，給編輯器和 tsc 用。改這個檔案不會改變 SDK。\ndeclare module '@aina/sdk' {\n${indented}\n\n${values}\n}\n\ndeclare module '@aina/sdk/style.css'\ndeclare module '*.css'\ndeclare module '*.png'\ndeclare module '*.jpg'\ndeclare module '*.webp'\ndeclare module '*.svg'\n`
 }
 
-const agents = `# 這個 repo 是什麼
+/**
+ * AGENTS.md. A repo gets it once and keeps it, so read_skill hands out the current one with build-app.
+ * What an agent does in which order, and what goes wrong, is in skills/, and not repeated here.
+ */
+export const agentsGuide = `# 這個 repo 是什麼
 
 Aina 專案裡的 APP。每個 \`apps/<名稱>/\` 是一個 APP，對應樹上一個「APP」節點。\`git push\` 到 main 之後，平台自動建成靜態檔；人在 Aina 預覽，按上線後才會給其他人用。
 
 沒有伺服器端程式。資料放在 Aina 的資料庫和試算表，檔案放在這個 APP 自己的資料夾，用 \`@aina/sdk\` 讀寫。文件只能讀。
+
+**動手前先用 MCP 的 \`read_skill\` 讀 \`build-app\`。** 步驟、範例和除錯在那裡，跟著 Aina 的版本更新。這個檔案和 \`types/\` 停在建立 repo 那天，Aina 更新後以 \`read_skill\` 的附檔為準。
 
 ## 資料夾
 
@@ -211,7 +217,7 @@ await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
 
 ## 畫面
 
-用 \`@aina/ui\` 的元件，不要自己寫按鈕、表單、對話框、表格和圖表。它和 Aina 的介面是同一套，深色、手機、鍵盤和讀屏都處理好了。元件目錄和一個儀表板的完整範例在 MCP 的 \`get_app\`（\`components\`），每個 props 的說明在 \`types/aina-ui.d.ts\`。
+用 \`@aina/ui\` 的元件，不要自己寫按鈕、表單、對話框、表格和圖表。它和 Aina 的介面是同一套，深色、手機、鍵盤和讀屏都處理好了。元件目錄和一個儀表板的完整範例是 \`read_skill\` 的 \`app-ui\` 的附檔，每個 props 的說明在 \`types/aina-ui.d.ts\`。
 
 - 最外層用 \`Page\`。樣式會自己載入，不用引用 CSS，也不用再引用 \`@aina/sdk/style.css\`（舊的 APP 照常能用）。
 - 圖示：按鈕和動作用 \`import { Plus } from 'lucide-react'\`；代表一個東西（分類、地點、空狀態）用 \`<AinaIcon name="map-point" />\`，從 \`@aina/ui\` 引用，名稱和專案圖示相同。直接放進元件，不用給大小。圖示和裡面的線不要用 \`opacity\` 變淡，改用 \`var(--aina-icon)\`。
@@ -258,7 +264,7 @@ npm 套件最多 ${packageLimits.packages} 個（含它們用到的）、壓縮�
 `
 
 const rootFiles = (): RepoFile[] => [
-  { path: 'AGENTS.md', content: agents },
+  { path: 'AGENTS.md', content: agentsGuide },
   { path: 'CLAUDE.md', content: '@AGENTS.md\n' },
   {
     path: 'package.json',

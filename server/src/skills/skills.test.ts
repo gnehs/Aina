@@ -1,0 +1,331 @@
+/**
+ * Keeps the skills true: every tool, SDK name and class they mention exists, every tool call they show is
+ * a valid one, every piece of code compiles against the real SDK, and build-app is followed to the
+ * letter, against a real server and with a real git.
+ */
+import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { wireSchema } from '../actions/invoke'
+import { type Skill, skillNames, skills } from '../actions/skills'
+import { ManifestSchema } from '../apps/manifest'
+import { agentsGuide, templateFor } from '../apps/template'
+import { uiEntries } from '../apps/ui-guide'
+import { idPrefix, type NodeId } from '../core/ids'
+import { z } from '../core/schema'
+import { text } from '../core/text'
+import { registry } from '../registry'
+import { overview, publish, serveWorld } from '../testing/apps'
+import { cleanupTempDirs, tempDir } from '../testing/tmp'
+import { createWorld } from '../testing/world'
+
+setDefaultTimeout(60_000)
+afterAll(cleanupTempDirs)
+
+const repo = join(import.meta.dir, '..', '..', '..')
+const all = [...skills.values()]
+const skill = (name: Skill['name']): Skill => {
+  const s = skills.get(name)
+  if (!s) throw new Error(`no skill ${name}`)
+  return s
+}
+
+type Fence = { readonly lang: string; readonly about: string; readonly code: string }
+const fencesOf = (s: { readonly content: string }): Fence[] =>
+  [...s.content.matchAll(/^```(\w+) ?(.*)\n([\s\S]*?)^```$/gm)].map(([, lang = '', about = '', code = '']) => ({
+    lang,
+    about,
+    code,
+  }))
+const proseOf = (s: { readonly content: string }) => s.content.replace(/^```[\s\S]*?^```$/gm, '')
+/** The skills, and the AGENTS.md they send the reader to. */
+const read = [...all, { name: 'AGENTS.md', content: agentsGuide }]
+/** What those write in `code`, as [skill, words] pairs. */
+const spoken = read.flatMap((s) => [...proseOf(s).matchAll(/`([^`]+)`/g)].map((m) => [s.name, m[1] ?? ''] as const))
+const exampleId = (prefix: string) => `${prefix}01JEXAMPLE0000000000000000`
+const withIds = (code: string, project: string, node: string) =>
+  code.replaceAll('prj_…', project).replaceAll('nd_…', node)
+
+describe('each skill', () => {
+  test('every folder in skills/ is listed, and the other way around', () => {
+    expect(readdirSync(join(repo, 'skills')).sort()).toEqual([...skillNames].sort())
+  })
+
+  for (const s of all) {
+    test(`${s.name}: says when to read it, stays short, and links to files that are there`, () => {
+      const file = readFileSync(join(repo, 'skills', s.name, 'SKILL.md'), 'utf8')
+      expect(file).toStartWith(`---\nname: ${s.name}\ndescription: `)
+      expect(s.description.length).toBeWithin(10, 100)
+      expect(s.content.length).toBeWithin(500, 6000)
+      const linked = [...s.content.matchAll(/\]\(([^)]+)\)/g)].map((m) => m[1] ?? '')
+      expect([...new Set(linked)].sort()).toEqual([...s.files.keys()].sort())
+    })
+  }
+})
+
+describe('what they mention exists', () => {
+  const properties = (schema: unknown): string[] =>
+    typeof schema !== 'object' || schema === null
+      ? []
+      : Object.entries(schema).flatMap(([key, value]) => [
+          ...(key === 'properties' && typeof value === 'object' && value !== null ? Object.keys(value) : []),
+          ...properties(value),
+        ])
+  const tools = registry.actions.filter((a) => a.mcp)
+  const fields = new Set(tools.flatMap((a) => properties(z.toJSONSchema(wireSchema(a), { io: 'input' }))))
+  const sdkTypes = readFileSync(join(repo, 'sdk/src/types.ts'), 'utf8')
+  const codes = [...(sdkTypes.match(/export type ErrorCode =[\s\S]*?\n\/\*\*/)?.[0] ?? '').matchAll(/'(\w+)'/g)].map(
+    (m) => m[1] ?? '',
+  )
+
+  test('tools, their fields and error codes', () => {
+    const known = (word: string) => registry.byTool(word) || fields.has(word) || codes.includes(word)
+    const words = spoken.filter(([, word]) => /^[a-z]+(_[a-z]+)+$/.test(word) && word !== 'node_modules')
+    expect(words.length).toBeGreaterThan(20)
+    expect(words.filter(([, word]) => !known(word))).toEqual([])
+  })
+
+  test('functions of the SDK', () => {
+    const browser = [
+      'var',
+      'light-dark',
+      'env',
+      'alert',
+      'confirm',
+      'eval',
+      'map',
+      'all',
+      'Number',
+      'preventDefault',
+      'Date',
+      'toISOString',
+      'toLocaleString',
+      'toLocaleDateString',
+    ]
+    const methods = [...sdkTypes.matchAll(/^ {2}(\w+)\(/gm)].map((m) => m[1] ?? '')
+    const known = new Set([...methods, ...browser, ...uiEntries.map((e) => e.name), 'refresh'])
+    const words = spoken.flatMap(([name, word]) =>
+      [...word.matchAll(/([\w-]+)\(/g)].map((m) => [name, m[1] ?? ''] as const),
+    )
+    expect(words.length).toBeGreaterThan(20)
+    expect(words.filter(([, word]) => !known.has(word))).toEqual([])
+  })
+
+  test('components, their fields and the design variables', () => {
+    const tokens = readFileSync(join(repo, 'ui/src/tokens.css'), 'utf8')
+    const variables = spoken.flatMap(([, word]) => word.match(/--aina-[\w-]+/g) ?? [])
+    expect(variables.length).toBeGreaterThan(5)
+    expect(variables.filter((v) => !tokens.includes(`${v}:`))).toEqual([])
+    const names = new Set(uiEntries.map((e) => e.name))
+    const mentioned = spoken.filter(([name, word]) => name === 'app-ui' && /^[A-Z][a-zA-Z]+$/.test(word))
+    expect(mentioned.length).toBeGreaterThan(10)
+    expect(mentioned.filter(([, word]) => !names.has(word))).toEqual([])
+    expect(skill('app-ui').files.get('components.md')).toContain('- Stat：')
+  })
+
+  test('fields of aina.json, all of them', () => {
+    const shown = agentsGuide.match(/^```json\n([\s\S]*?)^```$/m)?.[1] ?? ''
+    const example = skill('build-app').files.get('example/aina.json') ?? ''
+    for (const file of [shown.replaceAll(/nd_[^"]*/g, 'nd_…'), example]) {
+      const given = JSON.parse(withIds(file, '', exampleId(idPrefix.node)))
+      expect(Object.keys(given)).toEqual(Object.keys(ManifestSchema.shape))
+      ManifestSchema.parse(given)
+    }
+  })
+
+  test('skills', () => {
+    const { instructions, actions } = text.skills
+    for (const said of [agentsGuide, instructions, text.apps.howTo('apps/x', true), text.apps.howTo('apps/x', false)]) {
+      expect(said).toContain('read_skill')
+    }
+    expect(actions.read).toContain('build-app')
+    const others = ['react-dom', 'lucide-react', 'aina-dev', 'non-fast-forward']
+    const names = spoken
+      .map(([, word]) => word)
+      .filter((word) => /^[a-z]+(-[a-z]+)+$/.test(word) && !others.includes(word))
+    expect(names.length).toBeGreaterThan(3)
+    expect(names.filter((n) => !skills.has(n as Skill['name']))).toEqual([])
+  })
+
+  test('every tool call they show is one the tool takes', () => {
+    const calls = all.flatMap(fencesOf).filter((f) => f.lang === 'json')
+    expect(calls.length).toBeGreaterThan(4)
+    for (const { about, code } of calls) {
+      const def = registry.byTool(about)
+      if (!def) throw new Error(`no tool ${about}`)
+      const input = JSON.parse(withIds(code, exampleId(idPrefix.project), exampleId(idPrefix.node)))
+      expect(wireSchema(def).safeParse(input).error?.issues ?? []).toEqual([])
+    }
+  })
+})
+
+/** A repo as an agent has it, with the packages `bun install` would bring. Returns what tsc says. */
+function typecheck(files: Record<string, string>): string {
+  const dir = tempDir('aina-skill-code')
+  const write = (path: string, content: string) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true })
+    writeFileSync(join(dir, path), content)
+  }
+  for (const f of templateFor(['books'], true)) write(f.path, f.content)
+  for (const [path, content] of Object.entries(files)) write(path, content)
+  symlinkSync(join(repo, 'ui/node_modules'), join(dir, 'node_modules'))
+  const ran = Bun.spawnSync([join(repo, 'node_modules/.bin/tsc'), '-p', dir], { cwd: dir })
+  return ran.stdout.toString() + ran.stderr.toString()
+}
+const example = (path: string) => skill('build-app').files.get(`example/${path}`) ?? ''
+
+describe('code', () => {
+  test('every piece compiles on its own against the SDK, and the example does as it stands', () => {
+    const pieces = read.flatMap((s) =>
+      fencesOf(s)
+        .filter((f) => ['ts', 'tsx'].includes(f.lang))
+        .map((f, i) => [`packages/shown/${s.name}-${i}.${f.lang}`, `${f.code}\nexport {}\n`] as const),
+    )
+    expect(pieces.length).toBeGreaterThanOrEqual(2)
+    const said = typecheck({
+      ...Object.fromEntries(pieces),
+      'apps/books/src/App.tsx': example('App.tsx'),
+      'apps/books/src/main.tsx': example('main.tsx'),
+    })
+    expect(said).toBe('')
+    expect(typecheck({ 'apps/books/src/main.tsx': "import { nothing } from '@aina/sdk'\nnothing()\n" })).toContain(
+      'nothing',
+    )
+  })
+})
+
+describe('build-app, followed to the letter', () => {
+  test('ends in an app that built, asked to be published, and works for a person', async () => {
+    const s = serveWorld()
+    const w = s.world
+    const ann = w.user('小安')
+    const project = await w.createProject(ann)
+    const agent = w.agent(ann, '小波', { grants: [{ project, role: 'develop' }] })
+    const token = w.agentToken(agent)
+    const mcp = await w.mcp(w.agentSession(agent))
+    // Where there is no terminal, as here: on a computer of its own. web/scripts/verify-skills.ts does it in ~/app.
+    const all = fencesOf(skill('build-app'))
+    const clones = all.filter((f) => f.about === 'clone')
+    expect(clones).toHaveLength(1)
+    const elsewhere = all.filter((f) => !['read_file', 'browser_open', 'clone'].includes(f.about))
+    const steps = elsewhere.flatMap((f) => (f.about === 'get_app' ? [f, ...clones] : [f]))
+    const node: Record<string, NodeId> = {}
+    const nodeOf = (tool: string) => (tool === 'change_tables' ? node.database : node.app) ?? ''
+    let clone = ''
+    /** What the step runs after the types are checked, which needs the packages. */
+    const pushOf = ({ code }: Fence) => String(JSON.parse(code).command).split('typecheck && ')[1] ?? ''
+    type Said = { ok: boolean; value: { id: NodeId; repo: string; folder: string }; change?: { rev: number } }
+    let basis = 0
+    const callTool = async ({ about, code }: Fence): Promise<Said> => {
+      const input = { ...JSON.parse(withIds(code, project, nodeOf(about))) }
+      if ('basis' in input) input.basis = basis
+      const said = await mcp.call(about, input)
+      expect(said.text).toStartWith('{"ok":true')
+      const out: Said = JSON.parse(said.text)
+      basis = out.change?.rev ?? basis
+      if (about === 'create_node') {
+        node[input.kind] = out.value.id
+      }
+      return out
+    }
+    const sh = (script: string, cwd: string, env: Record<string, string> = {}) => {
+      const home = { HOME: cwd, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_AUTHOR_NAME: 'a' }
+      const who = { GIT_AUTHOR_EMAIL: 'a@example.test', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@example.test' }
+      const proc = Bun.spawn(['sh', '-ec', script], {
+        cwd,
+        env: { PATH: process.env.PATH ?? '', AINA_TOKEN: token, ...home, ...who, ...env },
+        stdout: 'pipe',
+        stderr: 'pipe',
+      })
+      return Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]).then(
+        ([out, err, code]) => {
+          if (code !== 0) throw new Error(out + err)
+          return out + err
+        },
+      )
+    }
+
+    let app: Said['value'] | null = null
+    for (const step of steps) {
+      if (step.about === 'get_app') app = (await callTool(step)).value
+      else if (step.about === 'clone') {
+        const at = tempDir('aina-skill-clone')
+        await sh(step.code, at, { REPO: app?.repo ?? '' })
+        clone = join(at, 'aina-app')
+        // The token is nowhere in what was written.
+        expect(readFileSync(join(clone, '.git/config'), 'utf8')).not.toContain(token)
+      } else if (step.about === 'run_command') {
+        const to = (path: string) => join(clone, app?.folder ?? '', path)
+        writeFileSync(to('aina.json'), withIds(example('aina.json'), project, node.database ?? ''))
+        for (const file of ['App.tsx', 'main.tsx'])
+          writeFileSync(to(`src/${file}`), withIds(example(file), project, node.database ?? ''))
+        const pushed = await sh(pushOf(step), clone)
+        expect(pushed).toContain('建置成功，是第 2 版')
+      } else await callTool(step)
+    }
+
+    const now = await overview(w, ann.session, project, node.app as NodeId)
+    expect(now.latest).toMatchObject({ number: 2, ok: true, requested: { by: '小波' } })
+    // What the example writes fits the columns the guide makes.
+    const cells = { 名稱: '海邊的卡夫卡', 作者: null, 狀態: '想讀' }
+    const { basis: at } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })
+    await w.ok(ann.session, 'database.write_rows', {
+      projectId: project,
+      nodeId: node.database,
+      table: '書',
+      basis: at,
+      rows: [{ cells }],
+    })
+    const live = await publish(w, ann, project, node.app as NodeId, now.versions[0]?.buildId ?? null)
+    expect(live.ok).toBe(true)
+    await mcp.close()
+    await s.close()
+  })
+})
+
+describe('read_skill', () => {
+  type Said = { ok: boolean; value: { skills?: { skill: string }[]; content?: string; files?: string[] } }
+  test('lists the skills, reads one and its files, for an agent that may enter no project', async () => {
+    const w = createWorld()
+    const mcp = await w.mcp(w.agentSession(w.agent(w.user('小安'), '小波')))
+    const ask = async (input: Record<string, unknown>): Promise<Said> =>
+      JSON.parse((await mcp.call('read_skill', input)).text)
+    expect((await ask({})).value.skills?.map((s) => s.skill)).toEqual([...skillNames])
+    const { value } = await ask({ skill: 'build-app' })
+    expect(value.content).toStartWith('# 做一個 APP')
+    expect(value.files).toContain('example/main.tsx')
+    expect((await ask({ skill: 'build-app', file: 'example/main.tsx' })).value.content).toBe(example('main.tsx'))
+    expect((await ask({ skill: 'app-data', file: 'aina-sdk.d.ts' })).value.content).toContain(
+      "declare module '@aina/sdk'",
+    )
+    await mcp.close()
+    w.close()
+  })
+
+  test('a file asked of the wrong skill comes back with the right one', async () => {
+    const w = createWorld()
+    const mcp = await w.mcp(w.user('小安').session)
+    const said = await mcp.call('read_skill', { skill: 'build-app', file: 'components.md' })
+    expect(said.text).toContain('這個檔案在 app-ui')
+    await mcp.close()
+    w.close()
+  })
+
+  test('reads nothing that is not on the list', async () => {
+    const w = createWorld()
+    const mcp = await w.mcp(w.user('小安').session)
+    const paths = ['../../CLAUDE.md', '../app-ui/SKILL.md', '/etc/hosts', 'SKILL.md', 'constructor', 'example']
+    for (const input of [
+      ...paths.map((file) => ({ skill: 'build-app', file })),
+      { skill: '../docs' },
+      { skill: '__proto__' },
+      { file: 'example/main.tsx' },
+    ]) {
+      const said = await mcp.call('read_skill', input)
+      expect(said.isError).toBe(true)
+      expect(JSON.parse(said.text).error.code).toBe('invalid')
+    }
+    await mcp.close()
+    w.close()
+  })
+})

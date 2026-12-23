@@ -19,6 +19,7 @@ const actionFolders = [
   'timemachine/',
   'search/',
   'automation/',
+  'skills/',
   'kinds/',
 ]
 

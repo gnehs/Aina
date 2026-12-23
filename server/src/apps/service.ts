@@ -43,7 +43,6 @@ import { createPackageStore } from './packages/store'
 import { pkt } from './pktline'
 import { inspect } from './receive'
 import { type RepoFile, templateFor } from './template'
-import { uiCatalog } from './ui-guide'
 
 const t = text.apps
 type AppRow = { readonly node_id: string; readonly dir: string; readonly live: string | null }
@@ -398,7 +397,6 @@ export function createApps(deps: AppDeps) {
         branch: mainBranch,
         folder: folderOf(app),
         howTo: t.howTo(folderOf(app), here),
-        components: uiCatalog,
         /** Where the app shows as it is being written, once `aina-dev` runs in its folder. */
         devUrl:
           here && atLeast(h.role, 'develop') && hasTerminal(view)
