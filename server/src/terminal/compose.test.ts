@@ -30,7 +30,7 @@ test('off until asked for, and nothing of /data but the work folders, no socket 
 })
 
 test('no folder every project can write in, and an end to what all of them take together', () => {
-  expect(terminal.tmpfs).toEqual(['/tmp:mode=0755', '/run:mode=0755'])
+  expect(terminal.tmpfs).toEqual(['/tmp:mode=0755', '/run:mode=0755', '/run/aina-backend:size=256m,mode=0711'])
   expect(terminal.mem_limit).toMatch(/^\d+g$/)
   expect(terminal.pids_limit).toBeGreaterThan(200)
 })

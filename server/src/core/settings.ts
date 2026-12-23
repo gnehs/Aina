@@ -20,7 +20,7 @@ export type SettingUser = 'aina' | 'browser' | 'terminal'
  * next_start  when the browser, or the project's place in the terminal, starts the next time.
  */
 export type SettingApplies = 'now' | 'new_ones' | 'raised_now' | 'next_start'
-export type SettingUnit = 'mb' | 'minutes' | 'browsers' | 'commands' | 'processes'
+export type SettingUnit = 'mb' | 'seconds' | 'minutes' | 'browsers' | 'commands' | 'processes' | 'requests'
 
 export type Read<V> = { readonly value: V; readonly text: string } | { readonly problem: string }
 type Type<V> = {
@@ -193,6 +193,10 @@ const fileMb = (max: number): Type<number> => ({
   given: (raw) => (/^[1-9]\d{0,8}$/.test(raw) ? raw : null),
 })
 const minutes = number({ unit: 'minutes', min: 1, max: 1440 })
+const seconds = (max: number) => number({ unit: 'seconds', min: 1, max })
+
+/** The server side of apps (docs/decisions/28), which the terminal's container runs. */
+const backendRow = <V>(r: Omit<Row<V>, 'page' | 'by'>): Row<V> => row({ page: 'terminal', by: ['terminal'], ...r })
 const both = ['browser', 'terminal'] as const
 
 export const serverSettings = {
@@ -408,6 +412,84 @@ export const serverSettings = {
     advanced: true,
   }),
 
+  'backend.on': backendRow({ type: onOff, default: 'on', env: ['AINA_APP_BACKEND'], applies: 'now' }),
+  'backend.memory_mb': backendRow({
+    // Bun does not start with less, and some values between are refused too: the program tries what is set.
+    type: mb(320, 4096),
+    default: '512',
+    env: ['AINA_APP_BACKEND_MEMORY_MB'],
+    applies: 'new_ones',
+  }),
+  'backend.total': backendRow({
+    type: number({ unit: 'processes', min: 1, max: 200 }),
+    default: '16',
+    env: ['AINA_APP_BACKEND_TOTAL'],
+    applies: 'now',
+  }),
+  'backend.per_app': backendRow({
+    type: number({ unit: 'processes', min: 1, max: 100 }),
+    default: '8',
+    env: ['AINA_APP_BACKEND_PER_APP'],
+    applies: 'now',
+    advanced: true,
+  }),
+  'backend.requests': backendRow({
+    type: number({ unit: 'requests', min: 1, max: 200 }),
+    default: '20',
+    env: ['AINA_APP_BACKEND_REQUESTS'],
+    applies: 'now',
+    advanced: true,
+  }),
+  'backend.queue_seconds': backendRow({
+    type: seconds(30),
+    default: '10',
+    env: ['AINA_APP_BACKEND_QUEUE_SECONDS'],
+    applies: 'now',
+    advanced: true,
+  }),
+  'backend.answer_seconds': backendRow({
+    type: seconds(300),
+    default: '30',
+    env: ['AINA_APP_BACKEND_ANSWER_SECONDS'],
+    applies: 'new_ones',
+    advanced: true,
+  }),
+  'backend.stream_minutes': backendRow({
+    type: number({ unit: 'minutes', min: 1, max: 60 }),
+    default: '5',
+    env: ['AINA_APP_BACKEND_STREAM_MINUTES'],
+    applies: 'new_ones',
+    advanced: true,
+  }),
+  'backend.after_seconds': backendRow({
+    type: seconds(300),
+    default: '30',
+    env: ['AINA_APP_BACKEND_AFTER_SECONDS'],
+    applies: 'new_ones',
+    advanced: true,
+  }),
+  'backend.scheduled_minutes': backendRow({
+    type: number({ unit: 'minutes', min: 1, max: 60 }),
+    default: '5',
+    env: ['AINA_APP_BACKEND_SCHEDULED_MINUTES'],
+    applies: 'new_ones',
+    advanced: true,
+  }),
+  'backend.cpu_seconds': backendRow({
+    type: number({ unit: 'seconds', min: 2, max: 3600 }),
+    default: '60',
+    env: ['AINA_APP_BACKEND_CPU_SECONDS'],
+    applies: 'new_ones',
+    advanced: true,
+  }),
+  'backend.threads': backendRow({
+    type: number({ unit: 'processes', min: 32, max: 1000 }),
+    default: '64',
+    env: ['AINA_APP_BACKEND_THREADS'],
+    applies: 'new_ones',
+    advanced: true,
+  }),
+
   'network.dns': row({
     page: 'network',
     type: servers,
@@ -524,6 +606,7 @@ export const startupSettings = {
     env: [
       ...['AINA_BROWSER_SOCKET', 'AINA_BROWSER_USERS'],
       ...['AINA_TERMINAL_SOCKET', 'AINA_TERMINAL_WORKSPACES', 'AINA_TERMINAL_RUNTIME'],
+      ...['AINA_BACKEND_SOCKET', 'AINA_BACKEND_RUNTIME'],
     ],
     shown: true,
   },

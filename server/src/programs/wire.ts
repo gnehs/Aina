@@ -50,6 +50,8 @@ export function frameReader<T>(
   /** Whether this is something the other side says at all. */
   isHeader: (header: Readonly<Record<string, unknown>>) => boolean,
   onFrame: (header: T, body: Buffer) => void,
+  /** For a side that runs what others wrote: it gets less room to fill. */
+  most: number = maxFrame,
 ): (chunk: Uint8Array) => void {
   let held: Buffer[] = []
   let size = 0
@@ -63,7 +65,7 @@ export function frameReader<T>(
       need = 8
       if (all.length < need) break
       const [head, body] = [all.readUInt32BE(0), all.readUInt32BE(4)]
-      if (head + body > maxFrame) throw new Error('frame too large')
+      if (head + body > most) throw new Error('frame too large')
       need = 8 + head + body
       if (all.length < need) break
       const header: unknown = JSON.parse(all.toString('utf8', 8, 8 + head))

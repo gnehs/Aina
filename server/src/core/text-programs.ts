@@ -58,6 +58,23 @@ export const terminalWords = {
   },
 } as const
 
+/** Why the server side of apps does not run here (docs/decisions/28). */
+export const backendWords = {
+  off: '管理員在「設定」關掉了 APP 的後端',
+  absent: '這台 Aina 沒有開終端機服務，後端不會執行',
+  no_program:
+    '終端機服務沒有回應，APP 的後端現在不能執行。請管理員照使用說明「終端機」一節檢查 terminal 服務有沒有啟動',
+  mac: 'Mac 上的隔離比較弱，要用 AINA_TERMINAL=macos 啟動 Aina 才執行 APP 的後端',
+  system: 'APP 的後端沒有通過啟動時的隔離檢查，所以不執行。請管理員看 terminal 服務的紀錄',
+  no_users:
+    '終端機服務換不了使用者，隔不開後端，所以不執行。請管理員照使用說明「終端機」一節設定容器的 cap_add，不要用一般使用者執行它',
+  no_network: '終端機服務不能替後端建立沒有網路的環境，所以不執行。請管理員照使用說明「終端機」一節設定容器的 seccomp',
+  not_apart: 'APP 後端有一項隔離檢查沒有通過，所以不執行。請管理員看 terminal 服務的紀錄，裡面寫了是哪一項',
+  missing_tools: '終端機服務缺少必要的工具，APP 的後端不執行。請管理員改用使用說明裡的映像',
+  cannot_start:
+    '用現在的上限開不起一個後端程序，所以不執行。請管理員在「設定」調整「APP 後端一個程序的記憶體」，改回預設 512 MB 再試',
+} as const
+
 /** What is wrong with the name of a file, a folder or a tag. */
 export const fileNameWords = {
   nameBlank: '名稱不能是空白',
