@@ -2,6 +2,7 @@ import { Button, Dialog, DialogClose, Inline } from '@aina/ui'
 import '../../styles/sharing.css'
 import { text } from '../../text'
 import { type LinkTarget, setPanel, useLinkTarget, usePanel } from '../overlays'
+import { Reading } from '../settings/parts'
 import { CloseLink, useViewLinks } from './links'
 import { CopyField } from './parts'
 
@@ -37,6 +38,8 @@ function PageLink({ target, open }: { target: LinkTarget; open: boolean }) {
             <DialogClose>{t.done}</DialogClose>
           </Inline>
         </>
+      ) : on.links === null && on.reading.failed ? (
+        <Reading of={on.reading} />
       ) : (
         <Inline end>
           <DialogClose>{text.share.cancel}</DialogClose>

@@ -16,6 +16,9 @@ export type GrantRole = (typeof grantRoles)[number]
 /** Days a token may last; null for one that does not expire. */
 export const expiryChoices = [null, 7, 30, 90] as const
 
+/** What a username may be, as the server has it (server/src/auth). */
+export const usernamePattern = '[A-Za-z0-9][A-Za-z0-9._\\-]{1,31}'
+
 /** A role picker with the spec's names. Where Aina draws the open list, it says what each role may do. */
 export function RoleSelect({
   value,

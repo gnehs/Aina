@@ -49,21 +49,27 @@ export function WakeAsks({ agent, wakes, reload }: { agent: Of; wakes: Wakes; re
   )
 }
 
+export const wakeOf = (agent: Of, wakes: Wakes) => wakes.agents.find((a) => a.id === agent.id)
+
 /** Where one agent is woken, and what may wake it. */
 export function AgentWake({
   agent,
   name,
   wakes,
   reload,
+  editing,
+  onEdit: setEditing,
 }: {
   agent: Of
   name: string
   wakes: Wakes
   reload: () => Promise<void>
+  /** Its form can be asked for from outside, where it says that the address is missing. */
+  editing: boolean
+  onEdit: (editing: boolean) => void
 }) {
-  const [editing, setEditing] = useState(false)
   const { busy, act } = useAct(reload)
-  const own = wakes.agents.find((a) => a.id === agent.id)
+  const own = wakeOf(agent, wakes)
 
   const save = async (form: FormData) => {
     const token = String(form.get('token') ?? '').trim()
@@ -115,7 +121,7 @@ export function AgentWake({
             checked={v.consent === 'granted'}
             disabled={busy}
             onChange={(allowed) =>
-              void act(
+              act(
                 () => api.call('agents.allow_wake', { triggerId: v.id, allowed }),
                 allowed ? text.automation.wakeAllowed : text.automation.wakeRefused,
               )
@@ -124,7 +130,7 @@ export function AgentWake({
         ))}
       <Dialog title={t.editOf(name)} open={editing} onOpenChange={setEditing}>
         <Form onSubmit={save} autoComplete="off">
-          <Field label={t.url} hint={t.hint}>
+          <Field label={t.url} hint={`${t.hint}${t.ask}`}>
             <Input
               name="url"
               type="url"

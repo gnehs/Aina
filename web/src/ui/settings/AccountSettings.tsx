@@ -24,9 +24,9 @@ import { ssoFailureText } from '../../state/sso'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
-import { SettingRow, Waiting } from '../parts'
+import { SettingRow } from '../parts'
 import { AvatarRow } from './AvatarSection'
-import { EditRow, MoreMenu, Section } from './parts'
+import { EditRow, MoreMenu, Reading, Section, useReading } from './parts'
 import { TimeZonePicker } from './TimeZonePicker'
 
 type Security = Output<'account.security'>
@@ -86,8 +86,8 @@ export function LoginSettings() {
   useEffect(() => {
     if (me && canLogIn !== null && me.canLogIn !== canLogIn) workspace.setMe({ ...me, canLogIn })
   }, [me, canLogIn])
-  const reload = useCallback(async () => {
-    try {
+  const reading = useReading(
+    useCallback(async () => {
       const s = await api.call('account.security', {})
       setSecurity(s)
       if (s.rpId)
@@ -96,15 +96,10 @@ export function LoginSettings() {
           s.userHandle,
           s.passkeys.map((p) => p.credentialId),
         )
-    } catch (error) {
-      reportFailure(error)
-    }
-  }, [])
-  useEffect(() => {
-    void reload()
-  }, [reload])
+    }, []),
+  )
 
-  if (!security) return <Waiting />
+  if (!security) return <Reading of={reading} />
   return (
     <>
       {canLogIn ? null : (
@@ -420,12 +415,7 @@ const phones = /iPhone|iPad|Android/
 function DevicesSection() {
   const [logins, setLogins] = useState<Login[] | null>(null)
   const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    api.call('account.list_logins', {}).then(
-      (r) => setLogins(r.logins),
-      (error: unknown) => reportFailure(error),
-    )
-  }, [])
+  const reading = useReading(useCallback(async () => setLogins((await api.call('account.list_logins', {})).logins), []))
   const during = async (work: () => Promise<void>) => {
     setBusy(true)
     try {
@@ -459,7 +449,7 @@ function DevicesSection() {
       }
     >
       {logins === null ? (
-        <Waiting />
+        <Reading of={reading} />
       ) : (
         <List label={text.settings.section.devices}>
           {logins.map((l) => (
@@ -495,16 +485,13 @@ function DevicesSection() {
 /** The account's own security record: who changed how it logs in, and when. Read-only, for everyone. */
 function SecurityLogSection() {
   const [events, setEvents] = useState<SecurityEvent[] | null>(null)
-  useEffect(() => {
-    api.call('account.security_log', {}).then(
-      (r) => setEvents(r.events),
-      (error: unknown) => reportFailure(error),
-    )
-  }, [])
+  const reading = useReading(
+    useCallback(async () => setEvents((await api.call('account.security_log', {})).events), []),
+  )
   return (
     <Section title={text.settings.logTitle} lead={text.settings.logLead}>
       {events === null ? (
-        <Waiting />
+        <Reading of={reading} />
       ) : events.length === 0 ? (
         <p className="settings-none">{text.settings.logEmpty}</p>
       ) : (

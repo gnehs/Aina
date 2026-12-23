@@ -1,8 +1,49 @@
 import { AinaIcon, Button, Form, IconButton, Input, Menu } from '@aina/ui'
-import { type ReactNode, useEffect, useId, useState } from 'react'
-import { failureOf, reportFailure } from '../../state/feedback'
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { failureOf, notify, reportFailure } from '../../state/feedback'
 import { text } from '../../text'
-import { SettingRow } from '../parts'
+import { SettingRow, Waiting } from '../parts'
+
+/**
+ * Reads what a part of a page shows, once and again whenever `read` is another one. `read` keeps what it
+ * got itself; it is null while there is nothing to read for. Until it got something, `Reading` stands in its place and says so when it could not be read;
+ * after that, what is on the page stays and a notice says that it is no longer the latest.
+ */
+export function useReading(read: (() => Promise<void>) | null) {
+  const [failed, setFailed] = useState(false)
+  const had = useRef(false)
+  const again = useCallback(async () => {
+    if (!read) return
+    setFailed(false)
+    try {
+      await read()
+      had.current = true
+    } catch (error) {
+      const { code } = failureOf(error)
+      if (code !== 'network' && code !== 'internal') reportFailure(error)
+      else if (had.current) notify(text.settings.unread, { type: 'error' })
+      setFailed(true)
+    }
+  }, [read])
+  useEffect(() => {
+    void again()
+  }, [again])
+  return { failed, again }
+}
+export type Reads = ReturnType<typeof useReading>
+
+/** Stands where something will be once it is read. */
+export function Reading({ of }: { of: Reads }) {
+  if (!of.failed) return <Waiting />
+  return (
+    <div className="settings-unread">
+      <p role="alert">{text.settings.unread}</p>
+      <Button small onClick={() => void of.again()}>
+        {text.settings.readAgain}
+      </Button>
+    </div>
+  )
+}
 
 /** A part of a settings page. Without a title it is the first thing on the page, whose title is above it. */
 export function Section({

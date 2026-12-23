@@ -31,6 +31,8 @@ function messageOf(error: unknown): string {
       return text.signIn.passwordOff
     case 'unknown_credential':
       return text.signIn.passkeyUnknown
+    case 'network':
+      return text.signIn.network
     case 'passkey_failed':
       return text.signIn.passkeyFailed
     default:
@@ -103,8 +105,9 @@ export default function LoginPage() {
         if (await passkeyLogin({ signal: controller.signal, conditional: true })) void workspace.boot()
       } catch (e) {
         // Only a refusal from Aina is worth showing: the browser rejects autofill requests on its own
-        // (no authenticator, nothing saved) and the person never asked for them.
-        if (!controller.signal.aborted && e instanceof CeremonyError) setError(messageOf(e))
+        // (no authenticator, nothing saved) and the person never asked for them. Nor for the connection.
+        if (!controller.signal.aborted && e instanceof CeremonyError && e.failure.code !== 'network')
+          setError(messageOf(e))
       }
     })()
     return () => controller.abort()

@@ -5,7 +5,7 @@ import type { Input, Output } from '../../api/contract'
 import { failureOf, notify, reportFailure } from '../../state/feedback'
 import { text } from '../../text'
 import { Fold, SettingRow, SwitchRow } from '../parts'
-import { Section } from './parts'
+import { Section, useReading } from './parts'
 import { TimeZonePicker } from './TimeZonePicker'
 
 export type Listing = Output<'admin.server_settings'>
@@ -21,10 +21,8 @@ const t = text.server
 
 export function useServerSettings() {
   const [listing, setListing] = useState<Listing | null>(null)
-  useEffect(() => {
-    api.call('admin.server_settings', {}).then(setListing, reportFailure)
-  }, [])
-  return [listing, setListing] as const
+  const reading = useReading(useCallback(async () => setListing(await api.call('admin.server_settings', {})), []))
+  return { listing, setListing, reading }
 }
 
 /**
@@ -152,7 +150,7 @@ type FieldProps = {
   /** Back to what it is without this page. */
   readonly onReset: () => void
   /** A switch counts at once. Without this it waits with the rest of its form. */
-  readonly onSwitch?: (value: string) => void
+  readonly onSwitch?: (value: string) => Promise<unknown>
   readonly onBlur?: (value: string) => void
   /** Shown below the setting. */
   readonly children?: ReactNode
@@ -254,7 +252,7 @@ function Control({ item, value, onChange, onBlur, shared }: ControlProps) {
       )
     case 'number':
       return isSize(item) ? (
-        <SizeControl value={value} onChange={onChange} shared={shared} />
+        <SizeControl label={item.label} value={value} onChange={onChange} shared={shared} />
       ) : (
         <span className="setting-number">
           <TextInput
@@ -298,7 +296,12 @@ const sayMb = (mb: number) => {
   return `${written} ${unit}`
 }
 
-function SizeControl({ value, onChange, shared }: Pick<ControlProps, 'value' | 'onChange' | 'shared'>) {
+function SizeControl({
+  label,
+  value,
+  onChange,
+  shared,
+}: Pick<ControlProps, 'value' | 'onChange' | 'shared'> & { label: string }) {
   const [entered, setEntered] = useState(() => sizeOf(value))
   // The server's own value is back after a reset, or after what was entered was dropped.
   const size = mbOf(entered) === value ? entered : sizeOf(value)
@@ -316,7 +319,7 @@ function SizeControl({ value, onChange, shared }: Pick<ControlProps, 'value' | '
         onChange={(e) => enter({ ...size, written: e.currentTarget.value })}
       />
       <Select
-        aria-label={t.unit}
+        aria-label={t.unitOf(label)}
         value={size.unit}
         onChange={(e) => enter({ ...size, unit: e.currentTarget.value === 'GB' ? 'GB' : 'MB' })}
       >
@@ -454,7 +457,7 @@ export function SettingsForm({ title, alone = false, items, onSaved, below, onLe
       onReset={() =>
         void saving.save({ changes: { [item.id]: null } }).then((ok) => (ok ? forget(item.id) : undefined))
       }
-      onSwitch={(value) => void saving.save({ changes: { [item.id]: value } })}
+      onSwitch={(value) => saving.save({ changes: { [item.id]: value } })}
       {...(onLeave ? { onBlur: (value: string) => onLeave(item.id, value) } : {})}
     >
       {below?.[item.id]}

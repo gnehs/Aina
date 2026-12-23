@@ -10,12 +10,12 @@ import { workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { IconPickerBody } from '../IconPicker'
 import { ProjectIcon } from '../icons'
-import { AgentAvatar, faceOf, PersonAvatar, SettingRow, SwitchRow, Waiting } from '../parts'
-import { MoreMenu } from '../settings/parts'
+import { AgentAvatar, faceOf, PersonAvatar, SettingRow, SwitchRow } from '../parts'
+import { MoreMenu, Reading, useReading } from '../settings/parts'
 import { AgentAccessChoice } from './AgentAccessChoice'
 import { DeleteProject } from './DeleteProject'
 import { ProjectLinks } from './links'
-import { type GrantRole, RoleSelect } from './parts'
+import { type GrantRole, RoleSelect, usernamePattern } from './parts'
 
 type Listing = Output<'members.list'>
 type Member = Listing['members'][number]
@@ -45,19 +45,13 @@ export default function ShareDialog({
   const [asking, setAsking] = useState(false)
   const owner = project.role === 'owner'
 
-  const reload = useCallback(async () => {
-    try {
-      setListing(await api.call('members.list', { projectId: project.id }))
-    } catch (error) {
-      reportFailure(error)
-    }
-  }, [project.id])
-
   // What the owner lets agents do shows on everyone's, so the list is read again when it changes.
   const access = `${project.agentAccess?.mine} ${project.agentAccess?.owner}`
-  useEffect(() => {
-    if (open && access) void reload()
-  }, [open, reload, access])
+  const read = useCallback(async () => {
+    if (access) setListing(await api.call('members.list', { projectId: project.id }))
+  }, [access, project.id])
+  const reading = useReading(open ? read : null)
+  const reload = reading.again
 
   const run = async (work: () => Promise<string>) => {
     setBusy(true)
@@ -71,11 +65,16 @@ export default function ShareDialog({
     }
   }
 
-  const setRole = (m: Member, role: GrantRole) =>
-    run(async () => {
+  /** The role shows as picked while the server is asked, and falls back to the one it has if it refuses. */
+  const [asked, setAsked] = useState<{ userId: string; role: GrantRole } | null>(null)
+  const setRole = async (m: Member, role: GrantRole) => {
+    setAsked({ userId: m.userId, role })
+    await run(async () => {
       await api.call('members.set_role', { projectId: project.id, userId: m.userId, role })
       return t.roleChanged(m.displayName, said(role).name, said(role).hint)
     })
+    setAsked(null)
+  }
   const remove = (m: Member) =>
     run(async () => {
       await api.call('members.remove', { projectId: project.id, userId: m.userId })
@@ -126,7 +125,7 @@ export default function ShareDialog({
         {owner ? <AddMember projectId={project.id} disabled={busy} onAdded={reload} /> : null}
 
         {listing === null ? (
-          <Waiting />
+          <Reading of={reading} />
         ) : (
           <ul className="share-people" aria-label={t.membersTitle}>
             <PersonGroup person={listing.owner} self={listing.owner.userId === you} mine={mine}>
@@ -138,7 +137,7 @@ export default function ShareDialog({
                 <PersonGroup key={m.userId} person={m} self={self} off={m.disabled} mine={mine}>
                   {owner ? (
                     <RoleSelect
-                      value={m.role}
+                      value={asked?.userId === m.userId ? asked.role : m.role}
                       label={t.roleOf(m.displayName)}
                       disabled={busy}
                       onChange={(role) => void setRole(m, role)}
@@ -179,7 +178,7 @@ export default function ShareDialog({
             hint={t.memberAgentsHint}
             checked={listing.memberAgents}
             disabled={busy}
-            onChange={(allowed) => void setMemberAgents(allowed)}
+            onChange={setMemberAgents}
           />
         ) : null}
         {owner ? (
@@ -285,6 +284,12 @@ function AddMember({
   const submit = async (form: FormData, formEl: HTMLFormElement) => {
     const username = String(form.get('username') ?? '').trim()
     if (!username) return
+    const again = (why: string) => {
+      setRefused(why)
+      formEl.querySelector<HTMLInputElement>('[name=username]')?.focus()
+    }
+    // Most often the name they go by, which no account has: there is nothing to look up.
+    if (!new RegExp(`^${usernamePattern}$`).test(username)) return again(t.usernameWrong(username))
     setBusy(true)
     setRefused(null)
     try {
@@ -296,10 +301,8 @@ function AddMember({
       await onAdded()
     } catch (error) {
       const failure = failureOf(error)
-      if (failure.code === 'not_allowed') setRefused(failure.message)
-      else if (failure.code === 'invalid') setRefused(t.usernameWrong(username))
+      if (failure.code === 'not_allowed') again(failure.message)
       else reportFailure(error)
-      formEl.querySelector<HTMLInputElement>('[name=username]')?.focus()
     } finally {
       setBusy(false)
     }

@@ -13,14 +13,13 @@ import {
   MenuItem,
   Notice,
 } from '@aina/ui'
-import { useEffect, useId, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import { notify, reportFailure } from '../../state/feedback'
 import { text } from '../../text'
 import { absoluteTime } from '../format'
-import { Waiting } from '../parts'
-import { MoreMenu, Section } from './parts'
+import { MoreMenu, Reading, Section, useReading } from './parts'
 
 type Address = Output<'admin.list_open_addresses'>['addresses'][number]
 const uses = ['browser', 'terminal', 'automation'] as const
@@ -40,9 +39,9 @@ export function OpenAddresses() {
   const [busy, setBusy] = useState(false)
   /** The one whose use is being changed, or a new one. */
   const [editing, setEditing] = useState<Address | 'new' | null>(null)
-  useEffect(() => {
-    api.call('admin.list_open_addresses', {}).then((r) => setAddresses(r.addresses), reportFailure)
-  }, [])
+  const reading = useReading(
+    useCallback(async () => setAddresses((await api.call('admin.list_open_addresses', {})).addresses), []),
+  )
 
   const change = async (ask: Promise<{ addresses: Address[] }>, done: string) => {
     setBusy(true)
@@ -60,7 +59,7 @@ export function OpenAddresses() {
   return (
     <Section title={t.title} lead={t.lead} action={<Button onClick={() => setEditing('new')}>{t.add}</Button>}>
       {addresses === null ? (
-        <Waiting />
+        <Reading of={reading} />
       ) : addresses.length === 0 ? (
         <p className="settings-none">{t.empty}</p>
       ) : (

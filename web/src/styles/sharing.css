@@ -4,12 +4,12 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 
-  & > .setting-row,
-  & > .share-links {
+  & > :is(.setting-row, section) {
     border-top: 1px solid var(--aina-line);
   }
 
-  & > .setting-row {
+  & > .setting-row,
+  & > section > .setting-row {
     padding-block: 14px;
   }
 }
@@ -434,10 +434,6 @@ textarea.aina-input.mono {
   font-size: 13px;
   line-height: 1.6;
   color: var(--aina-ink-muted);
-}
-
-.share-links > .setting-row {
-  padding-block: 14px;
 }
 
 .link-list {

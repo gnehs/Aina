@@ -9,38 +9,44 @@ import {
   createAlertDialogController,
 } from '@ui-sdk/react/alert-dialog'
 import { useEffect } from 'react'
+import { api } from '../../api/client'
 import { notify, takeBack } from '../../state/feedback'
-import { openSettings } from '../../state/router'
+import { openSettings, useSettingsSection } from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 
 const t = text.settings
-const NOTICE = 'way-in'
+const NOTICE = 'aina-way-in'
 const leaving = createAlertDialogController<{ leave: () => void }>()
 
 /** Asks first when nothing would let the person back in; with a way to log in it just leaves. */
-export function leaveSafely(canLogIn: boolean, leave: () => void) {
-  if (canLogIn) leave()
-  else leaving.open({ payload: { leave } })
+export async function leaveSafely(leave: () => void) {
+  // It may have been set since, in another tab or on another device.
+  const me = await api.call('account.me', {}).catch(() => null)
+  if (me?.canLogIn === false) leaving.open({ payload: { leave } })
+  else leave()
 }
 
 /**
  * For someone in by a link alone, such as the first admin: without a password or a passkey they are out for
- * good once they log out. It says so when Aina opens, stops nothing, and stops only the logging out.
+ * good once they log out. It says so once in each tab and at 登入方式 in the settings, and is in the way of
+ * nothing but the logging out: the settings fill a phone, where the notice would lie over their way back.
  */
 export function WayIn() {
   const missing = useWorkspace((s) => s.me?.canLogIn === false)
+  const inSettings = useSettingsSection() !== null
   useEffect(() => {
-    if (!missing) return
+    if (!missing || inSettings) return takeBack(NOTICE)
+    if (sessionStorage.getItem(NOTICE)) return
+    sessionStorage.setItem(NOTICE, 'said')
     notify(t.noWayInTitle, {
       id: NOTICE,
       type: 'warning',
       description: t.noWayIn,
-      duration: 20_000,
+      duration: 12_000,
       action: { label: t.setWayIn, onAction: () => openSettings('login') },
     })
-    return () => void takeBack(NOTICE)
-  }, [missing])
+  }, [missing, inSettings])
   return (
     <AlertDialog controller={leaving}>
       <AlertDialogBackdrop className="aina-backdrop" />
