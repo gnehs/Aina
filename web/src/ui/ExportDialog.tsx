@@ -44,6 +44,8 @@ export default function ExportDialog() {
   )
 }
 
+type Made = Output<'export.run'> & { readonly url: string }
+
 function ExportForm({ target }: { target: ExportTarget }) {
   const { projectId, nodeId, kind } = target
   const [format, setFormat] = useState<Format>(kind === 'doc' ? 'docx' : 'xlsx')
@@ -55,7 +57,7 @@ function ExportForm({ target }: { target: ExportTarget }) {
   const [currentView, setCurrentView] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [done, setDone] = useState<Output<'export.run'> | null>(null)
+  const [done, setDone] = useState<Made | null>(null)
 
   useEffect(() => {
     if (kind !== 'sheet') return
@@ -89,8 +91,8 @@ function ExportForm({ target }: { target: ExportTarget }) {
     setBusy(true)
     setError(null)
     try {
-      const run = (viewId?: string) =>
-        api.call('export.run', {
+      const run = async (viewId?: string): Promise<Made> => {
+        const answer = await api.call('export.run', {
           projectId,
           nodeId,
           format,
@@ -98,6 +100,11 @@ function ExportForm({ target }: { target: ExportTarget }) {
           ...(one ? { table: one } : {}),
           ...(one && currentView ? { currentView, viewId } : {}),
         })
+        // The address is left out only when a shell command was asked for in its place.
+        const { url } = answer
+        if (url === undefined) throw new Error('export.run: no address')
+        return { ...answer, url }
+      }
       const viewId = (one && recallView(one)) || undefined
       // Someone can have deleted the view last looked at here. The page would show the first one, too.
       const made = await run(viewId).catch((e) => {

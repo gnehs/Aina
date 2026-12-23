@@ -733,16 +733,17 @@ try {
 
     const body = randomBytes(300_000)
     const source = write('from-agent.bin', body)
-    type Link = { url: string; curl: string }
+    type Link = { url?: string; curl?: string }
     const up = must(
       await tool<Link>(client, 'create_upload_url', {
         projectId,
         folder: '報告',
         name: '交通費.bin',
         reason: '整理收據',
+        curl: true,
       }),
     )
-    assert(!up.url.includes(issued.token), 'no long-lived token in the address')
+    assert(up.curl && !up.url && !up.curl.includes(issued.token), 'one command, and no long-lived token in it')
     const run = (line: string) => execFileSync('sh', ['-c', line], { cwd: local, encoding: 'utf8', stdio: 'pipe' })
     const quotedPath = up.curl.match(/-T ('[^']*')/)?.[1]
     assert(quotedPath, up.curl)
@@ -756,16 +757,18 @@ try {
     }
     assert(refused.includes('not_found'), `a used link answered ${refused}`)
 
-    const down = must(await tool<Link>(client, 'get_download_url', { projectId, fileId: must(answer).id }))
-    run(down.curl)
+    const wanted = { projectId, fileId: must(answer).id }
+    const down = must(await tool<Link>(client, 'get_download_url', { ...wanted, curl: true }))
+    run(down.curl ?? '')
     assert(sha256(readFileSync(join(local, '交通費.bin'))) === sha256(body), 'curl got the same bytes')
 
     const spare = must(
       await tool<Link>(client, 'create_upload_url', { projectId, name: '不該出現.bin', reason: '測試權限' }),
     )
-    assert((await fetch(down.url)).status === 200, 'the link works while the agent may read')
+    const link = must(await tool<Link>(client, 'get_download_url', wanted))
+    assert((await fetch(link.url ?? '')).status === 200, 'the link works while the agent may read')
     await call(page, 'members.set_agent_access', { projectId, access: 'private' })
-    const [read, put] = [await fetch(down.url), await fetch(spare.url, { method: 'PUT', body: 'x' })]
+    const [read, put] = [await fetch(link.url ?? ''), await fetch(spare.url ?? '', { method: 'PUT', body: 'x' })]
     assert(read.status === 404 && put.status === 404, `links outlived the access: ${read.status}, ${put.status}`)
     const gone = await tool(client, 'list_files', { projectId })
     assert(!gone.ok && gone.error.code === 'not_found', JSON.stringify(gone))

@@ -160,6 +160,15 @@ export function downloadCommand(name: string, url: string): string {
   return `if [ -e ${to} ] || [ -L ${to} ]; then ${taken}; else curl -fsS -o ${to} ${quoted(url)}; fi`
 }
 
+/** Ask for a shell command that has the address in it, in place of the address. */
+export const CurlSchema = z.boolean().optional()
+
+/** The address is the secret, so an answer has it once: by itself, or inside the command that was asked for. */
+export function addressed<T extends object>(rest: T, url: string, curl: string | null) {
+  const out: T & { url?: string; curl?: string } = curl === null ? { ...rest, url } : { ...rest, curl }
+  return out
+}
+
 const listInput = z.object({
   ...project,
   folder: FolderSchema.optional(),
@@ -269,7 +278,12 @@ export const downloadUrl = defineAction({
   mode: 'read',
   role: 'view',
   mutates: false,
-  input: z.object({ ...project, fileId: FileIdSchema, version: z.number().int().positive().optional() }),
+  input: z.object({
+    ...project,
+    fileId: FileIdSchema,
+    version: z.number().int().positive().optional(),
+    curl: CurlSchema,
+  }),
   example: { projectId: exampleProject, fileId: exampleFile },
   run({ handle, services }, input) {
     const { url, expiresAt, fileId, version, name, size, mime, sha256 } = services.files.createDownloadUrl(
@@ -277,7 +291,8 @@ export const downloadUrl = defineAction({
       input.fileId,
       input.version ?? null,
     )
-    return { url, expiresAt, fileId, version, name, size, mime, sha256, curl: downloadCommand(name, url) }
+    const file = { expiresAt, fileId, version, name, size, mime, sha256 }
+    return addressed(file, url, input.curl ? downloadCommand(name, url) : null)
   },
 })
 
@@ -300,6 +315,7 @@ export const uploadUrl = defineAction({
       .regex(/^[0-9a-fA-F]{64}$/, { message: text.files.issues.sha256 })
       .toLowerCase()
       .optional(),
+    curl: CurlSchema,
   }),
   example: { projectId: exampleProject, folder: '報告/2026', name: '七月.pdf', maxBytes: 5_000_000 },
   run({ view, handle, meta, services }, input) {
@@ -313,8 +329,13 @@ export const uploadUrl = defineAction({
       sha256: input.sha256 ?? null,
       replaces,
     })
-    const curl = `curl --fail-with-body -sS -T ${quoted(text.files.curlSource)} ${quoted(made.url)}`
-    return { ...made, folder, name: input.name, replaces, curl, note: text.files.uploadNote(existing !== null) }
+    const { url, ...link } = made
+    const curl = input.curl ? `curl --fail-with-body -sS -T ${quoted(text.files.curlSource)} ${quoted(url)}` : null
+    return addressed(
+      { ...link, folder, name: input.name, replaces, note: text.files.uploadNote(existing !== null) },
+      url,
+      curl,
+    )
   },
 })
 

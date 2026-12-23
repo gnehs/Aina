@@ -15,7 +15,7 @@ import { text } from '../core/text'
 import { type Lost, losses } from '../imports/shape'
 import { isolate } from '../isolate/pool'
 import { limits } from '../kinds/database/model'
-import { addVersion, downloadCommand } from '../kinds/files/actions'
+import { addressed, addVersion, CurlSchema, downloadCommand } from '../kinds/files/actions'
 import { liveIn } from '../kinds/files/library'
 import type { ExportJobs } from './child'
 import { collect, spool, type Wanted } from './collect'
@@ -84,13 +84,14 @@ export const runExport = defineAction({
   mode: 'read',
   role: 'view',
   mutates: false,
-  input: z.object(what),
+  input: z.object({ ...what, curl: CurlSchema }),
   example: { projectId: exampleProject, nodeId: exampleNode, format: 'xlsx' },
   run({ handle, view, services }, input) {
     return services.exports.scratch(handle, async (at) => {
       const built = await build({ view, handle, services, session: handle.session }, input, at)
       const link = await services.exports.publish(handle, input.nodeId, built.path, built)
-      return { ...link, curl: downloadCommand(link.name, link.url), lost: built.lost }
+      const { url, ...file } = link
+      return addressed({ ...file, lost: built.lost }, url, input.curl ? downloadCommand(link.name, url) : null)
     })
   },
 })
