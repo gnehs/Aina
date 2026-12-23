@@ -452,30 +452,6 @@ test('an id a sheet used in the restore point is not given out again', async () 
   h.w.close()
 })
 
-test('a restore point made by an older version is migrated before it is read or put back', async () => {
-  const h = await setup()
-  const plan = await h.create('sheet', '預算')
-  const file = join(h.w.dir, 'projects', h.projectId, 'data.db')
-  const old = openDb(file)
-  for (const t of ['tabs', 'layout', 'ids']) old.run(`DELETE FROM _aina_sheet_${t}`)
-  old.run("DELETE FROM _aina_migrations WHERE set_name = 'project.sheet' AND version = 4")
-  old.close()
-  const p = await h.point('舊版')
-  h.w.reopen()
-  const fresh = await h.cells(plan)
-  await h.type(plan, 'A1', '新版寫的')
-
-  expect(await h.readAt(p, 'sheet.load', { nodeId: plan })).toMatchObject({
-    ok: true,
-    value: { value: { workbook: { sheets: { sheet1: { cellData: fresh } } } } },
-  })
-  expect(await h.restore(p, plan)).toMatchObject({ ok: true })
-  expect(await h.cells(plan)).toEqual(fresh)
-  await h.type(plan, 'A1', '還能寫')
-  expect(await h.cells(plan)).toMatchObject({ 0: { 0: { v: '還能寫' } } })
-  h.w.close()
-})
-
 describe('what cannot be looked at or put back', () => {
   test('a node that was not there yet, was in the trash then, or never was: all answer the same', async () => {
     const h = await setup()

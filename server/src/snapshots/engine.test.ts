@@ -3,14 +3,16 @@ import { existsSync, readdirSync, readlinkSync, realpathSync, statSync } from 'n
 import { join } from 'node:path'
 import { writeMetaFor } from '../actions/services'
 import { commit } from '../changes/committer'
-import { newId, type ProjectId } from '../core/ids'
+import { newId, type ProjectId, type RestorePointId } from '../core/ids'
 import { nodesTable } from '../core/nodes'
 import { storeOf } from '../gate/gate'
+import { loadMigrations, migrate, srcRoot } from '../migrations/migrate'
 import { sha256File } from '../store/files'
 import type { ProjectStore } from '../store/project-store'
 import { type Db, openDb } from '../store/sqlite'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld, type TestUser, type World } from '../testing/world'
+import { createSnapshots } from './engine'
 import { extract } from './points'
 
 afterEach(cleanupTempDirs)
@@ -240,6 +242,33 @@ test('a damaged chunk is caught on extraction: reading and rewinding are refused
   expect(sha256File(s.paths.dataDb)).toBe(dataBefore)
   expect(await points(w, ann, projectId)).toEqual(listBefore)
   expect(readdirSync(s.paths.incoming)).toEqual([])
+  w.close()
+})
+
+test('a restore point made before a migration goes through it when it is read or put back', async () => {
+  const { w, ann, projectId, store, create, point } = await setup()
+  await create('第一天')
+  const p = await point()
+  const real = loadMigrations(srcRoot, 'project')
+  const version = real.filter((m) => m.set === 'project').length + 1
+  const next = { set: 'project', version, name: 'next', file: 'next.sql', sha256: 'next' }
+  const sql = `UPDATE _aina_nodes SET title = title || '（新）'`
+  const snapshots = createSnapshots({ upgrade: (db) => migrate(db, [...real, { ...next, sql }], () => db.path) })
+  const h = w.aina.gate.open(ann.session, projectId, { mode: 'manage', role: 'owner' })
+  if (!h.ok) throw new Error(h.error.code)
+  const titlesOf = (db: Db) => db.all<{ title: string }>('SELECT title FROM _aina_nodes').map((r) => r.title)
+
+  const id = p.id as RestorePointId
+  const seen = await snapshots.readAt(
+    h.value,
+    id,
+    () => h.value,
+    (view) => view.nodes().map((n) => n.title),
+  )
+  expect(seen).toEqual(['第一天（新）'])
+  expect(titlesOf(store().db)).toEqual(['第一天'])
+  snapshots.rewind(h.value, writeMetaFor(w.aina.aina, ann.session, 'timemachine.rewind', {}), id)
+  expect(titlesOf(store().db)).toEqual(['第一天（新）'])
   w.close()
 })
 

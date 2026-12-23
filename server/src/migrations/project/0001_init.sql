@@ -34,3 +34,31 @@ CREATE VIRTUAL TABLE _aina_fts USING fts5(
   node_id UNINDEXED,
   tokenize = 'unicode61'
 );
+
+-- 被刪除的受追蹤列留下刪除時的版本。之後有人用刪除前讀到的 basis 寫回同一個主鍵時，
+-- committer 拿這個版本比對，所以會被退回，而不是當成全新的一列接受。
+-- 列重新出現時這筆刪掉（列自己的 _rev 接手）；倒回時整張清空，因為 floor 已經大於所有舊版本。
+CREATE TABLE _aina_tombstones (
+  tbl     TEXT NOT NULL,
+  row_key TEXT NOT NULL,                         -- 主鍵的 JSON，和修改紀錄的 row_key 相同
+  rev     INTEGER NOT NULL,                      -- 刪除那次寫入的時鐘值
+  PRIMARY KEY (tbl, row_key)
+);
+
+-- 每個節點最後一次被寫到的時鐘值，committer 在同一個交易裡更新。不是版本單位，不參與衝突檢查；
+-- 編輯器輪詢它，知道別人或 Agent 改過這個節點。倒回時跟著 data.db 回去，讀取時再取 max(rev, floor)。
+CREATE TABLE _aina_node_revs (
+  node_id TEXT PRIMARY KEY,
+  rev     INTEGER NOT NULL
+);
+
+-- 從檔案匯入的節點記得自己的來源，介面才能連回原檔，也才能再看一次當時沒帶過來的東西。受追蹤。
+CREATE TABLE _aina_imports (
+  node_id TEXT PRIMARY KEY,
+  file_id TEXT NOT NULL,                         -- 檔案庫裡的原檔。之後被刪除時這裡不變
+  version INTEGER NOT NULL,                      -- 匯入的是哪一版
+  name    TEXT NOT NULL,                         -- 當時的檔名
+  at      TEXT NOT NULL,
+  lost    TEXT NOT NULL,                         -- 沒帶過來的東西，JSON 陣列
+  _rev    INTEGER NOT NULL
+);

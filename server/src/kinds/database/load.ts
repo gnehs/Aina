@@ -108,7 +108,7 @@ export const loadColumns = (view: ReadView, table: DbTable): StoredColumn[] =>
 export const putFirstView = (tx: WriteTx, table: DbTable): void =>
   tx.put(dbViewsTable, {
     ...at(table),
-    // Unique in the database. A database's first table has had this id since before there were others.
+    // Unique in the database.
     view_id: table.id === firstTableId(table.nodeId) ? 'view_table' : newViewId(),
     name: text.database.defaults.view,
     type: 'table' as const,
@@ -162,10 +162,7 @@ export type NewTable = {
   readonly rows?: readonly Cells[]
 }
 
-/**
- * What a new database starts with. A node made before databases worked got the same from migration
- * 0002_first_columns.sql, so every table has at least one column and one view.
- */
+/** What a new database starts with, so every table has at least one column and one view. */
 export const initDatabase = (tx: WriteTx, nodeId: NodeId): void =>
   startDatabase(tx, nodeId, [
     { name: text.database.defaults.table(1), columns: defaultColumns((name) => `col_${name}`) },
