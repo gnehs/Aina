@@ -601,6 +601,15 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 518. **`inner` 那一段由讀的一方關連線（`programs/proxy.ts`、`terminal/door.ts`）。** 397 讓代理送完才關，這裡還不夠：Bun 的 HTTP 伺服器在 Unix socket 上被要求關連線時，會丟掉對方還沒讀的資料（TCP 不會），大的 clone 會少掉結尾。所以代理不對 `inner` 送 `Connection: close`，改由門回 `Proxy-Connection: close`，git 收完自己關。
 519. **指令的紀錄（`Tag`）有 aina 的簽章。** 以前那份紀錄只用來寫修改紀錄，現在還會打開 repo。終端機程式是另一個容器，不能讓它說是誰就是誰。鑰匙是 `serverKey`，所以 aina 重開後，還在跑的指令仍然能 push。
 
+### 給 AI 夥伴的 skill（決定 31）
+
+530. **`actions/skills.ts` 在啟動時把 `skills/` 整個讀進記憶體。** 動作不能碰檔案系統，內容又跟著映像走，不會在執行中改變。讀取因此只是查 Map，檔名不會變成路徑。少一個檔案，伺服器一啟動就失敗，不是等 AI 夥伴來讀才發現。開發時改了 skill 要重啟。
+531. **`read_skill` 的 `scope` 是 `account`，沒有 `app`。** 內容和專案無關，還沒有任何專案的 AI 夥伴也要讀得到。網頁不需要它，所以不標。
+532. **`AGENTS.md` 和兩份型別也是 skill 的附檔，由產生它們的程式直接給。** repo 裡的那一份停在建立那天，附檔一定是現在的。規則留在 `agentsGuide`，所以 skill 不用抄，舊 repo 也拿得到新的。
+533. **元件目錄從 `get_app` 搬到 `app-ui` 的附檔。** AI 夥伴推送後會一直呼叫 `get_app` 看結果，每次都多帶約 6,800 字。
+534. **`ManifestSchema` 從 `apps/manifest.ts` 匯出。** 只給測試比對 `aina.json` 的欄位。
+535. **清單列右邊的 `Select` 寬度照內容（`ui/src/Field.css`）。** 欄位預設和外框同寬，放在 `ListItem` 的 `actions` 裡會把旁邊的按鈕擠到下一行。
+
 ### 一個資料庫很多張表（決定 24）
 
 410. **`table_id` 是一般欄位，不放進主鍵。** 修改紀錄、刪除標記和搜尋索引裡存的主鍵因此都不用改寫，開著的畫面拿舊主鍵照樣寫得進去，同一個列編號也不可能出現在兩張表。只讀一張表的列靠索引 `(node_id, table_id, row_id)`。
