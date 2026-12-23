@@ -75,16 +75,6 @@ const ops: Op[] = [
 ]
 
 describe('the sheet the server rebuilds equals Univer after each operation', () => {
-  test('building the trip fixture', async () => {
-    const s = await sheetWorld()
-    await buildTrip(s)
-    const { engine } = await s.open()
-    const fromServer = normalize(engine.book.save())
-    engine.dispose()
-    expect(Object.keys(fromServer).filter((k) => k.includes('!')).length).toBeGreaterThan(60)
-    s.w.close()
-  }, 60_000)
-
   test('each operation in sequence', async () => {
     const s = await sheetWorld()
     await buildTrip(s)

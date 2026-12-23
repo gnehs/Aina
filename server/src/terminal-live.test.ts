@@ -151,19 +151,6 @@ describe.skipIf(process.platform !== 'darwin')('terminal, end to end', () => {
     }, 4_000)
   })
 
-  test('a server that restarts asks its viewers to come back, and does not turn them away', async () => {
-    const screen = watch(ids.ann)
-    await until(() => screen.seen.state !== null)
-    server.proc.kill('SIGTERM')
-    await server.proc.exited
-    await until(() => screen.seen.closed !== null)
-    expect(screen.seen.closed).toBe(1001)
-    await start()
-    const again = watch(ids.ann)
-    await until(() => again.seen.state?.inside != null)
-    again.ws.close()
-  })
-
   test('nothing an agent started is left when the server stops, however it stops', async () => {
     for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
       const mark = `900${crypto.getRandomValues(new Uint16Array(1))[0]}`

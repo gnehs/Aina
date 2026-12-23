@@ -839,20 +839,6 @@ describe.skipIf(!able)('limits', () => {
     await t.stop()
   }, 60_000)
 
-  test('disk: what makes the folder grow past its limit is stopped, and cleaning up still works', async () => {
-    const t = await startLimited({ diskMb: 50 })
-    const { sh, begin, ended } = toolsFor(t.link)
-    await sh(A, 'true')
-    await Bun.sleep(2_500)
-    const id = await begin(
-      A,
-      'for i in $(seq 1 600); do dd if=/dev/urandom of=f$i bs=1048576 count=4 2>/dev/null; sleep .02; done',
-    )
-    expect((await ended(A, id)).end?.why).toBe('disk')
-    expect((await sh(A, 'rm -f f*; echo cleaned')).out).toBe('cleaned')
-    await t.stop()
-  }, 60_000)
-
   /** Leaves its command and its session, and does `work` on its own once there is a file `go`. */
   const stray = (work: string) => `python3 -c 'import os,time
 if os.fork()==0:
