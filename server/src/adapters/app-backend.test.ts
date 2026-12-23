@@ -707,6 +707,13 @@ describe('an agent that tries the live version out, in the middle of a request',
       },
       'not_found',
     ],
+    [
+      'its person keeps it out of this project',
+      (a) => s.world.aina.aina.setAgentProject(a.id, project, 'private'),
+      'not_found',
+    ],
+    ['it may only read here now', (a) => s.world.aina.aina.setAgentProject(a.id, project, 'read'), 'not_found'],
+    ['it is for other projects only', (a) => s.world.aina.aina.setAgentScope(a.id, 'listed'), 'not_found'],
   ]
   test('its program sends nothing out but GET and HEAD, live version or not', async () => {
     const tab = await openTab(agent)
@@ -757,6 +764,11 @@ describe('an agent that tries the live version out, in the middle of a request',
             await ok(ann.session, 'agents.revoke_token', { tokenId: t.id })
           }
         },
+        404,
+      ],
+      [
+        'project',
+        (a) => ok(ann.session, 'agents.set_project_access', { agentId: a.id, projectId: project, access: 'private' }),
         404,
       ],
     ]

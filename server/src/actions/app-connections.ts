@@ -312,7 +312,6 @@ export function createAppConnections(deps: {
     const manages = person === h.project.owner
     const { live, newest } = deps.apps.connections(h, nodeId)
     const names = [...new Set([...Object.keys(newest ?? {}), ...Object.keys(live ?? {})])].sort()
-    const consents = new Map(aina.appConsents.list(nodeId, 'connect').map((a) => [a.target, a.detail]))
     return {
       manages,
       kept: keptFrom(nodeId, person, manages, live, newest),
@@ -320,9 +319,7 @@ export function createAppConnections(deps: {
         const now = connectionOf(live, name)
         const c = connectionOf(newest, name) ?? now
         if (!c) return []
-        const detail = connectionDetail(c)
-        const agreed = stands(nodeId, name, c)
-        const before = consents.get(name)
+        const { detail, agreed, agreedBefore } = deps.apps.consentOf(nodeId, name, c)
         const state = c.key && stateOf(nodeId, name, c.key.of === 'each' ? person : 'project', c)
         return [
           {
@@ -333,7 +330,7 @@ export function createAppConnections(deps: {
             detail,
             agreed,
             /** What the owner agreed to last, when that no longer counts for what is declared now. */
-            agreedBefore: !agreed && before !== undefined ? connectionIn(before) : null,
+            agreedBefore,
             /** What the live version still does, when the newest one declares something else. */
             live:
               now && connectionDetail(now) !== detail
@@ -359,7 +356,8 @@ export function createAppConnections(deps: {
 
     agree(h: Handle<'manage', 'owner'>, nodeId: NodeId, name: string, detail: string) {
       const owner = ownerOf(h)
-      declaredAs(h, nodeId, name, detail)
+      // The version about to go live may be neither the newest one nor the one that is live.
+      if (!deps.apps.everDeclared(h, nodeId, name, detail)) fail.notAllowed(text.appConnections.changed)
       aina.appConsents.agree({
         nodeId,
         projectId: h.project.id,

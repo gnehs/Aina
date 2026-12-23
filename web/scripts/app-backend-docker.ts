@@ -340,7 +340,6 @@ try {
     const { token } = await call<{ token: string }>(desk, 'agents.issue_token', {
       agentId,
       name: null,
-      projects: 'all',
       expiresAt: null,
     })
     mcp = await connect(`${BASE}/mcp`, token)

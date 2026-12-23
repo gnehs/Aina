@@ -53,6 +53,8 @@ const { step, open, shot, finish } = createScript({
     'owner-kept-dark': 'app-connections-kept-dark',
     'member-mobile': 'app-connections-member-mobile',
     'member-mobile-dark': 'app-connections-member-mobile-dark',
+    'publish-both': 'app-connections-publish',
+    'publish-both-mobile-dark': 'app-connections-publish-mobile-dark',
   },
 })
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-app-connections-'))
@@ -120,6 +122,7 @@ try {
   let projectId = ''
   let album = ''
   let folder = ''
+  let mcp: Awaited<ReturnType<typeof connect>> | undefined
 
   const basis = async () => (await call<{ basis: number }>(page, 'projects.get', { projectId })).basis
   const act = async <T>(name: string, input: object) =>
@@ -178,19 +181,19 @@ try {
     const issued = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', {
       agentId: agent.id,
       name: null,
-      projects: [projectId],
       expiresAt: null,
     })
-    const mcp = await connect(issued.mcpUrl, issued.token)
+    const agentMcp = await connect(issued.mcpUrl, issued.token)
     const app = async () =>
       must(
-        await tool<{ repo: string; folder: string; versions: { buildId: string }[] }>(mcp, 'get_app', {
+        await tool<{ repo: string; folder: string; versions: { buildId: string }[] }>(agentMcp, 'get_app', {
           projectId,
           nodeId: album,
         }),
       )
     const { repo, ...rest } = await app()
     folder = rest.folder
+    mcp = agentMcp
     await git(work, 'clone', '-q', repo.replace('://', `://agent:${issued.token}@`), clone)
     const said = await push(
       { [`${folder}/aina.json`]: JSON.stringify({ connect: connections }), [`${folder}/src/main.tsx`]: main },
@@ -414,6 +417,103 @@ try {
     await details(bob.page).getByRole('heading', { name: '連接', exact: true }).waitFor({ state: 'detached' })
     for (const p of [page, bob.page]) await hasNoKey(p)
     for (const key of [ANN_KEY, SHARED_KEY, BOB_KEY]) assert(!server.log().includes(key), 'a key is in the log')
+  })
+
+  await step(page, '畫面連外部網站、後端連服務的版本：從上線連結打開，一個對話框列出兩種，一次同意並上線', async () => {
+    if (!mcp) throw new Error('no agent')
+    type Seen = {
+      live: { buildId: string } | null
+      sites: { agreed: string[] }
+      versions: { buildId: string; number: number; connects: { name: string; agreed: boolean }[] }[]
+    }
+    const seen = () => call<Seen>(page, 'apps.get', { projectId, nodeId: album })
+    const asks = async (connect: object) => {
+      const before = (await seen()).versions[0]?.buildId
+      const files = { [`${folder}/aina.json`]: JSON.stringify({ connect, sites: ['tiles.example.com'] }) }
+      const said = await push(files, '連相簿和地圖')
+      assert(said.includes('建置成功'), said)
+      assert((await seen()).versions[0]?.buildId !== before, 'a new version')
+    }
+    const { immich } = connections
+    await asks({ immich })
+    const { url } = must(
+      await tool<{ url: string }>(mcp, 'request_app_publish', {
+        ...{ projectId, nodeId: album, note: '看得到相簿和地圖', reason: '做好了' },
+      }),
+    )
+    await page.goto(url)
+    const strip = page.locator('.app-stage').getByRole('button', { name: /^把第 \d+ 版上線$/ })
+    await strip.waitFor()
+    // Opening the link starts nothing: neither the preview nor its server side.
+    const frames = await page.locator('.app-frame iframe').evaluateAll((all) => all.map((f) => f.getAttribute('src')))
+    assert(
+      frames.every((src) => !src?.includes('preview')),
+      String(frames),
+    )
+    const column = page.getByRole('button', { name: '詳細資訊', exact: true })
+    if (await details(page).isVisible()) await column.click()
+    await details(page).waitFor({ state: 'hidden' })
+    // The question is asked once, when it is put live.
+    assert(!(await page.getByText('這個 APP 要連到別的服務，等你同意').isVisible()), 'no second line asks for the same')
+    await strip.click()
+    const dialog = page.getByRole('alertdialog')
+    await dialog.getByText('它要連到這些外部網站').waitFor()
+    await dialog.getByText('tiles.example.com', { exact: true }).waitFor()
+    await dialog.getByText('它的後端要連到這些服務').waitFor()
+    const asked = dialog.locator('[data-connection="immich"]')
+    await asked.getByText('photos.example.com', { exact: true }).waitFor()
+    await asked.getByText('這個 APP 會用你的金鑰讀取 photos.example.com').waitFor()
+    assert((await dialog.getByText('還沒同意', { exact: true }).count()) === 2, 'both are marked')
+    assert((await page.getByRole('alertdialog').count()) === 1, 'one dialog')
+    await dialog.getByRole('button', { name: '上線，先不連' }).waitFor()
+    await checkNoOverflow(page, '[role="alertdialog"]')
+    await shot(page, 'publish-both')
+    // On a phone it is a sheet.
+    await dialog.getByRole('button', { name: '取消' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await strip.click()
+    await asked.scrollIntoViewIfNeeded()
+    await checkNoOverflow(page, '[role="alertdialog"]')
+    await shot(page, 'publish-both-mobile-dark')
+    await dialog.getByRole('button', { name: '取消' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.setViewportSize({ width: 1360, height: 860 })
+    await strip.click()
+    await dialog.getByRole('button', { name: '同意並上線' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    const first = await seen()
+    const [version] = first.versions
+    assert(version && first.live?.buildId === version.buildId, 'it is live')
+    assert(first.sites.agreed.includes('tiles.example.com') && version.connects[0]?.agreed, 'both are agreed to')
+    // What is left is their own key.
+    await page.getByText('連接你的 photos.example.com，這個 APP 才看得到你的資料').waitFor()
+
+    // Another address asks again, beside the one it was. The site was agreed to and is not marked.
+    await asks({ immich: { ...immich, url: 'https://pictures.example.com' } })
+    await toApp(page)
+    await openConnections(page)
+    await details(page)
+      .getByRole('button', { name: `把第 ${version.number + 1} 版上線`, exact: true })
+      .click()
+    await dialog.getByText('還沒同意', { exact: true }).waitFor()
+    assert((await dialog.getByText('還沒同意', { exact: true }).count()) === 1, 'only the address that is new')
+    const words = (await asked.locator('.app-moved').innerText()).split(/\s+/).join(' ')
+    assert(words.includes('原本是 https://photos.example.com 現在改成 https://pictures.example.com'), words)
+    await shot(page, 'publish-moved')
+    await dialog.getByRole('button', { name: '同意並上線' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    // Going back is one press only while what that version asks for is still agreed to.
+    await details(page)
+      .getByRole('button', { name: `回到第 ${version.number} 版`, exact: true })
+      .click()
+    await dialog.getByRole('button', { name: '同意並上線' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    const back = await seen()
+    assert(back.live?.buildId === version.buildId, 'the earlier version is live again')
+    assert(back.versions.find((v) => v.buildId === version.buildId)?.connects[0]?.agreed, 'and connects again')
   })
 
   await browser.close()

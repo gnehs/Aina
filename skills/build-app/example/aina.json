@@ -2,5 +2,6 @@
   "read": [],
   "write": ["nd_…"],
   "files": false,
-  "sites": []
+  "sites": [],
+  "connect": {}
 }

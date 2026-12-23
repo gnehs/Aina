@@ -4,6 +4,11 @@ import type { Connection, Connections } from './store'
 
 const t = text.app.connect
 
+type Asked = Pick<Connection, 'url' | 'key' | 'write' | 'agreedBefore'>
+/** What differs from what was agreed to last, when that was for the same address. */
+export const changedAt = ({ url, key, write, agreedBefore: before }: Asked) =>
+  before?.url === url && JSON.stringify([before.key, before.write]) !== JSON.stringify([key, write]) ? before : null
+
 export const hostOf = (url: string) => new URL(url).host
 
 /** The address this person agreed to or pasted a key for, when the connection has another one now. */
@@ -22,9 +27,10 @@ export function moveAsks(c: Connection, owner: boolean): 'agree' | 'paste' | nul
   return c.key?.of === 'each' && c.keyWasFor !== null && c.keyWasFor !== c.url ? 'paste' : null
 }
 
-export function needOf(connections: Connections | null, owner: boolean) {
+/** `atPublish`: the owner is asked to put a version live, which asks them to agree in the same dialog. */
+export function needOf(connections: Connections | null, owner: boolean, atPublish: boolean) {
   const list = connections?.connections ?? []
-  const waiting = owner ? list.filter((c) => !c.agreed) : []
+  const waiting = owner && !atPublish ? list.filter((c) => !c.agreed) : []
   if (waiting.length) return { words: waiting.some(movedFrom) ? t.waitingMoved : t.waiting, press: t.look }
   const missing = list.find((c) => c.agreed && c.yourKey !== null && c.yourKey !== 'set')
   if (!missing) return null

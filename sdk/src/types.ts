@@ -218,6 +218,10 @@ export type ErrorCode =
   | 'internal'
   | 'unauthenticated'
   | 'offline'
+  /** env.<連接名稱>.fetch：擁有者還沒同意這個連接。 */
+  | 'not_agreed'
+  /** env.<連接名稱>.fetch：這個人還沒貼金鑰，或現在不能用。 */
+  | 'not_connected'
   | (string & {})
 /** message 是可以直接顯示給人看的中文。 */
 export interface AinaError extends Error {

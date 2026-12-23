@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { maxSites } from '../core/apps'
+import { connectLimits } from './connect'
 import { buildLimits, packageLimits, pushLimits } from './limits'
 import { lucideVersion, uiDeclaration } from './ui-guide'
 
@@ -63,7 +64,8 @@ Aina 專案裡的 APP。每個 \`apps/<名稱>/\` 是一個 APP，對應樹上�
   "read": ["nd_只讀的節點"],
   "write": ["nd_要寫入的資料庫或試算表"],
   "files": false,
-  "sites": []
+  "sites": [],
+  "connect": {}
 }
 \`\`\`
 
@@ -71,6 +73,7 @@ Aina 專案裡的 APP。每個 \`apps/<名稱>/\` 是一個 APP，對應樹上�
 - 節點編號用 MCP 的 \`get_project\` 查，資料庫有哪些表和欄位用 \`list_tables\` 查。宣告一個資料庫，裡面的表就都能用。
 - 這個 APP 自己上傳的檔案不用宣告。要讀檔案庫其他地方才把 \`files\` 設成 true，那些只能讀。
 - \`sites\` 是畫面要連的外部網站，見下一節。不用連外就留空。
+- \`connect\` 是後端要連的服務，見「後端」。沒有後端就留空。
 
 ## 連外部網站
 
@@ -85,7 +88,7 @@ APP 預設只連得到 Aina。要載入地圖圖磚、外部圖片或呼叫公�
 - 對方看到的請求沒有 \`Referer\`、\`Origin\` 是 \`null\`。\`fetch\` 要對方回 \`Access-Control-Allow-Origin: *\`。靠 \`Referer\` 或網域白名單放行的服務會拒絕。
 - 圖片、影音和 \`credentials: 'include'\` 的請求，可能帶上打開的人在那個網站的登入。不要靠它拿資料，也不要用他的身分做事。
 - 你自己的瀏覽器一律連不到這些網站，擁有者同意了也一樣。推送後請使用者打開預覽確認。
-- APP 裡沒有地方藏金鑰：寫進程式的金鑰，打開的人都看得到。
+- 畫面裡沒有地方藏金鑰：寫進程式的金鑰，打開的人都看得到。要金鑰的服務用下面的後端連。
 - 擁有者可以收回同意，有連結的訪客預設也連不出去。請求失敗時畫面要說得出「連不到地圖」，其他功能照常。
 - APP 讀得到的資料都能送到這些網站，只寫真的要用的。
 
@@ -97,6 +100,34 @@ APP 預設只連得到 Aina。要載入地圖圖磚、外部圖片或呼叫公�
 - 只收 \`https\` 和 \`http\`。帶帳號密碼的、超過 2000 個字的、Aina 和本機的網址不會問，主控台以「Aina 沒有打開連結」開頭說原因。
 - 表單和 \`location\` 帶不到別的網站。按下時自己呼叫 \`preventDefault()\` 的連結，Aina 不處理。
 - 你自己的瀏覽器裡沒有這個確認，按了只會在主控台看到訊息。推送後請使用者打開預覽確認。
+
+## 後端
+
+要用金鑰連別的服務（例如 Immich），或計算不適合放在畫面時才寫。寫在 \`apps/<名稱>/server/index.ts\`，形狀和 Cloudflare Workers 一樣，型別是 \`types/aina-sdk.d.ts\` 的 \`Backend\`。畫面用 \`api('/api/…')\` 呼叫，圖片和影片的網址用 \`apiUrl('/api/…')\`。
+
+要連的服務寫在 \`connect\`，後端用 \`env.<名稱>.fetch\` 連，只給路徑，金鑰由 Aina 加上：
+
+\`\`\`json
+{
+  "read": [],
+  "write": [],
+  "files": false,
+  "sites": [],
+  "connect": {
+    "immich": { "url": "http://192.168.1.20:2283", "key": "each", "header": "x-api-key" }
+  }
+}
+\`\`\`
+
+- \`url\` 只寫到主機和埠，不含路徑。最多 ${connectLimits.connections} 個。
+- \`key\`：\`each\` 是每個人貼自己的金鑰，\`project\` 是擁有者放一把給大家用，不寫就是不用金鑰。有 \`key\` 就要寫 \`header\`；\`Authorization\` 這類標頭用 \`"prefix": "Bearer "\`。
+- 預設只能 GET 和 HEAD，要送其他方法才寫 \`"write": true\`。
+- 擁有者在 APP 節點同意，需要的人在同一個地方貼金鑰，之後才連得到。任何一項改了都要重新同意，網址或標頭改了還要重貼。\`get_app\` 每一版的 \`connects\` 寫了擁有者同意了沒。
+- 不要請人把金鑰貼給你、貼進 APP 的畫面或寫進程式。後端也看不到金鑰，它出現在回應裡時會換成 \`*\`。
+- 還沒同意或沒貼金鑰時，\`fetch\` 會丟出 \`not_agreed\` 或 \`not_connected\`。畫面要說得出要去哪裡處理。
+- 內網位址要管理員先開放給「平台代發」。同一台主機上的服務，用主機的區網 IP 和對外的埠。
+- 後端跟著預覽和上線一起換。預覽版不能寫入，往外只能 GET 和 HEAD。你自己的瀏覽器在上線版也只能往外 GET 和 HEAD。\`aina-dev\` 的畫面呼叫不到後端，推送後用預覽試。
+- 後端在終端機服務裡執行。\`get_app\` 的 \`backendOff\` 有字時，這台 Aina 跑不了後端，有後端的版本也不能上線。
 
 ## 讀寫資料庫
 
