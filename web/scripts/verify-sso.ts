@@ -315,6 +315,7 @@ try {
     token = await admin.page.getByRole('textbox', { name: 'SCIM token' }).inputValue()
     assert(token.startsWith('aina_scim_'), 'a SCIM token')
     await admin.page.getByRole('button', { name: '複製 token' }).click()
+    await admin.page.getByRole('button', { name: '已複製' }).waitFor()
     assert((await admin.page.evaluate(() => navigator.clipboard.readText())) === token, 'copied the token')
     await admin.page.getByText('Pocket ID 還沒有連進來過').waitFor()
     const endpoint = await admin.page.getByRole('textbox', { name: 'SCIM 網址' }).inputValue()
