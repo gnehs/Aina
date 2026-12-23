@@ -282,6 +282,72 @@ async function gallery(browser: Browser) {
     await frame.getByText('地圖的內容').waitFor()
   })
 
+  await step(page, '核取和單選：Tab、空白鍵、方向鍵，焦點看得到，停用的改不了，三種狀態畫得不一樣', async () => {
+    const frame = await show(page, 'fields')
+    const box = (name: string) => frame.getByRole('checkbox', { name, exact: true })
+    const radio = (name: string) => frame.getByRole('radio', { name, exact: true }).first()
+    const drawn = (at: Locator) => at.screenshot({ animations: 'disabled' })
+
+    await box('沒勾').scrollIntoViewIfNeeded()
+    await page.mouse.move(0, 0)
+    const [none, ticked, some] = [await drawn(box('沒勾')), await drawn(box('勾了')), await drawn(box('勾了一部分'))]
+    assert(!none.equals(ticked) && !none.equals(some) && !ticked.equals(some), 'two states look the same')
+    const [off, offTicked] = [await drawn(box('停用')), await drawn(box('停用，勾了'))]
+    assert(!off.equals(offTicked), 'a disabled box does not say whether it is ticked')
+
+    await box('沒勾').focus()
+    await keys.press('Shift+Tab')
+    await keys.press('Tab')
+    const ring = await box('沒勾').evaluate((el) => getComputedStyle(el).outlineStyle)
+    assert(ring !== 'none', 'no focus ring on the checkbox')
+    await keys.press('Space')
+    assert(await box('沒勾').isChecked(), 'Space did not tick')
+    await keys.press('Space')
+    assert(!(await box('沒勾').isChecked()), 'Space did not untick')
+    await keys.press('Tab')
+    assert(await box('勾了').evaluate((el) => el === document.activeElement), 'Tab did not move on')
+
+    await radio('選了').focus()
+    await keys.press('ArrowDown')
+    assert(await frame.getByRole('radio', { name: /^字很長/ }).isChecked(), 'ArrowDown did not move the choice')
+    await keys.press('ArrowUp')
+    assert(await radio('選了').isChecked(), 'ArrowUp did not move it back')
+    const around = await radio('選了').evaluate((el) => getComputedStyle(el).outlineStyle)
+    assert(around !== 'none', 'no focus ring on the radio')
+    await page.screenshot({ path: join(OUT, 'light-radio-focus.png') })
+
+    await box('停用').click({ force: true })
+    assert(!(await box('停用').isChecked()), 'a disabled box was ticked')
+    await box('停用，勾了').click({ force: true })
+    assert(await box('停用，勾了').isChecked(), 'a disabled box was unticked')
+  })
+
+  await step(page, '手機上核取和單選按得到的範圍有 32px', async () => {
+    const phone = await open(browser, 'phone-light')
+    const frame = await show(phone, 'fields')
+    for (const at of [
+      frame.getByRole('checkbox', { name: '沒勾' }),
+      frame.getByRole('radio', { name: '沒選' }).first(),
+    ]) {
+      await at.scrollIntoViewIfNeeded()
+      const missed = await at.evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        const [x, y] = [r.x + r.width / 2, r.y + r.height / 2]
+        return [
+          [-15, 0],
+          [15, 0],
+          [0, -15],
+          [0, 15],
+        ].filter(([dx = 0, dy = 0]) => {
+          const hit = document.elementFromPoint(x + dx, y + dy)
+          return hit !== el && hit?.closest('label') !== el.closest('label')
+        })
+      })
+      assert(!missed.length, `not pressable at ${JSON.stringify(missed)}`)
+    }
+    await phone.context().close()
+  })
+
   await step(page, '選檔：收下合的，不合的說明原因', async () => {
     const frame = await show(page, 'fields')
     const pick = async (names: string[]) => {

@@ -1,9 +1,8 @@
 // biome-ignore-all lint/a11y/useSemanticElements: a table cannot draw only the rows in view, so the grid is built from roles
 // biome-ignore-all lint/a11y/useFocusableInteractive: the grid takes the focus and names the active row
 // biome-ignore-all lint/a11y/useKeyWithClickEvents: the grid takes the keys
-import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { MenuContextTrigger, MenuTrigger } from '@ui-sdk/react/menu'
-import { ArrowDown, ArrowUp, Check, Minus, MoreHorizontal } from 'lucide-react'
+import { ArrowDown, ArrowUp, MoreHorizontal } from 'lucide-react'
 import { type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AppFolder } from '../../state/files'
 import { text } from '../../text'
@@ -230,15 +229,6 @@ export function FileList(props: ListProps) {
   )
 }
 
-function Mark({ mixed }: { mixed?: boolean }) {
-  const Icon = mixed ? Minus : Check
-  return (
-    <CheckboxIndicator className="files-check-mark">
-      <Icon size={12} strokeWidth={3} aria-hidden="true" />
-    </CheckboxIndicator>
-  )
-}
-
 function Header({
   sort,
   trash,
@@ -266,14 +256,16 @@ function Header({
   return (
     <div role="row" aria-rowindex={1} className="files-head">
       <span role="columnheader" className="files-cell-check">
-        <Checkbox
+        <input
+          type="checkbox"
           className="files-check"
           aria-label={text.files.selectAll}
-          checked={all ? true : some ? 'indeterminate' : false}
-          onCheckedChange={onSelectAll}
-        >
-          <Mark mixed={!all} />
-        </Checkbox>
+          ref={(box) => {
+            if (box) box.indeterminate = !all && some
+          }}
+          checked={all}
+          onChange={onSelectAll}
+        />
       </span>
       {column('name', text.files.columns.name, 'files-cell-name')}
       {column('size', text.files.columns.size, 'files-cell-size')}
@@ -344,15 +336,14 @@ function FileRowView({
       }}
     >
       <span role="gridcell" className="files-cell-check" data-own-press="">
-        <Checkbox
+        <input
+          type="checkbox"
           className="files-check"
           tabIndex={-1}
           aria-label={text.files.select(row.name)}
           checked={selected}
-          onCheckedChange={() => onToggle(index)}
-        >
-          <Mark />
-        </Checkbox>
+          onChange={() => onToggle(index)}
+        />
       </span>
       <span role="gridcell" className="files-cell-name">
         <FileIcon family={file ? file.family : 'folder'} />

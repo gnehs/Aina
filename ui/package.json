@@ -9,6 +9,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./tokens.css": "./src/tokens.css",
+    "./check.css": "./src/check.css",
     "./solar.svg": "./src/solar.svg"
   },
   "scripts": {

@@ -104,8 +104,6 @@
 
     & > input {
       flex: none;
-      width: 18px;
-      height: 18px;
       min-height: 0;
       margin: 2px 0 0;
     }
@@ -176,7 +174,7 @@
   }
   .aina-choice {
     display: flex;
-    align-items: baseline;
+    align-items: flex-start;
     gap: 10px;
     min-height: 36px;
     padding: 6px 0;
@@ -185,7 +183,7 @@
     & > input {
       flex: none;
       min-height: 0;
-      margin: 3px 3px 0 5px;
+      margin: 2px 3px 0 5px;
     }
     & .aina-hint {
       display: block;

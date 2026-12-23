@@ -273,14 +273,6 @@
   gap: 6px;
 }
 
-.import-include input[type="checkbox"],
-.import-radio input {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  margin: 0;
-}
-
 .import-type {
   display: flex;
   align-items: center;
@@ -445,11 +437,6 @@
     & .import-include,
     & summary {
       min-height: 44px;
-    }
-
-    & .import-include input[type="checkbox"] {
-      width: 22px;
-      height: 22px;
     }
   }
 
