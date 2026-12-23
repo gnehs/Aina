@@ -609,9 +609,9 @@ export const text = {
 
   sheet: {
     label: '試算表',
-    loading: '正在載入試算表…',
-    loadFailed: '試算表載入失敗',
-    retry: '重新載入',
+    loading: '讀取中…',
+    loadFailed: '試算表打不開。',
+    retry: '再試一次',
     waiting: '還沒存到，正在重試',
     waitingBody: '伺服器沒有回應。可以繼續改格子，連上後會自動存。',
     unsupported: { title: '這裡沒有這個功能', body: 'Aina 的試算表不能設定保護範圍、表格主題和名稱範圍。' },
