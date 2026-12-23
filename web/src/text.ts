@@ -566,6 +566,8 @@ export const text = {
     empty: '找不到符合的結果。',
     tooShort: '輸入兩個字以上搜尋節點標題、內容和檔名。',
     searching: '搜尋中…',
+    unreachable: '連不上伺服器，現在不能搜尋。',
+    again: '再試一次',
     nodes: '節點',
     content: '內容',
     files: '檔案',

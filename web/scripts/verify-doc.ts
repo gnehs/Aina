@@ -612,6 +612,26 @@ try {
     assert(JSON.stringify(after) === JSON.stringify(before), `back to the point:\n${before}\n${after}`)
   })
 
+  await step('連不上時搜尋不說「找不到」，開頁面說連不上，兩個都在連線恢復後自己好', async () => {
+    const page = ann.page
+    const hit = page.getByRole('dialog').getByRole('option').first()
+    await ann.context.setOffline(true)
+    await page.keyboard.press('ControlOrMeta+k')
+    await page.keyboard.type('嵐山')
+    await page.getByText('連不上伺服器，現在不能搜尋。').waitFor()
+    assert((await hit.count()) === 0, 'nothing is found while offline')
+    await ann.context.setOffline(false)
+    await hit.waitFor()
+    assert((await page.getByText('連不上伺服器，現在不能搜尋。').count()) === 0, 'it no longer says so')
+
+    // Only the API: a page cannot be loaded at all from a server that is down.
+    await page.route('**/api/**', (r) => r.abort('internetdisconnected'))
+    await page.reload()
+    await page.getByRole('heading', { name: '連不上 Aina' }).waitFor()
+    await page.unroute('**/api/**')
+    await page.locator('.bn-editor').waitFor()
+  })
+
   await step('離線時打的字不會默默不見，連沒開過的頁面都打不開也一樣，連線恢復後自動存好', async () => {
     const page = ann.page
     const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })

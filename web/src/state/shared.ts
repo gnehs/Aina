@@ -66,7 +66,7 @@ const wait = (why: string | null) => {
 
 export async function openLink() {
   onBusy(wait)
-  set({ status: 'opening' })
+  if (state.status !== 'offline') set({ status: 'opening' })
   const secret = secretInAddress()
   try {
     const { linkId, shared } = await trade(secret)

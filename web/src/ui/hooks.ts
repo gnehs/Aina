@@ -1,4 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { onBack } from '../api/connection'
 
 export function useMediaQuery(query: string): boolean {
   return useSyncExternalStore(
@@ -30,4 +31,31 @@ export function useCovered(): number {
     }
   }, [])
   return covered
+}
+
+const AGAIN_MS = 4000
+
+/** While `failed` and the page is in front, tries again every few seconds, and as soon as Aina can be reached. */
+export function useTryAgain(failed: boolean, attempt: () => unknown) {
+  const latest = useRef(attempt)
+  latest.current = attempt
+  useEffect(() => {
+    if (!failed) return
+    let trying = false
+    const again = async () => {
+      if (trying) return
+      trying = true
+      try {
+        await latest.current()
+      } finally {
+        trying = false
+      }
+    }
+    const timer = setInterval(() => document.visibilityState === 'visible' && void again(), AGAIN_MS)
+    const stop = onBack(() => void again())
+    return () => {
+      clearInterval(timer)
+      stop()
+    }
+  }, [failed])
 }

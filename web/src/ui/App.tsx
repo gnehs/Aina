@@ -4,6 +4,7 @@ import { sharePath } from '../state/router'
 import { announceSsoFailure } from '../state/sso'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
+import { useTryAgain } from './hooks'
 import { type Chunk, chunk, OnDemand } from './OnDemand'
 import { Toasts } from './Toasts'
 
@@ -70,6 +71,7 @@ function Boot() {
 }
 
 function Offline() {
+  useTryAgain(true, workspace.boot)
   return (
     <main className="login">
       <div className="login-card">
