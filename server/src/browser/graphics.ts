@@ -3,7 +3,8 @@
  * asked what it really uses (its own GPU feature status), because adding flags proves nothing; and when
  * the card's process keeps dying, browsers started later go without it.
  *
- * The picture stream is not faster for it: Chromium encodes those JPEGs on the CPU either way.
+ * Chromium encodes the JPEGs of the picture stream on the CPU either way. What the card saves goes to sending
+ * more of them (chrome.ts).
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import type { Cdp, Json } from './cdp'
