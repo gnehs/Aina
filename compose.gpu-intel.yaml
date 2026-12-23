@@ -5,7 +5,7 @@ services:
   browser:
     build:
       target: browser-gpu
-    image: aina-browser-gpu:local
+    image: "${AINA_REGISTRY:-}aina-browser-gpu:${AINA_TAG:-local}"
     environment:
       AINA_BROWSER_GPU: intel
       LIBVA_DRIVER_NAME: iHD

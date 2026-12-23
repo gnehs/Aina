@@ -5,7 +5,7 @@ services:
   browser:
     build:
       target: browser-gpu
-    image: aina-browser-gpu:local
+    image: "${AINA_REGISTRY:-}aina-browser-gpu:${AINA_TAG:-local}"
     environment:
       AINA_BROWSER_GPU: nvidia
       # Left out, the toolkit gives compute only, and pages cannot be drawn with that.

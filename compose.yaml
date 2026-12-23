@@ -23,11 +23,12 @@ x-shared: &shared
 
 services:
   aina:
-    # Build from this checkout. To use a published image instead, replace `build` with `image:`.
+    # Built from this checkout. To run the published images instead, set AINA_REGISTRY=ghcr.io/gnehs/ and
+    # AINA_TAG=main in .env, then `docker compose pull && docker compose up -d`: the README has the steps.
     build:
       context: .
       target: aina
-    image: aina:local
+    image: "${AINA_REGISTRY:-}aina:${AINA_TAG:-local}"
     restart: unless-stopped
     ports:
       # host:container. AINA_PORT in .env is another port on the host.
@@ -84,7 +85,7 @@ services:
     build:
       context: .
       target: browser
-    image: aina-browser:local
+    image: "${AINA_REGISTRY:-}aina-browser:${AINA_TAG:-local}"
     restart: unless-stopped
     # Aina makes /data/users when it starts, and the mount below needs it to exist.
     depends_on:
@@ -134,7 +135,7 @@ services:
     build:
       context: .
       target: terminal
-    image: aina-terminal:local
+    image: "${AINA_REGISTRY:-}aina-terminal:${AINA_TAG:-local}"
     restart: unless-stopped
     # Aina makes /data/workspaces when it starts, and the mount below needs it to exist.
     depends_on:
