@@ -1,5 +1,5 @@
 /** Promises of the terminal that hold whatever the terminal program does: when folders go, and who may open what. */
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, setSystemTime, test } from 'bun:test'
 import type { TerminalDeps } from './actions/terminal'
 import { text } from './core/text'
 import type { Link } from './terminal/link'
@@ -8,6 +8,7 @@ import { cleanupTempDirs } from './testing/tmp'
 import { createWorld } from './testing/world'
 
 afterEach(cleanupTempDirs)
+afterEach(() => void setSystemTime())
 
 /** A program that is not there until `up`, and writes down what it is asked. */
 function program() {
@@ -59,7 +60,7 @@ test('folders of projects that are gone go when the program is first reached, al
   expect(p.named('keep')).toEqual([])
   p.up = true
   // The first use, once aina asks again.
-  await Bun.sleep(5_100)
+  setSystemTime(Date.now() + 5_100)
   await w.ok(ann.session, 'terminal.state', { projectId: projects[0] })
   await until(() => p.named('keep').length > 0)
   const kept = p.named('keep') as { projects: string[] }[]
@@ -67,7 +68,7 @@ test('folders of projects that are gone go when the program is first reached, al
   // Every project there is, or its folder would go too.
   expect(kept[0]?.projects).toEqual(expect.arrayContaining(projects))
   w.close()
-}, 15_000)
+})
 
 test('no terminal unless it is asked for by name, also where it could run', async () => {
   const { off, absent } = text.terminal.notReady

@@ -894,7 +894,7 @@ time.sleep(4)'`
   }, 60_000)
 
   test('a project nobody uses is closed; a running command or someone watching keeps it', async () => {
-    const t = await startLimited({ idleMinutes: 0.03 })
+    const t = await startLimited({ idleMinutes: 0.02 })
     const { begin, ended, sh } = toolsFor(t.link)
     const { value: shell } = await t.link.ask('shell', {
       project: A,
@@ -905,11 +905,12 @@ time.sleep(4)'`
       rulesAt: 0,
     })
     await t.link.ask('watched', { projects: [A] })
-    await Bun.sleep(3_500)
+    // It is looked at every second, and this is longer than that and the time allowed.
+    await Bun.sleep(2_500)
     expect((await t.link.ask('wait', { project: A, id: shell.id, ms: 0 })).value.end).toBeNull()
     await t.link.ask('watched', { projects: [] })
     expect((await ended(A, shell.id)).end?.why).toBe('idle')
-    const id = await begin(B, 'sleep 5; echo whole')
+    const id = await begin(B, 'sleep 3; echo whole')
     expect((await ended(B, id)).end?.why).toBe('exited')
     expect((await sh(A, 'echo back')).out).toBe('back')
     await t.stop()

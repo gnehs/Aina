@@ -1,5 +1,4 @@
 import { afterEach, expect, test } from 'bun:test'
-import { hashPassword } from '../auth/passwords'
 import { clientAddress, parseTrustedProxies } from '../core/client-address'
 import type { UserId } from '../core/ids'
 import { createAuthenticator } from '../testing/authenticator'
@@ -12,8 +11,10 @@ afterEach(cleanupTempDirs)
 const password = '一二三四五六七八九十'
 const wrong = '錯的密碼錯的密碼錯的'
 
+/** Quick to check: this is about how often one may guess, and not about what one guess costs. */
 async function withPassword(w: World, userId: UserId) {
-  w.aina.aina.setPasswordHash(userId, await hashPassword(password))
+  const hash = await Bun.password.hash(password, { algorithm: 'argon2id', memoryCost: 8, timeCost: 1 })
+  w.aina.aina.setPasswordHash(userId, hash)
 }
 
 type Options = { challenge: string; rp: { id: string }; user: { id: string } }
