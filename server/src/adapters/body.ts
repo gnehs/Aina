@@ -15,6 +15,8 @@ export const bodyLimit = {
   anyone: MiB,
   /** An agent asking to be connected: anyone can, with a name and a system, or one secret. */
   connect: 4 * 1024,
+  /** A tool registering itself or buying its token: anyone can, and a client id is up to 2000 characters. */
+  oauth: 6 * 1024,
 } as const
 
 /** Paths whose bodies are streamed to disk and limited there: Aina's own, and one under every app's address. */

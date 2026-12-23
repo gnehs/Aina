@@ -61,6 +61,8 @@ export default defineConfig({
       '/app/': forward,
       '/hooks': forward,
       '/connect.md': forward,
+      '/oauth': forward,
+      '/.well-known': forward,
     },
   },
 })

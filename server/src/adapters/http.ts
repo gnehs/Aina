@@ -19,6 +19,17 @@ import { clientAddress, type TrustedProxies } from '../core/client-address'
 import { connectGuide } from '../core/connect-guide'
 import { notFound } from '../core/errors'
 import {
+  authorizationPath,
+  authorizationServerPath,
+  decodeClientId,
+  isChallenge,
+  protectedResourcePath,
+  redirectAllowed,
+  registerClient,
+  registrationPath,
+  withQuery,
+} from '../core/oauth'
+import {
   AgentNameSchema,
   AgentSystemSchema,
   DisplayNameSchema,
@@ -41,6 +52,7 @@ import type { GuestBudget } from './guest-budget'
 import { type LiveHandler, openBrowserLive, openTerminalLive } from './live'
 import { handleMcpRequest, type McpDeps } from './mcp'
 import {
+  badConnectionPage,
   invitePage,
   linkInvalidPage,
   loginConfirmPage,
@@ -146,11 +158,16 @@ const ssoStartBody = z.discriminatedUnion('purpose', [
   z.object({ purpose: z.literal('link') }),
   z.object({ purpose: z.literal('try'), draft: z.string().max(100) }),
 ])
-/** Called by an agent that has no token yet, so by no browser: one with an Origin is held to the Origin rule. */
-const forAgents: ReadonlySet<string> = new Set(['/api/connect', '/api/connect/token'])
+/**
+ * Called by an agent or a tool that may have no token yet, so by no browser: one with an Origin is held to
+ * the Origin rule. None of these reads a cookie.
+ */
+const forAgents: ReadonlySet<string> = new Set(['/api/connect', '/api/connect/token', registrationPath, '/mcp'])
 const connectForm = z.object({ name: AgentNameSchema, system: AgentSystemSchema })
-/** RFC 8628 §3.4. The token endpoint goes by this, so another way of asking is another grant here. */
+/** RFC 8628 §3.4. The token endpoint goes by the grant: this one, or an authorization code. */
 const deviceGrant = 'urn:ietf:params:oauth:grant-type:device_code'
+const filled = z.string().min(1)
+const codeGrant = z.object({ code: filled, client_id: filled, redirect_uri: filled, code_verifier: filled })
 /** What an agent reads when there is no token for it: OAuth's word for why, and what to do about it. */
 const connectErrors = {
   waiting: 'authorization_pending',
@@ -159,6 +176,8 @@ const connectErrors = {
   gone: 'expired_token',
   spent: 'invalid_grant',
 } as const satisfies Record<Exclude<Collected['kind'], 'token'>, string>
+/** Longer than any tool needs, and short enough to keep a thousand of. */
+const stateLength = 2048
 const passwordForm = z.object({ password: NewPasswordSchema })
 
 /**
@@ -378,7 +397,7 @@ export function createHttpApp(deps: {
    * asking. Bearer calls are exempt because a browser never attaches a token by itself, and so are
    * one-time upload addresses and webhooks: the secret in the path is all they go by, and cookies are
    * not read. An agent asking to be connected has no token yet and no Origin either; cookies are not
-   * read there.
+   * read there, nor at /mcp, which answers such a caller with where to get a token.
    */
   app.use('*', async (c, next) => {
     const request = c.req.raw
@@ -536,15 +555,8 @@ export function createHttpApp(deps: {
     })
   })
 
-  app.post('/api/connect/token', async (c) => {
-    const refused = await takeBody(c, bodyLimit.connect)
-    if (refused) return refused
-    const { grant_type: grant, device_code: secret } = await formOf(c)
-    if (grant !== deviceGrant) return oauthError('unsupported_grant_type', text.connect.wrongGrant)
-    if (typeof secret !== 'string' || !secret) return oauthError('invalid_request', text.connect.noSecret)
-    const r = deps.connections.collect(secret)
-    if (r.kind !== 'token') return oauthError(connectErrors[r.kind], text.connect.why[r.kind])
-    return oauth({
+  const tokenAnswer = (c: Context<Env>, r: { token: string; expiresAt: string | null }) =>
+    oauth({
       access_token: r.token,
       token_type: 'Bearer',
       ...(r.expiresAt === null
@@ -552,6 +564,119 @@ export function createHttpApp(deps: {
         : { expires_in: Math.max(0, Math.floor((Date.parse(r.expiresAt) - Date.now()) / 1000)) }),
       mcp_url: `${siteOf(c.req.raw)}/mcp`,
     })
+
+  app.post('/api/connect/token', async (c) => {
+    const refused = await takeBody(c, bodyLimit.oauth)
+    if (refused) return refused
+    const form = await formOf(c)
+    if (form.grant_type === 'authorization_code') {
+      const sent = codeGrant.safeParse(form)
+      if (!sent.success) return oauthError('invalid_request', text.connect.noGrant)
+      const r = deps.connections.exchange({
+        code: sent.data.code,
+        clientId: sent.data.client_id,
+        redirectUri: sent.data.redirect_uri,
+        verifier: sent.data.code_verifier,
+      })
+      return r.kind === 'token' ? tokenAnswer(c, r) : oauthError('invalid_grant', text.connect.invalidGrant)
+    }
+    if (form.grant_type !== deviceGrant) return oauthError('unsupported_grant_type', text.connect.wrongGrant)
+    const { device_code: secret } = form
+    if (typeof secret !== 'string' || !secret) return oauthError('invalid_request', text.connect.noSecret)
+    const r = deps.connections.collect(secret)
+    return r.kind === 'token' ? tokenAnswer(c, r) : oauthError(connectErrors[r.kind], text.connect.why[r.kind])
+  })
+
+  /** What a tool that was given only the MCP address reads to get a token (docs/decisions/43). */
+  app.get(`${protectedResourcePath}/:of{mcp}?`, (c) => {
+    const site = siteOf(c.req.raw)
+    return oauth({ resource: `${site}/mcp`, authorization_servers: [site], bearer_methods_supported: ['header'] })
+  })
+  app.get(authorizationServerPath, (c) => {
+    const site = siteOf(c.req.raw)
+    return oauth({
+      issuer: site,
+      authorization_endpoint: `${site}${authorizationPath}`,
+      token_endpoint: `${site}/api/connect/token`,
+      registration_endpoint: `${site}${registrationPath}`,
+      response_types_supported: ['code'],
+      grant_types_supported: ['authorization_code'],
+      token_endpoint_auth_methods_supported: ['none'],
+      code_challenge_methods_supported: ['S256'],
+      authorization_response_iss_parameter_supported: true,
+    })
+  })
+  /** Never the web app's page: a client takes that for metadata it cannot read. */
+  app.all('/.well-known/*', (c) => c.notFound())
+
+  app.post(registrationPath, async (c) => {
+    const refused = await takeBody(c, bodyLimit.oauth)
+    if (refused) return refused
+    const r = registerClient(await readJson(c))
+    if (!r.ok) {
+      const why = r.error === 'invalid_redirect_uri' ? text.connect.badRedirect : text.connect.badClient
+      return oauthError(r.error, why)
+    }
+    const res = json(
+      JSON.stringify({
+        client_id: r.clientId,
+        client_id_issued_at: Math.floor(Date.now() / 1000),
+        redirect_uris: r.client.redirectUris,
+        client_name: r.client.name,
+        token_endpoint_auth_method: 'none',
+        grant_types: ['authorization_code'],
+        response_types: ['code'],
+      }),
+      201,
+    )
+    res.headers.set('cache-control', 'no-store')
+    return res
+  })
+
+  /**
+   * Where a tool sends its person's browser. Until the tool and the address to return to are both known
+   * good, a mistake is shown here; after that it is told to the tool.
+   */
+  app.get(authorizationPath, (c) => {
+    const query = new URL(c.req.url).searchParams
+    const only = (name: string) => {
+      const [first, ...more] = query.getAll(name)
+      return more.length ? null : first
+    }
+    const clientId = only('client_id')
+    const client = clientId ? decodeClientId(clientId) : null
+    const asked = only('redirect_uri')
+    const redirectUri =
+      asked === undefined && client?.redirectUris.length === 1 ? client.redirectUris[0] : (asked ?? undefined)
+    if (!clientId || !client || !redirectUri || !client.redirectUris.some((u) => redirectAllowed(u, redirectUri))) {
+      return html(badConnectionPage, 400)
+    }
+    const issuer = siteOf(c.req.raw)
+    const sent = only('state')
+    const state = sent !== undefined && sent !== null && sent.length <= stateLength ? sent : null
+    const back = (params: Record<string, string>) => {
+      c.header('cache-control', 'no-store')
+      return c.redirect(withQuery(redirectUri, params), 302)
+    }
+    const fail = (error: string, why: string) =>
+      back({ error, error_description: why, ...(state === null ? {} : { state }), iss: issuer })
+
+    const [type, challenge, method] = [only('response_type'), only('code_challenge'), only('code_challenge_method')]
+    if ([sent, type, challenge, method].includes(null)) return fail('invalid_request', text.connect.repeated)
+    if (sent && state === null) return fail('invalid_request', text.connect.longState)
+    if (type !== 'code') return fail('unsupported_response_type', text.connect.badResponseType)
+    if (method !== 'S256' || !challenge || !isChallenge(challenge)) {
+      return fail('invalid_request', text.connect.badChallenge)
+    }
+    const claim = { name: client.name, system: client.name }
+    const to = { clientId, redirectUri, issuer, state, challenge }
+    const r = deps.connections.authorize(claim, clientOf(c).ip, to)
+    if (!r.ok) {
+      return fail('temporarily_unavailable', text.connect.busy(Math.max(1, Math.ceil(r.retryAfterMs / 1000))))
+    }
+    c.header('cache-control', 'no-store')
+    // The code sits after '#', which no browser sends: it stays out of logs and of the Referer.
+    return c.redirect(`${issuer}/connect#${r.code}`, 302)
   })
 
   /** A person's own browser and an agent's token open files the same way; the project decides. */
@@ -633,7 +758,13 @@ export function createHttpApp(deps: {
 
   app.all('/mcp', async (c) => {
     const who = identify(c, 'mcp')
-    if ('error' in who) return who.error
+    if ('error' in who) {
+      // RFC 9728 §5.1: where a client starts when it has no token, or one that is no good any more.
+      const where = `${siteOf(c.req.raw)}${protectedResourcePath}/mcp`
+      const invalid = c.req.header('authorization') ? ', error="invalid_token"' : ''
+      who.error.headers.set('www-authenticate', `Bearer resource_metadata="${where}"${invalid}`)
+      return who.error
+    }
     return (await takeBody(c, bodyLimit.mcp)) ?? handleMcpRequest(deps, who.session, c.req.raw)
   })
 

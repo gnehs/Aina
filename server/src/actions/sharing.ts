@@ -2,7 +2,7 @@ import type { WriteMeta } from '../changes/committer'
 import { type AgentAccess, type AtLeast, type GrantRole, type ProjectFacts, stricter } from '../core/access'
 import { assertSession, type Session } from '../core/actor'
 import type { ChangeDetail } from '../core/change'
-import type { ConnectAnswer, ConnectDesk } from '../core/connect'
+import type { ConnectAnswer, ConnectDesk, Connection } from '../core/connect'
 import { fail } from '../core/errors'
 import type { AgentId, ProjectId, TokenId, UserId } from '../core/ids'
 import { text } from '../core/text'
@@ -385,7 +385,7 @@ export function createSharing(deps: SharingDeps) {
   }
 
   /** No request behind the code, and one someone else dealt with, are the same answer. */
-  const answered = (session: Session, answer: ConnectAnswer) => {
+  const answered = <T extends Connection>(session: Session, answer: T | Exclude<ConnectAnswer, Connection>) => {
     if (answer === null) return fail.notFound()
     if ('retryAfterMs' in answer) {
       return fail.notAllowed(text.rules.connectionLookupsThrottled(Math.ceil(answer.retryAfterMs / 1000)))
