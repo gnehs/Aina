@@ -27,33 +27,38 @@ export function reportFailure(error: unknown, retry?: () => void) {
     case 'unauthenticated':
       return
     case 'conflict':
-      toast(text.toast.conflict, { type: 'warning', description: text.toast.conflictBody(null), duration: 9000 })
+      notify(text.toast.conflict, { type: 'warning', description: text.toast.conflictBody(null) })
       return
     case 'not_found':
-      toast(text.toast.notFound, { type: 'error', description: text.toast.notFoundBody })
+      notify(text.toast.notFound, { type: 'error', description: text.toast.notFoundBody })
       return
     case 'forbidden':
-      toast(text.toast.forbidden, { type: 'error', description: text.toast.forbiddenBody })
+      notify(text.toast.forbidden, { type: 'error', description: text.toast.forbiddenBody })
       return
     case 'read_only':
-      toast(text.toast.readOnly, { type: 'error', description: f.message })
+      notify(text.toast.readOnly, { type: 'error', description: f.message })
       return
     case 'not_allowed':
-      toast(text.toast.invalid, { type: 'error', description: f.message })
+      notify(f.message, { type: 'error' })
       return
     case 'invalid':
-      toast(text.toast.invalid, { type: 'error', description: f.issues.map((i) => i.message).join('；') || f.message })
+      notify(f.issues.map((i) => i.message).join('；') || f.message, { type: 'error' })
       return
     case 'internal':
-      toast(text.toast.internal, { type: 'error', description: f.message, action, duration: 9000 })
+      notify(text.toast.internal, { type: 'error', description: f.message, action })
       return
     default:
-      toast(text.toast.failed, { type: 'error', description: text.toast.failedBody, action, duration: 9000 })
+      notify(text.toast.failed, { type: 'error', description: text.toast.failedBody, action })
   }
 }
 
-export function notify(title: string, options?: Parameters<typeof toast>[1]) {
-  toast(title, options)
+type Notice = NonNullable<Parameters<typeof toast>[1]>
+
+/** Long enough to read, and longer when there is something to take back. What went wrong stays until it is closed. */
+const staysFor = ({ type, action }: Notice) => (type === 'error' ? Number.POSITIVE_INFINITY : action ? 8000 : 5000)
+
+export function notify(title: string, options: Notice = {}) {
+  toast(title, { duration: staysFor(options), ...options })
 }
 
 /** Takes back a notice given with this `id`, once it is no longer true. */
