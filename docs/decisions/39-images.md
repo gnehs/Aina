@@ -26,7 +26,7 @@
 
 **compose 要的檔案放在 `aina-deploy` 映像裡。** NAS 上不用放原始碼。它是獨立的映像，改 `compose.yaml` 不會動到其他映像。
 
-**CI。** `check`（typecheck、lint、分成三台跑的測試）、建置和 `containers` 同時開始，`check` 和 `start` 都過了才移動標籤。所以 `check` 沒過的 commit 也會在 ghcr.io 留下 `sha-<commit>-amd64` 映像，但 `main` 和版本號的標籤不會指到它。只有建置和標籤兩個 job 有 `packages: write`，PR（包括 fork 的）只跑 `check`，沒有寫入權限。第三方 action 鎖完整的 commit SHA。
+**CI。** `check`（typecheck、lint、分成三台跑的測試）、建置和 `containers` 同時開始，`check` 和 `start` 都過了才移動標籤。所以 `check` 沒過的 commit 也會在 ghcr.io 留下 `sha-<commit>-amd64` 映像，但 `main` 和版本號的標籤不會指到它。每個映像在自己的機器上建置，因為多半的時間花在改寫每一層的檔案時間，沒變的層也要。映像的清單只寫在 `deploy/publish.sh`，workflow 用 `publish.sh plan` 拿。只有建置和標籤兩個 job 有 `packages: write`，PR（包括 fork 的）只跑 `check`，沒有寫入權限。第三方 action 鎖完整的 commit SHA。
 
 **標籤移動之前，先在 amd64 的 runner 上真的啟動。** `start` job 用剛推的映像照安裝步驟跑 `deploy/smoke.sh`：`aina` healthy，瀏覽器和終端機都說 ready，否則標籤不動。失敗時紀錄裡有各容器的輸出、核心的 user namespace 和 AppArmor 設定，以及 AppArmor、seccomp 擋下了什麼。`containers` 用三台機器分別跑 `aina` 和 `single` 的 `test:confined`，以及 `test:terminal`，失敗看得到但先不擋發佈，在 GitHub 上跑過之後再決定。runner 的 AppArmor 和 user namespace 設定 GitHub 的文件沒有寫；同樣的容器在 `kernel.apparmor_restrict_unprivileged_userns=1` 的 Ubuntu 24.04（arm64）上跑得起來。
 
@@ -34,7 +34,7 @@
 
 - 同一個分支的發佈一次跑一個，跑到一半不取消。排隊的只留最新的。
 - 打 `main` 標籤之前確認 `main` 還在這個 commit；晚到或重跑的舊執行只加 `sha-` 標籤。
-- 六個套件的標籤沒辦法一次一起換。打標籤打到一半失敗時，`main` 會是一部分新、一部分舊，重跑成功後就一致。
+- 六個套件的標籤沒辦法一次一起換，只能同時打，讓新舊混在一起的時間最短。其中一個失敗時，`main` 會是一部分新、一部分舊，重跑成功後就一致。
 
 每次發佈另外打 `sha-<commit>-<套件日期>`。下週重新建置同一個 commit 會移動 `sha-<commit>`，帶日期的那個不動，所以壞掉的套件更新也退得回去。
 

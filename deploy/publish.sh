@@ -3,7 +3,8 @@
 # workflow in .github/workflows/publish.yml runs this, and it runs the same way by hand.
 #
 #   deploy/publish.sh date                  prints the date whose packages a build takes today
-#   deploy/publish.sh build amd64           pushes every image as <name>:sha-<commit>-amd64
+#   deploy/publish.sh plan amd64 arm64      prints what there is to build for these, as JSON: [{arch, name}]
+#   deploy/publish.sh build amd64 [aina]    pushes every image, or only that one, as <name>:sha-<commit>-amd64
 #   deploy/publish.sh tag main 1.2.3 ...    tags that commit's images sha-<commit>, sha-<commit>-<date> and these
 #
 # AINA_IMAGES         where to, with the slash: ghcr.io/<owner>/
@@ -36,13 +37,30 @@ aina-deploy deploy amd64'
 
 has() { [ -z "$1" ] || [ "$1" = "$2" ]; }
 
+# Each can be built on a machine of its own: what two images share comes out the same on both.
+plan() {
+	list=''
+	for arch in "$@"; do
+		for name in $(echo "$images" | awk -v arch="$arch" '$3 == "" || $3 == arch { print $1 }'); do
+			list="$list${list:+,}{\"arch\":\"$arch\",\"name\":\"$name\"}"
+		done
+	done
+	echo "[$list]"
+}
+
 build() {
 	arch="$1"
+	one="${2:-}"
+	if [ -n "$one" ] && ! plan "$arch" | grep -qF "\"$one\""; then
+		echo "there is no image $one for $arch" >&2
+		exit 2
+	fi
 	# The time files get in the images is written in the Dockerfile, so every build has the same one. It
 	# has to be passed as well: that is what tells the exporter.
 	epoch="$(sed -n 's/^ARG SOURCE_DATE_EPOCH=//p' Dockerfile)"
 	echo "$images" | while read -r name stage only; do
 		has "$only" "$arch" || continue
+		has "$one" "$name" || continue
 		# The files for compose are the same for every processor, and nothing runs while they are built.
 		platform="linux/$arch"
 		[ "$stage" != deploy ] || platform=linux/amd64,linux/arm64
@@ -72,10 +90,12 @@ build() {
 }
 
 # Last, and only once every image of the commit is there: the tags people follow never name a half.
-# sha-<commit>-<date> stays on these images when a later week builds the same commit again.
+# sha-<commit>-<date> stays on these images when a later week builds the same commit again. All at once, so
+# that the tags name some new and some old images for as short as can be.
 tag() {
 	: "${AINA_ARCHES:?}"
-	echo "$images" | while read -r name _ only; do
+	under_way=''
+	while read -r name _ only; do
 		from=''
 		for arch in $AINA_ARCHES; do
 			has "$only" "$arch" && from="$from ${AINA_IMAGES}$name:$commit-$arch"
@@ -84,8 +104,14 @@ tag() {
 		to="-t ${AINA_IMAGES}$name:$commit -t ${AINA_IMAGES}$name:$commit-$stamp"
 		for t in "$@"; do to="$to -t ${AINA_IMAGES}$name:$t"; done
 		# shellcheck disable=SC2086
-		docker buildx imagetools create $to $from </dev/null
-	done
+		docker buildx imagetools create $to $from </dev/null &
+		under_way="$under_way $!"
+	done <<-END
+		$images
+	END
+	failed=0
+	for each in $under_way; do wait "$each" || failed=1; done
+	return $failed
 }
 
 named() {
@@ -95,7 +121,8 @@ named() {
 
 case "${1:-}" in
 date) echo "$packages" ;;
-build) named && build "${2:?amd64 or arm64}" ;;
+plan) : "${2:?amd64 or arm64}" && shift && plan "$@" ;;
+build) named && build "${2:?amd64 or arm64}" "${3:-}" ;;
 tag) shift && named && tag "$@" ;;
-*) echo "usage: $0 date | build <amd64|arm64> | tag [<tag>...]" >&2 && exit 2 ;;
+*) echo "usage: $0 date | plan <amd64|arm64>... | build <amd64|arm64> [<image>] | tag [<tag>...]" >&2 && exit 2 ;;
 esac

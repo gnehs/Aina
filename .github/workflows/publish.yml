@@ -20,28 +20,38 @@ jobs:
   check:
     uses: ./.github/workflows/check.yml
 
-  # Once for the whole run, so every job takes the same packages.
-  date:
+  # Once for the whole run: the date, so every job takes the same packages, and which images there are.
+  plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      packages: ${{ steps.date.outputs.packages }}
+      packages: ${{ steps.plan.outputs.packages }}
+      jobs: ${{ steps.plan.outputs.jobs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - id: date
-        run: echo "packages=$(deploy/publish.sh date)" >> "$GITHUB_OUTPUT"
+      - id: plan
+        env:
+          # arm64 is off until someone needs it. Turn it on with a repository variable AINA_ARM64 set to
+          # true (Settings, Secrets and variables, Actions, Variables).
+          ARCHES: ${{ vars.AINA_ARM64 == 'true' && 'amd64 arm64' || 'amd64' }}
+        run: |
+          packages=$(deploy/publish.sh date)
+          # shellcheck disable=SC2086
+          jobs=$(deploy/publish.sh plan $ARCHES)
+          printf 'packages=%s\njobs=%s\n' "$packages" "$jobs" >> "$GITHUB_OUTPUT"
 
+  # A machine for each image: most of the time goes into giving every layer its times again, also those that
+  # did not change.
   build:
-    needs: date
+    name: build (${{ matrix.name }}, ${{ matrix.arch }})
+    needs: plan
     strategy:
       matrix:
-        # arm64 is off until someone needs it. Turn it on with a repository variable AINA_ARM64 set to
-        # true (Settings, Secrets and variables, Actions, Variables). It is built on an arm64 runner, not
-        # emulated.
-        include: ${{ fromJSON(vars.AINA_ARM64 == 'true' && '[{"arch":"amd64","runner":"ubuntu-24.04"},{"arch":"arm64","runner":"ubuntu-24.04-arm"}]' || '[{"arch":"amd64","runner":"ubuntu-24.04"}]') }}
-    runs-on: ${{ matrix.runner }}
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    # arm64 is built on an arm64 runner, not emulated.
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -61,8 +71,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - env:
-          AINA_PACKAGES_DATE: ${{ needs.date.outputs.packages }}
-        run: AINA_IMAGES="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/" AINA_COMMIT="$GITHUB_SHA" deploy/publish.sh build ${{ matrix.arch }}
+          AINA_PACKAGES_DATE: ${{ needs.plan.outputs.packages }}
+        run: AINA_IMAGES="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/" AINA_COMMIT="$GITHUB_SHA" deploy/publish.sh build ${{ matrix.arch }} ${{ matrix.name }}
 
   # The images just built, installed and started on a real amd64 machine. No tag moves unless this and
   # check pass.
@@ -117,7 +127,7 @@ jobs:
           sudo dmesg | grep -iE 'apparmor=.?DENIED|type=1326' | tail -n 40 || true
 
   tag:
-    needs: [check, date, build, start]
+    needs: [check, plan, build, start]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -137,7 +147,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           ARCHES: ${{ vars.AINA_ARM64 == 'true' && 'amd64 arm64' || 'amd64' }}
-          AINA_PACKAGES_DATE: ${{ needs.date.outputs.packages }}
+          AINA_PACKAGES_DATE: ${{ needs.plan.outputs.packages }}
         run: |
           case "$GITHUB_REF_TYPE" in
           tag) name="${GITHUB_REF_NAME#v}" ;;
