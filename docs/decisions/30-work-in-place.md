@@ -8,7 +8,7 @@
 
 1. AI 夥伴建立 APP 節點和終端機節點。
 2. 第一次用到工作資料夾時，專案的 repo 已經在 `~/app`。
-3. 它用 `read_file`、`edit_file` 改程式，用 `run_command` 跑 `bun run typecheck`、`git commit`、`git push`。不用登入，也不用先裝套件。
+3. 它用 `read_file`、`edit_file` 改程式，用 `run_command` 跑 `bun run typecheck`、`git commit`、`git push`。不用登入，也不用先裝套件。要用其他 npm 套件時跑 `pnpm add`（決定 32）。
 4. `git push` 的輸出就有建置結果。失敗時有檔案、行號和怎麼改。
 5. 它用 `request_app_publish` 請人上線。上線仍然只有人能按。
 

@@ -1,6 +1,8 @@
 # 終端機
 
-AI 夥伴用 MCP 跑指令、讀寫檔案，你在「終端機」節點上看輸出、停止指令、開自己的 shell。看和用都要「開發」權限。映像裡有 Bun、Python、git、ffmpeg、qpdf、poppler-utils 和中文字型，以及寫 APP 要用的 React、型別、`tsc` 和 Vite；其他套件用 `pip install` 或 `bun add` 裝進工作資料夾，但預設連不到任何網站，要先由專案擁有者在「詳細資訊」允許套件的來源，那裡有「加入 npm」和「加入 Python」，見[可以連到哪裡](#可以連到哪裡)。
+AI 夥伴用 MCP 跑指令、讀寫檔案，你在「終端機」節點上看輸出、停止指令、開自己的 shell。看和用都要「開發」權限。映像裡有 Bun、Python、git、ffmpeg、qpdf、poppler-utils 和中文字型，以及寫 APP 要用的 React、型別、`tsc` 和 Vite。
+
+APP 要用其他 npm 套件時，在 `~/app` 執行 `pnpm add <套件名稱>`。套件由 Aina 代為下載，不用開放任何網站，而且只能下載，不能發佈。`pip install` 和 `bun add` 要先由專案擁有者在「詳細資訊」允許套件的網站，那裡有「加入 npm」和「加入 Python」，見[可以連到哪裡](#可以連到哪裡)。
 
 > 容器已在 arm64 的 Ubuntu 24.04（Docker 29）上實際跑過，下面「檢查」的每一項都通過。amd64 只在模擬的虛擬機裡試過，真的 amd64 主機和 Unraid 還沒有。
 
