@@ -44,6 +44,8 @@ export const loginLimits = {
   connectShared: { size: 60, refillMs: 5_000 },
   connectCode: { size: 10, refillMs: 60_000 },
   avatar: { size: 10, refillMs: 6 * 60_000 },
+  /** All personas of one connection together, so new names are no way past the line above. */
+  personaAvatars: { size: 60, refillMs: 60_000 },
   linkOpen: { size: 60, refillMs: 5_000 },
   linkOpenAll: { size: 200, refillMs: 500 },
 } as const satisfies Record<string, Bucket>

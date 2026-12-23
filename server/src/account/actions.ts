@@ -1,6 +1,6 @@
 import { defineAction } from '../actions/define'
 import { avatarPolicy } from '../core/avatar'
-import { idPrefix } from '../core/ids'
+import { idPrefix, type PersonaId } from '../core/ids'
 import {
   AgentNameSchema,
   DisplayNameSchema,
@@ -128,7 +128,7 @@ export const introduce = defineAction({
   run: (ctx, input) => ctx.services.personas.introduce(ctx.session, input.name),
 })
 
-/** An agent's own picture, or removes it. The one thing about itself it decides (decision 42). */
+/** An agent's own picture, or with `as` a persona's. The one thing about itself it decides (decision 42). */
 export const setAgentAvatar = defineAction({
   name: 'account.set_agent_avatar',
   summary: text.avatars.actions.setAgent,
@@ -144,8 +144,10 @@ export const setAgentAvatar = defineAction({
     },
   },
   async run(ctx, input) {
-    if (input.image === null) ctx.services.avatars.remove(ctx.session)
-    else await ctx.services.avatars.setFromFile(ctx.session, input.image)
+    const { actor } = ctx.meta
+    const persona = actor.kind === 'agent' && actor.persona ? (actor.persona.id as PersonaId) : null
+    if (input.image === null) ctx.services.avatars.remove(ctx.session, persona)
+    else await ctx.services.avatars.setFromFile(ctx.session, input.image, persona)
     return {}
   },
 })
