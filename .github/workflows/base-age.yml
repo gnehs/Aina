@@ -1,0 +1,25 @@
+# The system packages in the images, Chromium among them, get security updates only when
+# deploy/refresh-base.sh is run. This fails, and GitHub sends mail about it, when that is overdue.
+name: base-age
+on:
+  schedule:
+    - cron: '0 1 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  age:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          day=$(sed -n 's/^ARG DEBIAN_SNAPSHOT=\([0-9]\{8\}\).*/\1/p' Dockerfile)
+          days=$(( ($(date -u +%s) - $(date -u -d "$day" +%s)) / 86400 ))
+          echo "The system packages are $days days old."
+          if [ "$days" -gt 14 ]; then
+            echo "::error::Run deploy/refresh-base.sh, commit the Dockerfile and push: Chromium and the system packages are $days days old."
+            exit 1
+          fi
