@@ -748,6 +748,23 @@ describe('access is asked again on every request', () => {
 })
 
 describe('versions', () => {
+  test('a new app is said to be building from the first look, then to hold only what Aina put in', async () => {
+    const w = s.world
+    const fresh = await createNode(w, ann.session, project, 'app', '記帳')
+    const ask = { projectId: project, nodeId: fresh, note: '好了', reason: '好了' }
+    const early = await w.invoke(w.agentSession(agent), 'apps.request_publish', ask)
+    expect(early).toMatchObject({ ok: false, error: { message: expect.stringContaining('還沒有建置') } })
+
+    expect(await overview(w, ann.session, project, fresh)).toMatchObject({ building: true, latest: null, live: null })
+    const byAgent = await overview(w, w.agentSession(agent), project, fresh)
+    expect(byAgent).toMatchObject({ building: false, untouched: true, latest: { ok: true, number: 1 } })
+    expect(byAgent.access.onlyYou).toBe(false)
+    expect((await overview(w, ann.session, project, fresh)).access.onlyYou).toBe(true)
+
+    await write({ [`${byAgent.folder}/src/App.tsx`]: 'export const App = () => <p>記帳</p>' }, '寫好了')
+    expect((await overview(w, ann.session, project, fresh)).untouched).toBe(false)
+  })
+
   test('a new build changes nothing for people until a person publishes it; going back is one step', async () => {
     const w = s.world
     const first = app.live?.buildId ?? null
