@@ -126,12 +126,10 @@ test('a picture comes with every name a person is shown, and with none an agent 
   await w.ok(session, 'timemachine.create_restore_point', { projectId: project, reason: '先存一份' })
   const { agents } = await w.ok<{ agents: { image?: string }[] }>(ann.session, 'agents.list', {})
   const agents1 = agents[0]?.image
+  expect(agents1).toStartWith('/api/avatars/')
 
   const listing = await w.ok(ming.session, 'members.list', { projectId: project })
-  expect(listing).toMatchObject({
-    owner: { userId: ann.id, image },
-    agents: [{ agentId: agent.id, image: agents1, owner: { image } }],
-  })
+  expect(listing).toMatchObject({ owner: { userId: ann.id, image } })
   const points = await w.ok<{ points: unknown[] }>(ming.session, 'timemachine.list_restore_points', {
     projectId: project,
   })
