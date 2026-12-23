@@ -264,3 +264,16 @@ describe('what a query cannot reach', () => {
     w.close()
   })
 })
+
+test('what a query found is not handed over once the project was made private while it ran', async () => {
+  const { w, ann, projectId, agent, database } = await setup()
+  await database('記帳', [{ name: '金額', type: 'number' }])
+  const ask = () => w.invoke(agent, 'database.sql', { projectId, sql: 'SELECT count(*) FROM 記帳' })
+  expect((await ask()).ok).toBe(true)
+  const running = ask()
+  w.letAgents(ann, projectId, 'private')
+  const during = await running
+  expect(during).toMatchObject({ ok: false, error: { code: 'not_found' } })
+  expect(during).toEqual(await w.invoke(agent, 'database.sql', { projectId: w.unknownProjectId(), sql: 'SELECT 1' }))
+  w.close()
+})

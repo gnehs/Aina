@@ -475,17 +475,19 @@ describe('who answers a page an agent tries out', () => {
     expect((await visitor(m.s, null).open(link ?? '')).meta).not.toBeNull()
     expect(metaOf((await p.ask(live, { whole: true, path }))?.text ?? '')).toBeNull()
 
-    const grant = (role: string) =>
-      m.s.world.ok(m.ann.session, 'agents.set_grant', { agentId: m.agent.id, projectId: m.project, role })
-    await grant('use')
-    await openTo(m.s.world, m.ann, m.project, m.trip, 'members')
-    expect((await p.ask(live, {}))?.status).toBe(200)
-    await openTo(m.s.world, m.ann, m.project, m.trip, 'private')
-    expect((await p.ask(live, {}))?.status).toBe(401)
+    const w = m.s.world
+    const bob = w.user('小博')
+    w.grant(bob, m.project, 'use', m.ann)
+    await w.ok(m.ann.session, 'members.set_member_agents', { projectId: m.project, allowed: true })
+    const his = w.agentSession(w.agent(bob, 'User'))
+    await openTo(w, m.ann, m.project, m.trip, 'members')
+    const members = await open(his, 'live')
+    expect((await p.ask(members, {}))?.status).toBe(200)
+    await openTo(w, m.ann, m.project, m.trip, 'private')
+    expect((await p.ask(members, {}))?.status).toBe(401)
     const wish = { projectId: m.project, app: { nodeId: m.trip, version: 'live' } }
-    const refused = await m.s.world.invoke(m.session, 'browser.open', wish)
+    const refused = await w.invoke(his, 'browser.open', wish)
     expect(refused).toMatchObject({ ok: false, error: { message: text.apps.issues.nothingLive } })
-    await grant('develop')
   })
 
   test('what a tab’s page was given is worth nothing over HTTP or in another tab, nor a person’s in a tab', async () => {
@@ -509,9 +511,15 @@ describe('who answers a page an agent tries out', () => {
     expect((await p.ask(one, { whole: true, path: person.script() }))?.status).toBe(404)
   })
 
-  test('an agent whose owner never let it use a browser opens no app, and is told nothing of it', async () => {
+  test('an agent whose owner turned its browser off opens no app, and is told nothing of it', async () => {
     const w = m.s.world
     const agent = w.agent(m.ann, '沒有瀏覽器')
+    await w.ok(m.ann.session, 'agents.update', {
+      agentId: agent.id,
+      name: '沒有瀏覽器',
+      canCreateProjects: true,
+      canBrowse: false,
+    })
     const [before, session] = [p.opened.length, w.agentSession(agent)]
     const ask = (app: object) => w.invoke(session, 'browser.open', { projectId: m.project, app })
     const real = await ask({ nodeId: m.trip, version: 'live' })

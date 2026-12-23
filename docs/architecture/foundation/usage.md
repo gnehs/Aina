@@ -123,7 +123,7 @@ test('只授權 A 的 token 讀 B 的節點，回應和專案不存在逐位元�
   await w.ok(ann.session, 'tree.create_node', { projectId: b, basis: 0, parentId: null, kind: 'doc', title: '帳戶' })
   w.reopen()                                          // 關掉所有專案連線，從乾淨的狀態開始數
 
-  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: a, role: 'use' }, { project: b, role: 'use' }] })
+  const agent = w.agent(ann, 'Rakazo')
   const scoped = w.agentSession(agent, { projects: [a] })
 
   const real = await w.http(scoped, 'projects.get', { projectId: b })
@@ -263,27 +263,25 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 
 | 動作 | 輸入 | 輸出 |
 |---|---|---|
-| `members.list` | `{ projectId }` | `{ you, owner, memberAgents, members: [{ userId, username, displayName, role }], agents: [{ agentId, name, system, owner, role, effectiveRole, byMember }], removedAgents: [{ agentId, name, system, owner }] }`。成員都看得到。`effectiveRole` 是 `null` 表示成員的 Agent 因為設定關著而進不來 |
+| `members.list` | `{ projectId }` | `{ you, owner, memberAgents, agentAccess: { mine, owner }, members: [{ userId, username, displayName, role }] }`。成員都看得到。`agentAccess.mine` 是你自己的設定，`owner` 是擁有者的 |
 | `members.add` | `{ projectId, username, role }` | 同 `members.list`。只有擁有者；帳號名稱要完全相同，不存在和停用的帳號回同一個 `not_allowed`。十分鐘內試錯 10 個名稱後，所有加成員都先退回 |
 | `members.set_role`、`members.remove` | `{ projectId, userId, role? }` | 同 `members.list`。下一個請求生效，包括這個人的 Agent |
 | `members.leave` | `{ projectId }` | `{}`。擁有者不能離開，要先移交 |
 | `members.transfer` | `{ projectId, userId }` | `{}`。對方要已經是成員；原擁有者改成「開發」 |
-| `members.remove_agent` | `{ projectId, agentId }` | 同 `members.list`。擁有者把任何人的 Agent 移出自己的專案。成員的 Agent 會記進 `removedAgents`，它的主人不能自己加回來 |
-| `members.unblock_agent` | `{ projectId, agentId }` | 同 `members.list`。擁有者解除，之後主人可以再加 |
-| `members.set_member_agents` | `{ projectId, allowed }` | 同 `members.list`。擁有者決定成員能不能帶自己的 Agent，預設關。關掉時成員的 Agent 下一個請求就被拒，授權留著，再打開就回來 |
+| `members.set_agent_access` | `{ projectId, access: 'write' \| 'read' \| 'private' }` | 同 `members.list`。任何成員都能設定，管他自己全部的 AI 夥伴；擁有者的設定管專案裡所有的 AI 夥伴。實際權限取兩者較嚴的（[決定 41](../../decisions/41-agent-access.md)） |
+| `members.set_member_agents` | `{ projectId, allowed }` | 同 `members.list`。擁有者決定成員能不能帶自己的 Agent，預設關。關掉時成員的 Agent 下一個請求就被拒，再打開就回來 |
 | `members.notices` | `{}` | `{ notices: [{ projectId, projectName, role, addedBy, at }] }`：別人把你加進、你還沒按「知道了」的專案。移交後原擁有者自己的那筆不算 |
 | `members.dismiss_notice` | `{ projectId }` | `{}` |
 | `members.candidates` | `{}` | `{ people: [{ userId, username, displayName }] }`：只列和你共用過專案的人，不列全站帳號 |
 | `projects.rename`、`projects.set_icon` | `{ projectId, name, ignoreSimilar? }`、`{ projectId, icon }` | 專案資料。擁有者，或建立這份草稿的 Agent。Agent 改名和建立草稿用同一個相似名稱檢查（`actions/similar.ts`），排除這份草稿自己 |
 | `projects.retire_draft` | `{ projectId }` | 專案資料。草稿的擁有者或建立它的 Agent |
-| `agents.list` | `{}` | `{ mcpUrl, agents: [{ id, name, system, canCreateProjects, createdAt, grants, tokens }] }`，只有自己的 Agent。`system` 是它自己回報的執行環境，手動建立的是 `null` |
-| `agents.create`、`agents.update` | `{ name, canCreateProjects }`（`update` 多 `agentId`） | `{ id }`、`{}` |
-| `agents.revoke` | `{ agentId }` | `{}`。所有 token 失效、授權全部移除 |
-| `agents.set_grant` | `{ agentId, projectId, role \| null }` | `{}`。角色不能高於你自己在那個專案的角色；`null` 取消。不是擁有者時，要擁有者打開「成員可以帶自己的 Agent 進來」，被擁有者移出的 Agent 也不能自己加回來，兩種都回 `not_allowed` 並說明找誰 |
+| `agents.list` | `{}` | `{ mcpUrl, agents: [{ id, name, system, canCreateProjects, canBrowse, createdAt, tokens }] }`，只有自己的 Agent。`system` 是它自己回報的執行環境，手動建立的是 `null` |
+| `agents.create`、`agents.update` | `{ name }`、`{ agentId, name, canCreateProjects, canBrowse }` | `{ id }`、`{}`。建立和用瀏覽器都預設開啟 |
+| `agents.revoke` | `{ agentId }` | `{}`。所有 token 失效 |
 | `agents.issue_token` | `{ agentId, name, projects: 'all' \| ProjectId[], expiresAt }` | `{ tokenId, token, mcpUrl }`，`token` 只回這一次，資料庫只存雜湊 |
 | `agents.revoke_token` | `{ tokenId }` | `{}`，下一個請求就回 401 |
 | `agents.open_connection` | `{ code }` | 一個連接申請：`{ name, system, code, ip, requestedAt, expiresAt, stage }`。`stage` 是 `waiting`、`approved`（Agent 還沒來拿 token）、`connected` 或 `refused`。沒有這個代碼、過期、被別人處理過都是同一個 `not_found`；猜錯太多次回 `not_allowed` |
-| `agents.approve_connection` | `{ code, agent: { agentId } \| { name, canCreateProjects }, grants: [{ projectId, role, browser }], expiresAt }` | 同上。全部成功或什麼都沒做；專案的規則和 `agents.set_grant` 相同。同一個人再按一次結果不變 |
+| `agents.approve_connection` | `{ code, agent: { agentId } \| { name }, expiresAt }` | 同上。全部成功或什麼都沒做。同一個人再按一次結果不變 |
 | `agents.refuse_connection` | `{ code }` | 同上 |
 
 `mcpUrl` 是設定的第一個網址加 `/mcp`。Token 列表的「最近使用」記錄來源（`MCP` 或 `API`、IP、User-Agent 的第一段），同一個來源十分鐘內只寫一次。
@@ -363,7 +361,7 @@ git clone http://agent:<token>@localhost:3000/git/<專案>.git   # 帳號隨意�
 
 ## 瀏覽器
 
-- Agent 的七個工具是 `browser_open`、`browser_read`、`browser_act`、`browser_screenshot`、`browser_devtools`、`request_help`、`request_approval`。主人沒有允許時工具表裡沒有它們，直接呼叫回 `not_found`。允許用 `agents.set_browser`，只有 Agent 的主人能做。`browser_open` 的 `app` 用 Agent 自己的身分打開專案裡的 APP（[決定 17](../../decisions/17-browser-devtools.md)）；`/_aina/` 底下的答案和人拿到的是同一段程式（`adapters/apps.ts` 的 `serve`），要改就改那裡。
+- Agent 的七個工具是 `browser_open`、`browser_read`、`browser_act`、`browser_screenshot`、`browser_devtools`、`request_help`、`request_approval`。預設開啟。主人用 `agents.update` 關掉後工具表裡沒有它們，直接呼叫回 `not_found`；只讀的專案裡也是 `not_found`。`browser_open` 的 `app` 用 Agent 自己的身分打開專案裡的 APP（[決定 17](../../decisions/17-browser-devtools.md)）；`/_aina/` 底下的答案和人拿到的是同一段程式（`adapters/apps.ts` 的 `serve`），要改就改那裡。
 - 畫面是 `GET /api/browser/live/<專案>` 的 WebSocket：文字是狀態，二進位是 JPEG。只收人的登入，要有正確的 `Origin`，權限收回就斷線。
 - 瀏覽器只能連公開的網址，和管理員在設定開放的內網位址（`admin.open_address`）。測試用的本機網站從伺服器的 `AINA_BROWSER_ALLOW_PRIVATE` 放行，寫 `主機:埠`。
 - 範圍、威脅和部署見 `docs/decisions/11-browser.md`。

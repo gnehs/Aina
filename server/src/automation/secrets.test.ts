@@ -101,7 +101,7 @@ test('a call takes a secret along to its own sites and leaves it at home for the
 test("a personal secret is for its person's agents alone; a project's is set by its owner and named to members", async () => {
   const x = await setup()
   const bo = x.w.user('小博')
-  x.w.grant(bo, x.projectId, 'develop', x.ann)
+  x.w.grant(bo, x.projectId, 'use', x.ann)
   await x.w.ok(x.ann.session, 'members.set_member_agents', { projectId: x.projectId, allowed: true })
   const his = x.w.agentSession(x.w.agent(bo, '小博的助手'))
   const mine = await x.w.ok<{ id: string }>(x.ann.session, 'secrets.save_mine', secret(x))

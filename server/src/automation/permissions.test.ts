@@ -65,6 +65,21 @@ test("an agent wakes only agents of its own person, and is not told of anyone el
   x.w.close()
 })
 
+test('an agent is not woken for a project that is private to it, not even for a try that was waiting', async () => {
+  const x = await setup()
+  await x.address(x.agent, x.ann)
+  const t = await x.save(x.ann.session, { name: '早報', source: daily, action: x.wake() })
+  x.service.answers(() => new Response('no', { status: 500 }))
+  await x.pass(day)
+  const tried = x.service.received.length
+  expect(tried).toBeGreaterThan(0)
+  x.w.letAgents(x.ann, x.projectId, 'private')
+  await x.pass(day)
+  expect(x.service.received).toHaveLength(tried)
+  expect(await x.runs(t.id)).toMatchObject([{ state: 'skipped' }, { problem: { code: 'agent_gone' } }])
+  x.w.close()
+})
+
 test('a site nobody approved is not sent to; the owner naming one is the approval, an agent naming one is not', async () => {
   const x = await setup()
   const site = `svc.example.com:${x.service.port}`

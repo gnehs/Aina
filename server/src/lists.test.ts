@@ -76,7 +76,7 @@ test('agents made in the same millisecond list in the order they were made', asy
   const w = createWorld()
   frozen()
   const ann = w.user('小安')
-  for (const n of names) await w.ok(ann.session, 'agents.create', { name: n, canCreateProjects: false })
+  for (const n of names) await w.ok(ann.session, 'agents.create', { name: n })
   const { agents } = await w.ok<{ agents: { name: string }[] }>(ann.session, 'agents.list', {})
   expect(agents.map((a) => a.name)).toEqual(names)
   w.close()
@@ -88,7 +88,6 @@ test('tokens issued in the same millisecond list newest first', async () => {
   const ann = w.user('小安')
   const { id: agentId } = await w.ok<{ id: string }>(ann.session, 'agents.create', {
     name: 'Rakazo',
-    canCreateProjects: false,
   })
   for (const n of names) {
     await w.ok(ann.session, 'agents.issue_token', { agentId, name: n, projects: 'all', expiresAt: null })

@@ -27,7 +27,7 @@ beforeAll(async () => {
   const w = s.world
   const ann = w.user('小安')
   const project = await w.createProject(ann, '京都')
-  const agent = w.agent(ann, '寫的', { grants: [{ project, role: 'develop' }] })
+  const agent = w.agent(ann, '寫的')
   const make = (kind: string, title: string) => createNode(w, ann.session, project, kind, title)
   const [trips, budget, app] = [await make('database', '行程'), await make('sheet', '預算'), await make('app', '甲')]
   ids = { trips, budget }
