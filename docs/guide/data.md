@@ -63,5 +63,5 @@ docker compose start aina
      tar xzf /backup/aina-backup.tar.gz -C /data
    ```
 
-4. 讓 `compose.yaml` 的 `/data` 指向這個卷或資料夾，再 `docker compose up -d`。擁有者不對時，容器啟動會依 `PUID` 和 `PGID` 自動修正，專案的工作資料夾由終端機修正。
+4. 在 [`compose.override.yaml`](install.md#自己的修改放在-composeoverrideyaml) 讓 `aina` 的 `/data`（和 `browser`、`terminal` 的兩個資料夾）指向這個卷或資料夾，再 `docker compose up -d`。擁有者不對時，容器啟動會依 `PUID` 和 `PGID` 自動修正，專案的工作資料夾由終端機修正。
 5. 用 `login-link` 登入，確認專案都在。

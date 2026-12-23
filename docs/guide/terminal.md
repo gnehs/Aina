@@ -17,15 +17,16 @@ APP 要用其他 npm 套件時，在 `~/app` 執行 `pnpm add <套件名稱>`。
 在 `.env` 加一行 `COMPOSE_PROFILES=terminal`，再啟動：
 
 ```sh
-docker compose up -d --build
+docker compose pull && docker compose up -d   # 用發佈好的映像
+docker compose up -d --build                  # 從原始碼建置
 ```
 
 - 和瀏覽器一起用時寫 `COMPOSE_PROFILES=browser,terminal`。
-- `/data` 掛的是主機路徑（例如 Unraid）時，把 `terminal` 服務的第一個 volume 改成 `- /mnt/cache/appdata/aina/workspaces:/workspaces`。
+- `/data` 掛的是主機路徑（例如 Unraid）時，在 [`compose.override.yaml`](install.md#自己的修改放在-composeoverrideyaml) 把 `terminal` 的 `/workspaces` 指到它的 `workspaces` 資料夾。
 - 不知道 Aina 的網址，或有一個讀不懂時，不提供終端機，和[瀏覽器](browser.md#用-compose-啟動)一樣。
 - 容器用 root 啟動，因為它要替每個專案換成不同的系統使用者。`cap_add` 那七項和 seccomp 清單就是它需要的全部，不要改成 `privileged`，也不要加 `SYS_ADMIN`。隔離有一項不成立時，它不會提供終端機，節點上會寫原因。
 - 只有一個容器的跑法（`--target single` 或 `aina`）沒有終端機。
-- 映像裡工具的安全更新要重新建置才會拿到：`docker compose build --pull --no-cache terminal`。
+- 映像裡工具的安全更新：發佈好的映像每週一更新一次，跑[升級](install.md#升級)的指令就拿得到。自己建置時見同一節的 `--build-arg`。
 
 ## 可以連到哪裡
 

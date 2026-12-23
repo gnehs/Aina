@@ -11,19 +11,22 @@ AI 夥伴透過 MCP 操作真的 Chromium，你在「瀏覽器」節點上即時
 在 `.env` 加一行 `COMPOSE_PROFILES=browser`，再啟動：
 
 ```sh
-docker compose up -d --build
+docker compose pull && docker compose up -d   # 用發佈好的映像
+docker compose up -d --build                  # 從原始碼建置
 ```
 
-- `/data` 掛的是主機路徑（例如 Unraid）時，把 `browser` 服務的第一個 volume 改成 `- /mnt/cache/appdata/aina/users:/profiles`，舊版 Docker 也適用。
+- `/data` 掛的是主機路徑（例如 Unraid）時，在 [`compose.override.yaml`](install.md#自己的修改放在-composeoverrideyaml) 把 `browser` 的 `/profiles` 指到它的 `users` 資料夾，舊版 Docker 也適用。
 - `deploy/browser-seccomp.json` 是 Docker 預設的清單，加上 Chromium 自己的沙箱要用的四個系統呼叫（`clone`、`unshare`、`setns`、`chroot`）。少了它 Chromium 不會啟動，畫面會說是沙箱的問題。不要改用 `seccomp=unconfined`、`privileged` 或 `--no-sandbox`，網頁裡的惡意程式就靠沙箱擋。
 - 瀏覽器服務要知道哪些網址是 Aina 的，才擋得住。Aina 連上時會把現在的網址告訴它，在畫面改過也會。在那之前沒有 `AINA_ORIGIN`，或有一個網址讀不懂時，不提供瀏覽器，啟動紀錄會寫 `not offered, no_address`。每個網址都要以 `http://` 或 `https://` 開頭。
 - 從 Aina 拿掉的網址，在瀏覽器服務重新啟動之前還是連不到，因為它可能仍然通到 Aina。終端機、自動化和密鑰也一樣，自動化和密鑰看的是 `aina` 服務。
 - 主機關掉了 user namespace 也會有同樣的訊息。Debian 系看 `sysctl kernel.unprivileged_userns_clone`，Ubuntu 看 `sysctl kernel.apparmor_restrict_unprivileged_userns`。
-- Chromium 的安全更新要重新建置才會拿到：`docker compose build --pull --no-cache browser`，建議每個月做一次。
+- Chromium 的安全更新：發佈好的映像每週一更新一次，跑[升級](install.md#升級)的指令就拿得到。自己建置時見同一節的 `--build-arg`。
 
 ## 一個容器
 
 不用 compose 時，用含 Chromium 的映像：
+
+用發佈好的映像時不用建置：下面的 `docker build` 省略，最後的 `aina-single` 換成 `ghcr.io/gnehs/aina-single:main`，`seccomp=` 用從 [`aina-deploy`](install.md#用發佈好的映像) 取出的 `deploy/browser-seccomp.json`。
 
 ```sh
 docker build --target single -t aina-single .
@@ -56,6 +59,18 @@ docker run -d --name aina --restart unless-stopped --stop-timeout 20 \
 加速的是網頁本身的繪製（Intel 另外包括影片解碼）。傳到你畫面上的影像由 Chromium 用 CPU 壓成 JPEG，**不會因此變快**。一般網頁差別不大，大量動畫或影片時才有感。**沒有顯示卡加速時，網頁沒有 WebGL**（3D 和部分地圖）：Linux 的 Chromium 用 CPU 畫 WebGL 時，繪圖程序進不了沙箱，所以關掉。NVIDIA 沒有影片解碼，因為 Linux 的 Chromium 解影片走 VA-API。
 
 顯示卡找不到、沒有用上或一直當掉時，會自動改用 CPU，瀏覽器照常能用。不需要也不要加 `privileged`、`--disable-gpu-sandbox` 或整個 `/dev/dri`。
+
+用發佈好的映像時（只有 amd64），不用下面啟動的指令，把設定寫進 `.env`，之後照常用 `docker compose pull && docker compose up -d`：
+
+```sh
+COMPOSE_PROFILES=browser
+COMPOSE_FILE=compose.yaml:compose.gpu-intel.yaml
+RENDER_GID=109
+```
+
+- `COMPOSE_PROFILES` 在 `.env` 只能有一行，終端機也要時寫 `browser,terminal`。
+- `RENDER_GID` 換成 `stat -c %g /dev/dri/renderD128` 印出的數字。NVIDIA 改用 `compose.gpu-nvidia.yaml`，不用這一行。
+- 有 `compose.override.yaml` 時，一定要加在 `COMPOSE_FILE` 的最後面，見[這裡](install.md#自己的修改放在-composeoverrideyaml)。
 
 **Intel（例如 UHD 730）**
 
