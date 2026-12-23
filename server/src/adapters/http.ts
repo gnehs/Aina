@@ -542,7 +542,6 @@ export function createHttpApp(deps: {
       res.headers.set('retry-after', String(seconds))
       return res
     }
-    // The code sits after '#', which no browser sends: it stays out of logs and of the Referer.
     const page = `${siteOf(c.req.raw)}/connect`
     return oauth({
       device_code: r.secret,
