@@ -49,7 +49,11 @@ let bad = false
 for (const target of targets) {
   const image = `aina-confined-test:${target}`
   const product = ['Dockerfile', '.dockerignore', 'docker-entrypoint.sh', 'package.json', 'bun.lock', 'patches']
-  await build(image, ['--target', target], await context([...product, 'deploy', 'server', 'sdk', 'ui', 'web']))
+  await build(
+    image,
+    ['--target', target],
+    await context([...product, 'deploy', 'server', 'sdk', 'ui', 'web', 'app-kit']),
+  )
   const Dockerfile = `FROM ${image}\nCOPY . /app\nWORKDIR /app/server\n`
   await build(`${image}-tests`, [], await context(['server', 'compose.yaml', 'README.md'], { Dockerfile }))
   console.log(`\n${target}`)
