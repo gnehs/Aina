@@ -1,0 +1,67 @@
+.icon-grid {
+  height: min(320px, 50dvh);
+  margin-inline: -4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+
+  & > .muted {
+    padding: 8px 4px;
+  }
+}
+
+.icon-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+  padding: 0 4px 10px;
+
+  /* The first groups are what opening shows; the other fifteen hundred icons wait to be scrolled to. */
+  &:nth-child(n + 5) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 220px;
+  }
+}
+
+.icon-group-label {
+  grid-column: 1 / -1;
+  padding: 4px;
+  font-size: 12px;
+  color: var(--aina-ink-muted);
+}
+
+.icon-cell {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: var(--aina-radius-s);
+  background: transparent;
+  color: var(--aina-icon-strong);
+  cursor: pointer;
+
+  &:active {
+    background: var(--aina-press);
+  }
+  &[aria-selected="true"] {
+    background: var(--aina-accent-soft);
+    color: var(--aina-accent);
+  }
+}
+
+@media (pointer: coarse) {
+  .icon-group {
+    grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .icon-cell:hover {
+    background: var(--aina-hover);
+  }
+}
+
+.icon-reset {
+  justify-self: start;
+  margin-top: 8px;
+  font-size: 13px;
+}

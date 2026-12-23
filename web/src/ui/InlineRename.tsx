@@ -12,6 +12,7 @@ export function InlineRename({
   draft,
   onCommit,
   onCancel,
+  onEnter,
   refuse,
   className,
   keepExtension = false,
@@ -22,6 +23,8 @@ export function InlineRename({
   draft?: string
   onCommit: (name: string) => void
   onCancel: () => void
+  /** After either of them, when it was Enter: the person goes on typing. */
+  onEnter?: () => void
   /** Turns a name down after saying why. Enter then leaves the box open; `leaving` is a press elsewhere. */
   refuse?: (name: string, leaving: boolean) => boolean
   className?: string
@@ -76,6 +79,7 @@ export function InlineRename({
         if (e.key === 'Enter') {
           e.preventDefault()
           finish(true)
+          if (settled.current) onEnter?.()
         } else if (e.key === 'Escape') {
           e.preventDefault()
           finish(false)

@@ -1,7 +1,6 @@
 import { Button } from '@aina/ui'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
-import { ProjectIcon } from '../icons'
 import { setPanel } from '../overlays'
 import { EmptyHero } from './EmptyHero'
 
@@ -10,7 +9,6 @@ export function NoProjects() {
   const none = useWorkspace((s) => s.projects.length === 0)
   return (
     <EmptyHero
-      icon={<ProjectIcon project={{ icon: null }} size={26} />}
       title={none ? text.main.noProjects : text.main.noneActive}
       body={none ? text.main.noProjectsBody : text.main.noneActiveBody}
     >

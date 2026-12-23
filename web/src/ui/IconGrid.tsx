@@ -1,3 +1,4 @@
+import './icon-grid.css'
 import { isComposing } from '@ui-sdk/core'
 import { type KeyboardEvent, useDeferredValue, useMemo, useRef, useState } from 'react'
 import { icons, isIcon, searchIcons } from '../../../server/src/core/icons'

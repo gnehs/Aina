@@ -63,17 +63,17 @@ const whenIdle = () =>
 const SETTLE_MS = 1500
 
 /** Fetches code one piece at a time in quiet moments: `first`, then the editors of these kinds, the spreadsheet last. */
-export function warmUp(first: readonly Chunk[], kinds: readonly string[]): () => void {
+export function warmUp(first: readonly (() => Promise<void>)[], kinds: readonly string[]): () => void {
   let live = true
   const run = async () => {
     if (!mayFetchMore()) return
     const editors: Chunk[] = (['doc', 'database', 'app', 'sheet'] as const).flatMap((k) =>
       kinds.includes(k) ? [kindViews[k], ...(kindDetails[k] ? [kindDetails[k]] : [])] : [],
     )
-    for (const of of [...first, filesPage, ...editors]) {
+    for (const fetch of [...first, ...[filesPage, ...editors].map((of) => () => preload(of))]) {
       await whenIdle()
       if (!live) return
-      await preload(of)
+      await fetch()
     }
   }
   const timer = setTimeout(() => void run(), SETTLE_MS)

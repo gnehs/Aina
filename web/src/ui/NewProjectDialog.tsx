@@ -3,7 +3,6 @@ import { isComposing } from '@ui-sdk/core'
 import { useState } from 'react'
 import { type SampleKind, sampleKinds } from '../../../server/src/core/starters'
 import type { NodeId } from '../domain'
-import { notify } from '../state/feedback'
 import { navigate } from '../state/router'
 import { workspace } from '../state/workspace'
 import { text } from '../text'
@@ -33,7 +32,6 @@ export default function NewProjectDialog() {
     setPanel('drawer', false)
     workspace.expand(`p:${made.projectId}`)
     navigate({ name: 'node', projectId: made.projectId, nodeId: made.nodeId as NodeId })
-    notify(text.toast.created(text.newProject.sample[sample].name), { type: 'success' })
   }
 
   const submit = async () => {
@@ -49,7 +47,6 @@ export default function NewProjectDialog() {
     setPanel('drawer', false)
     workspace.expand(`p:${project.id}`)
     navigate({ name: 'project', projectId: project.id })
-    notify(text.toast.created(project.name), { type: 'success' })
   }
 
   return (

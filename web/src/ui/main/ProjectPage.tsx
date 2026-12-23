@@ -1,108 +1,220 @@
-import { Button } from '@aina/ui'
-import { can, childrenOf, isNodeKind, isReadOnly, type Project, type TreeNode } from '../../domain'
-import { navigate } from '../../state/router'
+import './home.css'
+import { AinaIcon, Button } from '@aina/ui'
+import { MenuTrigger } from '@ui-sdk/react/menu'
+import { type ComponentProps, useEffect, useState } from 'react'
+import { api } from '../../api/client'
+import type { Output } from '../../api/contract'
+import { can, childrenOf, isNodeKind, isReadOnly, type NodeId, type Project, type TreeNode } from '../../domain'
+import { useBrowserActivity } from '../../state/browsers'
+import { hrefOf, navigate, type Route } from '../../state/router'
+import { terminalActivity } from '../../state/terminals'
+import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
-import { AutomationCard } from '../automation/AutomationCard'
-import { FilesCard } from '../files/FilesCard'
-import { iconOfKind, NodeIcon, ProjectIcon } from '../icons'
+import { NodeIcon } from '../icons'
 import { approach, fetchAhead, passBy } from '../kinds/ahead'
-import { DraftOrigin, ShareButton } from '../share/ShareButton'
+import { chunk, OnDemand, preload } from '../OnDemand'
+import { rowMenu } from '../overlays'
+import { AgentAvatar, faceOf, PersonAvatar } from '../parts'
+import { ShareButton } from '../share/ShareButton'
 import { changeLifecycle } from '../sidebar/RowMenu'
+import { projectKey } from '../sidebar/rows'
+import type AsksOf from './home/Asks'
+import { AutomationRow, FilesRow } from './home/Rows'
+import type ThumbOf from './home/Thumb'
 
-export function ProjectPage({ project, nodes }: { project: Project; nodes: readonly TreeNode[] }) {
+const thumb = chunk<ComponentProps<typeof ThumbOf>>(() => import('./home/Thumb'))
+const asks = chunk<ComponentProps<typeof AsksOf>>(() => import('./home/Asks'))
+
+/** What the page draws with, before anyone is on it. */
+export const homeAhead = [() => preload(thumb), () => preload(asks)]
+
+/** Up to this many all have their picture. Of more, the first rows do and the rest are named in a list. */
+const PICTURED = 9
+const FIRST = 6
+
+export function ProjectPage({
+  project,
+  nodes,
+  basis,
+}: {
+  project: Project
+  nodes: readonly TreeNode[]
+  basis: number
+}) {
   const top = childrenOf(nodes, null)
-  const readOnly = isReadOnly(project)
-
-  const status =
-    project.lifecycle === 'draft'
-      ? text.main.statusDraft
-      : project.lifecycle === 'retired'
-        ? text.main.statusRetired
-        : text.main.statusActive
+  const stamp = `${basis} ${useWorkspace((s) => s.revision)}`
+  const pictured = top.length > PICTURED ? top.slice(0, FIRST) : top
+  const kids = new Map<NodeId | null, number>()
+  for (const n of nodes) kids.set(n.parentId, (kids.get(n.parentId) ?? 0) + 1)
+  const mayAsk = project.lifecycle === 'draft' || nodes.some((n) => n.kind === 'app' || n.kind === 'browser')
 
   return (
-    <article className="page" aria-labelledby="page-title">
-      <div className="page-head">
-        <span className="page-icon">
-          <ProjectIcon project={project} size={30} />
-        </span>
+    <article className="page home" aria-labelledby="page-title">
+      <header className="home-head">
         <h1 id="page-title" className="page-title">
           {project.name}
         </h1>
-        <p className="page-meta">
-          <span className="status-chip" data-status={project.lifecycle}>
-            {status}
-          </span>
-          <span>{text.main.role[project.role] ?? ''}</span>
+        <div className="home-people">
+          <Members project={project} />
           <ShareButton project={project} />
-        </p>
-      </div>
-
-      {project.lifecycle === 'draft' ? (
-        <div className="aina-notice" data-tone="neutral">
-          <p>{text.main.draftNotice}</p>
-          <DraftOrigin project={project} />
-          {can(project, 'owner') ? (
-            <Button small onClick={() => void changeLifecycle(project, 'active')}>
-              {text.projectMenu.keepDraft}
-            </Button>
-          ) : null}
         </div>
-      ) : null}
-      {project.lifecycle === 'retired' ? (
-        <div className="aina-notice" data-tone="neutral">
-          <p>{text.main.retiredNotice}</p>
-          {can(project, 'owner') ? (
-            <Button small onClick={() => void changeLifecycle(project, 'active')}>
-              {text.projectMenu.activate}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
+        <Standing project={project} />
+      </header>
 
-      <section className="block" aria-labelledby="sec-content">
-        <h2 id="sec-content" className="block-title">
-          {text.main.topNodes}
-        </h2>
-        {top.length ? (
-          <ul className="card-grid">
-            {top.map((n) => {
-              const Icon = iconOfKind(n.kind)
-              const kids = childrenOf(nodes, n.id).length
-              return (
+      {mayAsk ? <OnDemand of={asks} fallback={null} quiet props={{ project, nodes, stamp }} /> : null}
+
+      {top.length ? (
+        <ul className="thumbs" aria-label={text.main.topNodes}>
+          {pictured.map((n) => (
+            <Card key={n.id} node={n} kids={kids.get(n.id) ?? 0} stamp={stamp} />
+          ))}
+        </ul>
+      ) : (
+        <div className="home-empty">
+          <p>{text.main.emptyProject}</p>
+          {isReadOnly(project) ? null : (
+            <MenuTrigger
+              controller={rowMenu}
+              payload={{ key: projectKey(project.id), mode: 'page-add' }}
+              className="aina-button"
+            >
+              <AinaIcon name="add" />
+              {text.main.addFirst}
+            </MenuTrigger>
+          )}
+        </div>
+      )}
+
+      <div className="home-rows">
+        {top.length > pictured.length ? (
+          <details className="home-more">
+            <summary className="home-row">
+              <AinaIcon name="documents" />
+              <span className="home-row-name">{text.main.more}</span>
+              <span className="home-row-count">{text.main.pages(top.length - pictured.length)}</span>
+              <AinaIcon name="alt-arrow-right" />
+            </summary>
+            <ul className="home-list">
+              {top.slice(pictured.length).map((n) => (
                 <li key={n.id}>
-                  <a
-                    className="node-card"
-                    href={`/p/${project.id}/n/${n.id}`}
-                    onPointerEnter={(e) => approach(n, e)}
-                    onPointerLeave={passBy}
-                    onPointerDown={() => void fetchAhead(n)}
-                    onClick={(e) => {
-                      e.preventDefault()
-                      navigate({ name: 'node', projectId: project.id, nodeId: n.id })
-                    }}
-                  >
-                    <span className="node-card-icon">
-                      <NodeIcon kind={n.kind} icon={n.icon} size={20} />
-                    </span>
-                    <span className="node-card-name">{n.title}</span>
-                    <span className="node-card-meta">
-                      <Icon size={13} strokeWidth={1.75} aria-hidden="true" />
-                      {isNodeKind(n.kind) ? text.kindName[n.kind] : text.unknownKind}
-                      {kids ? ` · ${kids}` : ''}
-                    </span>
-                  </a>
+                  <PageLink node={n}>
+                    <NodeIcon kind={n.kind} icon={n.icon} size={16} />
+                    <span>{n.title}</span>
+                  </PageLink>
                 </li>
-              )
-            })}
-          </ul>
-        ) : (
-          <p className="muted">{readOnly ? text.main.emptyProjectReadOnly : text.main.emptyProject}</p>
-        )}
-      </section>
-
-      <FilesCard project={project} />
-      <AutomationCard project={project} />
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        <FilesRow project={project} />
+        <AutomationRow project={project} />
+      </div>
     </article>
+  )
+}
+
+/** What is out of the ordinary about the project, and a way out of it. An active one of your own says nothing. */
+function Standing({ project }: { project: Project }) {
+  const retired = project.lifecycle === 'retired'
+  const only = !can(project, 'use')
+  if (!retired && !only) return null
+  return (
+    <div className="home-standing">
+      <AinaIcon name={retired ? 'archive' : 'eye'} />
+      <p>{retired ? text.main.retiredNotice : text.main.viewOnly}</p>
+      {retired && can(project, 'owner') ? (
+        <Button small onClick={() => void changeLifecycle(project, 'active')}>
+          {text.projectMenu.activate}
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
+type People = Output<'members.list'>
+const known = new Map<string, People>()
+const FACES = 4
+
+/** Who is in it, once that is known. Alone, a person needs no picture of themselves. */
+function Members({ project }: { project: Project }) {
+  const revision = useWorkspace((s) => s.revision)
+  const [people, setPeople] = useState(() => known.get(project.id))
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new revision means something was written
+  useEffect(() => {
+    let live = true
+    setPeople(known.get(project.id))
+    api.call('members.list', { projectId: project.id }).then(
+      (r) => {
+        known.set(project.id, r)
+        if (live) setPeople(r)
+      },
+      // The button beside it opens the same list.
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [project.id, revision])
+  const all = people ? [people.owner, ...people.members] : []
+  if (all.length < 2) return null
+  const shown = all.length > FACES + 1 ? all.slice(0, FACES) : all
+  return (
+    <span className="avatars">
+      {shown.map((p) => (
+        <PersonAvatar key={p.userId} person={faceOf(p)} size={28} />
+      ))}
+      {all.length > shown.length ? <span className="home-others">+{all.length - shown.length}</span> : null}
+    </span>
+  )
+}
+
+function PageLink({ node, ...link }: { node: TreeNode } & ComponentProps<'a'>) {
+  const to: Route = { name: 'node', projectId: node.projectId, nodeId: node.id }
+  return (
+    <a
+      {...link}
+      href={hrefOf(to)}
+      onPointerEnter={(e) => approach(node, e)}
+      onPointerLeave={passBy}
+      onPointerDown={() => void fetchAhead(node)}
+      onClick={(e) => {
+        e.preventDefault()
+        navigate(to)
+      }}
+    />
+  )
+}
+
+function Card({ node, kids, stamp }: { node: TreeNode; kids: number; stamp: string }) {
+  const { kind, icon, title } = node
+  const sort = isNodeKind(kind) ? text.kindName[kind] : text.unknownKind
+  // A browser is called 瀏覽器 until somebody renames it.
+  const meta = [title !== sort && sort, kids > 0 && text.main.pages(kids)].filter(Boolean)
+  return (
+    <li>
+      <PageLink node={node} className="thumb">
+        <span className="thumb-frame" aria-hidden="true">
+          <OnDemand of={thumb} fallback={null} quiet props={{ node, stamp }} />
+        </span>
+        <Now node={node} />
+        <NodeIcon kind={kind} icon={icon} size={18} />
+        <span className="thumb-name">{title}</span>
+        <span className="thumb-meta">{meta.join(' · ')}</span>
+      </PageLink>
+    </li>
+  )
+}
+
+/** An agent at work in the project's browser or terminal, on the corner of its picture. */
+function Now({ node }: { node: TreeNode }) {
+  const browser = useBrowserActivity(node.projectId)
+  const terminal = terminalActivity.use(node.projectId)
+  const who = node.kind === 'browser' ? browser?.acting[0] : node.kind === 'terminal' ? terminal?.running[0] : undefined
+  if (!who) return null
+  return (
+    <span className="thumb-now">
+      <AgentAvatar agent={who} size={20} beside />
+      {text.sidebar.doing(who.name, node.kind === 'browser' ? text.browser.badge.acting : text.terminal.badge)}
+    </span>
   )
 }

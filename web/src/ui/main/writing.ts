@@ -1,0 +1,19 @@
+import type { NodeId } from '../../domain'
+import { getRoute } from '../../state/router'
+
+const WAIT_MS = 3000
+
+/** A new page has its name: the caret goes into its text, once the editor is there and unless the person went elsewhere. */
+export function writeIn(id: NodeId) {
+  const until = performance.now() + WAIT_MS
+  const look = () => {
+    const route = getRoute()
+    const at = document.activeElement
+    if (route.name !== 'node' || route.nodeId !== id || performance.now() > until) return
+    if (at && at !== document.body && !at.closest('[role="tree"]')) return
+    const editor = document.querySelector<HTMLElement>('#main .bn-editor[contenteditable="true"]')
+    if (editor) editor.focus()
+    else requestAnimationFrame(look)
+  }
+  requestAnimationFrame(look)
+}

@@ -1,17 +1,30 @@
-import { Button, IconButton } from '@aina/ui'
+import { AinaIcon, Button, IconButton } from '@aina/ui'
 import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from '@ui-sdk/react/drawer'
 import { MenuTrigger } from '@ui-sdk/react/menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
-import { MoreHorizontal, PanelRight, X } from 'lucide-react'
-import { type ReactNode, useEffect } from 'react'
-import { canSeeHistory, isNodeKind, isReadOnly, type Project, type TreeNode } from '../../domain'
+import { type ReactNode, useEffect, useState } from 'react'
+import { can, canSeeHistory, isNodeKind, isReadOnly, type Project, type TreeNode } from '../../domain'
 import { text } from '../../text'
 import { useIsWide, useMediaQuery } from '../hooks'
 import { iconOfKind, NodeIcon } from '../icons'
 import { ImportSource } from '../import/ImportSource'
 import { kindDetails } from '../kinds/registry'
 import { OnDemand } from '../OnDemand'
-import { canExport, detailsLeft, iconPicker, rowMenu, setPanel, setPinned, usePanel, usePinned } from '../overlays'
+import {
+  canExport,
+  canLink,
+  hasLeft,
+  iconPicker,
+  leaveDetails,
+  openExport,
+  openHistory,
+  openLink,
+  rowMenu,
+  setPanel,
+  setPinned,
+  usePanel,
+  usePinned,
+} from '../overlays'
 import { nodeKey } from '../sidebar/rows'
 
 const ID = 'node-details'
@@ -42,7 +55,7 @@ export function DetailsButton({ hint = text.details.hint }: { hint?: string }) {
         data-open={open || undefined}
         onClick={() => setOpen(!open)}
       >
-        <PanelRight size={16} strokeWidth={1.75} aria-hidden="true" />
+        <AinaIcon name="panel-right" />
         <span className="label-wide">{text.details.title}</span>
       </TooltipTrigger>
       <TooltipContent className="tooltip" side="bottom">
@@ -52,24 +65,48 @@ export function DetailsButton({ hint = text.details.hint }: { hint?: string }) {
   )
 }
 
+/** The column stays until it has slid away. It slides when it is opened or closed, not when a page comes with it open. */
+function useSlide(open: boolean) {
+  const [was, setWas] = useState(open)
+  const [slide, setSlide] = useState<'still' | 'in' | 'out' | null>(open ? 'still' : null)
+  if (open !== was) {
+    setWas(open)
+    setSlide(open ? 'in' : 'out')
+  }
+  return { slide, settled: () => setSlide(open ? 'still' : null) }
+}
+
 /** The shell around details: a column or a drawer, with a title, what can be done, and a close button. */
 export function DetailsPanel({ actions, children }: { actions?: ReactNode; children: ReactNode }) {
   const { beside, open, setOpen } = useDetails()
   const wide = useIsWide()
+  const { slide, settled } = useSlide(beside && open)
 
   useEffect(() => () => setPanel('details', false), [])
 
+  const close = () => {
+    // The column takes the focus with it when it goes. A drawer gives it back by itself.
+    if (beside) document.querySelector<HTMLElement>(`[aria-controls="${ID}"]`)?.focus()
+    setOpen(false)
+  }
   const buttons = (
     <div className="panel-buttons">
       {actions}
-      <IconButton label={text.details.close} onClick={() => setOpen(false)}>
-        <X size={18} strokeWidth={1.75} aria-hidden="true" />
+      <IconButton label={text.details.close} onClick={close}>
+        <AinaIcon name="close" />
       </IconButton>
     </div>
   )
   if (beside) {
-    return open ? (
-      <aside id={ID} className="details" aria-labelledby="details-title">
+    return slide ? (
+      <aside
+        id={ID}
+        className="details"
+        data-slide={slide}
+        inert={slide === 'out'}
+        onAnimationEnd={(e) => e.target === e.currentTarget && settled()}
+        aria-labelledby="details-title"
+      >
         <div className="panel-head">
           <h2 id="details-title" className="panel-title">
             {text.details.title}
@@ -82,7 +119,7 @@ export function DetailsPanel({ actions, children }: { actions?: ReactNode; child
   }
   const side = wide ? 'right' : 'bottom'
   return (
-    <Drawer open={open} onOpenChange={setOpen} onOpenChangeComplete={(o) => !o && detailsLeft()} side={side}>
+    <Drawer open={open} onOpenChange={setOpen} onOpenChangeComplete={(o) => !o && hasLeft('details')} side={side}>
       <DrawerBackdrop className="drawer-backdrop" />
       <DrawerContent id={ID} className="panel" data-side={side}>
         <div className="panel-head">
@@ -97,6 +134,9 @@ export function DetailsPanel({ actions, children }: { actions?: ReactNode; child
 
 export function Details({ node, project }: { node: TreeNode; project: Project }) {
   const more = isNodeKind(node.kind) ? kindDetails[node.kind] : undefined
+  // A drawer opened for one page is not for the next.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it is the change of page that counts
+  useEffect(() => () => setPanel('details', false), [node.id])
   return (
     <DetailsPanel
       actions={
@@ -107,14 +147,56 @@ export function Details({ node, project }: { node: TreeNode; project: Project })
             className="aina-icon-button"
             aria-label={text.nodeMenu.actions(node.title)}
           >
-            <MoreHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />
+            <AinaIcon name="menu-dots" />
           </MenuTrigger>
         ) : null
       }
     >
       <DetailsBody node={node} project={project} />
       {more ? <OnDemand of={more} fallback={null} quiet /> : null}
+      <DetailsActions node={node} project={project} />
     </DetailsPanel>
+  )
+}
+
+/** What people come here for, without looking through the menu: share, export, what changed. */
+function DetailsActions({ node, project }: { node: TreeNode; project: Project }) {
+  const { kind } = node
+  const at = { projectId: project.id, nodeId: node.id }
+  const link = canLink(kind) && can(project, 'owner')
+  const history = canSeeHistory(project)
+  if (!link && !canExport(kind) && !history) return null
+  return (
+    <ul className="details-actions">
+      {link ? (
+        <DetailsAction
+          icon={<AinaIcon name="link" />}
+          label={text.links.menu}
+          run={() => openLink({ ...at, name: node.title })}
+        />
+      ) : null}
+      {canExport(kind) ? (
+        <DetailsAction
+          icon={<AinaIcon name="download-minimalistic" />}
+          label={text.nodeMenu.export}
+          run={() => openExport({ ...at, kind, name: node.title })}
+        />
+      ) : null}
+      {history ? (
+        <DetailsAction icon={<AinaIcon name="history" />} label={text.history.title} run={() => openHistory(at)} />
+      ) : null}
+    </ul>
+  )
+}
+
+function DetailsAction({ icon, label, run }: { icon: ReactNode; label: string; run: () => void }) {
+  return (
+    <li>
+      <button type="button" className="details-action" onClick={() => leaveDetails(run)}>
+        {icon}
+        {label}
+      </button>
+    </li>
   )
 }
 
@@ -133,11 +215,11 @@ function DetailsBody({ node, project }: { node: TreeNode; project: Project }) {
     <dl className="details-fields">
       <Field label={text.details.kind}>
         <span className="kind-chip">
-          <KindIcon size={14} strokeWidth={1.75} aria-hidden="true" />
+          <KindIcon size={14} />
           {isNodeKind(node.kind) ? text.kindName[node.kind] : text.unknownKind}
         </span>
       </Field>
-      <ImportSource node={node} project={project} />
+      <ImportSource key={node.id} node={node} project={project} />
       {isReadOnly(project) ? null : (
         <Field label={text.details.icon}>
           <Button

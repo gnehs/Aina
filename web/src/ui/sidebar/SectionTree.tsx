@@ -1,10 +1,9 @@
-import { IconButton } from '@aina/ui'
+import { AinaIcon, IconButton } from '@aina/ui'
 import type { TreeReorderMessage } from '@ui-sdk/core'
 import { MenuContextTrigger, MenuTrigger } from '@ui-sdk/react/menu'
 import { usePart, usePrimitive } from '@ui-sdk/react/primitive'
-import { ChevronRight, Folder, Lock, MoreHorizontal, Plus } from 'lucide-react'
 import { createContext, type DragEvent, type PointerEvent, useContext, useMemo, useRef, useState } from 'react'
-import { isPrivate, isReadOnly, type Project, type TreeNode } from '../../domain'
+import { isNodeKind, isPrivate, isReadOnly, type Project, type TreeNode } from '../../domain'
 import { useBrowserActivity } from '../../state/browsers'
 import { notify } from '../../state/feedback'
 import { receiveFiles } from '../../state/imports'
@@ -18,6 +17,7 @@ import { useMediaQuery } from '../hooks'
 import { InlineRename } from '../InlineRename'
 import { NodeIcon, ProjectIcon } from '../icons'
 import { approach, approachFiles, fetchAhead, passBy } from '../kinds/ahead'
+import { writeIn } from '../main/writing'
 import { rowMenu, setPanel } from '../overlays'
 import { AgentAvatar } from '../parts'
 import { nodeTree, type RowMeta, type RowMoveDetails } from '../tree/node-tree'
@@ -287,6 +287,12 @@ function useMark(projectId: string, kind: string | null, expanded: boolean) {
   return null
 }
 
+/** A name cut short can be read whole by resting on it. Everywhere else it already is: on its page, and to a screen reader. */
+function tellFullName(row: HTMLElement) {
+  const label = row.querySelector<HTMLElement>('.tree-label')
+  if (label) label.title = label.scrollWidth > label.clientWidth ? (label.textContent ?? '') : ''
+}
+
 function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
   const ctx = useContext(TreeContext)
   const renaming = useWorkspace((s) => s.renaming)
@@ -311,12 +317,18 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
     {
       className: 'tree-row',
       'aria-label': now ? now.label(said) : said,
+      'aria-description': node
+        ? isNodeKind(node.kind)
+          ? text.kindName[node.kind]
+          : text.unknownKind
+        : project?.ownerName
+          ? text.sidebar.ownedBy(project.ownerName)
+          : undefined,
       ...dataAttrs({
         'data-row-key': rowKey,
         'data-kind': node ? node.kind : 'project',
         'data-invalid-drop': invalid,
         'data-pending': !!node?.pending,
-        'data-readonly': readOnly,
         'data-file-drop': ctx.fileOver?.key === rowKey ? ctx.fileOver.zone : false,
         'data-open': meta.expanded,
       }),
@@ -326,7 +338,10 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
           payload={{ key: rowKey, mode: 'all' }}
           className="tree-row-inner"
           disabled={touch}
-          onPointerEnter={(e: PointerEvent) => node && approach(node, e)}
+          onPointerEnter={(e: PointerEvent<HTMLElement>) => {
+            tellFullName(e.currentTarget)
+            if (node) approach(node, e)
+          }}
           onPointerLeave={passBy}
           onPointerDown={(e: PointerEvent<HTMLElement>) => {
             if (node && !(e.target as HTMLElement).closest('[data-no-press]')) void fetchAhead(node)
@@ -334,7 +349,6 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
             holdToDrag(e.nativeEvent, (down) => ctx.handle.api.reorder.pointerdown(down, rowKey))
           }}
         >
-          <span className="tree-indent" aria-hidden="true" />
           {meta.branch ? (
             <span
               className="tree-chevron"
@@ -346,7 +360,7 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
                 workspace.toggle(rowKey)
               }}
             >
-              <ChevronRight size={14} strokeWidth={2} />
+              <AinaIcon name="alt-arrow-right" />
             </span>
           ) : (
             <span className="tree-chevron" aria-hidden="true" data-leaf="" />
@@ -367,17 +381,27 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
                 workspace.stopRename()
                 requestAnimationFrame(() => ctx.handle.api.focus(rowKey))
               }}
+              onEnter={renaming.isNew && node.kind === 'doc' ? () => writeIn(node.id) : undefined}
             />
           ) : (
             <span className="tree-label">{name}</span>
           )}
           {now ? (
-            <span className="tree-badge" data-now={now.is} title={now.who?.name}>
+            <span
+              className="tree-badge"
+              data-now={now.is}
+              title={now.who && text.sidebar.doing(now.who.name, now.badge)}
+            >
+              {now.is === 'acting' && now.who ? null : now.badge}
               {now.who ? <AgentAvatar agent={now.who} size={20} beside /> : null}
-              {now.badge}
             </span>
           ) : null}
-          {locked ? <Lock className="tree-lock" size={13} strokeWidth={2} aria-hidden="true" /> : null}
+          {locked ? <AinaIcon name="lock" className="tree-lock" /> : null}
+          {project?.ownerName && !node ? (
+            <span className="tree-owner" title={text.sidebar.ownedBy(project.ownerName)}>
+              {project.ownerName}
+            </span>
+          ) : null}
           {project?.lifecycle === 'draft' && !node ? (
             <span className="tree-badge">{text.sidebar.draftBadge}</span>
           ) : null}
@@ -399,7 +423,7 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
                     navigate(filesRoute(project.id))
                   }}
                 >
-                  <Folder size={15} strokeWidth={1.75} aria-hidden="true" />
+                  <AinaIcon name="folder" />
                 </IconButton>
               ) : null}
               {!readOnly ? (
@@ -411,7 +435,7 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
                   tabIndex={-1}
                   data-no-press=""
                 >
-                  <Plus size={15} strokeWidth={2} aria-hidden="true" />
+                  <AinaIcon name="add" />
                 </MenuTrigger>
               ) : null}
               <MenuTrigger
@@ -422,7 +446,7 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
                 tabIndex={-1}
                 data-no-press=""
               >
-                <MoreHorizontal size={15} strokeWidth={2} aria-hidden="true" />
+                <AinaIcon name="menu-dots" />
               </MenuTrigger>
             </span>
           ) : null}

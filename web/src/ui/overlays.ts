@@ -19,6 +19,7 @@ type Panels = {
   history: boolean
   export: boolean
   link: boolean
+  share: boolean
   drawer: boolean
   details: boolean
 }
@@ -28,6 +29,7 @@ let panels: Panels = {
   history: false,
   export: false,
   link: false,
+  share: false,
   drawer: false,
   details: false,
 }
@@ -79,23 +81,25 @@ export function openLink(target: LinkTarget) {
   setPanel('link', true)
 }
 
-let afterDetails: (() => void) | null = null
+const afterwards: { details?: () => void; drawer?: () => void } = {}
 
-/**
- * Runs `next` once the details drawer is gone: closing hands focus back to its trigger, which would end
- * a rename that had already started. Beside the content there is no drawer to wait for.
- */
-export function leaveDetails(next: () => void) {
-  if (!panels.details) return next()
-  afterDetails = next
-  setPanel('details', false)
+/** Runs `next` once the panel is gone: closing hands focus back to its trigger, which would end a rename that had already started. */
+function leave(panel: 'details' | 'drawer', next: () => void) {
+  if (!panels[panel]) return next()
+  afterwards[panel] = next
+  setPanel(panel, false)
 }
-
-export function detailsLeft() {
-  const next = afterDetails
-  afterDetails = null
+export function hasLeft(panel: 'details' | 'drawer') {
+  const next = afterwards[panel]
+  delete afterwards[panel]
   next?.()
 }
+
+/** Beside the content there is no drawer to wait for. */
+export const leaveDetails = (next: () => void) => leave('details', next)
+/** Off the phone's sidebar to the page behind it. `next` is told where a name can then be typed: the tree is gone with the drawer. */
+export const leaveDrawer = (next: (where: 'title' | 'tree') => void) =>
+  leave('drawer', () => next(matchMedia('(min-width: 768px)').matches ? 'tree' : 'title'))
 
 const subscribe = (l: () => void) => {
   listeners.add(l)
