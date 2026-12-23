@@ -29,6 +29,8 @@ description: APP 建置失敗、打開是空白、讀不到或寫不進資料時
 | 合計比實際少 | 只加總了拿到的列 | 改用 `sql()`，見 `app-data` |
 | 一直重新讀取 | effect 的依賴每次都是新物件 | 查詢條件放在元件外面 |
 | 樣式沒有出現 | 用了 `<style>` 或 CSS-in-JS | 改成 CSS 檔 |
+| 型別檢查找不到某個套件，那段程式是 `git pull` 拿到的 | 別人加了套件 | 在 `~/app` 執行 `pnpm install` |
+| `aina-dev` 或建置說 lockfile 對不上 | 只提交了 `package.json` | 執行 `pnpm install`，再把 `pnpm-lock.yaml` 一起提交 |
 | 重新整理後設定不見了 | 存在瀏覽器裡 | 寫進資料庫 |
 | 改好了但別人看到舊的 | 新版本還沒上線 | `request_app_publish` |
 
