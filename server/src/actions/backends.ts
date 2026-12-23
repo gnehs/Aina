@@ -21,8 +21,9 @@ import { principalOf, type Session } from '../core/actor'
 import type { AppPlace } from '../core/app-places'
 import type { ServerCaller } from '../core/apps'
 import { notFound } from '../core/errors'
-import type { NodeId, ProjectId, UserId } from '../core/ids'
+import type { ProjectId } from '../core/ids'
 import { text } from '../core/text'
+import type { AppConnections } from './app-connections'
 import type { ActionDef } from './define'
 import { mutates } from './define'
 import type { Invoke } from './invoke'
@@ -31,35 +32,6 @@ const t = text.apps.backend
 
 /** For adapters/, which reach the runner only through here. */
 export type { BackendAnswer, HeaderList }
-
-/** Where no program runs them: without the terminal service there is nothing to keep them apart. */
-export const absentRunner: BackendRunner = {
-  problem: async () => t.noTerminal,
-  tryOut: () => Promise.reject(new RunFailure('unavailable')),
-  fetch: () => Promise.reject(new RunFailure('unavailable')),
-  scheduled: () => Promise.reject(new RunFailure('unavailable')),
-  end: async () => undefined,
-  onRun: () => undefined,
-  stop: async () => undefined,
-}
-
-/** Whom an outgoing request is for. The connections and their keys are actions/app-connections.ts's. */
-export type ConnectCaller = {
-  readonly projectId: ProjectId
-  readonly app: NodeId
-  /** Whose process this is. null: a schedule, a webhook or a visitor, who only get the project's keys. */
-  readonly person: UserId | null
-  /** `connect` of the aina.json of the version that is running, not of the newest commit. */
-  readonly declared: Readonly<Record<string, unknown>>
-  /** Anything but `live` may only GET and HEAD. */
-  readonly mode: UnitKey['mode']
-}
-export type AppConnections = {
-  send(caller: ConnectCaller, call: Extract<EnvCall, { kind: 'connect' }>, signal: AbortSignal): Promise<EnvAnswer>
-}
-export const noConnections: AppConnections = {
-  send: async () => ({ kind: 'failed', code: 'not_connected', message: t.notConnected }),
-}
 
 type ServedApps = Pick<Apps['web'], 'at' | 'during' | 'me'>
 type ServedApp = NonNullable<ReturnType<ServedApps['at']>>
@@ -218,15 +190,18 @@ export function createBackends(deps: {
         if (reading) return failed('not_allowed', t.readOnly)
         if (agent || mode !== 'live') return failed('not_allowed', t.agentReads)
       }
-      const who = {
-        projectId: app.projectId,
-        app: app.nodeId,
-        person: principalOf(now.session.actor),
-        declared: {},
-        // An agent trying the app out reads and no more, live version or not.
-        mode: agent ? 'preview' : mode,
-      } as const
-      return deps.connections.send(who, call, signal)
+      return deps.connections.send(
+        {
+          projectId: app.projectId,
+          app: app.nodeId,
+          person: principalOf(now.session.actor),
+          declared: now.app.build.manifest.connect,
+          // An agent trying the app out reads and no more, live version or not.
+          mode: agent ? 'preview' : mode,
+        },
+        call,
+        signal,
+      )
     }
 
     const unit: Unit = { ...key, source: () => program.source() }

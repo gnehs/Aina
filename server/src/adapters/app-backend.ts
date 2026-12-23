@@ -132,7 +132,7 @@ export function createBackendRoute(deps: { backends: Backends; pages: AppPages }
       case 'timeout':
         return platformFailure('timeout', t.timeout, 504)
       case 'unavailable':
-        return platformFailure('unavailable', t.noTerminal, 503)
+        return platformFailure('unavailable', no.detail, 503)
       default: {
         const status = no.why === 'crashed' ? 502 : 500
         if (place.at.kind !== 'live') return platformFailure(no.why, t.broken(no.detail || no.why), status)

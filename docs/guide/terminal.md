@@ -45,6 +45,16 @@ docker compose up -d --build                  # 從原始碼建置
 - 同專案的指令也能在別人的指令執行期間，用那個人的名義 pull 和 push 這個專案的 repo，修改紀錄就會寫錯人。它不能上線，也碰不到 Aina 的其他資料。shell 不用時請關掉。
 - 不要在 shell 裡輸入密碼。其他成員看不到你的 shell，但同專案的程式（包括 AI 夥伴寫的）和它用同一個系統帳號，看得到。
 
+## APP 的後端
+
+AI 夥伴寫的 APP 可以有自己的後端（`server/index.ts`），例如用你的金鑰去讀 Immich 的相簿。後端在這個容器裡執行，不用另外啟動。沒有終端機服務時 APP 照常能建置，但有後端的版本不能上線，節點上會寫原因。
+
+- **和終端機的指令分開。** 每個「APP 的版本加一個人」是一個程序，有自己的系統使用者（40000 起），指令看不到也改不了它。
+- **沒有任何網路。** 後端要連的網站由 AI 夥伴寫在 `aina.json`，專案擁有者在 APP 的「詳細資訊 → 連接」同意，請求由 Aina 代發。內網位址另外要管理員在「設定 → 內網和 DNS」開放並勾選「平台代發」。服務和 Aina 在同一台主機時，用主機的區網 IP 和對外的埠，例如 `192.168.1.20:2283`。Aina 不會連到自己那個 Docker 網路裡的容器。
+- **金鑰只貼在「連接」那一欄。** Aina 加密保存，送出時才加上，APP 的畫面、後端和 AI 夥伴都拿不到。但能改這個 APP 的人，可以讓它把用金鑰讀到的內容存進專案，所以請建一把只能讀取的金鑰。
+- **沒人用就關掉。** 最後一個請求結束 2 秒後，程序和它的暫存檔都會清掉。
+- 上限和開關也在「設定 → 終端機」。關掉「終端機」不會關掉後端，兩個開關分開。
+
 ## 設定
 
 在「設定 → 終端機」改，範圍和預設見[全部的設定](install.md#全部的設定)。上限都是每個專案各自計算。
@@ -64,11 +74,11 @@ docker compose up -d --build                  # 從原始碼建置
 在主機上照順序做，每一步都附上應該看到的結果。
 
 1. `docker compose --profile terminal ps`：`aina` 是 healthy，`terminal` 是 running。
-2. `docker compose logs terminal`：有 `terminal program ready`。是 `not offered` 就代表隔離不成立，後面會寫是哪一項。
+2. `docker compose logs terminal`：有 `terminal program ready`。是 `not offered` 就代表隔離不成立，後面會寫是哪一項。`backend program ready` 是 APP 後端的同一件事。
 3. `docker compose exec terminal ls /data /var/run/docker.sock`：兩個都應該說找不到。
 4. 在 Aina 建立「終端機」節點，開一個 shell，輸入 `id`：`uid` 是 20000 以上，不是 0。
 5. 在 shell 裡執行 `ls /workspaces`、`echo x > /etc/x`、`curl --noproxy '*' -m 3 https://1.1.1.1`：三個都要失敗。
 6. `curl -sS https://example.com`：回 403，「詳細資訊」的「被擋下的連線」出現 `example.com`。按允許後再跑一次就會成功。
 7. `curl -x $http_proxy --noproxy '' http://169.254.169.254/`：說不能連到，就算把它加進允許的網站也一樣。
 8. 建立第二個專案和它的終端機。在第一個專案跑 `python3 -m http.server 8000`，在第二個跑 `curl --noproxy '*' http://127.0.0.1:8000`：連不到。
-9. `docker compose stop terminal`，再到主機 `ps -eo uid,args | awk '$1 >= 20000 && $1 < 40000'`：沒有東西。
+9. `docker compose stop terminal`，再到主機 `ps -eo uid,args | awk '$1 >= 20000 && $1 < 60000'`：沒有東西。

@@ -1315,8 +1315,6 @@ export const text = {
   apps: {
     /** The server side of apps (docs/decisions/28). */
     backend: {
-      noTerminal: '這台 Aina 沒有開終端機服務，後端不會執行',
-      notConnected: '這個連接還沒有設定好',
       /** A build or a publish that could not try the program out. `detail` is what was said while loading. */
       load: (detail: string) => `後端載入時出錯：${detail}`,
       busy: '執行後端的地方現在很忙，過一會兒重新打開這一頁會再試一次',
