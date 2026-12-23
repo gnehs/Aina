@@ -35,7 +35,7 @@ const path = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/s
 
 /** `born` tells a process from a later one with the same number. */
 type Seen = OwnProcess & { readonly born: string }
-function everyone(): Seen[] {
+export function everyone(): Seen[] {
   const lines = Bun.spawnSync(['/bin/ps', '-axo', 'pid=,ppid=,pgid=,rss=,lstart=']).stdout.toString().trim().split('\n')
   return lines.map((l) => {
     const [pid = 0, parent = 0, session = 0, memoryKb = 0, ...born] = l.trim().split(/\s+/)
@@ -263,7 +263,7 @@ export function createMacos(opts: {
           return { argv: inside(home, proxy.port, argv), ...within }
         },
         diskKb: () => folderKb('/usr/bin/du', home, { cwd: '/', env: {} }),
-        started: (pid) => mine.add(pid),
+        started: ({ pid }) => mine.add(pid),
         script(name, text) {
           const file = join(run, name)
           writeFileSync(file, text, { mode: 0o600 })

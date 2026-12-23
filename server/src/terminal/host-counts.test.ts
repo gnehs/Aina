@@ -64,7 +64,7 @@ async function started({ limits, sandbox: other, ...over }: Over = {}) {
         env: { PATH: process.env.PATH ?? '', HOME: home },
         enter: async (argv, within) => ({ argv, ...within }),
         diskKb: () => hold.kb?.() ?? folderKb('/usr/bin/du', home, { cwd: '/', env: {} }),
-        started: (pid) => roots.add(pid),
+        started: ({ pid }) => roots.add(pid),
         script(name, text) {
           writeFileSync(join(dir, name), text)
           return join(dir, name)
