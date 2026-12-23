@@ -39,8 +39,9 @@ const inDeploy = (source: string) => [
   ...[...source.matchAll(/\$\{?([A-Z][A-Z0-9_]*)/g)].map((m) => m[1] ?? ''),
   ...[...source.matchAll(/^\s*(?:#\s*|ENV\s+)?([A-Z][A-Z0-9_]*)\s*[:=]\s*["'/\w]/gm)].map((m) => m[1] ?? ''),
 ]
-/** Build arguments and Docker's own words, never in a running container. */
-const building = /^(BUN_VERSION|BUILDPLATFORM|TARGET\w*|ALL)$/
+/** Build arguments, which image compose takes, and Docker's own words: never in a running container. */
+const building =
+  /^(BUN_\w+|DEBIAN_SNAPSHOT|ALPINE_REFRESH|SOURCE_DATE_EPOCH|AINA_REGISTRY|AINA_TAG|BUILDPLATFORM|TARGET\w*|ALL)$/
 
 test('every environment variable the code reads is in the table of core/settings.ts', () => {
   for (const file of code) {
