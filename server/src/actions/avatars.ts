@@ -24,7 +24,7 @@ export type AvatarDeps = {
 
 /** The avatar each person and each agent has (docs/decisions/42). Everyone changes their own and no other. */
 export function createAvatars({ aina, files, remake, tooSoon, now }: AvatarDeps) {
-  const own = ({ actor }: Session): AvatarOf => {
+  const own = ({ actor }: Session): Extract<AvatarOf, { user: unknown } | { agent: unknown }> => {
     if (actor.kind === 'human') return { user: actor.userId }
     return actor.kind === 'agent' ? { agent: actor.agentId } : fail.notFound()
   }

@@ -4,12 +4,21 @@
  */
 import { defineAction } from '../actions/define'
 import { idPrefix } from '../core/ids'
-import { AgentIdSchema, AgentNameSchema, ProjectIdSchema, TitleSchema, TokenIdSchema, z } from '../core/schema'
+import {
+  AgentIdSchema,
+  AgentNameSchema,
+  PersonaIdSchema,
+  ProjectIdSchema,
+  TitleSchema,
+  TokenIdSchema,
+  z,
+} from '../core/schema'
 import { text } from '../core/text'
 
 const exampleAgent = `${idPrefix.agent}01JEXAMPLE0000000000000000`
 const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
 const exampleToken = `${idPrefix.token}01JEXAMPLE0000000000000000`
+const examplePersona = `${idPrefix.persona}01JEXAMPLE0000000000000000`
 /** As the person typed it. auth/connect.ts reads what it means; a wrong one is simply not found. */
 const ConnectCodeSchema = z.string().min(1).max(40)
 
@@ -76,6 +85,30 @@ export const removeAgentAvatar = defineAction({
   input: z.object({ agentId: AgentIdSchema }),
   example: { agentId: exampleAgent },
   run: (ctx, input) => ctx.services.agents.removeAvatar(ctx.session, input.agentId),
+})
+
+export const removePersona = defineAction({
+  name: 'agents.remove_persona',
+  summary: text.personas.actions.remove,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: true,
+  input: z.object({ personaId: PersonaIdSchema }),
+  example: { personaId: examplePersona },
+  run: (ctx, input) => ctx.services.agents.removePersona(ctx.session, input.personaId),
+})
+
+export const removePersonaAvatar = defineAction({
+  name: 'agents.remove_persona_avatar',
+  summary: text.personas.actions.removeAvatar,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: true,
+  input: z.object({ personaId: PersonaIdSchema }),
+  example: { personaId: examplePersona },
+  run: (ctx, input) => ctx.services.agents.removePersonaAvatar(ctx.session, input.personaId),
 })
 
 export const issueToken = defineAction({

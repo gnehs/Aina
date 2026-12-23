@@ -115,7 +115,7 @@ curl -sS ${site}/mcp -H @"$HOME/.aina-connect/header" \\
 rm -rf ~/.aina-connect
 \`\`\`
 
-最後告訴使用者：連上了，以及要不要重新啟動工具才會載入 Aina 的 MCP 工具。之後都用 MCP 工具，寫入時附上 \`reason\`，用一句話說明為什麼要改。想要自己的頭貼時，用 \`set_avatar\` 設定。
+最後告訴使用者：連上了，以及要不要重新啟動工具才會載入 Aina 的 MCP 工具。之後都用 MCP 工具，寫入時附上 \`reason\`，用一句話說明為什麼要改。想要自己的頭貼時，用 \`set_avatar\` 設定。好幾個 AI 夥伴共用這條連線時，照下面最後一段登記名字。
 
 使用者可以把專案設成「只讀」或「私人」。\`list_projects\` 裡 \`role\` 是 \`view\` 的只能讀，私人的不會列出來。
 

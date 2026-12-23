@@ -9,7 +9,14 @@ import type { WriteHandle } from '../gate/gate'
 import type { Files } from './files'
 
 /** Lists an upload whose bytes have arrived, through files.upload. Answers with the file's id. */
-export type FinishUpload = (session: Session, projectId: ProjectId, id: UploadId, reason: string) => Promise<string>
+export type FinishUpload = (
+  session: Session,
+  projectId: ProjectId,
+  id: UploadId,
+  reason: string,
+  /** The persona it is from, when whoever sent the file said one. */
+  as: string | undefined,
+) => Promise<string>
 
 export async function receiveFile(
   deps: { readonly files: Files; readonly finishUpload: FinishUpload },
@@ -40,7 +47,8 @@ export async function receiveFile(
     const done = await deps.files.web.append(session, project.id, upload.uploadId, 0, body)
     if (done.kind === 'refused') return fail.notAllowed(done.message)
     if (done.kind !== 'complete') return fail.notAllowed(text.files.rules.incomplete)
-    return await deps.finishUpload(session, project.id, upload.uploadId, file.reason)
+    const as = meta.actor.kind === 'agent' ? meta.actor.persona?.name : undefined
+    return await deps.finishUpload(session, project.id, upload.uploadId, file.reason, as)
   } catch (e) {
     await deps.files.project.cancelUpload(h, upload.uploadId).catch(() => undefined)
     throw e

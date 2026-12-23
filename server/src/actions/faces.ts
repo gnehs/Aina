@@ -2,7 +2,7 @@
  * Whose picture is at which address, for everything a person's page gets that names someone. A name and its
  * picture come in the same answer, so no part of the page asks for pictures by itself (docs/decisions/42).
  */
-import type { ActorSnapshot, Session } from '../core/actor'
+import { type ActorSnapshot, type Session, shownAgent } from '../core/actor'
 import type { AgentFace, Face, Image, PicturedActor } from '../core/avatar'
 import type { AgentId, UserId } from '../core/ids'
 import type { AinaDb } from '../store/aina-db'
@@ -38,7 +38,8 @@ export function createFaces(aina: AinaDb) {
       actor(a: ActorSnapshot): PicturedActor {
         if (a.kind === 'human') return { ...a, ...image(a.userId) }
         if (a.kind === 'automation') return a
-        return { ...a, ...image(a.agentId), onBehalfOf: { ...a.onBehalfOf, ...image(a.onBehalfOf.userId) } }
+        // A persona without a picture is drawn from itself, never given its connection's.
+        return { ...a, ...image(shownAgent(a).id), onBehalfOf: { ...a.onBehalfOf, ...image(a.onBehalfOf.userId) } }
       },
     }
   }

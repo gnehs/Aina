@@ -176,7 +176,10 @@ test('a formula Aina cannot do keeps the answer from the file, and what builds o
 
 test('a workbook as a database takes one tab, its header row and its computed values', async () => {
   const s = await setup()
-  const p = await s.preview<Table>('trip.xlsx', await fixture('trip.xlsx'), { as: 'database', table: { tab: '清單' } })
+  const p = await s.preview<Table>('trip.xlsx', await fixture('trip.xlsx'), {
+    into: 'database',
+    table: { tab: '清單' },
+  })
   expect(p.preview.columns.map((c) => [c.name, c.type])).toEqual([
     ['項目', 'text'],
     ['完成', 'text'],
@@ -187,7 +190,7 @@ test('a workbook as a database takes one tab, its header row and its computed va
     ['郵遞區號', 'text'],
   ])
   expect(
-    await s.refused('trip.xlsx', await fixture('trip.xlsx'), { as: 'database', table: { tab: '沒有' } }),
+    await s.refused('trip.xlsx', await fixture('trip.xlsx'), { into: 'database', table: { tab: '沒有' } }),
   ).toContain('行程、清單')
   s.w.close()
 })
@@ -532,13 +535,13 @@ describe('a workbook with several worksheets', () => {
 
   test('becomes one database with a table for each that is shown and has something', async () => {
     const s = await setup()
-    const made = await s.run('京都.xlsx', await book(), { as: 'database' })
+    const made = await s.run('京都.xlsx', await book(), { into: 'database' })
     expect(made).toMatchObject({ title: '京都', amount: 3 })
     expect(await tablesOf(s, made.nodeId)).toEqual([
       ['景點', 2, ['名稱', '門票']],
       ['美食', 1, ['店名']],
     ])
-    const only = await s.run('京都.xlsx', await book(), { as: 'database', tables: [{ tab: '選單', name: '分類' }] })
+    const only = await s.run('京都.xlsx', await book(), { into: 'database', tables: [{ tab: '選單', name: '分類' }] })
     expect(await tablesOf(s, only.nodeId)).toEqual([['分類', 1, ['分類']]])
     s.w.close()
   })
@@ -546,7 +549,7 @@ describe('a workbook with several worksheets', () => {
   test('rows go into the table that had the name when the caller looked, or nowhere', async () => {
     const s = await setup()
     const { projectId } = s
-    const { nodeId } = await s.run('花費.csv', '名稱\n午餐\n', { as: 'database' })
+    const { nodeId } = await s.run('花費.csv', '名稱\n午餐\n', { into: 'database' })
     const tables = (ops: object[]) => s.files.write('database.change_tables', { nodeId, ops })
     const [[first = ''] = []] = await tablesOf(s, nodeId)
     await tables([{ op: 'add', name: '訂單' }])
@@ -569,7 +572,7 @@ describe('a workbook with several worksheets', () => {
 
   test('goes into a database that is there as tables of its own, all in one change, or as rows of one of them', async () => {
     const s = await setup()
-    const made = await s.run('京都.xlsx', await book(), { as: 'database' })
+    const made = await s.run('京都.xlsx', await book(), { into: 'database' })
     const file = await s.upload('更多.xlsx', await book())
     const at = { nodeId: made.nodeId, fileId: file.id }
     const added = await s.files.write<{ tables: { table: string; rows: number }[] }>('import.tables', at)

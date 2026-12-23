@@ -1,11 +1,14 @@
-import type { AgentId, UserId } from '../core/ids'
+import type { AgentId, PersonaId, UserId } from '../core/ids'
 import type { Db } from './sqlite'
 
-export type AvatarOf = { readonly user: UserId } | { readonly agent: AgentId }
+export type AvatarOf = { readonly user: UserId } | { readonly agent: AgentId } | { readonly persona: PersonaId }
 
-const cell = (of: AvatarOf) => ('user' in of ? (['user_id', of.user] as const) : (['agent_id', of.agent] as const))
+const cell = (of: AvatarOf) => {
+  if ('user' in of) return ['user_id', of.user] as const
+  return 'agent' in of ? (['agent_id', of.agent] as const) : (['persona_id', of.persona] as const)
+}
 
-/** The part of aina.db for avatars: the one each person and each agent has now. */
+/** The part of aina.db for avatars: the one each person, each agent and each of its personas has now. */
 export function createAvatarTable(db: Db) {
   const remove = (of: AvatarOf): boolean => {
     const [column, id] = cell(of)
@@ -24,7 +27,7 @@ export function createAvatarTable(db: Db) {
     },
     /**
      * The avatars this person may see, as who it is → its hash: their own, those of the people they share a
-     * project with, and those of the agents of all of them. An admin sees every person's.
+     * project with, and those of the agents of all of them, personas included. An admin sees every person's.
      */
     seenBy(viewer: UserId): ReadonlyMap<string, string> {
       const rows = db.all<{ id: string; hash: string }>(
@@ -41,15 +44,19 @@ export function createAvatarTable(db: Db) {
              OR (user_id IS NOT NULL AND EXISTS (SELECT 1 FROM users WHERE id = ?1 AND is_admin = 1))
          UNION ALL
          SELECT agent_id, hash FROM avatars
-          WHERE agent_id IN (SELECT id FROM agents WHERE owner_id IN (SELECT user_id FROM people))`,
+          WHERE agent_id IN (SELECT id FROM agents WHERE owner_id IN (SELECT user_id FROM people))
+         UNION ALL
+         SELECT persona_id, hash FROM avatars
+          WHERE persona_id IN (SELECT p.id FROM personas p JOIN agents a ON a.id = p.agent_id
+                                WHERE a.owner_id IN (SELECT user_id FROM people))`,
         [viewer],
       )
       return new Map(rows.map((r) => [r.id, r.hash]))
     },
     webp: (id: string, hash: string): Uint8Array | null =>
-      db.get<{ webp: Uint8Array }>('SELECT webp FROM avatars WHERE (user_id = ?1 OR agent_id = ?1) AND hash = ?2', [
-        id,
-        hash,
-      ])?.webp ?? null,
+      db.get<{ webp: Uint8Array }>(
+        'SELECT webp FROM avatars WHERE (user_id = ?1 OR agent_id = ?1 OR persona_id = ?1) AND hash = ?2',
+        [id, hash],
+      )?.webp ?? null,
   }
 }

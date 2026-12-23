@@ -21,7 +21,7 @@ import { reasonOf, usePreview } from './usePreview'
 const t = text.imports
 
 type Asked = Input<'import.preview'>
-type Kind = NonNullable<Asked['as']>
+type Kind = NonNullable<Asked['into']>
 type Encoding = NonNullable<Asked['encoding']>
 /** What the person changed about how one worksheet is read. */
 type TableChoice = { headerRow?: number | null; columns?: readonly ColumnDraft[] }
@@ -91,7 +91,7 @@ export function NewImport({
       const input = {
         projectId,
         fileId: file.id,
-        as: asked,
+        into: asked,
         encoding,
         table: sent(asked ?? resolved.current),
       }
@@ -146,7 +146,7 @@ export function NewImport({
         ? await workspace.importTables(projectId, { ...what, nodeId: added.nodeId })
         : await workspace.importFile(projectId, {
             ...what,
-            as: kind,
+            into: kind,
             title: title?.trim() || undefined,
             ...(into as { place: Place }).place,
           })

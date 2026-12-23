@@ -136,7 +136,7 @@ function RowsImport({
   // The file's own columns come from the preview of a new database: the one for rows needs a mapping first.
   const source = usePreview(layout, async (signal) => ({
     layout,
-    answer: await api.call('import.preview', { ...at, as: 'database' }, { signal }),
+    answer: await api.call('import.preview', { ...at, into: 'database' }, { signal }),
   }))
   const head = source.data?.answer.preview.as === 'database' ? source.data.answer.preview : undefined
   const fresh = source.data?.layout === layout && !source.error

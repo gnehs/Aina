@@ -12,6 +12,7 @@ import { createFaces, viewerOf } from './actions/faces'
 import { createFiles, type FileLimits } from './actions/files'
 import { createInvoke, createVisitorInvoke, visibleTo } from './actions/invoke'
 import { allowedPrivately, createOutbound, type OutboundOptions } from './actions/outbound'
+import { createPersonas } from './actions/personas'
 import { createSecrets } from './actions/secrets'
 import type { CredentialOps } from './actions/services'
 import { createServices, writeMetaFor } from './actions/services'
@@ -374,10 +375,10 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     void outbound.recheck()
   })
   // `invoke` exists by the time a program beside aina has a file to hand in.
-  const finishUpload: BrowserDeps['finishUpload'] = async (session, projectId, id, reason) => {
+  const finishUpload: BrowserDeps['finishUpload'] = async (session, projectId, id, reason, as) => {
     const done = await uploadFinisher({ files: files.web, invoke, registry })(session, projectId, {
       id,
-      meta: { reason, taskId: null, model: null },
+      meta: { reason, taskId: null, model: null, as },
     })
     if (!done) return fail.notFound()
     if (!done.ok) throw new Abort(done.error)
@@ -483,6 +484,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       settings: nothing,
       faces: nothing,
       avatars: nothing,
+      personas: nothing,
     },
     has: (program) => ({ browser, terminal })[program].exists,
     log: (message, error) => console.error(message, error),
@@ -557,6 +559,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     settings: settingsAdmin,
     faces,
     avatars,
+    personas: createPersonas({ aina, now }),
   })
   const invoke = createInvoke({ aina, gate, services })
   const starters = createStarters({

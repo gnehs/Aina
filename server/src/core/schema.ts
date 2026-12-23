@@ -12,6 +12,7 @@ import {
   type LoginLinkId,
   type NodeId,
   type PasskeyId,
+  type PersonaId,
   type ProjectId,
   type RestorePointId,
   type Rev,
@@ -43,6 +44,7 @@ export const LoginIdSchema = prefixed<LoginId>(idPrefix.login)
 export const InviteIdSchema = prefixed<InviteId>(idPrefix.invite)
 export const AgentIdSchema = prefixed<AgentId>(idPrefix.agent)
 export const TokenIdSchema = prefixed<TokenId>(idPrefix.token)
+export const PersonaIdSchema = prefixed<PersonaId>(idPrefix.persona)
 /** A project or node icon: the name of one in the set (core/icons.ts). null puts back the default. */
 export const IconSchema = z
   .string()
@@ -148,6 +150,8 @@ export const writeMetaShape = {
   task_id: TaskIdSchema.optional(),
   model: z.string().min(1).max(200).optional(),
   dry_run: z.boolean().optional(),
+  /** Who is writing, where several share one connection (docs/decisions/44). Every write tool lists it. */
+  as: AgentNameSchema.optional().describe(text.personas.asHint),
 }
 
 /** zod issues → "哪裡錯、怎麼改" (spec §12). */

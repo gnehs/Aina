@@ -150,14 +150,14 @@ export function uploadFinisher(deps: { files: Files['web']; invoke: Invoke; regi
     for (let attempt = 0; ; attempt++) {
       const basis = files.basis(session, projectId)
       if (basis === null) return null
-      const { reason, taskId, model } = r.meta
-      const meta = { ...(reason && { reason }), ...(taskId && { task_id: taskId }), ...(model && { model }) }
-      const outcome = await deps.invoke(upload, session, {
-        projectId,
-        uploadId: r.id,
-        basis,
-        ...meta,
-      })
+      const { reason, taskId, model, as } = r.meta
+      const meta = {
+        ...(reason && { reason }),
+        ...(taskId && { task_id: taskId }),
+        ...(model && { model }),
+        ...(as && { as }),
+      }
+      const outcome = await deps.invoke(upload, session, { projectId, uploadId: r.id, basis, ...meta }, null, true)
       if (!outcome.ok && outcome.error.code === 'conflict' && attempt < 5) continue
       if (outcome.ok) await files.settle(projectId, r.id, renderOutcome(outcome))
       return outcome
@@ -233,4 +233,9 @@ export function createFileRoutes(deps: { files: Files['web']; invoke: Invoke; re
   }
 }
 
-type FinishMeta = { readonly reason: string | null; readonly taskId: string | null; readonly model: string | null }
+type FinishMeta = {
+  readonly reason: string | null
+  readonly taskId: string | null
+  readonly model: string | null
+  readonly as?: string | undefined
+}

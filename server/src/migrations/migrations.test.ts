@@ -173,3 +173,22 @@ test('schema.sql in docs is what the migrations produce', () => {
   expect(existsSync(schemaDocPath(srcRoot))).toBe(true)
   expect(readFileSync(schemaDocPath(srcRoot), 'utf8')).toBe(renderSchemaDoc(srcRoot))
 })
+
+test('rebuilding the table of avatars keeps every picture', () => {
+  const dir = tempDir()
+  const db = openDb(join(dir, 'aina.db'))
+  const all = loadMigrations(srcRoot, 'aina')
+  migrate(db, all.slice(0, 3), () => 'unused')
+  db.run("INSERT INTO users (id, username, name, is_admin, created_at) VALUES ('usr_a', 'ann', '小安', 0, 'then')")
+  db.run("INSERT INTO agents (id, owner_id, name, created_at) VALUES ('agt_a', 'usr_a', 'Rakazo', 'then')")
+  db.run("INSERT INTO avatars (user_id, hash, webp, at) VALUES ('usr_a', 'h1', x'01', 'then')")
+  db.run("INSERT INTO avatars (agent_id, hash, webp, at) VALUES ('agt_a', 'h2', x'02', 'then')")
+  migrate(db, all, () => 'unused')
+  expect(
+    db.all('SELECT user_id, agent_id, persona_id, hash, hex(webp) AS webp, at FROM avatars ORDER BY hash'),
+  ).toEqual([
+    { user_id: 'usr_a', agent_id: null, persona_id: null, hash: 'h1', webp: '01', at: 'then' },
+    { user_id: null, agent_id: 'agt_a', persona_id: null, hash: 'h2', webp: '02', at: 'then' },
+  ])
+  db.close()
+})
