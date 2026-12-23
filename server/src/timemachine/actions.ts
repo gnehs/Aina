@@ -1,5 +1,6 @@
 import { defineAction } from '../actions/define'
 import { screenRead } from '../actions/kinds'
+import { principalOf } from '../core/actor'
 import { fail } from '../core/errors'
 import { idPrefix } from '../core/ids'
 import { isRestorable } from '../core/kinds'
@@ -114,7 +115,15 @@ export const readAtRestorePoint = defineAction({
     if (!parsed.success) return fail.invalid(explainIssues(parsed.error.issues), def.example)
     const { project, role } = ctx.handle
     return ctx.services.restorePoints.readAt(ctx.handle, pointId, (view) => ({
-      value: def.run(view, { ...parsed.data, projectId }, { project, role }),
+      value: def.run(
+        view,
+        { ...parsed.data, projectId },
+        {
+          project,
+          role,
+          payer: principalOf(ctx.handle.session.actor),
+        },
+      ),
     }))
   },
 })
