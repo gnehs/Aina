@@ -187,7 +187,6 @@ export class SheetEditor {
     this.sync.nudge()
     void this.poll()
   }
-  private readonly onOnline = () => this.sync.nudge()
 
   constructor(opts: Options) {
     this.opts = opts
@@ -220,6 +219,7 @@ export class SheetEditor {
     this.sync = this.connect()
     this.hold = holdPage(this.place, {
       unsaved: () => this.sync.unsaved,
+      nudge: () => this.sync.nudge(),
       sendNow: () => this.sendNow(),
       drained: () => this.sync.drained(),
     })
@@ -330,7 +330,6 @@ export class SheetEditor {
     if (this.opts.at) return
     this.poller = setInterval(() => void this.poll(), POLL_MS)
     document.addEventListener('visibilitychange', this.onVisible)
-    window.addEventListener('online', this.onOnline)
   }
 
   /** Takes the screen away. Edits not sent yet are still sent, and the page asks before closing on them. */
@@ -342,7 +341,6 @@ export class SheetEditor {
     if (this.poller) clearInterval(this.poller)
     if (this.slow) clearTimeout(this.slow)
     document.removeEventListener('visibilitychange', this.onVisible)
-    window.removeEventListener('online', this.onOnline)
     this.dark.removeEventListener('change', this.onScheme)
     this.opts.container.removeEventListener('pointerup', this.onPointerUp)
     if (window.ainaSheet === this) window.ainaSheet = undefined

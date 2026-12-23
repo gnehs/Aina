@@ -5,6 +5,7 @@ import { actorName, notify } from '../../../state/feedback'
 import { readScreen } from '../../../state/past'
 import { hrefWritten } from '../../../state/router'
 import { keepStranded } from '../../../state/stranded'
+import { hold } from '../../../state/unsaved'
 import { getWorkspace, nodeById, workspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { normalize, parseStoredImage } from './blocks'
@@ -106,6 +107,10 @@ export function sessionFor(projectId: ProjectId, nodeId: NodeId): DocSession {
       keepStranded(nodeId, stranded && { id: nodeId, title, ...stranded, discard: () => session.discard() })
     })
     sessions.set(nodeId, session)
+    hold({
+      unsaved: () => session.unsaved() || session.snapshot().save.kind === 'saving',
+      send: () => session.unsaved() && session.retry(),
+    })
     s = session
   }
   return s
@@ -114,13 +119,6 @@ export function sessionFor(projectId: ProjectId, nodeId: NodeId): DocSession {
 /** A doc as a restore point has it. It takes no edits, so nothing is lost when the page lets go of it. */
 export const pastSession = (projectId: ProjectId, nodeId: NodeId, at: RestorePointId) =>
   new DocSession(serverLink(projectId, nodeId, at))
-
-/** Asks before closing the tab while any doc, open or not, has work the server has not taken. */
-window.addEventListener('beforeunload', (e) => {
-  if (![...sessions.values()].some((s) => s.unsaved() || s.snapshot().save.kind === 'saving')) return
-  e.preventDefault()
-  e.returnValue = text.doc.leaveWarning
-})
 
 /** Text for the save status line. */
 export function statusText(state: DocState): string {

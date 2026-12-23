@@ -5,6 +5,7 @@ import { actorName, reportFailure } from '../../../state/feedback'
 import { recallView } from '../../../state/lastView'
 import { readScreen } from '../../../state/past'
 import { keepStranded } from '../../../state/stranded'
+import { hold } from '../../../state/unsaved'
 import { getWorkspace, nodeById, workspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { type Link, TableSession, type Writes } from './session'
@@ -95,17 +96,15 @@ export function sessionFor(projectId: ProjectId, nodeId: NodeId, { id, name }: T
     keepStranded(id, stranded && { id, title: where, ...stranded, discard: () => session.discard() })
   })
   sessions.set(id, session)
+  hold({
+    // What is still in an open cell and cannot be taken as it is counts too.
+    unsaved: () => !session.takeOpen() || session.unsaved(),
+    send: session.retry,
+    sendAll: () => void session.takeOpen(),
+  })
   return session
 }
 
 /** A table as a restore point has it. It takes no edits, so nothing is lost when the page lets go of it. */
 export const pastSession = (projectId: ProjectId, nodeId: NodeId, { id }: TableInfo, at: RestorePointId) =>
   new TableSession(serverLink(projectId, nodeId, id, at))
-
-/** Asks before closing the tab while any table, open or not, has work the server has not taken. */
-window.addEventListener('beforeunload', (e) => {
-  // Every one is asked: that is what sends the words still in an open cell.
-  if ([...sessions.values()].map((s) => s.takeOpen() && !s.unsaved()).every(Boolean)) return
-  e.preventDefault()
-  e.returnValue = text.database.leaveWarning
-})

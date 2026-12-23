@@ -358,12 +358,9 @@ export class DocSession {
     })
   }
 
-  /** Called when the browser says it is back online, and when the doc is on screen again. */
+  /** The doc is on screen again. */
   online() {
-    this.stopRetry?.()
-    this.stopRetry = null
-    this.retries = 0
-    if (this.state.save.kind === 'offline') void this.save()
+    if (this.state.save.kind === 'offline') this.retry()
   }
 
   /** Reads what others saved and folds it in. */
@@ -432,7 +429,10 @@ export class DocSession {
     this.changed()
   }
 
+  /** Saves now, whether it was going to later or could not before. */
   retry() {
+    this.stopRetry?.()
+    this.stopRetry = null
     this.retries = 0
     void this.save()
   }
