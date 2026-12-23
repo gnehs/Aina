@@ -57,7 +57,6 @@ export default function AgentSettings() {
   return (
     <>
       <ConnectAgent reload={reload} />
-      <p className="field-hint">{text.agents.reach}</p>
       {listing === null ? (
         <p className="muted">{text.agents.loading}</p>
       ) : listing.agents.length === 0 ? (
@@ -94,6 +93,7 @@ function ConnectAgent({ reload }: { reload: () => Promise<void> }) {
           copyLabel={text.connect.copyPrompt}
           multiline
         />
+        <p className="field-hint">{text.agents.reach}</p>
       </div>
       <details className="agent-more">
         <summary>{text.agents.byHand}</summary>

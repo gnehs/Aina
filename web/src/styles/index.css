@@ -1864,6 +1864,10 @@ select.input {
 
 .menu-check {
   width: 16px;
+
+  & svg {
+    display: block;
+  }
 }
 
 .menu-shortcut {
