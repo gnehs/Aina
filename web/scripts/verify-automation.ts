@@ -79,6 +79,12 @@ const server = startServer(join(work, 'data'), PORT, {
 
 const item = (page: Page, name: string) =>
   page.getByRole('listitem').filter({ has: page.getByRole('button', { name, exact: true }) })
+/** What is beside the list, or over it on a phone, for the one that is open. */
+const panel = (page: Page, name: string) =>
+  page
+    .getByRole('complementary', { name, exact: true })
+    .or(page.getByRole('dialog', { name, exact: true }))
+    .filter({ has: page.getByRole('heading', { name, exact: true }) })
 async function until(what: string, ok: () => boolean) {
   const end = Date.now() + 8000
   while (!ok()) {
@@ -122,13 +128,13 @@ try {
     await closeSettings(page)
   })
 
-  await step(page, '專案選單裡找得到自動化，沒有的時候說明能做什麼', async () => {
+  await step(page, '專案選單裡找得到自動化，沒有的時候就能新增', async () => {
     await page.goto(`${BASE}/p/${projectId}`)
     await main.getByRole('heading', { name: PROJECT }).waitFor()
     assert((await main.getByRole('heading', { name: '自動化' }).count()) === 0, 'an empty project mentions it')
     await main.getByRole('button', { name: `「${PROJECT}」的動作` }).click()
     await page.getByRole('menuitem', { name: '自動化' }).click()
-    await main.getByText('讓專案定時做事').waitFor()
+    await main.getByText('還沒有自動化').waitFor()
     await shot(page, 'empty')
   })
 
@@ -151,7 +157,7 @@ try {
   })
 
   await step(page, '現在執行：AI 夥伴收到訊息和 token，紀錄自己更新', async () => {
-    const it = item(page, '每天早上查票價')
+    const it = panel(page, '每天早上查票價')
     await it.getByRole('button', { name: '現在執行' }).click()
     await until('waking the agent', () => received.length === 1)
     const [got] = received
@@ -175,7 +181,7 @@ try {
     await main.getByLabel('標頭（選填）').and(page.locator(':focus')).waitFor()
     await main.getByLabel('標頭（選填）').fill('X-Source: aina')
     await main.getByRole('button', { name: '儲存' }).click()
-    const it = item(page, '訂位通知')
+    const it = panel(page, '訂位通知')
     hookUrl = await it.getByLabel('Webhook 網址').inputValue()
     assert(hookUrl.startsWith(`${BASE}/hooks/trg_`), hookUrl)
     const post = () =>
@@ -199,7 +205,7 @@ try {
   })
 
   await step(page, '更換網址後舊的失效；要求簽章後沒簽的退回', async () => {
-    const it = item(page, '訂位通知')
+    const it = panel(page, '訂位通知')
     await it.getByRole('button', { name: '更換網址' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: '更換網址' }).click()
     await page.getByText('已更換網址').waitFor()
@@ -220,6 +226,26 @@ try {
       .getByText(/失敗：對方回應失敗/)
       .waitFor()
     answer = () => new Response('ok')
+  })
+
+  await step(page, '選到叫不醒的 AI 夥伴，儲存前就說清楚，而且只能存成暫停', async () => {
+    await call(page, 'agents.create', { name: '小葉' })
+    await main.getByRole('button', { name: '新增', exact: true }).click()
+    await main.getByLabel('AI 夥伴', { exact: true }).selectOption({ label: '小葉（小安）' })
+    await main.getByText('這個 AI 夥伴還沒有叫醒網址').waitFor()
+    await main.getByRole('button', { name: '填叫醒網址' }).waitFor()
+    assert((await main.getByRole('button', { name: '儲存', exact: true }).count()) === 0, 'it can be saved as on')
+    await main.getByLabel('名稱').fill('整理相簿')
+    await main.getByLabel('要它做什麼').fill('把今天的照片整理好。')
+    await shot(page, 'unreachable')
+    await main.getByRole('button', { name: '存成暫停' }).click()
+    await item(page, '整理相簿').waitFor()
+    assert(!(await main.getByLabel('開啟「整理相簿」').isChecked()), 'it is on')
+    const it = panel(page, '整理相簿')
+    await it.getByRole('button', { name: '刪除' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '刪除' }).click()
+    await item(page, '整理相簿').waitFor({ state: 'detached' })
+    await dismissToasts(page)
   })
 
   await step(page, 'AI 夥伴建立的自動化要送到新的網站，等小安允許', async () => {
@@ -319,7 +345,7 @@ try {
     await main.getByRole('button', { name: '開啟 3 個' }).click()
     await main.getByLabel('開啟「訂位通知」').and(page.locator(':checked')).waitFor()
     assert(!(await main.getByLabel('開啟「提醒訂房」').isChecked()), 'opened one that was left out')
-    await main.getByText('最近的變更').click()
+    await main.getByText('修改紀錄').click()
     await main.getByText('允許送到 hooks.example.com').waitFor()
     await dismissToasts(page)
   })
@@ -331,7 +357,7 @@ try {
     await page.emulateMedia({ colorScheme: 'dark' })
     await card.click()
     await item(page, '訂位通知').getByRole('button', { name: '訂位通知', exact: true }).click()
-    await item(page, '訂位通知').locator('[data-state="failed"]').waitFor()
+    await panel(page, '訂位通知').locator('[data-state="failed"]').waitFor()
     await shot(page, 'desktop-dark')
     const icons = await checkIconsOpaque(page)
     assert(icons.length === 0, icons.join('; '))
@@ -343,10 +369,10 @@ try {
     const m = phone.page
     await show(m)
     await item(m, '訂位通知').getByRole('button', { name: '訂位通知', exact: true }).tap()
-    await item(m, '訂位通知').locator('[data-state="failed"]').waitFor()
+    await panel(m, '訂位通知').locator('[data-state="failed"]').waitFor()
     await checkNoOverflow(m, 'main')
     await shot(m, 'mobile-dark')
-    await item(m, '訂位通知').getByRole('button', { name: '編輯' }).tap()
+    await panel(m, '訂位通知').getByRole('button', { name: '編輯' }).tap()
     await m.getByRole('heading', { name: '編輯自動化' }).waitFor()
     await checkNoOverflow(m, 'main')
     await shot(m, 'mobile-form')

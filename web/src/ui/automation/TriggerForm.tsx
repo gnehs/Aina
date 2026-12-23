@@ -1,10 +1,11 @@
-import { Button } from '@aina/ui'
+import { AinaIcon, Button } from '@aina/ui'
 import { TimeField } from '@aina/ui/date'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { Input, Output } from '../../api/contract'
 import type { Project } from '../../domain'
 import { failureOf, notify, reportFailure } from '../../state/feedback'
+import { openSettings } from '../../state/router'
 import { text } from '../../text'
 import { absoluteTime } from '../format'
 import type { Listing, Trigger } from './AutomationPage'
@@ -45,6 +46,13 @@ export function TriggerForm({
   const [picked, setPicked] = useState<Picked>(() => readSchedule(source?.kind === 'cron' ? source.cron : '0 9 * * *'))
   const [timezone, setTimezone] = useState(source?.kind === 'cron' ? source.timezone : 'Asia/Taipei')
   const [does, setDoes] = useState<'wake' | 'call'>(action?.kind ?? (listing.agents.length ? 'wake' : 'call'))
+  const [agentId, setAgentId] = useState<string>(
+    action?.kind === 'wake' ? (action.agentId ?? '') : (listing.agents[0]?.id ?? ''),
+  )
+  // The list is asked for again every few seconds, so an address given meanwhile counts here too.
+  const agent = listing.agents.find((a) => a.id === agentId)
+  /** Nothing can wake this one yet: it is saved, and stays off until it has an address. */
+  const unreachable = does === 'wake' && agent !== undefined && !agent.hasAddress
   const [method, setMethod] = useState<string>(call?.method ?? 'POST')
   const [forward, setForward] = useState(call?.forward ?? false)
   const [secrets, setSecrets] = useState<Usable>([])
@@ -65,7 +73,6 @@ export function TriggerForm({
     const said = (name: string) => String(form.get(name) ?? '').trim()
     const headers = readHeaders(said('headers'))
     if (does === 'call' && !headers) return void show(formEl, { headers: f.headersWrong })
-    const agent = listing.agents.find((a) => a.id === said('agentId'))
     const secret = secrets.find((s) => s.id === said('secretId'))
     let what: Save['action']
     if (does === 'wake') {
@@ -92,7 +99,12 @@ export function TriggerForm({
         source: on === 'cron' ? { kind: 'cron', cron, timezone } : { kind: 'webhook' },
         action: what,
       })
-      notify(trigger ? t.changed(saved.name) : t.added(saved.name), { type: 'success' })
+      if (unreachable && saved.paused === null) {
+        await api.call('automation.set_paused', { projectId: project.id, triggerIds: [saved.id], paused: true })
+      }
+      notify(unreachable ? t.keptOff(saved.name) : trigger ? t.changed(saved.name) : t.added(saved.name), {
+        type: 'success',
+      })
       onClose(saved.id)
     } catch (error) {
       setBusy(false)
@@ -151,7 +163,7 @@ export function TriggerForm({
       </div>
 
       <fieldset className="check-group">
-        <legend className="block-title">{f.when}</legend>
+        <legend className="automation-section">{f.when}</legend>
         <div className="automation-choice">
           {(['cron', 'webhook'] as const).map((k) => (
             <label key={k} className="check-row compact">
@@ -239,7 +251,7 @@ export function TriggerForm({
       </fieldset>
 
       <fieldset className="check-group">
-        <legend className="block-title">{f.what}</legend>
+        <legend className="automation-section">{f.what}</legend>
         <div className="automation-choice">
           {(['wake', 'call'] as const).map((k) => (
             <label key={k} className="check-row compact">
@@ -257,19 +269,32 @@ export function TriggerForm({
               <select
                 className="aina-input aina-select"
                 required
-                defaultValue={action?.kind === 'wake' ? (action.agentId ?? '') : (listing.agents[0]?.id ?? '')}
-                {...field('agentId', true)}
+                value={agent?.id ?? ''}
+                onChange={(e) => setAgentId(e.currentTarget.value)}
+                {...field('agentId', agent !== undefined && (unreachable || !agent.yours))}
               >
-                {listing.agents.length ? null : <option value="">{f.noAgents}</option>}
+                {agent ? null : <option value="">{listing.agents.length ? f.pickAgent : f.noAgents}</option>}
                 {listing.agents.map((a) => (
                   <option key={a.id} value={a.id}>
                     {f.agentOf(text.agents.label(a.name, a.system), a.owner)}
                   </option>
                 ))}
               </select>
-              <small className="aina-hint" id={`${id}-agentId-hint`}>
-                {f.agentHint}
-              </small>
+              {!agent ? null : unreachable ? (
+                <div className="automation-unreachable" id={`${id}-agentId-hint`}>
+                  <AinaIcon name="danger-circle" />
+                  <p>{agent.yours ? f.noAddress : f.noAddressOf(agent.owner)}</p>
+                  {agent.yours ? (
+                    <Button small onClick={() => openSettings('agents')}>
+                      {f.giveAddress}
+                    </Button>
+                  ) : null}
+                </div>
+              ) : agent.yours ? null : (
+                <small className="aina-hint" id={`${id}-agentId-hint`}>
+                  {f.asksOwner(agent.owner)}
+                </small>
+              )}
               {problem('agentId')}
             </div>
             <div className="aina-field">
@@ -393,7 +418,7 @@ export function TriggerForm({
 
       <div className="form-actions">
         <Button type="submit" variant="primary" disabled={busy}>
-          {f.save}
+          {unreachable ? f.saveOff : f.save}
         </Button>
         <Button onClick={() => onClose(null)}>{f.cancel}</Button>
       </div>
