@@ -256,6 +256,7 @@ export const text = {
       kind: 'APP、瀏覽器和終端機不能用檢視連結分享',
       libraryOfPage: '只有整個專案的連結能顯示檔案庫',
       other: '整個專案已經有一條連結了。要改成別的內容，請先關閉它',
+      tooMany: (max: number) => `一個專案最多 ${max} 條檢視連結。請先關閉不用的，或分享它們的上層頁面`,
     },
     /** The page asks again by itself. */
     busy: (seconds: number) => `現在看的人太多，${seconds} 秒後會自動再試`,

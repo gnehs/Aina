@@ -1,4 +1,4 @@
-import { commit, type WriteTx } from '../changes/committer'
+import { commit, type WriteMeta, type WriteTx } from '../changes/committer'
 import { atLeast, ceilingOf } from '../core/access'
 import { assertSession, principalOf, type Session } from '../core/actor'
 import { Abort, internalError, invalid, notFound, type Outcome } from '../core/errors'
@@ -107,6 +107,15 @@ export function createInvoke(deps: {
     return { input, meta: writeMetaFor(deps.aina, session, def.name, wire) }
   }
 
+  /** What was open to others and is deleted now is closed for good, all of it from one look at the tree. */
+  function closeGone(project: ProjectId, meta: WriteMeta): void {
+    const { appAccess, viewLinks } = deps.services.project
+    const gone = deps.gate.gone(project, [...appAccess.opened(project), ...viewLinks.opened(project)])
+    if (!gone.size) return
+    appAccess.closeGone(project, gone, meta)
+    viewLinks.closeGone(project, gone, meta)
+  }
+
   /** Deleted while a call was busy in it: whatever went wrong then, the call is answered like a new one. */
   function deletedMeanwhile(raw: unknown): boolean {
     const target = projectKeys.safeParse(raw)
@@ -187,8 +196,7 @@ export function createInvoke(deps: {
             : write()
           if (receipt) {
             deps.services.project.lifecycle.keepEditedDraft(session, projectId, v.meta)
-            deps.services.project.appAccess.closeGone(projectId, v.meta)
-            deps.services.project.viewLinks.closeGone(projectId, v.meta)
+            closeGone(projectId, v.meta)
           }
           return receipt ? { ok: true, value, change: receipt } : { ok: true, value }
         }
@@ -199,8 +207,7 @@ export function createInvoke(deps: {
           if (v.error) return { ok: false, error: v.error }
           const ctx = { handle: h.value, view: h.value.view(), meta: v.meta, services: deps.services.project }
           const value = await def.run(ctx, { ...v.input, projectId })
-          if (def.mutates) deps.services.project.appAccess.closeGone(projectId, v.meta)
-          if (def.mutates) deps.services.project.viewLinks.closeGone(projectId, v.meta)
+          if (def.mutates) closeGone(projectId, v.meta)
           return { ok: true, value }
         }
       }

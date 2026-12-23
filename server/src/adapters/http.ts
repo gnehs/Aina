@@ -402,11 +402,19 @@ export function createHttpApp(deps: {
   const noLink = () => json(renderOutcome({ ok: false, error: notFound }), 404)
   const metered = async (c: Context<Env>, work: () => Response | Promise<Response>): Promise<Response> => {
     const spent = await deps.guestBudget.spend(clientOf(c).ip, work)
-    if (spent.ok) return spent.value
-    const seconds = Math.max(1, Math.ceil(spent.retryAfterMs / 1000))
+    return spent.ok ? spent.value : busy(spent.retryAfterMs)
+  }
+  const busy = (ms: number) => {
+    const seconds = Math.max(1, Math.ceil(ms / 1000))
     const res = failure('busy', text.viewLinks.busy(seconds), 429)
     res.headers.set('retry-after', String(seconds))
     return res
+  }
+  /** What a guest asked for, which stays counted until they have read it. */
+  const carried = (c: Context<Env>, answer: string, status: ReturnType<typeof statusOf>): Response => {
+    const sent = deps.guestBudget.carry(clientOf(c).ip, answer)
+    if (!sent.ok) return busy(sent.retryAfterMs)
+    return c.body(sent.body, status, { 'content-type': 'application/json; charset=utf-8' })
   }
   /** Whoever has this link's cookie, if the cookie is this link's. */
   const visitorOf = (c: Context<Env>): LinkVisitor | null => {
@@ -430,7 +438,7 @@ export function createHttpApp(deps: {
         sameSite: 'Strict',
         secure: isHttps(c.req.raw),
       })
-      return c.json({ ok: true, value: { linkId, shared: outcome.value } })
+      return carried(c, JSON.stringify({ ok: true, value: { linkId, shared: outcome.value } }), 200)
     })
   })
   app.post(`${sharedRoutes}/:link/actions/:name`, async (c) => {
@@ -441,7 +449,7 @@ export function createHttpApp(deps: {
       const visitor = visitorOf(c)
       if (!visitor) return noLink()
       const outcome = await deps.visitorInvoke(c.req.param('name'), visitor, input)
-      return json(renderOutcome(outcome), statusOf(outcome))
+      return carried(c, renderOutcome(outcome), statusOf(outcome))
     })
   })
   app.get(`${sharedRoutes}/:link/files/:fileId/:version`, (c) =>

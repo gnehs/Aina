@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { maxLinks } from '../actions/view-links'
 import type { SiteOptions } from '../app'
 import { visitorOf } from '../auth/view-links'
 import type { Session } from '../core/actor'
@@ -6,9 +7,11 @@ import type { NodeId, ProjectId } from '../core/ids'
 import type { Visitor } from '../core/visitor'
 import { actions, visitorReads } from '../registry'
 import { filesClient, putFiles } from '../testing/files'
+import { sheetWorld } from '../testing/sheet'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld, type World } from '../testing/world'
-import { createGuestBudget, type GuestPolicy, guestPolicy } from './guest-budget'
+import { parseTrustedProxies } from './address'
+import { createGuestBudget, type GuestPolicy, guestAnswers, guestPolicy } from './guest-budget'
 
 afterEach(cleanupTempDirs)
 
@@ -275,14 +278,73 @@ describe('what a link to one page shows', () => {
     })
     const page = await said(await opened(t.w, (await t.share(t.doc)).url))
     expect(page[1].props).toEqual({ kind: 'sheet', target: 'unseen', view: '' })
-    expect(page[2].content.map((c: { href: string }) => c.href)).toEqual([
-      'aina://sheet/unseen',
-      `aina://sheet/${t.sheet}?view=t1`,
-    ])
+    expect(page[2].content).toEqual([words, link(t.sheet)])
     const whole = await said(await opened(t.w, (await t.share(null)).url))
     expect(whole[1].props.target).toBe(t.plan)
     expect(whole[2]).toEqual(block)
     t.w.close()
+  })
+
+  test('a link in a page to the address of another stays when that one is shown too, and is only its words when not', async () => {
+    const t = await trip()
+    const words = (text: string) => ({ type: 'text', text, styles: {} })
+    const link = (href: string, text: string) => ({ type: 'link', href, content: [words(text)] })
+    const at = (id: string) => `/p/${t.p}/n/${id}`
+    const plain = { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' }
+    const line = (id: string, content: object[]) => ({ id, type: 'bulletListItem', props: plain, content })
+    const cell = { type: 'tableCell', content: [link(at(t.plan), '格')], props: { colspan: 1, rowspan: 1, ...plain } }
+    const table = { type: 'tableContent', columnWidths: [null], rows: [{ cells: [cell] }] }
+    const links = [
+      link(at(t.sheet), '裡面'),
+      link(`${site}${at(t.plan)}?table=t1`, '外面'),
+      link('https://example.com/p/a/n', '網站'),
+    ]
+    const blocks = [
+      { ...line('b1', links), children: [{ ...line('b2', [link(at(t.people), '底下')]), children: [] }] },
+      { id: 'b3', type: 'table', props: { textColor: 'default' }, content: table, children: [] },
+    ]
+    await t.write('doc.put_blocks', {
+      nodeId: t.doc,
+      puts: blocks.map((b, i) => ({ blockId: b.id, after: i ? 'b1' : 'a2', content: JSON.stringify(b) })),
+      deletes: [],
+    })
+    const g = await opened(t.w, (await t.share(t.doc)).url)
+    const { body } = await g.call('doc.blocks', { projectId: t.p, nodeId: t.doc })
+    const shown = JSON.parse(body).value.blocks.map((b: { content: string }) => JSON.parse(b.content))
+    expect(shown[2].content).toEqual([links[0], words('外面'), links[2]])
+    expect(shown[2].children[0].content).toEqual([words('底下')])
+    expect(shown[3].content.rows[0].cells[0].content).toEqual([words('格')])
+    for (const id of [t.plan, t.people]) expect(body).not.toContain(id)
+    t.w.close()
+  })
+
+  test('what is hidden in a sheet is only hidden: the tab, the row and the column are there to read', async () => {
+    const s = await sheetWorld()
+    const { outcome } = await s.step((book) => {
+      const [tab] = book.getSheets()
+      tab?.getRange('B2').setValue('藏起來的格子')
+      tab?.hideRows(1, 1)
+      tab?.hideColumns(1, 1)
+      const hidden = book.insertSheet('藏起來的工作表')
+      hidden.getRange('A1').setValue('裡面的內容')
+      hidden.hideSheet()
+    })
+    expect(outcome).toMatchObject({ ok: true })
+    const { links } = await s.w.ok<{ links: Link[] }>(s.ann.session, 'links.open', {
+      ...{ projectId: s.project, nodeId: s.nodeId, library: false },
+    })
+    const g = await opened(s.w, links[0]?.url ?? '')
+    const { body } = await g.call('sheet.load', { projectId: s.project, nodeId: s.nodeId })
+    const { sheets } = JSON.parse(body).value.workbook as {
+      sheets: Record<string, { name: string; hidden?: number; rowData: object; columnData: object }>
+    }
+    expect(Object.values(sheets).map((x) => [x.name, x.hidden ?? 0])).toEqual([
+      ['工作表1', 0],
+      ['藏起來的工作表', 1],
+    ])
+    expect(sheets.sheet1).toMatchObject({ rowData: { 1: { hd: 1 } }, columnData: { 1: { hd: 1 } } })
+    for (const word of ['藏起來的格子', '裡面的內容']) expect(body).toContain(word)
+    s.w.close()
   })
 
   test('the ids of rows and tables outside are left out too', async () => {
@@ -565,6 +627,30 @@ describe('making and closing links', () => {
     t.w.close()
   })
 
+  test('a project has so many and no more, and closing one makes room', async () => {
+    const t = await trip()
+    const first = await t.share(null)
+    for (let i = 1; i < maxLinks; i++) await t.share(await t.node(`第 ${i} 頁`, 'doc'))
+    const one = { projectId: t.p, nodeId: t.doc, library: false }
+    expect(await t.w.invoke(t.ann.session, 'links.open', one)).toMatchObject({ error: { code: 'not_allowed' } })
+    expect((await t.share(null)).url).toBe(first.url)
+    await t.close(first.id)
+    await t.share(t.doc)
+    expect(await t.links()).toHaveLength(maxLinks)
+    t.w.close()
+  })
+
+  test('all that one write deletes is closed at once, and the others stay', async () => {
+    const t = await trip()
+    const upper = await t.share(t.doc)
+    const costs = await t.share(t.costs)
+    const plan = await t.share(t.plan)
+    await t.write('tree.delete_node', { nodeId: t.folder })
+    expect([await visit(t.w, upper.url), await visit(t.w, costs.url)]).toEqual([null, null])
+    expect((await t.links()).map((l) => l.id)).toEqual([plan.id])
+    t.w.close()
+  })
+
   test('the history says who opened and closed what, to people only and never with the address', async () => {
     const t = await trip()
     const link = await t.share(t.doc)
@@ -601,6 +687,26 @@ describe('over HTTP', () => {
     const secret = whole.url.split('#')[1] ?? ''
     const bearer = await post(t.w, '/api/actions/projects.get', input, { authorization: `Bearer ${secret}` })
     expect(bearer.status).toBe(401)
+    t.w.close()
+  })
+
+  test('a browser with both sends both, and each address goes by its own', async () => {
+    const t = await trip()
+    const link = await t.share(t.costs)
+    const g = await opened(t.w, link.url)
+    const cookie = `aina_login=${t.w.login(t.ann.id)}; ${g.cookie.split(';')[0]}`
+    const at = `/api/shared/${g.linkId}/actions`
+    const outside = { projectId: t.p, nodeId: t.people }
+    // The owner, who may do all of this with the login alone.
+    for (const action of ['database.rows', 'projects.get', 'links.list']) {
+      const input = action === 'database.rows' ? outside : { projectId: t.p }
+      expect([action, (await post(t.w, `${at}/${action}`, input, { cookie })).status]).toEqual([action, 404])
+      expect([action, (await post(t.w, `/api/actions/${action}`, input, { cookie })).status]).toEqual([action, 200])
+    }
+    const read = () => post(t.w, `${at}/shared.get`, { projectId: t.p }, { cookie })
+    expect(await (await read()).json()).toMatchObject({ value: { root: t.costs } })
+    await t.close(link.id)
+    expect((await read()).status).toBe(404)
     t.w.close()
   })
 
@@ -758,6 +864,63 @@ describe('how much of the server guests may take', () => {
     expect([res.status, Number(res.headers.get('retry-after')) > 100]).toEqual([429, true])
     const mine = { cookie: `aina_login=${t.w.login(t.ann.id)}` }
     expect((await post(t.w, '/api/actions/projects.get', { projectId: t.p }, mine)).status).toBe(200)
+    t.w.close()
+  })
+
+  test('behind a proxy each guest has a share of their own once it is declared, and until then only one for all', async () => {
+    const own = { size: 100, perSecond: 1 }
+    const everyone = { size: 1_000, perSecond: 1 }
+    for (const trust of ['1', '10.0.0.0/8', '']) {
+      let cost = 0
+      let now = 0
+      const t = await trip({ guestBudget: createGuestBudget({ address: own, everyone }, () => (now += cost)) })
+      const app = t.w.aina.http({ trustedProxies: parseTrustedProxies(trust) ?? { kind: 'none' } })
+      const { url } = await t.share(null)
+      const from = async (client: string) => {
+        const headers = { origin: site, 'content-type': 'application/json', 'x-forwarded-for': client }
+        const body = JSON.stringify({ secret: url.split('#')[1] })
+        const proxy = { requestIP: () => ({ address: '10.0.0.2' }) }
+        return (await app.request(`${site}/api/shared/open`, { method: 'POST', headers, body }, proxy)).status
+      }
+      cost = 500
+      expect(await from('203.0.113.5')).toBe(200)
+      cost = 0
+      expect([trust, await from('203.0.113.5')]).toEqual([trust, trust ? 429 : 200])
+      cost = 1_000
+      expect([trust, await from('203.0.113.6')]).toEqual([trust, 200])
+      cost = 0
+      expect([trust, await from('203.0.113.7')]).toEqual([trust, 429])
+      t.w.close()
+    }
+  })
+
+  test('answers they do not read are held for so many bytes and no more, and given back when they go', async () => {
+    const room = { all: 2_000_000, each: 2_000_000 }
+    const t = await trip({ guestBudget: createGuestBudget(guestPolicy, () => 0, { ...guestAnswers, room }) })
+    const values = Array.from({ length: 1_000 }, (_, r) => Array.from({ length: 20 }, (_, c) => r * c))
+    await t.write('sheet.edit_range', { nodeId: t.sheet, tab: '工作表1', range: 'A1:T1000', values })
+    const g = await opened(t.w, (await t.share(t.sheet)).url)
+    const whole = { projectId: t.p, nodeId: t.sheet }
+    const cookie = g.cookie.split(';')[0] ?? ''
+    const load = () => post(t.w, `/api/shared/${g.linkId}/actions/sheet.load`, whole, { cookie })
+    const kept: Response[] = []
+    let refused: Response | null = null
+    while (!refused && kept.length < 100) {
+      const res = await load()
+      if (res.status === 200) kept.push(res)
+      else refused = res
+    }
+    expect([refused?.status, refused?.headers.get('retry-after'), kept.length > 1]).toEqual([429, '3', true])
+    const mine = { cookie: `aina_login=${t.w.login(t.ann.id)}` }
+    expect((await post(t.w, '/api/actions/sheet.load', whole, mine)).status).toBe(200)
+    const [first, second] = kept
+    await first?.text()
+    kept.push(await load())
+    await second?.body?.cancel()
+    kept.push(await load())
+    expect(kept.slice(-2).map((r) => r.status)).toEqual([200, 200])
+    expect((await load()).status).toBe(429)
+    for (const res of kept.slice(2)) await res.body?.cancel()
     t.w.close()
   })
 })

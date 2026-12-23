@@ -237,14 +237,16 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores; filesSho
     },
 
     /**
-     * null while a node is there and not deleted, for anyone; else what it was called, if anything of it is
-     * left to say so. Bookkeeping.
+     * Those of `nodes` that are deleted, for anyone, each with what it was called if anything of it is left
+     * to say so. The tree is read once however many are asked about. Bookkeeping.
      */
-    gone(id: ProjectId, node: NodeId): { readonly title: string | null } | null {
+    gone(id: ProjectId, nodes: readonly NodeId[]): Gone {
+      if (!nodes.length) return new Map()
       const { db } = stores.get(id)
-      if (createView(db, seesAll).view.findNode(node)) return null
-      const left = db.get<{ title: string }>(`SELECT title FROM ${nodesTable.name} WHERE id = ?`, [node])
-      return { title: left?.title ?? null }
+      const { view } = createView(db, seesAll)
+      const titleOf = (node: NodeId) =>
+        db.get<{ title: string }>(`SELECT title FROM ${nodesTable.name} WHERE id = ?`, [node])?.title ?? null
+      return new Map(nodes.filter((n) => !view.findNode(n)).map((n) => [n, titleOf(n)]))
     },
 
     /** Every project this session can read, as read handles. Projects it cannot read are never opened. */
@@ -270,6 +272,8 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores; filesSho
 }
 
 export type Gate = ReturnType<typeof createGate>
+/** Nodes that are deleted, by what they were called. */
+export type Gone = ReadonlyMap<NodeId, string | null>
 
 function forbidden(need: Role): ActionError {
   return { code: 'forbidden', message: text.errors.forbidden(need), need }
