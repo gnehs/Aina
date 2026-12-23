@@ -93,6 +93,24 @@
   padding: 4px 0 18px;
 }
 
+.connect-under {
+  display: grid;
+
+  & > * {
+    grid-area: 1 / 1;
+  }
+
+  & > [data-behind] {
+    visibility: hidden;
+  }
+}
+
+/* The size of the line it covers, so the card keeps its height. */
+.connect-under .connect-again {
+  color: var(--aina-ink);
+  font-weight: 500;
+}
+
 .connect-actions {
   display: flex;
   gap: 10px;

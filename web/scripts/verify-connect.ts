@@ -592,13 +592,20 @@ try {
     const itsAddress = ann.url()
     await inEveryLight('tool-confirm')
 
-    // The second click of a double click, on a window that was just closed over the page, is not taken.
+    // The second click of a double click, on a window that was just closed over the page, is not taken,
+    // and the page says to press again without moving the button.
+    const button = ann.getByRole('button', { name: '連接', exact: true })
+    const before = await button.boundingBox()
     await ann.evaluate(() => {
       window.dispatchEvent(new Event('focus'))
       document.querySelector<HTMLButtonElement>('.connect-actions button[type=submit]')?.click()
     })
     await ann.waitForTimeout(1000)
     assert(ann.url() === itsAddress, `a press at once does nothing: ${ann.url()}`)
+    await ann.getByRole('status').filter({ hasText: '請再按一次' }).waitFor()
+    const after = await button.boundingBox()
+    assert(JSON.stringify(after) === JSON.stringify(before), `the button moved: ${JSON.stringify([before, after])}`)
+    await shot(ann, 'tool-again')
     await pressConnect(ann)
     await ann.waitForURL(`${redirect}?**`)
     const back = visits.find((v) => v.url.pathname === '/callback')

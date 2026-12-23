@@ -2095,6 +2095,8 @@ export const text = {
     claimed: '名字和系統是 AI 夥伴自己回報的。',
     /** For a tool that has no code to compare: where approving sends the browser is what to check. */
     returnsTo: '同意後會回到',
+    /** 「連接」was pressed before the page had been in front long enough to take it. */
+    pressAgain: '請再按一次',
     returnsToCheck: '不是你剛剛按「連接」的工具，就不要同意。',
     claimedByTool: '名稱是工具自己填的。',
     asked: (when: string, ip: string | null) => `${when}申請${ip ? `，來自 ${ip}` : ''}。`,
