@@ -120,7 +120,6 @@ export function sessionFor(projectId: ProjectId, nodeId: NodeId): DocSession {
 export const pastSession = (projectId: ProjectId, nodeId: NodeId, at: RestorePointId) =>
   new DocSession(serverLink(projectId, nodeId, at))
 
-/** Text for the save status line. */
 /** Why something is not saved, and what happens next. Empty when there is nothing the matter. */
 export function troubleOf(state: DocState): string {
   const t = text.doc.save

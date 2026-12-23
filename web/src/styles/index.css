@@ -1041,16 +1041,32 @@ textarea:where(:not([class*="aina-"])) {
   padding: 16px;
 }
 
+/* One column of 680, about 42 Chinese characters. */
 .page {
-  max-width: 760px;
+  --side: 48px;
+  --start: var(--side);
+  position: relative;
+  max-width: 776px;
   margin: 0 auto;
-  padding: 56px 48px 96px;
-  padding-bottom: max(96px, env(safe-area-inset-bottom));
+  padding: 48px var(--side) max(96px, env(safe-area-inset-bottom)) var(--start);
+}
+
+/*
+ * With room for notes beside it (doc.css) the column stands where it does whether there are any or not. This is
+ * here, and not with the doc, so that its title already stands there while the doc is on its way.
+ */
+@container main (min-width: 1010px) {
+  .page[data-kind="doc"] {
+    --side: max(258px, (100cqi - 680px) / 2);
+    --start: calc(100cqi - 680px - var(--side));
+    max-width: none;
+  }
 }
 
 @container main (max-width: 600px) {
   .page {
-    padding: 28px 20px 80px;
+    --side: 20px;
+    padding-block: 42px 80px;
   }
 }
 
@@ -1064,7 +1080,7 @@ textarea:where(:not([class*="aina-"])) {
 /* A node's page has nothing but its title above the content. */
 .page > .page-title,
 .page > .page-title-input {
-  margin-block-end: 12px;
+  margin-block-end: 16px;
 }
 
 .title-button {
@@ -1511,39 +1527,6 @@ textarea:where(:not([class*="aina-"])) {
   }
 }
 
-/* Login */
-
-.login {
-  display: grid;
-  place-items: center;
-  min-height: 100%;
-  padding: 24px;
-  background: var(--aina-paper-side);
-}
-
-.login-card {
-  display: grid;
-  justify-items: center;
-  gap: 12px;
-  width: min(400px, 100%);
-  padding: 36px 28px 28px;
-  border: 1px solid var(--aina-line);
-  border-radius: var(--aina-radius-l);
-  background: var(--aina-paper);
-  text-align: center;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
-}
-
-.login-title {
-  font-size: 20px;
-  font-weight: 700;
-}
-
-.login-lead {
-  font-size: 14px;
-  color: var(--aina-ink-muted);
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1615,18 +1598,6 @@ textarea:where(:not([class*="aina-"])) {
 
 .titlebar-more {
   flex: none;
-}
-
-/* Login */
-
-.login-card {
-  text-align: start;
-  justify-items: stretch;
-  width: min(460px, 100%);
-}
-
-.login-title {
-  justify-self: center;
 }
 
 .callout {

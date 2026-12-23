@@ -2,7 +2,6 @@
 
 .home {
   max-width: 1032px;
-  padding-top: 40px;
 }
 
 .home-head {
@@ -14,7 +13,6 @@
 
   & > .page-title {
     flex: 1 1 min(100%, 320px);
-    font-size: 30px;
     text-wrap: pretty;
   }
 }
@@ -242,12 +240,6 @@
 }
 
 @container main (max-width: 760px) {
-  .home {
-    padding-top: 20px;
-  }
-  .home-head > .page-title {
-    font-size: 26px;
-  }
   .thumbs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 20px 12px;

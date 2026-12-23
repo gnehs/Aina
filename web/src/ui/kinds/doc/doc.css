@@ -1,26 +1,5 @@
 /* The doc editor. Loaded with the doc chunk only. Every colour is an opaque Aina token. */
 
-/*
- * One column of 680, about 42 Chinese characters. With room for notes beside it the column stands where it
- * does whether there are any or not, so one that appears moves nothing.
- */
-.page:has(> .doc) {
-  --side: 48px;
-  --start: var(--side);
-  position: relative;
-  max-width: 776px;
-  padding-block-start: 48px;
-
-  & > .page-title,
-  & > .page-title-input {
-    margin-block-end: 16px;
-    font-size: 34px;
-    line-height: 1.25;
-    font-weight: 600;
-    letter-spacing: 0;
-  }
-}
-
 .doc {
   --code: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang TC", "Noto Sans TC", monospace;
   --heading-1: 26px;
@@ -28,25 +7,7 @@
   --heading-3: 18px;
 }
 
-@container main (min-width: 1010px) {
-  .page:has(> .doc) {
-    --side: max(258px, (100cqi - 680px) / 2);
-    --start: calc(100cqi - 680px - var(--side));
-    max-width: none;
-    padding-inline: var(--start) var(--side);
-  }
-}
-
 @container main (max-width: 600px) {
-  .page:has(> .doc) {
-    --side: 20px;
-    padding-block-start: 42px;
-
-    & > .page-title,
-    & > .page-title-input {
-      font-size: 27px;
-    }
-  }
   .doc {
     --heading-1: 23px;
     --heading-2: 20px;
