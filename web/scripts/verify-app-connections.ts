@@ -45,6 +45,12 @@ const { step, open, shot, finish } = createScript({
   pictures: {
     'owner-asked': 'app-connections-owner',
     'owner-set-dark': 'app-connections-set-dark',
+    'owner-moved': 'app-connections-moved',
+    'member-moved-mobile': 'app-connections-moved-mobile',
+    'member-moved-mobile-dark': 'app-connections-moved-mobile-dark',
+    'owner-live-uses': 'app-connections-live-uses',
+    'owner-kept': 'app-connections-kept',
+    'owner-kept-dark': 'app-connections-kept-dark',
     'member-mobile': 'app-connections-member-mobile',
     'member-mobile-dark': 'app-connections-member-mobile-dark',
   },
@@ -100,6 +106,10 @@ const connections = {
   nas: { url: 'http://10.0.0.5:2283' },
 }
 
+/** What a button says of a connection: where it leads, and then what the agent called it. */
+const at = (name: 'immich' | 'library', host = `${name === 'immich' ? 'photos' : name}.example.com`) =>
+  `${host}（${name}）`
+
 const server = startServer(join(work, 'data'), PORT, {})
 
 try {
@@ -124,6 +134,24 @@ try {
     if (!(await details(p).isVisible())) await button.click()
     await details(p).getByRole('heading', { name: '連接', exact: true }).waitFor()
   }
+  const button = (p: Page, name: string) => details(p).getByRole('button', { name, exact: true })
+  /** An address stands out from the name beside it. */
+  const addressFirst = async (p: Page, name: string) => {
+    const [address, called] = await Promise.all(
+      [row(p, name).locator('strong').first(), row(p, name).getByText('AI 夥伴取的名稱')].map((l) =>
+        l.evaluate((e) => ({
+          weight: Number(getComputedStyle(e).fontWeight),
+          size: Number.parseFloat(getComputedStyle(e).fontSize),
+        })),
+      ),
+    )
+    assert(address && called && address.weight > called.weight && address.size > called.size, 'the address stands out')
+  }
+  const goLive = async () => {
+    const { versions } = await call<{ versions: { buildId: string }[] }>(page, 'apps.get', { projectId, nodeId: album })
+    await act('apps.publish', { nodeId: album, buildId: versions[0]?.buildId })
+  }
+  let bob: Awaited<ReturnType<typeof open>> | undefined
   const clean = async (p: Page) => {
     // Waits out the column sliding in, too.
     const faded = await checkIconsOpaque(p)
@@ -178,6 +206,7 @@ try {
     await page.getByRole('button', { name: '看看', exact: true }).click()
     const immich = row(page, 'immich')
     await immich.getByText('https://photos.example.com').waitFor()
+    await addressFirst(page, 'immich')
     await immich.getByText('只讀取', { exact: true }).waitFor()
     await immich.getByText('每個人用自己的金鑰').waitFor()
     await immich.getByText('它看不到金鑰，但看得到用金鑰讀到的內容').waitFor()
@@ -189,23 +218,21 @@ try {
   })
 
   await step(page, '同意後貼金鑰：太短的被退回並說原因，存好後欄位收起，畫面上沒有金鑰', async () => {
-    for (const name of ['immich', 'library', 'nas'])
-      await details(page)
-        .getByRole('button', { name: `同意：${name}`, exact: true })
-        .click()
-    await page.getByText('連接你的 immich，這個 APP 才看得到你的資料').waitFor()
+    for (const name of [at('immich'), at('library'), '10.0.0.5:2283（nas）'])
+      await button(page, `同意：${name}`).click()
+    await page.getByText('連接你的 photos.example.com，這個 APP 才看得到你的資料').waitFor()
     const immich = row(page, 'immich')
-    await immich.getByLabel('你的 immich 金鑰').fill('有空白的 金鑰值一二三')
+    await immich.getByLabel('你的 photos.example.com 金鑰').fill('有空白的 金鑰值一二三')
     await immich.getByRole('button', { name: '儲存金鑰' }).click()
     await immich.getByRole('alert').waitFor()
-    await immich.getByLabel('你的 immich 金鑰').fill(ANN_KEY)
-    await immich.getByLabel('你的 immich 金鑰').press('Enter')
+    await immich.getByLabel('你的 photos.example.com 金鑰').fill(ANN_KEY)
+    await immich.getByLabel('你的 photos.example.com 金鑰').press('Enter')
     await immich.getByText('已貼上你的金鑰').waitFor()
     const library = row(page, 'library')
-    await library.getByLabel('給大家用的 library 金鑰').fill(SHARED_KEY)
+    await library.getByLabel('給大家用的 library.example.com 金鑰').fill(SHARED_KEY)
     await library.getByRole('button', { name: '儲存金鑰' }).click()
     await library.getByText('已放好給大家用的金鑰').waitFor()
-    await page.getByText('連接你的 immich，這個 APP 才看得到你的資料').waitFor({ state: 'detached' })
+    await page.getByText('連接你的 photos.example.com，這個 APP 才看得到你的資料').waitFor({ state: 'detached' })
     await hasNoKey(page)
     await page.emulateMedia({ colorScheme: 'dark' })
     await clean(page)
@@ -215,7 +242,7 @@ try {
 
   await step(page, '專案成員在手機上：只能貼自己的那一把，看得到別人放的已放好，不能同意或收回', async () => {
     const invite = await call<{ path: string }>(page, 'admin.create_invite', { username: BOB.username, isAdmin: false })
-    const bob = await open(browser, { mobile: true })
+    bob = await open(browser, { mobile: true })
     await bob.page.goto(`${BASE}${invite.path}`)
     await bob.page.locator('input[name="displayName"]').fill(BOB.displayName)
     await bob.page.locator('input[name="password"]').fill(BOB.password)
@@ -234,11 +261,11 @@ try {
       shown: seen.access.exposes.map((e) => e.id),
     })
     await toApp(bob.page)
-    await bob.page.getByText('連接你的 immich，這個 APP 才看得到你的資料').waitFor()
+    await bob.page.getByText('連接你的 photos.example.com，這個 APP 才看得到你的資料').waitFor()
     await shot(bob.page, 'member-bar-mobile')
     await bob.page.getByRole('button', { name: '連接', exact: true }).click()
     const immich = row(bob.page, 'immich')
-    await immich.getByLabel('你的 immich 金鑰').waitFor()
+    await immich.getByLabel('你的 photos.example.com 金鑰').waitFor()
     await immich.getByText('它看不到金鑰，但看得到用金鑰讀到的內容').waitFor()
     await row(bob.page, 'library').getByText('已放好給大家用的金鑰').waitFor()
     assert((await details(bob.page).locator('input[type="password"]').count()) === 1, 'only his own')
@@ -252,7 +279,7 @@ try {
     await immich.scrollIntoViewIfNeeded()
     await clean(bob.page)
     await shot(bob.page, 'member-mobile')
-    await immich.getByLabel('你的 immich 金鑰').fill(BOB_KEY)
+    await immich.getByLabel('你的 photos.example.com 金鑰').fill(BOB_KEY)
     await immich.getByRole('button', { name: '儲存金鑰' }).click()
     await immich.getByText('已貼上你的金鑰').waitFor()
     await hasNoKey(bob.page)
@@ -261,30 +288,131 @@ try {
     await shot(bob.page, 'member-mobile-dark')
   })
 
-  await step(page, '新版改了網址：畫面列出新的和上線版用的，原本的金鑰要重貼', async () => {
+  await step(page, 'AI 夥伴把網址換掉：擁有者同意前看得到原本和現在的網址，金鑰欄位旁邊也是', async () => {
     const moved = { ...connections, immich: { ...connections.immich, url: 'https://pictures.example.com' } }
     const said = await push({ [`${folder}/aina.json`]: JSON.stringify({ connect: moved }) }, '換網址')
     assert(said.includes('建置成功'), said)
     await toApp(page)
+    await page.getByText('這個 APP 要改連別的網址，等你同意').waitFor()
     await openConnections(page)
     const immich = row(page, 'immich')
-    await immich.getByText('https://pictures.example.com').waitFor()
+    const both = async (p: Page, before: string) => {
+      const notice = row(p, 'immich').locator('.app-moved')
+      const words = (await notice.innerText()).split(/\s+/).join(' ')
+      assert(words.includes('原本是 https://photos.example.com 現在改成 https://pictures.example.com'), words)
+      assert(words.includes(`確定 pictures.example.com 是你的服務再${before}`), words)
+    }
     await immich.getByText('上線版用的是 https://photos.example.com（只讀取），現在照常能連').waitFor()
-    await immich.getByRole('button', { name: '同意：immich', exact: true }).click()
-    await immich.getByText('連接的設定改過了，原本的金鑰不能用，請重新貼一次。').waitFor()
-    await immich.getByText('上線版用的是 https://photos.example.com（只讀取），現在連不到').waitFor()
+    await both(page, '同意')
     await immich.scrollIntoViewIfNeeded()
     await clean(page)
     await shot(page, 'owner-moved')
+    await button(page, `同意：${at('immich', 'pictures.example.com')}`).click()
+    await immich.getByLabel('你的 pictures.example.com 金鑰').waitFor()
+    await both(page, '貼')
+    await immich.getByText('上線版用的是 https://photos.example.com（只讀取），現在連不到').waitFor()
+
+    // 上線後，成員在手機上看到同一句。
+    await goLive()
+    if (!bob) throw new Error('小布 is not here')
+    await toApp(bob.page)
+    await bob.page.getByText('這個 APP 改連別的網址了，看過再決定要不要貼金鑰').waitFor()
+    await bob.page.getByRole('button', { name: '看看', exact: true }).click()
+    await row(bob.page, 'immich').getByLabel('你的 pictures.example.com 金鑰').waitFor()
+    await both(bob.page, '貼')
+    await row(bob.page, 'immich').scrollIntoViewIfNeeded()
+    for (const [colorScheme, name] of [
+      ['dark', 'member-moved-mobile-dark'],
+      ['light', 'member-moved-mobile'],
+    ] as const) {
+      await bob.page.emulateMedia({ colorScheme })
+      await clean(bob.page)
+      await shot(bob.page, name)
+    }
   })
 
-  await step(page, '移除金鑰和收回同意', async () => {
-    await details(page).getByRole('button', { name: '移除：immich', exact: true }).click()
-    await details(page).getByRole('button', { name: '移除：immich', exact: true }).waitFor({ state: 'detached' })
-    await details(page).getByRole('button', { name: '收回同意：library', exact: true }).click()
-    await details(page).getByRole('button', { name: '同意：library', exact: true }).waitFor()
-    await details(page).getByRole('button', { name: '移除：library', exact: true }).waitFor()
-    await hasNoKey(page)
+  await step(page, '收回同意後金鑰還移除得了', async () => {
+    await button(page, `收回同意：${at('library')}`).click()
+    await button(page, `同意：${at('library')}`).waitFor()
+    await button(page, `移除：${at('library')}`).waitFor()
+    await button(page, `同意：${at('library')}`).click()
+    await button(page, `收回同意：${at('library')}`).waitFor()
+  })
+
+  await step(page, '還沒上線的新版：上線版還在用的金鑰有註明，不用重貼的成員不會被叫去貼', async () => {
+    if (!bob) throw new Error('小布 is not here')
+    const { page: his } = bob
+    const same = { url: 'https://library.example.com', header: 'authorization', prefix: 'Bearer ', write: true }
+    const each = { ...connections, library: { ...same, key: 'each' } }
+    const first = await push({ [`${folder}/aina.json`]: JSON.stringify({ connect: each }) }, '各用各的')
+    assert(first.includes('建置成功'), first)
+    await toApp(page)
+    await openConnections(page)
+    const kept = details(page).locator('[data-kept="shared library"]')
+    await kept.getByText('上線版還在用').waitFor()
+    await kept.scrollIntoViewIfNeeded()
+    await clean(page)
+    await shot(page, 'owner-live-uses')
+
+    // immich is back where his key is for, and the key of library is not his.
+    const notice = async (name: string, was: string, now: string) => {
+      const row_ = row(his, name)
+      await row_.getByText('等專案擁有者同意').waitFor()
+      const words = (await row_.locator('.app-moved').innerText()).split(/\s+/).join(' ')
+      assert(words === `原本是 https://${was} 現在改成 https://${now}`, words)
+    }
+    const elsewhere = { ...connections, library: { ...connections.library, url: 'https://books.example.com' } }
+    const said = await push({ [`${folder}/aina.json`]: JSON.stringify({ connect: elsewhere }) }, '書庫換網址')
+    assert(said.includes('建置成功'), said)
+    await goLive()
+    await toApp(bob.page)
+    await openConnections(bob.page)
+    await notice('immich', 'pictures.example.com', 'photos.example.com')
+    await notice('library', 'library.example.com', 'books.example.com')
+    await row(bob.page, 'library').scrollIntoViewIfNeeded()
+    await clean(bob.page)
+    await shot(bob.page, 'member-waiting-mobile')
+  })
+
+  await step(page, '新版不再連任何地方，APP 也不開放了：各自還看得到留著的金鑰和同意，移除得了', async () => {
+    const said = await push({ [`${folder}/aina.json`]: '{}' }, '不連了')
+    assert(said.includes('建置成功'), said)
+    await goLive()
+    const app = await call<{ live: { buildId: string } }>(page, 'apps.get', { projectId, nodeId: album })
+    await call(page, 'apps.set_access', {
+      ...{ projectId, nodeId: album, level: 'private', buildId: app.live.buildId, shown: [] },
+    })
+    await toApp(page)
+    await openConnections(page)
+    await details(page).getByText('還留著的', { exact: true }).waitFor()
+    assert((await details(page).locator('[data-kept]').count()) === 5, 'two keys and three consents')
+    await details(page).locator('.app-kept').scrollIntoViewIfNeeded()
+    await clean(page)
+    await shot(page, 'owner-kept')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await clean(page)
+    await shot(page, 'owner-kept-dark')
+    await page.emulateMedia({ colorScheme: 'light' })
+    for (const name of [
+      `移除：你的金鑰 ${at('immich')}`,
+      `移除：你放給大家用的金鑰 ${at('library')}`,
+      `收回同意：你同意過的連接 ${at('immich', 'pictures.example.com')}`,
+      `收回同意：你同意過的連接 ${at('library')}`,
+      '收回同意：你同意過的連接 10.0.0.5:2283（nas）',
+    ]) {
+      await button(page, name).click()
+      await button(page, name).waitFor({ state: 'detached' })
+    }
+    await details(page).getByRole('heading', { name: '連接', exact: true }).waitFor({ state: 'detached' })
+
+    if (!bob) throw new Error('小布 is not here')
+    await toApp(bob.page)
+    await openConnections(bob.page)
+    await clean(bob.page)
+    await shot(bob.page, 'member-kept-mobile')
+    await button(bob.page, `移除：你的金鑰 ${at('immich')}`).click()
+    await details(bob.page).getByRole('heading', { name: '連接', exact: true }).waitFor({ state: 'detached' })
+    for (const p of [page, bob.page]) await hasNoKey(p)
     for (const key of [ANN_KEY, SHARED_KEY, BOB_KEY]) assert(!server.log().includes(key), 'a key is in the log')
   })
 

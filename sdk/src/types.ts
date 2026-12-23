@@ -336,7 +336,10 @@ export type BackendData = {
   /** aina.json 要有 "files": true。 */
   listFiles: Sdk['listFiles']
 }
-/** aina.json 的 connect 裡宣告的一個外部網站。path 只寫路徑，金鑰由 Aina 加上。 */
+/**
+ * aina.json 的 connect 裡宣告的一個外部網站。path 只寫路徑，金鑰由 Aina 加上，回應裡出現的金鑰會換成 *。
+ * 用金鑰時，帶 Range 的分段回應只收影片、聲音和圖片（SVG 除外），文字要是 UTF-8 這類和 ASCII 相容的編碼。
+ */
 export type Connection = { fetch(path: string, init?: RequestInit): Promise<Response> }
 /** env.<連接名稱> 就是那個 Connection。 */
 export type Env = BackendData & { readonly [connection: string]: Connection }

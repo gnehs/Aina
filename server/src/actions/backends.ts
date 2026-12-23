@@ -17,7 +17,7 @@ import {
   type Unit,
   type UnitKey,
 } from '../backend/contract'
-import { principalOf, type Session } from '../core/actor'
+import { principalOf, type Session, type Stop } from '../core/actor'
 import { type AppPlace, pathOf } from '../core/app-places'
 import type { ServerCaller } from '../core/apps'
 import { notFound } from '../core/errors'
@@ -247,16 +247,12 @@ export function createBackends(deps: {
       visit.open--
       visit.at = Date.now()
     }
-    /** For what waits in the middle of a call, such as a write that is worked out first. */
-    const stands = () => !cut.aborted && caller.stands() && !held()
+    const broken = (): Stop | null => (!cut.aborted ? null : cut.reason === 'held' ? 'held' : 'ended')
 
     let outgoing = 0
     const env: Env = async (call, signal) => {
       // Asked again for every call: what was taken back meanwhile is gone.
-      const now = caller.enter((s) => {
-        const app = apps.during(s, place, caller.build)
-        return app && { ...app, scope: { ...app.scope, stands } }
-      })
+      const now = caller.enter((s) => apps.during(s, place, caller.build), broken)
       if (!now || cut.aborted) return failed('not_found', notFound.message)
       if (held()) return failed('not_allowed', text.apps.rules.held)
       visit.at = Date.now()

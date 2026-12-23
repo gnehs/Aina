@@ -55,6 +55,13 @@ export type Via =
   | { readonly kind: 'import' }
   | { readonly kind: 'system' }
 
+/**
+ * What came of an app's session since its request began. `ended`: the login or tab it came with is no longer
+ * good, or whoever waits for it is gone. `held`: a person took over the agent's tab, or paused it, so nothing
+ * may be changed in its name for now.
+ */
+export type Stop = 'ended' | 'held'
+
 declare const sessionBrand: unique symbol
 
 /**
@@ -68,14 +75,21 @@ export type Session = {
   readonly via: Via
   /** Set exactly when `via` is an app: what that app may touch, on top of what the person may. */
   readonly app: AppScope | null
+  /** Asked by gate/ with every open, so also once more after a write was prepared, which can take a while. */
+  readonly stopped: () => Stop | null
 }
 
 const minted = new WeakSet<object>()
 
 /** The Session constructor. Reserved for auth/ (layers.ts), which calls it only after checking a credential. */
-export function mintSession(actor: Actor, via: Via, app: AppScope | null = null): Session {
+export function mintSession(
+  actor: Actor,
+  via: Via,
+  app: AppScope | null = null,
+  stopped: () => Stop | null = () => null,
+): Session {
   if ((via.kind === 'app') !== (app !== null)) throw new Error('mintSession: an app session needs its scope')
-  const session = Object.freeze({ actor, via, app }) as Session
+  const session = Object.freeze({ actor, via, app, stopped }) as Session
   minted.add(session)
   return session
 }

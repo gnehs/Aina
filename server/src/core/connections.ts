@@ -24,5 +24,17 @@ export type Connections = Readonly<Record<string, AppConnection>>
 export const connectionDetail = ({ url, key, write }: AppConnection): string =>
   JSON.stringify([url, key?.of ?? null, key?.header ?? null, key?.prefix ?? null, write])
 
+/** Reads back what `connectionDetail` wrote. */
+export function connectionIn(detail: string): AppConnection {
+  const [url, of, header, prefix, write] = JSON.parse(detail) as [
+    string,
+    ConnectionKey['of'] | null,
+    string,
+    string,
+    boolean,
+  ]
+  return { url, key: of && { of, header, prefix }, write }
+}
+
 export const connectionOf = (declared: Connections | undefined, name: string): AppConnection | undefined =>
   declared && Object.hasOwn(declared, name) ? declared[name] : undefined

@@ -1762,7 +1762,9 @@ export const text = {
     connect: {
       title: '連接',
       waiting: '這個 APP 要連到別的服務，等你同意',
-      connectYours: (name: string) => `連接你的 ${name}，這個 APP 才看得到你的資料`,
+      waitingMoved: '這個 APP 要改連別的網址，等你同意',
+      connectYours: (host: string) => `連接你的 ${host}，這個 APP 才看得到你的資料`,
+      yoursMoved: '這個 APP 改連別的網址了，看過再決定要不要貼金鑰',
       look: '看看',
       connect: '連接',
       reads: '只讀取',
@@ -1779,15 +1781,33 @@ export const text = {
         none: (host: string, write: boolean) =>
           `這個 APP 會${write ? '讀取和修改' : '讀取'} ${host}，不用金鑰。能改這個 APP 的人，可以讓它把專案裡它讀得到的資料送到那裡。`,
       },
-      narrow: (name: string, write: boolean) =>
-        write ? `請到 ${name} 建一把只給這個 APP 需要權限的金鑰。` : `請到 ${name} 建一把只能讀取的金鑰。`,
+      narrow: (host: string, write: boolean) =>
+        write ? `請到 ${host} 建一把只給這個 APP 需要權限的金鑰。` : `請到 ${host} 建一把只能讀取的金鑰。`,
       onlyHere: '只貼在這一欄，不要貼進 APP 的畫面裡。',
       agree: '同意',
       agreed: '擁有者已同意',
       withdraw: '收回同意',
       waitingOwner: '等專案擁有者同意',
-      yourKey: (name: string) => `你的 ${name} 金鑰`,
-      sharedKey: (name: string) => `給大家用的 ${name} 金鑰`,
+      yourKey: (host: string) => `你的 ${host} 金鑰`,
+      sharedKey: (host: string) => `給大家用的 ${host} 金鑰`,
+      /** The agent chose the name, so it may say anything. The address is what counts. */
+      name: (name: string) => `AI 夥伴取的名稱：${name}`,
+      called: (host: string, name: string) => `${host}（${name}）`,
+      moved: {
+        was: '原本是',
+        now: '現在改成',
+        agree: (host: string) => `確定 ${host} 是你的服務再同意。`,
+        paste: (host: string) => `確定 ${host} 是你的服務再貼。原本的金鑰不會送到新的網址。`,
+      },
+      agreedBefore: (write: boolean, keys: string, header: string) =>
+        `網址沒變，設定改了。上次同意的是：${[write ? '讀取和修改' : '只讀取', keys, header].filter(Boolean).join('，')}。`,
+      withdrawBefore: '收回上次的同意',
+      kept: {
+        title: '還留著的',
+        lead: '最新版沒有要用這些。之後 AI 夥伴寫回同樣的設定，就會直接算數。不需要就移除。',
+        liveUses: '上線版還在用。移除後，上線版就連不到這裡。',
+        what: { mine: '你的金鑰', shared: '你放給大家用的金鑰', consent: '你同意過的連接' },
+      },
       save: '儲存金鑰',
       replace: '更換',
       remove: '移除',

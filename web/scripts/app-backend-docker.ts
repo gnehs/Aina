@@ -245,6 +245,7 @@ try {
   let agentId = ''
   let mcp: Awaited<ReturnType<typeof connect>>
   const clone = join(work, 'clone')
+  const place = () => `${service.host}:${service.port}`
   const nodeUrl = () => `${BASE}/p/${projectId}/n/${node}`
 
   const act = async <T>(name: string, input: object) => {
@@ -299,7 +300,7 @@ try {
   }
   const pasteKey = async (p: Page, key: string) => {
     await connections(p)
-    await details(p).getByLabel('你的 immich 金鑰').fill(key)
+    await details(p).getByLabel(`你的 ${place()} 金鑰`).fill(key)
     await details(p).getByRole('button', { name: '儲存金鑰' }).click()
     await details(p).getByText('已貼上你的金鑰').waitFor()
   }
@@ -367,7 +368,9 @@ try {
     await opens(ann.page, preview, 'not_agreed')
     assert(asked().length === 0, 'something reached Immich before it was agreed to')
     await connections(ann.page)
-    await details(ann.page).getByRole('button', { name: '同意：immich', exact: true }).click()
+    await details(ann.page)
+      .getByRole('button', { name: `同意：${place()}（immich）`, exact: true })
+      .click()
     await opens(ann.page, preview, 'not_connected')
     await pasteKey(ann.page, KEYS.ann)
     await opens(ann.page, preview, '2 本相簿')
@@ -448,15 +451,23 @@ try {
 
   await script.step(ann.page, '收回同意就停，再同意就恢復', async () => {
     await connections(ann.page)
-    await details(ann.page).getByRole('button', { name: '收回同意：immich', exact: true }).click()
-    await details(ann.page).getByRole('button', { name: '同意：immich', exact: true }).waitFor()
+    await details(ann.page)
+      .getByRole('button', { name: `收回同意：${place()}（immich）`, exact: true })
+      .click()
+    await details(ann.page)
+      .getByRole('button', { name: `同意：${place()}（immich）`, exact: true })
+      .waitFor()
     const before = asked().length
     await opens(bob.page, live, 'not_agreed')
     await opens(ann.page, live, 'not_agreed')
     assert(asked().length === before, 'something still reached Immich')
     await connections(ann.page)
-    await details(ann.page).getByRole('button', { name: '同意：immich', exact: true }).click()
-    await details(ann.page).getByRole('button', { name: '收回同意：immich', exact: true }).waitFor()
+    await details(ann.page)
+      .getByRole('button', { name: `同意：${place()}（immich）`, exact: true })
+      .click()
+    await details(ann.page)
+      .getByRole('button', { name: `收回同意：${place()}（immich）`, exact: true })
+      .waitFor()
     await opens(bob.page, live, '1 本相簿')
   })
 

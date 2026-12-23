@@ -86,9 +86,9 @@ function Stage({ store, project, developer, owner }: Opened) {
       ) : null}
       {app.backendOff ? <Bar words={app.backendOff} /> : null}
       {need ? (
-        <Bar words={need.agree ? t.connect.waiting : t.connect.connectYours(need.name)}>
+        <Bar words={need.words}>
           <Button small onClick={toConnections}>
-            {need.agree ? t.connect.look : t.connect.connect}
+            {need.press}
           </Button>
         </Bar>
       ) : null}

@@ -327,7 +327,7 @@ export function createOutbound(o: OutboundOptions) {
     const stopped = () => end.abort(new Failed('broken', false))
     if (r.stop.aborted) stopped()
     else r.stop.addEventListener('abort', stopped, { once: true })
-    const hide = (s: string) => r.mask?.hide(s) ?? s
+    const hide = (s: string, cut = false) => r.mask?.hide(s, cut) ?? s
     let host: string | null = null
     let reached = false
     let next: Omit<Hop, 'url'> & { readonly url: string } = r
@@ -359,14 +359,13 @@ export function createOutbound(o: OutboundOptions) {
           continue
         }
         const said = decoded(bytes, answer.headers, cut)
-        const shown = said === null ? null : hide(said)
         // A cut may go through the middle of the secret, and half of it would not be recognised.
-        const upTo = cut && shown !== null ? shown.length - (r.mask?.tail ?? 0) : undefined
+        const shown = said === null ? null : hide(said, cut)
         const about = shownHeaders.flatMap((h) => {
           const v = answer.headers[h]
           return typeof v === 'string' ? [[h, hide(v)] as const] : []
         })
-        return { ok: true, host, status, headers: Object.fromEntries(about), text: shown?.slice(0, upTo) ?? null, cut }
+        return { ok: true, host, status, headers: Object.fromEntries(about), text: shown, cut }
       }
     } catch (e) {
       if (!(e instanceof Failed)) throw e

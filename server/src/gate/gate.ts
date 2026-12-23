@@ -119,10 +119,12 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores; filesSho
    * from agents: an agent wrote the app, and whatever it reads it can send back in an error or a cell.
    */
   function decideSession(session: Session, project: ProjectFacts): Decision {
-    const d = decideFor(session.actor, project)
-    const { app } = session
+    const { actor, app } = session
+    // An agent can have several tokens, so that it may still come in says nothing about the one it came with.
+    if (actor.kind === 'agent' && aina.token(actor.tokenId)?.revoked !== false) return { allow: false }
+    const d = decideFor(actor, project)
     if (!d.allow || app === null) return d
-    if (app.project !== project.id || app.stands?.() === false) return { allow: false }
+    if (app.project !== project.id) return { allow: false }
     return {
       allow: true,
       role: meet(d.role, appCeiling(app)),
@@ -219,11 +221,15 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores; filesSho
       assertSession(session)
       const project = aina.project(id)
       if (!project) return { ok: false, error: notFound }
+      const stop = session.stopped()
       const d = decideSession(session, project)
-      if (!d.allow) return { ok: false, error: notFound }
+      if (stop === 'ended' || !d.allow) return { ok: false, error: notFound }
       if (!atLeast(d.role, need.role)) return { ok: false, error: forbidden(need.role) }
       if (need.mode === 'write' && !writable(project.lifecycle)) {
         return { ok: false, error: { code: 'read_only', message: text.errors.readOnly } }
+      }
+      if (need.mode !== 'read' && stop === 'held') {
+        return { ok: false, error: { code: 'not_allowed', message: text.apps.rules.held } }
       }
       return { ok: true, value: mint(session, project, need, d.role, d.visibility) }
     },
@@ -258,6 +264,7 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores; filesSho
     /** Every project this session can read, as read handles. Projects it cannot read are never opened. */
     readable(session: Session): Handle<'read', 'view'>[] {
       assertSession(session)
+      if (session.stopped() === 'ended') return []
       const actor = session.actor
       const candidates = actor.kind === 'automation' ? [actor.project] : aina.projectIdsFor(principalOf(actor))
       const out: Handle<'read', 'view'>[] = []

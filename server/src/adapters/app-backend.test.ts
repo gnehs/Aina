@@ -26,6 +26,7 @@ import {
 } from '../testing/apps'
 import { createInProcessRunner } from '../testing/backend-runner'
 import { type AgentTab, createBrowserProgram } from '../testing/browser-program'
+import { inNextWrite } from '../testing/mid-write'
 import { cleanupTempDirs } from '../testing/tmp'
 import type { TestAgent, TestUser } from '../testing/world'
 
@@ -140,6 +141,10 @@ const rowsNamed = async (name: string) => {
     nodeId: trips,
   })
   return rows.filter((r) => r.cells.名稱 === name).length
+}
+const cellA1 = async () => {
+  const at = { projectId: project, nodeId: budget, range: 'A1' }
+  return (await s.world.ok<{ values: unknown[][] }>(ann.session, 'sheet.read', at)).values[0]?.[0]
 }
 const until = async (holds: () => boolean) => {
   for (let n = 0; !holds(); n++) {
@@ -725,6 +730,8 @@ describe('an agent that tries the live version out, in the middle of a request',
       expect([stop, refused?.status, refused?.headers.get('x-aina-error')]).toEqual([stop, 409, 'not_allowed'])
       expect(backend.seen.length).toBe(seen)
       expect((await fromTab(tab, 'api/headers'))?.status).toBe(200)
+      // The page keeps this for as long as it is open, and it is not for good.
+      expect(JSON.parse((await fromTab(tab, '_aina/me'))?.text ?? '')).toMatchObject({ value: { canWrite: true } })
       await control(go)
       expect((await fromTab(tab, 'api/headers', 'POST'))?.status).toBe(200)
     }
@@ -787,14 +794,45 @@ describe('an agent that tries the live version out, in the middle of a request',
     test(`${what} while a sheet is worked out: it is not written`, async () => {
       const by = s.world.agent(ann, what)
       const tab = await openTab(by)
+      await fromTab(tab, 'api/sheet?value=before', 'POST')
+      backend.asked.length = 0
       backend.onAsk = (asked) => asked === 'sheet.edit_range' && take(by)
       await fromTab(tab, `api/sheet?value=${encodeURIComponent(what)}`, 'POST')
       await until(() => askedFor('sheet.edit_range').length > 0)
-      expect(askedFor('sheet.edit_range')).toEqual([{ what: 'sheet.edit_range', code: 'not_found' }])
-      const sheet = await s.world.ok(ann.session, 'sheet.read', { projectId: project, nodeId: budget })
-      expect(JSON.stringify(sheet)).not.toContain(what)
+      expect(askedFor('sheet.edit_range')).toEqual([{ what: 'sheet.edit_range', code }])
+      expect(await cellA1()).toBe('before')
+    })
+
+    test(`${what} while a sheet is worked out for the page itself: it is not written`, async () => {
+      const by = s.world.agent(ann, what)
+      const tab = await openTab(by)
+      const write = async (value: string) => {
+        const input = { basis: await clock(), nodeId: budget, range: 'A1', values: [[value]] }
+        const at = { path: '/_aina/api/sheet.edit_range', method: 'POST' }
+        return JSON.parse((await browser.ask(tab, at, JSON.stringify(input)))?.text ?? '')
+      }
+      expect(await write('頁面寫的')).toMatchObject({ ok: true })
+      inNextWrite(s.world.aina.gate, () => take(by))
+      expect(await write(what)).toMatchObject({ ok: false, error: { code } })
+      expect(await cellA1()).toBe('頁面寫的')
     })
   }
+})
+
+test('what a person’s page began to write is written, though they log out or an agent’s tab is taken over', async () => {
+  const secret = s.world.login(ann.id)
+  const of = await visitor(s, secret).open(live)
+  inNextWrite(s.world.aina.gate, () => {
+    s.world.aina.aina.setBrowserState(agent.id, project, 'human')
+    const { actor } = sessionFromLogin(s.world.aina.aina, secret, { kind: 'web' }) ?? {}
+    if (actor?.kind === 'human') s.world.aina.aina.deleteLogin(actor.loginId)
+  })
+  const input = { basis: await clock(), nodeId: budget, range: 'A1', values: [['小安寫的']] }
+  const res = await api(of, '_aina/api/sheet.edit_range', { method: 'POST', body: JSON.stringify(input) })
+  s.world.aina.aina.setBrowserState(agent.id, project, 'on')
+  expect([res.status, await json(res)]).toMatchObject([200, { ok: true }])
+  expect(await cellA1()).toBe('小安寫的')
+  expect((await api(of, '_aina/me')).status).toBe(401)
 })
 
 describe('a rewind', () => {

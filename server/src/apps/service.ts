@@ -382,6 +382,15 @@ export function createApps(deps: AppDeps) {
     return { live: live?.manifest?.connect, newest: newest?.manifest.connect }
   }
 
+  /** Whether this person has a key in the app, or as its owner agreed to anything, that may be taken back here. */
+  function keepsAny(h: Handle, nodeId: NodeId): boolean {
+    const { actor } = h.session
+    if (actor.kind !== 'human') return false
+    if (aina.appKeys.held(nodeId, actor.userId).length) return true
+    if (h.project.owner !== actor.userId) return false
+    return aina.appKeys.held(nodeId, 'project').length > 0 || aina.appConsents.list(nodeId, 'connect').length > 0
+  }
+
   const describeAccess = (h: Handle, nodeId: NodeId, label: string, live: ReadyBuild | null) => {
     const access = aina.apps.access(nodeId)
     const link = access.level === 'link' ? access : null
@@ -521,7 +530,9 @@ export function createApps(deps: AppDeps) {
         /** Every host name Aina is at, for the page around the app: no link of an app's opens one of them (docs/decisions/26). */
         ...(session.actor.kind === 'human' && { ownHosts: deps.siteHosts() }),
         /** Whether there is anything to ask `apps.connections` about. */
-        connects: Boolean(live?.manifest.connect || (atLeast(h.role, 'develop') && ready[0]?.manifest.connect)),
+        connects:
+          Boolean(live?.manifest.connect || (atLeast(h.role, 'develop') && ready[0]?.manifest.connect)) ||
+          keepsAny(h, nodeId),
         access: describeAccess(h, nodeId, label, live),
         runtimeErrors: (opens ? builds.errors(store, nodeId) : []).map((e) => ({
           ...e,
@@ -920,7 +931,9 @@ export function createApps(deps: AppDeps) {
         actor.kind === 'agent'
           ? { id: actor.agentId, name: aina.agent(actor.agentId)?.name ?? '' }
           : { id: principalOf(actor), name: aina.user(principalOf(actor))?.name ?? '' }
-      const canWrite = !preview && gate.open(session, at.projectId, { mode: 'write', role: 'use' }).ok
+      const may = gate.open(session, at.projectId, { mode: 'write', role: 'use' })
+      // The page keeps this answer, and an agent whose tab a person has now writes again when it is back.
+      const canWrite = !preview && (may.ok || may.error.code === 'not_allowed')
       return { ...who, preview, canWrite }
     },
     /** Places in what a build says, turned back into the source's. */

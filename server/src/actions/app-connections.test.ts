@@ -5,7 +5,16 @@ import type { EnvAnswer, HeaderList } from '../backend/contract'
 import type { AppManifest } from '../core/apps'
 import type { NodeId, ProjectId } from '../core/ids'
 import { mayBeOpened } from '../programs/address'
-import { checkout, createNode, openTo, overview, publish, type ServedWorld, serveWorld } from '../testing/apps'
+import {
+  type Checkout,
+  checkout,
+  createNode,
+  openTo,
+  overview,
+  publish,
+  type ServedWorld,
+  serveWorld,
+} from '../testing/apps'
 import { type FakeService, fakeService, say } from '../testing/fake-service'
 import { cleanupTempDirs } from '../testing/tmp'
 import type { TestAgent, TestUser } from '../testing/world'
@@ -27,6 +36,8 @@ let agent: TestAgent
 let project: ProjectId
 let app: NodeId
 let declared: NonNullable<AppManifest['connect']>
+let repo: Checkout
+let folder: string
 /** Where each name leads, by test. */
 let dns: Record<string, readonly string[]>
 
@@ -42,6 +53,21 @@ const agree = async (name: string) =>
   act(ann, 'apps.agree_connection', { name, detail: (await shown(ann, name)).detail })
 const paste = async (who: TestUser, name: string, value: string) =>
   act(who, 'apps.set_connection_key', { name, detail: (await shown(who, name)).detail, value })
+
+/** The agent pushes an aina.json that connects to these, and the owner puts it live. */
+async function declare(connect: object) {
+  await publish(s.world, ann, project, app, await pushed(connect))
+}
+/** The same, not put live: what its build is called. */
+async function pushed(connect: object): Promise<string> {
+  repo.write({ [`${folder}/aina.json`]: JSON.stringify({ read: [], write: [], connect }) })
+  const said = await repo.push('連接')
+  if (said.code !== 0) throw new Error(said.out)
+  const built = await overview(s.world, ann.session, project, app)
+  const version = built.versions[0]
+  if (!version || version.live) throw new Error(JSON.stringify(built.latest))
+  return version.buildId
+}
 
 const callerOf = (person: TestUser | null, more: Partial<ConnectCaller> = {}): ConnectCaller => ({
   projectId: project,
@@ -71,6 +97,15 @@ async function read(answer: Promise<EnvAnswer>) {
 const code = async (answer: Promise<EnvAnswer>) => {
   const got = await answer
   return got.kind === 'failed' ? got.code : got.kind
+}
+
+const asDeclared = () => {
+  const url = `http://immich.test:${immich.port}`
+  return {
+    immich: { url, key: 'each', header: 'x-api-key' },
+    library: { url, key: 'project', header: 'Authorization', prefix: 'Bearer ', write: true },
+    open: { url: `http://moving.test:${immich.port}`, write: true },
+  }
 }
 
 beforeAll(async () => {
@@ -104,25 +139,9 @@ beforeAll(async () => {
     })
   }
   const url = `http://immich.test:${immich.port}`
-  const repo = await checkout(s, project, w.agentToken(agent))
-  const folder = (await overview(w, ann.session, project, app)).folder
-  repo.write({
-    [`${folder}/aina.json`]: JSON.stringify({
-      read: [],
-      write: [],
-      connect: {
-        immich: { url, key: 'each', header: 'x-api-key' },
-        library: { url, key: 'project', header: 'Authorization', prefix: 'Bearer ', write: true },
-        open: { url: `http://moving.test:${immich.port}`, write: true },
-      },
-    }),
-  })
-  const pushed = await repo.push('連接')
-  if (pushed.code !== 0) throw new Error(pushed.out)
-  const built = await overview(w, ann.session, project, app)
-  const version = built.versions[0]
-  if (!version) throw new Error(JSON.stringify(built.latest))
-  await publish(w, ann, project, app, version.buildId)
+  repo = await checkout(s, project, w.agentToken(agent))
+  folder = (await overview(w, ann.session, project, app)).folder
+  await declare(asDeclared())
   await openTo(w, ann, project, app, 'members')
   declared = {
     immich: { url, key: { of: 'each', header: 'x-api-key', prefix: '' }, write: false },
@@ -205,6 +224,30 @@ test('a key stays with the address it was pasted for, even once the owner agrees
   })
   expect(await code(call(ann, {}, { declared: { immich: moved } }))).toBe('not_connected')
   expect(other.asked).toEqual([])
+})
+
+test('a key pasted when the screen said it only reads is not used to change anything', async () => {
+  const immichAs = declared.immich
+  if (!immichAs) throw new Error('declared')
+  s.world.aina.aina.appConsents.agree({
+    nodeId: app,
+    projectId: project,
+    kind: 'connect',
+    target: 'immich',
+    detail: JSON.stringify([immichAs.url, 'each', 'x-api-key', '', true]),
+    agreedBy: ann.id,
+    at: new Date().toISOString(),
+  })
+  const writes = { declared: { immich: { ...immichAs, write: true } } }
+  expect(await code(call(ann, { method: 'POST', body: 'x' }, writes))).toBe('not_connected')
+  await read(call(ann, {}, writes))
+  expect(immich.asked.map((a) => a.method)).toEqual(['GET'])
+})
+
+test('someone outside the project is not sent with the key that is for everybody in it', async () => {
+  const outside = s.world.user('東東')
+  expect(await code(call(outside, { connection: 'library' }))).toBe('not_connected')
+  expect(immich.asked).toEqual([])
 })
 
 test('only the owner agrees and pastes the shared key, and no agent does any of it', async () => {
@@ -331,6 +374,7 @@ test('the program’s headers never replace the key or the host, and cannot turn
         ['X-Method-Override', 'DELETE'],
         ['Accept-Encoding', 'gzip'],
         ['Accept-Charset', 'utf-16'],
+        ['Accept', 'application/json; charset=utf-16, text/plain;q=0.5; Charset = "utf-16"'],
         ['Content-Length', '999'],
         ['Transfer-Encoding', 'chunked'],
         ['Proxy-Authorization', 'x'],
@@ -342,6 +386,7 @@ test('the program’s headers never replace the key or the host, and cannot turn
   expect(headers).toEqual({
     'user-agent': 'Aina',
     'x-mine': '1',
+    accept: 'application/json, text/plain;q=0.5',
     'x-api-key': annKey,
     host: `immich.test:${immich.port}`,
     connection: 'close',
@@ -410,14 +455,74 @@ test('bytes that are not the key arrive as they were', async () => {
 })
 
 test('an answer aina could not search is not handed over', async () => {
-  immich.answers((_a, socket) => say(socket, Bun.gzipSync('x'), { 'content-encoding': 'gzip' }))
-  expect(await code(call(ann))).toBe('bad_answer')
-  immich.answers((_a, socket) => say(socket, 'part', { 'content-range': 'bytes 3-6/40' }, 206))
-  expect(await code(call(ann, { headers: [['range', 'bytes=3-6']] }))).toBe('bad_answer')
-  immich.answers((_a, socket) =>
-    say(socket, 'part', { 'content-type': 'video/mp4', 'content-range': 'bytes 3-6/40' }, 206),
-  )
-  expect((await read(call(ann, { headers: [['range', 'bytes=3-6']] }))).status).toBe(206)
+  const refused: [string, Record<string, string>, number?][] = [
+    ['packed', { 'content-encoding': 'gzip' }],
+    ['a part of text', { 'content-range': 'bytes 3-6/40' }, 206],
+    ['a part of a download', { 'content-type': 'application/octet-stream', 'content-range': 'bytes 3-6/40' }, 206],
+    ['a part of a picture written as text', { 'content-type': 'image/svg+xml', 'content-range': 'bytes 3-6/40' }, 206],
+    ['a part that does not say so', { 'content-range': 'bytes 3-6/40' }],
+    ...['utf-16', 'UTF-16LE', '"utf-32"', 'utf-7', 'ibm037', 'iso-2022-jp', 'x-unheard-of'].map(
+      (charset): [string, Record<string, string>] => [charset, { 'content-type': `text/plain; Charset = ${charset}` }],
+    ),
+  ]
+  for (const [what, headers, status] of refused) {
+    immich.answers((_a, socket) => say(socket, 'part', headers, status))
+    expect([what, await code(call(ann))]).toEqual([what, 'bad_answer'])
+  }
+  for (const type of ['video/mp4', 'audio/mpeg', 'image/jpeg']) {
+    immich.answers((_a, socket) => say(socket, 'part', { 'content-type': type, 'content-range': 'bytes 3-6/40' }, 206))
+    expect((await read(call(ann, { headers: [['range', 'bytes=3-6']] }))).status).toBe(206)
+  }
+  for (const charset of ['utf-8', '"UTF-8"', 'iso-8859-1', 'big5', 'Shift_JIS', 'windows-1252']) {
+    immich.answers((_a, socket) => say(socket, 'whole', { 'content-type': `text/plain; charset=${charset}` }))
+    expect((await read(call(ann))).text).toBe('whole')
+  }
+})
+
+test('an answer packed for the way, and not said to be packed itself, is not handed over', async () => {
+  const packed = Bun.gzipSync(annKey)
+  const inPieces = Buffer.concat([
+    Buffer.from(`${packed.length.toString(16)}\r\n`),
+    packed,
+    Buffer.from('\r\n0\r\n\r\n'),
+  ])
+  for (const way of ['transfer-encoding: gzip, chunked', 'transfer-encoding: gzip\r\ntransfer-encoding: chunked']) {
+    immich.answers((_a, socket) => {
+      socket.end(
+        Buffer.concat([Buffer.from(`HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\n${way}\r\n\r\n`), inPieces]),
+      )
+    })
+    expect([way, await code(call(ann))]).toEqual([way, 'bad_answer'])
+  }
+})
+
+test('text in UTF-16 that does not say so has the key starred all the same', async () => {
+  for (const mark of ['', '\ufeff']) {
+    immich.answers((a, socket) =>
+      say(socket, Buffer.from(`${mark}you sent ${a.headers['x-api-key']}.`, 'utf16le'), {
+        'content-type': 'text/plain',
+      }),
+    )
+    const { bytes } = await read(call(ann))
+    expect(Buffer.from(bytes).toString('utf16le')).toBe(`${mark}you sent ${'*'.repeat(annKey.length)}.`)
+  }
+})
+
+test('each message of an answer that goes on arrives when it is sent, not with the next one', async () => {
+  let sendNext = () => undefined as undefined
+  immich.answers((_a, socket) => {
+    socket.write('HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n')
+    let n = 0
+    sendNext = () => void socket.write(`data: ${n++}\n\n`) as undefined
+  })
+  const got = await call(ann)
+  if (got.kind !== 'response') throw new Error(JSON.stringify(got))
+  const reader = got.body.getReader()
+  for (const n of [0, 1, 2]) {
+    sendNext()
+    expect(Buffer.from((await reader.read()).value ?? []).toString()).toBe(`data: ${n}\n\n`)
+  }
+  await reader.cancel()
 })
 
 test('an answer that breaks off is an error to whoever reads it, not a short answer', async () => {
@@ -440,6 +545,14 @@ test('a service that stops sending does not hold the program forever', async () 
   const got = await call(ann)
   if (got.kind !== 'response') throw new Error(JSON.stringify(got))
   await expect(new Response(got.body).text()).rejects.toThrow()
+})
+
+test('what is taken back while the request was out counts before anything of the answer is handed over', async () => {
+  immich.answers(async (_a, socket) => {
+    await act(bo, 'apps.remove_connection_key', { name: 'immich', whose: 'mine' })
+    say(socket, 'photos')
+  })
+  expect(await code(call(bo))).toBe('not_connected')
 })
 
 test('what is taken back while an answer comes in ends it', async () => {
@@ -489,6 +602,13 @@ test('leaving the project removes a person’s key; being disabled stops it; nei
   expect(await code(call(bo))).toBe('not_connected')
 })
 
+test('whoever leaves the project by themselves takes their key along', async () => {
+  await s.world.ok(bo.session, 'members.leave', { projectId: project })
+  s.world.grant(bo, project, 'use', ann)
+  expect((await shown(bo, 'immich')).yourKey).toBe('none')
+  expect(await code(call(bo))).toBe('not_connected')
+})
+
 test('an archived project calls nothing, and calls again once it is taken out', async () => {
   await s.world.ok(ann.session, 'projects.retire', { projectId: project })
   expect(await code(call(ann))).toBe('not_connected')
@@ -504,6 +624,144 @@ test('a project that changes hands loses its consent and its shared key; each pe
   expect(await code(call(cy, { connection: 'library' }))).toBe('not_connected')
   expect((await shown(ann, 'immich')).yourKey).toBe('set')
   await s.world.ok(cy.session, 'members.transfer', { projectId: project, userId: ann.id })
+})
+
+const moved = () => ({
+  ...asDeclared(),
+  immich: { url: `http://other.test:${other.port}`, key: 'each', header: 'x-api-key' },
+  library: { ...asDeclared().library, url: `http://other.test:${other.port}` },
+})
+
+test('an address the agent changed is shown beside the one it was, and no key goes there until it is pasted again', async () => {
+  const [from, to] = [`http://immich.test:${immich.port}`, `http://other.test:${other.port}`]
+  await declare(moved())
+  const now = {
+    declared: { immich: { url: to, key: { of: 'each', header: 'x-api-key', prefix: '' }, write: false } },
+  } as const
+  // Before the owner agrees: what was agreed to last, to the owner and to everybody else.
+  for (const who of [ann, bo]) {
+    expect(await shown(who, 'immich')).toMatchObject({
+      url: to,
+      agreed: false,
+      agreedBefore: { url: from, write: false },
+      yourKey: 'stale',
+      keyWasFor: from,
+    })
+  }
+  expect(await shown(cy, 'immich')).toMatchObject({ yourKey: 'none', keyWasFor: null })
+  expect(await code(call(ann, {}, now))).toBe('not_agreed')
+  // And after: agreeing does not send a key there that was pasted for another address.
+  await agree('immich')
+  await agree('library')
+  for (const who of [ann, bo]) {
+    expect(await shown(who, 'immich')).toMatchObject({
+      agreed: true,
+      agreedBefore: null,
+      yourKey: 'stale',
+      keyWasFor: from,
+    })
+    expect(await code(call(who, {}, now))).toBe('not_connected')
+  }
+  expect(await shown(ann, 'library')).toMatchObject({ sharedKey: 'stale', keyWasFor: from })
+  expect(other.asked).toEqual([])
+  await paste(bo, 'immich', boKey)
+  expect(await shown(bo, 'immich')).toMatchObject({ yourKey: 'set', keyWasFor: null })
+  await read(call(bo, {}, now))
+  expect(other.asked.map((a) => a.headers['x-api-key'])).toEqual([boKey])
+  await declare(asDeclared())
+})
+
+test('a key pasted for one address is refused when the declaration changed since the screen was read', async () => {
+  const { detail } = await shown(bo, 'immich')
+  await declare(moved())
+  const input = { projectId: project, nodeId: app, name: 'immich', detail, value: boKey }
+  expect(await s.world.invoke(bo.session, 'apps.set_connection_key', input)).toMatchObject({ ok: false })
+  await declare(asDeclared())
+})
+
+test('keys and consent for what is no longer declared are listed to whoever gave them, and can be taken back', async () => {
+  type Kept = { kept: string; name: string; url: string; liveUses: boolean }[]
+  const kept = async (who: TestUser) => (await act<{ kept: Kept }>(who, 'apps.connections')).kept
+  const connects = async (who: TestUser) => (await overview(s.world, who.session, project, app)).connects
+  const url = `http://immich.test:${immich.port}`
+  expect(await kept(ann)).toEqual([])
+  // Declared as something else, a key of the other kind is left over, too.
+  await declare({ library: { url, key: 'each', header: 'x-api-key' } })
+  const mine = { kept: 'mine', name: 'immich', url, liveUses: false }
+  expect(await kept(ann)).toEqual([
+    mine,
+    { kept: 'shared', name: 'library', url, liveUses: false },
+    { kept: 'consent', name: 'immich', url, liveUses: false },
+    { kept: 'consent', name: 'open', url: `http://moving.test:${immich.port}`, liveUses: false },
+  ])
+  expect(await kept(bo)).toEqual([mine])
+  expect(await kept(cy)).toEqual([])
+  // Nobody but the owner and those who develop it may open the app, and it connects to nothing: a member still can.
+  await declare({})
+  await openTo(s.world, ann, project, app, 'private')
+  expect([await connects(bo), await connects(cy)]).toEqual([true, false])
+  await act(bo, 'apps.remove_connection_key', { name: 'immich', whose: 'mine' })
+  expect([await kept(bo), await connects(bo)]).toEqual([[], false])
+  await act(ann, 'apps.remove_connection_key', { name: 'immich', whose: 'mine' })
+  await act(ann, 'apps.remove_connection_key', { name: 'library', whose: 'shared' })
+  for (const name of ['immich', 'library', 'open']) await act(ann, 'apps.withdraw_connection', { name })
+  expect([await kept(ann), await connects(ann)]).toEqual([[], false])
+  // Declared again, it has to be agreed to and pasted again.
+  await declare(asDeclared())
+  await openTo(s.world, ann, project, app, 'members')
+  expect(await shown(bo, 'immich')).toMatchObject({ agreed: false, yourKey: 'none' })
+})
+
+test('a key the live version still uses is not listed as one that nothing uses', async () => {
+  const url = `http://immich.test:${immich.port}`
+  // Each declared the other way round, and not put live yet.
+  const build = await pushed({
+    immich: { url, key: 'project', header: 'x-api-key' },
+    library: { url, key: 'each', header: 'Authorization', prefix: 'Bearer ', write: true },
+  })
+  const mine = { kept: 'mine' as const, name: 'immich', url, liveUses: true }
+  const shared = { kept: 'shared' as const, name: 'library', url, liveUses: true }
+  expect((await act(ann, 'apps.connections')).kept).toEqual([mine, shared])
+  // A member is shown the live version, where his key is in its place.
+  expect((await act(bo, 'apps.connections')).kept).toEqual([])
+  await read(call(bo, { connection: 'library' }))
+  // Once the owner agrees to the new one, the live version cannot connect with the key any more.
+  await agree('library')
+  expect((await act(ann, 'apps.connections')).kept).toEqual([mine, { ...shared, liveUses: false }])
+  expect(await code(call(bo, { connection: 'library' }))).toBe('not_agreed')
+  await publish(s.world, ann, project, app, build)
+  expect((await act(bo, 'apps.connections')).kept).toEqual([{ ...mine, liveUses: false }])
+  await declare(asDeclared())
+})
+
+test('deleting the project ends what is on its way out for it', async () => {
+  const w = s.world
+  const name = '要刪掉的'
+  const gone = await w.createProject(ann, name)
+  const node = await createNode(w, ann.session, gone, 'app', '相簿')
+  const url = `http://moving.test:${immich.port}`
+  w.aina.aina.appConsents.agree({
+    ...{ nodeId: node, projectId: gone, kind: 'connect', target: 'open', agreedBy: ann.id },
+    detail: JSON.stringify([url, null, null, null, false]),
+    at: new Date().toISOString(),
+  })
+  const arrived = Promise.withResolvers<void>()
+  const closed = Promise.withResolvers<void>()
+  // It never answers.
+  immich.answers((_a, socket) => {
+    socket.on('close', () => closed.resolve())
+    arrived.resolve()
+  })
+  const open = { connection: 'open' }
+  const sent = code(
+    call(ann, open, { projectId: gone, app: node, declared: { open: { url, key: null, write: false } } }),
+  )
+  await arrived.promise
+  await w.ok(ann.session, 'projects.retire', { projectId: gone })
+  await w.ok(ann.session, 'projects.delete', { projectId: gone, name })
+  const late = Bun.sleep(5_000).then(() => 'still waiting')
+  expect(await Promise.race([sent, late])).toBe('broken')
+  await closed.promise
 })
 
 test('deleting the app deletes its keys, and restoring it asks again', async () => {
