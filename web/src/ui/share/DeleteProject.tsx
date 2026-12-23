@@ -1,4 +1,4 @@
-import { Button } from '@aina/ui'
+import { Button, Field, Form, Inline, Input } from '@aina/ui'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -7,7 +7,7 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
 } from '@ui-sdk/react/alert-dialog'
-import { type FormEvent, useId, useState } from 'react'
+import { useState } from 'react'
 import { isNameOf } from '../../../../server/src/core/lifecycle'
 import { api } from '../../api/client'
 import type { Project } from '../../domain'
@@ -15,25 +15,33 @@ import { notify, reportFailure } from '../../state/feedback'
 import { navigate } from '../../state/router'
 import { workspace } from '../../state/workspace'
 import { text } from '../../text'
+import { SettingRow } from '../parts'
+import { changeLifecycle } from '../sidebar/RowMenu'
 
 /** Last in the project's settings, for its owner. Only an archived project can go, and only by its name. */
 export function DeleteProject({ project, onDeleted }: { project: Project; onDeleted: () => void }) {
-  const id = useId()
   const [open, setOpen] = useState(false)
+  const [archiving, setArchiving] = useState(false)
   const archived = project.lifecycle === 'retired'
+  const press = async () => {
+    if (archived) return setOpen(true)
+    setArchiving(true)
+    await changeLifecycle(project, 'retired')
+    setArchiving(false)
+  }
+  const label = archived ? text.share.deleteOpen : text.projectMenu.retire
   return (
-    <section className="share-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`} className="share-title">
-        {text.share.deleteTitle}
-      </h2>
-      <div className="share-delete">
-        <p className="aina-hint">{archived ? text.share.deleteLead : text.share.deleteArchiveFirst}</p>
-        {archived ? (
-          <Button small danger onClick={() => setOpen(true)}>
-            {text.share.deleteOpen}
+    <>
+      <SettingRow
+        title={text.share.deleteTitle}
+        hint={archived ? text.share.deleteLead : text.share.deleteArchiveFirst}
+      >
+        {(tied) => (
+          <Button {...tied} aria-label={label} danger={archived} busy={archiving} onClick={() => void press()}>
+            {label}
           </Button>
-        ) : null}
-      </div>
+        )}
+      </SettingRow>
       <AlertDialog open={open} onOpenChange={setOpen}>
         <AlertDialogBackdrop className="aina-backdrop" />
         <AlertDialogContent className="aina-dialog" initialFocus="input">
@@ -47,26 +55,24 @@ export function DeleteProject({ project, onDeleted }: { project: Project; onDele
           <TypeName project={project} onDeleted={onDeleted} />
         </AlertDialogContent>
       </AlertDialog>
-    </section>
+    </>
   )
 }
 
 function TypeName({ project, onDeleted }: { project: Project; onDeleted: () => void }) {
-  const id = useId()
   const [wrong, setWrong] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  const submit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const input = e.currentTarget.elements.namedItem('name') as HTMLInputElement
-    if (!isNameOf(input.value, project.name)) {
+  const submit = async (form: FormData, formEl: HTMLFormElement) => {
+    const name = String(form.get('name') ?? '')
+    if (!isNameOf(name, project.name)) {
       setWrong(true)
-      input.focus()
+      formEl.querySelector<HTMLInputElement>('[name=name]')?.focus()
       return
     }
     setBusy(true)
     try {
-      await api.call('projects.delete', { projectId: project.id, name: input.value })
+      await api.call('projects.delete', { projectId: project.id, name })
       onDeleted()
       navigate({ name: 'home' }, { replace: true })
       notify(text.share.deleted(project.name), { type: 'success' })
@@ -78,36 +84,26 @@ function TypeName({ project, onDeleted }: { project: Project; onDeleted: () => v
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} noValidate>
-      <div className="aina-field">
-        <label className="aina-label" htmlFor={id}>
-          {text.share.deleteType(project.name)}
-        </label>
-        <input
-          className="aina-input"
-          id={id}
+    <Form onSubmit={submit} noValidate>
+      <Field label={text.share.deleteType(project.name)} error={wrong ? text.share.deleteMismatch : null}>
+        <Input
           name="name"
           autoComplete="off"
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
           required
-          aria-invalid={wrong || undefined}
-          aria-describedby={`${id}-wrong`}
           onChange={() => setWrong(false)}
         />
-        <p className="aina-error" id={`${id}-wrong`} role="alert">
-          {wrong ? text.share.deleteMismatch : null}
-        </p>
-      </div>
-      <div className="aina-inline" data-end="">
+      </Field>
+      <Inline end>
         <AlertDialogClose className="aina-button" disabled={busy}>
           {text.share.cancel}
         </AlertDialogClose>
-        <Button type="submit" danger disabled={busy}>
+        <Button type="submit" variant="primary" danger disabled={busy}>
           {busy ? text.share.deleting : text.share.deleteConfirm}
         </Button>
-      </div>
-    </form>
+      </Inline>
+    </Form>
   )
 }

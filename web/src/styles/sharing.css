@@ -1,47 +1,299 @@
 /* Sharing, agents and tokens. Loaded with the components that use it. */
 
-.share-dialog {
+.share {
   display: grid;
-  gap: 18px;
-  overscroll-behavior: contain;
+  grid-template-columns: minmax(0, 1fr);
 
-  & > .aina-dialog-description {
-    margin: -12px 0 0;
+  & > .setting-row,
+  & > .share-links {
+    border-top: 1px solid var(--aina-line);
+  }
+
+  & > .setting-row {
+    padding-block: 14px;
   }
 }
 
-.share-head {
+/* The name and the role are one thing to fill in, so they stand in one box. */
+
+.share-add {
+  gap: 6px;
+  padding-bottom: 14px;
+
+  & > .aina-error:empty {
+    display: none;
+  }
+}
+
+.share-add-row {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
+}
 
-  & .aina-icon-button {
-    margin: -4px -6px 0 0;
+.share-add-box {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--aina-line-control);
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper);
+  transition: border-color 120ms ease-out;
+
+  &:has(> input:focus-visible) {
+    border-color: var(--aina-accent);
+    box-shadow: 0 0 0 3px var(--aina-accent-soft);
+  }
+
+  &[data-wrong],
+  &[data-wrong]:has(> input:focus-visible) {
+    border-color: var(--aina-danger);
+  }
+
+  & > input {
+    flex: 1;
+    min-width: 0;
+    padding: 0 0 0 12px;
+    border: 0;
+    outline: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: var(--aina-text-control);
+
+    &::placeholder {
+      color: var(--aina-ink-muted);
+      opacity: 1;
+    }
+
+    &::-webkit-calendar-picker-indicator {
+      display: none !important;
+    }
+
+    @media (pointer: coarse) {
+      font-size: 16px;
+    }
   }
 }
 
-.share-section {
-  display: grid;
-  gap: 8px;
-  padding-top: 14px;
+/* People, and under each the agents they bring. */
+
+.share-people,
+.share-agents,
+.link-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.share-person {
+  padding-block: 10px;
   border-top: 1px solid var(--aina-line);
 }
 
-.share-title {
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.share-delete {
+.share-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
+  min-height: 48px;
+}
 
-  & .aina-button {
-    flex: none;
+.share-words {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.share-name {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.share-about {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--aina-ink-muted);
+}
+
+.share-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.share-role {
+  padding-inline: 8px;
+  font-size: 14px;
+  color: var(--aina-ink-muted);
+}
+
+/* From the middle of the person's picture to each agent's. */
+.share-agents {
+  padding-inline-start: 48px;
+
+  & > li {
+    position: relative;
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset-block: -6px 50%;
+      inset-inline-start: -31px;
+      width: 23px;
+      border: solid var(--aina-line-strong);
+      border-width: 0 0 1px 1px;
+      border-end-start-radius: 12px;
+    }
+
+    & + li::before {
+      top: -50%;
+    }
   }
+}
+
+.share-mine {
+  padding: 8px 0 4px 48px;
+}
+
+.share-note {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--aina-ink-muted);
+}
+
+.access-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  & > legend {
+    float: left;
+    grid-row: 1;
+    padding: 0;
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  & > p {
+    grid-column: 1 / -1;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--aina-ink-muted);
+  }
+}
+
+.access-options {
+  display: flex;
+  grid-row: 1;
+  grid-column: 2;
+  padding: 3px;
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper-side);
+
+  & > label {
+    position: relative;
+    display: grid;
+    flex: 1;
+    place-items: center;
+    min-height: 30px;
+    padding-inline: 12px;
+    border-radius: 6px;
+    font-size: 14px;
+    color: var(--aina-ink-muted);
+    white-space: nowrap;
+    cursor: pointer;
+
+    @media (pointer: coarse) {
+      min-height: 40px;
+    }
+  }
+
+  & > label:hover {
+    color: var(--aina-ink);
+  }
+
+  & > label:has(:checked) {
+    background: var(--aina-paper-raised);
+    box-shadow: 0 0 0 1px var(--aina-line-strong);
+    font-weight: 500;
+    color: var(--aina-ink);
+  }
+
+  & > label:has(:focus-visible) {
+    outline: 2px solid var(--aina-accent);
+    outline-offset: 1px;
+  }
+
+  & input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  @media (forced-colors: active) {
+    & > label:has(:checked) {
+      outline: 2px solid Highlight;
+    }
+  }
+}
+
+/* What a role is shows as words; the box is there once the pointer or the keys are on it. */
+.aina-select.role-select {
+  flex: none;
+  width: auto;
+  min-width: 0;
+  min-height: 36px;
+  padding-inline-start: 8px;
+  border-color: transparent;
+  background-color: transparent;
+  font-size: 14px;
+  color: var(--aina-ink-muted);
+
+  &:hover {
+    background-color: var(--aina-hover);
+    color: var(--aina-ink);
+  }
+
+  @media (pointer: coarse) {
+    min-height: 44px;
+  }
+
+  /* Only the list Aina draws has room for it; the closed box and the system's list show the name. */
+  & option::after {
+    content: attr(data-hint);
+    font-size: 13px;
+    color: var(--aina-ink-muted);
+  }
+}
+
+.share-project {
+  display: flex;
+  flex: 0 1 320px;
+  gap: 6px;
+  min-width: 0;
+
+  & > .aina-input {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.share-foot {
+  margin: 0 calc(-1 * var(--aina-pad)) calc(-1 * var(--aina-pad));
+  padding: 14px var(--aina-pad);
+  border-top: 1px solid var(--aina-line);
+  font-size: 13px;
+  color: var(--aina-ink-muted);
 }
 
 .delete-list {
@@ -52,69 +304,32 @@
   list-style: disc;
 }
 
-.role-select {
-  width: auto;
-  max-width: 100%;
-  min-width: 0;
-  flex: 0 1 auto;
-}
-
-/* A select the browser lets us style is as wide as what it shows, not its longest choice. */
-@media (pointer: fine) {
-  .role-select {
-    width: 240px;
-  }
-}
-
-.share-add {
-  display: grid;
-  gap: 6px;
-  margin-top: 4px;
-  padding: 12px;
-  border-radius: var(--aina-radius-m);
-  background: var(--aina-paper-side);
-}
-
-.share-add-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-
-  & > .aina-input:first-child {
-    flex: 1 1 160px;
-    min-width: 0;
-  }
-
-  & > .aina-select {
-    flex: 1 1 140px;
-    width: auto;
-    min-width: 0;
-  }
-}
-
-.share-settings {
-  display: grid;
-  grid-template-columns: 56px 1fr auto;
-  align-items: end;
-  gap: 6px 8px;
-}
-
-/* As high as the field between them, which grows on touch. */
-.share-settings .aina-button {
-  min-height: 38px;
-
-  @media (pointer: coarse) {
-    min-height: 44px;
-  }
-}
-
 @media (max-width: 480px) {
-  .share-settings {
-    grid-template-columns: 56px 1fr;
+  .share-person:has(.share-mine) .share-agents,
+  .share-agents {
+    padding-inline-start: 44px;
+  }
 
-    & > .aina-button {
-      grid-column: 1 / -1;
-      justify-self: start;
+  .share-mine {
+    padding-inline-start: 0;
+  }
+
+  .access-choice {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .access-options {
+    grid-row: 2;
+    grid-column: 1;
+    margin-block: 4px;
+  }
+
+  .setting-row:has(> .share-project) {
+    flex-direction: column;
+    align-items: stretch;
+
+    & > .share-project {
+      flex: none;
     }
   }
 }
@@ -207,33 +422,34 @@ textarea.aina-input.mono {
   }
 }
 
-.share-section .item-main {
-  flex-basis: 140px;
-}
-
 /* View links */
 
-.link-dialog {
-  width: min(520px, calc(100vw - 24px));
+.page-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
 }
 
 .link-also {
-  display: block;
-  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--aina-ink-muted);
+}
+
+.share-links > .setting-row {
+  padding-block: 14px;
 }
 
 .link-list {
   display: grid;
-  gap: 14px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  gap: 12px;
+  padding-bottom: 14px;
 }
 
 .link-item {
   display: grid;
-  gap: 6px;
-  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
 }
 
 .link-head {
@@ -243,20 +459,12 @@ textarea.aina-input.mono {
 }
 
 .link-name {
-  display: flex;
   flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 6px;
   min-width: 0;
+  font-size: 14px;
   overflow-wrap: anywhere;
 }
 
-.link-close {
+.page-link .link-close {
   margin-inline-end: auto;
-}
-
-.link-create {
-  justify-self: start;
-  margin-top: 4px;
 }

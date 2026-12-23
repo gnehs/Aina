@@ -1,5 +1,5 @@
-import { Button } from '@aina/ui'
-import { type FormEvent, useCallback, useEffect, useState } from 'react'
+import { Badge, Button, Checkbox, ConfirmDialog, Dialog, DialogClose, Form, Inline } from '@aina/ui'
+import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import type { NodeId, Project, ProjectId } from '../../domain'
@@ -7,7 +7,8 @@ import { notify, reportFailure } from '../../state/feedback'
 import { workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { NodeIcon, ProjectIcon } from '../icons'
-import { Confirm, CopyField } from './parts'
+import { SettingRow, Waiting } from '../parts'
+import { CopyField } from './parts'
 
 type ViewLink = Output<'links.list'>['links'][number]
 const t = text.links
@@ -37,9 +38,10 @@ export function useViewLinks(projectId: ProjectId, open: boolean) {
     links,
     busy,
     async create(nodeId: NodeId | null, library: boolean) {
-      if (!(await run(() => api.call('links.open', { projectId, nodeId, library })))) return
+      if (!(await run(() => api.call('links.open', { projectId, nodeId, library })))) return false
       // A draft whose owner gives it to others is no longer one.
       await workspace.refreshProjects()
+      return true
     },
     async close(link: ViewLink) {
       if (!(await run(() => api.call('links.close', { projectId, linkId: link.id })))) return
@@ -50,40 +52,28 @@ export function useViewLinks(projectId: ProjectId, open: boolean) {
 type ViewLinks = ReturnType<typeof useViewLinks>
 
 /** Closing is for good, so it is asked about first. */
-export function CloseLink({
-  link,
-  name,
-  on,
-  className,
-}: {
-  link: ViewLink
-  name: string
-  on: ViewLinks
-  className: string
-}) {
+export function CloseLink({ link, name, on }: { link: ViewLink; name: string; on: ViewLinks }) {
   const [asking, setAsking] = useState(false)
   return (
     <>
-      <button
-        type="button"
-        className={className}
+      <Button
+        variant="ghost"
+        danger
+        className="link-close"
         disabled={on.busy}
         aria-label={t.closeOf(name)}
         onClick={() => setAsking(true)}
       >
         {t.close}
-      </button>
-      <Confirm
+      </Button>
+      <ConfirmDialog
         open={asking}
+        onOpenChange={setAsking}
         title={t.closeTitle(name)}
-        body={t.closeBody}
+        description={t.closeBody}
         confirm={t.close}
         danger
-        onConfirm={() => {
-          setAsking(false)
-          void on.close(link)
-        }}
-        onClose={() => setAsking(false)}
+        onConfirm={() => void on.close(link)}
       />
     </>
   )
@@ -95,17 +85,12 @@ function LinkItem({ link, on }: { link: ViewLink; on: ViewLinks }) {
   return (
     <li className="link-item">
       <div className="link-head">
-        <span className="item-icon" aria-hidden="true">
-          {page ? <NodeIcon kind={page.kind} icon={page.icon} /> : <ProjectIcon project={{ icon: null }} />}
-        </span>
+        {page ? <NodeIcon kind={page.kind} icon={page.icon} /> : <ProjectIcon project={{ icon: null }} />}
         <span className="link-name">
-          {name}
-          {link.library ? <span className="badge muted">{t.withLibrary}</span> : null}
+          {name} {link.library ? <Badge>{t.withLibrary}</Badge> : null}
         </span>
-        <CloseLink link={link} name={name} on={on} className="aina-button" data-small="" data-danger="" />
+        <CloseLink link={link} name={name} on={on} />
       </div>
-      {page ? null : <p className="aina-hint">{t.projectShows}</p>}
-      {link.library ? <p className="aina-hint">{t.libraryShows}</p> : null}
       <CopyField label={t.urlOf(name)} value={link.url} copyLabel={t.copy} labelled />
     </li>
   )
@@ -114,47 +99,45 @@ function LinkItem({ link, on }: { link: ViewLink; on: ViewLinks }) {
 /** In the project's sharing: every link that is open, and a way to make one of the whole project. */
 export function ProjectLinks({ project, open }: { project: Project; open: boolean }) {
   const on = useViewLinks(project.id, open)
-  const [library, setLibrary] = useState(false)
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    void on.create(null, library)
+  const [making, setMaking] = useState(false)
+  const create = async (form: FormData) => {
+    if (await on.create(null, form.get('library') === 'on')) setMaking(false)
   }
+  const whole = on.links?.some((l) => l.nodeId === null) ?? true
   return (
-    <section className="share-section" aria-labelledby="share-links">
-      <h2 id="share-links" className="share-title">
-        {t.title}
-      </h2>
-      <p className="aina-hint">{t.lead}</p>
-      <p className="aina-hint">{t.also}</p>
-      {on.links === null ? (
-        <p className="muted">{t.loading}</p>
-      ) : (
-        <>
-          {on.links.length ? (
-            <ul className="link-list" aria-label={t.title}>
-              {on.links.map((l) => (
-                <LinkItem key={l.id} link={l} on={on} />
-              ))}
-            </ul>
-          ) : null}
-          {on.links.some((l) => l.nodeId === null) ? null : (
-            <form className="share-add" onSubmit={submit}>
-              <h3 className="aina-label">{t.projectTitle}</h3>
-              <p className="aina-hint">{t.projectShows}</p>
-              <label className="check-row">
-                <input type="checkbox" checked={library} onChange={(e) => setLibrary(e.currentTarget.checked)} />
-                <span>
-                  {t.library}
-                  <small className="aina-hint">{t.libraryHint}</small>
-                </span>
-              </label>
-              <Button type="submit" className="link-create" variant="primary" disabled={on.busy}>
-                {t.create}
-              </Button>
-            </form>
-          )}
-        </>
-      )}
+    <section className="share-links" aria-label={t.title}>
+      <SettingRow title={t.title} hint={t.lead}>
+        {(tied) =>
+          on.links === null ? (
+            <Waiting />
+          ) : whole ? null : (
+            <Button {...tied} aria-label={t.create} onClick={() => setMaking(true)}>
+              {t.create}
+            </Button>
+          )
+        }
+      </SettingRow>
+      {on.links?.length ? (
+        <ul className="link-list" aria-label={t.title}>
+          {on.links.map((l) => (
+            <LinkItem key={l.id} link={l} on={on} />
+          ))}
+        </ul>
+      ) : null}
+      <Dialog title={t.projectTitle} description={t.projectShows} open={making} onOpenChange={setMaking}>
+        <Form onSubmit={create}>
+          <p className="link-also">{t.also}</p>
+          <Checkbox name="library" hint={t.libraryHint}>
+            {t.library}
+          </Checkbox>
+          <Inline end>
+            <DialogClose>{text.share.cancel}</DialogClose>
+            <Button type="submit" variant="primary" disabled={on.busy}>
+              {t.create}
+            </Button>
+          </Inline>
+        </Form>
+      </Dialog>
     </section>
   )
 }
