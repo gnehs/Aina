@@ -57,7 +57,7 @@ export async function setup(site: SiteOptions = {}) {
   })
   const ann = w.user('小安', { admin: true })
   const projectId = await w.createProject(ann)
-  const agent = w.agent(ann, '小幫手', { grants: [{ project: projectId, role: 'develop' }] })
+  const agent = w.agent(ann, '小幫手')
   const bot = w.agentSession(agent)
   const reason = (s: Session) => (s.actor.kind === 'agent' ? { reason: '測試' } : {})
 

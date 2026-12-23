@@ -138,6 +138,37 @@ test('kinds contribute their own migration sets to data.db', () => {
   expect(loadMigrations(root, 'project').map((m) => `${m.set}#${m.version}`)).toEqual(['project#1', 'project.doc#1'])
 })
 
+test('an Aina that let agents in one by one comes out with the default for all, and keeps people and pauses', () => {
+  const db = openDb(join(tempDir(), 'aina.db'))
+  const [init, ...rest] = loadMigrations(srcRoot, 'aina')
+  migrate(db, init ? [init] : [], () => 'unused')
+  db.exec(`
+    INSERT INTO users (id, username, name, created_at) VALUES ('usr_a', 'ann', '小安', 'T'), ('usr_b', 'bo', '小博', 'T');
+    INSERT INTO agents (id, owner_id, name, can_create_projects, created_at)
+      VALUES ('agt_in', 'usr_a', '進得來', 0, 'T'), ('agt_out', 'usr_b', '移出的', 1, 'T'), ('agt_none', 'usr_a', '沒授權', 0, 'T');
+    INSERT INTO projects (id, name, owner_id, lifecycle, created_at) VALUES ('prj_x', '旅行', 'usr_a', 'active', 'T');
+    INSERT INTO grants (subject_kind, subject_id, project_id, role, granted_by, created_at, browser, terminal_paused)
+      VALUES ('user', 'usr_b', 'prj_x', 'use', 'user:usr_a', 'T', NULL, 0),
+             ('agent', 'agt_in', 'prj_x', 'view', 'user:usr_a', 'T', 'human', 1),
+             ('agent', 'agt_none', 'prj_x', 'use', 'user:usr_a', 'T', 'on', 0);
+    INSERT INTO agent_blocks (agent_id, project_id, blocked_by, created_at) VALUES ('agt_out', 'prj_x', 'user:usr_a', 'T');
+  `)
+  migrate(db, loadMigrations(srcRoot, 'aina'), () => 'unused')
+  expect(rest.length).toBeGreaterThan(0)
+  expect(db.all('SELECT * FROM agent_access')).toEqual([])
+  expect(db.all('SELECT DISTINCT can_create_projects, can_browse FROM agents')).toEqual([
+    { can_create_projects: 1, can_browse: 1 },
+  ])
+  expect(db.all('SELECT user_id, project_id, role, granted_by, seen_at FROM members')).toEqual([
+    { user_id: 'usr_b', project_id: 'prj_x', role: 'use', granted_by: 'user:usr_a', seen_at: null },
+  ])
+  expect(db.all('SELECT * FROM agent_controls')).toEqual([
+    { agent_id: 'agt_in', project_id: 'prj_x', browser: 'human', terminal_paused: 1 },
+  ])
+  expect(db.all('PRAGMA foreign_key_check')).toEqual([])
+  db.close()
+})
+
 test('schema.sql in docs is what the migrations produce', () => {
   expect(existsSync(schemaDocPath(srcRoot))).toBe(true)
   expect(readFileSync(schemaDocPath(srcRoot), 'utf8')).toBe(renderSchemaDoc(srcRoot))

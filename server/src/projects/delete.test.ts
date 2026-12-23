@@ -142,7 +142,7 @@ async function full(s: ReturnType<typeof serveWorld>, ann: TestUser, bob: TestUs
   const { aina, paths } = w.aina
   const project = await w.createProject(ann, projectName)
   w.grant(bob, project, 'develop', ann)
-  const agent = w.agent(ann, '小幫手', { grants: [{ project, role: 'develop' }] })
+  const agent = w.agent(ann, '小幫手')
   const token = w.agentToken(agent, { projects: [project] })
   await createNode(w, ann.session, project, 'doc', `${mark} 文件`)
 
@@ -206,7 +206,8 @@ async function full(s: ReturnType<typeof serveWorld>, ann: TestUser, bob: TestUs
   w.aina.automation.tick()
   await w.aina.automation.idle()
   await w.ok(ann.session, 'automation.pause_all', { projectId: project, paused: true })
-  aina.blockAgent(w.agent(bob, '別人的').id, project, `user:${ann.id}`)
+  await w.ok(ann.session, 'members.set_agent_access', { projectId: project, access: 'read' })
+  aina.terminal.setPaused(agent.id, project, true)
   return {
     project,
     agent,
@@ -299,7 +300,7 @@ describe('who may', () => {
     const [ann, bob, admin] = [w.user('小安'), w.user('阿寶'), w.user('管理員', { admin: true })]
     const project = await w.createProject(ann, projectName)
     w.grant(bob, project, 'develop', ann)
-    const agent = w.agentSession(w.agent(ann, '小幫手', { grants: [{ project, role: 'develop' }] }))
+    const agent = w.agentSession(w.agent(ann, '小幫手'))
     await archive(w, ann, project)
     for (const session of [admin.session, agent]) {
       const missing = await w.invoke(session, 'projects.delete', { projectId: w.unknownProjectId(), name: projectName })
@@ -564,7 +565,7 @@ describe('busy when it is deleted', () => {
 
   test('a push half way is cut off', async () => {
     const { s, w, ann, project } = await busy()
-    const token = w.agentToken(w.agent(ann, '小幫手', { grants: [{ project, role: 'develop' }] }))
+    const token = w.agentToken(w.agent(ann, '小幫手'))
     const slow = hangingAfter('0000')
     const sent = w.aina.http().request(`${s.site}/git/${project}.git/git-receive-pack`, {
       method: 'POST',

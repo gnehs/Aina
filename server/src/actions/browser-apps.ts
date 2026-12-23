@@ -10,11 +10,11 @@ import type { ProfileKey } from '../browser/protocol'
 import type { Grantee, Session } from '../core/actor'
 import { appPageAt } from '../core/app-tab'
 import type { AppPlace } from '../core/apps'
+import type { BrowserState } from '../core/browse'
 import { fail } from '../core/errors'
 import type { AgentId, BuildId, NodeId, ProjectId } from '../core/ids'
 import { text } from '../core/text'
 import type { Handle } from '../gate/gate'
-import type { AinaDb } from '../store/aina-db'
 
 const maxAnswerBytes = 32 * 1024 * 1024
 
@@ -43,7 +43,8 @@ type Visit = {
 }
 
 export type AppTabDeps = {
-  readonly aina: AinaDb
+  /** Who works the agent's tabs, null once it may not use the browser here (browser.ts). */
+  readonly browsing: (agentId: AgentId, projectId: ProjectId) => BrowserState | null
   readonly resume: (grantee: Grantee) => Session | null
   readonly apps: Pick<Apps, 'project' | 'web'>
   readonly tryOut: (
@@ -71,7 +72,7 @@ async function bytesOf(response: Response, max: number): Promise<Buffer | null> 
 }
 
 export function createAppTabs(deps: AppTabDeps) {
-  const { aina, apps } = deps
+  const { apps } = deps
   const visits = new Map<string, Visit>()
 
   return {
@@ -115,7 +116,7 @@ export function createAppTabs(deps: AppTabDeps) {
     ): Promise<{ head: AppAnswer; body: Buffer } | null> {
       const v = visits.get(ticket)
       if (!v || v.profile !== profile) return null
-      const state = aina.browserState(v.agentId, v.projectId)
+      const state = deps.browsing(v.agentId, v.projectId)
       const session = state === null ? null : deps.resume(v.grantee)
       const { response, build } = await deps.tryOut(
         // While the person is in control nothing may be written in the agent's name, and a paused agent rests.

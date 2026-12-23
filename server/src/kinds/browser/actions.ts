@@ -350,16 +350,6 @@ export const browserOverview = defineAction({
   run: (ctx) => ctx.services.browser.overview(ctx.session),
 })
 
-export const setAgentBrowser = defineAction({
-  ...account,
-  name: 'agents.set_browser',
-  summary: said.setAllowed,
-  mutates: true,
-  input: z.object({ agentId: AgentIdSchema, projectId: ProjectIdSchema, allowed: z.boolean() }),
-  example: { agentId: exampleAgent, projectId: exampleProject, allowed: true },
-  run: (ctx, input) => ctx.services.browser.setAllowed(ctx.session, input),
-})
-
 export const browserStatus = defineAction({
   ...account,
   name: 'admin.browser',

@@ -29,7 +29,7 @@ import { Picture } from '../core/picture'
 import { type Refusal, readSite, siteCovers } from '../core/reach'
 import type { GivenSettings } from '../core/settings'
 import { text } from '../core/text'
-import type { Gate, Handle, Mode } from '../gate/gate'
+import { anyToken, type Gate, type Handle, type Mode } from '../gate/gate'
 import type { Told } from '../programs/config'
 import { isGone } from '../programs/link'
 import { ProgramFailure } from '../programs/wire'
@@ -687,23 +687,13 @@ export function createTerminal(deps: TerminalDeps) {
         otherShells: runningOf(desk).filter((c) => c.info.kind === 'shell' && c.tag.user !== userId).length,
         usage: desk.usage,
         limits: known?.limits ?? null,
-        agents: aina.agentGrants(desk.projectId).flatMap(({ agent }) =>
-          gate.holds(
-            { kind: 'agent', agentId: agent.id, owner: agent.owner, tokenProjects: 'all' },
-            desk.projectId,
-            'develop',
-          )
-            ? [
-                {
-                  agentId: agent.id,
-                  name: agent.name,
-                  owner: agent.owner === userId ? null : (aina.user(agent.owner)?.name ?? ''),
-                  paused: aina.terminal.paused(agent.id, desk.projectId),
-                  mayPause: owner || agent.owner === userId,
-                },
-              ]
-            : [],
-        ),
+        agents: gate.agentsIn(desk.projectId, 'develop').map((agent) => ({
+          agentId: agent.id,
+          name: agent.name,
+          owner: agent.owner === userId ? null : (aina.user(agent.owner)?.name ?? ''),
+          paused: aina.terminal.paused(agent.id, desk.projectId),
+          mayPause: owner || agent.owner === userId,
+        })),
         /** Whether this person decides what commands may reach. */
         mayAllow: owner,
         sites: aina.terminal.sites(desk.projectId),
@@ -751,9 +741,7 @@ export function createTerminal(deps: TerminalDeps) {
   // ——— What an agent may do ———
 
   const partyOf = (tag: Tag): Party =>
-    tag.agent
-      ? { kind: 'agent', agentId: tag.agent, owner: tag.user, tokenProjects: 'all' }
-      : { kind: 'human', userId: tag.user }
+    tag.agent ? anyToken({ id: tag.agent, owner: tag.user }) : { kind: 'human', userId: tag.user }
 
   type AgentHandle = Handle<'write', 'develop'>
   /** What an agent's call works with. Everything it waits for goes through `step` or `settled`. */
@@ -1089,11 +1077,14 @@ export function createTerminal(deps: TerminalDeps) {
       const userId = personOf(h)
       const agent = aina.agent(i.agentId)
       const projectId = h.project.id
-      if (!agent || agent.revoked || (agent.owner !== userId && h.role !== 'owner')) return fail.notFound()
-      if (aina.grant({ agent: agent.id }, projectId) === null) return fail.notFound()
+      if (!agent || (agent.owner !== userId && h.role !== 'owner')) return fail.notFound()
+      if (!gate.holds(anyToken(agent), projectId, 'develop')) return fail.notFound()
       if (aina.terminal.paused(agent.id, projectId) !== i.paused) {
         const detail = { change: 'terminal_paused', agentId: agent.id, name: agent.name, paused: i.paused } as const
-        logged(projectId, meta, detail, () => aina.terminal.setPaused(agent.id, projectId, i.paused))
+        logged(projectId, meta, detail, () => {
+          aina.terminal.setPaused(agent.id, projectId, i.paused)
+          return true
+        })
         changed(deskOf(projectId))
       }
       return {}
@@ -1261,7 +1252,7 @@ export function createTerminal(deps: TerminalDeps) {
 
   // ——— Keeping up with who may ———
 
-  /** Grants, tokens and logins end elsewhere, in many ways; this asks again instead of being told. */
+  /** Access, tokens and logins end elsewhere, in many ways; this asks again instead of being told. */
   function sweep() {
     if ((unwritten.size || unmoved) && Date.now() >= retryAt) writeDown()
     for (const desk of desks.values()) safely('looking after what runs', () => tend(desk))

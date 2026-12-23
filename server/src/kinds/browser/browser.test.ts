@@ -6,7 +6,7 @@ import type { Link } from '../../browser/link'
 import { type BrowserEvent, BrowserFailure, type RequestName, type TabInfo } from '../../browser/protocol'
 import type { Outcome } from '../../core/errors'
 import { cleanupTempDirs } from '../../testing/tmp'
-import { createWorld, someSweeps, type TestAgent, type TestUser } from '../../testing/world'
+import { createWorld, someSweeps, type TestUser } from '../../testing/world'
 
 /** Left open, one would go on asking its databases every few seconds, also once their folder is gone. */
 const worlds: ReturnType<typeof createWorld>[] = []
@@ -165,9 +165,9 @@ async function desk() {
     kind: 'browser',
     title: '訂位',
   })
-  const agent = w.agent(ann, 'Rakazo', { grants: [{ project, role: 'use' }] })
-  const allow = (allowed = true, who: TestUser = ann, a: TestAgent = agent) =>
-    w.invoke(who.session, 'agents.set_browser', { agentId: a.id, projectId: project, allowed })
+  const agent = w.agent(ann, 'Rakazo')
+  const allow = (canBrowse: boolean, who: TestUser = ann) =>
+    w.invoke(who.session, 'agents.update', { agentId: agent.id, name: 'Rakazo', canCreateProjects: true, canBrowse })
   const session = w.agentSession(agent)
   const act = (action: string, input: Record<string, unknown> = {}) =>
     w.invoke(session, action, { projectId: project, ...input })
@@ -188,41 +188,44 @@ const messageOf = (r: Outcome<unknown>) => (r.ok ? 'ok' : r.error.message)
 const codeOf = (r: Outcome<unknown>) => (r.ok ? 'ok' : r.error.code)
 
 describe('who may use the browser', () => {
-  test('nobody by default: the tools are not listed and do not exist', async () => {
+  test('every agent by default; turned off for one, the tools are not listed and do not exist for it', async () => {
     const { w, act, session, allow, ann, project } = await desk()
-    const mcp = await w.mcp(session)
-    expect((await mcp.tools()).filter((t) => tools.includes(t))).toEqual([])
-    expect(await act('browser.open', { url: 'https://shop.test' })).toEqual(
-      await w.invoke(session, 'browser.open', {
-        projectId: w.unknownProjectId(),
-        url: 'https://shop.test',
-      }),
-    )
-    expect(codeOf(await act('browser.read', { tab: 't1' }))).toBe('not_found')
-    // Not the person's to call either: they have the web.
+    const listed = async () => {
+      const mcp = await w.mcp(session)
+      const names = (await mcp.tools()).filter((t) => tools.includes(t)).sort()
+      await mcp.close()
+      return names
+    }
+    expect(await listed()).toEqual([...tools].sort())
+    expect(codeOf(await act('browser.open', { url: 'https://shop.test' }))).toBe('ok')
+    // Not the person's to call: they have the web.
     expect(codeOf(await w.invoke(ann.session, 'browser.read', { projectId: project, tab: 't1' }))).toBe('not_found')
 
-    await allow()
-    const after = await w.mcp(session)
-    expect((await after.tools()).filter((t) => tools.includes(t)).sort()).toEqual([...tools].sort())
-    expect(codeOf(await act('browser.open', { url: 'https://shop.test' }))).toBe('ok')
+    await allow(false)
+    expect(await listed()).toEqual([])
+    for (const [tool, input] of [
+      ['browser.open', { url: 'https://shop.test' }],
+      ['browser.read', { tab: 't1' }],
+    ] as const) {
+      const elsewhere = await w.invoke(session, tool, { projectId: w.unknownProjectId(), ...input })
+      expect([tool, await act(tool, input)]).toEqual([tool, elsewhere])
+    }
     w.close()
   })
 
-  test('the permission is for one project, and goes with the agent when it leaves', async () => {
-    const { w, act, session, allow, ann, project, agent } = await desk()
-    await allow()
-    const other = await w.createProject(ann, '別的專案')
-    w.aina.aina.setGrant({ agent: agent.id }, other, 'develop', ann.id)
-    expect(codeOf(await w.invoke(session, 'browser.open', { projectId: other, url: 'https://a.test' }))).toBe(
-      'not_found',
+  test('a project agents may only read has no browser for them, and a private one does not exist', async () => {
+    const { w, ann, project, act, state, session } = await desk()
+    const access = (to: string) => w.ok(ann.session, 'members.set_agent_access', { projectId: project, access: to })
+    const input = { url: 'https://shop.test' }
+    await access('read')
+    expect(codeOf(await act('browser.open', input))).toBe('forbidden')
+    expect((await state()).agents).toEqual([])
+    await access('private')
+    expect(await act('browser.open', input)).toEqual(
+      await w.invoke(session, 'browser.open', { projectId: w.unknownProjectId(), ...input }),
     )
-
-    await w.ok(ann.session, 'agents.set_grant', { agentId: agent.id, projectId: project, role: 'develop' })
-    expect(codeOf(await act('browser.open', { url: 'https://a.test' }))).toBe('ok')
-    await w.ok(ann.session, 'agents.set_grant', { agentId: agent.id, projectId: project, role: null })
-    await w.ok(ann.session, 'agents.set_grant', { agentId: agent.id, projectId: project, role: 'use' })
-    expect(codeOf(await act('browser.open', { url: 'https://a.test' }))).toBe('not_found')
+    await access('write')
+    expect(codeOf(await act('browser.open', input))).toBe('ok')
     w.close()
   })
 
@@ -232,10 +235,11 @@ describe('who may use the browser', () => {
     const bob = w.user('阿寶')
     w.grant(bob, project, 'develop', ann)
     w.grant(boss, project, 'develop', ann)
-    for (const who of [boss, bob]) expect(codeOf(await allow(true, who))).toBe('not_found')
-    const second = w.agentSession(w.agent(ann, '另一個', { grants: [{ project, role: 'develop' }] }))
+    for (const who of [boss, bob]) expect(codeOf(await allow(false, who))).toBe('not_found')
+    const second = w.agentSession(w.agent(ann, '另一個'))
     for (const [action, input] of [
-      ['agents.set_browser', { agentId: agent.id, projectId: project, allowed: true }],
+      ['agents.update', { agentId: agent.id, name: 'x', canCreateProjects: true, canBrowse: true }],
+      ['members.set_agent_access', { projectId: project, access: 'write' }],
       ['browser.decide', { projectId: project, approvalId: 'x', decision: 'approve' }],
       ['browser.control', { projectId: project, agentId: agent.id, to: 'resume' }],
       ['browser.state', { projectId: project }],
@@ -243,9 +247,8 @@ describe('who may use the browser', () => {
       expect([action, codeOf(await w.invoke(second, action, input))]).toEqual([action, 'not_found'])
     }
     // The owner cannot reach into a member's browser either.
-    const theirs = w.agent(bob, '阿寶的', { grants: [{ project, role: 'use' }] })
+    const theirs = w.agent(bob, '阿寶的')
     await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: true })
-    await w.ok(bob.session, 'agents.set_browser', { agentId: theirs.id, projectId: project, allowed: true })
     for (const to of ['pause', 'take']) {
       expect(
         codeOf(await w.invoke(ann.session, 'browser.control', { projectId: project, agentId: theirs.id, to })),
@@ -254,15 +257,8 @@ describe('who may use the browser', () => {
     w.close()
   })
 
-  test('an agent outside the project cannot be let into its browser', async () => {
-    const { w, ann, allow } = await desk()
-    expect(codeOf(await allow(true, ann, w.agent(ann, '外面的')))).toBe('not_allowed')
-    w.close()
-  })
-
   test('others see only whose agent is at work', async () => {
-    const { w, act, allow, ann, project, state } = await desk()
-    await allow()
+    const { w, act, ann, project, state } = await desk()
     await act('browser.open', { url: 'https://shop.test' })
     const bob = w.user('阿寶')
     w.grant(bob, project, 'view', ann)
@@ -288,8 +284,7 @@ describe('who may use the browser', () => {
 })
 
 test('a browser program that does not know where Aina is counts as none, and the person reads what to set', async () => {
-  const { w, act, allow, program, ann, project } = await desk()
-  await allow()
+  const { w, act, program, ann, project } = await desk()
   program.answers.hello = () => ({ version: '/chromium', problem: 'no_address', graphics: null })
   const state = await w.ok(ann.session, 'browser.state', { projectId: project })
   expect(state).toMatchObject({ ready: false, problem: expect.stringContaining('AINA_ORIGIN') })
@@ -300,8 +295,7 @@ test('a browser program that does not know where Aina is counts as none, and the
 
 describe('what an agent is given', () => {
   test('marks a page as someone else’s words, with a mark the page cannot know', async () => {
-    const { w, act, allow } = await desk()
-    await allow()
+    const { w, act } = await desk()
     const [a, b] = [await act('browser.read', { tab: 't1' }), await act('browser.read', { tab: 't1' })]
     const page = (r: Outcome<unknown>) => (r.ok ? (r.value as { page: string; url: string; notice: string }) : null)
     expect(page(a)?.page).toMatch(/^<外部網頁 [0-9a-f]{8}>\n- heading "購物車"\n<\/外部網頁 [0-9a-f]{8}>$/)
@@ -312,8 +306,7 @@ describe('what an agent is given', () => {
   })
 
   test('a screenshot is an image over MCP', async () => {
-    const { w, allow, session, project } = await desk()
-    await allow()
+    const { w, session, project } = await desk()
     const mcp = await w.mcp(session)
     const r = await mcp.call('browser_screenshot', { projectId: project, tab: 't1' })
     expect(r.isError).toBe(false)
@@ -323,8 +316,7 @@ describe('what an agent is given', () => {
   })
 
   test('the console and the requests, as someone else’s words, with only the site in the record', async () => {
-    const { w, act, allow, state, program } = await desk()
-    await allow()
+    const { w, act, state, program } = await desk()
     const look = async (input: Record<string, unknown>) => {
       const r = await act('browser.devtools', { tab: 't1', ...input })
       if (!r.ok) throw new Error(r.error.message)
@@ -353,11 +345,8 @@ describe('what an agent is given', () => {
   })
 
   test('needs a browser in the tree, where the person can watch', async () => {
-    const { w, allow, ann, agent, session } = await desk()
-    await allow()
+    const { w, ann, session } = await desk()
     const bare = await w.createProject(ann, '沒有瀏覽器')
-    w.aina.aina.setGrant({ agent: agent.id }, bare, 'use', ann.id)
-    await w.ok(ann.session, 'agents.set_browser', { agentId: agent.id, projectId: bare, allowed: true })
     const r = await w.invoke(session, 'browser.open', { projectId: bare, url: 'https://a.test' })
     expect(messageOf(r)).toContain('create_node')
     w.close()
@@ -366,8 +355,7 @@ describe('what an agent is given', () => {
 
 describe('pause and take over', () => {
   test('a paused agent is refused at once, and what it was doing comes to nothing', async () => {
-    const { w, program, act, allow, control } = await desk()
-    await allow()
+    const { w, program, act, control } = await desk()
     const held = program.hold('read')
     const reading = act('browser.read', { tab: 't1' })
     await held.entered
@@ -387,8 +375,7 @@ describe('pause and take over', () => {
   })
 
   test('a picture taken before a pause that was lifted again is still thrown away', async () => {
-    const { w, program, act, allow, control } = await desk()
-    await allow()
+    const { w, program, act, control } = await desk()
     const held = program.hold('screenshot')
     const shot = act('browser.screenshot', { tab: 't1' })
     await held.entered
@@ -400,8 +387,7 @@ describe('pause and take over', () => {
   })
 
   test('while the person is in control the agent sees nothing, also after a restart', async () => {
-    const { w, act, allow, control, state } = await desk()
-    await allow()
+    const { w, act, control, state } = await desk()
     await control('take')
     for (const [action, input] of [
       ['browser.read', { tab: 't1' }],
@@ -419,8 +405,7 @@ describe('pause and take over', () => {
   })
 
   test('what the person filled in is sealed before the agent may look again', async () => {
-    const { w, program, act, allow, control } = await desk()
-    await allow()
+    const { w, program, act, control } = await desk()
     await control('take')
     const sealing = program.hold('seal')
     const back = control('give_back')
@@ -440,8 +425,7 @@ describe('pause and take over', () => {
   })
 
   test('asking for help waits for the person to give the browser back', async () => {
-    const { w, act, allow, control, state } = await desk()
-    await allow()
+    const { w, act, control, state } = await desk()
     const help = act('browser.request_help', { why: 'login', message: '請登入訂位網站', waitSeconds: 20 })
     await Bun.sleep(10)
     expect((await state()).agents[0]?.help).toEqual({ why: 'login', message: '請登入訂位網站' })
@@ -456,17 +440,31 @@ describe('pause and take over', () => {
     w.close()
   })
 
-  test('taking the permission away ends everything', async () => {
-    const { w, program, act, allow, agent } = await desk()
-    await allow()
-    const held = program.hold('read')
-    const reading = act('browser.read', { tab: 't1' })
-    await held.entered
-    await allow(false)
-    held.open()
-    expect(codeOf(await reading)).toBe('not_found')
-    expect(program.calls.filter((c) => c.name === 'close_lane').map((c) => c.input.lane)).toEqual([agent.id])
-    w.close()
+  test('taking it away ends what it is doing at once, and closes its tabs', async () => {
+    type Desk = Awaited<ReturnType<typeof desk>>
+    const access = (to: string) => (d: Desk) =>
+      d.w.ok(d.ann.session, 'members.set_agent_access', { projectId: d.project, access: to })
+    const ways: [string, (d: Desk) => Promise<unknown>, string][] = [
+      ['its browser', (d) => d.allow(false), 'not_found'],
+      ['changing the project', access('read'), 'forbidden'],
+      ['the project', access('private'), 'not_found'],
+    ]
+    for (const [what, take, code] of ways) {
+      const d = await desk()
+      const { w, program, act, agent } = d
+      const held = program.hold('read')
+      const reading = act('browser.read', { tab: 't1' })
+      const helped = act('browser.request_help', { why: 'login', message: '請登入', waitSeconds: 20 })
+      await held.entered
+      await take(d)
+      held.open()
+      expect([what, codeOf(await reading)]).toEqual([what, code])
+      expect([what, codeOf(await helped)]).toEqual([what, code])
+      await someSweeps()
+      const closed = program.calls.filter((c) => c.name === 'close_lane').map((c) => c.input.lane)
+      expect([what, closed]).toEqual([what, [agent.id]])
+      w.close()
+    }
   })
 })
 
@@ -476,8 +474,7 @@ describe('approval', () => {
   const idOf = (r: Outcome<unknown>) => (r.ok ? (r.value as { approvalId: string }).approvalId : messageOf(r))
 
   test('a held button goes through once, after the person says yes', async () => {
-    const { w, act, allow, ann, project, state, program } = await desk()
-    await allow()
+    const { w, act, ann, project, state, program } = await desk()
     expect(messageOf(await act('browser.act', press))).toContain('request_approval')
     const approvalId = idOf(await act('browser.request_approval', asked))
     // What the platform read off the page stands beside what the agent says.
@@ -496,8 +493,7 @@ describe('approval', () => {
   })
 
   test('two presses with one approval: only one is sent', async () => {
-    const { w, act, allow, ann, project, program } = await desk()
-    await allow()
+    const { w, act, ann, project, program } = await desk()
     const approvalId = idOf(await act('browser.request_approval', asked))
     await w.ok(ann.session, 'browser.decide', { projectId: project, approvalId, decision: 'approve' })
     const both = await Promise.all([1, 2].map(() => act('browser.act', { ...press, approvalId })))
@@ -507,8 +503,7 @@ describe('approval', () => {
   })
 
   test('no, and taking over, both end it', async () => {
-    const { w, act, allow, ann, project, control } = await desk()
-    await allow()
+    const { w, act, ann, project, control } = await desk()
     const first = idOf(await act('browser.request_approval', asked))
     await w.ok(ann.session, 'browser.decide', { projectId: project, approvalId: first, decision: 'reject' })
     expect(messageOf(await act('browser.act', { ...press, approvalId: first }))).toContain('approvalId 不能用')
@@ -521,8 +516,7 @@ describe('approval', () => {
   })
 
   test('nobody but the person can approve', async () => {
-    const { w, act, allow, ann, project, session } = await desk()
-    await allow()
+    const { w, act, ann, project, session } = await desk()
     const approvalId = idOf(await act('browser.request_approval', asked))
     const boss = w.user('管理員', { admin: true })
     w.grant(boss, project, 'develop', ann)
@@ -536,12 +530,11 @@ describe('approval', () => {
 
 describe('the record', () => {
   test('says what was done and where, but never a full address or what was typed', async () => {
-    const { w, act, allow, state } = await desk()
-    await allow()
+    const { w, act, state } = await desk()
     await act('browser.open', { url: 'https://shop.test/cart?token=abc' })
     await act('browser.act', { tab: 't1', action: 'type', ref: 'e2', text: '我的地址是秘密路 1 號', reason: '填地址' })
     const { log } = await state()
-    expect(log.map((e) => e.kind)).toEqual(['type', 'open', 'allowed'])
+    expect(log.map((e) => e.kind)).toEqual(['type', 'open'])
     expect(log[0]).toMatchObject({ label: '確認付款', host: 'shop.test', reason: '填地址' })
     expect(JSON.stringify(log)).not.toContain('秘密路')
     expect(JSON.stringify(log)).not.toContain('token')
@@ -567,8 +560,7 @@ describe('watching live', () => {
   }
 
   test('only a person, only their own, and only while they may', async () => {
-    const { w, ann, project, session, allow } = await desk()
-    await allow()
+    const { w, ann, project, session } = await desk()
     expect(w.aina.browser.live(session, project, sink().s)).toBeNull()
     expect(w.aina.browser.live(w.user('路人').session, project, sink().s)).toBeNull()
     const bob = w.user('阿寶')
@@ -585,8 +577,7 @@ describe('watching live', () => {
   })
 
   test('a server that closes says so, which is not the same as not being allowed', async () => {
-    const { w, ann, project, allow } = await desk()
-    await allow()
+    const { w, ann, project } = await desk()
     const mine = sink()
     expect(w.aina.browser.live(ann.session, project, mine.s)).not.toBeNull()
     await w.aina.browser.stop()
@@ -620,8 +611,7 @@ describe('watching live', () => {
   })
 
   test('keeps only the newest picture for a slow screen, and takes input only in control', async () => {
-    const { w, ann, project, agent, allow, control, program } = await desk()
-    await allow()
+    const { w, ann, project, agent, control, program } = await desk()
     const mine = sink()
     const viewer = w.aina.browser.live(ann.session, project, mine.s)
     const profile = `${ann.id}/${project}`
@@ -647,8 +637,7 @@ describe('watching live', () => {
   })
 
   test('the developer tools are for whoever may watch, and running code for whoever is in control', async () => {
-    const { w, ann, project, agent, allow, control, program } = await desk()
-    await allow()
+    const { w, ann, project, agent, control, program } = await desk()
     const profile = `${ann.id}/${project}`
     const [one, two] = [sink(), sink()]
     const [first, second] = [one, two].map((x) => w.aina.browser.live(ann.session, project, x.s))
@@ -692,8 +681,7 @@ describe('watching live', () => {
   })
 
   test('says nothing more once the databases are closed, although somebody is still watching', async () => {
-    const { w, ann, project, agent, allow } = await desk()
-    await allow()
+    const { w, ann, project, agent } = await desk()
     const mine = sink()
     w.aina.browser.live(ann.session, project, mine.s)
     await Bun.sleep(100)
@@ -707,8 +695,7 @@ describe('watching live', () => {
 
 describe('the settings of the server', () => {
   test('what a change does to the program counts at once, also when it can offer nothing any more', async () => {
-    const { w, program, allow, act } = await desk()
-    await allow()
+    const { w, program, act } = await desk()
     const root = w.user('小管', { admin: true })
     const asked = () => program.names().filter((n) => n === 'hello').length
     const change = async (mb: string) => {
@@ -728,8 +715,7 @@ describe('the settings of the server', () => {
   })
 
   test('switched off, open browsers are counted first; then no agent gets in until it is on again', async () => {
-    const { w, program, ann, project, agent, allow, act } = await desk()
-    await allow()
+    const { w, program, ann, project, agent, act } = await desk()
     const root = w.user('小管', { admin: true })
     const change = (value: string, accept: string[] = []) =>
       w.ok<{ saved: boolean; warnings: { id: string }[] }>(root.session, 'admin.update_server_settings', {

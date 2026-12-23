@@ -218,7 +218,7 @@ describe('who a guest is', () => {
   test('only the owner in person makes, sees and closes links', async () => {
     const t = await trip()
     const link = await t.share(t.doc)
-    const agent = t.w.agentSession(t.w.agent(t.ann, 'Rakazo', { grants: [{ project: t.p, role: 'develop' }] }))
+    const agent = t.w.agentSession(t.w.agent(t.ann, 'Rakazo'))
     const calls = [
       ['links.list', {}],
       ['links.open', { nodeId: null, library: false }],
@@ -656,7 +656,7 @@ describe('making and closing links', () => {
     const t = await trip()
     const link = await t.share(t.doc)
     await t.close(link.id)
-    const agent = t.w.agentSession(t.w.agent(t.ann, 'Rakazo', { grants: [{ project: t.p, role: 'develop' }] }))
+    const agent = t.w.agentSession(t.w.agent(t.ann, 'Rakazo'))
     const read = (who: Session) =>
       t.w.ok<{ changes: { detail: Record<string, unknown> | null }[] }>(who, 'history.list_changes', { projectId: t.p })
     const mine = await read(t.ann.session)

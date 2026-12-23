@@ -290,13 +290,13 @@ test('space promised to someone who can no longer upload is free again', async (
   const ways: Record<string, (projectId: ProjectId) => Promise<unknown>> = {
     'the person leaves the project': (projectId) => w.ok(ann.session, 'members.remove', { projectId, userId: bob.id }),
     'the person may only read now': async (projectId) => w.grant(bob, projectId, 'view', ann),
+    'the agent may only read now': async (projectId) => w.letAgents(ann, projectId, 'read'),
     'the agent is revoked': () => w.ok(ann.session, 'agents.revoke', { agentId: agent.id }),
     'the account is disabled': () => w.ok(admin.session, 'admin.set_disabled', { userId: bob.id, disabled: true }),
   }
   for (const [why, lose] of Object.entries(ways)) {
     const projectId = await w.createProject(ann)
     w.grant(bob, projectId, 'use', ann)
-    w.aina.aina.setGrant({ agent: agent.id }, projectId, 'use', ann.id)
     const start = async (session: TestUser['session']) =>
       (await w.invoke(session, 'files.start_upload', { projectId, folder: '', name: 'x', size: 80, reason: '測試' })).ok
     expect([why, await start(why.includes('agent') ? w.agentSession(agent) : bob.session)]).toEqual([why, true])
@@ -311,7 +311,7 @@ test('one person, with their agents, cannot take every upload a project may have
   const { w, ann, projectId, files } = await setup()
   const bob = w.user('小博')
   w.grant(bob, projectId, 'use', ann)
-  const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] }))
+  const agent = w.agentSession(w.agent(ann, 'Rakazo'))
   const first = await files.start('0', 1)
   for (let i = 1; i < 100; i++) await files.start(String(i), 1)
   for (let i = 0; i < 100; i++) await w.ok(agent, 'files.upload_url', { projectId, name: `${i}.txt`, reason: '測試' })

@@ -8,7 +8,6 @@ afterEach(cleanupTempDirs)
 type Listing = {
   owner: { userId: string; displayName: string }
   members: { userId: string; displayName: string; role: string }[]
-  agents: { agentId: string; name: string; owner: { displayName: string }; role: string; effectiveRole: string }[]
   you: { userId: string; role: string }
 }
 
@@ -73,12 +72,8 @@ test('removing a person ends their access and their agents’ on the very next r
   const { w, ann, ming, project } = await sharedWorld()
   await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'use' })
   await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: true })
-  const agent = w.agentSession(w.agent(ming, 'Rakazo', { grants: [{ project, role: 'use' }] }))
+  const agent = w.agentSession(w.agent(ming, 'Rakazo'))
   expect(await w.ok(agent, 'projects.get', { projectId: project })).toMatchObject({ project: { role: 'use' } })
-  const seen = await w.ok<Listing>(ann.session, 'members.list', { projectId: project })
-  expect(seen.agents).toEqual([
-    expect.objectContaining({ name: 'Rakazo', owner: expect.objectContaining({ displayName: '小明' }), role: 'use' }),
-  ])
 
   await w.ok(ann.session, 'members.remove', { projectId: project, userId: ming.id })
   const ghost = w.unknownProjectId()
@@ -89,17 +84,18 @@ test('removing a person ends their access and their agents’ on the very next r
   }
   expect((await w.ok<{ projects: unknown[] }>(agent, 'projects.list', {})).projects).toEqual([])
 
-  // Adding ming back does not quietly bring back his agent: its grant went with him.
+  // What ming kept from his agents outlasts his absence.
+  w.letAgents(ming, project, 'private')
   await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'use' })
   expect(await w.invoke(agent, 'projects.get', { projectId: project })).toMatchObject({ ok: false })
   w.close()
 })
 
-test('demoting a person demotes their agents on the next request, whatever the agent’s grant says', async () => {
+test('demoting a person demotes their agents on the next request', async () => {
   const { w, ann, ming, project } = await sharedWorld()
   await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'develop' })
   await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: true })
-  const agent = w.agentSession(w.agent(ming, 'Rakazo', { grants: [{ project, role: 'develop' }] }))
+  const agent = w.agentSession(w.agent(ming, 'Rakazo'))
   expect(await w.ok(agent, 'projects.get', { projectId: project })).toMatchObject({ project: { role: 'develop' } })
   await w.ok(ann.session, 'members.set_role', { projectId: project, userId: ming.id, role: 'view' })
   expect(await w.ok(agent, 'projects.get', { projectId: project })).toMatchObject({ project: { role: 'view' } })
@@ -112,8 +108,6 @@ test('demoting a person demotes their agents on the next request, whatever the a
     reason: '測試',
   })
   expect(write).toMatchObject({ ok: false, error: { code: 'forbidden' } })
-  const listed = await w.ok<Listing>(ann.session, 'members.list', { projectId: project })
-  expect(listed.agents[0]).toMatchObject({ role: 'develop', effectiveRole: 'view' })
   w.close()
 })
 
@@ -189,7 +183,9 @@ test('people to pick from are only those the caller already shares a project wit
 test('a member leaves with their agents; the owner cannot leave', async () => {
   const { w, ann, ming, project } = await sharedWorld()
   await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'use' })
-  const agent = w.agentSession(w.agent(ming, 'Rakazo', { grants: [{ project, role: 'use' }] }))
+  await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: true })
+  const agent = w.agentSession(w.agent(ming, 'Rakazo'))
+  expect((await w.invoke(agent, 'projects.get', { projectId: project })).ok).toBe(true)
   await w.ok(ming.session, 'members.leave', { projectId: project })
   expect(await w.invoke(ming.session, 'projects.get', { projectId: project })).toMatchObject({ ok: false })
   expect(await w.invoke(agent, 'projects.get', { projectId: project })).toMatchObject({ ok: false })
@@ -241,10 +237,11 @@ test('an agent reading the log over MCP learns nothing about members or other ag
   await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'use' })
   const mings = w.agent(ming, '小明的私人助理')
   await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'develop' })
-  w.aina.aina.setGrant({ agent: mings.id }, project, 'use', ming.id)
-  await w.ok(ann.session, 'members.remove_agent', { projectId: project, agentId: mings.id })
+  await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: true })
+  await w.ok(w.agentSession(mings), 'projects.get', { projectId: project })
+  await w.ok(ming.session, 'members.set_agent_access', { projectId: project, access: 'read' })
   await w.ok(ann.session, 'projects.rename', { projectId: project, name: '東京賞櫻' })
-  const reader = w.agent(ann, 'Rakazo', { grants: [{ project, role: 'use' }] })
+  const reader = w.agent(ann, 'Rakazo')
   const mcp = await w.mcp(w.agentSession(reader))
   const seen = await mcp.call('list_changes', { projectId: project })
   await mcp.close()
@@ -255,7 +252,7 @@ test('an agent reading the log over MCP learns nothing about members or other ag
 
   const people = await w.http(ming.session, 'history.list_changes', { projectId: project })
   expect(people.status).toBe(200)
-  for (const shown of ['member_set', mings.id, '東京賞櫻']) expect(people.body).toContain(shown)
+  for (const shown of ['member_set', 'agent_access', '東京賞櫻']) expect(people.body).toContain(shown)
   w.close()
 })
 
@@ -271,7 +268,8 @@ test('a view member cannot read the history (spec §11): not the log, not the re
     const r = await w.http(ming.session, name, { projectId: project, ...input })
     expect([name, r.status, JSON.parse(r.body).error?.code]).toEqual([name, 403, 'forbidden'])
   }
-  const viewer = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project, role: 'view' }] }))
+  w.letAgents(ann, project, 'read')
+  const viewer = w.agentSession(w.agent(ann, 'Rakazo'))
   const mcp = await w.mcp(viewer)
   expect(await mcp.call('list_changes', { projectId: project })).toMatchObject({ isError: true })
   await mcp.close()
@@ -292,11 +290,11 @@ test('an admin gets nothing about other people’s projects from the sharing act
 })
 
 test('no sharing or agent action is an MCP tool, and agents get not_found for all of them', async () => {
-  const { w, ann, project } = await sharedWorld()
+  const { w, ann } = await sharedWorld()
   const sharing = actions.filter((a) => a.name.startsWith('members.') || a.name.startsWith('agents.'))
   expect(sharing.length).toBeGreaterThan(10)
   expect(sharing.filter((a) => a.mcp !== null || !a.humanOnly).map((a) => a.name)).toEqual([])
-  const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project, role: 'develop' }] }))
+  const agent = w.agentSession(w.agent(ann, 'Rakazo'))
   const tools = await (await w.mcp(agent)).tools()
   expect(tools.filter((t) => /member|agent|token|grant/.test(t))).toEqual([])
   for (const a of sharing) {

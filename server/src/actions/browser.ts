@@ -38,7 +38,7 @@ import { Picture } from '../core/picture'
 import type { OpenedAddress } from '../core/reach'
 import type { GivenSettings } from '../core/settings'
 import { text } from '../core/text'
-import type { Gate, Handle } from '../gate/gate'
+import { anyToken, type Gate, type Handle } from '../gate/gate'
 import type { Told } from '../programs/config'
 import { isGone } from '../programs/link'
 import { ProgramFailure } from '../programs/wire'
@@ -238,7 +238,19 @@ const isWaiting = (a: Approval) => a.state === 'waiting' || a.state === 'approve
 export function createBrowser(deps: BrowserDeps) {
   const { aina, gate } = deps
   const desks = new Map<ProfileKey, Desk>()
-  const appTabs = createAppTabs(deps)
+  /**
+   * Who works the agent's tabs here, or null when it may not use the browser: its person turned that off,
+   * or the agent may not change this project any more. Asked before every step of its work, so either ends
+   * what it is doing; the sweep then closes its tabs.
+   */
+  const browsing = (agentId: AgentId, projectId: ProjectId): BrowserState | null => {
+    const agent = aina.agent(agentId)
+    return agent?.canBrowse && gate.holds(anyToken(agent), projectId, 'use')
+      ? aina.browserState(agentId, projectId)
+      : null
+  }
+
+  const appTabs = createAppTabs({ ...deps, browsing })
   const reached = deps.connect((e, body) => onEvent(e, body))
   const link = typeof reached === 'string' ? null : reached
   let why: NotReady | null = typeof reached === 'string' ? reached : null
@@ -371,14 +383,14 @@ export function createBrowser(deps: BrowserDeps) {
   const state = (desk: Desk): DeskState => {
     const now = Date.now()
     const agents = aina.agentsOf(desk.userId).flatMap((agent) => {
-      const role = aina.grant({ agent: agent.id }, desk.projectId)
-      if (role === null) return []
+      const state = browsing(agent.id, desk.projectId)
+      if (state === null) return []
       const lane = desk.lanes.get(agent.id)
       return [
         {
           agentId: agent.id,
           name: agent.name,
-          state: aina.browserState(agent.id, desk.projectId),
+          state,
           acting: lane !== undefined && isActing(lane, now),
           help: lane?.help ? { why: lane.help.why, message: lane.help.message } : null,
           approvals: [...(lane?.approvals.values() ?? [])]
@@ -413,26 +425,6 @@ export function createBrowser(deps: BrowserDeps) {
 
   const isActing = (lane: Lane, now: number) => lane.running > 0 || now - lane.lastAt < browserPolicy.actingMs
   const expired = (a: Approval) => Date.now() - a.at > browserPolicy.approvalMs
-
-  /** Whether one of the caller's own agents may use the browser in a project. null when nothing changed. */
-  function setAllowed(
-    session: Session,
-    input: { agentId: AgentId; projectId: ProjectId; allowed: boolean },
-  ): Desk | null {
-    const { actor } = session
-    const agent = aina.agent(input.agentId)
-    if (actor.kind !== 'human' || !agent || agent.revoked || agent.owner !== actor.userId) return fail.notFound()
-    const h = gate.open(session, input.projectId, { mode: 'read', role: 'view' })
-    if (!h.ok) return fail.notFound()
-    const before = aina.browserState(agent.id, h.value.project.id)
-    if ((before !== null) === input.allowed) return null
-    if (!aina.setBrowserState(agent.id, h.value.project.id, input.allowed ? 'on' : null)) {
-      fail.notAllowed(text.browser.rules.agentNotInProject)
-    }
-    const desk = deskOf(actor.userId, h.value.project.id)
-    note(desk, agent.id, input.allowed ? 'allowed' : 'disallowed', { label: agent.name })
-    return desk
-  }
 
   const telling = new Set<Desk>()
   /** Tells everyone watching, and wakes agents that wait for the person. Many changes at once are one message. */
@@ -519,7 +511,7 @@ export function createBrowser(deps: BrowserDeps) {
   function whyNoDownload(desk: Desk, d: Events['download']): string | null {
     if (d.app === null) return null
     const about = appTabs.info(d.app)
-    const now = about && aina.browserState(d.lane as AgentId, desk.projectId)
+    const now = about && browsing(d.lane as AgentId, desk.projectId)
     if (!about || now !== 'on') return text.browser.downloadNotNow
     return about.preview ? text.browser.downloadPreview : null
   }
@@ -540,18 +532,19 @@ export function createBrowser(deps: BrowserDeps) {
       void drop()
     }
     if (d.state !== 'started' && desk.refused.has(d.id)) return
+    if (agentId && browsing(agentId, desk.projectId) === null) return void drop()
     const why = whyNoDownload(desk, d)
     if (why !== null) {
       if (d.state === 'started') desk.refused.add(d.id)
       // Its name is the page's to choose: out of what the person is typing right now, for one.
-      if (agentId && aina.browserState(agentId, desk.projectId) !== 'human') return done(null, why)
+      if (agentId && browsing(agentId, desk.projectId) !== 'human') return done(null, why)
       return void drop()
     }
     if (d.state === 'started') return
     if (d.state === 'too_big') return done(null, text.browser.downloadTooBig)
     if (d.state === 'failed') return done(null, text.browser.downloadBroken)
     // Whoever is in control when it ends: the agent, or the person who took over.
-    const byAgent = lane && aina.browserState(lane.agentId, desk.projectId) !== 'human'
+    const byAgent = lane && browsing(lane.agentId, desk.projectId) !== 'human'
     const grantee = byAgent ? lane.grantee : desk.grantee
     void receive(desk, d, grantee, host)
       .then((fileId) => done(fileId, null))
@@ -617,7 +610,7 @@ export function createBrowser(deps: BrowserDeps) {
 
   /** Refuses unless the agent may act this very moment. */
   function mayAct({ desk, lane }: Call): void {
-    const now = aina.browserState(lane.agentId, desk.projectId)
+    const now = browsing(lane.agentId, desk.projectId)
     if (now === null) fail.notFound()
     if (now === 'paused') fail.notAllowed(text.browser.rules.paused)
     if (now === 'human') fail.notAllowed(text.browser.rules.human)
@@ -827,7 +820,7 @@ export function createBrowser(deps: BrowserDeps) {
 
     async requestHelp(h: Handle, input: { why: Help['why']; message: string; waitSeconds: number }) {
       const { desk, lane } = callOf(h)
-      const now = aina.browserState(lane.agentId, desk.projectId)
+      const now = browsing(lane.agentId, desk.projectId)
       if (now === null) return fail.notFound()
       if (now === 'paused') return fail.notAllowed(text.browser.rules.paused)
       if (now === 'on' && !lane.help) {
@@ -836,7 +829,7 @@ export function createBrowser(deps: BrowserDeps) {
       }
       // Given back, or waved off: either way the agent goes on.
       const answered = await until(desk, input.waitSeconds, () => {
-        const s = aina.browserState(lane.agentId, desk.projectId)
+        const s = browsing(lane.agentId, desk.projectId) ?? fail.notFound()
         return s !== 'human' && lane.help === null ? s : null
       })
       return {
@@ -907,8 +900,7 @@ export function createBrowser(deps: BrowserDeps) {
   }
   function ownLane(desk: Desk, agentId: AgentId): { lane: Lane; now: BrowserState } {
     const agent = aina.agent(agentId)
-    const now =
-      agent && !agent.revoked && agent.owner === desk.userId ? aina.browserState(agentId, desk.projectId) : null
+    const now = agent && !agent.revoked && agent.owner === desk.userId ? browsing(agentId, desk.projectId) : null
     return now ? { lane: laneOf(desk, agentId), now } : fail.notFound()
   }
 
@@ -968,7 +960,7 @@ export function createBrowser(deps: BrowserDeps) {
           // First everything the person filled in is marked as theirs; only then does the agent see again.
           const { turn } = lane
           await seal(desk, lane)
-          if (lane.turn !== turn || aina.browserState(lane.agentId, desk.projectId) !== 'human') {
+          if (lane.turn !== turn || browsing(lane.agentId, desk.projectId) !== 'human') {
             fail.notAllowed(text.browser.rules.notNow)
           }
           lane.help = null
@@ -985,7 +977,7 @@ export function createBrowser(deps: BrowserDeps) {
           await quietly(link?.ask('close_lane', { profile: desk.key, lane: lane.agentId }))
           break
       }
-      return { state: aina.browserState(input.agentId, desk.projectId) }
+      return { state: browsing(input.agentId, desk.projectId) }
     },
 
     async decide(h: Handle, input: { approvalId: string; decision: 'approve' | 'reject' | 'take' }) {
@@ -1047,7 +1039,7 @@ export function createBrowser(deps: BrowserDeps) {
   /** A tab the person may work in: their own, or one of a lane they have taken over. */
   function personTab(desk: Desk, id: TabId): TabInfo {
     const t = desk.tabs.find((x) => x.id === id) ?? fail.notAllowed(text.browser.failures.no_tab(id))
-    if (t.lane !== 'owner' && aina.browserState(t.lane as AgentId, desk.projectId) !== 'human') {
+    if (t.lane !== 'owner' && browsing(t.lane as AgentId, desk.projectId) !== 'human') {
       fail.notAllowed(text.browser.rules.notHuman)
     }
     return t
@@ -1116,7 +1108,7 @@ export function createBrowser(deps: BrowserDeps) {
           const named = (l: Lane) => aina.agent(l.agentId)?.name ?? ''
           const acting = lanes.filter((l) => isActing(l, now)).map(named)
           const needs = lanes.flatMap((l) => [
-            ...(l.help && aina.browserState(l.agentId, h.project.id) === 'on'
+            ...(l.help && browsing(l.agentId, h.project.id) === 'on'
               ? [{ id: `${l.agentId}:${l.help.at}`, agent: named(l), kind: 'help' as const, message: l.help.message }]
               : []),
             ...[...l.approvals.values()]
@@ -1138,17 +1130,6 @@ export function createBrowser(deps: BrowserDeps) {
             : []
         }),
       }
-    },
-
-    async setAllowed(session: Session, input: { agentId: AgentId; projectId: ProjectId; allowed: boolean }) {
-      const desk = setAllowed(session, input)
-      if (desk && !input.allowed) await dropLane(desk, input.agentId)
-      return {}
-    },
-
-    /** The same for an agent only just let into the project, inside the transaction that does so. */
-    letIn(session: Session, input: { agentId: AgentId; projectId: ProjectId }): void {
-      setAllowed(session, { ...input, allowed: true })
     },
 
     async status() {
@@ -1212,13 +1193,13 @@ export function createBrowser(deps: BrowserDeps) {
       if (!t) return
       viewer.tab = t.id
       // A program started since the person took over does not know they did.
-      const held = t.lane !== 'owner' && aina.browserState(t.lane as AgentId, projectId) === 'human'
+      const held = t.lane !== 'owner' && browsing(t.lane as AgentId, projectId) === 'human'
       if (held) await quietly(link?.ask('interrupt', { profile: desk.key, lane: t.lane, human: true }))
       await quietly(link?.ask('watch', { profile: desk.key, tab: t.id }))
     }
     const inControl = (tab = viewer.tab) => {
       const t = desk.tabs.find((x) => x.id === tab)
-      return !!t && (t.lane === 'owner' || aina.browserState(t.lane as AgentId, projectId) === 'human')
+      return !!t && (t.lane === 'owner' || browsing(t.lane as AgentId, projectId) === 'human')
     }
     const control = <N extends 'input' | 'resize' | 'zoom' | 'answer_dialog'>(name: N, input: Requests[N]['in']) => {
       if (inControl()) void quietly(link?.ask(name, input))
@@ -1306,7 +1287,7 @@ export function createBrowser(deps: BrowserDeps) {
 
   // ——— Keeping up with who may ———
 
-  /** Grants and memberships change elsewhere, in many ways; this asks again instead of being told. */
+  /** What agents and people may do changes elsewhere, in many ways; this asks again instead of being told. */
   function sweep() {
     for (const desk of desks.values()) {
       const person = { kind: 'human', userId: desk.userId } as const
@@ -1322,9 +1303,7 @@ export function createBrowser(deps: BrowserDeps) {
         ...desk.tabs.flatMap((t) => (t.lane === 'owner' ? [] : [t.lane as AgentId])),
       ])
       for (const agentId of lanes) {
-        const agent = { kind: 'agent', agentId, owner: desk.userId, tokenProjects: 'all' } as const
-        const may = aina.browserState(agentId, desk.projectId) !== null && gate.holds(agent, desk.projectId, 'use')
-        if (!may) {
+        if (browsing(agentId, desk.projectId) === null) {
           void dropLane(desk, agentId)
           continue
         }
@@ -1350,8 +1329,7 @@ export function createBrowser(deps: BrowserDeps) {
       for (const projectId of readdirSync(root)) {
         const user = aina.user(userId as UserId)
         const project = aina.project(projectId as ProjectId)
-        const role =
-          project && (project.owner === userId ? 'owner' : aina.grant({ user: userId as UserId }, project.id))
+        const role = project && (project.owner === userId ? 'owner' : aina.grant(userId as UserId, project.id))
         if (user && role) continue
         // Only once no Chromium runs in it: one still writing could put a link where this deletes. A program that
         // is not there runs none, since it ends them all when it loses aina.

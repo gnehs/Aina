@@ -44,15 +44,16 @@ export function createTerminalTables(db: Db) {
       )
     },
     paused: (agent: AgentId, project: ProjectId): boolean =>
-      db.get(
-        "SELECT 1 AS x FROM grants WHERE subject_kind = 'agent' AND subject_id = ? AND project_id = ? AND terminal_paused = 1",
-        [agent, project],
-      ) !== null,
-    /** false when the agent holds no grant here. */
-    setPaused: (agent: AgentId, project: ProjectId, paused: boolean): boolean =>
+      db.get('SELECT 1 AS x FROM agent_controls WHERE agent_id = ? AND project_id = ? AND terminal_paused = 1', [
+        agent,
+        project,
+      ]) !== null,
+    setPaused(agent: AgentId, project: ProjectId, paused: boolean): void {
       db.run(
-        "UPDATE grants SET terminal_paused = ? WHERE subject_kind = 'agent' AND subject_id = ? AND project_id = ?",
-        [paused ? 1 : 0, agent, project],
-      ).changes === 1,
+        `INSERT INTO agent_controls (agent_id, project_id, terminal_paused) VALUES (?, ?, ?)
+         ON CONFLICT (agent_id, project_id) DO UPDATE SET terminal_paused = excluded.terminal_paused`,
+        [agent, project, paused ? 1 : 0],
+      )
+    },
   }
 }

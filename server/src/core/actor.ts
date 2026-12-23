@@ -18,7 +18,7 @@ export type Actor =
       readonly agentId: AgentId
       readonly owner: UserId
       readonly tokenId: TokenId
-      /** Token-level project restriction, intersected with grants by decide(). */
+      /** The only projects this token opens, on top of everything else decide() asks. */
       readonly tokenProjects: 'all' | ReadonlySet<ProjectId>
       readonly canCreateProjects: boolean
     }

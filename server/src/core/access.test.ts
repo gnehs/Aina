@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
+  type AgentAccess,
+  agentAccesses,
   atLeast,
   type DecideInput,
   decide,
@@ -46,11 +48,13 @@ const automation = (by: UserId, p: ProjectId, ceiling: Role): Actor => ({
 const input = (actor: Actor, o: Partial<Omit<DecideInput, 'actor'>> = {}): DecideInput => ({
   actor,
   project: project(),
-  actorGrant: null,
   principalGrant: null,
+  agentAccess: { principal: 'write', owner: 'write' },
   principalActive: true,
   ...o,
 })
+const both = (access: AgentAccess) => ({ principal: access, owner: access })
+const broughtIn = { project: project(true) }
 const roleOf = (i: DecideInput) => {
   const d = decide(i)
   return d.allow ? d.role : 'deny'
@@ -59,33 +63,41 @@ const roleOf = (i: DecideInput) => {
 describe('decide: named cases', () => {
   const cases: [string, DecideInput, Role | 'deny'][] = [
     ['owner human', input(human(owner)), 'owner'],
-    ['member with use', input(human(member), { principalGrant: 'use', actorGrant: 'use' }), 'use'],
+    ['member with use', input(human(member), { principalGrant: 'use' }), 'use'],
     ['member without grant', input(human(member)), 'deny'],
     ['disabled owner', input(human(owner), { principalActive: false }), 'deny'],
-    ['owner agent, develop grant', input(agent(owner), { actorGrant: 'develop' }), 'develop'],
-    ['owner agent, no grant of its own', input(agent(owner)), 'deny'],
+    ['owner of a project private to agents', input(human(owner), { agentAccess: both('private') }), 'owner'],
+    ['owner agent, nothing set', input(agent(owner)), 'develop'],
+    ['owner agent, read', input(agent(owner), { agentAccess: both('read') }), 'view'],
+    ['owner agent, private', input(agent(owner), { agentAccess: both('private') }), 'deny'],
+    ['member agent, nothing set', input(agent(member), { ...broughtIn, principalGrant: 'use' }), 'use'],
+    ['member agent where members may not bring agents', input(agent(member), { principalGrant: 'develop' }), 'deny'],
+    ['agent whose person lost access', input(agent(member), broughtIn), 'deny'],
     [
-      'member agent capped by its person',
-      input(agent(member), { project: project(true), actorGrant: 'develop', principalGrant: 'view' }),
+      'member agent, read by its person',
+      input(agent(member), {
+        ...broughtIn,
+        principalGrant: 'develop',
+        agentAccess: { principal: 'read', owner: 'write' },
+      }),
       'view',
     ],
     [
-      'member agent while members may not bring agents',
-      input(agent(member), { actorGrant: 'develop', principalGrant: 'develop' }),
+      'member agent, private by the owner',
+      input(agent(member), {
+        ...broughtIn,
+        principalGrant: 'develop',
+        agentAccess: { principal: 'write', owner: 'private' },
+      }),
       'deny',
     ],
-    [
-      'agent whose person lost access',
-      input(agent(member), { project: project(true), actorGrant: 'use', principalGrant: null }),
-      'deny',
-    ],
-    ['agent token scoped to another project', input(agent(owner, [elsewhere]), { actorGrant: 'use' }), 'deny'],
-    ['agent token scoped to this project', input(agent(owner, [here]), { actorGrant: 'use' }), 'use'],
+    ['agent token scoped to another project', input(agent(owner, [elsewhere])), 'deny'],
+    ['agent token scoped to this project', input(agent(owner, [here])), 'develop'],
+    ['agent token scoped to a private project', input(agent(owner, [here]), { agentAccess: both('private') }), 'deny'],
     ['automation capped by ceiling', input(automation(owner, here, 'use')), 'use'],
     ['automation never reaches owner', input(automation(owner, here, 'owner')), 'develop'],
     ['automation for another project', input(automation(owner, elsewhere, 'use')), 'deny'],
-    ['owner agent with a grant', input(agent(owner), { actorGrant: 'use' }), 'use'],
-    ['owner agent without a grant', input(agent(owner)), 'deny'],
+    ['automation in a private project', input(automation(owner, here, 'use'), { agentAccess: both('private') }), 'use'],
   ]
   for (const [name, i, expected] of cases) test(name, () => expect(roleOf(i)).toBe(expected))
 })
@@ -105,9 +117,12 @@ describe('decide: properties over every combination', () => {
     for (const actor of actors(principal))
       for (const memberAgents of [false, true])
         for (const principalGrant of grants)
-          for (const actorGrant of grants)
-            for (const principalActive of [true, false])
-              all.push({ actor, project: project(memberAgents), principalGrant, actorGrant, principalActive })
+          for (const own of agentAccesses)
+            for (const ofOwner of agentAccesses)
+              for (const principalActive of [true, false]) {
+                const agentAccess = { principal: own, owner: ofOwner }
+                all.push({ actor, project: project(memberAgents), principalGrant, agentAccess, principalActive })
+              }
 
   const principalRole = (i: DecideInput): Role | null => {
     const p = principalOf(i.actor)
@@ -133,12 +148,22 @@ describe('decide: properties over every combination', () => {
     expect(all.filter((i) => !i.principalActive && decide(i).allow)).toEqual([])
   })
 
-  test('an agent needs its own grant and a token that covers the project', () => {
-    const bad = all.filter((i) => {
-      if (i.actor.kind !== 'agent' || !decide(i).allow) return false
-      return i.actorGrant === null || (i.actor.tokenProjects !== 'all' && !i.actor.tokenProjects.has(here))
-    })
-    expect(bad).toEqual([])
+  test('an agent needs a token that covers the project', () => {
+    const covers = ({ actor }: DecideInput) =>
+      actor.kind !== 'agent' || actor.tokenProjects === 'all' || actor.tokenProjects.has(here)
+    expect(all.filter((i) => decide(i).allow && !covers(i))).toEqual([])
+  })
+
+  test('private by its person or by the owner keeps an agent out, and read by either keeps it from changing', () => {
+    const agents = all.filter((i) => i.actor.kind === 'agent')
+    const says = ({ agentAccess: a }: DecideInput, access: AgentAccess) => a.principal === access || a.owner === access
+    expect(agents.filter((i) => says(i, 'private') && decide(i).allow)).toEqual([])
+    expect(agents.filter((i) => says(i, 'read') && !['view', 'deny'].includes(roleOf(i)))).toEqual([])
+  })
+
+  test('what is set for agents changes nothing for people and automations', () => {
+    const others = all.filter((i) => i.actor.kind !== 'agent')
+    expect(others.filter((i) => roleOf(i) !== roleOf({ ...i, agentAccess: both('write') }))).toEqual([])
   })
 
   test("a member's agent gets in only while the project lets members bring agents", () => {

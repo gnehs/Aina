@@ -235,7 +235,7 @@ describe('build-app, followed to the letter', () => {
     const w = s.world
     const ann = w.user('小安')
     const project = await w.createProject(ann)
-    const agent = w.agent(ann, '小波', { grants: [{ project, role: 'develop' }] })
+    const agent = w.agent(ann, '小波')
     const token = w.agentToken(agent)
     const mcp = await w.mcp(w.agentSession(agent))
     // Where there is no terminal, as here: on a computer of its own. web/scripts/verify-skills.ts does it in ~/app.

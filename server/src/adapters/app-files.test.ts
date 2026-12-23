@@ -40,7 +40,7 @@ async function setup(titles: readonly string[], manifest: object = {}, hide = fa
   const project = await w.createProject(ann, `專案${++n}`)
   w.grant(bo, project, 'use', ann)
   w.grant(vi, project, 'view', ann)
-  const agent = w.agent(ann, `寫的${n}`, { grants: [{ project, role: 'develop' }] })
+  const agent = w.agent(ann, `寫的${n}`)
   const apps: { id: NodeId; url: string; previewUrl: string }[] = []
   for (const title of titles) {
     const id = await createNode(w, ann.session, project, 'app', title)
@@ -603,7 +603,7 @@ describe('an upload under way', () => {
     const id = await openUpload(p, '一.txt', 6)
     const whole = await openUpload(p, '二.txt', 0)
     expect((await p.send(id, 0, '一')).status).toBe(200)
-    w.aina.aina.setGrant({ user: di.id }, project, 'view', ann.id)
+    w.grant(di, project, 'view', ann)
     expect((await p.send(id, 3, '二')).status).toBe(404)
     expect((await p.api('files.upload', { uploadId: whole, basis: 0 })).status).toBe(403)
     expect((await p.start('三.txt', 1)).status).toBe(403)

@@ -16,7 +16,7 @@ test('an agent token works end to end over the production HTTP and MCP paths', a
   const w = createWorld()
   const ann = w.user('小安')
   const p = await w.createProject(ann)
-  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: p, role: 'use' }] })
+  const agent = w.agent(ann, 'Rakazo')
   const token = w.agentToken(agent)
   const app = w.aina.http()
   const base = 'http://localhost:3000'
@@ -27,7 +27,7 @@ test('an agent token works end to end over the production HTTP and MCP paths', a
     body: JSON.stringify({ projectId: p }),
   })
   expect(http.status).toBe(200)
-  expect(await http.json()).toMatchObject({ ok: true, value: { project: { id: p, role: 'use' } } })
+  expect(await http.json()).toMatchObject({ ok: true, value: { project: { id: p, role: 'develop' } } })
 
   const init = await app.request(`${base}/mcp`, {
     method: 'POST',

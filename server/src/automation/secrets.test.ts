@@ -103,7 +103,7 @@ test("a personal secret is for its person's agents alone; a project's is set by 
   const bo = x.w.user('小博')
   x.w.grant(bo, x.projectId, 'develop', x.ann)
   await x.w.ok(x.ann.session, 'members.set_member_agents', { projectId: x.projectId, allowed: true })
-  const his = x.w.agentSession(x.w.agent(bo, '小博的助手', { grants: [{ project: x.projectId, role: 'view' }] }))
+  const his = x.w.agentSession(x.w.agent(bo, '小博的助手'))
   const mine = await x.w.ok<{ id: string }>(x.ann.session, 'secrets.save_mine', secret(x))
   const shared = await x.w.ok<{ id: string }>(x.ann.session, 'secrets.save_project', {
     projectId: x.projectId,

@@ -135,7 +135,7 @@ test('a cookie write from another origin is refused; a Bearer request is not che
   const planted = { origin: 'https://aina.example', cookie: b.cookie ?? '' }
   expect((await configured.action('projects.list', {}, planted)).status).toBe(401)
 
-  const agent = w.agent(ann, 'Rakazo', { canCreateProjects: true })
+  const agent = w.agent(ann, 'Rakazo')
   const bearer = await b.app.request(`${site}/api/actions/projects.list`, {
     method: 'POST',
     headers: {

@@ -17,7 +17,7 @@ import { type AgentId, newId, type ProjectId, type RunId, type SecretId, type Tr
 import { readDestination, siteCovers, siteOf, type Target } from '../core/reach'
 import { isTimeZone, TriggerIdSchema } from '../core/schema'
 import { text } from '../core/text'
-import type { Gate, Handle } from '../gate/gate'
+import { anyToken, type Gate, type Handle } from '../gate/gate'
 import type { AinaDb } from '../store/aina-db'
 import type { Hook, Run, Trigger } from '../store/automation'
 import { failpoint } from '../store/failpoint'
@@ -163,10 +163,7 @@ export function createAutomation(deps: {
     const { action } = t
     if (action.kind === 'wake') {
       const agent = aina.agent(action.agentId)
-      const there =
-        agent &&
-        gate.holds({ kind: 'agent', agentId: agent.id, owner: agent.owner, tokenProjects: 'all' }, t.projectId, 'view')
-      if (!there) return 'agent_gone'
+      if (!agent || !gate.holds(anyToken(agent), t.projectId, 'view')) return 'agent_gone'
       if (t.consent !== 'granted') return t.consent === 'refused' ? 'consent_refused' : 'needs_consent'
       const wake = aina.secrets.wake(agent.id)
       if (!wake) return 'agent_no_address'
@@ -495,9 +492,9 @@ export function createAutomation(deps: {
     const { actor } = h.session
     if (input.action.kind === 'wake') {
       const agent = aina.agent(input.action.agentId)
-      const party = agent && ({ kind: 'agent', agentId: agent.id, owner: agent.owner, tokenProjects: 'all' } as const)
       const known = actor.kind === 'human' || agent?.owner === principalOf(actor)
-      if (!party || !known || !gate.holds(party, h.project.id, 'view')) return wrong('agentId', problems.agent)
+      if (!agent || !known || !gate.holds(anyToken(agent), h.project.id, 'view'))
+        return wrong('agentId', problems.agent)
       return input.action
     }
     const a = input.action
@@ -559,13 +556,12 @@ export function createAutomation(deps: {
         sites: store.sites(h.project.id),
         /** Whom a person may have woken here. */
         agents: human
-          ? aina.agentGrants(h.project.id).flatMap(({ agent }) => {
-              const party = { kind: 'agent', agentId: agent.id, owner: agent.owner, tokenProjects: 'all' } as const
-              if (!gate.holds(party, h.project.id, 'view')) return []
-              return [
-                { id: agent.id, name: agent.name, system: agent.system, owner: aina.user(agent.owner)?.name ?? '' },
-              ]
-            })
+          ? gate.agentsIn(h.project.id, 'view').map((agent) => ({
+              id: agent.id,
+              name: agent.name,
+              system: agent.system,
+              owner: aina.user(agent.owner)?.name ?? '',
+            }))
           : [],
       }
     },

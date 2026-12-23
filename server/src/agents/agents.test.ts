@@ -14,7 +14,7 @@ type Listing = {
     id: string
     name: string
     canCreateProjects: boolean
-    grants: { projectId: string; projectName: string; role: string; effectiveRole: string; browser: boolean }[]
+    canBrowse: boolean
     tokens: {
       id: string
       name: string | null
@@ -34,23 +34,22 @@ async function agentWorld() {
   const ann = w.user('小安', { username: 'ann' })
   const travel = await w.createProject(ann, '旅行安排')
   const money = await w.createProject(ann, '資產管理')
-  const { id } = await w.ok<{ id: string }>(ann.session, 'agents.create', { name: 'Rakazo', canCreateProjects: false })
+  const { id } = await w.ok<{ id: string }>(ann.session, 'agents.create', { name: 'Rakazo' })
   return { w, ann, travel, money, agentId: id }
 }
 
 const issue = (w: World, u: TestUser, input: Record<string, unknown>) =>
   w.ok<Issued>(u.session, 'agents.issue_token', { name: null, projects: 'all', expiresAt: null, ...input })
 
-test('a person creates an agent, lets it into one project, and its token works there and nowhere else', async () => {
+test('a new agent may do everything by default, and a token made for one project works there and nowhere else', async () => {
   const { w, ann, travel, money, agentId } = await agentWorld()
-  await w.ok(ann.session, 'agents.set_grant', { agentId, projectId: travel, role: 'use' })
   const issued = await issue(w, ann, { agentId, name: '筆電', projects: [travel] })
   expect(issued.token).toMatch(/^aina_/)
   expect(issued.mcpUrl).toBe('https://aina.example/mcp')
 
   const agent = asAgent(w, issued.token)
   if (!agent) throw new Error('token did not authenticate')
-  expect(await w.ok(agent, 'projects.get', { projectId: travel })).toMatchObject({ project: { role: 'use' } })
+  expect(await w.ok(agent, 'projects.get', { projectId: travel })).toMatchObject({ project: { role: 'develop' } })
   expect(await w.http(agent, 'projects.get', { projectId: money })).toEqual(
     await w.http(agent, 'projects.get', { projectId: w.unknownProjectId() }),
   )
@@ -60,7 +59,8 @@ test('a person creates an agent, lets it into one project, and its token works t
     expect.objectContaining({
       id: agentId,
       name: 'Rakazo',
-      grants: [{ projectId: travel, projectName: '旅行安排', role: 'use', effectiveRole: 'use', browser: false }],
+      canCreateProjects: true,
+      canBrowse: true,
       tokens: [
         expect.objectContaining({ name: '筆電', projects: [{ id: travel, name: '旅行安排' }], lastUsedAt: null }),
       ],
@@ -71,7 +71,6 @@ test('a person creates an agent, lets it into one project, and its token works t
 
 test('the token secret is shown once and stored nowhere: not in aina.db, logs, or any listing', async () => {
   const { w, ann, travel, agentId } = await agentWorld()
-  await w.ok(ann.session, 'agents.set_grant', { agentId, projectId: travel, role: 'use' })
   const issued = await issue(w, ann, { agentId, projects: [travel] })
   const agent = asAgent(w, issued.token)
   if (!agent) throw new Error('token did not authenticate')
@@ -95,49 +94,23 @@ test('the token secret is shown once and stored nowhere: not in aina.db, logs, o
     expect({ file, found: readFileSync(file).includes(secret) }).toEqual({ file, found: false })
 })
 
-test('an agent never holds more than its person: the grant is capped when given and when the person is demoted', async () => {
+test('nobody touches another person’s agent', async () => {
   const { w, ann, agentId } = await agentWorld()
   const ming = w.user('小明', { username: 'ming' })
   const shared = await w.createProject(ann, '共用')
-  const anns = await w.createProject(ann, '小安自己的')
-  await w.ok(ann.session, 'members.add', { projectId: shared, username: 'ming', role: 'use' })
-  await w.ok(ann.session, 'members.set_member_agents', { projectId: shared, allowed: true })
-  const { id: mingsAgent } = await w.ok<{ id: string }>(ming.session, 'agents.create', {
-    name: '小明的助手',
-    canCreateProjects: false,
-  })
-  expect(
-    await w.invoke(ming.session, 'agents.set_grant', { agentId: mingsAgent, projectId: shared, role: 'develop' }),
-  ).toMatchObject({ ok: false, error: { code: 'not_allowed' } })
-  await w.ok(ming.session, 'agents.set_grant', { agentId: mingsAgent, projectId: shared, role: 'use' })
-  // ming cannot let his agent into a project he cannot see, and cannot touch ann's agent at all.
-  expect(
-    await w.http(ming.session, 'agents.set_grant', { agentId: mingsAgent, projectId: anns, role: 'view' }),
-  ).toEqual(
-    await w.http(ming.session, 'agents.set_grant', {
-      agentId: mingsAgent,
-      projectId: w.unknownProjectId(),
-      role: 'view',
-    }),
-  )
-  expect(await w.invoke(ming.session, 'agents.set_grant', { agentId, projectId: shared, role: 'view' })).toMatchObject({
-    ok: false,
-    error: { code: 'not_found' },
-  })
-  expect(
-    await w.invoke(ming.session, 'agents.issue_token', { agentId, name: null, projects: 'all', expiresAt: null }),
-  ).toMatchObject({ ok: false, error: { code: 'not_found' } })
-  await w.ok(ann.session, 'members.set_role', { projectId: shared, userId: ming.id, role: 'view' })
-  const listed = await w.ok<Listing>(ming.session, 'agents.list', {})
-  expect(listed.agents[0]?.grants).toEqual([
-    { projectId: shared, projectName: '共用', role: 'use', effectiveRole: 'view', browser: false },
-  ])
+  await w.ok(ann.session, 'members.add', { projectId: shared, username: 'ming', role: 'develop' })
+  for (const [name, input] of [
+    ['agents.issue_token', { agentId, name: null, projects: 'all', expiresAt: null }],
+    ['agents.update', { agentId, name: 'x', canCreateProjects: true, canBrowse: true }],
+    ['agents.revoke', { agentId }],
+  ] as const) {
+    expect([name, await w.invoke(ming.session, name, input)]).toMatchObject([name, { error: { code: 'not_found' } }])
+  }
   w.close()
 })
 
 test('revoking a token or the agent refuses its very next call', async () => {
-  const { w, ann, travel, agentId } = await agentWorld()
-  await w.ok(ann.session, 'agents.set_grant', { agentId, projectId: travel, role: 'use' })
+  const { w, ann, agentId } = await agentWorld()
   const first = await issue(w, ann, { agentId })
   const second = await issue(w, ann, { agentId })
   expect(asAgent(w, first.token)).not.toBeNull()
@@ -190,8 +163,7 @@ test('a token limited to some projects cannot list a project its person cannot s
 })
 
 test('the token list says when and from where each token was last used', async () => {
-  const { w, ann, travel, agentId } = await agentWorld()
-  await w.ok(ann.session, 'agents.set_grant', { agentId, projectId: travel, role: 'view' })
+  const { w, ann, agentId } = await agentWorld()
   const issued = await issue(w, ann, { agentId })
   const app = w.aina.http()
   const request = new Request('https://aina.example/api/actions/projects.list', {
@@ -213,7 +185,6 @@ test('the token list says when and from where each token was last used', async (
 
 test('an agent’s change shows which agent of whose, with its reason marked as its own claim', async () => {
   const { w, ann, travel, agentId } = await agentWorld()
-  await w.ok(ann.session, 'agents.set_grant', { agentId, projectId: travel, role: 'use' })
   const agent = asAgent(w, (await issue(w, ann, { agentId })).token)
   if (!agent) throw new Error('token did not authenticate')
   await w.ok(agent, 'tree.create_node', {

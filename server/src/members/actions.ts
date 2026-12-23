@@ -3,13 +3,13 @@
  * add people, change roles, or let itself in. Changing members needs the owner; seeing them, any member.
  */
 import { defineAction } from '../actions/define'
+import { agentAccesses } from '../core/access'
 import { idPrefix } from '../core/ids'
-import { AgentIdSchema, ProjectIdSchema, UserIdSchema, UsernameSchema, z } from '../core/schema'
+import { ProjectIdSchema, UserIdSchema, UsernameSchema, z } from '../core/schema'
 import { text } from '../core/text'
 
 const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
 const exampleUser = `${idPrefix.user}01JEXAMPLE0000000000000000`
-const exampleAgent = `${idPrefix.agent}01JEXAMPLE0000000000000000`
 const GrantRoleSchema = z.enum(['view', 'use', 'develop'])
 
 export const listMembers = defineAction({
@@ -106,19 +106,20 @@ export const transferProject = defineAction({
   run: (ctx, input) => ctx.services.members.transfer(ctx.handle, ctx.meta, input.userId),
 })
 
-export const removeProjectAgent = defineAction({
-  name: 'members.remove_agent',
-  summary: text.actions.removeProjectAgent,
+/** Any member, for their own agents; the owner's holds for every agent in the project. Archived ones too. */
+export const setAgentAccess = defineAction({
+  name: 'members.set_agent_access',
+  summary: text.actions.setAgentAccess,
   mcp: null,
   humanOnly: true,
   scope: 'project',
   effect: 'platform',
-  mode: 'manage',
-  role: 'owner',
+  mode: 'read',
+  role: 'view',
   mutates: true,
-  input: z.object({ projectId: ProjectIdSchema, agentId: AgentIdSchema }),
-  example: { projectId: exampleProject, agentId: exampleAgent },
-  run: (ctx, input) => ctx.services.members.removeAgent(ctx.handle, ctx.meta, input.agentId),
+  input: z.object({ projectId: ProjectIdSchema, access: z.enum(agentAccesses) }),
+  example: { projectId: exampleProject, access: 'private' },
+  run: (ctx, input) => ctx.services.members.setAgentAccess(ctx.handle, ctx.meta, input.access),
 })
 
 export const setMemberAgents = defineAction({
@@ -134,21 +135,6 @@ export const setMemberAgents = defineAction({
   input: z.object({ projectId: ProjectIdSchema, allowed: z.boolean() }),
   example: { projectId: exampleProject, allowed: true },
   run: (ctx, input) => ctx.services.members.setMemberAgents(ctx.handle, ctx.meta, input.allowed),
-})
-
-export const unblockAgent = defineAction({
-  name: 'members.unblock_agent',
-  summary: text.actions.unblockAgent,
-  mcp: null,
-  humanOnly: true,
-  scope: 'project',
-  effect: 'platform',
-  mode: 'manage',
-  role: 'owner',
-  mutates: true,
-  input: z.object({ projectId: ProjectIdSchema, agentId: AgentIdSchema }),
-  example: { projectId: exampleProject, agentId: exampleAgent },
-  run: (ctx, input) => ctx.services.members.unblockAgent(ctx.handle, ctx.meta, input.agentId),
 })
 
 export const memberNotices = defineAction({

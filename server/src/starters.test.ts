@@ -57,7 +57,7 @@ test('the first admin and someone invited each get the two projects once, as the
   expect(await names(w, ann)).toEqual(NAMES)
   expect((await list(w, ann)).every((p) => p.role === 'owner' && p.lifecycle === 'active')).toBe(true)
 
-  // Neither sees the other's, and nobody's agent sees any until its person lets it in.
+  // Neither sees the other's, and an agent sees its own person's.
   const [adminIds, annIds] = [await list(w, admin), await list(w, ann)]
   expect(adminIds.map((p) => p.id).filter((id) => annIds.some((p) => p.id === id))).toEqual([])
   expect(await w.invoke(admin, 'projects.get', { projectId: annIds[0]?.id })).toMatchObject({
@@ -65,7 +65,7 @@ test('the first admin and someone invited each get the two projects once, as the
     error: { code: 'not_found' },
   })
   const agent = w.agent({ id: w.aina.aina.userByUsername('ann')?.id as never, session: ann }, '絲揪')
-  expect(await names(w, w.agentSession(agent))).toEqual([])
+  expect(await names(w, w.agentSession(agent))).toEqual(NAMES)
   w.close()
 }, 30_000)
 
@@ -152,7 +152,7 @@ test('renaming, archiving or deleting them brings nothing back, and another copy
   await w.ok(ann.session, 'projects.add_sample', { sample: 'travel' })
   expect(await names(w, ann.session)).toEqual(['我的', '旅行安排', '歡迎使用 Aina', '旅行安排 2'])
 
-  const agent = w.agent(ann, '絲揪', { grants: [{ project: welcome?.id as ProjectId, role: 'develop' }] })
+  const agent = w.agent(ann, '絲揪')
   expect(await w.invoke(w.agentSession(agent), 'projects.add_sample', { sample: 'travel' })).toMatchObject({
     ok: false,
     error: { code: 'not_found' },
@@ -235,7 +235,7 @@ test('the trip holds together: relations, the summed expenses, what the doc show
   )
   expect(history.changes.filter((c) => c.action === 'apps.push').map((c) => c.reason)).toEqual(['建立範例專案'])
 
-  const agent = w.agent(ann, '絲揪', { grants: [{ project: projectId, role: 'develop' }] })
+  const agent = w.agent(ann, '絲揪')
   const app = await w.ok<{ latest: { ok: boolean; issues: unknown[] }; live: unknown; access: { level: string } }>(
     w.agentSession(agent),
     'apps.get',
@@ -254,7 +254,7 @@ test('the trip holds together: relations, the summed expenses, what the doc show
   expect(guide.markdown).toContain('請連到我的 Aina：http://localhost:3000')
   expect(guide.markdown).toContain(`/p/${projectId}/n/${t.byTitle('行程總覽')}`)
   // The agent is asked into the trip and nothing else.
-  expect(guide.markdown).toContain('只勾「旅行安排」')
+  expect(guide.markdown).toContain('它可以改你所有的專案，私人的除外')
   expect(guide.markdown).not.toContain('瀏覽器：')
   expect(guide.markdown).not.toContain('終端機：')
   w.close()

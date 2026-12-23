@@ -62,7 +62,7 @@ async function setup() {
   const bob = w.user('阿寶')
   const projectId = await w.createProject(ann)
   w.grant(bob, projectId, 'use', ann)
-  const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] }))
+  const agent = w.agentSession(w.agent(ann, 'Rakazo'))
   const basis = async () => (await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId })).basis
   const { id } = await w.ok<{ id: NodeId }>(ann.session, 'tree.create_node', {
     projectId,

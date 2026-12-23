@@ -45,7 +45,7 @@ async function setup() {
   const w = s.world
   const project = await w.createProject(ann, '旅行')
   w.grant(bo, project, 'use', ann)
-  const agent = w.agent(ann, '夥伴', { grants: [{ project, role: 'develop' }] })
+  const agent = w.agent(ann, '夥伴')
   const files = filesClient(w, ann, project, s.site)
   const trips = await createNode(w, ann.session, project, 'database', '行程')
   await files.write('database.change_schema', { nodeId: trips, ops: [{ op: 'add', name: '照片', type: 'file' }] })

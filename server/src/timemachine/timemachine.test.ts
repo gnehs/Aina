@@ -106,7 +106,7 @@ test('retiring makes a restore point first; deleted points leave the list and ca
 test('agents cannot rewind: the action does not exist for them', async () => {
   const { w, ann, projectId, point } = await setup()
   const p = await point('出發前')
-  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'develop' }] })
+  const agent = w.agent(ann, 'Rakazo')
   const s = w.agentSession(agent)
   expect(await w.invoke(s, 'timemachine.rewind', { projectId, pointId: p.id, reason: '試試看' })).toEqual({
     ok: false,
@@ -133,7 +133,7 @@ test('a node hidden from agents now stays hidden in restore points made before i
   })
   const point = await w.ok<{ id: string }>(ann.session, 'timemachine.create_restore_point', { projectId })
   w.hide(ann, projectId, salary.id)
-  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] })
+  const agent = w.agent(ann, 'Rakazo')
   const then = await w.ok<{ tree: unknown[] }>(w.agentSession(agent), 'timemachine.tree_at', {
     projectId,
     pointId: point.id,

@@ -27,9 +27,10 @@ export const projectRows: readonly ProjectRows[] = [
   ...secretRows,
   ...viewLinkRows,
   { table: 'browser_log', where: 'project_id = ?' },
-  { table: 'agent_blocks', where: 'project_id = ?' },
+  { table: 'agent_access', where: 'project_id = ?' },
+  { table: 'agent_controls', where: 'project_id = ?' },
   { table: 'token_projects', where: 'project_id = ?' },
-  { table: 'grants', where: 'project_id = ?' },
+  { table: 'members', where: 'project_id = ?' },
   { table: 'event_outbox', where: 'project_id = ?' },
   { table: 'projects', where: 'id = ?' },
 ]

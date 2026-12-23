@@ -21,7 +21,7 @@ async function setup() {
   const w = createWorld()
   const ann = w.user('小安')
   const projectId = await w.createProject(ann)
-  const agent = w.agentSession(w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] }))
+  const agent = w.agentSession(w.agent(ann, 'Rakazo'))
   const { basis } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId })
   const { id: nodeId } = await w.ok<{ id: string }>(ann.session, 'tree.create_node', {
     projectId,

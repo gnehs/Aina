@@ -30,12 +30,13 @@ export const gitLoginRequired = () => plain(t.loginRequired, 401, { 'www-authent
 /** A repo that is not there and one this caller may not use are the same. */
 const notFound = () => plain(t.notFound, 404)
 
-/** Streams a push to disk, up to the limit. Its first section is small; what follows is the pack. */
+/** Streams a push to disk, up to the limit, while whoever sends it may. Its first section is small; what follows is the pack. */
 async function receive(
   body: ReadableStream<Uint8Array> | null,
   path: string,
   ended: AbortSignal,
-): Promise<'ok' | 'too_big' | 'gone'> {
+  still: () => boolean,
+): Promise<'ok' | 'too_big' | 'gone' | 'lost'> {
   const file = createWriteStream(path)
   const reader = body?.getReader()
   const cancel = () => void reader?.cancel().catch(() => undefined)
@@ -46,6 +47,10 @@ async function receive(
     while (reader) {
       const { value, done } = await reader.read()
       if (ended.aborted) return 'gone'
+      if (!still()) {
+        cancel()
+        return 'lost'
+      }
       if (done) break
       size += value.length
       if (size > pushLimits.packBytes) {
@@ -91,10 +96,10 @@ export function createGitRoutes(apps: Apps) {
     if (may === 'busy') return plain(`${t.busy}\n`, 503)
     const { dir, ended } = code.landing(id)
     const done = () => code.discard(id, dir)
-    const arrived = await receive(request.body, join(dir, 'body'), ended)
+    const arrived = await receive(request.body, join(dir, 'body'), ended, () => code.reads(session, id))
     if (arrived !== 'ok') {
       done()
-      if (ended.aborted) return notFound()
+      if (ended.aborted || arrived === 'lost') return notFound()
       return arrived === 'gone'
         ? new Response(null, { status: 400 })
         : plain(`${t.tooBig(pushLimits.packBytes / MB)}\n`, 413)
@@ -127,7 +132,8 @@ export function createGitRoutes(apps: Apps) {
             // Whoever pushed has left. What they pushed is in, and still gets built.
           }
         }
-        const say = (line: string) => send(side(2, `${line}\n`))
+        // The build goes on without whoever may not see the project any more.
+        const say = (line: string) => code.reads(session, id) && send(side(2, `${line}\n`))
         try {
           if (why !== null || !command) send(side(1, refused(why ?? t.onlyMain)))
           else {

@@ -15,9 +15,12 @@ const tools = ['run_command', 'check_command', 'read_file', 'write_file', 'edit_
 
 describe('who may use the terminal', () => {
   test('develop is needed, and a stranger’s project does not exist', async () => {
-    const { w, project, bob, run, agent } = await desk()
+    const { w, project, bob, run, ann } = await desk()
     expect(codeOf(await run('ls'))).toBe('ok')
-    w.aina.aina.setGrant({ agent: agent.id }, project, 'use', bob.id)
+    w.letAgents(bob, project, 'read')
+    expect(codeOf(await run('ls'))).toBe('forbidden')
+    w.letAgents(bob, project, 'write')
+    w.grant(bob, project, 'use', ann)
     expect(codeOf(await run('ls'))).toBe('forbidden')
     const stranger = w.agentSession(w.agent(w.user('小丹'), 'Kiwi'))
     const ask = (projectId: string) => w.invoke(stranger, 'terminal.run', { projectId, command: 'ls', reason: '測試' })
@@ -62,12 +65,16 @@ describe('who may use the terminal', () => {
   })
 
   test('losing develop, the project or the token stops what the agent runs', async () => {
-    for (const take of ['role', 'project', 'agent'] as const) {
-      const { w, run, program, project, bob, agent } = await desk()
+    for (const take of ['read', 'private', 'owner', 'role', 'project', 'agent'] as const) {
+      const { w, run, program, project, ann, bob, agent } = await desk()
       const { id } = valueIn(await run('sleep 60'))
       await someSweeps()
       expect(program.stopped()).toEqual([])
-      if (take === 'role') w.aina.aina.setGrant({ agent: agent.id }, project, 'use', bob.id)
+      const access = (who: TestUser, to: string) =>
+        w.ok(who.session, 'members.set_agent_access', { projectId: project, access: to })
+      if (take === 'read' || take === 'private') await access(bob, take)
+      else if (take === 'owner') await access(ann, 'private')
+      else if (take === 'role') w.grant(bob, project, 'use', ann)
       else if (take === 'project') await w.ok(bob.session, 'members.leave', { projectId: project })
       else await w.ok(bob.session, 'agents.revoke', { agentId: agent.id })
       await until(() => program.stopped().includes(id))
@@ -173,7 +180,9 @@ describe('losing the right to it while the program is busy', () => {
   const losses: Record<string, (d: Desk) => unknown> = {
     paused: ({ as, bob, agent }) => as(bob, 'terminal.pause', { agentId: agent.id, paused: true }),
     'out of the project': ({ w, bob, project }) => w.ok(bob.session, 'members.leave', { projectId: project }),
-    'a lower role': ({ w, agent, project, bob }) => w.aina.aina.setGrant({ agent: agent.id }, project, 'use', bob.id),
+    'its person made the project read-only': ({ w, project, bob }) => w.letAgents(bob, project, 'read'),
+    'its person made the project private': ({ w, project, bob }) => w.letAgents(bob, project, 'private'),
+    'the owner made the project private': ({ w, project, ann }) => w.letAgents(ann, project, 'private'),
     'no token': ({ w, bob, agent }) => w.ok(bob.session, 'agents.revoke', { agentId: agent.id }),
     'no node': ({ node }) => node('delete'),
   }
@@ -283,7 +292,7 @@ describe('commands', () => {
   test('an agent stops its own, not another’s, and no shell is there for it', async () => {
     const { w, run, act, as, bob, ann, project, program } = await desk()
     const { id } = valueIn(await run('sleep 5'))
-    const other = w.agentSession(w.agent(ann, 'Kiwi', { grants: [{ project, role: 'develop' }] }))
+    const other = w.agentSession(w.agent(ann, 'Kiwi'))
     const theirs = await w.invoke(other, 'terminal.check', { projectId: project, id, stop: true })
     expect(messageOf(theirs)).toContain('只能停止自己跑的')
     const shell = valueIn(await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 })) as { id: string }

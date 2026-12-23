@@ -533,10 +533,10 @@ describe('who may', () => {
     s.w.close()
   })
 
-  test('an agent’s address dies with its grant, and a deleted or hidden node is gone for it', async () => {
+  test('an agent’s address dies when the project is made private, and a deleted or hidden node is gone for it', async () => {
     const s = await setup()
     const id = await s.node('doc', '筆記')
-    const agent = s.w.agent(s.ann, 'Rakazo', { grants: [{ project: s.projectId, role: 'view' }] })
+    const agent = s.w.agent(s.ann, 'Rakazo')
     const session = s.w.agentSession(agent)
     const input = { projectId: s.projectId, nodeId: id, format: 'md' }
     const out = await s.w.ok<Exported>(session, 'export.run', input)
@@ -545,6 +545,10 @@ describe('who may', () => {
     expect(await s.w.invoke(session, 'export.run', input)).toMatchObject({ ok: false, error: { code: 'not_found' } })
     const second = await s.node('doc', '二')
     const link = await s.w.ok<Exported>(session, 'export.run', { ...input, nodeId: second })
+    expect((await s.files.curl(link.url)).status).toBe(200)
+    s.w.letAgents(s.ann, s.projectId, 'private')
+    expect((await s.files.curl(link.url)).status).toBe(404)
+    s.w.letAgents(s.ann, s.projectId, 'read')
     expect((await s.files.curl(link.url)).status).toBe(200)
     await s.write('tree.delete_node', { nodeId: second })
     expect((await s.files.curl(link.url)).status).toBe(404)

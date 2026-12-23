@@ -30,7 +30,7 @@ const served = serveWorld({ npm: npm.url })
 const ben = served.world.user('小賓')
 const place = await served.world.createProject(ben)
 const app = await createNode(served.world, ben.session, place, 'app', '行程')
-const agent = served.world.agent(ben, '小幫手', { grants: [{ project: place, role: 'develop' }] })
+const agent = served.world.agent(ben, '小幫手')
 const repo = await checkout(served, place, served.world.agentToken(agent))
 const { folder } = await overview(served.world, served.world.agentSession(agent), place, app)
 repo.write({

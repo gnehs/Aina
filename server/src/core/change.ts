@@ -1,4 +1,4 @@
-import type { GrantRole } from './access'
+import type { AgentAccess, GrantRole } from './access'
 import type { ActorSnapshot, Via } from './actor'
 import type { AccessLevel } from './apps'
 import type { ChangeId } from './ids'
@@ -74,9 +74,8 @@ export type ChangeDetail =
   | { readonly change: 'member_removed'; readonly userId: string; readonly name: string }
   | { readonly change: 'member_left'; readonly userId: string }
   | { readonly change: 'owner_transferred'; readonly from: string; readonly to: string; readonly name: string }
-  | { readonly change: 'agent_set'; readonly agentId: string; readonly name: string; readonly role: GrantRole }
-  | { readonly change: 'agent_removed'; readonly agentId: string; readonly name: string }
-  | { readonly change: 'agent_unblocked'; readonly agentId: string; readonly name: string }
+  /** What the person lets agents do here: their own agents, or, for the owner, every agent. */
+  | { readonly change: 'agent_access'; readonly access: AgentAccess; readonly everyone: boolean }
   | { readonly change: 'member_agents'; readonly allowed: boolean }
   /** A view link, by what it shows: a page (its title then), or the whole project with or without its files. */
   | {
@@ -195,9 +194,7 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: Audience 
   member_removed: 'people',
   member_left: 'people',
   owner_transferred: 'people',
-  agent_set: 'people',
-  agent_removed: 'people',
-  agent_unblocked: 'people',
+  agent_access: 'people',
   member_agents: 'people',
   link_opened: 'people',
   link_closed: 'people',

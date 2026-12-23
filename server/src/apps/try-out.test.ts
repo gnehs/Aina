@@ -127,13 +127,12 @@ async function made(site: Parameters<typeof serveWorld>[0]) {
   const w = s.world
   const ann = w.user('小安')
   const project = await w.createProject(ann)
-  const agent = w.agent(ann, 'Rakazo', { grants: [{ project, role: 'develop' }] })
+  const agent = w.agent(ann, 'Rakazo')
   const session = w.agentSession(agent)
   await createNode(w, ann.session, project, 'browser', '測試')
   const trips = await createNode(w, ann.session, project, 'database', '行程')
   const secret = await createNode(w, ann.session, project, 'database', '薪資')
   const trip = await createNode(w, ann.session, project, 'app', '行程地圖')
-  await w.ok(ann.session, 'agents.set_browser', { agentId: agent.id, projectId: project, allowed: true })
   const repo = await checkout(s, project, w.agentToken(agent))
   const { folder } = await overview(w, session, project, trip)
   await repo.git('pull', '-q', '--rebase')
@@ -285,12 +284,9 @@ describe('who answers a page an agent tries out', () => {
   }
   const another = async (name: string) => {
     const w = m.s.world
-    const agent = w.agent(m.ann, name, { grants: [{ project: m.project, role: 'develop' }] })
-    await allowed(agent.id, true)
+    const agent = w.agent(m.ann, name)
     return { agent, session: w.agentSession(agent) }
   }
-  const allowed = (agentId: string, on: boolean) =>
-    m.s.world.ok(m.ann.session, 'agents.set_browser', { agentId, projectId: m.project, allowed: on })
   const post = (at: At, name: string, body: object, origin = 'null') => {
     const headers = [
       ['content-type', 'application/json'],
@@ -325,26 +321,29 @@ describe('who answers a page an agent tries out', () => {
     const gone = 'ok":false,"error":{"code":"unauthenticated"'
     const ways: [string, (id: AgentId) => Promise<unknown>][] = [
       ['the agent', (agentId) => w.ok(m.ann.session, 'agents.revoke', { agentId })],
-      ['the browser', (agentId) => allowed(agentId, false)],
-      ['its role', (agentId) => role(agentId, 'use')],
-      ['the project', (agentId) => role(agentId, null)],
+      [
+        'the browser',
+        (agentId) =>
+          w.ok(m.ann.session, 'agents.update', { agentId, name: 'x', canCreateProjects: true, canBrowse: false }),
+      ],
+      ['changing the project', () => access('read')],
+      ['the project', () => access('private')],
     ]
-    const role = (agentId: AgentId, to: string | null) =>
-      w.ok(m.ann.session, 'agents.set_grant', { agentId, projectId: m.project, role: to })
+    const access = (to: string) => w.ok(m.ann.session, 'members.set_agent_access', { projectId: m.project, access: to })
     for (const [what, take] of ways) {
       const { agent, session } = await another(what)
       const at = await open(session)
       expect([what, (await p.ask(at, {}))?.status]).toEqual([what, 200])
       await take(agent.id)
       const me = await p.ask(at, {})
-      // A tab whose agent has no browser left is gone with everything it was for.
-      if (what === 'the browser') expect(me).toBeNull()
-      else {
+      // A tab whose agent has no browser left is gone with everything it was for, once that was noticed.
+      if (me !== null) {
         expect([what, me?.status, me?.text.includes(gone)]).toEqual([what, 401, true])
         const front = await p.ask(at, { path: '/' })
         expect(front?.status).toBe(404)
         expect(front?.text).not.toContain('行程地圖')
       }
+      await access('write')
     }
   })
 
@@ -512,7 +511,7 @@ describe('who answers a page an agent tries out', () => {
 
   test('an agent whose owner never let it use a browser opens no app, and is told nothing of it', async () => {
     const w = m.s.world
-    const agent = w.agent(m.ann, '沒有瀏覽器', { grants: [{ project: m.project, role: 'develop' }] })
+    const agent = w.agent(m.ann, '沒有瀏覽器')
     const [before, session] = [p.opened.length, w.agentSession(agent)]
     const ask = (app: object) => w.invoke(session, 'browser.open', { projectId: m.project, app })
     const real = await ask({ nodeId: m.trip, version: 'live' })
@@ -605,9 +604,10 @@ describe('who answers a page an agent tries out', () => {
 
   test('only a developer opens a preview, and one of the two addresses has to be given', async () => {
     const w = m.s.world
-    const user = w.agent(m.ann, 'User', { grants: [{ project: m.project, role: 'use' }] })
-    await allowed(user.id, true)
-    const session = w.agentSession(user)
+    const cat = w.user('小貓')
+    w.grant(cat, m.project, 'use', m.ann)
+    await w.ok(m.ann.session, 'members.set_member_agents', { projectId: m.project, allowed: true })
+    const session = w.agentSession(w.agent(cat, 'User'))
     const ask = (more: object) => w.invoke(session, 'browser.open', { projectId: m.project, ...more })
     const preview = await ask({ app: { nodeId: m.trip, version: 'preview' } })
     expect(preview).toEqual(await ask({ app: { nodeId: w.unknownNodeId(), version: 'preview' } }))
@@ -871,8 +871,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     )
     const live = { nodeId: m.trip, version: 'live' }
     expect(await refusal('browser.open', { app: live, tab: t.tab })).toContain('只用來測試一個自己寫的 APP')
-    const other = m.s.world.agent(m.ann, 'Bo', { grants: [{ project, role: 'develop' }] })
-    await m.s.world.ok(annSession(), 'agents.set_browser', { agentId: other.id, projectId: project, allowed: true })
+    const other = m.s.world.agent(m.ann, 'Bo')
     const bo = m.s.world.agentSession(other)
     expect(await refusal('browser.read', { tab: t.tab }, bo)).toContain('沒有分頁')
   })

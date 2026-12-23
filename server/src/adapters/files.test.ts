@@ -209,7 +209,7 @@ test('a file name cannot break out of the Content-Disposition header', () => {
 
 test('an agent uploads with nothing but curl’s request, once, to the one name the link is for', async () => {
   const { w, ann, projectId, files } = await setup()
-  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] })
+  const agent = w.agent(ann, 'Rakazo')
   const mcp = await w.mcp(w.agentSession(agent))
   const made = await mcp.call('create_upload_url', { projectId, folder: '報告', name: '七月.txt', reason: '月報' })
   const { value } = JSON.parse(made.text) as { value: Link }
@@ -370,11 +370,40 @@ test('links stop working the moment their maker loses access, and when they expi
     expect([why, await status(down.url), await status(up.url, put)]).toEqual([why, 404, 404])
   }
 
-  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] })
+  const agent = w.agent(ann, 'Rakazo')
   const down = await w.ok<Link>(w.agentSession(agent), 'files.download_url', { projectId, fileId: f.id })
   expect(await status(down.url)).toBe(200)
   await w.ok(ann.session, 'agents.revoke', { agentId: agent.id })
   expect(await status(down.url)).toBe(404)
+  w.close()
+})
+
+test('a download on its way breaks off when the project is made private, and goes on when it is only read-only', async () => {
+  const { w, ann, projectId, files } = await setup()
+  const f = await files.upload('大.bin', 'x'.repeat(12 * 1024 * 1024))
+  const agent = w.agent(ann, 'Rakazo')
+  const session = w.agentSession(agent)
+  const { url } = await w.ok<Link>(session, 'files.download_url', { projectId, fileId: f.id })
+  for (const access of ['read', 'private'] as const) {
+    const [whole, part] = [await files.curl(url), await files.curl(url, { headers: { range: 'bytes=1-' } })]
+    expect([whole.status, part.status]).toEqual([200, 206])
+    for (const res of [whole, part]) {
+      w.letAgents(ann, projectId, 'write')
+      const reader = res.body?.getReader()
+      expect((await reader?.read())?.value?.length).toBeGreaterThan(0)
+      w.letAgents(ann, projectId, access)
+      await Bun.sleep(250)
+      const rest = async () => {
+        while (!(await reader?.read())?.done);
+        return 'all of it'
+      }
+      expect([access, await rest().catch(() => 'broken off')]).toEqual([
+        access,
+        access === 'read' ? 'all of it' : 'broken off',
+      ])
+    }
+    w.letAgents(ann, projectId, 'write')
+  }
   w.close()
 })
 
@@ -446,7 +475,7 @@ test('an upload whose login or token ended while it arrived is not listed', asyn
   const logOut = () => w.ok(ann.session, 'account.logout_others', {})
   expect(await files.send(uploadId, 0, body('abc', logOut))).toEqual(missing)
 
-  const agent = w.agent(ann, 'Rakazo', { grants: [{ project: projectId, role: 'use' }] })
+  const agent = w.agent(ann, 'Rakazo')
   const session = w.agentSession(agent)
   const { url } = await w.ok<Link>(session, 'files.upload_url', { projectId, name: 'b.txt', reason: '測試' })
   const tokenId = session.actor.kind === 'agent' ? session.actor.tokenId : ''

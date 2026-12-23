@@ -15,6 +15,7 @@ import {
 import { fail } from '../core/errors'
 import { type FileId, newId, type ProjectId, type UploadId } from '../core/ids'
 import { FileIdSchema, ProjectIdSchema, z } from '../core/schema'
+import type { Continuing } from '../core/streams'
 import { text } from '../core/text'
 import { isPast } from '../core/time'
 import type { Visitor } from '../core/visitor'
@@ -474,15 +475,19 @@ export function createFiles(deps: FileDeps) {
     serveVisitor,
 
     /** A signed address → the file, if the login or token that made it could still open it. */
-    serveLink(token: string): ServedFile | null {
+    serveLink(token: string): (ServedFile & Continuing) | null {
       const [body = '', mac = '', extra] = token.split('.')
       if (extra !== undefined || !same(mac, signature(body))) return null
       const payload = linkPayload.safeParse(JSON.parse(Buffer.from(body, 'base64url').toString()))
       if (!payload.success || isPast(payload.data.e, now().getTime())) return null
       const { p, f, v, h, g } = payload.data
-      const session = deps.resume(g)
-      const found = session && serve(session, p, f, v)
-      return found && found.sha256 === h ? found : null
+      const found = () => {
+        const session = deps.resume(g)
+        const file = session && serve(session, p, f, v)
+        return file && file.sha256 === h ? file : null
+      }
+      const file = found()
+      return file && { ...file, still: () => found() !== null }
     },
 
     async append(
