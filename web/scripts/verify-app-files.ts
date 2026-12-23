@@ -269,7 +269,7 @@ try {
     await app.getByRole('img', { name: '清水寺 (2).png' }).waitFor()
     assert((await library('牆上的照片/照片')).length === 2, 'the next one goes along')
     await moved.click({ button: 'right' })
-    await page.getByRole('menuitem', { name: '開啟 APP' }).click()
+    await page.getByRole('menuitem', { name: '打開 APP' }).click()
     await page.waitForURL(`${BASE}/p/${projectId}/n/${wall}`)
     // And the app inside Aina takes a photo just as well.
     const inside = await appFrame(page)

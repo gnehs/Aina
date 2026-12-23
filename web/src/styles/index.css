@@ -1715,7 +1715,12 @@ textarea:where(:not([class*="aina-"])) {
 .file-glyph {
   display: inline-grid;
   flex: none;
-  color: var(--aina-icon-strong);
+  color: var(--aina-icon);
+
+  & > svg {
+    width: 100%;
+    height: 100%;
+  }
 
   &[data-family="folder"] {
     color: light-dark(#4d84d6, #82aff0);
@@ -1753,5 +1758,7 @@ textarea:where(:not([class*="aina-"])) {
 }
 
 .files-card-go {
+  width: 14px;
+  height: 14px;
   color: var(--aina-icon);
 }

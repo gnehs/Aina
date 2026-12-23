@@ -1,23 +1,28 @@
 // biome-ignore-all lint/a11y/useSemanticElements: a table cannot draw only the rows in view, so the grid is built from roles
 // biome-ignore-all lint/a11y/useFocusableInteractive: the grid takes the focus and names the active row
 // biome-ignore-all lint/a11y/useKeyWithClickEvents: the grid takes the keys
+import { AinaIcon } from '@aina/ui'
 import { MenuContextTrigger, MenuTrigger } from '@ui-sdk/react/menu'
-import { ArrowDown, ArrowUp, MoreHorizontal } from 'lucide-react'
 import { type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { actorName } from '../../state/feedback'
 import type { AppFolder } from '../../state/files'
+import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { dataAttrs } from '../dom'
 import { absoluteTime, fileSize, relativeTime } from '../format'
 import { useMediaQuery } from '../hooks'
 import { InlineRename } from '../InlineRename'
 import { NodeIcon } from '../icons'
+import { ActorAvatar } from '../parts'
 import { FileIcon } from './fileIcon'
 import { fileMenu } from './fileMenu'
 import type { Row, Sort, SortKey } from './rows'
 
 /** Below this the size and date go under the name, and the rows are tall enough for both. */
 const NARROW = 560
-const ROW = { wide: 40, coarse: 48, narrow: 60 } as const
+/** From here on there is room for who added each. */
+const ROOM_FOR_WHO = 720
+const ROW = { wide: 38, coarse: 48, narrow: 60 } as const
 const OVERSCAN = 8
 
 export type Selection = { readonly keys: ReadonlySet<string>; readonly active: string | null; readonly anchor: number }
@@ -61,6 +66,8 @@ export function FileList(props: ListProps) {
   const [view, setView] = useState({ top: 0, height: 800, width: 0 })
   const coarse = useMediaQuery('(pointer: coarse)')
   const narrow = view.width > 0 && view.width < NARROW
+  const guest = useWorkspace((s) => s.guest)
+  const who = view.width >= ROOM_FOR_WHO && !props.trash && !guest
   const rowHeight = narrow ? ROW.narrow : coarse ? ROW.coarse : ROW.wide
 
   useLayoutEffect(() => {
@@ -175,12 +182,12 @@ export function FileList(props: ListProps) {
         ref={grid}
         role="grid"
         className="files-grid"
-        {...dataAttrs({ 'data-narrow': narrow })}
+        {...dataAttrs({ 'data-narrow': narrow, 'data-who': who })}
         tabIndex={0}
         aria-label={props.trash ? text.files.trash : text.files.list}
         aria-multiselectable="true"
         aria-rowcount={rows.length + 1}
-        aria-colcount={5}
+        aria-colcount={who ? 6 : 5}
         aria-activedescendant={active >= 0 ? rowId(active) : undefined}
         onKeyDown={onKeyDown}
         onFocus={(e) => {
@@ -193,6 +200,7 @@ export function FileList(props: ListProps) {
       >
         <Header
           {...props}
+          who={who}
           all={all}
           some={selection.keys.size > 0}
           onSelectAll={() => {
@@ -209,6 +217,7 @@ export function FileList(props: ListProps) {
                   key={row.key}
                   {...props}
                   row={row}
+                  who={who}
                   index={index}
                   top={index * rowHeight}
                   height={rowHeight}
@@ -232,14 +241,19 @@ export function FileList(props: ListProps) {
 function Header({
   sort,
   trash,
+  who,
   onSort,
   all,
   some,
   onSelectAll,
-}: Pick<ListProps, 'sort' | 'trash' | 'onSort'> & { all: boolean; some: boolean; onSelectAll: () => void }) {
+}: Pick<ListProps, 'sort' | 'trash' | 'onSort'> & {
+  who: boolean
+  all: boolean
+  some: boolean
+  onSelectAll: () => void
+}) {
   const column = (key: SortKey, label: string, className: string) => {
     const on = sort.key === key
-    const Icon = sort.descending ? ArrowDown : ArrowUp
     return (
       <span
         role="columnheader"
@@ -248,7 +262,7 @@ function Header({
       >
         <button type="button" className="files-sort" onClick={() => onSort(key)}>
           {label}
-          {on ? <Icon size={13} strokeWidth={2} aria-hidden="true" /> : null}
+          {on ? <AinaIcon name={sort.descending ? 'alt-arrow-down' : 'alt-arrow-up'} /> : null}
         </button>
       </span>
     )
@@ -269,6 +283,11 @@ function Header({
       </span>
       {column('name', text.files.columns.name, 'files-cell-name')}
       {column('size', text.files.columns.size, 'files-cell-size')}
+      {who ? (
+        <span role="columnheader" className="files-cell-who">
+          {text.files.columns.updatedBy}
+        </span>
+      ) : null}
       {column('updatedAt', trash ? text.files.field.deleted : text.files.columns.updatedAt, 'files-cell-time')}
       <span role="columnheader" className="files-cell-more">
         <span className="visually-hidden">{text.files.columns.actions}</span>
@@ -279,6 +298,7 @@ function Header({
 
 function FileRowView({
   row,
+  who,
   apps,
   index,
   top,
@@ -296,6 +316,7 @@ function FileRowView({
   onRefuseName,
 }: ListProps & {
   row: Row
+  who: boolean
   index: number
   top: number
   height: number
@@ -370,6 +391,9 @@ function FileRowView({
                   <span aria-hidden="true">{app.title}</span>
                 </span>
               ) : null}
+              {file && file.version > 1 ? (
+                <span className="files-versions">{text.files.versionCount(file.version)}</span>
+              ) : null}
               {file?.tags.length ? (
                 <span className="files-tags">
                   {file.tags.slice(0, 3).map((t) => (
@@ -392,6 +416,16 @@ function FileRowView({
       <span role="gridcell" className="files-cell-size">
         {count ?? size}
       </span>
+      {who ? (
+        <span role="gridcell" className="files-cell-who">
+          {file?.updatedBy ? (
+            <>
+              <ActorAvatar actor={file.updatedBy} />
+              <span title={actorName(file.updatedBy)}>{'name' in file.updatedBy ? file.updatedBy.name : ''}</span>
+            </>
+          ) : null}
+        </span>
+      ) : null}
       <span role="gridcell" className="files-cell-time">
         {at ? (
           <time dateTime={at} title={absoluteTime(at)}>
@@ -407,7 +441,7 @@ function FileRowView({
           aria-label={text.files.actionsOf(row.name)}
           payload={row.key}
         >
-          <MoreHorizontal size={16} strokeWidth={2} aria-hidden="true" />
+          <AinaIcon name="menu-dots" />
         </MenuTrigger>
       </span>
     </div>

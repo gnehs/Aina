@@ -1,6 +1,5 @@
-import { Button, ButtonLink } from '@aina/ui'
-import { Download, Eye, FolderInput, Pencil, RotateCcw, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { AinaIcon, Button, ButtonLink, IconButton } from '@aina/ui'
+import { useEffect, useRef, useState } from 'react'
 import { contentUrl } from '../../api/address'
 import { api } from '../../api/client'
 import type { Project } from '../../domain'
@@ -9,6 +8,7 @@ import { type AppFolder, beginEdit, type FileInfo, type FileUsage, type FileVers
 import { text } from '../../text'
 import { absoluteTime, fileSize, relativeTime } from '../format'
 import { Field } from '../main/Details'
+import { ActorAvatar, Waiting } from '../parts'
 import { FileIcon } from './fileIcon'
 import { filesIn, type Row } from './rows'
 import { TagEditor } from './Tags'
@@ -31,6 +31,9 @@ type Props = {
   readOnly: boolean
   trash: boolean
   actions: FileActions
+  /** The file whose versions were asked for: they come into view once they are read. */
+  versionsOf: string | null
+  onVersionsShown: () => void
 }
 
 /** The details panel's content: what is selected, or the library itself when nothing is. */
@@ -64,7 +67,7 @@ export function FileDetails(props: Props) {
   return (
     <>
       <div className="file-headline">
-        <FileIcon family={rows.length > 1 ? 'other' : only.kind === 'file' ? only.file.family : 'folder'} size={22} />
+        <FileIcon family={rows.length > 1 ? 'other' : only.kind === 'file' ? only.file.family : 'folder'} />
         <p className="file-headline-name">{rows.length > 1 ? text.files.selected(rows.length) : only.name}</p>
       </div>
 
@@ -72,37 +75,34 @@ export function FileDetails(props: Props) {
         {single && !trash ? (
           <>
             <Button small onClick={() => actions.preview(only)}>
-              <Eye size={15} strokeWidth={1.75} aria-hidden="true" />
+              <AinaIcon name="eye" />
               {text.files.preview}
             </Button>
             <ButtonLink small href={`${contentUrl(project.id, single.id, single.version)}?download`} download>
-              <Download size={15} strokeWidth={1.75} aria-hidden="true" />
+              <AinaIcon name="download" />
               {text.files.download}
             </ButtonLink>
           </>
         ) : null}
         {readOnly ? null : trash ? (
           <Button small onClick={() => actions.restore(rows)}>
-            <RotateCcw size={15} strokeWidth={1.75} aria-hidden="true" />
+            <AinaIcon name="undo-left-round" />
             {text.files.restore}
           </Button>
         ) : (
           <>
             {rows.length === 1 ? (
-              <Button small onClick={() => actions.rename(only)}>
-                <Pencil size={15} strokeWidth={1.75} aria-hidden="true" />
-                {text.files.rename}
-              </Button>
+              <IconButton label={text.files.rename} onClick={() => actions.rename(only)}>
+                <AinaIcon name="pen" />
+              </IconButton>
             ) : null}
-            <Button small onClick={() => actions.move(rows)}>
-              <FolderInput size={15} strokeWidth={1.75} aria-hidden="true" />
-              {text.files.moveShort}
-            </Button>
+            <IconButton label={text.files.moveShort} onClick={() => actions.move(rows)}>
+              <AinaIcon name="move-to-folder" />
+            </IconButton>
             {inside.length ? (
-              <Button small danger onClick={() => actions.remove(rows)}>
-                <Trash2 size={15} strokeWidth={1.75} aria-hidden="true" />
-                {text.files.delete}
-              </Button>
+              <IconButton label={text.files.delete} onClick={() => actions.remove(rows)}>
+                <AinaIcon name="trash-bin-trash" />
+              </IconButton>
             ) : null}
           </>
         )}
@@ -129,7 +129,12 @@ export function FileDetails(props: Props) {
             <Field label={text.files.field.folder}>{single.folder || text.files.top}</Field>
             <Field label={trash ? text.files.field.deleted : text.files.field.updated}>
               <When at={(trash && single.deletedAt) || single.updatedAt} />
-              {trash || !single.updatedBy ? null : <span className="muted">{actorName(single.updatedBy)}</span>}
+              {trash || !single.updatedBy ? null : (
+                <span className="file-by">
+                  <ActorAvatar actor={single.updatedBy} />
+                  {actorName(single.updatedBy)}
+                </span>
+              )}
             </Field>
           </>
         ) : null}
@@ -147,7 +152,16 @@ export function FileDetails(props: Props) {
         )}
       </dl>
 
-      {single && !trash ? <Versions project={project} file={single} readOnly={readOnly} /> : null}
+      {single && !trash ? (
+        <Versions
+          key={single.id}
+          project={project}
+          file={single}
+          readOnly={readOnly}
+          wanted={props.versionsOf === single.id}
+          onShown={props.onVersionsShown}
+        />
+      ) : null}
     </>
   )
 }
@@ -160,7 +174,20 @@ function When({ at }: { at: string }) {
   )
 }
 
-function Versions({ project, file, readOnly }: { project: Project; file: FileInfo; readOnly: boolean }) {
+function Versions({
+  project,
+  file,
+  readOnly,
+  wanted,
+  onShown,
+}: {
+  project: Project
+  file: FileInfo
+  readOnly: boolean
+  wanted: boolean
+  onShown: () => void
+}) {
+  const heading = useRef<HTMLHeadingElement>(null)
   const [versions, setVersions] = useState<readonly FileVersion[] | 'failed' | null>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new version is a reason to read the list again
   useEffect(() => {
@@ -174,17 +201,32 @@ function Versions({ project, file, readOnly }: { project: Project; file: FileInf
     }
   }, [project.id, file.id, file.version])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: onShown is new each time and says nothing
+  useEffect(() => {
+    if (!wanted || versions === null) return
+    // A drawer takes the focus as it opens; after that it goes on to what was asked for.
+    const at = requestAnimationFrame(() => {
+      heading.current?.scrollIntoView({ block: 'start' })
+      heading.current?.focus({ preventScroll: true })
+      onShown()
+    })
+    return () => cancelAnimationFrame(at)
+  }, [wanted, versions])
+
   return (
-    <section className="block" aria-labelledby="file-versions">
-      <h3 id="file-versions" className="block-title">
+    <section className="file-versions" aria-labelledby="file-versions">
+      <h3 id="file-versions" ref={heading} tabIndex={-1}>
         {text.files.versions}
       </h3>
       {versions === 'failed' ? (
         <p className="muted">{text.files.versionsFailed}</p>
+      ) : versions === null ? (
+        <Waiting count={2} />
       ) : (
         <ol className="version-list">
-          {(versions ?? []).map((v) => (
+          {versions.map((v) => (
             <li key={v.version} className="version">
+              {v.by ? <ActorAvatar actor={v.by} /> : null}
               <span className="version-text">
                 <span className="version-name">
                   {text.files.versionName(v.version)}
@@ -192,9 +234,9 @@ function Versions({ project, file, readOnly }: { project: Project; file: FileInf
                     <span className="version-current">{text.files.versionCurrent}</span>
                   ) : null}
                 </span>
-                <span className="muted">
-                  {fileSize(v.size)} · <When at={v.at} />
-                  {v.by ? ` · ${actorName(v.by)}` : null}
+                <span className="version-meta">
+                  {v.by ? `${actorName(v.by)} · ` : null}
+                  <When at={v.at} /> · {fileSize(v.size)}
                 </span>
               </span>
               <a
@@ -203,7 +245,7 @@ function Versions({ project, file, readOnly }: { project: Project; file: FileInf
                 download
                 aria-label={text.files.versionDownload(v.version)}
               >
-                <Download size={16} strokeWidth={1.75} aria-hidden="true" />
+                <AinaIcon name="download" />
               </a>
               {v.version === file.version || readOnly ? null : (
                 <Button

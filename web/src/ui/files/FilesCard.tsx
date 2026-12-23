@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react'
+import { AinaIcon } from '@aina/ui'
 import { type DragEvent, useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import { isReadOnly, type Project } from '../../domain'
@@ -68,12 +68,11 @@ export function FilesCard({ project }: { project: Project }) {
           navigate(route)
         }}
       >
-        <FileIcon family="folder" size={20} />
+        <FileIcon family="folder" />
         <span className="files-card-text">
           <span className="node-card-name">{summary || ' '}</span>
-          <span className="node-card-meta">{readOnly ? text.files.cardHintReadOnly : text.files.cardHint}</span>
         </span>
-        <ChevronRight className="files-card-go" size={16} strokeWidth={1.75} aria-hidden="true" />
+        <AinaIcon name="alt-arrow-right" className="files-card-go" />
       </a>
     </section>
   )

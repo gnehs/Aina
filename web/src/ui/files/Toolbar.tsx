@@ -1,5 +1,5 @@
-import { Button, IconButton } from '@aina/ui'
-import { createFileInputController, FileInput } from '@ui-sdk/react/file-input'
+import { AinaIcon, Button, IconButton } from '@aina/ui'
+import { createFileInputController, FileInput, type FileInputController } from '@ui-sdk/react/file-input'
 import {
   Menu,
   MenuCheckboxItem,
@@ -14,26 +14,11 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from '@ui-sdk/react/menu'
-import {
-  ArrowLeft,
-  ArrowUpDown,
-  Check,
-  FolderInput,
-  FolderPlus,
-  FolderUp,
-  ListFilter,
-  MoreHorizontal,
-  RotateCcw,
-  Search,
-  Tag,
-  Trash2,
-  Upload,
-  X,
-} from 'lucide-react'
 import { useState } from 'react'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { useMediaQuery } from '../hooks'
+import { SearchIcon } from '../parts'
 import { type Family, type Filter, noFilter, type Sort, type SortKey } from './rows'
 
 const families = Object.keys(text.files.family) as Family[]
@@ -42,7 +27,7 @@ const sortKeys = Object.keys(text.files.sortBy) as SortKey[]
 function Tick() {
   return (
     <MenuItemIndicator className="aina-menu-icon" keepMounted>
-      <Check size={15} strokeWidth={2.25} aria-hidden="true" />
+      <AinaIcon name="check" />
     </MenuItemIndicator>
   )
 }
@@ -54,6 +39,8 @@ export function Toolbar({
   tags,
   readOnly,
   trash,
+  empty,
+  picker: files,
   onFilter,
   onSort,
   onPick,
@@ -65,13 +52,15 @@ export function Toolbar({
   tags: readonly string[]
   readOnly: boolean
   trash: boolean
+  /** Nothing is here yet: the button in the middle of the page is the one to press. */
+  empty: boolean
+  picker: FileInputController
   onFilter: (f: Filter) => void
   onSort: (s: Sort) => void
   onPick: (files: readonly File[]) => void
   onNewFolder: () => void
   onTrash: (open: boolean) => void
 }) {
-  const [files] = useState(createFileInputController)
   const [folder] = useState(createFileInputController)
   // Phones have no folder picker; the button would open an ordinary one that finds nothing.
   const coarse = useMediaQuery('(pointer: coarse)')
@@ -88,12 +77,12 @@ export function Toolbar({
     <div className="files-bar">
       {trash ? (
         <Button variant="ghost" onClick={() => onTrash(false)}>
-          <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="alt-arrow-left" />
           {text.files.back}
         </Button>
       ) : null}
       <div className="files-search">
-        <Search size={16} strokeWidth={1.75} aria-hidden="true" />
+        <SearchIcon />
         <input
           type="search"
           className="aina-input"
@@ -106,7 +95,7 @@ export function Toolbar({
         />
         {filter.query ? (
           <IconButton small label={text.files.clearSearch} onClick={() => onFilter({ ...filter, query: '' })}>
-            <X size={14} strokeWidth={2} aria-hidden="true" />
+            <AinaIcon name="close" />
           </IconButton>
         ) : null}
       </div>
@@ -122,7 +111,7 @@ export function Toolbar({
           aria-label={active ? text.files.filterActive(active) : text.files.filter}
           data-active={active ? '' : undefined}
         >
-          <ListFilter size={16} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="filter" />
           <span className="files-tool-label">{text.files.filter}</span>
           {active ? <span className="files-tool-count">{active}</span> : null}
         </MenuTrigger>
@@ -181,7 +170,7 @@ export function Toolbar({
           data-variant="ghost"
           aria-label={text.files.sort}
         >
-          <ArrowUpDown size={16} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="sort-vertical" />
         </MenuTrigger>
         <MenuContent className="aina-menu" align="end" sideOffset={4}>
           <MenuRadioGroup
@@ -220,7 +209,7 @@ export function Toolbar({
         <>
           <Menu onAction={more}>
             <MenuTrigger className="aina-button files-tool" data-variant="ghost" aria-label={text.files.more}>
-              <MoreHorizontal size={17} strokeWidth={1.75} aria-hidden="true" />
+              <AinaIcon name="menu-dots" />
             </MenuTrigger>
             <MenuContent className="aina-menu" align="end" sideOffset={4}>
               {readOnly ? null : (
@@ -228,14 +217,14 @@ export function Toolbar({
                   {coarse ? null : (
                     <MenuItem value="folder" className="aina-menu-item">
                       <MenuItemIcon className="aina-menu-icon">
-                        <FolderUp size={16} strokeWidth={1.75} />
+                        <AinaIcon name="folder-up" />
                       </MenuItemIcon>
                       {text.files.upload.folder}
                     </MenuItem>
                   )}
                   <MenuItem value="new-folder" className="aina-menu-item">
                     <MenuItemIcon className="aina-menu-icon">
-                      <FolderPlus size={16} strokeWidth={1.75} />
+                      <AinaIcon name="add-folder" />
                     </MenuItemIcon>
                     {text.files.newFolder}
                   </MenuItem>
@@ -244,15 +233,15 @@ export function Toolbar({
               )}
               <MenuItem value="trash" className="aina-menu-item">
                 <MenuItemIcon className="aina-menu-icon">
-                  <Trash2 size={16} strokeWidth={1.75} />
+                  <AinaIcon name="trash-bin-trash" />
                 </MenuItemIcon>
                 {text.files.trash}
               </MenuItem>
             </MenuContent>
           </Menu>
           {readOnly ? null : (
-            <Button variant="primary" onClick={() => files.open()}>
-              <Upload size={16} strokeWidth={1.75} aria-hidden="true" />
+            <Button className="files-add" variant={empty ? 'default' : 'primary'} onClick={() => files.open()}>
+              <AinaIcon name="upload" />
               {text.files.upload.files}
             </Button>
           )}
@@ -298,28 +287,28 @@ export function SelectionBar({
   return (
     <section className="files-bar files-selection" aria-label={text.files.selected(count)}>
       <IconButton label={text.files.clearSelection} onClick={onClear}>
-        <X size={17} strokeWidth={1.75} aria-hidden="true" />
+        <AinaIcon name="close" />
       </IconButton>
       <span className="files-selected" role="status">
         {text.files.selected(count)}
       </span>
       {readOnly ? null : trash ? (
-        <Button onClick={onRestore}>
-          <RotateCcw size={16} strokeWidth={1.75} aria-hidden="true" />
+        <Button variant="ghost" onClick={onRestore}>
+          <AinaIcon name="undo-left-round" />
           {text.files.restore}
         </Button>
       ) : (
         <>
-          <Button onClick={onMove}>
-            <FolderInput size={16} strokeWidth={1.75} aria-hidden="true" />
+          <Button variant="ghost" onClick={onMove}>
+            <AinaIcon name="move-to-folder" />
             {text.files.moveShort}
           </Button>
-          <Button onClick={onTag}>
-            <Tag size={16} strokeWidth={1.75} aria-hidden="true" />
+          <Button variant="ghost" onClick={onTag}>
+            <AinaIcon name="tag" />
             {text.files.field.tags}
           </Button>
-          <Button danger onClick={onDelete}>
-            <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
+          <Button variant="ghost" danger onClick={onDelete}>
+            <AinaIcon name="trash-bin-trash" />
             {text.files.delete}
           </Button>
         </>

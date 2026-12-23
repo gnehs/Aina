@@ -203,7 +203,10 @@ export const listFiles = defineAction({
   example: { projectId: exampleProject, folder: '合約', query: '租約' },
   run({ view, handle, services }, input) {
     const found = listed(view, input)
-    return found.unchanged ? found : { ...found, usage: services.files.limits(handle) }
+    if (found.unchanged) return found
+    const seen = services.pictures(handle)
+    const files = found.files.map((f) => ({ ...f, updatedBy: f.updatedBy && seen.actor(f.updatedBy) }))
+    return { ...found, files, usage: services.files.limits(handle) }
   },
 })
 
@@ -239,13 +242,20 @@ export const getFile = defineAction({
   mcp: { tool: 'get_file' },
   app: 'files',
   scope: 'project',
-  effect: 'read',
+  effect: 'platform',
+  mode: 'read',
   role: 'view',
+  mutates: false,
   input: z.object({ ...project, fileId: FileIdSchema }),
   example: { projectId: exampleProject, fileId: exampleFile },
-  run(view, input) {
+  run({ view, handle, services }, input) {
     const file = liveFile(view, input.fileId)
-    const versions = view.list(versionsTable, { file_id: file.file_id }).map(describeVersion).reverse()
+    const seen = services.pictures(handle)
+    const versions = view
+      .list(versionsTable, { file_id: file.file_id })
+      .map(describeVersion)
+      .map((v) => ({ ...v, by: v.by && seen.actor(v.by) }))
+      .reverse()
     return { basis: view.basis(), file: describeFile(file, currentVersion(view, file)), versions }
   },
 })

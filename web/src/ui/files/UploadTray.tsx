@@ -1,6 +1,5 @@
-import { Button, IconButton } from '@aina/ui'
+import { AinaIcon, Button, IconButton } from '@aina/ui'
 import { Progress, ProgressIndicator, ProgressTrack } from '@ui-sdk/react/progress'
-import { ChevronDown, ChevronUp, CircleAlert, CircleCheck, RotateCcw, WifiOff, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import '../../styles/files.css'
 import { filesRoute, navigate } from '../../state/router'
@@ -13,6 +12,9 @@ import { fileKey } from './rows'
 
 /** Rows past this are counted, not drawn: the ones that need someone come first. */
 const SHOWN = 100
+/** How long the finished ones are still there to be read, and how long they take to leave (files.css). */
+const STAYS = 4000
+const LEAVES = 160
 const t = text.files.upload
 
 const weight = (u: Upload) => (u.status === 'failed' ? 0 : u.status === 'waiting' ? 2 : u.status === 'done' ? 3 : 1)
@@ -22,6 +24,9 @@ export default function UploadTray() {
   const uploads = useUploads()
   const [open, setOpen] = useState(true)
   const [said, setSaid] = useState('')
+  /** Pointed at or tabbed into: what someone is reading stays. */
+  const [held, setHeld] = useState(false)
+  const [leaving, setLeaving] = useState(false)
 
   const active = uploads.filter(isActive)
   const failed = uploads.filter((u) => u.status === 'failed')
@@ -37,28 +42,51 @@ export default function UploadTray() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the start and the end are said
   useEffect(() => setSaid(uploads.length ? summary : ''), [running, uploads.length === 0])
 
+  const finished = uploads.filter((u) => u.status === 'done').map((u) => u.id)
+  const over = !running && finished.length > 0 && !held
+  const batch = finished.join()
+  // The failed ones stay until someone has seen to them.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: batch stands for the finished ones
+  useEffect(() => {
+    if (!over) return
+    let last: ReturnType<typeof setTimeout>
+    const first = setTimeout(() => {
+      setLeaving(!failed.length)
+      last = setTimeout(() => dropUploads(finished), LEAVES)
+    }, STAYS)
+    return () => {
+      clearTimeout(first)
+      clearTimeout(last)
+      setLeaving(false)
+    }
+  }, [over, batch])
+
   if (!uploads.length) return null
   const bytes = uploads.reduce((n, u) => n + u.size, 0)
   const sent = uploads.reduce((n, u) => n + (u.status === 'done' ? u.size : Math.min(u.sent, u.size)), 0)
   const rows = [...uploads].sort((a, b) => weight(a) - weight(b) || a.id - b.id)
 
   return (
-    <section className="uploads" aria-label={t.tray}>
+    <section
+      className="uploads"
+      aria-label={t.tray}
+      {...dataAttrs({ 'data-leaving': leaving })}
+      onPointerEnter={(e) => setHeld(e.pointerType === 'mouse')}
+      onPointerLeave={() => setHeld(false)}
+      onFocus={(e) => setHeld(e.target.matches(':focus-visible'))}
+      onBlur={() => setHeld(false)}
+    >
       <p className="visually-hidden" role="status">
         {said}
       </p>
       <header className="uploads-head">
         <span className="uploads-summary">{summary}</span>
         <IconButton label={open ? t.collapse : t.expand} aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? (
-            <ChevronDown size={18} strokeWidth={1.75} aria-hidden="true" />
-          ) : (
-            <ChevronUp size={18} strokeWidth={1.75} aria-hidden="true" />
-          )}
+          <AinaIcon name={open ? 'alt-arrow-down' : 'alt-arrow-up'} />
         </IconButton>
         {running ? null : (
           <IconButton label={t.close} onClick={() => dropUploads(uploads.map((u) => u.id))}>
-            <X size={18} strokeWidth={1.75} aria-hidden="true" />
+            <AinaIcon name="close" />
           </IconButton>
         )}
       </header>
@@ -81,7 +109,6 @@ export default function UploadTray() {
             <div className="uploads-foot">
               {failed.length ? (
                 <Button small onClick={() => retryUploads(failed.map((u) => u.id))}>
-                  <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />
                   {t.retryAll(failed.length)}
                 </Button>
               ) : null}
@@ -113,8 +140,6 @@ function UploadRow({ upload: u }: { upload: Upload }) {
               ? t.newVersion(version)
               : t.done
             : u.problem
-  const Icon =
-    u.status === 'done' ? CircleCheck : u.status === 'failed' ? CircleAlert : u.status === 'offline' ? WifiOff : null
   return (
     <li className="upload" {...dataAttrs({ 'data-status': u.status })}>
       <span className="upload-text">
@@ -136,7 +161,11 @@ function UploadRow({ upload: u }: { upload: Upload }) {
           </span>
         )}
         <span className="upload-state">
-          {Icon ? <Icon size={14} strokeWidth={1.75} aria-hidden="true" /> : null}
+          {u.status === 'done' ? (
+            <AinaIcon name="check-circle" />
+          ) : u.status === 'waiting' || u.status === 'sending' ? null : (
+            <AinaIcon name="danger-circle" />
+          )}
           {state}
         </span>
         {u.status === 'sending' || u.status === 'offline' ? (
@@ -149,7 +178,7 @@ function UploadRow({ upload: u }: { upload: Upload }) {
       </span>
       {u.status === 'failed' ? (
         <IconButton label={t.retryName(u.name)} onClick={() => retryUploads([u.id])}>
-          <RotateCcw size={16} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="restart" />
         </IconButton>
       ) : null}
       {u.status === 'done' ? null : (
@@ -157,7 +186,7 @@ function UploadRow({ upload: u }: { upload: Upload }) {
           label={u.status === 'failed' ? t.dismiss(u.name) : t.cancel(u.name)}
           onClick={() => dropUploads([u.id])}
         >
-          <X size={16} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="close" />
         </IconButton>
       )}
     </li>

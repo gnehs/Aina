@@ -1,21 +1,7 @@
+import { AinaIcon, Button } from '@aina/ui'
+import { createFileInputController } from '@ui-sdk/react/file-input'
 import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator } from '@ui-sdk/react/menu'
-import {
-  AppWindow,
-  Download,
-  Eye,
-  FileInput,
-  FolderInput,
-  FolderOpen,
-  History,
-  type LucideIcon,
-  PanelRight,
-  Pencil,
-  RotateCcw,
-  Tag,
-  Trash2,
-  Upload,
-} from 'lucide-react'
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { folderProblem, nameProblem } from '../../../../server/src/core/filename'
 import { contentUrl } from '../../api/address'
 import '../../styles/files.css'
@@ -46,6 +32,7 @@ import { DetailsPanel, useDetails } from '../main/Details'
 import { EmptyHero } from '../main/EmptyHero'
 import { Stranded } from '../main/Stranded'
 import { leaveDetails, openHistory } from '../overlays'
+import { Waiting } from '../parts'
 import { type Merge, MergeDialog, MoveDialog, TagDialog, whatOf } from './dialogs'
 import { carriesFiles, readDrop, readPicked } from './drop'
 import { type FileActions, FileDetails } from './FileDetails'
@@ -88,9 +75,9 @@ function LibraryPage({ project, route }: { project: Project; route: FilesRoute }
   if (state.status !== 'ready') {
     return (
       <div className="main-scroll">
-        <p className={`page muted ${state.status === 'loading' ? 'late' : ''}`} role="status">
-          {state.status === 'failed' ? text.main.loadFailed : text.main.loading}
-        </p>
+        <div className="files-wait">
+          {state.status === 'failed' ? <p role="status">{text.main.loadFailed}</p> : <Waiting count={8} />}
+        </div>
       </div>
     )
   }
@@ -118,6 +105,9 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
   const [merge, setMerge] = useState<Merge | null>(null)
   const [renaming, setRenaming] = useState<(Renaming & { readonly edit: Edit }) | null>(null)
   const details = useDetails()
+  /** The file whose versions the menu asked for, until the details have shown them. */
+  const [versionsOf, setVersionsOf] = useState<string | null>(null)
+  const [picker] = useState(createFileInputController)
   const guest = useWorkspace((s) => s.guest)
 
   const flat = trash || isFiltered(filter)
@@ -298,8 +288,9 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
       save(`${contentUrl(project.id, only.file.id, only.file.version)}?download`)
     else if (value === 'rename') startRename(only.key)
     else if (value === 'move' || value === 'tags') ask(value, targets)
-    else if (value === 'details') {
+    else if (value === 'details' || value === 'versions') {
       select({ keys: new Set(targets.map((r) => r.key)), active: only.key, anchor: rows.indexOf(only) })
+      setVersionsOf(value === 'versions' && only.kind === 'file' ? only.file.id : null)
       details.setOpen(true)
     } else if (value === 'history' && only.kind === 'file')
       openHistory({ projectId: project.id, nodeId: null, file: { id: only.file.id, name: only.name } })
@@ -319,6 +310,7 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
     openFile(route, next.id)
     select({ keys: new Set([fileKey(next.id)]), active: fileKey(next.id), anchor: 0 })
   }
+  const nothing = !rows.length && !isFiltered(filter)
   const many = selected.length > 1 || (selected.length === 1 && matchMedia('(pointer: coarse)').matches)
 
   return (
@@ -343,6 +335,8 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
           tags={tags}
           readOnly={readOnly}
           trash={trash}
+          empty={nothing}
+          picker={picker}
           onFilter={setFilter}
           onSort={setSort}
           onPick={(list) => upload(readPicked(list, folder))}
@@ -379,14 +373,20 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
             onKey={onKey}
           />
         ) : (
-          <Empty trash={trash} filtered={isFiltered(filter)} folder={folder} readOnly={readOnly} />
+          <Empty
+            trash={trash}
+            filtered={isFiltered(filter)}
+            folder={folder}
+            readOnly={readOnly}
+            onUpload={picker.open}
+            onClear={() => setFilter(noFilter)}
+          />
         )}
         {drop.over !== null ? (
           <div className="files-drop" aria-hidden="true">
             <p>
-              <Upload size={18} strokeWidth={1.75} aria-hidden="true" />
-              <strong>{text.files.upload.dropHere(baseOf(drop.over))}</strong>
-              <span>{text.files.upload.dropHint}</span>
+              <AinaIcon name="upload" />
+              {text.files.upload.dropHere(baseOf(drop.over))}
             </p>
           </div>
         ) : null}
@@ -403,6 +403,8 @@ function Files({ project, route, state }: { project: Project; route: FilesRoute;
             readOnly={readOnly}
             trash={trash}
             actions={actions}
+            versionsOf={versionsOf}
+            onVersionsShown={() => setVersionsOf(null)}
           />
         </DetailsPanel>
       )}
@@ -458,38 +460,33 @@ function save(url: string) {
   a.click()
 }
 
+/** What there is not, and the one thing to do about it. */
 function Empty({
   trash,
   filtered,
   folder,
   readOnly,
+  onUpload,
+  onClear,
 }: {
   trash: boolean
   filtered: boolean
   folder: string
   readOnly: boolean
+  onUpload: () => void
+  onClear: () => void
 }) {
   const t = text.files
-  const [title, body] = filtered
-    ? [t.found(0), t.foundHint]
-    : trash
-      ? [t.emptyTrash, '']
-      : folder
-        ? [t.emptyFolder, readOnly ? '' : t.emptyFolderBody]
-        : readOnly
-          ? [t.emptyReadOnly, '']
-          : [t.empty, t.emptyBody]
   return (
     <div className="files-empty">
-      <span className="empty-icon">
-        {trash ? (
-          <Trash2 size={24} strokeWidth={1.75} aria-hidden="true" />
-        ) : (
-          <FolderOpen size={24} strokeWidth={1.75} aria-hidden="true" />
-        )}
-      </span>
-      <h2>{title}</h2>
-      {body ? <p>{body}</p> : null}
+      <h2>{filtered ? t.found(0) : trash ? t.emptyTrash : folder ? t.emptyFolder : t.empty}</h2>
+      {filtered ? (
+        <Button onClick={onClear}>{t.clearFilter}</Button>
+      ) : trash || readOnly ? null : (
+        <Button variant="primary" onClick={onUpload}>
+          {t.upload.here}
+        </Button>
+      )}
     </div>
   )
 }
@@ -511,16 +508,9 @@ function RowActions({
   trash: boolean
   onAction: (value: string) => void
 }) {
-  const item = (
-    value: string,
-    label: string,
-    Icon: LucideIcon,
-    more?: { shortcut?: string; destructive?: boolean },
-  ) => (
+  const item = (value: string, label: string, icon: ReactNode, more?: { shortcut?: string; destructive?: boolean }) => (
     <MenuItem key={value} value={value} className="aina-menu-item" destructive={more?.destructive ?? false}>
-      <MenuItemIcon className="aina-menu-icon">
-        <Icon size={16} strokeWidth={1.75} />
-      </MenuItemIcon>
+      <MenuItemIcon className="aina-menu-icon">{icon}</MenuItemIcon>
       {label}
       {more?.shortcut ? <kbd className="menu-shortcut">{more.shortcut}</kbd> : null}
     </MenuItem>
@@ -543,33 +533,41 @@ function RowActions({
             <>
               {trash || !only ? null : only.kind === 'folder' ? (
                 <>
-                  {item('open', text.files.open, FolderOpen)}
-                  {apps.has(only.path) ? item('app', text.files.openApp, AppWindow) : null}
+                  {item('open', text.files.open, <AinaIcon name="folder-open" />)}
+                  {apps.has(only.path) ? item('app', text.files.openApp, <AinaIcon name="window-frame" />) : null}
                 </>
               ) : (
                 <>
-                  {item('open', text.files.preview, Eye)}
-                  {item('download', text.files.download, Download)}
+                  {item('open', text.files.preview, <AinaIcon name="eye" />)}
+                  {item('download', text.files.download, <AinaIcon name="download" />)}
                 </>
               )}
               {readOnly ? null : trash ? (
-                item('restore', text.files.restore, RotateCcw)
+                item('restore', text.files.restore, <AinaIcon name="undo-left-round" />)
               ) : (
                 <>
-                  {only ? item('rename', text.files.rename, Pencil, { shortcut: 'F2' }) : null}
-                  {item('move', text.files.move, FolderInput)}
-                  {item('tags', text.files.tags, Tag)}
+                  {only ? item('rename', text.files.rename, <AinaIcon name="pen" />, { shortcut: 'F2' }) : null}
+                  {item('move', text.files.move, <AinaIcon name="move-to-folder" />)}
+                  {item('tags', text.files.tags, <AinaIcon name="tag" />)}
                 </>
               )}
               {!readOnly && !trash && only?.kind === 'file' && importable(only.name)
-                ? item('import', text.imports.fromLibrary, FileInput)
+                ? item('import', text.imports.fromLibrary, <AinaIcon name="import" />)
                 : null}
-              {details ? item('details', text.files.details, PanelRight) : null}
-              {history && only?.kind === 'file' && !trash ? item('history', text.history.title, History) : null}
+              {details && only?.kind === 'file' && !trash
+                ? item('versions', text.files.versions, <AinaIcon name="layers" />)
+                : null}
+              {history && only?.kind === 'file' && !trash
+                ? item('history', text.history.title, <AinaIcon name="history" />)
+                : null}
+              {details ? item('details', text.files.details, <AinaIcon name="info-circle" />) : null}
               {readOnly || trash ? null : (
                 <>
                   <MenuSeparator className="aina-menu-separator" />
-                  {item('delete', text.files.delete, Trash2, { shortcut: 'Del', destructive: true })}
+                  {item('delete', text.files.delete, <AinaIcon name="trash-bin-trash" />, {
+                    shortcut: 'Del',
+                    destructive: true,
+                  })}
                 </>
               )}
             </>

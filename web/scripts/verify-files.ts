@@ -653,7 +653,7 @@ try {
     await dropPaths(ann, [write('再試一次.txt', '第二次就好\n')], '.files')
     await trayRow('再試一次.txt').getByText('伺服器出錯了').waitFor()
     await page.unroute('**/api/actions/files.start_upload')
-    await trayRow('再試一次.txt').getByRole('button', { name: '重試上傳「再試一次.txt」' }).click()
+    await trayRow('再試一次.txt').getByRole('button', { name: '再試一次上傳「再試一次.txt」' }).click()
     await settled(1)
 
     await throttle(8 * 1024 * 1024)
@@ -1262,7 +1262,7 @@ try {
     await herTray.getByText('1 個失敗').first().waitFor()
     assert(!(await herTray.getByText('完成', { exact: true }).count()), 'and it is not called done')
     await shot(hers, 'signed-out-upload')
-    await herTray.getByRole('button', { name: '重試 1 個失敗的檔案' }).click()
+    await herTray.getByRole('button', { name: '失敗的 1 個再試一次' }).click()
     await herTray.locator('.uploads-summary').getByText('1 個檔案上傳完成').waitFor({ timeout: 30000 })
     const f = (await listed()).find((x) => x.name === 'Bob 的錄影.bin')
     assert(f?.size === body.length, 'the whole file is there once Bob is back')
