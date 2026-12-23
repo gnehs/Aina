@@ -25,6 +25,23 @@ export function absoluteTime(iso: string): string {
   return absolute.format(new Date(iso))
 }
 
+const calendarDay = new Intl.DateTimeFormat('zh-TW', { month: 'long', day: 'numeric', weekday: 'short' })
+const clock = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })
+const daysBefore = (at: Date, now: Date) =>
+  Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000)
+
+/** The heading a list by day puts a moment under. */
+export function dayOf(iso: string, now = new Date()): string {
+  const at = new Date(iso)
+  const days = daysBefore(at, now)
+  return days <= 0 ? text.history.today : days === 1 ? text.history.yesterday : calendarDay.format(at)
+}
+
+/** When under that heading: how long ago within the hour, then the time on the clock. */
+export function timeInDay(iso: string, now = Date.now()): string {
+  return now - new Date(iso).getTime() < 3_600_000 ? relativeTime(iso, now) : clock.format(new Date(iso))
+}
+
 const units = ['B', 'KB', 'MB', 'GB', 'TB'] as const
 
 export function fileSize(bytes: number): string {

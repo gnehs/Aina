@@ -537,9 +537,8 @@ try {
       .click()
     await ann.page.getByRole('menuitem', { name: '修改紀錄' }).click()
     const change = ann.page.locator('.change').filter({ hasText: 'AI 夥伴整理的清單' }).first()
-    await change.getByText(`${AGENT}（代表小安）`).first().waitFor()
-    await change.getByText('把行程拆成待辦清單，方便出發前檢查').waitFor()
-    await change.getByText(`${AGENT}（代表小安）自稱的理由`).waitFor()
+    await change.getByText(`${AGENT}，你的 AI 夥伴`).waitFor()
+    await change.getByText('它說：「把行程拆成待辦清單，方便出發前檢查」').waitFor()
     await change.scrollIntoViewIfNeeded()
     await shot(ann.page, 'changes-agent')
     await ann.page

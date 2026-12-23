@@ -130,17 +130,6 @@
   }
 }
 
-.change-reason {
-  font-size: 13px;
-  color: var(--aina-ink);
-  overflow-wrap: anywhere;
-}
-
-.change-reason-label {
-  margin-inline-end: 2px;
-  color: var(--aina-ink-muted);
-}
-
 /* Agents page */
 
 .agent-section {

@@ -1,7 +1,7 @@
-import { Button } from '@aina/ui'
+import { AinaIcon, Button } from '@aina/ui'
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle } from '@ui-sdk/react/drawer'
-import { ArrowLeft, History, X } from 'lucide-react'
 import { useState } from 'react'
+import '../styles/history.css'
 import { canSeeHistory, isRestorable, type Project } from '../domain'
 import { useWorkspace } from '../state/workspace'
 import { text } from '../text'
@@ -52,22 +52,24 @@ function Panel({ target: { nodeId, file }, project }: { target: HistoryTarget; p
             </span>
           </DrawerTitle>
           <DrawerClose className="aina-icon-button" aria-label={text.history.close}>
-            <X size={18} strokeWidth={1.75} aria-hidden="true" />
+            <AinaIcon name="close" />
           </DrawerClose>
         </div>
         <div className="panel-body">
-          <Button className="panel-step" variant="ghost" small onClick={() => setPoints(!points)}>
-            {points ? (
-              <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
-            ) : (
-              <History size={14} strokeWidth={1.75} aria-hidden="true" />
-            )}
-            {points ? text.history.back : text.history.toPoints}
-          </Button>
           {points ? (
-            <TimeMachine project={project} node={node && isRestorable(node.kind) ? node : null} />
+            <TimeMachine
+              project={project}
+              node={node && isRestorable(node.kind) ? node : null}
+              onBack={() => setPoints(false)}
+            />
           ) : (
-            <RecentChanges project={project} nodeId={nodeId ?? undefined} row={row} />
+            <>
+              <Button className="panel-step" variant="ghost" small onClick={() => setPoints(true)}>
+                <AinaIcon name="history" />
+                {text.history.toPoints}
+              </Button>
+              <RecentChanges project={project} nodeId={nodeId ?? undefined} row={row} />
+            </>
           )}
         </div>
       </DrawerContent>

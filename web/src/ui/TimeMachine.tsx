@@ -1,4 +1,4 @@
-import { Button } from '@aina/ui'
+import { AinaIcon, Button } from '@aina/ui'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -7,10 +7,10 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
 } from '@ui-sdk/react/alert-dialog'
-import { ArrowLeft, Eye, RotateCcw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import type { Output } from '../api/contract'
+import '../styles/history.css'
 import {
   can,
   isReadOnly,
@@ -26,10 +26,10 @@ import { actorName, notify, reportFailure } from '../state/feedback'
 import { hrefOf, navigate } from '../state/router'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
-import { absoluteTime, pointTitle, relativeTime } from './format'
+import { absoluteTime, dayOf, pointTitle, timeInDay } from './format'
 import { NodeIcon } from './icons'
 import { setPanel } from './overlays'
-import { ActorAvatar } from './parts'
+import { ActorAvatar, Waiting } from './parts'
 
 type Load = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; points: RestorePoint[] }
 type PastTree = Output<'timemachine.tree_at'>['tree']
@@ -42,7 +42,15 @@ const labelOf = (p: RestorePoint) => text.timeMachine.pointLabel(p.name, absolut
  * from that node, only what concerns it: how it was at each. A rewind there would take the whole project
  * along with someone who came for one document.
  */
-export function TimeMachine({ project, node }: { project: Project; node: TreeNode | null }) {
+export function TimeMachine({
+  project,
+  node,
+  onBack,
+}: {
+  project: Project
+  node: TreeNode | null
+  onBack: () => void
+}) {
   const revision = useWorkspace((s) => s.revision)
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [name, setName] = useState('')
@@ -67,6 +75,13 @@ export function TimeMachine({ project, node }: { project: Project; node: TreeNod
       live = false
     }
   }, [project.id, revision, attempt])
+
+  const days: { day: string; points: RestorePoint[] }[] = []
+  for (const p of load.status === 'ready' ? load.points : []) {
+    const day = dayOf(p.at)
+    if (days.at(-1)?.day !== day) days.push({ day, points: [] })
+    days.at(-1)?.points.push(p)
+  }
 
   const create = async () => {
     setCreating(true)
@@ -110,6 +125,10 @@ export function TimeMachine({ project, node }: { project: Project; node: TreeNod
         <PastTreeView project={project} viewing={viewing} onBack={() => setViewing(null)} />
       ) : (
         <>
+          <Button className="panel-step" variant="ghost" small onClick={onBack}>
+            <AinaIcon name="alt-arrow-left" />
+            {text.history.back}
+          </Button>
           <p className="panel-description">{node ? text.timeMachine.ofNode : text.timeMachine.description}</p>
           {mayCreate ? (
             <form
@@ -134,65 +153,67 @@ export function TimeMachine({ project, node }: { project: Project; node: TreeNod
                     if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault()
                   }}
                 />
-                <Button type="submit" variant="primary" disabled={creating}>
-                  {creating ? text.timeMachine.creating : text.timeMachine.create}
+                <Button type="submit" busy={creating}>
+                  {text.timeMachine.create}
                 </Button>
               </div>
             </form>
           ) : null}
 
           {load.status === 'loading' ? (
-            <p className="muted">{text.timeMachine.loading}</p>
+            <Waiting count={4} />
           ) : load.status === 'failed' ? (
-            <p className="muted">
-              {text.timeMachine.loadFailed}{' '}
-              <button type="button" className="link-button" onClick={() => setAttempt((a) => a + 1)}>
+            <div className="history-failed">
+              <p className="muted">{text.timeMachine.loadFailed}</p>
+              <Button small onClick={() => setAttempt((a) => a + 1)}>
                 {text.timeMachine.retry}
-              </button>
-            </p>
+              </Button>
+            </div>
           ) : load.points.length === 0 ? (
             <p className="muted">{text.timeMachine.empty}</p>
           ) : (
-            <ol className="point-list" aria-label={text.timeMachine.list}>
-              {load.points.map((p) => (
-                <li key={p.id} className="point">
-                  <span className="point-badge" data-trigger={p.kind}>
-                    {p.kind === 'manual' ? text.timeMachine.manual : text.timeMachine.auto}
-                  </span>
-                  <span className="point-text">
-                    <span className="point-title">{pointTitle(p)}</span>
-                    {p.name && p.kind === 'auto' ? (
-                      <span className="point-summary">{text.timeMachine.cause[p.cause]}</span>
-                    ) : null}
-                    <span className="point-meta">
-                      <ActorAvatar actor={p.by} /> {actorName(p.by)} · <time dateTime={p.at}>{relativeTime(p.at)}</time>
-                      <span className="point-abs">（{absoluteTime(p.at)}）</span>
-                    </span>
-                  </span>
-                  <span className="point-actions">
-                    <Button
-                      small
-                      variant="ghost"
-                      aria-label={`${node ? text.timeMachine.viewContent : text.timeMachine.view}：${pointTitle(p)}`}
-                      onClick={() => (node ? openPast(project.id, node.id, p.id) : void view(p))}
-                    >
-                      <Eye size={14} strokeWidth={1.75} aria-hidden="true" />
-                      {node ? text.timeMachine.viewContent : text.timeMachine.view}
-                    </Button>
-                    {mayRewind ? (
-                      <Button
-                        small
-                        aria-label={`${text.timeMachine.rewind}：${pointTitle(p)}`}
-                        onClick={() => setConfirming(p)}
-                      >
-                        <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />
-                        {text.timeMachine.rewind}
-                      </Button>
-                    ) : null}
-                  </span>
-                </li>
-              ))}
-            </ol>
+            days.map(({ day, points }) => (
+              <section key={day} className="change-day" aria-label={day}>
+                <h3>{day}</h3>
+                <ol className="change-list" aria-label={text.timeMachine.list}>
+                  {points.map((p) => (
+                    <li key={p.id} className="change point">
+                      <ActorAvatar actor={p.by} />
+                      <div className="change-text">
+                        <p className="change-title">{pointTitle(p)}</p>
+                        <p className="change-meta">
+                          {p.by.kind === 'automation' ? null : `${actorName(p.by)} · `}
+                          <time dateTime={p.at} title={absoluteTime(p.at)}>
+                            {timeInDay(p.at)}
+                          </time>
+                          {p.name && p.kind === 'auto' ? ` · ${text.timeMachine.cause[p.cause]}` : null}
+                        </p>
+                      </div>
+                      <div className="point-actions">
+                        <Button
+                          small
+                          variant="ghost"
+                          aria-label={`${node ? text.timeMachine.viewContent : text.timeMachine.view}：${pointTitle(p)}`}
+                          onClick={() => (node ? openPast(project.id, node.id, p.id) : void view(p))}
+                        >
+                          {node ? text.timeMachine.viewContent : text.timeMachine.view}
+                        </Button>
+                        {mayRewind ? (
+                          <Button
+                            small
+                            variant="ghost"
+                            aria-label={`${text.timeMachine.rewind}：${pointTitle(p)}`}
+                            onClick={() => setConfirming(p)}
+                          >
+                            {text.timeMachine.confirmOk}
+                          </Button>
+                        ) : null}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            ))
           )}
         </>
       )}
@@ -250,16 +271,16 @@ function PastTreeView({ project, viewing, onBack }: { project: Project; viewing:
   }
   return (
     <section aria-labelledby="past-title">
-      <Button variant="ghost" small onClick={onBack}>
-        <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
+      <Button className="panel-step" variant="ghost" small onClick={onBack}>
+        <AinaIcon name="alt-arrow-left" />
         {text.timeMachine.back}
       </Button>
-      <h3 id="past-title" className="block-title past-title">
+      <h3 id="past-title" className="past-title">
         {text.timeMachine.viewTitle(labelOf(point))}
       </h3>
-      <p className="muted">{text.timeMachine.viewReadOnly}</p>
+      <p className="panel-description">{text.timeMachine.viewReadOnly}</p>
       {tree === null ? (
-        <p className="muted">{text.timeMachine.loading}</p>
+        <Waiting count={4} />
       ) : rows.length === 0 ? (
         <p className="muted">{text.timeMachine.viewEmpty}</p>
       ) : (

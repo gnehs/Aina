@@ -398,7 +398,7 @@ try {
     await ann
       .locator('.change')
       .filter({ hasText: '行李清單' })
-      .getByText('絲揪 on Rakazo（代表小安）')
+      .getByText('絲揪 on Rakazo，你的 AI 夥伴')
       .first()
       .waitFor()
     await shot(ann, 'record')

@@ -1,4 +1,4 @@
-import { Button } from '@aina/ui'
+import { AinaIcon, Button } from '@aina/ui'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -7,252 +7,228 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
 } from '@ui-sdk/react/alert-dialog'
-import { Undo2 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { api } from '../../api/client'
 import type { ActionError, Input } from '../../api/contract'
 import { type Change, isReadOnly, type NodeId, type Project } from '../../domain'
-import { actorName, failureOf, notify, reportFailure } from '../../state/feedback'
+import '../../styles/history.css'
+import { failureOf, notify, reportFailure } from '../../state/feedback'
+import { hrefOf, navigate } from '../../state/router'
 import { nodeById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
-import { absoluteTime, relativeTime } from '../format'
-import { ActorAvatar } from '../parts'
-import { appOf, ChangeReason } from '../share/ChangeReason'
+import { absoluteTime, dayOf, relativeTime, timeInDay } from '../format'
+import { setPanel } from '../overlays'
+import { ActorAvatar, Waiting } from '../parts'
+import { changesIn, type Entry, entriesOf, plainBlock } from './changes'
+import {
+  describe,
+  describeAutomation,
+  describeEntry,
+  describeTerminal,
+  isDocChange,
+  nodeOf,
+  type Reading,
+  titleOf,
+  wordsOf,
+} from './describeChange'
 
 type UndoConflict = Extract<ActionError, { code: 'undo_conflict' }>['conflicts'][number]
 type Target = Omit<Input<'history.undo'>, 'projectId' | 'resolutions'>
-type Row = Change['rows'][number]['after']
-type TableDetail = Omit<Extract<NonNullable<Change['detail']>, { change: 'database' }>, 'change'>
-type SheetDetail = Extract<NonNullable<Change['detail']>, { change: 'sheet' }>
+type RowChange = Change['rows'][number]
 
 /** A group of more than this many changes is called out as large before it can be undone. */
 const WIDE_GROUP = 5
 /** The most the server returns for one list; a group this long may continue past what is shown. */
 const GROUP_LIMIT = 500
+const LATEST = 100
+/** How many blocks or cells of a change are spelled out before one asks for the rest. */
+const FIRST = 3
 
-/** A doc block's Markdown, cut to one short line. */
-const mdOf = (row: Row) => {
-  if (!row || typeof row.md !== 'string') return null
-  const embedded = /^!\[\]\(aina:\/\/\w+\/([\w-]+)[^)]*\)$/.exec(row.md)?.[1]
-  if (embedded) return text.history.blockEmbed(nodeById(embedded)?.title ?? null)
-  const line = row.md.replace(/\s+/g, ' ').trim()
-  return line.length > 60 ? `${line.slice(0, 60)}…` : line
-}
-/** A database row by what is readable in it: its words and numbers, without the ids of options. */
-const cellsOf = (row: Row) => {
-  if (!row || typeof row.cells !== 'string') return null
-  const values = Object.values(JSON.parse(row.cells) as Record<string, unknown>)
-  const readable = values.filter((v) => typeof v === 'number' || (typeof v === 'string' && !v.startsWith('opt_')))
-  return readable.slice(0, 3).join('、').slice(0, 60)
-}
-const titleOf = (row: Row) => {
-  if (row && typeof row.title === 'string') return row.title
-  // A database's columns and views go by their name.
-  if (row && typeof row.name === 'string') return row.name
-  return cellsOf(row) ?? mdOf(row)
-}
 /** What is live changes only by publishing, and git history only grows: the server undoes neither. */
 const isAppChange = (c: Change) => c.action === 'apps.push' || c.action === 'apps.publish'
-const isDocChange = (c: Change) => c.rows.some((r) => r.table === '_aina_doc_blocks')
 
-/** Up to three of a doc change's blocks, each with its text before and after. */
-function DocRows({ change }: { change: Change }) {
-  const rows = change.rows.filter((r) => r.table === '_aina_doc_blocks')
-  const shown = rows.filter((r) => mdOf(r.before) !== mdOf(r.after)).slice(0, 3)
-  if (!shown.length) return null
+/** The first few of a change's parts, and the others once asked for. */
+function Parts<T>({
+  of,
+  total = of.length,
+  more,
+  keyOf,
+  children,
+}: {
+  of: readonly T[]
+  /** With those the server did not send. */
+  total?: number
+  more: (n: number) => string
+  keyOf: (part: T) => string
+  children: (part: T) => ReactNode
+}) {
+  const [all, setAll] = useState(false)
+  if (!of.length) return null
+  const shown = all ? of : of.slice(0, FIRST)
+  const left = total - shown.length
   return (
-    <ul className="change-blocks">
-      {shown.map((r) => {
-        const before = r.before ? (mdOf(r.before) ?? '') : null
-        const after = r.after ? (mdOf(r.after) ?? '') : null
-        return (
-          <li key={JSON.stringify(r.key)} className="change-block">
-            {before !== null ? (
-              <del>
-                <span className="change-block-label">{text.history.blockBefore}</span>
-                {before || text.history.blockEmpty}
-              </del>
-            ) : null}
-            {after !== null ? (
-              <ins>
-                <span className="change-block-label">{text.history.blockAfter}</span>
-                {after || text.history.blockEmpty}
-              </ins>
-            ) : null}
+    <>
+      <ul className="change-blocks">
+        {shown.map((part) => (
+          <li key={keyOf(part)} className="change-block">
+            {children(part)}
           </li>
-        )
-      })}
-    </ul>
+        ))}
+      </ul>
+      {left <= 0 ? null : shown.length < of.length ? (
+        <button type="button" className="change-more" onClick={() => setAll(true)}>
+          {more(left)}
+        </button>
+      ) : (
+        <span className="change-more">{more(left)}</span>
+      )}
+    </>
   )
 }
 
-/** Up to three of a database change's cells, each with its value before and after. */
-function DatabaseCells({ detail }: { detail: TableDetail }) {
-  if (detail.structure.length || !detail.cells.length) return null
-  const { blockBefore, blockAfter, cellEmpty, cellIn } = text.history
+/** A block drawn as it stands in the document: a box before a task, a dot before an item. */
+function Block({ row }: { row: RowChange['after'] }) {
+  const block = plainBlock(row)
+  const words = wordsOf(row)
   return (
-    <ul className="change-blocks">
-      {detail.cells.slice(0, 3).map((c) => (
-        <li key={`${c.row}:${c.column}`} className="change-block">
-          <span className="change-block-label">{cellIn(c.row, c.column)}</span>
-          <del>
-            <span className="change-block-label">{blockBefore}</span>
-            {c.before || cellEmpty}
-          </del>
-          <ins>
-            <span className="change-block-label">{blockAfter}</span>
-            {c.after || cellEmpty}
-          </ins>
-        </li>
-      ))}
-    </ul>
+    <span className="change-words" data-mark={block?.mark ?? undefined}>
+      {words || <span className="muted">{text.history.blockEmpty}</span>}
+    </span>
   )
 }
 
-function describeTerminal(detail: Change['detail']): string | null {
-  const d = text.history.describe.terminal
-  switch (detail?.change) {
-    case 'terminal_command':
-      return d.command(detail)
-    case 'terminal_shell':
-      return d.shell(detail.open)
-    case 'terminal_paused':
-      return d.paused(detail.name, detail.paused)
-    case 'terminal_reach':
-      return d.reach(detail.what, detail.allowed)
-    default:
-      return null
-  }
+function Was({
+  as: As = 'span',
+  label,
+  children,
+}: {
+  as?: 'ins' | 'del' | 'span'
+  label: string
+  children: ReactNode
+}) {
+  return (
+    <As className="change-was">
+      <span className="change-block-label">{label}</span>
+      {children}
+    </As>
+  )
 }
 
-function describeAutomation(detail: Change['detail']): string | null {
-  const d = text.history.describe.automation
-  switch (detail?.change) {
-    case 'trigger':
-      return d.trigger(detail.name, detail.did)
-    case 'automation_paused':
-      return d.paused(detail.paused)
-    case 'automation_site':
-      return d.site(detail.site, detail.allowed)
-    case 'wake_consent':
-      return d.consent(detail.name, detail.agent, detail.allowed)
-    case 'secret':
-      return d.secret(detail.name, detail.did)
-    default:
-      return null
-  }
-}
-
-/** One line per change, in words a person reads; built from the rows' before and after values. */
-export function describe(c: Change): string {
-  const d = text.history.describe
-  const ran = describeTerminal(c.detail) ?? describeAutomation(c.detail)
-  if (ran !== null) return ran
-  if (c.detail?.change === 'app_access') return d.appAccess(c.detail)
-  if (c.detail?.change === 'imported') return d.imported(c.detail.name, c.detail.amount, c.detail.kind)
-  if (c.detail?.change === 'restored') return d.restoredFrom(c.detail.title, c.detail.name, absoluteTime(c.detail.at))
-  if (c.action !== 'history.undo' && isDocChange(c)) {
-    const added = c.rows.filter((r) => !r.before && r.after).length
-    const removed = c.rows.filter((r) => r.before && !r.after).length
-    const changed = c.rows.filter((r) => r.before && r.after && mdOf(r.before) !== mdOf(r.after)).length
-    return d.docBlocks(added, changed, removed)
-  }
-  const first = c.rows[0]
-  const title = titleOf(first?.after ?? null) ?? titleOf(first?.before ?? null) ?? text.history.untitledRow
-  if (c.action.startsWith('files.')) return describeFiles(c)
-  switch (c.action) {
-    case 'tree.create_node':
-      return d.create(title)
-    case 'tree.rename_node':
-      return d.rename(titleOf(first?.before ?? null) ?? title, title)
-    case 'tree.move_node':
-      return d.move(title)
-    case 'tree.delete_node':
-      return d.delete(title) + (c.detail?.change === 'hidden_along' ? d.hiddenAlong(c.detail.nodes) : '')
-    case 'tree.restore_node':
-      return d.restore(title)
-    case 'tree.set_icon':
-      return d.icon(title)
-    case 'apps.push':
-      return c.detail?.change === 'app_pushed' ? d.appPushed(c.detail.message) : d.rows(c.rows.length)
-    case 'apps.publish': {
-      const node = c.rows[0]?.node
-      const name = (node && nodeById(node)?.title) ?? text.history.untitledRow
-      return c.detail?.change === 'app_published' ? d.appPublished(name, c.detail) : d.rows(c.rows.length)
-    }
-    case 'history.undo':
-      return d.undo(c.undoes.length)
-    case 'sheet.apply':
-    case 'sheet.edit_range':
-    case 'sheet.edit_structure':
-      return c.detail?.change === 'sheet' ? describeSheet(c.detail) : d.rows(c.rows.length)
-    default:
-      if (c.detail?.change === 'database') return describeTable(c.detail, databaseOf(c))
-      if (c.detail?.change === 'database_tables') {
-        const { structure, tables, tableCount } = c.detail
-        const more = tableCount > tables.length ? [d.moreTables(tableCount - tables.length)] : []
-        return [...structure, ...tables.map((x) => describeTable(x, null)), ...more].join('；')
+function DocRows({ change }: { change: Change }) {
+  const t = text.history
+  const rows = change.rows.filter((r) => r.table === '_aina_doc_blocks' && r.before?.md !== r.after?.md)
+  const same = (r: RowChange) => JSON.stringify(plainBlock(r.before)) === JSON.stringify(plainBlock(r.after))
+  return (
+    <Parts of={rows} more={t.moreBlocks} keyOf={(r) => JSON.stringify(r.key)}>
+      {(r) =>
+        !r.before ? (
+          <Was as="ins" label={t.blockAdded}>
+            <Block row={r.after} />
+          </Was>
+        ) : !r.after ? (
+          <Was as="del" label={t.blockRemoved}>
+            <Block row={r.before} />
+          </Was>
+        ) : same(r) ? (
+          <Was label={t.blockStyled}>
+            <Block row={r.after} />
+          </Was>
+        ) : (
+          <>
+            <Was as="del" label={t.blockBefore}>
+              <Block row={r.before} />
+            </Was>
+            <Was as="ins" label={t.blockAfter}>
+              <Block row={r.after} />
+            </Was>
+          </>
+        )
       }
-      return d.rows(c.rows.length)
+    </Parts>
+  )
+}
+
+/** A database change's cells, each with its value before and after. */
+function DatabaseCells({ detail }: { detail: Change['detail'] }) {
+  const t = text.history
+  const table =
+    detail?.change === 'database'
+      ? detail
+      : detail?.change === 'database_tables' && detail.tableCount === 1 && !detail.structure.length
+        ? detail.tables[0]
+        : undefined
+  if (!table || table.structure.length) return null
+  return (
+    <Parts of={table.cells} total={table.cellCount} more={t.moreCells} keyOf={(c) => `${c.row}:${c.column}`}>
+      {(c) => (
+        <>
+          <span className="change-cell">{t.cellIn(c.row, c.column)}</span>
+          <Was as="del" label={t.blockBefore}>
+            {c.before || t.cellEmpty}
+          </Was>
+          <Was as="ins" label={t.blockAfter}>
+            {c.after || t.cellEmpty}
+          </Was>
+        </>
+      )}
+    </Parts>
+  )
+}
+
+/** The page a change was made on, when it was not made in Aina itself. */
+const appOf = ({ via }: Change): string | null =>
+  via.kind === 'app' ? text.reason.viaApp(nodeById(via.appId)?.title ?? null) : null
+
+/** Who did it, and for an agent whose it is. */
+function useWho() {
+  const me = useWorkspace((s) => s.me?.id)
+  return ({ actor }: Change): string => {
+    if (actor.kind === 'human') return actor.name
+    if (actor.kind === 'automation') return text.actor.automation(actor.source)
+    const { userId, name } = actor.onBehalfOf
+    return text.history.agentOf(text.agents.label(actor.name, actor.system ?? null), userId === me ? null : `${name} `)
   }
 }
 
-const databaseOf = (c: Change) => {
-  const node = c.rows[0]?.node
-  return (node && nodeById(node)?.title) ?? null
+/**
+ * Why, when its author said. An agent's reason is its own claim (spec §8.3), so it stands as what it said, with
+ * the model it says it is.
+ */
+function Reason({ change }: { change: Change }) {
+  const { reason, reasonIsClaim, model } = change
+  if (!reason) return null
+  return (
+    <span className="change-reason">
+      {reasonIsClaim ? text.reason.claim(reason) : text.reason.human(reason)}
+      {model ? <span className="muted"> {text.reason.model(model)}</span> : null}
+    </span>
+  )
 }
 
-/** A table that goes by the name of its database is not named again. */
-function describeTable(change: TableDetail, database: string | null): string {
-  const { table, structure, cells, cellCount, added, addedCount, removed, removedCount } = change
-  const d = text.history.describe
-  const parts = [...structure]
-  if (addedCount) parts.push(d.rowsAdded(added, addedCount))
-  if (removedCount) parts.push(d.rowsRemoved(removed, removedCount))
-  if (cellCount) parts.push(d.cells([...new Set(cells.map((c) => c.row))], cellCount))
-  const said = parts.length ? parts.join('；') : d.rowsMoved
-  return table && table !== database ? d.inTable(table, said) : said
-}
-
-/** A file's versions are rows of their own; what happened is told by the files they belong to. */
-function describeFiles(c: Change): string {
-  const d = text.history.describe
-  const files = c.rows.filter((r) => r.table === '_aina_files')
-  const [first] = files
-  const name = titleOf(first?.after ?? null) ?? text.history.untitledRow
-  const what = files.length === 1 ? d.fileOne(name) : d.fileMany(files.length)
-  switch (c.action) {
-    case 'files.start_own_upload':
-      return d.appFolderMade(String(c.rows[0]?.after?.folder ?? ''))
-    case 'files.upload': {
-      const version = first?.after?.version
-      return typeof version === 'number' && version > 1 ? d.fileVersion(name, version) : d.fileAdded(name)
-    }
-    case 'files.restore_version':
-      return d.fileVersionRestored(name)
-    case 'files.rename':
-      return d.rename(titleOf(first?.before ?? null) ?? name, name)
-    case 'files.move':
-      return d.filesMoved(what, String(first?.after?.folder ?? ''))
-    case 'files.move_folder':
-      return d.folderMoved(files.length)
-    case 'files.tag':
-      return d.filesTagged(what)
-    case 'files.delete':
-      return d.filesDeleted(what)
-    case 'files.restore':
-      return d.filesRestored(what)
-    default:
-      return d.rows(c.rows.length)
-  }
-}
-
-/** A sheet write's detail, recorded at write time: structure changes and the A1 addresses of cells. */
-function describeSheet({ structure, cells, cellCount }: SheetDetail): string {
-  const parts = [...structure]
-  // Formula references rewritten by a row insert are not news; name cells only for plain edits.
-  if (cells.length && !parts.length) parts.push(text.history.describe.sheetCells(cells, cellCount))
-  return parts.length ? parts.join('；') : text.history.describe.sheetOther
+/** The line, with the page it names as the way there. */
+function Line({ entry, reading }: { entry: Entry; reading: Reading }) {
+  const said = describeEntry(entry, reading)
+  const node = entry.kind === 'one' ? nodeOf(entry.change) : undefined
+  const at = node && node.id !== reading.page ? said.indexOf(`「${node.title}」`) : -1
+  if (!node || at < 0) return said
+  const route = { name: 'node', projectId: node.projectId, nodeId: node.id } as const
+  return (
+    <>
+      {said.slice(0, at + 1)}
+      <a
+        href={hrefOf(route)}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey) return
+          e.preventDefault()
+          setPanel('history', false)
+          navigate(route)
+        }}
+      >
+        {node.title}
+      </a>
+      {said.slice(at + 1 + node.title.length)}
+    </>
+  )
 }
 
 type Dialog =
@@ -324,8 +300,10 @@ export function RecentChanges({
 }) {
   const revision = useWorkspace((s) => s.revision)
   const [changes, setChanges] = useState<Change[] | null | 'failed'>(null)
+  const [attempt, setAttempt] = useState(0)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [busy, setBusy] = useState(false)
+  const who = useWho()
   const readOnly = isReadOnly(project)
 
   const rowKey = row && JSON.stringify(row)
@@ -336,35 +314,49 @@ export function RecentChanges({
   useEffect(() => {
     let live = true
     void revision
-    api.call('history.list_changes', { projectId: project.id, limit: 100, kind, row }).then(
+    void attempt
+    api.call('history.list_changes', { projectId: project.id, limit: LATEST, kind, row }).then(
       (r) => live && setChanges(r.changes),
-      () => live && setChanges('failed'),
+      () => live && setChanges((c) => (Array.isArray(c) ? c : 'failed')),
     )
     return () => {
       live = false
     }
-  }, [project.id, revision, rowKey, kind])
+  }, [project.id, revision, rowKey, kind, attempt])
 
-  const { shown, undone, grouped } = useMemo(() => {
+  const { days, undone, grouped, reading } = useMemo(() => {
     const list = Array.isArray(changes) ? changes : []
     const undone = new Set(list.flatMap((c) => c.undoes))
-    const inGroup = new Set<string>()
-    const grouped = new Set<string>()
+    const seen = new Set<string>()
+    /** The first change of each group that has several: undoing them together is offered there. */
+    const grouped = new Map<string, string>()
+    const first = new Map<string, string>()
+    const shown = list.filter((c) =>
+      about
+        ? describeAutomation(c.detail) !== null
+        : kind === 'event'
+          ? describeTerminal(c.detail) !== null
+          : !nodeId || c.rows.some((r) => r.node === nodeId),
+    )
+    for (const c of shown) if (!first.has(c.groupId)) first.set(c.groupId, c.id)
     for (const c of list) {
       if (c.kind !== 'content') continue
-      if (inGroup.has(c.groupId)) grouped.add(c.groupId)
-      inGroup.add(c.groupId)
+      const at = first.get(c.groupId)
+      if (seen.has(c.groupId) && at) grouped.set(at, c.groupId)
+      seen.add(c.groupId)
     }
-    const shown = list
-      .filter((c) =>
-        about
-          ? describeAutomation(c.detail) !== null
-          : kind === 'event'
-            ? describeTerminal(c.detail) !== null
-            : !nodeId || c.rows.some((r) => r.node === nodeId),
-      )
-      .slice(0, 30)
-    return { shown, undone, grouped }
+    const days: { day: string; entries: Entry[] }[] = []
+    for (const c of shown) {
+      const day = dayOf(c.at)
+      if (days.at(-1)?.day !== day) days.push({ day, entries: [] })
+      days.at(-1)?.entries.push({ kind: 'one', change: c })
+    }
+    return {
+      days: days.map((d) => ({ ...d, entries: entriesOf(d.entries.flatMap(changesIn)) })),
+      undone,
+      grouped,
+      reading: { page: nodeId, byId: new Map(list.map((c) => [c.id, c])) },
+    }
   }, [changes, nodeId, kind, about])
 
   const run = async (target: Target, resolutions?: Input<'history.undo'>['resolutions']) => {
@@ -397,55 +389,96 @@ export function RecentChanges({
     }
   }
 
+  /** Undoing one change, or that it was undone. */
+  const undo = (c: Change) => {
+    if (readOnly || isAppChange(c) || c.kind === 'event') return null
+    if (undone.has(c.id)) return <span className="change-undone">{text.history.undone}</span>
+    return (
+      <Button
+        small
+        variant="ghost"
+        disabled={busy}
+        aria-label={`${text.history.undo}：${describe(c, reading)}`}
+        onClick={() => void run({ changeId: c.id })}
+      >
+        {text.history.undo}
+      </Button>
+    )
+  }
+
+  const entry = (e: Entry) => {
+    const [c] = changesIn(e)
+    if (!c) return null
+    const groupId = readOnly ? undefined : changesIn(e).flatMap((x) => grouped.get(x.id) ?? [])[0]
+    return (
+      <li key={c.id} className="change">
+        <ActorAvatar actor={c.actor} />
+        <div className="change-text">
+          <p className="change-title">
+            <Line entry={e} reading={reading} />
+          </p>
+          <p className="change-meta">
+            {[who(c), appOf(c)].filter(Boolean).join(' ')} ·{' '}
+            <time dateTime={c.at} title={absoluteTime(c.at)}>
+              {timeInDay(c.at)}
+            </time>
+          </p>
+          {e.kind === 'one' ? (
+            <>
+              <Reason change={c} />
+              {isDocChange(c) && c.detail?.change !== 'imported' ? <DocRows change={c} /> : null}
+              <DatabaseCells detail={c.detail} />
+            </>
+          ) : (
+            <details className="change-steps">
+              <summary>
+                <AinaIcon name="alt-arrow-right" />
+                {e.kind === 'uploads' ? text.history.uploads : text.history.steps(e.changes.length)}
+              </summary>
+              <ul>
+                {e.changes.map((x) => (
+                  <li key={x.id}>
+                    <span>{describe(x, reading)}</span>
+                    {undo(x)}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {groupId ? (
+            <button type="button" className="change-more" disabled={busy} onClick={() => void openGroup(groupId)}>
+              {text.history.undoGroup}
+            </button>
+          ) : null}
+        </div>
+        {e.kind === 'one' ? undo(c) : null}
+      </li>
+    )
+  }
+
   return (
     <section aria-label={text.history.title}>
       {changes === null ? (
-        <p className="muted">{text.history.loading}</p>
+        <Waiting count={5} />
       ) : changes === 'failed' ? (
-        <p className="muted">{text.history.loadFailed}</p>
-      ) : shown.length === 0 ? (
+        <div className="history-failed">
+          <p className="muted">{text.history.loadFailed}</p>
+          <Button small onClick={() => setAttempt((n) => n + 1)}>
+            {text.history.retry}
+          </Button>
+        </div>
+      ) : days.length === 0 ? (
         <p className="muted">{text.history.empty}</p>
       ) : (
-        <ul className="change-list">
-          {shown.map((c, i) => {
-            const firstOfGroup = shown.findIndex((x) => x.groupId === c.groupId) === i
-            return (
-              <li key={c.id} className="change">
-                <ActorAvatar actor={c.actor} />
-                <span className="change-text">
-                  <span className="change-title">{describe(c)}</span>
-                  <span className="change-meta">
-                    {text.history.by([actorName(c.actor), appOf(c)].filter(Boolean).join(' '), relativeTime(c.at))}
-                    <span className="muted">（{absoluteTime(c.at)}）</span>
-                  </span>
-                  <ChangeReason change={c} />
-                  {isDocChange(c) && c.detail?.change !== 'imported' ? <DocRows change={c} /> : null}
-                  {c.detail?.change === 'database' ? <DatabaseCells detail={c.detail} /> : null}
-                </span>
-                {readOnly || isAppChange(c) || c.kind === 'event' ? null : undone.has(c.id) ? (
-                  <span className="change-undone">{text.history.undone}</span>
-                ) : (
-                  <span className="change-actions">
-                    <Button
-                      small
-                      disabled={busy}
-                      aria-label={`${text.history.undo}：${describe(c)}`}
-                      onClick={() => void run({ changeId: c.id })}
-                    >
-                      <Undo2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                      {text.history.undo}
-                    </Button>
-                    {grouped.has(c.groupId) && firstOfGroup ? (
-                      <Button small variant="ghost" disabled={busy} onClick={() => void openGroup(c.groupId)}>
-                        {text.history.undoGroup}
-                      </Button>
-                    ) : null}
-                  </span>
-                )}
-              </li>
-            )
-          })}
-        </ul>
+        <>
+          {days.map(({ day, entries }) => (
+            <section key={day} className="change-day" aria-label={day}>
+              <h3>{day}</h3>
+              <ul className="change-list">{entries.map(entry)}</ul>
+            </section>
+          ))}
+          {changes.length >= LATEST ? <p className="change-latest">{text.history.latest(LATEST)}</p> : null}
+        </>
       )}
 
       <AlertDialog

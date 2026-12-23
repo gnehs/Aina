@@ -802,8 +802,8 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await shot(page, run, '15-rewound')
   })
 
-  await step('倒回可以反悔', async () => {
-    await page.getByRole('button', { name: '反悔' }).click()
+  await step('倒回可以復原', async () => {
+    await page.getByRole('button', { name: '復原' }).click()
     await page.getByText('已回到倒回之前').first().waitFor()
     await openSidebar(page, run)
     await row(page, `待辦${tag}`)
