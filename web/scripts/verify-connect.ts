@@ -4,7 +4,7 @@
  * with curl and runs the commands printed there, unchanged but for the name and the system. The person
  * opens the link it prints, logs in, and decides. With the token the commands left in the agent's settings,
  * a real MCP client then works in the project. Also: refused, expired, a wrong code, a link opened again,
- * an agent connected a second time, coming from a project, a phone in the dark, hostile names. What the
+ * an agent connected a second time, a private project, a phone in the dark, hostile names. What the
  * agent saw is written to web/out/connect/agent.log; screenshots go beside it, the chosen ones to
  * docs/decisions/assets/connect-*.png. Exits non-zero on any failed step or console error.
  *
@@ -246,7 +246,7 @@ try {
   let money = ''
   const codes: string[] = []
 
-  await step('小安建立帳號、密碼和兩個專案', async () => {
+  await step('小安建立帳號、密碼和兩個專案，其中一個是私人的', async () => {
     await ann.goto(setup)
     await ann.locator('input[name="username"]').fill(ANN.username)
     await ann.locator('input[name="displayName"]').fill(ANN.displayName)
@@ -256,6 +256,7 @@ try {
     await call(ann, 'account.set_password', { newPassword: ANN.password })
     travel = (await call<{ id: string }>(ann, 'projects.create', { name: TRAVEL })).id
     money = (await call<{ id: string }>(ann, 'projects.create', { name: MONEY })).id
+    await call(ann, 'members.set_agent_access', { projectId: money, access: 'private' })
     await ann.reload()
   })
 
@@ -290,18 +291,17 @@ try {
     await guest.getByText('名字和系統是 AI 夥伴自己回報的').waitFor()
   })
 
-  await step('專案一個都沒勾，勾了是「檢視」，瀏覽器和建立專案預設關著', async () => {
-    const boxes = await guest.getByRole('checkbox').all()
-    assert(boxes.length >= 4, `projects and switches are offered: ${boxes.length}`)
-    for (const box of boxes) assert(!(await box.isChecked()), 'nothing is ticked')
-    assert(await guest.getByRole('checkbox', { name: /用.*瀏覽器/ }).isDisabled(), 'no browser without a project')
-    await guest.getByRole('checkbox', { name: TRAVEL }).check()
-    const role = guest.getByRole('combobox', { name: `「${TRAVEL}」的角色` })
-    assert((await role.inputValue()) === 'view', 'starts as 檢視')
-    await role.selectOption('use')
-    await guest.getByRole('checkbox', { name: /用.*瀏覽器/ }).check()
+  await step('確認頁只有誰、代碼、名稱和一句話；到期日收在「更多」', async () => {
+    await guest.getByText('它可以改你所有的專案，私人的除外。').waitFor()
+    await guest.getByText('也能用你在 Aina 瀏覽器登入過的網站。').waitFor()
+    assert((await guest.getByRole('checkbox').count()) === 0, 'nothing to tick')
+    assert(!(await guest.getByLabel('到期').isVisible()), 'the expiry is folded away')
     await checkLooks(guest)
     await shot(guest, 'confirm', true)
+    await guest.getByText('更多', { exact: true }).click()
+    await guest.getByLabel('到期').selectOption('90')
+    await checkLooks(guest)
+    await shot(guest, 'confirm-more', true)
   })
 
   await step('按下「連接」，等著的 AI 夥伴自己連上，存進 Codex 和 Claude Code 的設定', async () => {
@@ -317,7 +317,10 @@ try {
     await shot(guest, 'connected')
 
     const checked = await first.step('check')
-    assert(checked.includes(TRAVEL) && !checked.includes(MONEY), `the first call lists its project: ${checked}`)
+    assert(
+      checked.includes(TRAVEL) && !checked.includes(MONEY),
+      `the first call lists every project but the private one: ${checked}`,
+    )
     const saved = (await first.step('claude-code')) + (await first.step('codex'))
     const token = codexToken(first.path)
     assert(/^aina_\S{40,}$/.test(token), 'Codex has the token')
@@ -341,7 +344,9 @@ try {
 
   await step('小安的設定頁不用重新整理就出現這個 AI 夥伴', async () => {
     const card = agentCard(ann).filter({ hasText: '絲揪 on Rakazo' })
-    await card.getByText(TRAVEL).waitFor()
+    for (const box of ['可以用瀏覽器', '可以主動建立專案']) {
+      assert(await card.getByRole('checkbox', { name: new RegExp(box) }).isChecked(), `${box} is on`)
+    }
     await card
       .getByText(/最近使用：/)
       .first()
@@ -351,7 +356,7 @@ try {
     await shot(ann, 'settings-connected')
   })
 
-  await step('MCP 客戶端用設定裡的 token 讀寫那個專案，別的專案進不去，紀錄寫著 絲揪 on Rakazo', async () => {
+  await step('MCP 客戶端用設定裡的 token 讀寫專案，私人的進不去，紀錄寫著 絲揪 on Rakazo', async () => {
     const client = new Client({ name: 'aina-verify', version: '1.0.0' })
     await client.connect(
       new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), {
@@ -363,10 +368,10 @@ try {
       return JSON.parse(r.content[0]?.text ?? '{}')
     }
     const project = await use('get_project', { projectId: travel })
-    assert(project.ok, 'reads its project')
+    assert(project.ok, 'reads the project')
     assert(
       (await use('get_project', { projectId: money })).error?.code === 'not_found',
-      'the other one does not exist for it',
+      'the private one does not exist for it',
     )
     const made = await use('create_node', {
       projectId: travel,
@@ -400,34 +405,34 @@ try {
 
   const second = agentWith(prompt, 'new-laptop', 'zsh')
   let secondSecret = ''
-  await step('從專案的「成員與分享」過來時先勾那個專案，換電腦接到已有的 AI 夥伴', async () => {
-    await ann.goto(`${BASE}/p/${money}`)
-    await ann.getByRole('button', { name: '成員與分享' }).click()
-    const share = ann.getByRole('dialog', { name: `「${MONEY}」的成員與分享` })
-    await share.getByRole('button', { name: '連接 AI 夥伴' }).click()
-    await settingsDialog(ann).getByText(`確認時會先勾「${MONEY}」`).waitFor()
-
+  await step('換電腦，在「更多」接到已有的 AI 夥伴；關掉的瀏覽器還是關的', async () => {
+    const [had] = (await call<{ agents: { id: string; name: string }[] }>(ann, 'agents.list', {})).agents
+    assert(had, 'the agent is listed')
+    const off = { agentId: had.id, name: had.name, canCreateProjects: true, canBrowse: false }
+    await call(ann, 'agents.update', off)
     const asked = await second.request('絲揪', 'Claude Code')
     codes.push(asked.code)
     secondSecret = asked.secret
     await ann.goto(asked.link)
     await heading(ann).filter({ hasText: '絲揪 on Claude Code 想連到你的 Aina' }).waitFor()
-    assert(await ann.getByRole('checkbox', { name: MONEY }).isChecked(), 'the project is ticked')
-    assert((await ann.getByRole('combobox', { name: `「${MONEY}」的角色` }).inputValue()) === 'view', 'as 檢視')
-    assert(!(await ann.getByRole('checkbox', { name: TRAVEL }).isChecked()), 'and only that one')
-    await ann.getByText(`你從「${MONEY}」過來`).waitFor()
     await ann.getByText('你已經有一個「絲揪」').waitFor()
+    await ann.getByText('更多', { exact: true }).click()
     await ann.getByRole('radio', { name: '已有的 AI 夥伴' }).check()
-    await ann.getByText(`它原本就能進：${TRAVEL}（使用）`).waitFor()
+    await ann.getByText('名稱和原本的設定不變').waitFor()
+    assert((await ann.getByText('瀏覽器登入過的網站').count()) === 0, 'it says nothing of a browser that is off')
     await shot(ann, 'existing', true)
     const waiting = second.step('wait')
     await ann.getByRole('button', { name: '連接', exact: true }).click()
     assert((await waiting).trim() === 'connected', 'connected again')
     const checked = await second.step('check')
-    assert(checked.includes(TRAVEL) && checked.includes(MONEY), 'what it had, and the new project')
-    const { agents } = await call<{ agents: { system: string; tokens: unknown[] }[] }>(ann, 'agents.list', {})
+    assert(checked.includes(TRAVEL) && !checked.includes(MONEY), 'what it had, and no more')
+    const { agents } = await call<{ agents: { system: string; canBrowse: boolean; tokens: unknown[] }[] }>(
+      ann,
+      'agents.list',
+      {},
+    )
     assert(agents.length === 1 && agents[0]?.tokens.length === 2, 'still one agent, now with two tokens')
-    assert(agents[0]?.system === 'Claude Code', 'it says where it runs now')
+    assert(agents[0]?.system === 'Claude Code' && !agents[0].canBrowse, 'it runs elsewhere now, set as it was')
   })
 
   await step('同一個申請再用一次：連結不能再決定，代碼問第二次拿不到 token，第一把也失效', async () => {
@@ -478,12 +483,10 @@ try {
     codes.push(asked.code)
     const phone = await open(browser, { scheme: 'dark', mobile: true })
     await phone.context().addCookies(await ann.context().cookies())
-    // Whoever sends the link can put anything in it; none of it ticks a project.
-    await phone.goto(asked.link.replace('#', `?project=${travel}&projectId=${travel}#`))
+    await phone.goto(asked.link)
     await heading(phone).filter({ hasText: name }).waitFor()
-    assert(!(await phone.getByRole('checkbox', { name: TRAVEL }).isChecked()), 'the link ticked a project')
     assert((await phone.locator('.connect-card img').count()) === 0, 'the name is text')
-    await phone.getByRole('checkbox', { name: TRAVEL }).check()
+    await phone.getByText('更多', { exact: true }).click()
     await checkLooks(phone)
     await shot(phone, 'confirm-mobile-dark', true)
     await phone.goto(`${BASE}/agents`)

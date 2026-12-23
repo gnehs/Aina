@@ -386,8 +386,7 @@ try {
   await step(ann.page, 'Agent 一次建好三張互相關聯的表、一次寫好兩張，再用表名 JOIN；沒說哪張會被退回', async () => {
     const { page } = ann
     shop = await createNode('database', '訂單系統')
-    const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })
-    await call(page, 'agents.set_grant', { agentId: agent.id, projectId, role: 'develop' })
+    const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT })
     const issued = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', {
       ...{ agentId: agent.id, name: null, projects: [projectId], expiresAt: null },
     })

@@ -326,8 +326,7 @@ try {
   })
 
   await step('新版本上線和換回舊版，iframe 自動換掉', async () => {
-    const agent = await call<{ id: string }>(page, 'agents.create', { name: 'Rakazo', canCreateProjects: false })
-    await call(page, 'agents.set_grant', { agentId: agent.id, projectId, role: 'develop' })
+    const agent = await call<{ id: string }>(page, 'agents.create', { name: 'Rakazo' })
     const issued = await call<{ token: string }>(page, 'agents.issue_token', {
       agentId: agent.id,
       name: null,

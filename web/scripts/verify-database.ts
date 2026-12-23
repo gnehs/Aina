@@ -403,8 +403,7 @@ try {
 
   await step('真的 MCP 客戶端查和寫：網頁自己出現新的列，錯誤說得出怎麼修', async () => {
     const { page } = ann
-    const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })
-    await call(page, 'agents.set_grant', { agentId: agent.id, projectId, role: 'use' })
+    const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT })
     const issued = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', {
       agentId: agent.id,
       name: null,

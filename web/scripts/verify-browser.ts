@@ -577,8 +577,7 @@ try {
   })
 
   await step(page, 'AI 夥伴預設沒有瀏覽器工具，本人在設定裡允許後才有', async () => {
-    agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })).id
-    await call(page, 'agents.set_grant', { agentId, projectId, role: 'use' })
+    agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT })).id
     token = (
       await call<{ token: string }>(page, 'agents.issue_token', {
         agentId,
@@ -1041,7 +1040,6 @@ try {
   })
 
   await step(page, 'AI 夥伴測自己寫的 APP：從主控台找到錯在哪一行，修好再試；畫面寫明是誰的身分', async () => {
-    await call(page, 'agents.set_grant', { agentId, projectId, role: 'develop' })
     type App = { repo: string; folder: string }
     type Made = { id: string }
     const basis = async () => (await use<{ basis: number }>('get_project')).basis
@@ -1277,8 +1275,8 @@ try {
     await phone.context.close()
   })
 
-  await step(page, '收回權限後，工具和分頁都立刻消失', async () => {
-    await call(page, 'agents.set_browser', { agentId, projectId, allowed: false })
+  await step(page, '關掉它的瀏覽器後，工具和分頁都立刻消失', async () => {
+    await call(page, 'agents.update', { agentId, name: AGENT, canCreateProjects: true, canBrowse: false })
     const r = await tool(client(), 'browser_read', { projectId, tab })
     assert(!r.ok && r.error.code === 'not_found', JSON.stringify(r))
     assert(!(await client().listTools()).tools.some((t) => t.name === 'browser_open'), 'still listed')

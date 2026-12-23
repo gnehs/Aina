@@ -203,8 +203,7 @@ try {
     )
     await shot(page, 'settings')
     await closeSettings(page)
-    const agent = await call<{ id: string }>(page, 'agents.create', { name: 'Rakazo', canCreateProjects: false })
-    await call(page, 'agents.set_grant', { agentId: agent.id, projectId, role: 'develop' })
+    const agent = await call<{ id: string }>(page, 'agents.create', { name: 'Rakazo' })
     const issue = { agentId: agent.id, name: null, projects: 'all', expiresAt: null }
     token = (await call<{ token: string }>(page, 'agents.issue_token', issue)).token
   })

@@ -629,8 +629,7 @@ async function platform(browser: Browser) {
         '預算',
         [15_000, 2_000, 4_000, 3_000].map((n, i) => ({ 名稱: kinds[i], 類別: kinds[i], 金額: n })),
       )
-      const agent = await call<{ id: string }>('agents.create', { name: 'Rakazo', canCreateProjects: false })
-      await call('agents.set_grant', { agentId: agent.id, projectId, role: 'develop' })
+      const agent = await call<{ id: string }>('agents.create', { name: 'Rakazo' })
       const { token, mcpUrl } = await call<{ token: string; mcpUrl: string }>('agents.issue_token', {
         agentId: agent.id,
         name: null,

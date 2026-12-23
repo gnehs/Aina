@@ -298,8 +298,7 @@ try {
   })
 
   await step(page, 'AI 夥伴用 Markdown 插入一張，大小由伺服器補上；外部網址被退回', async () => {
-    const agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })).id
-    await call(page, 'agents.set_grant', { agentId, projectId, role: 'use' })
+    const agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT })).id
     const issue = { agentId, name: null, projects: 'all', expiresAt: null }
     const { token } = await call<{ token: string }>(page, 'agents.issue_token', issue)
     mcp = await connect(`${BASE}/mcp`, token)

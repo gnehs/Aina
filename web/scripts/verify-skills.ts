@@ -105,9 +105,7 @@ try {
     await page.getByRole('button', { name: '建立並登入' }).click()
     await removeSamples(page)
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: '讀書' })).id
-    const agentId = (await call<{ id: string }>(page, 'agents.create', { name: 'Momo', canCreateProjects: false })).id
-    await call(page, 'agents.set_grant', { agentId, projectId, role: 'develop' })
-    await call(page, 'agents.set_browser', { agentId, projectId, allowed: true })
+    const agentId = (await call<{ id: string }>(page, 'agents.create', { name: 'Momo' })).id
     const issue = { agentId, name: null, projects: [projectId], expiresAt: null }
     const { token, mcpUrl } = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', issue)
     mcp = await connect(mcpUrl, token)

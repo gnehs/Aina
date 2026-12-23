@@ -37,8 +37,6 @@ async function askToConnect(page: Page): Promise<{ token: string; card: Buffer }
   ).json()) as { device_code: string; verification_uri_complete: string; user_code: string }
   await page.goto(asked.verification_uri_complete)
   await page.getByText(asked.user_code).waitFor()
-  await page.getByRole('checkbox', { name: TRIP }).check()
-  await page.getByRole('combobox', { name: `「${TRIP}」的角色` }).selectOption('use')
   await page.waitForTimeout(350)
   await page.setViewportSize({ width: 1280, height: 1000 })
   const card = await page.locator('.connect-card').screenshot()

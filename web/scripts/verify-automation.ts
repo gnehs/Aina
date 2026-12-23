@@ -107,8 +107,7 @@ try {
     await removeSamples(page)
     await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
-    agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })).id
-    await call(page, 'agents.set_grant', { agentId, projectId, role: 'develop' })
+    agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT })).id
     const issue = { agentId, name: null, projects: 'all', expiresAt: null }
     mcp = await connect(`${BASE}/mcp`, (await call<{ token: string }>(page, 'agents.issue_token', issue)).token)
     await page.goto(BASE)
@@ -256,8 +255,7 @@ try {
     await p.getByRole('navigation', { name: '側邊欄' }).waitFor()
     await call(page, 'members.add', { projectId, username: 'bob', role: 'use' })
     await call(page, 'members.set_member_agents', { projectId, allowed: true })
-    const his = (await call<{ id: string }>(p, 'agents.create', { name: '小寶', canCreateProjects: false })).id
-    await call(p, 'agents.set_grant', { agentId: his, projectId, role: 'use' })
+    const his = (await call<{ id: string }>(p, 'agents.create', { name: '小寶' })).id
     await call(p, 'agents.set_wake', { agentId: his, url: `http://${SERVICE}/bob` })
     await call(page, 'automation.save', {
       projectId,
