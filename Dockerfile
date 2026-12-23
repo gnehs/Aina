@@ -1,15 +1,15 @@
-# syntax=docker/dockerfile:1
 # Layers stand from what changes least to what changes most, and a layer whose content did not change
 # keeps its digest even when it is built again from nothing, so an update downloads only what differs.
 # deploy/publish.sh pushes them that way. docs/decisions/39-images.md says why.
 #
-# What is taken from outside is pinned here, and moves only when deploy/refresh-base.sh changes it: that
-# is how Chromium and the system packages get their security updates.
+# What is taken from outside is pinned here. The published images take the Debian and Alpine packages of the
+# last Monday instead (deploy/publish.sh), which is how Chromium and the system packages get their
+# security updates. A build of your own takes the two dates below, or what --build-arg says.
 ARG BUN_VERSION=1.4.4
 ARG BUN_ALPINE_DIGEST=sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a
 ARG BUN_SLIM_DIGEST=sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4
 # Debian packages as they were at this moment, from snapshot.debian.org.
-ARG DEBIAN_SNAPSHOT=20261220T000000Z
+ARG DEBIAN_SNAPSHOT=20261223T000000Z
 # Alpine keeps no such archive. A new date installs what it has on that day.
 ARG ALPINE_REFRESH=2026-12-23
 # Files newer than this get this time in the published images. It does not move with the two above: a

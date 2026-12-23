@@ -1,26 +1,44 @@
-# Publishes the images to ghcr.io when main moves and when a version is tagged, after check.yml passes.
-# A newer push of the same branch or tag cancels the one before. docs/decisions/39-images.md.
+# Publishes the images to ghcr.io when main moves and when a version is tagged, after check.yml passes, and
+# every Monday with that week's Debian and Alpine packages, Chromium among them. docs/decisions/39-images.md.
 name: publish
 on:
   push:
     branches: [main]
     tags: ['v*']
+  schedule:
+    # Mondays, some hours after the moment whose packages it takes (deploy/publish.sh).
+    - cron: '17 5 * * 1'
 permissions:
   contents: read
+# One at a time for main and for each tag. A run is not stopped halfway, which could leave the tags on some
+# images and not on others. Of the runs that wait, GitHub keeps the newest.
 concurrency:
   group: publish-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   check:
     uses: ./.github/workflows/check.yml
 
+  # Once for the whole run, so every job takes the same packages.
+  date:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      packages: ${{ steps.date.outputs.packages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: date
+        run: echo "packages=$(deploy/publish.sh date)" >> "$GITHUB_OUTPUT"
+
   build:
-    needs: check
+    needs: [check, date]
     strategy:
       matrix:
-        # arm64 is off, to spend less of a private repo's minutes. Turn it on with a repository variable
-        # AINA_ARM64 set to true (Settings, Secrets and variables, Actions, Variables). It is built on an
-        # arm64 runner, not emulated.
+        # arm64 is off until someone needs it. Turn it on with a repository variable AINA_ARM64 set to
+        # true (Settings, Secrets and variables, Actions, Variables). It is built on an arm64 runner, not
+        # emulated.
         include: ${{ fromJSON(vars.AINA_ARM64 == 'true' && '[{"arch":"amd64","runner":"ubuntu-24.04"},{"arch":"arm64","runner":"ubuntu-24.04-arm"}]' || '[{"arch":"amd64","runner":"ubuntu-24.04"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -41,10 +59,56 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - run: AINA_IMAGES="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/" AINA_COMMIT="$GITHUB_SHA" deploy/publish.sh build ${{ matrix.arch }}
+      - env:
+          AINA_PACKAGES_DATE: ${{ needs.date.outputs.packages }}
+        run: AINA_IMAGES="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/" AINA_COMMIT="$GITHUB_SHA" deploy/publish.sh build ${{ matrix.arch }}
+
+  # The images just built, installed and started on a real amd64 machine. No tag moves unless this passes.
+  start:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: AINA_IMAGES="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/" AINA_TAG="sha-${GITHUB_SHA:0:12}-amd64" deploy/smoke.sh
+
+  # What keeps the server's child processes and the terminal's projects apart, on amd64. It builds its own
+  # images from this checkout. A failure shows on the run but does not yet hold the tags back: it has to
+  # have run on GitHub's machines first.
+  containers:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun run --cwd server test:confined
+      - run: bun run --cwd server test:terminal
+        if: ${{ !cancelled() }}
+      # For when one of the two fails: the machine may be out of room, or refuse what the tests need.
+      - if: failure()
+        run: |
+          df -h /
+          docker info --format '{{.ServerVersion}} {{.SecurityOptions}}'
+          sysctl kernel.apparmor_restrict_unprivileged_userns || true
+          sudo dmesg | grep -iE 'apparmor=.?DENIED|type=1326' | tail -n 40 || true
 
   tag:
-    needs: build
+    needs: [date, build, start]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -54,18 +118,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # main is tagged main, v1.2.3 is tagged 1.2.3. Both also get sha-<commit>.
+      # v1.2.3 is tagged 1.2.3, main is tagged main: unless main has moved on, so that a run that is late
+      # or run again never takes the tag back. Both also get the sha- tags.
       - env:
+          GH_TOKEN: ${{ github.token }}
           ARCHES: ${{ vars.AINA_ARM64 == 'true' && 'amd64 arm64' || 'amd64' }}
+          AINA_PACKAGES_DATE: ${{ needs.date.outputs.packages }}
         run: |
           case "$GITHUB_REF_TYPE" in
           tag) name="${GITHUB_REF_NAME#v}" ;;
-          *) name="$GITHUB_REF_NAME" ;;
+          *)
+            name="$GITHUB_REF_NAME"
+            head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$name" --jq .sha)
+            if [ "$head" != "$GITHUB_SHA" ]; then
+              echo "::notice::$name is now at $head, so the $name tag stays where it is."
+              name=''
+            fi
+            ;;
           esac
-          AINA_IMAGES="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/" AINA_COMMIT="$GITHUB_SHA" AINA_ARCHES="$ARCHES" deploy/publish.sh tag "$name"
+          AINA_IMAGES="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/" AINA_COMMIT="$GITHUB_SHA" AINA_ARCHES="$ARCHES" deploy/publish.sh tag ${name:+"$name"}
