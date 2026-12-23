@@ -182,6 +182,8 @@ export type LiveCommand =
   /** `film`: this screen can show H.264. */
   | { readonly type: 'watch'; readonly tab: TabId | null; readonly film?: boolean | undefined }
   | { readonly type: 'drawn' }
+  /** The screen gave H.264 up: nothing came out of its decoder in time, or the decoder failed. */
+  | { readonly type: 'film_over'; readonly why: 'stuck' | 'failed' }
   | { readonly type: 'input'; readonly input: HumanInput }
   | {
       readonly type: 'menu'
@@ -1266,6 +1268,14 @@ export function createBrowser(deps: BrowserDeps) {
             viewer.drawing = 0
             viewer.next = null
             void watch(c.tab)
+            return
+          case 'film_over':
+            // Said once, not for as long as the screen repeats it.
+            if (viewer.film) {
+              const why = c.why === 'stuck' ? 'Its decoder showed nothing for 2 seconds.' : 'Its decoder failed.'
+              deps.log(`film: a screen gets JPEG from now on, it could not show the H.264. ${why}`)
+            }
+            viewer.film = false
             return
           case 'drawn': {
             const { next } = viewer

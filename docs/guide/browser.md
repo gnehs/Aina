@@ -2,7 +2,7 @@
 
 AI 夥伴透過 MCP 操作真的 Chromium，你在「瀏覽器」節點上即時看、暫停、接手和核准。每個人在每個專案有自己的瀏覽器和登入狀態，別人看不到畫面，管理員也一樣。AI 夥伴在它能寫入的專案裡就能用，也用得到你登入過的網站。不想給的話，在「設定 → AI 夥伴」關掉它的「用瀏覽器」。
 
-> 容器已在 arm64 的 Ubuntu 24.04（Docker 29）上實際跑過，下面「檢查」的 1–6 和 10 都通過。**顯示卡（7–9）只試過兩張**：RTX 5060 Ti 能用，UHD 730 進不了沙箱，會改用 CPU。用顯示卡編碼畫面（8）還沒有在真的卡上試過。第一次啟動請照「檢查」做一遍。
+> 容器已在 arm64 的 Ubuntu 24.04（Docker 29）上實際跑過，下面「檢查」的 1–6 和 10 都通過。**顯示卡（7–9）只試過兩張**：RTX 5060 Ti 能用，UHD 730 進不了沙箱，會改用 CPU。用顯示卡編碼畫面（8）在 5060 Ti 上編得出來，但第一版在 Mac 的 Chrome 上播不出來，修正後還沒有在這張卡上重試。第一次啟動請照「檢查」做一遍。
 
 ## 用 compose 啟動
 
@@ -58,7 +58,7 @@ docker run -d --name aina --restart unless-stopped --stop-timeout 20 \
 
 加速的是網頁本身的繪製（Intel 另外包括影片解碼）。傳到你畫面上的影像仍然由 Chromium 用 CPU 壓成 JPEG，但顯示卡省下的 CPU 讓 Aina 能傳更多張：有用上顯示卡時每秒最多 60 張，高解析螢幕 30 張，沒有時 20 張。網路或裝置跟不上時會跳過一些畫面，不會越來越慢。
 
-用 NVIDIA 而且用 HTTPS（或 `localhost`）打開 Aina 時，畫面會再由顯示卡編成 H.264，流量少很多。用 HTTP 打開時瀏覽器不提供需要的解碼功能，所以仍然傳 JPEG。容器的 `NVIDIA_DRIVER_CAPABILITIES` 要有 `compute` 和 `video`，`compose.gpu-nvidia.yaml` 已經寫好，自己寫設定的要加上。編碼做不到時會自動改回 JPEG，原因在瀏覽器服務的紀錄，開頭是 `film:`。
+用 NVIDIA 而且用 HTTPS（或 `localhost`）打開 Aina 時，畫面會再由顯示卡編成 H.264，流量少很多。用 HTTP 打開時瀏覽器不提供需要的解碼功能，所以仍然傳 JPEG。容器的 `NVIDIA_DRIVER_CAPABILITIES` 要有 `compute` 和 `video`，`compose.gpu-nvidia.yaml` 已經寫好，自己寫設定的要加上。編碼或播放做不到時會自動改回 JPEG，紀錄裡會有 `film:` 開頭的一行：編不出來記在 `browser`，觀看的裝置播不出來記在 `aina`。
 
 一般網頁差別不大，捲動、動畫或影片時才有感。**沒有顯示卡加速時，網頁沒有 WebGL**（3D 和部分地圖）：Linux 的 Chromium 用 CPU 畫 WebGL 時，繪圖程序進不了沙箱，所以關掉。NVIDIA 沒有影片解碼，因為 Linux 的 Chromium 解影片走 VA-API。
 
@@ -117,6 +117,6 @@ RENDER_GID=109
    docker compose exec browser sh -c 'for p in /proc/[0-9]*; do t=$(tr "\0" " " <$p/cmdline | grep -oE "type=(gpu-process|rendere[r])"); [ -n "$t" ] && echo "$t $(grep Seccomp_filters $p/status)"; done'
    ```
 7. 顯示卡（有設才做）：開一個網頁，等 10 秒，`docker compose logs browser | grep graphics`。用上了會是 `using gpu`、`gpu_compositing enabled` 和卡的名稱，這是 Chromium 自己回報的。是 `using cpu` 就看 `note`：`no_device` 是裝置沒掛進來，`not_used` 是驅動不通，`not_sandboxed` 是驅動能用但繪圖程序進不了沙箱，`gpu_crashed` 是當掉後退回 CPU。管理員設定裡也看得到。
-8. NVIDIA 編碼畫面：用 HTTPS 看著一個會動的網頁，在主機上執行 `nvidia-smi`，程序清單裡要有 `/opt/aina/h264`，而且 `docker compose logs browser | grep film:` 沒有東西。
+8. NVIDIA 編碼畫面：用 HTTPS 看著一個一直在動的網頁，看滿兩分鐘再到主機上執行 `nvidia-smi`，程序清單裡要還有 `/opt/aina/h264`。剛打開就看不算數：改傳 JPEG 以後，它閒置一分鐘才會結束。`docker compose logs aina browser | grep film:` 也要沒有東西。
 9. Intel 影片解碼：`docker compose exec browser vainfo --display drm --device /dev/dri/renderD128` 要列出 `VAEntrypointVLD`，而且第 7 步的 `video_decode` 是 `enabled`。
 10. `docker compose stop browser`，再到主機 `ps aux | grep -c '[c]hromium'`：要是 `0`。

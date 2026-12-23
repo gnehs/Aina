@@ -38,7 +38,10 @@ export class LiveView {
   private films = false
   private readonly film = new Film(
     (head, picture) => this.paint(head, picture, picture.displayWidth, picture.displayHeight),
-    () => this.mayFilm(false),
+    (why) => {
+      this.send({ type: 'film_over', why })
+      this.mayFilm(false)
+    },
   )
   /** Questions on their way, by number: what is under the pointer, what is selected. */
   private readonly asked = new Map<number, (answer: Extract<LiveMessage, { ask: number }> | null) => void>()
