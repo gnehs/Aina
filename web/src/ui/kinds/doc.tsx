@@ -5,13 +5,14 @@ import { contentUrl } from '../../api/address'
 import type { NodeId, ProjectId } from '../../domain'
 import type { FileInfo } from '../../state/files'
 import { type Shown, useShown } from '../../state/past'
-import { useWorkspace } from '../../state/workspace'
+import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { SaveStatus } from '../main/SaveStatus'
 import { Waiting } from '../parts'
 import { imageBlockFor, textOf } from './doc/blocks'
 import { blockIn, DocEditor, jumpToBlock } from './doc/DocEditor'
 import { ImageSettings, PendingPictures, PicturePicker, PictureSettings } from './doc/images'
+import { MarkdownEditor, type MarkdownHandle } from './doc/MarkdownEditor'
 import { News, Notes, useMarks } from './doc/Notes'
 import { addPictures, sizeOf, usePendingPictures } from './doc/pictures'
 import { takeRequests } from './doc/requests'
@@ -20,6 +21,27 @@ import { type DocSession, newId, type OpenClash } from './doc/session'
 import { pastSession, sessionFor, troubleOf } from './doc/sessions'
 
 const POLL_MS = 3000
+const AS_MARKDOWN = 'aina.doc.markdown'
+
+/** Which of the two editors this browser last chose. */
+function useAsMarkdown() {
+  const [on, set] = useState(() => {
+    try {
+      return localStorage.getItem(AS_MARKDOWN) === 'on'
+    } catch {
+      return false
+    }
+  })
+  const toggle = () => {
+    try {
+      localStorage.setItem(AS_MARKDOWN, on ? 'off' : 'on')
+    } catch {
+      // Private windows: it holds until the page is closed.
+    }
+    set(!on)
+  }
+  return [on, toggle] as const
+}
 
 function useSession({ projectId, nodeId, at }: Shown): DocSession {
   const session = useMemo(
@@ -108,13 +130,22 @@ function Doc({ shown }: { shown: Shown }) {
   const touched = useRef(false)
   const pending = usePendingPictures(nodeId)
   const onEditor = useCallback((e: Editor | null) => setEditor(e), [])
+  const [asMarkdown, toggleMarkdown] = useAsMarkdown()
+  const markdown = editable && asMarkdown
+  const [source, setSource] = useState<MarkdownHandle | null>(null)
 
   useEffect(() => {
-    if (!editor || !root.current || !jump || jump.nodeId !== nodeId) return
     const el = root.current
-    const frame = requestAnimationFrame(() => void jumpToBlock(editor, el, jump.blockId))
+    if (!el || !jump || jump.nodeId !== nodeId || !(editor || source)) return
+    const frame = requestAnimationFrame(() => {
+      if (editor) jumpToBlock(editor, el, jump.blockId)
+      else {
+        source?.jump(jump.blockId)
+        workspace.clearJump()
+      }
+    })
     return () => cancelAnimationFrame(frame)
-  }, [editor, jump, nodeId])
+  }, [editor, source, jump, nodeId])
 
   // Asked for from the details, which are not part of the page.
   const pick = useRef(() => {})
@@ -156,6 +187,7 @@ function Doc({ shown }: { shown: Shown }) {
   const insertAt = (after: string | null) => setPicking({ after })
   /** Where the cursor is, once it has been anywhere; the end of the doc before that. */
   const cursor = () => {
+    if (source) return source.cursorBlock()
     if (!editor || !touched.current) return null
     let block = editor.getTextCursorPosition().block
     for (let up = editor.getParentBlock(block); up; up = editor.getParentBlock(block)) block = up
@@ -195,6 +227,17 @@ function Doc({ shown }: { shown: Shown }) {
         ) : at || guest ? null : (
           <p className="doc-status">{text.doc.readOnly}</p>
         )}
+        {editable ? (
+          <Button
+            small
+            variant="ghost"
+            className="doc-markdown-toggle"
+            aria-pressed={markdown}
+            onClick={toggleMarkdown}
+          >
+            {text.doc.markdown.toggle}
+          </Button>
+        ) : null}
         <News
           unseen={marks.unseen}
           onJump={({ ids: [id = ''] }) =>
@@ -210,21 +253,31 @@ function Doc({ shown }: { shown: Shown }) {
               clash={c}
               session={session}
               onJump={() => {
-                if (editor && root.current) jumpToBlock(editor, root.current, c.id)
+                if (source) source.jump(c.id)
+                else if (editor && root.current) jumpToBlock(editor, root.current, c.id)
               }}
             />
           ))}
         </ul>
       ) : null}
       <ImageSettings.Provider value={setSettingsOf}>
-        <DocEditor
-          key={`${nodeId}:${state.loaded}`}
-          session={session}
-          editable={editable}
-          onEditor={onEditor}
-          onPictures={upload}
-          onPickPicture={insertAt}
-        />
+        {markdown ? (
+          <MarkdownEditor
+            key={`${nodeId}:${state.loaded}`}
+            session={session}
+            onHandle={setSource}
+            onPictures={upload}
+          />
+        ) : (
+          <DocEditor
+            key={`${nodeId}:${state.loaded}`}
+            session={session}
+            editable={editable}
+            onEditor={onEditor}
+            onPictures={upload}
+            onPickPicture={insertAt}
+          />
+        )}
       </ImageSettings.Provider>
       {editor ? <Notes {...{ projectId, nodeId, session, marks, editor }} /> : null}
       {at ? null : <PendingPictures uploads={pending} />}

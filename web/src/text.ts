@@ -1312,6 +1312,15 @@ export const text = {
       notUndone: '沒有撤銷：這裡後來又改過',
       notUndoneBody: '到修改紀錄按「撤銷」，可以一段一段選要還原還是保留。',
     },
+    markdown: {
+      toggle: 'Markdown',
+      write: '編寫',
+      preview: '預覽',
+      source: 'Markdown 原文',
+      literal: (places: number, first: string) =>
+        `有 ${places} 段的寫法文件存不下，會照原文當一般文字存：${first.length > 60 ? `${first.slice(0, 60)}…` : first}`,
+      codeInLink: '。連結文字不能是行內程式碼',
+    },
     image: {
       label: '圖片',
       insert: '插入圖片',
