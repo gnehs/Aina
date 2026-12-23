@@ -37,9 +37,9 @@ Agent 每次修改都記下動了什麼、為什麼動，不喜歡就撤銷那�
 
 別人在產品裡塞一個 AI，Aina 反其道而行。這裡沒有聊天框，不用填模型的 API key，也不賣你點數。名字就寫明了：**A**ina **I**s **N**ot an **A**gent。
 
-助理你早就有一個用得順手的，直接帶它進來就好。Aina 走 MCP 標準，不綁任何一家。能執行指令的那類（Claude Code、Codex、Rakazo），複製一段話貼給它，確認代碼、勾選它能進的專案，幾秒就連上。
+助理你早就有一個用得順手的，直接帶它進來就好。Aina 走 MCP 標準，不綁任何一家。複製一段話貼給它，在瀏覽器按「連接」，幾秒就連上。Claude Code、Codex 這類能執行指令的都行。
 
-個人助理也一個接一個冒出來，Grok、Claude Duet、ChatGPT Dots 現在都講 MCP。讓它們一鍵登入 Aina 的 MCP 授權正在收尾，下一版就接得上。
+個人助理也一個接一個冒出來，Grok、Claude Duet、ChatGPT Dots 現在都講 MCP。平台支援 MCP 的 OAuth 授權，就能直接連，不用執行任何指令。
 
 ![歡迎文件裡有一段可以複製給 Agent 的話，旁邊是核對代碼的畫面](docs/images/connect.png)
 
@@ -98,7 +98,7 @@ docker compose logs aina
 
 - **還在早期開發。** v0.1 還沒完成，[使用說明](docs/guide/README.md)列出現在能用的和還沒做的。
 - **給自己和信任的人用。** 沒有公開註冊，帳號由管理員邀請，或由你自己的身分服務建立。
-- **能執行指令的 Agent 現在就能連。** 例如 Claude Code、Codex。主動式的聊天助理（Grok、ChatGPT Dots 這類）要等 Aina 的 MCP 授權，就快了。
+- **Agent 要能執行指令，或支援 MCP 的 OAuth 授權。** Claude Code、Codex 能執行指令。主動式的聊天助理（Grok、ChatGPT Dots 這類）要看平台支不支援 MCP 的 OAuth。
 - **Aina 不提供 HTTPS，也不做備份。** 對外開放前請放在反向代理或 VPN 後面，並[備份資料夾](docs/guide/data.md#備份)。
 - **APP 目前連不到外部網站。** 需要地圖圖磚這類外部資源的 APP 要等 v0.2。
 
