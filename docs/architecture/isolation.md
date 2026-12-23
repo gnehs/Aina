@@ -8,7 +8,7 @@
 
 - 路徑省略開頭的 `server/src/`。`compose.yaml`、`docker-entrypoint.sh`、`deploy/`、`web/` 從 repo 根目錄算起。
 - 「」裡是測試名稱的原文。
-- 前面有 `[分支]` 的還沒併入，行號會變，所以只寫檔案和測試名稱。`[devtools]` 指 `feat/devtools`，其他相同。用到的有 `work-in-place`、`devtools`、`settings`。
+- 前面有 `[分支]` 的還沒併入，行號會變，所以只寫檔案和測試名稱。`[devtools]` 指 `feat/devtools`，其他相同。用到的有 `devtools`、`settings`。
 - 沒有查證的標「推測」。
 - G 開頭的編號指第 6 節的缺口。
 
