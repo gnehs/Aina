@@ -4,6 +4,7 @@
  * AINA_TEST_CONTAINERS is what their names start with: `<name>:aina`, `:browser`, `:terminal`, `:single`.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { nothingTold, type Told } from '../programs/config'
 import { filledIn, readmeRuns, serviceOf, volumesOf } from './compose'
 import { docker, rightsOf } from './docker'
 
@@ -155,10 +156,10 @@ async function oldFolder(name: string) {
 }
 
 /** Asks a program for things from a container of its own, over the socket aina uses. */
-async function asks(program: 'browser' | 'terminal', socket: string, script: string) {
+async function asks(program: 'browser' | 'terminal', socket: string, script: string, says: Told = nothingTold) {
   const code = `
     const { createLink } = await import('/app/server/src/${program}/link.ts')
-    const link = createLink({ socket: '/run/s/${program === 'browser' ? 'b' : 't'}.sock', ownSocket: '', users: '', workspaces: '', origins: '', env: {} }, () => undefined)
+    const link = createLink({ socket: '/run/s/${program === 'browser' ? 'b' : 't'}.sock', ownSocket: '', users: '', workspaces: '', told: () => (${JSON.stringify(says)}), env: {} }, () => undefined)
     const failure = (p) => p.then(() => 'ok', (e) => e.code)
     const at = { profile: 'u_one/p_one', lane: 'a_one', tab: null, person: false }
     const project = 'prj_00000000000000000000000001'
@@ -476,13 +477,26 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
 
     test('offers no browser when nobody told it where aina is', async () => {
       const lost = await socketVolume('browser-lost', 'browser')
-      await saysReady(await run('browser-lost', lost, { AINA_ORIGIN: '' }), 'not offered, no_address')
+      const name = await run('browser-lost', lost, { AINA_ORIGIN: '' })
+      await saysReady(name, 'not offered, no_address')
       const said = await asks(
         'browser',
         lost,
         `return [(await link.ask('hello', {})).value.problem, await failure(link.ask('navigate', { ...at, url: 'https://example.com' }))]`,
       )
       expect(said).toEqual(['no_address', 'no_address'])
+      // As aina does when it connects. Its log does not go on saying that nothing is offered.
+      const urls = [`${origin}/`, 'http://169.254.169.254/']
+      const after = await asks(
+        'browser',
+        lost,
+        `const said = [(await link.ask('hello', {})).value.problem]
+         for (const url of ${JSON.stringify(urls)}) said.push(await failure(link.ask('navigate', { ...at, url })))
+         return said`,
+        { set: {}, origins: origin },
+      )
+      expect(after).toEqual([null, 'refused_address', 'refused_address'])
+      await saysReady(name, 'browser program ready')
     }, 120_000)
   })
 
@@ -534,13 +548,23 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
 
     test('offers no terminal when nobody told it where aina is', async () => {
       const lost = await socketVolume('terminal-lost', 'terminal')
-      await saysReady(await run('terminal-lost', lost, { AINA_ORIGIN: '' }), 'not offered, no_address')
+      const name = await run('terminal-lost', lost, { AINA_ORIGIN: '' })
+      await saysReady(name, 'not offered, no_address')
       const said = await asks(
         'terminal',
         lost,
         `return [(await link.ask('hello', {})).value.problem, await failure(sh('true'))]`,
       )
       expect(said).toEqual(['no_address', 'not_ready'])
+      const after = await asks(
+        'terminal',
+        lost,
+        `return [(await link.ask('hello', {})).value.problem, await failure(sh('true')), await sh('curl -s ${origin}/healthz')]`,
+        { set: {}, origins: origin },
+      )
+      expect(after.slice(0, 2)).toEqual([null, 'ok'])
+      expect(after[2]).toContain('Aina')
+      await saysReady(name, 'terminal program ready')
     }, 120_000)
   })
 
@@ -575,7 +599,7 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
 
       const code = `
         const { createLink } = await import('/app/server/src/browser/link.ts')
-        const link = createLink({ socket: null, ownSocket: '/tmp/try/b.sock', users: '/tmp/users', origins: '${origin}', env: process.env }, () => undefined)
+        const link = createLink({ socket: null, ownSocket: '/tmp/try/b.sock', users: '/tmp/users', told: () => ({ set: {}, origins: '${origin}' }), env: process.env }, () => undefined)
         const said = await link.ask('navigate', { profile: 'u_one/p_one', lane: 'a', tab: null, person: false, url: 'http://169.254.169.254/' }).catch((e) => e.code)
         await Bun.sleep(5000)
         await link.stop()

@@ -9,7 +9,8 @@ import { devLimits } from '../core/dev-limits'
 import { createRoom } from '../core/flow'
 import type { Refusal } from '../core/reach'
 import type { GivenSettings } from '../core/settings'
-import { nothingTold, type Told } from '../programs/config'
+import { text } from '../core/text'
+import { announcer, nothingTold, type Told } from '../programs/config'
 import type { Lookup } from '../programs/dial'
 import { createReach, insideName } from '../programs/reach'
 import { type Handlers, serveProgram } from '../programs/serve'
@@ -159,6 +160,13 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   let doors = 0
   const broken: { problem: Problem; detail: string } | null = await sandbox.check()
   const problem = () => broken ?? (reach.knowsAina() ? null : { problem: 'no_address' as const, detail: '' })
+
+  const announce = announcer(log, () => {
+    const why = problem()
+    return why
+      ? `terminal program: not offered, ${why.problem} ${why.detail || text.terminal.notReady[why.problem]}`
+      : 'terminal program ready'
+  })
 
   const emit = <N extends EventName>(event: N, value: Events[N]) => server.emit({ event, value } as TerminalEvent)
 
@@ -740,6 +748,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     async configure(told) {
       live = config.read(told)
       reach.learn(live.network.own)
+      announce()
       // Aina may be somewhere else now, which the open connections have to be asked about.
       await Promise.all(
         [...projects.values()].map(async (p) => {
@@ -963,9 +972,9 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     },
     log,
   })
+  announce()
 
   return {
-    problem,
     whenDisconnected: server.whenDisconnected,
     kill: () => sandbox.kill(),
     async stop() {

@@ -242,7 +242,14 @@ export function createTerminal(deps: TerminalDeps) {
       for (const desk of desks.values()) changed(desk)
     } else if (link.connected) {
       await quietly(link.ask('configure', deps.told()))
-      known = (await link.ask('hello', {}).catch(() => null))?.value ?? null
+      // Also whether it can still offer anything: told an address it cannot read, it does not.
+      const now = (await link.ask('hello', {}).catch(() => null))?.value ?? null
+      if (isShut()) return
+      known = now
+      if (now && now.problem !== why) {
+        why = now.problem
+        for (const desk of desks.values()) changed(desk)
+      }
     }
   }
   /** One after the other: switched on again while its commands still end, it has to have ended first. */

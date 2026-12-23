@@ -684,6 +684,20 @@ describe('the settings of the server', () => {
     d.w.close()
   })
 
+  test('what a change does to the program counts at once, also when it can offer nothing any more', async () => {
+    const d = await desk()
+    valueIn(await d.run('ls'))
+    d.program.problem = 'no_address'
+    await change(d, { 'terminal.memory_mb': '512' })
+    await until(() => d.program.calls.at(-1)?.name === 'hello')
+    expect(messageOf(await d.run('ls'))).toContain('AINA_ORIGIN')
+    d.program.problem = null
+    await change(d, { 'terminal.memory_mb': '1024' })
+    await until(() => d.program.calls.at(-1)?.name === 'hello')
+    valueIn(await d.run('ls'))
+    d.w.close()
+  })
+
   test('a changed limit is told to the program, and nothing it has no use for', async () => {
     const d = await desk()
     const { id } = valueIn(await d.run('sleep 60'))

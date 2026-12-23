@@ -514,7 +514,7 @@ export const text = {
     startup: {
       data: { label: '資料夾位置', why: '設定就存在這個資料夾裡，要先知道它在哪裡' },
       ports: { label: '連接埠', why: '容器對外的連接埠由 Docker 決定，程式改不到' },
-      owner: { label: '執行的使用者', why: '程式啟動前就要換好' },
+      owner: { label: '檔案的擁有者和權限', why: '程式啟動前就要換好，Aina、瀏覽器和終端機要用一樣的' },
       master_key: { label: '主金鑰', why: '用來解開存起來的密鑰，不能和密鑰放在一起' },
       sockets: { label: '服務之間的位置', why: '容器之間共用，要在 compose 兩邊一起改' },
       chromium: { label: 'Chromium 的位置', why: '指定要執行哪個程式，能在畫面改就等於能執行任何檔案' },
@@ -1397,6 +1397,8 @@ ${example}`,
       signature_unreadable: '簽章的密鑰解不開，因為主金鑰換過了。請重新設定簽章',
       bad_url: '網址要以 http:// 或 https:// 開頭，而且不能包含帳號密碼',
       address_never: '不能連到這個位址：它是伺服器自己、Aina，或永遠不開放的位址',
+      aina_unknown:
+        '環境變數 AINA_ORIGIN 有一項讀不懂，擋不住連線連到 Aina 自己，所以自動化和密鑰都不送出。請管理員檢查：每個網址都要以 http:// 或 https:// 開頭',
       address_not_opened: '這是內網的位址，還沒有開放。請管理員在「設定」開放給自動化',
       address_unknown: '伺服器的網路把網站換成了假位址。請管理員在「設定 → 內網和 DNS」填 DNS，例如 1.1.1.1',
       unreachable: '連不上對方',
@@ -1446,7 +1448,7 @@ ${example}`,
       not_apart: '終端機有一項隔離檢查沒有通過，所以不提供。請管理員看 terminal 服務的紀錄，裡面寫了是哪一項',
       missing_tools: '終端機服務缺少必要的工具，所以不提供。請管理員改用使用說明裡的映像',
       no_address:
-        '終端機服務不知道 Aina 自己的網址，擋不住指令連到 Aina，所以不提供。請管理員在 terminal 服務設定 AINA_ORIGIN，和 aina 服務的一樣，每個網址都要以 http:// 或 https:// 開頭',
+        '終端機服務不知道 Aina 自己的網址，或有一個讀不懂，擋不住指令連到 Aina，所以不提供。Aina 連上時會把網址告訴它。一直是這樣的話，請管理員檢查 AINA_ORIGIN：每個網址都要以 http:// 或 https:// 開頭，改完要重新啟動',
     },
     failures: {
       not_ready: '終端機現在不能用。請稍後再試，還是不行就請管理員看 terminal 服務的紀錄',
@@ -1603,7 +1605,7 @@ ${example}`,
       no_program:
         '瀏覽器服務沒有回應，所以瀏覽器現在不能用。請管理員照使用說明「瀏覽器」一節檢查 browser 服務有沒有啟動',
       no_address:
-        '瀏覽器服務不知道 Aina 自己的網址，擋不住網頁連到 Aina，所以不提供。請管理員在 browser 服務設定 AINA_ORIGIN，和 aina 服務的一樣，每個網址都要以 http:// 或 https:// 開頭',
+        '瀏覽器服務不知道 Aina 自己的網址，或有一個讀不懂，擋不住網頁連到 Aina，所以不提供。Aina 連上時會把網址告訴它。一直是這樣的話，請管理員檢查 AINA_ORIGIN：每個網址都要以 http:// 或 https:// 開頭，改完要重新啟動',
     },
     rules: {
       urlOrApp: 'url 和 app 要給一個，而且只能給一個',
@@ -1625,7 +1627,7 @@ ${example}`,
     },
     failures: {
       no_chromium: '伺服器上找不到 Chromium，所以瀏覽器不能用。請管理員安裝',
-      no_address: '瀏覽器服務不知道 Aina 自己的網址，所以不能用。請管理員在 browser 服務設定 AINA_ORIGIN',
+      no_address: '瀏覽器服務不知道 Aina 自己的網址，或有一個讀不懂，所以不能用。請管理員檢查 AINA_ORIGIN',
       no_sandbox:
         '這台伺服器不讓 Chromium 啟動自己的沙箱，所以瀏覽器不能用。Aina 不會關掉沙箱。請管理員照使用說明「瀏覽器」一節設定容器的 seccomp',
       busy: '同時開著的瀏覽器已經到上限。請等別的瀏覽器閒置關閉，大約一分鐘後再試',

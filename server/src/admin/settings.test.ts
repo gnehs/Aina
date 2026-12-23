@@ -296,7 +296,7 @@ describe('not locking anyone out', () => {
     expect(w.aina.siteUrl()).toBe('https://new.example')
   })
 
-  test('automations reach no address Aina was just given, and their webhooks carry it', async () => {
+  test('automations reach no address Aina was just given, nor one it had, and their webhooks carry the new one', async () => {
     // This machine stands for one inside the network, which an admin may open to automations.
     const x = await setup({ outbound: { allowPrivate: [], mayOpen: () => true, resolve: async () => ['127.0.0.1'] } })
     worlds.push(x.w)
@@ -330,6 +330,19 @@ describe('not locking anyone out', () => {
     const { url } = (await x.act(x.ann.session, 'address', { triggerId: hook.id, renew: false })) as { url: string }
     expect(url).toStartWith(`${moved}/hooks/${hook.id}/`)
     expect((await x.post(url, '{}')).status).toBe(200)
+
+    // Taken off the list, the name may go on leading to Aina.
+    expect(
+      await (await page.action('admin.update_server_settings', { changes: { origins: null } })).json(),
+    ).toMatchObject({
+      ok: true,
+      value: { saved: true },
+    })
+    await x.pass(hour)
+    for (const t of saved) {
+      expect((await x.runs(t.id))[0]).toMatchObject({ state: 'failed', problem: { code: 'address_never' } })
+    }
+    expect(x.service.received).toHaveLength(2)
   })
 
   test('a new address answers at once, and one taken off no longer does', async () => {
