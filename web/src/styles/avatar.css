@@ -98,10 +98,6 @@
 }
 
 @media (max-width: 767px) {
-  .avatar-actions .aina-button {
-    min-height: 44px;
-  }
-
   .avatar-crop {
     grid-template-columns: minmax(0, 320px);
   }

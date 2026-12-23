@@ -2,10 +2,46 @@
 
 .guest-split {
   display: grid;
-  grid-template-columns: minmax(208px, 264px) minmax(0, 1fr);
+  grid-template-columns: minmax(208px, 256px) minmax(0, 1fr);
+}
 
-  & > .sidebar {
-    border-inline-end: 1px solid var(--aina-line);
+/* One sheet of paper: the list of pages lies on it, with nothing drawn between. */
+.guest .titlebar {
+  border-bottom: 0;
+}
+
+.guest-nav {
+  background: var(--aina-paper);
+
+  & .tree-row {
+    min-height: 34px;
+
+    @media (pointer: coarse) {
+      min-height: 44px;
+    }
+  }
+
+  & .tree-row[data-current] {
+    background: var(--aina-paper-side);
+  }
+
+  & .tree-chevron svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  & .tree-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  /* Without a page under another there is nothing to fold, and no room kept for it. */
+  &:not(:has(.guest-chevron)) .tree-chevron {
+    display: none;
+  }
+
+  &:not(:has(.guest-chevron)) .guest-link {
+    padding-inline-start: 6px;
   }
 }
 
@@ -47,6 +83,10 @@
 
 .guest-files {
   margin-bottom: 8px;
+
+  & .tree-icon {
+    color: var(--aina-icon-strong);
+  }
 }
 
 .guest-chevron {

@@ -8,6 +8,7 @@ import { reportFailure } from '../../state/feedback'
 import { navigate, openSettings, type Route } from '../../state/router'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
+import { leaveSafely } from '../account/WayIn'
 import { setPanel } from '../overlays'
 import { faceOf, PersonAvatar } from '../parts'
 import { nodeKey, projectKey } from './rows'
@@ -133,23 +134,27 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
   )
 }
 
+async function signOut() {
+  try {
+    await workspace.signOut()
+    navigate({ name: 'home' }, { replace: true })
+  } catch (error) {
+    reportFailure(error)
+  }
+}
+
 function AccountMenu({ me }: { me: Me | null }) {
   const name = me?.displayName ?? ''
-  const onAction = async (value: string) => {
+  const onAction = (value: string) => {
     if (value === 'settings') {
       setPanel('drawer', false)
       openSettings('profile')
     } else if (value === 'signout') {
-      try {
-        await workspace.signOut()
-        navigate({ name: 'home' }, { replace: true })
-      } catch (error) {
-        reportFailure(error)
-      }
+      leaveSafely(me?.canLogIn !== false, () => void signOut())
     }
   }
   return (
-    <Menu onAction={(v) => void onAction(v)}>
+    <Menu onAction={onAction}>
       <MenuTrigger className="account-button" aria-label={`${text.account.menu}：${name}`}>
         {me ? <PersonAvatar person={faceOf(me)} size={24} beside /> : null}
         <span className="account-name">{name}</span>
