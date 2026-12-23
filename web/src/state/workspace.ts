@@ -35,6 +35,7 @@ export type WorkspaceState = {
   readonly expired: boolean
   /** Opened from a view link: nobody is logged in, and there is one project, as much of it as the link shows. */
   readonly guest: boolean
+  /** Known a moment before `ready`, while the projects are still being read. */
   readonly me: Me | null
   readonly projects: readonly Project[]
   readonly trees: Readonly<Record<string, TreeState>>
@@ -310,9 +311,13 @@ export const workspace = {
       if (person !== null && person !== me.username) return startOver()
       person = me.username
       actAs(me.id)
-      // Before the first list: a new account is given its sample projects here. Aina opens without them too.
-      const given = await api.call('account.start', {}).catch(() => null)
-      const { projects } = await api.call('projects.list', {})
+      set({ me })
+      const at = getRoute()
+      if (at.name !== 'home') void workspace.ensureTree(at.projectId)
+      const list = () => api.call('projects.list', {})
+      // A new account is given its sample projects here, which a list read meanwhile lacks. Aina opens without them too.
+      const [given, first] = await Promise.all([api.call('account.start', {}).catch(() => null), list()])
+      const { projects } = given?.open || !first.projects.length ? await list() : first
       set({ status: 'ready', expired: false, me, projects })
       // Someone who came with an address of their own stays there.
       if (given?.open && location.pathname === '/') {

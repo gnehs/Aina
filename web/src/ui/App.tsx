@@ -6,7 +6,7 @@ import { announceSsoFailure } from '../state/sso'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
 import { useTryAgain } from './hooks'
-import { type Chunk, chunk, OnDemand } from './OnDemand'
+import { type Chunk, chunk, OnDemand, preload } from './OnDemand'
 import { Toasts } from './Toasts'
 
 /** An app's address on this Aina, or Aina itself for anything else someone may have put in the link. */
@@ -32,10 +32,14 @@ export function App() {
 
 function Workspace() {
   const status = useWorkspace((s) => s.status)
+  const known = useWorkspace((s) => s.me !== null)
 
   useEffect(() => {
     void workspace.boot()
   }, [])
+  useEffect(() => {
+    if (known && location.pathname !== connectPath && location.pathname !== '/open-app') void preload(shell)
+  }, [known])
   // Someone opened an app and had to log in first. Now that they are, they go back to it.
   const passingThrough = status === 'ready' && location.pathname === '/open-app'
   useEffect(() => {
