@@ -4,6 +4,8 @@
  * It adds the two nodes, finds the repo at ~/app, writes code, has its types checked, pushes a mistake and
  * reads what is wrong in the push itself, mends it, pushes again and asks for it to go live. No tool of its
  * can do that last part: 小安 previews it and presses the button, on a desktop and on a dark phone.
+ * In between it adds an npm package with pnpm, sees it in `aina-dev`, and has it built from its lockfile. The
+ * packages come from an npm of this script's own, so nothing here needs a network.
  *
  * Screenshots go to web/out/work-in-place/, the chosen ones to docs/decisions/assets/work-in-place-*.png.
  * Exits non-zero on any failed step or console error (CSP violations included).
@@ -16,6 +18,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { chromium, type Page } from 'playwright'
+import { given } from '../../server/src/apps/packages/names'
+import { fakeNpm } from '../../server/src/testing/npm'
 import {
   assert,
   call,
@@ -50,7 +54,26 @@ const { step, open, shot, measured, finish } = createScript({
 })
 
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-inplace-'))
-const server = startServer(join(work, 'data'), PORT, { AINA_BROWSER: 'off', AINA_TERMINAL: 'macos' })
+const npm = fakeNpm()
+// What every repo starts with, but for what the platform brings (below).
+npm.addInstalled('typescript', '7.1.2')
+npm.addInstalled('@types/react', '19.3.4')
+npm.addInstalled('@types/react-dom', '19.3.0')
+const cheers = (version: string) =>
+  npm.add(
+    { name: 'cheers', version, types: 'index.d.ts', peerDependencies: { react: '*' } },
+    {
+      'index.js': `var r = require('react'); exports.Cheer = function () {
+        return r.createElement('p', null, r.useState('乾杯 ${version}')[0]) }`,
+      'index.d.ts': "import type { ReactNode } from 'react'\nexport declare function Cheer(): ReactNode\n",
+    },
+  )
+cheers('1.0.0')
+const server = startServer(join(work, 'data'), PORT, {
+  AINA_BROWSER: 'off',
+  AINA_TERMINAL: 'macos',
+  AINA_NPM_REGISTRY: npm.url,
+})
 
 type Ran = { output: string; exitCode?: number | null; repo?: string }
 type Overview = {
@@ -175,6 +198,54 @@ try {
     await shot(page, 'terminal')
   })
 
+  await step(page, 'pnpm add 一個套件，開發中的畫面、型別檢查和建置都是 lockfile 裡的那一版', async () => {
+    const { devUrl } = await use<{ devUrl: string }>('get_app', { nodeId: node })
+    const dir = main.replace('/src/main.tsx', '')
+    const dev = { command: `cd ~/${dir} && aina-dev`, waitSeconds: 0, timeout: 3600, reason: '邊改邊看' }
+    const { id } = await use<{ id: string }>('run_command', dev)
+    const tab = await ann.context.newPage()
+    tab.setDefaultTimeout(20_000)
+    await tab.goto(devUrl)
+    const frame = tab.frameLocator('iframe')
+    await frame.getByRole('heading', { name: '今天喝了幾杯水' }).waitFor()
+    const { devDependencies } = JSON.parse((await run('cat app/package.json')).output)
+    // Installed they are, and never run: the platform's own do.
+    for (const [name, version] of Object.entries(devDependencies as Record<string, string>))
+      if (given.has(name)) npm.add({ name, version }, { 'index.js': `throw new Error('the installed ${name}')` })
+    const started = performance.now()
+    const added = await run('cd app && pnpm add cheers')
+    measured.push(`pnpm add，含範本的套件：${Math.round(performance.now() - started)} ms`)
+    assert(added.exitCode === 0, added.output)
+    cheers('1.1.0')
+    await use('edit_file', {
+      path: main,
+      oldText: 'import { createRoot',
+      newText: "import { Cheer } from 'cheers'\nimport { createRoot",
+      reason: '用套件',
+    })
+    await use('edit_file', { path: main, oldText: '</main>', newText: '  <Cheer />\n    </main>', reason: '用套件' })
+    await frame.getByText('乾杯 1.0.0').waitFor()
+    await shot(tab, 'package-dev')
+    await use('check_command', { id, stop: true })
+    await tab.close()
+    const checked = await run('cd app && bun run typecheck')
+    assert(checked.exitCode === 0, checked.output)
+    const pushed = await run('cd app && git add -A && git status --short && git commit -qm 乾杯 && git push')
+    assert(!pushed.output.includes('node_modules'), pushed.output)
+    assert(pushed.output.includes('建置成功'), pushed.output)
+    // Wrong names, and what npm is for besides downloads.
+    const wrong = await run('cd app && pnpm add cheerz')
+    assert(wrong.exitCode !== 0 && wrong.output.includes('npm 上沒有「cheerz」'), wrong.output)
+    const publish = await run(
+      'mkdir -p app/packages/mine && cd app/packages/mine && echo \'{"name":"mine","version":"1.0.0"}\' > package.json && pnpm publish --no-git-checks; cd ~/app && git clean -qfd',
+    )
+    assert(publish.output.includes('不能發佈'), publish.output)
+    assert(
+      npm.asked.every((a) => a.method === 'GET'),
+      'npm was sent something',
+    )
+  })
+
   await step(page, '請人上線。工具裡沒有上線，指令也連不到 Aina 其他地方', async () => {
     assert(mcp, 'no MCP client')
     const { tools } = await mcp.listTools()
@@ -203,6 +274,7 @@ try {
     )
     await app.getByRole('button', { name: '喝一杯' }).click()
     await app.getByText('1 杯').waitFor()
+    await app.getByText('乾杯 1.0.0').waitFor()
     await tab.close()
   })
 
@@ -224,6 +296,7 @@ try {
         .click(),
     )
     await opened.app.getByRole('heading', { name: '今天喝了幾杯水' }).waitFor()
+    await opened.app.getByText('乾杯 1.0.0').waitFor()
     assert((await app()).live !== null, 'not live')
     const { changes } = await call<{ changes: { action: string; actor: { kind: string } }[] }>(
       page,
@@ -241,6 +314,7 @@ try {
   await browser.close()
 } finally {
   if (server.proc.exitCode === null) await stopServer(server)
+  await npm.stop()
   rmSync(work, { recursive: true, force: true })
 }
 finish()
