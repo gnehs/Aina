@@ -9,8 +9,8 @@ import { Alone } from './Alone'
 import { addressOf, frameAllow, frameMessage, frameSandbox } from './app/address'
 import { OpenLink, useChoosing } from './app/parts'
 import { Request } from './app/Request'
-import { type Standing, standingOf } from './app/standing'
-import { type Opened, requestIn, useAppState, useOpened, type Version } from './app/store'
+import { requestIn, type Standing, standingOf } from './app/standing'
+import { type Opened, useAppState, useOpened, type Version } from './app/store'
 
 export { ahead } from './app/store'
 
@@ -71,6 +71,7 @@ function Stage({ store, project, developer, owner }: Opened) {
           busy={choosing.busy}
           onPublish={() => choosing.publish(asked)}
           onPreview={(on) => store.show(on ? asked.buildId : null)}
+          onIgnore={() => void choosing.ignore(asked)}
         />
       ) : null}
       {preview && preview.buildId !== asked?.buildId ? (

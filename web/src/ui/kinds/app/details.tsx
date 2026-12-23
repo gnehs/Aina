@@ -9,6 +9,7 @@ import { AccessSection } from './AccessSection'
 import { useAccess } from './access'
 import { addressOf } from './address'
 import { OpenLink, useChoosing } from './parts'
+import { requestIn } from './standing'
 import { type Opened, useAppState, useOpened, type Version } from './store'
 
 const t = text.app
@@ -29,6 +30,7 @@ function Body({ store, developer, owner }: Opened) {
   if (!app) return null
   const { live, latest, versions, building } = app
   const newest = versions[0]
+  const asked = requestIn(app)
   const waiting = live && newest && !newest.published ? newest : undefined
 
   const look = (v: Version) => {
@@ -74,7 +76,7 @@ function Body({ store, developer, owner }: Opened) {
             <p className="app-version-meta">
               {v.actor ? <ActorAvatar actor={v.actor} /> : null} {t.meta(v.by, relativeTime(v.at))}
             </p>
-            {v.requested && !v.live && !v.published ? (
+            {v.requested && v.buildId === asked?.buildId ? (
               <div className="app-version-asked">
                 <p>{(owner ? t.asks : t.asksOwner)(v.requested.by, n)}</p>
                 <p>「{v.requested.note}」</p>

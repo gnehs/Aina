@@ -1647,6 +1647,8 @@ export const text = {
     goBack: '回到這版',
     goBackOf: (n: number) => `回到第 ${n} 版`,
     wasLive: '曾經上線',
+    ignore: '忽略',
+    ignoreOf: (n: number) => `忽略第 ${n} 版的上線請求`,
     ownerPublishes: '上線由專案擁有者決定。預覽只能讀資料，不能寫入。',
     previewHint: '預覽只能讀資料，不能寫入。',
     publishTitle: (n: number) => `把第 ${n} 版上線？`,

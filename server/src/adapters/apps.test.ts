@@ -802,6 +802,35 @@ describe('versions', () => {
     expect(await publish(w, ann, project, page, first)).toMatchObject({ ok: true })
   })
 
+  test('the owner can ignore a request, with every older one, and be asked again', async () => {
+    const w = s.world
+    const at = { projectId: project, nodeId: page }
+    const ask = (note: string) => w.ok(w.agentSession(agent), 'apps.request_publish', { ...at, note, reason: note })
+    const notes = async () =>
+      (await overview(w, ann.session, project, page)).versions.flatMap((v) => v.requested?.note ?? [])
+    await write({ [`${app.folder}/src/main.tsx`]: "document.title = '甲'" }, '甲')
+    await ask('甲')
+    const older = app.versions[0]?.buildId
+    await write({ [`${app.folder}/src/main.tsx`]: "document.title = '乙'" }, '乙')
+    await ask('乙')
+    const newer = app.versions[0]?.buildId
+
+    const ignore = { ...at, buildId: newer }
+    expect(await w.invoke(w.agentSession(agent), 'apps.ignore_request', { ...ignore, reason: '不用' })).toMatchObject({
+      ok: false,
+    })
+    expect(await w.invoke(bo.session, 'apps.ignore_request', ignore)).toMatchObject({ ok: false })
+    // Somebody whose page still showed the older one does not ignore what came after it.
+    await w.ok(ann.session, 'apps.ignore_request', { ...at, buildId: older })
+    expect(await notes()).toEqual(['乙'])
+    await ask('乙')
+    await w.ok(ann.session, 'apps.ignore_request', ignore)
+    expect(await notes()).toEqual([])
+    await ask('再請一次')
+    expect(await notes()).toEqual(['再請一次'])
+    await w.ok(ann.session, 'apps.ignore_request', ignore)
+  })
+
   test('undo cannot be used to change what is live', async () => {
     const w = s.world
     const { changes } = await w.ok<{ changes: { id: string; action: string }[] }>(ann.session, 'history.list_changes', {

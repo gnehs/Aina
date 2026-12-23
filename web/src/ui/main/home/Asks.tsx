@@ -7,7 +7,8 @@ import { useWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { useChoosing } from '../../kinds/app/parts'
 import { Request } from '../../kinds/app/Request'
-import { ahead, requestIn, storeOf, useAppState } from '../../kinds/app/store'
+import { requestIn } from '../../kinds/app/standing'
+import { ahead, storeOf, useAppState } from '../../kinds/app/store'
 import { AgentAvatar, Ask, faceOf } from '../../parts'
 import { changeLifecycle } from '../../sidebar/RowMenu'
 import { readApp } from './read'
@@ -135,6 +136,7 @@ function AppAsk({ node }: { node: TreeNode }) {
             store.openWith(asked.buildId)
             navigate({ name: 'node', projectId: node.projectId, nodeId: node.id })
           }}
+          onIgnore={() => void choosing.ignore(asked)}
         />
       ) : null}
       {choosing.dialogs}
