@@ -24,6 +24,11 @@
   vertical-align: middle;
   user-select: none;
   -webkit-user-select: none;
+
+  /* In a line of text, clear of the ring around it. */
+  :is(p, .point-meta, .item-meta) > & {
+    margin-inline-end: 3px;
+  }
 }
 
 .avatar-picture,
@@ -70,6 +75,18 @@
   height: var(--owner);
   box-shadow: 0 0 0 2px var(--aina-on);
   background: var(--aina-on);
+}
+
+.avatar-blank {
+  display: grid;
+  place-items: center;
+  background: color-mix(in oklab, var(--aina-ring) 24%, var(--aina-on));
+  color: var(--aina-icon-strong);
+
+  & > svg {
+    width: 56%;
+    height: 56%;
+  }
 }
 
 /* People one over the other; agents stand apart, where their owner's picture has room. */

@@ -3,8 +3,9 @@ import { Button } from '@aina/ui'
 import { Hand, Pause, Play } from 'lucide-react'
 import type { ReactNode, RefObject } from 'react'
 import { text } from '../../../text'
+import { AgentAvatar, agentFaceOf } from '../../parts'
 import type { DeskAgent } from './Cards'
-import { standingIcon, standingOf } from './group'
+import { standingOf } from './group'
 import { type ControlTo, statusOf } from './Side'
 import type { Tab } from './TabIcon'
 
@@ -33,8 +34,6 @@ export function AgentBar({
     : agent.state === 'paused'
       ? t.statusHint.paused
       : null
-  const standing = standingOf(agent)
-  const Icon = standingIcon[standing]
   const button = (to: ControlTo, label: string, whole: string, icon: ReactNode) => (
     <Button small disabled={busy} aria-label={whole} onClick={() => onControl(to)}>
       {icon}
@@ -42,10 +41,8 @@ export function AgentBar({
     </Button>
   )
   return (
-    <div className="browser-bar" data-standing={standing}>
-      <span className="browser-bar-icon" aria-hidden="true">
-        <Icon size={16} strokeWidth={1.75} />
-      </span>
+    <div className="browser-bar" data-standing={standingOf(agent)}>
+      <AgentAvatar agent={agentFaceOf(agent)} size={24} beside />
       <p className="browser-bar-text">
         <strong>{statusOf(agent)}</strong>
         {tab.app ? <span>{t.trying(tab.app, agent.name, human)}</span> : null}

@@ -585,7 +585,7 @@ try {
     const listed = async () => (await client().listTools()).tools.some((t) => t.name === 'browser_open')
     assert(await listed(), 'not there without anyone allowing it')
     await openSettings(page, 'AI 夥伴')
-    const allow = settingsDialog(page).getByRole('checkbox', { name: '可以用瀏覽器' })
+    const allow = settingsDialog(page).getByRole('switch', { name: '可以用瀏覽器' })
     assert(await allow.isChecked(), 'off by default')
     for (const on of [false, true]) {
       await allow.click()

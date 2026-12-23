@@ -2,7 +2,7 @@ import { Button } from '@aina/ui'
 import '../../styles/sharing.css'
 import '../../styles/connect.css'
 import { isComposing } from '@ui-sdk/core'
-import { Bot, KeyRound } from 'lucide-react'
+import { KeyRound } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
@@ -10,6 +10,7 @@ import { notify, reportFailure } from '../../state/feedback'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
+import { AgentAvatar, faceOf, SwitchRow } from '../parts'
 import { Confirm, CopyField, expiryChoices } from '../share/parts'
 import { AgentWake, type Wakes } from './AgentWake'
 
@@ -168,6 +169,7 @@ function AgentSection({
   onIssued: (issued: Output<'agents.issue_token'> | null) => void
 }) {
   const id = useId()
+  const me = useWorkspace((s) => s.me)
   const [renaming, setRenaming] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -200,13 +202,7 @@ function AgentSection({
   return (
     <section className="account-section agent-section" aria-labelledby={`${id}-title`}>
       <div className="agent-head">
-        <span className="item-icon" aria-hidden="true">
-          {agent.image ? (
-            <img className="agent-picture" src={agent.image} alt="" width={32} height={32} />
-          ) : (
-            <Bot size={18} strokeWidth={1.75} />
-          )}
-        </span>
+        {me ? <AgentAvatar agent={{ ...agent, owner: faceOf(me) }} size={40} beside /> : null}
         {renaming ? (
           <form
             className="agent-rename"
@@ -263,30 +259,22 @@ function AgentSection({
         </span>
       </div>
       <p className="lead">{used ? text.agents.tokenUsed(relativeTime(used), null) : text.agents.neverConnected}</p>
-      <label className="check-row">
-        <input
-          type="checkbox"
+      <div>
+        <SwitchRow
+          title={text.agents.canBrowse}
+          hint={text.agents.canBrowseHint}
           checked={agent.canBrowse}
           disabled={busy}
-          onChange={(e) => void update({ canBrowse: e.currentTarget.checked })}
+          onChange={(canBrowse) => void update({ canBrowse })}
         />
-        <span>
-          {text.agents.canBrowse}
-          <small className="aina-hint">{text.agents.canBrowseHint}</small>
-        </span>
-      </label>
-      <label className="check-row">
-        <input
-          type="checkbox"
+        <SwitchRow
+          title={text.agents.canCreate}
+          hint={text.agents.canCreateHint}
           checked={agent.canCreateProjects}
           disabled={busy}
-          onChange={(e) => void update({ canCreateProjects: e.currentTarget.checked })}
+          onChange={(canCreateProjects) => void update({ canCreateProjects })}
         />
-        <span>
-          {text.agents.canCreate}
-          <small className="aina-hint">{text.agents.canCreateHint}</small>
-        </span>
-      </label>
+      </div>
 
       <details className="agent-more">
         <summary>{text.agents.details}</summary>

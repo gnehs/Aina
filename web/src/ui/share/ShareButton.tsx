@@ -7,6 +7,7 @@ import type { Project } from '../../domain'
 import { text } from '../../text'
 import { chunk } from '../OnDemand'
 import { OnOpen } from '../OnOpen'
+import { AgentAvatar } from '../parts'
 import type ShareDialog from './ShareDialog'
 
 const shareDialog = chunk<ComponentProps<typeof ShareDialog>>(() => import('./ShareDialog'))
@@ -32,6 +33,13 @@ export function ShareButton({ project }: { project: Project }) {
 
 /** Who made a draft and the reason it gave, labelled as the agent's own words. */
 export function DraftOrigin({ project }: { project: Project }) {
-  const { draft } = project
-  return draft ? <p>{text.draft.origin(text.agents.label(draft.agentName, draft.agentSystem), draft.reason)}</p> : null
+  const { draft, createdByAgent } = project
+  if (!draft) return null
+  const { agentName: name, agentSystem, reason, ...picture } = draft
+  return (
+    <p>
+      {createdByAgent ? <AgentAvatar agent={{ ...picture, id: createdByAgent, name }} size={20} beside /> : null}{' '}
+      {text.draft.origin(text.agents.label(name, agentSystem), reason)}
+    </p>
+  )
 }

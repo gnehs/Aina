@@ -389,7 +389,9 @@ try {
   /** What 小安 sets for every agent in the project, in 成員與分享. */
   const setAccess = async (to: string, said: string) => {
     await openShare(ann.page)
-    await shareDialog(ann.page).getByRole('combobox', { name: '所有 AI 夥伴' }).selectOption({ label: to })
+    await shareDialog(ann.page)
+      .getByRole('radio', { name: new RegExp(`^${to}`) })
+      .click()
     await ann.page.getByText(said).first().waitFor()
     await dismissToasts(ann.page)
   }
@@ -420,7 +422,7 @@ try {
     await ann.page.goto(projectUrl)
     await openShare(ann.page)
     const dialog = shareDialog(ann.page)
-    await dialog.getByRole('checkbox', { name: /成員可以帶自己的 AI 夥伴進來/ }).click()
+    await dialog.getByRole('switch', { name: /成員可以帶自己的 AI 夥伴進來/ }).click()
     await ann.page.getByText('成員現在可以帶自己的 AI 夥伴進來').first().waitFor()
     await dialog.getByRole('button', { name: '關閉' }).click()
     assert(await mingSees(), 'his agent sees it now')
@@ -429,7 +431,7 @@ try {
   await step('小安改成「私人」，小明的 AI 夥伴馬上看不到；小明看得到原因，側邊欄有鎖頭', async () => {
     await setAccess('私人', 'AI 夥伴現在看不到這個專案')
     await shareDialog(ann.page)
-      .getByRole('checkbox', { name: /成員可以帶自己/ })
+      .getByRole('switch', { name: /成員可以帶自己/ })
       .scrollIntoViewIfNeeded()
     await shot(ann.page, 'share-private')
     await shareDialog(ann.page).getByRole('button', { name: '關閉' }).click()

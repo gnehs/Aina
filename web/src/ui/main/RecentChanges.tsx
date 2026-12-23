@@ -16,6 +16,7 @@ import { actorName, failureOf, notify, reportFailure } from '../../state/feedbac
 import { nodeById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
+import { ActorAvatar } from '../parts'
 import { appOf, ChangeReason } from '../share/ChangeReason'
 
 type UndoConflict = Extract<ActionError, { code: 'undo_conflict' }>['conflicts'][number]
@@ -410,6 +411,7 @@ export function RecentChanges({
             const firstOfGroup = shown.findIndex((x) => x.groupId === c.groupId) === i
             return (
               <li key={c.id} className="change">
+                <ActorAvatar actor={c.actor} />
                 <span className="change-text">
                   <span className="change-title">{describe(c)}</span>
                   <span className="change-meta">

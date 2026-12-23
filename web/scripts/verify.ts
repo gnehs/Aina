@@ -1088,7 +1088,7 @@ async function newcomerFlow(browser: Browser, run: Run, host: Page, step: Step, 
       const doc = { projectId, basis, parentId: null, kind: 'doc', title: '行程' }
       const { id: nodeId } = await call<{ id: string }>(host, 'tree.create_node', doc)
       await call(host, 'members.add', { projectId, username: `guest${suffix}`, role: 'use' })
-      await page.locator('.toast-title', { hasText: `把你加進了「${name}」` }).waitFor()
+      await page.locator('.aina-toast-title', { hasText: `把你加進了「${name}」` }).waitFor()
       await openSidebar(page, run)
       const inTree = page.getByRole('treeitem', { name, exact: true })
       await inTree.waitFor()

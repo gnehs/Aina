@@ -5,8 +5,9 @@ import { Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import type { ProjectId } from '../../../domain'
 import { text } from '../../../text'
+import { AgentAvatar, agentFaceOf } from '../../parts'
 import type { DeskAgent } from './Cards'
-import { groupsOf, standingIcon, standingOf } from './group'
+import { groupsOf, standingOf } from './group'
 import { hostOf } from './shown-url'
 import { type Tab, TabIcon } from './TabIcon'
 import { type TabActions, titleOf } from './TabStrip'
@@ -78,11 +79,10 @@ export function TabList({
         <div className="browser-list-body">
           {groups.map(({ agent, hue, tabs }) => {
             const standing = standingOf(agent)
-            const Icon = standingIcon[standing]
             return (
               <section key={agent.agentId} data-group={hue}>
                 <h3>
-                  <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <AgentAvatar agent={agentFaceOf(agent)} size={24} beside />
                   {agent.name}
                   <span className="muted">{t.group[standing]}</span>
                 </h3>

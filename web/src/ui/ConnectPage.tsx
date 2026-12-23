@@ -11,6 +11,7 @@ import { settingsPaths } from '../state/router'
 import { useWorkspace } from '../state/workspace'
 import { text } from '../text'
 import { absoluteTime, relativeTime } from './format'
+import { AgentAvatar, faceOf, StrangerAvatar } from './parts'
 import { expiryChoices } from './share/parts'
 
 type Connection = Output<'agents.open_connection'>
@@ -197,6 +198,7 @@ function Decide({
 
   return (
     <Card>
+      {me ? <StrangerAvatar asks={faceOf(me)} /> : null}
       <Heading>
         <AgentLabel name={asked.name} system={asked.system} />
         {text.connect.wants}
@@ -316,6 +318,7 @@ function Decided({ found }: { found: Connection }) {
   const { title, body } = text.connect.decided[found.stage === 'waiting' ? 'approved' : found.stage]
   return (
     <Card key={found.stage}>
+      {found.agent ? <AgentAvatar agent={found.agent} size={64} beside /> : null}
       <Heading>
         {found.stage === 'refused' ? null : <AgentLabel name={found.name} system={found.system} />}
         {title}

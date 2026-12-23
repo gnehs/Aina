@@ -7,6 +7,7 @@ import { toast } from '@ui-sdk/react/toast'
 import { type ReactNode, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  ActorAvatar,
   AgentAvatar,
   AiTag,
   Ask,
@@ -16,6 +17,7 @@ import {
   PersonAvatar,
   SearchIcon,
   SettingRow,
+  StrangerAvatar,
   SwitchRow,
   Waiting,
 } from '../src/ui/parts'
@@ -25,7 +27,7 @@ import { Toasts } from '../src/ui/Toasts'
 const ann = { id: 'usr_01ann', name: '小安' }
 const zhe = { id: 'usr_02zhe', name: '阿哲' }
 const people = [ann, zhe, { id: 'usr_03', name: '美玲' }, { id: 'usr_04', name: 'Joe' }, { id: 'usr_05', name: '3號' }]
-const momo = { id: 'agt_v', name: 'Momo' }
+const momo = { id: 'agt_v', name: 'Momo', owner: ann }
 
 /** Pictures that are hard to frame: all white, all black, and one that does not load. */
 const flat = (fill: string) =>
@@ -58,7 +60,7 @@ function Avatars() {
             {[20, 24, 28, 32, 40, 56, 64].map((size) => (
               <span key={size} className="pair">
                 <PersonAvatar person={zhe} size={size} />
-                <AgentAvatar agent={momo} owner={ann} size={size} />
+                <AgentAvatar agent={momo} size={size} />
               </span>
             ))}
           </On>
@@ -83,17 +85,18 @@ function Avatars() {
             {people.slice(0, 3).map((p) => (
               <PersonAvatar key={p.id} person={p} size={28} />
             ))}
-            <AgentAvatar agent={momo} owner={ann} size={28} />
+            <AgentAvatar agent={momo} size={28} />
           </span>
           <PersonAvatar person={{ ...ann, image: flat('#ffffff') }} size={40} />
           <PersonAvatar person={{ ...ann, image: flat('#000000') }} size={40} />
           <AgentAvatar
-            agent={{ ...momo, image: flat('#000000') }}
-            owner={{ ...ann, image: flat('#f3a6b4') }}
+            agent={{ ...momo, image: flat('#000000'), owner: { ...ann, image: flat('#f3a6b4') } }}
             size={40}
           />
-          <AgentAvatar agent={{ ...momo, image: './none.webp' }} owner={ann} size={40} />
+          <AgentAvatar agent={{ ...momo, image: './none.webp' }} size={40} />
           <GuestAgentAvatar id="agt_9" size={40} />
+          <StrangerAvatar asks={ann} />
+          <ActorAvatar actor={{ kind: 'automation', source: 'cron', authorizedBy: ann.id }} />
         </On>
       </Section>
     </>
@@ -105,7 +108,7 @@ function Agents() {
     <>
       <Section title="請你決定">
         <Ask
-          avatar={<AgentAvatar agent={momo} owner={ann} size={44} beside />}
+          avatar={<AgentAvatar agent={momo} size={44} beside />}
           title="Momo 想讓「今天」上線"
           actions={
             <>
@@ -121,7 +124,7 @@ function Agents() {
         <div className="touched">
           <p data-vein="new">晚餐後走到梅田看夜景，從道頓堀搭地鐵約 10 分鐘。展望台開到 22:30，21:30 以前要入場。</p>
           <Note
-            avatar={<AgentAvatar agent={momo} owner={ann} size={32} beside />}
+            avatar={<AgentAvatar agent={momo} size={32} beside />}
             who="Momo"
             when="10 分鐘前"
             actions={
@@ -160,7 +163,7 @@ function Agents() {
           <Button
             onClick={() =>
               toast('Momo 請你幫忙', {
-                data: <AgentAvatar agent={momo} owner={ann} size={28} beside />,
+                data: <AgentAvatar agent={momo} size={28} beside />,
                 description: '登入訂房網站',
                 action: { label: '去看看' },
               })
@@ -182,7 +185,7 @@ function Rows() {
         <List label="成員">
           <ListItem icon={<PersonAvatar person={ann} size={36} beside />} title="小安" meta="ann · 擁有者" />
           <ListItem
-            icon={<AgentAvatar agent={momo} owner={ann} size={32} beside />}
+            icon={<AgentAvatar agent={momo} size={32} beside />}
             title={
               <>
                 Momo <AiTag />

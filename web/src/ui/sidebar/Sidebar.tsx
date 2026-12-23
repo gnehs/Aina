@@ -9,7 +9,7 @@ import { navigate, openSettings, type Route } from '../../state/router'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { setPanel } from '../overlays'
-import { PersonAvatar } from '../parts'
+import { faceOf, PersonAvatar } from '../parts'
 import { nodeKey, projectKey } from './rows'
 import { SectionTree } from './SectionTree'
 
@@ -151,7 +151,7 @@ function AccountMenu({ me }: { me: Me | null }) {
   return (
     <Menu onAction={(v) => void onAction(v)}>
       <MenuTrigger className="account-button" aria-label={`${text.account.menu}：${name}`}>
-        {me ? <PersonAvatar person={{ id: me.id, name }} size={24} beside /> : null}
+        {me ? <PersonAvatar person={faceOf(me)} size={24} beside /> : null}
         <span className="account-name">{name}</span>
         <ChevronDown size={14} strokeWidth={2} aria-hidden="true" className="account-chevron" />
       </MenuTrigger>

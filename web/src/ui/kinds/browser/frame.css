@@ -292,7 +292,7 @@
     gap: 5px;
     max-inline-size: 180px;
     block-size: 24px;
-    padding: 0 8px;
+    padding: 0 8px 0 4px;
     border: 0;
     border-radius: 7px;
     background: color-mix(in oklab, var(--group) 22%, var(--strip));
@@ -309,27 +309,6 @@
     &:focus-visible {
       outline-offset: -2px;
     }
-
-    & svg {
-      flex: none;
-      color: color-mix(in oklab, var(--group) 80%, var(--aina-ink));
-    }
-  }
-
-  &[data-standing="acting"] svg {
-    animation: browser-acting 1.2s ease-in-out infinite alternate;
-  }
-}
-
-@keyframes browser-acting {
-  to {
-    translate: 1px 1.5px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .browser-group[data-standing] svg {
-    animation: none;
   }
 }
 
@@ -342,6 +321,10 @@
   flex: none;
   font-weight: 400;
   color: var(--aina-ink-muted);
+
+  :is([data-standing="paused"], [data-standing="waiting"]) & {
+    color: var(--aina-warning);
+  }
 }
 
 .browser-tab[data-group] {
@@ -614,22 +597,6 @@
 
   &[data-standing="human"] {
     background: var(--aina-accent-soft);
-  }
-
-  &:is([data-standing="paused"], [data-standing="waiting"]) .browser-bar-icon svg {
-    color: var(--aina-warning);
-  }
-
-  &:is([data-standing="acting"], [data-standing="human"]) .browser-bar-icon svg {
-    color: var(--aina-success);
-  }
-}
-
-.browser-bar-icon {
-  display: grid;
-
-  & svg {
-    color: var(--aina-icon-strong);
   }
 }
 

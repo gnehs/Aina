@@ -350,7 +350,7 @@ try {
   await step('小安的設定頁不用重新整理就出現這個 AI 夥伴', async () => {
     const card = agentCard(ann).filter({ hasText: '絲揪 on Rakazo' })
     for (const box of ['可以用瀏覽器', '可以主動建立專案']) {
-      assert(await card.getByRole('checkbox', { name: new RegExp(box) }).isChecked(), `${box} is on`)
+      assert(await card.getByRole('switch', { name: box }).isChecked(), `${box} is on`)
     }
     await card
       .getByText(/最近使用：/)

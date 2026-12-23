@@ -8,6 +8,8 @@
   padding: 0;
   overflow: hidden;
   background: var(--aina-paper);
+  /* It holds the focus itself when opened with a pointer, and a ring around all of it points at nothing. */
+  outline: none;
 }
 
 .settings-side {

@@ -52,8 +52,6 @@
   list-style: disc;
 }
 
-}
-
 .role-select {
   width: auto;
   max-width: 100%;
@@ -101,9 +99,13 @@
   gap: 6px 8px;
 }
 
-.share-icon-button {
-  height: 34px;
-  justify-content: center;
+/* As high as the field between them, which grows on touch. */
+.share-settings .aina-button {
+  min-height: 38px;
+
+  @media (pointer: coarse) {
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 480px) {
@@ -276,7 +278,7 @@
   font-size: 13px;
 }
 
-textarea.input.mono {
+textarea.aina-input.mono {
   resize: vertical;
   white-space: pre;
   overflow-x: auto;
@@ -360,13 +362,4 @@ textarea.input.mono {
 .link-create {
   justify-self: start;
   margin-top: 4px;
-}
-
-/* The picture an agent chose. Its gray ring tells it from a person's. */
-.agent-picture {
-  display: block;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  outline: 2px solid #7f8c84;
 }

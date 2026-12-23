@@ -6,8 +6,9 @@ import { Copy, Plus, RotateCw, X } from 'lucide-react'
 import { type MouseEvent, useMemo, useState } from 'react'
 import type { ProjectId } from '../../../domain'
 import { text } from '../../../text'
+import { AgentAvatar, agentFaceOf } from '../../parts'
 import type { DeskAgent } from './Cards'
-import { groupsOf, standingIcon, standingOf } from './group'
+import { groupsOf, standingOf } from './group'
 import { hostOf } from './shown-url'
 import { type Tab, TabIcon } from './TabIcon'
 
@@ -120,7 +121,6 @@ export function TabStrip({
       <ul>
         {groups.flatMap(({ agent, hue, tabs }) => {
           const standing = standingOf(agent)
-          const Icon = standingIcon[standing]
           const open = !folded.has(agent.agentId)
           return [
             <li key={agent.agentId} className="browser-group" data-group={hue} data-standing={standing}>
@@ -131,7 +131,7 @@ export function TabStrip({
                 title={agent.name}
                 onClick={() => fold(agent.agentId)}
               >
-                <Icon size={14} strokeWidth={2} aria-hidden="true" />
+                <AgentAvatar agent={agentFaceOf(agent)} size={20} beside />
                 <span className="browser-group-name">{agent.name}</span>
                 {standing === 'idle' ? null : <span className="browser-group-standing">{t.group[standing]}</span>}
               </button>

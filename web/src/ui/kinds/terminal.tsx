@@ -10,6 +10,7 @@ import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { useCovered } from '../hooks'
 import { useDetails } from '../main/Details'
+import { AgentAvatar } from '../parts'
 import { keyOf, noticeOf, type Refused } from './terminal/blocked'
 import { type Command, shownOf, type TerminalView, tabsOf, useTerminal, useTerminalState } from './terminal/live'
 import { CommandScreen } from './terminal/Screen'
@@ -81,6 +82,13 @@ function Pane({ view, retired }: { view: TerminalView; retired: boolean }) {
   if (!inside) {
     return (
       <div className="terminal-alone" role="status">
+        {desk.running.length ? (
+          <span className="avatars">
+            {desk.running.map((a) => (
+              <AgentAvatar key={a.id} agent={a} size={40} beside />
+            ))}
+          </span>
+        ) : null}
         <h2>{desk.running.length ? t.runningBy(desk.running.map((a) => a.name)) : t.quiet}</h2>
         <p className="muted">{t.developersOnly}</p>
       </div>
@@ -213,6 +221,7 @@ function Bar({
   const shell = c.kind === 'shell'
   return (
     <div className="terminal-bar">
+      {c.agent ? <AgentAvatar agent={c.agent} beside /> : null}
       <div className="terminal-bar-text">
         {shell ? <strong>{t.shell}</strong> : <code>{c.text}</code>}
         <span className="muted" role={lost ? 'status' : undefined}>

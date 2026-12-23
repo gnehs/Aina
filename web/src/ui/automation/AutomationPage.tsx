@@ -13,6 +13,7 @@ import { text } from '../../text'
 import { absoluteTime } from '../format'
 import { EmptyHero } from '../main/EmptyHero'
 import { RecentChanges } from '../main/RecentChanges'
+import { AgentAvatar } from '../parts'
 import { Secrets } from './Secrets'
 import { scheduleText } from './schedule'
 import { TriggerDetails } from './TriggerDetails'
@@ -305,6 +306,7 @@ export function WakeAsk({
     )
   return (
     <div className="aina-notice automation-ask" data-tone="neutral">
+      {trigger.action.agent ? <AgentAvatar agent={trigger.action.agent} size={40} beside /> : null}
       <div>
         <p>{t.askWake(trigger.savedBy.name, trigger.name, agentOf(trigger.action) ?? '', from)}</p>
         <p>{whenOf(trigger)}</p>
@@ -351,7 +353,7 @@ function TriggerItem({
   busy: boolean
   readOnly: boolean
 }) {
-  const { source, standing, lastRun, paused } = trigger
+  const { source, action, standing, lastRun, paused } = trigger
   const Icon = source.kind === 'cron' ? Clock : Webhook
   const [next] = source.kind === 'cron' ? source.next : []
   const id = `trigger-${trigger.id}`
@@ -372,7 +374,9 @@ function TriggerItem({
             {trigger.name}
           </button>
           <span className="item-meta">
-            {whenOf(trigger)} · {whatOf(trigger)}
+            {whenOf(trigger)} ·{' '}
+            {action.kind === 'wake' && action.agent ? <AgentAvatar agent={action.agent} size={20} beside /> : null}{' '}
+            {whatOf(trigger)}
           </span>
           {standing && standing.code !== 'paused' && standing.code !== 'project_paused' ? (
             <span className="item-meta automation-problem">{standing.message}</span>

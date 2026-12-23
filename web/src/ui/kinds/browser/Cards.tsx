@@ -1,7 +1,7 @@
 import { Button } from '@aina/ui'
 /** What waits for the person: an agent asking for help or approval, or the page itself asking something. */
 import { isComposing } from '@ui-sdk/core'
-import { CircleHelp, FileUp, MessageSquare, ShieldQuestion } from 'lucide-react'
+import { FileUp, MessageSquare } from 'lucide-react'
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import type { DeskState } from '../../../../../server/src/actions/browser'
 import { api } from '../../../api/client'
@@ -9,6 +9,7 @@ import type { ProjectId } from '../../../domain'
 import { reportFailure } from '../../../state/feedback'
 import { useLibrary } from '../../../state/files'
 import { text } from '../../../text'
+import { AgentAvatar, agentFaceOf } from '../../parts'
 import type { Dialog } from './live'
 
 const t = text.browser
@@ -43,7 +44,7 @@ export function HelpCard({
 }) {
   return (
     <Card
-      icon={<CircleHelp size={18} strokeWidth={1.75} />}
+      icon={<AgentAvatar agent={agentFaceOf(agent)} size={24} beside />}
       title={`${t.needs.help(agent.name)}：${t.helpWhy[agent.help.why]}`}
     >
       <p>{agent.help.message}</p>
@@ -77,7 +78,7 @@ export function ApprovalCard({
 }) {
   return (
     <Card
-      icon={<ShieldQuestion size={18} strokeWidth={1.75} />}
+      icon={<AgentAvatar agent={agentFaceOf(agent)} size={24} beside />}
       title={t.approvalTitle(agent.name, t.approvalKind[a.kind])}
     >
       <dl className="browser-facts">

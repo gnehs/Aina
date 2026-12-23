@@ -4,6 +4,7 @@ import { ExternalLink } from 'lucide-react'
 import { text } from '../../../text'
 import { relativeTime } from '../../format'
 import { useDetails } from '../../main/Details'
+import { ActorAvatar } from '../../parts'
 import { CopyField } from '../../share/parts'
 import { AccessSection } from './AccessSection'
 import { useAccess } from './access'
@@ -71,7 +72,9 @@ function Body({ store, developer, owner }: Opened) {
               {!v.live && v.published ? <span className="app-version-was">{t.wasLive}</span> : null}
             </p>
             <p className="app-version-message">{v.message.split('\n')[0]}</p>
-            <p className="app-version-meta">{t.meta(v.by, relativeTime(v.at))}</p>
+            <p className="app-version-meta">
+              {v.actor ? <ActorAvatar actor={v.actor} /> : null} {t.meta(v.by, relativeTime(v.at))}
+            </p>
             <div className="app-actions">
               {previewButton(v)}
               {publishButton(v)}
@@ -101,6 +104,7 @@ function Body({ store, developer, owner }: Opened) {
           {live ? `${t.liveTitle}：${t.version(live.number ?? 0)}` : t.liveTitle}
         </h3>
         <p className="app-version-meta">
+          {live?.actor ? <ActorAvatar actor={live.actor} /> : null}{' '}
           {live ? t.meta(live.by, relativeTime(live.at)) : developer ? t.notLive : t.notLiveReader}
         </p>
         {live ? (
@@ -120,7 +124,10 @@ function Body({ store, developer, owner }: Opened) {
         <>
           {request?.requested ? (
             <section className="app-request" aria-label={t.asks(request.requested.by, request.number ?? 0)}>
-              <p className="app-request-title">{t.asks(request.requested.by, request.number ?? 0)}</p>
+              <p className="app-request-title">
+                {request.requested.actor ? <ActorAvatar actor={request.requested.actor} size={32} /> : null}
+                {t.asks(request.requested.by, request.number ?? 0)}
+              </p>
               <p className="app-request-note">{request.requested.note}</p>
               <div className="app-actions">
                 {previewButton(request)}

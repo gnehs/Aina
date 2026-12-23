@@ -77,6 +77,9 @@ export default function SettingsDialog() {
   const all = allowed.flatMap((g) => g.sections)
   const shown = all.find((s) => s.id === wanted) ?? all[0]
 
+  /** Whoever opened it with the keys goes on from the section it shows. Anyone else is not shown a ring for it. */
+  const byKeyboard = document.activeElement?.matches(':focus-visible') ?? false
+
   const body = useRef<HTMLDivElement>(null)
   const nav = useRef<HTMLElement>(null)
   const shownId = shown?.id
@@ -90,7 +93,7 @@ export default function SettingsDialog() {
   return (
     <Dialog open={section !== null} onOpenChange={(open) => (open ? undefined : closeSettings())}>
       <DialogBackdrop className="aina-backdrop" />
-      <DialogContent className="aina-dialog settings" initialFocus="[aria-current]">
+      <DialogContent className="aina-dialog settings" initialFocus={byKeyboard ? '[aria-current]' : 'content'}>
         <div className="settings-side">
           <DialogTitle className="settings-title">{text.settings.title}</DialogTitle>
           <nav className="settings-nav" aria-label={text.settings.sections} ref={nav}>
