@@ -1,6 +1,6 @@
 {
   "kinds/app/migrations/0001_app.sql": "20971f6ac9ea273c319f21e14369439ed3a8ed0aa19f24e1daeb446d535d97b9",
-  "kinds/database/migrations/0001_database.sql": "84e9c9a5253cb8f238e02447d918d762fef8634586b74fbc0394b6f9680e48af",
+  "kinds/database/migrations/0001_database.sql": "e76c42df6072029c212f4c012189a03e850250203e3b060737ae680cfde80560",
   "kinds/doc/migrations/0001_doc.sql": "7e729cf3e15b53e3fae7c516ceda79c0136792548d36114480db520930cac457",
   "kinds/files/migrations/0001_files.sql": "9705114c54d516710f47c1e95bb492821a9d9c2b10f02683c72cef3d59e172c8",
   "kinds/sheet/migrations/0001_sheet.sql": "4b474c43aea52feb1edd8a0677bc0eac157f3175dadc1fd9d2f84a21245e3887",
