@@ -424,11 +424,9 @@ try {
 
   const clients: Client[] = []
   await step('MCP 客戶端讀同一個範圍，帶理由寫一格；瀏覽器看到新值和重算的公式', async () => {
-    const agent = JSON.parse((await call(ann.page, 'agents.create', { name: AGENT, canCreateProjects: false })).body)
+    const agent = JSON.parse((await call(ann.page, 'agents.create', { name: AGENT })).body)
     assert(agent.ok, `agent: ${JSON.stringify(agent)}`)
     const agentId = agent.value.id ?? agent.value.agent?.id
-    const grant = await call(ann.page, 'agents.set_grant', { agentId, projectId, role: 'use' })
-    assert(grant.status === 200, `grant: ${grant.body}`)
     const issued = JSON.parse(
       (await call(ann.page, 'agents.issue_token', { agentId, name: 'verify', projects: [projectId], expiresAt: null }))
         .body,

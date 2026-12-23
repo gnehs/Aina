@@ -671,8 +671,7 @@ try {
   })
 
   await step(page, 'AI 夥伴用 get_app 拿到位址和說明，clone、寫程式、推送，推送的輸出就有建置結果', async () => {
-    const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })
-    await call(page, 'agents.set_grant', { agentId: agent.id, projectId, role: 'develop' })
+    const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT })
     const issued = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', {
       agentId: agent.id,
       name: null,

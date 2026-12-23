@@ -237,8 +237,7 @@ try {
     const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
     const made = { projectId, basis, parentId: null, kind: 'app', title: '京都三天' }
     node = (await call<{ id: string }>(page, 'tree.create_node', made)).id
-    const agent = await call<{ id: string }>(page, 'agents.create', { name: 'Rakazo', canCreateProjects: false })
-    await call(page, 'agents.set_grant', { agentId: agent.id, projectId, role: 'develop' })
+    const agent = await call<{ id: string }>(page, 'agents.create', { name: 'Rakazo' })
     const asked = { agentId: agent.id, name: null, projects: [projectId], expiresAt: null }
     const issued = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', asked)
     mcp = await connect(issued.mcpUrl, issued.token)

@@ -190,8 +190,7 @@ try {
     budget = await create('sheet', '預算')
     wall = await create('app', '相片牆')
     bench = await create('app', '工具')
-    const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })
-    await call(page, 'agents.set_grant', { agentId: agent.id, projectId, role: 'develop' })
+    const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT })
     const issued = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', {
       agentId: agent.id,
       name: null,

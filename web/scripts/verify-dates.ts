@@ -515,8 +515,7 @@ async function platform(browser: Browser) {
       projectId = (await call<{ id: string }>(page, 'projects.create', { name: '京都旅行' })).id
       node = await create('app', '訂行程')
       await until('the first build', async () => Boolean((await overview()).latest))
-      const agent = await call<{ id: string }>(page, 'agents.create', { name: 'Rakazo', canCreateProjects: false })
-      await call(page, 'agents.set_grant', { agentId: agent.id, projectId, role: 'develop' })
+      const agent = await call<{ id: string }>(page, 'agents.create', { name: 'Rakazo' })
       const { token, mcpUrl } = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', {
         agentId: agent.id,
         name: null,

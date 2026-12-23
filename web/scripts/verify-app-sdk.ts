@@ -207,8 +207,7 @@ try {
     await upload('note.txt', Buffer.from('檔案庫的字').toString('base64'))
 
     node = await create('app', '測試')
-    const agent = await call<{ id: string }>(page, 'agents.create', { name: 'Rakazo', canCreateProjects: false })
-    await call(page, 'agents.set_grant', { agentId: agent.id, projectId, role: 'develop' })
+    const agent = await call<{ id: string }>(page, 'agents.create', { name: 'Rakazo' })
     const { token } = await call<{ token: string }>(page, 'agents.issue_token', {
       agentId: agent.id,
       name: null,

@@ -116,7 +116,7 @@ await step(page, '文件裡的設定連結在同一個分頁打開設定的 AI �
 })
 
 let token = ''
-await step(page, 'AI 夥伴照 connect 流程申請；本人在確認頁只勾「旅行安排」、選「使用」', async () => {
+await step(page, 'AI 夥伴照 connect 流程申請；本人核對代碼後按「連接」', async () => {
   const guide = await (await fetch(prompt.match(/\S+\/connect\.md/)?.[0] ?? '')).text()
   assert(guide.startsWith('# 連接 Aina'), 'the guide the prompt names')
   const asked = (await (
@@ -127,8 +127,6 @@ await step(page, 'AI 夥伴照 connect 流程申請；本人在確認頁只勾�
   ).json()) as { device_code: string; verification_uri_complete: string; user_code: string }
   await page.goto(asked.verification_uri_complete)
   await page.getByText(asked.user_code).waitFor()
-  await page.getByRole('checkbox', { name: '旅行安排' }).check()
-  await page.getByRole('combobox', { name: '「旅行安排」的角色' }).selectOption('use')
   await shot(page, 'confirm')
   await page.getByRole('button', { name: '連接', exact: true }).click()
   for (let i = 0; i < 10 && !token; i++) {
@@ -153,8 +151,7 @@ await step(page, 'AI 夥伴做文件裡的第一句：加景點、排進第二�
   assert(firstTasks('旅行安排')[0].includes('平安神宮'), 'the sentence this follows')
   const mcp = await connect(`${BASE}/mcp`, token)
   const found = must(await tool<{ projects: Project[] }>(mcp, 'list_projects', {}))
-  assert(found.projects.map((p) => p.name).join() === '旅行安排', 'it sees the trip and nothing else')
-  tripId = found.projects[0]?.id ?? ''
+  tripId = found.projects.find((p) => p.name === '旅行安排')?.id ?? ''
   assert(tripId, 'it sees the trip')
   const tree = must(await tool<Tree>(mcp, 'get_project', { projectId: tripId }))
   const data = tree.tree.find((n) => n.title === '旅行資料')?.id ?? ''

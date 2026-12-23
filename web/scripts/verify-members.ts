@@ -20,7 +20,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, chromium, type Locator, type Page } from 'playwright'
 import { removeSamples } from './harness'
-import { closeSettings, openSettings, settingsDialog } from './settings'
+import { closeSettings, openSettings } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -40,7 +40,8 @@ const EXPECTED_HTTP = /Failed to load resource: the server responded with a stat
 const PUBLISH: Record<string, string> = {
   'share-dialog': 'members-share',
   'ming-added-notice': 'members-added-notice',
-  'share-removed-agent': 'members-removed-agent',
+  'share-private': 'members-agents-private',
+  'agent-access-menu': 'members-agent-access-menu',
   'ming-view-only': 'members-view-only',
   'agents-issued': 'members-token-issued',
   'agents-tokens': 'members-tokens',
@@ -382,26 +383,21 @@ try {
   })
 
   const mingsAgent = '小明的助理'
-  const mingGrants = async (expectRefusal: string | null) => {
-    const section = ming.page.locator('.agent-section').filter({ hasText: mingsAgent })
-    await section.getByRole('combobox', { name: `${mingsAgent}：專案` }).selectOption({ label: PROJECT })
-    await section.getByRole('combobox', { name: `${mingsAgent}：角色` }).selectOption('use')
-    await section.getByRole('button', { name: '授權' }).click()
-    if (expectRefusal) {
-      await ming.page.locator('.toast').filter({ hasText: expectRefusal }).first().waitFor()
-      await dismissToasts(ming.page)
-    } else {
-      await section
-        .getByRole('list', { name: `${mingsAgent}：能進的專案` })
-        .getByText(PROJECT)
-        .waitFor()
-    }
+  const mingSees = async () =>
+    (await tool(mingMcp, 'list_projects', {})).outcome.value.projects.some((p: { name: string }) => p.name === PROJECT)
+  let mingMcp: Client
+  /** What 小安 sets for every agent in the project, in 成員與分享. */
+  const setAccess = async (to: string, said: string) => {
+    await openShare(ann.page)
+    await shareDialog(ann.page).getByRole('combobox', { name: '所有 AI 夥伴' }).selectOption({ label: to })
+    await ann.page.getByText(said).first().waitFor()
+    await dismissToasts(ann.page)
   }
 
-  await step('擁有者沒開放前，小明帶不進自己的 AI 夥伴，分享視窗和錯誤都說明找誰', async () => {
+  await step('擁有者沒開放前，小明的 AI 夥伴進不來，分享視窗說明找誰', async () => {
     await ming.page.goto(projectUrl)
     await openShare(ming.page)
-    await shareDialog(ming.page).getByText('擁有者小安還沒開放成員帶自己的 AI 夥伴進來').waitFor()
+    await shareDialog(ming.page).getByText('你的 AI 夥伴還進不來。需要的話，請小安在這裡打開').waitFor()
     await shot(ming.page, 'ming-agents-closed')
     await shareDialog(ming.page).getByRole('button', { name: '關閉' }).click()
     await openSettings(ming.page, 'AI 夥伴')
@@ -413,48 +409,61 @@ try {
       .filter({ hasText: mingsAgent })
       .getByRole('heading', { name: mingsAgent })
       .waitFor()
-    await mingGrants('成員可以帶自己的 AI 夥伴進來')
+    const { agents } = JSON.parse((await call(ming.page, 'agents.list', {})).body).value
+    const wanted = { agentId: agents[0]?.id, name: null, projects: 'all', expiresAt: null }
+    const issued = JSON.parse((await call(ming.page, 'agents.issue_token', wanted)).body).value
+    mingMcp = await connect(issued.mcpUrl, issued.token)
+    assert(!(await mingSees()), 'the project does not exist for his agent')
   })
 
-  await step('小安打開「成員可以帶自己的 AI 夥伴進來」，小明就能帶進來', async () => {
+  await step('小安打開「成員可以帶自己的 AI 夥伴進來」，小明的 AI 夥伴就看得到', async () => {
     await ann.page.goto(projectUrl)
     await openShare(ann.page)
     const dialog = shareDialog(ann.page)
     await dialog.getByRole('checkbox', { name: /成員可以帶自己的 AI 夥伴進來/ }).click()
     await ann.page.getByText('成員現在可以帶自己的 AI 夥伴進來').first().waitFor()
     await dialog.getByRole('button', { name: '關閉' }).click()
-    await mingGrants(null)
-    await openShare(ann.page)
-    await shareDialog(ann.page).getByRole('list', { name: '進得來的 AI 夥伴' }).getByText('成員帶進來的').waitFor()
+    assert(await mingSees(), 'his agent sees it now')
   })
 
-  await step('小安移出小明的 AI 夥伴，小明自己加不回來', async () => {
-    const dialog = shareDialog(ann.page)
-    await dialog.getByRole('button', { name: `把 ${mingsAgent} 移出專案` }).click()
-    await dialog.getByRole('list', { name: '擁有者移出的 AI 夥伴' }).getByText(`${mingsAgent}（小明的）`).waitFor()
+  await step('小安改成「私人」，小明的 AI 夥伴馬上看不到；小明看得到原因，側邊欄有鎖頭', async () => {
+    await setAccess('私人', 'AI 夥伴現在看不到這個專案')
+    await shareDialog(ann.page)
+      .getByRole('checkbox', { name: /成員可以帶自己/ })
+      .scrollIntoViewIfNeeded()
+    await shot(ann.page, 'share-private')
+    await shareDialog(ann.page).getByRole('button', { name: '關閉' }).click()
+    assert(!(await mingSees()), 'it is gone for his agent')
+    await ann.page.getByRole('treeitem', { name: `${PROJECT}，AI 夥伴看不到` }).waitFor()
+    await shot(ann.page, 'private-lock')
+    await ming.page.goto(projectUrl)
+    await openShare(ming.page)
+    await shareDialog(ming.page).getByText('擁有者設成「私人」，比較嚴的算數。').waitFor()
+    await shareDialog(ming.page).getByRole('button', { name: '關閉' }).click()
+  })
+
+  await step('從側邊欄的專案選單改回「可以寫入」', async () => {
+    await ann.page.getByRole('treeitem', { name: `${PROJECT}，AI 夥伴看不到` }).click({ button: 'right' })
+    await ann.page.getByRole('menuitem', { name: 'AI 夥伴' }).click()
+    const choices = ann.page.getByRole('menuitemradio')
+    await choices.filter({ hasText: '可以寫入' }).waitFor()
+    assert((await choices.filter({ hasText: '私人' }).getAttribute('aria-checked')) === 'true', '私人 is marked')
+    await shot(ann.page, 'agent-access-menu')
+    await choices.filter({ hasText: '可以寫入' }).click()
+    await ann.page.getByText('AI 夥伴現在可以寫入').first().waitFor()
+    await ann.page.getByRole('treeitem', { name: PROJECT, exact: true }).waitFor()
     await dismissToasts(ann.page)
-    await dialog.getByRole('list', { name: '擁有者移出的 AI 夥伴' }).scrollIntoViewIfNeeded()
-    await shot(ann.page, 'share-removed-agent')
-    await dialog.getByRole('button', { name: '關閉' }).click()
-    await ming.page.reload()
-    await settingsDialog(ming.page).waitFor()
-    await mingGrants('小安把這個 AI 夥伴移出了這個專案')
+    assert(await mingSees(), 'his agent sees it again')
+    await mingMcp.close()
   })
 
-  await step('小安建立 AI 夥伴、授權專案、發只限這個專案的 token', async () => {
+  await step('小安建立 AI 夥伴，發只限這個專案的 token', async () => {
     await openSettings(ann.page, 'AI 夥伴')
     await byHand(ann.page)
     await ann.page.getByLabel('名稱', { exact: true }).fill(AGENT)
     await ann.page.getByRole('button', { name: '建立', exact: true }).click()
     const section = ann.page.locator('.agent-section').filter({ hasText: AGENT })
     await section.getByRole('heading', { name: AGENT }).waitFor()
-    await section.getByRole('combobox', { name: `${AGENT}：專案` }).selectOption({ label: PROJECT })
-    await section.getByRole('combobox', { name: `${AGENT}：角色` }).selectOption('use')
-    await section.getByRole('button', { name: '授權' }).click()
-    await section
-      .getByRole('list', { name: `${AGENT}：能進的專案` })
-      .getByText(PROJECT)
-      .waitFor()
     await agentDetails(section)
     await section.getByLabel('token 名稱（選填）').fill('筆電上的 Claude')
     await section.getByRole('radio', { name: '只限下面勾選的專案' }).check()
@@ -489,11 +498,11 @@ try {
     for (const need of ['get_project', 'create_node', 'list_projects', 'list_changes']) {
       assert(names.includes(need), `tool ${need} listed`)
     }
-    for (const forbidden of ['members.add', 'agents.issue_token', 'agents.set_grant']) {
+    for (const forbidden of ['members.add', 'agents.issue_token', 'members.set_agent_access']) {
       assert(!names.includes(forbidden), `${forbidden} is not offered to agents`)
     }
     const listed = await tool(mcp, 'list_projects', {})
-    assert(JSON.stringify(listed.outcome).includes(PROJECT), 'the granted project is listed')
+    assert(JSON.stringify(listed.outcome).includes(PROJECT), 'the project is listed')
     const read = await tool(mcp, 'get_project', { projectId })
     assert(!read.isError, 'read the tree')
     const titles = read.outcome.value.tree.map((n: { title: string }) => n.title)
@@ -501,7 +510,7 @@ try {
     const changes = await tool(mcp, 'list_changes', { projectId })
     assert(!changes.isError, 'the agent reads the log')
     const seen = JSON.stringify(changes.outcome)
-    for (const secret of ['"ming"', 'member_set', 'agent_set', '小明的助理']) {
+    for (const secret of ['"ming"', 'member_set', 'agent_access', '小明的助理']) {
       assert(!seen.includes(secret), `the agent's log has no membership event: found ${secret}`)
     }
     const made = await tool(mcp, 'create_node', {
@@ -537,7 +546,7 @@ try {
       .click()
   })
 
-  await step('AI 夥伴的權限只在專案設定：頁面上沒有開關，分享視窗列出能進來的 AI 夥伴', async () => {
+  await step('AI 夥伴的權限只在專案設定：頁面上沒有開關', async () => {
     await ann.page.getByRole('link', { name: '私人筆記' }).first().click()
     await ann.page.getByRole('heading', { name: '私人筆記', level: 1 }).waitFor()
     await ann.page.getByRole('button', { name: '詳細資訊', exact: true }).click()
@@ -552,13 +561,6 @@ try {
     )
     const bad = await checkIconsOpaque(ann.page)
     assert(bad.length === 0, bad.join('; '))
-    await ann.page.goto(projectUrl)
-    await openShare(ann.page)
-    await shareDialog(ann.page)
-      .getByRole('list', { name: '進得來的 AI 夥伴' })
-      .getByText(`${AGENT}（小安的）`)
-      .waitFor()
-    await shareDialog(ann.page).getByRole('button', { name: '關閉' }).click()
   })
 
   await step('Token 列表顯示最近使用和來源，撤銷後 MCP 下一個呼叫失敗', async () => {

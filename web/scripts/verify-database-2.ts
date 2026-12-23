@@ -429,8 +429,7 @@ try {
   await step('AI 夥伴用名字寫關聯，重名會被告知是哪幾列；SQL 照 list_tables 的寫法就能接', async () => {
     const { page } = ann
     await act('database.write_rows', { nodeId: places, rows: [{ rowId: spots[0], cells: { 名稱: '清水寺' } }] })
-    const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })
-    await call(page, 'agents.set_grant', { agentId: agent.id, projectId, role: 'use' })
+    const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT })
     const issued = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', {
       agentId: agent.id,
       name: null,

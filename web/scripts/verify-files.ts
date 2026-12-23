@@ -717,9 +717,8 @@ try {
   })
 
   await step(page, 'AI 夥伴用 MCP 列出檔案，照 curl 說明上傳和下載', async () => {
-    const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })
+    const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT })
     agentId = agent.id
-    await call(page, 'agents.set_grant', { agentId, projectId, role: 'use' })
     const issued = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', {
       agentId,
       name: null,
@@ -766,7 +765,7 @@ try {
       await tool<Link>(client, 'create_upload_url', { projectId, name: '不該出現.bin', reason: '測試權限' }),
     )
     assert((await fetch(down.url)).status === 200, 'the link works while the agent may read')
-    await call(page, 'agents.set_grant', { agentId, projectId, role: null })
+    await call(page, 'members.set_agent_access', { projectId, access: 'private' })
     const [read, put] = [await fetch(down.url), await fetch(spare.url, { method: 'PUT', body: 'x' })]
     assert(read.status === 404 && put.status === 404, `links outlived the access: ${read.status}, ${put.status}`)
     const gone = await tool(client, 'list_files', { projectId })

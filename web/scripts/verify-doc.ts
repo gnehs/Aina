@@ -422,8 +422,7 @@ try {
 
   await step('AI 夥伴經 MCP 讀 Markdown、在中間插入一段、帶理由改寫一塊；正在打字的那塊不被打斷', async () => {
     const page = ann.page
-    const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT, canCreateProjects: false })
-    await call(page, 'agents.set_grant', { agentId: agent.id, projectId, role: 'use' })
+    const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT })
     const issued = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', {
       agentId: agent.id,
       name: null,

@@ -461,9 +461,7 @@ try {
   })
 
   await step(p, 'AI 夥伴的分頁成一組：名字、狀態、顏色，暫停和接手一直看得到', async () => {
-    const agentId = (await call<{ id: string }>(p, 'agents.create', { name: AGENT, canCreateProjects: false })).id
-    await call(p, 'agents.set_grant', { agentId, projectId, role: 'use' })
-    await call(p, 'agents.set_browser', { agentId, projectId, allowed: true })
+    const agentId = (await call<{ id: string }>(p, 'agents.create', { name: AGENT })).id
     const { token } = await call<{ token: string }>(p, 'agents.issue_token', {
       agentId,
       name: null,
