@@ -14,6 +14,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, type Page } from 'playwright'
 import { connectPrompt } from '../../server/src/core/connect'
+import { addDays } from '../../server/src/core/starters/dates'
+import { leavesAfterDays } from '../../server/src/core/starters/travel'
 import { firstTasks } from '../../server/src/core/starters/welcome'
 import {
   assert,
@@ -148,6 +150,7 @@ await step(page, 'AI 夥伴照 connect 流程申請；本人核對代碼後按�
 })
 
 let tripId = ''
+let madeOn = ''
 await step(page, 'AI 夥伴做文件裡的第一句：加景點、排進第二天下午', async () => {
   assert(firstTasks('旅行安排')[0].includes('平安神宮'), 'the sentence this follows')
   const mcp = await connect(`${BASE}/mcp`, token)
@@ -164,7 +167,8 @@ await step(page, 'AI 夥伴做文件裡的第一句：加景點、排進第二�
       sort: [{ column: '日期', direction: 'asc' }],
     }),
   )
-  const second = [...new Set(plan.rows.map((r) => r.cells['日期']))][1]
+  const [first = '', second] = [...new Set(plan.rows.map((r) => r.cells['日期']))]
+  madeOn = addDays(first, -leavesAfterDays)
   must(
     await tool(mcp, 'write_tables', {
       projectId: tripId,
@@ -246,6 +250,15 @@ await step(page, '行程總覽、每日行程、資料庫的表格、圖庫和�
   await shot(page, 'database-plan')
 })
 
+/** The APP late on the day the trip was made, when it is already tomorrow in Japan, at any hour this runs. */
+const openAppThatEvening = async (p: Page) => {
+  await p.clock.setFixedTime(`${madeOn}T23:30:00+08:00`)
+  await p.goto(appUrl)
+  const app = p.frameLocator('iframe')
+  await app.getByText(`還有 ${leavesAfterDays} 天出發`).waitFor()
+  return app
+}
+
 let appUrl = ''
 await step(page, 'APP 打開時先建置成可以預覽的版本，本人按上線後打得勾', async () => {
   await goTo(page, '旅行安排', '今天')
@@ -259,12 +272,13 @@ await step(page, 'APP 打開時先建置成可以預覽的版本，本人按上�
   const node = new URL(page.url()).pathname.split('/').at(-1)
   const found = await call<{ live: { url: string } }>(page, 'apps.get', { projectId: tripId, nodeId: node })
   appUrl = found.live.url
-  await page.goto(appUrl)
-  const app = page.frameLocator('iframe')
-  await app.getByText('還有 60 天出發').waitFor()
+  // A context of its own: a clock is set for all the tabs of one.
+  const evening = await open(browser, { state: await ann.context.storageState() })
+  const app = await openAppThatEvening(evening.page)
   await app.getByRole('checkbox').first().click()
   await app.getByText('1 / 4').waitFor()
-  await shot(page, 'app-live')
+  await shot(evening.page, 'app-live')
+  await evening.context.close()
 })
 
 await step(page, '「新增專案」可以再加一份範例', async () => {
@@ -307,8 +321,7 @@ await step(page, '手機、深色：歡迎文件、行程和 APP', async () => {
     await p.waitForTimeout(2000)
     await shot(p, name)
   }
-  await p.goto(appUrl)
-  await p.frameLocator('iframe').getByText('還有 60 天出發').waitFor()
+  await openAppThatEvening(p)
   await shot(p, 'app-mobile-dark')
   await phone.context.close()
 
