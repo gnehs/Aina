@@ -10,6 +10,7 @@
     "migrations:lock": "bun src/migrations/lock-cli.ts",
     "schema:doc": "bun src/migrations/schema-doc-cli.ts",
     "test:terminal": "bun src/testing/terminal-docker.ts",
+    "test:isolation": "bun src/testing/isolation-cli.ts",
     "test:confined": "bun src/testing/confined-docker.ts"
   },
   "dependencies": {
