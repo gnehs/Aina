@@ -332,7 +332,7 @@ try {
 
   await step(page, '只是打開來看：當時的和現在的都不會送出修改，文字存得比較碎也一樣', async () => {
     const { id: nodeId } = await act<{ id: string }>('tree.create_node', { kind: 'doc', title: '匯入', parentId: null })
-    // As a file brought in used to be stored: more runs than the editor makes of the same text.
+    // More runs than the editor makes of the same text, as anything but the editor may write.
     const put = (...runs: string[]) =>
       act('doc.put_blocks', {
         nodeId,

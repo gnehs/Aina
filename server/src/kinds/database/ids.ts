@@ -6,8 +6,8 @@ export const newViewId = () => `view_${ulid()}`
 export const newRowId = () => `row_${ulid()}`
 
 /**
- * The table a database starts with goes by the database's own id. So whoever knows only the database, a
- * web page published before databases had several tables, still means one certain table.
+ * The table a database starts with goes by the database's own id. So whoever knows only the database, an
+ * app that names no table, still means one certain table.
  */
 export const firstTableId = (nodeId: NodeId) => `${idPrefix.table}${nodeId.slice(idPrefix.node.length)}` as TableId
 
