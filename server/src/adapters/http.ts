@@ -655,8 +655,10 @@ export function createHttpApp(deps: {
     }
     // An APP is served from Aina's own host and could read the code there, then trade it for more than
     // its maker has. Checked here: anyone can write a client id without registering.
-    const { host } = new URL(redirectUri)
-    if (open().sites.some((site) => site.host === host)) return refuse(text.connect.ownAddress)
+    // A name with a dot after it is the same one, and a proxy may drop the dot before Aina reads the Host.
+    const named = (u: URL) => `${u.hostname.replace(/\.+$/, '')}:${u.port}`
+    const back = named(new URL(redirectUri))
+    if (open().sites.some((site) => named(site) === back)) return refuse(text.connect.ownAddress)
     const [state, type, challenge, method] = [
       only('state'),
       only('response_type'),
