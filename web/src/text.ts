@@ -95,7 +95,7 @@ export const text = {
     ownedBy: (name: string) => `${name}的`,
     doing: (who: string, what: string) => `${who} ${what}`,
     treeHelp:
-      '上下鍵移動，左右鍵收合或展開。Enter 打開，F2 改名，Delete 刪除，Shift+F10 打開選單。空白鍵拿起一頁，用方向鍵移動，再按一次空白鍵放下，Esc 取消。',
+      '上下鍵移動，左右鍵收合或展開。Enter 打開，F2 改名，Delete 刪除，⌘Z 或 Ctrl+Z 復原刪除，Shift+F10 打開選單。空白鍵拿起一頁，用方向鍵移動，再按一次空白鍵放下，Esc 取消。',
     more: (name: string) => `「${name}」的更多動作`,
     addChild: (name: string) => `在「${name}」裡面新增`,
     treeLoading: '讀取中…',

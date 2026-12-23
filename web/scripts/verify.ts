@@ -652,7 +652,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await shot(page, run, '10-icon')
   })
 
-  await step('刪除後從通知復原', async () => {
+  await step('刪除後從通知復原，或在樹上按復原鍵', async () => {
     await openSidebar(page, run)
     const sheet = await row(page, n.sheet)
     await sheet.focus()
@@ -666,6 +666,14 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await page.locator('.aina-toast').getByText(`已復原「${n.sheet}」`).first().waitFor()
     await row(page, n.sheet)
     await shot(page, run, '11-restored')
+    if (run.mobile) return
+    await sheet.focus()
+    await page.keyboard.press('Delete')
+    await sheet.waitFor({ state: 'detached' })
+    const at = await page.evaluate(() => document.activeElement?.getAttribute('role'))
+    assert(at === 'treeitem', `the row beside it has the focus: ${at}`)
+    await page.keyboard.press('ControlOrMeta+Z')
+    await row(page, n.sheet)
   })
 
   await step('刪除正在看的節點：回到父節點，復原後回到它', async () => {

@@ -18,7 +18,7 @@ import {
   type TreeNode,
 } from '../domain'
 import { text } from '../text'
-import { actorName, failureOf, notify, reportFailure } from './feedback'
+import { actorName, failureOf, notify, reportFailure, takeBack } from './feedback'
 import { latest } from './latest'
 import { getRoute, navigate } from './router'
 
@@ -166,6 +166,9 @@ async function lastWriterOf(projectId: ProjectId, nodes: readonly (string | null
 
 type Sent<T> = { value: T; change?: ChangeReceipt }
 
+/** Puts back what was just deleted. Anything else done to a tree is then the last thing, and this forgets it. */
+let undoRemove: (() => void) | null = null
+
 /**
  * Runs one content write: shows its result at once, sends it with the tree's basis, and on failure
  * puts back exactly the nodes it touched. When the receipt shows nobody else wrote in between (the
@@ -185,6 +188,7 @@ async function mutate<T>(
 ): Promise<T | undefined> {
   const tree = readyTree(projectId)
   if (!tree) return undefined
+  undoRemove = null
   const before = tree.nodes
   const after = opts.apply ? opts.apply(before) : before
   const beforeById = new Map(before.map((n) => [n.id, n]))
@@ -543,19 +547,40 @@ export const workspace = {
     const gone = new Set([id, ...descendantIds(tree.nodes, id)])
     const route = getRoute()
     const shown = route.name === 'node' && gone.has(route.nodeId) ? route.nodeId : null
-    const done = await mutate(node.projectId, {
+    const removing = mutate(node.projectId, {
       apply: (nodes) => nodes.filter((n) => !gone.has(n.id)),
       send: (basis) => api.commit('tree.delete_node', { projectId: node.projectId, basis, nodeId: id }),
       settle: (nodes) => nodes.filter((n) => !gone.has(n.id)),
       retry: () => void workspace.remove(id),
     })
-    if (!done) return
+    const notice = `deleted ${id}`
+    const putBack = () => void workspace.restore(node, shown)
+    // The row is gone from the screen before the server has said so, and undo may be pressed in between.
+    let undone = false
+    const undo = () => {
+      undone = true
+      takeBack(notice)
+      void removing.then((done) => done && putBack())
+    }
+    undoRemove = undo
+    const done = await removing
+    if (!done && undoRemove === undo) undoRemove = null
+    if (!done || undone) return
     const others = gone.size - 1
     notify(others > 0 ? text.toast.deletedWithChildren(node.title, others) : text.toast.deleted(node.title), {
+      id: notice,
       description: text.toast.deletedLater,
       duration: 8000,
-      action: { label: text.toast.restore, onAction: () => void workspace.restore(node, shown) },
+      action: { label: text.toast.restore, onAction: putBack },
     })
+  },
+
+  /** What the keyboard's undo does in the tree: false when a deletion was not the last thing done there. */
+  undoRemove(): boolean {
+    const undo = undoRemove
+    undoRemove = null
+    undo?.()
+    return undo !== null
   },
 
   /**
