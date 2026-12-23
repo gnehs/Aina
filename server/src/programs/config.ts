@@ -22,6 +22,16 @@ export type Told = {
 }
 export const nothingTold: Told = { set: {}, origins: '' }
 
+/** Says whether the program is offered, at the start and each time that changes. */
+export function announcer(log: (message: string) => void, state: () => string): () => void {
+  let said = ''
+  return () => {
+    const now = state()
+    if (now !== said) log(now)
+    said = now
+  }
+}
+
 export type Network = { readonly own: readonly OwnName[]; readonly realDns: readonly string[] }
 
 /**

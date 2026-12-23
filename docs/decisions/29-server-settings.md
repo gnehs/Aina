@@ -34,7 +34,7 @@
 
 | 環境變數 | 項目 | 誰用 | 什麼時候算數 |
 |---|---|---|---|
-| `AINA_ORIGIN` | 網址 | aina、瀏覽器、終端機 | 立刻 |
+| `AINA_ORIGIN` | 網址 | aina、瀏覽器、終端機 | 立刻。拿掉的網址 Aina 不再回應，但瀏覽器、終端機、自動化和密鑰會繼續擋，直到各自的程式重新啟動 |
 | `AINA_TRUSTED_PROXIES` | 反向代理 | aina | 立刻 |
 | `AINA_OIDC_ISSUER`、`_CLIENT_ID`、`_CLIENT_SECRET`（或 `_FILE`）、`_NAME`、`_GROUP`、`_ADMIN_GROUP` | SSO | aina | 立刻。已經登入的人不受影響 |
 | `AINA_MAX_FILE_MB`、`AINA_MAX_PROJECT_FILES_MB` | 檔案上限 | aina | 立刻，不影響已經在庫裡的檔案 |
@@ -58,7 +58,7 @@
 |---|---|
 | `AINA_DATA` | 設定就存在這個資料夾裡，要先知道它在哪裡 |
 | `PORT`、`AINA_PORT` | 容器對外的連接埠由 Docker 決定，程式改不到。改錯會連畫面都打不開 |
-| `PUID`、`PGID` | 啟動程式之前就要換好使用者 |
+| `PUID`、`PGID`、`UMASK` | 啟動程式之前就要換好使用者和權限，而且三個容器要用一樣的，所以寫在 `.env` |
 | `AINA_MASTER_KEY`、`_FILE` | 用來解開存在資料庫裡的密鑰，不能和密鑰放在一起 |
 | `AINA_BROWSER_SOCKET`、`AINA_BROWSER_USERS`、`AINA_TERMINAL_SOCKET`、`AINA_TERMINAL_WORKSPACES`、`AINA_TERMINAL_RUNTIME` | 容器之間共用的位置，兩邊要在 compose 一起改 |
 | `AINA_CHROMIUM` | 指定要執行哪個程式。能在畫面改，就等於能在伺服器上執行任何檔案 |

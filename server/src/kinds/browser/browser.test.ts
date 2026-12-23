@@ -706,6 +706,27 @@ describe('watching live', () => {
 })
 
 describe('the settings of the server', () => {
+  test('what a change does to the program counts at once, also when it can offer nothing any more', async () => {
+    const { w, program, allow, act } = await desk()
+    await allow()
+    const root = w.user('小管', { admin: true })
+    const asked = () => program.names().filter((n) => n === 'hello').length
+    const change = async (mb: string) => {
+      const before = asked()
+      await w.ok(root.session, 'admin.update_server_settings', { changes: { 'browser.memory_mb': mb } })
+      for (let i = 0; i < 200 && asked() === before; i++) await Bun.sleep(5)
+    }
+    const open = () => act('browser.open', { url: 'https://shop.test' })
+    expect(codeOf(await open())).toBe('ok')
+    program.answers.hello = () => ({ version: '/chromium', problem: 'no_address', graphics: null })
+    await change('1024')
+    expect(messageOf(await open())).toContain('AINA_ORIGIN')
+    delete program.answers.hello
+    await change('2048')
+    expect(codeOf(await open())).toBe('ok')
+    w.close()
+  })
+
   test('switched off, open browsers are counted first; then no agent gets in until it is on again', async () => {
     const { w, program, ann, project, agent, allow, act } = await desk()
     await allow()

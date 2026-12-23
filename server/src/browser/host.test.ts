@@ -731,6 +731,21 @@ describe.skipIf(!exe)('browser program', () => {
     await lost.stop()
   })
 
+  test('told later where Aina is, it opens pages from then on; one address it cannot read closes it again', async () => {
+    const late = start({ AINA_ORIGIN: '' }, '')
+    const problemNow = async (origins: string) => {
+      await late.ask('configure', { set: {}, origins })
+      return (await late.ask('hello', {})).value.problem
+    }
+    const opens = () => failure(late.ask('navigate', { profile: 'u_two/p_one', lane, tab: null, url: sites.url }))
+    expect(await opens()).toBe('no_address')
+    expect(await problemNow('https://aina.test')).toBeNull()
+    expect(await opens()).toBe('none')
+    expect(await problemNow('https://aina.test,nas:3000')).toBe('no_address')
+    expect(await opens()).toBe('no_address')
+    await late.stop()
+  })
+
   test('says so when there is no Chromium', async () => {
     const none = start({ AINA_CHROMIUM: '/nowhere/chromium' })
     expect((await none.ask('hello', {})).value.version).toBeNull()

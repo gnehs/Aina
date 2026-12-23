@@ -202,6 +202,7 @@ export function createOutbound(o: OutboundOptions) {
   // Any public host may be asked: what a project or a secret allows is `mayGo`, before a name is looked up.
   const policy = reach.policy({ sites: () => null, opened: o.opened })
   const way: DialOptions = { ...reach.lookup, policy }
+  const problemOf = (why: Refusal) => (why === 'aina' && !reach.knowsAina() ? 'aina_unknown' : refusalProblem[why])
   /** Without TLS a secret crosses only a network that an admin opened. */
   const wayInClear: DialOptions = {
     ...way,
@@ -219,7 +220,7 @@ export function createOutbound(o: OutboundOptions) {
   /** Ends it when it is one that may not be any more. */
   async function check({ target, address, end }: Connected): Promise<void> {
     const why = await refusedNow(policy, target, address)
-    if (why) end.abort(new Failed(refusalProblem[why], false))
+    if (why) end.abort(new Failed(problemOf(why), false))
   }
 
   async function connect(url: URL, target: Target, withSecret: boolean, end: AbortController): Promise<Socket> {
@@ -228,7 +229,7 @@ export function createOutbound(o: OutboundOptions) {
     const dialed = await dial(target, withSecret && !secure ? wayInClear : way).catch((e) => {
       throw e instanceof Failed ? e : new Failed('unreachable', false)
     })
-    if (typeof dialed === 'string') throw new Failed(refusalProblem[dialed], false)
+    if (typeof dialed === 'string') throw new Failed(problemOf(dialed), false)
     const { socket, address } = dialed
     // Until something listens, an error on it would end the process.
     socket.on('error', () => undefined)
@@ -308,7 +309,7 @@ export function createOutbound(o: OutboundOptions) {
   /** An address that no admin can open to it either: worth saying before it is ever tried. */
   function neverTo(target: Target): boolean {
     const why = policy.trusts(target) ? null : policy.byName(target)
-    return why === 'aina' || why === 'never'
+    return (why === 'aina' && reach.knowsAina()) || why === 'never'
   }
 
   return {

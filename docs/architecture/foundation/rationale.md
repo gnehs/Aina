@@ -660,8 +660,8 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 
 **補強容器和程式的隔離（隔離邊界總表 G3、G4、G5、G10）**
 
-590. **瀏覽器和終端機程式不知道 Aina 在哪裡，就不提供服務（`programs/config.ts` 的 `networkFrom`）。** 沒有 `AINA_ORIGIN`、或清單裡有一個網址看不懂時，當作一個都不知道，不是只用看得懂的那幾個。只擋一部分等於放行其他的，而且沒有人會發現。
-591. **`createReach` 記住的 Aina 網址只增不減，用 `learn` 加。** 從清單拿掉的網址，DNS 和反向代理可能還會指到 Aina 一陣子，所以程式重新啟動之前繼續擋。加了之後要 `recheck`，已經連上的才會斷。「有沒有通過檢查」每次都重新問，不在啟動時算好，所以之後才收到網址的程式也會開始提供服務。
+590. **瀏覽器和終端機程式不知道 Aina 在哪裡，就不提供服務（`programs/config.ts` 的 `everyOwnName`）。** 沒有 `AINA_ORIGIN`、或清單裡有一個網址看不懂時，當作一個都不知道，不是只用看得懂的那幾個。只擋一部分等於放行其他的，而且沒有人會發現。
+591. **`createReach` 記住的 Aina 網址只增不減，用 `learn` 加。** 從清單拿掉的網址，DNS 和反向代理可能還會指到 Aina 一陣子，所以程式重新啟動之前繼續擋。加了之後要 `recheck`，已經連上的才會斷。「有沒有通過檢查」每次都重新問，不在啟動時算好，所以之後才收到網址的程式也會開始提供服務，並在啟動紀錄再說一次。自動化和密鑰用同一個 `learn`：aina 自己的 `AINA_ORIGIN` 有一項讀不懂時，它們也不送出（`aina_unknown`），畫面存了新的網址也一樣，因為讀不懂的那個仍然不知道是哪裡。
 592. **`aina` 容器只加回 `CHOWN`、`DAC_OVERRIDE`、`SETGID`、`SETUID`。** 前兩個給 `docker-entrypoint.sh` 接手別人的資料夾，後兩個用來換成 `PUID:PGID`。`DAC_OVERRIDE` 不能省：root 沒有它就進不去別人 `0700` 的資料夾，`users/` 裡都是。換完使用者之後四項都沒有了，`no-new-privileges` 讓它拿不回來。`chown` 加了 `-h`：指令可以在工作資料夾放連結，沒有 `-h` 時 root 會把連結指到的檔案也送給 `PUID`。
 593. **`testing/docker.ts` 把 `compose.yaml` 的權限換成 `docker run` 的參數，遇到沒看過的鍵就失敗。** 測試的權限和使用者拿到的因此是同一份，之後加的鍵也一定要有人判斷。測試 VM 不一定有 compose 外掛，所以不呼叫 `docker compose`。環境變數也從 compose 來：少了 socket 的設定，`aina` 不會建立 `users/`，瀏覽器容器就掛不起來。
 594. **context 用 `tar --format=ustar` 送，不用 `Bun.Archive`。** `Bun.Archive` 不留執行權限，做出來的映像會說找不到 `docker-entrypoint.sh`。Mac 的 `tar` 預設用 pax 開頭，Docker 會把整包當成 Dockerfile。
@@ -749,7 +749,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 496. **開關由 aina 決定，不送給程式。** 關掉時 aina 斷開連線，兩個程式本來就會在斷線時收掉所有東西。終端機先逐一停止並寫下結束，再斷線。
 497. **`settings-env.test.ts` 掃原始碼，不靠人記得。** 它找程式、compose、Dockerfile 和 entrypoint 裡的環境變數名稱，不在 `core/settings.ts` 就失敗；整個 `process.env` 只准在進入點傳遞，其他地方拿到的是挑過的。
 498. **README 的表由程式產生。** `core/settings-doc.ts` 只組文字，寫檔在 `testing/settings-doc-cli.ts`，因為分層表不准根目錄多出檔案，`core` 也不能碰檔案系統。測試比對 README，忘了重新產生會失敗。
-499. **網路規則改了，正在送的請求也重新檢查。** `programs/dial.ts` 的 `refusedNow` 是唯一的判斷，瀏覽器和終端機的 proxy、`actions/outbound.ts`（自動化和密鑰）都用它。改 Aina 的網址或 DNS、關掉內網位址時，不再准的連線立刻中斷。啟動時就指定的例外（`allowPrivate`）照舊放行。
+499. **網路規則改了，正在送的請求也重新檢查。** `programs/dial.ts` 的 `refusedNow` 是唯一的判斷，瀏覽器和終端機的 proxy、`actions/outbound.ts`（自動化和密鑰）都用它。加了 Aina 的網址、改 DNS 或關掉內網位址時，不再准的連線立刻中斷。舊網址怎麼處理見第 591 條。啟動時就指定的例外（`allowPrivate`）照舊放行。
 500. **終端機關著時，刪除專案還是會連一次它的程式。** 工作資料夾是別的系統使用者的，只有它能刪。關掉的意思是不執行指令，而 `keep` 只刪資料夾；做完立刻斷線。沒有工作資料夾就不連。
 501. **`store/server-settings.ts` 的 `beside(programs)` 是管理員看到的那一份。** 「沒在畫面改過時是什麼」對瀏覽器和終端機的設定要問它們，對 aina 自己用的（例如自動化的 DNS）是 aina 的環境變數，所以有兩種看法，共用同一個 `over`。問不到是 `unknown`，不當成預設。
 502. **`programs/link.ts` 的連線要等對方回了招呼才算數。** `era` 每次 `rest()` 或 `stop()` 加一，還在路上的連線發現它變了就作廢，不會帶著舊設定進來。`serve.ts` 收完前一個 aina 的東西才聽下一個，所以關掉又立刻打開時第一個請求不會失敗。

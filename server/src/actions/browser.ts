@@ -290,7 +290,14 @@ export function createBrowser(deps: BrowserDeps) {
         if (desk.viewers.size) await loadTabs(desk)
         changed(desk)
       }
-    } else if (link.connected) await quietly(link.ask('configure', deps.told()))
+    } else if (link.connected) {
+      await quietly(link.ask('configure', deps.told()))
+      // Also whether it can still offer anything: told an address it cannot read, it does not.
+      const before = why
+      graphics = null
+      asked = 0
+      if ((await check()) !== before) for (const desk of desks.values()) changed(desk)
+    }
   }
 
   const running = () => [...desks.values()].filter((d) => d.running).length

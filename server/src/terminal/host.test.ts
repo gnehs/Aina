@@ -507,7 +507,7 @@ sys.exit(0 if ctypes.CDLL(None).ptrace(16, pid, 0, 0) == 0 else 1)`,
       )
     })
 
-    test('where Aina is moves with its settings, and stays closed there even when opened and listed', async () => {
+    test('told a new address of Aina’s, it closes that one too, opened and listed or not, and the old one stays closed', async () => {
       const there = `http://moved.test:${site.port}/x`
       const all: Rules = {
         sites: [`moved.test:${site.port}`],
@@ -519,7 +519,9 @@ sys.exit(0 if ctypes.CDLL(None).ptrace(16, pid, 0, 0) == 0 else 1)`,
       expect((await sh(A, get(`http://aina.test:3000/`), { sites: ['aina.test:3000'], opened: [] })).out).toContain(
         'Aina',
       )
-      await ask('configure', { set: {}, origins: '' })
+      // Taken off Aina's list, a name may go on leading to it.
+      await ask('configure', { set: {}, origins: 'http://elsewhere.test' })
+      expect((await sh(A, get(there), all)).out).toContain('Aina')
     })
 
     test('taking an address back cuts what is connected', async () => {

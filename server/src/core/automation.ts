@@ -51,6 +51,8 @@ export type SendProblem =
   | 'bad_url'
   /** This machine, Aina itself or an address no list can open. */
   | 'address_never'
+  /** One of Aina's own addresses cannot be read, so nothing could be kept away from it. */
+  | 'aina_unknown'
   | 'address_not_opened'
   | 'address_unknown'
   | 'unreachable'

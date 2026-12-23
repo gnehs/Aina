@@ -29,8 +29,11 @@ type Over = Partial<HostConfig> & {
   minFreeMb?: number
   sandbox?: Partial<Sandbox>
   env?: Env
+  /** What aina says as it connects. */
+  origins?: string
 }
-async function started({ limits, minFreeMb, env, sandbox: other, ...over }: Over = {}) {
+const elsewhere = 'http://192.0.2.77'
+async function started({ limits, minFreeMb, env, origins = elsewhere, sandbox: other, ...over }: Over = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aina-host-')))
   const workspaces = join(dir, 'workspaces')
   mkdirSync(workspaces)
@@ -97,8 +100,7 @@ async function started({ limits, minFreeMb, env, sandbox: other, ...over }: Over
   }
   const logged: string[] = []
   const host = await startHost(config, sandbox, (m) => logged.push(m))
-  /** Where Aina is. The program reaches nothing until it is told. */
-  const told = () => ({ set: {}, origins: 'http://192.0.2.77' })
+  const told = () => ({ set: {}, origins })
   const connected = () =>
     createLink({ socket: config.socket, ownSocket: '', workspaces: '', told, env: {} }, () => undefined)
   const link = connected()
@@ -141,10 +143,35 @@ test('without a passed check nothing is started, for nobody', async () => {
 })
 
 test('without an address of Aina’s nothing is started, for nobody', async () => {
-  const t = await started({ env: { AINA_ORIGIN: '' } })
+  const t = await started({ env: { AINA_ORIGIN: '' }, origins: '' })
   expect((await t.ask('hello', {})).value).toMatchObject({ problem: 'no_address' })
   await refusesAll(t)
   expect(t.opened).toEqual([])
+})
+
+test('told later where Aina is, it is offered from then on, and the log says so once', async () => {
+  const t = await started({ env: { AINA_ORIGIN: '' }, origins: '' })
+  const problemNow = async (origins: string) => {
+    await t.ask('configure', { set: {}, origins })
+    return (await t.ask('hello', {})).value.problem
+  }
+  const said = () => t.logged.map((l) => l.match(/ready|not offered, \w+/)?.[0])
+  expect(said()).toEqual(['not offered, no_address'])
+  expect(await problemNow(elsewhere)).toBeNull()
+  expect(await problemNow('http://192.0.2.78')).toBeNull()
+  expect(said()).toEqual(['not offered, no_address', 'ready'])
+  expect(await failure(t.begin(A, 'true'))).toBe('ok')
+  // One that cannot be read is not passed over, though the others can.
+  await t.ask('stop_project', { project: A })
+  expect(await problemNow(`${elsewhere},aina.test:3000`)).toBe('no_address')
+  await refusesAll(t)
+  expect(said().slice(2)).toEqual(['not offered, no_address'])
+})
+
+test('one address in its own settings that cannot be read, and what aina says does not make up for it', async () => {
+  const t = await started({ env: { AINA_ORIGIN: 'https://aina.test,nas:3000' } })
+  expect((await t.ask('hello', {})).value).toMatchObject({ problem: 'no_address' })
+  await refusesAll(t)
 })
 
 describe('commands at once', () => {

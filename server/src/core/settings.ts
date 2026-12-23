@@ -524,7 +524,7 @@ export function togetherWrong(
 export const startupSettings = {
   data: { env: ['AINA_DATA'], shown: true },
   ports: { env: ['PORT', 'AINA_PORT'], shown: true },
-  owner: { env: ['PUID', 'PGID'], shown: true },
+  owner: { env: ['PUID', 'PGID', 'UMASK'], shown: true },
   master_key: { env: ['AINA_MASTER_KEY_FILE', 'AINA_MASTER_KEY'], shown: true, secret: ['AINA_MASTER_KEY'] },
   sockets: {
     env: [

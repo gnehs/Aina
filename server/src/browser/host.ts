@@ -8,7 +8,8 @@ import { join, relative, resolve, sep } from 'node:path'
 import { cleanName } from '../core/filename'
 import type { OpenedAddress } from '../core/reach'
 import type { GivenSettings } from '../core/settings'
-import { nothingTold, type Told } from '../programs/config'
+import { text } from '../core/text'
+import { announcer, nothingTold, type Told } from '../programs/config'
 import { treeMemory } from '../programs/processes'
 import { createReach } from '../programs/reach'
 import { type Handlers, serveProgram } from '../programs/serve'
@@ -50,6 +51,13 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     allowPrivate: config.allowPrivate,
   })
   const problem = () => (reach.knowsAina() ? null : 'no_address')
+  const announce = announcer(log, () => {
+    if (!config.chromium) return 'browser program: no Chromium found'
+    const why = problem()
+    return why
+      ? `browser program: not offered, ${why} ${text.browser.notReady[why]}`
+      : `browser program ready: ${config.chromium}`
+  })
   const policy = reach.policy({ sites: () => null, opened: () => opened })
 
   const emit = <N extends EventName>(event: N, value: Events[N], body?: Uint8Array) => {
@@ -143,6 +151,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       live = config.read(told)
       if (live.graphics !== before.graphics) graphics = createGraphics(live.graphics, log)
       reach.learn(live.network.own)
+      announce()
       await Promise.all([...chromes.values()].map((c) => c.recheck()))
       return {}
     },
@@ -295,9 +304,9 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
   const minutely = setInterval(() => {
     for (const c of chromes.values()) void c.saveCookies()
   }, 60_000)
+  announce()
 
   return {
-    problem,
     whenDisconnected: server.whenDisconnected,
     async stop() {
       clearInterval(tick)

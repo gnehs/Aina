@@ -81,7 +81,7 @@ export type HookAnswer = { readonly status: 200 | 401 | 404 | 410 | 429 | 503; r
 
 /** Trying again would end the same way until somebody changes something. */
 const lasting: ReadonlySet<SendProblem> = new Set([
-  ...(['bad_url', 'address_never', 'address_not_opened', 'address_unknown', 'certificate'] as const),
+  ...(['bad_url', 'address_never', 'aina_unknown', 'address_not_opened', 'address_unknown', 'certificate'] as const),
   ...(['redirect_refused', 'too_many_redirects', 'needs_https'] as const),
 ])
 const harmlessTwice: ReadonlySet<CallMethod> = new Set(['GET', 'HEAD', 'PUT', 'DELETE'])

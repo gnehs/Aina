@@ -30,6 +30,15 @@ const outbound = (dns: Record<string, string>, more: Partial<Parameters<typeof c
     ...more,
   })
 
+test('not knowing every address of Aina’s, nothing goes out, and it says why', async () => {
+  const { send, learn } = outbound({}, { own: [] })
+  expect(await send(get('https://example.com/'))).toMatchObject({ problem: 'aina_unknown', reached: false })
+  learn([{ host: 'aina.example.com', port: 443 }])
+  expect(await send(get('https://aina.example.com/'))).toMatchObject({ problem: 'address_never' })
+  learn([])
+  expect(await send(get('https://example.com/'))).toMatchObject({ problem: 'aina_unknown', reached: false })
+})
+
 test('this machine, the network inside, cloud metadata and aina itself are out of reach, by address and by name', async () => {
   const { send } = outbound({
     'local.example.com': '127.0.0.1',
