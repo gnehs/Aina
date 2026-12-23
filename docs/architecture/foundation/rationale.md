@@ -552,7 +552,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 300. **申請在記憶體，經過 `ConnectDesk` 給動作用（`auth/connect.ts`、`core/connect.ts`）。** 不用登入就能申請，所以不值得寫資料庫。動作不能 import `auth/`，和 `CredentialOps` 一樣由 `app.ts` 傳入。`ConnectDesk` 不提 token 怎麼交出去，授權碼的流程可以用同一個。
 301. **token 在 Agent 來拿時才產生，不在核准時。** 核准時產生就要在記憶體放明文，沒人來拿時還要撤銷。同一個申請問第二次就撤銷第一把：分不出是回應遺失，還是別人先拿走了。
 302. **`/api/connect` 和 `/api/connect/token` 不帶 `Origin` 也收。** 這是 Origin 規則的第三個例外（前兩個是帶 `Authorization` 和一次性上傳網址）。那裡不讀也不設 cookie，所以別的網站借不到登入狀態；帶了 `Origin` 就照規則檢查。`http.test.ts` 把兩個位址寫死，新增的寫入位址不會跟著放行。
-303. **`letAgentIn` 只寫 aina.db，搬紀錄由呼叫的人做。** `drainEvents` 不能在還沒結束的交易裡跑，而核准把好幾個授權放在一個交易。瀏覽器的 `letIn` 是 `setAllowed` 同步的那一半，理由相同；`addBrowserLog` 因此改用會加入現有交易的 `transaction`。
+303. 拿掉了：`letAgentIn` 和瀏覽器的 `letIn` 隨逐一授權一起消失（決定 41）。
 304. **Agent 的名稱改用 `AgentNameSchema`，比標題嚴格。** 名稱現在可能來自不認得的 Agent，手動建立和改名也用同一條規則。以前存的名稱不動。emoji 裡的連接符號照收，其他看不見的字元都退回。
 305. **IPv6 的來源以 /64 計。** 一般網路一次就分到一個 /64，照單一位址算等於沒有限制。只用在連接申請，登入的限制沒有改。
 306. **`verify-connect.ts` 的伺服器用可以撥快的時鐘（`web/scripts/clock.ts`）。** 過期要十分鐘，產品裡不加只給測試用的設定。

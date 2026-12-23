@@ -108,7 +108,7 @@ Agent 的分頁 ─ Fetch 攔下 ─ 瀏覽器程式 ─ unix socket ─ aina：
 ```
 
 - **proxy 的規則不變。** 攔不到的（例如 WebSocket）一律還是 403，這是最後一道。使用者的分頁和一般分頁打開 APP 的網址，仍然被拒絕。
-- **身分是「Rakazo，透過行程地圖」。** 權限是 Agent 的授權、APP 的上限「使用」和 `aina.json` 宣告的節點取交集，每個請求重新計算。撤銷 token 或 Agent、收回瀏覽器權限、降低角色、移出專案後，下一個請求就失敗，樣子都一樣。
+- **身分是「Rakazo，透過行程地圖」。** 權限是 Agent 在專案的權限（決定 41）、APP 的上限「使用」和 `aina.json` 宣告的節點取交集，每個請求重新計算。撤銷 token 或 Agent、收回瀏覽器權限、降低角色、移出專案後，下一個請求就失敗，樣子都一樣。
 - **每個分頁一張票。** 打開時 Aina 記下這個分頁屬於哪個 Agent、哪個 APP、哪一版，只把一個隨機編號交給瀏覽器程式。請求帶回來的只有編號，誰在問、`Host` 是什麼都由 Aina 自己的紀錄決定。票只對那個人的那個瀏覽器有效，只放記憶體，Aina 重開就全部失效。
 - **一個分頁只能是一種。** 測 APP 的分頁不能換到別的網址，一般分頁也不能變成測 APP 的分頁，從它開出去的分頁會關掉。每個這種分頁有自己的 browser context，沒有任何 cookie，存的東西也不和別的分頁共用。
 - 交給 Aina 的標頭只有 `accept`、`authorization`、`content-type`、`origin`、`range`、`if-range`。`authorization` 是 Aina 發給這一頁的 token。`sec-fetch-*` 不送：Aina 看到它會回外框頁，而這裡沒有外框，分頁直接就是 APP 那一頁，Agent 才讀得到。
@@ -121,7 +121,7 @@ Agent 的分頁 ─ Fetch 攔下 ─ 瀏覽器程式 ─ unix socket ─ aina：
 - APP 的 CSP 和其他標頭照送，測到的才和真的一樣。
 - 測試時的錯誤不放進 APP 節點的「執行時的錯誤」。那份清單是人遇到的，而且接手時錯誤裡可能有人打的字。Agent 從主控台看。
 
-- **預設仍然是關的。** 以前沒設 `AINA_APP_ORIGIN` 就打不開，現在 APP 不用設定，所以只剩一道門：主人在專案裡允許這個 Agent 用瀏覽器。沒有允許時打不開，回應和 APP 不存在時相同；收回之後，已經開著的分頁下一個請求就失敗。Agent 直接打 Aina 的網址，不管是不是 `/app/`，一律被 proxy 擋住。
+- **預設開啟（決定 41 改的，以前是關的）。** 以前沒設 `AINA_APP_ORIGIN` 就打不開，現在 APP 不用設定，所以只剩一道門：主人沒有關掉它的瀏覽器，而且它在這個專案可以寫入。不符合時打不開，回應和 APP 不存在時相同；收回之後，已經開著的分頁下一個請求就失敗。Agent 直接打 Aina 的網址，不管是不是 `/app/`，一律被 proxy 擋住。
 
 ### 暫停和接手
 
@@ -168,7 +168,7 @@ Agent 的分頁 ─ Fetch 攔下 ─ 瀏覽器程式 ─ unix socket ─ aina：
 | 票不能拿到別人的瀏覽器用 | a ticket is good for its own browser only |
 | 上線版的票開不了預覽版，反過來和換一個預覽版也不行 | a tab is for one address、`core/app-tab.test.ts` |
 | 分頁裡的 token 和網址在 HTTP 上和別的分頁沒有用，人的在分頁裡也沒有用 | what a tab’s page was given is worth nothing |
-| 主人沒有允許用瀏覽器，就打不開 | an agent whose owner turned its browser off opens no app |
+| 主人關掉了它的瀏覽器，就打不開 | an agent whose owner turned its browser off opens no app |
 | 沒宣告的節點、預覽的寫入，和人被退回的一字不差，沒有標題 | what a page may not do is refused with the same words |
 | 不給 Agent 看的節點不存在 | a node hidden from agents |
 | 接手時打的字、下載、寫入，交還後什麼都不剩 | what a person types while in control is gone |
