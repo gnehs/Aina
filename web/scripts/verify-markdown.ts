@@ -1,0 +1,463 @@
+/**
+ * The Markdown editor in headless Chromium against a real server (decision 47). A doc written in the
+ * doc editor is opened as Markdown and left alone: nothing is saved. Typing shows in the preview and is
+ * saved, Chinese through an input method included; HTML stays words. Someone else changes another block
+ * while the person types, then the same one: the typing stays, and the clash is the usual one. The text
+ * is there after switching back, after leaving at once and after a reload. A table takes no column width
+ * by dragging. When someone else saves, the cursor stays in its item or on its empty line. A paragraph with
+ * an address takes one more letter and nothing else, and a line that begins with a date is saved from both
+ * editors. Undo still works after someone else saved. Saving a long doc does not restyle the whole page, and a
+ * change by someone else at both ends of it does not stop the typing.
+ * A doc that can only be read offers no Markdown. Desktop and phone, light and dark.
+ *
+ * Screenshots go to web/out/markdown/, the chosen ones to docs/decisions/assets/markdown-*.png.
+ *
+ *   VERIFY_PORT=9400 bun web/scripts/verify-markdown.ts
+ */
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { chromium, type Page } from 'playwright'
+import {
+  assert,
+  call,
+  checkIconsOpaque,
+  checkNoOverflow,
+  createScript,
+  removeSamples,
+  setupLink,
+  startServer,
+  stopServer,
+} from './harness'
+
+const PORT = Number(process.env.VERIFY_PORT ?? 3952)
+const BASE = `http://localhost:${PORT}`
+
+const { step, open, shot, finish } = createScript({
+  name: 'markdown',
+  expected: /Failed to load resource: the server responded with a status of 409/,
+  pictures: { desktop: 'markdown-editor', 'mobile-dark': 'markdown-mobile-dark' },
+})
+
+const dataDir = mkdtempSync(join(tmpdir(), 'aina-verify-markdown-'))
+const server = startServer(dataDir, PORT, {})
+process.on('exit', () => server.proc.kill())
+const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
+const ann = await open(browser)
+const page = ann.page
+let projectId = ''
+let nodeId = ''
+let url = ''
+let saves = 0
+page.on('request', (r) => {
+  if (r.url().endsWith('/api/actions/doc.put_blocks')) saves++
+})
+
+type Read = { basis: number; markdown: string; blocks: { id: string; start: number; end: number }[] }
+const read = () => call<Read>(page, 'doc.read', { projectId, nodeId })
+const source = (p: Page) => p.getByRole('textbox', { name: 'Markdown 原文' })
+const toggle = (p: Page) => p.getByRole('button', { name: 'Markdown', exact: true })
+const preview = (p: Page) => p.getByRole('region', { name: '預覽' })
+
+async function until(check: () => Promise<boolean>, what: string) {
+  const end = Date.now() + 15000
+  while (!(await check())) {
+    assert(Date.now() < end, what)
+    await page.waitForTimeout(150)
+  }
+}
+const stored = (words: string) => until(async () => (await read()).markdown.includes(words), `saved: ${words}`)
+
+/** Puts the cursor at the end of the line that holds `words`. */
+const caretAfter = (words: string) =>
+  source(page).evaluate((el, w) => {
+    const box = el as HTMLTextAreaElement
+    const found = box.value.indexOf(w)
+    if (found < 0) throw new Error(`not in the source: ${w}`)
+    const end = box.value.indexOf('\n', found)
+    box.focus()
+    box.setSelectionRange(...([0, 1].map(() => (end < 0 ? box.value.length : end)) as [number, number]))
+  }, words)
+
+/** What another person, or an agent, does to one block. */
+async function otherChanges(words: string, markdown: string) {
+  const r = await read()
+  const b = r.blocks.find((x) => r.markdown.slice(x.start, x.end).includes(words))
+  assert(b, `no block with ${words}`)
+  await call(page, 'doc.replace_block', { projectId, nodeId, basis: r.basis, blockId: b.id, markdown })
+}
+
+await step(page, '建立一份文件，在原本的編輯器打字', async () => {
+  await page.goto(await setupLink(server))
+  await page.locator('input[name="username"]').fill('ann')
+  await page.locator('input[name="displayName"]').fill('小安')
+  await page.getByRole('button', { name: '建立並登入' }).click()
+  await removeSamples(page)
+  projectId = (await call<{ id: string }>(page, 'projects.create', { name: '京都旅行' })).id
+  const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
+  nodeId = (
+    await call<{ id: string }>(page, 'tree.create_node', {
+      projectId,
+      basis,
+      parentId: null,
+      kind: 'doc',
+      title: '行程',
+    })
+  ).id
+  url = `${BASE}/p/${projectId}/n/${nodeId}`
+  await page.goto(url)
+  await page.locator('.doc-editor .bn-editor').click()
+  const k = page.keyboard
+  await k.type('## 第一天')
+  await k.press('Enter')
+  await k.type('早上去伏見稻荷。  ')
+  await k.press('Enter')
+  await k.type('- 帶水')
+  await k.press('Enter')
+  await k.type('帶傘')
+  await k.press('Enter')
+  await k.press('Enter')
+  await k.type('/table')
+  await page.locator('.bn-suggestion-menu-item').first().waitFor()
+  await k.press('Enter')
+  for (const cell of ['地點', '時間', '清水寺', '下午']) {
+    await k.type(cell)
+    await k.press('Tab')
+  }
+  await stored('清水寺')
+})
+
+await step(page, '表格拖不出欄寬，選單沒有顏色和欄標題', async () => {
+  const cell = page.locator('.doc-editor :is(td, th)').first()
+  const box = await cell.boundingBox()
+  assert(box, 'no table cell')
+  await page.mouse.move(box.x + box.width - 1, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width + 90, box.y + box.height / 2, { steps: 6 })
+  await page.mouse.up()
+  const after = await cell.boundingBox()
+  assert(after && Math.abs(after.width - box.width) < 2, `the column changed width: ${box.width} to ${after?.width}`)
+  assert((await page.locator('.column-resize-handle').count()) === 0, 'a resize handle is drawn')
+  await cell.hover()
+  await page.locator('.bn-side-menu [draggable="true"]').click()
+  const menu = page.getByRole('menu')
+  await menu.getByRole('menuitem', { name: '刪除' }).waitFor()
+  const said = await menu.innerText()
+  assert(!/顏色|欄標題/.test(said), `the menu offers ${said}`)
+  await page.keyboard.press('Escape')
+  await page.locator('.bn-table-handle').first().click()
+  const row = await page.getByRole('menu').innerText()
+  assert(row.includes('列標題') && !/顏色|欄標題/.test(row), `the row menu offers ${row}`)
+  await page.keyboard.press('Escape')
+})
+
+await step(page, '切到 Markdown：不改就不存，內容和原本一樣', async () => {
+  await page.locator('.save-status [data-state="saved"]').waitFor()
+  const before = await read()
+  const count = saves
+  await toggle(page).click()
+  await source(page).waitFor()
+  const value = await source(page).inputValue()
+  assert(value.includes('## 第一天') && value.includes('* 帶水\n* 帶傘'), `source: ${value}`)
+  await preview(page).locator('table').waitFor()
+  await page.waitForTimeout(1500)
+  assert(saves === count, 'opening it saved something')
+  assert((await read()).basis === before.basis, 'the doc changed')
+})
+
+await step(page, '打字：預覽跟著變、自動存檔，中文輸入法不掉字，HTML 只是文字', async () => {
+  await caretAfter('伏見稻荷')
+  const cdp = ann.cdp
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  for (const text of ['ㄨ', '午ㄘㄢ', '午餐吃']) {
+    await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+  }
+  await page.waitForTimeout(1200)
+  await cdp.send('Input.insertText', { text: '午餐吃烏龍麵。' })
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('<img src=x onerror=alert(1)> 和 List<int>')
+  await preview(page).getByText('List<int>').waitFor()
+  assert((await preview(page).locator('img[src="x"]').count()) === 0, 'the HTML became an element')
+  await stored('午餐吃烏龍麵。')
+  await stored('List\\<int>')
+  await shot(page, 'desktop')
+  assert((await checkIconsOpaque(page)).length === 0, 'an icon is translucent')
+})
+
+await step(page, '別人改了另一段：打到一半的字留著，兩邊都在', async () => {
+  await caretAfter('午餐')
+  await page.keyboard.type(' 還要排隊')
+  await otherChanges('第一天', '## 第一天（改）')
+  await until(async () => (await source(page).inputValue()).includes('## 第一天（改）'), 'the change shows')
+  await page.keyboard.type('很久')
+  await stored('午餐吃烏龍麵。 還要排隊很久')
+  assert((await read()).markdown.includes('## 第一天（改）'), 'their change was lost')
+  assert((await source(page).inputValue()).includes('還要排隊很久'), 'the typing was lost')
+})
+
+await step(page, '組字中途別人改了另一段：原文不動，組完兩邊都在', async () => {
+  await caretAfter('午餐')
+  await ann.cdp.send('Input.imeSetComposition', { text: 'ㄓㄣ', selectionStart: 2, selectionEnd: 2 })
+  await otherChanges('伏見', '早上改去嵐山。')
+  await page.waitForTimeout(4500)
+  assert(!(await source(page).inputValue()).includes('嵐山'), 'the source was written during composition')
+  await ann.cdp.send('Input.insertText', { text: '真的' })
+  await until(async () => (await source(page).inputValue()).includes('嵐山'), 'the change shows afterwards')
+  await stored('很久真的')
+  assert((await read()).markdown.includes('嵐山'), 'their change was lost')
+})
+
+await step(page, '別人改了同一段：出現衝突卡片，可以選', async () => {
+  await caretAfter('午餐')
+  await page.keyboard.type('，好吃')
+  await otherChanges('午餐', '午餐改吃拉麵。')
+  await page.locator('.doc-clash').waitFor({ timeout: 15000 })
+  assert((await source(page).inputValue()).includes('好吃'), 'the typing was replaced')
+  await shot(page, 'clash')
+  await page.getByRole('button', { name: '保留我的' }).click()
+  await stored('，好吃')
+})
+
+await step(page, '打完馬上切回編輯器、離開、重新整理，內容都在', async () => {
+  await caretAfter('好吃')
+  await page.keyboard.type('！')
+  await toggle(page).click()
+  await page.locator('.doc > .doc-editor').getByText('好吃！').waitFor()
+  await toggle(page).click()
+  await caretAfter('好吃')
+  await page.keyboard.type('下次再來')
+  await page.goto(`${BASE}/`)
+  await stored('好吃！下次再來')
+  await page.goto(url)
+  await source(page).waitFor()
+  assert((await source(page).inputValue()).includes('下次再來'), 'not there after coming back')
+  await preview(page).getByText('下次再來').waitFor()
+})
+
+await step(page, '在 Markdown 裡貼圖片：上傳後變成圖片語法，預覽看得到', async () => {
+  await caretAfter('下次再來')
+  await source(page).evaluate(async (el) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 40
+    canvas.getContext('2d')?.fillRect(0, 0, 40, 40)
+    const png = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'))
+    const data = new DataTransfer()
+    data.items.add(new File([png as Blob], 'dot.png', { type: 'image/png' }))
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  await until(async () => (await source(page).inputValue()).includes('](aina://file/'), 'no image in the source')
+  await preview(page).locator('img[src*="/content"], img[src^="blob:"]').first().waitFor()
+  await stored('](aina://file/')
+})
+
+/** Opens a new doc as Markdown, with this text typed in and saved. */
+async function newDoc(title: string, markdown: string) {
+  const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
+  const made = { projectId, basis, parentId: null, kind: 'doc', title }
+  nodeId = (await call<{ id: string }>(page, 'tree.create_node', made)).id
+  await page.goto(`${BASE}/p/${projectId}/n/${nodeId}`)
+  await source(page).click()
+  await source(page).fill(markdown)
+  await stored(markdown.split('\n').at(-1) ?? '')
+  await page.locator('.save-status [data-state="saved"]').waitFor()
+}
+const value = () => source(page).inputValue()
+/** Waits until a change made elsewhere is in the box. */
+const shows = (words: string) => until(async () => (await value()).includes(words), `it shows: ${words}`)
+
+await step(page, '別人存檔時游標留在原地：清單第三項、兩段中間的空行、文件最後的空行', async () => {
+  await newDoc('清單', '* 一\n* 二\n* 三')
+  await caretAfter('三')
+  await page.keyboard.type(' pack the ')
+  await stored('三 pack the')
+  await otherChanges('一', '* 別人把第一項改得很長')
+  await shows('別人把第一項改得很長')
+  await page.keyboard.type('bag')
+  await stored('* 三 pack the bag')
+  assert((await value()) === '* 別人把第一項改得很長\n* 二\n* 三 pack the bag', `source: ${await value()}`)
+
+  await newDoc('段落', '第一段\n\n第二段')
+  await caretAfter('第二段')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await otherChanges('第一段', '第一段改過了')
+  await shows('第一段改過了')
+  await page.keyboard.type('最後一段')
+  await stored('第一段改過了\n\n第二段\n\n最後一段')
+
+  await caretAfter('第一段')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await otherChanges('第一段', '又改了一次')
+  await shows('又改了一次')
+  await page.keyboard.type('夾在中間')
+  await stored('又改了一次\n\n夾在中間\n\n第二段\n\n最後一段')
+})
+
+await step(page, '有網址的段落改一個字，只多那個字；存不下的寫法說得出是哪裡', async () => {
+  await newDoc('網址', '**重點** 看 https://a.b/x\n第二行 *斜*\n\n<https://a.b/x>，說明')
+  for (const word of ['甲', '乙']) {
+    await page.goto(`${BASE}/`)
+    await page.goto(`${BASE}/p/${projectId}/n/${nodeId}`)
+    await caretAfter('第二行')
+    await page.keyboard.type(word)
+    await caretAfter('說明')
+    await page.keyboard.type(word)
+    await stored(`說明${word === '甲' ? '甲' : '甲乙'}`)
+  }
+  assert(
+    (await read()).markdown === '**重點** 看 https://a.b/x  \n第二行 *斜*甲乙\n\n<https://a.b/x>，說明甲乙\n',
+    `stored: ${(await read()).markdown}`,
+  )
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('見 [`foo()`](https://a.b/y)')
+  const note = page.locator('.doc-preview-note')
+  await note.waitFor()
+  assert(/`foo\(\)`.*連結文字不能是行內程式碼/.test(await note.innerText()), `the note: ${await note.innerText()}`)
+})
+
+await step(page, '別人存檔之後 ⌘Z 還能用：先退回他的修改，再退回自己打的字，重做也行', async () => {
+  await newDoc('復原', '第一段\n\n第二段')
+  await caretAfter('第二段')
+  await page.keyboard.type('👍')
+  await stored('第二段👍')
+  await otherChanges('第一段', '第一段改過了')
+  await shows('第一段改過了')
+  await page.keyboard.type('好')
+  const steps = ['第一段改過了\n\n第二段👍', '第一段\n\n第二段👍', '第一段\n\n第二段']
+  for (const words of steps) {
+    await page.keyboard.press('ControlOrMeta+z')
+    assert((await value()) === words, `after undo: ${await value()}`)
+  }
+  for (const words of [...steps.toReversed().slice(1), '第一段改過了\n\n第二段👍好']) {
+    await page.keyboard.press('ControlOrMeta+Shift+z')
+    assert((await value()) === words, `after redo: ${await value()}`)
+  }
+  await stored('第一段改過了\n\n第二段👍好')
+})
+
+await step(page, '長文件存檔時不重算整頁的樣式，兩種編輯器都是', async () => {
+  const long = Array.from({ length: 700 }, (_, i) => `第 ${i} 段，早上去走走，下午喝茶。`).join('\n\n')
+  await newDoc('長文件', `${long}\n\n最後`)
+  /** Seconds the browser has spent on styles since the page opened. */
+  const styles = async () => {
+    const { metrics } = await ann.cdp.send('Performance.getMetrics')
+    return metrics.find((m) => m.name === 'RecalcStyleDuration')?.value ?? 0
+  }
+  await ann.cdp.send('Performance.enable')
+  for (const kind of ['markdown', 'doc'] as const) {
+    if (kind === 'doc') {
+      await toggle(page).click()
+      await page.locator('.doc > .doc-editor .bn-block-content').last().click()
+      await page.keyboard.press('End')
+    }
+    let spent = 0
+    for (const letter of 'abcdef') {
+      await page.keyboard.type(letter)
+      await page.waitForTimeout(300)
+      const before = await styles()
+      await stored(`${kind === 'doc' ? 'abcdef' : ''}${'abcdef'.slice(0, 'abcdef'.indexOf(letter) + 1)}`)
+      await page.locator('.save-status [data-state="saved"]').waitFor()
+      spent += (await styles()) - before
+    }
+    console.log(`  styles while saving six times (${kind}): ${Math.round(spent * 1000)} ms`)
+    assert(spent < 0.1, `${kind}: ${spent} s of styles while saving six times`)
+  }
+  await toggle(page).click()
+  await source(page).waitFor()
+})
+
+await step(page, '長文件裡別人一次改了頭尾兩段：不卡住，⌘Z 還能用', async () => {
+  await caretAfter('最後')
+  await page.keyboard.type('鱻')
+  await stored('鱻')
+  const { blocks } = await call<{ blocks: { id: string; content: string }[] }>(page, 'doc.blocks', {
+    projectId,
+    nodeId,
+  })
+  const ends = [blocks[0], blocks.at(-2)].map((b, i) => {
+    assert(b, 'no block')
+    const content = [{ type: 'text', text: `別人改了${i ? '尾' : '頭'}`, styles: {} }]
+    return { blockId: b.id, content: JSON.stringify({ ...JSON.parse(b.content), content }) }
+  })
+  const before = await value()
+  await page.evaluate(() => {
+    const w = window as unknown as { longest: number }
+    w.longest = 0
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) w.longest = Math.max(w.longest, e.duration)
+    }).observe({ entryTypes: ['longtask'] })
+  })
+  await call(page, 'doc.put_blocks', { projectId, nodeId, basis: (await read()).basis, puts: ends, deletes: [] })
+  await shows('別人改了頭')
+  await shows('別人改了尾')
+  await page.waitForTimeout(500)
+  const longest = await page.evaluate(() => (window as unknown as { longest: number }).longest)
+  console.log(`  longest task when both ends change: ${Math.round(longest)} ms`)
+  assert(longest < 300, `the page stood still for ${longest} ms`)
+  await page.keyboard.press('ControlOrMeta+z')
+  await page.keyboard.press('ControlOrMeta+z')
+  assert((await value()) === before, 'undo did not take both places back')
+  await page.keyboard.press('ControlOrMeta+z')
+  assert(!(await value()).includes('鱻'), 'undo did not reach what was typed')
+  await until(async () => !(await read()).markdown.includes('別人改了'), 'the undone text is saved')
+})
+
+await step(page, '日期開頭的一行照樣存檔，兩種編輯器都是', async () => {
+  await newDoc('日期', '20261224. 聖誕夜\n\n前面')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('後面')
+  await stored('後面')
+  await toggle(page).click()
+  const line = page.locator('.doc > .doc-editor .bn-block-content').last()
+  await line.click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('20261225. 聖誕節')
+  await stored('20261225\\. 聖誕節')
+  await page.keyboard.type('快樂')
+  await stored('20261224\\. 聖誕夜\n\n前面\n\n後面\n\n20261225\\. 聖誕節快樂')
+  await toggle(page).click()
+  await source(page).waitFor()
+})
+
+await step(page, '手機和深色：兩個分頁切換', async () => {
+  const state = await ann.context.storageState()
+  for (const [name, opts] of [
+    ['mobile', { mobile: true }],
+    ['mobile-dark', { mobile: true, dark: true }],
+    ['desktop-dark', { dark: true }],
+  ] as const) {
+    const other = await open(browser, { ...opts, state })
+    // The choice comes with what this browser remembers.
+    await other.page.goto(url)
+    await source(other.page).waitFor()
+    await checkNoOverflow(other.page, '.doc')
+    await shot(other.page, name)
+    if ('mobile' in opts) {
+      assert(!(await preview(other.page).isVisible()), 'both panes show on a phone')
+      await other.page.getByRole('button', { name: '預覽' }).click()
+      await preview(other.page).getByText('下次再來').waitFor()
+      assert(!(await source(other.page).isVisible()), 'the source stays beside the preview')
+      await shot(other.page, `${name}-preview`)
+    }
+    await other.context.close()
+  }
+})
+
+await step(page, '只能讀的文件沒有 Markdown', async () => {
+  await call(page, 'projects.retire', { projectId })
+  await page.goto(url)
+  await page.locator('.doc-editor .bn-editor').waitFor()
+  assert((await toggle(page).count()) === 0, 'a doc that cannot be edited offers Markdown')
+  assert((await source(page).count()) === 0, 'it shows the source')
+})
+
+await browser.close()
+await stopServer(server)
+rmSync(dataDir, { recursive: true, force: true })
+finish()
