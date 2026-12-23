@@ -17,26 +17,17 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { startProxy } from '../programs/proxy'
 import { answerAt } from './dev'
+import { createFamily, type Family, type Seen } from './macos-family'
 import { profile } from './macos-profile'
 import type { Problem } from './protocol'
-import {
-  commonEnv,
-  familyOf,
-  folderKb,
-  kitTools,
-  linkKit,
-  type OwnProcess,
-  type Place,
-  type Sandbox,
-  signal,
-} from './sandbox'
+import { commonEnv, folderKb, kitTools, linkKit, type Place, type Sandbox, signal } from './sandbox'
 
 const path = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
 
-/** `born` tells a process from a later one with the same number. */
-type Seen = OwnProcess & { readonly born: string }
 export function everyone(): Seen[] {
-  const lines = Bun.spawnSync(['/bin/ps', '-axo', 'pid=,ppid=,pgid=,rss=,lstart=']).stdout.toString().trim().split('\n')
+  // When a process began is told in the time of the zone, and this Mac may move to another one meanwhile.
+  const ps = Bun.spawnSync(['/bin/ps', '-axo', 'pid=,ppid=,pgid=,rss=,lstart='], { env: { TZ: 'UTC', LC_ALL: 'C' } })
+  const lines = ps.stdout.toString().trim().split('\n')
   return lines.map((l) => {
     const [pid = 0, parent = 0, session = 0, memoryKb = 0, ...born] = l.trim().split(/\s+/)
     return {
@@ -115,11 +106,9 @@ export function createMacos(opts: {
   /** Added to the profile, to try what happens when it no longer holds. */
   readonly moreRules?: string
 }): Sandbox {
-  /** Every process ever seen below this program, while it lives: one that left its parent is still known. */
-  const known = new Map<string, Map<number, string>>()
-  /** The first process of each command. */
   let opens = 0
-  const roots = new Map<string, Set<number>>()
+  /** What runs in each project that is open. */
+  const families = new Map<string, Family>()
   const developer = existsSync('/usr/bin/xcode-select')
     ? Bun.spawnSync(['/usr/bin/xcode-select', '-p'], { stderr: 'ignore' }).stdout.toString().trim()
     : ''
@@ -154,25 +143,17 @@ export function createMacos(opts: {
     ...argv,
   ]
 
-  function membersOf(project: string): Seen[] {
-    const all = everyone()
-    const mine = known.get(project) ?? new Map<number, string>()
-    const alive = all.filter((p) => mine.get(p.pid) === p.born)
-    const start = new Set([...alive.map((p) => p.pid), ...(roots.get(project) ?? [])])
-    const family = new Set(familyOf(start, all).map((p) => p.pid))
-    const found = all.filter((p) => family.has(p.pid) && p.pid !== process.pid)
-    known.set(project, new Map(found.map((p) => [p.pid, p.born])))
-    return found
-  }
   /** Whether nothing of the project is left. */
   async function end(project: string): Promise<boolean> {
+    const family = families.get(project)
+    if (!family) return true
     for (let i = 0; i < 40; i++) {
-      const left = membersOf(project)
+      const left = family.members()
       if (!left.length) return true
       for (const p of left) signal(p.pid, 'SIGKILL')
       await Bun.sleep(25)
     }
-    const left = membersOf(project)
+    const left = family.members()
     if (left.length) opts.log(`terminal ${project}: still runs ${left.map((p) => p.pid).join(', ')}`)
     return left.length === 0
   }
@@ -232,8 +213,8 @@ export function createMacos(opts: {
       const run = join(realpathSync(opts.runtime), project)
       mkdirSync(run, { recursive: true, mode: 0o700 })
       const proxy = await startProxy(exit)
-      const mine = new Set<number>()
-      roots.set(project, mine)
+      const family = createFamily(everyone)
+      families.set(project, family)
       // A short name: the path of a socket has 103 bytes to fit in.
       const dev = { socket: join(realpathSync(opts.runtime), `dev${++opens}`), port: await freePort() }
       let checked = { at: Number.NEGATIVE_INFINITY, pids: [] as number[] }
@@ -241,7 +222,7 @@ export function createMacos(opts: {
         // Every project and everything else on this Mac shares its ports, so whose server this is gets asked.
         if (performance.now() - checked.at > 1000 || !checked.pids.every(isAlive)) {
           const pids = listenersAt(dev.port)
-          const own = new Set(membersOf(project).map((p) => p.pid))
+          const own = new Set(family.members().map((p) => p.pid))
           if (!pids.length || !pids.every((pid) => own.has(pid))) return null
           checked = { at: performance.now(), pids }
         }
@@ -263,22 +244,21 @@ export function createMacos(opts: {
           return { argv: inside(home, proxy.port, argv), ...within }
         },
         diskKb: () => folderKb('/usr/bin/du', home, { cwd: '/', env: {} }),
-        started: ({ pid }) => mine.add(pid),
+        started: family.started,
         script(name, text) {
           const file = join(run, name)
           writeFileSync(file, text, { mode: 0o600 })
           return file
         },
         dropScript: (name) => rmSync(join(run, name), { force: true }),
-        processes: () => membersOf(project),
+        processes: family.members,
         keeper: () => null,
         recheck: () => proxy.recheck(),
         async close() {
           await end(project)
           shutDev()
           proxy.stop()
-          known.delete(project)
-          roots.delete(project)
+          families.delete(project)
           rmSync(run, { recursive: true, force: true })
         },
       }
@@ -292,7 +272,7 @@ export function createMacos(opts: {
     },
 
     kill() {
-      for (const project of roots.keys()) for (const p of membersOf(project)) signal(p.pid, 'SIGKILL')
+      for (const family of families.values()) for (const p of family.members()) signal(p.pid, 'SIGKILL')
     },
   }
 }

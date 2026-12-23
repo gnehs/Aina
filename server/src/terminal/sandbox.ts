@@ -110,7 +110,7 @@ export function linkKit(workspaces: string, kit: string | null) {
 }
 
 /** Everything `roots` started: by who started whom, and by session for what was left behind. */
-export function familyOf(roots: ReadonlySet<number>, all: readonly OwnProcess[]): OwnProcess[] {
+export function familyOf<P extends OwnProcess>(roots: ReadonlySet<number>, all: readonly P[]): P[] {
   const members = new Set(roots)
   let size = 0
   while (size !== members.size) {

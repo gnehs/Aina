@@ -36,25 +36,22 @@ async function opened() {
   return { place, pids: () => place.processes().map((p) => p.pid) }
 }
 
-test.failing.skipIf(!able)(
-  'who has the number of a command that ended is left alone when the project ends',
-  async () => {
-    const { place, pids } = await opened()
-    const other = Bun.spawn(['/bin/bash', '-c', 'sleep 60 & echo $!; wait'], { detached: true, stdout: 'pipe' })
-    stops.push(() => other.signalCode ?? process.kill(-other.pid, 'SIGKILL'))
-    const { value } = await other.stdout.getReader().read()
-    const child = Number(Buffer.from(value ?? []).toString())
-    // To the place, this was one of its commands. It ended, and the number went to someone else.
-    place.started({ pid: other.pid, exited: Promise.resolve(0) })
-    await Bun.sleep(0)
-    const seen = pids().filter((pid) => pid === other.pid || pid === child)
-    await place.close()
-    await Bun.sleep(50)
-    expect({ seen, alive: [alive(other.pid), alive(child)] }).toEqual({ seen: [], alive: [true, true] })
-  },
-)
+test.skipIf(!able)('who has the number of a command that ended is left alone when the project ends', async () => {
+  const { place, pids } = await opened()
+  const other = Bun.spawn(['/bin/bash', '-c', 'sleep 60 & echo $!; wait'], { detached: true, stdout: 'pipe' })
+  stops.push(() => other.signalCode ?? process.kill(-other.pid, 'SIGKILL'))
+  const { value } = await other.stdout.getReader().read()
+  const child = Number(Buffer.from(value ?? []).toString())
+  // To the place, this was one of its commands. It ended, and the number went to someone else.
+  place.started({ pid: other.pid, exited: Promise.resolve(0) })
+  await Bun.sleep(0)
+  const seen = pids().filter((pid) => pid === other.pid || pid === child)
+  await place.close()
+  await Bun.sleep(50)
+  expect({ seen, alive: [alive(other.pid), alive(child)] }).toEqual({ seen: [], alive: [true, true] })
+})
 
-test.failing.skipIf(!mac)('when a process began reads the same after this Mac moved to another time zone', async () => {
+test.skipIf(!mac)('when a process began reads the same after this Mac moved to another time zone', async () => {
   const script = `import { everyone } from ${JSON.stringify(join(import.meta.dir, 'macos.ts'))}
     console.log(everyone().find((p) => p.pid === ${process.pid}).born)`
   const born = async (zone: string) => {

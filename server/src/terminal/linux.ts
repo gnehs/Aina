@@ -272,7 +272,8 @@ export function createLinux(opts: {
         throw e
       }
 
-      // For a moment a new command still is root's, not yet the project's.
+      // For a moment a new command still is root's, not yet the project's. Once it was collected its number may
+      // be another project's command.
       const started = new Set<number>()
       const processes = () =>
         everyone().filter((p) => p.uid === uid || (p.parent === process.pid && started.has(p.pid)))
@@ -296,7 +297,10 @@ export function createLinux(opts: {
           return steps.enter(uid, holder, argv, within)
         },
         diskKb: () => folderKb(tools.du, home, system),
-        started: ({ pid }) => started.add(pid),
+        started({ pid, exited }) {
+          started.add(pid)
+          void exited.finally(() => started.delete(pid))
+        },
         script(name, text) {
           const file = join(run, name)
           writeFileSync(file, text, { mode: 0o640 })
