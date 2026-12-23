@@ -218,11 +218,15 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       return {}
     },
     watch: async (i) => {
-      await (await ready(i.profile)).watch(i.tab)
+      await (await ready(i.profile)).watch(i.tab, i.light)
       return {}
     },
     unwatch: async (i) => {
       await chromeOf(i.profile).unwatch(i.tab)
+      return {}
+    },
+    pace: async (i) => {
+      await chromeOf(i.profile).pace(i.tab, i.light)
       return {}
     },
     film: async (i, jpeg) => {

@@ -258,7 +258,10 @@ export type Requests = {
   seal: { in: { profile: ProfileKey; lane: LaneId }; out: object }
   /** Keeps a browser open that nobody is using right now. */
   touch: { in: { profile: ProfileKey }; out: object }
-  watch: { in: { profile: ProfileKey; tab: TabId }; out: object }
+  /** `light`: as `pace` would have it. */
+  watch: { in: { profile: ProfileKey; tab: TabId; light?: boolean }; out: object }
+  /** Lighter pictures of a tab for screens that cannot keep up, or full ones again. */
+  pace: { in: { profile: ProfileKey; tab: TabId; light: boolean }; out: object }
   unwatch: { in: { profile: ProfileKey; tab: TabId }; out: object }
   /**
    * A picture for one watching person, a JPEG, made into the next one of their film (film.ts). `key` null:
@@ -306,7 +309,8 @@ export type RequestName = keyof Requests
 
 export type Events = {
   tabs: { profile: ProfileKey; running: boolean; tabs: readonly TabInfo[] }
-  frame: { profile: ProfileKey; tab: TabId; width: number; height: number }
+  /** `age`: milliseconds since the page drew it. */
+  frame: { profile: ProfileKey; tab: TabId; width: number; height: number; age: number }
   /** The developer tools of a tab have something new for the person who has them open. */
   devtools: { profile: ProfileKey; tab: TabId }
   /** A page an agent made asks its own address for something. Its content comes with it. */

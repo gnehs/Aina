@@ -34,6 +34,16 @@ import type { FindStep, Found, Under } from '../core/browse-view'
 import { Abort, fail } from '../core/errors'
 import type { AgentId, FileId, ProjectId, UserId } from '../core/ids'
 import type { HangUp } from '../core/live'
+import {
+  judged,
+  newPace,
+  type Pace,
+  type PaceChoice,
+  paceChoices,
+  pictureDropped,
+  pictureShown,
+  restarted,
+} from '../core/pace'
 import { Picture } from '../core/picture'
 import type { OpenedAddress } from '../core/reach'
 import type { GivenSettings } from '../core/settings'
@@ -166,6 +176,8 @@ export type LiveMessage =
   | { readonly type: 'devtools'; readonly ask: number; readonly answer: DevtoolsAnswer | null }
   /** The developer tools have something new: time to ask for it. */
   | { readonly type: 'devtools_new'; readonly tab: TabId }
+  /** How the pictures of the tab are made now. `own`: it is this screen that cannot keep up. */
+  | { readonly type: 'pace'; readonly tab: TabId; readonly light: boolean; readonly own: boolean }
 export type FrameHead = {
   readonly tab: TabId
   readonly width: number
@@ -181,7 +193,13 @@ export type LiveSink = {
 }
 export type LiveCommand =
   /** `film`: this screen can show H.264. */
-  | { readonly type: 'watch'; readonly tab: TabId | null; readonly film?: boolean | undefined }
+  | {
+      readonly type: 'watch'
+      readonly tab: TabId | null
+      readonly film?: boolean | undefined
+      readonly pace?: PaceChoice | undefined
+    }
+  | { readonly type: 'pace'; readonly choice: PaceChoice }
   | { readonly type: 'drawn' }
   /** The screen gave H.264 up: nothing came out of its decoder in time, or the decoder failed. */
   | { readonly type: 'film_over'; readonly why: 'stuck' | 'failed' }
@@ -210,10 +228,16 @@ type Viewer = {
   readonly id: string
   /** Pictures go as H.264. Once one cannot be made they are JPEGs, until the screen asks for a tab again. */
   film: boolean
-  /** Pictures on their way to the screen. The newest one that finds no room waits here, older ones are dropped. */
-  drawing: number
-  next: { head: FrameHead; jpeg: Uint8Array } | null
+  /** When each picture on its way to the screen was drawn by the page, the oldest first. */
+  drawing: number[]
+  /** The newest one that finds no room waits here, older ones are dropped. */
+  next: { head: FrameHead; jpeg: Uint8Array; drawn: number } | null
+  /** What the person picked for this screen, and what is measured of it. */
+  choice: PaceChoice
+  pace: Pace
 }
+/** Whether this screen wants lighter pictures. */
+const wantsLight = (v: Viewer) => (v.choice === 'auto' ? v.pace.light : v.choice === 'light')
 
 export type BrowserDeps = {
   readonly aina: AinaDb
@@ -472,9 +496,11 @@ export function createBrowser(deps: BrowserDeps) {
         return hearTabs(desk, e.value)
       case 'app_request':
         return void answerApp(desk, e.value, body)
-      case 'frame':
-        for (const v of desk.viewers) if (v.tab === e.value.tab) show(v, e.value, body)
+      case 'frame': {
+        const drawn = performance.now() - e.value.age
+        for (const v of desk.viewers) if (v.tab === e.value.tab) show(v, e.value, body, drawn)
         return
+      }
       case 'devtools':
         for (const v of desk.viewers) {
           if (v.tools.has(e.value.tab)) v.sink.tell({ type: 'devtools_new', tab: e.value.tab })
@@ -516,13 +542,14 @@ export function createBrowser(deps: BrowserDeps) {
     await quietly(link?.ask('app_answer', { profile: desk.key, ask: id, head }, answer?.body))
   }
 
-  function show(v: Viewer, head: FrameHead, jpeg: Uint8Array) {
+  function show(v: Viewer, head: FrameHead, jpeg: Uint8Array, drawn: number) {
     const { tab, width, height } = head
-    if (v.drawing >= (v.film ? filmsAhead : 1)) {
-      v.next = { head: { tab, width, height }, jpeg }
+    if (v.drawing.length >= (v.film ? filmsAhead : 1)) {
+      if (v.next) v.pace = pictureDropped(v.pace)
+      v.next = { head: { tab, width, height }, jpeg, drawn }
       return
     }
-    v.drawing++
+    v.drawing.push(drawn)
     if (v.film) void showFilm(v, { tab, width, height }, jpeg)
     else v.sink.show({ tab, width, height }, jpeg)
   }
@@ -534,6 +561,42 @@ export function createBrowser(deps: BrowserDeps) {
     v.film = false
     v.sink.show(head, jpeg)
   }
+
+  // ——— Keeping up ———
+
+  /**
+   * One stream of pictures is made of a tab, whoever watches it, so it is as light as the screen that needs it
+   * most wants it: none of them falls behind for another's sake. All of them are the same person's.
+   */
+  const lightFor = (desk: Desk, tab: TabId) => [...desk.viewers].some((v) => v.tab === tab && wantsLight(v))
+
+  /** After anything that may have changed what the screens on a tab want: the program and all of them hear it. */
+  function paced(desk: Desk, tab: TabId) {
+    const light = lightFor(desk, tab)
+    void quietly(link?.ask('pace', { profile: desk.key, tab, light }))
+    const now = performance.now()
+    for (const v of desk.viewers) {
+      if (v.tab !== tab) continue
+      v.pace = restarted(v.pace, now)
+      v.sink.tell({ type: 'pace', tab, light, own: wantsLight(v) })
+    }
+  }
+
+  function judge() {
+    // Not the time of day, which a server may set back.
+    const now = performance.now()
+    for (const desk of desks.values()) {
+      for (const v of desk.viewers) {
+        if (v.tab === null) continue
+        const was = wantsLight(v)
+        const oldest = v.drawing[0]
+        v.pace = judged(v.pace, now, oldest === undefined ? 0 : now - oldest)
+        if (wantsLight(v) !== was) paced(desk, v.tab)
+      }
+    }
+  }
+  const judging = setInterval(judge, 500)
+  judging.unref()
 
   // ——— Files ———
 
@@ -1218,7 +1281,8 @@ export function createBrowser(deps: BrowserDeps) {
     desk.grantee = grantee
     const viewer: Viewer = {
       ...{ sink, grantee, tab: null, tools: new Set() },
-      ...{ id: randomUUID(), film: false, drawing: 0, next: null },
+      ...{ id: randomUUID(), film: false, drawing: [], next: null },
+      ...{ choice: 'auto', pace: newPace(performance.now()) },
     }
     desk.viewers.add(viewer)
     void check().then(async () => {
@@ -1234,8 +1298,11 @@ export function createBrowser(deps: BrowserDeps) {
       const { tab } = viewer
       viewer.tab = null
       viewer.next = null
-      viewer.drawing = 0
-      if (tab !== null && watchers(tab) === 0) void quietly(link?.ask('unwatch', { profile: desk.key, tab }))
+      viewer.drawing = []
+      if (tab === null) return
+      if (watchers(tab) === 0) void quietly(link?.ask('unwatch', { profile: desk.key, tab }))
+      // It may have been what kept the others' pictures light.
+      else paced(desk, tab)
     }
     const watch = async (id: TabId | null) => {
       const t = desk.tabs.find((x) => x.id === id)
@@ -1244,7 +1311,9 @@ export function createBrowser(deps: BrowserDeps) {
       // A program started since the person took over does not know they did.
       const held = t.lane !== 'owner' && browsing(t.lane as AgentId, projectId) === 'human'
       if (held) await quietly(link?.ask('interrupt', { profile: desk.key, lane: t.lane, human: true }))
-      await quietly(link?.ask('watch', { profile: desk.key, tab: t.id }))
+      await quietly(link?.ask('watch', { profile: desk.key, tab: t.id, light: lightFor(desk, t.id) }))
+      // The others on the tab get what this one needs, and what they all want may have changed meanwhile.
+      if (viewer.tab === t.id) paced(desk, t.id)
     }
     const inControl = (tab = viewer.tab) => {
       const t = desk.tabs.find((x) => x.id === tab)
@@ -1274,7 +1343,9 @@ export function createBrowser(deps: BrowserDeps) {
             // The same tab again is how a page asks for a browser that closed to come back.
             if (c.tab !== tab) leave()
             viewer.film = c.film ?? false
-            viewer.drawing = 0
+            viewer.choice = paceChoices.find((x) => x === c.pace) ?? 'auto'
+            viewer.pace = restarted(viewer.pace, performance.now())
+            viewer.drawing = []
             viewer.next = null
             void watch(c.tab)
             return
@@ -1289,8 +1360,14 @@ export function createBrowser(deps: BrowserDeps) {
           case 'drawn': {
             const { next } = viewer
             viewer.next = null
-            viewer.drawing = Math.max(0, viewer.drawing - 1)
-            if (next) show(viewer, next.head, next.jpeg)
+            const drawn = viewer.drawing.shift()
+            if (drawn !== undefined) viewer.pace = pictureShown(viewer.pace, performance.now() - drawn)
+            if (next) show(viewer, next.head, next.jpeg, next.drawn)
+            return
+          }
+          case 'pace': {
+            viewer.choice = paceChoices.find((x) => x === c.choice) ?? 'auto'
+            if (tab !== null) paced(desk, tab)
             return
           }
           case 'input':
@@ -1429,11 +1506,13 @@ export function createBrowser(deps: BrowserDeps) {
     },
     /** Before the databases close: nothing here may ask them anything after that. */
     close() {
+      clearInterval(judging)
       if (timer) clearInterval(timer)
       for (const d of desks.values()) d.viewers.clear()
       desks.clear()
     },
     async stop() {
+      clearInterval(judging)
       if (timer) clearInterval(timer)
       for (const d of desks.values()) {
         for (const v of [...d.viewers]) v.sink.end('closing')

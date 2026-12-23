@@ -611,6 +611,18 @@
   inline-size: 16px;
 }
 
+.browser-pictures-label,
+.browser-pictures-now {
+  margin: 0;
+  padding: 4px 12px;
+  color: var(--aina-ink-muted);
+  font-size: 12px;
+}
+
+.browser-pictures-now {
+  max-inline-size: 252px;
+}
+
 /* An agent's bar */
 
 .browser-bar {

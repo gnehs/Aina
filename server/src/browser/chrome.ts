@@ -73,6 +73,8 @@ export type Tab = Readonly<Whereabouts> & {
   /** Fields a person filled in. Their contents are never read out to an agent. */
   readonly sealed: Set<string>
   size: PageSize | null
+  /** Whoever watches cannot keep up: drawn at one dot to a pixel, and fewer pictures of it. */
+  light: boolean
   opener: TabId | null
   /** The right button is going down: what comes after it waits until the page has seen it. */
   pressing: Promise<unknown>
@@ -157,6 +159,8 @@ const heldTargets = [{ type: 'iframe' }, { type: 'worker' }]
  * A still page sends none.
  */
 const frameMsFor = (card: boolean, sharp: boolean) => (card ? (sharp ? 33 : 16) : 50)
+/** For a screen that cannot keep up: 10 a second. */
+const lightFrameMs = 100
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
@@ -227,6 +231,7 @@ export function createChrome(opts: ChromeOptions) {
     nextRef: 1,
     sealed: new Set(),
     size: null,
+    light: false,
     opener: null,
     pressing: Promise.resolve(),
     watched: false,
@@ -560,9 +565,12 @@ export function createChrome(opts: ChromeOptions) {
     if (t.watched) await cast(t)
   }
 
+  /** Dots to a pixel. The layout, and so where a press lands, is the same with either. */
+  const dotsOf = (t: Tab) => ((t.size ?? usual).sharp && !t.light ? 2 : 1)
+
   async function applySize(t: Tab, page: Page) {
-    const { width, height, touch, sharp } = t.size ?? usual
-    const metrics = { ...layoutOf(t), deviceScaleFactor: (sharp ? 2 : 1) * t.zoom, mobile: touch }
+    const { width, height, touch } = t.size ?? usual
+    const metrics = { ...layoutOf(t), deviceScaleFactor: dotsOf(t) * t.zoom, mobile: touch }
     const fitWindow = async () => {
       const { windowId } = await page.send('Browser.getWindowForTarget', { targetId: page.target })
       await page.send('Browser.setWindowBounds', { windowId, bounds: { width, height: height + windowBar } })
@@ -893,14 +901,18 @@ export function createChrome(opts: ChromeOptions) {
       }
       case 'Page.screencastFrame': {
         // Chromium draws the next one only after this answer, so waiting is what bounds the encoding.
-        const frameMs = frameMsFor(running?.with.graphics.report().using === 'gpu', t.size?.sharp ?? usual.sharp)
-        const wait = Math.max(0, t.lastFrame + frameMs - Date.now())
-        t.lastFrame = Date.now() + wait
+        const card = running?.with.graphics.report().using === 'gpu'
+        const frameMs = t.light ? lightFrameMs : frameMsFor(card, t.size?.sharp ?? usual.sharp)
+        const now = performance.now()
+        const wait = Math.max(0, t.lastFrame + frameMs - now)
+        t.lastFrame = now + wait
         page.cast.seen()
         setTimeout(() => {
           void page.send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => undefined)
         }, wait)
-        frame(t, layoutOf(t), Buffer.from(String(params.data), 'base64'))
+        const drawn = (params.metadata as { timestamp?: number } | undefined)?.timestamp
+        const age = drawn === undefined ? 0 : Math.max(0, Date.now() - drawn * 1000)
+        frame(t, { ...layoutOf(t), age }, Buffer.from(String(params.data), 'base64'))
         return
       }
       case 'Page.javascriptDialogOpening':
@@ -1020,13 +1032,13 @@ export function createChrome(opts: ChromeOptions) {
 
   // ——— Watching ———
 
-  let frame: (t: Tab, size: { width: number; height: number }, jpeg: Buffer) => void = () => undefined
+  let frame: (t: Tab, size: { width: number; height: number; age: number }, jpeg: Buffer) => void = () => undefined
   /** Sends pictures of the tab from now on. */
   async function cast(t: Tab) {
-    const { width, height, sharp } = t.size ?? usual
-    const dots = sharp ? 2 : 1
+    const { width, height } = t.size ?? usual
+    const dots = dotsOf(t)
     // Two dots to a pixel hide what a lower quality costs, and the picture is a fifth smaller.
-    await t.page?.cast.start({ width: width * dots, height: height * dots, quality: sharp ? 60 : 75 })
+    await t.page?.cast.start({ width: width * dots, height: height * dots, quality: dots === 2 ? 60 : 75 })
   }
 
   // ——— Developer tools ———
@@ -1382,10 +1394,15 @@ export function createChrome(opts: ChromeOptions) {
       }
     },
 
-    async watch(id: TabId) {
+    async watch(id: TabId, light = false) {
       const t = tabOf(id)
       t.watched = true
+      const changed = t.light !== light
+      t.light = light
+      const { page } = t
       await front(t)
+      // A page that was already there has its size; one that is only now being made takes it as it is made.
+      if (changed && page) await applySize(t, page)
       await cast(t)
     },
     async unwatch(id: TabId) {
@@ -1394,6 +1411,11 @@ export function createChrome(opts: ChromeOptions) {
       t.watched = false
       lastUsed = Date.now()
       await t.page?.cast.stop()
+      // Somebody may have come to look meanwhile, and said how.
+      if (t.watched || !t.light) return
+      // An agent's screenshots are as sharp as ever once nobody looks.
+      t.light = false
+      if (t.page) await applySize(t, t.page)
     },
 
     async input(id: TabId, input: HumanInput) {
@@ -1442,6 +1464,15 @@ export function createChrome(opts: ChromeOptions) {
       const { page } = t
       if (!laneOf(t.lane).human || !page) return { text: '' }
       return { text: await page.frames.call<string>(await page.frames.active(script.active), script.selected) }
+    },
+    async pace(id: TabId, light: boolean) {
+      const t = tabOf(id)
+      if (t.light === light) return
+      t.light = light
+      // Only the size of the picture changes for a screen with two dots to a pixel; the rest is how often.
+      if (!t.page || !(t.size ?? usual).sharp) return
+      await applySize(t, t.page)
+      if (t.watched) await cast(t)
     },
     async resize(id: TabId, size: PageSize | null) {
       const t = tabOf(id)
