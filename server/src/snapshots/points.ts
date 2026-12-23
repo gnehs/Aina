@@ -131,7 +131,7 @@ function* extraction(points: Db, id: string, dest: string, expected: string): Ge
   const { pageSize, ids } = m
   const image = createHash('sha256')
   const buf = new Uint8Array(pageSize * batchPages)
-  const fd = openSync(dest, 'w')
+  const fd = openSync(dest, 'w', 0o600)
   const write = (first: number): boolean => {
     const n = Math.min(batchPages, ids.length - first)
     for (let i = 0; i < n; i++) {

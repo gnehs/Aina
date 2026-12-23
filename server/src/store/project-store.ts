@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ChangeRecord } from '../core/change'
 import { fail } from '../core/errors'
@@ -7,7 +7,7 @@ import type { AinaDb } from './aina-db'
 import { failpoint } from './failpoint'
 import { removeWalFiles, replaceFile, sha256File } from './files'
 import { appendRecord, drainOutbox } from './outbox'
-import type { DataPaths } from './paths'
+import { type DataPaths, folderMode } from './paths'
 import { type Db, openDb } from './sqlite'
 
 /** Runs a database's migrations; injected so store/ does not depend on migrations/. */
@@ -80,7 +80,7 @@ export function createProjectStores(deps: { paths: DataPaths; aina: AinaDb; migr
 
   function openStore(id: ProjectId): Open {
     const p = deps.paths.project(id)
-    for (const d of [p.dir, p.snapshots, p.blobs, p.incoming]) mkdirSync(d, { recursive: true })
+    for (const d of [p.dir, p.snapshots, p.blobs, p.incoming]) mkdirSync(d, { recursive: true, mode: folderMode })
     const log = openDb(p.logDb)
     deps.migrate(log, 'log', `${id}-log`)
     reconcile(id, log)
@@ -126,6 +126,8 @@ export function createProjectStores(deps: { paths: DataPaths; aina: AinaDb; migr
         db.checkpoint()
         db.close()
         removeWalFiles(p.dataDb)
+        // Someone may have let a backup of theirs read it.
+        chmodSync(prepared, statSync(p.dataDb).mode & 0o777)
         failpoint('swap.before_rename')
         replaceFile(prepared, p.dataDb)
         failpoint('swap.after_rename')

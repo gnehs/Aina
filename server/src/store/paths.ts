@@ -13,6 +13,9 @@ import type { ProjectId } from '../core/ids'
  *   users/<id>/browser/<project>/  the only thing the browser program mounts: one person's logins in one
  *                                  project. Never in a restore point, an export or a search.
  */
+/** For folders with a database in them: who may write there may put another in its place. UMASK only takes away. */
+export const folderMode = 0o755
+
 export type DataPaths = ReturnType<typeof dataPaths>
 
 export function dataPaths(root: string) {

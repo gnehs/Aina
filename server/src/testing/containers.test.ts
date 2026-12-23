@@ -4,9 +4,7 @@
  * AINA_TEST_CONTAINERS is what their names start with: `<name>:aina`, `:browser`, `:terminal`, `:single`.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { filledIn, repoRoot, serviceOf } from './compose'
+import { filledIn, readmeRuns, serviceOf, volumesOf } from './compose'
 import { docker, rightsOf } from './docker'
 
 const images = process.env.AINA_TEST_CONTAINERS
@@ -44,16 +42,30 @@ async function volume(name: string, ...flags: string[]) {
   await must('volume', 'create', ...flags, `${id}-${name}`)
   return `${id}-${name}`
 }
-/** As compose.yaml makes them: in memory, for one user only. */
-const socketVolume = (name: string) => {
-  const o = `o=uid=${owner.PUID},gid=${owner.PGID},mode=0700`
-  return volume(name, ...['type=tmpfs', 'device=tmpfs', o].flatMap((v) => ['--opt', v]))
+/** As compose.yaml makes them: in memory, and nobody's until aina has started with them. */
+const emptySocketVolume = (name: string) => {
+  const { driver_opts } = volumesOf()['browser-socket'] as { driver_opts: Record<string, string> }
+  return volume(name, ...Object.entries(driver_opts).flatMap(([k, v]) => ['--opt', `${k}=${v}`]))
 }
-async function start(name: string, image: string, ...flags: string[]) {
+async function start(name: string, image: string, ...given: (string | { command: string[] })[]) {
   const full = `${id}-${name}`
   containers.add(full)
-  await must('run', '-d', ...platform, '--name', full, ...flags, imageOf(image))
+  const flags = given.filter((f) => typeof f === 'string')
+  const command = given.flatMap((f) => (typeof f === 'string' ? [] : f.command))
+  await must('run', '-d', ...platform, '--name', full, ...flags, imageOf(image), ...command)
   return full
+}
+/**
+ * One that aina's container has given to its owner and still holds: what is in memory goes with the last
+ * container. The server itself is not in it, because a program answers only one aina.
+ */
+async function socketVolume(name: string, program: 'browser' | 'terminal') {
+  const made = await emptySocketVolume(name)
+  const holder = await start(`${name}-holder`, 'aina', '-v', `${made}:/run/aina-${program}`, ...told('aina'), {
+    command: ['sh', '-c', 'echo holding; sleep 3600'],
+  })
+  await saysReady(holder, 'holding')
+  return made
 }
 const drop = async (name: string) => {
   await docker(['rm', '-f', '-v', name])
@@ -125,14 +137,15 @@ const writable = async (name: string, places: readonly string[]) =>
     .split('\n')
     .filter(Boolean)
 
-/** A folder as someone has it: another owner, and inside it a project's work folder, closed, with a link out. */
+/** A folder as someone has it: another owner, closed folders, and a project's work folder of its own, with a link out. */
 async function oldFolder(name: string) {
   const data = await volume(name)
   const before = await start(`${name}-before`, 'aina', '-v', `${data}:/data`, ...envFlags({ PUID: '500', PGID: '500' }))
   expect(await healthy(before)).toBe('healthy')
   const made = await sh(
     before,
-    `mkdir -p /data/workspaces/prj_x/in && ln -s /app/package.json /data/workspaces/prj_x/link && echo hi > /data/workspaces/prj_x/in/a
+    `mkdir -p /data/users/u_one && echo kept > /data/users/u_one/kept && chown -R 500:500 /data/users && chmod -R go= /data/users
+     mkdir -p /data/workspaces/prj_x/in && ln -s /app/package.json /data/workspaces/prj_x/link && echo hi > /data/workspaces/prj_x/in/a
      chown -Rh 20000:20000 /data/workspaces/prj_x && chmod 0700 /data/workspaces /data/workspaces/prj_x /data/workspaces/prj_x/in`,
   )
   expect(made).toEqual({ code: 0, out: '' })
@@ -149,9 +162,10 @@ async function asks(program: 'browser' | 'terminal', socket: string, script: str
     const failure = (p) => p.then(() => 'ok', (e) => e.code)
     const at = { profile: 'u_one/p_one', lane: 'a_one', tab: null, person: false }
     const project = 'prj_00000000000000000000000001'
+    const author = { name: 'Rakazo', email: 'agt@localhost' }
     const sh = async (text) => {
       const rules = { sites: ['example.com', 'aina.test'], opened: [] }
-      const { id } = (await link.ask('run', { project, text, tag: '', minutes: null, rules, rulesAt: 0 })).value
+      const { id } = (await link.ask('run', { project, text, tag: '', author, minutes: null, rules, rulesAt: 0 })).value
       await link.ask('wait', { project, id, ms: 30000 })
       return (await link.ask('output', { project, id, from: 0, max: 100000 })).body.toString().trim()
     }
@@ -204,6 +218,13 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
   let data = ''
   let aina = ''
   let ainaAddress = ''
+  /** One for all that never start with it. */
+  let untouched: Promise<string> | null = null
+  /** Of everything in /data but what is in the projects' own folders. */
+  const owners = async (name: string) =>
+    (
+      await sh(name, `find /data -path '/data/workspaces/*' -prune -o -exec stat -c '%u:%g' {} \\; | sort -u`)
+    ).out.split('\n')
   const network = async (name: string) => {
     const full = `${id}-${name}`
     networks.add(full)
@@ -215,8 +236,8 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
     data = await oldFolder('data')
     const flags = [
       ...['--network', await network('aina'), '-v', `${data}:/data`],
-      ...['-v', `${await socketVolume('aina-b')}:/run/aina-browser`],
-      ...['-v', `${await socketVolume('aina-t')}:/run/aina-terminal`],
+      ...['-v', `${await emptySocketVolume('aina-b')}:/run/aina-browser`],
+      ...['-v', `${await emptySocketVolume('aina-t')}:/run/aina-terminal`],
       ...told('aina'),
     ]
     aina = await start('aina', 'aina', ...rights('aina'), ...flags)
@@ -238,11 +259,124 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
     })
 
     test('took over a folder from before, whoever owned it and however closed it was, and no link led it out', async () => {
-      const owners = await sh(aina, `find /data -exec stat -c '%u:%g' {} \\; | sort | uniq -c | awk '{print $2}'`)
-      expect(owners.out).toBe(`${owner.PUID}:${owner.PGID}`)
-      expect((await sh(aina, 'cat /data/workspaces/prj_x/in/a')).out).toBe('hi')
+      expect(await owners(aina)).toEqual([`${owner.PUID}:${owner.PGID}`])
+      expect((await sh(aina, 'cat /data/users/u_one/kept')).out).toBe('kept')
+      // The project's own folder is its own user's, and only the terminal program changes that.
+      expect((await sh(aina, "stat -c '%u:%g' /data/workspaces/prj_x /data/workspaces/prj_x/in/a")).out).toBe(
+        '20000:20000\n20000:20000',
+      )
       expect((await sh(aina, 'stat -c %u /app/package.json')).out).not.toBe(owner.PUID)
     })
+
+    test('says first who it runs as, whose the folder was and what it changed', async () => {
+      const said = await must('logs', aina)
+      expect(said).toContain('以使用者 99、群組 100 執行（PUID、PGID），UMASK 是 022。')
+      expect(said).toMatch(/\/data 目前屬於 500:500，裡面有 \d+ 個檔案或資料夾要改成 99:100，正在處理/)
+      expect(said).toContain('擁有者改好了。')
+    })
+
+    test('the folders of both sockets are its own, though the volumes name nobody', async () => {
+      const seen = await sh(aina, "stat -c '%u:%g %a' /run/aina-browser /run/aina-terminal")
+      expect(seen.out).toBe('99:100 700\n99:100 700')
+    })
+
+    test.each([
+      ['PUID', '0', {}],
+      ['PUID', '20000', {}],
+      ['PUID', '19998', {}],
+      ['PUID', '59999', {}],
+      ['PUID', 'gnehs', {}],
+      ['PUID', '99 ', {}],
+      ['PUID', '-1', {}],
+      ['PUID', '99999999999', {}],
+      ['PGID', '0', {}],
+      ['PGID', '39999', {}],
+      ['UMASK', '9', {}],
+      ['UMASK', '722', {}],
+      ['--user', '20000:100', { user: true }],
+      ['--user', '99:20000', { user: true }],
+    ] as [string, string, { user?: boolean }][])(
+      'a number that cannot be aina’s stops it before anything is touched, and says which and why: %s=%s',
+      async (what, value, { user }) => {
+        untouched ??= oldFolder('untouched')
+        const data = await untouched
+        const env = { ...owner, AINA_ORIGIN: origin, ...(user ? {} : { [what]: value }) }
+        const flags = [...rights('aina'), '-v', `${data}:/data`, ...envFlags(env), ...(user ? ['--user', value] : [])]
+        const name = await start('refused', 'aina', ...flags)
+        const ended = await healthy(name)
+        expect(ended).toStartWith('ended')
+        // One line, in words of the person who set it.
+        const said = ended.replace('ended: ', '').split('\n')
+        expect(said).toHaveLength(1)
+        expect(said[0]).toContain(what)
+        expect(said[0]).toContain(user ? '20000' : value.trim())
+        expect(said[0]).toMatch(/請|要填|id 使用者名稱|太大/)
+        await drop(name)
+        const look = await docker([
+          'run',
+          '--rm',
+          '-v',
+          `${data}:/data`,
+          '--entrypoint',
+          'stat',
+          imageOf('aina'),
+          '-c',
+          '%u',
+          '/data',
+        ])
+        expect(look.out).toBe('500')
+      },
+      180_000,
+    )
+
+    test('what was left halfway is found at the next start, and what cannot be given away stops it with a reason', async () => {
+      const old = await oldFolder('halfway')
+      const flags = ['-v', `${old}:/data`, ...envFlags({ ...owner, AINA_ORIGIN: origin })]
+      const stuck = await start('stuck', 'aina', ...rights('aina', 'CHOWN'), ...flags)
+      const ended = await healthy(stuck)
+      expect(ended).toStartWith('ended')
+      expect(ended).toMatch(/還有 \d+ 個改不了，例如：/)
+      expect(ended).toContain('--user')
+      expect(ended).toContain('本機磁碟')
+      // Not a line for each file.
+      expect(ended.split('\n').length).toBeLessThan(8)
+      await drop(stuck)
+
+      // The folder itself was given away, what is in it was not.
+      const half = ['--entrypoint', 'chown', imageOf('aina'), '99:100', '/data']
+      await must('run', '--rm', '-v', `${old}:/data`, ...half)
+      const again = await start('again', 'aina', ...rights('aina'), ...flags)
+      expect(await healthy(again)).toBe('healthy')
+      expect(await owners(again)).toEqual(['99:100'])
+      await drop(again)
+    }, 180_000)
+
+    test('another PUID takes effect with the next start: the files and the sockets go along, and nothing has to be deleted', async () => {
+      const old = await oldFolder('moved')
+      const sockets = await socketVolume('moved', 'browser')
+      const flags = [...rights('aina'), '-v', `${old}:/data`, '-v', `${sockets}:/run/aina-browser`]
+      const first = await start('first', 'aina', ...flags, ...told('aina'))
+      expect(await healthy(first)).toBe('healthy')
+      // As the browser's program leaves it, when only aina is started again.
+      await must('exec', '--user', '99:100', first, 'touch', '/run/aina-browser/b.sock')
+      await must('stop', first)
+      const second = await start(
+        'second',
+        'aina',
+        ...flags,
+        ...told('aina', { PUID: '1026', PGID: '101', UMASK: '027' }),
+      )
+      expect(await healthy(second)).toBe('healthy')
+      expect(await owners(second)).toEqual(['1026:101'])
+      const seen = await sh(
+        second,
+        "stat -c '%u:%g' /run/aina-browser /run/aina-browser/b.sock; grep Umask /proc/1/status",
+      )
+      expect(seen.out).toBe('1026:101\n1026:101\nUmask:\t0027')
+      expect((await sh(second, 'stat -c %a /data/aina.db /data/master.key')).out).toBe('600\n600')
+      await drop(first)
+      await drop(second)
+    }, 180_000)
 
     test('the server commands of the README still write in the database', async () => {
       const link = await exec(aina, 'bun', 'server/src/cli.ts', 'login-link', 'nobody-here')
@@ -268,6 +402,7 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
       const user = `${owner.PUID}:${owner.PGID}`
       const name = await start('as-owner', 'aina', ...none, '--user', user, '-v', `${data}:/data`)
       expect(await healthy(name)).toBe('healthy')
+      expect(await must('logs', name)).toContain('以使用者 99、群組 100 執行（來自 --user 或 user:')
       await must('stop', name)
       await drop(name)
       await must('start', aina)
@@ -288,7 +423,7 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
         ...told('browser', env),
       )
     beforeAll(async () => {
-      socket = await socketVolume('browser')
+      socket = await socketVolume('browser', 'browser')
       browser = await run('browser', socket)
       await saysReady(browser, 'browser program ready')
     }, 120_000)
@@ -340,7 +475,7 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
     }, 120_000)
 
     test('offers no browser when nobody told it where aina is', async () => {
-      const lost = await socketVolume('browser-lost')
+      const lost = await socketVolume('browser-lost', 'browser')
       await saysReady(await run('browser-lost', lost, { AINA_ORIGIN: '' }), 'not offered, no_address')
       const said = await asks(
         'browser',
@@ -365,7 +500,7 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
         ...told('terminal', env),
       )
     beforeAll(async () => {
-      socket = await socketVolume('terminal')
+      socket = await socketVolume('terminal', 'terminal')
       terminal = await run('terminal', socket)
       await saysReady(terminal, 'terminal program ready')
     }, 120_000)
@@ -381,6 +516,7 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
         'terminal',
         socket,
         `return [
+           await sh('umask'),
            await sh('id -u; grep -E "^(CapInh|CapPrm|CapEff|CapAmb|NoNewPrivs)" /proc/self/status | tr -d "[:space:]"'),
            await sh('ls /workspaces/prj_x /workspaces 2>&1 >/dev/null | wc -l'),
            await sh('curl -s -o /dev/null -w "%{http_code}" ${origin}/healthz; curl -s --noproxy "*" -m 4 -o /dev/null -w " %{http_code}" http://${ainaAddress}:3000/healthz'),
@@ -388,14 +524,16 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
       )
       // Not CapBnd: that is what the command's own user namespace could hold, and NoNewPrivs keeps it from that.
       const zero = '0000000000000000'
-      expect(said[0]).toMatch(
+      // Whatever UMASK aina has: this is what keeps projects apart.
+      expect(said[0]).toBe('0077')
+      expect(said[1]).toMatch(
         new RegExp(`^2\\d{4}\\nCapInh:${zero}CapPrm:${zero}CapEff:${zero}CapAmb:${zero}NoNewPrivs:1$`),
       )
-      expect(said.slice(1)).toEqual(['2', '403 000'])
+      expect(said.slice(2)).toEqual(['2', '403 000'])
     }, 120_000)
 
     test('offers no terminal when nobody told it where aina is', async () => {
-      const lost = await socketVolume('terminal-lost')
+      const lost = await socketVolume('terminal-lost', 'terminal')
       await saysReady(await run('terminal-lost', lost, { AINA_ORIGIN: '' }), 'not offered, no_address')
       const said = await asks(
         'terminal',
@@ -408,8 +546,7 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
 
   describe('one container', () => {
     test('started as the README says, serves with no rights left, and Chromium still has its own sandbox', async () => {
-      const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8').replaceAll('\\\n', ' ')
-      const line = readme.split('\n').find((l) => l.includes('docker run') && l.includes('aina-single')) ?? ''
+      const line = readmeRuns().find((l) => l.endsWith(' aina-single')) ?? ''
       const given = line
         .replace(/^.*docker run/, '')
         .trim()

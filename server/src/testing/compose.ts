@@ -30,11 +30,22 @@ export function filledIn(text: string, env: Readonly<Record<string, string>> = {
   return once === text ? text : filledIn(once, env)
 }
 
-export function serviceOf(name: string): Service {
-  const file = Bun.YAML.parse(readFileSync(join(repoRoot, 'compose.yaml'), 'utf8')) as {
-    services: Record<string, Service>
-  }
-  const service = file.services[name]
+export const composeText = () => readFileSync(join(repoRoot, 'compose.yaml'), 'utf8')
+type File = { readonly services: Record<string, Service>; readonly volumes: Record<string, unknown> }
+export const volumesOf = () => (Bun.YAML.parse(composeText()) as File).volumes
+
+/** The README with each command on one line. */
+export const readmeLines = () =>
+  readFileSync(join(repoRoot, 'README.md'), 'utf8')
+    .replaceAll('\\\n', ' ')
+    .split('\n')
+    .map((line) => line.trim().replace(/\s+/g, ' '))
+/** The commands of the README that start aina: every container but those that only pack or unpack a backup. */
+export const readmeRuns = () =>
+  readmeLines().filter((line) => line.startsWith('docker run ') && !/ alpine\b/.test(line))
+
+export function serviceOf(name: string, text = composeText()): Service {
+  const service = (Bun.YAML.parse(text) as File).services[name]
   if (!service) throw new Error(`compose.yaml has no service ${name}`)
   return service
 }

@@ -49,7 +49,7 @@ export function createBlobs() {
         return
       }
       blobs.used(dir)
-      chmodSync(file, 0o444)
+      chmodSync(file, 0o444 & ~process.umask())
       failpoint('blob.before_rename')
       replaceFile(file, pathOf(dir, sha256))
       failpoint('blob.after_rename')

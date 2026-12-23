@@ -116,7 +116,8 @@ COPY docker-entrypoint.sh /usr/local/bin/
 RUN mkdir /data && chown 1000:1000 /data
 VOLUME /data
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+# Long, because a first start with another PUID gives every file away. It counts as healthy as soon as it answers.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10m --retries=3 \
 	CMD bun -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["bun", "server/src/main.ts"]
@@ -141,7 +142,8 @@ COPY docker-entrypoint.sh /usr/local/bin/
 RUN mkdir /data && chown 1000:1000 /data
 VOLUME /data
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+# Long, because a first start with another PUID gives every file away. It counts as healthy as soon as it answers.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10m --retries=3 \
 	CMD bun -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["bun", "server/src/main.ts"]
