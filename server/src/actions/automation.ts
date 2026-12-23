@@ -10,6 +10,7 @@ import type { WriteMeta } from '../changes/committer'
 import type { AtLeast } from '../core/access'
 import { principalOf, type Session } from '../core/actor'
 import type { By, CallMethod, RunProblem, RunSource, SendProblem, Standing, TriggerAction } from '../core/automation'
+import type { AgentFace } from '../core/avatar'
 import type { ChangeDetail } from '../core/change'
 import { nextTime, nextTimes, readCron } from '../core/cron'
 import { fail } from '../core/errors'
@@ -23,6 +24,7 @@ import type { Hook, Run, Trigger } from '../store/automation'
 import { failpoint } from '../store/failpoint'
 import type { ProjectStores } from '../store/project-store'
 import type { Vault } from '../store/vault'
+import type { FaceBook } from './faces'
 import { createMask } from './mask'
 import { isHeaderName, type Outbound, readTarget, reservedHeader, type Sent } from './outbound'
 import { checkHeaders, type Secrets, withType } from './secrets'
@@ -113,6 +115,7 @@ const signPlace = (id: TriggerId) => `hook-signature:${id}`
 const wakePlace = (id: AgentId) => `wake:${id}`
 
 export function createAutomation(deps: {
+  readonly faces: FaceBook
   aina: AinaDb
   stores: ProjectStores
   gate: Gate
@@ -455,6 +458,7 @@ export function createAutomation(deps: {
         kind: 'wake',
         agentId: known ? agentId : null,
         message,
+        agent: known ? deps.faces.of(h.session).agent(agentId) : null,
         ...(known ? who : { name: null, system: null, owner: null }),
       }
     } else {
@@ -868,6 +872,8 @@ type Shaped =
   | {
       kind: 'wake'
       agentId: AgentId | null
+      /** Who it wakes, with a picture. null: not for this reader. */
+      agent: AgentFace | null
       name: string | null
       system: string | null
       owner: string | null

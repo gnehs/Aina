@@ -1,11 +1,14 @@
 import { existsSync, mkdirSync, statfsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { remakeAvatar } from './account/avatar/remake'
 import { createAddresses } from './actions/addresses'
 import { createAutomation } from './actions/automation'
+import { createAvatars } from './actions/avatars'
 import { type BrowserDeps, createBrowser } from './actions/browser'
 import type { ActionDef } from './actions/define'
 import { createDeletion, nothing } from './actions/deletion'
 import { createExports } from './actions/exports'
+import { createFaces, viewerOf } from './actions/faces'
 import { createFiles, type FileLimits } from './actions/files'
 import { createInvoke, createVisitorInvoke, visibleTo } from './actions/invoke'
 import { allowedPrivately, createOutbound, type OutboundOptions } from './actions/outbound'
@@ -241,6 +244,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       return last.made
     }
   }
+  const faces = createFaces(aina)
   const apps = createApps({
     aina,
     gate,
@@ -250,6 +254,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     npm: site.npm,
     hasFolder,
     metaFor: (session, action, reason) => writeMetaFor(aina, session, action, reason === null ? {} : { reason }),
+    pictured: (session) => (viewerOf(session) ? faces.of(session).actor : null),
   })
   try {
     stores.drainEvents()
@@ -340,6 +345,16 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       if (!app.replace) refuseIfFull(tx)
     },
   })
+  const avatars = createAvatars({
+    aina,
+    files: files.web,
+    remake: remakeAvatar,
+    tooSoon(id) {
+      const taken = limits.take([{ kind: 'avatar', id }])
+      return taken.ok ? null : taken.retryAfterMs
+    },
+    now,
+  })
   const exported = createExports({
     aina,
     gate,
@@ -375,6 +390,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   const browser = createBrowser({
     aina,
     gate,
+    faces,
     files,
     apps,
     // Like `invoke`, there by the time a page can be open.
@@ -398,6 +414,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   const git = createGitRoutes(apps)
   const terminal = createTerminal({
     aina,
+    faces,
     stores,
     gate,
     files,
@@ -434,7 +451,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   })
   const secrets = createSecrets({ aina, stores, gate, vault, outbound, now })
   const automation = createAutomation({
-    ...{ aina, stores, gate, vault, secrets, outbound, siteUrl, now },
+    ...{ aina, stores, gate, faces, vault, secrets, outbound, siteUrl, now },
     log: (message, error) => console.error(message, error),
   })
   const deletion = createDeletion({
@@ -463,6 +480,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       siteUrl: nothing,
       starters: nothing,
       settings: nothing,
+      faces: nothing,
+      avatars: nothing,
     },
     has: (program) => ({ browser, terminal })[program].exists,
     log: (message, error) => console.error(message, error),
@@ -535,6 +554,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     automation,
     secrets,
     settings: settingsAdmin,
+    faces,
+    avatars,
   })
   const invoke = createInvoke({ aina, gate, services })
   const starters = createStarters({
@@ -656,6 +677,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         directories: createDirectory(aina, () => ssoConfigOf(settings.value), now),
         siteUrl,
         files: files.web,
+        avatars,
         exports: exported.web,
         apps: appSite,
         git,

@@ -10,6 +10,7 @@ import { isPast, isValidTime } from '../core/time'
 import type { Gate, Handle } from '../gate/gate'
 import type { AinaDb, TokenFacts } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
+import type { FaceBook, Faces } from './faces'
 import { eventRecord } from './services'
 import { refuseSimilarName } from './similar'
 
@@ -23,6 +24,7 @@ export type SharingDeps = {
   readonly aina: AinaDb
   readonly stores: ProjectStores
   readonly gate: Gate
+  readonly faces: FaceBook
   readonly issueToken: TokenIssuer
   readonly connect: ConnectDesk
   /** Where agents reach this Aina: the public address plus /mcp. */
@@ -41,7 +43,7 @@ const lookupMisses = { limit: 10, windowMs: 10 * 60_000 }
  * the agents and tokens each person manages. Every change to who can get in is logged in the project's log.db.
  */
 export function createSharing(deps: SharingDeps) {
-  const { aina, stores, gate } = deps
+  const { aina, stores, gate, faces } = deps
   const misses = new Map<UserId, number[]>()
 
   /** Refuses the caller while they are over the miss limit; otherwise counts this attempt if it misses. */
@@ -70,9 +72,9 @@ export function createSharing(deps: SharingDeps) {
     return session.actor.kind === 'human' ? session.actor : fail.notFound()
   }
 
-  const person = (id: UserId) => {
+  const person = (id: UserId, seen: Faces) => {
     const u = aina.user(id)
-    return { userId: id, username: u?.username ?? null, displayName: u?.name ?? id }
+    return { userId: id, username: u?.username ?? null, displayName: u?.name ?? id, ...seen.image(id) }
   }
 
   /** A member to change: someone holding a grant here, never the owner. */
@@ -91,10 +93,11 @@ export function createSharing(deps: SharingDeps) {
     list(h: Handle) {
       const project = aina.project(h.project.id) ?? fail.notFound()
       const viewer = humanOf(h.session)
+      const seen = faces.of(h.session)
       return {
-        owner: person(project.owner),
+        owner: person(project.owner, seen),
         members: aina.memberGrants(project.id).map(({ user, role }) => ({
-          ...person(user.id),
+          ...person(user.id, seen),
           role,
           disabled: user.disabled,
         })),
@@ -192,13 +195,16 @@ export function createSharing(deps: SharingDeps) {
     /** Projects someone else added the caller to that the caller has not acknowledged yet. */
     notices(session: Session) {
       const actor = humanOf(session)
+      const seen = faces.of(session)
       const open = new Map(gate.readable(session).map((h) => [h.project.id, h.project]))
       return {
         notices: aina.unseenGrants(actor.userId).flatMap((g) => {
           const project = open.get(g.project)
           const adder = g.grantedBy.startsWith('user:') ? (g.grantedBy.slice('user:'.length) as UserId) : null
           if (!project || !adder) return []
-          return [{ projectId: project.id, projectName: project.name, role: g.role, addedBy: person(adder), at: g.at }]
+          return [
+            { projectId: project.id, projectName: project.name, role: g.role, addedBy: person(adder, seen), at: g.at },
+          ]
         }),
       }
     },
@@ -211,7 +217,8 @@ export function createSharing(deps: SharingDeps) {
     /** People the caller already shares a project with, to pick from instead of typing a username. */
     candidates(session: Session) {
       const actor = humanOf(session)
-      return aina.coMembers(actor.userId).map((u) => person(u.id))
+      const seen = faces.of(session)
+      return aina.coMembers(actor.userId).map((u) => person(u.id, seen))
     },
   }
 
@@ -288,12 +295,14 @@ export function createSharing(deps: SharingDeps) {
       const actor = humanOf(session)
       const names = new Map(gate.readable(session).map((h) => [h.project.id, h.project.name]))
       const now = Date.now()
+      const { image } = faces.of(session)
       return {
         mcpUrl: deps.mcpUrl(),
         agents: aina.agentsOf(actor.userId).map((agent) => ({
           id: agent.id,
           name: agent.name,
           system: agent.system,
+          ...image(agent.id),
           canCreateProjects: agent.canCreateProjects,
           canBrowse: agent.canBrowse,
           createdAt: agent.createdAt,
@@ -318,6 +327,12 @@ export function createSharing(deps: SharingDeps) {
     /** Final: the agent's tokens stop working. */
     revoke(session: Session, agentId: AgentId) {
       aina.revokeAgent(ownAgent(session, agentId).id)
+      return {}
+    },
+
+    /** The agent may set another; its person can take that away too. */
+    removeAvatar(session: Session, agentId: AgentId) {
+      aina.avatars.remove({ agent: ownAgent(session, agentId).id })
       return {}
     },
 

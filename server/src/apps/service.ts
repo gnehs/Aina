@@ -4,7 +4,7 @@ import { SourceMap } from 'node:module'
 import { join, posix } from 'node:path'
 import { commit, type WriteMeta } from '../changes/committer'
 import { type AtLeast, atLeast, memberOpens } from '../core/access'
-import { principalOf, type Session } from '../core/actor'
+import { type ActorSnapshot, principalOf, type Session } from '../core/actor'
 import {
   type AppBuild,
   type AppManifest,
@@ -21,6 +21,7 @@ import {
   scopeOf,
   visitorScope,
 } from '../core/apps'
+import type { PicturedActor } from '../core/avatar'
 import { Abort, fail, RuleViolation } from '../core/errors'
 import { type BuildId, type NodeId, newId, type ProjectId } from '../core/ids'
 import { appsRun } from '../core/lifecycle'
@@ -63,6 +64,8 @@ export type AppDeps = {
   readonly hasFolder: (view: ReadView, app: NodeId) => boolean
   /** Built in actions/, which this may not import. */
   readonly metaFor: (session: Session, action: string, reason: string | null) => WriteMeta
+  /** Who did something, with the pictures this caller may see. null: a caller that learns names only. */
+  readonly pictured: (session: Session) => ((a: ActorSnapshot) => PicturedActor) | null
 }
 
 /** Progress of a push, as text for whoever ran it. */
@@ -329,18 +332,20 @@ export function createApps(deps: AppDeps) {
     }
   }
 
-  const describeBuild = (b: AppBuild) => ({
+  const describeBuild = (b: AppBuild, who: ReturnType<AppDeps['pictured']>) => ({
     buildId: b.id,
     number: b.number,
     commit: b.commit,
     message: b.message,
     by: b.by.kind === 'automation' ? b.by.source : b.by.name,
+    ...(who && { actor: who(b.by) }),
     at: b.at,
     /** Whether it has ever been live. */
     published: b.kept,
     requested: b.requested && {
       note: b.requested.note,
       by: b.requested.by.kind === 'automation' ? b.requested.by.source : b.requested.by.name,
+      ...(who && { actor: who(b.requested.by) }),
       at: b.requested.at,
     },
   })
@@ -353,6 +358,7 @@ export function createApps(deps: AppDeps) {
     async overview(h: Handle, nodeId: NodeId, here: boolean) {
       appOf(h.view(), nodeId)
       const { session } = h
+      const who = deps.pictured(session)
       await seed(session, h.project.id)
       const catching = catchUp(session, h.project.id, appOf(h.view(), nodeId))
       // An agent asks once and waits for the answer; a person's page asks again while it says "building".
@@ -379,7 +385,7 @@ export function createApps(deps: AppDeps) {
           return { nodeId: id, title: n?.title ?? null, kind: n?.kind ?? null }
         })
       const versions = (opens ? ready : []).slice(0, 50).map((b) => ({
-        ...describeBuild(b),
+        ...describeBuild(b, who),
         live: b.id === app.live,
         read: nodes(b.manifest.read),
         write: nodes(b.manifest.write),
@@ -406,12 +412,12 @@ export function createApps(deps: AppDeps) {
         head: headOf(view),
         building: running.has(nodeId),
         latest: latest && {
-          ...describeBuild(latest),
+          ...describeBuild(latest, who),
           ok: isReady(latest),
           issues: latest.issues.map((i) => ({ ...i, text: issueLine(i) })),
         },
         live: live && {
-          ...describeBuild(live),
+          ...describeBuild(live, who),
           url: `${deps.siteUrl()}${pathOf({ label, at: { kind: 'live' } })}`,
         },
         versions,

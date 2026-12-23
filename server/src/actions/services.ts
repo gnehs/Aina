@@ -12,6 +12,7 @@ import {
   type Session,
   type Via,
 } from '../core/actor'
+import type { Image } from '../core/avatar'
 import type { ChangeDetail, ChangeRecord } from '../core/change'
 import type { ConnectDesk } from '../core/connect'
 import { Abort, type ChangeReceipt, fail } from '../core/errors'
@@ -40,9 +41,11 @@ import type { ProjectStores } from '../store/project-store'
 import type { Addresses } from './addresses'
 import { createAppAccess } from './app-access'
 import type { Automation } from './automation'
+import type { Avatars } from './avatars'
 import type { Browser } from './browser'
 import type { Deletion } from './deletion'
 import type { Exports } from './exports'
+import type { FaceBook, Faces } from './faces'
 import type { Files } from './files'
 import type { Secrets } from './secrets'
 import { type SettingsAdmin, ssoConnection } from './settings'
@@ -113,6 +116,8 @@ export type ServiceDeps = {
   readonly starters: () => Starters
   readonly connect: ConnectDesk
   readonly automation: Automation
+  readonly faces: FaceBook
+  readonly avatars: Avatars
   readonly secrets: Secrets
   readonly settings: SettingsAdmin
   /** Where people and agents reach this Aina now, without a trailing slash. */
@@ -188,10 +193,10 @@ export type DraftInfo = {
   readonly agentName: string
   readonly agentSystem: string | null
   readonly reason: string | null
-} | null
+} & Image
 export type ProjectSummary = ProjectFacts & {
   readonly role: string
-  readonly draft: DraftInfo
+  readonly draft: DraftInfo | null
   /** Only for people: an agent is not told that its person, or the owner, keeps anything from it. */
   readonly agentAccess?: { readonly mine: AgentAccess; readonly owner: AgentAccess }
 }
@@ -200,7 +205,7 @@ export type ProjectSummary = ProjectFacts & {
 export const draftLimit = 5
 
 export function createServices(deps: ServiceDeps) {
-  const { aina, stores, gate, snapshots, tables, credentials } = deps
+  const { aina, stores, gate, snapshots, tables, credentials, faces } = deps
 
   /** Whatever runs by itself in a project stops in the very step that archives it. */
   const setLifecycle = (id: ProjectId, to: ProjectLifecycle, event: ChangeRecord) =>
@@ -256,13 +261,14 @@ export function createServices(deps: ServiceDeps) {
     },
   }
 
-  const draftOf = (p: ProjectFacts): DraftInfo => {
+  const draftOf = (p: ProjectFacts, { image }: Faces): DraftInfo | null => {
     if (p.lifecycle !== 'draft' || !p.createdByAgent) return null
     const agent = aina.agent(p.createdByAgent)
     return {
       agentName: agent?.name ?? p.createdByAgent,
       agentSystem: agent?.system ?? null,
       reason: aina.createdReason(p.id),
+      ...image(p.createdByAgent),
     }
   }
 
@@ -304,11 +310,12 @@ export function createServices(deps: ServiceDeps) {
       return facts
     },
     list(session: Session): ProjectSummary[] {
+      const seen = faces.of(session)
       const human = session.actor.kind === 'human'
       return gate.readable(session).map((h) => ({
         ...h.project,
         role: h.role,
-        draft: draftOf(h.project),
+        draft: draftOf(h.project, seen),
         ...(human && { agentAccess: sharing.agentAccessOf(h) }),
       }))
     },
@@ -363,6 +370,7 @@ export function createServices(deps: ServiceDeps) {
       displayName: user.name,
       isAdmin: user.isAdmin,
       timezone: user.timezone,
+      ...faces.of(session).image(user.id),
       notice: reset ? shown(reset) : null,
     }
   }
@@ -573,11 +581,13 @@ export function createServices(deps: ServiceDeps) {
     users(session: Session) {
       adminOf(session)
       const now = Date.now()
+      const { image } = faces.of(session)
       return {
         users: aina.users().map((u) => ({
           id: u.id,
           username: u.username,
           displayName: u.name,
+          ...image(u.id),
           isAdmin: u.isAdmin,
           disabled: u.disabled,
           disabledBy: u.disabledBy,
@@ -766,7 +776,10 @@ export function createServices(deps: ServiceDeps) {
   }
 
   const history = {
-    list: (h: Handle, opts: { limit: number } & ChangeFilter) => listChanges(h, tables, opts),
+    list(h: Handle, opts: { limit: number } & ChangeFilter) {
+      const seen = faces.of(h.session)
+      return listChanges(h, tables, opts).map((c) => ({ ...c, actor: seen.actor(c.actor) }))
+    },
     undo: (h: WriteHandle, meta: WriteMeta, target: UndoTarget, resolutions: readonly UndoResolution[]) =>
       undo(h, meta, tables, target, resolutions),
   }
@@ -774,7 +787,10 @@ export function createServices(deps: ServiceDeps) {
   const restorePoints = {
     create: (h: Handle<'write', AtLeast<'develop'>>, meta: WriteMeta, name: string | null) =>
       snapshots.create(h, { kind: 'manual', cause: 'manual', name, by: meta.actor }),
-    list: (h: Handle) => snapshots.list(h),
+    list(h: Handle) {
+      const seen = faces.of(h.session)
+      return snapshots.list(h).map((p) => ({ ...p, by: seen.actor(p.by) }))
+    },
     /** Reads a restore point as this handle may, after making sure it still may: taking the point out takes a while. */
     readAt: <T>(h: Handle, id: RestorePointId, read: (view: ReadView, point: RestorePoint) => T): Promise<T> =>
       snapshots.readAt(
@@ -817,6 +833,7 @@ export function createServices(deps: ServiceDeps) {
     aina,
     stores,
     gate,
+    faces,
     issueToken: credentials.issueToken,
     connect: deps.connect,
     mcpUrl: () => `${deps.siteUrl()}/mcp`,
@@ -847,6 +864,7 @@ export function createServices(deps: ServiceDeps) {
       me,
       logins,
       profile,
+      avatars: deps.avatars,
       security,
       securityLog,
       admin,

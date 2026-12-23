@@ -25,6 +25,8 @@
  *             one address never takes them all.
  *   linkOpenAll  the same from everyone, for each app. What visitors ask for afterwards is counted by the
  *             time it takes (adapters/guest-budget.ts).
+ *   avatar    a person or an agent changing its picture. Every try counts, as each is opened and made again
+ *             (actions/avatars.ts).
  *   connectCode  a logged-in person trying connection codes that lead nowhere.
  *
  * Kept in memory. See rationale.md, "Login limits", for why not aina.db.
@@ -41,6 +43,7 @@ export const loginLimits = {
   connect: { size: 10, refillMs: 60_000 },
   connectShared: { size: 60, refillMs: 5_000 },
   connectCode: { size: 10, refillMs: 60_000 },
+  avatar: { size: 10, refillMs: 6 * 60_000 },
   linkOpen: { size: 60, refillMs: 5_000 },
   linkOpenAll: { size: 200, refillMs: 500 },
 } as const satisfies Record<string, Bucket>
