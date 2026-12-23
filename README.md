@@ -534,3 +534,7 @@ HTTP 下瀏覽器也不讓網頁讀剪貼簿，所以在試算表和瀏覽器的
 ## 圖示
 
 頁面和專案的圖示來自 [Solar Icons](https://solar-icons.dev)，圖案由 [480 Design](https://www.figma.com/community/file/1166831539721848736) 設計，以 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授權，套件是 MIT 授權。Aina 只用其中的實心（Bold）樣式，並把座標四捨五入到小數第二位。
+
+## 授權
+
+Aina 以 [MIT](LICENSE) 授權。圖示和用到的套件依各自的授權。
