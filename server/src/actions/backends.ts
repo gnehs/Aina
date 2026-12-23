@@ -278,7 +278,7 @@ export function createBackends(deps: {
       )
     }
 
-    const unit: Unit = { ...key, source: () => program.source() }
+    const unit: Unit = { ...key, share: principalOf(actor), source: () => program.source() }
     try {
       const signal = AbortSignal.any([request.signal, cut])
       const answer = await runner.fetch(unit, { ...request, signal }, env)

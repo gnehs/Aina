@@ -25,7 +25,7 @@ export type AnswerHead =
   | { readonly kind: 'failed'; readonly code: string; readonly message: string }
 
 type Run = { readonly run: string }
-type Start = Run & { readonly unit: UnitKey }
+type Start = Run & { readonly unit: UnitKey; readonly share: string }
 type Empty = Record<never, never>
 
 export type Requests = {

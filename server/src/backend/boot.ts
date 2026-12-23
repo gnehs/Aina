@@ -7,9 +7,19 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { readFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { format } from 'node:util'
-import { encodeFrame, frameReader } from '../programs/wire'
+import { backendWords } from '../core/text-programs'
+import { encodeFrame, frameReader, ProgramFailure } from '../programs/wire'
 import type { Env, EnvAnswer, EnvCall, Program, RunContext } from './contract'
-import { type FromProcess, maxDetail, maxPiece, type ToProcess } from './pipe'
+import {
+  type FromProcess,
+  isTaken,
+  maxDepth,
+  maxDetail,
+  maxFromProcess,
+  maxHeaderBytes,
+  maxPiece,
+  type ToProcess,
+} from './pipe'
 
 /** What the program is loaded as. */
 const programName = 'aina:program'
@@ -81,10 +91,32 @@ export async function runProcess(socketPath: string): Promise<void> {
   process.on('unhandledRejection', (e) => print(`Unhandled rejection: ${describe(e)}\n`))
   process.on('uncaughtException', (e) => print(`Uncaught: ${describe(e)}\n`))
 
+  const refused = (code: string, message: string): EnvAnswer => ({ kind: 'failed', code, message })
+  function framed(run: string, id: number, call: EnvCall): [FromProcess, Uint8Array | undefined] {
+    const env = { t: 'env', run, call: id } as const
+    if (call.kind === 'action')
+      return [{ ...env, asked: { kind: 'action', name: call.name, input: call.input } }, undefined]
+    const { connection, method, path, headers, body } = call
+    return [
+      { ...env, asked: { kind: 'connect', connection, method, path, headers, hasBody: body !== null } },
+      body ?? undefined,
+    ]
+  }
+
   function envOf(run: string): Env {
     return async (call: EnvCall, signal?: AbortSignal) => {
       signal?.throwIfAborted()
       const id = ++nextCall
+      const [m, body] = framed(run, id, call)
+      // Sent all the same, it would end the process, and with it every other request in it.
+      if (!isTaken(m)) return refused('invalid', backendWords.badCall(maxDetail, maxHeaderBytes / 1024, maxDepth))
+      let frame: Buffer
+      try {
+        frame = encodeFrame(m, body, maxFromProcess)
+      } catch (e) {
+        if (!(e instanceof ProgramFailure)) throw e
+        return refused(e.code, backendWords.callTooLarge(maxFromProcess / 1024 / 1024))
+      }
       const answered = Promise.withResolvers<EnvAnswer>()
       calls.set(id, { answered, body: null, arrived: null })
       const gone = () => {
@@ -92,18 +124,7 @@ export async function runProcess(socketPath: string): Promise<void> {
         drop(id, signal?.reason ?? new Error('aborted'))
       }
       signal?.addEventListener('abort', gone, { once: true })
-      try {
-        if (call.kind === 'action') {
-          send({ t: 'env', run, call: id, asked: { kind: 'action', name: call.name, input: call.input } })
-        } else {
-          const { connection, method, path, headers, body } = call
-          const asked = { kind: 'connect' as const, connection, method, path, headers, hasBody: body !== null }
-          send({ t: 'env', run, call: id, asked }, body ?? undefined)
-        }
-      } catch (e) {
-        calls.delete(id)
-        throw e
-      }
+      socket.write(frame)
       return answered.promise
     }
   }
@@ -200,8 +221,13 @@ export async function runProcess(socketPath: string): Promise<void> {
       const response = await program.fetch(request, envOf(m.run), contextOf(r, m.run))
       if (!(response instanceof Response)) throw new Error('fetch did not return a Response')
       if (r.abort.signal.aborted) return void response.body?.cancel().catch(() => undefined)
+      const head = { t: 'head', run: m.run, status: response.status, headers: [...response.headers] } as const
+      if (!isTaken(head)) {
+        response.body?.cancel().catch(() => undefined)
+        throw new Error(backendWords.badResponse(maxHeaderBytes / 1024))
+      }
       r.reader = response.body?.getReader() ?? null
-      send({ t: 'head', run: m.run, status: response.status, headers: [...response.headers] })
+      send(head)
       await r.bodyDone.promise
     })
   }

@@ -73,6 +73,14 @@ export const backendWords = {
   missing_tools: '終端機服務缺少必要的工具，APP 的後端不執行。請管理員改用使用說明裡的映像',
   cannot_start:
     '用現在的上限開不起一個後端程序，所以不執行。請管理員在「設定」調整「APP 後端一個程序的記憶體」，改回預設 512 MB 再試',
+  /** What a program is told of a call of its `env`, or an answer, that is not sent. */
+  callTooLarge: (mb: number) => `一次送給 Aina 的資料最多 ${mb} MB，請分成幾次`,
+  badCall: (path: number, kb: number, depth: number) =>
+    `這個呼叫的格式不對，或有一項太長。路徑最多 ${path.toLocaleString('en')} 個字元，標頭最多 200 個、合計 ${kb} KB，資料最多包 ${depth.toLocaleString('en')} 層`,
+  badResponse: (kb: number) => `後端的回應不能用。狀態要在 200 到 599 之間，標頭最多 200 個、合計 ${kb} KB`,
+  answerTooLarge: (mb: number) => `結果超過 ${mb} MB，一次拿不回來。請縮小範圍，分成幾次讀`,
+  tooManyCalls: '同時進行的呼叫太多，請等前面的完成再送',
+  answersUnread: '前面拿到的資料還沒有讀完，請讀完再送',
 } as const
 
 /** What is wrong with the name of a file, a folder or a tag. */

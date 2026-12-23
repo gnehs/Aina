@@ -723,6 +723,14 @@ describe('an agent that tries the live version out, in the middle of a request',
     expect(outside.map((o) => [o.call.method, o.caller.mode])).toEqual([['GET', 'preview']])
   })
 
+  test('it has a process of its own, in the share of the person it belongs to', async () => {
+    await fromTab(await openTab(agent), 'api/headers')
+    const { share } = backend.seen.at(-1) ?? {}
+    await api(await open(ann), 'api/headers')
+    expect([share, backend.seen.at(-1)?.share]).toEqual([ann.id, ann.id])
+    expect(backend.units().map((u) => u.who)).toEqual(expect.arrayContaining([`agent:${agent.id}`, ann.id]))
+  })
+
   test('while a person is in control only requests that read get to the program', async () => {
     const tab = await openTab(agent)
     for (const [stop, go] of [
