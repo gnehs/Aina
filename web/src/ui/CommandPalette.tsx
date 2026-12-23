@@ -3,6 +3,7 @@ import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/reac
 import { FolderPlus, Plus, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
+import { failureOf } from '../api/failure'
 import { isReadOnly, NODE_KINDS, type NodeId, type NodeKind, type ProjectId, type SearchHit } from '../domain'
 import { filesRoute, navigate, useRoute } from '../state/router'
 import { useWorkspace, workspace } from '../state/workspace'
@@ -10,6 +11,7 @@ import { text } from '../text'
 import { FileIcon } from './files/fileIcon'
 import { reveal } from './files/reveal'
 import { fileKey } from './files/rows'
+import { useTryAgain } from './hooks'
 import { iconOfKind, NodeIcon, ProjectIcon } from './icons'
 import { setPanel, usePanel } from './overlays'
 
@@ -23,7 +25,13 @@ async function openFile(projectId: ProjectId, fileId: string) {
   reveal({ projectId, key: fileKey(fileId) })
 }
 
-type SearchState = { query: string; hits: SearchHit[] | null }
+/** `why` is set when the search did not get an answer, which is not the same as finding nothing. */
+type SearchState = { query: string; hits: SearchHit[] | null; why?: string }
+
+const whyNot = (error: unknown) => {
+  const f = failureOf(error)
+  return f.code === 'network' ? text.palette.unreachable : f.message
+}
 
 /** Search needs two characters: the index is built from pairs of characters. */
 const MIN_QUERY = 2
@@ -40,6 +48,9 @@ export function CommandPalette() {
   const project = route.name === 'home' ? undefined : projects.find((p) => p.id === route.projectId)
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState<SearchState>({ query: '', hits: [] })
+  const [tries, setTries] = useState(0)
+  const again = () => setTries((n) => n + 1)
+  useTryAgain(open && search.why !== undefined, again)
   const q = query.trim()
 
   useEffect(() => {
@@ -47,19 +58,20 @@ export function CommandPalette() {
       setSearch({ query: q, hits: [] })
       return
     }
+    void tries
     let live = true
-    setSearch((s) => ({ query: q, hits: s.query === q ? s.hits : null }))
+    setSearch((s) => (s.query === q ? s : { query: q, hits: null }))
     const timer = setTimeout(() => {
       api.call('search.query', { query: q, limit: 20 }).then(
         (r) => live && setSearch({ query: q, hits: r.hits }),
-        () => live && setSearch({ query: q, hits: [] }),
+        (error) => live && setSearch({ query: q, hits: [], why: whyNot(error) }),
       )
     }, 150)
     return () => {
       live = false
       clearTimeout(timer)
     }
-  }, [q])
+  }, [q, tries])
 
   useEffect(() => {
     const wanted = new Set((search.hits ?? []).map((h) => h.projectId as ProjectId))
@@ -115,7 +127,12 @@ export function CommandPalette() {
       : []
   })
   const nothing =
-    q.length >= MIN_QUERY && search.hits !== null && !all.length && !shownProjects.length && !createItems.length
+    q.length >= MIN_QUERY &&
+    search.hits !== null &&
+    !search.why &&
+    !all.length &&
+    !shownProjects.length &&
+    !createItems.length
 
   return (
     <Dialog open={open} onOpenChange={(o) => setPanel('palette', o)}>
@@ -139,10 +156,13 @@ export function CommandPalette() {
               ? text.palette.tooShort
               : search.hits === null
                 ? text.palette.searching
-                : nothing
-                  ? text.palette.empty
-                  : ''}
+                : (search.why ?? (nothing ? text.palette.empty : ''))}
           </p>
+          {search.why ? (
+            <button type="button" className="button command-again" onClick={again}>
+              {text.palette.again}
+            </button>
+          ) : null}
           <CommandList className="command-list">
             {hits.length ? (
               <CommandGroup className="command-group">

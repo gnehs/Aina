@@ -302,8 +302,9 @@ export const workspace = {
     set((s) => ({ revision: s.revision + 1 }))
   },
 
+  /** The page that says Aina cannot be reached stays while this tries again. */
   async boot() {
-    set({ status: 'booting' })
+    if (state.status !== 'offline') set({ status: 'booting' })
     try {
       const me = await api.whoAmI()
       if (person !== null && person !== me.username) return startOver()

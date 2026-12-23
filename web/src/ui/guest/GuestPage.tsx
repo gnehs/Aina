@@ -7,7 +7,7 @@ import { type FilesRoute, filesRoute, hrefOf, navigate, type Route, useRoute } f
 import { type LinkState, openLink, useLink, watchLink } from '../../state/shared'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
-import { useIsWide } from '../hooks'
+import { useIsWide, useTryAgain } from '../hooks'
 import { NodeIcon, ProjectIcon } from '../icons'
 import { fillsMain } from '../kinds/registry'
 import { EmptyHero } from '../main/EmptyHero'
@@ -22,6 +22,7 @@ const t = text.guest
 export default function GuestPage() {
   const link = useLink()
   useEffect(() => void openLink(), [])
+  useTryAgain(link.status === 'offline', openLink)
   if (link.status === 'opening') {
     return (
       <div className="boot" role="status" aria-busy="true">

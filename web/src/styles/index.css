@@ -2486,6 +2486,11 @@ span.past-node {
   color: var(--ink-muted);
 }
 
+.command-again {
+  align-self: flex-start;
+  margin: 8px 14px 4px;
+}
+
 /* Devices */
 
 .device-list {

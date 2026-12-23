@@ -1,7 +1,7 @@
 import { type ComponentType, type ReactNode, useCallback, useEffect, useState } from 'react'
-import { onBack } from '../api/connection'
 import { reloadSaved } from '../state/unsaved'
 import { text } from '../text'
+import { useTryAgain } from './hooks'
 import { EmptyHero } from './main/EmptyHero'
 
 /** A screen in its own chunk. `ready` is set once its code is here. */
@@ -76,8 +76,6 @@ export function preload(of: Chunk) {
   if (!of.ready) bring(of).catch(() => {})
 }
 
-const AGAIN_MS = 4000
-
 /**
  * The screen's code, asked for once `wanted`, and again until Aina can be reached.
  *
@@ -105,15 +103,7 @@ export function useChunk<P>(of: Chunk<P>, wanted = true) {
     }
   }, [of, wanted, tries])
 
-  useEffect(() => {
-    if (!wanted || trouble !== 'unreachable') return
-    const timer = setInterval(() => document.visibilityState === 'visible' && again(), AGAIN_MS)
-    const stop = onBack(again)
-    return () => {
-      clearInterval(timer)
-      stop()
-    }
-  }, [wanted, trouble, again])
+  useTryAgain(wanted && trouble === 'unreachable', again)
 
   return { view: of.ready, trouble: of.ready ? null : trouble, again }
 }
