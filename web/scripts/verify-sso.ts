@@ -19,7 +19,7 @@ import { join } from 'node:path'
 import { type Browser, chromium, type Page } from 'playwright'
 import { type Person, startIdp } from '../../server/src/testing/idp'
 import { removeSamples } from './harness'
-import { openSettings, settingsDialog } from './settings'
+import { invitePerson, openSettings, pickMore, settingsDialog } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -226,7 +226,7 @@ try {
   await step('管理頁提醒還沒有 SCIM，而且還不能開「只允許 SSO 登入」', async () => {
     await openSettings(admin.page, '登入和 SSO')
     await admin.page.getByText(/還沒有設定 SCIM。在 Pocket ID 停用或移除的人，還要到「帳號和邀請」手動停用/).waitFor()
-    assert(await admin.page.getByRole('checkbox', { name: /只允許 SSO 登入/ }).isDisabled(), 'SSO-only is not open yet')
+    assert(await admin.page.getByRole('switch', { name: '只允許 SSO 登入' }).isDisabled(), 'SSO-only is not open yet')
     await admin.page.getByRole('button', { name: '到「登入方式」連結' }).waitFor()
     await checkIconsOpaque(admin.page)
     await shotSso(admin.page, 'admin-before')
@@ -274,10 +274,8 @@ try {
     idp.signIn(people.ann)
     await admin.page.goto(`${BASE}/settings/login`)
     await admin.page.getByRole('button', { name: '連結 Pocket ID' }).click()
-    const list = admin.page.getByRole('list', { name: '已連結的 Pocket ID 身分' })
-    await list.getByText('ann').waitFor()
+    await admin.page.getByText('已連結 ann').waitFor()
     await checkIconsOpaque(admin.page)
-    await list.scrollIntoViewIfNeeded()
     await shot(admin.page, 'settings-linked')
     await openSettings(admin.page, '登入裝置')
     await admin.page.getByText('你連結了 SSO 身分「ann」').waitFor()
@@ -301,9 +299,7 @@ try {
 
   await step('群組外的小丹用邀請加 SSO 建立帳號', async () => {
     await admin.page.goto(`${BASE}/admin`)
-    await admin.page.getByLabel('帳號名稱（選填）').fill('dan')
-    await admin.page.getByRole('button', { name: '產生邀請連結' }).click()
-    const invite = await admin.page.getByRole('textbox', { name: '邀請連結' }).inputValue()
+    const invite = await invitePerson(admin.page, 'dan')
     const dan = await open(browser)
     idp.signIn(people.dan)
     await dan.page.goto(invite)
@@ -322,7 +318,7 @@ try {
     token = await admin.page.getByRole('textbox', { name: 'SCIM token' }).inputValue()
     assert(token.startsWith('aina_scim_'), 'a SCIM token')
     await admin.page.getByRole('button', { name: '複製 token' }).click()
-    await admin.page.getByRole('button', { name: '已複製' }).waitFor()
+    await admin.page.getByText('已複製', { exact: true }).waitFor()
     assert((await admin.page.evaluate(() => navigator.clipboard.readText())) === token, 'copied the token')
     await admin.page.getByText('Pocket ID 還沒有連進來過').waitFor()
     const endpoint = await admin.page.getByRole('textbox', { name: 'SCIM 網址' }).inputValue()
@@ -352,9 +348,15 @@ try {
     const row = admin.page.getByRole('list', { name: '帳號' }).getByRole('listitem').filter({ hasText: '小布' })
     await row.scrollIntoViewIfNeeded()
     await shot(admin.page, 'admin-disabled-by-idp')
-    await row.getByRole('button', { name: '改由管理員停用' }).click()
+    await pickMore(admin.page, '小布', '改由管理員停用')
     await row.getByText('已停用', { exact: true }).waitFor()
-    assert((await row.getByRole('button', { name: '改由管理員停用' }).count()) === 0, 'nothing left to take over')
+    await row.getByRole('button', { name: '「小布」的其他動作' }).click()
+    await admin.page.getByRole('menuitem', { name: '啟用帳號' }).waitFor()
+    assert(
+      (await admin.page.getByRole('menuitem', { name: '改由管理員停用' }).count()) === 0,
+      'nothing left to take over',
+    )
+    await admin.page.keyboard.press('Escape')
     await dismissToasts(admin.page)
   })
 
@@ -367,7 +369,7 @@ try {
     await cat.page.getByRole('textbox', { name: 'SCIM token' }).waitFor()
     await cat.close()
     const row = admin.page.getByRole('list', { name: '帳號' }).getByRole('listitem').filter({ hasText: '小貓' })
-    await row.getByRole('button', { name: '停用帳號', exact: true }).click()
+    await pickMore(admin.page, '小貓', '停用帳號')
     await row.getByText('已停用', { exact: true }).waitFor()
     await openSettings(admin.page, '登入和 SSO')
     const warning = admin.page.getByText(/產生這把 token 的「小貓」已經不是啟用中的管理員/)
@@ -386,9 +388,9 @@ try {
     idp.signIn(people.ann)
     await openSettings(admin.page, '登入和 SSO')
     await admin.page.getByRole('button', { name: '用 Pocket ID 登入' }).click()
-    const only = admin.page.getByRole('checkbox', { name: /只允許 SSO 登入/ })
+    const only = admin.page.getByRole('switch', { name: '只允許 SSO 登入' })
     // Enabled only on the page that comes back after the trip.
-    await admin.page.getByRole('checkbox', { name: /只允許 SSO 登入/, disabled: false }).click()
+    await admin.page.getByRole('switch', { name: '只允許 SSO 登入', disabled: false }).click()
     await admin.page.getByText('現在只允許 SSO 登入').first().waitFor()
     assert(await only.isChecked(), 'on')
     await dismissToasts(admin.page)
@@ -435,7 +437,7 @@ try {
     await locked.page.getByRole('button', { name: '登入' }).click()
     await signedIn(locked.page)
     await locked.page.goto(`${BASE}/admin/login`)
-    await locked.page.getByRole('checkbox', { name: /只允許 SSO 登入/ }).click()
+    await locked.page.getByRole('switch', { name: '只允許 SSO 登入' }).click()
     await locked.page.getByText('密碼和 passkey 可以登入了').first().waitFor()
     await locked.close()
   })

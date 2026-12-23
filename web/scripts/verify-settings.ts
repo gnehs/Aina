@@ -21,6 +21,7 @@ import {
   checkIconsOpaque,
   checkNoOverflow,
   createScript,
+  dismissToasts,
   setupLink,
   startServer,
   stopServer,
@@ -84,8 +85,7 @@ const save = (page: Page, title: string) =>
   region(page, title).getByRole('button', { name: '儲存', exact: true }).click()
 const saved = async (page: Page) => {
   await page.locator('.aina-toast').getByText('已儲存，立刻生效').first().waitFor()
-  await page.locator('.aina-toast > .aina-icon-button').first().click()
-  await page.locator('.aina-toast').first().waitFor({ state: 'detached' })
+  await dismissToasts(page)
 }
 
 let server = start()
@@ -114,29 +114,31 @@ try {
   await step(page, '檔案上限：看不懂的值說明原因並移到那一格，好的值存了就看得到，也能改回預設', async () => {
     await openSettings(page, '檔案')
     const max = region(page, '檔案大小').getByLabel('單一檔案', { exact: true })
-    assert((await max.inputValue()) === '2048', await max.inputValue())
+    assert((await max.inputValue()) === '2', await max.inputValue())
+    const unit = region(page, '檔案大小').getByLabel('單一檔案：單位', { exact: true })
+    assert((await unit.locator('option:checked').innerText()) === 'GB', 'in the unit it is whole in')
     await max.fill('很大')
     await save(page, '檔案大小')
     await region(page, '檔案大小')
-      .getByText(/要填 1 到 \d+ 的整數/)
+      .getByText(/要填 1 MB 到 .* 之間的大小/)
       .waitFor()
     assert(await max.evaluate((el) => el === document.activeElement), 'the wrong field has the focus')
-    await max.fill('1024')
+    await max.fill('1')
     assert(
       (await region(page, '檔案大小')
-        .getByText(/要填 1 到/)
+        .getByText(/要填 1 MB 到/)
         .count()) === 0,
       'the error goes as it is corrected',
     )
     await save(page, '檔案大小')
     await saved(page)
     await page.reload()
-    assert((await max.inputValue()) === '1024', 'it stays after a reload')
+    assert((await max.inputValue()) === '1', 'it stays after a reload')
     await region(page, '檔案大小')
       .getByRole('button', { name: /^改回預設.*單一檔案$/ })
       .click()
     await saved(page)
-    assert((await max.inputValue()) === '2048', 'and goes back')
+    assert((await max.inputValue()) === '2', 'and goes back')
   })
 
   await step(page, '網址：不能拿掉正在用的，加上去的立刻能用', async () => {
@@ -161,11 +163,10 @@ try {
     await form.getByLabel('網址', { exact: true }).focus()
     await form.getByText('這樣設，Aina 看不出你的位址').waitFor()
     await save(page, '網址和反向代理')
-    const ask = form.getByRole('region', { name: '儲存前請先確認' })
+    const ask = page.getByRole('alertdialog', { name: '儲存前請先確認' })
     await ask.getByText(/登入次數就不能依位址限制/).waitFor()
-    await ask.scrollIntoViewIfNeeded()
     await shot(page, 'address')
-    await ask.getByRole('button', { name: '先不要' }).click()
+    await ask.getByRole('button', { name: '取消' }).click()
     await page.reload()
     assert((await form.getByLabel('反向代理', { exact: true }).inputValue()) === '', 'nothing was saved')
   })
@@ -242,21 +243,22 @@ try {
     await sso.getByText('群組', { exact: true }).click()
     await sso.getByLabel('可以自己加入的群組', { exact: true }).fill('neighbours')
     await sso.getByRole('button', { name: '儲存 SSO 設定' }).click()
-    await sso.getByText(/這些人只能靠群組登入/).scrollIntoViewIfNeeded()
+    const ask = page.getByRole('alertdialog', { name: '儲存前請先確認' })
+    await ask.getByText(/這些人只能靠群組登入/).waitFor()
     await shot(page, 'sso-group')
-    await sso.getByRole('button', { name: '先不要' }).click()
+    await ask.getByRole('button', { name: '取消' }).click()
     assert(command().includes(family.name), 'nothing was saved')
   })
 
   await step(page, '瀏覽器：關掉立刻生效，再打開也是', async () => {
     await openSettings(page, '瀏覽器')
     const form = region(page, '開關和上限')
-    await form.getByRole('checkbox', { name: '提供瀏覽器' }).uncheck()
-    await save(page, '開關和上限')
+    await form.getByRole('switch', { name: '提供瀏覽器' }).uncheck()
     await saved(page)
     await settingsDialog(page).getByText('還沒啟用瀏覽器').waitFor()
-    await form.getByRole('checkbox', { name: '提供瀏覽器' }).check()
-    await form.getByLabel('一個瀏覽器的記憶體', { exact: true }).fill('3072')
+    await form.getByRole('switch', { name: '提供瀏覽器' }).check()
+    await saved(page)
+    await form.getByLabel('一個瀏覽器的記憶體', { exact: true }).fill('3')
     await save(page, '開關和上限')
     await saved(page)
     await settingsDialog(page).getByText('還沒啟用瀏覽器').waitFor({ state: 'detached' })
@@ -267,7 +269,7 @@ try {
     await openSettings(page, '紀錄和其他')
     const changes = region(page, '修改紀錄').getByRole('listitem')
     await changes.filter({ hasText: 'Client secret' }).getByText('更換了').waitFor()
-    await changes.filter({ hasText: '單一檔案' }).getByText('從「2048 MB」改成「1024 MB」').waitFor()
+    await changes.filter({ hasText: '單一檔案' }).getByText('從「2 GB」改成「1 GB」').waitFor()
     const all = (await settingsDialog(page).textContent()) ?? ''
     assert(!all.includes(idp.clientSecret), 'no secret in the record')
     const startup = region(page, '只能在啟動前決定的')
@@ -301,7 +303,7 @@ try {
     assert((await answers(OTHER)) === 200, 'the address')
     await page.goto(`${BASE}/admin/browser`)
     const memory = region(page, '開關和上限').getByLabel('一個瀏覽器的記憶體', { exact: true })
-    assert((await memory.inputValue()) === '3072', 'the limit')
+    assert((await memory.inputValue()) === '3', 'the limit')
   })
 
   await step(page, '伺服器指令在執行中救得回來', async () => {
