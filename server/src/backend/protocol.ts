@@ -51,7 +51,7 @@ export type Requests = {
   env_answer: { in: { readonly call: string; readonly answer: AnswerHead }; out: Empty }
   /** The piece `env_pull` asked for. */
   env_piece: { in: { readonly call: string; readonly last: boolean; readonly failed: boolean }; out: Empty }
-  try_out: { in: Empty; out: { readonly ok: boolean; readonly detail: string } }
+  try_out: { in: Empty; out: { readonly failed: RunFailed | null } }
   /** Every unit that has a process or waits for one. */
   units: { in: Empty; out: { readonly units: readonly UnitKey[] } }
   end: { in: { readonly units: readonly UnitKey[]; readonly graceMs: number }; out: Empty }

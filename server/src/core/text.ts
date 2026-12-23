@@ -1,4 +1,4 @@
-import type { RunProblem } from './automation'
+import type { RunProblem, SendProblem } from './automation'
 import { browserWords, fileNameWords, megabytes, settingValueWords, terminalWords } from './text-programs'
 
 const settingsCommand = 'bun run --cwd server settings'
@@ -1289,6 +1289,29 @@ export const text = {
         (home ? `。這個檔案在 ${home}` : ''),
     },
   },
+  /** An app's connections to other services (actions/app-connections.ts). */
+  appConnections: {
+    /** What the program is told, in `env.<name>.fetch()`. */
+    failed: {
+      not_declared: '這一版的 aina.json 沒有宣告這個連接',
+      not_agreed: '專案擁有者還沒有同意這個連接。請他在 APP 節點的「連接」按同意',
+      not_connected: '還沒有可以用的金鑰。請在 APP 節點的「連接」貼上',
+      read_only: '這裡只能送 GET 和 HEAD。要寫入，aina.json 的 write 要填 true 並上線；預覽和開發中一律只讀',
+      bad_request: '方法、路徑、標頭或內容不能送出。路徑要用 / 開頭，寫在宣告的網址底下，不能有 .. 或反斜線',
+      bad_answer: '對方的回應壓縮過或只給了一部分，遮不了金鑰，所以沒有交給程式',
+      broken: '連線中斷，沒有拿到回應',
+    },
+    problem: (p: SendProblem): string => text.automation.problems[p],
+    changed: '這個連接的設定剛剛改了，請重新看過',
+    badKey: '金鑰要有 8 個字以上，只能是英文、數字和符號',
+    actions: {
+      list: '網頁用：一個 APP 宣告的連接，和誰同意了、誰貼了金鑰。沒有金鑰的內容。',
+      agree: '網頁用：擁有者同意一個 APP 連到一個服務。',
+      withdraw: '網頁用：擁有者收回同意。',
+      setKey: '網頁用：貼上一把給 APP 連接用的金鑰。',
+      removeKey: '網頁用：移除一把金鑰。',
+    },
+  },
   apps: {
     /** The server side of apps (docs/decisions/28). */
     backend: {
@@ -1435,6 +1458,17 @@ ${lines}`,
       manifestShape: (path: string, message: string) => `aina.json 的 ${path}：${message}`,
       nodeMissing: (id: string) => `這個專案沒有節點 ${id}，或你看不到它`,
       notWritable: (id: string) => `只能寫入資料庫和試算表，${id} 兩種都不是。只要讀取就放在 read`,
+      connect: {
+        tooMany: (max: number) => `connect 最多 ${max} 個`,
+        name: (name: string) =>
+          `connect 的「${name}」不能當名稱。用小寫英文開頭的英數字和底線，最多 40 字，不要用 database、sql、me 這些 env 已經有的名字`,
+        url: (name: string) =>
+          `connect.${name}.url 只寫到主機和埠，例如 "https://api.example.com" 或 "http://192.168.1.20:2283"。路徑寫在 env.${name}.fetch() 裡`,
+        headerWithoutKey: (name: string) => `connect.${name} 沒有 key，就不要寫 header 和 prefix`,
+        header: (name: string) =>
+          `connect.${name}.header 要寫金鑰放在哪個標頭，例如 "x-api-key" 或 "authorization"，不能是 host、content-length 這類連線用的標頭`,
+        prefix: (name: string) => `connect.${name}.prefix 只能用英文、數字和符號，例如 "Bearer "`,
+      },
     },
     /** npm packages an app is built with. `via` is the dependency that brought one nobody added by name. */
     packages: {
@@ -1533,7 +1567,7 @@ ${lines}`,
       never: '這個位址不能開放：它是伺服器自己、連結本機的位址，或雲端主機放憑證的地方',
     },
     already: '這個位址和埠已經在清單裡了',
-    uses: { browser: '瀏覽器', terminal: '終端機', automation: '自動化' },
+    uses: { browser: '瀏覽器', terminal: '終端機', automation: '平台代發' },
     openTo: (where: string, uses: readonly string[]) => (uses.length ? `${where}（給${uses.join('、')}）` : where),
     tooMany: (max: number) => `最多 ${max} 筆，請改用網段`,
   },
@@ -1610,7 +1644,7 @@ ${lines}`,
       bad_url: '網址要以 http:// 或 https:// 開頭，而且不能包含帳號密碼',
       address_never: '不能連到這個位址：它是伺服器自己、Aina，或永遠不開放的位址',
       aina_unknown:
-        '環境變數 AINA_ORIGIN 有一項讀不懂，擋不住連線連到 Aina 自己，所以自動化和密鑰都不送出。請管理員檢查：每個網址都要以 http:// 或 https:// 開頭',
+        '環境變數 AINA_ORIGIN 有一項讀不懂，擋不住連線連到 Aina 自己，所以自動化和 APP 的連接都不送出。請管理員檢查：每個網址都要以 http:// 或 https:// 開頭',
       address_not_opened: '這是內網的位址，還沒有開放。請管理員在「設定」開放給自動化',
       address_unknown: '伺服器的網路把網站換成了假位址。請管理員在「設定 → 內網和 DNS」填 DNS，例如 1.1.1.1',
       unreachable: '連不上對方',

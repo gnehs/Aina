@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, statfsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { remakeAvatar } from './account/avatar/remake'
 import { createAddresses } from './actions/addresses'
+import { createAppConnections } from './actions/app-connections'
 import { createAutomation } from './actions/automation'
 import { createAvatars } from './actions/avatars'
 import { type AppConnections, absentRunner, createBackends, noConnections } from './actions/backends'
@@ -474,6 +475,10 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     opened: openTo('automation'),
   })
   const secrets = createSecrets({ aina, stores, gate, vault, outbound, now })
+  const appConnections = createAppConnections({
+    ...{ aina, vault, outbound, now, apps: apps.project },
+    log: (message) => console.error(message),
+  })
   const automation = createAutomation({
     ...{ aina, stores, gate, vault, secrets, outbound, siteUrl, now },
     log: (message, error) => console.error(message, error),
@@ -491,6 +496,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       terminal: terminal.forget,
       automation: automation.forget,
       secrets: secrets.forget,
+      appConnections: appConnections.forget,
       // Its rows went with it.
       aina: nothing,
       addresses: nothing,
@@ -580,6 +586,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     connect: connections.desk,
     automation,
     secrets,
+    appConnections,
     settings: settingsAdmin,
     faces,
     avatars,
@@ -675,6 +682,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     terminal,
     automation,
     backends,
+    /** What the server side of apps calls other services through (actions/app-connections.ts). */
+    appConnections,
     pointSchedule,
     deletion,
     sweepUploads: async () => {

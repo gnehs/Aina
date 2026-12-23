@@ -37,7 +37,7 @@ export function absentRunner(why: string): Runner {
   const no = () => Promise.reject(new RunFailure('unavailable', why))
   return {
     problem: async () => why,
-    tryOut: async () => ({ ok: false, detail: why }),
+    tryOut: no,
     fetch: no,
     scheduled: no,
     end: async () => undefined,
@@ -315,12 +315,15 @@ export function createBackendRunner(env: Environment | null, opts: { told: () =>
     },
 
     async tryOut(_code, source) {
+      let failed: RunFailed | null
       try {
-        const { value } = await link.ask('try_out', {}, source)
-        return value.ok ? { ok: true } : { ok: false, detail: value.detail }
+        failed = (await link.ask('try_out', {}, source)).value.failed
       } catch {
-        return { ok: false, detail: backendWords.no_program }
+        throw new RunFailure('unavailable', backendWords.no_program)
       }
+      if (!failed) return { ok: true }
+      if (failed.code === 'busy' || failed.code === 'unavailable') throw failure(failed)
+      return { ok: false, detail: failed.detail }
     },
 
     async fetch(unit: Unit, request: BackendRequest, env: Env) {

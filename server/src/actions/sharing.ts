@@ -169,6 +169,7 @@ export function createSharing(deps: SharingDeps) {
       const user = memberOf(h.project, userId)
       logged(h.project.id, meta, { change: 'member_removed', userId: user.id, name: user.name }, () => {
         aina.deleteGrant(user.id, h.project.id)
+        aina.appKeys.removeHeldBy(h.project.id, user.id)
       })
       return members.list(h)
     },
@@ -178,6 +179,7 @@ export function createSharing(deps: SharingDeps) {
       if (h.project.owner === actor.userId) fail.notAllowed(text.rules.ownerCannotLeave)
       logged(h.project.id, meta, { change: 'member_left', userId: actor.userId }, () => {
         aina.deleteGrant(actor.userId, h.project.id)
+        aina.appKeys.removeHeldBy(h.project.id, actor.userId)
       })
       return {}
     },
@@ -199,6 +201,7 @@ export function createSharing(deps: SharingDeps) {
         aina.setAgentAccess(user.id, h.project.id, access)
         aina.apps.closeLinks(h.project.id)
         aina.appConsents.withdrawAll(h.project.id)
+        aina.appKeys.removeShared(h.project.id)
         aina.viewLinks.removeAll(h.project.id)
       })
       return {}

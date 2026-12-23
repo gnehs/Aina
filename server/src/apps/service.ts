@@ -369,6 +369,19 @@ export function createApps(deps: AppDeps) {
     return list
   }
 
+  /**
+   * What the live version and the newest one say they connect to. Someone the app is not open to is told
+   * of neither, and only who may develop it of a version that is not live.
+   */
+  function connections(h: Handle, nodeId: NodeId) {
+    const app = appOf(h.view(), nodeId)
+    const store = storeOf(h)
+    const opens = memberOpens(aina.apps.access(nodeId), h.role)
+    const live = opens ? builds.find(store, app.live ?? '') : null
+    const newest = atLeast(h.role, 'develop') ? builds.ready(store, nodeId)[0] : undefined
+    return { live: live?.manifest?.connect, newest: newest?.manifest.connect }
+  }
+
   const describeAccess = (h: Handle, nodeId: NodeId, label: string, live: ReadyBuild | null) => {
     const access = aina.apps.access(nodeId)
     const link = access.level === 'link' ? access : null
@@ -419,6 +432,8 @@ export function createApps(deps: AppDeps) {
   })
 
   const project = {
+    connections,
+
     /**
      * Everything about one app: where its code goes, how its builds went, what is live. `here`: whether
      * its code can be written in the terminal.
@@ -505,6 +520,8 @@ export function createApps(deps: AppDeps) {
         sites: { agreed: opens ? agreedSites(nodeId) : [] },
         /** Every host name Aina is at, for the page around the app: no link of an app's opens one of them (docs/decisions/26). */
         ...(session.actor.kind === 'human' && { ownHosts: deps.siteHosts() }),
+        /** Whether there is anything to ask `apps.connections` about. */
+        connects: Boolean(live?.manifest.connect || (atLeast(h.role, 'develop') && ready[0]?.manifest.connect)),
         access: describeAccess(h, nodeId, label, live),
         runtimeErrors: (opens ? builds.errors(store, nodeId) : []).map((e) => ({
           ...e,

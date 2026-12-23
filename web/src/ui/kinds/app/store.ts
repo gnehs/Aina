@@ -13,22 +13,30 @@ import { useWorkspace } from '../../../state/workspace'
 
 export type App = Output<'apps.get'>
 export type Version = App['versions'][number]
+export type Connections = Output<'apps.connections'>
+export type Connection = Connections['connections'][number]
 
 const POLL_MS = 4000
 const BUILDING_POLL_MS = 1000
 
 type State = {
   readonly app: App | null
+  /** null until it is read, and for an app that connects to nothing. */
+  readonly connections: Connections | null
   readonly failed: boolean
   readonly preview: string | null
   /** The person has just put the first version live, and hears who can open it. */
   readonly firstLive: boolean
-  /** The details are asked to show who may open it. */
+  /** The details are asked to show who may open it, or what it connects to. */
   readonly toAccess: boolean
+  readonly toConnections: boolean
 }
 
 function createStore(projectId: ProjectId, nodeId: NodeId) {
-  let state: State = { app: null, failed: false, preview: null, firstLive: false, toAccess: false }
+  let state: State = {
+    ...{ app: null, connections: null, failed: false, preview: null },
+    ...{ firstLive: false, toAccess: false, toConnections: false },
+  }
   const listeners = new Set<() => void>()
   let latest = 0
   /** The preview its page opens with. Another page asked for it, and what that one shows goes when it closes. */
@@ -43,7 +51,8 @@ function createStore(projectId: ProjectId, nodeId: NodeId) {
     const mine = ++latest
     try {
       const app = await api.call('apps.get', { projectId, nodeId })
-      if (mine === latest) set({ app, failed: false })
+      const connections = app.connects ? await api.call('apps.connections', { projectId, nodeId }) : null
+      if (mine === latest) set({ app, connections, failed: false })
     } catch (error) {
       if (mine === latest) set({ failed: true, app: failureOf(error).code === 'not_found' ? null : state.app })
     }
@@ -66,7 +75,12 @@ function createStore(projectId: ProjectId, nodeId: NodeId) {
     openWith(preview: string) {
       first = preview
     },
-    say: (next: Partial<Pick<State, 'firstLive' | 'toAccess'>>) => set(next),
+    say: (next: Partial<Pick<State, 'firstLive' | 'toAccess' | 'toConnections'>>) => set(next),
+    /** What an action on a connection answered, which is newer than any read on its way. */
+    connected(connections: Connections) {
+      latest++
+      set({ connections })
+    },
     subscribe(listener: () => void) {
       listeners.add(listener)
       if (listeners.size === 1) {
@@ -85,7 +99,7 @@ function createStore(projectId: ProjectId, nodeId: NodeId) {
           clearTimeout(timer)
           document.removeEventListener('visibilitychange', wake)
           window.removeEventListener('focus', wake)
-          state = { ...state, preview: null, firstLive: false, toAccess: false }
+          state = { ...state, preview: null, firstLive: false, toAccess: false, toConnections: false }
         })
       }
     },
