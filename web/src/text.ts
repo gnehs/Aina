@@ -2070,7 +2070,7 @@ export const text = {
   /** Connecting an agent with a prompt: the card in settings, and the page the agent's link opens. */
   connect: {
     title: '連接 AI 夥伴',
-    lead: '把這段話貼給 AI 夥伴。它會給你一個連結和代碼，打開確認就連上了。',
+    lead: '把這段話貼給 AI 夥伴。它會請你打開 Aina 的確認頁，按「連接」就連上了。',
     promptLabel: '貼給 AI 夥伴的話',
     prompt: connectPrompt,
     copyPrompt: '複製',

@@ -59,6 +59,9 @@ export type ConnectDesk = {
   refuse(by: UserId, code: string): ConnectAnswer
 }
 
-/** What a person pastes to an agent to connect it. `origin` is where they open this Aina. */
+/**
+ * What a person pastes to an agent to connect it. `origin` is where they open this Aina. The MCP address
+ * comes first: an agent that can use OAuth needs nothing else, the guide and the name are for the others.
+ */
 export const connectPrompt = (origin: string): string =>
-  `請連到我的 Aina：${origin}\n先讀 ${origin}/connect.md，照著做。\n名字用你平常的稱呼，系統寫你在哪個工具或平台上執行。`
+  `請用 MCP 連到我的 Aina：${origin}/mcp\n支援 OAuth 就直接連，我會在瀏覽器確認。\n不支援再讀 ${origin}/connect.md，照裡面的步驟申請。名字用你平常的稱呼，系統寫你在哪個工具或平台上執行。`
