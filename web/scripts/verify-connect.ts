@@ -348,7 +348,7 @@ try {
   })
 
   await step('小安的設定頁不用重新整理就出現這個 AI 夥伴', async () => {
-    const card = agentCard(ann).filter({ hasText: '絲揪 on Rakazo' })
+    const card = agentCard(ann).filter({ hasText: '絲揪' }).filter({ hasText: 'Rakazo ·' })
     for (const box of ['可以用瀏覽器', '可以主動建立專案']) {
       assert(await card.getByRole('switch', { name: box }).isChecked(), `${box} is on`)
     }
@@ -497,6 +497,7 @@ try {
     await checkLooks(phone)
     await shot(phone, 'confirm-mobile-dark', true)
     await phone.goto(`${BASE}/agents`)
+    await settingsDialog(phone).getByRole('button', { name: '連接另一個' }).click()
     await settingsDialog(phone).getByRole('button', { name: '複製' }).waitFor()
     await checkLooks(phone)
     await shot(phone, 'settings-mobile-dark')

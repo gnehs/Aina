@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Browser, chromium, type Page } from 'playwright'
 import { removeSamples } from './harness'
-import { closeSettings, openSettings, settingsDialog } from './settings'
+import { closeSettings, openSettings, pickMore, settingsDialog } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -259,15 +259,17 @@ try {
 
   await step('管理員在「設定」產生給 bob 的邀請連結', async () => {
     await openSettings(admin.page, '帳號和邀請')
+    await settingsDialog(admin.page).getByRole('button', { name: '邀請', exact: true }).click()
     await admin.page.getByLabel('帳號名稱（選填）').fill(BOB.username)
     await admin.page.getByRole('button', { name: '產生邀請連結' }).click()
     invite = await issuedLink(admin.page, '邀請連結')
     assert(invite.includes('/auth/invite/'), 'an invite link')
-    await admin.page.getByRole('list', { name: '還沒用掉的邀請' }).getByText('給 bob').waitFor()
     await admin.page.getByRole('button', { name: '複製連結' }).click()
-    await admin.page.getByRole('button', { name: '已複製' }).waitFor()
+    await admin.page.getByRole('dialog', { name: '把連結傳給對方' }).getByText('已複製').waitFor()
     assert((await admin.page.evaluate(() => navigator.clipboard.readText())) === invite, 'copied the link')
     await shot(admin.page, 'admin-invite')
+    await admin.page.getByRole('button', { name: '完成', exact: true }).click()
+    await admin.page.getByRole('list', { name: '等待加入' }).getByText('給 bob').waitFor()
   })
 
   await step('bob 打開邀請連結，設定密碼建立帳號', async () => {
@@ -305,7 +307,10 @@ try {
 
   await step('bob 在帳號設定新增 passkey', async () => {
     await openSettings(bob.page, '個人資料')
-    assert((await bob.page.getByLabel('時區').inputValue()) === 'Asia/Taipei', 'the invite saved the browser time zone')
+    assert(
+      (await bob.page.getByRole('combobox', { name: '時區' }).inputValue()) === 'Asia/Taipei',
+      'the invite saved the browser time zone',
+    )
     await openSettings(bob.page, '登入方式')
     await bob.page.getByRole('button', { name: '新增 passkey' }).click()
     await bob.page.getByText('已新增 passkey').first().waitFor()
@@ -314,13 +319,14 @@ try {
     assert((await list.getByRole('listitem').count()) === 1, 'one passkey listed')
     const bad = await checkIconsOpaque(bob.page)
     assert(bad.length === 0, bad.join('; '))
-    await list.getByRole('button', { name: /^替「.*」改名$/ }).click()
+    await list.getByRole('button', { name: /的其他動作$/ }).click()
+    await bob.page.getByRole('menuitem', { name: '改名' }).click()
     await bob.page.getByLabel('Passkey 的名稱').fill('書房的電腦')
     await bob.page.keyboard.press('Enter')
     await list.getByText('書房的電腦').waitFor()
-    await list.getByRole('button', { name: '替「書房的電腦」改名' }).click()
+    await pickMore(bob.page, '書房的電腦', '改名')
     await bob.page.keyboard.press('Escape')
-    await list.locator('button:focus').getByText('改名').waitFor()
+    await list.locator('button:focus[aria-label="「書房的電腦」的其他動作"]').waitFor()
     await shot(bob.page, 'settings-passkey')
   })
 
@@ -373,7 +379,7 @@ try {
       .getByRole('listitem')
       .filter({ hasText: BOB.displayName })
     await row.getByText(/passkey ×1/).waitFor()
-    await row.getByRole('button', { name: '停用帳號' }).click()
+    await pickMore(admin.page, BOB.displayName, '停用帳號')
     await row.getByText('已停用').waitFor()
   })
 
@@ -395,12 +401,14 @@ try {
       .getByRole('list', { name: '帳號' })
       .getByRole('listitem')
       .filter({ hasText: BOB.displayName })
-    await row.getByRole('button', { name: '啟用帳號' }).click()
-    await row.getByRole('button', { name: '停用帳號' }).waitFor()
-    await row.getByRole('button', { name: '產生重設連結' }).click()
-    reset = await issuedLink(admin.page, `給 ${BOB.displayName} 的重設連結`)
+    await pickMore(admin.page, BOB.displayName, '啟用帳號')
+    await row.getByText('已停用').waitFor({ state: 'detached' })
+    await pickMore(admin.page, BOB.displayName, '產生重設連結')
+    await admin.page.getByRole('dialog', { name: `給 ${BOB.displayName} 的重設連結` }).waitFor()
+    reset = await issuedLink(admin.page, '重設連結')
     assert(reset.includes('/auth/reset/'), 'a reset link')
-    await admin.page.getByRole('list', { name: '還沒用掉的重設連結' }).getByText(`重設「${BOB.displayName}」`).waitFor()
+    await admin.page.getByRole('button', { name: '完成', exact: true }).click()
+    await admin.page.getByRole('list', { name: '還沒使用的重設連結' }).getByText(`重設「${BOB.displayName}」`).waitFor()
     const bad = await checkIconsOpaque(admin.page)
     assert(bad.length === 0, bad.join('; '))
     await dismissToasts(admin.page)
@@ -440,9 +448,10 @@ try {
 
   await step('重設連結用掉後從清單消失；有人沒有 passkey 時不能關閉密碼登入', async () => {
     await admin.page.reload()
-    await admin.page.getByText('沒有還沒用掉的重設連結。').waitFor()
+    await admin.page.getByRole('list', { name: '帳號' }).waitFor()
+    assert((await admin.page.getByText('還沒使用的重設連結').count()) === 0, 'the used link is listed no more')
     await openSettings(admin.page, '登入和 SSO')
-    const toggle = admin.page.getByRole('checkbox', { name: /允許用密碼登入/ })
+    const toggle = admin.page.getByRole('switch', { name: '允許用密碼登入' })
     await toggle.click()
     await admin.page.getByText(/這些帳號還沒有 passkey.*小安、小布/).waitFor()
     assert(await toggle.isChecked(), 'password login stays on')

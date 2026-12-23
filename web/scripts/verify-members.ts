@@ -18,9 +18,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { type Browser, chromium, type Locator, type Page } from 'playwright'
+import { type Browser, chromium, type Page } from 'playwright'
 import { removeSamples } from './harness'
-import { closeSettings, openSettings } from './settings'
+import { agentRow, closeSettings, createAgent, invitePerson, issueToken, openAgent, pickMore } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -164,7 +164,7 @@ async function signedIn(page: Page) {
 }
 
 async function dismissToasts(page: Page) {
-  for (const close of await page.locator('.aina-toast button').all()) await close.click().catch(() => {})
+  for (const close of await page.locator('.aina-toast > .aina-icon-button').all()) await close.click().catch(() => {})
   await page
     .locator('.aina-toast')
     .first()
@@ -208,10 +208,6 @@ async function tool(client: Client, name: string, args: Record<string, unknown>)
   return { isError: r.isError ?? false, outcome: JSON.parse(text) }
 }
 
-/** Making an agent and its token by hand is behind disclosures: connecting one with a prompt comes first. */
-const byHand = (page: Page) => page.getByText('手動建立', { exact: true }).click()
-const agentDetails = (section: Locator) => section.getByText('詳細資訊和 token').click()
-
 const steps: StepResult[] = []
 let broken = false
 async function step(name: string, fn: () => Promise<void>) {
@@ -244,7 +240,7 @@ try {
   let token = ''
   let mcp: Client | null = null
 
-  const shareDialog = (page: Page) => page.getByRole('dialog', { name: `「${PROJECT}」的成員與分享` })
+  const shareDialog = (page: Page) => page.getByRole('dialog', { name: '成員與分享', exact: true })
   const openShare = async (page: Page) => {
     await page.getByRole('button', { name: '成員與分享' }).click()
     await shareDialog(page).getByRole('list', { name: '成員' }).waitFor()
@@ -257,12 +253,7 @@ try {
     await ann.page.getByRole('button', { name: '建立並登入' }).click()
     await removeSamples(ann.page)
     await signedIn(ann.page)
-    await openSettings(ann.page, '帳號和邀請')
-    await ann.page.getByLabel('帳號名稱（選填）').fill(MING.username)
-    await ann.page.getByRole('button', { name: '產生邀請連結' }).click()
-    const field = ann.page.getByRole('textbox', { name: '邀請連結' })
-    await field.waitFor()
-    const invite = await field.inputValue()
+    const invite = await invitePerson(ann.page, MING.username)
     await ming.page.goto(invite)
     await ming.page.locator('input[name="displayName"]').fill(MING.displayName)
     await ming.page.locator('input[name="password"]').fill(MING.password)
@@ -302,8 +293,10 @@ try {
     const dialog = shareDialog(ann.page)
     await dialog.getByRole('combobox', { name: '帳號名稱' }).fill('nobody')
     await dialog.getByRole('button', { name: '加入' }).click()
-    await ann.page.getByText('找不到這個帳號名稱').first().waitFor()
-    await dismissToasts(ann.page)
+    await dialog.getByRole('alert').getByText('沒有這個帳號').waitFor()
+    await dialog.getByRole('combobox', { name: '帳號名稱' }).fill(MING.displayName)
+    await dialog.getByRole('button', { name: '加入' }).click()
+    await dialog.getByRole('alert').getByText(`沒有「${MING.displayName}」這個帳號`).waitFor()
     await dialog.getByRole('combobox', { name: '帳號名稱' }).fill(MING.username)
     await dialog.getByRole('combobox', { name: '角色' }).selectOption('view')
     await dialog.getByRole('button', { name: '加入' }).click()
@@ -318,7 +311,6 @@ try {
     await picker.getByRole('searchbox').fill('行李')
     await picker.getByRole('group', { name: '搜尋結果' }).getByRole('option', { name: 'suitcase', exact: true }).click()
     await picker.waitFor({ state: 'hidden' })
-    await dialog.getByRole('button', { name: '儲存' }).click()
     await ann.page.locator('.tree-row[data-kind="project"] svg[data-icon="suitcase"]').waitFor()
     await dismissToasts(ann.page)
     const bad = await checkIconsOpaque(ann.page)
@@ -360,7 +352,7 @@ try {
     assert(r.status !== 200, `a viewer cannot create: ${r.status} ${r.body}`)
     await openShare(ming.page)
     const dialog = shareDialog(ming.page)
-    await dialog.getByText('ann · 擁有者').waitFor()
+    await dialog.getByRole('list', { name: '成員' }).getByText('擁有者').waitFor()
     assert((await dialog.getByRole('combobox', { name: '帳號名稱' }).count()) === 0, 'only the owner adds people')
     await shot(ming.page, 'ming-view-only')
     await dialog.getByRole('button', { name: '關閉' }).click()
@@ -402,15 +394,7 @@ try {
     await shareDialog(ming.page).getByText('你的 AI 夥伴還進不來。需要的話，請小安在這裡打開').waitFor()
     await shot(ming.page, 'ming-agents-closed')
     await shareDialog(ming.page).getByRole('button', { name: '關閉' }).click()
-    await openSettings(ming.page, 'AI 夥伴')
-    await byHand(ming.page)
-    await ming.page.getByLabel('名稱', { exact: true }).fill(mingsAgent)
-    await ming.page.getByRole('button', { name: '建立', exact: true }).click()
-    await ming.page
-      .locator('.agent-section')
-      .filter({ hasText: mingsAgent })
-      .getByRole('heading', { name: mingsAgent })
-      .waitFor()
+    await createAgent(ming.page, mingsAgent)
     const { agents } = JSON.parse((await call(ming.page, 'agents.list', {})).body).value
     const wanted = { agentId: agents[0]?.id, name: null, projects: 'all', expiresAt: null }
     const issued = JSON.parse((await call(ming.page, 'agents.issue_token', wanted)).body).value
@@ -460,19 +444,9 @@ try {
   })
 
   await step('小安建立 AI 夥伴，發只限這個專案的 token', async () => {
-    await openSettings(ann.page, 'AI 夥伴')
-    await byHand(ann.page)
-    await ann.page.getByLabel('名稱', { exact: true }).fill(AGENT)
-    await ann.page.getByRole('button', { name: '建立', exact: true }).click()
-    const section = ann.page.locator('.agent-section').filter({ hasText: AGENT })
-    await section.getByRole('heading', { name: AGENT }).waitFor()
-    await agentDetails(section)
-    await section.getByLabel('token 名稱（選填）').fill('筆電上的 Claude')
-    await section.getByRole('radio', { name: '只限下面勾選的專案' }).check()
-    await section.locator('.token-projects').getByRole('checkbox', { name: PROJECT }).check()
-    await section.getByLabel('到期').selectOption('30')
-    await section.getByRole('button', { name: '發 token' }).click()
-    const issued = section.getByRole('region', { name: `新的 token：${AGENT}` })
+    await createAgent(ann.page, AGENT)
+    await issueToken(ann.page, AGENT, { name: '筆電上的 Claude', project: PROJECT, days: 30 })
+    const issued = agentRow(ann.page, AGENT).getByRole('region', { name: `新的 token：${AGENT}` })
     await issued.waitFor()
     token = await issued.getByRole('textbox', { name: 'Token' }).inputValue()
     mcpUrl = await issued.getByRole('textbox', { name: 'MCP 網址' }).inputValue()
@@ -564,19 +538,19 @@ try {
     assert(bad.length === 0, bad.join('; '))
   })
 
-  await step('Token 列表顯示最近使用和來源，撤銷後 MCP 下一個呼叫失敗', async () => {
+  await step('Token 列表顯示最近使用和來源，作廢後 MCP 下一個呼叫失敗', async () => {
     await ann.page.goto(`${BASE}/agents`)
-    const section = ann.page.locator('.agent-section').filter({ hasText: AGENT })
-    await agentDetails(section)
+    const section = agentRow(ann.page, AGENT)
+    await openAgent(ann.page, AGENT)
     const tokens = section.getByRole('list', { name: `${AGENT}：Token` })
     const row = tokens.getByRole('listitem').filter({ hasText: '筆電上的 Claude' })
     await row.getByText(/最近使用：.*MCP · .*aina-verify/).waitFor()
-    await row.getByText(`只限 「${PROJECT}」`).waitFor()
+    await row.getByText(`只限「${PROJECT}」`).waitFor()
     await row.scrollIntoViewIfNeeded()
     await shot(ann.page, 'agents-tokens')
-    await row.getByRole('button', { name: '撤銷 token「筆電上的 Claude」' }).click()
-    await ann.page.getByText('已撤銷 token，下一個請求就失效').first().waitFor()
-    await section.getByText('還沒有有效的 token。').waitFor()
+    await row.getByRole('button', { name: '作廢 token「筆電上的 Claude」' }).click()
+    await ann.page.getByText('已作廢 token，下一個請求就失效').first().waitFor()
+    await row.waitFor({ state: 'detached' })
     assert(mcp, 'connected')
     let refused = ''
     try {
@@ -600,7 +574,7 @@ try {
     await ann.page.goto(projectUrl)
     await openShare(ann.page)
     const dialog = shareDialog(ann.page)
-    await dialog.getByRole('button', { name: `移除${MING.displayName}` }).click()
+    await pickMore(ann.page, MING.displayName, '移除')
     await ann.page.getByText(`已把${MING.displayName}移出專案`).first().waitFor()
     assert(
       (await dialog.getByRole('list', { name: '成員' }).getByText(MING.displayName).count()) === 0,
@@ -628,16 +602,14 @@ try {
       await phone.page.goto(projectUrl)
       await phone.page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor()
       await openShare(phone.page)
-      await checkNoOverflow(phone.page, '.share-dialog')
+      await checkNoOverflow(phone.page, '.share')
       let bad = await checkIconsOpaque(phone.page)
       assert(bad.length === 0, bad.join('; '))
       await shot(phone.page, 'share-mobile-dark')
       await shareDialog(phone.page).getByRole('button', { name: '關閉' }).click()
       await phone.page.goto(`${BASE}/agents`)
-      const section = phone.page.locator('.agent-section').filter({ hasText: AGENT })
-      await agentDetails(section)
-      await section.getByLabel('token 名稱（選填）').fill('手機')
-      await section.getByRole('button', { name: '發 token' }).click()
+      const section = agentRow(phone.page, AGENT)
+      await issueToken(phone.page, AGENT, { name: '手機' })
       await section.getByRole('textbox', { name: 'Token', exact: true }).waitFor()
       await checkNoOverflow(phone.page, '.settings-body')
       bad = await checkIconsOpaque(phone.page)

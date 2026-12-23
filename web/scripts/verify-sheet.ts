@@ -154,7 +154,7 @@ async function signedIn(page: Page) {
 }
 
 async function dismissToasts(page: Page) {
-  for (const close of await page.locator('.aina-toast button').all()) await close.click().catch(() => {})
+  for (const close of await page.locator('.aina-toast > .aina-icon-button').all()) await close.click().catch(() => {})
   await page
     .locator('.aina-toast')
     .first()

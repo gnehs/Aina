@@ -29,7 +29,7 @@ import {
   stopServer,
   tool,
 } from './harness'
-import { openSettings, settingsDialog } from './settings'
+import { openSettings, pickMore, settingsDialog } from './settings'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 3995)
 const BASE = `http://localhost:${PORT}`
@@ -86,7 +86,7 @@ const drawn = async (page: Page, what: 'photo' | 'logo') =>
 const crop = (page: Page) => page.getByRole('dialog', { name: '調整頭貼' })
 const stage = (page: Page) => crop(page).getByRole('button', { name: '移動圖片，可以用方向鍵' })
 const zoom = (page: Page) => crop(page).getByRole('slider', { name: '放大' })
-const profile = (page: Page) => settingsDialog(page).locator('section', { hasText: '頭貼' }).first()
+const profile = (page: Page) => settingsDialog(page).locator('.avatar-row')
 const picture = (page: Page) => profile(page).locator('img')
 const pixels = (canvas: Locator) => canvas.evaluate((c) => (c as HTMLCanvasElement).toDataURL())
 const large = (page: Page) => crop(page).getByRole('img', { name: '64 像素' })
@@ -219,7 +219,7 @@ try {
     await own.waitFor()
     await own.evaluate((i: HTMLImageElement) => i.decode())
     await shot(page, 'agent')
-    await settingsDialog(page).getByRole('button', { name: '移除頭貼' }).click()
+    await pickMore(page, 'Rakazo', '移除頭貼')
     await own.waitFor({ state: 'detached' })
   })
 

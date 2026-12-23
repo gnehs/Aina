@@ -372,19 +372,20 @@ try {
     await openSettings(page, '終端機')
     const dialog = settingsDialog(page)
     await dialog.getByText('可以使用，現在沒有在跑的指令。').waitFor()
-    await dialog.getByRole('heading', { name: '終端機', exact: true }).scrollIntoViewIfNeeded()
     await dismissToasts(page)
     await shot(page, 'settings')
     await openSettings(page, '內網和 DNS')
-    const form = dialog.locator('form').filter({ has: page.getByLabel('主機名稱、IP 或網段') })
+    await dialog.getByRole('button', { name: '開放位址' }).click()
+    const form = page.getByRole('dialog', { name: '開放一個內網位址' })
     for (const use of ['瀏覽器', '終端機', '自動化和密鑰']) {
       assert(!(await form.getByRole('checkbox', { name: use }).isChecked()), `${use} is ticked before anyone chose it`)
     }
     await form.getByLabel('主機名稱、IP 或網段').fill('nas.lan')
-    await form.getByRole('button', { name: '開放' }).click()
+    await form.getByRole('button', { name: '開放', exact: true }).click()
     await form.getByText('至少選一個').waitFor()
     await form.scrollIntoViewIfNeeded()
     await shot(page, 'addresses')
+    await form.getByRole('button', { name: '取消' }).click()
     await closeSettings(page)
     await call(page, 'admin.open_address', {
       host: '192.168.50.20',

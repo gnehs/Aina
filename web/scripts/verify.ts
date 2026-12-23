@@ -972,7 +972,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
       '個人資料',
     ] as const) {
       await openSettings(page, section)
-      await dialog.getByRole('heading', { level: 2 }).nth(1).waitFor()
+      await dialog.getByText('讀取中…').first().waitFor({ state: 'detached' })
       await page.waitForTimeout(150)
       const wide = await dialog.locator('.settings-body').evaluate((e) => e.scrollWidth - e.clientWidth)
       assert(wide <= 0, `${section} is ${wide}px too wide`)
@@ -980,10 +980,16 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
       assert(bad.length === 0, bad.join('; '))
       await shot(page, run, `20-settings-${section}`)
     }
-    assert(await dialog.locator('[aria-current="page"]').evaluate((e) => e === document.activeElement), 'focus stays')
+    // A phone shows the sections or one of them, so there the focus goes along to the page.
+    const focused = run.mobile ? dialog.getByRole('heading', { level: 2 }) : dialog.locator('[aria-current="page"]')
+    assert(await focused.evaluate((e) => e === document.activeElement), 'focus stays')
     await page.reload()
     await dialog.getByLabel('顯示名稱').waitFor()
     await page.goBack()
+    if (run.mobile) {
+      await dialog.getByRole('navigation').waitFor()
+      await page.goBack()
+    }
     await dialog.waitFor({ state: 'hidden' })
     assert(page.url() === under, `back to ${under}, not ${page.url()}`)
     await page.getByRole('heading', { name: h1, level: 1 }).waitFor()
@@ -1002,6 +1008,8 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await openSidebar(page, run)
     await page.getByRole('button', { name: /^帳號選單/ }).click()
     await page.getByRole('menuitem', { name: '登出' }).click()
+    // She came in by a link and has no way to log in, so she is asked first.
+    await page.getByRole('alertdialog', { name: '登出後就回不來了' }).getByRole('button', { name: '仍要登出' }).click()
     await page.getByRole('heading', { name: '登入 Aina' }).waitFor()
     await page.reload()
     await page.getByRole('heading', { name: '登入 Aina' }).waitFor()

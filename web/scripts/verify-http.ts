@@ -163,6 +163,8 @@ try {
     await page.goto(BASE)
     await openSettings(page, '登入方式')
     const dialog = settingsDialog(page)
+    // She has no password yet, which Aina says once.
+    await dismissToasts(page)
     await dialog.getByText('瀏覽器不允許 passkey').waitFor()
     assert((await dialog.getByRole('button', { name: '新增 passkey' }).count()) === 0, 'offers a passkey')
     // One toast is shown at a time, so each place is asked before the next puts its own behind it.
@@ -173,26 +175,34 @@ try {
     }
     await noToast('登入方式')
     await openSettings(page, '個人資料')
-    await dialog.getByRole('button', { name: '儲存' }).click()
-    await page.locator('.aina-toast').getByText('已儲存個人資料').waitFor()
-    await page.locator('.aina-toast > .aina-icon-button').click()
+    for (const name of ['小安安', '小安']) {
+      await dialog.getByLabel('顯示名稱').fill(name)
+      await dialog.getByRole('button', { name: '儲存' }).click()
+      await dialog.getByRole('button', { name: '儲存' }).waitFor({ state: 'detached' })
+    }
+    await page.locator('.aina-toast').getByText('已儲存個人資料').first().waitFor()
+    await dismissToasts(page)
     await noToast('個人資料')
     await openSettings(page, '帳號和邀請')
-    await dialog.getByLabel('帳號名稱（選填）').fill(MING.username)
-    await dialog.getByRole('button', { name: '產生邀請連結' }).click()
-    invite = await dialog.getByRole('textbox', { name: '邀請連結' }).inputValue()
-    const button = dialog.locator('.link-result button')
+    await dialog.getByRole('button', { name: '邀請', exact: true }).click()
+    await page.getByLabel('帳號名稱（選填）').fill(MING.username)
+    await page.getByRole('button', { name: '產生邀請連結' }).click()
+    const inviting = page.getByRole('dialog', { name: '把連結傳給對方' })
+    invite = await inviting.getByRole('textbox', { name: '邀請連結' }).inputValue()
+    const button = inviting.getByRole('button', { name: '複製連結' })
+    const said = inviting.getByRole('status')
     await copies(
       '邀請連結',
       () => button.click(),
-      () => button.getByText('已複製').waitFor({ timeout: 1500 }),
+      () => said.getByText('已複製').waitFor({ timeout: 1500 }),
       (s) => s === invite,
     )
     assert(await button.evaluate((el) => el === document.activeElement), 'the copy took the focus out of the dialog')
     await refuseCopies(page, true)
     await button.click()
-    await button.getByText('複製失敗，請手動選取').waitFor()
+    await said.getByText('複製失敗，請手動選取').waitFor()
     await refuseCopies(page, false)
+    await inviting.getByRole('button', { name: '完成' }).click()
     await openSettings(page, 'AI 夥伴')
     const prompt = dialog.locator('.copy-field').first()
     await copies(

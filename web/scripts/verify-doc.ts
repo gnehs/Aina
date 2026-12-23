@@ -190,7 +190,7 @@ async function checkNoOverflow(page: Page, selector: string): Promise<void> {
 }
 
 async function dismissToasts(page: Page) {
-  for (const close of await page.locator('.aina-toast button').all()) await close.click().catch(() => {})
+  for (const close of await page.locator('.aina-toast > .aina-icon-button').all()) await close.click().catch(() => {})
 }
 
 type Outcome<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }

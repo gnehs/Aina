@@ -24,7 +24,7 @@ import {
   startServer,
   stopServer,
 } from './harness'
-import { openSettings } from './settings'
+import { invitePerson, openSettings } from './settings'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 3917) + 27
 const PROJECT = '京都旅行'
@@ -58,7 +58,7 @@ let nodeId = ''
 let projectUrl = ''
 let appUrl = ''
 
-const settings = (page: Page) => page.getByRole('dialog', { name: `「${PROJECT}」的成員與分享` })
+const settings = (page: Page) => page.getByRole('dialog', { name: '成員與分享', exact: true })
 const section = (page: Page) => settings(page).getByRole('region', { name: '刪除專案' })
 const question = (page: Page) => page.getByRole('alertdialog', { name: `刪除「${PROJECT}」？` })
 async function openShare(page: Page) {
@@ -76,12 +76,7 @@ await step(ann.page, '小安和小明在同一個專案，裡面有文件和上�
   await ann.page.getByRole('button', { name: '建立並登入' }).click()
   await removeSamples(ann.page)
   await signedIn(ann.page)
-  await openSettings(ann.page, '帳號和邀請')
-  await ann.page.getByLabel('帳號名稱（選填）').fill(MING.username)
-  await ann.page.getByRole('button', { name: '產生邀請連結' }).click()
-  const invite = ann.page.getByRole('textbox', { name: '邀請連結' })
-  await invite.waitFor()
-  await ming.page.goto(await invite.inputValue())
+  await ming.page.goto(await invitePerson(ann.page, MING.username))
   await ming.page.locator('input[name="displayName"]').fill(MING.displayName)
   await ming.page.locator('input[name="password"]').fill(MING.password)
   await ming.page.getByRole('button', { name: '用密碼建立帳號' }).click()
@@ -122,9 +117,12 @@ await step(ann.page, '小安和小明在同一個專案，裡面有文件和上�
 
 await step(ann.page, '使用中的專案不能刪除，成員看不到這一段', async () => {
   await openShare(ann.page)
-  await section(ann.page).getByText('要先封存才能刪除。在側邊欄打開這個專案的選單').waitFor()
-  assert((await section(ann.page).getByRole('button').count()) === 0, 'nothing to press yet')
+  await section(ann.page).getByText('要先封存才能刪除').waitFor()
+  assert((await section(ann.page).getByRole('button', { name: '刪除專案…' }).count()) === 0, 'nothing to delete yet')
   await shot(ann.page, 'archive-first')
+  await section(ann.page).getByRole('button', { name: '封存專案' }).click()
+  await section(ann.page).getByRole('button', { name: '刪除專案…' }).waitFor()
+  await move('activate')
   await ming.page.goto(projectUrl)
   await ming.page.getByRole('button', { name: '成員與分享' }).click()
   await settings(ming.page).getByRole('list', { name: '成員' }).waitFor()
