@@ -672,7 +672,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     const mb = 1024 * 1024
     const sum = (rooms: Iterable<Room>) => [...rooms].reduce((n, r) => n + r.bytes, 0)
     const fits = () => {
-      if (!p.disk || p.disk.kb * 1024 + sum(p.rooms) + bytes > live.limits.diskMb * mb) return false
+      if (!p.disk || p.disk.kb * 1024 + sum(p.rooms) + bytes > most(p, 'diskMb') * mb) return false
       const coming = [...projects.values()].flatMap((q) => [...q.rooms].filter((r) => r.endedAt === null))
       return freeMb() * mb - sum(coming) - bytes >= live.minFreeMb * mb
     }

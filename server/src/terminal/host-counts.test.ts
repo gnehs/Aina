@@ -241,6 +241,18 @@ describe('room for files', () => {
     expect(await failure(t.ask('put_start', { project: A, path: 'c', size: 6 * mb }))).toBe('disk_full')
   })
 
+  test('a lower limit counts for a project only once its place is opened again, for what comes in too', async () => {
+    const t = await started()
+    t.hold.kb = async () => 150 * 1024
+    const put = () => failure(t.ask('put_start', { project: A, path: 'a', size: 1 }))
+    const id = await t.begin(A, 'sleep 60')
+    await t.ask('configure', { set: { 'terminal.disk_mb': '100' }, origins: 'http://192.0.2.77' })
+    expect(await put()).toBe('ok')
+    await t.ask('stop_project', { project: A })
+    expect((await t.ended(A, id)).end?.why).toBe('stopped')
+    expect(await put()).toBe('disk_full')
+  })
+
   test('growing on past the limit ends what runs, and says why', async () => {
     const t = await started({ limits: { diskMb: 10 } })
     let kb = 1024
