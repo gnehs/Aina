@@ -611,15 +611,6 @@ describe.skipIf(!exe)('browser program', () => {
     expect((await read(again.id)).text).toContain('請先登入')
   })
 
-  test('leaves nothing running when aina is gone', async () => {
-    await open('/')
-    expect(chromiums().length).toBeGreaterThan(0)
-    await link.stop()
-    await noneLeft()
-    link = start()
-    await open('/')
-  })
-
   test('runs as a program of its own, from one bundled file, and closes its browsers when aina leaves', async () => {
     const built = await Bun.build({
       entrypoints: [join(import.meta.dir, 'main.ts')],
