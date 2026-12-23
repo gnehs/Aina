@@ -679,6 +679,29 @@ test('a key pasted for one address is refused when the declaration changed since
   await declare(asDeclared())
 })
 
+test('each version says what it connects to, and the owner can agree to an earlier one before it goes back live', async () => {
+  const [before] = (await overview(s.world, ann.session, project, app)).versions
+  await declare(moved())
+  await agree('immich')
+  const versions = async () => (await overview(s.world, ann.session, project, app)).versions
+  const immichOf = async (n: number) => (await versions())[n]?.connects.find((c) => c.name === 'immich')
+  expect(await immichOf(0)).toMatchObject({ agreed: true, agreedBefore: null })
+  const old = await immichOf(1)
+  expect(old).toMatchObject({
+    url: declared.immich?.url,
+    agreed: false,
+    agreedBefore: { url: (await immichOf(0))?.url },
+  })
+  await act(ann, 'apps.agree_connection', { name: 'immich', detail: old?.detail })
+  expect((await immichOf(1))?.agreed).toBe(true)
+  await publish(s.world, ann, project, app, before?.buildId ?? '')
+  await read(call(ann))
+  // No version ever said this one.
+  const never = { projectId: project, nodeId: app, name: 'immich', detail: old?.detail.replace('false', 'true') }
+  expect(await s.world.invoke(ann.session, 'apps.agree_connection', never)).toMatchObject({ ok: false })
+  await declare(asDeclared())
+})
+
 test('keys and consent for what is no longer declared are listed to whoever gave them, and can be taken back', async () => {
   type Kept = { kept: string; name: string; url: string; liveUses: boolean }[]
   const kept = async (who: TestUser) => (await act<{ kept: Kept }>(who, 'apps.connections')).kept

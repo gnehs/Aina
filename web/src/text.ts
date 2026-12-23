@@ -1736,6 +1736,9 @@ export const text = {
     publishBody: '它用打開的人自己的權限讀寫資料，修改紀錄會寫明是誰、透過這個 APP。',
     asksFor: '它會用到',
     asksForNothing: '它不讀寫這個專案的其他資料。',
+    /** When it asks to reach something its owner has not agreed to (decisions 28 and 46). */
+    agreeAndPublish: '同意並上線',
+    publishWithout: '上線，先不連',
     ownFiles: '檔案庫裡它自己的資料夾',
     reads: '讀取',
     writes: '讀取和寫入',
@@ -1761,6 +1764,8 @@ export const text = {
     errors: '打開時發生的錯誤',
     connect: {
       title: '連接',
+      asks: '它的後端要連到這些服務',
+      notAgreed: '還沒同意',
       waiting: '這個 APP 要連到別的服務，等你同意',
       waitingMoved: '這個 APP 要改連別的網址，等你同意',
       connectYours: (host: string) => `連接你的 ${host}，這個 APP 才看得到你的資料`,
@@ -1867,8 +1872,6 @@ export const text = {
       agree: '同意',
       agreeOf: (site: string) => `同意連到 ${site}`,
       agreeTitle: (site: string) => `讓 APP 連到 ${site}？`,
-      agreeAndPublish: '同意並上線',
-      publishWithout: '上線，先不連',
       withdraw: '收回',
       withdrawOf: (site: string) => `收回連到 ${site} 的同意`,
       withdrawTitle: (site: string) => `不讓 APP 連到 ${site}？`,

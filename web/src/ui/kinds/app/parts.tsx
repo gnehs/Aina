@@ -15,6 +15,7 @@ import { linkAnswered } from '../../../state/router'
 import { text } from '../../../text'
 import { iconOfKind } from '../../icons'
 import { Confirm } from '../../share/parts'
+import { AskedConnections } from './Connections'
 import { Packages } from './Packages'
 import { notAgreed } from './reach'
 import { SiteList } from './Sites'
@@ -81,16 +82,25 @@ function Uses({ version, than }: { version: Version; than: Version | undefined }
 
 /** Putting a version live and taking the app down, with the questions asked before each. */
 export function useChoosing(store: AppStore) {
-  const [asking, setAsking] = useState<Version | null>(null)
+  const [chosen, setAsking] = useState<Version | null>(null)
   const [takingDown, setTakingDown] = useState(false)
   const [busy, setBusy] = useState(false)
   const { app: shown } = store.get()
   const running = shown?.versions.find((v) => v.live)
   const access = shown?.access
-  const missing = shown && asking ? notAgreed(shown, asking) : []
+  // As it stands now: something may have been agreed to or taken back since the dialog opened.
+  const asking = chosen && (shown?.versions.find((v) => v.buildId === chosen.buildId) ?? chosen)
+  /** What of it the owner has not agreed to: outside sites for its pages, services for its server side. */
+  const missingOf = (v: Version) => ({
+    sites: shown ? notAgreed(shown, v) : [],
+    connections: v.connects.filter((c) => !c.agreed),
+  })
+  const asksMore = ({ sites, connections }: ReturnType<typeof missingOf>) => sites.length + connections.length > 0
+  const missing = asking ? missingOf(asking) : { sites: [], connections: [] }
+  const more = asksMore(missing)
 
   /** Someone else may have written since this was read. The choice is still theirs to make: ask for the clock again. */
-  const choose = async (version: Version | null, agree: readonly string[] = []) => {
+  const choose = async (version: Version | null, agree?: ReturnType<typeof missingOf>) => {
     const { app } = store.get()
     if (!app) return
     const { projectId, nodeId } = store
@@ -100,8 +110,11 @@ export function useChoosing(store: AppStore) {
     const send = (basis: number) => api.commit('apps.publish', { projectId, nodeId, basis, buildId })
     try {
       // Agreed first, so the version is never live for a moment without what its owner just said yes to.
-      if (version && agree.length) {
-        await api.call('apps.agree_sites', { projectId, nodeId, buildId: version.buildId, sites: [...agree] })
+      if (version && agree?.sites.length) {
+        await api.call('apps.agree_sites', { projectId, nodeId, buildId: version.buildId, sites: agree.sites })
+      }
+      for (const { name, detail } of agree?.connections ?? []) {
+        await api.call('apps.agree_connection', { projectId, nodeId, name, detail })
       }
       await send(app.basis).catch(async (e) => {
         if (failureOf(e).code !== 'conflict') throw e
@@ -143,10 +156,10 @@ export function useChoosing(store: AppStore) {
     busy,
     ignore,
     /**
-     * A version that was live once was agreed to then, so going back is one press, unless it asks for a site
-     * that is not agreed to now.
+     * A version that was live once was agreed to then, so going back is one press, unless it asks to reach
+     * something that is not agreed to now.
      */
-    publish: (v: Version) => (v.published && !(shown && notAgreed(shown, v).length) ? void choose(v) : setAsking(v)),
+    publish: (v: Version) => (v.published && !asksMore(missingOf(v)) ? void choose(v) : setAsking(v)),
     takeDown: () => setTakingDown(true),
     dialogs: (
       <>
@@ -165,18 +178,24 @@ export function useChoosing(store: AppStore) {
                 {asking.sites.length ? (
                   <>
                     <p className="aina-label">{t.sites.asks}</p>
-                    <SiteList sites={asking.sites} fresh={missing} />
+                    <SiteList sites={asking.sites} fresh={missing.sites} />
+                  </>
+                ) : null}
+                {asking.connects.length ? (
+                  <>
+                    <p className="aina-label">{t.connect.asks}</p>
+                    <AskedConnections connections={asking.connects} />
                   </>
                 ) : null}
                 <div className="aina-inline" data-end="">
                   <AlertDialogClose className="aina-button">{t.cancel}</AlertDialogClose>
-                  {missing.length ? (
+                  {more ? (
                     <Button disabled={busy} onClick={() => void choose(asking)}>
-                      {t.sites.publishWithout}
+                      {t.publishWithout}
                     </Button>
                   ) : null}
                   <Button variant="primary" disabled={busy} onClick={() => void choose(asking, missing)}>
-                    {missing.length ? t.sites.agreeAndPublish : t.publish}
+                    {more ? t.agreeAndPublish : t.publish}
                   </Button>
                 </div>
               </>

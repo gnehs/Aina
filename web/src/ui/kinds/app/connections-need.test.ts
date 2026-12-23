@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { moveAsks, movedFrom } from './connections-need'
+import { moveAsks, movedFrom, needOf } from './connections-need'
 import type { Connection } from './store'
 
 const [from, to] = ['https://photos.example.com', 'https://pictures.example.com']
@@ -42,4 +42,12 @@ test('only someone who has to paste again is told to, and everybody sees both ad
       keyWasFor: null,
     }),
   ).toEqual([to, null])
+})
+
+test('an owner who is asked to put a version live is not asked a second time to agree, and is still told of a key', () => {
+  const said = (c: Connection, atPublish: boolean) =>
+    needOf({ manages: true, kept: [], connections: [c] }, true, atPublish)?.press ?? null
+  expect([said(changed, false), said(changed, true)]).toEqual(['看看', null])
+  const agreed: Connection = { ...changed, agreed: true, agreedBefore: null, yourKey: 'none', keyWasFor: null }
+  expect([said(agreed, false), said(agreed, true)]).toEqual(['連接', '連接'])
 })

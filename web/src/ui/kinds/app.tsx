@@ -69,7 +69,8 @@ function Stage({ store, project, developer, owner }: Opened) {
     details.setOpen(true)
   }
 
-  const need = needOf(connections, owner)
+  // Previewing it, they may want it to connect before it is live.
+  const need = needOf(connections, owner, asked !== undefined && !preview)
   const toConnections = () => {
     store.say({ toConnections: true })
     details.setOpen(true)

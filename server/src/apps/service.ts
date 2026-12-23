@@ -23,6 +23,7 @@ import {
   visitorScope,
 } from '../core/apps'
 import type { PicturedActor } from '../core/avatar'
+import { type AppConnection, connectionDetail, connectionIn, connectionOf } from '../core/connections'
 import { Abort, fail, RuleViolation } from '../core/errors'
 import { type BuildId, type NodeId, newId, type ProjectId } from '../core/ids'
 import { appsRun } from '../core/lifecycle'
@@ -382,6 +383,14 @@ export function createApps(deps: AppDeps) {
     return { live: live?.manifest?.connect, newest: newest?.manifest.connect }
   }
 
+  /** Whether the owner agreed to exactly this. `agreedBefore`: what they agreed to last under this name, if not. */
+  function consentOf(nodeId: NodeId, name: string, c: AppConnection) {
+    const detail = connectionDetail(c)
+    const agreed = aina.appConsents.stands(nodeId, 'connect', name, detail)
+    const before = agreed ? undefined : aina.appConsents.list(nodeId, 'connect').find((a) => a.target === name)
+    return { detail, agreed, agreedBefore: before ? connectionIn(before.detail) : null }
+  }
+
   /** Whether this person has a key in the app, or as its owner agreed to anything, that may be taken back here. */
   function keepsAny(h: Handle, nodeId: NodeId): boolean {
     const { actor } = h.session
@@ -442,6 +451,15 @@ export function createApps(deps: AppDeps) {
 
   const project = {
     connections,
+    consentOf,
+    /** Whether any version that was built declares exactly this. */
+    everDeclared(h: Handle<'manage', 'owner'>, nodeId: NodeId, name: string, detail: string): boolean {
+      appOf(h.view(), nodeId)
+      return builds.ready(storeOf(h), nodeId).some(({ manifest }) => {
+        const c = connectionOf(manifest.connect, name)
+        return c !== undefined && connectionDetail(c) === detail
+      })
+    },
 
     /**
      * Everything about one app: where its code goes, how its builds went, what is live. `here`: whether
@@ -489,6 +507,12 @@ export function createApps(deps: AppDeps) {
         files: b.manifest.files,
         /** The outside sites it asks to reach. Which of them it may is `sites.agreed`. */
         sites: b.manifest.sites,
+        /** The services its server side asks aina to call, each with whether the owner agreed. */
+        connects: Object.entries(b.manifest.connect ?? {}).map(([name, c]) => ({
+          name,
+          ...c,
+          ...consentOf(nodeId, name, c),
+        })),
         /** From npm, with the bytes of this version that are theirs. Largest first. */
         packages: b.packages,
         previewUrl: `${deps.siteUrl()}${pathOf({ label, at: { kind: 'preview', number: b.number } })}`,

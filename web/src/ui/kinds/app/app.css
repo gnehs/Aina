@@ -177,7 +177,6 @@
   }
 }
 
-
 .app-connections {
   display: grid;
   gap: 14px;
@@ -211,6 +210,11 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+/* In the dialog that puts a version live, as a list of its own kind among the others. */
+.app-connections-asked {
+  margin: 6px 0 18px;
 }
 
 /* The host is what tells one service from another: the scheme before it only qualifies it. */

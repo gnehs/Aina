@@ -4,8 +4,8 @@ import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } fr
 import { api } from '../../../api/client'
 import { failureOf, reportFailure } from '../../../state/feedback'
 import { text } from '../../../text'
-import { hostOf, moveAsks, movedFrom } from './connections-need'
-import { type AppStore, type Connection, type Connections, useAppState } from './store'
+import { changedAt, hostOf, moveAsks, movedFrom } from './connections-need'
+import { type AppStore, type Connection, type Connections, useAppState, type Version } from './store'
 
 const t = text.app.connect
 
@@ -122,6 +122,56 @@ function Moved({ id, was, now, asks }: MovedProps) {
   )
 }
 
+/** Where it leads, what may be done there and with whose key: all that agreeing is about. */
+function Facts({
+  connection: c,
+  children,
+}: {
+  connection: Pick<Connection, 'name' | 'url' | 'write' | 'key'>
+  children?: ReactNode
+}) {
+  return (
+    <>
+      <p className="app-connection-title">
+        <Address url={c.url} />
+        <span className="badge">{c.write ? t.writes : t.reads}</span>
+        {children}
+      </p>
+      <p className="app-version-meta">{t.name(c.name)}</p>
+      <p className="app-version-meta">{t.keys[c.key?.of ?? 'none']}</p>
+      {c.key ? <p className="app-version-meta">{t.header(c.key.header, c.key.prefix)}</p> : null}
+    </>
+  )
+}
+
+/** The address is the same, and something else about it is not. */
+function Before({ id, was }: { id: string; was: NonNullable<ReturnType<typeof changedAt>> }) {
+  const header = was.key ? t.header(was.key.header, was.key.prefix) : ''
+  return <p id={id}>{t.agreedBefore(was.write, t.keys[was.key?.of ?? 'none'], header)}</p>
+}
+
+/** What a version connects to, as its owner is asked before it goes live. */
+export function AskedConnections({ connections }: { connections: Version['connects'] }) {
+  const id = useId()
+  return (
+    <ul className="app-connections app-connections-asked">
+      {connections.map((c) => {
+        const { agreedBefore: before } = c
+        const changed = changedAt(c)
+        const at = `${id}-${c.name}`
+        return (
+          <li key={c.name} className="app-connection" data-connection={c.name}>
+            <Facts connection={c}>{c.agreed ? null : <span className="app-uses-added">{t.notAgreed}</span>}</Facts>
+            <p>{t.consent[c.key?.of ?? 'none'](hostOf(c.url), c.write)}</p>
+            {before && before.url !== c.url ? <Moved id={at} was={before.url} now={c.url} asks="agree" /> : null}
+            {changed ? <Before id={at} was={changed} /> : null}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 type RowProps = { store: AppStore; connection: Connection; owner: boolean; busy: boolean; act: Act }
 
 function Row({ store, connection: c, owner, busy, act }: RowProps) {
@@ -132,6 +182,7 @@ function Row({ store, connection: c, owner, busy, act }: RowProps) {
   const id = useId()
   const was = movedFrom(c)
   const { agreedBefore: before } = c
+  const changed = changedAt(c)
   const press = (work: () => Promise<Connections>) => void act(work).catch(reportFailure)
   const pastes = c.key?.of === 'each' || (c.key?.of === 'project' && owner)
   const state = c.key?.of === 'each' ? c.yourKey : c.sharedKey
@@ -151,13 +202,7 @@ function Row({ store, connection: c, owner, busy, act }: RowProps) {
     ) : null
   return (
     <li className="app-connection" data-connection={c.name}>
-      <p className="app-connection-title">
-        <Address url={c.url} />
-        <span className="badge">{c.write ? t.writes : t.reads}</span>
-      </p>
-      <p className="app-version-meta">{t.name(c.name)}</p>
-      <p className="app-version-meta">{t.keys[kind]}</p>
-      {c.key ? <p className="app-version-meta">{t.header(c.key.header, c.key.prefix)}</p> : null}
+      <Facts connection={c} />
       {c.closed ? <p className="app-version-meta">{t.closed}</p> : null}
       {c.live ? <p className="app-version-meta">{t.live(c.live.url, c.live.write, c.live.agreed)}</p> : null}
       {/* Said to whoever is about to agree: the owner, and then whoever pastes a key. */}
@@ -167,14 +212,8 @@ function Row({ store, connection: c, owner, busy, act }: RowProps) {
           {owner ? null : <p>{t.waitingOwner}</p>}
           {was ? (
             <Moved id={id} was={was} now={c.url} asks={moveAsks(c, owner)} />
-          ) : owner && before && JSON.stringify([before.key, before.write]) !== JSON.stringify([c.key, c.write]) ? (
-            <p id={id}>
-              {t.agreedBefore(
-                before.write,
-                t.keys[before.key?.of ?? 'none'],
-                before.key ? t.header(before.key.header, before.key.prefix) : '',
-              )}
-            </p>
+          ) : owner && changed ? (
+            <Before id={id} was={changed} />
           ) : null}
           {owner || remove ? (
             <div className="app-actions">
