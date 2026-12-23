@@ -142,7 +142,7 @@ export const text = {
   exporting: {
     title: (name: string) => `匯出「${name}」`,
     format: '格式',
-    typedHint: '日期、數字和勾選照原本的型別',
+    typedHint: '日期、數字和勾選照原本的類型',
     formats: {
       xlsx: { name: 'Excel（.xlsx）', hint: '保留格式和公式' },
       csv: { name: 'CSV（.csv）', hint: '只有值，一次一張表' },
@@ -329,7 +329,7 @@ export const text = {
       total > shown ? `共 ${total.toLocaleString()} 列，下面是前 ${shown} 列` : `共 ${total.toLocaleString()} 列`,
     include: (column: string) => `匯入「${column}」這一欄`,
     columnName: (column: string) => `「${column}」的欄位名稱`,
-    columnType: (column: string) => `「${column}」的型態`,
+    columnType: (column: string) => `「${column}」的類型`,
     nameNeeded: '每一欄都要有名稱。',
     nameTwice: (name: string) => `有兩欄都叫「${name}」，請改成不同的名稱。`,
     noColumns: '至少要匯入一欄。',
