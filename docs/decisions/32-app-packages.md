@@ -6,7 +6,7 @@
 
 ## 使用者看到什麼
 
-- AI 夥伴說要用地圖或圖表套件時，自己跑 `pnpm add leaflet`，推送後 APP 就有了。不用再請你核准，因為上線本來就要你按。
+- AI 夥伴說要用地圖或圖表套件時，自己在終端機跑 `pnpm add leaflet`，推送後 APP 就有了。不用開放網站，也不用再請你核准，因為上線本來就要你按。
 - 按上線時，確認畫面多一段 npm 套件：這一版移除、換了版本、新增的套件，附名稱、版本和在 APP 裡佔多大。
 - AI 夥伴做的 APP 可以用 Aina 專案圖示的同一組圖。
 
@@ -115,23 +115,77 @@ pnpm ─ 專案的代理 ─ 終端機程式（aina.internal/npm/…）─ 原�
 - 指令送來的標頭和內容都不轉送，只轉「要完整還是精簡的清單」這個選擇。
 - 清單裡的下載網址換成這扇門的網址，lockfile 因此和在外面用 npm 產生的完全一樣。
 - 每個專案自己一個 pnpm store，在自己的家目錄。共用的只有 aina 手上那份，指令碰不到，所以改不到別人的。
-- pnpm 12 是單一執行檔，不需要 Node，放進終端機映像並鎖定版本。
+- pnpm 12.30.1 是單一執行檔，不需要 Node。`app-kit` 鎖定版本，專案的 `packageManager` 寫別的版本也不會去下載。
 
-**aina 這一半這次做好（`apps/packages/mirror.ts`），用真的 pnpm 12.30.1 經過它裝過四個套件，lockfile 裡只有 SHA-512，沒有這扇門的網址。終端機那一半還沒接。在那之前，給 AI 夥伴的 AGENTS.md 不教 `pnpm add`，只說終端機還不能裝；在自己電腦上推送的不受影響**，要改的地方：
+### 怎麼認出是誰
 
-| 位置 | 改什麼 |
+和 git 一樣，每個指令有自己的鑰匙，指令結束就失效，aina 每個請求都重新檢查權限，npm 回答之後再檢查一次。
+
+**鑰匙是代理的帳號密碼，不是 npm 的 `Authorization: Bearer`。** 實測 pnpm 12.30.1 只在要套件清單時帶 Bearer，下載壓縮檔時不帶，被退回後也不會補。用 Bearer 就得讓下載不認人。寫成 `proxy=http://command:<鑰匙>@…` 時，每個請求都帶 `Proxy-Authorization`，包括下載。
+
+- 鑰匙寫在那個指令自己的設定檔（`pnpm_config_npmrc_auth_file` 指的地方），不在環境變數、參數、網址、lockfile 或輸出裡。
+- 專案的代理只把它交給 `aina.internal` 那扇門。去外面的請求一律先拿掉。
+- 鑰匙不會多開任何網站。拿著它連 `registry.npmjs.org` 一樣被擋。
+
+### 誰能用、什麼時候失效
+
+| 狀況 | 結果 |
 |---|---|
-| `terminal/door.ts` | `paths` 多收 `GET /npm/…`，問 aina 時附上是哪一種 |
-| `actions/terminal.ts` 的 `serveGit` | npm 的請求交給 `createMirror({ npm, base })` 做出來的 `(專案, 路徑, accept)`。`npm` 用 `apps/service.ts` 已經有的那一個，額度才會和推送共用。身分和暫停的檢查相同 |
-| 指令的環境變數 | `pnpm_config_registry` 和 `npm_config_registry` 設成 `http://aina.internal/npm/`，`pnpm_config_store_dir` 設成 `~/.local/share/pnpm/store` |
-| `app-kit/package.json` | 加 `"pnpm": "12.30.1"`，把 `node_modules/@pnpm/exe.<平台>/` 放進 PATH |
+| 「開發」以上的人和 AI 夥伴 | 能用。跑得了指令的人就裝得了套件 |
+| 被降級、移出專案、撤銷 token、登出、專案封存、終端機節點被刪 | 下一個請求就是「找不到，或你沒有權限」。已經向 npm 要到的也不給 |
+| AI 夥伴在這個專案被暫停 | 被擋，並說是暫停 |
+| 指令結束 | 鑰匙失效，留在背景的程序也要不到 |
+| 別的專案拿到鑰匙 | 不能用。是哪個專案由連線決定，不是由鑰匙決定 |
+
+### 版本
+
+- `aina-dev` 啟動前先跑 `pnpm install --frozen-lockfile`，所以它用的就是 lockfile 寫的版本，和平台建置相同。`package.json` 和 lockfile 對不上時不啟動，說要跑 `pnpm install`；平台建置也會因為同一件事失敗。`aina-dev` 開著時加套件，它自己重新載入。
+- `react`、`react-dom`、`lucide-react`、`@aina/*` 在兩邊都用平台的版本。專案自己裝了別的版本，APP 和套件拿到的還是平台那一份。
+- 例外：`bun run typecheck` 看的是裝在 `~/app` 的型別。裝了別的版本時，型別會是那一版的。
+
+### 安裝腳本
+
+套件可以帶 `postinstall` 這類腳本。
+
+- pnpm 預設不執行，只列出略過了哪些。這不算安裝失敗（`strict_dep_builds=false`）。
+- AI 夥伴可以用 `pnpm approve-builds` 自己允許。允許後它是這個專案裡的一般指令：用專案的使用者執行，碰得到的東西和 `run_command` 完全一樣，讀不到別的專案，也連不到外網。
+- 允許與否都不影響上線的版本。平台建置不看這個設定，也從不執行腳本。所以要靠腳本產生檔案的套件，在平台上會建置失敗。
+
+### 裝不起來時看到什麼
+
+pnpm 只印 HTTP 狀態碼，看不出原因。所以 aina 把原因寫進那個指令的輸出，自己一行，`[Aina]` 開頭，同一句只寫一次。
+
+| 狀況 | 說什麼 | pnpm 拿到 |
+|---|---|---|
+| 名稱打錯 | npm 上沒有這個套件，檢查名稱 | 404 |
+| 額度用完 | 還要等幾分鐘，推送後的建置也算在同一份 | 403。429 會讓 pnpm 自己再試兩次，多花額度 |
+| npm 連不到 | 已經裝好的照常能用，過幾分鐘再試 | 502，試三次，約 6 秒 |
+| 套件超過 25 MB | 上限多少，換一個 | 413 |
+| 發佈、登入、搜尋、稽核 | 這裡只能下載 | 404 |
+| 工作資料夾到上限 | 指令停止，說先刪 `node_modules` 再執行 `pnpm store prune` | |
+
+### 大小和時間
+
+2026-12-23 用真的 npm 量，內容是範本自己的套件，加上 `recharts` 和 `date-fns`：
+
+| | 結果 | 上限 |
+|---|---|---|
+| 時間，經過 Aina 下載（macOS） | 範本 3.0 秒，再加兩個套件 3.0 秒 | |
+| 向 npm 要幾次 | 124 次 | 每小時 3,000 次 |
+| 工作資料夾多了多少（Linux） | 223 MB、約 32,000 個檔案和資料夾 | 10 GB |
+| 最大的壓縮檔 | 10.7 MB（`typescript` 的執行檔） | 25 MB |
+| 整個刪掉（Linux） | 0.4 秒 | |
+
+`node_modules` 和 store 是同一份檔案的兩個名稱，不會佔兩倍。
+
+終端機映像多了 pnpm 的執行檔：arm64 51 MB（下載 25 MB），amd64 65 MB（下載 28 MB）。它和 React、Vite 這些套件在同一層，改 Aina 的程式不會動到。
 
 ## 擋不住的：用名稱往外送資料
 
 請求的套件名稱和版本會送到 npm。有兩條路能把資料編進名稱裡：
 
-- **推送 lockfile。** 平台會去下載裡面寫的套件，一次建置最多 400 個名稱。能推送的人和 AI 夥伴都走得到，不用開終端機。隔離接上、套件開放之後就存在。
-- **終端機的指令。** 例如 `pnpm view 某段編碼過的內容`。終端機那一半接上之後才有。
+- **推送 lockfile。** 平台會去下載裡面寫的套件，一次建置最多 400 個名稱。能推送的人和 AI 夥伴都走得到，不用開終端機。
+- **終端機的指令。** 例如 `pnpm view 某段編碼過的內容`。沒有開放任何網站的專案也走得到。
 
 兩條路共用同一個額度，以專案計算，在 `apps/packages/npm.ts`：
 
@@ -157,7 +211,8 @@ pnpm ─ 專案的代理 ─ 終端機程式（aina.internal/npm/…）─ 原�
 
 ## 驗證
 
-- `bun run test`：每個安全要求一個測試，都用這台電腦上的假 npm（`server/src/testing/npm.ts`），不需要網路。
+- `bun run test`：每個安全要求一個測試，都用這台電腦上的假 npm（`server/src/testing/npm.ts`），不需要網路。終端機那一半在 `terminal/door.test.ts` 的「pnpm from inside」（真的 pnpm 和真的隔離，macOS 和 Linux）和 `work-in-place.test.ts` 的「npm from inside」（真的 aina：權限、暫停、封存、額度）。
+- `web/scripts/verify-work-in-place.ts`：從 `pnpm add`、`aina-dev`、推送、建置到本人上線，全部是真的，只有 npm 是假的。
 - `web/scripts/verify-packages.ts`：真的伺服器和瀏覽器，用 CommonJS、有巢狀依賴、用到 React、有 CSS 和圖片的套件，再看上線確認畫面。
 - `PNPM=<pnpm 的路徑> bun web/scripts/verify-packages.ts --online`：手動跑。真的 pnpm、真的 npm，裝 date-fns、leaflet、recharts 和 lodash，在瀏覽器裡用起來。
 
