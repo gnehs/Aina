@@ -73,6 +73,7 @@ export function addPictures(
   const ids = addUploads(
     to.projectId,
     pictures.map((f) => ({ file: named(f), folder: t.folder })),
+    to.nodeId,
   )
   /** The blocks made so far, by place in the batch, so they keep its order however uploads finish. */
   const made: (string | undefined)[] = []
@@ -92,7 +93,7 @@ export function addPictures(
   }
 }
 
-/** This doc's pictures still on their way, for the list above it. */
+/** This doc's pictures still on their way, for the list over its foot. */
 export function usePendingPictures(nodeId: NodeId): readonly Upload[] {
   const mine = useSyncExternalStore(
     (l) => {

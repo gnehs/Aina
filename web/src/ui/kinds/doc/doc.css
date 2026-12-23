@@ -723,28 +723,42 @@
 }
 
 .doc-uploads {
-  display: grid;
-  gap: 8px;
-  margin: 0 0 16px;
+  position: sticky;
+  inset-block-end: max(16px, env(safe-area-inset-bottom));
+  z-index: 3;
+  width: min(360px, 100%);
+  max-height: 40dvh;
+  /* In the corner where the upload panel would be, off the start of the lines. */
+  margin: 16px calc(16px - var(--side)) 0 auto;
   padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--aina-radius-l);
+  background: var(--aina-paper-raised);
+  box-shadow: var(--aina-shadow-pop);
+  font-size: 14px;
+  line-height: 1.5;
   list-style: none;
-}
 
-.doc-uploads li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--aina-line);
-  border-radius: var(--aina-radius-m);
-}
+  @container main (max-width: 600px) {
+    margin-inline-end: 0;
+  }
 
-.doc-uploads li > :first-child {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: anywhere;
+  & li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 10px 10px 14px;
+  }
+  & li + li {
+    border-block-start: 1px solid var(--aina-line);
+  }
+  & li > :first-child {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
 }
 
 .doc-picker-title {

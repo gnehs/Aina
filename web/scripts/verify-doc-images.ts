@@ -180,13 +180,11 @@ try {
     await give(page, 'paste', {
       files: [{ name: 'image.png', type: 'image/png', base64: await drawn(page, 900, 600, 20) }],
     })
-    // The upload panel says how it is getting on; the doc lists only the ones that fail.
-    await page.locator('.uploads-summary', { hasText: '正在上傳' }).waitFor()
-    await page
-      .getByText(/圖片-\w{8}\.png/)
-      .first()
-      .waitFor()
-    assert((await page.locator('.doc-uploads').count()) === 0, 'the doc lists an upload that has not failed')
+    // The doc itself says how it is getting on, so the upload panel does not while the doc is open.
+    const mine = page.locator('.doc-uploads li').filter({ hasText: /圖片-\w{8}\.png/ })
+    await mine.getByRole('progressbar').waitFor()
+    assert((await mine.count()) === 1, 'one picture, one line')
+    assert((await page.locator('.uploads').count()) === 0, 'the upload panel says it a second time')
     assert((await images.count()) === 0, 'a block was made before the upload ended')
     await shot(page, 'uploading')
     held.resolve()
