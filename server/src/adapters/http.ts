@@ -4,7 +4,7 @@ import { type Automation, automationPolicy } from '../actions/automation'
 import type { Browser } from '../actions/browser'
 import type { Exports } from '../actions/exports'
 import type { Files } from '../actions/files'
-import type { Invoke } from '../actions/invoke'
+import type { Invoke, VisitorInvoke } from '../actions/invoke'
 import type { Terminal } from '../actions/terminal'
 import type { Collected, Connections } from '../auth/connect'
 import { devicePolicy } from '../auth/devices'
@@ -28,12 +28,14 @@ import {
   z,
 } from '../core/schema'
 import { text } from '../core/text'
+import type { LinkVisitor } from '../core/visitor'
 import type { Registry } from '../registry'
 import { clientAddress, type TrustedProxies } from './address'
 import { type AppSite, isAppPath } from './apps'
 import { bodyLimit, withinBodyLimit } from './body'
-import { createFileRoutes, fileResponse, linkGone } from './files'
+import { createFileRoutes, fileNotFound, fileResponse, linkGone } from './files'
 import { gitLoginRequired } from './git'
+import type { GuestBudget } from './guest-budget'
 import { type LiveHandler, openBrowserLive, openTerminalLive } from './live'
 import { handleMcpRequest, type McpDeps } from './mcp'
 import {
@@ -84,13 +86,18 @@ const cookieNames = {
 } as const
 /** The browser's device tokens, '.'-joined (auth/devices.ts). Sent only to /auth, where logins happen. */
 const deviceCookie = 'aina_device'
+/** A view link's secret, once it was opened. Sent only to that link's own routes. */
+const linkCookie = 'aina_link'
+/** The one page every view link opens; which link it is stands after the '#' and is never sent. */
+const sharedPage = '/share'
+const sharedRoutes = '/api/shared'
 const ssoCallback = '/auth/sso/callback'
 
 /** A policy has no way to write an IPv6 address, so apps do not open at one. */
-const frames = (origins: readonly string[]) =>
+const frames = (origins: readonly string[], paths: readonly string[]) =>
   origins
     .filter((o) => !o.includes('['))
-    .flatMap((o) => [`${o}${appsPath}`, `${o}/api/files/content/`])
+    .flatMap((o) => paths.map((path) => o + path))
     .join(' ') || "'none'"
 
 /**
@@ -101,13 +108,16 @@ const frames = (origins: readonly string[]) =>
  * never reaches another site. `same-origin` rather than `no-referrer`: the latter makes the browser send
  * `Origin: null` on a page's own form posts, which the Origin check refuses.
  */
-export const securityHeaders = (origins: readonly string[]): Readonly<Record<string, string>> => ({
+export const securityHeaders = (
+  origins: readonly string[],
+  framed: readonly string[] = [appsPath, '/api/files/content/'],
+): Readonly<Record<string, string>> => ({
   'content-security-policy': [
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self'",
     "img-src 'self' data: blob:",
-    `frame-src ${frames(origins)}`,
+    `frame-src ${frames(origins, framed)}`,
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",
@@ -157,6 +167,10 @@ export function createHttpApp(deps: {
   invoke: Invoke
   authenticate: Authenticate
   auth: WebAuth
+  /** The secret of a view link → whoever has it, or null when there is no such link. */
+  visitorOf: (secret: string) => LinkVisitor | null
+  visitorInvoke: VisitorInvoke
+  guestBudget: GuestBudget
   /** Agents asking to be connected, before they have a token. */
   connections: Connections
   /** What the identity service keeps over SCIM. null while SSO is not set up. */
@@ -273,10 +287,23 @@ export function createHttpApp(deps: {
   }
 
   const own = Object.entries(securityHeaders(sites.map((u) => u.origin)))
+  /** The page of a view link frames that link's files, and no app. */
+  const ofSharedPage = Object.entries(
+    securityHeaders(
+      sites.map((u) => u.origin),
+      [`${sharedRoutes}/`],
+    ),
+  )
   app.use('*', async (c, next) => {
     await next()
     if (isAppPath(c.req.path)) return
-    for (const [name, value] of own) if (!c.res.headers.has(name)) c.res.headers.set(name, value)
+    for (const [name, value] of c.req.path === sharedPage ? ofSharedPage : own) {
+      if (!c.res.headers.has(name)) c.res.headers.set(name, value)
+    }
+    if (c.req.path === sharedPage || c.req.path.startsWith(`${sharedRoutes}/`)) {
+      c.res.headers.set('cache-control', 'no-store')
+      c.res.headers.set('x-robots-tag', 'noindex, nofollow')
+    }
   })
 
   /** Every request, reads included: a rebound name could otherwise read whatever a login cookie opens. */
@@ -347,6 +374,8 @@ export function createHttpApp(deps: {
     c.req.raw = taken
     return null
   }
+  const files = createFileRoutes(deps)
+
   app.use('/auth/*', async (c, next) => (await takeBody(c, bodyLimit.anyone)) ?? next())
 
   app.post('/api/actions/:name', async (c) => {
@@ -364,6 +393,63 @@ export function createHttpApp(deps: {
     const outcome = def ? await deps.invoke(def, who.session, body) : { ok: false as const, error: notFound }
     return json(renderOutcome(outcome), statusOf(outcome))
   })
+
+  /**
+   * View links (docs/decisions/34), for people who have no login. Nothing here looks at the login cookie,
+   * and nothing elsewhere at the link's. A link that is closed, was never made or shows nothing any more
+   * gets the same answer.
+   */
+  const noLink = () => json(renderOutcome({ ok: false, error: notFound }), 404)
+  const metered = async (c: Context<Env>, work: () => Response | Promise<Response>): Promise<Response> => {
+    const spent = await deps.guestBudget.spend(clientOf(c).ip, work)
+    if (spent.ok) return spent.value
+    const seconds = Math.max(1, Math.ceil(spent.retryAfterMs / 1000))
+    const res = failure('busy', text.viewLinks.busy(seconds), 429)
+    res.headers.set('retry-after', String(seconds))
+    return res
+  }
+  /** Whoever has this link's cookie, if the cookie is this link's. */
+  const visitorOf = (c: Context<Env>): LinkVisitor | null => {
+    const visitor = deps.visitorOf(getCookie(c, linkCookie) ?? '')
+    return visitor?.linkId === c.req.param('link') ? visitor : null
+  }
+
+  app.post(`${sharedRoutes}/open`, async (c) => {
+    const refused = await takeBody(c, bodyLimit.anyone)
+    if (refused) return refused
+    const body = z.object({ secret: z.string() }).safeParse(await readJson(c))
+    return metered(c, async () => {
+      const visitor = body.success ? deps.visitorOf(body.data.secret) : null
+      if (!body.success || !visitor) return noLink()
+      const { linkId } = visitor
+      const outcome = await deps.visitorInvoke('shared.get', visitor, { projectId: visitor.project })
+      if (!outcome.ok) return noLink()
+      setCookie(c, linkCookie, body.data.secret, {
+        path: `${sharedRoutes}/${linkId}/`,
+        httpOnly: true,
+        sameSite: 'Strict',
+        secure: isHttps(c.req.raw),
+      })
+      return c.json({ ok: true, value: { linkId, shared: outcome.value } })
+    })
+  })
+  app.post(`${sharedRoutes}/:link/actions/:name`, async (c) => {
+    const refused = await takeBody(c, bodyLimit.anyone)
+    if (refused) return refused
+    const input = await readJson(c)
+    return metered(c, async () => {
+      const visitor = visitorOf(c)
+      if (!visitor) return noLink()
+      const outcome = await deps.visitorInvoke(c.req.param('name'), visitor, input)
+      return json(renderOutcome(outcome), statusOf(outcome))
+    })
+  })
+  app.get(`${sharedRoutes}/:link/files/:fileId/:version`, (c) =>
+    metered(c, () => {
+      const visitor = visitorOf(c)
+      return visitor ? files.contentFor(visitor, c.req.raw, c.req.param()) : fileNotFound()
+    }),
+  )
 
   /** What an agent reads to connect itself (docs/decisions/18). Its addresses are the ones it was read at. */
   app.get('/connect.md', (c) =>
@@ -430,7 +516,6 @@ export function createHttpApp(deps: {
     })
   })
 
-  const files = createFileRoutes(deps)
   /** A person's own browser and an agent's token open files the same way; the project decides. */
   app.get('/api/files/content/:projectId/:fileId/:version', (c) => {
     const who = identify(c, 'web')

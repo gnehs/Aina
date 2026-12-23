@@ -215,7 +215,7 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date; 
       const db = openDb(upgraded(target, got), 'readonly')
       try {
         const hiddenNow = createView(storeOf(now).db, now.visibility).unreachable()
-        return read(createView(db, now.visibility, hiddenNow).view, point)
+        return read(createView(db, now.visibility, { alsoHidden: hiddenNow }).view, point)
       } finally {
         db.close()
       }

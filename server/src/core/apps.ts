@@ -222,6 +222,8 @@ export const appsTable = defineTable({
   key: ['node_id'],
   columns: appColumns,
   node: (row) => row.node_id as NodeId,
+  shown: 'asStored',
+  throughLink: () => null,
   rules: [liveOnlyByPublishing],
 })
 
@@ -235,7 +237,7 @@ export const appRepoTable = defineTable({
   name: '_aina_app_repo',
   key: ['branch'],
   columns: repoColumns,
-  node: () => null,
+  node: null,
   rules: [pushedStays],
 })
 export const mainBranch = 'main'

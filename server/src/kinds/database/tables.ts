@@ -344,6 +344,7 @@ export const dbTablesTable = defineTable({
   columns: tableColumns,
   node: (r) => r.node_id as NodeId,
   search: (r) => r.name,
+  shown: 'asStored',
   within: inTable,
   rules: [validTable, notTheLastTable, leavesNothing],
 })
@@ -365,6 +366,13 @@ export const dbRowsTable = defineTable({
   columns: rowColumns,
   node: (r) => r.node_id as NodeId,
   search: (r) => searchText(cellsOf(r)) || null,
+  files: {
+    in: 'cells',
+    of: (r) =>
+      Object.values(cellsOf(r)).flatMap((v) =>
+        typeof v === 'object' ? idsOf(v).flatMap((id) => (isFileId(id) ? [{ id, version: null }] : [])) : [],
+      ),
+  },
   shown: shownRow,
   within: inTable,
   rules: [staysInTable, cellsFitColumns],

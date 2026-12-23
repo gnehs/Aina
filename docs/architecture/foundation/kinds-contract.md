@@ -37,8 +37,8 @@ kinds/<name>/
 - 寫入只能用 `tx.put(table, row)` 和 `tx.del(table, key)`。不要自己算 `_rev`，不要自己寫紀錄，不要自己更新 FTS。
 - 讀取只能用 `view.get`、`view.list`、`view.node`。拿不到 raw SQL。需要的查詢形狀不夠時，在 `rationale.md` 記一筆再擴充 `ReadView`，不要繞過。
 - 受追蹤的表的欄位只能是 `string`、`number`、`null`。布林存 0 和 1，JSON 存成字串。每張表一定有 `_rev INTEGER NOT NULL`，主鍵和 `defineTable` 的 `key` 一致。`tables.test.ts` 會比對宣告和 migration 建出來的欄位。
-- `node(row)` 回傳這一列屬於哪個節點，可見範圍和撤銷都靠它。屬於整個專案、不在樹上的列（檔案庫）回傳 `null`。
-- 列的內容會寫著別的節點、別的列或檔案的編號時，在 `defineTable` 寫 `shown`，拿掉讀者看不到的。衝突和修改紀錄會回整列（`usage.md` 的「表的規則」、rationale 248）。
+- `node(row)` 回傳這一列屬於哪個節點，可見範圍和撤銷都靠它。屬於整個專案、不在樹上的表（檔案庫）寫 `node: null`。
+- 列的內容會寫著別的節點、別的列或檔案的編號時，在 `defineTable` 寫 `shown`，拿掉讀者看不到的。不會的寫 `shown: 'asStored'`，並加進 `tables.test.ts` 的名單。兩個都沒寫會編譯不過。衝突和修改紀錄會回整列（`usage.md` 的「表的規則」、rationale 248）。
 - 用位置、名稱或文字定位時，定位函式要呼叫 `depend(table, key)` 登記依賴。它在 `ReadView` 上，所以 `prepare` 裡也能用，讀取時不做事。每種有位置定位的 kind 必須附一個「結構改變後用舊位置寫入被退回」的測試。
 - 不能 import 別的 kind。
 - 介面文字放 `server/src/core/text.ts`。

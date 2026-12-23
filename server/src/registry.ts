@@ -136,6 +136,7 @@ import {
   deleteFiles,
   downloadUrl,
   filesForVisitors,
+  filesThroughLink,
   finishUpload,
   getFile,
   listFiles,
@@ -186,6 +187,7 @@ import {
   transferProject,
   unblockAgent,
 } from './members/actions'
+import { closeViewLink, getShared, listViewLinks, openViewLink } from './members/view-links'
 import {
   activateProject,
   addSample,
@@ -280,6 +282,9 @@ export const actions: readonly ActionDef[] = [
   transferProject,
   removeProjectAgent,
   setMemberAgents,
+  listViewLinks,
+  openViewLink,
+  closeViewLink,
   unblockAgent,
   memberNotices,
   dismissMemberNotice,
@@ -450,10 +455,25 @@ export const registry = {
 export type Registry = typeof registry
 
 /**
- * All that someone with an app's link may ask for, under the names its page uses. They have no account
- * and nobody knows them, so before adding one: it reads only, and says nothing about people.
+ * All that someone with a view link may ask for, under the names Aina's own screens use. None of them does
+ * its work in a child process: those have few places, and whoever is logged in needs them.
  */
-export const visitorReads: ReadonlyMap<string, VisitorRead> = new Map<string, VisitorRead>([
+const linkReads = {
+  'shared.get': getShared,
+  'doc.blocks': docBlocks,
+  'database.rows': tableRows,
+  'database.table_names': tableNames,
+  'sheet.load': loadWorkbook,
+  'sheet.version': sheetVersion,
+  'files.list': filesThroughLink,
+} satisfies Record<string, VisitorRead>
+
+/**
+ * The same for someone with an app's link, under the names its page uses. Nobody in either list has an
+ * account, so before adding one: it reads only, and says nothing about people. One list is not the other's:
+ * an app may read only what it declared, a view link shows whole pages.
+ */
+const appReads = new Map<string, VisitorRead>([
   ['apps.versions', nodeVersions],
   ['database.tables', listTables],
   ['database.query', queryTable],
@@ -463,6 +483,11 @@ export const visitorReads: ReadonlyMap<string, VisitorRead> = new Map<string, Vi
   ['files.list', filesForVisitors],
   ['files.list_own', ownFilesForVisitors],
 ])
+
+export const visitorReads = {
+  app: appReads,
+  link: new Map<string, VisitorRead>(Object.entries(linkReads)),
+} as const
 
 /** Every tracked table, for undo and the schema test. Kinds add theirs here. */
 export const trackedTables: readonly AnyTable[] = [
@@ -554,6 +579,9 @@ export const contracted = {
   'members.remove_agent': removeProjectAgent,
   'members.candidates': memberCandidates,
   'members.set_member_agents': setMemberAgents,
+  'links.list': listViewLinks,
+  'links.open': openViewLink,
+  'links.close': closeViewLink,
   'members.unblock_agent': unblockAgent,
   'members.notices': memberNotices,
   'members.dismiss_notice': dismissMemberNotice,
@@ -690,6 +718,14 @@ export type ActionContract = {
   readonly [K in keyof Contracted]: {
     readonly input: z.input<Contracted[K]['input']>
     readonly output: Awaited<ReturnType<Contracted[K]['run']>>
+  }
+}
+
+/** The same for a page opened with a view link, whose screens are the ones above. */
+export type LinkContract = {
+  readonly [K in keyof typeof linkReads]: {
+    readonly input: z.input<(typeof linkReads)[K]['input']>
+    readonly output: Awaited<ReturnType<(typeof linkReads)[K]['run']>>
   }
 }
 

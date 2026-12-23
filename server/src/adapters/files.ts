@@ -1,9 +1,10 @@
 import type { AppendResult, Files, ServedFile } from '../actions/files'
 import type { Invoke } from '../actions/invoke'
 import type { Session } from '../core/actor'
-import type { ProjectId, UploadId } from '../core/ids'
+import type { FileId, ProjectId, UploadId } from '../core/ids'
 import { FileIdSchema, ProjectIdSchema, UploadIdSchema, z } from '../core/schema'
 import { text } from '../core/text'
+import type { Visitor } from '../core/visitor'
 import type { Registry } from '../registry'
 import { renderOutcome, statusOf } from './render'
 
@@ -182,13 +183,20 @@ export function createFileRoutes(deps: { files: Files['web']; invoke: Invoke; re
     }
   }
 
+  type Find = (projectId: ProjectId, fileId: FileId, version: number) => ServedFile | null
+  function content(request: Request, params: Record<string, string>, find: Find): Response {
+    const p = fileTarget.safeParse(params)
+    const file = p.success ? find(p.data.projectId, p.data.fileId, p.data.version) : null
+    if (!file) return fileNotFound()
+    return fileResponse(request, file, { inline: !new URL(request.url).searchParams.has('download'), link: false })
+  }
+
   return {
-    content(session: Session, request: Request, params: Record<string, string>): Response {
-      const p = fileTarget.safeParse(params)
-      const file = p.success ? files.serve(session, p.data.projectId, p.data.fileId, p.data.version) : null
-      if (!file) return fileNotFound()
-      return fileResponse(request, file, { inline: !new URL(request.url).searchParams.has('download'), link: false })
-    },
+    content: (session: Session, request: Request, params: Record<string, string>) =>
+      content(request, params, (...of) => files.serve(session, ...of)),
+
+    contentFor: (visitor: Visitor, request: Request, params: Record<string, string>) =>
+      content(request, { ...params, projectId: visitor.project }, (_, ...of) => files.serveVisitor(visitor, ...of)),
 
     link(request: Request, token: string): Response {
       const file = files.serveLink(token)

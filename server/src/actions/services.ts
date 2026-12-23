@@ -49,6 +49,7 @@ import { createSharing, type TokenIssuer } from './sharing'
 import { refuseSimilarName } from './similar'
 import type { Starters } from './starters'
 import type { Terminal } from './terminal'
+import { createViewLinks } from './view-links'
 
 /**
  * Platform capabilities handed to `platform` and `account` actions. Each function takes the handle it
@@ -759,6 +760,7 @@ export function createServices(deps: ServiceDeps) {
     },
   }
 
+  const viewLinks = createViewLinks({ aina, stores, gate, siteUrl: deps.siteUrl })
   const sharing = createSharing({
     aina,
     stores,
@@ -777,6 +779,7 @@ export function createServices(deps: ServiceDeps) {
       history,
       restorePoints,
       members: sharing.members,
+      viewLinks,
       settings: sharing.settings,
       files: deps.files,
       exports: deps.exports,

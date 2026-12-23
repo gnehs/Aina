@@ -9,7 +9,9 @@ import {
   meet,
   type ProjectFacts,
   type Role,
+  seesAll,
   type Visibility,
+  viewLinkOpen,
 } from '../core/access'
 import { assertSession, type Party, principalOf, type Session } from '../core/actor'
 import type { Agreed, VisitorScope } from '../core/apps'
@@ -19,10 +21,10 @@ import type { NodeKind } from '../core/kinds'
 import { writable } from '../core/lifecycle'
 import { nodesTable } from '../core/nodes'
 import { text } from '../core/text'
-import { assertVisitor, type Visitor } from '../core/visitor'
+import { type AppVisitor, assertVisitor, type LinkScope, type LinkVisitor, type Visitor } from '../core/visitor'
 import type { AinaDb } from '../store/aina-db'
 import type { ProjectStore, ProjectStores } from '../store/project-store'
-import { createView, type ReadView } from './view'
+import { createView, type FilesShown, type ReadView } from './view'
 
 /**
  * read:   content reads.
@@ -63,6 +65,9 @@ export type LinkHandle = {
   view(): ReadView
 }
 
+/** What someone without an account may read right now. `shows` is what their view link does; null for an app's. */
+export type Visit = { readonly project: ProjectFacts; readonly view: ReadView; readonly shows: LinkScope | null }
+
 const storeOfHandle = new WeakMap<Handle | LinkHandle, () => ProjectStore>()
 
 /** The connection behind a handle. Reserved for changes/, snapshots/ and fts/ (layers.ts). */
@@ -77,8 +82,9 @@ const same = (a: string, b: string) => {
   return x.length === y.length && timingSafeEqual(x, y)
 }
 
-export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
-  const { aina, stores } = deps
+/** `filesShown` says which library files someone with a view link sees; the file library knows what they are. */
+export function createGate(deps: { aina: AinaDb; stores: ProjectStores; filesShown: FilesShown }) {
+  const { aina, stores, filesShown } = deps
 
   function grants(
     actor: Party,
@@ -120,7 +126,11 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
     const { app } = session
     if (!d.allow || app === null) return d
     if (app.project !== project.id) return { allow: false }
-    return { allow: true, role: meet(d.role, appCeiling(app)), visibility: { hideAgentHidden: true, app } }
+    return {
+      allow: true,
+      role: meet(d.role, appCeiling(app)),
+      visibility: { ...d.visibility, hideAgentHidden: true, app },
+    }
   }
 
   function mint<M extends Mode, R extends Role>(
@@ -161,25 +171,36 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
       project,
       nodeId,
       agreed: access.agreed,
-      view: () => createView(store().db, { hideAgentHidden: false, app: alone }).view,
+      view: () => createView(store().db, { ...seesAll, app: alone }).view,
     } as LinkHandle
     storeOfHandle.set(handle, store)
     return handle
   }
 
+  function visitApp({ project, nodeId, link, scope }: AppVisitor): Visit | null {
+    const h = openLink(project, nodeId, link)
+    if (!h || scope.project !== project) return null
+    const { view } = createView(stores.get(project).db, { ...seesAll, hideAgentHidden: true, app: scope })
+    return { project: h.project, view, shows: null }
+  }
+
+  function visitPages({ project: id, linkId }: LinkVisitor): Visit | null {
+    const project = aina.project(id)
+    const link = aina.viewLinks.of(id).find((l) => l.id === linkId)
+    if (!project || !link || !viewLinkOpen(project, link.madeBy, aina.user(link.madeBy)?.disabled === false))
+      return null
+    const shows = { root: link.node, library: link.library }
+    const visibility = { ...seesAll, hideAgentHidden: true, link: shows }
+    return { project, view: createView(stores.get(id).db, visibility, { filesShown }).view, shows }
+  }
+
   return {
     openLink,
 
-    /** What a visitor may read right now. null once the link is closed, changed, or its project archived. */
-    visit(visitor: Visitor): { readonly project: ProjectFacts; readonly view: ReadView } | null {
+    /** null once their link is closed, changed, or opens nothing any more. */
+    visit(visitor: Visitor): Visit | null {
       assertVisitor(visitor)
-      const { project, nodeId, link, scope } = visitor
-      const h = openLink(project, nodeId, link)
-      if (!h || scope.project !== project) return null
-      return {
-        project: h.project,
-        view: createView(stores.get(project).db, { hideAgentHidden: true, app: scope }).view,
-      }
+      return visitor.kind === 'app' ? visitApp(visitor) : visitPages(visitor)
     },
 
     /**
@@ -211,7 +232,7 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
 
     /** Whether the project's tree has a node of this kind, for anyone. Bookkeeping too: it says no more. */
     hasNode(id: ProjectId, kind: NodeKind): boolean {
-      const { view } = createView(stores.get(id).db, { hideAgentHidden: false, app: null })
+      const { view } = createView(stores.get(id).db, seesAll)
       return view.nodes().some((n) => n.kind === kind)
     },
 
@@ -221,7 +242,7 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores }) {
      */
     gone(id: ProjectId, node: NodeId): { readonly title: string | null } | null {
       const { db } = stores.get(id)
-      if (createView(db, { hideAgentHidden: false, app: null }).view.findNode(node)) return null
+      if (createView(db, seesAll).view.findNode(node)) return null
       const left = db.get<{ title: string }>(`SELECT title FROM ${nodesTable.name} WHERE id = ?`, [node])
       return { title: left?.title ?? null }
     },

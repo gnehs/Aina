@@ -68,10 +68,17 @@ export const filesTable = defineTable({
     tags: z.string(),
     deleted_at: z.string().nullable(),
   },
-  node: () => null,
+  node: null,
   folder: (r) => r.folder,
   shown: (r, to) => ({ ...r, folder: placeIn(to.appFolder(), r.folder) }),
   search: (r) => (r.deleted_at === null ? [r.name, ...readTags(r)].join('\n') : null),
+  /** The version they see is the file's version to them, and where it is kept says something only of the library. */
+  throughLink(r, library) {
+    const versions = library.versionsOf(r.file_id)
+    if (!versions || r.deleted_at !== null) return null
+    const version = versions.has(r.version) ? r.version : Math.max(...versions)
+    return library.whole ? { ...r, version } : { ...r, version, folder: '', tags: writeTags([]) }
+  },
   rules: [wellFormed, uniqueName, currentVersionExists, noStrayVersions],
 })
 
@@ -99,8 +106,10 @@ export const versionsTable = defineTable({
     created_at: z.string(),
     created_by: z.string(),
   },
-  node: () => null,
+  node: null,
   folder: (r, read) => read.get(filesTable, { file_id: r.file_id })?.folder ?? null,
+  throughLink: (r, library) =>
+    library.versionsOf(r.file_id)?.has(r.version) ? { ...r, created_by: JSON.stringify(null) } : null,
   rules: [neverChanges, notCurrent, belongsToFile],
 })
 
@@ -143,7 +152,7 @@ export const appFoldersTable = defineTable({
   name: libraryTables.appFolders,
   key: ['folder_id'],
   columns: appFolderColumns,
-  node: () => null,
+  node: null,
   folder: (r) => r.folder,
   shown: (r, to) => ({
     ...r,

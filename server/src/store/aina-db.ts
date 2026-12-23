@@ -23,6 +23,7 @@ import { createIdentityTables } from './identities'
 import { createSecretTables } from './secrets'
 import type { Db } from './sqlite'
 import { createTerminalTables } from './terminal'
+import { createViewLinkTable } from './view-links'
 
 export type DisabledBy = 'admin' | 'idp'
 export type UserFacts = {
@@ -419,6 +420,7 @@ export function createAinaDb(db: Db) {
     /** Schedules, webhooks and their runs (store/automation.ts), and the sealed keys they send (store/secrets.ts). */
     automation: createAutomationTables(db),
     secrets: createSecretTables(db),
+    viewLinks: createViewLinkTable(db),
 
     /** Whether this account has had its sample projects, and which are being filled right now. */
     starterState(id: UserId): { given: boolean; building: ProjectId[] } {

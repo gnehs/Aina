@@ -26,9 +26,10 @@ export type TableDef<R extends Row = Row> = {
   readonly search?: (row: R) => string | null
   /**
    * The row as this reader may have it. A row on a node they may see can still name what they may not:
-   * a table whose rows name others says here how to leave those out. See `Reach`.
+   * a table whose rows name others says here how to leave those out. See `Reach`. 'asStored': they name
+   * none. Every table with rows on nodes says which, so that a new one does not give away ids unasked.
    */
-  readonly shown?: (row: R, to: Reach) => R
+  readonly shown?: 'asStored' | ((row: R, to: Reach) => R)
   /**
    * The part of its node a row is in, for a node that has several (the tables of a database), so search
    * can say where a hit is. null: that part is in the trash, and the row is not to be found.
@@ -39,6 +40,13 @@ export type TableDef<R extends Row = Row> = {
    * own folder by this, reading and writing; without it a row of no node is out of every app's reach.
    */
   readonly folder?: (row: R, read: Pick<Reach, 'get'>) => string | null
+  /** The files of the library that a row shows to whoever sees it, and the column that names them. */
+  readonly files?: { readonly in: keyof R & string; readonly of: (row: R) => readonly FileUse[] }
+  /**
+   * The row as someone with a view link has it, or null for not at all. A table that does not say so has the
+   * rows of the pages they see for them, as `shown` leaves them, and none of those that belong to no node.
+   */
+  readonly throughLink?: (row: R, library: LinkedLibrary) => R | null
   /** Rules every write to this table must keep, checked by the committer. See RowRule. */
   readonly rules: readonly RowRule<R>[]
   /**
@@ -49,6 +57,17 @@ export type TableDef<R extends Row = Row> = {
 }
 
 export type Part = { readonly id: string; readonly name: string }
+
+/** version null: whichever is the current one. */
+export type FileUse = { readonly id: string; readonly version: number | null }
+
+/** The file library as far as a view link shows it. */
+export type LinkedLibrary = {
+  /** All of it, by folder and tag, and not only the files that the pages shown use. */
+  readonly whole: boolean
+  /** The versions of a file that are shown; undefined: none, or no such file. */
+  versionsOf(fileId: string): ReadonlySet<number> | undefined
+}
 
 /** What one reader can see, for `shown` to ask. A gate/view.ts ReadView is one. */
 export type Reach = {
@@ -99,18 +118,25 @@ export type KeyOf<R extends Row> = { readonly [column: string]: Cell } & Partial
 
 const identifier = /^[a-z_][a-z0-9_]*$/
 
-export function defineTable<S extends Shape>(def: {
+/** `node` null: its rows belong to the project and not to anything in the tree. */
+type Belonging<R extends Row> =
+  | { readonly node: (row: R) => NodeId; readonly shown: 'asStored' | ((row: R, to: Reach) => R) }
+  | { readonly node: null; readonly shown?: (row: R, to: Reach) => R }
+
+type TableSpec<S extends Shape> = Belonging<RowOf<S>> & {
   readonly name: string
   readonly key: readonly (keyof S & string)[]
   readonly columns: S
-  readonly node: (row: RowOf<S>) => NodeId | null
   readonly search?: (row: RowOf<S>) => string | null
-  readonly shown?: (row: RowOf<S>, to: Reach) => RowOf<S>
   readonly within?: (row: RowOf<S>, to: Reach) => Part | null
   readonly folder?: (row: RowOf<S>, read: Pick<Reach, 'get'>) => string | null
+  readonly files?: { readonly in: keyof S & string; readonly of: (row: RowOf<S>) => readonly FileUse[] }
+  readonly throughLink?: (row: RowOf<S>, library: LinkedLibrary) => RowOf<S> | null
   readonly rules?: readonly RowRule<RowOf<S>>[]
   readonly derived?: true
-}): TableDef<RowOf<S>> {
+}
+
+export function defineTable<S extends Shape>(def: TableSpec<S>): TableDef<RowOf<S>> {
   const columns = Object.keys(def.columns)
   for (const name of [def.name, ...columns]) {
     if (!identifier.test(name)) throw new Error(`defineTable: "${name}" is not a plain SQL identifier`)
@@ -125,11 +151,13 @@ export function defineTable<S extends Shape>(def: {
     key: def.key,
     columns: columns as (keyof S & string)[],
     parse: (raw) => schema.parse(raw) as RowOf<S>,
-    node: def.node,
+    node: def.node ?? (() => null),
     ...(def.search ? { search: def.search } : {}),
     ...(def.shown ? { shown: def.shown } : {}),
     ...(def.within ? { within: def.within } : {}),
     ...(def.folder ? { folder: def.folder } : {}),
+    ...(def.files ? { files: def.files } : {}),
+    ...(def.throughLink ? { throughLink: def.throughLink } : {}),
     rules: def.rules ?? [],
     derived: def.derived === true,
   }
@@ -178,15 +206,18 @@ export type AnyTable = {
   readonly searchOf: ((row: Row) => string | null) | null
   /** The row for a response. Every whole row that goes out to a caller passes through here. */
   readonly shownTo: (row: Row, to: Reach) => Row
+  /** Whether `shownTo` leaves every row as it is, because the table said that none names what a reader may not see. */
+  readonly asStored: boolean
   /** `TableDef.within`; null where a node has no parts. */
   readonly partOf: ((row: Row, to: Reach) => Part | null) | null
+  readonly files: { readonly in: string; readonly of: (row: Row) => readonly FileUse[] } | null
   readonly derived: boolean
   /** The first broken rule's message for this change, or null. */
   readonly brokenRule: (change: RuleChange<Row>, read: RuleReader) => string | null
 }
 
 export function eraseTable<R extends Row>(t: TableDef<R>): AnyTable {
-  const { search, shown, within, folder } = t
+  const { search, shown, within, folder, files } = t
   const typed = (row: Row | null) => (row === null ? null : t.parse(content(t, row)))
   return {
     name: t.name,
@@ -196,8 +227,10 @@ export function eraseTable<R extends Row>(t: TableDef<R>): AnyTable {
     nodeOf: (row) => t.node(t.parse(content(t, row))),
     folderOf: (row, read) => folder?.(t.parse(content(t, row)), read) ?? null,
     searchOf: search ? (row) => search(t.parse(content(t, row))) : null,
-    shownTo: shown ? (row, to) => shown(t.parse(content(t, row)), to) : (row) => row,
+    shownTo: typeof shown === 'function' ? (row, to) => shown(t.parse(content(t, row)), to) : (row) => row,
+    asStored: shown === 'asStored',
     partOf: within ? (row, to) => within(t.parse(content(t, row)), to) : null,
+    files: files ? { in: files.in, of: (row) => files.of(t.parse(content(t, row))) } : null,
     derived: t.derived,
     brokenRule({ before, after, undoes }, read) {
       const change = { before: typed(before), after: typed(after), undoes }

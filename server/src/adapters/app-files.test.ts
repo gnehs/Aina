@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { filePolicy } from '../actions/files'
 import type { NodeId, ProjectId } from '../core/ids'
+import { eraseTable } from '../core/table'
 import { limits } from '../kinds/database/model'
 import { appFileLimits } from '../kinds/files/library'
 import { appFoldersTable } from '../kinds/files/tables'
@@ -493,7 +494,7 @@ describe('nothing outside its folder', () => {
     const own = { path: '裁員名單/牆', holds: (f: string) => f === '裁員名單/牆', taken: () => false }
     const reader = { get: () => null, list: () => [], findNode: () => null, wholeProject: () => false }
     const row = { folder_id: 'afd_1', node_id: 'nd_1', folder: '裁員名單/牆' }
-    expect(appFoldersTable.shown?.(row, { ...reader, appFolder: () => own })).toEqual({
+    expect(eraseTable(appFoldersTable).shownTo(row, { ...reader, appFolder: () => own })).toEqual({
       folder_id: 'afd_1',
       node_id: '',
       folder: '',

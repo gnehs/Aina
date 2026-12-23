@@ -188,6 +188,7 @@ export function createInvoke(deps: {
           if (receipt) {
             deps.services.project.lifecycle.keepEditedDraft(session, projectId, v.meta)
             deps.services.project.appAccess.closeGone(projectId, v.meta)
+            deps.services.project.viewLinks.closeGone(projectId, v.meta)
           }
           return receipt ? { ok: true, value, change: receipt } : { ok: true, value }
         }
@@ -199,6 +200,7 @@ export function createInvoke(deps: {
           const ctx = { handle: h.value, view: h.value.view(), meta: v.meta, services: deps.services.project }
           const value = await def.run(ctx, { ...v.input, projectId })
           if (def.mutates) deps.services.project.appAccess.closeGone(projectId, v.meta)
+          if (def.mutates) deps.services.project.viewLinks.closeGone(projectId, v.meta)
           return { ok: true, value }
         }
       }
@@ -217,24 +219,25 @@ export type VisitorInvoke = (name: string, visitor: Visitor, raw: unknown) => Pr
 export const visitors = 'visitors'
 
 /**
- * The same for someone who came with an app's link. `reads` is all there is for them: a name that is not
- * in it does not exist, and nothing here can write.
+ * The same for someone without an account. `reads` is all there is for them, a list for each kind of link:
+ * a name that is not in it does not exist, and nothing here can write.
  */
 export function createVisitorInvoke(deps: {
   gate: Gate
-  reads: ReadonlyMap<string, VisitorRead>
+  reads: Readonly<Record<Visitor['kind'], ReadonlyMap<string, VisitorRead>>>
   log?: (message: string, error: unknown) => void
 }): VisitorInvoke {
   const log = deps.log ?? ((message, error) => console.error(message, error))
   return async (name, visitor, raw) => {
     try {
-      const read = deps.reads.get(name)
+      const read = deps.reads[visitor.kind].get(name)
       const open = read && deps.gate.visit(visitor)
       if (!read || !open) return { ok: false, error: notFound }
       const parsed = split(read, raw, false)
       if (parsed.error) return { ok: false, error: parsed.error }
+      if (parsed.input.projectId !== visitor.project) return { ok: false, error: notFound }
       const input = { ...parsed.input, projectId: visitor.project }
-      const ctx = { project: open.project, role: 'view', payer: visitors } as const
+      const ctx = { project: open.project, role: 'view', payer: visitors, shows: open.shows } as const
       return { ok: true, value: await read.run(open.view, input, ctx) }
     } catch (e) {
       if (e instanceof Abort) return { ok: false, error: e.error }

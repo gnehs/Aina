@@ -6,7 +6,7 @@ import { createAppPages, pageLimits } from '../auth/apps'
 import { agreedTo, visitorScope } from '../core/apps'
 import type { NodeId, ProjectId } from '../core/ids'
 import { z } from '../core/schema'
-import { mintVisitor } from '../core/visitor'
+import { type AppVisitor, mintVisitor } from '../core/visitor'
 import { visitorReads } from '../registry'
 import {
   type Checkout,
@@ -49,6 +49,13 @@ const anyone = () => {
   s.advance(10_000)
   return visitor(s, null)
 }
+/** Asks for what a view link shows. */
+const askShared = (world: ServedWorld, secret: string) =>
+  world.fetch(`${world.site}/api/shared/open`, {
+    method: 'POST',
+    headers: { origin: world.site, 'content-type': 'application/json' },
+    body: JSON.stringify({ secret }),
+  })
 const app = () => overview(s.world, ann.session, project, page)
 const clock = async () =>
   (await s.world.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })).basis
@@ -202,7 +209,7 @@ describe('someone who has the link', () => {
       ['files.list_own', {}, '"files":[]'],
       ['apps.versions', { nodeIds: [trips] }, trips],
     ] as const
-    expect(answers.map(([name]) => name as string).sort()).toEqual([...visitorReads.keys()].sort())
+    expect(answers.map(([name]) => name as string).sort()).toEqual([...visitorReads.app.keys()].sort())
     for (const [action, input, word] of answers) {
       const [status, body] = await text(v.api(action, input))
       expect([action, status]).toEqual([action, 200])
@@ -221,7 +228,7 @@ describe('someone who has the link', () => {
     const v = await anyone().open(await linkTo())
     const before = await clock()
     for (const def of s.world.aina.registry.actions) {
-      if (visitorReads.has(def.name)) continue
+      if (visitorReads.app.has(def.name)) continue
       expect([def.name, (await v.api(def.name, def.example)).status]).toEqual([def.name, 404])
     }
     const write = { nodeId: trips, basis: before, rows: [{ cells: { 名稱: '壞的' } }] }
@@ -258,6 +265,31 @@ describe('someone who has the link', () => {
     expect([(await w.ask('me')).status, (await w.file(w.script())).status, await w.renew()]).toEqual([401, 404, 401])
     expect(await look(next)).toEqual(missing)
     expect(await linkTo()).not.toBe(next)
+  })
+
+  test('is not someone with a view link: neither link opens anything where the other does', async () => {
+    const path = await linkTo()
+    const secret = path.split('/').at(-2) ?? ''
+    const { links } = await run<{ links: { id: string; url: string }[] }>('links.open', { nodeId: doc, library: false })
+    const [view] = links
+    const viewSecret = new URL(view?.url ?? '').hash.slice(1)
+    const answer = async (r: Response) => [r.status, await r.text()]
+    const nothing = await answer(await askShared(s, 'A'.repeat(43)))
+    expect(nothing[0]).toBe(404)
+    expect(await answer(await askShared(s, secret))).toEqual(nothing)
+    expect((await askShared(s, viewSecret)).status).toBe(200)
+    const headers = { origin: s.site, 'content-type': 'application/json', cookie: `aina_link=${secret}` }
+    const body = JSON.stringify({ projectId: project })
+    const at = `${s.site}/api/shared/${view?.id}/actions/shared.get`
+    expect(await answer(await s.fetch(at, { method: 'POST', headers, body }))).toEqual(nothing)
+    // In a frame, where the app itself is given to whoever has its link.
+    const look = (secretThere: string) =>
+      text(anyone().request(path.replace(secret, secretThere), { headers: says.framing }))
+    expect((await look(secret))[0]).toBe(200)
+    const there = await look(viewSecret)
+    expect(there).toEqual(await look('A'.repeat(43)))
+    expect(there[0]).toBe(401)
+    await run('links.close', { linkId: view?.id })
   })
 
   test('a version that declares more shows them no more until the owner has seen it', async () => {
@@ -532,6 +564,17 @@ describe('what visitors ask for is counted by the time it takes', () => {
       expect((await mine.api('database.query', { nodeId: table })).status).toBe(200)
       now += 1_000_000
       expect((await v.api('database.query', { nodeId: table })).status).toBe(200)
+
+      // Whoever came with a view link draws on the same.
+      const { links } = await w.ok<{ links: { url: string }[] }>(owner.session, 'links.open', {
+        ...{ projectId: p, nodeId: table, library: false },
+      })
+      const look = async () => (await askShared(t, new URL(links[0]?.url ?? '').hash.slice(1))).status
+      expect(await look()).toBe(200)
+      cost = 500
+      await look()
+      cost = 0
+      expect([await look(), (await v.api('database.query', { nodeId: table })).status]).toEqual([429, 429])
     } finally {
       await t.close()
     }
@@ -544,12 +587,15 @@ describe('what visitors ask for is counted by the time it takes', () => {
       example: {},
       run: async (_view, _input, { payer }) => payers.push(payer),
     }
-    const invoke = createVisitorInvoke({ gate: s.world.aina.gate, reads: new Map([['it', read]]) })
+    const invoke = createVisitorInvoke({
+      gate: s.world.aina.gate,
+      reads: { app: new Map([['it', read]]), link: new Map() },
+    })
     const another = await createNode(s.world, ann.session, project, 'app', '另一個')
     for (const nodeId of [page, another]) {
       const { link } = await openTo(s.world, ann, project, nodeId, 'link')
       const scope = visitorScope(project, nodeId, { read: [], write: [], files: false }, agreedTo([]))
-      const who = mintVisitor({ project, nodeId, link: link?.split('/').at(-2) ?? '', scope })
+      const who = mintVisitor<AppVisitor>({ kind: 'app', project, nodeId, link: link?.split('/').at(-2) ?? '', scope })
       expect(await invoke('it', who, { projectId: project })).toMatchObject({ ok: true })
     }
     expect(payers).toEqual([visitors, visitors])

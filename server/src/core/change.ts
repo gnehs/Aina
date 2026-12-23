@@ -78,6 +78,20 @@ export type ChangeDetail =
   | { readonly change: 'agent_removed'; readonly agentId: string; readonly name: string }
   | { readonly change: 'agent_unblocked'; readonly agentId: string; readonly name: string }
   | { readonly change: 'member_agents'; readonly allowed: boolean }
+  /** A view link, by what it shows: a page (its title then), or the whole project with or without its files. */
+  | {
+      readonly change: 'link_opened'
+      readonly node: string | null
+      readonly title: string | null
+      readonly library: boolean
+    }
+  | {
+      readonly change: 'link_closed'
+      readonly node: string | null
+      readonly title: string | null
+      /** 'deleted': nobody closed it, the page went into the trash. */
+      readonly how: 'chosen' | 'deleted'
+    }
   /** A content change by an agent that also took this many nodes it could not see out of people's sight. */
   | { readonly change: 'hidden_along'; readonly nodes: number }
   /**
@@ -185,6 +199,8 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: Audience 
   agent_removed: 'people',
   agent_unblocked: 'people',
   member_agents: 'people',
+  link_opened: 'people',
+  link_closed: 'people',
   hidden_along: 'people',
   sheet: 'everyone',
   imported: 'everyone',

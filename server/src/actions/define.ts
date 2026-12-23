@@ -3,11 +3,12 @@ import type { ProjectFacts, Role } from '../core/access'
 import type { Actor, ActorSnapshot, Session } from '../core/actor'
 import type { ProjectId, Rev, UserId } from '../core/ids'
 import type { BasisSchema, z } from '../core/schema'
+import type { LinkScope } from '../core/visitor'
 import type { Handle, Mode } from '../gate/gate'
-import type { ReadView } from '../gate/view'
+import type { FilesShown, ReadView } from '../gate/view'
 import type { AccountServices, ProjectServices } from './services'
 
-export type { Handle, Mode, ReadView, WriteMeta, WriteTx }
+export type { FilesShown, Handle, Mode, ReadView, WriteMeta, WriteTx }
 
 /**
  * One definition per action. The HTTP route (POST /api/actions/<name>), the MCP tool, input
@@ -45,16 +46,21 @@ type Common<S extends ObjectSchema> = {
 }
 
 /**
- * A read for whoever has an app's link (registry.ts names them all). What it answers goes to people
+ * A read for people without an account (registry.ts names them all). What it answers goes to people
  * nobody knows, so it says nothing about who works in the project.
  */
-export type VisitorRead = Pick<ReadAction, 'input' | 'example' | 'run'>
+export type VisitorRead<S extends ObjectSchema = ObjectSchema, O = unknown> = Pick<
+  ReadAction<S, O>,
+  'input' | 'example'
+> & { run(view: ReadView, input: z.output<S> & ProjectInput, ctx: VisitorContext): O | Promise<O> }
 
 type ProjectInput = { readonly projectId: ProjectId }
 type WriteInput = ProjectInput & { readonly basis: Rev }
 
 /** What a read action knows besides the content. `payer`: whose turn it uses in an isolate. */
 export type ReadContext = { readonly project: ProjectFacts; readonly role: Role; readonly payer: string }
+/** `shows`: what the view link they came with does; null for someone with an app's link. */
+export type VisitorContext = ReadContext & { readonly shows: LinkScope | null }
 
 export type ReadAction<S extends ObjectSchema = ObjectSchema, O = unknown> = Common<S> & {
   readonly scope: 'project'
@@ -150,9 +156,7 @@ export function defineAction(def: ActionDef): ActionDef {
   return Object.freeze(def)
 }
 
-export function visitorRead<S extends ObjectSchema, O>(
-  def: Pick<ReadAction<S, O>, 'input' | 'example' | 'run'>,
-): Pick<ReadAction<S, O>, 'input' | 'example' | 'run'> {
+export function visitorRead<S extends ObjectSchema, O>(def: VisitorRead<S, O>): VisitorRead<S, O> {
   return Object.freeze(def)
 }
 

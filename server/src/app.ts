@@ -33,6 +33,7 @@ import { checkPassword, createArgon2Queue } from './auth/passwords'
 import { agentSessionFromToken } from './auth/session'
 import { createSso, type SsoConfig, ssoPolicy } from './auth/sso'
 import { issueAgentToken, issueScimToken } from './auth/tokens'
+import { visitorOf } from './auth/view-links'
 import { createWebAuth } from './auth/web'
 import { findChromium } from './browser/launch'
 import { createLink } from './browser/link'
@@ -43,11 +44,11 @@ import type { OpenedAddress } from './core/reach'
 import { text } from './core/text'
 import { isPast } from './core/time'
 import { createGate } from './gate/gate'
-import { hasFolder, locateFile, placeUnder, refuseIfFull } from './kinds/files/library'
+import { createFilesShown, hasFolder, locateFile, placeUnder, refuseIfFull } from './kinds/files/library'
 import { loadMigrations, migrate, migrationState, preMigrationCopier, srcRoot } from './migrations/migrate'
 import { ownNames } from './programs/reach'
 import { ownSocketPath } from './programs/serve'
-import { registry, resolveTable, visitorReads } from './registry'
+import { registry, resolveTable, trackedTables, visitorReads } from './registry'
 import { createSnapshots, recoverPoints } from './snapshots/engine'
 import { createPointSchedule } from './snapshots/schedule'
 import type { AddressUse } from './store/addresses'
@@ -198,6 +199,8 @@ const gitPassword = (header: string): string | undefined => {
 
 export function openAina(dataDir: string, site: SiteOptions = {}) {
   const now = site.now ?? (() => new Date())
+  /** One for everybody without an account, whichever kind of link they came with. */
+  const guestBudget = site.guestBudget ?? createGuestBudget()
   const everywhere = dataPaths(dataDir)
   mkdirSync(everywhere.root, { recursive: true })
   // Before anything is opened or migrated: with a wrong key the server does not start and touches nothing.
@@ -224,7 +227,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       apps.follow(store)
     },
   })
-  const gate = createGate({ aina, stores })
+  const gate = createGate({ aina, stores, filesShown: createFilesShown(trackedTables) })
   const siteUrl = site.origins?.[0] ?? `http://localhost:${site.port ?? 3000}`
   const apps = createApps({
     aina,
@@ -490,7 +493,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     invoke,
     visitorInvoke,
     limits,
-    guestBudget: site.guestBudget ?? createGuestBudget(),
+    guestBudget,
     registry,
     files: files.web,
     dev: terminal.dev,
@@ -540,6 +543,9 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         invoke,
         authenticate: opts.authenticate ?? authenticate,
         auth: webAuth,
+        visitorOf: (secret) => visitorOf(aina, secret),
+        visitorInvoke,
+        guestBudget,
         connections,
         directories: site.sso ? createDirectory(aina, site.sso, now) : null,
         siteUrl,

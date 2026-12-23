@@ -246,6 +246,20 @@ export const text = {
       username_taken: '這個帳號名稱已經有人用了，請換一個',
     },
   },
+  viewLinks: {
+    actions: {
+      list: '擁有者列出專案裡開著的檢視連結。',
+      open: '擁有者替整個專案或一個節點開一條檢視連結，給沒有帳號的人看。只能看。',
+      close: '擁有者關閉一條檢視連結。網址立刻失效，不能恢復。',
+    },
+    rules: {
+      kind: 'APP、瀏覽器和終端機不能用檢視連結分享',
+      libraryOfPage: '只有整個專案的連結能顯示檔案庫',
+      other: '整個專案已經有一條連結了。要改成別的內容，請先關閉它',
+    },
+    /** The page asks again by itself. */
+    busy: (seconds: number) => `現在看的人太多，${seconds} 秒後會自動再試`,
+  },
   /** What an agent asking to be connected is told. How to connect is in core/connect-guide.ts. */
   connect: {
     busy: (seconds: number) => `現在的連接申請太多，請 ${seconds} 秒後再試`,
