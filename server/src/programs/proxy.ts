@@ -6,6 +6,7 @@
  * It listens on loopback, or on a Unix socket for commands that have a network of their own.
  */
 import { type AddressInfo, createServer, type Socket } from 'node:net'
+import { Transform } from 'node:stream'
 import type { Refusal, Target } from '../core/reach'
 import { connectTo, type DialOptions, dial, refusedNow, type Unreachable, Unreached } from './dial'
 
@@ -50,6 +51,33 @@ function bodyLength(headers: readonly string[]): number | null {
 }
 
 const hopHeaders = /^(proxy-connection|proxy-authorization|connection|keep-alive):/i
+/** The program's own name is not further on: what a command tells this proxy of itself is meant for there. */
+const innerHeaders = /^(proxy-connection|connection|keep-alive):/i
+
+/** Tells whoever asked that this connection carries one answer, or it would wait on it with the next request. */
+function closing() {
+  let head: Buffer | null = Buffer.alloc(0)
+  return new Transform({
+    transform(chunk: Buffer, _, done) {
+      if (!head) return done(null, chunk)
+      head = Buffer.concat([head, chunk])
+      for (let end = head.indexOf('\r\n\r\n'); end !== -1; end = head.indexOf('\r\n\r\n')) {
+        // "100 Continue" comes before the answer itself.
+        const interim = /^HTTP\/1\.1 1/.test(head.toString('latin1', 0, 10))
+        this.push(head.subarray(0, end))
+        if (!interim) {
+          this.push('\r\nconnection: close')
+          this.push(head.subarray(end))
+          head = null
+          break
+        }
+        this.push('\r\n\r\n')
+        head = head.subarray(end + 4)
+      }
+      done()
+    },
+  })
+}
 
 export type ProxyServer = Awaited<ReturnType<typeof startProxy>>
 
@@ -117,9 +145,10 @@ export async function startProxy(o: ProxyOptions) {
     }
     const path = plain?.[2] ?? ''
     // The host that was checked is the one the other side reads: one address may answer for many sites.
-    const kept = headers.filter((h) => !hopHeaders.test(h) && !/^host:/i.test(h))
+    const dropped = inside ? innerHeaders : hopHeaders
+    const kept = headers.filter((h) => !dropped.test(h) && !/^host:/i.test(h))
     // Bun's HTTP server, told to close a Unix socket, drops what a slow reader has not read yet. There the
-    // reader is the one to close (door.ts says so to it).
+    // reader is the one to close, and is told so on the way back.
     const lines = [`host: ${plain?.[1]}`, ...kept, ...(address === null ? [] : ['connection: close'])]
     up.write(
       `${method} ${path.startsWith('/') ? path : `/${path}`} ${version}\r\n${lines.join('\r\n')}\r\n\r\n`,
@@ -142,7 +171,8 @@ export async function startProxy(o: ProxyOptions) {
       }
     })
     client.resume()
-    up.pipe(client)
+    if (address === null) up.pipe(closing()).pipe(client)
+    else up.pipe(client)
   }
 
   const server = createServer((client) => {

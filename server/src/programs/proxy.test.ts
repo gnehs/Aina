@@ -221,7 +221,7 @@ describe('proxy', () => {
       () => door.stop(true),
       () => rmSync(dirname(socket), { recursive: true }),
     )
-    expect(await raw(told.port, get('aina.internal'))).toEndWith('the door')
+    expect(await raw(told.port, get('aina.internal'))).toMatch(/\r\nconnection: close\r\n[\s\S]*the door$/)
     // Only that name, on its usual port, and never as a tunnel.
     for (const bytes of [get(`aina.internal:${o.port}`), tunnel('aina.internal:80'), tunnel('aina.internal')]) {
       expect(await raw(told.port, bytes)).toStartWith('HTTP/1.1 403')
@@ -533,6 +533,31 @@ describe('proxy', () => {
       expect(await received(`GET http://big.test:${to}/ HTTP/1.1\r\n\r\n`, '')).toBe(size)
       expect(await received(tunnel(`big.test:${to}`), 'hello')).toBe(size)
     }
+  })
+
+  test('what a command tells the proxy of itself reaches the inner server, and no site', async () => {
+    const socket = join(mkdtempSync(join(tmpdir(), 'aina-inner-')), 's')
+    const heard: unknown[] = []
+    const hearing = (who: string) => (req: Request) => {
+      heard.push([who, req.headers.get('proxy-authorization')])
+      return new Response('')
+    }
+    const door = Bun.serve({ unix: socket, fetch: hearing('door') })
+    const site = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: hearing('site') })
+    stops.push(
+      () => door.stop(true),
+      () => site.stop(true),
+      () => rmSync(dirname(socket), { recursive: true }),
+    )
+    const at = `127.0.0.1:${site.port}`
+    const port = await proxy({ allowPrivate: [at], inner: { host: 'aina.internal', socket } })
+    for (const host of ['aina.internal', at]) {
+      await raw(port, `GET http://${host}/ HTTP/1.1\r\nHost: ${host}\r\nProxy-Authorization: Basic a2V5\r\n\r\n`)
+    }
+    expect(heard).toEqual([
+      ['door', 'Basic a2V5'],
+      ['site', null],
+    ])
   })
 
   test('passes on all of an answer of the inner server too, where the reader is the one to close', async () => {
