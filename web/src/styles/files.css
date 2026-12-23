@@ -570,6 +570,11 @@
   background: transparent;
   color: var(--aina-icon-strong);
   cursor: pointer;
+
+  & > svg {
+    inline-size: 12px;
+    block-size: 12px;
+  }
 }
 
 .tag-input {
