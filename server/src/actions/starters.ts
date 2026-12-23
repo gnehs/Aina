@@ -34,7 +34,7 @@ export type StarterDeps = {
   readonly apps: Pick<ProjectServices['apps'], 'start'>
   /** Which programs beside aina this install has. */
   readonly has: { readonly browser: boolean; readonly terminal: boolean }
-  readonly siteUrl: string
+  readonly siteUrl: () => string
   readonly now: () => Date
   readonly log: (message: string, error: unknown) => void
 }
@@ -271,7 +271,7 @@ export function createStarters(deps: StarterDeps) {
       id,
       doc,
       welcome.welcomeDoc({
-        site: deps.siteUrl,
+        site: deps.siteUrl(),
         isAdmin: aina.user(userId)?.isAdmin === true,
         ...deps.has,
         here: { files: `/p/${id}/files`, automation: `/p/${id}/automation` },
