@@ -192,10 +192,10 @@ export function travelPlan(today: string) {
 
 export type TravelPlan = ReturnType<typeof travelPlan>
 
-/** Links to what the other three nodes are, so the page shows them in place. */
+/** The trip's own page: what is decided, and the way to everything else in the project. */
 export function overview(
   plan: TravelPlan,
-  embeds: { readonly calendar: string; readonly schedule: string; readonly app: string },
+  paths: { readonly calendar: string; readonly data: string; readonly schedule: string; readonly app: string },
 ): string {
   const first = plan.days[0] ?? ''
   const last = plan.days.at(-1) ?? ''
@@ -212,19 +212,12 @@ export function overview(
 - [ ] 訂嵐山的午餐
 - [ ] 查清水寺當天的開放時間
 
-## 訂位月曆
+## 這個專案裡有什麼
 
-![訂位月曆](${embeds.calendar})
-
-## 每日行程
-
-![每日行程](${embeds.schedule})
-
-## 在路上用
-
-「今天」是一個 APP，列出當天的行程，做完一項打一個勾。打開它按「上線」之後才能打勾。
-
-![今天](${embeds.app})
+- [訂位月曆](${paths.calendar})：機票、住宿和餐廳訂在哪天。打開是本月，按「到最近有資料的」看出發那個月。
+- [${nodeNames.data}](${paths.data})：景點、訂位和行程三張表，彼此連著。
+- [${nodeNames.schedule}](${paths.schedule})：一天一欄的時間表，下面是花費。
+- [${nodeNames.app}](${paths.app})：列出當天行程的 APP，做完一項打一個勾。打開後按「上線」才能打勾。
 
 ## 第一天怎麼走
 
@@ -238,7 +231,8 @@ export function scheduleGrid(plan: TravelPlan) {
   const hours = Array.from({ length: lastHour - firstHour + 1 }, (_, i) => firstHour + i)
   const header = ['時間', ...plan.days.map((d, i) => `第 ${i + 1} 天 ${shortDay(d)}`)]
   const body = hours.map((h) => [
-    hourText(h),
+    // A time of day, as a sheet keeps one: the part of the day that has passed.
+    h / 24,
     ...plan.days.map((_, day) => stops.find((s) => s.day === day && s.at === h)?.label ?? ''),
   ])
   const blocks = stops.map((s) => ({

@@ -3,6 +3,7 @@
  * on this Aina and for this account goes in.
  */
 import { connectPrompt } from '../connect'
+import { travelName } from './travel'
 
 export const welcomeName = '歡迎使用 Aina'
 export const welcomeIcon = 'hand-shake'
@@ -19,6 +20,8 @@ export type WelcomeFacts = {
   readonly here: { readonly files: string; readonly automation: string }
   /** What the sample trip made at the same time holds, or null when it was not made. */
   readonly trip: null | {
+    /** What the trip's project is called: a second copy has a number. */
+    readonly name: string
     readonly project: string
     readonly overview: string
     readonly schedule: string
@@ -28,16 +31,18 @@ export type WelcomeFacts = {
 }
 
 /** Sentences to hand an agent, each about something the sample trip really holds. */
-export const firstTasks = [
-  '打開 Aina 的「旅行安排」，在「景點」加上「平安神宮」，城市是京都，再把它排進第二天下午的「行程」。',
-  '幫我把「旅行安排」的「行程總覽」加一段行李清單，五天四夜用的。',
-  '看一下「旅行安排」的「訂位」，哪些還沒確認？把要做的事整理在「行程總覽」最後面。',
-] as const
+export const firstTasks = (trip: string) =>
+  [
+    `打開 Aina 的「${trip}」，在「景點」加上「平安神宮」，城市是京都，再把它排進第二天下午的「行程」。`,
+    `幫我把「${trip}」的「行程總覽」加一段行李清單，五天四夜用的。`,
+    `看一下「${trip}」的「訂位」，哪些還沒確認？把要做的事整理在「行程總覽」最後面。`,
+  ] as const
 
 const link = (name: string, path: string | undefined) => (path ? `[${name}](${path})` : name)
 const code = (body: string) => `\`\`\`text\n${body}\n\`\`\``
 
 export function welcomeDoc({ site, isAdmin, browser, terminal, here, trip }: WelcomeFacts): string {
+  const tripName = trip?.name ?? travelName
   const more = [
     `- ${link('文件', trip?.overview)}：寫計畫和筆記，可以嵌入資料庫和試算表。`,
     `- ${link('試算表', trip?.schedule)}：排時間表、算花費，支援公式。`,
@@ -67,21 +72,21 @@ ${code(connectPrompt(site))}
 
 1. 它給你一個連結和一組代碼。
 2. 打開連結，確認代碼和它說的一樣。
-3. 勾選「旅行安排」和「歡迎使用 Aina」，兩個都選「使用」，按「連接」。只選「檢視」的話它看得到、但改不了。
+3. 只勾「${tripName}」，權限選「使用」，按「連接」。只選「檢視」的話它看得到、但改不了。
 4. 畫面寫「連上了」，回到這裡做下一步。
 
-已經接過、但它看不到「旅行安排」：打開那個專案，按「成員與分享」把它加進去，權限選「使用」。
+已經接過、但它看不到「${tripName}」：打開那個專案，按「成員與分享」把它加進去，權限選「使用」。
 
 ## 2. 叫它做第一件事
 
 挑一句貼給它：
 
-${firstTasks.map(code).join('\n\n')}
-${trip ? `\n打開[行程總覽](${trip.overview})看它改了什麼。` : '\n還沒有「旅行安排」的話，按「新增專案」，選「旅行」範例。'}
+${firstTasks(tripName).map(code).join('\n\n')}
+${trip ? `\n打開[行程總覽](${trip.overview})看它改了什麼。` : `\n還沒有「${tripName}」的話，按「新增專案」，選「旅行」範例。`}
 
 ## 3. 看它改了什麼，不喜歡就撤銷
 
-打開「旅行安排」，按右上角的「⋯」，選「修改紀錄」。每一筆都寫著誰改的、為什麼改。哪一筆不想要，按那一筆的「撤銷」。
+打開「${tripName}」，按右上角的「⋯」，選「修改紀錄」。每一筆都寫著誰改的、為什麼改。哪一筆不想要，按那一筆的「撤銷」。
 
 ## 4. 還能做什麼
 

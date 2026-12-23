@@ -1282,7 +1282,6 @@ export const text = {
       kind: { sheet: '試算表', database: '資料庫', dashboard: '儀表板', app: '應用程式' } as Record<string, string>,
       open: '打開',
       missing: '找不到這個節點，可能已刪除或你看不到',
-      later: '嵌入的內容之後會直接顯示在這裡',
       untitled: '（沒有名稱）',
     },
     /** Wording over BlockNote's zh-TW dictionary, in the words the rest of Aina uses. */

@@ -150,7 +150,7 @@ test('renaming, archiving or deleting them brings nothing back, and another copy
   await w.ok(ann.session, 'projects.add_sample', { sample: 'travel' })
   await w.ok(ann.session, 'projects.add_sample', { sample: 'welcome' })
   await w.ok(ann.session, 'projects.add_sample', { sample: 'travel' })
-  expect(await names(w, ann.session)).toEqual(['我的', '旅行安排', '歡迎使用 Aina', '旅行安排'])
+  expect(await names(w, ann.session)).toEqual(['我的', '旅行安排', '歡迎使用 Aina', '旅行安排 2'])
 
   const agent = w.agent(ann, '絲揪', { grants: [{ project: welcome?.id as ProjectId, role: 'develop' }] })
   expect(await w.invoke(w.agentSession(agent), 'projects.add_sample', { sample: 'travel' })).toMatchObject({
@@ -210,13 +210,26 @@ test('the trip holds together: relations, the summed expenses, what the doc show
   expect(booked).toBeLessThan(sum)
 
   const doc = await w.ok<{ markdown: string }>(ann.session, 'doc.read', { projectId, nodeId: t.byTitle('行程總覽') })
-  for (const embedded of [
-    `aina://database/${data}?view=`,
-    `aina://sheet/${sheet}`,
-    `aina://app/${t.byTitle('今天')}`,
-  ]) {
-    expect(doc.markdown).toContain(embedded)
+  const at = (title: string) => `/p/${projectId}/n/${t.byTitle(title)}`
+  const { tables } = await w.ok<{ tables: { id: string; name: string }[] }>(ann.session, 'database.table_names', {
+    projectId,
+    nodeId: data,
+  })
+  const bookingsTable = tables.find((x) => x.name === '訂位')?.id
+  for (const link of [`(${at('旅行資料')}?table=${bookingsTable})`, `(${at('每日行程')})`, `(${at('今天')})`]) {
+    expect(doc.markdown).toContain(link)
   }
+  // The link to the bookings opens their calendar: it is the first of the table's views.
+  const table = await w.ok<{ views: { type: string }[] }>(ann.session, 'database.rows', {
+    projectId,
+    nodeId: data,
+    tableId: bookingsTable,
+  })
+  expect(table.views[0]?.type).toBe('calendar')
+  const history = await w.ok<{ changes: { action: string; reason: string | null }[] }>(ann.session, 'history.list_changes', {
+    projectId,
+  })
+  expect(history.changes.filter((c) => c.action === 'apps.push').map((c) => c.reason)).toEqual(['建立範例專案'])
 
   const agent = w.agent(ann, '絲揪', { grants: [{ project: projectId, role: 'develop' }] })
   const app = await w.ok<{ latest: { ok: boolean; issues: unknown[] }; live: unknown; access: { level: string } }>(
@@ -236,6 +249,8 @@ test('the trip holds together: relations, the summed expenses, what the doc show
   })
   expect(guide.markdown).toContain('請連到我的 Aina：http://localhost:3000')
   expect(guide.markdown).toContain(`/p/${projectId}/n/${t.byTitle('行程總覽')}`)
+  // The agent is asked into the trip and nothing else.
+  expect(guide.markdown).toContain('只勾「旅行安排」')
   expect(guide.markdown).not.toContain('瀏覽器：')
   expect(guide.markdown).not.toContain('終端機：')
   w.close()

@@ -682,5 +682,5 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 690. **範例專案用一般的動作建立（`actions/starters.ts`），不直接寫資料庫。** 內容自然過得了每一條規則，紀錄寫得出是誰做的。試算表的合併和欄寬走 `sheet.apply`，所以 `cells` 的順序要和 params 一樣（先列後欄）。
 691. **只有帳號知道給過沒有。** `starter_building` 在建專案之前先記下編號（`projects.create` 的 service 接受先給好的 id），中斷後清得掉。專案上不加任何欄位。
 692. **`account.start` 由畫面開機時呼叫。** 掛在建帳號的地方要接四條路，而且 SCIM 建的帳號可能永遠不登入。失敗時回 `open: null`，不擋開機。
-693. **APP 的原始碼經過 `apps.start`：放範本，再疊上給定的檔案，一次推進去。** 不新增上線的路。
+693. **APP 的原始碼經過 `apps.start`：放範本，再疊上給定的檔案，一次推進去。** 紀錄的理由由呼叫的人給。不新增上線的路。
 694. **測試 `createWorld()` 不會多出範例專案。** 只有呼叫 `account.start` 才建。畫面的 verify 腳本用 `removeSamples` 在建帳號後刪掉，回到原本的起點。
