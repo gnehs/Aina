@@ -4,7 +4,9 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './ui/App'
 import { keepStrayFilesOut } from './ui/files/drop'
+import { noticeBrokenStyles } from './ui/OnDemand'
 
+noticeBrokenStyles()
 keepStrayFilesOut()
 keepEscapeToTheList()
 

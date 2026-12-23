@@ -597,14 +597,32 @@ try {
     assert(JSON.stringify(after) === JSON.stringify(before), `back to the point:\n${before}\n${after}`)
   })
 
-  await step('離線時打的字不會默默不見，連線恢復後自動存好', async () => {
+  await step('離線時打的字不會默默不見，連沒開過的頁面都打不開也一樣，連線恢復後自動存好', async () => {
     const page = ann.page
+    const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
+    const sheet = { projectId, basis, parentId: null, kind: 'sheet', title: '沒開過' }
+    const { id: unopened } = await call<{ id: string }>(page, 'tree.create_node', sheet)
+    await page.reload()
     await caretAtEnd(page, '京都五天')
     await ann.context.setOffline(true)
     await page.keyboard.type('、離線時寫的')
     await page.locator('.doc-status[data-state="offline"]').waitFor({ timeout: 10000 })
     await shot(page, 'offline')
+    await page.getByRole('navigation', { name: '側邊欄' }).getByText('沒開過').click()
+    await page.getByRole('heading', { name: '現在打不開' }).waitFor()
+    // Longer than the first tries to save, so that it is the connection that sets off the next one.
+    await page.waitForTimeout(8000)
+    assert(await page.getByRole('navigation', { name: '側邊欄' }).isVisible(), 'the sidebar stays')
+    const back = page.waitForResponse('**/api/actions/doc.put_blocks', { timeout: 3000 })
     await ann.context.setOffline(false)
+    await back
+    await page.locator('.sheet-host[data-status="ready"]').waitFor({ timeout: 15000 })
+    await call(page, 'tree.delete_node', {
+      projectId,
+      basis: (await call<{ basis: number }>(page, 'projects.get', { projectId })).basis,
+      nodeId: unopened,
+    })
+    await page.goBack()
     await saved(page)
     assert((await read()).markdown.includes('離線時寫的'), 'saved after reconnecting')
   })

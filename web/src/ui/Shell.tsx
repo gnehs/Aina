@@ -1,10 +1,10 @@
 import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from '@ui-sdk/react/drawer'
 import { Resizable, ResizableHandle, ResizablePanel } from '@ui-sdk/react/resizable'
-import { type ComponentType, lazy, Suspense, useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { landingProject } from '../domain'
 import { watchBrowsers } from '../state/browsers'
-import { useImportRequest } from '../state/imports'
-import { navigate, useRoute, useSettingsSection } from '../state/router'
+import { closeImport, useImportRequest } from '../state/imports'
+import { closeSettings, navigate, useRoute, useSettingsSection } from '../state/router'
 import { terminalActivity } from '../state/terminals'
 import { useUploads } from '../state/uploads'
 import { useWorkspace, workspace } from '../state/workspace'
@@ -13,37 +13,31 @@ import { ResetNotice } from './account/ResetNotice'
 import { useIsWide } from './hooks'
 import { IconPicker } from './IconPicker'
 import { Main } from './main/Main'
+import { type Chunk, chunk } from './OnDemand'
+import { OnOpen } from './OnOpen'
 import { setPanel, usePanel } from './overlays'
 import { AddedNotices } from './share/AddedNotices'
 import { RowMenu } from './sidebar/RowMenu'
 import { Sidebar } from './sidebar/Sidebar'
 
-const ExportDialog = lazy(() => import('./ExportDialog'))
-const LinkDialog = lazy(() => import('./share/LinkDialog'))
-const ImportDialog = lazy(() => import('./import/ImportDialog'))
-const HistoryPanel = lazy(() => import('./HistoryPanel'))
-const CommandPalette = lazy(() => import('./CommandPalette'))
-const UploadTray = lazy(() => import('./files/UploadTray'))
-const NewProjectDialog = lazy(() => import('./NewProjectDialog'))
-const SettingsDialog = lazy(() => import('./settings/SettingsDialog'))
+const exportDialog = chunk(() => import('./ExportDialog'))
+const linkDialog = chunk(() => import('./share/LinkDialog'))
+const importDialog = chunk(() => import('./import/ImportDialog'))
+const historyPanel = chunk(() => import('./HistoryPanel'))
+const commandPalette = chunk(() => import('./CommandPalette'))
+const uploadTray = chunk(() => import('./files/UploadTray'))
+const newProjectDialog = chunk(() => import('./NewProjectDialog'))
+const settingsDialog = chunk(() => import('./settings/SettingsDialog'))
 
-/** Loads a panel's code the first time it opens and keeps it mounted after, so closing still animates. */
-function OnDemand({ open, component: C }: { open: boolean; component: ComponentType }) {
-  const [wanted, setWanted] = useState(open)
-  useEffect(() => {
-    if (open) setWanted(true)
-  }, [open])
-  return wanted ? (
-    <Suspense fallback={null}>
-      <C />
-    </Suspense>
-  ) : null
+function Panel({ of, name }: { of: Chunk; name: Parameters<typeof setPanel>[0] }) {
+  return <OnOpen of={of} open={usePanel(name)} props={{}} onClose={() => setPanel(name, false)} />
 }
 
 export default function Shell() {
   const route = useRoute()
   const projects = useWorkspace((s) => s.projects)
   const uploading = useUploads().length > 0
+  const importing = useImportRequest()
   const wide = useIsWide()
   const drawerOpen = usePanel('drawer')
 
@@ -102,14 +96,19 @@ export default function Shell() {
       <RowMenu />
       <AddedNotices />
       <IconPicker />
-      <OnDemand open={uploading} component={UploadTray} />
-      <OnDemand open={useImportRequest() !== null} component={ImportDialog} />
-      <OnDemand open={usePanel('history')} component={HistoryPanel} />
-      <OnDemand open={usePanel('export')} component={ExportDialog} />
-      <OnDemand open={usePanel('link')} component={LinkDialog} />
-      <OnDemand open={usePanel('palette')} component={CommandPalette} />
-      <OnDemand open={usePanel('newProject')} component={NewProjectDialog} />
-      <OnDemand open={useSettingsSection() !== null} component={SettingsDialog} />
+      <OnOpen of={uploadTray} open={uploading} props={{}} />
+      <OnOpen
+        of={importDialog}
+        open={importing !== null}
+        props={{}}
+        onClose={() => importing && closeImport(importing.key)}
+      />
+      <Panel of={historyPanel} name="history" />
+      <Panel of={exportDialog} name="export" />
+      <Panel of={linkDialog} name="link" />
+      <Panel of={commandPalette} name="palette" />
+      <Panel of={newProjectDialog} name="newProject" />
+      <OnOpen of={settingsDialog} open={useSettingsSection() !== null} props={{}} onClose={closeSettings} />
       <ResetNotice />
     </div>
   )

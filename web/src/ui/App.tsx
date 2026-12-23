@@ -4,7 +4,7 @@ import { sharePath } from '../state/router'
 import { announceSsoFailure } from '../state/sso'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
-import { chunk, OnDemand } from './OnDemand'
+import { type Chunk, chunk, OnDemand } from './OnDemand'
 import { Toasts } from './Toasts'
 
 /** An app's address on this Aina, or Aina itself for anything else someone may have put in the link. */
@@ -22,7 +22,7 @@ const guestPage = chunk(() => import('./guest/GuestPage'))
 export function App() {
   return (
     <>
-      {location.pathname === sharePath ? <OnDemand of={guestPage} fallback={<Boot />} /> : <Workspace />}
+      {location.pathname === sharePath ? <Screen of={guestPage} /> : <Workspace />}
       <Toasts />
     </>
   )
@@ -44,16 +44,21 @@ function Workspace() {
   return passingThrough ? (
     <Boot />
   ) : status === 'ready' && location.pathname === connectPath ? (
-    <OnDemand key="connect" of={connectPage} fallback={<Boot />} />
+    <Screen key="connect" of={connectPage} />
   ) : status === 'ready' ? (
-    <OnDemand key="shell" of={shell} fallback={<Boot />} />
+    <Screen key="shell" of={shell} />
   ) : status === 'signed-out' ? (
-    <OnDemand key="login" of={loginPage} fallback={<Boot />} />
+    <Screen key="login" of={loginPage} />
   ) : status === 'offline' ? (
     <Offline />
   ) : (
     <Boot />
   )
+}
+
+/** Everything on the page is in the chunk, so what is said when it does not come has the page to itself. */
+function Screen({ of }: { of: Chunk }) {
+  return <OnDemand of={of} fallback={<Boot />} />
 }
 
 function Boot() {

@@ -1,34 +1,30 @@
 import '../../styles/auth.css'
 import '../../styles/sharing.css'
 import { Users } from 'lucide-react'
-import { lazy, Suspense, useState } from 'react'
+import { type ComponentProps, useState } from 'react'
 import type { Project } from '../../domain'
 import { text } from '../../text'
+import { chunk } from '../OnDemand'
+import { OnOpen } from '../OnOpen'
+import type ShareDialog from './ShareDialog'
 
-const ShareDialog = lazy(() => import('./ShareDialog'))
+const shareDialog = chunk<ComponentProps<typeof ShareDialog>>(() => import('./ShareDialog'))
 
 /** The project page's entry to members and sharing. The dialog's code loads on first open. */
 export function ShareButton({ project }: { project: Project }) {
   const [open, setOpen] = useState(false)
-  const [wanted, setWanted] = useState(false)
   return (
     <>
-      <button
-        type="button"
-        className="button small share-button"
-        onClick={() => {
-          setWanted(true)
-          setOpen(true)
-        }}
-      >
+      <button type="button" className="button small share-button" onClick={() => setOpen(true)}>
         <Users size={14} strokeWidth={1.75} aria-hidden="true" />
         {text.share.open}
       </button>
-      {wanted ? (
-        <Suspense fallback={null}>
-          <ShareDialog project={project} open={open} onOpenChange={setOpen} />
-        </Suspense>
-      ) : null}
+      <OnOpen
+        of={shareDialog}
+        open={open}
+        props={{ project, open, onOpenChange: setOpen }}
+        onClose={() => setOpen(false)}
+      />
     </>
   )
 }
