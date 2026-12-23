@@ -28,9 +28,9 @@
   --heading-3: 18px;
 }
 
-@container main (min-width: 1000px) {
+@container main (min-width: 1010px) {
   .page:has(> .doc) {
-    --side: max(250px, (100cqi - 680px) / 2);
+    --side: max(258px, (100cqi - 680px) / 2);
     --start: calc(100cqi - 680px - var(--side));
     max-width: none;
     padding-inline: var(--start) var(--side);
@@ -123,6 +123,12 @@
   .doc-editor .bn-editor {
     margin-inline-start: -74px;
     padding-inline-start: 74px;
+  }
+}
+/* A phone has no gutter for it, and touch cannot drag with it. */
+@container main (max-width: 600px) {
+  .doc-editor .bn-side-menu {
+    display: none;
   }
 }
 @container main (min-width: 780px) {
@@ -237,6 +243,15 @@
     height: 18px;
     margin: calc((1.85em - 18px) / 2) 8px 0 0;
     font-size: 16px;
+
+    /* As tall as its line and up to the words, for a finger. */
+    @media (pointer: coarse) {
+      &::after {
+        content: "";
+        position: absolute;
+        inset: -8px -9px -8px -20px;
+      }
+    }
   }
   &[data-checked="true"] .bn-inline-content {
     color: var(--aina-ink-muted);
@@ -356,10 +371,10 @@
   position: absolute;
   inset: 0 var(--side) auto;
 
-  @container main (min-width: 1000px) {
+  @container main (min-width: 1010px) {
     --beside: yes;
-    inset-inline: calc(100% - var(--side) + 28px) auto;
-    width: min(220px, var(--side) - 30px);
+    inset-inline: calc(100% - var(--side) + 22px) auto;
+    width: 220px;
   }
 }
 
@@ -381,7 +396,7 @@
       opacity: 0;
     }
   }
-  @container main (max-width: 999.98px) {
+  @container main (max-width: 1009.98px) {
     --aina-on: var(--aina-leaf-soft);
     padding: 12px 14px 8px;
     border-radius: var(--aina-radius-l);
@@ -618,6 +633,10 @@
     font: 400 12px / 1 var(--aina-font);
     letter-spacing: 0;
     text-transform: none;
+
+    @media (hover: none) {
+      display: none;
+    }
   }
 }
 
@@ -629,8 +648,9 @@
 }
 
 .doc-editor .bn-block-outer[data-clash] > .bn-block > .bn-block-content {
-  margin-inline-start: -12px;
-  padding-inline-start: 12px;
+  width: calc(100% + 24px);
+  margin-inline: -12px;
+  padding-inline: 12px;
   border-radius: var(--aina-radius-s);
   box-shadow: inset 3px 0 0 var(--aina-warning);
   background: color-mix(in oklab, var(--aina-warning) 10%, var(--aina-paper));
