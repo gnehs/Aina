@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterAll, describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ActionDef } from './actions/define'
@@ -10,7 +10,23 @@ import { actions } from './registry'
 import { cleanupTempDirs } from './testing/tmp'
 import { createWorld } from './testing/world'
 
-afterEach(cleanupTempDirs)
+// One world for every call that is refused or only reads: nothing one test does there can reach the next.
+// What may change something gets a world of its own.
+const shared: { close(): void }[] = []
+afterAll(() => {
+  for (const w of shared) w.close()
+  cleanupTempDirs()
+})
+const once = <T>(make: () => Promise<T>, worldOf: (made: T) => { close(): void }) => {
+  let made: Promise<T> | null = null
+  return () => {
+    made ??= make().then((m) => {
+      shared.push(worldOf(m))
+      return m
+    })
+    return made
+  }
+}
 
 const actionFolders = [
   'account',
@@ -78,6 +94,8 @@ test("an agent's MCP tool list holds only tools its role ceiling can ever use", 
   w.close()
 })
 
+const onlyReads = (def: ActionDef) => def.scope === 'project' && def.effect === 'read'
+
 /** Replaces example ids with ones from a real world, so the contract run reaches the action body. */
 function liveInput(def: ActionDef, projectId: string): Record<string, unknown> {
   const example: Record<string, unknown> = { ...(def.example as Record<string, unknown>) }
@@ -90,6 +108,17 @@ const isOutcome = (body: string) => {
   return typeof parsed.ok === 'boolean' && (parsed.ok || typeof parsed.error.code === 'string')
 }
 
+async function contractWorld() {
+  const w = createWorld()
+  w.user('管理員', { admin: true })
+  const ann = w.user('小安')
+  const outsider = w.user('路人')
+  const project = await w.createProject(ann)
+  const strangers = [outsider.session, w.agentSession(w.agent(ann, 'Rakazo'))]
+  return { w, ann, project, outsider, strangers, outside: await w.mcp(outsider.session) }
+}
+const contract = once(contractWorld, (c) => c.w)
+
 describe('contract, for every registered action', () => {
   for (const def of actions) {
     describe(def.name, () => {
@@ -100,9 +129,7 @@ describe('contract, for every registered action', () => {
       })
 
       test('it runs once over HTTP and once over MCP and answers with an outcome', async () => {
-        const w = createWorld()
-        const ann = w.user('小安')
-        const project = await w.createProject(ann)
+        const { w, ann, project } = await (onlyReads(def) ? contract() : contractWorld())
         const input = { ...liveInput(def, project), reason: '契約測試' }
         const sent = wireSchema(def).shape.reason ? input : liveInput(def, project)
         const http = await w.http(ann.session, def.name, sent)
@@ -114,7 +141,7 @@ describe('contract, for every registered action', () => {
           expect(isOutcome(r.text)).toBe(true)
           await mcp.close()
         }
-        w.close()
+        if (!onlyReads(def)) w.close()
       })
 
       if (def.scope === 'project' && def.effect === 'write') {
@@ -125,51 +152,36 @@ describe('contract, for every registered action', () => {
         })
 
         test('a basis newer than the project clock is invalid', async () => {
-          const w = createWorld()
-          const ann = w.user('小安')
-          const project = await w.createProject(ann)
+          const { w, ann, project } = await contract()
           const r = await w.invoke(ann.session, def.name, { ...liveInput(def, project), basis: 1e12 })
           expect(r).toMatchObject({ ok: false, error: { code: 'invalid', issues: [{ path: 'basis' }] } })
-          w.close()
         })
       }
 
       test('to a caller it is hidden from, any input, malformed or not, answers like no such action', async () => {
-        const w = createWorld()
-        w.user('管理員', { admin: true })
-        const ann = w.user('小安')
-        const project = await w.createProject(ann)
-        const callers = [w.user('路人').session, w.agentSession(w.agent(ann, 'Rakazo'))]
-        for (const session of callers) {
+        const { w, project, strangers } = await contract()
+        for (const session of strangers) {
           if (visibleTo(def, session, w.aina.aina)) continue
           const absent = await w.http(session, 'no.such_action', {})
           for (const input of [liveInput(def, project), { ...liveInput(def, project), bogus: 1 }, { bogus: 1 }, []]) {
             expect(await w.http(session, def.name, input)).toEqual(absent)
           }
         }
-        w.close()
       })
 
       if (def.scope === 'project') {
         test('to someone without access, malformed input answers the same as for a project that does not exist', async () => {
-          const w = createWorld()
-          const ann = w.user('小安')
-          const outsider = w.user('路人')
-          const project = await w.createProject(ann)
+          const { w, project, outsider } = await contract()
           for (const extra of [{ bogus: 1 }, { reason: '', basis: -1 }]) {
             const real = await w.http(outsider.session, def.name, { projectId: project, ...extra })
             const ghost = await w.http(outsider.session, def.name, { projectId: w.unknownProjectId(), ...extra })
             expect(real).toEqual(ghost)
             expect(real.status).toBe(statusOf({ ok: false, error: { code: 'not_found', message: '' } }))
           }
-          w.close()
         })
 
         test('no access and no such project answer with the same bytes', async () => {
-          const w = createWorld()
-          const ann = w.user('小安')
-          const outsider = w.user('路人')
-          const project = await w.createProject(ann)
+          const { w, project, outsider, outside } = await contract()
           const base = wireSchema(def).shape.reason ? { reason: '契約測試' } : {}
           const real = { ...liveInput(def, project), ...base }
           const ghost = { ...liveInput(def, w.unknownProjectId()), ...base }
@@ -178,11 +190,8 @@ describe('contract, for every registered action', () => {
           expect(a).toEqual(b)
           expect(a.status).toBe(statusOf({ ok: false, error: { code: 'not_found', message: '' } }))
           if (def.mcp) {
-            const mcp = await w.mcp(outsider.session)
-            expect(await mcp.call(def.mcp.tool, real)).toEqual(await mcp.call(def.mcp.tool, ghost))
-            await mcp.close()
+            expect(await outside.call(def.mcp.tool, real)).toEqual(await outside.call(def.mcp.tool, ghost))
           }
-          w.close()
         })
       }
     })
@@ -256,11 +265,12 @@ async function hiddenWorld() {
 }
 
 const secretWord = '薪資機密'
+const hidden = once(hiddenWorld, (h) => h.w)
 
 describe('an agent never reads a hidden node through any action, error responses included', () => {
   for (const def of actions) {
     test(def.name, async () => {
-      const h = await hiddenWorld()
+      const h = await (onlyReads(def) ? hidden() : hiddenWorld())
       const example = def.example as Record<string, unknown>
       const fill = (target: string, basis: number) =>
         Object.fromEntries(
@@ -292,7 +302,7 @@ describe('an agent never reads a hidden node through any action, error responses
         if (mcp && def.mcp) expect((await mcp.call(def.mcp.tool, sent)).text).not.toContain(secretWord)
       }
       await mcp?.close()
-      h.w.close()
+      if (!onlyReads(def)) h.w.close()
     })
   }
 })
