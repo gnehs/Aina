@@ -70,6 +70,8 @@ MB，壓縮後，2026-12-23 在 arm64 上量的。amd64 沒量。量的是 `03e5
 - 改 `web/` 或 `ui/` 會重抓引用關係在改動上游的整批網頁檔，最大的是試算表的那一塊。要再小就得改 Vite 的分塊方式。
 - 加一個伺服器依賴會重抓大套件以外的所有依賴。
 
+在 arm64 的虛擬機上用本機 registry 照安裝步驟跑過一次（發佈、安裝、改一行 `server/`、更新、退回上一版）：更新下載 0.93 MB，只有 `aina` 重新建立，`browser` 和 `terminal` 的映像 digest 沒變。amd64 和 ghcr.io 沒有試過。
+
 ## CI 沒跑的測試
 
 runner 上的 `bun run test` 跳過要瀏覽器的測試（`AINA_CHROMIUM=none`：Ubuntu 的 AppArmor 不讓 runner 的 Chrome 建沙箱）、要 `AINA_TERMINAL_TEST` 的 Linux 終端機測試（`containers` job 在容器裡跑）和只在 macOS 跑的測試。`web` 的 `verify` 不在 CI 裡，併入前在本機跑。
