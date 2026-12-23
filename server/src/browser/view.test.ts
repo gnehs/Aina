@@ -331,7 +331,8 @@ describe.skipIf(!exe)('around the page', () => {
       const sent = visit('/second', t.id)
       await Bun.sleep(ms)
       await Promise.all([sent, link.ask('watch', { profile, tab: t.id })])
-      expect(await until(t.id, loaded)).toMatchObject({ title: '第二頁', url: `${odd.url}/second` })
+      // The title is asked for once it has loaded.
+      expect((await until(t.id, (x) => loaded(x) && x.title === '第二頁')).url).toBe(`${odd.url}/second`)
       await Bun.sleep(300)
       expect(odd.hits.map((h) => h.path)).not.toContain('/first')
       await link.ask('unwatch', { profile, tab: t.id })
