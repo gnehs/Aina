@@ -55,9 +55,14 @@ export function createAppAccess(deps: {
       meta: WriteMeta,
       nodeId: NodeId,
       level: AccessLevel,
-      seen: { readonly buildId: BuildId | null; readonly shown: readonly string[] },
+      seen: {
+        readonly buildId: BuildId | null
+        readonly shown: readonly string[]
+        readonly visitorSites: readonly string[]
+        readonly shownSites: readonly string[]
+      },
     ) {
-      const { buildId, exposes } = apps.showing(h, nodeId)
+      const { buildId, exposes, sites } = apps.showing(h, nodeId)
       const now = aina.apps.access(nodeId)
       if (level !== 'link') {
         if (now.level !== level) change(h, meta, nodeId, { level }, 'chosen')
@@ -66,7 +71,17 @@ export function createAppAccess(deps: {
       if (h.project.lifecycle !== 'active') return fail.notAllowed(text.apps.access.projectNotActive)
       if (seen.buildId !== buildId) return fail.notAllowed(text.apps.access.otherVersion)
       if (exposes.some((item) => !seen.shown.includes(item.id))) return fail.notAllowed(text.apps.access.otherData)
-      const agreed = agreedTo(exposes)
+      // Only what the live version asks for and the owner already agreed the app may reach.
+      const reaches = apps.agreedSites(nodeId)
+      if (seen.visitorSites.some((site) => !sites.includes(site) || !reaches.includes(site))) {
+        return fail.notAllowed(text.apps.access.otherSites)
+      }
+      const chosen = new Set(seen.visitorSites)
+      const agreed = {
+        ...agreedTo(exposes),
+        sites: [...chosen],
+        sitesShown: reaches.filter((site) => chosen.has(site) || seen.shownSites.includes(site)),
+      }
       const link = now.level === 'link' ? now : { link: newLink(), closesTo: now.level }
       change(h, meta, nodeId, { level, link: link.link, agreed, closesTo: link.closesTo }, 'chosen')
       return { level }

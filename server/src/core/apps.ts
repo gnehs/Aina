@@ -11,7 +11,28 @@ export type AppManifest = {
   readonly write: readonly NodeId[]
   /** Whether it may list and open all of the project's file library, and not only its own folder. */
   readonly files: boolean
+  /** Hosts outside Aina its pages ask to reach over https. Asking is not getting: the owner agrees to each. */
+  readonly sites: readonly string[]
 }
+
+/** How many of those one version may name. Each is repeated in the headers of every page. */
+export const maxSites = 10
+
+declare const checked: unique symbol
+/** The name of a host outside Aina that an app may reach over https. Only `outsideHost` makes one. */
+export type OutsideHost = string & { readonly [checked]: true }
+/**
+ * A plain, lower case DNS name with a dot in it, whose last label starts with a letter: so no scheme, port,
+ * path, wildcard or IP address, and nothing that a header could read as anything but a host.
+ */
+const hostName = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/
+const isOutsideHost = (raw: string): raw is OutsideHost => hostName.test(raw) && !raw.endsWith('.localhost')
+/**
+ * null: not a name an app may be let out to, so nothing of it may end up in a header. `own`: the host names
+ * Aina is at. `*.localhost` is whoever's computer the browser runs on, which may be where Aina is.
+ */
+export const outsideHost = (raw: string, own: readonly string[]): OutsideHost | null =>
+  isOutsideHost(raw) && !own.includes(raw) ? raw : null
 
 /** The app itself. `title` names its folder in the file library; null when agents may not know it. */
 export type AppPage = { readonly id: NodeId; readonly title: string | null }
@@ -81,7 +102,15 @@ export type Exposed =
   | { readonly kind: 'own'; readonly id: 'own'; readonly name: string }
 
 /** What the owner let visitors read. Made from the list they were shown and never from a manifest, which may name more. */
-export type Agreed = { readonly nodes: readonly NodeId[]; readonly library: boolean; readonly own: boolean }
+export type Agreed = {
+  readonly nodes: readonly NodeId[]
+  readonly library: boolean
+  readonly own: boolean
+  /** Outside sites the owner ticked for visitors. None unless they did. */
+  readonly sites?: readonly string[]
+  /** Every outside site they could tick then, so that what they left alone is not asked about again. */
+  readonly sitesShown?: readonly string[]
+}
 export const agreedTo = (shown: readonly Exposed[]): Agreed => ({
   nodes: shown.flatMap((x) => (x.kind === 'file' || x.kind === 'own' ? [] : [x.id])),
   library: shown.some((x) => x.kind === 'file'),

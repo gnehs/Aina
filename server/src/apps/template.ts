@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { maxSites } from '../core/apps'
 import { buildLimits, packageLimits, pushLimits } from './limits'
 import { lucideVersion, uiDeclaration } from './ui-guide'
 
@@ -61,13 +62,32 @@ Aina 專案裡的 APP。每個 \`apps/<名稱>/\` 是一個 APP，對應樹上�
 {
   "read": ["nd_只讀的節點"],
   "write": ["nd_要寫入的資料庫或試算表"],
-  "files": false
+  "files": false,
+  "sites": []
 }
 \`\`\`
 
 - 沒寫的節點，APP 讀不到，也寫不進去。\`write\` 只能放資料庫和試算表，寫了就能讀。
 - 節點編號用 MCP 的 \`get_project\` 查，資料庫有哪些表和欄位用 \`list_tables\` 查。宣告一個資料庫，裡面的表就都能用。
 - 這個 APP 自己上傳的檔案不用宣告。要讀檔案庫其他地方才把 \`files\` 設成 true，那些只能讀。
+- \`sites\` 是畫面要連的外部網站，見下一節。不用連外就留空。
+
+## 連外部網站
+
+APP 預設只連得到 Aina。要載入地圖圖磚、外部圖片或呼叫公開 API，把網站寫在 \`sites\`，例如 \`["tiles.example.com", "api.example.com"]\`。
+
+封面來自固定的圖片主機時，把那個主機寫進 \`sites\`，例如 \`["covers.example.com"]\`。寫圖片網址裡的主機，不是那個服務的首頁。資料庫存圖片的網址，畫面用 \`<img src={網址}>\`，之後新增的資料也會有封面。主機不固定的圖片，先存進檔案庫再用。
+
+- 寫確切的主機名稱，小寫，最多 ${maxSites} 個。不含 \`https://\`、路徑和埠，不收 \`*\`、IP、\`localhost\` 和 Aina 自己。每個子網域都要列。
+- 宣告不等於連得到：專案擁有者在 Aina 按同意之後，下一次打開畫面才連得到。預覽和 \`aina-dev\` 也一樣。先推送，再請他在 APP 節點同意。\`get_app\` 的 \`sites.agreed\` 是他同意過的。
+- 只走 https 的 443 埠，只能用在圖片、影音和 \`fetch\`。程式、樣式和字型仍然要放進 repo。不能用 WebSocket。
+- 網址不能轉址，Chrome 會擋掉。用轉完之後的那個網址。
+- 對方看到的請求沒有 \`Referer\`、\`Origin\` 是 \`null\`。\`fetch\` 要對方回 \`Access-Control-Allow-Origin: *\`。靠 \`Referer\` 或網域白名單放行的服務會拒絕。
+- 圖片、影音和 \`credentials: 'include'\` 的請求，可能帶上打開的人在那個網站的登入。不要靠它拿資料，也不要用他的身分做事。
+- 你自己的瀏覽器一律連不到這些網站，擁有者同意了也一樣。推送後請使用者打開預覽確認。
+- APP 裡沒有地方藏金鑰：寫進程式的金鑰，打開的人都看得到。
+- 擁有者可以收回同意，有連結的訪客預設也連不出去。請求失敗時畫面要說得出「連不到地圖」，其他功能照常。
+- APP 讀得到的資料都能送到這些網站，只寫真的要用的。
 
 ## 讀寫資料庫
 
@@ -245,7 +265,7 @@ APP 開在 \`<Aina 的網址>/app/<名稱>/\`，預覽多一段 \`preview/<第�
   - 套件的 CSS 自己引用：\`import 'leaflet/dist/leaflet.css'\`。字型和圖片會一起打包。
   - 圖表、表格、對話框和日期先看 \`@aina/ui\` 有沒有。套件越少，APP 開得越快，上線的人也要看過清單。
 - TypeScript、JSX、CSS（含 \`*.module.css\`）、JSON、圖片、字型、音訊、影片。用相對路徑引用，不支援 tsconfig 的 paths。
-- 不能連外：APP 只連得到 Aina。外部的圖片、字型和程式要放進 repo。外部連結也打不開。
+- 不能從外部載入程式、樣式和字型，放進 repo。外部連結打不開。圖片和資料要從外部來時看「連外部網站」。
 - 不能用 worker、service worker、iframe、\`eval\` 和 HTML 裡的行內 script，也不能開新視窗或把整頁帶到別的網址。
 - \`localStorage\` 和 \`sessionStorage\` 重新整理就清空，cookie 和 IndexedDB 不能用。要留下來的東西寫進資料庫。
 - 複製到剪貼簿、下載和選檔案都要由人按按鈕觸發。
@@ -313,7 +333,7 @@ const rootFiles = (): RepoFile[] => [
 ]
 
 const appFiles = (dir: string): RepoFile[] => [
-  { path: `apps/${dir}/aina.json`, content: json({ read: [], write: [], files: false }) },
+  { path: `apps/${dir}/aina.json`, content: json({ read: [], write: [], files: false, sites: [] }) },
   { path: `apps/${dir}/package.json`, content: json({ name: dir, private: true, type: 'module' }) },
   // Apart from the component, so that a save while aina-dev shows the app does not start the page over.
   {

@@ -76,8 +76,8 @@ function unread(path: string) {
   return seen
 }
 /** Pushes a version that reads these. */
-async function declare(read: readonly NodeId[]) {
-  repo.write({ [`apps/${own.split('/')[2]}/aina.json`]: JSON.stringify({ read, write: read }) })
+async function declare(read: readonly NodeId[], sites: readonly string[] = []) {
+  repo.write({ [`apps/${own.split('/')[2]}/aina.json`]: JSON.stringify({ read, write: read, sites }) })
   const pushed = await repo.push('改宣告')
   if (pushed.code !== 0) throw new Error(pushed.out)
 }
@@ -376,6 +376,25 @@ test('after a push the open page goes on, and what the new version no longer dec
   // The key too, so a browser keeps the packages it has loaded.
   expect(keyedOf((await same.open(dev)).body)).toBe(app.keyed)
   await declare([list])
+})
+
+test('it reaches the outside sites the newest build declares and the owner agreed to, and no more', async () => {
+  const connects = async () => {
+    const { headers } = await browser(bo).open(dev)
+    return headers.get('content-security-policy')?.match(/connect-src [^;]*/)?.[0] ?? ''
+  }
+  await declare([list], ['tiles.example.com', 'api.weather.example'])
+  expect(await connects()).not.toContain('https://')
+  const { versions } = await overview(s.world, ann.session, project, page)
+  const agreed = { projectId: project, nodeId: page, buildId: versions[0]?.buildId, sites: ['tiles.example.com'] }
+  await s.world.ok(ann.session, 'apps.agree_sites', agreed)
+  expect(await connects()).toContain('https://tiles.example.com')
+  expect(await connects()).not.toContain('weather')
+  const open = await browser(bo).open(dev)
+  await declare([list])
+  expect(await connects()).not.toContain('https://')
+  // The page that was open with it loads again.
+  expect((await open.ask('me')).status).toBe(401)
 })
 
 test('while the terminal cannot be used it says so, and asks nobody to run anything', async () => {

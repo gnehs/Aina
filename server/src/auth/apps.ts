@@ -46,6 +46,8 @@ type Resolved<S = AppScope> = {
   readonly projectId: ProjectId
   readonly nodeId: NodeId
   readonly build: { readonly id: BuildId }
+  /** The outside sites its pages may reach now. */
+  readonly sites: readonly string[]
   readonly scope: S
 }
 /** What the platform knows about the app at a place at this moment. null: nothing they may open. */
@@ -57,8 +59,18 @@ export type AppVisit<A, V> =
   | { readonly by: 'member'; readonly session: Session; readonly app: A }
   | { readonly by: 'visitor'; readonly visitor: AppVisitor; readonly app: V }
 
-/** `build` null: whatever is there, as at the address of an app in development. */
-type Held = { readonly holder: Holder; readonly base: string; readonly build: BuildId | null }
+/**
+ * `build` null: whatever is there, as at the address of an app in development. `sites`: what the page's
+ * headers let it reach. Once one of them is taken back the page is refused, and loads again without it.
+ */
+type Held = {
+  readonly holder: Holder
+  readonly base: string
+  readonly build: BuildId | null
+  readonly sites: readonly string[]
+}
+const stillReaches = (held: Held, app: { readonly sites: readonly string[] }) =>
+  held.sites.every((site) => app.sites.includes(site))
 type Page = Held & {
   readonly id: string
   /** Signs the addresses of files. The page has it too, so an address costs no request. */
@@ -137,14 +149,14 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
     if (held.base !== pathOf(place)) return null
     if (held.holder.kind === 'link') {
       const app = place.at.kind === 'link' && !tab ? resolve.atLink(place) : null
-      if (!app || place.at.kind !== 'link' || app.build.id !== held.build) return null
+      if (!app || place.at.kind !== 'link' || app.build.id !== held.build || !stillReaches(held, app)) return null
       const { projectId: project, nodeId, scope } = app
       const visitor = mintVisitor<AppVisitor>({ kind: 'app', project, nodeId, link: place.at.link, scope })
       return { by: 'visitor', visitor, app }
     }
     const who = memberOf(held.holder, tab)
     const app = who && resolve.at(who, place)
-    if (!who || !app || (held.build !== null && app.build.id !== held.build)) return null
+    if (!who || !app || (held.build !== null && app.build.id !== held.build) || !stillReaches(held, app)) return null
     const session = mintSession(who.actor, { kind: 'app', appId: app.nodeId }, app.scope)
     return { by: 'member', session, app }
   }
@@ -165,7 +177,10 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
     pages.set(page.id, page)
     byToken.set(page.token, page)
     // The same key every time, so a browser that has the files does not load them again.
-    const had = [...programs].find(([, p]) => theSame(held, p) && p.base === held.base && p.build === held.build)
+    const had = [...programs].find(
+      ([, p]) =>
+        theSame(held, p) && p.base === held.base && p.build === held.build && String(p.sites) === String(held.sites),
+    )
     const program = had?.[0] ?? randomSecret()
     programs.set(program, held)
     return { keys: keysOf(page), program }
@@ -187,20 +202,21 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
     open(
       { actor, via }: Session,
       place: AppPlace,
-      newest: BuildId,
+      app: Pick<Resolved, 'build' | 'sites'>,
       tab: Tab | null,
     ): { keys: PageKeys; program: string } | null {
       const base = pathOf(place)
-      const build = place.at.kind === 'dev' ? null : newest
-      if (tab) return hold({ holder: { kind: 'tab', ticket: tab.ticket }, base, build })
+      const build = place.at.kind === 'dev' ? null : app.build.id
+      const { sites } = app
+      if (tab) return hold({ holder: { kind: 'tab', ticket: tab.ticket }, base, build, sites })
       if (actor.kind !== 'human' || via.kind !== 'web') return null
       const holder = { kind: 'login', loginId: actor.loginId, userId: actor.userId } as const
-      return hold({ holder, base, build }, place.at.kind === 'dev' ? pageLimits.devMs : undefined)
+      return hold({ holder, base, build, sites }, place.at.kind === 'dev' ? pageLimits.devMs : undefined)
     },
 
     /** The same for whoever has the link. null: as many as there may be are looking already. */
-    openLink(place: AppPlace, build: BuildId): { keys: PageKeys; program: string } | null {
-      const held: Held = { holder: { kind: 'link' }, base: pathOf(place), build }
+    openLink(place: AppPlace, app: Pick<Resolved, 'build' | 'sites'>): { keys: PageKeys; program: string } | null {
+      const held: Held = { holder: { kind: 'link' }, base: pathOf(place), build: app.build.id, sites: app.sites }
       let present = 0
       for (const p of pages.values()) if (theSame(held, p) && time() - p.usedAt < pageLimits.presentMs) present++
       return present < pageLimits.visitors ? hold(held) : null

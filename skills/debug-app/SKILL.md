@@ -24,6 +24,9 @@ description: APP 建置失敗、打開是空白、讀不到或寫不進資料時
 | 關聯那一欄空白 | 連到另一個資料庫，但沒有宣告 | 加進 `aina.json` 的 `read` |
 | 檔案那一欄空白 | 檔案不在這個 APP 自己的資料夾 | 用 `files.upload()` 存進來。要讀檔案庫其他地方才把 `aina.json` 的 `files` 設成 `true` |
 | `not_found` | 節點沒寫進 `aina.json`、已經刪除，或這個人看不到 | 補上宣告，重新推送並上線 |
+| 外部的圖片或 `fetch` 被擋，主控台說違反 Content Security Policy | 主機名稱沒寫進 `sites`，或擁有者還沒同意這一個 | 對 `get_app` 的 `sites.agreed`。沒有就請擁有者在 APP 節點同意，同意後重新打開畫面 |
+| 你的瀏覽器裡外部圖片或 `fetch` 失敗，但 `sites.agreed` 有那個主機 | 你的瀏覽器一律不連外部網站 | 不是壞了。請使用者打開 `preview` 確認，不要為此改程式 |
+| `fetch` 外部網站說 CORS | 對方不接受 `Origin: null` | 換一個服務，或改由你抓回來寫進資料庫 |
 | `not_allowed`，在預覽時寫入 | 預覽只能讀 | 用 `canWrite` 藏起按鈕 |
 | `invalid` | 值不符合欄位 | `issues` 寫了哪一格和怎麼改 |
 | 合計比實際少 | 只加總了拿到的列 | 改用 `sql()`，見 `app-data` |
@@ -40,7 +43,7 @@ description: APP 建置失敗、打開是空白、讀不到或寫不進資料時
 
 1. `browser_read` 看文字和按鈕，版面才用 `browser_screenshot`。截圖固定 1280 寬，看不到手機的樣子，請使用者預覽時用手機看一次。
 2. `browser_devtools` 的 `show` 填 `console` 看錯誤，填 `network` 看請求。
-3. `preview` 只能讀，寫入的按鈕和表單都不會出現。寫入的格式用 MCP 的 `write_rows` 加 `dry_run` 試，它會檢查但不留下資料。告訴使用者表單你沒試過。
+3. `preview` 只能讀，寫入的按鈕和表單都不會出現。寫入的格式用 MCP 的 `write_rows` 加 `dry_run` 試，它會檢查但不留下資料。告訴使用者表單你沒試過。外部網站的地圖、圖片和資料也一樣：你看不到，請他打開 `preview` 確認。
 4. 要看有資料的樣子，就自己建一個資料庫放假資料，程式和 `aina.json` 暫時指過去，推一版來看。照片先傳到檔案庫，`files` 暫時設成 `true`。看完一定要接回來再推一版，並刪掉假資料。
 5. `version` 填 `live` 會真的寫入使用者的資料。沒有得到同意就只看不按，也不要在他的資料庫寫測試列。
 

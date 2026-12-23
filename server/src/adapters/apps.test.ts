@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import type { AppOverview } from '../apps/service'
 import { frameSandbox } from '../core/app-frame'
+import { outsideHost } from '../core/apps'
 import type { NodeId, ProjectId } from '../core/ids'
 import { storeOf } from '../gate/gate'
 import {
@@ -20,7 +21,7 @@ import {
 import { filesClient } from '../testing/files'
 import { cleanupTempDirs } from '../testing/tmp'
 import type { TestAgent, TestUser } from '../testing/world'
-import { appPolicy, framePolicy, outsideHost } from './app-policy'
+import { appPolicy, framePolicy } from './app-policy'
 import { appFrameScript } from './pages'
 
 // Every test here builds and pushes for real, which takes a while on a busy machine.
@@ -319,9 +320,10 @@ describe('what keeps a page in', () => {
 
   test('sites agreed to reach the app’s own page and nothing else, and only as host names', () => {
     const at = { origin: 'https://aina.test', base: '/app/trip/' }
-    const site = outsideHost('api.weather.example')
+    const own = ['aina.test', 'aina.example.org']
+    const site = outsideHost('api.weather.example', own)
     if (!site) throw new Error('refused')
-    const [without, agreed] = [appPolicy(at, []), appPolicy(at, [site])]
+    const [without, agreed] = [appPolicy(at, [], own), appPolicy(at, [site], own)]
     expect(agreed['content-security-policy']).toMatch(/connect-src [^;]* https:\/\/api\.weather\.example;/)
     expect(agreed['connection-allowlist']).toContain('"https://api.weather.example/*"')
     for (const rule of ['script-src', 'style-src', 'frame-ancestors', 'form-action', 'sandbox']) {
@@ -330,8 +332,22 @@ describe('what keeps a page in', () => {
     }
     const no = ['https://evil.example', 'evil.example; script-src *', 'evil.example/path', 'evil.example:444']
     no.push('*.evil.example', 'EVIL.example', 'localhost', '10.0.0.1', '[::1]', 'evil.example"', 'evil.example\n')
-    no.push('-evil.example', 'evil..example', '')
-    for (const bad of no) expect([bad, outsideHost(bad)]).toEqual([bad, null])
+    no.push(
+      '-evil.example',
+      'evil..example',
+      '',
+      'evil.example.',
+      'a.localhost',
+      '127.0x1',
+      'evil.example;',
+      'evil.example,',
+    )
+    no.push('evil.example https://other.example', ...own)
+    for (const bad of no) expect([bad, outsideHost(bad, own)]).toEqual([bad, null])
+    // Every name of Aina's own, and not only the one this browser has it at, is left out however it got this far.
+    const itself = own.map((name) => outsideHost(name, []) ?? site)
+    expect(itself.map(String)).toEqual(own)
+    expect(appPolicy(at, itself, own)).toEqual(without)
   })
 
   /**

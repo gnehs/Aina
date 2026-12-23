@@ -44,7 +44,7 @@ const toBuild = (r: BuildRow): AppBuild => ({
   at: r.at,
   issues: JSON.parse(r.issues) as BuildIssue[],
   packages: JSON.parse(r.packages) as UsedPackage[],
-  manifest: r.manifest === null ? null : (JSON.parse(r.manifest) as AppManifest),
+  manifest: r.manifest === null ? null : ({ sites: [], ...JSON.parse(r.manifest) } as AppManifest),
   kept: r.kept_at !== null,
   requested:
     r.requested_at === null
