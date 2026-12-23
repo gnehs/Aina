@@ -226,9 +226,13 @@ test('the trip holds together: relations, the summed expenses, what the doc show
     tableId: bookingsTable,
   })
   expect(table.views[0]?.type).toBe('calendar')
-  const history = await w.ok<{ changes: { action: string; reason: string | null }[] }>(ann.session, 'history.list_changes', {
-    projectId,
-  })
+  const history = await w.ok<{ changes: { action: string; reason: string | null }[] }>(
+    ann.session,
+    'history.list_changes',
+    {
+      projectId,
+    },
+  )
   expect(history.changes.filter((c) => c.action === 'apps.push').map((c) => c.reason)).toEqual(['建立範例專案'])
 
   const agent = w.agent(ann, '絲揪', { grants: [{ project: projectId, role: 'develop' }] })
