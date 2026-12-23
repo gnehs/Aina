@@ -16,7 +16,7 @@ export type GrantRole = (typeof grantRoles)[number]
 /** Days a token may last; null for one that does not expire. */
 export const expiryChoices = [null, 7, 30, 90] as const
 
-/** A role picker with the spec's names; the hint says what each role may do. */
+/** A role picker with the spec's names. Where Aina draws the open list, it says what each role may do. */
 export function RoleSelect({
   value,
   onChange,
@@ -40,8 +40,8 @@ export function RoleSelect({
       onChange={(e) => onChange(e.currentTarget.value as GrantRole)}
     >
       {grantRoles.map((r) => (
-        <option key={r} value={r}>
-          {text.roles[r]}：{text.roleHints[r]}
+        <option key={r} value={r} data-hint={text.roleHints[r]}>
+          {text.roles[r]}
         </option>
       ))}
     </select>

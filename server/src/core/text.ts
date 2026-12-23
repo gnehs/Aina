@@ -67,7 +67,7 @@ export const text = {
     lastAdmin: '至少要留一位啟用中的管理員',
     usernameTaken: '這個帳號名稱已經有人用了，請換一個',
     resetDisabledUser: '這個帳號已停用。請先啟用再產生重設連結',
-    noSuchUsername: '找不到這個帳號名稱。請確認拼字，或請管理員先邀請對方加入 Aina',
+    noSuchUsername: '沒有這個帳號。要填帳號名稱（例如 meiling），不是顯示名稱。還沒有帳號的人，請管理員先邀請',
     memberLookupsThrottled: (minutes: number) =>
       `找不到的帳號名稱試了太多次，請 ${minutes} 分鐘後再加成員。可以從和你共用過專案的人裡直接選`,
     ownerIsMember: '對方已經是這個專案的擁有者',

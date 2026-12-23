@@ -1,7 +1,6 @@
-import { Button } from '@aina/ui'
+import { AinaIcon, Button } from '@aina/ui'
 import '../../styles/auth.css'
 import '../../styles/sharing.css'
-import { Users } from 'lucide-react'
 import { type ComponentProps, useState } from 'react'
 import type { Project } from '../../domain'
 import { text } from '../../text'
@@ -18,7 +17,7 @@ export function ShareButton({ project }: { project: Project }) {
   return (
     <>
       <Button className="share-button" small onClick={() => setOpen(true)}>
-        <Users size={14} strokeWidth={1.75} aria-hidden="true" />
+        <AinaIcon name="users-group-rounded" />
         {text.share.open}
       </Button>
       <OnOpen
