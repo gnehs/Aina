@@ -489,9 +489,9 @@ export function createFiles(deps: FileDeps) {
       offset: number,
       body: ReadableStream<Uint8Array> | null,
     ): Promise<AppendResult> {
+      if (!gate.open(session, projectId, { mode: 'write', role: 'use' }).ok) return { kind: 'gone' }
       const r = uploads.read(dirs(projectId).uploads, id)
       if (!live(r) || r.link || !holds(r, session)) return { kind: 'gone' }
-      if (!gate.open(session, projectId, { mode: 'write', role: 'use' }).ok) return { kind: 'gone' }
       return append(session, projectId, r, offset, body)
     },
 
@@ -501,7 +501,7 @@ export function createFiles(deps: FileDeps) {
       secret: string,
       body: ReadableStream<Uint8Array> | null,
     ): Promise<AppendResult> {
-      const r = uploads.read(dirs(projectId).uploads, id)
+      const r = aina.project(projectId) && uploads.read(dirs(projectId).uploads, id)
       if (!live(r) || !r.link || !same(r.link.hash, sha256(secret))) return { kind: 'gone' }
       const session = deps.resume(r.link.grantee)
       if (!session || !gate.open(session, projectId, { mode: 'write', role: 'use' }).ok) return { kind: 'gone' }
@@ -524,9 +524,11 @@ export function createFiles(deps: FileDeps) {
 
     /** What `settle` was given, for whoever may still send to that upload: they may never have heard it. */
     answered(session: Session, projectId: ProjectId, id: UploadId): string | null {
+      if (!gate.open(session, projectId, { mode: 'write', role: 'use' }).ok) return null
       const r = uploads.read(dirs(projectId).uploads, id)
-      if (r?.state.kind !== 'listed' || isPast(r.expiresAt, now().getTime()) || !holds(r, session)) return null
-      return gate.open(session, projectId, { mode: 'write', role: 'use' }).ok ? r.state.answer : null
+      return r?.state.kind === 'listed' && !isPast(r.expiresAt, now().getTime()) && holds(r, session)
+        ? r.state.answer
+        : null
     },
   }
 
