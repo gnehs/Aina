@@ -159,6 +159,70 @@ test('a tool given only the MCP address registers, gets approved and calls a too
   w.close()
 })
 
+test('the OAuth addresses and parameters /connect.md gives lead from discovery to list_projects', async () => {
+  const { w, tool, approve, returned } = await oauthWorld()
+  const guide = await (await tool.fetch(`${site}/connect.md`)).text()
+  const section = guide.split('\n## ').find((part) => part.startsWith('OAuth 的位址和限制')) ?? ''
+  const given = (path: string) => {
+    const url = `${site}${path}`
+    expect(section).toContain(`\`${url}\``)
+    return url
+  }
+  const json = async <T>(url: string) => (await (await tool.fetch(url)).json()) as T
+
+  const resource = await json<{ resource: string }>(given('/.well-known/oauth-protected-resource/mcp'))
+  const server = await json<Record<string, unknown>>(given('/.well-known/oauth-authorization-server'))
+  expect(server).toMatchObject({
+    registration_endpoint: given('/oauth/register'),
+    authorization_endpoint: given('/oauth/authorize'),
+    token_endpoint: given('/api/connect/token'),
+    code_challenge_methods_supported: ['S256'],
+  })
+  expect(section).toContain(`\`resource=${resource.resource}\``)
+
+  const registration = await tool.fetch(given('/oauth/register'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ client_name: 'Rakazo', redirect_uris: [callback] }),
+  })
+  const { client_id } = (await registration.json()) as { client_id: string }
+  const query = new URLSearchParams({
+    response_type: 'code',
+    client_id,
+    redirect_uri: callback,
+    state: 'xyz',
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    resource: resource.resource,
+  })
+  const opened = await tool.fetch(`${given('/oauth/authorize')}?${query}`)
+  const asked = opened.headers.get('location')?.split('/connect/')[1] ?? ''
+  const code = returned(await approve(asked)).get('code') ?? ''
+  const answer = await tool.fetch(given('/api/connect/token'), {
+    method: 'POST',
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code,
+      client_id,
+      redirect_uri: callback,
+      code_verifier: verifier,
+      resource: resource.resource,
+    }),
+  })
+  const { access_token = '' } = (await answer.json()) as Answer
+  const listed = await tool.fetch(resource.resource, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${access_token}`,
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_projects' } }),
+  })
+  expect(await listed.text()).toContain('旅行安排')
+  w.close()
+})
+
 describe('discovery', () => {
   test('/mcp says where its metadata is, and calls a token invalid only when one was sent', async () => {
     const { w, tool } = await oauthWorld()

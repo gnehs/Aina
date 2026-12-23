@@ -286,6 +286,47 @@ aina：擁有者改好了。
 
 沒填卻收到代理標頭時，Aina 在紀錄印一次警告，並把位址當作不知道：裝置清單不顯示位址，登入次數只以帳號和瀏覽器計，不以位址計。這時「一個位址對很多帳號猜密碼」的限制不會生效，其他保護照常。AI 夥伴的連接申請也分不出來源，全部共用一個額度，有人大量申請時別人會被擋住。用檢視連結或 APP 公開連結進來的訪客也共用一個額度，一個人就能讓其他訪客都要等。
 
+### Cloudflare
+
+網址經過 Cloudflare（代理或 Tunnel）時，AI 夥伴和其他程式的請求可能在到達 Aina 之前就被擋下。兩種常見的樣子：
+
+- 403，寫著 [error 1010](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-1xxx-errors/error-1010/)：[Browser Integrity Check](https://developers.cloudflare.com/waf/tools/browser-integrity-check/) 依請求的標頭擋下的，例如 Python 預設的 User-Agent。
+- 回應標頭有 [`cf-mitigated: challenge`](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/)：Cloudflare 要對方做驗證，程式做不到。
+
+**1010：只對給程式用的路徑關掉 Browser Integrity Check。** 在 Cloudflare 的 Rules [建一條 Configuration Rule](https://developers.cloudflare.com/rules/configuration-rules/create-dashboard/)（[免費方案可以建 10 條](https://developers.cloudflare.com/rules/configuration-rules/)），設定選 [Browser Integrity Check](https://developers.cloudflare.com/rules/configuration-rules/settings/) 關閉，條件填：
+
+```text
+http.host eq "aina.example.com" and (
+  http.request.uri.path eq "/mcp"
+  or http.request.uri.path eq "/connect.md"
+  or starts_with(http.request.uri.path, "/.well-known/")
+  or starts_with(http.request.uri.path, "/oauth/")
+  or http.request.uri.path eq "/api/connect"
+  or http.request.uri.path eq "/api/connect/token"
+  or starts_with(http.request.uri.path, "/api/files/get/")
+  or starts_with(http.request.uri.path, "/api/files/put/")
+  or starts_with(http.request.uri.path, "/api/exports/get/")
+  or starts_with(http.request.uri.path, "/git/")
+  or starts_with(http.request.uri.path, "/hooks/")
+)
+```
+
+`aina.example.com` 要換成你自己網址的主機名稱。有好幾個就都列，第一行改成 `http.host in {"aina.example.com" "aina.example.org"} and (`。
+
+`/connect.md` 到 `/api/connect/token` 是連接用的。`/api/files/` 和 `/api/exports/` 的三個是 AI 夥伴用指令上傳下載的網址，`/git/` 給 `git`，`/hooks/` 給別的服務呼叫，它們一樣不是瀏覽器。用 SCIM 同步帳號的，再加 `/scim/`。其他路徑照舊。
+
+放寬後少了什麼：Cloudflare 不再因為標頭可疑或沒有 User-Agent 而擋下這些路徑的請求，它們會直接到 Aina。Aina 自己的檢查不變：`/mcp` 和 `/git/` 要 token，上傳下載和 webhook 靠網址裡的密鑰，登記和申請連接本來就不用登入，其中登記不讓伺服器存任何東西，申請連接有次數限制（記得照上面填「反向代理」，不然所有來源共用一個額度）。這條規則只改這一個設定，你的 WAF 和速率限制照常。
+
+**被要求驗證（challenge）時**，看是哪一項擋的（Cloudflare 的 Security Events 查得到）：
+
+- Browser Integrity Check 對沒有或不標準的 User-Agent [也會要求驗證](https://developers.cloudflare.com/waf/tools/browser-integrity-check/)。用上面同一條規則。
+- [Bot Fight Mode](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/)（免費方案）[不能只對部分路徑略過](https://developers.cloudflare.com/waf/feature-interoperability/)：Skip 規則沒有用，Configuration Rule 的設定裡也沒有它。只能整個網域關掉（整個網域少了對簡單自動程式的驗證），或者 AI 夥伴的來源位址固定時，用 [IP Access 規則](https://developers.cloudflare.com/waf/tools/ip-access-rules/)放行那個位址。代價是那個位址的請求不限路徑，都會略過你的自訂規則、速率限制和 WAF 受管規則，所以和別人共用的出口位址不要這樣放。
+- [Super Bot Fight Mode](https://developers.cloudflare.com/bots/get-started/super-bot-fight-mode/)（Pro 以上）可以用自訂規則對上面那些路徑略過，動作選 Skip，勾[「All Super Bot Fight Mode rules」](https://developers.cloudflare.com/waf/custom-rules/skip/options/)。走 Tunnel 的話，「Definitely Automated」要維持 Allow，不然 Tunnel 的連線可能被擋。
+- [AI 爬蟲和 Agent 的存取政策](https://developers.cloudflare.com/bots/additional-configurations/block-ai-bots/)設成擋下 Agent 時，文件只寫了整個網域生效，沒有看到按路徑排除的方法。AI 夥伴被它擋住的話，把 Agent 改成允許。用 AI Crawl Control 擋爬蟲的，那是一條 WAF 自訂規則，[可以加路徑例外](https://developers.cloudflare.com/ai-crawl-control/configuration/ai-crawl-control-with-waf/)。
+- Under Attack 模式可以用同樣的 Configuration Rule [只對這些路徑關掉](https://developers.cloudflare.com/waf/tools/security-level/)。
+
+上面是照 2026-12 的官方文件寫的，沒有在實際的 Cloudflare 上試過。沒有確認：`git` 和各家 webhook 送出的請求會不會被擋（列進來是因為它們本來就由程式呼叫）。
+
 ### APP 的網址
 
 AI 夥伴寫的 APP 就在 Aina 的網址底下的 `/app/<名稱>/`，不用另外設定網域、DNS 或憑證。反向代理要把 `/app/` 原樣轉送，也不要改掉 `Content-Security-Policy` 和 `Connection-Allowlist` 這兩個回應標頭：APP 靠它們和你的登入隔開。

@@ -89,3 +89,14 @@
 - refresh token：token 預設不會到期。選了到期日的，到期後再連一次，接到原本的 AI 夥伴。
 - `scope`：能做什麼由主人在 Aina 決定（決定 41），不由工具要求。送來的 `scope` 和 `resource` 不看，token 本來就只有 Aina 認得。
 - 在別人的網頁裡執行的客戶端（CORS）。
+
+## 連接說明補完（2026-12-24）
+
+`connect.md` 加了「OAuth 的位址和限制」，給要自己填位址或自己發請求的平台；會自動探索的看第一行就能跳過。另外加一段怎麼認出被 Cloudflare 擋下。管理員要做的事在 `docs/guide/install.md` 的 Cloudflare 一節。
+
+取捨：
+
+- `connect.md` 要 AI 夥伴帶 `resource`。MCP 規格要求客戶端帶，Aina 照舊不看。
+- Cloudflare 放行的範圍不只連接用的四個路徑，加上 `/connect.md`、檔案上傳下載、匯出下載、`/git/` 和 `/hooks/`。它們都是給程式呼叫的，靠 token 或網址裡的密鑰，不靠瀏覽器。少列一個，症狀是連上了卻傳不了檔案。`/scim/` 只有用的人要加。
+- 網站前面的 Cloudflare 連 `/connect.md` 都擋時，AI 夥伴讀不到說明裡的那一段。貼給 AI 夥伴的那段話沒有為此加長。
+- 不教改 User-Agent。Cloudflare 的文件建議程式帶能辨認自己的 User-Agent，但放不放行該由管理員決定。

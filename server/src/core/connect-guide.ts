@@ -22,6 +22,18 @@ Aina 是使用者自架的工作區。連上後，你就能用 MCP 讀寫使用�
 
 兩種方式連好後，都呼叫 \`list_projects\` 確認，再讀最後的「連上之後」和「Aina 可以做什麼」。走 OAuth 的，中間的裝置授權整段跳過。
 
+得到 403，而且內文寫著 error code 1010（或 \`"error_code": 1010\`），或回應標頭有 \`cf-mitigated: challenge\`：是網站前面的 Cloudflare 擋的，請求沒有到 Aina，不是 token 壞了。請告訴使用者，讓管理這台 Aina 的人調整 Cloudflare 的設定。不要假冒瀏覽器的 User-Agent。
+
+## OAuth 的位址和限制
+
+走裝置授權的，和平台自己會從 \`${site}/mcp\` 探索的，都跳過這一段。走 OAuth 又要自己填位址或發請求時才看。
+
+- 探索：\`${site}/.well-known/oauth-protected-resource/mcp\`（RFC 9728）和 \`${site}/.well-known/oauth-authorization-server\`（RFC 8414）。
+- 登記（RFC 7591）：POST JSON 到 \`${site}/oauth/register\`，帶 \`client_name\` 和 \`redirect_uris\`，拿到 \`client_id\`。公開客戶端，沒有 client secret（\`token_endpoint_auth_method\` 是 \`none\`）。
+- 導回網址：\`https://\` 的網址，或本機（\`localhost\`、\`127.0.0.1\`、\`[::1]\`）的 HTTP。不收自訂協定、帳號密碼和 \`#\`，也不能和 Aina 的網址同一個主機又同一個埠。授權時要和登記的完全相同，只有本機的可以換埠。
+- 授權：讓使用者的瀏覽器打開 \`${site}/oauth/authorize\`，帶 \`response_type=code\`、\`client_id\`、\`redirect_uri\`、\`state\`、\`code_challenge\`、\`code_challenge_method=S256\`（只收 S256）和 \`resource=${site}/mcp\`。
+- 換 token：以表單 POST 到 \`${site}/api/connect/token\`，帶 \`grant_type=authorization_code\`、\`code\`、\`client_id\`、\`redirect_uri\`、\`code_verifier\` 和同一個 \`resource\`。要在打開授權網址後 10 分鐘內換好。授權碼只能用一次，用第二次會讓第一次拿到的 token 失效。沒有 refresh token。
+
 ## 裝置授權（只給不能走 OAuth 的 AI 夥伴）
 
 流程照標準的 OAuth 裝置授權（RFC 8628）：你送出申請，使用者在自己的瀏覽器確認，你才拿得到 token。你用這個 token 讀寫他的專案。能碰哪些專案由他決定，他隨時可以作廢 token。
