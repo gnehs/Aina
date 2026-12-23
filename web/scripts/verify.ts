@@ -1215,6 +1215,9 @@ async function notificationFlow(browser: Browser, dataDir: string, step: Step, c
       assert((await shown()).length === 3, `held under the pointer: ${await shown()}`)
       await away()
       await page.clock.runFor(6000)
+      // The first admin came in by a link: that they cannot come back without a password is said last, for longer.
+      assert(!(await shown()).some((s) => s.includes('已建立')), `the three timed out: ${await shown()}`)
+      await page.clock.runFor(13_000)
       const left = await page.locator('.aina-toast').count()
       assert(left === 0, `every notification timed out and left the page: ${left} still there`)
     })
