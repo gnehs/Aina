@@ -166,7 +166,7 @@ function ImageSettingsButton({ editor }: { editor: Editor }) {
 }
 
 /** A link to somewhere on this Aina goes there in this tab; BlockNote opens every link in a new one. */
-function followLink(event: MouseEvent) {
+function followLink(event: Pick<MouseEvent, 'target' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'preventDefault'>) {
   const link = (event.target as Element).closest('a')
   const href = link?.getAttribute('href')
   if (!link || !href) return false
@@ -286,6 +286,8 @@ export function DocEditor({
   return (
     <div
       className="doc-editor"
+      // BlockNote asks its own handler only in a doc that can be edited.
+      onClickCapture={editable ? undefined : followLink}
       onKeyDownCapture={onKeyDownCapture}
       onPasteCapture={(e) =>
         takeFiles(e, e.clipboardData, () => topOf(editor, editor.getTextCursorPosition().block.id))
