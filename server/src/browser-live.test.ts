@@ -362,7 +362,17 @@ describe.skipIf(!findChromium(process.env.AINA_CHROMIUM ?? null))('browser, end 
     await startServer()
   })
 
-  test('tabs and logins are there after a restart; nothing outlives a killed server', async () => {
+  test('tabs, their order and logins are there after a restart; nothing outlives a killed server', async () => {
+    // The person puts an empty tab in front of the others, and both of their screens are told.
+    const screens = [watch(), watch()]
+    await ok('person', 'browser.visit', { tab: null, url: null })
+    const last = await ok<{ tab: string }>('person', 'browser.visit', { tab: null, url: null })
+    const before = await ok<DeskState>('person', 'browser.state', {})
+    const front = before.tabs[0]?.id ?? ''
+    await ok('person', 'browser.move_tab', { tab: last.tab, before: front })
+    for (const screen of screens) await until(() => screen.state()?.tabs[0]?.id === last.tab)
+    for (const screen of screens) screen.ws.close()
+
     const state = await ok<DeskState>('person', 'browser.state', {})
     const tab = state.tabs.find((t) => t.url.endsWith('/account'))?.id ?? ''
     expect((await ok('agent', 'browser.read', { tab })).page).toContain('已登入')
@@ -371,6 +381,9 @@ describe.skipIf(!findChromium(process.env.AINA_CHROMIUM ?? null))('browser, end 
     await server.proc.exited
     await until(() => chromiums() === 0, 10_000)
     await startServer()
+    // The agent still finds its tab by name, wherever it stands.
     expect((await ok('agent', 'browser.read', { tab })).page).toContain('已登入')
+    const after = await ok<DeskState>('person', 'browser.state', {})
+    expect(after.tabs.map((t) => t.id)).toEqual(state.tabs.map((t) => t.id))
   })
 })

@@ -247,6 +247,8 @@ export type Requests = {
   devtools: { in: { profile: ProfileKey; tab: TabId; want: DevtoolsWant }; out: DevtoolsAnswer }
   /** What aina says to an `app_request`, with its content. null: nothing, and the request fails. */
   app_answer: { in: { profile: ProfileKey; ask: number; head: AppAnswer | null }; out: object }
+  /** Puts a tab in front of another in the row, or at the end. */
+  move_tab: { in: { profile: ProfileKey; tab: TabId; before: TabId | null }; out: object }
   /** `lane` null: whoever's it is. */
   close_tab: { in: { profile: ProfileKey; lane: LaneId | null; tab: TabId }; out: object }
   close_lane: { in: { profile: ProfileKey; lane: LaneId }; out: object }

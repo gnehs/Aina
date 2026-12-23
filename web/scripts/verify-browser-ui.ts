@@ -528,10 +528,8 @@ try {
     await list.waitFor()
     await list.getByRole('heading', { name: new RegExp(AGENT) }).waitFor()
     await both(m, 'phone-tabs')
-    await list
-      .getByRole('button', { name: /木與光燈具/ })
-      .first()
-      .tap()
+    // By its class: the grip beside it is named after the tab too.
+    await list.locator('.browser-list-pick', { hasText: '木與光燈具' }).first().tap()
     await list.waitFor({ state: 'detached' })
     await m.locator('.browser-screen[data-ready]').waitFor()
     await m.waitForTimeout(700)

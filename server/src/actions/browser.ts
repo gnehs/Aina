@@ -37,6 +37,7 @@ import type { HangUp } from '../core/live'
 import { Picture } from '../core/picture'
 import type { OpenedAddress } from '../core/reach'
 import type { GivenSettings } from '../core/settings'
+import { placed } from '../core/tab-row'
 import { text } from '../core/text'
 import { anyToken, type Gate, type Handle } from '../gate/gate'
 import type { Told } from '../programs/config'
@@ -1036,10 +1037,18 @@ export function createBrowser(deps: BrowserDeps) {
       const { value } = await ask('visit', { profile: desk.key, lane, ...input })
       // The program tells of it a moment later, and the screen asks for it at once.
       if (!desk.tabs.some((t) => t.id === value.id)) {
-        desk.tabs = [...desk.tabs, value]
+        const byId = new Map([...desk.tabs, value].map((t) => [t.id, t]))
+        desk.tabs = placed(desk.tabs, value).flatMap((id) => byId.get(id) ?? [])
         changed(desk)
       }
       return { tab: value.id }
+    },
+
+    /** Where a tab stands in the row is the person's to say, whoever's it is. Agents name tabs, not places. */
+    async moveTab(h: Handle, tab: TabId, before: TabId | null) {
+      const desk = mine(h)
+      await ask('move_tab', { profile: desk.key, tab, before })
+      return {}
     },
 
     async closeTab(h: Handle, tab: TabId) {
