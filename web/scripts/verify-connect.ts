@@ -125,6 +125,11 @@ async function shot(page: Page, name: string, fullPage = false) {
 }
 
 async function checkLooks(page: Page): Promise<void> {
+  // A dialog on its way in is translucent as a whole.
+  await page.evaluate(async () => {
+    const ending = document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
+    await Promise.allSettled(ending.map((a) => a.finished))
+  })
   const problems = await page.evaluate(() => {
     const out: string[] = []
     if (document.documentElement.scrollWidth > window.innerWidth + 1) out.push('scrolls sideways')
