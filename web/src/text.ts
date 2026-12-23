@@ -1681,7 +1681,7 @@ export const text = {
     passwordLoginHint: '關掉後只能用 passkey 或一次性登入連結登入。伺服器指令產生的一次性連結永遠可以用。',
     ssoTitle: 'SSO',
     ssoOff:
-      '還沒有設定。要用 Pocket ID 之類的身分服務登入，請在伺服器設定 AINA_OIDC_ISSUER 等環境變數，步驟在 README。',
+      '還沒有設定。要用 Pocket ID 之類的身分服務登入，請在伺服器設定 AINA_OIDC_ISSUER 等環境變數，步驟在使用說明「帳號和登入」。',
     ssoName: '身分服務',
     ssoGroup: '第一次登入就建立帳號',
     ssoGroupOf: (group: string | null) =>

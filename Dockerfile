@@ -97,7 +97,7 @@ COPY --from=build /app/terminal.js /opt/aina/terminal.js
 ENV NODE_ENV=production
 CMD ["bun", "/opt/aina/terminal.js"]
 
-# Aina and Chromium in one container, for people without compose. Less separated: see the README.
+# Aina and Chromium in one container, for people without compose. Less separated: see docs/guide/browser.md.
 FROM browser AS single
 USER 0:0
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*

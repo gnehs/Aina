@@ -1,0 +1,71 @@
+# 終端機
+
+AI 夥伴用 MCP 跑指令、讀寫檔案，你在「終端機」節點上看輸出、停止指令、開自己的 shell。看和用都要「開發」權限。映像裡有 Bun、Python、git、ffmpeg、qpdf、poppler-utils 和中文字型，以及寫 APP 要用的 React、型別、`tsc` 和 Vite；其他套件用 `pip install` 或 `bun add` 裝進工作資料夾，要先由專案擁有者允許套件的網站，見[可以連到哪裡](#可以連到哪裡)。
+
+> 容器已在 arm64 的 Ubuntu 24.04（Docker 29）上實際跑過，下面「檢查」的每一項都通過。amd64 和 Unraid 還沒有試過。
+
+專案有 APP 時，它的 git repo 會自動放在 `~/app`，`git pull` 和 `git push` 直接能用，所以 AI 夥伴自己的電腦上什麼都不用有。上線仍然要你按。
+
+要邊改邊看，在 `~/app/apps/<名稱>` 執行 `aina-dev`，再從 APP 的詳細資訊打開「開發中的畫面」。存檔後畫面馬上更新。這個畫面只有「開發」以上的人看得到，資料只能讀。
+
+## 啟動
+
+要 Docker 26 以上。終端機是另一個容器，看得到的只有 `/data/workspaces` 和一個 socket，看不到資料庫、檔案庫和還原點。沒有掛 Docker socket。
+
+```sh
+COMPOSE_PROFILES=terminal AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d --build
+```
+
+- 和瀏覽器一起用時寫 `COMPOSE_PROFILES=browser,terminal`。
+- `/data` 掛的是主機路徑（例如 Unraid）時，把 `terminal` 服務的第一個 volume 改成 `- /mnt/cache/appdata/aina/workspaces:/workspaces`。
+- 容器用 root 啟動，因為它要替每個專案換成不同的系統使用者。`cap_add` 那七項和 seccomp 清單就是它需要的全部，不要改成 `privileged`，也不要加 `SYS_ADMIN`。隔離有一項不成立時，它不會提供終端機，節點上會寫原因。
+- 只有一個容器的跑法（`--target single` 或 `aina`）沒有終端機。
+- 映像裡工具的安全更新要重新建置才會拿到：`docker compose build --pull --no-cache terminal`。
+
+## 可以連到哪裡
+
+預設哪裡都連不到。
+
+- **網站**由專案擁有者在終端機節點的「詳細資訊」允許。指令被擋下時，那裡會列出網域，按一下就能允許。
+- **內網位址**先由管理員在「設定」的「瀏覽器和終端機」開放，專案擁有者再勾選。`localhost`、`169.254.x.x`、終端機自己那個容器的網路和 Aina 本身的內網位址永遠不能開。Aina 有公開的網址時，指到公開位址的那個名稱認不出來，擁有者允許了就連得到。這台伺服器的區網 IP 和其他 Docker 網路認不出來，所以請開放單一位址和埠，例如 `192.168.1.20:8123`。開放整個網段時，指令也連得到伺服器上的其他服務。
+- 只走 HTTP 代理，所以直接用 SSH 連不到。git 請用 `https://`。代理不看加密連線的內容，所以擁有者允許了 `github.com:22` 這類位址後，指令可能繞道用 SSH 連出去。
+
+**要知道的事：**
+
+- 允許一個能上傳的網站（例如 GitHub），就等於允許把工作資料夾的內容送過去。
+- 不要把密碼放在程式的參數裡，例如 `curl -u 帳號:密碼`。別的專案的指令看得到正在跑的程式和它的參數。指令全文、檔案內容和環境變數看不到，所以密碼放在檔案或環境變數。`/dev/shm` 也是所有專案共用的，裡面的檔名別人看得到，內容看不到。
+- 同專案的指令也能在別人的指令執行期間，用那個人的名義 pull 和 push 這個專案的 repo，修改紀錄就會寫錯人。它不能上線，也碰不到 Aina 的其他資料。shell 不用時請關掉。
+- 不要在 shell 裡輸入密碼。其他成員看不到你的 shell，但同專案的程式（包括 AI 夥伴寫的）和它用同一個系統帳號，看得到。
+
+## 設定
+
+設在 `terminal` 服務。上限都是每個專案各自計算。
+
+| 變數 | 預設 | 說明 |
+|---|---|---|
+| `AINA_TERMINAL_COMMANDS` | `4` | 同時跑的指令。shell 另外算，也是這個數字。 |
+| `AINA_TERMINAL_PROCESSES` | `200` | 程序數。 |
+| `AINA_TERMINAL_MEMORY_MB` | `2048` | 記憶體。每秒看一次，超過就停止用最多的指令。一秒內衝過頭的，由容器的 `mem_limit` 擋下。 |
+| `AINA_TERMINAL_DISK_MB` | `10240` | 工作資料夾。放不下的檔案不會寫入；指令寫到超過還繼續變大，就停止這個專案的所有程式。 |
+| `AINA_TERMINAL_MINUTES`、`AINA_TERMINAL_MAX_MINUTES` | `10`、`60` | 指令沒說時能跑多久，以及最多多久。 |
+| `AINA_TERMINAL_IDLE_MINUTES` | `30` | 沒有指令也沒有人看多久，就停掉這個專案的所有程式。 |
+| `AINA_TERMINAL_MIN_FREE_MB` | `1024` | 磁碟剩不到這麼多時停止所有指令，也不收檔案，留給資料庫。 |
+| `AINA_DNS` | 空 | 和[瀏覽器](browser.md#設定)的同一個設定。用 Surge、Clash 這類工具的網路才需要。 |
+
+## 在 Mac 上試用
+
+開發機不用容器：`AINA_TERMINAL=macos bun run --cwd server start`。它用系統的 `sandbox-exec` 隔離，**比容器弱**：指令以你的帳號執行，沒有程序數上限，只適合自己試用。沒有設這個變數就不會開。
+
+## 檢查
+
+在主機上照順序做，每一步都附上應該看到的結果。
+
+1. `docker compose --profile terminal ps`：`aina` 是 healthy，`terminal` 是 running。
+2. `docker compose logs terminal`：有 `terminal program ready`。是 `not offered` 就代表隔離不成立，後面會寫是哪一項。
+3. `docker compose exec terminal ls /data /var/run/docker.sock`：兩個都應該說找不到。
+4. 在 Aina 建立「終端機」節點，開一個 shell，輸入 `id`：`uid` 是 20000 以上，不是 0。
+5. 在 shell 裡執行 `ls /workspaces`、`echo x > /etc/x`、`curl --noproxy '*' -m 3 https://1.1.1.1`：三個都要失敗。
+6. `curl -sS https://example.com`：回 403，「詳細資訊」的「被擋下的連線」出現 `example.com`。按允許後再跑一次就會成功。
+7. `curl -x $http_proxy --noproxy '' http://169.254.169.254/`：說不能連到，就算把它加進允許的網站也一樣。
+8. 建立第二個專案和它的終端機。在第一個專案跑 `python3 -m http.server 8000`，在第二個跑 `curl --noproxy '*' http://127.0.0.1:8000`：連不到。
+9. `docker compose stop terminal`，再到主機 `ps -eo uid,args | awk '$1 >= 20000 && $1 < 30000'`：沒有東西。

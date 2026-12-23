@@ -1,5 +1,5 @@
 # Draw the agents' pages with an NVIDIA card. The host needs NVIDIA's driver and the NVIDIA Container
-# Toolkit. Not tried on real hardware yet; the README has the checks.
+# Toolkit. Not tried on real hardware yet; docs/guide/browser.md has the checks.
 #   COMPOSE_PROFILES=browser docker compose -f compose.yaml -f compose.gpu-nvidia.yaml up -d --build
 services:
   browser:
