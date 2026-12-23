@@ -195,7 +195,6 @@ function Doc({ shown }: { shown: Shown }) {
           }
         />
       </div>
-      {at ? null : <PendingPictures uploads={pending} />}
       {state.clashes.length ? (
         <ul className="doc-clashes" aria-live="polite">
           {state.clashes.map((c) => (
@@ -221,6 +220,7 @@ function Doc({ shown }: { shown: Shown }) {
         />
       </ImageSettings.Provider>
       {editor ? <Notes {...{ projectId, nodeId, session, marks, editor }} /> : null}
+      {at ? null : <PendingPictures uploads={pending} />}
       {picking ? (
         <PicturePicker
           projectId={projectId}

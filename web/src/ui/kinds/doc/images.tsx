@@ -1,5 +1,18 @@
 /** A doc's pictures as shown: the block itself, the list of uploads, and the two dialogs. */
-import { AinaIcon, Button, Dialog, DialogClose, Field, FileDrop, Form, Inline, Input, RadioGroup } from '@aina/ui'
+import {
+  AinaIcon,
+  Button,
+  Dialog,
+  DialogClose,
+  Field,
+  FileDrop,
+  Form,
+  IconButton,
+  Inline,
+  Input,
+  Progress,
+  RadioGroup,
+} from '@aina/ui'
 import { createContext, useContext, useEffect, useState } from 'react'
 import { contentUrl } from '../../../api/address'
 import type { ProjectId } from '../../../domain'
@@ -12,6 +25,7 @@ import { PICTURE_TYPES, sizeOf } from './pictures'
 import type { DocEditor } from './schema'
 
 const t = text.doc.image
+const up = text.files.upload
 
 /** Opens the settings of one picture; the dialog belongs to the editor, not to a block inside it. */
 export const ImageSettings = createContext<(blockId: string) => void>(() => undefined)
@@ -148,25 +162,37 @@ function Shown({ projectId, block, editor }: { projectId: ProjectId; block: Imag
   )
 }
 
-/** The ones that did not make it. How the others are getting on is in the upload panel. */
+/** How this doc's pictures are getting on. Over the foot of the page, so the line being written never moves. */
 export function PendingPictures({ uploads }: { uploads: readonly Upload[] }) {
-  const failed = uploads.filter((u) => u.status === 'failed')
-  if (!failed.length) return null
+  if (!uploads.length) return null
   return (
-    <ul className="doc-uploads" aria-live="polite">
-      {failed.map((u) => (
-        <li key={u.id}>
-          <p>{t.failedUpload(u.name, u.problem ?? '')}</p>
-          <Inline>
-            <Button small onClick={() => retryUploads([u.id])}>
-              {t.retry}
-            </Button>
-            <Button small variant="ghost" onClick={() => dropUploads([u.id])}>
-              {t.remove}
-            </Button>
-          </Inline>
-        </li>
-      ))}
+    <ul className="doc-uploads" data-aina-on="raised" aria-label={up.tray}>
+      {uploads.map((u) =>
+        u.status === 'failed' ? (
+          <li key={u.id}>
+            <p role="alert">{t.failedUpload(u.name, u.problem ?? '')}</p>
+            <Inline>
+              <Button small onClick={() => retryUploads([u.id])}>
+                {t.retry}
+              </Button>
+              <Button small variant="ghost" onClick={() => dropUploads([u.id])}>
+                {t.remove}
+              </Button>
+            </Inline>
+          </li>
+        ) : (
+          <li key={u.id}>
+            <Progress
+              label={u.name}
+              value={u.size ? Math.min(100, Math.floor((u.sent / u.size) * 100)) : 0}
+              detail={u.status === 'waiting' ? up.waiting : u.status === 'offline' ? up.offline : undefined}
+            />
+            <IconButton small label={up.cancel(u.name)} onClick={() => dropUploads([u.id])}>
+              <AinaIcon name="close" />
+            </IconButton>
+          </li>
+        ),
+      )}
     </ul>
   )
 }
