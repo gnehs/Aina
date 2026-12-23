@@ -186,6 +186,54 @@ function Buttons() {
   )
 }
 
+function Checks() {
+  const some = (box: HTMLInputElement | null) => {
+    if (box) box.indeterminate = true
+  }
+  return (
+    <Grid>
+      <Stack>
+        <Checkbox>沒勾</Checkbox>
+        <Checkbox defaultChecked>勾了</Checkbox>
+        <Checkbox ref={some}>勾了一部分</Checkbox>
+        <Checkbox disabled>停用</Checkbox>
+        <Checkbox disabled defaultChecked>
+          停用，勾了
+        </Checkbox>
+        <Checkbox disabled ref={some}>
+          停用，一部分
+        </Checkbox>
+        <Checkbox aria-invalid="true">要勾才能送出</Checkbox>
+        <Checkbox aria-invalid="true" defaultChecked>
+          勾錯了
+        </Checkbox>
+      </Stack>
+      <Stack>
+        <RadioGroup
+          label="可以選"
+          defaultValue="b"
+          options={[
+            { value: 'a', label: '沒選' },
+            { value: 'b', label: '選了' },
+            { value: 'c', label: '字很長的一項：換行之後，圓圈還是對著第一行的字，不是整段的中間' },
+          ]}
+        />
+        <fieldset className="aina-choices" disabled>
+          <legend className="aina-label">停用</legend>
+          <label className="aina-choice">
+            <input type="radio" className="aina-box" name="off" />
+            <span>沒選</span>
+          </label>
+          <label className="aina-choice">
+            <input type="radio" className="aina-box" name="off" defaultChecked />
+            <span>選了</span>
+          </label>
+        </fieldset>
+      </Stack>
+    </Grid>
+  )
+}
+
 function Fields() {
   const [split, setSplit] = useState<'even' | 'one'>('even')
   const [files, setFiles] = useState<string[]>([])
@@ -245,6 +293,9 @@ function Fields() {
             </Button>
           </Inline>
         </Form>
+      </Section>
+      <Section title="核取和單選">
+        <Checks />
       </Section>
       <Section title="檔案">
         <Stack>

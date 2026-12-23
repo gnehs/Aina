@@ -1,5 +1,6 @@
 @import "@ui-sdk/core/layer.css";
 @import "@aina/ui/tokens.css";
+@import "@aina/ui/check.css";
 
 /*
  * The values are in @aina/ui, shared with the apps people make. These are the names the screens here

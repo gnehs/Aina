@@ -246,7 +246,7 @@
     background: var(--hover-main);
     color: var(--ink);
   }
-  .files-row:not(:hover, [data-selected]) .files-cell-check .files-check:not([data-checked]) {
+  .files-row:not(:hover, [data-selected]) .files-cell-check .files-check:not(:checked) {
     visibility: hidden;
   }
   /* Clipped, not hidden: what its menu opened gives focus back to it, and to a column header if it cannot take it. */
@@ -265,34 +265,11 @@
   block-size: 100%;
 }
 
-.files-check {
-  position: relative;
-  display: grid;
-  place-items: center;
-  inline-size: 17px;
-  block-size: 17px;
-  padding: 0;
-  border: 1.5px solid var(--line-strong);
-  border-radius: 4px;
-  background: var(--paper);
-  color: var(--accent-ink);
-  cursor: pointer;
-
-  /* The whole cell takes the press. */
-  &::after {
-    content: "";
-    position: absolute;
-    inset: -12px;
-  }
-
-  &:is([data-checked], [data-indeterminate]) {
-    border-color: var(--accent);
-    background: var(--accent);
-  }
-}
-
-.files-check-mark {
-  display: grid;
+/* The whole cell takes the press. */
+.files-check::after {
+  content: "";
+  position: absolute;
+  inset: -12px;
 }
 
 .files-cell-name {

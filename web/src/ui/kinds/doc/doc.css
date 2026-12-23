@@ -464,3 +464,10 @@ img.ProseMirror-separator {
   white-space: nowrap;
   user-select: none;
 }
+
+/* BlockNote's own size for a to-do's box would stretch ours. Its line is 24px. */
+.doc-editor .bn-block-content[data-content-type="checkListItem"] > div > input {
+  width: 18px;
+  height: 18px;
+  margin-block: 3px;
+}

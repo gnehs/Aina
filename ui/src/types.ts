@@ -54,7 +54,10 @@ export type DateInputProps = Omit<ComponentProps<'input'>, 'type'> & {
   /** 連時間一起選。 */
   time?: boolean
 }
-/** 就是原生的 checkbox：checked、defaultChecked、onChange（e.currentTarget.checked）。 */
+/**
+ * 就是原生的 checkbox：checked、defaultChecked、onChange（e.currentTarget.checked），外觀是 Aina 的。
+ * 部分選取是 DOM 屬性，用 ref 設 box.indeterminate = true。aria-invalid="true" 會標成錯誤。
+ */
 export type CheckboxProps = Omit<ComponentProps<'input'>, 'type'> & {
   /** 旁邊的字。 */
   children: ReactNode

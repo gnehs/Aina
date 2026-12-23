@@ -1,0 +1,167 @@
+/*
+ * The one look of checkboxes and radios. They stay the browser's own inputs: only the drawing is ours.
+ * It reaches .aina-box, and every native one under data-aina-controls, which only Aina's own page sets,
+ * so an app's own inputs stay as the app styles them. Univer draws its own.
+ * Everything weighs nothing, so a screen places or resizes a box with any rule of its own.
+ */
+@layer aina {
+  :where(.aina-box),
+  :where([data-aina-controls])
+    :where(input[type="checkbox"], input[type="radio"]):where(
+      :not([class*="aina-"], [class*="univer-"], [class*="univer-"] *, [aria-hidden="true"])
+    ) {
+    appearance: none;
+    position: relative;
+    display: inline-grid;
+    place-content: center;
+    flex: none;
+    box-sizing: border-box;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    padding: 0;
+    vertical-align: -4px;
+    border: 1px solid var(--aina-icon);
+    border-radius: 5px;
+    background: var(--aina-paper);
+    cursor: pointer;
+    transition:
+      background-color 100ms ease,
+      border-color 100ms ease,
+      scale 100ms var(--aina-ease-out);
+
+    &[type="radio"] {
+      border-radius: 50%;
+    }
+    &::before {
+      content: "";
+      box-sizing: border-box;
+      scale: 0;
+      transition: scale 100ms var(--aina-ease-out);
+    }
+    &:checked::before {
+      width: 6px;
+      height: 11px;
+      margin-top: -2px;
+      border: solid var(--aina-accent-ink);
+      border-width: 0 2px 2px 0;
+      rotate: 45deg;
+      scale: 1;
+    }
+    &[type="radio"]:checked::before {
+      width: 8px;
+      height: 8px;
+      margin: 0;
+      border-width: 4px;
+      border-radius: 50%;
+      rotate: none;
+    }
+    /* A radio is also :indeterminate while nothing in its group is chosen. */
+    &[type="checkbox"]:indeterminate::before {
+      width: 10px;
+      height: 2px;
+      margin: 0;
+      border: solid var(--aina-accent-ink);
+      border-width: 2px 0 0;
+      rotate: none;
+      scale: 1;
+    }
+    &:checked,
+    &[type="checkbox"]:indeterminate {
+      border-color: var(--aina-accent);
+      background: var(--aina-accent);
+    }
+    &[aria-invalid="true"] {
+      border-color: var(--aina-danger);
+    }
+    &[aria-invalid="true"]:is(:checked, [type="checkbox"]:indeterminate) {
+      background: var(--aina-danger);
+      &::before {
+        border-color: var(--aina-paper);
+      }
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      &:hover:not(:disabled),
+      label:hover > &:not(:disabled) {
+        border-color: var(--aina-icon-strong);
+        background-color: var(--aina-hover);
+      }
+      &:hover:not(:disabled):is(:checked, [type="checkbox"]:indeterminate),
+      label:hover > &:not(:disabled):is(:checked, [type="checkbox"]:indeterminate) {
+        border-color: color-mix(in oklab, var(--aina-accent) 85%, var(--aina-ink));
+        background-color: color-mix(in oklab, var(--aina-accent) 85%, var(--aina-ink));
+      }
+      &[aria-invalid="true"]:not(:disabled):hover {
+        border-color: var(--aina-danger);
+      }
+      &[aria-invalid="true"]:not(:disabled):hover:is(:checked, [type="checkbox"]:indeterminate) {
+        background-color: var(--aina-danger);
+      }
+    }
+    &:active:not(:disabled) {
+      scale: 0.9;
+    }
+
+    &:disabled {
+      border-color: var(--aina-line-strong);
+      background: var(--aina-paper-side);
+      cursor: default;
+    }
+    &:disabled:is(:checked, [type="checkbox"]:indeterminate) {
+      border-color: var(--aina-ink-subtle);
+      background: var(--aina-ink-subtle);
+      &::before {
+        border-color: var(--aina-paper);
+      }
+    }
+
+    /* A box with no words beside it is still 32px to a finger, without moving anything. */
+    @media (pointer: coarse) {
+      &::after {
+        content: "";
+        position: absolute;
+        inset: -8px;
+      }
+    }
+
+    @media (forced-colors: active) {
+      forced-color-adjust: none;
+      border-color: CanvasText;
+      background: Canvas;
+      &:checked,
+      &[type="checkbox"]:indeterminate {
+        border-color: Highlight;
+        background: Highlight;
+      }
+      &:checked::before,
+      &[type="checkbox"]:indeterminate::before {
+        border-color: HighlightText;
+      }
+      &:disabled {
+        border-color: GrayText;
+        background: Canvas;
+      }
+      &:disabled:is(:checked, [type="checkbox"]:indeterminate) {
+        background: GrayText;
+        &::before {
+          border-color: Canvas;
+        }
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+      &::before {
+        transition: none;
+      }
+    }
+  }
+
+  :where([data-aina-controls]) :where(label:has(> input[type="checkbox"], > input[type="radio"])) {
+    cursor: pointer;
+    @media (pointer: coarse) {
+      min-height: 24px;
+    }
+  }
+}
