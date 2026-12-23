@@ -1,21 +1,35 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { api } from '../../api/client'
-import { notify } from '../../state/feedback'
+import { notify, takeBack } from '../../state/feedback'
+import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 
+const noticeOf = (projectId: string) => `added ${projectId}`
+
 /**
- * Once per page load, tells the person which projects someone added them to since they last looked,
- * by whom and with what role. A notice stays until they press the acknowledge button; leaving is in
- * the project's sharing dialog.
+ * Tells the person which projects someone added them to since they last looked, by whom and with what role:
+ * when the page loads, and whenever a project comes. A notice stays until they press the acknowledge button;
+ * leaving is in the project's sharing dialog.
  */
 export function AddedNotices() {
+  const told = useRef(new Set<string>())
+  const ids = useWorkspace((s) => s.projects.map((p) => p.id).join(' '))
   useEffect(() => {
     let live = true
+    const open = new Set(ids.split(' '))
+    for (const id of told.current) {
+      if (open.has(id)) continue
+      told.current.delete(id)
+      takeBack(noticeOf(id))
+    }
     api.call('members.notices', {}).then(
       ({ notices }) => {
         if (!live) return
         for (const n of notices) {
+          if (told.current.has(n.projectId)) continue
+          told.current.add(n.projectId)
           notify(text.share.addedNotice(n.addedBy.displayName, n.projectName), {
+            id: noticeOf(n.projectId),
             description: text.share.addedNoticeBody(text.roles[n.role] ?? n.role),
             duration: Number.POSITIVE_INFINITY,
             action: {
@@ -30,6 +44,6 @@ export function AddedNotices() {
     return () => {
       live = false
     }
-  }, [])
+  }, [ids])
   return null
 }

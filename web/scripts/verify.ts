@@ -1066,6 +1066,38 @@ async function newcomerFlow(browser: Browser, run: Run, host: Page, step: Step, 
       await page.waitForTimeout(400)
       await shot(page, run, '43-shared-with-me')
     })
+
+    await step('已經有專案的人：被加進另一個、改成只能檢視、被移出，都不用重新整理', async () => {
+      const { page } = guest
+      const name = `後來${tagOf(run)}`
+      const { id: projectId } = await call<{ id: string }>(host, 'projects.create', { name })
+      const { basis } = await call<{ basis: number }>(host, 'projects.get', { projectId })
+      const doc = { projectId, basis, parentId: null, kind: 'doc', title: '行程' }
+      const { id: nodeId } = await call<{ id: string }>(host, 'tree.create_node', doc)
+      await call(host, 'members.add', { projectId, username: `guest${suffix}`, role: 'use' })
+      await page.locator('.toast-title', { hasText: `把你加進了「${name}」` }).waitFor()
+      await openSidebar(page, run)
+      const inTree = page.getByRole('treeitem', { name, exact: true })
+      await inTree.waitFor()
+      await closeSidebar(page, run)
+
+      await page.goto(`${BASE}/p/${projectId}/n/${nodeId}`)
+      await page.locator('.bn-editor[contenteditable="true"]').waitFor()
+      type People = { members: { userId: string; username: string }[] }
+      const { members } = await call<People>(host, 'members.list', { projectId })
+      const userId = members.find((m) => m.username === `guest${suffix}`)?.userId
+      await call(host, 'members.set_role', { projectId, userId, role: 'view' })
+      await page.getByText('你只能檢視這份文件。').waitFor()
+
+      await page.goto(`${BASE}/p/${projectId}`)
+      await page.getByRole('heading', { name, level: 1 }).waitFor()
+      await call(host, 'members.remove', { projectId, userId })
+      await page.getByRole('heading', { name: '找不到這個頁面' }).waitFor()
+      await page.locator('.toast', { hasText: name }).waitFor({ state: 'detached' })
+      await openSidebar(page, run)
+      assert((await inTree.count()) === 0, 'gone from the sidebar')
+      await closeSidebar(page, run)
+    })
   } finally {
     consoleErrors.push(...guest.consoleErrors, ...maker.consoleErrors)
     await guest.context.close()

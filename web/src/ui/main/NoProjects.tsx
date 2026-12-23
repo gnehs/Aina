@@ -1,5 +1,4 @@
-import { useEffect } from 'react'
-import { useWorkspace, workspace } from '../../state/workspace'
+import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { ProjectIcon } from '../icons'
 import { setPanel } from '../overlays'
@@ -8,7 +7,6 @@ import { EmptyHero } from './EmptyHero'
 /** Home when there is no project to open. Once somebody adds the person to one, home opens it. */
 export function NoProjects() {
   const none = useWorkspace((s) => s.projects.length === 0)
-  useEffect(() => workspace.watchProjects(), [])
   return (
     <EmptyHero
       icon={<ProjectIcon project={{ icon: null }} size={26} />}
