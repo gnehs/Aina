@@ -19,6 +19,7 @@ import {
 import { MantineProvider } from '@mantine/core'
 import { SlidersHorizontal } from 'lucide-react'
 import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useContext, useEffect, useMemo, useRef } from 'react'
+import { openHere } from '../../../state/router'
 import { workspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { type Block, coerce, isList, normalize, parseStoredImage, stable } from './blocks'
@@ -164,6 +165,18 @@ function ImageSettingsButton({ editor }: { editor: Editor }) {
   )
 }
 
+/** A link to somewhere on this Aina goes there in this tab; BlockNote opens every link in a new one. */
+function followLink(event: MouseEvent) {
+  const link = (event.target as Element).closest('a')
+  const href = link?.getAttribute('href')
+  if (!link || !href) return false
+  event.preventDefault()
+  if (event.metaKey || event.ctrlKey || event.shiftKey || !openHere(href)) {
+    window.open(link.href, '_blank', 'noopener,noreferrer')
+  }
+  return true
+}
+
 /** Blocks a list item may hold besides further list items (decision 15-1). */
 const NESTABLE = new Set(['paragraph', 'codeBlock'])
 
@@ -187,6 +200,7 @@ export function DocEditor({
       schema: docSchema,
       dictionary,
       tables: { headers: true },
+      links: { onClick: followLink },
       // Both of these write inline <style> elements, which the CSP blocks; doc.css and placeholder.ts
       // carry the same rules instead.
       disableExtensions: ['placeholder'],
