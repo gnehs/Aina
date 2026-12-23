@@ -49,7 +49,7 @@
 
 ## 更新要下載多少
 
-MB，壓縮後，2026-12-23 在 arm64 上用本機 registry 量的，amd64 沒量。「之前」是改之前的 `Dockerfile` 配同樣的原始碼。重跑的指令寫在 `server/src/testing/image-updates.ts`。
+MB，壓縮後，2026-12-23 在 arm64 上用本機 registry 量的。「之前」是改之前的 `Dockerfile` 配同樣的原始碼。重跑的指令寫在 `server/src/testing/image-updates.ts`。
 
 | 改了什麼 | `aina` 之前 | 之後 | `browser` 之前 | 之後 | `terminal` 之前 | 之後 |
 |---|---:|---:|---:|---:|---:|---:|
@@ -61,14 +61,16 @@ MB，壓縮後，2026-12-23 在 arm64 上用本機 registry 量的，amd64 沒�
 
 較早的一版原始碼（`03e524eb`）另外量過、這次沒有重量的：改瀏覽器程式 `browser` 0.18、`single` 103.7 降到 1.2；改 `sdk/src` `aina` 15.5 和 `terminal` 34.7 都降到 0.01；改 `ui/src` `aina` 15.5 降到 7.8、`terminal` 34.7 降到 0.03；加一個網頁依賴 `aina` 15.4 降到 7.8；`single` 第一次安裝 557.0 對 570.2。
 
-`browser-gpu` 只有 amd64，沒有量，清快取重建是否同一個 digest 也沒試。第一次安裝多 4 到 14 MB，是把系統套件升級到最新。
+amd64 只有第一次安裝的大小，來自 2026-12-23 第一次發佈到 ghcr.io 的映像：`aina` 139.9、`browser` 464.8、`terminal` 469.1、`browser-gpu` 492.4、`single` 568.7。更新要下載多少、`browser-gpu` 清快取重建是否同一個 digest，在 amd64 上沒試。第一次安裝多 4 到 14 MB，是把系統套件升級到最新。
 
 還沒解決的：
 
 - 改 `web/` 或 `ui/` 會重抓引用關係在改動上游的整批網頁檔，最大的是試算表的那一塊。要再小就得改 Vite 的分塊方式。
 - 加一個伺服器依賴會重抓大套件以外的所有依賴。
 
-在 arm64 的虛擬機上用本機 registry 照安裝步驟跑過一次（發佈、安裝、改一行 `server/`、更新、退回上一版）：更新下載 0.93 MB，只有 `aina` 重新建立，`browser` 和 `terminal` 的映像 digest 沒變。amd64 和 ghcr.io 沒有試過。
+在 arm64 的虛擬機上用本機 registry 照安裝步驟跑過一次（發佈、安裝、改一行 `server/`、更新、退回上一版）：更新下載 0.93 MB，只有 `aina` 重新建立，`browser` 和 `terminal` 的映像 digest 沒變。
+
+第一次發佈（2026-12-23，`1fed6396`）在 GitHub 的 amd64 機器上照安裝步驟從 ghcr.io 裝過一次，三個服務都啟動了，`containers` job 也通過，映像不用登入就能下載。從 ghcr.io 更新和退回還沒試過，要有第二個版本。
 
 ## CI 沒跑的測試
 
