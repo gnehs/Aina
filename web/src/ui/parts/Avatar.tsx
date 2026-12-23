@@ -3,6 +3,7 @@ import './parts.css'
 import { AinaIcon } from '@aina/ui'
 import { type CSSProperties, type ReactNode, useState } from 'react'
 import type { AgentFace, Face, Image, PicturedActor } from '../../../../server/src/core/avatar'
+import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { agentArt, firstOf, HALVES, hueOf, LEAF, type Leaf } from './avatar-art'
 
@@ -48,7 +49,9 @@ function Frame({
 }
 
 /** Their own picture over the drawn one, which shows until it is there and when it never comes. */
-function Picture({ image, drawn }: Image & { drawn: ReactNode }) {
+function Picture({ id, image: came, drawn }: Image & { id: string; drawn: ReactNode }) {
+  const now = useWorkspace((s) => s.faces[id])
+  const image = now === undefined ? came : (now ?? undefined)
   const [missing, setMissing] = useState<string>()
   return (
     <>

@@ -75,3 +75,22 @@ test('a project someone cannot open is left out like one that does not exist, an
   expect(w.openCount(projectId)).toBe(before)
   w.close()
 })
+
+test('avatars come along only when the ones this person may see have changed', async () => {
+  const { w, ann, projectId } = await setup()
+  type Faces = { faces: string; images?: Record<string, string> }
+  const ask = (faces?: string) =>
+    w.ok<Faces>(ann.session, 'projects.versions', { trees: [projectId], ...(faces && { faces }) })
+  const first = await ask()
+  expect(first.images).toEqual({})
+  expect(await ask(first.faces)).not.toHaveProperty('images')
+  // Someone she shares nothing with changes theirs, which is none of her business.
+  const bob = w.user('阿寶')
+  const set = (user: typeof ann) =>
+    w.aina.aina.avatars.set({ user: user.id }, { hash: 'h'.repeat(64), webp: new Uint8Array(1), at: '' })
+  set(bob)
+  expect(await ask(first.faces)).not.toHaveProperty('images')
+  set(ann)
+  expect((await ask(first.faces)).images).toEqual({ [ann.id]: `/api/avatars/${ann.id}/${'h'.repeat(64)}` })
+  w.close()
+})
