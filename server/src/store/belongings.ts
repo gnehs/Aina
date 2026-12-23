@@ -6,6 +6,7 @@ import { automationRows } from './automation'
 import type { DataPaths } from './paths'
 import { secretRows } from './secrets'
 import { terminalRows } from './terminal'
+import { viewLinkRows } from './view-links'
 
 /**
  * Everything a project has outside its own databases, so that deleting it leaves nothing
@@ -24,6 +25,7 @@ export const projectRows: readonly ProjectRows[] = [
   ...terminalRows,
   ...automationRows,
   ...secretRows,
+  ...viewLinkRows,
   { table: 'browser_log', where: 'project_id = ?' },
   { table: 'agent_blocks', where: 'project_id = ?' },
   { table: 'token_projects', where: 'project_id = ?' },

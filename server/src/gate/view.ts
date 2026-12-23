@@ -4,7 +4,18 @@ import { fail } from '../core/errors'
 import { inFolder } from '../core/filename'
 import { asRev, type NodeId, type Rev } from '../core/ids'
 import { type NodeRow, nodesTable } from '../core/nodes'
-import { type Cell, type KeyOf, keyValues, type Row, type Stamped, type TableDef } from '../core/table'
+import {
+  type AnyTable,
+  type Cell,
+  type KeyOf,
+  keyValues,
+  type LinkedLibrary,
+  type Reach,
+  type Row,
+  type Stamped,
+  type TableDef,
+} from '../core/table'
+import type { LinkScope } from '../core/visitor'
 import type { Db, Param } from '../store/sqlite'
 
 /**
@@ -48,7 +59,7 @@ export interface ReadView {
   depend<R extends Row>(table: TableDef<R>, key: KeyOf<R>): void
   /**
    * Whether all rows that belong to no node, the file library's, are here. For an app that did not declare
-   * files only those in its own folder are.
+   * files only those in its own folder are; through a view link, those of the files it shows are.
    */
   wholeProject(): boolean
   /** The folder of the app this reader comes through; null for everyone else. */
@@ -62,6 +73,27 @@ export interface ReadView {
   /** The rows of a visible node written after version `rev`: what someone who read at `rev` has not seen. */
   listSince<R extends Row & { node_id: string }>(table: TableDef<R>, node: NodeId, rev: number): Stamped<R>[]
 }
+
+/**
+ * Which files of the library a view link shows. gate/ knows neither the library nor what in a page names
+ * a file, so the file library works it out (kinds/files/library.ts) from the pages the link shows.
+ */
+export type FilesShown = (
+  read: {
+    list<R extends Row>(table: TableDef<R>): R[]
+    /** The rows on the pages shown that mention `word` in `column`. Not those in a part of a page that is in the trash. */
+    mentioning(table: Pick<AnyTable, 'name' | 'nodeOf' | 'partOf'>, column: string, word: string): Row[]
+  },
+  whole: boolean,
+) => LinkedLibrary
+
+const noFiles: LinkedLibrary = { whole: false, versionsOf: () => undefined }
+
+/**
+ * What each link shows of the library, while nothing in the project changes. Working it out reads every row
+ * that names a file, and each picture on a page is a request of its own.
+ */
+const librariesNow = new WeakMap<Db, { readonly clock: Rev; readonly of: Map<string, LinkedLibrary> }>()
 
 type Tree = { visible: Map<string, NodeRow>; order: NodeRow[]; all: Map<string, NodeRow> }
 
@@ -81,10 +113,15 @@ export type ViewHandle = {
  * `alsoHidden` hides more nodes than `visibility` would: a restore point's view passes the nodes that
  * are hidden now, so marking a node agent_hidden also hides it in every older point.
  */
-export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlySet<string> = new Set()): ViewHandle {
+export function createView(
+  db: Db,
+  visibility: Visibility,
+  opts: { readonly alsoHidden?: ReadonlySet<string>; readonly filesShown?: FilesShown } = {},
+): ViewHandle {
+  const { alsoHidden = new Set(), filesShown } = opts
   let tree: Tree | null = null
   let folder: AppFolder | null = null
-  const { app } = visibility
+  const { app, link } = visibility
   /** An app reaches a node it declared even when it did not declare the ones above it. */
   const declared = (id: string) => app === null || app.nodes.has(id)
 
@@ -102,17 +139,20 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
     }
     const visible = new Map<string, NodeRow>()
     const order: NodeRow[] = []
-    const walk = (parent: string | null) => {
+    const walk = (parent: string | null, within: boolean) => {
       for (const r of kids.get(parent) ?? []) {
         if (r.deleted_at !== null || hidden(r)) continue
-        if (declared(r.id)) {
-          visible.set(r.id, r)
-          order.push(r)
+        const top = !within && r.id === link?.root
+        if ((within || top) && declared(r.id)) {
+          // Where the page a link shows sits is not part of what it shows.
+          const row = top ? { ...r, parent_id: null } : r
+          visible.set(r.id, row)
+          order.push(row)
         }
-        walk(r.id)
+        walk(r.id, within || top)
       }
     }
-    walk(null)
+    walk(null, link === null || link.root === null)
     tree = { visible, order, all }
     return tree
   }
@@ -142,6 +182,7 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
     }
   }
 
+  /** Before `linked` has had its say: for a link's own working out, which must not go round in circles. */
   const rowVisible = <R extends Row>(table: TableDef<R>, row: R) => {
     const node = table.node(row)
     if (node !== null) return load().visible.has(node)
@@ -163,6 +204,60 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
       cur = all.get(cur.parent_id)
     }
     return false
+  }
+
+  const getRow = <R extends Row>(table: TableDef<R>, key: KeyOf<R>) => {
+    const cond = table.key.map((k) => `${k} = ?`).join(' AND ')
+    const row = db.get<Stamped<R>>(`SELECT * FROM ${table.name} WHERE ${cond}`, keyValues(table, key))
+    return row && rowVisible(table, row) ? row : null
+  }
+  const listRows = <R extends Row>(table: TableDef<R>, filter: Partial<R>) => {
+    const w = whereOf(table, filter)
+    const rows = db.all<Stamped<R>>(`SELECT * FROM ${table.name}${w.sql} ORDER BY ${table.key.join(', ')}`, w.params)
+    return rows.filter((r) => rowVisible(table, r))
+  }
+
+  let library: LinkedLibrary | null = null
+  const linkedLibrary = (shows: LinkScope): LinkedLibrary => {
+    if (library || !filesShown) return library ?? noFiles
+    const clock = view.basis()
+    const last = librariesNow.get(db)
+    const now = last?.clock === clock ? last : { clock, of: new Map<string, LinkedLibrary>() }
+    librariesNow.set(db, now)
+    const scope = JSON.stringify([shows.root, shows.library])
+    library = now.of.get(scope) ?? libraryOf(filesShown, shows)
+    now.of.set(scope, library)
+    return library
+  }
+  const libraryOf = (filesShown: FilesShown, shows: LinkScope): LinkedLibrary =>
+    filesShown(
+      {
+        list: (table) => listRows(table, {}),
+        mentioning: (table, column, word) =>
+          db
+            .all<Row>(`SELECT * FROM ${table.name} WHERE instr(${column}, ?) > 0`, [word])
+            .filter((r) => load().visible.has(table.nodeOf(r) ?? '') && table.partOf?.(r, reach) !== null),
+      },
+      shows.library,
+    )
+  /** Not `view`: a row's own ids are looked up among rows that have not been through here themselves. */
+  const reach: Reach = {
+    get: getRow,
+    list: listRows,
+    findNode: (id) => view.findNode(id),
+    wholeProject: () => view.wholeProject(),
+    appFolder: () => view.appFolder(),
+  }
+  /**
+   * The row as someone with a view link has it. Everyone else is given rows as they are stored, ids of what
+   * they may not see included, and actions leave those out where they answer; here nothing is left to them.
+   */
+  const linked = <R extends Row>(table: TableDef<R>, row: Stamped<R>): Stamped<R> | null => {
+    if (link === null) return row
+    const known = typeof table.shown === 'function' ? table.shown(row, reach) : row
+    if (!table.throughLink) return table.node(row) === null ? null : { ...known, _rev: row._rev }
+    const shown = table.throughLink(known, linkedLibrary(link))
+    return shown && { ...shown, _rev: row._rev }
   }
 
   const view: ReadView = {
@@ -212,14 +307,12 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
       return asRev(Math.max(at, floor))
     },
     get<R extends Row>(table: TableDef<R>, key: KeyOf<R>) {
-      const cond = table.key.map((k) => `${k} = ?`).join(' AND ')
-      const row = db.get<Stamped<R>>(`SELECT * FROM ${table.name} WHERE ${cond}`, keyValues(table, key))
-      return row && rowVisible(table, row) ? row : null
+      const row = getRow(table, key)
+      return row && linked(table, row)
     },
     list<R extends Row>(table: TableDef<R>, filter: Partial<R> = {}) {
-      const w = whereOf(table, filter)
-      const rows = db.all<Stamped<R>>(`SELECT * FROM ${table.name}${w.sql} ORDER BY ${table.key.join(', ')}`, w.params)
-      return rows.filter((r) => rowVisible(table, r))
+      const rows = listRows(table, filter)
+      return link === null ? rows : rows.flatMap((r) => linked(table, r) ?? [])
     },
     depend() {},
     wholeProject: () => app === null || app.files,
@@ -237,7 +330,8 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
     },
     listSince<R extends Row & { node_id: string }>(table: TableDef<R>, node: NodeId, rev: number) {
       view.node(node)
-      return db.all<Stamped<R>>(`SELECT * FROM ${table.name} WHERE node_id = ? AND _rev > ?`, [node, rev])
+      const rows = db.all<Stamped<R>>(`SELECT * FROM ${table.name} WHERE node_id = ? AND _rev > ?`, [node, rev])
+      return link === null ? rows : rows.flatMap((r) => linked(table, r) ?? [])
     },
   }
   return {
@@ -245,6 +339,7 @@ export function createView(db: Db, visibility: Visibility, alsoHidden: ReadonlyS
     invalidate() {
       tree = null
       folder = null
+      library = null
     },
     reachable,
     unreachable() {

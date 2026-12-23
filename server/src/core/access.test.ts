@@ -1,6 +1,15 @@
 import { describe, expect, test } from 'bun:test'
-import { atLeast, type DecideInput, decide, type GrantRole, type ProjectFacts, type Role, roles } from './access'
-import type { Actor } from './actor'
+import {
+  atLeast,
+  type DecideInput,
+  decide,
+  type GrantRole,
+  type ProjectFacts,
+  type Role,
+  roles,
+  viewLinkOpen,
+} from './access'
+import { type Actor, principalOf } from './actor'
 import type { AgentId, LoginId, ProjectId, TokenId, UserId } from './ids'
 
 const owner = 'usr_OWNER' as UserId
@@ -101,8 +110,7 @@ describe('decide: properties over every combination', () => {
               all.push({ actor, project: project(memberAgents), principalGrant, actorGrant, principalActive })
 
   const principalRole = (i: DecideInput): Role | null => {
-    const p =
-      i.actor.kind === 'human' ? i.actor.userId : i.actor.kind === 'agent' ? i.actor.owner : i.actor.authorizedBy
+    const p = principalOf(i.actor)
     return p === owner ? 'owner' : i.principalGrant
   }
 
@@ -146,5 +154,15 @@ describe('decide: properties over every combination', () => {
       return d.allow && d.visibility.hideAgentHidden !== (i.actor.kind !== 'human')
     })
     expect(bad).toEqual([])
+  })
+})
+
+describe("viewLinkOpen: a view link is its owner's to give", () => {
+  test('it opens while the person who made it owns the project and may log in, archived or not', () => {
+    const archived: ProjectFacts = { ...project(), lifecycle: 'retired' }
+    expect(viewLinkOpen(project(), owner, true)).toBe(true)
+    expect(viewLinkOpen(archived, owner, true)).toBe(true)
+    expect(viewLinkOpen(project(), owner, false)).toBe(false)
+    expect(viewLinkOpen(project(), member, true)).toBe(false)
   })
 })

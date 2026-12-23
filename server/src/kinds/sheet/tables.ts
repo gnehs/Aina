@@ -22,6 +22,7 @@ export const tabsTable = defineTable({
   key: ['node_id', 'tab_id'],
   columns: tabColumns,
   node: nodeOf,
+  shown: 'asStored',
   rules: [tabLeavesNothing, tabNamesDiffer, someTabShows, undoneNameUnused],
 })
 
@@ -37,6 +38,7 @@ export const layoutTable = defineTable({
   key: ['node_id', 'tab_id', 'axis'],
   columns: layoutColumns,
   node: nodeOf,
+  shown: 'asStored',
   rules: [layoutIsSound, noStrandedContent, mergesFit, validationsFit, undoneOrderUnused],
 })
 
@@ -46,6 +48,7 @@ export const cellsTable = defineTable({
   key: ['node_id', 'tab_id', 'row_id', 'col_id'],
   columns: { ...base, row_id: id, col_id: id, cell: z.string() },
   node: nodeOf,
+  shown: 'asStored',
   rules: [onLayout, undoneFormulaStillPoints],
 })
 
@@ -55,6 +58,7 @@ export const mergesTable = defineTable({
   key: ['node_id', 'tab_id', 'row_id', 'col_id'],
   columns: { ...base, row_id: id, col_id: id, end_row_id: id, end_col_id: id },
   node: nodeOf,
+  shown: 'asStored',
   rules: [mergesFit],
 })
 
@@ -64,6 +68,7 @@ export const dimsTable = defineTable({
   key: ['node_id', 'tab_id', 'axis', 'id'],
   columns: { ...base, axis: z.enum(['row', 'col']), id, data: z.string() },
   node: nodeOf,
+  shown: 'asStored',
 })
 
 export const notesTable = defineTable({
@@ -71,6 +76,7 @@ export const notesTable = defineTable({
   key: ['node_id', 'tab_id', 'row_id', 'col_id'],
   columns: { ...base, row_id: id, col_id: id, note: z.string() },
   node: nodeOf,
+  shown: 'asStored',
   rules: [onLayout],
 })
 
@@ -80,6 +86,7 @@ export const validationsTable = defineTable({
   key: ['node_id', 'tab_id', 'rule_id'],
   columns: { ...base, rule_id: z.string(), rule: z.string() },
   node: nodeOf,
+  shown: 'asStored',
   rules: [validationsFit],
 })
 
@@ -89,6 +96,7 @@ export const calcTable = defineTable({
   key: ['node_id', 'tab_id', 'row_id', 'col_id'],
   columns: { ...base, row_id: id, col_id: id, value: z.string() },
   node: nodeOf,
+  shown: 'asStored',
   derived: true,
 })
 
@@ -98,6 +106,7 @@ export const calcStateTable = defineTable({
   key: ['node_id'],
   columns: { node_id: z.string(), rev: z.number().int().min(0) },
   node: nodeOf,
+  shown: 'asStored',
   derived: true,
 })
 
@@ -110,6 +119,7 @@ export const idsTable = defineTable({
   key: ['node_id', 'tab_id', 'axis'],
   columns: { ...base, axis: z.enum(['row', 'col']), next: id },
   node: nodeOf,
+  shown: 'asStored',
   derived: true,
 })
 
@@ -125,6 +135,7 @@ export const screensTable = defineTable({
     current: z.union([z.literal(0), z.literal(1)]),
   },
   node: nodeOf,
+  shown: 'asStored',
   derived: true,
 })
 

@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import { mintSession, type Session } from '../core/actor'
 import { type AppPlace, type AppScope, pathOf, type VisitorScope } from '../core/apps'
 import type { BuildId, LoginId, NodeId, ProjectId, UserId } from '../core/ids'
-import { mintVisitor, type Visitor } from '../core/visitor'
+import { type AppVisitor, mintVisitor } from '../core/visitor'
 import type { AinaDb } from '../store/aina-db'
 import { randomSecret, sessionOfLogin } from './logins'
 
@@ -54,7 +54,7 @@ export type Resolve<A, V> = {
 }
 export type AppVisit<A, V> =
   | { readonly by: 'member'; readonly session: Session; readonly app: A }
-  | { readonly by: 'visitor'; readonly visitor: Visitor; readonly app: V }
+  | { readonly by: 'visitor'; readonly visitor: AppVisitor; readonly app: V }
 
 /** `build` null: whatever is there, as at the address of an app in development. */
 type Held = { readonly holder: Holder; readonly base: string; readonly build: BuildId | null }
@@ -138,7 +138,8 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
       const app = place.at.kind === 'link' && !tab ? resolve.atLink(place) : null
       if (!app || place.at.kind !== 'link' || app.build.id !== held.build) return null
       const { projectId: project, nodeId, scope } = app
-      return { by: 'visitor', visitor: mintVisitor({ project, nodeId, link: place.at.link, scope }), app }
+      const visitor = mintVisitor<AppVisitor>({ kind: 'app', project, nodeId, link: place.at.link, scope })
+      return { by: 'visitor', visitor, app }
     }
     const who = memberOf(held.holder, tab)
     const app = who && resolve.at(who, place)

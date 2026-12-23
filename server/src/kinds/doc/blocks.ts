@@ -320,6 +320,26 @@ function describeIssue(i: z.core.$ZodIssue): string {
   }
 }
 
+const EMBED_URLS = new RegExp(EMBED_URL.source.slice(1, -1), 'g')
+/** No node has this id, so what names it is shown as naming nothing. */
+const NOBODY = 'unseen'
+
+/** A stored block with the nodes it names, in embeds and in links to them, replaced where `seen` says no. */
+export function withoutUnseen<R extends { readonly content: string; readonly md: string }>(
+  row: R,
+  seen: (target: string) => boolean,
+): R {
+  const urls = (s: string) =>
+    s.replace(EMBED_URLS, (url, kind: string, target: string) => (seen(target) ? url : `aina://${kind}/${NOBODY}`))
+  const parsed = row.content.includes('"embed"') ? parseBlock(row.content) : null
+  const block = parsed?.ok && parsed.block.type === 'embed' ? parsed.block : null
+  const content =
+    block && !seen(block.props.target)
+      ? JSON.stringify({ ...block, props: { ...block.props, target: NOBODY, view: '' } })
+      : urls(row.content)
+  return { ...row, content, md: urls(row.md) }
+}
+
 /** The words in a block and its children, for search and short previews. */
 export function plainTextOf(block: DocBlock | ListChild): string {
   const parts: string[] = []

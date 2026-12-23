@@ -25,6 +25,7 @@ export type TableId = Brand<string, 'TableId'>
 export type TriggerId = Brand<string, 'TriggerId'>
 export type RunId = Brand<string, 'RunId'>
 export type SecretId = Brand<string, 'SecretId'>
+export type ViewLinkId = Brand<string, 'ViewLinkId'>
 
 /** A value of the project clock. Strictly increasing per project, including across rewinds. */
 export type Rev = Brand<number, 'Rev'>
@@ -53,6 +54,7 @@ export const idPrefix = {
   trigger: 'trg_',
   run: 'run_',
   secret: 'sec_',
+  viewLink: 'vln_',
 } as const
 
 const crockford = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
@@ -110,6 +112,7 @@ export const newId = {
   trigger: () => `${idPrefix.trigger}${ulid()}` as TriggerId,
   run: () => `${idPrefix.run}${ulid()}` as RunId,
   secret: () => `${idPrefix.secret}${ulid()}` as SecretId,
+  viewLink: () => `${idPrefix.viewLink}${ulid()}` as ViewLinkId,
 }
 
 /** The only place a plain number becomes a Rev outside schema parsing: values read back from the clock. */

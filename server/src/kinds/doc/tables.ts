@@ -2,7 +2,7 @@ import type { NodeId } from '../../core/ids'
 import { z } from '../../core/schema'
 import { defineTable, type RowRule, type RuleReader, type TableDef } from '../../core/table'
 import { text } from '../../core/text'
-import { parseBlock, plainTextOf } from './blocks'
+import { parseBlock, parseFileUrl, plainTextOf, withoutUnseen } from './blocks'
 
 export type BlockRow = { node_id: string; block_id: string; pos: string; content: string; md: string }
 
@@ -64,9 +64,18 @@ export const docBlocksTable: TableDef<BlockRow> = defineTable({
     md: z.string(),
   },
   node: (r) => r.node_id as NodeId,
+  shown: (r, to) => withoutUnseen(r, (id) => to.findNode(id as NodeId) !== null),
   search: (r) => {
     const parsed = parseBlock(r.content)
     return parsed.ok ? plainTextOf(parsed.block) : null
+  },
+  files: {
+    in: 'content',
+    of: (r) => {
+      const parsed = parseBlock(r.content)
+      const file = parsed.ok && parsed.block.type === 'image' ? parseFileUrl(parsed.block.props.url) : null
+      return file ? [{ id: file.fileId, version: file.version }] : []
+    },
   },
   rules: [validBlock, uniqueIds],
 })

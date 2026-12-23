@@ -21,6 +21,7 @@ import {
   type TriggerId,
   type UploadId,
   type UserId,
+  type ViewLinkId,
 } from './ids'
 import { text } from './text'
 
@@ -56,6 +57,7 @@ export const AddressIdSchema = prefixed<AddressId>(idPrefix.address)
 export const TriggerIdSchema = prefixed<TriggerId>(idPrefix.trigger)
 export const RunIdSchema = prefixed<RunId>(idPrefix.run)
 export const SecretIdSchema = prefixed<SecretId>(idPrefix.secret)
+export const ViewLinkIdSchema = prefixed<ViewLinkId>(idPrefix.viewLink)
 export const LoginLinkIdSchema = prefixed<LoginLinkId>(idPrefix.loginLink)
 export const ChangeIdSchema = z.string().min(1)
 export const TaskIdSchema = z

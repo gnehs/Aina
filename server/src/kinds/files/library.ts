@@ -1,4 +1,4 @@
-import type { ReadView, WriteTx } from '../../actions/define'
+import type { FilesShown, ReadView, WriteTx } from '../../actions/define'
 import type { FileRef } from '../../actions/file-refs'
 import type { FileVersion } from '../../actions/files'
 import type { ActorSnapshot } from '../../core/actor'
@@ -6,9 +6,9 @@ import { type AppPage, placeIn } from '../../core/apps'
 import { fail } from '../../core/errors'
 import { cleanName, createNamer, inFolder } from '../../core/filename'
 import { familyOf } from '../../core/filetype'
-import { type FileId, type NodeId, newId } from '../../core/ids'
+import { type FileId, idPrefix, type NodeId, newId } from '../../core/ids'
 import { FileIdSchema } from '../../core/schema'
-import type { Reach } from '../../core/table'
+import type { AnyTable, Reach } from '../../core/table'
 import { text } from '../../core/text'
 import {
   appFoldersTable,
@@ -58,7 +58,8 @@ export function locateFile(view: ReadView, fileId: FileId, version: number | nul
   return v && { fileId, version: v.version, name: file.name, sha256: v.sha256, size: v.size, mime: v.mime }
 }
 
-const uploader = (v: VersionRow) => JSON.parse(v.created_by) as ActorSnapshot
+/** null: whoever reads this is not told. */
+const uploader = (v: VersionRow) => JSON.parse(v.created_by) as ActorSnapshot | null
 
 export function describeVersion(v: VersionRow) {
   return {
@@ -173,3 +174,29 @@ export const placeFor = (view: ReadView, folder: string): string => placeIn(view
 
 /** Back from `placeFor`: a place in the app's folder, as the app says it. */
 export const under = (own: string, folder: string): string => (folder === '' ? own : `${own}/${folder}`)
+
+/**
+ * What a view link shows of the library: the version each picture in a page is of, the current one of each
+ * file in a cell, and with the whole library the current one of every file. Never what is in the trash.
+ */
+export const createFilesShown =
+  (tables: readonly AnyTable[]): FilesShown =>
+  (read, whole) => {
+    const current = new Map(
+      read.list(filesTable).flatMap((f) => (f.deleted_at === null ? [[f.file_id, f.version] as const] : [])),
+    )
+    const shown = new Map<string, Set<number>>()
+    const show = (id: string, version: number | null) => {
+      const now = current.get(id)
+      if (now === undefined) return
+      const versions = shown.get(id) ?? new Set()
+      shown.set(id, versions.add(version ?? now))
+    }
+    if (whole) for (const id of current.keys()) show(id, null)
+    for (const table of tables) {
+      if (!table.files) continue
+      for (const row of read.mentioning(table, table.files.in, idPrefix.file))
+        for (const use of table.files.of(row)) show(use.id, use.version)
+    }
+    return { whole, versionsOf: (id) => shown.get(id) }
+  }

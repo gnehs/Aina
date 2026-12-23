@@ -153,6 +153,9 @@ async function full(s: ReturnType<typeof serveWorld>, ann: TestUser, bob: TestUs
   expect((await visit.open(url)).status).toBe(200)
 
   await w.ok(ann.session, 'timemachine.create_restore_point', { projectId: project, name: mark })
+  const { links } = await w.ok<{ links: { url: string }[] }>(ann.session, 'links.open', {
+    ...{ projectId: project, nodeId: null, library: true },
+  })
   const own = paths.project(project)
   const work = join(paths.workspaces, project)
   const put = (path: string) => {
@@ -193,7 +196,19 @@ async function full(s: ReturnType<typeof serveWorld>, ann: TestUser, bob: TestUs
   await w.aina.automation.idle()
   await w.ok(ann.session, 'automation.pause_all', { projectId: project, paused: true })
   aina.blockAgent(w.agent(bob, '別人的').id, project, `user:${ann.id}`)
-  return { project, agent, token, file, page, url, shared: shared ?? '', visit, files, repo }
+  return {
+    project,
+    agent,
+    token,
+    file,
+    page,
+    url,
+    shared: shared ?? '',
+    viewLink: links[0]?.url ?? '',
+    visit,
+    files,
+    repo,
+  }
 }
 
 test('nothing is left: not a file, not a name, not a row, and not a byte in what stays', async () => {
@@ -309,7 +324,7 @@ test('every way in answers as for a project that never was', async () => {
   const s = serveWorld(programs(dir).options, dir)
   const w = s.world
   const [ann, bob] = [w.user('小安'), w.user('阿寶')]
-  const { project, token, file, url, shared, visit, files, agent } = await full(s, ann, bob)
+  const { project, token, file, url, shared, viewLink, visit, files, agent } = await full(s, ann, bob)
   const link = await w
     .ok<{ url: string }>(w.agentSession(agent), 'files.download_link', { projectId: project, fileId: file.id })
     .catch(() => null)
@@ -317,8 +332,27 @@ test('every way in answers as for a project that never was', async () => {
   const stranger = visitor(s, null)
   const byLink = await stranger.open(shared)
   expect([byLink.status, (await byLink.ask('me')).status]).toEqual([200, 200])
+  const look = (path: string, body: object, cookie = '') =>
+    s.fetch(`${s.site}/api/shared/${path}`, {
+      method: 'POST',
+      headers: { origin: s.site, 'content-type': 'application/json', cookie },
+      body: JSON.stringify(body),
+    })
+  const reader = await look('open', { secret: new URL(viewLink).hash.slice(1) })
+  expect(reader.status).toBe(200)
+  const { linkId } = ((await reader.json()) as { value: { linkId: string } }).value
+  const [cookie = ''] = (reader.headers.get('set-cookie') ?? '').split(';')
+  const picture = () => s.fetch(`${s.site}/api/shared/${linkId}/files/${file.id}/1`, { headers: { cookie } })
+  expect((await picture()).status).toBe(200)
   await gone(w, ann, project)
   const never = w.unknownProjectId()
+
+  const read = async (r: Response) => [r.status, await r.text()]
+  const noLink = await read(await look('open', { secret: 'A'.repeat(43) }))
+  expect(noLink[0]).toBe(404)
+  expect(await read(await look('open', { secret: new URL(viewLink).hash.slice(1) }))).toEqual(noLink)
+  expect(await read(await look(`${linkId}/actions/shared.get`, { projectId: project }, cookie))).toEqual(noLink)
+  expect((await picture()).status).toBe(404)
 
   // Every action there is that names a project, for the person who owned it.
   const example = (input: unknown, id: string) => ({ ...(input as object), projectId: id })

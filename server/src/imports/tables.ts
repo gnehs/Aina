@@ -39,5 +39,8 @@ export const importsTable = defineTable({
   key: ['node_id'],
   columns,
   node: (r) => r.node_id as NodeId,
+  shown: 'asStored',
+  /** It names the file the page was made from, which the page itself does not. */
+  throughLink: () => null,
   rules: [wellFormed],
 })

@@ -248,11 +248,14 @@ export function createFiles(deps: FileDeps) {
     return found && path ? { ...found, path } : null
   }
 
-  /** The same for someone who came with an app's link: the files its owner agreed to show, each as it is now. */
+  /**
+   * The same for someone without an account. A view link shows the version a page has, and the view knows
+   * which those are; an app's shows the files its owner agreed to, each as it is now.
+   */
   function serveVisitor(visitor: Visitor, fileId: FileId, version: number): ServedFile | null {
     const open = gate.visit(visitor)
-    const current = open && deps.locate(open.view, fileId, null)
-    const found = version === 0 || current?.version === version ? current : null
+    const at = open && deps.locate(open.view, fileId, visitor.kind === 'link' && version !== 0 ? version : null)
+    const found = version === 0 || at?.version === version ? at : null
     const path = found && blobs.find(dirs(visitor.project).blobs, found.sha256, found.size)
     return found && path ? { ...found, path } : null
   }

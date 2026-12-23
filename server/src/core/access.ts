@@ -2,6 +2,7 @@ import { type Party, principalOf } from './actor'
 import type { AppAccess, AppScope, VisitorScope } from './apps'
 import type { AgentId, ProjectId, UserId } from './ids'
 import type { ProjectLifecycle } from './lifecycle'
+import type { LinkScope } from './visitor'
 
 /** Project roles, spec §11, in increasing order. */
 export const roles = ['view', 'use', 'develop', 'owner'] as const
@@ -74,7 +75,12 @@ export type Visibility = {
   readonly hideAgentHidden: boolean
   /** Through an app, only the nodes it declared exist, and project-wide rows only if it declared files. */
   readonly app: AppScope | VisitorScope | null
+  /** Through a view link, only what it shows exists, and nothing says who made it. */
+  readonly link: LinkScope | null
 }
+
+/** Everything there is. */
+export const seesAll: Visibility = { hideAgentHidden: false, app: null, link: null }
 
 /** The most anyone does through an app. A preview only reads (docs/decisions/13). */
 export const appCeiling = (app: AppScope): Role => (app.preview ? 'view' : 'use')
@@ -119,7 +125,7 @@ export function decide(input: DecideInput): Decision {
       break
   }
   if (role === null) return deny
-  return { allow: true, role, visibility: { hideAgentHidden: actor.kind !== 'human', app: null } }
+  return { allow: true, role, visibility: { hideAgentHidden: actor.kind !== 'human', app: null, link: null } }
 }
 
 /** Whether someone without an account may open the app at all: its owner, who is still here, said so, and the project is in use. */
@@ -129,6 +135,14 @@ export const linkOpen = (
   access: AppAccess,
 ): access is Extract<AppAccess, { level: 'link' }> =>
   ownerActive && project.lifecycle === 'active' && access.level === 'link'
+
+/**
+ * Whether a view link still shows anything. It is the owner's to give, so one made by someone who has
+ * handed the project on opens nothing. Archiving does not stop it, as it stops an app: an archived project
+ * stays there to be read (docs/decisions/34).
+ */
+export const viewLinkOpen = (project: ProjectFacts, madeBy: UserId, makerActive: boolean): boolean =>
+  makerActive && madeBy === project.owner
 
 /** Whether a member with this role may open the app's live version. */
 export const memberOpens = (access: AppAccess, role: Role): boolean =>

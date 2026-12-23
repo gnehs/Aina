@@ -50,6 +50,7 @@ export const nodesTable = defineTable({
   key: ['id'],
   columns,
   node: (row) => row.id as NodeId,
+  shown: 'asStored',
   search: (row) => row.title,
   rules: [parentExists, noCycle, noOrphans],
 })

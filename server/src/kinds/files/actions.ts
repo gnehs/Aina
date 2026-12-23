@@ -160,6 +160,35 @@ export function downloadCommand(name: string, url: string): string {
   return `if [ -e ${to} ] || [ -L ${to} ]; then ${taken}; else curl -fsS -o ${to} ${quoted(url)}; fi`
 }
 
+const listInput = z.object({
+  ...project,
+  folder: FolderSchema.optional(),
+  query: z.string().max(200).optional(),
+  deleted: z.boolean().optional(),
+  limit: z.number().int().min(1).max(MAX_LISTED).optional(),
+  offset: z.number().int().min(0).optional(),
+  since: BasisSchema.optional(),
+})
+
+function listed(view: ReadView, input: z.output<typeof listInput>) {
+  const basis = view.basis()
+  if (input.since === basis) return { basis, unchanged: true as const }
+  const all = listLibrary(view, {
+    deleted: input.deleted ?? false,
+    folder: input.folder ?? '',
+    query: input.query ?? '',
+  })
+  const from = input.offset ?? 0
+  return {
+    basis,
+    unchanged: false as const,
+    total: all.length,
+    files: all.slice(from, from + (input.limit ?? 200)),
+    /** Folders that apps keep their files in. None through a view link: which app has which is not shown. */
+    appFolders: appFolders(view),
+  }
+}
+
 export const listFiles = defineAction({
   name: 'files.list',
   summary: text.files.actions.list,
@@ -170,34 +199,21 @@ export const listFiles = defineAction({
   mode: 'read',
   role: 'view',
   mutates: false,
-  input: z.object({
-    ...project,
-    folder: FolderSchema.optional(),
-    query: z.string().max(200).optional(),
-    deleted: z.boolean().optional(),
-    limit: z.number().int().min(1).max(MAX_LISTED).optional(),
-    offset: z.number().int().min(0).optional(),
-    since: BasisSchema.optional(),
-  }),
+  input: listInput,
   example: { projectId: exampleProject, folder: '合約', query: '租約' },
   run({ view, handle, services }, input) {
-    const basis = view.basis()
-    if (input.since === basis) return { basis, unchanged: true as const }
-    const all = listLibrary(view, {
-      deleted: input.deleted ?? false,
-      folder: input.folder ?? '',
-      query: input.query ?? '',
-    })
-    const from = input.offset ?? 0
-    return {
-      basis,
-      unchanged: false as const,
-      total: all.length,
-      files: all.slice(from, from + (input.limit ?? 200)),
-      /** Folders that apps keep their files in. */
-      appFolders: appFolders(view),
-      usage: services.files.limits(handle),
-    }
+    const found = listed(view, input)
+    return found.unchanged ? found : { ...found, usage: services.files.limits(handle) }
+  },
+})
+
+/** `files.list` for whoever has a view link: the files it shows, and not how full the library is. */
+export const filesThroughLink = visitorRead({
+  input: listInput,
+  example: listFiles.example,
+  run(view, input) {
+    const found = listed(view, input)
+    return found.unchanged ? found : { ...found, usage: null }
   },
 })
 

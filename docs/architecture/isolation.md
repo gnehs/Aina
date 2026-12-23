@@ -84,6 +84,22 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | A5 | 外部網站 | CSP 只准自己的路徑，直接打開時平台的外框頁擋住導覽，`sdk/src/closed.ts` 拿掉 WebRTC | `Connection-Allowlist`，只有 Chromium | `adapters/apps.test.ts`「it loads and reaches its own path, and only Aina frames it」、「listens to the app in its frame and nobody else, and only about places in this app」，`web/scripts/verify-apps.ts` 的「惡意 APP」步驟：三種瀏覽器各 75 種方法，外站收到 0 個請求、0 個 UDP 封包 | 有測試。Safari 的 `preconnect` 擋不住，見第 5 節 |
 | A6 | 建置時執行 repo 裡的程式 | 只轉譯（`apps/bundle.ts`），設定檔只當檔案 | 建置的子程序鎖住自己，esbuild 有漏洞也開不了檔案和 socket（`isolate/confine.ts`） | `apps/build.test.ts`「the tool itself cannot read the disk」、`apps/git.test.ts`「hooks, filters and config inside the repo never run on the server」、`isolate/confine.test.ts`「apps/build-child.ts: databases, restore points, keys, this process, the network, other programs」 | 有測試 |
 
+### 檢視連結的訪客
+
+決定 34。預設沒有任何連結，只有擁有者本人能建立。測試都在 `adapters/shared.test.ts`，另外寫出的除外。
+
+| 編號 | 不能碰到什麼 | 由哪一層擋 | 失效時的第二層 | 測試 | 狀態 |
+|---|---|---|---|---|---|
+| V1 | 任何寫入，以及用到擁有者的身分 | 訪客是 `Visitor`，不是 `Session`，`Gate.open` 和 `invoke` 都不收。`Gate.visit` 只給能讀的 view（`gate/gate.ts`） | 能呼叫的動作是寫死的名單，裡面都只讀 | 「they are no session, so nothing that takes one can be used with them, and the gate only lets them look」 | 有測試 |
+| V2 | 沒開放的動作，和別的專案 | 寫死的名單（`registry.ts` 的 `linkReads`、`actions/invoke.ts`） | `Gate.visit` 只開連結的那個專案 | 「the whole list of what someone with a link may call」、「every other action answers like one that does not exist, whatever is sent」、「what they ask about another project is not answered from the one they see」 | 有測試 |
+| V3 | 範圍外的頁面、名稱和編號 | `gate/view.ts`，不在範圍裡的列都不存在。看得到的列提到別處時，由表的 `shown` 拿掉編號，每張有節點的表都要宣告，漏了編譯不過。作者自己打在文字裡的網址照樣顯示 | 沒有 | 「that page and what is under it, and nothing says there is more」、「the ids of rows and tables outside are left out too」、「an embed or a link in a page to one outside says only that there is nothing to see」、`tables.test.ts`「the tables whose rows are read as they are stored are these and no more」 | 有測試 |
+| V4 | 沒用到的檔案（只有刪掉的資料表用到的也算沒用到）、舊版本、垃圾桶、上傳的人 | `gate/view.ts` 加上表的 `throughLink` | 沒有 | 「of a picture it shows the version in the page」、「every page, and the files only when they were ticked」、「of a database every table that is there, and nothing of a deleted one, its files included」 | 有測試 |
+| V5 | 登入用的路徑。反過來，登入的 cookie 也打不開連結的路徑 | 每條連結一個 cookie，`Path` 只到自己（`adapters/http.ts`） | 兩邊各看各的 cookie | 「the cookie goes to that one link only, and neither cookie opens the other door」 | 有測試 |
+| V6 | 從回應分辨連結是關掉的、不存在的，還是內容被刪掉 | 同一個 `not_found` | 沒有 | 「closed, never made and showing nothing any more all answer the same」 | 有測試 |
+| V7 | 從紀錄、Referer 或搜尋引擎拿到連結 | 密鑰在 `#` 後面，`no-store`、`noindex` | 沒有 | 「nothing is written about a link, not even when it fails」、`verify-view-links.ts` 看過每個請求 | 有測試 |
+| V8 | 拖垮伺服器 | 依花掉的時間限制，一次開始一個（`adapters/guest-budget.ts`，和 APP 的訪客同一份） | 沒有。不知道來源位址時，只算所有訪客的合計 | 「over it, a guest waits and people who are logged in do not」、「people who are logged in are answered between two of them, however many come at once」、「a class opening one page of a big project together sees every picture on it」 | 有測試 |
+| V9 | 刪掉又救回來的頁面，連結跟著恢復 | 每次寫入後關掉已經不在的（`actions/view-links.ts` 的 `closeGone`） | 沒有 | 「deleting the page that is shared, or one above it, closes its link for good, and the history says so」、「undoing the page that is shared, or going back to before it, closes its link too」 | 有測試 |
+
 ### 平台自己的解析和計算
 
 | 編號 | 不能碰到什麼 | 由哪一層擋 | 失效時的第二層 | 測試 | 狀態 |
@@ -158,6 +174,8 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | C21 | 連接 AI 夥伴的核准頁和 APP | APP 不能替人按核准，也打不開核准頁 | `adapters/apps.test.ts`「Aina answers no page without an origin, to read or to write, not even with the login」（`/connect`、`agents.open_connection`、`agents.approve_connection`），`adapters/connect.test.ts`「a web page an agent made cannot call any of it」 | 有測試 |
 | C22 | 檔案庫、終端機和瀏覽器上傳 | 指令的成果可以經由檔案庫，由 AI 夥伴在瀏覽器上傳。允許清單管不到這條路 | 上傳後的送出按鈕要核准，`browser/host.test.ts`「holds back buttons that send something, however they are reached」 | 擋不住，只剩核准 |
 | C23 | 網站圖示的網址和同源的 APP | APP 不能用圖示知道本人去過哪些網站。APP 的 CSP 不准載入 Aina 的網址，伺服器也拒絕沒有來源和跨站的請求。真的有的圖示和編造的代號，APP 得到的結果一樣。代號也猜不出來（B9） | `browser-live.test.ts`「the person’s own tabs, and the icons in them, are theirs alone」、`adapters/apps.test.ts`「Aina answers no page without an origin, to read or to write, not even with the login」，`web/scripts/verify-apps.ts` 的「惡意 APP」步驟（`icon-…`，三種瀏覽器） | 有測試 |
+| C27 | 檢視連結和同源的 APP | 訪客的 cookie 只到自己的連結。APP 的頁面沒有來源，就算瀏覽器帶上那個 cookie，`/api/shared/` 也不回應。`/share` 的 `frame-src` 只有連結的檔案，框不了 APP，其他頁面也框不了連結的檔案 | `adapters/shared.test.ts`「an app, whose page shares the address of Aina, reads nothing even with the cookie」、「its page frames files of links and nothing else, and no other page frames those」 | 有測試 |
+| C28 | 檢視連結和 APP 的分享連結 | 拿著其中一種，在另一種的網址打不開任何東西，回應和亂猜的連結相同。能呼叫的動作各有一份名單。兩種訪客共用一份時間額度，換一種連結不會多拿。刪除專案、轉移擁有者時，兩種都關閉 | `adapters/app-access.test.ts`「is not someone with a view link: neither link opens anything where the other does」、「over it they wait, whatever they ask, and people with an account do not」，`projects/delete.test.ts`「every way in answers as for a project that never was」，`adapters/shared.test.ts`「giving the project to someone else closes every link, for good」 | 有測試 |
 
 ## 4. 預設值和失敗時的行為
 

@@ -50,7 +50,7 @@ function noCycle({ before, after }: NodeChange, read: RuleReader): string | null
 export const nodesTable = defineTable({ …, rules: [parentExists, noCycle, noOrphans] })
 ```
 
-一列的內容會寫著別的節點或檔案的編號時，再加 `shown: (row, to) => row`，把這個讀者看不到的拿掉。衝突、撤銷衝突和修改紀錄回傳整列之前都會經過它（rationale 248），範例是 `server/src/kinds/database/tables.ts`。
+一列的內容會寫著別的節點或檔案的編號時，`shown` 寫成 `(row, to) => row`，把這個讀者看不到的拿掉。衝突、撤銷衝突和修改紀錄回傳整列之前都會經過它（rationale 248），範例是 `server/src/kinds/database/tables.ts`。
 
 規則要宣告在「哪張表的改變會破壞它」那張表上。刪掉父節點會讓子節點失去父節點，所以「不能留下孤兒」寫在節點被刪除時（`after` 是 `null`）。試算表的「格子的列欄編號必須在配置裡」同理，寫在配置列的規則：配置寫回後消失的編號上還有格子，就不成立。
 
