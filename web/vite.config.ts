@@ -4,6 +4,7 @@ import { promisify } from 'node:util'
 import { brotliCompress, constants, gzip } from 'node:zlib'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
+import { icons } from './icons'
 
 const backend = process.env.AINA_BACKEND ?? 'http://localhost:3000'
 
@@ -46,7 +47,7 @@ function precompress(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), precompress()],
+  plugins: [icons(join(import.meta.dirname, 'src')), react(), precompress()],
   build: { target: 'es2023' },
   server: {
     port: 5173,

@@ -16,5 +16,5 @@
     "skipLibCheck": true,
     "types": ["vite/client", "bun"]
   },
-  "include": ["src", "scripts", "vite.config.ts"]
+  "include": ["src", "scripts", "gallery", "icons.ts", "vite.config.ts"]
 }

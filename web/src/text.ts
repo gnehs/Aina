@@ -1343,6 +1343,12 @@ export const text = {
     daysAgo: (n: number) => `${n} 天前`,
   },
 
+  avatar: {
+    agent: (agent: string, owner: string) => `${agent}，${owner}的 AI 夥伴`,
+    guest: 'AI 夥伴',
+    tag: 'AI',
+  },
+
   actor: {
     agentFor: (agent: string, owner: string) => `${agent}（代表${owner}）`,
     automation: (source: string) => `自動化（${source}）`,
