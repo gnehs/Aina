@@ -1,12 +1,12 @@
-# Settings go in a file named .env beside this one, each of them once. The three containers and the volumes
-# below all read them there, so do not write a value into this file for one of them alone. For example:
+# What more than one container has to know goes in a file named .env beside this one, each of them once. Do
+# not write it into this file for one service alone: the others would not hear of it. For example:
 #
 #   AINA_ORIGIN=http://192.168.1.10:3000
 #   PUID=1000
 #   PGID=1000
 #   COMPOSE_PROFILES=browser,terminal
 #
-# The README ("設定") says what each of them is.
+# The rest is set at each service below. The README ("設定") says what everything is.
 
 # What all three have to agree on. The browser and the terminal must never open Aina itself, so they have
 # to know its address as well as Aina does.
