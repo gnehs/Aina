@@ -691,6 +691,22 @@ ALTER TABLE users ADD COLUMN starter_given INTEGER NOT NULL DEFAULT 0;
 UPDATE users SET starter_given = 1;
 -- JSON array of the projects being filled right now. One still there later was left half made.
 ALTER TABLE users ADD COLUMN starter_building TEXT NOT NULL DEFAULT '[]';
+
+-- migrations/aina/0021_view_links.sql
+-- 檢視連結：沒有帳號的人用它看一個專案，或樹上的一個節點和它底下的。關閉就是刪掉那一列。
+CREATE TABLE view_links (
+  id         TEXT PRIMARY KEY,                   -- vln_<ulid>
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  node_id    TEXT,                               -- NULL：整個專案
+  library    INTEGER NOT NULL CHECK (library IN (0, 1)), -- 也顯示檔案庫，只有整個專案的才能
+  secret     TEXT NOT NULL UNIQUE,               -- 原文，擁有者才能再複製同一條（決定 34）
+  made_by    TEXT NOT NULL REFERENCES users(id),
+  at         TEXT NOT NULL,
+  CHECK (node_id IS NULL OR library = 0)
+);
+-- 一個範圍只有一條。
+CREATE UNIQUE INDEX view_links_scope ON view_links(project_id, ifnull(node_id, ''));
+
 -- migrations/aina/0022_setting_changes.sql
 -- 伺服器設定的修改紀錄。只新增。目前的值在 settings，沒改過的項目在那裡沒有列。
 -- 存的值不能用時，退回這裡找到的上一個能用的值。
@@ -708,21 +724,6 @@ CREATE TABLE setting_changes (
   CHECK (change IN ('set', 'reset') OR (before IS NULL AND after IS NULL))
 );
 CREATE INDEX setting_changes_key ON setting_changes (key, id);
-
--- migrations/aina/0021_view_links.sql
--- 檢視連結：沒有帳號的人用它看一個專案，或樹上的一個節點和它底下的。關閉就是刪掉那一列。
-CREATE TABLE view_links (
-  id         TEXT PRIMARY KEY,                   -- vln_<ulid>
-  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  node_id    TEXT,                               -- NULL：整個專案
-  library    INTEGER NOT NULL CHECK (library IN (0, 1)), -- 也顯示檔案庫，只有整個專案的才能
-  secret     TEXT NOT NULL UNIQUE,               -- 原文，擁有者才能再複製同一條（決定 34）
-  made_by    TEXT NOT NULL REFERENCES users(id),
-  at         TEXT NOT NULL,
-  CHECK (node_id IS NULL OR library = 0)
-);
--- 一個範圍只有一條。
-CREATE UNIQUE INDEX view_links_scope ON view_links(project_id, ifnull(node_id, ''));
 
 -- ===================================================================
 -- projects/<id>/data.db：內容。跟著倒回。平台的表以 _aina_ 開頭。
