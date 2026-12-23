@@ -1632,7 +1632,7 @@ export const text = {
     failed: (n: number) => `最新的程式建置失敗，有 ${n} 個問題`,
     failedBody: '上線版不受影響。你的 AI 夥伴用 get_app 工具會看到同樣的訊息。',
     place: (file: string, line: number | null) => (line === null ? file : `${file} 第 ${line} 行`),
-    asks: (who: string, n: number) => `${who} 請你把第 ${n} 版上線`,
+    asks: (who: string, n: number, app?: string) => `${who} 請你把${app ? `「${app}」` : ''}第 ${n} 版上線`,
     asksOwner: (who: string) => `${who} 請擁有者把這一版上線`,
     asksPreviewing: '你正在看它的預覽，只能看、不能寫入。',
     versions: '版本',

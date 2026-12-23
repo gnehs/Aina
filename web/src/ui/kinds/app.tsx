@@ -5,12 +5,12 @@ import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { copyText } from '../clipboard'
 import { useDetails } from '../main/Details'
-import { ActorAvatar, Ask } from '../parts'
 import { Alone } from './Alone'
 import { addressOf, frameAllow, frameMessage, frameSandbox } from './app/address'
 import { OpenLink, useChoosing } from './app/parts'
+import { Request } from './app/Request'
 import { type Standing, standingOf } from './app/standing'
-import { type App, type Opened, requestIn, useAppState, useOpened, type Version } from './app/store'
+import { type Opened, requestIn, useAppState, useOpened, type Version } from './app/store'
 
 export { ahead } from './app/store'
 
@@ -116,42 +116,6 @@ function Stage({ store, project, developer, owner }: Opened) {
       )}
       {choosing.dialogs}
     </div>
-  )
-}
-
-/** An agent asks the owner to put a version live: who, why, and who can open it after. */
-function Request(p: {
-  asked: Version
-  app: App
-  previewing: boolean
-  busy: boolean
-  onPublish: () => void
-  onPreview: (on: boolean) => void
-}) {
-  const { asked, app, previewing } = p
-  const { requested } = asked
-  if (!requested) return null
-  const n = asked.number ?? 0
-  return (
-    <Ask
-      avatar={requested.actor ? <ActorAvatar actor={requested.actor} size={40} /> : null}
-      title={t.asks(requested.by, n)}
-      actions={
-        <>
-          <Button variant="primary" disabled={p.busy} aria-label={t.publishOf(n)} onClick={p.onPublish}>
-            {t.publish}
-          </Button>
-          {asked.previewUrl ? (
-            <Button aria-label={previewing ? undefined : t.previewOf(n)} onClick={() => p.onPreview(!previewing)}>
-              {previewing ? t.endPreview : t.preview}
-            </Button>
-          ) : null}
-        </>
-      }
-    >
-      <p className="app-asked-note">「{requested.note}」</p>
-      <p role="status">{previewing ? t.asksPreviewing : t.opensTo(app.access, !app.live)}</p>
-    </Ask>
   )
 }
 

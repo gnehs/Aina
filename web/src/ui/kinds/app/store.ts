@@ -35,6 +35,8 @@ function createStore(projectId: ProjectId, nodeId: NodeId) {
   let state: State = { app: null, failed: false, preview: null, firstLive: false, toAccess: false }
   const listeners = new Set<() => void>()
   let latest = 0
+  /** The preview its page opens with. Another page asked for it, and what that one shows goes when it closes. */
+  let first: string | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
 
   const set = (next: Partial<State>) => {
@@ -65,12 +67,16 @@ function createStore(projectId: ProjectId, nodeId: NodeId) {
     load,
     get: () => state,
     show: (preview: string | null) => set({ preview }),
+    openWith(preview: string) {
+      first = preview
+    },
     say: (next: Partial<Pick<State, 'firstLive' | 'toAccess'>>) => set(next),
     subscribe(listener: () => void) {
       listeners.add(listener)
       if (listeners.size === 1) {
         // What failed before anyone looked is asked again now.
-        if (state.failed) state = { ...state, failed: false }
+        state = { ...state, failed: false, preview: first ?? state.preview }
+        first = null
         document.addEventListener('visibilitychange', wake)
         window.addEventListener('focus', wake)
         wake()
@@ -92,7 +98,7 @@ function createStore(projectId: ProjectId, nodeId: NodeId) {
 export type AppStore = ReturnType<typeof createStore>
 
 const stores = new Map<string, AppStore>()
-function storeOf(projectId: ProjectId, nodeId: NodeId): AppStore {
+export function storeOf(projectId: ProjectId, nodeId: NodeId): AppStore {
   const key = `${projectId}/${nodeId}`
   const found = stores.get(key)
   if (found) return found
