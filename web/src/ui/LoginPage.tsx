@@ -1,6 +1,5 @@
 import '../styles/auth.css'
-import { Button, Field, Form, IconButton, Input } from '@aina/ui'
-import { Check, Copy, KeyRound, LogIn } from 'lucide-react'
+import { AinaIcon, Button, Field, Form, IconButton, Input } from '@aina/ui'
 import { useEffect, useRef, useState } from 'react'
 import {
   CeremonyError,
@@ -17,6 +16,7 @@ import { clearSsoFailure, ssoFailure, ssoFailureText } from '../state/sso'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
 import { copyText } from './clipboard'
+import { Fold, Waiting } from './parts'
 
 function messageOf(error: unknown): string {
   if (!(error instanceof CeremonyError)) return text.signIn.failed
@@ -45,7 +45,9 @@ function messageOf(error: unknown): string {
 export default function LoginPage() {
   const expired = useWorkspace((s) => s.expired)
   const [methods, setMethods] = useState<Methods | null>(null)
-  const [error, setError] = useState(ssoFailure)
+  const [error, setError] = useState<string | null>(ssoFailure)
+  /** A wrong name or password is said at the password; everything else at the button that led to it. */
+  const [refused, setRefused] = useState<string | null>(null)
   const [busy, setBusy] = useState<'password' | 'passkey' | 'sso' | null>(null)
   const autofill = useRef<AbortController | null>(null)
   const support = passkeySupport()
@@ -74,6 +76,15 @@ export default function LoginPage() {
     }
   }, [])
 
+  /** Ready to be typed over, and what is wrong is read out with it. */
+  const password = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!refused) return
+    const field = password.current?.querySelector('input')
+    field?.focus()
+    field?.select()
+  }, [refused])
+
   const other = (way: typeof busy) => busy !== null && busy !== way
 
   const signedIn = () => {
@@ -99,22 +110,26 @@ export default function LoginPage() {
     return () => controller.abort()
   }, [passkeyOffered, methods?.password])
 
-  const submitPassword = async (form: FormData) => {
-    setBusy('password')
+  const start = (way: typeof busy) => {
+    setBusy(way)
     setError(null)
+    setRefused(null)
+  }
+
+  const submitPassword = async (form: FormData) => {
+    start('password')
     try {
       await passwordLogin(String(form.get('username') ?? ''), String(form.get('password') ?? ''))
       signedIn()
     } catch (err) {
-      setError(messageOf(err))
+      setRefused(messageOf(err))
       setBusy(null)
     }
   }
 
   const signInWithPasskey = async () => {
     autofill.current?.abort()
-    setBusy('passkey')
-    setError(null)
+    start('passkey')
     try {
       if (await passkeyLogin()) signedIn()
       else setBusy(null)
@@ -126,8 +141,7 @@ export default function LoginPage() {
 
   const signInWithSso = async () => {
     autofill.current?.abort()
-    setBusy('sso')
-    setError(null)
+    start('sso')
     try {
       await startSso({ purpose: 'login', returnTo: location.pathname + location.search })
     } catch (err) {
@@ -137,27 +151,25 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="login">
-      <div className="login-card">
-        <img className="login-brand" src="/icon.png" alt="" width={48} height={48} />
-        <h1 className="login-title" id="login-title">
+    <main className="entry">
+      <div className="entry-paper" data-page="login">
+        <img className="entry-brand" src="/icon.png" alt="" width={40} height={40} />
+        <h1 className="entry-title" id="login-title">
           {text.signIn.title}
         </h1>
         {expired ? (
-          <p className="login-expired" role="status">
-            {text.login.expired}
+          <p className="entry-lead" role="status">
+            {text.signIn.expired}
           </p>
         ) : location.pathname === connectPath ? (
-          <p className="login-lead">{text.connect.logInFirst}</p>
+          <p className="entry-lead">{text.connect.logInFirst}</p>
         ) : null}
         {methods === null ? (
-          <p className="muted login-loading" role="status" aria-busy="true">
-            {text.boot.loading}
-          </p>
+          <Waiting count={4} />
         ) : (
           <>
             {methods.password ? (
-              <Form className="auth-form" onSubmit={submitPassword} aria-labelledby="login-title">
+              <Form className="entry-form" onSubmit={submitPassword} aria-labelledby="login-title">
                 <Field label={text.signIn.username}>
                   <Input
                     name="username"
@@ -171,53 +183,58 @@ export default function LoginPage() {
                     aria-describedby="login-title"
                   />
                 </Field>
-                <Field label={text.signIn.password}>
-                  <Input name="password" type="password" autoComplete="current-password" enterKeyHint="go" required />
-                </Field>
+                <div ref={password}>
+                  <Field label={text.signIn.password} error={refused ?? undefined}>
+                    <Input name="password" type="password" autoComplete="current-password" enterKeyHint="go" required />
+                  </Field>
+                </div>
                 <Button type="submit" variant="primary" wide busy={busy === 'password'} disabled={other('password')}>
                   {busy === 'password' ? text.signIn.working : text.signIn.submit}
                 </Button>
               </Form>
             ) : methods.ssoOnly ? null : (
-              <p className="notice-box">{sso ? text.signIn.passwordOffSso : text.signIn.passwordOff}</p>
+              <p className="entry-lead">{sso ? text.signIn.passwordOffSso : text.signIn.passwordOff}</p>
             )}
-            {!passkeyOffered && !methods.password && sso ? null : passkeyOffered ? (
-              <>
-                {methods.password ? <div className="auth-divider">{text.signIn.or}</div> : null}
-                <Button
-                  wide
-                  busy={busy === 'passkey'}
-                  disabled={other('passkey')}
-                  onClick={() => void signInWithPasskey()}
-                >
-                  <KeyRound />
-                  {busy === 'passkey' ? text.signIn.working : text.signIn.passkey}
-                </Button>
-              </>
-            ) : methods.passkey === false || support === 'insecure' ? (
-              <p className="notice-box warn">{text.signIn.passkeyInsecure}</p>
-            ) : (
-              <p className="notice-box">{text.signIn.passkeyUnsupported}</p>
-            )}
-            {sso ? (
-              <>
-                {methods.password && !passkeyOffered ? <div className="auth-divider">{text.signIn.or}</div> : null}
-                <Button
-                  wide
-                  variant={methods.ssoOnly ? 'primary' : 'default'}
-                  busy={busy === 'sso'}
-                  disabled={other('sso')}
-                  onClick={() => void signInWithSso()}
-                >
-                  <LogIn />
-                  {busy === 'sso' ? text.signIn.ssoLeaving(sso.name) : text.signIn.sso(sso.name)}
-                </Button>
-              </>
+            {methods.ssoOnly && sso ? <p className="entry-lead">{text.signIn.ssoOnly(sso.name)}</p> : null}
+            {methods.password && (passkeyOffered || sso) ? <div className="entry-or">{text.signIn.or}</div> : null}
+            {passkeyOffered || sso ? (
+              <div className="entry-ways">
+                {passkeyOffered ? (
+                  <Button
+                    wide
+                    variant={methods.password ? 'default' : 'primary'}
+                    busy={busy === 'passkey'}
+                    disabled={other('passkey')}
+                    onClick={() => void signInWithPasskey()}
+                  >
+                    <AinaIcon name="key" />
+                    {busy === 'passkey' ? text.signIn.working : text.signIn.passkey}
+                  </Button>
+                ) : null}
+                {sso ? (
+                  <Button
+                    wide
+                    variant={methods.ssoOnly ? 'primary' : 'default'}
+                    busy={busy === 'sso'}
+                    disabled={other('sso')}
+                    onClick={() => void signInWithSso()}
+                  >
+                    <AinaIcon name="login-2" />
+                    {busy === 'sso' ? text.signIn.ssoLeaving(sso.name) : text.signIn.sso(sso.name)}
+                  </Button>
+                ) : null}
+              </div>
             ) : null}
-            {methods.ssoOnly && sso ? <p className="notice-box">{text.signIn.ssoOnly(sso.name)}</p> : null}
-            <p className="auth-error" role="alert">
+            <p className="aina-error" role="alert">
               {error}
             </p>
+            {passkeyOffered || (!methods.password && sso) ? null : (
+              <p className="aina-hint">
+                {methods.passkey === false || support === 'insecure'
+                  ? text.signIn.passkeyInsecure
+                  : text.signIn.passkeyUnsupported}
+              </p>
+            )}
           </>
         )}
         <OneTimeLink />
@@ -226,26 +243,43 @@ export default function LoginPage() {
   )
 }
 
+/** For whoever runs this Aina and cannot get in, both ways it can have been installed. */
 function OneTimeLink() {
+  return (
+    <div className="login-help">
+      <Fold title={text.signIn.help.title}>
+        <p>{text.signIn.help.ask}</p>
+        <p>{text.signIn.help.run}</p>
+        <Command line={text.signIn.help.docker} />
+        <p className="aina-hint">{text.signIn.help.noDocker}</p>
+        <Command line={text.signIn.help.source} />
+        <p>{text.signIn.help.open}</p>
+        <p className="aina-hint">{text.signIn.help.firstRun}</p>
+      </Fold>
+    </div>
+  )
+}
+
+function Command({ line }: { line: string }) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const copied = state === 'copied'
   const copy = async () => {
-    setState((await copyText(text.login.command)) === 'copied' ? 'copied' : 'failed')
+    setState((await copyText(line)) === 'copied' ? 'copied' : 'failed')
     setTimeout(() => setState('idle'), 2000)
   }
   return (
-    <details className="login-help">
-      <summary>{text.signIn.linkTitle}</summary>
-      <p>{text.signIn.linkBody}</p>
+    <>
       <div className="login-command">
-        <code>{text.login.command}</code>
-        <IconButton small label={copied ? text.login.copied : text.login.copy} onClick={() => void copy()}>
-          {copied ? <Check /> : <Copy />}
+        <code>{line}</code>
+        <IconButton small label={copied ? text.signIn.help.copied : text.signIn.help.copy} onClick={() => void copy()}>
+          <AinaIcon name={copied ? 'check' : 'copy'} />
         </IconButton>
       </div>
-      {state === 'failed' ? <p role="alert">{text.agents.copyFailed}</p> : null}
-      <p>{text.signIn.linkOpen}</p>
-      <p className="muted">{text.login.firstRunBody}</p>
-    </details>
+      {state === 'failed' ? (
+        <p className="aina-error" role="alert">
+          {text.agents.copyFailed}
+        </p>
+      ) : null}
+    </>
   )
 }

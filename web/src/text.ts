@@ -78,20 +78,6 @@ export const text = {
     reload: '重新載入',
   },
 
-  login: {
-    title: '登入 Aina',
-    lead: 'Aina 用一次性的登入連結登入，不用密碼。',
-    expired: '登入已經失效，請重新登入。',
-    stepsTitle: '怎麼拿到登入連結',
-    stepCommand: '請管理員在執行 Aina 的電腦上，於專案資料夾執行這個指令（把 ann 換成你的帳號名稱）：',
-    command: 'bun run --cwd server login-link ann',
-    stepOpen: '打開它印出來的連結就會登入。連結 15 分鐘內有效，只能用一次。',
-    firstRunTitle: '第一次啟動？',
-    firstRunBody: '全新的 Aina 第一次啟動時，啟動紀錄裡會印出「建立第一個管理員」的連結。打開它建立帳號就會登入。',
-    copy: '複製指令',
-    copied: '已複製',
-  },
-
   sidebar: {
     label: '側邊欄',
     open: '打開側邊欄',
@@ -1379,6 +1365,7 @@ export const text = {
 
   signIn: {
     title: '登入 Aina',
+    expired: '登入已經失效，請重新登入。',
     username: '帳號名稱',
     password: '密碼',
     submit: '登入',
@@ -1393,14 +1380,22 @@ export const text = {
     sso: (name: string) => `用 ${name} 登入`,
     ssoLeaving: (name: string) => `正在前往 ${name}…`,
     ssoOnly: (name: string) => `這個 Aina 只允許用 ${name} 登入。`,
-    passkeyInsecure: '目前用 HTTP 連線，瀏覽器不允許 passkey。請用帳號密碼登入，或改用 HTTPS 網址。',
+    passkeyInsecure: '這個網址是 HTTP，瀏覽器不允許 passkey。請用帳號密碼登入，或改用 HTTPS 網址。',
     passkeyUnsupported: '這個瀏覽器版本不支援 passkey，請更新瀏覽器或用帳號密碼登入。',
     passkeyUnknown: '這把 passkey 已經不在 Aina 裡，可能被移除了。請用其他方式登入。',
     passkeyFailed: 'passkey 登入失敗，請再試一次',
-    linkTitle: '忘記密碼或沒有登入方式？',
-    linkBody:
-      '請管理員到「設定」的「帳號和邀請」產生重設連結給你。也可以請他在執行 Aina 的電腦上，於專案資料夾執行這個指令，產生一次性登入連結（把 ann 換成你的帳號名稱）：',
-    linkOpen: '打開印出來的連結，按「登入」就會登入。連結 15 分鐘內有效，只能用一次。',
+    help: {
+      title: '忘記密碼，或進不去？',
+      ask: '請管理員在「設定」的「帳號和邀請」產生重設連結給你。',
+      run: '你就是管理員的話，在執行 Aina 的電腦上，到放 compose.yaml 的資料夾執行這個指令。把 ann 換成你的帳號名稱：',
+      docker: 'docker compose exec aina bun server/src/cli.ts login-link ann',
+      noDocker: '不是用 Docker 裝的，在專案資料夾執行：',
+      source: 'bun run --cwd server login-link ann',
+      open: '打開印出來的連結，按「登入」。連結 15 分鐘內有效，只能用一次。',
+      firstRun: '剛裝好、還沒有帳號的話，啟動紀錄裡有「建立第一個管理員」的連結。',
+      copy: '複製指令',
+      copied: '已複製',
+    },
   },
 
   /** Why an SSO trip failed, by the code the server puts in the address. */
@@ -2048,7 +2043,7 @@ export const text = {
       gone: { title: '找不到這個申請', body: '它可能過期了、處理過了，或代碼打錯。請 AI 夥伴重新申請。' },
       late: {
         title: 'AI 夥伴沒有來連線',
-        body: '請它重新申請，並在確認時打開「更多」，選「已有的 AI 夥伴」，剛才的設定都還在。',
+        body: '請它重新申請，並在確認時打開「更多」，在「接到」選剛才那一個，設定都還在。',
       },
     },
     wants: ' 想連到你的 Aina',
@@ -2057,10 +2052,11 @@ export const text = {
     asked: (when: string, ip: string | null) => `${when}申請${ip ? `，來自 ${ip}` : ''}。`,
     connectAs: '接到',
     asNew: '新的 AI 夥伴',
-    asExisting: '已有的 AI 夥伴',
-    whichAgent: '哪一個 AI 夥伴',
-    keeps: '名稱和原本的設定不變。',
-    namesake: (name: string) => `你已經有一個「${name}」。換電腦或重新安裝的話，在「更多」選「已有的 AI 夥伴」。`,
+    /** For an agent of theirs that is connected again, from another computer say. */
+    carriesOn: (name: string) => `接到原本的「${name}」`,
+    keeps: '名稱和設定都不變。',
+    namesake: (name: string) => `你已經有一個「${name}」。換電腦或重新安裝的話，`,
+    useNamesake: '接到原本那一個',
     reach: '它可以改你所有的專案，私人的除外。',
     reachBrowser: '也能用你在 Aina 瀏覽器登入過的網站。',
     more: '更多',

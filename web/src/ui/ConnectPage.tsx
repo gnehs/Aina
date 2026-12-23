@@ -1,17 +1,16 @@
-import { Button, ButtonLink } from '@aina/ui'
+import { Button, ButtonLink, Field, Form, Input, Select } from '@aina/ui'
 import '../styles/auth.css'
-import '../styles/sharing.css'
 import '../styles/connect.css'
-import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
-import type { Input, Output } from '../api/contract'
+import type { Input as InputOf, Output } from '../api/contract'
 import { setConnectCode, useConnectCode } from '../state/connect'
 import { failureOf, reportFailure } from '../state/feedback'
 import { settingsPaths } from '../state/router'
 import { useWorkspace } from '../state/workspace'
 import { text } from '../text'
 import { absoluteTime, relativeTime } from './format'
-import { AgentAvatar, faceOf, StrangerAvatar } from './parts'
+import { AgentAvatar, Fold, faceOf, StrangerAvatar, Waiting } from './parts'
 import { expiryChoices } from './share/parts'
 
 type Connection = Output<'agents.open_connection'>
@@ -67,9 +66,7 @@ export default function ConnectPage() {
   if (found === null) {
     return (
       <Card>
-        <p className="muted" role="status" aria-busy="true">
-          {text.boot.loading}
-        </p>
+        <Waiting />
       </Card>
     )
   }
@@ -79,8 +76,10 @@ export default function ConnectPage() {
 
 function Card({ children }: { children: React.ReactNode }) {
   return (
-    <main className="login">
-      <div className="login-card connect-card">{children}</div>
+    <main className="entry">
+      <div className="entry-paper" data-page="connect">
+        {children}
+      </div>
     </main>
   )
 }
@@ -90,31 +89,26 @@ function Heading({ children }: { children: React.ReactNode }) {
   const ref = useRef<HTMLHeadingElement>(null)
   useEffect(() => ref.current?.focus(), [])
   return (
-    <h1 className="login-title connect-title" ref={ref} tabIndex={-1}>
+    <h1 className="entry-title" ref={ref} tabIndex={-1}>
       {children}
     </h1>
   )
 }
 
 function AskCode({ missing }: { missing: 'gone' | 'late' | null }) {
-  const id = useId()
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const typed = String(new FormData(e.currentTarget).get('code') ?? '').trim()
+  const submit = (form: FormData) => {
+    const typed = String(form.get('code') ?? '').trim()
     if (typed) setConnectCode(typed)
   }
   return (
     <Card>
+      <img className="entry-brand" src="/icon.png" alt="" width={40} height={40} />
       <Heading>{missing ? text.connect.missing[missing].title : text.connect.codeTitle}</Heading>
-      <p className="login-lead">{missing ? text.connect.missing[missing].body : text.connect.codeLead}</p>
-      <form className="aina-form auth-form" onSubmit={submit}>
-        <div className="aina-field">
-          <label className="aina-label" htmlFor={`${id}-code`}>
-            {text.connect.code}
-          </label>
-          <input
-            className="aina-input connect-code-input"
-            id={`${id}-code`}
+      <p className="entry-lead">{missing ? text.connect.missing[missing].body : text.connect.codeLead}</p>
+      <Form onSubmit={submit}>
+        <Field label={text.connect.code}>
+          <Input
+            className="connect-code-input"
             name="code"
             required
             maxLength={40}
@@ -124,14 +118,14 @@ function AskCode({ missing }: { missing: 'gone' | 'late' | null }) {
             spellCheck={false}
             placeholder="XXXX-XXXX"
           />
-        </div>
+        </Field>
         <Button type="submit" variant="primary" wide>
           {text.connect.codeSubmit}
         </Button>
-      </form>
-      <a className="connect-link" href="/">
+      </Form>
+      <ButtonLink href="/" variant="ghost" wide>
         {text.connect.open}
-      </a>
+      </ButtonLink>
     </Card>
   )
 }
@@ -158,35 +152,33 @@ function Decide({
   onDecided: (c: Connection) => void
   reload: () => Promise<boolean>
 }) {
-  const id = useId()
   const me = useWorkspace((s) => s.me)
   const [agents, setAgents] = useState<readonly Agent[]>([])
-  const [existing, setExisting] = useState(false)
+  /** The agent of theirs this one carries on as; null for a new one. */
   const [agentId, setAgentId] = useState<Agent['id'] | null>(null)
   const [name, setName] = useState(asked.name)
   const [days, setDays] = useState(0)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<'connect' | 'refuse' | null>(null)
 
   useEffect(() => {
     api.call('agents.list', {}).then((r) => setAgents(r.agents), reportFailure)
   }, [])
 
   const namesake = agents.find((a) => sameName(a.name, name))
-  const chosen = existing ? (agents.find((a) => a.id === agentId) ?? namesake ?? agents[0]) : undefined
+  const chosen = agents.find((a) => a.id === agentId)
 
-  const decide = async (work: () => Promise<Connection>) => {
-    setBusy(true)
+  const decide = async (what: typeof busy, work: () => Promise<Connection>) => {
+    setBusy(what)
     try {
       onDecided(await work())
     } catch (error) {
       if (failureOf(error).code !== 'not_found' || (await reload())) reportFailure(error)
-      setBusy(false)
+      setBusy(null)
     }
   }
-  const connect = (e: FormEvent) => {
-    e.preventDefault()
-    const agent: Input<'agents.approve_connection'>['agent'] = chosen ? { agentId: chosen.id } : { name }
-    void decide(() =>
+  const connect = () => {
+    const agent: InputOf<'agents.approve_connection'>['agent'] = chosen ? { agentId: chosen.id } : { name }
+    return decide('connect', () =>
       api.call('agents.approve_connection', {
         code: asked.code,
         agent,
@@ -194,7 +186,7 @@ function Decide({
       }),
     )
   }
-  const refuse = () => void decide(() => api.call('agents.refuse_connection', { code: asked.code }))
+  const refuse = () => void decide('refuse', () => api.call('agents.refuse_connection', { code: asked.code }))
 
   return (
     <Card>
@@ -204,8 +196,7 @@ function Decide({
         {text.connect.wants}
       </Heading>
       <div className="connect-code">
-        <span className="aina-label">{text.connect.code}</span>
-        <output>{asked.code}</output>
+        <output aria-label={text.connect.code}>{asked.code}</output>
         <p>{text.connect.compare}</p>
       </div>
       <p className="aina-hint">
@@ -213,48 +204,33 @@ function Decide({
         {text.connect.asked(relativeTime(asked.requestedAt), asked.ip)}
       </p>
 
-      <form className="aina-form connect-form" onSubmit={connect}>
+      <Form onSubmit={connect}>
         {chosen ? (
-          <div className="aina-field">
-            <label className="aina-label" htmlFor={`${id}-agent`}>
-              {text.connect.whichAgent}
-            </label>
-            <select
-              className="aina-input aina-select select"
-              id={`${id}-agent`}
-              value={chosen.id}
-              aria-describedby={`${id}-keeps`}
-              onChange={(e) => setAgentId(agents.find((a) => a.id === e.currentTarget.value)?.id ?? null)}
-            >
-              {agents.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {text.agents.label(a.name, a.system)}
-                </option>
-              ))}
-            </select>
-            <small className="aina-hint" id={`${id}-keeps`}>
-              {text.connect.keeps}
-            </small>
-          </div>
+          <p className="connect-as">
+            <AgentAvatar agent={{ ...chosen, owner: me ? faceOf(me) : { id: '', name: '' } }} size={32} beside />
+            <span>
+              {text.connect.carriesOn(chosen.name)}
+              <small className="aina-hint">{text.connect.keeps}</small>
+            </span>
+          </p>
         ) : (
-          <div className="aina-field">
-            <label className="aina-label" htmlFor={`${id}-name`}>
-              {text.agents.name}
-            </label>
-            <input
-              className="aina-input"
-              id={`${id}-name`}
-              value={name}
-              onChange={(e) => setName(e.currentTarget.value)}
-              required
-              maxLength={64}
-              autoComplete="off"
-              aria-describedby={namesake ? `${id}-namesake` : undefined}
-            />
+          <div className="connect-new">
+            <Field label={text.agents.name}>
+              <Input
+                value={name}
+                onChange={(e) => setName(e.currentTarget.value)}
+                required
+                maxLength={64}
+                autoComplete="off"
+              />
+            </Field>
             {namesake ? (
-              <small className="aina-hint" id={`${id}-namesake`}>
+              <p className="aina-hint" role="status">
                 {text.connect.namesake(namesake.name)}
-              </small>
+                <button type="button" className="connect-same" onClick={() => setAgentId(namesake.id)}>
+                  {text.connect.useNamesake}
+                </button>
+              </p>
             ) : null}
           </div>
         )}
@@ -264,52 +240,45 @@ function Decide({
           {chosen?.canBrowse === false ? null : text.connect.reachBrowser}
         </p>
 
-        <details className="agent-more">
-          <summary>{text.connect.more}</summary>
+        <Fold title={text.connect.more}>
           <div className="connect-more">
             {agents.length > 0 ? (
-              <fieldset className="connect-group">
-                <legend className="aina-label">{text.connect.connectAs}</legend>
-                <label className="check-row">
-                  <input type="radio" name={`${id}-as`} checked={!existing} onChange={() => setExisting(false)} />
-                  <span>{text.connect.asNew}</span>
-                </label>
-                <label className="check-row">
-                  <input type="radio" name={`${id}-as`} checked={existing} onChange={() => setExisting(true)} />
-                  <span>{text.connect.asExisting}</span>
-                </label>
-              </fieldset>
+              <Field label={text.connect.connectAs}>
+                <Select
+                  value={agentId ?? ''}
+                  onChange={(e) => setAgentId(agents.find((a) => a.id === e.currentTarget.value)?.id ?? null)}
+                >
+                  <option value="">{text.connect.asNew}</option>
+                  {agents.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {text.agents.label(a.name, a.system)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
             ) : null}
-            <div className="aina-field">
-              <label className="aina-label" htmlFor={`${id}-expiry`}>
-                {text.agents.expiry}
-              </label>
-              <select
-                className="aina-input aina-select select"
-                id={`${id}-expiry`}
-                value={days}
-                onChange={(e) => setDays(Number(e.currentTarget.value))}
-              >
+            <Field label={text.agents.expiry}>
+              <Select value={days} onChange={(e) => setDays(Number(e.currentTarget.value))}>
                 {expiryChoices.map((d) => (
                   <option key={d ?? 0} value={d ?? 0}>
                     {d ? text.agents.expiryDays(d) : text.agents.expiryNever}
                   </option>
                 ))}
-              </select>
-            </div>
+              </Select>
+            </Field>
           </div>
-        </details>
+        </Fold>
 
         <div className="connect-actions">
-          <Button type="submit" variant="primary" disabled={busy}>
+          <Button type="submit" variant="primary" wide busy={busy === 'connect'} disabled={busy === 'refuse'}>
             {text.connect.connect}
           </Button>
-          <Button disabled={busy} onClick={refuse}>
+          <Button wide busy={busy === 'refuse'} disabled={busy === 'connect'} onClick={refuse}>
             {text.connect.notMine}
           </Button>
         </div>
         <p className="aina-hint">{text.connect.asWhom(me?.displayName ?? '', absoluteTime(asked.expiresAt))}</p>
-      </form>
+      </Form>
     </Card>
   )
 }
@@ -323,12 +292,18 @@ function Decided({ found }: { found: Connection }) {
         {found.stage === 'refused' ? null : <AgentLabel name={found.name} system={found.system} />}
         {title}
       </Heading>
-      <p className="login-lead" role="status">
+      <p className="entry-lead" role="status">
         {body}
       </p>
       <div className="connect-actions">
-        {found.stage === 'refused' ? null : <ButtonLink href={settingsPaths.agents}>{text.connect.manage}</ButtonLink>}
-        <ButtonLink href="/">{text.connect.open}</ButtonLink>
+        <ButtonLink href="/" wide>
+          {text.connect.open}
+        </ButtonLink>
+        {found.stage === 'refused' ? null : (
+          <ButtonLink href={settingsPaths.agents} wide>
+            {text.connect.manage}
+          </ButtonLink>
+        )}
       </div>
     </Card>
   )

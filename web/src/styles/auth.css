@@ -1,15 +1,78 @@
-/* Login and settings. Every color is opaque, mixed against its surface. */
+/* The pages before there is a workspace: logging in, and deciding on an agent (connect.css). The server's own
+   pages for the same moments say this again in adapters/pages.ts. */
 
-.auth-form {
-  gap: 14px;
+.entry {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: 32px 24px;
+  background: var(--aina-paper-side);
+
+  @media (max-width: 480px) {
+    place-items: start stretch;
+    padding: 0;
+    background: var(--aina-paper);
+  }
 }
 
-.login-loading {
-  justify-self: center;
+.entry-paper {
+  display: grid;
+  text-wrap: pretty;
+  gap: 18px;
+  width: min(400px, 100%);
+  padding: 36px 32px 28px;
+  border-radius: var(--aina-radius-xl);
+  background: var(--aina-paper);
+  box-shadow: 0 0 0 1px var(--aina-line);
+
+  @media (max-width: 480px) {
+    width: 100%;
+    padding: max(28px, env(safe-area-inset-top)) 20px max(28px, env(safe-area-inset-bottom));
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  & > .aina-error:empty {
+    display: none;
+  }
+}
+
+.entry-title {
+  margin-top: -2px;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+
+  &:focus {
+    outline: none;
+  }
+
+  & + .entry-lead {
+    margin-top: -10px;
+  }
+}
+
+.entry-lead {
   font-size: 14px;
+  color: var(--aina-ink-muted);
 }
 
-.auth-divider {
+/* The page's one thing to do, so its fields and buttons are a little taller than elsewhere. */
+.entry-paper :is(.aina-input, .aina-button[data-wide]) {
+  min-height: 42px;
+
+  @media (pointer: coarse) {
+    min-height: 44px;
+  }
+}
+
+.entry-ways {
+  display: grid;
+  gap: 10px;
+}
+
+.entry-or {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -24,12 +87,29 @@
   }
 }
 
-.auth-error {
+.login-help {
+  margin-bottom: -10px;
   font-size: 14px;
-  color: var(--aina-danger);
 
-  &:empty {
-    display: none;
+  & > details > :not(summary) {
+    margin-bottom: 12px;
+  }
+}
+
+.login-command {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 12px;
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper-side);
+
+  & code {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
   }
 }
 
@@ -43,25 +123,6 @@
   &.warn {
     background: color-mix(in oklab, var(--aina-warning) 12%, var(--aina-paper));
     color: color-mix(in oklab, var(--aina-warning) 80%, var(--aina-ink));
-  }
-}
-
-.login-help {
-  display: grid;
-  gap: 8px;
-  padding-top: 12px;
-  border-top: 1px solid var(--aina-line);
-  font-size: 14px;
-  color: var(--aina-ink-muted);
-
-  & > summary {
-    cursor: pointer;
-    color: var(--aina-ink);
-    font-weight: 500;
-  }
-
-  &[open] > summary {
-    margin-bottom: 4px;
   }
 }
 

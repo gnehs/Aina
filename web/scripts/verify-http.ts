@@ -223,15 +223,15 @@ try {
     await p.getByText('瀏覽器不允許 passkey。請用帳號密碼登入').waitFor()
     assert((await p.getByRole('button', { name: /passkey/ }).count()) === 0, 'offers a passkey')
     await p.locator('.login-help summary').click()
-    const command = await p.locator('.login-command code').innerText()
+    const command = await p.locator('.login-command code').first().innerText()
     await copies(
       '登入頁的指令',
-      () => p.locator('.login-command button').click(),
+      () => p.locator('.login-command button').first().click(),
       () => p.getByRole('button', { name: '已複製' }).waitFor({ timeout: 1500 }),
       (s) => s === command,
     )
     await refuseCopies(p, true)
-    await p.locator('.login-command button').click()
+    await p.locator('.login-command button').first().click()
     await p.getByRole('alert').getByText('複製失敗，請手動選取').waitFor()
     await shot(p, 'login')
     await p.getByLabel('帳號名稱').fill(MING.username)

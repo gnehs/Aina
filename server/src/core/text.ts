@@ -1,7 +1,10 @@
 import type { RunProblem } from './automation'
 
 const settingsCommand = 'bun run --cwd server settings'
-const settingsInDocker = 'docker compose exec aina bun server/src/cli.ts settings'
+const inDocker = 'docker compose exec aina bun server/src/cli.ts'
+const settingsInDocker = `${inDocker} settings`
+/** Docker first: that is how the guide installs Aina. */
+const usageOf = (command: string) => `用法：${inDocker} ${command}\n不是用 Docker 裝的：bun run --cwd server ${command}`
 
 /** Every user-facing string, in Taiwanese Traditional Chinese. Code and log identifiers stay in English. */
 const broughtBy = (via: string | null) => (via ? `（${via} 用到的）` : ' ')
@@ -188,12 +191,14 @@ export const text = {
   },
   auth: {
     unknownDevice: '未知裝置',
+    linkInvalidTitle: '這個連結不能用',
     linkInvalid: '這個連結無效、已經用過或已過期。請重新產生一個。',
     pageTitle: 'Aina',
     setupTitle: '建立第一個管理員',
-    setupIntro: '這是全新的 Aina。建立第一個帳號，它會是管理員。',
+    setupIntro: '這是全新的 Aina。這個帳號是管理員，之後可以邀請其他人。',
+    setupNext: '進去後記得在「設定」加上密碼或 passkey，下次才登得進來。',
     usernameLabel: '帳號名稱',
-    usernameHint: '登入用，小寫英文字母、數字和 . _ -，2 到 32 個字元',
+    usernameHint: '登入用。小寫英文字母、數字和 . _ -，2 到 32 個字元',
     displayNameLabel: '顯示名稱',
     setupSubmit: '建立並登入',
     usernameInvalid: '帳號名稱只能用小寫英文字母、數字和 . _ -，2 到 32 個字元，開頭是字母或數字',
@@ -212,9 +217,9 @@ export const text = {
     loginConfirmWhy: '要按一下才登入，是為了避免聊天軟體預覽網址時把連結用掉。',
     loginConfirmSubmit: '登入',
     inviteTitle: '加入 Aina',
-    inviteIntro: '你受邀加入這個 Aina。填好資料，選一種登入方式建立帳號。之後可以在「設定」的「登入方式」再加另一種。',
+    inviteIntro: '填好名字，選一種登入方式。另一種之後可以在「設定」加。',
     inviteAdmin: '這個邀請會讓你成為管理員。',
-    hostNotice: '先說清楚：能登入這台主機的人，技術上讀得到 Aina 裡所有的資料，因為資料沒有對主機擁有者加密。',
+    hostNotice: '能登入這台主機的人，技術上讀得到 Aina 裡所有的資料。資料沒有對主機的擁有者加密。',
     usernameFixed: '帳號名稱由管理員指定，不能更改',
     passwordLabel: '密碼',
     newPasswordHint: (min: number) => `至少 ${min} 個字元，不要求大小寫和符號`,
@@ -222,7 +227,8 @@ export const text = {
     createWithPasskey: '用 passkey 建立帳號',
     or: '或',
     noWayIn: '這個 Aina 關閉了密碼登入，而這個網址不能用 passkey。請用 HTTPS 或 localhost 的網址開啟這個連結',
-    passkeyHttpNote: '目前用 HTTP 連線，瀏覽器不允許 passkey，只能設密碼。改用 HTTPS 或 localhost 連線就能用 passkey。',
+    passkeyHttpNote:
+      '這個網址是 HTTP，瀏覽器不允許 passkey，只能設密碼。改用 HTTPS 或 localhost 的網址就能用 passkey。',
     resetTitle: '重設登入方式',
     resetIntro: (name: string) => `替「${name}」設定新的登入方式。完成後，所有裝置上原本的登入都會失效。`,
     resetWithPassword: '設定新密碼並登入',
@@ -343,7 +349,7 @@ export const text = {
       `找不到主金鑰 ${path}（AINA_MASTER_KEY_FILE）。請確認檔案掛進來了，或拿掉這個設定`,
     secretsUnreadable: (names: readonly string[]) =>
       `主金鑰換過了，這些設定解不開，要重新填：${names.join('、')}。如果不是故意換的，請把原本的 master.key 放回去再重新啟動`,
-    usage: (commands: string) => `用法：bun run --cwd server <指令> [參數]\n指令：${commands}`,
+    usage: (commands: string) => `${usageOf('<指令> [參數]')}\n指令：${commands}`,
     npmInProduction: 'AINA_NPM_REGISTRY 只給測試用，正式執行時不能設。把它拿掉再啟動',
     badNpm: 'AINA_NPM_REGISTRY 只給測試用，只能是這台電腦上的位址，例如 http://localhost:4873',
     missingOidcClientId: '設了 AINA_OIDC_ISSUER，也要設 AINA_OIDC_CLIENT_ID',
@@ -351,7 +357,7 @@ export const text = {
       `身分服務的網址是 HTTP（${issuer}）。中間經過的網路可以冒充身分服務，讓任何人登入任何帳號。請改用 HTTPS。`,
     ssoFailed: (name: string, why: string) => `SSO（${name}）沒有完成：${why}`,
     unknownCommand: (name: string) => `沒有「${name}」這個指令`,
-    loginLinkUsage: '用法：bun run --cwd server login-link <帳號名稱>',
+    loginLinkUsage: usageOf('login-link <帳號名稱>'),
     loginLinkFor: (username: string, minutes: number) =>
       `給 ${username} 的一次性登入連結，${minutes} 分鐘內有效，只能用一次：`,
     noSuchUser: (username: string) => `找不到啟用中的帳號「${username}」`,
@@ -361,7 +367,7 @@ export const text = {
     pendingMigrations: '資料庫需要升級。請先用新版本啟動一次伺服器，再執行這個指令',
     lostRestorePoints: (project: string, lost: number) => `專案 ${project}：${lost} 個還原點找不到內容，已從清單移除`,
     scheduleFailed: (project: string) => `專案 ${project} 的自動還原點排程失敗：`,
-    resetLinkUsage: '用法：bun run --cwd server reset-link <帳號名稱>',
+    resetLinkUsage: usageOf('reset-link <帳號名稱>'),
     resetLinkFor: (username: string, hours: number) =>
       `給 ${username} 的一次性重設連結，${hours} 小時內有效，只能用一次。打開後可以設新密碼或新 passkey，原本的登入全部失效：`,
     localOnly: (port: number) =>

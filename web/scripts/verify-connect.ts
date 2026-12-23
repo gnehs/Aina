@@ -133,7 +133,7 @@ async function checkLooks(page: Page): Promise<void> {
   const problems = await page.evaluate(() => {
     const out: string[] = []
     if (document.documentElement.scrollWidth > window.innerWidth + 1) out.push('scrolls sideways')
-    for (const el of document.querySelectorAll('.connect-card *')) {
+    for (const el of document.querySelectorAll('.entry-paper *')) {
       const r = el.getBoundingClientRect()
       if (r.width && r.right > window.innerWidth + 1) out.push(`${el.tagName}.${el.className} overflows`)
     }
@@ -410,7 +410,7 @@ try {
 
   const second = agentWith(prompt, 'new-laptop', 'zsh')
   let secondSecret = ''
-  await step('換電腦，在「更多」接到已有的 AI 夥伴；關掉的瀏覽器還是關的', async () => {
+  await step('換電腦，一步接到原本的 AI 夥伴；關掉的瀏覽器還是關的', async () => {
     const [had] = (await call<{ agents: { id: string; name: string }[] }>(ann, 'agents.list', {})).agents
     assert(had, 'the agent is listed')
     const off = { agentId: had.id, name: had.name, canCreateProjects: true, canBrowse: false }
@@ -421,9 +421,11 @@ try {
     await ann.goto(asked.link)
     await heading(ann).filter({ hasText: '絲揪 on Claude Code 想連到你的 Aina' }).waitFor()
     await ann.getByText('你已經有一個「絲揪」').waitFor()
+    await ann.getByRole('button', { name: '接到原本那一個' }).click()
+    await ann.getByText('接到原本的「絲揪」').waitFor()
+    await ann.getByText('名稱和設定都不變').waitFor()
     await ann.getByText('更多', { exact: true }).click()
-    await ann.getByRole('radio', { name: '已有的 AI 夥伴' }).check()
-    await ann.getByText('名稱和原本的設定不變').waitFor()
+    assert((await ann.getByLabel('接到').inputValue()) === had.id, 'the list says which one too')
     assert((await ann.getByText('瀏覽器登入過的網站').count()) === 0, 'it says nothing of a browser that is off')
     await shot(ann, 'existing', true)
     const waiting = second.step('wait')
@@ -490,7 +492,7 @@ try {
     await phone.context().addCookies(await ann.context().cookies())
     await phone.goto(asked.link)
     await heading(phone).filter({ hasText: name }).waitFor()
-    assert((await phone.locator('.connect-card img').count()) === 0, 'the name is text')
+    assert((await phone.locator('.entry-paper img').count()) === 0, 'the name is text')
     await phone.getByText('更多', { exact: true }).click()
     await checkLooks(phone)
     await shot(phone, 'confirm-mobile-dark', true)
