@@ -38,7 +38,7 @@ if (process.env.AINA_TERMINAL_TEST && !able) throw new Error('AINA_TERMINAL_TEST
 const [A, B, C, D] = [idOf(1), idOf(2), idOf(3), idOf(4)]
 const strip = (s: string) => Bun.stripANSI(s).replaceAll('\r', '')
 
-async function started(over: Partial<HostConfig> = {}) {
+async function started(over: Partial<HostConfig> = {}, before: (workspaces: string) => void = () => undefined) {
   const dir = realpathSync(mkdtempSync(join(process.env.AINA_TERMINAL_TEST ?? tmpdir(), 'aina-terminal-test-')))
   // Passed through by the projects' users, as /data is.
   if (!mac) chmodSync(dir, 0o711)
@@ -55,6 +55,7 @@ async function started(over: Partial<HostConfig> = {}) {
     minFreeMb: 1,
     ...over,
   }
+  before(config.workspaces)
   const places = { ...config, processes: config.limits.processes, log: console.error }
   const host = await startHost(config, mac ? createMacos(places) : createLinux(places))
   const events: TerminalEvent[] = []
@@ -946,6 +947,58 @@ describe.skipIf(!able || mac)('Linux', () => {
     expect((await t.link.ask('keep', { projects: [A] })).value.deleted).toBe(1)
     await sh(C, 'true')
     expect(uidOf(t, C)).toBe(last + 1)
+    await t.stop()
+  })
+
+  // The number aina has, then those of the folders of A and B as they are found. null: not there yet.
+  test.each([
+    ['after PUID was one of theirs, and everything was given to it', 99, 20_000, 20_000],
+    ['with aina itself started as one of theirs (--user)', 20_000, 20_000, 20_001],
+    ['with aina as the very first of theirs, and no project yet', 20_000, null, null],
+    ['after a backup was put back as files of aina', 1000, 1000, 1000],
+    ['after a backup was put back in which both have the same number', 1000, 20_007, 20_007],
+    ['with aina as a number above all of theirs', 1_000_000, 1_000_000, 1_000_000],
+  ] as const)('two projects are never one user, nor is one of them aina: %s', async (_, aina, ofA, ofB) => {
+    const t = await started({}, (workspaces) => {
+      mkdirSync(workspaces)
+      for (const [project, uid] of [[A, ofA] as const, [B, ofB] as const]) {
+        if (uid === null) continue
+        const home = join(workspaces, project)
+        mkdirSync(join(home, 'in'), { recursive: true })
+        writeFileSync(join(home, 'in/old.txt'), `old of ${project}`)
+        for (const path of ['', 'in', 'in/old.txt']) {
+          chownSync(join(home, path), uid, uid)
+          chmodSync(join(home, path), path.endsWith('txt') ? 0o600 : 0o700)
+        }
+      }
+      chownSync(workspaces, aina, aina)
+    })
+    const { sh } = toolsFor(t.link)
+    // Also before anyone uses the second: nothing would have looked at its folder yet.
+    const other = join(t.config.workspaces, B)
+    if (ofB !== null) expect((await sh(A, `cat ${other}/in/old.txt`)).code).not.toBe(0)
+    for (const [me, them] of [[A, B] as const, [B, A] as const]) {
+      const mine = await sh(
+        me,
+        `echo mine > new.txt; echo x >> ${ofA === null ? 'new' : 'in/old'}.txt && echo ok; id -u`,
+      )
+      expect(mine.out).toMatch(/^ok\n2\d{4}$/)
+      const theirs = await sh(them, `cat ${join(t.config.workspaces, me)}/new.txt; ls ${join(t.config.workspaces, me)}`)
+      expect(theirs.out).not.toContain('mine')
+      expect(theirs.code).not.toBe(0)
+    }
+    expect(new Set([aina, uidOf(t, A), uidOf(t, B)]).size).toBe(3)
+    await t.stop()
+  })
+
+  test('a project keeps its number when nothing is wrong with it', async () => {
+    const t = await started({}, (workspaces) => {
+      mkdirSync(join(workspaces, A), { recursive: true })
+      chownSync(join(workspaces, A), 20_005, 20_005)
+    })
+    await toolsFor(t.link).sh(A, 'true')
+    await toolsFor(t.link).sh(B, 'true')
+    expect([uidOf(t, A), uidOf(t, B)]).toEqual([20_005, 20_006])
     await t.stop()
   })
 
