@@ -11,13 +11,6 @@
   &:focus {
     outline: none;
   }
-
-  /* The app's primary button keeps its color when disabled; here it has to look unavailable. */
-  & .aina-button[data-variant="primary"]:disabled {
-    border-color: var(--aina-line-strong);
-    background: var(--aina-paper);
-    color: var(--aina-ink-subtle);
-  }
 }
 
 .import-form {
@@ -28,8 +21,9 @@
 }
 
 .import-head {
-  padding: 18px 22px 12px;
-  border-bottom: 1px solid var(--aina-line);
+  display: grid;
+  gap: 4px;
+  padding: 20px 24px 14px;
   overflow-wrap: anywhere;
 }
 
@@ -38,11 +32,11 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 16px 22px 20px;
+  padding: 4px 24px 24px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  gap: 18px;
+  gap: 20px;
 }
 
 .import-foot {
@@ -51,7 +45,7 @@
   justify-content: flex-end;
   align-items: center;
   gap: 8px;
-  padding: 12px 22px max(12px, env(safe-area-inset-bottom));
+  padding: 14px 24px max(14px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--aina-line);
 
   & > p {
@@ -88,7 +82,6 @@
   padding: 0;
 }
 
-.import-segmented,
 .import-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -96,6 +89,15 @@
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+/* One of a few, as the scales of a timeline are. */
+.import-segmented {
+  display: flex;
+  justify-self: start;
+  padding: 2px;
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper-side);
 }
 
 .import-segmented label,
@@ -108,22 +110,36 @@
 }
 
 .import-segmented label {
-  min-height: 34px;
-  padding: 0 12px;
-  border: 1px solid var(--aina-line-strong);
+  position: relative;
+  padding: 0 14px;
   border-radius: var(--aina-radius-s);
+  color: var(--aina-ink-muted);
   font-size: 14px;
   cursor: pointer;
 
+  & input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
   &:has(:checked) {
-    border-color: var(--aina-accent);
-    background: var(--aina-accent-soft);
+    background: var(--aina-paper-raised);
+    box-shadow: 0 0 0 1px var(--aina-line);
+    color: var(--aina-ink);
+    font-weight: 600;
+  }
+  &:has(:focus-visible) {
+    outline: 2px solid var(--aina-accent);
+    outline-offset: 1px;
   }
 }
 
 .import-tabs .aina-button[aria-pressed="true"] {
-  border-color: var(--aina-accent);
-  background: var(--aina-accent-soft);
+  border-color: var(--aina-line-strong);
+  background: var(--aina-on, var(--aina-paper-side));
+  font-weight: 600;
 }
 
 /* Each worksheet with its box, side by side; the legend keeps a line to itself. */
@@ -249,7 +265,7 @@
     top: 0;
     z-index: 1;
     padding: 6px 8px;
-    background: var(--aina-paper);
+    background: var(--aina-paper-raised);
     font-weight: 400;
     vertical-align: top;
   }
@@ -408,11 +424,11 @@
 
   .import-head,
   .import-body {
-    padding-inline: 16px;
+    padding-inline: 20px;
   }
 
   .import-foot {
-    padding-inline: 16px;
+    padding-inline: 20px;
 
     & > p {
       flex-basis: 100%;

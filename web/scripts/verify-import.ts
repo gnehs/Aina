@@ -253,7 +253,7 @@ try {
     same('order', await topTitles(), ['出發前', '行程', '回來後'])
   })
 
-  await step(page, '從「匯入檔案…」匯入 Big5 CSV，改欄名、型態，少匯一欄', async () => {
+  await step(page, '從「匯入檔案…」匯入 Big5 CSV，改欄名、類型，少匯一欄', async () => {
     await page.goto(`${BASE}/p/${projectId}`)
     await chooseFile(async () => {
       await page.getByRole('main').getByRole('button', { name: '新增', exact: true }).click()
@@ -264,7 +264,7 @@ try {
     same('the encoding found', await dialog.getByRole('combobox', { name: '文字編碼' }).inputValue(), 'big5')
     await name.fill('客戶')
     await name.press('Enter')
-    await dialog.getByRole('combobox', { name: '「金額」的型態' }).selectOption('text')
+    await dialog.getByRole('combobox', { name: '「金額」的類型' }).selectOption('text')
     await dialog.getByRole('checkbox', { name: '匯入「郵遞區號」這一欄' }).uncheck()
     await dialog.getByText('沒有匯入的欄').waitFor()
     assert(await dialog.getByRole('cell', { name: '王小明' }).isVisible(), 'the first rows are shown')
