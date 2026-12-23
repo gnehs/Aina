@@ -619,6 +619,36 @@ test('the history says who opened it to whom, to people only, and never the link
   }
 })
 
+test('Aina moved on the settings page takes its apps along: every address they are given, and what holds them in', async () => {
+  const { settings } = s.world.aina
+  const by = { userId: ann.id, name: '擁有者安安' }
+  const move = (to: string | null) => settings.save(new Map([['origins', to]]), by, new Date().toISOString())
+  await open('link')
+  const before = await app()
+  const to = 'https://moved.example'
+  try {
+    move(`${to},${s.site}`)
+    const after = await app()
+    const moved = (url: string | null | undefined) => url?.replace(s.site, to)
+    expect(after.live?.url).toBe(moved(before.live?.url) ?? '')
+    expect(after.access.link).toBe(moved(before.access.link) ?? '')
+    expect(after.versions.map((v) => v.previewUrl)).toEqual(before.versions.map((v) => moved(v.previewUrl) ?? ''))
+
+    s.advance(10_000)
+    const opened = await s.fetch(after.access.link ?? '', { headers: says.framing })
+    expect(opened.status).toBe(200)
+    expect(opened.headers.get('content-security-policy')).toContain(`${to}/app/`)
+    expect(opened.headers.get('content-security-policy')).not.toContain(s.site)
+    const frames = (await s.fetch(`${to}/healthz`)).headers.get('content-security-policy')
+    expect(frames).toContain(`frame-src ${to}/app/ `)
+
+    move(s.site)
+    expect((await s.fetch(after.access.link ?? '', { headers: says.framing })).status).toBe(403)
+  } finally {
+    move(null)
+  }
+})
+
 function fail(why: string): never {
   throw new Error(why)
 }
