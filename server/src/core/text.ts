@@ -1077,7 +1077,6 @@ export const text = {
       optionColors: '單選、多選的選項顏色',
       oldDate: '1900 年 3 月以前的日期，寫成文字',
       separatorInOption: '名稱裡有分隔符號的多個項目，再匯入會被拆開',
-      webImage: '外部網址的圖片沒有下載，只留連結',
       missingImage: '檔案庫裡已經找不到的圖片',
       tooManyImages: '超過大小上限而沒有放進去的圖片',
       imageType: 'Word 放不下的圖片格式',

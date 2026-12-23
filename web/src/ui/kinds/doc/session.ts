@@ -262,7 +262,7 @@ export class DocSession {
       const missing = fresh.length ? await this.link.missingPictures(fresh) : new Set<string>()
       if (this.surface.composing()) return this.saveIn(QUIET_MS)
       let doc = this.surface.read()
-      const kept = droppedPictures(linkedExternal(doc, served), missing)
+      const kept = droppedPictures(linkedExternal(doc), missing)
       if (kept !== doc) {
         this.surface.write(kept)
         doc = this.surface.read()

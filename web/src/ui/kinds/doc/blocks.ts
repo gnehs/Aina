@@ -272,12 +272,11 @@ function pictured(doc: readonly Block[], take: (url: string) => { href: string |
 
 /**
  * A picture pasted from another site becomes a link to it, or goes when there is nothing to link to: a doc
- * shows pictures of the library only, and the server refuses any other. One the server already holds
- * (`served`, from before that was so) stays.
+ * shows pictures of the library only, and the server refuses any other.
  */
-export const linkedExternal = (doc: readonly Block[], served: ReadonlySet<string>): readonly Block[] =>
+export const linkedExternal = (doc: readonly Block[]): readonly Block[] =>
   pictured(doc, (url) => {
-    if (parseStoredImage(url) || served.has(url)) return null
+    if (parseStoredImage(url)) return null
     const web = /^https?:\/\/\S+$/i.test(url) && url.length <= 2000 && !url.includes('\\')
     return { href: web ? url : null }
   })
