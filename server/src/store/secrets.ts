@@ -1,4 +1,4 @@
-import type { AgentId, ProjectId, SecretId, UserId } from '../core/ids'
+import type { ProjectId, SecretId, UserId } from '../core/ids'
 import type { ProjectRows } from './belongings'
 import type { Db } from './sqlite'
 
@@ -26,7 +26,6 @@ export type SecretUse = {
   readonly method: string
   readonly result: string
 }
-export type AgentWake = { readonly url: string; readonly sealed: string | null }
 
 type Row = {
   id: SecretId
@@ -54,7 +53,7 @@ const toSecret = (r: Row): SecretRow => ({
   updatedAt: r.updated_at,
 })
 
-/** The part of aina.db for what store/vault.ts sealed for sending: secrets, and how to wake each agent. */
+/** The part of aina.db for what store/vault.ts sealed for sending: secrets. */
 export function createSecretTables(db: Db) {
   const ofOwner = (o: SecretOwner) =>
     'user' in o ? (['user_id', o.user] as const) : (['project_id', o.project] as const)
@@ -102,18 +101,6 @@ export function createSecretTables(db: Db) {
            (SELECT id FROM secret_uses WHERE secret_id = ? ORDER BY id DESC LIMIT 1 OFFSET ${usesKept})`,
         [id, id],
       )
-    },
-
-    wake: (agent: AgentId): AgentWake | null =>
-      db.get<AgentWake>('SELECT url, sealed FROM agent_wakes WHERE agent_id = ?', [agent]),
-    setWake(agent: AgentId, w: AgentWake | null, at: string): void {
-      if (!w) db.run('DELETE FROM agent_wakes WHERE agent_id = ?', [agent])
-      else
-        db.run(
-          `INSERT INTO agent_wakes (agent_id, url, sealed, updated_at) VALUES (?, ?, ?, ?)
-           ON CONFLICT (agent_id) DO UPDATE SET url = excluded.url, sealed = excluded.sealed, updated_at = excluded.updated_at`,
-          [agent, w.url, w.sealed, at],
-        )
     },
   }
 }

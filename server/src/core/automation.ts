@@ -3,19 +3,17 @@ import type { AgentId, SecretId, UserId } from './ids'
 export const callMethods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'] as const
 export type CallMethod = (typeof callMethods)[number]
 
-/** What a trigger does. */
-export type TriggerAction =
-  | { readonly kind: 'wake'; readonly agentId: AgentId; readonly message: string }
-  | {
-      readonly kind: 'call'
-      readonly method: CallMethod
-      readonly url: string
-      readonly headers: Readonly<Record<string, string>>
-      readonly body: string | null
-      /** Sends what a webhook received instead of `body`. */
-      readonly forward: boolean
-      readonly secretId: SecretId | null
-    }
+/** What a trigger does. Stored as JSON with its `kind`, so another kind needs no change of structure. */
+export type TriggerAction = {
+  readonly kind: 'call'
+  readonly method: CallMethod
+  readonly url: string
+  readonly headers: Readonly<Record<string, string>>
+  readonly body: string | null
+  /** Sends what a webhook received instead of `body`. */
+  readonly forward: boolean
+  readonly secretId: SecretId | null
+}
 
 export type TriggerSource = 'cron' | 'webhook'
 /** Who or what paused a trigger. Only people start one again that anything but an agent paused. */
@@ -35,10 +33,6 @@ export type Standing =
   | 'project_paused'
   /** Whoever answers for it was disabled or may no longer develop here. */
   | 'person_gone'
-  | 'needs_consent'
-  | 'consent_refused'
-  | 'agent_gone'
-  | 'agent_no_address'
   /** The project's owner has not let automations send to this site. */
   | 'needs_site'
   | 'secret_gone'
@@ -67,6 +61,11 @@ export type SendProblem =
 export type RunProblem =
   | Standing
   | SendProblem
+  /** No longer written: from when a trigger could wake an agent. Runs of a trigger that calls now may carry them. */
+  | 'needs_consent'
+  | 'consent_refused'
+  | 'agent_gone'
+  | 'agent_no_address'
   /** It answered, but not with success. `status` says what. */
   | 'refused'
   /** The one before had not ended. */

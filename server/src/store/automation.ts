@@ -11,7 +11,6 @@ export const automationRows: readonly ProjectRows[] = [
   { table: 'automation_pauses', where: 'project_id = ?' },
 ]
 
-export type Consent = 'granted' | 'refused'
 export type Hook = {
   /** sha256 of the secret in the address: what arrives is compared with it. */
   readonly hash: string
@@ -28,8 +27,6 @@ export type Trigger = {
     | { readonly source: 'cron'; readonly cron: string; readonly timezone: string }
     | { readonly source: 'webhook'; readonly hook: Hook }
   readonly action: TriggerAction
-  /** For waking someone's agent: what that person said. null: not asked yet, or something changed since. */
-  readonly consent: Consent | null
   readonly paused: PausedBy | null
   /** The next time of a schedule. null while paused, and for webhooks. */
   readonly nextAt: string | null
@@ -80,7 +77,6 @@ type TriggerRow = {
   hook_sealed: string | null
   sign_header: string | null
   sign_sealed: string | null
-  consent: Consent | null
   paused: PausedBy | null
   next_at: string | null
   principal: UserId
@@ -127,7 +123,6 @@ const toTrigger = (r: TriggerRow): Trigger => ({
           },
         },
   action: JSON.parse(r.action) as TriggerAction,
-  consent: r.consent,
   paused: r.paused,
   nextAt: r.next_at,
   principal: r.principal,
@@ -169,28 +164,25 @@ export function createAutomationTables(db: Db) {
   return {
     trigger: (id: TriggerId): Trigger | null => all('id = ?', [id])[0] ?? null,
     triggersOf: (project: ProjectId): Trigger[] => all('project_id = ?', [project]),
-    triggersWaking: (owner: UserId): Trigger[] =>
-      all('wakes IN (SELECT id FROM agents WHERE owner_id = ? AND revoked_at IS NULL)', [owner]),
     due: (now: string): Trigger[] => all('next_at <= ?', [now]),
     saveTrigger(t: Trigger): void {
       const { on } = t
       const [cron, zone] = on.source === 'cron' ? [on.cron, on.timezone] : [null, null]
       const hook = on.source === 'webhook' ? on.hook : null
       db.run(
-        `INSERT INTO triggers (id, project_id, name, source, cron, timezone, action, wakes, hook_hash, hook_sealed,
-           sign_header, sign_sealed, consent, paused, next_at, principal, saved_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO triggers (id, project_id, name, source, cron, timezone, action, hook_hash, hook_sealed,
+           sign_header, sign_sealed, paused, next_at, principal, saved_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET name = excluded.name, source = excluded.source, cron = excluded.cron,
-           timezone = excluded.timezone, action = excluded.action, wakes = excluded.wakes,
-           hook_hash = excluded.hook_hash, hook_sealed = excluded.hook_sealed, sign_header = excluded.sign_header,
-           sign_sealed = excluded.sign_sealed, consent = excluded.consent,
+           timezone = excluded.timezone, action = excluded.action, hook_hash = excluded.hook_hash,
+           hook_sealed = excluded.hook_sealed, sign_header = excluded.sign_header, sign_sealed = excluded.sign_sealed,
            paused = excluded.paused, next_at = excluded.next_at, principal = excluded.principal,
            saved_by = excluded.saved_by, updated_at = excluded.updated_at`,
         [
           ...[t.id, t.projectId, t.name, on.source, cron, zone, JSON.stringify(t.action)],
-          ...[t.action.kind === 'wake' ? t.action.agentId : null, hook?.hash ?? null, hook?.sealed ?? null],
+          ...[hook?.hash ?? null, hook?.sealed ?? null],
           ...[hook?.signing?.header ?? null, hook?.signing?.sealed ?? null],
-          ...[t.consent, t.paused, t.nextAt, t.principal, JSON.stringify(t.savedBy), t.createdAt, t.updatedAt],
+          ...[t.paused, t.nextAt, t.principal, JSON.stringify(t.savedBy), t.createdAt, t.updatedAt],
         ],
       )
     },

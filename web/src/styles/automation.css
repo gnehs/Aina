@@ -46,24 +46,11 @@
 .automation-ask {
   align-items: flex-end;
 
-  & > .avatar {
-    align-self: flex-start;
-  }
-
   & > :is(div, fieldset) {
     display: grid;
     flex: 1 1 280px;
     gap: 6px;
     min-width: 0;
-  }
-
-  & blockquote {
-    margin: 0;
-    padding-inline-start: 10px;
-    border-inline-start: 2px solid var(--aina-line-strong);
-    color: var(--aina-ink);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
   }
 }
 
@@ -274,14 +261,6 @@
   gap: 6px;
 }
 
-.automation-message {
-  padding: 10px 12px;
-  border-radius: var(--aina-radius-m);
-  background: var(--aina-paper-side);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .automation-hook {
   display: grid;
   gap: 8px;
@@ -419,24 +398,6 @@
   display: grid;
   grid-template-columns: 110px minmax(0, 1fr);
   gap: 8px;
-}
-
-.automation-unreachable {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-
-  & > svg {
-    flex: none;
-    width: 16px;
-    height: 16px;
-    color: var(--aina-danger);
-  }
-  & > p {
-    flex: 1 1 220px;
-  }
 }
 
 .secrets {

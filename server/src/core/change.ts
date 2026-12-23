@@ -148,7 +148,7 @@ export type ChangeDetail =
   | { readonly change: 'automation_paused'; readonly paused: boolean }
   /** A site that the project's automations may now send to, or no longer. */
   | { readonly change: 'automation_site'; readonly site: string; readonly allowed: boolean }
-  /** Someone let a trigger wake their agent, or not. */
+  /** No longer written: from when a trigger could wake an agent. Kept so that history still reads. */
   | { readonly change: 'wake_consent'; readonly name: string; readonly agent: string; readonly allowed: boolean }
   /** A project's secret, by its name. */
   | { readonly change: 'secret'; readonly name: string; readonly did: 'created' | 'changed' | 'deleted' }

@@ -3,7 +3,7 @@ import type { SiteOptions } from '../app'
 import type { Session } from '../core/actor'
 import type { ProjectId } from '../core/ids'
 import { createReceiver } from './receiver'
-import { createWorld, type TestAgent, type TestUser } from './world'
+import { createWorld } from './world'
 
 export type RunView = {
   id: string
@@ -22,12 +22,9 @@ export type TriggerView = {
   name: string
   url: string | null
   paused: string | null
-  consent: string | null
-  yours: boolean
   siteWanted: string | null
   standing: { code: string } | null
   source: { kind: string; next?: string[] }
-  action: { agentId: string | null; name: string | null; owner: string | null }
   savedBy: { kind: string; name: string }
 }
 
@@ -46,7 +43,7 @@ export async function setup(site: SiteOptions = {}) {
   let t = Date.parse('2026-12-01T00:00:00Z')
   const service = createReceiver()
   opened.push(service)
-  const names = ['svc.example.com', 'other.example.com', 'agent.example.com']
+  const names = ['svc.example.com', 'other.example.com']
   const w = createWorld(undefined, {
     now: () => new Date(t),
     outbound: {
@@ -86,9 +83,6 @@ export async function setup(site: SiteOptions = {}) {
       body: '{}',
       ...more,
     }),
-    wake: (a: TestAgent = agent, message = '查票價') => ({ kind: 'wake', agentId: a.id, message }),
-    address: (a: TestAgent, owner: TestUser, more: object = {}) =>
-      w.ok(owner.session, 'agents.set_wake', { agentId: a.id, url: x.url('/wake', 'agent.example.com'), ...more }),
     act: (s: Session, action: string, input: object = {}) =>
       w.ok(s, `automation.${action}`, { projectId, ...input, ...reason(s) }),
     list: async (s: Session = ann.session) =>

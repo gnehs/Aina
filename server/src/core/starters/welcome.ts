@@ -51,7 +51,7 @@ export function welcomeDoc({ site, isAdmin, browser, terminal, here, trip }: Wel
     `- ${link('APP', trip?.app)}：叫 AI 夥伴幫你寫小工具，你按「上線」後就能用。`,
     ...(browser ? ['- 瀏覽器：在專案裡新增「瀏覽器」，看著 AI 夥伴上網，重要的動作由你核准。'] : []),
     ...(terminal ? ['- 終端機：在專案裡新增「終端機」，讓你和 AI 夥伴在隔開的環境跑指令。'] : []),
-    `- ${link('自動化', here.automation)}和${link('密鑰', '/settings/secrets')}：定時或收到通知時叫 AI 夥伴做事，密鑰不會給它看到。`,
+    `- ${link('自動化', here.automation)}和${link('密鑰', '/settings/secrets')}：定時或收到通知時呼叫外部網址，密鑰不會給 AI 夥伴看到。`,
     isAdmin
       ? `- ${link('邀請家人朋友', '/admin')}：建立邀請連結，再到專案的「成員與分享」加他們。`
       : '- 邀請家人朋友：到專案的「成員與分享」加人。沒有帳號的人，請管理員邀請。',

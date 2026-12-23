@@ -1318,7 +1318,6 @@ export function createAinaDb(db: Db) {
         const at = now()
         db.run('UPDATE agents SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL', [at, id])
         db.run('UPDATE tokens SET revoked_at = ? WHERE agent_id = ? AND revoked_at IS NULL', [at, id])
-        db.run('DELETE FROM agent_wakes WHERE agent_id = ?', [id])
         avatars.remove({ agent: id })
         personas.removeAllOf(id)
       })

@@ -395,19 +395,8 @@
   }
 
   /* Above the name, which can be pressed anywhere in the row. */
-  & > .aina-icon-button,
-  & .agent-address {
+  & > .aina-icon-button {
     position: relative;
-  }
-}
-
-.agent-address {
-  font-size: 13px;
-  color: var(--aina-ink-muted);
-
-  @media (pointer: coarse) {
-    padding-block: 12px;
-    margin-block: -6px -12px;
   }
 }
 
@@ -503,18 +492,8 @@
 }
 
 /* Under the name of the one it is about. */
-.agent-more-of,
-.agent-asks {
-  padding-inline-start: 54px;
-}
-
-.agent-asks {
-  display: grid;
-  gap: 8px;
-  padding-bottom: 12px;
-}
-
 .agent-more-of {
+  padding-inline-start: 54px;
   padding-bottom: 14px;
 
   & > .setting-row:first-child {
@@ -932,8 +911,7 @@
     flex-wrap: wrap;
   }
 
-  .agent-more-of,
-  .agent-asks {
+  .agent-more-of {
     padding-inline-start: 0;
   }
 

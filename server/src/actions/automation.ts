@@ -10,22 +10,19 @@ import type { WriteMeta } from '../changes/committer'
 import type { AtLeast } from '../core/access'
 import { principalOf, type Session } from '../core/actor'
 import type { By, CallMethod, RunProblem, RunSource, SendProblem, Standing, TriggerAction } from '../core/automation'
-import type { AgentFace } from '../core/avatar'
 import type { ChangeDetail } from '../core/change'
 import { nextTime, nextTimes, readCron } from '../core/cron'
 import { fail } from '../core/errors'
-import { type AgentId, newId, type ProjectId, type RunId, type SecretId, type TriggerId } from '../core/ids'
+import { newId, type ProjectId, type RunId, type SecretId, type TriggerId } from '../core/ids'
 import { readDestination, siteCovers, siteOf, type Target } from '../core/reach'
 import { isTimeZone, TriggerIdSchema } from '../core/schema'
 import { text } from '../core/text'
-import { anyToken, type Gate, type Handle } from '../gate/gate'
+import type { Gate, Handle } from '../gate/gate'
 import type { AinaDb } from '../store/aina-db'
 import type { Hook, Run, Trigger } from '../store/automation'
 import { failpoint } from '../store/failpoint'
 import type { ProjectStores } from '../store/project-store'
 import type { Vault } from '../store/vault'
-import type { FaceBook } from './faces'
-import { createMask } from './mask'
 import { isHeaderName, type Outbound, readTarget, reservedHeader, type Sent } from './outbound'
 import { checkHeaders, type Secrets, withType } from './secrets'
 import { eventRecord } from './services'
@@ -55,8 +52,6 @@ export const automationPolicy = {
   byHand: { max: 20, ms: 10 * minute },
   /** Of an answer, in characters. */
   answerKept: 4_000,
-  /** Of what a webhook received, in the text that wakes an agent. */
-  wakeChars: 32_000,
 } as const
 
 export type SaveTrigger = {
@@ -65,17 +60,15 @@ export type SaveTrigger = {
   readonly source:
     | { readonly kind: 'cron'; readonly cron: string; readonly timezone?: string | undefined }
     | { readonly kind: 'webhook' }
-  readonly action:
-    | { readonly kind: 'wake'; readonly agentId: AgentId; readonly message: string }
-    | {
-        readonly kind: 'call'
-        readonly method: CallMethod
-        readonly url: string
-        readonly headers?: Readonly<Record<string, string>> | undefined
-        readonly body?: string | undefined
-        readonly forward?: boolean | undefined
-        readonly secretId?: SecretId | undefined
-      }
+  readonly action: {
+    readonly kind: 'call'
+    readonly method: CallMethod
+    readonly url: string
+    readonly headers?: Readonly<Record<string, string>> | undefined
+    readonly body?: string | undefined
+    readonly forward?: boolean | undefined
+    readonly secretId?: SecretId | undefined
+  }
 }
 
 /** What a webhook's sender is told. */
@@ -112,10 +105,8 @@ function readText(bytes: Uint8Array): string | null {
 
 const hookPlace = (id: TriggerId) => `hook:${id}`
 const signPlace = (id: TriggerId) => `hook-signature:${id}`
-const wakePlace = (id: AgentId) => `wake:${id}`
 
 export function createAutomation(deps: {
-  readonly faces: FaceBook
   aina: AinaDb
   stores: ProjectStores
   gate: Gate
@@ -155,7 +146,6 @@ export function createAutomation(deps: {
 
   /** The site its owner has yet to let this project send to, or null. */
   function siteWanted(t: Trigger): string | null {
-    if (t.action.kind !== 'call') return null
     const target = targetOf(t.action.url)
     const secret = t.action.secretId && secretOf(t, t.action.secretId)
     if (!target || approved(t.projectId, target) || (secret && secrets.covers(secret)(target))) return null
@@ -164,14 +154,6 @@ export function createAutomation(deps: {
 
   function actionStanding(t: Trigger): Standing | null {
     const { action } = t
-    if (action.kind === 'wake') {
-      const agent = aina.agent(action.agentId)
-      if (!agent || !gate.holds(anyToken(agent), t.projectId, 'view')) return 'agent_gone'
-      if (t.consent !== 'granted') return t.consent === 'refused' ? 'consent_refused' : 'needs_consent'
-      const wake = aina.secrets.wake(agent.id)
-      if (!wake) return 'agent_no_address'
-      return wake.sealed !== null && vault.open(wakePlace(agent.id), wake.sealed) === null ? 'secret_unreadable' : null
-    }
     if (action.secretId) {
       const secret = secretOf(t, action.secretId)
       const target = targetOf(action.url)
@@ -280,7 +262,6 @@ export function createAutomation(deps: {
 
   function worthAgain(action: TriggerAction, sent: Sent): boolean {
     if (!sent.ok && lasting.has(sent.problem)) return false
-    if (action.kind === 'wake') return true
     const { status } = sent.ok ? sent : { status: null }
     if (status === 429 || status === 503) return true
     if (!harmlessTwice.has(action.method)) return !sent.ok && !sent.reached
@@ -293,7 +274,7 @@ export function createAutomation(deps: {
       if (sending.has(run.id)) continue
       const t = store.trigger(run.triggerId)
       const wait = automationPolicy.retryAfterMs[run.attempts - 1]
-      const twice = t && (t.action.kind === 'wake' || harmlessTwice.has(t.action.method))
+      const twice = t && harmlessTwice.has(t.action.method)
       const result = { problem: 'interrupted', status: null, response: null } as const
       if (twice && wait !== undefined && !t.paused) store.again(run.id, isoNow(), result)
       else store.end(run.id, { ...result, state: 'failed', at: isoNow() })
@@ -303,22 +284,6 @@ export function createAutomation(deps: {
   async function deliver(t: Trigger, run: Run, stop: AbortSignal): Promise<Sent> {
     const content = run.hasContent ? store.content(run.id) : null
     const { action } = t
-    if (action.kind === 'wake') {
-      const wake = aina.secrets.wake(action.agentId)
-      const target = wake && targetOf(wake.url)
-      if (!wake || !target) return { ok: false, host: null, problem: 'bad_url', reached: false }
-      return deps.outbound.send({
-        ...wakeLogin(action.agentId, wake.sealed),
-        method: 'POST',
-        url: wake.url,
-        headers: { 'content-type': 'application/json' },
-        body: Buffer.from(JSON.stringify(wakeBody(t, action.message, run, content))),
-        // Its owner named one address. An agent's token goes nowhere else, and neither does what it reads.
-        mayGo: () => true,
-        follow: false,
-        stop,
-      })
-    }
     const secret = action.secretId ? secretOf(t, action.secretId) : null
     const ready = secret ? secrets.forSending(secret) : null
     const plain = action.method === 'GET' || action.method === 'HEAD'
@@ -340,34 +305,6 @@ export function createAutomation(deps: {
     })
     if (secret) secrets.noteUse(secret, { kind: 'trigger', name: t.name }, action.method, action.url, sent)
     return sent
-  }
-
-  function wakeLogin(agent: AgentId, sealed: string | null) {
-    const token = sealed === null ? null : vault.open(wakePlace(agent), sealed)
-    if (token === null) return { secret: null, mask: null }
-    const secret = { header: 'authorization', value: `Bearer ${token}`, covers: () => true }
-    return { secret, mask: createMask('Bearer ', token) }
-  }
-
-  function wakeBody(t: Trigger, message: string, run: Run, content: Uint8Array | null) {
-    const project = { id: t.projectId, name: aina.project(t.projectId)?.name ?? '' }
-    const said = text.automation.wake
-    const parts = [said.opening(project.name, t.name, t.savedBy.name), message]
-    if (content) {
-      const read = readText(content)
-      const mark = randomBytes(6).toString('hex')
-      parts.push(
-        read !== null
-          ? said.outside(mark, read.slice(0, automationPolicy.wakeChars), read.length > automationPolicy.wakeChars)
-          : said.outsideNotText(content.length),
-      )
-    }
-    return {
-      text: parts.join('\n\n'),
-      project,
-      trigger: { id: t.id, name: t.name },
-      run: { id: run.id, source: run.source, scheduledFor: run.scheduledFor, late: run.late, attempt: run.attempts },
-    }
   }
 
   // ── Webhooks ─────────────────────────────────────────────────────────────────────────────────────
@@ -442,29 +379,10 @@ export function createAutomation(deps: {
     problem: r.problem && { code: r.problem, message: text.automation.problems[r.problem] },
   })
 
-  function shape(t: Trigger, h: Handle) {
-    const { actor } = h.session
+  function shape(t: Trigger) {
     const why = standing(t)
     const [last] = store.runsOf(t.id, 1, null)
-    let action: Shaped
-    if (t.action.kind === 'wake') {
-      const { agentId, message } = t.action
-      const agent = aina.agent(agentId)
-      // Agents do not learn who else is in a project, and so not whose agents are.
-      const known = actor.kind === 'human' || agent?.owner === principalOf(actor)
-      const owner = agent ? aina.user(agent.owner) : null
-      const who = { name: agent?.name ?? null, system: agent?.system ?? null, owner: owner?.name ?? null }
-      action = {
-        kind: 'wake',
-        agentId: known ? agentId : null,
-        message,
-        agent: known ? deps.faces.of(h.session).agent(agentId) : null,
-        ...(known ? who : { name: null, system: null, owner: null }),
-      }
-    } else {
-      const { secretId } = t.action
-      action = { ...t.action, secretName: (secretId && secretOf(t, secretId)?.name) || null }
-    }
+    const { secretId } = t.action
     return {
       id: t.id,
       name: t.name,
@@ -477,11 +395,8 @@ export function createAutomation(deps: {
               next: nextTimes(t.on.cron, t.on.timezone, deps.now(), 3).map((d) => d.toISOString()),
             }
           : { kind: 'webhook' as const, signature: t.on.hook.signing?.header ?? null },
-      action,
+      action: { ...t.action, secretName: (secretId && secretOf(t, secretId)?.name) || null },
       paused: t.paused,
-      consent: t.action.kind === 'wake' ? t.consent : null,
-      /** The caller is who may let this wake the agent. */
-      yours: actor.kind === 'human' && t.action.kind === 'wake' && aina.agent(t.action.agentId)?.owner === actor.userId,
       siteWanted: siteWanted(t),
       standing: why && { code: why, message: text.automation.problems[why] },
       savedBy: { kind: t.savedBy.kind, name: t.savedBy.name },
@@ -493,14 +408,6 @@ export function createAutomation(deps: {
   function readAction(h: Handle, input: SaveTrigger): TriggerAction {
     const wrong = (path: string, message: string) => fail.invalid([{ path: `action.${path}`, message }])
     const { problems } = text.automation.input
-    const { actor } = h.session
-    if (input.action.kind === 'wake') {
-      const agent = aina.agent(input.action.agentId)
-      const known = actor.kind === 'human' || agent?.owner === principalOf(actor)
-      if (!agent || !known || !gate.holds(anyToken(agent), h.project.id, 'view'))
-        return wrong('agentId', problems.agent)
-      return input.action
-    }
     const a = input.action
     const target = targetOf(a.url)
     if (!target) return wrong('url', problems.url)
@@ -532,20 +439,6 @@ export function createAutomation(deps: {
     return { hash: sha256(secret), sealed: vault.seal(hookPlace(id), secret), signing: null }
   }
 
-  /** What the agent's person said still holds only for what they were asked about. */
-  function consentOf(h: Handle, before: Trigger | null, on: Trigger['on'], action: TriggerAction): Trigger['consent'] {
-    if (action.kind !== 'wake') return null
-    const { actor } = h.session
-    if (actor.kind === 'human' && aina.agent(action.agentId)?.owner === actor.userId) return 'granted'
-    if (before?.action.kind !== 'wake' || before.action.agentId !== action.agentId) return null
-    const sameTimes =
-      on.source === 'cron'
-        ? before.on.source === 'cron' && before.on.cron === on.cron && before.on.timezone === on.timezone
-        : before.on.source === 'webhook'
-    const unchanged = sameTimes && before.action.message === action.message
-    return unchanged || before.consent === 'refused' ? before.consent : null
-  }
-
   type Developing<M extends 'read' | 'write' = 'write'> = Handle<M, AtLeast<'develop'>>
   const detailOf = (t: Trigger, did: 'created' | 'changed' | 'deleted' | 'paused' | 'resumed' | 'address') =>
     ({ change: 'trigger', name: t.name, did }) as const
@@ -556,20 +449,8 @@ export function createAutomation(deps: {
       return {
         paused: store.projectPaused(h.project.id),
         manages: human && h.role === 'owner',
-        triggers: store.triggersOf(h.project.id).map((t) => shape(t, h)),
+        triggers: store.triggersOf(h.project.id).map(shape),
         sites: store.sites(h.project.id),
-        /** Whom a person may have woken here. */
-        agents: human
-          ? gate.agentsIn(h.project.id, 'view').map((agent) => ({
-              id: agent.id,
-              name: agent.name,
-              system: agent.system,
-              owner: aina.user(agent.owner)?.name ?? '',
-              yours: agent.owner === principalOf(h.session.actor),
-              /** Without an address nothing can wake it, whatever is agreed to. */
-              hasAddress: aina.secrets.wake(agent.id) !== null,
-            }))
-          : [],
       }
     },
 
@@ -596,7 +477,6 @@ export function createAutomation(deps: {
         name: input.name,
         on,
         action,
-        consent: consentOf(h, before, on, action),
         paused,
         nextAt: paused ? null : nextOf({ on }),
         principal: principalOf(actor),
@@ -608,7 +488,7 @@ export function createAutomation(deps: {
       // The project's owner naming a site is the owner agreeing to it.
       const wanted = siteWanted(t)
       if (wanted && actor.kind === 'human' && h.role === 'owner') allow(h, meta, wanted, true, actor.userId)
-      return { ...shape(t, h), url: hookUrl(t) }
+      return { ...shape(t), url: hookUrl(t) }
     },
 
     remove(h: Developing, meta: WriteMeta, id: TriggerId) {
@@ -735,76 +615,8 @@ export function createAutomation(deps: {
     }
   }
 
-  const ownAgent = (session: Session, id: AgentId) => {
-    const agent = aina.agent(id)
-    const own = session.actor.kind === 'human' && agent && !agent.revoked && agent.owner === session.actor.userId
-    return own ? agent : fail.notFound()
-  }
-
-  const account = {
-    /** Where the caller's agents are woken, and by what. */
-    wakes(session: Session) {
-      const { actor } = session
-      if (actor.kind !== 'human') return fail.notFound()
-      const open = new Map(gate.readable(session).map((h) => [h.project.id, h]))
-      return {
-        agents: aina.agentsOf(actor.userId).map((a) => {
-          const wake = aina.secrets.wake(a.id)
-          const readable = !wake?.sealed || vault.open(wakePlace(a.id), wake.sealed) !== null
-          return { id: a.id, url: wake?.url ?? null, hasToken: Boolean(wake?.sealed), readable }
-        }),
-        triggers: store.triggersWaking(actor.userId).flatMap((t) => {
-          const h = open.get(t.projectId)
-          return h && t.action.kind === 'wake'
-            ? [{ ...shape(t, h), project: { id: h.project.id, name: h.project.name } }]
-            : []
-        }),
-      }
-    },
-
-    /** Only the agent's own person says this, and an agent of theirs cannot say it for them. */
-    consent(session: Session, meta: WriteMeta, input: { triggerId: TriggerId; allowed: boolean }) {
-      const t = store.trigger(input.triggerId)
-      if (t?.action.kind !== 'wake') return fail.notFound()
-      const agent = ownAgent(session, t.action.agentId)
-      if (!gate.holds({ kind: 'human', userId: agent.owner }, t.projectId, 'view')) return fail.notFound()
-      const detail = { change: 'wake_consent', name: t.name, agent: agent.name, allowed: input.allowed } as const
-      logged(t.projectId, meta, detail, () => {
-        store.saveTrigger({ ...t, consent: input.allowed ? 'granted' : 'refused' })
-        if (!input.allowed) store.cancelWaiting({ trigger: t.id }, isoNow())
-      })
-      return {}
-    },
-
-    /** `token` left out keeps the one there, as long as the address stays on the same site. */
-    setWake(session: Session, input: { agentId: AgentId; url: string | null; token?: string | null | undefined }) {
-      const agent = ownAgent(session, input.agentId)
-      if (input.url === null) {
-        aina.secrets.setWake(agent.id, null, isoNow())
-        return {}
-      }
-      const read = readTarget(input.url)
-      if (!read) return fail.invalid([{ path: 'url', message: text.automation.problems.bad_url }])
-      if (deps.outbound.neverTo(read.target)) {
-        return fail.invalid([{ path: 'url', message: text.automation.problems.address_never }])
-      }
-      const before = aina.secrets.wake(agent.id)
-      const sameSite = before !== null && new URL(before.url).origin === read.url.origin
-      if (input.token === undefined && before?.sealed && !sameSite) {
-        return fail.invalid([{ path: 'token', message: text.automation.input.problems.tokenAgain }])
-      }
-      const sealed =
-        input.token === undefined
-          ? (before?.sealed ?? null)
-          : input.token && vault.seal(wakePlace(agent.id), input.token)
-      aina.secrets.setWake(agent.id, { url: read.url.href, sealed: sealed || null }, isoNow())
-      return {}
-    },
-  }
-
   return {
     project,
-    account,
     hook,
     /** Everything that is due, and everything that can be sent. */
     tick() {
@@ -871,15 +683,3 @@ export function createAutomation(deps: {
   }
 }
 export type Automation = ReturnType<typeof createAutomation>
-type Shaped =
-  | {
-      kind: 'wake'
-      agentId: AgentId | null
-      /** Who it wakes, with a picture. null: not for this reader. */
-      agent: AgentFace | null
-      name: string | null
-      system: string | null
-      owner: string | null
-      message: string
-    }
-  | (Extract<TriggerAction, { kind: 'call' }> & { secretName: string | null })

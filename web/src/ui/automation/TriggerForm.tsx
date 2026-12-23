@@ -1,14 +1,13 @@
-import { AinaIcon, Button } from '@aina/ui'
+import { Button } from '@aina/ui'
 import { TimeField } from '@aina/ui/date'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { Input, Output } from '../../api/contract'
 import type { Project } from '../../domain'
 import { failureOf, notify, reportFailure } from '../../state/feedback'
-import { openSettings } from '../../state/router'
 import { text } from '../../text'
 import { absoluteTime } from '../format'
-import type { Listing, Trigger } from './AutomationPage'
+import type { Trigger } from './AutomationPage'
 import { cronOf, type Picked, type Preset, presets, readSchedule } from './schedule'
 
 type Save = Input<'automation.save'>
@@ -28,31 +27,20 @@ function readHeaders(raw: string): Record<string, string> | null {
 
 export function TriggerForm({
   project,
-  listing,
   trigger,
   onClose,
 }: {
   project: Project
-  listing: Listing
   trigger: Trigger | null
   /** With the id of what was saved, or null. */
   onClose: (saved: string | null) => void
 }) {
   const id = useId()
   const first = useRef<HTMLInputElement>(null)
-  const { source, action } = trigger ?? {}
-  const call = action?.kind === 'call' ? action : null
+  const { source, action: call } = trigger ?? {}
   const [on, setOn] = useState<'cron' | 'webhook'>(source?.kind ?? 'cron')
   const [picked, setPicked] = useState<Picked>(() => readSchedule(source?.kind === 'cron' ? source.cron : '0 9 * * *'))
   const [timezone, setTimezone] = useState(source?.kind === 'cron' ? source.timezone : 'Asia/Taipei')
-  const [does, setDoes] = useState<'wake' | 'call'>(action?.kind ?? (listing.agents.length ? 'wake' : 'call'))
-  const [agentId, setAgentId] = useState<string>(
-    action?.kind === 'wake' ? (action.agentId ?? '') : (listing.agents[0]?.id ?? ''),
-  )
-  // The list is asked for again every few seconds, so an address given meanwhile counts here too.
-  const agent = listing.agents.find((a) => a.id === agentId)
-  /** Nothing can wake this one yet: it is saved, and stays off until it has an address. */
-  const unreachable = does === 'wake' && agent !== undefined && !agent.hasAddress
   const [method, setMethod] = useState<string>(call?.method ?? 'POST')
   const [forward, setForward] = useState(call?.forward ?? false)
   const [secrets, setSecrets] = useState<Usable>([])
@@ -72,23 +60,17 @@ export function TriggerForm({
     const form = new FormData(formEl)
     const said = (name: string) => String(form.get(name) ?? '').trim()
     const headers = readHeaders(said('headers'))
-    if (does === 'call' && !headers) return void show(formEl, { headers: f.headersWrong })
+    if (!headers) return void show(formEl, { headers: f.headersWrong })
     const secret = secrets.find((s) => s.id === said('secretId'))
-    let what: Save['action']
-    if (does === 'wake') {
-      if (!agent) return void show(formEl, { agentId: f.agentMissing })
-      what = { kind: 'wake', agentId: agent.id, message: said('message') }
-    } else {
-      const sends = !plain.has(method) && !(on === 'webhook' && forward)
-      what = {
-        kind: 'call',
-        method: methods.find((m) => m === method) ?? 'POST',
-        url: said('url'),
-        headers: headers ?? {},
-        ...(sends && said('body') ? { body: said('body') } : {}),
-        forward: on === 'webhook' && forward && !plain.has(method),
-        ...(secret ? { secretId: secret.id } : {}),
-      }
+    const sends = !plain.has(method) && !(on === 'webhook' && forward)
+    const what: Save['action'] = {
+      kind: 'call',
+      method: methods.find((m) => m === method) ?? 'POST',
+      url: said('url'),
+      headers,
+      ...(sends && said('body') ? { body: said('body') } : {}),
+      forward: on === 'webhook' && forward && !plain.has(method),
+      ...(secret ? { secretId: secret.id } : {}),
     }
     setBusy(true)
     try {
@@ -99,12 +81,7 @@ export function TriggerForm({
         source: on === 'cron' ? { kind: 'cron', cron, timezone } : { kind: 'webhook' },
         action: what,
       })
-      if (unreachable && saved.paused === null) {
-        await api.call('automation.set_paused', { projectId: project.id, triggerIds: [saved.id], paused: true })
-      }
-      notify(unreachable ? t.keptOff(saved.name) : trigger ? t.changed(saved.name) : t.added(saved.name), {
-        type: 'success',
-      })
+      notify(trigger ? t.changed(saved.name) : t.added(saved.name), { type: 'success' })
       onClose(saved.id)
     } catch (error) {
       setBusy(false)
@@ -252,173 +229,108 @@ export function TriggerForm({
 
       <fieldset className="check-group">
         <legend className="automation-section">{f.what}</legend>
-        <div className="automation-choice">
-          {(['wake', 'call'] as const).map((k) => (
-            <label key={k} className="check-row compact">
-              <input type="radio" name="does" checked={does === k} onChange={() => setDoes(k)} />
-              <span>{f.does[k]}</span>
-            </label>
-          ))}
+        <div className="aina-field">
+          <label className="aina-label" htmlFor={`${id}-url`}>
+            {t.url}
+          </label>
+          <div className="automation-url">
+            <select
+              className="aina-input aina-select"
+              aria-label={f.method}
+              value={method}
+              onChange={(e) => setMethod(e.currentTarget.value)}
+            >
+              {methods.map((m) => (
+                <option key={m}>{m}</option>
+              ))}
+            </select>
+            <input
+              className="aina-input"
+              type="url"
+              required
+              maxLength={2_000}
+              autoComplete="off"
+              defaultValue={call?.url ?? ''}
+              placeholder="https://"
+              {...field('url')}
+            />
+          </div>
+          {problem('url')}
         </div>
-        {does === 'wake' ? (
+        <div className="aina-field">
+          <label className="aina-label" htmlFor={`${id}-secretId`}>
+            {t.secret}
+          </label>
+          {/* Keyed by what there is to choose: the names arrive after the form. */}
+          <select
+            key={secrets.length}
+            className="aina-input aina-select"
+            defaultValue={call?.secretId ?? ''}
+            {...field('secretId', true)}
+          >
+            <option value="">{f.noSecret}</option>
+            {secrets.map((s) => (
+              <option key={s.id} value={s.id}>
+                {f.secretOf(s.name, s.sites)}
+              </option>
+            ))}
+          </select>
+          <small className="aina-hint" id={`${id}-secretId-hint`}>
+            {f.secretHint}
+          </small>
+          {problem('secretId')}
+        </div>
+        {plain.has(method) ? null : (
           <>
-            <div className="aina-field">
-              <label className="aina-label" htmlFor={`${id}-agentId`}>
-                {f.agent}
+            {on === 'webhook' ? (
+              <label className="check-row">
+                <input type="checkbox" checked={forward} onChange={(e) => setForward(e.currentTarget.checked)} />
+                <span>{f.forward}</span>
               </label>
-              <select
-                className="aina-input aina-select"
-                required
-                value={agent?.id ?? ''}
-                onChange={(e) => setAgentId(e.currentTarget.value)}
-                {...field('agentId', agent !== undefined && (unreachable || !agent.yours))}
-              >
-                {agent ? null : <option value="">{listing.agents.length ? f.pickAgent : f.noAgents}</option>}
-                {listing.agents.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {f.agentOf(text.agents.label(a.name, a.system), a.owner)}
-                  </option>
-                ))}
-              </select>
-              {!agent ? null : unreachable ? (
-                <div className="automation-unreachable" id={`${id}-agentId-hint`}>
-                  <AinaIcon name="danger-circle" />
-                  <p>{agent.yours ? f.noAddress : f.noAddressOf(agent.owner)}</p>
-                  {agent.yours ? (
-                    <Button small onClick={() => openSettings('agents')}>
-                      {f.giveAddress}
-                    </Button>
-                  ) : null}
-                </div>
-              ) : agent.yours ? null : (
-                <small className="aina-hint" id={`${id}-agentId-hint`}>
-                  {f.asksOwner(agent.owner)}
-                </small>
-              )}
-              {problem('agentId')}
-            </div>
-            <div className="aina-field">
-              <label className="aina-label" htmlFor={`${id}-message`}>
-                {t.message}
-              </label>
-              <textarea
-                className="aina-input"
-                required
-                rows={4}
-                maxLength={8_000}
-                defaultValue={action?.kind === 'wake' ? action.message : ''}
-                placeholder={f.messagePlaceholder}
-                {...field('message')}
-              />
-              {problem('message')}
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="aina-field">
-              <label className="aina-label" htmlFor={`${id}-url`}>
-                {t.url}
-              </label>
-              <div className="automation-url">
-                <select
-                  className="aina-input aina-select"
-                  aria-label={f.method}
-                  value={method}
-                  onChange={(e) => setMethod(e.currentTarget.value)}
-                >
-                  {methods.map((m) => (
-                    <option key={m}>{m}</option>
-                  ))}
-                </select>
-                <input
-                  className="aina-input"
-                  type="url"
-                  required
-                  maxLength={2_000}
-                  autoComplete="off"
-                  defaultValue={call?.url ?? ''}
-                  placeholder="https://"
-                  {...field('url')}
+            ) : null}
+            {on === 'webhook' && forward ? null : (
+              <div className="aina-field">
+                <label className="aina-label" htmlFor={`${id}-body`}>
+                  {f.body}
+                </label>
+                <textarea
+                  className="aina-input mono"
+                  rows={4}
+                  maxLength={64_000}
+                  spellCheck={false}
+                  defaultValue={call?.body ?? ''}
+                  placeholder='{"text": "…"}'
+                  {...field('body')}
                 />
+                {problem('body')}
               </div>
-              {problem('url')}
-            </div>
-            <div className="aina-field">
-              <label className="aina-label" htmlFor={`${id}-secretId`}>
-                {t.secret}
-              </label>
-              {/* Keyed by what there is to choose: the names arrive after the form. */}
-              <select
-                key={secrets.length}
-                className="aina-input aina-select"
-                defaultValue={call?.secretId ?? ''}
-                {...field('secretId', true)}
-              >
-                <option value="">{f.noSecret}</option>
-                {secrets.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {f.secretOf(s.name, s.sites)}
-                  </option>
-                ))}
-              </select>
-              <small className="aina-hint" id={`${id}-secretId-hint`}>
-                {f.secretHint}
-              </small>
-              {problem('secretId')}
-            </div>
-            {plain.has(method) ? null : (
-              <>
-                {on === 'webhook' ? (
-                  <label className="check-row">
-                    <input type="checkbox" checked={forward} onChange={(e) => setForward(e.currentTarget.checked)} />
-                    <span>{f.forward}</span>
-                  </label>
-                ) : null}
-                {on === 'webhook' && forward ? null : (
-                  <div className="aina-field">
-                    <label className="aina-label" htmlFor={`${id}-body`}>
-                      {f.body}
-                    </label>
-                    <textarea
-                      className="aina-input mono"
-                      rows={4}
-                      maxLength={64_000}
-                      spellCheck={false}
-                      defaultValue={call?.body ?? ''}
-                      placeholder='{"text": "…"}'
-                      {...field('body')}
-                    />
-                    {problem('body')}
-                  </div>
-                )}
-              </>
             )}
-            <div className="aina-field">
-              <label className="aina-label" htmlFor={`${id}-headers`}>
-                {f.headers}
-              </label>
-              <textarea
-                className="aina-input mono"
-                rows={2}
-                spellCheck={false}
-                defaultValue={Object.entries(call?.headers ?? {})
-                  .map(([k, v]) => `${k}: ${v}`)
-                  .join('\n')}
-                placeholder="X-Source: aina"
-                {...field('headers', true)}
-              />
-              <small className="aina-hint" id={`${id}-headers-hint`}>
-                {f.headersHint}
-              </small>
-              {problem('headers')}
-            </div>
           </>
         )}
+        <div className="aina-field">
+          <label className="aina-label" htmlFor={`${id}-headers`}>
+            {f.headers}
+          </label>
+          <textarea
+            className="aina-input mono"
+            rows={2}
+            spellCheck={false}
+            defaultValue={Object.entries(call?.headers ?? {})
+              .map(([k, v]) => `${k}: ${v}`)
+              .join('\n')}
+            placeholder="X-Source: aina"
+            {...field('headers', true)}
+          />
+          <small className="aina-hint" id={`${id}-headers-hint`}>
+            {f.headersHint}
+          </small>
+          {problem('headers')}
+        </div>
       </fieldset>
 
       <div className="form-actions">
         <Button type="submit" variant="primary" disabled={busy}>
-          {unreachable ? f.saveOff : f.save}
+          {f.save}
         </Button>
         <Button onClick={() => onClose(null)}>{f.cancel}</Button>
       </div>

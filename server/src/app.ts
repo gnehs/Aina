@@ -454,7 +454,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   })
   const secrets = createSecrets({ aina, stores, gate, vault, outbound, now })
   const automation = createAutomation({
-    ...{ aina, stores, gate, faces, vault, secrets, outbound, siteUrl, now },
+    ...{ aina, stores, gate, vault, secrets, outbound, siteUrl, now },
     log: (message, error) => console.error(message, error),
   })
   const deletion = createDeletion({

@@ -12,7 +12,6 @@ test('a project deleted while it is sending: the connections close, nothing is w
   const x = await setup()
   const { w, ann, service } = x
   const other = await w.createProject(ann, '別的')
-  await x.address(x.agent, ann)
   const key = { sites: [`svc.example.com:${service.port}`], header: 'x-key', prefix: '', value: 'a-long-enough-key' }
   const shared = await w.ok<{ id: string }>(ann.session, 'secrets.save_project', {
     ...{ projectId: x.projectId, name: '專案的', ...key },
@@ -20,7 +19,6 @@ test('a project deleted while it is sending: the connections close, nothing is w
   const mine = await w.ok<{ id: string }>(ann.session, 'secrets.save_mine', { name: '我的', ...key })
   // Each of them would be tried again after a connection that broke.
   const calling = await x.save(ann.session, { name: '呼叫', source: webhook, action: x.call('/call', get) })
-  await x.save(ann.session, { name: '叫醒', source: webhook, action: x.wake() })
   const stays = await x.save(ann.session, { name: '別的', source: webhook, action: x.call('/other', get) }, other)
 
   let release = () => {}
@@ -36,7 +34,7 @@ test('a project deleted while it is sending: the connections close, nothing is w
     w.invoke(x.bot, 'secrets.send', { secretId, method: 'GET', url: x.url(path, 'svc.example.com'), reason: '查' })
   const [withShared, withMine] = [send(shared.id, '/shared'), send(mine.id, '/mine')]
   const paths = () => service.received.map((r) => r.path).sort()
-  const all = ['/call', '/mine', '/other', '/shared', '/wake']
+  const all = ['/call', '/mine', '/other', '/shared']
   await until(() => paths().length === all.length)
   expect(paths()).toEqual(all)
 
@@ -46,8 +44,8 @@ test('a project deleted while it is sending: the connections close, nothing is w
   expect(service.cutOff).toEqual([])
   await w.ok(ann.session, 'projects.delete', { projectId: x.projectId, name })
   await w.aina.deletion.settle()
-  await until(() => service.cutOff.length === 3)
-  expect(service.cutOff.toSorted()).toEqual(['/call', '/shared', '/wake'])
+  await until(() => service.cutOff.length === 2)
+  expect(service.cutOff.toSorted()).toEqual(['/call', '/shared'])
   expect(await withShared).toMatchObject({ ok: false, error: { code: 'not_found' } })
 
   // What is not of that project goes on.
