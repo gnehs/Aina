@@ -284,9 +284,12 @@ export const text = {
     badChallenge: '要用 PKCE：code_challenge_method 填 S256，並附 code_challenge',
     repeated: '同一個參數不能出現兩次',
     longState: 'state 太長了',
-    /** On Aina's own page, when there is nowhere it is safe to send the browser back to. */
+    /** On Aina's own page, where every mistake at the authorization address is shown. */
     badLinkTitle: '沒辦法連接',
-    badLink: '這個連接網址不完整或認不得。請回到那個工具，重新按一次「連接」。',
+    badLink: '這個連接網址不完整或認不得。',
+    ownAddress: '導回的網址在 Aina 自己身上，這樣的工具不能連接。',
+    framed: '連接頁面要直接打開，不能嵌在別的網頁裡。',
+    tryAgain: '請回到那個工具，重新按一次「連接」。',
     why: {
       waiting: '使用者還沒決定。5 秒後再問一次',
       slow_down: '問得太快。間隔再多 5 秒',

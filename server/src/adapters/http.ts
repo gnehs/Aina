@@ -27,7 +27,6 @@ import {
   redirectAllowed,
   registerClient,
   registrationPath,
-  withQuery,
 } from '../core/oauth'
 import {
   AgentNameSchema,
@@ -52,7 +51,7 @@ import type { GuestBudget } from './guest-budget'
 import { type LiveHandler, openBrowserLive, openTerminalLive } from './live'
 import { handleMcpRequest, type McpDeps } from './mcp'
 import {
-  badConnectionPage,
+  connectionErrorPage,
   invitePage,
   linkInvalidPage,
   loginConfirmPage,
@@ -634,10 +633,14 @@ export function createHttpApp(deps: {
   })
 
   /**
-   * Where a tool sends its person's browser. Until the tool and the address to return to are both known
-   * good, a mistake is shown here; after that it is told to the tool.
+   * Where a tool sends its person's browser. Anyone may register any address, so a mistake is shown here
+   * and nobody is sent to that address before a person has agreed (RFC 9700 §4.11).
    */
   app.get(authorizationPath, (c) => {
+    const refuse = (why: string, status: 400 | 429 = 400) => html(connectionErrorPage(why), status)
+    // A tool opens this as a page of its own. A frame or a picture of it would spend the visitor's limit.
+    const dest = c.req.header('sec-fetch-dest')
+    if (dest !== undefined && dest !== 'document') return refuse(text.connect.framed)
     const query = new URL(c.req.url).searchParams
     const only = (name: string) => {
       const [first, ...more] = query.getAll(name)
@@ -649,30 +652,31 @@ export function createHttpApp(deps: {
     const redirectUri =
       asked === undefined && client?.redirectUris.length === 1 ? client.redirectUris[0] : (asked ?? undefined)
     if (!clientId || !client || !redirectUri || !client.redirectUris.some((u) => redirectAllowed(u, redirectUri))) {
-      return html(badConnectionPage, 400)
+      return refuse(text.connect.badLink)
     }
+    // An APP is served from Aina's own host and could read the code there, then trade it for more than
+    // its maker has. Checked here: anyone can write a client id without registering.
+    const { host } = new URL(redirectUri)
+    if (open().sites.some((site) => site.host === host)) return refuse(text.connect.ownAddress)
+    const [state, type, challenge, method] = [
+      only('state'),
+      only('response_type'),
+      only('code_challenge'),
+      only('code_challenge_method'),
+    ]
+    if ([state, type, challenge, method].includes(null)) return refuse(text.connect.repeated)
+    if (state && state.length > stateLength) return refuse(text.connect.longState)
+    if (type !== 'code') return refuse(text.connect.badResponseType)
+    if (method !== 'S256' || !challenge || !isChallenge(challenge)) return refuse(text.connect.badChallenge)
     const issuer = siteOf(c.req.raw)
-    const sent = only('state')
-    const state = sent !== undefined && sent !== null && sent.length <= stateLength ? sent : null
-    const back = (params: Record<string, string>) => {
-      c.header('cache-control', 'no-store')
-      return c.redirect(withQuery(redirectUri, params), 302)
-    }
-    const fail = (error: string, why: string) =>
-      back({ error, error_description: why, ...(state === null ? {} : { state }), iss: issuer })
-
-    const [type, challenge, method] = [only('response_type'), only('code_challenge'), only('code_challenge_method')]
-    if ([sent, type, challenge, method].includes(null)) return fail('invalid_request', text.connect.repeated)
-    if (sent && state === null) return fail('invalid_request', text.connect.longState)
-    if (type !== 'code') return fail('unsupported_response_type', text.connect.badResponseType)
-    if (method !== 'S256' || !challenge || !isChallenge(challenge)) {
-      return fail('invalid_request', text.connect.badChallenge)
-    }
     const claim = { name: client.name, system: client.name }
-    const to = { clientId, redirectUri, issuer, state, challenge }
+    const to = { clientId, redirectUri, issuer, state: state ?? null, challenge }
     const r = deps.connections.authorize(claim, clientOf(c).ip, to)
     if (!r.ok) {
-      return fail('temporarily_unavailable', text.connect.busy(Math.max(1, Math.ceil(r.retryAfterMs / 1000))))
+      const seconds = Math.max(1, Math.ceil(r.retryAfterMs / 1000))
+      const res = refuse(text.connect.busy(seconds), 429)
+      res.headers.set('retry-after', String(seconds))
+      return res
     }
     c.header('cache-control', 'no-store')
     return c.redirect(`${issuer}/connect/${r.code}`, 302)

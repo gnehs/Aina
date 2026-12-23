@@ -4,6 +4,7 @@ import { type OAuthClientProvider, UnauthorizedError } from '@modelcontextprotoc
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
+import { text } from '../core/text'
 import { browser, site } from '../testing/browser'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import { createWorld, type TestUser, type World } from '../testing/world'
@@ -21,8 +22,8 @@ type Answer = { access_token?: string; mcp_url?: string; error?: string; error_d
 type Approved = { ok: boolean; value: { stage: string; returnUrl: string | null; returnsTo: string | null } }
 
 /** A tool that runs on a server: no Origin, no cookies. */
-function toolAt(w: World) {
-  const app = w.aina.http({ origins: [site] })
+function toolAt(w: World, origins: readonly string[] = [site]) {
+  const app = w.aina.http({ origins })
   const env = { requestIP: () => ({ address: '198.51.100.7' }) }
   const fetch = (url: string | URL, init?: RequestInit) =>
     Promise.resolve(app.request(String(url), init, env) as Response | Promise<Response>)
@@ -39,7 +40,7 @@ function toolAt(w: World) {
     return ((await res.json()) as { client_id: string }).client_id
   }
   /** What the tool sends the person's browser to. An undefined field is left out. */
-  const authorize = async (fields: Record<string, string | undefined>, extra = '') => {
+  const authorize = async (fields: Record<string, string | undefined>, extra = '', headers: Fields = {}) => {
     const query = new URLSearchParams()
     const all = {
       response_type: 'code',
@@ -51,7 +52,7 @@ function toolAt(w: World) {
     }
     for (const [k, v] of Object.entries(all)) if (v !== undefined) query.set(k, v)
     const res = await fetch(`${site}/oauth/authorize?${query}${extra}`, {
-      headers: { 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'cross-site' },
+      headers: { 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'cross-site', ...headers },
     })
     const location = res.headers.get('location')
     return {
@@ -317,29 +318,63 @@ describe('the authorization address', () => {
     w.close()
   })
 
-  test('reports any other mistake to the tool, keeping its query and state', async () => {
+  test('shows any other mistake on its own page too, never at the address that was registered', async () => {
     const { w, tool } = await oauthWorld()
-    const redirect = `${callback}?keep=a%20b`
-    const clientId = await tool.registered(redirect)
+    const clientId = await tool.registered()
     const cases: [Record<string, string | undefined>, string, string][] = [
-      [{ response_type: 'token' }, '', 'unsupported_response_type'],
-      [{ code_challenge: undefined }, '', 'invalid_request'],
-      [{ code_challenge_method: 'plain' }, '', 'invalid_request'],
-      [{ code_challenge_method: undefined }, '', 'invalid_request'],
-      [{ code_challenge: 'short' }, '', 'invalid_request'],
-      [{}, '&response_type=code', 'invalid_request'],
+      [{ response_type: 'token' }, '', text.connect.badResponseType],
+      [{ code_challenge: undefined }, '', text.connect.badChallenge],
+      [{ code_challenge_method: 'plain' }, '', text.connect.badChallenge],
+      [{ code_challenge_method: undefined }, '', text.connect.badChallenge],
+      [{ code_challenge: 'short' }, '', text.connect.badChallenge],
+      [{ state: 's'.repeat(3000) }, '', text.connect.longState],
+      [{}, '&response_type=code', text.connect.repeated],
     ]
-    for (const [fields, extra, error] of cases) {
-      const { location } = await tool.authorize({ client_id: clientId, redirect_uri: redirect, ...fields }, extra)
-      expect(location?.startsWith(`${redirect}&`)).toBe(true)
-      expect(Object.fromEntries(new URL(location ?? '').searchParams)).toMatchObject({ error, state: 'xyz', iss: site })
+    for (const [fields, extra, why] of cases) {
+      const { res, location } = await tool.authorize({ client_id: clientId, ...fields }, extra)
+      expect([why, res.status, location]).toEqual([why, 400, null])
+      expect(await res.text()).toContain(why)
     }
-    const long = await tool.authorize({ client_id: clientId, redirect_uri: redirect, state: 's'.repeat(3000) })
-    const told = new URL(long.location ?? '').searchParams
-    expect([told.get('error'), told.get('state')]).toEqual(['invalid_request', null])
-    for (let i = 0; i < 20; i++) await tool.authorize({ client_id: clientId, redirect_uri: redirect })
-    const busy = await tool.authorize({ client_id: clientId, redirect_uri: redirect })
-    expect(new URL(busy.location ?? '').searchParams.get('error')).toBe('temporarily_unavailable')
+    for (let i = 0; i < 10; i++) await tool.authorize({ client_id: clientId })
+    const { res, location } = await tool.authorize({ client_id: clientId })
+    expect([res.status, location, res.headers.get('retry-after')]).toEqual([429, null, '60'])
+    expect(await res.text()).toContain(text.connect.busy(60))
+    w.close()
+  })
+
+  test('counts nothing for a request a page hides in a frame or a picture', async () => {
+    const { w, tool } = await oauthWorld()
+    const clientId = await tool.registered()
+    for (let i = 0; i < 30; i++) {
+      const dest = i % 2 ? 'iframe' : 'image'
+      const { res, location } = await tool.authorize({ client_id: clientId }, '', { 'sec-fetch-dest': dest })
+      expect([res.status, location]).toEqual([400, null])
+    }
+    const opened = await tool.authorize({ client_id: clientId }, '', { 'sec-fetch-dest': 'document' })
+    expect(opened.code).toBeDefined()
+    w.close()
+  })
+
+  test('sends nobody back to Aina itself, where an app could read the code', async () => {
+    const { w, tool } = await oauthWorld()
+    const origins = [site, 'http://192.0.2.5:3000', 'http://localhost:3000', 'http://nas.example']
+    const everywhere = toolAt(w, origins)
+    const own = [
+      ...origins.map((o) => `https://${new URL(o).host}/app/x/`),
+      `https://${new URL(site).host.toUpperCase()}:443/app/x/`,
+      'https://NAS.example:443/app/x/',
+      'http://LOCALHOST:3000/app/x/',
+    ]
+    for (const uri of own) {
+      const clientId = await tool.registered(uri, 'Claude')
+      const { res, location } = await everywhere.authorize({ client_id: clientId, redirect_uri: uri })
+      expect([uri, res.status, location]).toEqual([uri, 400, null])
+    }
+    // Registered without a port, which this machine's own address may then name.
+    const anyPort = await tool.registered('http://localhost/app/x/')
+    const at = (redirect_uri: string) => everywhere.authorize({ client_id: anyPort, redirect_uri })
+    expect((await at('http://localhost:3000/app/x/')).res.status).toBe(400)
+    expect((await at('http://localhost:5173/app/x/')).res.status).toBe(302)
     w.close()
   })
 })
