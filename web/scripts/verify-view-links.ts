@@ -21,6 +21,7 @@ import {
   checkIconsOpaque,
   checkNoOverflow,
   createScript,
+  removeSamples,
   setupLink,
   startServer,
   stopServer,
@@ -78,6 +79,7 @@ try {
   await page.locator('input[name="username"]').fill('ann')
   await page.locator('input[name="displayName"]').fill('小安')
   await page.getByRole('button', { name: '建立並登入' }).click()
+  await removeSamples(page)
   await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
 
   const projectId = (await call<{ id: string }>(page, 'projects.create', { name: '京都旅行' })).id
@@ -156,7 +158,7 @@ try {
   await write('doc.insert_blocks', {
     nodeId: doc,
     afterBlockId: ids.at(-1),
-    markdown: `錢都記在[這本帳](${at(costs)})裡，一起去的是[這些人](${BASE}${at(people)})。`,
+    markdown: `錢都記在[這本帳](${at(costs)})裡，一起去的是[這些人](${BASE}${at(people)})。AI 夥伴從[設定](/agents)連上。`,
   })
 
   let pageUrl = ''
@@ -216,15 +218,22 @@ try {
   })
 
   await step(guest.page, '文件裡連到範圍內的頁面，打開的是連結自己的網址；範圍外的只是文字', async () => {
-    await guest.page.getByText('一起去的是這些人').waitFor()
+    await guest.page.getByText('一起去的是這些人。').waitFor()
     assert((await guest.page.getByRole('link', { name: '這些人' }).count()) === 0, 'a link to a page not shown')
     const inside = guest.page.getByRole('link', { name: '這本帳' })
     const href = (await inside.getAttribute('href')) ?? ''
     assert(href.startsWith(new URL(pageUrl).pathname + new URL(pageUrl).hash), href)
-    const [tab] = await Promise.all([guest.context.waitForEvent('page'), inside.click()])
-    await tab.getByText('早餐').waitFor()
-    assert(!(await text(tab)).includes('登入'), 'it asks to log in')
+    await inside.click()
+    await guest.page.getByText('早餐').waitFor()
+    assert(guest.page.url() === new URL(href, BASE).href, guest.page.url())
+    assert(!(await text(guest.page)).includes('登入'), 'it asks to log in')
+    await guest.page.goBack()
+    // Anywhere else on this Aina is for people who log in, and leaves what is being read where it is.
+    const settings = guest.page.getByRole('link', { name: '設定' })
+    const [tab] = await Promise.all([guest.context.waitForEvent('page'), settings.click()])
+    await tab.getByText('登入').first().waitFor()
     await tab.close()
+    assert(guest.page.url() === pageUrl, guest.page.url())
   })
 
   await step(guest.page, '資料庫：範圍外的關聯寫「無權限」，也沒有能改的', async () => {
