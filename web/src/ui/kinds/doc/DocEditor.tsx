@@ -27,6 +27,7 @@ import { ImageSettings } from './images'
 import { placeholders } from './placeholder'
 import { docSchema, type DocEditor as Editor } from './schema'
 import type { DocSession, Surface } from './session'
+import { veins } from './veins'
 
 const t = text.doc.editor
 
@@ -205,7 +206,7 @@ export function DocEditor({
       // Both of these write inline <style> elements, which the CSP blocks; doc.css and placeholder.ts
       // carry the same rules instead.
       disableExtensions: ['placeholder'],
-      extensions: [placeholders(placeholderText, t.placeholder)],
+      extensions: [placeholders(placeholderText, t.placeholder), veins],
       domAttributes: { editor: { 'aria-label': text.doc.label, 'aria-description': text.doc.leave } },
       _tiptapOptions: { injectCSS: false },
       ...(initial.length ? { initialContent: editorBlocks(initial) } : {}),
@@ -384,9 +385,12 @@ export function DocEditor({
   )
 }
 
+export const blockIn = (root: HTMLElement, blockId: string) =>
+  root.querySelector<HTMLElement>(`.bn-block-outer[data-id="${CSS.escape(blockId)}"]`)
+
 /** Scrolls to a block from a search hit, puts the cursor at its start and marks it for a moment. */
 export function jumpToBlock(editor: Editor, root: HTMLElement, blockId: string): boolean {
-  const el = root.querySelector(`.bn-block-outer[data-id="${CSS.escape(blockId)}"]`)
+  const el = blockIn(root, blockId)
   if (!el || !editor.getBlock(blockId)) return false
   el.scrollIntoView({ block: 'center' })
   editor.setTextCursorPosition(blockId, 'start')

@@ -325,6 +325,108 @@
   }
 }
 
+/* What an agent changed (parts.css). Blocks of one change share one line, from the first words to the last. */
+
+.doc-editor .bn-block-outer[data-vein]::before {
+  inset-block: 0;
+  border-radius: 0;
+}
+.doc-editor .bn-block-outer[data-vein-first]::before {
+  inset-block-start: 10px;
+  border-start-start-radius: 2px;
+  border-start-end-radius: 2px;
+}
+.doc-editor .bn-block-outer[data-vein-first="heading"]::before {
+  inset-block-start: 32px;
+}
+.doc-editor .bn-block-outer[data-vein-first$="ListItem"]::before {
+  inset-block-start: 6px;
+}
+.doc-editor .bn-block-outer[data-vein-last]::before {
+  inset-block-end: 10px;
+  border-end-start-radius: 2px;
+  border-end-end-radius: 2px;
+}
+.doc-editor .bn-block-outer[data-vein-last$="ListItem"]::before {
+  inset-block-end: 6px;
+}
+
+.doc-notes {
+  --beside: no;
+  position: absolute;
+  inset: 0 var(--side) auto;
+
+  @container main (min-width: 1000px) {
+    --beside: yes;
+    inset-inline: calc(100% - var(--side) + 28px) auto;
+    width: min(220px, var(--side) - 30px);
+  }
+}
+
+.doc-note {
+  position: absolute;
+  inset-inline: 0;
+  visibility: hidden;
+
+  &[data-placed="yes"] {
+    visibility: visible;
+  }
+  & time {
+    white-space: nowrap;
+  }
+  /* Only one that comes while the doc is open is seen to come. */
+  &[data-new] {
+    transition: opacity 200ms var(--aina-ease-out);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  @container main (max-width: 999.98px) {
+    --aina-on: var(--aina-leaf-soft);
+    padding: 12px 14px 8px;
+    border-radius: var(--aina-radius-l);
+    background: var(--aina-leaf-soft);
+  }
+}
+
+.doc-note-reason {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+
+.doc-news {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  max-width: 100%;
+  padding: 0 12px 0 5px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--aina-leaf-soft);
+  color: var(--aina-leaf-ink);
+  font: 500 13px / 1.4 var(--aina-font);
+  cursor: pointer;
+
+  @media (pointer: coarse) {
+    /* 44 to the finger, without growing. */
+    position: relative;
+    &::after {
+      content: "";
+      position: absolute;
+      inset: -8px 0;
+    }
+  }
+}
+
+.doc-news-words {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Cards in the text: what is embedded, and pictures on other sites. */
 
 .doc-embed,

@@ -9,8 +9,9 @@ import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { Waiting } from '../parts'
 import { imageBlockFor, textOf } from './doc/blocks'
-import { DocEditor, jumpToBlock } from './doc/DocEditor'
+import { blockIn, DocEditor, jumpToBlock } from './doc/DocEditor'
 import { ImageSettings, PendingPictures, PicturePicker, PictureSettings } from './doc/images'
+import { News, Notes, useMarks } from './doc/Notes'
 import { addPictures, sizeOf, usePendingPictures } from './doc/pictures'
 import { takeRequests } from './doc/requests'
 import type { DocEditor as Editor } from './doc/schema'
@@ -98,6 +99,7 @@ function Doc({ shown }: { shown: Shown }) {
   const state = useSyncExternalStore(session.subscribe, session.snapshot)
   const jump = useWorkspace((s) => s.jump)
   const guest = useWorkspace((s) => s.guest)
+  const marks = useMarks({ projectId, nodeId, session }, state.basis, editable && !guest)
   const root = useRef<HTMLDivElement>(null)
   const [editor, setEditor] = useState<Editor | null>(null)
   const [picking, setPicking] = useState<{ after: string | null } | null>(null)
@@ -186,6 +188,12 @@ function Doc({ shown }: { shown: Shown }) {
         ) : at || guest ? null : (
           <p className="doc-status">{text.doc.readOnly}</p>
         )}
+        <News
+          unseen={marks.unseen}
+          onJump={({ ids: [id = ''] }) =>
+            root.current && blockIn(root.current, id)?.scrollIntoView({ block: 'center' })
+          }
+        />
       </div>
       {at ? null : <PendingPictures uploads={pending} />}
       {state.clashes.length ? (
@@ -212,6 +220,7 @@ function Doc({ shown }: { shown: Shown }) {
           onPickPicture={insertAt}
         />
       </ImageSettings.Provider>
+      {editor ? <Notes {...{ projectId, nodeId, session, marks, editor }} /> : null}
       {picking ? (
         <PicturePicker
           projectId={projectId}
