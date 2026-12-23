@@ -172,6 +172,8 @@ services:
       # /dev/shm stays, for Python's multiprocessing. Files there are their user's and go with the project.
       - /tmp:mode=0755
       - /run:mode=0755
+      # The code, sockets and temporary files of the backends of APPs, and the most they may take together.
+      - /run/aina-backend:size=256m,mode=0711
     mem_limit: 6g
     pids_limit: 2000
     networks: [terminal]

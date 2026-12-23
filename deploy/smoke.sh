@@ -63,16 +63,17 @@ docker compose pull --quiet
 docker compose up -d --no-build --wait --wait-timeout 300 ||
 	fail 'compose could not start the three services. The logs and the state of the host are below.'
 
-# "program ready" or "program: not offered, <why>": browser/host.ts and terminal/host.ts.
-for service in browser terminal; do
-	tries=60
-	until docker compose logs --no-color "$service" | grep -q "$service program ready"; do
-		why="$(docker compose logs --no-color "$service" | grep -m 1 "$service program: not offered" || true)"
-		[ -z "$why" ] || fail "the $service is not offered on this machine: $why"
+# "program ready" or "program: not offered, <why>": browser/host.ts, terminal/host.ts and backend/host.ts.
+# The backend program runs in the terminal's container.
+for program in browser:browser terminal:terminal terminal:backend; do
+	service="${program%:*}" part="${program#*:}" tries=60
+	until docker compose logs --no-color "$service" | grep -q "$part program ready"; do
+		why="$(docker compose logs --no-color "$service" | grep -m 1 "$part program: not offered" || true)"
+		[ -z "$why" ] || fail "the $part is not offered on this machine: $why"
 		tries=$((tries - 1))
-		[ "$tries" -gt 0 ] || fail "the $service did not say it is ready within two minutes."
+		[ "$tries" -gt 0 ] || fail "the $part did not say it is ready within two minutes."
 		sleep 2
 	done
-	echo "$service: ready"
+	echo "$part: ready"
 done
 echo 'aina: healthy'

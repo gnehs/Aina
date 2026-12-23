@@ -34,6 +34,7 @@ COPY server server
 RUN bun run build:web
 RUN bun build server/src/browser/main.ts --target bun --outfile browser.js
 RUN bun build server/src/terminal/main.ts --target bun --outfile terminal.js
+RUN bun build server/src/backend/main.ts --target bun --outfile backend.js
 
 FROM oven/bun:${BUN_VERSION}-alpine@${BUN_ALPINE_DIGEST} AS prod-deps
 WORKDIR /app
@@ -162,13 +163,14 @@ COPY sdk/src /opt/aina/kit/sdk/src
 COPY ui/src /opt/aina/kit/ui/src
 ENV AINA_TERMINAL_KIT=/opt/aina/kit/app-kit/node_modules
 
-# The terminal program, for the `terminal` service in compose.yaml. One bundled file of Aina's, like the
-# browser's. It starts as root because each project is a system user of its own, and keeps only the
-# rights compose.yaml lists.
+# The terminal program and the one that runs the server side of APPs (docs/decisions/28), for the `terminal`
+# service in compose.yaml. One bundled file of Aina's each, like the browser's. They start as root because
+# each project, and each backend process, is a system user of its own, and keep only the rights compose.yaml
+# lists. The backend program is started again when it ends; the container ends with the terminal program.
 FROM terminal-tools AS terminal
-COPY --from=build /app/terminal.js /opt/aina/terminal.js
+COPY --from=build /app/terminal.js /app/backend.js /opt/aina/
 ENV NODE_ENV=production
-CMD ["bun", "/opt/aina/terminal.js"]
+CMD ["sh", "-c", "(while :; do bun /opt/aina/backend.js; sleep 1; done) & exec bun /opt/aina/terminal.js"]
 
 # Aina and Chromium in one container, for people without compose. Less separated: see docs/guide/browser.md.
 FROM browser-base AS single

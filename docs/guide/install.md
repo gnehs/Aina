@@ -228,6 +228,18 @@ bun run --cwd server settings set origins http://192.168.1.10:3000
 | 閒置多久停止 | 30 | 1–1440 分鐘 | 立刻 | `AINA_TERMINAL_IDLE_MINUTES` |
 | 每個專案的程序數 | 200 | 20–10000 個 | 調低時，正在用的先照舊 | `AINA_TERMINAL_PROCESSES` |
 | 磁碟至少要留多少 | 1024 | 100–1048576 MB | 立刻 | `AINA_TERMINAL_MIN_FREE_MB` |
+| 執行 APP 的後端 | 開 | 開、關 | 立刻 | `AINA_APP_BACKEND` |
+| APP 後端一個程序的記憶體 | 512 | 320–4096 MB | 只影響之後新開的 | `AINA_APP_BACKEND_MEMORY_MB` |
+| APP 後端同時開幾個程序 | 16 | 1–200 個 | 立刻 | `AINA_APP_BACKEND_TOTAL` |
+| 一個 APP 最多幾個程序 | 8 | 1–100 個 | 立刻 | `AINA_APP_BACKEND_PER_APP` |
+| 一個後端程序同時處理幾個請求 | 20 | 1–200 個 | 立刻 | `AINA_APP_BACKEND_REQUESTS` |
+| APP 後端排隊最多等多久 | 10 | 1–30 秒 | 立刻 | `AINA_APP_BACKEND_QUEUE_SECONDS` |
+| APP 後端多久內要開始回應 | 30 | 1–300 秒 | 只影響之後新開的 | `AINA_APP_BACKEND_ANSWER_SECONDS` |
+| APP 後端一個回應最長傳多久 | 5 | 1–60 分鐘 | 只影響之後新開的 | `AINA_APP_BACKEND_STREAM_MINUTES` |
+| 回應後的收尾（waitUntil）最多多久 | 30 | 1–300 秒 | 只影響之後新開的 | `AINA_APP_BACKEND_AFTER_SECONDS` |
+| APP 排程一次最長多久 | 5 | 1–60 分鐘 | 只影響之後新開的 | `AINA_APP_BACKEND_SCHEDULED_MINUTES` |
+| 一個後端程序累計能用的 CPU 時間 | 60 | 2–3600 秒 | 只影響之後新開的 | `AINA_APP_BACKEND_CPU_SECONDS` |
+| 一個後端程序的程序和執行緒 | 64 | 32–1000 個 | 只影響之後新開的 | `AINA_APP_BACKEND_THREADS` |
 
 **內網和 DNS**
 
@@ -244,7 +256,7 @@ bun run --cwd server settings set origins http://192.168.1.10:3000
 | `PORT`、`AINA_PORT` | 連接埠 | 容器對外的連接埠由 Docker 決定，程式改不到 |
 | `PUID`、`PGID`、`UMASK` | 檔案的擁有者和權限 | 程式啟動前就要換好，Aina、瀏覽器和終端機要用一樣的 |
 | `AINA_MASTER_KEY_FILE`、`AINA_MASTER_KEY` | 主金鑰 | 用來解開存起來的密鑰，不能和密鑰放在一起 |
-| `AINA_BROWSER_SOCKET`、`AINA_BROWSER_USERS`、`AINA_TERMINAL_SOCKET`、`AINA_TERMINAL_WORKSPACES`、`AINA_TERMINAL_RUNTIME` | 服務之間的位置 | 容器之間共用，要在 compose 兩邊一起改 |
+| `AINA_BROWSER_SOCKET`、`AINA_BROWSER_USERS`、`AINA_TERMINAL_SOCKET`、`AINA_TERMINAL_WORKSPACES`、`AINA_TERMINAL_RUNTIME`、`AINA_BACKEND_SOCKET`、`AINA_BACKEND_RUNTIME` | 服務之間的位置 | 容器之間共用，要在 compose 兩邊一起改 |
 | `AINA_CHROMIUM` | Chromium 的位置 | 指定要執行哪個程式，能在畫面改就等於能執行任何檔案 |
 | `AINA_BROWSER_ALLOW_PRIVATE`、`AINA_TERMINAL_ALLOW_PRIVATE`、`AINA_AUTOMATION_ALLOW_PRIVATE` | 測試用的例外位址 | 能連到伺服器自己，只給測試。一般的內網位址在「內網和 DNS」開放 |
 

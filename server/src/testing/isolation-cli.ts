@@ -28,7 +28,7 @@ const whereOf = (file: string): Where => {
   // What needs a terminal or a Chromium says so in its source, and skips itself where there is none.
   const path = join(repoRoot, 'server/src', file)
   const source = existsSync(path) ? readFileSync(path, 'utf8') : ''
-  if (/^(terminal|programs)\//.test(file) || source.includes('AINA_TERMINAL_TEST')) return 'terminal'
+  if (/^(terminal|programs|backend)\//.test(file) || source.includes('AINA_TERMINAL_TEST')) return 'terminal'
   if (source.includes('findChromium')) return 'browser'
   return 'aina'
 }

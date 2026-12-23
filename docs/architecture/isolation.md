@@ -38,7 +38,7 @@ amd64 在模擬的 x86_64 虛擬機裡，用較早的版本跑過容器的四段
 |---|---|---|---|---|
 | APP 前端 | 打開的人的瀏覽器分頁，沒有來源（CSP `sandbox`） | 不在伺服器上 | 頁面裡 15 分鐘的 token，每個請求重新檢查登入和權限，用分享連結進來的檢查連結。沒有 cookie | 自己的 `/app/<名稱>/` 和宣告過的節點 |
 | 開發中的 APP（決定 38） | 畫面在開發者的瀏覽器，和 APP 前端相同。Vite 在終端機容器裡 | 專案的使用者 | Vite 沒有。頁面的和 APP 前端相同，資料唯讀 | 畫面和 APP 前端相同，Vite 和終端機指令相同。aina 不連進專案，由終端機程式代為讀取 |
-| APP 後端 | 還沒做。決定 28 設計成終端機容器裡的程序 | 每個 APP 一個，從 40000 起 | 設計上沒有，金鑰由平台代加 | 設計上沒有網路 |
+| APP 後端（決定 28） | 終端機容器裡的程序，由另一支執行程式開 | 每個程序一個，40000 到 49999。同時一個「APP 的版本加一個人」 | 沒有。只能經自己的 socket 請 aina 做事 | 自己的暫存資料夾、`/dev/shm`。沒有網路 |
 | APP 的建置 | aina 的子程序（`apps/build.ts`） | 和 aina 相同，但先鎖住自己（決定 33） | 沒有，環境變數只有 `NODE_ENV` | 不能開 socket |
 | 終端機指令 | 終端機容器裡的程序 | 每個專案一個，20000 到 39999 | 沒有。多一把指令執行期間有效的鑰匙，git 和 `pnpm` 用 | 自己的工作資料夾、`/dev/shm`、專案的代理 |
 | 瀏覽器裡的網頁 | 瀏覽器容器裡 Chromium 的 renderer | 全部人共用 `PUID` | 那個人在各網站的登入狀態 | 每個人一個資料夾，網路只有代理 |
@@ -71,6 +71,23 @@ AI 夥伴本身在 Aina 外面執行。Aina 只看得到它的 MCP 呼叫。
 | T11 | 別的專案的指令參數、`/dev/shm` 的檔名 | 沒有 | 沒有 | `terminal/host.test.ts`「the texts of commands do not show in the list of processes」只涵蓋指令全文 | 擋不住 |
 
 T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，`bun run --cwd server test:terminal` 和 `test:isolation` 會跑。
+
+### APP 後端
+
+| 編號 | 不能碰到什麼 | 由哪一層擋 | 失效時的第二層 | 測試 | 狀態 |
+|---|---|---|---|---|---|
+| K1 | 終端機指令改不到、讀不到、停不掉執行中的後端，也打不開它和 aina 的 socket | 另一個系統使用者（`backend/users.ts`），程式屬於 root、只能讀（`backend/linux.ts`） | socket 0600，在只有 aina 進得去的資料夾 | `backend/apart.test.ts`「the commands of a project can do nothing to a running backend, nor open the socket to aina」 | 有測試 |
+| K2 | aina 的檔案、專案、別的後端 | 自己的使用者，沒有任何權限（`programs/linux-steps.ts` 的 `alone`） | 能寫的只有自己的暫存資料夾和共用記憶體 | `backend/apart.test.ts`「a backend reads and writes nothing that is not its own」、「everywhere a backend can write is its own, or is cleared when it ends」 | 有測試 |
+| K3 | 任何網路、aina、這台機器的埠 | 自己的空網路 | 手上只有連到執行程式的那一個 socket | `backend/apart.test.ts`「a backend reaches no network: not out, not the host, not aina, not this machine」、「a backend holds no way in or out but its own socket」 | 有測試 |
+| K4 | 上一個人留下的東西 | 一個人一個程序 | 結束時清掉使用者的程序和共用記憶體；建的檔案預設只有自己讀得到 | `backend/apart.test.ts`「what one person’s process left, the next person finds nowhere」、`backend/host.test.ts`「another person, version or mode never shares a process」 | 有測試 |
+| K5 | 沒人用時留在背景、結束後再向 aina 要東西 | 2 秒後清掉那個使用者的所有程序 | 執行結束後 `env` 一律回 `over` | `backend/apart.test.ts`「two seconds after the last request nothing of it runs, and nothing it left running asks for anything」、`backend/host.test.ts`「once a run is over nothing it kept can ask aina for anything」 | 有測試 |
+| K6 | 吃光 CPU、記憶體、程序數、暫存空間 | 核心的上限（`prlimit`） | 每秒看一次，超過就結束 | `backend/apart.test.ts`「a loop, a hoard of memory and a swarm of processes hurt no one else and leave nothing」、`backend/host.test.ts`「a process that fills its folder for temporary files is ended」、「a process that uses up its CPU time is ended, and replaced when half of it is used」、「memory: a program that takes too much fails alone」 | 有測試 |
+| K7 | 一個人塞滿所有位置 | 每個程序、APP 和整台的上限，輪流 | 排隊有時間和數量上限 | `backend/host.test.ts`「one person asking for everything does not keep another waiting」、「places: so many requests at once in a process, processes for an app and in all, then a wait, then busy」 | 有測試 |
+| K8 | 沒有隔離時執行 | 啟動時檢查並試開一個程序（`backend/host.ts`），沒過就不提供 | 沒有不隔離的跑法 | `backend/apart.test.ts`「when it cannot change users」、「when it cannot make a network of its own」、「when a process could open the socket of aina」、「when the limits that are set start no process」、`backend/host.test.ts`「without the locks it says why and runs nothing」 | 有測試 |
+| K9 | 後端在自己的 socket 上亂說話 | 每一則都檢查（`backend/pipe.ts`），不合的結束那個程序 | `env` 呼叫只交給發起的那次執行 | `backend/apart.test.ts`「a process that lies on its socket only ends itself」 | 有測試 |
+| K10 | 故意經 `/dev/shm` 或 `/dev/mqueue` 傳給同時在跑的另一個後端或指令 | 沒有 | 預設權限只有自己、結束時清掉 | 沒有 | 擋不住 |
+
+K 列的 Linux 部分只在 arm64 的容器裡跑過，amd64 還沒跑。
 
 ### 瀏覽器
 
@@ -170,7 +187,6 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，`bun run --cwd serv
 | N6 | AI 夥伴和 APP 不能改伺服器設定 | 只限管理員本人 | `admin/settings.test.ts`「only an admin, in person: to everyone else the settings do not exist」、「no app a person has open can ask for them」 | 有測試 |
 | N7 | APP 不能碰到別的 APP 和人的檔案 | 每個 APP 只看得到自己的資料夾（`gate/view.ts` 的 `appFolder`），寫入時 `changes/committer.ts` 再查一次。走 `/app/<名稱>/_aina/`，身分從 `auth/apps.ts` 的憑證來（決定 25） | `adapters/app-files.test.ts`「files of people and of other apps are not there to read, list, rename, delete or replace」，`web/scripts/verify-apps.ts` 的「惡意 APP」步驟（`file-*`、`upload-*`，之後檢查檔案庫沒有被動過）。檔案的簽章網址只能讀一個檔案、有期限：`adapters/apps.test.ts`「a document, a sheet and a file it declared are read through its own address」 | 有測試 |
 | N8 | 套件的 `install` 腳本不能在伺服器執行 | 決定 32，自己讀 lockfile，不跑 pnpm | `apps/packages/packages.test.ts`「.npmrc, pnpmfile, workspace settings and scripts change nothing and never run」 | 有測試 |
-| N9 | APP 後端 | 決定 28 | 決定 28 的威脅和測試表 | 還沒做 |
 
 ## 3. 接在一起時
 
@@ -190,7 +206,7 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，`bun run --cwd serv
 | C9 | 套件和 APP 的建置 | 子程序在記憶體裡解開別人的壓縮檔。版本和雜湊不符時建置失敗。下載由 aina 做，lockfile 裡的名稱會送到 npm，每個專案每小時最多 30 個 npm 沒有的、3,000 次請求（`apps/packages/npm.ts`）。子程序鎖住了（決定 33），只拿得到這次建置的壓縮檔，用 `read` 逐一遞進去（`apps/build.ts`）。關不住時整個建置停用，也不問 npm | `apps/packages/packages.test.ts`「a file that is not the one in the lockfile is not used, and not kept」、「no path leads out of the package, and nothing is written but the file npm sent」、「links are left out, so they lead to nothing」、「one that unpacks to too much, has too many files, or is broken」、「a lockfile full of made-up names tells npm few of them, and commands have no more after it」；`isolate/confine.test.ts`「every feature that needs a child says so, does nothing, and the rest works」（有 lockfile 的 repo：假 npm 沒收到請求，沒有存下任何壓縮檔） | 有測試 |
 | C10 | 套件和工作資料夾 | `pnpm` 預設不執行套件的安裝腳本。AI 夥伴自己允許後，它是專案裡的一般指令，用同一個使用者、同一個隔離。每個專案自己的 store 和鎖，不共用 | `terminal/door.test.ts`「what a package wants to run while it is installed does not run, and that is said」、「packages are added though no site is open, and the lockfile is the one npm would give」（另一個專案什麼都沒有）。允許後和其他指令同一條路，靠第 2 節終端機那幾列的測試 | 有測試 |
 | C11 | APP 後端和內網清單 | 後端沒有網路，只能請平台代發。終端機勾選的內網位址不會自動開給後端 | 位址只勾終端機時，後端代發被拒絕。勾了平台代發但 APP 沒宣告時也被拒絕 | 還沒做 |
-| C12 | APP 後端和終端機指令 | 不同的使用者，指令讀不到後端的程式和記憶體 | 終端機指令讀不到 40000 以上使用者的 `/proc/<pid>/environ` 和檔案，反過來也是 | 還沒做 |
+| C12 | APP 後端和終端機指令 | 不同的使用者，指令讀不到後端的程式和記憶體 | `backend/apart.test.ts`「the commands of a project can do nothing to a running backend, nor open the socket to aina」、「a backend reads and writes nothing that is not its own」 | 有測試 |
 | C13 | 分享連結的訪客和後端密鑰 | 訪客預設叫不到後端。擁有者開啟後，也只能用標為 `project` 的金鑰 | 訪客呼叫後端回 `not_found`。開啟後用到個人金鑰的請求仍被拒絕 | 還沒做 |
 | C14 | 分享連結的訪客和資料庫、檔案 | 只能讀宣告過、擁有者也在清單上看過的節點，檔案只有目前的版本。APP 自己的資料夾和整個檔案庫各是清單上的一項，沒同意的連檔名和編號都看不到（型別 `VisitorScope`）。不能上傳。能呼叫的動作是一張寫死的名單，其他都和不存在一樣 | `adapters/app-access.test.ts`「opens it without an account, and reads what it declared」、「changes nothing, and no other action is there」、「a version that declares more shows them no more until the owner has seen it」、「gets nothing that was in the trash when the owner agreed, however it comes back」、「gets a file as it is now, and no version from before」，`adapters/app-files-visitors.test.ts`「they are told of no file until the owner has seen that there are some and agreed」、「they keep nothing: no upload begins, goes on or ends for them, and nothing is renamed or deleted」、「the library is a matter of its own: with both agreed each list says what it should, and a version that asks for it waits」、「an app that declares the library lists its own files before it has any, so they are not asked about twice」 | 有測試 |
 | C24 | 分享連結和 AI 夥伴、APP | 只有擁有者本人能開放。AI 夥伴和 APP 改不了設定，測試分頁也打不開連結 | `adapters/app-access.test.ts`「only the owner in person changes it」、`apps/try-out.test.ts`「what is live goes by who it is open to, and the link of an app is not for a tab」 | 有測試 |

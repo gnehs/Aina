@@ -1,0 +1,182 @@
+/**
+ * Where one process of an app's server side runs: nowhere it could reach anything from, but for its one
+ * socket. linux.ts gives it a system user and an empty network of its own; macos.ts, for development, the
+ * system's sandbox. Both come with the same way of talking to it (pipe.ts).
+ */
+import { lstatSync, readdirSync } from 'node:fs'
+import { createServer, type Server, type Socket } from 'node:net'
+import { join } from 'node:path'
+import { encodeFrame, frameReader } from '../programs/wire'
+import { type FromProcess, maxFromProcess, readSaid, type ToProcess } from './pipe'
+
+/** Why nothing can run here, by the name of the sentence in `backendWords`, and what was seen. */
+export type Obstacle = {
+  readonly problem: 'mac' | 'system' | 'no_users' | 'no_network' | 'not_apart' | 'missing_tools' | 'cannot_start'
+  readonly detail: string
+}
+
+export type ProcessLimits = {
+  readonly memoryMb: number
+  readonly cpuSeconds: number
+  /** Processes and threads together. */
+  readonly threads: number
+}
+
+export type Listener = {
+  said(m: FromProcess, body: Buffer): void
+  /** It said what no process of ours says. */
+  broken(): void
+  /** What it wrote to its standard output and error, past `console`. */
+  printed(text: string): void
+  /** The process ended. `how` is for whoever may develop the app. */
+  gone(how: string): void
+}
+
+/** Of the process the program runs in: its CPU time since it started, and the most memory it has had. */
+export type Used = { readonly cpuMs: number; readonly peakMb: number }
+/** The same CPU time, and the memory of that process and everything it started, now. */
+export type Usage = { readonly cpuMs: number; readonly memoryMb: number }
+
+export type Boxed = {
+  /** Where the program's code is, as the process sees it. */
+  readonly file: string
+  send(m: ToProcess, body?: Uint8Array): void
+  /** Asked at every run, so it looks at the one process alone. null: it cannot be told. */
+  used(): Used | null
+  /** Asked once a second, for the limits. */
+  usage(): Usage | null
+  /** What lies in its folder for temporary files. */
+  temporary(): { readonly bytes: number; readonly entries: number }
+  /** Ends it and everything it started, and removes what it left. */
+  end(): Promise<void>
+}
+
+export type Sandbox = {
+  readonly kind: 'linux' | 'macos'
+  /** Gets ready, and says why processes cannot be kept apart here. */
+  check(): Promise<Obstacle | null>
+  /** Resolves once the process has connected, before it has been told anything. */
+  start(
+    o: { readonly source: Uint8Array; readonly limits: ProcessLimits; readonly timeZone: string | null },
+    listener: Listener,
+  ): Promise<Boxed>
+  /** A program for trying the locks from inside: it throws while it is loaded when one of them does not hold. */
+  trial(): { readonly source: Uint8Array; readonly done: () => void }
+  /** For the last moment of the program. */
+  kill(): void
+}
+
+/** What may wait for one process to read it. */
+const maxUnread = 128 * 1024 * 1024
+/** What the temporary files of one process may come to. The container caps all of them together. */
+export const temporaryCap = { bytes: 64 * 1024 * 1024, entries: 10_000 } as const
+
+/** Stops counting past the cap. Links are not followed: the process may put them anywhere at any moment. */
+export function folderUse(dir: string): { bytes: number; entries: number } {
+  let bytes = 0
+  let entries = 0
+  const walk = (at: string, depth: number) => {
+    let names: string[]
+    try {
+      names = readdirSync(at)
+    } catch {
+      return
+    }
+    for (const name of names) {
+      if (entries > temporaryCap.entries) return
+      const path = join(at, name)
+      const found = lstatSync(path, { throwIfNoEntry: false })
+      if (!found) continue
+      entries++
+      bytes += found.blocks * 512
+      if (!found.isDirectory()) continue
+      // Deeper than this is only there to hide.
+      if (depth > 30) entries = temporaryCap.entries + 1
+      else walk(path, depth + 1)
+    }
+  }
+  walk(dir, 0)
+  return { bytes, entries }
+}
+
+/** The process's end of its socket is the first that connects. Nobody connects after it. */
+export async function listenFor(path: string): Promise<{ server: Server; connected: Promise<Socket> }> {
+  const connected = Promise.withResolvers<Socket>()
+  const server = createServer()
+  server.once('connection', (socket) => {
+    // Takes the file away too.
+    server.close()
+    connected.resolve(socket)
+  })
+  await new Promise<void>((done, reject) => {
+    server.once('error', reject)
+    server.listen(path, () => done())
+  })
+  return { server, connected: connected.promise }
+}
+
+export function talk(socket: Socket, listener: Listener) {
+  const read = frameReader<Readonly<Record<string, unknown>>>(
+    () => true,
+    (m, body) => {
+      const said = readSaid(m)
+      if (!said) throw new Error('not something a process says')
+      listener.said(said, Buffer.from(body))
+    },
+    maxFromProcess,
+  )
+  let over = false
+  socket.on('data', (chunk: Buffer) => {
+    if (over) return
+    try {
+      read(chunk)
+    } catch {
+      over = true
+      socket.destroy()
+      listener.broken()
+    }
+  })
+  socket.on('error', () => socket.destroy())
+  return (m: ToProcess, body?: Uint8Array) => {
+    if (socket.destroyed) return
+    socket.write(encodeFrame(m, body))
+    // It asks and does not read the answers, which would be kept here without end.
+    if (over || socket.writableLength <= maxUnread) return
+    over = true
+    socket.destroy()
+    listener.broken()
+  }
+}
+
+/** Follows a child's output and end, and waits until it connects. Rejects when it does not. */
+export async function connected(
+  child: Bun.Subprocess<'ignore', 'pipe', 'pipe'>,
+  listening: Awaited<ReturnType<typeof listenFor>>,
+  listener: Listener,
+  ms = 10_000,
+): Promise<Socket> {
+  let tail = ''
+  const pour = async (from: ReadableStream<Uint8Array>) => {
+    const text = new TextDecoder()
+    for await (const piece of from) {
+      const said = text.decode(piece, { stream: true })
+      tail = (tail + said).slice(-2_000)
+      listener.printed(said)
+    }
+  }
+  const drained = Promise.all([pour(child.stdout), pour(child.stderr)]).catch(() => undefined)
+  const ended = child.exited.then(async () => {
+    await Promise.race([drained, Bun.sleep(100)])
+    const how = child.signalCode ? `ended by ${child.signalCode}` : `ended with ${child.exitCode}`
+    return tail.trim() ? `${how}: ${tail.trim()}` : how
+  })
+  void ended.then((how) => listener.gone(how))
+  const late = Promise.withResolvers<never>()
+  const timer = setTimeout(() => late.reject(new Error('it did not start in time')), ms)
+  try {
+    return await Promise.race([listening.connected, ended.then((how) => Promise.reject(new Error(how))), late.promise])
+  } finally {
+    clearTimeout(timer)
+    listening.server.close()
+  }
+}
