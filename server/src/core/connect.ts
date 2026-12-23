@@ -13,6 +13,8 @@ export type Connection = ConnectClaim & {
   readonly expiresAt: string
   /** approved: the agent has not picked its token up yet. */
   readonly stage: 'waiting' | 'approved' | 'connected' | 'refused'
+  /** Which agent it became. null until the person says yes: before that the request may only claim to be one. */
+  readonly agentId: AgentId | null
 }
 
 /** The agent a request was connected to, and the token it will get. No token exists until it is picked up. */

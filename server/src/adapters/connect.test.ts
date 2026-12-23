@@ -99,14 +99,17 @@ test('an agent asks, its person approves in the browser, and the token reaches e
   const opened = await (await web.action('agents.open_connection', { code: asked.user_code })).json()
   expect(opened).toMatchObject({
     ok: true,
-    value: { name: '絲揪', system: 'Rakazo', code: asked.user_code, ip: '198.51.100.7', stage: 'waiting' },
+    value: { name: '絲揪', system: 'Rakazo', code: asked.user_code, ip: '198.51.100.7', stage: 'waiting', agent: null },
   })
 
   await w.ok(ann.session, 'members.set_agent_access', { projectId: money, access: 'private' })
   const approved = await approve(web, asked.user_code, {
     expiresAt: '2099-01-01T00:00:00.000Z',
   })
-  expect(await approved.json()).toMatchObject({ ok: true, value: { stage: 'approved' } })
+  expect(await approved.json()).toMatchObject({
+    ok: true,
+    value: { stage: 'approved', agent: { name: '絲揪', owner: { id: ann.id } } },
+  })
   expect(await agentsOf(w, ann)).toMatchObject([
     {
       name: '絲揪',
@@ -125,7 +128,7 @@ test('an agent asks, its person approves in the browser, and the token reaches e
   const [mine] = await agentsOf(w, ann)
   expect(mine?.tokens).toMatchObject([{ name: 'Rakazo', expiresAt: '2099-01-01T00:00:00.000Z' }])
   const after = await (await web.action('agents.open_connection', { code: asked.user_code })).json()
-  expect(after).toMatchObject({ value: { stage: 'connected' } })
+  expect(after).toMatchObject({ value: { stage: 'connected', agent: { id: mine?.id } } })
   w.close()
 })
 

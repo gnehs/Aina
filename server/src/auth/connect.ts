@@ -1,5 +1,5 @@
 import type { ApprovedAgent, ConnectAnswer, ConnectClaim, ConnectDesk, Connection } from '../core/connect'
-import type { TokenId, UserId } from '../core/ids'
+import type { AgentId, TokenId, UserId } from '../core/ids'
 import { isPast } from '../core/time'
 import type { AinaDb } from '../store/aina-db'
 import type { LimitKey, Limits } from './limits'
@@ -141,6 +141,10 @@ export function createConnections(aina: AinaDb, opts: { readonly limits: Limits;
     return oldest !== undefined
   }
 
+  const agentOf = (stage: Stage): AgentId | null => {
+    if (stage.kind === 'approved') return stage.agent.agentId
+    return stage.kind === 'connected' ? (aina.token(stage.tokenId)?.agentId ?? null) : null
+  }
   const shown = (r: Request): Connection => ({
     ...r.claim,
     code: shownCode(r.code),
@@ -148,6 +152,7 @@ export function createConnections(aina: AinaDb, opts: { readonly limits: Limits;
     requestedAt: new Date(r.at).toISOString(),
     expiresAt: new Date(r.expiresAt).toISOString(),
     stage: r.stage.kind,
+    agentId: agentOf(r.stage),
   })
 
   /** The request behind a code: open to everyone while it waits, then only to whoever dealt with it. */
