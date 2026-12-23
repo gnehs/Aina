@@ -197,6 +197,28 @@ try {
     assert(box && Math.abs(box.width / box.height - 1.5) < 0.02 && box.width < 900, JSON.stringify(box))
   })
 
+  await step(page, '貼上後接著打的字在圖片下面；點選圖片再打字或組字，也不會取代它', async () => {
+    const lines = () =>
+      editor
+        .locator('.bn-block-content')
+        .evaluateAll((all) =>
+          all.map((b) => (b.getAttribute('data-content-type') === 'image' ? '圖' : (b.textContent ?? ''))).join('|'),
+        )
+    await page.keyboard.type('最下面')
+    assert((await lines()) === '第一天去伏見稻荷。|圖|最下面', await lines())
+    await images.first().click()
+    await page.keyboard.press('a')
+    assert((await lines()) === '第一天去伏見稻荷。|圖|a|最下面', await lines())
+    await images.first().click()
+    // What an input method does: a key it takes, then the words.
+    const key = { type: 'rawKeyDown', windowsVirtualKeyCode: 229, key: 'Process' } as const
+    await ann.cdp.send('Input.dispatchKeyEvent', key)
+    await ann.cdp.send('Input.imeSetComposition', { text: 'ㄕㄢ', selectionStart: 2, selectionEnd: 2 })
+    await ann.cdp.send('Input.insertText', { text: '山' })
+    assert((await lines()) === '第一天去伏見稻荷。|圖|山|a|最下面', await lines())
+    await saved(page)
+  })
+
   await step(page, '拖進兩張照片，照放下的順序插入', async () => {
     const files = [
       { name: '鳥居.png', type: 'image/png', base64: await drawn(page, 640, 480, 140) },
@@ -432,9 +454,8 @@ try {
     })
     await loaded(page, 1)
     await saved(page)
+    // From the line under the picture, where the paste left the cursor.
     await page.keyboard.press('ArrowUp')
-    await page.keyboard.press('End')
-    await page.keyboard.press('ArrowDown')
     await page.locator('.doc-toolbar-image').waitFor()
     await page.keyboard.press('Tab')
     assert(

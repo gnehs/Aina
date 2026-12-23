@@ -29,6 +29,10 @@ export interface Surface {
   composing(): boolean
   /** Make the document equal `next`, touching only blocks that differ. */
   write(next: readonly Block[]): void
+  /** Where the cursor is and what is around it, to be compared later. Null without an editor. */
+  cursor(): string | null
+  /** Puts the cursor on an empty line right below this block. */
+  goBelow(id: string): void
 }
 
 class Detached implements Surface {
@@ -45,6 +49,10 @@ class Detached implements Surface {
   write(next: readonly Block[]) {
     this.doc = [...next]
   }
+  cursor() {
+    return null
+  }
+  goBelow() {}
 }
 
 export type SaveStatus =
@@ -223,14 +231,23 @@ export class DocSession {
     this.saveIn(Math.max(0, Math.min(QUIET_MS, this.firstEdit + MAX_WAIT_MS - now)))
   }
 
-  /** Puts a new block in, open editor or not: a picture whose upload has just finished. */
-  insert(block: Block, after: string | null) {
+  cursor() {
+    return this.surface.cursor()
+  }
+
+  /**
+   * Puts a new block in, open editor or not: a picture whose upload has just finished. When the person has
+   * done nothing since `asked`, the cursor then, they go on writing below it.
+   */
+  insert(block: Block, after: string | null, asked: string | null) {
     if (this.state.phase !== 'ready') return
     if (this.surface.composing()) {
-      this.link.later(QUIET_MS, () => this.insert(block, after))
+      this.link.later(QUIET_MS, () => this.insert(block, after, asked))
       return
     }
+    const waited = asked !== null && this.surface.cursor() === asked
     this.surface.write(insertedAfter(this.surface.read(), after, block))
+    if (waited) this.surface.goBelow(block.id)
     this.changed()
   }
 

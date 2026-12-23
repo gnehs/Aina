@@ -69,6 +69,7 @@ export function addPictures(
 ) {
   const pictures = files.filter((f) => PICTURE_TYPES.includes(f.type))
   if (pictures.length < files.length) notify(t.onlyPictures)
+  const asked = to.session.cursor()
   const ids = addUploads(
     to.projectId,
     pictures.map((f) => ({ file: named(f), folder: t.folder })),
@@ -84,7 +85,7 @@ export function addPictures(
         const block = imageBlockFor(newId(), file.id, file.version, await sizeOf(pictures[i] as File))
         const earlier = made.slice(0, i).findLast((b) => b !== undefined)
         made[i] = block.id
-        to.session.insert(block, earlier ?? after)
+        to.session.insert(block, earlier ?? after, asked)
       } else if (file) notify(t.onlyPictures)
       track((next) => next.delete(id))
     })

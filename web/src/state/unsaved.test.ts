@@ -77,6 +77,8 @@ async function wroteAndLeft(words: string, down = false) {
     read: () => shown,
     busy: () => null,
     composing: () => false,
+    cursor: () => null,
+    goBelow: () => {},
     write: (next) => {
       shown = [...next]
     },

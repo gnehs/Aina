@@ -149,8 +149,9 @@ function Doc({ shown }: { shown: Shown }) {
   }
   const upload = (files: File[], after: string | null) => addPictures({ projectId, nodeId, session }, files, after)
   const choose = async (file: FileInfo, after: string | null) => {
+    const asked = session.cursor()
     const size = await sizeOf(contentUrl(projectId, file.id, file.version))
-    session.insert(imageBlockFor(newId(), file.id, file.version, size), after)
+    session.insert(imageBlockFor(newId(), file.id, file.version, size), after, asked)
   }
   return (
     <section
