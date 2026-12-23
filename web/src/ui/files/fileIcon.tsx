@@ -1,34 +1,23 @@
-import {
-  File,
-  FileArchive,
-  FileImage,
-  FileMusic,
-  FileSpreadsheet,
-  FileText,
-  FileType,
-  FileVideoCamera,
-  Folder,
-  type LucideIcon,
-} from 'lucide-react'
+import { AinaIcon } from '@aina/ui'
+import type { ReactNode } from 'react'
 import type { FileInfo } from '../../state/files'
 
-type Family = FileInfo['family']
-const icons: Record<Family, LucideIcon> = {
-  image: FileImage,
-  video: FileVideoCamera,
-  audio: FileMusic,
-  pdf: FileType,
-  office: FileSpreadsheet,
-  text: FileText,
-  archive: FileArchive,
-  other: File,
+const icons: Record<FileInfo['family'] | 'folder', ReactNode> = {
+  folder: <AinaIcon name="folder" />,
+  image: <AinaIcon name="gallery" />,
+  video: <AinaIcon name="clapperboard-play" />,
+  audio: <AinaIcon name="music-notes" />,
+  pdf: <AinaIcon name="file-text" />,
+  office: <AinaIcon name="file-spreadsheet" />,
+  text: <AinaIcon name="document-text" />,
+  archive: <AinaIcon name="file-zip" />,
+  other: <AinaIcon name="file" />,
 }
 
-export function FileIcon({ family, size = 18 }: { family: Family | 'folder'; size?: number }) {
-  const Icon = family === 'folder' ? Folder : icons[family]
+export function FileIcon({ family, size = 18 }: { family: keyof typeof icons; size?: number }) {
   return (
-    <span className="file-glyph" data-family={family} aria-hidden="true">
-      <Icon size={size} strokeWidth={1.75} />
+    <span className="file-glyph" data-family={family} style={{ width: size, height: size }} aria-hidden="true">
+      {icons[family]}
     </span>
   )
 }

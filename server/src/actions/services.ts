@@ -850,6 +850,8 @@ export function createServices(deps: ServiceDeps) {
       viewLinks,
       settings: sharing.settings,
       files: deps.files,
+      /** Of the people and agents an answer names, as its reader may see them. */
+      pictures: (h: Handle) => faces.of(h.session),
       exports: deps.exports,
       apps: deps.apps,
       appAccess,

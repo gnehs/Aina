@@ -1,12 +1,12 @@
-import { ButtonLink, IconButton } from '@aina/ui'
+import { AinaIcon, ButtonLink, IconButton } from '@aina/ui'
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
-import { ChevronLeft, ChevronRight, Download, ExternalLink, X } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useEffect, useState } from 'react'
 import { contentUrl } from '../../api/address'
 import type { ProjectId } from '../../domain'
 import type { FileInfo } from '../../state/files'
 import { text } from '../../text'
 import { fileSize } from '../format'
+import { Waiting } from '../parts'
 import { FileName } from './FileList'
 import { FileIcon } from './fileIcon'
 
@@ -75,10 +75,10 @@ export function Preview({
             {onStep ? (
               <>
                 <IconButton label={text.files.previewPrevious} onClick={() => onStep(-1)}>
-                  <ChevronLeft size={19} strokeWidth={1.75} aria-hidden="true" />
+                  <AinaIcon name="alt-arrow-left" />
                 </IconButton>
                 <IconButton label={text.files.previewNext} onClick={() => onStep(1)}>
-                  <ChevronRight size={19} strokeWidth={1.75} aria-hidden="true" />
+                  <AinaIcon name="alt-arrow-right" />
                 </IconButton>
               </>
             ) : null}
@@ -92,16 +92,16 @@ export function Preview({
                     rel="noopener"
                     aria-label={text.files.previewNewTab}
                   >
-                    <ExternalLink size={17} strokeWidth={1.75} aria-hidden="true" />
+                    <AinaIcon name="square-top-down" />
                   </a>
                 ) : null}
                 <a className="aina-icon-button" href={`${url}?download`} download aria-label={text.files.download}>
-                  <Download size={18} strokeWidth={1.75} aria-hidden="true" />
+                  <AinaIcon name="download" />
                 </a>
               </>
             ) : null}
             <IconButton label={text.files.previewClose} onClick={onClose}>
-              <X size={19} strokeWidth={1.75} aria-hidden="true" />
+              <AinaIcon name="close" />
             </IconButton>
           </div>
         </header>
@@ -132,7 +132,7 @@ function Content({ file, url }: { file: Previewed; url: string }) {
   const onError = () => setFailed(true)
   const download = (
     <ButtonLink variant="primary" href={`${url}?download`} download>
-      <Download size={16} strokeWidth={1.75} aria-hidden="true" />
+      <AinaIcon name="download" />
       {text.files.download}
     </ButtonLink>
   )
@@ -193,9 +193,9 @@ function TextPreview({ url, size, onError }: { url: string; size: number; onErro
   }, [url, size])
   if (content === null) {
     return (
-      <p className="preview-message muted late" role="status">
-        {text.files.previewLoading}
-      </p>
+      <div className="preview-wait">
+        <Waiting of="text" count={6} />
+      </div>
     )
   }
   return (
