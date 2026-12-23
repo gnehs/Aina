@@ -7,7 +7,7 @@
 @layer aina {
   :where(.aina-select),
   :where([data-aina-controls])
-    :where(select:not([class*="aina-"], [class*="univer-"], [class*="univer-"] *, [multiple], [size])) {
+    :where(select:not([class*="aina-"], [class*="univer-"], :not(html)[class*="univer-"] *, [multiple], [size])) {
     appearance: none;
     box-sizing: border-box;
     min-height: 34px;
