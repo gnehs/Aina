@@ -2659,10 +2659,9 @@ export const text = {
 
   terminal: {
     label: '終端機',
-    loading: '正在連到終端機…',
+    loading: '讀取中…',
     lost: '連線中斷，正在重新連線…',
     ended: '你不能再看這個終端機了。',
-    unavailable: '終端機現在不能用',
     quiet: '現在沒有在跑的指令',
     runningBy: (names: readonly string[]) => `${names.join('、')} 正在跑指令`,
     developersOnly: '有「開發」權限的成員才能看指令和輸出。',
@@ -2732,7 +2731,7 @@ export const text = {
 
     addresses: '內網位址',
     address: (host: string, ports: readonly number[]) => (ports.length ? `${host}，埠 ${ports.join('、')}` : host),
-    addressesNote: '這些是管理員開放給終端機的。勾選後，這個專案的指令才連得到。',
+    addressesNote: '這些是管理員開放給終端機的。開啟後，這個專案的指令才連得到。',
 
     folder: '工作資料夾',
     usage: (u: { memoryMb: number; diskMb: number | null }, l: { memoryMb: number; diskMb: number }) =>
