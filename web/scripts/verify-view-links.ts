@@ -280,7 +280,7 @@ try {
 
   await step(guest.page, 'APP 只有名稱和一句話', async () => {
     await guest.page.getByRole('link', { name: '分帳' }).click()
-    await guest.page.getByText('這裡看不到 APP').waitFor()
+    await guest.page.getByText('APP 要另外的連結').waitFor()
     await shot(guest.page, 'guest-app')
   })
 
@@ -487,7 +487,7 @@ try {
     await shot(dark.page, 'closed-dark')
     // The other link is not touched by it.
     await guest.page.reload()
-    await guest.page.getByText('這裡看不到 APP').waitFor()
+    await guest.page.getByText('APP 要另外的連結').waitFor()
     await closing('行程', '關閉連結')
     await guest.page.getByText('這個連結打不開').waitFor({ timeout: 8000 })
     await shot(guest.page, 'closed')
