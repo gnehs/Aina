@@ -7,7 +7,7 @@ import { copyFileSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import type { Browser, BrowserContext, BrowserContextOptions, CDPSession, Frame, Page } from 'playwright'
+import type { Browser, BrowserContext, BrowserContextOptions, CDPSession, Frame, Locator, Page } from 'playwright'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -81,6 +81,42 @@ export async function removeSamples(page: Page): Promise<void> {
     await call(page, 'projects.delete', { projectId: id, name })
   }
   await page.goto(home)
+}
+
+/**
+ * Waits until `target` has come to rest, `subtree` with everything in it. Only for what runs on the clock and
+ * has an end: a sheet open on a phone keeps animations that follow its scrolling (@ui-sdk), and those, like a
+ * spinner, never finish. One that should have ended within the time allowed is named with where it is.
+ */
+export async function atRest(target: Locator, { subtree = false, within = 10_000 } = {}): Promise<void> {
+  const moving = await target.evaluate(
+    async (el, { subtree, within }) => {
+      const ending = el
+        .getAnimations({ subtree })
+        .filter((a) => a.timeline instanceof DocumentTimeline && a.effect?.getComputedTiming().endTime !== Infinity)
+      // One that is cancelled rejects, and that is an end too.
+      const ended = Promise.allSettled(ending.map((a) => a.finished))
+      await Promise.race([ended, new Promise((r) => setTimeout(r, within))])
+      return ending
+        .filter((a) => a.playState === 'running' || a.playState === 'paused')
+        .map((a) => {
+          const effect = a.effect instanceof KeyframeEffect ? a.effect : null
+          const name =
+            a instanceof CSSTransition
+              ? a.transitionProperty
+              : a instanceof CSSAnimation
+                ? a.animationName
+                : Object.keys(effect?.getKeyframes()[0] ?? {})
+                    .filter((k) => !['offset', 'computedOffset', 'easing', 'composite'].includes(k))
+                    .join()
+          const on = effect?.target
+          const where = `${on?.tagName.toLowerCase()}.${on?.getAttribute('class')}${effect?.pseudoElement ?? ''}`
+          return `${a.constructor.name} ${name} on ${where} is ${a.playState} at ${a.currentTime} of ${effect?.getComputedTiming().endTime} ms`
+        })
+    },
+    { subtree, within },
+  )
+  assert(moving.length === 0, `still moving after ${within} ms: ${moving.join('; ')}`)
 }
 
 export async function checkIconsOpaque(page: Page | Frame): Promise<string[]> {

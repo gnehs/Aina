@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { chromium, type Page } from 'playwright'
 import {
   assert,
+  atRest,
   call,
   connect,
   dismissToasts,
@@ -169,7 +170,7 @@ try {
   await page.getByRole('menuitem', { name: '修改紀錄' }).click()
   const history = page.getByRole('dialog', { name: /修改紀錄/ })
   await history.getByText(edits[2]?.reason ?? '').waitFor()
-  await history.evaluate((el) => Promise.allSettled(el.getAnimations().map((a) => a.finished)))
+  await atRest(history)
   await page.waitForTimeout(350)
   const panel = await history.boundingBox()
   const last = await history.getByText(edits[0]?.reason ?? '').boundingBox()
