@@ -332,6 +332,18 @@ export function createServices(deps: ServiceDeps) {
         }),
       }))
     },
+    /**
+     * How the list and the trees someone has on the screen are now, in as few bytes as it takes to see that
+     * one of them changed. Only the projects asked about are opened; one they cannot read is left out.
+     */
+    versions(session: Session, trees: readonly ProjectId[]) {
+      const asked = new Set(trees)
+      const open = gate.readable(session).filter((h) => asked.has(h.project.id))
+      return {
+        list: Bun.hash(JSON.stringify(projects.list(session))).toString(36),
+        trees: Object.fromEntries(open.map((h) => [h.project.id, h.view().treeChangedAt()])),
+      }
+    },
   }
 
   /** Account actions are humanOnly; this narrows the actor for them. */

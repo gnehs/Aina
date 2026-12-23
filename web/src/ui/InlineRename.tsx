@@ -1,5 +1,6 @@
 import { isComposing } from '@ui-sdk/core'
 import { useEffect, useRef, useState } from 'react'
+import { workspace } from '../state/workspace'
 import { text as t } from '../text'
 
 /**
@@ -45,6 +46,8 @@ export function InlineRename({
     if (dot > 0) el.setSelectionRange(0, dot)
     else el.select()
   }, [keepExtension])
+
+  useEffect(workspace.holdTrees, [])
 
   const finish = (commit: boolean, leaving = false) => {
     if (settled.current) return

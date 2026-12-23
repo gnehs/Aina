@@ -22,10 +22,20 @@ import { actorName, failureOf, notify, reportFailure, takeBack } from './feedbac
 import { latest } from './latest'
 import { getRoute, navigate } from './router'
 
-/** One project's tree as last read, with the basis every write to it must carry. */
+type Apply = (nodes: readonly TreeNode[]) => readonly TreeNode[]
+/**
+ * One project's tree as last read, with the basis every write to it must carry. `nodes` is what is on the
+ * screen: what the server `said`, with the writes it has not answered yet done to it.
+ */
 export type TreeState =
   | { readonly status: 'loading' }
-  | { readonly status: 'ready'; readonly basis: number; readonly nodes: readonly TreeNode[] }
+  | {
+      readonly status: 'ready'
+      readonly basis: number
+      readonly nodes: readonly TreeNode[]
+      readonly said: readonly TreeNode[]
+      readonly unanswered: readonly Apply[]
+    }
   | { readonly status: 'missing' }
   | { readonly status: 'failed' }
 
@@ -50,6 +60,7 @@ export type WorkspaceState = {
   readonly jump: { readonly nodeId: NodeId; readonly blockId: string; readonly tableId?: string } | null
 }
 
+const WATCH_MS = 2000
 const EXPANDED_KEY = 'aina-expanded'
 const readExpanded = (): string[] => {
   try {
@@ -107,9 +118,18 @@ const readyTree = (projectId: ProjectId) => {
   const t = state.trees[projectId]
   return t?.status === 'ready' ? t : null
 }
-const setNodes = (projectId: ProjectId, update: (nodes: readonly TreeNode[]) => readonly TreeNode[]) => {
-  const t = readyTree(projectId)
-  if (t) setTree(projectId, { ...t, nodes: update(t.nodes) })
+type ReadyTree = Extract<TreeState, { status: 'ready' }>
+const treeOf = (basis: number, said: readonly TreeNode[], unanswered: readonly Apply[] = []): ReadyTree => ({
+  status: 'ready',
+  basis,
+  said,
+  unanswered,
+  nodes: unanswered.reduce((nodes, apply) => apply(nodes), said),
+})
+/** Shows what the server says now, and still what is on its way there, except the write it just answered. */
+const showTree = (projectId: ProjectId, tree: TreeState, answered?: Apply) => {
+  const waiting = readyTree(projectId)?.unanswered.filter((w) => w !== answered)
+  setTree(projectId, tree.status === 'ready' ? treeOf(tree.basis, tree.said, waiting) : tree)
 }
 const upsert = (nodes: readonly TreeNode[], node: TreeNode) =>
   nodes.some((n) => n.id === node.id) ? nodes.map((n) => (n.id === node.id ? node : n)) : [...nodes, node]
@@ -124,9 +144,13 @@ export function nodeById(id: string): TreeNode | undefined {
 }
 export const projectById = (id: ProjectId) => state.projects.find((p) => p.id === id)
 
+/** The version the list on the screen was read at, in `projects.versions`' terms; null when it was read for itself. */
+let listed: string | null = null
+
 /** One at a time, so a slow answer never puts back a list from before a project was made. */
 const readProjects = latest(async () => {
   const { projects } = await api.call('projects.list', {})
+  listed = null
   if (state.status === 'ready') tookProjects(projects)
 })
 
@@ -171,14 +195,14 @@ let undoRemove: (() => void) | null = null
 
 /**
  * Runs one content write: shows its result at once, sends it with the tree's basis, and on failure
- * puts back exactly the nodes it touched. When the receipt shows nobody else wrote in between (the
+ * shows the tree without it. When the receipt shows nobody else wrote in between (the
  * clock moved by one) and the write touched only the rows expected, the result is folded in locally;
  * otherwise the tree is read again so the next basis covers what others did.
  */
 async function mutate<T>(
   projectId: ProjectId,
   opts: {
-    apply?: (nodes: readonly TreeNode[]) => readonly TreeNode[]
+    apply?: Apply
     send: (basis: number) => Promise<Sent<T>>
     settle?: (nodes: readonly TreeNode[], value: T) => readonly TreeNode[]
     /** Always read the tree again afterwards: the server may place things where we cannot predict. */
@@ -189,15 +213,8 @@ async function mutate<T>(
   const tree = readyTree(projectId)
   if (!tree) return undefined
   undoRemove = null
-  const before = tree.nodes
-  const after = opts.apply ? opts.apply(before) : before
-  const beforeById = new Map(before.map((n) => [n.id, n]))
-  const afterIds = new Set(after.map((n) => n.id))
-  const touched = new Set([
-    ...after.filter((n) => beforeById.get(n.id) !== n).map((n) => n.id),
-    ...before.filter((n) => !afterIds.has(n.id)).map((n) => n.id),
-  ])
-  if (after !== before) setTree(projectId, { ...tree, nodes: after })
+  const { apply } = opts
+  if (apply) setTree(projectId, treeOf(tree.basis, tree.said, [...tree.unanswered, apply]))
 
   return enqueue(projectId, async () => {
     const current = readyTree(projectId)
@@ -206,24 +223,15 @@ async function mutate<T>(
       const { value, change } = await opts.send(current.basis)
       const fresh = readyTree(projectId)
       if (!opts.reread && fresh && change && change.rev === fresh.basis + 1 && change.rows.length === 1) {
-        setTree(projectId, {
-          status: 'ready',
-          basis: change.rev,
-          nodes: opts.settle ? opts.settle(fresh.nodes, value) : fresh.nodes,
-        })
+        showTree(projectId, treeOf(change.rev, opts.settle ? opts.settle(fresh.said, value) : fresh.said), apply)
       } else {
-        await loadTree(projectId)
+        await loadTree(projectId, apply)
       }
       set((s) => ({ revision: s.revision + 1 }))
       return value
     } catch (error) {
-      setNodes(projectId, (nodes) => [
-        ...nodes.filter((n) => !touched.has(n.id)),
-        ...[...touched].flatMap((id) => {
-          const n = beforeById.get(id)
-          return n ? [n] : []
-        }),
-      ])
+      const shown = readyTree(projectId)
+      if (shown) showTree(projectId, shown, apply)
       const f = failureOf(error)
       if (f.code === 'conflict') {
         await loadTree(projectId)
@@ -246,16 +254,42 @@ async function mutate<T>(
 async function readTree(projectId: ProjectId): Promise<TreeState> {
   try {
     const r = await api.call('projects.get', { projectId })
-    return { status: 'ready', basis: r.basis, nodes: r.tree.map((n) => nodeFromWire(projectId, n)) }
+    return treeOf(
+      r.basis,
+      r.tree.map((n) => nodeFromWire(projectId, n)),
+    )
   } catch (error) {
     return { status: failureOf(error).code === 'not_found' ? 'missing' : 'failed' }
   }
 }
 
-export async function loadTree(projectId: ProjectId): Promise<void> {
+export async function loadTree(projectId: ProjectId, answered?: Apply): Promise<void> {
   if (!state.trees[projectId]) setTree(projectId, { status: 'loading' })
-  setTree(projectId, await readTree(projectId))
+  showTree(projectId, await readTree(projectId), answered)
 }
+
+/** How many names are being typed and rows dragged. */
+let held = 0
+
+/** Reads a tree that others have changed since, after the person's own writes that are still going out. */
+const catchUp = (projectId: ProjectId, changedAt: number) =>
+  enqueue(projectId, async () => {
+    const behind = () => !held && (readyTree(projectId)?.basis ?? changedAt) < changedAt
+    if (!behind()) return
+    const tree = await readTree(projectId)
+    if (tree.status !== 'failed' && behind()) showTree(projectId, tree)
+  })
+
+/** One small question about everything on the screen; only what changed is read. */
+const readChanged = latest(async () => {
+  const trees = state.projects.map((p) => p.id).filter((id) => readyTree(id))
+  const now = await api.call('projects.versions', { trees })
+  if (state.status !== 'ready') return
+  for (const id of trees) void catchUp(id, now.trees[id] ?? 0)
+  if (now.list === listed) return
+  await readProjects()
+  listed = now.list
+})
 
 const projectKeyOf = (key: string) => (key.startsWith('p:') ? (key.slice(2) as ProjectId) : null)
 
@@ -343,11 +377,7 @@ export const workspace = {
     const { projectId: id, name, icon } = r
     const project: Project = { id, name, icon, role: 'view', lifecycle: 'active', draft: null }
     const nodes = r.tree.map((n) => nodeFromWire(r.projectId, n))
-    set({
-      guest: true,
-      projects: [project],
-      trees: { [r.projectId]: { status: 'ready', basis: r.basis, nodes } },
-    })
+    set({ guest: true, projects: [project], trees: { [r.projectId]: treeOf(r.basis, nodes) } })
   },
 
   async signOut() {
@@ -371,16 +401,30 @@ export const workspace = {
     }
   },
 
-  /** Asks again and again while the page is in front. A failed answer is left to the next one. */
+  /**
+   * Shows what others change while the page can be seen, in front or beside another window. A failed answer
+   * is left to the next one.
+   */
   watchProjects(): () => void {
     const poll = () => {
-      if (document.visibilityState === 'visible') readProjects().catch(() => {})
+      if (document.visibilityState === 'visible') readChanged().catch(() => {})
     }
-    const timer = setInterval(poll, 4000)
+    const timer = setInterval(poll, WATCH_MS)
     document.addEventListener('visibilitychange', poll)
     return () => {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', poll)
+    }
+  },
+
+  /**
+   * Keeps what others do out of the trees until the function returned is called, so no row moves away from
+   * under a name being typed or a row being dragged, and saving it still finds out what others changed.
+   */
+  holdTrees(): () => void {
+    held++
+    return () => {
+      held--
     }
   },
 
@@ -389,14 +433,14 @@ export const workspace = {
     if (t && t.status !== 'failed') return Promise.resolve()
     return loadTree(projectId)
   },
-  loadTree,
+  loadTree: (projectId: ProjectId) => loadTree(projectId),
 
   /** Reads the tree again for what others did, after the person's own writes that are still going out. */
   refreshTree(projectId: ProjectId): Promise<void> {
     return enqueue(projectId, async () => {
       const tree = await readTree(projectId)
       // Without an answer the page goes on with the tree it had: what is open on it may hold unsaved work.
-      if (tree.status !== 'failed' || !readyTree(projectId)) setTree(projectId, tree)
+      if (tree.status !== 'failed' || !readyTree(projectId)) showTree(projectId, tree)
     })
   },
 

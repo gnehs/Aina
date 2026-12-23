@@ -47,6 +47,12 @@ export interface ReadView {
    * editors poll it to notice other people's and agents' writes.
    */
   changedAt(id: NodeId): Rev
+  /**
+   * The same for the tree itself: the last write that made, renamed, moved or deleted any node, raised to
+   * the rewind floor. Hidden nodes count, so it is for someone who may see them all; anyone else gets
+   * `basis()`, which does not tell a change in the tree from one in some page.
+   */
+  treeChangedAt(): Rev
   get<R extends Row>(table: TableDef<R>, key: KeyOf<R>): Stamped<R> | null
   /** Rows matching every column = value pair in `where`, in key order. */
   list<R extends Row>(table: TableDef<R>, where?: Partial<R>): Stamped<R>[]
@@ -305,6 +311,19 @@ export function createView(
       const at = db.get<{ rev: number }>('SELECT rev FROM _aina_node_revs WHERE node_id = ?', [id])?.rev ?? 0
       const floor = db.get<{ floor: number }>('SELECT floor FROM _aina_meta WHERE id = 1')?.floor ?? 0
       return asRev(Math.max(at, floor))
+    },
+    treeChangedAt() {
+      if (visibility.hideAgentHidden || app !== null || link !== null) return view.basis()
+      // An undone creation deletes the row itself, and only its tombstone says when.
+      const r = db.get<{ rev: number }>(
+        `SELECT max(
+           (SELECT floor FROM _aina_meta WHERE id = 1),
+           (SELECT coalesce(max(_rev), 0) FROM ${nodesTable.name}),
+           (SELECT coalesce(max(rev), 0) FROM _aina_tombstones WHERE tbl = ?)
+         ) AS rev`,
+        [nodesTable.name],
+      )
+      return asRev(r?.rev ?? 0)
     },
     get<R extends Row>(table: TableDef<R>, key: KeyOf<R>) {
       const row = getRow(table, key)

@@ -2,7 +2,17 @@ import { AinaIcon, IconButton } from '@aina/ui'
 import type { TreeReorderMessage } from '@ui-sdk/core'
 import { MenuContextTrigger, MenuTrigger } from '@ui-sdk/react/menu'
 import { usePart, usePrimitive } from '@ui-sdk/react/primitive'
-import { createContext, type DragEvent, type PointerEvent, useContext, useMemo, useRef, useState } from 'react'
+import {
+  createContext,
+  type DragEvent,
+  type PointerEvent,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { isNodeKind, isPrivate, isReadOnly, type Project, type TreeNode } from '../../domain'
 import { useBrowserActivity } from '../../state/browsers'
 import { notify } from '../../state/feedback'
@@ -98,6 +108,21 @@ export function SectionTree({
     const next = model.visible.slice(at).find((r) => !inside(r.key)) ?? model.visible[at - 1]
     return next?.key ?? key
   }
+
+  /** The row that has the focus, and the tree it was in: when someone else deletes it, the focus stays beside it. */
+  const focused = useRef<string | null>(null)
+  const shown = useRef(model)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new model takes a row away
+  useLayoutEffect(() => {
+    const before = shown.current.visible
+    shown.current = model
+    const key = focused.current
+    if (!key || model.meta.has(key)) return
+    const at = before.findIndex((r) => r.key === key)
+    const stays = (r: { key: string }) => model.meta.has(r.key)
+    const next = before.slice(at + 1).find(stays) ?? before.slice(0, at).findLast(stays)
+    if (next) focusRow(next.key)
+  }, [model])
 
   const activate = (key: string) => {
     const ref = parseKey(key)
@@ -244,6 +269,12 @@ export function SectionTree({
       {/* Files from outside the page. Rows are reordered with the pointer, which never comes through here. */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: files are dragged here; the menus import without dragging */}
       <div
+        onFocus={(e) => {
+          focused.current = e.target.dataset.rowKey ?? null
+        }}
+        onBlur={() => {
+          focused.current = null
+        }}
         onDragOver={onFileOver}
         onDrop={onFileDrop}
         onDragLeave={(e) => {
@@ -265,9 +296,16 @@ export function SectionTree({
                 const landing = landingOf(rows, movingKey)
                 invalid = !landing.parent || landing.root !== `p:${model.meta.get(movingKey)?.projectId}`
               }
-              return rows
-                .filter((r) => visibleKeys.has(r.key))
-                .map((r) => <TreeRow key={r.key} rowKey={r.key} invalid={invalid} />)
+              return (
+                <>
+                  {moving?.keys.length ? <HoldTrees /> : null}
+                  {rows
+                    .filter((r) => visibleKeys.has(r.key))
+                    .map((r) => (
+                      <TreeRow key={r.key} rowKey={r.key} invalid={invalid} />
+                    ))}
+                </>
+              )
             },
           },
           'div',
@@ -275,6 +313,11 @@ export function SectionTree({
       </div>
     </TreeContext.Provider>
   )
+}
+
+function HoldTrees() {
+  useEffect(workspace.holdTrees, [])
+  return null
 }
 
 /** What agents are doing, on the row it happens in, or on the project's while that row is folded away. */
