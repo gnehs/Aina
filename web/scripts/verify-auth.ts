@@ -178,6 +178,17 @@ async function dismissToasts(page: Page) {
   assert((await page.locator('.aina-toast').count()) === 0, 'every notification closed and left the page')
 }
 
+/** Said at the password, which has the keyboard again and is read out with what is wrong. */
+async function refused(page: Page) {
+  await page.getByText('帳號或密碼不正確').waitFor()
+  const said = await page.evaluate(() => {
+    const at = document.activeElement
+    const about = document.getElementById(at?.getAttribute('aria-describedby') ?? '')
+    return [at?.getAttribute('name'), at?.getAttribute('aria-invalid'), about?.textContent]
+  })
+  assert(said.join() === 'password,true,帳號或密碼不正確', `the password says what is wrong: ${said.join()}`)
+}
+
 async function signedIn(page: Page) {
   await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
 }
@@ -285,7 +296,7 @@ try {
     await bob.page.getByLabel('帳號名稱').fill(BOB.username)
     await bob.page.getByLabel('密碼').fill('not-the-password')
     await bob.page.getByRole('button', { name: '登入', exact: true }).click()
-    await bob.page.getByRole('alert').getByText('帳號或密碼不正確').waitFor()
+    await refused(bob.page)
     await shot(bob.page, 'login-wrong-password')
     await bob.page.getByLabel('密碼').fill(BOB.password)
     await bob.page.getByRole('button', { name: '登入', exact: true }).click()
@@ -375,7 +386,7 @@ try {
     await bob.page.getByLabel('帳號名稱').fill(BOB.username)
     await bob.page.getByLabel('密碼').fill(BOB.password)
     await bob.page.getByRole('button', { name: '登入', exact: true }).click()
-    await bob.page.getByRole('alert').getByText('帳號或密碼不正確').waitFor()
+    await refused(bob.page)
     await shot(bob.page, 'disabled-login')
   })
 
@@ -463,7 +474,7 @@ try {
       await plain.page.goto(HTTP_BASE)
       await plain.page.getByRole('heading', { name: '登入 Aina' }).waitFor()
       assert(!(await plain.page.evaluate(() => isSecureContext)), 'plain HTTP is not a secure context')
-      await plain.page.getByText(/目前用 HTTP 連線，瀏覽器不允許 passkey/).waitFor()
+      await plain.page.getByText(/這個網址是 HTTP，瀏覽器不允許 passkey/).waitFor()
       assert((await plain.page.getByRole('button', { name: '用 passkey 登入' }).count()) === 0, 'no passkey button')
       const methods = await plain.page.evaluate(() => fetch('/auth/methods').then((r) => r.json()))
       assert(methods.passkey === false && methods.password === true, `methods: ${JSON.stringify(methods)}`)

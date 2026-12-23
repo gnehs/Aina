@@ -1563,36 +1563,8 @@ textarea:where(:not([class*="aina-"])) {
   width: min(460px, 100%);
 }
 
-.login-brand,
 .login-title {
   justify-self: center;
-}
-
-.login-expired {
-  padding: 8px 12px;
-  border-radius: var(--aina-radius-m);
-  background: var(--aina-danger-soft);
-  color: var(--aina-danger);
-  font-size: 14px;
-}
-
-.login-command {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-  padding: 6px 6px 6px 10px;
-  border: 1px solid var(--aina-line);
-  border-radius: var(--aina-radius-s);
-  background: var(--aina-paper-side);
-
-  & code {
-    flex: 1;
-    min-width: 0;
-    overflow-x: auto;
-    font-size: 13px;
-    white-space: nowrap;
-  }
 }
 
 .callout {

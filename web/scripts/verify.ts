@@ -314,8 +314,12 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
   await step('沒登入時看到登入說明', async () => {
     await page.goto(BASE)
     await page.getByRole('heading', { name: '登入 Aina' }).waitFor()
-    await page.getByText('忘記密碼或沒有登入方式？').click()
-    assert(await page.getByText('bun run --cwd server login-link').isVisible(), 'login page shows the command')
+    await page.getByText('忘記密碼，或進不去？').click()
+    for (const command of [
+      'docker compose exec aina bun server/src/cli.ts login-link',
+      'bun run --cwd server login-link',
+    ])
+      assert(await page.getByText(command).isVisible(), `login page shows ${command}`)
     await shot(page, run, '01-login')
   })
 

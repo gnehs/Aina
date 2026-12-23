@@ -21,42 +21,49 @@ const icon = readFileSync(new URL('./icon.png', import.meta.url)).toString('base
 /** Served at /auth/page.css. A file, not a <style> element, so the CSP needs no 'unsafe-inline'. */
 export const pageStyle = `
 :root{color-scheme:light dark;--paper:light-dark(#fff,#171d19);--paper-sidebar:light-dark(#eef2ea,#0f1411);
---paper-raised:light-dark(#fff,#1f2722);--ink:light-dark(#19241d,#e4eae5);--ink-muted:light-dark(#55625a,#a3afa7);
+--ink:light-dark(#19241d,#e4eae5);--ink-muted:light-dark(#55625a,#a3afa7);
 --ink-subtle:light-dark(#616e66,#8b998f);--line:light-dark(#e3e8df,#28312b);--line-strong:light-dark(#c9d2c5,#3a463f);
 --line-control:light-dark(#7f8c84,#6b7a70);--accent:light-dark(#17734a,#79cf9b);--accent-ink:light-dark(#fff,#06200f);
 --accent-soft:color-mix(in oklab,var(--accent) 13%,var(--paper));--danger:light-dark(#b93a32,#f08a80);
---danger-soft:color-mix(in oklab,var(--danger) 11%,var(--paper));--warning:light-dark(#8f5a00,#e6b45c);
---warning-soft:color-mix(in oklab,var(--warning) 12%,var(--paper));
+--danger-soft:color-mix(in oklab,var(--danger) 11%,var(--paper));
 --font:"PingFang TC","Noto Sans TC","Microsoft JhengHei",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
 accent-color:var(--accent)}
 *,*::before,*::after{box-sizing:border-box}
 html,body{margin:0;min-height:100%}
-body{font-family:var(--font);font-size:15px;line-height:1.6;color:var(--ink);background:var(--paper-sidebar);-webkit-font-smoothing:antialiased}
+body{font-family:var(--font);font-size:15px;line-height:1.6;color:var(--ink);background:var(--paper-sidebar);-webkit-font-smoothing:antialiased;text-autospace:normal;text-spacing-trim:trim-start}
 h1,h2,p{margin:0}
-.login{display:grid;place-items:center;min-height:100dvh;padding:24px}
-.login-card{display:grid;gap:14px;width:min(460px,100%);padding:36px 28px 28px;border:1px solid var(--line);border-radius:14px;background:var(--paper);box-shadow:0 1px 2px rgb(0 0 0/.04)}
-.login-brand{justify-self:center;width:48px;height:48px;background:url(data:image/png;base64,${icon}) center/contain no-repeat}
-.login-title{justify-self:center;font-size:20px;font-weight:700}
-.login-lead{font-size:14px;color:var(--ink-muted)}
-.form{display:grid;gap:16px}
+.entry{display:grid;place-items:center;min-height:100dvh;padding:32px 24px}
+.entry-paper{display:grid;gap:18px;width:min(400px,100%);padding:36px 32px 32px;border-radius:18px;background:var(--paper);box-shadow:0 0 0 1px var(--line)}
+.entry-brand{width:40px;height:40px;background:url(data:image/png;base64,${icon}) center/contain no-repeat}
+.entry-title{margin-top:-2px;font-size:22px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.entry-title+.entry-lead{margin-top:-10px}
+.entry-lead,.entry-small,.field-hint{text-wrap:pretty}
+.entry-lead{font-size:14px;color:var(--ink-muted);overflow-wrap:anywhere}
+.entry-small{font-size:13px;line-height:1.5;color:var(--ink-muted)}
+.entry-foot{padding-top:16px;border-top:1px solid var(--line)}
+@media (max-width:480px){body{background:var(--paper)}.entry{place-items:start stretch;padding:0}
+.entry-paper{width:100%;padding:max(28px,env(safe-area-inset-top)) 20px max(28px,env(safe-area-inset-bottom));border-radius:0;box-shadow:none}}
+.form{display:grid;gap:18px}
 .field{display:grid;gap:6px}
 .field-label{font-size:13px;font-weight:500}
-.field-hint{font-size:12px;color:var(--ink-muted)}
-.field-error{font-size:13px;color:var(--danger)}
-.input{width:100%;min-height:38px;padding:0 12px;border:1px solid var(--line-control);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:16px}
-.input:focus-visible{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.field-hint{font-size:13px;line-height:1.5;color:var(--ink-muted)}
+.field-error{font-size:13px;line-height:1.5;color:var(--danger)}
+.input{width:100%;min-height:42px;padding:0 12px;border:1px solid var(--line-control);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:16px;transition:border-color 120ms ease}
+.input:focus-visible{outline:2px solid transparent;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .input[aria-invalid]{border-color:var(--danger)}
-.input[readonly]{background:var(--paper-sidebar);color:var(--ink-muted)}
-.button{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:40px;padding:0 14px;border:1px solid var(--line-strong);border-radius:8px;background:var(--paper-raised);color:var(--ink);font:inherit;font-size:14px;font-weight:500;cursor:pointer}
-.button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
-.button:disabled{cursor:default;opacity:1;color:var(--ink-subtle);background:var(--paper)}
+.input[readonly]{border-color:var(--line);background:var(--paper-sidebar);color:var(--ink-muted)}
+.button{display:inline-flex;align-items:center;justify-content:center;width:100%;min-height:42px;padding:0 14px;border:1px solid var(--line-strong);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:14px;font-weight:500;text-decoration:none;cursor:pointer;touch-action:manipulation;transition:background-color 120ms ease,transform 120ms cubic-bezier(.23,1,.32,1)}
+.button.primary{background:var(--accent);border-color:transparent;color:var(--accent-ink);font-weight:600}
+.button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.button:active:not(:disabled){transform:scale(.97)}
+.button:disabled{cursor:default;border-color:var(--line);color:var(--ink-subtle);background:var(--paper-sidebar)}
 @media (hover:hover) and (pointer:fine){.button:hover:not(:disabled){background:color-mix(in oklab,var(--ink) 5%,var(--paper))}
 .button.primary:hover:not(:disabled){background:color-mix(in oklab,var(--accent) 88%,var(--ink))}}
-.choice{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:8px}
+@media (pointer:coarse){.input,.button{min-height:44px}}
+@media (prefers-reduced-motion:reduce){.input,.button{transition:none}.button:active:not(:disabled){transform:none}}
 .divider{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--ink-subtle)}
 .divider::before,.divider::after{content:"";flex:1;border-top:1px solid var(--line)}
-.notice{padding:8px 12px;border-radius:8px;font-size:13px;background:var(--paper-sidebar);color:var(--ink-muted)}
-.notice.warn{background:var(--warning-soft);color:var(--warning)}
+.notice{padding:10px 14px;border-radius:8px;font-size:14px;line-height:1.5;background:var(--paper-sidebar);color:var(--ink)}
 .notice.error{background:var(--danger-soft);color:var(--danger)}
 .notice:empty{display:none}
 [hidden]{display:none!important}
@@ -67,8 +74,8 @@ const page = (title: string, body: string, script = false, style: string = pageA
 <html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${esc(title)} · Aina</title>
 <link rel="stylesheet" href="${style}">${script ? `<script src="${pageAssets.script}" defer></script>` : ''}</head>
-<body><main class="login"><div class="login-card">
-<div class="login-brand" aria-hidden="true"></div>${body}</div></main></body></html>`
+<body><main class="entry"><div class="entry-paper">
+<div class="entry-brand" aria-hidden="true"></div>${body}</div></main></body></html>`
 
 const errorOf = (issues: readonly Issue[], field: string, id: string) => {
   const m = issues.find((i) => i.path === field)?.message
@@ -81,7 +88,7 @@ const usernameField = (value: string, issues: readonly Issue[], fixed: boolean) 
   `<div class="field"><label class="field-label" for="username">${esc(text.auth.usernameLabel)}</label>
 <input class="input" id="username" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required
  value="${esc(value)}"${fixed ? ' readonly' : ''}${invalidAttrs(issues, 'username', 'username')} aria-describedby="username-hint">
-<small class="field-hint" id="username-hint">${esc(fixed ? text.auth.usernameFixed : text.auth.usernameHint)}</small>${errorOf(issues, 'username', 'username')}</div>`
+<div class="field-hint" id="username-hint">${esc(fixed ? text.auth.usernameFixed : text.auth.usernameHint)}</div>${errorOf(issues, 'username', 'username')}</div>`
 
 const displayNameField = (value: string, issues: readonly Issue[]) =>
   `<div class="field"><label class="field-label" for="displayName">${esc(text.auth.displayNameLabel)}</label>
@@ -91,7 +98,7 @@ const newPasswordField = (issues: readonly Issue[]) =>
   `<div class="field"><label class="field-label" for="password">${esc(text.auth.passwordLabel)}</label>
 <input class="input" type="password" id="password" name="password" autocomplete="new-password" required minlength="${passwordRules.min}" maxlength="${passwordRules.max}"
  aria-describedby="password-hint"${invalidAttrs(issues, 'password', 'password')}>
-<small class="field-hint" id="password-hint">${esc(text.auth.newPasswordHint(passwordRules.min))}</small>${errorOf(issues, 'password', 'password')}</div>`
+<div class="field-hint" id="password-hint">${esc(text.auth.newPasswordHint(passwordRules.min))}</div>${errorOf(issues, 'password', 'password')}</div>`
 
 /** Where the pages' stylesheet and script are served; adapters/http.ts routes them. */
 export const pageAssets = { style: '/auth/page.css', script: '/auth/page.js' } as const
@@ -156,8 +163,8 @@ btn.addEventListener('click',async function(){
 
 /** The one answer for every unusable link: unknown, used, expired, or no longer applicable. */
 export const linkInvalidPage = page(
-  text.auth.pageTitle,
-  `<h1 class="login-title">${esc(text.auth.pageTitle)}</h1><p class="login-lead">${esc(text.auth.linkInvalid)}</p>`,
+  text.auth.linkInvalidTitle,
+  `<h1 class="entry-title">${esc(text.auth.linkInvalidTitle)}</h1><p class="entry-lead">${esc(text.auth.linkInvalid)}</p>`,
 )
 
 /** The page around an app that was opened by itself (adapters/app-policy.ts). It holds the address, and puts the app in. */
@@ -230,14 +237,14 @@ export const appEnterPage = (to: string): string =>
   bare(
     text.auth.pageTitle,
     `<meta http-equiv="refresh" content="0;url=${esc(to)}"><link rel="stylesheet" href="${platformFiles.style}">`,
-    `<main class="login"><p class="login-lead"><a href="${esc(to)}">${esc(text.apps.page.entering)}</a></p></main>`,
+    `<main class="entry"><p class="entry-lead"><a href="${esc(to)}">${esc(text.apps.page.entering)}</a></p></main>`,
   )
 
 /** `home`: a way back to Aina, for a page that is not inside Aina already. `again`: it looks again by itself. */
 export const appProblemPage = (p: { title: string; body: string; home: boolean; again?: boolean }): string =>
   page(
     p.title,
-    `<h1 class="login-title">${esc(p.title)}</h1><p class="login-lead">${esc(p.body)}</p>
+    `<h1 class="entry-title">${esc(p.title)}</h1><p class="entry-lead">${esc(p.body)}</p>
 ${p.home ? `<a class="button" href="/">${esc(text.apps.page.open)}</a>` : ''}
 ${p.again ? `<script src="${platformFiles.hop}" data-after="3000"></script>` : ''}`,
     false,
@@ -252,13 +259,14 @@ export function setupPage(
 ): string {
   return page(
     text.auth.setupTitle,
-    `<h1 class="login-title">${esc(text.auth.setupTitle)}</h1><p class="login-lead">${esc(text.auth.setupIntro)}</p>
+    `<h1 class="entry-title">${esc(text.auth.setupTitle)}</h1><p class="entry-lead">${esc(text.auth.setupIntro)}</p>
 <form class="form" method="post" action="${esc(action)}">
 ${usernameField(values.username ?? '', issues, false)}
 ${displayNameField(values.displayName ?? '', issues)}
 <input type="hidden" name="timezone">
 <button class="button primary" type="submit">${esc(text.auth.setupSubmit)}</button>
-</form>`,
+</form>
+<p class="entry-small">${esc(text.auth.setupNext)}</p>`,
     true,
   )
 }
@@ -270,12 +278,12 @@ ${displayNameField(values.displayName ?? '', issues)}
 export function loginConfirmPage(action: string, displayName: string): string {
   return page(
     text.auth.loginConfirmTitle,
-    `<h1 class="login-title">${esc(text.auth.loginConfirmTitle)}</h1>
-<p class="login-lead">${esc(text.auth.loginConfirmIntro(displayName))}</p>
+    `<h1 class="entry-title">${esc(text.auth.loginConfirmTitle)}</h1>
+<p class="entry-lead">${esc(text.auth.loginConfirmIntro(displayName))}</p>
 <form class="form" method="post" action="${esc(action)}">
 <button class="button primary" type="submit">${esc(text.auth.loginConfirmSubmit)}</button>
 </form>
-<p class="notice">${esc(text.auth.loginConfirmWhy)}</p>`,
+<p class="entry-small">${esc(text.auth.loginConfirmWhy)}</p>`,
   )
 }
 
@@ -289,23 +297,23 @@ export type Ways = {
 
 const passwordChoice = (label: string, ways: Ways, issues: readonly Issue[]) =>
   ways.password
-    ? `<div class="choice">${newPasswordField(issues)}
-<button class="button primary" type="submit">${esc(label)}</button></div>`
+    ? `${newPasswordField(issues)}
+<button class="button primary" type="submit">${esc(label)}</button>`
     : ''
 
 const ssoChoice = (label: (name: string) => string, ways: Ways, fields: readonly string[]) =>
   ways.sso
     ? `${ways.password || ways.passkey ? `<div class="divider">${esc(text.auth.or)}</div>` : ''}
-<div class="choice"><button class="button${ways.ssoOnly ? ' primary' : ''}" type="button" id="sso-button" data-fields="${esc(fields.join(' '))}">${esc(label(ways.sso.name))}</button></div>`
+<button class="button${ways.password || ways.passkey ? '' : ' primary'}" type="button" id="sso-button" data-fields="${esc(fields.join(' '))}">${esc(label(ways.sso.name))}</button>`
     : ''
 
 const passkeyChoice = (label: string, ways: Ways, fields: readonly string[]) => {
   if (!ways.passkey && !ways.password && ways.sso) return ''
   return ways.passkey
     ? `${ways.password ? `<div class="divider">${esc(text.auth.or)}</div>` : ''}
-<div class="choice" id="passkey-choice"><button class="button" type="button" id="passkey-button" data-fields="${esc(fields.join(' '))}">${esc(label)}</button></div>
-<p class="notice warn" id="passkey-note" hidden>${esc(text.auth.passkeyHttpNote)}</p>`
-    : `<p class="notice warn" id="passkey-note">${esc(ways.password ? text.auth.passkeyHttpNote : text.auth.noWayIn)}</p>`
+<div id="passkey-choice"><button class="button${ways.password ? '' : ' primary'}" type="button" id="passkey-button" data-fields="${esc(fields.join(' '))}">${esc(label)}</button></div>
+<p class="entry-small" id="passkey-note" hidden>${esc(text.auth.passkeyHttpNote)}</p>`
+    : `<p class="entry-small" id="passkey-note">${esc(ways.password ? text.auth.passkeyHttpNote : text.auth.noWayIn)}</p>`
 }
 
 export function invitePage(
@@ -318,8 +326,8 @@ export function invitePage(
 ): string {
   return page(
     text.auth.inviteTitle,
-    `<h1 class="login-title">${esc(text.auth.inviteTitle)}</h1>
-<p class="login-lead">${esc(text.auth.inviteIntro)}</p>
+    `<h1 class="entry-title">${esc(text.auth.inviteTitle)}</h1>
+<p class="entry-lead">${esc(text.auth.inviteIntro)}</p>
 ${invite.isAdmin ? `<p class="notice">${esc(text.auth.inviteAdmin)}</p>` : ''}
 <form class="form" method="post" action="${esc(action)}" id="account-form">
 ${usernameField(invite.username ?? values.username ?? '', issues, invite.username !== null)}
@@ -330,7 +338,7 @@ ${passkeyChoice(text.auth.createWithPasskey, ways, ['username', 'displayName'])}
 ${ssoChoice(text.auth.createWithSso, ways, ['username', 'displayName'])}
 <p class="notice${failure ? ' error' : ''}" id="status" role="status">${failure ? esc(failure) : ''}</p>
 </form>
-<p class="notice">${esc(text.auth.hostNotice)}</p>`,
+<p class="entry-small entry-foot">${esc(text.auth.hostNotice)}</p>`,
     true,
   )
 }
@@ -344,8 +352,8 @@ export function resetPage(
 ): string {
   return page(
     text.auth.resetTitle,
-    `<h1 class="login-title">${esc(text.auth.resetTitle)}</h1>
-<p class="login-lead">${esc(text.auth.resetIntro(account.displayName))}</p>
+    `<h1 class="entry-title">${esc(text.auth.resetTitle)}</h1>
+<p class="entry-lead">${esc(text.auth.resetIntro(account.displayName))}</p>
 <form class="form" method="post" action="${esc(action)}" id="account-form">
 <input type="text" name="username" autocomplete="username" value="${esc(account.username)}" hidden readonly>
 ${passwordChoice(text.auth.resetWithPassword, ways, issues)}

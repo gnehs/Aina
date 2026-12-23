@@ -39,7 +39,7 @@ async function askToConnect(page: Page): Promise<{ token: string; card: Buffer }
   await page.getByText(asked.user_code).waitFor()
   await page.waitForTimeout(350)
   await page.setViewportSize({ width: 1280, height: 1000 })
-  const card = await page.locator('.connect-card').screenshot()
+  const card = await page.locator('.entry-paper').screenshot()
   await page.setViewportSize(desktop.viewport)
   await page.getByRole('button', { name: '連接', exact: true }).click()
   for (let i = 0; i < 10; i++) {

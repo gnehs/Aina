@@ -1,65 +1,67 @@
-/* The page a person decides on an agent at. Its card is the login page's (index.css). */
-
-.connect-card {
-  gap: 14px;
-  padding: 28px 24px 24px;
-}
-
-.connect-title {
-  justify-self: start;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-
-  &:focus {
-    outline: none;
-  }
-}
+/* The page a person decides on an agent at, on the paper of the login page (auth.css). */
 
 .connect-name {
-  font-weight: 700;
+  font-weight: inherit;
 }
 
+/* The one thing to compare, so it is the largest thing here. */
 .connect-code {
   display: grid;
   gap: 2px;
-  padding: 12px 14px;
-  border-radius: var(--aina-radius-m);
-  background: color-mix(in oklab, var(--aina-warning) 12%, var(--aina-paper));
+  padding: 14px 16px;
+  border-radius: 11px;
+  background: var(--aina-paper-side);
 
   & output {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 26px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
+    font: 600 28px / 1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    letter-spacing: 0.04em;
   }
 
   & p {
     font-size: 14px;
-    color: color-mix(in oklab, var(--aina-warning) 80%, var(--aina-ink));
+    color: var(--aina-ink-muted);
+  }
+
+  & + .aina-hint {
+    margin-top: -6px;
   }
 }
 
-.connect-code-input {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+.aina-input.connect-code-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 18px;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
-.connect-form {
-  gap: 16px;
+.connect-new {
+  display: grid;
+  gap: 6px;
 }
 
-.connect-group {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-  margin: 0;
+.connect-as {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
+  font-weight: 500;
+
+  & small {
+    display: block;
+    font-weight: 400;
+  }
+}
+
+.connect-same {
   padding: 0;
   border: 0;
-
-  & legend {
-    margin-bottom: 6px;
-    padding: 0;
-  }
+  background: none;
+  color: var(--aina-accent);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
 }
 
 /* What pressing the button gives, so it reads as text and not as a note beside something else. */
@@ -67,49 +69,26 @@
   font-size: 14px;
 }
 
+.entry-paper[data-page="connect"] .fold {
+  margin-top: -6px;
+  border-bottom: 1px solid var(--aina-line);
+}
+
 .connect-more {
   display: grid;
   gap: 16px;
+  padding: 4px 0 18px;
 }
 
 .connect-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
+  gap: 10px;
 
-.connect-link {
-  justify-self: center;
-  font-size: 14px;
-  color: var(--aina-accent);
-}
-
-.connect-steps {
-  max-width: 520px;
-
-  /* A long address wraps instead of hiding its end, and the box grows with it. */
-  & textarea.aina-input.mono {
-    min-block-size: calc(3lh + 18px);
-    padding-block: 8px;
-    field-sizing: content;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-}
-
-.agent-more {
-  & > summary {
-    width: fit-content;
-    cursor: pointer;
-    font-size: 14px;
-    font-weight: 500;
+  & > :first-child {
+    flex: 1 1 0;
   }
 
-  &[open] > summary {
-    margin-bottom: 14px;
-  }
-
-  & > .aina-hint {
-    margin-bottom: 12px;
+  & > :not(:first-child) {
+    width: auto;
   }
 }
