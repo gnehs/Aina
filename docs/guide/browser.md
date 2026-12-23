@@ -56,7 +56,7 @@ docker run -d --name aina --restart unless-stopped --stop-timeout 20 \
 
 ## 顯示卡加速
 
-加速的是網頁本身的繪製（Intel 另外包括影片解碼）。傳到你畫面上的影像由 Chromium 用 CPU 壓成 JPEG，**不會因此變快**。一般網頁差別不大，大量動畫或影片時才有感。**沒有顯示卡加速時，網頁沒有 WebGL**（3D 和部分地圖）：Linux 的 Chromium 用 CPU 畫 WebGL 時，繪圖程序進不了沙箱，所以關掉。NVIDIA 沒有影片解碼，因為 Linux 的 Chromium 解影片走 VA-API。
+加速的是網頁本身的繪製（Intel 另外包括影片解碼）。傳到你畫面上的影像仍然由 Chromium 用 CPU 壓成 JPEG，但顯示卡省下的 CPU 讓 Aina 能傳更多張：有用上顯示卡時每秒最多 60 張，高解析螢幕 30 張，沒有時 20 張。網路或裝置跟不上時會跳過一些畫面，不會越來越慢。一般網頁差別不大，捲動、動畫或影片時才有感。**沒有顯示卡加速時，網頁沒有 WebGL**（3D 和部分地圖）：Linux 的 Chromium 用 CPU 畫 WebGL 時，繪圖程序進不了沙箱，所以關掉。NVIDIA 沒有影片解碼，因為 Linux 的 Chromium 解影片走 VA-API。
 
 顯示卡找不到、沒有用上或一直當掉時，會自動改用 CPU，瀏覽器照常能用。不需要也不要加 `privileged`、`--disable-gpu-sandbox` 或整個 `/dev/dri`。
 

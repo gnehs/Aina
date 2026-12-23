@@ -150,8 +150,12 @@ export type ChromeOptions = {
  */
 const heldTargets = [{ type: 'iframe' }, { type: 'worker' }]
 
-/** At most 20 pictures a second. A still page sends none. */
-const frameMs = 50
+/**
+ * The least time between two pictures: 20 a second, or with a graphics card 60, and 30 where a screen wants
+ * two dots to a pixel. The CPU turns every one into a JPEG, but a card that draws the page leaves it the room.
+ * A still page sends none.
+ */
+const frameMsFor = (card: boolean, sharp: boolean) => (card ? (sharp ? 33 : 16) : 50)
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
@@ -876,6 +880,7 @@ export function createChrome(opts: ChromeOptions) {
       }
       case 'Page.screencastFrame': {
         // Chromium draws the next one only after this answer, so waiting is what bounds the encoding.
+        const frameMs = frameMsFor(running?.with.graphics.report().using === 'gpu', t.size?.sharp ?? usual.sharp)
         const wait = Math.max(0, t.lastFrame + frameMs - Date.now())
         t.lastFrame = Date.now() + wait
         page.cast.seen()
