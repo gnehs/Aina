@@ -332,6 +332,29 @@ test('it writes nothing: the server refuses, whatever the page asks for', async 
   expect([said.status, ((await said.json()) as { error: { code: string } }).error.code]).toEqual([409, 'not_allowed'])
 })
 
+test('it shows the files the app keeps, as the live version saved them, and keeps none itself', async () => {
+  const live = await browser(ann).open(own)
+  const start = (app: typeof live, name: string) => app.api('files.start_own_upload', { name, size: 3 })
+  const send = (app: typeof live, id: string) =>
+    app.ask(`uploads/${id}?offset=0`, { method: 'PUT', body: new TextEncoder().encode('山') })
+  const begun = async (name: string) =>
+    ((await (await start(live, name)).json()) as { value: { uploadId: string } }).value.uploadId
+  const saved = (await (await send(live, await begun('一.txt'))).json()) as { value: { id: string } }
+  const half = await begun('二.txt')
+
+  const app = await opened(bo)
+  const listed = async (of: typeof live) =>
+    ((await (await of.api('files.list_own', {})).json()) as { value: { files: { name: string }[] } }).value.files
+  expect(await listed(app)).toMatchObject([{ name: '一.txt' }])
+  expect(await (await s.fetch(app.fileUrl(saved.value.id, 0))).text()).toBe('山')
+
+  expect((await start(app, '三.txt')).status).toBe(409)
+  expect((await send(await browser(ann).open(dev), half)).status).toBe(404)
+  const { basis } = await s.world.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })
+  expect((await app.api('files.delete', { basis, fileIds: [saved.value.id] })).status).toBe(409)
+  expect(await listed(live)).toHaveLength(1)
+})
+
 test('after a push the open page goes on, and what the new version no longer declares is gone at once', async () => {
   const same = browser(bo)
   const page = await same.open(dev)
