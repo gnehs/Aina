@@ -117,7 +117,44 @@ const openUpload = async (p: Using, name: string, size: number, more: object = {
 const paths = async (files: ReturnType<typeof filesClient>, input: object = {}) =>
   (await files.list(input)).files.map((f) => `${f.folder}/${f.name}`).sort()
 
+/** Asks with a view link, as someone without an account. */
+async function throughLink(
+  project: ProjectId,
+  link: { nodeId: NodeId | null; library: boolean },
+  action: string,
+  input: object = {},
+) {
+  const w = s.world
+  const { links } = await w.ok<{ links: { nodeId: string | null; url: string }[] }>(ann.session, 'links.open', {
+    projectId: project,
+    ...link,
+  })
+  const secret = links.find((l) => l.nodeId === link.nodeId)?.url.split('#')[1]
+  const post = (path: string, body: object, cookie = '') =>
+    s.fetch(`${s.site}/api/shared/${path}`, {
+      method: 'POST',
+      headers: { origin: s.site, 'content-type': 'application/json', cookie },
+      body: JSON.stringify(body),
+    })
+  const opened = await post('open', { secret })
+  const { value } = (await opened.json()) as { value: { linkId: string } }
+  const cookie = opened.headers.get('set-cookie')?.split(';')[0]
+  const r = await post(`${value.linkId}/actions/${action}`, { projectId: project, ...input }, cookie)
+  return (await r.json()) as { value: { files: Own[]; appFolders: unknown[] } }
+}
+
 describe('its own folder', () => {
+  test('a view link shows its files only with the whole library, and not that they are of an app', async () => {
+    const { app, project } = await setup(['相片牆'])
+    await (await using(bo, app.url)).upload('清水寺.txt', '很多樓梯')
+    const doc = await createNode(s.world, ann.session, project, 'doc', '行程')
+    const page = await throughLink(project, { nodeId: doc, library: false }, 'files.list')
+    expect(page.value).toMatchObject({ files: [], appFolders: [] })
+    const all = await throughLink(project, { nodeId: null, library: true }, 'files.list')
+    expect(all.value.files).toMatchObject([{ folder: '相片牆', name: '清水寺.txt', updatedBy: null }])
+    expect(all.value.appFolders).toEqual([])
+  })
+
   test('without declaring anything it keeps, lists, reads, renames and deletes files there', async () => {
     const { app, files, project } = await setup(['相片牆'])
     const p = await using(bo, app.url)
