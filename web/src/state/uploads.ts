@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { api, personHeader } from '../api/client'
 import type { ChangeReceipt } from '../api/contract'
-import type { ProjectId } from '../domain'
+import type { NodeId, ProjectId } from '../domain'
 import { text } from '../text'
 import { failureOf } from './feedback'
 import { type FileInfo, library, noteUploaded, onFolderMoved } from './files'
@@ -23,6 +23,8 @@ export type Upload = {
   /** Why it failed, or null. */
   readonly problem: string | null
   readonly result: FileInfo | null
+  /** The page that shows how this one is getting on, so the tray does not while that page is open. */
+  readonly shownBy: NodeId | null
 }
 
 const PARALLEL = 4
@@ -93,7 +95,11 @@ function ended(id: number, file: FileInfo | null) {
 }
 
 /** Queues the files and returns their ids in the tray. */
-export function addUploads(projectId: ProjectId, picked: readonly Picked[]): readonly number[] {
+export function addUploads(
+  projectId: ProjectId,
+  picked: readonly Picked[],
+  shownBy: NodeId | null = null,
+): readonly number[] {
   if (!picked.length) return []
   flush()
   const added = picked.map(({ file, folder }): Upload => {
@@ -110,6 +116,7 @@ export function addUploads(projectId: ProjectId, picked: readonly Picked[]): rea
       sent: 0,
       problem: null,
       result: null,
+      shownBy,
     }
   })
   uploads = [...uploads, ...added]

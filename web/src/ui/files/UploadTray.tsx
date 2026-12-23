@@ -2,7 +2,7 @@ import { AinaIcon, Button, IconButton } from '@aina/ui'
 import { Progress, ProgressIndicator, ProgressTrack } from '@ui-sdk/react/progress'
 import { useEffect, useState } from 'react'
 import '../../styles/files.css'
-import { filesRoute, navigate } from '../../state/router'
+import { filesRoute, navigate, useRoute } from '../../state/router'
 import { dropUploads, isActive, retryUploads, type Upload, useUploads } from '../../state/uploads'
 import { text } from '../../text'
 import { dataAttrs } from '../dom'
@@ -21,7 +21,10 @@ const weight = (u: Upload) => (u.status === 'failed' ? 0 : u.status === 'waiting
 
 /** The uploads of this tab, on every page of Aina, until they are done and dismissed. */
 export default function UploadTray() {
-  const uploads = useUploads()
+  const route = useRoute()
+  const here = route.name === 'node' ? route.nodeId : null
+  // What a page asked for is in that page when it is done: only on the way does it need a place elsewhere.
+  const uploads = useUploads().filter((u) => u.shownBy === null || (u.shownBy !== here && u.status !== 'done'))
   const [open, setOpen] = useState(true)
   const [said, setSaid] = useState('')
   /** Pointed at or tabbed into: what someone is reading stays. */
