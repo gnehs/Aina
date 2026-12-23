@@ -368,17 +368,18 @@ export function createSharing(deps: SharingDeps) {
   }
 
   /** No request behind the code, and one someone else dealt with, are the same answer. */
-  const answered = (answer: ConnectAnswer) => {
+  const answered = (session: Session, answer: ConnectAnswer) => {
     if (answer === null) return fail.notFound()
     if ('retryAfterMs' in answer) {
       return fail.notAllowed(text.rules.connectionLookupsThrottled(Math.ceil(answer.retryAfterMs / 1000)))
     }
-    return answer
+    const { agentId, ...request } = answer
+    return { ...request, agent: agentId && faces.of(session).agent(agentId) }
   }
 
   /** Agents asking to be connected (docs/decisions/18), found by the code the agent shows its person. */
   const connections = {
-    open: (session: Session, code: string) => answered(deps.connect.look(humanOf(session).userId, code)),
+    open: (session: Session, code: string) => answered(session, deps.connect.look(humanOf(session).userId, code)),
 
     /** Connects the agent as a new one, or as one the caller already has, which keeps its name and settings. */
     approve(
@@ -388,6 +389,7 @@ export function createSharing(deps: SharingDeps) {
       const owner = humanOf(session).userId
       checkExpiry(input.expiresAt)
       return answered(
+        session,
         deps.connect.approve(owner, input.code, ({ system }) => {
           const agentId =
             'agentId' in input.agent
@@ -399,7 +401,7 @@ export function createSharing(deps: SharingDeps) {
       )
     },
 
-    refuse: (session: Session, code: string) => answered(deps.connect.refuse(humanOf(session).userId, code)),
+    refuse: (session: Session, code: string) => answered(session, deps.connect.refuse(humanOf(session).userId, code)),
   }
 
   return { members, agentAccessOf, settings, agents: { ...agents, connections } }
