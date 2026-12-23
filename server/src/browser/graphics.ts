@@ -24,9 +24,9 @@ const cardFlags = (vendor: 'intel' | 'nvidia' | null): string[] => [
   ...noSoftwareGl,
   '--ignore-gpu-blocklist',
   '--enable-gpu-rasterization',
-  ...(vendor === 'intel' ? ['--use-angle=gl-egl', '--enable-features=AcceleratedVideoDecodeLinuxGL'] : []),
-  // No screen is attached, so Vulkan must not ask the driver for one.
-  ...(vendor === 'nvidia' ? ['--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface'] : []),
+  // Not Vulkan: with NVIDIA's driver it keeps the GPU process out of its sandbox (seen on an RTX 5060 Ti).
+  ...(vendor ? ['--use-angle=gl-egl'] : []),
+  ...(vendor === 'intel' ? ['--enable-features=AcceleratedVideoDecodeLinuxGL'] : []),
 ]
 
 function linuxCard(asked: 'auto' | 'intel' | 'nvidia'): 'intel' | 'nvidia' | null {

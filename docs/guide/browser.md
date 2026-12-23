@@ -2,7 +2,7 @@
 
 AI 夥伴透過 MCP 操作真的 Chromium，你在「瀏覽器」節點上即時看、暫停、接手和核准。每個人在每個專案有自己的瀏覽器和登入狀態，別人看不到畫面，管理員也一樣。AI 夥伴在它能寫入的專案裡就能用，也用得到你登入過的網站。不想給的話，在「設定 → AI 夥伴」關掉它的「用瀏覽器」。
 
-> 容器已在 arm64 的 Ubuntu 24.04（Docker 29）上實際跑過，下面「檢查」的 1–6 和 9 都通過。**顯示卡（7、8）還沒有在真的卡上試過**，第一次啟動請照「檢查」做一遍。
+> 容器已在 arm64 的 Ubuntu 24.04（Docker 29）上實際跑過，下面「檢查」的 1–6 和 9 都通過。**顯示卡（7、8）只試過兩張**：RTX 5060 Ti 能用，UHD 730 進不了沙箱，會改用 CPU。第一次啟動請照「檢查」做一遍。
 
 ## 用 compose 啟動
 
@@ -72,7 +72,9 @@ RENDER_GID=109
 - `RENDER_GID` 換成 `stat -c %g /dev/dri/renderD128` 印出的數字。NVIDIA 改用 `compose.gpu-nvidia.yaml`，不用這一行。
 - 有 `compose.override.yaml` 時，一定要加在 `COMPOSE_FILE` 的最後面，見[這裡](install.md#自己的修改放在-composeoverrideyaml)。
 
-**Intel（例如 UHD 730）**
+**Intel**
+
+試過的 UHD 730 用不了：繪圖程序進不了沙箱，Aina 會改用 CPU。其他 Intel 顯示卡還沒試過，照「檢查」的 7 看結果。
 
 1. 主機上要有 `/dev/dri/renderD128`。Unraid 沒有的話，在 `/boot/config/modprobe.d/` 確認沒有停用 `i915`，再重開。
 2. 有兩張卡時，確認哪一個是 Intel：`cat /sys/class/drm/renderD128/device/vendor`，`0x8086` 是 Intel，`0x10de` 是 NVIDIA。不是 128 就設 `RENDER_NODE=/dev/dri/renderD129`。
@@ -93,7 +95,7 @@ RENDER_GID=109
      docker compose -f compose.yaml -f compose.gpu-nvidia.yaml up -d --build
    ```
 
-兩張都有時建議先用 Intel：省電，影片解碼也有，5060 Ti 留給別的工作。
+兩張都有時用 NVIDIA，只把它掛進容器。兩張都掛進來時，「自動選」會先試 Intel，不行就直接改用 CPU，不會再試 NVIDIA，所以要在設定選「NVIDIA」。
 
 ## 檢查
 

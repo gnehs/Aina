@@ -132,7 +132,18 @@ CDP 截圖串流夠快，不需要 VNC 或 WebRTC。
 
 ## 顯示卡
 
-`AINA_BROWSER_GPU` 是 `off`（預設）、`auto`、`intel`、`nvidia`。使用者的 NAS 有 UHD 730 和 RTX 5060 Ti，**兩張都還沒實機驗證**，步驟在 README「瀏覽器 → 檢查」。
+`AINA_BROWSER_GPU` 是 `off`（預設）、`auto`、`intel`、`nvidia`。檢查的步驟在 `docs/guide/browser.md`「檢查」。
+
+**實測（2026-12-23，使用者的 NAS，在瀏覽器容器裡用 Aina 的啟動方式）：**
+
+| 顯示卡 | ANGLE 的畫法 | 繪圖程序的沙箱 | 結果 |
+|---|---|---|---|
+| RTX 5060 Ti | Vulkan（原本的寫法） | 進不去 | 改用 CPU |
+| RTX 5060 Ti | EGL | 正常 | 可用 |
+| UHD 730 | EGL | 進不去 | 改用 CPU |
+
+- **兩種卡都用 EGL（`--use-angle=gl-egl`）。** NVIDIA 原本用 Vulkan，沙箱進不去，顯示卡等於從來沒有用上。
+- **UHD 730 目前用不了。** 原因還沒查，不為它放寬沙箱。
 
 - **加速的範圍。** 網頁的合成、光柵化和 WebGL；Intel 另有 VA-API 影片解碼。CDP screencast 的 JPEG 編碼在 CPU，不會變快。
 - **看 Chromium 自己的回報，不看旗標。** 啟動後問 `SystemInfo.getInfo`，`gpu_compositing` 是 `enabled` 才算用上，之後每 5 秒再看一次。結果寫進伺服器紀錄，管理員設定也看得到。
@@ -152,7 +163,7 @@ CDP 截圖串流夠快，不需要 VNC 或 WebRTC。
 
 **驗證過的（2026-12-22，arm64、Ubuntu 24.04、Docker 29.5，`apparmor_restrict_unprivileged_userns=1`）。** 三個映像建得起來。compose 啟動後 Chromium 帶著沙箱執行，網頁和繪圖程序各有自己的 seccomp 過濾。內網、主機、metadata 和 Aina 自己的位址都打不開，WebRTC 沒有送出繞過代理的 UDP。Chromium 被砍掉、瀏覽器服務停止再啟動、Aina 重新啟動後，分頁都還在。
 
-**沒有驗證的。** 真的 UHD 730 和 RTX 5060 Ti。
+**沒有驗證的。** 顯示卡從 Aina 的畫面實際開網頁。5060 Ti 的 `video_decode` 顯示 `enabled`，但沒有確認影片真的由顯示卡解碼。UHD 730 以外的 Intel 顯示卡。
 
 ## 畫面
 
