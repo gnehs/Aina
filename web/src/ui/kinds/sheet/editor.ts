@@ -48,6 +48,7 @@ import { readScreen } from '../../../state/past'
 import { workspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { newId } from '../../new-id'
+import { takeAhead } from './ahead'
 import { pasteOverride } from './paste'
 import { type Failure, SheetSync } from './sync'
 import { addLosses, earlierEditsSent, holdPage, type Place, placeOf, signedInAt } from './unsaved'
@@ -177,6 +178,8 @@ export class SheetEditor {
   private readonly place: Place
   /** True while the page itself replaces the workbook, so nothing it does is sent back. */
   private quiet = false
+  /** Shows what was read before it was opened, which someone may have changed since. */
+  private early = false
   private poller: ReturnType<typeof setInterval> | null = null
   private slow: ReturnType<typeof setTimeout> | null = null
   private disposed = false
@@ -256,7 +259,11 @@ export class SheetEditor {
             return r
           },
       load: async () => {
-        const r = await answered(readScreen(this.opts.at, 'sheet.load', target))
+        const early = this.sync.state || this.opts.at ? null : await answered(takeAhead(this.place))
+        this.early = early !== null
+        // A workbook made before Univer has laid out its own frame is drawn later than one made after.
+        if (early) await new Promise((done) => setTimeout(done, 0))
+        const r = early ?? (await answered(readScreen(this.opts.at, 'sheet.load', target)))
         return { basis: r.basis, version: r.version, content: r.workbook }
       },
       version: async () => (await answered(api.call('sheet.version', target))).version,
@@ -330,6 +337,7 @@ export class SheetEditor {
     if (this.opts.at) return
     this.poller = setInterval(() => void this.poll(), POLL_MS)
     document.addEventListener('visibilitychange', this.onVisible)
+    if (this.early) void this.poll()
   }
 
   /** Takes the screen away. Edits not sent yet are still sent, and the page asks before closing on them. */

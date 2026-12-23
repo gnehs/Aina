@@ -57,16 +57,29 @@ export async function readTables(
   }
 }
 
+const opening = new Map<string, Promise<void>>()
+/** The database is, or is about to be, on the screen: reads its tables, or joins the reading under way for that. */
+export function openTables(projectId: ProjectId, nodeId: NodeId, at: RestorePointId | null = null): Promise<void> {
+  const key = keyOf(nodeId, at)
+  const reading = opening.get(key) ?? readTables(projectId, nodeId, at).finally(() => opening.delete(key))
+  opening.set(key, reading)
+  return reading
+}
+
+/** The tables as last read here, without reading them. */
+export const knownTables = (nodeId: NodeId, at: RestorePointId | null = null): Tables =>
+  known.get(keyOf(nodeId, at)) ?? loading
+
 export function useTables(projectId: ProjectId, nodeId: NodeId, at: RestorePointId | null = null): Tables {
   useEffect(() => {
-    void readTables(projectId, nodeId, at)
+    void openTables(projectId, nodeId, at)
   }, [projectId, nodeId, at])
   return useSyncExternalStore(
     (l) => {
       listeners.add(l)
       return () => listeners.delete(l)
     },
-    () => known.get(keyOf(nodeId, at)) ?? loading,
+    () => knownTables(nodeId, at),
   )
 }
 

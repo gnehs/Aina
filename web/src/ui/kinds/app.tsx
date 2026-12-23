@@ -8,6 +8,8 @@ import { addressOf, frameAllow, frameMessage, frameSandbox } from './app/address
 import { OpenLink, useChoosing } from './app/parts'
 import { type App, type Opened, useAppState, useOpened, type Version } from './app/store'
 
+export { ahead } from './app/store'
+
 const t = text.app
 /** A frame that has said nothing for this long is taken not to be coming. */
 const FRAME_TIMEOUT_MS = 15_000

@@ -482,8 +482,11 @@ describe('when there is no right to save any more', () => {
       await tick()
       while (later.events.length) await later.happen(0)
     }
-    void session.load()
+    // The pointer over its row, then the click.
+    void session.open()
+    void session.open()
     await settle()
+    expect([session.snapshot().loaded, session.unsaved()]).toEqual([1, false])
     who.enter()
     who.edit((doc) => doc.map((b) => (b.id === 'b' ? withWords(b, '乙 剛打的一大段') : b)))
     who.edit((doc) => doc.toSpliced(3, 0, block('n', '還有一段')))

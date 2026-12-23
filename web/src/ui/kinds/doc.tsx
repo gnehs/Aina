@@ -3,6 +3,7 @@ import './doc/doc.css'
 import { ImagePlus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { contentUrl } from '../../api/address'
+import type { NodeId, ProjectId } from '../../domain'
 import type { FileInfo } from '../../state/files'
 import { type Shown, useShown } from '../../state/past'
 import { useWorkspace } from '../../state/workspace'
@@ -23,10 +24,7 @@ function useSession({ projectId, nodeId, at }: Shown): DocSession {
     () => (at ? pastSession(projectId, nodeId, at) : sessionFor(projectId, nodeId)),
     [projectId, nodeId, at],
   )
-  useEffect(() => {
-    if (session.ready) void session.sync()
-    else void session.load()
-  }, [session])
+  useEffect(() => void session.open(), [session])
   return session
 }
 
@@ -230,6 +228,12 @@ function Doc({ shown }: { shown: Shown }) {
       ) : null}
     </section>
   )
+}
+
+/** Reads a doc that will most likely be opened next. One read before is brought up to date when it opens. */
+export function ahead(projectId: ProjectId, nodeId: NodeId) {
+  const session = sessionFor(projectId, nodeId)
+  if (!session.ready) void session.open()
 }
 
 /** The doc editor. Loaded on its own, only when a doc is opened. */

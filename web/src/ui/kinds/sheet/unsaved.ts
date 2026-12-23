@@ -47,6 +47,9 @@ export function holdPage(place: Place, sender: Sender): { release(): void } {
   }
 }
 
+/** Whether an editor of this sheet is open here, or still sending. */
+export const inUse = (place: Place) => senders.has(place)
+
 /** Resolves when an earlier screen of this sheet has nothing left to send, so a load includes it all. */
 export const earlierEditsSent = async (place: Place) => {
   await Promise.all(

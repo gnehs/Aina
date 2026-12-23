@@ -9,6 +9,8 @@ import { type EditorStatus, type Saving, SheetEditor } from './sheet/editor'
 import './sheet/sheet.css'
 import { describeEdit, forgetLosses, lossesOf, placeOf, watchLosses } from './sheet/unsaved'
 
+export { ahead } from './sheet/ahead'
+
 /** Below this width the editor uses Univer's touch workbench. Decided once, when the sheet opens. */
 const MOBILE_MAX = 767
 

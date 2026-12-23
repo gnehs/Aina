@@ -5,6 +5,7 @@ import { text } from '../../text'
 import { AutomationCard } from '../automation/AutomationCard'
 import { FilesCard } from '../files/FilesCard'
 import { iconOfKind, NodeIcon, ProjectIcon } from '../icons'
+import { approach, fetchAhead, passBy } from '../kinds/ahead'
 import { DraftOrigin, ShareButton } from '../share/ShareButton'
 import { changeLifecycle } from '../sidebar/RowMenu'
 
@@ -73,6 +74,9 @@ export function ProjectPage({ project, nodes }: { project: Project; nodes: reado
                   <a
                     className="node-card"
                     href={`/p/${project.id}/n/${n.id}`}
+                    onPointerEnter={(e) => approach(n, e)}
+                    onPointerLeave={passBy}
+                    onPointerDown={() => void fetchAhead(n)}
                     onClick={(e) => {
                       e.preventDefault()
                       navigate({ name: 'node', projectId: project.id, nodeId: n.id })

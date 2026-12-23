@@ -508,6 +508,16 @@ export class TableSession {
 
   // Reading
 
+  private opening: Promise<void> | null = null
+  /** The table is about to be on the screen: reads what is new, or all of it if that is not under way already. */
+  open(): Promise<void> {
+    if (this.ready) return this.sync()
+    this.opening ??= this.load().finally(() => {
+      this.opening = null
+    })
+    return this.opening
+  }
+
   load(): Promise<void> {
     return this.run(async () => {
       this.set({ phase: 'loading' })

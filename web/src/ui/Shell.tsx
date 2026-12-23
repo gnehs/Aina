@@ -13,6 +13,7 @@ import { ResetNotice } from './account/ResetNotice'
 import { CommandPalette } from './CommandPalette'
 import { useIsWide } from './hooks'
 import { IconPicker } from './IconPicker'
+import { warmUp } from './kinds/ahead'
 import { Main } from './main/Main'
 import { type Chunk, chunk } from './OnDemand'
 import { OnOpen } from './OnOpen'
@@ -61,6 +62,14 @@ export default function Shell() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+
+  const kinds = useWorkspace((s) => {
+    const tree = route.name === 'home' ? undefined : s.trees[route.projectId]
+    return tree?.status === 'ready' ? [...new Set(tree.nodes.map((n) => n.kind))].sort().join() : null
+  })
+  useEffect(() => {
+    if (kinds !== null) return warmUp([settingsDialog, historyPanel, newProjectDialog], kinds.split(','))
+  }, [kinds])
 
   useEffect(workspace.watchProjects, [])
   useEffect(watchBrowsers, [])

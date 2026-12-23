@@ -59,7 +59,15 @@ import type { Step } from './database/steps'
 import { TableTabs } from './database/TableTabs'
 import { Timeline } from './database/Timeline'
 import { type Draft, draftFor, draftsOf, NewColumnForm, type TableChoice, Toolbar } from './database/Toolbar'
-import { changeTables, readTables, type TableInfo, type TableOp, useTables } from './database/tables'
+import {
+  changeTables,
+  knownTables,
+  openTables,
+  readTables,
+  type TableInfo,
+  type TableOp,
+  useTables,
+} from './database/tables'
 import { ViewMenu } from './database/ViewMenu'
 import { InProject } from './database/values'
 
@@ -141,8 +149,7 @@ function OpenTable({
   )
   useEffect(() => {
     session.setEditable(editable)
-    if (session.ready) void session.sync()
-    else void session.load()
+    void session.open()
     return () => session.flush()
   }, [session, editable])
   usePolling(past ? null : session)
@@ -1070,6 +1077,21 @@ function Database({
       />
     </div>
   )
+}
+
+/** Reads the table of a database that will most likely be opened next: the one last looked at here. */
+export async function ahead(projectId: ProjectId, nodeId: NodeId) {
+  let tables = knownTables(nodeId)
+  if (tables.status !== 'ready') {
+    await openTables(projectId, nodeId)
+    tables = knownTables(nodeId)
+  }
+  if (tables.status !== 'ready' || !nodeById(nodeId)) return
+  const last = recallTable(nodeId)
+  const table = tables.list.find((x) => x.id === last) ?? tables.list[0]
+  if (!table) return
+  const session = sessionFor(projectId, nodeId, table)
+  if (!session.ready) void session.open()
 }
 
 /** A database. Loaded on its own, only when one is opened. */
