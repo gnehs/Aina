@@ -1,5 +1,5 @@
 import './app.css'
-import { Globe } from 'lucide-react'
+import { AinaIcon } from '@aina/ui'
 import { text } from '../../../text'
 import { useAccess } from './access'
 import { type Opened, useOpened } from './store'
@@ -15,7 +15,7 @@ function Public({ store }: Opened) {
   if (level !== 'link') return null
   return (
     <span className="app-public">
-      <Globe size={14} strokeWidth={1.75} aria-hidden="true" />
+      <AinaIcon name="global" />
       {text.app.access.mark}
     </span>
   )

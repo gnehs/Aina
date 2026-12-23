@@ -1,4 +1,4 @@
-import { Button, ButtonLink } from '@aina/ui'
+import { AinaIcon, Button, ButtonLink } from '@aina/ui'
 /** What the main area and the details column share: the link to a new tab, and putting a version live. */
 import {
   AlertDialog,
@@ -8,7 +8,6 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
 } from '@ui-sdk/react/alert-dialog'
-import { ExternalLink, FolderOpen } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '../../../api/client'
 import { failureOf, notify, reportFailure } from '../../../state/feedback'
@@ -25,7 +24,7 @@ export function OpenLink({ href, label, children }: { href: string; label?: stri
   return (
     <ButtonLink small href={href} target="_blank" rel="noopener noreferrer" aria-label={label && `${label}${t.newTab}`}>
       {children}
-      <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
+      <AinaIcon name="arrow-right-up" />
       {label ? null : <span className="visually-hidden">{t.newTab}</span>}
     </ButtonLink>
   )
@@ -36,8 +35,11 @@ type Used = Version['read'][number]
 /** What a version said it would read and write. `than` is the live version: what that one lacks is marked. */
 function Uses({ version, than }: { version: Version; than: Version | undefined }) {
   const has = (list: readonly Used[] | undefined, u: Used) => !!list?.some((x) => x.nodeId === u.nodeId)
+  // What it writes it may read too, and is listed once.
   const rows = [
-    ...version.read.map((u) => ({ ...u, how: t.reads, fresh: !has(than?.read, u) && !has(than?.write, u) })),
+    ...version.read
+      .filter((u) => !has(version.write, u))
+      .map((u) => ({ ...u, how: t.reads, fresh: !has(than?.read, u) && !has(than?.write, u) })),
     ...version.write.map((u) => ({ ...u, how: t.writes, fresh: !has(than?.write, u) })),
   ]
   return (
@@ -47,8 +49,8 @@ function Uses({ version, than }: { version: Version; than: Version | undefined }
         {rows.map((u) => {
           const Icon = iconOfKind(u.kind ?? '')
           return (
-            <li key={`${u.how}${u.nodeId}`}>
-              <Icon size={15} aria-hidden="true" />
+            <li key={u.nodeId}>
+              <Icon size={16} />
               <span className="app-uses-name">{u.title ?? t.gone}</span>
               <span className="muted">{u.how}</span>
               {than && u.fresh ? <span className="badge">{t.isNew}</span> : null}
@@ -57,13 +59,14 @@ function Uses({ version, than }: { version: Version; than: Version | undefined }
         })}
         {version.files ? (
           <li>
+            <AinaIcon name="folder-with-files" />
             <span className="app-uses-name">{t.files}</span>
             <span className="muted">{t.reads}</span>
             {than && !than.files ? <span className="badge">{t.isNew}</span> : null}
           </li>
         ) : null}
         <li>
-          <FolderOpen size={15} aria-hidden="true" />
+          <AinaIcon name="folder-open" />
           <span className="app-uses-name">{t.ownFiles}</span>
           <span className="muted">{t.writes}</span>
         </li>
@@ -78,7 +81,9 @@ export function useChoosing(store: AppStore) {
   const [asking, setAsking] = useState<Version | null>(null)
   const [takingDown, setTakingDown] = useState(false)
   const [busy, setBusy] = useState(false)
-  const running = store.get().app?.versions.find((v) => v.live)
+  const { app: shown } = store.get()
+  const running = shown?.versions.find((v) => v.live)
+  const access = shown?.access
 
   /** Someone else may have written since this was read. The choice is still theirs to make: ask for the clock again. */
   const choose = async (version: Version | null) => {
@@ -87,6 +92,7 @@ export function useChoosing(store: AppStore) {
     const { projectId, nodeId } = store
     setBusy(true)
     const buildId = version?.buildId ?? null
+    const isFirst = version !== null && !app.versions.some((v) => v.published)
     const send = (basis: number) => api.commit('apps.publish', { projectId, nodeId, basis, buildId })
     try {
       await send(app.basis).catch(async (e) => {
@@ -97,7 +103,9 @@ export function useChoosing(store: AppStore) {
         return send(now.basis)
       })
       store.show(null)
-      notify(version ? t.published(version.number ?? 0) : t.tookDown, { type: 'success' })
+      // Who can open it now is said above the app, with the way to let others in.
+      if (isFirst && app.access.level === 'private') store.say({ firstLive: true })
+      else notify(version ? t.published(version.number ?? 0) : t.tookDown, { type: 'success' })
     } catch (e) {
       reportFailure(e)
     }
@@ -120,7 +128,10 @@ export function useChoosing(store: AppStore) {
             {asking ? (
               <>
                 <AlertDialogTitle className="aina-dialog-title">{t.publishTitle(asking.number ?? 0)}</AlertDialogTitle>
-                <AlertDialogDescription className="aina-dialog-description">{t.publishBody}</AlertDialogDescription>
+                <AlertDialogDescription className="aina-dialog-description">
+                  {access ? t.opensTo(access, !running) : null}
+                  {t.publishBody}
+                </AlertDialogDescription>
                 <Uses version={asking} than={running} />
                 <Packages now={asking.packages} live={running?.packages} />
                 <div className="aina-inline" data-end="">

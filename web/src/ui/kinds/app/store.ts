@@ -14,13 +14,25 @@ import { useWorkspace } from '../../../state/workspace'
 export type App = Output<'apps.get'>
 export type Version = App['versions'][number]
 
+/** The version an agent waits to see live. */
+export const requestIn = (app: App): Version | undefined =>
+  app.versions.find((v) => v.requested && !v.live && !v.published)
+
 const POLL_MS = 4000
 const BUILDING_POLL_MS = 1000
 
-type State = { readonly app: App | null; readonly failed: boolean; readonly preview: string | null }
+type State = {
+  readonly app: App | null
+  readonly failed: boolean
+  readonly preview: string | null
+  /** The person has just put the first version live, and hears who can open it. */
+  readonly firstLive: boolean
+  /** The details are asked to show who may open it. */
+  readonly toAccess: boolean
+}
 
 function createStore(projectId: ProjectId, nodeId: NodeId) {
-  let state: State = { app: null, failed: false, preview: null }
+  let state: State = { app: null, failed: false, preview: null, firstLive: false, toAccess: false }
   const listeners = new Set<() => void>()
   let latest = 0
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -53,6 +65,7 @@ function createStore(projectId: ProjectId, nodeId: NodeId) {
     load,
     get: () => state,
     show: (preview: string | null) => set({ preview }),
+    say: (next: Partial<Pick<State, 'firstLive' | 'toAccess'>>) => set(next),
     subscribe(listener: () => void) {
       listeners.add(listener)
       if (listeners.size === 1) {
@@ -70,7 +83,7 @@ function createStore(projectId: ProjectId, nodeId: NodeId) {
           clearTimeout(timer)
           document.removeEventListener('visibilitychange', wake)
           window.removeEventListener('focus', wake)
-          state = { ...state, preview: null }
+          state = { ...state, preview: null, firstLive: false, toAccess: false }
         })
       }
     },
@@ -122,5 +135,5 @@ export function useOpened(): Opened | null {
 export function useAppState(store: AppStore) {
   const state = useSyncExternalStore(store.subscribe, store.get)
   const preview = state.app?.versions.find((v) => v.buildId === state.preview) ?? null
-  return { app: state.app, failed: state.failed, preview }
+  return { ...state, preview }
 }

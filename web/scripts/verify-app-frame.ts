@@ -217,7 +217,7 @@ try {
   const frame = page.locator('.app-frame iframe')
   const details = page.locator('#node-details')
   const version = (n: number) => details.locator(`.app-version[data-version="${n}"]`)
-  const note = (title: string) => page.locator('.app-note').getByText(title, { exact: true })
+  const note = (title: string) => page.locator('.alone').getByRole('heading', { name: title, exact: true })
   const openDetails = async () => {
     if (!(await details.isVisible())) await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
     await details.waitFor()
@@ -240,7 +240,7 @@ try {
     await run(clone, ['push', '-q', 'origin', 'main'])
   }
 
-  await step('還沒上線：一句說明，可以上線或預覽最新版', async () => {
+  await step('剛建立：只有範本，教人跟 AI 夥伴說要什麼，不催人上線', async () => {
     await page.goto(setup)
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
@@ -251,26 +251,31 @@ try {
     node = await create('app', APP)
     other = await create('doc', '筆記本')
     await page.goto(nodeUrl())
-    await note('還沒有上線').waitFor()
-    await page.getByRole('button', { name: '上線最新版' }).waitFor()
+    await note('跟 AI 夥伴說你要什麼').waitFor()
+    await page.getByRole('button', { name: '複製這句話' }).waitFor()
+    assert(
+      (await page.locator('.app-stage').getByRole('button', { name: /上線/ }).count()) === 0,
+      'offers the template',
+    )
     assert((await frame.count()) === 0, 'nothing is framed yet')
     assert((await page.locator('.page-title').count()) === 0, 'no large title')
     await shot(page, 'not-live')
   })
 
   await step('預覽最新版：同一塊畫面換成預覽，寫明第幾版，可以結束', async () => {
-    await page.getByRole('button', { name: '預覽最新版' }).click()
+    await openDetails()
+    await version(1).getByRole('button', { name: '預覽第 1 版' }).click()
     await frame.waitFor()
     assert((await frame.getAttribute('src'))?.endsWith('/preview/1/'), 'the preview address')
     await page.getByText('正在預覽第 1 版，只能看、不能寫入').waitFor()
     await page.frameLocator('.app-frame iframe').getByRole('heading', { name: '預覽的假頁面' }).waitFor()
     await shot(page, 'preview-unpublished')
     await page.getByRole('button', { name: '結束預覽' }).click()
-    await note('還沒有上線').waitFor()
+    await note('跟 AI 夥伴說你要什麼').waitFor()
   })
 
   await step('上線後只有一個 iframe 填滿標題列以下，名稱是節點名稱', async () => {
-    await page.getByRole('button', { name: '上線最新版' }).click()
+    await version(1).getByRole('button', { name: '把第 1 版上線' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
     await page.frameLocator('.app-frame iframe').getByRole('heading', { name: '上線版的假頁面' }).waitFor()
     assert((await page.locator('iframe').count()) === 1, 'one frame')
@@ -387,7 +392,7 @@ try {
     await note('APP 載不進來').waitFor({ timeout: 25000 })
     await shot(page, 'frame-failed')
     ann.hang.on = false
-    await page.locator('.app-note').getByRole('button', { name: '再試一次' }).click()
+    await page.locator('.alone').getByRole('button', { name: '再試一次' }).click()
     await page.frameLocator('.app-frame iframe').getByRole('heading', { name: '上線版的假頁面' }).waitFor()
   })
 
@@ -441,9 +446,12 @@ try {
     await details.getByRole('button', { name: '下線' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: '下線' }).click()
     await note('已下線').waitFor()
-    await page.getByRole('button', { name: '上線最新版' }).waitFor()
+    await page
+      .locator('.alone')
+      .getByRole('button', { name: /^把第 \d 版上線/ })
+      .waitFor()
     await shot(page, 'taken-down')
-    await bob.page.locator('.app-note').getByText('已下線', { exact: true }).waitFor({ timeout: 15000 })
+    await bob.page.locator('.alone').getByRole('heading', { name: '已下線', exact: true }).waitFor({ timeout: 15000 })
     assert((await bob.page.locator('.app-stage .aina-button').count()) === 0, 'a viewer has a button')
     await shot(bob.page, 'taken-down-viewer')
     await bob.context.close()

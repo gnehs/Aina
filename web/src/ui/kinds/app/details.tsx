@@ -1,10 +1,9 @@
-import { Button } from '@aina/ui'
+import { AinaIcon, Button } from '@aina/ui'
 import './app.css'
-import { ExternalLink } from 'lucide-react'
 import { text } from '../../../text'
 import { relativeTime } from '../../format'
 import { useDetails } from '../../main/Details'
-import { ActorAvatar } from '../../parts'
+import { ActorAvatar, Fold } from '../../parts'
 import { CopyField } from '../../share/parts'
 import { AccessSection } from './AccessSection'
 import { useAccess } from './access'
@@ -29,7 +28,8 @@ function Body({ store, developer, owner }: Opened) {
   const details = useDetails()
   if (!app) return null
   const { live, latest, versions, building } = app
-  const request = versions.find((v) => v.requested && !v.live && !v.published)
+  const newest = versions[0]
+  const waiting = live && newest && !newest.published ? newest : undefined
 
   const look = (v: Version) => {
     store.show(v.buildId)
@@ -47,11 +47,10 @@ function Body({ store, developer, owner }: Opened) {
         {t.preview}
       </Button>
     ) : null
-  const publishButton = (v: Version, primary = false) =>
+  const publishButton = (v: Version) =>
     owner && !v.live ? (
       <Button
         small
-        variant={primary ? 'primary' : 'default'}
         disabled={choosing.busy}
         aria-label={v.published ? t.goBackOf(v.number ?? 0) : t.publishOf(v.number ?? 0)}
         onClick={() => choosing.publish(v)}
@@ -75,6 +74,12 @@ function Body({ store, developer, owner }: Opened) {
             <p className="app-version-meta">
               {v.actor ? <ActorAvatar actor={v.actor} /> : null} {t.meta(v.by, relativeTime(v.at))}
             </p>
+            {v.requested && !v.live && !v.published ? (
+              <div className="app-version-asked">
+                <p>{(owner ? t.asks : t.asksOwner)(v.requested.by, n)}</p>
+                <p>「{v.requested.note}」</p>
+              </div>
+            ) : null}
             <div className="app-actions">
               {previewButton(v)}
               {publishButton(v)}
@@ -87,7 +92,7 @@ function Body({ store, developer, owner }: Opened) {
                   aria-label={`${t.previewOf(n)}${t.newTab}`}
                   title={t.openInTab}
                 >
-                  <ExternalLink size={15} strokeWidth={1.75} aria-hidden="true" />
+                  <AinaIcon name="arrow-right-up" />
                 </a>
               ) : null}
             </div>
@@ -105,8 +110,13 @@ function Body({ store, developer, owner }: Opened) {
         </h3>
         <p className="app-version-meta">
           {live?.actor ? <ActorAvatar actor={live.actor} /> : null}{' '}
-          {live ? t.meta(live.by, relativeTime(live.at)) : developer ? t.notLive : t.notLiveReader}
+          {live
+            ? t.meta(live.by, relativeTime(live.at))
+            : developer || access?.access.level !== 'private'
+              ? t.notLive
+              : t.standing.closed}
         </p>
+        {waiting ? <p>{t.ready(waiting.number ?? 0)}</p> : null}
         {live ? (
           <div className="app-actions">
             <OpenLink href={addressOf(app, null) ?? ''}>{t.openInTab}</OpenLink>
@@ -118,28 +128,14 @@ function Body({ store, developer, owner }: Opened) {
           </div>
         ) : null}
       </section>
-      {access ? <AccessSection control={access} owner={owner} /> : null}
+      {access ? <AccessSection control={access} owner={owner} store={store} /> : null}
 
       {developer ? (
         <>
-          {request?.requested ? (
-            <section className="app-request" aria-label={t.asks(request.requested.by, request.number ?? 0)}>
-              <p className="app-request-title">
-                {request.requested.actor ? <ActorAvatar actor={request.requested.actor} size={32} /> : null}
-                {t.asks(request.requested.by, request.number ?? 0)}
-              </p>
-              <p className="app-request-note">{request.requested.note}</p>
-              <div className="app-actions">
-                {previewButton(request)}
-                {publishButton(request, true)}
-              </div>
-            </section>
-          ) : null}
-
           {building ? (
             <p className="app-building">
-              <progress aria-label={t.building} />
-              {t.building}
+              <progress aria-label={t.standing.building} />
+              {t.standing.building}
             </p>
           ) : null}
           {/* Says how a build went, not that one is running: the bar above does that. */}
@@ -172,15 +168,12 @@ function Body({ store, developer, owner }: Opened) {
               <>
                 {rows(versions.slice(0, RECENT))}
                 {versions.length > RECENT ? (
-                  <details className="app-more">
-                    <summary>{t.older(versions.length - RECENT)}</summary>
-                    {rows(versions.slice(RECENT))}
-                  </details>
+                  <Fold title={t.older(versions.length - RECENT)}>{rows(versions.slice(RECENT))}</Fold>
                 ) : null}
                 <p className="app-hint">{owner ? t.previewHint : t.ownerPublishes}</p>
               </>
             ) : (
-              <p className="app-version-meta">{t.noVersions}</p>
+              <p className="app-version-meta">{t.standing.empty}</p>
             )}
           </section>
 
@@ -198,8 +191,7 @@ function Body({ store, developer, owner }: Opened) {
           ) : null}
 
           {app.runtimeErrors.length ? (
-            <details className="app-more">
-              <summary>{t.errors(app.runtimeErrors.length)}</summary>
+            <Fold title={t.errors} count={app.runtimeErrors.length}>
               <ul className="app-errors">
                 {app.runtimeErrors.map((e) => (
                   <li key={`${e.buildId}${e.message}${e.lastAt}`}>
@@ -209,15 +201,14 @@ function Body({ store, developer, owner }: Opened) {
                   </li>
                 ))}
               </ul>
-            </details>
+            </Fold>
           ) : null}
 
-          <details className="app-more" open={versions.length <= 1}>
-            <summary>{t.agentTitle}</summary>
+          <Fold title={t.agentTitle} open={versions.length <= 1}>
             <p className="app-version-meta">{t.agentLead}</p>
             <CopyField label={t.repo} value={app.repo} copyLabel={t.copy} />
             <CopyField label={t.folder} value={app.folder} copyLabel={t.copy} />
-          </details>
+          </Fold>
         </>
       ) : null}
       {choosing.dialogs}

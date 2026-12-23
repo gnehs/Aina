@@ -14,8 +14,24 @@
   gap: 6px 12px;
   padding: 6px 12px;
   border-block-end: 1px solid var(--aina-line);
-  background: var(--aina-accent-soft);
+  background: var(--aina-paper-side);
   font-size: 13px;
+}
+
+/* An agent's question lies along the top of the paper, edge to edge. */
+.app-stage > .ask {
+  flex: none;
+  padding: 12px 18px;
+  border-block-end: 1px solid var(--aina-leaf-line);
+  border-radius: 0;
+}
+
+.app-asked-note {
+  /* However much it writes, the app stays in sight. */
+  max-block-size: 6.2em;
+  overflow-y: auto;
+  color: var(--aina-ink);
+  white-space: pre-wrap;
 }
 
 .app-frame {
@@ -39,29 +55,16 @@
   background: var(--aina-paper);
 }
 
-.app-stage > .app-note {
-  flex: 1;
+.app-prompt-said {
+  flex-basis: 100%;
 }
 
-.app-note {
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 10px;
-  padding: 24px;
-  text-align: center;
-
-  & > p {
-    max-inline-size: 36em;
-  }
-
-  & .app-actions {
-    justify-content: center;
-  }
-}
-
-.app-note-title {
-  font-weight: 600;
+.app-prompt {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper-side);
+  overflow-wrap: anywhere;
 }
 
 /* In the title bar, beside the details button. */
@@ -71,12 +74,17 @@
   align-items: center;
   gap: 5px;
   padding: 2px 9px;
-  border-radius: 999px;
+  border-radius: var(--aina-radius-s);
   background: color-mix(in oklab, var(--aina-warning) 14%, var(--aina-paper));
   color: var(--aina-warning);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
+
+  & svg {
+    inline-size: 14px;
+    block-size: 14px;
+  }
 }
 
 .app-access {
@@ -124,24 +132,29 @@
   gap: 8px;
 }
 
-.app-request {
+.app-more-shown {
   display: grid;
   gap: 6px;
   padding: 12px;
   border-radius: var(--aina-radius-m);
-  background: var(--aina-accent-soft);
+  background: color-mix(in oklab, var(--aina-warning) 12%, var(--aina-paper));
 }
 
-.app-request-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.app-more-shown-title {
   font-weight: 600;
 }
 
-.app-request-note {
-  white-space: pre-wrap;
+.app-version-asked {
+  margin-block-start: 6px;
+  padding: 8px 10px;
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-leaf-soft);
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
+
+  & > p:first-child {
+    font-weight: 500;
+  }
 }
 
 .app-building {
@@ -186,7 +199,7 @@
   }
 
   & code {
-    font-size: 12.5px;
+    font-size: 13px;
     color: var(--aina-ink-muted);
   }
 
@@ -235,25 +248,12 @@
 
 .app-version-meta,
 .app-hint {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--aina-ink-muted);
 }
 
 .app-newtab {
   margin-inline-start: auto;
-}
-
-.app-more {
-  & > summary {
-    inline-size: fit-content;
-    padding-block: 4px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  & > * + * {
-    margin-block-start: 10px;
-  }
 }
 
 .app-errors {
@@ -290,6 +290,8 @@
 
   & svg {
     flex: none;
+    inline-size: 16px;
+    block-size: 16px;
     color: var(--aina-icon-strong);
   }
 }
@@ -311,10 +313,6 @@
   .app-stage .aina-button,
   .app-details .aina-button {
     min-block-size: 44px;
-  }
-
-  .app-more > summary {
-    padding-block: 10px;
   }
 
   .app-access label {

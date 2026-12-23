@@ -281,10 +281,10 @@ try {
     const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
     const p = phone.page
     await p.goto(`http://localhost:${PORT}/p/${projectId}/n/${node}`)
-    const column = await details(p)
     const asks = p.getByRole('region', { name: /請你把第 \d 版上線/ })
     await asks.getByRole('button', { name: /^把第 \d 版上線/ }).click()
     await p.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
+    const column = await details(p)
     await column.getByRole('heading', { name: /^上線版：第 \d 版/ }).waitFor()
     await checkNoOverflow(p, 'body')
     await shot(p, 'live')

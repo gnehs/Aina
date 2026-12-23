@@ -1192,7 +1192,7 @@ ${lines}`,
       notices: (count: number) => `有 ${count} 件事要注意，打開預覽試一次：`,
       failed: (dir: string, count: number) => `${dir} 建置失敗，有 ${count} 個錯誤：`,
       noApp: '這個 repo 還沒有 APP 節點。先用 create_node 建立 kind 是 app 的節點',
-      templateCommit: (dirs: string) => `放進範本：${dirs}`,
+      templateCommit: '放進範本',
       rewindCommit: '回到還原點當時的程式',
     },
     build: {
