@@ -31,6 +31,8 @@ mock.module('@univerjs/preset-sheets-core', () => ({
   UniverSheetsMobileUIPlugin: 1,
   UniverSheetsUIPlugin: 1,
   UniverUIPlugin: 1,
+  WorkbookCopyPermission: class {},
+  WorkbookViewPermission: class {},
 }))
 mock.module('@univerjs/preset-sheets-data-validation', () => ({ UniverSheetsDataValidationPreset: () => ({}) }))
 mock.module('@univerjs/preset-sheets-note', () => ({ UniverSheetsNotePreset: () => ({}) }))
@@ -40,9 +42,13 @@ mock.module('@univerjs/presets', () => ({
     univers.push(u)
     return u
   },
+  AuthzIoLocalService: class {},
   DOCS_NORMAL_EDITOR_UNIT_ID_KEY: 'x',
+  IAuthzIoService: 1,
+  IResourceManagerService: 1,
   LocaleType: {},
   mergeLocales: () => ({}),
+  UserManagerService: 1,
 }))
 mock.module('@ui-sdk/react/toast', () => ({ toast: (title: string) => toasts.push(title) }))
 

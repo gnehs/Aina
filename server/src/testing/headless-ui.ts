@@ -1,3 +1,4 @@
+import { FUniver } from '@univerjs/core/facade'
 import { FWorkbook, FWorksheet } from '@univerjs/sheets/facade'
 import { openEngine } from '../kinds/sheet/engine'
 
@@ -24,12 +25,16 @@ class WorksheetOnScreen extends FWorksheet {
     return this
   }
 }
+class UniverOnScreen extends FUniver {
+  setPermissionDialogVisible() {}
+}
 
 /**
  * Stands in for `createUniver` of @univerjs/presets where there is no browser: the real Univer model,
  * commands and events, with a cell editor that a test types into by hand.
  */
 export function headlessUniver() {
+  FUniver.extend(UniverOnScreen)
   FWorkbook.extend(WorkbookOnScreen)
   FWorksheet.extend(WorksheetOnScreen)
   entry = null

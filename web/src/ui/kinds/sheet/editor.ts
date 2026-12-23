@@ -17,6 +17,8 @@ import {
   UniverSheetsMobileUIPlugin,
   UniverSheetsUIPlugin,
   UniverUIPlugin,
+  WorkbookCopyPermission,
+  WorkbookViewPermission,
 } from '@univerjs/preset-sheets-core'
 import coreZhTW from '@univerjs/preset-sheets-core/locales/zh-TW'
 import { UniverSheetsDataValidationPreset } from '@univerjs/preset-sheets-data-validation'
@@ -24,11 +26,15 @@ import dvZhTW from '@univerjs/preset-sheets-data-validation/locales/zh-TW'
 import { UniverSheetsNotePreset } from '@univerjs/preset-sheets-note'
 import noteZhTW from '@univerjs/preset-sheets-note/locales/zh-TW'
 import {
+  AuthzIoLocalService,
   createUniver,
   DOCS_NORMAL_EDITOR_UNIT_ID_KEY,
+  IAuthzIoService,
   type IPresetPlugin,
+  IResourceManagerService,
   LocaleType,
   mergeLocales,
+  UserManagerService,
 } from '@univerjs/presets'
 import '@univerjs/preset-sheets-core/lib/index.css'
 import '@univerjs/preset-sheets-data-validation/lib/index.css'
@@ -96,11 +102,31 @@ declare global {
   }
 }
 
-function boot(container: HTMLElement, mobile: boolean): Univer {
+/** For someone who can only read: no tools, no menus, no way to add a tab. A long cell is still read in the formula bar. */
+const reading = {
+  toolbar: false,
+  contextMenu: false,
+  footer: { menus: false, addSheetButtonConfig: { show: false } },
+}
+
+/**
+ * What Univer asks before every edit. Its own answers yes to everything, and a moment after a workbook opens it is
+ * asked again: a workbook only set to not editable takes typing from then on.
+ */
+class ReadingOnly extends AuthzIoLocalService {
+  private readonly can = [new WorkbookViewPermission('').subType, new WorkbookCopyPermission('').subType]
+
+  override async allowed({ actions }: Parameters<AuthzIoLocalService['allowed']>[0]) {
+    return actions.map((action) => ({ action, allowed: this.can.includes(action) }))
+  }
+}
+
+function boot({ container, mobile, readOnly }: Options): Univer {
   const core = UniverSheetsCorePreset({
     container,
     menu: Object.fromEntries(hiddenMenus.map((id) => [id, { hidden: true }])),
     formula: { initialFormulaComputing: CalculationMode.FORCED },
+    ...(readOnly ? reading : {}),
   })
   if (mobile) {
     // The preset wires only the desktop workbench; Univer also ships a touch one.
@@ -112,6 +138,11 @@ function boot(container: HTMLElement, mobile: boolean): Univer {
       Array.isArray(p) ? ([swap.get(p[0]) ?? p[0], p[1]] as IPresetPlugin) : (swap.get(p) ?? p),
     )
   }
+  // A phone's floating tools are the workbench's own footer, which the preset has no word for.
+  if (readOnly)
+    core.plugins = core.plugins.map((p) =>
+      Array.isArray(p) && p[0] === UniverMobileUIPlugin ? ([p[0], { ...p[1], footer: false }] as IPresetPlugin) : p,
+    )
   // The preset does not pass replacements on, and those given to createUniver only reach Univer's core.
   core.plugins = core.plugins.map((p) =>
     Array.isArray(p) && (p[0] === UniverSheetsUIPlugin || p[0] === UniverSheetsMobileUIPlugin)
@@ -122,6 +153,18 @@ function boot(container: HTMLElement, mobile: boolean): Univer {
     locale: LocaleType.ZH_TW,
     locales: { [LocaleType.ZH_TW]: mergeLocales(coreZhTW, dvZhTW, noteZhTW) },
     presets: [core, UniverSheetsDataValidationPreset(), UniverSheetsNotePreset()],
+    override: readOnly
+      ? [
+          [
+            IAuthzIoService,
+            {
+              useFactory: (resources: IResourceManagerService, users: UserManagerService) =>
+                new ReadingOnly(resources, users),
+              deps: [IResourceManagerService, UserManagerService],
+            },
+          ],
+        ]
+      : [],
   })
 }
 
@@ -149,9 +192,11 @@ export class SheetEditor {
   constructor(opts: Options) {
     this.opts = opts
     this.place = placeOf(opts.nodeId)
-    this.univer = boot(opts.container, opts.mobile)
+    this.univer = boot(opts)
     const { univerAPI } = this.univer
     univerAPI.toggleDarkMode(this.dark.matches)
+    // A key pressed on a cell does nothing; Univer would put up a dialog about it.
+    if (opts.readOnly) univerAPI.setPermissionDialogVisible(false)
     this.dark.addEventListener('change', this.onScheme)
     if (!opts.mobile) opts.container.addEventListener('pointerup', this.onPointerUp)
     univerAPI.addEvent(univerAPI.Event.CommandExecuted, (e) => {

@@ -46,7 +46,7 @@ function SheetPane({ shown: { projectId, nodeId, editable, at } }: { shown: Show
 
   return (
     <section className="sheet-pane" aria-label={text.sheet.label} aria-busy={status === 'loading'}>
-      <div ref={host} className="sheet-host" data-status={status} />
+      <div ref={host} className="sheet-host" data-status={status} data-readonly={!editable || undefined} />
       {status === 'loading' ? (
         <p className="sheet-overlay muted">
           <span className="late">{text.sheet.loading}</span>

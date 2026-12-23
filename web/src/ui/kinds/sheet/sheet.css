@@ -17,6 +17,14 @@
   visibility: hidden;
 }
 
+.sheet-host[data-readonly] {
+  /* The tick and cross beside a formula, and a phone's menu on a tab: Univer has no setting for either. */
+  & [data-u-comp="formula-bar-actions"],
+  & [role="tab"] button {
+    display: none;
+  }
+}
+
 .sheet-overlay {
   position: absolute;
   inset: 0;
