@@ -57,6 +57,8 @@ export type AppDeps = {
   readonly now: () => Date
   /** Where npm is asked. Only tests have another place. */
   readonly npm?: string | undefined
+  /** Whether an app has a folder of its own in the file library, which is kept in kinds/. */
+  readonly hasFolder: (view: ReadView, app: NodeId) => boolean
   /** Built in actions/, which this may not import. */
   readonly metaFor: (session: Session, action: string, reason: string | null) => WriteMeta
 }
@@ -297,13 +299,14 @@ export function createApps(deps: AppDeps) {
   }
 
   /** What a version reads of the project. What is not there now, or in the trash, cannot be shown and so is not agreed to. */
-  const exposed = (view: ReadView, m: AppManifest): Exposed[] => {
+  const exposed = (view: ReadView, app: NodeId, m: AppManifest): Exposed[] => {
     const list: Exposed[] = []
     for (const id of new Set([...m.read, ...m.write])) {
       const n = view.findNode(id)
       const kind = (['database', 'doc', 'sheet'] as const).find((k) => k === n?.kind)
       if (n && kind) list.push({ kind, id, name: n.title })
     }
+    if (m.files || deps.hasFolder(view, app)) list.push({ kind: 'own', id: 'own', name: t.access.ownFiles })
     if (m.files) list.push({ kind: 'file', id: 'all', name: t.access.allFiles })
     return list
   }
@@ -312,7 +315,7 @@ export function createApps(deps: AppDeps) {
     const access = aina.apps.access(nodeId)
     const link = access.level === 'link' ? access : null
     const owner = h.role === 'owner'
-    const exposes = (owner && live ? exposed(h.view(), live.manifest) : []).map((item) => ({
+    const exposes = (owner && live ? exposed(h.view(), nodeId, live.manifest) : []).map((item) => ({
       ...item,
       /** Visitors do not get it until the owner agrees. */
       added: link !== null && !covers(link.agreed, item),
@@ -454,7 +457,7 @@ export function createApps(deps: AppDeps) {
     showing(h: Handle, nodeId: NodeId): { readonly buildId: BuildId | null; readonly exposes: readonly Exposed[] } {
       const live = builds.find(storeOf(h), appOf(h.view(), nodeId).live ?? '')
       return live && isReady(live)
-        ? { buildId: live.id, exposes: exposed(h.view(), live.manifest) }
+        ? { buildId: live.id, exposes: exposed(h.view(), nodeId, live.manifest) }
         : { buildId: null, exposes: [] }
     },
 
@@ -758,7 +761,7 @@ export function createApps(deps: AppDeps) {
       const host = aina.apps.host(place.label)
       const h = host && place.at.kind === 'link' ? gate.openLink(host.projectId, host.nodeId, place.at.link) : null
       const app = h && standing(h, h.nodeId, null)
-      return app && { ...app, scope: visitorScope(app.projectId, app.build.manifest, h.agreed) }
+      return app && { ...app, scope: visitorScope(app.projectId, app.nodeId, app.build.manifest, h.agreed) }
     },
     me(session: Session, at: { projectId: ProjectId; build: ReadyBuild }, preview: boolean) {
       const { actor } = session

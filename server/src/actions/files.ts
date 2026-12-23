@@ -248,11 +248,11 @@ export function createFiles(deps: FileDeps) {
     return found && path ? { ...found, path } : null
   }
 
-  /** The same for someone who came with an app's link: every file of the library as it is now, or none. */
+  /** The same for someone who came with an app's link: the files its owner agreed to show, each as it is now. */
   function serveVisitor(visitor: Visitor, fileId: FileId, version: number): ServedFile | null {
-    const open = visitor.scope.files ? gate.visit(visitor) : null
+    const open = gate.visit(visitor)
     const current = open && deps.locate(open.view, fileId, null)
-    const found = current?.version === version ? current : null
+    const found = version === 0 || current?.version === version ? current : null
     const path = found && blobs.find(dirs(visitor.project).blobs, found.sha256, found.size)
     return found && path ? { ...found, path } : null
   }

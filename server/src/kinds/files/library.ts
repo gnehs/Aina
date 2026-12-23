@@ -132,6 +132,10 @@ export const appFolders = (view: ReadView) =>
     return node ? [{ folder, nodeId: node.id as NodeId, title: node.title, icon: node.icon }] : []
   })
 
+/** Handed to apps/, which may not import kinds/. */
+export const hasFolder = (view: ReadView, app: NodeId): boolean =>
+  view.list(appFoldersTable, { node_id: app }).length > 0
+
 /** Tests lower it: ten thousand files take minutes to make. */
 export const appFileLimits = { files: 10_000 }
 

@@ -142,6 +142,7 @@ import {
   listOwnFiles,
   moveFiles,
   moveFolder,
+  ownFilesForVisitors,
   renameFile,
   restoreFiles,
   restoreVersion,
@@ -460,6 +461,7 @@ export const visitorReads: ReadonlyMap<string, VisitorRead> = new Map<string, Vi
   ['doc.read', readDoc],
   ['sheet.read', readSheet],
   ['files.list', filesForVisitors],
+  ['files.list_own', ownFilesForVisitors],
 ])
 
 /** Every tracked table, for undo and the schema test. Kinds add theirs here. */

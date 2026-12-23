@@ -77,33 +77,48 @@ export type ClosedLevel = Exclude<AccessLevel, 'link'>
 export type Exposed =
   | { readonly kind: 'database' | 'doc' | 'sheet'; readonly id: NodeId; readonly name: string }
   | { readonly kind: 'file'; readonly id: 'all'; readonly name: string }
+  /** The files the app keeps in its own folder of the library. */
+  | { readonly kind: 'own'; readonly id: 'own'; readonly name: string }
 
 /** What the owner let visitors read. Made from the list they were shown and never from a manifest, which may name more. */
-export type Agreed = { readonly nodes: readonly NodeId[]; readonly library: boolean }
+export type Agreed = { readonly nodes: readonly NodeId[]; readonly library: boolean; readonly own: boolean }
 export const agreedTo = (shown: readonly Exposed[]): Agreed => ({
-  nodes: shown.flatMap((x) => (x.kind === 'file' ? [] : [x.id])),
+  nodes: shown.flatMap((x) => (x.kind === 'file' || x.kind === 'own' ? [] : [x.id])),
   library: shown.some((x) => x.kind === 'file'),
+  own: shown.some((x) => x.kind === 'own'),
 })
-export const covers = (agreed: Agreed, item: Exposed): boolean =>
-  item.kind === 'file' ? agreed.library : agreed.nodes.includes(item.id)
+export function covers(agreed: Agreed, item: Exposed): boolean {
+  switch (item.kind) {
+    case 'file':
+      return agreed.library
+    case 'own':
+      return agreed.own
+    default:
+      return agreed.nodes.includes(item.id)
+  }
+}
 
 /**
- * All a visitor may reach. It is not an AppScope, so whatever an app gets more of later, such as a folder
- * of files of its own, does not reach visitors along with it: gate/ stops compiling until someone decides.
+ * All a visitor may reach. It is not an AppScope, so whatever an app gets more of later does not reach
+ * visitors along with it: gate/ stops compiling until someone decides.
  */
 export type VisitorScope = {
   readonly project: ProjectId
-  /** Whose folder of files they may read. Not even that there is one, while it is null. */
-  readonly page: AppPage | null
+  /**
+   * Whose own folder of files they may read. While it is null they are not told that there is one. Never with
+   * a title: that names the folder an app begins, and visitors begin none.
+   */
+  readonly page: { readonly id: NodeId; readonly title: null } | null
   readonly nodes: ReadonlyMap<string, 'read'>
   readonly files: boolean
   readonly preview: true
 }
 /** What a visitor with the link may read of a version: what it declares and the owner agreed to. Never a write. */
-export function visitorScope(project: ProjectId, manifest: AppManifest, agreed: Agreed): VisitorScope {
+export function visitorScope(project: ProjectId, app: NodeId, manifest: AppManifest, agreed: Agreed): VisitorScope {
   const declared = new Set([...manifest.read, ...manifest.write])
   const nodes = new Map(agreed.nodes.filter((id) => declared.has(id)).map((id) => [id, 'read'] as const))
-  return { project, page: null, nodes, files: manifest.files && agreed.library, preview: true }
+  const page = agreed.own ? { id: app, title: null } : null
+  return { project, page, nodes, files: manifest.files && agreed.library, preview: true }
 }
 
 /** One of an app's addresses, under /app/<label>/ on Aina's own. */

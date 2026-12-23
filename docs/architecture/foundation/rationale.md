@@ -578,6 +578,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 441. **SDK 的檔案各自記版本，不碰資料的那一個（`sdk/src/files.ts`）。** `useFiles` 每 2 秒讀一次，共用的話，資料庫的「別人改過就退回」等於關掉。一個檔案一個，是因為剛上傳的檔案比上次讀清單時新，用同一個版本會擋住自己。`files.remove` 因此可能分成兩次寫入。
 442. **第 438 條的試算表版本多記自己寫過的版本，用 `sheet.edit_range` 的 `own` 送。** 別人改了不相干的格子之後，版本不能往前移，連寫兩次同一格就會和自己衝突。規則和 `sheet.apply` 的 `own` 相同。
 443. **「一個 APP 一個資料夾」由表的規則檢查，不用 UNIQUE INDEX。** 撤銷會把舊的那一列寫回來，索引只會讓它變成 `internal`，規則說得出原因，也能只留下檔案。
+444. **`VisitorScope` 有自己的 `page`，擁有者同意 APP 自己的檔案才有值，`Visibility.app` 收 `AppScope | VisitorScope`。** 沒同意時 `appFolder()` 是 null，清單、檔案欄、`sql()` 和檔案網址走同一條路，不必各自記得檢查訪客。`title` 的型別就是 null，因為它只用來替新資料夾取名，訪客建不了。APP 有沒有資料夾由 `app.ts` 傳 `hasFolder` 給 `apps/`，它不能 import `kinds/`。
 
 **共用的介面元件（決定 27）**
 

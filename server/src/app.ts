@@ -43,7 +43,7 @@ import type { OpenedAddress } from './core/reach'
 import { text } from './core/text'
 import { isPast } from './core/time'
 import { createGate } from './gate/gate'
-import { locateFile, placeUnder, refuseIfFull } from './kinds/files/library'
+import { hasFolder, locateFile, placeUnder, refuseIfFull } from './kinds/files/library'
 import { loadMigrations, migrate, migrationState, preMigrationCopier, srcRoot } from './migrations/migrate'
 import { ownNames } from './programs/reach'
 import { ownSocketPath } from './programs/serve'
@@ -233,6 +233,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     siteUrl,
     now,
     npm: site.npm,
+    hasFolder,
     metaFor: (session, action, reason) => writeMetaFor(aina, session, action, reason === null ? {} : { reason }),
   })
   try {
