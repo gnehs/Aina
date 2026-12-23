@@ -556,6 +556,21 @@ describe.skipIf(!exe)('browser program', () => {
     await link.ask('unwatch', { profile, tab: t.id })
   })
 
+  test('the last picture shows the page as it stands, also when it was busy until then', async () => {
+    const sizes: number[] = []
+    // Not every time does Chromium have three pictures on their way just as the page stops.
+    for (let i = 0; i < 5; i++) {
+      const t = await open('/stops')
+      await link.ask('watch', { profile, tab: t.id })
+      await Bun.sleep(1200)
+      const last = events.findLast((e) => e.name === 'frame' && (e.value as Events['frame']).tab === t.id)
+      sizes.push(last?.body.length ?? Number.POSITIVE_INFINITY)
+      await link.ask('close_tab', { profile, lane, tab: t.id })
+    }
+    // Text all over takes many times more than an empty page.
+    expect(Math.max(...sizes)).toBeLessThan(15_000)
+  })
+
   test('an interrupt ends what runs and what waits', async () => {
     const t = await open('/slow-click')
     const ref = refIn((await read(t.id)).text, /加一/)
