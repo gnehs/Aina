@@ -1,5 +1,5 @@
 /** An app as it is being written: who sees it, what gets through of what the project's own server says, and when it ends. */
-import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, setSystemTime, test } from 'bun:test'
 import { connect } from 'node:net'
 import type { NodeId, ProjectId } from '../core/ids'
 import { TerminalFailure } from '../terminal/protocol'
@@ -385,7 +385,10 @@ test('while the terminal cannot be used it says so, and asks nobody to run anyth
   expect(page.status).toBe(503)
   expect(page.body).toContain('終端機現在不能用')
   expect(page.body).not.toContain('aina-dev')
+  // It is asked again after five seconds.
+  setSystemTime(Date.now() + 5_100)
   await until(async () => (await browser(bo).open(dev)).status === 200)
+  setSystemTime()
 })
 
 test('an answer that grows too large with its addresses is refused, and so is one that was', async () => {
